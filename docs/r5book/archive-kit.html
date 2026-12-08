@@ -108,7 +108,10 @@ BArchiveWriter(BPositionIO* target, const char* format,
 				<code class="inline">"tar"</code>, <code class="inline">"tar.gz"</code>,
 				<code class="inline">"tar.bz2"</code>, <code class="inline">"tar.xz"</code>,
 				<code class="inline">"tar.zst"</code> and <code class="inline">"7z"</code>; rar and cab are only
-				read.</p></div>
+				read.</p>
+				<p>The caller keeps <code class="inline">target</code>: the writer does not delete it, so a
+				<code class="inline">BMallocIO</code> on the stack is fine. Delete the writer before
+				<code class="inline">target</code>.</p></div>
 			<div class="member"><div class="sig">status_t AddEntry(const BEntry&amp; entry, const char* pathInArchive = NULL);
 status_t AddData(BDataIO* data, const char* pathInArchive, off_t size = -1,
     time_t modified = 0, mode_t permissions = 0644);

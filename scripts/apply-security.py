@@ -4,7 +4,7 @@
 """Install libr5security.so (distro/security) into the Haiku build tree:
 
 - distro/security/*.cpp, R5Security.h, Jamfile -> src/preferences/r5security/
-- distro/security/monocypher/monocypher.{c,h} (unchanged) ->
+- distro/security/monocypher/monocypher{,-ed25519}.{c,h} (unchanged) ->
   src/preferences/r5security/monocypher/
 - distro/security/R5Security.h -> headers/os/app/R5Security.h
 - SubInclude HAIKU_TOP src preferences r5security ; in src/preferences/Jamfile
@@ -23,6 +23,7 @@ SECURITY = ROOT / "distro" / "security"
 KEYSTORE = ROOT / "distro" / "keystore"
 
 LIB_FILES = (
+    "Ed25519.cpp",
     "Jamfile",
     "PasswordHash.cpp",
     "R5Security.h",
@@ -30,7 +31,8 @@ LIB_FILES = (
     "SealedData.cpp",
     "SecureBuffer.cpp",
 )
-MONOCYPHER_FILES = ("monocypher.c", "monocypher.h")
+MONOCYPHER_FILES = ("monocypher.c", "monocypher.h", "monocypher-ed25519.c",
+    "monocypher-ed25519.h")
 KEYSTORE_FILES = (
     "AppAccessRequestWindow.cpp",
     "AppAccessRequestWindow.h",

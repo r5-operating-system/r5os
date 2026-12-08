@@ -23,6 +23,7 @@ Application Installer :
 	InstallLog.cpp
 	InstallViews.cpp
 	InstallWindow.cpp
+	NtfsResize.cpp
 	ProgressReporter.cpp
 	UnzipEngine.cpp
 	WorkerThread.cpp
@@ -41,6 +42,7 @@ Application Installer :
 # (scripts/installer-next-to-guest.sh); the image puts it in
 # non-packaged/bin (distro/UserBuildConfig).
 Application installer-check :
+	NtfsResize.cpp
 	SystemCheckTool.cpp
 	: be shared localestub libr5storage.so [ TargetLibstdc++ ]
 ;

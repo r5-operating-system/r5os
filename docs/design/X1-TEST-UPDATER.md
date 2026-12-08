@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 # X1 Carbon: test builds without USB sticks
 
-Plan only, 8 Dec 2026. Nothing here is built, and nothing here was tested on the X1 Carbon: the laptop arrives on Friday 11 Dec 2026. Every fact carries a file of `origin/main` at `c1e3aef83b`. "Not found" means a search of that tree found nothing. The owner's choices of 8 Dec 2026 are at the end ("Owner's answers") and are worked into every section.
+Plan, 8 Dec 2026; steps 1 to 3 are written but not built yet ("Built", at the end). Nothing here was tested on the X1 Carbon: the laptop arrives on Friday 11 Dec 2026. Every fact carries a file of `origin/main` at `c1e3aef83b`. "Not found" means a search of that tree found nothing. The owner's choices of 8 Dec 2026 are at the end ("Owner's answers") and are worked into every section.
 
 ## Goal
 
@@ -40,7 +40,7 @@ Replaced on 8 Dec 2026: the push over SSH. The X1 now fetches the build itself (
 | USB ethernet as a spare | `asix88xxx` (AX88179 through FreeBSD `axge`, `.../ether/asix88xxx/dev/usb/net/if_axge.c:75`), `usb_ecm` (RTL8153 in its CDC-ECM configuration, `.../ether/usb_ecm/ECMDevice.cpp:391`), `usb_ncm`, `usb_rndis` | Not tested on R5 hardware; not the chosen path (Wi-Fi is) |
 | HTTPS download | Haiku's package kit fetches with `BUrlRequest` and OpenSSL (`haiku/src/kits/package/FetchFileJob.cpp:105`); OpenSSL 3.5.9 in the image (`docs/changelog/2026-W49.md:661`) | — |
 | Signature check of the package list | OpenSSL 3 (Ed25519) in the image | No R5 or Haiku call found that checks a signed file. New, in an R5 library (MIT), after a search of `docs/LIBR5.md` and the kits |
-| Package transaction with old states | package_daemon moves the replaced packages into `administrative/state_<date>` (`haiku/src/servers/package/CommitTransactionHandler.cpp:453`); a package with the same file name is accepted when the same transaction deactivates the old one (`:372-384`); client API `BActivationTransaction` (`haiku/headers/private/package/ActivationTransaction.h:48`) and `BDaemonClient` | The update service that commits it. `pkgman` goes through the solver and does not install "same version, new build" |
+| Package transaction with old states | package_daemon moves the replaced packages into `administrative/state_<date>` (`haiku/src/servers/package/CommitTransactionHandler.cpp:453`); package_daemon accepts a new file with the same file name when the same transaction deactivates the old one (`:372-384`), but packagefs then refuses it ("Name in use", QEMU 8 Dec 2026), so a new file always gets a name of its own; client API `BActivationTransaction` (`haiku/headers/private/package/ActivationTransaction.h:48`) and `BDaemonClient` | The update service that commits it. `pkgman` goes through the solver and does not install "same version, new build" |
 | A root service that acts on behalf of a sender | `r5_admin_send()` and the admin port, where the kernel names the sender (`docs/LIBR5.md`, "Admin requests"; `distro/admin`) | The update service itself (a launch_daemon service, uid 0) |
 | Boot into an older state | "R5 Operating System, previous state…" under Advanced options (`distro/kernel/src/system/boot/loader/menu.cpp:948`, `:1733`); the loader reads `state_*` folders (`haiku/src/system/boot/loader/package_support.cpp:246`) | Choosing a state without a person: no boot counter found in the loader or the kernel |
 | Kernel update | The kernel and boot modules are inside `haiku.hpkg`, so they follow the package states | — |
@@ -82,7 +82,7 @@ What follows from that choice:
 
 1. Fetch the list. Same build id as the active one: nothing to do.
 2. Check the signature. Compare each sha256 with the active packages; download only the ones that differ into `/boot/system/packages/administrative/r5-update/` (root only), and check each hash.
-3. Commit one `BActivationTransaction`: activate the new files, deactivate the active packages with the same name. package_daemon moves the old ones into `state_<date>` (Haiku's own code). Any error: stop, log it, restart nothing.
+3. Commit one `BActivationTransaction`: activate the new files, deactivate the active packages with the same package name. Each new file gets a file name of its own: the list's, or `<name>-<build id>.hpkg` when the list's is the installed one. package_daemon moves the old ones into `state_<date>` (Haiku's own code). Any error: stop, log it, restart nothing.
 4. **Kernel and drivers** are inside `haiku.hpkg`, so they follow the transaction and the old state.
 5. **EFI loader**, only when it changed: copy `/boot/system/haiku_loader.efi` to the EFI partition, keep the old one as `EFI/BOOT/BOOTX64_prev.EFI`, and (once) add a firmware boot entry "R5 Operating System, previous loader" with `r5_efi_add_boot_entry()`. A broken loader is then one F12 press away from the old one. Package states cannot fix a broken loader, because the loader is what reads them.
 6. Arm the boot counter (below) and restart.
@@ -93,7 +93,7 @@ What follows from that choice:
 
 - Before the restart, the service writes an EFI variable under R5's own vendor GUID: "trying state <new>, 1 try left, fall back to <old>".
 - The loader reads it at every start. Tries left: count one down (the loader can write EFI variables through the firmware; it cannot write BFS or FAT), start the new state. No tries left: start the old state by itself and note "fell back" in the variable.
-- After a good start the service clears the variable ("start confirmed"). A good start means: Sign in is on screen, and in the test channel also: the logs are sent.
+- After a good start the service clears the variable ("start confirmed"). A good start means: Sign in is on screen, in the test channel too (owner, 8 Dec 2026: a start with our server off is not a failed start). The logs are sent after that, and tried again until they arrive.
 - A hard hang still needs a person: hold the power button and switch on again. The loader then falls back without a choice in the menu. The X1 cannot be switched off from a distance.
 - The by-hand path stays: "R5 Operating System, previous state…".
 
@@ -125,7 +125,8 @@ py scripts\x1-channel.py serve       # serve the channel, receive the logs
 py scripts\x1-channel.py pause       # the X1 keeps its build
 ```
 
-- **publish:** in WSL, under the build lock (`scripts/build-lock.sh`), copies the built packages out of the shared tree into its own folder (`~/r5os/x1-channel/<build id>/`), then releases the lock. The shared tree's output is overwritten by the next build of any session; the stick is written under one held lock for the same reason. Then it writes and signs `channel.json`.
+- **publish:** in WSL, under the build lock (`scripts/build-lock.sh`), copies the built packages out of the shared tree into its own folder (`~/r5os/x1-channel/<build id>/`), then releases the lock. The shared tree's output is overwritten by the next build of any session; the stick is written under one held lock for the same reason. Then it writes and signs `channel.json`. A package's name is the part of the file name before the first `-` (Haiku package names hold none): the jam build leaves most packages without a version (`haiku.hpkg`, `archive_formats.hpkg`). Two files for one package name, or one file name in two folders, stop `publish`.
+- **Recipe packages** (`mesa`, `r5servo`, `wpa_supplicant`, …) are not in the channel by default: the jam build does not make them, they change only when their recipe changes, and the X1 has them from its image. When a recipe changed, give its folder too: `publish --packages <jam folder> --packages <recipe folder>` (WSL paths; the first `--packages` replaces the default, so name the jam folder again). The X1 updates only packages it already has, matched by name.
 - **serve:** HTTPS on one port of the Windows machine, answering only `GET /channel.json`, `GET /channel.sig`, `GET /packages/<file>` and the signed `POST /logs`. Windows asks once to allow it in the firewall (private network only). It prints each step the X1 reports: fetched, applied, restarting, started (new or fell back), logs saved in `generated/boot-x1-<n>/`.
 - The build stays the lead's own step (`scripts/build-locked.sh`). The channel server never jams.
 
@@ -188,3 +189,49 @@ Step 5 can start with steps 1 to 3 only; until step 4 lands, a network failure o
 6b. **Signal:** the X1 checks every 30 seconds while the test channel is on.
 7b. **Logs:** the X1 sends them to our machine after each start (test channel only).
 12. **Earlier states:** keep 3, and 10 in the test channel; the oldest are removed after a confirmed start.
+
+## Owner's answers (8 Dec 2026, second round, before the build)
+
+13. **OpenSSL in WSL** on our side: `x1-channel.py` makes the certificate, signs the list and checks the logs' signature with `openssl` in WSL. Python's standard library has no Ed25519 and cannot make a certificate.
+14. **`libr5update.so`** (`<R5Update.h>`, MIT) holds the calls other programs use: the update service, the boot counter (step 2) and the offline install (step 4). The signature check is in `libr5security.so` (`r5_security_ed25519_verify()`, Monocypher's optional Ed25519 file, downloaded unchanged with the owner's OK); the EFI writes go through `libr5admin.so` and sudo_server.
+15. **A good start:** Login tells the service when Sign in is on screen (`r5_update_report_started()`).
+16. **The boot counter's variable:** one variable, `R5BootTry` under R5's own vendor GUID, uid 0 only, through sudo_server. The kernel's list of writable variables (`docs/EFI-RUNTIME.md`) gets that one name and nothing else.
+17. **Restart in the test channel:** at once, also when someone is signed in (Windows waits for the active hours; the test machine does not). The product keeps "after a click".
+18. **Leaving the test channel:** the computer keeps the test build until a product release is newer, as macOS does with its beta. Nothing is rolled back.
+19. **Checking the system at every start** (macOS's sealed system volume): not in this round; issue [#5058](https://github.com/r5-operating-system/r5os/issues/5058).
+20. **Tries:** one try, then the old state starts by itself (Windows tries a few times). Recovery after two failed starts stays (`INSTALLER.md`, section 16).
+21. **Where the settings go:** a page **Updates** under System in Settings, built after steps 1 to 3, with an inventory table for the owner first.
+
+## Compared with Windows and macOS (8 Dec 2026)
+
+| Piece | Windows Update | macOS Software Update | R5 |
+|---|---|---|---|
+| Channels | Insider channels (Canary, Dev, Beta, Release Preview), chosen in Settings | Beta updates, chosen in Settings; turned off, the Mac stays on the beta until the release passes it | One channel file that only an administrator sets; no file means the product channel |
+| Trust | Signed packages over HTTPS, Secure Boot | Signed update; the system volume is sealed and checked at every start | Pinned certificate and an Ed25519-signed list; sha256 checked at download (every start: #5058) |
+| Install | Prepared in the background, "Restart to finish", no restart in the active hours | Prepared in the background, restart on a click or at night | Product: on a click. Test channel: at once |
+| Failed start | Back by itself after failed starts; recovery environment after two | The previous snapshot starts | Boot counter: one try, then the old state; recovery after two failed starts |
+| Going back by hand | "Go back" for 10 days | No downgrade, Time Machine only | "R5 Operating System, previous state…"; 3 states kept (10 in the test channel) |
+
+## Built
+
+**Step 1, the update service and the channel server (8 Dec 2026, not built or run yet).** `distro/update/lib` (`libr5update.so`), `distro/update/server` (`update_service`, `r5update`, the shared log list `log-files.inc`), `scripts/apply-update.py`, `scripts/x1-channel.py`, the Ed25519 calls in `distro/security`, one call in Login. The contract is `docs/LIBR5.md`, "Update service". `x1-channel.py` was tried on Windows against a test folder in WSL (publish, the signature, the list, the packages, a refused unlisted file, the log POST with an unknown key, a wrong signature and a right one); the R5 side has not been compiled.
+
+**Step 2, the boot counter (8 Dec 2026, not built or run yet).** Contract: `docs/BOOT-TRY.md`. The variable `R5BootTry` (80 bytes, R5's own vendor GUID `83004fc5-24e6-4807-a24b-1f64ea99fee0`, header `r5_boot_try.h`); the loader's `main.cpp` copied into `distro/kernel` with the count, the EFI read and write in `r5_efi_runtime.cpp`; `R5BootTry` added to `/dev/misc/efi_vars`; sudo_server's `BootTry.cpp`; the calls `r5_update_get_boot_try()`, `r5_update_arm_boot_try()`, `r5_update_confirm_boot_try()` in `<R5Update.h>`; the update service arms before the restart and confirms after Sign in (also in the test channel, owner 8 Dec 2026; the logs follow); `sudo r5update counter`; the test program `distro/tests/kernel/boot_try_test.cpp`. The rules (`boot_try_test logic`) passed on a Linux host; the rest has not been compiled.
+
+**Step 3, the loader copy (8 Dec 2026, not built or run yet).** `distro/update/server/Loader.cpp`; `r5_efi_add_extra_boot_entry()` in libr5admin with `kMsgSudoEfiAddExtraBootEntry` in sudo_server; the list gets `loader_sha256`. Contract: `docs/LIBR5.md`, "Update service", point 7, and "Firmware boot entry". Two step 1 faults were found and fixed on the way: `loader_changed` compared the `haiku_loader` package, which on x86_64 holds the BIOS loader (the EFI loader is in `haiku.hpkg`); and `publish` sourced `build-lock.sh` from `~/r5os/scripts`, which does not exist. `publish` was run again against a test folder: the list carries the hash of the built `haiku_loader.efi`, and a second publish reports no loader change. Limit: after a fall-back the new build's loader is not active, so it is not copied; it is copied at the next install while the newest state runs. Order (lead's review, 8 Dec 2026): `BOOTX64_prev.EFI` and its firmware entry first, and `BOOTX64.EFI` is not touched if either fails; then `BOOTX64.EFI`; if its rename fails after FAT made us remove the old name, `BOOTX64_prev.EFI` is copied back. Limit: a power loss between that removal and the rename leaves no `BOOTX64.EFI`; the "previous loader" entry then starts the computer (F12 / the firmware's boot menu). Test: in the syslog, "firmware entry … previous loader" comes before "EFI loader replaced"; making the rename fail is not tried in QEMU.
+
+**Step 1 faults found by the lead's first QEMU run (8 Dec 2026, fixed, not built yet).** (1) `publish` took the package name from the file name up to the first `-`, which gave `archive_formats.hpkg` for the jam build's unversioned files, and the service required `<name>-` at the start of every file name: the list was refused. `publish` now strips `.hpkg` first and checks the name; the service accepts `<name>.hpkg` and `<name>-….hpkg`; the new file gets a name of its own (`docs/LIBR5.md`, "Update service", point 5; the first try, the installed file name, was refused by packagefs with "Name in use" in the lead's w19 QEMU run). A build whose transaction failed was downloaded again every 30 seconds; it is now skipped until the channel has another build id. (2) The build-lock path (fixed in step 3). (3) `publish` signed `~/r5os/x1-channel/…` inside single quotes, so `~` was not expanded; it now passes the full WSL path. Also: the server Jamfile linked `libshared.a` with grist (it is the `shared` target), and the security host test had no `Message.h` since `BSecureBuffer::WipeMessageField()`.
+
+## For the recovery partition (`INSTALLER.md`, section 16)
+
+Three small interfaces, so the recovery child does not reach into the update service:
+
+| Need | Interface | Step |
+|---|---|---|
+| Start recovery after two failed starts | The boot counter's EFI variable `R5BootTry` (`docs/BOOT-TRY.md`): `r5_boot_try_next()` in `r5_boot_try.h` answers `R5_BOOT_TRY_START_RECOVERY` after two failed starts; the loader's `r5_apply_boot_try()` (`distro/kernel/src/system/boot/loader/main.cpp`) starts the fall-back state there today and is the one place to start recovery instead. C calls in `<R5Update.h>`: `r5_update_get_boot_try()`, `r5_update_arm_boot_try()`, `r5_update_confirm_boot_try()` | 2 (built) |
+| Refresh the recovery build after a confirmed start | A request on the update service's admin port (`r5_admin_send()`), with a C call in `<R5Update.h>` | 4 |
+| Write a build to another volume | `r5_update_install_offline()` in `<R5Update.h>` | 4 |
+
+Today the service already answers `R5_UPDATE_GET_STATUS` and `R5_UPDATE_STARTED` (`docs/LIBR5.md`, "Update service").
+
+Decided by the owner (8 Dec 2026): a start counts when Sign in appears, in the test channel too, so a fall-back start with our server off is confirmed and does not lead to recovery (`docs/BOOT-TRY.md`, "Limits").

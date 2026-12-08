@@ -340,4 +340,15 @@ int32		r5_admin_volume_administrators(const char* volumeRoot,
 bool		r5_admin_verify_volume_password(const char* volumeRoot,
 				const char* login, const char* password);
 
+// Added 8 Dec 2026 (the update service, docs/design/X1-TEST-UPDATER.md step
+// 3). Like r5_efi_add_boot_entry(), with the menu line "description"
+// (printable ASCII, 1 to 64 characters), and the firmware's first entry
+// stays first: an entry that already starts that file on that partition
+// keeps its place in BootOrder, a new one goes to the end. For a second
+// entry such as "R5 Operating System, previous loader". uid 0 only, through
+// sudo_server; the same errors.
+status_t	r5_efi_add_extra_boot_entry(const char* partitionPath,
+				const char* loaderPath, const char* description,
+				uint16* _number);
+
 #endif	// R5_ADMIN_H

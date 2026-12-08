@@ -6,9 +6,11 @@
 
 /*!	installer-check: prints what BSystemCheck (libr5storage.so) finds on
 	each disk, for the guest test (scripts/installer-next-to-guest.sh). It
-	only reads; with --no-mount it does not mount either.
+	only reads; with --no-mount it does not mount either. --resize-dry-run
+	also runs ntfsresize's minimum and its dry run (--no-action) for the
+	room chosen in advance; it never runs the real resize.
 
-	installer-check [--no-mount] [<device path>]
+	installer-check [--no-mount] [--resize-dry-run] [<device path>]
 */
 
 
@@ -21,6 +23,7 @@
 #include <R5Storage.h>
 #include <StringForSize.h>
 
+#include "NtfsResize.h"
 
 using namespace BStorageKit;
 
@@ -75,7 +78,45 @@ print_flags(uint32 flags)
 
 
 static void
-print_check(BDiskDevice& device, uint32 flags)
+print_progress(float percent, const char* line, void* cookie)
+{
+	if (percent < 0)
+		printf("    | %s\n", line);
+}
+
+
+static void
+dry_run(const system_check_room* room)
+{
+	BDiskDeviceRoster roster;
+	BDiskDevice device;
+	BPartition* partition = NULL;
+	BPath path;
+	if (roster.GetPartitionWithID(room->source, &device, &partition) != B_OK
+		|| partition->GetPath(&path) != B_OK) {
+		printf("  dry run: no partition\n");
+		return;
+	}
+	if (partition->IsMounted()) {
+		printf("  dry run: skipped, %s is mounted\n", path.Path());
+		return;
+	}
+	off_t minimum = 0;
+	BString log;
+	status_t status = install_ntfs_minimum_size(path.Path(), &minimum, &log);
+	printf("  minimum: %s (%s)\n", size_text(status == B_OK ? minimum : -1),
+		strerror(status));
+	off_t newSize = (room->size - room->r5_suggested) / (1024 * 1024)
+		* (1024 * 1024);
+	printf("  dry run to %s:\n", size_text(newSize));
+	status = install_ntfs_resize_dry_run(path.Path(), newSize, print_progress,
+		NULL, &log);
+	printf("  dry run: %s\n", status == B_OK ? "ok" : strerror(status));
+}
+
+
+static void
+print_check(BDiskDevice& device, uint32 flags, bool resizeDryRun)
 {
 	BPath path;
 	device.GetPath(&path);
@@ -124,6 +165,10 @@ print_check(BDiskDevice& device, uint32 flags)
 	printf("  names: %s\n", check.SystemNames().String());
 	printf("  verdict: %s (reasons 0x%x)\n", verdict_name(check.Verdict()),
 		(unsigned)check.Reasons());
+	if (resizeDryRun && suggested != NULL && suggested->needs_resize
+		&& check.Verdict() == B_SYSTEM_CHECK_POSSIBLE) {
+		dry_run(suggested);
+	}
 }
 
 
@@ -132,14 +177,17 @@ main(int argc, char** argv)
 {
 	uint32 flags = B_SYSTEM_CHECK_MAY_MOUNT;
 	const char* only = NULL;
+	bool resizeDryRun = false;
 	for (int i = 1; i < argc; i++) {
 		if (strcmp(argv[i], "--no-mount") == 0)
 			flags &= ~B_SYSTEM_CHECK_MAY_MOUNT;
+		else if (strcmp(argv[i], "--resize-dry-run") == 0)
+			resizeDryRun = true;
 		else if (argv[i][0] != '-')
 			only = argv[i];
 		else {
-			fprintf(stderr, "usage: %s [--no-mount] [<device path>]\n",
-				argv[0]);
+			fprintf(stderr, "usage: %s [--no-mount] [--resize-dry-run] "
+				"[<device path>]\n", argv[0]);
 			return 2;
 		}
 	}
@@ -152,7 +200,7 @@ main(int argc, char** argv)
 		device.GetPath(&path);
 		if (only != NULL && strcmp(path.Path(), only) != 0)
 			continue;
-		print_check(device, flags);
+		print_check(device, flags, resizeDryRun);
 		found++;
 	}
 	return found > 0 ? 0 : 1;

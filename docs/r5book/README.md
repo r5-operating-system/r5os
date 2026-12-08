@@ -31,6 +31,11 @@ Open `index.html` directly in a browser. The book is static HTML with one styles
 | `security-kit.html` | `libr5security.so`: `BSecureBuffer`, `BRandom`, `BPasswordHash`, `BSealedData` | `distro/security/R5Security.h`, `docs/LIBR5.md` |
 | `wifi-kit.html` | `libr5wifi.so`: `WiFiView`, `WiFiController`, `WiFiState`, glyphs, `BNetworkRoster`, link details | `distro/wifi/lib/*.h`, `docs/LIBR5.md` |
 
+### Drivers
+| Page | Covers | Source of truth |
+|---|---|---|
+| `dma-for-drivers.html` | `generic/dma/v1`: `dma_module_info`, `map_buffer()`, `map_physical()`, DMAResource and bus_dma, the `iommu` setting | `distro/kernel/headers/os/drivers/DMA.h`, `docs/KERNEL.md` |
+
 ### Guides (reading order)
 | Page | Covers | Source of truth |
 |---|---|---|

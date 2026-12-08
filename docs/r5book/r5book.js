@@ -376,6 +376,26 @@
 			],
 		},
 		{
+			title: "Drivers",
+			nav: "guides",
+			pages: [
+				{
+					file: "dma-for-drivers.html",
+					label: "DMA for drivers",
+					items: [
+						["dma-for-drivers.html#overview", "Overview"],
+						["dma-for-drivers.html#devices", "Devices"],
+						["dma-for-drivers.html#mapping", "Mapping"],
+						["dma-for-drivers.html#types", "Types and constants"],
+						["dma-for-drivers.html#example", "Example"],
+						["dma-for-drivers.html#dmaresource", "DMAResource and bus_dma"],
+						["dma-for-drivers.html#iommu", "Turning the IOMMU on"],
+						["dma-for-drivers.html#limits", "Limits"],
+					],
+				},
+			],
+		},
+		{
 			title: "Reference",
 			nav: "reference",
 			pages: [
@@ -537,6 +557,15 @@
 		{ name: "BSealedData", kind: "class", where: "Security Kit", header: "<R5Security.h>", lib: "libr5security.so", href: "security-kit.html#BSealedData", desc: "Authenticated encryption (XChaCha20-Poly1305) for buffers and files." },
 		{ name: "BSpellChecker", kind: "class", where: "Spelling Kit", header: "<R5Spelling.h>", lib: "libr5spell.so", href: "spelling-kit.html#BSpellChecker", desc: "Checks words against a dictionary and suggests corrections." },
 		{ name: "BHyphenator", kind: "class", where: "Spelling Kit", header: "<R5Spelling.h>", lib: "libr5spell.so", href: "spelling-kit.html#BHyphenator", desc: "Finds where a word may be hyphenated." },
+		// Drivers
+		{ name: "DMA for drivers", kind: "guide", where: "Drivers", header: "<DMA.h>", lib: "generic/dma/v1", href: "dma-for-drivers.html", desc: "The address to give a device, with or without an IOMMU." },
+		{ name: "dma_module_info", kind: "struct", where: "Drivers", header: "<DMA.h>", lib: "generic/dma/v1", href: "dma-for-drivers.html#overview", desc: "The DMA mapping module: devices, map_buffer(), map_physical()." },
+		{ name: "map_buffer()", kind: "function", where: "Drivers", header: "<DMA.h>", lib: "generic/dma/v1", href: "dma-for-drivers.html#mapping", desc: "get_memory_map_etc() for a device." },
+		{ name: "map_physical()", kind: "function", where: "Drivers", header: "<DMA.h>", lib: "generic/dma/v1", href: "dma-for-drivers.html#mapping", desc: "The device address for a physical range." },
+		{ name: "dma_segment", kind: "struct", where: "Drivers", header: "<DMA.h>", lib: "generic/dma/v1", href: "dma-for-drivers.html#types", desc: "A device address and size, like physical_entry." },
+		{ name: "get_node_device()", kind: "function", where: "Drivers", header: "<DMA.h>", lib: "generic/dma/v1", href: "dma-for-drivers.html#devices", desc: "The DMA device of a device manager node." },
+		{ name: "dma_device_info", kind: "struct", where: "Drivers", header: "<DMA.h>", lib: "generic/dma/v1", href: "dma-for-drivers.html#types", desc: "Mode, PCI address and IOMMU of a DMA device." },
+		{ name: "B_DMA_MODULE_NAME", kind: "constant", where: "Drivers", header: "<DMA.h>", lib: "generic/dma/v1", href: "dma-for-drivers.html#overview", desc: "\"generic/dma/v1\", for get_module()." },
 		// Guides & concepts
 		{ name: "Accounts & sessions", kind: "guide", where: "Guides", header: "", lib: "", href: "accounts.html", desc: "User uid, home folders, admin changes, lock and log out, Try R5, the guest and Shared." },
 		{ name: "Security architecture", kind: "guide", where: "Guides", header: "", lib: "", href: "security.html", desc: "The layers: kernel, accounts, uid 0 services, Admin Kit, asking, desktops, limits." },

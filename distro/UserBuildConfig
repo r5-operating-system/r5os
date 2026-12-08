@@ -49,6 +49,10 @@ switch $(HAIKU_BUILD_PROFILE) {
 			# wpa_supplicant-2.11.r5.6-1, from distro/wpa_supplicant.
 			# scripts/pin-mesa-packages.sh selects it instead of the
 			# HaikuPorts 2.11.haiku.1 package.
+			# ntfsresize-2026.11.30-1 (GPL-2.0-or-later), from
+			# distro/ntfsresize: the installer's "Install next to Windows"
+			# runs it as a separate program.
+			ntfsresize
 			libglvnd
 			libdrm
 			mesa

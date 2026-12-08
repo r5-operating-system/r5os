@@ -97,6 +97,7 @@ AddFilesToPackage add-ons kernel generic :
 	ata_adapter
 	audio_amp
 	bios@x86,x86_64
+	dma
 	dpc
 	efi@x86_64
 	gpio@x86_64
@@ -115,6 +116,9 @@ AddFilesToPackage add-ons kernel partitioning_systems :
 	;
 AddFilesToPackage add-ons kernel interrupt_controllers :
 	openpic@ppc
+	;
+AddFilesToPackage add-ons kernel iommu :
+	amd_vi@x86_64
 	;
 AddFilesToPackage add-ons kernel power cpufreq :
 	amd_pstates@x86,x86_64
@@ -369,9 +373,11 @@ AddFilesToPackage data Terminal Themes : $(terminalThemes) ;
 AddBootModuleSymlinksToPackage
 	acpi@x86,x86_64,arm64
 	ahci
+	amd_vi@x86_64
 	ata
 	ata_adapter
 	bfs
+	dma
 	dpc
 	efi_gpt
 	generic_ide_pci

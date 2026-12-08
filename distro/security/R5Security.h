@@ -172,6 +172,26 @@ extern "C" {
 char*	r5_security_crypt(const char* key, const char* setting,
 			char* buffer, size_t bufferSize);
 
+/* Added 8 Dec 2026 (the R5 update service): Ed25519 signatures (RFC 8032).
+ * A public key is 32 bytes, a signature 64 bytes. A secret key is 64 bytes:
+ * the 32-byte seed followed by the public key. */
+#define R5_ED25519_PUBLIC_KEY_SIZE	32
+#define R5_ED25519_SECRET_KEY_SIZE	64
+#define R5_ED25519_SIGNATURE_SIZE	64
+
+/* B_OK when signature is a valid signature of the size bytes at data by
+ * publicKey; B_NOT_ALLOWED when it is not; B_BAD_VALUE for NULL arguments. */
+status_t	r5_security_ed25519_verify(const uint8* publicKey,
+				const void* data, size_t size, const uint8* signature);
+
+/* A new key pair from BRandom. The caller wipes secretKey when done
+ * (BSecureBuffer::WipeMemory()). */
+status_t	r5_security_ed25519_key_pair(uint8* secretKey, uint8* publicKey);
+
+/* Signs the size bytes at data with secretKey. */
+status_t	r5_security_ed25519_sign(const uint8* secretKey,
+				const void* data, size_t size, uint8* signature);
+
 #ifdef __cplusplus
 }
 #endif

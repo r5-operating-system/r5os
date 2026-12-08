@@ -131,6 +131,9 @@ python3 "$ROOT/scripts/apply-archive.py" "$ROOT/haiku"
 # libr5storage.so, the Documents folder (docs/LIBR5.md, "Storage calls");
 # after apply-archive.py, whose lines it follows.
 python3 "$ROOT/scripts/apply-storage.py" "$ROOT/haiku"
+# The R5 update service and libr5update.so (docs/design/X1-TEST-UPDATER.md);
+# after apply-sudo.py and apply-storage.py, whose lines it follows.
+python3 "$ROOT/scripts/apply-update.py" "$ROOT/haiku"
 # Translations of R5's own programs (distro/catalogs, docs/TRANSLATIONS.md).
 python3 "$ROOT/scripts/catalogs.py" apply "$ROOT/haiku" "$ROOT"
 sans="$ROOT/haiku/headers/private/kernel/boot/images-sans-tm.h"

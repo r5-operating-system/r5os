@@ -2,6 +2,8 @@
  * Copyright 2007, Hugo Santos. All Rights Reserved.
  * Copyright 2004, Marcus Overhagen. All Rights Reserved.
  * Distributed under the terms of the MIT License.
+ *
+ * R5 changes are marked with SPDX-Snippet tags below.
  */
 
 
@@ -526,11 +528,30 @@ int bus_describe_intr(device_t dev, struct resource *irq, void *cookie,
 //	#pragma mark - bus functions
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+extern "C" bus_dma_tag_t bus_dma_device_root_tag(device_t device,
+	uint32 domain, uint8 bus, uint8 pciDevice, uint8 function);
+	// bus_dma.cpp
+
+
+/*!	A PCI device behind an IOMMU gets the root tag of its root device, which
+	carries its DMA device, so bus_dmamap_load() hands out device addresses.
+	The tag is the same on every call and belongs to the root device, as in
+	FreeBSD. Every other device gets NULL, as before: physical addresses.
+*/
 bus_dma_tag_t
 bus_get_dma_tag(device_t dev)
 {
-	return NULL;
+	pci_info* info = get_device_pci_info(dev);
+	if (info == NULL)
+		return NULL;
+
+	return bus_dma_device_root_tag(dev->root, pci_get_domain(dev), info->bus,
+		info->device, info->function);
 }
+// SPDX-SnippetEnd
 
 
 int

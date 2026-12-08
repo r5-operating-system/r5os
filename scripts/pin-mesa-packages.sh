@@ -261,6 +261,9 @@ for pkg, ver in (
     ("libarchive", "3.8.11-1"),
     ("libarchive_devel", "3.8.11-1"),
     ("libarchive_tools", "3.8.11-1"),
+    # R5 ntfsresize (distro/ntfsresize, #5022): the installer shrinks
+    # Windows' NTFS with it. GPL-2.0-or-later, a separate program.
+    ("ntfsresize", "2026.11.30-1"),
 ):
     text = re.sub(r"\t%s-[0-9][^\n]*\n" % pkg, "\t%s-%s\n" % (pkg, ver), text)
     if "\t%s-%s\n" % (pkg, ver) not in text:

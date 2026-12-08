@@ -11,6 +11,7 @@
  */
 
 
+#include "BootTry.h"
 #include "EfiBootEntry.h"
 #include "SudoProtocol.h"
 
@@ -752,7 +753,8 @@ public:
 			close(fListenFd);
 			fListenFd = -1;
 		}
-		unlink(kSudoSocketPath);
+		if (fSocketPath.Length() > 0)
+			unlink(fSocketPath.String());
 		if (fAcceptThread >= 0) {
 			status_t dummy;
 			wait_for_thread(fAcceptThread, &dummy);
@@ -777,48 +779,23 @@ public:
 			return status;
 		}
 
-		mkdir("/boot/system/var", 0755);
-		mkdir(kSudoSocketDir, 0755);
-		chmod(kSudoSocketDir, 0755);
-		unlink(kSudoSocketPath);
-
-		fListenFd = socket(AF_UNIX, SOCK_STREAM, 0);
-		if (fListenFd < 0) {
-			syslog(LOG_ERR, "sudo_server: socket() failed: %s",
-				strerror(errno));
-			return errno;
+		// The socket only carries a sudo command's input and output. The
+		// admin port above also answers the installer's account and boot
+		// steps, so a missing socket must not take the service down: on a
+		// DVD /boot is a write_overlay that cannot hold a socket, and
+		// launch_daemon would restart sudo_server without end (8 Dec 2026).
+		char varRun[B_PATH_NAME_LENGTH];
+		if (find_directory(B_SYSTEM_VAR_DIRECTORY, -1, true, varRun,
+				sizeof(varRun)) != B_OK) {
+			strlcpy(varRun, "/boot/system/var", sizeof(varRun));
 		}
+		strlcat(varRun, "/run", sizeof(varRun));
 
-		struct sockaddr_un addr;
-		memset(&addr, 0, sizeof(addr));
-		addr.sun_family = AF_UNIX;
-		strlcpy(addr.sun_path, kSudoSocketPath, sizeof(addr.sun_path));
-		if (bind(fListenFd, reinterpret_cast<struct sockaddr*>(&addr),
-				sizeof(addr)) != 0) {
-			syslog(LOG_ERR, "sudo_server: bind(%s) failed: %s",
-				kSudoSocketPath, strerror(errno));
-			close(fListenFd);
-			fListenFd = -1;
-			return errno;
+		if (_StartSocket(varRun, false) != B_OK
+			&& _StartSocket(kSudoRuntimeSocketDir, true) != B_OK) {
+			syslog(LOG_ERR, "sudo_server: no socket; the sudo command is "
+				"not available, the admin port stays up");
 		}
-		chmod(kSudoSocketPath, 0666);
-
-		if (listen(fListenFd, 16) != 0) {
-			syslog(LOG_ERR, "sudo_server: listen() failed: %s",
-				strerror(errno));
-			close(fListenFd);
-			fListenFd = -1;
-			return errno;
-		}
-
-		fAcceptThread = spawn_thread(_AcceptLoop, "sudo socket accept",
-			B_NORMAL_PRIORITY, this);
-		if (fAcceptThread < 0) {
-			close(fListenFd);
-			fListenFd = -1;
-			return fAcceptThread;
-		}
-		resume_thread(fAcceptThread);
 
 		syslog(LOG_INFO, "sudo_server: ready");
 		return B_OK;
@@ -870,6 +847,7 @@ private:
 		}
 
 		if (request->what == kMsgSudoEfiAddBootEntry
+			|| request->what == kMsgSudoEfiAddExtraBootEntry
 			|| request->what == kMsgSudoEfiSetBootNext) {
 			// The firmware's boot list (7 Dec 2026): uid 0 only, like the
 			// account above. The installer runs as root; a Yes from the
@@ -890,10 +868,50 @@ private:
 					request->GetString("loader", NULL), &number);
 				if (status == B_OK)
 					reply->AddInt32("number", number);
+			} else if (request->what == kMsgSudoEfiAddExtraBootEntry) {
+				uint16 number = 0;
+				status = efi_add_extra_boot_entry(
+					request->GetString("partition", NULL),
+					request->GetString("loader", NULL),
+					request->GetString("description", NULL), &number);
+				if (status == B_OK)
+					reply->AddInt32("number", number);
 			} else {
 				int32 number = request->GetInt32("number", -1);
 				status = number >= 0 && number <= 0xffff
 					? efi_set_boot_next((uint16)number) : B_BAD_VALUE;
+			}
+			reply->AddInt32("status", status);
+			return;
+		}
+
+		if (request->what == kMsgSudoBootTryRead
+			|| request->what == kMsgSudoBootTryArm
+			|| request->what == kMsgSudoBootTryConfirm) {
+			// The boot counter (docs/BOOT-TRY.md, 8 Dec 2026): uid 0 only,
+			// like the firmware's start menu above. It decides which build
+			// the loader starts.
+			if (sender.uid != 0) {
+				reply->AddInt32("status", B_NOT_ALLOWED);
+				return;
+			}
+			status_t status;
+			if (request->what == kMsgSudoBootTryRead) {
+				r5_boot_try bootTry;
+				status = boot_try_read(bootTry);
+				if (status == B_OK) {
+					reply->AddInt32("mode", bootTry.mode);
+					reply->AddInt32("tries left", bootTry.tries_left);
+					reply->AddInt32("failed starts", bootTry.failed_starts);
+					reply->AddString("fallback state",
+						bootTry.fallback_state);
+				}
+			} else if (request->what == kMsgSudoBootTryArm) {
+				status = boot_try_arm(
+					request->GetString("fallback state", NULL));
+			} else {
+				status = boot_try_confirm(
+					request->GetBool("newest", false));
 			}
 			reply->AddInt32("status", status);
 			return;
@@ -1011,6 +1029,13 @@ private:
 			return;
 		}
 
+		if (fListenFd < 0) {
+			reply->AddInt32("status", B_NOT_SUPPORTED);
+			reply->AddString("error", "sudo_server has no socket on this "
+				"system (see the syslog)");
+			return;
+		}
+
 		PendingSession* session = new(std::nothrow) PendingSession;
 		if (session == NULL) {
 			reply->AddInt32("status", B_NO_MEMORY);
@@ -1059,7 +1084,7 @@ private:
 
 		reply->AddInt32("status", B_OK);
 		reply->AddData("token", B_RAW_TYPE, tokenCopy, kSudoTokenSize);
-		reply->AddString("socket", kSudoSocketPath);
+		reply->AddString("socket", fSocketPath.String());
 		BSecurityKit::BSecureBuffer::WipeMemory(tokenCopy, sizeof(tokenCopy));
 	}
 
@@ -1100,6 +1125,81 @@ private:
 		}
 		fSessionsLock.Unlock();
 		return NULL;
+	}
+
+	// Makes the listening socket in directory, and starts the accept
+	// thread. A runtime directory must be a folder of uid 0 on the root
+	// file system ("/"), which lives in memory and is never read-only.
+	status_t _StartSocket(const char* directory, bool runtimeDirectory)
+	{
+		BString path(directory);
+		path << "/" << kSudoSocketName;
+
+		mkdir(directory, 0755);
+		struct stat dirStat;
+		if (lstat(directory, &dirStat) != 0 || !S_ISDIR(dirStat.st_mode)) {
+			syslog(LOG_ERR, "sudo_server: %s is not a folder", directory);
+			return B_ERROR;
+		}
+		if (runtimeDirectory) {
+			struct stat rootStat;
+			if (stat("/", &rootStat) != 0 || dirStat.st_dev != rootStat.st_dev
+				|| dirStat.st_uid != 0) {
+				syslog(LOG_ERR, "sudo_server: %s is not a root-owned folder "
+					"in memory", directory);
+				return B_ERROR;
+			}
+		}
+		chmod(directory, 0755);
+		unlink(path.String());
+
+		int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+		if (fd < 0) {
+			status_t error = errno;
+			syslog(LOG_ERR, "sudo_server: socket() failed: %s",
+				strerror(error));
+			return error;
+		}
+
+		struct sockaddr_un addr;
+		memset(&addr, 0, sizeof(addr));
+		addr.sun_family = AF_UNIX;
+		strlcpy(addr.sun_path, path.String(), sizeof(addr.sun_path));
+		if (bind(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr))
+				!= 0) {
+			status_t error = errno;
+			syslog(LOG_ERR, "sudo_server: bind(%s) failed: %s",
+				path.String(), strerror(error));
+			close(fd);
+			return error;
+		}
+		chmod(path.String(), 0666);
+
+		if (listen(fd, 16) != 0) {
+			status_t error = errno;
+			syslog(LOG_ERR, "sudo_server: listen() failed: %s",
+				strerror(error));
+			close(fd);
+			unlink(path.String());
+			return error;
+		}
+
+		fListenFd = fd;
+		fSocketPath = path;
+		fAcceptThread = spawn_thread(_AcceptLoop, "sudo socket accept",
+			B_NORMAL_PRIORITY, this);
+		if (fAcceptThread < 0) {
+			status_t error = fAcceptThread;
+			fAcceptThread = -1;
+			close(fListenFd);
+			fListenFd = -1;
+			unlink(path.String());
+			fSocketPath = "";
+			return error;
+		}
+		resume_thread(fAcceptThread);
+		syslog(LOG_INFO, "sudo_server: socket %s", path.String());
+		return B_OK;
 	}
 
 	static status_t _AcceptLoop(void* cookie)
@@ -1203,6 +1303,7 @@ private:
 
 	port_id			fAdminPort;
 	int				fListenFd;
+	BString			fSocketPath;
 	thread_id		fAcceptThread;
 	BLocker			fSessionsLock;
 	PendingSession*	fSessions;

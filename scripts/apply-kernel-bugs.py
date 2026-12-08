@@ -585,6 +585,17 @@ def install_boot_menu() -> None:
             "boot menu")
 
 
+def install_boot_try() -> None:
+    """Boot counter (docs/BOOT-TRY.md): the loader's main.cpp reads R5BootTry
+    when it chose the volume by itself and falls back to the previous package
+    state. The header and the EFI side are installed by install_efi_runtime();
+    the boot menu (menu.cpp) by install_boot_menu()."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    relative = "src/system/boot/loader/main.cpp"
+    install_file(root / "distro/kernel" / relative, HAIKU / relative,
+        "boot counter")
+
+
 def install_efi_runtime() -> None:
     """EFI runtime services (generic/efi/v1, MIT, docs/EFI-RUNTIME.md): the
     EFI.h header, the loader hand-over, the kernel boot item and the module.
@@ -594,6 +605,9 @@ def install_efi_runtime() -> None:
     for relative in (
         "headers/os/drivers/EFI.h",
         "headers/private/drivers/r5_efi_vars.h",
+        # the boot counter R5BootTry (docs/BOOT-TRY.md): loader, efi_vars,
+        # sudo_server
+        "headers/private/drivers/r5_boot_try.h",
         "headers/private/kernel/boot/r5_efi_runtime.h",
         "src/system/boot/platform/efi/Jamfile",
         "src/system/boot/platform/efi/cpu.cpp",
@@ -755,6 +769,48 @@ def install_recovery() -> None:
                 "times")
 
 
+def install_iommu() -> None:
+    """IOMMU round 1 (#4719, docs/KERNEL.md "DMA mapping and the IOMMU"):
+    the DMA layer (generic/dma/v1, MIT), the AMD-Vi module (iommu/amd_vi/v1,
+    MIT), DMAResource and compat bus_dma routed through it, the "iommu"
+    kernel setting and the "Disable IOMMU" boot-menu item. The package and
+    boot-module lines are in distro/desktop/build/jam/packages/Haiku."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    (HAIKU / "src/add-ons/kernel/generic/dma").mkdir(exist_ok=True)
+    (HAIKU / "src/add-ons/kernel/iommu/amd_vi").mkdir(parents=True,
+        exist_ok=True)
+    for relative in (
+        "headers/os/drivers/DMA.h",
+        "headers/private/kernel/r5_iommu.h",
+        "headers/private/system/safemode_defs.h",
+        "src/add-ons/kernel/generic/dma/Jamfile",
+        "src/add-ons/kernel/generic/dma/dma.cpp",
+        "src/add-ons/kernel/iommu/Jamfile",
+        "src/add-ons/kernel/iommu/amd_vi/Jamfile",
+        "src/add-ons/kernel/iommu/amd_vi/amd_vi.cpp",
+        "src/system/kernel/main.cpp",
+        "src/system/kernel/device_manager/dma_resources.h",
+        "src/system/kernel/device_manager/dma_resources.cpp",
+        "src/system/boot/loader/menu.cpp",
+        "src/libs/compat/freebsd_network/bus_dma.cpp",
+        "src/libs/compat/freebsd_network/device.c",
+    ):
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "iommu")
+    jam = HAIKU / "src/add-ons/kernel/generic/Jamfile"
+    anchor = "SubInclude HAIKU_TOP src add-ons kernel generic dpc ;\n"
+    line = "SubInclude HAIKU_TOP src add-ons kernel generic dma ;\n"
+    insert_once(jam, anchor, anchor + line, line, "dma jam")
+    if jam.read_text(encoding="utf-8").count(line) != 1:
+        raise SystemExit(f"{jam}: dma SubInclude is not there exactly once")
+    jam = HAIKU / "src/add-ons/kernel/Jamfile"
+    anchor = "SubInclude HAIKU_TOP src add-ons kernel interrupt_controllers ;\n"
+    line = "SubInclude HAIKU_TOP src add-ons kernel iommu ;\n"
+    insert_once(jam, anchor, anchor + line, line, "iommu jam")
+    if jam.read_text(encoding="utf-8").count(line) != 1:
+        raise SystemExit(f"{jam}: iommu SubInclude is not there exactly once")
+
+
 def main() -> int:
     install_smp_boot()
     install_kernel_sources()
@@ -764,11 +820,13 @@ def main() -> int:
     install_efi_runtime()
     install_boot_menu()
     install_recovery()
+    install_boot_try()
     install_rtsx()
     install_bfs_sticky()
     install_kit_crypt()
     install_fat()
     install_exfat()
+    install_iommu()
     # i2c_hid (RenkuOS b37a078925) and x86_acpi_cstates (air/OS 2c48d1ae0)
     # are listed in the native build/jam/packages/Haiku in distro/desktop.
     return 0

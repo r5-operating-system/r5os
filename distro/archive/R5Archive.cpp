@@ -51,6 +51,69 @@ static const char* kSettingsName = "r5/archives";
 namespace {
 
 
+/*!	Hands a caller's stream to a writer add-on, which deletes what it gets:
+	deleting this leaves the caller's stream alone. The caller keeps the
+	stream passed to BArchiveWriter(BPositionIO*, ...), the way Haiku's
+	BBitmapStream and BTranslatorRoster leave a stream to its owner.
+*/
+class CallerStream : public BPositionIO {
+public:
+	CallerStream(BPositionIO* target)
+		:
+		fTarget(target)
+	{
+	}
+
+	virtual ssize_t Read(void* buffer, size_t size)
+	{
+		return fTarget->Read(buffer, size);
+	}
+
+	virtual ssize_t Write(const void* buffer, size_t size)
+	{
+		return fTarget->Write(buffer, size);
+	}
+
+	virtual ssize_t ReadAt(off_t position, void* buffer, size_t size)
+	{
+		return fTarget->ReadAt(position, buffer, size);
+	}
+
+	virtual ssize_t WriteAt(off_t position, const void* buffer, size_t size)
+	{
+		return fTarget->WriteAt(position, buffer, size);
+	}
+
+	virtual off_t Seek(off_t position, uint32 seekMode)
+	{
+		return fTarget->Seek(position, seekMode);
+	}
+
+	virtual off_t Position() const
+	{
+		return fTarget->Position();
+	}
+
+	virtual status_t SetSize(off_t size)
+	{
+		return fTarget->SetSize(size);
+	}
+
+	virtual status_t GetSize(off_t* size) const
+	{
+		return fTarget->GetSize(size);
+	}
+
+	virtual status_t Flush()
+	{
+		return fTarget->Flush();
+	}
+
+private:
+	BPositionIO*	fTarget;
+};
+
+
 struct LoadedAddOn {
 	image_id		image;
 	BArchiveAddOn*	addOn;
@@ -737,7 +800,17 @@ BArchiveWriter::BArchiveWriter(BPositionIO* target, const char* format,
 	fFinished(false),
 	fFormat(-1)
 {
-	_Init(target, format, options);
+	// The caller keeps "target"; the add-on owns and deletes the wrapper.
+	if (target == NULL) {
+		fStatus = B_BAD_VALUE;
+		return;
+	}
+	CallerStream* stream = new(std::nothrow) CallerStream(target);
+	if (stream == NULL) {
+		fStatus = B_NO_MEMORY;
+		return;
+	}
+	_Init(stream, format, options);
 }
 
 
@@ -750,6 +823,9 @@ BArchiveWriter::~BArchiveWriter()
 }
 
 
+/*!	"target" is the writer's own (a BFile it made, or a CallerStream around
+	the caller's stream): it goes to the add-on, or is deleted on failure.
+*/
 void
 BArchiveWriter::_Init(BPositionIO* target, const char* format,
 	const BMessage* options)

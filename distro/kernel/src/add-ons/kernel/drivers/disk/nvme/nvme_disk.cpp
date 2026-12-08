@@ -431,7 +431,13 @@ nvme_disk_init_device(void* _info, void** _cookie)
 	restrictions.max_transfer_size = cstat->max_xfer_size;
 	info->max_io_blocks = cstat->max_xfer_size / nsstat.sector_size;
 
-	err = info->dma_resource.Init(restrictions, B_PAGE_SIZE, buffers, buffers);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// R5: pass the node, so the DMA layer knows the PCI device
+	err = info->dma_resource.Init(info->node, restrictions, B_PAGE_SIZE,
+		buffers, buffers);
+// SPDX-SnippetEnd
 	if (err != 0) {
 		TRACE_ERROR("failed to initialize DMA resource!\n");
 		nvme_ctrlr_close(info->ctrlr);

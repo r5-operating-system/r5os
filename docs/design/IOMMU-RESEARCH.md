@@ -269,6 +269,124 @@ In boot 3, `sysfs-iommu` and `groups` say SKIP: expected. Each boot writes `iomm
 `py scripts/hw-trace/iommu-check.py E:\iommu`
 It lists, per boot, the FAIL and missing files, a boot line without `iomem=relaxed`, the wrong domain type, `IommuEn` 0 while Linux has the IOMMU on, and an IVRS that differs between boots; it ends with `complete` or the count of what is missing. Then copy the folder to `generated/iommu-linux/` in the main checkout (local, not in git). The comparison of the whole R5 path against it is round 1 step 1.
 
-### Not tested
+### Result (7 Dec 2026)
+
+All three boots ran, `iommu-check.py` said `complete`. The data is in `generated/iommu-linux/iommu/{translated,pt,off}` (local, not in git). Section 8 compares the R5 path against it.
+
+### Not tested (before the capture)
 
 The scripts have not run on the reference machine. Tested on 7 Dec: `bash -n`, a run in WSL without IVRS or GPU (every item FAIL or SKIP, no hang, the folder and `status.txt` are written), `ivrs-decode.py` on a hand-made table, and `iommu-check.py` on that WSL folder. Whether the Arch kernel has `CONFIG_AMD_IOMMU_DEBUGFS`, and whether `/dev/mem` reads of the claimed range work with `iomem=relaxed`, shows only on the machine (`kconfig.txt` and the `mmio` item say which).
+
+## 8. Round 1 step 2: the whole diff (7 Dec 2026)
+
+The R5 AMD-Vi start compared against the Linux capture of section 7, register by register, as `docs/HARDWARE-BRINGUP.md` asks. There was no R5 IOMMU code before this round, so every line below is something the new module must do. Each row says what the firmware left (`off` boot), what Linux programmed (`pt` boot, and `translated` where it differs), what R5 round 1 does, and whether that is the same or a deliberate difference. The start itself cannot be traced (section 7), so the order comes from the AMD IOMMU specification (document 48882) and the Linux v7.2 source (`drivers/iommu/amd/init.c`, `amd_iommu_types.h`), read only. Register values are from `mmio-0.txt`, the IVRS from `ivrs-decoded.txt`.
+
+### 8.1 The table (IVRS)
+
+| Item | Capture | R5 round 1 | Same? |
+|---|---|---|---|
+| IVRS header | 420 bytes, rev 2, `HPQOEM 8A31`, identical in all three boots | Read with `acpi_module_info::get_table("IVRS")` and ACPICA's `ACPI_TABLE_IVRS` structures; length checked (ACPICA checked the checksum when it installed the table); rev 1 and 2 accepted | Same |
+| IVinfo `0x00203043` | EFRSup 1, DMA remap opt-in 1, GVA size 2, PA size 48, VA size 64 | Logged. EFRSup selects the IVHD EFR image (below). The opt-in bit asks the OS to turn DMA remapping on early; in pass-through there is nothing to protect yet, so it is only logged | Same (Linux does not act on the opt-in bit for an internal-only machine) |
+| IVHD blocks | 10h, 11h and 40h, all for device 00:00.2, capability 0x40, segment 0, base `0xfdf00000`, unit id 0, flags `0xb0` | **One** unit. Like Linux (`get_highest_supported_ivhd_type`), R5 uses the highest type it understands for each IOMMU device id: 40h. The 10h and 11h blocks are the same unit described for older readers and are skipped | Same |
+| IVHD flags `0xb0` | IotlbSup 1, Coherent 1, PPRSup 1; HtTunEn, PassPW, ResPassPW, Isoc 0 | Copied into Control (8.2) the way Linux does | Same |
+| EFR `0x206d73ef22254ade`, EFR2 0 | dmesg: "Using global IVHD EFR"; the MMIO register at 0x30 reads the same value | EFR from the IVHD (IVinfo EFRSup 1), checked against MMIO 0x30; a mismatch is logged and the AND of both is used. Bits used in round 1: IASup (bit 6, `INVALIDATE_IOMMU_ALL`), GTSup (bit 4). Logged: PPRSup, XTSup, NXSup, GASup, PCSup | Same |
+| Device range | `00:01.0`–`ff:1f.6`, DTE setting 0 | Every device id in the range gets a pass-through entry (8.3) | Deliberate difference: Linux `iommu=pt` gives a pass-through entry only to devices it probes (31 here) and blocks the other ids in the range. R5 has no per-device probe in round 1, so the whole range is open. Same result for every device that exists |
+| Alias range | `ff:00.0`–`ff:1f.7` → `00:14.5`, DTE 0 | Ids `0xff00`–`0xffff` and the alias target `0x00a5` get the same pass-through entry. `0xffff` (`ff:1f.7`) is only in the alias range, not in the first range: R5 covers it | Same |
+| Special HPET 0 | source `00:14.0`, DTE 0 | Recorded; only used for interrupt remapping | Same (no IR in round 1, answer 7) |
+| Special IOAPIC 33 | source `00:14.0` (`0x00a0`), DTE `0xd7` | Interrupt bits of `0xd7` written into the entry of `0x00a0` (8.3) | Same |
+| Special IOAPIC 34 | source `00:00.1` (`0x0001`), DTE 0 | `0x0001` is outside every range; its entry stays blocked for DMA, interrupts pass (IV 0) | Same |
+| ACPI HID `AMDI0020` FUR0–3 | at `00:14.5` (`0x00a5`), DTE `0x40` | Lint0Pass written into the entry of `0x00a5`; the device is in the range, so it is pass-through | Same. Note: Linux prints `rdevid:0xa0` for these four entries while the raw entry holds `0x00a5`. Both ids are pass-through in R5, so this has no effect in round 1; it needs a look before a UART is translated |
+| IVMD | none | IVMD types 20h, 21h and 22h are parsed and logged. In pass-through every device already reaches all memory one to one, so an IVMD range needs no entry of its own; round 2 maps them for translated devices. An IVMD exclusion range is logged and not programmed | Same for this machine (no IVMD). Linux programs nothing either |
+| ids `0x0000`–`0x0007` | not in any IVHD entry | Blocked for DMA (V 1, TV 1, IR 0, IW 0), like Linux `init_device_table_dma` | Same |
+
+### 8.2 Registers, in the order R5 writes them
+
+Bit names are from the AMD IOMMU specification; "RMW" is a 64-bit read, change of one bit, 64-bit write, as Linux `iommu_feature_enable/disable` does.
+
+| Step | Register (offset) | Firmware left (`off`) | Linux `pt` end state | R5 round 1 | Same? |
+|---|---|---|---|---|---|
+| 0 | Control (0x18) read | `0x0000220000000400`: Coherent 1, bits 41 and 45 set by firmware, **IommuEn 0** | — | Read and logged. If IommuEn is 1 (pre-boot DMA protection or a previous kernel), logged as "firmware left the IOMMU on" and taken over by step 1, like Linux outside kdump | Same |
+| 0 | Device table base (0x00) read | `0xb3b351ff`: base `0xb3b35000`, size 2 MiB | — | Read and logged, kept to put back if the start fails. That memory is ordinary RAM in the memory map (`b2920000-c5f7efff : System RAM`), so R5 never uses it and must replace the base before IommuEn | Same as Linux (it overwrites it) |
+| 0 | IVHD register base | `0xfdf00000` | — | Refused (`B_BAD_DATA`, nothing mapped) when it is 0, not 16 KiB aligned, or above 52 bits (PR #5001 review, F5) | Linux trusts the IVHD |
+| 1 | Control: CmdBufEn, EventIntEn, EventLogEn, GALogEn, GAIntEn, PPRLogEn, PprIntEn, IommuEn, IRTCacheDis cleared, one RMW each in this order | — | — | Same sequence (Linux `iommu_disable`) | Same |
+| 1a | Control: PPREn, GAEn, GAMEn, SmiFEn, SmiFLogEn, XTEn, IntCapXTEn cleared, and GTEn when the unit has no GT | all 0 | Linux does not clear them; it sets the ones it uses in `early_enable_iommu()` (rows 8 and 12) | Cleared, one RMW each: R5 sets up none of these, so a bit the firmware left on would point the unit at a log or interrupt format R5 did not prepare (PR #5001 review, F5) | All 0 on this machine, so Control after the start is unchanged |
+| 2 | Control: HtTunEn, PassPW, ResPassPW, Isoc from the IVHD flags (all 0 here), Coherent 1, InvTimeOut 4 (1 s) | Coherent 1, InvTimeOut 0 | Coherent 1, InvTimeOut 4 | Same (Linux `iommu_init_flags`, `CTRL_INV_TO_1S`) | Same |
+| 3 | Device table base (0x00) | `0xb3b351ff` | `0x010001ff`: base `0x1000000`, size field `0x1ff` = 2 MiB, below 4 GiB | A new 2 MiB contiguous table below 4 GiB, size field `0x1ff`, one 64-bit write | Same (address differs, layout the same) |
+| 4 | Command buffer base (0x08) | `0x0800000000000000` (length 8, base 0) | `0x09000001002e8000`: length 9 = 512 entries, 8 KiB | New 8 KiB buffer, length 9 | Same |
+| 4 | Command head (0x2000), tail (0x2008), then CmdBufEn | 0, 0 | head = tail = `0x210` (33 commands sent by capture time) | CmdBufEn off, head 0, tail 0 (32-bit writes), CmdBufEn on (Linux `amd_iommu_reset_cmd_buffer`) | Same. R5 sends 2 commands (8.4), so its head and tail read `0x20` |
+| 5 | Event log base (0x10), head (0x2010), tail (0x2018), EventLogEn | `0x08…`, 0, 0 | `0x09000001014ea000`: 512 entries, 8 KiB; head = tail = 0 | New 8 KiB log, length 9, head 0, tail 0; a stale EventOverflow in Status (bit 0, write 1 to clear) is cleared and logged; EventLogEn on | Same; the overflow clear is extra (PR #5001 review, F5) |
+| 6 | Exclusion base and limit (0x20, 0x28) | 0, 0 | 0, 0 (not written) | Not written; read back, and if ExEn is set without an IVMD asking for it, it is cleared and logged | Same for this machine |
+| 7 | Control GTEn (bit 16) | 0 | 1 (EFR GTSup) | 1 when GTSup, like Linux `iommu_enable_gt`. No entry uses guest tables, so it changes nothing for a device | Same |
+| 8 | Control GAEn, GAMEn (vAPIC), XTEn, IntCapXTEn | 0 | GAEn 1, GAMEn 1, XTEn 1, IntCapXTEn 1 | Left 0 | **Deliberate difference**: interrupt remapping, x2APIC remapping and guest vAPIC are the later round (answer 7) |
+| 9 | Control IommuEn (bit 0) | 0 | 1 | 1 | Same |
+| 10 | Invalidation | — | `INVALIDATE_IOMMU_ALL` + `COMPLETION_WAIT` (Linux `amd_iommu_flush_all`, EFR IASup 1) | Same two commands (8.4). A unit without IASup gets `INVALIDATE_DEVTAB_ENTRY` for every id and `INVALIDATE_IOMMU_PAGES` for domain 1, each batch ended by a completion wait | Same |
+| 11 | Event interrupt | — | EventIntEn 1, delivered through IntCapXT ("IOMMU-MSI … AMD-Vi0-Evt" in `/proc/interrupts`, 0 interrupts) | EventIntEn 0; a kernel daemon reads the event log once a second and at shutdown | **Deliberate difference**: Linux's event interrupt uses the x2APIC interrupt capability (IntCapXTEn), which belongs to the interrupt-remapping round. Owner question 2 below |
+| 12 | PPR log (0x38) and PPRLogEn, PprIntEn, PPREn | `0x08…`, 0 | `0x09000001014ec000`, all three 1 | Left off | **Deliberate difference**: R5 turns on PRI in no device, so no device can send a page request. Linux enables it for SVA on the GPU |
+| 13 | GA log (0xe0, 0xe8), GALogEn, GAIntEn | `0x08…`, 0 | base `0x080000010323e000`, both 1 | Left off | **Deliberate difference**: guest vAPIC, interrupt-remapping round |
+| — | Performance counters (MMIO 0x40000 on, `fdf00000-fdf7ffff` claimed by Linux) | — | used by perf | R5 maps only 0x0000–0x3fff | **Deliberate difference**: not needed |
+| — | PCI config of 00:00.2 | cap header `0x190b640f` at 0x40, base `0xfdf00001` at 0x44; identical in all boots | not written | Not read or written: everything R5 needs is in the IVHD and in MMIO | Deliberate (Linux reads the cap header for NpCache, which is 0 here and does not matter in pass-through) |
+| — | Status (0x2020) after the start | 0 | `0x198`: EventLogRun, CmdBufRun, PprLogRun, GALogRun | Expected `0x18`: EventLogRun, CmdBufRun | Follows from rows 12 and 13 |
+
+So the Control value R5 must read back after its start is `0x0000220000011485` (IommuEn, EventLogEn, InvTimeOut 4, Coherent, CmdBufEn, GTEn, and the firmware's bits 41 and 45). Linux's `0x000c22003203f48d` has, on top of that, EventIntEn, PPRLogEn, PprIntEn, PPREn, GAEn, GAMEn, GALogEn, GAIntEn, XTEn and IntCapXTEn: exactly rows 8, 11, 12 and 13.
+
+### 8.3 Device table entries (256 bits each)
+
+Field positions from the specification and Linux `amd_iommu_types.h` (`DEV_ENTRY_*`).
+
+| Entry | V (0) | TV (1) | Mode (11:9) | IR (61) | IW (62) | DomainID (79:64) | IV (128) | Interrupt bits (184–191, 105:104) |
+|---|---|---|---|---|---|---|---|---|
+| Linux, identity domain (`set_dte_entry`, no SNP) | 1 | 1 | 0 | 1 | 1 | identity domain id | 1 (IR on) | from the IVHD DTE setting |
+| R5, every id in an IVHD range or alias range, and the alias target | 1 | 1 | 0 | 1 | 1 | 1 | **0** | from the IVHD DTE setting |
+| Linux and R5, ids in no IVHD entry | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+Mode 0 with TV 1 means "no translation, access by IR and IW": the device address is the physical address. IV 0 means interrupts pass unchanged, which is what R5 does today without an IOMMU. The IVHD DTE setting byte maps as INITPass → bit 184, EIntPass → 185, NMIPass → 186, SysMgt → 105:104, Lint0Pass → 190, Lint1Pass → 191 (Linux `set_dev_entry_from_acpi`); with IV 0 they have no effect, R5 writes them so the table matches the firmware's request. Linux also enables ATS, PASID and PRI on the GPU (it is in the identity domain because it supports PASID, `amd_iommu_def_domain_type`; in the `translated` boot `04:00.0` is still `identity`). R5 enables none of these in a device, so the I bit (96) stays 0.
+
+The whole table is written before IommuEn, and the hardware has no entry cached from the firmware once `INVALIDATE_IOMMU_ALL` completed. Linux instead writes entries as devices attach and invalidates each one (the rest of its 33 commands).
+
+### 8.4 Commands
+
+| Command | Opcode | Fields R5 sets | Linux |
+|---|---|---|---|
+| `INVALIDATE_IOMMU_ALL` | 0x08 | none | same (`build_inv_all`) |
+| `COMPLETION_WAIT` | 0x01 | S 1, store address (8-byte aligned, physical), store data = a counter; I 0, F 0 | same (`build_completion_wait`); Linux waits up to about 2 s, R5 waits 1 s and then stops the start |
+| `INVALIDATE_DEVTAB_ENTRY` | 0x02 | device id | only without IASup |
+| `INVALIDATE_IOMMU_PAGES` | 0x03 | domain 1, S 1, address `0x7ffffffffffff000` (all pages), PDE 1 | only without IASup |
+
+A command is written at the tail, then the tail register is advanced (32-bit write). A full buffer (next tail = head) is waited out with the same 1 s limit.
+
+### 8.5 The event log
+
+Each 16-byte entry: event code in bits 63:60 of the first quadword, device id in bits 15:0, the address in the second quadword. R5 prints the code by name (ILLEGAL_DEV_TABLE_ENTRY, IO_PAGE_FAULT, DEV_TAB_HARDWARE_ERROR, PAGE_TAB_HARDWARE_ERROR, ILLEGAL_COMMAND_ERROR, COMMAND_HARDWARE_ERROR, IOTLB_INV_TIMEOUT, INVALID_DEVICE_REQUEST), the device as bus:device.function, the address and the four raw words, then writes the head register. An overflow (Status bit 0) is cleared the way Linux `amd_iommu_restart_event_logging` does: EventLogEn off, write 1 to the overflow bit, EventLogEn on. Linux saw no events in any boot (`event-log` 0, interrupt count 0).
+
+### 8.6 Stop at shutdown
+
+Linux sets `x86_platform.iommu_shutdown = disable_iommus`, which runs `iommu_disable` (step 1 above) after every device driver has been shut down. R5 registers an R5 shutdown hook (`r5_shutdown.h`) when the start succeeds. Hooks run newest first, and the IOMMU starts before the graphics driver and the card reader register theirs, so the IOMMU stop runs after the GPU stop hook (`docs/GRAPHICS.md`, "GFX9 stop at shutdown"), whose order is not touched. The hook reads the event log one last time, then runs the same disable sequence as step 1. Like Linux it leaves the table base registers as they are.
+
+### 8.7 The display (rIOMMU)
+
+With IommuEn 1, the display's rIOMMU reports active in both Linux boots that had the IOMMU on: `DCHVM_RIOMMU_CTRL0 0x2`, `STAT0 0x3`, also in `pt`; in `off` both are 0. So even pass-through changes the display path (#4719). R5's Display Core takes the HostVM path only when `is_hvm_enabled` is set (`distro/display/amd/dm/r5_amd_display.c:259`), which this round does not change (AGENTS.md: no Display Core changes). The IOMMU starts before the graphics driver, as in Linux, so Display Core never sees the rIOMMU change under it. Whether the panel and HDMI stay right with the rIOMMU active is a stick check, not something the code can prove.
+
+### 8.8 Differences that remain, all deliberate
+
+1. Interrupt remapping, x2APIC remapping, IntCapXT and guest vAPIC (Control bits 17, 25, 28, 29, 50, 51; IV 0 in every entry): the later round (answer 7).
+2. The event log is polled once a second, not interrupt-driven (follows from 1).
+3. PPR log off; no ATS, PASID or PRI in any device.
+4. Every id in the IVHD ranges is pass-through, not only the devices that exist.
+5. No performance counters, no PCI config access.
+
+Nothing else differs. Each one is also named in the module source where it applies.
+
+### 8.9 The owner's answers for round 1 step 2 (7 Dec 2026)
+
+| # | Question | Answer |
+|---|---|---|
+| 11 | The settings line that turns it on during opt-in | **`iommu true` in the kernel settings file** (`/boot/system/settings/kernel/drivers/kernel`, next to the `acpi` and `smp` lines). "Disable IOMMU" in the boot menu always wins. When it becomes the default, the line goes and only the boot menu stays (answer 5a). |
+| 12 | Event log | **Polled once a second** by a kernel daemon, and once more at shutdown (row 11 of 8.2). |
+| 13 | Ids in no IVRS entry | **Blocked for DMA, like Linux** (8.3, last row). |
+| 14 | GT and the PPR log | **GTEn on like Linux, PPR log off** (rows 7 and 12 of 8.2). |
+
+### 8.10 Where the DMA layer meets the drivers in round 1
+
+- `DMAResource` gets a new `Init()` that also takes the device node; `Init(device_node*, …)` uses it too. **NVMe** called the restrictions-only `Init()`, so `nvme_disk` now passes its node (one line). **mmc_disk** already passed its node. `usb_disk`, `virtio_block` and `ram_disk` pass no node and stay on physical addresses: for USB the DMA is done by the xHCI controller, which is one of the direct `get_memory_map()` drivers with their own issues.
+- In round 1 `DMAResource` sends every vec through `map_physical()` and checks that the device address equals the physical address. The vecs of a `DMABuffer` stay physical, because `IOOperation` copies bounce buffers by their physical address; round 2 keeps the device addresses next to them before any device behind a `DMAResource` is translated. Until then a translated device is refused with an error, not given a wrong address.
+- compat `bus_dma`: `bus_get_dma_tag(dev)` returns a root tag that names the PCI function when that function sits behind an IOMMU (NULL otherwise, as before), so every tag below it knows its device. The segments a driver gets are device addresses from `map_physical()` (they are only ever given to the device; bounce copies use virtual addresses), and `bus_dmamap_unload()` gives them back.

@@ -18,8 +18,11 @@
 	BootCurrent, Timeout, ...). Writes: only Boot#### (four upper-case hex
 	digits), BootOrder and BootNext of the global GUID, with the attributes
 	non-volatile, boot service and runtime access. Boot#### and BootNext
-	may be deleted (size 0), BootOrder not. Everything else is refused with
-	B_NOT_ALLOWED, Secure Boot variables always.
+	may be deleted (size 0), BootOrder not. Since 8 Dec 2026 also the boot
+	counter R5BootTry of R5's own vendor GUID (<r5_boot_try.h>,
+	docs/BOOT-TRY.md): read, deleted, or written whole with those
+	attributes and contents that r5_boot_try_valid() accepts. Everything
+	else is refused with B_NOT_ALLOWED, Secure Boot variables always.
 */
 
 

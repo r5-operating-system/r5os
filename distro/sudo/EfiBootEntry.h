@@ -24,5 +24,12 @@ status_t	efi_add_boot_entry(const char* partitionPath,
 // Sets BootNext to "number" when Boot#### of that number exists.
 status_t	efi_set_boot_next(uint16 number);
 
+// Added 8 Dec 2026 (update service, step 3): like efi_add_boot_entry() with
+// the menu line "description", but BootOrder keeps its first entry: an
+// entry already in the order keeps its place, a new one goes to the end.
+status_t	efi_add_extra_boot_entry(const char* partitionPath,
+				const char* loaderPath, const char* description,
+				uint16* _number);
+
 
 #endif	// _R5_EFI_BOOT_ENTRY_H
