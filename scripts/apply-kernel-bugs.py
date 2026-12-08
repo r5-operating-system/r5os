@@ -572,6 +572,9 @@ def install_boot_menu() -> None:
     for relative in (
         "headers/private/kernel/boot/platform/generic/text_menu.h",
         "src/system/boot/loader/menu.cpp",
+        # the boot partition choice leaves every partition in gPartitions,
+        # so the menu sees the recovery partition
+        "src/system/boot/loader/vfs.cpp",
         "src/system/boot/platform/generic/text_menu.cpp",
         "src/system/boot/platform/efi/menu.cpp",
         "src/system/boot/platform/efi/r5_other_systems.cpp",

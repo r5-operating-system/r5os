@@ -981,6 +981,18 @@ AutoMounter::_MountVolume(const BMessage* message)
 	if (roster.GetPartitionWithID(id, &device, &partition) != B_OK)
 		return;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A mount on request skips the recovery partition too, like the
+	// automatic mounts in MountVisitor::Visit() (INSTALLER.md, section 16).
+	if (r5_is_recovery_partition_type(partition->Type())) {
+		syslog(LOG_INFO, "mount_server: the recovery partition is not "
+			"mounted");
+		return;
+	}
+	// SPDX-SnippetEnd
+
 	uint32 mountFlags;
 	if (!_SuggestMountFlags(partition, &mountFlags))
 		return;

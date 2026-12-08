@@ -1321,11 +1321,19 @@ mount_recovery_partition(Node* bootDevice)
 {
 	Partition* fallback = NULL;
 	Partition* chosen = NULL;
+	int32 count = 0;
+	int32 candidates = 0;
 	NodeIterator iterator = gPartitions.GetIterator();
 	Partition* partition;
 	while ((partition = (Partition*)iterator.Next()) != NULL) {
+		count++;
+		dprintf("R5 recovery: loader partition at %" B_PRIdOFF ", %" B_PRIdOFF
+			" bytes, type \"%s\", \"%s\"\n", partition->offset, partition->size,
+			partition->type != NULL ? partition->type : "(none)",
+			partition->name != NULL ? partition->name : "");
 		if (!r5_is_recovery_partition_type(partition->type))
 			continue;
+		candidates++;
 		dprintf("R5 recovery: partition at %" B_PRIdOFF ", %" B_PRIdOFF
 			" bytes, \"%s\", %s\n", partition->offset, partition->size,
 			partition->name != NULL ? partition->name : "",
@@ -1343,6 +1351,8 @@ mount_recovery_partition(Node* bootDevice)
 	}
 	if (chosen == NULL)
 		chosen = fallback;
+	dprintf("R5 recovery: %" B_PRId32 " recovery candidates among %" B_PRId32
+		" loader partitions\n", candidates, count);
 	if (chosen == NULL) {
 		dprintf("R5 recovery: no recovery partition in the loader's list\n");
 		return NULL;
