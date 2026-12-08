@@ -5,7 +5,8 @@
 distro/storage into the Haiku tree, its Jam SubInclude and the image lists.
 Copy only, no string patch of Haiku C++.
 
-- distro/storage (Jamfile, R5Storage.*) -> src/libs/r5storage, and
+- distro/storage (Jamfile, R5Storage.*, SystemCheck.cpp) ->
+  src/libs/r5storage, and
   R5Storage.h in headers/os/storage: libr5storage.so, both images
 
 Runs after apply-archive.py, whose lines it follows.
@@ -32,7 +33,8 @@ def copy_file(source: pathlib.Path, target: pathlib.Path) -> bool:
 def copy_sources() -> None:
     count = 0
     library = HAIKU / "src" / "libs" / "r5storage"
-    for name in ("Jamfile", "R5Storage.cpp", "R5Storage.h"):
+    for name in ("Jamfile", "R5Storage.cpp", "R5Storage.h",
+            "SystemCheck.cpp"):
         if not (SRC / name).is_file():
             raise SystemExit(f"missing {SRC / name}")
         if copy_file(SRC / name, library / name):

@@ -1,10 +1,16 @@
 /*
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
+ *
+ * The Storage Kit's disk checks (R5Storage.h, docs/LIBR5.md "Disk checks"):
+ * BStorageKit::BSystemCheck, r5_is_windows_volume() and
+ * r5_get_esp_system_folders(). Moved here from the installer on
+ * 8 Dec 2026, so the installer, installer-check, mount_server and
+ * DriveSetup link one implementation.
  */
 
 
-#include "SystemCheck.h"
+#include "R5Storage.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -37,13 +43,16 @@
 #include <fs_volume.h>
 
 
+namespace BStorageKit {
+
+
 static const off_t kMegabyte = 1000LL * 1000;
 static const off_t kGigabyte = 1000LL * kMegabyte;
 static const off_t kMebibyte = 1024LL * 1024;
 
-const off_t kSystemCheckR5Minimum = 20 * kGigabyte;
-const off_t kSystemCheckOtherExtra = 20 * kGigabyte;
-const off_t kSystemCheckR5Suggested = 64 * kGigabyte;
+static const off_t kSystemCheckR5Minimum = 20 * kGigabyte;
+static const off_t kSystemCheckOtherExtra = 20 * kGigabyte;
+static const off_t kSystemCheckR5Suggested = 64 * kGigabyte;
 
 // Haiku's names (the NTFS add-on's pretty name, the GPT module's
 // gpt_known_guids.h, the MBR module's PartitionMap.cpp).
@@ -101,16 +110,6 @@ read_raw(const char* path, off_t offset, void* buffer, size_t length)
 // #pragma mark - single checks
 
 
-bool
-system_check_is_bitlocker(const char* path)
-{
-	uint8 sector[512];
-	if (read_raw(path, 0, sector, sizeof(sector)) != B_OK)
-		return false;
-	return memcmp(sector + 3, "-FVE-FS-", 8) == 0;
-}
-
-
 /*!	Applies the update sequence array of an NTFS multi-sector record in
 	place: the last two bytes of each 512-byte stride hold the sequence
 	number and are replaced by the saved bytes. Facts of the documented
@@ -136,7 +135,7 @@ apply_fixups(uint8* record, size_t size)
 }
 
 
-status_t
+static status_t
 system_check_ntfs_journal(const char* path, bool* cachedMetadata,
 	bool* notClean)
 {
@@ -254,7 +253,7 @@ system_check_ntfs_journal(const char* path, bool* cachedMetadata,
 }
 
 
-bool
+static bool
 system_check_is_hibernated(const char* mountPoint, char header[5])
 {
 	memset(header, 0, 5);
@@ -271,7 +270,7 @@ system_check_is_hibernated(const char* mountPoint, char header[5])
 }
 
 
-uint32
+static uint32
 system_check_raw_content(const char* path, BString* contentType,
 	BString* volumeName)
 {
@@ -281,16 +280,16 @@ system_check_raw_content(const char* path, BString* contentType,
 
 	if (memcmp(block + 3, "-FVE-FS-", 8) == 0) {
 		contentType->SetTo("BitLocker");
-		return SYSTEM_CHECK_BITLOCKER;
+		return B_SYSTEM_CHECK_BITLOCKER;
 	}
 	if (memcmp(block, "LUKS\xba\xbe", 6) == 0) {
 		contentType->SetTo("LUKS");
-		return SYSTEM_CHECK_LUKS;
+		return B_SYSTEM_CHECK_LUKS;
 	}
 	if (memcmp(block + 4096 - 10, "SWAPSPACE2", 10) == 0
 		|| memcmp(block + 4096 - 10, "SWAP-SPACE", 10) == 0) {
 		contentType->SetTo("Linux swap");
-		return SYSTEM_CHECK_SWAP;
+		return B_SYSTEM_CHECK_SWAP;
 	}
 
 	// ext2/3/4: the superblock at 1024, magic 0xef53 at 0x38; has_journal
@@ -310,7 +309,7 @@ system_check_raw_content(const char* path, BString* contentType,
 		memcpy(name, super + 0x78, 16);
 		name[16] = '\0';
 		volumeName->SetTo(name);
-		return SYSTEM_CHECK_EXT;
+		return B_SYSTEM_CHECK_EXT;
 	}
 
 	// btrfs: the superblock at 64 KiB, magic "_BHRfS_M" at 0x40.
@@ -318,13 +317,13 @@ system_check_raw_content(const char* path, BString* contentType,
 	if (read_raw(path, 0x10000, block, sizeof(block)) == B_OK
 		&& memcmp(block + 0x40, "_BHRfS_M", 8) == 0) {
 		contentType->SetTo("btrfs");
-		return SYSTEM_CHECK_BTRFS;
+		return B_SYSTEM_CHECK_BTRFS;
 	}
 	return 0;
 }
 
 
-BString
+static BString
 system_check_esp_folder_name(const char* folder, bool* isSystem)
 {
 	*isSystem = false;
@@ -378,22 +377,6 @@ system_check_esp_folder_name(const char* folder, bool* isSystem)
 }
 
 
-void
-system_check_esp_systems(const char* mountPoint, BStringList* folders)
-{
-	BPath efiPath(mountPoint, "EFI");
-	BDirectory efi(efiPath.Path());
-	BEntry entry;
-	while (efi.InitCheck() == B_OK && efi.GetNextEntry(&entry) == B_OK) {
-		char folder[B_FILE_NAME_LENGTH];
-		if (entry.GetName(folder) != B_OK || !entry.IsDirectory())
-			continue;
-		bool isSystem = false;
-		system_check_esp_folder_name(folder, &isSystem);
-		if (isSystem)
-			folders->Add(folder);
-	}
-}
 
 
 /*!	What system_check_mount() mounted: the volume and the folder it made.
@@ -481,25 +464,25 @@ system_check_unmount(BDiskDevice* device, const system_check_mounted& mounted)
 }
 
 
-// #pragma mark - SystemCheck
+// #pragma mark - BSystemCheck
 
 
-SystemCheck::SystemCheck(partition_id disk, uint32 flags)
+BSystemCheck::BSystemCheck(partition_id disk, uint32 flags)
 	:
 	fDisk(disk),
 	fFlags(flags),
 	fStatus(B_NO_INIT),
-	fVerdict(SYSTEM_CHECK_NO_OTHER_SYSTEM),
+	fVerdict(B_SYSTEM_CHECK_NO_OTHER_SYSTEM),
 	fReasons(0),
 	fGPT(false),
 	fMBR(false),
 	fPrimaryCount(0),
 	fHasESP(false)
 {
-	fHealth.mediaStatus = B_NO_INIT;
-	fHealth.readOnly = false;
-	fHealth.readErrors = 0;
-	fHealth.smartAvailable = false;
+	fHealth.media_status = B_NO_INIT;
+	fHealth.read_only = false;
+	fHealth.read_errors = 0;
+	fHealth.smart_available = false;
 
 	BDiskDeviceRoster roster;
 	BDiskDevice device;
@@ -509,67 +492,67 @@ SystemCheck::SystemCheck(partition_id disk, uint32 flags)
 }
 
 
-SystemCheck::~SystemCheck()
+BSystemCheck::~BSystemCheck()
 {
 }
 
 
 status_t
-SystemCheck::InitCheck() const
+BSystemCheck::InitCheck() const
 {
 	return fStatus;
 }
 
 
 int32
-SystemCheck::CountSystems() const
+BSystemCheck::CountSystems() const
 {
 	return fSystems.CountItems();
 }
 
 
 const system_check_system*
-SystemCheck::SystemAt(int32 index) const
+BSystemCheck::SystemAt(int32 index) const
 {
 	return fSystems.ItemAt(index);
 }
 
 
 int32
-SystemCheck::CountPartitions() const
+BSystemCheck::CountPartitions() const
 {
 	return fPartitions.CountItems();
 }
 
 
 const system_check_partition*
-SystemCheck::PartitionAt(int32 index) const
+BSystemCheck::PartitionAt(int32 index) const
 {
 	return fPartitions.ItemAt(index);
 }
 
 
 int32
-SystemCheck::CountRooms() const
+BSystemCheck::CountRooms() const
 {
 	return fRooms.CountItems();
 }
 
 
 const system_check_room*
-SystemCheck::RoomAt(int32 index) const
+BSystemCheck::RoomAt(int32 index) const
 {
 	return fRooms.ItemAt(index);
 }
 
 
 const system_check_room*
-SystemCheck::SuggestedRoom() const
+BSystemCheck::SuggestedRoom() const
 {
 	// P23: free space without a system first, otherwise the most free
 	// space; RoomAt() is sorted that way, so the first usable one.
 	for (int32 i = 0; i < fRooms.CountItems(); i++) {
-		if (fRooms.ItemAt(i)->verdict == SYSTEM_CHECK_POSSIBLE)
+		if (fRooms.ItemAt(i)->verdict == B_SYSTEM_CHECK_POSSIBLE)
 			return fRooms.ItemAt(i);
 	}
 	return NULL;
@@ -577,7 +560,7 @@ SystemCheck::SuggestedRoom() const
 
 
 BString
-SystemCheck::SystemNames() const
+BSystemCheck::SystemNames() const
 {
 	// P22: "Windows", "Windows and Ubuntu", "Windows, Ubuntu and Fedora".
 	// The words are joined by the window through its catalog; here only
@@ -594,11 +577,11 @@ SystemCheck::SystemNames() const
 
 
 status_t
-SystemCheck::_Run(BDiskDevice& device)
+BSystemCheck::_Run(BDiskDevice& device)
 {
 	fGPT = type_is(device.ContentType(), kPartitionTypeEFI);
 	fMBR = type_is(device.ContentType(), kPartitionTypeIntel);
-	fHealth.readOnly = device.IsReadOnly();
+	fHealth.read_only = device.IsReadOnly();
 
 	BPath path;
 	if (device.GetPath(&path) == B_OK) {
@@ -608,15 +591,15 @@ SystemCheck::_Run(BDiskDevice& device)
 			if (ioctl(fd, B_GET_MEDIA_STATUS, &media, sizeof(media)) != 0)
 				media = B_OK;
 					// a driver without the call: no error known
-			fHealth.mediaStatus = media;
+			fHealth.media_status = media;
 			device_geometry geometry;
 			if (ioctl(fd, B_GET_GEOMETRY, &geometry, sizeof(geometry)) == 0
 				&& geometry.read_only) {
-				fHealth.readOnly = true;
+				fHealth.read_only = true;
 			}
 			close(fd);
 		} else
-			fHealth.mediaStatus = errno;
+			fHealth.media_status = errno;
 	}
 
 	for (int32 i = 0; i < device.CountChildren(); i++) {
@@ -637,7 +620,7 @@ SystemCheck::_Run(BDiskDevice& device)
 
 
 void
-SystemCheck::_CheckPartition(BPartition* partition)
+BSystemCheck::_CheckPartition(BPartition* partition)
 {
 	system_check_partition* info
 		= new(std::nothrow) system_check_partition;
@@ -648,41 +631,41 @@ SystemCheck::_CheckPartition(BPartition* partition)
 	info->size = partition->Size();
 	info->used = -1;
 	info->flags = 0;
-	memset(info->hiberHeader, 0, sizeof(info->hiberHeader));
+	memset(info->hiber_header, 0, sizeof(info->hiber_header));
 	if (partition->ContentType() != NULL)
-		info->contentType = partition->ContentType();
+		info->content_type = partition->ContentType();
 	if (partition->ContentName() != NULL)
-		info->volumeName = partition->ContentName();
+		info->volume_name = partition->ContentName();
 	fPartitions.AddItem(info);
 
 	if (partition->IsReadOnly())
-		info->flags |= SYSTEM_CHECK_READ_ONLY;
+		info->flags |= B_SYSTEM_CHECK_READ_ONLY;
 
 	const char* type = partition->Type();
 	if (type_is(type, "Microsoft Reserved"))
-		info->flags |= SYSTEM_CHECK_MICROSOFT_RESERVED;
+		info->flags |= B_SYSTEM_CHECK_MICROSOFT_RESERVED;
 	else if (type_is(type, "Microsoft Recovery"))
-		info->flags |= SYSTEM_CHECK_WINDOWS_RECOVERY;
+		info->flags |= B_SYSTEM_CHECK_WINDOWS_RECOVERY;
 	else if (type_starts(type, "Microsoft LDM"))
-		info->flags |= SYSTEM_CHECK_DYNAMIC_DISK;
+		info->flags |= B_SYSTEM_CHECK_DYNAMIC_DISK;
 	else if (type_is(type, "Linux swap"))
-		info->flags |= SYSTEM_CHECK_SWAP;
+		info->flags |= B_SYSTEM_CHECK_SWAP;
 	else if (type_starts(type, "Apple") || type_starts(type, "ChromeOS")
 		|| type_starts(type, "FreeBSD") || type_starts(type, "NetBSD")
 		|| type_starts(type, "OpenBSD") || type_starts(type, "MidnightBSD")
 		|| type_starts(type, "DragonFlyBSD") || type_starts(type, "Solaris")) {
-		info->flags |= SYSTEM_CHECK_OTHER_SYSTEM;
+		info->flags |= B_SYSTEM_CHECK_OTHER_SYSTEM;
 	}
 
 	BPath path;
 	if (partition->GetPath(&path) != B_OK) {
-		info->flags |= SYSTEM_CHECK_READ_ERROR;
-		fHealth.readErrors++;
+		info->flags |= B_SYSTEM_CHECK_READ_ERROR;
+		fHealth.read_errors++;
 		return;
 	}
 
 	if (type_is(type, kESPType)) {
-		info->flags |= SYSTEM_CHECK_ESP;
+		info->flags |= B_SYSTEM_CHECK_ESP;
 		fHasESP = true;
 		_CheckEsp(partition);
 		return;
@@ -690,19 +673,19 @@ SystemCheck::_CheckPartition(BPartition* partition)
 
 	const char* content = partition->ContentType();
 	if (type_is(content, kNTFSContent)) {
-		info->flags |= SYSTEM_CHECK_NTFS;
+		info->flags |= B_SYSTEM_CHECK_NTFS;
 		bool cached = false;
 		bool notClean = false;
 		status_t status = system_check_ntfs_journal(path.Path(), &cached,
 			&notClean);
 		if (status == B_OK) {
 			if (cached)
-				info->flags |= SYSTEM_CHECK_CACHED_METADATA;
+				info->flags |= B_SYSTEM_CHECK_CACHED_METADATA;
 			if (notClean)
-				info->flags |= SYSTEM_CHECK_JOURNAL_NOT_CLEAN;
+				info->flags |= B_SYSTEM_CHECK_JOURNAL_NOT_CLEAN;
 		} else if (status != B_BAD_DATA) {
-			info->flags |= SYSTEM_CHECK_READ_ERROR;
-			fHealth.readErrors++;
+			info->flags |= B_SYSTEM_CHECK_READ_ERROR;
+			fHealth.read_errors++;
 		}
 
 		// Windows folder, hiberfil.sys, how full: from the mounted volume.
@@ -712,7 +695,7 @@ SystemCheck::_CheckPartition(BPartition* partition)
 		BDiskDevice* device = partition->Device();
 		system_check_mounted mounted;
 		mounted.volume = -1;
-		if ((fFlags & kSystemCheckMayMount) != 0)
+		if ((fFlags & B_SYSTEM_CHECK_MAY_MOUNT) != 0)
 			partition = system_check_mount(partition, &mounted);
 		BPath mountPoint;
 		if (partition != NULL && partition->IsMounted()
@@ -726,10 +709,10 @@ SystemCheck::_CheckPartition(BPartition* partition)
 			BPath system(mountPoint.Path(), "Windows/System32");
 			struct stat st;
 			if (stat(system.Path(), &st) == 0 && S_ISDIR(st.st_mode))
-				info->flags |= SYSTEM_CHECK_WINDOWS_FOLDER;
+				info->flags |= B_SYSTEM_CHECK_WINDOWS_FOLDER;
 			if (system_check_is_hibernated(mountPoint.Path(),
-					info->hiberHeader)) {
-				info->flags |= SYSTEM_CHECK_HIBERNATED;
+					info->hiber_header)) {
+				info->flags |= B_SYSTEM_CHECK_HIBERNATED;
 			} else {
 				// hiberfil.sys is there but could not be read: unknown,
 				// not "awake".
@@ -739,17 +722,17 @@ SystemCheck::_CheckPartition(BPartition* partition)
 				if (file.InitCheck() != B_ENTRY_NOT_FOUND
 					&& (file.InitCheck() != B_OK
 						|| file.ReadAt(0, header, 4) != 4)) {
-					info->flags |= SYSTEM_CHECK_NOT_INSPECTED;
+					info->flags |= B_SYSTEM_CHECK_NOT_INSPECTED;
 				}
 			}
 		} else {
 			// No read-only mount (refused, failed, or not allowed): the
 			// hibernation file and the Windows folder were not seen.
-			info->flags |= SYSTEM_CHECK_NOT_INSPECTED;
+			info->flags |= B_SYSTEM_CHECK_NOT_INSPECTED;
 		}
 		system_check_unmount(device, mounted);
 
-		if ((info->flags & SYSTEM_CHECK_WINDOWS_FOLDER) != 0)
+		if ((info->flags & B_SYSTEM_CHECK_WINDOWS_FOLDER) != 0)
 			_AddSystem("Windows", NULL, id, info->flags);
 		return;
 	}
@@ -757,9 +740,9 @@ SystemCheck::_CheckPartition(BPartition* partition)
 	if (type_starts(content, kExtContentPrefix)
 		|| type_is(content, kPartitionTypeEXT2)
 		|| type_is(content, kPartitionTypeEXT3)) {
-		info->flags |= SYSTEM_CHECK_EXT;
+		info->flags |= B_SYSTEM_CHECK_EXT;
 	} else if (type_is(content, kPartitionTypeBTRFS))
-		info->flags |= SYSTEM_CHECK_BTRFS;
+		info->flags |= B_SYSTEM_CHECK_BTRFS;
 
 	if (content == NULL) {
 		// Not a file system Haiku knows: look at the raw signature.
@@ -769,32 +752,32 @@ SystemCheck::_CheckPartition(BPartition* partition)
 			&rawName);
 		info->flags |= raw;
 		if (raw != 0) {
-			info->contentType = rawType;
+			info->content_type = rawType;
 			if (rawName.Length() > 0)
-				info->volumeName = rawName;
+				info->volume_name = rawName;
 		}
 		// BitLocker on a Windows data partition: the encrypted Windows.
 		// Its start folder (Microsoft) merges with it.
-		if ((raw & SYSTEM_CHECK_BITLOCKER) != 0) {
+		if ((raw & B_SYSTEM_CHECK_BITLOCKER) != 0) {
 			_AddSystem("Windows", NULL, info->id, info->flags);
 			return;
 		}
-	} else if ((info->flags & SYSTEM_CHECK_EXT) != 0) {
+	} else if ((info->flags & B_SYSTEM_CHECK_EXT) != 0) {
 		// Haiku says ext2/3/4 in one name; the superblock tells which.
 		BString rawType;
 		BString rawName;
 		if (system_check_raw_content(path.Path(), &rawType, &rawName)
-				== SYSTEM_CHECK_EXT) {
-			info->contentType = rawType;
+				== B_SYSTEM_CHECK_EXT) {
+			info->content_type = rawType;
 		}
 	}
 
-	if ((info->flags & (SYSTEM_CHECK_EXT | SYSTEM_CHECK_BTRFS
-			| SYSTEM_CHECK_LUKS)) != 0) {
+	if ((info->flags & (B_SYSTEM_CHECK_EXT | B_SYSTEM_CHECK_BTRFS
+			| B_SYSTEM_CHECK_LUKS)) != 0) {
 		// Named after the start folder when one is found (_AddSystem
 		// merges them).
 		_AddSystem("Linux", NULL, info->id, info->flags);
-	} else if ((info->flags & SYSTEM_CHECK_OTHER_SYSTEM) != 0) {
+	} else if ((info->flags & B_SYSTEM_CHECK_OTHER_SYSTEM) != 0) {
 		// "FreeBSD data (UFS)" is shown as "FreeBSD".
 		BString name(type);
 		int32 space = name.FindFirst(' ');
@@ -808,20 +791,20 @@ SystemCheck::_CheckPartition(BPartition* partition)
 
 
 void
-SystemCheck::_CheckEsp(BPartition* partition)
+BSystemCheck::_CheckEsp(BPartition* partition)
 {
 	BDiskDevice* device = partition->Device();
 	system_check_mounted mounted;
 	mounted.volume = -1;
-	if ((fFlags & kSystemCheckMayMount) != 0)
+	if ((fFlags & B_SYSTEM_CHECK_MAY_MOUNT) != 0)
 		partition = system_check_mount(partition, &mounted);
 	BPath mountPoint;
 	BStringList folders;
 	if (mounted.volume >= 0)
-		system_check_esp_systems(mounted.mountPoint.Path(), &folders);
+		r5_get_esp_system_folders(mounted.mountPoint.Path(), &folders);
 	else if (partition != NULL && partition->IsMounted()
 		&& partition->GetMountPoint(&mountPoint) == B_OK) {
-		system_check_esp_systems(mountPoint.Path(), &folders);
+		r5_get_esp_system_folders(mountPoint.Path(), &folders);
 	}
 	system_check_unmount(device, mounted);
 
@@ -840,7 +823,7 @@ SystemCheck::_CheckEsp(BPartition* partition)
 	and from the partition with Windows/System32 are one.
 */
 void
-SystemCheck::_AddSystem(const char* name, const char* espFolder,
+BSystemCheck::_AddSystem(const char* name, const char* espFolder,
 	partition_id partition, uint32 flags)
 {
 	// A start folder of a Linux system: every name that is not Windows,
@@ -852,18 +835,18 @@ SystemCheck::_AddSystem(const char* name, const char* espFolder,
 		bool same = system->name == name;
 		// A Linux partition and a Linux start folder.
 		bool linuxPair = (system->name == "Linux" && linuxFolder
-				&& system->espFolder.Length() == 0)
+				&& system->esp_folder.Length() == 0)
 			|| (strcmp(name, "Linux") == 0 && espFolder == NULL
-				&& system->espFolder.Length() > 0
+				&& system->esp_folder.Length() > 0
 				&& system->partition < 0
-				&& strcasecmp(system->espFolder.String(), "Microsoft") != 0);
+				&& strcasecmp(system->esp_folder.String(), "Microsoft") != 0);
 		if (!same && !linuxPair)
 			continue;
 		if (same && partition >= 0 && system->partition >= 0)
 			break;
 				// two partitions of the same kind: a second system
-		if (espFolder != NULL && system->espFolder.Length() == 0)
-			system->espFolder = espFolder;
+		if (espFolder != NULL && system->esp_folder.Length() == 0)
+			system->esp_folder = espFolder;
 		if (partition >= 0 && system->partition < 0) {
 			system->partition = partition;
 			system->flags = flags;
@@ -878,7 +861,7 @@ SystemCheck::_AddSystem(const char* name, const char* espFolder,
 		return;
 	system->name = name;
 	if (espFolder != NULL)
-		system->espFolder = espFolder;
+		system->esp_folder = espFolder;
 	system->partition = partition;
 	system->flags = flags;
 	// Windows first, as in "Install next to Windows and Ubuntu".
@@ -894,20 +877,20 @@ compare_rooms(const system_check_room* a, const system_check_room* b)
 {
 	// Free space first (P23), then usable before not usable, then the
 	// largest room for R5.
-	if (a->needsResize != b->needsResize)
-		return a->needsResize ? 1 : -1;
-	bool aOK = a->verdict == SYSTEM_CHECK_POSSIBLE;
-	bool bOK = b->verdict == SYSTEM_CHECK_POSSIBLE;
+	if (a->needs_resize != b->needs_resize)
+		return a->needs_resize ? 1 : -1;
+	bool aOK = a->verdict == B_SYSTEM_CHECK_POSSIBLE;
+	bool bOK = b->verdict == B_SYSTEM_CHECK_POSSIBLE;
 	if (aOK != bOK)
 		return aOK ? -1 : 1;
-	if (a->r5Maximum != b->r5Maximum)
-		return a->r5Maximum > b->r5Maximum ? -1 : 1;
+	if (a->r5_maximum != b->r5_maximum)
+		return a->r5_maximum > b->r5_maximum ? -1 : 1;
 	return 0;
 }
 
 
 void
-SystemCheck::_AddRooms(BDiskDevice& device)
+BSystemCheck::_AddRooms(BDiskDevice& device)
 {
 	// Free space without a system.
 	BPartitioningInfo info;
@@ -928,14 +911,14 @@ SystemCheck::_AddRooms(BDiskDevice& device)
 			room->source = -1;
 			room->offset = start;
 			room->size = end - start;
-			room->otherKeeps = 0;
-			room->r5Minimum = kSystemCheckR5Minimum;
-			room->r5Maximum = end - start;
-			room->r5Suggested = std::min(kSystemCheckR5Suggested,
-				room->r5Maximum);
-			room->needsResize = false;
-			room->verdict = room->r5Maximum >= kSystemCheckR5Minimum
-				? SYSTEM_CHECK_POSSIBLE : SYSTEM_CHECK_TOO_LITTLE_ROOM;
+			room->other_keeps = 0;
+			room->r5_minimum = kSystemCheckR5Minimum;
+			room->r5_maximum = end - start;
+			room->r5_suggested = std::min(kSystemCheckR5Suggested,
+				room->r5_maximum);
+			room->needs_resize = false;
+			room->verdict = room->r5_maximum >= kSystemCheckR5Minimum
+				? B_SYSTEM_CHECK_POSSIBLE : B_SYSTEM_CHECK_TOO_LITTLE_ROOM;
 			fRooms.AddItem(room);
 		}
 	}
@@ -951,41 +934,41 @@ SystemCheck::_AddRooms(BDiskDevice& device)
 		if (room == NULL)
 			return;
 		room->source = partition->id;
-		room->systemName = system->name;
+		room->system_name = system->name;
 		room->offset = partition->offset;
 		room->size = partition->size;
-		room->r5Minimum = kSystemCheckR5Minimum;
-		room->needsResize = true;
-		room->otherKeeps = 0;
-		room->r5Maximum = 0;
-		room->r5Suggested = 0;
+		room->r5_minimum = kSystemCheckR5Minimum;
+		room->needs_resize = true;
+		room->other_keeps = 0;
+		room->r5_maximum = 0;
+		room->r5_suggested = 0;
 
 		uint32 flags = partition->flags;
-		if ((flags & SYSTEM_CHECK_READ_ERROR) != 0)
-			room->verdict = SYSTEM_CHECK_DISK_PROBLEM;
-		else if ((flags & (SYSTEM_CHECK_BITLOCKER | SYSTEM_CHECK_LUKS)) != 0)
-			room->verdict = SYSTEM_CHECK_ENCRYPTED;
-		else if ((flags & (SYSTEM_CHECK_HIBERNATED
-				| SYSTEM_CHECK_CACHED_METADATA
-				| SYSTEM_CHECK_JOURNAL_NOT_CLEAN)) != 0) {
-			room->verdict = SYSTEM_CHECK_NOT_SHUT_DOWN;
-		} else if ((flags & SYSTEM_CHECK_NOT_INSPECTED) != 0)
-			room->verdict = SYSTEM_CHECK_CANNOT_INSPECT;
-		else if ((flags & SYSTEM_CHECK_NTFS) == 0)
-			room->verdict = SYSTEM_CHECK_CANNOT_SHRINK;
-		else if ((flags & SYSTEM_CHECK_READ_ONLY) != 0)
-			room->verdict = SYSTEM_CHECK_DISK_READ_ONLY;
+		if ((flags & B_SYSTEM_CHECK_READ_ERROR) != 0)
+			room->verdict = B_SYSTEM_CHECK_DISK_PROBLEM;
+		else if ((flags & (B_SYSTEM_CHECK_BITLOCKER | B_SYSTEM_CHECK_LUKS)) != 0)
+			room->verdict = B_SYSTEM_CHECK_ENCRYPTED;
+		else if ((flags & (B_SYSTEM_CHECK_HIBERNATED
+				| B_SYSTEM_CHECK_CACHED_METADATA
+				| B_SYSTEM_CHECK_JOURNAL_NOT_CLEAN)) != 0) {
+			room->verdict = B_SYSTEM_CHECK_NOT_SHUT_DOWN;
+		} else if ((flags & B_SYSTEM_CHECK_NOT_INSPECTED) != 0)
+			room->verdict = B_SYSTEM_CHECK_CANNOT_INSPECT;
+		else if ((flags & B_SYSTEM_CHECK_NTFS) == 0)
+			room->verdict = B_SYSTEM_CHECK_CANNOT_SHRINK;
+		else if ((flags & B_SYSTEM_CHECK_READ_ONLY) != 0)
+			room->verdict = B_SYSTEM_CHECK_DISK_READ_ONLY;
 		else if (partition->used < 0)
-			room->verdict = SYSTEM_CHECK_SPACE_UNKNOWN;
+			room->verdict = B_SYSTEM_CHECK_SPACE_UNKNOWN;
 		else {
-			room->otherKeeps = align_up(partition->used
+			room->other_keeps = align_up(partition->used
 				+ kSystemCheckOtherExtra);
-			room->r5Maximum = room->otherKeeps < partition->size
-				? align_down(partition->size - room->otherKeeps) : 0;
-			room->r5Suggested = std::min(kSystemCheckR5Suggested,
-				room->r5Maximum);
-			room->verdict = room->r5Maximum >= kSystemCheckR5Minimum
-				? SYSTEM_CHECK_POSSIBLE : SYSTEM_CHECK_TOO_LITTLE_ROOM;
+			room->r5_maximum = room->other_keeps < partition->size
+				? align_down(partition->size - room->other_keeps) : 0;
+			room->r5_suggested = std::min(kSystemCheckR5Suggested,
+				room->r5_maximum);
+			room->verdict = room->r5_maximum >= kSystemCheckR5Minimum
+				? B_SYSTEM_CHECK_POSSIBLE : B_SYSTEM_CHECK_TOO_LITTLE_ROOM;
 		}
 		fRooms.AddItem(room);
 	}
@@ -994,77 +977,77 @@ SystemCheck::_AddRooms(BDiskDevice& device)
 
 
 void
-SystemCheck::_AddReason(system_check_verdict verdict)
+BSystemCheck::_AddReason(system_check_verdict verdict)
 {
 	fReasons |= 1U << verdict;
 }
 
 
 void
-SystemCheck::_Decide()
+BSystemCheck::_Decide()
 {
 	if (fSystems.IsEmpty()) {
-		fVerdict = SYSTEM_CHECK_NO_OTHER_SYSTEM;
+		fVerdict = B_SYSTEM_CHECK_NO_OTHER_SYSTEM;
 		_AddReason(fVerdict);
 		return;
 	}
 
 	// The disk as a whole.
-	if (fHealth.mediaStatus != B_OK || fHealth.readErrors > 0)
-		_AddReason(SYSTEM_CHECK_DISK_PROBLEM);
+	if (fHealth.media_status != B_OK || fHealth.read_errors > 0)
+		_AddReason(B_SYSTEM_CHECK_DISK_PROBLEM);
 	for (int32 i = 0; i < fPartitions.CountItems(); i++) {
 		uint32 flags = fPartitions.ItemAt(i)->flags;
 		// BitLocker anywhere on the disk: R5 never writes to it (23 Nov).
-		if ((flags & SYSTEM_CHECK_BITLOCKER) != 0)
-			_AddReason(SYSTEM_CHECK_ENCRYPTED);
+		if ((flags & B_SYSTEM_CHECK_BITLOCKER) != 0)
+			_AddReason(B_SYSTEM_CHECK_ENCRYPTED);
 		// A hibernated Windows or Fast Startup keeps a session that
 		// includes this disk's layout; any change can lose its files.
-		if ((flags & (SYSTEM_CHECK_HIBERNATED | SYSTEM_CHECK_CACHED_METADATA
-				| SYSTEM_CHECK_JOURNAL_NOT_CLEAN)) != 0) {
-			_AddReason(SYSTEM_CHECK_NOT_SHUT_DOWN);
+		if ((flags & (B_SYSTEM_CHECK_HIBERNATED | B_SYSTEM_CHECK_CACHED_METADATA
+				| B_SYSTEM_CHECK_JOURNAL_NOT_CLEAN)) != 0) {
+			_AddReason(B_SYSTEM_CHECK_NOT_SHUT_DOWN);
 		}
 		// An NTFS volume R5 could not look into may be that hibernated
 		// Windows: the same rule, no change to this disk.
-		if ((flags & SYSTEM_CHECK_NOT_INSPECTED) != 0)
-			_AddReason(SYSTEM_CHECK_CANNOT_INSPECT);
-		if ((flags & SYSTEM_CHECK_DYNAMIC_DISK) != 0)
-			_AddReason(SYSTEM_CHECK_DYNAMIC);
+		if ((flags & B_SYSTEM_CHECK_NOT_INSPECTED) != 0)
+			_AddReason(B_SYSTEM_CHECK_CANNOT_INSPECT);
+		if ((flags & B_SYSTEM_CHECK_DYNAMIC_DISK) != 0)
+			_AddReason(B_SYSTEM_CHECK_DYNAMIC);
 	}
-	if (fHealth.readOnly)
-		_AddReason(SYSTEM_CHECK_DISK_READ_ONLY);
+	if (fHealth.read_only)
+		_AddReason(B_SYSTEM_CHECK_DISK_READ_ONLY);
 	if (fMBR && fPrimaryCount >= 4)
-		_AddReason(SYSTEM_CHECK_NO_PARTITION_SLOT);
+		_AddReason(B_SYSTEM_CHECK_NO_PARTITION_SLOT);
 	if (fGPT && !fHasESP)
-		_AddReason(SYSTEM_CHECK_NO_START_PARTITION);
+		_AddReason(B_SYSTEM_CHECK_NO_START_PARTITION);
 	if (!fGPT && !fMBR)
-		_AddReason(SYSTEM_CHECK_DISK_PROBLEM);
+		_AddReason(B_SYSTEM_CHECK_DISK_PROBLEM);
 			// no partition map R5 knows
 
 	const system_check_room* room = SuggestedRoom();
 	if (room == NULL) {
 		// Why no place: the reason of the first room, else too little.
-		system_check_verdict why = SYSTEM_CHECK_TOO_LITTLE_ROOM;
+		system_check_verdict why = B_SYSTEM_CHECK_TOO_LITTLE_ROOM;
 		if (!fRooms.IsEmpty())
 			why = fRooms.ItemAt(0)->verdict;
 		_AddReason(why);
 	}
 
 	// The most important reason (the order of system_check_verdict).
-	fVerdict = SYSTEM_CHECK_POSSIBLE;
-	for (int32 verdict = SYSTEM_CHECK_DISK_PROBLEM;
-			verdict <= SYSTEM_CHECK_TOO_LITTLE_ROOM; verdict++) {
+	fVerdict = B_SYSTEM_CHECK_POSSIBLE;
+	for (int32 verdict = B_SYSTEM_CHECK_DISK_PROBLEM;
+			verdict <= B_SYSTEM_CHECK_TOO_LITTLE_ROOM; verdict++) {
 		if ((fReasons & (1U << verdict)) != 0) {
 			fVerdict = (system_check_verdict)verdict;
 			break;
 		}
 	}
-	if (fVerdict == SYSTEM_CHECK_POSSIBLE)
-		_AddReason(SYSTEM_CHECK_POSSIBLE);
+	if (fVerdict == B_SYSTEM_CHECK_POSSIBLE)
+		_AddReason(B_SYSTEM_CHECK_POSSIBLE);
 }
 
 
 system_check_partition*
-SystemCheck::_FindPartition(partition_id id) const
+BSystemCheck::_FindPartition(partition_id id) const
 {
 	if (id < 0)
 		return NULL;
@@ -1077,7 +1060,7 @@ SystemCheck::_FindPartition(partition_id id) const
 
 
 status_t
-SystemCheck::Archive(BMessage* into) const
+BSystemCheck::Archive(BMessage* into) const
 {
 	if (into == NULL)
 		return B_BAD_VALUE;
@@ -1086,15 +1069,15 @@ SystemCheck::Archive(BMessage* into) const
 	into->AddInt32("verdict", fVerdict);
 	into->AddInt32("reasons", (int32)fReasons);
 	into->AddString("names", SystemNames());
-	into->AddInt32("health:media", fHealth.mediaStatus);
-	into->AddBool("health:read only", fHealth.readOnly);
-	into->AddInt32("health:read errors", fHealth.readErrors);
-	into->AddBool("health:smart", fHealth.smartAvailable);
+	into->AddInt32("health:media", fHealth.media_status);
+	into->AddBool("health:read only", fHealth.read_only);
+	into->AddInt32("health:read errors", fHealth.read_errors);
+	into->AddBool("health:smart", fHealth.smart_available);
 
 	for (int32 i = 0; i < fSystems.CountItems(); i++) {
 		const system_check_system* system = fSystems.ItemAt(i);
 		into->AddString("system:name", system->name);
-		into->AddString("system:esp folder", system->espFolder);
+		into->AddString("system:esp folder", system->esp_folder);
 		into->AddInt32("system:partition", system->partition);
 		into->AddInt32("system:flags", (int32)system->flags);
 	}
@@ -1105,22 +1088,22 @@ SystemCheck::Archive(BMessage* into) const
 		into->AddInt64("partition:size", partition->size);
 		into->AddInt64("partition:used", partition->used);
 		into->AddInt32("partition:flags", (int32)partition->flags);
-		into->AddString("partition:content", partition->contentType);
-		into->AddString("partition:name", partition->volumeName);
-		into->AddString("partition:hiberfil", partition->hiberHeader);
+		into->AddString("partition:content", partition->content_type);
+		into->AddString("partition:name", partition->volume_name);
+		into->AddString("partition:hiberfil", partition->hiber_header);
 	}
 	const system_check_room* suggested = SuggestedRoom();
 	for (int32 i = 0; i < fRooms.CountItems(); i++) {
 		const system_check_room* room = fRooms.ItemAt(i);
 		into->AddInt32("room:source", room->source);
-		into->AddString("room:system", room->systemName);
+		into->AddString("room:system", room->system_name);
 		into->AddInt64("room:offset", room->offset);
 		into->AddInt64("room:size", room->size);
-		into->AddInt64("room:other keeps", room->otherKeeps);
-		into->AddInt64("room:r5 minimum", room->r5Minimum);
-		into->AddInt64("room:r5 maximum", room->r5Maximum);
-		into->AddInt64("room:r5 suggested", room->r5Suggested);
-		into->AddBool("room:needs resize", room->needsResize);
+		into->AddInt64("room:other keeps", room->other_keeps);
+		into->AddInt64("room:r5 minimum", room->r5_minimum);
+		into->AddInt64("room:r5 maximum", room->r5_maximum);
+		into->AddInt64("room:r5 suggested", room->r5_suggested);
+		into->AddBool("room:needs resize", room->needs_resize);
 		into->AddInt32("room:verdict", room->verdict);
 		if (room == suggested)
 			into->AddInt32("suggested room", i);
@@ -1129,8 +1112,17 @@ SystemCheck::Archive(BMessage* into) const
 }
 
 
+}	// namespace BStorageKit
+
+
+using namespace BStorageKit;
+
+
+// #pragma mark - C calls
+
+
 bool
-system_check_windows_volume(const BPartition* partition)
+r5_is_windows_volume(const BPartition* partition)
 {
 	if (partition == NULL)
 		return false;
@@ -1151,19 +1143,40 @@ system_check_windows_volume(const BPartition* partition)
 	const BPartition* device = partition->Device();
 	if (device == NULL)
 		return false;
-	SystemCheck check(device->ID(), 0);
+	BSystemCheck check(device->ID(), 0);
 	if (check.InitCheck() != B_OK)
 		return false;
 	for (int32 i = 0; i < check.CountSystems(); i++) {
 		if (check.SystemAt(i)->name == "Windows")
 			return true;
 	}
-	const uint32 kWindowsFlags = SYSTEM_CHECK_NTFS | SYSTEM_CHECK_BITLOCKER
-		| SYSTEM_CHECK_MICROSOFT_RESERVED | SYSTEM_CHECK_WINDOWS_RECOVERY
-		| SYSTEM_CHECK_DYNAMIC_DISK;
+	const uint32 kWindowsFlags = B_SYSTEM_CHECK_NTFS | B_SYSTEM_CHECK_BITLOCKER
+		| B_SYSTEM_CHECK_MICROSOFT_RESERVED | B_SYSTEM_CHECK_WINDOWS_RECOVERY
+		| B_SYSTEM_CHECK_DYNAMIC_DISK;
 	for (int32 i = 0; i < check.CountPartitions(); i++) {
 		if ((check.PartitionAt(i)->flags & kWindowsFlags) != 0)
 			return true;
 	}
 	return false;
+}
+
+
+status_t
+r5_get_esp_system_folders(const char* mountPoint, BStringList* folders)
+{
+	if (mountPoint == NULL || folders == NULL)
+		return B_BAD_VALUE;
+	BPath efiPath(mountPoint, "EFI");
+	BDirectory efi(efiPath.Path());
+	BEntry entry;
+	while (efi.InitCheck() == B_OK && efi.GetNextEntry(&entry) == B_OK) {
+		char folder[B_FILE_NAME_LENGTH];
+		if (entry.GetName(folder) != B_OK || !entry.IsDirectory())
+			continue;
+		bool isSystem = false;
+		system_check_esp_folder_name(folder, &isSystem);
+		if (isSystem)
+			folders->Add(folder);
+	}
+	return efi.InitCheck();
 }
