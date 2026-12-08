@@ -36,6 +36,7 @@
 				<li><a href="#overview">Overview</a> &mdash; What the module is for, and how it matches calls you know.</li>
 				<li><a href="#devices">Devices</a> &mdash; get_pci_device(), get_node_device(), put_device(), get_device_info().</li>
 				<li><a href="#mapping">Mapping</a> &mdash; map_buffer(), unmap_buffer(), map_physical(), unmap_physical().</li>
+				<li><a href="#translation">Translation</a> &mdash; request_translation(), and what a translated device gets.</li>
 				<li><a href="#types">Types and constants</a> &mdash; dma_segment, dma_device_info, the modes and the flags.</li>
 				<li><a href="#example">Example</a> &mdash; A read into a locked buffer, with every error checked.</li>
 				<li><a href="#dmaresource">DMAResource and bus_dma</a> &mdash; Drivers that need no change.</li>
@@ -62,9 +63,10 @@
 			<code class="inline">dma_segment</code> has the fields of a <code class="inline">physical_entry</code>.
 			The flags are those of <code class="inline">lock_memory()</code>.
 			<code class="inline">get_memory_map()</code> itself does not change.</p>
-			<p>Today every address the module hands out is the physical address: either the device has no
-			IOMMU in front of it, or the IOMMU passes its addresses through. A driver that uses the module now
-			keeps working when translation comes, without a change. Calls are only ever added at the end of
+			<p>By default every address the module hands out is the physical address: either the device has no
+			IOMMU in front of it, or the IOMMU passes its addresses through. A driver whose every DMA address
+			comes from the module can ask for translation; then the IOMMU only lets the device reach the memory
+			it was given. Calls are only ever added at the end of
 			<code class="inline">dma_module_info</code>.</p>
 		</section>
 
@@ -97,8 +99,9 @@
 				<code class="inline">*_numEntries</code> is the size of <code class="inline">table</code>, on return
 				the number used. <code class="inline">B_BUFFER_OVERFLOW</code> when the table is too small;
 				<code class="inline">B_BAD_VALUE</code> for a NULL argument, a length of 0 or an unknown flag;
-				<code class="inline">B_NOT_SUPPORTED</code> for a device the IOMMU translates. On any error nothing
-				stays mapped.</p></div>
+				<code class="inline">B_NOT_ALLOWED</code> for a device the IOMMU blocks (one the firmware does not
+				list), or when called with interrupts disabled; <code class="inline">B_NO_MEMORY</code> when a
+				translated device has no device addresses left. On any error nothing stays mapped.</p></div>
 			<div class="member"><div class="sig">status_t (*unmap_buffer)(dma_device device, const dma_segment* table, uint32 numEntries);</div>
 				<p>Gives the addresses of <code class="inline">map_buffer()</code> back, after the device is done
 				with them.</p></div>
@@ -106,7 +109,28 @@
 				<p>For memory whose physical address you already have: a contiguous area, a page run, a bounce
 				buffer. The same errors as <code class="inline">map_buffer()</code>, without the overflow.</p></div>
 			<div class="member"><div class="sig">status_t (*unmap_physical)(dma_device device, generic_addr_t deviceAddress, size_t size);</div>
-				<p>Gives that address back.</p></div>
+				<p>Gives that address back. For a translated device the IOMMU forgets the mapping before the call
+				returns: after it, the device can no longer reach that memory.</p></div>
+		</section>
+
+		<section class="entry" id="translation">
+			<div class="entry-header"><h2>Translation</h2><span class="kind">function</span></div>
+			<div class="member"><div class="sig">status_t (*request_translation)(dma_device device, const char* driverName);</div>
+				<p>Your promise that from now on every address this device gets comes from
+				<code class="inline">map_buffer()</code> or <code class="inline">map_physical()</code>, and is given
+				back. Call it once, before the first map call. If the kernel settings name your driver on their
+				<code class="inline">iommu_translate</code> line, the device moves from pass-through to its own I/O
+				page table. <code class="inline">B_OK</code> when it is translated, or when nothing asks for it and
+				it stays as it was; <code class="inline">get_device_info()</code> tells you which. Any other result
+				means translation was asked for and could not be set up: the device stays in pass-through and keeps
+				working.</p></div>
+			<p>Do not call it while the driver still hands the device an address from
+			<code class="inline">get_memory_map()</code> or <code class="inline">vtophys()</code>: with translation
+			on, that address means nothing to the IOMMU, and the access fails with a fault in the syslog.</p>
+			<p>A translated device gets addresses below 2 GiB that keep the offset into the page. A run is
+			aligned to its size rounded up to a power of two pages, so it crosses no boundary the physical memory
+			did not cross. The map and unmap calls wait for the IOMMU, so they take a little longer and must not
+			be called with interrupts disabled.</p>
 		</section>
 
 		<section class="entry" id="types">
@@ -171,7 +195,9 @@ read_from_device(device_node* node, void* buffer, size_t length)
 			layer maps their segments in <code class="inline">bus_dmamap_load()</code> and gives them back in
 			<code class="inline">bus_dmamap_unload()</code>, so these drivers need no change.
 			<code class="inline">bus_get_dma_tag()</code> returns the same tag on every call; the device owns
-			it, as in FreeBSD.</p>
+			it, as in FreeBSD. The compat layer also calls <code class="inline">request_translation()</code> with
+			the driver's name, so a compat driver can be translated without a change, as long as it never calls
+			<code class="inline">vtophys()</code> for its descriptors.</p>
 			<div class="see-also">
 				<strong>See also</strong>
 				<a href="debug-flags.html#kernel">Debug flags: kernel</a>
@@ -187,12 +213,19 @@ read_from_device(device_node* node, void* buffer, size_t length)
 			safe-mode options, always keep it off. The syslog says what happened, in a line that starts with
 			<code class="inline">dma: IOMMU</code>. The AMD IOMMU writes every fault it sees as an
 			<code class="inline">amd_vi:</code> line, with the device and the address.</p>
+			<p>Translation is a second line, a comma-separated list of driver names without spaces:</p>
+<pre class="code">iommu true
+iommu_translate mt7922wifi</pre>
+			<p>A fault of a translated device reads like
+			<code class="inline">amd_vi: IO_PAGE_FAULT device 01:00.0 (translated, domain 2): write to address
+			0x...: not mapped</code>: the device used an address it was not given, or one it had given back.</p>
 		</section>
 
 		<section class="entry" id="limits">
 			<div class="entry-header"><h2 class="plain">Limits</h2></div>
 			<ul>
-				<li>Only pass-through. A device the IOMMU would translate gets <code class="inline">B_NOT_SUPPORTED</code>, never a wrong address.</li>
+				<li>Only devices that call <code class="inline">request_translation()</code> can be translated; today that is the FreeBSD compat <code class="inline">bus_dma</code>. Every other device stays in pass-through.</li>
+				<li>At most 32 translated devices, 2 GiB of device addresses each.</li>
 				<li>AMD IOMMU only, on AMD64. Intel, ARM64 and RISC-V have no IOMMU module yet; their devices are <code class="inline">B_DMA_NO_IOMMU</code>.</li>
 				<li>PCI segment 0 only. No interrupt remapping.</li>
 				<li>Experimental: the IOMMU is off by default.</li>

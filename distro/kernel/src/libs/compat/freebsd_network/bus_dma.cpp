@@ -122,6 +122,29 @@ _unmap_segments(bus_dmamap_t map)
 }
 
 
+/*!	True when a translated device address keeps the limits of \a dmat that
+	the physical segment kept: below lowaddr (or above highaddr), aligned,
+	and inside one boundary block. The layer keeps the page offset and
+	aligns a run to its size rounded up to a power of two pages, so this
+	only fails for an alignment above that size; then the load fails
+	rather than hand the device an address it cannot use.
+*/
+static bool
+_device_address_fits(bus_dma_tag_t dmat, bus_addr_t address, bus_size_t length)
+{
+	if (address > dmat->lowaddr && address <= dmat->highaddr)
+		return false;
+	if (dmat->alignment > 1 && (address & (dmat->alignment - 1)) != 0)
+		return false;
+	if (dmat->boundary > 0 && length > 0
+		&& (address & ~(dmat->boundary - 1))
+			!= ((address + length - 1) & ~(dmat->boundary - 1))) {
+		return false;
+	}
+	return true;
+}
+
+
 /*!	Turns the physical addresses in \a segs into device addresses through
 	the DMA layer, and keeps a copy in \a map for _unmap_segments().
 	Without a DMA device (no IOMMU) the segments stay as they are.
@@ -144,6 +167,19 @@ _map_segments(bus_dmamap_t map, bus_dma_segment_t* segs, int nsegs)
 		status_t status = dmat->dma_module->map_physical(dmat->dma_dev,
 			segs[i].ds_addr, segs[i].ds_len, B_DMA_IO | B_READ_DEVICE,
 			&deviceAddress);
+		if (status == B_OK && deviceAddress != segs[i].ds_addr
+			&& !_device_address_fits(dmat, deviceAddress, segs[i].ds_len)) {
+			// Round 2: a translated address outside the tag's limits.
+			dprintf("[%s] bus_dma: device address %#" B_PRIxGENADDR " for %#"
+				B_PRIxPHYSADDR " + %#" B_PRIxPHYSADDR " is outside the tag "
+				"(alignment %#" B_PRIxPHYSADDR ", boundary %#" B_PRIxPHYSADDR
+				")\n", gDriverName, deviceAddress,
+				(phys_addr_t)segs[i].ds_addr, (phys_addr_t)segs[i].ds_len,
+				(phys_addr_t)dmat->alignment, (phys_addr_t)dmat->boundary);
+			dmat->dma_module->unmap_physical(dmat->dma_dev, deviceAddress,
+				segs[i].ds_len);
+			status = B_BAD_ADDRESS;
+		}
 		if (status != B_OK) {
 			map->mapped_nsegs = i;
 			_unmap_segments(map);
@@ -184,6 +220,11 @@ _root_tag_create(uint32 domain, uint8 bus, uint8 device, uint8 function)
 		put_module(B_DMA_MODULE_NAME);
 		return NULL;
 	}
+
+	// Round 2: every address this tag hands out goes through the layer
+	// (_map_segments()), so the device may be translated, if the kernel
+	// settings name this driver ("iommu_translate").
+	module->request_translation(dmaDevice, gDriverName);
 
 	dma_device_info info;
 	info.size = sizeof(info);

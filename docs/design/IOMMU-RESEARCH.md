@@ -390,3 +390,57 @@ Nothing else differs. Each one is also named in the module source where it appli
 - `DMAResource` gets a new `Init()` that also takes the device node; `Init(device_node*, …)` uses it too. **NVMe** called the restrictions-only `Init()`, so `nvme_disk` now passes its node (one line). **mmc_disk** already passed its node. `usb_disk`, `virtio_block` and `ram_disk` pass no node and stay on physical addresses: for USB the DMA is done by the xHCI controller, which is one of the direct `get_memory_map()` drivers with their own issues.
 - In round 1 `DMAResource` sends every vec through `map_physical()` and checks that the device address equals the physical address. The vecs of a `DMABuffer` stay physical, because `IOOperation` copies bounce buffers by their physical address; round 2 keeps the device addresses next to them before any device behind a `DMAResource` is translated. Until then a translated device is refused with an error, not given a wrong address.
 - compat `bus_dma`: `bus_get_dma_tag(dev)` returns a root tag that names the PCI function when that function sits behind an IOMMU (NULL otherwise, as before), so every tag below it knows its device. The segments a driver gets are device addresses from `map_physical()` (they are only ever given to the device; bounce copies use virtual addresses), and `bus_dmamap_unload()` gives them back.
+
+## 9. Round 2: translation, Wi-Fi first (8 Dec 2026)
+
+Owner's answer 3: the first translated driver is Wi-Fi through compat `bus_dma`. Owner's answer 7: interrupt remapping stays a later round. The GPU moves last (GART contract). Written while the owner was away; the four choices in 9.1 were made by this round and are marked **lead to confirm**.
+
+### 9.1 Choices (lead to confirm)
+
+| # | Question | Chosen | Why |
+|---|---|---|---|
+| 15 | How translation is turned on | A second line in the kernel settings file, next to `iommu true`: `iommu_translate mt7922wifi`. The value is a comma-separated list of driver names (`iommu_translate mt7922wifi,ipro1000`); the kernel's settings reader returns only the first value of a line, so no spaces. Without the line nothing changes from round 1. "Disable IOMMU" and Safe mode still keep the whole IOMMU off. | A class rule ("all network") would also catch compat drivers that still hand out `vtophys()` addresses (`pcnet`, #5076). A driver name is exact, and the person testing types the driver they test. A PCI address list was the alternative; it differs per machine and per slot. |
+| 16 | Who may be translated | Only a device whose DMA path calls the new `request_translation()` of `generic/dma/v1`, which promises that every address comes from the layer. Today that is compat `bus_dma` (in `_root_tag_create()`). `DMAResource` and every direct `get_memory_map()` driver never ask, so they stay in pass-through even if their driver is named. | Naming a driver that bypasses the layer would otherwise break its device (section 4, risk 1). |
+| 17 | Lazy or strict invalidation | **Strict.** Every unmap clears the entries, sends `INVALIDATE_IOMMU_PAGES` for the range and waits for `COMPLETION_WAIT` before the range can be handed out again. Every map is invalidated too (see 9.3). | Linux's capture runs lazy (`DMA-FQ`, section 7; `CONFIG_IOMMU_DEFAULT_DMA_LAZY=y`). Lazy keeps a window in which a device can still reach a buffer after it was given back; strict has none. The first translated round is about protection and finding faults, not speed: the Wi-Fi driver maps its rings and buffers once at start, so the cost is near zero for it. Lazy can come with the speed work. |
+| 18 | Device address space | Per device, `[1 MiB, 2 GiB)`, a run aligned to its size rounded up to a power of two pages, the page offset kept. | Below 4 GiB for 32-bit devices (the Wi-Fi rings ask for that), far from the MSI window `0xfee00000` and the HyperTransport range, page 0 never handed out. Size alignment keeps every boundary the physical run kept, so `bus_dma` boundaries hold without a new argument. |
+
+### 9.2 What Linux does for the Wi-Fi (translated boot of section 7)
+
+`groups.tsv`: `0000:01:00.0` (`14c3:7961`, class `0x028000`, driver `mt7921e`) is alone in IOMMU group 10, type `DMA-FQ`: translated, lazy. No `IO_PAGE_FAULT` in the boot. In the IVRS its id `0x0100` is inside the range `00:01.0`–`ff:1f.6`, not in an alias range, and no IVMD names it (the table has none). So the device has an entry of its own, which round 2 can switch without touching another id.
+
+### 9.3 The translation path, against Linux (read only) and the specification
+
+| Item | Linux (v7.2, `drivers/iommu/amd`) | R5 round 2 | Same? |
+|---|---|---|---|
+| Domain | One DMA domain per group, own domain id | One domain per translated requester, ids from 2 up (1 stays the pass-through domain) | Same |
+| Page table | AMD v1 format | v1, 3 levels (39-bit device addresses), DTE mode 3. PDE: present, next level, IR, IW. PTE: present, next level 0, FC, IR always, IW when the device may write (`B_READ_DEVICE`) | Same format; Linux may grow levels on demand, R5's window never needs more than 3 |
+| DTE | V, TV, mode, root, IR, IW, domain id (`set_dte_entry`) | Same bits; quadword 1 (domain id, interrupt bits kept) first, then quadword 0 in one 64-bit write | Same |
+| After the DTE change | `INVALIDATE_DEVTAB_ENTRY`, then a domain flush | `INVALIDATE_DEVTAB_ENTRY` for the id and `INVALIDATE_IOMMU_PAGES` (all pages, PDE 1) for the new domain, each followed by `COMPLETION_WAIT` | Same |
+| Unmap | Lazy flush queue | Strict (9.1, question 17): clear, `INVALIDATE_IOMMU_PAGES` for the smallest aligned block that holds the range (S 1, PDE 1), `COMPLETION_WAIT`, then free | **Deliberate difference** |
+| Map | Flushes after a map only when the unit caches not-present entries (`NpCache` in the PCI capability) | Always flushes after a map | **Deliberate difference**: R5 reads no PCI config of the IOMMU (8.8); `NpCache` is 0 on the reference machine, so this only costs time |
+| IVMD (unity) ranges | Mapped one to one into the domain of every device they name | Same, with the IVMD's read/write bits (an exclusion range: both); their device addresses are never handed out or unmapped | Same (the reference machine has none) |
+| Aliases | The alias's DTE follows the group's domain | A requester with an alias, or one that other ids alias to, is refused and stays in pass-through | **Deliberate difference**: the shared entry would carry other devices with it. The Wi-Fi has no alias |
+| IVHD without Coherent (QEMU's emulated unit sets HtTunEn, IotlbSup, PrefSup, not bit 5) | Control.Coherent follows the flag (`iommu_init_flags`), the unit starts, no cache flushes | Same as Linux. Round 1 refused such a unit, so `-device amd-iommu` in QEMU never started; the reference machine sets the flag (`0xb0`) and is unchanged | Same (round 1 differed) |
+| Shutdown | Drivers' shutdown callbacks stop the devices, then `disable_iommus` | The shutdown hook clears the PCI bus-master bit of every translated device, then turns the unit off as in round 1 | **Deliberate difference**: R5 does not stop drivers at shutdown; without this, a device still running would write its device addresses as physical ones once IommuEn is 0 |
+
+### 9.4 Fault log
+
+An `IO_PAGE_FAULT` is now one line with the device, its state and the access:
+
+`amd_vi: IO_PAGE_FAULT device 01:00.0 (translated, domain 2): write to address 0x...: not mapped; domain field 0x2, flags 0x..., [raw words]`
+
+The state is `translated, domain N`, `pass-through` or `blocked` (an id the IVRS does not list). The reason comes from the event flags (bits 27:16): reserved bit, not allowed (PE), present, else not mapped; `write`/`read` from RW, `interrupt` and `translation request` from I and TR. Other events print as in round 1.
+
+### 9.5 Where every Wi-Fi DMA address comes from
+
+`grep` of `vtophys`, `pmap_kextract` and `get_memory_map` in `distro/network/wlan/mt7922wifi` and the compat layer (`distro/kernel/src/libs/compat`, Haiku's `src/libs/compat`): the driver has none. All its DMA memory comes from `mtk_dma_alloc()` (`mtk_dma.c`): `bus_dma_tag_create(bus_get_dma_tag(dev), 16, 0, BUS_SPACE_MAXADDR_32BIT, ...)`, `bus_dmamem_alloc()`, `bus_dmamap_load()` with one segment; the rings, the command buffer, the firmware buffer and the TX buffers are addressed as that one segment plus an offset (`mtk_mcu.c`, `mtk_tx.c`). So once its root tag is translated, every address it gives the card is a device address. The compat layer's own `vtophys()` (`malloc.cpp`) only feeds `_bus_load_buffer()`, whose result `_map_segments()` maps. `bus_dma` now also checks every translated address against the tag's low address, alignment and boundary, and fails the load instead of handing the card an address it cannot use.
+
+Other compat network drivers that still call `vtophys()`: `pcnet` (DMA, #5076, must not be named) and `vmxnet3` (host cookies, not DMA).
+
+### 9.6 Driver issues (answer 8a)
+
+Opened 8 Dec 2026, each linked to #4719: GPU #5068 (last), NVMe fast path #5069, SATA and the SCSI bus manager #5070, USB with `usb_disk` #5071, HD Audio #5072, card reader #5073, virtio #5074, Hyper-V #5075, `pcnet` #5076, older drivers #5077.
+
+### 9.7 Limits
+
+Translation for compat `bus_dma` devices only, opt-in by driver name, AMD-Vi only, PCI segment 0. At most 32 translated devices. 2 GiB of device addresses per device. A `bus_dma` tag that asks for an alignment above the mapping's own size gets a failed load (logged) rather than a wrong address. No interrupt remapping (answer 7): MSIs pass through the IOMMU untranslated, as in round 1.
