@@ -10,6 +10,31 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-08 - Recovery partition: type, boot item, read-only start and the Recovery app (draft)
+
+- **Problem:** when R5 no longer starts there is no way back short of a USB stick (`docs/design/INSTALLER.md`, section 16, approved by the owner on 8 Dec 2026, mockup screens `r0` to `r6`).
+- **What changed:**
+  - A GPT type of its own: `4C7718A1-CCBB-4D23-844E-96B814CDDDDA`, "R5 recovery", in `R5RecoveryPartition.h` and Haiku's GPT table.
+  - Boot menu: "R5 Operating System, recovery…" under Advanced options (`menu.cpp`). It is gray when the disk has no recovery partition, and the partition is not in "Select boot volume".
+  - Read-only start: the item sets the boot flag "r5 recovery". `vfs_boot.cpp` then mounts the recovery partition as `bfs:write_overlay`, read-only; writes stay in memory and swap is off.
+  - The recovery type is skipped by mount_server, Tracker's Mount menu and `mountvolume -all`. In recovery, mount_server mounts no fixed disk. DriveSetup shows the partition gray with a lock and keeps its Format, Change, Delete, Mount and Unmount off.
+  - libr5admin: `r5_is_recovery_system()`, `r5_admin_volume_administrators()`, `r5_admin_verify_volume_password()` (another volume's accounts, Argon2id through libr5security).
+  - Deskbar: a recovery pill (`--installer --recovery`): Terminal and DriveSetup, gray until an administrator signs in, and Restart. Wi-Fi, language and keyboard come from the installer pill.
+  - libr5ui: a choice card with the icon above takes a two-line title and a summary. The installer header takes an amber subtitle.
+  - New program Recovery (`distro/rest/src/apps/recovery`), built from the installer's views:
+    - administrator sign-in, and "Forgot your password?" with the red erase alert;
+    - the three choices;
+    - the earlier states;
+    - Restore with "Last known good configuration";
+    - Copy files to a USB drive with the installer's CopyEngine.
+    - It takes the language and keymap of the R5 on the disk.
+  - `data/launch/user` starts the target `recovery` instead of Sign in and the welcome screen when `system/settings/r5-recovery` exists.
+- **Mistake and fix:** edits made through the shell had turned `\n` into a real line break in nine string literals and comments (ChoiceCard, InstallerItems, menu.cpp, vfs_boot.cpp). They are put back, and the branch was searched for more.
+- **Limits:**
+  - Stubs until the X1 updater lands: Roll back, Restore, the newest build and "started by itself". They say "This version of recovery cannot do this yet. Nothing has been changed."
+  - Erase is a stub, and the installer does not make the partition yet. Both wait for #5057 (`WorkerThread.cpp`, `InstallWindow.cpp`).
+  - Not built, not booted, not tested in QEMU.
+
 ## 2026-12-08 - X1 Carbon: plan for test builds without USB sticks
 
 - **Problem:** every hardware test needs a USB stick (build, write, boot, read back). The Lenovo X1 Carbon Gen 8 arrives on 11 Dec 2026 as the second AMD64 test machine, for Intel graphics and Wi-Fi.
