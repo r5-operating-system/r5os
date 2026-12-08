@@ -2,9 +2,9 @@ R5 2026.1-dev Build 10098 - Try R5 or install it
 
 When you start R5 from a USB stick, it now opens with a welcome screen. Choose Try R5 to look around without changing anything on your computer, or Install R5 to put it on a disk. Your language and keyboard are at the top right.
 
-The installer is new as well. It can use a whole disk or the free space on one, and it sets up your own account while it copies. Changed your mind halfway? Click the R5 button at the top right and choose Try R5 without installing.
+The installer is new as well. It can use a whole disk or the free space on one, and it sets up your own account while it copies. Changed your mind before the copying starts? Click the R5 button at the top right and choose Try R5 without installing.
 
-Once R5 is installed, it adds itself to your computer's start menu, so the computer starts R5 the next time. If Windows is on the computer too, a short menu lets you choose Windows or R5 each time you turn it on.
+Is Windows on the computer too? Press Space or Esc while R5 starts, and pick Windows from the menu.
 
 On newer computers R5 also starts in a sharp screen resolution right away.
 
