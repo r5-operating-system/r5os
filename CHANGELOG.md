@@ -10,6 +10,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-08 - Installer: the installed disk gets its own network keys
+
+After #5039 the lead's QEMU run showed that `system/settings/network/ipv6_privacy_key` on the installed disk still had the time of the Try R5 boot: every R5 installed from the same stick would have formed the same stable IPv6 addresses (RFC 7217) on the same network.
+
+- **What was looked at:** every writer of `B_SYSTEM_SETTINGS_DIRECTORY` in `distro/` and Haiku's net_server. The image ships `network/hosts`, `network/services`, `network/hostname` (`r5os`), `etc/*` and the package repositories; those are kept. Made by the live session: the IPv6 privacy key (SLAACClient, which makes a new one with `getentropy()` when the file is missing), `network/resolv.conf` (net_server from DHCP and RDNSS, or Connections for servers the person typed), `x-vnd.Haiku-Login/Shelf` (Login, empty at first start), `bluetooth/` (radio switch and pairing keys), and the SSH host keys (already left out). There is no DHCP lease file and no random seed file.
+- **What changed:** `WorkerThread::EntryFilter` leaves out `network/ipv6_privacy_key` and the Login shelf, and leaves out `network/resolv.conf` unless it holds the line `# Static DNS Only` (servers typed in Settings, Connections, which net_server keeps). Owner's choice, 8 Dec 2026: typed DNS servers and the Bluetooth pairings come along, like the Wi-Fi networks `_CarrySettings()` already takes.
+- **Tested:** lead build w16 (together with #5041), QEMU UEFI on 8 Dec 2026: install from Try R5 to an empty disk, then a start of the installed disk. Its IPv6 privacy key differs from the Try R5 key (new bytes `21 d9 a6 81`, Try R5 `1a 6d e8 26`); `resolv.conf` is written by DHCP; `hosts`, `services` and `hostname` are there; no Login shelf in the home folder; ping to the gateway works; sign-in works. Whether `resolv.conf` was left out or only rewritten by DHCP cannot be told apart in QEMU (both use DHCP). Static DNS and Bluetooth were not tested.
+- **Limits:** a Bluetooth pairing made in Try R5 is kept on purpose; on the same machine it is the same radio.
 ## 2026-12-08 - Storage Kit: one shared check for Windows volumes
 
 - **Problem:** PR #5039 (installer audit M4) needed "does this volume belong to Windows?" in the mount_server and DriveSetup, and compiled the installer's `SystemCheck.cpp` into both through `SEARCH_SOURCE`. `AGENTS.md` (LibR5) says a helper used by more than one program goes in an R5 library.
