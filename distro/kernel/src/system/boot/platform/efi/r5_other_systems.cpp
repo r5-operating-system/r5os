@@ -531,9 +531,18 @@ r5_is_loader_disk(efi_handle disk)
 		return false;
 	}
 
+	// device_path_prefix_size() walked every node of the image path, so
+	// the node at diskSize is whole and imageSize is where its end node
+	// starts. The media node must be the last one: next_node() of it is
+	// the end node.
 	const efi_device_path_protocol* node
 		= (const efi_device_path_protocol*)((const uint8*)imagePath
 			+ diskSize);
+	if (diskSize + node_length(node) != imageSize
+		|| !is_end_node(next_node(node))) {
+		return false;
+	}
+
 	return node->Type == DEVICE_PATH_MEDIA
 		&& (node->SubType == MEDIA_HARDDRIVE_DP
 			|| node->SubType == MEDIA_CDROM_DP);
