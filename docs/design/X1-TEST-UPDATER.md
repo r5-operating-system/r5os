@@ -55,11 +55,11 @@ Replaced on 8 Dec 2026: the push over SSH. The X1 now fetches the build itself (
 
 What follows from that choice:
 
-- A Wi-Fi change can cut off the delivery path. That is what the rescue volume is for (below).
+- A Wi-Fi change can cut off the delivery path. That is what the recovery partition is for (below).
 - The Wi-Fi password is stored in R5's key store, which is still plain text (`docs/VPN-KIT.md`). That is the same as any Wi-Fi password today.
 - If the AX201 does not join on Friday, the plan needs a cable. The adapter to buy then: a USB-C gigabit adapter with an **ASIX AX88179 / AX88179A** (USB ID `0b95:1790`, native driver). Second best: **RTL8153** (`0bda:8153`), only when the seller states CDC-ECM. Avoid RTL8156: no driver found.
 
-**When the network driver itself is under test:** a **rescue volume** on the internal disk (owner, 8 Dec 2026). A second BFS partition of 20 GB holds a known-good R5 build that the test channel never changes. When the main volume has no network, start the rescue volume from the loader's volume menu. Its update service fetches the next build from the test channel and writes it to the main volume as a mounted disk ("offline": copy the packages, write `activated-packages` and the old state folder the way package_daemon would, with no package_daemon running on that volume). The rescue volume itself is updated only on purpose, by hand. A broken loader is the one case left for the USB stick.
+**When the network driver itself is under test:** the **recovery partition** (owner, 8 Dec 2026). It began here as a 20 GB rescue volume for the X1; the owner then made it a 14 GB recovery partition that the installer makes on every computer (`docs/design/INSTALLER.md`, section 16). That partition holds a known-good R5 build that the test channel never changes. When the main volume has no network, start "R5 Operating System, recovery…" under Advanced options. Its update service fetches the next build from the test channel and writes it to the main volume as a mounted disk ("offline": copy the packages, write `activated-packages` and the old state folder the way package_daemon would, with no package_daemon running on that volume). Whether recovery itself is ever updated is still open (`INSTALLER.md`, section 16). A broken loader is the one case left for the USB stick.
 
 ## 2. Transport and trust
 
@@ -107,7 +107,7 @@ This is loader code on the path that every start takes. It gets the same care as
 
 **A hang before the network is up:**
 
-1. Hold the power button and switch on: the boot counter starts the old state, which sends the logs of the failed start too (the syslog on disk holds what syslog_daemon wrote before the hang). That only works when the old state has a network; otherwise the rescue volume.
+1. Hold the power button and switch on: the boot counter starts the old state, which sends the logs of the failed start too (the syslog on disk holds what syslog_daemon wrote before the hang). That only works when the old state has a network; otherwise recovery.
 2. When the X1 still reacts to the keyboard (kernel debugger visible): restart warm from the debugger, so the loader can keep the lost part (`/var/log/previous_syslog`). A photo of the debugger screen goes into the folder.
 3. Before userland: start with on-screen debug output (Advanced options, debug options) and take a photo. With no serial port, that is the only way for the earliest crashes.
 
@@ -134,7 +134,7 @@ Reuse: `scripts/build-lock.sh`, the `WANTED` list and the numbering of `scripts/
 1. The update service with the test channel: fetch, check, transaction, restart, log upload. `x1-channel.py`. QEMU against a channel on the host.
 2. The boot counter in the loader, with its own contract doc. QEMU with OVMF and a forced failed start.
 3. The EFI loader copy and the "previous loader" entry. QEMU with OVMF.
-4. The offline mode for the rescue volume. QEMU with two volumes.
+4. The offline mode for the recovery partition. QEMU with two volumes.
 5. Friday's setup (below), then the first real round trip on the X1.
 
 Step 5 can start with steps 1 to 3 only; until step 4 lands, a network failure on the main volume means the stick.
@@ -157,10 +157,10 @@ Step 5 can start with steps 1 to 3 only; until step 4 lands, a network failure o
 
 1. Write one stick from the current `main` with `scripts/write-stick.py` (the normal anyboot ISO).
 2. F12, start the stick, Try R5. Check that the internal NVMe disk shows in DriveSetup and that Wi-Fi joins the home network and gets an address. Write it down: those are already I0 results.
-3. Installer, "Choose a partition myself": a GPT disk with the EFI partition, the main BFS volume, and a 20 GB BFS rescue volume at the end. Install the same build on both BFS volumes. (Until step 4 of the work order exists, "Erase disk and install R5" on the whole disk is enough.)
+3. Installer, "Erase disk and install R5". Once the installer makes the recovery partition (`INSTALLER.md`, section 16), it is there by itself; until then the whole disk goes to R5 and a network failure means the stick.
 4. Start from the internal disk, sign in, set the administrator password, join Wi-Fi.
 
-**Turn on the test channel (main volume and rescue volume):**
+**Turn on the test channel (main volume, and recovery once it exists):**
 
 1. On our machine: `py scripts\x1-channel.py serve` makes the server certificate and the signing key the first time and prints the channel file.
 2. Put that channel file on the X1 (`/boot/system/settings/r5-update/channel`, root only). A small FAT USB drive is fine; it is not a boot stick.
@@ -178,7 +178,7 @@ Step 5 can start with steps 1 to 3 only; until step 4 lands, a network failure o
 
 1. **Network:** Wi-Fi only (AX201). No adapter now. (Recommended was a USB-C AX88179 adapter.)
 2. **Account:** a separate deploy account instead of root. Superseded by answer 5: with the X1 fetching, nobody logs in from outside, and the update service does the root work.
-3. **Rescue:** a 20 GB rescue volume on the internal disk.
+3. **Rescue:** a 20 GB rescue volume on the internal disk. Later the same day it became the installer's recovery partition of 14 GB, on every computer (`INSTALLER.md`, section 16).
 4. **Fall back:** the boot counter in the first round, not by hand first.
 5. **Address and direction:** the owner asked for another way that fits a general R5 update service ("https or something"). Chosen after that: the X1 fetches the build over HTTPS from a test channel on our machine; nothing on the X1 listens.
 6. **Windows:** start it once to update the BIOS and the firmware and note the hardware IDs, then erase.

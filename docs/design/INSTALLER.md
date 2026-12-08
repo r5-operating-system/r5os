@@ -363,3 +363,27 @@ Not only Windows (owner, 7 Dec 2026): the boot menu and the default work for eve
 | Time left | Through Haiku's `BDurationFormat` in whole minutes ("About 5 minutes left"), as Tracker's copy window, so every language has its own plural; "Less than a minute left" under a minute |
 | Account names | The login name and the real name are checked with libr5admin's rules (`r5_admin_valid_login_name()`, `r5_admin_valid_real_name()`) in the window, in the worker before the disk is touched, and in `sudo_server`. Refused login names: `root`, `sshd`, `ftp`, `nobody`, `guest`, `shared`, `admin` and `user` (the union of the old lists) |
 | Reuse (owner, 7 Dec 2026) | Sizes use Haiku's `string_for_size()`, the same notation as DriveSetup and Tracker ("476.9 GiB" where the mockup shows "512 GB"). The login rule and the suggestion are libr5admin's `r5_admin_valid_login_name()` and `r5_admin_suggest_login_name()`, also used by Settings, Sign in and `sudo_server`. The account on the new disk keeps its own request in `sudo_server` (`kMsgSudoInstallAccount`): the registrar path of Users & Accounts only changes the running system. `BChoiceCard` stays a `BControl` like `BRadioButton`; its icon is kept by `BControl::SetIcon()` as in `BButton`, and the card face, the corners and the line breaking are shared with `BCard` and `BActionCard`. Single files (settings, the fallback loader) are copied with Haiku's `BCopyEngine`. The pebble is Settings' `r5_pebble.inc` |
+
+## 16. Recovery partition (owner, 8 Dec 2026)
+
+Asked while planning test builds for the X1 Carbon (`docs/design/X1-TEST-UPDATER.md`): the rescue volume planned there for the X1 becomes a recovery partition that the installer makes on every computer. Design only; nothing is built.
+
+| Topic | Choice |
+|---|---|
+| When | Now, as a step of the installer work, after the open installer pull requests, so it does not clash with them |
+| Size | 14 GB, so it still fits when R5 grows (the ISO is 2.2 GB today, `docs/design/INSTALL-UPDATE.md`) |
+| What it does | It starts an R5 that updates never change, also when the normal R5 no longer starts. From there: go back to an earlier state of the normal R5, install R5 again from the package server without erasing your files, and copy your files to a USB drive. With Wi-Fi |
+| Boot menu | "R5 Operating System, recovery…" under Advanced options, next to "previous state…" and Safe mode (section 14, B5). The main menu stays as it is. The loader also starts it by itself when the boot counter of `docs/design/X1-TEST-UPDATER.md` finds that the normal R5 failed twice |
+
+Facts behind it:
+
+- Disk layout today: GPT, EFI (FAT32, 256 MiB), BFS for the rest (section 5, `_PrepareWholeDisk()`). The recovery partition would be one more BFS partition at the end of the disk.
+- BFS can shrink in Haiku's code (`haiku/src/add-ons/kernel/file_systems/bfs/ResizeVisitor.cpp`, `fShrinking`), but that path has never been tested in R5. Making the partition at install time avoids relying on it.
+- The update service, the boot counter and the "offline" install to another volume are planned in `docs/design/X1-TEST-UPDATER.md`; the recovery partition uses the same pieces.
+
+Open, for the owner before the build brief:
+
+1. Which install modes get it: "Erase disk" and "Next to Windows" (with 64 GB suggested for R5, 14 GB is a fifth of that), and whether "Choose a partition myself" makes one.
+2. The smallest disk: R5 needs at least 20 GB today; with recovery, at least 20 GB + 14 GB + the EFI partition.
+3. Whether recovery is ever updated (only on purpose, from Software update, or never), and what it does when its own build is too old for the package server.
+4. The texts: the menu line, the installer's description of the layout, and the recovery screens.
