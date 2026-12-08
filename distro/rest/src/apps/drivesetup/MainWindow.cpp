@@ -52,8 +52,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <R5Admin.h>
-
-#include "SystemCheck.h"
+#include <R5Storage.h>
 // SPDX-SnippetEnd
 
 #include "ChangeParametersPanel.h"
@@ -170,13 +169,13 @@ private:
 // (r5_mount_partition() in AutoMounter.cpp). DriveSetup mounts by itself,
 // so it does the same here. An installed R5 is unchanged. Windows' volumes
 // are NTFS, and FAT or exFAT (its EFI system partition included) on a disk
-// that holds Windows (installer audit M4), as the installer's own checks
-// see it (system_check_windows_volume(), SystemCheck.cpp).
+// that holds Windows (installer audit M4), as the Storage Kit's disk checks
+// see it (r5_is_windows_volume(), libr5storage.so).
 static status_t
 r5_mount(BPartition* partition)
 {
 	uint32 flags = 0;
-	if (r5_is_live_medium() && system_check_windows_volume(partition))
+	if (r5_is_live_medium() && r5_is_windows_volume(partition))
 		flags |= B_MOUNT_READ_ONLY;
 	return partition->Mount(NULL, flags);
 }
