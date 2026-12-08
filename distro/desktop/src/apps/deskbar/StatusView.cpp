@@ -500,8 +500,11 @@ TReplicantTray::MouseDown(BPoint where)
 	if (R5Deskbar::InstallerMode()) {
 		if (buttons == B_PRIMARY_MOUSE_BUTTON && _InstallerMouseDown(where))
 			return;
-		if (buttons != B_PRIMARY_MOUSE_BUTTON)
+		// the recovery pill's Restart lies where the chevron would be
+		if (buttons != B_PRIMARY_MOUSE_BUTTON
+			|| R5Deskbar::InstallerRecovery()) {
 			return;
+		}
 	}
 	// the chevron of the pill (or Vertical tray overflow) shows or hides tray symbols
 	bool hasChevron = R5Deskbar::Compact()
@@ -609,7 +612,11 @@ TReplicantTray::InitAddOnSupport()
 		BPath apps;
 		if (find_directory(B_SYSTEM_APPS_DIRECTORY, &apps) != B_OK)
 			return;
-		for (size_t i = 0; i < sizeof(kItems) / sizeof(kItems[0]); i++) {
+		// The recovery pill has Wi-Fi only (docs/design/INSTALLER.md,
+		// section 16).
+		size_t count = R5Deskbar::InstallerRecovery() ? 1
+			: sizeof(kItems) / sizeof(kItems[0]);
+		for (size_t i = 0; i < count; i++) {
 			BPath itemPath(apps);
 			BEntry entry;
 			int32 id;

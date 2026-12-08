@@ -256,7 +256,8 @@ private:
 // own faces.
 // While an alert is open over it the panel is dimmed (mockup .scrim,
 // rgba(15, 23, 42, .18)): send it kMsgInstallPanelDim with the bool
-// "dimmed", so the alert's thread does not lock the panel's window.
+// "dimmed", so the alert's thread does not lock the panel's window. The
+// message with "dimmed" false also activates the panel's window again.
 const uint32 kMsgInstallPanelDim = 'r5PD';
 
 class InstallPanelView : public BGroupView {

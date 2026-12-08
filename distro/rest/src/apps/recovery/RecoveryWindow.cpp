@@ -625,7 +625,7 @@ RecoveryWindow::_BuildCopy()
 
 	BString folder;
 	folder.SetToFormat(B_TRANSLATE("The files are copied into a folder "
-		"\xe2\x80\x9cR5 files %s\xe2\x80\x9d on the USB disk. Nothing on "
+		"\"R5 files %s\" on the USB disk. Nothing on "
 		"this computer changes."), day_text(time(NULL)).String());
 	fCopyNote = small_text("copyNote", folder.String());
 
@@ -1304,10 +1304,27 @@ RecoveryWindow::_Failed(status_t status)
 			B_TRANSLATE("Nothing has been changed."), false, true);
 		return;
 	}
-	BString text;
-	text.SetToFormat(B_TRANSLATE("The error was: %s."), strerror(status));
+	// The error only when it says something a person understands (lead,
+	// 8 Dec 2026); a strerror() text otherwise goes to the syslog only.
+	const char* text;
+	switch (status) {
+		case B_DEVICE_FULL:
+			text = B_TRANSLATE("The disk is full.");
+			break;
+		case B_READ_ONLY_DEVICE:
+			text = B_TRANSLATE("The disk cannot be written to.");
+			break;
+		case B_DEV_NO_MEDIA:
+		case B_DEV_NOT_READY:
+			text = B_TRANSLATE("The USB disk was taken out.");
+			break;
+		default:
+			text = B_TRANSLATE("Nothing has been changed.");
+			break;
+	}
+	syslog(LOG_ERR, "Recovery: the action failed: %s\n", strerror(status));
 	_Finished(B_TRANSLATE("That did not work"),
-		B_TRANSLATE("Something went wrong"), text.String(), false, true);
+		B_TRANSLATE("Something went wrong"), text, false, true);
 }
 
 
@@ -1421,7 +1438,7 @@ RecoveryWindow::MessageReceived(BMessage* message)
 			}
 			BString text;
 			text.SetToFormat(B_TRANSLATE("The files are in the folder "
-				"\xe2\x80\x9c%s\xe2\x80\x9d."),
+				"\"%s\"."),
 				BPath(message->GetString("folder", "")).Leaf());
 			sync();
 			_Finished(B_TRANSLATE("Your files are copied"),

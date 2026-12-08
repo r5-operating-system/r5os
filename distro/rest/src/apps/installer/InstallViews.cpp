@@ -902,7 +902,13 @@ void
 InstallPanelView::MessageReceived(BMessage* message)
 {
 	if (message->what == kMsgInstallPanelDim) {
-		SetDimmed(message->GetBool("dimmed", false));
+		bool dimmed = message->GetBool("dimmed", false);
+		SetDimmed(dimmed);
+		// The alert is gone: the panel's window is active again, with the
+		// yellow tab (lead's QEMU run of w25 kept it gray after the erase
+		// alert, until the next click).
+		if (!dimmed && Window() != NULL)
+			Window()->Activate();
 		return;
 	}
 	if (message->what == B_COLORS_UPDATED

@@ -103,6 +103,16 @@ RecoveryApp::_UseVolumeLanguage()
 	BPath settings(fVolume.Path());
 	settings.Append("home/config/settings");
 
+	BPath keymapPath(settings);
+	keymapPath.Append("Key_map");
+	entry_ref ref;
+	if (get_ref_for_path(keymapPath.Path(), &ref) == B_OK
+		&& BEntry(&ref).Exists()) {
+		BPrivate::UseKeymap(ref);
+	}
+
+	// The language last: its B_LOCALE_CHANGED makes the pill draw its
+	// language and keyboard items again, so both show the disk's.
 	BPath localePath(settings);
 	localePath.Append("Locale settings");
 	BFile file(localePath.Path(), B_READ_ONLY);
@@ -111,14 +121,6 @@ RecoveryApp::_UseVolumeLanguage()
 	if (file.InitCheck() == B_OK && locale.Unflatten(&file) == B_OK
 		&& locale.FindString("language", &language) == B_OK) {
 		BPrivate::SetPreferredLanguage(language);
-	}
-
-	BPath keymapPath(settings);
-	keymapPath.Append("Key_map");
-	entry_ref ref;
-	if (get_ref_for_path(keymapPath.Path(), &ref) == B_OK
-		&& BEntry(&ref).Exists()) {
-		BPrivate::UseKeymap(ref);
 	}
 }
 

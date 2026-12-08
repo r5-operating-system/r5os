@@ -158,6 +158,9 @@ EraseAlert::Show()
 void
 EraseAlert::Quit()
 {
+	// Hidden first, so the parent's activation does not go to the alert.
+	if (!IsHidden())
+		Hide();
 	_DimParent(false);
 	BWindow::Quit();
 }

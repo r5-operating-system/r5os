@@ -118,42 +118,33 @@ SetInstallerRecovery(bool recovery)
 }
 
 
-static void
-add_recovery_menu_items(BMenu* menu)
+bool
+RecoverySignedIn()
 {
-	// Owner, 8 Dec 2026: Terminal, DriveSetup and Restart, nothing else.
 	// Terminal and DriveSetup run as root, so they wait for an
 	// administrator; Restart always works.
-	BMenuItem* item = new BMenuItem(B_TRANSLATE("Terminal"),
-		new BMessage(kMsgInstallerTerminal));
-	item->SetTarget(be_app);
-	item->SetEnabled(sRecoverySignedIn);
-	menu->AddItem(item);
+	return sRecoverySignedIn;
+}
 
-	item = new BMenuItem(B_TRANSLATE("DriveSetup"),
-		new BMessage(kMsgInstallerDriveSetup));
-	item->SetTarget(be_app);
-	item->SetEnabled(sRecoverySignedIn);
-	menu->AddItem(item);
 
-	menu->AddSeparatorItem();
-
-	BMessage* restart = new BMessage(kRebootSystem);
-	restart->AddBool("confirm", false);
-	item = new BMenuItem(B_TRANSLATE("Restart"), restart);
-	item->SetTarget(be_app);
-	menu->AddItem(item);
+BString
+RecoveryItemLabel(int32 which)
+{
+	switch (which) {
+		case 2:
+			return B_TRANSLATE("Restart");
+		case 3:
+			return B_TRANSLATE("Terminal");
+		case 4:
+			return B_TRANSLATE("DriveSetup");
+	}
+	return BString();
 }
 
 
 void
 AddInstallerMenuItems(BMenu* menu)
 {
-	if (sInstallerRecovery) {
-		add_recovery_menu_items(menu);
-		return;
-	}
-
 	// Answers 15 and 17, P20: three items, gray while the disk is written.
 	const char* labels[] = {
 		B_TRANSLATE("Try R5 without installing"),
@@ -449,6 +440,8 @@ HandleInstallerMessage(BMessage* message)
 				sRecoverySignedIn = message->GetBool("signed in", false);
 				syslog(LOG_INFO, "Deskbar: recovery pill, Terminal and "
 					"DriveSetup %s\n", sRecoverySignedIn ? "on" : "off");
+				// the pill draws them gray or not again
+				be_app->PostMessage(kRealignReplicants);
 			}
 			break;
 		case kMsgInstallerTerminal:
