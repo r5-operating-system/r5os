@@ -45,6 +45,41 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Tested (lead, build w25, QEMU UEFI, 40 GB disk, with #5079 and #5080):** "Erase disk and install" made the three partitions and restarted by itself to Sign in; the recovery volume is not mounted on the desktop. The boot menu's Advanced options show "R5 Operating System, recovery" as a choice; it starts the Recovery app (serial: "R5 recovery: boot volume mounted read-only, writes stay in memory"). An administrator signs in there and gets the three choices. "Forgot your password? Erase everything and install R5 again" with the check box finished in under 20 seconds; its Restart button restarted, and R5 came up as on the first day ("R5 user", choose a password).
   - Found, for a follow-up: Restart in the top-right power menu does nothing while the Recovery app runs (the window's own Restart works); the three choice cards differ in size; the finished screen repeats its heading as the first line; the Recovery window starts inactive (gray tab) until it is clicked.
   - Not tested: Roll back, Restore and Copy files (stubs), a real computer.
+## 2026-12-08 - Network: interface shutdown stops automatic configuration
+
+- Problem: removing a device under `/dev/net`, disabling an interface, or
+  losing link did not reliably stop its DHCP, SLAAC and DHCPv6 workers. The
+  DHCP client sent a release but could leave the released IPv4 address and
+  default route behind; a NACK or expired lease could also leave them in
+  place. Teardown could deadlock because the DHCP worker held its looper
+  locked while waiting for a synchronous net_server reply. A slow reply
+  could also make the client lose track of a lease that net_server applied
+  just afterwards, and a failed configure or resolver reply did not schedule
+  the normal DHCP retry or link-local fallback.
+- What changed: interface removal and disable now stop the interface's
+  autoconfiguration looper before the interface is removed or brought down.
+  A link drop removes the DHCP IPv4 address and its default route right away.
+  The client tracks the lease before asking net_server to install it, removes
+  it on teardown, NACK and expiry, and restarts lease timers only after a
+  successful negotiation. The looper is not held across the two synchronous
+  net_server requests; a short reply timeout remains only as a backstop.
+  Configure and resolver failures now take the normal failure path: retry
+  DHCP later and notify the autoconfiguration looper so the link-local
+  fallback can run.
+- Limits: resolver state is unchanged; per-interface resolver ownership is
+  the maintainer's design area. Statically configured routes are not tracked
+  separately from DHCP routes beyond the existing interface state. No
+  disable/enable cycle, USB hot-removal, link-drop, DHCP NACK, lease-expiry
+  or link-local fallback test ran on a live system.
+- Test: AMD64 `jam -q -j4 net_server` rebuilt the changed objects and linked
+  `net_server`. No full image build or QEMU boot.
+- Tested by the lead (8 Dec, QEMU, full image with this branch, e1000e,
+  usernet): DHCP gave 10.0.2.15 with a default route via 10.0.2.2. A link
+  drop (QMP `set_link` off) removed the IPv4 address and its routes at once;
+  link up brought the address, the default route and the ping to 10.0.2.2
+  back. The syslog line "removing DHCP default route failed" on a link drop
+  is harmless: the stack has already removed that route. Disable/enable,
+  NACK, lease expiry and link-local fallback were not tested.
 
 ## 2026-12-08 - Installer: the wallpaper behind the welcome screen stays at the back
 

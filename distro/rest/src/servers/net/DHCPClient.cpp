@@ -58,6 +58,10 @@
 // SPDX-License-Identifier: MIT
 // After a DISCOVER round without an answer, try again this much later.
 #define FAILED_RETRY_DELAY	60		// secs
+// NetServer normally answers at once. A bounded reply wait keeps interface
+// teardown from deadlocking when NetServer is itself waiting for this
+// autoconfiguration looper to stop.
+#define NET_SERVER_REPLY_TIMEOUT 2	// secs
 // SPDX-SnippetEnd
 
 enum message_opcode {
@@ -722,6 +726,11 @@ DHCPClient::DHCPClient(BMessenger target, const char* device)
 	fRunner(NULL),
 	fNegotiateThread(-1),
 	fAssignedAddress(0),
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+	// SPDX-License-Identifier: MIT
+	fLeaseInstalled(false),
+	// SPDX-SnippetEnd
 	fServer(AF_INET, NULL, DHCP_SERVER_PORT, B_UNCONFIGURED_ADDRESS_FAMILIES),
 	fStartTime(0),
 	fRequestTime(0),
@@ -778,10 +787,90 @@ DHCPClient::DHCPClient(BMessenger target, const char* device)
 				// there is no point asking a DHCP server to renew such
 				// server-less assigned address...
 				fAssignedAddress = 0;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+			// SPDX-License-Identifier: MIT
+			} else if (fAssignedAddress != 0) {
+				fLeaseInstalled = true;
 			}
+			// SPDX-SnippetEnd
 		}
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+// SPDX-License-Identifier: MIT
+void
+DHCPClient::_RemoveLease()
+{
+	if (!fLeaseInstalled || fAssignedAddress == 0)
+		return;
+
+	BNetworkInterface interface(Device());
+	BNetworkAddress address(fAssignedAddress, 0);
+	status_t removed = interface.RemoveAddress(address);
+	if (removed != B_OK) {
+		syslog(LOG_DEBUG, "%s: removing DHCP address %s failed: %s\n",
+			Device(), _AddressToString(fAssignedAddress).String(),
+			strerror(removed));
+	}
+
+	// A restart can leave the lease on the interface without the original
+	// configuration message, so do not depend on remembering the gateway.
+	// A lease without a gateway simply has no default route to remove.
+	status_t routeRemoved = interface.RemoveDefaultRoute(AF_INET);
+	if (routeRemoved != B_OK) {
+		syslog(LOG_DEBUG, "%s: removing DHCP default route failed: %s\n",
+			Device(), strerror(routeRemoved));
+	}
+
+	if (removed == B_OK) {
+		syslog(LOG_INFO, "%s: DHCP address %s removed\n", Device(),
+			_AddressToString(fAssignedAddress).String());
+	}
+	fAssignedAddress = 0;
+	fLeaseInstalled = false;
+}
+
+
+void
+DHCPClient::_FailNegotiation()
+{
+	if (fNegotiateThread == -1)
+		return;
+
+	// A renewal or rebind that reaches the end of the valid lifetime
+	// leaves no grace period: the expired lease and its route must not
+	// stay behind when the link-local fallback is configured.
+	if (fLeaseTime != 0 && system_time() >= fLeaseTime)
+		_RemoveLease();
+
+	// Keep looking for a DHCP server. The looper may configure a
+	// link-local address meanwhile; a later lease replaces it.
+	_RestartLease(system_time() + AS_USECS(FAILED_RETRY_DELAY));
+	Looper()->PostMessage(kMsgAutoConfigureFailed, Looper(), this);
+}
+
+
+status_t
+DHCPClient::_SendNetServerMessage(BMessage& message, BMessage& reply)
+{
+	// NetServer may be waiting for this looper while it answers. Do not
+	// hold the looper lock across the synchronous reply; the timeout stays
+	// as a backstop for a net_server that is busy elsewhere.
+	UnlockLooper();
+	status_t status = Target().SendMessage(&message, &reply,
+		AS_USECS(NET_SERVER_REPLY_TIMEOUT),
+		AS_USECS(NET_SERVER_REPLY_TIMEOUT));
+	LockLooper();
+
+	if (fNegotiateThread == -1)
+		return B_CANCELED;
+	return status;
+}
+// SPDX-SnippetEnd
 
 
 DHCPClient::~DHCPClient()
@@ -799,20 +888,26 @@ DHCPClient::~DHCPClient()
 
 	delete fRunner;
 
-	if (fStatus != B_OK)
-		return;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+	// SPDX-License-Identifier: MIT
+	if (fStatus == B_OK) {
+		int socket = ::socket(AF_INET, SOCK_DGRAM, 0);
+		if (socket >= 0) {
+			// release lease
 
-	int socket = ::socket(AF_INET, SOCK_DGRAM, 0);
-	if (socket < 0)
-		return;
+			dhcp_message release(DHCP_RELEASE);
+			_PrepareMessage(release, BOUND);
 
-	// release lease
+			_SendMessage(socket, release, fServer);
+			close(socket);
+		}
+	}
 
-	dhcp_message release(DHCP_RELEASE);
-	_PrepareMessage(release, BOUND);
-
-	_SendMessage(socket, release, fServer);
-	close(socket);
+	// A released lease must not stay on the interface. This also covers a
+	// lease whose renewal failed and a device removed while it was in use.
+	_RemoveLease();
+	// SPDX-SnippetEnd
 }
 
 
@@ -906,41 +1001,54 @@ DHCPClient::_Negotiate()
 	// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
 	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
-	if (fLeaseDuration == 0)
-		fLeaseDuration = 60 * 1000000LL;
-	if (fRenewalDuration == 0 || fRenewalDuration >= fLeaseDuration)
-		fRenewalDuration = fLeaseDuration / 2;
-	if (fRebindingDuration == 0 || fRebindingDuration <= fRenewalDuration
-		|| fRebindingDuration >= fLeaseDuration) {
-		fRebindingDuration = fLeaseDuration * 7 / 8;
-	}
+	if (status == B_OK) {
+		if (fLeaseDuration == 0)
+			fLeaseDuration = 60 * 1000000LL;
+		if (fRenewalDuration == 0 || fRenewalDuration >= fLeaseDuration)
+			fRenewalDuration = fLeaseDuration / 2;
+		if (fRebindingDuration == 0 || fRebindingDuration <= fRenewalDuration
+			|| fRebindingDuration >= fLeaseDuration) {
+			fRebindingDuration = fLeaseDuration * 7 / 8;
+		}
 
-	fLeaseTime = fRequestTime + fLeaseDuration;
-	fRenewalTime = fRequestTime + fRenewalDuration;
-	fRebindingTime = fRequestTime + fRebindingDuration;
+		fLeaseTime = fRequestTime + fLeaseDuration;
+		fRenewalTime = fRequestTime + fRenewalDuration;
+		fRebindingTime = fRequestTime + fRebindingDuration;
+		_RestartLease(fRenewalTime);
+	}
 	// SPDX-SnippetEnd
-	_RestartLease(fRenewalTime);
 
 	fStatus = status;
 	if (status != B_OK) {
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 		// SPDX-License-Identifier: MIT
-		// Keep looking for a DHCP server. The looper may configure a
-		// link-local address meanwhile; a later lease replaces it.
-		_RestartLease(system_time() + AS_USECS(FAILED_RETRY_DELAY));
+		_FailNegotiation();
 		// SPDX-SnippetEnd
-		// If we were asked to quit, don't inform the looper that we failed.
-		if (fNegotiateThread != -1)
-			Looper()->PostMessage(kMsgAutoConfigureFailed, Looper(), this);
 		return status;
 	}
 
 	// configure interface
 	BMessage reply;
-	status = Target().SendMessage(&fConfiguration, &reply);
-	if (status == B_OK)
-		status = reply.FindInt32("status", &fStatus);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+	// SPDX-License-Identifier: MIT
+	// Mark the lease before the synchronous send. NetServer can still apply
+	// it after a reply timeout, and teardown must not lose track of it.
+	fLeaseInstalled = true;
+	status = _SendNetServerMessage(fConfiguration, reply);
+	if (status == B_OK) {
+		int32 configureStatus = B_ERROR;
+		if (reply.FindInt32("status", &configureStatus) == B_OK)
+			status = (status_t)configureStatus;
+		else
+			status = B_ERROR;
+	}
+	if (status != B_OK) {
+		_FailNegotiation();
+		return status;
+	}
+	// SPDX-SnippetEnd
 
 	// configure resolver
 	reply.MakeEmpty();
@@ -951,9 +1059,22 @@ DHCPClient::_Negotiate()
 	fResolverConfiguration.RemoveName("device");
 	// SPDX-SnippetEnd
 	fResolverConfiguration.AddString("device", Device());
-	status = Target().SendMessage(&fResolverConfiguration, &reply);
-	if (status == B_OK)
-		status = reply.FindInt32("status", &fStatus);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+	// SPDX-License-Identifier: MIT
+	status = _SendNetServerMessage(fResolverConfiguration, reply);
+	if (status == B_OK) {
+		int32 resolverStatus = B_ERROR;
+		if (reply.FindInt32("status", &resolverStatus) == B_OK)
+			status = (status_t)resolverStatus;
+		else
+			status = B_ERROR;
+	}
+	if (status != B_OK) {
+		_FailNegotiation();
+		return status;
+	}
+	// SPDX-SnippetEnd
 	return status;
 }
 
@@ -1057,6 +1178,7 @@ DHCPClient::_GotMessage(dhcp_state& state, dhcp_message* message,
 			if (type == DHCP_NACK) {
 				// server reject our request on previous assigned address
 				// back to square one...
+				_RemoveLease();
 				fAssignedAddress = 0;
 				fLeaseDuration = 0;
 				fRenewalDuration = 0;
