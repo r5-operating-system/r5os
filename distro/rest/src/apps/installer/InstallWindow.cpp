@@ -591,7 +591,7 @@ InstallWindow::_BuildInstalling()
 	fPulse = new InstallPulse();
 	// Haiku's BStatusBar (owner, 7 Dec 2026): "2.1 GB of 3.6 GB copied"
 	// at the left and the time left at the right, above the bar.
-	fProgress = new BStatusBar("progress");
+	fProgress = new InstallProgress("progress");
 	fProgress->SetBarHeight(install_px(10));
 	fProgress->SetMaxValue(1000);
 
