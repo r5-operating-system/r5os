@@ -47,8 +47,8 @@ The recovery partition's screens (owner, 8 Dec 2026; `docs/design/INSTALLER.md`,
 | `r1a` | The same, when the boot counter started recovery by itself |
 | `r2` | What do you want to do? (earlier state, install again, copy files) |
 | `r3` | Choose an earlier state |
-| `r4` | Install R5 again (the build recovery holds) |
+| `r4` | Install R5 again: the version recovery holds, or the newest one |
 | `r5` | Copy your files to a USB disk |
-| `r6` | Forgot the password: the erase alert |
+| `r6` | Forgot your password: the erase alert |
 
 `haiku-icons/` holds Haiku's own icons (MIT), converted from HVIF to SVG for this mockup only: `drive.svg` is `kDriveIcon` of the disk drivers (`haiku/src/add-ons/kernel/drivers/disk/scsi/scsi_disk/scsi_disk.cpp`), `installer.svg` the Installer's application icon (`haiku/src/apps/installer/Installer.rdef`), `clock.svg` the Clock's (`haiku/src/apps/clock/Clock.rdef`), `software-updater.svg` SoftwareUpdater's (`haiku/src/apps/softwareupdater/SoftwareUpdater.rdef`), `home.svg` Tracker's home folder (`R_HomeDirIcon`, `haiku/src/kits/tracker/TrackerIcons.rdef`), `locked.svg` R5's `R5_ICON_LOCKED` (Haiku's `Action_Logout`, `distro/icons/lock_icons.inc`).

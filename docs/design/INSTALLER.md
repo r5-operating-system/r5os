@@ -377,7 +377,7 @@ Asked while planning test builds for the X1 Carbon (`docs/design/X1-TEST-UPDATER
 | What it holds | The last build that started without problems on this computer. Nothing else changes it (owner, 8 Dec 2026: "the last working build must be here") |
 | Locked down, as Windows does | Only the update service (uid 0) replaces the recovery build, and only with a build whose start the boot counter confirmed and whose signature it checked. The normal R5 does not mount it, or mounts it read-only. The recovery system runs read-only; what it needs to write stays in memory. It has no network services (no SSH); Wi-Fi only fetches, with the signature check |
 | Administrator first, as macOS | Nothing works before an administrator of the R5 on this disk signs in, except Restart (owner, 8 Dec 2026). The passwords are checked against that R5's accounts (Argon2id, libr5security). Without disk encryption this is a lock on the door, not a safe: a USB stick can still read the disk. That is said honestly in the docs |
-| Forgot the password | "Erase everything and install R5 again…" works without a password, with the red erase confirmation (tick first, Cancel is the default). It installs the build that recovery holds (owner, 8 Dec 2026, like erasing a Mac) |
+| Forgot your password | "Erase everything and install R5 again…" works without a password, with the red erase confirmation (tick first, Cancel is the default). It installs the build that recovery holds (owner, 8 Dec 2026, like erasing a Mac) |
 | The pill | Terminal, DriveSetup and Restart, nothing else (owner, 8 Dec 2026). Terminal and DriveSetup run as root there, so they stay gray until an administrator has signed in |
 | Clearly recovery | A dark desk, an amber "Recovery mode · R5 Operating System" label at the top left, and "RECOVERY MODE" in amber above every title (owner, 8 Dec 2026: it must be very clear) |
 | Mockup | Approved by the owner, 8 Dec 2026. `docs/design/installer-mockup/installer.html`, screens `r0` to `r6` (README there). The welcome screen's cards with real Haiku icons: Clock, SoftwareUpdater, the home folder, the lock |
@@ -390,7 +390,7 @@ Facts behind it:
 
 Open, for the owner before the build brief:
 
-1. Which install modes get it: "Erase disk" and "Next to Windows" (with 64 GB suggested for R5, 14 GB is a fifth of that), and whether "Choose a partition myself" makes one.
-2. The smallest disk: R5 needs at least 20 GB today; with recovery, at least 20 GB + 14 GB + the EFI partition.
-3. Decided (owner, 8 Dec 2026): recovery holds the last build that started fine, replaced only by the update service (row "Locked down" above). Still open: what "Install R5 again" does when that build is older than what the package server has.
+1. Decided (owner, 8 Dec 2026): every install mode makes it, "Choose a partition myself" too, which then asks for 14 GB more.
+2. The smallest disk: R5 needs at least 20 GB today; with recovery, at least 20 GB + 14 GB + the EFI partition. The installer's size checks and texts change with it.
+3. Decided (owner, 8 Dec 2026): recovery holds the last build that started fine, replaced only by the update service (row "Locked down" above). "Install R5 again" shows a choice (owner, 8 Dec 2026): the version recovery holds (chosen, no internet), and, when online and newer, the newest version from the package server (screen `r4`).
 4. The texts: the menu line, the installer's description of the layout, and the recovery screens.

@@ -447,7 +447,7 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
       </div>
       <div style="margin-top:auto;display:flex;flex-direction:column;gap:6px">
         <span class="small">Recovery can change the system and read everyone's files, so only an administrator can use it.</span>
-        <span class="linkish">Forgot the password? Erase everything and install R5 again…</span>
+        <span class="linkish">Forgot your password? Erase everything and install R5 again…</span>
       </div>
     </div>
 
@@ -479,11 +479,8 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
 
     <!-- Recovery: install R5 again from the recovery partition -->
     <div class="body screen" id="b-r4">
-      <div class="card" style="padding:16px 18px;display:flex;gap:16px;align-items:center">
-        <img src="haiku-icons/software-updater.svg" alt="" width="64" height="64">
-        <div><b style="font-size:14px">R5 2026.1, the version that last started without problems</b>
-          <div style="margin-top:4px;font-size:12.5px;color:#475569;line-height:1.5">Started on this computer on 3 December. It is stored on this computer, so no internet is needed.</div></div>
-      </div>
+      <div class="card opt sel"><span class="radio"></span><div><b>The version that last worked: R5 2026.1</b><p>Started without problems on this computer on 3 December. It is stored on this computer, so no internet is needed.</p></div></div>
+      <div class="card opt"><span class="radio"></span><div><b>The newest version: R5 2026.2</b><p>Downloaded from the internet (1.2 GB). It has not started on this computer yet.</p></div></div>
       <div class="card" style="padding:2px 16px">
         <ul class="list">
           <li><span class="k">Replaced</span>The system files of R5 Operating System</li>
@@ -581,9 +578,9 @@ const S={
  r1a:{b:"r1",rec:1,lock:1,auto:1,h:"Sign in as an administrator",p:"Recovery mode",st:-1,f:["","","Sign in"],n:"<b>Started by itself.</b> When the boot counter sends the computer to recovery, one line says why, and that nothing has been changed."},
  r2:{b:"r2",rec:1,h:"What do you want to do?",p:"Recovery mode",st:-1,f:["","","Next"],n:"<b>Recovery home (owner, 8 Dec 2026: restore and files).</b> The welcome screen's cards, three in a row, real Haiku icons: Clock, SoftwareUpdater, the home folder. Terminal and DriveSetup are now in the pill."},
  r3:{b:"r3",rec:1,h:"Choose an earlier state",p:"Recovery mode",st:-1,f:["Back","","Start this state"],n:"<b>Earlier state.</b> One card per package state (Haiku's state folders), named by date and the update it came before. The same as \"previous state…\" in the boot menu, in words people use."},
- r4:{b:"r4",rec:1,h:"Install R5 again",p:"Recovery mode",st:-1,f:["Back","","Install again"],n:"<b>Install again from recovery.</b> Recovery holds the last build that started without problems (owner, 8 Dec 2026), so no internet is needed. Only the update service replaces it, after a confirmed start; R5 itself mounts recovery read-only or not at all."},
+ r4:{b:"r4",rec:1,h:"Install R5 again",p:"Recovery mode",st:-1,f:["Back","","Install again"],n:"<b>Install again (owner, 8 Dec 2026: show the choice).</b> The version recovery holds is chosen: it started on this computer and needs no internet. With internet and a newer version on the package server, a second card offers the newest one; without, only the first card shows. Recovery holds the last build that started without problems. Only the update service replaces it, after a confirmed start; R5 itself mounts recovery read-only or not at all."},
  r5:{b:"r5",rec:1,h:"Copy your files",p:"Recovery mode",st:-1,f:["Back","","Copy"],n:"<b>Copy files.</b> Only to a USB disk. Per account, with its size. Nothing on the computer changes."},
- r6:{b:"r1",rec:1,lock:1,ralert:1,h:"Sign in as an administrator",p:"Recovery mode",st:-1,f:["","","Sign in"],n:"<b>Forgot the password (owner, 8 Dec 2026).</b> Erase everything works without a password, like erasing a Mac: the red button works only when the line is ticked, Cancel is the default. It reinstalls the build that recovery holds."},
+ r6:{b:"r1",rec:1,lock:1,ralert:1,h:"Sign in as an administrator",p:"Recovery mode",st:-1,f:["","","Sign in"],n:"<b>Forgot your password (owner, 8 Dec 2026).</b> Erase everything works without a password, like erasing a Mac: the red button works only when the line is ticked, Cancel is the default. It reinstalls the build that recovery holds."},
  w1m:{b:"w1",wmenu:1,h:"Try or install R5",p:"R5 Operating System",st:-1,f:["","","Next"],n:"<b>Pebble menu on the welcome screen (W4).</b> Terminal and DriveSetup. No \"Try R5 without installing\": Try R5 is a card on this screen. In the installer the menu keeps its three items (answer 15)."}
 };
 const steps=["How","Disk","Account","Check","Install"];
