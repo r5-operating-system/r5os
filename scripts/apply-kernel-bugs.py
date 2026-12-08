@@ -721,6 +721,21 @@ def install_exfat() -> None:
             install_file(path, dest / path.name, "exfat")
 
 
+def install_recovery() -> None:
+    """The recovery partition (docs/design/INSTALLER.md, section 16): its GPT
+    type, the read-only boot mount with write_overlay, and the shared header
+    that mount_server, Tracker, DriveSetup, the installer and the recovery
+    app read. The loader item is in menu.cpp (install_boot_menu())."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    for relative in (
+        "headers/private/storage/R5RecoveryPartition.h",
+        "src/add-ons/kernel/partitioning_systems/gpt/gpt_known_guids.h",
+        "src/system/kernel/fs/vfs_boot.cpp",
+    ):
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "recovery")
+
+
 def main() -> int:
     install_smp_boot()
     install_kernel_sources()
@@ -729,6 +744,7 @@ def main() -> int:
     install_gpio()
     install_efi_runtime()
     install_boot_menu()
+    install_recovery()
     install_rtsx()
     install_bfs_sticky()
     install_kit_crypt()

@@ -29,6 +29,11 @@
 // SPDX-SnippetEnd
 #include <boot/stdio.h>
 #include <safemode.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5RecoveryPartition.h>
+// SPDX-SnippetEnd
 #include <util/ring_buffer.h>
 #include <util/SinglyLinkedList.h>
 
@@ -947,6 +952,13 @@ static const char* const kR5Label = "R5 Operating System";
 static const char* const kAdvancedLabel = "Advanced options\xe2\x80\xa6";
 static const char* const kPreviousStateLabel
 	= "R5 Operating System, previous state\xe2\x80\xa6";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5: the recovery partition (docs/design/INSTALLER.md, section 16, r0)
+static const char* const kRecoveryLabel
+	= "R5 Operating System, recoveryâ¦";
+// SPDX-SnippetEnd
 static const char* const kSafeModeLabel = "Safe mode";
 static const char* const kSafeModeOptionsLabel = "Safe mode options\xe2\x80\xa6";
 static const char* const kDebugOptionsLabel = "Debug options\xe2\x80\xa6";
@@ -1226,6 +1238,89 @@ debug_menu_save_previous_syslog(Menu* menu, MenuItem* item)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5: the recovery partition (docs/design/INSTALLER.md, section 16). It is
+// found by its GPT type ("R5 recovery", R5RecoveryPartition.h), never by its
+// name, and it is not one of the volumes under "previous state…".
+
+
+static bool
+is_recovery_volume(Directory* volume)
+{
+	Partition* partition;
+	if (volume == NULL || gRoot->GetPartitionFor(volume, &partition) != B_OK)
+		return false;
+	return r5_is_recovery_partition_type(partition->type);
+}
+
+
+static Node*
+volume_device(Directory* volume)
+{
+	Partition* partition;
+	if (volume == NULL || gRoot->GetPartitionFor(volume, &partition) != B_OK)
+		return NULL;
+	return get_node_from(partition->FD());
+}
+
+
+// The recovery volume on the disk of the R5 volume; when R5 itself was not
+// found, the first recovery volume.
+static Directory*
+find_recovery_volume()
+{
+	Node* bootDevice = sBootVolume != NULL && sBootVolume->IsValid()
+		? volume_device(sBootVolume->RootDirectory()) : NULL;
+
+	Directory* found = NULL;
+	void* cookie;
+	if (gRoot->Open(&cookie, O_RDONLY) != B_OK)
+		return NULL;
+	Directory* volume;
+	while (gRoot->GetNextNode(cookie, (Node**)&volume) == B_OK) {
+		if (!is_recovery_volume(volume))
+			continue;
+		if (bootDevice == NULL || volume_device(volume) == bootDevice) {
+			found = volume;
+			break;
+		}
+		if (found == NULL)
+			found = volume;
+	}
+	gRoot->Close(cookie);
+	return found;
+}
+
+
+static bool
+user_menu_recovery(Menu* menu, MenuItem* item)
+{
+	Directory* volume = find_recovery_volume();
+	if (volume == NULL)
+		return true;
+
+	sPathBlocklist->MakeEmpty();
+
+	status_t status = sBootVolume->SetTo(volume);
+	update_continue_booting_menu_item(status);
+	if (status != B_OK) {
+		dprintf("R5 recovery: cannot start the recovery volume: %s
+",
+			strerror(status));
+		return true;
+	}
+
+	// The kernel mounts it read-only with write_overlay (vfs_boot.cpp).
+	gBootParams.SetBool(R5_BOOT_VOLUME_RECOVERY, true);
+	gBootParams.SetBool(BOOT_VOLUME_USER_SELECTED, true);
+	platform_generic_leave_text_menus();
+	return true;
+}
+// SPDX-SnippetEnd
+
+
 static void
 add_boot_volume_item(Menu* menu, Directory* volume, const char* name)
 {
@@ -1316,6 +1411,13 @@ add_boot_volume_menu()
 			// only list bootable volumes
 			if (volume != sBootVolume->RootDirectory() && !is_bootable(volume))
 				continue;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// R5: recovery has its own item under Advanced options
+			if (is_recovery_volume(volume))
+				continue;
+			// SPDX-SnippetEnd
 
 			char name[B_FILE_NAME_LENGTH];
 			if (volume->GetName(name, sizeof(name)) == B_OK) {
@@ -1731,6 +1833,15 @@ user_menu(BootVolume& _bootVolume, PathBlocklist& _pathBlocklist)
 
 	advancedMenu->AddItem(item = new(std::nothrow) MenuItem(
 		kPreviousStateLabel, add_boot_volume_menu()));
+
+	// R5: recovery (INSTALLER.md, section 16, r0); gray without a recovery
+	// partition
+	advancedMenu->AddItem(item = new(std::nothrow) MenuItem(kRecoveryLabel));
+	item->SetType(MENU_ITEM_NO_CHOICE);
+	item->SetTarget(user_menu_recovery);
+	item->SetHelpText("Starts R5 from its recovery partition, read-only.");
+	if (find_recovery_volume() == NULL)
+		item->SetEnabled(false);
 
 	advancedMenu->AddItem(item = new(std::nothrow) MenuItem(kSafeModeLabel));
 	item->SetType(MENU_ITEM_NO_CHOICE);
