@@ -52,6 +52,8 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <R5Admin.h>
+
+#include "SystemCheck.h"
 // SPDX-SnippetEnd
 
 #include "ChangeParametersPanel.h"
@@ -164,20 +166,18 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 // Owner, 8 Dec 2026: on the R5 installation medium (r5_is_live_medium()) a
-// Windows (NTFS) volume is only mounted read-only, as the mount_server does
+// Windows volume is only mounted read-only, as the mount_server does
 // (r5_mount_partition() in AutoMounter.cpp). DriveSetup mounts by itself,
-// so it does the same here. An installed R5 is unchanged.
+// so it does the same here. An installed R5 is unchanged. Windows' volumes
+// are NTFS, and FAT or exFAT (its EFI system partition included) on a disk
+// that holds Windows (installer audit M4), as the installer's own checks
+// see it (system_check_windows_volume(), SystemCheck.cpp).
 static status_t
 r5_mount(BPartition* partition)
 {
 	uint32 flags = 0;
-	BDiskSystem diskSystem;
-	if (partition->GetDiskSystem(&diskSystem) == B_OK
-		&& diskSystem.ShortName() != NULL
-		&& strcmp(diskSystem.ShortName(), "ntfs") == 0
-		&& r5_is_live_medium()) {
+	if (r5_is_live_medium() && system_check_windows_volume(partition))
 		flags |= B_MOUNT_READ_ONLY;
-	}
 	return partition->Mount(NULL, flags);
 }
 // SPDX-SnippetEnd

@@ -357,6 +357,8 @@ run_session_worker(void* cookie)
 
 
 static const char* const kInstallHome = "/boot/home";
+static const char* const kInstallUsers = "/boot/home/users";
+static const char* const kInstallUsersPrefix = "/boot/home/users/";
 
 
 // The files are opened in the etc folder of the new disk by name, through
@@ -515,6 +517,21 @@ install_account_in(int etcFd, const char* login, const char* realName,
 		error = "The account file of the new disk could not be read.";
 		return status;
 	}
+	// Installer audit H2: the people made while R5 ran from the medium
+	// (a home in /boot/home/users, the guest included) do not come to the
+	// new disk; the installer leaves their homes out as well. Their
+	// password lines and group memberships go below.
+	BStringList dropped;
+	for (int32 i = 0; i < passwd.CountStrings(); i++) {
+		BStringList fields;
+		passwd.StringAt(i).Split(":", false, fields);
+		if (fields.CountStrings() >= 7
+			&& (fields.StringAt(5) == kInstallUsers
+				|| fields.StringAt(5).StartsWith(kInstallUsersPrefix))) {
+			dropped.Add(fields.StringAt(0));
+			passwd.Remove(i--);
+		}
+	}
 	BString oldLogin;
 	int32 adminLine = -1;
 	for (int32 i = 0; i < passwd.CountStrings(); i++) {
@@ -571,6 +588,8 @@ install_account_in(int etcFd, const char* login, const char* realName,
 			fields.StringAt(3).Split(",", false, list);
 			for (int32 j = 0; j < list.CountStrings(); j++) {
 				BString member = list.StringAt(j);
+				if (dropped.HasString(member))
+					continue;
 				if (member == oldLogin)
 					member = login;
 				if (members.Length() > 0)
@@ -605,6 +624,10 @@ install_account_in(int etcFd, const char* login, const char* realName,
 	for (int32 i = 0; i < shadow.CountStrings(); i++) {
 		BStringList fields;
 		shadow.StringAt(i).Split(":", false, fields);
+		if (fields.CountStrings() > 0 && dropped.HasString(fields.StringAt(0))) {
+			shadow.Remove(i--);
+			continue;
+		}
 		if (fields.CountStrings() > 0 && (fields.StringAt(0) == oldLogin
 				|| fields.StringAt(0) == login)) {
 			if (replaced)
@@ -784,12 +807,15 @@ private:
 
 		if (request->what == kMsgSudoEfiAddBootEntry
 			|| request->what == kMsgSudoEfiSetBootNext) {
-			// The firmware's boot list (7 Dec 2026): uid 0 (the installer
-			// runs as root) or a team with a Yes from the administrator
-			// prompt.
-			if (!r5_admin_sender_elevated(sender)) {
+			// The firmware's boot list (7 Dec 2026): uid 0 only, like the
+			// account above. The installer runs as root; a Yes from the
+			// administrator prompt is for a settings change, not for what
+			// the firmware starts before R5 (installer audit M1). The
+			// efi_vars driver itself also refuses every other uid.
+			if (sender.uid != 0) {
 				reply->AddInt32("status", B_NOT_ALLOWED);
-				reply->AddString("error", kNotAdminMessage);
+				reply->AddString("error",
+					"Only the installer can change the firmware's start menu.");
 				return;
 			}
 			status_t status;

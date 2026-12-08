@@ -132,6 +132,72 @@ public:
 			// Accounts step 5: the marker of the live medium (Try R5). An
 			// installed R5 is not the live medium.
 			fIgnorePaths.insert("system/settings/r5-live-medium");
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Installer audit H2 (docs/reviews/SECURITY-AUDIT-INSTALLER-
+			// 2026-12.md): the new disk starts fresh, not with the Try R5
+			// session. The grants of the administrator prompt, the
+			// session and guest files, and who owns /boot/home (Login's
+			// home walk runs again for the new administrator).
+			static const char* const kSessionFiles[] = {
+				"system/settings/r5-machine-unlock",
+				"system/settings/r5-desktop-session",
+				"system/settings/r5-desktop-sessions",
+				"system/settings/r5-guest-enabled",
+				"system/settings/r5-guest-uid",
+				"system/settings/r5-home-owner",
+				// The homes of the people made on the medium; their
+				// account lines are left out by sudo_server
+				// (kMsgSudoInstallAccount).
+				"home/users",
+				NULL
+			};
+			for (int i = 0; kSessionFiles[i] != NULL; i++)
+				fIgnorePaths.insert(kSessionFiles[i]);
+
+			// Folders that come along empty: logs, run files, temporary
+			// files (the installer log is in system/cache/tmp), the
+			// mounts of archives, and root's home.
+			static const char* const kEmptyFolders[] = {
+				"system/var/log",
+				"system/var/run",
+				"system/var/root",
+				"system/var/r5-archives",
+				"system/cache/tmp",
+				NULL
+			};
+			for (int i = 0; kEmptyFolders[i] != NULL; i++)
+				fEmptyFolders.insert(kEmptyFolders[i]);
+
+			// /boot/home: the image's folders, and of the files only the
+			// person's language and keyboard (_CarrySettings() takes them
+			// too) and the kernel driver settings, which are about the
+			// machine. Everything else the live session wrote (browser,
+			// mail, shell history, ~/.ssh, Desktop files) stays on the
+			// medium. Folders under these come along empty, except under
+			// home/config/settings/kernel.
+			static const char* const kHomeKept[] = {
+				"home/Desktop",
+				"home/Shared",
+				"home/mail",
+				"home/config",
+				"home/config/cache",
+				"home/config/packages",
+				"home/config/settings",
+				"home/config/settings/Locale settings",
+				"home/config/settings/Key_map",
+				"home/config/var",
+				"home/config/non-packaged",
+				NULL
+			};
+			for (int i = 0; kHomeKept[i] != NULL; i++)
+				fHomeKept.insert(kHomeKept[i]);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 
 			// Issue #68: never overwrite existing accounts or password hashes
 			// when reinstalling onto a disk that already has them.
@@ -185,13 +251,76 @@ public:
 				return false;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		std::string entryPath(path);
+		std::string::size_type slash = entryPath.rfind('/');
+		if (slash != std::string::npos
+			&& fEmptyFolders.find(entryPath.substr(0, slash))
+				!= fEmptyFolders.end()) {
+			printf("leaving out '%s', its folder comes along empty.\n", path);
+			return false;
+		}
+		if (entryPath.compare(0, 5, "home/") == 0
+			&& !_IsKeptInHome(entry, entryPath, statInfo)) {
+			printf("leaving out '%s', it belongs to the live session.\n",
+				path);
+			return false;
+		}
+// SPDX-SnippetEnd
+
 		return true;
 	}
 
 private:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	bool _IsKeptInHome(const BEntry& entry, const std::string& path,
+		const struct stat& statInfo) const
+	{
+		if (fHomeKept.find(path) != fHomeKept.end())
+			return true;
+		static const char kKernelSettings[] = "home/config/settings/kernel";
+		if (path.compare(0, sizeof(kKernelSettings) - 1, kKernelSettings) == 0
+			&& (path.length() == sizeof(kKernelSettings) - 1
+				|| path[sizeof(kKernelSettings) - 1] == '/')) {
+			return true;
+		}
+		// The folders of Haiku's non-packaged tree (common-tail), not
+		// what was installed in them.
+		if (S_ISDIR(statInfo.st_mode)
+			&& path.compare(0, 25, "home/config/non-packaged/") == 0) {
+			return true;
+		}
+		// The links the image puts on the Desktop point into the system.
+		if (S_ISLNK(statInfo.st_mode)
+			&& path.compare(0, 13, "home/Desktop/") == 0) {
+			BPath linkPath;
+			char target[B_PATH_NAME_LENGTH];
+			if (entry.GetPath(&linkPath) != B_OK)
+				return false;
+			ssize_t length = readlink(linkPath.Path(), target,
+				sizeof(target) - 1);
+			if (length <= 0)
+				return false;
+			target[length] = '\0';
+			return strncmp(target, "/boot/system/", 13) == 0;
+		}
+		return false;
+	}
+// SPDX-SnippetEnd
+
 	typedef std::set<std::string> StringSet;
 
 			StringSet			fIgnorePaths;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			StringSet			fEmptyFolders;
+			StringSet			fHomeKept;
+// SPDX-SnippetEnd
 			StringSet			fPackageFSRootPaths;
 			dev_t				fSourceDevice;
 };
@@ -1107,6 +1236,25 @@ WorkerThread::_MountPartition(partition_id id, BPath& mountPoint,
 	// ("/R51") on the boot file system, and taking B_OK as the volume
 	// gave volume 0 (QEMU, 7 Dec 2026).
 	bool here = false;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// On the medium the mount_server mounts Windows' start partition only
+	// read-only (installer audit M4). To write R5's loader there the
+	// installer mounts it read-write itself, and unmounts it afterwards.
+	BVolume current;
+	if (!readOnly && partition->IsMounted()
+		&& partition->GetVolume(&current) == B_OK && current.IsReadOnly()) {
+		status = partition->Unmount();
+		install_log("Mount %" B_PRId32 ": read-only, unmounted to write: %s",
+			id, strerror(status));
+		if (status != B_OK)
+			return status;
+		status = fDDRoster.GetPartitionWithID(id, &device, &partition);
+		if (status != B_OK)
+			return status;
+	}
+// SPDX-SnippetEnd
 	if (!partition->IsMounted()) {
 		// Read-only to only look (SystemCheck does the same): a read-write
 		// FAT mount may already write the dirty flag or the FSInfo sector.

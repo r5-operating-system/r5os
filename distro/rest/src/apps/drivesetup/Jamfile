@@ -3,6 +3,15 @@ SubDir HAIKU_TOP src apps drivesetup ;
 AddSubDirSupportedPlatforms libbe_test ;
 
 UsePrivateHeaders interface shared storage tracker ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The installer's Windows checks (SystemCheck.cpp): on the installation
+# medium a Windows volume is mounted read-only (installer audit M4).
+SubDirHdrs $(HAIKU_TOP) src apps installer ;
+SEARCH on [ FGristFiles SystemCheck.cpp ]
+	= [ FDirName $(HAIKU_TOP) src apps installer ] ;
+# SPDX-SnippetEnd
 
 Application DriveSetup :
 	AbstractParametersPanel.cpp
@@ -15,6 +24,11 @@ Application DriveSetup :
 	MainWindow.cpp
 	PartitionList.cpp
 	Support.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	SystemCheck.cpp
+# SPDX-SnippetEnd
 
 	: be localestub libcolumnlistview.a shared tracker
 # SPDX-SnippetBegin

@@ -57,6 +57,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include "ArchiveMounts.h"
+#include "SystemCheck.h"
 // SPDX-SnippetEnd
 #include "MountServer.h"
 #include "NetworkShares.h"
@@ -188,20 +189,17 @@ r5_owner_parameters(BPartition* partition, BString& parameters)
 }
 
 
-// True for an NTFS (Windows) volume while R5 runs from its installation
-// medium (r5_is_live_medium()). Owner, 8 Dec 2026: on the medium such a
-// volume is only ever mounted read-only, so trying R5 or installing it next
-// to Windows never writes to Windows. An installed R5 is unchanged.
+// True for a Windows volume while R5 runs from its installation medium
+// (r5_is_live_medium()). Owner, 8 Dec 2026: on the medium such a volume is
+// only ever mounted read-only, so trying R5 or installing it next to
+// Windows never writes to Windows. An installed R5 is unchanged. Windows'
+// volumes are NTFS, and FAT or exFAT (its EFI system partition included)
+// on a disk that holds Windows (installer audit M4); the installer's own
+// checks decide that (system_check_windows_volume(), SystemCheck.cpp).
 static bool
 r5_read_only_on_live_medium(const BPartition* partition)
 {
-	BDiskSystem diskSystem;
-	if (partition->GetDiskSystem(&diskSystem) != B_OK
-		|| diskSystem.ShortName() == NULL
-		|| strcmp(diskSystem.ShortName(), "ntfs") != 0) {
-		return false;
-	}
-	return r5_is_live_medium();
+	return r5_is_live_medium() && system_check_windows_volume(partition);
 }
 
 

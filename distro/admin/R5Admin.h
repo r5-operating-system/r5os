@@ -66,7 +66,10 @@ bool		r5_admin_port_reply(BMessage* message, port_id port);
 
 // Client side. Asks "service" for its admin port, checks that the port
 // belongs to that service's team, sends "request" there and waits up to
-// "timeout" for the reply.
+// "timeout" for the reply. Since 8 Dec 2026 a caller that is not uid 0 gets
+// B_NOT_ALLOWED when the service's team is not uid 0 (installer audit M2):
+// every admin service runs as root, so a program that took a service's
+// signature cannot receive a request. Root may address any team.
 status_t	r5_admin_send(const BMessenger& service, BMessage* request,
 				BMessage* reply, bigtime_t timeout = 5000000);
 
@@ -261,9 +264,9 @@ status_t	r5_admin_check_login_name(const char* name);
 
 // Added 7 Dec 2026 (the installer, docs/design/INSTALLER.md step 3). The
 // firmware's start menu on a UEFI computer. Both calls go to sudo_server,
-// which carries them out only for uid 0 or a program with a Yes from the
-// administrator prompt (BAdminKit::BAdminRequest); anyone else gets
-// B_NOT_ALLOWED. Only Boot####, BootOrder and BootNext of the global GUID
+// which carries them out only for uid 0 (the installer); anyone else gets
+// B_NOT_ALLOWED, also a program with a Yes from the administrator prompt
+// (since 8 Dec 2026, installer audit M1). Only Boot####, BootOrder and BootNext of the global GUID
 // are written, never a Secure Boot variable. On any error every variable
 // is as it was. B_NOT_SUPPORTED when the firmware's variables cannot be
 // written after the start (a BIOS start, safe mode).

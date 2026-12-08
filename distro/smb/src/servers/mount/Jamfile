@@ -2,12 +2,22 @@ SubDir HAIKU_TOP src servers mount ;
 
 UsePrivateHeaders app mount shared storage ;
 SubDirHdrs $(HAIKU_TOP) src kits tracker ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The installer's Windows checks (SystemCheck.cpp): on the installation
+# medium a Windows volume is mounted read-only (installer audit M4).
+SubDirHdrs $(HAIKU_TOP) src apps installer ;
+SEARCH on [ FGristFiles SystemCheck.cpp ]
+	= [ FDirName $(HAIKU_TOP) src apps installer ] ;
+# SPDX-SnippetEnd
 
 Application mount_server
 	:
 	ArchiveMounts.cpp
 	AutoMounter.cpp
 	NetworkShares.cpp
+	SystemCheck.cpp
 	:
 	libbe.so tracker shared bnetapi localestub libr5admin.so
 	[ TargetLibstdc++ ]

@@ -28,6 +28,7 @@ import subprocess
 import sys
 import threading
 import time
+import r5_try_image
 
 sys.stdout.reconfigure(line_buffering=True)
 
@@ -350,6 +351,8 @@ def main():
             "rm %s/virtual_memory" % folder,
             "cp :%s/virtual_memory %s/virtual_memory" % (stage, folder),
         ]
+    # Try R5, as the test signs in (installer audit H1).
+    r5_try_image.plant(bfs, image, stage)
     text = bfs(image, [
         "mkdir myfs/home/oom",
         "mkdir myfs/home/config",

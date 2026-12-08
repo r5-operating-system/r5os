@@ -42,6 +42,7 @@ import socket
 import subprocess
 import sys
 import time
+import r5_try_image
 
 sys.stdout.reconfigure(line_buffering=True)
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -277,6 +278,8 @@ def main():
         commands += ["rm myfs/home/stabtests/%s" % name,
                      "cp :%s/%s myfs/home/stabtests/%s" % (tests, name, name),
                      "chmod 755 myfs/home/stabtests/%s" % name]
+    # Try R5, as the test signs in (installer audit H1).
+    r5_try_image.plant(bfs, image, stage)
     text = bfs(image, commands)
     if "Unmounting FS failed" in text or files[-1] not in bfs(
             image, ["ls myfs/home/stabtests"]):

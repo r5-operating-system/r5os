@@ -117,14 +117,14 @@ EOT
 # LOGIN=1: skip the first-boot prompt, so Login starts and its admin port
 # is tested. launch_daemon shows the prompt while there are no Locale
 # settings, and always on the installation media (data/launch/user, the
-# marker r5-live-medium): this copy of the image stops being that medium,
-# so Login shows its first-start screen.
+# marker r5-live-medium). The raw image has no marker since the installer
+# audit H1 (only the stick image does), so Login shows its first-start
+# screen.
 if [ "${LOGIN:-0}" = 1 ]; then
 	: > "$BT_WORK/locale-settings"
 	"$BFS" "$IMG" <<EOT
 mkdir -p myfs/home/config/settings
 cp :$BT_WORK/locale-settings "myfs/home/config/settings/Locale settings"
-rm myfs/system/settings/r5-live-medium
 quit
 EOT
 fi

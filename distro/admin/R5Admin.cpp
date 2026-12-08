@@ -286,6 +286,19 @@ r5_admin_send(const BMessenger& service, BMessage* request, BMessage* reply,
 	if (port < 0 || get_port_info(port, &info) != B_OK
 		|| info.team != service.Team())
 		return B_BAD_PORT_ID;
+	// Installer audit M2: the services that take admin requests run as uid
+	// 0 (Login, sudo_server, app_server, the servers of the system launch
+	// file). A program of any account could register a service's
+	// signature while the service is not running, and then receive the
+	// next request, a password included. So a caller that is not root
+	// talks only to a uid 0 team. Root may still address a team of any
+	// account (Login, to the programs of a session).
+	if (geteuid() != 0) {
+		team_info serviceTeam;
+		if (get_team_info(service.Team(), &serviceTeam) != B_OK
+			|| serviceTeam.uid != 0)
+			return B_NOT_ALLOWED;
+	}
 
 	port_id replyPort = create_port(1, "r5 admin reply");
 	if (replyPort < 0)
@@ -342,6 +355,9 @@ r5_admin_send(const BMessenger& service, BMessage* request, BMessage* reply,
 }
 
 
+static bool team_in_grant_file(team_id team);
+
+
 bool
 r5_admin_sender_allowed(const r5_admin_sender& sender)
 {
@@ -358,19 +374,8 @@ r5_admin_sender_allowed(const r5_admin_sender& sender)
 		return true;
 	}
 
-	FILE* grants = fopen("/boot/system/settings/r5-machine-unlock", "r");
-	if (grants == NULL)
-		return false;
-	bool granted = false;
-	long grantTeam;
-	long long until;
-	time_t now = time(NULL);
-	while (!granted
-		&& fscanf(grants, " team %ld until %lld", &grantTeam, &until) == 2) {
-		granted = grantTeam == (long)sender.team && until > (long long)now;
-	}
-	fclose(grants);
-	return granted;
+	// The grant file only when it is Login's (installer audit M2).
+	return team_in_grant_file(sender.team);
 }
 
 
