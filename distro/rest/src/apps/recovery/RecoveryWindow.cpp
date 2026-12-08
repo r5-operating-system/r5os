@@ -384,15 +384,14 @@ RecoveryWindow::RecoveryWindow(MainVolume& volume)
 	// the installer's: Haiku's BCardLayout takes the smallest maximum height
 	// of all its pages, so one page with a limited height kept the working
 	// page from growing, and erase's pebble and bar sat as one block in the
-	// middle (lead's review of build w30, 8 Dec 2026). Every page stands at
-	// the top of the body; a page that fills the height fills it as before.
+	// middle (lead's review of build w30, 8 Dec 2026). The pages keep their
+	// own alignment (full height): with B_ALIGN_TOP, Haiku's
+	// BLayoutItem::AlignInFrame() caps a page with height for width (the
+	// home page's cards) at its minimum height (lead's QEMU test of build
+	// w31).
 	body->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
 	body->SetExplicitAlignment(
 		BAlignment(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_USE_FULL_HEIGHT));
-	for (int32 i = 0; i < fPages->CountItems(); i++) {
-		fPages->ItemAt(i)->SetExplicitAlignment(
-			BAlignment(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_TOP));
-	}
 
 	fBackButton = new BButton("back", B_TRANSLATE("Back"),
 		new BMessage(kMsgBack));
