@@ -16,6 +16,7 @@
 #include <LayoutUtils.h>
 #include <Message.h>
 #include <R5Icons.h>
+#include <R5Security.h>
 #include <String.h>
 #include <TextView.h>
 #include <Window.h>
@@ -307,16 +308,22 @@ BPasswordControl::SetPasswordRevealed(bool revealed)
 	fData->revealed = revealed;
 	if (fData->textView != NULL) {
 		// HideTyping(true) deletes the text, and HideTyping(false) does not
-		// redraw it, so the text is put back after the switch.
+		// redraw it, so the text is put back after the switch. The copy is
+		// a BSecureBuffer, wiped when it goes (issue #5043); the text view
+		// wipes its own buffer once it has hidden typing (libbe).
 		BTextView* view = fData->textView;
-		BString text(view->Text());
+		int32 length = view->TextLength();
+		BSecurityKit::BSecureBuffer text;
+		if (text.SetTo(view->Text(), (size_t)length + 1) != B_OK) {
+			fData->revealed = !revealed;
+			return;
+		}
 		int32 start;
 		int32 end;
 		view->GetSelection(&start, &end);
 		view->HideTyping(!revealed);
-		view->SetText(text.String());
+		view->SetText(reinterpret_cast<const char*>(text.Data()), length);
 		view->Select(start, end);
-		text.SetTo('\0', text.Length());
 	}
 
 	Invalidate(_EyeButtonRect());

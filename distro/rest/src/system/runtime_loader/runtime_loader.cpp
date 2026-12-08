@@ -77,6 +77,18 @@ search_path_for_type(image_type type)
 		}
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Issue #5049: a uid 0 program ignores PATH, LIBRARY_PATH and
+	// ADDON_PATH. SetupEnvironment puts the home's bin, lib and add-ons
+	// folders there, and a home belongs to a person: a library put there
+	// would run as root. The defaults below hold only system folders.
+	uid_t effectiveUid = 1;
+	bool root = _kern_getresuid(NULL, &effectiveUid, NULL) == B_OK
+		&& effectiveUid == 0;
+// SPDX-SnippetEnd
+
 	// TODO: The *PATH variables should not include the standard system paths.
 	// Instead those paths should always be used after the directories specified
 	// via the variables.
@@ -95,7 +107,13 @@ search_path_for_type(image_type type)
 			return NULL;
 	}
 
-	if (path != NULL)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (path != NULL
+		&& !root
+		)
+// SPDX-SnippetEnd
 		return path;
 
 	// The environment variables may not have been set yet - in that case,

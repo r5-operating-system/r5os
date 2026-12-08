@@ -1250,6 +1250,13 @@ LoginApp::SwitchUser(uid_t targetUid)
 void
 LoginApp::Unlock(BMessage* message)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Issue #5043: the password is wiped where the message keeps it when
+	// this returns, on every path; the looper frees it without wiping.
+	SignInMessageWiper wiper(message);
+// SPDX-SnippetEnd
 	bigtime_t tUnlock = system_time();
 	BString name(fLockedLogin);
 	if (name.Length() == 0)
@@ -3004,6 +3011,9 @@ LoginApp::_ShowNextElevation()
 void
 LoginApp::_ElevationAnswer(BMessage* message)
 {
+	// Issue #5043: the password is wiped on every path, also when the
+	// answer is late or refused, not only after the check below.
+	SignInMessageWiper wiper(message);
 	int32 ticket = message->GetInt32("ticket", -1);
 	if (fElevationWindow == NULL || ticket != fShownTicket)
 		return;
