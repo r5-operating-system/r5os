@@ -192,14 +192,22 @@ public:
 	virtual bool Visit(BDiskDevice* device)
 	{
 		if (device->ContainsFileSystem())
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			r5_mount(device);
+			// SPDX-SnippetEnd
 
 		return false; // Don't stop yet!
 	}
 
 	virtual bool Visit(BPartition* partition, int32 level)
 	{
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		r5_mount(partition);
+		// SPDX-SnippetEnd
 		return false; // Don't stop yet!
 	}
 
@@ -1405,7 +1413,11 @@ MainWindow::_Mount(BDiskDevice* disk, partition_id selectedPartition)
 	}
 
 	if (!partition->IsMounted()) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		status_t status = r5_mount(partition);
+		// SPDX-SnippetEnd
 		if (status != B_OK) {
 			_DisplayPartitionError(B_TRANSLATE("Could not mount partition %s."),
 				partition, status);
