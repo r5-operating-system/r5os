@@ -170,6 +170,24 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
 .pill .ti.open{background:rgba(30,45,70,.12);box-shadow:inset 0 2px 4px rgba(0,20,60,.28)}
 .r5 .pill .ti.open{border-radius:0}
 .pmenu div.on::after{content:"✓";margin-left:auto;font-weight:800;color:#0070da}
+/* ---------- Recovery (owner, 8 Dec 2026; INSTALLER.md section 16) ---------- */
+.wcards3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin-top:6px}
+.wcards3 .wopt{height:232px;gap:12px;padding:0 14px;text-align:center}
+.wcards3 .wopt b{font-size:15.5px}
+.wcards3 .wopt span.s{font-size:12px;color:#475569;line-height:1.4}
+.rpill .ti{gap:6px;padding:0 9px}
+.rpill .ti.dis{color:#94a3b8}
+.rpill .ti.dis svg *{stroke:#94a3b8}
+.linkish{color:#0070da;font-weight:700;font-size:12.5px}
+/* Recovery must be unmistakable (owner, 8 Dec 2026): a dark desk, an amber label, an amber head line */
+.desk.recmode{background:linear-gradient(160deg,#2a3446 0%,#222b3a 55%,#1b2230 100%)}
+.desk.recmode svg.wall path:first-child{fill:#2f3a4e}.desk.recmode svg.wall path:last-child{fill:#283244}
+/* Haiku's yellow window tab on the panel, with Haiku's dialog-warning icon at the left (owner, 8 Dec 2026) */
+.rectab{position:absolute;left:195px;top:50px;height:34px;box-sizing:border-box;display:none;align-items:center;gap:8px;padding:0 22px 0 14px;background:#ffcb00;border:1px solid #8c6d00;border-bottom:none;color:#141414;font-weight:700;font-size:13.5px;z-index:4}
+.recwarn{position:absolute;left:14px;top:14px;width:72px;height:44px;box-sizing:border-box;padding:6px 20px;object-fit:contain;background:#f59e0b;box-shadow:0 8px 20px rgba(0,0,0,.3);display:none;z-index:4}
+.recmode .rectab{display:flex}.recmode .recwarn{display:block}
+.recmode #hp{color:#b45309!important;font-weight:800!important;text-transform:uppercase;letter-spacing:.06em}
+.recmode .panel{border-top:1px solid #8c6d00!important}
 </style>
 </head>
 <body>
@@ -178,6 +196,16 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
   <button type="button" data-s="w1">Try or install</button>
   <button type="button" data-s="w1l">Language list</button>
   <button type="button" data-s="w1m">Pebble menu</button>
+  <span class="sep"></span>
+  <span class="lbl">Recovery:</span>
+  <button type="button" data-s="r0">Boot menu</button>
+  <button type="button" data-s="r1">Sign in</button>
+  <button type="button" data-s="r1a">Started by itself</button>
+  <button type="button" data-s="r2">Choose</button>
+  <button type="button" data-s="r3">Earlier state</button>
+  <button type="button" data-s="r4">Reinstall</button>
+  <button type="button" data-s="r5">Copy files</button>
+  <button type="button" data-s="r6">Erase all</button>
   <span class="sep"></span>
   <span class="lbl">Today:</span>
   <button type="button" data-s="t1">Installer</button>
@@ -193,6 +221,7 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
   <button type="button" data-s="n4">4 Check</button>
   <button type="button" data-s="n4a">Erase alert</button>
   <button type="button" data-s="n5">Installing</button>
+  <button type="button" data-s="n5r">Installing: recovery</button>
   <button type="button" data-s="n5e">Failed</button>
   <button type="button" data-s="n6">Done</button>
   <button type="button" data-s="n1m">Pebble menu</button>
@@ -257,6 +286,15 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
     <span class="ti" title="Battery"><svg width="24" height="12" viewBox="0 0 24 12"><rect x=".75" y=".75" width="20" height="10.5" rx="2.5" fill="none" stroke="#1d2a40" stroke-width="1.5"/><rect x="21.5" y="3.8" width="2" height="4.4" rx="1" fill="#1d2a40"/><rect x="3" y="3" width="11.5" height="6" rx="1" fill="#1d2a40"/></svg></span>
     <span class="ti" title="Clock">14:32</span>
     <span class="ti" title="Power"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 1.5v6" stroke="#1d2a40" stroke-width="1.7" stroke-linecap="round"/><path d="M4.4 3.8a5.5 5.5 0 107.2 0" fill="none" stroke="#1d2a40" stroke-width="1.7" stroke-linecap="round"/></svg></span>
+  </div>
+  <div class="rectab">Recovery mode · R5 Operating System</div>
+  <img class="recwarn" src="haiku-icons/dialog-warning.svg" alt="">
+  <!-- Recovery: the pill holds Terminal, DriveSetup and Restart, nothing else (owner, 8 Dec 2026) -->
+  <div class="pill rpill" id="rpill" style="display:none">
+    <span class="ti" id="rpTerm"><svg width="18" height="14" viewBox="0 0 18 14"><rect x=".75" y=".75" width="16.5" height="12.5" rx="2" fill="none" stroke="#1d2a40" stroke-width="1.5"/><path d="M4 5l2.5 2L4 9M8.5 9.5h4" fill="none" stroke="#1d2a40" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Terminal</span>
+    <span class="ti" id="rpDrive"><svg width="18" height="14" viewBox="0 0 18 14"><rect x=".75" y="2.75" width="16.5" height="9" rx="2" fill="none" stroke="#1d2a40" stroke-width="1.5"/><path d="M4 7.25h6" stroke="#1d2a40" stroke-width="1.5" stroke-linecap="round"/><circle cx="13.5" cy="7.25" r="1" fill="none" stroke="#1d2a40" stroke-width="1.5"/></svg>DriveSetup</span>
+    <span class="sepv"></span>
+    <span class="ti"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 1.5v6" stroke="#1d2a40" stroke-width="1.7" stroke-linecap="round"/><path d="M4.4 3.8a5.5 5.5 0 107.2 0" fill="none" stroke="#1d2a40" stroke-width="1.7" stroke-linecap="round"/></svg>Restart</span>
   </div>
   <div class="pmenu screen" id="pmenu">
     <div class="hl">Try R5 without installing</div>
@@ -370,8 +408,15 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
     <!-- 5 Installing: the pebble pulses as the splash does, the bar at the bottom -->
     <div class="body screen" id="b-n5">
       <div style="flex:1;display:flex;align-items:center;justify-content:center"><span class="pulse"><img src="r5-symbol.svg" alt="" width="132" height="132"></span></div>
-      <div><div class="prog"><div style="width:58%"></div></div>
-        <div class="legendrow" style="margin-top:6px"><span>2.1 GB of 3.6 GB copied</span><span>About 3 minutes left</span></div></div>
+      <div><div style="font-weight:700;margin-bottom:6px">Copying files</div><div class="prog"><div style="width:58%"></div></div>
+        <div class="legendrow" style="margin-top:6px"><span></span><span>About 3 minutes left</span></div></div>
+    </div>
+
+    <!-- 5 Installing, the recovery step (owner, 8 Dec 2026) -->
+    <div class="body screen" id="b-n5r">
+      <div style="flex:1;display:flex;align-items:center;justify-content:center"><span class="pulse"><img src="r5-symbol.svg" alt="" width="132" height="132"></span></div>
+      <div><div style="font-weight:700;margin-bottom:6px">Setting up recovery</div><div class="prog"><div style="width:86%"></div></div>
+        <div class="legendrow" style="margin-top:6px"><span></span><span>About 1 minute left</span></div></div>
     </div>
 
     <!-- Failed -->
@@ -401,6 +446,78 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
       <div class="small" style="margin-top:auto">Change the language and keyboard at the top right.</div>
     </div>
 
+    <!-- Recovery: sign in as an administrator first (owner, 8 Dec 2026: as macOS) -->
+    <div class="body screen" id="b-r1">
+      <div class="note5 blue" id="r1auto" style="display:none"><span>R5 Operating System didn't start twice in a row, so recovery started instead. Nothing has been changed yet.</span></div>
+      <div style="display:flex;gap:26px;align-items:center;margin-top:10px">
+        <img src="haiku-icons/locked.svg" alt="" width="96" height="96" style="margin-left:20px">
+        <div class="form" style="grid-template-columns:110px 300px">
+          <label>Administrator</label><span class="field">Nick (nick) <span style="margin-left:auto;font-size:10px">▾</span></span>
+          <label>Password</label><span class="field focus">••••••••••</span>
+        </div>
+      </div>
+      <div style="margin-top:auto;display:flex;flex-direction:column;gap:6px">
+        <span class="small">Recovery can change the system and read everyone's files, so only an administrator can use it.</span>
+        <span class="linkish">Forgot your password? Erase everything and install R5 again…</span>
+      </div>
+    </div>
+
+    <!-- Recovery: what to do -->
+    <div class="body screen" id="b-r2">
+      <div class="wcards3">
+        <div class="card wopt sel"><span class="radio"></span>
+          <img src="haiku-icons/clock.svg" alt="" width="80" height="80">
+          <b>Roll back updates</b><span class="s">Undo the last system updates</span></div>
+        <div class="card wopt"><span class="radio"></span>
+          <img src="haiku-icons/software-updater.svg" alt="" width="80" height="80">
+          <b>Restore<br>R5 Operating System</b><span class="s">Go back to the last version of R5 that worked</span></div>
+        <div class="card wopt"><span class="radio"></span>
+          <img src="haiku-icons/home.svg" alt="" width="80" height="80">
+          <b>Copy files</b><span class="s">Back up your files to an external drive</span></div>
+      </div>
+      <div class="small" style="margin-top:auto">Signed in as Nick, administrator.</div>
+    </div>
+
+    <!-- Recovery: earlier states (Haiku's state_<date> folders) -->
+    <div class="body screen" id="b-r3">
+      <div class="dcards" style="grid-template-columns:1fr">
+        <div class="card dcard sel"><div style="flex:1"><b>Today, 14:02</b><div class="s">Before today's update</div></div></div>
+        <div class="card dcard"><div style="flex:1"><b>3 December, 09:41</b><div class="s">Before the update of 3 December</div></div></div>
+        <div class="card dcard"><div style="flex:1"><b>28 November, 18:15</b><div class="s">Before the update of 28 November</div></div></div>
+      </div>
+      <div class="small" style="margin-top:auto">R5 starts in the chosen state. Your files, and the programs you installed yourself, stay as they are.</div>
+    </div>
+
+    <!-- Recovery: install R5 again from the recovery partition -->
+    <div class="body screen" id="b-r4">
+      <div class="card opt sel"><span class="radio"></span><div><b>Last known good configuration</b><p>R5 Operating System 2026.1 Build 10087</p></div></div>
+      <div class="card opt"><span class="radio"></span><div><b>Recover with the latest version</b><p>R5 Operating System 2026.2 Build 10101</p></div></div>
+      <div class="card" style="padding:2px 16px">
+        <ul class="list">
+          <li><span class="k">Replaced</span>System files</li>
+          <li><span class="k">Kept</span>Your files and settings</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Recovery: copy files to a USB drive -->
+    <div class="body screen" id="b-rfiles">
+      <div class="small" style="font-weight:700;color:#334155">Copy to</div>
+      <div class="dcards" style="grid-template-columns:1fr">
+        <div class="card dcard sel">
+          <img src="haiku-icons/usb-disk.svg" alt="" width="40" height="40">
+          <div style="flex:1"><b>USB disk “Backup”</b><div class="s">1 TB · 590 GB free</div>
+            <div class="dbar"><div style="width:41%;background:#7aa7e6"></div></div></div>
+        </div>
+      </div>
+      <div class="small" style="font-weight:700;color:#334155;margin-top:6px">Whose files</div>
+      <div class="card" style="padding:10px 16px;display:flex;flex-direction:column;gap:9px">
+        <span class="tick"><i class="on"></i>Nick · 48 GB</span>
+        <span class="tick"><i class="on"></i>Sam · 12 GB</span>
+      </div>
+      <div class="small" style="margin-top:auto">The files are copied into a folder “R5 files 8 December” on the USB disk. Nothing on this computer changes.</div>
+    </div>
+
     <div class="foot" id="foot"></div>
   </div>
 
@@ -413,6 +530,27 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
         <p>All files on Internal disk (512 GB), such as documents, photos and Windows, will be deleted. This cannot be undone.</p>
         <span class="tick" style="font-weight:600;font-size:12.5px;margin:-4px 0 16px"><i></i>I understand that everything on Internal disk will be erased.</span>
         <div class="row"><button class="btn def">Cancel</button><button class="btn red" disabled>Erase and install</button></div></div>
+    </div>
+  </div>
+
+  <!-- Recovery: erase everything without a password (owner, 8 Dec 2026) -->
+  <div class="screen" id="ralert">
+    <div class="scrim"></div>
+    <div class="alert">
+      <svg width="40" height="40" viewBox="0 0 24 24" style="flex-shrink:0"><path d="M12 2.5l10 18H2z" fill="#d92d2d"/><path d="M12 9.5v5M12 17.3v.4" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+      <div><b>Erase everything and install R5 again?</b>
+        <p>All accounts and all files on this computer, such as documents and photos, will be deleted. R5 starts afterwards as on the first day. This cannot be undone.</p>
+        <span class="tick" style="font-weight:600;font-size:12.5px;margin:-4px 0 16px"><i></i>I understand that all files on this computer will be erased.</span>
+        <div class="row"><button class="btn def">Cancel</button><button class="btn red" disabled>Erase and install</button></div></div>
+    </div>
+  </div>
+
+  <!-- Recovery: Advanced options of the boot menu -->
+  <div class="screen" id="n7r">
+    <div class="boot">
+      <div class="t">Advanced options</div>
+      <ul><li>R5 Operating System, previous state…</li><li class="hl">R5 Operating System, recovery…</li><li>Safe mode</li><li>Safe mode options…</li><li>Debug options…</li><li>Back</li></ul>
+      <div class="help">Use the arrow keys to choose, then press Enter.</div>
     </div>
   </div>
 
@@ -441,11 +579,20 @@ const S={
  n4:{b:"n4",h:"Check and install",p:"Install R5 Operating System",st:3,f:["Back","Cancel*","Install"],n:"<b>Check and install (T5, T10, T13).</b> All choices, each with Change. The backup tick turns Install on. Cancel is the default button."},
  n4a:{b:"n4",alert:1,h:"Check and install",p:"Install R5 Operating System",st:3,f:["Back","Cancel","Install"],n:"<b>Erase alert (T9, T13).</b> A consent as Windows does: the red \"Erase and install\" works only when \"I understand…\" is ticked. Cancel is the default button."},
  n5:{b:"n5",h:"Installing R5 Operating System",p:"Install R5 Operating System",st:4,f:["","","Stop~"],n:"<b>Installing (T7, T15, 7 Dec).</b> The wave pebble in the middle pulses as the start splash does: 100 % to 55 % and back every 1.6 s, no scaling (CompositorAnimations.cpp). In Safe mode it stands still. The bar and the time left at the bottom. Stop asks first."},
+ n5r:{b:"n5r",h:"Installing R5 Operating System",p:"Install R5 Operating System",st:4,f:["","","Stop~"],n:"<b>Installing, recovery step (owner, 8 Dec 2026).</b> After the files are copied to the R5 partition, the installer copies the same build to the recovery partition (INSTALLER.md section 16). The line above the bar names the step: Copying files, then Setting up recovery. One bar for the whole install."},
  n5e:{b:"n5e",h:"R5 couldn't be installed",p:"Install R5 Operating System",st:4,f:["Save log","Restart","Try again"],n:"<b>Failed (answer 16, T12).</b> Calm and honest: what happened, what it means for the disk and the stick, what to do; the technical line small below."},
  n6:{b:"n6",h:"R5 Operating System is installed",p:"Install R5 Operating System",st:5,f:["","","Restart now"],n:"<b>Done (T7, T11, answer 27).</b> Until BootNext exists (step 3) it waits for the stick to be taken out, then restarts at once. The 10-second countdown comes with step 3."},
  n7:{boot:1,n:"<b>Boot menu (answer 22, B1-B5).</b> Advanced options… holds: previous state…, Safe mode, Safe mode options…, Debug options…, Back. With Windows on the disk: shown for 5 seconds. With only R5: not shown; hold Space or Esc, and then it has no Windows line and no countdown. Dark text, works without a graphics driver."},
  w1:{b:"w1",h:"Try or install R5",p:"R5 Operating System",st:-1,f:["","","Next"],n:"<b>Welcome screen of the installation media (W1-W8, 7 Dec 2026).</b> The only way into the installer. The same panel as the installer: Next on Install R5 turns it into \"Choose how to install\". Two choice cards with a title only; Try R5 is chosen. Language and keyboard are only in the pill. No step line, no Cancel: restart and shut down are in the pill's power item."},
  w1l:{b:"w1",lang:1,h:"Try or install R5",p:"R5 Operating System",st:-1,f:["","","Next"],n:"<b>Language list (W3, W7).</b> The pill's language item opens the languages that have a translation, each in its own name. A choice changes the texts at once and picks the matching keyboard, as the welcome screen does today."},
+ r0:{bootr:1,n:"<b>Recovery in the boot menu (owner, 8 Dec 2026).</b> \"R5 Operating System, recovery…\" under Advanced options, next to previous state… and Safe mode. The main menu does not change. The loader also starts recovery by itself after two starts that did not finish (the boot counter)."},
+ r1:{b:"r1",rec:1,lock:1,h:"Sign in as an administrator",p:"Recovery mode",st:-1,f:["","","Sign in"],n:"<b>Sign in first (owner, 8 Dec 2026: as macOS).</b> Nothing works before an administrator signs in, except Restart. The list holds the administrators of the R5 on this disk. Terminal and DriveSetup in the pill are gray until then: they run as root. Without disk encryption this is a lock on the door, not a safe: a USB stick can still read the disk."},
+ r1a:{b:"r1",rec:1,lock:1,auto:1,h:"Sign in as an administrator",p:"Recovery mode",st:-1,f:["","","Sign in"],n:"<b>Started by itself.</b> When the boot counter sends the computer to recovery, one line says why, and that nothing has been changed."},
+ r2:{b:"r2",rec:1,h:"What do you want to do?",p:"Recovery mode",st:-1,f:["","","Next"],n:"<b>Recovery home (owner, 8 Dec 2026: restore and files; card texts by the owner).</b> The welcome screen's cards, three in a row, real Haiku icons: Clock, SoftwareUpdater, the home folder. Terminal and DriveSetup are now in the pill."},
+ r3:{b:"r3",rec:1,h:"Roll back updates",p:"Recovery mode",st:-1,f:["Back","","Roll back"],n:"<b>Earlier state.</b> One card per package state (Haiku's state folders), named by date and the update it came before. The same as \"previous state…\" in the boot menu, in words people use."},
+ r4:{b:"r4",rec:1,h:"Restore R5 Operating System",p:"Recovery mode",st:-1,f:["Back","","Restore"],n:"<b>Install again (owner, 8 Dec 2026: show the choice).</b> The version recovery holds is chosen: it started on this computer and needs no internet. With internet and a newer version on the package server, a second card offers the newest one; without, only the first card shows. Recovery holds the last build that started without problems. Only the update service replaces it, after a confirmed start; R5 itself mounts recovery read-only or not at all."},
+ r5:{b:"rfiles",rec:1,h:"Copy files",p:"Recovery mode",st:-1,f:["Back","","Copy"],n:"<b>Copy files.</b> Only to a USB stick or an external drive. One drive: its card uses the full width; two or more: two cards per row (owner, 8 Dec 2026). Per account, with its size. Nothing on the computer changes."},
+ r6:{b:"r1",rec:1,lock:1,ralert:1,h:"Sign in as an administrator",p:"Recovery mode",st:-1,f:["","","Sign in"],n:"<b>Forgot your password (owner, 8 Dec 2026).</b> Erase everything works without a password, like erasing a Mac: the red button works only when the line is ticked, Cancel is the default. It reinstalls the build that recovery holds."},
  w1m:{b:"w1",wmenu:1,h:"Try or install R5",p:"R5 Operating System",st:-1,f:["","","Next"],n:"<b>Pebble menu on the welcome screen (W4).</b> Terminal and DriveSetup. No \"Try R5 without installing\": Try R5 is a card on this screen. In the installer the menu keeps its three items (answer 15)."}
 };
 const steps=["How","Disk","Account","Check","Install"];
@@ -485,9 +632,24 @@ show=function(id){
  if(s.wmenu){const pm=document.getElementById('pmenuw');pm.style.right=(14+pill.offsetWidth+8)+'px';pm.classList.add('on');document.getElementById('pebbleBtn').classList.add('open');}
  if(s.lang){const pl=document.getElementById('plang'),d=desk.getBoundingClientRect(),r=lang.getBoundingClientRect();pl.style.top=(r.bottom-d.top+8)+'px';pl.style.right='auto';pl.style.left=(r.left-d.left)+'px';pl.classList.add('on');}
 };
+// Recovery (r0-r6): its own pill, the Advanced options of the boot menu, the erase alert.
+const showWelcome=show;
+show=function(id){
+ const s=S[id];
+ document.getElementById('rpill').style.display='none';desk.classList.remove('recmode');
+ if(s&&s.bootr){showWelcome('n7');document.getElementById('n7').classList.remove('on');document.getElementById('n7r').classList.add('on');return;}
+ showWelcome(id);
+ if(!s||!s.rec)return;
+ desk.classList.add('recmode');
+ document.getElementById('pill').style.display='none';
+ document.getElementById('rpill').style.display='';
+ ['rpTerm','rpDrive'].forEach(x=>document.getElementById(x).classList.toggle('dis',!!s.lock));
+ document.getElementById('r1auto').style.display=s.auto?'':'none';
+ if(s.ralert)document.getElementById('ralert').classList.add('on');
+};
 document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>show(b.dataset.s));
 let look='r5';
-function mode(c,id){desk.className='desk '+c+(look==='r5'?' r5':'');['b-glass','b-classic'].forEach(x=>document.getElementById(x).setAttribute('aria-pressed',x===id));}
+function mode(c,id){const rm=desk.classList.contains('recmode');desk.className='desk '+c+(look==='r5'?' r5':'')+(rm?' recmode':'');['b-glass','b-classic'].forEach(x=>document.getElementById(x).setAttribute('aria-pressed',x===id));}
 document.getElementById('b-glass').onclick=()=>mode('glass','b-glass');
 document.getElementById('b-classic').onclick=()=>mode('classic','b-classic');
 function setLook(l){look=l;desk.classList.toggle('r5',l==='r5');document.getElementById('b-r5').setAttribute('aria-pressed',l==='r5');document.getElementById('b-modern').setAttribute('aria-pressed',l!=='r5');}
