@@ -10,6 +10,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-08 - IOMMU stick tools: plant, iommu-check, iommu-next
+
+- **Problem:** round 2 of #4719 (Wi-Fi translated, opt-in) needs a boot on the reference machine, and the settings must change between boots by a script, not by hand.
+- **What changed:** `scripts/plant-iommu-stick.sh` plants boot 1 (`iommu true`, pass-through) into the anyboot image, `--translate` boot 2. Two stick tools in `/system/non-packaged/bin`, next to the Wi-Fi ones: `iommu-check` (PASS/FAIL for the unit, the DMA layer, the poller, no `IO_PAGE_FAULT`, no bus_dma address outside its tag, and on boot 2 the translation lines for `mt7922wifi`) and `iommu-next` (boot 1, boot 2, then the IOMMU lines removed; other lines of the file stay; restart on y). `read-stick-logs.py` copies `~/iommu-stick`. `docs/KERNEL.md`, "Stick test".
+- **Limits:** the tools only read the syslog and `ifconfig`; whether a web page loaded is written down by hand. No What's new: nothing a user sees.
+- **Tested:** not yet.
+
 ## 2026-12-08 - Recovery and installer: screens as the mockups, Restart in the recovery pill
 
 - **Problem:** in the lead's first QEMU run of recovery (build w25), Restart in the recovery pill did nothing while Recovery ran. Several screens also differed from the approved mockups (`docs/design/installer-mockup`, `r0` to `r6`, `w1`, `n1` to `n6`; owner: "1 op 1").

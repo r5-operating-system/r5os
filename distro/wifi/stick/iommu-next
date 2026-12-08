@@ -1,0 +1,82 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# IOMMU stick (docs/KERNEL.md, IOMMU): write the IOMMU lines of the kernel
+# settings file for the next boot, note its number in ~/iommu-stick/next and
+# restart on y. The boot loader reads that file, so a change needs the
+# restart. Other lines of the file (syslog size, ...) are kept.
+#
+#   iommu-next      the next boot in the order 1, 2, then done
+#   iommu-next N    boot N (1 or 2)
+#
+# Boot 1: "iommu true" (every device in pass-through).
+# Boot 2: "iommu true" and "iommu_translate <driver>" (the Wi-Fi card
+# translated). Done: both lines are removed, so the machine keeps no test
+# switch. The driver is mt7922wifi; IOMMU_DRIVER=ipro1000 is for QEMU.
+
+fd() {
+	finddir "$1" 2>/dev/null || echo "$2"
+}
+
+driver=${IOMMU_DRIVER:-mt7922wifi}
+home=$(fd B_USER_DIRECTORY /boot/home)
+dir=$home/iommu-stick
+file=$(fd B_USER_SETTINGS_DIRECTORY "$home/config/settings")/kernel/drivers/kernel
+mkdir -p "$dir" "$(dirname "$file")"
+
+# The note wins; without one the settings file says which boot ran.
+cur=0
+if [ -f "$dir/next" ]; then
+	cur=$(cat "$dir/next")
+elif [ -f "$file" ] && grep -q '^iommu_translate' "$file"; then
+	cur=2
+elif [ -f "$file" ] && grep -q '^iommu true' "$file"; then
+	cur=1
+fi
+if [ -n "$1" ]; then
+	next=$1
+else
+	next=$((cur + 1))
+fi
+
+# The other lines stay. A planted file belongs to root; the directory is
+# the user's, so the file is removed and written again.
+keep=$dir/kernel.keep
+if [ -f "$file" ]; then
+	grep -v '^iommu' "$file" > "$keep"
+else
+	: > "$keep"
+fi
+rm -f "$file"
+cp "$keep" "$file"
+rm -f "$keep"
+case "$next" in
+	1)
+		printf 'iommu true\n' >> "$file"
+		;;
+	2)
+		printf 'iommu true\niommu_translate %s\n' "$driver" >> "$file"
+		;;
+	*)
+		echo done > "$dir/next"
+		sync
+		echo "iommu-next: the stick is done, the IOMMU lines are removed"
+		echo "iommu-next: shut down, then put the stick back in the PC"
+		exit 0
+		;;
+esac
+
+echo "$next" > "$dir/next"
+sync
+echo "iommu-next: boot $next is next"
+echo "iommu-next: $file:"
+sed 's/^/  /' "$file"
+
+printf 'iommu-next: restart? [y] '
+read answer
+if [ "$answer" = y ] || [ -z "$answer" ]; then
+	shutdown -r || echo "FAIL shutdown -r did not start (the settings are written)"
+else
+	echo "iommu-next: not restarted (the settings are written)"
+fi
