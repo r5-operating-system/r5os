@@ -10,6 +10,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-08 - Installer: works from a DVD too
+
+- **Problem:** started from a DVD, or from the ISO attached as a CD in a VM, the installer stopped at the account step with "Bad port ID while creating the account" (lead, QEMU build w20). There `/boot` is `bfs:write_overlay` over read-only BFS. write_overlay passes `create_special_node` to the read-only BFS below, or answers `B_UNSUPPORTED` for a folder that exists only in the overlay, so `bind()` of `/boot/system/var/run/r5-sudo.sock` failed with "Read-only file system". `SudoServer::Init()` then failed, `main` exited, and launch_daemon restarted sudo_server without end (5552 bind failures in the syslog within minutes), taking the admin port the installer's `r5_admin_send()` needs with it, and costing CPU while the welcome screen starts. The socket has been there since 62b43d5ca1; the same ISO attached as a writable disk installed fine.
+- **What changed:** `SudoServer::Init()` keeps the admin port and returns `B_OK` when the socket cannot be made. The socket is tried first in `B_SYSTEM_VAR_DIRECTORY`/run (`find_directory()`, still `/boot/system/var/run/r5-sudo.sock` on a disk), then in `/run` on the root file system, which lives in memory (rootfs supports `create_special_node`). sudo_server only uses `/run` if it is a folder of uid 0 on the same device as `/`. The path it uses goes in the `socket` field of the `kMsgSudoRun` reply, which `sudo` already reads, so the command follows. With no socket at all, `kMsgSudoRun` answers `B_NOT_SUPPORTED` with an error text instead of handing out a token nobody can use.
+- **Other services:** none of the other R5 services makes a socket or FIFO (`git grep` for `AF_UNIX`, `mkfifo`, `mknod`, `S_IFIFO`, `S_IFSOCK` in `distro/`). The others under `/boot/system/var` write ordinary files and folders, which write_overlay keeps in memory.
+- **Limits:** code only, not built or run; the lead builds and tests from an ISO attached as CD. `sudo` from a DVD uses `/run/r5-sudo.sock`; that path was not tried yet.
+
 ## 2026-12-08 - Installer: a quieter pill
 
 - **Problem:** in the installer's pill (the Deskbar in installer mode), the Wi-Fi and AirPlay symbols were about 26 pixels tall next to the 12-point language and keyboard labels (owner, 8 Dec 2026). The tray gave replicants the Compact layout's team-icon height (`TBarApp::TeamIconSize()`, `Size(30)`, capped by the tab height). The AirPlay symbol also had no place there: `airplay_server` and `airplay_deskbar` add their item to any running Deskbar, the installer's pill included.
