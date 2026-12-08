@@ -380,7 +380,7 @@ Asked while planning test builds for the X1 Carbon (`docs/design/X1-TEST-UPDATER
 | Forgot the password | "Erase everything and install R5 again…" works without a password, with the red erase confirmation (tick first, Cancel is the default). It installs the build that recovery holds (owner, 8 Dec 2026, like erasing a Mac) |
 | The pill | Terminal, DriveSetup and Restart, nothing else (owner, 8 Dec 2026). Terminal and DriveSetup run as root there, so they stay gray until an administrator has signed in |
 | Clearly recovery | A dark desk, an amber "Recovery mode · R5 Operating System" label at the top left, and "RECOVERY MODE" in amber above every title (owner, 8 Dec 2026: it must be very clear) |
-| Mockup | `docs/design/installer-mockup/installer.html`, screens `r0` to `r6` (README there). The welcome screen's cards with real Haiku icons: Clock, SoftwareUpdater, the home folder, the lock |
+| Mockup | Approved by the owner, 8 Dec 2026. `docs/design/installer-mockup/installer.html`, screens `r0` to `r6` (README there). The welcome screen's cards with real Haiku icons: Clock, SoftwareUpdater, the home folder, the lock |
 
 Facts behind it:
 
