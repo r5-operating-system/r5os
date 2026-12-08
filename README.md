@@ -100,8 +100,7 @@ the [R5Book](docs/r5book/).
 
 ## What's next
 
-We're working on sharp text for high-resolution screens, a new Deskbar,
-and more graphics chips. None of that is in the current build yet.
+We're working on sharp text for high-resolution screens, recovery mode, update services and more graphics chips. 
 
 ## Status
 
