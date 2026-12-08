@@ -27,6 +27,7 @@ class BStatusBar;
 class BStringView;
 class InstallHeader;
 class InstallLabel;
+class InstallLink;
 class WorkerThread;
 
 namespace BAppearanceKit {
