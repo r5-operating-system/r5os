@@ -802,6 +802,24 @@ InstallText::SetToggle(BCheckBox* checkBox)
 
 
 void
+InstallText::SetLabelText(const char* text)
+{
+	SetText(text != NULL ? text : "");
+	_Apply();
+}
+
+
+float
+InstallText::LinesHeight(int32 lines) const
+{
+	BFont font = install_font(fSize, fBold);
+	font_height height;
+	font.GetHeight(&height);
+	return ceilf(height.ascent + height.descent + height.leading) * lines;
+}
+
+
+void
 InstallText::AttachedToWindow()
 {
 	BTextView::AttachedToWindow();

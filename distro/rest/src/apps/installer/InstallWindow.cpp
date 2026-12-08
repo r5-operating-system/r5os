@@ -107,6 +107,21 @@ small_text(const char* name, const char* text)
 }
 
 
+// A hint under a field (password strength, why a username is refused):
+// wrapped, as InstallText, and always two lines high, so a long hint in
+// any language is shown whole and a change of text never moves the layout
+// (independent review of #5027).
+static InstallText*
+hint_text(const char* name, const char* text)
+{
+	InstallText* view = new InstallText(name, text, 11.5f, false, 160);
+	float height = view->LinesHeight(2);
+	view->SetExplicitMinSize(BSize(0, height));
+	view->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, height));
+	return view;
+}
+
+
 static BStringView*
 form_label(const char* text)
 {
@@ -387,7 +402,7 @@ InstallWindow::_BuildAccount()
 	fStrength = new BPasswordStrengthBar("strength");
 	fStrength->SetExplicitMinSize(BSize(B_SIZE_UNSET, install_px(4)));
 	fStrength->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, install_px(4)));
-	fStrengthHint = small_text("hint", BPasswordStrengthBar::HintFor(0));
+	fStrengthHint = hint_text("hint", BPasswordStrengthBar::HintFor(0));
 
 	BView* passwordColumn = new BView("passwordColumn", 0);
 	// The field's frame sits inside its focus ring, 2 mockup pixels in on
@@ -405,7 +420,7 @@ InstallWindow::_BuildAccount()
 
 	// Why a username is refused, in the style of the strength hint
 	// (owner, 7 Dec 2026): the reason comes from libr5admin.
-	fUsernameHint = small_text("usernameHint", "");
+	fUsernameHint = hint_text("usernameHint", "");
 	fUsernameHint->Hide();
 	BView* usernameColumn = new BView("usernameColumn", 0);
 	BLayoutBuilder::Group<>(usernameColumn, B_VERTICAL, 0)
@@ -444,10 +459,6 @@ InstallWindow::_BuildAccount()
 	passwordLabel->SetExplicitMinSize(BSize(install_px(150), fieldHeight));
 	form->SetExplicitMinSize(BSize(install_px(560), B_SIZE_UNSET));
 	form->SetExplicitMaxSize(BSize(install_px(560), B_SIZE_UNSET));
-	// A hint never widens its column; the field column is wide enough for
-	// the hints of BPasswordStrengthBar::HintFor() and libr5admin.
-	fStrengthHint->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
-	fUsernameHint->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
 
 	BView* view = new BView("account", 0);
 	// The form starts 6 pixels lower (".form" margin-top in the mockup).
@@ -708,8 +719,12 @@ InstallWindow::_Show(int32 screen)
 	// After installing, the erase alert or the pill may hold the focus: the
 	// window becomes the active one again, so Enter works on Restart now
 	// and Try again without a click first (lead's QEMU test, 8 Dec 2026).
-	if (screen == kScreenDone || screen == kScreenFailed)
+	// Only full screen: in a window on a desktop the installer does not
+	// take the focus from other programs (independent review of #5027).
+	if ((screen == kScreenDone || screen == kScreenFailed)
+		&& install_full_screen()) {
 		Activate();
+	}
 }
 
 
@@ -1175,7 +1190,7 @@ InstallWindow::_UpdateUsernameHint()
 		}
 	}
 	if (text != NULL) {
-		fUsernameHint->SetText(text);
+		fUsernameHint->SetLabelText(text);
 		if (fUsernameHint->IsHidden(fUsernameHint))
 			fUsernameHint->Show();
 	} else if (!fUsernameHint->IsHidden(fUsernameHint))
@@ -1188,7 +1203,7 @@ InstallWindow::_PasswordChanged()
 {
 	int32 strength = BPasswordStrengthBar::StrengthOf(fPasswordField->Text());
 	fStrength->SetStrength(strength);
-	fStrengthHint->SetText(BPasswordStrengthBar::HintFor(strength));
+	fStrengthHint->SetLabelText(BPasswordStrengthBar::HintFor(strength));
 	const char* confirm = fConfirmField->Text();
 	fConfirmField->SetInvalid(confirm[0] != '\0'
 		&& strncmp(confirm, fPasswordField->Text(), strlen(confirm)) != 0);
