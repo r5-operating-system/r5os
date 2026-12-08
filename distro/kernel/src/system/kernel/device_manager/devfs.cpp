@@ -2200,7 +2200,11 @@ fs_vnode_ops kVnodeOps = {
 	NULL,	// unlink
 	NULL,	// rename
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	&devfs_access,	// R5 (audit C1); was NULL
+	// SPDX-SnippetEnd
 	&devfs_read_stat,
 	&devfs_write_stat,
 	NULL,
