@@ -160,7 +160,11 @@ enum r5_glyph {
 	R5_GLYPH_PANEL = 44,
 	// Tracker's quick preview button (docs/design/TRACKER-2027.md): the two
 	// squares of the zoom box in the window tab, as an outline.
-	R5_GLYPH_PREVIEW = 45
+	R5_GLYPH_PREVIEW = 45,
+	// The keyboard item of the installer's Deskbar pill
+	// (docs/design/INSTALLER.md, step 2): a keyboard with two rows of keys
+	// and the space bar.
+	R5_GLYPH_KEYBOARD = 46
 };
 
 // Draws the glyph inside `frame` of `view`, in `color`. The view's

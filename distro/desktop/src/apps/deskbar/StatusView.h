@@ -183,6 +183,18 @@ private:
 										float* height);
 				float				_ModernClockLeft() const;
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// The installer's pill (docs/design/INSTALLER.md, step 2):
+				// the language and keyboard items before the symbols, and
+				// the power item where the chevron is.
+				float				_InstallerItemWidth(int32 which) const;
+				float				_InstallerLeadWidth() const;
+				BRect				_InstallerItemFrame(int32 which) const;
+				void				_DrawInstallerItems();
+				bool				_InstallerMouseDown(BPoint where);
+// SPDX-SnippetEnd
 				BShelf*				Shelf() const;
 
 				status_t			_SaveSettings();

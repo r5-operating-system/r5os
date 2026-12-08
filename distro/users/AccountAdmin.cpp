@@ -20,6 +20,7 @@
 #include <Path.h>
 #include <R5Admin.h>
 #include <R5Security.h>
+#include <R5Wallpaper.h>
 #include <Roster.h>
 #include <String.h>
 #include <StringList.h>
@@ -312,21 +313,6 @@ set_shadow_password(const char* user, const char* encrypted)
 }
 
 
-// Accounts step 5. The R5 image (the live medium, "Try R5") carries this
-// file; the Installer does not copy it (distro/rest/src/apps/installer/
-// WorkerThread.cpp), so an installed R5 does not have it.
-static const char* kLiveMediumPath = "/boot/system/settings/r5-live-medium";
-
-
-bool
-is_live_medium()
-{
-	struct stat st;
-	return lstat(kLiveMediumPath, &st) == 0 && S_ISREG(st.st_mode)
-		&& st.st_uid == 0;
-}
-
-
 bool
 is_safe_mode()
 {
@@ -423,7 +409,7 @@ account_has_no_password(const struct passwd* pwd)
 bool
 needs_first_password(const char* login)
 {
-	if (login == NULL || is_guest_account(login) || is_live_medium())
+	if (login == NULL || is_guest_account(login) || r5_is_live_medium())
 		return false;
 	struct passwd* pwd = getpwnam(login);
 	return pwd != NULL && is_listed_account(pwd)
@@ -574,8 +560,7 @@ static void
 ensure_default_wallpaper(const char* home)
 {
 	static const char* kAttribute = "be:bgndimginfo";
-	static const char* kWallpaper
-		= "/boot/system/data/artwork/r5-wallpaper.jpg";
+	static const char* kWallpaper = R5_WALLPAPER_DEFAULT_PATH;
 
 	if (access(kWallpaper, R_OK) != 0)
 		return;

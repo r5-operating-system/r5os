@@ -90,11 +90,13 @@ The texts are English and translated through FirstBootPrompt's catalog, as today
 |---|---|---|
 | Full screen with the wallpaper, glass or plain panel | The installer's backdrop and panel (step 2 of section 6), `set_window_glass()`, `set_window_shadow()` | Nothing once installer step 2 is in |
 | Header (pebble, small line, title) | `BIconView` with `r5_pebble.inc`, two `BStringView`s, as in the installer | Nothing |
-| Two cards and Next | `BChoiceCard` (installer step 1), `BAccentButton` | Nothing |
+| Two cards and Next | `BChoiceCard` (installer step 1), `BAccentButton` | `BChoiceCard::SetIconAbove()` (libr5ui, added 7 Dec 2026): the card could only draw a marker or a small icon at the left |
 | Card icons (W9) | Install R5: FirstBootPrompt's own `'VICN'` resource "Installer", already on today's button. Try R5: the bytes of `kDriveIcon` from the disk drivers | The hard disk bytes are copied unmodified into FirstBootPrompt's resources as a new `'VICN'` (MIT, like the driver). The "Desktop" resource is then no longer used |
 | Language and keyboard | `MutableLocaleRoster::SetPreferredLanguages()`, `Keymap::Load/Save/Use()`, the code already in `BootPromptWindow.cpp` | They move from the panel into the pill's language and keyboard items |
-| Pill, pebble menu | Deskbar's installer mode (answer 25) | A second item set for the welcome screen (Terminal, DriveSetup); the language and power items are new already (section 5) |
+| Pill, pebble menu | Deskbar's installer mode (answer 25) | The welcome item set: FirstBootPrompt starts Deskbar with `--installer --welcome`; a running pill switches sets through `B_ARGV_RECEIVED` |
 | Restart, shut down | The power item (section 5) | New with the pill |
+
+Decided by the lead (7 Dec 2026, owner away): the installer's views are shared as private source (FirstBootPrompt compiles `InstallViews.cpp`), not as a library class; the welcome screen stays until the installer's window is on screen (`R5_INSTALLER_SHOWN`), and quits after 10 seconds without it, logged; one pill runs from the welcome screen into the installer and switches its items, and Try R5 quits it before the sign in so there are never two Deskbars. The unused "Desktop" icon is removed; the look of the live stick is not changed here. Both panels have the yellow tab "R5 Operating System" without buttons (owner, 7 Dec 2026), and the panel with its tab is centred the same way in both programs.
 
 Order: the code for this screen comes after #5000 is merged, the owner says go, and with or after installer step 2 (the pill). Before the pill exists, language and keyboard have no place on this screen, so the welcome screen cannot change earlier.
 
@@ -175,7 +177,7 @@ All screens draw with `BControlLook` and `ui_color()`, so the R5, Classic and da
 
 | Screen | Today | New |
 |---|---|---|
-| Frame | One Haiku window with a yellow tab | Full screen: backdrop with the wallpaper, the round glass panel (800 × 580 at font 12, scaled with the font), the pill top right |
+| Frame | One Haiku window with a yellow tab | Full screen: backdrop with the wallpaper, the round glass panel (800 × 580 at font 12, scaled with the font), the pill top right. The panel has the yellow tab of the R5 decorator with "R5 Operating System" and no buttons, and cannot be moved (owner, 7 Dec 2026); the welcome screen's panel is the same window shape |
 | 1 How | (none: source/target menus) | Three cards: Next to Windows (gray, "Coming soon"), Erase a disk (chosen), Choose a partition myself. Chips with what comes along. Cancel, Next |
 | 2 Disk | "Onto:" pop-up menu | Cards per disk with a fill bar; a note that names what will be erased and that nothing changes before Install. In "myself": cards per partition and Change partitions… |
 | 3 Account | (none: Sign in's first start) | Name, login name, password, repeat; strength bar; "This account is the administrator" |
@@ -282,9 +284,9 @@ Where this changes section 4: the progress shows only the bar and the time left 
 ## 12. Look: square and light (owner, 7 Dec 2026)
 
 - **Square:** the panel, the cards, the buttons, the alert and the pill (Deskbar's "rounded" off). Round corners may come later as a choice somewhere; until then square.
-- **Light:** the colours of the Deskbar and R5 Modern light, not the grey factory colours of the R5 theme (owner, correcting a first square mockup in `#d8d8d8`). Deskbar draws its own surface: glass `rgb(240,245,252)`, without effects (Safe mode) `#eef1f5` against an edge and `#eef2f8` floating (`distro/desktop/src/apps/deskbar/DeskbarStyle.cpp`, `SurfaceColor()`). R5 Modern light: panel `#eef1f5`, fields and lists `#ffffff`, controls `#f7f8fa` with `#b4bcc8` (`docs/design/THEMING.md`, A1).
+- **Light:** the colours of the Deskbar and of the light theme (owner, correcting a first square mockup in `#d8d8d8`). Deskbar draws its own surface: glass `rgb(240,245,252)`, without effects (Safe mode) `#eef1f5` against an edge and `#eef2f8` floating (`distro/desktop/src/apps/deskbar/DeskbarStyle.cpp`, `SurfaceColor()`). R5 Modern light: panel `#eef1f5`, fields and lists `#ffffff`, controls `#f7f8fa` with `#b4bcc8` (`docs/design/THEMING.md`, A1).
 - Glass stays: the panel is glass in the GPU mode and the plain light panel without it.
-- **Open, to decide before step 2:** the default theme is "R5, light" with Haiku's factory colours (`docs/design/THEMING.md:299`), and the R5 Modern controls are round. Light colours with square controls is not one of the built-in themes today. Ways: the live stick uses a theme that combines the R5 Modern light colours with the square (Haiku) controls and the Default (R5) window, which the Theme page can already save as a combination; or the installer's panel follows Deskbar's own surface colours. The first keeps the rule that the UI draws only with `BControlLook` and `ui_color()`. The mockup keeps an "R5 Modern (round)" button to compare.
+- **Decided (owner, 7 Dec 2026):** the default theme R5 is already square and light. Its windows (`R5Decorator`) and controls (`R5ControlLook`) are square, and it gets the same light colours as R5 Modern: `modern_controls()` in `distro/ui/Themes.cpp` is true for both control looks, so both get `kModernLightColors`, and both decorators take their colours from `ui_color()`. The installer draws only with `BControlLook` and `ui_color()`; no new theme and no colours of its own. An earlier version of this section said the R5 theme had Haiku's grey factory colours; that was wrong. The mockup keeps an "R5 Modern (round)" button to compare.
 
 ## 13. Descriptions and small texts (owner, 7 Dec 2026)
 

@@ -285,5 +285,13 @@ status_t	r5_efi_add_boot_entry(const char* partitionPath,
 // entry.
 status_t	r5_efi_set_boot_next(uint16 number);
 
+// Added 8 Dec 2026. True when this system runs from the R5 installation
+// medium ("Try R5"): /boot/system/settings/r5-live-medium is a regular file
+// (not a link) owned by root and not writable by group or others. The image
+// writes it; the installer does not copy it, so an installed R5 never has
+// it. Used by the administrator check, Sign in, the welcome screen and the
+// installer.
+bool		r5_is_live_medium();
+
 
 #endif	// R5_ADMIN_H

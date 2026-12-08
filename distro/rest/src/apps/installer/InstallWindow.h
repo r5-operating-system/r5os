@@ -11,6 +11,7 @@
 #define INSTALL_WINDOW_H
 
 
+#include <Message.h>
 #include <String.h>
 #include <Window.h>
 
@@ -29,6 +30,13 @@ class InstallPulse;
 class InstallStepLine;
 class WorkerThread;
 
+// The application asks the window to build itself again in a new language
+// (step 2: a language from the pill).
+enum {
+	R5_INSTALL_REBUILD = 'r5RB'
+};
+
+
 namespace BAppearanceKit {
 	class BAccentButton;
 	class BChoiceCard;
@@ -41,7 +49,7 @@ namespace BAppearanceKit {
 
 class InstallWindow : public BWindow {
 public:
-								InstallWindow();
+								InstallWindow(const BMessage* state = NULL);
 	virtual						~InstallWindow();
 
 	virtual	void				MessageReceived(BMessage* message);
@@ -101,6 +109,7 @@ private:
 			void				_SetCancelSemaphore(sem_id id,
 									bool alreadyLocked = false);
 			void				_InstallStopped(BMessage* message);
+			void				_FillFailure();
 			void				_InstallFinished();
 
 			void				_ShowProgress(off_t done, off_t total,
@@ -110,6 +119,14 @@ private:
 			void				_CheckInstallationMedia();
 			void				_SaveLog();
 			void				_Restart();
+
+			// Step 2: full screen and Deskbar's installer pill.
+			void				_SaveState(BMessage& state) const;
+			void				_RestoreState(const BMessage& state);
+			void				_Rebuild();
+			void				_TellDeskbar();
+			void				_AskToTryR5();
+	static	BString				_PreferredLanguage();
 
 private:
 			InstallHeader*		fHeader;
@@ -173,6 +190,15 @@ private:
 			bool				fInstalling;
 			bool				fDriveSetupRunning;
 			bool				fDone;
+			// Something on a disk was written (a stopped or failed
+			// installation that had begun, or a finished one).
+			bool				fDiskChanged;
+			// What the worker said when it stopped: the "R5 couldn't be
+			// installed" screen is written from it, also again in another
+			// language.
+			BMessage			fFailure;
+			// The language the window was built in.
+			BString				fLanguage;
 };
 
 

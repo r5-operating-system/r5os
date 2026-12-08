@@ -230,7 +230,7 @@ static const color_value kDarkColors[] = {
 	{ B_TOOL_TIP_TEXT_COLOR,			0xeaf0f7 }
 };
 
-// mockup A1: R5 Modern light; the rest is Haiku's factory set
+// mockup A1: R5 and R5 Modern light; the rest is Haiku's factory set
 static const color_value kModernLightColors[] = {
 	{ B_PANEL_BACKGROUND_COLOR,			0xeef1f5 },
 	{ B_PANEL_TEXT_COLOR,				0x141414 },
@@ -269,7 +269,9 @@ get_theme_colors(const theme_info* info, BMessage* colors)
 	bool dark = info->mode == B_THEME_DARK;
 	bool modern = modern_controls(info);
 
-	// start from Haiku's factory set (R5 and Classic (Haiku), light)
+	// start from Haiku's factory set; light R5 and R5 Modern (both control
+	// looks are modern) replace it with kModernLightColors below, so only
+	// Classic (Haiku), light, keeps the factory set
 	rgb_color values[kThemeColorCount];
 	for (int32 i = 0; i < kThemeColorCount; i++)
 		values[i] = BPrivate::GetSystemColor(kThemeColors[i], false);

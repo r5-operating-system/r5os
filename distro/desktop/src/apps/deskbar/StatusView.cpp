@@ -92,6 +92,11 @@ All rights reserved.
 #include "ResourceSet.h"
 #include "StatusViewShelf.h"
 #include "TimeView.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "InstallerItems.h"
+// SPDX-SnippetEnd
 
 
 static const float kVerticalMiniMultiplier = 2.9f;
@@ -449,6 +454,15 @@ TReplicantTray::MessageReceived(BMessage* message)
 realignReplicants:
 			RealignReplicants();
 			AdjustPlacement();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The installer's pill draws its language and keyboard itself
+			// (_DrawInstallerItems()): a new label, or the language gray or
+			// not again, needs a new picture even when nothing moved.
+			if (R5Deskbar::InstallerMode())
+				Invalidate();
+// SPDX-SnippetEnd
 			break;
 
 		default:
@@ -472,6 +486,14 @@ TReplicantTray::MouseDown(BPoint where)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+	// the installer's pill: the language, keyboard and power items open
+	// their menus; it has no chevron and no menu of the clock options
+	if (R5Deskbar::InstallerMode()) {
+		if (buttons == B_PRIMARY_MOUSE_BUTTON && _InstallerMouseDown(where))
+			return;
+		if (buttons != B_PRIMARY_MOUSE_BUTTON)
+			return;
+	}
 	// the chevron of the pill (or Vertical tray overflow) shows or hides tray symbols
 	bool hasChevron = R5Deskbar::Compact()
 		|| (R5Deskbar::Modern() && fBarView->Vertical()
@@ -566,6 +588,29 @@ TReplicantTray::InitAddOnSupport()
 	// list to maintain refs to each rep added/deleted
 	fItemList = new BList();
 	BPath path;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The installer's pill reads no replicants file: Wi-Fi and the battery
+	// are the replicants of NetworkStatus and PowerStatus, loaded as the
+	// Deskbar loads them (owner, 7 Dec 2026), and nothing is saved.
+	if (R5Deskbar::InstallerMode()) {
+		static const char* kItems[] = { "NetworkStatus", "PowerStatus" };
+		BPath apps;
+		if (find_directory(B_SYSTEM_APPS_DIRECTORY, &apps) != B_OK)
+			return;
+		for (size_t i = 0; i < sizeof(kItems) / sizeof(kItems[0]); i++) {
+			BPath itemPath(apps);
+			BEntry entry;
+			int32 id;
+			if (itemPath.Append(kItems[i]) == B_OK
+				&& entry.SetTo(itemPath.Path()) == B_OK && entry.Exists())
+				LoadAddOn(&entry, &id, false);
+		}
+		return;
+	}
+// SPDX-SnippetEnd
 
 	if (GetDeskbarSettingsDirectory(path, true) == B_OK) {
 		path.Append(kReplicantSettingsFile);
@@ -1495,6 +1540,9 @@ TReplicantTray::_SaveSettings()
 	// After the power button the file kept its new size with old blocks in
 	// it, and Deskbar crashed on the next start. Sync alone still left a
 	// window after the truncate: write beside it and rename (#4635).
+	// The installer's Deskbar writes nothing (R5Deskbar::InstallerMode()).
+	if (R5Deskbar::InstallerMode())
+		return B_OK;
 	return r5_save_deskbar_settings(kReplicantSettingsFile, fAddOnSettings);
 // SPDX-SnippetEnd
 }

@@ -80,6 +80,14 @@ bool			Floating();
 bool			Unfolded();
 void			SetUnfolded(bool unfolded);
 
+// The installer's Deskbar (docs/design/INSTALLER.md, step 2): set from
+// main() when the launch target "installer" passes
+// R5_INSTALLER_DESKBAR_ARGUMENT (<R5InstallerDeskbar.h>). In memory only:
+// the pill in the upper right, no applications, no settings files, the
+// installer's three menu items and the language, keyboard and power items.
+bool			InstallerMode();
+void			SetInstallerMode(bool installer);
+
 // Whether the compositor shows effects (the GPU mode), and which are on;
 // asked at start, on each style change and when app_server says they
 // changed (BAppearanceKit::B_WINDOW_EFFECTS_CHANGED).

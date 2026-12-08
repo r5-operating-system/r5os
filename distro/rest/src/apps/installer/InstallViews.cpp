@@ -11,9 +11,13 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <unistd.h>
+
 #include <Bitmap.h>
+#include <Button.h>
 #include <Catalog.h>
 #include <CheckBox.h>
+#include <Control.h>
 #include <ControlLook.h>
 #include <Cursor.h>
 #include <GroupLayout.h>
@@ -24,13 +28,20 @@
 #include <Message.h>
 #include <MessageRunner.h>
 #include <Messenger.h>
+#include <Roster.h>
+#include <Screen.h>
+#include <TranslationUtils.h>
 #include <Window.h>
 
+#include <R5Admin.h>
 #include <R5Icons.h>
+#include <R5Wallpaper.h>
 #include <Themes.h>
+#include <StatusBar.h>
 #include <WindowEffects.h>
 
 #include "r5_pebble.inc"
+#include "tracker_private.h"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -100,6 +111,83 @@ install_system_icon(const char* name, float side)
 }
 
 
+void
+install_footer_button(BButton* button)
+{
+	BFont font = install_font(13, false);
+	button->SetFont(&font);
+	button->SetExplicitMinSize(BSize(B_SIZE_UNSET, install_px(32)));
+	button->SetExplicitMaxSize(BSize(B_SIZE_UNSET, install_px(32)));
+}
+
+
+uint32
+install_window_flags(uint32 flags)
+{
+	if (install_full_screen()) {
+		flags |= B_NOT_CLOSABLE | B_NOT_ZOOMABLE | B_NOT_MINIMIZABLE
+			| B_NOT_MOVABLE | B_NOT_RESIZABLE;
+	}
+	return flags;
+}
+
+
+void
+install_place_panel(BWindow* window)
+{
+	// BWindow::CenterOnScreen() centres the content only; here the tab and
+	// the border count too (BWindow::DecoratorFrame()).
+	BRect screen = BScreen(window).Frame();
+	BRect frame = window->Frame();
+	BRect whole = window->DecoratorFrame();
+	if (!whole.IsValid() || !whole.Contains(frame)) {
+		window->CenterOnScreen();
+		return;
+	}
+	float left = screen.left + floorf((screen.Width() - whole.Width()) / 2)
+		+ (frame.left - whole.left);
+	float top = screen.top + floorf((screen.Height() - whole.Height()) / 2)
+		+ (frame.top - whole.top);
+	window->MoveTo(left, top);
+}
+
+
+bool
+install_full_screen()
+{
+	// Asked once: the installer does not move between the welcome screen
+	// and a desktop while it runs. Only the installation medium: an
+	// installed R5 also runs FirstBootPrompt as root before Sign in when
+	// its Locale settings are missing, and must not offer to install
+	// (independent review of #5023).
+	static int32 sFullScreen = -1;
+	if (sFullScreen < 0) {
+		sFullScreen = geteuid() == 0 && r5_is_live_medium()
+			&& !be_roster->IsRunning(kTrackerSignature) ? 1 : 0;
+	}
+	return sFullScreen == 1;
+}
+
+
+static bool
+install_glass()
+{
+	return install_full_screen() && window_effects_active()
+		&& (window_effects() & B_WINDOW_FROSTED_GLASS) != 0;
+}
+
+
+void
+install_text_mode(BView* view)
+{
+	if (install_glass()) {
+		view->SetDrawingMode(B_OP_ALPHA);
+		view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
+	} else
+		view->SetDrawingMode(B_OP_COPY);
+}
+
+
 static float
 line_height(const BFont& font)
 {
@@ -163,6 +251,13 @@ void
 InstallHeader::SetTitle(const char* title)
 {
 	fTitle->SetText(title);
+}
+
+
+void
+InstallHeader::SetSubtitle(const char* subtitle)
+{
+	fSubtitle->SetText(subtitle);
 }
 
 
@@ -280,6 +375,8 @@ InstallStepLine::Draw(BRect updateRect)
 	const char* separator = "\xe2\x80\xba";
 
 	SetDrawingMode(B_OP_ALPHA);
+	if (install_glass())
+		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
 	for (int32 i = 0; i < count; i++) {
 		BString text;
 		text.SetToFormat("%" B_PRId32 " %s", i + 1, names[i]);
@@ -555,8 +652,123 @@ InstallLabel::_Apply()
 	SetFont(&font);
 	SetHighColor(mix_color(ViewColor(), ui_color(B_PANEL_TEXT_COLOR),
 		fAmount));
+	install_text_mode(this);
 	InvalidateLayout();
 	Invalidate();
+}
+
+
+// #pragma mark - InstallBackdrop
+
+
+InstallBackdrop::InstallBackdrop()
+	:
+	BWindow(BScreen().Frame(), "backdrop", B_NO_BORDER_WINDOW_LOOK,
+		B_NORMAL_WINDOW_FEEL, B_NOT_MOVABLE | B_NOT_RESIZABLE
+			| B_NOT_CLOSABLE | B_NOT_ZOOMABLE | B_NOT_MINIMIZABLE
+			| B_AVOID_FRONT | B_AVOID_FOCUS)
+{
+	BView* view = new BView(Bounds(), "wallpaper", B_FOLLOW_ALL, 0);
+	view->SetViewColor(BScreen().DesktopColor());
+	AddChild(view);
+
+	// The default wallpaper of the Wallpaper page (its Defaults), placed
+	// with Fill the way Tracker places it (<R5Wallpaper.h>).
+	BBitmap* picture = BTranslationUtils::GetBitmap(R5_WALLPAPER_DEFAULT_PATH);
+	if (picture != NULL && picture->IsValid()) {
+		BRect bounds = picture->Bounds();
+		BRect destination = BPrivate::r5_wallpaper_destination(bounds,
+			view->Bounds(), BPrivate::R5_WALLPAPER_FILL, B_ORIGIN);
+		view->SetViewBitmap(picture, bounds, destination,
+			B_FOLLOW_TOP | B_FOLLOW_LEFT, B_FILTER_BITMAP_BILINEAR);
+	}
+	delete picture;
+}
+
+
+// #pragma mark - InstallPanelView
+
+
+InstallPanelView::InstallPanelView()
+	:
+	BGroupView("panel", B_VERTICAL, 0)
+{
+	if (install_full_screen()) {
+		SetFlags(Flags() | B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE);
+		GroupLayout()->SetInsets(1, 1, 1, 1);
+	}
+}
+
+
+void
+InstallPanelView::AttachedToWindow()
+{
+	BGroupView::AttachedToWindow();
+	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+}
+
+
+// The views on the glass panel: see InstallPanelView in InstallViews.h.
+static void
+install_glass_tree(BView* parent)
+{
+	for (int32 i = 0; BView* view = parent->ChildAt(i); i++) {
+		if (dynamic_cast<BControl*>(view) != NULL
+			|| dynamic_cast<BStatusBar*>(view) != NULL
+			|| (view->Flags() & B_TRANSPARENT_BACKGROUND) != 0) {
+			continue;
+		}
+		if (dynamic_cast<InstallText*>(view) != NULL) {
+			// It takes its colours from the panel (_AdoptColors()).
+			BMessage colors(B_COLORS_UPDATED);
+			view->Window()->PostMessage(&colors, view);
+			continue;
+		}
+		if (dynamic_cast<BTextView*>(view) != NULL)
+			continue;
+		view->SetFlags(view->Flags() | B_TRANSPARENT_BACKGROUND);
+		view->SetViewColor(B_TRANSPARENT_COLOR);
+		install_glass_tree(view);
+	}
+}
+
+
+void
+InstallPanelView::AllAttached()
+{
+	BGroupView::AllAttached();
+	if (!install_glass())
+		return;
+	set_view_glass(this, true);
+	install_glass_tree(this);
+}
+
+
+void
+InstallPanelView::Draw(BRect updateRect)
+{
+	if (!install_full_screen())
+		return;
+	PushState();
+	if (install_glass()) {
+		SetDrawingMode(B_OP_ALPHA);
+		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
+		SetHighColor(make_color(255, 255, 255, 191));
+	} else
+		SetHighUIColor(B_CONTROL_BORDER_COLOR);
+	StrokeRect(Bounds());
+	PopState();
+}
+
+
+void
+InstallPanelView::MessageReceived(BMessage* message)
+{
+	if (message->what == B_COLORS_UPDATED
+		|| message->what == B_WINDOW_EFFECTS_CHANGED) {
+		Invalidate();
+	}
+	BGroupView::MessageReceived(message);
 }
 
 
@@ -652,6 +864,19 @@ InstallText::_AdoptColors()
 	while (parent != NULL && parent->ViewColor() == B_TRANSPARENT_COLOR)
 		parent = parent->Parent();
 
+	if (dynamic_cast<InstallPanelView*>(parent) != NULL && install_glass()) {
+		// Straight on the glass panel (step 2): no face of its own, the
+		// text keeps its alpha, as CPU Info's text on glass.
+		SetFlags(Flags() | B_TRANSPARENT_BACKGROUND);
+		SetViewColor(B_TRANSPARENT_COLOR);
+		SetLowColor(blend_color(B_TRANSPARENT_COLOR,
+			ui_color(B_PANEL_TEXT_COLOR), 192));
+		SetHighUIColor(B_PANEL_TEXT_COLOR);
+		SetDrawingMode(B_OP_ALPHA);
+		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
+		Invalidate();
+		return;
+	}
 	float tint = B_NO_TINT;
 	color_which which = parent != NULL
 		? parent->ViewUIColor(&tint) : B_PANEL_BACKGROUND_COLOR;

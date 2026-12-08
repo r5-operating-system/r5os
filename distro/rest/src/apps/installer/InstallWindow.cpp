@@ -49,6 +49,7 @@
 #include <PasswordControl.h>
 #include <R5Admin.h>
 #include <R5IconView.h>
+#include <R5InstallerDeskbar.h>
 #include <R5Security.h>
 #include <TextField.h>
 #include <WindowEffects.h>
@@ -61,6 +62,7 @@
 #include "InstallViews.h"
 #include "EraseAlert.h"
 #include "WorkerThread.h"
+#include "tracker_private.h"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -89,7 +91,8 @@ enum {
 	kMsgSaveLog			= 'r5sl',
 	kMsgRestart			= 'r5rs',
 	kMsgTryAgain		= 'r5ta',
-	kMsgDriveSetup		= 'r5ds'
+	kMsgDriveSetup		= 'r5ds',
+	kMsgTryR5			= 'r5tr'
 };
 
 
@@ -112,16 +115,6 @@ form_label(const char* text)
 	view->SetExplicitMinSize(BSize(install_px(150), B_SIZE_UNSET));
 	view->SetExplicitMaxSize(BSize(install_px(150), B_SIZE_UNSET));
 	return view;
-}
-
-
-static void
-size_footer_button(BButton* button)
-{
-	BFont font = install_font(13, false);
-	button->SetFont(&font);
-	button->SetExplicitMinSize(BSize(B_SIZE_UNSET, install_px(32)));
-	button->SetExplicitMaxSize(BSize(B_SIZE_UNSET, install_px(32)));
 }
 
 
@@ -152,11 +145,15 @@ suggest_username(const char* realName)
 // #pragma mark - InstallWindow
 
 
-InstallWindow::InstallWindow()
+InstallWindow::InstallWindow(const BMessage* state)
 	:
+	// The panel has the yellow tab of the R5 decorator, "R5 Operating
+	// System", as the welcome screen (owner, 7 Dec 2026); full screen
+	// without buttons and fixed in place (install_window_flags()).
 	BWindow(BRect(0, 0, install_px(800) - 1, install_px(580) - 1),
-		B_TRANSLATE("Install R5 Operating System"), B_TITLED_WINDOW,
-		B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_ASYNCHRONOUS_CONTROLS),
+		kInstallPanelTitle, B_TITLED_WINDOW_LOOK, B_NORMAL_WINDOW_FEEL,
+		install_window_flags(B_NOT_RESIZABLE | B_NOT_ZOOMABLE
+			| B_ASYNCHRONOUS_CONTROLS)),
 	fScreen(-1),
 	fUsernameEdited(false),
 	fChosenDisk(-1),
@@ -168,7 +165,8 @@ InstallWindow::InstallWindow()
 	fCancelSemaphore(-1),
 	fInstalling(false),
 	fDriveSetupRunning(false),
-	fDone(false)
+	fDone(false),
+	fDiskChanged(false)
 {
 	fHeader = new InstallHeader();
 	fSteps = new InstallStepLine();
@@ -198,14 +196,18 @@ InstallWindow::InstallWindow()
 		new BMessage(kMsgStop));
 	fNextButton = new BAccentButton("next", B_TRANSLATE("Next"),
 		new BMessage(kMsgNext));
-	size_footer_button(fBackButton);
-	size_footer_button(fSaveLogButton);
-	size_footer_button(fCancelButton);
-	size_footer_button(fRestartButton);
-	size_footer_button(fStopButton);
-	size_footer_button(fNextButton);
+	install_footer_button(fBackButton);
+	install_footer_button(fSaveLogButton);
+	install_footer_button(fCancelButton);
+	install_footer_button(fRestartButton);
+	install_footer_button(fStopButton);
+	install_footer_button(fNextButton);
 
-	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
+	// The panel: its edge and, full screen in the GPU mode, the glass.
+	// It gets its views before it goes into the window, so its
+	// AllAttached() sees them all.
+	InstallPanelView* panel = new InstallPanelView();
+	BLayoutBuilder::Group<>(panel)
 		.Add(fHeader)
 		.Add(fSteps)
 		.AddGroup(B_VERTICAL, 0, 1.0f)
@@ -224,6 +226,8 @@ InstallWindow::InstallWindow()
 			.Add(fStopButton)
 			.Add(fNextButton)
 		.End();
+	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
+		.Add(panel);
 
 	fWorker = new WorkerThread(BMessenger(this));
 
@@ -233,10 +237,19 @@ InstallWindow::InstallWindow()
 		B_REQUEST_LAUNCHED | B_REQUEST_QUIT);
 	fDriveSetupRunning = be_roster->IsRunning(kDriveSetupSignature);
 
-	_Show(kScreenBefore);
+	fLanguage = _PreferredLanguage();
+	if (state != NULL)
+		_RestoreState(*state);
+	else
+		_Show(kScreenBefore);
 	_SetDriveSetupRunning(fDriveSetupRunning);
 
-	CenterOnScreen();
+	if (install_full_screen()) {
+		BAppearanceKit::set_window_glass(this, true);
+		BAppearanceKit::set_window_shadow(this,
+			BAppearanceKit::B_WINDOW_SHADOW_FULL);
+	}
+	install_place_panel(this);
 	Show();
 }
 
@@ -325,7 +338,7 @@ InstallWindow::_BuildPartition()
 	fDriveSetupButton = new BButton("driveSetup",
 		B_TRANSLATE("Change partitions\xe2\x80\xa6"),
 		new BMessage(kMsgDriveSetup));
-	size_footer_button(fDriveSetupButton);
+	install_footer_button(fDriveSetupButton);
 
 	BView* view = new BView("partition", 0);
 	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(12))
@@ -680,6 +693,7 @@ InstallWindow::_Show(int32 screen)
 	}
 	fPulse->SetRunning(screen == kScreenInstalling);
 	_UpdateFooter();
+	_TellDeskbar();
 }
 
 
@@ -1560,6 +1574,7 @@ InstallWindow::_StartInstall(const BMessage* confirmed)
 	_SetCancelSemaphore(create_sem(1, "r5 installer cancel"));
 	fWorker->SetLock(fCancelSemaphore);
 	fInstalling = true;
+	_TellDeskbar();
 	fProgress->SetTo(0, "", "");
 	fStopButton->SetEnabled(true);
 	_Show(kScreenInstalling);
@@ -1615,7 +1630,11 @@ InstallWindow::_InstallStopped(BMessage* message)
 	bool canceled = message->GetBool("canceled", false);
 	bool changed = message->GetBool("disk changed", false);
 	int32 stage = message->GetInt32("stage", R5_STAGE_PREPARE);
-	status_t error = message->GetInt32("error", B_ERROR);
+	// "Nothing has been written to your disks" stays true only while no
+	// installation began writing (Try R5, step 2). A failure after the
+	// disk was prepared has written to it.
+	if (changed || (!canceled && stage != R5_STAGE_PREPARE))
+		fDiskChanged = true;
 
 	if (canceled && !changed) {
 		// Stopped before anything was written: back to "Check and
@@ -1623,6 +1642,23 @@ InstallWindow::_InstallStopped(BMessage* message)
 		_Show(kScreenOverview);
 		return;
 	}
+
+	fFailure = *message;
+	_FillFailure();
+	_Show(kScreenFailed);
+}
+
+
+/*!	The texts of "R5 couldn't be installed", from fFailure, in the
+	language the window is built in.
+*/
+void
+InstallWindow::_FillFailure()
+{
+	bool canceled = fFailure.GetBool("canceled", false);
+	bool changed = fFailure.GetBool("disk changed", false);
+	int32 stage = fFailure.GetInt32("stage", R5_STAGE_PREPARE);
+	status_t error = fFailure.GetInt32("error", B_ERROR);
 
 	InstallDisk* disk = _ChosenDisk();
 	BString diskName = disk != NULL ? disk->name
@@ -1684,7 +1720,6 @@ InstallWindow::_InstallStopped(BMessage* message)
 			strerror(error), doing.String());
 	}
 	fFailureDetail->SetText(detail.String());
-	_Show(kScreenFailed);
 }
 
 
@@ -1693,6 +1728,7 @@ InstallWindow::_InstallFinished()
 {
 	fInstalling = false;
 	fDone = true;
+	fDiskChanged = true;
 	_SetCancelSemaphore(-1);
 	// The password is on the new disk now; it does not stay in the window.
 	fPasswordField->SetText("");
@@ -1793,6 +1829,144 @@ InstallWindow::_Restart()
 }
 
 
+// #pragma mark - Full screen and the pill (step 2)
+
+
+/*!	What the person chose so far, for the window that replaces this one in
+	a new language. The password is not kept: it is typed again (owner,
+	7 Dec 2026).
+*/
+void
+InstallWindow::_SaveState(BMessage& state) const
+{
+	state.AddInt32("screen", fScreen);
+	state.AddInt32("mode", fMode);
+	state.AddBool("myself", fMyselfCard->Value() == B_CONTROL_ON);
+	state.AddInt32("disk", fChosenDisk);
+	state.AddInt32("partition", fChosenPartition);
+	state.AddInt64("offset", fChosenOffset);
+	state.AddString("name", fNameField->Text());
+	state.AddString("login", fUsernameField->Text());
+	state.AddBool("loginEdited", fUsernameEdited);
+	state.AddBool("backup", fBackupTick->Value() == B_CONTROL_ON);
+	state.AddBool("diskChanged", fDiskChanged);
+	if (fScreen == kScreenFailed)
+		state.AddMessage("failure", &fFailure);
+}
+
+
+void
+InstallWindow::_RestoreState(const BMessage& state)
+{
+	fMode = state.GetInt32("mode", R5_INSTALL_ERASE_DISK);
+	if (state.GetBool("myself", false))
+		fMyselfCard->SetValue(B_CONTROL_ON);
+	fChosenDisk = state.GetInt32("disk", -1);
+	fChosenPartition = state.GetInt32("partition", -1);
+	fChosenOffset = state.GetInt64("offset", -1);
+	fUsernameEdited = state.GetBool("loginEdited", false);
+	fNameField->SetText(state.GetString("name", ""));
+	fUsernameField->SetText(state.GetString("login", ""));
+	fBackupTick->SetValue(state.GetBool("backup", false)
+		? B_CONTROL_ON : B_CONTROL_OFF);
+	fDiskChanged = state.GetBool("diskChanged", false);
+
+	int32 screen = state.GetInt32("screen", kScreenBefore);
+	if (screen == kScreenFailed
+		&& state.FindMessage("failure", &fFailure) != B_OK) {
+		screen = kScreenOverview;
+	}
+	if ((screen < kScreenHow || screen > kScreenOverview)
+		&& screen != kScreenFailed) {
+		screen = kScreenBefore;
+	}
+	if (screen != kScreenBefore)
+		_ScanDisks();
+	if (screen == kScreenFailed)
+		_FillFailure();
+	_UsernameChanged();
+	_Show(screen);
+}
+
+
+/*!	A new language from the pill: this window gives way to one built in
+	that language, on the same screen. Whenever no disk is written: while
+	the disk is written and after it, the pill grays the language out.
+*/
+void
+InstallWindow::_Rebuild()
+{
+	if (fInstalling || fDone)
+		return;
+	// Locale Kit says B_LOCALE_CHANGED for the formats as well.
+	if (_PreferredLanguage() == fLanguage)
+		return;
+
+	// An open question belongs to this window: it goes with it.
+	for (int32 i = 0; BWindow* window = be_app->WindowAt(i); i++) {
+		if (dynamic_cast<EraseAlert*>(window) != NULL)
+			window->PostMessage(B_QUIT_REQUESTED);
+	}
+
+	BMessage state;
+	_SaveState(state);
+	new InstallWindow(&state);
+	Quit();
+}
+
+
+BString
+InstallWindow::_PreferredLanguage()
+{
+	BMessage languages;
+	BLocaleRoster::Default()->GetPreferredLanguages(&languages);
+	return BString(languages.GetString("language", ""));
+}
+
+
+/*!	Tells Deskbar's installer pill what may change now: "busy" while the
+	disk is written and after it (the pebble menu's items gray out), and
+	"language" while the window can be built again in another language.
+*/
+void
+InstallWindow::_TellDeskbar()
+{
+	if (!install_full_screen())
+		return;
+	BMessage message(R5_INSTALLER_BUSY);
+	message.AddBool("busy", fInstalling || fDone);
+	message.AddBool("language", !fInstalling && !fDone);
+	BMessenger(kDeskbarSignature).SendMessage(&message);
+}
+
+
+/*!	"Try R5 without installing" from the pill's menu (owner, 7 Dec 2026).
+	Cancel is the default. The second sentence is said only while it is
+	true.
+*/
+void
+InstallWindow::_AskToTryR5()
+{
+	if (fInstalling || fDone)
+		return;
+	for (int32 i = 0; BWindow* window = be_app->WindowAt(i); i++) {
+		if (dynamic_cast<EraseAlert*>(window) != NULL)
+			return;
+	}
+
+	BString text(B_TRANSLATE("The installer closes."));
+	if (!fDiskChanged) {
+		text << " ";
+		text << B_TRANSLATE("Nothing has been written to your disks.");
+	}
+	EraseAlert* alert = new EraseAlert(this,
+		B_TRANSLATE("Try R5 without installing?"), text.String(), NULL,
+		B_TRANSLATE("Try R5"), BMessenger(this), new BMessage(kMsgTryR5),
+		"dialog-information");
+	alert->Show();
+}
+
+
 // #pragma mark - Messages
 
 
@@ -1871,6 +2045,24 @@ InstallWindow::MessageReceived(BMessage* message)
 		case kMsgDriveSetup:
 			_LaunchDriveSetup();
 			break;
+
+		case R5_INSTALL_REBUILD:
+			_Rebuild();
+			break;
+		case R5_INSTALLER_TRY_R5:
+			_AskToTryR5();
+			break;
+		case kMsgTryR5:
+		{
+			if (fInstalling || fDone)
+				break;
+			// The installer quits and the desktop of the installation
+			// media starts (InstallerApp::Quit()).
+			BMessage quit(B_QUIT_REQUESTED);
+			quit.AddBool("try_r5", true);
+			be_app->PostMessage(&quit);
+			break;
+		}
 
 		case MSG_STATUS_MESSAGE:
 		{
