@@ -3,9 +3,6 @@
  * Copyright 2011, Rene Gollent, rene@gollent.com.
  * Copyright 2013-2014, Ingo Weinhold, ingo_weinhold@gmx.de.
  * Distributed under the terms of the MIT License.
- *
- * R5 changes (Disable IOMMU) are marked with SPDX-Snippet tags,
- * copyright 2026 R5 Operating System Contributors, MIT.
  */
 
 
@@ -25,6 +22,11 @@
 #include <boot/vfs.h>
 #include <boot/platform.h>
 #include <boot/platform/generic/text_console.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <boot/platform/generic/text_menu.h>
+// SPDX-SnippetEnd
 #include <boot/stdio.h>
 #include <safemode.h>
 #include <util/ring_buffer.h>
@@ -935,14 +937,38 @@ private:
 
 static StringBuffer sSafeModeOptionsBuffer;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5: the boot menu of docs/design/INSTALLER.md, section 14. The texts of
+// B1, B4 and B5 are used word for word.
+static const char* const kMainMenuTitle = "Choose an operating system";
+static const char* const kR5Label = "R5 Operating System";
+static const char* const kAdvancedLabel = "Advanced options\xe2\x80\xa6";
+static const char* const kPreviousStateLabel
+	= "R5 Operating System, previous state\xe2\x80\xa6";
+static const char* const kSafeModeLabel = "Safe mode";
+static const char* const kSafeModeOptionsLabel = "Safe mode options\xe2\x80\xa6";
+static const char* const kDebugOptionsLabel = "Debug options\xe2\x80\xa6";
+static const char* const kBackLabel = "Back";
+
+static MenuItem* sContinueBootingItem = NULL;
+static Menu* sSafeModeMenu = NULL;
+// SPDX-SnippetEnd
+
 
 static MenuItem*
 get_continue_booting_menu_item()
 {
-	// It's the last item in the main menu.
-	if (sMainMenu == NULL || sMainMenu->CountItems() == 0)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: "R5 Operating System" is the first item of the main menu now, not
+	// the last one
+	if (sMainMenu == NULL)
 		return NULL;
-	return sMainMenu->ItemAt(sMainMenu->CountItems() - 1);
+	return sContinueBootingItem;
+	// SPDX-SnippetEnd
 }
 
 
@@ -956,7 +982,11 @@ update_continue_booting_menu_item(status_t status)
 	}
 
 	if (status == B_OK) {
-		bootItem->SetLabel("Continue booting");
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		bootItem->SetLabel(kR5Label);
+		// SPDX-SnippetEnd
 		bootItem->SetEnabled(true);
 		bootItem->Select(true);
 	} else {
@@ -1313,7 +1343,12 @@ add_boot_volume_menu()
 	if (count == 0)
 		item->Select(true);
 
-	menu->AddItem(item = new(nothrow) MenuItem("Return to main menu"));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: this menu is under Advanced options now (B5 "Back")
+	menu->AddItem(item = new(nothrow) MenuItem(kBackLabel));
+	// SPDX-SnippetEnd
 	item->SetType(MENU_ITEM_NO_CHOICE);
 
 	if (gBootParams.GetBool(BOOT_VOLUME_BOOTED_FROM_IMAGE, false)) {
@@ -1404,7 +1439,12 @@ add_safe_mode_menu()
 		"Useful e.g. to disable drivers temporarily.");
 
 	safeMenu->AddSeparatorItem();
-	safeMenu->AddItem(item = new(nothrow) MenuItem("Return to main menu"));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: this menu is under Advanced options now (B5 "Back")
+	safeMenu->AddItem(item = new(nothrow) MenuItem(kBackLabel));
+	// SPDX-SnippetEnd
 
 	return safeMenu;
 }
@@ -1565,7 +1605,12 @@ add_debug_menu()
 		"Allows advanced debugging options to be entered directly.");
 
 	menu->AddSeparatorItem();
-	menu->AddItem(item = new(nothrow) MenuItem("Return to main menu"));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: this menu is under Advanced options now (B5 "Back")
+	menu->AddItem(item = new(nothrow) MenuItem(kBackLabel));
+	// SPDX-SnippetEnd
 
 	return menu;
 }
@@ -1615,19 +1660,54 @@ apply_safe_mode_path_blocklist()
 }
 
 
-static bool
-user_menu_reboot(Menu* menu, MenuItem* item)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5: Reboot is no longer a line of the main menu (B4 has three lines); the
+// 'r' key still restarts the computer.
+static void
+user_menu_reboot(char key)
 {
 	platform_exit();
+}
+
+
+// B5: "Safe mode starts at once": the safe mode option of Safe mode
+// options is turned on and R5 starts.
+static bool
+user_menu_safe_mode(Menu* menu, MenuItem* _item)
+{
+	if (sSafeModeMenu != NULL) {
+		MenuItemIterator iterator = sSafeModeMenu->ItemIterator();
+		while (MenuItem* item = iterator.Next()) {
+			if (item->Type() == MENU_ITEM_MARKABLE && item->Data() != NULL
+				&& strcmp((const char*)item->Data(),
+					B_SAFEMODE_SAFE_MODE) == 0) {
+				item->SetMarked(true);
+				break;
+			}
+		}
+	}
+
+	// Without a valid R5 volume, leaving the menus would quit the loader;
+	// stay in the menu instead, with safe mode turned on.
+	if (sBootVolume != NULL && sBootVolume->IsValid())
+		platform_generic_leave_text_menus();
+
 	return true;
 }
+// SPDX-SnippetEnd
 
 
 status_t
 user_menu(BootVolume& _bootVolume, PathBlocklist& _pathBlocklist)
 {
 
-	Menu* menu = new(std::nothrow) Menu(MAIN_MENU);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	Menu* menu = new(std::nothrow) Menu(MAIN_MENU, kMainMenuTitle);
+	// SPDX-SnippetEnd
 
 	sMainMenu = menu;
 	sBootVolume = &_bootVolume;
@@ -1639,34 +1719,57 @@ user_menu(BootVolume& _bootVolume, PathBlocklist& _pathBlocklist)
 
 	TRACE(("user_menu: enter\n"));
 
-	// Add boot volume
-	menu->AddItem(item = new(std::nothrow) MenuItem("Select boot volume/state",
-		add_boot_volume_menu()));
-
-	// Add safe mode
-	menu->AddItem(item = new(std::nothrow) MenuItem("Select safe mode options",
-		safeModeMenu = add_safe_mode_menu()));
-
-	// add debug menu
-	menu->AddItem(item = new(std::nothrow) MenuItem("Select debug options",
-		debugMenu = add_debug_menu()));
-
-	// Add platform dependent menus
-	platform_add_menus(menu);
-
-	menu->AddSeparatorItem();
-
-	menu->AddItem(item = new(std::nothrow) MenuItem("Reboot"));
-	item->SetTarget(user_menu_reboot);
-	item->SetShortcut('r');
-
-	menu->AddItem(item = new(std::nothrow) MenuItem("Continue booting"));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// B4: "R5 Operating System", one line per other system (added by the
+	// platform), "Advanced options…"
+	menu->AddItem(item = new(std::nothrow) MenuItem(kR5Label));
+	sContinueBootingItem = item;
 	if (!_bootVolume.IsValid()) {
 		item->SetLabel("Cannot continue booting (Boot volume is not valid)");
 		item->SetEnabled(false);
-		menu->ItemAt(0)->Select(true);
 	} else
 		item->SetShortcut('b');
+
+	// Add platform dependent menus: the other operating systems
+	platform_add_menus(menu);
+
+	// B5: the advanced options, Haiku's two submenus under one entry
+	Menu* advancedMenu = new(std::nothrow) Menu(STANDARD_MENU,
+		"Advanced options");
+
+	advancedMenu->AddItem(item = new(std::nothrow) MenuItem(
+		kPreviousStateLabel, add_boot_volume_menu()));
+
+	advancedMenu->AddItem(item = new(std::nothrow) MenuItem(kSafeModeLabel));
+	item->SetType(MENU_ITEM_NO_CHOICE);
+	item->SetTarget(user_menu_safe_mode);
+
+	advancedMenu->AddItem(item = new(std::nothrow) MenuItem(
+		kSafeModeOptionsLabel, safeModeMenu = add_safe_mode_menu()));
+	sSafeModeMenu = safeModeMenu;
+
+	advancedMenu->AddItem(item = new(std::nothrow) MenuItem(
+		kDebugOptionsLabel, debugMenu = add_debug_menu()));
+
+	advancedMenu->AddSeparatorItem();
+	advancedMenu->AddItem(item = new(std::nothrow) MenuItem(kBackLabel));
+
+	MenuItem* advancedItem;
+	menu->AddItem(advancedItem = new(std::nothrow) MenuItem(kAdvancedLabel,
+		advancedMenu));
+
+	menu->AddShortcut('r', user_menu_reboot);
+
+	// When R5 cannot start, the advanced options hold the volume choice;
+	// a default the platform chose (another system) stays.
+	if (!_bootVolume.IsValid()) {
+		MenuItem* selected = menu->FindSelected();
+		if (selected == NULL || selected == sContinueBootingItem)
+			advancedItem->Select(true);
+	}
+	// SPDX-SnippetEnd
 
 	menu->Run();
 
@@ -1680,6 +1783,12 @@ user_menu(BootVolume& _bootVolume, PathBlocklist& _pathBlocklist)
 	TRACE(("user_menu: leave\n"));
 
 	sMainMenu = NULL;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sContinueBootingItem = NULL;
+	sSafeModeMenu = NULL;
+	// SPDX-SnippetEnd
 	sBlocklistRootMenu = NULL;
 	sBootVolume = NULL;
 	sPathBlocklist = NULL;
