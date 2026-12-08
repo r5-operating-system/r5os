@@ -253,6 +253,11 @@ private:
 // other views or draw text get a transparent background, as CPU Info does,
 // so the blur shows through; controls, cards, fields and notes keep their
 // own faces.
+// While an alert is open over it the panel is dimmed (mockup .scrim,
+// rgba(15, 23, 42, .18)): send it kMsgInstallPanelDim with the bool
+// "dimmed", so the alert's thread does not lock the panel's window.
+const uint32 kMsgInstallPanelDim = 'r5PD';
+
 class InstallPanelView : public BGroupView {
 public:
 								InstallPanelView();
@@ -260,7 +265,13 @@ public:
 	virtual	void				AttachedToWindow();
 	virtual	void				AllAttached();
 	virtual	void				Draw(BRect updateRect);
+	virtual	void				DrawAfterChildren(BRect updateRect);
 	virtual	void				MessageReceived(BMessage* message);
+
+			void				SetDimmed(bool dimmed);
+
+private:
+			bool				fDimmed;
 };
 
 

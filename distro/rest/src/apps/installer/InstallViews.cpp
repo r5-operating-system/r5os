@@ -793,7 +793,8 @@ InstallBackdrop::_Layout()
 
 InstallPanelView::InstallPanelView()
 	:
-	BGroupView("panel", B_VERTICAL, 0)
+	BGroupView("panel", B_VERTICAL, 0),
+	fDimmed(false)
 {
 	if (install_full_screen()) {
 		SetFlags(Flags() | B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE);
@@ -864,8 +865,42 @@ InstallPanelView::Draw(BRect updateRect)
 
 
 void
+InstallPanelView::DrawAfterChildren(BRect updateRect)
+{
+	if (!fDimmed)
+		return;
+	PushState();
+	SetDrawingMode(B_OP_ALPHA);
+	SetBlendingMode(B_CONSTANT_ALPHA, B_ALPHA_OVERLAY);
+	SetHighColor(make_color(15, 23, 42, 46));
+	FillRect(updateRect);
+	PopState();
+}
+
+
+void
+InstallPanelView::SetDimmed(bool dimmed)
+{
+	if (dimmed == fDimmed)
+		return;
+	fDimmed = dimmed;
+	// Over the children too: B_DRAW_ON_CHILDREN only while dimmed, so the
+	// panel's clipping is the usual one otherwise.
+	if (dimmed)
+		SetFlags(Flags() | B_WILL_DRAW | B_DRAW_ON_CHILDREN);
+	else
+		SetFlags(Flags() & ~B_DRAW_ON_CHILDREN);
+	Invalidate();
+}
+
+
+void
 InstallPanelView::MessageReceived(BMessage* message)
 {
+	if (message->what == kMsgInstallPanelDim) {
+		SetDimmed(message->GetBool("dimmed", false));
+		return;
+	}
 	if (message->what == B_COLORS_UPDATED
 		|| message->what == B_WINDOW_EFFECTS_CHANGED) {
 		Invalidate();
