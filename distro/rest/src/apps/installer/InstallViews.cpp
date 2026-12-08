@@ -954,11 +954,16 @@ void
 InstallProgress::AttachedToWindow()
 {
 	BStatusBar::AttachedToWindow();
-	// BStatusBar sets a transparent view colour; on glass the glass must
-	// also be drawn behind it, as for the other views on the panel
-	// (install_glass_tree()).
-	if (install_glass())
+	// BStatusBar sets a transparent view colour, then AdoptParentColors()
+	// takes the panel's opaque one: this runs before
+	// InstallPanelView::AllAttached() makes the panel see-through, and
+	// install_glass_tree() skips a BStatusBar. app_server then fills the
+	// view, the band behind the text (lead's QEMU run of build 19). On glass
+	// the view gets no colour, and the glass is drawn behind it.
+	if (install_glass()) {
 		SetFlags(Flags() | B_TRANSPARENT_BACKGROUND);
+		SetViewColor(B_TRANSPARENT_COLOR);
+	}
 }
 
 
