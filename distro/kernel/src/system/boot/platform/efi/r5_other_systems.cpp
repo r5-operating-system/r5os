@@ -480,3 +480,61 @@ r5_add_other_systems(Menu* menu)
 			wait_for_key);
 	}
 }
+
+
+/*!	The size of the device path without its end node, or 0 when it is not
+	well formed.
+*/
+static size_t
+device_path_prefix_size(const efi_device_path_protocol* path)
+{
+	const efi_device_path_protocol* node = path;
+	for (size_t i = 0; i < kMaxDevicePathNodes; i++) {
+		if (node_length(node) < sizeof(efi_device_path_protocol))
+			return 0;
+		if (is_end_node(node))
+			return (const uint8*)node - (const uint8*)path;
+		node = next_node(node);
+	}
+	return 0;
+}
+
+
+bool
+r5_is_loader_disk(efi_handle disk)
+{
+	efi_loaded_image_protocol* loadedImage = NULL;
+	if (disk == NULL
+		|| kBootServices->HandleProtocol(kImage, &sLoadedImageGUID,
+			(void**)&loadedImage) != EFI_SUCCESS
+		|| loadedImage == NULL || loadedImage->DeviceHandle == NULL) {
+		return false;
+	}
+
+	// A disk without partitions (a "superfloppy") is its own device.
+	if (loadedImage->DeviceHandle == disk)
+		return true;
+
+	const efi_device_path_protocol* imagePath
+		= device_path_of(loadedImage->DeviceHandle);
+	const efi_device_path_protocol* diskPath = device_path_of(disk);
+	if (imagePath == NULL || diskPath == NULL)
+		return false;
+
+	// The partition the loader came from is the disk's path plus one
+	// media node: a hard drive node (GPT or MBR) or, on a hybrid ISO
+	// started through El Torito, a CD-ROM node (UEFI 2.x, section 10.3.5).
+	size_t diskSize = device_path_prefix_size(diskPath);
+	size_t imageSize = device_path_prefix_size(imagePath);
+	if (diskSize == 0 || imageSize <= diskSize
+		|| memcmp(diskPath, imagePath, diskSize) != 0) {
+		return false;
+	}
+
+	const efi_device_path_protocol* node
+		= (const efi_device_path_protocol*)((const uint8*)imagePath
+			+ diskSize);
+	return node->Type == DEVICE_PATH_MEDIA
+		&& (node->SubType == MEDIA_HARDDRIVE_DP
+			|| node->SubType == MEDIA_CDROM_DP);
+}

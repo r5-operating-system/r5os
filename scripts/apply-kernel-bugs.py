@@ -568,6 +568,8 @@ def install_boot_menu() -> None:
         "src/system/boot/platform/efi/menu.cpp",
         "src/system/boot/platform/efi/r5_other_systems.cpp",
         "src/system/boot/platform/efi/r5_other_systems.h",
+        # the disk the EFI loader was started from boots first
+        "src/system/boot/platform/efi/devices.cpp",
         "src/system/boot/platform/bios_ia32/menu.cpp",
         "src/system/boot/platform/bios_ia32/keyboard.cpp",
     ):
