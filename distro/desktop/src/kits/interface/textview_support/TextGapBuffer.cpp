@@ -194,7 +194,11 @@ TextGapBuffer::GetString(int32 fromOffset, int32* _numBytes)
 			result += fGapCount;
 	} else {
 		if (fScratchSize < numBytes) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			fScratchBuffer = _Resize(fScratchBuffer, fScratchSize, numBytes);
+// SPDX-SnippetEnd
 			fScratchSize = numBytes;
 		}
 
@@ -212,7 +216,11 @@ TextGapBuffer::GetString(int32 fromOffset, int32* _numBytes)
 		uint32 newSize = numChars * charLen;
 
 		if ((uint32)fScratchSize < newSize) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			fScratchBuffer = _Resize(fScratchBuffer, fScratchSize, newSize);
+// SPDX-SnippetEnd
 			fScratchSize = newSize;
 		}
 		result = fScratchBuffer;
@@ -266,7 +274,11 @@ TextGapBuffer::Text()
 		uint32 newSize = numChars * bulletCharLen + 1;
 
 		if ((uint32)fScratchSize < newSize) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			fScratchBuffer = _Resize(fScratchBuffer, fScratchSize, newSize);
+// SPDX-SnippetEnd
 			fScratchSize = newSize;
 		}
 
@@ -401,7 +413,11 @@ TextGapBuffer::_EnlargeGapTo(int32 inCount)
 	if (inCount == fGapCount)
 		return;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	fBuffer = _Resize(fBuffer, fBufferCount, fItemCount + inCount);
+// SPDX-SnippetEnd
 	memmove(fBuffer + fGapIndex + inCount, fBuffer + fGapIndex + fGapCount,
 		fBufferCount - (fGapIndex + fGapCount));
 
@@ -424,7 +440,11 @@ TextGapBuffer::_ShrinkGapTo(int32 inCount)
 
 	memmove(fBuffer + fGapIndex + inCount, fBuffer + fGapIndex + fGapCount,
 		fBufferCount - (fGapIndex + fGapCount));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	fBuffer = _Resize(fBuffer, fBufferCount, fItemCount + inCount);
+// SPDX-SnippetEnd
 
 	fGapCount = inCount;
 	fBufferCount = fItemCount + fGapCount;

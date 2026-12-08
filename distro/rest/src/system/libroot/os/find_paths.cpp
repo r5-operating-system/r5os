@@ -734,13 +734,13 @@ __find_paths_etc(const char* architecture, path_base_directory baseDirectory,
 		if (((flags & B_FIND_PATHS_USER_ONLY) != 0
 				&& !installationLocations->IsUserIndex(i))
 			|| ((flags & B_FIND_PATHS_SYSTEM_ONLY) != 0
-				&& !installationLocations->IsSystemIndex(i))
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+				&& !installationLocations->IsSystemIndex(i))
 			|| (skipHome && installationLocations->IsUserIndex(i))
-// SPDX-SnippetEnd
 			)
+// SPDX-SnippetEnd
 			continue;
 
 		relativePaths[i] = get_relative_directory_path(i, baseDirectory);
@@ -768,13 +768,13 @@ __find_paths_etc(const char* architecture, path_base_directory baseDirectory,
 		if (((flags & B_FIND_PATHS_USER_ONLY) != 0
 				&& !installationLocations->IsUserIndex(i))
 			|| ((flags & B_FIND_PATHS_SYSTEM_ONLY) != 0
-				&& !installationLocations->IsSystemIndex(i))
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+				&& !installationLocations->IsSystemIndex(i))
 			|| (skipHome && installationLocations->IsUserIndex(i))
-// SPDX-SnippetEnd
 			)
+// SPDX-SnippetEnd
 			continue;
 
 		ssize_t pathSize = process_path(installationLocations->At(i),

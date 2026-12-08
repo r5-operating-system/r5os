@@ -107,13 +107,13 @@ search_path_for_type(image_type type)
 			return NULL;
 	}
 
-	if (path != NULL
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	if (path != NULL
 		&& !root
-// SPDX-SnippetEnd
 		)
+// SPDX-SnippetEnd
 		return path;
 
 	// The environment variables may not have been set yet - in that case,
