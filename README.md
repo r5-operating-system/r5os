@@ -123,7 +123,7 @@ contributions made that way, so R5's own changes stay in R5.
 
 ## Everything in R5 so far
 
-- A welcome screen on the USB stick: try R5, or install it on a whole disk or next to Windows
+- A welcome screen on the USB stick: try R5, or install it on a disk or next to Windows
 - The desktop drawn on the graphics chip, with soft shadows, frosted glass and animations
 - Themes: light or dark, your own accent colour, round or square corners
 - A Deskbar that floats, or stays Classic
