@@ -56,6 +56,7 @@
 #include <R5IconView.h>
 #include <R5InstallerDeskbar.h>
 #include <R5Security.h>
+#include <R5Storage.h>
 #include <TextField.h>
 #include <WindowEffects.h>
 
@@ -66,7 +67,6 @@
 #include "InstallLog.h"
 #include "InstallViews.h"
 #include "EraseAlert.h"
-#include "SystemCheck.h"
 #include "WorkerThread.h"
 #include "tracker_private.h"
 
@@ -1218,7 +1218,8 @@ InstallWindow::_CheckSystemsThread(void* data)
 		if (atomic_get(job->stop) != 0)
 			break;
 		bigtime_t start = system_time();
-		SystemCheck check(disk, kSystemCheckMayMount);
+		BStorageKit::BSystemCheck check(disk,
+			BStorageKit::B_SYSTEM_CHECK_MAY_MOUNT);
 		bigtime_t took = (system_time() - start) / 1000;
 
 		BMessage reply(kMsgSystemsChecked);

@@ -56,8 +56,9 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <R5Storage.h>
+
 #include "ArchiveMounts.h"
-#include "SystemCheck.h"
 // SPDX-SnippetEnd
 #include "MountServer.h"
 #include "NetworkShares.h"
@@ -194,12 +195,12 @@ r5_owner_parameters(BPartition* partition, BString& parameters)
 // only ever mounted read-only, so trying R5 or installing it next to
 // Windows never writes to Windows. An installed R5 is unchanged. Windows'
 // volumes are NTFS, and FAT or exFAT (its EFI system partition included)
-// on a disk that holds Windows (installer audit M4); the installer's own
-// checks decide that (system_check_windows_volume(), SystemCheck.cpp).
+// on a disk that holds Windows (installer audit M4); the Storage Kit's disk
+// checks decide that (r5_is_windows_volume(), libr5storage.so).
 static bool
 r5_read_only_on_live_medium(const BPartition* partition)
 {
-	return r5_is_live_medium() && system_check_windows_volume(partition);
+	return r5_is_live_medium() && r5_is_windows_volume(partition);
 }
 
 
@@ -663,6 +664,12 @@ AutoMounter::ReadyToRun()
 {
 	// Do initial scan
 	_MountVolumes(fNormalMode, fRemovableMode, true);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Installer audit C1: CD and DVD drives belong to the shown person.
+	r5_admin_assign_seat_devices();
+	// SPDX-SnippetEnd
 	BLaunchRoster().NotifyEvent(this, kInitialMountEvent);
 
 	// SPDX-SnippetBegin
@@ -759,6 +766,14 @@ AutoMounter::MessageReceived(BMessage* message)
 				break;
 
 			_MountVolumes(kNoVolumes, fRemovableMode, false, deviceID);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Installer audit C1: a new CD or DVD drive goes to the person
+			// whose desktop is shown, as at a sign-in.
+			if (event == B_DEVICE_ADDED)
+				r5_admin_assign_seat_devices();
+			// SPDX-SnippetEnd
 			break;
 
 		// SPDX-SnippetBegin

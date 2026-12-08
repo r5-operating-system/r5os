@@ -26,12 +26,12 @@
 #include <Partition.h>
 #include <PartitioningInfo.h>
 #include <Path.h>
+#include <R5Storage.h>
 #include <StringForSize.h>
 #include <StringList.h>
 #include <Volume.h>
 
 #include "InstallLog.h"
-#include "SystemCheck.h"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -226,10 +226,10 @@ install_esp_has_other_system(const char* mountPoint, bool* windows)
 {
 	if (windows != NULL)
 		*windows = false;
-	// The start folders as SystemCheck reads them: a computer maker's
+	// The start folders as BSystemCheck reads them: a computer maker's
 	// tools folder (HP, Dell, ...) is no system.
 	BStringList folders;
-	system_check_esp_systems(mountPoint, &folders);
+	r5_get_esp_system_folders(mountPoint, &folders);
 	bool other = !folders.IsEmpty();
 	for (int32 i = 0; windows != NULL && i < folders.CountStrings(); i++) {
 		if (strcasecmp(folders.StringAt(i).String(), "Microsoft") == 0)

@@ -297,4 +297,19 @@ status_t	r5_efi_set_boot_next(uint16 number);
 bool		r5_is_live_medium();
 
 
+// Added 8 Dec 2026 (installer security audit C1). Gives the "seat"
+// devices to the person whose desktop is shown (r5_admin_active_session()),
+// that account's uid and gid, mode 0600; with nobody shown, back to root.
+// Like logind's uaccess on Linux. The seat devices are /dev/graphics,
+// /dev/joystick and /dev/ports (devfs keeps that owner for one published
+// later, through the generic syscall in <r5_devfs_defs.h>), and every CD,
+// DVD and Blu-ray drive (/dev/disk/.../raw whose B_GET_GEOMETRY device_type
+// is B_CD), so that person's programs can read a disc (a DVD in
+// MediaPlayer), use a joystick or a serial port, or take the screen
+// (BWindowScreen). Hard disks stay 0600 root. A file already open stays
+// open. Root only (B_PERMISSION_DENIED otherwise). Login calls it whenever
+// the shown person changes, the mount_server when a disk drive appears.
+// Returns the number of CD and DVD drives given, or an error.
+int32		r5_admin_assign_seat_devices();
+
 #endif	// R5_ADMIN_H

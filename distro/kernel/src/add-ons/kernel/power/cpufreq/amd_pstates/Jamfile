@@ -8,6 +8,14 @@ UsePrivateKernelHeaders ;
 UsePrivateSystemHeaders ;
 # SPDX-SnippetEnd
 
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# ACPICA's table types for the PCCT (amd_cppc_acpi.cpp)
+SubDirHdrs [ FDirName $(HAIKU_TOP) src add-ons kernel bus_managers acpi acpica include ] ;
+SubDirHdrs [ FDirName $(HAIKU_TOP) src add-ons kernel bus_managers acpi acpica include platform ] ;
+# SPDX-SnippetEnd
+
 KernelAddon amd_pstates :
 	amd_pstates.cpp
 # SPDX-SnippetBegin

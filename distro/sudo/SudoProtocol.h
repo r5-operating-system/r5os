@@ -59,5 +59,14 @@ static const uint32 kMsgSudoEfiAddBootEntry = 'r5SE';
 // int32 "number": the Boot#### to start once at the next start.
 static const uint32 kMsgSudoEfiSetBootNext = 'r5SN';
 
+// Added 8 Dec 2026 (installer security audit C1): only root may change a
+// disk or a partition. DriveSetup, started by a person, asks the
+// administrator prompt (BAdminKit::BAdminRequest) and then sends this; with
+// r5_admin_sender_elevated(sender) sudo_server starts
+// /boot/system/apps/DriveSetup again as uid 0, with sudo_server's own
+// environment, and the person's copy quits. No fields. Reply: int32
+// "status", optional string "error".
+static const uint32 kMsgSudoStartDriveSetup = 'r5SD';
+
 
 #endif	// _R5_SUDO_PROTOCOL_H

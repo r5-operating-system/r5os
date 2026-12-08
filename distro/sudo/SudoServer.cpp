@@ -14,11 +14,15 @@
 #include "EfiBootEntry.h"
 #include "SudoProtocol.h"
 
+#include <Entry.h>
+#include <FindDirectory.h>
 #include <Locker.h>
 #include <Message.h>
 #include <OS.h>
+#include <Path.h>
 #include <R5Admin.h>
 #include <R5Security.h>
+#include <Roster.h>
 #include <Server.h>
 #include <String.h>
 #include <StringList.h>
@@ -350,6 +354,66 @@ run_session_worker(void* cookie)
 	close(clientFd);
 	delete session;
 	return B_OK;
+}
+
+
+// #pragma mark - DriveSetup as root (installer audit C1)
+
+
+/*!	Starts /boot/system/apps/DriveSetup as uid 0 (sudo_server's own uid and
+	environment). It shows on the desktop that is shown (AppServer gives a
+	uid 0 program that one), the person's own. The path is fixed: the
+	package's own copy, never one from a person's non-packaged folders.
+*/
+static const char* const kDriveSetupSignature
+	= "application/x-vnd.Haiku-DriveSetup";
+
+
+static status_t
+start_drivesetup_as_root()
+{
+	BPath path;
+	status_t status = find_directory(B_SYSTEM_APPS_DIRECTORY, &path);
+	if (status != B_OK)
+		return status;
+	status = path.Append("DriveSetup");
+	if (status != B_OK)
+		return status;
+
+	struct stat st;
+	if (lstat(path.Path(), &st) != 0)
+		return errno;
+	if (!S_ISREG(st.st_mode) || st.st_uid != 0
+		|| (st.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
+		return B_NOT_ALLOWED;
+	}
+
+	entry_ref ref;
+	status = get_ref_for_path(path.Path(), &ref);
+	if (status != B_OK)
+		return status;
+
+	// DriveSetup is B_SINGLE_LAUNCH. R5's registrar keys a single launch on
+	// the launching uid (TRoster::HandleAddApplication() looks it up with
+	// InfoFor(&ref, appUid)), so the person's own DriveSetup, which is still
+	// running while it waits for this reply, does not block a uid 0 launch.
+	// B_ALREADY_RUNNING therefore means a uid 0 DriveSetup already runs;
+	// it only counts as success when that is checked here, team by team.
+	status = be_roster->Launch(&ref);
+	if (status != B_ALREADY_RUNNING)
+		return status;
+
+	BList teams;
+	be_roster->GetAppList(kDriveSetupSignature, &teams);
+	for (int32 i = 0; i < teams.CountItems(); i++) {
+		team_id team = (team_id)(addr_t)teams.ItemAt(i);
+		team_info info;
+		if (get_team_info(team, &info) == B_OK && info.uid == 0) {
+			be_roster->ActivateApp(team);
+			return B_OK;
+		}
+	}
+	return B_ALREADY_RUNNING;
 }
 
 
@@ -831,6 +895,30 @@ private:
 				status = number >= 0 && number <= 0xffff
 					? efi_set_boot_next((uint16)number) : B_BAD_VALUE;
 			}
+			reply->AddInt32("status", status);
+			return;
+		}
+
+		if (request->what == kMsgSudoStartDriveSetup) {
+			// Installer audit C1 (8 Dec 2026): the kernel lets only root
+			// change disks and partitions. A person's DriveSetup asks the
+			// administrator prompt first; with that Yes (or as uid 0) it
+			// may have DriveSetup started again as root. Only this one
+			// program, from the system's own apps folder, so the Yes cannot
+			// start anything else as root.
+			if (!r5_admin_sender_elevated(sender)) {
+				syslog(LOG_AUTH | LOG_WARNING,
+					"sudo_server: DriveSetup as root refused for uid %d",
+					(int)sender.uid);
+				reply->AddInt32("status", B_NOT_ALLOWED);
+				reply->AddString("error",
+					"An administrator has to allow this first.");
+				return;
+			}
+			status_t status = start_drivesetup_as_root();
+			syslog(LOG_AUTH | LOG_INFO,
+				"sudo_server: DriveSetup as root for uid %d: %s",
+				(int)sender.uid, strerror(status));
 			reply->AddInt32("status", status);
 			return;
 		}
