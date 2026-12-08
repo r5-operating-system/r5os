@@ -182,7 +182,7 @@ All screens draw with `BControlLook` and `ui_color()`, so the R5, Classic and da
 | 2 Disk | "Onto:" pop-up menu | Cards per disk with a fill bar; a note that names what will be erased and that nothing changes before Install. In "myself": cards per partition and Change partitions… |
 | 3 Account | (none: Sign in's first start) | Name, login name, password, repeat; strength bar; "This account is the administrator" |
 | 4 Overview | Begin | Every choice with Change; the backup tick; Install (accent) gray until ticked; Cancel the default button. Install opens the erase alert |
-| Installing | Progress bar under the menus | The same panel: the five steps (Prepare the disk, Copy, Create your account, Bring along your settings, Add R5 to the start list), the bar, time left, "keep the power cable in"; Stop asks first |
+| Installing | Progress bar under the menus | The same panel: the six steps (Prepare the disk, Copy, Set up recovery, Create your account, Bring along your settings, Add R5 to the start list; the line above the bar names the step, such as "Copying files" and "Setting up recovery", owner 8 Dec 2026), the bar, time left, "keep the power cable in"; Stop asks first |
 | Failed | A `BAlert` with the error | What happened, whether files are safe, Try again, Save the log to the USB stick, Restart |
 | Done | Status text + Quit/Restart | "R5 is installed", "Your computer restarts in 10 seconds." counting down each second, restart at 0, Restart now restarts at once; without a start-menu entry (or when `BootNext` failed) one more line: "If R5 doesn't start, choose the disk in your computer's start menu." Nothing waits for the stick to be taken out (owner, 8 Dec 2026) |
 | Tools menu | BootManager, boot sector, EFI loader | Gone from the window. The EFI loader is written by itself; BIOS still runs `makebootable` |
@@ -395,3 +395,42 @@ Open, for the owner before the build brief:
 2. The smallest disk: R5 needs at least 20 GB today; with recovery, at least 20 GB + 14 GB + the EFI partition. The installer's size checks and texts change with it.
 3. Decided (owner, 8 Dec 2026): recovery holds the last build that started fine, replaced only by the update service (row "Locked down" above). "Restore R5 Operating System" (screen title, owner, 8 Dec 2026) shows a choice (owner, 8 Dec 2026): "Last known good configuration", the version recovery holds (chosen, no internet), and, when online and newer, "Recover with the latest version" from the package server (screen `r4`; texts by the owner, 8 Dec 2026). The line under each card is only the version, as About R5 writes it: "R5 Operating System 2026.2 Build 10101".
 4. The texts: the menu line, the installer's description of the layout, and the recovery screens.
+
+### How recovery works (technical design, 8 Dec 2026)
+
+Design only. Lines marked *exists* name code that is in the tree today; everything else is new work. Nothing here has been built or tested.
+
+**1. The partition (installer).**
+- `_PrepareWholeDisk()` (`distro/rest/src/apps/installer/WorkerThread.cpp`, *exists*) makes GPT, the EFI partition (FAT32) and one BFS partition. It gets one more step: a BFS partition of 14 GB at the end of the disk, named "R5 Recovery", with the R5 data in the BFS partition before it. "Choose a partition myself" asks for a second partition of at least 14 GB, or for 14 GB of free space next to the chosen one.
+- The partition gets its own GPT type GUID (an R5 GUID, new, in the same table as the boot counter's EFI variable GUID), so DriveSetup, the installer and mount_server can tell it from an ordinary BFS volume by type, not by name.
+- After "Copying files" the installer copies the same system packages and the same loader to it: the step "Setting up recovery" above the blue bar (screen `n5r`). The bar covers both copies. It does not copy the person's home, accounts or settings. It writes `system/settings/r5-recovery` there, a marker like `r5-live-medium` (`distro/image/r5_late_live_medium`, *exists*), which the recovery system reads to know what it is.
+
+**2. Starting it (boot loader).**
+- The loader's Advanced options get "R5 Operating System, recovery…" next to "previous state…" (`distro/kernel/src/system/boot/loader/menu.cpp`, the previous-state item at :948 and :1733, *exists*). It boots the volume with the recovery type GUID on the same disk.
+- Order when R5 does not start (boot counter of `docs/design/X1-TEST-UPDATER.md`, an EFI variable under the R5 GUID): first failed start, the next start uses the previous state; second failed start, the loader starts recovery by itself and says why on the first screen. A confirmed start clears the counter.
+- Recovery boots with the packagefs of its own volume, so a broken package on the main volume cannot reach it.
+
+**3. Kept unchanged ("locked down").**
+- Recovery runs read-only: the boot volume is mounted read-only and the places that must be written (`/var`, `/tmp`, the settings that the session writes) live in memory. That is the same need as the live medium ("Try R5", `r5_is_live_medium()` in `distro/admin/R5Admin.cpp:1197`, *exists*); whether the live medium already has a full in-memory write layer must be checked before the build brief. If it does not, this is new kernel or VFS work, the largest piece of this design.
+- The normal R5 does not mount the recovery partition: mount_server skips the recovery type GUID (new rule), and DriveSetup shows it gray with a lock. Only the update service may mount it, read-write, for the refresh in point 5, and unmounts it afterwards.
+- No network services: in recovery net_server starts no SSH, FTP or telnet (launch condition on the `r5-recovery` marker, the same pattern as the `r5-live-medium` condition in `distro/rest/data/launch/user`, *exists*). Wi-Fi fetches only, and every download is checked against the R5 signature (point 5).
+
+**4. Signing in (administrator first).**
+- The recovery app mounts the main BFS volume read-only and reads its account and password files. The password is checked with the Argon2id `crypt()` back end of libr5security (`distro/security/R5Security.h`, `PasswordHash.cpp`, *exists*). Only an account that is an administrator on the main R5 opens the actions. Nothing is written to the main volume by signing in.
+- "Erase everything and install R5 again…" needs no password; the red confirmation guards it.
+- Terminal and DriveSetup in the pill run as root, so they stay gray until an administrator has signed in.
+
+**5. Keeping it current (update service).**
+- After a start that the boot counter confirmed, and only then, the update service (uid 0) copies that build to recovery: mount the recovery partition read-write, install the same system packages offline into it (the same "offline install to another volume" as in `docs/design/X1-TEST-UPDATER.md`, through package_daemon on that volume), check every package's sha256 against the signed list, write the loader, unmount. If any step fails, the old recovery build stays: the new packages go into a new state first and become active only when all are there (the package_daemon transaction, *exists*, `CommitTransactionHandler.cpp`).
+- Nothing else writes there: no other program, not an administrator from Terminal in the normal R5 (mount_server does not mount it), not the recovery system itself (read-only).
+
+**6. The actions.**
+- *Roll back updates* (`r3`): lists the main volume's earlier states (`administrative/state_<date>`, *exists*; three kept, section 16 of `X1-TEST-UPDATER.md`). The choice is written to the EFI variable that the loader reads as "start this state next", then Restart. The same as "previous state…" in the loader, without the menu.
+- *Restore R5 Operating System* (`r4`): installs offline, onto the main volume, either the packages that recovery holds ("Last known good configuration") or the newest signed build from the package server ("Recover with the latest version"). Only `system/` is replaced; `home/` and the settings stay ("Replaced: System files", "Kept: Your files and settings").
+- *Copy files* (`r5`): mounts the main volume read-only and copies the signed-in administrator's choice to a USB drive or external disk (a Tracker-style copy, no new copy engine).
+- *Erase everything and install R5 again* (`r6`): re-initializes the main BFS partition (the installer's own initialize code), installs the recovery build onto it offline, and starts the first-start setup there. The recovery partition and the EFI partition stay.
+
+**7. What runs in recovery.**
+- One full-screen recovery app, started like FirstBootPrompt (`distro/rest/data/launch/user`, *exists*), on the dark desk with the yellow tab (screens `r0` to `r6`). No Tracker desktop, no Deskbar menu: the Deskbar runs in the compact pill with only Terminal, DriveSetup and Restart.
+
+Open technical questions for the build brief: the in-memory write layer (point 3), the GPT type GUID and the mount_server rule, and whether package_daemon can install offline into a volume that is not the boot volume as it stands or needs a new call.

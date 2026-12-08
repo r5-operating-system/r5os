@@ -22,6 +22,7 @@ One picture of every screen to build, 1190 by 720, made from `installer.html` (M
 | `n4` | Check and install |
 | `n4a` | The erase alert |
 | `n5` | Installing R5 Operating System (the pebble pulses; the picture shows it at full strength) |
+| `n5r` | Installing, the recovery step: "Setting up recovery" above the bar (owner, 8 Dec 2026) |
 | `n5e` | R5 couldn't be installed |
 | `n6` | R5 Operating System is installed |
 | `n7` | Boot menu |

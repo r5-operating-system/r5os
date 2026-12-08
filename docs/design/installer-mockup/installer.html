@@ -221,6 +221,7 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
   <button type="button" data-s="n4">4 Check</button>
   <button type="button" data-s="n4a">Erase alert</button>
   <button type="button" data-s="n5">Installing</button>
+  <button type="button" data-s="n5r">Installing: recovery</button>
   <button type="button" data-s="n5e">Failed</button>
   <button type="button" data-s="n6">Done</button>
   <button type="button" data-s="n1m">Pebble menu</button>
@@ -407,8 +408,15 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
     <!-- 5 Installing: the pebble pulses as the splash does, the bar at the bottom -->
     <div class="body screen" id="b-n5">
       <div style="flex:1;display:flex;align-items:center;justify-content:center"><span class="pulse"><img src="r5-symbol.svg" alt="" width="132" height="132"></span></div>
-      <div><div class="prog"><div style="width:58%"></div></div>
+      <div><div style="font-weight:700;margin-bottom:6px">Copying files</div><div class="prog"><div style="width:58%"></div></div>
         <div class="legendrow" style="margin-top:6px"><span>2.1 GB of 3.6 GB copied</span><span>About 3 minutes left</span></div></div>
+    </div>
+
+    <!-- 5 Installing, the recovery step (owner, 8 Dec 2026) -->
+    <div class="body screen" id="b-n5r">
+      <div style="flex:1;display:flex;align-items:center;justify-content:center"><span class="pulse"><img src="r5-symbol.svg" alt="" width="132" height="132"></span></div>
+      <div><div style="font-weight:700;margin-bottom:6px">Setting up recovery</div><div class="prog"><div style="width:86%"></div></div>
+        <div class="legendrow" style="margin-top:6px"><span>2.9 GB of 3.6 GB copied</span><span>About 1 minute left</span></div></div>
     </div>
 
     <!-- Failed -->
@@ -571,6 +579,7 @@ const S={
  n4:{b:"n4",h:"Check and install",p:"Install R5 Operating System",st:3,f:["Back","Cancel*","Install"],n:"<b>Check and install (T5, T10, T13).</b> All choices, each with Change. The backup tick turns Install on. Cancel is the default button."},
  n4a:{b:"n4",alert:1,h:"Check and install",p:"Install R5 Operating System",st:3,f:["Back","Cancel","Install"],n:"<b>Erase alert (T9, T13).</b> A consent as Windows does: the red \"Erase and install\" works only when \"I understand…\" is ticked. Cancel is the default button."},
  n5:{b:"n5",h:"Installing R5 Operating System",p:"Install R5 Operating System",st:4,f:["","","Stop~"],n:"<b>Installing (T7, T15, 7 Dec).</b> The wave pebble in the middle pulses as the start splash does: 100 % to 55 % and back every 1.6 s, no scaling (CompositorAnimations.cpp). In Safe mode it stands still. The bar and the time left at the bottom. Stop asks first."},
+ n5r:{b:"n5r",h:"Installing R5 Operating System",p:"Install R5 Operating System",st:4,f:["","","Stop~"],n:"<b>Installing, recovery step (owner, 8 Dec 2026).</b> After the files are copied to the R5 partition, the installer copies the same build to the recovery partition (INSTALLER.md section 16). The line above the bar names the step: Copying files, then Setting up recovery. One bar for the whole install."},
  n5e:{b:"n5e",h:"R5 couldn't be installed",p:"Install R5 Operating System",st:4,f:["Save log","Restart","Try again"],n:"<b>Failed (answer 16, T12).</b> Calm and honest: what happened, what it means for the disk and the stick, what to do; the technical line small below."},
  n6:{b:"n6",h:"R5 Operating System is installed",p:"Install R5 Operating System",st:5,f:["","","Restart now"],n:"<b>Done (T7, T11, answer 27).</b> Until BootNext exists (step 3) it waits for the stick to be taken out, then restarts at once. The 10-second countdown comes with step 3."},
  n7:{boot:1,n:"<b>Boot menu (answer 22, B1-B5).</b> Advanced options… holds: previous state…, Safe mode, Safe mode options…, Debug options…, Back. With Windows on the disk: shown for 5 seconds. With only R5: not shown; hold Space or Esc, and then it has no Windows line and no countdown. Dark text, works without a graphics driver."},
