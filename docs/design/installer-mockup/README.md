@@ -36,4 +36,19 @@ The screen of the installation media with Try R5 and Install R5 (FirstBootPrompt
 | `w1l` | The language list of the pill, open |
 | `w1m` | The pebble menu of the pill on the welcome screen, open |
 
-`haiku-icons/` holds Haiku's own icons (MIT), converted from HVIF to SVG for this mockup only: `drive.svg` is `kDriveIcon` of the disk drivers (`haiku/src/add-ons/kernel/drivers/disk/scsi/scsi_disk/scsi_disk.cpp`), `installer.svg` the Installer's application icon (`haiku/src/apps/installer/Installer.rdef`).
+### Recovery
+
+The recovery partition's screens (owner, 8 Dec 2026; `docs/design/INSTALLER.md`, section 16), made the same way. A dark desk and the amber label make recovery unmistakable; the pill holds only Terminal, DriveSetup and Restart.
+
+| Screen | What |
+|---|---|
+| `r0` | Advanced options of the boot menu, with "R5 Operating System, recovery…" |
+| `r1` | Sign in as an administrator (Terminal and DriveSetup gray) |
+| `r1a` | The same, when the boot counter started recovery by itself |
+| `r2` | What do you want to do? (earlier state, install again, copy files) |
+| `r3` | Choose an earlier state |
+| `r4` | Install R5 again (the build recovery holds) |
+| `r5` | Copy your files to a USB disk |
+| `r6` | Forgot the password: the erase alert |
+
+`haiku-icons/` holds Haiku's own icons (MIT), converted from HVIF to SVG for this mockup only: `drive.svg` is `kDriveIcon` of the disk drivers (`haiku/src/add-ons/kernel/drivers/disk/scsi/scsi_disk/scsi_disk.cpp`), `installer.svg` the Installer's application icon (`haiku/src/apps/installer/Installer.rdef`), `clock.svg` the Clock's (`haiku/src/apps/clock/Clock.rdef`), `software-updater.svg` SoftwareUpdater's (`haiku/src/apps/softwareupdater/SoftwareUpdater.rdef`), `home.svg` Tracker's home folder (`R_HomeDirIcon`, `haiku/src/kits/tracker/TrackerIcons.rdef`), `locked.svg` R5's `R5_ICON_LOCKED` (Haiku's `Action_Logout`, `distro/icons/lock_icons.inc`).
