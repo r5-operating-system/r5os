@@ -7,5 +7,5 @@ Application r5-wsi-test :
 
 ObjectC++Flags r5-wsi-test.cpp :
 	-DVK_USE_PLATFORM_VIEW_RFIVE
-	-I/home/nickr/r5os/mesa-build/vulkan-headers-r5/install/include
+	-I$(HOME)/r5os/mesa-build/vulkan-headers-r5/install/include
 	;
