@@ -17,6 +17,9 @@ pleasure to use, with plenty of personality of its own.
 
 ## At a glance
 
+- **Try it, then install it.** Start R5 from a USB stick and choose Try
+  R5 or Install R5. The installer can use a whole disk or the free space
+  next to Windows, and sets up your account while it copies.
 - **Your graphics chip finally has a job.** A sleek new R5 window frame,
   soft shadows, frosted glass and smooth animations, with every window
   drawn on the GPU (thanks, Skia). Pick Quiet, Balanced or Glassy. Dark
@@ -26,10 +29,19 @@ pleasure to use, with plenty of personality of its own.
 - **Speaks Vulkan and OpenGL, no Linux required.** RADV for Vulkan,
   OpenGL on top. Yes, really. Games and programs built with SDL can
   draw with Vulkan too.
-- **Multi-monitor.** Plug a monitor into HDMI and drag your
-  windows across. Put it left, right, above or below, pick which screen
-  gets the Deskbar, and screenshot one screen or all of them. On Selected
-  Hardware today.
+- **Multi-monitor.** Plug a monitor into HDMI and drag your windows
+  across. Put it left, right, above or below, give every screen its own
+  wallpaper, pick which screen gets the Deskbar, and screenshot one
+  screen or all of them.
+- **Writan, our own word processor.** Letters, reports and school work,
+  saved as Word or OpenDocument. Track changes, comments, spelling as
+  you type, equations, and pictures the text flows around.
+- **A whole new Tracker.** Icons that line up on a grid, a preview of
+  the first page of documents and PDFs, and Space for a quick look at
+  any file. Folders show their size, and you can rename a batch of files
+  at once.
+- **Archives open like a folder.** Zip, tar, 7z, rar and cab. Take out
+  the one file you need without unpacking the rest.
 - **Settings that don't send you on a treasure hunt.** Display, Theme,
   Appearance, Power, Wi-Fi, Network, Bluetooth, Printers, Notifications,
   Game controllers, About R5 and more, all in one window. Change it, see it,
@@ -37,16 +49,17 @@ pleasure to use, with plenty of personality of its own.
 - **Your account, your stuff.** User accounts, a sign-in screen, screen
   locking and separate home folders. There's also a guest account, a
   Shared folder and fast user switching.
-- **Administrator rights.** Before an app changes system settings, R5
-  asks for permission, just like Windows and macOS do. Terminal has
+- **You're in charge, not root.** Before an app changes system settings,
+  R5 asks for permission, just like Windows and macOS do. Terminal has
   `sudo`. Forget the administrator password and you can reset it in
   Safe mode.
-- **Aomi.** Our own web browser, built on Servo. Still experimental.
+- **Aomi.** Our own web browser, built on Servo. Experimental.
 - **Printers.** See your printers, their status and ink, and your print
   jobs in Settings. Every account has its own default printer. Print
   without a driver, or save as PDF.
-- **exFAT and SD cards.** Write to exFAT cards and USB sticks. Realtek
-  SD card readers work.
+- **USB sticks, exFAT and SD cards.** A USB stick belongs to whoever
+  plugged it in, so you can save, rename and delete on it. R5 writes to
+  exFAT, and Realtek SD card readers work.
 - **Wi-Fi 6 and WPA3.** On selected cards, plus IPv6, network discovery
   and shared folders with Windows.
 - **Print it. Play it.** AirPrint and IPP printing, and play your music
@@ -62,8 +75,9 @@ pleasure to use, with plenty of personality of its own.
   start, and fast cores doing the fast work. And we're not done tuning.
 - **Your Haiku apps? Still here.** Same APIs, same apps, no drama.
 
-Tried and tested On Selected Hardware. Other computers get the same
-desktop drawn in software. VirtualBox and QEMU are welcome too.
+GPU drawing and multi-monitor run On Selected Hardware. Other computers
+get the same desktop drawn in software. VirtualBox and QEMU are welcome
+too.
 
 ## A desktop with personality
 
@@ -77,6 +91,33 @@ dark, and your own accent colour. The Deskbar can float, or stay
 Classic. And every setting lives in
 one tidy window. Change something, see it straight away, and change your
 mind whenever you like.
+
+## Try it first
+
+**Have a look around before you commit.**
+
+Start R5 from a USB stick and it opens with a welcome screen. Try R5
+lets you look around without changing anything on your computer.
+Install R5 puts it on a disk: a whole disk, or the free space next to
+Windows. The installer tells you what's already on each disk, sets up
+your account while it copies, and makes R5 the system your computer
+starts. Windows is still there: press Space or Esc while R5 starts and
+pick it from the menu.
+
+## Get your work done
+
+**Letters, reports and all your files.**
+
+Writan is our own word processor. Write a letter or a long report with
+styles, tables, pictures, footnotes and a table of contents, and save it
+as a Word or OpenDocument file. Working on a text with someone else?
+Track changes and comments come along in the file. Writan checks your
+spelling in English, Dutch and French, and it can write equations too.
+
+Tracker, the file manager, got its biggest update in a long time. Your
+icons line up on a grid, documents show a preview of their first page,
+and Space opens a quick look at any file. Archives open like a folder,
+and Compress makes zip, 7z and tar files.
 
 ## Make yourself at home
 
@@ -95,7 +136,7 @@ Start in Safe mode and set a new one.
 
 **Our own web browser.**
 
-Aomi is a small web browser built on Servo. It's still experimental, so
+Aomi is a small web browser built on Servo. It's experimental, so
 WebPositive stays the default for now.
 
 ## Everything a little more connected
@@ -124,9 +165,9 @@ your keyboard is saying.
 Native Vulkan, OpenGL on top, and a desktop and windows that are finally
 drawn on the GPU. No Linux kernel required. A second screen over HDMI
 works too. Something not right? Safe mode in the boot menu always
-brings back the classic drawing. For now
-the GPU path is tested on specific hardware; other hardware gets the
-same look in software, just with your processor working a bit harder.
+brings back the classic drawing. GPU drawing runs On Selected Hardware
+for now. Other computers get the same look in software, with the
+processor doing a bit more of the work.
 
 ## Under the hood
 
@@ -142,9 +183,10 @@ never notice any of it. That's rather the point.
 
 **At home on real hardware. Happy to visit a virtual machine.**
 
-Want a spin without giving up a whole computer? R5 comes with VirtualBox
-Guest Additions. AMD64 is home for now. ARM64 and RISC-V are on the
-horizon.
+Want a spin without giving up a whole computer? Start R5 from a USB
+stick and choose Try R5, or run it in a virtual machine: R5 comes with
+VirtualBox Guest Additions. AMD64 is home for now. ARM64 and RISC-V are
+on the horizon.
 
 ## What's coming next?
 
@@ -178,15 +220,15 @@ glimpse of where we're heading.
 R5 is under active development. There's no public release just yet, but
 development is moving forward.
 
--   **Current build:** 10086
+-   **Current build:** 10098
 -   **Version:** 2026.1-dev
 -   **Primary architecture:** AMD64
 -   **Minimum processor:** a 64-bit AMD or Intel CPU with x86-64-v2
     (Intel Nehalem, AMD Bulldozer or newer)
 
 Some features are still evolving, and hardware support varies. GPU
-drawing is so far only tested On Selected Hardware. Vulkan and OpenGL support are also under active
-development.
+drawing runs On Selected Hardware so far, and Vulkan and OpenGL are
+still being worked on.
 
 ## A note about R5 and Haiku
 
@@ -278,7 +320,7 @@ R5 Operating System is **multi-license**:
 
 - Files that come from Haiku keep their original license and copyright, mostly MIT.
 - New files that R5 owns are MIT, so other Haiku-based systems can use them (since 12 Nov 2026). The R5 artwork and brand files stay GPL-3.0-or-later.
-- Libraries and public headers that applications link or include are MIT, so any program can use them: the R5 libraries (`libr5icons`, `libr5ui`, `libr5admin`, `libr5wifi`, `libr5bt` and `libr5game`, listed in [`docs/LIBR5.md`](docs/LIBR5.md)), the R5 GPU interface header and the R5 DRM library.
+- Libraries and public headers that applications link or include are MIT, so any program can use them: the R5 libraries (`libr5icons`, `libr5ui`, `libr5admin`, `libr5wifi`, `libr5bt`, `libr5game`, `libr5power`, `libr5doc`, `libr5spell`, `libr5security`, `libr5archive` and `libr5storage`, listed in [`docs/LIBR5.md`](docs/LIBR5.md)), the R5 GPU interface header and the R5 DRM library.
 - Third-party components keep their own licenses. They are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). Examples are the VirtualBox Guest Additions (GPL-3.0-only), the AMD firmware, Mesa and Skia (BSD-3-Clause).
 
 The full policy is in [`docs/LICENSING.md`](docs/LICENSING.md). About R5 shows the licenses and credits on the system itself.
