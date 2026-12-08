@@ -10,11 +10,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-12-08 - Installer: the progress line names the step
+## 2026-12-08 - Installer: every step names itself
 
 - **Problem:** while it copied, the installer showed "x MB of y MB copied" under the bar. The owner wants the step named instead, so that it lines up with the steps after it.
-- **What changed:** `InstallWindow::_ShowProgress()` shows "Installing operating system" on the left. The bar still follows the bytes copied, and "About n minutes left" on the right is unchanged.
-- **Limits:** not built or run yet. The later steps still say "Writing bootsector." and "Finishing installation." (`WorkerThread.cpp`); they are not changed here.
+- **What changed:** `InstallWindow::_ShowProgress()` shows "Installing operating system" on the left. The bar still follows the bytes copied, and "About n minutes left" on the right is unchanged. The other steps in `WorkerThread.cpp` follow the same style (owner, 8 Dec 2026): "Preparing the disk." is now "Preparing disk", "Writing bootsector." is now "Installing bootloader", and "Finishing installation." loses its period. "Setting up recovery" comes with the recovery partition, which is still a design.
+- **Limits:** not built or run yet. The new texts need translations; until then other languages show the English text.
 
 ## 2026-12-08 - CPU frequency: the PCCT is read through ACPICA (#5004)
 
