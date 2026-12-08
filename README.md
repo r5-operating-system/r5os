@@ -39,7 +39,7 @@ it straight away. Don't like it? Revert.
 
 ## A computer for the whole house
 
-Everyone signs in to their own account with their own files. Switch
+Everyone signs in securely to their own account, with their own files. Switch
 people without closing anything, and give visitors the Guest account:
 whatever they do is gone when they log out.
 
