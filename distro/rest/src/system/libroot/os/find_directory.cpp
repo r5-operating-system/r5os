@@ -205,12 +205,20 @@ static const char *kUserDirectories[] = {
 // SPDX-License-Identifier: MIT
 /*!	Issue #5049: a folder in a person's home from which a program loads code
 	(add-ons, translators, media nodes, libraries, programs, boot scripts,
-	Deskbar menu entries). A uid 0 program never gets one, and the kernel
-	never does (it loaded modules and drivers from the home's add-ons): the
-	home belongs to a person, and code put there would run as root. Settings,
+	Deskbar menu entries). A uid 0 program gets the same folder in root's own
+	home instead, and the kernel gets none (it loaded modules and drivers from
+	the home's add-ons): the home belongs to a person, and code put there
+	would run as root. Settings,
 	data, fonts and packages are not in this list (docs/MULTIUSER.md, "Root
 	and the homes").
 */
+#ifndef _KERNEL_MODE
+static const char* const kRootHomeDirectory = "/boot/system/var/root";
+	// Root's home: LaunchDaemon's user_main() and AccountAdmin's
+	// ensure_system_root() make it, mode 0700.
+#endif
+
+
 static bool
 is_user_code_directory(directory_which which)
 {
@@ -344,11 +352,15 @@ __find_directory(directory_which which, dev_t device, bool createIt,
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #ifdef _KERNEL_MODE
+	// The kernel's callers (module.cpp, legacy_drivers.cpp) skip a folder
+	// they cannot find.
 	if (is_user_code_directory(which))
 		return B_ENTRY_NOT_FOUND;
 #else
-	if (geteuid() == 0 && is_user_code_directory(which))
-		return B_ENTRY_NOT_FOUND;
+	// A uid 0 program gets the same folder in root's own home, which only
+	// root can write. find_directory() keeps succeeding: callers such as
+	// DiskSystemAddOnManager treat an error as fatal (installer, w24).
+	const bool rootCode = geteuid() == 0 && is_user_code_directory(which);
 #endif
 // SPDX-SnippetEnd
 	if (_pathLength <= 0)
@@ -548,6 +560,24 @@ __find_directory(directory_which which, dev_t device, bool createIt,
 
 	// resolve "$h" placeholder to the user's home directory
 	if (!strncmp(templatePath, "$h", 2)) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#ifndef _KERNEL_MODE
+		if (rootCode) {
+			// Also for another volume: its /home is not root's.
+			size_t length = strlcpy(buffer, kRootHomeDirectory, pathLength);
+			if (length >= pathLength)
+				return E2BIG;
+			pathBuffer.SetTo(buffer, pathLength, length);
+			if (createIt) {
+				// create_path() would make a missing root home 0755.
+				mkdir("/boot/system/var", 0755);
+				mkdir(kRootHomeDirectory, 0700);
+			}
+		} else
+#endif
+// SPDX-SnippetEnd
 		if (bootDevice > -1 && device != bootDevice) {
 			pathBuffer.Append("/home");
 		} else {
