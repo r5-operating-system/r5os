@@ -118,8 +118,7 @@ of that is in the current build yet.
 ## Status
 
 R5 is in development and there's no public release yet. The current
-version is 2026.1-dev, build 10098. AMD64 comes first. ARM64 and RISC-V
-come later.
+version is 2026.1-dev, build 10098, for 64-bit AMD and Intel PCs.
 
 ## R5 and Haiku
 
