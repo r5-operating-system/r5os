@@ -10,6 +10,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-08 - Boot: the UEFI start screen uses the largest text mode (#5032)
+
+- **Problem:** `update_screen_size()` in the UEFI loader (`distro/kernel/src/system/boot/platform/efi/console.cpp`) was meant to pick the text mode with the most characters, but never updated `area`. Every mode that answered passed the test, so the loader took the last working text mode, not the largest. On firmware that lists its text modes in another order the boot menu could get a smaller text mode, and the firmware could switch the graphics mode to match. It also called `SetMode` even when that mode was already active.
+- **What changed:** the loop now keeps `area = width * height` for the mode it picks, and `SetMode` is only called when the chosen mode differs from `ConOut->Mode->Mode`, the same rule #5018 uses for the graphics mode in `video.cpp`. Both are SPDX snippets (MIT) in the Haiku file.
+- **Upstream:** the bug comes from Haiku and is still in Haiku's `console.cpp`.
+- **Not changed:** `platform_switch_to_text_mode()` still resets the console and calls `SetMode` unconditionally; the graphics mode code from #5018 and the BIOS loader are untouched.
+- **Limits:** firmware that lists its text modes from large to small has not been tested. Not built and not booted here; the lead builds and runs OVMF and SeaBIOS in QEMU.
+
 ## 2026-12-08 - Installer: the disk list names every system on a disk
 
 - **Problem:** the disk card and the overview row said "Windows", "Files" or "Empty": a disk with Ubuntu or Fedora said "Files", and a Windows that was not mounted and had no reserved partition was not seen. "Install next to Windows" showed only for Windows. `SystemCheck` (the checks for installing next to another system) already found every system with its B8 name, but only `installer-check` used it. The start folders under `EFI` were read twice, by `SystemCheck::_CheckEsp()` and by `install_esp_has_other_system()` in `DiskList.cpp`, with different rules: the disk list counted a computer maker's tools folder (HP, Dell) and R5's or Haiku's own folder as another system.
