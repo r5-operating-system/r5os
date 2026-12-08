@@ -12,7 +12,8 @@
 	address to give the device: "this memory, for this device". Without an
 	IOMMU, or with the IOMMU in pass-through for that device, the answer is
 	the physical address, exactly what get_memory_map() returns. With
-	translation on for the device, it is an address the IOMMU translates.
+	translation on for the device (request_translation(), opt-in by driver
+	name), it is an address the IOMMU translates.
 	When the transfer is done, the driver gives the address back.
 
 	The calls are the same on every architecture and for every IOMMU vendor.
@@ -95,6 +96,24 @@ typedef struct dma_module_info {
 					size_t size, uint32 flags, generic_addr_t* _deviceAddress);
 	status_t	(*unmap_physical)(dma_device device,
 					generic_addr_t deviceAddress, size_t size);
+
+	// Added in round 2 (translation).
+
+	// The caller promises that from now on every address this device gets
+	// comes from map_buffer() or map_physical(), and is given back. Only
+	// then may the IOMMU translate the device: if the kernel settings name
+	// \a driverName on their "iommu_translate" line, the device moves from
+	// pass-through to its own I/O page table. Call it before the first map
+	// call. B_OK: the device is translated, or nothing asks for it and it
+	// stays as it was (get_device_info() says which). An error: the
+	// settings ask for translation and it could not be set up; the device
+	// stays in pass-through and keeps working.
+	// A translated device gets device addresses that keep the offset into
+	// the page and are aligned to the size rounded up to a power of two
+	// pages, below 2 GiB. The map and unmap calls then take a mutex and
+	// wait for the IOMMU: not with interrupts disabled.
+	status_t	(*request_translation)(dma_device device,
+					const char* driverName);
 } dma_module_info;
 
 
