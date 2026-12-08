@@ -8,8 +8,8 @@
  * Authentication and authorization always go over sudo_server's libr5admin
  * port (get_port_message_info_etc()), where the kernel names sender.uid,
  * sender.gid, and sender.team. After authorization, sudo_server returns a
- * single-use 128-bit token; the client connects to kSudoSocketPath and sends
- * that token with SCM_RIGHTS carrying stdin/stdout/stderr.
+ * single-use 128-bit token; the client connects to the reply's "socket" path
+ * and sends that token with SCM_RIGHTS carrying stdin/stdout/stderr.
  */
 #ifndef _R5_SUDO_PROTOCOL_H
 #define _R5_SUDO_PROTOCOL_H
@@ -20,8 +20,13 @@
 
 static const char* const kSudoServerSignature
 	= "application/x-vnd.R5OS-sudo_server";
-static const char* const kSudoSocketDir = "/boot/system/var/run";
 static const char* const kSudoSocketPath = "/boot/system/var/run/r5-sudo.sock";
+static const char* const kSudoSocketName = "r5-sudo.sock";
+// Used when B_SYSTEM_VAR_DIRECTORY cannot hold a socket, as on a DVD where
+// /boot is a write_overlay. The folder is on the root file system ("/"),
+// which is in memory. sudo_server sends the path it uses in the "socket"
+// field of the kMsgSudoRun reply; kSudoSocketPath is only the old default.
+static const char* const kSudoRuntimeSocketDir = "/run";
 static const size_t kSudoTokenSize = 16;
 
 // Check whether the caller is allowed to use sudo (member of group admin, not
