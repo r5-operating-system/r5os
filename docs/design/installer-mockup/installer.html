@@ -495,7 +495,7 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
     <!-- Recovery: copy files to a USB drive -->
     <div class="body screen" id="b-rfiles">
       <div class="small" style="font-weight:700;color:#334155">Copy to</div>
-      <div class="dcards">
+      <div class="dcards" style="grid-template-columns:1fr">
         <div class="card dcard sel">
           <img src="haiku-icons/usb-disk.svg" alt="" width="40" height="40">
           <div style="flex:1"><b>USB disk “Backup”</b><div class="s">1 TB · 590 GB free</div>
@@ -582,7 +582,7 @@ const S={
  r2:{b:"r2",rec:1,h:"What do you want to do?",p:"Recovery mode",st:-1,f:["","","Next"],n:"<b>Recovery home (owner, 8 Dec 2026: restore and files; card texts by the owner).</b> The welcome screen's cards, three in a row, real Haiku icons: Clock, SoftwareUpdater, the home folder. Terminal and DriveSetup are now in the pill."},
  r3:{b:"r3",rec:1,h:"Roll back updates",p:"Recovery mode",st:-1,f:["Back","","Roll back"],n:"<b>Earlier state.</b> One card per package state (Haiku's state folders), named by date and the update it came before. The same as \"previous state…\" in the boot menu, in words people use."},
  r4:{b:"r4",rec:1,h:"Restore R5 Operating System",p:"Recovery mode",st:-1,f:["Back","","Restore"],n:"<b>Install again (owner, 8 Dec 2026: show the choice).</b> The version recovery holds is chosen: it started on this computer and needs no internet. With internet and a newer version on the package server, a second card offers the newest one; without, only the first card shows. Recovery holds the last build that started without problems. Only the update service replaces it, after a confirmed start; R5 itself mounts recovery read-only or not at all."},
- r5:{b:"rfiles",rec:1,h:"Copy files",p:"Recovery mode",st:-1,f:["Back","","Copy"],n:"<b>Copy files.</b> Only to a USB disk. Per account, with its size. Nothing on the computer changes."},
+ r5:{b:"rfiles",rec:1,h:"Copy files",p:"Recovery mode",st:-1,f:["Back","","Copy"],n:"<b>Copy files.</b> Only to a USB stick or an external drive. One drive: its card uses the full width; two or more: two cards per row (owner, 8 Dec 2026). Per account, with its size. Nothing on the computer changes."},
  r6:{b:"r1",rec:1,lock:1,ralert:1,h:"Sign in as an administrator",p:"Recovery mode",st:-1,f:["","","Sign in"],n:"<b>Forgot your password (owner, 8 Dec 2026).</b> Erase everything works without a password, like erasing a Mac: the red button works only when the line is ticked, Cancel is the default. It reinstalls the build that recovery holds."},
  w1m:{b:"w1",wmenu:1,h:"Try or install R5",p:"R5 Operating System",st:-1,f:["","","Next"],n:"<b>Pebble menu on the welcome screen (W4).</b> Terminal and DriveSetup. No \"Try R5 without installing\": Try R5 is a card on this screen. In the installer the menu keeps its three items (answer 15)."}
 };
