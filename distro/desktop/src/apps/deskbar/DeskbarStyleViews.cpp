@@ -98,10 +98,20 @@ ContentHeight(const TBarView* view)
 	return total - edges.top - edges.bottom;
 }
 
+// The recovery pill has no pebble: its tray starts at the left edge
+// (docs/design/INSTALLER.md, section 16, mockup rpill).
+static bool RecoveryPill() { return InstallerMode() && InstallerRecovery(); }
+
 // the pill: padding 0 10 0 10, a 34 button, a gap of 6, separators with a
 // margin of 6
-static float CompactMenuWidth() { return Size(10) + Size(34) + Size(6); }
-static float CompactAppsLeft() { return CompactMenuWidth() + Size(13) + Size(6); }
+static float CompactMenuWidth()
+{
+	return RecoveryPill() ? 0 : Size(10) + Size(34) + Size(6);
+}
+static float CompactAppsLeft()
+{
+	return RecoveryPill() ? 0 : CompactMenuWidth() + Size(13) + Size(6);
+}
 static float CompactAppWidth() { return Size(6) + Size(34); }
 // the bar: padding 0 8, a 42 leaf, a gap of 6, a separator with a margin of 4
 static float BarMenuWidth() { return Size(8) + Size(42) + Size(6); }
@@ -372,6 +382,12 @@ TBarView::_PlaceModernMenu()
 {
 	float width;
 	float height;
+	if (Compact() && RecoveryPill()) {
+		// no pebble and no menu (mockup rpill)
+		if (fBarMenuBar != NULL && !fBarMenuBar->IsHidden(fBarMenuBar))
+			fBarMenuBar->Hide();
+		return;
+	}
 	if (Compact()) {
 		width = CompactMenuWidth();
 		height = ContentHeight(this);
@@ -432,8 +448,11 @@ TBarView::_PlaceModernTray()
 			fDragRegion->MoveTo(width - fDragRegion->Bounds().Width(), 0);
 		}
 	}
-	// the clock: in the first row (Vertical), centred (bar and pill)
+	// the clock: in the first row (Vertical), centred (bar and pill); the
+	// recovery pill has none (mockup rpill)
 	TTimeView* time = fReplicantTray->fTime;
+	if (Compact() && RecoveryPill() && !time->IsHidden(time))
+		time->Hide();
 	float rowHeight = Vertical() && !Compact() ? TrayRowHeight()
 		: fReplicantTray->Bounds().Height() + 1;
 	time->MoveTo(fReplicantTray->_ModernClockLeft(),
@@ -556,7 +575,8 @@ TBarView::_DrawModern(BRect)
 		float line = Size(30);
 		float top = floorf((height - line) / 2);
 		float x = CompactMenuWidth() + Size(6);
-		DrawSeparator(this, x, top, top + line - 1);
+		if (!RecoveryPill())
+			DrawSeparator(this, x, top, top + line - 1);
 		if (!fInlineScrollView->IsHidden()) {
 			x = fInlineScrollView->Frame().right + 1 + Size(6) + Size(6);
 			DrawSeparator(this, x, top, top + line - 1);
@@ -1084,7 +1104,12 @@ TReplicantTray::_ModernPreferredSize(float* _width, float* _height)
 	bool clock = !fTime->IsHidden(fTime);
 	float clockWidth = clock ? fTime->Frame().Width() + 1 : 0;
 
-	if (Compact() && InstallerMode()) {
+	if (Compact() && RecoveryPill()) {
+		// The recovery pill (mockup rpill): [items] separator [language,
+		// keyboard, icons] separator [Restart] padding 6
+		width = _InstallerItemFrame(2).right + 1 + Size(6);
+		height = ContentHeight(fBarView);
+	} else if (Compact() && InstallerMode()) {
 		// The installer's pill (mockup n1): [language, 7, keyboard, 7]
 		// [icons, gap 6] [4, the time, 6] gap 6 [power 30] padding 10
 		width = _ModernClockLeft() + clockWidth + Size(6);
@@ -1312,28 +1337,82 @@ TReplicantTray::_InstallerItemWidth(int32 which) const
 			InstallerLanguageLabel().String()));
 		return std::max(Size(30), Size(6) + text + Size(6));
 	}
+	if (which >= 2) {
+		// the recovery pill (mockup .rpill .ti): 9 on each side, 6 between
+		// the symbol and its text; power 16, terminal and drive 20
+		float text = ceilf(font.StringWidth(
+			RecoveryItemLabel(which).String()));
+		float side = which == 2 ? Size(16) : Size(20);
+		return Size(9) + side + Size(6) + text + Size(9);
+	}
 	float text = ceilf(font.StringWidth(InstallerKeymapLabel().String()));
 	return Size(6) + Size(20) + Size(5) + text + Size(6);
 }
 
 
 float
+TReplicantTray::_InstallerStart() const
+{
+	// the recovery pill: padding 6, Terminal, 2, DriveSetup, then a
+	// separator of 1 with 6 on each side (mockup .sepv)
+	if (!RecoveryPill())
+		return 0;
+	return Size(6) + _InstallerItemWidth(3) + Size(2) + _InstallerItemWidth(4)
+		+ Size(6) + 1 + Size(6);
+}
+
+
+float
+TReplicantTray::_InstallerSymbolsEnd() const
+{
+	// the right end of the language, keyboard and tray symbols
+	float right = _InstallerLeadWidth();
+	for (int32 i = 0; i < ReplicantCount(); i++) {
+		BView* view = NULL;
+		fShelf->ReplicantAt(i, &view);
+		if (view != NULL)
+			right += view->Frame().Width() + 1 + Size(7);
+	}
+	return right - Size(7);
+}
+
+
+float
 TReplicantTray::_InstallerLeadWidth() const
 {
-	return _InstallerItemWidth(0) + Size(7) + _InstallerItemWidth(1)
-		+ Size(7);
+	return _InstallerStart() + _InstallerItemWidth(0) + Size(7)
+		+ _InstallerItemWidth(1) + Size(7);
 }
 
 
 BRect
 TReplicantTray::_InstallerItemFrame(int32 which) const
 {
-	// 0 language, 1 keyboard, 2 power (where the chevron of the pill is)
-	if (which == 2)
+	// 0 language, 1 keyboard, 2 power (where the chevron of the pill is);
+	// in the recovery pill 2 is Restart after the symbols, 3 Terminal and
+	// 4 DriveSetup before them
+	if (which == 2 && !RecoveryPill())
 		return fBarView->ChevronFrame();
 	float height = Size(34);
 	float top = floorf((Bounds().Height() + 1 - height) / 2);
-	float left = which == 0 ? 0 : _InstallerItemWidth(0) + Size(7);
+	float left;
+	switch (which) {
+		case 0:
+			left = _InstallerStart();
+			break;
+		case 1:
+			left = _InstallerStart() + _InstallerItemWidth(0) + Size(7);
+			break;
+		case 2:
+			left = _InstallerSymbolsEnd() + Size(6) + 1 + Size(6);
+			break;
+		case 3:
+			left = Size(6);
+			break;
+		default:
+			left = Size(6) + _InstallerItemWidth(3) + Size(2);
+			break;
+	}
 	return BRect(left, top, left + _InstallerItemWidth(which) - 1,
 		top + height - 1);
 }
@@ -1375,6 +1454,12 @@ TReplicantTray::_DrawInstallerItems()
 	DrawString(InstallerKeymapLabel().String(),
 		BPoint(symbol.right + 1 + Size(5), baseline));
 
+	if (RecoveryPill()) {
+		_DrawRecoveryItems(baseline, text);
+		PopState();
+		return;
+	}
+
 	frame = _InstallerItemFrame(2);
 	side = Size(16);
 	float x = frame.left + floorf((frame.Width() + 1 - side) / 2);
@@ -1386,15 +1471,61 @@ TReplicantTray::_DrawInstallerItems()
 }
 
 
+void
+TReplicantTray::_DrawRecoveryItems(float baseline, rgb_color text)
+{
+	// The recovery pill (mockup rpill): Terminal and DriveSetup, gray
+	// until an administrator signed in, the two separators, and Restart.
+	static const r5_glyph kGlyphs[] = { R5_GLYPH_POWER, R5_GLYPH_TERMINAL,
+		R5_GLYPH_DRIVE };
+	for (int32 which = 2; which <= 4; which++) {
+		BRect frame = _InstallerItemFrame(which);
+		rgb_color color = which != 2 && !RecoverySignedIn()
+			? installer_gray(text) : text;
+		float side = which == 2 ? Size(16) : Size(20);
+		float top = frame.top + floorf((frame.Height() + 1 - side) / 2);
+		BRect symbol(frame.left + Size(9), top,
+			frame.left + Size(9) + side - 1, top + side - 1);
+		r5_glyph_draw(this, kGlyphs[which - 2], symbol, color);
+		SetHighColor(color);
+		SetTextMode(this);
+		DrawString(RecoveryItemLabel(which).String(),
+			BPoint(symbol.right + 1 + Size(6), baseline));
+	}
+
+	float line = Size(22);
+	float top = floorf((Bounds().Height() + 1 - line) / 2);
+	DrawSeparator(this, _InstallerStart() - Size(6) - 1, top,
+		top + line - 1);
+	DrawSeparator(this, _InstallerItemFrame(2).left - Size(6) - 1, top,
+		top + line - 1);
+}
+
+
 bool
 TReplicantTray::_InstallerMouseDown(BPoint where)
 {
-	for (int32 which = 0; which < 3; which++) {
+	int32 count = RecoveryPill() ? 5 : 3;
+	for (int32 which = 0; which < count; which++) {
 		BRect frame = _InstallerItemFrame(which);
 		if (!frame.Contains(where))
 			continue;
 		if (which == 0 && !InstallerLanguageAllowed())
 			return true;
+		if (RecoveryPill() && which >= 2) {
+			// Restart at once, as the mockup's labelled item; Terminal and
+			// DriveSetup only after the sign-in (InstallerItems.cpp checks
+			// again)
+			if (which == 2) {
+				BMessage restart(kRebootSystem);
+				restart.AddBool("confirm", false);
+				be_app->PostMessage(&restart);
+			} else if (RecoverySignedIn()) {
+				be_app->PostMessage(which == 3 ? kMsgInstallerTerminal
+					: kMsgInstallerDriveSetup);
+			}
+			return true;
+		}
 		BPopUpMenu* menu = which == 0 ? NewInstallerLanguageMenu()
 			: which == 1 ? NewInstallerKeymapMenu()
 			: NewInstallerPowerMenu();

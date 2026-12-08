@@ -164,7 +164,12 @@ enum r5_glyph {
 	// The keyboard item of the installer's Deskbar pill
 	// (docs/design/INSTALLER.md, step 2): a keyboard with two rows of keys
 	// and the space bar.
-	R5_GLYPH_KEYBOARD = 46
+	R5_GLYPH_KEYBOARD = 46,
+	// The Terminal and DriveSetup items of the recovery pill
+	// (docs/design/INSTALLER.md, section 16): a screen with a prompt, and
+	// a drive with its light.
+	R5_GLYPH_TERMINAL = 47,
+	R5_GLYPH_DRIVE = 48
 };
 
 // Draws the glyph inside `frame` of `view`, in `color`. The view's

@@ -1951,7 +1951,7 @@ user_menu(BootVolume& _bootVolume, PathBlocklist& _pathBlocklist)
 	advancedMenu->AddItem(item = new(std::nothrow) MenuItem(
 		kDebugOptionsLabel, debugMenu = add_debug_menu()));
 
-	advancedMenu->AddSeparatorItem();
+	// No line before Back, as the mockup (r0)
 	advancedMenu->AddItem(item = new(std::nothrow) MenuItem(kBackLabel));
 
 	MenuItem* advancedItem;

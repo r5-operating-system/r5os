@@ -287,6 +287,11 @@ TBarApp::TBarApp()
 		BMessenger(R5_WELCOME_SIGNATURE).SendMessage(
 			R5_INSTALLER_PILL_SHOWN);
 	}
+	// The same for Recovery's window (w25: it started with a gray tab).
+	if (R5Deskbar::InstallerMode() && R5Deskbar::InstallerRecovery()) {
+		BMessenger(R5_RECOVERY_SIGNATURE).SendMessage(
+			R5_INSTALLER_PILL_SHOWN);
+	}
 // SPDX-SnippetEnd
 
 	// this messenger now targets the barview instead of the
@@ -1121,6 +1126,26 @@ TBarApp::MessageReceived(BMessage* message)
 			bool reboot = (message->what == kRebootSystem);
 			bool confirm = false;
 			message->FindBool("confirm", &confirm);
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The recovery pill (docs/design/INSTALLER.md, section 16): the
+			// registrar's shutdown did not restart while Recovery ran (w25),
+			// and Recovery's own Restart button does. The pill's Restart and
+			// Shut down go to Recovery, which uses that same path and stays
+			// put while it erases. Without Recovery, the usual way below.
+			if (R5Deskbar::InstallerMode() && R5Deskbar::InstallerRecovery()) {
+				BMessage request(R5_RECOVERY_RESTART);
+				request.AddBool("reboot", reboot);
+				if (BMessenger(R5_RECOVERY_SIGNATURE).SendMessage(&request)
+						== B_OK) {
+					break;
+				}
+				syslog(LOG_WARNING, "Deskbar: recovery pill, Recovery is not "
+					"running, using the registrar\n");
+			}
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors

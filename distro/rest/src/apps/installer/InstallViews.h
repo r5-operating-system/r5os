@@ -14,6 +14,7 @@
 
 
 #include <Card.h>
+#include <Control.h>
 #include <GroupView.h>
 #include <R5IconView.h>
 #include <StatusBar.h>
@@ -42,7 +43,8 @@ BBitmap*	install_pebble(float side);
 // A Haiku system icon ("dialog-error", "dialog-information") at the given
 // side, or NULL.
 BBitmap*	install_system_icon(const char* name, float side);
-// A button of the bottom row: the mockup's 13 point font, 32 pixels high.
+// A button of the bottom row: the mockup's 13 point font, 32 pixels high;
+// bold on an accent button (.btn.accent and .btn.red, font-weight 700).
 void		install_footer_button(BButton* button);
 
 // The panel window of the installer and of the welcome screen (owner, 7 Dec
@@ -66,6 +68,13 @@ bool		install_full_screen();
 // edge keeps its coverage (B_OP_ALPHA, B_PIXEL_ALPHA, B_ALPHA_COMPOSITE),
 // as Deskbar's text on glass; otherwise B_OP_COPY, as before.
 void		install_text_mode(BView* view);
+// "About 4 minutes left" for a copy of "parts" copies (the "part"th, from
+// 0) that has done "done" of "total" bytes in "elapsed": empty in the first
+// seconds, whole minutes through BDurationFormat. The installer and
+// Recovery's erase show it at the right above the bar (n5r). Added 8 Dec
+// 2026.
+BString		install_time_left(off_t done, off_t total, bigtime_t elapsed,
+				int32 part, int32 parts);
 
 
 // The white card of the mockup (".card"): libr5ui's BCard
@@ -101,6 +110,36 @@ private:
 			uint8				fAmount;
 			bool				fHasFixedColor;
 			rgb_color			fFixedColor;
+};
+
+
+// A link (mockup .linkish and .chg): bold text in the link colour, no
+// underline, which sends its message on a click, Space or Enter. A control,
+// so Tab reaches it and it can be gray; keyboard focus underlines it. Made
+// as Settings' LinkControl (NetworkPage.h), with the installer's font.
+// Added 8 Dec 2026.
+class InstallLink : public BControl {
+public:
+								InstallLink(const char* name,
+									const char* label, BMessage* message,
+									float mockupSize);
+
+	virtual	void				AttachedToWindow();
+	virtual	void				MessageReceived(BMessage* message);
+	virtual	void				Draw(BRect updateRect);
+	virtual	void				MouseDown(BPoint where);
+	virtual	void				MouseMoved(BPoint where, uint32 transit,
+									const BMessage* dragMessage);
+	virtual	void				KeyDown(const char* bytes, int32 numBytes);
+	virtual	void				MakeFocus(bool focus = true);
+	virtual	void				GetPreferredSize(float* width,
+									float* height);
+	virtual	BSize				MinSize();
+	virtual	BSize				MaxSize();
+	virtual	BSize				PreferredSize();
+
+private:
+			float				fSize;
 };
 
 
@@ -222,6 +261,12 @@ private:
 // other views or draw text get a transparent background, as CPU Info does,
 // so the blur shows through; controls, cards, fields and notes keep their
 // own faces.
+// While an alert is open over it the panel is dimmed (mockup .scrim,
+// rgba(15, 23, 42, .18)): send it kMsgInstallPanelDim with the bool
+// "dimmed", so the alert's thread does not lock the panel's window. The
+// message with "dimmed" false also activates the panel's window again.
+const uint32 kMsgInstallPanelDim = 'r5PD';
+
 class InstallPanelView : public BGroupView {
 public:
 								InstallPanelView();
@@ -229,7 +274,13 @@ public:
 	virtual	void				AttachedToWindow();
 	virtual	void				AllAttached();
 	virtual	void				Draw(BRect updateRect);
+	virtual	void				DrawAfterChildren(BRect updateRect);
 	virtual	void				MessageReceived(BMessage* message);
+
+			void				SetDimmed(bool dimmed);
+
+private:
+			bool				fDimmed;
 };
 
 

@@ -31,19 +31,22 @@ public:
 								RecoveryApp();
 
 	virtual	void				ReadyToRun();
+	virtual	void				MessageReceived(BMessage* message);
 
 private:
 			void				_UseVolumeLanguage();
 
 			MainVolume			fVolume;
 			InstallBackdrop*	fBackdrop;
+			RecoveryWindow*		fWindow;
 };
 
 
 RecoveryApp::RecoveryApp()
 	:
 	BApplication(R5_RECOVERY_SIGNATURE),
-	fBackdrop(NULL)
+	fBackdrop(NULL),
+	fWindow(NULL)
 {
 }
 
@@ -58,7 +61,31 @@ RecoveryApp::ReadyToRun()
 		fBackdrop = new InstallBackdrop(recovery_backdrop_view);
 		fBackdrop->Show();
 	}
-	new RecoveryWindow(fVolume);
+	fWindow = new RecoveryWindow(fVolume);
+}
+
+
+void
+RecoveryApp::MessageReceived(BMessage* message)
+{
+	switch (message->what) {
+		case R5_RECOVERY_RESTART:
+			// From the pill (R5InstallerDeskbar.h): the window knows
+			// whether it is erasing.
+			if (fWindow != NULL)
+				fWindow->PostMessage(message);
+			break;
+		case R5_INSTALLER_PILL_SHOWN:
+			// The pill took the activation when its window showed; the
+			// window takes it back, with the focus in the password field,
+			// as the welcome screen does (W6).
+			if (fWindow != NULL)
+				fWindow->Activate();
+			break;
+		default:
+			BApplication::MessageReceived(message);
+			break;
+	}
 }
 
 
@@ -76,6 +103,16 @@ RecoveryApp::_UseVolumeLanguage()
 	BPath settings(fVolume.Path());
 	settings.Append("home/config/settings");
 
+	BPath keymapPath(settings);
+	keymapPath.Append("Key_map");
+	entry_ref ref;
+	if (get_ref_for_path(keymapPath.Path(), &ref) == B_OK
+		&& BEntry(&ref).Exists()) {
+		BPrivate::UseKeymap(ref);
+	}
+
+	// The language last: its B_LOCALE_CHANGED makes the pill draw its
+	// language and keyboard items again, so both show the disk's.
 	BPath localePath(settings);
 	localePath.Append("Locale settings");
 	BFile file(localePath.Path(), B_READ_ONLY);
@@ -84,14 +121,6 @@ RecoveryApp::_UseVolumeLanguage()
 	if (file.InitCheck() == B_OK && locale.Unflatten(&file) == B_OK
 		&& locale.FindString("language", &language) == B_OK) {
 		BPrivate::SetPreferredLanguage(language);
-	}
-
-	BPath keymapPath(settings);
-	keymapPath.Append("Key_map");
-	entry_ref ref;
-	if (get_ref_for_path(keymapPath.Path(), &ref) == B_OK
-		&& BEntry(&ref).Exists()) {
-		BPrivate::UseKeymap(ref);
 	}
 }
 

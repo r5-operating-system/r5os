@@ -27,6 +27,7 @@ class BStringView;
 class BTextView;
 class BView;
 class InstallHeader;
+class InstallLink;
 class InstallPulse;
 class InstallStepLine;
 class InstallText;
@@ -171,7 +172,7 @@ private:
 			// "Check and install": How, Disk, Account and Settings with a
 			// Change button for the first three.
 			BStringView*		fOverviewValue[4];
-			BButton*			fOverviewChange[3];
+			InstallLink*		fOverviewChange[3];
 			BCheckBox*			fBackupTick;
 			BStringView*		fOpenPrograms;
 

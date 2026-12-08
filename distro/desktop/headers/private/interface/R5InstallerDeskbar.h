@@ -56,7 +56,9 @@ static const uint32 R5_INSTALLER_SHOWN = 'R5is';
 // Deskbar to the welcome screen: the pill's window is on screen. Showing it
 // made it the active window, so the welcome screen activates its own again
 // and Enter works without a click first. Sent once, when the pill starts
-// with R5_INSTALLER_WELCOME_ARGUMENT; no pill menu can be open then.
+// with R5_INSTALLER_WELCOME_ARGUMENT; no pill menu can be open then. Since
+// 8 Dec 2026 also to the recovery app (R5_RECOVERY_SIGNATURE) when the pill
+// starts with R5_RECOVERY_DESKBAR_ARGUMENT.
 static const uint32 R5_INSTALLER_PILL_SHOWN = 'R5ps';
 
 // Deskbar to the welcome screen: "Try R5 without installing" was chosen in
@@ -69,12 +71,12 @@ static const uint32 R5_WELCOME_TRY_R5 = 'R5wt';
 
 // The recovery system (docs/design/INSTALLER.md, section 16) starts the
 // same pill with R5_INSTALLER_DESKBAR_ARGUMENT and
-// R5_RECOVERY_DESKBAR_ARGUMENT: its pebble menu holds Terminal, DriveSetup
-// and Restart (owner, 8 Dec 2026). Terminal and DriveSetup run as root
-// there, so they stay gray until an administrator has signed in to the
-// recovery app (R5_RECOVERY_SIGNED_IN). Wi-Fi, the language, the keyboard
-// and the power item are the pill's own, as in the installer. Added
-// 8 Dec 2026.
+// R5_RECOVERY_DESKBAR_ARGUMENT: no pebble and no clock; Terminal and
+// DriveSetup, then the language, the keyboard and Wi-Fi as in the
+// installer, then Restart, all as items of the pill (owner, 8 Dec 2026).
+// Terminal and DriveSetup run as root there, so they stay gray until an
+// administrator has signed in to the recovery app (R5_RECOVERY_SIGNED_IN).
+// Added 8 Dec 2026.
 #define R5_RECOVERY_DESKBAR_ARGUMENT	"--recovery"
 
 #define R5_RECOVERY_SIGNATURE			"application/x-vnd.R5-Recovery"
@@ -83,6 +85,11 @@ static const uint32 R5_WELCOME_TRY_R5 = 'R5wt';
 // "signed in"), or signed out again. A gate for the pill's items, not a
 // permission: everything in recovery runs as root.
 static const uint32 R5_RECOVERY_SIGNED_IN = 'R5rs';
+
+// Deskbar to the recovery app: Restart or Shut down was chosen in the pill
+// (bool "reboot"). Recovery does it as its own Restart button does, and
+// not while it erases the disk. Added 8 Dec 2026, after the w25 test.
+static const uint32 R5_RECOVERY_RESTART = 'R5rr';
 
 
 #endif	// _R5_INSTALLER_DESKBAR_H

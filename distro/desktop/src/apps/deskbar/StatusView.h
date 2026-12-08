@@ -188,11 +188,17 @@ private:
 // SPDX-License-Identifier: MIT
 				// The installer's pill (docs/design/INSTALLER.md, step 2):
 				// the language and keyboard items before the symbols, and
-				// the power item where the chevron is.
+				// the power item where the chevron is. The recovery pill
+				// (section 16) puts Terminal and DriveSetup before them and
+				// a labelled Restart after them.
 				float				_InstallerItemWidth(int32 which) const;
+				float				_InstallerStart() const;
+				float				_InstallerSymbolsEnd() const;
 				float				_InstallerLeadWidth() const;
 				BRect				_InstallerItemFrame(int32 which) const;
 				void				_DrawInstallerItems();
+				void				_DrawRecoveryItems(float baseline,
+										rgb_color text);
 				bool				_InstallerMouseDown(BPoint where);
 // SPDX-SnippetEnd
 				BShelf*				Shelf() const;

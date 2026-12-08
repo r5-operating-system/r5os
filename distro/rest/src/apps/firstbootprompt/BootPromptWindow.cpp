@@ -70,7 +70,7 @@ using BAppearanceKit::BChoiceCard;
 // the installer's panel and header, two choice cards and Next. Full screen
 // on the installation media, a window with a tab elsewhere, as the
 // installer. Sizes are the mockup's pixels at a 12 point font.
-static const float kCardHeight = 252;
+static const float kCardHeight = 250;
 static const float kCardIcon = 96;
 // SPDX-SnippetEnd
 

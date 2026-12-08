@@ -45,8 +45,14 @@ EraseAlert::EraseAlert(BWindow* parent, const char* title, const char* text,
 	fMessage(message),
 	fConsent(NULL)
 {
-	if (parent != NULL)
+	if (parent != NULL) {
 		AddToSubset(parent);
+		// Made in the parent's thread, so its window is locked here.
+		if (InstallPanelView* panel = dynamic_cast<InstallPanelView*>(
+				parent->FindView("panel"))) {
+			fPanel = BMessenger(panel);
+		}
+	}
 
 	// The icon is Haiku's error icon (owner, 7 Dec 2026), 40 pixels;
 	// "Try R5 without installing?" passes "dialog-information".
@@ -71,10 +77,12 @@ EraseAlert::EraseAlert(BWindow* parent, const char* title, const char* text,
 	if (consent != NULL) {
 		fConsent = new BCheckBox("consent", NULL,
 			new BMessage(kMsgConsent));
-		BFont consentFont = install_font(12.5f, true);
+		// Regular weight, as in the mockups n4a and r6 (lead's review,
+		// 8 Dec 2026).
+		BFont consentFont = install_font(12.5f, false);
 		fConsent->SetFont(&consentFont);
 		InstallText* consentText = new InstallText("consentText", consent,
-			12.5f, true, 255);
+			12.5f, false, 255);
 		consentText->SetToggle(fConsent);
 		float boxWidth = fConsent->PreferredSize().width;
 		consentText->SetExplicitMinSize(BSize(textWidth - boxWidth
@@ -99,12 +107,8 @@ EraseAlert::EraseAlert(BWindow* parent, const char* title, const char* text,
 	fErase = new BAccentButton("erase", eraseLabel, new BMessage(kMsgErase));
 	fErase->SetDestructive(fConsent != NULL);
 	fErase->SetEnabled(fConsent == NULL);
-	BFont buttonFont = install_font(13, false);
-	cancel->SetFont(&buttonFont);
-	cancel->SetExplicitMinSize(BSize(B_SIZE_UNSET, install_px(32)));
-	cancel->SetExplicitMaxSize(BSize(B_SIZE_UNSET, install_px(32)));
-	fErase->SetExplicitMinSize(BSize(B_SIZE_UNSET, install_px(32)));
-	fErase->SetExplicitMaxSize(BSize(B_SIZE_UNSET, install_px(32)));
+	install_footer_button(cancel);
+	install_footer_button(fErase);
 
 	BLayoutBuilder::Group<>(this, B_HORIZONTAL, install_px(16))
 		.SetInsets(install_px(22), install_px(20), install_px(22),
@@ -146,6 +150,25 @@ EraseAlert::~EraseAlert()
 
 
 void
+EraseAlert::Show()
+{
+	_DimParent(true);
+	BWindow::Show();
+}
+
+
+void
+EraseAlert::Quit()
+{
+	// Hidden first, so the parent's activation does not go to the alert.
+	if (!IsHidden())
+		Hide();
+	_DimParent(false);
+	BWindow::Quit();
+}
+
+
+void
 EraseAlert::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
@@ -163,4 +186,16 @@ EraseAlert::MessageReceived(BMessage* message)
 		default:
 			BWindow::MessageReceived(message);
 	}
+}
+
+
+void
+EraseAlert::_DimParent(bool dimmed)
+{
+	// A message, not a lock: Quit() runs in the alert's own thread.
+	if (!fPanel.IsValid())
+		return;
+	BMessage message(kMsgInstallPanelDim);
+	message.AddBool("dimmed", dimmed);
+	fPanel.SendMessage(&message);
 }

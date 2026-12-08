@@ -20,6 +20,7 @@
 #include <Control.h>
 #include <ControlLook.h>
 #include <Cursor.h>
+#include <DurationFormat.h>
 #include <GroupLayout.h>
 #include <IconUtils.h>
 #include <LayoutBuilder.h>
@@ -41,6 +42,8 @@
 #include <Themes.h>
 #include <StatusBar.h>
 #include <WindowEffects.h>
+
+#include <AccentButton.h>
 
 #include "r5_pebble.inc"
 #include "tracker_private.h"
@@ -90,6 +93,39 @@ install_font(float mockupSize, bool bold)
 }
 
 
+BString
+install_time_left(off_t done, off_t total, bigtime_t elapsed, int32 part,
+	int32 parts)
+{
+	// Time left from the speed so far; nothing in the first seconds, when
+	// the speed says little. Whole minutes, so the text does not jump every
+	// second, through BDurationFormat as Tracker's copy window does, so
+	// every language gets its own plural. A copy still to come is about as
+	// large as this one.
+	BString text;
+	if (total <= 0 || done <= 0 || elapsed <= 5000000)
+		return text;
+	if (done > total)
+		done = total;
+	if (parts < 1)
+		parts = 1;
+	if (part < 0 || part >= parts)
+		part = 0;
+	double seconds = (double)elapsed * (total - done) / done / 1000000.0
+		+ (double)elapsed * total / done / 1000000.0 * (parts - 1 - part);
+	if (seconds < 60)
+		text = B_TRANSLATE("Less than a minute left");
+	else {
+		bigtime_t minutes = (bigtime_t)ceil(seconds / 60.0);
+		BString duration;
+		BDurationFormat().Format(duration, 0, minutes * 60000000LL);
+		text = B_TRANSLATE("About %time% left");
+		text.ReplaceFirst("%time%", duration);
+	}
+	return text;
+}
+
+
 BBitmap*
 install_pebble(float side)
 {
@@ -116,7 +152,9 @@ install_system_icon(const char* name, float side)
 void
 install_footer_button(BButton* button)
 {
-	BFont font = install_font(13, false);
+	bool accent = dynamic_cast<BAppearanceKit::BAccentButton*>(button)
+		!= NULL;
+	BFont font = install_font(13, accent);
 	button->SetFont(&font);
 	button->SetExplicitMinSize(BSize(B_SIZE_UNSET, install_px(32)));
 	button->SetExplicitMaxSize(BSize(B_SIZE_UNSET, install_px(32)));
@@ -793,7 +831,8 @@ InstallBackdrop::_Layout()
 
 InstallPanelView::InstallPanelView()
 	:
-	BGroupView("panel", B_VERTICAL, 0)
+	BGroupView("panel", B_VERTICAL, 0),
+	fDimmed(false)
 {
 	if (install_full_screen()) {
 		SetFlags(Flags() | B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE);
@@ -864,13 +903,203 @@ InstallPanelView::Draw(BRect updateRect)
 
 
 void
+InstallPanelView::DrawAfterChildren(BRect updateRect)
+{
+	if (!fDimmed)
+		return;
+	PushState();
+	SetDrawingMode(B_OP_ALPHA);
+	SetBlendingMode(B_CONSTANT_ALPHA, B_ALPHA_OVERLAY);
+	SetHighColor(make_color(15, 23, 42, 46));
+	FillRect(updateRect);
+	PopState();
+}
+
+
+void
+InstallPanelView::SetDimmed(bool dimmed)
+{
+	if (dimmed == fDimmed)
+		return;
+	fDimmed = dimmed;
+	// Over the children too: B_DRAW_ON_CHILDREN only while dimmed, so the
+	// panel's clipping is the usual one otherwise.
+	if (dimmed)
+		SetFlags(Flags() | B_WILL_DRAW | B_DRAW_ON_CHILDREN);
+	else
+		SetFlags(Flags() & ~B_DRAW_ON_CHILDREN);
+	Invalidate();
+}
+
+
+void
 InstallPanelView::MessageReceived(BMessage* message)
 {
+	if (message->what == kMsgInstallPanelDim) {
+		bool dimmed = message->GetBool("dimmed", false);
+		SetDimmed(dimmed);
+		// The alert is gone: the panel's window is active again, with the
+		// yellow tab (lead's QEMU run of w25 kept it gray after the erase
+		// alert, until the next click).
+		if (!dimmed && Window() != NULL)
+			Window()->Activate();
+		return;
+	}
 	if (message->what == B_COLORS_UPDATED
 		|| message->what == B_WINDOW_EFFECTS_CHANGED) {
 		Invalidate();
 	}
 	BGroupView::MessageReceived(message);
+}
+
+
+// #pragma mark - InstallLink
+
+
+InstallLink::InstallLink(const char* name, const char* label,
+	BMessage* message, float mockupSize)
+	:
+	BControl(name, label, message, B_WILL_DRAW | B_NAVIGABLE
+		| B_FULL_UPDATE_ON_RESIZE),
+	fSize(mockupSize)
+{
+	BFont font = install_font(fSize, true);
+	SetFont(&font);
+}
+
+
+void
+InstallLink::AttachedToWindow()
+{
+	BControl::AttachedToWindow();
+	// Only text on the panel: on glass the blur shows around it, as
+	// around InstallLabel (install_glass_tree() leaves controls alone).
+	if (install_glass()) {
+		SetFlags(Flags() | B_TRANSPARENT_BACKGROUND);
+		SetViewColor(B_TRANSPARENT_COLOR);
+	} else
+		AdoptParentColors();
+	BFont font = install_font(fSize, true);
+	SetFont(&font);
+	install_text_mode(this);
+}
+
+
+void
+InstallLink::MessageReceived(BMessage* message)
+{
+	BControl::MessageReceived(message);
+	if (message->what == B_COLORS_UPDATED || message->what == B_FONTS_UPDATED) {
+		if (message->what == B_COLORS_UPDATED)
+			install_adopt_parent_colors(this);
+		BFont font = install_font(fSize, true);
+		SetFont(&font);
+		install_text_mode(this);
+		InvalidateLayout();
+		Invalidate();
+	}
+}
+
+
+void
+InstallLink::Draw(BRect updateRect)
+{
+	(void)updateRect;
+	font_height height;
+	GetFontHeight(&height);
+	float y = ceilf(height.ascent);
+	// The accent of the default button (BAccentButton takes
+	// B_STATUS_BAR_COLOR), as in the mockups: B_LINK_TEXT_COLOR is a dark
+	// blue there (lead's review, 8 Dec 2026).
+	rgb_color color = ui_color(B_STATUS_BAR_COLOR);
+	if (!IsEnabled())
+		color = mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
+			ui_color(B_PANEL_TEXT_COLOR), 110);
+	SetHighColor(color);
+	DrawString(Label(), BPoint(0, y));
+	if (IsFocus() && IsEnabled() && Window() != NULL
+		&& Window()->IsActive()) {
+		SetHighColor(ui_color(B_KEYBOARD_NAVIGATION_COLOR));
+		StrokeLine(BPoint(0, y + 2), BPoint(StringWidth(Label()), y + 2));
+	}
+}
+
+
+void
+InstallLink::MouseDown(BPoint where)
+{
+	(void)where;
+	if (IsEnabled())
+		Invoke();
+}
+
+
+void
+InstallLink::MouseMoved(BPoint where, uint32 transit,
+	const BMessage* dragMessage)
+{
+	BControl::MouseMoved(where, transit, dragMessage);
+	if (transit == B_ENTERED_VIEW && IsEnabled()) {
+		BCursor cursor(B_CURSOR_ID_FOLLOW_LINK);
+		SetViewCursor(&cursor);
+	} else if (transit == B_EXITED_VIEW)
+		SetViewCursor(B_CURSOR_SYSTEM_DEFAULT);
+}
+
+
+void
+InstallLink::KeyDown(const char* bytes, int32 numBytes)
+{
+	if (numBytes == 1 && (bytes[0] == B_SPACE || bytes[0] == B_ENTER)
+		&& IsEnabled()) {
+		Invoke();
+		return;
+	}
+	BControl::KeyDown(bytes, numBytes);
+}
+
+
+void
+InstallLink::MakeFocus(bool focus)
+{
+	BControl::MakeFocus(focus);
+	Invalidate();
+}
+
+
+void
+InstallLink::GetPreferredSize(float* width, float* height)
+{
+	font_height fontHeight;
+	GetFontHeight(&fontHeight);
+	if (width != NULL)
+		*width = ceilf(StringWidth(Label())) + 1;
+	if (height != NULL)
+		*height = ceilf(fontHeight.ascent + fontHeight.descent) + 3;
+}
+
+
+BSize
+InstallLink::MinSize()
+{
+	float width;
+	float height;
+	GetPreferredSize(&width, &height);
+	return BLayoutUtils::ComposeSize(ExplicitMinSize(), BSize(width, height));
+}
+
+
+BSize
+InstallLink::MaxSize()
+{
+	return BLayoutUtils::ComposeSize(ExplicitMaxSize(), MinSize());
+}
+
+
+BSize
+InstallLink::PreferredSize()
+{
+	return BLayoutUtils::ComposeSize(ExplicitPreferredSize(), MinSize());
 }
 
 
@@ -1032,6 +1261,9 @@ InstallProgress::InstallProgress(const char* name)
 	:
 	BStatusBar(name)
 {
+	// The step above the bar is bold, as the mockup (n5, n5r).
+	BFont font = install_font(13, true);
+	SetFont(&font);
 }
 
 

@@ -166,13 +166,15 @@ struct BPasswordControl::Data {
 	bool				invalid;
 	BString				placeholder;
 	BMessage*			modification;
+	bool				showsReveal;
 
 	Data()
 		:
 		textView(NULL),
 		revealed(false),
 		invalid(false),
-		modification(NULL)
+		modification(NULL),
+		showsReveal(true)
 	{
 	}
 
@@ -383,6 +385,26 @@ BPasswordControl::ModificationMessage() const
 
 
 void
+BPasswordControl::SetShowsRevealButton(bool shows)
+{
+	if (fData == NULL || fData->showsReveal == shows)
+		return;
+	fData->showsReveal = shows;
+	if (!shows)
+		SetPasswordRevealed(false);
+	_LayoutChildren();
+	Invalidate();
+}
+
+
+bool
+BPasswordControl::ShowsRevealButton() const
+{
+	return fData == NULL || fData->showsReveal;
+}
+
+
+void
 BPasswordControl::AttachedToWindow()
 {
 	BControl::AttachedToWindow();
@@ -432,8 +454,10 @@ BRect
 BPasswordControl::_EyeButtonRect() const
 {
 	BRect bounds = Bounds();
-	if (bounds.Width() <= 0 || bounds.Height() <= 0)
+	if (bounds.Width() <= 0 || bounds.Height() <= 0
+		|| (fData != NULL && !fData->showsReveal)) {
 		return BRect();
+	}
 	float u = unit();
 	float btnSize = floorf(26.0f * u);
 	float pad = ring_width() + 6.0f * u;
@@ -459,7 +483,8 @@ BPasswordControl::_LayoutChildren()
 
 	// Inset text view so text doesn't overlap the eye icon
 	float leftPad = ring_width() + 10.0f * u;
-	float rightPad = (bounds.right - eye.left) + 4.0f * u;
+	float rightPad = eye.IsValid() ? (bounds.right - eye.left) + 4.0f * u
+		: leftPad;
 
 	font_height fh;
 	BFont font = field_font();
@@ -718,8 +743,18 @@ BPasswordStrengthBar::Draw(BRect updateRect)
 	float gap = floorf(4 * unit() + 0.5f);
 	float width = (bounds.Width() + 1 - 3 * gap) / 4;
 	// The unlit parts take the view's own background (panel in a window,
-	// the document color on Sign in).
-	rgb_color off = mix_color(ViewColor(), ui_color(B_PANEL_TEXT_COLOR), 40);
+	// the document color on Sign in). On a transparent view (the
+	// installer's glass panel) that is the first parent with a colour of
+	// its own: B_TRANSPARENT_COLOR itself is a dark gray and made the unlit
+	// parts dark (lead's QEMU test, 8 Dec 2026).
+	rgb_color background = ViewColor();
+	for (BView* parent = Parent(); background == B_TRANSPARENT_COLOR
+			&& parent != NULL; parent = parent->Parent()) {
+		background = parent->ViewColor();
+	}
+	if (background == B_TRANSPARENT_COLOR)
+		background = ui_color(B_PANEL_BACKGROUND_COLOR);
+	rgb_color off = mix_color(background, ui_color(B_PANEL_TEXT_COLOR), 40);
 	rgb_color on;
 	if (fStrength <= 1)
 		on = ui_color(B_FAILURE_COLOR);

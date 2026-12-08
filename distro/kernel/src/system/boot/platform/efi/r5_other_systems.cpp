@@ -330,12 +330,14 @@ wait_for_key(bigtime_t timeout)
 }
 
 
+// The firmware's TestString() does not tell: EDK2's graphics console takes
+// the font's "unknown glyph" warning for a yes and then draws nothing (the
+// labels lost their ellipsis in QEMU, 8 Dec 2026). So the menu always shows
+// three dots, which every firmware font has.
 static bool
 console_can_show_ellipsis()
 {
-	char16_t text[] = { 0x2026, 0 };
-	return kSystemTable->ConOut->TestString(kSystemTable->ConOut, text)
-		== EFI_SUCCESS;
+	return false;
 }
 
 

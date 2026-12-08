@@ -861,6 +861,27 @@ glyph_paint(BView* view, r5_glyph which, BRect frame, float factor)
 			glyph_line(view, space, 8, 15.3f, 16, 15.3f);
 			break;
 
+		case R5_GLYPH_TERMINAL:
+		{
+			// The recovery mockup's terminal (18 by 14) on the 24 grid:
+			// the screen, the ">" prompt and the cursor line.
+			glyph_pen(view, space, 1.6f);
+			glyph_box(view, space, 3.75f, 5.75f, 20.25f, 18.25f);
+			const float prompt[6] = { 7, 10, 9.5f, 12, 7, 14 };
+			glyph_polygon(view, space, prompt, 3, false);
+			glyph_line(view, space, 11.5f, 14.5f, 15.5f, 14.5f);
+			break;
+		}
+
+		case R5_GLYPH_DRIVE:
+			// The recovery mockup's drive (18 by 9): the body, the slot
+			// and the light.
+			glyph_pen(view, space, 1.6f);
+			glyph_box(view, space, 3.75f, 7.75f, 20.25f, 16.75f);
+			glyph_line(view, space, 7, 12.25f, 13, 12.25f);
+			glyph_arc(view, space, 16.5f, 12.25f, 1, 0, 360);
+			break;
+
 		default:
 			break;
 	}
@@ -917,7 +938,7 @@ static BBitmap*
 glyph_render(r5_glyph which, BRect paint, BRect bounds, rgb_color color)
 {
 	// The last glyph of enum r5_glyph; update it with every new glyph.
-	if (which < R5_GLYPH_POWER || which > R5_GLYPH_KEYBOARD)
+	if (which < R5_GLYPH_POWER || which > R5_GLYPH_DRIVE)
 		return NULL;
 
 	int32 width = bounds.IntegerWidth() + 1;

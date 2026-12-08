@@ -379,7 +379,7 @@ Asked while planning test builds for the X1 Carbon (`docs/design/X1-TEST-UPDATER
 | Administrator first, as macOS | Nothing works before an administrator of the R5 on this disk signs in, except Restart (owner, 8 Dec 2026). The passwords are checked against that R5's accounts (Argon2id, libr5security). Without disk encryption this is a lock on the door, not a safe: a USB stick can still read the disk. That is said honestly in the docs |
 | Forgot your password | "Erase everything and install R5 again…" works without a password, with the red erase confirmation (tick first, Cancel is the default). It installs the build that recovery holds (owner, 8 Dec 2026, like erasing a Mac) |
 | Copy files | One USB stick or external drive: its card uses the full width. Two or more: two cards per row (owner, 8 Dec 2026) |
-| The pill | Terminal, DriveSetup and Restart, nothing else (owner, 8 Dec 2026). Terminal and DriveSetup run as root there, so they stay gray until an administrator has signed in |
+| The pill | Terminal, DriveSetup, Wi-Fi, language, keyboard and Restart (owner, 8 Dec 2026, see the decisions after the mockup below). Terminal and DriveSetup run as root there, so they stay gray until an administrator has signed in |
 | Clearly recovery | A dark desk, Haiku's yellow window tab on the panel with "Recovery mode · R5 Operating System", Haiku's warning icon in an orange square on the desk at the top left, and "RECOVERY MODE" in amber above every title (owner, 8 Dec 2026: it must be very clear) |
 | Mockup | Approved by the owner, 8 Dec 2026. `docs/design/installer-mockup/installer.html`, screens `r0` to `r6` (README there). The welcome screen's cards with real Haiku icons: Clock, SoftwareUpdater, the home folder, the lock |
 
@@ -431,7 +431,7 @@ Design only. Lines marked *exists* name code that is in the tree today; everythi
 - *Erase everything and install R5 again* (`r6`): re-initializes the main BFS partition (the installer's own initialize code), installs the recovery build onto it offline, and starts the first-start setup there. The recovery partition and the EFI partition stay.
 
 **7. What runs in recovery.**
-- One full-screen recovery app, started like FirstBootPrompt (`distro/rest/data/launch/user`, *exists*), on the dark desk with the yellow tab (screens `r0` to `r6`). No Tracker desktop, no Deskbar menu: the Deskbar runs in the compact pill with only Terminal, DriveSetup and Restart.
+- One full-screen recovery app, started like FirstBootPrompt (`distro/rest/data/launch/user`, *exists*), on the dark desk with the yellow tab (screens `r0` to `r6`). No Tracker desktop, no Deskbar menu: the Deskbar runs in the compact pill with Terminal, DriveSetup, Wi-Fi, language, keyboard and Restart.
 
 Open technical questions for the build brief: the in-memory write layer (point 3), the GPT type GUID and the mount_server rule, and whether package_daemon can install offline into a volume that is not the boot volume as it stands or needs a new call.
 
@@ -449,7 +449,7 @@ The owner's decisions after the mockup (8 Dec 2026):
 | Boot volume list | The recovery partition is not in the loader's "Select boot volume" list; only its own item starts it |
 | Type | A new R5 GPT type GUID |
 
-The pill therefore holds Terminal, DriveSetup, Wi-Fi, language, keyboard and Restart. That replaces "Terminal, DriveSetup and Restart, nothing else" in the table above.
+The pill therefore holds Terminal, DriveSetup, Wi-Fi, language, keyboard and Restart. That replaces "Terminal, DriveSetup and Restart, nothing else" of the mockup (lead, 8 Dec 2026: the decision sets what is in the pill, the mockup how it looks). From left to right: Terminal and DriveSetup with their symbols and names, a separator, language, keyboard and Wi-Fi drawn by the installer's pill code, a separator, and Restart with the power symbol and its name. No pebble, no battery and no clock.
 
 The answers to the open technical questions:
 

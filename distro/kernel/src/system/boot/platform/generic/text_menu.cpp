@@ -231,7 +231,15 @@ print_item_at(int32 line, MenuItem *item, bool clearHelp = true)
 
 	length += print_text(item->Label());
 
-	if (item->Submenu() && item->Submenu()->Type() == CHOICE_MENU) {
+	// An item whose label ends in the ellipsis ("previous state…") opens a
+	// page of its own, as in the mockup (r0): no current choice after it.
+	const char* label = item->Label();
+	size_t labelLength = strlen(label);
+	bool opensPage = labelLength >= 3
+		&& strcmp(label + labelLength - 3, "\xe2\x80\xa6") == 0;
+
+	if (item->Submenu() && item->Submenu()->Type() == CHOICE_MENU
+		&& !opensPage) {
 		// show the current choice (if any)
 		length += print_text(" (Current: ");
 

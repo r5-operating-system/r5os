@@ -45,15 +45,20 @@ bool			InstallerLanguageAllowed();
 bool			InstallerWelcome();
 void			SetInstallerWelcome(bool welcome);
 
-// The recovery system's items (R5_RECOVERY_DESKBAR_ARGUMENT): Terminal,
-// DriveSetup and Restart; Terminal and DriveSetup gray until an
-// administrator signed in to the recovery app (R5_RECOVERY_SIGNED_IN).
+// The recovery pill (R5_RECOVERY_DESKBAR_ARGUMENT; docs/design/INSTALLER.md,
+// section 16): Terminal and DriveSetup, then language, keyboard and Wi-Fi
+// as in the installer's pill, then Restart; no pebble and no clock.
+// Terminal and DriveSetup are gray until an administrator signed in to the
+// recovery app (R5_RECOVERY_SIGNED_IN).
 bool			InstallerRecovery();
 void			SetInstallerRecovery(bool recovery);
+bool			RecoverySignedIn();
+// The labels of the recovery pill's items: 2 Restart, 3 Terminal,
+// 4 DriveSetup (TReplicantTray::_InstallerItemFrame()).
+BString			RecoveryItemLabel(int32 which);
 
 // "Try R5 without installing", Terminal and DriveSetup; on the welcome
-// screen Terminal and DriveSetup only; in recovery Terminal, DriveSetup and
-// Restart.
+// screen Terminal and DriveSetup only.
 void			AddInstallerMenuItems(BMenu* menu);
 
 // The short labels in the pill: the language code ("EN") and the first

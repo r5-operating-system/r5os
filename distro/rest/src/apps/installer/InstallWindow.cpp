@@ -43,6 +43,8 @@
 #include <Partition.h>
 #include <Path.h>
 #include <Roster.h>
+#include <SeparatorView.h>
+#include <SpaceLayoutItem.h>
 #include <StatusBar.h>
 #include <StringFormat.h>
 #include <StringList.h>
@@ -153,7 +155,9 @@ hint_text(const char* name, const char* text)
 static BStringView*
 form_label(const char* text)
 {
-	BStringView* view = new InstallLabel(NULL, text, 13, true, 219);
+	// Regular weight, as the labels of Recovery's sign in (lead's review
+	// of the mockups, 8 Dec 2026).
+	BStringView* view = new InstallLabel(NULL, text, 13, false, 219);
 	view->SetAlignment(B_ALIGN_RIGHT);
 	view->SetExplicitMinSize(BSize(install_px(150), B_SIZE_UNSET));
 	view->SetExplicitMaxSize(BSize(install_px(150), B_SIZE_UNSET));
@@ -426,6 +430,8 @@ InstallWindow::_BuildAccount()
 		new BMessage(kMsgPasswordChanged));
 	fConfirmField = new BPasswordControl("confirm", "", "", NULL);
 	fConfirmField->SetPlaceholder(B_TRANSLATE("Type it again"));
+	// The mockup (n3) has the eye only on the first password.
+	fConfirmField->SetShowsRevealButton(false);
 	fConfirmField->SetModificationMessage(
 		new BMessage(kMsgPasswordChanged));
 	// All four fields have the height of the compact name field; the eye
@@ -435,6 +441,7 @@ InstallWindow::_BuildAccount()
 	fPasswordField->SetExplicitMaxSize(BSize(B_SIZE_UNSET, fieldHeight));
 	fConfirmField->SetExplicitMinSize(BSize(B_SIZE_UNSET, fieldHeight));
 	fConfirmField->SetExplicitMaxSize(BSize(B_SIZE_UNSET, fieldHeight));
+	fNameField->SetExplicitMaxSize(BSize(B_SIZE_UNSET, fieldHeight));
 
 	fStrength = new BPasswordStrengthBar("strength");
 	fStrength->SetExplicitMinSize(BSize(B_SIZE_UNSET, install_px(4)));
@@ -454,6 +461,14 @@ InstallWindow::_BuildAccount()
 		.End()
 		.AddStrut(install_px(4))
 		.Add(fStrengthHint);
+	// Each column is exactly as high as its parts. Without a maximum the
+	// grid gave these two rows part of the page's free height, and the
+	// rows under them moved down (lead's review of the mockups, 8 Dec
+	// 2026: about 50 pixels too much under Username and the hint).
+	float passwordHeight = fieldHeight + install_px(6) + install_px(4)
+		+ install_px(4) + fStrengthHint->ExplicitMinSize().height;
+	passwordColumn->SetExplicitMinSize(BSize(B_SIZE_UNSET, passwordHeight));
+	passwordColumn->SetExplicitMaxSize(BSize(B_SIZE_UNSET, passwordHeight));
 
 	// Why a username is refused, in the style of the strength hint
 	// (owner, 7 Dec 2026): the reason comes from libr5admin. The hint is
@@ -465,18 +480,44 @@ InstallWindow::_BuildAccount()
 		.Add(fUsernameField)
 		.AddStrut(install_px(4))
 		.Add(fUsernameHint);
+	float usernameHeight = fieldHeight + install_px(4)
+		+ fUsernameHint->ExplicitMinSize().height;
+	usernameColumn->SetExplicitMinSize(BSize(B_SIZE_UNSET, usernameHeight));
+	usernameColumn->SetExplicitMaxSize(BSize(B_SIZE_UNSET, usernameHeight));
 
 	BGridView* form = new BGridView(install_px(14), install_px(12));
 	BGridLayout* grid = form->GridLayout();
-	grid->AddView(form_label(B_TRANSLATE("Your name")), 0, 0);
+	BStringView* labels[4] = {
+		form_label(B_TRANSLATE("Your name")),
+		form_label(B_TRANSLATE("Username")),
+		form_label(B_TRANSLATE("Password")),
+		form_label(B_TRANSLATE("Confirm password"))
+	};
+	// Each label keeps its own height (BStringView draws its baseline at
+	// the bottom of its frame, it does not centre the text) and sits in
+	// the middle of a box exactly as high as a field, at the top of its
+	// row: the text is centred on the field, not on the hint under it
+	// (lead's review of build w29, 8 Dec 2026).
+	BGroupView* labelBoxes[4];
+	for (int32 i = 0; i < 4; i++) {
+		labels[i]->SetExplicitAlignment(
+			BAlignment(B_ALIGN_RIGHT, B_ALIGN_MIDDLE));
+		labelBoxes[i] = new BGroupView(B_VERTICAL, 0);
+		labelBoxes[i]->GroupLayout()->AddView(labels[i]);
+		labelBoxes[i]->SetExplicitMinSize(
+			BSize(install_px(150), fieldHeight));
+		labelBoxes[i]->SetExplicitMaxSize(
+			BSize(install_px(150), fieldHeight));
+		labelBoxes[i]->SetExplicitAlignment(
+			BAlignment(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_TOP));
+	}
+	grid->AddView(labelBoxes[0], 0, 0);
 	grid->AddView(fNameField, 1, 0);
-	BStringView* usernameLabel = form_label(B_TRANSLATE("Username"));
-	grid->AddView(usernameLabel, 0, 1);
+	grid->AddView(labelBoxes[1], 0, 1);
 	grid->AddView(usernameColumn, 1, 1);
-	BStringView* passwordLabel = form_label(B_TRANSLATE("Password"));
-	grid->AddView(passwordLabel, 0, 2);
+	grid->AddView(labelBoxes[2], 0, 2);
 	grid->AddView(passwordColumn, 1, 2);
-	grid->AddView(form_label(B_TRANSLATE("Confirm password")), 0, 3);
+	grid->AddView(labelBoxes[3], 0, 3);
 	grid->AddView(fConfirmField, 1, 3);
 	// The form keeps one width and the label column keeps its 150 pixels,
 	// so the fields do not move when a hint under them changes (lead's
@@ -485,16 +526,8 @@ InstallWindow::_BuildAccount()
 	// asked for and the grid gave part of it to the label column.
 	grid->SetColumnWeight(0, 0.0f);
 	grid->SetColumnWeight(1, 1.0f);
-	// The username and password labels stand level with their fields,
-	// not with the hint under them.
-	grid->SetMinRowHeight(1, fieldHeight);
-	usernameLabel->SetExplicitAlignment(
-		BAlignment(B_ALIGN_RIGHT, B_ALIGN_TOP));
-	usernameLabel->SetExplicitMinSize(BSize(install_px(150), fieldHeight));
-	grid->SetMinRowHeight(2, fieldHeight);
-	passwordLabel->SetExplicitAlignment(
-		BAlignment(B_ALIGN_RIGHT, B_ALIGN_TOP));
-	passwordLabel->SetExplicitMinSize(BSize(install_px(150), fieldHeight));
+	for (int32 i = 0; i < 4; i++)
+		grid->SetMinRowHeight(i, fieldHeight);
 	form->SetExplicitMinSize(BSize(install_px(560), B_SIZE_UNSET));
 	form->SetExplicitMaxSize(BSize(install_px(560), B_SIZE_UNSET));
 
@@ -517,11 +550,12 @@ BView*
 InstallWindow::_BuildOverview()
 {
 	// T10, T13, P14, P21. Install is gray until the backup is ticked.
-	// BStringViews in a BGridLayout with a flat BButton per row
-	// (docs/design/INSTALLER.md, section 3): Tab reaches every Change.
-	// Rows are 18 mockup pixels apart, 9 above and below the text.
+	// BStringViews in a BGridLayout with a link per row (mockup .chg, the
+	// installer's InstallLink; docs/design/INSTALLER.md, section 3): Tab
+	// reaches every Change. 9 mockup pixels above and below the text, and
+	// a 1 pixel line between the rows (mockup .list li).
 	BCard* listCard = install_card("overviewCard", 16, 11);
-	BGridLayout* grid = new BGridLayout(install_px(12), install_px(18));
+	BGridLayout* grid = new BGridLayout(install_px(12), install_px(9));
 	BGroupLayout* cardLayout = dynamic_cast<BGroupLayout*>(listCard->GetLayout());
 	if (cardLayout != NULL)
 		cardLayout->AddItem(grid);
@@ -539,25 +573,26 @@ InstallWindow::_BuildOverview()
 		fOverviewValue[row]->SetTruncation(B_TRUNCATE_END);
 		fOverviewValue[row]->SetExplicitMaxSize(
 			BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
-		grid->AddView(key, 0, row);
-		grid->AddView(fOverviewValue[row], 1, row);
+		// Rows 0, 2, 4 and 6 hold the text, 1, 3 and 5 the lines.
+		int32 gridRow = row * 2;
+		grid->AddView(key, 0, gridRow);
+		grid->AddView(fOverviewValue[row], 1, gridRow);
 		if (row < 3) {
 			BMessage* change = new BMessage(kMsgChange);
 			change->AddInt32("screen", screens[row]);
-			fOverviewChange[row] = new BButton(NULL, B_TRANSLATE("Change"),
-				change);
-			fOverviewChange[row]->SetFlat(true);
-			BFont changeFont = install_font(12, true);
-			fOverviewChange[row]->SetFont(&changeFont);
-			grid->AddView(fOverviewChange[row], 2, row);
+			fOverviewChange[row] = new InstallLink(NULL,
+				B_TRANSLATE("Change"), change, 12);
+			grid->AddView(fOverviewChange[row], 2, gridRow);
+			grid->AddView(new BSeparatorView(B_HORIZONTAL, B_PLAIN_BORDER),
+				0, gridRow + 1, 3, 1);
 		}
 	}
 	grid->SetColumnWeight(1, 1.0f);
-	// The Settings row has no Change button; every row is as high as the
+	// The Settings row has no Change link; every row is as high as the
 	// rows that have one.
 	float rowHeight = fOverviewChange[0]->MinSize().height;
 	for (int32 row = 0; row < 4; row++)
-		grid->SetMinRowHeight(row, rowHeight);
+		grid->SetMinRowHeight(row * 2, rowHeight);
 
 	fBackupTick = new BCheckBox("backup",
 		B_TRANSLATE("I have a backup of my files"),
@@ -1313,6 +1348,15 @@ InstallWindow::_FillDiskCards()
 {
 	remove_children(fDiskGrid);
 	BGridLayout* grid = dynamic_cast<BGridView*>(fDiskGrid)->GridLayout();
+	// The space that keeps a single card half wide (below) is a layout item,
+	// not a view: remove_children() does not take it away.
+	for (int32 i = grid->CountItems() - 1; i >= 0; i--) {
+		BLayoutItem* item = grid->BLayout::ItemAt(i);
+		if (item->View() == NULL) {
+			grid->RemoveItem(item);
+			delete item;
+		}
+	}
 	bool erase = fMode == R5_INSTALL_ERASE_DISK;
 
 	InstallDisk* chosen = _ChosenDisk();
@@ -1343,6 +1387,17 @@ InstallWindow::_FillDiskCards()
 
 		if (disk->id == fChosenDisk)
 			card->SetValue(B_CONTROL_ON);
+
+		// With one disk the second column stays empty, with the sizes of a
+		// card, so the card is half wide as in the mockup (n2: two
+		// columns, equal cards; lead's review, 8 Dec 2026).
+		if (fDisks.CountDisks() == 1) {
+			BSize min = card->MinSize();
+			BSize preferred = card->PreferredSize();
+			grid->AddItem(new BSpaceLayoutItem(BSize(min.width, 0),
+				BSize(B_SIZE_UNLIMITED, 0), BSize(preferred.width, 0),
+				BAlignment(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_TOP)), 1, 0);
+		}
 	}
 
 	// A disk is chosen in advance only when it is the only one that can be
@@ -1619,25 +1674,8 @@ InstallWindow::_ShowProgress(off_t done, off_t total, bigtime_t elapsed,
 	BString left(part == 0 ? B_TRANSLATE("Installing operating system")
 		: B_TRANSLATE("Setting up recovery"));
 
-	// Time left from the speed so far; nothing in the first seconds, when
-	// the speed says little. Whole minutes, so the text does not jump every
-	// second, through BDurationFormat as Tracker's copy window does, so
-	// every language gets its own plural. A copy still to come is about as
-	// large as this one.
-	BString right;
-	if (done > 0 && elapsed > 5000000) {
-		double seconds = (double)elapsed * (total - done) / done / 1000000.0
-			+ (double)elapsed * total / done / 1000000.0 * (parts - 1 - part);
-		if (seconds < 60)
-			right = B_TRANSLATE("Less than a minute left");
-		else {
-			bigtime_t minutes = (bigtime_t)ceil(seconds / 60.0);
-			BString duration;
-			BDurationFormat().Format(duration, 0, minutes * 60000000LL);
-			right = B_TRANSLATE("About %time% left");
-			right.ReplaceFirst("%time%", duration);
-		}
-	}
+	// The time left (install_time_left(), shared with Recovery's erase).
+	BString right = install_time_left(done, total, elapsed, part, parts);
 	fProgress->SetTo((float)(1000.0 * (part + (double)done / total) / parts),
 		left.String(), right.String());
 }
