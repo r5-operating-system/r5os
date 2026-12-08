@@ -61,7 +61,7 @@ class R5DimmedStringField : public BStringField {
 public:
 								R5DimmedStringField(const char* string)
 									: BStringField(string) {}
-};
+};	// R5DimmedStringField
 // SPDX-SnippetEnd
 
 

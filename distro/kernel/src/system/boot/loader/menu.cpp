@@ -952,13 +952,9 @@ static const char* const kR5Label = "R5 Operating System";
 static const char* const kAdvancedLabel = "Advanced options\xe2\x80\xa6";
 static const char* const kPreviousStateLabel
 	= "R5 Operating System, previous state\xe2\x80\xa6";
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 // R5: the recovery partition (docs/design/INSTALLER.md, section 16, r0)
 static const char* const kRecoveryLabel
 	= "R5 Operating System, recovery\xe2\x80\xa6";
-// SPDX-SnippetEnd
 static const char* const kSafeModeLabel = "Safe mode";
 static const char* const kSafeModeOptionsLabel = "Safe mode options\xe2\x80\xa6";
 static const char* const kDebugOptionsLabel = "Debug options\xe2\x80\xa6";

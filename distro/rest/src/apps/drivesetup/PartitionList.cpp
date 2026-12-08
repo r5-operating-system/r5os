@@ -67,7 +67,11 @@ BBitmapStringField::BBitmapStringField(BBitmap* bitmap, const char* string)
 	:
 	Inherited(string),
 	fBitmap(bitmap),
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	fDimmed(false)
+	// SPDX-SnippetEnd
 {
 }
 

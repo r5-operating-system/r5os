@@ -57,11 +57,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <R5Storage.h>
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 #include <R5RecoveryPartition.h>
-// SPDX-SnippetEnd
 
 #include "ArchiveMounts.h"
 // SPDX-SnippetEnd

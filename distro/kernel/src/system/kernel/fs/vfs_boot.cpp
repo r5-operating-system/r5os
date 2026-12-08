@@ -540,11 +540,11 @@ vfs_mount_boot_file_system(kernel_args* args)
 
 		TRACE(("trying to mount boot partition: %s\n", path.Path()));
 
-		bootDevice = _kern_mount("/boot", path.Path(), fsName, mountFlags,
-			NULL, 0);
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		bootDevice = _kern_mount("/boot", path.Path(), fsName, mountFlags,
+			NULL, 0);
 		if (bootDevice < 0 && recovery) {
 			// BFS refuses a read-only mount while its log holds a transaction
 			// that was not written back (the update service was cut off).
