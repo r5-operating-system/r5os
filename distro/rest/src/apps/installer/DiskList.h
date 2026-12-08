@@ -110,8 +110,8 @@ bool install_has_other_system(BDiskDevice& device);
 // starts every Haiku and R5 volume from its menu.
 bool install_is_haiku_loader(const char* path);
 // True when the EFI partition mounted at mountPoint holds the start
-// files of another system: a folder under EFI that SystemCheck counts as a
-// system (Microsoft, ubuntu, ...; system_check_esp_systems()), or a
+// files of another system: a folder under EFI that BSystemCheck counts as a
+// system (Microsoft, ubuntu, ...; r5_get_esp_system_folders()), or a
 // fallback loader in EFI/BOOT (BOOTX64.EFI and the like) that is not of
 // Haiku's family. windows is set when the folder is Microsoft's. This
 // sees a Windows that is not mounted and has no reserved or recovery

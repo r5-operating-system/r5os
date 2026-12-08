@@ -148,6 +148,14 @@ public:
 				"system/settings/r5-guest-enabled",
 				"system/settings/r5-guest-uid",
 				"system/settings/r5-home-owner",
+				// The installed R5 makes its own network keys at its first
+				// start: the IPv6 privacy key (SLAACClient, RFC 7217) is
+				// made again when it is missing. The DNS servers net_server
+				// wrote from DHCP are left out in ShouldCopyEntry().
+				"system/settings/network/ipv6_privacy_key",
+				// The replicants on the Try R5 sign-in screen; Login makes
+				// an empty shelf at its first start.
+				"system/settings/x-vnd.Haiku-Login/Shelf",
 				// The homes of the people made on the medium; their
 				// account lines are left out by sudo_server
 				// (kMsgSudoInstallAccount).
@@ -268,6 +276,12 @@ public:
 				path);
 			return false;
 		}
+		if (entryPath == "system/settings/network/resolv.conf"
+			&& !_IsStaticResolvConf(entry)) {
+			printf("leaving out '%s', DHCP wrote it in the live session.\n",
+				path);
+			return false;
+		}
 // SPDX-SnippetEnd
 
 		return true;
@@ -277,6 +291,30 @@ private:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	// DNS servers the person typed in Settings (Connections) carry the line
+	// "# Static DNS Only", which net_server keeps (NetServer.cpp). Those
+	// come along; servers from DHCP or IPv6 RDNSS belong to the network the
+	// live session was on, and the installed R5 asks again.
+	bool _IsStaticResolvConf(const BEntry& entry) const
+	{
+		BPath resolvPath;
+		if (entry.GetPath(&resolvPath) != B_OK)
+			return false;
+		FILE* file = fopen(resolvPath.Path(), "r");
+		if (file == NULL)
+			return false;
+		bool isStatic = false;
+		char line[256];
+		while (fgets(line, sizeof(line), file) != NULL) {
+			if (strncmp(line, "# Static DNS Only", 17) == 0) {
+				isStatic = true;
+				break;
+			}
+		}
+		fclose(file);
+		return isStatic;
+	}
+
 	bool _IsKeptInHome(const BEntry& entry, const std::string& path,
 		const struct stat& statInfo) const
 	{
