@@ -1466,6 +1466,39 @@ WorkerThread::_WriteFallbackLoader(partition_id efiID)
 }
 
 
+/*!	Step 3 of docs/design/INSTALLER.md: R5 first in the firmware's start
+	menu, and the next start goes to the new disk even with the stick still
+	in (r5_efi_add_boot_entry(), r5_efi_set_boot_next(), through
+	sudo_server; the installer runs as root). Not fatal: the fallback file
+	that _WriteFallbackLoader() wrote starts R5 on most computers
+	(section 7). B_NOT_SUPPORTED on a BIOS start, in safe mode and for the
+	stick itself; every result is one line in the log.
+*/
+status_t
+WorkerThread::_AddBootEntry(partition_id efiID)
+{
+	BDiskDevice device;
+	BPartition* partition = NULL;
+	BPath path;
+	uint16 number = 0;
+	status_t status = fDDRoster.GetPartitionWithID(efiID, &device,
+		&partition);
+	if (status == B_OK)
+		status = partition->GetPath(&path);
+	if (status == B_OK)
+		status = r5_efi_add_boot_entry(path.Path(), NULL, &number);
+	if (status != B_OK) {
+		install_log("Start: no boot entry (%s), the fallback loader starts R5",
+			strerror(status));
+		return status;
+	}
+	status = r5_efi_set_boot_next(number);
+	install_log("Start: boot entry %04X first, BootNext: %s", number,
+		strerror(status));
+	return status;
+}
+
+
 status_t
 WorkerThread::_WriteLoaderTo(const BPath& mountPoint, const BPath& loaderPath)
 {
@@ -1600,7 +1633,9 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 	if (err != B_OK)
 		return _R5Error(err, R5_STAGE_PREPARE, true);
 	// From here on the new volume is unmounted again at every return.
-	err = _InstallOnto(choices, srcDirectory, targetDirectory, efiID);
+	status_t bootEntry = B_NOT_SUPPORTED;
+	err = _InstallOnto(choices, srcDirectory, targetDirectory, efiID,
+		bootEntry);
 	if (err == B_OK)
 		sync();
 	_UnmountPartition(bfsID);
@@ -1608,7 +1643,11 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 		return err;
 
 	install_log("Install: done");
-	fOwner.SendMessage(MSG_INSTALL_FINISHED);
+	// B_OK: R5 is first in the firmware's start menu and the next start
+	// goes to the new disk (BootNext), also with the stick still in.
+	BMessage finished(MSG_INSTALL_FINISHED);
+	finished.AddInt32("boot entry", bootEntry);
+	fOwner.SendMessage(&finished);
 	return B_OK;
 }
 
@@ -1618,7 +1657,7 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 */
 status_t
 WorkerThread::_InstallOnto(const BMessage& choices, const BPath& srcDirectory,
-	const BPath& targetDirectory, partition_id efiID)
+	const BPath& targetDirectory, partition_id efiID, status_t& bootEntry)
 {
 	if (strcmp(targetDirectory.Path(), srcDirectory.Path()) == 0
 		|| strcmp(targetDirectory.Path(), BOOT_PATH) == 0) {
@@ -1660,6 +1699,7 @@ WorkerThread::_InstallOnto(const BMessage& choices, const BPath& srcDirectory,
 		err = _WriteFallbackLoader(efiID);
 		if (err != B_OK)
 			return _R5Error(err, R5_STAGE_START, true);
+		bootEntry = _AddBootEntry(efiID);
 	} else
 		install_log("Start: no EFI partition on this disk, BIOS only");
 

@@ -10,6 +10,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-08 - Installer: R5 puts itself first in the computer's start menu (step 3)
+
+- **Problem:** #5019 added `r5_efi_add_boot_entry()` and `r5_efi_set_boot_next()` to `libr5admin.so`, but the installer never called them. An installed R5 started only through the fallback loader `EFI/BOOT/BOOTX64.EFI`, and with the stick still in, the computer started the stick again.
+- **What changed:** in stage 5, right after the fallback loader was written, `WorkerThread::_AddBootEntry()` gets the EFI partition's path (`BPartition::GetPath()`), adds the entry "R5 Operating System" first in `BootOrder` and sets `BootNext` to it, so the next start goes to the new disk, also with the stick still in. The order of the other stage 5 steps is unchanged (makebootable, fallback loader, then this, then the finish script). The code is the one the #5019 PR body proposed for the installer.
+- **Not fatal:** any error, `B_NOT_SUPPORTED` included (a BIOS start, Safe mode, the stick itself), writes one log line ("Start: no boot entry (...), the fallback loader starts R5") and the install still counts as done. Success logs "Start: boot entry XXXX first, BootNext: ...". A disk without an EFI partition (BIOS) skips the call. The result goes to the window as int32 `"boot entry"` in `MSG_INSTALL_FINISHED`.
+- **Limits:** the Done screen does not use the result yet. The 10-second countdown (`docs/design/INSTALLER.md`, decision 27) and the sentence that says to choose the disk in the computer's start menu when the entry could not be written (section 7) wait for chosen words, so Done still restarts when the stick is taken out, or on Restart now. Not built and not booted here; the lead builds and tests it on OVMF (install to a GPT disk, restart with the stick still in).
+
 ## 2026-12-07 - Installer: the welcome screen gets the installer's look (section 1a)
 
 - **Problem:** the welcome screen of the installation media (FirstBootPrompt) was still Haiku's window: a language list, a keymap menu, a theme menu, a long text and two buttons, on the bare screen. Since 7 Dec it is the only way into the installer, so section 1a of `docs/design/INSTALLER.md` (W1-W9, mockup `w1`) gives it the installer's look.
