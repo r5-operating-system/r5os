@@ -425,6 +425,12 @@ InstallWindow::_BuildAccount()
 	grid->AddView(passwordColumn, 1, 2);
 	grid->AddView(form_label(B_TRANSLATE("Confirm password")), 0, 3);
 	grid->AddView(fConfirmField, 1, 3);
+	// The form keeps one width and the label column keeps its 150 pixels,
+	// so the fields do not move when a hint under them changes (lead's
+	// QEMU test, 8 Dec 2026: they moved about 30 pixels to the right once
+	// text was typed). Before, the form took the width the longest hint
+	// asked for and the grid gave part of it to the label column.
+	grid->SetColumnWeight(0, 0.0f);
 	grid->SetColumnWeight(1, 1.0f);
 	// The username and password labels stand level with their fields,
 	// not with the hint under them.
@@ -436,7 +442,12 @@ InstallWindow::_BuildAccount()
 	passwordLabel->SetExplicitAlignment(
 		BAlignment(B_ALIGN_RIGHT, B_ALIGN_TOP));
 	passwordLabel->SetExplicitMinSize(BSize(install_px(150), fieldHeight));
+	form->SetExplicitMinSize(BSize(install_px(560), B_SIZE_UNSET));
 	form->SetExplicitMaxSize(BSize(install_px(560), B_SIZE_UNSET));
+	// A hint never widens its column; the field column is wide enough for
+	// the hints of BPasswordStrengthBar::HintFor() and libr5admin.
+	fStrengthHint->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
+	fUsernameHint->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
 
 	BView* view = new BView("account", 0);
 	// The form starts 6 pixels lower (".form" margin-top in the mockup).
@@ -694,6 +705,11 @@ InstallWindow::_Show(int32 screen)
 	fPulse->SetRunning(screen == kScreenInstalling);
 	_UpdateFooter();
 	_TellDeskbar();
+	// After installing, the erase alert or the pill may hold the focus: the
+	// window becomes the active one again, so Enter works on Restart now
+	// and Try again without a click first (lead's QEMU test, 8 Dec 2026).
+	if (screen == kScreenDone || screen == kScreenFailed)
+		Activate();
 }
 
 
