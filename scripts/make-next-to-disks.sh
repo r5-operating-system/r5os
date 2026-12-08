@@ -121,7 +121,7 @@ make_swap() {
 # Sets the version of the NTFS journal's first restart page to 2.0, what
 # Windows writes when Fast Startup keeps metadata, on partition <n> of
 # <image> (formatted by R5 in step 2). Same layout as
-# system_check_ntfs_journal() in distro/rest/src/apps/installer/SystemCheck.cpp.
+# system_check_ntfs_journal() in distro/storage/SystemCheck.cpp.
 patch_journal_2_0() {
 	python3 - "$1" "$(part_offset "$1" "$2")" <<'PY'
 import struct, sys
