@@ -259,6 +259,8 @@ public:
 								BArchiveWriter(const char* path,
 									const char* format,
 									const BMessage* options = NULL);
+								// The caller keeps "target": delete it
+								// after the writer, not before.
 								BArchiveWriter(BPositionIO* target,
 									const char* format,
 									const BMessage* options = NULL);

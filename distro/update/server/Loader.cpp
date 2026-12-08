@@ -19,6 +19,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <fs_info.h>
 #include <fs_volume.h>
 #include <stdio.h>
 #include <string.h>
@@ -29,6 +30,7 @@
 #include <Directory.h>
 #include <DiskDevice.h>
 #include <DiskDeviceRoster.h>
+#include <DiskDeviceVisitor.h>
 #include <Partition.h>
 #include <Path.h>
 #include <Volume.h>
@@ -69,21 +71,53 @@ collect_esps(BPartition* partition, partition_id* ids, int32& count)
 }
 
 
+/*!	Finds the mounted partition of one volume. GetPartitionForPath() takes
+	a device path (/dev/disk/...), not a mount point such as /boot.
+*/
+class VolumePartitionVisitor : public BDiskDeviceVisitor {
+public:
+	VolumePartitionVisitor(dev_t volume)
+		:
+		fVolume(volume)
+	{
+	}
+
+	virtual bool Visit(BDiskDevice* device)
+	{
+		return Visit(device, 0);
+	}
+
+	virtual bool Visit(BPartition* partition, int32 level)
+	{
+		BVolume volume;
+		return partition->GetVolume(&volume) == B_OK
+			&& volume.Device() == fVolume;
+	}
+
+private:
+	dev_t	fVolume;
+};
+
+
 /*!	The EFI system partition of the disk /boot is on. Exactly one: with two
 	the firmware's choice is not known here, and nothing is written.
 */
 static status_t
 find_boot_esp(partition_id& _id, BString& error)
 {
+	dev_t bootVolume = dev_for_path("/boot");
+	if (bootVolume < 0) {
+		error.SetToFormat("/boot is not a volume: %s", strerror(bootVolume));
+		return bootVolume;
+	}
 	BDiskDeviceRoster roster;
 	BDiskDevice device;
 	BPartition* bootPartition = NULL;
-	status_t status = roster.GetPartitionForPath("/boot", &device,
-		&bootPartition);
-	if (status != B_OK) {
-		error.SetToFormat("the disk of /boot is not known: %s",
-			strerror(status));
-		return status;
+	VolumePartitionVisitor visitor(bootVolume);
+	if (!roster.VisitEachMountedPartition(&visitor, &device,
+			&bootPartition) || bootPartition == NULL) {
+		error = "the disk of /boot is not known";
+		return B_ENTRY_NOT_FOUND;
 	}
 
 	partition_id ids[2];

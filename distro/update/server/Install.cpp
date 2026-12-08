@@ -326,6 +326,13 @@ commit_update(const UpdatePlan& plan, BString& oldState, BString& error)
 	}
 
 	oldState = result.OldStateDirectory();
+
+	// package_daemon moved the files out; the empty folder is the client's
+	// to remove, as BPackageManager::_CommitPackageChanges() does.
+	if (rmdir(transactionPath.Path()) != 0) {
+		syslog(LOG_ERR, "update_service: %s not removed: %s",
+			transactionPath.Path(), strerror(errno));
+	}
 	return B_OK;
 }
 
