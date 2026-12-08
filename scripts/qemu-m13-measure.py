@@ -37,6 +37,7 @@ import socket
 import subprocess
 import sys
 import time
+import r5_try_image
 
 sys.stdout.reconfigure(line_buffering=True)
 
@@ -247,6 +248,8 @@ def main():
         commands = ["mkdir myfs/home/config/settings/kernel", "mkdir " + drivers]
         for target, name in planted.items():
             commands += ["rm " + target, "cp :%s/%s %s" % (stage, name, target)]
+        # Try R5, as the test signs in (installer audit H1).
+        r5_try_image.plant(bfs, image, stage)
         text = bfs(image, commands)
         if "Unmounting FS failed" in text:
             print(text)

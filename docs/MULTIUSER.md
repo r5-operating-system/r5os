@@ -60,7 +60,7 @@ Detect actual layout. Typical live disk: one `user` and `/boot/home` already ful
 
 ## Try R5 and an installed R5 (accounts step 5, 24 Nov 2026)
 
-The R5 image is the live medium. `distro/image/r5_late_image` puts `/boot/system/settings/r5-live-medium` (root-owned) in the image. The Installer leaves that file out (`distro/rest/src/apps/installer/WorkerThread.cpp`), so an installed R5 does not have it. `r5_is_live_medium()` in `libr5admin.so` (`<R5Admin.h>`) checks for it; Sign in, `AccountAdmin`, the password check and the welcome screen use that one call.
+The R5 stick image is the live medium. `distro/image/r5_late_live_medium` puts `/boot/system/settings/r5-live-medium` (root-owned) in the image; `distro/UserBuildConfig` runs that script only for `@r5-anyboot` (since 8 Dec 2026, installer audit H1). The Installer leaves that file out (`distro/rest/src/apps/installer/WorkerThread.cpp`), so an installed R5 does not have it. `r5_is_live_medium()` in `libr5admin.so` (`<R5Admin.h>`) checks for it; Sign in, `AccountAdmin`, the password check and the welcome screen use that one call.
 
 **Try R5 (the live medium).**
 - The account keeps no password. Sign in shows no password field, and shows the note "You're trying R5. Passwords for mail and online accounts are forgotten when you shut down." (since 25 Nov 2026; Wi-Fi passwords are kept)
@@ -72,7 +72,9 @@ The R5 image is the live medium. `distro/image/r5_late_image` puts `/boot/system
 - Login checks again that the account still has no password, then writes an Argon2id hash and the name (`set_first_password()`). It signs in with the new password, so the key store gets its password protector at that sign-in.
 - Without a new password Login refuses the sign-in ("Choose a password first."). An existing install whose account has no password gets the same screen at its next Sign in.
 
-The QEMU and VirtualBox images are the R5 image, so they count as Try R5. To test the first-start screen, remove `/boot/system/settings/r5-live-medium` from a copy of the image.
+Since 8 Dec 2026 (installer audit H1) the raw image (`@r5-raw`, QEMU and VirtualBox) and the VMware image are not the live medium: they start like an installed R5, with the language screen once and then Sign in's first-start screen for `user`. A QEMU test that signs in the Try R5 way plants the marker in its own copy of the image (`scripts/r5_try_image.py`).
+
+**What the installer takes to the new disk** (since 8 Dec 2026, installer audit H2). The system and the image's settings, the person's language and keyboard, Wi-Fi networks, and the account typed in the installer. Not: the live home's files (only its folders, the Desktop links into `/boot/system` and the kernel driver settings), `/boot/home/users` and the accounts with a home there (their `passwd`, `shadow` and group lines, left out by sudo_server), the administrator-prompt grants, the session, guest and home-owner files, and the contents of `system/var/log`, `system/var/run`, `system/var/root`, `system/var/r5-archives` and `system/cache/tmp`. The list is `WorkerThread::EntryFilter`.
 
 ## Limits found in the review of steps 1 to 4 (24 Nov 2026)
 

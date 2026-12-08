@@ -284,5 +284,14 @@ BString system_check_esp_folder_name(const char* folder, bool* isSystem);
 // disk list both use it.
 void system_check_esp_systems(const char* mountPoint, BStringList* folders);
 
+// True when the volume of  partition belongs to Windows, so that R5 on its
+// installation medium mounts it only read-only (installer audit M4, the
+// mount_server and DriveSetup): NTFS, and FAT or exFAT (the EFI system
+// partition included) on a disk where the checks above see Windows: an
+// NTFS or BitLocker partition, a Microsoft reserved or recovery partition,
+// a dynamic disk, or Windows' start folder on a start partition that is
+// already mounted. Reads only; mounts nothing.
+bool system_check_windows_volume(const BPartition* partition);
+
 
 #endif	// SYSTEM_CHECK_H

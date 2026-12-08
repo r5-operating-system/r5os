@@ -11,7 +11,7 @@
 
 	Only a team with effective uid 0 may open the device; on the system
 	that is sudo_server, which carries out r5_efi_add_boot_entry() and
-	r5_efi_set_boot_next() (<R5Admin.h>) for an administrator. The device
+	r5_efi_set_boot_next() (<R5Admin.h>) for uid 0 only. The device
 	is absent when the EFI runtime module is (BIOS start, safe mode, ...).
 
 	Reads: any variable of the global GUID (BootOrder, Boot####, BootNext,

@@ -22,6 +22,7 @@
 #include <DiskDevice.h>
 #include <DiskDeviceRoster.h>
 #include <DiskDeviceTypes.h>
+#include <DiskSystem.h>
 #include <Drivers.h>
 #include <Entry.h>
 #include <File.h>
@@ -1125,4 +1126,44 @@ SystemCheck::Archive(BMessage* into) const
 			into->AddInt32("suggested room", i);
 	}
 	return B_OK;
+}
+
+
+bool
+system_check_windows_volume(const BPartition* partition)
+{
+	if (partition == NULL)
+		return false;
+	BDiskSystem diskSystem;
+	if (partition->GetDiskSystem(&diskSystem) != B_OK
+		|| diskSystem.ShortName() == NULL) {
+		return false;
+	}
+	const char* name = diskSystem.ShortName();
+	if (strcmp(name, "ntfs") == 0)
+		return true;
+	if (strcmp(name, "fat") != 0 && strcmp(name, "exfat") != 0)
+		return false;
+
+	// FAT or exFAT, the EFI system partition included: Windows' when this
+	// disk holds Windows. The checks without a mount (a mount here would
+	// be a device update in the middle of the caller's own mount).
+	const BPartition* device = partition->Device();
+	if (device == NULL)
+		return false;
+	SystemCheck check(device->ID(), 0);
+	if (check.InitCheck() != B_OK)
+		return false;
+	for (int32 i = 0; i < check.CountSystems(); i++) {
+		if (check.SystemAt(i)->name == "Windows")
+			return true;
+	}
+	const uint32 kWindowsFlags = SYSTEM_CHECK_NTFS | SYSTEM_CHECK_BITLOCKER
+		| SYSTEM_CHECK_MICROSOFT_RESERVED | SYSTEM_CHECK_WINDOWS_RECOVERY
+		| SYSTEM_CHECK_DYNAMIC_DISK;
+	for (int32 i = 0; i < check.CountPartitions(); i++) {
+		if ((check.PartitionAt(i)->flags & kWindowsFlags) != 0)
+			return true;
+	}
+	return false;
 }

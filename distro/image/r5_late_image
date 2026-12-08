@@ -20,11 +20,9 @@ $rm -f "${tPrefix}system/cache/package-repositories/Haiku"
 echo "R5: creating /boot/home/Shared"
 $mkdir -p "${tPrefix}home/Shared"
 
-# Accounts step 5 (docs/MULTIUSER.md, "Try R5 and an installed R5"). This
-# file marks the image as the live medium ("Try R5"): its account keeps no
-# password and its key store lives in memory only. The Installer does not
-# copy it (distro/rest/src/apps/installer/WorkerThread.cpp), so an installed
-# R5 asks for a password before its first desktop.
+# The live-medium marker (Try R5) is not written here: only the stick image
+# gets it, from r5_late_live_medium (installer audit H1).
+
 # Display Core is on by default on a release-supported GPU (docs/DISPLAY-CORE.md).
 # Its crash marker must already exist: the accelerant only writes it in place,
 # because BFS can lose a file that was created just before a hard power-off,
@@ -37,13 +35,6 @@ printf '0%62s\n' '' > "$r5DcMarker"
 $cp "${sPrefix}$r5DcMarker" \
 	"${tPrefix}home/config/settings/kernel/drivers/radeon_hd_display_core_marker"
 rm -f "$r5DcMarker"
-
-echo "R5: marking the image as the live medium"
-r5LiveMarker="$(mktemp)"
-printf '%s\n' "This R5 runs from its install medium (Try R5)." \
-	"The Installer does not copy this file." > "$r5LiveMarker"
-$cp "${sPrefix}$r5LiveMarker" "${tPrefix}system/settings/r5-live-medium"
-rm -f "$r5LiveMarker"
 
 # Issue #68: root is uid 0 with home /boot/system/var/root and locked ('!')
 # in /etc/shadow from the first boot; user is uid 1001 with an empty shadow

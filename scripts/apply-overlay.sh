@@ -27,6 +27,10 @@ echo "Wrote $DEST (HAIKU_REVISION=${REV})"
 lateImage="$ROOT/haiku/build/scripts/r5_late_image"
 tr -d '\r' < "$ROOT/distro/image/r5_late_image" > "$lateImage"
 echo "Wrote $lateImage"
+# Only the stick image runs this one (@r5-anyboot, installer audit H1).
+liveImage="$ROOT/haiku/build/scripts/r5_late_live_medium"
+tr -d '\r' < "$ROOT/distro/image/r5_late_live_medium" > "$liveImage"
+echo "Wrote $liveImage"
 
 # Stick boot tools (docs/STICK-BOOT-TOOLS.md). UserBuildConfig installs them
 # from here in /boot/system/non-packaged/bin, so the image always has the

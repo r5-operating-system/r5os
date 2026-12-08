@@ -112,6 +112,12 @@ switch $(HAIKU_BUILD_PROFILE) {
 		# distro/image/r5_late_image, copied by scripts/apply-overlay.sh.
 		HAIKU_IMAGE_LATE_USER_SCRIPTS
 			+= [ FDirName $(HAIKU_TOP) build scripts r5_late_image ] ;
+		# The live-medium marker (Try R5) only on the installation medium,
+		# not on the raw or VMware image (installer audit H1).
+		if $(HAIKU_BUILD_PROFILE) = r5-anyboot {
+			HAIKU_IMAGE_LATE_USER_SCRIPTS
+				+= [ FDirName $(HAIKU_TOP) build scripts r5_late_live_medium ] ;
+		}
 	}
 
 	# Haiku's minimum profiles (minimum-raw, minimum-anyboot, ...): the
