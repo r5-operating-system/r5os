@@ -10,6 +10,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-08 - Recovery and installer: screens as the mockups, Restart in the recovery pill
+
+- **Problem:** in the lead's first QEMU run of recovery (build w25), Restart in the recovery pill did nothing while Recovery ran. Several screens also differed from the approved mockups (`docs/design/installer-mockup`, `r0` to `r6`, `w1`, `n1` to `n6`; owner: "1 op 1").
+- **What changed:**
+  - Recovery pill: Restart and Shut down go to Recovery (`R5_RECOVERY_RESTART`), which restarts through its own `_kern_shutdown()` path. Recovery takes activation back when the pill shows. The registrar's own path is only used when Recovery is not running. The exact refusal in the registrar was not found.
+  - Recovery sign-in (r1): a centred form with 110 pixel labels and 300 pixel fields, no reveal eye (new `BPasswordControl::SetShowsRevealButton()`), "Forgot your password?…" as a blue link (new `InstallLink`, shared by the installer), only Sign in at the bottom right; Back and Restart no longer show there (`IsHidden()` counted the hidden window).
+  - Recovery home (r2): three cards of equal height (libr5ui's `BChoiceCard` now honours an explicit height through `GetHeightForWidth()`), the Clock icon from `/boot/system/demos/Clock`.
+  - Finished screen: one card with the icon, a title and one line, and "Restart now". After a failure, "Back to recovery" returns to the sign-in screen when nobody has signed in yet.
+  - Erase alert (r6, n4a): the panel behind it is dimmed (`InstallPanelView::SetDimmed()`, the mockup's scrim); its buttons use the footer style.
+  - Boot menu (r0): labels show three dots, because the firmware's `TestString()` gives a yes for a glyph its font lacks; "previous state…" no longer shows "(Current: …)"; no line before Back.
+  - Installer: bold accent buttons (Next, Install, Restart now), welcome cards 250 pixels high, "Change" on the check screen as a blue link with lines between the rows, the step above the progress bar bold.
+- **Limits:** the EFI text console has 8 background colours, so the boot menu's selection stays the console blue, not `#0084ff`, and rows cannot get the mockup's spacing or bold text. Not changed and asked of the lead: the window tab on the welcome screen and installer (the mockup has none, INSTALLER.md records the owner's tab of 7 Dec), the recovery pill's items (mockup and section 16 differ), and the time left under the progress bar (mockup) or above it (owner, 7 Dec). The header sits a few pixels lower than in the mockup (font metrics).
+- **Tested:** not built or run here; the lead builds and compares the screenshots in QEMU, Glass and Safe mode.
+
 ## 2026-12-08 - Recovery partition: type, boot item, read-only start and the Recovery app (draft)
 
 - **Problem:** when R5 no longer starts there is no way back short of a USB stick (`docs/design/INSTALLER.md`, section 16, approved by the owner on 8 Dec 2026, mockup screens `r0` to `r6`).
