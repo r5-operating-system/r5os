@@ -17,6 +17,10 @@
 # file planted in /boot/home with TRTEST_EXTRA:
 #   next-to-prepare   step 2 of scripts/make-next-to-disks.sh: format and
 #                     fill the NTFS partitions, no checks
+#   next-to-resize    also run ntfsresize's minimum and dry run
+#                     (--no-action) on the room chosen on windows.img, once
+#                     the ntfsresize package is in the image; never the
+#                     real resize
 # Use a fresh copy of the image for each boot (the planted files stay).
 
 out=/boot/home/trtest-out
@@ -230,6 +234,19 @@ expect "no mount: verdict refuses" "verdict: not shut down\|verdict: not inspect
 df > "$out/df-after.txt" 2>&1
 if grep -q "Windows\|Data\|EFI" "$out/df-after.txt"; then
 	note "WARN a test volume is mounted after the check (Tracker may have mounted it at start)"
+fi
+
+if [ -e /boot/home/next-to-resize ]; then
+	note "ntfsresize: $(/boot/system/bin/ntfsresize --version 2>&1 | head -1)"
+	"$check" --resize-dry-run > "$out/next-to-resize.txt" 2>&1
+	note "dry run exit $?"
+	expect "resize: minimum read" "minimum: .*(No error)" "$out/next-to-resize.txt"
+	expect "resize: dry run passed" "dry run: ok" "$out/next-to-resize.txt"
+	expect "resize: ntfsresize said so" "read-only test run ended successfully" "$out/next-to-resize.txt"
+	if [ "$(grep -c 'dry run to' "$out/next-to-resize.txt")" != 1 ]; then
+		note "FAIL resize: dry run ran on more than one disk"
+		fails=$((fails + 1))
+	fi
 fi
 
 note "done, $fails failed"
