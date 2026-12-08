@@ -1306,8 +1306,7 @@ user_menu_recovery(Menu* menu, MenuItem* item)
 	status_t status = sBootVolume->SetTo(volume);
 	update_continue_booting_menu_item(status);
 	if (status != B_OK) {
-		dprintf("R5 recovery: cannot start the recovery volume: %s
-",
+		dprintf("R5 recovery: cannot start the recovery volume: %s\n",
 			strerror(status));
 		return true;
 	}

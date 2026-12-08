@@ -521,8 +521,7 @@ vfs_mount_boot_file_system(kernel_args* args)
 				// Only the recovery partition is started this way; never
 				// another volume read-only by mistake.
 				dprintf("R5 recovery: %s is not the recovery partition, "
-					"skipped
-", path.Path());
+					"skipped\n", path.Path());
 				continue;
 			}
 			fsName = "bfs:write_overlay";
@@ -552,14 +551,12 @@ vfs_mount_boot_file_system(kernel_args* args)
 			// Let BFS replay its log, the one write; write_overlay still
 			// keeps everything else in memory.
 			dprintf("R5 recovery: read-only mount failed (%s), retrying so "
-				"BFS can replay its log
-", strerror(bootDevice));
+				"BFS can replay its log\n", strerror(bootDevice));
 			bootDevice = _kern_mount("/boot", path.Path(), fsName, 0, NULL, 0);
 		}
 		if (bootDevice >= 0 && recovery)
 			dprintf("R5 recovery: boot volume mounted read-only, writes stay "
-				"in memory
-");
+				"in memory\n");
 		// SPDX-SnippetEnd
 		if (bootDevice >= 0) {
 			dprintf("Mounted boot partition: %s\n", path.Path());

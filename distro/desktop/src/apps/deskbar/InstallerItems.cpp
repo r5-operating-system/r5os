@@ -448,8 +448,7 @@ HandleInstallerMessage(BMessage* message)
 			if (sInstallerRecovery) {
 				sRecoverySignedIn = message->GetBool("signed in", false);
 				syslog(LOG_INFO, "Deskbar: recovery pill, Terminal and "
-					"DriveSetup %s
-", sRecoverySignedIn ? "on" : "off");
+					"DriveSetup %s\n", sRecoverySignedIn ? "on" : "off");
 			}
 			break;
 		case kMsgInstallerTerminal:

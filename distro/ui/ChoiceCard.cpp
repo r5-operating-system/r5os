@@ -412,16 +412,14 @@ BChoiceCard::_Choose()
 
 
 // SetIconAbove() with a summary (8 Dec 2026, the recovery app's r2): the
-// title's lines (a "
-" in the label breaks it) and the summary wrapped to
+// title's lines (a "\n" in the label breaks it) and the summary wrapped to
 // the card, both centred under the icon.
 static void
 icon_above_title_lines(const char* label, BStringList& lines)
 {
 	lines.MakeEmpty();
 	BString text(label != NULL ? label : "");
-	text.Split("
-", false, lines);
+	text.Split("\n", false, lines);
 	if (lines.IsEmpty())
 		lines.Add("");
 	while (lines.CountStrings() > 2)
