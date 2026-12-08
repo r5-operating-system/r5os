@@ -1,0 +1,558 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * update_service: the R5 update service (docs/design/X1-TEST-UPDATER.md).
+ * A launch_daemon service that runs as uid 0. While a channel file is there
+ * it fetches the channel's signed list at every interval, downloads the
+ * packages that differ, installs them in one package_daemon transaction and
+ * restarts. In the test channel it sends the logs of every start to the
+ * channel's server. Requests come only through its admin port
+ * (<R5Update.h>).
+ */
+
+
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <syslog.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <Autolock.h>
+#include <DataIO.h>
+#include <File.h>
+#include <Locker.h>
+#include <Message.h>
+#include <Server.h>
+
+#include <R5Admin.h>
+#include <R5Update.h>
+
+#include "Channel.h"
+#include "Install.h"
+#include "LogUpload.h"
+
+
+static const char* const kSettingsDirectory = "/boot/system/settings/r5-update";
+static const char* const kStateFile = "/boot/system/settings/r5-update/state";
+static const bigtime_t kNoChannelInterval = 60000000;
+static const size_t kMaxStateSize = 64 * 1024;
+
+
+namespace {
+
+
+/*!	What the service keeps between starts. */
+struct UpdateState {
+	UpdateState()
+		:
+		build(0),
+		pending(false)
+	{
+	}
+
+	status_t Load()
+	{
+		BFile file(kStateFile, B_READ_ONLY);
+		if (file.InitCheck() != B_OK)
+			return file.InitCheck();
+		struct stat st;
+		if (file.GetStat(&st) != B_OK || st.st_uid != 0
+			|| (st.st_mode & (S_IWGRP | S_IWOTH)) != 0
+			|| st.st_size > (off_t)kMaxStateSize) {
+			return B_NOT_ALLOWED;
+		}
+		BMessage archive;
+		status_t status = archive.Unflatten(&file);
+		if (status != B_OK)
+			return status;
+		buildId = archive.GetString("build id", "");
+		build = archive.GetInt32("build", 0);
+		pending = archive.GetBool("pending", false);
+		oldState = archive.GetString("old state", "");
+		return B_OK;
+	}
+
+	status_t Save() const
+	{
+		BMessage archive('r5uS');
+		archive.AddString("build id", buildId);
+		archive.AddInt32("build", build);
+		archive.AddBool("pending", pending);
+		archive.AddString("old state", oldState);
+		BMallocIO data;
+		status_t status = archive.Flatten(&data);
+		if (status != B_OK)
+			return status;
+		mkdir(kSettingsDirectory, 0755);
+		return r5_admin_replace_file(kStateFile, data.Buffer(),
+			data.BufferLength(), 0600, 0, 0);
+	}
+
+	BString		buildId;
+	int32		build;
+	bool		pending;
+		// installed, the restart has not reached Sign in yet
+	BString		oldState;
+};
+
+
+}	// namespace
+
+
+class UpdateService : public BServer {
+public:
+								UpdateService(status_t* error);
+	virtual						~UpdateService();
+
+			status_t			Init();
+
+	virtual	void				MessageReceived(BMessage* message);
+	virtual	bool				QuitRequested();
+
+private:
+	static	void				_AdminRequest(BMessage* request,
+									const r5_admin_sender& sender,
+									BMessage* reply, void* cookie);
+			void				_HandleAdmin(BMessage* request,
+									const r5_admin_sender& sender,
+									BMessage* reply);
+
+	static	status_t			_WorkerEntry(void* data);
+			void				_Worker();
+			void				_Check(const ChannelSettings& settings);
+			void				_Started(const ChannelSettings* settings);
+
+			void				_SetState(const char* state,
+									const char* error = NULL);
+			status_t			_SaveUpdateState(const BString& buildId,
+									int32 build, bool pending,
+									const BString& oldState);
+
+private:
+			BLocker				fLock;
+			port_id				fAdminPort;
+			sem_id				fWakeSem;
+			thread_id			fWorker;
+			volatile bool		fQuitting;
+			bool				fStartedReported;
+			bool				fStartedHandled;
+
+			UpdateState			fUpdateState;
+
+			// The status, under fLock.
+			BString				fStatusState;
+			BString				fStatusError;
+			BString				fStatusChannel;
+			bool				fStatusTest;
+			bigtime_t			fStatusLastCheck;
+			BString				fStatusLogKey;
+};
+
+
+UpdateService::UpdateService(status_t* error)
+	:
+	BServer(R5_UPDATE_SERVICE_SIGNATURE, false, error),
+	fLock("update service"),
+	fAdminPort(-1),
+	fWakeSem(-1),
+	fWorker(-1),
+	fQuitting(false),
+	fStartedReported(false),
+	fStartedHandled(false),
+	fStatusState(R5_UPDATE_STATE_OFF),
+	fStatusTest(false),
+	fStatusLastCheck(0)
+{
+}
+
+
+UpdateService::~UpdateService()
+{
+	fQuitting = true;
+	if (fAdminPort >= 0) {
+		r5_admin_port_stop(fAdminPort);
+		fAdminPort = -1;
+	}
+	if (fWakeSem >= 0) {
+		delete_sem(fWakeSem);
+		fWakeSem = -1;
+	}
+	if (fWorker >= 0) {
+		status_t dummy;
+		wait_for_thread(fWorker, &dummy);
+	}
+}
+
+
+status_t
+UpdateService::Init()
+{
+	status_t status = fUpdateState.Load();
+	if (status != B_OK && status != B_ENTRY_NOT_FOUND) {
+		syslog(LOG_ERR, "update_service: the state file cannot be used (%s); "
+			"starting without it", strerror(status));
+		fUpdateState = UpdateState();
+	}
+
+	fWakeSem = create_sem(0, "update service wake");
+	if (fWakeSem < 0)
+		return fWakeSem;
+
+	status = r5_admin_port_start("update_service admin", _AdminRequest, this,
+		&fAdminPort);
+	if (status != B_OK) {
+		syslog(LOG_ERR, "update_service: no admin port: %s", strerror(status));
+		return status;
+	}
+
+	fWorker = spawn_thread(_WorkerEntry, "update service worker",
+		B_LOW_PRIORITY, this);
+	if (fWorker < 0)
+		return fWorker;
+	resume_thread(fWorker);
+
+	syslog(LOG_INFO, "update_service: ready (build id %s%s)",
+		fUpdateState.buildId.IsEmpty() ? "none" : fUpdateState.buildId.String(),
+		fUpdateState.pending ? ", waiting for Sign in" : "");
+	return B_OK;
+}
+
+
+void
+UpdateService::MessageReceived(BMessage* message)
+{
+	if (r5_admin_port_reply(message, fAdminPort))
+		return;
+	BServer::MessageReceived(message);
+}
+
+
+bool
+UpdateService::QuitRequested()
+{
+	fQuitting = true;
+	if (fWakeSem >= 0)
+		release_sem(fWakeSem);
+	return true;
+}
+
+
+/*static*/ void
+UpdateService::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
+	BMessage* reply, void* cookie)
+{
+	static_cast<UpdateService*>(cookie)->_HandleAdmin(request, sender, reply);
+}
+
+
+void
+UpdateService::_HandleAdmin(BMessage* request, const r5_admin_sender& sender,
+	BMessage* reply)
+{
+	switch (request->what) {
+		case R5_UPDATE_CHECK_NOW:
+			if (!r5_admin_sender_elevated(sender)) {
+				reply->AddInt32("status", B_NOT_ALLOWED);
+				return;
+			}
+			release_sem(fWakeSem);
+			reply->AddInt32("status", B_OK);
+			return;
+
+		case R5_UPDATE_GET_STATUS:
+		{
+			BAutolock _(fLock);
+			reply->AddInt32("status", B_OK);
+			reply->AddString("state", fStatusState);
+			if (!fStatusChannel.IsEmpty())
+				reply->AddString("channel", fStatusChannel);
+			reply->AddBool("test", fStatusTest);
+			reply->AddInt32("build", fUpdateState.build);
+			reply->AddString("build id", fUpdateState.buildId);
+			if (!fStatusError.IsEmpty())
+				reply->AddString("error", fStatusError);
+			reply->AddInt64("last check", fStatusLastCheck);
+			if (!fStatusLogKey.IsEmpty())
+				reply->AddString("log key", fStatusLogKey);
+			return;
+		}
+
+		case R5_UPDATE_STARTED:
+			// Login, when Sign in is on screen. Only uid 0: an account that
+			// could send it would confirm a start that did not happen.
+			if (sender.uid != 0) {
+				reply->AddInt32("status", B_NOT_ALLOWED);
+				return;
+			}
+			{
+				BAutolock _(fLock);
+				fStartedReported = true;
+			}
+			release_sem(fWakeSem);
+			reply->AddInt32("status", B_OK);
+			return;
+
+		default:
+			reply->AddInt32("status", B_BAD_VALUE);
+			return;
+	}
+}
+
+
+/*static*/ status_t
+UpdateService::_WorkerEntry(void* data)
+{
+	static_cast<UpdateService*>(data)->_Worker();
+	return B_OK;
+}
+
+
+void
+UpdateService::_Worker()
+{
+	bigtime_t interval = kNoChannelInterval;
+	while (!fQuitting) {
+		acquire_sem_etc(fWakeSem, 1, B_RELATIVE_TIMEOUT, interval);
+		if (fQuitting)
+			break;
+
+		ChannelSettings settings;
+		BString error;
+		status_t status = load_channel_settings(settings, error);
+		bool haveChannel = status == B_OK;
+		{
+			BAutolock _(fLock);
+			fStatusChannel = haveChannel ? settings.url : BString();
+			fStatusTest = haveChannel && settings.test;
+		}
+		if (!haveChannel) {
+			interval = kNoChannelInterval;
+			if (status == B_ENTRY_NOT_FOUND)
+				_SetState(R5_UPDATE_STATE_OFF);
+			else {
+				syslog(LOG_ERR, "update_service: %s", error.String());
+				_SetState(R5_UPDATE_STATE_OFF, error.String());
+			}
+		} else
+			interval = settings.interval;
+
+		bool started;
+		{
+			BAutolock _(fLock);
+			started = fStartedReported && !fStartedHandled;
+		}
+		if (started)
+			_Started(haveChannel ? &settings : NULL);
+
+		if (haveChannel && !fQuitting)
+			_Check(settings);
+	}
+}
+
+
+void
+UpdateService::_SetState(const char* state, const char* error)
+{
+	BAutolock _(fLock);
+	fStatusState = state;
+	if (error != NULL)
+		fStatusError = error;
+	else if (strcmp(state, R5_UPDATE_STATE_FAILED) != 0)
+		fStatusError.Truncate(0);
+}
+
+
+/*!	Only the worker changes fUpdateState; under fLock, so that a status
+	request reads it whole.
+*/
+status_t
+UpdateService::_SaveUpdateState(const BString& buildId, int32 build,
+	bool pending, const BString& oldState)
+{
+	UpdateState state;
+	{
+		BAutolock _(fLock);
+		fUpdateState.buildId = buildId;
+		fUpdateState.build = build;
+		fUpdateState.pending = pending;
+		fUpdateState.oldState = oldState;
+		state = fUpdateState;
+	}
+	return state.Save();
+}
+
+
+/*!	This start reached Sign in: the installed build works. */
+void
+UpdateService::_Started(const ChannelSettings* settings)
+{
+	{
+		BAutolock _(fLock);
+		fStartedHandled = true;
+	}
+
+	const char* kind = "same";
+	if (fUpdateState.pending) {
+		kind = "new";
+		status_t status = _SaveUpdateState(fUpdateState.buildId,
+			fUpdateState.build, false, fUpdateState.oldState);
+		syslog(LOG_INFO, "update_service: build %s started (%s)",
+			fUpdateState.buildId.String(), strerror(status));
+		clean_update_cache();
+		if (settings != NULL) {
+			int32 removed = 0;
+			prune_old_states(settings->keepStates, &removed);
+			if (removed > 0) {
+				syslog(LOG_INFO, "update_service: removed %" B_PRId32
+					" old state(s), %" B_PRId32 " kept", removed,
+					settings->keepStates);
+			}
+		}
+	}
+
+	if (settings == NULL || !settings->test)
+		return;
+
+	LogKey key;
+	status_t status = load_log_key(key, true);
+	if (status != B_OK) {
+		syslog(LOG_ERR, "update_service: no log key: %s", strerror(status));
+		return;
+	}
+	{
+		BAutolock _(fLock);
+		fStatusLogKey = hex_string(key.publicKey, sizeof(key.publicKey));
+	}
+
+	BString info;
+	time_t now = time(NULL);
+	char date[64];
+	strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S", localtime(&now));
+	info.SetToFormat("build id: %s\nbuild: %" B_PRId32 "\nstart: %s\n"
+		"time: %s\nlog key: %s\n",
+		fUpdateState.buildId.IsEmpty() ? "none" : fUpdateState.buildId.String(),
+		fUpdateState.build, kind, date, fStatusLogKey.String());
+
+	PinnedClient client(*settings);
+	BString error;
+	status = upload_logs(client, key, info, error);
+	wipe_log_key(key);
+	if (status != B_OK) {
+		syslog(LOG_ERR, "update_service: logs not sent: %s", error.String());
+		_SetState(R5_UPDATE_STATE_FAILED, error.String());
+	} else
+		syslog(LOG_INFO, "update_service: logs sent (%s start)", kind);
+}
+
+
+void
+UpdateService::_Check(const ChannelSettings& settings)
+{
+	if (fUpdateState.pending) {
+		// Installed and restarted, but Sign in was not reached yet. Nothing
+		// new goes on top of a start that is not confirmed.
+		return;
+	}
+
+	_SetState(R5_UPDATE_STATE_CHECKING);
+	{
+		BAutolock _(fLock);
+		fStatusLastCheck = real_time_clock();
+	}
+
+	PinnedClient client(settings);
+	ChannelList list;
+	BString error;
+	status_t status = fetch_channel_list(client, settings, list, error);
+	if (status != B_OK) {
+		syslog(LOG_ERR, "update_service: %s", error.String());
+		_SetState(R5_UPDATE_STATE_FAILED, error.String());
+		return;
+	}
+
+	// The same build id is never installed twice: after a fall back to the
+	// old state, the broken build stays out until the channel has a new one.
+	if (list.buildId == fUpdateState.buildId) {
+		_SetState(R5_UPDATE_STATE_IDLE);
+		return;
+	}
+
+	syslog(LOG_INFO, "update_service: channel has build %" B_PRId32 " (%s)",
+		list.build, list.buildId.String());
+
+	UpdatePlan plan;
+	status = plan_update(list, plan, error);
+	if (status != B_OK) {
+		syslog(LOG_ERR, "update_service: %s", error.String());
+		_SetState(R5_UPDATE_STATE_FAILED, error.String());
+		return;
+	}
+
+	if (plan.packages.IsEmpty()) {
+		// Every package is already the one in the list: remember the id.
+		syslog(LOG_INFO, "update_service: build %s: nothing to do "
+			"(%" B_PRId32 " same, %" B_PRId32 " not installed here)",
+			list.buildId.String(), plan.unchanged, plan.notInstalled);
+		_SaveUpdateState(list.buildId, list.build, false, BString());
+		_SetState(R5_UPDATE_STATE_IDLE);
+		return;
+	}
+
+	_SetState(R5_UPDATE_STATE_DOWNLOADING);
+	status = download_packages(client, plan, error);
+	if (status != B_OK) {
+		syslog(LOG_ERR, "update_service: %s", error.String());
+		_SetState(R5_UPDATE_STATE_FAILED, error.String());
+		return;
+	}
+
+	_SetState(R5_UPDATE_STATE_INSTALLING);
+	BString oldState;
+	status = commit_update(plan, oldState, error);
+	if (status != B_OK) {
+		syslog(LOG_ERR, "update_service: not installed: %s", error.String());
+		_SetState(R5_UPDATE_STATE_FAILED, error.String());
+		return;
+	}
+
+	syslog(LOG_INFO, "update_service: installed build %s: %" B_PRId32
+		" package(s), old state %s", list.buildId.String(),
+		plan.packages.CountItems(), oldState.String());
+
+	status = _SaveUpdateState(list.buildId, list.build, true, oldState);
+	if (status != B_OK) {
+		syslog(LOG_ERR, "update_service: cannot save the state: %s",
+			strerror(status));
+	}
+
+	_SetState(R5_UPDATE_STATE_RESTARTING);
+	syslog(LOG_INFO, "update_service: restarting");
+	sync();
+	status = restart_computer();
+	if (status != B_OK) {
+		error.SetToFormat("Installed, but the restart failed: %s",
+			strerror(status));
+		syslog(LOG_ERR, "update_service: %s", error.String());
+		_SetState(R5_UPDATE_STATE_FAILED, error.String());
+	}
+}
+
+
+int
+main()
+{
+	status_t error = B_OK;
+	UpdateService service(&error);
+	if (error != B_OK) {
+		syslog(LOG_ERR, "update_service: cannot start: %s", strerror(error));
+		return 1;
+	}
+	error = service.Init();
+	if (error != B_OK)
+		return 1;
+	service.Run();
+	return 0;
+}

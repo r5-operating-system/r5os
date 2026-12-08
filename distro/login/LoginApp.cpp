@@ -23,6 +23,7 @@
 #include <R5Admin.h>
 #include <R5Security.h>
 #include <R5UI.h>
+#include <R5Update.h>
 #include <Button.h>
 #include <InputServerTypes.h>
 #include <LayoutBuilder.h>
@@ -627,6 +628,14 @@ LoginApp::ReadyToRun()
 	fDesktopWindow = new DesktopWindow(screen.Frame(), false);
 	fDesktopWindow->Show();
 	_OpenLoginWindow();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The R5 update service: this start reached Sign in, so an installed
+	// build works (docs/design/X1-TEST-UPDATER.md). From a thread of its
+	// own; Sign in never waits for it.
+	r5_update_report_started();
+// SPDX-SnippetEnd
 }
 
 

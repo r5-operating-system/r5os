@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+# update_service, the R5 update service (uid 0, launch_daemon), and the
+# r5update command (docs/design/X1-TEST-UPDATER.md, docs/LIBR5.md "Update
+# service"). scripts/apply-update.py copies this folder to
+# src/servers/r5update.
+SubDir HAIKU_TOP src servers r5update ;
+
+# RosterPrivate.h (restart), DaemonClient.h and ActivationTransaction.h
+# (package_daemon), the netservices HTTP client, Json.h, SHA256.h (libroot,
+# the one `package checksum` uses) and RemoveEngine.h (old states).
+UsePrivateHeaders app libroot netservices package shared storage ;
+
+# Channel.cpp prints the pinned certificate with the same OpenSSL call as
+# BCertificate::String().
+UseBuildFeatureHeaders openssl ;
+Includes [ FGristFiles Channel.cpp ]
+	: [ BuildFeatureAttribute openssl : headers ] ;
+
+Application update_service :
+	Channel.cpp
+	Install.cpp
+	LogUpload.cpp
+	UpdateService.cpp
+	: be package bnetapi libr5admin.so libr5security.so libr5archive.so
+		[ MultiArchDefaultGristFiles libnetservices.a libshared.a ]
+		[ BuildFeatureAttribute openssl : libraries ]
+		[ TargetLibstdc++ ]
+	;
+
+Application r5update :
+	r5update.cpp
+	: be libr5update.so [ TargetLibstdc++ ]
+	;

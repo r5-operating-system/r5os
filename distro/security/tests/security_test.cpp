@@ -10,6 +10,7 @@
  * - BSecureBuffer wipe and constant-time equality
  * - BRandom entropy output
  * - r5_security_crypt, the crypt() back end for Argon2id settings
+ * - r5_security_ed25519_*: RFC 8032 Section 7.1 TEST 2, tampering, own keys
  */
 
 
@@ -446,6 +447,73 @@ test_sealed_data()
 }
 
 
+static void
+unhex(const char* text, uint8* out, size_t size)
+{
+	for (size_t i = 0; i < size; i++) {
+		unsigned int value = 0;
+		sscanf(text + 2 * i, "%2x", &value);
+		out[i] = (uint8)value;
+	}
+}
+
+
+static void
+test_ed25519()
+{
+	// RFC 8032, Section 7.1, TEST 2 (one byte, 0x72).
+	uint8 secretKey[R5_ED25519_SECRET_KEY_SIZE];
+	uint8 publicKey[R5_ED25519_PUBLIC_KEY_SIZE];
+	uint8 expected[R5_ED25519_SIGNATURE_SIZE];
+	unhex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+		secretKey, 32);
+	unhex("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+		publicKey, 32);
+	memcpy(secretKey + 32, publicKey, 32);
+	unhex("92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da"
+		"085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00",
+		expected, 64);
+	const uint8 message = 0x72;
+
+	uint8 signature[R5_ED25519_SIGNATURE_SIZE];
+	CHECK(r5_security_ed25519_sign(secretKey, &message, 1, signature) == B_OK
+		&& memcmp(signature, expected, sizeof(signature)) == 0,
+		"Ed25519 RFC 8032 TEST 2 signature");
+	CHECK(r5_security_ed25519_verify(publicKey, &message, 1, expected) == B_OK,
+		"Ed25519 RFC 8032 TEST 2 verifies");
+
+	const uint8 other = 0x73;
+	CHECK(r5_security_ed25519_verify(publicKey, &other, 1, expected)
+		== B_NOT_ALLOWED, "Ed25519 refuses another message");
+	for (size_t i = 0; i < sizeof(expected); i++) {
+		uint8 tampered[R5_ED25519_SIGNATURE_SIZE];
+		memcpy(tampered, expected, sizeof(tampered));
+		tampered[i] ^= 0x01;
+		if (r5_security_ed25519_verify(publicKey, &message, 1, tampered)
+				!= B_NOT_ALLOWED) {
+			CHECK(false, "Ed25519 refuses a tampered signature");
+			break;
+		}
+	}
+	CHECK(r5_security_ed25519_verify(NULL, &message, 1, expected)
+		== B_BAD_VALUE, "Ed25519 verify refuses NULL key");
+
+	uint8 ownSecret[R5_ED25519_SECRET_KEY_SIZE];
+	uint8 ownPublic[R5_ED25519_PUBLIC_KEY_SIZE];
+	CHECK(r5_security_ed25519_key_pair(ownSecret, ownPublic) == B_OK,
+		"Ed25519 key pair");
+	const char text[] = "channel.json";
+	CHECK(r5_security_ed25519_sign(ownSecret, text, sizeof(text), signature)
+			== B_OK
+		&& r5_security_ed25519_verify(ownPublic, text, sizeof(text),
+			signature) == B_OK,
+		"Ed25519 own key round trip");
+	CHECK(r5_security_ed25519_verify(publicKey, text, sizeof(text), signature)
+		== B_NOT_ALLOWED, "Ed25519 refuses another key");
+	BSecureBuffer::WipeMemory(ownSecret, sizeof(ownSecret));
+}
+
+
 int
 main()
 {
@@ -456,6 +524,7 @@ main()
 	test_password_hash();
 	test_security_crypt();
 	test_sealed_data();
+	test_ed25519();
 
 	if (sFailures == 0) {
 		printf("ALL SECURITY KIT TESTS PASSED\n");

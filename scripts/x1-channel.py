@@ -1,0 +1,517 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+"""The test channel for the X1 Carbon (docs/design/X1-TEST-UPDATER.md).
+
+Windows Python, standard library only. OpenSSL runs in WSL (owner's choice,
+8 Dec 2026): Python has no Ed25519 and cannot make a certificate.
+
+    py scripts\\x1-channel.py publish   # take the last build into the channel
+    py scripts\\x1-channel.py serve     # serve the channel, receive the logs
+    py scripts\\x1-channel.py pause     # the X1 keeps its build
+    py scripts\\x1-channel.py resume    # offer the newest published build
+    py scripts\\x1-channel.py trust KEY # accept the logs of the X1 with KEY
+
+Keys and the certificate stay in %USERPROFILE%\\.r5-x1\\, never in git. The
+published builds are in WSL, ~/r5os/x1-channel/<build id>/. Logs land in
+generated/boot-x1-<n>/.
+
+publish copies the packages out of the shared WSL tree under the build lock
+(scripts/build-lock.sh), like the stick. It never runs jam.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import datetime
+import hashlib
+import http.server
+import json
+import os
+import re
+import shutil
+import socket
+import ssl
+import subprocess
+import sys
+import threading
+import zipfile
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = Path(os.environ.get("USERPROFILE", str(Path.home()))) / ".r5-x1"
+SIGNING_KEY = CONFIG / "channel-key.pem"
+SERVER_KEY = CONFIG / "server-key.pem"
+SERVER_CERT = CONFIG / "server-cert.pem"
+SETTINGS = CONFIG / "settings.json"
+TRUSTED = CONFIG / "trusted-x1-keys.txt"
+CHANNEL_FILE = CONFIG / "channel"
+TMP = CONFIG / "tmp"
+
+WSL_TREE = "~/r5os"
+# R5_X1_CHANNEL moves the published builds elsewhere in WSL (tests).
+WSL_CHANNEL = os.environ.get("R5_X1_CHANNEL", WSL_TREE + "/x1-channel")
+WSL_PACKAGES = (WSL_TREE
+    + "/haiku/generated.x86_64/objects/haiku/x86_64/packaging/packages")
+WSL_VERSION_HEADER = WSL_TREE + "/haiku/headers/private/system/r5_os_version.h"
+
+DEFAULT_PORT = 8443
+KEEP_BUILDS = 5
+MAX_LOG_SIZE = 64 * 1024 * 1024
+ED25519_DER_PREFIX = bytes.fromhex("302a300506032b6570032100")
+BUILD_ID = re.compile(r"^[0-9]+-[0-9]{8}T[0-9]{6}$")
+KEY_HEX = re.compile(r"^[0-9a-f]{64}$")
+
+
+def die(message: str) -> None:
+    raise SystemExit(f"x1-channel: {message}")
+
+
+def say(message: str) -> None:
+    stamp = datetime.datetime.now().strftime("%H:%M:%S")
+    print(f"{stamp}  {message}", flush=True)
+
+
+# WSL and OpenSSL
+
+
+def wsl(script: str, data: bytes | None = None) -> bytes:
+    # Not a login shell: its profile could print into the binary output.
+    result = subprocess.run(["wsl", "-e", "bash", "-c", script], input=data,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if result.returncode != 0:
+        die(result.stderr.decode(errors="replace").strip()
+            or f"WSL command failed: {script}")
+    return result.stdout
+
+
+def wsl_text(script: str) -> str:
+    return wsl(script).decode().strip()
+
+
+def to_wsl(path: Path) -> str:
+    return wsl_text(f"wslpath -u '{path}'")
+
+
+def channel_dir() -> Path:
+    """The WSL channel folder as Windows sees it (\\\\wsl.localhost\\...)."""
+    return Path(wsl_text(f"mkdir -p {WSL_CHANNEL} && wslpath -w {WSL_CHANNEL}"))
+
+
+def openssl(*args: str, data: bytes | None = None) -> bytes:
+    quoted = " ".join("'" + arg.replace("'", "'\\''") + "'" for arg in args)
+    return wsl("openssl " + quoted, data)
+
+
+def public_key_raw(private_key: Path) -> bytes:
+    der = openssl("pkey", "-in", to_wsl(private_key), "-pubout",
+        "-outform", "DER")
+    if len(der) != len(ED25519_DER_PREFIX) + 32 \
+            or not der.startswith(ED25519_DER_PREFIX):
+        die(f"{private_key} is not an Ed25519 key")
+    return der[-32:]
+
+
+def public_key_pem(raw: bytes) -> str:
+    der = base64.b64encode(ED25519_DER_PREFIX + raw).decode()
+    return f"-----BEGIN PUBLIC KEY-----\n{der}\n-----END PUBLIC KEY-----\n"
+
+
+def ed25519_verify(public_raw: bytes, data: bytes, signature: bytes) -> bool:
+    TMP.mkdir(parents=True, exist_ok=True)
+    token = os.urandom(8).hex()
+    paths = {name: TMP / f"{token}.{name}" for name in ("key", "data", "sig")}
+    try:
+        paths["key"].write_text(public_key_pem(public_raw), encoding="ascii")
+        paths["data"].write_bytes(data)
+        paths["sig"].write_bytes(signature)
+        result = subprocess.run(["wsl", "-e", "openssl", "pkeyutl", "-verify",
+            "-pubin", "-inkey", to_wsl(paths["key"]), "-rawin",
+            "-in", to_wsl(paths["data"]), "-sigfile", to_wsl(paths["sig"])],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        return result.returncode == 0 \
+            and b"Signature Verified Successfully" in result.stdout
+    finally:
+        for path in paths.values():
+            path.unlink(missing_ok=True)
+
+
+# Keys, certificate, channel file
+
+
+def lan_address() -> str:
+    # A UDP socket sends nothing on connect(); it only picks the route.
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.connect(("192.0.2.1", 9))
+        return probe.getsockname()[0]
+
+
+def load_settings() -> dict:
+    if SETTINGS.is_file():
+        return json.loads(SETTINGS.read_text(encoding="utf-8"))
+    return {}
+
+
+def ensure_keys(host: str | None, port: int | None) -> dict:
+    CONFIG.mkdir(parents=True, exist_ok=True)
+    settings = load_settings()
+    if host:
+        settings["host"] = host
+    settings.setdefault("host", lan_address())
+    if port:
+        settings["port"] = port
+    settings.setdefault("port", DEFAULT_PORT)
+    SETTINGS.write_text(json.dumps(settings, indent=2) + "\n",
+        encoding="utf-8")
+
+    if not SIGNING_KEY.is_file():
+        say(f"making the channel signing key {SIGNING_KEY}")
+        openssl("genpkey", "-algorithm", "ED25519", "-out",
+            to_wsl(SIGNING_KEY))
+    if not SERVER_CERT.is_file() or not SERVER_KEY.is_file():
+        say(f"making the server certificate {SERVER_CERT}")
+        host = settings["host"]
+        san = f"IP:{host}" if re.fullmatch(r"[0-9.]+", host) else f"DNS:{host}"
+        openssl("req", "-x509", "-newkey", "ec", "-pkeyopt",
+            "ec_paramgen_curve:P-256", "-nodes", "-days", "3650",
+            "-subj", "/CN=R5 X1 test channel", "-addext",
+            f"subjectAltName={san}", "-keyout", to_wsl(SERVER_KEY),
+            "-out", to_wsl(SERVER_CERT))
+
+    channel = {
+        "url": f"https://{settings['host']}:{settings['port']}",
+        "certificate": SERVER_CERT.read_text(encoding="ascii"),
+        "public_key": public_key_raw(SIGNING_KEY).hex(),
+        "test": True,
+        "interval": 30,
+        "keep_states": 10,
+    }
+    text = json.dumps(channel, indent=2) + "\n"
+    if not CHANNEL_FILE.is_file() \
+            or CHANNEL_FILE.read_text(encoding="utf-8") != text:
+        CHANNEL_FILE.write_text(text, encoding="utf-8", newline="\n")
+        say(f"channel file written: {CHANNEL_FILE}")
+        say("copy it to /boot/system/settings/r5-update/channel on the X1 "
+            "(owner root, mode 644)")
+    return settings
+
+
+# publish, pause, resume
+
+
+def read_current(folder: Path) -> str | None:
+    current = folder / "current"
+    if not current.is_file():
+        return None
+    build_id = current.read_text(encoding="ascii").strip()
+    return build_id if BUILD_ID.match(build_id) else None
+
+
+def set_current(folder: Path, build_id: str) -> None:
+    (folder / "current").write_text(build_id + "\n", encoding="ascii",
+        newline="\n")
+
+
+def published_builds(folder: Path) -> list[str]:
+    return sorted((entry.name for entry in folder.iterdir()
+        if entry.is_dir() and BUILD_ID.match(entry.name)),
+        key=lambda name: name.split("-", 1)[1])
+
+
+def publish(args: argparse.Namespace) -> None:
+    ensure_keys(None, None)
+    folder = channel_dir()
+    stamp = datetime.datetime.now().strftime("%Y%m%dT%H%M%S")
+
+    # Copy under the build lock: the next build of any session overwrites
+    # the shared tree's packages.
+    say("copying the packages out of the WSL tree (waits for a running build)")
+    script = f"""set -e
+. {WSL_TREE}/scripts/build-lock.sh
+build=$(sed -n 's/^#define R5_OS_BUILD \\([0-9]*\\)$/\\1/p' {WSL_VERSION_HEADER})
+version=$(sed -n 's/^#define R5_OS_VERSION "\\(.*\\)"$/\\1/p' {WSL_VERSION_HEADER})
+test -n "$build"
+id="$build-{stamp}"
+dir={WSL_CHANNEL}/"$id"/packages
+mkdir -p "$dir"
+cp -p {args.packages}/*.hpkg "$dir"/
+cd "$dir"
+echo "id $id"
+echo "version $version"
+for f in *.hpkg; do echo "pkg $(stat -c %s "$f") $(sha256sum "$f")"; done
+"""
+    lines = wsl(script).decode().splitlines()
+    build_id = version = None
+    packages = []
+    for line in lines:
+        if line.startswith("id "):
+            build_id = line[3:].strip()
+        elif line.startswith("version "):
+            version = line[8:].strip()
+        elif line.startswith("pkg "):
+            _, size, digest, name = line.split(None, 3)
+            name = name.lstrip("*")
+            packages.append({"name": name.split("-", 1)[0], "file": name,
+                "size": int(size), "sha256": digest})
+    if not build_id or not BUILD_ID.match(build_id) or not packages:
+        die("the WSL tree gave no build number or no packages")
+
+    previous = read_current(folder)
+    loader_changed = True
+    if previous:
+        old = json.loads((folder / previous / "channel.json").read_text())
+        old_loader = {p["sha256"] for p in old["packages"]
+            if p["name"] == "haiku_loader"}
+        new_loader = {p["sha256"] for p in packages
+            if p["name"] == "haiku_loader"}
+        loader_changed = old_loader != new_loader
+
+    listing = {
+        "format": 1,
+        "build": int(build_id.split("-", 1)[0]),
+        "build_id": build_id,
+        "version": version or "",
+        "loader_changed": loader_changed,
+        "packages": packages,
+    }
+    target = folder / build_id
+    data = (json.dumps(listing, indent=2) + "\n").encode()
+    (target / "channel.json").write_bytes(data)
+    signature = openssl("pkeyutl", "-sign", "-inkey", to_wsl(SIGNING_KEY),
+        "-rawin", "-in", f"{WSL_CHANNEL}/{build_id}/channel.json")
+    if len(signature) != 64:
+        die("OpenSSL gave no Ed25519 signature")
+    (target / "channel.sig").write_bytes(signature)
+    say(f"published {build_id}: {len(packages)} packages"
+        f"{', the loader changed' if loader_changed else ''}")
+
+    if (folder / "paused").exists():
+        say("the channel is paused: the X1 keeps its build "
+            "(py scripts\\x1-channel.py resume offers this one)")
+    else:
+        set_current(folder, build_id)
+        say(f"the X1 gets {build_id} at its next check")
+
+    current = read_current(folder)
+    for old_id in published_builds(folder)[:-KEEP_BUILDS]:
+        if old_id != current:
+            shutil.rmtree(folder / old_id, ignore_errors=True)
+
+
+def pause(_: argparse.Namespace) -> None:
+    folder = channel_dir()
+    (folder / "paused").write_text("paused\n", encoding="ascii")
+    say(f"paused: the X1 keeps {read_current(folder) or 'its build'}")
+
+
+def resume(_: argparse.Namespace) -> None:
+    folder = channel_dir()
+    (folder / "paused").unlink(missing_ok=True)
+    builds = published_builds(folder)
+    if builds:
+        set_current(folder, builds[-1])
+        say(f"resumed: the X1 gets {builds[-1]}")
+    else:
+        say("resumed; nothing is published yet")
+
+
+def trust(args: argparse.Namespace) -> None:
+    key = args.key.strip().lower()
+    if not KEY_HEX.match(key):
+        die("a log key is 64 hex digits (r5update status shows it on the X1)")
+    CONFIG.mkdir(parents=True, exist_ok=True)
+    keys = trusted_keys()
+    if key not in keys:
+        with TRUSTED.open("a", encoding="ascii") as file:
+            file.write(key + "\n")
+    say(f"the logs of the X1 with key {key[:16]}... are accepted")
+
+
+def trusted_keys() -> set[str]:
+    if not TRUSTED.is_file():
+        return set()
+    return {line.strip() for line in TRUSTED.read_text().splitlines()
+        if KEY_HEX.match(line.strip())}
+
+
+# serve
+
+
+def next_boot_dir() -> Path:
+    generated = ROOT / "generated"
+    highest = 0
+    if generated.is_dir():
+        for child in generated.iterdir():
+            match = re.fullmatch(r"boot-x1-([0-9]+)", child.name)
+            if match:
+                highest = max(highest, int(match.group(1)))
+    return generated / f"boot-x1-{highest + 1}"
+
+
+def save_logs(body: bytes) -> Path:
+    folder = next_boot_dir()
+    folder.mkdir(parents=True)
+    (folder / "logs.zip").write_bytes(body)
+    with zipfile.ZipFile(folder / "logs.zip") as archive:
+        for info in archive.infolist():
+            name = info.filename
+            if info.is_dir() or "/" in name or "\\" in name or ".." in name \
+                    or name.startswith(".") or info.file_size > MAX_LOG_SIZE:
+                continue
+            (folder / name).write_bytes(archive.read(info))
+    return folder
+
+
+class ChannelHandler(http.server.BaseHTTPRequestHandler):
+    server_version = "R5-x1-channel"
+    folder: Path = Path()
+    lock = threading.Lock()
+    seen: dict = {}
+
+    def log_message(self, format: str, *args) -> None:
+        pass
+
+    def _send(self, code: int, data: bytes = b"",
+            content_type: str = "application/octet-stream") -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        if data:
+            self.wfile.write(data)
+
+    def _send_file(self, path: Path) -> None:
+        size = path.stat().st_size
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(size))
+        self.end_headers()
+        with path.open("rb") as file:
+            shutil.copyfileobj(file, self.wfile, 1024 * 1024)
+
+    def do_GET(self) -> None:
+        build_id = read_current(self.folder)
+        if not build_id:
+            self._send(404)
+            return
+        build = self.folder / build_id
+        client = self.client_address[0]
+        if self.path in ("/channel.json", "/channel.sig"):
+            if self.path == "/channel.json":
+                with self.lock:
+                    if self.seen.get(client) != build_id:
+                        self.seen[client] = build_id
+                        say(f"{client} fetched the list of {build_id}")
+            self._send(200, (build / self.path[1:]).read_bytes())
+            return
+        if self.path.startswith("/packages/"):
+            name = self.path[len("/packages/"):]
+            listing = json.loads((build / "channel.json").read_text())
+            if name not in {p["file"] for p in listing["packages"]}:
+                self._send(404)
+                return
+            say(f"{client} downloads {name}")
+            self._send_file(build / "packages" / name)
+            return
+        self._send(404)
+
+    def do_POST(self) -> None:
+        client = self.client_address[0]
+        if self.path != "/logs":
+            self._send(404)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = -1
+        if length <= 0 or length > MAX_LOG_SIZE:
+            self._send(413)
+            return
+        key = (self.headers.get("X-R5-Key") or "").strip().lower()
+        signature = (self.headers.get("X-R5-Signature") or "").strip().lower()
+        body = self.rfile.read(length)
+        if not KEY_HEX.match(key) or not re.fullmatch(r"[0-9a-f]{128}",
+                signature):
+            self._send(400)
+            return
+        if key not in trusted_keys():
+            say(f"{client} sent logs with an unknown key {key}")
+            say(f"  if it is the X1: py scripts\\x1-channel.py trust {key}")
+            self._send(403)
+            return
+        if not ed25519_verify(bytes.fromhex(key), body,
+                bytes.fromhex(signature)):
+            say(f"{client} sent logs with a wrong signature; refused")
+            self._send(403)
+            return
+        with self.lock:
+            folder = save_logs(body)
+        info = (folder / "r5-update.txt")
+        summary = ""
+        if info.is_file():
+            fields = dict(line.split(": ", 1) for line in
+                info.read_text(errors="replace").splitlines() if ": " in line)
+            summary = f"build {fields.get('build id', '?')}, " \
+                f"{fields.get('start', '?')} start"
+        say(f"{client} started ({summary}); logs in "
+            f"{folder.relative_to(ROOT)}")
+        self._send(200, b"saved\n", "text/plain")
+
+
+def serve(args: argparse.Namespace) -> None:
+    settings = ensure_keys(args.host, args.port)
+    print(CHANNEL_FILE.read_text(encoding="utf-8"))
+    ChannelHandler.folder = channel_dir()
+
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(str(SERVER_CERT), str(SERVER_KEY))
+    server = http.server.ThreadingHTTPServer(("0.0.0.0", settings["port"]),
+        ChannelHandler)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+
+    current = read_current(ChannelHandler.folder)
+    say(f"serving https://{settings['host']}:{settings['port']} "
+        f"(build {current or 'none yet'}"
+        f"{', paused' if (ChannelHandler.folder / 'paused').exists() else ''})")
+    say("Ctrl+C stops")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        say("stopped")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    command = commands.add_parser("publish",
+        help="take the last build into a new channel version")
+    command.add_argument("--packages", default=WSL_PACKAGES,
+        help="the WSL folder with the built .hpkg files")
+    command.set_defaults(run=publish)
+
+    command = commands.add_parser("serve", help="serve the channel")
+    command.add_argument("--host",
+        help="the name or address the X1 uses for this machine")
+    command.add_argument("--port", type=int)
+    command.set_defaults(run=serve)
+
+    commands.add_parser("pause", help="the X1 keeps its build") \
+        .set_defaults(run=pause)
+    commands.add_parser("resume", help="offer the newest published build") \
+        .set_defaults(run=resume)
+
+    command = commands.add_parser("trust", help="accept an X1's logs")
+    command.add_argument("key")
+    command.set_defaults(run=trust)
+
+    args = parser.parse_args()
+    args.run(args)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

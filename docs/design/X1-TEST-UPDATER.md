@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 # X1 Carbon: test builds without USB sticks
 
-Plan only, 8 Dec 2026. Nothing here is built, and nothing here was tested on the X1 Carbon: the laptop arrives on Friday 11 Dec 2026. Every fact carries a file of `origin/main` at `c1e3aef83b`. "Not found" means a search of that tree found nothing. The owner's choices of 8 Dec 2026 are at the end ("Owner's answers") and are worked into every section.
+Plan, 8 Dec 2026; step 1 is written but not built yet ("Built", at the end). Nothing here was tested on the X1 Carbon: the laptop arrives on Friday 11 Dec 2026. Every fact carries a file of `origin/main` at `c1e3aef83b`. "Not found" means a search of that tree found nothing. The owner's choices of 8 Dec 2026 are at the end ("Owner's answers") and are worked into every section.
 
 ## Goal
 
@@ -188,3 +188,41 @@ Step 5 can start with steps 1 to 3 only; until step 4 lands, a network failure o
 6b. **Signal:** the X1 checks every 30 seconds while the test channel is on.
 7b. **Logs:** the X1 sends them to our machine after each start (test channel only).
 12. **Earlier states:** keep 3, and 10 in the test channel; the oldest are removed after a confirmed start.
+
+## Owner's answers (8 Dec 2026, second round, before the build)
+
+13. **OpenSSL in WSL** on our side: `x1-channel.py` makes the certificate, signs the list and checks the logs' signature with `openssl` in WSL. Python's standard library has no Ed25519 and cannot make a certificate.
+14. **`libr5update.so`** (`<R5Update.h>`, MIT) holds the calls other programs use: the update service, the boot counter (step 2) and the offline install (step 4). The signature check is in `libr5security.so` (`r5_security_ed25519_verify()`, Monocypher's optional Ed25519 file, downloaded unchanged with the owner's OK); the EFI writes go through `libr5admin.so` and sudo_server.
+15. **A good start:** Login tells the service when Sign in is on screen (`r5_update_report_started()`).
+16. **The boot counter's variable:** one variable, `R5BootTry` under R5's own vendor GUID, uid 0 only, through sudo_server. The kernel's list of writable variables (`docs/EFI-RUNTIME.md`) gets that one name and nothing else.
+17. **Restart in the test channel:** at once, also when someone is signed in (Windows waits for the active hours; the test machine does not). The product keeps "after a click".
+18. **Leaving the test channel:** the computer keeps the test build until a product release is newer, as macOS does with its beta. Nothing is rolled back.
+19. **Checking the system at every start** (macOS's sealed system volume): not in this round; issue [#5058](https://github.com/r5-operating-system/r5os/issues/5058).
+20. **Tries:** one try, then the old state starts by itself (Windows tries a few times). Recovery after two failed starts stays (`INSTALLER.md`, section 16).
+21. **Where the settings go:** a page **Updates** under System in Settings, built after steps 1 to 3, with an inventory table for the owner first.
+
+## Compared with Windows and macOS (8 Dec 2026)
+
+| Piece | Windows Update | macOS Software Update | R5 |
+|---|---|---|---|
+| Channels | Insider channels (Canary, Dev, Beta, Release Preview), chosen in Settings | Beta updates, chosen in Settings; turned off, the Mac stays on the beta until the release passes it | One channel file that only an administrator sets; no file means the product channel |
+| Trust | Signed packages over HTTPS, Secure Boot | Signed update; the system volume is sealed and checked at every start | Pinned certificate and an Ed25519-signed list; sha256 checked at download (every start: #5058) |
+| Install | Prepared in the background, "Restart to finish", no restart in the active hours | Prepared in the background, restart on a click or at night | Product: on a click. Test channel: at once |
+| Failed start | Back by itself after failed starts; recovery environment after two | The previous snapshot starts | Boot counter: one try, then the old state; recovery after two failed starts |
+| Going back by hand | "Go back" for 10 days | No downgrade, Time Machine only | "R5 Operating System, previous state…"; 3 states kept (10 in the test channel) |
+
+## Built
+
+**Step 1, the update service and the channel server (8 Dec 2026, not built or run yet).** `distro/update/lib` (`libr5update.so`), `distro/update/server` (`update_service`, `r5update`, the shared log list `log-files.inc`), `scripts/apply-update.py`, `scripts/x1-channel.py`, the Ed25519 calls in `distro/security`, one call in Login. The contract is `docs/LIBR5.md`, "Update service". `x1-channel.py` was tried on Windows against a test folder in WSL (publish, the signature, the list, the packages, a refused unlisted file, the log POST with an unknown key, a wrong signature and a right one); the R5 side has not been compiled.
+
+## For the recovery partition (`INSTALLER.md`, section 16)
+
+Three small interfaces, so the recovery child does not reach into the update service:
+
+| Need | Interface | Step |
+|---|---|---|
+| Start recovery after two failed starts | The boot counter's EFI variable `R5BootTry` (format in its contract doc) and C calls in `<R5Update.h>` to arm, read and confirm it | 2 |
+| Refresh the recovery build after a confirmed start | A request on the update service's admin port (`r5_admin_send()`), with a C call in `<R5Update.h>` | 4 |
+| Write a build to another volume | `r5_update_install_offline()` in `<R5Update.h>` | 4 |
+
+Today the service already answers `R5_UPDATE_GET_STATUS` and `R5_UPDATE_STARTED` (`docs/LIBR5.md`, "Update service").
