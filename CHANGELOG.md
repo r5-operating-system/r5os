@@ -16,6 +16,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **What changed:** `SudoServer::Init()` keeps the admin port and returns `B_OK` when the socket cannot be made. The socket is tried first in `B_SYSTEM_VAR_DIRECTORY`/run (`find_directory()`, still `/boot/system/var/run/r5-sudo.sock` on a disk), then in `/run` on the root file system, which lives in memory (rootfs supports `create_special_node`). sudo_server only uses `/run` if it is a folder of uid 0 on the same device as `/`. The path it uses goes in the `socket` field of the `kMsgSudoRun` reply, which `sudo` already reads, so the command follows. With no socket at all, `kMsgSudoRun` answers `B_NOT_SUPPORTED` with an error text instead of handing out a token nobody can use.
 - **Other services:** none of the other R5 services makes a socket or FIFO (`git grep` for `AF_UNIX`, `mkfifo`, `mknod`, `S_IFIFO`, `S_IFSOCK` in `distro/`). The others under `/boot/system/var` write ordinary files and folders, which write_overlay keeps in memory.
 - **Limits:** code only, not built or run; the lead builds and tests from an ISO attached as CD. `sudo` from a DVD uses `/run/r5-sudo.sock`; that path was not tried yet.
+## 2026-12-08 - Terminal: "Welcome to the R5 shell."
+
+- **Problem:** a new Terminal window greeted with "Welcome to the Haiku shell." (owner, 8 Dec 2026).
+- **What changed:** Haiku's `data/etc/profile` is copied to `distro/rest/data/etc/profile` (applied by `scripts/apply-rest-native.py`), and its greeting says "Welcome to the R5 shell." The rest of the file is Haiku's, unchanged.
+- **Limits:** not built yet; it goes into the next batched build.
 
 ## 2026-12-08 - Installer: a quieter pill
 
