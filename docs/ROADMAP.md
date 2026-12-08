@@ -6,11 +6,12 @@ R5 modernizes a Haiku-based desktop without waiting on upstream schedules. Compa
 
 ## Where R5 stands (December 2026)
 
-Tree `2026.1-dev`, build 10086 (checked against `origin/main` on 2 Dec 2026). There is no public release yet. The details, build by build, are in `distro/WHATSNEW` (user language) and `CHANGELOG.md` (technical).
+Tree `2026.1-dev`, build 10096 (checked against `origin/main` on 8 Dec 2026). There is no public release yet. The details, build by build, are in `distro/WHATSNEW` (user language) and `CHANGELOG.md` (technical).
 
 | Area | In the image now |
 |---|---|
 | Desktop | R5 branding, dark mode, the R5 window frame, the Settings window (`docs/SETTINGS.md`) with pages for Display, Wallpaper (a picture per screen, or one across all screens), Appearance, Theme (light and dark), Desktop and Deskbar, Notifications, Power, Printers (Save as PDF with the real fonts), Users & Accounts, Virtual memory, Wi-Fi, Network, Bluetooth, Game controllers and About R5; Device Manager; CPU Info; R5Book on disk |
+| Applications | A new Tracker (build 10096), Writan, R5's own word processor (Word and OpenDocument files, review, equations), Aomi (experimental, on Servo) next to WebPositive, Terminal, Quick Preview, Device Manager, CPU Info, MIDI Monitor, the installer that erases a disk and sets up the account (#5000) |
 | Accounts | Sign in, Log out, Lock screen, fast user switching, Users & Accounts, private home folders, a guest account and a Shared folder, the administrator at uid 1001 from the image with `root` locked, `sudo` in Terminal, and an administrator prompt (Yes/No, or an administrator's password for a standard account) before a program changes the computer (`docs/MULTIUSER.md`). Tested on real hardware on stick 58 (2 Dec 2026) |
 | Network | Wi-Fi join and remember on the 5625U's MediaTek MT7921/MT7922 (WPA2 and WPA3 joined), the Connections and Discovery pages, IPv6 (link-local, SLAAC, DAD, DHCPv6), `.local` next to DHCP DNS, SMB network shares mounted from Tracker, AirPrint/IPP, AirPlay 1 to speakers, the network tray |
 | Bluetooth | Classic and Low Energy, pairing, HID (mice, keyboards, game controllers), A2DP headphones and speakers, HFP battery and buttons, the Bluetooth page and Deskbar item. Tested on real hardware (18 Nov 2026, and the owner on 22 Nov 2026). The headset microphone stays off until it is tested |
@@ -41,7 +42,7 @@ The order is impact, not ticket number. `[x]` is done and tested where it is mea
    - [ ] The keyboard shortcut for the lock screen ([#72](https://github.com/r5-operating-system/r5os/issues/72), open).
    - [x] Guest plus Public/Shared ([#65](https://github.com/r5-operating-system/r5os/issues/65)): in the image since build 10071. Tested by the owner on the 5625U (the guest signs in and out on stick 81, 25 Nov 2026; Shared after the fixes of #4612 and #4605).
    - [x] Fast user switching (build 10075).
-   - [x] The administrator off uid 0 from the image, `sudo`, and the administrator prompt ([#68](https://github.com/r5-operating-system/r5os/issues/68), [#4755](https://github.com/r5-operating-system/r5os/issues/4755); builds 10086 and later). Passed on stick 58 (2 Dec 2026). Open: the fix for the black background behind the prompt after a screen layout change (#4792) still needs a stick, the follow-ups in [#4786](https://github.com/r5-operating-system/r5os/issues/4786), and a way back in when the administrator forgets the password ([#4778](https://github.com/r5-operating-system/r5os/issues/4778)).
+   - [x] The administrator off uid 0 from the image, `sudo`, and the administrator prompt ([#68](https://github.com/r5-operating-system/r5os/issues/68), [#4755](https://github.com/r5-operating-system/r5os/issues/4755); builds 10086 and later). Passed on stick 58 (2 Dec 2026). Open: the fix for the black background behind the prompt after a screen layout change (#4792) still needs a stick, the follow-ups in [#4786](https://github.com/r5-operating-system/r5os/issues/4786). A way back in when the administrator forgets the password ([#4778](https://github.com/r5-operating-system/r5os/issues/4778)): Safe mode Sign in resets the password and puts the key store aside (QEMU, week 49). Once disk encryption lands, that reset must ask for the recovery key instead.
    - Still one graphical session at a time. Do not skip isolation, and do not treat a list of names as "done".
 3. **Other hardware on the Ryzen 5 5625U:**
    - [x] Wi-Fi on the laptop's own card (MediaTek MT7961): the owner joined a WPA2 network on stick 51.
@@ -89,6 +90,64 @@ The order is impact, not ticket number. `[x]` is done and tested where it is mea
 
 Zeroconf, AirPrint, AirPlay 1 and the network tray exist. They are not "done" until LAN tests exist.
 
+## Toward daily use
+
+The question this section answers: what is left before a person can use R5 every day, as their only system, without help. "Near term" lists the work by area; this section puts it in order. Each phase ends with a test on the hardware it is meant for. An item marked *(Near term N)* is already listed there and is not repeated in full.
+
+### Phase 1: every day on the reference laptop
+
+The owner uses R5 on the 5625U as the daily system for a week without going back to Windows.
+
+1. Sleep and resume, with the GPU, Wi-Fi and USB coming back *(Near term 3, Platform)*.
+2. Brightness, function keys, battery level, temperatures and the fan *(Near term 3, Platform)*.
+3. R5's own package repository and the Software update page, with "Go back to before <date>" *(Near term 9, steps 1 and 2)*.
+4. The installer next to Windows and the boot menu *(Near term 9, steps 4 and 5)*.
+5. A browser for ordinary sites. Owner's choice: Aomi on a tracked Servo version as the default, or WebPositive stays the default until Aomi passes a list of sites *(Near term 4)*.
+6. **R5 Doctor, first version:** a crash leaves a report in one place (the program, the stack, the syslog lines around it), and a Settings page or program shows the reports and can save them for an issue. No sending over the network without the person's choice.
+
+### Phase 2: safe enough to trust
+
+A lost or stolen laptop does not give away the person's files, and a security fix reaches every installed R5 within days.
+
+7. A simple firewall, incoming connections closed by default *(Near term 5.5, [#4510](https://github.com/r5-operating-system/r5os/issues/4510))*.
+8. **Disk encryption with a recovery key** ([#4794](https://github.com/r5-operating-system/r5os/issues/4794)). The Safe mode password reset then asks for the recovery key.
+9. **Security updates as a process:** who watches the advisories of the bundled components (OpenSSL, curl, Servo, Mesa, PDFium, wpa_supplicant, BlueZ-derived code), how fast a fix is built and published through the repository of step 3, and a short security page on the website. Servo's LTS line ([#4678](https://github.com/r5-operating-system/r5os/issues/4678)) is part of this choice.
+10. **Kernel hardening, in this order** (`docs/64BIT.md`, `docs/design/IOMMU-RESEARCH.md`):
+    - IOMMU on AMD-Vi, then Intel VT-d ([#4719](https://github.com/r5-operating-system/r5os/issues/4719)), opt-in first, by the GPU rule "From opt-in to default";
+    - KASLR (`docs/64BIT.md`, item I);
+    - PAN on ARM64 when ARM64 boots (item J).
+11. **Secure Boot.** Owner's choice before any code: a shim signed by Microsoft (works on every PC, needs a signing process and a review), or R5's own keys that the person enrolls (no outside party, harder to install). R5 never writes Secure Boot variables from the installer (`docs/design/INSTALLER.md`).
+12. **Permissions per program** for the camera, the microphone, the location and the person's folders, asked once with the administrator-prompt look. The key store already asks per program (`AppAccessRequestWindow`); this is the same idea for devices and folders. Design round first.
+
+### Phase 3: a second machine and the first testers
+
+Testers outside the project install R5 from the download and keep it.
+
+13. Intel as the second GPU vendor (step I0) and Wi-Fi on the X1 Carbon Gen 8 *(Near term 1 and 3)*.
+14. HiDPI and a scaling setting *(Near term 3)*.
+15. Appsolutely *(Near term 10)*.
+16. A real Sound page ([#4724](https://github.com/r5-operating-system/r5os/issues/4724)) and dark mode in the remaining programs *(Near term 6)*.
+17. LAN tests recorded for SMB, IPv6, `.local` and AirPrint, so that "in the image" becomes "tested" *(Near term 5.8)*.
+18. A list of tested hardware on the website, only with what passed ("On selected hardware").
+
+### Phase 4: AI in the system
+
+Local first, off by default, nothing leaves the computer unless the person turns a cloud service on. Built the BeOS way: a kit, a Settings page, and programs that use the kit. No AI before phase 2 is done, because an assistant that can read files needs the permissions of step 12.
+
+19. **Design round** (`docs/design/AI-KIT.md`): the license report for the engines (llama.cpp and whisper.cpp are MIT; the models each have their own license, which must allow redistribution before one ships in the image), memory and disk needs, speed on the 5625U with RADV and on Lavapipe, and what the kit offers. No code before the owner chooses.
+20. **The AI Kit**, `libr5ai.so` (MIT), in the namespace `BAIKit`, next to `libbe`. Running a model goes through Vulkan, on top of `BGPUTask` from the Graphics Kit when that exists. A request is a class with `Go()` and `Go(BInvoker*)`, and the answer arrives as a `BMessage`.
+21. **First uses**, each its own PR:
+    - search in plain words in R5 Quicklaunch (applications, files, Settings pages);
+    - writing help in Writan (rewrite, shorten, translate a selection);
+    - dictation through whisper.cpp;
+    - a summary of a page in Aomi.
+22. **An AI page in Settings:** on or off, the model on disk (download from Appsolutely), what each program may use, and an optional cloud provider with its key in the key store.
+
+### Phase 5: the public release
+
+23. R5 2026.1 (or the first version): the ISO with its checksum on a GitHub Release *(Near term 9, step 6)*, "Before the first public release" settled, What's new in user language, the tested-hardware list of step 18.
+24. ARM64 in QEMU, then the Raspberry Pi 4 *(Architectures)*.
+
 ## Before the first public release
 
 Things that are fine in a development build but must be settled before R5 2026.1 (or whichever version is first) is published.
@@ -106,7 +165,8 @@ Do not start these during an unrelated bugfix.
 | **R5 Connect** | Device discovery (AirPrint, AirPlay, later SMB and printers) | Started: Network > Discovery lists printers, AirPlay speakers and other computers; SMB shares mount from Tracker. No product yet |
 | **Appsolutely** (was "R5 Store") | A real app store for HaikuPorts and R5 apps | Designed (23 Nov 2026): Near term item 10, [#4576](https://github.com/r5-operating-system/r5os/issues/4576). Not built |
 | **R5 SafeUpdate** | Validated updates and recovery *before* disruptive changes | Designed (23 Nov 2026): the Software update page, R5's own package repository and "Go back to before <date>", Near term item 9. Not built |
-| **R5 Doctor** | Logs, crashes, drivers, common failures | Not started |
+| **R5 Doctor** | Logs, crashes, drivers, common failures | Planned as "Toward daily use", phase 1, step 6 (crash reports first). Not started |
+| **AI Kit** | Local AI for search, writing, dictation and summaries; off by default | Planned as "Toward daily use", phase 4. Not started |
 
 ## Graphics and media
 
@@ -204,6 +264,7 @@ What the kernel knows and does about the processor and the firmware. The audit o
 | **More than 64 logical CPUs** ([#79](https://github.com/r5-operating-system/r5os/issues/79), [#78](https://github.com/r5-operating-system/r5os/issues/78), [#80](https://github.com/r5-operating-system/r5os/issues/80), [#83](https://github.com/r5-operating-system/r5os/issues/83), [#87](https://github.com/r5-operating-system/r5os/issues/87)) | `SMP_MAX_CPUS` is 64 on both AMD64 boot platforms (`docs/KERNEL.md`, finding 2). The BIOS loader cannot start x2APIC processors (finding 3) | Larger CPU sets and per-CPU tables in the kernel, x2APIC on every boot path, and a check of the public API for structs with a fixed CPU count | QEMU with many virtual CPUs first, then a large Ryzen, Threadripper or EPYC |
 | **NUMA (ACPI SRAT and SLIT)** ([#85](https://github.com/r5-operating-system/r5os/issues/85)) | Not present | Keep a program and its memory on the same node, in the allocator and the scheduler. Only useful on machines with more than one memory node | Multi-socket or Threadripper/EPYC hardware |
 | **Memory types for RAM (PAT only)** | AMD64 flushes with `wbinvd` before the page tables change, and a range inside the boot RAM MTRR is not a second MTRR when PAT is on. `vm_set_area_page_memory_type()` sets the page type only, for a buffer that is not one physical range. A clone copies the area's memory type. Device memory outside RAM still gets an MTRR. Write-combined GTT follows `gfx9_wc_gtt` (`docs/KERNEL.md`): on for a release-supported GPU, and the AMD64 direct map matches. ARM64 and RISC-V still use the empty flush. Stick 67 (20 Nov 2026) booted write-combined GTT on by default on the 5625U | The other two architectures follow in their own trees. A boot with `gfx9_wc_gtt false` is still to come (`AFTER-M13.md`) | QEMU or VirtualBox, then the 5625U |
+| **IOMMU, KASLR, Secure Boot** ([#4719](https://github.com/r5-operating-system/r5os/issues/4719)) | No IOMMU driver and no IVRS/DMAR reader; the kernel sits at a fixed base; Secure Boot must be off | See "Toward daily use", phase 2, steps 10 and 11 | Ryzen 5 5625U, X1 Carbon Gen 8 |
 
 The order follows what R5 is today, a laptop and desktop system: first P-states, sleep and the laptop functions, then topology, then hybrid cores, and only for workstation or server use more than 64 CPUs and NUMA.
 
