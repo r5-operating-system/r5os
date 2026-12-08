@@ -239,11 +239,13 @@ copy_file(const char* source, const char* target)
 
 /*!	Writes "source" as "target" through "target.part": copied, read back,
 	compared with "sha256", renamed into place. FAT may refuse a rename onto
-	an existing name; then the old one goes first.
+	an existing name; then the old one goes first. When the rename fails
+	after that, "restore" (if given) is copied to "target", so "target" is
+	not left missing.
 */
 static status_t
 install_file(const char* source, const char* target, const uint8* sha256,
-	BString& error)
+	const char* restore, BString& error)
 {
 	BString part(target);
 	part << ".part";
@@ -274,6 +276,13 @@ install_file(const char* source, const char* target, const uint8* sha256,
 			status = errno;
 			error.SetToFormat("%s cannot be renamed to %s: %s",
 				part.String(), target, strerror(status));
+			unlink(part.String());
+			if (restore != NULL) {
+				status_t restored = copy_file(restore, target);
+				syslog(restored == B_OK ? LOG_ERR : LOG_CRIT,
+					"update_service: %s put back from %s: %s", target, restore,
+					strerror(restored));
+			}
 			return status;
 		}
 	}
@@ -333,19 +342,15 @@ update_efi_loader(const uint8* expectedSha256, bool* _changed, BString& error)
 	if (memcmp(currentDigest, expectedSha256, sizeof(currentDigest)) == 0)
 		return B_OK;
 
-	// The loader that started this build is the one that works.
+	// The loader that started this build is the one that works. It is
+	// kept, with its firmware entry, before the loader is touched: if
+	// BOOTX64.EFI is lost while it is replaced (FAT renames by removing
+	// the old name first), that entry still starts this computer.
 	status = install_file(current.Path(), previous.Path(), currentDigest,
-		error);
-	if (status != B_OK)
-		return status;
-	status = install_file(kActiveLoader, current.Path(), expectedSha256,
-		error);
+		NULL, error);
 	if (status != B_OK)
 		return status;
 	sync();
-	*_changed = true;
-	syslog(LOG_INFO, "update_service: new EFI loader on %s, the old one is "
-		"%s", mountPoint.Path(), previous.Leaf());
 
 	// Its firmware entry, once; it keeps its place after that.
 	BDiskDeviceRoster roster;
@@ -362,15 +367,22 @@ update_efi_loader(const uint8* expectedSha256, bool* _changed, BString& error)
 		status = r5_efi_add_extra_boot_entry(partitionPath.Path(),
 			loaderPath.String(), PREVIOUS_LOADER_DESCRIPTION, &number);
 	}
-	if (status == B_OK) {
-		syslog(LOG_INFO, "update_service: firmware entry %04X \"%s\"", number,
-			PREVIOUS_LOADER_DESCRIPTION);
-	} else {
-		// Not fatal: the new loader is in place, the old one is on the
-		// partition and can be started from the firmware's file browser.
-		syslog(LOG_ERR, "update_service: no firmware entry for the previous "
-			"loader: %s", strerror(status));
+	if (status != B_OK) {
+		error.SetToFormat("no firmware entry for the previous loader, the "
+			"loader is left as it is: %s", strerror(status));
+		return status;
 	}
+	syslog(LOG_INFO, "update_service: firmware entry %04X \"%s\"", number,
+		PREVIOUS_LOADER_DESCRIPTION);
+
+	status = install_file(kActiveLoader, current.Path(), expectedSha256,
+		previous.Path(), error);
+	if (status != B_OK)
+		return status;
+	sync();
+	*_changed = true;
+	syslog(LOG_INFO, "update_service: EFI loader replaced on %s, the old one "
+		"is %s", mountPoint.Path(), previous.Leaf());
 	return B_OK;
 #endif	// LOADER_PREFIX
 }

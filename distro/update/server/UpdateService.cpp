@@ -8,9 +8,9 @@
  * packages that differ, installs them in one package_daemon transaction and
  * restarts. Before the restart it arms the boot counter (docs/BOOT-TRY.md),
  * so that the loader falls back to the state that runs now when the new
- * build does not reach Sign in; a start that does is confirmed. In the test
- * channel it sends the logs of every start to the channel's server, and a
- * start counts as confirmed only once they are sent. Requests come only
+ * build does not reach Sign in; a start that does is confirmed at once. In
+ * the test channel it also sends the logs of every start to the channel's
+ * server, tried again until they arrive. Requests come only
  * through its admin port (<R5Update.h>).
  */
 
@@ -148,7 +148,7 @@ private:
 			bool				fStartedReported;
 			bool				fStartedHandled;
 			bool				fLogsPending;
-				// test channel: Sign in was reached, the logs are not sent
+				// test channel: the logs of this start are not sent yet
 			bool				fNewestStarted;
 			BString				fStartKind;
 			BString				fRunningState;
@@ -376,9 +376,8 @@ UpdateService::_Worker()
 			if (haveChannel && settings.test)
 				_SendLogs(settings);
 			else {
-				// The test channel is gone: the start counts as it is.
+				// The test channel is gone: nowhere to send them.
 				fLogsPending = false;
-				_ConfirmStart(haveChannel ? &settings : NULL);
 			}
 		}
 
@@ -421,8 +420,10 @@ UpdateService::_SaveUpdateState(const BString& buildId, int32 build,
 
 
 /*!	This start reached Sign in. Notes which package state runs and what the
-	boot counter says; in the test channel the logs go first, otherwise the
-	start is confirmed now.
+	boot counter says, and confirms the start at once (owner, 8 Dec 2026:
+	also in the test channel, so a start with the channel's server off is
+	not taken for a failed one). The test channel's logs are sent after
+	that, and tried again at every interval until they arrive.
 */
 void
 UpdateService::_Started(const ChannelSettings* settings)
@@ -480,16 +481,17 @@ UpdateService::_Started(const ChannelSettings* settings)
 		fBootTryText = bootTryText;
 	}
 
+	_ConfirmStart(settings);
+
 	if (settings != NULL && settings->test) {
 		fLogsPending = true;
 		_SendLogs(*settings);
-	} else
-		_ConfirmStart(settings);
+	}
 }
 
 
-/*!	Test channel: one archive per start. On success the start is confirmed;
-	otherwise the worker tries again at the next interval.
+/*!	Test channel: one archive per start. When it is not sent, the worker
+	tries again at the next interval. The start is confirmed already.
 */
 void
 UpdateService::_SendLogs(const ChannelSettings& settings)
@@ -530,7 +532,6 @@ UpdateService::_SendLogs(const ChannelSettings& settings)
 	syslog(LOG_INFO, "update_service: logs sent (%s start)",
 		fStartKind.String());
 	fLogsPending = false;
-	_ConfirmStart(&settings);
 }
 
 

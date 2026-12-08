@@ -64,7 +64,8 @@ status_t	r5_update_check_now(void);
 // The service's state, in "status":
 //   string "state"        one of R5_UPDATE_STATE_*
 //   string "channel"      the channel URL, absent when there is none
-//   bool   "test"         the test channel (logs are sent after each start)
+//   bool   "test"         the test channel (logs are sent after each start;
+//                          the start is confirmed without waiting for them)
 //   int32  "build"        build number of the active channel build, 0 unknown
 //   string "build id"     build id of the active channel build
 //   string "error"        why the last check failed

@@ -50,7 +50,7 @@ With one try (owner, 8 Dec 2026): start 1 is the new build. If it does not reach
 `distro/update/server/UpdateService.cpp`; calls in `<R5Update.h>` (`docs/LIBR5.md`, "Update service"), carried out by sudo_server for uid 0 only (`distro/sudo/BootTry.cpp`).
 
 - **Arm** (`r5_update_arm_boot_try()`), after the package_daemon transaction and before the restart: mode try, 1 try, 0 failed starts, fallback state = the state that runs now. That is the old state the loader or a person started, or, when the newest runs, the state folder the transaction just made. After a fall-back, a newer build is armed with the same good state, never with the failed build's folder.
-- **Confirm** (`r5_update_confirm_boot_try()`), when a start reached Sign in (Login, `r5_update_report_started()`); in the test channel only once the logs of that start are sent, tried again at every interval. The service asks package_daemon which state runs (`BInstallationLocationInfo::ActiveStateName()`):
+- **Confirm** (`r5_update_confirm_boot_try()`), when a start reached Sign in (Login, `r5_update_report_started()`), in the test channel too (owner, 8 Dec 2026). The test channel's logs are sent after that, tried again at every interval; confirming does not wait for them. The service asks package_daemon which state runs (`BInstallationLocationInfo::ActiveStateName()`):
   - the newest state runs: the variable is removed;
   - an old state runs and the mode is fell back: failed starts go to 0, the rest stays, so the loader keeps starting that state ("keep starting the old state", owner, 8 Dec 2026);
   - an old state runs and the mode is try (the person chose a state in the menu, or the loader could not write): the variable stays as it is.
@@ -70,7 +70,7 @@ The variable does not hold a secret. Anyone with uid 0 can already install packa
 ## Limits
 
 - A power loss between the transaction and the arming restarts into the new build without a fall-back. The menu's "previous state…" still works.
-- In the test channel a start that cannot send its logs (our server is off) is not confirmed, as the design asks. After a fall-back that means a second unconfirmed start, which will start recovery once that exists. Open point for the owner before the recovery partition is built.
+- Decided by the owner (8 Dec 2026): a start is confirmed when Sign in appears, also in the test channel and also when our server is off. A fall-back start with the server off is therefore confirmed and does not lead to recovery; its logs follow when the server is back.
 - A volume or state chosen in the menu is not counted; the next start without that choice counts. A start in safe mode is counted, and the update service does not run in safe mode, so that start is not confirmed: the start after it falls back.
 - A broken loader cannot be helped by the counter, because the loader reads it: that is step 3 (`BOOTX64_prev.EFI`).
 
@@ -84,3 +84,4 @@ Not run yet. In QEMU with OVMF (`docs/EFI-RUNTIME.md`, "Test"), with `boot_try_t
 4. `boot_try_test fail <state>` with a state from `/boot/system/packages/administrative`, restart: the loader log says "falling back", `r5update status` says "start: fallback", `boot_try_test show` says mode 2, failed starts 0 after Sign in.
 5. The real path: publish a build with `scripts/x1-channel.py`, let the service install it and restart. In the trial start, reset QEMU before Sign in (monitor `system_reset`): the next start falls back. Then publish a newer build: it is armed with the same good state, starts, confirms, and the variable is gone.
 6. In a trial, open the menu with Space and choose "previous state…": the variable does not change. Open the menu and continue without a choice: the trial counts as usual.
+7. Server off: stop `x1-channel.py serve`, then `boot_try_test fail <state>` and restart. The fall-back start reaches Sign in and `r5update status` says "confirmed" while the syslog says "logs not sent, trying again"; `boot_try_test show` says mode 2, failed starts 0 (the old state keeps starting). Start the server again: the logs of that start arrive at the next interval.
