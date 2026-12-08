@@ -2,9 +2,10 @@
 
 **Same soul. Fresh pixels.**
 
-If you ever used BeOS, you remember how fast it felt. Haiku kept that
-alive. R5 takes Haiku and turns it into a desktop you can use every day.
-And your graphics chip finally has something to do.
+R5 is a desktop operating system that starts fast, stays out of your way
+and looks good doing it. Everyone in the house gets their own account,
+and your graphics chip finally gets to work. It's built on [Haiku](https://www.haiku-os.org/),
+so your Haiku apps come along.
 
 <p align="center"><img src="docs/screenshots/settings-game-controllers.png" alt="The R5 desktop with Settings open on Game controllers" width="800"></p>
 
