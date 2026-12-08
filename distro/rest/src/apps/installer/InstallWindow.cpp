@@ -2124,6 +2124,10 @@ InstallWindow::_SetDriveSetupRunning(bool running)
 	// While DriveSetup runs the choices are gray; the cards are read
 	// again when it quits (answer 24).
 	fDriveSetupRunning = running;
+	// SystemCheck mounts while DriveSetup changes the disks: it stops, and
+	// the scan when DriveSetup quits starts it again.
+	if (running)
+		_StopSystemChecks();
 	fDriveSetupButton->SetEnabled(!running);
 	fBackButton->SetEnabled(!running);
 	for (int32 i = 0; BView* child = fPartitionGrid->ChildAt(i); i++) {
@@ -2265,6 +2269,9 @@ InstallWindow::_Rebuild()
 			window->PostMessage(B_QUIT_REQUESTED);
 	}
 
+	// The new window starts its own check: this one's stops first, so two
+	// never work on the same disk.
+	_StopSystemChecks();
 	BMessage state;
 	_SaveState(state);
 	new InstallWindow(&state);
