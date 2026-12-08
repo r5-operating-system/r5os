@@ -57,6 +57,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <R5Storage.h>
+#include <R5RecoveryPartition.h>
 
 #include "ArchiveMounts.h"
 // SPDX-SnippetEnd
@@ -401,6 +402,19 @@ MountVisitor::Visit(BPartition* partition, int32 level)
 		|| !partition->ContainsFileSystem()) {
 		return false;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: the recovery partition is never mounted here (INSTALLER.md,
+	// section 16). Only the update service mounts it, for a refresh.
+	if (r5_is_recovery_partition_type(partition->Type()))
+		return false;
+	// In recovery itself only removable drives are mounted, for copying
+	// files; the recovery app mounts the R5 volume read-only on its own.
+	if (r5_is_recovery_system() && !partition->Device()->IsRemovableMedia())
+		return false;
+	// SPDX-SnippetEnd
 
 	BPath path;
 	if (partition->GetPath(&path) != B_OK)
@@ -962,6 +976,18 @@ AutoMounter::_MountVolume(const BMessage* message)
 	BDiskDevice device;
 	if (roster.GetPartitionWithID(id, &device, &partition) != B_OK)
 		return;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A mount on request skips the recovery partition too, like the
+	// automatic mounts in MountVisitor::Visit() (INSTALLER.md, section 16).
+	if (r5_is_recovery_partition_type(partition->Type())) {
+		syslog(LOG_INFO, "mount_server: the recovery partition is not "
+			"mounted");
+		return;
+	}
+	// SPDX-SnippetEnd
 
 	uint32 mountFlags;
 	if (!_SuggestMountFlags(partition, &mountFlags))

@@ -434,3 +434,31 @@ Design only. Lines marked *exists* name code that is in the tree today; everythi
 - One full-screen recovery app, started like FirstBootPrompt (`distro/rest/data/launch/user`, *exists*), on the dark desk with the yellow tab (screens `r0` to `r6`). No Tracker desktop, no Deskbar menu: the Deskbar runs in the compact pill with only Terminal, DriveSetup and Restart.
 
 Open technical questions for the build brief: the in-memory write layer (point 3), the GPT type GUID and the mount_server rule, and whether package_daemon can install offline into a volume that is not the boot volume as it stands or needs a new call.
+
+### Decided and built (8 Dec 2026, the recovery pull request)
+
+The owner's decisions after the mockup (8 Dec 2026):
+
+| Topic | Decision |
+|---|---|
+| Wi-Fi | An item in the recovery pill, as in the installer's pill ("so it stays the same as the rest") |
+| Language and keyboard | Items in the recovery pill. They start with the language and keymap of the R5 on the disk |
+| Restore | Keeps the programs the person installed, as macOS does; only R5's own packages are put back |
+| The app | A program of its own, Recovery (`distro/rest/src/apps/recovery`), drawn with the installer's views |
+| Erase | The installer's own initialize and copy code. Restore waits for the offline install of `docs/design/X1-TEST-UPDATER.md` |
+| Boot volume list | The recovery partition is not in the loader's "Select boot volume" list; only its own item starts it |
+| Type | A new R5 GPT type GUID |
+
+The pill therefore holds Terminal, DriveSetup, Wi-Fi, language, keyboard and Restart. That replaces "Terminal, DriveSetup and Restart, nothing else" in the table above.
+
+The answers to the open technical questions:
+
+- **GPT type.** `4C7718A1-CCBB-4D23-844E-96B814CDDDDA`, "R5 recovery"; volume name "R5 Recovery". One header holds it with the size, the marker and the boot flag: `distro/kernel/headers/private/storage/R5RecoveryPartition.h`. The GPT table (`gpt_known_guids.h`) writes the GUID out, because the EFI loader does not see that header.
+- **Read-only start.** The kernel already has `write_overlay`, the layer the live medium uses. The loader's item sets the boot flag "r5 recovery"; `vfs_boot.cpp` then mounts only the recovery partition, as `bfs:write_overlay` with `B_MOUNT_READ_ONLY`. Writes stay in memory. Swap is off. If BFS refuses read-only (a log to replay), it mounts it the ordinary way once and says so in the syslog.
+- **mount_server.** Skips the recovery type everywhere. In recovery it also mounts no fixed disk; the Recovery app mounts the R5 volume read-only itself. Tracker's Mount menu and `mountvolume -all` skip the type too; DriveSetup shows it gray with a lock, and its Format, Change, Delete, Mount and Unmount stay off.
+- **Offline install.** package_daemon cannot install into a volume that is not packagefs; that call belongs to the X1 updater. Until it lands, Roll back, Restore and "Recover with the latest version" are stubs in `RecoveryActions.cpp` that say "This version of recovery cannot do this yet. Nothing has been changed." The second card of `r4` stays hidden, because there is no check for a newer build yet. "Started by itself" (`r1a`) shows when the boot counter says so; that call is a stub too.
+- **Starting it.** `distro/rest/data/launch/user` starts the target `recovery` (the pill with `--installer --recovery`, and Recovery) when `system/settings/r5-recovery` exists, and then neither Sign in nor the welcome screen.
+- **Signing in.** `r5_admin_volume_administrators()` and `r5_admin_verify_volume_password()` in libr5admin read another volume's accounts (`docs/LIBR5.md`).
+- **The installer's partitions.** Erasing a disk makes EFI, R5, and the recovery partition of 14 GiB at the end (`WorkerThread::_CreateR5AndRecovery()`). "Choose a partition myself" uses the recovery partition of an earlier R5 on that disk again (`install_find_recovery()`); without one, the chosen free space or partition must be 14 GiB larger than R5 needs, and the recovery partition takes its end. A chosen partition is then deleted and the two are made in its place. The disk and partition cards follow the same rule, and the recovery partition shows as a gray "R5 recovery" card.
+- **Setting up recovery.** After R5's copy, `WorkerThread::_SetUpRecovery()` formats the recovery partition, copies the same system with the same filter, puts the accounts back as the image ships them (the people made on the medium leave passwd, group and shadow, as sudo_server leaves them off a new disk, and the `/boot/home` account has no password again), replaces net_server's `system/settings/network/services` with one that starts nothing (the installed file is kept as `services.r5-installed`), and writes the marker. sshd comes from that services file, not from a launch job. The installer's bar covers both copies; its text reads "Setting up recovery" for the second.
+- **Erase.** Recovery runs the installer's own worker (`WorkerThread::StartR5Erase()`): it formats R5's partition, copies the recovery system onto it without the marker, puts the installed services file back, makes it bootable, and asks for the first-start package processing. The EFI partition and the recovery partition stay. R5 then starts with the image's accounts and asks for a first password.

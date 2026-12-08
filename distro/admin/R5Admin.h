@@ -312,6 +312,33 @@ bool		r5_is_live_medium();
 // Returns the number of CD and DVD drives given, or an error.
 int32		r5_admin_assign_seat_devices();
 
+// Added 8 Dec 2026 (recovery partition, docs/design/INSTALLER.md, section
+// 16). True when this system is the recovery system:
+// /boot/system/settings/r5-recovery is a regular file (not a link) owned by
+// root and not writable by group or others. The installer writes it on the
+// recovery partition only and leaves it out everywhere else. Used by
+// mount_server, Deskbar's pill, launch conditions and the recovery app.
+bool		r5_is_recovery_system();
+
+// Added 8 Dec 2026 (recovery). The administrators (members of group
+// "admin") of the R5 whose volume is mounted at the absolute path
+// "volumeRoot", read from its own system/settings/etc/group and passwd, not
+// from the running system's accounts. "logins" gets the login names,
+// "realNames" the full names (the login name when there is none), in the
+// order of the passwd file. The files are opened without following a link
+// and only when they are regular files of at most 1 MiB. Returns the count,
+// 0 on any error.
+int32		r5_admin_volume_administrators(const char* volumeRoot,
+				BStringList& logins, BStringList& realNames);
+
+// Added 8 Dec 2026 (recovery). True when "login" is an administrator of the
+// R5 on the volume at "volumeRoot" (as above) and "password" matches its
+// entry in that volume's shadow file (Argon2id via the Security Kit, or
+// legacy crypt() with a constant-time compare). An empty password and an
+// account without a password are refused; locked accounts too. Sleeps one
+// second on failure. Never logs the password.
+bool		r5_admin_verify_volume_password(const char* volumeRoot,
+				const char* login, const char* password);
 
 // Added 8 Dec 2026 (the update service, docs/design/X1-TEST-UPDATER.md step
 // 3). Like r5_efi_add_boot_entry(), with the menu line "description"

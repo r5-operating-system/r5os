@@ -66,6 +66,12 @@ All rights reserved.
 #include <DiskDevice.h>
 #include <DiskDeviceList.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5RecoveryPartition.h>
+// SPDX-SnippetEnd
+
 #define SHOW_NETWORK_VOLUMES
 
 #undef B_TRANSLATION_CONTEXT
@@ -177,6 +183,14 @@ AddMenuItemVisitor::Visit(BPartition* partition, int32 level)
 {
 	if (!partition->ContainsFileSystem())
 		return false;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: the recovery partition is not offered (INSTALLER.md, section 16)
+	if (r5_is_recovery_partition_type(partition->Type()))
+		return false;
+	// SPDX-SnippetEnd
 
 	// get name (and eventually the type)
 	BString name = partition->ContentName();

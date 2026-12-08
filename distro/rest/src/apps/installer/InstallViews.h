@@ -85,6 +85,10 @@ public:
 									bool bold, uint8 amount);
 
 			void				SetAmount(uint8 amount);
+			// A colour of its own instead of the mixed text colour, as the
+			// amber "RECOVERY MODE" of the recovery app (INSTALLER.md,
+			// section 16). Added 8 Dec 2026.
+			void				SetFixedColor(rgb_color color);
 
 	virtual	void				AttachedToWindow();
 	virtual	void				MessageReceived(BMessage* message);
@@ -95,6 +99,8 @@ private:
 			float				fSize;
 			bool				fBold;
 			uint8				fAmount;
+			bool				fHasFixedColor;
+			rgb_color			fFixedColor;
 };
 
 
@@ -144,6 +150,9 @@ public:
 			// "Install R5 Operating System", the welcome screen's
 			// "R5 Operating System".
 			void				SetSubtitle(const char* subtitle);
+			// The recovery app's amber subtitle (InstallLabel's
+			// SetFixedColor()). Added 8 Dec 2026.
+			void				SetSubtitleColor(rgb_color color);
 
 	virtual	void				AttachedToWindow();
 	virtual	void				MessageReceived(BMessage* message);
@@ -185,16 +194,24 @@ private:
 // (kDesktopWindowFeel): app_server keeps it behind every other window,
 // also after a click on it, and it never takes the focus. Like Tracker's
 // desktop it covers every screen from the top left of the desktop, where
-// app_server keeps a desktop window.
+// app_server keeps a desktop window. With a view function, each screen
+// shows the view that function makes for that screen's frame instead of the
+// wallpaper (the Recovery app's dark backdrop).
+typedef BView* (*install_backdrop_view_func)(BRect frame);
+
 class InstallBackdrop : public BWindow {
 public:
-								InstallBackdrop();
+								InstallBackdrop(
+									install_backdrop_view_func viewFunc
+										= NULL);
 
 	virtual	void				ScreenChanged(BRect frame,
 									color_space space);
 
 private:
 			void				_Layout();
+
+			install_backdrop_view_func fViewFunc;
 };
 
 

@@ -26,6 +26,7 @@
 #include <Partition.h>
 #include <PartitioningInfo.h>
 #include <Path.h>
+#include <R5RecoveryPartition.h>
 #include <R5Storage.h>
 #include <StringForSize.h>
 #include <StringList.h>
@@ -113,7 +114,8 @@ is_system_part(BPartition* partition)
 	return type_is(type, kInstallEFIType)
 		|| type_is(type, "Microsoft Reserved")
 		|| type_is(type, "Microsoft Recovery")
-		|| type_is(type, "BIOS boot data");
+		|| type_is(type, "BIOS boot data")
+		|| r5_is_recovery_partition_type(type);
 }
 
 
@@ -332,6 +334,22 @@ off_t
 install_minimum_floor()
 {
 	return 4 * kGigabyte;
+}
+
+
+partition_id
+install_find_recovery(BDiskDevice& device)
+{
+	for (int32 i = 0; i < device.CountChildren(); i++) {
+		BPartition* child = device.ChildAt(i);
+		if (r5_is_recovery_partition_type(child->Type())
+			&& !child->IsReadOnly()
+			&& child->Size() >= R5_RECOVERY_PARTITION_SIZE
+				- R5_RECOVERY_PARTITION_SLACK) {
+			return child->ID();
+		}
+	}
+	return -1;
 }
 
 
@@ -572,7 +590,14 @@ DiskList::Scan(float iconSide)
 			disk->contents = B_TRANSLATE("Empty");
 		disk->systemFraction = (float)((double)systemBytes / disk->size);
 		disk->usedFraction = (float)((double)usedBytes / disk->size);
-		disk->selectable = disk->size >= fMinimumSize;
+		// Every install makes the recovery partition of 14 GB too
+		// (docs/design/INSTALLER.md, section 16). Erasing makes a new one;
+		// a partition or free space next to an earlier R5's recovery
+		// partition uses that one again, and needs no more room.
+		disk->selectable = disk->size
+			>= fMinimumSize + R5_RECOVERY_PARTITION_SIZE;
+		off_t partitionNeeded = install_find_recovery(device) >= 0
+			? fMinimumSize : fMinimumSize + R5_RECOVERY_PARTITION_SIZE;
 		disk->layout = disk_layout(&device);
 
 		// The partition cards (answer 24, P9). Only the top level: an
@@ -598,6 +623,8 @@ DiskList::Scan(float iconSide)
 					card->title = B_TRANSLATE("Start files");
 				else if (type_is(child->Type(), "Microsoft Recovery"))
 					card->title = B_TRANSLATE("Windows recovery");
+				else if (r5_is_recovery_partition_type(child->Type()))
+					card->title = B_TRANSLATE("R5 recovery");
 				else if (child == largestNTFS && disk->hasWindows)
 					card->title = "Windows";
 				else if (contentType == NULL)
@@ -612,7 +639,7 @@ DiskList::Scan(float iconSide)
 				card->hasFiles = true;
 				// The same rule the worker checks again before it writes.
 				card->selectable = partitionable
-					&& child->Size() >= fMinimumSize
+					&& child->Size() >= partitionNeeded
 					&& install_partition_usable(child);
 			}
 			// The free spaces are only known while the disk is prepared for
@@ -654,7 +681,8 @@ DiskList::Scan(float iconSide)
 					card->size = end - aligned;
 					card->freeSpace = true;
 					card->title = B_TRANSLATE("Free space");
-					card->selectable = partitionable && card->size >= fMinimumSize;
+					card->selectable = partitionable
+						&& card->size >= partitionNeeded;
 				}
 			}
 			disk->partitions.SortItems(compare_partitions);

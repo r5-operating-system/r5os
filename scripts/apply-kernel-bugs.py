@@ -574,6 +574,9 @@ def install_boot_menu() -> None:
     for relative in (
         "headers/private/kernel/boot/platform/generic/text_menu.h",
         "src/system/boot/loader/menu.cpp",
+        # the boot partition choice leaves every partition in gPartitions,
+        # so the menu sees the recovery partition
+        "src/system/boot/loader/vfs.cpp",
         "src/system/boot/platform/generic/text_menu.cpp",
         "src/system/boot/platform/efi/menu.cpp",
         "src/system/boot/platform/efi/r5_other_systems.cpp",
@@ -737,6 +740,40 @@ def install_exfat() -> None:
             install_file(path, dest / path.name, "exfat")
 
 
+def install_recovery() -> None:
+    """The recovery partition (docs/design/INSTALLER.md, section 16): its GPT
+    type, the read-only boot mount with write_overlay, and the shared header
+    that mount_server, Tracker, DriveSetup, the installer and the recovery
+    app read. The loader item is in menu.cpp (install_boot_menu())."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    for relative in (
+        "headers/private/storage/R5RecoveryPartition.h",
+        "src/add-ons/kernel/partitioning_systems/gpt/gpt_known_guids.h",
+        "src/system/kernel/fs/vfs_boot.cpp",
+    ):
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "recovery")
+
+    # The Recovery app (distro/rest/src/apps/recovery, copied by
+    # apply-rest-native.py): built, and in the system package of both
+    # images, where it runs only on the recovery partition.
+    insert_once(HAIKU / "src/apps/Jamfile",
+        "HaikuSubInclude installer ;\n",
+        "HaikuSubInclude installer ;\nHaikuSubInclude recovery ;\n",
+        "HaikuSubInclude recovery ;", "recovery app")
+    minimum = HAIKU / "build/jam/images/definitions/minimum"
+    insert_once(minimum,
+        "\tInstaller\n\tNetworkStatus\n",
+        "\tInstaller\n\tNetworkStatus\n\tRecovery\n",
+        "\tRecovery\n", "recovery app in SYSTEM_APPS")
+    for path, line in ((HAIKU / "src/apps/Jamfile",
+            "HaikuSubInclude recovery ;\n"), (minimum, "\tRecovery\n")):
+        count = path.read_text(encoding="utf-8").count(line)
+        if count != 1:
+            raise SystemExit(f"{path}: {line.strip()!r} appears {count} "
+                "times")
+
+
 def install_iommu() -> None:
     """IOMMU round 1 (#4719, docs/KERNEL.md "DMA mapping and the IOMMU"):
     the DMA layer (generic/dma/v1, MIT), the AMD-Vi module (iommu/amd_vi/v1,
@@ -787,6 +824,7 @@ def main() -> int:
     install_gpio()
     install_efi_runtime()
     install_boot_menu()
+    install_recovery()
     install_boot_try()
     install_rtsx()
     install_bfs_sticky()

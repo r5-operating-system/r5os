@@ -53,6 +53,7 @@
 // SPDX-License-Identifier: MIT
 #include <R5Admin.h>
 #include <R5Storage.h>
+#include <R5RecoveryPartition.h>
 #include <SudoProtocol.h>
 
 #include <unistd.h>
@@ -1439,6 +1440,26 @@ MainWindow::_UpdateMenus(BDiskDevice* disk,
 			}
 			fUnmountMenuItem->SetEnabled(unMountable);
 			fUnmountContextMenuItem->SetEnabled(unMountable);
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// R5: the recovery partition is locked (INSTALLER.md, section
+			// 16): no mount, format, change or delete here. Only the update
+			// service writes it.
+			if (r5_is_recovery_partition_type(partition->Type())) {
+				fFormatMenu->SetEnabled(false);
+				fChangeMenuItem->SetEnabled(false);
+				fChangeContextMenuItem->SetEnabled(false);
+				fDeleteMenuItem->SetEnabled(false);
+				fDeleteContextMenuItem->SetEnabled(false);
+				fMountMenuItem->SetEnabled(false);
+				fMountContextMenuItem->SetEnabled(false);
+				fFormatContextMenuItem->SetEnabled(false);
+				fUnmountMenuItem->SetEnabled(false);
+				fUnmountContextMenuItem->SetEnabled(false);
+			}
+			// SPDX-SnippetEnd
 		} else {
 			fDeleteMenuItem->SetEnabled(false);
 			fChangeMenuItem->SetEnabled(false);

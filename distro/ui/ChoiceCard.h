@@ -91,7 +91,10 @@ public:
 			// A tall card of a choice between a few large options (the
 			// welcome screen's Try R5 and Install R5): the icon 1:1 in the
 			// middle, the title centred under it, the marker in its own
-			// corner; no summary, tag or usage bar. Added 7 Dec 2026.
+			// corner; no tag or usage bar. Added 7 Dec 2026. Since 8 Dec
+			// 2026 (the recovery app) a "\n" in the title breaks it into
+			// two lines, and a summary is drawn centred under the title;
+			// a card without a summary looks as before.
 			void				SetIconAbove(bool above);
 			bool				IconAbove() const;
 

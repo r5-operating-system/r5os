@@ -161,10 +161,12 @@ install_full_screen()
 	// and a desktop while it runs. Only the installation medium: an
 	// installed R5 also runs FirstBootPrompt as root before Sign in when
 	// its Locale settings are missing, and must not offer to install
-	// (independent review of #5023).
+	// (independent review of #5023). The recovery partition is full screen
+	// too: the Recovery app shares these views (INSTALLER.md, section 16).
 	static int32 sFullScreen = -1;
 	if (sFullScreen < 0) {
-		sFullScreen = geteuid() == 0 && r5_is_live_medium()
+		sFullScreen = geteuid() == 0
+			&& (r5_is_live_medium() || r5_is_recovery_system())
 			&& !be_roster->IsRunning(kTrackerSignature) ? 1 : 0;
 	}
 	return sFullScreen == 1;
@@ -276,6 +278,13 @@ void
 InstallHeader::SetSubtitle(const char* subtitle)
 {
 	fSubtitle->SetText(subtitle);
+}
+
+
+void
+InstallHeader::SetSubtitleColor(rgb_color color)
+{
+	fSubtitle->SetFixedColor(color);
 }
 
 
@@ -627,7 +636,8 @@ InstallLabel::InstallLabel(const char* name, const char* text,
 	BStringView(name, text),
 	fSize(mockupSize),
 	fBold(bold),
-	fAmount(amount)
+	fAmount(amount),
+	fHasFixedColor(false)
 {
 	BFont font = install_font(fSize, fBold);
 	SetFont(&font);
@@ -640,6 +650,15 @@ InstallLabel::SetAmount(uint8 amount)
 	if (fAmount == amount)
 		return;
 	fAmount = amount;
+	_Apply();
+}
+
+
+void
+InstallLabel::SetFixedColor(rgb_color color)
+{
+	fHasFixedColor = true;
+	fFixedColor = color;
 	_Apply();
 }
 
@@ -668,8 +687,12 @@ InstallLabel::_Apply()
 	// to a parent before its children (BView::_ColorsUpdated()).
 	BFont font = install_font(fSize, fBold);
 	SetFont(&font);
-	SetHighColor(mix_color(ViewColor(), ui_color(B_PANEL_TEXT_COLOR),
-		fAmount));
+	if (fHasFixedColor)
+		SetHighColor(fFixedColor);
+	else {
+		SetHighColor(mix_color(ViewColor(), ui_color(B_PANEL_TEXT_COLOR),
+			fAmount));
+	}
 	install_text_mode(this);
 	InvalidateLayout();
 	Invalidate();
@@ -679,12 +702,13 @@ InstallLabel::_Apply()
 // #pragma mark - InstallBackdrop
 
 
-InstallBackdrop::InstallBackdrop()
+InstallBackdrop::InstallBackdrop(install_backdrop_view_func viewFunc)
 	:
 	BWindow(BScreen().Frame(), "backdrop", kDesktopWindowLook,
 		kDesktopWindowFeel, B_NOT_MOVABLE | B_NOT_RESIZABLE
 			| B_NOT_CLOSABLE | B_NOT_ZOOMABLE | B_NOT_MINIMIZABLE
-			| B_AVOID_FRONT | B_AVOID_FOCUS)
+			| B_AVOID_FRONT | B_AVOID_FOCUS),
+	fViewFunc(viewFunc)
 {
 	// A desktop window, as Tracker's BDeskWindow: B_AVOID_FRONT alone does
 	// not keep a normal window at the back, a click on it brings it in
@@ -726,6 +750,16 @@ InstallBackdrop::_Layout()
 	while (BView* child = ChildAt(0)) {
 		child->RemoveSelf();
 		delete child;
+	}
+
+	if (fViewFunc != NULL) {
+		for (int32 index = 0; index < count; index++) {
+			BRect frame = screens[index].frame;
+			frame.OffsetBy(-all.left, -all.top);
+			if (BView* view = fViewFunc(frame))
+				AddChild(view);
+		}
+		return;
 	}
 
 	// The default wallpaper of the Wallpaper page (its Defaults), placed

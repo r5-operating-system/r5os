@@ -746,6 +746,10 @@ BAdminRequest::Go(BInvoker* invoker)
 static const bigtime_t kWrongPasswordDelay = 1000000LL;
 
 
+static bool password_matches_hash(const char* password,
+	const BString& required);
+
+
 static bool
 verify_password_once(const char* userName, const char* password)
 {
@@ -780,6 +784,13 @@ verify_password_once(const char* userName, const char* password)
 	if (required.Length() == 0)
 		return r5_is_live_medium() && password[0] == '\0';
 
+	return password_matches_hash(password, required);
+}
+
+
+static bool
+password_matches_hash(const char* password, const BString& required)
+{
 	// Locked account ('!' or '*').
 	if (required.ByteAt(0) == '!' || required.ByteAt(0) == '*')
 		return false;
@@ -1287,6 +1298,189 @@ r5_admin_assign_seat_devices()
 		return status;
 
 	return assign_optical_drives_in("/dev/disk", uid, gid, 0);
+}
+
+
+// #pragma mark - recovery (8 Dec 2026)
+
+
+bool
+r5_is_recovery_system()
+{
+	struct stat st;
+	return lstat("/boot/system/settings/r5-recovery", &st) == 0
+		&& S_ISREG(st.st_mode) && st.st_uid == 0
+		&& (st.st_mode & (S_IWGRP | S_IWOTH)) == 0;
+}
+
+
+static const off_t kMaxAccountFileSize = 1024 * 1024;
+
+
+// Reads <volumeRoot>/system/settings/etc/<name> without following a link,
+// as long as it is a regular file of at most 1 MiB. The lines go to "lines".
+static status_t
+read_volume_account_file(const char* volumeRoot, const char* name,
+	BStringList& lines)
+{
+	lines.MakeEmpty();
+	if (volumeRoot == NULL || volumeRoot[0] != '/')
+		return B_BAD_VALUE;
+
+	BString relative("system/settings/etc/");
+	relative << name;
+	int fd = r5_admin_open_nofollow(volumeRoot, relative.String(), O_RDONLY);
+	if (fd < 0)
+		return errno != 0 ? errno : B_ERROR;
+
+	struct stat st;
+	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)
+		|| st.st_size > kMaxAccountFileSize) {
+		close(fd);
+		return B_NOT_ALLOWED;
+	}
+
+	BString text;
+	char* buffer = text.LockBuffer(st.st_size + 1);
+	ssize_t bytesRead = buffer != NULL ? read(fd, buffer, st.st_size) : -1;
+	close(fd);
+	if (bytesRead < 0) {
+		text.UnlockBuffer(0);
+		return B_IO_ERROR;
+	}
+	text.UnlockBuffer(bytesRead);
+
+	text.Split("\n", true, lines);
+	return B_OK;
+}
+
+
+// The fields of one line of a passwd, group or shadow file.
+static void
+split_account_line(const BString& line, BStringList& fields)
+{
+	fields.MakeEmpty();
+	line.Split(":", false, fields);
+}
+
+
+// The members of group "admin" in the group file of that volume.
+static status_t
+volume_admin_members(const char* volumeRoot, BStringList& members)
+{
+	members.MakeEmpty();
+	BStringList lines;
+	status_t status = read_volume_account_file(volumeRoot, "group", lines);
+	if (status != B_OK)
+		return status;
+
+	BStringList fields;
+	for (int32 i = 0; i < lines.CountStrings(); i++) {
+		split_account_line(lines.StringAt(i), fields);
+		if (fields.CountStrings() < 4 || fields.StringAt(0) != "admin")
+			continue;
+		fields.StringAt(3).Split(",", true, members);
+		return B_OK;
+	}
+	return B_OK;
+}
+
+
+int32
+r5_admin_volume_administrators(const char* volumeRoot, BStringList& logins,
+	BStringList& realNames)
+{
+	logins.MakeEmpty();
+	realNames.MakeEmpty();
+
+	BStringList members;
+	if (volume_admin_members(volumeRoot, members) != B_OK
+		|| members.IsEmpty()) {
+		return 0;
+	}
+
+	BStringList lines;
+	if (read_volume_account_file(volumeRoot, "passwd", lines) != B_OK)
+		return 0;
+
+	BStringList fields;
+	for (int32 i = 0; i < lines.CountStrings(); i++) {
+		split_account_line(lines.StringAt(i), fields);
+		if (fields.CountStrings() < 7)
+			continue;
+		BString login = fields.StringAt(0);
+		if (!members.HasString(login) || logins.HasString(login))
+			continue;
+		BString realName = fields.StringAt(4);
+		if (realName.IsEmpty())
+			realName = login;
+		logins.Add(login);
+		realNames.Add(realName);
+	}
+	return logins.CountStrings();
+}
+
+
+static bool
+verify_volume_password_once(const char* volumeRoot, const char* login,
+	const char* password)
+{
+	if (login == NULL || login[0] == '\0' || password == NULL
+		|| password[0] == '\0') {
+		return false;
+	}
+
+	BStringList members;
+	if (volume_admin_members(volumeRoot, members) != B_OK
+		|| !members.HasString(login)) {
+		return false;
+	}
+
+	BStringList lines;
+	BStringList fields;
+	BString required;
+	bool found = false;
+	if (read_volume_account_file(volumeRoot, "passwd", lines) != B_OK)
+		return false;
+	for (int32 i = 0; i < lines.CountStrings() && !found; i++) {
+		split_account_line(lines.StringAt(i), fields);
+		if (fields.CountStrings() < 2 || fields.StringAt(0) != login)
+			continue;
+		found = true;
+		required = fields.StringAt(1);
+	}
+	if (!found)
+		return false;
+
+	if (required == "x") {
+		required.Truncate(0);
+		if (read_volume_account_file(volumeRoot, "shadow", lines) != B_OK)
+			return false;
+		for (int32 i = 0; i < lines.CountStrings(); i++) {
+			split_account_line(lines.StringAt(i), fields);
+			if (fields.CountStrings() >= 2 && fields.StringAt(0) == login) {
+				required = fields.StringAt(1);
+				break;
+			}
+		}
+	}
+
+	// No password set: refused here, unlike the live medium.
+	if (required.Length() == 0)
+		return false;
+
+	return password_matches_hash(password, required);
+}
+
+
+bool
+r5_admin_verify_volume_password(const char* volumeRoot, const char* login,
+	const char* password)
+{
+	if (verify_volume_password_once(volumeRoot, login, password))
+		return true;
+	snooze(kWrongPasswordDelay);
+	return false;
 }
 
 

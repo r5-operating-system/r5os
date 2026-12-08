@@ -67,4 +67,22 @@ static const uint32 R5_INSTALLER_PILL_SHOWN = 'R5ps';
 static const uint32 R5_WELCOME_TRY_R5 = 'R5wt';
 
 
+// The recovery system (docs/design/INSTALLER.md, section 16) starts the
+// same pill with R5_INSTALLER_DESKBAR_ARGUMENT and
+// R5_RECOVERY_DESKBAR_ARGUMENT: its pebble menu holds Terminal, DriveSetup
+// and Restart (owner, 8 Dec 2026). Terminal and DriveSetup run as root
+// there, so they stay gray until an administrator has signed in to the
+// recovery app (R5_RECOVERY_SIGNED_IN). Wi-Fi, the language, the keyboard
+// and the power item are the pill's own, as in the installer. Added
+// 8 Dec 2026.
+#define R5_RECOVERY_DESKBAR_ARGUMENT	"--recovery"
+
+#define R5_RECOVERY_SIGNATURE			"application/x-vnd.R5-Recovery"
+
+// The recovery app to Deskbar: an administrator signed in (bool
+// "signed in"), or signed out again. A gate for the pill's items, not a
+// permission: everything in recovery runs as root.
+static const uint32 R5_RECOVERY_SIGNED_IN = 'R5rs';
+
+
 #endif	// _R5_INSTALLER_DESKBAR_H

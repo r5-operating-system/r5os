@@ -87,6 +87,8 @@ public:
 									{ return fSource; }
 			off_t				MinimumSize() const
 									{ return fMinimumSize; }
+				// what R5 itself needs; the recovery partition comes on
+				// top (Scan() and the worker add it)
 
 private:
 			BObjectList<InstallDisk, true> fDisks;
@@ -124,6 +126,11 @@ bool install_esp_has_other_system(const char* mountPoint, bool* windows);
 bool install_partition_usable(BPartition* partition);
 // The smallest disk or partition R5 is installed on (4 GB).
 off_t install_minimum_floor();
+// The R5 recovery partition already on the disk (an earlier R5's, of the
+// size the installer makes), or -1. "Choose a partition myself" uses it
+// again; without one the choice must hold 14 GB more for a new one
+// (docs/design/INSTALLER.md, section 16).
+partition_id install_find_recovery(BDiskDevice& device);
 // Up to the next 1 MiB boundary, as Windows and Linux align partitions.
 off_t install_align_up(off_t offset);
 

@@ -45,8 +45,15 @@ bool			InstallerLanguageAllowed();
 bool			InstallerWelcome();
 void			SetInstallerWelcome(bool welcome);
 
+// The recovery system's items (R5_RECOVERY_DESKBAR_ARGUMENT): Terminal,
+// DriveSetup and Restart; Terminal and DriveSetup gray until an
+// administrator signed in to the recovery app (R5_RECOVERY_SIGNED_IN).
+bool			InstallerRecovery();
+void			SetInstallerRecovery(bool recovery);
+
 // "Try R5 without installing", Terminal and DriveSetup; on the welcome
-// screen Terminal and DriveSetup only.
+// screen Terminal and DriveSetup only; in recovery Terminal, DriveSetup and
+// Restart.
 void			AddInstallerMenuItems(BMenu* menu);
 
 // The short labels in the pill: the language code ("EN") and the first

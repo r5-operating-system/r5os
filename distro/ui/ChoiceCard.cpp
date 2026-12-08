@@ -34,6 +34,7 @@
 #include <InterfaceDefs.h>
 #include <LayoutUtils.h>
 #include <Message.h>
+#include <StringList.h>
 #include <Window.h>
 
 #include <algorithm>
@@ -410,6 +411,22 @@ BChoiceCard::_Choose()
 }
 
 
+// SetIconAbove() with a summary (8 Dec 2026, the recovery app's r2): the
+// title's lines (a "\n" in the label breaks it) and the summary wrapped to
+// the card, both centred under the icon.
+static void
+icon_above_title_lines(const char* label, BStringList& lines)
+{
+	lines.MakeEmpty();
+	BString text(label != NULL ? label : "");
+	text.Split("\n", false, lines);
+	if (lines.IsEmpty())
+		lines.Add("");
+	while (lines.CountStrings() > 2)
+		lines.Remove(lines.CountStrings() - 1);
+}
+
+
 float
 BChoiceCard::_HeightFor(float width)
 {
@@ -417,15 +434,34 @@ BChoiceCard::_HeightFor(float width)
 		return px(40);
 	metrics m = metrics_for(fData->marker);
 	if (fData->iconAbove) {
-		// The marker's row, the icon, 20 pixels, the title.
+		// The marker's row, the icon, 20 pixels, the title; with a summary
+		// 6 pixels and its lines.
 		const BBitmap* icon = IconBitmap(B_INACTIVE_ICON_BITMAP);
 		float iconHeight = icon != NULL ? icon->Bounds().Height() + 1 : 0;
 		BFont title(be_bold_font);
 		title.SetSize(kIconAboveTitle * unit());
 		font_height titleHeight;
 		title.GetHeight(&titleHeight);
-		return ceilf(2 * m.padY + px(18) + iconHeight + px(20)
-			+ titleHeight.ascent + titleHeight.descent);
+		BStringList titleLines;
+		icon_above_title_lines(Label(), titleLines);
+		float height = 2 * m.padY + px(18) + iconHeight + px(20)
+			+ ceilf(titleHeight.ascent + titleHeight.descent)
+				* titleLines.CountStrings();
+		float textWidth = std::max(20.0f, width - 2 * m.padX);
+		BFont summary(be_plain_font);
+		summary.SetSize(m.summarySize);
+		if (fData->wrapWidth != textWidth) {
+			// Without a summary the card is as before (the welcome screen).
+			fData->lineCount = fData->summary.IsEmpty() ? 0
+				: r5ui_wrap_text(fData->summary.String(), summary, textWidth,
+					fData->lines, kMaxSummaryLines);
+			fData->wrapWidth = textWidth;
+		}
+		if (fData->lineCount > 0) {
+			height += px(6) + ceilf(m.summarySize * 1.4f)
+				* fData->lineCount;
+		}
+		return ceilf(height);
 	}
 	float textLeft = m.padX;
 	if (fData->marker)
@@ -536,9 +572,19 @@ BChoiceCard::Draw(BRect updateRect)
 		title.SetSize(kIconAboveTitle * u);
 		font_height titleHeight;
 		title.GetHeight(&titleHeight);
+		BStringList titleLines;
+		icon_above_title_lines(Label(), titleLines);
+		float titleLine = ceilf(titleHeight.ascent + titleHeight.descent);
+		BFont summary(be_plain_font);
+		summary.SetSize(m.summarySize);
+		font_height summaryHeight;
+		summary.GetHeight(&summaryHeight);
+		float summaryLine = ceilf(m.summarySize * 1.4f);
 		float gap = icon != NULL ? px(20) : 0;
 		float block = iconHeight + gap
-			+ ceilf(titleHeight.ascent + titleHeight.descent);
+			+ titleLine * titleLines.CountStrings();
+		if (fData->lineCount > 0)
+			block += px(6) + summaryLine * fData->lineCount;
 		float top = floorf((bounds.Height() + 1 - block) / 2);
 		if (icon != NULL) {
 			float left = floorf((bounds.Width() + 1 - iconWidth) / 2);
@@ -547,17 +593,35 @@ BChoiceCard::Draw(BRect updateRect)
 			SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 			r5_draw_bitmap_1to1(this, icon, dest);
 		}
-		BString label(Label() != NULL ? Label() : "");
-		title.TruncateString(&label, B_TRUNCATE_END,
-			std::max(0.0f, bounds.Width() + 1 - 2 * m.padX));
 		SetDrawingMode(B_OP_OVER);
 		SetLowColor(base);
 		SetHighColor(text);
 		SetFont(&title);
-		DrawString(label.String(), BPoint(
-			floorf((bounds.Width() + 1 - title.StringWidth(label.String()))
-				/ 2),
-			top + iconHeight + gap + ceilf(titleHeight.ascent)));
+		float y = top + iconHeight + gap;
+		for (int32 i = 0; i < titleLines.CountStrings(); i++) {
+			BString label(titleLines.StringAt(i));
+			title.TruncateString(&label, B_TRUNCATE_END,
+				std::max(0.0f, bounds.Width() + 1 - 2 * m.padX));
+			DrawString(label.String(), BPoint(
+				floorf((bounds.Width() + 1
+					- title.StringWidth(label.String())) / 2),
+				y + ceilf(titleHeight.ascent)));
+			y += titleLine;
+		}
+		if (fData->lineCount > 0) {
+			y += px(6);
+			SetFont(&summary);
+			SetHighColor(second);
+			for (int32 i = 0; i < fData->lineCount; i++) {
+				const char* lineText = fData->lines[i].String();
+				float baseline = y + floorf((summaryLine
+					- (summaryHeight.ascent + summaryHeight.descent)) / 2)
+					+ ceilf(summaryHeight.ascent);
+				DrawString(lineText, BPoint(floorf((bounds.Width() + 1
+					- summary.StringWidth(lineText)) / 2), baseline));
+				y += summaryLine;
+			}
+		}
 		SetDrawingMode(B_OP_COPY);
 		SetFont(be_plain_font);
 		return;

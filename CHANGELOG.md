@@ -10,6 +10,41 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-08 - Recovery partition: type, boot item, read-only start and the Recovery app (draft)
+
+- **Problem:** when R5 no longer starts there is no way back short of a USB stick (`docs/design/INSTALLER.md`, section 16, approved by the owner on 8 Dec 2026, mockup screens `r0` to `r6`).
+- **What changed:**
+  - A GPT type of its own: `4C7718A1-CCBB-4D23-844E-96B814CDDDDA`, "R5 recovery", in `R5RecoveryPartition.h` and Haiku's GPT table.
+  - Boot menu: "R5 Operating System, recovery…" under Advanced options (`menu.cpp`). It is gray when the disk has no recovery partition, and the partition is not in "Select boot volume".
+  - Read-only start: the item sets the boot flag "r5 recovery". `vfs_boot.cpp` then mounts the recovery partition as `bfs:write_overlay`, read-only; writes stay in memory and swap is off.
+  - The recovery type is skipped by mount_server, Tracker's Mount menu and `mountvolume -all`. In recovery, mount_server mounts no fixed disk. DriveSetup shows the partition gray with a lock and keeps its Format, Change, Delete, Mount and Unmount off.
+  - libr5admin: `r5_is_recovery_system()`, `r5_admin_volume_administrators()`, `r5_admin_verify_volume_password()` (another volume's accounts, Argon2id through libr5security).
+  - Deskbar: a recovery pill (`--installer --recovery`): Terminal and DriveSetup, gray until an administrator signs in, and Restart. Wi-Fi, language and keyboard come from the installer pill.
+  - libr5ui: a choice card with the icon above takes a two-line title and a summary. The installer header takes an amber subtitle.
+  - New program Recovery (`distro/rest/src/apps/recovery`), built from the installer's views:
+    - administrator sign-in, and "Forgot your password?" with the red erase alert;
+    - the three choices;
+    - the earlier states;
+    - Restore with "Last known good configuration";
+    - Copy files to a USB drive with the installer's CopyEngine.
+    - It takes the language and keymap of the R5 on the disk.
+    - Erase everything runs in the installer's own `WorkerThread` (`StartR5Erase()`): a new file system on R5's partition, the recovery system copied onto it without the marker, the installed services file back, makebootable and the first-start package processing. EFI and the recovery partition stay; R5 then asks for a first password.
+  - `data/launch/user` starts the target `recovery` instead of Sign in and the welcome screen when `system/settings/r5-recovery` exists.
+  - Installer, every mode makes the recovery partition (14 GiB, at the end):
+    - Erase disk: EFI, R5, recovery. A disk is only offered when it holds what R5 needs plus 14 GiB.
+    - Choose a partition myself: an earlier R5's recovery partition on that disk is used again; otherwise the free space or partition must be 14 GiB larger, and a chosen partition is deleted and remade as R5 plus recovery. The recovery partition shows as a gray "R5 recovery" card.
+    - "Setting up recovery" after the copy: the same system with the same filter, the accounts as the image ships them (the people made in Try R5 left out of passwd, group and shadow, as sudo_server does for a new disk; the `/boot/home` account without a password again), net_server's services file emptied so sshd does not run (the installed one kept as `services.r5-installed` for Erase), and the marker. One bar covers both copies (`part`/`parts` in the progress message).
+- **Mistake and fix:** edits made through the shell had turned `\n` into a real line break in nine string literals and comments (ChoiceCard, InstallerItems, menu.cpp, vfs_boot.cpp). They are put back, and the branch was searched for more.
+- **Found in the lead's test (build w22, QEMU UEFI, 40 GB disk):** the install made EFI, R5 (25.7 GB) and "R5 Recovery" (14 GB) and showed "Setting up recovery", but the boot menu's recovery item stayed gray. The loader mounts only the volume it boots (`get_boot_file_system()` scans the disk without mounting), and the menu looked only at mounted volumes. The menu now takes the recovery partition from the loader's partition list and mounts it itself, with a serial log line for each step. The item's label had a broken ellipsis; it is now written as `\xe2\x80\xa6` like the other labels. Choosing an ordinary volume now clears the recovery flag, so a failed recovery start cannot make the kernel skip that volume. The lead also fixed a format warning in the installer's log line (`off_t`).
+- **Found in the lead's test (build w23, same setup):** the item was still gray; the serial log said the loader's list had no recovery partition. Cause: a loader partition has a single list link, and every platform's `platform_get_boot_partitions()` puts the partitions it picks for booting into a second list. That relinks them out of `gPartitions`. On EFI only the BFS-type R5 partition is picked, so the list ended after it and the recovery partition behind it was gone for the menu and for `mount_file_systems()`. The u-boot, RISC-V, Open Firmware and PXE loaders cut the list after their first partition in the same way. `get_boot_file_system()` (`vfs.cpp`, now a copy in `distro/kernel`) remembers the list, keeps the platform's choice in an array and gives every partition back to `gPartitions` alone; the platform calls are unchanged. The menu now logs every loader partition with its type and the number of recovery candidates. A mount on request through mount_server (`_MountVolume`) now skips the recovery type too; until now only the automatic mounts did. The EFI console turns the label's UTF-8 ellipsis into U+2026 correctly; when it does not show, the firmware font lacks it, as for the other labels with an ellipsis.
+- **Recovery backdrop as a desktop window (after #5078):** the Recovery app's own backdrop was a normal window, so a click on it raised it above the Recovery window. `RecoveryBackdrop` is gone; the app now uses the installer's `InstallBackdrop` (a desktop window on every screen, laid out again when the screens change). It gained an optional function that makes the view for each screen, and Recovery passes its dark backdrop with the orange mark, which now shows on every screen.
+- **Limits:**
+  - Stubs until the X1 updater lands: Roll back, Restore, the newest build and "started by itself". They say "This version of recovery cannot do this yet. Nothing has been changed."
+  - Recovery holds the build it was installed with. Keeping it current is the X1 update service's job.
+  - A disk now needs 14 GiB more than before. A smaller disk is gray in the installer.
+- **Tested (lead, build w25, QEMU UEFI, 40 GB disk, with #5079 and #5080):** "Erase disk and install" made the three partitions and restarted by itself to Sign in; the recovery volume is not mounted on the desktop. The boot menu's Advanced options show "R5 Operating System, recovery" as a choice; it starts the Recovery app (serial: "R5 recovery: boot volume mounted read-only, writes stay in memory"). An administrator signs in there and gets the three choices. "Forgot your password? Erase everything and install R5 again" with the check box finished in under 20 seconds; its Restart button restarted, and R5 came up as on the first day ("R5 user", choose a password).
+  - Found, for a follow-up: Restart in the top-right power menu does nothing while the Recovery app runs (the window's own Restart works); the three choice cards differ in size; the finished screen repeats its heading as the first line; the Recovery window starts inactive (gray tab) until it is clicked.
+  - Not tested: Roll back, Restore and Copy files (stubs), a real computer.
 ## 2026-12-08 - Security: typed passwords are wiped, root ignores the homes (#5043, #5049)
 
 Follow-ups L2 and I1 of the installer security audit (`docs/reviews/SECURITY-AUDIT-INSTALLER-2026-12.md`).
