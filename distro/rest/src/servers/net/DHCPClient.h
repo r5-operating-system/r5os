@@ -83,6 +83,9 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 			// SPDX-License-Identifier: MIT
 			void				_RemoveLease();
+			void				_FailNegotiation();
+			status_t			_SendNetServerMessage(BMessage& message,
+									BMessage& reply);
 			// SPDX-SnippetEnd
 
 	static	BString				_AddressToString(const uint8* data);

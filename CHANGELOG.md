@@ -10,6 +10,35 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-08 - Network: interface shutdown stops automatic configuration
+
+- Problem: removing a device under `/dev/net`, disabling an interface, or
+  losing link did not reliably stop its DHCP, SLAAC and DHCPv6 workers. The
+  DHCP client sent a release but could leave the released IPv4 address and
+  default route behind; a NACK or expired lease could also leave them in
+  place. Teardown could deadlock because the DHCP worker held its looper
+  locked while waiting for a synchronous net_server reply. A slow reply
+  could also make the client lose track of a lease that net_server applied
+  just afterwards, and a failed configure or resolver reply did not schedule
+  the normal DHCP retry or link-local fallback.
+- What changed: interface removal and disable now stop the interface's
+  autoconfiguration looper before the interface is removed or brought down.
+  A link drop removes the DHCP IPv4 address and its default route right away.
+  The client tracks the lease before asking net_server to install it, removes
+  it on teardown, NACK and expiry, and restarts lease timers only after a
+  successful negotiation. The looper is not held across the two synchronous
+  net_server requests; a short reply timeout remains only as a backstop.
+  Configure and resolver failures now take the normal failure path: retry
+  DHCP later and notify the autoconfiguration looper so the link-local
+  fallback can run.
+- Limits: resolver state is unchanged; per-interface resolver ownership is
+  the maintainer's design area. Statically configured routes are not tracked
+  separately from DHCP routes beyond the existing interface state. No
+  disable/enable cycle, USB hot-removal, link-drop, DHCP NACK, lease-expiry
+  or link-local fallback test ran on a live system.
+- Test: AMD64 `jam -q -j4 net_server` rebuilt the changed objects and linked
+  `net_server`. No full image build or QEMU boot.
+
 ## 2026-12-07 - Kernel: IOMMU pass-through on AMD, opt-in (#4719, round 1)
 
 - **Problem:** R5 left the AMD IOMMU as the firmware left it (off, with a stale device-table base pointing into RAM), and drivers had no way to ask for a device address: every driver hands the device a physical address from `get_memory_map()`. Translation, and with it protection against a device writing where it should not, needs both.

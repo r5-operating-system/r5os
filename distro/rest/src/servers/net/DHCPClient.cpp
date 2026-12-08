@@ -833,6 +833,43 @@ DHCPClient::_RemoveLease()
 	fAssignedAddress = 0;
 	fLeaseInstalled = false;
 }
+
+
+void
+DHCPClient::_FailNegotiation()
+{
+	if (fNegotiateThread == -1)
+		return;
+
+	// A renewal or rebind that reaches the end of the valid lifetime
+	// leaves no grace period: the expired lease and its route must not
+	// stay behind when the link-local fallback is configured.
+	if (fLeaseTime != 0 && system_time() >= fLeaseTime)
+		_RemoveLease();
+
+	// Keep looking for a DHCP server. The looper may configure a
+	// link-local address meanwhile; a later lease replaces it.
+	_RestartLease(system_time() + AS_USECS(FAILED_RETRY_DELAY));
+	Looper()->PostMessage(kMsgAutoConfigureFailed, Looper(), this);
+}
+
+
+status_t
+DHCPClient::_SendNetServerMessage(BMessage& message, BMessage& reply)
+{
+	// NetServer may be waiting for this looper while it answers. Do not
+	// hold the looper lock across the synchronous reply; the timeout stays
+	// as a backstop for a net_server that is busy elsewhere.
+	UnlockLooper();
+	status_t status = Target().SendMessage(&message, &reply,
+		AS_USECS(NET_SERVER_REPLY_TIMEOUT),
+		AS_USECS(NET_SERVER_REPLY_TIMEOUT));
+	LockLooper();
+
+	if (fNegotiateThread == -1)
+		return B_CANCELED;
+	return status;
+}
 // SPDX-SnippetEnd
 
 
@@ -984,20 +1021,10 @@ DHCPClient::_Negotiate()
 	fStatus = status;
 	if (status != B_OK) {
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 		// SPDX-License-Identifier: MIT
-		// A renewal or rebind that reaches the end of the valid lifetime
-		// leaves no grace period: the expired lease and its route must not
-		// stay behind when the link-local fallback is configured.
-		if (fLeaseTime != 0 && system_time() >= fLeaseTime)
-			_RemoveLease();
-		// Keep looking for a DHCP server. The looper may configure a
-		// link-local address meanwhile; a later lease replaces it.
-		_RestartLease(system_time() + AS_USECS(FAILED_RETRY_DELAY));
+		_FailNegotiation();
 		// SPDX-SnippetEnd
-		// If we were asked to quit, don't inform the looper that we failed.
-		if (fNegotiateThread != -1)
-			Looper()->PostMessage(kMsgAutoConfigureFailed, Looper(), this);
 		return status;
 	}
 
@@ -1006,24 +1033,21 @@ DHCPClient::_Negotiate()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
-	status = Target().SendMessage(&fConfiguration, &reply,
-		AS_USECS(NET_SERVER_REPLY_TIMEOUT),
-		AS_USECS(NET_SERVER_REPLY_TIMEOUT));
-	// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
-	// SPDX-License-Identifier: MIT
-	if (status != B_OK)
+	// Mark the lease before the synchronous send. NetServer can still apply
+	// it after a reply timeout, and teardown must not lose track of it.
+	fLeaseInstalled = true;
+	status = _SendNetServerMessage(fConfiguration, reply);
+	if (status == B_OK) {
+		int32 configureStatus = B_ERROR;
+		if (reply.FindInt32("status", &configureStatus) == B_OK)
+			status = (status_t)configureStatus;
+		else
+			status = B_ERROR;
+	}
+	if (status != B_OK) {
+		_FailNegotiation();
 		return status;
-	int32 configureStatus = B_ERROR;
-	if (reply.FindInt32("status", &configureStatus) == B_OK)
-		status = (status_t)configureStatus;
-	else
-		status = B_ERROR;
-	if (status == B_OK)
-		fLeaseInstalled = true;
-	else
-		return status;
+	}
 	// SPDX-SnippetEnd
 
 	// configure resolver
@@ -1038,20 +1062,18 @@ DHCPClient::_Negotiate()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
-	status = Target().SendMessage(&fResolverConfiguration, &reply,
-		AS_USECS(NET_SERVER_REPLY_TIMEOUT),
-		AS_USECS(NET_SERVER_REPLY_TIMEOUT));
-	// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
-	// SPDX-License-Identifier: MIT
-	if (status != B_OK)
+	status = _SendNetServerMessage(fResolverConfiguration, reply);
+	if (status == B_OK) {
+		int32 resolverStatus = B_ERROR;
+		if (reply.FindInt32("status", &resolverStatus) == B_OK)
+			status = (status_t)resolverStatus;
+		else
+			status = B_ERROR;
+	}
+	if (status != B_OK) {
+		_FailNegotiation();
 		return status;
-	int32 resolverStatus = B_ERROR;
-	if (reply.FindInt32("status", &resolverStatus) == B_OK)
-		status = (status_t)resolverStatus;
-	else
-		status = B_ERROR;
+	}
 	// SPDX-SnippetEnd
 	return status;
 }
