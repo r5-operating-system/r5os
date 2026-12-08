@@ -16,6 +16,7 @@
 #include <Card.h>
 #include <GroupView.h>
 #include <R5IconView.h>
+#include <StatusBar.h>
 #include <String.h>
 #include <StringView.h>
 #include <TextView.h>
@@ -243,6 +244,21 @@ private:
 			bigtime_t			fStart;
 			bool				fRunning;
 			uint8				fAlpha;
+};
+
+
+// Haiku's BStatusBar for the bar while R5 is installed. Haiku's Draw()
+// fills everything around the bar, the text row too, with the low colour:
+// on the glass panel that was a lighter band behind "Installing operating
+// system" (owner, 8 Dec 2026). On glass this view lets Haiku draw only the
+// bar, and draws the two texts itself on the glass, as InstallLabel does.
+// Off the glass it is Haiku's BStatusBar.
+class InstallProgress : public BStatusBar {
+public:
+								InstallProgress(const char* name);
+
+	virtual	void				AttachedToWindow();
+	virtual	void				Draw(BRect updateRect);
 };
 
 

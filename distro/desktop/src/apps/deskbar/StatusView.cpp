@@ -180,6 +180,15 @@ TReplicantTray::TReplicantTray(TBarView* barView)
 	// but not bigger than TabHeight which depends on be_bold_font
 	// TODO this should only apply to mini-mode but we set it once here for all
 	fMaxReplicantHeight = std::min(fMaxReplicantHeight, fBarView->TabHeight() - 1);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The installer's pill: the Wi-Fi and battery symbols as tall as its
+	// language and keyboard items (mockup n1, about 16), not the 30 of the
+	// Compact layout's team icons (owner, 8 Dec 2026).
+	if (R5Deskbar::InstallerMode())
+		fMaxReplicantHeight = std::min(fMaxReplicantHeight, R5Deskbar::Size(18));
+// SPDX-SnippetEnd
 	// TODO: depends on window size... (so use something like
 	// max(129, height * 3), and restrict the minimum window width for it)
 	// Use bold font because it depends on the window tab height.

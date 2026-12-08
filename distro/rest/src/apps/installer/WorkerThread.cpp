@@ -433,7 +433,12 @@ WorkerThread::_WriteBootSector(BPath &path)
 	find_directory(B_BEOS_BOOT_DIRECTORY, &bootPath);
 	BString command;
 	command.SetToFormat("makebootable \"%s\"", path.Path());
-	_SetStatusMessage(B_TRANSLATE("Writing bootsector."));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Each step names itself the same way (owner, 8 Dec 2026).
+	_SetStatusMessage(B_TRANSLATE("Installing bootloader"));
+	// SPDX-SnippetEnd
 	return system(command.String());
 }
 
@@ -441,7 +446,11 @@ WorkerThread::_WriteBootSector(BPath &path)
 status_t
 WorkerThread::_LaunchFinishScript(BPath &path)
 {
-	_SetStatusMessage(B_TRANSLATE("Finishing installation."));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_SetStatusMessage(B_TRANSLATE("Finishing installation"));
+	// SPDX-SnippetEnd
 
 	BString command;
 	command.SetToFormat("mkdir -p \"%s/system/cache/tmp\"", path.Path());
@@ -1800,7 +1809,7 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 		return _R5Error(B_CANCELED, R5_STAGE_PREPARE, false);
 
 	// 1. Prepare the disk. Nothing has been written before this point.
-	_SetStatusMessage(B_TRANSLATE("Preparing the disk."));
+	_SetStatusMessage(B_TRANSLATE("Preparing disk"));
 	partition_id bfsID = -1;
 	partition_id efiID = -1;
 	bool changed = false;
