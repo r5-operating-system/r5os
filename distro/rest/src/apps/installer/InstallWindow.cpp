@@ -8,9 +8,11 @@
 
 #include <ctype.h>
 #include <math.h>
+#include <new>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
+#include <syslog.h>
 #include <unistd.h>
 
 #include <Alert.h>
@@ -41,6 +43,7 @@
 #include <Path.h>
 #include <Roster.h>
 #include <StatusBar.h>
+#include <StringList.h>
 #include <StringView.h>
 
 #include <AccentButton.h>
@@ -61,6 +64,7 @@
 #include "InstallLog.h"
 #include "InstallViews.h"
 #include "EraseAlert.h"
+#include "SystemCheck.h"
 #include "WorkerThread.h"
 #include "tracker_private.h"
 
@@ -92,7 +96,28 @@ enum {
 	kMsgRestart			= 'r5rs',
 	kMsgTryAgain		= 'r5ta',
 	kMsgDriveSetup		= 'r5ds',
-	kMsgTryR5			= 'r5tr'
+	kMsgTryR5			= 'r5tr',
+	kMsgSystemsChecked	= 'r5sy',
+	kMsgChecksDone		= 'r5sd'
+};
+
+
+// SystemCheck's answer for one disk layout (InstallDisk::layout).
+struct install_system_names {
+	partition_id		disk;
+	BString				layout;
+	BStringList			names;
+	bool				started;
+	bool				checked;
+};
+
+
+// The disks the check thread looks at, and where it sends the answers.
+struct install_check_job {
+	BMessenger			target;
+	int32*				stop;
+	BMessage			disks;
+		// "disk" and "layout", one of each per disk
 };
 
 
@@ -176,6 +201,8 @@ InstallWindow::InstallWindow(const BMessage* state)
 	fChosenOffset(-1),
 	fMode(R5_INSTALL_ERASE_DISK),
 	fSourceDevice(-1),
+	fCheckThread(-1),
+	fStopChecks(0),
 	fWorker(NULL),
 	fCancelSemaphore(-1),
 	fInstalling(false),
@@ -271,6 +298,9 @@ InstallWindow::InstallWindow(const BMessage* state)
 
 InstallWindow::~InstallWindow()
 {
+	// A check that is still running finishes its disk first: what it
+	// mounted is unmounted before the window goes.
+	_StopSystemChecks();
 	_SetCancelSemaphore(-1);
 	BDiskDeviceRoster().StopWatching(BMessenger(this));
 	be_roster->StopWatching(BMessenger(this));
@@ -934,6 +964,18 @@ InstallWindow::_ScanDisks()
 		fSourceDevice = device.ID();
 	}
 
+	_ApplySystemNames();
+	_DisksChanged();
+	_CheckSystems();
+}
+
+
+/*!	After a scan, and after SystemCheck named the systems of a disk: a
+	choice that is gone is cleared, and the screen is filled again.
+*/
+void
+InstallWindow::_DisksChanged()
+{
 	// A choice whose disk or partition is gone is cleared, and with it the
 	// backup tick.
 	if (fChosenDisk >= 0 && fDisks.DiskWithID(fChosenDisk) == NULL) {
@@ -947,23 +989,304 @@ InstallWindow::_ScanDisks()
 		fChosenOffset = -1;
 	}
 
-	// "Install next to Windows" shows, gray, only when Windows was found on
-	// a disk (owner, 7 Dec 2026).
-	bool windows = false;
-	for (int32 i = 0; i < fDisks.CountDisks(); i++) {
-		if (fDisks.DiskAt(i)->hasWindows)
-			windows = true;
-	}
-	if (windows && fNextToCard->IsHidden(fNextToCard))
-		fNextToCard->Show();
-	else if (!windows && !fNextToCard->IsHidden(fNextToCard))
-		fNextToCard->Hide();
+	_UpdateNextToCard();
 
 	if (fScreen == kScreenDisk)
 		_FillDiskCards();
 	else if (fScreen == kScreenPartition)
 		_FillPartitionCards();
+	else if (fScreen == kScreenOverview)
+		_FillOverview();
 	_UpdateNextButton();
+}
+
+
+/*!	"Windows", "Windows and Ubuntu", "Windows, Ubuntu and Fedora" (P22),
+	through the catalog.
+*/
+static BString
+install_system_list(const BStringList& names)
+{
+	int32 count = names.CountStrings();
+	if (count == 0)
+		return BString();
+	BString list = names.StringAt(0);
+	for (int32 i = 1; i < count; i++) {
+		BString pattern = i == count - 1
+			? B_TRANSLATE_COMMENT("%1 and %2", "The last two names in a list "
+				"of operating systems: \"Windows and Ubuntu\"")
+			: B_TRANSLATE_COMMENT("%1, %2", "Two names in a list of "
+				"operating systems: \"Windows, Ubuntu\"");
+		// One pass over the pattern: a name that holds "%2" stays as it is.
+		BString joined;
+		for (int32 j = 0; j < pattern.Length(); j++) {
+			if (pattern[j] == '%' && j + 1 < pattern.Length()
+				&& (pattern[j + 1] == '1' || pattern[j + 1] == '2')) {
+				joined << (pattern[j + 1] == '1'
+					? list : names.StringAt(i));
+				j++;
+			} else
+				joined << pattern[j];
+		}
+		list = joined;
+	}
+	return list;
+}
+
+
+/*!	Puts SystemCheck's answers on the disks of the last scan: the names on
+	the disk card and the overview (B8, P7, P21). A system found only by
+	the check (a Windows that is not mounted, a Linux by its start folder)
+	makes the disk one with another system, as the scan's own finds do.
+*/
+void
+InstallWindow::_ApplySystemNames()
+{
+	for (int32 i = 0; i < fDisks.CountDisks(); i++) {
+		InstallDisk* disk = fDisks.DiskAt(i);
+		install_system_names* entry = NULL;
+		for (int32 j = 0; j < fSystemNames.CountItems(); j++) {
+			install_system_names* item = fSystemNames.ItemAt(j);
+			if (item->disk == disk->id && item->layout == disk->layout) {
+				entry = item;
+				break;
+			}
+		}
+		if (entry == NULL || !entry->checked || entry->names.IsEmpty())
+			continue;
+		disk->systems = entry->names;
+		disk->contents = install_system_list(entry->names);
+		if (entry->names.HasString("Windows"))
+			disk->hasWindows = true;
+		if (!disk->otherSystem) {
+			// "Choose a partition myself" stays gray on a disk with another
+			// system (owner, 7 Dec 2026), as DiskList::Scan() decides.
+			disk->otherSystem = true;
+			for (int32 j = 0; j < disk->partitions.CountItems(); j++)
+				disk->partitions.ItemAt(j)->selectable = false;
+		}
+	}
+}
+
+
+/*!	"Install next to ..." (T4, P3, P22): gray, "Not available yet", and
+	shown only when another system was found on a disk. It names them all.
+*/
+void
+InstallWindow::_UpdateNextToCard()
+{
+	BStringList names;
+	bool windows = false;
+	for (int32 i = 0; i < fDisks.CountDisks(); i++) {
+		InstallDisk* disk = fDisks.DiskAt(i);
+		if (disk->hasWindows)
+			windows = true;
+		for (int32 j = 0; j < disk->systems.CountStrings(); j++) {
+			if (!names.HasString(disk->systems.StringAt(j)))
+				names.Add(disk->systems.StringAt(j));
+		}
+	}
+	// Windows first, as SystemCheck puts it on one disk.
+	if (windows) {
+		names.Remove("Windows");
+		names.Add("Windows", 0);
+	}
+
+	if (names.IsEmpty()) {
+		if (!fNextToCard->IsHidden(fNextToCard))
+			fNextToCard->Hide();
+		return;
+	}
+	BString list = install_system_list(names);
+	BString label;
+	BString summary;
+	if (names.CountStrings() == 1) {
+		label = B_TRANSLATE("Install next to %1");
+		label.ReplaceFirst("%1", list.String());
+		summary = B_TRANSLATE("Keeps %1 and its files, and makes room for "
+			"R5. Choose which one to start each time the computer starts.");
+		summary.ReplaceFirst("%1", list.String());
+	} else {
+		if (names.CountStrings() == 2) {
+			label = B_TRANSLATE("Install next to %1");
+			label.ReplaceFirst("%1", list.String());
+		} else
+			label = B_TRANSLATE("Install next to the other operating systems");
+		summary = B_TRANSLATE("Keeps %1 and their files, and makes room for "
+			"R5.");
+		summary.ReplaceFirst("%1", list.String());
+	}
+	fNextToCard->SetLabel(label.String());
+	fNextToCard->SetSummary(summary.String());
+	if (fNextToCard->IsHidden(fNextToCard))
+		fNextToCard->Show();
+}
+
+
+/*!	Starts SystemCheck for the disks of the last scan whose layout it has
+	not seen. It mounts NTFS and EFI partitions read-only and unmounts them
+	again; the scan that follows such a mount finds the layout here and
+	does not start it again. Nothing runs while installing or while
+	DriveSetup is open.
+*/
+void
+InstallWindow::_CheckSystems()
+{
+	for (int32 i = 0; i < fDisks.CountDisks(); i++) {
+		InstallDisk* disk = fDisks.DiskAt(i);
+		bool known = false;
+		for (int32 j = 0; j < fSystemNames.CountItems(); j++) {
+			install_system_names* item = fSystemNames.ItemAt(j);
+			if (item->disk == disk->id && item->layout == disk->layout) {
+				known = true;
+				break;
+			}
+		}
+		if (known)
+			continue;
+		install_system_names* entry = new(std::nothrow) install_system_names;
+		if (entry == NULL)
+			return;
+		entry->disk = disk->id;
+		entry->layout = disk->layout;
+		entry->started = false;
+		entry->checked = false;
+		if (!fSystemNames.AddItem(entry)) {
+			delete entry;
+			return;
+		}
+	}
+	if (fCheckThread >= 0 || fInstalling || fDriveSetupRunning || fDone)
+		return;
+
+	install_check_job* job = new(std::nothrow) install_check_job;
+	if (job == NULL)
+		return;
+	job->target = BMessenger(this);
+	job->stop = &fStopChecks;
+	BList started;
+	for (int32 i = 0; i < fDisks.CountDisks(); i++) {
+		InstallDisk* disk = fDisks.DiskAt(i);
+		for (int32 j = 0; j < fSystemNames.CountItems(); j++) {
+			install_system_names* item = fSystemNames.ItemAt(j);
+			if (item->disk != disk->id || item->layout != disk->layout
+				|| item->started) {
+				continue;
+			}
+			job->disks.AddInt32("disk", item->disk);
+			job->disks.AddString("layout", item->layout);
+			item->started = true;
+			started.AddItem(item);
+		}
+	}
+	if (started.IsEmpty()) {
+		delete job;
+		return;
+	}
+	atomic_set(&fStopChecks, 0);
+	fCheckThread = spawn_thread(&_CheckSystemsThread, "r5 system check",
+		B_LOW_PRIORITY, job);
+	if (fCheckThread < 0 || resume_thread(fCheckThread) != B_OK) {
+		install_log("SystemCheck: could not start: %s",
+			strerror(fCheckThread < 0 ? fCheckThread : B_ERROR));
+		if (fCheckThread >= 0)
+			kill_thread(fCheckThread);
+		fCheckThread = -1;
+		delete job;
+		for (int32 i = 0; i < started.CountItems(); i++)
+			((install_system_names*)started.ItemAt(i))->started = false;
+	}
+}
+
+
+/*!	The check thread: one SystemCheck per disk, one log line each with the
+	time it took. Only reads; SystemCheck unmounts what it mounted, also
+	when a check fails.
+*/
+status_t
+InstallWindow::_CheckSystemsThread(void* data)
+{
+	install_check_job* job = (install_check_job*)data;
+	partition_id disk;
+	for (int32 i = 0; job->disks.FindInt32("disk", i, &disk) == B_OK; i++) {
+		if (atomic_get(job->stop) != 0)
+			break;
+		bigtime_t start = system_time();
+		SystemCheck check(disk, kSystemCheckMayMount);
+		bigtime_t took = (system_time() - start) / 1000;
+
+		BMessage reply(kMsgSystemsChecked);
+		reply.AddInt32("disk", disk);
+		reply.AddString("layout", job->disks.GetString("layout", i, ""));
+		BString names;
+		for (int32 j = 0; check.InitCheck() == B_OK
+				&& j < check.CountSystems(); j++) {
+			const char* name = check.SystemAt(j)->name.String();
+			reply.AddString("name", name);
+			if (j > 0)
+				names << ", ";
+			names << name;
+		}
+		reply.AddInt32("status", check.InitCheck());
+		syslog(LOG_INFO, "Installer: SystemCheck: disk %" B_PRId32 " took %"
+			B_PRIdBIGTIME " ms, %s: %s", disk, took,
+			strerror(check.InitCheck()),
+			names.Length() > 0 ? names.String() : "no other system");
+		install_log("SystemCheck: disk %" B_PRId32 " took %" B_PRIdBIGTIME
+			" ms, %s: %s", disk, took, strerror(check.InitCheck()),
+			names.Length() > 0 ? names.String() : "no other system");
+		job->target.SendMessage(&reply);
+	}
+	BMessage done(kMsgChecksDone);
+	done.AddInt32("thread", find_thread(NULL));
+	job->target.SendMessage(&done);
+	delete job;
+	return B_OK;
+}
+
+
+void
+InstallWindow::_SystemsChecked(const BMessage* message)
+{
+	partition_id disk = message->GetInt32("disk", -1);
+	const char* layout = message->GetString("layout", "");
+	for (int32 i = 0; i < fSystemNames.CountItems(); i++) {
+		install_system_names* item = fSystemNames.ItemAt(i);
+		if (item->disk != disk || item->layout != layout)
+			continue;
+		item->checked = true;
+		item->names.MakeEmpty();
+		const char* name;
+		for (int32 j = 0; message->FindString("name", j, &name) == B_OK; j++)
+			item->names.Add(name);
+		break;
+	}
+	if (fInstalling || fDone || fScreen > kScreenOverview)
+		return;
+	_ApplySystemNames();
+	_DisksChanged();
+}
+
+
+/*!	Stops the check thread before the worker writes and before the window
+	goes. The disk being checked is finished first, so what it mounted is
+	unmounted again; the disks it did not reach are checked at the next
+	scan.
+*/
+void
+InstallWindow::_StopSystemChecks()
+{
+	atomic_set(&fStopChecks, 1);
+	if (fCheckThread >= 0) {
+		status_t result;
+		wait_for_thread(fCheckThread, &result);
+		fCheckThread = -1;
+	}
+	for (int32 i = 0; i < fSystemNames.CountItems(); i++) {
+		install_system_names* item = fSystemNames.ItemAt(i);
+		if (!item->checked)
+			item->started = false;
+	}
 }
 
 
@@ -1602,6 +1925,9 @@ InstallWindow::_StartInstall(const BMessage* confirmed)
 	// after use and it is never logged.
 	choices.AddString("password", fPasswordField->Text());
 
+	// SystemCheck mounts read-only; the worker mounts and writes. They
+	// never run at the same time.
+	_StopSystemChecks();
 	_SetCancelSemaphore(create_sem(1, "r5 installer cancel"));
 	fWorker->SetLock(fCancelSemaphore);
 	fInstalling = true;
@@ -1798,6 +2124,10 @@ InstallWindow::_SetDriveSetupRunning(bool running)
 	// While DriveSetup runs the choices are gray; the cards are read
 	// again when it quits (answer 24).
 	fDriveSetupRunning = running;
+	// SystemCheck mounts while DriveSetup changes the disks: it stops, and
+	// the scan when DriveSetup quits starts it again.
+	if (running)
+		_StopSystemChecks();
 	fDriveSetupButton->SetEnabled(!running);
 	fBackButton->SetEnabled(!running);
 	for (int32 i = 0; BView* child = fPartitionGrid->ChildAt(i); i++) {
@@ -1939,6 +2269,9 @@ InstallWindow::_Rebuild()
 			window->PostMessage(B_QUIT_REQUESTED);
 	}
 
+	// The new window starts its own check: this one's stops first, so two
+	// never work on the same disk.
+	_StopSystemChecks();
 	BMessage state;
 	_SaveState(state);
 	new InstallWindow(&state);
@@ -2113,6 +2446,21 @@ InstallWindow::MessageReceived(BMessage* message)
 			break;
 		case MSG_INSTALL_FINISHED:
 			_InstallFinished();
+			break;
+
+		case kMsgSystemsChecked:
+			_SystemsChecked(message);
+			break;
+		case kMsgChecksDone:
+			if (fCheckThread >= 0
+				&& message->GetInt32("thread", -1) == fCheckThread) {
+				status_t result;
+				wait_for_thread(fCheckThread, &result);
+				fCheckThread = -1;
+			}
+			// Disks that were found while it ran.
+			if (!fInstalling && !fDone && fScreen <= kScreenOverview)
+				_CheckSystems();
 			break;
 
 		case B_DEVICE_UPDATE:

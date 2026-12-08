@@ -50,7 +50,7 @@ void		install_footer_button(BButton* button);
 static const char* const kInstallPanelTitle = "R5 Operating System";
 // Full screen: no buttons on the tab, and the panel cannot be moved,
 // resized, zoomed or minimised (also not by a double click on the tab).
-//  flags are the window's own other flags.
+// The flags are the window's own other flags.
 uint32		install_window_flags(uint32 flags);
 // Places the panel with its tab and border in the middle of the screen,
 // the same in both programs, so the hand-over from the welcome screen to

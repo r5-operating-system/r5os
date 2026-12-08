@@ -14,6 +14,7 @@
 class BDiskDevice;
 class BMessage;
 class BPartition;
+class BStringList;
 
 
 /*!	The checks of "Install next to Windows" (docs/design/INSTALLER.md,
@@ -23,8 +24,10 @@ class BPartition;
 	Nothing is written. Partitions are read through their device files,
 	opened read-only. With kSystemCheckMayMount an NTFS or EFI partition
 	that is not mounted is mounted read-only for the time of the check and
-	unmounted again; that is a device update, so the window runs the check
-	from the worker, not from DiskList::Scan().
+	unmounted again, also when the check fails. A mount is a device update,
+	so the window runs the check on a thread of its own, not in
+	DiskList::Scan(), and keeps the answer per disk layout: the scan after
+	the check's own mount finds it there and does not start it again.
 */
 
 
@@ -274,6 +277,12 @@ uint32 system_check_raw_content(const char* path, BString* contentType,
 // itself when it is not known; NULL for a folder that is no system (BOOT,
 // R5's and Haiku's own, the computer maker's tools).
 BString system_check_esp_folder_name(const char* folder, bool* isSystem);
+
+// The folders under EFI of the start partition mounted at  mountPoint that
+// belong to a system (system_check_esp_folder_name()), added to  folders.
+// The one reading of the start folders: SystemCheck and the installer's
+// disk list both use it.
+void system_check_esp_systems(const char* mountPoint, BStringList* folders);
 
 
 #endif	// SYSTEM_CHECK_H
