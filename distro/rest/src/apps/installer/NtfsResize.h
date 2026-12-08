@@ -1,0 +1,78 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+#ifndef NTFS_RESIZE_H
+#define NTFS_RESIZE_H
+
+
+#include <DiskDeviceDefs.h>
+#include <String.h>
+
+
+/*!	Shrinking Windows' NTFS partition for "Install next to Windows"
+	(docs/design/INSTALLER.md, section 6 step 4).
+
+	The work is done by ntfsresize (NTFS-3G, GPL-2.0-or-later), a separate
+	program in the package ntfsresize (distro/ntfsresize). These calls only
+	start it and read what it prints; no NTFS-3G code is linked here.
+
+	ntfsresize changes only the file system. The partition keeps its size
+	until the partition map is changed (the next step of the installer
+	work, see the PR text): a smaller NTFS in a larger partition is valid,
+	Windows' chkdsk runs once on its next start.
+
+	The order for that next step (it goes into docs/design/INSTALLER.md
+	with that change):
+	  - shrink the partition only after install_ntfs_shrink() returned
+	    B_OK, and never below newSize;
+	  - before that, read the new NTFS size back (ntfsresize --info) and
+	    use it, not the size that was asked for;
+	  - if the real resize fails midway, write nothing more to the disk,
+	    and tell the person that Windows will run chkdsk on its next
+	    start.
+*/
+
+
+// Called for each line ntfsresize prints. percent is 0 to 100 on a
+// progress line, -1 on any other line.
+typedef void (*install_ntfs_hook)(float percent, const char* line,
+	void* cookie);
+
+
+// The ntfsresize program, B_ENTRY_NOT_FOUND when the package is missing.
+status_t install_ntfs_resize_program(BString* path);
+
+// The smallest size the NTFS volume on the partition device  devicePath
+// can be shrunk to ("ntfsresize --info-mb-only"; the size is in MB of
+// 1000 * 1000 bytes there). Only reads.
+status_t install_ntfs_minimum_size(const char* devicePath, off_t* minimum,
+	BString* log);
+
+// "ntfsresize --no-action --size newSize": everything the real resize does,
+// without writing. B_OK only when the program ends with 0 and says "The
+// read-only test run ended successfully.".
+status_t install_ntfs_resize_dry_run(const char* devicePath, off_t newSize,
+	install_ntfs_hook hook, void* cookie, BString* log);
+
+// The real resize of  partition to  newSize bytes. In this order, and it
+// stops at the first that fails:
+//   1. the partition is NTFS, not mounted (B_BUSY otherwise: unmount it
+//      first), and newSize is a multiple of 1 MiB and smaller than now;
+//   2. SystemCheck again: no BitLocker, not hibernated, no Fast Startup,
+//      no journal left open, no read error, no NTFS volume that could not
+//      be looked into (B_NOT_ALLOWED);
+//   3. newSize is at least the minimum of ntfsresize --info-mb-only
+//      (B_BAD_VALUE);
+//   4. the dry run with the same size passes;
+//   (the partition is looked up again: still not mounted, else B_BUSY)
+//   5. only then ntfsresize --size newSize, answering its question with
+//      "y". B_OK only when it ends with 0 and says "Successfully resized
+//      NTFS on device".
+// The full output goes to  log (for the installer log; it has no
+// passwords).
+status_t install_ntfs_shrink(partition_id partition, off_t newSize,
+	install_ntfs_hook hook, void* cookie, BString* log);
+
+
+#endif	// NTFS_RESIZE_H
