@@ -10,6 +10,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-08 - Installer: the progress line names the step
+
+- **Problem:** while it copied, the installer showed "x MB of y MB copied" under the bar. The owner wants the step named instead, so that it lines up with the steps after it.
+- **What changed:** `InstallWindow::_ShowProgress()` shows "Installing operating system" on the left. The bar still follows the bytes copied, and "About n minutes left" on the right is unchanged.
+- **Limits:** not built or run yet. The later steps still say "Writing bootsector." and "Finishing installation." (`WorkerThread.cpp`); they are not changed here.
+
 ## 2026-12-08 - CPU frequency: the PCCT is read through ACPICA (#5004)
 
 - **Problem:** the CPPC part of the AMD CPU frequency driver (`amd_cppc_acpi.cpp`, the path for processors without the CPPC MSR) read the ACPI PCCT by hand: the subspace walk from `table + 48`, `type` and `length` as raw bytes, the doorbell from `entry[24..27]`, base, length, masks and latency from `entry + 8` to `entry + 52`, and the PCC command and status words at `shared + 4` and `shared + 6`. The reuse review of #5001 removed the same pattern from the IOMMU driver.
