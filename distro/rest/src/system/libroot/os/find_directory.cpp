@@ -200,6 +200,44 @@ static const char *kUserDirectories[] = {
 };
 
 #ifndef _LOADER_MODE
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Issue #5049: a folder in a person's home from which a program loads code
+	(add-ons, translators, media nodes, libraries, programs, boot scripts,
+	Deskbar menu entries). A uid 0 program never gets one, and the kernel
+	never does (it loaded modules and drivers from the home's add-ons): the
+	home belongs to a person, and code put there would run as root. Settings,
+	data, fonts and packages are not in this list (docs/MULTIUSER.md, "Root
+	and the homes").
+*/
+static bool
+is_user_code_directory(directory_which which)
+{
+	switch ((int)which) {
+		case B_USER_ADDONS_DIRECTORY:
+		case B_USER_BOOT_DIRECTORY:
+		case B_USER_LIB_DIRECTORY:
+		case B_USER_TRANSLATORS_DIRECTORY:
+		case B_USER_MEDIA_NODES_DIRECTORY:
+		case B_USER_NONPACKAGED_ADDONS_DIRECTORY:
+		case B_USER_NONPACKAGED_TRANSLATORS_DIRECTORY:
+		case B_USER_NONPACKAGED_MEDIA_NODES_DIRECTORY:
+		case B_USER_NONPACKAGED_BIN_DIRECTORY:
+		case B_USER_NONPACKAGED_LIB_DIRECTORY:
+		case B_USER_SERVERS_DIRECTORY:
+		case B_USER_APPS_DIRECTORY:
+		case B_USER_BIN_DIRECTORY:
+		case B_USER_PREFERENCES_DIRECTORY:
+		case B_USER_DESKBAR_DIRECTORY:
+			return true;
+		default:
+			return false;
+	}
+}
+// SPDX-SnippetEnd
+
+
 /*! make dir and its parents if needed */
 static int
 create_path(const char *path, mode_t mode)
@@ -301,6 +339,17 @@ __find_directory(directory_which which, dev_t device, bool createIt,
 		}
 		return B_OK;
 	}
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#ifdef _KERNEL_MODE
+	if (is_user_code_directory(which))
+		return B_ENTRY_NOT_FOUND;
+#else
+	if (geteuid() == 0 && is_user_code_directory(which))
+		return B_ENTRY_NOT_FOUND;
+#endif
 // SPDX-SnippetEnd
 	if (_pathLength <= 0)
 		return E2BIG;
