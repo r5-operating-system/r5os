@@ -28,6 +28,7 @@ class BView;
 class InstallHeader;
 class InstallPulse;
 class InstallStepLine;
+class InstallText;
 class WorkerThread;
 
 // The application asks the window to build itself again in a new language
@@ -152,8 +153,8 @@ private:
 			BAppearanceKit::BPasswordControl* fPasswordField;
 			BAppearanceKit::BPasswordControl* fConfirmField;
 			BAppearanceKit::BPasswordStrengthBar* fStrength;
-			BStringView*		fStrengthHint;
-			BStringView*		fUsernameHint;
+			InstallText*		fStrengthHint;
+			InstallText*		fUsernameHint;
 			bool				fUsernameEdited;
 
 			// Overview
