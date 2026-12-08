@@ -10,6 +10,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-08 - Boot: R5 starts from the disk it was started from
+
+- **Problem:** after an install on OVMF (q35, the anyboot ISO as IDE disk 0, the installed disk as IDE disk 1), the firmware started the installed disk's own entry (`BdsDxe: starting Boot0009 "R5 Operating System" from HD(1,GPT,...)`), but that loader logged `Mounted boot partition: /dev/disk/scsi/0/0/0/0`, the stick, and the live welcome screen came up. Without the stick the same disk started to Sign in.
+- **Cause (from the source):** Haiku's EFI `platform_add_boot_device()` (`devices.cpp`) lists every whole-disk block device in the firmware's handle order, and `get_boot_file_system()` (`boot/loader/vfs.cpp`) boots the first one with a BFS volume. Where the loader came from was never looked at. The kernel then finds the partition the loader chose (by the disk checksums and the partition offset), so it followed the loader to the stick.
+- **Fix:** an R5 copy of `devices.cpp` puts the disk the loader was started from first. `r5_is_loader_disk()` in `r5_other_systems.cpp` reads `EFI_LOADED_IMAGE_PROTOCOL.DeviceHandle` and tests if its device path is the disk's path plus one media node: a hard drive node (the ESP) or a CD-ROM node (a hybrid ISO started through El Torito, so the stick still boots itself). The other disks follow in the firmware's order, so a disk without an R5 volume falls back to what Haiku does. The serial log says `R5 boot: the disk the loader came from is tried first`. A volume chosen in the boot menu still wins; the BIOS loader is not changed.
+- **Limits:** a BFS volume that is not a bootable R5 system on the loader's disk is still mounted first, as Haiku does for the first disk today. Network boot is unchanged (its device is not a disk).
+- **Tested:** not built or booted in this change; the lead tests it on OVMF: stick plus installed disk, stick alone, installed disk alone.
+
 ## 2026-12-07 - Installer: the welcome screen gets the installer's look (section 1a)
 
 - **Problem:** the welcome screen of the installation media (FirstBootPrompt) was still Haiku's window: a language list, a keymap menu, a theme menu, a long text and two buttons, on the bare screen. Since 7 Dec it is the only way into the installer, so section 1a of `docs/design/INSTALLER.md` (W1-W9, mockup `w1`) gives it the installer's look.
