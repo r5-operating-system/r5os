@@ -30,6 +30,7 @@ class InstallPulse;
 class InstallStepLine;
 class InstallText;
 class WorkerThread;
+struct install_system_names;
 
 // The application asks the window to build itself again in a new language
 // (step 2: a language from the pill).
@@ -86,6 +87,13 @@ private:
 			void				_Back();
 
 			void				_ScanDisks();
+			void				_DisksChanged();
+			void				_CheckSystems();
+			void				_SystemsChecked(const BMessage* message);
+			void				_StopSystemChecks();
+			void				_ApplySystemNames();
+			void				_UpdateNextToCard();
+	static	status_t			_CheckSystemsThread(void* data);
 			void				_FillDiskCards();
 			void				_FillPartitionCards();
 			InstallDisk*		_ChosenDisk() const;
@@ -185,6 +193,11 @@ private:
 			off_t				fChosenOffset;
 			int32				fMode;
 			partition_id		fSourceDevice;
+			// SystemCheck runs on a thread of its own, as it mounts
+			// read-only; its answer is kept per disk layout.
+			BObjectList<install_system_names, true> fSystemNames;
+			thread_id			fCheckThread;
+			int32				fStopChecks;
 
 			WorkerThread*		fWorker;
 			sem_id				fCancelSemaphore;

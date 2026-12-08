@@ -26,9 +26,11 @@
 #include <Entry.h>
 #include <File.h>
 #include <Message.h>
+#include <OS.h>
 #include <Partition.h>
 #include <PartitioningInfo.h>
 #include <Path.h>
+#include <StringList.h>
 #include <Volume.h>
 #include <fs_volume.h>
 
@@ -374,6 +376,83 @@ system_check_esp_folder_name(const char* folder, bool* isSystem)
 }
 
 
+void
+system_check_esp_systems(const char* mountPoint, BStringList* folders)
+{
+	BPath efiPath(mountPoint, "EFI");
+	BDirectory efi(efiPath.Path());
+	BEntry entry;
+	while (efi.InitCheck() == B_OK && efi.GetNextEntry(&entry) == B_OK) {
+		char folder[B_FILE_NAME_LENGTH];
+		if (entry.GetName(folder) != B_OK || !entry.IsDirectory())
+			continue;
+		bool isSystem = false;
+		system_check_esp_folder_name(folder, &isSystem);
+		if (isSystem)
+			folders->Add(folder);
+	}
+}
+
+
+/*!	Mounts  partition read-only to look. BPartition::Mount() returns what
+	BDiskDevice::Update() gives after the mount, so a failed update can
+	hide a mount that worked; and the update may make the partition objects
+	again. So the partition is found again by its ID, the device is read
+	again when it is not found, and  mountedHere says whether the volume is
+	mounted now and was not before. The partition, or NULL, is returned.
+*/
+static BPartition*
+system_check_mount(BPartition* partition, bool* mountedHere)
+{
+	*mountedHere = false;
+	if (partition->IsMounted())
+		return partition;
+	partition_id id = partition->ID();
+	BDiskDevice* device = partition->Device();
+	status_t status = partition->Mount(NULL, B_MOUNT_READ_ONLY);
+	partition = device->FindDescendant(id);
+	if (status != B_OK || partition == NULL) {
+		device->Update();
+		partition = device->FindDescendant(id);
+	}
+	*mountedHere = partition != NULL && partition->IsMounted();
+	return partition;
+}
+
+
+/*!	Unmounts what system_check_mount() mounted. The partition is found
+	again by its ID first: the device may have been read again since.
+*/
+static void
+system_check_unmount(BDiskDevice* device, partition_id id)
+{
+	BPartition* partition = device->FindDescendant(id);
+	if (partition == NULL) {
+		device->Update();
+		partition = device->FindDescendant(id);
+	}
+	if (partition == NULL || !partition->IsMounted())
+		return;
+	// Tracker may still look at the new volume for a moment: try again for
+	// a second, then unmount by force. The volume is read-only, so nothing
+	// is lost.
+	status_t status = partition->Unmount();
+	for (int32 tries = 0; status == B_BUSY && tries < 10; tries++) {
+		snooze(100000);
+		partition = device->FindDescendant(id);
+		if (partition == NULL || !partition->IsMounted())
+			return;
+		status = partition->Unmount();
+	}
+	if (status == B_BUSY)
+		status = partition->Unmount(B_FORCE_UNMOUNT);
+	if (status != B_OK) {
+		fprintf(stderr, "SystemCheck: partition %" B_PRId32 " stays mounted "
+			"read-only: %s\n", id, strerror(status));
+	}
+}
+
+
 // #pragma mark - SystemCheck
 
 
@@ -602,14 +681,10 @@ SystemCheck::_CheckPartition(BPartition* partition)
 		// A read-only mount never writes: the driver opens the volume with
 		// NTFS_MNT_RDONLY and skips the journal reset.
 		partition_id id = partition->ID();
+		BDiskDevice* device = partition->Device();
 		bool mountedHere = false;
-		if (!partition->IsMounted() && (fFlags & kSystemCheckMayMount) != 0) {
-			BDiskDevice* device = partition->Device();
-			if (partition->Mount(NULL, B_MOUNT_READ_ONLY) == B_OK) {
-				mountedHere = true;
-				partition = device->FindDescendant(id);
-			}
-		}
+		if ((fFlags & kSystemCheckMayMount) != 0)
+			partition = system_check_mount(partition, &mountedHere);
 		BPath mountPoint;
 		if (partition != NULL && partition->IsMounted()
 			&& partition->GetMountPoint(&mountPoint) == B_OK) {
@@ -643,8 +718,8 @@ SystemCheck::_CheckPartition(BPartition* partition)
 			// hibernation file and the Windows folder were not seen.
 			info->flags |= SYSTEM_CHECK_NOT_INSPECTED;
 		}
-		if (mountedHere && partition != NULL)
-			partition->Unmount();
+		if (mountedHere)
+			system_check_unmount(device, id);
 
 		if ((info->flags & SYSTEM_CHECK_WINDOWS_FOLDER) != 0)
 			_AddSystem("Windows", NULL, id, info->flags);
@@ -708,32 +783,25 @@ void
 SystemCheck::_CheckEsp(BPartition* partition)
 {
 	partition_id id = partition->ID();
+	BDiskDevice* device = partition->Device();
 	bool mountedHere = false;
-	if (!partition->IsMounted() && (fFlags & kSystemCheckMayMount) != 0) {
-		BDiskDevice* device = partition->Device();
-		if (partition->Mount(NULL, B_MOUNT_READ_ONLY) == B_OK) {
-			mountedHere = true;
-			partition = device->FindDescendant(id);
-		}
-	}
+	if ((fFlags & kSystemCheckMayMount) != 0)
+		partition = system_check_mount(partition, &mountedHere);
 	BPath mountPoint;
+	BStringList folders;
 	if (partition != NULL && partition->IsMounted()
 		&& partition->GetMountPoint(&mountPoint) == B_OK) {
-		BPath efiPath(mountPoint.Path(), "EFI");
-		BDirectory efi(efiPath.Path());
-		BEntry entry;
-		while (efi.InitCheck() == B_OK && efi.GetNextEntry(&entry) == B_OK) {
-			char folder[B_FILE_NAME_LENGTH];
-			if (entry.GetName(folder) != B_OK || !entry.IsDirectory())
-				continue;
-			bool isSystem = false;
-			BString name = system_check_esp_folder_name(folder, &isSystem);
-			if (isSystem)
-				_AddSystem(name.String(), folder, -1, 0);
-		}
+		system_check_esp_systems(mountPoint.Path(), &folders);
 	}
-	if (mountedHere && partition != NULL)
-		partition->Unmount();
+	if (mountedHere)
+		system_check_unmount(device, id);
+
+	for (int32 i = 0; i < folders.CountStrings(); i++) {
+		bool isSystem = false;
+		BString name = system_check_esp_folder_name(
+			folders.StringAt(i).String(), &isSystem);
+		_AddSystem(name.String(), folders.StringAt(i).String(), -1, 0);
+	}
 }
 
 

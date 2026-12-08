@@ -9,6 +9,7 @@
 #include <DiskDeviceDefs.h>
 #include <ObjectList.h>
 #include <String.h>
+#include <StringList.h>
 
 
 class BBitmap;
@@ -52,6 +53,14 @@ struct InstallDisk {
 			BString				path;
 			off_t				size;
 			BString				contents;
+				// "Windows", "Files", "Empty"; the window puts the names of
+				// the systems SystemCheck found here ("Windows and Ubuntu")
+			BString				layout;
+				// the partitions' places, sizes and types: SystemCheck's
+				// answer is kept for this layout
+			BStringList			systems;
+				// the systems SystemCheck found, Windows first (B8 names);
+				// empty until it has looked
 			bool				hasWindows;
 			bool				otherSystem;
 				// Windows, Linux, macOS or another system: until R5 adds its own
@@ -100,10 +109,11 @@ bool install_has_other_system(BDiskDevice& device);
 // its data hold "Haiku Boot Loader". R5 may replace such a loader; it
 // starts every Haiku and R5 volume from its menu.
 bool install_is_haiku_loader(const char* path);
-// True when the EFI partition mounted at  mountPoint holds the start
-// files of another system: a folder under EFI other than BOOT (Microsoft,
-// ubuntu, ...), or a fallback loader in EFI/BOOT (BOOTX64.EFI and the like)
-// that is not of Haiku's family.  windows is set when the folder is Microsoft's. This
+// True when the EFI partition mounted at mountPoint holds the start
+// files of another system: a folder under EFI that SystemCheck counts as a
+// system (Microsoft, ubuntu, ...; system_check_esp_systems()), or a
+// fallback loader in EFI/BOOT (BOOTX64.EFI and the like) that is not of
+// Haiku's family. windows is set when the folder is Microsoft's. This
 // sees a Windows that is not mounted and has no reserved or recovery
 // partition, which the partition types alone do not.
 bool install_esp_has_other_system(const char* mountPoint, bool* windows);

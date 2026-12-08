@@ -27,9 +27,11 @@
 #include <PartitioningInfo.h>
 #include <Path.h>
 #include <StringForSize.h>
+#include <StringList.h>
 #include <Volume.h>
 
 #include "InstallLog.h"
+#include "SystemCheck.h"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -224,23 +226,17 @@ install_esp_has_other_system(const char* mountPoint, bool* windows)
 {
 	if (windows != NULL)
 		*windows = false;
-	bool other = false;
-	BPath efiPath(mountPoint, "EFI");
-	BDirectory efi(efiPath.Path());
-	if (efi.InitCheck() != B_OK)
-		return false;
-	BEntry entry;
-	while (efi.GetNextEntry(&entry) == B_OK) {
-		char name[B_FILE_NAME_LENGTH];
-		if (entry.GetName(name) != B_OK || !entry.IsDirectory())
-			continue;
-		// FAT ignores case: "BOOT", "Boot".
-		if (strcasecmp(name, "BOOT") == 0)
-			continue;
-		other = true;
-		if (strcasecmp(name, "Microsoft") == 0 && windows != NULL)
+	// The start folders as SystemCheck reads them: a computer maker's
+	// tools folder (HP, Dell, ...) is no system.
+	BStringList folders;
+	system_check_esp_systems(mountPoint, &folders);
+	bool other = !folders.IsEmpty();
+	for (int32 i = 0; windows != NULL && i < folders.CountStrings(); i++) {
+		if (strcasecmp(folders.StringAt(i).String(), "Microsoft") == 0)
 			*windows = true;
 	}
+	BPath efiPath(mountPoint, "EFI");
+	BEntry entry;
 	// The fallback loaders, one per architecture (BOOTX64.EFI, BOOTAA64.EFI,
 	// ...); the kept ones have an "_" (BOOTX64_old.EFI).
 	BPath bootPath(efiPath.Path(), "BOOT");
@@ -282,6 +278,25 @@ mounted_esp_has_other_system(BDiskDevice& device, bool* windows)
 		return false;
 	}
 	return install_esp_has_other_system(mountPoint.Path(), windows);
+}
+
+
+/*!	The disk's partitions as one string: place, size, type and file system
+	of each. A mount does not change it, so the device update of
+	SystemCheck's own read-only mount keeps its answer; DriveSetup's
+	changes do.
+*/
+static BString
+disk_layout(BPartition* partition)
+{
+	BString layout;
+	layout.SetToFormat("%" B_PRIdOFF "+%" B_PRIdOFF ":%s:%s;",
+		partition->Offset(), partition->Size(),
+		partition->Type() != NULL ? partition->Type() : "",
+		partition->ContentType() != NULL ? partition->ContentType() : "");
+	for (int32 i = 0; i < partition->CountChildren(); i++)
+		layout << "(" << disk_layout(partition->ChildAt(i)) << ")";
+	return layout;
 }
 
 
@@ -558,6 +573,7 @@ DiskList::Scan(float iconSide)
 		disk->systemFraction = (float)((double)systemBytes / disk->size);
 		disk->usedFraction = (float)((double)usedBytes / disk->size);
 		disk->selectable = disk->size >= fMinimumSize;
+		disk->layout = disk_layout(&device);
 
 		// The partition cards (answer 24, P9). Only the top level: an
 		// extended MBR partition is shown as one card.
