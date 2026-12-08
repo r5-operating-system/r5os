@@ -183,9 +183,9 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
 .desk.recmode{background:linear-gradient(160deg,#2a3446 0%,#222b3a 55%,#1b2230 100%)}
 .desk.recmode svg.wall path:first-child{fill:#2f3a4e}.desk.recmode svg.wall path:last-child{fill:#283244}
 /* Haiku's yellow window tab on the panel, with Haiku's dialog-warning icon at the left (owner, 8 Dec 2026) */
-.rectab{position:absolute;left:195px;top:50px;height:34px;box-sizing:border-box;display:none;align-items:center;gap:8px;padding:0 22px 0 7px;background:#ffcb00;border:1px solid #8c6d00;border-bottom:none;color:#141414;font-weight:700;font-size:13.5px;z-index:4}
-.rectab img{width:24px;height:24px}
-.recmode .rectab{display:flex}
+.rectab{position:absolute;left:195px;top:50px;height:34px;box-sizing:border-box;display:none;align-items:center;gap:8px;padding:0 22px 0 14px;background:#ffcb00;border:1px solid #8c6d00;border-bottom:none;color:#141414;font-weight:700;font-size:13.5px;z-index:4}
+.recwarn{position:absolute;left:14px;top:14px;width:44px;height:44px;display:none;z-index:4}
+.recmode .rectab{display:flex}.recmode .recwarn{display:block}
 .recmode #hp{color:#b45309!important;font-weight:800!important;text-transform:uppercase;letter-spacing:.06em}
 .recmode .panel{border-top:1px solid #8c6d00!important}
 </style>
@@ -286,7 +286,8 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
     <span class="ti" title="Clock">14:32</span>
     <span class="ti" title="Power"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 1.5v6" stroke="#1d2a40" stroke-width="1.7" stroke-linecap="round"/><path d="M4.4 3.8a5.5 5.5 0 107.2 0" fill="none" stroke="#1d2a40" stroke-width="1.7" stroke-linecap="round"/></svg></span>
   </div>
-  <div class="rectab"><img src="haiku-icons/dialog-warning.svg" alt="">Recovery mode · R5 Operating System</div>
+  <div class="rectab">Recovery mode · R5 Operating System</div>
+  <img class="recwarn" src="haiku-icons/dialog-warning.svg" alt="">
   <!-- Recovery: the pill holds Terminal, DriveSetup and Restart, nothing else (owner, 8 Dec 2026) -->
   <div class="pill rpill" id="rpill" style="display:none">
     <span class="ti" id="rpTerm"><svg width="18" height="14" viewBox="0 0 18 14"><rect x=".75" y=".75" width="16.5" height="12.5" rx="2" fill="none" stroke="#1d2a40" stroke-width="1.5"/><path d="M4 5l2.5 2L4 9M8.5 9.5h4" fill="none" stroke="#1d2a40" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Terminal</span>

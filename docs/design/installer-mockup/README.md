@@ -38,7 +38,7 @@ The screen of the installation media with Try R5 and Install R5 (FirstBootPrompt
 
 ### Recovery
 
-The recovery partition's screens (owner, 8 Dec 2026; `docs/design/INSTALLER.md`, section 16), made the same way. A dark desk and Haiku's yellow window tab on the panel ("Recovery mode · R5 Operating System", with Haiku's warning icon) make recovery unmistakable; the pill holds only Terminal, DriveSetup and Restart.
+The recovery partition's screens (owner, 8 Dec 2026; `docs/design/INSTALLER.md`, section 16), made the same way. A dark desk and Haiku's yellow window tab on the panel ("Recovery mode · R5 Operating System") and Haiku's warning icon on the desk at the top left make recovery unmistakable; the pill holds only Terminal, DriveSetup and Restart.
 
 | Screen | What |
 |---|---|
