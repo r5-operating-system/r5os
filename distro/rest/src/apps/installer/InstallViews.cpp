@@ -33,6 +33,7 @@
 #include <Screen.h>
 #include <TranslationUtils.h>
 #include <Window.h>
+#include <WindowPrivate.h>
 
 #include <R5Admin.h>
 #include <R5Icons.h>
@@ -703,19 +704,69 @@ InstallLabel::_Apply()
 
 InstallBackdrop::InstallBackdrop()
 	:
-	BWindow(BScreen().Frame(), "backdrop", B_NO_BORDER_WINDOW_LOOK,
-		B_NORMAL_WINDOW_FEEL, B_NOT_MOVABLE | B_NOT_RESIZABLE
+	BWindow(BScreen().Frame(), "backdrop", kDesktopWindowLook,
+		kDesktopWindowFeel, B_NOT_MOVABLE | B_NOT_RESIZABLE
 			| B_NOT_CLOSABLE | B_NOT_ZOOMABLE | B_NOT_MINIMIZABLE
 			| B_AVOID_FRONT | B_AVOID_FOCUS)
 {
-	BView* view = new BView(Bounds(), "wallpaper", B_FOLLOW_ALL, 0);
-	view->SetViewColor(BScreen().DesktopColor());
-	AddChild(view);
+	// A desktop window, as Tracker's BDeskWindow: B_AVOID_FRONT alone does
+	// not keep a normal window at the back, a click on it brings it in
+	// front of the welcome screen and the installer (Window::MouseDown()
+	// activates it). app_server never puts a desktop window in front.
+	_Layout();
+}
+
+
+void
+InstallBackdrop::ScreenChanged(BRect frame, color_space space)
+{
+	BWindow::ScreenChanged(frame, space);
+	_Layout();
+}
+
+
+void
+InstallBackdrop::_Layout()
+{
+	// Every screen, the main screen first (<R5Wallpaper.h>). app_server
+	// keeps a desktop window at the top left of the desktop (Desktop.cpp),
+	// so the window covers all screens from there, as BDeskWindow does,
+	// with one wallpaper view per screen.
+	const int32 kMaxScreens = 8;
+		// As BDeskWindow's kR5MaxScreens.
+	BPrivate::r5_wallpaper_screen screens[kMaxScreens];
+	int32 count = BPrivate::r5_wallpaper_screens(screens, kMaxScreens);
+	if (count <= 0) {
+		screens[0].frame = BScreen(this).Frame();
+		count = 1;
+	}
+	BRect all = screens[0].frame;
+	for (int32 index = 1; index < count; index++)
+		all = all | screens[index].frame;
+	MoveTo(all.LeftTop());
+	ResizeTo(all.Width(), all.Height());
+
+	while (BView* child = ChildAt(0)) {
+		child->RemoveSelf();
+		delete child;
+	}
 
 	// The default wallpaper of the Wallpaper page (its Defaults), placed
 	// with Fill the way Tracker places it (<R5Wallpaper.h>).
 	BBitmap* picture = BTranslationUtils::GetBitmap(R5_WALLPAPER_DEFAULT_PATH);
-	if (picture != NULL && picture->IsValid()) {
+	if (picture != NULL && !picture->IsValid()) {
+		delete picture;
+		picture = NULL;
+	}
+	rgb_color color = BScreen(this).DesktopColor();
+	for (int32 index = 0; index < count; index++) {
+		BRect frame = screens[index].frame;
+		frame.OffsetBy(-all.left, -all.top);
+		BView* view = new BView(frame, "wallpaper", B_FOLLOW_NONE, 0);
+		view->SetViewColor(color);
+		AddChild(view);
+		if (picture == NULL)
+			continue;
 		BRect bounds = picture->Bounds();
 		BRect destination = BPrivate::r5_wallpaper_destination(bounds,
 			view->Bounds(), BPrivate::R5_WALLPAPER_FILL, B_ORIGIN);
