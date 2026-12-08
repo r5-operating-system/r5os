@@ -19,6 +19,7 @@
 
 
 class BButton;
+class BMessageRunner;
 class BCardLayout;
 class BCheckBox;
 class BStatusBar;
@@ -119,13 +120,13 @@ private:
 									bool alreadyLocked = false);
 			void				_InstallStopped(BMessage* message);
 			void				_FillFailure();
-			void				_InstallFinished();
+			void				_InstallFinished(const BMessage* message);
+			void				_UpdateCountdown();
 
 			void				_ShowProgress(off_t done, off_t total,
 									bigtime_t elapsed);
 			void				_LaunchDriveSetup();
 			void				_SetDriveSetupRunning(bool running);
-			void				_CheckInstallationMedia();
 			void				_SaveLog();
 			void				_Restart();
 
@@ -178,6 +179,11 @@ private:
 			BStatusBar*			fProgress;
 			BAppearanceKit::BNote* fFailureNote;
 			BStringView*		fFailureDetail;
+			BStringView*		fDoneText;
+			BStringView*		fDoneStartMenu;
+			// Done: the seconds until the restart, one message a second.
+			BMessageRunner*		fCountdownRunner;
+			int32				fCountdown;
 
 			// Footer
 			BButton*			fBackButton;
@@ -192,7 +198,6 @@ private:
 			partition_id		fChosenPartition;
 			off_t				fChosenOffset;
 			int32				fMode;
-			partition_id		fSourceDevice;
 			// SystemCheck runs on a thread of its own, as it mounts
 			// read-only; its answer is kept per disk layout.
 			BObjectList<install_system_names, true> fSystemNames;
