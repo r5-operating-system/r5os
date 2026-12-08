@@ -32,7 +32,7 @@ WIFI_FIRMWARE = ("WIFI_MT7961_patch_mcu_1_2_hdr.bin",
     "WIFI_RAM_CODE_MT7961_1.bin")
 BT_FIRMWARE = ("BT_RAM_CODE_MT7961_1_2_hdr.bin",)
 MARK = "r5MtkDir"
-STICK_TOOLS = ("wifi-next", "wifi-check")
+STICK_TOOLS = ("wifi-next", "wifi-check", "iommu-next", "iommu-check")
 STICK_MARK = "r5WifiStickDir"
 STICK_BLOCK = """
 # R5OS Wi-Fi stick W1 tools (docs/WIFI.md): wifi-next and wifi-check.
@@ -40,6 +40,13 @@ local r5WifiStickDir = [ FDirName $(HAIKU_TOP) data r5-wifi-stick ] ;
 local r5WifiStick = <r5wifistick>wifi-next <r5wifistick>wifi-check ;
 SEARCH on $(r5WifiStick) = $(r5WifiStickDir) ;
 AddFilesToHaikuImage system non-packaged bin : $(r5WifiStick) ;
+"""
+IOMMU_STICK_MARK = "r5IommuStick"
+IOMMU_STICK_BLOCK = """
+# R5 IOMMU stick tools (docs/KERNEL.md): iommu-next and iommu-check.
+local r5IommuStick = <r5wifistick>iommu-next <r5wifistick>iommu-check ;
+SEARCH on $(r5IommuStick) = [ FDirName $(HAIKU_TOP) data r5-wifi-stick ] ;
+AddFilesToHaikuImage system non-packaged bin : $(r5IommuStick) ;
 """
 
 JAM_BLOCK = """
@@ -161,6 +168,9 @@ def hook_image() -> None:
         "AddFilesToHaikuImage system non-packaged data firmware h2generic\n"
         "\t: $(r5MtkBt) $(r5MtkLicense) ;\n",
         STICK_BLOCK, STICK_MARK, "Wi-Fi stick tools")
+    insert_once(regular,
+        "AddFilesToHaikuImage system non-packaged bin : $(r5WifiStick) ;\n",
+        IOMMU_STICK_BLOCK, IOMMU_STICK_MARK, "IOMMU stick tools")
 
 
 def main() -> int:

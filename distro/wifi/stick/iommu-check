@@ -1,0 +1,124 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# IOMMU stick: PASS or FAIL per line for the current boot, after the Wi-Fi
+# network is joined and a page has loaded. The boot is the number
+# iommu-next noted in ~/iommu-stick/next (without a note, the settings file
+# says). Files go to ~/iommu-stick/boot<k>/ (boot<k>-2, ... when it already
+# exists): check.txt, this boot's syslog, its IOMMU lines, ifconfig and the
+# settings file. read-stick-logs.py copies ~/iommu-stick.
+# IOMMU_DRIVER=ipro1000 is for QEMU, as in iommu-next.
+
+fd() {
+	finddir "$1" 2>/dev/null || echo "$2"
+}
+
+driver=${IOMMU_DRIVER:-mt7922wifi}
+home=$(fd B_USER_DIRECTORY /boot/home)
+dir=$home/iommu-stick
+file=$(fd B_USER_SETTINGS_DIRECTORY "$home/config/settings")/kernel/drivers/kernel
+syslog=$(fd B_SYSTEM_LOG_DIRECTORY /boot/system/var/log)/syslog
+mkdir -p "$dir"
+
+boot=0
+if [ -f "$dir/next" ]; then
+	boot=$(cat "$dir/next")
+elif [ -f "$file" ] && grep -q '^iommu_translate' "$file"; then
+	boot=2
+elif [ -f "$file" ] && grep -q '^iommu true' "$file"; then
+	boot=1
+fi
+out=$dir/boot$boot
+n=2
+while [ -e "$out" ]; do
+	out=$dir/boot$boot-$n
+	n=$((n + 1))
+done
+mkdir -p "$out"
+
+# This boot's lines: from the kernel's first ACPI line, which comes before
+# the IOMMU's (the unit and the poller start before the DMA layer's line).
+# The syslog can move to syslog.1 during a boot, so both are read.
+all=$out/syslog-both.txt
+cat "$syslog.1" "$syslog" > "$all" 2>/dev/null
+last=$(grep -n 'acpi_init: found ACPI RSDP' "$all" | tail -n 1 | cut -d: -f1)
+if [ -n "$last" ]; then
+	tail -n +"$last" "$all" > "$out/syslog-boot.txt"
+else
+	cp "$syslog" "$out/syslog-boot.txt"
+fi
+rm -f "$all"
+grep -E 'amd_vi:|dma:|bus_dma|IO_PAGE_FAULT' "$out/syslog-boot.txt" \
+	> "$out/syslog-iommu.txt"
+ifconfig > "$out/ifconfig.txt" 2>&1
+[ -f "$file" ] && cp "$file" "$out/kernel"
+
+pass=0
+fail=0
+result() {
+	echo "$1 $2" | tee -a "$out/check.txt"
+	[ "$1" = PASS ] && pass=$((pass + 1))
+	[ "$1" = FAIL ] && fail=$((fail + 1))
+	return 0
+}
+has() {
+	grep -q -- "$1" "$out/syslog-boot.txt"
+}
+line() {
+	grep -- "$1" "$out/syslog-boot.txt" | tail -n 1
+}
+# expect PATTERN FAIL-TEXT: PASS with the line itself when it is there.
+expect() {
+	if has "$1"; then result PASS "$(line "$1")"; else result FAIL "$2"; fi
+}
+# refuse PATTERN PASS-TEXT: FAIL with the line itself when it is there.
+refuse() {
+	if has "$1"; then result FAIL "$(line "$1")"; else result PASS "$2"; fi
+}
+
+echo "iommu-check: boot $boot, driver $driver, files in $out" | tee "$out/check.txt"
+
+case "$boot" in
+	1) want="iommu true" ;;
+	2) want="iommu true iommu_translate $driver" ;;
+	*) want="?" ;;
+esac
+got=""
+[ -f "$file" ] && got=$(grep '^iommu' "$file" | tr '\n' ' ' | sed 's/ *$//')
+if [ "$got" = "$want" ]; then
+	result PASS "settings file: $got"
+else
+	result FAIL "settings file: ${got:-no iommu lines}, boot $boot wants $want"
+fi
+
+refuse 'KERNEL PANIC\|vm_page_fault\|PANIC:' "no panic, no vm_page_fault"
+expect 'amd_vi: unit .* on: control' "no 'amd_vi: unit ... on' line"
+expect 'dma: IOMMU on (' "no 'dma: IOMMU on' line"
+expect 'event log poller started' "no 'event log poller started' line"
+refuse 'IO_PAGE_FAULT' "no IO_PAGE_FAULT"
+refuse 'did not start:' "the IOMMU started"
+
+case "$boot" in
+	1)
+		refuse ' translated: domain' "no device translated (pass-through)"
+		;;
+	2)
+		expect "dma: translation asked for driver $driver" \
+			"no 'translation asked for driver $driver' line"
+		expect ' translated: domain' "no 'translated: domain' line"
+		expect "($driver) translated" "no '($driver) translated' line"
+		refuse "($driver) stays in pass-through" "$driver not refused"
+		refuse 'bus_dma: device address .* is outside the tag' "every bus_dma address fits its tag"
+		;;
+esac
+
+if grep -q 'inet addr' "$out/ifconfig.txt"; then
+	result INFO "ifconfig saved; check that the Wi-Fi adapter has an address"
+else
+	result INFO "ifconfig saved, no address in it"
+fi
+
+echo "iommu-check: $pass PASS, $fail FAIL" | tee -a "$out/check.txt"
+echo "iommu-check: now write down whether a web page loaded (see the stick card)"
+sync
