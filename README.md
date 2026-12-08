@@ -3,7 +3,7 @@
 **Same soul. Fresh pixels.**
 
 R5 is a desktop operating system that starts fast, stays out of your way
-and looks good doing it. Everyone in the house gets their own account,
+and looks good doing it. Everyone gets their own account,
 and your graphics chip finally gets to work. It's built on [Haiku](https://www.haiku-os.org/),
 so your Haiku apps come along.
 
