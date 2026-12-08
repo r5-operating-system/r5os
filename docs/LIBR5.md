@@ -23,7 +23,7 @@ The R5Book (`docs/r5book/index.html`) shows each part with a picture, what it is
 | `libr5spell.so` | `<R5Spelling.h>` | `distro/spelling` | The Spelling Kit (`namespace BSpellingKit`): `BSpellChecker` (check a word, suggestions, the next misspelt word in a text, the menu items of a spelling menu), `BHyphenator` (where a word may be broken), the personal dictionary and the wavy underline. R5's own, MIT, from the documented Hunspell and TeX pattern formats; the dictionaries are data in the haiku package. Both images. Writan uses it. See "Spelling Kit" below |
 | `libr5security.so` | `<R5Security.h>` | `distro/security` | The Security Kit (`namespace BSecurityKit`): `BSecureBuffer` (secret memory wiped on clear/free), `BRandom` (cryptographic random bytes), `BPasswordHash` (Argon2id key derivation and PHC password hashes), and `BSealedData` (XChaCha20-Poly1305 authenticated encryption in the `R5SD` format). R5's own C++ wrapper (MIT) over unmodified Monocypher 4.0.2 (CC0-1.0). Both images. See "Security Kit" below |
 | `libr5archive.so` | `<R5Archive.h>` | `distro/archive` | The Archive Kit (`namespace BArchiveKit`): `BArchive` and `BArchiveEntry` (read an archive), `BArchiveWriter` (make one), `BArchiveRoster` (the installed formats and the choices of Settings, Archives), and `r5_archive_mount()` (open an archive as a read-only folder). Formats are add-ons in `add-ons/ArchiveReaders`: zip, and tar (with tar.gz, tar.bz2, tar.xz and tar.zst), 7z, rar and cab on libarchive. R5's own, MIT. Both images. It links `libr5admin.so` for the mount request. See "Archive Kit" below |
-| `libr5storage.so` | `<R5Storage.h>` | `distro/storage` | A person's folders that `find_directory()` has no constant for: `r5_find_documents_directory()`. R5's own, MIT. Both images. It links `libbe` only. Writan and the PDF printer use it. See "Storage calls" below |
+| `libr5storage.so` | `<R5Storage.h>` | `distro/storage` | A person's folders that `find_directory()` has no constant for: `r5_find_documents_directory()`. Since 8 Dec 2026 also the disk checks (`namespace BStorageKit`): `BSystemCheck` (the other operating systems on a disk, and whether R5 can go next to them), `r5_is_windows_volume()` and `r5_get_esp_system_folders()`. R5's own, MIT. Both images. It links `libbe` only. Writan and the PDF printer use the folders; the Installer, installer-check, mount_server and DriveSetup the disk checks. See "Storage calls" and "Disk checks" below |
 
 `scripts/apply-icons.py` and `scripts/apply-r5ui.py` copy the sources into the Haiku tree, copy the header to `headers/os/interface/`, and add the library to the regular image and the minimum image. On a running system the files are `/system/lib/libr5icons.so` and `/system/lib/libr5ui.so`. The soname is the file name, with no version suffix, the same way `libbe.so` is named.
 
@@ -718,6 +718,36 @@ Application Example :
 ```
 
 `scripts/apply-storage.py` copies `distro/storage` to `src/libs/r5storage`, the header to `headers/os/storage`, and adds the library to both images.
+
+## Disk checks
+
+Added 8 Dec 2026 to `libr5storage.so` (`<R5Storage.h>`, source `distro/storage/SystemCheck.cpp`). These are the checks of "Install next to Windows" (`docs/design/INSTALLER.md`). Until then they were installer code (`SystemCheck`), and PR #5039 compiled that file into mount_server and DriveSetup as a source copy. Now the Installer, installer-check, mount_server and DriveSetup link one implementation. What counts as Windows did not change.
+
+What was checked first (`AGENTS.md`, LibR5): Haiku's disk device API (`BDiskDevice`, `BPartition`, `BDiskSystem`) gives partition types and file systems, but nothing that names another operating system, reads hibernation or the NTFS journal, or works out room for R5. No R5 library had it. The owner chose a public kit class (8 Dec 2026), in the same library as the storage calls.
+
+Names: the class was `SystemCheck` and is now `BStorageKit::BSystemCheck`. The constants `SYSTEM_CHECK_*` and `kSystemCheckMayMount` are now `B_SYSTEM_CHECK_*` and `B_SYSTEM_CHECK_MAY_MOUNT`. The struct fields are lower case with underscores (`content_type`, `esp_folder`, `r5_maximum`, ...). `system_check_windows_volume()` is now `r5_is_windows_volume()`, and `system_check_esp_systems()` is now `r5_get_esp_system_folders()`. The single checks (BitLocker, NTFS journal, hibernation, raw signatures, start folder names) are internal to the library. These names shipped only inside programs, so nothing outside R5 breaks.
+
+The calls take Haiku's disk device objects, whose headers are private (`UsePrivateHeaders storage` in the Jamfile, as DriveSetup and the mount_server already have).
+
+| Call | What it does |
+|---|---|
+| `BSystemCheck(partition_id disk, uint32 flags = B_SYSTEM_CHECK_MAY_MOUNT)` | Checks one disk at once; `InitCheck()` is the result. It writes nothing; partitions are read through their device files, opened read-only. With `B_SYSTEM_CHECK_MAY_MOUNT` an NTFS or EFI partition that is not mounted is mounted read-only for the check and unmounted again, also when the check fails. A mount is a device update, so a window runs the check on a thread of its own. With flags 0 it mounts nothing |
+| `Verdict()`, `Reasons()` | `B_SYSTEM_CHECK_POSSIBLE` when R5 can go next to the other systems, otherwise the most important reason (`system_check_verdict`, in order of importance). `Reasons()` has `1 << verdict` for every reason found |
+| `CountSystems()`, `SystemAt()` | The other systems (`system_check_system`): a name for people ("Windows", "Ubuntu"), the start folder under EFI, the partition. Windows first |
+| `CountPartitions()`, `PartitionAt()` | Every partition (`system_check_partition`): place, size, used bytes, what it holds as `B_SYSTEM_CHECK_*` bits, content type, volume name |
+| `CountRooms()`, `RoomAt()`, `SuggestedRoom()` | Places R5 can take room from (`system_check_room`): free space first, then partitions that are shrunk, with what the other system keeps and R5's minimum, maximum and suggested size. `SuggestedRoom()` is the first usable one, or `NULL` |
+| `Health()` | Media status, read-only and read errors of the disk (`system_check_health`) |
+| `SystemNames()` | "Windows and Ubuntu", in English, for a log |
+| `Archive(BMessage*)` | The whole answer as message fields |
+| `r5_is_windows_volume(const BPartition* partition)` | True when the volume belongs to Windows: NTFS, and FAT or exFAT (the EFI system partition included) on a disk where `BSystemCheck` sees Windows (an NTFS or BitLocker partition, a Microsoft reserved or recovery partition, a dynamic disk, or Windows' start folder on a start partition that is already mounted). It reads only and never mounts. On the installation medium the mount_server and DriveSetup mount such a volume read-only (installer audit M4) |
+| `r5_get_esp_system_folders(const char* mountPoint, BStringList* folders)` | Adds the folders under EFI of a mounted start partition that belong to another system ("Microsoft", "ubuntu", ...). BOOT, R5's and Haiku's own folders and a computer maker's tools (HP, Dell, ...) are not a system. Returns the error of opening EFI when there is none, and `B_BAD_VALUE` for a `NULL` argument |
+
+```
+Application Example :
+	Example.cpp
+	: be libr5storage.so [ TargetLibstdc++ ]
+	;
+```
 
 ## Account picture
 

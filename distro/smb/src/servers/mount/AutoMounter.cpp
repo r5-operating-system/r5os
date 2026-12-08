@@ -56,8 +56,9 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <R5Storage.h>
+
 #include "ArchiveMounts.h"
-#include "SystemCheck.h"
 // SPDX-SnippetEnd
 #include "MountServer.h"
 #include "NetworkShares.h"
@@ -194,12 +195,12 @@ r5_owner_parameters(BPartition* partition, BString& parameters)
 // only ever mounted read-only, so trying R5 or installing it next to
 // Windows never writes to Windows. An installed R5 is unchanged. Windows'
 // volumes are NTFS, and FAT or exFAT (its EFI system partition included)
-// on a disk that holds Windows (installer audit M4); the installer's own
-// checks decide that (system_check_windows_volume(), SystemCheck.cpp).
+// on a disk that holds Windows (installer audit M4); the Storage Kit's disk
+// checks decide that (r5_is_windows_volume(), libr5storage.so).
 static bool
 r5_read_only_on_live_medium(const BPartition* partition)
 {
-	return r5_is_live_medium() && system_check_windows_volume(partition);
+	return r5_is_live_medium() && r5_is_windows_volume(partition);
 }
 
 

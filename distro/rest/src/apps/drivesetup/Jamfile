@@ -6,10 +6,6 @@ UsePrivateHeaders interface shared storage tracker ;
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
-# The installer's Windows checks (SystemCheck.cpp): on the installation
-# medium a Windows volume is mounted read-only (installer audit M4).
-SubDirHdrs $(HAIKU_TOP) src apps installer ;
-SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps installer ] ;
 # Only root may change disks (installer audit C1): a change asks the
 # administrator prompt, then sudo_server starts DriveSetup as root
 # (SudoProtocol.h in headers/private/system).
@@ -27,19 +23,14 @@ Application DriveSetup :
 	MainWindow.cpp
 	PartitionList.cpp
 	Support.cpp
-# SPDX-SnippetBegin
-# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-# SPDX-License-Identifier: MIT
-	SystemCheck.cpp
-# SPDX-SnippetEnd
 
 	: be localestub libcolumnlistview.a shared tracker
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 # On the installation medium MainWindow.cpp mounts a Windows volume
-# read-only (r5_is_live_medium()).
-		libr5admin.so
+# read-only (r5_is_live_medium(), r5_is_windows_volume()).
+		libr5admin.so libr5storage.so
 # SPDX-SnippetEnd
 		[ TargetLibsupc++ ]
 	: DriveSetup.rdef
