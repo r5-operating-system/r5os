@@ -102,6 +102,7 @@ plan_update(const ChannelList& list, UpdatePlan& plan, BString& error)
 	plan.replaces.MakeEmpty();
 	plan.unchanged = 0;
 	plan.notInstalled = 0;
+	plan.buildId = list.buildId;
 
 	BDaemonClient client;
 	BInstallationLocationInfo info;
@@ -259,14 +260,28 @@ commit_update(const UpdatePlan& plan, BString& oldState, BString& error)
 
 	for (int32 i = 0; i < plan.packages.CountItems(); i++) {
 		const ChannelPackage* package = plan.packages.ItemAt(i);
-		// The new package takes the file name of the one it replaces, so
-		// the system keeps the names its image gave it ("haiku-<version>"
-		// stays, "archive_formats.hpkg" stays). package_daemon moves the
-		// old file to the old state before it moves the new one in, so a
-		// file name in both lists is replaced, not refused.
-		const BString& installedFile = plan.replaces.StringAt(i);
+		// The new file needs a name of its own: packagefs checks a package
+		// to activate against the packages active now, before any is
+		// deactivated, and refuses the same name (B_NAME_IN_USE,
+		// packagefs Volume::_ChangeActivation()). Every build has the same
+		// version, so the list's name is often the installed one; then it
+		// becomes "<name>-<build id>.hpkg", which the list check and the
+		// next update still read as package <name>.
+		const BString installedFile = plan.replaces.StringAt(i);
+		BString newFile = package->file;
+		if (newFile == installedFile) {
+			newFile.SetToFormat("%s-%s.hpkg", package->name.String(),
+				plan.buildId.String());
+		}
+		if (newFile == installedFile || plan.buildId.IsEmpty()) {
+			error.SetToFormat("%s: no file name of its own",
+				package->file.String());
+			BRemoveEngine().RemoveEntry(
+				BRemoveEngine::Entry(transactionPath.Path()));
+			return B_NAME_IN_USE;
+		}
 		BPath source(UPDATE_CACHE_DIRECTORY, package->file);
-		BPath target(transactionPath.Path(), installedFile.String());
+		BPath target(transactionPath.Path(), newFile.String());
 
 		// Checked once more right before it is handed over: the cache is
 		// root's, but this is the last moment before it becomes the system.
@@ -287,7 +302,7 @@ commit_update(const UpdatePlan& plan, BString& oldState, BString& error)
 			return status;
 		}
 
-		if (!transaction.AddPackageToActivate(installedFile)
+		if (!transaction.AddPackageToActivate(newFile)
 			|| !transaction.AddPackageToDeactivate(installedFile)) {
 			BRemoveEngine().RemoveEntry(
 				BRemoveEngine::Entry(transactionPath.Path()));

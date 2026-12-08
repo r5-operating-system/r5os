@@ -32,6 +32,8 @@ struct UpdatePlan {
 			int32				unchanged;
 			int32				notInstalled;
 				// list entries whose package is not active here: skipped
+			BString				buildId;
+				// the list's build id, for a file name of its own
 };
 
 
@@ -52,7 +54,10 @@ status_t	download_packages(PinnedClient& client, const UpdatePlan& plan,
 				BString& error);
 
 // One package_daemon transaction: activates the downloaded files and
-// deactivates the packages they replace. package_daemon keeps the old ones
+// deactivates the packages they replace. A new file never has the name of
+// the one it replaces (packagefs refuses that): it keeps the list's file
+// name, or becomes "<name>-<build id>.hpkg" when that name is in use.
+// package_daemon keeps the old ones
 // in a state folder. Nothing is changed when it fails.
 status_t	commit_update(const UpdatePlan& plan, BString& oldState,
 				BString& error);

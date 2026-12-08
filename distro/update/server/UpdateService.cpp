@@ -153,6 +153,9 @@ private:
 			BString				fStartKind;
 			BString				fRunningState;
 			BString				fBootTryText;
+			BString				fFailedBuildId;
+				// its commit failed: not tried again until the channel
+				// offers another build
 
 			UpdateState			fUpdateState;
 
@@ -622,6 +625,11 @@ UpdateService::_Check(const ChannelSettings& settings)
 		_SetState(R5_UPDATE_STATE_IDLE);
 		return;
 	}
+	// A build whose transaction failed is not fetched again at every
+	// interval; the next build id is tried (or this one after a restart
+	// of the service).
+	if (list.buildId == fFailedBuildId)
+		return;
 
 	syslog(LOG_INFO, "update_service: channel has build %" B_PRId32 " (%s)",
 		list.build, list.buildId.String());
@@ -666,7 +674,10 @@ UpdateService::_Check(const ChannelSettings& settings)
 	BString oldState;
 	status = commit_update(plan, oldState, error);
 	if (status != B_OK) {
-		syslog(LOG_ERR, "update_service: not installed: %s", error.String());
+		syslog(LOG_ERR, "update_service: not installed: %s; build %s is not "
+			"tried again until the channel has another", error.String(),
+			list.buildId.String());
+		fFailedBuildId = list.buildId;
 		_SetState(R5_UPDATE_STATE_FAILED, error.String());
 		return;
 	}
