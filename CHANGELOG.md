@@ -41,6 +41,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   - A disk now needs 14 GiB more than before. A smaller disk is gray in the installer.
   - Not built, not booted, not tested in QEMU.
 
+## 2026-12-08 - Terminal: "Welcome to the R5 shell."
+
+- **Problem:** a new Terminal window greeted with "Welcome to the Haiku shell." (owner, 8 Dec 2026).
+- **What changed:** Haiku's `data/etc/profile` is copied to `distro/rest/data/etc/profile` (applied by `scripts/apply-rest-native.py`), and its greeting says "Welcome to the R5 shell." The rest of the file is Haiku's, unchanged.
+- **Limits:** not built yet; it goes into the next batched build.
+
 ## 2026-12-08 - Installer: a quieter pill
 
 - **Problem:** in the installer's pill (the Deskbar in installer mode), the Wi-Fi and AirPlay symbols were about 26 pixels tall next to the 12-point language and keyboard labels (owner, 8 Dec 2026). The tray gave replicants the Compact layout's team-icon height (`TBarApp::TeamIconSize()`, `Size(30)`, capped by the tab height). The AirPlay symbol also had no place there: `airplay_server` and `airplay_deskbar` add their item to any running Deskbar, the installer's pill included.
