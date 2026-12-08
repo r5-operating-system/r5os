@@ -10,6 +10,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-08 - Installer: the account fields stay put, and Done takes the keyboard
+
+- **Problem (lead's QEMU test, 8 Dec 2026):** on "Create your account" the fields moved about 30 pixels to the right once text was typed. The form took the width its longest hint asked for (the password strength line, the username reason), up to 560 pixels, and the grid gave part of the extra width to the label column, whose weight was the default 1. After the installation, "R5 Operating System is installed" was not the active window (gray tab), so Enter did nothing before a click.
+- **What changed:** the form is always 560 wide, the label column has weight 0 (it keeps its 150 pixels), and the two hints are wrapped text (`InstallText`, new `SetLabelText()` and `LinesHeight()`) that is always two lines high and never sets a width, so the fields keep their place and a long hint in any language is shown whole (independent review of #5027: as a one-line label with no width of its own, a long German or French hint was cut off mid-word). Full screen, the window activates itself when the Done screen or the failure screen shows, after the erase alert and the installing screen; the failure screen had the same gap. In a window on a desktop it does not, so it never takes the focus from other programs.
+- **Limits:** a hint longer than two lines of the field column (about 396 pixels at font 12) would be cut at the bottom; the English hints take one line. The username hint still appears and disappears under its field as before, which moves the rows under it down and up, as it already did. Not built and not booted here; the lead builds.
+
 ## 2026-12-08 - Installer: R5 puts itself first in the computer's start menu (step 3)
 
 - **Problem:** #5019 added `r5_efi_add_boot_entry()` and `r5_efi_set_boot_next()` to `libr5admin.so`, but the installer never called them. An installed R5 started only through the fallback loader `EFI/BOOT/BOOTX64.EFI`, and with the stick still in, the computer started the stick again.

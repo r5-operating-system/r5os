@@ -108,6 +108,12 @@ public:
 									bool bold, uint8 amount);
 
 			void				SetToggle(BCheckBox* checkBox);
+			// Replaces the text and gives it the view's font and colour
+			// again (BTextView::SetText() alone would not).
+			void				SetLabelText(const char* text);
+			// The height of "lines" lines in the view's font, for a hint
+			// that must not change the layout when its text changes.
+			float				LinesHeight(int32 lines) const;
 
 	virtual	void				AttachedToWindow();
 	virtual	void				MessageReceived(BMessage* message);
