@@ -1218,6 +1218,9 @@ InstallProgress::InstallProgress(const char* name)
 	:
 	BStatusBar(name)
 {
+	// The step above the bar is bold, as the mockup (n5, n5r).
+	BFont font = install_font(13, true);
+	SetFont(&font);
 }
 
 
