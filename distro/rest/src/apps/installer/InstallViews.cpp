@@ -28,6 +28,7 @@
 #include <Message.h>
 #include <MessageRunner.h>
 #include <Messenger.h>
+#include <Region.h>
 #include <Roster.h>
 #include <Screen.h>
 #include <TranslationUtils.h>
@@ -936,4 +937,86 @@ InstallText::_Apply()
 	SetFontAndColor(0, TextLength(), &font, B_FONT_ALL, &color);
 	InvalidateLayout();
 	Invalidate();
+}
+
+
+// #pragma mark - InstallProgress
+
+
+InstallProgress::InstallProgress(const char* name)
+	:
+	BStatusBar(name)
+{
+}
+
+
+void
+InstallProgress::AttachedToWindow()
+{
+	BStatusBar::AttachedToWindow();
+	// BStatusBar sets a transparent view colour, then AdoptParentColors()
+	// takes the panel's opaque one: this runs before
+	// InstallPanelView::AllAttached() makes the panel see-through, and
+	// install_glass_tree() skips a BStatusBar. app_server then fills the
+	// view, the band behind the text (lead's QEMU run of build 19). On glass
+	// the view gets no colour, and the glass is drawn behind it.
+	if (install_glass()) {
+		SetFlags(Flags() | B_TRANSPARENT_BACKGROUND);
+		SetViewColor(B_TRANSPARENT_COLOR);
+	}
+}
+
+
+void
+InstallProgress::Draw(BRect updateRect)
+{
+	if (!install_glass()) {
+		BStatusBar::Draw(updateRect);
+		return;
+	}
+
+	BString leftText;
+	leftText << Label() << Text();
+	BString rightText;
+	rightText << TrailingText() << TrailingLabel();
+
+	// The frame around the bar, as BStatusBar::_BarFrame() inset by -2.
+	font_height fontHeight;
+	GetFontHeight(&fontHeight);
+	float top = 2;
+	if (leftText.Length() > 0 || rightText.Length() > 0)
+		top = ceilf(fontHeight.ascent + fontHeight.descent) + 6;
+	BRect outerFrame(0, top - 2, Bounds().right, top + BarHeight() - 2);
+
+	// Haiku draws the bar; its fill of the low colour stays outside the
+	// clipping region.
+	PushState();
+	BRegion clipping(outerFrame);
+	ConstrainClippingRegion(&clipping);
+	BStatusBar::Draw(updateRect & outerFrame);
+	PopState();
+
+	BRect textRect(0, 0, Bounds().right, outerFrame.top - 1);
+	if (!updateRect.Intersects(textRect))
+		return;
+
+	PushState();
+	install_text_mode(this);
+	SetHighUIColor(B_PANEL_TEXT_COLOR);
+	BFont font;
+	GetFont(&font);
+	float baseLine = ceilf(fontHeight.ascent) + 1;
+	float divider = textRect.right;
+	if (rightText.Length() > 0) {
+		font.TruncateString(&rightText, B_TRUNCATE_BEGINNING,
+			textRect.Width());
+		divider -= StringWidth(rightText.String());
+		DrawString(rightText.String(), BPoint(divider, baseLine));
+	}
+	if (leftText.Length() > 0) {
+		font.TruncateString(&leftText, B_TRUNCATE_END,
+			max_c(0.0f, divider - textRect.left));
+		DrawString(leftText.String(), BPoint(textRect.left, baseLine));
+	}
+	PopState();
 }

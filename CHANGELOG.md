@@ -60,6 +60,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Tested:** `x1-channel.py` on Windows against a test folder in WSL and port 18443 on 127.0.0.1: publish with two fake packages, the signature verified by OpenSSL, the list and both packages fetched with matching sha256, an unlisted file refused (404), log POSTs with an unknown key (403), a wrong signature (403) and a right one (saved to `boot-x1-1`, a `../` name in the zip left out). `apply-update.py` ran twice against a small fake tree (the second run changed nothing). `read-stick-logs.py` reads the shared list: all 33 old entries, plus 4.
 - **Not tested:** nothing on the R5 side is compiled or run yet (the lead builds); no QEMU run, no X1. Whether `X509_print_ex()` text equality pins as designed is only shown on a running R5. The boot counter, the loader copy and the offline install are steps 2 to 4.
 
+## 2026-12-08 - Terminal: "Welcome to the R5 shell."
+
+- **Problem:** a new Terminal window greeted with "Welcome to the Haiku shell." (owner, 8 Dec 2026).
+- **What changed:** Haiku's `data/etc/profile` is copied to `distro/rest/data/etc/profile` (applied by `scripts/apply-rest-native.py`), and its greeting says "Welcome to the R5 shell." The rest of the file is Haiku's, unchanged.
+- **Limits:** not built yet; it goes into the next batched build.
+
+## 2026-12-08 - Installer: a quieter pill
+
+- **Problem:** in the installer's pill (the Deskbar in installer mode), the Wi-Fi and AirPlay symbols were about 26 pixels tall next to the 12-point language and keyboard labels (owner, 8 Dec 2026). The tray gave replicants the Compact layout's team-icon height (`TBarApp::TeamIconSize()`, `Size(30)`, capped by the tab height). The AirPlay symbol also had no place there: `airplay_server` and `airplay_deskbar` add their item to any running Deskbar, the installer's pill included.
+- **What changed:** `TReplicantTray`'s constructor caps the replicant height at `R5Deskbar::Size(18)` in installer mode (the mockup's symbols are about 16). `TBarWindow::AddItem()` answers `B_NOT_ALLOWED` in installer mode, so only the pill's own items (NetworkStatus and PowerStatus, loaded by `InitAddOnSupport()`) show. After Try R5, the session's Deskbar starts and AirPlay adds itself there as before.
+- **Limits:** not built or run yet. The regular Compact layout keeps its size.
+
+## 2026-12-08 - Installer: every step names itself
+
+- **Problem:** while it copied, the installer showed "x MB of y MB copied" under the bar. The owner wants the step named instead, so that it lines up with the steps after it.
+- **What changed:** `InstallWindow::_ShowProgress()` shows "Installing operating system" on the left. The bar still follows the bytes copied, and "About n minutes left" on the right is unchanged. The other steps in `WorkerThread.cpp` follow the same style (owner, 8 Dec 2026): "Preparing the disk." is now "Preparing disk", "Writing bootsector." is now "Installing bootloader", and "Finishing installation." loses its period. "Setting up recovery" comes with the recovery partition, which is still a design.
+- **Glass:** the text row had a lighter band behind it on the glass panel (owner, 8 Dec 2026, seen in lead build w18). Haiku's `BStatusBar::Draw()` fills everything around the bar with the low colour. The new `InstallProgress` (a `BStatusBar`, `InstallViews.cpp`) lets Haiku draw only the bar on glass, clipped to the bar frame, and draws the two texts itself in the panel text colour with `install_text_mode()`. Off the glass it is Haiku's `BStatusBar` unchanged.
+- **Tested:** lead build w18 (with #5059), QEMU UEFI on 8 Dec 2026: an erase-and-install shows "Installing operating system" with "Less than a minute left", and R5 restarts by itself afterwards. "Preparing disk", "Installing bootloader" and "Finishing installation" went by too fast to catch on a screenshot. Lead build w19, QEMU UEFI on 8 Dec 2026: the band was still there. `BStatusBar::AttachedToWindow()` calls `AdoptParentColors()` before `InstallPanelView::AllAttached()` makes the panel see-through, so the bar took the panel's opaque view colour and app_server filled the view. `InstallProgress::AttachedToWindow()` now also sets `B_TRANSPARENT_COLOR` on glass (`SetViewColor(rgb)` drops the UI colour, so a colour change does not bring it back). Not built yet.
+- **Limits:** the new texts need translations; until then other languages show the English text.
 ## 2026-12-08 - X1 Carbon: plan for test builds without USB sticks
 
 - **Problem:** every hardware test needs a USB stick (build, write, boot, read back). The Lenovo X1 Carbon Gen 8 arrives on 11 Dec 2026 as the second AMD64 test machine, for Intel graphics and Wi-Fi.
