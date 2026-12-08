@@ -87,6 +87,8 @@ What follows from that choice:
 5. **EFI loader**, only when it changed: copy `/boot/system/haiku_loader.efi` to the EFI partition, keep the old one as `EFI/BOOT/BOOTX64_prev.EFI`, and (once) add a firmware boot entry "R5 Operating System, previous loader" with `r5_efi_add_boot_entry()`. A broken loader is then one F12 press away from the old one. Package states cannot fix a broken loader, because the loader is what reads them.
 6. Arm the boot counter (below) and restart.
 
+**How many earlier states are kept** (owner, 8 Dec 2026): 3 on a normal computer, 10 in the test channel, so a fault can be searched further back on the X1. Facts behind it: package_daemon already keeps a state as a difference, only the packages that transaction replaced (`haiku/src/servers/package/CommitTransactionHandler.cpp:418-471`), usually `haiku.hpkg` of about 47 MB; the loader builds an old state by looking from that state's folder through the newer ones (`haiku/src/system/boot/loader/package_support.cpp`). So only the oldest states may be removed; removing one in the middle breaks the older ones. Haiku never removes states; the update service removes the oldest after each confirmed start. The recovery partition is separate and not counted.
+
 **Boot counter** (chosen for the first round, owner, 8 Dec 2026). It serves the product's "Install and restart" too.
 
 - Before the restart, the service writes an EFI variable under R5's own vendor GUID: "trying state <new>, 1 try left, fall back to <old>".
@@ -185,3 +187,4 @@ Step 5 can start with steps 1 to 3 only; until step 4 lands, a network failure o
 7. **Root work:** an R5 update service with an admin port; the Software update page will use the same service.
 6b. **Signal:** the X1 checks every 30 seconds while the test channel is on.
 7b. **Logs:** the X1 sends them to our machine after each start (test channel only).
+12. **Earlier states:** keep 3, and 10 in the test channel; the oldest are removed after a confirmed start.
