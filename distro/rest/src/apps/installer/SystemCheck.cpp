@@ -456,9 +456,12 @@ system_check_unmount(BDiskDevice* device, const system_check_mounted& mounted)
 	const char* path = mounted.mountPoint.Path();
 	status_t status = B_BUSY;
 	for (int32 tries = 0; tries <= 10; tries++) {
-		if (dev_for_path(path) != mounted.volume)
+		if (dev_for_path(path) != mounted.volume) {
+			// Not ours any more: unmounted by someone else (the empty
+			// folder goes), or another volume (rmdir() refuses).
+			rmdir(path);
 			return;
-				// not ours any more: unmounted, or another volume
+		}
 		if (tries > 0)
 			snooze(100000);
 		status = fs_unmount_volume(path, 0);
