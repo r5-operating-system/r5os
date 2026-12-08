@@ -21,7 +21,44 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Driver issues:** one per driver that still calls `get_memory_map()` or `vtophys()` itself: #5068 (graphics, last), #5069 (NVMe fast path), #5070 (SATA, SCSI bus manager), #5071 (USB, `usb_disk`), #5072 (HD Audio), #5073 (card reader), #5074 (virtio), #5075 (Hyper-V), #5076 (`pcnet`), #5077 (older drivers).
 - **Limits:** compat `bus_dma` devices only, at most 32 translated devices, AMD-Vi and PCI segment 0 only, no interrupt remapping (MSIs pass untranslated). A `bus_dma` tag asking for an alignment above the mapping's size gets a failed, logged load.
 - **Lead's QEMU run (build w24, QEMU 10.2.1):** with `iommu true` the unit started and e1000e worked in pass-through. With `iommu_translate ipro1000` the switch was logged but nothing was received and no fault was logged. Cause, from QEMU's `amd_iommu.c`: the emulated IOMMU translates only with `-device amd-iommu,dma-remap=on` (default off); without it the card used R5's device addresses as physical ones. The entry, page-table and interrupt fields match what QEMU checks (design 9.7). The QEMU line now has `dma-remap=on`. Two fixes: the docs named `/boot/system/settings/kernel/drivers/kernel`, which does nothing; the boot loader reads `~/config/settings/kernel/drivers/kernel` (round 1 too). The event-log poller now logs when it starts.
-- **Tested:** nothing yet. Not built, not booted (the lead builds). Checklists for QEMU (`-device amd-iommu`, e1000e as `ipro1000`) and the reference machine are in the pull request.
+- **Tested (lead, build w25 with #5060 and #5080, QEMU 10.2.1 q35 UEFI, `-device amd-iommu,dma-remap=on`, e1000e):** on the installed system with `iommu true` and `iommu_translate ipro1000` in `~/config/settings/kernel/drivers/kernel`: "amd_vi: 00:03.0 translated: domain 2 ... 0x100000-0x7fffffff", DHCP gave 10.0.2.15, ping to 10.0.2.2 and an HTTP download worked, no `IO_PAGE_FAULT` and no other event. At power off: "bus master off before the IOMMU, 1050 mappings left", then "unit 00:02.0 off at shutdown ... 0 events". With `iommu true` alone (w24, live medium): pass-through, DHCP and ping worked. The poller start line is newer than w25 and was not seen. Not tested: the MT7922 Wi-Fi card and the reference machine.
+
+## 2026-12-08 - Network: interface shutdown stops automatic configuration
+
+- Problem: removing a device under `/dev/net`, disabling an interface, or
+  losing link did not reliably stop its DHCP, SLAAC and DHCPv6 workers. The
+  DHCP client sent a release but could leave the released IPv4 address and
+  default route behind; a NACK or expired lease could also leave them in
+  place. Teardown could deadlock because the DHCP worker held its looper
+  locked while waiting for a synchronous net_server reply. A slow reply
+  could also make the client lose track of a lease that net_server applied
+  just afterwards, and a failed configure or resolver reply did not schedule
+  the normal DHCP retry or link-local fallback.
+- What changed: interface removal and disable now stop the interface's
+  autoconfiguration looper before the interface is removed or brought down.
+  A link drop removes the DHCP IPv4 address and its default route right away.
+  The client tracks the lease before asking net_server to install it, removes
+  it on teardown, NACK and expiry, and restarts lease timers only after a
+  successful negotiation. The looper is not held across the two synchronous
+  net_server requests; a short reply timeout remains only as a backstop.
+  Configure and resolver failures now take the normal failure path: retry
+  DHCP later and notify the autoconfiguration looper so the link-local
+  fallback can run.
+- Limits: resolver state is unchanged; per-interface resolver ownership is
+  the maintainer's design area. Statically configured routes are not tracked
+  separately from DHCP routes beyond the existing interface state. No
+  disable/enable cycle, USB hot-removal, link-drop, DHCP NACK, lease-expiry
+  or link-local fallback test ran on a live system.
+- Test: AMD64 `jam -q -j4 net_server` rebuilt the changed objects and linked
+  `net_server`. No full image build or QEMU boot.
+- Tested by the lead (8 Dec, QEMU, full image with this branch, e1000e,
+  usernet): DHCP gave 10.0.2.15 with a default route via 10.0.2.2. A link
+  drop (QMP `set_link` off) removed the IPv4 address and its routes at once;
+  link up brought the address, the default route and the ping to 10.0.2.2
+  back. The syslog line "removing DHCP default route failed" on a link drop
+  is harmless: the stack has already removed that route. Disable/enable,
+  NACK, lease expiry and link-local fallback were not tested.
+
 ## 2026-12-08 - Installer: the wallpaper behind the welcome screen stays at the back
 
 - **Problem:** on the installation medium (build w22, QEMU) one click on the wallpaper outside the window brought the full-screen wallpaper window (`InstallBackdrop`) to the front: the welcome screen, the Installer and even a Terminal disappeared behind it, while the programs kept running. The backdrop was a normal window with `B_AVOID_FRONT | B_AVOID_FOCUS`, but app_server's `Window::MouseDown()` activates a clicked window in normal mouse mode, and `Desktop::ActivateWindow()` brings it to the front whatever `B_AVOID_FRONT` says.
