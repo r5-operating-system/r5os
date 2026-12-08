@@ -1,3 +1,11 @@
+R5 2026.1-dev Build 10099 - Trying R5 leaves your computer alone
+
+While you try R5 from a USB stick, your Windows drives open read-only, its start partition included. You can look at your files, but nothing on Windows changes.
+
+When you install R5, it takes your language, your keyboard and the account you made in the installer. Whatever you did while trying R5 stays on the stick: your files, other accounts, your browser history.
+
+When the copying is done, R5 tells you and restarts by itself after ten seconds. Don't want to wait? Click Restart now. If your computer doesn't start R5 afterwards, choose the disk in your computer's start menu.
+
 R5 2026.1-dev Build 10098 - Try R5 or install it
 
 When you start R5 from a USB stick, it now opens with a welcome screen. Choose Try R5 to look around without changing anything on your computer, or Install R5 to put it on a disk. Your language and keyboard are at the top right.
