@@ -10,6 +10,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-08 - Installer: a quieter pill
+
+- **Problem:** in the installer's pill (the Deskbar in installer mode), the Wi-Fi and AirPlay symbols were about 26 pixels tall next to the 12-point language and keyboard labels (owner, 8 Dec 2026). The tray gave replicants the Compact layout's team-icon height (`TBarApp::TeamIconSize()`, `Size(30)`, capped by the tab height). The AirPlay symbol also had no place there: `airplay_server` and `airplay_deskbar` add their item to any running Deskbar, the installer's pill included.
+- **What changed:** `TReplicantTray`'s constructor caps the replicant height at `R5Deskbar::Size(18)` in installer mode (the mockup's symbols are about 16). `TBarWindow::AddItem()` answers `B_NOT_ALLOWED` in installer mode, so only the pill's own items (NetworkStatus and PowerStatus, loaded by `InitAddOnSupport()`) show. After Try R5, the session's Deskbar starts and AirPlay adds itself there as before.
+- **Limits:** not built or run yet. The regular Compact layout keeps its size.
+
 ## 2026-12-08 - X1 Carbon: plan for test builds without USB sticks
 
 - **Problem:** every hardware test needs a USB stick (build, write, boot, read back). The Lenovo X1 Carbon Gen 8 arrives on 11 Dec 2026 as the second AMD64 test machine, for Intel graphics and Wi-Fi.
