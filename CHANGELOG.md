@@ -10,6 +10,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-08 - Installer: the glass stays clear behind the title
+
+- **Problem (lead's build 10, 8 Dec 2026):** full screen, the area behind the title of the installer's panel (the pebble, "Install R5 Operating System" and the screen title) was a lighter, solid band, while the rest of the panel showed the blurred wallpaper. The welcome screen has the same header and the same band (the gray glass seen there before).
+- **Cause:** `InstallHeader` took its parent's colours again on every `B_COLORS_UPDATED` (`AdoptParentColors()`). Haiku's `BWindow` passes that message to every view (`BView::_ColorsUpdated()`), and app_server sends it after any change of a user interface colour (`Desktop::_FlushPendingColors()`). The panel keeps `B_PANEL_BACKGROUND_COLOR` as its view colour under the glass, so the header became opaque again after `install_glass_tree()` had made it transparent, and app_server filled it over the glass. The step line under it only redraws on that message, which is why the band ended there.
+- **What changed:** a view on the glass (`B_TRANSPARENT_BACKGROUND`) now only redraws instead of taking its parent's colours (`install_adopt_parent_colors()` in `InstallViews.cpp`): the header on `B_COLORS_UPDATED` and when attached, and the step line and the installing pebble when attached. Without glass (Safe mode, no window effects, a window on a desktop) they follow the panel as before. No change in the compositor or libr5ui.
+- **Limits:** which colour change sent the message in build 10 is not known from the source; the fix does not depend on it. Not built and not booted here; the lead builds.
+
 ## 2026-12-08 - Installer: the account fields stay put, and Done takes the keyboard
 
 - **Problem (lead's QEMU test, 8 Dec 2026):** on "Create your account" the fields moved about 30 pixels to the right once text was typed. The form took the width its longest hint asked for (the password strength line, the username reason), up to 560 pixels, and the grid gave part of the extra width to the label column, whose weight was the default 1. After the installation, "R5 Operating System is installed" was not the active window (gray tab), so Enter did nothing before a click.
