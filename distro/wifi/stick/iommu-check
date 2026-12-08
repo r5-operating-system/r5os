@@ -37,11 +37,12 @@ while [ -e "$out" ]; do
 done
 mkdir -p "$out"
 
-# This boot's lines: from the last line the DMA layer writes at start. The
-# syslog can move to syslog.1 during a boot, so both are read.
+# This boot's lines: from the kernel's first ACPI line, which comes before
+# the IOMMU's (the unit and the poller start before the DMA layer's line).
+# The syslog can move to syslog.1 during a boot, so both are read.
 all=$out/syslog-both.txt
 cat "$syslog.1" "$syslog" > "$all" 2>/dev/null
-last=$(grep -n 'dma: IOMMU \|dma: no IOMMU found' "$all" | tail -n 1 | cut -d: -f1)
+last=$(grep -n 'acpi_init: found ACPI RSDP' "$all" | tail -n 1 | cut -d: -f1)
 if [ -n "$last" ]; then
 	tail -n +"$last" "$all" > "$out/syslog-boot.txt"
 else
