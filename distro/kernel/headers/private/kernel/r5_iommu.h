@@ -15,7 +15,8 @@
 
 
 /* The kernel settings line that turns the IOMMU on while it is opt-in
- * (/boot/system/settings/kernel/drivers/kernel: "iommu true"). The boot
+ * (~/config/settings/kernel/drivers/kernel: "iommu true"; the boot loader
+ * reads that file before the boot volume is mounted). The boot
  * menu item "Disable IOMMU" (B_SAFEMODE_DISABLE_IOMMU) always wins. */
 #define R5_IOMMU_KERNEL_SETTING		"iommu"
 

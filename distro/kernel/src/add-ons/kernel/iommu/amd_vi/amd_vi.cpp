@@ -1827,9 +1827,10 @@ amd_vi_start()
 	sStarted = true;
 	locker.Unlock();
 
-	if (register_kernel_daemon(poll_events, NULL, 10) == B_OK)
+	if (register_kernel_daemon(poll_events, NULL, 10) == B_OK) {
 		sDaemonRegistered = true;
-	else
+		TRACE_ALWAYS("event log poller started, once a second\n");
+	} else
 		TRACE_ALWAYS("no event log poller; faults show only at shutdown\n");
 
 	if (r5_register_shutdown_hook(shutdown_hook, NULL) == B_OK)

@@ -380,7 +380,7 @@ Nothing else differs. Each one is also named in the module source where it appli
 
 | # | Question | Answer |
 |---|---|---|
-| 11 | The settings line that turns it on during opt-in | **`iommu true` in the kernel settings file** (`/boot/system/settings/kernel/drivers/kernel`, next to the `acpi` and `smp` lines). "Disable IOMMU" in the boot menu always wins. When it becomes the default, the line goes and only the boot menu stays (answer 5a). |
+| 11 | The settings line that turns it on during opt-in | **`iommu true` in the kernel settings file** (`~/config/settings/kernel/drivers/kernel`, next to the `acpi` and `smp` lines; correction 8 Dec: the boot loader reads that file, not `/boot/system/settings/kernel/drivers/kernel`, which the first text named and which does nothing). "Disable IOMMU" in the boot menu always wins. When it becomes the default, the line goes and only the boot menu stays (answer 5a). |
 | 12 | Event log | **Polled once a second** by a kernel daemon, and once more at shutdown (row 11 of 8.2). |
 | 13 | Ids in no IVRS entry | **Blocked for DMA, like Linux** (8.3, last row). |
 | 14 | GT and the PPR log | **GTEn on like Linux, PPR log off** (rows 7 and 12 of 8.2). |
@@ -441,6 +441,19 @@ Other compat network drivers that still call `vtophys()`: `pcnet` (DMA, #5076, m
 
 Opened 8 Dec 2026, each linked to #4719: GPU #5068 (last), NVMe fast path #5069, SATA and the SCSI bus manager #5070, USB with `usb_disk` #5071, HD Audio #5072, card reader #5073, virtio #5074, Hyper-V #5075, `pcnet` #5076, older drivers #5077.
 
-### 9.7 Limits
+### 9.7 QEMU (lead's run of 8 Dec, build w24)
+
+With `iommu true` only, the unit started and e1000e worked in pass-through. With `iommu_translate ipro1000` the switch was logged, the link came up, but nothing was received and no fault was logged. QEMU 10.2.1 `hw/i386/amd_iommu.c`, read for the cause:
+
+| Item | QEMU | R5 | Difference? |
+|---|---|---|---|
+| Region a device uses | `amdvi_switch_address_space()` turns the translating region on only when the property `dma-remap` is on (default **off**); `amdvi_inval_devtab_entry()` updates a device's mode only then | Sends `INVALIDATE_DEVTAB_ENTRY` after the switch | **The cause.** Without `dma-remap=on` the device stays on the identity region: our device addresses (from `0x100000`) were used as physical addresses, so the card read its rings from the wrong memory and wrote what it received there. No walk, so no fault. Not an R5 bug; the QEMU line must say `-device amd-iommu,dma-remap=on`. Such a run can also overwrite guest memory below 2 GiB |
+| DTE checks | Reserved: quad 0 bits 6:2 and 63, quad 2 bits 53:52, quad 3 bits 14:0 and 53:48; a page-table root only when `dma-translation` is on | V, TV, mode 3, root 51:12, IR 61, IW 62; quad 2 only the interrupt pass bits 56–63 | None |
+| Page walk | `PT_LEVEL_SHIFT(l) = 12 + 9l`, root from DTE 51:12, perms ANDed per level from bits 61/62, a leaf at next level 0 or 7, max address `2^39 - 1` for mode 3 | Same layout; PDEs carry IR and IW; leaves IR, IW by flag, FC | None |
+| Interrupts | `amdvi_int_remap_msi()`: DTE quad 2 bit 0 (IV) 0 copies the MSI unchanged, whatever the mode; the `0xfee00000` window sits above the translating region with priority 1 | IV 0 | None |
+| Event log | Written only when EventLogEn and no overflow; an MSI remap failure writes no event (QEMU TODO) | EventLogEn 1, polled | None; the poller now logs when it starts |
+| em/iflib | iflib's rings come from `iflib_dma_alloc_align()` (`bus_dmamem_alloc()` + `bus_dmamap_load()`), RX clusters from `bus_dmamap_load()`, TX from `bus_dmamap_load_mbuf_sg()`; no `vtophys()` in the compat or iflib code | All through `_map_segments()` | None |
+
+### 9.8 Limits
 
 Translation for compat `bus_dma` devices only, opt-in by driver name, AMD-Vi only, PCI segment 0. At most 32 translated devices. 2 GiB of device addresses per device. A `bus_dma` tag that asks for an alignment above the mapping's own size gets a failed load (logged) rather than a wrong address. No interrupt remapping (answer 7): MSIs pass through the IOMMU untranslated, as in round 1.
