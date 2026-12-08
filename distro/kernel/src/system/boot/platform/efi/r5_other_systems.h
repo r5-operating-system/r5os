@@ -7,6 +7,7 @@
 
 
 #include <SupportDefs.h>
+#include <efi/types.h>
 
 
 class Menu;
@@ -23,6 +24,12 @@ uint32 r5_other_systems_boot_options(uint32 bootOptions);
 // selects the default (B7), and starts the countdown (B3) when the menu
 // opened by itself.
 void r5_add_other_systems(Menu* menu);
+
+// True when the loader was started from a partition of this whole-disk
+// block device (its EFI system partition, or the El Torito image of a hybrid
+// ISO). The R5 copy of devices.cpp puts that disk first, so the system
+// volume on the disk the firmware started is the one that boots.
+bool r5_is_loader_disk(efi_handle disk);
 
 // In the R5 copy of console.cpp: reads one keystroke without waiting.
 // Returns -1 when none is ready, 0 for a key the menu does not know, else
