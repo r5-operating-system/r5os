@@ -18,6 +18,7 @@
 
 #include "amd_cppc_acpi.h"
 
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -32,6 +33,11 @@
 #include <r5_power_profile.h>
 #include <smp.h>
 #include <util/AutoLock.h>
+
+// ACPICA's types for the PCCT and the generic address
+extern "C" {
+#	include "acpi.h"
+}
 
 
 // _CPC package entries (ACPI 6.x, table 8.31)
@@ -61,12 +67,31 @@ enum {
 	kCPCEntryCount = kCPCEnergyPerfPreferenceReg + 1
 };
 
-// Address spaces of a generic register descriptor
+// Address spaces of a generic register descriptor (ACPICA, actypes.h)
 enum {
-	kSpaceSystemMemory	= 0x00,
-	kSpaceSystemIO		= 0x01,
-	kSpacePCC			= 0x0a
+	kSpaceSystemMemory	= ACPI_ADR_SPACE_SYSTEM_MEMORY,
+	kSpaceSystemIO		= ACPI_ADR_SPACE_SYSTEM_IO,
+	kSpacePCC			= ACPI_ADR_SPACE_PLATFORM_COMM
 };
+
+// The generic PCC shared memory region (ACPI 6.x, section 14.2): the
+// header is ACPI_PCCT_SHARED_MEMORY, the communication space follows it.
+// ACPICA names the fields but not these values.
+static const uint32 kPCCSignature = 0x50434300;
+	// "PCC" in the upper bytes, the subspace ID in the lowest
+static const uint16 kPCCStatusCommandComplete = 0x1;
+static const uint16 kPCCStatusError = 0x4;
+
+// The generic subspace types are read through these ACPICA structs. Type 2
+// starts with the type 1 layout and only adds the platform acknowledge
+// register, which this driver does not use, so it is read as type 1.
+static_assert(sizeof(ACPI_PCCT_SUBSPACE) == 62, "PCCT type 0 size");
+static_assert(sizeof(ACPI_PCCT_HW_REDUCED) == 62, "PCCT type 1 size");
+static_assert(offsetof(ACPI_PCCT_HW_REDUCED_TYPE2, MinTurnaroundTime)
+	== offsetof(ACPI_PCCT_HW_REDUCED, MinTurnaroundTime),
+	"PCCT type 2 starts with the type 1 layout");
+static_assert(sizeof(ACPI_TABLE_PCCT) == 48, "PCCT header size");
+static_assert(sizeof(ACPI_PCCT_SHARED_MEMORY) == 8, "PCC header size");
 
 // The energy preference values the AMD documentation names (arch_cpu.h);
 // the same ones the CPPC MSR path writes.
@@ -303,17 +328,17 @@ ring_doorbell(pcc_subspace& subspace)
 static bool
 wait_command_complete(pcc_subspace& subspace)
 {
-	volatile uint16* status = (volatile uint16*)(subspace.shared + 6);
+	volatile uint16* status = (volatile uint16*)(subspace.shared
+		+ offsetof(ACPI_PCCT_SHARED_MEMORY, Status));
 	bigtime_t timeout = max_c(kPCCMinimumTimeout,
 		(bigtime_t)subspace.nominalLatency * kPCCTimeoutFactor);
 	bigtime_t end = system_time() + timeout;
-	while ((*status & 0x1) == 0) {
+	while ((*status & kPCCStatusCommandComplete) == 0) {
 		if (system_time() > end)
 			return false;
 		spin(10);
 	}
-	// bit 2: the platform reports an error
-	return (*status & 0x4) == 0;
+	return (*status & kPCCStatusError) == 0;
 }
 
 
@@ -330,15 +355,44 @@ pcc_command(pcc_subspace& subspace, uint16 command)
 	if (!wait_command_complete(subspace))
 		return false;
 
-	*(volatile uint32*)subspace.shared = 0x50434300 | subspace.id;
-	*(volatile uint16*)(subspace.shared + 4) = command;
-	*(volatile uint16*)(subspace.shared + 6) = 0;
+	*(volatile uint32*)(subspace.shared
+		+ offsetof(ACPI_PCCT_SHARED_MEMORY, Signature))
+		= kPCCSignature | subspace.id;
+	*(volatile uint16*)(subspace.shared
+		+ offsetof(ACPI_PCCT_SHARED_MEMORY, Command)) = command;
+	*(volatile uint16*)(subspace.shared
+		+ offsetof(ACPI_PCCT_SHARED_MEMORY, Status)) = 0;
 	memory_write_barrier();
 
 	if (!ring_doorbell(subspace))
 		return false;
 
 	return wait_command_complete(subspace);
+}
+
+
+/*!	Copies the fields the generic subspace types share from \a entry, an
+	ACPI_PCCT_SUBSPACE (type 0) or an ACPI_PCCT_HW_REDUCED (types 1 and 2).
+	The caller checked that the subtable is at least sizeof(*entry) long.
+*/
+template<typename Subspace>
+static void
+read_subspace(const Subspace* entry, pcc_subspace& subspace)
+{
+	subspace.base = entry->BaseAddress;
+	subspace.length = entry->Length;
+
+	ACPI_GENERIC_ADDRESS doorbell = entry->DoorbellRegister;
+	subspace.doorbell.present = true;
+	subspace.doorbell.space = doorbell.SpaceId;
+	subspace.doorbell.bitWidth = doorbell.BitWidth;
+	subspace.doorbell.bitOffset = doorbell.BitOffset;
+	subspace.doorbell.accessSize = doorbell.AccessWidth;
+	subspace.doorbell.address = doorbell.Address;
+
+	subspace.preserve = entry->PreserveMask;
+	subspace.write = entry->WriteMask;
+	subspace.nominalLatency = entry->Latency;
 }
 
 
@@ -354,45 +408,58 @@ setup_pcc()
 	if (!needed)
 		return B_OK;
 
-	uint8* table = NULL;
-	if (sACPI->get_table("PCCT", 0, (void**)&table) != B_OK || table == NULL) {
+	ACPI_TABLE_PCCT* table = NULL;
+	if (sACPI->get_table(ACPI_SIG_PCCT, 0, (void**)&table) != B_OK
+		|| table == NULL) {
 		dprintf("R5 CPPC: _CPC names PCC registers, but there is no PCCT\n");
 		return B_NOT_SUPPORTED;
 	}
 
-	uint32 tableLength;
-	memcpy(&tableLength, table + 4, sizeof(tableLength));
+	const uint8* tableStart = (const uint8*)table;
+	uint32 tableLength = table->Header.Length;
 
-	// header (36 bytes), flags (4) and reserved (8), then the subspaces
-	uint32 offset = 48;
+	// the subspaces follow the PCCT header
+	uint32 offset = sizeof(ACPI_TABLE_PCCT);
 	uint8 index = 0;
-	while (offset + 2 <= tableLength) {
-		uint8 type = table[offset];
-		uint8 length = table[offset + 1];
-		if (length < 2 || offset + length > tableLength)
+	while (offset + sizeof(ACPI_SUBTABLE_HEADER) <= tableLength) {
+		const ACPI_SUBTABLE_HEADER* header
+			= (const ACPI_SUBTABLE_HEADER*)(tableStart + offset);
+		uint8 type = header->Type;
+		uint8 length = header->Length;
+		if (length < sizeof(ACPI_SUBTABLE_HEADER)
+			|| offset + length > tableLength)
 			break;
 
 		pcc_subspace* subspace = find_subspace(index);
 		if (subspace != NULL) {
-			if (type > 2 || length < 62) {
+			// all three generic types are 62 bytes up to the fields used
+			bool supported = length >= sizeof(ACPI_PCCT_SUBSPACE);
+			switch (type) {
+				case ACPI_PCCT_TYPE_GENERIC_SUBSPACE:
+					if (supported) {
+						read_subspace((const ACPI_PCCT_SUBSPACE*)header,
+							*subspace);
+					}
+					break;
+				case ACPI_PCCT_TYPE_HW_REDUCED_SUBSPACE:
+				case ACPI_PCCT_TYPE_HW_REDUCED_SUBSPACE_TYPE2:
+					if (supported) {
+						read_subspace((const ACPI_PCCT_HW_REDUCED*)header,
+							*subspace);
+					}
+					break;
+				default:
+					supported = false;
+					break;
+			}
+			if (!supported) {
 				dprintf("R5 CPPC: PCC subspace %u has type %u, not "
 					"supported\n", index, type);
 				return B_NOT_SUPPORTED;
 			}
-			const uint8* entry = table + offset;
-			memcpy(&subspace->base, entry + 8, sizeof(uint64));
-			memcpy(&subspace->length, entry + 16, sizeof(uint64));
-			subspace->doorbell.present = true;
-			subspace->doorbell.space = entry[24];
-			subspace->doorbell.bitWidth = entry[25];
-			subspace->doorbell.bitOffset = entry[26];
-			subspace->doorbell.accessSize = entry[27];
-			memcpy(&subspace->doorbell.address, entry + 28, sizeof(uint64));
-			memcpy(&subspace->preserve, entry + 36, sizeof(uint64));
-			memcpy(&subspace->write, entry + 44, sizeof(uint64));
-			memcpy(&subspace->nominalLatency, entry + 52, sizeof(uint32));
 
-			if (subspace->length < 8 || subspace->length > 64 * B_PAGE_SIZE
+			if (subspace->length < sizeof(ACPI_PCCT_SHARED_MEMORY)
+				|| subspace->length > 64 * B_PAGE_SIZE
 				|| (subspace->doorbell.space != kSpaceSystemMemory
 					&& subspace->doorbell.space != kSpaceSystemIO)) {
 				dprintf("R5 CPPC: PCC subspace %u cannot be used\n", index);
@@ -439,11 +506,12 @@ register_address(const generic_register& reg, uint32 bytes)
 	if (reg.space == kSpacePCC) {
 		pcc_subspace* subspace = find_subspace(reg.accessSize);
 		// the address is the offset into the communication space, which
-		// follows the 8-byte header
+		// follows the ACPI_PCCT_SHARED_MEMORY header
 		if (subspace == NULL || !subspace->ready
-			|| 8 + reg.address + bytes > subspace->length)
+			|| sizeof(ACPI_PCCT_SHARED_MEMORY) + reg.address + bytes
+				> subspace->length)
 			return NULL;
-		return subspace->shared + 8 + reg.address;
+		return subspace->shared + sizeof(ACPI_PCCT_SHARED_MEMORY) + reg.address;
 	}
 	return NULL;
 }
