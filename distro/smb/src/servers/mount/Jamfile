@@ -8,8 +8,7 @@ SubDirHdrs $(HAIKU_TOP) src kits tracker ;
 # The installer's Windows checks (SystemCheck.cpp): on the installation
 # medium a Windows volume is mounted read-only (installer audit M4).
 SubDirHdrs $(HAIKU_TOP) src apps installer ;
-SEARCH on [ FGristFiles SystemCheck.cpp ]
-	= [ FDirName $(HAIKU_TOP) src apps installer ] ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps installer ] ;
 # SPDX-SnippetEnd
 
 Application mount_server
