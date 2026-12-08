@@ -280,6 +280,13 @@ static void update_screen_size(void)
 	for (int mode = 0; mode < ConOut->Mode->MaxMode; ++mode) {
 		if (ConOut->QueryMode(ConOut, mode, &width, &height) == EFI_SUCCESS) {
 			if (width * height > area) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// Keep the largest area so far, so the loop picks the
+				// largest text mode and not the last one that answers.
+				area = width * height;
+// SPDX-SnippetEnd
 				sConsole.fScreenWidth = width;
 				sConsole.fScreenHeight = height;
 				sScreenMode = mode;
@@ -287,7 +294,14 @@ static void update_screen_size(void)
 		}
 	}
 
-	ConOut->SetMode(ConOut, sScreenMode);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Like the graphics mode in video.cpp: leave the text mode alone when it
+	// is already the one chosen, so the firmware does not reset the screen.
+	if ((int32)sScreenMode != ConOut->Mode->Mode)
+		ConOut->SetMode(ConOut, sScreenMode);
+// SPDX-SnippetEnd
 }
 
 
