@@ -43,7 +43,8 @@ BBitmap*	install_pebble(float side);
 // A Haiku system icon ("dialog-error", "dialog-information") at the given
 // side, or NULL.
 BBitmap*	install_system_icon(const char* name, float side);
-// A button of the bottom row: the mockup's 13 point font, 32 pixels high.
+// A button of the bottom row: the mockup's 13 point font, 32 pixels high;
+// bold on an accent button (.btn.accent and .btn.red, font-weight 700).
 void		install_footer_button(BButton* button);
 
 // The panel window of the installer and of the welcome screen (owner, 7 Dec

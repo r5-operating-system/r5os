@@ -42,6 +42,8 @@
 #include <StatusBar.h>
 #include <WindowEffects.h>
 
+#include <AccentButton.h>
+
 #include "r5_pebble.inc"
 #include "tracker_private.h"
 
@@ -116,7 +118,9 @@ install_system_icon(const char* name, float side)
 void
 install_footer_button(BButton* button)
 {
-	BFont font = install_font(13, false);
+	bool accent = dynamic_cast<BAppearanceKit::BAccentButton*>(button)
+		!= NULL;
+	BFont font = install_font(13, accent);
 	button->SetFont(&font);
 	button->SetExplicitMinSize(BSize(B_SIZE_UNSET, install_px(32)));
 	button->SetExplicitMaxSize(BSize(B_SIZE_UNSET, install_px(32)));

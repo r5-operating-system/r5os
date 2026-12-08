@@ -105,12 +105,8 @@ EraseAlert::EraseAlert(BWindow* parent, const char* title, const char* text,
 	fErase = new BAccentButton("erase", eraseLabel, new BMessage(kMsgErase));
 	fErase->SetDestructive(fConsent != NULL);
 	fErase->SetEnabled(fConsent == NULL);
-	BFont buttonFont = install_font(13, false);
-	cancel->SetFont(&buttonFont);
-	cancel->SetExplicitMinSize(BSize(B_SIZE_UNSET, install_px(32)));
-	cancel->SetExplicitMaxSize(BSize(B_SIZE_UNSET, install_px(32)));
-	fErase->SetExplicitMinSize(BSize(B_SIZE_UNSET, install_px(32)));
-	fErase->SetExplicitMaxSize(BSize(B_SIZE_UNSET, install_px(32)));
+	install_footer_button(cancel);
+	install_footer_button(fErase);
 
 	BLayoutBuilder::Group<>(this, B_HORIZONTAL, install_px(16))
 		.SetInsets(install_px(22), install_px(20), install_px(22),
