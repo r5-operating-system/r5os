@@ -1393,6 +1393,16 @@ add_safe_mode_menu()
 	item->SetHelpText("Disables IDE DMA, increasing IDE compatibility "
 		"at the expense of performance.");
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	safeMenu->AddItem(item = new(nothrow) MenuItem("Disable IOMMU"));
+	item->SetData(B_SAFEMODE_DISABLE_IOMMU);
+	item->SetType(MENU_ITEM_MARKABLE);
+	item->SetHelpText("Leaves the IOMMU off, overriding the iommu line in "
+		"the kernel settings file.");
+// SPDX-SnippetEnd
+
 #if B_HAIKU_PHYSICAL_BITS > 32
 	// check whether we have memory beyond 4 GB
 	bool hasMemoryBeyond4GB = false;

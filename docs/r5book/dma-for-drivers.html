@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<!--
+  SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+  SPDX-License-Identifier: MIT
+-->
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>DMA for drivers &mdash; R5Book</title>
+	<link rel="preconnect" href="https://fonts.googleapis.com" />
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+	<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet" />
+	<link rel="stylesheet" href="r5book.css" />
+</head>
+<body data-page="dma-for-drivers">
+
+<div class="book">
+	<aside class="toc"></aside>
+
+	<main class="page">
+		<div class="breadcrumb"><a href="index.html">R5Book</a> &rsaquo; <a href="index.html#drivers">Drivers</a> &rsaquo; DMA for drivers</div>
+
+		<section class="page-hero">
+			<span class="kit-label">Drivers &middot; &lt;DMA.h&gt; &middot; generic/dma/v1</span>
+			<h1>DMA for drivers</h1>
+			<p>A device that reads or writes memory needs an address for it. Without an IOMMU that is the
+			physical address from <code class="inline">get_memory_map()</code>. With an IOMMU it is the
+			address the IOMMU lets that device use. The DMA module gives a driver that address, the same way on
+			every architecture and for every IOMMU.</p>
+		</section>
+
+		<nav class="on-this-page" aria-label="On this page">
+			<h3>What is in this page</h3>
+			<ul>
+				<li><a href="#overview">Overview</a> &mdash; What the module is for, and how it matches calls you know.</li>
+				<li><a href="#devices">Devices</a> &mdash; get_pci_device(), get_node_device(), put_device(), get_device_info().</li>
+				<li><a href="#mapping">Mapping</a> &mdash; map_buffer(), unmap_buffer(), map_physical(), unmap_physical().</li>
+				<li><a href="#types">Types and constants</a> &mdash; dma_segment, dma_device_info, the modes and the flags.</li>
+				<li><a href="#example">Example</a> &mdash; A read into a locked buffer, with every error checked.</li>
+				<li><a href="#dmaresource">DMAResource and bus_dma</a> &mdash; Drivers that need no change.</li>
+				<li><a href="#iommu">Turning the IOMMU on</a> &mdash; The kernel setting, the boot menu and Safe mode.</li>
+				<li><a href="#limits">Limits</a> &mdash; What the module does not do.</li>
+			</ul>
+		</nav>
+
+		<table class="facts">
+			<tr><th>Declared in</th><td>&lt;DMA.h&gt; (headers/os/drivers, MIT)</td></tr>
+			<tr><th>Module</th><td>B_DMA_MODULE_NAME, "generic/dma/v1", fetched with get_module()</td></tr>
+			<tr><th>Source</th><td>distro/kernel/src/add-ons/kernel/generic/dma</td></tr>
+			<tr><th>Contract</th><td>docs/KERNEL.md, "DMA mapping and the IOMMU"</td></tr>
+			<tr><th>First user</th><td>DMAResource (disk drivers) and the FreeBSD compat bus_dma (network and Wi-Fi drivers)</td></tr>
+		</table>
+
+		<section class="entry" id="overview">
+			<div class="entry-header"><h2 class="plain">Overview</h2></div>
+			<p>The module is built like the other Haiku kernel modules: a <code class="inline">module_info</code>
+			followed by function pointers, <code class="inline">status_t</code> results, and a
+			<code class="inline">get_</code>/<code class="inline">put_</code> pair for the device. The calls mirror
+			the ones a driver already uses. <code class="inline">map_buffer()</code> is
+			<code class="inline">get_memory_map_etc()</code> with the device added, and a
+			<code class="inline">dma_segment</code> has the fields of a <code class="inline">physical_entry</code>.
+			The flags are those of <code class="inline">lock_memory()</code>.
+			<code class="inline">get_memory_map()</code> itself does not change.</p>
+			<p>Today every address the module hands out is the physical address: either the device has no
+			IOMMU in front of it, or the IOMMU passes its addresses through. A driver that uses the module now
+			keeps working when translation comes, without a change. Calls are only ever added at the end of
+			<code class="inline">dma_module_info</code>.</p>
+		</section>
+
+		<section class="entry" id="devices">
+			<div class="entry-header"><h2>Devices</h2><span class="kind">function</span></div>
+			<div class="member"><div class="sig">status_t (*get_pci_device)(uint32 domain, uint8 bus, uint8 device, uint8 function, dma_device* _device);</div>
+				<p>The DMA device of a PCI function. <code class="inline">B_BAD_VALUE</code> for a device number
+				above 31 or a function above 7, <code class="inline">B_NO_MEMORY</code> when no handle can be
+				made.</p></div>
+			<div class="member"><div class="sig">status_t (*get_node_device)(device_node* node, dma_device* _device);</div>
+				<p>The DMA device of a device manager node: the PCI function of that node or of its nearest
+				parent that is one (the <code class="inline">B_PCI_DEVICE_*</code> attributes, read
+				recursively), which is the function that does the DMA. <code class="inline">B_NAME_NOT_FOUND</code>
+				when no node up to the root is a PCI function, <code class="inline">B_NOT_SUPPORTED</code> when the
+				device manager is not there.</p></div>
+			<div class="member"><div class="sig">void (*put_device)(dma_device device);</div>
+				<p>Gives the device back. Every address it handed out must be given back first.</p></div>
+			<div class="member"><div class="sig">status_t (*get_device_info)(dma_device device, dma_device_info* info);</div>
+				<p>Fills <code class="inline">info</code>. Set <code class="inline">info-&gt;size</code> to
+				<code class="inline">sizeof(dma_device_info)</code> first: a driver built against an older, smaller
+				struct gets the fields it knows. <code class="inline">B_BAD_VALUE</code> when the size is smaller
+				than the first version.</p></div>
+		</section>
+
+		<section class="entry" id="mapping">
+			<div class="entry-header"><h2>Mapping</h2><span class="kind">function</span></div>
+			<div class="member"><div class="sig">status_t (*map_buffer)(dma_device device, team_id team, const void* address, size_t numBytes, uint32 flags, dma_segment* table, uint32* _numEntries);</div>
+				<p>Like <code class="inline">get_memory_map_etc()</code>, for a device. The memory must be
+				locked with <code class="inline">lock_memory_etc()</code> and the same flags. On entry
+				<code class="inline">*_numEntries</code> is the size of <code class="inline">table</code>, on return
+				the number used. <code class="inline">B_BUFFER_OVERFLOW</code> when the table is too small;
+				<code class="inline">B_BAD_VALUE</code> for a NULL argument, a length of 0 or an unknown flag;
+				<code class="inline">B_NOT_SUPPORTED</code> for a device the IOMMU translates. On any error nothing
+				stays mapped.</p></div>
+			<div class="member"><div class="sig">status_t (*unmap_buffer)(dma_device device, const dma_segment* table, uint32 numEntries);</div>
+				<p>Gives the addresses of <code class="inline">map_buffer()</code> back, after the device is done
+				with them.</p></div>
+			<div class="member"><div class="sig">status_t (*map_physical)(dma_device device, phys_addr_t physicalAddress, size_t size, uint32 flags, generic_addr_t* _deviceAddress);</div>
+				<p>For memory whose physical address you already have: a contiguous area, a page run, a bounce
+				buffer. The same errors as <code class="inline">map_buffer()</code>, without the overflow.</p></div>
+			<div class="member"><div class="sig">status_t (*unmap_physical)(dma_device device, generic_addr_t deviceAddress, size_t size);</div>
+				<p>Gives that address back.</p></div>
+		</section>
+
+		<section class="entry" id="types">
+			<div class="entry-header"><h2>Types and constants</h2><span class="kind">struct</span></div>
+			<table class="spec">
+				<tr><th>Name</th><th>What it is</th></tr>
+				<tr><td><code>dma_device</code></td><td>A handle from <code>get_pci_device()</code> or <code>get_node_device()</code>.</td></tr>
+				<tr><td><code>dma_segment</code></td><td><code>generic_addr_t address</code> (the address to give the device) and <code>generic_size_t size</code>, like <code>physical_entry</code>.</td></tr>
+				<tr><td><code>dma_device_info</code></td><td><code>size</code>, <code>mode</code>, the PCI <code>domain</code>, <code>bus</code>, <code>device</code> and <code>function</code>, and <code>iommu</code>, the name of the IOMMU module or an empty string.</td></tr>
+				<tr><td><code>B_DMA_NO_IOMMU</code></td><td>No IOMMU in front of the device: device address = physical address.</td></tr>
+				<tr><td><code>B_DMA_PASS_THROUGH</code></td><td>The IOMMU is on and passes this device's addresses through: device address = physical address.</td></tr>
+				<tr><td><code>B_DMA_TRANSLATED</code></td><td>The IOMMU translates this device's addresses.</td></tr>
+				<tr><td><code>B_READ_DEVICE</code></td><td>Flag: the device writes the memory (you read from the device). Without it the device only reads. <code>B_DMA_IO</code> may be passed along and changes nothing.</td></tr>
+			</table>
+		</section>
+
+		<section class="entry" id="example">
+			<div class="entry-header"><h2 class="plain">Example</h2></div>
+<pre class="code">#include &lt;DMA.h&gt;
+
+static dma_module_info* sDMA;
+
+status_t
+read_from_device(device_node* node, void* buffer, size_t length)
+{
+	dma_device device;
+	status_t status = sDMA-&gt;get_node_device(node, &amp;device);
+	if (status != B_OK)
+		return status;
+
+	status = lock_memory(buffer, length, B_DMA_IO | B_READ_DEVICE);
+	if (status == B_OK) {
+		dma_segment table[16];
+		uint32 count = 16;
+		status = sDMA-&gt;map_buffer(device, B_CURRENT_TEAM, buffer, length,
+			B_READ_DEVICE, table, &amp;count);
+		if (status == B_OK) {
+			// give table[i].address and table[i].size to the device,
+			// wait until it is done
+			sDMA-&gt;unmap_buffer(device, table, count);
+		}
+		unlock_memory(buffer, length, B_DMA_IO | B_READ_DEVICE);
+	}
+
+	sDMA-&gt;put_device(device);
+	return status;
+}
+
+// in init_driver():  get_module(B_DMA_MODULE_NAME, (module_info**)&amp;sDMA)
+// in uninit_driver(): put_module(B_DMA_MODULE_NAME)</pre>
+			<p>A driver loaded before the boot volume, a disk driver for example, can get the module too:
+			it is a boot module.</p>
+		</section>
+
+		<section class="entry" id="dmaresource">
+			<div class="entry-header"><h2 class="plain">DMAResource and bus_dma</h2></div>
+			<p>A disk driver that uses <code class="inline">DMAResource</code> does not call the module
+			itself. <code class="inline">DMAResource::Init(node, ...)</code> looks the device up, and the
+			resource maps every transfer and gives it back. A driver that only had restrictions passes its node
+			too: <code class="inline">Init(node, restrictions, blockSize, bufferCount, bounceBufferCount)</code>.</p>
+			<p>Network and Wi-Fi drivers from FreeBSD use <code class="inline">bus_dma</code>. The compat
+			layer maps their segments in <code class="inline">bus_dmamap_load()</code> and gives them back in
+			<code class="inline">bus_dmamap_unload()</code>, so these drivers need no change.
+			<code class="inline">bus_get_dma_tag()</code> returns the same tag on every call; the device owns
+			it, as in FreeBSD.</p>
+			<div class="see-also">
+				<strong>See also</strong>
+				<a href="debug-flags.html#kernel">Debug flags: kernel</a>
+				<a href="haiku-additions.html">Additions to Haiku kits</a>
+			</div>
+		</section>
+
+		<section class="entry" id="iommu">
+			<div class="entry-header"><h2 class="plain">Turning the IOMMU on</h2></div>
+			<p>The IOMMU is off unless the kernel settings file
+			(<code class="inline">/boot/system/settings/kernel/drivers/kernel</code>) has the line
+			<code class="inline">iommu true</code>. Safe mode, and <em>Disable IOMMU</em> in the boot menu's
+			safe-mode options, always keep it off. The syslog says what happened, in a line that starts with
+			<code class="inline">dma: IOMMU</code>. The AMD IOMMU writes every fault it sees as an
+			<code class="inline">amd_vi:</code> line, with the device and the address.</p>
+		</section>
+
+		<section class="entry" id="limits">
+			<div class="entry-header"><h2 class="plain">Limits</h2></div>
+			<ul>
+				<li>Only pass-through. A device the IOMMU would translate gets <code class="inline">B_NOT_SUPPORTED</code>, never a wrong address.</li>
+				<li>AMD IOMMU only, on AMD64. Intel, ARM64 and RISC-V have no IOMMU module yet; their devices are <code class="inline">B_DMA_NO_IOMMU</code>.</li>
+				<li>PCI segment 0 only. No interrupt remapping.</li>
+				<li>Experimental: the IOMMU is off by default.</li>
+			</ul>
+			<div class="see-also">
+				<strong>See also</strong>
+				<a href="debug-flags.html#efi">Debug flags: efi and safe mode</a>
+			</div>
+		</section>
+	</main>
+</div>
+<script src="r5book.js"></script>
+</body>
+</html>
