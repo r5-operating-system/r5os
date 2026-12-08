@@ -178,13 +178,23 @@ private:
 };
 
 
-// The backdrop of the full-screen installer: the R5 wallpaper over the
-// whole main screen, filled as the Wallpaper page's Fill does (the picture
-// scaled to cover the screen, its middle shown). Without the picture, the
-// desktop colour. It stays behind the panel and never takes the focus.
+// The backdrop of the full-screen installer: the R5 wallpaper on every
+// screen, filled as the Wallpaper page's Fill does (the picture scaled to
+// cover the screen, its middle shown). Without the picture, the desktop
+// colour. It is a desktop window, as Tracker's desktop is
+// (kDesktopWindowFeel): app_server keeps it behind every other window,
+// also after a click on it, and it never takes the focus. Like Tracker's
+// desktop it covers every screen from the top left of the desktop, where
+// app_server keeps a desktop window.
 class InstallBackdrop : public BWindow {
 public:
 								InstallBackdrop();
+
+	virtual	void				ScreenChanged(BRect frame,
+									color_space space);
+
+private:
+			void				_Layout();
 };
 
 
