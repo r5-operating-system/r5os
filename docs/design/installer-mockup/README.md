@@ -45,7 +45,7 @@ The recovery partition's screens (owner, 8 Dec 2026; `docs/design/INSTALLER.md`,
 | `r0` | Advanced options of the boot menu, with "R5 Operating System, recovery…" |
 | `r1` | Sign in as an administrator (Terminal and DriveSetup gray) |
 | `r1a` | The same, when the boot counter started recovery by itself |
-| `r2` | What do you want to do? (earlier state, install again, copy files) |
+| `r2` | What do you want to do? (Roll back updates, Restore R5 Operating System, Copy files) |
 | `r3` | Choose an earlier state |
 | `r4` | Install R5 again: the version recovery holds, or the newest one |
 | `r5` | Copy your files to a USB disk |

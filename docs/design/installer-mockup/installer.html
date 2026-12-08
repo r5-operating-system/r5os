@@ -456,13 +456,13 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
       <div class="wcards3">
         <div class="card wopt sel"><span class="radio"></span>
           <img src="haiku-icons/clock.svg" alt="" width="80" height="80">
-          <b>Go back to an earlier state</b><span class="s">Undo the last updates. Your files stay.</span></div>
+          <b>Roll back updates</b><span class="s">Undo the last system updates</span></div>
         <div class="card wopt"><span class="radio"></span>
           <img src="haiku-icons/software-updater.svg" alt="" width="80" height="80">
-          <b>Install R5 again</b><span class="s">Puts back the last version that worked. Your files and settings stay.</span></div>
+          <b>Restore<br>R5 Operating System</b><span class="s">Go back to the last version of R5 that worked</span></div>
         <div class="card wopt"><span class="radio"></span>
           <img src="haiku-icons/home.svg" alt="" width="80" height="80">
-          <b>Copy your files</b><span class="s">To a USB drive, before you change anything.</span></div>
+          <b>Copy files</b><span class="s">Back up your files to an external drive</span></div>
       </div>
       <div class="small" style="margin-top:auto">Signed in as Nick, administrator.</div>
     </div>
@@ -576,7 +576,7 @@ const S={
  r0:{bootr:1,n:"<b>Recovery in the boot menu (owner, 8 Dec 2026).</b> \"R5 Operating System, recovery…\" under Advanced options, next to previous state… and Safe mode. The main menu does not change. The loader also starts recovery by itself after two starts that did not finish (the boot counter)."},
  r1:{b:"r1",rec:1,lock:1,h:"Sign in as an administrator",p:"Recovery mode",st:-1,f:["","","Sign in"],n:"<b>Sign in first (owner, 8 Dec 2026: as macOS).</b> Nothing works before an administrator signs in, except Restart. The list holds the administrators of the R5 on this disk. Terminal and DriveSetup in the pill are gray until then: they run as root. Without disk encryption this is a lock on the door, not a safe: a USB stick can still read the disk."},
  r1a:{b:"r1",rec:1,lock:1,auto:1,h:"Sign in as an administrator",p:"Recovery mode",st:-1,f:["","","Sign in"],n:"<b>Started by itself.</b> When the boot counter sends the computer to recovery, one line says why, and that nothing has been changed."},
- r2:{b:"r2",rec:1,h:"What do you want to do?",p:"Recovery mode",st:-1,f:["","","Next"],n:"<b>Recovery home (owner, 8 Dec 2026: restore and files).</b> The welcome screen's cards, three in a row, real Haiku icons: Clock, SoftwareUpdater, the home folder. Terminal and DriveSetup are now in the pill."},
+ r2:{b:"r2",rec:1,h:"What do you want to do?",p:"Recovery mode",st:-1,f:["","","Next"],n:"<b>Recovery home (owner, 8 Dec 2026: restore and files; card texts by the owner).</b> The welcome screen's cards, three in a row, real Haiku icons: Clock, SoftwareUpdater, the home folder. Terminal and DriveSetup are now in the pill."},
  r3:{b:"r3",rec:1,h:"Choose an earlier state",p:"Recovery mode",st:-1,f:["Back","","Start this state"],n:"<b>Earlier state.</b> One card per package state (Haiku's state folders), named by date and the update it came before. The same as \"previous state…\" in the boot menu, in words people use."},
  r4:{b:"r4",rec:1,h:"Install R5 again",p:"Recovery mode",st:-1,f:["Back","","Install again"],n:"<b>Install again (owner, 8 Dec 2026: show the choice).</b> The version recovery holds is chosen: it started on this computer and needs no internet. With internet and a newer version on the package server, a second card offers the newest one; without, only the first card shows. Recovery holds the last build that started without problems. Only the update service replaces it, after a confirmed start; R5 itself mounts recovery read-only or not at all."},
  r5:{b:"rfiles",rec:1,h:"Copy your files",p:"Recovery mode",st:-1,f:["Back","","Copy"],n:"<b>Copy files.</b> Only to a USB disk. Per account, with its size. Nothing on the computer changes."},
