@@ -42,7 +42,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   - Stubs until the X1 updater lands: Roll back, Restore, the newest build and "started by itself". They say "This version of recovery cannot do this yet. Nothing has been changed."
   - Recovery holds the build it was installed with. Keeping it current is the X1 update service's job.
   - A disk now needs 14 GiB more than before. A smaller disk is gray in the installer.
-  - Not built, not booted, not tested in QEMU.
+- **Tested (lead, build w25, QEMU UEFI, 40 GB disk, with #5079 and #5080):** "Erase disk and install" made the three partitions and restarted by itself to Sign in; the recovery volume is not mounted on the desktop. The boot menu's Advanced options show "R5 Operating System, recovery" as a choice; it starts the Recovery app (serial: "R5 recovery: boot volume mounted read-only, writes stay in memory"). An administrator signs in there and gets the three choices. "Forgot your password? Erase everything and install R5 again" with the check box finished in under 20 seconds; its Restart button restarted, and R5 came up as on the first day ("R5 user", choose a password).
+  - Found, for a follow-up: Restart in the top-right power menu does nothing while the Recovery app runs (the window's own Restart works); the three choice cards differ in size; the finished screen repeats its heading as the first line; the Recovery window starts inactive (gray tab) until it is clicked.
+  - Not tested: Roll back, Restore and Copy files (stubs), a real computer.
 
 ## 2026-12-08 - Installer: the wallpaper behind the welcome screen stays at the back
 
