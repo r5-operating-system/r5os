@@ -4,7 +4,7 @@ When you start R5 from a USB stick, it now opens with a welcome screen. Choose T
 
 The installer is new as well. It can use a whole disk or the free space on one, and it sets up your own account while it copies. Changed your mind before the copying starts? Click the R5 button at the top right and choose Try R5 without installing.
 
-On newer computers, R5 puts itself first in the start menu once it's installed, so the restart takes you straight to your new system, even with the USB stick still plugged in. It also starts in a sharp screen resolution right away.
+On newer computers, R5 puts itself first in the list of systems your computer can start, so the restart takes you straight to your new system, even with the USB stick still plugged in. R5 also starts in a sharp screen resolution right away.
 
 Is Windows on the computer too? Press Space or Esc while R5 starts, and pick Windows from the menu.
 
