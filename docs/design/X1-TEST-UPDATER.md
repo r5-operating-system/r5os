@@ -1,0 +1,187 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+# X1 Carbon: test builds without USB sticks
+
+Plan only, 8 Dec 2026. Nothing here is built, and nothing here was tested on the X1 Carbon: the laptop arrives on Friday 11 Dec 2026. Every fact carries a file of `origin/main` at `c1e3aef83b`. "Not found" means a search of that tree found nothing. The owner's choices of 8 Dec 2026 are at the end ("Owner's answers") and are worked into every section.
+
+## Goal
+
+A new test build reaches the Lenovo X1 Carbon Gen 8, the X1 restarts into it, and its logs come back into `generated/boot-x1-<n>/` on the development machine (Windows with WSL, where the R5 build runs). No USB stick in the normal cycle.
+
+The owner wants this to grow into **the R5 updater** (8 Dec 2026). So the X1 does not get a test tool. It gets the first version of the **R5 update service**, set to a test channel that our development machine serves:
+
+| | Test (X1) | Product (later, `docs/design/INSTALL-UPDATE.md`) |
+|---|---|---|
+| Who fetches | The update service on the X1, over HTTPS | The same service |
+| From where | A test channel on our development machine | R5's package repository on GitHub Pages |
+| What | One signed list of R5's own packages for one build | The same kind of list, per release |
+| When | Every 30 seconds while the test channel is on | Once a day, in the background (on by default) |
+| Install | At once, then restart | After a click on "Install and restart" |
+| Back to the previous state | By itself, with the boot counter | The same, plus "Go back to before <date>…" |
+| Logs | Sent to our machine after each start | Nothing is sent |
+
+Only the channel address, the timing and the log upload differ. Everything else is written once and used by both.
+
+## Decided before (6 Nov 2026)
+
+- The X1's internal disk may be entirely R5: a fixed R5 install.
+- Only the changed packages travel, never a whole image.
+- Haiku's older package states are the rollback.
+- PXE is out: Haiku's PXE loader is BIOS-only, and the X1 boots UEFI.
+
+Replaced on 8 Dec 2026: the push over SSH. The X1 now fetches the build itself (see "Owner's answers").
+
+## What exists and what is missing
+
+| Piece | Exists in R5 today | Missing |
+|---|---|---|
+| Installer that erases a whole disk (GPT, EFI, BFS) and writes `EFI/BOOT/BOOTX64.EFI` | `WorkerThread::_PrepareWholeDisk()`, `_WriteFallbackLoader()` (`distro/rest/src/apps/installer/WorkerThread.cpp:1577`); QEMU-tested, not on hardware | A first run on real hardware (the X1 on Friday) |
+| Wi-Fi driver for the AX201 | `iaxwifi200` (OpenBSD `iwx`) lists `0x02f0`, `0xa0f0`, `0x34f0`, `0x06f0`, `0x43f0`, `0x3df0`, `0x4df0` (`haiku/src/add-ons/kernel/drivers/network/wlan/iaxwifi200/dev/pci/if_iwx.c:11052`); in the regular image (`haiku/build/jam/images/definitions/regular:323`); firmware from `intel_wifi_firmwares` (`haiku/build/jam/repositories/HaikuPorts/x86_64:38`) | Never run on R5 hardware. Which PCI ID the X1 has is known only after `listdev` |
+| USB ethernet as a spare | `asix88xxx` (AX88179 through FreeBSD `axge`, `.../ether/asix88xxx/dev/usb/net/if_axge.c:75`), `usb_ecm` (RTL8153 in its CDC-ECM configuration, `.../ether/usb_ecm/ECMDevice.cpp:391`), `usb_ncm`, `usb_rndis` | Not tested on R5 hardware; not the chosen path (Wi-Fi is) |
+| HTTPS download | Haiku's package kit fetches with `BUrlRequest` and OpenSSL (`haiku/src/kits/package/FetchFileJob.cpp:105`); OpenSSL 3.5.9 in the image (`docs/changelog/2026-W49.md:661`) | — |
+| Signature check of the package list | OpenSSL 3 (Ed25519) in the image | No R5 or Haiku call found that checks a signed file. New, in an R5 library (MIT), after a search of `docs/LIBR5.md` and the kits |
+| Package transaction with old states | package_daemon moves the replaced packages into `administrative/state_<date>` (`haiku/src/servers/package/CommitTransactionHandler.cpp:453`); a package with the same file name is accepted when the same transaction deactivates the old one (`:372-384`); client API `BActivationTransaction` (`haiku/headers/private/package/ActivationTransaction.h:48`) and `BDaemonClient` | The update service that commits it. `pkgman` goes through the solver and does not install "same version, new build" |
+| A root service that acts on behalf of a sender | `r5_admin_send()` and the admin port, where the kernel names the sender (`docs/LIBR5.md`, "Admin requests"; `distro/admin`) | The update service itself (a launch_daemon service, uid 0) |
+| Boot into an older state | "R5 Operating System, previous state…" under Advanced options (`distro/kernel/src/system/boot/loader/menu.cpp:948`, `:1733`); the loader reads `state_*` folders (`haiku/src/system/boot/loader/package_support.cpp:246`) | Choosing a state without a person: no boot counter found in the loader or the kernel |
+| Kernel update | The kernel and boot modules are inside `haiku.hpkg`, so they follow the package states | — |
+| EFI loader update | The installer copies `/boot/system/haiku_loader.efi` to the EFI partition; firmware boot entries through `r5_efi_add_boot_entry()` (root only, CHANGELOG 8 Dec 2026, M1) | Nothing copies the loader again after a package update |
+| Logs of a failed start | `/var/log/syslog` on disk; Haiku's "previous session" syslog after a warm restart (`distro/kernel/src/system/kernel/debug/debug.cpp:1434`, `/var/log/previous_syslog`); loader menu "Display syslog from previous session" (`menu.cpp:1577`) | Nothing for a cold restart after a hard hang before syslog_daemon writes. No serial port on the X1 |
+| Log list | `WANTED` in `scripts/read-stick-logs.py:31` | X1 entries (`intel_extreme` and Wi-Fi settings); one shared list for the stick reader and the update service |
+| Build output under the lock | `scripts/build-locked.sh`, `scripts/build-lock.sh` | Copying the packages out of the shared tree while the lock is held |
+
+## 1. Network path
+
+**Chosen: Wi-Fi (AX201), no adapter to buy.** R5 has the driver on paper (table above); it has never run on R5 hardware. Friday's first check on the live stick is whether it joins.
+
+What follows from that choice:
+
+- A Wi-Fi change can cut off the delivery path. That is what the rescue volume is for (below).
+- The Wi-Fi password is stored in R5's key store, which is still plain text (`docs/VPN-KIT.md`). That is the same as any Wi-Fi password today.
+- If the AX201 does not join on Friday, the plan needs a cable. The adapter to buy then: a USB-C gigabit adapter with an **ASIX AX88179 / AX88179A** (USB ID `0b95:1790`, native driver). Second best: **RTL8153** (`0bda:8153`), only when the seller states CDC-ECM. Avoid RTL8156: no driver found.
+
+**When the network driver itself is under test:** a **rescue volume** on the internal disk (owner, 8 Dec 2026). A second BFS partition of 20 GB holds a known-good R5 build that the test channel never changes. When the main volume has no network, start the rescue volume from the loader's volume menu. Its update service fetches the next build from the test channel and writes it to the main volume as a mounted disk ("offline": copy the packages, write `activated-packages` and the old state folder the way package_daemon would, with no package_daemon running on that volume). The rescue volume itself is updated only on purpose, by hand. A broken loader is the one case left for the USB stick.
+
+## 2. Transport and trust
+
+**Chosen: the X1 fetches over HTTPS; nothing on the X1 listens** (owner, 8 Dec 2026).
+
+- **Channel address.** One settings file on the X1, `/boot/system/settings/r5-update/channel`, holds the channel URL, the pinned certificate of our server and the public key that signs the list. No file: the service uses the product channel (later), and today does nothing. The Software update page will show the channel; only an administrator changes it.
+- **How the X1 finds our machine.** The channel URL names our machine. A `.local` name of the Windows machine or its address both work, because the X1 resolves names, not WSL. The server runs on Windows (below), so WSL's NAT network does not matter.
+- **Trust.** Two separate checks, so neither alone is enough:
+  1. TLS to our server with a pinned self-signed certificate (no public CA for a LAN machine).
+  2. The package list is signed with an Ed25519 key that stays on our machine (`%USERPROFILE%\.r5-x1\`, never in git). The X1 has only the public key. Every package is checked against its sha256 in the signed list before it is used.
+  The product uses the same two checks: HTTPS to GitHub Pages, and R5's release key, kept offline.
+- **No SSH needed.** The SSH service can stay off on the X1. See "Found on the way" for SSH on every image today.
+- **Accounts.** The update service runs as uid 0 under launch_daemon. Nobody logs in from outside. The Software update page and a "check now" command talk to it through `r5_admin_send()`; the kernel names the sender, and only an administrator's request changes anything (`docs/LIBR5.md`). The deploy account of the first round of questions is not needed any more.
+
+## 3. What travels and how it is applied
+
+**The list** (`channel.json` plus `channel.sig`): build number, a build id (unique per test build, because test builds share a version string), and for each R5 package its file name, size and sha256, plus whether the EFI loader changed. For the product the same list also names the What's new lines of the release (`docs/design/INSTALL-UPDATE.md`, "Shown per change"). The Haiku repository files (`repo`, `repo.info`) can be published next to it later; the service installs the exact set in the list and does not ask the solver, because every change in an update is installed together (`INSTALL-UPDATE.md`, "Choosing changes") and test builds keep the same version (`haiku-r1~beta6_r5_2026.1_dev-1`).
+
+**On the X1, every 30 seconds while the test channel is on:**
+
+1. Fetch the list. Same build id as the active one: nothing to do.
+2. Check the signature. Compare each sha256 with the active packages; download only the ones that differ into `/boot/system/packages/administrative/r5-update/` (root only), and check each hash.
+3. Commit one `BActivationTransaction`: activate the new files, deactivate the active packages with the same name. package_daemon moves the old ones into `state_<date>` (Haiku's own code). Any error: stop, log it, restart nothing.
+4. **Kernel and drivers** are inside `haiku.hpkg`, so they follow the transaction and the old state.
+5. **EFI loader**, only when it changed: copy `/boot/system/haiku_loader.efi` to the EFI partition, keep the old one as `EFI/BOOT/BOOTX64_prev.EFI`, and (once) add a firmware boot entry "R5 Operating System, previous loader" with `r5_efi_add_boot_entry()`. A broken loader is then one F12 press away from the old one. Package states cannot fix a broken loader, because the loader is what reads them.
+6. Arm the boot counter (below) and restart.
+
+**Boot counter** (chosen for the first round, owner, 8 Dec 2026). It serves the product's "Install and restart" too.
+
+- Before the restart, the service writes an EFI variable under R5's own vendor GUID: "trying state <new>, 1 try left, fall back to <old>".
+- The loader reads it at every start. Tries left: count one down (the loader can write EFI variables through the firmware; it cannot write BFS or FAT), start the new state. No tries left: start the old state by itself and note "fell back" in the variable.
+- After a good start the service clears the variable ("start confirmed"). A good start means: Sign in is on screen, and in the test channel also: the logs are sent.
+- A hard hang still needs a person: hold the power button and switch on again. The loader then falls back without a choice in the menu. The X1 cannot be switched off from a distance.
+- The by-hand path stays: "R5 Operating System, previous state…".
+
+This is loader code on the path that every start takes. It gets the same care as the GFX9 contracts: written down in a doc of its own, tested in QEMU with a forced failure (OVMF has EFI variables), then once on the X1.
+
+## 4. Collecting results
+
+**Chosen: the X1 sends its logs to our machine** (owner, 8 Dec 2026). Only in the test channel; the product sends nothing without the person's consent.
+
+- After a confirmed start, and also after a fall-back start, the service collects the files of `read-stick-logs.py`'s `WANTED` list (made into one shared list), the X1 entries (`intel_extreme` and the Wi-Fi driver settings), and the output of `listdev`, `ifconfig`, `uname -a` and `sysinfo`. It notes which state started and whether the loader fell back.
+- It sends one archive per start with an HTTPS `POST` to the channel server, signed with a key of the X1 itself (made on Friday; our server knows only its public key). The server refuses anything else and anything above a size limit.
+- Our side puts it in `generated/boot-x1-<n>/`, the same numbering as `boot-5625u-<n>`.
+
+**A hang before the network is up:**
+
+1. Hold the power button and switch on: the boot counter starts the old state, which sends the logs of the failed start too (the syslog on disk holds what syslog_daemon wrote before the hang). That only works when the old state has a network; otherwise the rescue volume.
+2. When the X1 still reacts to the keyboard (kernel debugger visible): restart warm from the debugger, so the loader can keep the lost part (`/var/log/previous_syslog`). A photo of the debugger screen goes into the folder.
+3. Before userland: start with on-screen debug output (Advanced options, debug options) and take a photo. With no serial port, that is the only way for the earliest crashes.
+
+Not found: a syslog that survives a cold restart. How often syslog_daemon writes to disk is to check before it is relied on.
+
+## 5. Our side: the channel server
+
+One program, Windows Python like the stick scripts, standard library only (`http.server`, `ssl`):
+
+```
+py scripts\x1-channel.py publish     # take the last build into a new channel version
+py scripts\x1-channel.py serve       # serve the channel, receive the logs
+py scripts\x1-channel.py pause       # the X1 keeps its build
+```
+
+- **publish:** in WSL, under the build lock (`scripts/build-lock.sh`), copies the built packages out of the shared tree into its own folder (`~/r5os/x1-channel/<build id>/`), then releases the lock. The shared tree's output is overwritten by the next build of any session; the stick is written under one held lock for the same reason. Then it writes and signs `channel.json`.
+- **serve:** HTTPS on one port of the Windows machine, answering only `GET /channel.json`, `GET /channel.sig`, `GET /packages/<file>` and the signed `POST /logs`. Windows asks once to allow it in the firewall (private network only). It prints each step the X1 reports: fetched, applied, restarting, started (new or fell back), logs saved in `generated/boot-x1-<n>/`.
+- The build stays the lead's own step (`scripts/build-locked.sh`). The channel server never jams.
+
+Reuse: `scripts/build-lock.sh`, the `WANTED` list and the numbering of `scripts/read-stick-logs.py`. New on our side: `scripts/x1-channel.py` only. New on the R5 side: the update service, the signature check in an R5 library, the boot counter in the loader. Those three are the R5 updater's core; the Software update page later only adds the screens.
+
+### Suggested order of the work (each one PR, QEMU first)
+
+1. The update service with the test channel: fetch, check, transaction, restart, log upload. `x1-channel.py`. QEMU against a channel on the host.
+2. The boot counter in the loader, with its own contract doc. QEMU with OVMF and a forced failed start.
+3. The EFI loader copy and the "previous loader" entry. QEMU with OVMF.
+4. The offline mode for the rescue volume. QEMU with two volumes.
+5. Friday's setup (below), then the first real round trip on the X1.
+
+Step 5 can start with steps 1 to 3 only; until step 4 lands, a network failure on the main volume means the stick.
+
+## 6. Friday, first-time setup
+
+**Before erasing Windows** (owner, 8 Dec 2026: BIOS first):
+
+1. Start Windows once. Update the BIOS and the Thunderbolt firmware with Lenovo's own updater.
+2. Write down the hardware IDs of the display adapter, the Wi-Fi card, audio and the NVMe disk from Device Manager. That is part of step I0 (`docs/GPU-ARCHITECTURE.md`, Intel).
+3. Nothing to back up on a new test laptop. The Windows licence is stored in the firmware, so a later Windows install activates by itself. A Linux reference trace (`docs/HARDWARE-BRINGUP.md`) is taken from a Linux live stick, so erasing Windows does not block it.
+
+**BIOS (F1 at the Lenovo logo):**
+
+- Security → Secure Boot → Off.
+- Boot order: leave it; use F12 for a one-time start from the stick.
+- Leave Kernel DMA Protection on at first. If a USB device is not seen at all, turn it off as a test and write down the result.
+
+**Install:**
+
+1. Write one stick from the current `main` with `scripts/write-stick.py` (the normal anyboot ISO).
+2. F12, start the stick, Try R5. Check that the internal NVMe disk shows in DriveSetup and that Wi-Fi joins the home network and gets an address. Write it down: those are already I0 results.
+3. Installer, "Choose a partition myself": a GPT disk with the EFI partition, the main BFS volume, and a 20 GB BFS rescue volume at the end. Install the same build on both BFS volumes. (Until step 4 of the work order exists, "Erase disk and install R5" on the whole disk is enough.)
+4. Start from the internal disk, sign in, set the administrator password, join Wi-Fi.
+
+**Turn on the test channel (main volume and rescue volume):**
+
+1. On our machine: `py scripts\x1-channel.py serve` makes the server certificate and the signing key the first time and prints the channel file.
+2. Put that channel file on the X1 (`/boot/system/settings/r5-update/channel`, root only). A small FAT USB drive is fine; it is not a boot stick.
+3. The service makes the X1's own log key and shows its fingerprint on screen; confirm it on our machine once.
+4. Check that nothing listens on the X1: from Windows, `Test-NetConnection <x1> -Port 22` fails, and Discovery shows SSH off.
+
+**First round trip:** publish the same build (the X1 must report "nothing to do"), then one real change: fetched, applied, restarted, logs in `generated/boot-x1-1/`. Then one forced failed start (a test build that stops before Sign in): the loader must fall back by itself, and the fall-back start must send the logs.
+
+## Found on the way
+
+- **Every R5 image starts the SSH server.** `network/services` from Haiku has `service ssh` on (`haiku/data/settings/network/services:9`, put in the image by `haiku/build/jam/images/definitions/minimum:429`), while the Discovery page's Defaults turn SSH off (`distro/settings/DiscoveryModule.cpp:1046`). Once the first-boot step has made host keys (`docs/changelog/2026-W49.md:682`), port 22 is open on every install and on the live stick, whose account has an empty password. Whether password login is accepted depends on the package's `sshd_config`, which was not read here. This is a product question apart from the X1 plan.
+- `read-stick-logs.py` names its folders `boot-5625u-<n>` in code (`:314`), so its log list should become a shared module before a second machine uses it.
+
+## Owner's answers (8 Dec 2026, question dialog)
+
+1. **Network:** Wi-Fi only (AX201). No adapter now. (Recommended was a USB-C AX88179 adapter.)
+2. **Account:** a separate deploy account instead of root. Superseded by answer 5: with the X1 fetching, nobody logs in from outside, and the update service does the root work.
+3. **Rescue:** a 20 GB rescue volume on the internal disk.
+4. **Fall back:** the boot counter in the first round, not by hand first.
+5. **Address and direction:** the owner asked for another way that fits a general R5 update service ("https or something"). Chosen after that: the X1 fetches the build over HTTPS from a test channel on our machine; nothing on the X1 listens.
+6. **Windows:** start it once to update the BIOS and the firmware and note the hardware IDs, then erase.
+7. **Root work:** an R5 update service with an admin port; the Software update page will use the same service.
+6b. **Signal:** the X1 checks every 30 seconds while the test channel is on.
+7b. **Logs:** the X1 sends them to our machine after each start (test channel only).

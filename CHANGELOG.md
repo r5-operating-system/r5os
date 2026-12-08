@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-08 - X1 Carbon: plan for test builds without USB sticks
+
+- **Problem:** every hardware test needs a USB stick (build, write, boot, read back). The Lenovo X1 Carbon Gen 8 arrives on 11 Dec 2026 as the second AMD64 test machine, for Intel graphics and Wi-Fi.
+- **What changed:** design only, `docs/design/X1-TEST-UPDATER.md`. The X1 gets the first version of the R5 update service, set to a test channel on the development machine: it fetches a signed package list over HTTPS every 30 seconds, applies the changed packages in one package_daemon transaction (old state kept), updates the EFI loader when it changed, restarts with a boot counter that falls back by itself, and sends its logs to `generated/boot-x1-<n>/`. Nothing listens on the X1. A 20 GB rescue volume covers network-driver work. The same service, set to R5's package repository, becomes the Software update of `docs/design/INSTALL-UPDATE.md`. Owner's answers of 8 Dec 2026 are in the document.
+- **Found:** every R5 image turns on the SSH service through Haiku's `network/services`, while the Discovery page's Defaults turn it off.
+- **Limits:** nothing built, nothing booted, no code. The AX201 driver (`iaxwifi200`) has never run on R5 hardware; the X1's PCI IDs are not known yet.
+
 
 ## 2026-12-08 - Installer: Try R5 stays on the stick, and only root reaches the firmware
 
