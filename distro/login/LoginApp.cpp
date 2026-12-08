@@ -29,6 +29,7 @@
 #include <ServerProtocol.h>
 #include <StringFormat.h>
 #include <TextView.h>
+#include <WindowEffects.h>
 #include "KeyStoreCrypto.h"
 #include "KeyStoreProtocol.h"
 // SPDX-SnippetEnd
@@ -2642,18 +2643,15 @@ team_app_path(team_id team, BString& path)
 }
 
 
-// True when every one of 64 pixels spread over the top left screen of a
-// 32-bit picture is black (stick 58: a black prompt background).
+// True when every one of 64 pixels spread over a 32-bit picture of the
+// main screen is black (stick 58: a black prompt background).
 static bool
 picture_looks_black(const BBitmap* picture)
 {
 	color_space space = picture->ColorSpace();
 	const uint8* bits = (const uint8*)picture->Bits();
-	BRect main = BScreen().Frame();
-	int32 width = min_c(picture->Bounds().IntegerWidth(),
-		main.IntegerWidth()) + 1;
-	int32 height = min_c(picture->Bounds().IntegerHeight(),
-		main.IntegerHeight()) + 1;
+	int32 width = picture->Bounds().IntegerWidth() + 1;
+	int32 height = picture->Bounds().IntegerHeight() + 1;
 	if (bits == NULL || width <= 0 || height <= 0
 		|| (space != B_RGB32 && space != B_RGBA32)) {
 		return false;
@@ -2668,6 +2666,108 @@ picture_looks_black(const BBitmap* picture)
 		}
 	}
 	return true;
+}
+
+
+// The picture behind the administrator prompt is small: at most this size,
+// stretched with filtering when it is drawn (#5033). A full-size picture of
+// a 4K screen is 33 MB and failed with "Out of memory".
+static const int32 kPictureMaxWidth = 1280;
+static const int32 kPictureMaxHeight = 1024;
+// With the GPU effects on the picture is also soft: at least one eighth of
+// the screen, as before.
+static const int32 kPictureSoftFactor = 8;
+// The screen is read this many rows at a time into one reused bitmap.
+static const int32 kStripRows = 64;
+// How dark the picture is made (0 keeps it, 255 is black).
+static const uint32 kPictureDim = 120;
+
+
+// Reads the shown main screen in strips with BScreen::ReadBitmap()
+// (AS_READ_BITMAP copies the asked rectangle to the bitmap's top left) and
+// shrinks and dims each strip at once, so no bitmap of the whole screen is
+// made. Every factor by factor block becomes the average of its pixels; the
+// blocks at the right and bottom edge may be smaller.
+static status_t
+read_screen_picture(BBitmap** _picture)
+{
+	*_picture = NULL;
+	BScreen screen;
+	BRect frame = screen.Frame();
+	int32 width = frame.IntegerWidth() + 1;
+	int32 height = frame.IntegerHeight() + 1;
+	if (!screen.IsValid() || width <= 0 || height <= 0)
+		return B_ERROR;
+
+	int32 factor = max_c((width + kPictureMaxWidth - 1) / kPictureMaxWidth,
+		(height + kPictureMaxHeight - 1) / kPictureMaxHeight);
+	if (BAppearanceKit::window_effects_active())
+		factor = max_c(factor, kPictureSoftFactor);
+	factor = max_c(factor, 1);
+	int32 smallWidth = (width + factor - 1) / factor;
+	int32 smallHeight = (height + factor - 1) / factor;
+
+	BBitmap strip(BRect(0, 0, width - 1, kStripRows - 1), B_RGB32);
+	status_t status = strip.InitCheck();
+	if (status != B_OK)
+		return status;
+	BBitmap* picture = new(std::nothrow) BBitmap(
+		BRect(0, 0, smallWidth - 1, smallHeight - 1), B_RGB32);
+	uint32* sums = new(std::nothrow) uint32[smallWidth * 3];
+	if (picture == NULL || picture->InitCheck() != B_OK || sums == NULL) {
+		delete picture;
+		delete[] sums;
+		return B_NO_MEMORY;
+	}
+	memset(sums, 0, smallWidth * 3 * sizeof(uint32));
+
+	// Four bytes a pixel, the three colour bytes treated alike, so the
+	// byte order does not matter.
+	const uint32 keep = 255 - kPictureDim;
+	const uint8* in = (const uint8*)strip.Bits();
+	int32 inRow = strip.BytesPerRow();
+	uint8* out = (uint8*)picture->Bits();
+	int32 outRow = picture->BytesPerRow();
+	for (int32 top = 0; top < height && status == B_OK; top += kStripRows) {
+		int32 rows = min_c(kStripRows, height - top);
+		BRect part(frame.left, frame.top + top, frame.right,
+			frame.top + top + rows - 1);
+		status = screen.ReadBitmap(&strip, false, &part);
+		if (status != B_OK)
+			break;
+		for (int32 r = 0; r < rows; r++) {
+			int32 y = top + r;
+			const uint8* pixel = in + r * inRow;
+			for (int32 x = 0; x < width; x++, pixel += 4) {
+				uint32* sum = sums + (x / factor) * 3;
+				sum[0] += pixel[0];
+				sum[1] += pixel[1];
+				sum[2] += pixel[2];
+			}
+			if ((y + 1) % factor != 0 && y + 1 != height)
+				continue;
+			// The last row of a row of blocks: write it out.
+			int32 sy = y / factor;
+			int32 blockRows = y - sy * factor + 1;
+			uint8* target = out + sy * outRow;
+			for (int32 sx = 0; sx < smallWidth; sx++) {
+				int32 blockColumns = min_c(factor, width - sx * factor);
+				uint32 count = (uint32)(blockColumns * blockRows);
+				uint32* sum = sums + sx * 3;
+				for (int32 c = 0; c < 3; c++)
+					target[sx * 4 + c] = (uint8)(sum[c] / count * keep / 255);
+				target[sx * 4 + 3] = 255;
+			}
+			memset(sums, 0, smallWidth * 3 * sizeof(uint32));
+		}
+	}
+	delete[] sums;
+	if (status != B_OK) {
+		delete picture;
+		return status;
+	}
+	*_picture = picture;
+	return B_OK;
 }
 
 
@@ -2860,13 +2960,11 @@ LoginApp::_ShowNextElevation()
 		endpwent();
 	}
 
-	// The picture of the desktop, before Sign in's own screen is shown.
+	// The picture of the desktop, before Sign in's own screen is shown:
+	// small, dimmed, and soft with the GPU effects (read_screen_picture()).
 	BBitmap* picture = NULL;
-	BScreen screen;
-	status_t pictureStatus = screen.GetBitmap(&picture, false);
+	status_t pictureStatus = read_screen_picture(&picture);
 	if (pictureStatus != B_OK) {
-		delete picture;
-		picture = NULL;
 		syslog(LOG_NOTICE, "Login: administrator prompt: no picture of the "
 			"screen (%s)", strerror(pictureStatus));
 	} else if (picture_looks_black(picture)) {

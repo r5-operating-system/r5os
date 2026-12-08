@@ -119,7 +119,7 @@ Order: the code for this screen comes after #5000 is merged, the owner says go, 
 | R2.2, 19 | Before erasing | The backup tick, then an alert that names the disk; Cancel is the default button, **Erase and install** is red |
 | R2.3, 21 | Start after installing | A firmware boot entry "R5 Operating System" first in the boot order, the fallback `EFI/BOOT/BOOTX64.EFI`, and `BootNext` set to the installed R5 |
 | R2.4 | Carry over | Language, keyboard and Wi-Fi with its password, in version 1 |
-| 20 | Done | Restarts by itself after 10 seconds; taking out the stick restarts at once |
+| 20 | Done | Restarts by itself after 10 seconds, also with the stick still in; Restart now restarts at once (owner, 8 Dec 2026) |
 | 22 | Boot menu, R5 alone | Not shown; hold Space or Esc. With Windows on the disk it shows for 5 seconds (23 Nov) |
 | 23 | Between screens | A short slide (about 0.25 s) with the GPU and Animations on; instant without |
 | 24 | Choose a partition myself | A card per partition, **Change partitions…** opens DriveSetup, the cards are read again when it quits |
@@ -184,7 +184,7 @@ All screens draw with `BControlLook` and `ui_color()`, so the R5, Classic and da
 | 4 Overview | Begin | Every choice with Change; the backup tick; Install (accent) gray until ticked; Cancel the default button. Install opens the erase alert |
 | Installing | Progress bar under the menus | The same panel: the five steps (Prepare the disk, Copy, Create your account, Bring along your settings, Add R5 to the start list), the bar, time left, "keep the power cable in"; Stop asks first |
 | Failed | A `BAlert` with the error | What happened, whether files are safe, Try again, Save the log to the USB stick, Restart |
-| Done | Status text + Quit/Restart | "Take out the USB stick", a 10-second bar, restart at once when the stick is removed, Restart now |
+| Done | Status text + Quit/Restart | "R5 is installed", "Your computer restarts in 10 seconds." counting down each second, restart at 0, Restart now restarts at once; without a start-menu entry (or when `BootNext` failed) one more line: "If R5 doesn't start, choose the disk in your computer's start menu." Nothing waits for the stick to be taken out (owner, 8 Dec 2026) |
 | Tools menu | BootManager, boot sector, EFI loader | Gone from the window. The EFI loader is written by itself; BIOS still runs `makebootable` |
 | Pebble menu | — | Try R5, Terminal, DriveSetup |
 
@@ -211,7 +211,7 @@ Nothing goes into `libbe`.
 
 1. **Installer window, erase a disk.** The new screens (How, Disk, Account, Overview, Installing, Failed, Done) in a normal window first, the erase path, the fallback loader written by itself, the account on the target, the settings carried over, the log. Test: QEMU with an empty second disk; then a disk with an NTFS partition to see the warning names it.
 2. **Full screen and the pill.** The backdrop and the glass panel; Deskbar's installer mode (or the libr5ui class, after question 25); the language and power items. Test: QEMU with Lavapipe (glass) and in Safe mode (plain panel).
-3. **Firmware boot entry and BootNext.** `set_variable()` in the EFI module, the admin path, the two `r5_` calls, and the installer uses them. Test: QEMU with OVMF (the entry shows in the firmware's boot menu, BootNext starts the disk with the stick still in); then one boot On Selected Hardware. The calls came with #5019; the installer uses them since 8 Dec 2026: as the very last step of stage 5, after the fallback loader and after the finish script succeeded, `WorkerThread::_AddBootEntry()` adds the entry, sets `BootNext` and logs one line, so a failed install never touches the firmware's variables. Not fatal: on any error, `B_NOT_SUPPORTED` included (a BIOS start, Safe mode), the install still counts as done and the fallback loader starts R5. The result goes to the window in `MSG_INSTALL_FINISHED`: int32 `"boot entry"` (the status) and int32 `"boot entry number"` (the entry's number once it was added, also when `BootNext` failed after it; -1 when none), so Done can tell "R5 is first but BootNext failed" from "no entry". Done does not use it yet: the 10-second countdown and the start-menu sentence (section 7) wait for the lead's or owner's words, so Done still restarts when the stick is taken out, or on Restart now.
+3. **Firmware boot entry and BootNext.** `set_variable()` in the EFI module, the admin path, the two `r5_` calls, and the installer uses them. Test: QEMU with OVMF (the entry shows in the firmware's boot menu, BootNext starts the disk with the stick still in); then one boot On Selected Hardware. The calls came with #5019; the installer uses them since 8 Dec 2026: as the very last step of stage 5, after the fallback loader and after the finish script succeeded, `WorkerThread::_AddBootEntry()` adds the entry, sets `BootNext` and logs one line, so a failed install never touches the firmware's variables. Not fatal: on any error, `B_NOT_SUPPORTED` included (a BIOS start, Safe mode), the install still counts as done and the fallback loader starts R5. The result goes to the window in `MSG_INSTALL_FINISHED`: int32 `"boot entry"` (the status) and int32 `"boot entry number"` (the entry's number once it was added, also when `BootNext` failed after it; -1 when none), so Done can tell "R5 is first but BootNext failed" from "no entry". Since the owner's words of 8 Dec 2026 Done uses it: any result but `B_OK` adds the start-menu sentence under the 10-second countdown (answer 27).
 4. **Next to Windows** (round 2): the checks (BitLocker, Fast Startup and hibernation, enough room, disk healthy), ntfsresize after the owner's go, the share bar, 64 GB.
 5. **Boot menu** (round 2): starting Windows from the R5 loader (`LoadImage`/`StartImage`), the 5-second menu with Windows, Space/Esc with R5 alone.
 
@@ -228,7 +228,7 @@ Nothing goes into `libbe`.
 | Hibernated Windows or Fast Startup (round 2) | `libntfs` already detects a hibernated volume; the check screen explains Shift + Shut down |
 | ntfsresize licence (round 2) | GPL-2.0-or-later, as a separate program started by the installer; source, `LICENSES/GPL-2.0`, `THIRD_PARTY_NOTICES.md` and `docs/LICENSING.md` in the same PR; never pasted into MIT code. Owner's go first. The existing gap: R5's NTFS driver (also ntfs-3g, GPL-2.0-or-later) is not in the notices yet |
 | Password in the clear | The account password goes only in a `BMessage` to `sudo_server` and is hashed there; the Wi-Fi password is stored as today (plain text, `docs/VPN-KIT.md`) and the overview does not show it |
-| Restart while the stick is in | `BootNext` (step 3); until step 3 lands, Done waits for the stick to be taken out and then restarts (answer 27). Since 8 Dec 2026 the installer sets `BootNext`, so Restart now with the stick still in starts the new disk on a UEFI computer; the countdown is still to come |
+| Restart while the stick is in | `BootNext` (step 3). Since 8 Dec 2026 the installer sets `BootNext`, so a restart with the stick still in starts the new disk on a UEFI computer; Done counts down 10 seconds and restarts, without waiting for the stick (answer 27) |
 
 ## 8. Decided after the design (owner, 7 Dec 2026)
 
@@ -236,7 +236,7 @@ Nothing goes into `libbe`.
 |---|---|---|
 | 25 | Pill | The real Deskbar in the Compact layout with an installer mode: no application icons, no chevron, the three-item menu |
 | 26 | Language and power tray items | For now only in the installer. For the normal Deskbar: [#4987](https://github.com/r5-operating-system/r5os/issues/4987) (language), [#4988](https://github.com/r5-operating-system/r5os/issues/4988) (restart and shut down) |
-| 27 | Done before step 3 | Until `BootNext` exists, Done waits for the stick to be taken out ("Take out the USB stick"), then restarts at once. The 10-second countdown comes with step 3 |
+| 27 | Done | Changed 8 Dec 2026 (owner): the installed system starts also with the stick still in (`BootNext`, and the EFI loader that boots its own disk), so Done no longer waits for the stick. Title "R5 is installed", text "Your computer restarts in 10 seconds." counting down each second, restart at 0; Restart now restarts at once. When the start-menu entry failed (`"boot entry"` in `MSG_INSTALL_FINISHED` is not `B_OK`, `BootNext` failing included) a line is added: "If R5 doesn't start, choose the disk in your computer's start menu." Before 8 Dec: Done waited for the stick to be taken out |
 | 28 | Updates while installing | Later, not in this design: [#4991](https://github.com/r5-operating-system/r5os/issues/4991). R5 has no online package server yet. Once it does, first the installed system looks for updates on its first start through Software update; an installer option "Download updates while installing" may follow, using the same package code |
 
 Glass without a GPU (G1, owner, 7 Dec 2026): the installer always uses glass where the compositor runs. Without a usable GPU, Lavapipe composes (`docs/APP-SERVER-COMPOSITOR.md`, "At session start") and Skia raster draws the windows (#4939, #4981); `window_effects_active()` is true, so the glass blur runs on the CPU through Lavapipe. Shadow and Frosted glass are on by default (Balanced). The plain panel is only for Safe mode (the CPU mode, no compositor) and for a start where Lavapipe cannot create its device. How much CPU the blur takes while files are copied is not measured; step 2 records it in QEMU. The installer only: the system's own default theme stays as it is (G2).
@@ -265,7 +265,7 @@ Chosen after a look at the installers of Windows, macOS, FreeBSD, OpenBSD, Fedor
 | T8 | Case | Sentence case: only the first letter |
 | T9 | Erase alert | A consent as Windows does: a tick "I understand that everything on Internal disk will be erased."; the red "Erase and install" works only when ticked |
 | T10 | Backup tick | "I have a backup of my files" |
-| T11 | Done | "Remove the installation media" |
+| T11 | Done | "R5 is installed" |
 | T12 | Failure tone | Calm and honest: "R5 couldn't be installed", what happened in one sentence, what it means for the disk and the stick, what to do; the technical line small below |
 | T13 | Where the ticks go | Backup tick on "Check and install"; the consent tick in the alert after Install |
 | T14 | Account fields | "Your name" · "Username" · "Password" · "Confirm password" |
@@ -311,7 +311,7 @@ Chosen after a second look at what the other installers write under their choice
 | P15 | While installing | Only the pulsing pebble and the bar with the time left; no subtitle, no note |
 | P16 | Text in the erase alert | "All files on Internal disk (512 GB), such as documents, photos and Windows, will be deleted. This cannot be undone." |
 | P17 | Failure | "An error occurred while copying files to Internal disk. You can try again, or save the log for a bug report." The technical line small below |
-| P18 | Done | "The computer restarts when the installation media is removed." |
+| P18 | Done | "Your computer restarts in 10 seconds." (counts down); without a start-menu entry also "If R5 doesn't start, choose the disk in your computer's start menu." |
 | P19 | Failure button | "Save log" |
 | P20 | First item of the pebble menu | "Try R5 without installing" |
 | P21 | Disk row in the overview | "Internal disk · 512 GB · Windows", the same as the disk card (no "Windows will be erased": the choice and the alert say it) |
