@@ -17,6 +17,7 @@
 #include <boot/platform.h>
 #include <boot/stage2.h>
 #include <boot/stdio.h>
+#include <drivers/r5_boot_try.h>
 
 #include "efi_platform.h"
 
@@ -173,4 +174,61 @@ r5_efi_runtime_handoff(const efi_memory_descriptor* memoryMap,
 	dprintf("efi runtime: %" B_PRIu32 " runtime ranges, flags %#" B_PRIx32
 		", SetVirtualAddressMap %#lx\n", sArgs->descriptor_count, sArgs->flags,
 		(unsigned long)sSetVirtualStatus);
+}
+
+
+//	#pragma mark - boot counter
+
+
+/*!	R5BootTry (docs/BOOT-TRY.md) through the firmware's runtime services,
+	before ExitBootServices. Only a variable of exactly the contract's size
+	and attributes is handed on; the generic loader checks its contents.
+*/
+static char16_t sBootTryName[] = u"R5BootTry";
+static efi_guid sR5VendorGuid = R5_VENDOR_GUID_INIT;
+
+
+extern "C" status_t
+platform_r5_boot_try_get(r5_boot_try* bootTry)
+{
+	if (kRuntimeServices == NULL)
+		return B_UNSUPPORTED;
+
+	uint32_t attributes = 0;
+	size_t size = sizeof(r5_boot_try);
+	efi_status status = kRuntimeServices->GetVariable(sBootTryName,
+		&sR5VendorGuid, &attributes, &size, bootTry);
+	if (status == EFI_NOT_FOUND)
+		return B_ENTRY_NOT_FOUND;
+	if (status == EFI_BUFFER_TOO_SMALL)
+		return B_BAD_DATA;
+	if (status != EFI_SUCCESS)
+		return B_ERROR;
+	if (size != sizeof(r5_boot_try) || attributes != R5_BOOT_TRY_ATTRIBUTES)
+		return B_BAD_DATA;
+	return B_OK;
+}
+
+
+extern "C" status_t
+platform_r5_boot_try_set(const r5_boot_try* bootTry)
+{
+	if (kRuntimeServices == NULL)
+		return B_UNSUPPORTED;
+	if (!r5_boot_try_valid(bootTry, sizeof(r5_boot_try)))
+		return B_BAD_VALUE;
+
+	r5_boot_try copy = *bootTry;
+	efi_status status = kRuntimeServices->SetVariable(sBootTryName,
+		&sR5VendorGuid, R5_BOOT_TRY_ATTRIBUTES, sizeof(copy), &copy);
+	if (status != EFI_SUCCESS)
+		return B_ERROR;
+
+	// Read it back: some firmware reports success and keeps the old value.
+	r5_boot_try check;
+	if (platform_r5_boot_try_get(&check) != B_OK
+		|| memcmp(&check, &copy, sizeof(copy)) != 0) {
+		return B_ERROR;
+	}
+	return B_OK;
 }

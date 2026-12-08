@@ -27,55 +27,28 @@ ROOT = Path(__file__).resolve().parents[1]
 # write-stick.py).
 STICK_NAMES = ("USB SanDisk 3.2Gen1", "General UDisk")
 
-# Paths on the boot volume. The first hit wins for each output name.
-WANTED = (
-    ("home/config/cache/r5-gpu-selftest.txt", "r5-gpu-selftest.txt"),
-    ("home/config/cache/r5-gpu-selftest.old.txt", "r5-gpu-selftest.old.txt"),
-    ("home/r5-session.log", "r5-session.log"),
-    ("system/var/log/syslog", "syslog"),
-    ("system/var/log/previous_syslog", "previous_syslog"),
-    # M13 stick: app_server's stderr with gpu_debug (RADV, R5 DRM library)
-    ("system/var/log/app_server-stderr.log", "app_server-stderr.log"),
-    ("system/var/log/syslog.old", "syslog.old"),
-    ("system/var/log/syslog.1", "syslog.1"),
-    ("common/var/log/syslog", "syslog"),
-    ("common/var/log/syslog.old", "syslog.old"),
-    ("common/var/log/syslog.1", "syslog.1"),
-    ("system/settings/kernel/drivers/radeon_hd", "radeon_hd"),
-    ("home/config/settings/kernel/drivers/radeon_hd", "radeon_hd-home"),
-    ("home/config/settings/kernel/drivers/mt7922wifi", "mt7922wifi-home"),
-    # Display Core (docs/DISPLAY-CORE.md): the fsynced report of the last two
-    # starts, and the marker a start that did not finish leaves.
-    ("home/config/settings/kernel/drivers/radeon_hd_display_core_report",
-        "display-core-report"),
-    ("home/config/settings/kernel/drivers/radeon_hd_display_core_report.prev",
-        "display-core-report.prev"),
-    ("home/config/settings/kernel/drivers/radeon_hd_display_core_marker",
-        "display-core-marker"),
-    ("home/config/settings/kernel/drivers/radeon_hd_display_core_once",
-        "display-core-once"),
-    # CS35L41 speaker stick: boot-next cs35l41 writes it (#4482).
-    ("home/config/settings/kernel/drivers/cs35l41", "cs35l41-home"),
-    ("system/settings/kernel/drivers/mt7922wifi", "mt7922wifi"),
-    # Deskbar's add-on list (TReplicantTray). The M10 stick crashed in it.
-    ("home/config/settings/deskbar/replicants", "deskbar-replicants"),
-    # The self-test's window and WSI files, also when check never ran.
-    ("home/win-teapot.txt", "win-teapot.txt"),
-    ("home/win-vkcube.txt", "win-vkcube.txt"),
-    ("home/win-glteapot.txt", "win-glteapot.txt"),
-    ("home/win-glteapot-zink-cpu.txt", "win-glteapot-zink-cpu.txt"),
-    ("home/wsi.txt", "wsi.txt"),
-    # The standard account of the stick card (check-user).
-    ("home/users/test/config/cache/r5-gpu-selftest.txt", "r5-gpu-selftest-test.txt"),
-    ("home/users/test/config/settings/kernel/drivers/radeon_hd", "radeon_hd-test"),
-    # AMD64 stick: the CPU report, the test run and the kernel settings
-    # (amd64_large_pages).
-    ("home/r5-cpu.txt", "r5-cpu.txt"),
-    ("home/r5-hardware.txt", "r5-hardware.txt"),
-    ("home/r5-amd64-check.txt", "r5-amd64-check.txt"),
-    ("home/config/settings/kernel/drivers/kernel", "kernel-settings-home"),
-    ("system/settings/kernel/drivers/kernel", "kernel-settings"),
-)
+# Paths on the boot volume. The first hit wins for each output name. The
+# list is shared with the update service (distro/update/server/log-files.inc,
+# docs/design/X1-TEST-UPDATER.md "Collecting results").
+LOG_FILES = ROOT / "distro" / "update" / "server" / "log-files.inc"
+
+
+def read_log_files(path: Path = LOG_FILES) -> tuple[tuple[str, str], ...]:
+    text = path.read_text(encoding="utf-8")
+    begin = text.index('R"R5(') + len('R"R5(')
+    end = text.index(')R5"', begin)
+    entries = []
+    for line in text[begin:end].splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        source, _, name = line.partition(chr(9))
+        if not name or "/" in name or source.startswith("/") or ".." in source:
+            raise SystemExit(f"{path}: bad line {line!r}")
+        entries.append((source, name))
+    return tuple(entries)
+
+
+WANTED = read_log_files()
 
 
 def die(message):

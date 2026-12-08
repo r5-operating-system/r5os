@@ -15,6 +15,7 @@
 */
 
 
+#include <r5_boot_try.h>
 #include <r5_efi_vars.h>
 
 #include <stdlib.h>
@@ -39,6 +40,7 @@ static const char* sDeviceNames[] = {
 
 static const efi_vendor_guid kGlobalVariableGuid = { 0x8be4df61, 0x93ca,
 	0x11d2, { 0xaa, 0x0d, 0x00, 0xe0, 0x98, 0x03, 0x2b, 0x8c } };
+static const efi_vendor_guid kR5VendorGuid = R5_VENDOR_GUID_INIT;
 
 // A boot variable is small; the largest load option R5 writes is far
 // below this.
@@ -54,6 +56,17 @@ static bool
 is_global(const efi_vendor_guid& vendor)
 {
 	return memcmp(&vendor, &kGlobalVariableGuid, sizeof(vendor)) == 0;
+}
+
+
+/*!	The boot counter (<r5_boot_try.h>, docs/BOOT-TRY.md): the one variable
+	of R5's own vendor GUID this device knows.
+*/
+static bool
+is_boot_try(const r5_efi_vars_request& request)
+{
+	return memcmp(&request.vendor, &kR5VendorGuid, sizeof(kR5VendorGuid)) == 0
+		&& strcmp(request.name, R5_BOOT_TRY_NAME) == 0;
 }
 
 
@@ -75,6 +88,16 @@ is_boot_option_name(const char* name)
 static status_t
 check_write(const r5_efi_vars_request& request)
 {
+	if (is_boot_try(request)) {
+		// Its contents are checked in do_set(), on the kernel's copy.
+		if (request.attributes != R5_BOOT_TRY_ATTRIBUTES)
+			return B_NOT_ALLOWED;
+		if (request.data_size != 0
+			&& request.data_size != sizeof(r5_boot_try)) {
+			return B_BAD_VALUE;
+		}
+		return B_OK;
+	}
 	if (!is_global(request.vendor))
 		return B_NOT_ALLOWED;
 	// Also for a delete: the firmware deletes with the attributes the
@@ -139,7 +162,7 @@ do_get(void* buffer)
 		return status;
 	if (request.name[0] == '\0')
 		return B_BAD_VALUE;
-	if (!is_global(request.vendor))
+	if (!is_global(request.vendor) && !is_boot_try(request))
 		return B_NOT_ALLOWED;
 
 	size_t size = request.data_size < kMaxReadSize
@@ -196,6 +219,13 @@ do_set(void* buffer)
 			free(data);
 			return B_BAD_ADDRESS;
 		}
+	}
+	if (data != NULL && is_boot_try(request)
+		&& !r5_boot_try_valid(data, request.data_size)) {
+		free(data);
+		ERROR("write of \"%s\" refused: not a valid boot counter\n",
+			request.name);
+		return B_BAD_VALUE;
 	}
 
 	status = sEFI->set_variable(request.name, &request.vendor,

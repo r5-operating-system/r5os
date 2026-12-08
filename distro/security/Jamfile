@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: MIT
 #
 # libr5security.so: the R5 Security Kit (<R5Security.h>), namespace BSecurityKit.
-# Monocypher 4 (CC0-1.0) is compiled unchanged from monocypher/monocypher.c.
+# Monocypher 4 (CC0-1.0) is compiled unchanged from monocypher/monocypher.c,
+# and its optional Ed25519 file monocypher/monocypher-ed25519.c (8 Dec 2026).
 # docs/LIBR5.md ("Security Kit"); R5Book: security-kit.html.
 
 SubDir HAIKU_TOP src preferences r5security ;
@@ -15,6 +16,8 @@ SubDirCcFlags -fvisibility=hidden ;
 
 SharedLibrary [ MultiArchDefaultGristFiles libr5security.so ] :
 	monocypher.c
+	monocypher-ed25519.c
+	Ed25519.cpp
 	PasswordHash.cpp
 	Random.cpp
 	SealedData.cpp

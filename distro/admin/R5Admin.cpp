@@ -1288,3 +1288,32 @@ r5_admin_assign_seat_devices()
 
 	return assign_optical_drives_in("/dev/disk", uid, gid, 0);
 }
+
+
+// #pragma mark - extra firmware boot entry (8 Dec 2026)
+
+
+status_t
+r5_efi_add_extra_boot_entry(const char* partitionPath, const char* loaderPath,
+	const char* description, uint16* _number)
+{
+	if (partitionPath == NULL || loaderPath == NULL || description == NULL
+		|| _number == NULL) {
+		return B_BAD_VALUE;
+	}
+
+	BMessage request(kMsgSudoEfiAddExtraBootEntry);
+	request.AddString("partition", partitionPath);
+	request.AddString("loader", loaderPath);
+	request.AddString("description", description);
+	BMessage reply;
+	status_t status = efi_request(request, reply);
+	if (status != B_OK)
+		return status;
+
+	int32 number = reply.GetInt32("number", -1);
+	if (number < 0 || number > 0xffff)
+		return B_ERROR;
+	*_number = (uint16)number;
+	return B_OK;
+}
