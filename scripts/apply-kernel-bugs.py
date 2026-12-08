@@ -264,6 +264,7 @@ def install_kernel_sources() -> None:
         "headers/private/kernel/fs/devfs.h",
         "src/system/kernel/disk_device_manager/ddm_userland_interface.cpp",
         "src/add-ons/kernel/drivers/pty/driver.cpp",
+        "headers/private/system/r5_devfs_defs.h",
         "src/add-ons/kernel/drivers/input/i2c_elan/Driver.cpp",
         "src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.cpp",
         "src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.h",

@@ -1530,6 +1530,9 @@ write_desktop_session(const char* login)
 		&& is_admin_user(signedIn)) {
 		own_shared_folder(uid, gid);
 	}
+
+	// Installer audit C1: CD and DVD drives follow the shown person.
+	r5_admin_assign_seat_devices();
 	return B_OK;
 }
 
@@ -1893,6 +1896,8 @@ clear_desktop_session()
 
 	unlink(kSessionPath);
 	unlink("/tmp/r5-desktop-session");
+	// Installer audit C1: nobody shown, the CD and DVD drives go to root.
+	r5_admin_assign_seat_devices();
 	return B_OK;
 }
 
@@ -1980,6 +1985,8 @@ set_active_session(const char* login)
 	if (!is_guest_account(login) && is_admin_user(pwd))
 		own_shared_folder(pwd->pw_uid, pwd->pw_gid);
 
+	// Installer audit C1: CD and DVD drives follow the shown person.
+	r5_admin_assign_seat_devices();
 	return B_OK;
 }
 

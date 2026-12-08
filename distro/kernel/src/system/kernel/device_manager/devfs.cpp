@@ -39,6 +39,15 @@
 #include <vm/vm.h>
 #include <wait_for_objects.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <generic_syscall.h>
+#include <kernel.h>
+#include <r5_devfs_defs.h>
+#include <unistd.h>
+// SPDX-SnippetEnd
+
 #include "BaseDevice.h"
 #include "FileDevice.h"
 #include "IORequest.h"
@@ -99,6 +108,12 @@ struct devfs_vnode {
 	struct devfs_vnode*	parent;
 	struct devfs_vnode*	dir_next;
 	struct devfs_stream	stream;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool				r5_seat;
+		// R5 (audit C1): belongs to the person whose desktop is shown
+	// SPDX-SnippetEnd
 };
 
 #define DEVFS_HASH_SIZE 16
@@ -213,58 +228,72 @@ get_parent_id(struct devfs_vnode* vnode)
 	unless this table names it. devfs_open() then checks the mode as BFS's
 	check_access() does. Root may still chmod or chown a node at run time.
 
-	The desktop servers that open input, audio, display, MIDI, video and
-	Bluetooth devices run as root, so those stay 0600 and nothing changes at
-	a user switch. A path that ends in '/' matches everything below it.
+	The desktop servers that open input, audio, MIDI, video and Bluetooth
+	devices run as root, so those stay 0600 root. A "seat" device belongs to
+	the person whose desktop is shown, as logind's uaccess does on Linux:
+	Sign in (Login) sets that owner at every sign-in, switch and log out
+	through the generic syscall R5_DEVFS_SYSCALLS, and a seat device
+	published later gets it at once. A file that is already open stays open.
+	A path that ends in '/' matches everything below it; the first entry that
+	matches counts.
 */
 struct r5_device_mode {
 	const char*	path;
 	mode_t		mode;
+	bool		seat;
 };
+
+static uid_t sR5SeatUser = 0;
+static gid_t sR5SeatGroup = 0;
 
 static const r5_device_mode kR5DeviceModes[] = {
 	// The POSIX devices everyone uses.
-	{ "null", 0666 },
-	{ "zero", 0666 },
-	{ "random", 0666 },
-	{ "urandom", 0666 },
-	{ "dprintf", 0666 },
+	{ "null", 0666, false },
+	{ "zero", 0666, false },
+	{ "random", 0666, false },
+	{ "urandom", 0666, false },
+	{ "dprintf", 0666, false },
 	// Terminals: a pty master is taken by whoever opens it; the pty driver
 	// gives its slave (tt/) to that person on grantpt(). /dev/tty is the
 	// caller's own controlling terminal.
-	{ "ptmx", 0666 },
-	{ "pt/", 0666 },
-	{ "tty", 0666 },
+	{ "ptmx", 0666, false },
+	{ "pt/", 0666, false },
+	{ "tty", 0666, false },
 	// The R5 GPU interface render node: every Vulkan and OpenGL program opens
 	// it. The driver keeps the programs apart and checks its own callers.
-	{ "gpu/", 0666 },
+	{ "gpu/", 0666, false },
 	// Read by the person's own programs (battery, AC, lid, thermal, CPU
 	// speed). The buttons stay with the power service: a read takes the
 	// press away from it. The first entry that matches counts.
-	{ "power/button/", 0600 },
-	{ "power/", 0644 },
-	{ "misc/r5_pstate", 0644 },
-	// Opened by programs directly (BJoystick, BSerialPort).
-	{ "joystick/", 0666 },
-	{ "ports/", 0666 },
+	{ "power/button/", 0600, false },
+	{ "power/", 0644, false },
+	{ "misc/r5_pstate", 0644, false },
+	// Seat devices, opened by the shown person's programs directly:
+	// BJoystick, BSerialPort, and BWindowScreen's clone of the graphics
+	// accelerant (app_server itself runs as root).
+	{ "joystick/", 0600, true },
+	{ "ports/", 0600, true },
+	{ "graphics/", 0600, true },
 	// USB device descriptors for Devices and listusb (BUSBDevice opens them
 	// O_RDWR). usb_raw allows only the descriptor reads to everyone; a
 	// configuration change and every transfer need root.
-	{ "bus/usb/", 0666 },
+	{ "bus/usb/", 0666, false },
 };
 
 
 static mode_t
-r5_device_mode(const char* path)
+r5_device_mode(const char* path, bool* _seat)
 {
+	*_seat = false;
 	for (size_t i = 0; i < B_COUNT_OF(kR5DeviceModes); i++) {
 		const char* name = kR5DeviceModes[i].path;
 		size_t length = strlen(name);
-		if (name[length - 1] == '/') {
-			if (strncmp(path, name, length) == 0)
-				return kR5DeviceModes[i].mode;
-		} else if (strcmp(path, name) == 0)
+		bool match = name[length - 1] == '/'
+			? strncmp(path, name, length) == 0 : strcmp(path, name) == 0;
+		if (match) {
+			*_seat = kR5DeviceModes[i].seat;
 			return kR5DeviceModes[i].mode;
+		}
 	}
 
 	return 0600;
@@ -875,8 +904,13 @@ publish_device(struct devfs* fs, const char* path, BaseDevice* device)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// R5 (audit C1): 0600 root unless kR5DeviceModes names the device.
-	node->stream.type = S_IFCHR | r5_device_mode(path);
+	// R5 (audit C1): 0600 root unless kR5DeviceModes names the device; a
+	// seat device belongs to the person whose desktop is shown.
+	node->stream.type = S_IFCHR | r5_device_mode(path, &node->r5_seat);
+	if (node->r5_seat) {
+		node->uid = sR5SeatUser;
+		node->gid = sR5SeatGroup;
+	}
 	// SPDX-SnippetEnd
 	node->stream.u.dev.device = device;
 	device->SetID(node->id);
@@ -1001,6 +1035,78 @@ dump_cookie(int argc, char** argv)
 //	#pragma mark - file system interface
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	R5 (audit C1): gives every seat device to \a uid and \a gid (0 and 0
+	when nobody's desktop is shown), now and when one is published later.
+*/
+static void
+r5_set_seat_owner(uid_t uid, gid_t gid)
+{
+	struct devfs* fs = sDeviceFileSystem;
+	RecursiveLocker locker(&fs->lock);
+
+	sR5SeatUser = uid;
+	sR5SeatGroup = gid;
+
+	NodeTable::Iterator iterator(fs->vnode_hash);
+	while (iterator.HasNext()) {
+		devfs_vnode* vnode = iterator.Next();
+		if (!vnode->r5_seat || !S_ISCHR(vnode->stream.type))
+			continue;
+		if (vnode->uid == uid && vnode->gid == gid)
+			continue;
+		vnode->uid = uid;
+		vnode->gid = gid;
+		notify_stat_changed(fs->id, get_parent_id(vnode), vnode->id,
+			B_STAT_UID | B_STAT_GID);
+	}
+}
+
+
+/*!	R5 (audit C1): the generic syscall R5_DEVFS_SYSCALLS. Only root (Sign
+	in) may give the seat devices to someone.
+*/
+static status_t
+r5_devfs_control(const char* subsystem, uint32 function, void* buffer,
+	size_t bufferSize)
+{
+	switch (function) {
+		case R5_DEVFS_SET_SEAT_OWNER:
+		{
+			if (geteuid() != 0)
+				return B_NOT_ALLOWED;
+			r5_devfs_seat_owner owner;
+			if (buffer == NULL || bufferSize != sizeof(owner)
+				|| !IS_USER_ADDRESS(buffer)
+				|| user_memcpy(&owner, buffer, sizeof(owner)) != B_OK) {
+				return B_BAD_ADDRESS;
+			}
+			r5_set_seat_owner(owner.uid, owner.gid);
+			return B_OK;
+		}
+		case R5_DEVFS_GET_SEAT_OWNER:
+		{
+			r5_devfs_seat_owner owner;
+			{
+				RecursiveLocker locker(&sDeviceFileSystem->lock);
+				owner.uid = sR5SeatUser;
+				owner.gid = sR5SeatGroup;
+			}
+			if (buffer == NULL || bufferSize != sizeof(owner)
+				|| !IS_USER_ADDRESS(buffer)
+				|| user_memcpy(buffer, &owner, sizeof(owner)) != B_OK) {
+				return B_BAD_ADDRESS;
+			}
+			return B_OK;
+		}
+	}
+	return B_BAD_HANDLER;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 devfs_mount(fs_volume* volume, const char* devfs, uint32 flags,
 	const char* args, ino_t* _rootNodeID)
@@ -1056,6 +1162,11 @@ devfs_mount(fs_volume* volume, const char* devfs, uint32 flags,
 
 	*_rootNodeID = vnode->id;
 	sDeviceFileSystem = fs;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	register_generic_syscall(R5_DEVFS_SYSCALLS, r5_devfs_control, 1, 0);
+	// SPDX-SnippetEnd
 	return B_OK;
 
 err3:

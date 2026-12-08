@@ -663,6 +663,12 @@ AutoMounter::ReadyToRun()
 {
 	// Do initial scan
 	_MountVolumes(fNormalMode, fRemovableMode, true);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Installer audit C1: CD and DVD drives belong to the shown person.
+	r5_admin_assign_seat_devices();
+	// SPDX-SnippetEnd
 	BLaunchRoster().NotifyEvent(this, kInitialMountEvent);
 
 	// SPDX-SnippetBegin
@@ -759,6 +765,14 @@ AutoMounter::MessageReceived(BMessage* message)
 				break;
 
 			_MountVolumes(kNoVolumes, fRemovableMode, false, deviceID);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Installer audit C1: a new CD or DVD drive goes to the person
+			// whose desktop is shown, as at a sign-in.
+			if (event == B_DEVICE_ADDED)
+				r5_admin_assign_seat_devices();
+			// SPDX-SnippetEnd
 			break;
 
 		// SPDX-SnippetBegin

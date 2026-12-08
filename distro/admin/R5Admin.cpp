@@ -9,7 +9,10 @@
 #include <R5Admin.h>
 
 #include <SudoProtocol.h>
+#include <r5_devfs_defs.h>
+#include <syscalls.h>
 
+#include <Drivers.h>
 #include <InterfaceDefs.h>
 #include <Invoker.h>
 #include <MessageFilter.h>
@@ -23,6 +26,7 @@
 #include <Window.h>
 
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
@@ -1197,4 +1201,90 @@ r5_is_live_medium()
 	return lstat("/boot/system/settings/r5-live-medium", &st) == 0
 		&& S_ISREG(st.st_mode) && st.st_uid == 0
 		&& (st.st_mode & (S_IWGRP | S_IWOTH)) == 0;
+}
+
+
+// #pragma mark - seat devices for the shown person (8 Dec 2026)
+
+
+static int32
+assign_optical_drives_in(const char* directory, uid_t uid, gid_t gid,
+	int32 depth)
+{
+	if (depth > 8)
+		return 0;
+
+	DIR* dir = opendir(directory);
+	if (dir == NULL)
+		return 0;
+
+	int32 count = 0;
+	while (struct dirent* entry = readdir(dir)) {
+		if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
+			continue;
+
+		BString path(directory);
+		path << '/' << entry->d_name;
+
+		struct stat st;
+		if (lstat(path.String(), &st) != 0)
+			continue;
+		if (S_ISDIR(st.st_mode)) {
+			count += assign_optical_drives_in(path.String(), uid, gid,
+				depth + 1);
+			continue;
+		}
+		if (!S_ISCHR(st.st_mode) || strcmp(entry->d_name, "raw") != 0)
+			continue;
+
+		int fd = open(path.String(), O_RDONLY | O_CLOEXEC);
+		if (fd < 0)
+			continue;
+
+		device_geometry geometry;
+		memset(&geometry, 0, sizeof(geometry));
+		status_t status = ioctl(fd, B_GET_GEOMETRY, &geometry,
+			sizeof(geometry));
+		if (status == B_DEV_MEDIA_CHANGED) {
+			status = ioctl(fd, B_GET_GEOMETRY, &geometry,
+				sizeof(geometry));
+		}
+		if (status == B_OK && geometry.device_type == B_CD) {
+			if (fchown(fd, uid, gid) == 0 && fchmod(fd, 0600) == 0)
+				count++;
+		}
+		close(fd);
+	}
+	closedir(dir);
+	return count;
+}
+
+
+int32
+r5_admin_assign_seat_devices()
+{
+	if (geteuid() != 0)
+		return B_PERMISSION_DENIED;
+
+	uid_t uid = 0;
+	gid_t gid = 0;
+	BString login;
+	if (r5_admin_active_session(login) == B_OK) {
+		struct passwd entry;
+		struct passwd* pwd = NULL;
+		char buffer[2048];
+		if (getpwnam_r(login.String(), &entry, buffer, sizeof(buffer), &pwd)
+				== 0 && pwd != NULL && pwd->pw_uid != 0) {
+			uid = pwd->pw_uid;
+			gid = pwd->pw_gid;
+		}
+	}
+
+	r5_devfs_seat_owner owner = { uid, gid };
+	status_t status = _kern_generic_syscall(R5_DEVFS_SYSCALLS,
+		R5_DEVFS_SET_SEAT_OWNER, &owner, sizeof(owner));
+	if (status != B_OK)
+		return status;
+
+	return assign_optical_drives_in("/dev/disk", uid, gid, 0);
 }
