@@ -1236,9 +1236,6 @@ WorkerThread::_MountPartition(partition_id id, BPath& mountPoint,
 	// ("/R51") on the boot file system, and taking B_OK as the volume
 	// gave volume 0 (QEMU, 7 Dec 2026).
 	bool here = false;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	// On the medium the mount_server mounts Windows' start partition only
 	// read-only (installer audit M4). To write R5's loader there the
 	// installer mounts it read-write itself, and unmounts it afterwards.
@@ -1254,7 +1251,6 @@ WorkerThread::_MountPartition(partition_id id, BPath& mountPoint,
 		if (status != B_OK)
 			return status;
 	}
-// SPDX-SnippetEnd
 	if (!partition->IsMounted()) {
 		// Read-only to only look (SystemCheck does the same): a read-write
 		// FAT mount may already write the dirty flag or the FSInfo sector.
