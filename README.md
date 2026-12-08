@@ -16,9 +16,8 @@ question: try it, or install it. Trying changes nothing on your
 computer, so look around as long as you like.
 
 When you're ready, the installer takes a whole disk or the free space
-next to Windows. It even tells you what's already on each disk before
-you pick one. Windows stays where it is: press Space while R5 starts and
-you can choose it.
+next to Windows. Windows stays where it is: press Space while R5 starts
+and you can choose it.
 
 ## Yellow tabs. Modern everything.
 
@@ -29,9 +28,7 @@ chip. Too much glass for your taste? There's a slider for that.
 Go light or dark, and pick your own accent colour. The Deskbar can
 float as a glass bar, or stay exactly the way you know it.
 
-Got a second monitor? Plug it in over HDMI and drag it into place. Each
-screen can have its own wallpaper, or one picture can stretch across
-both.
+Got a second monitor? Plug it in and drag it into place.
 
 The graphics chip and the second monitor work On Selected Hardware for
 now. Everywhere else you get the same desktop, drawn by the processor.
@@ -55,9 +52,8 @@ like on a Mac or on Linux.
 ## Writan
 
 We wanted a word processor that feels at home on R5, so we wrote one.
-Writan opens and saves Word and OpenDocument files, tracks changes,
-takes comments, and checks your spelling in English, Dutch and French.
-It even does equations. Type a/b, press Space, and there's your
+Writan opens and saves Word files and checks your spelling as you
+type. It even does equations. Type a/b, press Space, and there's your
 fraction.
 
 ## Your files
@@ -66,24 +62,21 @@ Tracker had its biggest update in years. Icons stay tidy on a grid,
 documents show a preview of their first page, and pressing Space gives
 you a quick look at any file without opening it.
 
-Archives open like a folder, whether it's a zip, a 7z or a rar. Pull out
-the one file you need and leave the rest. USB sticks and SD cards are
+Archives open like a folder. Pull out the one file you need and leave
+the rest. USB sticks and SD cards are
 yours to write to.
 
 ## Online
 
-Wi-Fi is in Settings, with WPA3, and Wi-Fi 6 on MediaTek cards. R5 finds
-the printers, AirPlay speakers and other computers on your network, and
-opens the shared folders on a Windows PC. Printing works without
-installing a driver.
+Wi-Fi is in Settings. R5 finds the printers and other computers on your
+network, and printing works without installing a driver.
 
 Aomi is our own web browser, built on Servo. It's Experimental, so
 WebPositive is still the default for now.
 
 ## Games and sound
 
-Plug in a PlayStation, Xbox, Nintendo or 8BitDo controller, by cable or
-Bluetooth. Settings shows a picture of your controller, and the buttons
+Plug in your game controller. Settings shows a picture of your controller, and the buttons
 light up as you press them. A DualSense rumbles, and its triggers push
 back. We may have spent a little too long on that one.
 
@@ -95,10 +88,8 @@ and watch every note it sends in MIDI Monitor.
 
 ## Under the hood
 
-R5 is tuned for 64-bit AMD and Intel processors. It uses the newer
-instructions when your processor has them, puts busy programs on the
-fast cores and lets the rest sleep. You'll probably never notice, and
-that's how it should be.
+R5 is tuned for modern AMD and Intel processors. You'll probably never
+notice, and that's how it should be.
 
 You need at least an Intel Nehalem or an AMD Bulldozer. R5 also runs in
 VirtualBox and QEMU.
@@ -111,10 +102,8 @@ the [R5Book](docs/r5book/).
 
 ## What's next
 
-We're working on HiDPI scaling for sharp text on high-resolution
-screens, a redesigned Deskbar, Bluetooth LE Audio, the laptop keys and
-sleep, and support for more graphics chips, starting with Intel. None
-of that is in the current build yet.
+We're working on sharp text for high-resolution screens, a new Deskbar,
+and more graphics chips. None of that is in the current build yet.
 
 ## Status
 
@@ -149,10 +138,10 @@ contributions made that way, so R5's own changes stay in R5.
 - Writan, our word processor, for Word and OpenDocument files
 - Track changes, comments, spelling in English, Dutch and French, and equations in Writan
 - A new Tracker with a grid, previews and a quick look on Space
-- Archives (zip, tar, 7z, rar and cab) that open like a folder
+- Archives that open like a folder
 - USB sticks and exFAT cards you can write to, and Realtek SD card readers
 - Aomi, our own web browser on Servo (Experimental)
-- Wi-Fi with WPA3, and Wi-Fi 6 on MediaTek MT7921 and MT7922 cards
+- Wi-Fi with WPA3, and Wi-Fi 6 on MediaTek cards
 - IPv6, your own DNS servers, and finding computers and printers on your network
 - Shared folders on Windows computers
 - AirPrint and IPP printing without a driver, and Save as PDF
