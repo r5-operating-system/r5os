@@ -188,6 +188,22 @@ install_text_mode(BView* view)
 }
 
 
+// A view on the glass panel is transparent (install_glass_tree()). Taking
+// the parent's colours again would give it the panel's opaque
+// B_PANEL_BACKGROUND_COLOR, and app_server would fill it over the glass:
+// the lighter band behind the title (lead's build 10, 8 Dec 2026), after a
+// B_COLORS_UPDATED that BWindow passes to every view (_ColorsUpdated()).
+// Off the glass the view follows its parent, as before.
+static void
+install_adopt_parent_colors(BView* view)
+{
+	if ((view->Flags() & B_TRANSPARENT_BACKGROUND) == 0)
+		view->AdoptParentColors();
+	else
+		view->Invalidate();
+}
+
+
 static float
 line_height(const BFont& font)
 {
@@ -265,7 +281,7 @@ void
 InstallHeader::AttachedToWindow()
 {
 	BGroupView::AttachedToWindow();
-	AdoptParentColors();
+	install_adopt_parent_colors(this);
 }
 
 
@@ -273,7 +289,7 @@ void
 InstallHeader::MessageReceived(BMessage* message)
 {
 	if (message->what == B_COLORS_UPDATED)
-		AdoptParentColors();
+		install_adopt_parent_colors(this);
 	else if (message->what == B_FONTS_UPDATED)
 		_UpdateSizes();
 	BGroupView::MessageReceived(message);
@@ -333,7 +349,7 @@ void
 InstallStepLine::AttachedToWindow()
 {
 	BView::AttachedToWindow();
-	AdoptParentColors();
+	install_adopt_parent_colors(this);
 }
 
 
@@ -454,7 +470,7 @@ void
 InstallPulse::AttachedToWindow()
 {
 	BView::AttachedToWindow();
-	AdoptParentColors();
+	install_adopt_parent_colors(this);
 	_UpdatePebble();
 	_Restart();
 }
