@@ -23,10 +23,7 @@ public:
 	virtual	void				FrameResized(float width, float height);
 
 private:
-			void				_Render();
-
 			BBitmap*			fPicture;
-			BBitmap*			fRendered;
 };
 
 

@@ -76,29 +76,21 @@ static const bigtime_t kFadeOut = 100000;
 
 class CoverView : public BView {
 public:
-	CoverView(BRect frame, BBitmap* screen)
+	// The picture is small, already dimmed, and soft with the GPU effects
+	// (read_screen_picture() in LoginApp.cpp, #5033). It is stretched over
+	// the screen here with bilinear filtering; no copy of the screen's size
+	// is made. No picture: black.
+	CoverView(BRect frame, BBitmap* picture)
 		:
 		BView(frame, "cover", B_FOLLOW_ALL, B_WILL_DRAW),
-		fScreen(screen),
-		fPicture(NULL)
+		fPicture(picture)
 	{
 		SetViewColor(B_TRANSPARENT_COLOR);
-		// The picture is made here, on the CPU: darker, and with the GPU
-		// also soft (one eighth of the size, stretched back). Without the
-		// GPU only darker, which costs little.
-		// app_server puts the shown main screen at the picture's top left;
-		// only the part this screen covers is used.
-		if (fScreen != NULL) {
-			fPicture = _Prepare(fScreen, frame.IntegerWidth() + 1,
-				frame.IntegerHeight() + 1,
-				BAppearanceKit::window_effects_active() ? 8 : 1);
-		}
 	}
 
 	virtual ~CoverView()
 	{
 		delete fPicture;
-		delete fScreen;
 	}
 
 	virtual void Draw(BRect updateRect)
@@ -106,135 +98,15 @@ public:
 		(void)updateRect;
 		BRect bounds = Bounds();
 		if (fPicture != NULL) {
-			DrawBitmap(fPicture, fPicture->Bounds(), bounds);
-			return;
-		}
-		if (fScreen != NULL) {
-			BRect part = fScreen->Bounds() & BRect(0, 0, bounds.Width(),
-				bounds.Height());
-			DrawBitmap(fScreen, part, bounds);
-		}
-		else {
+			DrawBitmap(fPicture, fPicture->Bounds(), bounds,
+				B_FILTER_BITMAP_BILINEAR);
+		} else {
 			SetHighColor(0, 0, 0);
 			FillRect(bounds);
 		}
-		SetDrawingMode(B_OP_ALPHA);
-		SetBlendingMode(B_CONSTANT_ALPHA, B_ALPHA_OVERLAY);
-		SetHighColor(0, 0, 0, kDim);
-		FillRect(bounds);
-		SetDrawingMode(B_OP_COPY);
 	}
 
 private:
-	static const uint8 kDim = 120;
-
-	// Four bytes a pixel, the three colour bytes treated alike, so the
-	// byte order does not matter. Another colour space: NULL, and Draw()
-	// dims with the app_server instead.
-	static BBitmap* _Prepare(const BBitmap* source, int32 maxWidth,
-		int32 maxHeight, int32 factor)
-	{
-		color_space space = source->ColorSpace();
-		if (space != B_RGB32 && space != B_RGBA32)
-			return NULL;
-		int32 width = min_c(source->Bounds().IntegerWidth() + 1, maxWidth);
-		int32 height = min_c(source->Bounds().IntegerHeight() + 1,
-			maxHeight);
-		if (width < factor || height < factor)
-			return NULL;
-		BBitmap* result = new(std::nothrow) BBitmap(
-			BRect(0, 0, width - 1, height - 1), 0, B_RGB32);
-		if (result == NULL || result->InitCheck() != B_OK) {
-			delete result;
-			return NULL;
-		}
-		const uint8* from = (const uint8*)source->Bits();
-		int32 fromRow = source->BytesPerRow();
-		uint8* to = (uint8*)result->Bits();
-		int32 toRow = result->BytesPerRow();
-		const uint32 keep = 255 - kDim;
-
-		if (factor <= 1) {
-			for (int32 y = 0; y < height; y++) {
-				const uint8* in = from + y * fromRow;
-				uint8* out = to + y * toRow;
-				for (int32 x = 0; x < width * 4; x += 4) {
-					for (int32 c = 0; c < 3; c++)
-						out[x + c] = (uint8)(in[x + c] * keep / 255);
-					out[x + 3] = 255;
-				}
-			}
-			return result;
-		}
-
-		// The average of every factor by factor block.
-		int32 smallWidth = width / factor;
-		int32 smallHeight = height / factor;
-		uint8* small = new(std::nothrow) uint8[smallWidth * smallHeight * 3];
-		if (small == NULL) {
-			delete result;
-			return NULL;
-		}
-		for (int32 sy = 0; sy < smallHeight; sy++) {
-			for (int32 sx = 0; sx < smallWidth; sx++) {
-				uint32 sum[3] = { 0, 0, 0 };
-				for (int32 y = 0; y < factor; y++) {
-					const uint8* in = from + (sy * factor + y) * fromRow
-						+ sx * factor * 4;
-					for (int32 x = 0; x < factor * 4; x += 4) {
-						for (int32 c = 0; c < 3; c++)
-							sum[c] += in[x + c];
-					}
-				}
-				uint8* cell = small + (sy * smallWidth + sx) * 3;
-				for (int32 c = 0; c < 3; c++)
-					cell[c] = (uint8)(sum[c] / (factor * factor) * keep / 255);
-			}
-		}
-
-		// Stretched back with bilinear filtering (16.16 fixed point).
-		for (int32 y = 0; y < height; y++) {
-			int32 fy = ((y * 2 + 1) * 65536 / factor - 65536) / 2;
-			if (fy < 0)
-				fy = 0;
-			int32 y0 = fy >> 16;
-			int32 y1 = y0 + 1 < smallHeight ? y0 + 1 : smallHeight - 1;
-			uint32 wy = fy & 0xffff;
-			if (y0 >= smallHeight) {
-				y0 = y1 = smallHeight - 1;
-				wy = 0;
-			}
-			uint8* out = to + y * toRow;
-			for (int32 x = 0; x < width; x++) {
-				int32 fx = ((x * 2 + 1) * 65536 / factor - 65536) / 2;
-				if (fx < 0)
-					fx = 0;
-				int32 x0 = fx >> 16;
-				int32 x1 = x0 + 1 < smallWidth ? x0 + 1 : smallWidth - 1;
-				uint32 wx = fx & 0xffff;
-				if (x0 >= smallWidth) {
-					x0 = x1 = smallWidth - 1;
-					wx = 0;
-				}
-				const uint8* p00 = small + (y0 * smallWidth + x0) * 3;
-				const uint8* p01 = small + (y0 * smallWidth + x1) * 3;
-				const uint8* p10 = small + (y1 * smallWidth + x0) * 3;
-				const uint8* p11 = small + (y1 * smallWidth + x1) * 3;
-				for (int32 c = 0; c < 3; c++) {
-					uint32 top = p00[c] * (65536 - wx) + p01[c] * wx;
-					uint32 bottom = p10[c] * (65536 - wx) + p11[c] * wx;
-					uint64 value = (uint64)top * (65536 - wy)
-						+ (uint64)bottom * wy;
-					out[x * 4 + c] = (uint8)(value >> 32);
-				}
-				out[x * 4 + 3] = 255;
-			}
-		}
-		delete[] small;
-		return result;
-	}
-
-	BBitmap*	fScreen;
 	BBitmap*	fPicture;
 };
 

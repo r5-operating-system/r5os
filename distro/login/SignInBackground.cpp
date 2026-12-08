@@ -131,68 +131,28 @@ draw_waves(BView* view, BRect bounds)
 SignInBackground::SignInBackground(BRect frame)
 	:
 	BView(frame, "desktop", B_FOLLOW_ALL, B_WILL_DRAW | B_FRAME_EVENTS),
-	fPicture(NULL),
-	fRendered(NULL)
+	fPicture(NULL)
 {
 	SetViewColor(B_TRANSPARENT_COLOR);
 	if (kBackgroundPicture != NULL)
 		fPicture = BTranslationUtils::GetBitmap(kBackgroundPicture);
-	_Render();
 }
 
 
 SignInBackground::~SignInBackground()
 {
 	delete fPicture;
-	delete fRendered;
 }
 
 
+// Drawn straight to the screen, at any size: the picture stays at its own
+// size and is scaled here, and the waves are shapes. No bitmap the size of
+// the screen is made (#5033: on 4K that is 33 MB).
 void
 SignInBackground::Draw(BRect updateRect)
 {
-	if (fRendered != NULL)
-		DrawBitmap(fRendered, updateRect, updateRect);
-	else {
-		SetHighColor(kSky[0].color);
-		FillRect(updateRect);
-	}
-}
-
-
-void
-SignInBackground::FrameResized(float width, float height)
-{
-	BView::FrameResized(width, height);
-	_Render();
-	Invalidate();
-}
-
-
-// The background is drawn once into a bitmap the size of the screen, so
-// moving the Sign in window only copies pixels.
-void
-SignInBackground::_Render()
-{
-	delete fRendered;
-	fRendered = NULL;
-
-	BRect bounds = Bounds();
-	BBitmap* bitmap = new(std::nothrow) BBitmap(bounds.OffsetToCopy(0, 0),
-		B_BITMAP_ACCEPTS_VIEWS, B_RGB32);
-	if (bitmap == NULL || bitmap->InitCheck() != B_OK) {
-		delete bitmap;
-		return;
-	}
-
-	BView* view = new BView(bitmap->Bounds(), "render", B_FOLLOW_NONE, 0);
-	bitmap->AddChild(view);
-	if (!bitmap->Lock()) {
-		delete bitmap;
-		return;
-	}
-
-	BRect target = view->Bounds();
+	(void)updateRect;
+	BRect target = Bounds();
 	if (fPicture != NULL && fPicture->IsValid()) {
 		// Cover the screen: scale until both sides fill it, then center.
 		BRect source = fPicture->Bounds();
@@ -203,11 +163,15 @@ SignInBackground::_Render()
 		BRect crop(0, 0, cropWidth - 1, cropHeight - 1);
 		crop.OffsetTo(floorf((source.Width() + 1 - cropWidth) / 2),
 			floorf((source.Height() + 1 - cropHeight) / 2));
-		view->DrawBitmap(fPicture, crop, target, B_FILTER_BITMAP_BILINEAR);
+		DrawBitmap(fPicture, crop, target, B_FILTER_BITMAP_BILINEAR);
 	} else
-		draw_waves(view, target);
+		draw_waves(this, target);
+}
 
-	view->Sync();
-	bitmap->Unlock();
-	fRendered = bitmap;
+
+void
+SignInBackground::FrameResized(float width, float height)
+{
+	BView::FrameResized(width, height);
+	Invalidate();
 }
