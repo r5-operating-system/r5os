@@ -493,13 +493,31 @@ InstallWindow::_BuildAccount()
 		form_label(B_TRANSLATE("Password")),
 		form_label(B_TRANSLATE("Confirm password"))
 	};
-	grid->AddView(labels[0], 0, 0);
+	// Each label keeps its own height (BStringView draws its baseline at
+	// the bottom of its frame, it does not centre the text) and sits in
+	// the middle of a box exactly as high as a field, at the top of its
+	// row: the text is centred on the field, not on the hint under it
+	// (lead's review of build w29, 8 Dec 2026).
+	BGroupView* labelBoxes[4];
+	for (int32 i = 0; i < 4; i++) {
+		labels[i]->SetExplicitAlignment(
+			BAlignment(B_ALIGN_RIGHT, B_ALIGN_MIDDLE));
+		labelBoxes[i] = new BGroupView(B_VERTICAL, 0);
+		labelBoxes[i]->GroupLayout()->AddView(labels[i]);
+		labelBoxes[i]->SetExplicitMinSize(
+			BSize(install_px(150), fieldHeight));
+		labelBoxes[i]->SetExplicitMaxSize(
+			BSize(install_px(150), fieldHeight));
+		labelBoxes[i]->SetExplicitAlignment(
+			BAlignment(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_TOP));
+	}
+	grid->AddView(labelBoxes[0], 0, 0);
 	grid->AddView(fNameField, 1, 0);
-	grid->AddView(labels[1], 0, 1);
+	grid->AddView(labelBoxes[1], 0, 1);
 	grid->AddView(usernameColumn, 1, 1);
-	grid->AddView(labels[2], 0, 2);
+	grid->AddView(labelBoxes[2], 0, 2);
 	grid->AddView(passwordColumn, 1, 2);
-	grid->AddView(labels[3], 0, 3);
+	grid->AddView(labelBoxes[3], 0, 3);
 	grid->AddView(fConfirmField, 1, 3);
 	// The form keeps one width and the label column keeps its 150 pixels,
 	// so the fields do not move when a hint under them changes (lead's
@@ -508,17 +526,8 @@ InstallWindow::_BuildAccount()
 	// asked for and the grid gave part of it to the label column.
 	grid->SetColumnWeight(0, 0.0f);
 	grid->SetColumnWeight(1, 1.0f);
-	// Every label is as high as a field and stands at the top of its row,
-	// so its text is centred on the field (BStringView centres the text in
-	// its height), not on the hint under it (lead's review of the mockups,
-	// 8 Dec 2026).
-	for (int32 i = 0; i < 4; i++) {
+	for (int32 i = 0; i < 4; i++)
 		grid->SetMinRowHeight(i, fieldHeight);
-		labels[i]->SetExplicitAlignment(
-			BAlignment(B_ALIGN_RIGHT, B_ALIGN_TOP));
-		labels[i]->SetExplicitMinSize(BSize(install_px(150), fieldHeight));
-		labels[i]->SetExplicitMaxSize(BSize(install_px(150), fieldHeight));
-	}
 	form->SetExplicitMinSize(BSize(install_px(560), B_SIZE_UNSET));
 	form->SetExplicitMaxSize(BSize(install_px(560), B_SIZE_UNSET));
 

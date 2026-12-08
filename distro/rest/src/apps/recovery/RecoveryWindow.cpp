@@ -396,6 +396,7 @@ RecoveryWindow::RecoveryWindow(MainVolume& volume)
 			.Add(body)
 		.End()
 		.AddGroup(B_HORIZONTAL, install_px(10))
+			.GetLayout(&fButtonRow)
 			.SetInsets(install_px(28), install_px(14), install_px(28),
 				install_px(22))
 			.Add(fBackButton)
@@ -424,6 +425,11 @@ RecoveryWindow::RecoveryWindow(MainVolume& volume)
 RecoveryWindow::~RecoveryWindow()
 {
 	stop_watching(BMessenger(this));
+	// The working page's glue is the layout's only while it is in it.
+	for (int32 i = 0; i < 2; i++) {
+		if (fWorkingLayout->IndexOfItem(fWorkingGlue[i]) < 0)
+			delete fWorkingGlue[i];
+	}
 	if (fWorker != NULL && fWorker->Lock())
 		fWorker->Quit();
 	if (fCancelSemaphore >= 0)
@@ -662,13 +668,13 @@ RecoveryWindow::_BuildWorking()
 	fWorkingGlue[1] = BSpaceLayoutItem::CreateGlue();
 
 	BView* view = new BView("working", 0);
-	BGroupLayout* layout = new BGroupLayout(B_VERTICAL, install_px(12));
-	view->SetLayout(layout);
-	layout->AddItem(fWorkingGlue[0]);
-	layout->AddView(fPulse, 1.0f);
-	layout->AddView(fWorkingTitle, 0.0f);
-	layout->AddView(fProgress, 0.0f);
-	layout->AddItem(fWorkingGlue[1]);
+	fWorkingLayout = new BGroupLayout(B_VERTICAL, install_px(12));
+	view->SetLayout(fWorkingLayout);
+	fWorkingLayout->AddItem(fWorkingGlue[0]);
+	fWorkingLayout->AddView(fPulse, 1.0f);
+	fWorkingLayout->AddView(fWorkingTitle, 0.0f);
+	fWorkingLayout->AddView(fProgress, 0.0f);
+	fWorkingLayout->AddItem(fWorkingGlue[1]);
 	return view;
 }
 
@@ -942,8 +948,35 @@ RecoveryWindow::_Show(int32 page)
 		pulse ? fPulse->Show() : fPulse->Hide();
 	if (fWorkingTitle->IsHidden(fWorkingTitle) != pulse)
 		pulse ? fWorkingTitle->Hide() : fWorkingTitle->Show();
-	fWorkingGlue[0]->SetVisible(!pulse);
-	fWorkingGlue[1]->SetVisible(!pulse);
+	// The glue is taken out of the layout, not hidden: SetVisible() on a
+	// BSpaceLayoutItem does not invalidate the layout, so in build w29 the
+	// glue kept its share and the pebble and the bar sat together in the
+	// middle (lead's review, 8 Dec 2026). Without it the pebble takes the
+	// free height and the bar is at the bottom.
+	if (pulse) {
+		for (int32 i = 0; i < 2; i++) {
+			if (fWorkingLayout->IndexOfItem(fWorkingGlue[i]) >= 0)
+				fWorkingLayout->RemoveItem(fWorkingGlue[i]);
+		}
+	} else {
+		if (fWorkingLayout->IndexOfItem(fWorkingGlue[0]) < 0)
+			fWorkingLayout->AddItem(0, fWorkingGlue[0]);
+		if (fWorkingLayout->IndexOfItem(fWorkingGlue[1]) < 0) {
+			fWorkingLayout->AddItem(fWorkingLayout->CountItems(),
+				fWorkingGlue[1]);
+		}
+	}
+	// Erase has no buttons: the bar ends where the bottom of the button
+	// row is on the other pages (n5r, with Stop under the bar; Recovery
+	// has no Stop).
+	if (pulse) {
+		fButtonRow->SetInsets(install_px(28), 0, install_px(28), 0);
+		fWorkingLayout->SetInsets(0, 0, 0, install_px(22));
+	} else {
+		fButtonRow->SetInsets(install_px(28), install_px(14), install_px(28),
+			install_px(22));
+		fWorkingLayout->SetInsets(0, 0, 0, 0);
+	}
 	fPulse->SetRunning(pulse);
 
 	switch (page) {

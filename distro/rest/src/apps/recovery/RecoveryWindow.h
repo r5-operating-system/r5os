@@ -22,6 +22,7 @@ class BButton;
 class BCardLayout;
 class BCheckBox;
 class BGridView;
+class BGroupLayout;
 class BLayoutItem;
 class BMenuField;
 class BStatusBar;
@@ -134,6 +135,8 @@ private:
 			BStatusBar*			fProgress;
 			InstallPulse*		fPulse;
 			BLayoutItem*		fWorkingGlue[2];
+			BGroupLayout*		fWorkingLayout;
+			BGroupLayout*		fButtonRow;
 
 			BAppearanceKit::BIconView* fDoneIcon;
 			InstallLabel*		fDoneTitle;
