@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <Drivers.h>
 
@@ -323,8 +324,13 @@ static status_t
 r5_pstate_control(void* cookie, uint32 op, void* data, size_t length)
 {
 	(void)cookie;
-	if (op == R5_PSTATE_WC_DIRECT_MAP)
+	if (op == R5_PSTATE_WC_DIRECT_MAP) {
+		// The node is readable by everyone (CPU report, installer audit C1);
+		// the self-test changes the kernel's direct map, so only root.
+		if (geteuid() != 0)
+			return B_NOT_ALLOWED;
 		return r5_wc_direct_map_selftest(48);
+	}
 	if (op != R5_PSTATE_GET_KERNEL_INFO)
 		return B_BAD_VALUE;
 	if (data == NULL || length < sizeof(r5_pstate_kernel_info)

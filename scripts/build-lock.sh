@@ -15,7 +15,12 @@
 # 7200) limits the wait; 0 means "fail at once if busy".
 
 if [ "${R5_BUILD_LOCK_HELD:-}" != 1 ]; then
-	R5_BUILD_LOCK_FILE=${R5_BUILD_LOCK_FILE:-/home/nickr/r5os/.r5-build.lock}
+	if [ -z "${R5_BUILD_LOCK_FILE:-}" ]; then
+		r5_lock_tree="$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/../haiku")" || exit 1
+		R5_BUILD_LOCK_FILE="$(dirname "$r5_lock_tree")/.r5-build.lock"
+		unset r5_lock_tree
+	fi
+	export R5_BUILD_LOCK_FILE
 	R5_BUILD_LOCK_WHO="$R5_BUILD_LOCK_FILE.who"
 	exec 9>>"$R5_BUILD_LOCK_FILE"
 	if ! flock -n 9; then

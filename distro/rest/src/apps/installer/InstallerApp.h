@@ -19,6 +19,13 @@
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+class InstallBackdrop;
+// SPDX-SnippetEnd
+
+
 class InstallerApp : public BApplication {
 public:
 								InstallerApp();
@@ -30,6 +37,11 @@ public:
 
 private:
 			EULAWindow*			fEULAWindow;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			InstallBackdrop*	fBackdrop;
+// SPDX-SnippetEnd
 };
 
 #endif // INSTALLER_APP_H

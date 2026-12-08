@@ -71,6 +71,7 @@ All rights reserved.
 // SPDX-License-Identifier: MIT
 #include "DeskbarStyle.h"
 #include "IconColumnMenuItem.h"
+#include "InstallerItems.h"
 #include <WindowEffects.h>
 #include <ControlLook.h>
 // SPDX-SnippetEnd
@@ -200,6 +201,13 @@ TDeskbarMenu::StartBuildingItemList()
 {
 	RemoveItems(0, CountItems(), true);
 	fAddState = kStart;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The installer's pebble menu has its three items only, no folder.
+	if (R5Deskbar::InstallerMode())
+		return true;
+// SPDX-SnippetEnd
 	return BNavMenu::StartBuildingItemList();
 }
 
@@ -207,6 +215,14 @@ TDeskbarMenu::StartBuildingItemList()
 void
 TDeskbarMenu::DoneBuildingItemList()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (R5Deskbar::InstallerMode()) {
+		// BNavMenu did not start: it has no item list
+		return;
+	}
+// SPDX-SnippetEnd
 	if (fItemList->CountItems() <= 0) {
 		BMenuItem* item
 			= new BMenuItem(B_TRANSLATE("<Deskbar folder is empty>"), 0);
@@ -228,6 +244,18 @@ TDeskbarMenu::DoneBuildingItemList()
 bool
 TDeskbarMenu::AddNextItem()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Answers 15 and 17: "Try R5 without installing", Terminal and
+	// DriveSetup, gray while the disk is written (InstallerItems.cpp).
+	if (R5Deskbar::InstallerMode()) {
+		if (fAddState == kStart)
+			R5Deskbar::AddInstallerMenuItems(this);
+		fAddState = kDone;
+		return false;
+	}
+// SPDX-SnippetEnd
 	if (fAddState == kStart)
 		return AddStandardDeskbarMenuItems();
 
@@ -626,6 +654,9 @@ TDeskbarMenu::ResetTargets()
 				case kSwitchUserSession:
 				case kOpenSharedFolder:
 				case kOpenSettings:
+				case R5Deskbar::kMsgInstallerTryR5:
+				case R5Deskbar::kMsgInstallerTerminal:
+				case R5Deskbar::kMsgInstallerDriveSetup:
 // SPDX-SnippetEnd
 				case kRealignReplicants:
 				case kShowHideTime:

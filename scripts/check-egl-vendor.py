@@ -11,10 +11,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-PKG = Path("/home/nickr/r5os/haiku/generated.x86_64/objects/linux/x86_64/release/tools/package/package")
-DL = Path("/home/nickr/r5os/haiku/generated.x86_64/download")
-BUILT = Path("/home/nickr/r5os/haiku/generated.x86_64/build_packages")
-SYS = Path("/home/nickr/r5os/haiku/generated.x86_64/cross-tools-x86_64/sysroot/boot/system/lib")
+BUILD = Path(__file__).resolve().parents[1] / "haiku" / "generated.x86_64"
+PKG = BUILD / "objects/linux/x86_64/release/tools/package/package"
+DL = BUILD / "download"
+BUILT = BUILD / "build_packages"
+SYS = BUILD / "cross-tools-x86_64/sysroot/boot/system/lib"
 STAGE = Path("/tmp/r5-egl-check")
 
 
@@ -61,6 +62,8 @@ def main():
         DL / "libdrm-2.4.124-7-x86_64.hpkg",
         DL / "expat-2.8.2-1-x86_64.hpkg",
         DL / "gcc_syslibs-13.3.0_2023_08_10-6-x86_64.hpkg",
+        # Fresh cross-toolchains may keep the guest libraries only here.
+        BUILD / "objects/haiku/x86_64/packaging/packages/haiku.hpkg",
     ):
         dest = STAGE / root.name
         extract(root, dest)

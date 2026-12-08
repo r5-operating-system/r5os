@@ -88,6 +88,13 @@ public:
 	virtual	void				GetHeightForWidth(float width, float* min,
 									float* max, float* preferred);
 
+			// A tall card of a choice between a few large options (the
+			// welcome screen's Try R5 and Install R5): the icon 1:1 in the
+			// middle, the title centred under it, the marker in its own
+			// corner; no summary, tag or usage bar. Added 7 Dec 2026.
+			void				SetIconAbove(bool above);
+			bool				IconAbove() const;
+
 private:
 			struct Data;
 

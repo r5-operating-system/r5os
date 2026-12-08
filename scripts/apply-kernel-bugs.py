@@ -257,6 +257,14 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/drivers/input/hid_shared/HIDReportItem.h",
         "src/add-ons/kernel/drivers/bus/usb/usb_raw.cpp",
         "src/add-ons/kernel/drivers/bus/usb/usb_raw.h",
+        # R5: only root reaches disks and partitions (installer security
+        # audit C1): devfs enforces node modes, the disk device manager's
+        # changing calls need uid 0, the pty driver gives the slave itself
+        "src/system/kernel/device_manager/devfs.cpp",
+        "headers/private/kernel/fs/devfs.h",
+        "src/system/kernel/disk_device_manager/ddm_userland_interface.cpp",
+        "src/add-ons/kernel/drivers/pty/driver.cpp",
+        "headers/private/system/r5_devfs_defs.h",
         "src/add-ons/kernel/drivers/input/i2c_elan/Driver.cpp",
         "src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.cpp",
         "src/add-ons/kernel/drivers/input/i2c_elan/ELANDevice.h",
@@ -568,11 +576,24 @@ def install_boot_menu() -> None:
         "src/system/boot/platform/efi/menu.cpp",
         "src/system/boot/platform/efi/r5_other_systems.cpp",
         "src/system/boot/platform/efi/r5_other_systems.h",
+        # the disk the EFI loader was started from boots first
+        "src/system/boot/platform/efi/devices.cpp",
         "src/system/boot/platform/bios_ia32/menu.cpp",
         "src/system/boot/platform/bios_ia32/keyboard.cpp",
     ):
         install_file(root / "distro/kernel" / relative, HAIKU / relative,
             "boot menu")
+
+
+def install_boot_try() -> None:
+    """Boot counter (docs/BOOT-TRY.md): the loader's main.cpp reads R5BootTry
+    when it chose the volume by itself and falls back to the previous package
+    state. The header and the EFI side are installed by install_efi_runtime();
+    the boot menu (menu.cpp) by install_boot_menu()."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    relative = "src/system/boot/loader/main.cpp"
+    install_file(root / "distro/kernel" / relative, HAIKU / relative,
+        "boot counter")
 
 
 def install_efi_runtime() -> None:
@@ -583,6 +604,10 @@ def install_efi_runtime() -> None:
     (HAIKU / "src/add-ons/kernel/generic/efi").mkdir(exist_ok=True)
     for relative in (
         "headers/os/drivers/EFI.h",
+        "headers/private/drivers/r5_efi_vars.h",
+        # the boot counter R5BootTry (docs/BOOT-TRY.md): loader, efi_vars,
+        # sudo_server
+        "headers/private/drivers/r5_boot_try.h",
         "headers/private/kernel/boot/r5_efi_runtime.h",
         "src/system/boot/platform/efi/Jamfile",
         "src/system/boot/platform/efi/cpu.cpp",
@@ -599,6 +624,7 @@ def install_efi_runtime() -> None:
         "src/add-ons/kernel/generic/efi/efi_call_x86_64.S",
         "src/add-ons/kernel/generic/efi/arch_none.cpp",
         "src/add-ons/kernel/generic/efi/efi_test.cpp",
+        "src/add-ons/kernel/generic/efi/efi_vars.cpp",
     ):
         install_file(root / "distro/kernel" / relative, HAIKU / relative,
             "efi")
@@ -717,6 +743,7 @@ def main() -> int:
     install_gpio()
     install_efi_runtime()
     install_boot_menu()
+    install_boot_try()
     install_rtsx()
     install_bfs_sticky()
     install_kit_crypt()

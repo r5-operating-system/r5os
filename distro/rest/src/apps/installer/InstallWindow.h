@@ -11,6 +11,7 @@
 #define INSTALL_WINDOW_H
 
 
+#include <Message.h>
 #include <String.h>
 #include <Window.h>
 
@@ -18,6 +19,7 @@
 
 
 class BButton;
+class BMessageRunner;
 class BCardLayout;
 class BCheckBox;
 class BStatusBar;
@@ -27,7 +29,16 @@ class BView;
 class InstallHeader;
 class InstallPulse;
 class InstallStepLine;
+class InstallText;
 class WorkerThread;
+struct install_system_names;
+
+// The application asks the window to build itself again in a new language
+// (step 2: a language from the pill).
+enum {
+	R5_INSTALL_REBUILD = 'r5RB'
+};
+
 
 namespace BAppearanceKit {
 	class BAccentButton;
@@ -41,7 +52,7 @@ namespace BAppearanceKit {
 
 class InstallWindow : public BWindow {
 public:
-								InstallWindow();
+								InstallWindow(const BMessage* state = NULL);
 	virtual						~InstallWindow();
 
 	virtual	void				MessageReceived(BMessage* message);
@@ -77,6 +88,13 @@ private:
 			void				_Back();
 
 			void				_ScanDisks();
+			void				_DisksChanged();
+			void				_CheckSystems();
+			void				_SystemsChecked(const BMessage* message);
+			void				_StopSystemChecks();
+			void				_ApplySystemNames();
+			void				_UpdateNextToCard();
+	static	status_t			_CheckSystemsThread(void* data);
 			void				_FillDiskCards();
 			void				_FillPartitionCards();
 			InstallDisk*		_ChosenDisk() const;
@@ -101,15 +119,24 @@ private:
 			void				_SetCancelSemaphore(sem_id id,
 									bool alreadyLocked = false);
 			void				_InstallStopped(BMessage* message);
-			void				_InstallFinished();
+			void				_FillFailure();
+			void				_InstallFinished(const BMessage* message);
+			void				_UpdateCountdown();
 
 			void				_ShowProgress(off_t done, off_t total,
 									bigtime_t elapsed);
 			void				_LaunchDriveSetup();
 			void				_SetDriveSetupRunning(bool running);
-			void				_CheckInstallationMedia();
 			void				_SaveLog();
 			void				_Restart();
+
+			// Step 2: full screen and Deskbar's installer pill.
+			void				_SaveState(BMessage& state) const;
+			void				_RestoreState(const BMessage& state);
+			void				_Rebuild();
+			void				_TellDeskbar();
+			void				_AskToTryR5();
+	static	BString				_PreferredLanguage();
 
 private:
 			InstallHeader*		fHeader;
@@ -135,8 +162,8 @@ private:
 			BAppearanceKit::BPasswordControl* fPasswordField;
 			BAppearanceKit::BPasswordControl* fConfirmField;
 			BAppearanceKit::BPasswordStrengthBar* fStrength;
-			BStringView*		fStrengthHint;
-			BStringView*		fUsernameHint;
+			InstallText*		fStrengthHint;
+			InstallText*		fUsernameHint;
 			bool				fUsernameEdited;
 
 			// Overview
@@ -152,6 +179,11 @@ private:
 			BStatusBar*			fProgress;
 			BAppearanceKit::BNote* fFailureNote;
 			BStringView*		fFailureDetail;
+			BStringView*		fDoneText;
+			BStringView*		fDoneStartMenu;
+			// Done: the seconds until the restart, one message a second.
+			BMessageRunner*		fCountdownRunner;
+			int32				fCountdown;
 
 			// Footer
 			BButton*			fBackButton;
@@ -166,13 +198,26 @@ private:
 			partition_id		fChosenPartition;
 			off_t				fChosenOffset;
 			int32				fMode;
-			partition_id		fSourceDevice;
+			// SystemCheck runs on a thread of its own, as it mounts
+			// read-only; its answer is kept per disk layout.
+			BObjectList<install_system_names, true> fSystemNames;
+			thread_id			fCheckThread;
+			int32				fStopChecks;
 
 			WorkerThread*		fWorker;
 			sem_id				fCancelSemaphore;
 			bool				fInstalling;
 			bool				fDriveSetupRunning;
 			bool				fDone;
+			// Something on a disk was written (a stopped or failed
+			// installation that had begun, or a finished one).
+			bool				fDiskChanged;
+			// What the worker said when it stopped: the "R5 couldn't be
+			// installed" screen is written from it, also again in another
+			// language.
+			BMessage			fFailure;
+			// The language the window was built in.
+			BString				fLanguage;
 };
 
 

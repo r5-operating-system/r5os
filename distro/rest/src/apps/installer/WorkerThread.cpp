@@ -132,6 +132,80 @@ public:
 			// Accounts step 5: the marker of the live medium (Try R5). An
 			// installed R5 is not the live medium.
 			fIgnorePaths.insert("system/settings/r5-live-medium");
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Installer audit H2 (docs/reviews/SECURITY-AUDIT-INSTALLER-
+			// 2026-12.md): the new disk starts fresh, not with the Try R5
+			// session. The grants of the administrator prompt, the
+			// session and guest files, and who owns /boot/home (Login's
+			// home walk runs again for the new administrator).
+			static const char* const kSessionFiles[] = {
+				"system/settings/r5-machine-unlock",
+				"system/settings/r5-desktop-session",
+				"system/settings/r5-desktop-sessions",
+				"system/settings/r5-guest-enabled",
+				"system/settings/r5-guest-uid",
+				"system/settings/r5-home-owner",
+				// The installed R5 makes its own network keys at its first
+				// start: the IPv6 privacy key (SLAACClient, RFC 7217) is
+				// made again when it is missing. The DNS servers net_server
+				// wrote from DHCP are left out in ShouldCopyEntry().
+				"system/settings/network/ipv6_privacy_key",
+				// The replicants on the Try R5 sign-in screen; Login makes
+				// an empty shelf at its first start.
+				"system/settings/x-vnd.Haiku-Login/Shelf",
+				// The homes of the people made on the medium; their
+				// account lines are left out by sudo_server
+				// (kMsgSudoInstallAccount).
+				"home/users",
+				NULL
+			};
+			for (int i = 0; kSessionFiles[i] != NULL; i++)
+				fIgnorePaths.insert(kSessionFiles[i]);
+
+			// Folders that come along empty: logs, run files, temporary
+			// files (the installer log is in system/cache/tmp), the
+			// mounts of archives, and root's home.
+			static const char* const kEmptyFolders[] = {
+				"system/var/log",
+				"system/var/run",
+				"system/var/root",
+				"system/var/r5-archives",
+				"system/cache/tmp",
+				NULL
+			};
+			for (int i = 0; kEmptyFolders[i] != NULL; i++)
+				fEmptyFolders.insert(kEmptyFolders[i]);
+
+			// /boot/home: the image's folders, and of the files only the
+			// person's language and keyboard (_CarrySettings() takes them
+			// too) and the kernel driver settings, which are about the
+			// machine. Everything else the live session wrote (browser,
+			// mail, shell history, ~/.ssh, Desktop files) stays on the
+			// medium. Folders under these come along empty, except under
+			// home/config/settings/kernel.
+			static const char* const kHomeKept[] = {
+				"home/Desktop",
+				"home/Shared",
+				"home/mail",
+				"home/config",
+				"home/config/cache",
+				"home/config/packages",
+				"home/config/settings",
+				"home/config/settings/Locale settings",
+				"home/config/settings/Key_map",
+				"home/config/var",
+				"home/config/non-packaged",
+				NULL
+			};
+			for (int i = 0; kHomeKept[i] != NULL; i++)
+				fHomeKept.insert(kHomeKept[i]);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 
 			// Issue #68: never overwrite existing accounts or password hashes
 			// when reinstalling onto a disk that already has them.
@@ -185,13 +259,106 @@ public:
 				return false;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		std::string entryPath(path);
+		std::string::size_type slash = entryPath.rfind('/');
+		if (slash != std::string::npos
+			&& fEmptyFolders.find(entryPath.substr(0, slash))
+				!= fEmptyFolders.end()) {
+			printf("leaving out '%s', its folder comes along empty.\n", path);
+			return false;
+		}
+		if (entryPath.compare(0, 5, "home/") == 0
+			&& !_IsKeptInHome(entry, entryPath, statInfo)) {
+			printf("leaving out '%s', it belongs to the live session.\n",
+				path);
+			return false;
+		}
+		if (entryPath == "system/settings/network/resolv.conf"
+			&& !_IsStaticResolvConf(entry)) {
+			printf("leaving out '%s', DHCP wrote it in the live session.\n",
+				path);
+			return false;
+		}
+// SPDX-SnippetEnd
+
 		return true;
 	}
 
 private:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// DNS servers the person typed in Settings (Connections) carry the line
+	// "# Static DNS Only", which net_server keeps (NetServer.cpp). Those
+	// come along; servers from DHCP or IPv6 RDNSS belong to the network the
+	// live session was on, and the installed R5 asks again.
+	bool _IsStaticResolvConf(const BEntry& entry) const
+	{
+		BPath resolvPath;
+		if (entry.GetPath(&resolvPath) != B_OK)
+			return false;
+		FILE* file = fopen(resolvPath.Path(), "r");
+		if (file == NULL)
+			return false;
+		bool isStatic = false;
+		char line[256];
+		while (fgets(line, sizeof(line), file) != NULL) {
+			if (strncmp(line, "# Static DNS Only", 17) == 0) {
+				isStatic = true;
+				break;
+			}
+		}
+		fclose(file);
+		return isStatic;
+	}
+
+	bool _IsKeptInHome(const BEntry& entry, const std::string& path,
+		const struct stat& statInfo) const
+	{
+		if (fHomeKept.find(path) != fHomeKept.end())
+			return true;
+		static const char kKernelSettings[] = "home/config/settings/kernel";
+		if (path.compare(0, sizeof(kKernelSettings) - 1, kKernelSettings) == 0
+			&& (path.length() == sizeof(kKernelSettings) - 1
+				|| path[sizeof(kKernelSettings) - 1] == '/')) {
+			return true;
+		}
+		// The folders of Haiku's non-packaged tree (common-tail), not
+		// what was installed in them.
+		if (S_ISDIR(statInfo.st_mode)
+			&& path.compare(0, 25, "home/config/non-packaged/") == 0) {
+			return true;
+		}
+		// The links the image puts on the Desktop point into the system.
+		if (S_ISLNK(statInfo.st_mode)
+			&& path.compare(0, 13, "home/Desktop/") == 0) {
+			BPath linkPath;
+			char target[B_PATH_NAME_LENGTH];
+			if (entry.GetPath(&linkPath) != B_OK)
+				return false;
+			ssize_t length = readlink(linkPath.Path(), target,
+				sizeof(target) - 1);
+			if (length <= 0)
+				return false;
+			target[length] = '\0';
+			return strncmp(target, "/boot/system/", 13) == 0;
+		}
+		return false;
+	}
+// SPDX-SnippetEnd
+
 	typedef std::set<std::string> StringSet;
 
 			StringSet			fIgnorePaths;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			StringSet			fEmptyFolders;
+			StringSet			fHomeKept;
+// SPDX-SnippetEnd
 			StringSet			fPackageFSRootPaths;
 			dev_t				fSourceDevice;
 };
@@ -266,7 +433,12 @@ WorkerThread::_WriteBootSector(BPath &path)
 	find_directory(B_BEOS_BOOT_DIRECTORY, &bootPath);
 	BString command;
 	command.SetToFormat("makebootable \"%s\"", path.Path());
-	_SetStatusMessage(B_TRANSLATE("Writing bootsector."));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Each step names itself the same way (owner, 8 Dec 2026).
+	_SetStatusMessage(B_TRANSLATE("Installing bootloader"));
+	// SPDX-SnippetEnd
 	return system(command.String());
 }
 
@@ -274,7 +446,11 @@ WorkerThread::_WriteBootSector(BPath &path)
 status_t
 WorkerThread::_LaunchFinishScript(BPath &path)
 {
-	_SetStatusMessage(B_TRANSLATE("Finishing installation."));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_SetStatusMessage(B_TRANSLATE("Finishing installation"));
+	// SPDX-SnippetEnd
 
 	BString command;
 	command.SetToFormat("mkdir -p \"%s/system/cache/tmp\"", path.Path());
@@ -1107,6 +1283,21 @@ WorkerThread::_MountPartition(partition_id id, BPath& mountPoint,
 	// ("/R51") on the boot file system, and taking B_OK as the volume
 	// gave volume 0 (QEMU, 7 Dec 2026).
 	bool here = false;
+	// On the medium the mount_server mounts Windows' start partition only
+	// read-only (installer audit M4). To write R5's loader there the
+	// installer mounts it read-write itself, and unmounts it afterwards.
+	BVolume current;
+	if (!readOnly && partition->IsMounted()
+		&& partition->GetVolume(&current) == B_OK && current.IsReadOnly()) {
+		status = partition->Unmount();
+		install_log("Mount %" B_PRId32 ": read-only, unmounted to write: %s",
+			id, strerror(status));
+		if (status != B_OK)
+			return status;
+		status = fDDRoster.GetPartitionWithID(id, &device, &partition);
+		if (status != B_OK)
+			return status;
+	}
 	if (!partition->IsMounted()) {
 		// Read-only to only look (SystemCheck does the same): a read-write
 		// FAT mount may already write the dirty flag or the FSInfo sector.
@@ -1466,6 +1657,43 @@ WorkerThread::_WriteFallbackLoader(partition_id efiID)
 }
 
 
+/*!	Step 3 of docs/design/INSTALLER.md: R5 first in the firmware's start
+	menu, and the next start goes to the new disk even with the stick still
+	in (r5_efi_add_boot_entry(), r5_efi_set_boot_next(), through
+	sudo_server; the installer runs as root). Not fatal: the fallback file
+	that _WriteFallbackLoader() wrote starts R5 on most computers
+	(section 7). B_NOT_SUPPORTED on a BIOS start, in safe mode and for the
+	stick itself; every result is one line in the log. "_number" gets the
+	entry's number once the entry is added, also when BootNext then fails
+	(R5 is first in BootOrder then), and -1 when no entry was added.
+*/
+status_t
+WorkerThread::_AddBootEntry(partition_id efiID, int32& _number)
+{
+	_number = -1;
+	BDiskDevice device;
+	BPartition* partition = NULL;
+	BPath path;
+	uint16 number = 0;
+	status_t status = fDDRoster.GetPartitionWithID(efiID, &device,
+		&partition);
+	if (status == B_OK)
+		status = partition->GetPath(&path);
+	if (status == B_OK)
+		status = r5_efi_add_boot_entry(path.Path(), NULL, &number);
+	if (status != B_OK) {
+		install_log("Start: no boot entry (%s), the fallback loader starts R5",
+			strerror(status));
+		return status;
+	}
+	_number = number;
+	status = r5_efi_set_boot_next(number);
+	install_log("Start: boot entry %04X first, BootNext: %s", number,
+		strerror(status));
+	return status;
+}
+
+
 status_t
 WorkerThread::_WriteLoaderTo(const BPath& mountPoint, const BPath& loaderPath)
 {
@@ -1581,7 +1809,7 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 		return _R5Error(B_CANCELED, R5_STAGE_PREPARE, false);
 
 	// 1. Prepare the disk. Nothing has been written before this point.
-	_SetStatusMessage(B_TRANSLATE("Preparing the disk."));
+	_SetStatusMessage(B_TRANSLATE("Preparing disk"));
 	partition_id bfsID = -1;
 	partition_id efiID = -1;
 	bool changed = false;
@@ -1600,7 +1828,10 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 	if (err != B_OK)
 		return _R5Error(err, R5_STAGE_PREPARE, true);
 	// From here on the new volume is unmounted again at every return.
-	err = _InstallOnto(choices, srcDirectory, targetDirectory, efiID);
+	status_t bootEntry = B_NOT_SUPPORTED;
+	int32 bootEntryNumber = -1;
+	err = _InstallOnto(choices, srcDirectory, targetDirectory, efiID,
+		bootEntry, bootEntryNumber);
 	if (err == B_OK)
 		sync();
 	_UnmountPartition(bfsID);
@@ -1608,7 +1839,14 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 		return err;
 
 	install_log("Install: done");
-	fOwner.SendMessage(MSG_INSTALL_FINISHED);
+	// "boot entry" B_OK: R5 is first in the firmware's start menu and the
+	// next start goes to the new disk (BootNext), also with the stick still
+	// in. "boot entry number" is the entry's number when it was added, also
+	// when BootNext failed after it, and -1 when there is none.
+	BMessage finished(MSG_INSTALL_FINISHED);
+	finished.AddInt32("boot entry", bootEntry);
+	finished.AddInt32("boot entry number", bootEntryNumber);
+	fOwner.SendMessage(&finished);
 	return B_OK;
 }
 
@@ -1618,7 +1856,8 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 */
 status_t
 WorkerThread::_InstallOnto(const BMessage& choices, const BPath& srcDirectory,
-	const BPath& targetDirectory, partition_id efiID)
+	const BPath& targetDirectory, partition_id efiID, status_t& bootEntry,
+	int32& bootEntryNumber)
 {
 	if (strcmp(targetDirectory.Path(), srcDirectory.Path()) == 0
 		|| strcmp(targetDirectory.Path(), BOOT_PATH) == 0) {
@@ -1666,6 +1905,12 @@ WorkerThread::_InstallOnto(const BMessage& choices, const BPath& srcDirectory,
 	err = _LaunchFinishScript(target);
 	if (err != B_OK)
 		return _R5Error(err, R5_STAGE_START, true);
+
+	// The firmware's variables last, once nothing can fail any more: a
+	// failed install never puts R5 first in the start menu (independent
+	// review of #5026).
+	if (efiID >= 0)
+		bootEntry = _AddBootEntry(efiID, bootEntryNumber);
 	return B_OK;
 }
 // SPDX-SnippetEnd

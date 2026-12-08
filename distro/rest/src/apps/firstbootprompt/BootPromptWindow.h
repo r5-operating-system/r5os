@@ -15,24 +15,29 @@
 #include <Window.h>
 
 
-enum {
-	MSG_LANGUAGE_SELECTED	= 'lngs',
-	MSG_KEYMAP_SELECTED	= 'kmps',
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	MSG_THEME_SELECTED	= 'thms',
-// SPDX-SnippetEnd
+// The welcome screen (docs/design/INSTALLER.md, section 1a): the language
+// and keymap lists and the theme menu left the window for the pill (W1).
+enum {
+	MSG_WELCOME_NEXT		= 'r5wn',
+	// The app started the installer and waits for its window (W4).
+	MSG_HAND_OVER_STARTED	= 'r5hs',
+	// The installer did not come; the welcome screen can be used again.
+	MSG_HAND_OVER_ENDED		= 'r5he'
 };
 
 
+class BBitmap;
 class BButton;
-class BLanguage;
-class BListView;
-class BMenuItem;
-class BMenuField;
-class BStringView;
-class BTextView;
+class InstallHeader;
+class InstallLabel;
+
+namespace BAppearanceKit {
+	class BChoiceCard;
+}
+// SPDX-SnippetEnd
 
 
 class BootPromptWindow : public BWindow {
@@ -45,28 +50,18 @@ public:
 private:
 			void				_InitCatalog(bool saveSettings);
 			void				_UpdateStrings();
-			void				_UpdateKeymapsMenu();
-			void				_PopulateLanguages();
-			void				_PopulateKeymaps();
-			void				_ActivateKeymap(const BMessage* message) const;
-			status_t			_GetCurrentKeymapRef(entry_ref& ref) const;
-			BMenuItem*			_KeymapItemForLanguage(
-									BLanguage& language) const;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			BBitmap*			_CardIcon(const char* name) const;
 
 private:
-			BTextView*			fInfoTextView;
-			BStringView*		fLanguagesLabelView;
-			BStringView*		fKeymapsMenuLabel;
-			BListView*			fLanguagesListView;
-			BMenuField*			fKeymapsMenuField;
-			BMenuItem*			fDefaultKeymapItem;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-			BMenuField*			fThemeMenuField;
+			InstallHeader*		fHeader;
+			BAppearanceKit::BChoiceCard*	fTryCard;
+			BAppearanceKit::BChoiceCard*	fInstallCard;
+			InstallLabel*		fHint;
+			BButton*			fNextButton;
 // SPDX-SnippetEnd
-			BButton*			fDesktopButton;
-			BButton*			fInstallerButton;
 };
 
 

@@ -1,3 +1,13 @@
+R5 2026.1-dev Build 10098 - Try R5 or install it
+
+When you start R5 from a USB stick, it now opens with a welcome screen. Choose Try R5 to look around without changing anything on your computer, or Install R5 to put it on a disk. Your language and keyboard are at the top right.
+
+The installer is new as well. It can use a whole disk or the free space on one, and it sets up your own account while it copies. It also tells you what's already on each disk, like Windows or Ubuntu. Changed your mind before the copying starts? Click the R5 button at the top right and choose Try R5 without installing.
+
+On newer computers, R5 puts itself first in the list of systems your computer can start, so the restart takes you straight to your new system, even with the USB stick still plugged in. R5 also starts in a sharp screen resolution right away.
+
+Is Windows on the computer too? Press Space or Esc while R5 starts, and pick Windows from the menu.
+
 R5 2026.1-dev Build 10097 - Every archive opens like a folder
 
 Archives like tar, 7z, rar and cab now open like a folder. Take out the one file you need without unpacking the rest.

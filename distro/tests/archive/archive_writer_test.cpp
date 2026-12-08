@@ -8,7 +8,8 @@
  * sizes, dates, link targets and contents. Also checks that the writer
  * refuses ".." and a bare root, keeps no '/' in front of a path, gathers
  * data of unknown size (in memory, and over 32 MB in a file), and that a
- * writer deleted without Finish() leaves no file behind.
+ * writer deleted without Finish() leaves no file behind, and that a
+ * caller's stream (a BMallocIO on the stack) is left to the caller.
  *
  *   archive_writer_test WORKDIR
  *
@@ -497,6 +498,36 @@ test_unfinished(const archive_format_info& info, const BString& work)
 }
 
 
+// The caller keeps a stream it passes in: a BMallocIO on the stack must
+// survive the writer and hold the archive afterwards.
+static void
+test_caller_stream(const archive_format_info& info)
+{
+	BMallocIO archive;
+	{
+		BArchiveWriter writer(&archive, info.name);
+		if (writer.InitCheck() != B_OK) {
+			BString why("BArchiveWriter(BPositionIO*): ");
+			fail(info.name, (why << strerror(writer.InitCheck())).String());
+			return;
+		}
+		BMemoryIO data("caller keeps the stream", 23);
+		if (writer.AddData(&data, "x.txt", 23) != B_OK
+			|| writer.Finish() != B_OK) {
+			fail(info.name, "writing to a caller's BMallocIO");
+			return;
+		}
+	}
+	// Still ours: written to, and usable after the writer is gone.
+	if (archive.BufferLength() == 0
+		|| archive.Seek(0, SEEK_END) != (off_t)archive.BufferLength()) {
+		fail(info.name, "the caller's BMallocIO after the writer");
+		return;
+	}
+	printf("PASS %s writer leaves the caller's stream\n", info.name);
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -547,6 +578,7 @@ main(int argc, char** argv)
 		printf("format %s (%s)\n", info.name, info.label);
 		test_format(info, work, tree);
 		test_unfinished(info, work);
+		test_caller_stream(info);
 	}
 	if (writable == 0) {
 		printf("FAIL setup: no format can be written\n");

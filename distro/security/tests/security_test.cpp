@@ -7,14 +7,17 @@
  * - draft-irtf-cfrg-xchacha-03 Section A.3.1 XChaCha20-Poly1305 AEAD vector
  * - BPasswordHash PHC encode, verify, NeedsRehash, malformed inputs, and timing
  * - BSealedData round-trip, tampering (every byte), wrong key/AAD, file sealing
- * - BSecureBuffer wipe and constant-time equality
+ * - BSecureBuffer wipe, constant-time equality and WipeMessageField
  * - BRandom entropy output
  * - r5_security_crypt, the crypt() back end for Argon2id settings
+ * - r5_security_ed25519_*: RFC 8032 Section 7.1 TEST 2, tampering, own keys
  */
 
 
 #include "R5Security.h"
 #include "monocypher/monocypher.h"
+
+#include <Message.h>
 
 #include <chrono>
 #include <cstdio>
@@ -187,6 +190,33 @@ test_secure_buffer()
 			stackZero = false;
 	}
 	CHECK(stackZero, "BSecureBuffer::WipeMemory zeroes stack buffer");
+}
+
+
+static void
+test_wipe_message_field()
+{
+	BMessage message;
+	const char kFirst[] = "first password";
+	const char kSecond[] = "second password";
+	message.AddData("password", B_STRING_TYPE, kFirst, sizeof(kFirst));
+	message.AddData("password", B_STRING_TYPE, kSecond, sizeof(kSecond));
+	message.AddData("user", B_STRING_TYPE, "nicky", 6);
+
+	BSecureBuffer::WipeMessageField(message, "password");
+	CHECK(message.LastRemovedWasZero(),
+		"WipeMessageField zeroes every value before RemoveName");
+	type_code type;
+	int32 count;
+	CHECK(message.GetInfo("password", &type, &count) != B_OK,
+		"WipeMessageField removes the field");
+	CHECK(message.GetInfo("user", &type, &count) == B_OK && count == 1,
+		"WipeMessageField leaves other fields alone");
+
+	BSecureBuffer::WipeMessageField(message, "absent");
+	BSecureBuffer::WipeMessageField(message, NULL);
+	CHECK(message.GetInfo("user", &type, &count) == B_OK,
+		"WipeMessageField ignores a missing or NULL name");
 }
 
 
@@ -446,16 +476,85 @@ test_sealed_data()
 }
 
 
+static void
+unhex(const char* text, uint8* out, size_t size)
+{
+	for (size_t i = 0; i < size; i++) {
+		unsigned int value = 0;
+		sscanf(text + 2 * i, "%2x", &value);
+		out[i] = (uint8)value;
+	}
+}
+
+
+static void
+test_ed25519()
+{
+	// RFC 8032, Section 7.1, TEST 2 (one byte, 0x72).
+	uint8 secretKey[R5_ED25519_SECRET_KEY_SIZE];
+	uint8 publicKey[R5_ED25519_PUBLIC_KEY_SIZE];
+	uint8 expected[R5_ED25519_SIGNATURE_SIZE];
+	unhex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+		secretKey, 32);
+	unhex("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+		publicKey, 32);
+	memcpy(secretKey + 32, publicKey, 32);
+	unhex("92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da"
+		"085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00",
+		expected, 64);
+	const uint8 message = 0x72;
+
+	uint8 signature[R5_ED25519_SIGNATURE_SIZE];
+	CHECK(r5_security_ed25519_sign(secretKey, &message, 1, signature) == B_OK
+		&& memcmp(signature, expected, sizeof(signature)) == 0,
+		"Ed25519 RFC 8032 TEST 2 signature");
+	CHECK(r5_security_ed25519_verify(publicKey, &message, 1, expected) == B_OK,
+		"Ed25519 RFC 8032 TEST 2 verifies");
+
+	const uint8 other = 0x73;
+	CHECK(r5_security_ed25519_verify(publicKey, &other, 1, expected)
+		== B_NOT_ALLOWED, "Ed25519 refuses another message");
+	for (size_t i = 0; i < sizeof(expected); i++) {
+		uint8 tampered[R5_ED25519_SIGNATURE_SIZE];
+		memcpy(tampered, expected, sizeof(tampered));
+		tampered[i] ^= 0x01;
+		if (r5_security_ed25519_verify(publicKey, &message, 1, tampered)
+				!= B_NOT_ALLOWED) {
+			CHECK(false, "Ed25519 refuses a tampered signature");
+			break;
+		}
+	}
+	CHECK(r5_security_ed25519_verify(NULL, &message, 1, expected)
+		== B_BAD_VALUE, "Ed25519 verify refuses NULL key");
+
+	uint8 ownSecret[R5_ED25519_SECRET_KEY_SIZE];
+	uint8 ownPublic[R5_ED25519_PUBLIC_KEY_SIZE];
+	CHECK(r5_security_ed25519_key_pair(ownSecret, ownPublic) == B_OK,
+		"Ed25519 key pair");
+	const char text[] = "channel.json";
+	CHECK(r5_security_ed25519_sign(ownSecret, text, sizeof(text), signature)
+			== B_OK
+		&& r5_security_ed25519_verify(ownPublic, text, sizeof(text),
+			signature) == B_OK,
+		"Ed25519 own key round trip");
+	CHECK(r5_security_ed25519_verify(publicKey, text, sizeof(text), signature)
+		== B_NOT_ALLOWED, "Ed25519 refuses another key");
+	BSecureBuffer::WipeMemory(ownSecret, sizeof(ownSecret));
+}
+
+
 int
 main()
 {
 	test_argon2id_rfc9106_vector();
 	test_xchacha20_poly1305_vector();
 	test_secure_buffer();
+	test_wipe_message_field();
 	test_random();
 	test_password_hash();
 	test_security_crypt();
 	test_sealed_data();
+	test_ed25519();
 
 	if (sFailures == 0) {
 		printf("ALL SECURITY KIT TESTS PASSED\n");

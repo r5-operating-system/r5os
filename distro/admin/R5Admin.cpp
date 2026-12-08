@@ -8,6 +8,11 @@
 
 #include <R5Admin.h>
 
+#include <SudoProtocol.h>
+#include <r5_devfs_defs.h>
+#include <syscalls.h>
+
+#include <Drivers.h>
 #include <InterfaceDefs.h>
 #include <Invoker.h>
 #include <MessageFilter.h>
@@ -21,6 +26,7 @@
 #include <Window.h>
 
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
@@ -284,6 +290,19 @@ r5_admin_send(const BMessenger& service, BMessage* request, BMessage* reply,
 	if (port < 0 || get_port_info(port, &info) != B_OK
 		|| info.team != service.Team())
 		return B_BAD_PORT_ID;
+	// Installer audit M2: the services that take admin requests run as uid
+	// 0 (Login, sudo_server, app_server, the servers of the system launch
+	// file). A program of any account could register a service's
+	// signature while the service is not running, and then receive the
+	// next request, a password included. So a caller that is not root
+	// talks only to a uid 0 team. Root may still address a team of any
+	// account (Login, to the programs of a session).
+	if (geteuid() != 0) {
+		team_info serviceTeam;
+		if (get_team_info(service.Team(), &serviceTeam) != B_OK
+			|| serviceTeam.uid != 0)
+			return B_NOT_ALLOWED;
+	}
 
 	port_id replyPort = create_port(1, "r5 admin reply");
 	if (replyPort < 0)
@@ -340,6 +359,9 @@ r5_admin_send(const BMessenger& service, BMessage* request, BMessage* reply,
 }
 
 
+static bool team_in_grant_file(team_id team);
+
+
 bool
 r5_admin_sender_allowed(const r5_admin_sender& sender)
 {
@@ -356,19 +378,8 @@ r5_admin_sender_allowed(const r5_admin_sender& sender)
 		return true;
 	}
 
-	FILE* grants = fopen("/boot/system/settings/r5-machine-unlock", "r");
-	if (grants == NULL)
-		return false;
-	bool granted = false;
-	long grantTeam;
-	long long until;
-	time_t now = time(NULL);
-	while (!granted
-		&& fscanf(grants, " team %ld until %lld", &grantTeam, &until) == 2) {
-		granted = grantTeam == (long)sender.team && until > (long long)now;
-	}
-	fclose(grants);
-	return granted;
+	// The grant file only when it is Login's (installer audit M2).
+	return team_in_grant_file(sender.team);
 }
 
 
@@ -732,18 +743,7 @@ BAdminRequest::Go(BInvoker* invoker)
 // #pragma mark - password verification and forged-input filter (2 Dec 2026)
 
 
-static const char* const kLiveMediumPath
-	= "/boot/system/settings/r5-live-medium";
 static const bigtime_t kWrongPasswordDelay = 1000000LL;
-
-
-static bool
-admin_is_live_medium()
-{
-	struct stat st;
-	return lstat(kLiveMediumPath, &st) == 0 && S_ISREG(st.st_mode)
-		&& st.st_uid == 0 && (st.st_mode & (S_IWGRP | S_IWOTH)) == 0;
-}
 
 
 static bool
@@ -769,7 +769,7 @@ verify_password_once(const char* userName, const char* password)
 		char spBuf[4096];
 		if (getspnam_r(userName, &spEntry, spBuf, sizeof(spBuf), &sp) != 0
 			|| sp == NULL) {
-			return admin_is_live_medium() && password[0] == '\0';
+			return r5_is_live_medium() && password[0] == '\0';
 		}
 		if (sp->sp_pwdp != NULL)
 			required.SetTo(sp->sp_pwdp);
@@ -778,7 +778,7 @@ verify_password_once(const char* userName, const char* password)
 	}
 
 	if (required.Length() == 0)
-		return admin_is_live_medium() && password[0] == '\0';
+		return r5_is_live_medium() && password[0] == '\0';
 
 	// Locked account ('!' or '*').
 	if (required.ByteAt(0) == '!' || required.ByteAt(0) == '*')
@@ -1135,5 +1135,185 @@ r5_admin_check_login_name(const char* name)
 		if (strcmp(name, kReserved[i]) == 0)
 			return B_NAME_IN_USE;
 	}
+	return B_OK;
+}
+
+
+// #pragma mark - firmware boot entry (7 Dec 2026)
+
+
+static const bigtime_t kEfiTimeout = 60000000;
+	// a write to the firmware's flash can be slow
+
+
+static status_t
+efi_request(BMessage& request, BMessage& reply)
+{
+	status_t status = r5_admin_send(BMessenger(kSudoServerSignature),
+		&request, &reply, kEfiTimeout);
+	if (status != B_OK)
+		return status;
+	return reply.GetInt32("status", B_ERROR);
+}
+
+
+status_t
+r5_efi_add_boot_entry(const char* partitionPath, const char* loaderPath,
+	uint16* _number)
+{
+	if (partitionPath == NULL || _number == NULL)
+		return B_BAD_VALUE;
+	if (loaderPath == NULL)
+		loaderPath = "\\EFI\\BOOT\\BOOTX64.EFI";
+
+	BMessage request(kMsgSudoEfiAddBootEntry);
+	request.AddString("partition", partitionPath);
+	request.AddString("loader", loaderPath);
+	BMessage reply;
+	status_t status = efi_request(request, reply);
+	if (status != B_OK)
+		return status;
+
+	int32 number = reply.GetInt32("number", -1);
+	if (number < 0 || number > 0xffff)
+		return B_ERROR;
+	*_number = (uint16)number;
+	return B_OK;
+}
+
+
+status_t
+r5_efi_set_boot_next(uint16 number)
+{
+	BMessage request(kMsgSudoEfiSetBootNext);
+	request.AddInt32("number", number);
+	BMessage reply;
+	return efi_request(request, reply);
+}
+
+
+bool
+r5_is_live_medium()
+{
+	// The image writes this file; the installer leaves it out
+	// (WorkerThread's fIgnorePaths), so an installed R5 does not have it.
+	struct stat st;
+	return lstat("/boot/system/settings/r5-live-medium", &st) == 0
+		&& S_ISREG(st.st_mode) && st.st_uid == 0
+		&& (st.st_mode & (S_IWGRP | S_IWOTH)) == 0;
+}
+
+
+// #pragma mark - seat devices for the shown person (8 Dec 2026)
+
+
+static int32
+assign_optical_drives_in(const char* directory, uid_t uid, gid_t gid,
+	int32 depth)
+{
+	if (depth > 8)
+		return 0;
+
+	DIR* dir = opendir(directory);
+	if (dir == NULL)
+		return 0;
+
+	int32 count = 0;
+	while (struct dirent* entry = readdir(dir)) {
+		if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
+			continue;
+
+		BString path(directory);
+		path << '/' << entry->d_name;
+
+		struct stat st;
+		if (lstat(path.String(), &st) != 0)
+			continue;
+		if (S_ISDIR(st.st_mode)) {
+			count += assign_optical_drives_in(path.String(), uid, gid,
+				depth + 1);
+			continue;
+		}
+		if (!S_ISCHR(st.st_mode) || strcmp(entry->d_name, "raw") != 0)
+			continue;
+
+		int fd = open(path.String(), O_RDONLY | O_CLOEXEC);
+		if (fd < 0)
+			continue;
+
+		device_geometry geometry;
+		memset(&geometry, 0, sizeof(geometry));
+		status_t status = ioctl(fd, B_GET_GEOMETRY, &geometry,
+			sizeof(geometry));
+		if (status == B_DEV_MEDIA_CHANGED) {
+			status = ioctl(fd, B_GET_GEOMETRY, &geometry,
+				sizeof(geometry));
+		}
+		if (status == B_OK && geometry.device_type == B_CD) {
+			if (fchown(fd, uid, gid) == 0 && fchmod(fd, 0600) == 0)
+				count++;
+		}
+		close(fd);
+	}
+	closedir(dir);
+	return count;
+}
+
+
+int32
+r5_admin_assign_seat_devices()
+{
+	if (geteuid() != 0)
+		return B_PERMISSION_DENIED;
+
+	uid_t uid = 0;
+	gid_t gid = 0;
+	BString login;
+	if (r5_admin_active_session(login) == B_OK) {
+		struct passwd entry;
+		struct passwd* pwd = NULL;
+		char buffer[2048];
+		if (getpwnam_r(login.String(), &entry, buffer, sizeof(buffer), &pwd)
+				== 0 && pwd != NULL && pwd->pw_uid != 0) {
+			uid = pwd->pw_uid;
+			gid = pwd->pw_gid;
+		}
+	}
+
+	r5_devfs_seat_owner owner = { uid, gid };
+	status_t status = _kern_generic_syscall(R5_DEVFS_SYSCALLS,
+		R5_DEVFS_SET_SEAT_OWNER, &owner, sizeof(owner));
+	if (status != B_OK)
+		return status;
+
+	return assign_optical_drives_in("/dev/disk", uid, gid, 0);
+}
+
+
+// #pragma mark - extra firmware boot entry (8 Dec 2026)
+
+
+status_t
+r5_efi_add_extra_boot_entry(const char* partitionPath, const char* loaderPath,
+	const char* description, uint16* _number)
+{
+	if (partitionPath == NULL || loaderPath == NULL || description == NULL
+		|| _number == NULL) {
+		return B_BAD_VALUE;
+	}
+
+	BMessage request(kMsgSudoEfiAddExtraBootEntry);
+	request.AddString("partition", partitionPath);
+	request.AddString("loader", loaderPath);
+	request.AddString("description", description);
+	BMessage reply;
+	status_t status = efi_request(request, reply);
+	if (status != B_OK)
+		return status;
+
+	int32 number = reply.GetInt32("number", -1);
+	if (number < 0 || number > 0xffff)
+		return B_ERROR;
+	*_number = (uint16)number;
 	return B_OK;
 }

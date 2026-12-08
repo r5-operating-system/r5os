@@ -562,13 +562,14 @@ The file is unmodified. sha256 `ab108b90f8d4443eaf6742f1bf6f4454fc43bd5c9f3373cb
 
 ### Monocypher
 
-Location: `distro/security/monocypher/monocypher.c` and `monocypher.h`. Compiled into `libr5security.so` (installed in `/system/lib` on both the regular and minimum images).
+Location: `distro/security/monocypher/monocypher.c`, `monocypher.h`, and the optional Ed25519 files `monocypher-ed25519.c` and `monocypher-ed25519.h` (8 Dec 2026). Compiled into `libr5security.so` (installed in `/system/lib` on both the regular and minimum images).
 
 | Piece | Project | License |
 |---|---|---|
 | `monocypher.c`, `monocypher.h` (4.0.2) | Loup Vaillant (`https://github.com/LoupVaillant/Monocypher`, tag `4.0.2`) | BSD-2-Clause OR CC0-1.0 (R5 takes it under CC0-1.0) |
+| `monocypher-ed25519.c`, `monocypher-ed25519.h` (4.0.2, `src/optional/`) | Loup Vaillant (same repository and tag) | BSD-2-Clause OR CC0-1.0 (R5 takes it under CC0-1.0) |
 
-Both files are unmodified upstream sources. sha256: `monocypher.c` `02174117935699d418443c75a558a287deb06ef8cf7c1adced61d9047d2f323d`, `monocypher.h` `fcaf6ed771358bb4f40fba016f6518ae86ec02b1b877d2cc35ad92d3a26fd7b3`. Source and version record: `distro/security/monocypher/SOURCE.md`. Credited here and in About R5 although CC0-1.0 does not require attribution. The R5 C++ Security Kit wrapper (`distro/security/*.cpp`, `*.h`) is MIT, copyright 2026 R5OS Contributors.
+All four files are unmodified upstream sources. sha256: `monocypher.c` `02174117935699d418443c75a558a287deb06ef8cf7c1adced61d9047d2f323d`, `monocypher.h` `fcaf6ed771358bb4f40fba016f6518ae86ec02b1b877d2cc35ad92d3a26fd7b3`, `monocypher-ed25519.c` `97d581639dfa72be08a6d57deb7d79b736be001cb416819cab196d22559d242b`, `monocypher-ed25519.h` `3a3035181f991a158d0e1c7567258f0bae8ba0f1f23c5512b4a1db1b3c9730ce`. Source and version record: `distro/security/monocypher/SOURCE.md`. Credited here and in About R5 although CC0-1.0 does not require attribution. The R5 C++ Security Kit wrapper (`distro/security/*.cpp`, `*.h`) is MIT, copyright 2026 R5OS Contributors.
 
 ## Not included
 

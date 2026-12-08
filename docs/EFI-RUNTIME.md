@@ -10,8 +10,11 @@ The module `generic/efi/v1` gives kernel drivers the variable services of the UE
 |---|---|
 | `get_variable(name, vendor, buffer, &size, &attributes)` | `B_OK`; `B_BUFFER_OVERFLOW` with the needed size (`buffer` may be `NULL` with size 0); `B_ENTRY_NOT_FOUND`; `B_BAD_VALUE`; `B_NOT_ALLOWED` (security violation); `B_IO_ERROR`; `B_NOT_SUPPORTED` |
 | `get_next_variable_name(name, nameSize, &vendor)` | Start with `""`. `B_ENTRY_NOT_FOUND` after the last name; `B_BUFFER_OVERFLOW` if the name does not fit |
+| `set_variable(name, vendor, attributes, data, size)` | Added 7 Dec 2026, at the end. `size` 0 deletes. `B_OK`; `B_NOT_ALLOWED` for a Secure Boot variable or an authenticated write (see below); `B_READ_ONLY_DEVICE` (`EFI_WRITE_PROTECTED`); `B_DEVICE_FULL` (`EFI_OUT_OF_RESOURCES`); `B_BAD_VALUE`; `B_NOT_SUPPORTED` when the firmware has no `SetVariable` after boot |
 
-Names are UTF-8; the module converts them to UCS-2. A value is at most 64 KiB, a name at most 1023 UCS-2 characters. Only kernel code can call the module. There is no userland interface and no `SetVariable` yet. When `SetVariable` comes, it goes at the end of `efi_module_info`, and userland reaches it only through the admin path (`r5_admin_send()`), never for Secure Boot variables.
+Names are UTF-8; the module converts them to UCS-2. A value is at most 64 KiB, a name at most 1023 UCS-2 characters. Only kernel code can call the module. Userland reaches the boot variables only through `/dev/misc/efi_vars` and sudo_server ("Boot variables from userland" below).
+
+`set_variable()` never writes a Secure Boot variable, also not for a kernel driver: every variable of `EFI_IMAGE_SECURITY_DATABASE_GUID` (`db`, `dbx`, `dbt`, `dbr`) and of the shim (`605dab50-...`, the MOK lists), and `PK`, `KEK`, `SecureBoot`, `SetupMode`, `AuditMode`, `DeployedMode`, the `*Default` keys, `VendorKeys`, `SignatureSupport` and `OsRecoveryOrder` of the global GUID. A write with an authenticated attribute (`0x10`, `0x20`, `0x80`) is refused too. Each refusal leaves one `efi:` line.
 
 A driver loads the module with `get_module()` and must work when that fails. It must not list the module in `module_dependencies`.
 
@@ -24,6 +27,27 @@ Call the module from thread context only.
 - In QEMU with OVMF, `efi_test` prints how long a `BootOrder` read takes. Firmware that reads the variables from SPI flash can take longer.
 - The module logs every new longest call above 1 ms (`efi: a firmware call kept interrupts off for N us`).
 - Never call from an interrupt handler, with a spinlock held, or with interrupts off. A call with interrupts off is refused with `B_NOT_ALLOWED` and one log line.
+
+## Boot variables from userland
+
+Added 7 Dec 2026 for the installer (`docs/design/INSTALLER.md`, step 3).
+
+1. **`/dev/misc/efi_vars`** (`efi_vars.cpp` beside the module, header `headers/private/drivers/r5_efi_vars.h`, MIT). A small driver on top of the module, in the package for x86_64 only. It is not published when the module does not load. Only a team with effective uid 0 may open it, and every ioctl checks the uid again. Reads: any variable of the global GUID, and the names of all variables. Writes: only `Boot####` (four upper-case hex digits), `BootOrder` and `BootNext` of the global GUID, with the attributes non-volatile, boot service and runtime access (7). `Boot####` and `BootNext` may be deleted, `BootOrder` not. A write is at most 4 KiB; `BootOrder` has an even size, `BootNext` two bytes. Every caller buffer is touched only with `user_memcpy()` (SMAP). Every write leaves one `efi_vars:` line with the name, the size and the result. Since 8 Dec 2026 one more variable: the boot counter `R5BootTry` of R5's own vendor GUID (`docs/BOOT-TRY.md`, header `r5_boot_try.h`). uid 0 may read it, delete it, or write it whole (80 bytes) with the same attributes and contents that `r5_boot_try_valid()` accepts, checked again on the kernel's copy. No other name of the R5 GUID can be read or written.
+2. **sudo_server** (`distro/sudo/EfiBootEntry.cpp`, uid 0). Takes `kMsgSudoEfiAddBootEntry`, `kMsgSudoEfiSetBootNext` and (since 8 Dec 2026, the update service's "previous loader" entry) `kMsgSudoEfiAddExtraBootEntry` on its admin port only from uid 0 (since 8 Dec 2026, installer audit M1; a Yes from the administrator prompt is not enough).
+3. **libr5admin**: `r5_efi_add_boot_entry()` and `r5_efi_set_boot_next()` (`docs/LIBR5.md`, "Firmware boot entry").
+4. **The boot counter** (8 Dec 2026): sudo_server (`distro/sudo/BootTry.cpp`) reads, arms and confirms `R5BootTry` for uid 0 only; libr5update has the calls (`docs/LIBR5.md`, "Update service"). The boot loader reads and writes it itself through the runtime services before the kernel starts (`r5_efi_runtime.cpp`, `platform_r5_boot_try_get()` and `_set()`).
+
+The load option is the short form that efibootmgr writes by default and that Windows' own entry uses: a hard drive node (partition number, start and size in blocks, the partition's GPT GUID or the MBR disk signature) followed by the file path, `\EFI\BOOT\BOOTX64.EFI`. sudo_server reads the partition table of the disk itself (GPT, or a plain MBR), finds the entry with the partition's start and size, and refuses a partition that is not an EFI system partition (GPT type `C12A7328-...`, MBR type `0xef`).
+
+A hybrid ISO (an ISO 9660 volume with an El Torito boot record, such as R5's anyboot stick) is refused with `B_NOT_SUPPORTED`. edk2's `mPartitionDetectRoutineTable` (`PartitionDxe/Partition.c`) has three routines, GPT, UDF and MBR, and `PartitionDriverBindingStart()` stops at the first that succeeds. El Torito has no entry of its own: `PartitionInstallUdfChildHandles()` (`Udf.c`) calls `PartitionInstallElToritoChildHandles()` first and succeeds when that made a child, so on a hybrid ISO the MBR routine never runs. On a hybrid ISO the firmware therefore makes only a CD device path and no MBR partitions, and `BmMatchPartitionDevicePathNode()` (`UefiBootManagerLib/BmBoot.c`), which matches a short-form hard drive node by partition number, MBR type, signature type and signature, never finds one. Seen in QEMU with OVMF on 7 Dec 2026: `BdsDxe: failed to load Boot0008 "R5 Operating System" from HD(2,MBR,0x00000000,0x403000,0x1680)/\EFI\BOOT\BOOTX64.EFI: Not Found`. The installer's disk is GPT, which edk2 tries first.
+
+Adding: an existing `Boot####` with the same device path is used again (rewritten only when its description or attributes differ); otherwise the lowest free number. Then `BootOrder` becomes that number followed by every other entry in the old order, Windows' included, and is read back. When a write fails or the read-back differs, `BootOrder` and the `Boot####` are put back as they were. `BootNext` is only set when its `Boot####` exists, and is read back; a wrong value is deleted.
+
+Limits:
+
+- A firmware write keeps interrupts off much longer than a read. QEMU with OVMF, 7 Dec 2026: the first `SetVariable` (the new `Boot####`) took 45 ms (`efi: a firmware call kept interrupts off for 45277 us`); the `BootOrder` and `BootNext` writes after it set no new maximum. In QEMU every flash program step is an emulated MMIO write that QEMU also writes to the variables file. On hardware a write to SPI flash, and above all a reclaim of the variable store (a block erase), can take as long or longer; not measured. The installer makes three writes once, at the end, so a short stall of the clock and of input is the visible cost. Running the firmware with interrupts on, as Linux does, would need interrupt handling inside the firmware's address space and is not built.
+- An `R5 Operating System` entry of an earlier installation on another partition stays in the list; R5 does not remove entries.
+- Some firmware puts its own entries first again, or drops entries it did not make (Windows can do the same). The fallback loader `\EFI\BOOT\BOOTX64.EFI` still starts R5 then (`docs/design/INSTALLER.md`, section 7).
 
 ## When the module is absent
 
@@ -143,5 +167,7 @@ The design names no vendors that misbehave with a 1:1 map, and no vendor-specifi
 - a missing variable,
 - a call with interrupts off (must be refused),
 - the first 12 variable names and the count.
+
+Boot entry test: `distro/tests/kernel/efi_boot_test.cpp` (`list`, `esp`, `add`, `next`, `refused`), built by `scripts/build-stability-tests.sh`, run by `scripts/efi-boot-root.sh` and `scripts/efi-boot-guest.sh` through `scripts/qemu-stability-tests.py` with `STAB_OVMF` (q35, OVMF, its own copy of the variables). Two starts: the first lists, checks the refused writes, adds the entry, adds it again, sets `BootNext` and restarts; the second checks `BootCurrent`, that `BootNext` is gone and that every earlier entry is still in `BootOrder`.
 
 Fault test: put `fault_test true` in `~/config/settings/kernel/drivers/efi` (test images only). When the module loads, it makes one call into an unmapped page of the firmware address space (`0x7ff000000000`), as broken firmware would. It then logs `efi: fault test: ... recovered`. That instruction-fetch page fault, under SMEP, would otherwise panic. The module keeps working after this test; a real fault turns it off.

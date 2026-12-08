@@ -66,7 +66,10 @@ bool		r5_admin_port_reply(BMessage* message, port_id port);
 
 // Client side. Asks "service" for its admin port, checks that the port
 // belongs to that service's team, sends "request" there and waits up to
-// "timeout" for the reply.
+// "timeout" for the reply. Since 8 Dec 2026 a caller that is not uid 0 gets
+// B_NOT_ALLOWED when the service's team is not uid 0 (installer audit M2):
+// every admin service runs as root, so a program that took a service's
+// signature cannot receive a request. Root may address any team.
 status_t	r5_admin_send(const BMessenger& service, BMessage* request,
 				BMessage* reply, bigtime_t timeout = 5000000);
 
@@ -258,5 +261,67 @@ bool		r5_admin_valid_real_name(const char* realName);
 // r5_admin_valid_login_name() is true exactly when this gives B_OK.
 status_t	r5_admin_check_login_name(const char* name);
 
+
+// Added 7 Dec 2026 (the installer, docs/design/INSTALLER.md step 3). The
+// firmware's start menu on a UEFI computer. Both calls go to sudo_server,
+// which carries them out only for uid 0 (the installer); anyone else gets
+// B_NOT_ALLOWED, also a program with a Yes from the administrator prompt
+// (since 8 Dec 2026, installer audit M1). Only Boot####, BootOrder and BootNext of the global GUID
+// are written, never a Secure Boot variable. On any error every variable
+// is as it was. B_NOT_SUPPORTED when the firmware's variables cannot be
+// written after the start (a BIOS start, safe mode).
+//
+// Adds the entry "R5 Operating System" that starts "loaderPath" (NULL for
+// \EFI\BOOT\BOOTX64.EFI) on the EFI system partition "partitionPath" (its
+// device, /dev/disk/.../N, as BPartition::GetPath() gives it) and puts it
+// first in BootOrder. Every other entry stays, in its order, Windows'
+// included. An entry that already starts that file on that partition is
+// used again instead of adding a second one. "_number" gets the entry's
+// number, for r5_efi_set_boot_next(). B_BAD_TYPE when the partition is not
+// an EFI system partition of a GPT or MBR disk. B_NOT_SUPPORTED also on a
+// hybrid ISO (the R5 USB stick): the firmware sees only its CD view there,
+// so an entry could not start it.
+status_t	r5_efi_add_boot_entry(const char* partitionPath,
+				const char* loaderPath, uint16* _number);
+// Starts entry "number" once at the next start (BootNext); the firmware
+// forgets it after that start. B_ENTRY_NOT_FOUND when there is no such
+// entry.
+status_t	r5_efi_set_boot_next(uint16 number);
+
+// Added 8 Dec 2026. True when this system runs from the R5 installation
+// medium ("Try R5"): /boot/system/settings/r5-live-medium is a regular file
+// (not a link) owned by root and not writable by group or others. The image
+// writes it; the installer does not copy it, so an installed R5 never has
+// it. Used by the administrator check, Sign in, the welcome screen and the
+// installer.
+bool		r5_is_live_medium();
+
+
+// Added 8 Dec 2026 (installer security audit C1). Gives the "seat"
+// devices to the person whose desktop is shown (r5_admin_active_session()),
+// that account's uid and gid, mode 0600; with nobody shown, back to root.
+// Like logind's uaccess on Linux. The seat devices are /dev/graphics,
+// /dev/joystick and /dev/ports (devfs keeps that owner for one published
+// later, through the generic syscall in <r5_devfs_defs.h>), and every CD,
+// DVD and Blu-ray drive (/dev/disk/.../raw whose B_GET_GEOMETRY device_type
+// is B_CD), so that person's programs can read a disc (a DVD in
+// MediaPlayer), use a joystick or a serial port, or take the screen
+// (BWindowScreen). Hard disks stay 0600 root. A file already open stays
+// open. Root only (B_PERMISSION_DENIED otherwise). Login calls it whenever
+// the shown person changes, the mount_server when a disk drive appears.
+// Returns the number of CD and DVD drives given, or an error.
+int32		r5_admin_assign_seat_devices();
+
+
+// Added 8 Dec 2026 (the update service, docs/design/X1-TEST-UPDATER.md step
+// 3). Like r5_efi_add_boot_entry(), with the menu line "description"
+// (printable ASCII, 1 to 64 characters), and the firmware's first entry
+// stays first: an entry that already starts that file on that partition
+// keeps its place in BootOrder, a new one goes to the end. For a second
+// entry such as "R5 Operating System, previous loader". uid 0 only, through
+// sudo_server; the same errors.
+status_t	r5_efi_add_extra_boot_entry(const char* partitionPath,
+				const char* loaderPath, const char* description,
+				uint16* _number);
 
 #endif	// R5_ADMIN_H

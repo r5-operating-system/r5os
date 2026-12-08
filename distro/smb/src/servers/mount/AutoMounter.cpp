@@ -56,6 +56,8 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <R5Storage.h>
+
 #include "ArchiveMounts.h"
 // SPDX-SnippetEnd
 #include "MountServer.h"
@@ -188,9 +190,32 @@ r5_owner_parameters(BPartition* partition, BString& parameters)
 }
 
 
+// True for a Windows volume while R5 runs from its installation medium
+// (r5_is_live_medium()). Owner, 8 Dec 2026: on the medium such a volume is
+// only ever mounted read-only, so trying R5 or installing it next to
+// Windows never writes to Windows. An installed R5 is unchanged. Windows'
+// volumes are NTFS, and FAT or exFAT (its EFI system partition included)
+// on a disk that holds Windows (installer audit M4); the Storage Kit's disk
+// checks decide that (r5_is_windows_volume(), libr5storage.so).
+static bool
+r5_read_only_on_live_medium(const BPartition* partition)
+{
+	return r5_is_live_medium() && r5_is_windows_volume(partition);
+}
+
+
+// Every mount of the mount_server goes through here: the automatic ones at
+// start and when a disk appears, the restore of an earlier mount, and a
+// mount by hand from the Mount menu.
 static status_t
 r5_mount_partition(BPartition* partition, uint32 mountFlags)
 {
+	if ((mountFlags & B_MOUNT_READ_ONLY) == 0
+		&& r5_read_only_on_live_medium(partition)) {
+		syslog(LOG_INFO, "mount_server: %s is mounted read-only on the "
+			"installation medium", partition->ContentName().String());
+		mountFlags |= B_MOUNT_READ_ONLY;
+	}
 	BString parameters;
 	r5_owner_parameters(partition, parameters);
 	return partition->Mount(NULL, mountFlags,
@@ -639,6 +664,12 @@ AutoMounter::ReadyToRun()
 {
 	// Do initial scan
 	_MountVolumes(fNormalMode, fRemovableMode, true);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Installer audit C1: CD and DVD drives belong to the shown person.
+	r5_admin_assign_seat_devices();
+	// SPDX-SnippetEnd
 	BLaunchRoster().NotifyEvent(this, kInitialMountEvent);
 
 	// SPDX-SnippetBegin
@@ -735,6 +766,14 @@ AutoMounter::MessageReceived(BMessage* message)
 				break;
 
 			_MountVolumes(kNoVolumes, fRemovableMode, false, deviceID);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Installer audit C1: a new CD or DVD drive goes to the person
+			// whose desktop is shown, as at a sign-in.
+			if (event == B_DEVICE_ADDED)
+				r5_admin_assign_seat_devices();
+			// SPDX-SnippetEnd
 			break;
 
 		// SPDX-SnippetBegin
@@ -1366,6 +1405,17 @@ AutoMounter::_SuggestMountFlags(const BPartition* partition, uint32* _flags)
 
 	if (partition->IsReadOnly())
 		askReadOnly = false;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A Windows volume on the installation medium: read-only, without the
+	// question (r5_mount_partition() makes it read-only in any case).
+	if (askReadOnly && r5_read_only_on_live_medium(partition)) {
+		mountFlags |= B_MOUNT_READ_ONLY;
+		askReadOnly = false;
+	}
+	// SPDX-SnippetEnd
 
 	if (askReadOnly && ((BServer*)be_app)->InitGUIContext() != B_OK) {
 		// Mount read-only, just to be safe.

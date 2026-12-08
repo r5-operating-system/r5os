@@ -9,6 +9,9 @@
 	--no-mount it does not mount either. --resize-dry-run also runs
 	ntfsresize's minimum and its dry run (--no-action) for the room chosen
 	in advance; it never runs the real resize.
+/*!	installer-check: prints what BSystemCheck (libr5storage.so) finds on
+	each disk, for the guest test (scripts/installer-next-to-guest.sh). It
+	only reads; with --no-mount it does not mount either.
 
 	installer-check [--no-mount] [--resize-dry-run] [<device path>]
 */
@@ -20,10 +23,13 @@
 #include <DiskDevice.h>
 #include <DiskDeviceRoster.h>
 #include <Path.h>
+#include <R5Storage.h>
 #include <StringForSize.h>
 
 #include "NtfsResize.h"
 #include "SystemCheck.h"
+
+using namespace BStorageKit;
 
 
 static const char* kVerdicts[] = {
@@ -118,7 +124,7 @@ print_check(BDiskDevice& device, uint32 flags, bool resizeDryRun)
 {
 	BPath path;
 	device.GetPath(&path);
-	SystemCheck check(device.ID(), flags);
+	BSystemCheck check(device.ID(), flags);
 	printf("disk %s (%s)\n", path.Path(), size_text(device.Size()));
 	if (check.InitCheck() != B_OK) {
 		printf("  error: %s\n", strerror(check.InitCheck()));
@@ -126,21 +132,21 @@ print_check(BDiskDevice& device, uint32 flags, bool resizeDryRun)
 	}
 	const system_check_health& health = check.Health();
 	printf("  health: media %s, read only %s, read errors %d, smart %s\n",
-		strerror(health.mediaStatus), health.readOnly ? "yes" : "no",
-		(int)health.readErrors, health.smartAvailable ? "yes" : "no");
+		strerror(health.media_status), health.read_only ? "yes" : "no",
+		(int)health.read_errors, health.smart_available ? "yes" : "no");
 	for (int32 i = 0; i < check.CountPartitions(); i++) {
 		const system_check_partition* partition = check.PartitionAt(i);
 		printf("  partition %d: %s, used %s, \"%s\" \"%s\" hiberfil \"%s\":",
 			(int)partition->id, size_text(partition->size),
-			size_text(partition->used), partition->contentType.String(),
-			partition->volumeName.String(), partition->hiberHeader);
+			size_text(partition->used), partition->content_type.String(),
+			partition->volume_name.String(), partition->hiber_header);
 		print_flags(partition->flags);
 		printf("\n");
 	}
 	for (int32 i = 0; i < check.CountSystems(); i++) {
 		const system_check_system* system = check.SystemAt(i);
 		printf("  system: %s (EFI folder \"%s\", partition %d)\n",
-			system->name.String(), system->espFolder.String(),
+			system->name.String(), system->esp_folder.String(),
 			(int)system->partition);
 	}
 	const system_check_room* suggested = check.SuggestedRoom();
@@ -148,14 +154,14 @@ print_check(BDiskDevice& device, uint32 flags, bool resizeDryRun)
 		// One size_text() per printf(): its buffers are reused.
 		const system_check_room* room = check.RoomAt(i);
 		printf("  room%s: %s", room == suggested ? " (chosen)" : "",
-			room->needsResize ? room->systemName.String() : "free space");
+			room->needs_resize ? room->system_name.String() : "free space");
 		printf(" %s", size_text(room->size));
-		if (room->r5Maximum >= room->r5Minimum && room->r5Maximum > 0) {
-			if (room->needsResize)
-				printf(", other keeps %s", size_text(room->otherKeeps));
-			printf(", R5 %s", size_text(room->r5Minimum));
-			printf(" to %s", size_text(room->r5Maximum));
-			printf(", suggested %s", size_text(room->r5Suggested));
+		if (room->r5_maximum >= room->r5_minimum && room->r5_maximum > 0) {
+			if (room->needs_resize)
+				printf(", other keeps %s", size_text(room->other_keeps));
+			printf(", R5 %s", size_text(room->r5_minimum));
+			printf(" to %s", size_text(room->r5_maximum));
+			printf(", suggested %s", size_text(room->r5_suggested));
 		} else
 			printf(", no room for R5");
 		printf(": %s\n", verdict_name(room->verdict));
@@ -173,7 +179,7 @@ print_check(BDiskDevice& device, uint32 flags, bool resizeDryRun)
 int
 main(int argc, char** argv)
 {
-	uint32 flags = kSystemCheckMayMount;
+	uint32 flags = B_SYSTEM_CHECK_MAY_MOUNT;
 	const char* only = NULL;
 	bool resizeDryRun = false;
 	for (int i = 1; i < argc; i++) {
@@ -181,6 +187,7 @@ main(int argc, char** argv)
 			flags &= ~kSystemCheckMayMount;
 		else if (strcmp(argv[i], "--resize-dry-run") == 0)
 			resizeDryRun = true;
+			flags &= ~B_SYSTEM_CHECK_MAY_MOUNT;
 		else if (argv[i][0] != '-')
 			only = argv[i];
 		else {

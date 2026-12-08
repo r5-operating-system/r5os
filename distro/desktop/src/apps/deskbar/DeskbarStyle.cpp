@@ -53,6 +53,7 @@ static uint32 sEffects = 0;
 static bool sEffectsKnown = false;
 static bool sUnfolded = false;
 static team_id sFrontTeam = -1;
+static bool sInstallerMode = false;
 
 
 static desk_settings*
@@ -109,7 +110,22 @@ Floating()
 bool
 Unfolded()
 {
-	return sUnfolded;
+	// the installer's pill shows every symbol and has no chevron
+	return sUnfolded || sInstallerMode;
+}
+
+
+bool
+InstallerMode()
+{
+	return sInstallerMode;
+}
+
+
+void
+SetInstallerMode(bool installer)
+{
+	sInstallerMode = installer;
 }
 
 

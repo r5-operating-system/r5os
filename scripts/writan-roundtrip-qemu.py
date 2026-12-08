@@ -26,6 +26,7 @@ import shutil
 import subprocess
 import sys
 import time
+import r5_try_image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _spec = importlib.util.spec_from_file_location(
@@ -156,6 +157,8 @@ def main():
         for name in sorted(os.listdir(hostile.HOSTILE)):
             cmds.append("cp :%s/%s myfs/home/hostile/%s"
                         % (hostile.HOSTILE, name, name))
+    # Try R5, as the test signs in (installer audit H1).
+    r5_try_image.plant(hostile.bfs, image, stage)
     text = hostile.bfs(image, cmds)
     if "Unmounting FS failed" in text:
         print(text[-2000:])

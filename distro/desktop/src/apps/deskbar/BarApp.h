@@ -160,6 +160,11 @@ public:
 	virtual	bool					QuitRequested();
 	virtual	void					MessageReceived(BMessage* message);
 	virtual	void					RefsReceived(BMessage* refs);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	virtual	void					ArgvReceived(int32 argc, char** argv);
+// SPDX-SnippetEnd
 
 			desk_settings*			Settings() { return &fSettings; }
 			desk_settings*			DefaultSettings()

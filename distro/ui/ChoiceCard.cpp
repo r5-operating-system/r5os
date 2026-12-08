@@ -48,6 +48,8 @@ static const char* kChoiceCardClassName = "BAppearanceKit::BChoiceCard";
 static const int32 kMaxSummaryLines = 4;
 // Wide enough for any summary on one line: MinSize() asks the height there.
 static const float kWidestText = 100000.0f;
+// The title of a card with the icon above it (SetIconAbove()), at 12 points.
+static const float kIconAboveTitle = 16.0f;
 
 
 // One mockup pixel. The installer mockup is drawn for a 12 point font
@@ -77,6 +79,7 @@ struct BChoiceCard::Data {
 	BString		lines[kMaxSummaryLines];
 	int32		lineCount;
 	float		wrapWidth;
+	bool		iconAbove;
 
 	Data()
 		:
@@ -86,7 +89,8 @@ struct BChoiceCard::Data {
 		system(-1),
 		used(-1),
 		lineCount(0),
-		wrapWidth(-1)
+		wrapWidth(-1),
+		iconAbove(false)
 	{
 	}
 };
@@ -153,6 +157,7 @@ BChoiceCard::BChoiceCard(BMessage* archive)
 	if (archive->FindString("r5:tag", &text) == B_OK)
 		fData->tag = text;
 	fData->marker = archive->GetBool("r5:marker", false);
+	fData->iconAbove = archive->GetBool("r5:iconAbove", false);
 	fData->system = archive->GetFloat("r5:system", -1);
 	fData->used = archive->GetFloat("r5:used", -1);
 	// BControl does not archive its icon; the card keeps the plain one.
@@ -207,6 +212,8 @@ BChoiceCard::Archive(BMessage* archive, bool deep) const
 			status = archive->AddString("r5:tag", fData->tag);
 		if (status == B_OK)
 			status = archive->AddBool("r5:marker", fData->marker);
+		if (status == B_OK && fData->iconAbove)
+			status = archive->AddBool("r5:iconAbove", true);
 		if (status == B_OK && fData->used >= 0) {
 			status = archive->AddFloat("r5:system", fData->system);
 			if (status == B_OK)
@@ -273,6 +280,24 @@ bool
 BChoiceCard::ShowsMarker() const
 {
 	return fData != NULL && fData->marker;
+}
+
+
+void
+BChoiceCard::SetIconAbove(bool above)
+{
+	if (fData == NULL || fData->iconAbove == above)
+		return;
+	fData->iconAbove = above;
+	InvalidateLayout();
+	Invalidate();
+}
+
+
+bool
+BChoiceCard::IconAbove() const
+{
+	return fData != NULL && fData->iconAbove;
 }
 
 
@@ -391,6 +416,17 @@ BChoiceCard::_HeightFor(float width)
 	if (fData == NULL)
 		return px(40);
 	metrics m = metrics_for(fData->marker);
+	if (fData->iconAbove) {
+		// The marker's row, the icon, 20 pixels, the title.
+		const BBitmap* icon = IconBitmap(B_INACTIVE_ICON_BITMAP);
+		float iconHeight = icon != NULL ? icon->Bounds().Height() + 1 : 0;
+		BFont title(be_bold_font);
+		title.SetSize(kIconAboveTitle * unit());
+		font_height titleHeight;
+		title.GetHeight(&titleHeight);
+		return ceilf(2 * m.padY + px(18) + iconHeight + px(20)
+			+ titleHeight.ascent + titleHeight.descent);
+	}
 	float textLeft = m.padX;
 	if (fData->marker)
 		textLeft += px(16) + m.gap;
@@ -474,6 +510,57 @@ BChoiceCard::Draw(BRect updateRect)
 	} else {
 		SetHighColor(border);
 		StrokeRoundRect(bounds, radius, radius);
+	}
+
+	if (fData->iconAbove) {
+		// SetIconAbove(): the marker in its corner, then the icon and the
+		// title as one block in the middle of the card.
+		if (fData->marker) {
+			BRect radio(m.padX, m.padY + px(2), m.padX + px(16) - 1,
+				m.padY + px(2) + px(16) - 1);
+			uint32 flags = 0;
+			if (chosen)
+				flags |= BControlLook::B_ACTIVATED;
+			if (!enabled)
+				flags |= BControlLook::B_DISABLED;
+			be_control_look->DrawRadioButton(this, radio, updateRect, base,
+				flags);
+		}
+		const BBitmap* icon = IconBitmap(B_INACTIVE_ICON_BITMAP
+			| (enabled ? 0 : B_DISABLED_ICON_BITMAP));
+		if (icon == NULL)
+			icon = IconBitmap(B_INACTIVE_ICON_BITMAP);
+		float iconWidth = icon != NULL ? icon->Bounds().Width() + 1 : 0;
+		float iconHeight = icon != NULL ? icon->Bounds().Height() + 1 : 0;
+		BFont title(be_bold_font);
+		title.SetSize(kIconAboveTitle * u);
+		font_height titleHeight;
+		title.GetHeight(&titleHeight);
+		float gap = icon != NULL ? px(20) : 0;
+		float block = iconHeight + gap
+			+ ceilf(titleHeight.ascent + titleHeight.descent);
+		float top = floorf((bounds.Height() + 1 - block) / 2);
+		if (icon != NULL) {
+			float left = floorf((bounds.Width() + 1 - iconWidth) / 2);
+			BRect dest(left, top, left + iconWidth - 1, top + iconHeight - 1);
+			SetDrawingMode(B_OP_ALPHA);
+			SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+			r5_draw_bitmap_1to1(this, icon, dest);
+		}
+		BString label(Label() != NULL ? Label() : "");
+		title.TruncateString(&label, B_TRUNCATE_END,
+			std::max(0.0f, bounds.Width() + 1 - 2 * m.padX));
+		SetDrawingMode(B_OP_OVER);
+		SetLowColor(base);
+		SetHighColor(text);
+		SetFont(&title);
+		DrawString(label.String(), BPoint(
+			floorf((bounds.Width() + 1 - title.StringWidth(label.String()))
+				/ 2),
+			top + iconHeight + gap + ceilf(titleHeight.ascent)));
+		SetDrawingMode(B_OP_COPY);
+		SetFont(be_plain_font);
+		return;
 	}
 
 	float x = m.padX;

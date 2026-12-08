@@ -25,7 +25,6 @@ Application Installer :
 	InstallWindow.cpp
 	NtfsResize.cpp
 	ProgressReporter.cpp
-	SystemCheck.cpp
 	UnzipEngine.cpp
 	WorkerThread.cpp
 
@@ -34,18 +33,19 @@ Application Installer :
 
 	: be tracker translation shared bnetapi [ TargetLibstdc++ ]
 		localestub package libr5admin.so libr5security.so libr5ui.so
-		libr5icons.so
+		libr5icons.so libr5storage.so
 	: Installer.rdef
 ;
 
-# R5: the checks of "Install next to Windows" printed for the guest test
+# R5: the checks of "Install next to Windows" (BSystemCheck in
+# libr5storage.so) printed for the guest test
 # (scripts/installer-next-to-guest.sh); the image puts it in
 # non-packaged/bin (distro/UserBuildConfig).
 Application installer-check :
 	NtfsResize.cpp
 	SystemCheck.cpp
 	SystemCheckTool.cpp
-	: be shared localestub [ TargetLibstdc++ ]
+	: be shared localestub libr5storage.so [ TargetLibstdc++ ]
 ;
 
 SEARCH on <src!apps!installer>Utility.cpp = [

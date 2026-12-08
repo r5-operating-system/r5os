@@ -10,6 +10,7 @@
 #include <Button.h>
 #include <Catalog.h>
 #include <CheckBox.h>
+#include <GroupView.h>
 #include <LayoutBuilder.h>
 #include <StringView.h>
 #include <TextView.h>
@@ -33,7 +34,7 @@ static const uint32 kMsgErase = 'r5EE';
 
 EraseAlert::EraseAlert(BWindow* parent, const char* title, const char* text,
 	const char* consent, const char* eraseLabel, BMessenger target,
-	BMessage* message)
+	BMessage* message, const char* iconName)
 	:
 	BWindow(BRect(0, 0, install_px(440) - 1, install_px(200)), title,
 		B_MODAL_WINDOW_LOOK, B_MODAL_SUBSET_WINDOW_FEEL,
@@ -41,13 +42,15 @@ EraseAlert::EraseAlert(BWindow* parent, const char* title, const char* text,
 			| B_AUTO_UPDATE_SIZE_LIMITS | B_ASYNCHRONOUS_CONTROLS
 			| B_CLOSE_ON_ESCAPE),
 	fTarget(target),
-	fMessage(message)
+	fMessage(message),
+	fConsent(NULL)
 {
 	if (parent != NULL)
 		AddToSubset(parent);
 
-	// The icon is Haiku's error icon (owner, 7 Dec 2026), 40 pixels.
-	BBitmap* icon = install_system_icon("dialog-error", install_px(40));
+	// The icon is Haiku's error icon (owner, 7 Dec 2026), 40 pixels;
+	// "Try R5 without installing?" passes "dialog-information".
+	BBitmap* icon = install_system_icon(iconName, install_px(40));
 	BIconView* iconView = new BIconView("icon", icon);
 	delete icon;
 
@@ -64,23 +67,38 @@ EraseAlert::EraseAlert(BWindow* parent, const char* title, const char* text,
 	// sentence beside it wraps inside the alert (n4a). A click on the
 	// sentence ticks the box, as a click on a label does; Space on the
 	// focused box works as before.
-	fConsent = new BCheckBox("consent", NULL, new BMessage(kMsgConsent));
-	BFont consentFont = install_font(12.5f, true);
-	fConsent->SetFont(&consentFont);
-	InstallText* consentText = new InstallText("consentText", consent,
-		12.5f, true, 255);
-	consentText->SetToggle(fConsent);
-	float boxWidth = fConsent->PreferredSize().width;
-	consentText->SetExplicitMinSize(BSize(textWidth - boxWidth
-		- install_px(4), B_SIZE_UNSET));
-	consentText->SetExplicitMaxSize(BSize(textWidth - boxWidth
-		- install_px(4), B_SIZE_UNSET));
+	BGroupView* consentRow = NULL;
+	if (consent != NULL) {
+		fConsent = new BCheckBox("consent", NULL,
+			new BMessage(kMsgConsent));
+		BFont consentFont = install_font(12.5f, true);
+		fConsent->SetFont(&consentFont);
+		InstallText* consentText = new InstallText("consentText", consent,
+			12.5f, true, 255);
+		consentText->SetToggle(fConsent);
+		float boxWidth = fConsent->PreferredSize().width;
+		consentText->SetExplicitMinSize(BSize(textWidth - boxWidth
+			- install_px(4), B_SIZE_UNSET));
+		consentText->SetExplicitMaxSize(BSize(textWidth - boxWidth
+			- install_px(4), B_SIZE_UNSET));
+
+		consentRow = new BGroupView(B_VERTICAL, 0);
+		BLayoutBuilder::Group<>(consentRow)
+			.AddStrut(install_px(16) - install_px(4))
+			.AddGroup(B_HORIZONTAL, install_px(4))
+				.AddGroup(B_VERTICAL, 0)
+					.Add(fConsent)
+					.AddGlue()
+				.End()
+				.Add(consentText)
+			.End();
+	}
 
 	BButton* cancel = new BButton("cancel", B_TRANSLATE("Cancel"),
 		new BMessage(B_QUIT_REQUESTED));
 	fErase = new BAccentButton("erase", eraseLabel, new BMessage(kMsgErase));
-	fErase->SetDestructive(true);
-	fErase->SetEnabled(false);
+	fErase->SetDestructive(fConsent != NULL);
+	fErase->SetEnabled(fConsent == NULL);
 	BFont buttonFont = install_font(13, false);
 	cancel->SetFont(&buttonFont);
 	cancel->SetExplicitMinSize(BSize(B_SIZE_UNSET, install_px(32)));
@@ -99,14 +117,8 @@ EraseAlert::EraseAlert(BWindow* parent, const char* title, const char* text,
 			.Add(titleView)
 			.AddStrut(install_px(6))
 			.Add(textView)
-			.AddStrut(install_px(16) - install_px(4))
-			.AddGroup(B_HORIZONTAL, install_px(4))
-				.AddGroup(B_VERTICAL, 0)
-					.Add(fConsent)
-					.AddGlue()
-				.End()
-				.Add(consentText)
-			.End()
+			.Add(consentRow != NULL ? (BView*)consentRow
+				: (BView*)new BGroupView(B_VERTICAL, 0))
 			.AddStrut(install_px(16))
 			.AddGroup(B_HORIZONTAL, install_px(10))
 				.AddGlue()
@@ -138,10 +150,11 @@ EraseAlert::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
 		case kMsgConsent:
-			fErase->SetEnabled(fConsent->Value() == B_CONTROL_ON);
+			if (fConsent != NULL)
+				fErase->SetEnabled(fConsent->Value() == B_CONTROL_ON);
 			break;
 		case kMsgErase:
-			if (fConsent->Value() != B_CONTROL_ON)
+			if (fConsent != NULL && fConsent->Value() != B_CONTROL_ON)
 				break;
 			if (fMessage != NULL)
 				fTarget.SendMessage(fMessage);

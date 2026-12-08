@@ -43,6 +43,7 @@
 #include <Bitmap.h>
 #include <ControlLook.h>
 #include <MessageRunner.h>
+#include <PopUpMenu.h>
 #include <Region.h>
 #include <Screen.h>
 #include <String.h>
@@ -62,6 +63,7 @@
 #include "DeskbarStyle.h"
 #include "ExpandoMenuBar.h"
 #include "InlineScrollView.h"
+#include "InstallerItems.h"
 #include "StatusView.h"
 #include "StatusViewShelf.h"
 #include "TeamMenuItem.h"
@@ -573,7 +575,8 @@ TBarView::StartGrow(TTeamMenuItem* item)
 {
 	// the pill grows and the new icon pops in (owner, 22 Nov 2026): only
 	// with the compositor's effects and the "Animations" switch on
-	if (!Compact() || !AnimationsAllowed() || item == NULL)
+	if (!Compact() || !AnimationsAllowed() || item == NULL
+		|| InstallerMode())
 		return;
 	fGrowItem = item;
 	fGrowStart = system_time();
@@ -811,6 +814,10 @@ TExpandoMenuBar::SetHoverItem(BMenuItem* item)
 float
 TExpandoMenuBar::ModernItemsWidth()
 {
+	// The installer's pill shows no applications (answer 25): no width,
+	// so TBarView hides the application row.
+	if (InstallerMode())
+		return 0;
 	float width = 0;
 	for (int32 i = 0; i < CountItems(); i++) {
 		TTeamMenuItem* item = dynamic_cast<TTeamMenuItem*>(ItemAt(i));
@@ -1077,7 +1084,13 @@ TReplicantTray::_ModernPreferredSize(float* _width, float* _height)
 	bool clock = !fTime->IsHidden(fTime);
 	float clockWidth = clock ? fTime->Frame().Width() + 1 : 0;
 
-	if (Compact()) {
+	if (Compact() && InstallerMode()) {
+		// The installer's pill (mockup n1): [language, 7, keyboard, 7]
+		// [icons, gap 6] [4, the time, 6] gap 6 [power 30] padding 10
+		width = _ModernClockLeft() + clockWidth + Size(6);
+		width += Size(6) + Size(30) + Size(10);
+		height = ContentHeight(fBarView);
+	} else if (Compact()) {
 		// [icons, gap 6] [4, clock symbol 20, gap 9, the time, 6] gap 6
 		// [chevron 30] padding 10 (board B)
 		if (Unfolded() && count > 0)
@@ -1112,6 +1125,18 @@ float
 TReplicantTray::_ModernClockLeft() const
 {
 	float clockWidth = fTime->Frame().Width() + 1;
+	if (Compact() && InstallerMode()) {
+		// after the language and keyboard items and the symbols, without
+		// the clock symbol (mockup n1)
+		float left = _InstallerLeadWidth();
+		for (int32 i = 0; i < ReplicantCount(); i++) {
+			BView* view = NULL;
+			fShelf->ReplicantAt(i, &view);
+			if (view != NULL)
+				left += view->Frame().Width() + 1 + Size(7);
+		}
+		return left - Size(7) + Size(6) + Size(4);
+	}
 	if (Compact()) {
 		float left = Size(4) + Size(20) + Size(9);
 		if (Unfolded()) {
@@ -1141,7 +1166,8 @@ TReplicantTray::_ModernLocation(int32 index, float replicantWidth)
 	BPoint location(0, top);
 
 	if (Compact()) {
-		location.x = 0;
+		// the installer's pill: the symbols after language and keyboard
+		location.x = InstallerMode() ? _InstallerLeadWidth() : 0;
 		for (int32 i = 0; i < index; i++) {
 			BView* view = NULL;
 			fShelf->ReplicantAt(i, &view);
@@ -1227,7 +1253,9 @@ TReplicantTray::Draw(BRect updateRect)
 		return;
 
 	float height = Bounds().Height() + 1;
-	if (Compact()) {
+	if (Compact() && InstallerMode()) {
+		_DrawInstallerItems();
+	} else if (Compact()) {
 		// the clock symbol before the time, and the chevron (board B)
 		float side = Size(20);
 		float left = _ModernClockLeft() - Size(9) - side;
@@ -1256,6 +1284,128 @@ TReplicantTray::Draw(BRect updateRect)
 		DrawChevron(this, BRect(x, y, x + chevronSide - 1,
 			y + chevronSide - 1), Unfolded());
 	}
+}
+
+
+// #pragma mark - The installer's pill
+
+
+static rgb_color
+installer_gray(rgb_color text)
+{
+	// a gray item: the text halfway to the pill's surface
+	rgb_color surface = SurfaceColor();
+	return make_color((text.red + surface.red) / 2,
+		(text.green + surface.green) / 2, (text.blue + surface.blue) / 2);
+}
+
+
+float
+TReplicantTray::_InstallerItemWidth(int32 which) const
+{
+	// mockup .pill .ti: 34 high, at least 30 wide, 6 on each side, 5
+	// between the symbol and its text; the text in the clock's font
+	BFont font;
+	fTime->GetFont(&font);
+	if (which == 0) {
+		float text = ceilf(font.StringWidth(
+			InstallerLanguageLabel().String()));
+		return std::max(Size(30), Size(6) + text + Size(6));
+	}
+	float text = ceilf(font.StringWidth(InstallerKeymapLabel().String()));
+	return Size(6) + Size(20) + Size(5) + text + Size(6);
+}
+
+
+float
+TReplicantTray::_InstallerLeadWidth() const
+{
+	return _InstallerItemWidth(0) + Size(7) + _InstallerItemWidth(1)
+		+ Size(7);
+}
+
+
+BRect
+TReplicantTray::_InstallerItemFrame(int32 which) const
+{
+	// 0 language, 1 keyboard, 2 power (where the chevron of the pill is)
+	if (which == 2)
+		return fBarView->ChevronFrame();
+	float height = Size(34);
+	float top = floorf((Bounds().Height() + 1 - height) / 2);
+	float left = which == 0 ? 0 : _InstallerItemWidth(0) + Size(7);
+	return BRect(left, top, left + _InstallerItemWidth(which) - 1,
+		top + height - 1);
+}
+
+
+void
+TReplicantTray::_DrawInstallerItems()
+{
+	// Language, keyboard and power of the installer's pill (mockup n1).
+	// Language is gray while the installer writes the disk (owner, 7 Dec
+	// 2026: it would build the installer's screens again).
+	BFont font;
+	fTime->GetFont(&font);
+	font_height fontHeight;
+	font.GetHeight(&fontHeight);
+	rgb_color text = TextColor();
+
+	PushState();
+	SetFont(&font);
+
+	BRect frame = _InstallerItemFrame(0);
+	float baseline = floorf(frame.top + (frame.Height() + 1
+		+ fontHeight.ascent - fontHeight.descent) / 2);
+	BString label = InstallerLanguageLabel();
+	SetHighColor(!InstallerLanguageAllowed() ? installer_gray(text) : text);
+	SetTextMode(this);
+	DrawString(label.String(), BPoint(frame.left
+		+ floorf((frame.Width() + 1 - StringWidth(label.String())) / 2),
+		baseline));
+
+	frame = _InstallerItemFrame(1);
+	float side = Size(20);
+	float top = frame.top + floorf((frame.Height() + 1 - side) / 2);
+	BRect symbol(frame.left + Size(6), top, frame.left + Size(6) + side - 1,
+		top + side - 1);
+	r5_glyph_draw(this, R5_GLYPH_KEYBOARD, symbol, text);
+	SetHighColor(text);
+	SetTextMode(this);
+	DrawString(InstallerKeymapLabel().String(),
+		BPoint(symbol.right + 1 + Size(5), baseline));
+
+	frame = _InstallerItemFrame(2);
+	side = Size(16);
+	float x = frame.left + floorf((frame.Width() + 1 - side) / 2);
+	float y = frame.top + floorf((frame.Height() + 1 - side) / 2);
+	r5_glyph_draw(this, R5_GLYPH_POWER, BRect(x, y, x + side - 1,
+		y + side - 1), text);
+
+	PopState();
+}
+
+
+bool
+TReplicantTray::_InstallerMouseDown(BPoint where)
+{
+	for (int32 which = 0; which < 3; which++) {
+		BRect frame = _InstallerItemFrame(which);
+		if (!frame.Contains(where))
+			continue;
+		if (which == 0 && !InstallerLanguageAllowed())
+			return true;
+		BPopUpMenu* menu = which == 0 ? NewInstallerLanguageMenu()
+			: which == 1 ? NewInstallerKeymapMenu()
+			: NewInstallerPowerMenu();
+		// under the item, 8 below the pill, as the pebble menu stands 8
+		// beside it
+		BPoint point = ConvertToScreen(BPoint(frame.left,
+			Bounds().bottom + 1 + Size(8)));
+		menu->Go(point, true, false, ConvertToScreen(frame), true);
+		return true;
+	}
+	return false;
 }
 
 

@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import sys
 import time
+import r5_try_image
 
 sys.stdout.reconfigure(line_buffering=True)
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -134,6 +135,8 @@ def main():
         "rm myfs/home/stabtests/window_stress",
         "cp :%s/window_stress myfs/home/stabtests/window_stress" % tests,
         "chmod 755 myfs/home/stabtests/window_stress"]
+    # Try R5, as the test signs in (installer audit H1).
+    r5_try_image.plant(stab.bfs, image, stage)
     text = stab.bfs(image, commands)
     if "Unmounting FS failed" in text or "window_stress" not in stab.bfs(
             image, ["ls myfs/home/stabtests"]):

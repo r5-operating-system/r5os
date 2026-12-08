@@ -27,6 +27,10 @@ echo "Wrote $DEST (HAIKU_REVISION=${REV})"
 lateImage="$ROOT/haiku/build/scripts/r5_late_image"
 tr -d '\r' < "$ROOT/distro/image/r5_late_image" > "$lateImage"
 echo "Wrote $lateImage"
+# Only the stick image runs this one (@r5-anyboot, installer audit H1).
+liveImage="$ROOT/haiku/build/scripts/r5_late_live_medium"
+tr -d '\r' < "$ROOT/distro/image/r5_late_live_medium" > "$liveImage"
+echo "Wrote $liveImage"
 
 # Stick boot tools (docs/STICK-BOOT-TOOLS.md). UserBuildConfig installs them
 # from here in /boot/system/non-packaged/bin, so the image always has the
@@ -127,6 +131,9 @@ python3 "$ROOT/scripts/apply-archive.py" "$ROOT/haiku"
 # libr5storage.so, the Documents folder (docs/LIBR5.md, "Storage calls");
 # after apply-archive.py, whose lines it follows.
 python3 "$ROOT/scripts/apply-storage.py" "$ROOT/haiku"
+# The R5 update service and libr5update.so (docs/design/X1-TEST-UPDATER.md);
+# after apply-sudo.py and apply-storage.py, whose lines it follows.
+python3 "$ROOT/scripts/apply-update.py" "$ROOT/haiku"
 # Translations of R5's own programs (distro/catalogs, docs/TRANSLATIONS.md).
 python3 "$ROOT/scripts/catalogs.py" apply "$ROOT/haiku" "$ROOT"
 sans="$ROOT/haiku/headers/private/kernel/boot/images-sans-tm.h"

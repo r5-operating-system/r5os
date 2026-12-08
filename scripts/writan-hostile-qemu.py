@@ -18,6 +18,7 @@ import socket
 import subprocess
 import sys
 import time
+import r5_try_image
 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -215,6 +216,8 @@ def main():
         cmds.append("cp :%s/%s myfs/home/hostile/%s" % (HOSTILE, name, name))
     if word and os.path.isfile(word):
         cmds.append("cp :%s myfs/home/hostile/word.docx" % word)
+    # Try R5, as the test signs in (installer audit H1).
+    r5_try_image.plant(bfs, image, stage)
     text = bfs(image, cmds)
     if "Unmounting FS failed" in text or "error" in text.lower():
         print(text[-2000:])

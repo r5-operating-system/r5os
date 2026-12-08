@@ -1,0 +1,66 @@
+/*
+ * Copyright 2010, Stephan Aßmus <superstippi@gmx.de>.
+ * Copyright 2020, Panagiotis "Ivory" Vasilopoulos <git@n0toose.net>
+ * All rights reserved. Distributed under the terms of the MIT License.
+ */
+
+/*
+ * R5OS modifications in this file are MIT, like the original work. They are
+ * wrapped in SPDX-Snippet markers. The copyright and license notice above still
+ * cover the original work.
+ */
+#ifndef BOOT_PROMPT_APP_H
+#define BOOT_PROMPT_APP_H
+
+#include <Application.h>
+
+#include "BootPromptWindow.h"
+
+enum {
+	MSG_BOOT_DESKTOP	= 'dktp',
+	MSG_RUN_INSTALLER	= 'inst',
+	MSG_REBOOT_REQUESTED	= 'rebt',
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The installer showed no window within 10 seconds of "Install R5"
+	// (docs/design/INSTALLER.md, section 1a).
+	MSG_HAND_OVER_TIMEOUT	= 'r5ho'
+// SPDX-SnippetEnd
+};
+
+extern const char* kAppSignature;
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+class BMessageRunner;
+class BWindow;
+// SPDX-SnippetEnd
+
+
+class BootPromptApp : public BApplication {
+public:
+								BootPromptApp();
+
+	virtual	void				MessageReceived(BMessage* message);
+			bool				QuitRequested();
+	virtual	void				ReadyToRun();
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+private:
+			bool				_InstalledWithoutLocale();
+			void				_StartPill(bool welcome = true);
+			void				_QuitPill();
+
+			BWindow*			fBackdrop;
+			BootPromptWindow*	fWindow;
+			BMessageRunner*		fHandOver;
+// SPDX-SnippetEnd
+};
+
+
+#endif // BOOT_PROMPT_APP_H

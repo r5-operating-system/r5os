@@ -18,6 +18,7 @@ import socket
 import subprocess
 import sys
 import time
+import r5_try_image
 
 sys.stdout.reconfigure(line_buffering=True)
 
@@ -189,6 +190,8 @@ def main():
         "cp :%s/pdf-font-page myfs/home/pdf-font-page" % stage,
         "chmod 755 myfs/home/pdf-font-page",
     ]
+    # Try R5, as the test signs in (installer audit H1).
+    r5_try_image.plant(bfs, image, stage)
     text = bfs(image, commands)
     if "Unmounting FS failed" in text:
         print(text)

@@ -343,7 +343,10 @@ void SetTag(const char* tag);
 void SetUsage(float systemFraction, float usedFraction);
 void ClearUsage();</div>
 				<p>The radio dot at the left, one small label beside the title, and a bar under the summary with the system part gray and the used part blue.</p></div>
-			<p>The card is archived with its title, summary, tag, marker, icon, usage bar and message.</p>
+			<div class="member"><div class="sig">void SetIconAbove(bool above);
+bool IconAbove() const;</div>
+				<p>A tall card for a choice between a few large options, such as Try R5 and Install R5: the radio dot stays in its corner, the icon is drawn 1:1 in the middle and the title is centred under it. The summary, tag and usage bar are not drawn.</p></div>
+			<p>The card is archived with its title, summary, tag, marker, icon, icon placement, usage bar and message.</p>
 
 <pre class="code"><span class="k">#include</span> <span class="s">&lt;ChoiceCard.h&gt;</span>
 
