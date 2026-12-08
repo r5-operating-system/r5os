@@ -6,9 +6,12 @@
  * A launch_daemon service that runs as uid 0. While a channel file is there
  * it fetches the channel's signed list at every interval, downloads the
  * packages that differ, installs them in one package_daemon transaction and
- * restarts. In the test channel it sends the logs of every start to the
- * channel's server. Requests come only through its admin port
- * (<R5Update.h>).
+ * restarts. Before the restart it arms the boot counter (docs/BOOT-TRY.md),
+ * so that the loader falls back to the state that runs now when the new
+ * build does not reach Sign in; a start that does is confirmed. In the test
+ * channel it sends the logs of every start to the channel's server, and a
+ * start counts as confirmed only once they are sent. Requests come only
+ * through its admin port (<R5Update.h>).
  */
 
 
@@ -38,6 +41,8 @@
 static const char* const kSettingsDirectory = "/boot/system/settings/r5-update";
 static const char* const kStateFile = "/boot/system/settings/r5-update/state";
 static const bigtime_t kNoChannelInterval = 60000000;
+static const int32 kConfirmTries = 3;
+static const bigtime_t kConfirmRetryDelay = 2000000;
 static const size_t kMaxStateSize = 64 * 1024;
 
 
@@ -124,6 +129,8 @@ private:
 			void				_Worker();
 			void				_Check(const ChannelSettings& settings);
 			void				_Started(const ChannelSettings* settings);
+			void				_SendLogs(const ChannelSettings& settings);
+			void				_ConfirmStart(const ChannelSettings* settings);
 
 			void				_SetState(const char* state,
 									const char* error = NULL);
@@ -139,6 +146,12 @@ private:
 			volatile bool		fQuitting;
 			bool				fStartedReported;
 			bool				fStartedHandled;
+			bool				fLogsPending;
+				// test channel: Sign in was reached, the logs are not sent
+			bool				fNewestStarted;
+			BString				fStartKind;
+			BString				fRunningState;
+			BString				fBootTryText;
 
 			UpdateState			fUpdateState;
 
@@ -149,6 +162,7 @@ private:
 			bool				fStatusTest;
 			bigtime_t			fStatusLastCheck;
 			BString				fStatusLogKey;
+			bool				fStatusConfirmed;
 };
 
 
@@ -162,9 +176,12 @@ UpdateService::UpdateService(status_t* error)
 	fQuitting(false),
 	fStartedReported(false),
 	fStartedHandled(false),
+	fLogsPending(false),
+	fNewestStarted(false),
 	fStatusState(R5_UPDATE_STATE_OFF),
 	fStatusTest(false),
-	fStatusLastCheck(0)
+	fStatusLastCheck(0),
+	fStatusConfirmed(false)
 {
 }
 
@@ -277,6 +294,11 @@ UpdateService::_HandleAdmin(BMessage* request, const r5_admin_sender& sender,
 			reply->AddInt64("last check", fStatusLastCheck);
 			if (!fStatusLogKey.IsEmpty())
 				reply->AddString("log key", fStatusLogKey);
+			if (!fStartKind.IsEmpty())
+				reply->AddString("start", fStartKind);
+			if (!fRunningState.IsEmpty())
+				reply->AddString("package state", fRunningState);
+			reply->AddBool("confirmed", fStatusConfirmed);
 			return;
 		}
 
@@ -347,6 +369,18 @@ UpdateService::_Worker()
 		if (started)
 			_Started(haveChannel ? &settings : NULL);
 
+		if (fLogsPending && !fQuitting) {
+			// Tried again at every interval: the network may come up long
+			// after Sign in.
+			if (haveChannel && settings.test)
+				_SendLogs(settings);
+			else {
+				// The test channel is gone: the start counts as it is.
+				fLogsPending = false;
+				_ConfirmStart(haveChannel ? &settings : NULL);
+			}
+		}
+
 		if (haveChannel && !fQuitting)
 			_Check(settings);
 	}
@@ -385,7 +419,10 @@ UpdateService::_SaveUpdateState(const BString& buildId, int32 build,
 }
 
 
-/*!	This start reached Sign in: the installed build works. */
+/*!	This start reached Sign in. Notes which package state runs and what the
+	boot counter says; in the test channel the logs go first, otherwise the
+	start is confirmed now.
+*/
 void
 UpdateService::_Started(const ChannelSettings* settings)
 {
@@ -394,28 +431,68 @@ UpdateService::_Started(const ChannelSettings* settings)
 		fStartedHandled = true;
 	}
 
-	const char* kind = "same";
-	if (fUpdateState.pending) {
-		kind = "new";
-		status_t status = _SaveUpdateState(fUpdateState.buildId,
-			fUpdateState.build, false, fUpdateState.oldState);
-		syslog(LOG_INFO, "update_service: build %s started (%s)",
-			fUpdateState.buildId.String(), strerror(status));
-		clean_update_cache();
-		if (settings != NULL) {
-			int32 removed = 0;
-			prune_old_states(settings->keepStates, &removed);
-			if (removed > 0) {
-				syslog(LOG_INFO, "update_service: removed %" B_PRId32
-					" old state(s), %" B_PRId32 " kept", removed,
-					settings->keepStates);
-			}
+	BString runningState;
+	BString error;
+	status_t status = active_state_name(runningState, error);
+	if (status != B_OK) {
+		// Unknown: confirm as an old state, which never clears a trial.
+		syslog(LOG_ERR, "update_service: %s", error.String());
+	}
+	bool newestStarted = status == B_OK && runningState.IsEmpty();
+
+	r5_boot_try_info bootTry;
+	status_t bootTryStatus = r5_update_get_boot_try(&bootTry);
+	BString bootTryText;
+	if (bootTryStatus == B_OK) {
+		if (bootTry.mode == R5_UPDATE_BOOT_FELL_BACK) {
+			bootTryText.SetToFormat("fell back to %s, %" B_PRId32
+				" failed start(s)", bootTry.fallback_state,
+				bootTry.failed_starts);
+		} else {
+			bootTryText.SetToFormat("trying the newest state, %" B_PRId32
+				" start(s) left, fall back to %s", bootTry.tries_left,
+				bootTry.fallback_state);
 		}
+	} else if (bootTryStatus == B_ENTRY_NOT_FOUND)
+		bootTryText = "none";
+	else
+		bootTryText.SetToFormat("unknown (%s)", strerror(bootTryStatus));
+
+	const char* kind;
+	if (!newestStarted) {
+		kind = bootTryStatus == B_OK
+				&& bootTry.mode == R5_UPDATE_BOOT_FELL_BACK
+			? "fallback" : "old state";
+	} else
+		kind = fUpdateState.pending ? "new" : "same";
+
+	syslog(LOG_INFO, "update_service: start reached Sign in: %s, package "
+		"state %s, boot counter %s", kind,
+		newestStarted ? "newest" : runningState.String(),
+		bootTryText.String());
+
+	{
+		BAutolock _(fLock);
+		fNewestStarted = newestStarted;
+		fStartKind = kind;
+		fRunningState = newestStarted ? BString() : runningState;
+		fBootTryText = bootTryText;
 	}
 
-	if (settings == NULL || !settings->test)
-		return;
+	if (settings != NULL && settings->test) {
+		fLogsPending = true;
+		_SendLogs(*settings);
+	} else
+		_ConfirmStart(settings);
+}
 
+
+/*!	Test channel: one archive per start. On success the start is confirmed;
+	otherwise the worker tries again at the next interval.
+*/
+void
+UpdateService::_SendLogs(const ChannelSettings& settings)
+{
 	LogKey key;
 	status_t status = load_log_key(key, true);
 	if (status != B_OK) {
@@ -432,28 +509,92 @@ UpdateService::_Started(const ChannelSettings* settings)
 	char date[64];
 	strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S", localtime(&now));
 	info.SetToFormat("build id: %s\nbuild: %" B_PRId32 "\nstart: %s\n"
-		"time: %s\nlog key: %s\n",
+		"package state: %s\nboot counter: %s\ntime: %s\nlog key: %s\n",
 		fUpdateState.buildId.IsEmpty() ? "none" : fUpdateState.buildId.String(),
-		fUpdateState.build, kind, date, fStatusLogKey.String());
+		fUpdateState.build, fStartKind.String(),
+		fRunningState.IsEmpty() ? "newest" : fRunningState.String(),
+		fBootTryText.String(), date, fStatusLogKey.String());
 
-	PinnedClient client(*settings);
+	PinnedClient client(settings);
 	BString error;
 	status = upload_logs(client, key, info, error);
 	wipe_log_key(key);
 	if (status != B_OK) {
-		syslog(LOG_ERR, "update_service: logs not sent: %s", error.String());
+		syslog(LOG_ERR, "update_service: logs not sent, trying again: %s",
+			error.String());
 		_SetState(R5_UPDATE_STATE_FAILED, error.String());
-	} else
-		syslog(LOG_INFO, "update_service: logs sent (%s start)", kind);
+		return;
+	}
+
+	syslog(LOG_INFO, "update_service: logs sent (%s start)",
+		fStartKind.String());
+	fLogsPending = false;
+	_ConfirmStart(&settings);
+}
+
+
+/*!	The start counts: the boot counter is told (docs/BOOT-TRY.md), and after
+	a new build the downloads and the oldest states go. Nothing is removed
+	while an old state runs: the loader may need every state from it on.
+*/
+void
+UpdateService::_ConfirmStart(const ChannelSettings* settings)
+{
+	status_t status = B_ERROR;
+	for (int32 i = 0; i < kConfirmTries; i++) {
+		status = r5_update_confirm_boot_try(fNewestStarted);
+		if (status == B_OK || status == B_NOT_SUPPORTED
+			|| status == B_NOT_ALLOWED) {
+			break;
+		}
+		snooze(kConfirmRetryDelay);
+	}
+	if (status == B_OK)
+		syslog(LOG_INFO, "update_service: %s start confirmed",
+			fStartKind.String());
+	else if (status == B_NOT_SUPPORTED) {
+		syslog(LOG_INFO, "update_service: %s start; no boot counter on this "
+			"computer", fStartKind.String());
+	} else {
+		syslog(LOG_ERR, "update_service: the boot counter was not told (%s); "
+			"the next start may fall back", strerror(status));
+	}
+	{
+		BAutolock _(fLock);
+		fStatusConfirmed = true;
+	}
+
+	if (!fUpdateState.pending)
+		return;
+
+	status = _SaveUpdateState(fUpdateState.buildId, fUpdateState.build, false,
+		fUpdateState.oldState);
+	syslog(LOG_INFO, "update_service: build %s: %s start (%s)",
+		fUpdateState.buildId.String(), fStartKind.String(), strerror(status));
+	clean_update_cache();
+	if (settings != NULL && fNewestStarted) {
+		int32 removed = 0;
+		prune_old_states(settings->keepStates, &removed);
+		if (removed > 0) {
+			syslog(LOG_INFO, "update_service: removed %" B_PRId32
+				" old state(s), %" B_PRId32 " kept", removed,
+				settings->keepStates);
+		}
+	}
 }
 
 
 void
 UpdateService::_Check(const ChannelSettings& settings)
 {
-	if (fUpdateState.pending) {
-		// Installed and restarted, but Sign in was not reached yet. Nothing
-		// new goes on top of a start that is not confirmed.
+	bool confirmed;
+	{
+		BAutolock _(fLock);
+		confirmed = fStatusConfirmed;
+	}
+	if (fUpdateState.pending || !confirmed) {
+		// Installed and restarted, but this start is not confirmed yet.
+		// Nothing new goes on top of it.
 		return;
 	}
 
@@ -509,6 +650,16 @@ UpdateService::_Check(const ChannelSettings& settings)
 		return;
 	}
 
+	// The loader falls back to what runs now: an old state if the loader
+	// or the person started one, else the state this commit puts aside.
+	BString runningState;
+	status = active_state_name(runningState, error);
+	if (status != B_OK) {
+		syslog(LOG_ERR, "update_service: %s", error.String());
+		_SetState(R5_UPDATE_STATE_FAILED, error.String());
+		return;
+	}
+
 	_SetState(R5_UPDATE_STATE_INSTALLING);
 	BString oldState;
 	status = commit_update(plan, oldState, error);
@@ -526,6 +677,20 @@ UpdateService::_Check(const ChannelSettings& settings)
 	if (status != B_OK) {
 		syslog(LOG_ERR, "update_service: cannot save the state: %s",
 			strerror(status));
+	}
+
+	const BString& fallbackState = runningState.IsEmpty()
+		? oldState : runningState;
+	status = r5_update_arm_boot_try(fallbackState.String());
+	if (status == B_OK) {
+		syslog(LOG_INFO, "update_service: boot counter armed, fall back to "
+			"%s", fallbackState.String());
+	} else if (status == B_NOT_SUPPORTED) {
+		syslog(LOG_INFO, "update_service: no boot counter on this computer; "
+			"restarting without a fall-back");
+	} else {
+		syslog(LOG_ERR, "update_service: boot counter not armed (%s); "
+			"restarting without a fall-back", strerror(status));
 	}
 
 	_SetState(R5_UPDATE_STATE_RESTARTING);

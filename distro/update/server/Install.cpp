@@ -79,6 +79,23 @@ sha256_file(const char* path, uint8* digest, off_t* _size)
 
 
 status_t
+active_state_name(BString& name, BString& error)
+{
+	BDaemonClient client;
+	BInstallationLocationInfo info;
+	status_t status = client.GetInstallationLocationInfo(
+		B_PACKAGE_INSTALLATION_LOCATION_SYSTEM, info);
+	if (status != B_OK) {
+		error.SetToFormat("package_daemon did not answer: %s",
+			strerror(status));
+		return status;
+	}
+	name = info.ActiveStateName();
+	return B_OK;
+}
+
+
+status_t
 plan_update(const ChannelList& list, UpdatePlan& plan, BString& error)
 {
 	plan.packages.MakeEmpty();

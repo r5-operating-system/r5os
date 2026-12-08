@@ -585,6 +585,17 @@ def install_boot_menu() -> None:
             "boot menu")
 
 
+def install_boot_try() -> None:
+    """Boot counter (docs/BOOT-TRY.md): the loader's main.cpp reads R5BootTry
+    when it chose the volume by itself and falls back to the previous package
+    state. The header and the EFI side are installed by install_efi_runtime();
+    the boot menu (menu.cpp) by install_boot_menu()."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    relative = "src/system/boot/loader/main.cpp"
+    install_file(root / "distro/kernel" / relative, HAIKU / relative,
+        "boot counter")
+
+
 def install_efi_runtime() -> None:
     """EFI runtime services (generic/efi/v1, MIT, docs/EFI-RUNTIME.md): the
     EFI.h header, the loader hand-over, the kernel boot item and the module.
@@ -594,6 +605,9 @@ def install_efi_runtime() -> None:
     for relative in (
         "headers/os/drivers/EFI.h",
         "headers/private/drivers/r5_efi_vars.h",
+        # the boot counter R5BootTry (docs/BOOT-TRY.md): loader, efi_vars,
+        # sudo_server
+        "headers/private/drivers/r5_boot_try.h",
         "headers/private/kernel/boot/r5_efi_runtime.h",
         "src/system/boot/platform/efi/Jamfile",
         "src/system/boot/platform/efi/cpu.cpp",
@@ -729,6 +743,7 @@ def main() -> int:
     install_gpio()
     install_efi_runtime()
     install_boot_menu()
+    install_boot_try()
     install_rtsx()
     install_bfs_sticky()
     install_kit_crypt()

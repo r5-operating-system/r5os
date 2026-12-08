@@ -7,6 +7,10 @@
 # it. scripts/apply-update.py copies this folder to src/libs/r5update.
 SubDir HAIKU_TOP src libs r5update ;
 
+# SudoProtocol.h (headers/private/system, scripts/apply-sudo.py): the boot
+# counter calls go to sudo_server.
+UsePrivateSystemHeaders ;
+
 SharedLibrary [ MultiArchDefaultGristFiles libr5update.so ] :
 	R5Update.cpp
 	: be libr5admin.so [ TargetLibstdc++ ]

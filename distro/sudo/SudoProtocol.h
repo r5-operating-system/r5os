@@ -68,5 +68,18 @@ static const uint32 kMsgSudoEfiSetBootNext = 'r5SN';
 // "status", optional string "error".
 static const uint32 kMsgSudoStartDriveSetup = 'r5SD';
 
+// Added 8 Dec 2026: the boot counter R5BootTry (docs/BOOT-TRY.md) for
+// r5_update_get_boot_try(), r5_update_arm_boot_try() and
+// r5_update_confirm_boot_try() (<R5Update.h>). uid 0 only (the update service); a Yes from the
+// administrator prompt is not enough, as for the firmware's start menu.
+// Replies have int32 "status".
+// The reply has int32 "mode", "tries left", "failed starts" and string
+// "fallback state" when "status" is B_OK.
+static const uint32 kMsgSudoBootTryRead = 'r5BR';
+// string "fallback state": a package state name ("state_...").
+static const uint32 kMsgSudoBootTryArm = 'r5BA';
+// bool "newest": the newest package state is the one running.
+static const uint32 kMsgSudoBootTryConfirm = 'r5BC';
+
 
 #endif	// _R5_SUDO_PROTOCOL_H

@@ -11,6 +11,7 @@
  */
 
 
+#include "BootTry.h"
 #include "EfiBootEntry.h"
 #include "SudoProtocol.h"
 
@@ -894,6 +895,38 @@ private:
 				int32 number = request->GetInt32("number", -1);
 				status = number >= 0 && number <= 0xffff
 					? efi_set_boot_next((uint16)number) : B_BAD_VALUE;
+			}
+			reply->AddInt32("status", status);
+			return;
+		}
+
+		if (request->what == kMsgSudoBootTryRead
+			|| request->what == kMsgSudoBootTryArm
+			|| request->what == kMsgSudoBootTryConfirm) {
+			// The boot counter (docs/BOOT-TRY.md, 8 Dec 2026): uid 0 only,
+			// like the firmware's start menu above. It decides which build
+			// the loader starts.
+			if (sender.uid != 0) {
+				reply->AddInt32("status", B_NOT_ALLOWED);
+				return;
+			}
+			status_t status;
+			if (request->what == kMsgSudoBootTryRead) {
+				r5_boot_try bootTry;
+				status = boot_try_read(bootTry);
+				if (status == B_OK) {
+					reply->AddInt32("mode", bootTry.mode);
+					reply->AddInt32("tries left", bootTry.tries_left);
+					reply->AddInt32("failed starts", bootTry.failed_starts);
+					reply->AddString("fallback state",
+						bootTry.fallback_state);
+				}
+			} else if (request->what == kMsgSudoBootTryArm) {
+				status = boot_try_arm(
+					request->GetString("fallback state", NULL));
+			} else {
+				status = boot_try_confirm(
+					request->GetBool("newest", false));
 			}
 			reply->AddInt32("status", status);
 			return;

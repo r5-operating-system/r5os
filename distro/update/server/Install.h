@@ -38,6 +38,10 @@ struct UpdatePlan {
 // sha256 of a file.
 status_t	sha256_file(const char* path, uint8* digest, off_t* _size = NULL);
 
+// The package state the system runs: empty for the newest, otherwise the
+// name of an old state folder ("state_...") that the loader started.
+status_t	active_state_name(BString& name, BString& error);
+
 // Compares the list with the active system packages.
 status_t	plan_update(const ChannelList& list, UpdatePlan& plan,
 				BString& error);

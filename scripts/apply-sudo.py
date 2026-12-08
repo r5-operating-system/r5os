@@ -4,7 +4,7 @@
 """Install R5 sudo and sudo_server from distro/sudo into the Haiku tree.
 
 - Copies distro/sudo/{SudoProtocol.h,Sudo.cpp,SudoServer.cpp,EfiBootEntry.*,
-  Jamfile} to src/preferences/r5sudo, and SudoProtocol.h to
+  BootTry.*,Jamfile} to src/preferences/r5sudo, and SudoProtocol.h to
   headers/private/system/ so Installer and libr5admin can use the messages.
 - SubIncludes src/preferences/r5sudo after r5security in src/preferences/Jamfile.
 - Adds sudo to SYSTEM_BIN and sudo_server to SYSTEM_SERVERS in minimum & regular.
@@ -21,7 +21,7 @@ HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "haiku")
 SRC = ROOT / "distro" / "sudo"
 
 FILES = ("SudoProtocol.h", "Sudo.cpp", "SudoServer.cpp", "EfiBootEntry.h",
-    "EfiBootEntry.cpp", "Jamfile")
+    "EfiBootEntry.cpp", "BootTry.h", "BootTry.cpp", "Jamfile")
 
 
 def install(source: pathlib.Path, dest: pathlib.Path) -> bool:

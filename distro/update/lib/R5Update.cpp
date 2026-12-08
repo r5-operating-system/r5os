@@ -13,6 +13,9 @@
 #include <OS.h>
 
 #include <R5Admin.h>
+#include <SudoProtocol.h>
+
+#include <string.h>
 
 
 static status_t
@@ -87,4 +90,67 @@ r5_update_report_started(void)
 		"r5 update started", B_LOW_PRIORITY, NULL);
 	if (thread >= 0)
 		resume_thread(thread);
+}
+
+
+//	#pragma mark - boot counter
+
+
+static status_t
+send_boot_try(BMessage& request, BMessage& reply)
+{
+	status_t error = r5_admin_send(BMessenger(kSudoServerSignature),
+		&request, &reply, 10000000);
+	if (error != B_OK)
+		return error;
+	return reply.GetInt32("status", B_ERROR);
+}
+
+
+extern "C" status_t
+r5_update_get_boot_try(r5_boot_try_info* info)
+{
+	if (info == NULL)
+		return B_BAD_VALUE;
+
+	BMessage request(kMsgSudoBootTryRead);
+	BMessage reply;
+	status_t error = send_boot_try(request, reply);
+	if (error != B_OK)
+		return error;
+
+	memset(info, 0, sizeof(*info));
+	info->mode = reply.GetInt32("mode", 0);
+	info->tries_left = reply.GetInt32("tries left", 0);
+	info->failed_starts = reply.GetInt32("failed starts", 0);
+	strlcpy(info->fallback_state, reply.GetString("fallback state", ""),
+		sizeof(info->fallback_state));
+	if (info->mode != R5_UPDATE_BOOT_TRY
+		&& info->mode != R5_UPDATE_BOOT_FELL_BACK) {
+		return B_BAD_DATA;
+	}
+	return B_OK;
+}
+
+
+extern "C" status_t
+r5_update_arm_boot_try(const char* fallbackState)
+{
+	if (fallbackState == NULL)
+		return B_BAD_VALUE;
+
+	BMessage request(kMsgSudoBootTryArm);
+	request.AddString("fallback state", fallbackState);
+	BMessage reply;
+	return send_boot_try(request, reply);
+}
+
+
+extern "C" status_t
+r5_update_confirm_boot_try(bool newestStarted)
+{
+	BMessage request(kMsgSudoBootTryConfirm);
+	request.AddBool("newest", newestStarted);
+	BMessage reply;
+	return send_boot_try(request, reply);
 }

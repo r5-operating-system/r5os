@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 # X1 Carbon: test builds without USB sticks
 
-Plan, 8 Dec 2026; step 1 is written but not built yet ("Built", at the end). Nothing here was tested on the X1 Carbon: the laptop arrives on Friday 11 Dec 2026. Every fact carries a file of `origin/main` at `c1e3aef83b`. "Not found" means a search of that tree found nothing. The owner's choices of 8 Dec 2026 are at the end ("Owner's answers") and are worked into every section.
+Plan, 8 Dec 2026; steps 1 and 2 are written but not built yet ("Built", at the end). Nothing here was tested on the X1 Carbon: the laptop arrives on Friday 11 Dec 2026. Every fact carries a file of `origin/main` at `c1e3aef83b`. "Not found" means a search of that tree found nothing. The owner's choices of 8 Dec 2026 are at the end ("Owner's answers") and are worked into every section.
 
 ## Goal
 
@@ -215,14 +215,18 @@ Step 5 can start with steps 1 to 3 only; until step 4 lands, a network failure o
 
 **Step 1, the update service and the channel server (8 Dec 2026, not built or run yet).** `distro/update/lib` (`libr5update.so`), `distro/update/server` (`update_service`, `r5update`, the shared log list `log-files.inc`), `scripts/apply-update.py`, `scripts/x1-channel.py`, the Ed25519 calls in `distro/security`, one call in Login. The contract is `docs/LIBR5.md`, "Update service". `x1-channel.py` was tried on Windows against a test folder in WSL (publish, the signature, the list, the packages, a refused unlisted file, the log POST with an unknown key, a wrong signature and a right one); the R5 side has not been compiled.
 
+**Step 2, the boot counter (8 Dec 2026, not built or run yet).** Contract: `docs/BOOT-TRY.md`. The variable `R5BootTry` (80 bytes, R5's own vendor GUID `83004fc5-24e6-4807-a24b-1f64ea99fee0`, header `r5_boot_try.h`); the loader's `main.cpp` copied into `distro/kernel` with the count, the EFI read and write in `r5_efi_runtime.cpp`; `R5BootTry` added to `/dev/misc/efi_vars`; sudo_server's `BootTry.cpp`; the calls `r5_update_get_boot_try()`, `r5_update_arm_boot_try()`, `r5_update_confirm_boot_try()` in `<R5Update.h>`; the update service arms before the restart and confirms after Sign in (test channel: after the logs are sent); `sudo r5update counter`; the test program `distro/tests/kernel/boot_try_test.cpp`. The rules (`boot_try_test logic`) passed on a Linux host; the rest has not been compiled.
+
 ## For the recovery partition (`INSTALLER.md`, section 16)
 
 Three small interfaces, so the recovery child does not reach into the update service:
 
 | Need | Interface | Step |
 |---|---|---|
-| Start recovery after two failed starts | The boot counter's EFI variable `R5BootTry` (format in its contract doc) and C calls in `<R5Update.h>` to arm, read and confirm it | 2 |
+| Start recovery after two failed starts | The boot counter's EFI variable `R5BootTry` (`docs/BOOT-TRY.md`): `r5_boot_try_next()` in `r5_boot_try.h` answers `R5_BOOT_TRY_START_RECOVERY` after two failed starts; the loader's `r5_apply_boot_try()` (`distro/kernel/src/system/boot/loader/main.cpp`) starts the fall-back state there today and is the one place to start recovery instead. C calls in `<R5Update.h>`: `r5_update_get_boot_try()`, `r5_update_arm_boot_try()`, `r5_update_confirm_boot_try()` | 2 (built) |
 | Refresh the recovery build after a confirmed start | A request on the update service's admin port (`r5_admin_send()`), with a C call in `<R5Update.h>` | 4 |
 | Write a build to another volume | `r5_update_install_offline()` in `<R5Update.h>` | 4 |
 
 Today the service already answers `R5_UPDATE_GET_STATUS` and `R5_UPDATE_STARTED` (`docs/LIBR5.md`, "Update service").
+
+Open point for the owner before recovery is built: in the test channel a start counts only once its logs are sent (section 3, "Boot counter"). When our server is off, a fall-back start is then not confirmed, and the start after it would go to recovery (`docs/BOOT-TRY.md`, "Limits").
