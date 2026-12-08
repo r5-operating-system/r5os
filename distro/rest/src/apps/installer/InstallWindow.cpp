@@ -35,6 +35,7 @@
 #include <LayoutBuilder.h>
 #include <List.h>
 #include <LocaleRoster.h>
+#include <MessageRunner.h>
 #include <Messenger.h>
 #include <NetworkDevice.h>
 #include <NetworkInterface.h>
@@ -43,6 +44,7 @@
 #include <Path.h>
 #include <Roster.h>
 #include <StatusBar.h>
+#include <StringFormat.h>
 #include <StringList.h>
 #include <StringView.h>
 
@@ -98,7 +100,8 @@ enum {
 	kMsgDriveSetup		= 'r5ds',
 	kMsgTryR5			= 'r5tr',
 	kMsgSystemsChecked	= 'r5sy',
-	kMsgChecksDone		= 'r5sd'
+	kMsgChecksDone		= 'r5sd',
+	kMsgCountdown		= 'r5cd'
 };
 
 
@@ -196,11 +199,14 @@ InstallWindow::InstallWindow(const BMessage* state)
 			| B_ASYNCHRONOUS_CONTROLS)),
 	fScreen(-1),
 	fUsernameEdited(false),
+	fDoneText(NULL),
+	fDoneStartMenu(NULL),
+	fCountdownRunner(NULL),
+	fCountdown(0),
 	fChosenDisk(-1),
 	fChosenPartition(-1),
 	fChosenOffset(-1),
 	fMode(R5_INSTALL_ERASE_DISK),
-	fSourceDevice(-1),
 	fCheckThread(-1),
 	fStopChecks(0),
 	fWorker(NULL),
@@ -302,6 +308,7 @@ InstallWindow::~InstallWindow()
 	// mounted is unmounted before the window goes.
 	_StopSystemChecks();
 	_SetCancelSemaphore(-1);
+	delete fCountdownRunner;
 	BDiskDeviceRoster().StopWatching(BMessenger(this));
 	be_roster->StopWatching(BMessenger(this));
 	if (fWorker != NULL && fWorker->Lock())
@@ -449,9 +456,10 @@ InstallWindow::_BuildAccount()
 		.Add(fStrengthHint);
 
 	// Why a username is refused, in the style of the strength hint
-	// (owner, 7 Dec 2026): the reason comes from libr5admin.
+	// (owner, 7 Dec 2026): the reason comes from libr5admin. The hint is
+	// never hidden: an empty hint keeps its two lines, so the rows below
+	// do not move when a reason appears or goes (owner, 8 Dec 2026).
 	fUsernameHint = hint_text("usernameHint", "");
-	fUsernameHint->Hide();
 	BView* usernameColumn = new BView("usernameColumn", 0);
 	BLayoutBuilder::Group<>(usernameColumn, B_VERTICAL, 0)
 		.Add(fUsernameField)
@@ -621,11 +629,18 @@ InstallWindow::_BuildDone()
 	BIconView* iconView = new BIconView("doneIcon", icon);
 	delete icon;
 
+	// Owner, 8 Dec 2026: the new disk starts also with the stick still in
+	// (BootNext, and the loader that boots its own disk), so Done counts
+	// down and restarts by itself; nothing waits for the stick to go.
 	BStringView* title = new InstallLabel("doneTitle",
-		B_TRANSLATE("Remove the installation media"), 15, true, 255);
-	BStringView* text = new InstallLabel("doneText",
-		B_TRANSLATE("The computer restarts when the installation media is "
-			"removed."), 12.5f, false, 196);
+		B_TRANSLATE("R5 is installed"), 15, true, 255);
+	fDoneText = new InstallLabel("doneText", "", 12.5f, false, 196);
+	// Only when the firmware's start menu got no entry or BootNext failed
+	// (_InstallFinished()).
+	fDoneStartMenu = new InstallLabel("doneStartMenu",
+		B_TRANSLATE("If R5 doesn't start, choose the disk in your "
+			"computer's start menu."), 12.5f, false, 196);
+	fDoneStartMenu->Hide();
 
 	BCard* card = install_card("doneCard", 18, 18);
 	BGroupLayout* cardLayout = dynamic_cast<BGroupLayout*>(card->GetLayout());
@@ -637,7 +652,8 @@ InstallWindow::_BuildDone()
 		.Add(iconView)
 		.AddGroup(B_VERTICAL, install_px(3))
 			.Add(title)
-			.Add(text)
+			.Add(fDoneText)
+			.Add(fDoneStartMenu)
 		.End()
 		.AddGlue();
 
@@ -953,16 +969,6 @@ InstallWindow::_ScanDisks()
 	status_t status = fDisks.Scan(install_px(40));
 	if (status != B_OK)
 		install_log("Disks: scan failed: %s", strerror(status));
-
-	// The device R5 runs from, to see when the stick is taken out.
-	BDiskDeviceRoster roster;
-	BDiskDevice device;
-	BPartition* partition;
-	if (fDisks.SourcePartition() >= 0
-		&& roster.GetPartitionWithID(fDisks.SourcePartition(), &device,
-			&partition) == B_OK) {
-		fSourceDevice = device.ID();
-	}
 
 	_ApplySystemNames();
 	_DisksChanged();
@@ -1512,12 +1518,7 @@ InstallWindow::_UpdateUsernameHint()
 				break;
 		}
 	}
-	if (text != NULL) {
-		fUsernameHint->SetLabelText(text);
-		if (fUsernameHint->IsHidden(fUsernameHint))
-			fUsernameHint->Show();
-	} else if (!fUsernameHint->IsHidden(fUsernameHint))
-		fUsernameHint->Hide();
+	fUsernameHint->SetLabelText(text);
 }
 
 
@@ -2081,7 +2082,7 @@ InstallWindow::_FillFailure()
 
 
 void
-InstallWindow::_InstallFinished()
+InstallWindow::_InstallFinished(const BMessage* message)
 {
 	fInstalling = false;
 	fDone = true;
@@ -2090,10 +2091,40 @@ InstallWindow::_InstallFinished()
 	// The password is on the new disk now; it does not stay in the window.
 	fPasswordField->SetText("");
 	fConfirmField->SetText("");
+	// Without an entry in the firmware's start menu, or when BootNext
+	// failed, the next start may go to the stick again: Done says where to
+	// choose the disk (WorkerThread::_AddBootEntry(), section 7).
+	if (message->GetInt32("boot entry", B_NOT_SUPPORTED) != B_OK)
+		fDoneStartMenu->Show();
+	// Ten seconds, then the restart (owner, 8 Dec 2026); Restart now does
+	// not wait.
+	fCountdown = 10;
+	_UpdateCountdown();
+	BMessage tick(kMsgCountdown);
+	fCountdownRunner = new BMessageRunner(BMessenger(this), &tick, 1000000,
+		fCountdown);
+	if (fCountdownRunner->InitCheck() != B_OK) {
+		install_log("Done: no countdown: %s",
+			strerror(fCountdownRunner->InitCheck()));
+	}
 	_Show(kScreenDone);
-	// Until BootNext exists (step 3), the computer restarts as soon as the
-	// installation media is taken out.
-	_CheckInstallationMedia();
+}
+
+
+void
+InstallWindow::_UpdateCountdown()
+{
+	// ICU's plural rule, so "1 second" reads right in every language.
+	BStringFormat format(B_TRANSLATE("{0, plural, "
+		"one{Your computer restarts in # second.} "
+		"other{Your computer restarts in # seconds.}}"));
+	BString text;
+	if (format.InitCheck() != B_OK
+		|| format.Format(text, fCountdown) != B_OK) {
+		text.SetToFormat("Your computer restarts in %" B_PRId32 " seconds.",
+			fCountdown);
+	}
+	fDoneText->SetText(text.String());
 }
 
 
@@ -2138,21 +2169,6 @@ InstallWindow::_SetDriveSetupRunning(bool running)
 	if (!running && fScreen >= 0 && fScreen <= kScreenOverview)
 		_ScanDisks();
 	_UpdateNextButton();
-}
-
-
-void
-InstallWindow::_CheckInstallationMedia()
-{
-	if (!fDone || fSourceDevice < 0)
-		return;
-	BDiskDevice device;
-	if (BDiskDeviceRoster().GetDeviceWithID(fSourceDevice, &device) == B_OK
-		&& device.HasMedia()) {
-		return;
-	}
-	install_log("Done: the installation media was removed, restarting");
-	_Restart();
 }
 
 
@@ -2445,7 +2461,18 @@ InstallWindow::MessageReceived(BMessage* message)
 			_InstallStopped(message);
 			break;
 		case MSG_INSTALL_FINISHED:
-			_InstallFinished();
+			_InstallFinished(message);
+			break;
+		case kMsgCountdown:
+			if (!fDone || fCountdown <= 0)
+				break;
+			fCountdown--;
+			if (fCountdown > 0) {
+				_UpdateCountdown();
+				break;
+			}
+			install_log("Done: restarting after the countdown");
+			_Restart();
 			break;
 
 		case kMsgSystemsChecked:
@@ -2464,9 +2491,7 @@ InstallWindow::MessageReceived(BMessage* message)
 			break;
 
 		case B_DEVICE_UPDATE:
-			if (fDone)
-				_CheckInstallationMedia();
-			else if (!fInstalling && !fDriveSetupRunning
+			if (!fDone && !fInstalling && !fDriveSetupRunning
 				&& fScreen <= kScreenOverview) {
 				_ScanDisks();
 			}
