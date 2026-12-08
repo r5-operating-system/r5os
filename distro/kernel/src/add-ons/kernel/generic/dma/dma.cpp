@@ -9,10 +9,15 @@
 	Turns "this memory, for this device" into the address the device must
 	use. When it is first loaded (at the latest by the kernel, right after
 	the device manager starts) it turns the IOMMU on, if the kernel settings
-	say "iommu true" and the boot menu does not say "Disable IOMMU". Round 1
-	only knows pass-through: every address it hands out is the physical
-	address, with or without an IOMMU. A device the IOMMU translates gets
-	B_NOT_SUPPORTED until round 2, never a wrong address.
+	say "iommu true" and the boot menu does not say "Disable IOMMU". Every
+	device starts in pass-through: the address it hands out is the physical
+	address, with or without an IOMMU.
+	Round 2: a device whose DMA path maps everything through this module
+	asks for translation with request_translation(); it is translated only
+	when its driver is named on the "iommu_translate" line of the kernel
+	settings. Its addresses then come from the vendor module's I/O page
+	table. An id the firmware does not list stays blocked and gets an error,
+	never a wrong address.
 */
 
 
@@ -27,6 +32,7 @@
 #include <bus/PCI.h>
 #include <device_manager.h>
 
+#include <interrupts.h>
 #include <r5_iommu.h>
 #include <safemode.h>
 
@@ -62,6 +68,11 @@ static device_manager_info* sDeviceManager;
 static r5_iommu_module_info* sIOMMU;
 static const char* sIOMMUModuleName;
 
+// The driver names on the "iommu_translate" line; set once at start.
+static const int32 kMaxTranslateNames = 8;
+static char sTranslateNames[kMaxTranslateNames][B_OS_NAME_LENGTH];
+static int32 sTranslateNameCount;
+
 
 static uint32
 device_mode(const dma_device_cookie* device)
@@ -78,6 +89,60 @@ valid_flags(uint32 flags)
 {
 	// the lock_memory() flags
 	return (flags & ~(uint32)(B_DMA_IO | B_READ_DEVICE)) == 0;
+}
+
+
+//! Reads "iommu_translate <driver> [<driver> ...]" (spaces or commas).
+static void
+read_translate_setting()
+{
+	char buffer[256];
+	size_t size = sizeof(buffer);
+	if (get_safemode_option(R5_IOMMU_TRANSLATE_SETTING, buffer, &size)
+			!= B_OK) {
+		TRACE_ALWAYS("no \"%s\" line: no device is translated\n",
+			R5_IOMMU_TRANSLATE_SETTING);
+		return;
+	}
+	buffer[sizeof(buffer) - 1] = '\0';
+
+	char* next = buffer;
+	while (*next != '\0') {
+		while (*next == ' ' || *next == '\t' || *next == ',')
+			next++;
+		if (*next == '\0')
+			break;
+		char* name = next;
+		while (*next != '\0' && *next != ' ' && *next != '\t'
+			&& *next != ',') {
+			next++;
+		}
+		if (*next != '\0')
+			*next++ = '\0';
+
+		if (sTranslateNameCount == kMaxTranslateNames) {
+			TRACE_ALWAYS("%s: more than %" B_PRId32 " drivers, \"%s\" and "
+				"the rest skipped\n", R5_IOMMU_TRANSLATE_SETTING,
+				kMaxTranslateNames, name);
+			break;
+		}
+		strlcpy(sTranslateNames[sTranslateNameCount++], name,
+			B_OS_NAME_LENGTH);
+		TRACE_ALWAYS("translation asked for driver %s\n", name);
+	}
+}
+
+
+static bool
+translation_wanted(const char* driverName)
+{
+	if (driverName == NULL)
+		return false;
+	for (int32 i = 0; i < sTranslateNameCount; i++) {
+		if (strcmp(sTranslateNames[i], driverName) == 0)
+			return true;
+	}
+	return false;
 }
 
 
@@ -114,6 +179,10 @@ start_iommu()
 			sIOMMUModuleName = kIOMMUModules[i];
 			TRACE_ALWAYS("IOMMU on (%s), every device in pass-through\n",
 				iommu->name);
+			if (iommu->translate_device != NULL && iommu->map != NULL
+				&& iommu->unmap != NULL) {
+				read_translate_setting();
+			}
 			return;
 		}
 
@@ -238,8 +307,15 @@ dma_map_physical(dma_device device, phys_addr_t physicalAddress, size_t size,
 			*_deviceAddress = physicalAddress;
 			return B_OK;
 		default:
-			// Translation comes in round 2.
-			return B_NOT_SUPPORTED;
+			// Translated, or an id the firmware does not list (the vendor
+			// module says B_NOT_ALLOWED for that one).
+			if (sIOMMU->map == NULL)
+				return B_NOT_SUPPORTED;
+			if (!are_interrupts_enabled())
+				return B_NOT_ALLOWED;
+			return sIOMMU->map(device->domain, device->bus, device->device,
+				device->function, physicalAddress, size, flags,
+				_deviceAddress);
 	}
 }
 
@@ -256,7 +332,12 @@ dma_unmap_physical(dma_device device, generic_addr_t deviceAddress,
 		case B_DMA_PASS_THROUGH:
 			return B_OK;
 		default:
-			return B_NOT_SUPPORTED;
+			if (sIOMMU->unmap == NULL)
+				return B_NOT_SUPPORTED;
+			if (!are_interrupts_enabled())
+				return B_NOT_ALLOWED;
+			return sIOMMU->unmap(device->domain, device->bus, device->device,
+				device->function, deviceAddress, size);
 	}
 }
 
@@ -324,6 +405,32 @@ dma_map_buffer(dma_device device, team_id team, const void* address,
 }
 
 
+static status_t
+dma_request_translation(dma_device device, const char* driverName)
+{
+	if (device == NULL)
+		return B_BAD_VALUE;
+	if (sIOMMU == NULL || device_mode(device) != B_DMA_PASS_THROUGH
+		|| !translation_wanted(driverName)) {
+		// No IOMMU, already translated (or blocked), or not asked for.
+		return B_OK;
+	}
+
+	status_t status = sIOMMU->translate_device(device->domain, device->bus,
+		device->device, device->function);
+	if (status != B_OK) {
+		TRACE_ALWAYS("%02x:%02x.%x (%s) stays in pass-through: %s\n",
+			device->bus, device->device, device->function, driverName,
+			strerror(status));
+		return status;
+	}
+
+	TRACE_ALWAYS("%02x:%02x.%x (%s) translated\n", device->bus,
+		device->device, device->function, driverName);
+	return B_OK;
+}
+
+
 //	#pragma mark - module
 
 
@@ -375,6 +482,7 @@ static dma_module_info sDMAModule = {
 	dma_unmap_buffer,
 	dma_map_physical,
 	dma_unmap_physical,
+	dma_request_translation,
 };
 
 
