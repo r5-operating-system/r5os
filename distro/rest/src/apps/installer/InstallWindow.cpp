@@ -1599,7 +1599,8 @@ InstallWindow::_FillOverview()
 
 
 void
-InstallWindow::_ShowProgress(off_t done, off_t total, bigtime_t elapsed)
+InstallWindow::_ShowProgress(off_t done, off_t total, bigtime_t elapsed,
+	int32 part, int32 parts)
 {
 	if (total <= 0) {
 		fProgress->SetTo(0, "", "");
@@ -1607,17 +1608,26 @@ InstallWindow::_ShowProgress(off_t done, off_t total, bigtime_t elapsed)
 	}
 	if (done > total)
 		done = total;
+	if (parts < 1)
+		parts = 1;
+	if (part < 0 || part >= parts)
+		part = 0;
 	// The bar shows how far the copy is; the text names the step, like the
-	// steps after it (owner, 8 Dec 2026), not the bytes copied.
-	BString left(B_TRANSLATE("Installing operating system"));
+	// steps after it (owner, 8 Dec 2026), not the bytes copied. One bar
+	// covers both copies: R5, then the recovery partition (docs/design/
+	// INSTALLER.md, section 16, screen n5r).
+	BString left(part == 0 ? B_TRANSLATE("Installing operating system")
+		: B_TRANSLATE("Setting up recovery"));
 
 	// Time left from the speed so far; nothing in the first seconds, when
 	// the speed says little. Whole minutes, so the text does not jump every
 	// second, through BDurationFormat as Tracker's copy window does, so
-	// every language gets its own plural.
+	// every language gets its own plural. A copy still to come is about as
+	// large as this one.
 	BString right;
 	if (done > 0 && elapsed > 5000000) {
-		double seconds = (double)elapsed * (total - done) / done / 1000000.0;
+		double seconds = (double)elapsed * (total - done) / done / 1000000.0
+			+ (double)elapsed * total / done / 1000000.0 * (parts - 1 - part);
 		if (seconds < 60)
 			right = B_TRANSLATE("Less than a minute left");
 		else {
@@ -1628,8 +1638,8 @@ InstallWindow::_ShowProgress(off_t done, off_t total, bigtime_t elapsed)
 			right.ReplaceFirst("%time%", duration);
 		}
 	}
-	fProgress->SetTo((float)(1000.0 * done / total), left.String(),
-		right.String());
+	fProgress->SetTo((float)(1000.0 * (part + (double)done / total) / parts),
+		left.String(), right.String());
 }
 
 
@@ -2449,7 +2459,9 @@ InstallWindow::MessageReceived(BMessage* message)
 			int64 total;
 			if (message->FindInt64("bytes total", &total) == B_OK) {
 				_ShowProgress(message->GetInt64("bytes done", 0), total,
-					message->GetInt64("elapsed", 0));
+					message->GetInt64("elapsed", 0),
+					message->GetInt32("part", 0),
+					message->GetInt32("parts", 1));
 			} else {
 				const char* status;
 				if (message->FindString("status", &status) == B_OK)

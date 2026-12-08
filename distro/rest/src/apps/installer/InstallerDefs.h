@@ -38,6 +38,18 @@ extern const char* const kSourcesDirectoryPath;
 // never logged.
 static const uint32 MSG_R5_START_INSTALL = 'r5IS';
 
+// Recovery's "Erase everything and install R5 again"
+// (docs/design/INSTALLER.md, section 16): WorkerThread::StartR5Erase()
+// formats the R5 partition "partition" and copies the recovery system
+// (/boot) onto it. Only on the recovery system, as root. Progress, failure
+// and the end are the same messages as an install: MSG_STATUS_MESSAGE,
+// MSG_RESET, MSG_INSTALL_FINISHED.
+static const uint32 MSG_R5_START_ERASE = 'r5ER';
+
+// MSG_STATUS_MESSAGE during the copies carries int32 "part" and "parts":
+// an install copies twice, R5 (part 0) and then the recovery partition
+// (part 1, "Setting up recovery"), and one bar covers both.
+
 enum install_mode {
 	R5_INSTALL_ERASE_DISK	= 0,
 	R5_INSTALL_PARTITION	= 1,

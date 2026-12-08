@@ -55,12 +55,8 @@ status_t	recovery_newest_build(BString& version);
 // Stub: B_NOT_SUPPORTED.
 status_t	recovery_install_newest(const char* mainRoot);
 
-// Erase everything (r6, "Forgot your password?"): initialize the R5
-// partition "partition" again and put recovery's own build on it with the
-// installer's copy code, as a new install; R5 then starts as on the first
-// day. Runs in the caller's thread; progress goes to "target"
-// (kMsgRecoveryProgress).
-status_t	recovery_erase_and_install(int32 partition, BMessenger target);
+// Erase everything (r6, "Forgot your password?") is not here: the window
+// runs it in the installer's WorkerThread (StartR5Erase()).
 
 // The version recovery holds, as About R5 writes it: "R5 Operating System
 // 2026.1 Build 10087".

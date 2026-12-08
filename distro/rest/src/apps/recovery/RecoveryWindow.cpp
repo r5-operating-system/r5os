@@ -53,7 +53,9 @@
 #include <syscalls.h>
 
 #include "EraseAlert.h"
+#include "InstallerDefs.h"
 #include "InstallViews.h"
+#include "WorkerThread.h"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -243,7 +245,6 @@ struct ActionJob {
 	int32		action;
 	BString		root;
 	BString		state;
-	int32		partition;
 	BMessenger	target;
 };
 
@@ -264,9 +265,6 @@ action_thread(void* data)
 					"/boot");
 			} else
 				status = recovery_install_newest(job->root.String());
-			break;
-		case kActionErase:
-			status = recovery_erase_and_install(job->partition, job->target);
 			break;
 	}
 	BMessage done(kMsgActionDone);
@@ -358,7 +356,9 @@ RecoveryWindow::RecoveryWindow(MainVolume& volume)
 	fVolume(volume),
 	fPage(-1),
 	fAction(kActionNone),
-	fBusy(false)
+	fBusy(false),
+	fWorker(NULL),
+	fCancelSemaphore(-1)
 {
 	fHeader = new InstallHeader();
 	fHeader->SetSubtitle(B_TRANSLATE("RECOVERY MODE"));
@@ -422,6 +422,10 @@ RecoveryWindow::RecoveryWindow(MainVolume& volume)
 RecoveryWindow::~RecoveryWindow()
 {
 	stop_watching(BMessenger(this));
+	if (fWorker != NULL && fWorker->Lock())
+		fWorker->Quit();
+	if (fCancelSemaphore >= 0)
+		delete_sem(fCancelSemaphore);
 }
 
 
@@ -1071,7 +1075,6 @@ RecoveryWindow::_RollBack()
 	job->action = kActionRollBack;
 	job->root = fVolume.Path();
 	job->state = state->folder;
-	job->partition = fVolume.PartitionID();
 	job->target = BMessenger(this);
 	fAction = kActionRollBack;
 
@@ -1100,7 +1103,6 @@ RecoveryWindow::_Restore()
 	// An empty state is recovery's own build; "newest" the newest one.
 	if (fNewestCard->Value() == B_CONTROL_ON && !fNewestCard->IsHidden())
 		job->state = "newest";
-	job->partition = fVolume.PartitionID();
 	job->target = BMessenger(this);
 	fAction = kActionRestore;
 
@@ -1170,21 +1172,25 @@ RecoveryWindow::_Copy()
 void
 RecoveryWindow::_Erase()
 {
-	ActionJob* job = new(std::nothrow) ActionJob;
-	if (job == NULL)
+	if (fWorker != NULL)
 		return;
-	job->action = kActionErase;
-	job->partition = fVolume.PartitionID();
-	job->target = BMessenger(this);
-	fAction = kActionErase;
-
-	thread_id thread = spawn_thread(action_thread, "recovery erase",
-		B_NORMAL_PRIORITY, job);
-	if (thread < 0) {
-		delete job;
-		_Failed(thread);
+	// The installer's own worker formats R5's partition and copies the
+	// recovery system onto it (WorkerThread::StartR5Erase()). There is no
+	// Stop: the semaphore only lets its copy go on.
+	fCancelSemaphore = create_sem(1, "recovery erase");
+	if (fCancelSemaphore < 0) {
+		_Failed(fCancelSemaphore);
 		return;
 	}
+	fWorker = new(std::nothrow) WorkerThread(BMessenger(this));
+	if (fWorker == NULL) {
+		_Failed(B_NO_MEMORY);
+		return;
+	}
+	fWorker->SetLock(fCancelSemaphore);
+	fAction = kActionErase;
+	fWorker->StartR5Erase(fVolume.PartitionID());
+
 	fHeader->SetTitle(B_TRANSLATE("Erase everything and install R5 again"));
 	fWorkingTitle->SetText(B_TRANSLATE("Installing R5 Operating "
 		"System\xe2\x80\xa6"));
@@ -1192,20 +1198,34 @@ RecoveryWindow::_Erase()
 		fProgress->Show();
 	fProgress->SetTo(0, "", "");
 	_Show(kPageWorking);
-	resume_thread(thread);
 }
 
 
 void
 RecoveryWindow::_Progress(const BMessage* message)
 {
+	off_t total;
+	if (message->FindInt64("bytes total", &total) != B_OK) {
+		// The worker names a step ("Preparing disk", "Installing
+		// bootloader"); the bar stays where it is.
+		const char* status;
+		if (message->FindString("status", &status) == B_OK)
+			fProgress->SetTo(fProgress->CurrentValue(), status, "");
+		return;
+	}
 	off_t done = message->GetInt64("bytes done", 0);
-	off_t total = message->GetInt64("bytes total", 0);
 	if (total <= 0)
 		return;
+	if (done > total)
+		done = total;
 	BString left;
-	left.SetToFormat(B_TRANSLATE("%s of %s copied"), size_text(done).String(),
-		size_text(total).String());
+	if (fAction == kActionErase) {
+		// The step's name, as the installer shows it.
+		left = B_TRANSLATE("Installing operating system");
+	} else {
+		left.SetToFormat(B_TRANSLATE("%s of %s copied"),
+			size_text(done).String(), size_text(total).String());
+	}
 	fProgress->SetTo((float)(1000.0 * done / total), left.String(), "");
 }
 
@@ -1299,8 +1319,40 @@ RecoveryWindow::MessageReceived(BMessage* message)
 			break;
 
 		case kMsgRecoveryProgress:
+		case MSG_STATUS_MESSAGE:
 			_Progress(message);
 			break;
+
+		// The end of Erase, from the installer's worker.
+		case MSG_INSTALL_FINISHED:
+			sync();
+			_Finished(B_TRANSLATE("R5 Operating System is installed"),
+				B_TRANSLATE("Restart the computer. R5 starts as on the first "
+					"day."), true);
+			break;
+		case MSG_RESET:
+		{
+			status_t status = message->GetInt32("error", B_ERROR);
+			if (message->GetBool("canceled", false))
+				status = B_CANCELED;
+			// A new worker for a next try.
+			if (fWorker != NULL && fWorker->Lock())
+				fWorker->Quit();
+			fWorker = NULL;
+			if (fCancelSemaphore >= 0)
+				delete_sem(fCancelSemaphore);
+			fCancelSemaphore = -1;
+			_Failed(status);
+			if (message->GetBool("disk changed", false)) {
+				// R5's partition is already formatted: only Erase again
+				// gives a working R5 (r6), so say that.
+				fDoneText->SetText(B_TRANSLATE("R5's partition was already "
+					"erased, so R5 does not start now. Restart the computer "
+					"and choose \xe2\x80\x9cR5 Operating System, "
+					"recovery\xe2\x80\xa6\xe2\x80\x9d to try again."));
+			}
+			break;
+		}
 
 		case kMsgRecoveryCopyDone:
 		{
@@ -1337,11 +1389,6 @@ RecoveryWindow::MessageReceived(BMessage* message)
 						"restored"), B_TRANSLATE("Your files, and the "
 						"programs you installed yourself, are kept. Restart "
 						"the computer to start R5."), true);
-					break;
-				case kActionErase:
-					_Finished(B_TRANSLATE("R5 Operating System is "
-						"installed"), B_TRANSLATE("Restart the computer. R5 "
-						"starts as on the first day."), true);
 					break;
 			}
 			break;

@@ -27,6 +27,7 @@ class BStatusBar;
 class BStringView;
 class InstallHeader;
 class InstallLabel;
+class WorkerThread;
 
 namespace BAppearanceKit {
 	class BAccentButton;
@@ -100,6 +101,9 @@ private:
 			int32				fPage;
 			int32				fAction;
 			bool				fBusy;
+			// Erase runs in the installer's worker, as an install does.
+			WorkerThread*		fWorker;
+			sem_id				fCancelSemaphore;
 
 			BAppearanceKit::BNote* fStartedNote;
 			BAppearanceKit::BNote* fVolumeNote;

@@ -34,6 +34,10 @@
 /* The size the installer makes it: 14 GiB. */
 #define R5_RECOVERY_PARTITION_SIZE		(14LL * 1024 * 1024 * 1024)
 
+/* The partition map may take a few blocks off the end of the disk: a
+ * recovery partition up to this much smaller still counts. */
+#define R5_RECOVERY_PARTITION_SLACK		(4LL * 1024 * 1024)
+
 /* The marker on the recovery volume, relative to its root. The recovery
  * system reads /boot/system/settings/r5-recovery to know what it is. */
 #define R5_RECOVERY_MARKER				"system/settings/r5-recovery"

@@ -37,6 +37,10 @@ public:
 			// The R5 installer (docs/design/INSTALLER.md, step 1). The
 			// message holds the person's choices; see InstallerDefs.h.
 			void				StartR5Install(const BMessage& choices);
+			// Recovery's "Erase everything and install R5 again": formats
+			// the R5 partition and copies the recovery system onto it
+			// (InstallerDefs.h, MSG_R5_START_ERASE).
+			void				StartR5Erase(partition_id partition);
 // SPDX-SnippetEnd
 
 private:
@@ -57,13 +61,31 @@ private:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+			// What a copy of the system is for: the new R5, the recovery
+			// partition, or R5 again from recovery (Erase).
+			enum copy_kind {
+				kCopyInstall,
+				kCopyRecovery,
+				kCopyErase
+			};
+
 			status_t			_PerformR5Install(const BMessage& choices);
 			status_t			_InstallOnto(const BMessage& choices,
 									const BPath& srcDirectory,
 									const BPath& targetDirectory,
 									partition_id efiID,
+									partition_id recoveryID,
 									status_t& bootEntry,
 									int32& bootEntryNumber);
+			status_t			_SetUpRecovery(const BPath& srcDirectory,
+									partition_id recoveryID);
+			status_t			_CreateR5AndRecovery(BDiskDevice& device,
+									const char* step, off_t offset,
+									off_t size, off_t minimum,
+									partition_id& bfsID,
+									partition_id& recoveryID,
+									bool& changed);
+			status_t			_PerformR5Erase(const BMessage& message);
 			status_t			_R5Error(status_t error, int32 stage,
 									bool diskChanged);
 			bool				_IsInstallationMedium(
@@ -71,10 +93,12 @@ private:
 			status_t			_UnmountAll(BDiskDevice& device);
 			status_t			_PrepareWholeDisk(partition_id deviceID,
 									off_t minimum, partition_id& bfsID,
-									partition_id& efiID, bool& changed);
+									partition_id& efiID,
+									partition_id& recoveryID, bool& changed);
 			status_t			_PreparePartition(const BMessage& choices,
 									partition_id& bfsID,
-									partition_id& efiID, bool& changed);
+									partition_id& efiID,
+									partition_id& recoveryID, bool& changed);
 			status_t			_MountPartition(partition_id id,
 									BPath& mountPoint,
 									bool* mountedHere = NULL,
@@ -83,7 +107,8 @@ private:
 			bool				_R5Canceled();
 			partition_id		_FindEFIPartition(partition_id deviceID);
 			status_t			_CopySystem(const BPath& sourceDirectory,
-									const BPath& targetDirectory);
+									const BPath& targetDirectory,
+									copy_kind kind = kCopyInstall);
 			status_t			_CreateAccount(const BPath& targetDirectory,
 									const BMessage& choices);
 			status_t			_CarrySettings(const BPath& targetDirectory);

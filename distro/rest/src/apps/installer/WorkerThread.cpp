@@ -71,6 +71,8 @@
 #include <File.h>
 #include <fs_volume.h>
 #include <PartitioningInfo.h>
+#include <R5RecoveryPartition.h>
+#include <StringList.h>
 
 #include "DiskList.h"
 #include "InstallLog.h"
@@ -287,6 +289,21 @@ public:
 		return true;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// One more path, relative to the source, that is not copied: the
+	// recovery copy and Erase leave out a few files of their own
+	// (WorkerThread::_CopySystem()).
+	void Ignore(const char* path)
+	{
+		try {
+			fIgnorePaths.insert(path);
+		} catch (std::bad_alloc&) {
+		}
+	}
+// SPDX-SnippetEnd
+
 private:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -391,6 +408,9 @@ WorkerThread::MessageReceived(BMessage* message)
 			// The password was only needed for the account step.
 			BSecurityKit::BSecureBuffer::WipeMessageField(*message,
 				"password");
+			break;
+		case MSG_R5_START_ERASE:
+			_PerformR5Erase(*message);
 			break;
 // SPDX-SnippetEnd
 
@@ -627,6 +647,16 @@ static const char* kR5VolumeName = "R5";
 static const char* kR5BFSParameters = "block_size 2048;\n";
 static const char* kR5FATParameters = "fat 32";
 
+// net_server's services (sshd) on the recovery partition: none run there.
+// The installed file is kept next to it, so that Erase puts it back.
+static const char* kR5ServicesPath = "system/settings/network/services";
+static const char* kR5KeptServicesPath
+	= "system/settings/network/services.r5-installed";
+// The homes of the administrator and of the people made on the medium, as
+// sudo_server's kMsgSudoInstallAccount tells them apart.
+static const char* kR5AdminHome = "/boot/home";
+static const char* kR5PeopleHomes = "/boot/home/users";
+
 
 /*!	Cancels the modifications of a disk unless they were committed, as
 	DriveSetup's ModificationPreparer.
@@ -823,6 +853,15 @@ WorkerThread::StartR5Install(const BMessage& choices)
 }
 
 
+void
+WorkerThread::StartR5Erase(partition_id partition)
+{
+	BMessage message(MSG_R5_START_ERASE);
+	message.AddInt32("partition", partition);
+	PostMessage(&message, this);
+}
+
+
 /*!	True when the person stopped the installation: the window deletes the
 	semaphore. While the stop question shows, the window holds it and this
 	waits, as the copy engine does.
@@ -914,15 +953,19 @@ WorkerThread::_UnmountAll(BDiskDevice& device)
 }
 
 
-/*!	Erase a disk: a GUID partition map, an EFI partition (FAT32, 256 MiB)
-	and BFS on the rest (docs/design/INSTALLER.md, section 5).
+/*!	Erase a disk: a GUID partition map, an EFI partition (FAT32, 256 MiB),
+	BFS for R5, and the recovery partition of 14 GB at the end of the disk
+	(docs/design/INSTALLER.md, sections 5 and 16). The recovery partition
+	gets its file system in _SetUpRecovery().
 */
 status_t
 WorkerThread::_PrepareWholeDisk(partition_id deviceID, off_t minimum,
-	partition_id& bfsID, partition_id& efiID, bool& changed)
+	partition_id& bfsID, partition_id& efiID, partition_id& recoveryID,
+	bool& changed)
 {
 	bfsID = -1;
 	efiID = -1;
+	recoveryID = -1;
 	changed = false;
 
 	BDiskDevice device;
@@ -944,9 +987,10 @@ WorkerThread::_PrepareWholeDisk(partition_id deviceID, off_t minimum,
 	}
 	if (minimum < install_minimum_floor())
 		minimum = install_minimum_floor();
-	if (device.Size() < minimum) {
+	if (device.Size() < minimum + R5_RECOVERY_PARTITION_SIZE) {
 		install_log("Erase: refused, the disk is too small (%" B_PRIdOFF
-			" bytes needed)", minimum);
+			" bytes needed with recovery)",
+			minimum + R5_RECOVERY_PARTITION_SIZE);
 		return B_DEVICE_FULL;
 	}
 
@@ -1054,38 +1098,78 @@ WorkerThread::_PrepareWholeDisk(partition_id deviceID, off_t minimum,
 		return status;
 
 	off_t bfsOffset = install_align_up(efiOffset + efiSize);
-	off_t bfsEnd = (spaceOffset + spaceSize) / kR5Alignment * kR5Alignment;
-	off_t bfsSize = bfsEnd - bfsOffset;
-	if (bfsSize < minimum - efiSize) {
-		install_log("Erase: refused, %" B_PRIdOFF " bytes left for R5",
-			bfsSize);
-		return B_DEVICE_FULL;
-	}
-	status = r5_create_partition(device, "Erase: R5 partition", bfsOffset,
-		bfsSize, minimum - efiSize, kPartitionTypeBFS, kR5VolumeName, bfsID,
-		changed);
-	if (status != B_OK)
-		return status;
-	status = r5_initialize_partition(device, "Erase: R5 partition", bfsID,
-		kPartitionTypeBFS, kR5VolumeName, kR5BFSParameters);
+	status = _CreateR5AndRecovery(device, "Erase", bfsOffset,
+		spaceOffset + spaceSize - bfsOffset, minimum - efiSize, bfsID,
+		recoveryID, changed);
 	if (status != B_OK)
 		return status;
 
-	install_log("Erase: done, EFI %" B_PRId32 ", BFS %" B_PRId32, efiID,
-		bfsID);
+	install_log("Erase: done, EFI %" B_PRId32 ", BFS %" B_PRId32
+		", recovery %" B_PRId32, efiID, bfsID, recoveryID);
 	return B_OK;
 }
 
 
+/*!	R5's BFS partition from \a offset, and the recovery partition of 14 GB
+	after it, at the end of the space of \a size bytes (docs/design/
+	INSTALLER.md, section 16). R5 gets at least \a minimum bytes, or nothing
+	is made. Both start and end on a 1 MiB boundary. R5's file system is
+	made here; the recovery partition's in _SetUpRecovery().
+*/
+status_t
+WorkerThread::_CreateR5AndRecovery(BDiskDevice& device, const char* step,
+	off_t offset, off_t size, off_t minimum, partition_id& bfsID,
+	partition_id& recoveryID, bool& changed)
+{
+	bfsID = -1;
+	recoveryID = -1;
+	off_t end = (offset + size) / kR5Alignment * kR5Alignment;
+	offset = install_align_up(offset);
+	off_t bfsEnd = (end - R5_RECOVERY_PARTITION_SIZE) / kR5Alignment
+		* kR5Alignment;
+	off_t bfsSize = bfsEnd - offset;
+	BString r5Step;
+	r5Step.SetToFormat("%s: R5 partition", step);
+	BString recoveryStep;
+	recoveryStep.SetToFormat("%s: recovery partition", step);
+	if (bfsSize < minimum || bfsSize <= 0) {
+		install_log("%s: refused, %" B_PRIdOFF " bytes left for R5 next to "
+			"recovery", step, bfsSize);
+		return B_DEVICE_FULL;
+	}
+
+	status_t status = r5_create_partition(device, r5Step.String(), offset,
+		bfsSize, minimum, kPartitionTypeBFS, kR5VolumeName, bfsID, changed);
+	if (status != B_OK)
+		return status;
+	status = r5_initialize_partition(device, r5Step.String(), bfsID,
+		kPartitionTypeBFS, kR5VolumeName, kR5BFSParameters);
+	if (status != B_OK)
+		return status;
+
+	off_t recoveryOffset = install_align_up(offset + bfsSize);
+	off_t recoverySize = end - recoveryOffset;
+	return r5_create_partition(device, recoveryStep.String(), recoveryOffset,
+		recoverySize, R5_RECOVERY_PARTITION_SIZE - R5_RECOVERY_PARTITION_SLACK,
+		R5_RECOVERY_PARTITION_TYPE, R5_RECOVERY_VOLUME_NAME, recoveryID,
+		changed);
+}
+
+
 /*!	"Choose a partition myself": BFS on an existing BFS or empty partition,
-	or a new BFS partition in free space.
+	or a new BFS partition in free space. The recovery partition of an
+	earlier R5 on this disk is used again; without one, the chosen
+	partition or free space must be 14 GB larger, and the recovery
+	partition takes its end (owner, 8 Dec 2026, docs/design/INSTALLER.md,
+	section 16).
 */
 status_t
 WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
-	partition_id& efiID, bool& changed)
+	partition_id& efiID, partition_id& recoveryID, bool& changed)
 {
 	bfsID = -1;
 	efiID = -1;
+	recoveryID = -1;
 	changed = false;
 	int32 mode = choices.GetInt32("mode", -1);
 	partition_id deviceID = choices.GetInt32("disk", -1);
@@ -1142,6 +1226,14 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 	if (minimum < install_minimum_floor())
 		minimum = install_minimum_floor();
 
+	// The recovery partition already on this disk, from an earlier R5.
+	partition_id existingRecovery = install_find_recovery(device);
+	off_t needed = existingRecovery >= 0
+		? minimum : minimum + R5_RECOVERY_PARTITION_SIZE;
+	install_log("Partition: %s", existingRecovery >= 0
+		? "the disk's recovery partition is used again"
+		: "the recovery partition takes 14 GB of the choice");
+
 	if (mode == R5_INSTALL_PARTITION) {
 		partition_id id = choices.GetInt32("partition", -1);
 		BPartition* partition = device.FindDescendant(id);
@@ -1162,7 +1254,7 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 					? ", read-only" : "");
 			return B_NOT_ALLOWED;
 		}
-		if (partition->Size() < minimum) {
+		if (partition->Size() < needed) {
 			install_log("Partition: refused, %" B_PRIdOFF " bytes is too small",
 				partition->Size());
 			return B_DEVICE_FULL;
@@ -1182,6 +1274,41 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 			partition = device.FindDescendant(id);
 			if (partition == NULL || !install_partition_usable(partition))
 				return B_ENTRY_NOT_FOUND;
+		}
+		if (existingRecovery < 0) {
+			// The partition makes room for two: it is deleted, as DriveSetup
+			// deletes one (MainWindow::_Delete()), and R5 and the recovery
+			// partition are made in its place. Everything on it was going
+			// to be erased anyway; the erase alert said so.
+			off_t offset = partition->Offset();
+			off_t size = partition->Size();
+			{
+				R5ModificationScope scope(device);
+				if ((status = scope.InitCheck()) != B_OK)
+					return status;
+				partition = device.FindDescendant(id);
+				BPartition* parent = partition != NULL
+					? partition->Parent() : NULL;
+				if (parent == NULL)
+					return B_ENTRY_NOT_FOUND;
+				changed = true;
+				status = parent->DeleteChild(partition->Index());
+				if (status == B_OK)
+					status = scope.Commit();
+				install_log("Partition: delete %" B_PRId32 " to make room for "
+					"recovery: %s", id, strerror(status));
+				if (status != B_OK)
+					return status;
+			}
+			device.Update();
+			status = _CreateR5AndRecovery(device, "Partition", offset, size,
+				minimum, bfsID, recoveryID, changed);
+			if (status != B_OK)
+				return status;
+			efiID = _FindEFIPartition(deviceID);
+			install_log("Partition: BFS %" B_PRId32 ", EFI %" B_PRId32
+				", recovery %" B_PRId32, bfsID, efiID, recoveryID);
+			return B_OK;
 		}
 		// An empty partition of another type gets the BFS type first, so
 		// that the boot loader finds it; a commit of its own, as
@@ -1220,10 +1347,20 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 		off_t end = (offset + size) / kR5Alignment * kR5Alignment;
 		offset = install_align_up(offset);
 		size = end - offset;
-		if (size < minimum || size <= 0) {
+		if (size < needed || size <= 0) {
 			install_log("Free space: refused, %" B_PRIdOFF " bytes is too small",
 				size);
 			return B_DEVICE_FULL;
+		}
+		if (existingRecovery < 0) {
+			status = _CreateR5AndRecovery(device, "Free space", offset, size,
+				minimum, bfsID, recoveryID, changed);
+			if (status != B_OK)
+				return status;
+			efiID = _FindEFIPartition(deviceID);
+			install_log("Partition: BFS %" B_PRId32 ", EFI %" B_PRId32
+				", recovery %" B_PRId32, bfsID, efiID, recoveryID);
+			return B_OK;
 		}
 		status = r5_create_partition(device, "Free space", offset, size,
 			minimum, kPartitionTypeBFS, kR5VolumeName, bfsID, changed);
@@ -1239,7 +1376,9 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 		return B_BAD_VALUE;
 
 	efiID = _FindEFIPartition(deviceID);
-	install_log("Partition: BFS %" B_PRId32 ", EFI %" B_PRId32, bfsID, efiID);
+	recoveryID = existingRecovery;
+	install_log("Partition: BFS %" B_PRId32 ", EFI %" B_PRId32
+		", recovery %" B_PRId32, bfsID, efiID, recoveryID);
 	return B_OK;
 }
 
@@ -1385,10 +1524,22 @@ WorkerThread::_UnmountPartition(partition_id id)
 */
 status_t
 WorkerThread::_CopySystem(const BPath& srcDirectory,
-	const BPath& targetDirectory)
+	const BPath& targetDirectory, copy_kind kind)
 {
-	ProgressReporter reporter(fOwner, new BMessage(MSG_STATUS_MESSAGE));
+	// An install copies twice, R5 and then the recovery partition, and one
+	// bar covers both (InstallerDefs.h); Erase copies once.
+	BMessage* progress = new BMessage(MSG_STATUS_MESSAGE);
+	progress->AddInt32("part", kind == kCopyRecovery ? 1 : 0);
+	progress->AddInt32("parts", kind == kCopyErase ? 1 : 2);
+	ProgressReporter reporter(fOwner, progress);
 	EntryFilter entryFilter(srcDirectory.Path(), targetDirectory.Path());
+	if (kind == kCopyErase) {
+		// What only the recovery system has; _PerformR5Erase() puts the
+		// installed services file back.
+		entryFilter.Ignore(R5_RECOVERY_MARKER);
+		entryFilter.Ignore(kR5ServicesPath);
+		entryFilter.Ignore(kR5KeptServicesPath);
+	}
 	CopyEngine engine(&reporter, &entryFilter);
 	BList unzipEngines;
 
@@ -1812,12 +1963,13 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 	_SetStatusMessage(B_TRANSLATE("Preparing disk"));
 	partition_id bfsID = -1;
 	partition_id efiID = -1;
+	partition_id recoveryID = -1;
 	bool changed = false;
 	if (mode == R5_INSTALL_ERASE_DISK)
 		err = _PrepareWholeDisk(deviceID, choices.GetInt64("minimum", 0),
-			bfsID, efiID, changed);
+			bfsID, efiID, recoveryID, changed);
 	else
-		err = _PreparePartition(choices, bfsID, efiID, changed);
+		err = _PreparePartition(choices, bfsID, efiID, recoveryID, changed);
 	if (err != B_OK)
 		return _R5Error(err, R5_STAGE_PREPARE, changed);
 	if (_R5Canceled())
@@ -1831,7 +1983,7 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 	status_t bootEntry = B_NOT_SUPPORTED;
 	int32 bootEntryNumber = -1;
 	err = _InstallOnto(choices, srcDirectory, targetDirectory, efiID,
-		bootEntry, bootEntryNumber);
+		recoveryID, bootEntry, bootEntryNumber);
 	if (err == B_OK)
 		sync();
 	_UnmountPartition(bfsID);
@@ -1856,8 +2008,8 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 */
 status_t
 WorkerThread::_InstallOnto(const BMessage& choices, const BPath& srcDirectory,
-	const BPath& targetDirectory, partition_id efiID, status_t& bootEntry,
-	int32& bootEntryNumber)
+	const BPath& targetDirectory, partition_id efiID, partition_id recoveryID,
+	status_t& bootEntry, int32& bootEntryNumber)
 {
 	if (strcmp(targetDirectory.Path(), srcDirectory.Path()) == 0
 		|| strcmp(targetDirectory.Path(), BOOT_PATH) == 0) {
@@ -1867,6 +2019,15 @@ WorkerThread::_InstallOnto(const BMessage& choices, const BPath& srcDirectory,
 
 	// 2. Copy. The copy engine stops itself when the person stops.
 	status_t err = _CopySystem(srcDirectory, targetDirectory);
+	if (err != B_OK)
+		return _R5Error(err, R5_STAGE_COPY, true);
+
+	// "Setting up recovery": the same system on the recovery partition
+	// (docs/design/INSTALLER.md, section 16, screen n5r). Part of the copy
+	// stage: a failure there is a failed copy.
+	if (_R5Canceled())
+		return _R5Error(B_CANCELED, R5_STAGE_COPY, true);
+	err = _SetUpRecovery(srcDirectory, recoveryID);
 	if (err != B_OK)
 		return _R5Error(err, R5_STAGE_COPY, true);
 
@@ -1911,6 +2072,341 @@ WorkerThread::_InstallOnto(const BMessage& choices, const BPath& srcDirectory,
 	// review of #5026).
 	if (efiID >= 0)
 		bootEntry = _AddBootEntry(efiID, bootEntryNumber);
+	return B_OK;
+}
+
+
+/*!	A small file at \a path under \a root, with \a mode; the folder on the
+	way is made. A file that is there is replaced.
+*/
+static status_t
+r5_write_text_file(const BPath& root, const char* path, const char* text,
+	mode_t mode)
+{
+	BPath file(root.Path(), path);
+	BPath parent;
+	if (file.GetParent(&parent) == B_OK)
+		create_directory(parent.Path(), 0755);
+	BFile target(file.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+	status_t status = target.InitCheck();
+	if (status != B_OK)
+		return status;
+	size_t length = strlen(text);
+	ssize_t written = target.Write(text, length);
+	if (written < 0)
+		return (status_t)written;
+	if ((size_t)written != length)
+		return B_IO_ERROR;
+	status = target.SetPermissions(mode);
+	if (status == B_OK)
+		status = target.Sync();
+	return status;
+}
+
+
+/*!	The lines of a small text file at \a path under \a root, without the
+	empty one after the last new line. ENOENT when there is no file.
+*/
+static status_t
+r5_read_lines(const BPath& root, const char* path, BStringList& lines)
+{
+	lines.MakeEmpty();
+	BPath file(root.Path(), path);
+	BFile source(file.Path(), B_READ_ONLY);
+	status_t status = source.InitCheck();
+	if (status != B_OK)
+		return status;
+	off_t size = 0;
+	status = source.GetSize(&size);
+	if (status != B_OK)
+		return status;
+	if (size > 1024 * 1024)
+		return B_BAD_DATA;
+	BString text;
+	char* buffer = text.LockBuffer(size + 1);
+	if (buffer == NULL)
+		return B_NO_MEMORY;
+	ssize_t bytesRead = source.ReadAt(0, buffer, size);
+	text.UnlockBuffer(bytesRead > 0 ? bytesRead : 0);
+	if (bytesRead < 0)
+		return (status_t)bytesRead;
+	if (!text.Split("\n", false, lines))
+		return B_NO_MEMORY;
+	while (lines.CountStrings() > 0
+		&& lines.StringAt(lines.CountStrings() - 1).IsEmpty()) {
+		lines.Remove(lines.CountStrings() - 1);
+	}
+	return B_OK;
+}
+
+
+/*!	The accounts on the recovery partition as the image ships them: the
+	people made while R5 ran from the medium (a home in /boot/home/users,
+	the guest included) are left out of passwd, group and shadow, as
+	sudo_server leaves them out of a new disk (installer audit H2), and
+	the administrator of /boot/home has no password again, as in the
+	image (distro/image/r5_late_image), which an installed R5 asks for at
+	the first sign-in. So a Try R5 session never reaches recovery, and
+	Erase starts R5 as on the first day.
+*/
+static status_t
+r5_reset_recovery_accounts(const BPath& root)
+{
+	static const char* kPasswd = "system/settings/etc/passwd";
+	static const char* kGroup = "system/settings/etc/group";
+	static const char* kShadow = "system/settings/etc/shadow";
+	BString peoplePrefix(kR5PeopleHomes);
+	peoplePrefix << '/';
+
+	BStringList passwd;
+	status_t status = r5_read_lines(root, kPasswd, passwd);
+	if (status != B_OK)
+		return status == ENOENT ? B_OK : status;
+	BStringList dropped;
+	BString admin;
+	for (int32 i = 0; i < passwd.CountStrings(); i++) {
+		BStringList fields;
+		passwd.StringAt(i).Split(":", false, fields);
+		if (fields.CountStrings() < 7)
+			continue;
+		const BString& home = fields.StringAt(5);
+		if (home == kR5PeopleHomes || home.StartsWith(peoplePrefix)) {
+			dropped.Add(fields.StringAt(0));
+			passwd.Remove(i--);
+		} else if (home == kR5AdminHome && admin.IsEmpty())
+			admin = fields.StringAt(0);
+	}
+	BString text = passwd.Join("\n");
+	text << '\n';
+	status = r5_write_text_file(root, kPasswd, text.String(), 0644);
+	if (status != B_OK)
+		return status;
+
+	BStringList group;
+	status = r5_read_lines(root, kGroup, group);
+	if (status == B_OK) {
+		for (int32 i = 0; i < group.CountStrings(); i++) {
+			BStringList fields;
+			group.StringAt(i).Split(":", false, fields);
+			if (fields.CountStrings() < 4)
+				continue;
+			BStringList members;
+			fields.StringAt(3).Split(",", true, members);
+			for (int32 j = 0; j < dropped.CountStrings(); j++)
+				members.Remove(dropped.StringAt(j));
+			fields.Replace(3, members.Join(","));
+			group.Replace(i, fields.Join(":"));
+		}
+		text = group.Join("\n");
+		text << '\n';
+		status = r5_write_text_file(root, kGroup, text.String(), 0644);
+	} else if (status == ENOENT)
+		status = B_OK;
+	if (status != B_OK)
+		return status;
+
+	BStringList shadow;
+	status = r5_read_lines(root, kShadow, shadow);
+	if (status == ENOENT)
+		return B_OK;
+	if (status != B_OK)
+		return status;
+	for (int32 i = 0; i < shadow.CountStrings(); i++) {
+		BStringList fields;
+		shadow.StringAt(i).Split(":", false, fields);
+		if (fields.CountStrings() < 2)
+			continue;
+		if (dropped.HasString(fields.StringAt(0))) {
+			shadow.Remove(i--);
+			continue;
+		}
+		if (!admin.IsEmpty() && fields.StringAt(0) == admin) {
+			fields.Replace(1, "");
+			shadow.Replace(i, fields.Join(":"));
+		}
+	}
+	text = shadow.Join("\n");
+	text << '\n';
+	return r5_write_text_file(root, kShadow, text.String(), 0600);
+}
+
+
+/*!	"Setting up recovery" (docs/design/INSTALLER.md, section 16, screen
+	n5r): a new file system on the recovery partition, the same system as R5
+	got (packages, loader, settings of the machine), the image's accounts
+	instead of the medium's, no network services, and the marker
+	R5_RECOVERY_MARKER that makes it start Recovery instead of Sign in. The
+	person's home and account are not copied: they are only on R5.
+*/
+status_t
+WorkerThread::_SetUpRecovery(const BPath& srcDirectory,
+	partition_id recoveryID)
+{
+	_SetStatusMessage(B_TRANSLATE("Setting up recovery"));
+	if (recoveryID < 0) {
+		install_log("Recovery: no recovery partition");
+		return B_ENTRY_NOT_FOUND;
+	}
+	BDiskDevice device;
+	BPartition* partition;
+	status_t status = fDDRoster.GetPartitionWithID(recoveryID, &device,
+		&partition);
+	if (status != B_OK)
+		return status;
+	if (!r5_is_recovery_partition_type(partition->Type())) {
+		install_log("Recovery: partition %" B_PRId32 " is not of the "
+			"recovery type", recoveryID);
+		return B_BAD_VALUE;
+	}
+	if (partition->IsMounted()) {
+		// The normal R5 never mounts it, but someone may have by hand.
+		_UnmountPartition(recoveryID);
+		status = fDDRoster.GetPartitionWithID(recoveryID, &device,
+			&partition);
+		if (status != B_OK)
+			return status;
+		if (partition->IsMounted())
+			return B_BUSY;
+	}
+	status = r5_initialize_partition(device, "Recovery", recoveryID,
+		kPartitionTypeBFS, R5_RECOVERY_VOLUME_NAME, kR5BFSParameters);
+	if (status != B_OK)
+		return status;
+
+	BPath mountPoint;
+	status = _MountPartition(recoveryID, mountPoint);
+	if (status != B_OK)
+		return status;
+	status = _CopySystem(srcDirectory, mountPoint, kCopyRecovery);
+	if (status == B_OK) {
+		status = r5_reset_recovery_accounts(mountPoint);
+		install_log("Recovery: the image's accounts: %s", strerror(status));
+	}
+	if (status == B_OK) {
+		// sshd and the other services of net_server do not run in recovery
+		// (section 16, "Locked down").
+		BPath services(mountPoint.Path(), kR5ServicesPath);
+		BPath kept(mountPoint.Path(), kR5KeptServicesPath);
+		BEntry entry(services.Path());
+		if (entry.Exists())
+			status = entry.Rename(kept.Path(), true);
+		if (status == B_OK) {
+			status = r5_write_text_file(mountPoint, kR5ServicesPath,
+				"# Recovery mode: no network services "
+				"(docs/design/INSTALLER.md, section 16).\n", 0644);
+		}
+		install_log("Recovery: no network services: %s", strerror(status));
+	}
+	if (status == B_OK) {
+		status = r5_write_text_file(mountPoint, R5_RECOVERY_MARKER,
+			"R5 Operating System recovery partition\n", 0644);
+		install_log("Recovery: marker: %s", strerror(status));
+	}
+	if (status == B_OK)
+		sync();
+	_UnmountPartition(recoveryID);
+	return status;
+}
+
+
+/*!	Recovery's "Erase everything and install R5 again" (docs/design/
+	INSTALLER.md, section 16, screen r6): a new file system on R5's
+	partition, and the recovery system copied onto it as a new install,
+	with the installed services file back and without the recovery marker.
+	The EFI partition, its loader and the recovery partition stay. R5 then
+	starts as on the first day: the image's accounts, the first password
+	asked at Sign in. Only on the recovery system, as root.
+*/
+status_t
+WorkerThread::_PerformR5Erase(const BMessage& message)
+{
+	partition_id id = message.GetInt32("partition", -1);
+	install_log("Erase from recovery: partition %" B_PRId32, id);
+	if (geteuid() != 0 || !r5_is_recovery_system()) {
+		install_log("Erase from recovery: refused, not the recovery system "
+			"or not root");
+		return _R5Error(B_NOT_ALLOWED, R5_STAGE_PREPARE, false);
+	}
+
+	_SetStatusMessage(B_TRANSLATE("Preparing disk"));
+	BDiskDevice device;
+	BPartition* partition;
+	status_t status = fDDRoster.GetPartitionWithID(id, &device, &partition);
+	if (status != B_OK)
+		return _R5Error(status, R5_STAGE_PREPARE, false);
+	// Never the volume recovery runs from, never the recovery partition,
+	// and only R5's own kind of volume.
+	BDiskDevice bootDevice;
+	BPartition* bootPartition;
+	bool refused = fDDRoster.FindPartitionByMountPoint(BOOT_PATH, &bootDevice,
+			&bootPartition) != B_OK
+		|| bootPartition->ID() == id
+		|| r5_is_recovery_partition_type(partition->Type())
+		|| partition->IsDevice() || partition->IsReadOnly()
+		|| partition->CountChildren() > 0
+		|| partition->ContentType() == NULL
+		|| strcmp(partition->ContentType(), kPartitionTypeBFS) != 0;
+	if (refused) {
+		install_log("Erase from recovery: refused, partition %" B_PRId32
+			" is not an R5 volume", id);
+		return _R5Error(B_NOT_ALLOWED, R5_STAGE_PREPARE, false);
+	}
+	if (partition->IsMounted()) {
+		// Recovery mounted it read-only to read the accounts.
+		_UnmountPartition(id);
+		status = fDDRoster.GetPartitionWithID(id, &device, &partition);
+		if (status != B_OK)
+			return _R5Error(status, R5_STAGE_PREPARE, false);
+		if (partition->IsMounted())
+			return _R5Error(B_BUSY, R5_STAGE_PREPARE, false);
+	}
+	if (_R5Canceled())
+		return _R5Error(B_CANCELED, R5_STAGE_PREPARE, false);
+
+	// Initializing can write part of the file system before it fails.
+	status = r5_initialize_partition(device, "Erase from recovery", id,
+		kPartitionTypeBFS, kR5VolumeName, kR5BFSParameters);
+	if (status != B_OK)
+		return _R5Error(status, R5_STAGE_PREPARE, true);
+
+	BPath target;
+	status = _MountPartition(id, target);
+	if (status != B_OK)
+		return _R5Error(status, R5_STAGE_PREPARE, true);
+	int32 stage = R5_STAGE_COPY;
+	BPath source(BOOT_PATH);
+	status = _CopySystem(source, target, kCopyErase);
+	if (status == B_OK) {
+		BPath kept(BOOT_PATH, kR5KeptServicesPath);
+		BPath services(target.Path(), kR5ServicesPath);
+		struct stat st;
+		if (stat(kept.Path(), &st) == 0) {
+			status = r5_copy_file(kept.Path(), services.Path());
+			install_log("Erase from recovery: services: %s",
+				strerror(status));
+		}
+	}
+	if (status == B_OK && _R5Canceled())
+		status = B_CANCELED;
+	if (status == B_OK) {
+		// Once this stage starts it is finished, as in an install.
+		stage = R5_STAGE_START;
+		if (_WriteBootSector(target) != 0)
+			status = B_ERROR;
+		install_log("Erase from recovery: makebootable: %s",
+			strerror(status));
+	}
+	if (status == B_OK && _LaunchFinishScript(target) != B_OK)
+		status = B_ERROR;
+	if (status == B_OK)
+		sync();
+	_UnmountPartition(id);
+	if (status != B_OK)
+		return _R5Error(status, stage, true);
+
+	install_log("Erase from recovery: done");
+	BMessage finished(MSG_INSTALL_FINISHED);
+	fOwner.SendMessage(&finished);
 	return B_OK;
 }
 // SPDX-SnippetEnd

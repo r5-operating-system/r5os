@@ -124,7 +124,8 @@ private:
 			void				_UpdateCountdown();
 
 			void				_ShowProgress(off_t done, off_t total,
-									bigtime_t elapsed);
+									bigtime_t elapsed, int32 part,
+									int32 parts);
 			void				_LaunchDriveSetup();
 			void				_SetDriveSetupRunning(bool running);
 			void				_SaveLog();

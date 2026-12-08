@@ -82,15 +82,6 @@ recovery_install_newest(const char* mainRoot)
 }
 
 
-status_t
-recovery_erase_and_install(int32 partition, BMessenger target)
-{
-	// Filled in with the installer's WorkerThread filter once that file
-	// can change (after #5057).
-	return B_NOT_SUPPORTED;
-}
-
-
 BString
 recovery_own_version()
 {

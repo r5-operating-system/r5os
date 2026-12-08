@@ -28,11 +28,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
     - Restore with "Last known good configuration";
     - Copy files to a USB drive with the installer's CopyEngine.
     - It takes the language and keymap of the R5 on the disk.
+    - Erase everything runs in the installer's own `WorkerThread` (`StartR5Erase()`): a new file system on R5's partition, the recovery system copied onto it without the marker, the installed services file back, makebootable and the first-start package processing. EFI and the recovery partition stay; R5 then asks for a first password.
   - `data/launch/user` starts the target `recovery` instead of Sign in and the welcome screen when `system/settings/r5-recovery` exists.
+  - Installer, every mode makes the recovery partition (14 GiB, at the end):
+    - Erase disk: EFI, R5, recovery. A disk is only offered when it holds what R5 needs plus 14 GiB.
+    - Choose a partition myself: an earlier R5's recovery partition on that disk is used again; otherwise the free space or partition must be 14 GiB larger, and a chosen partition is deleted and remade as R5 plus recovery. The recovery partition shows as a gray "R5 recovery" card.
+    - "Setting up recovery" after the copy: the same system with the same filter, the accounts as the image ships them (the people made in Try R5 left out of passwd, group and shadow, as sudo_server does for a new disk; the `/boot/home` account without a password again), net_server's services file emptied so sshd does not run (the installed one kept as `services.r5-installed` for Erase), and the marker. One bar covers both copies (`part`/`parts` in the progress message).
 - **Mistake and fix:** edits made through the shell had turned `\n` into a real line break in nine string literals and comments (ChoiceCard, InstallerItems, menu.cpp, vfs_boot.cpp). They are put back, and the branch was searched for more.
 - **Limits:**
   - Stubs until the X1 updater lands: Roll back, Restore, the newest build and "started by itself". They say "This version of recovery cannot do this yet. Nothing has been changed."
-  - Erase is a stub, and the installer does not make the partition yet. Both wait for #5057 (`WorkerThread.cpp`, `InstallWindow.cpp`).
+  - Recovery holds the build it was installed with. Keeping it current is the X1 update service's job.
+  - A disk now needs 14 GiB more than before. A smaller disk is gray in the installer.
   - Not built, not booted, not tested in QEMU.
 
 ## 2026-12-08 - Installer: a quieter pill

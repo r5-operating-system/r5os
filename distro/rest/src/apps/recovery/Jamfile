@@ -4,7 +4,8 @@
 # Recovery, the program of the recovery partition
 # (docs/design/INSTALLER.md, section 16). It is drawn with the installer's
 # panel, header, labels and erase alert (InstallViews.cpp, EraseAlert.cpp),
-# copies with the installer's CopyEngine, and takes the language and keymap
+# copies with the installer's CopyEngine, erases and installs R5 again with
+# the installer's WorkerThread, and takes the language and keymap
 # of the R5 on the disk as the welcome screen sets them (LanguageKeymap.cpp
 # with the Keymap preferences' Keymap class).
 
@@ -30,18 +31,24 @@ Application Recovery :
 	RecoveryVolumes.cpp
 	RecoveryWindow.cpp
 
-	# from the installer
+	# from the installer; Erase runs in its WorkerThread
 	CopyEngine.cpp
+	DiskList.cpp
 	EraseAlert.cpp
+	InstallerDefs.cpp
+	InstallLog.cpp
 	InstallViews.cpp
 	ProgressReporter.cpp
+	UnzipEngine.cpp
+	WorkerThread.cpp
 
 	# from the welcome screen and the Keymap preferences
 	Keymap.cpp
 	LanguageKeymap.cpp
 
-	: be translation shared [ TargetLibstdc++ ] localestub
-		libr5ui.so libr5icons.so libr5admin.so
+	: be translation shared [ TargetLibstdc++ ] localestub package
+		libr5ui.so libr5icons.so libr5admin.so libr5security.so
+		libr5storage.so
 	: Recovery.rdef RecoveryHomeIcon.rdef
 ;
 
@@ -51,7 +58,9 @@ DoCatalogs Recovery :
 	RecoveryActions.cpp
 	RecoveryVolumes.cpp
 	RecoveryWindow.cpp
+	DiskList.cpp
 	EraseAlert.cpp
 	InstallViews.cpp
 	ProgressReporter.cpp
+	WorkerThread.cpp
 ;
