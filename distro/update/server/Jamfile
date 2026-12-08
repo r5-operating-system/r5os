@@ -26,7 +26,7 @@ Application update_service :
 	UpdateService.cpp
 	: be package bnetapi libr5admin.so libr5security.so libr5archive.so
 		libr5update.so
-		[ MultiArchDefaultGristFiles libnetservices.a libshared.a ]
+		[ MultiArchDefaultGristFiles libnetservices.a ] shared
 		[ BuildFeatureAttribute openssl : libraries ]
 		[ TargetLibstdc++ ]
 	;

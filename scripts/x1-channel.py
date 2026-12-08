@@ -67,6 +67,9 @@ MAX_LOG_SIZE = 64 * 1024 * 1024
 ED25519_DER_PREFIX = bytes.fromhex("302a300506032b6570032100")
 BUILD_ID = re.compile(r"^[0-9]+-[0-9]{8}T[0-9]{6}$")
 KEY_HEX = re.compile(r"^[0-9a-f]{64}$")
+# Haiku package names hold no "-": a file is "<name>.hpkg" (as the jam
+# build leaves it) or "<name>-<version>-<revision>-<arch>.hpkg".
+PACKAGE_NAME = re.compile(r"^[a-z0-9_]{1,200}$")
 
 
 def die(message: str) -> None:
@@ -224,6 +227,16 @@ def published_builds(folder: Path) -> list[str]:
         key=lambda name: name.split("-", 1)[1])
 
 
+def package_name(file: str) -> str:
+    """The package name in an .hpkg file name, with or without version."""
+    if not file.endswith(".hpkg"):
+        die(f"{file} is not a package")
+    name = file[:-len(".hpkg")].split("-", 1)[0]
+    if not PACKAGE_NAME.match(name):
+        die(f"{file} has no valid package name")
+    return name
+
+
 def publish(args: argparse.Namespace) -> None:
     ensure_keys(None, None)
     folder = channel_dir()
@@ -235,6 +248,13 @@ def publish(args: argparse.Namespace) -> None:
     # This checkout's build-lock.sh, on the shared tree's lock file (the
     # one build-locked.sh takes from every worktree).
     lock_script = to_wsl(Path(__file__).resolve().parent / "build-lock.sh")
+    # The jam build's folder, plus any folder given with an extra
+    # --packages (recipe packages, see docs/design/X1-TEST-UPDATER.md).
+    folders = args.packages or [WSL_PACKAGES]
+    # A file name in two folders is refused, not overwritten.
+    copies = "".join(f'for f in {folder}/*.hpkg; do b=${{f##*/}}; '
+        f'if [ -e "$dir/$b" ]; then echo "$b is in two folders" >&2; '
+        f'exit 1; fi; cp -p "$f" "$dir"/; done\n' for folder in folders)
     script = f"""set -e
 export R5_BUILD_LOCK_FILE={WSL_TREE}/.r5-build.lock
 . '{lock_script}'
@@ -244,8 +264,7 @@ test -n "$build"
 id="$build-{stamp}"
 dir={WSL_CHANNEL}/"$id"/packages
 mkdir -p "$dir"
-cp -p {args.packages}/*.hpkg "$dir"/
-echo "loader $(sha256sum < {WSL_EFI_LOADER} | cut -d' ' -f1)"
+{copies}echo "loader $(sha256sum < {WSL_EFI_LOADER} | cut -d' ' -f1)"
 cd "$dir"
 echo "id $id"
 echo "version $version"
@@ -262,9 +281,13 @@ for f in *.hpkg; do echo "pkg $(stat -c %s "$f") $(sha256sum "$f")"; done
         elif line.startswith("version "):
             version = line[8:].strip()
         elif line.startswith("pkg "):
-            _, size, digest, name = line.split(None, 3)
-            name = name.lstrip("*")
-            packages.append({"name": name.split("-", 1)[0], "file": name,
+            _, size, digest, file = line.split(None, 3)
+            file = file.lstrip("*")
+            name = package_name(file)
+            if any(p["name"] == name for p in packages):
+                die(f"two files for the package {name}: give each folder"
+                    " only one build of a package")
+            packages.append({"name": name, "file": file,
                 "size": int(size), "sha256": digest})
     if not build_id or not BUILD_ID.match(build_id) or not packages:
         die("the WSL tree gave no build number or no packages")
@@ -291,7 +314,7 @@ for f in *.hpkg; do echo "pkg $(stat -c %s "$f") $(sha256sum "$f")"; done
     data = (json.dumps(listing, indent=2) + "\n").encode()
     (target / "channel.json").write_bytes(data)
     signature = openssl("pkeyutl", "-sign", "-inkey", to_wsl(SIGNING_KEY),
-        "-rawin", "-in", f"{WSL_CHANNEL}/{build_id}/channel.json")
+        "-rawin", "-in", to_wsl(target / "channel.json"))
     if len(signature) != 64:
         die("OpenSSL gave no Ed25519 signature")
     (target / "channel.sig").write_bytes(signature)
@@ -501,8 +524,9 @@ def main() -> int:
 
     command = commands.add_parser("publish",
         help="take the last build into a new channel version")
-    command.add_argument("--packages", default=WSL_PACKAGES,
-        help="the WSL folder with the built .hpkg files")
+    command.add_argument("--packages", action="append",
+        help="a WSL folder with .hpkg files (default: the jam build's);"
+        " give it again to add recipe packages")
     command.set_defaults(run=publish)
 
     command = commands.add_parser("serve", help="serve the channel")

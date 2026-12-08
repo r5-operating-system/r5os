@@ -556,9 +556,17 @@ fetch_channel_list(PinnedClient& client, const ChannelSettings& settings,
 		package->file = entry.GetString("file", "");
 		double size = entry.GetDouble("size", 0);
 		package->size = (off_t)size;
+		// The file is "<name>.hpkg", as the jam build leaves it, or
+		// "<name>-<version>-<revision>-<arch>.hpkg"; a package name holds
+		// no "-".
+		BString plainFile(package->name);
+		plainFile << ".hpkg";
+		BString versionedPrefix(package->name);
+		versionedPrefix << "-";
 		if (!valid_package_name(package->name)
 			|| !valid_package_file_name(package->file)
-			|| !package->file.StartsWith(BString(package->name) << "-")
+			|| (package->file != plainFile
+				&& !package->file.StartsWith(versionedPrefix))
 			|| size <= 0 || size > 4.0 * 1024 * 1024 * 1024
 			|| !parse_hex(entry.GetString("sha256", ""), package->sha256,
 				kSHA256Size)) {

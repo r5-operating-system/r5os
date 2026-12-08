@@ -259,8 +259,14 @@ commit_update(const UpdatePlan& plan, BString& oldState, BString& error)
 
 	for (int32 i = 0; i < plan.packages.CountItems(); i++) {
 		const ChannelPackage* package = plan.packages.ItemAt(i);
+		// The new package takes the file name of the one it replaces, so
+		// the system keeps the names its image gave it ("haiku-<version>"
+		// stays, "archive_formats.hpkg" stays). package_daemon moves the
+		// old file to the old state before it moves the new one in, so a
+		// file name in both lists is replaced, not refused.
+		const BString& installedFile = plan.replaces.StringAt(i);
 		BPath source(UPDATE_CACHE_DIRECTORY, package->file);
-		BPath target(transactionPath.Path(), package->file);
+		BPath target(transactionPath.Path(), installedFile.String());
 
 		// Checked once more right before it is handed over: the cache is
 		// root's, but this is the last moment before it becomes the system.
@@ -281,8 +287,8 @@ commit_update(const UpdatePlan& plan, BString& oldState, BString& error)
 			return status;
 		}
 
-		if (!transaction.AddPackageToActivate(package->file)
-			|| !transaction.AddPackageToDeactivate(plan.replaces.StringAt(i))) {
+		if (!transaction.AddPackageToActivate(installedFile)
+			|| !transaction.AddPackageToDeactivate(installedFile)) {
 			BRemoveEngine().RemoveEntry(
 				BRemoveEngine::Entry(transactionPath.Path()));
 			return B_NO_MEMORY;

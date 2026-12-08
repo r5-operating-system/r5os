@@ -7,7 +7,7 @@
  * - draft-irtf-cfrg-xchacha-03 Section A.3.1 XChaCha20-Poly1305 AEAD vector
  * - BPasswordHash PHC encode, verify, NeedsRehash, malformed inputs, and timing
  * - BSealedData round-trip, tampering (every byte), wrong key/AAD, file sealing
- * - BSecureBuffer wipe and constant-time equality
+ * - BSecureBuffer wipe, constant-time equality and WipeMessageField
  * - BRandom entropy output
  * - r5_security_crypt, the crypt() back end for Argon2id settings
  * - r5_security_ed25519_*: RFC 8032 Section 7.1 TEST 2, tampering, own keys
@@ -16,6 +16,8 @@
 
 #include "R5Security.h"
 #include "monocypher/monocypher.h"
+
+#include <Message.h>
 
 #include <chrono>
 #include <cstdio>
@@ -188,6 +190,33 @@ test_secure_buffer()
 			stackZero = false;
 	}
 	CHECK(stackZero, "BSecureBuffer::WipeMemory zeroes stack buffer");
+}
+
+
+static void
+test_wipe_message_field()
+{
+	BMessage message;
+	const char kFirst[] = "first password";
+	const char kSecond[] = "second password";
+	message.AddData("password", B_STRING_TYPE, kFirst, sizeof(kFirst));
+	message.AddData("password", B_STRING_TYPE, kSecond, sizeof(kSecond));
+	message.AddData("user", B_STRING_TYPE, "nicky", 6);
+
+	BSecureBuffer::WipeMessageField(message, "password");
+	CHECK(message.LastRemovedWasZero(),
+		"WipeMessageField zeroes every value before RemoveName");
+	type_code type;
+	int32 count;
+	CHECK(message.GetInfo("password", &type, &count) != B_OK,
+		"WipeMessageField removes the field");
+	CHECK(message.GetInfo("user", &type, &count) == B_OK && count == 1,
+		"WipeMessageField leaves other fields alone");
+
+	BSecureBuffer::WipeMessageField(message, "absent");
+	BSecureBuffer::WipeMessageField(message, NULL);
+	CHECK(message.GetInfo("user", &type, &count) == B_OK,
+		"WipeMessageField ignores a missing or NULL name");
 }
 
 
@@ -520,6 +549,7 @@ main()
 	test_argon2id_rfc9106_vector();
 	test_xchacha20_poly1305_vector();
 	test_secure_buffer();
+	test_wipe_message_field();
 	test_random();
 	test_password_hash();
 	test_security_crypt();
