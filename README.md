@@ -1,210 +1,157 @@
 # R5 Operating System
 
-**A desktop with a little more attitude.**
+**Same soul. Fresh pixels.**
 
-Meet R5. An independent desktop operating system built on
-[Haiku](https://www.haiku-os.org/), with a fresh perspective on what a
-desktop can be.
-
-R5 brings together the things we love about a great desktop: speed,
-simplicity and a sense of control, with a modern look, better
-hardware support and the features you need to make yourself at home.
-
-No unnecessary clutter. No complicated nonsense. Just a desktop that's a
-pleasure to use, with plenty of personality of its own.
+R5 is a desktop operating system that starts fast, stays out of your way
+and looks good doing it. Everyone gets their own account,
+and your graphics chip finally gets to work. It's built on [Haiku](https://www.haiku-os.org/),
+so your Haiku apps come along.
 
 <p align="center"><img src="docs/screenshots/settings-game-controllers.png" alt="The R5 desktop with Settings open on Game controllers" width="800"></p>
 
-## At a glance
+## Try it first
 
-- **Your graphics chip finally has a job.** A sleek new R5 window frame,
-  soft shadows, frosted glass and smooth animations, with every window
-  drawn on the GPU (thanks, Skia). Pick Quiet, Balanced or Glassy. Dark
-  mode? Obviously.
-- **Themes.** Light or dark, your own accent colour, round or square
-  corners, and a Deskbar that can float.
-- **Speaks Vulkan and OpenGL, no Linux required.** RADV for Vulkan,
-  OpenGL on top. Yes, really. Games and programs built with SDL can
-  draw with Vulkan too.
-- **Multi-monitor.** Plug a monitor into HDMI and drag your
-  windows across. Put it left, right, above or below, pick which screen
-  gets the Deskbar, and screenshot one screen or all of them. On Selected
-  Hardware today.
-- **Settings that don't send you on a treasure hunt.** Display, Theme,
-  Appearance, Power, Wi-Fi, Network, Bluetooth, Printers, Notifications,
-  Game controllers, About R5 and more, all in one window. Change it, see it,
-  done.
-- **Your account, your stuff.** User accounts, a sign-in screen, screen
-  locking and separate home folders. There's also a guest account, a
-  Shared folder and fast user switching.
-- **Administrator rights.** Before an app changes system settings, R5
-  asks for permission, just like Windows and macOS do. Terminal has
-  `sudo`. Forget the administrator password and you can reset it in
-  Safe mode.
-- **Aomi.** Our own web browser, built on Servo. Still experimental.
-- **Printers.** See your printers, their status and ink, and your print
-  jobs in Settings. Every account has its own default printer. Print
-  without a driver, or save as PDF.
-- **exFAT and SD cards.** Write to exFAT cards and USB sticks. Realtek
-  SD card readers work.
-- **Wi-Fi 6 and WPA3.** On selected cards, plus IPv6, network discovery
-  and shared folders with Windows.
-- **Print it. Play it.** AirPrint and IPP printing, and play your music
-  on AirPlay 1 speakers.
-- **Game controllers? So welcome.** PlayStation, Xbox, Nintendo and
-  8BitDo, over USB or Bluetooth. Rumble and DualSense trigger effects
-  included. No, we're not kidding.
-- **Sound, sorted.** Steadier USB audio, HDMI and surround, lower
-  latencies when you want them, and MIDI 2.0 support with a built-in
-  MIDI monitor.
-- **Tuned for 64-bit processors.** Optimised for modern 64-bit AMD and
-  Intel processors: AVX2 and FMA where your CPU has them, a quicker
-  start, and fast cores doing the fast work. And we're not done tuning.
-- **Your Haiku apps? Still here.** Same APIs, same apps, no drama.
+Put R5 on a USB stick and start from it. The welcome screen asks one
+question: try it, or install it. Trying changes nothing on your
+computer, so look around as long as you like.
 
-Tried and tested On Selected Hardware. Other computers get the same
-desktop drawn in software. VirtualBox and QEMU are welcome too.
+When you're ready, install it, on its own or next to Windows.
 
-## A desktop with personality
+## Yellow tabs. Modern everything.
 
-**Same soul. Whole new attitude.**
+The yellow tab is still there. Around it, windows now have soft shadows
+and frosted glass, and they fade in and out, all drawn by the graphics
+chip. Too much glass for your taste? There's a slider for that.
 
-Floating windows in a sleek new R5 frame, soft shadows, frosted glass,
-animations that feel just right, and your GPU doing the heavy lifting.
-This isn't a desktop pretending to be modern. Want it subtle or full
-glass? Quiet, Balanced or Glassy: your call. Pick a theme, light or
-dark, and your own accent colour. The Deskbar can float, or stay
-Classic. And every setting lives in
-one tidy window. Change something, see it straight away, and change your
-mind whenever you like.
+Go light or dark, and pick your own accent colour. The Deskbar can
+float as a glass bar, or stay exactly the way you know it.
 
-## Make yourself at home
+Second monitor? Works!
 
-**Your computer. Your space. Your rules.**
+The graphics chip and the second monitor work On Selected Hardware for
+now. Everywhere else you get the same desktop, drawn by the processor.
 
-Everyone gets their own user account, their own files and their own
-settings. Stepping away? Lock the screen. Done for the day? Log out.
-Someone else wants a turn? Switch accounts, your apps stay open. A guest
-account is there for visitors, and it is wiped when they log out. The
-important system settings stay behind a lock. When something wants to
-change them, the screen dims and asks first: an administrator says Yes,
-anyone else types an administrator's password. Forgot that password?
-Start in Safe mode and set a new one.
+## One Settings window
 
-## Aomi
+We got tired of hunting for the right preferences program, so Settings
+is now one window with everything in it. Change something and you see
+it straight away. Don't like it? Revert.
 
-**Our own web browser.**
+## A computer for the whole house
 
-Aomi is a small web browser built on Servo. It's still experimental, so
-WebPositive stays the default for now.
+Everyone signs in securely to their own account, with their own files. Switch
+people without closing anything, and give visitors the Guest account:
+whatever they do is gone when they log out.
 
-## Everything a little more connected
+You're the administrator, but not root. When a program wants to change
+something for everyone, R5 asks first. In Terminal there's `sudo`, just
+like on a Mac or on Linux.
 
-**Your devices should get along. R5 plays matchmaker.**
+## Writan
 
-Wi-Fi 6 with WPA3 on selected cards, modern IPv4 and IPv6, and DNS your
-way. Find other computers nearby, open their shared folders, print with
-AirPrint or IPP, and send your music to AirPlay 1 speakers. Plug in or
-pair your favourite game controller, feel the rumble, and pick up where
-you left off.
+We wanted a word processor that feels at home on R5, so we wrote one.
+Writan opens and saves Word files and checks your spelling as you
+type. It even does equations. Type a/b, press Space, and there's your
+fraction.
 
-## Sound that feels right
+## Your files
 
-**From a quick video to a serious session.**
+Tracker had its biggest update in years. Icons stay tidy on a grid,
+documents show a preview of their first page, and pressing Space gives
+you a quick look at any file without opening it.
 
-More reliable USB audio, better mixing, and HDMI and surround that
-behave. Picky about latency? Choose Normal, Low latency or Pro audio.
-Music makers get MIDI 2.0 and a MIDI monitor that shows exactly what
-your keyboard is saying.
+Archives open like a folder. Pull out the one file you need and leave
+the rest. USB sticks and SD cards are
+yours to write to.
 
-## More of your hardware, put to work
+## Online
 
-**A modern desktop deserves modern graphics.**
+Wi-Fi is in Settings. R5 finds the printers and other computers on your
+network, and printing works without installing a driver.
 
-Native Vulkan, OpenGL on top, and a desktop and windows that are finally
-drawn on the GPU. No Linux kernel required. A second screen over HDMI
-works too. Something not right? Safe mode in the boot menu always
-brings back the classic drawing. For now
-the GPU path is tested on specific hardware; other hardware gets the
-same look in software, just with your processor working a bit harder.
+Aomi is our own web browser, built on Servo. It's Experimental, so
+WebPositive is still the default for now.
+
+## Games and sound
+
+Plug in your game controller. Settings shows a picture of your controller, and the buttons
+light up as you press them. A DualSense rumbles, and its triggers push
+back. We may have spent a little too long on that one.
+
+Games that use Vulkan or OpenGL run on the graphics chip On Selected
+Hardware, with no Linux kernel underneath.
+
+Making music? Switch to low-latency audio, plug in a MIDI 2.0 keyboard,
+and watch every note it sends in MIDI Monitor.
 
 ## Under the hood
 
-**The little things add up.**
+R5 is tuned for modern AMD and Intel processors. You'll probably never
+notice, and that's how it should be.
 
-R5 is optimised for modern AMD64 processors, and we keep at it. It loves
-AMD and Intel CPUs, loads AMD and Intel microcode updates, and uses AVX2
-and FMA when your CPU has them. Fast cores get the fast work, idle cores
-get to sleep, and start-up and shutdown are quicker. You'll probably
-never notice any of it. That's rather the point.
+You need at least an Intel Nehalem or an AMD Bulldozer. R5 also runs in
+VirtualBox and QEMU.
 
-## Bring R5 along for the ride
+## Your Haiku apps still run
 
-**At home on real hardware. Happy to visit a virtual machine.**
+R5 keeps Haiku's programming interfaces, so your Haiku programs run as
+they are. Developers will find R5's own kits next to them, explained in
+the [R5Book](docs/r5book/).
 
-Want a spin without giving up a whole computer? R5 comes with VirtualBox
-Guest Additions. AMD64 is home for now. ARM64 and RISC-V are on the
-horizon.
+## What's next
 
-## What's coming next?
+We're working on sharp text for high-resolution screens, a new Deskbar,
+and more graphics chips. None of that is in the current build yet.
 
-**We're not done dreaming. Not even close.**
+## Status
 
-**Sharper on every screen.** With windows drawn on the GPU, the next
-step is HiDPI: REAL scaling that keeps text and icons crisp on
-high-resolution displays.
+R5 is in development and there's no public release yet. The current
+version is 2026.1-dev, build 10098, for 64-bit AMD and Intel PCs.
 
-**A more modern Deskbar.** We've been redesigning Deskbar… and oh boy,
-you're going to love this.
+## R5 and Haiku
 
-**Bluetooth that keeps up.** You can already pair your mouse, keyboard
-or headset in Settings, and soon a lot more. Next up is LE Audio, the
-new standard for wireless earbuds and headphones, with better sound at
-lower power, and Auracast, so you can tune in to shared audio streams.
+R5 is built on Haiku, but it's an independent project. It is not an
+official Haiku distribution, and the Haiku Project does not endorse it.
+See [`distro/DISCLAIMER.txt`](distro/DISCLAIMER.txt).
 
-**Laptop basics.** Brightness and the brightness keys, the other
-function keys (volume, mute, play and pause, airplane mode), and sleep.
+The name is a nod to BeOS R5. R5 is not BeOS, and it isn't a Haiku
+release. Haiku and BeOS names and logos belong to their owners.
 
-**More hardware.** GPU drawing on more graphics chips, starting with
-Intel, and Wi-Fi 6 on more cards than MediaTek alone.
+We bring in fixes from Haiku's source code all the time. R5 is built
+with the help of AI tools, and the Haiku Project doesn't accept
+contributions made that way, so R5's own changes stay in R5.
 
-These are plans, not features of the current build. But they're a good
-glimpse of where we're heading.
+## Everything in R5 so far
 
-## Project status
-
-**A work in progress. And very much alive.**
-
-R5 is under active development. There's no public release just yet, but
-development is moving forward.
-
--   **Current build:** 10086
--   **Version:** 2026.1-dev
--   **Primary architecture:** AMD64
--   **Minimum processor:** a 64-bit AMD or Intel CPU with x86-64-v2
-    (Intel Nehalem, AMD Bulldozer or newer)
-
-Some features are still evolving, and hardware support varies. GPU
-drawing is so far only tested On Selected Hardware. Vulkan and OpenGL support are also under active
-development.
-
-## A note about R5 and Haiku
-
-R5 is built on [Haiku](https://www.haiku-os.org/), but it is an
-independent project. It is not an official Haiku distribution, nor is it
-affiliated with or endorsed by the Haiku Project. See
-[`distro/DISCLAIMER.txt`](distro/DISCLAIMER.txt).
-
-The name R5 is a nod to the history of BeOS R5. It does not mean that R5
-is BeOS, a continuation of BeOS, or an official Haiku release.
-
-Haiku and BeOS names and logos belong to their respective owners.
-
-## Our relationship with Haiku
-
-R5 is built on Haiku, and we regularly bring in fixes and improvements from its source code. R5 is an independent project, though, and changes made specifically for R5 stay with R5.
-
-There's one important distinction worth making: R5 development uses AI-assisted tools. The Haiku Project does not accept contributions created or modified using AI, so R5's changes are not submitted upstream.
+- A welcome screen on the USB stick: try R5, or install it on a whole disk or next to Windows
+- The desktop drawn on the graphics chip, with soft shadows, frosted glass and animations
+- Themes: light or dark, your own accent colour, round or square corners
+- A Deskbar that floats, or stays Classic
+- Multi-monitor, with a wallpaper per screen or one across all of them
+- Settings in one window, with About R5 and What's new inside
+- Pages for Display, Theme, Appearance, Wallpaper, Desktop and Deskbar, Power, Wi-Fi, Network, Bluetooth, Printers, Notifications, Game controllers and more
+- User accounts, a sign-in screen, screen lock and private home folders
+- Fast user switching, a Guest account and a Shared folder
+- The administrator is not root, `sudo` in Terminal, and a password reset in Safe mode
+- Writan, our word processor, for Word and OpenDocument files
+- Track changes, comments, spelling in English, Dutch and French, and equations in Writan
+- A new Tracker with a grid, previews and a quick look on Space
+- Archives that open like a folder
+- USB sticks and exFAT cards you can write to, and Realtek SD card readers
+- Aomi, our own web browser on Servo (Experimental)
+- Wi-Fi with WPA3, and Wi-Fi 6 on MediaTek cards
+- IPv6, your own DNS servers, and finding computers and printers on your network
+- Shared folders on Windows computers
+- AirPrint and IPP printing without a driver, and Save as PDF
+- Music on AirPlay 1 speakers
+- PlayStation, Xbox, Nintendo and 8BitDo controllers over USB and Bluetooth, with rumble
+- Vulkan and OpenGL on the graphics chip, and Vulkan for SDL games
+- Steadier USB audio, HDMI and surround sound, and low-latency modes
+- MIDI 2.0 and MIDI Monitor
+- Device Manager, showing every device and its driver
+- Notifications on a new card that follows your theme
+- Tuning for modern AMD and Intel processors, and microcode updates at every start
+- VirtualBox Guest Additions built in
 
 ## For developers
 
@@ -278,7 +225,7 @@ R5 Operating System is **multi-license**:
 
 - Files that come from Haiku keep their original license and copyright, mostly MIT.
 - New files that R5 owns are MIT, so other Haiku-based systems can use them (since 12 Nov 2026). The R5 artwork and brand files stay GPL-3.0-or-later.
-- Libraries and public headers that applications link or include are MIT, so any program can use them: the R5 libraries (`libr5icons`, `libr5ui`, `libr5admin`, `libr5wifi`, `libr5bt` and `libr5game`, listed in [`docs/LIBR5.md`](docs/LIBR5.md)), the R5 GPU interface header and the R5 DRM library.
+- Libraries and public headers that applications link or include are MIT, so any program can use them: the R5 libraries (`libr5icons`, `libr5ui`, `libr5admin`, `libr5wifi`, `libr5bt`, `libr5game`, `libr5power`, `libr5doc`, `libr5spell`, `libr5security`, `libr5archive` and `libr5storage`, listed in [`docs/LIBR5.md`](docs/LIBR5.md)), the R5 GPU interface header and the R5 DRM library.
 - Third-party components keep their own licenses. They are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). Examples are the VirtualBox Guest Additions (GPL-3.0-only), the AMD firmware, Mesa and Skia (BSD-3-Clause).
 
 The full policy is in [`docs/LICENSING.md`](docs/LICENSING.md). About R5 shows the licenses and credits on the system itself.
