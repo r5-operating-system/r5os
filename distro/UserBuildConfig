@@ -35,7 +35,7 @@ switch $(HAIKU_BUILD_PROFILE) {
 		HAIKU_IMAGE_SIZE = 2048 ;
 
 		AddUserToHaikuImage user : 1001 : 100 : /boot/home : /bin/bash
-			: "R5OS" ;
+			: "R5 user" ;
 		AddGroupToHaikuImage party : 101 : user sshd ;
 		AddGroupToHaikuImage admin : 103 : user ;
 
