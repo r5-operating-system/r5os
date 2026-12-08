@@ -13,6 +13,11 @@ import sys
 
 HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/home/nickr/r5os/haiku")
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "distro" / "rest"
+# R5 programs that Haiku does not have: their folder is made here. Every
+# other folder must already be in the Haiku tree.
+NEW_DIRECTORIES = (
+    "src/apps/recovery",
+)
 
 
 def main() -> int:
@@ -20,6 +25,8 @@ def main() -> int:
         raise SystemExit(f"missing {SOURCE}")
     if not HAIKU.is_dir():
         raise SystemExit(f"missing {HAIKU}")
+    for relative in NEW_DIRECTORIES:
+        (HAIKU / relative).mkdir(exist_ok=True)
     count = 0
     for path in sorted(SOURCE.rglob("*")):
         if not path.is_file():

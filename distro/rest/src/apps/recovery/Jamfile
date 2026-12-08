@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Recovery, the program of the recovery partition
+# (docs/design/INSTALLER.md, section 16). It is drawn with the installer's
+# panel, header, labels and erase alert (InstallViews.cpp, EraseAlert.cpp),
+# copies with the installer's CopyEngine, and takes the language and keymap
+# of the R5 on the disk as the welcome screen sets them (LanguageKeymap.cpp
+# with the Keymap preferences' Keymap class).
+
+SubDir HAIKU_TOP src apps recovery ;
+
+UseHeaders [ FDirName $(HAIKU_COMMON_PLATFORM_OBJECT_DIR) data keymaps ] ;
+
+UsePrivateHeaders app interface locale shared storage tracker ;
+UsePrivateSystemHeaders ;
+
+SubDirHdrs [ FDirName $(HAIKU_TOP) src apps installer ] ;
+SubDirHdrs [ FDirName $(HAIKU_TOP) src apps firstbootprompt ] ;
+SubDirHdrs [ FDirName $(HAIKU_TOP) src preferences keymap ] ;
+SubDirHdrs [ FDirName $(HAIKU_TOP) src preferences settings ] ;
+
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps installer ] ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps firstbootprompt ] ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences keymap ] ;
+
+Application Recovery :
+	RecoveryActions.cpp
+	RecoveryApp.cpp
+	RecoveryVolumes.cpp
+	RecoveryWindow.cpp
+
+	# from the installer
+	CopyEngine.cpp
+	EraseAlert.cpp
+	InstallViews.cpp
+	ProgressReporter.cpp
+
+	# from the welcome screen and the Keymap preferences
+	Keymap.cpp
+	LanguageKeymap.cpp
+
+	: be translation shared [ TargetLibstdc++ ] localestub
+		libr5ui.so libr5icons.so libr5admin.so
+	: Recovery.rdef RecoveryHomeIcon.rdef
+;
+
+DoCatalogs Recovery :
+	x-vnd.R5-Recovery
+	:
+	RecoveryActions.cpp
+	RecoveryVolumes.cpp
+	RecoveryWindow.cpp
+	EraseAlert.cpp
+	InstallViews.cpp
+	ProgressReporter.cpp
+;

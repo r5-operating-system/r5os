@@ -159,10 +159,12 @@ install_full_screen()
 	// and a desktop while it runs. Only the installation medium: an
 	// installed R5 also runs FirstBootPrompt as root before Sign in when
 	// its Locale settings are missing, and must not offer to install
-	// (independent review of #5023).
+	// (independent review of #5023). The recovery partition is full screen
+	// too: the Recovery app shares these views (INSTALLER.md, section 16).
 	static int32 sFullScreen = -1;
 	if (sFullScreen < 0) {
-		sFullScreen = geteuid() == 0 && r5_is_live_medium()
+		sFullScreen = geteuid() == 0
+			&& (r5_is_live_medium() || r5_is_recovery_system())
 			&& !be_roster->IsRunning(kTrackerSignature) ? 1 : 0;
 	}
 	return sFullScreen == 1;

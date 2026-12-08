@@ -1,0 +1,1367 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+
+
+#include "RecoveryWindow.h"
+
+#include <math.h>
+#include <new>
+#include <stdio.h>
+#include <string.h>
+#include <syslog.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <Application.h>
+#include <Bitmap.h>
+#include <Button.h>
+#include <CardLayout.h>
+#include <Catalog.h>
+#include <CheckBox.h>
+#include <DateFormat.h>
+#include <GradientLinear.h>
+#include <GridView.h>
+#include <LayoutBuilder.h>
+#include <MenuField.h>
+#include <MenuItem.h>
+#include <NodeMonitor.h>
+#include <Path.h>
+#include <PopUpMenu.h>
+#include <Resources.h>
+#include <Roster.h>
+#include <Screen.h>
+#include <StatusBar.h>
+#include <StringList.h>
+#include <StringView.h>
+#include <VolumeRoster.h>
+
+#include <AccentButton.h>
+#include <Card.h>
+#include <ChoiceCard.h>
+#include <Note.h>
+#include <PasswordControl.h>
+#include <R5Admin.h>
+#include <R5IconView.h>
+#include <R5Icons.h>
+#include <R5InstallerDeskbar.h>
+#include <WindowEffects.h>
+
+#include <RosterPrivate.h>
+#include <StringForSize.h>
+#include <syscalls.h>
+
+#include "EraseAlert.h"
+#include "InstallViews.h"
+
+
+#undef B_TRANSLATION_CONTEXT
+#define B_TRANSLATION_CONTEXT "RecoveryWindow"
+
+
+using BAppearanceKit::BAccentButton;
+using BAppearanceKit::BChoiceCard;
+using BAppearanceKit::BIconView;
+using BAppearanceKit::BNote;
+using BAppearanceKit::BPasswordControl;
+
+
+static const char* kDeskbarSignature = "application/x-vnd.Be-TSKB";
+
+// The pages, in the order of the mockup (r1 to r5), then the copy or
+// install and its end.
+enum {
+	kPageSignIn = 0,
+	kPageHome,
+	kPageRollBack,
+	kPageRestore,
+	kPageCopy,
+	kPageWorking,
+	kPageDone
+};
+
+enum {
+	kActionNone = 0,
+	kActionRollBack,
+	kActionRestore,
+	kActionCopy,
+	kActionErase
+};
+
+enum {
+	kMsgNext			= 'rvNx',
+	kMsgBack			= 'rvBk',
+	kMsgRestart			= 'rvRs',
+	kMsgForgot			= 'rvFg',
+	kMsgEraseConfirmed	= 'rvEc',
+	kMsgSignInResult	= 'rvSr',
+	kMsgActionChosen	= 'rvAc',
+	kMsgStateChosen		= 'rvSt',
+	kMsgTargetChosen	= 'rvTc',
+	kMsgHomeTicked		= 'rvHt',
+	kMsgHomeSize		= 'rvHs',
+	kMsgActionDone		= 'rvAd',
+	kMsgPasswordChanged	= 'rvPw'
+};
+
+
+// #pragma mark - helpers
+
+
+// The gray small text of the mockup (#64748b), as the installer's.
+static InstallLabel*
+small_text(const char* name, const char* text)
+{
+	return new InstallLabel(name, text, 11.5f, false, 160);
+}
+
+
+static BString
+size_text(off_t bytes)
+{
+	char buffer[64];
+	return BString(BPrivate::string_for_size((double)bytes, buffer,
+		sizeof(buffer)));
+}
+
+
+// "8 December", the day as the mockup writes it.
+static BString
+day_text(time_t when)
+{
+	BString day;
+	BDateFormat format;
+	format.SetDateFormat(B_LONG_DATE_FORMAT, "d MMMM");
+	if (format.Format(day, when, B_LONG_DATE_FORMAT) != B_OK)
+		day = "";
+	return day;
+}
+
+
+static BBitmap*
+app_vector_icon(const char* name, float side)
+{
+	size_t size = 0;
+	const void* data = be_app->AppResources()->LoadResource(
+		B_VECTOR_ICON_TYPE, name, &size);
+	if (data == NULL)
+		return NULL;
+	return r5_vector_icon_bitmap((const uint8*)data, size, side);
+}
+
+
+// A card of the recovery home (r2): the icon above, the title, the
+// summary, the marker in its corner, as the welcome screen's cards.
+static BChoiceCard*
+home_card(const char* name, const char* title, const char* summary,
+	BBitmap* icon, int32 action)
+{
+	BMessage* message = new BMessage(kMsgActionChosen);
+	message->AddInt32("action", action);
+	BChoiceCard* card = new BChoiceCard(name, title, summary, message);
+	card->SetIconAbove(true);
+	card->SetShowsMarker(true);
+	if (icon != NULL)
+		card->SetIcon(icon);
+	delete icon;
+	return card;
+}
+
+
+static void
+remove_children(BView* parent)
+{
+	while (BView* child = parent->ChildAt(0)) {
+		child->RemoveSelf();
+		delete child;
+	}
+}
+
+
+// #pragma mark - sign-in thread
+
+
+namespace {
+
+struct SignInJob {
+	BString		root;
+	BString		login;
+	BString		password;
+	BMessenger	target;
+};
+
+
+status_t
+sign_in_thread(void* data)
+{
+	SignInJob* job = (SignInJob*)data;
+	bool ok = r5_admin_verify_volume_password(job->root.String(),
+		job->login.String(), job->password.String());
+
+	// The password goes as soon as it has been checked.
+	char* buffer = job->password.LockBuffer(0);
+	if (buffer != NULL)
+		memset(buffer, 0, job->password.Length());
+	job->password.UnlockBuffer(0);
+
+	BMessage result(kMsgSignInResult);
+	result.AddBool("ok", ok);
+	result.AddString("login", job->login);
+	job->target.SendMessage(&result);
+	delete job;
+	return B_OK;
+}
+
+
+struct SizeJob {
+	BStringList	homes;
+	BList		skipUsers;
+	BMessenger	target;
+};
+
+
+status_t
+size_thread(void* data)
+{
+	SizeJob* job = (SizeJob*)data;
+	for (int32 i = 0; i < job->homes.CountStrings(); i++) {
+		off_t size = recovery_folder_size(job->homes.StringAt(i).String(),
+			job->skipUsers.ItemAt(i) != NULL);
+		BMessage message(kMsgHomeSize);
+		message.AddInt32("index", i);
+		message.AddInt64("size", size);
+		if (job->target.SendMessage(&message) != B_OK)
+			break;
+	}
+	delete job;
+	return B_OK;
+}
+
+
+struct ActionJob {
+	int32		action;
+	BString		root;
+	BString		state;
+	int32		partition;
+	BMessenger	target;
+};
+
+
+status_t
+action_thread(void* data)
+{
+	ActionJob* job = (ActionJob*)data;
+	status_t status = B_BAD_VALUE;
+	switch (job->action) {
+		case kActionRollBack:
+			status = recovery_start_state_next(job->root.String(),
+				job->state.String());
+			break;
+		case kActionRestore:
+			if (job->state.IsEmpty()) {
+				status = recovery_install_offline(job->root.String(),
+					"/boot");
+			} else
+				status = recovery_install_newest(job->root.String());
+			break;
+		case kActionErase:
+			status = recovery_erase_and_install(job->partition, job->target);
+			break;
+	}
+	BMessage done(kMsgActionDone);
+	done.AddInt32("status", status);
+	job->target.SendMessage(&done);
+	delete job;
+	return B_OK;
+}
+
+}	// namespace
+
+
+// #pragma mark - RecoveryBackdrop
+
+
+namespace {
+
+// The dark backdrop (mockup .recbg) with the orange mark: Haiku's warning
+// icon on an amber square in the top left corner.
+class BackdropView : public BView {
+public:
+	BackdropView(BRect frame)
+		:
+		BView(frame, "backdrop", B_FOLLOW_ALL, B_WILL_DRAW),
+		fIcon(install_system_icon("dialog-warning", install_px(32)))
+	{
+		SetViewColor(B_TRANSPARENT_COLOR);
+	}
+
+	virtual ~BackdropView()
+	{
+		delete fIcon;
+	}
+
+	virtual void Draw(BRect updateRect)
+	{
+		BRect bounds = Bounds();
+		BGradientLinear gradient(bounds.LeftTop(), bounds.LeftBottom());
+		gradient.AddColor(make_color(0x2a, 0x34, 0x46), 0);
+		gradient.AddColor(make_color(0x1b, 0x22, 0x30), 255);
+		FillRect(bounds, gradient);
+
+		BRect mark(0, 0, install_px(72) - 1, install_px(44) - 1);
+		mark.OffsetTo(install_px(14), install_px(14));
+		SetHighColor(make_color(0xf5, 0x9e, 0x0b));
+		FillRoundRect(mark, install_px(6), install_px(6));
+		if (fIcon != NULL) {
+			BRect icon = fIcon->Bounds();
+			BPoint where(
+				mark.left + floorf((mark.Width() - icon.Width()) / 2),
+				mark.top + floorf((mark.Height() - icon.Height()) / 2));
+			SetDrawingMode(B_OP_ALPHA);
+			SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+			DrawBitmap(fIcon, where);
+			SetDrawingMode(B_OP_COPY);
+		}
+	}
+
+private:
+	BBitmap*	fIcon;
+};
+
+}	// namespace
+
+
+RecoveryBackdrop::RecoveryBackdrop()
+	:
+	BWindow(BScreen().Frame(), "backdrop", B_NO_BORDER_WINDOW_LOOK,
+		B_NORMAL_WINDOW_FEEL, B_NOT_MOVABLE | B_NOT_RESIZABLE
+			| B_NOT_CLOSABLE | B_NOT_ZOOMABLE | B_NOT_MINIMIZABLE
+			| B_AVOID_FRONT | B_AVOID_FOCUS)
+{
+	AddChild(new BackdropView(Bounds()));
+}
+
+
+// #pragma mark - RecoveryWindow
+
+
+RecoveryWindow::RecoveryWindow(MainVolume& volume)
+	:
+	// The yellow tab reads "Recovery mode · R5 Operating System" (mockup
+	// .rectab); full screen it cannot be moved or closed.
+	BWindow(BRect(0, 0, install_px(800) - 1, install_px(580) - 1),
+		B_TRANSLATE("Recovery mode \xc2\xb7 R5 Operating System"),
+		B_TITLED_WINDOW_LOOK, B_NORMAL_WINDOW_FEEL,
+		install_window_flags(B_NOT_RESIZABLE | B_NOT_ZOOMABLE
+			| B_ASYNCHRONOUS_CONTROLS | B_QUIT_ON_WINDOW_CLOSE)),
+	fVolume(volume),
+	fPage(-1),
+	fAction(kActionNone),
+	fBusy(false)
+{
+	fHeader = new InstallHeader();
+	fHeader->SetSubtitle(B_TRANSLATE("RECOVERY MODE"));
+	fHeader->SetSubtitleColor(make_color(0xb4, 0x53, 0x09));
+
+	BView* body = new BView("body", 0);
+	fPages = new BCardLayout();
+	body->SetLayout(fPages);
+	fPages->AddView(_BuildSignIn());
+	fPages->AddView(_BuildHome());
+	fPages->AddView(_BuildRollBack());
+	fPages->AddView(_BuildRestore());
+	fPages->AddView(_BuildCopy());
+	fPages->AddView(_BuildWorking());
+	fPages->AddView(_BuildDone());
+
+	fBackButton = new BButton("back", B_TRANSLATE("Back"),
+		new BMessage(kMsgBack));
+	fRestartButton = new BButton("restart", B_TRANSLATE("Restart"),
+		new BMessage(kMsgRestart));
+	fNextButton = new BAccentButton("next", B_TRANSLATE("Sign in"),
+		new BMessage(kMsgNext));
+	install_footer_button(fBackButton);
+	install_footer_button(fRestartButton);
+	install_footer_button(fNextButton);
+
+	InstallPanelView* panel = new InstallPanelView();
+	BLayoutBuilder::Group<>(panel)
+		.Add(fHeader)
+		.AddGroup(B_VERTICAL, 0, 1.0f)
+			.SetInsets(install_px(28), install_px(12), install_px(28), 0)
+			.Add(body)
+		.End()
+		.AddGroup(B_HORIZONTAL, install_px(10))
+			.SetInsets(install_px(28), install_px(14), install_px(28),
+				install_px(22))
+			.Add(fBackButton)
+			.AddGlue()
+			.Add(fRestartButton)
+			.Add(fNextButton)
+		.End();
+	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
+		.Add(panel);
+
+	_FillAdministrators();
+	// A USB drive plugged in or taken out (BVolumeRoster's watch, without
+	// a roster that would stop it again when it goes).
+	watch_node(NULL, B_WATCH_MOUNT, BMessenger(this));
+	_Show(kPageSignIn);
+
+	if (install_full_screen()) {
+		BAppearanceKit::set_window_glass(this, true);
+		BAppearanceKit::set_window_shadow(this,
+			BAppearanceKit::B_WINDOW_SHADOW_FULL);
+	}
+	install_place_panel(this);
+	Show();
+}
+
+
+RecoveryWindow::~RecoveryWindow()
+{
+	stop_watching(BMessenger(this));
+}
+
+
+// #pragma mark - building the pages
+
+
+BView*
+RecoveryWindow::_BuildSignIn()
+{
+	// r1, r1a, r6.
+	fStartedNote = new BNote(B_TRANSLATE("R5 Operating System didn't start "
+		"twice in a row, so recovery started instead. Nothing has been "
+		"changed yet."));
+	if (!recovery_started_by_itself())
+		fStartedNote->Hide();
+
+	fVolumeNote = new BNote(B_TRANSLATE("R5 Operating System was not found "
+		"on this computer's disk. You can still erase the disk and install "
+		"R5 again."));
+	fVolumeNote->SetKind(BAppearanceKit::B_NOTE_ERROR);
+	fVolumeNote->Hide();
+
+	BIconView* lock = new BIconView("lock");
+	BBitmap* lockIcon = r5_icon_bitmap(R5_ICON_LOCKED, install_px(96));
+	lock->SetIcon(lockIcon);
+	delete lockIcon;
+
+	fAdminField = new BMenuField("administrator", NULL,
+		new BPopUpMenu(B_TRANSLATE("Administrator")));
+	fPassword = new BPasswordControl("password", NULL);
+	fPassword->SetModificationMessage(new BMessage(kMsgPasswordChanged));
+	fSignInHint = small_text("signInHint", "");
+	fSignInHint->SetFixedColor(make_color(0xdc, 0x26, 0x26));
+
+	InstallLabel* adminLabel = new InstallLabel(NULL,
+		B_TRANSLATE("Administrator"), 13, true, 219);
+	InstallLabel* passwordLabel = new InstallLabel(NULL,
+		B_TRANSLATE("Password"), 13, true, 219);
+	adminLabel->SetAlignment(B_ALIGN_RIGHT);
+	passwordLabel->SetAlignment(B_ALIGN_RIGHT);
+
+	fForgotButton = new BButton("forgot",
+		B_TRANSLATE("Forgot your password? Erase everything and install R5 "
+			"again\xe2\x80\xa6"), new BMessage(kMsgForgot));
+	fForgotButton->SetFlat(true);
+
+	BView* view = new BView("signIn", 0);
+	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(14))
+		.Add(fStartedNote, 0.0f)
+		.Add(fVolumeNote, 0.0f)
+		.AddGroup(B_HORIZONTAL, install_px(24), 0.0f)
+			.Add(lock, 0.0f)
+			.AddGrid(install_px(12), install_px(10), 1.0f)
+				.Add(adminLabel, 0, 0)
+				.Add(fAdminField, 1, 0)
+				.Add(passwordLabel, 0, 1)
+				.Add(fPassword, 1, 1)
+				.Add(fSignInHint, 1, 2)
+			.End()
+		.End()
+		.AddGlue()
+		.Add(small_text("why", B_TRANSLATE("Recovery can change the system "
+			"and read everyone's files, so only an administrator can use "
+			"it.")), 0.0f)
+		.AddGroup(B_HORIZONTAL, 0, 0.0f)
+			.Add(fForgotButton)
+			.AddGlue()
+		.End();
+	return view;
+}
+
+
+BView*
+RecoveryWindow::_BuildHome()
+{
+	// r2: three cards in a row with real Haiku icons (owner, 8 Dec 2026).
+	float side = install_px(80);
+	fRollBackCard = home_card("rollBack", B_TRANSLATE("Roll back updates"),
+		B_TRANSLATE("Undo the last system updates"),
+		r5_file_icon_bitmap("/boot/system/apps/Clock", side),
+		kActionRollBack);
+	fRestoreCard = home_card("restore",
+		B_TRANSLATE("Restore\nR5 Operating System"),
+		B_TRANSLATE("Go back to the last version of R5 that worked"),
+		r5_file_icon_bitmap("/boot/system/apps/SoftwareUpdater", side),
+		kActionRestore);
+	fCopyCard = home_card("copy", B_TRANSLATE("Copy files"),
+		B_TRANSLATE("Back up your files to an external drive"),
+		app_vector_icon("Home", side), kActionCopy);
+
+	fSignedInLabel = small_text("signedIn", "");
+
+	BView* view = new BView("home", 0);
+	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(14))
+		.AddGroup(B_HORIZONTAL, install_px(12), 0.0f)
+			.Add(fRollBackCard, 1.0f)
+			.Add(fRestoreCard, 1.0f)
+			.Add(fCopyCard, 1.0f)
+		.End()
+		.AddGlue()
+		.Add(fSignedInLabel, 0.0f);
+	return view;
+}
+
+
+BView*
+RecoveryWindow::_BuildRollBack()
+{
+	// r3: one card per earlier state of the R5 volume.
+	fStateCards = new BView("states", 0);
+	BLayoutBuilder::Group<>(fStateCards, B_VERTICAL, install_px(10));
+
+	BView* view = new BView("rollBackPage", 0);
+	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(14))
+		.Add(fStateCards, 0.0f)
+		.AddGlue()
+		.Add(small_text("rollBackNote", B_TRANSLATE("R5 starts in the chosen "
+			"state. Your files, and the programs you installed yourself, "
+			"stay as they are.")), 0.0f);
+	return view;
+}
+
+
+BView*
+RecoveryWindow::_BuildRestore()
+{
+	// r4: the build recovery holds; with internet and a newer signed
+	// build, a second card offers that one.
+	fOwnBuildCard = new BChoiceCard("ownBuild",
+		B_TRANSLATE("Last known good configuration"),
+		recovery_own_version().String(), new BMessage(kMsgStateChosen));
+	fOwnBuildCard->SetShowsMarker(true);
+	fOwnBuildCard->SetValue(B_CONTROL_ON);
+
+	fNewestCard = new BChoiceCard("newest",
+		B_TRANSLATE("Recover with the latest version"), "",
+		new BMessage(kMsgStateChosen));
+	fNewestCard->SetShowsMarker(true);
+	fNewestCard->Hide();
+
+	BAppearanceKit::BCard* what = install_card("what", 16, 12);
+	BGridView* list = new BGridView(install_px(16), install_px(6));
+	list->GridLayout()->AddView(small_text(NULL, B_TRANSLATE("Replaced")),
+		0, 0);
+	list->GridLayout()->AddView(new InstallLabel(NULL,
+		B_TRANSLATE("System files"), 12.5f, false, 219), 1, 0);
+	list->GridLayout()->AddView(small_text(NULL, B_TRANSLATE("Kept")), 0, 1);
+	list->GridLayout()->AddView(new InstallLabel(NULL,
+		B_TRANSLATE("Your files and settings"), 12.5f, false, 219), 1, 1);
+	what->GetLayout()->AddView(list);
+
+	BView* view = new BView("restorePage", 0);
+	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(10))
+		.Add(fOwnBuildCard, 0.0f)
+		.Add(fNewestCard, 0.0f)
+		.Add(what, 0.0f)
+		.AddGlue();
+	return view;
+}
+
+
+BView*
+RecoveryWindow::_BuildCopy()
+{
+	// r5: only to a USB drive or an external disk.
+	fTargetGrid = new BGridView(install_px(12), install_px(12));
+	fNoTargetLabel = new InstallLabel("noTarget",
+		B_TRANSLATE("Connect a USB drive or an external disk."), 12.5f,
+		false, 219);
+	fHomeList = new BView("homes", 0);
+	BLayoutBuilder::Group<>(fHomeList, B_VERTICAL, install_px(6));
+
+	BAppearanceKit::BCard* homes = install_card("homesCard", 16, 12);
+	homes->GetLayout()->AddView(fHomeList);
+
+	BString folder;
+	folder.SetToFormat(B_TRANSLATE("The files are copied into a folder "
+		"\xe2\x80\x9cR5 files %s\xe2\x80\x9d on the USB disk. Nothing on "
+		"this computer changes."), day_text(time(NULL)).String());
+	fCopyNote = small_text("copyNote", folder.String());
+
+	BView* view = new BView("copyPage", 0);
+	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(8))
+		.Add(small_text(NULL, B_TRANSLATE("Copy to")), 0.0f)
+		.Add(fTargetGrid, 0.0f)
+		.Add(fNoTargetLabel, 0.0f)
+		.AddStrut(install_px(6))
+		.Add(small_text(NULL, B_TRANSLATE("Whose files")), 0.0f)
+		.Add(homes, 0.0f)
+		.AddGlue()
+		.Add(fCopyNote, 0.0f);
+	return view;
+}
+
+
+BView*
+RecoveryWindow::_BuildWorking()
+{
+	fWorkingTitle = new InstallLabel("workingTitle", "", 15, true, 219);
+	fProgress = new BStatusBar("progress");
+	fProgress->SetBarHeight(install_px(10));
+	fProgress->SetMaxValue(1000);
+
+	BView* view = new BView("working", 0);
+	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(12))
+		.AddGlue()
+		.Add(fWorkingTitle, 0.0f)
+		.Add(fProgress, 0.0f)
+		.AddGlue();
+	return view;
+}
+
+
+BView*
+RecoveryWindow::_BuildDone()
+{
+	fDoneTitle = new InstallLabel("doneTitle", "", 15, true, 219);
+	fDoneText = new InstallLabel("doneText", "", 12.5f, false, 196);
+
+	BView* view = new BView("done", 0);
+	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(8))
+		.AddGlue()
+		.Add(fDoneTitle, 0.0f)
+		.Add(fDoneText, 0.0f)
+		.AddGlue();
+	return view;
+}
+
+
+// #pragma mark - filling the pages
+
+
+void
+RecoveryWindow::_FillAdministrators()
+{
+	BMenu* menu = fAdminField->Menu();
+	while (BMenuItem* item = menu->RemoveItem((int32)0))
+		delete item;
+
+	if (fVolume.InitCheck() != B_OK) {
+		fVolumeNote->Show();
+		fAdminField->SetEnabled(false);
+		fPassword->SetEnabled(false);
+		return;
+	}
+
+	BStringList logins;
+	BStringList realNames;
+	r5_admin_volume_administrators(fVolume.Path(), logins, realNames);
+	for (int32 i = 0; i < logins.CountStrings(); i++) {
+		BString label;
+		BString realName = realNames.StringAt(i);
+		if (realName.IsEmpty() || realName == logins.StringAt(i))
+			label = logins.StringAt(i);
+		else {
+			label.SetToFormat("%s (%s)", realName.String(),
+				logins.StringAt(i).String());
+		}
+		BMessage* message = new BMessage('rvAm');
+		message->AddString("login", logins.StringAt(i));
+		message->AddString("name",
+			realName.IsEmpty() ? logins.StringAt(i) : realName);
+		BMenuItem* item = new BMenuItem(label.String(), message);
+		menu->AddItem(item);
+		if (i == 0)
+			item->SetMarked(true);
+	}
+	if (logins.IsEmpty()) {
+		fAdminField->SetEnabled(false);
+		fPassword->SetEnabled(false);
+	}
+}
+
+
+void
+RecoveryWindow::_FillStates()
+{
+	remove_children(fStateCards);
+	fStates.MakeEmpty();
+	recovery_package_states(fVolume.Path(), fStates);
+	for (int32 i = 0; i < fStates.CountItems(); i++) {
+		PackageState* state = fStates.ItemAt(i);
+		BMessage* message = new BMessage(kMsgStateChosen);
+		message->AddInt32("index", i);
+		BChoiceCard* card = new BChoiceCard(NULL, state->title.String(),
+			state->summary.String(), message);
+		card->SetShowsMarker(true);
+		fStateCards->GetLayout()->AddView(card);
+		if (i == 0)
+			card->SetValue(B_CONTROL_ON);
+	}
+}
+
+
+void
+RecoveryWindow::_FillTargets()
+{
+	BString chosen;
+	if (BChoiceCard* card = _ChosenCard(fTargetGrid))
+		chosen = card->Message()->GetString("path", "");
+
+	remove_children(fTargetGrid);
+	fTargets.MakeEmpty();
+	recovery_copy_targets(fTargets);
+
+	// One drive: its card uses the full width; two or more: two per row
+	// (owner, 8 Dec 2026).
+	int32 count = fTargets.CountItems();
+	for (int32 i = 0; i < count; i++) {
+		CopyTarget* target = fTargets.ItemAt(i);
+		BString title;
+		title.SetToFormat(B_TRANSLATE("USB disk \xe2\x80\x9c%s\xe2\x80\x9d"),
+			target->name.String());
+		BString summary;
+		summary.SetToFormat(B_TRANSLATE("%s \xc2\xb7 %s free"),
+			size_text(target->capacity).String(),
+			size_text(target->free).String());
+		BMessage* message = new BMessage(kMsgTargetChosen);
+		message->AddString("path", target->path);
+		BChoiceCard* card = new BChoiceCard(NULL, title.String(),
+			summary.String(), message);
+		BBitmap* icon = r5_file_icon_bitmap(target->path.String(),
+			install_px(40));
+		if (icon != NULL)
+			card->SetIcon(icon);
+		delete icon;
+		if (target->capacity > 0) {
+			card->SetUsage(0,
+				1.0f - (float)target->free / target->capacity);
+		}
+		if (count == 1)
+			fTargetGrid->GridLayout()->AddView(card, 0, 0, 2);
+		else
+			fTargetGrid->GridLayout()->AddView(card, i % 2, i / 2);
+		if (count == 1 || target->path == chosen)
+			card->SetValue(B_CONTROL_ON);
+	}
+	fTargetGrid->GridLayout()->SetColumnWeight(0, 1.0f);
+	fTargetGrid->GridLayout()->SetColumnWeight(1, 1.0f);
+
+	if (count == 0 && fNoTargetLabel->IsHidden())
+		fNoTargetLabel->Show();
+	else if (count > 0 && !fNoTargetLabel->IsHidden())
+		fNoTargetLabel->Hide();
+	_UpdateCopyButton();
+}
+
+
+void
+RecoveryWindow::_FillHomes()
+{
+	remove_children(fHomeList);
+	fHomes.MakeEmpty();
+	recovery_home_owners(fVolume.Path(), fHomes);
+
+	SizeJob* job = new(std::nothrow) SizeJob;
+	for (int32 i = 0; i < fHomes.CountItems(); i++) {
+		HomeOwner* owner = fHomes.ItemAt(i);
+		BMessage* message = new BMessage(kMsgHomeTicked);
+		message->AddInt32("index", i);
+		BCheckBox* box = new BCheckBox(NULL, owner->realName.String(),
+			message);
+		box->SetValue(B_CONTROL_ON);
+		fHomeList->GetLayout()->AddView(box);
+		if (job != NULL) {
+			job->homes.Add(owner->home);
+			// The administrator's home holds the other homes in "users".
+			BString users(owner->home);
+			users << "/users";
+			bool skip = false;
+			for (int32 j = 0; j < fHomes.CountItems(); j++) {
+				if (fHomes.ItemAt(j)->home.StartsWith(users))
+					skip = true;
+			}
+			job->skipUsers.AddItem(skip ? (void*)1 : NULL);
+		}
+	}
+	if (job != NULL) {
+		job->target = BMessenger(this);
+		thread_id thread = spawn_thread(size_thread, "home sizes",
+			B_LOW_PRIORITY, job);
+		if (thread < 0 || resume_thread(thread) != B_OK)
+			delete job;
+	}
+	_UpdateCopyButton();
+}
+
+
+void
+RecoveryWindow::_HomeSize(const BMessage* message)
+{
+	int32 index = message->GetInt32("index", -1);
+	HomeOwner* owner = fHomes.ItemAt(index);
+	BCheckBox* box = dynamic_cast<BCheckBox*>(fHomeList->ChildAt(index));
+	if (owner == NULL || box == NULL)
+		return;
+	owner->size = message->GetInt64("size", -1);
+	BString label;
+	label.SetToFormat("%s \xc2\xb7 %s", owner->realName.String(),
+		size_text(owner->size).String());
+	box->SetLabel(label.String());
+}
+
+
+void
+RecoveryWindow::_UpdateCopyButton()
+{
+	if (fPage != kPageCopy)
+		return;
+	bool ticked = false;
+	for (int32 i = 0; BView* child = fHomeList->ChildAt(i); i++) {
+		BCheckBox* box = dynamic_cast<BCheckBox*>(child);
+		if (box != NULL && box->Value() == B_CONTROL_ON)
+			ticked = true;
+	}
+	fNextButton->SetEnabled(ticked && _ChosenCard(fTargetGrid) != NULL);
+}
+
+
+BChoiceCard*
+RecoveryWindow::_ChosenCard(BView* parent) const
+{
+	for (int32 i = 0; BView* child = parent->ChildAt(i); i++) {
+		BChoiceCard* card = dynamic_cast<BChoiceCard*>(child);
+		if (card != NULL && card->Value() == B_CONTROL_ON
+			&& !card->IsHidden(parent)) {
+			return card;
+		}
+	}
+	return NULL;
+}
+
+
+// #pragma mark - pages
+
+
+void
+RecoveryWindow::_Show(int32 page)
+{
+	fPage = page;
+	fPages->SetVisibleItem(page);
+
+	bool back = page == kPageRollBack || page == kPageRestore
+		|| page == kPageCopy;
+	bool restart = page == kPageDone;
+	bool next = page != kPageWorking;
+	if (fBackButton->IsHidden() == back)
+		back ? fBackButton->Show() : fBackButton->Hide();
+	if (fRestartButton->IsHidden() == restart)
+		restart ? fRestartButton->Show() : fRestartButton->Hide();
+	if (fNextButton->IsHidden() == next)
+		next ? fNextButton->Show() : fNextButton->Hide();
+	fNextButton->SetEnabled(true);
+
+	switch (page) {
+		case kPageSignIn:
+			fHeader->SetTitle(B_TRANSLATE("Sign in as an administrator"));
+			fNextButton->SetLabel(B_TRANSLATE("Sign in"));
+			fNextButton->SetEnabled(fVolume.InitCheck() == B_OK
+				&& fAdminField->Menu()->FindMarked() != NULL);
+			fPassword->MakeFocus(true);
+			break;
+		case kPageHome:
+			fHeader->SetTitle(B_TRANSLATE("What do you want to do?"));
+			fNextButton->SetLabel(B_TRANSLATE("Next"));
+			fNextButton->SetEnabled(_ChosenCard(fRollBackCard->Parent())
+				!= NULL);
+			break;
+		case kPageRollBack:
+			fHeader->SetTitle(B_TRANSLATE("Roll back updates"));
+			fNextButton->SetLabel(B_TRANSLATE("Roll back"));
+			fNextButton->SetEnabled(_ChosenCard(fStateCards) != NULL);
+			break;
+		case kPageRestore:
+		{
+			fHeader->SetTitle(B_TRANSLATE("Restore R5 Operating System"));
+			fNextButton->SetLabel(B_TRANSLATE("Restore"));
+			BString newest;
+			if (recovery_newest_build(newest) == B_OK) {
+				fNewestCard->SetSummary(newest.String());
+				if (fNewestCard->IsHidden())
+					fNewestCard->Show();
+			}
+			break;
+		}
+		case kPageCopy:
+			fHeader->SetTitle(B_TRANSLATE("Copy files"));
+			fNextButton->SetLabel(B_TRANSLATE("Copy"));
+			_UpdateCopyButton();
+			break;
+		case kPageDone:
+			fNextButton->SetLabel(B_TRANSLATE("Back to recovery"));
+			break;
+	}
+	InvalidateLayout(true);
+}
+
+
+void
+RecoveryWindow::_Next()
+{
+	switch (fPage) {
+		case kPageSignIn:
+			_SignIn();
+			break;
+		case kPageHome:
+		{
+			BChoiceCard* card = _ChosenCard(fRollBackCard->Parent());
+			if (card == fRollBackCard) {
+				_FillStates();
+				_Show(kPageRollBack);
+			} else if (card == fRestoreCard)
+				_Show(kPageRestore);
+			else if (card == fCopyCard) {
+				_FillTargets();
+				_FillHomes();
+				_Show(kPageCopy);
+			}
+			break;
+		}
+		case kPageRollBack:
+			_RollBack();
+			break;
+		case kPageRestore:
+			_Restore();
+			break;
+		case kPageCopy:
+			_Copy();
+			break;
+		case kPageDone:
+			_Show(kPageHome);
+			break;
+	}
+}
+
+
+void
+RecoveryWindow::_Back()
+{
+	if (fPage == kPageRollBack || fPage == kPageRestore
+		|| fPage == kPageCopy) {
+		_Show(kPageHome);
+	}
+}
+
+
+// #pragma mark - sign in
+
+
+void
+RecoveryWindow::_SignIn()
+{
+	BMenuItem* item = fAdminField->Menu()->FindMarked();
+	if (item == NULL || fVolume.InitCheck() != B_OK || fBusy)
+		return;
+
+	SignInJob* job = new(std::nothrow) SignInJob;
+	if (job == NULL)
+		return;
+	job->root = fVolume.Path();
+	job->login = item->Message()->GetString("login", "");
+	job->password = fPassword->Text();
+	job->target = BMessenger(this);
+	fSignedInName = item->Message()->GetString("name", "");
+
+	thread_id thread = spawn_thread(sign_in_thread, "recovery sign in",
+		B_NORMAL_PRIORITY, job);
+	if (thread < 0) {
+		delete job;
+		return;
+	}
+	fBusy = true;
+	fNextButton->SetEnabled(false);
+	fSignInHint->SetText("");
+	resume_thread(thread);
+}
+
+
+void
+RecoveryWindow::_SignedIn(const BMessage* message)
+{
+	fBusy = false;
+	fPassword->SetText("");
+	if (!message->GetBool("ok", false)) {
+		fPassword->SetInvalid(true);
+		fSignInHint->SetText(B_TRANSLATE("The password is not right. Try "
+			"again."));
+		fNextButton->SetEnabled(true);
+		fPassword->MakeFocus(true);
+		return;
+	}
+
+	syslog(LOG_NOTICE, "Recovery: %s signed in\n",
+		message->GetString("login", ""));
+
+	// Terminal and DriveSetup in the pill work from now on.
+	BMessage signedIn(R5_RECOVERY_SIGNED_IN);
+	signedIn.AddBool("signed in", true);
+	BMessenger(kDeskbarSignature).SendMessage(&signedIn);
+
+	BString text;
+	text.SetToFormat(B_TRANSLATE("Signed in as %s, administrator."),
+		fSignedInName.String());
+	fSignedInLabel->SetText(text.String());
+
+	fRollBackCard->SetValue(B_CONTROL_ON);
+	_Show(kPageHome);
+}
+
+
+void
+RecoveryWindow::_AskToErase()
+{
+	// r6: erasing works without a password, as erasing a Mac does; the
+	// red button works only when the line is ticked, Cancel is the
+	// default.
+	EraseAlert* alert = new EraseAlert(this,
+		B_TRANSLATE("Erase everything and install R5 again?"),
+		B_TRANSLATE("All accounts and all files on this computer, such as "
+			"documents and photos, will be deleted. R5 starts afterwards "
+			"as on the first day. This cannot be undone."),
+		B_TRANSLATE("I understand that all files on this computer will be "
+			"erased."),
+		B_TRANSLATE("Erase and install"), BMessenger(this),
+		new BMessage(kMsgEraseConfirmed));
+	alert->Show();
+}
+
+
+// #pragma mark - the actions
+
+
+void
+RecoveryWindow::_RollBack()
+{
+	BChoiceCard* card = _ChosenCard(fStateCards);
+	if (card == NULL)
+		return;
+	PackageState* state = fStates.ItemAt(
+		card->Message()->GetInt32("index", -1));
+	if (state == NULL)
+		return;
+
+	ActionJob* job = new(std::nothrow) ActionJob;
+	if (job == NULL)
+		return;
+	job->action = kActionRollBack;
+	job->root = fVolume.Path();
+	job->state = state->folder;
+	job->partition = fVolume.PartitionID();
+	job->target = BMessenger(this);
+	fAction = kActionRollBack;
+
+	thread_id thread = spawn_thread(action_thread, "recovery roll back",
+		B_NORMAL_PRIORITY, job);
+	if (thread < 0) {
+		delete job;
+		_Failed(thread);
+		return;
+	}
+	fWorkingTitle->SetText(B_TRANSLATE("Rolling back updates\xe2\x80\xa6"));
+	fProgress->Hide();
+	_Show(kPageWorking);
+	resume_thread(thread);
+}
+
+
+void
+RecoveryWindow::_Restore()
+{
+	ActionJob* job = new(std::nothrow) ActionJob;
+	if (job == NULL)
+		return;
+	job->action = kActionRestore;
+	job->root = fVolume.Path();
+	// An empty state is recovery's own build; "newest" the newest one.
+	if (fNewestCard->Value() == B_CONTROL_ON && !fNewestCard->IsHidden())
+		job->state = "newest";
+	job->partition = fVolume.PartitionID();
+	job->target = BMessenger(this);
+	fAction = kActionRestore;
+
+	thread_id thread = spawn_thread(action_thread, "recovery restore",
+		B_NORMAL_PRIORITY, job);
+	if (thread < 0) {
+		delete job;
+		_Failed(thread);
+		return;
+	}
+	fWorkingTitle->SetText(B_TRANSLATE("Restoring R5 Operating "
+		"System\xe2\x80\xa6"));
+	if (fProgress->IsHidden())
+		fProgress->Show();
+	fProgress->SetTo(0, "", "");
+	_Show(kPageWorking);
+	resume_thread(thread);
+}
+
+
+void
+RecoveryWindow::_Copy()
+{
+	BChoiceCard* target = _ChosenCard(fTargetGrid);
+	if (target == NULL)
+		return;
+
+	HomeToCopyList* homes = new(std::nothrow) HomeToCopyList(4);
+	if (homes == NULL)
+		return;
+	for (int32 i = 0; i < fHomes.CountItems(); i++) {
+		BCheckBox* box = dynamic_cast<BCheckBox*>(fHomeList->ChildAt(i));
+		if (box == NULL || box->Value() != B_CONTROL_ON)
+			continue;
+		HomeOwner* owner = fHomes.ItemAt(i);
+		HomeToCopy* home = new(std::nothrow) HomeToCopy;
+		if (home == NULL)
+			continue;
+		home->name = owner->realName.IsEmpty() ? owner->login
+			: owner->realName;
+		home->home = owner->home;
+		BString users(owner->home);
+		users << "/users";
+		home->skipUsers = false;
+		for (int32 j = 0; j < fHomes.CountItems(); j++) {
+			if (fHomes.ItemAt(j)->home.StartsWith(users))
+				home->skipUsers = true;
+		}
+		homes->AddItem(home);
+	}
+
+	fAction = kActionCopy;
+	status_t status = recovery_copy_homes(homes,
+		target->Message()->GetString("path", ""), BMessenger(this));
+	if (status != B_OK) {
+		_Failed(status);
+		return;
+	}
+	fWorkingTitle->SetText(B_TRANSLATE("Copying files\xe2\x80\xa6"));
+	if (fProgress->IsHidden())
+		fProgress->Show();
+	fProgress->SetTo(0, "", "");
+	_Show(kPageWorking);
+}
+
+
+void
+RecoveryWindow::_Erase()
+{
+	ActionJob* job = new(std::nothrow) ActionJob;
+	if (job == NULL)
+		return;
+	job->action = kActionErase;
+	job->partition = fVolume.PartitionID();
+	job->target = BMessenger(this);
+	fAction = kActionErase;
+
+	thread_id thread = spawn_thread(action_thread, "recovery erase",
+		B_NORMAL_PRIORITY, job);
+	if (thread < 0) {
+		delete job;
+		_Failed(thread);
+		return;
+	}
+	fHeader->SetTitle(B_TRANSLATE("Erase everything and install R5 again"));
+	fWorkingTitle->SetText(B_TRANSLATE("Installing R5 Operating "
+		"System\xe2\x80\xa6"));
+	if (fProgress->IsHidden())
+		fProgress->Show();
+	fProgress->SetTo(0, "", "");
+	_Show(kPageWorking);
+	resume_thread(thread);
+}
+
+
+void
+RecoveryWindow::_Progress(const BMessage* message)
+{
+	off_t done = message->GetInt64("bytes done", 0);
+	off_t total = message->GetInt64("bytes total", 0);
+	if (total <= 0)
+		return;
+	BString left;
+	left.SetToFormat(B_TRANSLATE("%s of %s copied"), size_text(done).String(),
+		size_text(total).String());
+	fProgress->SetTo((float)(1000.0 * done / total), left.String(), "");
+}
+
+
+void
+RecoveryWindow::_Finished(const char* title, const char* text, bool restart)
+{
+	fHeader->SetTitle(title);
+	fDoneTitle->SetText(title);
+	fDoneText->SetText(text);
+	_Show(kPageDone);
+	if (restart) {
+		// Only Restart: what was changed works after the next start.
+		fNextButton->Hide();
+		fRestartButton->MakeDefault(true);
+	}
+}
+
+
+void
+RecoveryWindow::_Failed(status_t status)
+{
+	BString text;
+	if (status == B_NOT_SUPPORTED) {
+		text = B_TRANSLATE("This version of recovery cannot do this yet. "
+			"Nothing has been changed.");
+	} else {
+		text.SetToFormat(B_TRANSLATE("Something went wrong: %s."),
+			strerror(status));
+	}
+	_Finished(B_TRANSLATE("That did not work"), text.String(), false);
+}
+
+
+void
+RecoveryWindow::_Restart()
+{
+	sync();
+	if (geteuid() == 0)
+		_kern_shutdown(true);
+	BRoster::Private().ShutDown(true, false, false);
+}
+
+
+// #pragma mark - messages
+
+
+void
+RecoveryWindow::MessageReceived(BMessage* message)
+{
+	switch (message->what) {
+		case kMsgNext:
+			_Next();
+			break;
+		case kMsgBack:
+			_Back();
+			break;
+		case kMsgRestart:
+			_Restart();
+			break;
+		case kMsgForgot:
+			_AskToErase();
+			break;
+		case kMsgEraseConfirmed:
+			_Erase();
+			break;
+		case kMsgPasswordChanged:
+			fPassword->SetInvalid(false);
+			break;
+		case kMsgSignInResult:
+			_SignedIn(message);
+			break;
+		case kMsgActionChosen:
+			if (fPage == kPageHome)
+				fNextButton->SetEnabled(true);
+			break;
+		case kMsgStateChosen:
+			break;
+		case kMsgTargetChosen:
+		case kMsgHomeTicked:
+			_UpdateCopyButton();
+			break;
+		case kMsgHomeSize:
+			_HomeSize(message);
+			break;
+
+		case B_NODE_MONITOR:
+			// A USB drive was plugged in or taken out.
+			if (fPage == kPageCopy)
+				_FillTargets();
+			break;
+
+		case kMsgRecoveryProgress:
+			_Progress(message);
+			break;
+
+		case kMsgRecoveryCopyDone:
+		{
+			status_t status = message->GetInt32("status", B_ERROR);
+			if (status != B_OK) {
+				_Failed(status);
+				break;
+			}
+			BString text;
+			text.SetToFormat(B_TRANSLATE("The files are in the folder "
+				"\xe2\x80\x9c%s\xe2\x80\x9d. You can take out the USB "
+				"disk."), BPath(message->GetString("folder", "")).Leaf());
+			sync();
+			_Finished(B_TRANSLATE("Your files are copied"), text.String(),
+				false);
+			break;
+		}
+
+		case kMsgActionDone:
+		{
+			status_t status = message->GetInt32("status", B_ERROR);
+			if (status != B_OK) {
+				_Failed(status);
+				break;
+			}
+			switch (fAction) {
+				case kActionRollBack:
+					_Finished(B_TRANSLATE("Updates rolled back"),
+						B_TRANSLATE("R5 starts in the chosen state when you "
+							"restart the computer."), true);
+					break;
+				case kActionRestore:
+					_Finished(B_TRANSLATE("R5 Operating System is "
+						"restored"), B_TRANSLATE("Your files, and the "
+						"programs you installed yourself, are kept. Restart "
+						"the computer to start R5."), true);
+					break;
+				case kActionErase:
+					_Finished(B_TRANSLATE("R5 Operating System is "
+						"installed"), B_TRANSLATE("Restart the computer. R5 "
+						"starts as on the first day."), true);
+					break;
+			}
+			break;
+		}
+
+		default:
+			if (message->what == 'rvAm') {
+				fPassword->MakeFocus(true);
+				break;
+			}
+			BWindow::MessageReceived(message);
+	}
+}
+
+
+bool
+RecoveryWindow::QuitRequested()
+{
+	// Recovery stays until the computer restarts (Restart in the pill or
+	// here), and then lets the restart go on; while it copies or installs
+	// it is not left halfway.
+	return fPage != kPageWorking;
+}

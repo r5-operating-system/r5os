@@ -1,0 +1,56 @@
+/*
+Open Tracker License
+
+Terms and Conditions
+
+Copyright (c) 1991-2000, Be Incorporated. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice applies to all licensees
+and shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF TITLE, MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+BE INCORPORATED BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN
+AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF, OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Except as contained in this notice, the name of Be Incorporated shall not be
+used in advertising or otherwise to promote the sale, use or other dealings in
+this Software without prior written authorization from Be Incorporated.
+
+Tracker(TM), Be(R), BeOS(R), and BeIA(TM) are trademarks or registered trademarks
+of Be Incorporated in the United States and other countries. Other brand product
+names are registered trademarks or trademarks of their respective holders.
+All rights reserved.
+*/
+
+/*
+ * R5 Operating System: the home folder icon of Tracker (R_HomeDirIcon in
+ * src/kits/tracker/TrackerIcons.rdef), unchanged, for the "Copy files" card
+ * of Recovery (docs/design/INSTALLER.md, section 16). It keeps the license
+ * above; the rest of Recovery is MIT.
+ */
+
+resource(1, "Home") #'VICN' array {
+	$"6E6369660A0500020006023841813C9B3BBEAB393A4F584B254D4A7AEB00FFE2"
+	$"ACFFF49806020016022C60673CAAABBEBB082E6EFB4BBA064A22B000FFFF8E02"
+	$"0006022C25F43C6917BEBB082E6EFB4BAFBF497E0B00FACE79FFBC410503A03D"
+	$"03020016023AE3B43C79DCBE5BC53CC0974B42AC47CA41009AFF500401650304"
+	$"EB0F03F90505020116023C405E0000000000003C4DC947E1864B2DB632FF9585"
+	$"0C0A064A5D505D545958595E53504F0A04232F2D494A5B463E0A04232F463E4A"
+	$"5BC3233C0A063A282E494A5A5C2C502A4C2C0A04302B30494A5951360A04302B"
+	$"51364A5954BB1E0A0A232F2D494A5B5C2C502A4C2C3A28382D302BB957BAA708"
+	$"02265938590A053658364E2F47284E28580A0434523454325432520A042C582C"
+	$"50305030580803264E2F45384E0D0A060100000A0001061815FF01178400040A"
+	$"00010618001501178600040A030103000A020104000A050105000A010101000A"
+	$"040102000A00040807090A1001178400040A090308090A000A00020B07100117"
+	$"8620040A0701071001178220040A08010B100117822004"
+};

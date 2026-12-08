@@ -735,6 +735,25 @@ def install_recovery() -> None:
         install_file(root / "distro/kernel" / relative, HAIKU / relative,
             "recovery")
 
+    # The Recovery app (distro/rest/src/apps/recovery, copied by
+    # apply-rest-native.py): built, and in the system package of both
+    # images, where it runs only on the recovery partition.
+    insert_once(HAIKU / "src/apps/Jamfile",
+        "HaikuSubInclude installer ;\n",
+        "HaikuSubInclude installer ;\nHaikuSubInclude recovery ;\n",
+        "HaikuSubInclude recovery ;", "recovery app")
+    minimum = HAIKU / "build/jam/images/definitions/minimum"
+    insert_once(minimum,
+        "\tInstaller\n\tNetworkStatus\n",
+        "\tInstaller\n\tNetworkStatus\n\tRecovery\n",
+        "\tRecovery\n", "recovery app in SYSTEM_APPS")
+    for path, line in ((HAIKU / "src/apps/Jamfile",
+            "HaikuSubInclude recovery ;\n"), (minimum, "\tRecovery\n")):
+        count = path.read_text(encoding="utf-8").count(line)
+        if count != 1:
+            raise SystemExit(f"{path}: {line.strip()!r} appears {count} "
+                "times")
+
 
 def main() -> int:
     install_smp_boot()

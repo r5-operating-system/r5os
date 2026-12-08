@@ -1,0 +1,137 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * The recovery app's window (docs/design/INSTALLER.md, section 16; mockup
+ * screens r1 to r6): the installer's panel with "RECOVERY MODE" over the
+ * title, an administrator's sign-in first, then Roll back updates, Restore
+ * R5 Operating System and Copy files. "Forgot your password?" erases
+ * everything and installs R5 again.
+ */
+#ifndef RECOVERY_WINDOW_H
+#define RECOVERY_WINDOW_H
+
+
+#include <Window.h>
+
+#include "RecoveryActions.h"
+#include "RecoveryVolumes.h"
+
+
+class BButton;
+class BCardLayout;
+class BCheckBox;
+class BGridView;
+class BMenuField;
+class BStatusBar;
+class BStringView;
+class InstallHeader;
+class InstallLabel;
+
+namespace BAppearanceKit {
+	class BAccentButton;
+	class BChoiceCard;
+	class BNote;
+	class BPasswordControl;
+}
+
+
+// The dark backdrop with the orange recovery mark in the top left corner
+// (mockup .recbg), behind the panel. It never takes the focus.
+class RecoveryBackdrop : public BWindow {
+public:
+								RecoveryBackdrop();
+};
+
+
+class RecoveryWindow : public BWindow {
+public:
+								RecoveryWindow(MainVolume& volume);
+	virtual						~RecoveryWindow();
+
+	virtual	void				MessageReceived(BMessage* message);
+	virtual	bool				QuitRequested();
+
+private:
+			BView*				_BuildSignIn();
+			BView*				_BuildHome();
+			BView*				_BuildRollBack();
+			BView*				_BuildRestore();
+			BView*				_BuildCopy();
+			BView*				_BuildWorking();
+			BView*				_BuildDone();
+
+			void				_Show(int32 page);
+			void				_Next();
+			void				_Back();
+
+			void				_FillAdministrators();
+			void				_SignIn();
+			void				_SignedIn(const BMessage* message);
+			void				_AskToErase();
+
+			void				_FillStates();
+			void				_FillTargets();
+			void				_FillHomes();
+			void				_UpdateCopyButton();
+			void				_HomeSize(const BMessage* message);
+
+			void				_RollBack();
+			void				_Restore();
+			void				_Copy();
+			void				_Erase();
+			void				_Progress(const BMessage* message);
+			void				_Finished(const char* title,
+									const char* text, bool restart);
+			void				_Failed(status_t status);
+			void				_Restart();
+
+			BAppearanceKit::BChoiceCard* _ChosenCard(BView* parent) const;
+
+private:
+			MainVolume&			fVolume;
+			BString				fSignedInName;
+			PackageStateList	fStates;
+			CopyTargetList		fTargets;
+			HomeOwnerList		fHomes;
+
+			InstallHeader*		fHeader;
+			BCardLayout*		fPages;
+			int32				fPage;
+			int32				fAction;
+			bool				fBusy;
+
+			BAppearanceKit::BNote* fStartedNote;
+			BAppearanceKit::BNote* fVolumeNote;
+			BMenuField*			fAdminField;
+			BAppearanceKit::BPasswordControl* fPassword;
+			InstallLabel*		fSignInHint;
+			BButton*			fForgotButton;
+
+			BAppearanceKit::BChoiceCard* fRollBackCard;
+			BAppearanceKit::BChoiceCard* fRestoreCard;
+			BAppearanceKit::BChoiceCard* fCopyCard;
+			InstallLabel*		fSignedInLabel;
+
+			BView*				fStateCards;
+			BAppearanceKit::BChoiceCard* fOwnBuildCard;
+			BAppearanceKit::BChoiceCard* fNewestCard;
+
+			BGridView*			fTargetGrid;
+			InstallLabel*		fNoTargetLabel;
+			BView*				fHomeList;
+			InstallLabel*		fCopyNote;
+
+			InstallLabel*		fWorkingTitle;
+			BStatusBar*			fProgress;
+
+			InstallLabel*		fDoneTitle;
+			InstallLabel*		fDoneText;
+
+			BButton*			fBackButton;
+			BButton*			fRestartButton;
+			BAppearanceKit::BAccentButton* fNextButton;
+};
+
+
+#endif	// RECOVERY_WINDOW_H
