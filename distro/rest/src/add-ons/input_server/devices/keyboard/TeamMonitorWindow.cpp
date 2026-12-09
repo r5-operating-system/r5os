@@ -44,6 +44,8 @@
 // SPDX-License-Identifier: MIT
 #include <pwd.h>
 
+#include <List.h>
+#include <OS.h>
 #include <R5Admin.h>
 #include <StringList.h>
 // SPDX-SnippetEnd
