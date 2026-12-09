@@ -249,7 +249,6 @@ DesktopSettingsPrivate::_GetPath(BPath& path)
 	else if (folderStat.st_uid != fSettingsOwner)
 		return B_NOT_ALLOWED;
 	return B_OK;
-// SPDX-SnippetEnd
 }
 
 
@@ -260,9 +259,6 @@ DesktopSettingsPrivate::_GetPath(BPath& path)
 status_t
 DesktopSettingsPrivate::_ReadSettings(const BPath& path, BMallocIO& data)
 {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	static const off_t kMaxSize = 1024 * 1024;
 
 	data.SetSize(0);
@@ -304,7 +300,6 @@ DesktopSettingsPrivate::_ReadSettings(const BPath& path, BMallocIO& data)
 	}
 	data.Seek(0, SEEK_SET);
 	return B_OK;
-// SPDX-SnippetEnd
 }
 
 
@@ -316,9 +311,6 @@ status_t
 DesktopSettingsPrivate::_WriteSettings(const BPath& path,
 	const BMessage& settings)
 {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	ssize_t size = settings.FlattenedSize();
 	if (size <= 0)
 		return B_BAD_VALUE;
@@ -332,8 +324,8 @@ DesktopSettingsPrivate::_WriteSettings(const BPath& path,
 	}
 	free(buffer);
 	return status;
-// SPDX-SnippetEnd
 }
+// SPDX-SnippetEnd
 
 
 status_t
