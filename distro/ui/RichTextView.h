@@ -27,6 +27,7 @@
 #include <TextView.h>
 
 
+class BBitmap;
 class BString;
 
 
@@ -77,6 +78,12 @@ struct rich_text_format {
 // Return in a list item starts the next item; Return in an empty item
 // ends the list. Undo is BTextView's: one step, which Undo again redoes;
 // it starts over after a list is made or ended.
+//
+// A picture sits in the text as characters of its own: spaces whose run
+// is as high as the picture and, together, as wide, so it moves and wraps
+// with the text and goes with Backspace or Delete like a character. The
+// view draws the picture over them. GetHTML() gives it as <img> with the
+// source the program chose (a cid: address in a mail).
 //
 // The alignment is that of the whole text: BTextView lays out every line
 // with one alignment.
@@ -137,6 +144,18 @@ public:
 									const char* language = NULL);
 			bool				IsSpellChecking() const;
 
+			// A picture at the caret, in place of the selection. The view
+			// keeps its own copy, no wider than the text. `source` is what
+			// the HTML gives as the address of the picture; `name` is its
+			// text in the plain text and in the HTML's alt.
+			status_t			InsertImage(const BBitmap* picture,
+									const char* source,
+									const char* name = NULL);
+			// The pictures in the text now, in order.
+			int32				CountImages() const;
+			status_t			GetImageAt(int32 index, BString* source,
+									BString* name = NULL) const;
+
 	virtual	void				AttachedToWindow();
 	virtual	void				Draw(BRect updateRect);
 	virtual	void				KeyDown(const char* bytes, int32 numBytes);
@@ -144,6 +163,7 @@ public:
 	virtual	void				MouseDown(BPoint where);
 	virtual	void				MakeFocus(bool focus = true);
 	virtual	void				Select(int32 startOffset, int32 endOffset);
+	virtual	bool				CanEndLine(int32 offset);
 
 protected:
 	virtual	void				InsertText(const char* text, int32 length,
@@ -164,6 +184,18 @@ private:
 			bool				_ShowSpellingMenu(BPoint where);
 			void				_DrawSpelling(BRect updateRect);
 			void				_DrawHighlights(BRect updateRect);
+			void				_DrawImages(BRect updateRect);
+			int32				_ImageAt(int32 offset) const;
+			int32				_FindImage(int32 from, int32* start,
+									int32* end) const;
+			bool				_ImageGroup(int32 offset, int32* start,
+									int32* end) const;
+			void				_PlainLook(int32 offset, BFont* font,
+									rgb_color* color) const;
+			void				_KeepImages(int32 start, int32 end,
+									BMessage* kept) const;
+			void				_RestoreImages(const BMessage* kept);
+			void				_CheckImages(int32 start, int32 end);
 			void				_ResetUndo();
 
 	virtual	void				_ReservedRichTextView1();

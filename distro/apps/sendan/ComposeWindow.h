@@ -111,6 +111,8 @@ private:
 			void				_AddAttachment(const entry_ref& ref);
 			void				_RemoveAttachment(int32 index);
 			void				_ShowAttachmentPanel();
+			void				_ShowImagePanel();
+			void				_InsertImages(const BMessage* message);
 			void				_ShowSignatureMenu();
 			void				_InsertSignature(const char* text);
 
@@ -149,6 +151,9 @@ private:
 			BGroupView*			fUndoBar;
 
 			BFilePanel*			fFilePanel;
+			BFilePanel*			fImagePanel;
+			// The pictures in the text: "cid" and the file's "path".
+			BMessage			fInline;
 			BMessageRunner*		fSendRunner;
 			BEmailMessage*		fPending;
 
