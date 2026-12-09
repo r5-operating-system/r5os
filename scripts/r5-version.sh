@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 # Marketing version from distro/VERSION, or jam HAIKU_REVISION (--revision).
+# HAIKU_REVISION is r5-<BUILD>-<VERSION>: it becomes the pre-release part of
+# every package version (r1~beta6_r5_<BUILD>_<VERSION>-1, PackageRules), so
+# the build number, which only goes up, decides which build is newer, never
+# the words "dev" or "alpha".
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -16,7 +20,7 @@ fi
 
 case "${1:-}" in
 	--revision)
-		echo "r5-${ver}"
+		echo "r5-${build}-${ver}"
 		;;
 	--build)
 		echo "$build"
