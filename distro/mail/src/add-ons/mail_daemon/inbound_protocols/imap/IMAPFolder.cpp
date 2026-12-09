@@ -7,6 +7,12 @@
 #include "IMAPFolder.h"
 
 #include <set>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <sys/stat.h>
+#include <unistd.h>
+// SPDX-SnippetEnd
 
 #include <ByteOrder.h>
 #include <Debug.h>
@@ -551,6 +557,19 @@ IMAPFolder::DetachMissingMessages(IMAP::MessageUIDList& uids)
 		fFlagsMap.erase(uid);
 		fDetachedUIDs.insert(uid);
 	}
+}
+
+
+/*!	mail_daemon runs as one person. A file or folder of someone else is
+	never followed or changed, even when it shows up in a watched folder.
+*/
+/*static*/ bool
+IMAPFolder::IsOwn(const entry_ref& ref)
+{
+	BNode node(&ref);
+	struct stat stat;
+	return node.InitCheck() == B_OK && node.GetStat(&stat) == B_OK
+		&& stat.st_uid == geteuid();
 }
 
 

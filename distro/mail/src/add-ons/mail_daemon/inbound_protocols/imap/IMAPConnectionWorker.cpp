@@ -561,7 +561,9 @@ public:
 
 		if (status == B_OK) {
 			if (fTarget != NULL) {
-				BEntry(&fMovedRef).Remove();
+				// Only the person's own file; it may have changed since.
+				if (IMAPFolder::IsOwn(fMovedRef))
+					BEntry(&fMovedRef).Remove();
 				worker.EnqueueCheckMailboxes();
 			}
 			return B_OK;
