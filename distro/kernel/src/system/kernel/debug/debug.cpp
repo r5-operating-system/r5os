@@ -1478,14 +1478,14 @@ syslog_init_post_modules()
 		S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
 	if (fd < 0) {
 		dprintf("Failed to open previous syslog file: %s\n", strerror(errno));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	} else {
 		write(fd, buffer, bufferSize);
 		close(fd);
 	}
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	// Surface any kernel panic, KDL entry, or late debug_server crash trace
 	// from the previous boot into the new boot's syslog (without changing KDL).
 	const char* text = (const char*)buffer;

@@ -277,10 +277,14 @@ apic_set_lvt_timer_divide_config(uint32 config)
 status_t
 apic_init(kernel_args *args)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	// Not known until the MADT is read (ioapic_init()), which happens before
 	// the application processors set up their local APICs.
 	for (uint32 i = 0; i < args->num_cpus; i++)
 		gCPU[i].arch.acpi_processor_id = -1;
+	// SPDX-SnippetEnd
 
 	if (args->arch_args.apic == NULL)
 		return B_NO_INIT;
