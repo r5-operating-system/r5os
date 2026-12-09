@@ -4,6 +4,12 @@
  * from air/OS 00e1291e8095e94362e211d2b8dfaed38127a2cd
  */
 
+/*
+ * R5 Operating System modifications in this file are MIT, like the original
+ * work. They are wrapped in SPDX-Snippet markers. The copyright and license
+ * notice above still cover the original work.
+ */
+
 #include "UserlandFSServer.h"
 
 #include <new>
@@ -22,6 +28,11 @@
 #include <StringList.h>
 
 #include <image_private.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_add_on_name.h>
+// SPDX-SnippetEnd
 
 #include "AutoDeleter.h"
 #include "AutoLocker.h"
@@ -78,6 +89,14 @@ UserlandFSServer::Init(const char* fileSystem, port_id port)
 		addOnName.Truncate(instanceSeparator);
 	if (addOnName.IsEmpty())
 		RETURN_ERROR(B_BAD_VALUE);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The server runs as root: the file system name is one plain name, so
+	// "../" cannot leave the userlandfs folder (audit R4, R8).
+	if (!r5_is_plain_add_on_name(addOnName.String()))
+		RETURN_ERROR(B_BAD_VALUE);
+// SPDX-SnippetEnd
 
 	// get the add-on path
 	BPathFinder pathFinder;

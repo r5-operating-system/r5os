@@ -36,6 +36,20 @@ The final mockups (Software update, both views, and the six installer screens) u
 - **Settings carried over from the USB session:** language, keyboard and Wi-Fi, including the password of the network you are joined to. Note: R5's key store is still plain text (`docs/VPN-KIT.md`), so the copied password is stored the same way as any Wi-Fi password today.
 - **Boot menu:** a dark text menu in R5 colours with "R5 Operating System", "Windows", "R5 Operating System, previous state…", "Safe mode…", starts R5 Operating System after 5 seconds, arrow keys. It works without a graphics driver.
 
+### The download (owner, 9 Dec 2026)
+
+| Topic | Choice |
+|---|---|
+| Hosting | GitHub only: no Netlify, no Cloudflare R2. The website stays on GitHub Pages |
+| File | `r5-os-anyboot-x86_64.iso.xz` on a GitHub Release; the image keeps its full size. `scripts/write-stick.py`, balenaEtcher and Rufus write the `.xz` without unpacking it |
+| Checksums | `SHA256SUMS` with the `.xz` and the decompressed image, signed (`SHA256SUMS.sig`, Ed25519) with the R5 release key |
+| Release key | Offline on the owner's computer (`%USERPROFILE%\.r5-release\`), with a copy the owner keeps; the public half is `distro/release/r5-release-key.pem`. GitHub never has it |
+| Who publishes | `scripts/publish-release.py`, run by the lead, makes a draft; the owner presses Publish. A release is cut only from a build whose stick passed |
+| Name | The first one is "R5 2026.1 Alpha 1": `distro/VERSION` `2026.1-alpha1` for that build, shown in About R5, What's new and the release title. A normal "Latest" release, not a pre-release; the `pkg-*` package releases stay pre-releases |
+| Website | A fixed link to `releases/latest/download/r5-os-anyboot-x86_64.iso.xz`, with the version, build, size and date the daily site build reads from GitHub, and a short "make a USB stick" |
+| Release notes | `distro/release/intro.md`, What's new since the previous release, `distro/release/known-limits.md` (the owner approves both texts), the checksums |
+| Order of builds | The package version carries the build number first (`r1~beta6_r5_<BUILD>_<VERSION>-1`), and the update service refuses a build that is not newer (#5121) |
+
 ## Facts behind the choices
 
 - ISO size of the current build: 2,156,724,224 bytes, which is over GitHub's 2 GiB limit per file (2,147,483,648 bytes) ([GitHub docs](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github)).
@@ -82,7 +96,7 @@ From the shared WSL build tree and `distro/packages/x86_64` on `origin/main`: `h
 
 Sum of the latest of each package above: about 126 MB per build, of which `llvm21_runtime` (56.4 MB) rarely changes. Three builds of packages: at most about 380 MB. Three ISOs: about 6.5 GB (2.16 GB each). Together about 6.9 GB, under R2's free 10 GB per month. A typical update downloads mostly `haiku.hpkg` (about 47 MB), because almost every R5 change lands in that package. Shrinking that further would mean splitting the system package, which is a later question.
 
-On GitHub: three builds of packages (about 380 MB) fit in the 1 GB Pages site; the largest package (`llvm21_runtime`, 56.4 MB) is under 100 MiB; 100 GB per month is roughly 2,000 updates of 47 MB. The ISO (2,156,724,224 bytes) is over the 2 GiB Release limit, so it ships compressed; its compressed size is not measured yet.
+On GitHub: three builds of packages (about 380 MB) fit in the 1 GB Pages site; the largest package (`llvm21_runtime`, 56.4 MB) is under 100 MiB; 100 GB per month is roughly 2,000 updates of 47 MB. The ISO (2,156,724,224 bytes) is over the 2 GiB Release limit, so it ships compressed. Measured on build 10099 (9 Dec 2026): `xz -T0 -9` 873,986,808 bytes, `zip -9` 941,323,185 bytes.
 
 ## Licence check: shrinking Windows (23 Nov 2026)
 

@@ -36,6 +36,13 @@
 
 #include <pwd.h>
 #include <unistd.h>
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Admin.h>
+
+#include <syslog.h>
 
 
 // M11 step 4: the strength in use, for the R5 decorator's shadow extent.
@@ -394,7 +401,13 @@ DesktopSettingsPrivate::_Load()
 			}
 
 			const char* controlLook;
-			if (settings.FindString("control look", &controlLook) == B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (settings.FindString("control look", &controlLook) == B_OK
+				&& (controlLook[0] == '\0'
+					|| r5_add_on_path_is_trusted(controlLook))) {
+// SPDX-SnippetEnd
 				fControlLook = controlLook;
 				hasControlLook = true;
 			}
@@ -996,6 +1009,20 @@ DesktopSettingsPrivate::IsSubpixelOrderingRegular() const
 status_t
 DesktopSettingsPrivate::SetControlLook(const char* path)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Every team on this desktop loads the control look, uid 0 services
+	// too (audit R1): only one in the system folders, or Haiku's built-in
+	// one (an empty path).
+	if (path == NULL)
+		return B_BAD_VALUE;
+	if (path[0] != '\0' && !r5_add_on_path_is_trusted(path)) {
+		syslog(LOG_WARNING, "app_server: control look %s refused: only a "
+			"control look in the system folders can be used\n", path);
+		return B_NOT_ALLOWED;
+	}
+// SPDX-SnippetEnd
 	fControlLook = path;
 	return Save(kAppearanceSettings);
 }

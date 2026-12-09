@@ -9,6 +9,7 @@
  *		Siarzhuk Zharski <imker@gmx.li>
  */
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 David Beckman
 // SPDX-License-Identifier: MIT
 // RenkuOS group B on this copy: per-packet isochronous lengths, and freeing
 // a descriptor at the size it was allocated. The frame fallback in the

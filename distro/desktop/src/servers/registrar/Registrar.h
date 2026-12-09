@@ -93,6 +93,14 @@ private:
 	thread_id				fPortThread;
 	uint8					fProxySecret[16];
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Root services audit R9: the MIME manager's looper, so the proxy
+	// wakes the right looper for a message to it.
+	int32					fMIMEPort;
+	int32					fMIMEToken;
+// SPDX-SnippetEnd
 };
 
 #endif	// REGISTRAR_H

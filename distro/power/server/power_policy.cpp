@@ -533,11 +533,23 @@ PowerPolicy::Tick()
 void
 PowerPolicy::AddWatcher(const BMessenger& target)
 {
+	// Any program may watch, so the list has a limit: per team and in all
+	// (root services audit R19). A watcher that is gone is dropped when a
+	// change is sent.
+	static const size_t kMaxWatchersPerTeam = 8;
+	static const size_t kMaxWatchers = 64;
+	if (!target.IsValid())
+		return;
 	BAutolock _(fLock);
+	size_t sameTeam = 0;
 	for (size_t i = 0; i < fWatchers.size(); i++) {
 		if (fWatchers[i] == target)
 			return;
+		if (fWatchers[i].Team() == target.Team())
+			sameTeam++;
 	}
+	if (sameTeam >= kMaxWatchersPerTeam || fWatchers.size() >= kMaxWatchers)
+		return;
 	fWatchers.push_back(target);
 }
 

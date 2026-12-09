@@ -54,6 +54,9 @@ public:
 
 	inline	void		CancelPenalty();
 	inline	bool		ShouldCancelPenalty() const;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	// it used up its quanta since it last waited for something long enough
 	inline	bool		IsPenalized() const	{ return fPriorityPenalty > 0; }
 
@@ -65,6 +68,7 @@ public:
 							{ fKeepFasterUntil = until; }
 	inline	bool		ShouldKeepOnFasterCores() const
 							{ return system_time() < fKeepFasterUntil; }
+	// SPDX-SnippetEnd
 
 			bool		ChooseCoreAndCPU(CoreEntry*& targetCore,
 							CPUEntry*& targetCPU);
@@ -129,7 +133,11 @@ private:
 			int32		fAdditionalPenalty;
 
 	mutable	int32		fEffectivePriority;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	mutable	bigtime_t	fKeepFasterUntil;
+	// SPDX-SnippetEnd
 	mutable	bigtime_t	fBaseQuantum;
 
 			bigtime_t	fTimeUsed;
@@ -231,14 +239,14 @@ ThreadData::StartCPUTime()
 {
 	SCHEDULER_ENTER_FUNCTION();
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	bigtime_t now = system_time();
 	fThread->BeginTimeWrite();
 	fThread->last_time = now;
 	fThread->EndTimeWrite();
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 }
 
 
@@ -248,15 +256,19 @@ ThreadData::StopCPUTime()
 	SCHEDULER_ENTER_FUNCTION();
 
 	// User time is tracked in thread_at_kernel_entry()
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	bigtime_t now = system_time();
 	fThread->BeginTimeWrite();
 	fThread->kernel_time += now - fThread->last_time;
+	// SPDX-SnippetEnd
 	fThread->last_time = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	fThread->EndTimeWrite();
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	// If the old thread's team has user time timers, check them now.
 	Team* team = fThread->team;
@@ -272,8 +284,15 @@ ThreadData::CancelPenalty()
 	SCHEDULER_ENTER_FUNCTION();
 
 	int32 oldPenalty = fPriorityPenalty;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	int32 oldAdditionalPenalty = fAdditionalPenalty;
+	// SPDX-SnippetEnd
 	fPriorityPenalty = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	// The additional penalty rotates the priorities of busy threads, so that
 	// none of them starves. It grew with every wait as well (GoesAway()), so
 	// a thread that woke up after waiting long enough got a priority anywhere
@@ -282,6 +301,7 @@ ThreadData::CancelPenalty()
 	fAdditionalPenalty = 0;
 
 	if (oldPenalty != 0 || oldAdditionalPenalty != 0) {
+	// SPDX-SnippetEnd
 		TRACE("cancelling thread %ld penalty\n", fThread->id);
 		_ComputeEffectivePriority();
 	}

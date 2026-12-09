@@ -7,11 +7,15 @@
  *		Paweł Dziepak, <pdziepak@quarnos.org>
  */
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * R5OS modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work.
  */
+// SPDX-SnippetEnd
 
 
 #include <cpufreq.h>
@@ -70,9 +74,9 @@ static void set_normal_pstate(void* /* dummy */, int cpu);
 static void
 pstates_set_scheduler_mode(scheduler_mode mode)
 {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	atomic_set(&sProfile, profile_for_mode(mode));
 	if (sUseACPI) {
 		// The registers may sit behind a PCC mailbox that waits for the
@@ -81,7 +85,7 @@ pstates_set_scheduler_mode(scheduler_mode mode)
 		amd_cppc_acpi_set_profile(atomic_get(&sProfile));
 		return;
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	call_all_cpus(set_normal_pstate, NULL);
 }
 
@@ -115,13 +119,17 @@ set_normal_pstate(void* /* dummy */, int cpu)
 {
 	x86_write_msr(MSR_AMD_CPPC_ENABLE, 1);
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	// This runs on every CPU at the same time (call_all_cpus_sync), and the
 	// cores do not all report the same values: keep them local, so no CPU
 	// takes another one's highest or guaranteed level.
+	// SPDX-SnippetEnd
 	uint64 cap1 = x86_read_msr(MSR_AMD_CPPC_CAP1);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	uint32 efficient = AMD_CPPC_LOWNONLIN_PERF(cap1);
 	uint32 guaranteed = AMD_CPPC_NOMINAL_PERF(cap1);
 	uint32 highest = AMD_CPPC_HIGHEST_PERF(cap1);
@@ -136,8 +144,12 @@ set_normal_pstate(void* /* dummy */, int cpu)
 	request |= AMD_CPPC_MAX_PERF(
 		profile == R5_POWER_PROFILE_SAVER ? guaranteed : highest);
 	request |= AMD_CPPC_EPP_PERF(kProfileEPP[profile]);
+	// SPDX-SnippetEnd
 	x86_write_msr(MSR_AMD_CPPC_REQ, request & 0xffffffff);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	// The request holds max in bits 0-7, min in 8-15 and EPP in 24-31.
 	// (Until 22 Nov 2026 this line printed min and max the wrong way round.)
 	uint64 actualReq = x86_read_msr(MSR_AMD_CPPC_REQ);
@@ -146,14 +158,14 @@ set_normal_pstate(void* /* dummy */, int cpu)
 		" max %" B_PRIu64 "\n",
 		cpu, profile, cap1 & 0xffffffff, actualReq & 0xffffffff,
 		(actualReq >> 24) & 0xff, (actualReq >> 8) & 0xff, actualReq & 0xff);
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 }
 
 
+static status_t
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-static status_t
 pstates_set_profile(int32 profile)
 {
 	if (profile < 0 || profile >= R5_POWER_PROFILE_COUNT)
@@ -174,21 +186,21 @@ pstates_method()
 	return sUseACPI
 		? R5_POWER_METHOD_AMD_CPPC_ACPI : R5_POWER_METHOD_AMD_CPPC_MSR;
 }
-// SPDX-SnippetEnd
 
 
 static status_t
 init_pstates()
 {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+// SPDX-SnippetEnd
 	int32 cpuCount = smp_get_num_cpus();
 	for (int32 i = 0; i < cpuCount; i++) {
 		if (!is_cpu_model_supported(&gCPU[i]))
 			return B_ERROR;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	sSavedProfile = profile_for_mode(
 		static_cast<scheduler_mode>(_user_get_scheduler_mode()));
 	atomic_set(&sProfile, sSavedProfile);
@@ -202,7 +214,7 @@ init_pstates()
 		amd_cppc_acpi_set_profile(sSavedProfile);
 		return B_OK;
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	dprintf("using AMD P-States (capabilities: 0x%08" B_PRIx64 ")\n",
 		x86_read_msr(MSR_AMD_CPPC_CAP1));
@@ -215,9 +227,9 @@ init_pstates()
 static status_t
 uninit_pstates()
 {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	atomic_set(&sProfile, sSavedProfile);
 	if (sUseACPI) {
 		amd_cppc_acpi_set_profile(sSavedProfile);
@@ -225,7 +237,7 @@ uninit_pstates()
 		sUseACPI = false;
 		return B_OK;
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	call_all_cpus_sync(set_normal_pstate, NULL);
 
 	return B_OK;
@@ -269,8 +281,8 @@ static cpufreq_module_info_v2 sAMDPStates = {
 
 	pstates_set_profile,
 	pstates_method
-};
 // SPDX-SnippetEnd
+};
 
 
 module_info* modules[] = {
