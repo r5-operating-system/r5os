@@ -8,6 +8,9 @@
  * Distributed under the terms of the NewOS License.
  */
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * The R5 change in this file is the SPDX snippet. It is haiku-pi
  * e09cfa1d9e, copyright 2026 Witold Bołt. The Haiku copyright and the
@@ -19,6 +22,7 @@
  * _user_block_thread() no longer store an interrupt or timeout in
  * user_thread->wait_status.
  */
+// SPDX-SnippetEnd
 
 /*! Threading routines */
 
@@ -303,11 +307,11 @@ Thread::Thread(const char* name, thread_id threadID, struct cpu_ent* cpu)
 	user_stack_base(0),
 	user_local_storage(0),
 	kernel_errno(0),
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	time_seq(0),
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	user_time(0),
 	kernel_time(0),
 	last_time(0),
@@ -1330,20 +1334,20 @@ fill_thread_info(Thread *thread, thread_info *info, size_t size)
 	info->stack_end = (void *)(thread->user_stack_base
 		+ thread->user_stack_size);
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	bigtime_t lastTime;
 	bool inKernel;
 	thread->ReadTimes(info->user_time, info->kernel_time, lastTime, inKernel);
 	if (lastTime != 0) {
 		const bigtime_t current = system_time() - lastTime;
 		if (inKernel)
+	// SPDX-SnippetEnd
 			info->kernel_time += current;
 		else
 			info->user_time += current;
 	}
-// SPDX-SnippetEnd
 }
 
 
@@ -2257,14 +2261,18 @@ thread_exit(void)
 		SpinLocker teamTimeLocker(kernelTeam->time_lock);
 		SpinLocker threadTimeLocker(thread->time_lock);
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		thread->BeginTimeWrite();
+		// SPDX-SnippetEnd
 		thread->kernel_time += now - thread->last_time;
 		thread->last_time = now;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		thread->EndTimeWrite();
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 
 		team->dead_threads_kernel_time += thread->kernel_time;
 		team->dead_threads_user_time += thread->user_time;
@@ -2486,8 +2494,12 @@ thread_exit(void)
 		// first.
 		// When the team is deleted, all areas are deleted anyway, so we don't
 		// need to do that explicitly in that case.
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		// While the team is going down, the other threads may still run and
 		// use an object on this stack. The area goes with the address space.
+		// SPDX-SnippetEnd
 		// SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 Witold Bołt
@@ -2539,15 +2551,19 @@ thread_at_kernel_entry(bigtime_t now)
 	TRACE(("thread_at_kernel_entry: entry thread %" B_PRId32 "\n", thread->id));
 
 	// track user time
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	thread->BeginTimeWrite();
+	// SPDX-SnippetEnd
 	thread->user_time += now - thread->last_time;
 	thread->last_time = now;
 	thread->in_kernel = true;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	thread->EndTimeWrite();
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 }
 
 
@@ -2573,15 +2589,19 @@ thread_at_kernel_exit(void)
 
 	// track kernel time
 	bigtime_t now = system_time();
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	thread->BeginTimeWrite();
+	// SPDX-SnippetEnd
 	thread->in_kernel = false;
 	thread->kernel_time += now - thread->last_time;
 	thread->last_time = now;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	thread->EndTimeWrite();
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 }
 
 
@@ -2601,15 +2621,19 @@ thread_at_kernel_exit_no_signals(void)
 
 	// track kernel time
 	bigtime_t now = system_time();
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	thread->BeginTimeWrite();
+	// SPDX-SnippetEnd
 	thread->in_kernel = false;
 	thread->kernel_time += now - thread->last_time;
 	thread->last_time = now;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	thread->EndTimeWrite();
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 }
 
 
@@ -2637,15 +2661,15 @@ thread_reset_for_exec(void)
 	thread->ResetSignalsOnExec();
 
 	// reset thread CPU time clock
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 	InterruptsSpinLocker timeLocker(thread->time_lock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	bigtime_t cpuTime = thread->CPUTime(false);
 	thread->BeginTimeWrite();
 	thread->cpu_clock_offset = -cpuTime;
 	thread->EndTimeWrite();
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 }
 
 
