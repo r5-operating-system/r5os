@@ -11,6 +11,11 @@
  * directly under /boot/home, not what is in them: private names under
  * /boot/home are 0700/0600.
  * After Sign in, the first account is a person uid, so these bits apply.
+ *
+ * Home layout (owner, 9 Dec 2026): /boot/home belongs to root, like /home
+ * on other systems, and every person has /boot/home/users/<name>. Once the
+ * old administrator home has moved (marker "done", AccountAdmin.cpp), root
+ * takes /boot/home back whenever this runs.
  */
 
 
@@ -28,9 +33,33 @@
 
 
 static const char* kHome = "/boot/home";
+static const char* kHomeLayoutMarker = "/boot/system/settings/r5-home-layout";
 
 
-// The administrator owns /boot/home and can put a link in it at any time.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// True when the marker of root, which others cannot write, says "done".
+static bool
+home_layout_done()
+{
+	int fd = open(kHomeLayoutMarker, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	if (fd < 0)
+		return false;
+	char line[8];
+	ssize_t length = -1;
+	struct stat st;
+	if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == 0
+		&& (st.st_mode & (S_IWGRP | S_IWOTH)) == 0)
+		length = read(fd, line, sizeof(line));
+	close(fd);
+	return length >= 4 && strncmp(line, "done", 4) == 0;
+}
+// SPDX-SnippetEnd
+
+
+// On a disk from before the home layout the administrator owns /boot/home
+// until the first sign-in moves the files, and can put a link in it.
 // Every entry is opened from its folder without following a link, and the
 // mode is set on what was opened (25 Nov 2026, the review after issue
 // #4643). The old lstat() and then chmod() followed a link put in between.
@@ -83,6 +112,14 @@ lock_private_homes()
 	}
 
 	mkdirat(homeFd, "users", 0755);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Whoever owns /boot/home can rename users/ and put a fake one there.
+	if (geteuid() == 0 && (homeStat.st_uid != 0 || homeStat.st_gid != 0)
+		&& home_layout_done())
+		fchown(homeFd, 0, 0);
+	// SPDX-SnippetEnd
 	fchmod(homeFd, 0755);
 
 	DIR* dir = open_listing(homeFd);

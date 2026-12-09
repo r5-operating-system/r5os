@@ -114,8 +114,8 @@ private:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	status_t		_StartHomeWalk(BMessage* message, uid_t uid,
-						gid_t gid);
+	status_t		_StartHomeWalk(BMessage* message, const char* name,
+						uid_t uid, gid_t gid);
 	void			_HomeWalkDone(BMessage* message);
 // SPDX-SnippetEnd
 	status_t		_WaitGoneFor(const char* signature, uid_t uid);

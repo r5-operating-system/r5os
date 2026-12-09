@@ -48,14 +48,14 @@ const uint32 kMsgAdminSetDriverBlocked = 'r5dv';
 const uint32 kMsgAdminSetDriverSetting = 'r5ds';
 // Users and Accounts in Settings. The accounts, one entry per account in
 // the repeated fields "name", "real" and "home" (strings), "uid" (int32),
-// "admin", "disabled" and "first" (bools, "first" for the administrator
-// whose home is /boot/home), plus "admins" (int32, the enabled
+// "admin" and "disabled" (bools), plus "admins" (int32, the enabled
 // administrators; only with every account). An administrator, or a team
 // with a grant, gets every account; any other sender only its own.
 const uint32 kMsgAdminListAccounts = 'r5ay';
 // Make an account an administrator or a standard account. Fields "name"
-// (string) and "admin" (bool). Needs an administrator. The first
-// administrator and the last enabled administrator stay administrators.
+// (string) and "admin" (bool). Needs an administrator. The last enabled
+// administrator stays an administrator (every administrator is equal, home
+// layout, 9 Dec 2026).
 const uint32 kMsgAdminSetAccountType = 'r5ak';
 // Guest sign-in switch (off by default, stored machine-wide by Login).
 // kMsgAdminGetGuestEnabled replies with bool "enabled".
@@ -88,7 +88,6 @@ bool is_guest_account(const char* name);
 bool is_guest_enabled();
 bool is_admin_user(const struct passwd* pwd);
 bool is_disabled_user(const char* name);
-bool is_first_home_admin(const struct passwd* pwd);
 bool current_user_is_admin();
 bool account_password_matches(const struct passwd* pwd, const char* plain);
 // Accounts step 5: new sign-in hashes are Argon2id PHC strings made by the
@@ -110,15 +109,16 @@ status_t safe_mode_reset_admin_password(const char* login,
 int32 admin_count();
 
 status_t migrate_admin_off_root();
-// Issue #4644: after migrate_admin_off_root(), true while /boot/home still
-// has to be given to the first administrator ("uid", "gid"). The walk runs
-// once: own_first_home() writes a marker when it is done. Not on Login's
-// message loop; "progress" is called on the walking thread with the number
-// of entries done.
+// Home layout (owner, 9 Dec 2026): after migrate_admin_off_root(), true
+// while the files of the administrator whose home is still /boot/home have
+// to move to /boot/home/users/<name> ("name", "uid", "gid"), also when an
+// earlier move was cut off. move_first_home() moves them, safe to repeat
+// after a power loss. Not on Login's message loop; "progress" is called on
+// the moving thread with the number of entries done.
 typedef void (*home_walk_progress)(int64 count, void* cookie);
-bool first_home_walk_needed(uid_t& uid, gid_t& gid);
-status_t own_first_home(uid_t uid, gid_t gid, home_walk_progress progress,
-	void* cookie);
+bool home_layout_move_needed(BString& name, uid_t& uid, gid_t& gid);
+status_t move_first_home(const char* name, uid_t uid, gid_t gid,
+	home_walk_progress progress, void* cookie);
 status_t ensure_shared_folder();
 status_t ensure_guest_account(BString& error);
 status_t wipe_guest_home();
