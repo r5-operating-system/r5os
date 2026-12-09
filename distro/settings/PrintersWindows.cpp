@@ -68,6 +68,8 @@ static const uint32 kMsgDoDriver = 'prDD';
 static const uint32 kMsgPrintTestPage = 'prPT';
 
 static const char* kAirPrint = "AirPrint";
+static const char* kEpsonInkjet = "Epson Inkjet";
+	// the ESC/P-R driver (distro/print/escpr)
 
 // Shown at most without a scrollbar; the list grows to this many rows.
 static const int32 kVisibleRows = 5;
@@ -135,25 +137,55 @@ printer_drivers(BStringList& drivers)
 }
 
 
-/*!	A USB printer's own languages (IEEE 1284 "CMD") -> the driver for them,
-	or empty when R5 cannot choose one.
+/*!	A printer's own languages -> the driver for them, or empty when R5
+	cannot choose one. \a languages is a USB printer's IEEE 1284 "CMD" list
+	("PJL,PCLXL,POSTSCRIPT", "ESCPL2,BDC,ESCPR1") or a network printer's
+	"pdl" list ("application/vnd.epson.escpr,application/postscript").
+	Each language is compared whole: "EPSON" is not PostScript.
 */
 static BString
 driver_for_languages(const BString& languages, const BStringList& drivers)
 {
-	BString upper(languages);
-	upper.ToUpper();
-	struct { const char* language; const char* driver; } map[] = {
-		{ "PCLXL", "PCL6 Compatible" },
-		{ "PCL6", "PCL6 Compatible" },
-		{ "PCL", "PCL5 Compatible" },
-		{ "POSTSCRIPT", "PS Compatible" },
-		{ "PS", "PS Compatible" }
+	BStringList tokens;
+	languages.Split(",", true, tokens);
+	for (int32 i = 0; i < tokens.CountStrings(); i++) {
+		BString token(tokens.StringAt(i));
+		token.Trim().ToUpper();
+		// A MIME type: its last part ("vnd.hp-PCLXL" -> "PCLXL").
+		const char* prefixes[] = { "APPLICATION/", "VND.", "EPSON.", "HP-",
+			"X-" };
+		for (size_t p = 0; p < sizeof(prefixes) / sizeof(prefixes[0]); p++) {
+			if (token.StartsWith(prefixes[p]))
+				token.Remove(0, strlen(prefixes[p]));
+		}
+		tokens.Replace(i, token);
+	}
+
+	struct {
+		const char*	language;
+		bool		prefix;
+		const char*	driver;
+	} map[] = {
+		// ESC/P-R: "ESCPR1" over USB, "vnd.epson.escpr" in a pdl list
+		{ "ESCPR", true, kEpsonInkjet },
+		{ "PCLXL", false, "PCL6 Compatible" },
+		{ "PCL6", false, "PCL6 Compatible" },
+		{ "PCL", false, "PCL5 Compatible" },
+		{ "PCL5", false, "PCL5 Compatible" },
+		{ "PCL5E", false, "PCL5 Compatible" },
+		{ "PCL5C", false, "PCL5 Compatible" },
+		{ "POSTSCRIPT", false, "PS Compatible" },
+		{ "PS", false, "PS Compatible" }
 	};
-	for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++) {
-		if (upper.FindFirst(map[i].language) >= 0
-			&& drivers.HasString(map[i].driver)) {
-			return map[i].driver;
+	for (size_t m = 0; m < sizeof(map) / sizeof(map[0]); m++) {
+		if (!drivers.HasString(map[m].driver))
+			continue;
+		for (int32 i = 0; i < tokens.CountStrings(); i++) {
+			const BString& token = tokens.StringAt(i);
+			if (map[m].prefix ? token.StartsWith(map[m].language)
+					: token == map[m].language) {
+				return map[m].driver;
+			}
 		}
 	}
 	return BString();
@@ -189,8 +221,15 @@ PrinterSearcher::PrinterSearcher(BMessenger window)
 }
 
 
-/*!	Network printers through mDNS (IPP, and IPPS when that is all a printer
-	offers), USB printers from print_server. Answers kMsgFound.
+/*!	Network printers through mDNS, USB printers from print_server. Answers
+	kMsgFound.
+
+	A network printer announces itself once per way in (RFC 6763 section 7;
+	the Bonjour Printing Specification): IPP, IPPS, raw port 9100
+	("_pdl-datastream") and LPD ("_printer"), all under the same name. The
+	first way in this list is taken: IPP prints without a driver of its
+	own (AirPrint); a printer without IPP, such as many Epson inkjets, is
+	reached on port 9100 with the driver for the language its "pdl" names.
 */
 void
 PrinterSearcher::MessageReceived(BMessage* message)
@@ -202,23 +241,57 @@ PrinterSearcher::MessageReceived(BMessage* message)
 
 	BMessage found(kMsgFound);
 	BStringList seen;
-	const char* types[] = { "_ipp._tcp.local", "_ipps._tcp.local" };
+	struct {
+		const char*	type;
+		const char*	transport;
+	} types[] = {
+		{ "_ipp._tcp.local", "IPP" },
+		{ "_ipps._tcp.local", "IPP" },
+		{ "_pdl-datastream._tcp.local", "HP JetDirect" },
+		{ "_printer._tcp.local", "LPR" }
+	};
 	r5_mdns_service services[R5_MDNS_MAX_SERVICES];
 	for (size_t t = 0; t < sizeof(types) / sizeof(types[0]); t++) {
-		int count = r5_mdns_browse(types[t], services, R5_MDNS_MAX_SERVICES,
-			800);
+		int count = r5_mdns_browse(types[t].type, services,
+			R5_MDNS_MAX_SERVICES, 800);
+		bool ipp = strcmp(types[t].transport, "IPP") == 0;
 		for (int i = 0; i < count; i++) {
-			if (services[i].uri[0] == '\0' || seen.HasString(services[i].name))
+			const r5_mdns_service& service = services[i];
+			if (seen.HasString(service.name))
 				continue;
-			seen.Add(services[i].name);
+			if (ipp ? service.uri[0] == '\0'
+					: service.host[0] == '\0' || service.port == 0)
+				continue;
+
+			// The host's .local name, so a new address from the router
+			// does not lose the printer (gethostbyname() asks mDNS).
+			BString host(service.host);
+			if (host.EndsWith("."))
+				host.Truncate(host.Length() - 1);
+
+			BString port;
+			if (ipp)
+				port = service.uri;
+			else if (strcmp(types[t].transport, "HP JetDirect") == 0)
+				port << host << ":" << (int32)service.port;
+			else {
+				// "host/queue" as "lpr://host/queue" by hand; "rp" is the
+				// queue, "auto" when the printer has none of its own.
+				char queue[128];
+				r5_mdns_txt_value(&service, "rp", queue, sizeof(queue));
+				port << host << "/" << (queue[0] != '\0' ? queue : "auto");
+			}
+
+			seen.Add(service.name);
 			BMessage printer;
-			printer.AddString("name", services[i].name);
+			printer.AddString("name", service.name);
 			BString detail(B_TRANSLATE("Network"));
-			if (services[i].host[0] != '\0')
-				detail << " · " << services[i].host;
+			if (host.Length() > 0)
+				detail << " · " << host;
 			printer.AddString("detail", detail);
-			printer.AddString("transport", "IPP");
-			printer.AddString("port", services[i].uri);
+			printer.AddString("transport", types[t].transport);
+			printer.AddString("port", port);
+			printer.AddString("languages", service.pdl);
 			found.AddMessage("printer", &printer);
 		}
 	}
