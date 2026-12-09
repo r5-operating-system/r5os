@@ -448,4 +448,13 @@ bool		r5_admin_proxy_sender(const r5_admin_proxy* proxy,
 void		r5_admin_proxy_stop(r5_admin_proxy* proxy);
 
 
+// Added 9 Dec 2026 (audit R1, R4, R8). True when "path" names code that a
+// uid 0 team may load: inside /boot/system/add-ons, /boot/system/lib or
+// their non-packaged twins, a regular file (not a symbolic link) owned by
+// root that group and others cannot write, and every folder from
+// /boot/system down to it the same. The runtime_loader applies the same
+// check to every load_add_on() of a uid 0 team; a service calls this first
+// to refuse a path early with a clear error. Any caller, any uid.
+bool		r5_add_on_path_is_trusted(const char* path);
+
 #endif	// R5_ADMIN_H
