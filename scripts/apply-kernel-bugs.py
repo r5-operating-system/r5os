@@ -599,6 +599,9 @@ def install_boot_menu() -> None:
         "src/system/boot/platform/efi/devices.cpp",
         "src/system/boot/platform/bios_ia32/menu.cpp",
         "src/system/boot/platform/bios_ia32/keyboard.cpp",
+        # the driver settings from /boot/system/settings/kernel/drivers
+        # (home layout, 9 Dec 2026)
+        "src/system/boot/loader/load_driver_settings.cpp",
     ):
         install_file(root / "distro/kernel" / relative, HAIKU / relative,
             "boot menu")
