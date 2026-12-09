@@ -2345,7 +2345,11 @@ page_daemon(void* /*unused*/)
 // killable: the wait ends when the thread is being killed; then nothing
 // stays reserved and the full count is returned (docs/KERNEL.md, "Out of
 // memory").
+// SPDX-SnippetEnd
 static uint32
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 reserve_pages(uint32 missing, int priority, bool dontWait,
 	bool killable = false)
 // SPDX-SnippetEnd
@@ -2367,16 +2371,16 @@ reserve_pages(uint32 missing, int priority, bool dontWait,
 		if (dontWait)
 			return missing;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (killable && (thread_get_current_thread()->AllPendingSignals()
 				& KILL_SIGNALS) != 0) {
 			if (requested != missing)
 				unreserve_pages(requested - missing);
 			return requested;
 		}
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 
 		// we need to wait for pages to become available
 
@@ -2427,13 +2431,13 @@ reserve_pages(uint32 missing, int priority, bool dontWait,
 
 		sPageReservationWaiters.InsertBefore(otherWaiter, &waiter);
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		thread_prepare_to_block(waiter.thread,
 			killable ? B_KILL_CAN_INTERRUPT : 0, THREAD_BLOCK_TYPE_OTHER,
+		// SPDX-SnippetEnd
 			"waiting for pages");
-// SPDX-SnippetEnd
 
 		if (notifyDaemon)
 			sPageDaemonCondition.WakeUp();
@@ -2441,9 +2445,9 @@ reserve_pages(uint32 missing, int priority, bool dontWait,
 		pageDeficitLocker.Unlock();
 
 		low_resource(B_KERNEL_RESOURCE_PAGES, missing, B_RELATIVE_TIMEOUT, 0);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		status_t blockStatus = thread_block();
 		if (killable && blockStatus != B_OK) {
 			// Killed. Unless the reservation was completed at the same time
@@ -2460,7 +2464,7 @@ reserve_pages(uint32 missing, int priority, bool dontWait,
 				return requested;
 			}
 		}
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 
 		ASSERT(waiter.requested == waiter.reserved);
 		return 0;
