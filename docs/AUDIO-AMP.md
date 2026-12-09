@@ -54,7 +54,7 @@ The HP ENVY x360 15 (Ryzen 5 5625U, HDA subsystem `103c:8a31`) has two CS35L41 a
 
 ## CS35L41, phase 2: speaker protection firmware
 
-Off by default until a boot proves it. A driver settings file `cs35l41` (in `~/config/settings/kernel/drivers` or `/boot/system/settings/kernel/drivers`) with the line
+Off by default until a boot proves it. A driver settings file `cs35l41` (in `/boot/system/settings/kernel/drivers` or `/boot/system/settings/kernel/drivers`) with the line
 
 ```
 cs35l41_firmware true

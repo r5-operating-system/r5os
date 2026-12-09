@@ -55,7 +55,7 @@ Limits:
 
 - The computer started through the legacy BIOS loader.
 - Safe mode is on, or `disable_efi_runtime true` is in the safe mode settings.
-- `efi_runtime false` is in `~/config/settings/kernel/drivers/kernel`.
+- `efi_runtime false` is in `/boot/system/settings/kernel/drivers/kernel`.
 - The firmware has no variable services after boot (`EFI_RT_PROPERTIES_TABLE`).
 - `SetVirtualAddressMap` failed, or a runtime range is not at `VirtualStart == PhysicalStart`.
   - The loader then leaves `R5_EFI_RUNTIME_IDENTITY` unset.
@@ -170,4 +170,4 @@ The design names no vendors that misbehave with a 1:1 map, and no vendor-specifi
 
 Boot entry test: `distro/tests/kernel/efi_boot_test.cpp` (`list`, `esp`, `add`, `next`, `refused`), built by `scripts/build-stability-tests.sh`, run by `scripts/efi-boot-root.sh` and `scripts/efi-boot-guest.sh` through `scripts/qemu-stability-tests.py` with `STAB_OVMF` (q35, OVMF, its own copy of the variables). Two starts: the first lists, checks the refused writes, adds the entry, adds it again, sets `BootNext` and restarts; the second checks `BootCurrent`, that `BootNext` is gone and that every earlier entry is still in `BootOrder`.
 
-Fault test: put `fault_test true` in `~/config/settings/kernel/drivers/efi` (test images only). When the module loads, it makes one call into an unmapped page of the firmware address space (`0x7ff000000000`), as broken firmware would. It then logs `efi: fault test: ... recovered`. That instruction-fetch page fault, under SMEP, would otherwise panic. The module keeps working after this test; a real fault turns it off.
+Fault test: put `fault_test true` in `/boot/system/settings/kernel/drivers/efi` (test images only). When the module loads, it makes one call into an unmapped page of the firmware address space (`0x7ff000000000`), as broken firmware would. It then logs `efi: fault test: ... recovered`. That instruction-fetch page fault, under SMEP, would otherwise panic. The module keeps working after this test; a real fault turns it off.
