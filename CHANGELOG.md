@@ -10,6 +10,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-08 - Drivers: virtio-net reports link-state changes
+
+- Problem: the ethernet device module asks link-capable drivers for a
+  link-state semaphore while registering them. virtio-net did not implement
+  that ioctl, logged an invalid-ioctl diagnostic, and could not wake the
+  link checker early when the device configuration changed.
+- What changed: virtio-net now stores the supplied semaphore and releases
+  it from the virtio configuration-change interrupt handler. Ported from
+  RenkuOS PR #1059.
+- Test: AMD64 `jam -q -j4 virtio_net` passed. No QEMU boot or link-change
+  runtime test in R5; QEMU regression evidence exists only in the original
+  RenkuOS PR.
+- Tested (lead, build w35 with #5081 and #5082 on main, QEMU 10.2.1 q35 UEFI, 9 Dec 2026): after `set_link net0 off` the link flag was gone from `ifconfig`, and after `on` it was back. The boot log no longer has virtio_net's invalid-ioctl line.
 ## 2026-12-08 - Drivers: virtio-net checks receive descriptor lengths
 
 - Problem: the virtio-net driver trusted the receive length reported by the
