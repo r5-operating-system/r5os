@@ -38,6 +38,7 @@
 using namespace BOnlineKit;
 using namespace BOnlineKit::Private;
 using namespace BPrivate::Network;
+using namespace BSecurityKit;
 
 
 static const char* kKeyring = "Online accounts";
@@ -181,7 +182,7 @@ status_t
 BOnlineKit::Private::post_token_request(const char* url, const BString& form,
 	BMessage& reply)
 {
-	BUrl address(url);
+	BUrl address(url, false);
 	if (!address.IsValid())
 		return B_BAD_VALUE;
 
