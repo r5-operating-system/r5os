@@ -37,7 +37,7 @@ Reuse first. This is the table of rule 3 (`AGENTS.md`, `docs/LIBR5.md`), shown t
 | Settings page frame | `ModuleAPI.md`, `BPageHeader`, `BActionCard`, `BChoiceCard`, `BTextField`, `BPasswordControl`, `BNote`, `BAccentButton`, `BSegmentedControl` (libr5ui, `docs/APPEARANCE-KIT.md`) | Only the page |
 | Main window | `BSidebar`, `BSidebarItem` (folding list with a count), `BToolButton`, `BAboutPanel`, `BSettingsWindow` (libr5ui). `BQuery` and live queries for the list. `BColumnListView` (Haiku private shared kit, used by Tracker-like programs) | The two-line message list row, the reading pane header. Haiku's Mail opens one message per window and leaves mailboxes to Tracker |
 | HTML mail | `BServoView` (`<r5/BServoView.h>`, `libr5servo.so`, package `r5servo`, R5Book `servo-view.html`) with `LoadHTML()`. Haiku's Mail shows plain text only | A switch to turn scripts off, and a hook that answers every resource load (`cid:` pictures from the message, internet pictures only after a click). Both go in servo-haiku first (see "HTML mail") |
-| Compose | Haiku Mail's `AddressTextControl` (People lookup), `Enclosures`, `Signature`, the spelling of Writan (`libr5spell.so`, `BSpellChecker`) | Nothing new beyond the window |
+| Compose | Haiku Mail's `AddressTextControl` (People lookup), `Enclosures`, `Signature`. Spelling: `BSpellChecker` (`libr5spell.so`). Formatted text: `BTextView` with a `text_run_array`, as StyledEdit does. The toolbar: `BToolButton` and the `libr5icons` glyphs, in the shape of Writan's (`WritanWindow.cpp:1200-1265`). Attachment pictures: `r5_file_thumbnail_bitmap()`, else `r5_file_icon_bitmap()` (`libr5icons`) | Writan's editor (`PageView`, `TextLayout`) lives in the Writan program, not in a library, so Sendan does not use it. R5 has no HTML writer (`distro/translators`: docx, odt, r5document, rtf, stxt): Sendan writes the HTML part from the text runs itself. Bulleted and numbered lists need a little code on top of `BTextView` |
 | Contacts | People files (`application/x-person`, `META:email` and the other `META:` attributes), queried by Haiku Mail's address field | Nothing |
 | Notifications and Deskbar | The `notifier` filter (`BNotification`), the Deskbar view of `mail_daemon` (`DeskbarView.cpp`), R5's notification server and its style | A click target on the notification (`BNotification::SetOnClickApp` and a file ref exist), the count on Sendan's icon |
 | Translation | `B_TRANSLATE`, catkeys in `distro/catalogs` (`translations-rule`) | Only Sendan's own strings |
@@ -96,6 +96,20 @@ The sign-in is needed by Settings, the `imap` and `smtp` add-ons, and later the 
 - `r5_online_get_access_token(accountID, service, BString* token)`: a quiet C call. It gives a token that is still valid, and refreshes it first when it is not. The `imap` and `smtp` add-ons call it before they log in.
 - The account list is `~/config/settings/r5-online/accounts` (BMessage, no secrets). Tokens and passwords go in the key store.
 
+Built from what exists, nothing of its own beyond the flow (checked 9 Dec 2026):
+
+| Step | Existing call |
+|---|---|
+| Open the provider's page in the browser | `BUrl::OpenWithPreferredApplication()` (`Url.h:77`) |
+| Wait for the answer on `127.0.0.1` | `BSocket` with `Accept()` (`Socket.h`) |
+| Trade the code for tokens, refresh | `BHttpSession`, `BHttpRequest` (netservices2, `headers/private/netservices2`) |
+| Read the JSON answer | `BPrivate::BJson::Parse()` into a `BMessage` (`headers/private/shared/Json.h:20`) |
+| PKCE verifier and `state` | `BRandom` (`libr5security.so`) |
+| PKCE `S256` | SHA-256 from OpenSSL's libcrypto, which `BSecureSocket` already uses. To check: whether R5 has a shared SHA-256 call; libroot's `SHA256.h` is private |
+| Keep tokens | `BKeyStore`, `BPasswordKey` (`KeyStore.h`); in memory `BSecureBuffer` (`libr5security.so`) |
+
+Netservices2 and `BJson` are private Haiku headers. A Haiku program like HaikuDepot links them statically; whether `libr5online.so` may do the same, or the HTTP part goes through libcurl (already in R5), is decided in the implementation round and noted in `docs/LIBR5.md`.
+
 The calls are checked against the Be Book shape: the nearest Haiku classes are `BAlert` for the request, `BLocaleRoster` for the roster, `find_directory()` for the C call.
 
 ## Protocols
@@ -122,7 +136,7 @@ Microsoft and Gmail speak plain IMAP and SMTP. Only the sign-in differs (a token
 
 Proposal: keep Haiku's add-ons and add the missing parts in `distro/mail`. A second mail engine next to `mail_daemon` would break "one engine". The licenses of curl and libetpan above are from memory. They are read from the projects' own license files before any code is taken over (`docs/LICENSING.md`). That curl has no `IDLE` is not checked either.
 
-Open point: `BSecureSocket` (`headers/os/net/SecureSocket.h`) has no public call to start TLS on a connection that is already open (`_SetupConnect` at line 46 is private). STARTTLS likely needs one, as an additive call.
+STARTTLS needs no new call. `BSecureSocket::_SetupConnect()` is protected (`SecureSocket.h:46`), and Haiku's `BProxySecureSocket` already does the same thing: a plain `BSocket::Connect()`, a few lines in the clear, then `_SetupConnect()` (`ProxySecureSocket.cpp:50`, `:73`). The `smtp` and `imap` add-ons get a small subclass in that shape.
 
 ### Providers
 
@@ -216,12 +230,12 @@ The owner, 9 Dec 2026: Sendan should in the end do what Mail for Windows does. W
 | Dark mode, print | R5 dark palette; Haiku Mail prints | First version |
 | Offline reading | Every message is a file on BFS | First version, comes free |
 | Contacts while typing | People files | First version |
-| Conversation view (threads) | `MAIL:thread` exists (`E-mail.h:34`) | First version (owner, 9 Dec 2026) |
-| Flag | No attribute; `MAIL:flags` (`E-mail.h:28`) holds pending, sent, save only. IMAP has `\Flagged` | First version: a new attribute, kept in step with the server's `\Flagged` |
+| Conversation view (threads) | `MAIL:thread` (`E-mail.h:34`), written by libmail (`MailMessage.cpp:822`, `HaikuMailFormatFilter.cpp:160`) and searched by Haiku Mail (`MailWindow.cpp:1853`) | First version (owner, 9 Dec 2026) |
+| Flag | Exists: `MAIL:status` "Starred" is kept in step with the server's `\Flagged` (`IMAPFolder.cpp:639-670`). Limit: one status value, so a flagged message that was answered reads as "Answered" (`:644-647`) | First version, no new attribute. The engine round keeps the flag after a reply |
 | Pin to the top | No attribute | Later |
 | Snooze | No attribute, nothing that brings a message back | Later |
 | Schedule send | `B_MAIL_PENDING` (`E-mail.h:50`) has no send time | First version: a time attribute, `mail_daemon` sends at that time (only while the computer is on) |
-| Undo send | Nothing | First version: Sendan waits a few seconds before it hands the message to `mail_daemon` |
+| Undo send | `BEmailMessage::Send(false)` queues the message as pending (`MailMessage.h:119`, `E-mail.h:50`); `BMailDaemon::SendQueuedMail()` sends the queue | First version: Sendan queues, waits a few seconds, then asks `mail_daemon` to send. Undo removes the queued file. No engine change |
 | Rules, Sweep | `match_header` filter, no editor | Later, own GitHub issue |
 | Focused Inbox | Sorting by Microsoft for its own accounts | Not proposed |
 | Automatic replies (out of office) | IMAP has none; Sieve `vacation` (RFC 5230) or Microsoft's own API | Not proposed |
