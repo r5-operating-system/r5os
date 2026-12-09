@@ -36,7 +36,11 @@ static const uint8 kAuthMITM = 0x04;
 static const uint8 kAuthSC = 0x08;
 // We ask for the device's LTK (legacy) and identity; we give none.
 static const uint8 kResponderKeys = kKeyEnc | kKeyId;
-static const uint8 kMinimumKeySize = 7;
+// Only full 16-byte keys: a device (or someone in radio range) that
+// offers 7 left a key that can be searched through (KNOB, CVE-2019-9506;
+// N8 of the network audit, Dec 2026). Every LE HID device we know offers
+// 16; one that does not fails with Encryption Key Size.
+static const uint8 kMinimumKeySize = 16;
 
 // keysReceived: halves of a key pair seen so far.
 static const uint8 kGotEncryptionInformation = 0x10;
@@ -61,6 +65,8 @@ LEManager::_SMPCleanup(Link* link)
 	OPENSSL_cleanse(link->macKey, sizeof(link->macKey));
 	OPENSSL_cleanse(link->bond.ltk, sizeof(link->bond.ltk));
 	OPENSSL_cleanse(link->bond.irk, sizeof(link->bond.irk));
+	OPENSSL_cleanse(link->earlyKeys, sizeof(link->earlyKeys));
+	link->earlyKeyCount = 0;
 	link->passkey = 0;
 	if (link->passkeyWindow.IsValid())
 		link->passkeyWindow.SendMessage(B_QUIT_REQUESTED);
@@ -201,11 +207,23 @@ LEManager::_SMPReceived(Link* link, const uint8* pdu, size_t size)
 		case kSMPIdentityInformation:
 		case kSMPIdentityAddress:
 		case kSMPSigningInformation:
-			// Keys come over the encrypted link, but their PDUs can be
-			// read before the Encryption Change event (another thread).
-			if (link->smpState == Link::kSMPWaitKeys
-				|| link->smpState == Link::kSMPWaitEncryption)
+			// Keys come over the encrypted link (Vol 3, Part H, 3.6.1),
+			// but their PDUs can be read before the Encryption Change
+			// event (another thread). Those wait until the controller
+			// reports encryption on; they were used at once before, so a
+			// key sent in the clear before encryption counted (N8).
+			if (link->smpState == Link::kSMPWaitKeys)
 				_SMPKeyDistribution(link, pdu, size);
+			else if (link->smpState == Link::kSMPWaitEncryption) {
+				if (link->earlyKeyCount >= Link::kMaxEarlyKeys
+					|| size > sizeof(link->earlyKeys[0])) {
+					_SMPFail(link, kSMPUnspecified);
+					break;
+				}
+				memcpy(link->earlyKeys[link->earlyKeyCount], pdu, size);
+				link->earlyKeyLength[link->earlyKeyCount] = (uint8)size;
+				link->earlyKeyCount++;
+			}
 			break;
 
 		case kSMPKeypress:
@@ -521,10 +539,22 @@ LEManager::_SMPEncrypted(Link* link)
 {
 	if (link->smpState != Link::kSMPWaitEncryption)
 		return;
-	if ((link->keysReceived & link->keysExpected) != link->keysExpected) {
-		link->smpState = Link::kSMPWaitKeys;
-		return;
+
+	// The controller says the link is encrypted: now the key PDUs that
+	// were read before this event count, in the order they came.
+	link->smpState = Link::kSMPWaitKeys;
+	const uint8 early = link->earlyKeyCount;
+	for (uint8 i = 0; i < early && link->smpState == Link::kSMPWaitKeys;
+			i++) {
+		_SMPKeyDistribution(link, link->earlyKeys[i],
+			link->earlyKeyLength[i]);
 	}
+	if (link->smpState != Link::kSMPWaitKeys)
+		return;
+	OPENSSL_cleanse(link->earlyKeys, sizeof(link->earlyKeys));
+	link->earlyKeyCount = 0;
+	if ((link->keysReceived & link->keysExpected) != link->keysExpected)
+		return;
 	_SMPFinish(link);
 }
 

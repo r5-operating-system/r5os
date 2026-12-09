@@ -2435,8 +2435,15 @@ chmod_settings_tree_fd(int dirFd, mode_t dirMode, mode_t fileMode,
 			if (S_ISDIR(st.st_mode)) {
 				chmod_settings_tree_fd(fd, dirMode, fileMode, uid, gid,
 					depth + 1);
-			} else if (S_ISREG(st.st_mode))
-				r5_admin_set_owner(fd, uid, gid, fileMode);
+			} else if (S_ISREG(st.st_mode)) {
+				// A file its writer made owner-only stays that way: the
+				// IPv6 privacy key is a secret (net_server, 0600), and 0644
+				// here let every account read it (network audit, Dec 2026).
+				mode_t mode = fileMode;
+				if ((st.st_mode & 0077) == 0)
+					mode = st.st_mode & 0700;
+				r5_admin_set_owner(fd, uid, gid, mode);
+			}
 		}
 		close(fd);
 	}
