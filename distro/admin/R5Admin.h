@@ -458,14 +458,16 @@ void		r5_admin_proxy_stop(r5_admin_proxy* proxy);
 bool		r5_add_on_path_is_trusted(const char* path);
 
 // Added 9 Dec 2026 (review A), at the end. For a window of a uid 0 program
-// that takes no typing (an alert, Team Monitor): true when the B_KEY_DOWN
-// or B_UNMAPPED_KEY_DOWN "message" is a key that is physically held down
-// now (its "key", in the key states input_server keeps from the devices,
-// never from injected events), and for B_KEY_DOWN its int8 "byte", when
-// there, is the first of its non-empty "bytes". Another program can send
-// any key message to the window's port; BAlert and Team Monitor act on
-// plain keys and on "byte". A quick tap that is let go before the window
-// reads it is refused too.
-bool		r5_admin_key_is_down(const BMessage* message);
+// (an alert, Team Monitor, r5_admin_new_input_filter()): true when the
+// B_KEY_DOWN, B_UNMAPPED_KEY_DOWN or B_MOUSE_DOWN "message" is an event
+// input_server sent from a device in the last 3 seconds, with the same
+// "key", "modifiers", "raw_char", "byte", "bytes", "buttons" and "when" (the
+// first value of each). input_server gives every such event a new random id
+// and answers on its admin port; another program, which can write any message
+// to the window's port, knows only the ids of the events it was sent itself.
+// A key let go before the window reads it still counts. An event an input
+// agent gave back has no id. False when input_server cannot be asked (fails
+// closed). Any caller, any uid.
+bool		r5_admin_event_is_real(const BMessage* message);
 
 #endif	// R5_ADMIN_H

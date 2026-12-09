@@ -230,7 +230,11 @@ InputServer::InputServer()
 	fInputMethodLineShown(false),
 	fGuardKnown(0),
 	fStampReady(false),
-	fInjectedButtons(false)
+	fInjectedButtons(false),
+	fRealEventLock("input server real events"),
+	fNextRealEvent(0),
+	fRandomFD(-1),
+	fRandomUsed(sizeof(fRandomPool))
 // SPDX-SnippetEnd
 {
 // SPDX-SnippetBegin
@@ -249,6 +253,11 @@ InputServer::InputServer()
 			syslog(LOG_ERR, "input_server: no random secret, requests are "
 				"refused\n");
 	}
+	// The ids of real events (_MarkRealEvent()). Without them a uid 0
+	// window takes no key and no click (fails closed).
+	for (int32 i = 0; i < kMaxRealEvents; i++)
+		fRealEvents[i].sent = 0;
+	fRandomFD = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
 // SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -1672,6 +1681,15 @@ InputServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 		reply->AddInt32("status", self->_InjectEvents(request, sender));
 		return;
 	}
+	if (request->what == IS_R5_CHECK_INPUT_EVENT) {
+		// Any sender: the answer only says whether an event the sender
+		// already holds is real, and the ids cannot be guessed.
+		BMessage event;
+		bool real = request->FindMessage("event", &event) == B_OK
+			&& self->_IsRealEvent(&event);
+		reply->AddInt32("status", real ? B_OK : B_NAME_NOT_FOUND);
+		return;
+	}
 	if (_IsClientRequest(request->what)) {
 		// libbe (_control_input_server_()) and app_server: the request
 		// goes to the looper with the sender the kernel named, and runs
@@ -2176,6 +2194,96 @@ InputServer::_RemoveStamp(BMessage* message)
 	message->RemoveName(kStampGidField);
 	message->RemoveName(kStampTeamField);
 	message->RemoveName(kStampSecretField);
+}
+
+
+/*!	Fills \a buffer from /dev/urandom, read in blocks. Called with
+	fRealEventLock held.
+*/
+bool
+InputServer::_RandomBytes(uint8* buffer, size_t size)
+{
+	if (fRandomFD < 0 || size > sizeof(fRandomPool))
+		return false;
+	if (sizeof(fRandomPool) - fRandomUsed < size) {
+		size_t done = 0;
+		while (done < sizeof(fRandomPool)) {
+			ssize_t bytes = read(fRandomFD, fRandomPool + done,
+				sizeof(fRandomPool) - done);
+			if (bytes <= 0)
+				return false;
+			done += bytes;
+		}
+		fRandomUsed = 0;
+	}
+	memcpy(buffer, fRandomPool + fRandomUsed, size);
+	// A used id is not kept in the pool.
+	memset(fRandomPool + fRandomUsed, 0, size);
+	fRandomUsed += size;
+	return true;
+}
+
+
+/*!	Gives a key or click event that a device made a new random id and keeps
+	its fields (review A follow-up). A window of a uid 0 program takes a key
+	or a click only when input_server says it is one of these
+	(r5_admin_event_is_real()): another program can write any message to
+	that window's port, but cannot know the id of an event it was not sent.
+	Without randomness the event gets no id, and such windows refuse it.
+*/
+void
+InputServer::_MarkRealEvent(BMessage* event)
+{
+	if (!event->HasInt64("when"))
+		event->AddInt64("when", system_time());
+
+	BAutolock _(fRealEventLock);
+	uint8 id[kRealEventIdSize];
+	if (!_RandomBytes(id, sizeof(id)))
+		return;
+	if (event->AddData(kRealEventField, B_RAW_TYPE, id, sizeof(id)) != B_OK)
+		return;
+
+	RealEvent& slot = fRealEvents[fNextRealEvent];
+	fNextRealEvent = (fNextRealEvent + 1) % kMaxRealEvents;
+	r5_real_event_copy_fields(*event, slot.fields);
+	slot.sent = system_time();
+}
+
+
+/*!	True when \a event (fields copied with r5_real_event_copy_fields()) is
+	one of the last real events, sent at most kRealEventMaxAge ago, with all
+	its fields the same. A key that was let go before the window read it
+	still counts.
+*/
+bool
+InputServer::_IsRealEvent(const BMessage* event)
+{
+	const void* id = NULL;
+	ssize_t size = 0;
+	if (event->FindData(kRealEventField, B_RAW_TYPE, 0, &id, &size) != B_OK
+		|| id == NULL || size != kRealEventIdSize) {
+		return false;
+	}
+	BMessage fields;
+	r5_real_event_copy_fields(*event, fields);
+
+	BAutolock _(fRealEventLock);
+	bigtime_t now = system_time();
+	for (int32 i = 0; i < kMaxRealEvents; i++) {
+		const RealEvent& slot = fRealEvents[i];
+		if (slot.sent == 0 || now - slot.sent > kRealEventMaxAge)
+			continue;
+		const void* slotId = NULL;
+		ssize_t slotSize = 0;
+		if (slot.fields.FindData(kRealEventField, B_RAW_TYPE, 0, &slotId,
+				&slotSize) != B_OK || slotSize != kRealEventIdSize
+			|| memcmp(slotId, id, kRealEventIdSize) != 0) {
+			continue;
+		}
+		return r5_real_event_fields_equal(slot.fields, fields);
+	}
+	return false;
 }
 
 
@@ -3281,6 +3389,9 @@ InputServer::_DispatchEvent(BMessage* event)
 	// sets them; the mark is input_server's own and is not sent on.
 	bool injected = event->HasBool(kShortcutInjectedField);
 	event->RemoveName(kShortcutInjectedField);
+	// Only input_server gives an event its real-event id, and only to one
+	// a device made: an agent may have copied one into what it gave back.
+	event->RemoveName(kRealEventField);
 
 	switch (event->what) {
 		case B_MOUSE_MOVED:
@@ -3340,6 +3451,12 @@ InputServer::_DispatchEvent(BMessage* event)
 
 		default:
 			break;
+	}
+
+	if (!injected && (event->what == B_KEY_DOWN
+			|| event->what == B_UNMAPPED_KEY_DOWN
+			|| event->what == B_MOUSE_DOWN)) {
+		_MarkRealEvent(event);
 	}
 
 	port_id appServerPort;

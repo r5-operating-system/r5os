@@ -59,6 +59,11 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+// When the window was last shown (Enable()). A key from before then went to
+// another window, maybe one of another program, which knows its id.
+static bigtime_t sShownTime = 0;
+
+
 // Accounts and privilege audit P1 (9 Dec 2026). Login removes the shown
 // person's name from its session file on Sign in, behind the lock and while
 // it switches people, so no shown person means no team monitor.
@@ -169,10 +174,15 @@ FilterKeyDown(BMessage* message, BHandler** target,
 		// SPDX-License-Identifier: MIT
 		// Review A: the window is input_server's (uid 0) and its port is
 		// open to every team. It takes no typing, so every key must be a
-		// key held down now: a sent 'k' with a team picked by sent arrow
-		// keys killed a system team.
-		if (!r5_admin_key_is_down(message))
+		// key input_server sent from the keyboard, with these characters,
+		// since the window was shown: a sent 'k' with a team picked by sent
+		// arrow keys killed a system team. Asking only whether some key with
+		// that "key" was down let a program send arrows and 'k' as the
+		// Control key while the administrator held it (review A follow-up).
+		if (!r5_admin_event_is_real(message)
+			|| message->GetInt64("when", 0) < sShownTime) {
 			return B_SKIP_MESSAGE;
+		}
 		// SPDX-SnippetEnd
 		if (gTeamMonitorWindow->HandleKeyDown(message))
 			return B_SKIP_MESSAGE;
@@ -523,6 +533,8 @@ TeamMonitorWindow::Enable()
 			// secure screen, as for the administrator prompt; owner's
 			// choice, 9 Dec 2026) and goes back when the window closes.
 			_LaunchInSession("open");
+			// Keys count from here (FilterKeyDown()).
+			sShownTime = system_time();
 			// SPDX-SnippetEnd
 			BMessage message(kMsgUpdate);
 			fUpdateRunner = new BMessageRunner(this, &message, 1000000LL);

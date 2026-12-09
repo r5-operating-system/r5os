@@ -100,9 +100,91 @@
 // lock, and the menu key.
 #define kShortcutModifierStates			4096
 #define kShortcutModifierTableSize		(kShortcutModifierStates / 8)
+// Review A follow-up (9 Dec 2026): input_server puts kRealEventIdSize random
+// bytes in this field of every B_KEY_DOWN, B_UNMAPPED_KEY_DOWN and
+// B_MOUSE_DOWN that a device made (never in one an input agent gave back),
+// and keeps the last kMaxRealEvents of them with their fields
+// (r5_real_event_copy_fields()). A window of a uid 0 program asks on the
+// admin port whether a message is one of them (IS_R5_CHECK_INPUT_EVENT,
+// r5_admin_event_is_real()): "event" BMessage, those fields and the id. The
+// answer's "status" is B_OK only for an event of the last kRealEventMaxAge
+// microseconds whose fields are all the same. The id is new for every event,
+// so a program learns only the ids of the events it was sent itself.
+#define kRealEventField					"be:r5_event"
+#define kRealEventIdSize				16
+#define kMaxRealEvents					64
+#define kRealEventMaxAge				3000000LL
+#define IS_R5_CHECK_INPUT_EVENT			'Irce'
 
 #ifdef __cplusplus
 #include <InterfaceDefs.h>
+#include <Message.h>
+#include <string.h>
+
+
+/*!	The fields of an event that a window acts on, and that must be the same
+	as in the event input_server sent: for a key the key, the modifiers, the
+	characters and the time; for a click the buttons and the time. Only the
+	first value of each field counts (FindData() index 0), as for the window.
+	The id (kRealEventField) is copied too. \a to gets the "what" of \a from.
+*/
+static inline void
+r5_real_event_copy_fields(const BMessage& from, BMessage& to)
+{
+	static const struct {
+		const char*	name;
+		type_code	type;
+		bool		key;
+		bool		mouse;
+	} kFields[] = {
+		{ kRealEventField, B_RAW_TYPE, true, true },
+		{ "when", B_INT64_TYPE, true, true },
+		{ "key", B_INT32_TYPE, true, false },
+		{ "modifiers", B_INT32_TYPE, true, false },
+		{ "raw_char", B_INT32_TYPE, true, false },
+		{ "byte", B_INT8_TYPE, true, false },
+		{ "bytes", B_STRING_TYPE, true, false },
+		{ "buttons", B_INT32_TYPE, false, true }
+	};
+	to.MakeEmpty();
+	to.what = from.what;
+	bool mouse = from.what == B_MOUSE_DOWN;
+	for (size_t i = 0; i < sizeof(kFields) / sizeof(kFields[0]); i++) {
+		if (mouse ? !kFields[i].mouse : !kFields[i].key)
+			continue;
+		const void* data = NULL;
+		ssize_t size = 0;
+		if (from.FindData(kFields[i].name, kFields[i].type, 0, &data, &size)
+				== B_OK && data != NULL && size >= 0) {
+			to.AddData(kFields[i].name, kFields[i].type, data, size);
+		}
+	}
+}
+
+
+//!	True when the copies \a a and \a b (r5_real_event_copy_fields()) match.
+static inline bool
+r5_real_event_fields_equal(const BMessage& a, const BMessage& b)
+{
+	if (a.what != b.what || a.CountNames(B_ANY_TYPE)
+			!= b.CountNames(B_ANY_TYPE)) {
+		return false;
+	}
+	char* name;
+	type_code type;
+	for (int32 i = 0; a.GetInfo(B_ANY_TYPE, i, &name, &type) == B_OK; i++) {
+		const void* dataA = NULL;
+		const void* dataB = NULL;
+		ssize_t sizeA = 0;
+		ssize_t sizeB = 0;
+		if (a.FindData(name, type, 0, &dataA, &sizeA) != B_OK
+			|| b.FindData(name, type, 0, &dataB, &sizeB) != B_OK
+			|| sizeA != sizeB || memcmp(dataA, dataB, sizeA) != 0) {
+			return false;
+		}
+	}
+	return true;
+}
 
 /*!	The modifier state of  modifiers as an index into a shortcut's table.
 	The generic bits (B_SHIFT_KEY, ...) follow from the left and right keys;
