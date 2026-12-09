@@ -46,11 +46,16 @@ platform_add_menus(Menu* menu)
 		// R5: the main menu lists only the operating systems (B4 of
 		// docs/design/INSTALLER.md, section 14); the screen resolution moved
 		// to the safe mode options, as on EFI.
+		// SPDX-SnippetEnd
 		case MAIN_MENU:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			menu->AddShortcut('w', warm_reboot);
 			break;
 
 		case SAFE_MODE_MENU:
+			// SPDX-SnippetEnd
 			item = new(std::nothrow) MenuItem("Select screen resolution",
 				video_mode_menu());
 			if (item != NULL) {
@@ -58,7 +63,6 @@ platform_add_menus(Menu* menu)
 				item->SetTarget(video_mode_hook);
 				item->SetShortcut('v');
 			}
-		// SPDX-SnippetEnd
 
 			item = new(std::nothrow) MenuItem("Use fail-safe graphics driver");
 			if (item != NULL) {
