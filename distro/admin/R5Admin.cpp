@@ -151,11 +151,23 @@ read_requests(void* data)
 		char* buffer = NULL;
 		if (info.size > 0 && (ssize_t)info.size <= kMaxRequest)
 			buffer = (char*)malloc(info.size);
-		// Read even what is refused, or it would stay first in the port.
-		char dummy;
-		ssize_t read = read_port_etc(port->port, &code,
-			buffer != NULL ? buffer : &dummy,
-			buffer != NULL ? info.size : sizeof(dummy), B_RELATIVE_TIMEOUT, 0);
+		ssize_t read;
+		if (buffer != NULL) {
+			// Accounts audit P2: the sender comes from the message that is
+			// read, in the same step (docs/KERNEL.md, "Ports"). A larger
+			// message first now (B_BUFFER_OVERFLOW): look again.
+			read = _kern_r5_read_port_with_info_etc(port->port, &code, buffer,
+				info.size, &info, sizeof(info), B_RELATIVE_TIMEOUT, 0);
+			if (read == B_BUFFER_OVERFLOW) {
+				free(buffer);
+				continue;
+			}
+		} else {
+			// Read even what is refused, or it would stay first in the port.
+			char dummy;
+			read = read_port_etc(port->port, &code, &dummy, sizeof(dummy),
+				B_RELATIVE_TIMEOUT, 0);
+		}
 		if (read == B_BAD_PORT_ID)
 			break;
 		if (buffer == NULL || read != (ssize_t)info.size
@@ -1227,9 +1239,13 @@ r5_admin_check_login_name(const char* name)
 	}
 	// The union of the lists the installer, sudo_server, Settings and Sign in
 	// had before (lead review, 7 Dec 2026): "admin" is the group of the
-	// administrators and "user" the administrator of the image.
+	// administrators and "user" the administrator of the image. Since 9 Dec
+	// 2026 also the image's other groups (installer security audit L5): an
+	// account named "wheel", "users" or "party" would share its name with a
+	// group, and "wheel" counts as an administrators' group in app_server.
 	static const char* const kReserved[] = { "root", "sshd", "ftp",
-		"nobody", "guest", "shared", "admin", "user" };
+		"nobody", "guest", "shared", "admin", "user", "users", "wheel",
+		"party" };
 	for (size_t i = 0; i < sizeof(kReserved) / sizeof(kReserved[0]); i++) {
 		if (strcmp(name, kReserved[i]) == 0)
 			return B_NAME_IN_USE;

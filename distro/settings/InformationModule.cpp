@@ -702,7 +702,7 @@ InfoTile::Draw(BRect update)
 	BRect bounds = Bounds();
 	float radius = be_plain_font->Size() * 0.25f;
 	SetHighColor(tile_fill());
-	FillRoundRect(bounds, radius, radius);
+	r5_fill_round_rect(this, bounds, radius, radius);
 	SetHighColor(tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
 		B_DARKEN_2_TINT));
 	StrokeRoundRect(bounds, radius, radius);
@@ -759,7 +759,7 @@ InfoTile::Draw(BRect update)
 			span = 1.0f;
 		BRect bar(left, y, right, y + u * 6.0f);
 		SetHighColor(track_color());
-		FillRoundRect(bar, u * 3.0f, u * 3.0f);
+		r5_fill_round_rect(this, bar, u * 3.0f, u * 3.0f);
 		if (span > 0.0f) {
 			BRect fill = bar;
 			fill.right = fill.left + bar.Width() * span;
@@ -768,7 +768,7 @@ InfoTile::Draw(BRect update)
 			if (fill.right > bar.right)
 				fill.right = bar.right;
 			SetHighColor(ui_color(B_STATUS_BAR_COLOR));
-			FillRoundRect(fill, u * 3.0f, u * 3.0f);
+			r5_fill_round_rect(this, fill, u * 3.0f, u * 3.0f);
 		}
 		y += u * 6.0f;
 	}

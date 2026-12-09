@@ -7,6 +7,8 @@ UsePrivateHeaders shared ;
 # SPDX-License-Identifier: MIT
 # SHA256 (libroot) for the program checksum (accounts audit P14)
 UsePrivateHeaders libroot ;
+# _kern_r5_read_port_with_info_etc() (accounts audit P2)
+UsePrivateSystemHeaders ;
 # SPDX-SnippetEnd
 
 # SPDX-SnippetBegin

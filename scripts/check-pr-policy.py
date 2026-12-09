@@ -23,6 +23,15 @@ Checks:
 	                allows it.
 	line-endings    no file is mostly a CRLF/LF rewrite, and
 	                git diff --check finds no whitespace errors.
+	pebble-one-source
+	                the R5 pebble has one source (owner, 9 Dec 2026):
+	                distro/artwork/r5-symbol.hvif, which programs take from
+	                R5Pebble.h. No other file in distro/ holds the pebble:
+	                not its HVIF bytes (binary, 0x.. array or rdef hex) and
+	                not its drawing coordinates. R5Pebble.h, the About R5
+	                program icon and the Settings program icon must hold
+	                those bytes exactly. Every file of distro/ is read, not
+	                only the changed ones.
 
 The label third-party-import turns spdx-new-file and spdx-snippet into
 warnings, for a pull request that brings in or updates someone else's code
@@ -526,6 +535,181 @@ def reuse_covers(globs: list[str], path: str) -> bool:
 	return False
 
 
+# The R5 pebble (docs/ICONS.md, "The pebble"). One source: the artwork's
+# HVIF. The files that may hold its bytes, each checked for an exact copy.
+PEBBLE_SOURCE = "distro/artwork/r5-symbol.hvif"
+PEBBLE_HEADER = "distro/desktop/headers/private/interface/R5Pebble.h"
+PEBBLE_ABOUT_RDEF = "distro/rest/src/apps/aboutsystem/AboutSystem.rdef"
+PEBBLE_SETTINGS_RDEF = "distro/settings/Settings.rdef"
+# The artwork itself: the master SVG, the HVIF, the brand kit, the splash.
+PEBBLE_ARTWORK_DIR = "distro/artwork/"
+PEBBLE_EXTENSIONS = {
+	".hvif", ".icon", ".rdef", ".inc", ".h", ".hh", ".hpp", ".c", ".cc",
+	".cpp", ".cxx", ".m", ".mm", ".py", ".svg", ".js", ".html",
+}
+# The drop of r5-full (r5-symbol.svg: M54,24 C42,24 37,32 43,42) in any
+# notation: an SVG path, BShape points, a list of numbers. Up to two other
+# numbers may stand between two of these (an array index, a count).
+PEBBLE_DRAWN = (54, 24, 42, 24, 37, 32, 43, 42)
+NUMBER_RE = re.compile(r"(?<![\w.])\d+(?:\.\d+)?")
+
+
+def drawn_pebble_line(text: str) -> int:
+	"""The line where the pebble's drop is written out, or 0."""
+	numbers = [(float(m.group()), m.start()) for m in NUMBER_RE.finditer(text)]
+	for first, (value, offset) in enumerate(numbers):
+		if value != PEBBLE_DRAWN[0]:
+			continue
+		at = first
+		found = True
+		for wanted in PEBBLE_DRAWN[1:]:
+			for step in range(1, 4):
+				if at + step < len(numbers) and numbers[at + step][0] == wanted:
+					at += step
+					break
+			else:
+				found = False
+				break
+		if found:
+			return text.count("\n", 0, offset) + 1
+	return 0
+HEX_ARRAY_RE = re.compile(r"0x([0-9a-fA-F]{2})")
+RDEF_HEX_RE = re.compile(r'\$"([0-9a-fA-F]*)"')
+
+
+def hvif_path_section(data: bytes) -> bytes:
+	"""The path section of an HVIF whose styles are solid colours or
+	gradients: the bytes from the path count up to the shape count."""
+	at = 4
+	styles = data[at]
+	at += 1
+	for _ in range(styles):
+		kind = data[at]
+		at += 1
+		if kind == 1:
+			at += 4
+		elif kind == 3:
+			at += 3
+		elif kind == 4:
+			at += 2
+		elif kind == 5:
+			at += 1
+		elif kind == 2:
+			flags = data[at + 1]
+			stops = data[at + 2]
+			at += 3
+			if flags & 2:
+				at += 6 * 3
+			for _ in range(stops):
+				at += 1
+				if flags & 16:
+					at += 1 if flags & 4 else 2
+				else:
+					at += 3 if flags & 4 else 4
+		else:
+			raise ValueError(f"style type {kind}")
+	start = at
+	paths = data[at]
+	at += 1
+	for _ in range(paths):
+		flags = data[at]
+		points = data[at + 1]
+		at += 2
+
+		def coord(position):
+			return position + (2 if data[position] & 128 else 1)
+
+		if flags & 4:
+			commands = []
+			for index in range((points + 3) // 4):
+				byte = data[at + index]
+				commands += [(byte >> (2 * k)) & 3 for k in range(4)]
+			at += (points + 3) // 4
+			for command in commands[:points]:
+				count = {0: 1, 1: 1, 2: 2, 3: 6}[command]
+				for _ in range(count):
+					at = coord(at)
+		else:
+			count = 2 if flags & 8 else 6
+			for _ in range(points * count):
+				at = coord(at)
+	return data[start:at]
+
+
+def pebble_hex_forms(data: bytes, path: str) -> list[str]:
+	"""Every way a file can hold HVIF bytes, as lower-case hex strings."""
+	forms = [data.hex()]
+	text = data.decode("utf-8", "replace")
+	if extension(path) != ".hvif":
+		forms.append("".join(HEX_ARRAY_RE.findall(text)).lower())
+		forms.append("".join(RDEF_HEX_RE.findall(text)).lower())
+	return forms
+
+
+def check_pebble(report: Report, blobs: Blobs, head: str) -> None:
+	name = "pebble-one-source"
+	source = blobs.get(head, PEBBLE_SOURCE)
+	if source is None:
+		report.add("FAIL", name, PEBBLE_SOURCE, 0, "the pebble source is missing")
+		return
+	paths_hex = hvif_path_section(source)[1:].hex()
+	# Two fingerprints: the first 24 bytes of the circle, the first 24 of
+	# the drop. A copy of the pebble holds at least one of them.
+	marks = [paths_hex[:48], paths_hex[len(paths_hex) // 2:][:48]]
+	source_hex = source.hex()
+	exact = {
+		PEBBLE_HEADER: "R5Pebble.h is written by scripts/generate-r5-artwork.py "
+			"--install",
+		PEBBLE_ABOUT_RDEF: "its vector_icon is written by "
+			"scripts/generate-r5-artwork.py --install",
+	}
+	files = []
+	object_ids = []
+	for line in decode(git("ls-tree", "-r", head, "--", "distro")).splitlines():
+		meta, _, path = line.partition("	")
+		if path.startswith(PEBBLE_ARTWORK_DIR) or path.startswith(THIRD_PARTY_DIRS):
+			continue
+		if extension(path) not in PEBBLE_EXTENSIONS:
+			continue
+		files.append(path)
+		object_ids.append(meta.split()[2])
+	# In a partial clone (CI), fetch all of them in one request; read one by
+	# one, each file would be a fetch of its own.
+	prefetch(object_ids)
+	for path in files:
+		data = blobs.get(head, path)
+		if data is None:
+			continue
+		report.count(name)
+		forms = pebble_hex_forms(data, path)
+		if path in exact:
+			if not any(source_hex == form or (path == PEBBLE_ABOUT_RDEF
+					and source_hex in form) for form in forms):
+				report.add("FAIL", name, path, 0, "does not hold the pebble of "
+					f"{PEBBLE_SOURCE} byte for byte; {exact[path]}")
+			continue
+		if path == PEBBLE_SETTINGS_RDEF:
+			# The Settings program icon: the pebble's paths and the wrench.
+			if not any(paths_hex in form for form in forms):
+				report.add("FAIL", name, path, 0, "the Settings icon does not "
+					f"hold the pebble of {PEBBLE_SOURCE} byte for byte; it is "
+					"written by scripts/join-settings-icon.py")
+			continue
+		if any(mark in form for form in forms for mark in marks):
+			report.add("FAIL", name, path, 0, "holds a copy of the pebble; "
+				"include <R5Pebble.h> and draw it with r5_pebble_bitmap()")
+			continue
+		if extension(path) != ".hvif":
+			line = drawn_pebble_line(data.decode("utf-8", "replace"))
+			if line:
+				report.add("FAIL", name, path, line, "draws the pebble from its "
+					"own coordinates; draw it with r5_pebble_bitmap() "
+					"(R5Pebble.h)")
+	for path in exact:
+		if path not in files:
+			report.add("FAIL", name, path, 0, f"is missing; {exact[path]}")
+
+
 def check(base: str, head: str, labels: set[str]) -> Report:
 	report = Report()
 	merge_base = decode(git("merge-base", base, head)).strip()
@@ -637,6 +821,7 @@ def check(base: str, head: str, labels: set[str]) -> Report:
 		for number, message in found:
 			report.add(license_level, "line-endings", path, number, message)
 
+	check_pebble(report, blobs, head)
 	blobs.close()
 	return report
 
@@ -687,7 +872,8 @@ def main() -> int:
 				f"title={finding.check}::{escape_annotation(finding.message)}")
 
 	failed = False
-	for name in ("spdx-new-file", "spdx-snippet", "haiku-tree", "line-endings"):
+	for name in ("spdx-new-file", "spdx-snippet", "haiku-tree", "line-endings",
+			"pebble-one-source"):
 		fails = sum(1 for f in report.findings
 			if f.check == name and f.level == "FAIL")
 		warns = sum(1 for f in report.findings

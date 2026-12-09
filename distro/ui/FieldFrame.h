@@ -18,11 +18,11 @@ class BView;
 namespace BAppearanceKit {
 
 
-// The halo, the fill and the stroke of a text field. BTextField and
-// BPasswordControl both use it. The caller chooses the stroke colour
-// and whether the focus halo is drawn.
-void draw_field_frame(BView* view, BRect bounds, bool enabled, bool showHalo,
-	rgb_color border);
+// The frame of a text field: the control look's DrawTextControlBorder(), the
+// same ring, line, radius and colours as every BTextControl. BTextField and
+// BPasswordControl both use it. \a flags are BControlLook flags
+// (B_FOCUSED, B_DISABLED, B_INVALID).
+void draw_field_frame(BView* view, BRect bounds, uint32 flags);
 
 
 }	// namespace BAppearanceKit

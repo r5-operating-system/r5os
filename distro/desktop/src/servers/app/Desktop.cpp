@@ -167,6 +167,11 @@ static const int32 kMsgHandoffSystemApps = 'r5hs';
 // The mount_server (application/x-vnd.Haiku-mount_server) asks whether to
 // mount a stick read/write and reports unmount errors (7 Dec 2026).
 //
+// The package_daemon (application/x-vnd.haiku-package_daemon) asks how to
+// solve a package problem and to confirm the changes (ProblemWindow,
+// ResultWindow) when packages are added to or removed from
+// /boot/system/packages (9 Dec 2026). Its errors are notifications.
+//
 // Registrar (application/x-vnd.Be-ROST) stays on the allowlist because
 // ShutdownProcess::Do() (ShutdownProcess.cpp:748) calls
 // Registrar::App()->InitGUIContext() and shows ShutdownWindow/BAlert on
@@ -204,6 +209,11 @@ r5_is_shared_ui_service(const char* signature, team_id team,
 		// "Mount read/write?" and unmount errors for the person who plugged
 		// in the stick, not on a desktop hidden by a switch.
 		expectedBinary = "/boot/system/servers/mount_server";
+	} else if (strcasecmp(signature,
+			"application/x-vnd.haiku-package_daemon") == 0) {
+		// Package problems and the changes to confirm, for the person on
+		// screen, not on a desktop hidden by a switch.
+		expectedBinary = "/boot/system/servers/package_daemon";
 	} else
 		return false;
 

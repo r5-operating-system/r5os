@@ -63,8 +63,8 @@
 			points at Login or another uid 0 program, so the team behind the reply address says nothing about
 			who sent the message. A service that trusts it lets any program act as an administrator.</p>
 			<p>The kernel, on the other hand, records the uid, group and team of whoever wrote each message on a
-			port, and hands them to the port's reader with <code class="inline">get_port_message_info_etc()</code>.
-			Nobody can change those values. The Admin Kit reads requests from a port of their own and passes
+			port, and hands them to the port's reader together with the message, in one step. Nobody can change
+			those values, and only the program that owns or made a port (or uid 0) can read it. The Admin Kit reads requests from a port of their own and passes
 			those values to the service.</p>
 		</section>
 

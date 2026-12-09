@@ -12,11 +12,9 @@ SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences keymap ] ;
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 # The welcome screen (docs/design/INSTALLER.md, section 1a) is drawn with
-# the installer's backdrop, panel, header and labels (InstallViews.cpp),
-# and its pebble is the one of Settings (r5_pebble.inc).
+# the installer's backdrop, panel, header and labels (InstallViews.cpp).
 UsePrivateHeaders tracker ;
 SubDirHdrs [ FDirName $(HAIKU_TOP) src apps installer ] ;
-SubDirHdrs [ FDirName $(HAIKU_TOP) src preferences settings ] ;
 SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps installer ] ;
 # SPDX-SnippetEnd
 

@@ -25,6 +25,11 @@
 #include <NetBufferUtilities.h>
 
 #include <generic_syscall.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <kernel.h>
+// SPDX-SnippetEnd
 #include <util/atomic.h>
 #include <util/AutoLock.h>
 #include <util/DoublyLinkedList.h>
@@ -1001,12 +1006,28 @@ arp_control(const char *subsystem, uint32 function, void *buffer,
 	struct arp_control control;
 	if (bufferSize != sizeof(struct arp_control))
 		return B_BAD_VALUE;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5 (kernel audit K4): the generic syscall passes the buffer on as the
+	// program gave it, and user_memcpy() does not check where it reads or
+	// writes. ARP_GET_ENTRY and ARP_GET_ENTRIES write it back.
+	if (buffer == NULL
+		|| !is_user_address_range(buffer, sizeof(struct arp_control)))
+		return B_BAD_ADDRESS;
+	// SPDX-SnippetEnd
 	if (user_memcpy(&control, buffer, sizeof(struct arp_control)) < B_OK)
 		return B_BAD_ADDRESS;
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	// R5 (kernel audit K8): every account may read the ARP table; only root
+	// changes it, flushes it, or stops the replies (net_server, arp).
+	if (function != ARP_GET_ENTRY && function != ARP_GET_ENTRIES
+		&& geteuid() != 0)
+		return B_NOT_ALLOWED;
+
 	// Probing waits for answers, so it must not hold the cache lock.
 	if (function == ARP_PROBE_ADDRESS)
 		return arp_probe_address(control.address, control.cookie);

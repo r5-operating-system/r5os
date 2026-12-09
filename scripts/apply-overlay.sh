@@ -115,13 +115,16 @@ python3 "$ROOT/scripts/apply-webpositive.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-devicemanager.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-cpuinfo.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-aomi.py" "$ROOT/haiku"
-for patch in apply-deskbar-bugs.py apply-tracker-desktop.py apply-ui-shell.py apply-high-bugs.py apply-qemu-drivers.py apply-desktop-enh.py apply-zeroconf.py apply-print-pdf.py apply-airplay.py apply-wifi.py apply-vboxclip.py apply-ipv6.py apply-users.py apply-settings.py apply-notifications.py apply-icons.py apply-r5ui.py apply-login.py apply-app-server.py apply-vbox-guest.py apply-about.py apply-user-paths.py apply-debugger.py apply-midimonitor.py apply-wireless.py apply-bluetooth.py apply-game.py apply-power.py apply-security.py apply-sudo.py; do
+for patch in apply-deskbar-bugs.py apply-tracker-desktop.py apply-ui-shell.py apply-high-bugs.py apply-qemu-drivers.py apply-desktop-enh.py apply-zeroconf.py apply-print-pdf.py apply-print-escpr.py apply-airplay.py apply-wifi.py apply-vboxclip.py apply-ipv6.py apply-users.py apply-settings.py apply-notifications.py apply-icons.py apply-r5ui.py apply-login.py apply-app-server.py apply-vbox-guest.py apply-about.py apply-user-paths.py apply-debugger.py apply-midimonitor.py apply-wireless.py apply-bluetooth.py apply-game.py apply-power.py apply-security.py apply-sudo.py; do
 	if [[ -f "$ROOT/scripts/$patch" ]]; then
 		python3 "$ROOT/scripts/$patch" "$ROOT/haiku"
 	fi
 done
 # Writan and the Document Kit (docs/WRITAN.md); after apply-r5ui.py.
 python3 "$ROOT/scripts/apply-writan.py" "$ROOT/haiku"
+# Sendan, the mail app (docs/design/MAIL.md); after apply-r5ui.py and
+# apply-writan.py, whose lines it follows.
+python3 "$ROOT/scripts/apply-sendan.py" "$ROOT/haiku"
 # Quick Preview (docs/design/TRACKER-2027.md); after Aomi and Writan, whose
 # lines it follows.
 python3 "$ROOT/scripts/apply-quickpreview.py" "$ROOT/haiku"
