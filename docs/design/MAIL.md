@@ -7,6 +7,22 @@ Status: design. The owner set the plan in question rounds on 9 Dec 2026 (round 1
 
 Sendan is R5's email program. It looks and feels a bit like Mail on Windows (folders, list and reading pane side by side), but it is built the BeOS way. Every message is a file on BFS with `MAIL:` attributes, so Tracker queries, the Deskbar and other programs keep working. Fetching and sending stay with Haiku's `mail_daemon`. Accounts live in one Settings page that the Cloud Kit can use later.
 
+## The mockup is the reference
+
+The owner, 9 Dec 2026: the windows are built one to one after the mockup in `mail-mockup/`. Where this text and the mockup differ, ask the owner; do not pick one. The sizes, spacing, colours, labels and icons come from `sendan.html` and its CSS, read in a browser. Each state opens directly with a hash:
+
+| Window | State |
+|---|---|
+| Main window, HTML mail | `sendan.html#html-clean`, `#html-modern-clean`, `#html-dark-clean`, `#html-flat-clean` (no GPU) |
+| Main window, plain text, compact list | `sendan.html#plain-compact-clean` |
+| New message | `sendan.html#compose-clean`, `#compose-modern-dark-clean` |
+| Settings, Online accounts | `sendan.html#settings-clean`, `#settings-modern-clean` |
+| Settings, Add account | `sendan.html#addacct-clean` |
+| Sendan settings | `sendan.html#prefsread-clean`, `#prefswrite-clean` |
+| Message list options (A was chosen) | `list-options.html` |
+
+Every state exists in R5 and R5 Modern, light and dark, with and without GPU: combine the words in the hash (`modern`, `dark`, `flat`, `compact`). The mockup draws with web fonts and SVG copies of Haiku icons; the program uses Manrope from the system, the real HVIF icons and the R5 control look. The mockup draws the controls the way those look today.
+
 ## Decisions
 
 | # | Question | Decision (owner, 9 Dec 2026) |
