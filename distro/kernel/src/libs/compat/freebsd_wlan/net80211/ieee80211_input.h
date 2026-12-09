@@ -42,9 +42,10 @@
 	}								\
 } while (0)
 
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
- * SPDX-License-Identifier: MIT
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+/*
  * A pointer difference shorter than the header is negative. Compared
  * with a size_t minimum it became a huge unsigned length and the
  * frame was then read past its end.
@@ -58,7 +59,7 @@
 		_action;						\
 	}								\
 } while (0)
-/* SPDX-SnippetEnd */
+// SPDX-SnippetEnd
 
 #ifdef IEEE80211_DEBUG
 void	ieee80211_ssid_mismatch(struct ieee80211vap *, const char *tag,

@@ -7,6 +7,11 @@
 #include "PrinterDriver.h"
 
 #include <fs_attr.h> // for attr_info
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <unistd.h>
+// SPDX-SnippetEnd
 #include <DataIO.h>
 #include <File.h>
 #include <FindDirectory.h>
@@ -182,7 +187,15 @@ PrinterDriver::TakeJob(BFile* printJob, BMessage* settings)
 
 	fGraphicsDriver = InstantiateGraphicsDriver(settings, fPrinterData, fPrinterCap);
 	const JobData* jobData = fGraphicsDriver->GetJobData(printJob);
-	if (jobData != NULL && jobData->GetShowPreview()) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// As uid 0 (print_server's print_addon_server) no window is shown that
+	// the person answers: the preview was already shown as the person,
+	// before the job was sent (BPrintJob, docs/PRINTERS.md, "Who runs
+	// what").
+	if (jobData != NULL && jobData->GetShowPreview() && geteuid() != 0) {
+// SPDX-SnippetEnd
 		off_t offset = printJob->Position();
 		PreviewWindow *preview = new PreviewWindow(printJob, true);
 		if (preview->Go() != B_OK) {

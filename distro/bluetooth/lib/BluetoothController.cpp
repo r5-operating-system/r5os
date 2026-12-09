@@ -618,8 +618,10 @@ BluetoothController::MessageReceived(BMessage* message)
 				BMessage request(BT_MSG_R5_FORGET);
 				request.AddData("bdaddr", B_ANY_TYPE, address, size);
 				BMessage reply;
-				if (server.SendMessage(&request, &reply, kServerTimeout,
-						kServerTimeout) == B_OK)
+				// The admin port, where the kernel names the sender
+				// (accounts and privilege audit P18).
+				if (r5_admin_send(server, &request, &reply, kServerTimeout)
+						== B_OK)
 					forgotten = reply.GetBool("forgotten", false);
 			}
 			result.AddBool("forgotten", forgotten);
@@ -1114,7 +1116,8 @@ BluetoothController::_DeviceRequest(BMessage* message)
 	BMessage request(BT_MSG_R5_DISCONNECT);
 	request.AddData("bdaddr", B_ANY_TYPE, address, size);
 	BMessage reply;
-	server.SendMessage(&request, &reply, kServerTimeout, kServerTimeout);
+	// The admin port, where the kernel names the sender (audit P18).
+	r5_admin_send(server, &request, &reply, kServerTimeout);
 	_Update();
 }
 

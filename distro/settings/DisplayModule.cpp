@@ -8,6 +8,7 @@
 
 
 #include "DisplayScreens.h"
+#include "NetworkPage.h"
 #include "SettingsFont.h"
 #include "SettingsMessages.h"
 #include "SettingsModule.h"
@@ -31,6 +32,7 @@
 #include <MessageRunner.h>
 #include <OS.h>
 #include <PopUpMenu.h>
+#include <R5UI.h>
 #include <Screen.h>
 #include <ScreenArrangement.h>
 #include <Spinner.h>
@@ -112,14 +114,6 @@ quiet_color(uint8 amount)
 }
 
 
-// Same light fill as the Information tiles.
-static rgb_color
-box_fill()
-{
-	return r5_settings_tile_fill();
-}
-
-
 static BFont
 sized_font(float size, bool bold)
 {
@@ -163,77 +157,6 @@ private:
 			uint32				fColumns;
 			uint32				fRows;
 			BMessageFilter*		fFilter;
-};
-
-
-// A box filled only inside its border. With the fill as the view colour,
-// the strip above the border beside the title was light too. The fill
-// starts at the top border line, not at InnerFrame(): that starts under
-// the whole title and left a grey band below the line.
-class FilledBox : public BBox {
-public:
-								FilledBox(const char* name)
-									:
-									BBox(name)
-								{
-									SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-								}
-
-	virtual	void				Draw(BRect updateRect)
-								{
-									BRect fill = InnerFrame().InsetByCopy(-1, -1);
-									fill.top = TopBorderOffset() + 1;
-									SetHighColor(box_fill());
-									FillRect(fill);
-									BBox::Draw(updateRect);
-								}
-};
-
-
-// The box title sits on the border line, as in the mockup: window grey
-// above the line, the box fill below it. A plain BStringView painted one
-// block of a single colour behind the text.
-class BoxTitle : public BStringView {
-public:
-								BoxTitle(const char* text)
-									:
-									BStringView("box title", text)
-								{
-									SetFont(r5_settings_bold_font());
-								}
-
-	virtual	void				Draw(BRect updateRect)
-								{
-									(void)updateRect;
-									BRect bounds = Bounds();
-									float line = bounds.top
-										+ floorf(bounds.Height() / 2.0f);
-									BBox* box = dynamic_cast<BBox*>(Parent());
-									if (box != NULL)
-										line = box->TopBorderOffset()
-											- Frame().top;
-									BRect top = bounds;
-									top.bottom = line;
-									BRect bottom = bounds;
-									bottom.top = line + 1;
-									SetHighColor(ui_color(
-										B_PANEL_BACKGROUND_COLOR));
-									FillRect(top);
-									SetHighColor(box_fill());
-									FillRect(bottom);
-									font_height height;
-									GetFontHeight(&height);
-									float y = (bounds.top + bounds.bottom
-										- ceilf(height.ascent)
-										- ceilf(height.descent)) / 2.0f
-										+ ceilf(height.ascent);
-									SetDrawingMode(B_OP_OVER);
-									SetHighColor(ui_color(
-										B_PANEL_TEXT_COLOR));
-									DrawString(Text(), BPoint(bounds.left,
-										y));
-									SetDrawingMode(B_OP_COPY);
-								}
 };
 
 
@@ -421,7 +344,7 @@ WorkspaceGrid::WorkspaceGrid()
 	fRows(1),
 	fFilter(NULL)
 {
-	SetViewColor(box_fill());
+	SetViewColor(network_box_fill());
 }
 
 
@@ -480,7 +403,7 @@ WorkspaceGrid::Draw(BRect updateRect)
 {
 	(void)updateRect;
 	float u = unit();
-	SetHighColor(box_fill());
+	SetHighColor(network_box_fill());
 	FillRect(Bounds());
 	int32 current = current_workspace();
 	// The frame and the gaps are one dark plate (#3b3f46). The cells sit on
@@ -491,7 +414,7 @@ WorkspaceGrid::Draw(BRect updateRect)
 	BSize size = _Size();
 	BRect plate(0, 0, size.width - 1, size.height - 1);
 	SetHighColor(frame);
-	FillRoundRect(plate, u * 3.0f, u * 3.0f);
+	r5_fill_round_rect(this, plate, u * 3.0f, u * 3.0f);
 	// The desktop colour itself, so a change on the Wallpaper page or a colour
 	// dropped on the desktop shows here (issue #4615).
 	rgb_color other = tint_color(BScreen(Window()).DesktopColor(),
@@ -1004,15 +927,15 @@ DisplayView::DisplayView(DisplayModule* module)
 	// desktop icons go to this screen (owner, 30 Nov 2026).
 	fMainCheck = new BCheckBox("main screen",
 		B_TRANSLATE("Make this my main screen"), new BMessage(kMsgMainScreen));
-	fMainCheck->SetViewColor(box_fill());
-	fMainCheck->SetLowColor(box_fill());
+	fMainCheck->SetViewColor(network_box_fill());
+	fMainCheck->SetLowColor(network_box_fill());
 	fMainCheck->Hide();
 
 	fScreenGroup = new BGroupView(B_VERTICAL, 0);
-	fScreenGroup->SetViewColor(box_fill());
+	fScreenGroup->SetViewColor(network_box_fill());
 	fScreenBox->AddChild(fScreenGroup);
 	BGridView* controls = new BGridView(u * 12.0f, u * 8.0f);
-	controls->SetViewColor(box_fill());
+	controls->SetViewColor(network_box_fill());
 	fColorsLabelItem = fColorsField->CreateLabelLayoutItem();
 	fColorsMenuItem = fColorsField->CreateMenuBarLayoutItem();
 	controls->GridLayout()->AddItem(
@@ -1047,13 +970,13 @@ DisplayView::DisplayView(DisplayModule* module)
 	fGrid = new WorkspaceGrid();
 	fWorkspaceLine = new BStringView("workspace line", "");
 	fWorkGroup = new BGroupView(B_VERTICAL, 0);
-	fWorkGroup->SetViewColor(box_fill());
+	fWorkGroup->SetViewColor(network_box_fill());
 	workBox->AddChild(fWorkGroup);
 	// A spinner placed as one view sizes its field from what the label
 	// leaves over, so Columns and Rows got fields of different widths.
 	// Label and field as separate grid items line both fields up.
 	fSpinners = new BGridView(B_USE_DEFAULT_SPACING, u * 6.0f);
-	fSpinners->SetViewColor(box_fill());
+	fSpinners->SetViewColor(network_box_fill());
 	fSpinners->GridLayout()->AddItem(fColumns->CreateLabelLayoutItem(), 0, 0);
 	fSpinners->GridLayout()->AddItem(fColumns->CreateTextViewLayoutItem(),
 		1, 0);

@@ -72,9 +72,14 @@ router_preference(uint8 flags)
 static bool
 read_privacy_key(const BString& path, uint8 key[32])
 {
-	int fd = open(path.String(), O_RDONLY);
+	int fd = open(path.String(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
 	if (fd < 0)
 		return false;
+	// Older builds let the account service make this key 0644 (network
+	// audit, Dec 2026): put it back to owner-only before using it.
+	struct stat st;
+	if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && (st.st_mode & 0077) != 0)
+		fchmod(fd, 0600);
 	size_t have = 0;
 	while (have < 32) {
 		ssize_t bytes = read(fd, key + have, 32 - have);
@@ -667,6 +672,12 @@ SLAACClient::_ApplyResolver(BMessage& resolver, int32 nameservers)
 		return;
 	resolver.AddString("device", Device());
 	resolver.AddInt32("nameserver_count", nameservers);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// net_server takes network changes only from its own team (audit P9).
+	r5_admin_mark_local(&resolver);
+	// SPDX-SnippetEnd
 	Target().SendMessage(&resolver);
 }
 

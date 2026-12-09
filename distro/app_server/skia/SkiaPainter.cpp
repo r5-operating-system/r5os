@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 2005-2014 Stephan Aßmus <superstippi@gmx.de>
+ * SPDX-FileCopyrightText: 2008 Andrej Spielmann <andrej.spielmann@seh.ox.ac.uk>
+ * SPDX-FileCopyrightText: 2009 Christian Packmann
+ * SPDX-FileCopyrightText: 2015 Julian Harnath <julian.harnath@rwth-aachen.de>
  * SPDX-FileCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
  *
@@ -9,8 +13,9 @@
  *
  * The geometry follows Haiku's src/servers/app/drawing/Painter/Painter.cpp,
  * Copyright 2005-2014 Stephan Aßmus, 2008 Andrej Spielmann, 2009 Christian
- * Packmann, 2015 Julian Harnath, distributed under the MIT License; no
- * code of it is copied here verbatim.
+ * Packmann, 2015 Julian Harnath, distributed under the MIT License. The
+ * code is rewritten for Skia; lines that follow that geometry closely can
+ * match Painter.cpp, so its authors are listed above.
  */
 
 

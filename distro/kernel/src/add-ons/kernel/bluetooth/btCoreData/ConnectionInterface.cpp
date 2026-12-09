@@ -90,8 +90,8 @@ update:
 	if (!known) {
 		MutexLocker _(&sConnectionListLock);
 		sConnectionList.Add(conn);
-	}
 	// SPDX-SnippetEnd
+	}
 
 bail:
 	return conn;
@@ -116,10 +116,14 @@ RemoveConnection(const bdaddr_t& destination, hci_id hid)
 		// Out of the list first, then the endpoints: an LE connect() that
 		// bound after the endpoints were told sees the connection gone
 		// (L2capEndpoint::_ConnectLE()), one that bound before is told.
+		// SPDX-SnippetEnd
 		MutexLocker locker(&sConnectionListLock);
 		sConnectionList.Remove(conn);
 		locker.Unlock();
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		DisconnectL2capEndpoints(conn);
 		// SPDX-SnippetEnd
 
@@ -146,10 +150,14 @@ RemoveConnection(uint16 handle, hci_id hid)
 		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 		// SPDX-License-Identifier: MIT
 		// See above: out of the list before the endpoints are told.
+		// SPDX-SnippetEnd
 		MutexLocker locker(&sConnectionListLock);
 		sConnectionList.Remove(conn);
 		locker.Unlock();
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		DisconnectL2capEndpoints(conn);
 		// SPDX-SnippetEnd
 

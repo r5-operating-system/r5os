@@ -6,11 +6,15 @@
  *		Axel Dörfler, axeld@pinc-software.de
  */
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * R5OS modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work.
  */
+// SPDX-SnippetEnd
 
 
 #include "utility.h"
@@ -123,11 +127,15 @@ fold_checksum_32_to_16(uint32 sum)
 		sum = (sum & 0xffff) + (sum >> 16);
 	return (uint16)sum;
 }
+// SPDX-SnippetEnd
 
 
 uint16
 compute_checksum(uint8* _buffer, size_t length)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (length == 0)
 		return 0;
 
@@ -200,6 +208,7 @@ compute_checksum(uint8* _buffer, size_t length)
 		result = (uint16)((result << 8) | (result >> 8));
 	return result;
 #else
+	// SPDX-SnippetEnd
 	uint16* buffer = (uint16*)_buffer;
 	uint32 sum = 0;
 
@@ -220,10 +229,13 @@ compute_checksum(uint8* _buffer, size_t length)
 #endif
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	return fold_checksum_32_to_16(sum);
 #endif
+	// SPDX-SnippetEnd
 }
-// SPDX-SnippetEnd
 
 
 uint16

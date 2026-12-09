@@ -54,7 +54,7 @@
 				<li><a href="#BScreenArrangement">BScreenArrangement</a> &mdash; The screens in their places, to select or drag.</li>
 				<li><a href="#BSegmentedControl">BSegmentedControl</a> &mdash; Choices side by side, one chosen.</li>
 				<li><a href="#BTextField">BTextField</a> &mdash; One-line text field with the frame of the password field.</li>
-				<li><a href="#BToolButton">BToolButton</a> &mdash; A flat toolbar button.</li>
+				<li><a href="#BToolButton">BToolButton</a> &mdash; A flat toolbar button, with a glyph, a label, or a picture and a label.</li>
 				<li><a href="#BTiltLevel">BTiltLevel</a> &mdash; A spirit level for a value on two axes.</li>
 			</ul>
 		</nav>
@@ -249,7 +249,7 @@ picker-&gt;SetValue(BScreen().DesktopColor());</pre>
 			<div class="member"><div class="sig">void SetIcon(const BBitmap* icon);
 const BBitmap* Icon() const;</div><p>The view keeps a copy of the icon and takes on its size.</p></div>
 
-<pre class="code">BBitmap* pebble = r5_vector_icon_bitmap(kR5Pebble, <span class="k">sizeof</span>(kR5Pebble), 44);
+<pre class="code">BBitmap* pebble = r5_pebble_bitmap(44);	<span class="c">// R5Pebble.h</span>
 BAppearanceKit::BIconView* logo = <span class="k">new</span> BAppearanceKit::BIconView(<span class="s">"logo"</span>, pebble);
 <span class="k">delete</span> pebble;</pre>
 
@@ -314,6 +314,14 @@ BAppearanceKit::BNote* note = <span class="k">new</span> BAppearanceKit::BNote(
 			</table>
 			<p><code class="inline">BPasswordControl</code> is a password field with an eye inside it. A click on the open eye shows the password, and the crossed-out eye hides it again.</p>
 			<p>Enter invokes the control's message, or else the window's default button. The password is never archived.</p>
+			<p>The field wipes what was typed. Since 8 Dec 2026 its <code class="inline">BTextView</code> overwrites
+			the text buffer with zeros once typing is hidden, and has no undo. Your own copies are yours to wipe:
+			send the password to a service with <code class="inline">r5_admin_send()</code>, which wipes its
+			flattened copy, and clear the field in your <code class="inline">BMessage</code> with
+			<code class="inline">BSecurityKit::BSecureBuffer::WipeMessageField()</code>.
+			<code class="inline">MakeEmpty()</code>, <code class="inline">RemoveName()</code> and the destructor free
+			the bytes without wiping them, and so does a plain <code class="inline">BMessenger::SendMessage()</code>
+			to another team.</p>
 
 			<figure class="stage">
 				<div class="shot sys">
@@ -481,9 +489,9 @@ align-&gt;AddSegment(NULL, R5_GLYPH_ALIGN_JUSTIFY);</pre>
 				<tr><th>Declared in</th><td>&lt;ToolButton.h&gt;</td></tr>
 				<tr><th>Library</th><td>libr5ui.so</td></tr>
 				<tr><th>Derived from</th><td>BControl</td></tr>
-				<tr><th>First user</th><td>Writan (the toolbar)</td></tr>
+				<tr><th>First user</th><td>Writan (the toolbar); Sendan (pictures with labels)</td></tr>
 			</table>
-			<p><code class="inline">BToolButton</code> is a flat button for a toolbar: a <a href="icons-kit.html#r5_glyph">line glyph</a> or a short label, and nothing else at rest. Under the mouse it gets a soft face; pressed, or on as a toggle, a tint of the accent. It draws only with alpha, so on <a href="appearance-effects.html">glass</a> the blur shows around it, and on a plain panel it looks the same. 28 by 28 at font size 12; sizes follow the plain font.</p>
+			<p><code class="inline">BToolButton</code> is a flat button for a toolbar: a <a href="icons-kit.html#r5_glyph">line glyph</a>, a short label, or a picture beside a label, and nothing else at rest. Under the mouse it gets a soft face; pressed, or on as a toggle, a tint of the accent. It draws only with alpha, so on <a href="appearance-effects.html">glass</a> the blur shows around it, and on a plain panel it looks the same. 28 by 28 at font size 12; sizes follow the plain font.</p>
 
 			<div class="use-grid">
 				<div class="use-box yes"><h4>Use it for</h4><p>The buttons of a toolbar: undo, bold, a text colour, show the side panel.</p></div>
@@ -495,6 +503,7 @@ BToolButton(const char* name, const char* label, BMessage* message);</div><p>A g
 			<div class="member"><div class="sig">void SetToggle(bool toggle);</div><p>A click flips <code class="inline">Value()</code> before the message is sent.</p></div>
 			<div class="member"><div class="sig">void SetColorBar(rgb_color color);
 void RemoveColorBar();</div><p>A bar under the glyph or label in that colour; an outline when the alpha is 0.</p></div>
+			<div class="member"><div class="sig">status_t SetIcon(const BBitmap* icon, uint32 flags = 0);</div><p>Haiku's <code class="inline">BControl</code> call. On a tool button the picture sits left of the label, as in Haiku Mail's toolbar: 5 in, the picture, 5, the label, 7, and the button grows to fit both. With <code class="inline">B_CREATE_DISABLED_ICON_BITMAPS</code> a disabled button shows Haiku's gray picture. <code class="inline">NULL</code> removes it. A toolbar of these is a <a href="appearance-lists.html#BChromeView">BChromeView</a>.</p></div>
 <pre class="code">#include &lt;ToolButton.h&gt;
 
 BAppearanceKit::BToolButton* bold = <span class="k">new</span> BAppearanceKit::BToolButton(

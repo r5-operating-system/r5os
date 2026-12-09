@@ -207,6 +207,7 @@ New R5 files and other files we deliberately cover follow the [REUSE specificati
 - `LICENSES/MIT.txt` — MIT, used by R5's own code, by Haiku, and by components already in this tree.
 - `LICENSES/GPL-3.0-or-later.txt` — GNU GPL version 3. Used by the R5 artwork, and by the VirtualBox Guest Additions under their GPL-3.0-only terms.
 - `LICENSES/OFL-1.1.txt` — SIL Open Font License 1.1, used by Manrope. The font directory also keeps the upstream `OFL.txt`, which adds the copyright line.
+- `LICENSES/CC-BY-4.0.txt` — Creative Commons Attribution 4.0, used by `CODE_OF_CONDUCT.md`. That file is the Contributor Covenant 2.1, unmodified apart from the contact for reports; its own last section gives the attribution. It is a project document, not part of the image.
 
 Add a text when a covered file needs it. Do not edit the official wording. A root `LICENSE` file, if one is added later, explains this policy. It does not override per-file notices.
 
@@ -293,6 +294,8 @@ Checked file by file on 2026-10-31. A header was added only where the file is on
 | `distro/graphics/headers/private/r5gpu/r5_vram_pool.h` | MIT | The visible-VRAM bump and the reserved-range check. Copyright 2026 R5OS Contributors |
 | `distro/icons/` except `standard_icons.inc`, `lock_icons.inc`, `TRACKER_ICON_NOTICE.txt`, and `HAIKU_ICON_NOTICE.txt` | MIT | `libr5icons.so` and `<R5Icons.h>`. Copyright 2026 R5OS Contributors. Applications link this library, so the C++ is MIT. The picture bytes are not relicensed |
 | `distro/icons/standard_icons.inc`, `TRACKER_ICON_NOTICE.txt` | Open Tracker | Unmodified Tracker HVIF. The notice file stays |
+| `distro/apps/sendan/MailIcons.rdef`, `MAIL_ICON_NOTICE.txt` | Open Tracker | Unmodified Haiku Mail toolbar HVIF (`pictures.rdef`). The notice file stays |
+| `distro/apps/sendan/HtmlToText.cpp` | Open Tracker, R5 parts MIT | Haiku Mail's HTML filter (`Content.cpp`); header kept, R5 changes in SPDX snippets |
 | `distro/icons/lock_icons.inc`, `HAIKU_ICON_NOTICE.txt` | MIT | Unmodified Haiku `Action_Login` and `Action_Logout`. The notice file stays |
 | `distro/login/LockWindow.*`, `R5Desktop.cpp`, `SessionLog.h`, `TrayApp.cpp`, `default_deskbar_items.sh` | MIT | New R5 files. They link into Login. The other Login sources stay MIT (François Revol, 2008). The Login binary is one combined work; the MIT notices stay on those files |
 | `distro/login/Login*.cpp`, `Login*.h`, `DesktopWindow.*`, `main.cpp`, `Login.rdef` | MIT, unchanged | Haiku Login |

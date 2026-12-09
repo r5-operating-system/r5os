@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Join the R5 wave pebble and the preferences wrench into one HVIF.
 
-The pebble is the vector_icon in distro/rest/src/apps/aboutsystem/AboutSystem.rdef.
+The pebble is distro/artwork/r5-symbol.hvif, the one pebble source (owner,
+9 Dec 2026; distro/desktop/headers/private/interface/R5Pebble.h).
 The wrench is the last two shapes of R_PrefsDirIcon in Haiku's
 src/kits/tracker/TrackerIcons.rdef. That is the same picture Settings already
 draws from distro/settings/overlay-prefs.hvif. The script reads both HVIF
@@ -14,14 +15,13 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-ABOUT = ROOT / "distro" / "rest" / "src" / "apps" / "aboutsystem" / "AboutSystem.rdef"
+PEBBLE = ROOT / "distro" / "artwork" / "r5-symbol.hvif"
 TRACKER = pathlib.Path(
     sys.argv[1]
     if len(sys.argv) > 1
     else "/home/nickr/r5os/haiku/src/kits/tracker/TrackerIcons.rdef"
 )
 RDEF = ROOT / "distro" / "settings" / "Settings.rdef"
-INC = ROOT / "distro" / "settings" / "r5_pebble.inc"
 
 MAGIC = bytes((0x6E, 0x63, 0x69, 0x66))
 STYLE_SOLID = 1
@@ -255,7 +255,7 @@ def rdef_bytes(path: pathlib.Path, marker: str) -> bytes:
 def main() -> None:
     if not TRACKER.is_file():
         raise SystemExit(f"TrackerIcons.rdef not found: {TRACKER}")
-    pebble = rdef_bytes(ABOUT, "resource vector_icon")
+    pebble = PEBBLE.read_bytes()
     prefs = rdef_bytes(TRACKER, "resource(R_PrefsDirIcon)")
     p_styles, p_style_bytes, p_paths, p_path_bytes, p_shapes = parse(pebble)
     w_styles, w_style_bytes, w_paths, w_path_bytes, w_shapes = parse(prefs)
@@ -282,7 +282,7 @@ def main() -> None:
     rdef = RDEF.read_text(encoding="utf-8")
     block = (
         "\n// The application icon is the R5 wave pebble from\n"
-        "// distro/rest/src/apps/aboutsystem/AboutSystem.rdef with the last\n"
+        "// distro/artwork/r5-symbol.hvif with the last\n"
         "// two shapes of R_PrefsDirIcon (Haiku src/kits/tracker/TrackerIcons.rdef,\n"
         "// the same wrench as overlay-prefs.hvif). Built by\n"
         "// scripts/join-settings-icon.py. Do not edit the bytes by hand.\n"
@@ -307,28 +307,6 @@ def main() -> None:
         )
     RDEF.write_text(rdef.rstrip() + "\n" + block, encoding="utf-8")
 
-    parts = [f"0x{byte:02x}" for byte in pebble]
-    lines = []
-    row: list[str] = []
-    for part in parts:
-        row.append(part)
-        if len(", ".join(row)) > 76:
-            lines.append("\t" + ", ".join(row) + ",")
-            row = []
-    if row:
-        lines.append("\t" + ", ".join(row))
-    if lines:
-        lines[-1] = lines[-1].rstrip(",")
-    text = (
-        "/*\n"
-        " * R5 wave pebble, copied from AboutSystem.rdef by\n"
-        " * scripts/join-settings-icon.py. Do not edit by hand.\n"
-        " */\n"
-        "static const uint8 kR5Pebble[] = {\n"
-        + "\n".join(lines)
-        + "\n};\n"
-    )
-    INC.write_text(text, encoding="utf-8")
     print(f"pebble {len(pebble)} wrench shapes 2 combined {len(combined)}")
 
 

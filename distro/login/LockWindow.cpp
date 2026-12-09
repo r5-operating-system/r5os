@@ -11,7 +11,7 @@
 #include "LoginApp.h"
 #include "SignInBackground.h"
 #include "SignInLook.h"
-#include "r5_pebble.inc"
+#include <R5Pebble.h>
 
 #include <AccentButton.h>
 #include <Button.h>
@@ -123,8 +123,7 @@ LockView::LockView(const char* name)
 	// Header card: the pebble and "Locked".
 	BCard* header = new BCard("header", BAppearanceKit::B_CARD_DOCUMENT,
 		B_HORIZONTAL);
-	BBitmap* pebble = r5_vector_icon_bitmap(kR5Pebble, sizeof(kR5Pebble),
-		px_side(44));
+	BBitmap* pebble = r5_pebble_bitmap(px_side(44));
 	BIconView* logo = new BIconView("logo", pebble);
 	delete pebble;
 

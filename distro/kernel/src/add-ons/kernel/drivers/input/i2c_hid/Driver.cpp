@@ -15,7 +15,11 @@
 #include "DeviceList.h"
 #include "Driver.h"
 #include "HIDDevice.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+// SPDX-License-Identifier: MIT
 #include "InputReadyLine.h"
+// SPDX-SnippetEnd
 #include "ProtocolHandler.h"
 
 #include <lock.h>
@@ -289,9 +293,13 @@ i2c_hid_support(device_node *parent)
 	if (sDeviceManager->get_attr_string(parent, ACPI_DEVICE_CID_ITEM, &name,
 		false) == B_OK && name != NULL && strcmp(name, ACPI_NAME_HID_DEVICE) == 0) {
 		TRACE("i2c_hid_support found a compatible hid i2c device\n");
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+		// SPDX-License-Identifier: MIT
 		// A driver that matches the hardware ID, for example i2c_elan,
 		// comes first.
 		return 0.5;
+		// SPDX-SnippetEnd
 	}
 
 	uint16 slaveAddress;
@@ -367,6 +375,9 @@ i2c_hid_init_driver(device_node *node, void **driverCookie)
 	sDeviceManager->get_driver(parent, (driver_module_info **)&device->i2c,
 		(void **)&device->i2c_cookie);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+	// SPDX-License-Identifier: MIT
 	// The input ready line is optional: without it, the driver reads the
 	// input register on each poll.
 	InputReadyLine* inputReady = NULL;
@@ -380,14 +391,19 @@ i2c_hid_init_driver(device_node *node, void **driverCookie)
 			inputReady = NULL;
 		}
 	}
+	// SPDX-SnippetEnd
 	sDeviceManager->put_node(parent);
 
 	mutex_lock(&sDriverLock);
 	HIDDevice *hidDevice
 		= new(std::nothrow) HIDDevice(descriptorAddress, device->i2c,
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+			// SPDX-License-Identifier: MIT
 			device->i2c_cookie, inputReady);
 	if (hidDevice == NULL)
 		delete inputReady;
+			// SPDX-SnippetEnd
 
 	if (hidDevice != NULL && hidDevice->InitCheck() == B_OK) {
 		device->hidDevice = hidDevice;

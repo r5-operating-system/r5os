@@ -79,9 +79,6 @@ KeymapMethod InputServer::gKeymapMethod;
 static BLocker sEventStateLocker("is_event_state");
 static BLocker sInputStateLocker("is_input_state");
 static thread_id sEventLoopThread = -1;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 // Display step 4 (docs/DISPLAY-CORE.md): fFrame is the whole desktop, which
 // may be more than one screen. A device with absolute coordinates (touch
 // screen, tablet) maps onto the main screen.
@@ -96,7 +93,6 @@ static const int32 kMaxScreens = 16;
 static BRect sScreenFrames[kMaxScreens];
 static int32 sScreenIds[kMaxScreens];
 static int32 sScreenCount = 0;
-// SPDX-SnippetEnd
 // SPDX-SnippetEnd
 
 
@@ -204,7 +200,14 @@ InputServer::InputServer()
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	fAdminPort(-1),
-	fPointerGuarded(0)
+	fPointerGuarded(0),
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fInputMethodLineLock("input method line"),
+	fInputMethodUid(0),
+	fInputMethodLineShown(false)
 // SPDX-SnippetEnd
 {
 // SPDX-SnippetBegin
@@ -1338,7 +1341,114 @@ InputServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 		reply->AddInt32("status", B_OK);
 		return;
 	}
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (request->what == IS_R5_SET_INPUT_METHOD_UID) {
+		// Only Login (uid 0) says who is on screen.
+		if (sender.uid != 0) {
+			reply->AddInt32("status", B_NOT_ALLOWED);
+			return;
+		}
+		int32 uid = request->GetInt32("uid", 0);
+		self->_SetInputMethodUid(uid > 0 ? (uid_t)uid : 0);
+		reply->AddInt32("status", B_OK);
+		return;
+	}
+	if (request->what == IS_R5_REGISTER_INPUT_METHOD_LINE) {
+		// A person registers the line of their own session: the uid is the
+		// one the kernel names, and the messenger must be the sender's own
+		// team, so nobody can take another person's composition text.
+		BMessenger messenger;
+		if (sender.uid == 0
+			|| request->FindMessenger("messenger", &messenger) != B_OK
+			|| messenger.Team() != sender.team) {
+			reply->AddInt32("status", B_NOT_ALLOWED);
+			return;
+		}
+		BAutolock _(self->fInputMethodLineLock);
+		self->fInputMethodLines[sender.uid] = messenger;
+		reply->AddInt32("status", B_OK);
+		return;
+	}
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 	reply->AddInt32("status", B_BAD_VALUE);
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+InputServer::_SetInputMethodUid(uid_t uid)
+{
+	BAutolock _(fInputMethodLineLock);
+	if (uid == fInputMethodUid)
+		return;
+	// The composition of the person who leaves the screen ends there; the
+	// next one never sees it.
+	if (fInputMethodLineShown) {
+		BMessenger* line = _InputMethodLineLocked();
+		if (line != NULL) {
+			BMessage stopped(B_INPUT_METHOD_EVENT);
+			stopped.AddInt32("be:opcode", B_INPUT_METHOD_STOPPED);
+			line->SendMessage(&stopped, (BHandler*)NULL, 0);
+		}
+		fInputMethodLineShown = false;
+	}
+	fInputMethodUid = uid;
+}
+
+
+//! fInputMethodLineLock must be held. NULL on Sign in, the lock, or when
+//! the person on screen has no line (then there is no bottom line).
+BMessenger*
+InputServer::_InputMethodLineLocked()
+{
+	if (fInputMethodUid == 0)
+		return NULL;
+	std::map<uid_t, BMessenger>::iterator found
+		= fInputMethodLines.find(fInputMethodUid);
+	if (found == fInputMethodLines.end() || !found->second.IsValid())
+		return NULL;
+	return &found->second;
+}
+
+
+//! Never waits: the event thread must not block on a person's program.
+void
+InputServer::_SendToInputMethodLine(BMessage* event, bool starting)
+{
+	BAutolock _(fInputMethodLineLock);
+	if (!starting && !fInputMethodLineShown)
+		return;
+	BMessenger* line = _InputMethodLineLocked();
+	if (line == NULL)
+		return;
+	BMessage copy(*event);
+	if (line->SendMessage(&copy, (BHandler*)NULL, 0) == B_OK && starting)
+		fInputMethodLineShown = true;
+}
+
+
+void
+InputServer::_StopInputMethodLine()
+{
+	BAutolock _(fInputMethodLineLock);
+	if (!fInputMethodLineShown)
+		return;
+	BMessenger* line = _InputMethodLineLocked();
+	if (line != NULL) {
+		BMessage stopped(B_INPUT_METHOD_EVENT);
+		stopped.AddInt32("be:opcode", B_INPUT_METHOD_STOPPED);
+		line->SendMessage(&stopped, (BHandler*)NULL, 0);
+	}
+	fInputMethodLineShown = false;
 }
 // SPDX-SnippetEnd
 
@@ -2240,24 +2350,29 @@ InputServer::_MethodizeEvents(EventList& events)
 						removeEvent = false;
 					}
 				} else {
-					if (fInputMethodWindow == NULL
-						&& opcode == B_INPUT_METHOD_STARTED)
-						fInputMethodWindow = new (nothrow) BottomlineWindow();
-
-					if (fInputMethodWindow != NULL) {
-						EventList newEvents;
-						fInputMethodWindow->HandleInputMethodEvent(event, newEvents);
-
-						if (!newEvents.IsEmpty()) {
-							events.AddList(&newEvents);
-							opcode = B_INPUT_METHOD_STOPPED;
-						}
-
-						if (opcode == B_INPUT_METHOD_STOPPED) {
-							fInputMethodWindow->PostMessage(B_QUIT_REQUESTED);
-							fInputMethodWindow = NULL;
-						}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					// input_server is uid 0 and stays on its own desktop, so
+					// a BottomlineWindow here was never seen after Sign in.
+					// The line of the person on screen (input_method_line)
+					// shows the text; the confirmed text is typed from here,
+					// also when there is no line.
+					if (opcode != B_INPUT_METHOD_STOPPED) {
+						_SendToInputMethodLine(event,
+							opcode == B_INPUT_METHOD_STARTED);
 					}
+
+					EventList newEvents;
+					BottomlineWindow::ConfirmedKeyEvents(event, newEvents);
+					if (!newEvents.IsEmpty()) {
+						events.AddList(&newEvents);
+						opcode = B_INPUT_METHOD_STOPPED;
+					}
+
+					if (opcode == B_INPUT_METHOD_STOPPED)
+						_StopInputMethodLine();
+// SPDX-SnippetEnd
 				}
 			}
 

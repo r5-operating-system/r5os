@@ -10,11 +10,26 @@
 typedef struct alac_file alac_file;
 
 alac_file *alac_create(int samplesize, int numchannels);
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * R5: the frame comes from the network. inputsize is the number of bytes
+ * in inbuffer; *outputsize is the capacity of outbuffer in bytes on the
+ * way in and the number of bytes written on the way out (0 for a frame
+ * that is malformed, too large or runs past the end of its input). */
 void alac_decode_frame(alac_file *alac,
-                       unsigned char *inbuffer,
+                       unsigned char *inbuffer, int inputsize,
                        void *outbuffer, int *outputsize);
+/* SPDX-SnippetEnd */
 void alac_set_info(alac_file *alac, char *inputbuffer);
-void alac_allocate_buffers(alac_file *alac);
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ * R5: 0 on success, -1 when the frame size is out of range or memory ran
+ * out (the buffers are then all NULL). */
+int alac_allocate_buffers(alac_file *alac);
+/* SPDX-SnippetEnd */
 void alac_free(alac_file *alac);
 
 struct alac_file
@@ -22,6 +37,13 @@ struct alac_file
     unsigned char *input_buffer;
     int input_buffer_bitaccumulator; /* used so we can do arbitary
                                         bit reads */
+    /* SPDX-SnippetBegin
+     * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+     * SPDX-License-Identifier: MIT */
+    unsigned char *input_buffer_end;	/* one past the last input byte */
+    int input_overrun;					/* a read went past the end */
+    uint32_t allocated_samples;			/* entries in each buffer below */
+    /* SPDX-SnippetEnd */
 
     int samplesize;
     int numchannels;
