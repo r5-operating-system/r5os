@@ -134,14 +134,18 @@ public:
 											{ return fCPUCount; }
 	inline				const CPUSet&	CPUMask() const
 											{ return fCPUSet; }
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	// how fast the core is, against gMaxCoreCapacity
 	inline				uint32			Capacity() const
 											{ return fCapacity; }
 	inline				void			SetCapacity(uint32 capacity)
 											{ fCapacity = capacity; }
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	inline				int32			CacheDomain() const
 											{ return fCacheDomain; }
 	inline				void			SetCacheDomain(int32 domain)
@@ -170,7 +174,11 @@ public:
 											bigtime_t activeTime);
 
 	inline				int32			GetLoad() const;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	inline				int32			GetRequestedLoad() const;
+	// SPDX-SnippetEnd
 	inline				uint32			LoadMeasurementEpoch() const
 											{ return fLoadMeasurementEpoch; }
 
@@ -197,8 +205,16 @@ private:
 
 						int32			fCoreID;
 						PackageEntry*	fPackage;
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
 						int32			fCacheDomain;
+						// SPDX-SnippetEnd
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 jmgasper
+						// SPDX-License-Identifier: MIT
 						uint32			fCapacity;
+						// SPDX-SnippetEnd
 
 						int32			fCPUCount;
 						CPUSet			fCPUSet;
@@ -277,6 +293,9 @@ extern CoreLoadHeap gCoreHighLoadHeap;
 extern rw_spinlock gCoreHeapsLock;
 extern int32 gCoreCount;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 // Cores of more than one speed (big.LITTLE, hybrid x86): the fastest have
 // gMaxCoreCapacity.
 extern bool gHeterogeneousCores;
@@ -285,14 +304,15 @@ extern uint32 gMaxCoreCapacity;
 CoreEntry* FastestIdleCore(const ThreadData* thread, uint32 minCapacity);
 CoreEntry* FastestPreemptibleCore(const ThreadData* thread, uint32 minCapacity,
 	int32 priority);
+// SPDX-SnippetEnd
 
 extern PackageEntry* gPackageEntries;
 extern IdlePackageList gIdlePackageList;
 extern rw_spinlock gIdlePackageLock;
 extern int32 gPackageCount;
 // SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 extern int32 gCacheDomainCount;
 // SPDX-SnippetEnd
 
@@ -430,11 +450,22 @@ CoreEntry::GetLoad() const
 {
 	SCHEDULER_ENTER_FUNCTION();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	// (a thread still running on the core's last CPU while that is being
 	// disabled can ask, when it is rescheduled)
 	if (fCPUCount <= 0)
 		return 0;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	return fLoad / fCPUCount;
+	// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 }
 
 
@@ -447,6 +478,7 @@ CoreEntry::GetRequestedLoad() const
 
 	if (fCPUCount <= 0)
 		return 0;
+// SPDX-SnippetEnd
 	return fLoad / fCPUCount;
 }
 

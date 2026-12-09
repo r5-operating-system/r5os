@@ -4,14 +4,14 @@
 #
 # The extended desktop in QEMU, the guest side (docs/DISPLAY-CORE.md,
 # "Extended desktop"). scripts/qemu-multiscreen.py plants this as
-# /boot/home/mstest and starts it from the UserBootscript. QEMU has one
+# /boot/home/users/user/mstest and starts it from the UserBootscript. QEMU has one
 # display, so the second screen is app_server's test screen in memory
 # (multi_screen_test_output), which writes /tmp/r5-screen-<id>.ppm. This
 # script puts a window across the seam, opens the Display page, and says
 # on the serial port when the host should take a screendump:
 # "shot NAME".
 
-out=/boot/home/mstests
+out=/boot/home/users/user/mstests
 mkdir -p "$out"
 say() { echo "mstest: $*" > /dev/dprintf 2> /dev/null; }
 note() { echo "$*" >> "$out/notes.txt"; }

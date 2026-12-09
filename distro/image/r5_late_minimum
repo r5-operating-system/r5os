@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Late image script for the minimum image (Haiku's minimum-* profiles,
+# HAIKU_IMAGE_LATE_USER_SCRIPTS in distro/UserBuildConfig). build_haiku_image
+# sources it while it populates the image, so $rm, $mkdir, $ln, $cp and
+# $tPrefix are the image's own commands and path.
+#
+# Home layout (owner, 9 Dec 2026): /boot/home is a system folder owned by
+# root, every person lives in /boot/home/users/<name>, and root's home is
+# /boot/system/var/root. The minimum image has no person, only root, so
+# Haiku's home skeleton (Desktop, config, the boot scripts) becomes root's
+# home. The regular image does the same for its account in r5_late_image.
+
+echo "R5: moving the home skeleton to /boot/system/var/root"
+if [ -n "${fsShellCommand:-}" ]; then
+	r5Mv="$fsShellCommand mv"
+else
+	r5Mv=mv
+fi
+$r5Mv "${tPrefix}home" "${tPrefix}r5-home-skeleton"
+$mkdir -p "${tPrefix}home/users"
+$mkdir -p "${tPrefix}home/Shared"
+$mkdir -p "${tPrefix}system/var"
+# common-tail makes an empty system/var/root; the skeleton takes its place.
+$rm -rf "${tPrefix}system/var/root"
+$r5Mv "${tPrefix}r5-home-skeleton" "${tPrefix}system/var/root"
+# Haiku's "Home" link on the Desktop points at /boot/home; root's home is one
+# folder up from its Desktop.
+$rm -f "${tPrefix}system/var/root/Desktop/Home"
+$ln -s .. "${tPrefix}system/var/root/Desktop/Home"
+# Haiku's kernel settings file belongs to the computer:
+# /boot/system/settings/kernel/drivers, which the kernel and the boot loader
+# read (libroot's driver_settings.cpp).
+$mkdir -p "${tPrefix}system/settings/kernel/drivers"
+$r5Mv "${tPrefix}system/var/root/config/settings/kernel/drivers/kernel" \
+	"${tPrefix}system/settings/kernel/drivers/kernel"
+# The marker tells Login, where it runs, that no old home needs moving.
+r5LayoutMarker="$(mktemp)"
+printf 'done\n' > "$r5LayoutMarker"
+$cp "${sPrefix}$r5LayoutMarker" "${tPrefix}system/settings/r5-home-layout"
+rm -f "$r5LayoutMarker"
+if [ -n "${fsShellCommand:-}" ]; then
+	$fsShellCommand chmod 755 "${tPrefix}home"
+	$fsShellCommand chmod 755 "${tPrefix}home/users"
+	$fsShellCommand chmod 700 "${tPrefix}system/var/root"
+	$fsShellCommand chmod 644 "${tPrefix}system/settings/r5-home-layout"
+fi

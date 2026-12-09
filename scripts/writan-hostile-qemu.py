@@ -198,24 +198,24 @@ def main():
         guest = handle.read().replace("\r\n", "\n")
     with open(os.path.join(stage, "writantest"), "w", newline="\n") as handle:
         handle.write(guest)
-    boot = "myfs/home/config/settings/boot"
+    boot = "myfs/home/users/user/config/settings/boot"
     cmds = [
-        "mkdir myfs/home/config/settings",
+        "mkdir myfs/home/users/user/config/settings",
         "mkdir " + boot,
-        "mkdir myfs/home/hostile",
+        "mkdir myfs/home/users/user/hostile",
         "rm " + boot + "/UserBootscript",
-        "rm myfs/home/writantest",
-        "rm myfs/home/WritanHostileTest",
-        "cp :%s/writantest myfs/home/writantest" % stage,
-        "cp :%s myfs/home/WritanHostileTest" % test,
+        "rm myfs/home/users/user/writantest",
+        "rm myfs/home/users/user/WritanHostileTest",
+        "cp :%s/writantest myfs/home/users/user/writantest" % stage,
+        "cp :%s myfs/home/users/user/WritanHostileTest" % test,
     ]
     with open(os.path.join(stage, "UserBootscript"), "w", newline="\n") as handle:
-        handle.write("#!/bin/sh\n/bin/sh /boot/home/writantest &\n")
+        handle.write("#!/bin/sh\n/bin/sh /boot/home/users/user/writantest &\n")
     cmds.append("cp :%s/UserBootscript %s/UserBootscript" % (stage, boot))
     for name in sorted(os.listdir(HOSTILE)):
-        cmds.append("cp :%s/%s myfs/home/hostile/%s" % (HOSTILE, name, name))
+        cmds.append("cp :%s/%s myfs/home/users/user/hostile/%s" % (HOSTILE, name, name))
     if word and os.path.isfile(word):
-        cmds.append("cp :%s myfs/home/hostile/word.docx" % word)
+        cmds.append("cp :%s myfs/home/users/user/hostile/word.docx" % word)
     # Try R5, as the test signs in (installer audit H1).
     r5_try_image.plant(bfs, image, stage)
     text = bfs(image, cmds)

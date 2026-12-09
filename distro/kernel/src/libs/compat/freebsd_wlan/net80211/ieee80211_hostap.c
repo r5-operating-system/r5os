@@ -1415,6 +1415,8 @@ rsn_keymgmt(const uint8_t *sel)
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
+ */
+/*
  * Suite 8 is SAE. Suite 9 is FT over SAE. Both report SAE so a mixed
  * element can prefer it over PSK.
  */
@@ -1547,16 +1549,18 @@ ieee80211_parse_rsn(struct ieee80211vap *vap, const uint8_t *frm,
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
+ */
+/*
  * SAE wins when the element lists it next to PSK. An unknown suite still
  * falls through to PSK, as this parser did before.
  */
 	if (w & RSN_ASE_SAE_UNSPEC)
 		rsn->rsn_keymgmt = RSN_ASE_SAE_UNSPEC;
 	else if (w & RSN_ASE_8021X_UNSPEC)
+/* SPDX-SnippetEnd */
 		rsn->rsn_keymgmt = RSN_ASE_8021X_UNSPEC;
 	else
 		rsn->rsn_keymgmt = RSN_ASE_8021X_PSK;
-/* SPDX-SnippetEnd */
 
 	/* optional RSN capabilities */
 	if (len >= 2) {

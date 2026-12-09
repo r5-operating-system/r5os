@@ -293,12 +293,11 @@ r5_read_settings(void)
 	if (gSettingsReady)
 		return;
 	gSettingsReady = true;
-	char base[512];
-	char path[640];
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, -1, false, base, sizeof(base)) != B_OK)
-		return;
-	snprintf(path, sizeof(path), "%s/kernel/drivers/radeon_hd", base);
-	FILE *file = fopen(path, "r");
+	// The computer's driver settings (home layout, 9 Dec 2026), the same
+	// file for every person; the old place in /boot/home until R5 2027.1.
+	FILE *file = fopen("/boot/system/settings/kernel/drivers/radeon_hd", "r");
+	if (file == NULL)
+		file = fopen("/boot/home/config/settings/kernel/drivers/radeon_hd", "r");
 	if (file == NULL)
 		return;
 	char line[256];

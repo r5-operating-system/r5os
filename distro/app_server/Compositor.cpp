@@ -118,17 +118,11 @@ load_settings(settings& out)
 	// checks, Lavapipe otherwise. gpu_compositor false is the opt-out.
 	out.want = true;
 	out.scanout = GPUCopy::ReleaseDefault();
-	char path[B_PATH_NAME_LENGTH];
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, -1, false, path,
-			sizeof(path)) != B_OK)
-		return;
-	if (strlcat(path, "/kernel/drivers/radeon_hd", sizeof(path))
-			>= sizeof(path))
-		return;
 	// 6 Dec 2026 (audit 3.8): Haiku's driver settings parser, as the
 	// radeon_hd driver and SkiaOffscreen read the same file, from the
-	// same directory (B_USER_SETTINGS_DIRECTORY/kernel/drivers). A value
-	// is a whole word: "gpu_draw false_extra" is not "false".
+	// same directory (/boot/system/settings/kernel/drivers since the home
+	// layout of 9 Dec 2026). A value is a whole word: "gpu_draw
+	// false_extra" is not "false".
 	void* handle = load_driver_settings("radeon_hd");
 	if (handle == NULL) {
 		fprintf(stderr, "app_server: radeon_hd settings none\n");
@@ -189,6 +183,11 @@ load_settings(settings& out)
 		&& value >= 4 && value <= 1024)
 		out.lavapipeWindowBudget = value;
 	unload_driver_settings(handle);
+	// load_driver_settings() reads the system file, else the old one in
+	// /boot/home (home layout, 9 Dec 2026); the log names the one it found.
+	const char* path = "/boot/system/settings/kernel/drivers/radeon_hd";
+	if (access(path, F_OK) != 0)
+		path = "/boot/home/config/settings/kernel/drivers/radeon_hd";
 	fprintf(stderr, "app_server: radeon_hd settings %s\n", path);
 	syslog(LOG_INFO, "app_server: radeon_hd settings %s\n", path);
 }
