@@ -2288,4 +2288,3 @@ r5_admin_proxy_stop(r5_admin_proxy* proxy)
 	wipe_memory(proxy->secret, kProxySecretSize);
 	delete proxy;
 }
-
