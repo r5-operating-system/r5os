@@ -661,22 +661,21 @@ public:
 			rgb_color fill = chosen ? mix_color(document, accent, 28) : document;
 			if (!IsEnabled())
 				fill = mix_color(fill, ui_color(B_PANEL_BACKGROUND_COLOR), 128);
-			SetHighColor(fill);
-			r5_fill_round_rect(this, part, radius, radius);
-			SetHighColor(chosen ? accent : border);
-			StrokeRoundRect(part, radius, radius);
-			if (chosen) {
-				StrokeRoundRect(part.InsetByCopy(1, 1), radius - 1,
-					radius - 1);
-			}
-			if (chosen && focus) {
-				rgb_color halo = accent;
-				halo.alpha = 80;
-				SetDrawingMode(B_OP_ALPHA);
-				SetHighColor(halo);
-				StrokeRoundRect(part.InsetByCopy(2, 2), radius - 2,
-					radius - 2);
-				SetDrawingMode(B_OP_COPY);
+			// The border, the chosen ring and the focus halo are filled
+			// rings, one inside the other: a 1 px StrokeRoundRect() left
+			// the arcs paler than the sides. The halo is the accent at 80.
+			int32 lines = chosen ? (focus ? 3 : 2) : 1;
+			for (int32 line = 0; line <= lines; line++) {
+				rgb_color color = fill;
+				if (line < lines) {
+					color = chosen ? accent : border;
+					if (line == 2)
+						color = mix_color(fill, accent, 80);
+				}
+				SetHighColor(color);
+				r5_fill_round_rect(this, part.InsetByCopy(line, line),
+					std::max(radius - line, 0.0f),
+					std::max(radius - line, 0.0f));
 			}
 
 			float left = part.left + px(12);

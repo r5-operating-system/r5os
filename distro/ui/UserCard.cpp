@@ -33,6 +33,7 @@
 #include <Message.h>
 #include <String.h>
 
+#include <algorithm>
 #include <math.h>
 #include <new>
 
@@ -314,21 +315,15 @@ BUserCard::Draw(BRect updateRect)
 	if (IsFocus() && !fData->selected)
 		border = ui_color(B_KEYBOARD_NAVIGATION_COLOR);
 
-	r5ui_fill_round_rect(this, bounds, radius, background);
-
-	SetHighColor(border);
-	StrokeRoundRect(bounds, radius, radius);
-
+	// The border and the glow are filled rings, so their arcs match the
+	// sides. The glow is the accent at 60 over the card.
 	if (fData->selected) {
-		BRect inner = bounds;
-		inner.InsetBy(1.0f, 1.0f);
-		rgb_color glow = accent;
-		glow.alpha = 60;
-		SetDrawingMode(B_OP_ALPHA);
-		SetHighColor(glow);
-		StrokeRoundRect(inner, radius - 1.0f, radius - 1.0f);
-		SetDrawingMode(B_OP_COPY);
-	}
+		r5ui_fill_round_rect(this, bounds, radius, border);
+		r5ui_fill_framed(this, bounds.InsetByCopy(1.0f, 1.0f),
+			std::max(radius - 1.0f, 0.0f),
+			mix_color(background, accent, 60), background);
+	} else
+		r5ui_fill_framed(this, bounds, radius, border, background);
 
 	float avatarSize = floorf(38.0f * u);
 	float padding = 10.0f * u;

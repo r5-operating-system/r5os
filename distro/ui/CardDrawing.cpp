@@ -143,6 +143,20 @@ r5ui_fill_round_rect(BView* view, BRect frame, float radius, rgb_color color)
 
 
 void
+r5ui_fill_framed(BView* view, BRect frame, float radius, rgb_color line,
+	rgb_color face, float width)
+{
+	if (view == NULL)
+		return;
+	width = std::max(width, 1.0f);
+	r5ui_fill_round_rect(view, frame, radius, line);
+	BRect inner = frame.InsetByCopy(width, width);
+	if (inner.IsValid())
+		r5ui_fill_round_rect(view, inner, std::max(radius - width, 0.0f), face);
+}
+
+
+void
 r5ui_fill_ellipse(BView* view, BRect frame, rgb_color color)
 {
 	if (view == NULL)

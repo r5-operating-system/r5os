@@ -84,6 +84,8 @@ Added 9 Dec 2026, at the end of `<R5UI.h>`. The shapes of `BView::FillRoundRect(
 
 Each one draws with `B_OP_ALPHA`, `B_PIXEL_ALPHA` and `B_ALPHA_COMPOSITE`, so the antialiased edge is blended with what is already in the view, on a panel and on glass. Then it puts the view's drawing and blending modes back; the high color is not changed. In `B_OP_COPY`, the default, Painter blends that edge with the view's low color instead, which leaves light or dark corners wherever the low color is not the color under the shape (the Sign in field in build w39). Use these for a round shape of a single color in a view that draws its own surfaces. A shape with a pattern or a gradient keeps `BView`'s own call. libr5ui's own cards, notes, buttons, sidebar and fields use them, and so do the R5 programs that draw round shapes of their own.
 
+A line round a round shape (a border, a focus or selection ring) is drawn the same way, not with a 1 px `StrokeRoundRect()` or `StrokeEllipse()`: a stroke keeps the straight sides on whole pixels but spreads each arc over two pixel rows, so the corners look paler than the sides. Fill the shape in the line colour, then fill it again inset by the line width (radius minus the width) in the opaque face colour. That is how the control look draws a text field, and how libr5ui's cards, choice cards, card strip, user card, note, accent button, segmented control and colour dots draw their lines.
+
 ## Screen picture
 
 `r5_screen_draw()` draws the frame Settings uses for a screen. Notifications, Desktop and Deskbar, and Display all call it. The caller draws anything that sits on the glass, and any label outside the frame.

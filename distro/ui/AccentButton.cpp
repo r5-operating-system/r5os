@@ -144,9 +144,9 @@ BAccentButton::Draw(BRect updateRect)
 	rgb_color border = tint_color(fill, 1.12f);
 
 	// The corners show the parent: the view has a transparent background.
-	r5ui_fill_round_rect(this, bounds, radius, fill);
-	SetHighColor(border);
-	StrokeRoundRect(bounds, radius, radius);
+	// The border as a filled ring: a 1 px stroke spread the arcs over two
+	// pixel rows, so the corners were paler than the sides.
+	r5ui_fill_framed(this, bounds, radius, border, fill);
 
 	if (IsEnabled() && Value() != B_CONTROL_ON) {
 		// The soft light along the top edge.
@@ -159,12 +159,11 @@ BAccentButton::Draw(BRect updateRect)
 	}
 
 	if (IsFocus() && Window() != NULL && Window()->IsActive()) {
+		// White at 150 over the face, filled so the arcs match the sides.
 		BRect ring = bounds.InsetByCopy(2.0f * u, 2.0f * u);
-		SetDrawingMode(B_OP_ALPHA);
-		SetHighColor(255, 255, 255, 150);
 		float ringRadius = std::max(radius - 1, 0.0f);
-		StrokeRoundRect(ring, ringRadius, ringRadius);
-		SetDrawingMode(B_OP_COPY);
+		r5ui_fill_framed(this, ring, ringRadius,
+			mix_color(fill, make_color(255, 255, 255), 150), fill);
 	}
 
 	const char* label = Label();
