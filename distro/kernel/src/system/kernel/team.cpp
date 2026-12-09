@@ -8,11 +8,15 @@
  * Distributed under the terms of the NewOS License.
  */
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * R5OS modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work.
  */
+// SPDX-SnippetEnd
 
 
 /*!	Team functions */
@@ -946,9 +950,9 @@ Team::CPUTime(bool ignoreCurrentRun, Thread* lockedThread) const
 
 	for (Thread* thread = thread_list.First(); thread != NULL;
 			thread = thread_list.GetNext(thread)) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		(void)lockedThread;
 		bigtime_t userTime;
 		bigtime_t kernelTime;
@@ -958,10 +962,14 @@ Team::CPUTime(bool ignoreCurrentRun, Thread* lockedThread) const
 		time += kernelTime + userTime;
 
 		if (lastTime != 0) {
+		// SPDX-SnippetEnd
 			if (!ignoreCurrentRun || thread != currentThread)
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-License-Identifier: MIT
 				time += now - lastTime;
+				// SPDX-SnippetEnd
 		}
-// SPDX-SnippetEnd
 	}
 
 	return time;
@@ -983,9 +991,9 @@ Team::UserCPUTime() const
 
 	for (Thread* thread = thread_list.First(); thread != NULL;
 			thread = thread_list.GetNext(thread)) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		bigtime_t userTime;
 		bigtime_t kernelTime;
 		bigtime_t lastTime;
@@ -995,7 +1003,7 @@ Team::UserCPUTime() const
 
 		if (lastTime != 0 && !inKernel)
 			time += now - lastTime;
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 	}
 
 	return time;
@@ -2840,9 +2848,9 @@ common_get_team_usage_info(team_id id, int32 who, team_usage_info* info,
 		{
 			for (Thread* thread = team->thread_list.First(); thread != NULL;
 					thread = team->thread_list.GetNext(thread)) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-License-Identifier: MIT
 				bigtime_t threadUserTime;
 				bigtime_t threadKernelTime;
 				bigtime_t threadLastTime;
@@ -2851,7 +2859,7 @@ common_get_team_usage_info(team_id id, int32 who, team_usage_info* info,
 					threadLastTime, threadInKernel);
 				kernelTime += threadKernelTime;
 				userTime += threadUserTime;
-// SPDX-SnippetEnd
+				// SPDX-SnippetEnd
 			}
 
 			kernelTime += team->dead_threads_kernel_time;
@@ -2867,9 +2875,9 @@ common_get_team_usage_info(team_id id, int32 who, team_usage_info* info,
 
 				for (Thread* thread = child->thread_list.First(); thread != NULL;
 						thread = child->thread_list.GetNext(thread)) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+					// SPDX-License-Identifier: MIT
 					bigtime_t threadUserTime;
 					bigtime_t threadKernelTime;
 					bigtime_t threadLastTime;
@@ -2878,7 +2886,7 @@ common_get_team_usage_info(team_id id, int32 who, team_usage_info* info,
 						threadLastTime, threadInKernel);
 					kernelTime += threadKernelTime;
 					userTime += threadUserTime;
-// SPDX-SnippetEnd
+					// SPDX-SnippetEnd
 				}
 
 				kernelTime += child->dead_threads_kernel_time;

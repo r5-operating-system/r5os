@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<!--
+  SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+  SPDX-License-Identifier: MIT
+-->
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Buffers from programs</title>
+	<link rel="preconnect" href="https://fonts.googleapis.com" />
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+	<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet" />
+	<link rel="stylesheet" href="r5book.css" />
+</head>
+<body data-page="user-buffers">
+
+<div class="book">
+	<aside class="toc"></aside>
+
+	<main class="page">
+		<div class="breadcrumb"><a href="index.html">R5Book</a> &rsaquo; <a href="index.html#drivers">Drivers</a> &rsaquo; Buffers from programs</div>
+
+		<section class="page-hero">
+			<span class="kit-label">Drivers &middot; &lt;KernelExport.h&gt; &middot; ioctl, read, write</span>
+			<h1>Buffers from programs</h1>
+			<p>A program talks to a driver by handing it pointers and sizes: the buffer of
+			<code class="inline">read()</code>, <code class="inline">write()</code> and <code class="inline">ioctl()</code>,
+			and often more pointers inside an ioctl's request. The program chooses every one of those values. A
+			driver that copies to or from them without a check lets any account read or overwrite kernel memory,
+			or stop the machine. This page gives the rules every R5 driver follows.</p>
+		</section>
+
+		<nav class="on-this-page" aria-label="On this page">
+			<h3>What is in this page</h3>
+			<ul>
+				<li><a href="#rules">The rules</a> &mdash; Check the whole range, then copy with user_memcpy().</li>
+				<li><a href="#calls">The calls</a> &mdash; is_user_address_range(), user_memcpy(), user_strlcpy(), user_memset().</li>
+				<li><a href="#what-is-checked">What the kernel checks for you</a> &mdash; And what it does not.</li>
+				<li><a href="#example">Example</a> &mdash; An ioctl with a pointer inside its request.</li>
+				<li><a href="#locks">Copies and locks</a> &mdash; Copy back after the lock is released.</li>
+			</ul>
+		</nav>
+
+		<table class="facts">
+			<tr><th>Declared in</th><td>&lt;KernelExport.h&gt; (user_memcpy() and the other copies); the private &lt;kernel.h&gt; (is_user_address_range(), IS_USER_ADDRESS())</td></tr>
+			<tr><th>Applies to</th><td>Every driver, file system and generic syscall that takes a pointer from a program</td></tr>
+			<tr><th>Contract</th><td>docs/KERNEL.md</td></tr>
+		</table>
+
+		<section class="entry" id="rules">
+			<div class="entry-header"><h2 class="plain">The rules</h2></div>
+			<ol>
+				<li>Never read or write a program's pointer directly, with <code class="inline">memcpy()</code>, a
+				dereference or a string call. On a processor with SMAP that is a kernel panic even for a valid
+				buffer, and on any processor it trusts an address the program chose.</li>
+				<li>Before the first copy, check the whole range with
+				<code class="inline">is_user_address_range(pointer, size)</code>, not only the start. Return
+				<code class="inline">B_BAD_ADDRESS</code> when it fails.</li>
+				<li>Copy with <code class="inline">user_memcpy()</code>, <code class="inline">user_strlcpy()</code> or
+				<code class="inline">user_memset()</code>, and return <code class="inline">B_BAD_ADDRESS</code> when the
+				copy fails. These calls survive a page that is not there; they do not check where the address points.</li>
+				<li>Work on a copy in kernel memory. Read the request in once, check its fields, use the copy, and
+				write the answer back at the end. A program can change its own memory while the driver runs, so
+				checking a field in the program's memory and then reading it again is a race.</li>
+				<li>Check sizes and counts from the request against a limit before you allocate or copy, and watch
+				for overflow when a count is multiplied by an element size.</li>
+			</ol>
+		</section>
+
+		<section class="entry" id="calls">
+			<div class="entry-header"><h2 class="plain">The calls</h2><span class="kind">functions</span></div>
+			<div class="member"><div class="sig">static inline bool is_user_address_range(const void* address, size_t size);</div>
+				<p>True when every byte from <code class="inline">address</code> to
+				<code class="inline">address + size - 1</code> lies in the user half of the address space, and the sum
+				does not overflow. <code class="inline">IS_USER_ADDRESS()</code> checks a single address.</p></div>
+			<div class="member"><div class="sig">status_t user_memcpy(void* to, const void* from, size_t size);
+ssize_t user_strlcpy(char* to, const char* from, size_t size);
+status_t user_memset(void* data, char c, size_t count);</div>
+				<p>Copy between kernel and user memory with a fault handler, so a missing page gives an error instead
+				of a panic. On x86_64 a non-canonical address, one between the user half and the kernel half, gives a
+				general protection fault rather than a page fault; since 9 Dec 2026 R5 sends that fault to the same
+				handler, and the call returns <code class="inline">B_BAD_ADDRESS</code>. A copy still never checks
+				that the address belongs to the program: that is rule 2.</p></div>
+		</section>
+
+		<section class="entry" id="what-is-checked">
+			<div class="entry-header"><h2 class="plain">What the kernel checks for you</h2></div>
+			<table class="spec">
+				<tr><th>Path</th><th>Checked before your hook runs</th><th>Your part</th></tr>
+				<tr><td><code>read()</code>, <code>write()</code></td><td>The whole buffer is in user memory</td><td>Copy with <code>user_memcpy()</code></td></tr>
+				<tr><td><code>ioctl()</code> buffer</td><td>Only that the buffer is not in the kernel half; not its length</td><td>Check the length you copy with <code>is_user_address_range()</code></td></tr>
+				<tr><td>A pointer inside an ioctl request</td><td>Nothing</td><td>All rules above</td></tr>
+				<tr><td>A generic syscall (<code>_user_generic_syscall()</code>)</td><td>Nothing</td><td>All rules above</td></tr>
+			</table>
+			<p>A device that only root may open still follows the rules. The rules cost a few instructions, and a
+			device's permissions change more often than its code.</p>
+		</section>
+
+		<section class="entry" id="example">
+			<div class="entry-header"><h2 class="plain">Example</h2></div>
+<pre class="code"><span class="k">struct</span> my_query {
+	uint32  count;
+	uint64  values;     <span class="c">// pointer to count uint64s in the program</span>
+};
+
+<span class="k">static</span> status_t
+my_ioctl(<span class="k">void</span>* cookie, uint32 op, <span class="k">void</span>* buffer, size_t length)
+{
+	<span class="k">if</span> (op != MY_QUERY)
+		<span class="k">return</span> B_DEV_INVALID_IOCTL;
+
+	my_query query;
+	<span class="k">if</span> (length &lt; <span class="k">sizeof</span>(query)
+		|| !is_user_address_range(buffer, <span class="k">sizeof</span>(query))
+		|| user_memcpy(&amp;query, buffer, <span class="k">sizeof</span>(query)) != B_OK)
+		<span class="k">return</span> B_BAD_ADDRESS;
+
+	<span class="k">if</span> (query.count == 0 || query.count &gt; kMaxValues)
+		<span class="k">return</span> B_BAD_VALUE;
+
+	uint64 values[kMaxValues];
+	_FillValues(cookie, values, query.count);
+
+	<span class="k">void</span>* target = (<span class="k">void</span>*)(addr_t)query.values;
+	size_t bytes = query.count * <span class="k">sizeof</span>(uint64);
+	<span class="k">if</span> (!is_user_address_range(target, bytes)
+		|| user_memcpy(target, values, bytes) != B_OK)
+		<span class="k">return</span> B_BAD_ADDRESS;
+	<span class="k">return</span> B_OK;
+}</pre>
+		</section>
+
+		<section class="entry" id="locks">
+			<div class="entry-header"><h2 class="plain">Copies and locks</h2></div>
+			<p>A copy from or to a program can fault in a page and wait for the disk. Do not hold a spinlock while
+			you copy, and keep a mutex only when you must. Copy the request in before you take the lock, work on the
+			kernel copy, release the lock, and then copy the answer out.</p>
+			<p>When a lock is dropped in the middle of a call, for example while the driver clears memory or waits
+			for room, re-check everything it protected once you hold it again. A slot or a count taken before the
+			wait may belong to another thread of the same program afterwards.</p>
+			<div class="see-also">
+				<strong>See also</strong>
+				<a href="dma-for-drivers.html">DMA for drivers</a>
+			</div>
+		</section>
+	</main>
+</div>
+
+<script src="r5book.js"></script>
+</body>
+</html>

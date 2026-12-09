@@ -207,6 +207,7 @@ New R5 files and other files we deliberately cover follow the [REUSE specificati
 - `LICENSES/MIT.txt` — MIT, used by R5's own code, by Haiku, and by components already in this tree.
 - `LICENSES/GPL-3.0-or-later.txt` — GNU GPL version 3. Used by the R5 artwork, and by the VirtualBox Guest Additions under their GPL-3.0-only terms.
 - `LICENSES/OFL-1.1.txt` — SIL Open Font License 1.1, used by Manrope. The font directory also keeps the upstream `OFL.txt`, which adds the copyright line.
+- `LICENSES/CC-BY-4.0.txt` — Creative Commons Attribution 4.0, used by `CODE_OF_CONDUCT.md`. That file is the Contributor Covenant 2.1, unmodified apart from the contact for reports; its own last section gives the attribution. It is a project document, not part of the image.
 
 Add a text when a covered file needs it. Do not edit the official wording. A root `LICENSE` file, if one is added later, explains this policy. It does not override per-file notices.
 

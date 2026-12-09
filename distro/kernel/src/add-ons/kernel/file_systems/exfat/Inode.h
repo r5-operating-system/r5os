@@ -53,8 +53,12 @@ public:
 			void		MetaUnlock();
 			void		ReadLock();
 			void		ReadUnlock();
+			// SPDX-SnippetEnd
 
 			status_t	UpdateNodeFromDisk();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			void		EnsureCache();
 			// SPDX-SnippetEnd
 
@@ -69,7 +73,7 @@ public:
 			mode_t		Mode() const;
 			off_t		Size() const { return fFileInfoEntry.file_info.Size(); }
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			off_t		ValidSize() const
 							{ return B_LENDIAN_TO_HOST_INT64(
@@ -117,10 +121,6 @@ public:
 			bool		LookupCacheFind(const char* name, ino_t* idOut) const;
 			void		LookupCacheStore(const char* name, ino_t id);
 			void		LookupCacheClear();
-			// SPDX-SnippetEnd
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			uid_t		UserID() const { return fVolume->OwnerUID(); }
 			gid_t		GroupID() const { return fVolume->OwnerGID(); }
 			// SPDX-SnippetEnd
@@ -128,23 +128,39 @@ public:
 							{ GetModificationTime(timespec); }
 			void		GetModificationTime(struct timespec &timespec) const
 							{ _GetTimespec(fFileEntry.file.ModificationDate(),
+								// SPDX-SnippetBegin
+								// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+								// SPDX-License-Identifier: MIT
 								fFileEntry.file.ModificationTime(),
 								fFileEntry.file.modification_time_low,
 								fFileEntry.file.reserved2[1], timespec); }
+								// SPDX-SnippetEnd
 			void		GetCreationTime(struct timespec &timespec) const
 							{ _GetTimespec(fFileEntry.file.CreationDate(),
+								// SPDX-SnippetBegin
+								// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+								// SPDX-License-Identifier: MIT
 								fFileEntry.file.CreationTime(),
 								fFileEntry.file.creation_time_low,
 								fFileEntry.file.reserved2[0], timespec); }
+								// SPDX-SnippetEnd
 			void		GetAccessTime(struct timespec &timespec) const
 							{ _GetTimespec(fFileEntry.file.AccessDate(),
+								// SPDX-SnippetBegin
+								// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+								// SPDX-License-Identifier: MIT
 								fFileEntry.file.AccessTime(), 0,
 								fFileEntry.file.reserved2[2], timespec); }
+								// SPDX-SnippetEnd
 
 			Volume*		GetVolume() const { return fVolume; }
 
 			status_t	FindBlock(off_t logical, off_t& physical,
+							// SPDX-SnippetBegin
+							// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+							// SPDX-License-Identifier: MIT
 							off_t *_length = NULL, off_t maxRun = 0);
+							// SPDX-SnippetEnd
 			status_t	ReadAt(off_t pos, uint8 *buffer, size_t *length);
 			status_t	FillGapWithZeros(off_t start, off_t end);
 
@@ -163,8 +179,12 @@ private:
 						Inode &operator=(const Inode&);
 							// no implementation
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			void		_GetTimespec(uint16 date, uint16 time, uint8 tenMs,
 							uint8 utcOffset, struct timespec &timespec) const;
+			// SPDX-SnippetEnd
 			void		_Init();
 
 			rw_lock		fLock;

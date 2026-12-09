@@ -36,10 +36,14 @@ class XHCIRootHub;
 /* The endpoint ring needs space for 2 TRBs per transfer
  * (one for the link TRB, and one for the Event Data TRB). */
 #define XHCI_ENDPOINT_RING_SIZE	(XHCI_MAX_TRANSFERS * 2)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 // The VIA VL805 fetches TRBs past the end of a ring or a TD. Only that
 // controller keeps this many unused TRBs after them. RenkuOS 942e51e6d6
 // and dc8872b982.
 #define XHCI_TRB_OVERFETCH		32
+// SPDX-SnippetEnd
 
 
 struct xhci_td : public DoublyLinkedListLinkImpl<xhci_td> {
@@ -47,8 +51,12 @@ struct xhci_td : public DoublyLinkedListLinkImpl<xhci_td> {
 	phys_addr_t	trb_addr;
 	uint32		trb_count;
 	uint32		trb_used;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Witold Bołt
+	// SPDX-License-Identifier: MIT
 	uint8		ring_link;
 	uint8		ring_event_data;
+	// SPDX-SnippetEnd
 
 	void**		buffers;
 	phys_addr_t* buffer_addrs;
@@ -56,14 +64,14 @@ struct xhci_td : public DoublyLinkedListLinkImpl<xhci_td> {
 	uint32		buffer_count;
 
 	Transfer*	transfer;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// A transfer with physical vecs (usb_disk): the device addresses the
 	// DMA layer gave them, given back in FreeDescriptor().
 	generic_io_vec* dma_vecs;
 	uint32		dma_vec_count;
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	uint8		trb_completion_code;
 	int32		td_transferred;
 	int32		trb_left;
@@ -89,11 +97,19 @@ struct xhci_endpoint {
 	DoublyLinkedList<xhci_td> td_list;
 	uint8			used;
 	uint8			next;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	bool			recovering;
+	// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		// A halted endpoint is being reset. A transfer linked meanwhile
 		// is rung once that reset has finished.
 
 	xhci_trb*		trbs;
+		// SPDX-SnippetEnd
 	phys_addr_t 	trb_addr;
 };
 
@@ -103,7 +119,11 @@ struct xhci_device {
 	uint8 address;
 	area_id trb_area;
 	phys_addr_t trb_addr;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	struct xhci_trb *trbs;
+	// SPDX-SnippetEnd
 
 	area_id input_ctx_area;
 	phys_addr_t input_ctx_addr;
@@ -139,7 +159,11 @@ public:
 
 	virtual	status_t			NotifyPipeChange(Pipe *pipe,
 									usb_change change);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	virtual	status_t			PlatformResetPort(uint8 index);
+	// SPDX-SnippetEnd
 
 	virtual	Device *			AllocateDevice(Hub *parent,
 									int8 hubAddress, uint8 hubPort,
@@ -176,8 +200,12 @@ private:
 			uint8				_GetEndpointState(xhci_endpoint* ep);
 
 			status_t			_InsertEndpointForPipe(Pipe *pipe);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Witold Bołt
+			// SPDX-License-Identifier: MIT
 			void				_ClearRingEntries(xhci_endpoint* endpoint,
 									uint8 start, uint8 count);
+			// SPDX-SnippetEnd
 			status_t			_RemoveEndpointForPipe(Pipe *pipe);
 
 			// Event management
@@ -226,9 +254,13 @@ private:
 									uint8 slot);
 			status_t			ResetEndpoint(bool preserve, xhci_endpoint* endpoint);
 			status_t			StopEndpoint(bool suspend, xhci_endpoint* endpoint);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			void				RecoverHaltedEndpoint(xhci_endpoint* endpoint);
 			void				_RecoverHaltedEndpoint(xhci_endpoint* endpoint,
 									xhci_td* td);
+			// SPDX-SnippetEnd
 			status_t			SetTRDequeue(uint64 dequeue, uint16 stream,
 									uint8 endpoint, uint8 slot);
 			status_t			ResetDevice(uint8 slot);
@@ -259,9 +291,9 @@ private:
 
 			void				_SwitchIntelPorts();
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			// The DMA layer (DMA.h, docs/KERNEL.md "DMA mapping and the
 			// IOMMU"). Every *_addr and dmaAddress in this driver is the
 			// address the controller uses: the physical address in
@@ -278,7 +310,7 @@ private:
 			status_t			_MapPhysicalVecs(xhci_td* td,
 									Transfer* transfer, bool directionIn);
 			void				_UnmapPhysicalVecs(xhci_td* td);
-// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 
 private:
 			area_id				fRegisterArea;
@@ -302,9 +334,9 @@ private:
 			uint32				fRingStride;
 			// SPDX-SnippetEnd
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			dma_module_info*	fDMA;
 			dma_device			fDMADevice;
 			// The USB stack's chunk pool, mapped once for this controller.
@@ -313,7 +345,7 @@ private:
 			size_t				fPoolSize;
 			phys_addr_t			fErstDMAAddress;
 			phys_addr_t			fDcbaDMAAddress;
-// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 
 			area_id				fErstArea;
 			xhci_erst_element *	fErst;
@@ -337,9 +369,17 @@ private:
 			uint8				fPortCount;
 			uint8				fSlotCount;
 			usb_speed			fPortSpeeds[XHCI_MAX_PORTS];
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			// A warm reset change that does not clear, for example a USB-C
 			// port whose lanes all carry DisplayPort.
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
 			bool				fStuckWarmResetChange[XHCI_MAX_PORTS];
+			// SPDX-SnippetEnd
 
 			// Scratchpad
 			uint32				fScratchpadCount;
@@ -365,11 +405,19 @@ private:
 			uint8				fEventCcs;
 			uint8				fCmdCcs;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			// Transfer error log rate limiting. ProcessEvents() holds
 			// fEventLock around HandleTransferComplete().
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 David Beckman
+			// SPDX-License-Identifier: MIT
 			bigtime_t			fLastTransferErrorLog;
 			uint32				fSuppressedTransferErrors;
 			uint8				fLastTransferErrorCode;
+			// SPDX-SnippetEnd
 
 			uint32				fExitLatMax;
 };

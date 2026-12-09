@@ -70,11 +70,35 @@ static const char* kGuestUidPath = "/boot/system/settings/r5-guest-uid";
 static const char* kSystemRootName = "root";
 
 
+// Groups are read with getgrnam_r(): getgrnam() returns one shared buffer
+// that another thread of Login may overwrite (reuse audit B6).
+static bool
+find_group(const char* groupName, gid_t* gid = NULL)
+{
+	struct group entry;
+	struct group* group = NULL;
+	char buffer[4096];
+	if (groupName == NULL || getgrnam_r(groupName, &entry, buffer,
+			sizeof(buffer), &group) != 0 || group == NULL)
+		return false;
+	if (gid != NULL)
+		*gid = group->gr_gid;
+	return true;
+}
+
+
 static bool
 group_has_member(const char* groupName, const char* user)
 {
-	struct group* group = getgrnam(groupName);
-	if (group == NULL || group->gr_mem == NULL || user == NULL)
+	if (groupName == NULL || user == NULL)
+		return false;
+	if (strcmp(groupName, kAdminGroupName) == 0)
+		return r5_admin_in_admin_group(user);
+	struct group entry;
+	struct group* group = NULL;
+	char buffer[4096];
+	if (getgrnam_r(groupName, &entry, buffer, sizeof(buffer), &group) != 0
+		|| group == NULL || group->gr_mem == NULL)
 		return false;
 	for (int32 i = 0; group->gr_mem[i] != NULL; i++) {
 		if (strcmp(group->gr_mem[i], user) == 0)
@@ -478,7 +502,7 @@ set_first_password(const char* login, const char* realName,
 static status_t
 ensure_admin_group(BString& errorText)
 {
-	if (getgrnam(kAdminGroupName) != NULL)
+	if (find_group(kAdminGroupName))
 		return B_OK;
 	char* argv[] = {
 		const_cast<char*>("/bin/groupadd"),
@@ -494,7 +518,7 @@ add_to_group(const char* groupName, const char* user, BString& errorText)
 {
 	if (groupName == NULL || user == NULL)
 		return B_BAD_VALUE;
-	if (getgrnam(groupName) == NULL)
+	if (!find_group(groupName))
 		return B_NAME_NOT_FOUND;
 	if (group_has_member(groupName, user))
 		return B_OK;
@@ -514,7 +538,7 @@ remove_from_group(const char* groupName, const char* user, BString& errorText)
 {
 	if (groupName == NULL || user == NULL)
 		return B_BAD_VALUE;
-	if (getgrnam(groupName) == NULL || !group_has_member(groupName, user))
+	if (!find_group(groupName) || !group_has_member(groupName, user))
 		return B_OK;
 	char* argv[] = {
 		const_cast<char*>("/bin/groupmod"),
@@ -755,9 +779,9 @@ first_free_person_uid()
 static gid_t
 users_gid()
 {
-	struct group* group = getgrnam("users");
-	if (group != NULL)
-		return group->gr_gid;
+	gid_t gid;
+	if (find_group("users", &gid))
+		return gid;
 	return 100;
 }
 
@@ -1280,7 +1304,7 @@ set_first_admin_groups(const char* name, BStringList& added)
 	}
 	static const char* kGroups[] = { kAdminGroupName, "users", "wheel", NULL };
 	for (int32 i = 0; kGroups[i] != NULL; i++) {
-		if (getgrnam(kGroups[i]) == NULL) {
+		if (!find_group(kGroups[i])) {
 			syslog(LOG_WARNING, "Login: there is no group %s", kGroups[i]);
 			continue;
 		}
@@ -2263,6 +2287,28 @@ delete_account(const char* name, bool deleteFiles, BString& error)
 }
 
 
+// The hostname file as sethostname() writes it: the name and one newline.
+// The name is letters, digits and '-', at most 63, not starting or ending
+// with '-', the rule of Settings' Rename window.
+static bool
+valid_host_name_file(const char* data, ssize_t size)
+{
+	if (data == NULL || size < 2 || size > 64 || data[size - 1] != '\n')
+		return false;
+	ssize_t length = size - 1;
+	if (data[0] == '-' || data[length - 1] == '-')
+		return false;
+	for (ssize_t i = 0; i < length; i++) {
+		char c = data[i];
+		bool letter = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+		bool digit = c >= '0' && c <= '9';
+		if (!letter && !digit && c != '-')
+			return false;
+	}
+	return true;
+}
+
+
 struct admin_grant {
 	team_id	team;
 	time_t	until;
@@ -2701,8 +2747,9 @@ refresh_machine_settings_access()
 {
 	BString error;
 	ensure_admin_group(error);
-	struct group* admin = getgrnam(kAdminGroupName);
-	gid_t gid = admin != NULL ? admin->gr_gid : 0;
+	gid_t gid = 0;
+	if (!find_group(kAdminGroupName, &gid))
+		gid = 0;
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
@@ -3530,15 +3577,26 @@ handle_admin_message(BMessage* request, BMessage& reply)
 			}
 			BString fullPath;
 			bool allowRemove = false;
+			bool hostName = false;
 			if (strcmp(target, "network/interfaces") == 0
 				|| strcmp(target, "network/wireless_networks") == 0
 				|| strcmp(target, "network/services") == 0
 				// DNS of Settings, Connections (4 Dec 2026)
-				|| strcmp(target, "network/resolv.conf") == 0) {
+				|| strcmp(target, "network/resolv.conf") == 0
+				// Let other devices find this computer (Settings,
+				// Discovery; reuse audit A4, 9 Dec 2026)
+				|| strcmp(target, "network/discovery") == 0) {
 				mkdir(kNetworkSettings, 0755);
 				fullPath.SetToFormat("/boot/system/settings/%s", target);
 			} else if (strcmp(target, "Repositories_settings") == 0) {
 				fullPath.SetTo(kRepoSettings);
+			} else if (strcmp(target, "network/hostname") == 0) {
+				// The computer's name (Settings, Information and Discovery,
+				// 9 Dec 2026): sethostname() writes this file, which is
+				// root's since #4786. Only a valid name is written.
+				mkdir(kNetworkSettings, 0755);
+				fullPath.SetTo("/boot/system/settings/network/hostname");
+				hostName = true;
 			} else if (strncmp(target, "package-repositories/", 21) == 0) {
 				const char* leaf = target + 21;
 				if (leaf[0] == '\0' || strlen(leaf) >= B_FILE_NAME_LENGTH
@@ -3572,6 +3630,10 @@ handle_admin_message(BMessage* request, BMessage& reply)
 			if (request->FindData("data", B_RAW_TYPE, &data, &size) != B_OK
 				|| size < 0 || size > 56 * 1024
 				|| (size > 0 && data == NULL)) {
+				status = B_BAD_VALUE;
+				break;
+			}
+			if (hostName && !valid_host_name_file((const char*)data, size)) {
 				status = B_BAD_VALUE;
 				break;
 			}

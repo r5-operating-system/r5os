@@ -20,7 +20,11 @@
 
 #include <libroot_private.h>
 #include <pthread_private.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <runtime_loader/runtime_loader.h>
+// SPDX-SnippetEnd
 #include <time_private.h>
 #include <user_thread.h>
 
@@ -67,8 +71,8 @@ timer_thread_entry(void* _entry, void* _value)
 	get_user_thread()->pthread = &thread;
 
 	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (__gRuntimeLoader->init_initial_exec_tls != NULL)
 		__gRuntimeLoader->init_initial_exec_tls();
 	// SPDX-SnippetEnd
