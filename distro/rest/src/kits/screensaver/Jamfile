@@ -4,8 +4,12 @@ UseHeaders [ FDirName $(HAIKU_TOP) headers os add-ons screen_saver ] ;
 	# we also need our headers when build for BeOS
 
 UsePrivateHeaders screen_saver ;
-# R5: r5_add_on_name.h (audit R8)
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# r5_add_on_name.h (root services audit R8)
 UsePrivateHeaders shared ;
+# SPDX-SnippetEnd
 
 local architectureObject ;
 for architectureObject in [ MultiArchSubDirSetup ] {
