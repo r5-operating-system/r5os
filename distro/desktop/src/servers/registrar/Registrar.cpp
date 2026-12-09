@@ -25,6 +25,7 @@
 #include <fcntl.h>
 #include <pwd.h>
 #include <stdlib.h>
+#include <syslog.h>
 #include <unistd.h>
 // SPDX-SnippetEnd
 #include <Message.h>
@@ -141,16 +142,23 @@ Registrar::Registrar(status_t* _error)
 			close(fd);
 			seeded = (got == (ssize_t)sizeof(fProxySecret));
 		}
-		if (!seeded) {
-			bigtime_t t = system_time();
-			uint64 mix = (uint64)t ^ ((uint64)find_thread(NULL) << 32)
-				^ (uint64)(uintptr_t)this;
-			for (size_t i = 0; i < sizeof(fProxySecret); i++) {
-				mix ^= mix >> 12;
-				mix ^= mix << 25;
-				mix ^= mix >> 27;
-				fProxySecret[i] = (uint8)((mix * 0x2545F4914F6CDD1DULL) >> 56);
+		for (int32 attempt = 0; !seeded && attempt < 50; attempt++) {
+			// Accounts and privilege audit P22 (9 Dec 2026, R5 Operating
+			// System Contributors): the fallback was the time and the
+			// thread id, which can be guessed. /dev/urandom is asked
+			// again for five seconds; without it the secret stays all
+			// zero, which the check refuses (fail closed).
+			snooze(100000);
+			int retry = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+			if (retry >= 0) {
+				seeded = read(retry, fProxySecret, sizeof(fProxySecret))
+					== (ssize_t)sizeof(fProxySecret);
+				close(retry);
 			}
+		}
+		if (!seeded) {
+			memset(fProxySecret, 0, sizeof(fProxySecret));
+			syslog(LOG_CRIT, "registrar: no random numbers, verified senders refused");
 		}
 	}
 	fPublicPort = BLaunchRoster().GetPort(B_REGISTRAR_SIGNATURE, NULL);
@@ -335,6 +343,12 @@ Registrar::VerifiedSenderUID(const BMessage* message, uid_t* _uid)
 	}
 	const uint8* got = (const uint8*)secret;
 	uint8 diff = 0;
+	// Audit P22: a secret that was never seeded is all zero and proves nothing.
+	uint8 seededBits = 0;
+	for (size_t i = 0; i < sizeof(app->fProxySecret); i++)
+		seededBits |= app->fProxySecret[i];
+	if (seededBits == 0)
+		return false;
 	for (size_t i = 0; i < sizeof(app->fProxySecret); i++)
 		diff |= got[i] ^ app->fProxySecret[i];
 	if (diff != 0)

@@ -172,15 +172,23 @@ KeyStoreServer::KeyStoreServer()
 		close(urand);
 		seeded = (got == (ssize_t)sizeof(fProxySecret));
 	}
-	if (!seeded) {
-		uint64 mix = (uint64)system_time() ^ ((uint64)find_thread(NULL) << 32)
-			^ (uint64)(uintptr_t)this;
-		for (size_t i = 0; i < sizeof(fProxySecret); i++) {
-			mix ^= mix >> 12;
-			mix ^= mix << 25;
-			mix ^= mix >> 27;
-			fProxySecret[i] = (uint8)((mix * 0x2545F4914F6CDD1DULL) >> 56);
+	for (int32 attempt = 0; !seeded && attempt < 50; attempt++) {
+		// Accounts and privilege audit P22 (9 Dec 2026, R5 Operating
+		// System Contributors): the fallback was the time and the
+		// thread id, which can be guessed. /dev/urandom is asked
+		// again for five seconds; without it the secret stays all
+		// zero, which the check refuses (fail closed).
+		snooze(100000);
+		int retry = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+		if (retry >= 0) {
+			seeded = read(retry, fProxySecret, sizeof(fProxySecret))
+				== (ssize_t)sizeof(fProxySecret);
+			close(retry);
 		}
+	}
+	if (!seeded) {
+		memset(fProxySecret, 0, sizeof(fProxySecret));
+		syslog(LOG_CRIT, "keystore_server: no random numbers, verified senders refused");
 	}
 	fPublicPort = create_port(B_LOOPER_PORT_DEFAULT_CAPACITY,
 		"keystore_server_public");
@@ -953,6 +961,12 @@ KeyStoreServer::_VerifiedSender(const BMessage& message, uid_t& _uid,
 	}
 	const uint8* got = (const uint8*)secret;
 	uint8 diff = 0;
+	// Audit P22: a secret that was never seeded is all zero and proves nothing.
+	uint8 seededBits = 0;
+	for (size_t i = 0; i < sizeof(fProxySecret); i++)
+		seededBits |= fProxySecret[i];
+	if (seededBits == 0)
+		return false;
 	for (size_t i = 0; i < sizeof(fProxySecret); i++)
 		diff |= got[i] ^ fProxySecret[i];
 	if (diff != 0)
