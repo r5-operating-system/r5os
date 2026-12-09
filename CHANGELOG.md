@@ -10,6 +10,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-09 - Policy checks: a Haiku line may move out of an R5 snippet
+
+- **Problem:** `scripts/check-pr-policy.py` (spdx-snippet) compares a changed file with its previous `distro/` version. When an unchanged Haiku line moved out of an R5 snippet at its edge, git diff showed it as removed and added again, and the check failed it as a line changed outside a snippet. The SPDX audit of the Haiku copies has to move many such lines (#5158 left six inside for this reason).
+- **What changed:** a line that the check would fail is accepted when it is byte-identical to its line in the Haiku origin file: the `haiku/` file at the merge base that the check already finds for a copy (same path, or the same name with the longest matching path tail, sharing most lines), then the same file on `upstream/master` when that ref exists. "Its line" means git diff keeps it as context against that file; there is no fuzzy match, so a line with one space changed still fails. The `haiku/` files of changed copies are now fetched in the same single request as those of new copies in a partial clone. New `scripts/test-check-pr-policy.py` (unittest, builds a small git repository in a temporary directory) checks both directions: a Haiku line moved out of a snippet passes, a changed line outside a snippet fails, and a line differing only in spaces fails.
+- **Limits:** CI has no `upstream` remote, so there only `haiku/` at the merge base counts. A CR at the end of a line is ignored here, as before; the line-endings check covers it.
+- **Tested:** `python3 scripts/test-check-pr-policy.py`: 3 tests pass; with the old checker the moved-line test fails. The new checker still passes #5131, #5145 and #5158.
+
 ## 2026-12-09 - Writan: chrome from libr5ui, one copy left
 
 - **Problem:** Sendan round 1 (#5101) moved Writan's glass chrome into libr5ui (`<ChromeView.h>`: `BChromeView`, `BChromeMenuBar`, `BToolSeparator`, `set_chrome_glass()`), but Writan kept its own copy in `Chrome.h`/`Chrome.cpp`, so there were two.
