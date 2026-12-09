@@ -33,6 +33,7 @@
 
 using namespace BOnlineKit;
 using namespace BOnlineKit::Private;
+using namespace BSecurityKit;
 
 
 static const bigtime_t kSignInTimeout = 10 * 60 * 1000000LL;
@@ -362,7 +363,7 @@ BSignInRequest::_Run(BMessage& answer)
 
 	BString address(provider->authorizeURL);
 	address << '?' << query;
-	status = BUrl(address.String()).OpenWithPreferredApplication(false);
+	status = BUrl(address.String(), false).OpenWithPreferredApplication(false);
 	if (status != B_OK) {
 		close(listener);
 		wipe(verifier);
