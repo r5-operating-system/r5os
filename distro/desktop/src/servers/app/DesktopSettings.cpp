@@ -42,10 +42,8 @@
 // SPDX-License-Identifier: MIT
 #include <R5Admin.h>
 
-#include <errno.h>
-#include <fcntl.h>
 #include <stdlib.h>
-#include <sys/stat.h>
+#include <string.h>
 #include <syslog.h>
 
 
@@ -67,8 +65,7 @@ DesktopSettingsPrivate::DesktopSettingsPrivate(server_read_only_memory* shared,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	fSettingsOwner(userID),
-	fSettingsGroup(0),
+	fSettingsHome(),
 // SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -184,6 +181,13 @@ DesktopSettingsPrivate::_SetDefaults()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const char* kSettingsFolder = "config/settings/system/app_server";
+// SPDX-SnippetEnd
+
+
 status_t
 DesktopSettingsPrivate::_GetPath(BPath& path)
 {
@@ -191,7 +195,12 @@ DesktopSettingsPrivate::_GetPath(BPath& path)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	// The person's own folder. A desktop of uid 0 (Sign in) uses the
-	// administrator's home, as before, and that home's owner.
+	// administrator's home, as before. Only the name is made here: every
+	// file is read and written by r5_admin_read_home_file() and
+	// r5_admin_replace_home_file(), which open each folder from the home
+	// down without following a link, make missing ones for the owner of the
+	// home, and never wait on a FIFO. Nothing here looks at the path first
+	// and uses it later.
 	BPath home;
 	if (fUserID != 0) {
 		struct passwd pwd;
@@ -202,125 +211,84 @@ DesktopSettingsPrivate::_GetPath(BPath& path)
 			|| home.SetTo(pwd.pw_dir) != B_OK) {
 			return B_ENTRY_NOT_FOUND;
 		}
-		fSettingsOwner = fUserID;
-		fSettingsGroup = pwd.pw_gid;
 	} else {
 		status_t status = find_directory(B_USER_DIRECTORY, &home);
 		if (status != B_OK)
 			return status;
-		struct stat homeStat;
-		if (stat(home.Path(), &homeStat) != 0)
-			return errno;
-		fSettingsOwner = homeStat.st_uid;
-		fSettingsGroup = homeStat.st_gid;
 	}
 
-	status_t status = path.SetTo(home.Path(),
-		"config/settings/system/app_server");
-	if (status != B_OK)
-		return status;
-	status = create_directory(path.Path(), 0755);
-	if (status != B_OK)
-		return status;
+	fSettingsHome = home.Path();
+	return path.SetTo(home.Path(), kSettingsFolder);
+}
 
-	// It must be a real folder inside that home (no link on the way out of
-	// it), owned by that person; one root made is handed over. lchown()
-	// never follows a link: chown() did, and gave the person the target.
-	struct stat folderStat;
-	if (lstat(path.Path(), &folderStat) != 0)
-		return errno;
-	if (!S_ISDIR(folderStat.st_mode))
-		return B_NOT_ALLOWED;
-	char realHome[B_PATH_NAME_LENGTH];
-	char realFolder[B_PATH_NAME_LENGTH];
-	if (realpath(home.Path(), realHome) == NULL
-		|| realpath(path.Path(), realFolder) == NULL) {
-		return errno;
+
+/*!	The part of \a path under the home folder: "config/settings/system/
+	app_server/<file>". Anything else is refused.
+*/
+status_t
+DesktopSettingsPrivate::_RelativePath(const BPath& path, BString& relative)
+{
+	BString prefix(fSettingsHome);
+	prefix << "/" << kSettingsFolder << "/";
+	if (fSettingsHome.IsEmpty() || path.Path() == NULL
+		|| strncmp(path.Path(), prefix.String(), prefix.Length()) != 0
+		|| strchr(path.Path() + prefix.Length(), '/') != NULL) {
+		return B_BAD_VALUE;
 	}
-	size_t homeLength = strlen(realHome);
-	if (strncmp(realFolder, realHome, homeLength) != 0
-		|| realFolder[homeLength] != '/') {
-		syslog(LOG_WARNING, "app_server: settings folder %s is outside %s, "
-			"not used\n", path.Path(), realHome);
-		return B_NOT_ALLOWED;
-	}
-	if (folderStat.st_uid == 0 && fSettingsOwner != 0)
-		lchown(path.Path(), fSettingsOwner, fSettingsGroup);
-	else if (folderStat.st_uid != fSettingsOwner)
-		return B_NOT_ALLOWED;
+	relative = kSettingsFolder;
+	relative << "/" << path.Leaf();
 	return B_OK;
 }
 
 
-/*!	Reads one settings file into \a data. Only a regular file of the
-	person (or one root wrote there before) is read, without following a
-	link and without blocking on a FIFO, and at most 1 MiB.
+/*!	Reads one settings file into \a data, through r5_admin_read_home_file():
+	no link anywhere from the home folder down, no waiting on a FIFO, only a
+	regular file of the owner of the home (or of root), at most 1 MiB.
 */
 status_t
 DesktopSettingsPrivate::_ReadSettings(const BPath& path, BMallocIO& data)
 {
-	static const off_t kMaxSize = 1024 * 1024;
+	static const size_t kMaxSize = 1024 * 1024;
 
-	data.SetSize(0);
-	data.Seek(0, SEEK_SET);
-
-	int fd = open(path.Path(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
-	if (fd < 0)
-		return errno;
-
-	struct stat st;
-	status_t status = B_OK;
-	if (fstat(fd, &st) != 0)
-		status = errno;
-	else if (!S_ISREG(st.st_mode)
-		|| (st.st_uid != fSettingsOwner && st.st_uid != 0)
-		|| st.st_size > kMaxSize) {
-		status = B_NOT_ALLOWED;
-	} else {
-		char buffer[4096];
-		ssize_t length;
-		while ((length = read(fd, buffer, sizeof(buffer))) > 0) {
-			if (data.Position() + length > kMaxSize) {
-				status = B_NOT_ALLOWED;
-				break;
-			}
-			data.Write(buffer, length);
-		}
-		if (length < 0)
-			status = errno;
-	}
-	close(fd);
-
-	if (status != B_OK) {
-		if (status == B_NOT_ALLOWED) {
-			syslog(LOG_WARNING, "app_server: settings file %s ignored: not a "
-				"regular file of its owner\n", path.Path());
-		}
+	BString relative;
+	status_t status = _RelativePath(path, relative);
+	if (status != B_OK)
 		return status;
+
+	status = r5_admin_read_home_file(fSettingsHome.String(),
+		relative.String(), data, kMaxSize);
+	if (status == B_NOT_ALLOWED || status == B_BAD_DATA) {
+		syslog(LOG_WARNING, "app_server: settings file %s ignored: not a "
+			"regular file of its owner\n", path.Path());
 	}
-	data.Seek(0, SEEK_SET);
-	return B_OK;
+	return status;
 }
 
 
-/*!	Writes one settings file as the person: r5_admin_replace_file() makes
-	a new file beside it (never following a link there) and renames it over
-	the old name, so a link at that name is replaced, not followed.
+/*!	Writes one settings file through r5_admin_replace_home_file(): a new
+	file in the same folder, renamed over the old name, with no link
+	followed anywhere from the home folder down. It belongs to the owner of
+	the home.
 */
 status_t
 DesktopSettingsPrivate::_WriteSettings(const BPath& path,
 	const BMessage& settings)
 {
+	BString relative;
+	status_t status = _RelativePath(path, relative);
+	if (status != B_OK)
+		return status;
+
 	ssize_t size = settings.FlattenedSize();
 	if (size <= 0)
 		return B_BAD_VALUE;
 	char* buffer = (char*)malloc(size);
 	if (buffer == NULL)
 		return B_NO_MEMORY;
-	status_t status = settings.Flatten(buffer, size);
+	status = settings.Flatten(buffer, size);
 	if (status == B_OK) {
-		status = r5_admin_replace_file(path.Path(), buffer, size, 0644,
-			fSettingsOwner, fSettingsGroup);
+		status = r5_admin_replace_home_file(fSettingsHome.String(),
+			relative.String(), buffer, size, 0644);
 	}
 	free(buffer);
 	return status;
