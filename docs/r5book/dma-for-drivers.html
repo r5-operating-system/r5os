@@ -223,7 +223,7 @@ read_from_device(device_node* node, void* buffer, size_t length)
 		<section class="entry" id="iommu">
 			<div class="entry-header"><h2 class="plain">Turning the IOMMU on</h2></div>
 			<p>The IOMMU is off unless the kernel settings file
-			(<code class="inline">~/config/settings/kernel/drivers/kernel</code>) has the line
+			(<code class="inline">/boot/system/settings/kernel/drivers/kernel</code>) has the line
 			<code class="inline">iommu true</code>. Safe mode, and <em>Disable IOMMU</em> in the boot menu's
 			safe-mode options, always keep it off. The syslog says what happened, in a line that starts with
 			<code class="inline">dma: IOMMU</code>. The AMD IOMMU writes every fault it sees as an
