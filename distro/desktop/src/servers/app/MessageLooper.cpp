@@ -85,9 +85,6 @@ SenderLinkReceiver::ReadFromPort(bigtime_t timeout)
 
 		int32 code;
 		ssize_t bytesRead;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 		// Accounts audit P2: the sender comes from the message that is read,
 		// in the same step (docs/KERNEL.md, "Ports").
 		do {
@@ -107,7 +104,6 @@ SenderLinkReceiver::ReadFromPort(bigtime_t timeout)
 				B_RELATIVE_TIMEOUT, 0);
 			continue;
 		}
-// SPDX-SnippetEnd
 		if (bytesRead < B_OK)
 			return (status_t)bytesRead;
 

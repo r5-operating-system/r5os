@@ -26,11 +26,7 @@
 #include <MessagePrivate.h>
 #include <MessengerPrivate.h>
 #include <RosterPrivate.h>
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 #include <syscalls.h>
-// SPDX-SnippetEnd
 #include <fcntl.h>
 // SPDX-SnippetEnd
 #include <Directory.h>
@@ -836,16 +832,12 @@ KeyStoreServer::_PortProxyLoop()
 		}
 
 		int32 code = 0;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 		// Accounts audit P2: the sender stamped below comes from the message
 		// that is read, in the same step (docs/KERNEL.md, "Ports").
 		// B_BUFFER_OVERFLOW: a larger message is first now; look again.
 		ssize_t bytesRead = _kern_r5_read_port_with_info_etc(fPublicPort,
 			&code, buffer, info.size, &info, sizeof(info), B_RELATIVE_TIMEOUT,
 			0);
-// SPDX-SnippetEnd
 		if (bytesRead < 0) {
 			free(buffer);
 			if (bytesRead == B_BAD_PORT_ID)
