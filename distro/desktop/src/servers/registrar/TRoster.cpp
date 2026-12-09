@@ -1756,10 +1756,6 @@ TRoster::SetShuttingDown(bool shuttingDown)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 		_SavePersonRecentLists();
-// SPDX-SnippetEnd
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	}
 // SPDX-SnippetEnd
 }
@@ -2355,10 +2351,6 @@ TRoster::_LoadRosterSettings(const char* path)
 		recent.folders = &fRecentFolders;
 		_ReadRecentLists(stream_data, recent);
 	}
-// SPDX-SnippetEnd
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	if (error) {
 		D(PRINT("WARNING: TRoster::_LoadRosterSettings(): error loading roster "
 			"settings from '%s', 0x%" B_PRIx32 "\n", settingsPath, error));
