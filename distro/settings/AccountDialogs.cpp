@@ -662,7 +662,7 @@ public:
 			if (!IsEnabled())
 				fill = mix_color(fill, ui_color(B_PANEL_BACKGROUND_COLOR), 128);
 			SetHighColor(fill);
-			FillRoundRect(part, radius, radius);
+			r5_fill_round_rect(this, part, radius, radius);
 			SetHighColor(chosen ? accent : border);
 			StrokeRoundRect(part, radius, radius);
 			if (chosen) {
@@ -812,9 +812,9 @@ public:
 		BRect badge(bounds.right - side, bounds.bottom - side, bounds.right,
 			bounds.bottom);
 		SetHighColor(ui_color(B_PANEL_BACKGROUND_COLOR));
-		FillEllipse(badge.InsetByCopy(-1, -1));
+		r5_fill_ellipse(this, badge.InsetByCopy(-1, -1));
 		SetHighColor(ui_color(B_STATUS_BAR_COLOR));
-		FillEllipse(badge);
+		r5_fill_ellipse(this, badge);
 		// A small camera: the body and the lens.
 		rgb_color white = ui_color(B_STATUS_BAR_COLOR).IsLight()
 			? make_color(0, 0, 0) : make_color(255, 255, 255);
@@ -822,14 +822,14 @@ public:
 		BRect body(badge.left + w * 0.24f, badge.top + w * 0.36f,
 			badge.right - w * 0.24f, badge.bottom - w * 0.28f);
 		SetHighColor(white);
-		FillRoundRect(body, w * 0.06f, w * 0.06f);
+		r5_fill_round_rect(this, body, w * 0.06f, w * 0.06f);
 		FillRect(BRect(badge.left + w * 0.40f, badge.top + w * 0.28f,
 			badge.left + w * 0.60f, body.top));
 		float lens = w * 0.11f;
 		BPoint center((body.left + body.right) / 2,
 			(body.top + body.bottom) / 2);
 		SetHighColor(ui_color(B_STATUS_BAR_COLOR));
-		FillEllipse(center, lens, lens);
+		r5_fill_ellipse(this, center, lens, lens);
 	}
 
 	virtual void MouseDown(BPoint where)

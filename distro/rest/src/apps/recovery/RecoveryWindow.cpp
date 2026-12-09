@@ -10,6 +10,7 @@
 #include <new>
 #include <stdio.h>
 #include <string.h>
+#include <R5UI.h>
 #include <syslog.h>
 #include <time.h>
 #include <unistd.h>
@@ -318,7 +319,7 @@ public:
 		BRect mark(0, 0, install_px(72) - 1, install_px(44) - 1);
 		mark.OffsetTo(install_px(14), install_px(14));
 		SetHighColor(make_color(0xf5, 0x9e, 0x0b));
-		FillRoundRect(mark, install_px(6), install_px(6));
+		r5_fill_round_rect(this, mark, install_px(6), install_px(6));
 		if (fIcon != NULL) {
 			BRect icon = fIcon->Bounds();
 			BPoint where(

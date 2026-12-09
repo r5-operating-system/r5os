@@ -6,6 +6,8 @@
 
 #include "CardDrawing.h"
 
+#include "R5UI.h"
+
 #include <Font.h>
 #include <InterfaceDefs.h>
 #include <Region.h>
@@ -130,59 +132,23 @@ r5ui_draw_tag(BView* view, BRect frame, const char* label, const BFont& font,
 }
 
 
-namespace {
-
-
-class FillMode {
-public:
-	FillMode(BView* view, rgb_color color)
-		:
-		fView(view),
-		fMode(view->DrawingMode())
-	{
-		view->GetBlendingMode(&fSource, &fFunction);
-		view->SetHighColor(color);
-		view->SetDrawingMode(B_OP_ALPHA);
-		view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
-	}
-
-	~FillMode()
-	{
-		fView->SetDrawingMode(fMode);
-		fView->SetBlendingMode(fSource, fFunction);
-	}
-
-private:
-	BView*			fView;
-	drawing_mode	fMode;
-	source_alpha	fSource;
-	alpha_function	fFunction;
-};
-
-
-}	// namespace
-
-
 void
 r5ui_fill_round_rect(BView* view, BRect frame, float radius, rgb_color color)
 {
-	if (view == NULL || !frame.IsValid())
+	if (view == NULL)
 		return;
-	FillMode mode(view, color);
-	if (radius <= 0)
-		view->FillRect(frame);
-	else
-		view->FillRoundRect(frame, radius, radius);
+	view->SetHighColor(color);
+	r5_fill_round_rect(view, frame, radius, radius);
 }
 
 
 void
 r5ui_fill_ellipse(BView* view, BRect frame, rgb_color color)
 {
-	if (view == NULL || !frame.IsValid())
+	if (view == NULL)
 		return;
-	FillMode mode(view, color);
-	view->FillEllipse(frame);
+	view->SetHighColor(color);
+	r5_fill_ellipse(view, frame);
 }
 
 
@@ -192,8 +158,8 @@ r5ui_fill_ellipse(BView* view, BPoint center, float radiusX, float radiusY,
 {
 	if (view == NULL)
 		return;
-	FillMode mode(view, color);
-	view->FillEllipse(center, radiusX, radiusY);
+	view->SetHighColor(color);
+	r5_fill_ellipse(view, center, radiusX, radiusY);
 }
 
 

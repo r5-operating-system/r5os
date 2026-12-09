@@ -72,6 +72,18 @@ Added 30 Nov 2026 (issue #4720), at the end of `<R5UI.h>`:
 
 **Drawing rule for sharp icons:** compute the icon size as a whole number (`roundf(u * N)`), render the `B_RGBA32` bitmap from HVIF at exactly that size, draw it 1:1 at a whole-pixel origin with `r5_draw_bitmap_1to1()` (or `DrawBitmap(bitmap, BPoint(floorf(x), floorf(y)))`, never a destination `BRect` of another size), and re-render the bitmap on `B_FONTS_UPDATED`. `BSidebarItem`, `BPageHeader`, `BActionCard`, `BCardStrip` (when not shrinking), Settings, and About R5 follow this rule. `BSidebarItem` draws Home's R5 pebble directly without a white disc behind it so the wave hole shows the row colour in light and dark themes.
 
+## Round fills
+
+Added 9 Dec 2026, at the end of `<R5UI.h>`. The shapes of `BView::FillRoundRect()` and `BView::FillEllipse()`, in the view's high color:
+
+| Call | What it does |
+|---|---|
+| `void r5_fill_round_rect(BView* view, BRect rect, float xRadius, float yRadius)` | Fills `rect` with round corners. A radius of 0 fills a square rect |
+| `void r5_fill_ellipse(BView* view, BRect rect)` | Fills the ellipse in `rect` |
+| `void r5_fill_ellipse(BView* view, BPoint center, float xRadius, float yRadius)` | Fills the ellipse round `center` |
+
+Each one draws with `B_OP_ALPHA`, `B_PIXEL_ALPHA` and `B_ALPHA_COMPOSITE`, so the antialiased edge is blended with what is already in the view, on a panel and on glass. Then it puts the view's drawing and blending modes back; the high color is not changed. In `B_OP_COPY`, the default, Painter blends that edge with the view's low color instead, which leaves light or dark corners wherever the low color is not the color under the shape (the Sign in field in build w39). Use these for a round shape of a single color in a view that draws its own surfaces. A shape with a pattern or a gradient keeps `BView`'s own call. libr5ui's own cards, notes, buttons, sidebar and fields use them, and so do the R5 programs that draw round shapes of their own.
+
 ## Screen picture
 
 `r5_screen_draw()` draws the frame Settings uses for a screen. Notifications, Desktop and Deskbar, and Display all call it. The caller draws anything that sits on the glass, and any label outside the frame.
@@ -1023,7 +1035,7 @@ A key that is not there is a part the theme does not hold; applying the theme le
 
 `BCard`, `BPageHeader` (a card), `BSidebar` and `BSidebarItem` follow the control look in use, with no new call. While the look asks for the R5 style (it returns more than Haiku's 1 for `B_MENU_BACKGROUND` in `GetBackgroundInsets()`; R5 Modern does), a card's corner is 8 at 12 points (was a quarter of the font size, 3), the open category block of a sidebar is 6 in from the list's sides with corners of 8, and the selected row is a pill 4 further in inside that block, corners of 6. The rows, their text and the list's width do not move. With Haiku's and R5's controls they draw as before. Owner's S1 and S3, 23 Nov 2026.
 
-Text fields (9 Dec 2026): `BTextControl`, `BTextField` and `BPasswordControl` all draw their frame with the look's `DrawTextControlBorder()`; under the R5 style that is one line, a radius of 7 at 12 points and a 1 pixel soft focus ring in `B_CONTROL_HIGHLIGHT_COLOR`, drawn as filled shapes so the corners have the colour of the sides. R5's `BTextControl` puts its text view the look's `B_TEXT_CONTROL_FRAME` inset in on the left and right (R5 Modern: 4 at 12 points; Haiku's 2 at the top and bottom, and 2 on every side in the other looks), so the square text view never covers the round corners. A look that asks for the R5 style and has rounder fields returns a larger left and right inset there. Inside libr5ui, round shapes are filled with `r5ui_fill_round_rect()` and `r5ui_fill_ellipse()` (`CardDrawing.h`, not installed): `B_OP_ALPHA` with `B_ALPHA_COMPOSITE`, because `B_OP_COPY` blends an antialiased edge with the view's low colour instead of with what is under it.
+Text fields (9 Dec 2026): `BTextControl`, `BTextField` and `BPasswordControl` all draw their frame with the look's `DrawTextControlBorder()`; under the R5 style that is one line, a radius of 7 at 12 points and a 1 pixel soft focus ring in `B_CONTROL_HIGHLIGHT_COLOR`, drawn as filled shapes so the corners have the colour of the sides. R5's `BTextControl` puts its text view the look's `B_TEXT_CONTROL_FRAME` inset in on the left and right (R5 Modern: 4 at 12 points; Haiku's 2 at the top and bottom, and 2 on every side in the other looks), so the square text view never covers the round corners. A look that asks for the R5 style and has rounder fields returns a larger left and right inset there. Round shapes of one colour are filled with `r5_fill_round_rect()` and `r5_fill_ellipse()` ("Round fills"), because `B_OP_COPY` blends an antialiased edge with the view's low colour instead of with what is under it.
 
 ### Making an add-on that fits a theme
 
