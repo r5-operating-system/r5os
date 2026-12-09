@@ -1799,6 +1799,16 @@ usb_disk_ioctl(void* cookie, uint32 op, void* buffer, size_t length)
 			if (user_memcpy(&iconData, buffer, sizeof(device_icon)) != B_OK)
 				return B_BAD_ADDRESS;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// R5 (kernel audit, same as K1): icon_data is a pointer inside
+			// the request; user_memcpy() does not check where it writes.
+			if (iconData.icon_size >= icon->icon_size
+				&& !is_user_address_range(iconData.icon_data,
+					(size_t)icon->icon_size))
+				return B_BAD_ADDRESS;
+			// SPDX-SnippetEnd
 			if (iconData.icon_size >= icon->icon_size
 				&& user_memcpy(iconData.icon_data, icon->icon_data, (size_t)icon->icon_size)
 					!= B_OK) {
