@@ -2,14 +2,14 @@
 # SPDX-License-Identifier: MIT
 # Copyright 2026 R5OS Contributors
 #
-# Planted as /boot/home/stabtest by scripts/qemu-stability-tests.py. Runs in
+# Planted as /boot/home/users/user/stabtest by scripts/qemu-stability-tests.py. Runs in
 # the signed-in session. Every line for the host starts with "stab:" and goes
 # to /dev/dprintf (the serial port). The first argument is the number of
 # seconds for window_stress.
 mkdir /tmp/stabtest.lock 2>/dev/null || exit 0
 say() { echo "stab: $*" > /dev/dprintf 2> /dev/null; }
 SECONDS_STRESS="${1:-600}"
-T=/boot/home/stabtests
+T=/boot/home/users/user/stabtests
 say start
 sleep 5
 screenmode 1280 800 32 >/dev/null 2>&1
@@ -17,7 +17,7 @@ say shot desktop
 
 # 1. thread_local destructor after dlclose() (GitHub #3012)
 # A crash stops the team in the debugger, so it gets 60 s.
-"$T/tls_dtor_test" 200 > /boot/home/tls_dtor.txt 2>&1 &
+"$T/tls_dtor_test" 200 > /boot/home/users/user/tls_dtor.txt 2>&1 &
 TLS_PID=$!
 i=0
 while kill -0 "$TLS_PID" 2>/dev/null && [ "$i" -lt 60 ]; do
@@ -32,7 +32,7 @@ else
 	wait "$TLS_PID"
 	say "tls_dtor_test exit=$?"
 fi
-while IFS= read -r line; do say "tls $line"; done < /boot/home/tls_dtor.txt
+while IFS= read -r line; do say "tls $line"; done < /boot/home/users/user/tls_dtor.txt
 
 # 2. many windows (GitHub #3933, #3409); app_server must survive
 say "app_server before: $(ps | grep app_server | head -1)"
@@ -56,9 +56,9 @@ ifconfig /dev/net/virtio/0 inet 10.0.2.15 netmask 255.255.255.0 up \
 route add default 10.0.2.2 >/dev/null 2>&1
 mkdir -p /boot/system/settings/network
 printf 'nameserver 10.0.2.3\n' > /boot/system/settings/network/resolv.conf
-export AOMI_LOG=/boot/home/aomi-events.log
+export AOMI_LOG=/boot/home/users/user/aomi-events.log
 rm -f "$AOMI_LOG"
-/boot/system/apps/Aomi "https://example.com" >/boot/home/aomi.txt 2>&1 &
+/boot/system/apps/Aomi "https://example.com" >/boot/home/users/user/aomi.txt 2>&1 &
 AOMI_PID=$!
 i=0
 while [ "$i" -lt 150 ]; do

@@ -1,8 +1,7 @@
 #!/bin/sh
-# Boot 2 of the GPU window test. Removes the settings file and writes a new
-# one, because a root-owned file cannot be overwritten. Reboots only on y.
+# Boot 2 of the GPU window test. Writes the settings file again. Reboots only on y.
 # Boot 1's window files stay in ~/boot1. A file already there is left as it is.
-keep1=/boot/home/boot1
+keep1=$HOME/boot1
 mkdir -p "$keep1"
 keep_boot1() {
 	name=$(basename "$1")
@@ -10,14 +9,30 @@ keep_boot1() {
 		cp "$1" "$keep1/$name"
 	fi
 }
-keep_boot1 /boot/home/wsi.txt
-keep_boot1 /boot/home/win-teapot.txt
-keep_boot1 /boot/home/win-vkcube.txt
-keep_boot1 /boot/home/config/cache/r5-gpu-selftest.txt
+keep_boot1 $HOME/wsi.txt
+keep_boot1 $HOME/win-teapot.txt
+keep_boot1 $HOME/win-vkcube.txt
+keep_boot1 $HOME/config/cache/r5-gpu-selftest.txt
+# The computer's driver settings (home layout, 9 Dec 2026): only root may
+# write /boot/system/settings/kernel/drivers. An administrator's write goes
+# through Login with r5-machine-file, which asks the administrator prompt.
+drv_put() {
+	if [ -w "$(dirname "$1")" ]; then
+		cat > "$1"
+	else
+		r5-machine-file "kernel/drivers/$(basename "$1")" -
+	fi
+}
+drv_rm() {
+	[ -e "$1" ] || return 0
+	if [ -w "$(dirname "$1")" ]; then
+		rm -f "$1"
+	else
+		r5-machine-file --remove "kernel/drivers/$(basename "$1")"
+	fi
+}
 file=/boot/system/settings/kernel/drivers/radeon_hd
 old=$(cat "$file" 2>/dev/null || true)
-rm -f "$file"
-mkdir -p "$(dirname "$file")"
 {
 	printf '%s\n' "$old" | grep -v '^gpu_present' | grep -v '^gpu_present_fail' \
 		| grep -v '^gpu_isolation_test' \
@@ -28,7 +43,7 @@ mkdir -p "$(dirname "$file")"
 	echo "gfx9_pasid_map true"
 	echo "gpu_present true"
 	echo "gpu_present_fail true"
-} > "$file"
+} | drv_put "$file"
 echo "boot 2 settings:"
 cat "$file"
 printf 'reboot? [y] '

@@ -5,14 +5,14 @@ boot=2
 if grep -q "^gpu_app_server true" "$settings" 2>/dev/null; then
 	boot=1
 fi
-keep=/boot/home/boot$boot
+keep=$HOME/boot$boot
 mkdir -p "$keep"
 : > "$keep/m8-run.txt"
 say() {
 	printf '%s\n' "$1" | tee -a "$keep/m8-run.txt"
 }
 
-/boot/system/Tracker /boot/home >/dev/null 2>&1 &
+/boot/system/Tracker $HOME >/dev/null 2>&1 &
 say "m8-run: open Tracker"
 /boot/system/apps/Terminal >/dev/null 2>&1 &
 say "m8-run: open Terminal"
@@ -60,11 +60,11 @@ while [ "$n" -lt 45 ]; do
 done
 
 say "m8-run: check"
-if [ ! -f /boot/home/check.sh ]; then
+if [ ! -f $HOME/check.sh ]; then
 	say FAIL
 	exit 1
 fi
-sh /boot/home/check.sh | tee -a "$keep/m8-run.txt"
+sh $HOME/check.sh | tee -a "$keep/m8-run.txt"
 if [ "$moved" -eq 0 ]; then
 	say FAIL
 	exit 1

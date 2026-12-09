@@ -158,38 +158,38 @@ def make_data_disk(path):
 
 
 def plant(image, stage, out, extra=()):
-    drivers = "myfs/home/config/settings/kernel/drivers"
-    boot = "myfs/home/config/settings/boot"
+    drivers = "myfs/system/settings/kernel/drivers"
+    boot = "myfs/home/users/user/config/settings/boot"
     commands = [
-        "mkdir myfs/home/speed2",
-        "mkdir myfs/home/config",
-        "mkdir myfs/home/config/settings",
-        "mkdir myfs/home/config/settings/kernel",
+        "mkdir myfs/home/users/user/speed2",
+        "mkdir myfs/home/users/user/config",
+        "mkdir myfs/home/users/user/config/settings",
+        "mkdir myfs/system/settings/kernel",
         "mkdir " + drivers,
         "mkdir " + boot,
-        "rm myfs/home/speed2/speed2",
-        "rm myfs/home/speed2/guest.sh",
+        "rm myfs/home/users/user/speed2/speed2",
+        "rm myfs/home/users/user/speed2/guest.sh",
         "rm " + boot + "/UserBootscript",
         "rm " + drivers + "/kernel",
-        "cp :%s/speed2 myfs/home/speed2/speed2" % stage,
-        "cp :%s/guest.sh myfs/home/speed2/guest.sh" % stage,
+        "cp :%s/speed2 myfs/home/users/user/speed2/speed2" % stage,
+        "cp :%s/guest.sh myfs/home/users/user/speed2/guest.sh" % stage,
         "cp :%s/UserBootscript %s/UserBootscript" % (stage, boot),
         "cp :%s/kernel %s/kernel" % (stage, drivers),
         "mkdir myfs/system/settings/launch",
         "rm myfs/system/settings/launch/speed2-disk",
         "cp :%s/speed2-disk myfs/system/settings/launch/speed2-disk" % stage,
-        "rm myfs/home/speed2/mount-disk.sh",
-        "cp :%s/mount-disk.sh myfs/home/speed2/mount-disk.sh" % stage,
-        "chmod 755 myfs/home/speed2/speed2",
-        "chmod 755 myfs/home/speed2/mount-disk.sh",
-        "chmod 755 myfs/home/speed2/guest.sh",
+        "rm myfs/home/users/user/speed2/mount-disk.sh",
+        "cp :%s/mount-disk.sh myfs/home/users/user/speed2/mount-disk.sh" % stage,
+        "chmod 755 myfs/home/users/user/speed2/speed2",
+        "chmod 755 myfs/home/users/user/speed2/mount-disk.sh",
+        "chmod 755 myfs/home/users/user/speed2/guest.sh",
         "chmod 755 %s/UserBootscript" % boot,
     ]
     for name in extra:
         commands += [
-            "rm myfs/home/speed2/" + name,
-            "cp :%s/%s myfs/home/speed2/%s" % (stage, name, name),
-            "chmod 755 myfs/home/speed2/" + name,
+            "rm myfs/home/users/user/speed2/" + name,
+            "cp :%s/%s myfs/home/users/user/speed2/%s" % (stage, name, name),
+            "chmod 755 myfs/home/users/user/speed2/" + name,
         ]
     # Try R5, as the test signs in (installer audit H1).
     r5_try_image.plant(bfs, image, stage)
@@ -197,7 +197,7 @@ def plant(image, stage, out, extra=()):
     if "Unmounting FS failed" in text:
         print(text)
         raise SystemExit("bfs_shell did not write the image")
-    got = bfs(image, ["cat myfs/home/config/settings/boot/UserBootscript"])
+    got = bfs(image, ["cat myfs/home/users/user/config/settings/boot/UserBootscript"])
     if "speed2/guest.sh" not in got:
         print(got)
         raise SystemExit("UserBootscript is not in the image")
@@ -280,8 +280,8 @@ def main():
     with open(os.path.join(stage, "guest.sh"), "w", newline="\n") as handle:
         handle.write(guest)
     bootscript = ("#!/bin/sh\n"
-                  "/bin/sh /boot/home/speed2/guest.sh"
-                  " > /boot/home/speed2/run.txt 2>&1 &\n")
+                  "/bin/sh /boot/home/users/user/speed2/guest.sh"
+                  " > /boot/home/users/user/speed2/run.txt 2>&1 &\n")
     # The user kernel settings file replaces the system one, so
     # load_symbols (the only setting the image turns on) has to stay.
     kernel = ("load_symbols true\n"
@@ -313,7 +313,7 @@ def main():
         "say 'data disk not mounted'\n"
         "exit 1\n")
     job = ("job x-vnd.R5OS-speed2-disk {\n"
-           "\tlaunch /bin/sh /boot/home/speed2/mount-disk.sh\n"
+           "\tlaunch /bin/sh /boot/home/users/user/speed2/mount-disk.sh\n"
            "\ton initial_volumes_mounted\n"
            "}\n")
     with open(os.path.join(stage, "mount-disk.sh"), "w", newline="\n") as handle:
@@ -371,8 +371,8 @@ def main():
             qemu.kill()
             qemu.wait()
     copied = bfs(image, [
-        "cp myfs/home/speed2/run.txt :%s/run.txt" % out,
-        "cp myfs/home/speed2/boot-done.txt :%s/boot-done.txt" % out,
+        "cp myfs/home/users/user/speed2/run.txt :%s/run.txt" % out,
+        "cp myfs/home/users/user/speed2/boot-done.txt :%s/boot-done.txt" % out,
     ])
     print(copied[-500:])
     run_txt = os.path.join(out, "run.txt")

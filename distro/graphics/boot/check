@@ -38,6 +38,25 @@ fd() {
 	finddir "$1" 2>/dev/null || echo "$2"
 }
 
+# The computer's driver settings (home layout, 9 Dec 2026): only root may
+# write /boot/system/settings/kernel/drivers. An administrator's write goes
+# through Login with r5-machine-file, which asks the administrator prompt.
+drv_put() {
+	if [ -w "$(dirname "$1")" ]; then
+		cat > "$1"
+	else
+		r5-machine-file "kernel/drivers/$(basename "$1")" -
+	fi
+}
+drv_rm() {
+	[ -e "$1" ] || return 0
+	if [ -w "$(dirname "$1")" ]; then
+		rm -f "$1"
+	else
+		r5-machine-file --remove "kernel/drivers/$(basename "$1")"
+	fi
+}
+
 home=${R5_HOME:-$(fd B_USER_DIRECTORY /boot/home)}
 syslog=${R5_SYSLOG:-$(fd B_SYSTEM_LOG_DIRECTORY /boot/system/var/log)/syslog}
 sysset=${R5_SYSTEM_SETTINGS:-$(fd B_SYSTEM_SETTINGS_DIRECTORY /boot/system/settings)/kernel/drivers/radeon_hd}
@@ -623,21 +642,23 @@ m11_fps() {
 		say 1 "copy path run (CHECK_LIVE=0)"
 		return
 	fi
-	if [ "$settings" = "$sysset" ]; then
-		say 1 "copy path run: the settings file is the system one"
+	# The driver settings are the computer's (home layout, 9 Dec 2026). An
+	# administrator prompt halfway a measurement would switch to Sign in,
+	# so this run needs root ("sudo check").
+	if [ ! -w "$(dirname "$settings")" ]; then
+		say 1 "copy path run: needs root for the settings file (sudo check)"
 		return
 	fi
 	# M11 third review: a stopped check gives the zero-copy setting back,
 	# and a saved copy never holds the switch (a boot restarted after a
 	# freeze would keep it).
 	grep -v '^gpu_compositor_zero_copy' "$settings" > "$keep/radeon_hd.orig"
-	trap 'cp "$keep/radeon_hd.orig" "$settings.new"; mv -f "$settings.new" "$settings"; sync; exit 1' INT TERM HUP
+	trap 'drv_put "$settings" < "$keep/radeon_hd.orig"; sync; exit 1' INT TERM HUP
 	from=$(syslog_count)
 	# Review after M11: a new file moved over the old one, so a stop never
 	# leaves no settings file.
 	{ cat "$keep/radeon_hd.orig"; echo "gpu_compositor_zero_copy false"; } \
-		> "$settings.new"
-	mv -f "$settings.new" "$settings"
+		| drv_put "$settings"
 	if wait_line 'app_server: zero-copy setting off' "$from" 30; then
 		say 0 "zero-copy setting off"
 		teapot_run teapot-copy
@@ -648,8 +669,7 @@ m11_fps() {
 		say 1 "zero-copy setting off (no line in 30 s)"
 	fi
 	from=$(syslog_count)
-	cp "$keep/radeon_hd.orig" "$settings.new"
-	mv -f "$settings.new" "$settings"
+	drv_put "$settings" < "$keep/radeon_hd.orig"
 	trap - INT TERM HUP
 	if wait_line 'app_server: zero-copy setting on' "$from" 30; then
 		say 0 "zero-copy setting on again"

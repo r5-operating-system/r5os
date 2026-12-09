@@ -81,6 +81,9 @@ const uint32 kMsgAdminElevateStatus = 'r5es';
 // only. Fields: string "target" (allowlisted under /boot/system/settings/),
 // raw "data" (bytes to write), optional bool "remove". Only uid 0 or a team
 // with a Yes may write.
+// Since 9 Dec 2026 also "kernel/drivers/<name>" for the driver settings
+// files of the stick tools (r5-machine-file): radeon_hd,
+// radeon_hd_display_core_once, kernel, mt7922wifi and cs35l41.
 const uint32 kMsgAdminWriteMachineFile = 'r5mw';
 
 

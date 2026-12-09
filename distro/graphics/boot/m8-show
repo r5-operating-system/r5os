@@ -5,7 +5,7 @@ boot=2
 if grep -q "^gpu_app_server true" "$settings" 2>/dev/null; then
 	boot=1
 fi
-keep=/boot/home/boot$boot
+keep=$HOME/boot$boot
 echo "m8-show: check"
 if [ ! -f "$keep/check.txt" ]; then
 	echo "FAIL no check"
