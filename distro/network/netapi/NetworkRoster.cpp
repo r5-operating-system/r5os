@@ -15,6 +15,11 @@
 #include <net_notifications.h>
 #include <AutoDeleter.h>
 #include <NetServer.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Admin.h>
+// SPDX-SnippetEnd
 
 
 // TODO: using AF_INET for the socket isn't really a smart idea, as one
@@ -269,7 +274,14 @@ BNetworkRoster::AddPersistentNetwork(const wireless_network& network,
 
 	BMessenger networkServer(kNetServerSignature);
 	BMessage reply;
-	status = networkServer.SendMessage(&message, &reply);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// net_server takes this only on its admin port, where the kernel names
+	// the sender (accounts and privilege audit P9).
+	status = r5_admin_send(networkServer, &message, &reply,
+		B_INFINITE_TIMEOUT);
+	// SPDX-SnippetEnd
 	if (status == B_OK)
 		reply.FindInt32("status", &status);
 
@@ -287,7 +299,14 @@ BNetworkRoster::RemovePersistentNetwork(const char* name)
 
 	BMessenger networkServer(kNetServerSignature);
 	BMessage reply;
-	status = networkServer.SendMessage(&message, &reply);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// net_server takes this only on its admin port, where the kernel names
+	// the sender (accounts and privilege audit P9).
+	status = r5_admin_send(networkServer, &message, &reply,
+		B_INFINITE_TIMEOUT);
+	// SPDX-SnippetEnd
 	if (status == B_OK)
 		reply.FindInt32("status", &status);
 

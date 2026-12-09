@@ -667,6 +667,12 @@ SLAACClient::_ApplyResolver(BMessage& resolver, int32 nameservers)
 		return;
 	resolver.AddString("device", Device());
 	resolver.AddInt32("nameserver_count", nameservers);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// net_server takes network changes only from its own team (audit P9).
+	r5_admin_mark_local(&resolver);
+	// SPDX-SnippetEnd
 	Target().SendMessage(&resolver);
 }
 
