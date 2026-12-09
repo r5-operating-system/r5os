@@ -15,6 +15,7 @@ system/var/log/syslog.1	syslog.1
 common/var/log/syslog	syslog
 common/var/log/syslog.old	syslog.old
 common/var/log/syslog.1	syslog.1
+system/var/log/r5-session.log	r5-session.log
 home/r5-session.log	r5-session.log
 # M13 stick: app_server's stderr with gpu_debug (RADV, R5 DRM library)
 system/var/log/app_server-stderr.log	app_server-stderr.log

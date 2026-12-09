@@ -140,8 +140,22 @@ team_named(const char* needle)
 	int32 cookie = 0;
 	team_info info;
 	while (get_next_team_info(&cookie, &info) == B_OK) {
-		if (strstr(info.args, needle) != NULL)
-			return true;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Audit P8's mistake elsewhere: the program the kernel loaded, not
+		// argv, which any program sets (one called "VBoxService" kept the
+		// real one from starting).
+		image_info image;
+		int32 imageCookie = 0;
+		while (get_next_image_info(info.team, &imageCookie, &image) == B_OK) {
+			if (image.type != B_APP_IMAGE)
+				continue;
+			if (strstr(image.name, needle) != NULL)
+				return true;
+			break;
+		}
+// SPDX-SnippetEnd
 	}
 	return false;
 }
@@ -614,6 +628,11 @@ LoginApp::ReadyToRun()
 	}
 
 	lock_private_homes();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	ensure_temp_sticky();
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
@@ -2210,48 +2229,12 @@ login_local_message(uint32 what)
 }
 
 
-// Issue #4642: system servers that are never stopped at Log out, even if
-// one of them runs with the person's uid. A team is kept only when its
-// program is this name in /boot/system/servers (or /system/servers), or
-// the kernel. Everything else of that uid stops: also a Terminal job in
-// the background and a program without a signature.
-static const char* kKeptSystemTeams[] = {
-	"app_server",
-	"debug_server",
-	"input_server",
-	"launch_daemon",
-	"mount_server",
-	"net_server",
-	"package_daemon",
-	"registrar",
-	"syslog_daemon",
-	NULL
-};
-
-
-static bool
-is_kept_system_team(const team_info& info)
-{
-	if (strcmp(info.args, "kernel_team") == 0)
-		return true;
-	char program[sizeof(info.args)];
-	strlcpy(program, info.args, sizeof(program));
-	char* space = strchr(program, ' ');
-	if (space != NULL)
-		*space = '\0';
-	const char* name = NULL;
-	if (strncmp(program, "/boot/system/servers/", 21) == 0)
-		name = program + 21;
-	else if (strncmp(program, "/system/servers/", 16) == 0)
-		name = program + 16;
-	if (name == NULL)
-		return false;
-	for (int32 i = 0; kKeptSystemTeams[i] != NULL; i++) {
-		if (strcmp(name, kKeptSystemTeams[i]) == 0)
-			return true;
-	}
-	return false;
-}
+// Issue #4642 kept a list of system servers by the program name in
+// team_info.args. Accounts and privilege audit P8 (9 Dec 2026): args is
+// argv, which every program chooses for itself ("kernel_team",
+// "/system/servers/app_server"), so a person's program survived Log out and
+// the guest's wipe. The system servers run as uid 0 and the function below
+// only stops a person's uid, so nothing is kept by name any more.
 
 
 // Stops every team of "uid" by the uid the kernel gives the team, not by
@@ -2267,8 +2250,7 @@ stop_teams_of_uid(uid_t uid)
 	team_info info;
 	int32 signalled = 0;
 	while (get_next_team_info(&cookie, &info) == B_OK) {
-		if (info.uid != uid || info.team == self || info.team <= 1
-			|| is_kept_system_team(info))
+		if (info.uid != uid || info.team == self || info.team <= 1)
 			continue;
 		send_signal(info.team, SIGTERM);
 		signalled++;
@@ -2283,8 +2265,7 @@ stop_teams_of_uid(uid_t uid)
 		bool left = false;
 		cookie = 0;
 		while (get_next_team_info(&cookie, &info) == B_OK) {
-			if (info.uid == uid && info.team != self && info.team > 1
-				&& !is_kept_system_team(info)) {
+			if (info.uid == uid && info.team != self && info.team > 1) {
 				left = true;
 				break;
 			}
@@ -2297,8 +2278,7 @@ stop_teams_of_uid(uid_t uid)
 	}
 	cookie = 0;
 	while (get_next_team_info(&cookie, &info) == B_OK) {
-		if (info.uid != uid || info.team == self || info.team <= 1
-			|| is_kept_system_team(info))
+		if (info.uid != uid || info.team == self || info.team <= 1)
 			continue;
 		r5_session_log("logout: killing team %d of uid %d", (int)info.team,
 			(int)uid);

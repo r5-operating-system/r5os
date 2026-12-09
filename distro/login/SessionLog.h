@@ -26,25 +26,34 @@ r5_session_log(const char* format, ...)
 	vsnprintf(line, sizeof(line), format, args);
 	va_end(args);
 
-	static const char* kPaths[] = {
-		"/tmp/r5-session.log",
-		"/boot/system/var/log/r5-session.log",
-		NULL
-	};
-	for (int i = 0; kPaths[i] != NULL; i++) {
-		int fd = open(kPaths[i], O_WRONLY | O_CREAT | O_APPEND, 0600);
-		if (fd < 0)
-			continue;
-		fchmod(fd, 0600);
-		FILE* file = fdopen(fd, "a");
-		if (file == NULL) {
-			close(fd);
-			continue;
-		}
-		fprintf(file, "%lld uid=%d euid=%d %s\n",
-			(long long)system_time(), (int)getuid(), (int)geteuid(), line);
-		fclose(file);
+	// Accounts and privilege audit P7 (9 Dec 2026): only root writes it,
+	// and only in /boot/system/var/log, which belongs to root. /tmp is
+	// everybody's: a link put there as /tmp/r5-session.log made Login append
+	// to a system file and set it to 0600. Also a regular file with one
+	// name only, never through a link.
+	if (geteuid() != 0)
+		return;
+	int fd = open("/boot/system/var/log/r5-session.log",
+		O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_CLOEXEC, 0600);
+	if (fd < 0)
+		return;
+	struct stat st;
+	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_nlink != 1
+		|| st.st_uid != 0) {
+		close(fd);
+		return;
 	}
+	if ((st.st_mode & 07777) != 0600)
+		fchmod(fd, 0600);
+	FILE* file = fdopen(fd, "a");
+	if (file == NULL) {
+		close(fd);
+		return;
+	}
+	fprintf(file, "%lld uid=%d euid=%d %s
+",
+		(long long)system_time(), (int)getuid(), (int)geteuid(), line);
+	fclose(file);
 }
 
 
