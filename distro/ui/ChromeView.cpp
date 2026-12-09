@@ -24,6 +24,7 @@
 
 #include "ChromeView.h"
 
+#include <AppDefs.h>
 #include <Font.h>
 #include <InterfaceDefs.h>
 #include <LayoutUtils.h>

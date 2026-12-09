@@ -263,7 +263,7 @@ toolbar-&gt;GroupLayout()-&gt;SetInsets(6, 3, 6, 3);
 
 BAppearanceKit::BToolButton* reply = <span class="k">new</span> BAppearanceKit::BToolButton(
 	<span class="s">"reply"</span>, <span class="s">"Reply"</span>, <span class="k">new</span> BMessage(kMsgReply));
-reply-&gt;SetIcon(replyIcon);
+reply-&gt;SetIcon(replyIcon, B_CREATE_DISABLED_ICON_BITMAPS);
 toolbar-&gt;AddChild(reply);
 toolbar-&gt;AddChild(<span class="k">new</span> BAppearanceKit::BToolSeparator);</pre>
 		</section>

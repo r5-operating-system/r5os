@@ -27,9 +27,6 @@
 #include <Control.h>
 
 
-class BBitmap;
-
-
 namespace BAppearanceKit {
 
 
@@ -41,6 +38,8 @@ namespace BAppearanceKit {
 // glyph shows a current colour (text colour, highlight). Value() is
 // B_CONTROL_ON or B_CONTROL_OFF; a click on a toggle flips it before the
 // message is sent. 28 by 28 at font size 12; sizes follow the plain font.
+// BControl::SetIcon() puts a picture left of the label, as in Haiku
+// Mail's toolbar (pass B_CREATE_DISABLED_ICON_BITMAPS for the gray one).
 // First user: the Writan toolbar.
 class BToolButton : public BControl {
 public:
@@ -63,11 +62,6 @@ public:
 			// an empty outline (no highlight).
 			void				SetColorBar(rgb_color color);
 			void				RemoveColorBar();
-
-			// A picture left of the label, as in Haiku Mail's toolbar: the
-			// icon, 5 apart, the label; the button grows to fit both. The
-			// bitmap is copied; NULL removes it. Added 9 Dec 2026 (Sendan).
-			void				SetIcon(const BBitmap* icon);
 
 	virtual	void				AttachedToWindow();
 	virtual	void				Draw(BRect updateRect);

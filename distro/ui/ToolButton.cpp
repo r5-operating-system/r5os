@@ -53,8 +53,6 @@ struct BToolButton::Data {
 	bool		hover;
 	bool		tracking;
 	bool		pressed;
-	BBitmap*	icon;
-	BBitmap*	fadedIcon;
 
 	Data(int32 initialGlyph)
 		:
@@ -64,16 +62,8 @@ struct BToolButton::Data {
 		bar(make_color(0, 0, 0, 255)),
 		hover(false),
 		tracking(false),
-		pressed(false),
-		icon(NULL),
-		fadedIcon(NULL)
+		pressed(false)
 	{
-	}
-
-	~Data()
-	{
-		delete icon;
-		delete fadedIcon;
 	}
 };
 
@@ -239,41 +229,6 @@ BToolButton::RemoveColorBar()
 
 
 void
-BToolButton::SetIcon(const BBitmap* icon)
-{
-	if (fData == NULL)
-		return;
-	delete fData->icon;
-	delete fData->fadedIcon;
-	fData->icon = NULL;
-	fData->fadedIcon = NULL;
-	if (icon != NULL && icon->IsValid()) {
-		fData->icon = new(std::nothrow) BBitmap(icon->Bounds(), B_RGBA32);
-		fData->fadedIcon = new(std::nothrow) BBitmap(icon->Bounds(),
-			B_RGBA32);
-		if (fData->icon != NULL && fData->icon->ImportBits(icon) != B_OK) {
-			delete fData->icon;
-			fData->icon = NULL;
-		}
-		if (fData->icon == NULL || fData->fadedIcon == NULL
-			|| fData->fadedIcon->ImportBits(fData->icon) != B_OK) {
-			delete fData->fadedIcon;
-			fData->fadedIcon = NULL;
-		} else {
-			// The disabled picture: the same at about a third of its alpha,
-			// as the label.
-			uint8* bits = (uint8*)fData->fadedIcon->Bits();
-			int32 length = fData->fadedIcon->BitsLength();
-			for (int32 index = 3; index < length; index += 4)
-				bits[index] = (uint8)(bits[index] * 90 / 255);
-		}
-	}
-	InvalidateLayout();
-	Invalidate();
-}
-
-
-void
 BToolButton::AttachedToWindow()
 {
 	BControl::AttachedToWindow();
@@ -326,13 +281,19 @@ BToolButton::Draw(BRect updateRect)
 		0, top + side);
 	content.right = content.left + side;
 
-	if (fData->icon != NULL) {
-		// Icon and label side by side: 5 in, the icon, 5, the label.
-		BRect iconBounds = fData->icon->Bounds();
+	const BBitmap* icon = IconBitmap(B_INACTIVE_ICON_BITMAP);
+	if (icon != NULL) {
+		// BControl::SetIcon()'s picture and the label side by side: 5 in,
+		// the picture, 5, the label. Disabled: Haiku's gray picture, when
+		// the caller asked for one (B_CREATE_DISABLED_ICON_BITMAPS).
+		const BBitmap* disabled = IconBitmap(
+			B_INACTIVE_ICON_BITMAP | B_DISABLED_ICON_BITMAP);
+		if (!IsEnabled() && disabled != NULL)
+			icon = disabled;
+		BRect iconBounds = icon->Bounds();
 		BPoint iconAt(bounds.left + px(5), floorf(bounds.top
 			+ (bounds.Height() - iconBounds.Height()) / 2));
-		DrawBitmap(IsEnabled() || fData->fadedIcon == NULL
-			? fData->icon : fData->fadedIcon, iconAt);
+		DrawBitmap(icon, iconAt);
 		if (Label() != NULL) {
 			font_height height;
 			GetFontHeight(&height);
@@ -457,9 +418,10 @@ BToolButton::MinSize()
 {
 	float side = px(28);
 	float width = side;
-	if (fData != NULL && fData->icon != NULL) {
+	const BBitmap* iconBitmap = IconBitmap(B_INACTIVE_ICON_BITMAP);
+	if (fData != NULL && iconBitmap != NULL) {
 		// 5, the icon, 5, the label, 7 (Haiku Mail's toolbar).
-		BRect icon = fData->icon->Bounds();
+		BRect icon = iconBitmap->Bounds();
 		width = px(5) + icon.Width() + 1;
 		if (Label() != NULL)
 			width += px(5) + ceilf(StringWidth(Label())) + px(7);
