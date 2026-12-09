@@ -53,6 +53,16 @@
 #define IS_RETRY_UNSTARTED_DEVICES		'Irud'
 #define IS_R5_SET_POINTER_GUARD			'Irpg'
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Admin port (r5_admin_send()). Login (uid 0) names the person on screen,
+// 0 for Sign in and the lock: "uid" int32.
+#define IS_R5_SET_INPUT_METHOD_UID		'Irmu'
+// A person's input method line (input_method_line) registers its
+// "messenger"; input_server keeps one per uid, named by the kernel.
+#define IS_R5_REGISTER_INPUT_METHOD_LINE	'Irml'
+// SPDX-SnippetEnd
 #define SYSTEM_SHUTTING_DOWN			'SSDn'
 
 #define IS_SAVE_SETTINGS			'Isst'

@@ -68,6 +68,20 @@ Application input_server :
 # SPDX-SnippetEnd
 ;
 
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The bottom line of an input method, one per signed-in person, started by
+# Login as that person (docs/MULTIUSER.md).
+AddResources input_method_line : InputMethodLine.rdef ;
+
+Application input_method_line :
+	InputMethodLine.cpp
+	BottomlineWindow.cpp
+	: be [ MultiArchDefaultGristFiles libr5admin.so ] [ TargetLibstdc++ ]
+;
+# SPDX-SnippetEnd
+
 Includes [ FGristFiles InputServer.cpp ] : [ FGristFiles SystemKeymap.h ] ;
 
 SEARCH on [ FGristFiles AddOnMonitor.cpp
