@@ -16,6 +16,11 @@
 #include <netdb.h>
 #include <stdio.h>
 #include <stdlib.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <strings.h>
+// SPDX-SnippetEnd
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -46,6 +51,7 @@
 // SPDX-License-Identifier: MIT
 #include <FindDirectory.h>
 #include <R5Storage.h>
+#include <StartTLSSocket.h>
 // SPDX-SnippetEnd
 
 #include "crypt.h"
@@ -69,6 +75,24 @@ NotHere(BStringList& that, BStringList& otherList, BStringList* results)
 			results->Add(otherList.StringAt(i));
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The command as it may go to the log: the password of PASS and the
+	digest of APOP stay out.
+*/
+static const char*
+loggable_command(const char* command)
+{
+	if (strncasecmp(command, "PASS ", 5) == 0)
+		return "PASS <hidden>";
+	if (strncasecmp(command, "APOP ", 5) == 0)
+		return "APOP <hidden>";
+	return command;
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark -
@@ -373,7 +397,18 @@ POP3Protocol::Open(const char* server, int port, int)
 	fServerConnection = NULL;
 
 	BNetworkAddress address(server, port);
-	if (fUseSSL)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Flavor 2: STLS on port 110 (RFC 2595).
+	BStartTLSSocket* startTLS = NULL;
+	if (fSettings.FindInt32("flavor") == 2) {
+		startTLS = new(std::nothrow) BStartTLSSocket;
+		if (startTLS != NULL && startTLS->InitCheck() == B_OK)
+			startTLS->Connect(address);
+		fServerConnection = startTLS;
+	} else if (fUseSSL)
+// SPDX-SnippetEnd
 		fServerConnection = new(std::nothrow) BSecureSocket(address);
 	else
 		fServerConnection = new(std::nothrow) BSocket(address);
@@ -381,6 +416,12 @@ POP3Protocol::Open(const char* server, int port, int)
 	status_t status = B_NO_MEMORY;
 	if (fServerConnection != NULL)
 		status = fServerConnection->InitCheck();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (status == B_OK && !fServerConnection->IsConnected())
+		status = B_ERROR;
+// SPDX-SnippetEnd
 
 	BString line;
 	if (status == B_OK) {
@@ -390,7 +431,13 @@ POP3Protocol::Open(const char* server, int port, int)
 	}
 
 	if (status != B_OK) {
-		fServerConnection->Disconnect();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// NULL when there was no memory for the socket.
+		if (fServerConnection != NULL)
+			fServerConnection->Disconnect();
+// SPDX-SnippetEnd
 		errorMessage << ": " << strerror(status);
 		ShowError(errorMessage.String());
 		return status;
@@ -408,6 +455,39 @@ POP3Protocol::Open(const char* server, int port, int)
 		return B_ERROR;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (startTLS != NULL) {
+		// RFC 2595: STLS before USER or APOP. No fallback to a login in
+		// the clear when the server says no. The line is read byte by
+		// byte, so nothing sent after +OK is kept: it goes to the
+		// handshake, which then fails.
+		ReportProgress(0, 0, B_TRANSLATE("Starting TLS" B_UTF8_ELLIPSIS));
+		status = SendCommand("STLS" CRLF);
+		if (status == B_OK && fLog.ICompare("+OK", 3) != 0)
+			status = B_ERROR;
+		if (status != B_OK) {
+			errorMessage << B_TRANSLATE(": The server does not offer STLS.");
+			if (fLog.Length() > 0) {
+				errorMessage << B_TRANSLATE(" The server said:\n")
+					<< fLog.String();
+			}
+		} else {
+			status = startTLS->StartTLS();
+			if (status != B_OK) {
+				errorMessage << B_TRANSLATE(": TLS could not start: ")
+					<< strerror(status);
+			}
+		}
+		if (status != B_OK) {
+			ShowError(errorMessage.String());
+			fServerConnection->Disconnect();
+			return status;
+		}
+	}
+	// The greeting: APOP takes its timestamp from it.
+// SPDX-SnippetEnd
 	fLog = line;
 	return B_OK;
 }
@@ -826,7 +906,11 @@ POP3Protocol::SendCommand(const char* cmd)
 	if (fServerConnection->Write(cmd, ::strlen(cmd)) < 0) {
 		fLog = strerror(errno);
 		printf("POP3Protocol::SendCommand Send \"%s\" failed, code %d: %s\n",
-			cmd, errno, fLog.String());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			loggable_command(cmd), errno, fLog.String());
+// SPDX-SnippetEnd
 		return errno;
 	}
 
@@ -837,12 +921,20 @@ POP3Protocol::SendCommand(const char* cmd)
 
 	if (fLog.ICompare("-ERR", 4) == 0) {
 		printf("POP3Protocol::SendCommand \"%s\" got error message "
-			"from server: %s\n", cmd, fLog.String());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			"from server: %s\n", loggable_command(cmd), fLog.String());
+// SPDX-SnippetEnd
 		return B_ERROR;
 	}
 
 	printf("POP3Protocol::SendCommand \"%s\" got nonsense message "
-		"from server: %s\n", cmd, fLog.String());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		"from server: %s\n", loggable_command(cmd), fLog.String());
+// SPDX-SnippetEnd
 	return B_BAD_DATA;
 		// If it's not +OK, and it's not -ERR, then what the heck
 		// is it? Presume an error

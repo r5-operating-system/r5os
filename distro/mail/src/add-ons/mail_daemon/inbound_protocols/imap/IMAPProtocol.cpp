@@ -13,6 +13,14 @@
 #include <sys/stat.h>
 // SPDX-SnippetEnd
 #include <Messenger.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <FindDirectory.h>
+#include <NodeMonitor.h>
+#include <Path.h>
+#include <Volume.h>
+// SPDX-SnippetEnd
 
 #include "IMAPConnectionWorker.h"
 #include "IMAPFolder.h"
@@ -53,6 +61,11 @@ IMAPProtocol::IMAPProtocol(const BMailAccountSettings& settings)
 
 IMAPProtocol::~IMAPProtocol()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	stop_watching(this);
+// SPDX-SnippetEnd
 	MutexLocker locker(fWorkerLock);
 	std::vector<thread_id> threads;
 	for (int32 i = 0; i < fWorkers.CountItems(); i++) {
@@ -238,6 +251,13 @@ IMAPProtocol::MessageReceived(BMessage* message)
 		case B_READY_TO_RUN:
 			ReadyToRun();
 			break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case B_NODE_MONITOR:
+			_HandleNodeMonitor(message);
+			break;
+// SPDX-SnippetEnd
 
 		default:
 			BInboundMailProtocol::MessageReceived(message);
@@ -335,6 +355,27 @@ IMAPProtocol::_CreateFolder(const BString& mailbox, const BString& separator)
 	}
 
 	fFolderNodeMap.insert(std::make_pair(folder->NodeID(), folder));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A message moved to another folder of the account, or to the Trash,
+	// is moved on the server too (owner, 9 Dec 2026).
+	// Only the account's own folders, owned by the person this
+	// mail_daemon runs as.
+	node_ref nodeRef;
+	nodeRef.device = ref.device;
+	nodeRef.node = folder->NodeID();
+	if (!IMAPFolder::IsOwn(ref)) {
+		fprintf(stderr, "IMAP: %s is not this person's, not watched\n",
+			path.Path());
+		status = B_NOT_ALLOWED;
+	} else
+		status = watch_node(&nodeRef, B_WATCH_DIRECTORY, this);
+	if (status != B_OK) {
+		fprintf(stderr, "IMAP: cannot watch %s: %s\n", path.Path(),
+			strerror(status));
+	}
+// SPDX-SnippetEnd
 	return folder;
 }
 
@@ -348,6 +389,139 @@ IMAPProtocol::_FolderFor(ino_t directory)
 
 	return NULL;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A mail file left one of the account's folders. Moved to another
+	folder of the account: the message moves there on the server. Moved
+	to the Trash or removed: it goes to the server's Trash, when the
+	account deletes on the server ("delete remote when local"). Moved
+	out of the account anywhere else: the server keeps it.
+*/
+void
+IMAPProtocol::_HandleNodeMonitor(BMessage* message)
+{
+	int32 opcode;
+	dev_t device;
+	if (message->FindInt32("opcode", &opcode) != B_OK
+		|| message->FindInt32("device", &device) != B_OK)
+		return;
+
+	MutexLocker locker(fWorkerLock);
+
+	if (opcode == B_ENTRY_REMOVED) {
+		ino_t directory;
+		if (message->FindInt64("directory", &directory) != B_OK)
+			return;
+		IMAPFolder* folder = _FolderFor(directory);
+		if (folder == NULL || folder->Ref().device != device)
+			return;
+
+		// The folder remembers whether each UID still goes to the server's
+		// Trash, so a move that is lost at quit is sent at the next start.
+		bool trash = fSettings.DeleteRemoteWhenLocal();
+		IMAP::MessageUIDList uids;
+		folder->DetachMissingMessages(uids, trash);
+		for (size_t i = 0; trash && i < uids.size(); i++) {
+			if (_EnqueueMove(*folder, uids[i], NULL, NULL) != B_OK)
+				folder->MoveFailed(uids[i]);
+		}
+		return;
+	}
+
+	if (opcode != B_ENTRY_MOVED)
+		return;
+
+	ino_t from;
+	ino_t to;
+	const char* name;
+	if (message->FindInt64("from directory", &from) != B_OK
+		|| message->FindInt64("to directory", &to) != B_OK
+		|| message->FindString("name", &name) != B_OK)
+		return;
+
+	IMAPFolder* source = _FolderFor(from);
+	if (source == NULL || source->Ref().device != device)
+		return;
+
+	// Tracker may give the file a new name in the Trash.
+	const char* fromName;
+	if (message->FindString("from name", &fromName) != B_OK)
+		fromName = name;
+	entry_ref oldRef(device, from, fromName);
+
+	if (from == to) {
+		// Renamed in its folder: the folder follows the new name, or a
+		// later removal would take the old name for a removed message.
+		source->MessageRenamed(oldRef, entry_ref(device, to, name));
+		return;
+	}
+
+	// Never act on a file of another person, wherever it went.
+	if (!IMAPFolder::IsOwn(entry_ref(device, to, name)))
+		return;
+
+	uint32 uid;
+	IMAPFolder* target = _FolderFor(to);
+	bool toTrash = target == NULL && _IsTrash(device, to);
+	if (target == NULL && !toTrash) {
+		// Out of the account: a copy to keep. The server keeps the
+		// message, and this folder no longer acts on it, also after a
+		// restart.
+		source->DetachMessage(oldRef, uid, false);
+		return;
+	}
+
+	bool trash = toTrash && fSettings.DeleteRemoteWhenLocal();
+	if (source->DetachMessage(oldRef, uid, trash) != B_OK)
+		return;
+
+	if (target != NULL) {
+		entry_ref movedRef(device, to, name);
+		if (_EnqueueMove(*source, uid, &movedRef, target) != B_OK)
+			source->RestoreMessage(uid, movedRef);
+		return;
+	}
+
+	if (!trash)
+		return;
+	if (_EnqueueMove(*source, uid, NULL, NULL) != B_OK)
+		source->MoveFailed(uid);
+}
+
+
+bool
+IMAPProtocol::_IsTrash(dev_t device, ino_t directory) const
+{
+	BVolume volume(device);
+	BPath path;
+	if (volume.InitCheck() != B_OK
+		|| find_directory(B_TRASH_DIRECTORY, &path, false, &volume) != B_OK)
+		return false;
+
+	node_ref trash;
+	BNode node(path.Path());
+	if (node.GetNodeRef(&trash) != B_OK)
+		return false;
+
+	return trash.device == device && trash.node == directory;
+}
+
+
+//! Call with fWorkerLock held.
+status_t
+IMAPProtocol::_EnqueueMove(IMAPFolder& folder, uint32 uid,
+	const entry_ref* movedRef, IMAPFolder* target)
+{
+	WorkerMap::const_iterator found = fWorkerMap.find(&folder);
+	if (found == fWorkerMap.end())
+		return B_ERROR;
+
+	return found->second->EnqueueMoveMessage(folder, uid, movedRef, target);
+}
+// SPDX-SnippetEnd
 
 
 status_t

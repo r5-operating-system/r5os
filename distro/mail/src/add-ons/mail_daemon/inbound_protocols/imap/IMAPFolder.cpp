@@ -7,6 +7,12 @@
 #include "IMAPFolder.h"
 
 #include <set>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <sys/stat.h>
+#include <unistd.h>
+// SPDX-SnippetEnd
 
 #include <ByteOrder.h>
 #include <Debug.h>
@@ -28,6 +34,16 @@ static const char* kLastUIDAttribute = "IMAP:lastuid";
 static const char* kStateAttribute = "IMAP:state";
 static const char* kFlagsAttribute = "IMAP:flags";
 static const char* kUIDAttribute = "MAIL:unique_id";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// UIDs whose file left the folder, with what is still to happen on the
+// server. Without it, a restart takes such a UID for a message removed
+// while mail_daemon did not run, and trashes it on the server.
+static const char* kDetachedAttribute = "IMAP:detached";
+static const uint32 kDetachedKeep = 0;
+static const uint32 kDetachedTrash = 1;
+// SPDX-SnippetEnd
 
 
 class TemporaryFile : public BFile {
@@ -145,6 +161,11 @@ IMAPFolder::Init()
 	fLastUID = _ReadUInt32(node, kLastUIDAttribute);
 	printf("IMAP: %s, last UID %" B_PRIu32 "\n", fMailboxName.String(),
 		fLastUID);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_ReadDetached(node);
+// SPDX-SnippetEnd
 
 	attr_info info;
 	status = node.GetAttrInfo(kStateAttribute, &info);
@@ -195,6 +216,19 @@ IMAPFolder::SetUIDValidity(uint32 uidValidity)
 
 	// TODO: delete all mails that have the same UID validity value we had
 	fUIDValidity = uidValidity;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	{
+		// The old UIDs mean nothing anymore.
+		MutexLocker locker(fLock);
+		if (!fDetachedUIDs.empty() || !fTrashUIDs.empty()) {
+			fDetachedUIDs.clear();
+			fTrashUIDs.clear();
+			_WriteDetached();
+		}
+	}
+// SPDX-SnippetEnd
 
 	BNode node(&fRef);
 	_WriteUInt32(node, kUIDValidityAttribute, uidValidity);
@@ -246,31 +280,52 @@ IMAPFolder::SyncMessageFlags(uint32 uid, uint32 mailboxFlags)
 	if (uid > LastUID())
 		return;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	entry_ref ref;
 	BNode node;
 
-	while (true) {
-		status_t status = GetMessageEntryRef(uid, ref);
-		if (status == B_ENTRY_NOT_FOUND) {
-			// The message does not exist anymore locally, delete it on the
-			// server
-			// TODO: copy it to the trash directory first!
-			if (fProtocol.Settings()->DeleteRemoteWhenLocal())
-				fProtocol.UpdateMessageFlags(*this, uid, IMAP::kDeleted);
+	{
+		// The check and the lookup under one lock: a file that the node
+		// monitor detaches in between would otherwise count as removed
+		// and be trashed on the server.
+		MutexLocker locker(fLock);
+		if (fDetachedUIDs.find(uid) != fDetachedUIDs.end()) {
+			// Moved or trashed here; the move on the server is queued or
+			// done, or the server keeps it.
 			return;
 		}
-		if (status == B_OK)
-			status = node.SetTo(&ref);
+
+		status_t status = _GetMessageEntryRef(uid, ref);
+		if (status == B_ENTRY_NOT_FOUND) {
+			// The message does not exist anymore locally. It was removed
+			// while mail_daemon did not run: it goes to the server's
+			// Trash, like a delete now (owner, 9 Dec 2026). Before, it was
+			// only marked deleted. A file that left the folder while
+			// mail_daemon ran is in fDetachedUIDs, also after a restart.
+			if (fProtocol.Settings()->DeleteRemoteWhenLocal()) {
+				_Detach(uid, true);
+				fTrashUIDs.push_back(uid);
+			}
+			return;
+		}
 		if (status == B_TIMED_OUT) {
 			// We don't know the message state yet
 			fPendingFlagsMap.insert(std::make_pair(uid, mailboxFlags));
 		}
 		if (status != B_OK)
 			return;
-
-		break;
 	}
-	fSynchronizedUIDsSet.insert(uid);
+
+	if (node.SetTo(&ref) != B_OK)
+		return;
+
+	{
+		MutexLocker locker(fLock);
+		fSynchronizedUIDsSet.insert(uid);
+	}
+// SPDX-SnippetEnd
 
 	uint32 previousFlags = MessageFlags(uid);
 	uint32 currentFlags = previousFlags;
@@ -285,20 +340,58 @@ IMAPFolder::SyncMessageFlags(uint32 uid, uint32 mailboxFlags)
 		IMAP::kSeen, nextFlags);
 	_TestMessageFlags(previousFlags, mailboxFlags, currentFlags,
 		IMAP::kAnswered, nextFlags);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The flag too: before, a flag set or cleared here never reached the
+	// server, and the next check put the old state back.
+	_TestMessageFlags(previousFlags, mailboxFlags, currentFlags,
+		IMAP::kFlagged, nextFlags);
+// SPDX-SnippetEnd
 
-	if (nextFlags != previousFlags)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (nextFlags != previousFlags) {
 		_WriteFlags(node, nextFlags);
-	if (currentFlags != nextFlags) {
+		// Also when only the server changes: otherwise the next check
+		// takes the old flags as the last ones, sees a change on both
+		// sides and sets the flag again (an unflag or "unread" came back).
+		MutexLocker locker(fLock);
+		fFlagsMap[uid] = nextFlags;
+	}
+
+	// A reply to a flagged message wrote "Replied" over "Starred"; the
+	// flag stays (docs/design/MAIL.md), so the status shows it again.
+	BString mailStatus;
+	node.ReadAttrString(B_MAIL_ATTR_STATUS, &mailStatus);
+	bool flagHidden = (nextFlags & IMAP::kFlagged) != 0
+		&& mailStatus != "Starred";
+
+	if (currentFlags != nextFlags || flagHidden) {
+// SPDX-SnippetEnd
 		// Update mail message attributes
 		BMessage attributes;
 		_IMAPToMailFlags(nextFlags, attributes);
 		node << attributes;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The node monitor erases from this map on the looper thread.
+		MutexLocker locker(fLock);
 		fFlagsMap[uid] = nextFlags;
+// SPDX-SnippetEnd
 	}
 	if (mailboxFlags != nextFlags) {
 		// Update server flags
-		fProtocol.UpdateMessageFlags(*this, uid, nextFlags);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Sent by the worker that checks this folder (TakeServerChanges()).
+		MutexLocker locker(fLock);
+		fFlagUpdates.push_back(std::make_pair(uid, nextFlags));
+// SPDX-SnippetEnd
 	}
 }
 
@@ -309,11 +402,18 @@ IMAPFolder::MessageEntriesFetched()
 	_WaitForFolderState();
 
 	// Synchronize all pending flags first
-	UIDToFlagsMap::const_iterator pendingIterator = fPendingFlagsMap.begin();
-	for (; pendingIterator != fPendingFlagsMap.end(); pendingIterator++)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	UIDToFlagsMap pendingFlags;
+	{
+		MutexLocker locker(fLock);
+		pendingFlags.swap(fPendingFlagsMap);
+	}
+	UIDToFlagsMap::const_iterator pendingIterator = pendingFlags.begin();
+	for (; pendingIterator != pendingFlags.end(); pendingIterator++)
 		SyncMessageFlags(pendingIterator->first, pendingIterator->second);
-
-	fPendingFlagsMap.clear();
+// SPDX-SnippetEnd
 
 	// Delete all local messages that are no longer found on the server
 
@@ -383,7 +483,15 @@ IMAPFolder::MessageStored(entry_ref& ref, BFile& file, uint32 fetchFlags,
 	fProtocol.MessageStored(*this, ref, file, fetchFlags, attributes);
 	file.Unset();
 
-	fRefMap.insert(std::make_pair(uid, ref));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	{
+		// The node monitor walks and erases this map on the looper thread.
+		MutexLocker locker(fLock);
+		fRefMap.insert(std::make_pair(uid, ref));
+	}
+// SPDX-SnippetEnd
 
 	if (uid > fLastUID) {
 		// Update last known UID
@@ -486,6 +594,155 @@ IMAPFolder::DeleteMessage(uint32 uid)
 
 	_DeleteLocalMessage(uid);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The message file \a ref left this folder (moved or removed). Its
+	UID is taken out of the folder state, so a check neither fetches it
+	again nor acts on it, and returned in \a uid.
+*/
+status_t
+IMAPFolder::DetachMessage(const entry_ref& ref, uint32& uid, bool trash)
+{
+	MutexLocker locker(fLock);
+	UIDToRefMap::iterator iterator = fRefMap.begin();
+	for (; iterator != fRefMap.end(); iterator++) {
+		if (iterator->second != ref)
+			continue;
+
+		uid = iterator->first;
+		fRefMap.erase(iterator);
+		fFlagsMap.erase(uid);
+		_Detach(uid, trash);
+		return B_OK;
+	}
+	return B_ENTRY_NOT_FOUND;
+}
+
+
+/*!	A removal has no name: detaches every message whose file is gone.
+	mail_daemon's own removals take the UID out first, so they are not
+	found here.
+*/
+void
+IMAPFolder::DetachMissingMessages(IMAP::MessageUIDList& uids, bool trash)
+{
+	MutexLocker locker(fLock);
+	UIDToRefMap::iterator iterator = fRefMap.begin();
+	while (iterator != fRefMap.end()) {
+		UIDToRefMap::iterator current = iterator++;
+		if (BEntry(&current->second).Exists())
+			continue;
+
+		uint32 uid = current->first;
+		uids.push_back(uid);
+		fRefMap.erase(current);
+		fFlagsMap.erase(uid);
+		fDetachedUIDs[uid] = trash ? kDetachedTrash : kDetachedKeep;
+	}
+	if (!uids.empty())
+		_WriteDetached();
+}
+
+
+/*!	mail_daemon runs as one person. A file or folder of someone else is
+	never followed or changed, even when it shows up in a watched folder.
+*/
+/*static*/ bool
+IMAPFolder::IsOwn(const entry_ref& ref)
+{
+	BNode node(&ref);
+	struct stat stat;
+	return node.InitCheck() == B_OK && node.GetStat(&stat) == B_OK
+		&& stat.st_uid == geteuid();
+}
+
+
+void
+IMAPFolder::MessageRenamed(const entry_ref& from, const entry_ref& to)
+{
+	MutexLocker locker(fLock);
+	UIDToRefMap::iterator iterator = fRefMap.begin();
+	for (; iterator != fRefMap.end(); iterator++) {
+		if (iterator->second == from) {
+			iterator->second = to;
+			return;
+		}
+	}
+}
+
+
+/*!	The move on the server is done. The UID stays detached, also after a
+	restart: without MOVE and UIDPLUS the server may still list it, marked
+	deleted, and it must not go to the Trash a second time.
+*/
+void
+IMAPFolder::MoveDone(uint32 uid)
+{
+	MutexLocker locker(fLock);
+	UIDToFlagsMap::iterator found = fDetachedUIDs.find(uid);
+	if (found == fDetachedUIDs.end() || found->second == kDetachedKeep)
+		return;
+
+	found->second = kDetachedKeep;
+	_WriteDetached();
+}
+
+
+/*!	The move to the server's Trash failed: the next check finds the file
+	missing and tries again.
+*/
+void
+IMAPFolder::MoveFailed(uint32 uid)
+{
+	MutexLocker locker(fLock);
+	if (fDetachedUIDs.erase(uid) > 0)
+		_WriteDetached();
+}
+
+
+/*!	The move to another folder failed on the server: the file goes back
+	to this folder, so the computer shows what the server has.
+*/
+void
+IMAPFolder::RestoreMessage(uint32 uid, const entry_ref& movedRef)
+{
+	BEntry entry(&movedRef);
+	BDirectory directory(&fRef);
+	entry_ref ref;
+	if (entry.MoveTo(&directory) != B_OK || entry.GetRef(&ref) != B_OK) {
+		// The file stays where the person put it, and the server keeps
+		// the message. The UID stays detached: as a missing file it would
+		// go to the server's Trash.
+		MutexLocker locker(fLock);
+		_Detach(uid, false);
+		return;
+	}
+
+	BNode node(&ref);
+	uint32 flags = _ReadFlags(node);
+
+	MutexLocker locker(fLock);
+	fRefMap[uid] = ref;
+	fFlagsMap[uid] = flags;
+	if (fDetachedUIDs.erase(uid) > 0)
+		_WriteDetached();
+}
+
+
+void
+IMAPFolder::TakeServerChanges(IMAP::MessageUIDList& trashUIDs,
+	UIDFlagsList& flagUpdates)
+{
+	MutexLocker locker(fLock);
+	trashUIDs.swap(fTrashUIDs);
+	flagUpdates.swap(fFlagUpdates);
+	fTrashUIDs.clear();
+	fFlagUpdates.clear();
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -644,8 +901,16 @@ IMAPFolder::_DeleteLocalMessage(uint32 uid)
 	if (status != B_OK)
 		return status;
 
-	fRefMap.erase(uid);
-	fFlagsMap.erase(uid);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	{
+		// The maps are used from the node monitor too.
+		MutexLocker locker(fLock);
+		fRefMap.erase(uid);
+		fFlagsMap.erase(uid);
+	}
+// SPDX-SnippetEnd
 
 	BEntry entry(&ref);
 	return entry.Remove();
@@ -656,10 +921,17 @@ void
 IMAPFolder::_IMAPToMailFlags(uint32 flags, BMessage& attributes)
 {
 	// TODO: add some utility function for this in libmail.so
-	if ((flags & IMAP::kAnswered) != 0)
-		attributes.AddString(B_MAIL_ATTR_STATUS, "Answered");
-	else if ((flags & IMAP::kFlagged) != 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// MAIL:status holds one value. A flagged message stays flagged after
+	// a reply (docs/design/MAIL.md, the feature table); the server keeps
+	// \Answered.
+	if ((flags & IMAP::kFlagged) != 0)
 		attributes.AddString(B_MAIL_ATTR_STATUS, "Starred");
+	else if ((flags & IMAP::kAnswered) != 0)
+		attributes.AddString(B_MAIL_ATTR_STATUS, "Answered");
+// SPDX-SnippetEnd
 	else if ((flags & IMAP::kSeen) != 0)
 		attributes.AddString(B_MAIL_ATTR_STATUS, "Read");
 }
@@ -673,15 +945,27 @@ IMAPFolder::_MailToIMAPFlags(BNode& node, uint32& flags)
 	if (status != B_OK)
 		return status;
 
-	flags &= ~(IMAP::kAnswered | IMAP::kSeen);
-
 	// TODO: add some utility function for this in libmail.so
-	if (mailStatus == "Answered")
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// \a flags comes in as the flags the server had; a status only
+	// changes what it says something about. Haiku Mail and Sendan write
+	// "Replied" and "Forwarded", which were not known here: the \Seen
+	// of a message was taken away on the server after a reply.
+	if (mailStatus == "Answered" || mailStatus == "Replied") {
+		// A reply to a flagged message keeps the flag.
 		flags |= IMAP::kAnswered | IMAP::kSeen;
-	else if (mailStatus == "Read")
+	} else if (mailStatus == "Forwarded")
 		flags |= IMAP::kSeen;
+	else if (mailStatus == "Read") {
+		flags |= IMAP::kSeen;
+		flags &= ~IMAP::kFlagged;
+	} else if (mailStatus == "New")
+		flags &= ~(IMAP::kSeen | IMAP::kFlagged);
 	else if (mailStatus == "Starred")
 		flags |= IMAP::kFlagged | IMAP::kSeen;
+// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -814,3 +1098,100 @@ IMAPFolder::_WriteStream(BFile& file, BDataIO& stream, size_t& length) const
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Reads the detached UIDs of this folder. A move to the server's Trash
+	that was still queued when mail_daemon quit is sent again; with
+	"delete remote when local" turned off since, the server keeps it.
+*/
+void
+IMAPFolder::_ReadDetached(BNode& node)
+{
+	attr_info info;
+	if (node.GetAttrInfo(kDetachedAttribute, &info) != B_OK
+		|| info.size <= 0)
+		return;
+
+	struct entry {
+		uint32	uid;
+		uint32	state;
+	} _PACKED;
+	size_t count = info.size / sizeof(entry);
+	if (count == 0)
+		return;
+
+	entry* entries = (entry*)malloc(count * sizeof(entry));
+	if (entries == NULL)
+		return;
+
+	ssize_t bytesRead = node.ReadAttr(kDetachedAttribute, B_RAW_TYPE, 0,
+		entries, count * sizeof(entry));
+	if (bytesRead == (ssize_t)(count * sizeof(entry))) {
+		bool trash = fProtocol.Settings()->DeleteRemoteWhenLocal();
+
+		MutexLocker locker(fLock);
+		for (size_t i = 0; i < count; i++) {
+			uint32 uid = B_BENDIAN_TO_HOST_INT32(entries[i].uid);
+			uint32 state = B_BENDIAN_TO_HOST_INT32(entries[i].state);
+			if (state == kDetachedTrash && !trash)
+				state = kDetachedKeep;
+			fDetachedUIDs[uid] = state;
+			if (state == kDetachedTrash)
+				fTrashUIDs.push_back(uid);
+		}
+	}
+	free(entries);
+}
+
+
+//!	Call with fLock held.
+void
+IMAPFolder::_WriteDetached()
+{
+	BNode node(&fRef);
+	if (node.InitCheck() != B_OK)
+		return;
+
+	if (fDetachedUIDs.empty()) {
+		node.RemoveAttr(kDetachedAttribute);
+		return;
+	}
+
+	struct entry {
+		uint32	uid;
+		uint32	state;
+	} _PACKED;
+	size_t size = fDetachedUIDs.size() * sizeof(entry);
+	entry* entries = (entry*)malloc(size);
+	if (entries == NULL)
+		return;
+
+	size_t index = 0;
+	UIDToFlagsMap::const_iterator iterator = fDetachedUIDs.begin();
+	for (; iterator != fDetachedUIDs.end(); iterator++, index++) {
+		entries[index].uid = B_HOST_TO_BENDIAN_INT32(iterator->first);
+		entries[index].state = B_HOST_TO_BENDIAN_INT32(iterator->second);
+	}
+
+	ssize_t bytesWritten = node.WriteAttr(kDetachedAttribute, B_RAW_TYPE, 0,
+		entries, size);
+	if (bytesWritten != (ssize_t)size) {
+		fprintf(stderr, "IMAP: Could not write the detached messages of "
+			"%s: %s\n", fMailboxName.String(),
+			strerror(bytesWritten < 0 ? bytesWritten : B_IO_ERROR));
+	}
+	free(entries);
+}
+
+
+//!	Call with fLock held.
+void
+IMAPFolder::_Detach(uint32 uid, bool trash)
+{
+	fDetachedUIDs[uid] = trash ? kDetachedTrash : kDetachedKeep;
+	_WriteDetached();
+}
+// SPDX-SnippetEnd
