@@ -50,6 +50,14 @@ char __dont_remove_copyright_from_binary[] = "Copyright (c) 2002, 2003 "
 #include <Server.h>
 
 #include <syscalls.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Entry.h>
+#include <Path.h>
+#include <r5_trusted_add_on.h>
+#include <syslog.h>
+// SPDX-SnippetEnd
 
 #include "AppManager.h"
 #include "BufferManager.h"
@@ -103,6 +111,13 @@ private:
 			BLocker				fLocker;
 			port_id				fControlPort;
 			thread_id			fControlThread;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			uid_t				fRequestSender;
+				// uid of the team that sent the request being handled,
+				// filled in by the kernel (port_message_info)
+// SPDX-SnippetEnd
 };
 
 
@@ -110,6 +125,11 @@ ServerApp::ServerApp(status_t& error)
  	:
 	BServer(B_MEDIA_SERVER_SIGNATURE, true, &error),
 	fLocker("media server locker")
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	, fRequestSender((uid_t)-1)
+// SPDX-SnippetEnd
 {
  	gNotificationManager = new NotificationManager;
  	gBufferManager = new BufferManager;
@@ -689,6 +709,25 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 				break;
 			server_register_add_on_reply reply;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// media_addon_server (uid 0) loads every registered add-on
+			// (audit R8). Only a uid 0 team may register one, and only from
+			// the system add-on folders.
+			BPath addOnPath(&request->ref);
+			if (fRequestSender != 0 || addOnPath.InitCheck() != B_OK
+				|| r5_check_trusted_code(addOnPath.Path(), -1, false)
+					!= B_OK) {
+				syslog(LOG_WARNING, "media_server: add-on %s from uid %"
+					B_PRId32 " refused\n", addOnPath.InitCheck() == B_OK
+						? addOnPath.Path() : request->ref.name,
+					(int32)fRequestSender);
+				reply.add_on_id = -1;
+				request->SendReply(B_NOT_ALLOWED, &reply, sizeof(reply));
+				break;
+			}
+			// SPDX-SnippetEnd
 			gNodeManager->RegisterAddOn(request->ref, &reply.add_on_id);
 			request->SendReply(B_OK, &reply, sizeof(reply));
 			break;
@@ -1043,6 +1082,20 @@ ServerApp::_ControlThread(void* _server)
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	while (true) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Who sent the next message; this thread is the only reader, so it
+		// is the message read below.
+		port_message_info info;
+		status_t infoStatus = get_port_message_info_etc(
+			server->_ControlPort(), &info, 0, 0);
+		if (infoStatus == B_INTERRUPTED)
+			continue;
+		if (infoStatus != B_OK)
+			break;
+		server->fRequestSender = info.sender;
+		// SPDX-SnippetEnd
 		size = read_port_etc(server->_ControlPort(), &code, data,
 			sizeof(data), 0, 0);
 		if (size == B_INTERRUPTED)

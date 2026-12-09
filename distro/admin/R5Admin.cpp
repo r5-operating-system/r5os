@@ -10,6 +10,7 @@
 
 #include <SudoProtocol.h>
 #include <r5_devfs_defs.h>
+#include <r5_trusted_add_on.h>
 #include <syscalls.h>
 
 #include <Drivers.h>
@@ -1614,4 +1615,14 @@ r5_efi_add_extra_boot_entry(const char* partitionPath, const char* loaderPath,
 		return B_ERROR;
 	*_number = (uint16)number;
 	return B_OK;
+}
+
+
+// #pragma mark - trusted add-ons (9 Dec 2026)
+
+
+bool
+r5_add_on_path_is_trusted(const char* path)
+{
+	return r5_check_trusted_code(path, -1, false) == B_OK;
 }

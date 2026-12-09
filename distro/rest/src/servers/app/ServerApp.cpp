@@ -871,7 +871,12 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 		case AS_GET_DECORATOR:
 		{
 			fLink.StartMessage(B_OK);
-			fLink.AttachString(gDecorManager.GetCurrentDecorator().String());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			fLink.AttachString(
+				gDecorManager.GetCurrentDecorator(fDesktop).String());
+// SPDX-SnippetEnd
 			fLink.Flush();
 			break;
 		}
