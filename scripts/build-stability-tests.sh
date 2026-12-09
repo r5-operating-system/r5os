@@ -28,6 +28,12 @@
 #                                  (root; scripts/efi-boot-root.sh)
 #   boot_try_test                  the boot counter R5BootTry (root;
 #                                  docs/BOOT-TRY.md, "Test")
+#   secret-test                    folders by reference: another
+#                                  person's folder stays closed through
+#                                  entry_refs, node_refs, queries, live
+#                                  queries and node monitors (two standard
+#                                  accounts and root; docs/MULTIUSER.md,
+#                                  "Folders by reference")
 # They link against the libraries of the last jam in the shared tree, so
 # build the image first. The programs are not part of the image; copy them
 # into a private image copy with bfs_shell.
@@ -83,4 +89,7 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/boot_try_test" \
 	-I"$HAIKU/headers/private/drivers" -I"$HAIKU/headers/os/drivers" \
 	"$WIN/distro/tests/kernel/boot_try_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/secret-test" \
+	"$WIN/distro/tests/kernel/secret_test.cpp" \
+	-L"$LIBS/kits" -lbe
 ls -l "$OUT"

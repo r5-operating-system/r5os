@@ -52,6 +52,39 @@ Haiku's boot option "Disable user add-ons" still works as before, for every acco
 
 **What is not changed (lead to confirm).** Root servers still read settings and data from `/boot/home` (until 9 Dec 2026; since then from root's own home, `/boot/system/var/root`): input_server (keymap, mouse, keyboard, shortcuts), app_server (fonts in `B_USER_FONTS_DIRECTORY` and `B_USER_NONPACKAGED_FONTS_DIRECTORY`, its settings), media_server, notification_server, the welcome screen and the installer. Those are parsed, not run, and moving them would change what every person sees; a later change should give each of them the shown person's settings or the system's. `package_daemon` still manages the packages in `~/config/packages`: what they install is code in the home, and root does not load it. A person who wants a kernel driver of their own must put it in `/boot/system/non-packaged/add-ons/kernel` (with `sudo`); `~/config/non-packaged/add-ons/kernel` is no longer read.
 
+## Folders by reference (9 Dec 2026)
+
+**The problem.** Haiku opens a file or folder by `entry_ref` (device, directory inode, name) or by `node_ref` as well as by path. `entry_ref_to_vnode()` took the directory by inode and checked search permission on that one directory only, never on the folders above it. BFS queries return (device, directory, name) for every match on the volume, whoever owns it, and live queries send the same as notices. So a standard account could run a query such as `MAIL:read==0`, get another person's mail file names, and open them with `BFile(entry_ref)`; the `0700` home above did not stop it. Directory inodes on BFS can also be guessed.
+
+**The rule.** For a caller that is not the kernel and whose effective uid is not 0, a node reached by reference is allowed only when a path walk would allow it: search (`X`) permission on its directory and on every directory above it, up to the root of its volume and on through the mount points above, to the global root. A volume's root folder is checked, the mount point it hides is not, as in a path walk. uid 0 and the kernel skip the walk; nothing changes for them.
+
+**How.** `vfs.cpp` walks up with the `..` lookup that `dir_vnode_to_path()` uses and checks each folder with the file system's `access()` hook, the check a path walk makes (`r5_check_dir_reachable()`). For another team (a live query owner) the same `check_access_permissions()` rules are applied to the folder's stat for that team's effective uid and groups. Where it applies:
+
+| Route | What happens for a person who may not reach the folder |
+|---|---|
+| `_kern_open_entry_ref()` (`BFile`, `BNode`, `BEntry` by `entry_ref`), creating a file by `entry_ref` | `B_PERMISSION_DENIED` |
+| `_kern_open_dir_entry_ref()` with a name or with none (`BDirectory(node_ref)`), `_kern_create_dir_entry_ref()` | `B_PERMISSION_DENIED` |
+| `_kern_entry_ref_to_path()` (`BPath(entry_ref)`) | `B_PERMISSION_DENIED` |
+| Query results (`_kern_read_query()`) | the result is left out |
+| Live query notices | not sent; a move out of sight arrives as a removal, a move into sight as a creation |
+| `watch_node()` on a folder, or on a BFS file through its folder | `B_PERMISSION_DENIED` |
+| `watch_volume()` (all nodes of a volume) | `B_PERMISSION_DENIED` (uid 0 only) |
+
+Everything else that names a node by (device, inode) works on a file descriptor that was already opened through one of these routes or by path: stat, attributes, rename, unlink and link take a descriptor and a path, so they follow the path walk. `_kern_get_next_fd_info()` was already uid 0 only.
+
+**Live queries.** The file system sends live query notices with its own locks held, so the walk cannot run there. When the port of the query belongs to a team that is not uid 0, the notice is queued and one kernel thread ("r5 live query notices") checks and sends the notices in order. At most 4096 wait; more are dropped (one line in the syslog). A notice for a uid 0 team is sent at once, as before.
+
+**Cost.** Per call, one `access()` hook call and one `..` lookup per folder level, from the entry cache and the vnode cache, without allocation and without reading the disk when the folders are cached. For `/boot/home/users/<name>/mail/in` that is seven levels. Query results of one folder share one walk. uid 0 (the registrar, Login, the servers) does not walk.
+
+**Limits.**
+
+- The administrator, when not uid 0, is treated like any person: they cannot open another person's folders by reference either. `sudo` and root still can.
+- A file on a file system other than BFS cannot be followed to its folder, so `watch_node()` on such a file is allowed as before. Homes are on BFS.
+- A permission change after a watch or a live query has started is not seen by that watch; the folder's own node monitor still sends its notices.
+- A query result whose folder (`d_pino`) cannot be found is left out for a person who is not uid 0.
+- `index_server` watches whole volumes with `watch_volume()`; run as a person it now gets `B_PERMISSION_DENIED` (lead to decide).
+- Before the first release: not built, not run. Test: `secret-test` (`distro/tests/kernel/secret_test.cpp`, built by `scripts/build-stability-tests.sh`). Person A runs `secret-test setup` and gives the printed probe line to person B; B runs it and, while it waits for live query notices, A runs `secret-test touch`. Every check prints PASS or FAIL; as root the same probe must succeed in every check.
+
 ## Current system (audit, 2026-10-29)
 
 ### Accounts and desktop

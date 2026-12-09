@@ -99,6 +99,11 @@ def install_kernel_sources() -> None:
         "headers/private/kernel/r5_speed_stats.h",
         # R5: forced unmount ignores fs_sync() errors when media is gone
         "src/system/kernel/fs/vfs.cpp",
+        # R5: folders by reference: entry_refs, node_refs, queries, live
+        # queries and node monitors follow the path walk's search
+        # permission (docs/MULTIUSER.md, "Folders by reference")
+        "headers/private/kernel/fs/r5_ref_access.h",
+        "src/system/kernel/fs/node_monitor.cpp",
         "src/system/kernel/device_manager/IORequest.cpp",
         "src/system/kernel/device_manager/IORequest.h",
         "src/system/kernel/debug/user_debugger.cpp",
