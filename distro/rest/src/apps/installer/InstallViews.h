@@ -162,6 +162,7 @@ public:
 			float				LinesHeight(int32 lines) const;
 
 	virtual	void				AttachedToWindow();
+	virtual	void				Draw(BRect updateRect);
 	virtual	void				MessageReceived(BMessage* message);
 	virtual	void				MouseDown(BPoint where);
 	virtual	void				MouseMoved(BPoint where, uint32 transit,
@@ -175,6 +176,10 @@ private:
 			bool				fBold;
 			uint8				fAmount;
 			BCheckBox*			fToggle;
+			// Straight on the glass panel, with no view between that draws
+			// a face of its own: Draw() first puts the glass back.
+			bool				fClearsGlass;
+			rgb_color			fGlassColor;
 };
 
 
