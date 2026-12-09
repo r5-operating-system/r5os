@@ -21,17 +21,10 @@ typedef int32_t (*escpr_r5_writer)(void* cookie, const uint8_t* data,
 	uint32_t length);
 	// 0 when all of \a data went to the printer
 
-enum {
-	ESCPR_R5_PAPER_A4 = 0,
-	ESCPR_R5_PAPER_LETTER,
-	ESCPR_R5_PAPER_LEGAL,
-	ESCPR_R5_PAPER_A5,
-	ESCPR_R5_PAPER_4X6
-};
-
 typedef struct escpr_r5_job {
-	int			paper;
-		// ESCPR_R5_PAPER_*
+	const char*	paper;
+		// the page size name of Epson's PPD files: "A4", "Letter",
+		// "4X6FULL", "ENV10", ... (EscprJob.c); unknown names print on A4
 	const char*	mediaType;
 		// the media name of Epson's PPD files: "PLAIN", "LCPP", "PMPHOTO",
 		// "PSGLOS", "PMMATT", "PLATINA", "SFINE", "ENV"

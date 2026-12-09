@@ -65,20 +65,7 @@ EpsonInkjetDriver::StartDocument()
 {
 	escpr_r5_job job;
 	memset(&job, 0, sizeof(job));
-	switch (GetJobData()->GetPaper()) {
-		case JobData::kLetter:
-			job.paper = ESCPR_R5_PAPER_LETTER;
-			break;
-		case JobData::kLegal:
-			job.paper = ESCPR_R5_PAPER_LEGAL;
-			break;
-		case JobData::kA5:
-			job.paper = ESCPR_R5_PAPER_A5;
-			break;
-		default:
-			job.paper = ESCPR_R5_PAPER_A4;
-			break;
-	}
+	job.paper = EpsonInkjetCap::PpdPaperName(GetJobData()->GetPaper());
 	job.mediaType = _Setting(EpsonInkjetCap::kMediaTypeKey, "PLAIN");
 	job.quality = _Setting(EpsonInkjetCap::kQualityKey, "STANDARD");
 	job.grayscale = GetJobData()->GetColor() == JobData::kMonochrome;

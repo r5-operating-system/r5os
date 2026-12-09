@@ -217,22 +217,43 @@ init_buffers(void)
 }
 
 
+/* The page sizes of Epson's XP-2200 series PPD
+   (ppd/Epson-XP-2200_Series-epson-escpr-en.ppd, "*PageSize") and the size
+   IDs src/optBase.h and src/pipsDef.h give them. */
+static const struct {
+	const char*	name;
+	EPS_INT32	id;
+} kSizes[] = {
+	{ "A4", EPS_MSID_A4 },
+	{ "Letter", EPS_MSID_LETTER },
+	{ "Legal", EPS_MSID_LEGAL },
+	{ "A5", EPS_MSID_A5 },
+	{ "A6", EPS_MSID_A6 },
+	{ "B5", EPS_MSID_B5 },
+	{ "B6", EPS_MSID_B6 },
+	{ "16K", EPS_MSID_16K },
+	{ "4X6FULL", EPS_MSID_4X6 },
+	{ "2L", EPS_MSID_2L },
+	{ "L", EPS_MSID_L },
+	{ "INDEX5", EPS_MSID_5X8 },
+	{ "8x10", EPS_MSID_8X10 },
+	{ "4X7", EPS_MSID_HIVISION },
+	{ "Postcard", EPS_MSID_POSTCARD },
+	{ "ENV10", EPS_MSID_ENV_10_P },
+	{ "EnvDL", EPS_MSID_ENV_DL_P },
+	{ "ENVC6", EPS_MSID_ENV_C6_P }
+};
+
+
 static EPS_INT32
-paper_id(int paper)
+paper_id(const char* paper)
 {
-	switch (paper) {
-		case ESCPR_R5_PAPER_LETTER:
-			return EPS_MSID_LETTER;
-		case ESCPR_R5_PAPER_LEGAL:
-			return EPS_MSID_LEGAL;
-		case ESCPR_R5_PAPER_A5:
-			return EPS_MSID_A5;
-		case ESCPR_R5_PAPER_4X6:
-			return EPS_MSID_4X6;
-		case ESCPR_R5_PAPER_A4:
-		default:
-			return EPS_MSID_A4;
+	size_t i;
+	for (i = 0; paper != NULL && i < sizeof(kSizes) / sizeof(kSizes[0]); i++) {
+		if (strcmp(paper, kSizes[i].name) == 0)
+			return kSizes[i].id;
 	}
+	return EPS_MSID_A4;
 }
 
 

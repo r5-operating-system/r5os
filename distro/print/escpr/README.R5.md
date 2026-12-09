@@ -41,8 +41,8 @@ driver, built into a separate printer driver add-on.
   `EpsonInkjet.rdef`, `Jamfile`, this file.
 
 The CUPS filter, the wrapper, the PPD files and the build files of the
-archive are not copied. The paper types and the quality names come from the
-XP-2200 series PPD of the archive.
+archive are not copied. The page sizes, the paper types and the quality names
+come from the XP-2200 series PPD of the archive.
 
 `scripts/apply-print-escpr.py` copies this folder to
 `src/add-ons/print/drivers/epson_inkjet`. An update replaces `lib/` from a
@@ -52,8 +52,11 @@ against the new `src/filter.c`, and updates the version and checksum above.
 ## Limits
 
 - 360 dpi, 3 mm borders, one sided. No borderless printing and no duplex.
-- A4, Letter, Legal and A5. No 10 x 15 cm photo paper yet: libprint has no
-  paper size for it.
+- The 18 page sizes of the XP-2200 series PPD (A4, Letter, Legal, A5, A6,
+  B5, B6, 16K, the photo sizes, the postcard and three envelopes). libprint
+  keeps only an ID per size and every driver gives its own sizes; the seven
+  sizes `JobData::Paper` has no value for use IDs above `kUserDefined`
+  (`EpsonInkjetCap.cpp`), as Gutenprint uses its own IDs.
 - One job at a time: a second job waits until the first has ended.
 - The library is told that more pages may follow, because the driver does
   not know the page count ahead.
