@@ -14,7 +14,7 @@ Eigen werk, los van de Haiku-tickettracker in `tracker/`.
   AboutSystem toont **R5OS** plus `distro/VERSION` en `distro/BUILD` (niet de git-hash). Jam-revisiebestand wordt door `apply-overlay.sh` overschreven. What's new staat naast Credits.
 
 - [x] **Multi-user (kern, t/m build 10010)**  
-  Users & Accounts (lijst/add/disable/delete). Sign in, Log out, `Log out <naam>`. Administrator `user` is uid ≥ 1000, home `/boot/home`. Standaardaccount onder `/boot/home/users/<naam>`, eigen Trash en MIME-db, gele mappen. Eén scherm. Slot op Network, Screen, Time, Users (rechtsonder, knoppen grijs tot unlock). Autologin blijft uid 0; Restart moet Sign in halen via writable `root`-home. Plan: `docs/MULTIUSER.md`. **Niet** `StartSession` voor de aangemelde persoon (tweede `app_server`). **Niet** prefs verbergen per rol.
+  Users & Accounts (lijst/add/disable/delete). Sign in, Log out, `Log out <naam>`. Administrator `user` is uid ≥ 1000. Iedereen, ook de administrator, woont sinds 9 dec 2026 onder `/boot/home/users/<naam>`, eigen Trash en MIME-db, gele mappen. Eén scherm. Slot op Network, Screen, Time, Users (rechtsonder, knoppen grijs tot unlock). Autologin blijft uid 0; Restart moet Sign in halen via writable `root`-home. Plan: `docs/MULTIUSER.md`. **Niet** `StartSession` voor de aangemelde persoon (tweede `app_server`). **Niet** prefs verbergen per rol.
 
 ## Open
 
