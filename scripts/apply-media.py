@@ -112,6 +112,12 @@ FILES = (
     "src/kits/midi2/MidiLocalProducer.cpp",
     "src/kits/midi2/MidiLocalConsumer.cpp",
     "src/servers/midi/PortDrivers.cpp",
+    # R5: midi_server checks who sends a request (issue #5150)
+    "src/servers/midi/MidiServerApp.cpp",
+    "src/servers/midi/MidiServerApp.h",
+    "src/servers/midi/ServerDefs.h",
+    "src/servers/midi/Jamfile",
+    "src/kits/midi2/MidiRoster.cpp",
     "src/add-ons/kernel/drivers/midi/usb_midi/usb_midi.h",
     "src/add-ons/kernel/drivers/midi/usb_midi/usb_midi.cpp",
     "src/add-ons/kernel/drivers/midi/usb_midi/usb_midi_parse.h",

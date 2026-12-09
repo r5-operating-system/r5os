@@ -124,7 +124,7 @@ A page under Accounts, the add-on `settings_online`, id `online`. By the alphabe
 
 ## Online Accounts Kit
 
-The sign-in is needed by Settings, the `imap` and `smtp` add-ons, and later the Cloud Kit. So it goes in a shared library (`AGENTS.md`, LibR5). Proposed, to be shown to the owner with the first implementation round:
+The sign-in is needed by Settings, the `imap` and `smtp` add-ons, and later the Cloud Kit. So it goes in a shared library (`AGENTS.md`, LibR5). Approved by the owner on 9 Dec 2026:
 
 - `libr5online.so`, header `<OnlineAccounts.h>`, namespace `BOnlineKit`, source `distro/online`, MIT. Both images.
 - `BOnlineAccount`: one account (id, provider, address, display name, services). `InitCheck()`, `status_t` results, archived as a `BMessage`.
@@ -145,7 +145,7 @@ Built from what exists, nothing of its own beyond the flow (checked 9 Dec 2026):
 | PKCE `S256` | SHA-256 from OpenSSL's libcrypto, which `BSecureSocket` already uses. To check: whether R5 has a shared SHA-256 call; libroot's `SHA256.h` is private |
 | Keep tokens | `BKeyStore`, `BPasswordKey` (`KeyStore.h`); in memory `BSecureBuffer` (`libr5security.so`) |
 
-Netservices2 and `BJson` are private Haiku headers. A Haiku program like HaikuDepot links them statically; whether `libr5online.so` may do the same, or the HTTP part goes through libcurl (already in R5), is decided in the implementation round and noted in `docs/LIBR5.md`.
+Netservices2 and `BJson` are private Haiku headers. A Haiku program like HaikuDepot links them statically; whether `libr5online.so` may do the same, or the HTTP part goes through libcurl (already in R5), is decided in the implementation round and noted in `docs/LIBR5.md`. Decided 9 Dec 2026: netservices (`BHttpRequest` from `libnetservices.a`, as HaikuDepot); see `docs/LIBR5.md`, "Online accounts". The owner approved this API on 9 Dec 2026, and the Settings page as described below.
 
 The calls are checked against the Be Book shape: the nearest Haiku classes are `BAlert` for the request, `BLocaleRoster` for the roster, `find_directory()` for the C call.
 
