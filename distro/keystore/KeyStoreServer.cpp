@@ -50,7 +50,9 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <OS.h>
 #include <SHA256.h>
+#include <errno.h>
 // SPDX-SnippetEnd
 
 
