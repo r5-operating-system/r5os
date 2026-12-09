@@ -840,7 +840,7 @@ BRichTextView::GetFormat(rich_text_format* format) const
 {
 	if (format == NULL)
 		return;
-	memset(format, 0, sizeof(*format));
+	*format = rich_text_format();
 
 	int32 start;
 	int32 end;
