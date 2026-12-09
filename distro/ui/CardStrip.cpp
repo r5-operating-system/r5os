@@ -852,17 +852,12 @@ BCardStrip::_DrawCard(BCardStripItem* item, BRect frame, bool selected)
 	rgb_color accent = ui_color(B_STATUS_BAR_COLOR);
 	if (selected)
 		base = mix_color(base, accent, 26);
-	r5ui_fill_round_rect(this, frame, radius, base);
+	// The line is a filled ring, so its arcs match the sides.
 	if (selected) {
-		SetHighColor(IsFocus() ? ui_color(B_KEYBOARD_NAVIGATION_COLOR)
-			: accent);
-		SetPenSize(2);
-		StrokeRoundRect(frame.InsetByCopy(0.5f, 0.5f), radius, radius);
-		SetPenSize(1);
-	} else {
-		SetHighColor(card_border());
-		StrokeRoundRect(frame, radius, radius);
-	}
+		r5ui_fill_framed(this, frame, radius,
+			IsFocus() ? ui_color(B_KEYBOARD_NAVIGATION_COLOR) : accent, base, 2);
+	} else
+		r5ui_fill_framed(this, frame, radius, card_border(), base);
 
 	bool status, levels;
 	_Extras(&status, &levels);

@@ -60,6 +60,15 @@ void		r5ui_stroke_dashed_round(BView* view, BRect frame, float radius);
 void		r5ui_fill_round_rect(BView* view, BRect frame, float radius,
 				rgb_color color);
 
+//!	A round face with a line round it, as the control look draws a text
+//	field: \a frame filled with \a line, then the frame inset by \a width
+//	filled with \a face (radius minus \a width). A 1 px StrokeRoundRect()
+//	puts the arcs over two pixel rows, so its corners came out paler than
+//	its sides; this way corners and sides are the same. \a face must be
+//	opaque, because it is drawn over the line.
+void		r5ui_fill_framed(BView* view, BRect frame, float radius,
+				rgb_color line, rgb_color face, float width = 1);
+
 //!	The same for an ellipse in a frame.
 void		r5ui_fill_ellipse(BView* view, BRect frame, rgb_color color);
 

@@ -45,6 +45,7 @@
 #include <Themes.h>
 #include <WindowEffects.h>
 
+#include <algorithm>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -415,10 +416,13 @@ public:
 			fPill = BRect();
 		}
 		fURL = BRect(x, by, right, by + btnSize);
-		SetHighColor(p.field);
-		r5_fill_round_rect(this, fURL, tabRad, tabRad);
+		// The line is a filled ring under the field, so its arcs match
+		// the sides (a 1 px stroke left them pale).
 		SetHighColor(fFocus ? p.accent : p.fline);
-		StrokeRoundRect(fURL, tabRad, tabRad);
+		r5_fill_round_rect(this, fURL, tabRad, tabRad);
+		SetHighColor(p.field);
+		r5_fill_round_rect(this, fURL.InsetByCopy(1, 1),
+			std::max(tabRad - 1, 0.0f), std::max(tabRad - 1, 0.0f));
 		BString address(fWindow->Address());
 		bool blank = address.Length() == 0 || address.StartsWith("aomi:");
 		if (!blank && address.StartsWith("http")) {
