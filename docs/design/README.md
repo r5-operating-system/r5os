@@ -62,3 +62,7 @@ The design for Writan, the R5 word processor (2 Dec 2026): the owner's choices (
 ## `TRACKER-2027.md` and `tracker/`
 
 The design for four Tracker improvements (4 Dec 2026): quick preview with a preview button or Space, folder sizes, file work (a zip as a folder, renaming many files with F2, one copy queue with a fixed Replace / Skip / Keep both question) and thumbnails for PDF, video and documents. It has the owner's choices, an inventory of what already exists per item, and the order of work. Tracker keeps its Haiku look: no sidebar, breadcrumbs, tabs or toolbar (#4821). Not built yet.
+
+## `MAIL.md` and `mail-mockup/`
+
+Sendan, R5's mail program, and the Online accounts page in Settings. Design only, decided with the owner on 9 Dec 2026; nothing is built until the owner approves it.
