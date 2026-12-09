@@ -27,6 +27,7 @@
 #include <stdlib.h>
 #include <syslog.h>
 #include <unistd.h>
+#include <util/KMessage.h>
 // SPDX-SnippetEnd
 #include <Message.h>
 #include <MessengerPrivate.h>
@@ -443,6 +444,60 @@ reply_runner_error(BMessage* request, status_t error)
 }
 
 
+/*!	A KMessage on the public port is forwarded as a KMessage, with the same
+	stamps, its target token and its own reply port. Made a BMessage, it kept
+	MESSAGE_FLAG_REPLY_AS_KMESSAGE; BMessage::_SendMessage() then sends it on
+	with KMessage::SendTo(port, token), without the reply port, whenever the
+	token has no direct target (B_PREFERRED_TOKEN), and the sender waits for
+	ever. The same mistake hung the launch_daemon's proxy at boot (w41). A
+	KMessage field cannot be removed: one that already carries a stamp was
+	written by the sender, and is refused with an answer.
+*/
+static void
+forward_kmessage(const char* buffer, ssize_t size,
+	const port_message_info& info, const uint8* secret, size_t secretSize,
+	port_id innerPort, port_id mimePort, int32 mimeToken)
+{
+	KMessage message;
+	if (message.SetTo(const_cast<char*>(buffer), size, 0,
+			KMessage::KMESSAGE_INIT_FROM_BUFFER
+				| KMessage::KMESSAGE_CLONE_BUFFER) != B_OK) {
+		return;
+	}
+
+	status_t status = B_OK;
+	KMessageField field;
+	if (message.FindField("_r5_sender_uid", &field) == B_OK
+		|| message.FindField("_r5_sender_team", &field) == B_OK
+		|| message.FindField("_r5_proxy_secret", &field) == B_OK) {
+		status = B_NOT_ALLOWED;
+	}
+	if (status == B_OK)
+		status = message.AddInt32("_r5_sender_uid", (int32)info.sender);
+	if (status == B_OK)
+		status = message.AddInt32("_r5_sender_team", (int32)info.sender_team);
+	if (status == B_OK) {
+		status = message.AddData("_r5_proxy_secret", B_RAW_TYPE, secret,
+			secretSize);
+	}
+	if (status == B_OK) {
+		// Root services audit R9: a message for the MIME manager goes to
+		// the MIME manager's port.
+		int32 token = message.TargetToken();
+		port_id targetPort = innerPort;
+		if (mimeToken != B_NULL_TOKEN && token == mimeToken)
+			targetPort = mimePort;
+		status = message.SendTo(targetPort, token, message.ReplyPort(),
+			message.ReplyToken(), B_INFINITE_TIMEOUT, info.sender_team);
+	}
+	if (status != B_OK && message.ReplyPort() >= 0) {
+		KMessage reply(status);
+		reply.SendTo(message.ReplyPort(), message.ReplyToken(), -1, -1,
+			1000000);
+	}
+}
+
+
 /*static*/ status_t
 Registrar::_PortProxyThread(void* data)
 {
@@ -494,6 +549,14 @@ Registrar::_PortProxyLoop()
 			free(buffer);
 			if (bytesRead == B_BAD_PORT_ID)
 				break;
+			continue;
+		}
+
+		if (bytesRead > 0 && buffer != NULL && code == 'KMSG') {
+			forward_kmessage(buffer, bytesRead, info, fProxySecret,
+				sizeof(fProxySecret), innerPort, atomic_get(&fMIMEPort),
+				atomic_get(&fMIMEToken));
+			free(buffer);
 			continue;
 		}
 
