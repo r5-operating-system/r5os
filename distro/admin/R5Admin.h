@@ -33,6 +33,8 @@
 #include <sys/types.h>
 
 
+class BAlert;
+class BMallocIO;
 class BString;
 class BStringList;
 
@@ -356,6 +358,51 @@ status_t	r5_efi_add_extra_boot_entry(const char* partitionPath,
 				const char* loaderPath, const char* description,
 				uint16* _number);
 
+// Added 9 Dec 2026 (root services audit R10). For a service that runs as
+// uid 0 and keeps a file in a person's home. For uid 0, find_directory()
+// gives /boot/home, and the person owns /boot/home: a link put there sends
+// a plain open() of root anywhere. Writes "size" bytes of "data" to
+// "relative" (no "." or ".." part) under the directory "home", without
+// following a link anywhere on the way (r5_admin_open_nofollow(), also not
+// "home" itself). A NULL "home" is find_directory(B_USER_DIRECTORY).
+// Missing directories are made, mode 0755, and given to the owner of
+// "home". The file is new each time: "<name>.tmp" with O_CREAT | O_EXCL |
+// O_NOFOLLOW in the same directory, written, given "mode", the owner of
+// "home" and, with "mimeType", that BEOS:TYPE, synced, then renamed onto
+// "<name>" in that directory. On any error the old file stays as it was.
+// "data" may be NULL only when "size" is 0.
+status_t	r5_admin_replace_home_file(const char* home, const char* relative,
+				const void* data, size_t size, mode_t mode = 0644,
+				const char* mimeType = NULL);
+
+// Added 9 Dec 2026 (root services audit R10, R19). Reads "relative" under
+// "home" (as above) without following a link anywhere and without waiting
+// on a FIFO: only a regular file with one hard link, owned by the owner of
+// "home" or by uid 0, of at most "maxSize" bytes. "data" is emptied, then
+// gets the bytes, positioned at 0. B_ENTRY_NOT_FOUND when there is no such
+// file, B_NOT_ALLOWED for a link or another kind of file, B_BAD_DATA when
+// it is larger than "maxSize".
+status_t	r5_admin_read_home_file(const char* home, const char* relative,
+				BMallocIO& data, size_t maxSize);
+
+
+// Added 9 Dec 2026 (root services audit R11, R18). A uid 0 program gives up
+// uid 0 for good, for the account "uid": its primary group from the passwd
+// file, its other groups (getgrouplist()), then setgid() and setuid(), and
+// afterwards setuid(0) must fail. A program that already runs as "uid" gets
+// B_OK, as someone else B_NOT_ALLOWED. uid 0 is refused (B_BAD_VALUE), an
+// unknown account is B_NAME_NOT_FOUND. For a helper that reads data from
+// the network or a medium on behalf of a person.
+status_t	r5_admin_become(uid_t uid);
+
+// Added 9 Dec 2026 (root services audit R11). For an alert that a uid 0
+// service shows and whose answer it acts on (BAlert::Go()): call it before
+// Go(). The alert then takes only real clicks and keys
+// (r5_admin_new_input_filter()), and only button messages that its own
+// buttons sent (r5_admin_mark_local()): another program can no longer press
+// a button by sending the alert the message. On an error the alert is
+// unchanged; do not show it then.
+status_t	r5_admin_guard_alert(BAlert* alert);
 
 // Added 9 Dec 2026 (root services audit R2, R9). A port proxy for a service
 // that takes ordinary BMessages (BLaunchRoster, BRoster, BMimeType, ...)
@@ -399,5 +446,6 @@ bool		r5_admin_proxy_sender(const r5_admin_proxy* proxy,
 				const BMessage* message, r5_admin_sender* sender);
 // Deletes the public port, waits for the proxy's thread and frees "proxy".
 void		r5_admin_proxy_stop(r5_admin_proxy* proxy);
+
 
 #endif	// R5_ADMIN_H

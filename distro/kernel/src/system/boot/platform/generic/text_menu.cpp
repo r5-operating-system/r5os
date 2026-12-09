@@ -21,15 +21,24 @@
 // (docs/design/installer-mockup/screens/n7-glass.png): the title at the
 // left, no welcome, copyright or revision lines, the help line (B2) and the
 // countdown (B3) under the list, the selected item on blue.
+// SPDX-SnippetEnd
 
 // position
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static const int32 kFirstLine = 7;
 static const int32 kTitleLine = kFirstLine - 3;
+// SPDX-SnippetEnd
 static const int32 kOffsetX = 10;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static const int32 kHelpLines = 4;
 	// the help line (B2) and the countdown, then two lines of item help
 static const int32 kItemEndPercent = 57;
 	// the selected item's bar ends at 57 % of the width, as in the mockup
+// SPDX-SnippetEnd
 
 // colors
 static const console_color kBackgroundColor = BLACK;
@@ -37,15 +46,26 @@ static const console_color kTextColor = WHITE;
 static const console_color kTitleColor = YELLOW;
 static const console_color kTitleBackgroundColor = kBackgroundColor;
 static const console_color kHelpTextColor = WHITE;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static const console_color kHelpLineColor = DARK_GRAY;
 static const console_color kCountdownColor = GRAY;
+// SPDX-SnippetEnd
 
 static const console_color kItemColor = GRAY;
 static const console_color kSelectedItemColor = WHITE;
 static const console_color kItemBackgroundColor = kBackgroundColor;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static const console_color kSelectedItemBackgroundColor = BLUE;
+// SPDX-SnippetEnd
 static const console_color kDisabledColor = DARK_GRAY;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 // B2 of docs/design/INSTALLER.md, section 14, word for word
 static const char* const kHelpLine
 	= "Use the arrow keys to choose, then press Enter.";
@@ -144,9 +164,13 @@ help_text_line()
 {
 	return console_height() - kHelpLines + 1;
 }
+// SPDX-SnippetEnd
 
 
 static void
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 print_help_line(Menu* menu)
 {
 	int32 line = console_height() - kHelpLines;
@@ -215,6 +239,7 @@ print_item_at(int32 line, MenuItem *item, bool clearHelp = true)
 	// SPDX-License-Identifier: MIT
 	// R5: columns, not bytes (UTF-8 labels), and the bar of the mockup
 	int32 length = 1;
+	// SPDX-SnippetEnd
 
 	if (item->Type() == MENU_ITEM_MARKABLE) {
 		console_set_color(DARK_GRAY, background);
@@ -229,6 +254,9 @@ print_item_at(int32 line, MenuItem *item, bool clearHelp = true)
 	} else
 		printf(" ");
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	length += print_text(item->Label());
 
 	// An item whose label ends in the ellipsis ("previous state…") opens a
@@ -240,22 +268,34 @@ print_item_at(int32 line, MenuItem *item, bool clearHelp = true)
 
 	if (item->Submenu() && item->Submenu()->Type() == CHOICE_MENU
 		&& !opensPage) {
+	// SPDX-SnippetEnd
 		// show the current choice (if any)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		length += print_text(" (Current: ");
+		// SPDX-SnippetEnd
 
 		Menu *subMenu = item->Submenu();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		const char *text = subMenu->ChoiceText() != NULL
 			? subMenu->ChoiceText() : "None";
 
 		console_set_color(selected ? GRAY : WHITE, background);
 
 		length += print_text(text);
+		// SPDX-SnippetEnd
 
 		console_set_color(foreground, background);
 		putchar(')');
 		length++;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	print_spacing(console_width() * kItemEndPercent / 100 - kOffsetX
 		- length);
 	// SPDX-SnippetEnd
@@ -268,6 +308,7 @@ print_item_at(int32 line, MenuItem *item, bool clearHelp = true)
 	// SPDX-License-Identifier: MIT
 	// R5: the item help sits under the help line (B2)
 	console_set_cursor(0, help_text_line());
+	// SPDX-SnippetEnd
 	console_set_color(kHelpTextColor, kBackgroundColor);
 
 	if (clearHelp) {
@@ -278,9 +319,12 @@ print_item_at(int32 line, MenuItem *item, bool clearHelp = true)
 		for (int32 i = 0; i < console_width() - 1; i++)
 			putchar(' ');
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		console_set_cursor(0, help_text_line());
+		// SPDX-SnippetEnd
 	}
-	// SPDX-SnippetEnd
 
 	if (item->HelpText() != NULL) {
 		// show help text at the bottom of the screen,
@@ -352,14 +396,22 @@ draw_menu(Menu *menu)
 	// SPDX-License-Identifier: MIT
 	// R5: B1 of docs/design/INSTALLER.md, section 14: the title only, no
 	// product name and no copyright line. The revision is in the syslog.
+	// SPDX-SnippetEnd
 	if (menu->Title()) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		console_set_cursor(kOffsetX, kTitleLine);
+		// SPDX-SnippetEnd
 		console_set_color(kTitleColor, kTitleBackgroundColor);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		print_text(menu->Title());
 	}
 
 	print_help_line(menu);
-	// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 
 	MenuItemIterator iterator = menu->ItemIterator();
 	MenuItem *item;
@@ -745,21 +797,17 @@ platform_generic_run_text_menu(Menu *menu)
 	run_menu(menu);
 
 //	platform_switch_to_logo();
+
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-
 	if (menu->Type() == MAIN_MENU) {
 		sCountdownItem = NULL;
 		sLeaveMenus = false;
 	}
 }
-// SPDX-SnippetEnd
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 void
 platform_generic_set_text_menu_countdown(MenuItem* item, int32 seconds,
 	text_menu_wait_for_key_hook waitForKey)
@@ -787,8 +835,8 @@ void
 platform_generic_set_text_menu_ellipsis(bool canShowEllipsis)
 {
 	sCanShowEllipsis = canShowEllipsis;
+	// SPDX-SnippetEnd
 }
-// SPDX-SnippetEnd
 
 
 size_t

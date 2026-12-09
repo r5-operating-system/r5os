@@ -5,16 +5,20 @@
  * libr5admin.so: see R5Admin.h.
  */
 
+#include <MessagePrivate.h>
+#include <kernel/util/KMessage.h>
 
 #include <R5Admin.h>
 
-#include <MessagePrivate.h>
-#include <kernel/util/KMessage.h>
 #include <SudoProtocol.h>
 #include <r5_devfs_defs.h>
 #include <syscalls.h>
 
+#include <Alert.h>
+#include <Button.h>
+#include <DataIO.h>
 #include <Drivers.h>
+#include <FindDirectory.h>
 #include <InterfaceDefs.h>
 #include <Invoker.h>
 #include <MessageFilter.h>
@@ -32,6 +36,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
+#include <limits.h>
 #include <new>
 #include <pthread.h>
 #include <pwd.h>
@@ -1619,6 +1624,330 @@ r5_efi_add_extra_boot_entry(const char* partitionPath, const char* loaderPath,
 }
 
 
+// #pragma mark - files in a person's home, for uid 0 (9 Dec 2026)
+
+
+static const mode_t kHomeDirectoryMode = 0755;
+
+
+// Opens the directory of "relative" under "home" without following a link,
+// making missing directories for the owner of "home" when "create" is true.
+// "name" gets the last part, "uid" and "gid" the owner of "home". Returns the
+// directory's descriptor, or -1 with errno set.
+static int
+open_home_parent(const char* home, const char* relative, bool create,
+	BString& name, uid_t& uid, gid_t& gid)
+{
+	char homePath[B_PATH_NAME_LENGTH];
+	if (home == NULL) {
+		status_t status = find_directory(B_USER_DIRECTORY, -1, false,
+			homePath, sizeof(homePath));
+		if (status != B_OK) {
+			errno = status;
+			return -1;
+		}
+		home = homePath;
+	}
+	if (home[0] != '/' || relative == NULL || relative[0] == '\0'
+		|| relative[0] == '/') {
+		errno = B_BAD_VALUE;
+		return -1;
+	}
+
+	int fd = r5_admin_open_nofollow(home, NULL, O_RDONLY | O_DIRECTORY);
+	if (fd < 0)
+		return -1;
+	struct stat st;
+	if (fstat(fd, &st) != 0 || !S_ISDIR(st.st_mode)) {
+		close(fd);
+		errno = B_NOT_A_DIRECTORY;
+		return -1;
+	}
+	uid = st.st_uid;
+	gid = st.st_gid;
+
+	const int kAlways = O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC;
+	const char* cursor = relative;
+	for (;;) {
+		const char* end = strchr(cursor, '/');
+		size_t length = end != NULL ? (size_t)(end - cursor) : strlen(cursor);
+		if (length == 0 || length >= B_FILE_NAME_LENGTH) {
+			close(fd);
+			errno = length == 0 ? B_BAD_VALUE : B_NAME_TOO_LONG;
+			return -1;
+		}
+		BString part(cursor, length);
+		if (part == "." || part == "..") {
+			close(fd);
+			errno = B_BAD_VALUE;
+			return -1;
+		}
+		if (end == NULL) {
+			name = part;
+			return fd;
+		}
+		cursor = end + 1;
+
+		int next = openat(fd, part.String(), O_RDONLY | O_DIRECTORY | kAlways);
+		if (next < 0 && errno == ENOENT && create) {
+			bool made = mkdirat(fd, part.String(), kHomeDirectoryMode) == 0;
+			if (made || errno == EEXIST) {
+				next = openat(fd, part.String(),
+					O_RDONLY | O_DIRECTORY | kAlways);
+			}
+			// only a directory made here changes owner
+			if (made && next >= 0) {
+				status_t status = r5_admin_set_owner(next, uid, gid,
+					kHomeDirectoryMode);
+				if (status != B_OK) {
+					close(next);
+					next = -1;
+					errno = status;
+				}
+			}
+		}
+		int error = errno;
+		close(fd);
+		if (next < 0) {
+			errno = error;
+			return -1;
+		}
+		fd = next;
+	}
+}
+
+
+status_t
+r5_admin_replace_home_file(const char* home, const char* relative,
+	const void* data, size_t size, mode_t mode, const char* mimeType)
+{
+	if (data == NULL && size != 0)
+		return B_BAD_VALUE;
+
+	BString name;
+	uid_t uid;
+	gid_t gid;
+	int directory = open_home_parent(home, relative, true, name, uid, gid);
+	if (directory < 0)
+		return errno != 0 ? errno : B_ERROR;
+
+	BString temp(name);
+	temp.Append(".tmp");
+	if (temp.Length() >= B_FILE_NAME_LENGTH) {
+		close(directory);
+		return B_NAME_TOO_LONG;
+	}
+
+	// A leftover (or a link someone put there) goes first; O_EXCL then makes
+	// sure the file written is a new one.
+	unlinkat(directory, temp.String(), 0);
+	int fd = openat(directory, temp.String(),
+		O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode & 0777);
+	if (fd < 0) {
+		status_t error = errno;
+		close(directory);
+		return error;
+	}
+
+	status_t status = B_OK;
+	size_t written = 0;
+	while (written < size) {
+		ssize_t bytes = write(fd, static_cast<const uint8*>(data) + written,
+			size - written);
+		if (bytes < 0 && errno == EINTR)
+			continue;
+		if (bytes <= 0) {
+			status = bytes < 0 ? errno : B_IO_ERROR;
+			break;
+		}
+		written += bytes;
+	}
+	if (status == B_OK)
+		status = r5_admin_set_owner(fd, uid, gid, mode & 0777);
+	if (status == B_OK && mimeType != NULL) {
+		ssize_t bytes = fs_write_attr(fd, "BEOS:TYPE", B_MIME_STRING_TYPE, 0,
+			mimeType, strlen(mimeType) + 1);
+		if (bytes < 0)
+			status = bytes;
+	}
+	if (status == B_OK && fsync(fd) != 0)
+		status = errno;
+	if (close(fd) != 0 && status == B_OK)
+		status = errno;
+	if (status == B_OK
+		&& renameat(directory, temp.String(), directory, name.String()) != 0) {
+		status = errno;
+	}
+	if (status != B_OK)
+		unlinkat(directory, temp.String(), 0);
+	close(directory);
+	return status;
+}
+
+
+status_t
+r5_admin_read_home_file(const char* home, const char* relative,
+	BMallocIO& data, size_t maxSize)
+{
+	data.SetSize(0);
+	data.Seek(0, SEEK_SET);
+
+	BString name;
+	uid_t uid;
+	gid_t gid;
+	int directory = open_home_parent(home, relative, false, name, uid, gid);
+	if (directory < 0)
+		return errno != 0 ? errno : B_ERROR;
+
+	int fd = openat(directory, name.String(),
+		O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	status_t error = errno;
+	close(directory);
+	if (fd < 0)
+		return error == ELOOP ? B_NOT_ALLOWED : error;
+
+	struct stat st;
+	status_t status = B_OK;
+	if (fstat(fd, &st) != 0)
+		status = errno;
+	else if (!S_ISREG(st.st_mode) || st.st_nlink != 1
+		|| (st.st_uid != uid && st.st_uid != 0)) {
+		status = B_NOT_ALLOWED;
+	} else if (st.st_size < 0 || (uint64)st.st_size > maxSize)
+		status = B_BAD_DATA;
+
+	// read to the end, but never past "maxSize" (the file may grow)
+	size_t total = 0;
+	while (status == B_OK) {
+		char buffer[4096];
+		ssize_t bytes = read(fd, buffer, sizeof(buffer));
+		if (bytes < 0 && errno == EINTR)
+			continue;
+		if (bytes <= 0) {
+			if (bytes < 0)
+				status = errno;
+			break;
+		}
+		total += bytes;
+		if (total > maxSize)
+			status = B_BAD_DATA;
+		else {
+			ssize_t stored = data.Write(buffer, bytes);
+			if (stored != bytes)
+				status = stored < 0 ? stored : B_NO_MEMORY;
+		}
+	}
+	close(fd);
+	if (status != B_OK)
+		data.SetSize(0);
+	data.Seek(0, SEEK_SET);
+	return status;
+}
+
+
+// #pragma mark - give up uid 0 (9 Dec 2026)
+
+
+status_t
+r5_admin_become(uid_t uid)
+{
+	if (uid == 0)
+		return B_BAD_VALUE;
+	if (geteuid() != 0)
+		return geteuid() == uid && getuid() == uid ? B_OK : B_NOT_ALLOWED;
+
+	struct passwd entry;
+	struct passwd* account = NULL;
+	char buffer[4096];
+	if (getpwuid_r(uid, &entry, buffer, sizeof(buffer), &account) != 0
+		|| account == NULL) {
+		return B_NAME_NOT_FOUND;
+	}
+	gid_t gid = account->pw_gid;
+	gid_t groups[NGROUPS_MAX];
+	int count = NGROUPS_MAX;
+	if (getgrouplist(account->pw_name, gid, groups, &count) < 0) {
+		groups[0] = gid;
+		count = 1;
+	}
+	if (setgroups(count, groups) != 0 || setgid(gid) != 0
+		|| setuid(uid) != 0) {
+		return B_NOT_ALLOWED;
+	}
+	// no way back
+	if (geteuid() != uid || getuid() != uid || getegid() != gid
+		|| setuid(0) == 0) {
+		return B_NOT_ALLOWED;
+	}
+	return B_OK;
+}
+
+
+// #pragma mark - alerts of a uid 0 service (9 Dec 2026)
+
+
+// BAlert's buttons send this (Alert.cpp, kAlertButtonMsg).
+static const uint32 kAlertButtonMessage = 'ALTB';
+
+
+static filter_result
+r5_admin_alert_filter(BMessage* message, BHandler** target,
+	BMessageFilter* filter)
+{
+	if (message->what == kAlertButtonMessage && !r5_admin_is_local(message))
+		return B_SKIP_MESSAGE;
+	return B_DISPATCH_MESSAGE;
+}
+
+
+status_t
+r5_admin_guard_alert(BAlert* alert)
+{
+	if (alert == NULL)
+		return B_BAD_VALUE;
+
+	// All marked copies first: a button left with its old message could
+	// not be pressed at all once the filter is there.
+	BMessage* messages[3] = { NULL, NULL, NULL };
+	status_t status = B_OK;
+	for (int32 i = 0; i < 3 && status == B_OK; i++) {
+		BButton* button = alert->ButtonAt(i);
+		if (button == NULL || button->Message() == NULL)
+			continue;
+		messages[i] = new(std::nothrow) BMessage(*button->Message());
+		if (messages[i] == NULL)
+			status = B_NO_MEMORY;
+		else
+			status = r5_admin_mark_local(messages[i]);
+	}
+
+	BMessageFilter* input = NULL;
+	BMessageFilter* buttons = NULL;
+	if (status == B_OK) {
+		input = r5_admin_new_input_filter();
+		buttons = new(std::nothrow) BMessageFilter(B_ANY_DELIVERY,
+			B_ANY_SOURCE, r5_admin_alert_filter);
+		if (input == NULL || buttons == NULL)
+			status = B_NO_MEMORY;
+	}
+
+	if (status != B_OK) {
+		for (int32 i = 0; i < 3; i++)
+			delete messages[i];
+		delete input;
+		delete buttons;
+		return status;
+	}
+
+	for (int32 i = 0; i < 3; i++) {
+		if (messages[i] != NULL)
+			alert->ButtonAt(i)->SetMessage(messages[i]);
+	}
+	alert->AddCommonFilter(input);
+	alert->AddCommonFilter(buttons);
+	return B_OK;
+}
+
 // #pragma mark - port proxy (9 Dec 2026)
 
 
@@ -1959,3 +2288,4 @@ r5_admin_proxy_stop(r5_admin_proxy* proxy)
 	wipe_memory(proxy->secret, kProxySecretSize);
 	delete proxy;
 }
+

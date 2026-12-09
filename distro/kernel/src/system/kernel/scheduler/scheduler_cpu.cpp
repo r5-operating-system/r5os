@@ -10,7 +10,11 @@
 
 #include <algorithm>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 #include "scheduler_locking.h"
+// SPDX-SnippetEnd
 #include "scheduler_thread.h"
 
 
@@ -25,20 +29,27 @@ CoreLoadHeap gCoreHighLoadHeap;
 rw_spinlock gCoreHeapsLock = B_RW_SPINLOCK_INITIALIZER;
 int32 gCoreCount;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 bool gHeterogeneousCores;
 uint32 gMaxCoreCapacity;
+// SPDX-SnippetEnd
 
 PackageEntry* gPackageEntries;
 IdlePackageList gIdlePackageList;
 rw_spinlock gIdlePackageLock = B_RW_SPINLOCK_INITIALIZER;
 int32 gPackageCount;
 // SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 int32 gCacheDomainCount;
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 /*!	The fastest core with nothing to run and nothing on its way that the
 	thread may use and that is at least \a minCapacity fast; NULL when there
 	is none. The cores' states change under it: good enough for a choice the
@@ -51,23 +62,48 @@ FastestIdleCore(const ThreadData* thread, uint32 minCapacity)
 
 	CPUSet mask = thread->GetCPUMask();
 	const bool useMask = !mask.IsEmpty();
+// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	const bool preferLocalCache = gCacheDomainCount > 1
 		&& thread->Core() != NULL;
 	const int32 localCache = preferLocalCache ? thread->Core()->CacheDomain() : -1;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	CoreEntry* fastest = NULL;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	bool fastestLocal = false;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	for (int32 i = 0; i < gCoreCount; i++) {
 		CoreEntry* core = &gCoreEntries[i];
 		if (core->Capacity() < minCapacity || core->CPUCount() == 0
+	// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			|| core->ThreadCount() != 0) {
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
 			continue;
 		}
 		if (useMask && !core->CPUMask().Matches(mask))
 			continue;
+			// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		const bool isLocal = preferLocalCache && core->CacheDomain() == localCache;
 		if (fastest != NULL) {
 			if (core->Capacity() < fastest->Capacity())
@@ -77,13 +113,24 @@ FastestIdleCore(const ThreadData* thread, uint32 minCapacity)
 				continue;
 			}
 		}
+		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		fastest = core;
+		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		fastestLocal = isLocal;
 		if (core->Capacity() == gMaxCoreCapacity && (!preferLocalCache || fastestLocal))
+		// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
 			break;
 	}
 	return fastest;
-	// SPDX-SnippetEnd
 }
 
 
@@ -124,6 +171,7 @@ FastestPreemptibleCore(const ThreadData* thread, uint32 minCapacity,
 	}
 	return fastest;
 }
+			// SPDX-SnippetEnd
 
 
 }	// namespace Scheduler
@@ -360,19 +408,23 @@ CPUEntry::TrackActivity(ThreadData* oldThreadData, ThreadData* nextThreadData)
 
 	Thread* oldThread = oldThreadData->GetThread();
 	if (!thread_is_idle_thread(oldThread)) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		bigtime_t oldUserTime;
 		bigtime_t oldKernelTime;
 		bigtime_t oldLastTime;
 		bool oldInKernel;
 		oldThread->ReadTimes(oldUserTime, oldKernelTime, oldLastTime,
 			oldInKernel);
+		// SPDX-SnippetEnd
 		bigtime_t active
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			= (oldKernelTime - cpuEntry->last_kernel_time)
 				+ (oldUserTime - cpuEntry->last_user_time);
-// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 
 		WriteSequentialLocker locker(cpuEntry->active_time_lock);
 		cpuEntry->active_time += active;
@@ -392,9 +444,9 @@ CPUEntry::TrackActivity(ThreadData* oldThreadData, ThreadData* nextThreadData)
 
 	Thread* nextThread = nextThreadData->GetThread();
 	if (!thread_is_idle_thread(nextThread)) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		bigtime_t nextUserTime;
 		bigtime_t nextKernelTime;
 		bigtime_t nextLastTime;
@@ -403,7 +455,7 @@ CPUEntry::TrackActivity(ThreadData* oldThreadData, ThreadData* nextThreadData)
 			nextInKernel);
 		cpuEntry->last_kernel_time = nextKernelTime;
 		cpuEntry->last_user_time = nextUserTime;
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 
 		nextThreadData->SetLastInterruptTime(cpuEntry->interrupt_time);
 	}
@@ -517,7 +569,11 @@ CPUPriorityHeap::Dump()
 
 CoreEntry::CoreEntry()
 	:
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	fCapacity(0),
+	// SPDX-SnippetEnd
 	fCPUCount(0),
 	fIdleCPUCount(0),
 	fThreadCount(0),

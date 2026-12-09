@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<!--
+  SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+  SPDX-License-Identifier: MIT
+-->
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Update Kit</title>
+	<link rel="preconnect" href="https://fonts.googleapis.com" />
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+	<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet" />
+	<link rel="stylesheet" href="r5book.css" />
+</head>
+<body data-page="update">
+
+<div class="book">
+	<aside class="toc"></aside>
+
+	<main class="page">
+		<div class="breadcrumb"><a href="index.html">R5Book</a> &rsaquo; <a href="index.html#kits">Kits</a> &rsaquo; Update Kit</div>
+
+		<section class="page-hero">
+			<span class="kit-label">libr5update.so</span>
+			<h1>The Update Kit</h1>
+			<p>R5 keeps itself up to date through the update service, <code class="inline">update_service</code>, a
+			system service that runs as uid 0. It fetches a signed list of packages, installs the new ones in one
+			transaction, restarts, and goes back to the previous state when a new build does not reach Sign in.
+			<code class="inline">libr5update.so</code> is the client side: a program asks for the service's state,
+			or asks it to look for an update now.</p>
+		</section>
+
+		<nav class="on-this-page" aria-label="On this page">
+			<h3>What is in this page</h3>
+			<ul>
+				<li><a href="#status">r5_update_get_status</a> &mdash; What the service is doing, and how this start went.</li>
+				<li><a href="#check">r5_update_check_now</a> &mdash; Look for an update now.</li>
+				<li><a href="#boot-try">The boot counter</a> &mdash; Fall back to the previous state when a new build fails to start.</li>
+				<li><a href="#protocol">Messages and files</a> &mdash; The admin port, the signature and the channel file.</li>
+			</ul>
+		</nav>
+
+		<table class="facts">
+			<tr><th>Declared in</th><td>&lt;R5Update.h&gt;</td></tr>
+			<tr><th>Library</th><td>libr5update.so (link be and libr5update.so; it links libr5admin.so), in the regular and the minimum image</td></tr>
+			<tr><th>Source</th><td>distro/update/lib (MIT); the service is distro/update/server</td></tr>
+			<tr><th>Used by</th><td>Login, the <code class="inline">r5update</code> command</td></tr>
+			<tr><th>Contract</th><td>docs/LIBR5.md, "Update service"</td></tr>
+		</table>
+
+		<div class="note">A program never asks package_daemon for a system update itself, and never edits the
+		channel file. The service decides what is installed, and only from a list signed with the channel's
+		key.</div>
+
+		<section class="entry" id="status">
+			<div class="entry-header"><h2>r5_update_get_status</h2><span class="kind">function</span></div>
+			<p>Any program may ask what the service is doing, for example to show it on a page in Settings.</p>
+			<div class="member"><div class="sig">status_t r5_update_get_status(BMessage* status);</div>
+				<p>Fills <code class="inline">status</code> with these fields:</p>
+				<table class="spec">
+					<tr><th>Field</th><th>Type</th><th>Meaning</th></tr>
+					<tr><td><code>"state"</code></td><td>string</td><td>One of the states below.</td></tr>
+					<tr><td><code>"channel"</code></td><td>string</td><td>The channel's URL; absent when there is none.</td></tr>
+					<tr><td><code>"test"</code></td><td>bool</td><td>The test channel, which sends logs after each start.</td></tr>
+					<tr><td><code>"build"</code></td><td>int32</td><td>The build number of the channel build that is installed; 0 when not known.</td></tr>
+					<tr><td><code>"build id"</code></td><td>string</td><td>The build id of that build.</td></tr>
+					<tr><td><code>"error"</code></td><td>string</td><td>Why the last check failed.</td></tr>
+					<tr><td><code>"last check"</code></td><td>int64</td><td><code>real_time_clock()</code> of the last check; 0 for never.</td></tr>
+					<tr><td><code>"log key"</code></td><td>string</td><td>The fingerprint of this computer's log key, in hex.</td></tr>
+					<tr><td><code>"start"</code></td><td>string</td><td>How this start went: <code>"new"</code>, <code>"same"</code>, <code>"fallback"</code> or <code>"old state"</code>; absent before Sign in.</td></tr>
+					<tr><td><code>"package state"</code></td><td>string</td><td>The older package state that runs; absent for the newest.</td></tr>
+					<tr><td><code>"confirmed"</code></td><td>bool</td><td>This start is confirmed.</td></tr>
+				</table></div>
+			<table class="spec">
+				<tr><th>State</th><th>Meaning</th></tr>
+				<tr><td><code>R5_UPDATE_STATE_OFF</code></td><td><code>"off"</code>: no channel file, or one the service does not trust.</td></tr>
+				<tr><td><code>R5_UPDATE_STATE_IDLE</code></td><td><code>"idle"</code>: the installed build is the channel's build.</td></tr>
+				<tr><td><code>R5_UPDATE_STATE_CHECKING</code></td><td><code>"checking"</code></td></tr>
+				<tr><td><code>R5_UPDATE_STATE_DOWNLOADING</code></td><td><code>"downloading"</code></td></tr>
+				<tr><td><code>R5_UPDATE_STATE_INSTALLING</code></td><td><code>"installing"</code></td></tr>
+				<tr><td><code>R5_UPDATE_STATE_RESTARTING</code></td><td><code>"restarting"</code></td></tr>
+				<tr><td><code>R5_UPDATE_STATE_FAILED</code></td><td><code>"failed"</code>: the last check failed; <code>"error"</code> says why, and the next check tries again.</td></tr>
+			</table>
+<pre class="code">BMessage status;
+<span class="k">if</span> (r5_update_get_status(&amp;status) == B_OK
+	&amp;&amp; strcmp(status.GetString(<span class="s">"state"</span>, <span class="s">""</span>), R5_UPDATE_STATE_FAILED) == 0) {
+	fErrorView-&gt;SetText(status.GetString(<span class="s">"error"</span>, <span class="s">""</span>));
+}</pre>
+		</section>
+
+		<section class="entry" id="check">
+			<div class="entry-header"><h2>r5_update_check_now</h2><span class="kind">function</span></div>
+			<div class="member"><div class="sig">status_t r5_update_check_now(void);</div>
+				<p>Asks the service to fetch the channel now instead of at the next interval.
+				<code class="inline">B_OK</code> when the check started. <code class="inline">B_NOT_ALLOWED</code>
+				when your program has no administrator's Yes: ask first with
+				<a href="admin-kit.html#BAdminRequest">BAdminRequest</a>. <code class="inline">B_NAME_NOT_FOUND</code>
+				when the service does not run.</p></div>
+			<div class="member"><div class="sig">void r5_update_report_started(void);</div>
+				<p>For Login only. When Sign in is on screen, Login tells the service that this start got that far.
+				The call returns at once and tries again for two minutes on a thread of its own. The service takes it
+				only from uid 0.</p></div>
+		</section>
+
+		<section class="entry" id="boot-try">
+			<div class="entry-header"><h2 class="plain">The boot counter</h2><span class="kind">functions</span></div>
+			<p>Before it restarts into a new build, the service arms a counter in a firmware variable. The boot
+			loader starts the newest package state once. If that start does not reach Sign in, the loader starts the
+			previous state from then on, until a newer build is armed. These calls go to
+			<code class="inline">sudo_server</code> and work for uid 0 only, which is the update service; anyone else
+			gets <code class="inline">B_NOT_ALLOWED</code>, also with an administrator's Yes.
+			<code class="inline">B_NOT_SUPPORTED</code> when the firmware's variables cannot be reached: a BIOS start,
+			Safe mode, or a virtual machine without UEFI.</p>
+			<div class="member"><div class="sig">typedef struct r5_boot_try_info {
+	int32  mode;           // R5_UPDATE_BOOT_TRY or R5_UPDATE_BOOT_FELL_BACK
+	int32  tries_left;
+	int32  failed_starts;  // since the last confirmed start
+	char   fallback_state[R5_BOOT_TRY_STATE_NAME_SIZE];
+} r5_boot_try_info;</div>
+				<p><code class="inline">R5_UPDATE_BOOT_TRY</code>: a new build is on trial.
+				<code class="inline">R5_UPDATE_BOOT_FELL_BACK</code>: it did not reach Sign in, and the loader starts
+				<code class="inline">fallback_state</code>, a package state such as
+				<code class="inline">state_...</code>.</p></div>
+			<div class="member"><div class="sig">status_t r5_update_get_boot_try(r5_boot_try_info* info);</div>
+				<p>Reads the counter. <code class="inline">B_ENTRY_NOT_FOUND</code> when there is none, which is the
+				normal case; <code class="inline">B_BAD_DATA</code> for one the loader would ignore.</p></div>
+			<div class="member"><div class="sig">status_t r5_update_arm_boot_try(const char* fallbackState);</div>
+				<p>Arms a trial: start the newest package state once, then <code class="inline">fallbackState</code>.
+				Replaces a counter that is there. <code class="inline">B_BAD_VALUE</code> for anything that is not a
+				state name.</p></div>
+			<div class="member"><div class="sig">status_t r5_update_confirm_boot_try(bool newestStarted);</div>
+				<p>A start reached Sign in. When the newest state runs, the counter is removed. When an older state
+				runs, a "fell back" counter stays, with its failed starts back at 0, and a "try" counter stays as it
+				is. <code class="inline">B_OK</code> when there is no counter.</p></div>
+		</section>
+
+		<section class="entry" id="protocol">
+			<div class="entry-header"><h2 class="plain">Messages and files</h2></div>
+			<p>The calls above are the way to talk to the service. Underneath, they send requests to its admin port
+			with <a href="admin-kit.html#client"><code class="inline">r5_admin_send()</code></a>, so the kernel names
+			the sender. Every reply has an int32 <code class="inline">"status"</code>.</p>
+			<table class="spec">
+				<tr><th>Constant</th><th>Value</th><th>Who may send it</th></tr>
+				<tr><td><code>R5_UPDATE_CHECK_NOW</code></td><td><code>'r5uc'</code></td><td>A sender with an administrator's Yes (<code>r5_admin_sender_elevated()</code>)</td></tr>
+				<tr><td><code>R5_UPDATE_GET_STATUS</code></td><td><code>'r5us'</code></td><td>Anyone</td></tr>
+				<tr><td><code>R5_UPDATE_STARTED</code></td><td><code>'r5ug'</code></td><td>uid 0 (Login)</td></tr>
+			</table>
+			<table class="facts">
+				<tr><th>Signature</th><td><code class="inline">R5_UPDATE_SERVICE_SIGNATURE</code>, <code class="inline">application/x-vnd.R5OS-update_service</code></td></tr>
+				<tr><th>Channel file</th><td><code class="inline">R5_UPDATE_CHANNEL_FILE</code>, <code class="inline">/boot/system/settings/r5-update/channel</code>. JSON, owned by uid 0 and not writable by group or others; the service ignores any other file.</td></tr>
+			</table>
+			<p>The list the service fetches is checked with
+			<a href="security-kit.html#ed25519"><code class="inline">r5_security_ed25519_verify()</code></a> against the
+			channel's key before a byte of it is read. In Terminal, <code class="inline">r5update status</code> shows
+			the state and how this start went, and <code class="inline">r5update check</code> looks for an update
+			now.</p>
+			<p>Added 8 Dec 2026.</p>
+		</section>
+	</main>
+</div>
+
+<script src="r5book.js"></script>
+</body>
+</html>
