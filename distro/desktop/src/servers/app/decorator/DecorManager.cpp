@@ -607,6 +607,7 @@ DecorManager::_LoadSettingsFromDisk(Desktop* desktop, BString& decorPath)
 	char data[kMaxSettingsSize];
 	ssize_t length = -1;
 	if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)
+		&& (st.st_uid == desktop->UserID() || st.st_uid == 0)
 		&& st.st_size <= kMaxSettingsSize) {
 		length = read(fd, data, sizeof(data));
 	}

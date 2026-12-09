@@ -42,6 +42,10 @@
 // SPDX-License-Identifier: MIT
 #include <R5Admin.h>
 
+#include <errno.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <sys/stat.h>
 #include <syslog.h>
 
 
@@ -59,6 +63,16 @@ DesktopSettingsPrivate::DesktopSettingsPrivate(server_read_only_memory* shared,
 	uid_t userID)
 	:
 	fUserID(userID),
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fSettingsOwner(userID),
+	fSettingsGroup(0),
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 	fShared(*shared)
 // SPDX-SnippetEnd
 {
@@ -174,34 +188,151 @@ status_t
 DesktopSettingsPrivate::_GetPath(BPath& path)
 {
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	// The person's own folder. A desktop of uid 0 (Sign in) uses the
+	// administrator's home, as before, and that home's owner.
+	BPath home;
 	if (fUserID != 0) {
 		struct passwd pwd;
 		struct passwd* result = NULL;
 		char buf[1024];
-		if (getpwuid_r(fUserID, &pwd, buf, sizeof(buf), &result) == 0
-			&& result != NULL && pwd.pw_dir != NULL && pwd.pw_dir[0] != '\0') {
-			status_t status = path.SetTo(pwd.pw_dir,
-				"config/settings/system/app_server");
-			if (status == B_OK) {
-				status = create_directory(path.Path(), 0755);
-				if (status == B_OK)
-					chown(path.Path(), fUserID, pwd.pw_gid);
-				return status;
-			}
+		if (getpwuid_r(fUserID, &pwd, buf, sizeof(buf), &result) != 0
+			|| result == NULL || pwd.pw_dir == NULL || pwd.pw_dir[0] != '/'
+			|| home.SetTo(pwd.pw_dir) != B_OK) {
+			return B_ENTRY_NOT_FOUND;
 		}
+		fSettingsOwner = fUserID;
+		fSettingsGroup = pwd.pw_gid;
+	} else {
+		status_t status = find_directory(B_USER_DIRECTORY, &home);
+		if (status != B_OK)
+			return status;
+		struct stat homeStat;
+		if (stat(home.Path(), &homeStat) != 0)
+			return errno;
+		fSettingsOwner = homeStat.st_uid;
+		fSettingsGroup = homeStat.st_gid;
 	}
+
+	status_t status = path.SetTo(home.Path(),
+		"config/settings/system/app_server");
+	if (status != B_OK)
+		return status;
+	status = create_directory(path.Path(), 0755);
+	if (status != B_OK)
+		return status;
+
+	// It must be a real folder inside that home (no link on the way out of
+	// it), owned by that person; one root made is handed over. lchown()
+	// never follows a link: chown() did, and gave the person the target.
+	struct stat folderStat;
+	if (lstat(path.Path(), &folderStat) != 0)
+		return errno;
+	if (!S_ISDIR(folderStat.st_mode))
+		return B_NOT_ALLOWED;
+	char realHome[B_PATH_NAME_LENGTH];
+	char realFolder[B_PATH_NAME_LENGTH];
+	if (realpath(home.Path(), realHome) == NULL
+		|| realpath(path.Path(), realFolder) == NULL) {
+		return errno;
+	}
+	size_t homeLength = strlen(realHome);
+	if (strncmp(realFolder, realHome, homeLength) != 0
+		|| realFolder[homeLength] != '/') {
+		syslog(LOG_WARNING, "app_server: settings folder %s is outside %s, "
+			"not used\n", path.Path(), realHome);
+		return B_NOT_ALLOWED;
+	}
+	if (folderStat.st_uid == 0 && fSettingsOwner != 0)
+		lchown(path.Path(), fSettingsOwner, fSettingsGroup);
+	else if (folderStat.st_uid != fSettingsOwner)
+		return B_NOT_ALLOWED;
+	return B_OK;
 // SPDX-SnippetEnd
-	status_t status = find_directory(B_USER_SETTINGS_DIRECTORY, &path);
-	if (status < B_OK)
-		return status;
+}
 
-	status = path.Append("system/app_server");
-	if (status < B_OK)
-		return status;
 
-	return create_directory(path.Path(), 0755);
+/*!	Reads one settings file into \a data. Only a regular file of the
+	person (or one root wrote there before) is read, without following a
+	link and without blocking on a FIFO, and at most 1 MiB.
+*/
+status_t
+DesktopSettingsPrivate::_ReadSettings(const BPath& path, BMallocIO& data)
+{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	static const off_t kMaxSize = 1024 * 1024;
+
+	data.SetSize(0);
+	data.Seek(0, SEEK_SET);
+
+	int fd = open(path.Path(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0)
+		return errno;
+
+	struct stat st;
+	status_t status = B_OK;
+	if (fstat(fd, &st) != 0)
+		status = errno;
+	else if (!S_ISREG(st.st_mode)
+		|| (st.st_uid != fSettingsOwner && st.st_uid != 0)
+		|| st.st_size > kMaxSize) {
+		status = B_NOT_ALLOWED;
+	} else {
+		char buffer[4096];
+		ssize_t length;
+		while ((length = read(fd, buffer, sizeof(buffer))) > 0) {
+			if (data.Position() + length > kMaxSize) {
+				status = B_NOT_ALLOWED;
+				break;
+			}
+			data.Write(buffer, length);
+		}
+		if (length < 0)
+			status = errno;
+	}
+	close(fd);
+
+	if (status != B_OK) {
+		if (status == B_NOT_ALLOWED) {
+			syslog(LOG_WARNING, "app_server: settings file %s ignored: not a "
+				"regular file of its owner\n", path.Path());
+		}
+		return status;
+	}
+	data.Seek(0, SEEK_SET);
+	return B_OK;
+// SPDX-SnippetEnd
+}
+
+
+/*!	Writes one settings file as the person: r5_admin_replace_file() makes
+	a new file beside it (never following a link there) and renames it over
+	the old name, so a link at that name is replaced, not followed.
+*/
+status_t
+DesktopSettingsPrivate::_WriteSettings(const BPath& path,
+	const BMessage& settings)
+{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	ssize_t size = settings.FlattenedSize();
+	if (size <= 0)
+		return B_BAD_VALUE;
+	char* buffer = (char*)malloc(size);
+	if (buffer == NULL)
+		return B_NO_MEMORY;
+	status_t status = settings.Flatten(buffer, size);
+	if (status == B_OK) {
+		status = r5_admin_replace_file(path.Path(), buffer, size, 0644,
+			fSettingsOwner, fSettingsGroup);
+	}
+	free(buffer);
+	return status;
+// SPDX-SnippetEnd
 }
 
 
@@ -220,8 +351,16 @@ DesktopSettingsPrivate::_Load()
 	BPath path(basePath);
 	path.Append("workspaces");
 
-	BFile file;
-	status = file.SetTo(path.Path(), B_READ_ONLY);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BMallocIO file;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status = _ReadSettings(path, file);
+// SPDX-SnippetEnd
 	if (status == B_OK) {
 		BMessage settings;
 		status = settings.Unflatten(&file);
@@ -248,7 +387,11 @@ DesktopSettingsPrivate::_Load()
 	path = basePath;
 	path.Append("fonts");
 
-	status = file.SetTo(path.Path(), B_READ_ONLY);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status = _ReadSettings(path, file);
+// SPDX-SnippetEnd
 	if (status == B_OK) {
 		BMessage settings;
 		status = settings.Unflatten(&file);
@@ -300,7 +443,11 @@ DesktopSettingsPrivate::_Load()
 	path = basePath;
 	path.Append("mouse");
 
-	status = file.SetTo(path.Path(), B_READ_ONLY);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status = _ReadSettings(path, file);
+// SPDX-SnippetEnd
 	if (status == B_OK) {
 		BMessage settings;
 		status = settings.Unflatten(&file);
@@ -330,7 +477,11 @@ DesktopSettingsPrivate::_Load()
 	path.Append("appearance");
 
 	bool hasControlLook = false;
-	status = file.SetTo(path.Path(), B_READ_ONLY);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status = _ReadSettings(path, file);
+// SPDX-SnippetEnd
 	if (status == B_OK) {
 		BMessage settings;
 		status = settings.Unflatten(&file);
@@ -477,7 +628,11 @@ DesktopSettingsPrivate::_Load()
 	path = basePath;
 	path.Append("dragger");
 
-	status = file.SetTo(path.Path(), B_READ_ONLY);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status = _ReadSettings(path, file);
+// SPDX-SnippetEnd
 	if (status == B_OK) {
 		BMessage settings;
 		status = settings.Unflatten(&file);
@@ -514,12 +669,11 @@ DesktopSettingsPrivate::Save(uint32 mask)
 				settings.AddMessage("workspace", &fWorkspaceMessages[i]);
 			}
 
-			BFile file;
-			status = file.SetTo(path.Path(), B_CREATE_FILE | B_ERASE_FILE
-				| B_READ_WRITE);
-			if (status == B_OK) {
-				status = settings.Flatten(&file, NULL);
-			}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status = _WriteSettings(path, settings);
+// SPDX-SnippetEnd
 		}
 	}
 
@@ -542,12 +696,11 @@ DesktopSettingsPrivate::Save(uint32 mask)
 
 			settings.AddInt32("hinting", gDefaultHintingMode);
 
-			BFile file;
-			status = file.SetTo(path.Path(), B_CREATE_FILE | B_ERASE_FILE
-				| B_READ_WRITE);
-			if (status == B_OK) {
-				status = settings.Flatten(&file, NULL);
-			}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status = _WriteSettings(path, settings);
+// SPDX-SnippetEnd
 		}
 	}
 
@@ -560,12 +713,11 @@ DesktopSettingsPrivate::Save(uint32 mask)
 				(int32)fFocusFollowsMouseMode);
 			settings.AddBool("accept first click", fAcceptFirstClick);
 
-			BFile file;
-			status = file.SetTo(path.Path(), B_CREATE_FILE | B_ERASE_FILE
-				| B_READ_WRITE);
-			if (status == B_OK) {
-				status = settings.Flatten(&file, NULL);
-			}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status = _WriteSettings(path, settings);
+// SPDX-SnippetEnd
 		}
 	}
 
@@ -575,12 +727,11 @@ DesktopSettingsPrivate::Save(uint32 mask)
 			BMessage settings('asdg');
 			settings.AddBool("show", fShowAllDraggers);
 
-			BFile file;
-			status = file.SetTo(path.Path(), B_CREATE_FILE | B_ERASE_FILE
-				| B_READ_WRITE);
-			if (status == B_OK) {
-				status = settings.Flatten(&file, NULL);
-			}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status = _WriteSettings(path, settings);
+// SPDX-SnippetEnd
 		}
 	}
 
@@ -627,12 +778,11 @@ DesktopSettingsPrivate::Save(uint32 mask)
 				settings.AddInt32(colorName, (const int32&)fShared.colors[i]);
 			}
 
-			BFile file;
-			status = file.SetTo(path.Path(), B_CREATE_FILE | B_ERASE_FILE
-				| B_READ_WRITE);
-			if (status == B_OK) {
-				status = settings.Flatten(&file, NULL);
-			}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status = _WriteSettings(path, settings);
+// SPDX-SnippetEnd
 		}
 	}
 

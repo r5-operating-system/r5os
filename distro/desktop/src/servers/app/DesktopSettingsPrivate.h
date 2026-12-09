@@ -14,6 +14,11 @@
 #include "DesktopSettings.h"
 
 #include <Locker.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <DataIO.h>
+// SPDX-SnippetEnd
 
 #include "ServerFont.h"
 
@@ -116,6 +121,17 @@ private:
 			void				_SetDefaults();
 			status_t			_Load();
 			status_t			_GetPath(BPath& path);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The settings are in a folder the person owns, and app_server
+			// is uid 0: no link is followed, nothing blocks, no root file
+			// is truncated.
+			status_t			_ReadSettings(const BPath& path,
+									BMallocIO& data);
+			status_t			_WriteSettings(const BPath& path,
+									const BMessage& settings);
+// SPDX-SnippetEnd
 			void				_ValidateWorkspacesLayout(int32& columns,
 									int32& rows) const;
 
@@ -141,6 +157,12 @@ private:
 			uint32				fWindowEffects;
 			int32				fWindowEffectStrength;
 			uid_t				fUserID;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			uid_t				fSettingsOwner;
+			gid_t				fSettingsGroup;
 // SPDX-SnippetEnd
 
 			server_read_only_memory& fShared;
