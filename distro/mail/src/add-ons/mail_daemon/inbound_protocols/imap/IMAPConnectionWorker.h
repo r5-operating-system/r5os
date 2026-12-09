@@ -119,6 +119,10 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 			BString				fTrashMailbox;
+			// Guards fMailboxes and fIdleBox. fLocker is held while a
+			// command waits on the network, so the looper thread, which
+			// enqueues commands, must not take it.
+			BLocker				fMailboxesLocker;
 // SPDX-SnippetEnd
 };
 

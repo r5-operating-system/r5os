@@ -43,11 +43,6 @@ public:
 
 			status_t			UpdateMessageFlags(IMAPFolder& folder,
 									uint32 uid, uint32 flags);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-			status_t			TrashMessage(IMAPFolder& folder, uint32 uid);
-// SPDX-SnippetEnd
 
 	virtual	status_t			SyncMessages();
 	virtual	status_t			MarkMessageAsRead(const entry_ref& ref,

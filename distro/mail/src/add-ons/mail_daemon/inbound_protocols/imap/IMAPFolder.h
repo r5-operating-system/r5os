@@ -102,14 +102,28 @@ public:
 	static	bool				IsOwn(const entry_ref& ref);
 
 			// A message file left this folder: the folder stops acting on
-			// its UID (see IMAPProtocol::_HandleNodeMonitor()).
-			status_t			DetachMessage(const entry_ref& ref, uint32& uid);
-			void				DetachMissingMessages(IMAP::MessageUIDList& uids);
+			// its UID (see IMAPProtocol::_HandleNodeMonitor()). \a trash:
+			// it goes to the server's Trash. Kept on disk, so a restart
+			// neither trashes a message that left the account nor loses a
+			// pending move to the Trash.
+			status_t			DetachMessage(const entry_ref& ref, uint32& uid,
+									bool trash);
+			void				DetachMissingMessages(IMAP::MessageUIDList& uids,
+									bool trash);
+			void				MoveDone(uint32 uid);
 			void				MoveFailed(uint32 uid);
 			void				MessageRenamed(const entry_ref& from,
 									const entry_ref& to);
 			void				RestoreMessage(uint32 uid,
 									const entry_ref& movedRef);
+
+			// Changes for the server that SyncMessageFlags() found. The
+			// worker that checks this folder sends them, so the folder
+			// never takes the protocol's worker lock under a worker's lock.
+	typedef std::vector<std::pair<uint32, uint32> > UIDFlagsList;
+			void				TakeServerChanges(
+									IMAP::MessageUIDList& trashUIDs,
+									UIDFlagsList& flagUpdates);
 // SPDX-SnippetEnd
 
 	virtual void				MessageReceived(BMessage* message);
@@ -148,6 +162,14 @@ private:
 
 			status_t			_WriteStream(BFile& file, BDataIO& stream,
 									size_t& length) const;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+			void				_ReadDetached(BNode& node);
+			void				_WriteDetached();
+			void				_Detach(uint32 uid, bool trash);
+// SPDX-SnippetEnd
 
 private:
 	typedef std::vector<BMessenger> MessengerList;
@@ -183,7 +205,10 @@ private:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			UIDSet				fDetachedUIDs;
+			// UID -> kDetachedKeep or kDetachedTrash, see DetachMessage().
+			UIDToFlagsMap		fDetachedUIDs;
+			IMAP::MessageUIDList fTrashUIDs;
+			UIDFlagsList		fFlagUpdates;
 // SPDX-SnippetEnd
 };
 
