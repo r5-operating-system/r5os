@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Copy the mail date fix, the POP3 flush fix, the home-layout folders
-(POP3, IMAP) and STARTTLS (IMAP, SMTP) into the Haiku tree."""
+(POP3, IMAP) and STARTTLS (IMAP, SMTP, POP3) into the Haiku tree."""
 from __future__ import annotations
 
 import pathlib
@@ -12,9 +12,10 @@ FILES = (
     "src/kits/mail/mail_util.cpp",
     "src/add-ons/mail_daemon/inbound_protocols/pop3/POP3.cpp",
     "src/add-ons/mail_daemon/inbound_protocols/pop3/Jamfile",
+    "src/add-ons/mail_daemon/inbound_protocols/pop3/ConfigView.cpp",
     "src/add-ons/mail_daemon/inbound_protocols/imap/Jamfile",
     "src/add-ons/mail_daemon/inbound_protocols/imap/Settings.cpp",
-    # STARTTLS for IMAP and SMTP (docs/design/MAIL.md).
+    # STARTTLS for IMAP, SMTP and POP3 (docs/design/MAIL.md).
     "headers/private/mail/StartTLSSocket.h",
     "src/kits/mail/Jamfile",
     "src/kits/mail/StartTLSSocket.cpp",
