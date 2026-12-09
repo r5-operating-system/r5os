@@ -13,8 +13,10 @@
 
 
 
+#include "AccountAdmin.h"
 #include "HostName.h"
 #include "NetworkPage.h"
+#include "RenameWindow.h"
 #include "SettingsFont.h"
 #include "SettingsMessages.h"
 #include "SettingsModule.h"
@@ -34,6 +36,7 @@
 #include <NetworkSettings.h>
 #include <NetworkSettingsAddOn.h>
 #include <ObjectList.h>
+#include <R5Admin.h>
 #include <R5UI.h>
 #include <Path.h>
 #include <PathFinder.h>
@@ -44,6 +47,7 @@
 #include <TextControl.h>
 #include <TextView.h>
 #include <Window.h>
+#include <driver_settings.h>
 
 #include <r5_mdns.h>
 #include <string.h>
@@ -76,6 +80,8 @@ BMessenger gNetworkWindow;
 
 static const char* kModuleId = "discovery";
 static const char* kDiscoveryFile = "network/discovery";
+// Login writes the machine settings (kMsgAdminWriteMachineFile).
+static const char* kLoginSignature = "application/x-vnd.Haiku-Login";
 
 static const uint32 kMsgRename = 'dsrn';
 static const uint32 kMsgApplyName = 'dsan';
@@ -123,26 +129,6 @@ host_name()
 }
 
 
-// The same check as Rename… on Information.
-static bool
-name_ok(const char* name)
-{
-	if (name == NULL || name[0] == '\0')
-		return false;
-	size_t length = strlen(name);
-	if (length > 63 || name[0] == '-' || name[length - 1] == '-')
-		return false;
-	for (size_t i = 0; i < length; i++) {
-		char c = name[i];
-		bool letter = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
-		bool digit = c >= '0' && c <= '9';
-		if (!letter && !digit && c != '-')
-			return false;
-	}
-	return true;
-}
-
-
 static status_t
 discovery_path(BPath& path)
 {
@@ -160,110 +146,48 @@ read_discoverable()
 	BPath path;
 	if (discovery_path(path) != B_OK)
 		return true;
-	FILE* file = fopen(path.Path(), "r");
-	if (file == NULL)
+	void* settings = load_driver_settings(path.Path());
+	if (settings == NULL)
 		return true;
-	bool discoverable = true;
-	char line[128];
-	while (fgets(line, sizeof(line), file) != NULL) {
-		char key[64];
-		char value[32];
-		if (line[0] != '#' && sscanf(line, "%63s %31s", key, value) == 2
-			&& strcmp(key, "discoverable") == 0)
-			discoverable = strcmp(value, "false") != 0;
-	}
-	fclose(file);
+	bool discoverable = get_driver_boolean_parameter(settings, "discoverable",
+		true, true);
+	unload_driver_settings(settings);
 	return discoverable;
 }
 
 
+// The folder is root's (#4786). As uid 0 the file is replaced here;
+// otherwise Login writes it for this program while the lock is open, as
+// Connections does with resolv.conf.
 static status_t
 apply_discoverable(bool discoverable)
 {
-	BPath path;
-	status_t status = discovery_path(path);
-	if (status != B_OK)
-		return status;
-	BFile file(path.Path(), B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY);
-	status = file.InitCheck();
-	if (status != B_OK)
-		return status;
 	BString content("# Let other devices find this computer (Settings)\n");
 	content << "discoverable " << (discoverable ? "true" : "false") << "\n";
-	ssize_t bytes = file.Write(content.String(), content.Length());
-	if (bytes < 0)
-		return bytes;
-	return bytes == content.Length() ? B_OK : B_ERROR;
+	if (geteuid() == 0) {
+		BPath path;
+		status_t status = discovery_path(path);
+		if (status != B_OK)
+			return status;
+		return r5_replace_file(path.Path(), content.String(),
+			(size_t)content.Length());
+	}
+
+	BMessage request(kMsgAdminWriteMachineFile);
+	request.AddString("target", kDiscoveryFile);
+	request.AddData("data", B_RAW_TYPE, content.String(), content.Length());
+	BMessenger login(kLoginSignature);
+	if (!login.IsValid())
+		return B_PERMISSION_DENIED;
+	BMessage reply;
+	status_t status = r5_admin_send(login, &request, &reply);
+	if (status != B_OK)
+		return status;
+	return reply.GetInt32("error", B_PERMISSION_DENIED);
 }
 
 
 // #pragma mark - views
-
-
-// Information's Rename window.
-class DiscoveryRenameWindow : public BWindow {
-public:
-								DiscoveryRenameWindow(const char* name,
-									const BMessenger& target);
-	virtual	void				MessageReceived(BMessage* message);
-
-private:
-			BTextControl*		fName;
-			BStringView*		fError;
-			BMessenger			fTarget;
-};
-
-
-DiscoveryRenameWindow::DiscoveryRenameWindow(const char* name,
-	const BMessenger& target)
-	:
-	BWindow(BRect(0, 0, 360, 120), B_TRANSLATE("Rename"), B_TITLED_WINDOW,
-		B_NOT_RESIZABLE | B_AUTO_UPDATE_SIZE_LIMITS | B_CLOSE_ON_ESCAPE),
-	fTarget(target)
-{
-	fName = new BTextControl("name", B_TRANSLATE("Name:"), name,
-		NULL);
-	fError = new BStringView("error", "");
-	BButton* cancel = new BButton("cancel", B_TRANSLATE("Cancel"),
-		new BMessage(B_QUIT_REQUESTED));
-	BButton* rename = new BButton("rename", B_TRANSLATE("Rename"),
-		new BMessage(kMsgApplyName));
-	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_SMALL_SPACING)
-		.SetInsets(B_USE_WINDOW_SPACING)
-		.Add(fName)
-		.Add(fError)
-		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
-			.AddGlue()
-			.Add(cancel)
-			.Add(rename)
-			.End();
-	fName->SetTarget(this);
-	rename->SetTarget(this);
-	cancel->SetTarget(this);
-	SetDefaultButton(rename);
-	fName->MakeFocus(true);
-	CenterOnScreen();
-}
-
-
-void
-DiscoveryRenameWindow::MessageReceived(BMessage* message)
-{
-	if (message->what != kMsgApplyName) {
-		BWindow::MessageReceived(message);
-		return;
-	}
-	const char* name = fName->Text();
-	if (!name_ok(name)) {
-		fError->SetText(B_TRANSLATE("Use letters, digits and -, up to 63, "
-			"not starting or ending with -."));
-		return;
-	}
-	BMessage apply(kMsgApplyName);
-	apply.AddString("name", name);
-	fTarget.SendMessage(&apply);
-	PostMessage(B_QUIT_REQUESTED);
-}
 
 
 // A found device: the name in bold, what it is under it.
@@ -743,8 +667,11 @@ DiscoveryView::MessageReceived(BMessage* message)
 	switch (message->what) {
 		case kMsgRename:
 		{
-			DiscoveryRenameWindow* window = new DiscoveryRenameWindow(
-				fModule->Current().name, BMessenger(this));
+			RenameWindow* window = new RenameWindow(
+				fModule->Current().name, BMessenger(this), kMsgApplyName,
+				&rename_host_name_ok,
+				B_TRANSLATE("Use letters, digits and -, up to 63, "
+					"not starting or ending with -."));
 			window->Show();
 			break;
 		}

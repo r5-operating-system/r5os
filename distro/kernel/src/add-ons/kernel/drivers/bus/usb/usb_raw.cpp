@@ -37,7 +37,11 @@
 #define DRIVER_NAME		"usb_raw"
 #define DEVICE_NAME		"bus/usb/raw"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 struct raw_stream;
+// SPDX-SnippetEnd
 
 typedef struct {
 	usb_device			device;
@@ -72,13 +76,21 @@ usb_raw_device_added(usb_device newDevice, void **cookie)
 	raw_device *device = (raw_device *)malloc(sizeof(raw_device));
 
 	mutex_init(&device->lock, "usb_raw device lock");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	mutex_init(&device->stream_lock, "usb_raw stream lock");
 	device->stream = NULL;
+	// SPDX-SnippetEnd
 
 	device->notify = create_sem(0, "usb_raw callback notify");
 	if (device->notify < B_OK) {
 		mutex_destroy(&device->lock);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		mutex_destroy(&device->stream_lock);
+		// SPDX-SnippetEnd
 		free(device);
 		return B_NO_MORE_SEMS;
 	}
@@ -107,7 +119,11 @@ usb_raw_device_added(usb_device newDevice, void **cookie)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static void usb_raw_stream_stop(raw_device *device);
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -116,8 +132,12 @@ usb_raw_device_removed(void *cookie)
 	TRACE((DRIVER_NAME": device_removed(0x%p)\n", cookie));
 	raw_device *device = (raw_device *)cookie;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// the stream's transfers have callbacks to be called, too
 	usb_raw_stream_stop(device);
+	// SPDX-SnippetEnd
 
 	// cancel all pending transfers to make sure no one keeps waiting forever
 	// in syscalls.
@@ -153,7 +173,11 @@ usb_raw_device_removed(void *cookie)
 	if (device->reference_count == 0) {
 		mutex_lock(&device->lock);
 		mutex_destroy(&device->lock);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		mutex_destroy(&device->stream_lock);
+		// SPDX-SnippetEnd
 		delete_sem(device->notify);
 		free(device);
 	}
@@ -257,12 +281,20 @@ usb_raw_free(void *cookie)
 
 	raw_device *device = (raw_device *)cookie;
 	device->reference_count--;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (device->reference_count == 0)
 		usb_raw_stream_stop(device);
 	if (device->device == 0 && device->reference_count == 0) {
+	// SPDX-SnippetEnd
 		mutex_lock(&device->lock);
 		mutex_destroy(&device->lock);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		mutex_destroy(&device->stream_lock);
+		// SPDX-SnippetEnd
 		delete_sem(device->notify);
 		free(device);
 	}

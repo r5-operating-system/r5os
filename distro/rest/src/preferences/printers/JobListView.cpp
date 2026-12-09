@@ -36,6 +36,7 @@
 #include <Path.h>
 #include <R5Admin.h>
 #include <R5PrintServer.h>
+#include <StringForSize.h>
 
 #include <algorithm>
 #include <pwd.h>
@@ -325,9 +326,13 @@ JobItem::Update()
 	off_t size;
 	if (node.GetSize(&size) == B_OK) {
 		char buffer[80];
-		snprintf(buffer, sizeof(buffer), B_TRANSLATE("%.2f KB"),
-			size / 1024.0);
-		fSize = buffer;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Haiku's size text (reuse audit A9): a large job in MB, not
+		// "30720.00 KB".
+		fSize = string_for_size((double)size, buffer, sizeof(buffer));
+// SPDX-SnippetEnd
 	}
 
 // SPDX-SnippetBegin

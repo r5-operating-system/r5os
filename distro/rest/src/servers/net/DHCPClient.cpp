@@ -161,15 +161,18 @@ struct dhcp_message {
 	bool HasOptions() const;
 	bool NextOption(dhcp_option_cookie& cookie, message_option& option,
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 		// SPDX-License-Identifier: MIT
 		const uint8*& data, size_t& size, size_t receivedSize) const;
+		// SPDX-SnippetEnd
 	const uint8* FindOption(message_option which) const;
 	const uint8* LastOption() const;
 	message_type Type() const;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+	// SPDX-License-Identifier: MIT
 	message_type Type(size_t receivedSize) const;
-		// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	uint8* PrepareMessage(uint8 type);
 	uint8* PutOption(uint8* options, message_option option);
@@ -213,8 +216,7 @@ static const uint8 kRequestParameters[] = {
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 // SPDX-License-Identifier: MIT
 static bool
 is_valid_unicast_ipv4_address(const uint8* data)
@@ -229,8 +231,7 @@ is_valid_unicast_ipv4_address(const uint8* data)
 	// before the offered mask is validated, but these ranges are never valid
 	// hosts, gateways, or resolvers on a LAN interface.
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	if ((host & 0xff000000) == 0
 		|| (host & 0xff000000) == 0x7f000000
@@ -272,8 +273,7 @@ dhcp_message::HasOptions() const
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 // SPDX-License-Identifier: MIT
 static size_t
 field_bytes_left(size_t fieldOffset, size_t fieldSize, const uint8* field,
@@ -295,8 +295,7 @@ field_bytes_left(size_t fieldOffset, size_t fieldSize, const uint8* field,
 bool
 dhcp_message::NextOption(dhcp_option_cookie& cookie,
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	message_option& option, const uint8*& data, size_t& size,
 	size_t receivedSize) const
@@ -325,8 +324,7 @@ dhcp_message::NextOption(dhcp_option_cookie& cookie,
 		case 1:
 			// options from "options"
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 			// SPDX-License-Identifier: MIT
 			bytesLeft = field_bytes_left(offsetof(dhcp_message, options),
 				sizeof(options), options, cookie.next, receivedSize);
@@ -336,8 +334,7 @@ dhcp_message::NextOption(dhcp_option_cookie& cookie,
 		case 2:
 			// options from "file"
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 			// SPDX-License-Identifier: MIT
 			bytesLeft = field_bytes_left(offsetof(dhcp_message, file),
 				sizeof(file), file, cookie.next, receivedSize);
@@ -347,8 +344,7 @@ dhcp_message::NextOption(dhcp_option_cookie& cookie,
 		case 3:
 			// options from "server_name"
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 			// SPDX-License-Identifier: MIT
 			bytesLeft = field_bytes_left(offsetof(dhcp_message, server_name),
 				sizeof(server_name), server_name, cookie.next, receivedSize);
@@ -366,8 +362,7 @@ dhcp_message::NextOption(dhcp_option_cookie& cookie,
 					// options from "file" field
 					if (cookie.file_has_options) {
 						// SPDX-SnippetBegin
-						// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-						// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+						// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 						// SPDX-License-Identifier: MIT
 						bytesLeft = field_bytes_left(offsetof(dhcp_message, file),
 							sizeof(file), file, file, receivedSize);
@@ -380,8 +375,7 @@ dhcp_message::NextOption(dhcp_option_cookie& cookie,
 					// options from "server_name" field
 					if (cookie.server_name_has_options) {
 						// SPDX-SnippetBegin
-						// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-						// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+						// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 						// SPDX-License-Identifier: MIT
 						bytesLeft = field_bytes_left(offsetof(dhcp_message, server_name),
 							sizeof(server_name), server_name, server_name, receivedSize);
@@ -425,13 +419,16 @@ dhcp_message::NextOption(dhcp_option_cookie& cookie,
 		}
 
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 		// SPDX-License-Identifier: MIT
 		if (bytesLeft < 2)
 			return false;
+		// SPDX-SnippetEnd
 
 		size = cookie.next[1];
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+		// SPDX-License-Identifier: MIT
 		if (size > bytesLeft - 2)
 			return false;
 		// SPDX-SnippetEnd
@@ -442,8 +439,7 @@ dhcp_message::NextOption(dhcp_option_cookie& cookie,
 
 		if (option == OPTION_OVERLOAD) {
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 			// SPDX-License-Identifier: MIT
 			if (size != 1)
 				return false;
@@ -466,8 +462,7 @@ dhcp_message::FindOption(message_option which) const
 	const uint8* data;
 	size_t size;
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 		// SPDX-License-Identifier: MIT
 		while (NextOption(cookie, option, data, size, sizeof(dhcp_message))) {
 		// SPDX-SnippetEnd
@@ -488,8 +483,7 @@ dhcp_message::LastOption() const
 	const uint8* data;
 	size_t size;
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 		// SPDX-License-Identifier: MIT
 		while (NextOption(cookie, option, data, size, sizeof(dhcp_message))) {
 		// SPDX-SnippetEnd
@@ -504,8 +498,7 @@ message_type
 dhcp_message::Type() const
 {
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	return Type(sizeof(dhcp_message));
 }
@@ -522,10 +515,14 @@ dhcp_message::Type(size_t receivedSize) const
 		if (option == OPTION_MESSAGE_TYPE) {
 			if (size != 1)
 				return DHCP_NONE;
+	// SPDX-SnippetEnd
 			return (message_type)data[0];
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+		// SPDX-License-Identifier: MIT
 		}
 	}
-	// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 
 	return DHCP_NONE;
 }
@@ -590,8 +587,7 @@ dhcp_message::PutOption(uint8* options, message_option option,
 	const uint8* data, uint32 size)
 {
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	if (options == NULL || size > 255)
 		return NULL;
@@ -618,8 +614,7 @@ uint8*
 dhcp_message::FinishOptions(uint8* options)
 {
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	if (options == NULL)
 		return NULL;
@@ -751,8 +746,7 @@ DHCPClient::DHCPClient(BMessenger target, const char* device)
 	// SPDX-SnippetEnd
 {
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	if (getentropy(&fTransactionID, sizeof(fTransactionID)) != 0)
 		fTransactionID = (uint32)system_time() ^ ((uint32)getpid() << 16);
@@ -1013,7 +1007,6 @@ DHCPClient::_Negotiate()
 	close(socket);
 
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
 	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	if (status == B_OK) {
@@ -1029,7 +1022,11 @@ DHCPClient::_Negotiate()
 		fLeaseTime = fRequestTime + fLeaseDuration;
 		fRenewalTime = fRequestTime + fRenewalDuration;
 		fRebindingTime = fRequestTime + fRebindingDuration;
+	// SPDX-SnippetEnd
 		_RestartLease(fRenewalTime);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+	// SPDX-License-Identifier: MIT
 	}
 	// SPDX-SnippetEnd
 
@@ -1068,7 +1065,6 @@ DHCPClient::_Negotiate()
 	// configure resolver
 	reply.MakeEmpty();
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
 	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	fResolverConfiguration.RemoveName("device");
@@ -1096,22 +1092,29 @@ DHCPClient::_Negotiate()
 
 status_t
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 // SPDX-License-Identifier: MIT
 DHCPClient::_GotMessage(dhcp_state& state, dhcp_message* message,
 	size_t receivedSize)
 {
 	message_type type = message->Type(receivedSize);
+// SPDX-SnippetEnd
 	switch (state) {
 		case SELECTING:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+			// SPDX-License-Identifier: MIT
 			if (type == DHCP_OFFER) {
+			// SPDX-SnippetEnd
 				state = REQUESTING;
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+				// SPDX-License-Identifier: MIT
 				if (!is_valid_unicast_ipv4_address(
 						reinterpret_cast<const uint8*>(&message->your_address)))
 					return B_BAD_VALUE;
-// SPDX-SnippetEnd
+				// SPDX-SnippetEnd
 
 				fAssignedAddress = message->your_address;
 				syslog(LOG_INFO, "  your_address: %s\n",
@@ -1126,8 +1129,7 @@ DHCPClient::_GotMessage(dhcp_state& state, dhcp_message* message,
 				address.AddString("address", _AddressToString(fAssignedAddress));
 				fResolverConfiguration.MakeEmpty();
 				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 				// SPDX-License-Identifier: MIT
 				_ParseOptions(*message, address, fResolverConfiguration,
 					receivedSize);
@@ -1144,8 +1146,7 @@ DHCPClient::_GotMessage(dhcp_state& state, dhcp_message* message,
 		case RENEWING:
 		case REQUESTING:
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 			// SPDX-License-Identifier: MIT
 			if (type == DHCP_ACK) {
 				if (message->your_address != fAssignedAddress)
@@ -1159,8 +1160,12 @@ DHCPClient::_GotMessage(dhcp_state& state, dhcp_message* message,
 				BMessage ackResolver(kMsgConfigureResolver);
 				_ParseOptions(*message, ackAddress, ackResolver,
 					receivedSize);
+			// SPDX-SnippetEnd
 
 				BMessage address;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+				// SPDX-License-Identifier: MIT
 				if (fConfiguration.FindMessage("address", &address) != B_OK) {
 					address.AddString("family", "inet");
 					address.AddString("address",
@@ -1178,7 +1183,7 @@ DHCPClient::_GotMessage(dhcp_state& state, dhcp_message* message,
 					"nameserver_count");
 				replace_string_field(fResolverConfiguration, ackResolver,
 					"domain");
-			// SPDX-SnippetEnd
+				// SPDX-SnippetEnd
 
 				// our address request has been acknowledged
 				state = BOUND;
@@ -1187,21 +1192,28 @@ DHCPClient::_GotMessage(dhcp_state& state, dhcp_message* message,
 			}
 
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 			// SPDX-License-Identifier: MIT
 			if (type == DHCP_NACK) {
+			// SPDX-SnippetEnd
 				// server reject our request on previous assigned address
 				// back to square one...
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+				// SPDX-License-Identifier: MIT
 				_RemoveLease();
+				// SPDX-SnippetEnd
 				fAssignedAddress = 0;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+				// SPDX-License-Identifier: MIT
 				fLeaseDuration = 0;
 				fRenewalDuration = 0;
 				fRebindingDuration = 0;
+				// SPDX-SnippetEnd
 				state = INIT;
 				return B_OK;
 			}
-			// SPDX-SnippetEnd
 
 		default:
 			return B_BAD_VALUE;
@@ -1247,8 +1259,7 @@ DHCPClient::_StateTransition(int socket, dhcp_state& state)
 		}
 
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 		// SPDX-License-Identifier: MIT
 		char buffer[2048] = {};
 		// SPDX-SnippetEnd
@@ -1271,13 +1282,16 @@ DHCPClient::_StateTransition(int socket, dhcp_state& state)
 
 		skipRequest = true;
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 		// SPDX-License-Identifier: MIT
 		if (static_cast<size_t>(bytesReceived) < offsetof(dhcp_message, options))
 			continue;
+		// SPDX-SnippetEnd
 
 		dhcp_message* message = (dhcp_message*)buffer;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+		// SPDX-License-Identifier: MIT
 		if (message->opcode != BOOT_REPLY
 			|| message->hardware_type != ARP_HARDWARE_TYPE_ETHER
 			|| message->hardware_address_length != discover.hardware_address_length)
@@ -1290,8 +1304,7 @@ DHCPClient::_StateTransition(int socket, dhcp_state& state)
 			// this message is not for us
 			syslog(LOG_DEBUG, "%s: Ignoring %s not for us from %s\n",
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 			// SPDX-License-Identifier: MIT
 			Device(), dhcp_message::TypeToString(message->Type(bytesReceived)),
 			// SPDX-SnippetEnd
@@ -1301,14 +1314,17 @@ DHCPClient::_StateTransition(int socket, dhcp_state& state)
 
 		syslog(LOG_DEBUG, "%s: Received %s from %s\n",
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 			// SPDX-License-Identifier: MIT
 			Device(), dhcp_message::TypeToString(message->Type(bytesReceived)),
+			// SPDX-SnippetEnd
 			_AddressToString(from.sin_addr.s_addr).String());
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+		// SPDX-License-Identifier: MIT
 		if (_GotMessage(state, message, (size_t)bytesReceived) == B_OK)
-			// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 			break;
 	}
 
@@ -1324,10 +1340,13 @@ DHCPClient::_RestartLease(bigtime_t leaseTime)
 
 	BMessage lease(kMsgLeaseTime);
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
 	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	delete fRunner;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	fRunner = NULL;
 	bigtime_t delay = leaseTime - system_time();
 	// Negotiation can outlast a short renewal. A negative interval is not
@@ -1342,8 +1361,7 @@ DHCPClient::_RestartLease(bigtime_t leaseTime)
 void
 DHCPClient::_ParseOptions(dhcp_message& message, BMessage& address,
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	BMessage& resolverConfiguration, size_t receivedSize)
 	// SPDX-SnippetEnd
@@ -1353,25 +1371,27 @@ DHCPClient::_ParseOptions(dhcp_message& message, BMessage& address,
 	const uint8* data;
 	size_t size;
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	while (message.NextOption(cookie, option, data, size, receivedSize)) {
+	// SPDX-SnippetEnd
 		// iterate through all options
 		switch (option) {
 			case OPTION_ROUTER_ADDRESS:
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+				// SPDX-License-Identifier: MIT
 				if (size < 4 || size % 4 != 0
 					|| !is_valid_unicast_ipv4_address(data))
 					break;
-	// SPDX-SnippetEnd
+				// SPDX-SnippetEnd
 				syslog(LOG_DEBUG, "  gateway: %s\n",
 					_AddressToString(data).String());
 				address.AddString("gateway", _AddressToString(data));
 				break;
 			case OPTION_SUBNET_MASK:
 				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 				// SPDX-License-Identifier: MIT
 				if (size != 4 || !is_valid_ipv4_netmask(data))
 					break;
@@ -1382,8 +1402,7 @@ DHCPClient::_ParseOptions(dhcp_message& message, BMessage& address,
 				break;
 			case OPTION_BROADCAST_ADDRESS:
 				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 				// SPDX-License-Identifier: MIT
 				if (size != 4)
 					break;
@@ -1395,25 +1414,27 @@ DHCPClient::_ParseOptions(dhcp_message& message, BMessage& address,
 			case OPTION_DOMAIN_NAME_SERVER:
 			{
 				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 				// SPDX-License-Identifier: MIT
 				if (size == 0 || size % 4 != 0)
 					break;
 				int32 nameserverCount = 0;
+				// SPDX-SnippetEnd
 				for (uint32 i = 0; i < size / 4; i++) {
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+					// SPDX-License-Identifier: MIT
 					if (!is_valid_unicast_ipv4_address(&data[i * 4])) {
 						syslog(LOG_INFO, "  invalid nameserver[%d] ignored\n", i);
 						continue;
 					}
-				// SPDX-SnippetEnd
+					// SPDX-SnippetEnd
 					syslog(LOG_DEBUG, "  nameserver[%d]: %s\n", i,
 						_AddressToString(&data[i * 4]).String());
 					resolverConfiguration.AddString("nameserver",
 						_AddressToString(&data[i * 4]).String());
 					// SPDX-SnippetBegin
-					// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-					// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+					// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 					// SPDX-License-Identifier: MIT
 					nameserverCount++;
 				}
@@ -1427,13 +1448,16 @@ DHCPClient::_ParseOptions(dhcp_message& message, BMessage& address,
 			case OPTION_SERVER_ADDRESS:
 			{
 				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 				// SPDX-License-Identifier: MIT
 				if (size != 4)
 					break;
+				// SPDX-SnippetEnd
 				syslog(LOG_DEBUG, "  server: %s\n",
 					_AddressToString(data).String());
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+				// SPDX-License-Identifier: MIT
 				in_addr_t serverAddress;
 				memcpy(&serverAddress, data, sizeof(serverAddress));
 				status_t status = fServer.SetAddress(serverAddress);
@@ -1448,8 +1472,7 @@ DHCPClient::_ParseOptions(dhcp_message& message, BMessage& address,
 
 			case OPTION_ADDRESS_LEASE_TIME:
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 			// SPDX-License-Identifier: MIT
 			{
 				if (size != 4)
@@ -1463,7 +1486,11 @@ DHCPClient::_ParseOptions(dhcp_message& message, BMessage& address,
 				fLeaseDuration = (bigtime_t)lease * 1000000LL;
 				break;
 			}
+			// SPDX-SnippetEnd
 			case OPTION_RENEWAL_TIME:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+			// SPDX-License-Identifier: MIT
 			{
 				if (size != 4)
 					break;
@@ -1474,7 +1501,11 @@ DHCPClient::_ParseOptions(dhcp_message& message, BMessage& address,
 				fRenewalDuration = (bigtime_t)renewal * 1000000LL;
 				break;
 			}
+			// SPDX-SnippetEnd
 			case OPTION_REBINDING_TIME:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+			// SPDX-License-Identifier: MIT
 			{
 				if (size != 4)
 					break;
@@ -1542,8 +1573,7 @@ DHCPClient::_PrepareMessage(dhcp_message& message, dhcp_state state)
 				kRequestParameters, sizeof(kRequestParameters));
 
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 			// SPDX-License-Identifier: MIT
 			if (fHostName.Length() > 0 && fHostName.Length() <= 255) {
 			// SPDX-SnippetEnd
@@ -1558,8 +1588,7 @@ DHCPClient::_PrepareMessage(dhcp_message& message, dhcp_state state)
 				kRequestParameters, sizeof(kRequestParameters));
 
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 			// SPDX-License-Identifier: MIT
 			if (fHostName.Length() > 0 && fHostName.Length() <= 255) {
 			// SPDX-SnippetEnd

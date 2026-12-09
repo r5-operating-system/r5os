@@ -85,8 +85,12 @@ typedef struct isochronous_transfer_data {
 	// transfer type
 	uhci_td **					descriptors;
 	uint16						last_to_process;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Beckman
+	// SPDX-License-Identifier: MIT
 	// Frame of descriptors[0]; descriptors[i] is linked in start_frame + i.
 	uint16						start_frame;
+	// SPDX-SnippetEnd
 	bool						incoming;
 	bool						is_active;
 	isochronous_transfer_data *	link;
@@ -124,7 +128,11 @@ private:
 		// Controller resets
 		void						GlobalReset();
 		status_t					ControllerReset();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 rainygirl
+		// SPDX-License-Identifier: MIT
 		void						RecoverFromHalt();
+		// SPDX-SnippetEnd
 
 		// Interrupt functions
 static	int32						InterruptHandler(void *data);
@@ -140,8 +148,12 @@ static	int32						InterruptHandler(void *data);
 		status_t					AddPendingIsochronousTransfer(
 										Transfer *transfer,
 										uhci_td **isoRequest,
+										// SPDX-SnippetBegin
+										// SPDX-SnippetCopyrightText: 2026 David Beckman
+										// SPDX-License-Identifier: MIT
 										bool directionIn,
 										uint16 startFrame);
+										// SPDX-SnippetEnd
 
 static	int32						FinishThread(void *data);
 		void						FinishTransfers();
@@ -163,8 +175,12 @@ static int32						FinishIsochronousThread(void *data);
 										uhci_td *descriptor,
 										uint16 frame);
 		uhci_td *					UnlinkIsochronousDescriptor(uint16 frame);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 David Beckman
+		// SPDX-License-Identifier: MIT
 		void						DetachIsochronousDescriptors(
 										isochronous_transfer_data *transfer);
+		// SPDX-SnippetEnd
 
 		// Transfer queue functions
 		uhci_qh *					CreateTransferQueue(uhci_td *descriptor);
@@ -218,16 +234,24 @@ inline	uint32						ReadReg32(uint32 reg);
 		pci_device*					fDevice;
 		Stack *						fStack;
 		uint32						fEnabledInterrupts;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 rainygirl
+		// SPDX-License-Identifier: MIT
 		bool						fControllerHalted;
 		bool						fControllerGaveUpOnHalts;
 		bigtime_t					fLastHaltTime;
 		int32						fHaltRecoveryCount;
 		int32						fLateRecoveryCount;
+		// SPDX-SnippetEnd
 
 		// Frame list memory
 		area_id						fFrameArea;
 		uint32 *					fFrameList;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 rainygirl
+		// SPDX-License-Identifier: MIT
 		phys_addr_t					fFrameListPhysical;
+		// SPDX-SnippetEnd
 
 		// fFrameBandwidth[n] holds the available bandwidth
 		// of the nth frame in microseconds
@@ -272,6 +296,9 @@ inline	uint32						ReadReg32(uint32 reg);
 		bool						fUseMSI;
 		spinlock					fInterruptLock;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 David Beckman
+		// SPDX-License-Identifier: MIT
 		// Fatal-error handling: set when the
 		// controller signals a process error / halt. Outstanding transfers are
 		// then completed with an error so the USB stack's WaitForIdle() does
@@ -321,6 +348,7 @@ inline	uint32						ReadReg32(uint32 reg);
 		// the halt stopped reproducing, so the question it was built to answer
 		// is still open.
 		int32						fLinkedIsoTDs;
+		// SPDX-SnippetEnd
 };
 
 
