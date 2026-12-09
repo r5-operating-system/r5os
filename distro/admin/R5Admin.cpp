@@ -779,7 +779,7 @@ verify_password_once(const char* userName, const char* password)
 		char spBuf[4096];
 		if (getspnam_r(userName, &spEntry, spBuf, sizeof(spBuf), &sp) != 0
 			|| sp == NULL) {
-			return r5_is_live_medium() && password[0] == '\0';
+			return false;
 		}
 		if (sp->sp_pwdp != NULL)
 			required.SetTo(sp->sp_pwdp);
@@ -787,8 +787,13 @@ verify_password_once(const char* userName, const char* password)
 		required.SetTo(pwd->pw_passwd);
 	}
 
+	// Owner's decision of 9 Dec 2026: an account without a stored password
+	// is refused here, also on the live medium, so sudo, the administrator
+	// prompt and the password unlock never let anybody in without one.
+	// Sign in on Try R5 keeps its passwordless account; Login decides that
+	// itself (LoginApp::ValidateLogin()).
 	if (required.Length() == 0)
-		return r5_is_live_medium() && password[0] == '\0';
+		return false;
 
 	return password_matches_hash(password, required);
 }

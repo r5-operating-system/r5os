@@ -1538,6 +1538,18 @@ LoginApp::ValidateLogin(const char* login, const char* password)
 	if (account_password_matches(pwd, password))
 		return B_OK;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Try R5: the medium's account has no password, and Sign in and the
+	// lock let it in with none, as before. r5_admin_verify_password()
+	// refuses an empty stored password since 9 Dec 2026, so that sudo and
+	// the administrator prompt never do; this is Sign in's own exception.
+	if (r5_is_live_medium() && account_has_no_password(pwd)
+		&& (password == NULL || password[0] == '\0'))
+		return B_OK;
+// SPDX-SnippetEnd
+
 	return B_PERMISSION_DENIED;
 }
 
