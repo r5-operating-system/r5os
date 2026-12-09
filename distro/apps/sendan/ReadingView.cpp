@@ -37,6 +37,7 @@
 #include <File.h>
 #include <FindDirectory.h>
 #include <GroupLayout.h>
+#include <GroupView.h>
 #include <LayoutBuilder.h>
 #include <MailAttachment.h>
 #include <MailContainer.h>
@@ -177,18 +178,35 @@ ReadingView::ReadingView()
 	fAttachmentRow->SetInsets(roundf(14 * u), 0, roundf(14 * u),
 		roundf(12 * u));
 
+	// Each part is a view of its own, so a hidden part takes no room; an
+	// empty group layout would still take its share of the height. Only
+	// the sheet, or the empty state in its place, grows.
+	fNoteBox = new BGroupView(B_VERTICAL, 0);
+	fNoteBox->GroupLayout()->SetInsets(roundf(14 * u), roundf(8 * u),
+		roundf(14 * u), 0);
+	fNoteBox->AddChild(fNote);
+	fSheetBox = new BGroupView(B_VERTICAL, 0);
+	fSheetBox->GroupLayout()->SetInsets(roundf(14 * u), roundf(10 * u),
+		roundf(14 * u), roundf(14 * u));
+	fSheetBox->AddChild(fSheet);
+	// No message: one panel surface with a gray line in the middle.
+	fEmpty = new BStringView("empty", "");
+	fEmpty->SetHighColor(mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
+		ui_color(B_PANEL_TEXT_COLOR), 150));
+	fEmpty->SetAlignment(B_ALIGN_CENTER);
+	fEmpty->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	fEmptyBox = new BGroupView(B_VERTICAL, 0);
+	BLayoutBuilder::Group<>(fEmptyBox)
+		.AddGlue()
+		.Add(fEmpty)
+		.AddGlue();
+
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
-		.Add(fHeader)
-		.AddGroup(B_VERTICAL, 0)
-			.SetInsets(roundf(14 * u), roundf(8 * u), roundf(14 * u), 0)
-			.Add(fNote)
-		.End()
-		.AddGroup(B_VERTICAL, 0)
-			.SetInsets(roundf(14 * u), roundf(10 * u), roundf(14 * u),
-				roundf(14 * u))
-			.Add(fSheet)
-		.End()
-		.Add(fAttachments);
+		.Add(fHeader, 0)
+		.Add(fNoteBox, 0)
+		.Add(fSheetBox, 1)
+		.Add(fEmptyBox, 1)
+		.Add(fAttachments, 0);
 
 	ShowEmpty(B_TRANSLATE("No message selected"));
 }
@@ -212,16 +230,24 @@ ReadingView::ShowEmpty(const char* text)
 	fHasMessage = false;
 	fRef = entry_ref();
 	_SetHeader("", "", "", 0);
-	fHeader->Hide();
-	if (!fNote->IsHidden(fNote))
-		fNote->Hide();
+	_SetVisible(fHeader, false);
+	_SetVisible(fNoteBox, false);
+	_SetVisible(fSheetBox, false);
 	_ClearAttachments();
-	fText->SetAlignment(B_ALIGN_CENTER);
-	fText->SetText(text);
-	BFont font(be_plain_font);
-	rgb_color quiet = mix_color(ui_color(B_DOCUMENT_BACKGROUND_COLOR),
-		ui_color(B_DOCUMENT_TEXT_COLOR), 150);
-	fText->SetFontAndColor(0, fText->TextLength(), &font, B_FONT_ALL, &quiet);
+	fText->SetText("");
+	fEmpty->SetText(text);
+	_SetVisible(fEmptyBox, true);
+}
+
+
+void
+ReadingView::_SetVisible(BView* view, bool visible)
+{
+	// Show() and Hide() nest; only change what is not as wanted.
+	if (visible && view->IsHidden(view))
+		view->Show();
+	else if (!visible && !view->IsHidden(view))
+		view->Hide();
 }
 
 
@@ -251,8 +277,7 @@ ReadingView::_Load()
 		node.ReadAttr(B_MAIL_ATTR_WHEN, B_TIME_TYPE, 0, &when, sizeof(when));
 		_SetHeader(subject, from, to, when);
 		_ClearAttachments();
-		if (!fNote->IsHidden(fNote))
-			fNote->Hide();
+		_SetVisible(fNoteBox, false);
 		_SetText(B_TRANSLATE("Downloading the message" B_UTF8_ELLIPSIS),
 			false);
 		BMessenger messenger(this);
@@ -327,8 +352,9 @@ void
 ReadingView::_SetHeader(const char* subject, const char* from,
 	const char* to, time_t when)
 {
-	if (fHeader->IsHidden(fHeader))
-		fHeader->Show();
+	_SetVisible(fHeader, true);
+	_SetVisible(fEmptyBox, false);
+	_SetVisible(fSheetBox, true);
 	fSubject->SetText(subject != NULL && subject[0] != '\0' ? subject
 		: B_TRANSLATE("(No subject)"));
 	// "Name <address>": the name bold, the address after it.
@@ -357,11 +383,7 @@ ReadingView::_SetHeader(const char* subject, const char* from,
 void
 ReadingView::_SetText(const char* text, bool html)
 {
-	if (html && fNote->IsHidden(fNote))
-		fNote->Show();
-	else if (!html && !fNote->IsHidden(fNote))
-		fNote->Hide();
-	fText->SetAlignment(B_ALIGN_LEFT);
+	_SetVisible(fNoteBox, html);
 	fText->SetText(text);
 	// Plain text in the fixed font at the plain size, as the mockup's
 	// sheet; the text of an HTML message in the plain font.

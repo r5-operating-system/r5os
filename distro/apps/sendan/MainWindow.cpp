@@ -346,7 +346,6 @@ MainWindow::MainWindow(const BMessage& settings)
 	fSources->SetSelectionMessage(new BMessage(kMsgSourceSelected));
 	fSources->SetExplicitPreferredSize(BSize(roundf(210 * u), B_SIZE_UNSET));
 	fSources->SetExplicitMinSize(BSize(roundf(140 * u), B_SIZE_UNSET));
-	fSources->SetViewColor(B_TRANSPARENT_COLOR);
 
 	fTitles = new BSummaryTitleView("titles", new BMessage(kMsgSort));
 	fTitles->AddTitle(B_TRANSLATE("From"), roundf(156 * u));

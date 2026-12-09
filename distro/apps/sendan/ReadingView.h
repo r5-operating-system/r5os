@@ -71,6 +71,7 @@ private:
 									time_t when);
 			void				_SetText(const char* text, bool html);
 			void				_ColorQuotes();
+			void				_SetVisible(BView* view, bool visible);
 			void				_ClearAttachments();
 			void				_AddAttachment(const char* name,
 									BMallocIO* data, const char* type);
@@ -85,6 +86,10 @@ private:
 			BStringView*		fDate;
 			BView*				fHeader;
 			BAppearanceKit::BNote* fNote;
+			BView*				fNoteBox;
+			BView*				fSheetBox;
+			BStringView*		fEmpty;
+			BView*				fEmptyBox;
 			BTextView*			fText;
 			BScrollView*		fSheet;
 			BGroupLayout*		fAttachmentRow;

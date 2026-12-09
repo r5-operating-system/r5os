@@ -116,10 +116,10 @@ private:
 // The selection message goes to the target as in BListView. Sizes follow
 // the plain font; colours come from ui_color(), so it follows dark mode and
 // the theme. Under a look that asks for the R5 style the selected row is a
-// round pill (R5 Modern). With a view colour of B_TRANSPARENT_COLOR and
-// set_view_glass() the column is glass while the frosted window effect is
-// on (<WindowEffects.h>), and the panel colour without it. Wrap it in a
-// BScrollView for a scroll bar.
+// round pill (R5 Modern). After set_view_glass() the column is glass while
+// the frosted window effect is on (<WindowEffects.h>), and its view colour
+// without it; keep a real view colour (the panel), not
+// B_TRANSPARENT_COLOR. Wrap it in a BScrollView for a scroll bar.
 class BSourceListView : public BOutlineListView {
 public:
 								BSourceListView(const char* name);
