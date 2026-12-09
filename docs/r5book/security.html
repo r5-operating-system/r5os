@@ -188,8 +188,8 @@
 			is closed to other accounts.</p>
 			<p>The fact that matters most for the layers above is the sender of a port message. When a program
 			writes a message to a port, the kernel records the writer's uid, group and team, and the reader of
-			the port gets them with <code class="inline">get_port_message_info_etc()</code>. The sender cannot
-			choose or change them. Every check in layers 3 to 6 is built on this.</p>
+			the port gets them together with the message, in one step. The sender cannot choose or change them,
+			and no other program can read the port: only the program that owns or made it, or uid 0. Every check in layers 3 to 6 is built on this.</p>
 			<p>Each account has its own key store. <code class="inline">keystore_server</code> reads each request
 			through its own port, together with the sender the kernel named and a secret of its own, so a program
 			only ever gets the keys of its own account. On an installed R5 the key store is encrypted on disk and
@@ -278,7 +278,7 @@
 					<text class="m" x="450" y="261" text-anchor="middle">team 512</text>
 
 					<path class="line" d="M450 296H758" marker-end="url(#ah)"/>
-					<text class="m" x="605" y="289" text-anchor="middle">5  get_port_message_info_etc()</text>
+					<text class="m" x="605" y="289" text-anchor="middle">5  read with its sender</text>
 					<rect class="card" x="645" y="308" width="240" height="44" rx="8"/>
 					<text class="m" x="765" y="326" text-anchor="middle">6  handler(request, sender)</text>
 					<text class="s" x="765" y="343" text-anchor="middle">uid 0? a Yes from the prompt?</text>
