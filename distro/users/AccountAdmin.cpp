@@ -2268,9 +2268,14 @@ static const char* kPackageRepos = "/boot/system/settings/package-repositories";
 // SPDX-License-Identifier: MIT
 // The administrator prompt (2 Dec 2026): a Yes lasts until the program
 // quits. A grant ends when its team is gone, at the lock screen, when the
-// person switches or logs out (clear_admin_grants()), or on relock. The
-// "until" in the grant file is far away; readers still check it.
-static const time_t kGrantLifetime = 10 * 365 * 24 * 3600;
+// person switches or logs out (clear_admin_grants()), or on relock.
+// Accounts and privilege audit P11 (9 Dec 2026, R5 Operating System
+// Contributors): the "until" in the grant file was ten years away, so a
+// grant outlived a Login that stopped. It is now 15 minutes, and Login's
+// elevation tick renews it while the program runs (renew_grants());
+// readers check it.
+static const time_t kGrantLifetime = 15 * 60;
+static const time_t kGrantRenewBelow = 10 * 60;
 
 
 static bool
@@ -2327,6 +2332,27 @@ remember_grant(team_id team)
 		}
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//! Audit P11: push "until" forward for the grants of programs still running.
+static bool
+renew_grants()
+{
+	time_t now = time(NULL);
+	bool changed = false;
+	for (int32 i = 0; i < kMaxAdminGrants; i++) {
+		if (sGrants[i].team > 0
+			&& sGrants[i].until - now < kGrantRenewBelow) {
+			sGrants[i].until = now + kGrantLifetime;
+			changed = true;
+		}
+	}
+	return changed;
+}
+// SPDX-SnippetEnd
 
 
 static void
@@ -2416,18 +2442,27 @@ chmod_settings_tree(const char* dir, mode_t dirMode, mode_t fileMode,
 static void
 write_grant_file()
 {
-	FILE* file = fopen(kGrantPath, "w");
-	if (file == NULL)
-		return;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Accounts and privilege audit P17: written beside the file and renamed
+	// over it, so a reader never sees half a file, and never through a
+	// link.
 	forget_expired_grants();
+	BString text;
 	for (int32 i = 0; i < kMaxAdminGrants; i++) {
 		if (sGrants[i].team <= 0)
 			continue;
-		fprintf(file, "team %ld until %lld\n", (long)sGrants[i].team,
-			(long long)sGrants[i].until);
+		text << "team " << (int32)sGrants[i].team << " until "
+			<< (int64)sGrants[i].until << "\n";
 	}
-	fclose(file);
-	chmod(kGrantPath, 0644);
+	status_t status = r5_admin_replace_file(kGrantPath, text.String(),
+		text.Length(), 0644, 0, 0);
+	if (status != B_OK) {
+		syslog(LOG_ERR, "Login: cannot write the administrator grants: %s",
+			strerror(status));
+	}
+	// SPDX-SnippetEnd
 }
 
 
@@ -3447,5 +3482,7 @@ admin_forget_ended_grants()
 {
 	if (forget_expired_grants())
 		refresh_machine_settings_access();
+	else if (renew_grants())
+		write_grant_file();
 }
 // SPDX-SnippetEnd
