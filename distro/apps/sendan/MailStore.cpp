@@ -43,6 +43,8 @@
 #include <new>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -68,6 +70,19 @@ is_mail_type(const char* type)
 }
 
 
+/*!	A query searches the whole volume, so it also finds the mail of other
+	people on this computer. Sendan shows and counts only the person's own:
+	the file must open, and belong to the person Sendan runs as.
+*/
+static bool
+is_own_mail(const BNode& node)
+{
+	struct stat stat;
+	return node.InitCheck() == B_OK && node.GetStat(&stat) == B_OK
+		&& stat.st_uid == geteuid();
+}
+
+
 // #pragma mark - MailRecord
 
 
@@ -89,6 +104,8 @@ MailRecord::Load(const entry_ref& entryRef)
 	status_t result = file.InitCheck();
 	if (result != B_OK)
 		return result;
+	if (!is_own_mail(file))
+		return B_NOT_ALLOWED;
 	ref = entryRef;
 	file.GetNodeRef(&node);
 	char type[B_MIME_TYPE_LENGTH] = "";
@@ -382,7 +399,8 @@ UnreadCounter::Start()
 	entry_ref ref;
 	while (fQuery->GetNextRef(&ref) == B_OK) {
 		node_ref message;
-		if (BNode(&ref).GetNodeRef(&message) != B_OK)
+		BNode node(&ref);
+		if (!is_own_mail(node) || node.GetNodeRef(&message) != B_OK)
 			continue;
 		node_ref folder;
 		folder.device = ref.device;
@@ -409,6 +427,12 @@ UnreadCounter::Update(const BMessage* message)
 		node_ref folder;
 		folder.device = node.device;
 		folder.node = message->GetInt64("directory", -1);
+		// The same check as Start(): another person's new mail is not
+		// counted.
+		entry_ref ref(node.device, folder.node,
+			message->GetString("name", ""));
+		if (!is_own_mail(BNode(&ref)))
+			return false;
 		if (!fMessages.insert(node).second)
 			return false;
 		fFolderOf[node] = folder;
