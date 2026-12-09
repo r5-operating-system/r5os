@@ -24,6 +24,7 @@
 #include <syslog.h>
 #include <sys/stat.h>
 
+#include <DataIO.h>
 #include <MessageRunner.h>
 #include <StringList.h>
 // SPDX-SnippetEnd
@@ -71,7 +72,6 @@
 #define B_TRANSLATION_CONTEXT "AutoMounter"
 
 
-static const char* kMountServerSettings = "mount_server";
 static const char* kMountFlagsKeyExtension = " mount flags";
 
 static const char* kInitialMountEvent = "initial_volumes_mounted";
@@ -97,6 +97,11 @@ static const char* kR5SessionName = "r5-desktop-session";
 static const char* kR5SessionsName = "r5-desktop-sessions";
 static const int32 kR5MaxSignedIn = 64;
 static const uint32 kMsgR5UpdateOwners = 'r5ow';
+// The settings in uid 0's settings folder, read and written without
+// following a link (root services audit R19). The file holds the modes and
+// the volumes that were mounted, a few KB.
+static const char* kR5MountServerSettings = "config/settings/mount_server";
+static const size_t kR5MountServerSettingsLimit = 256 * 1024;
 
 
 // The person whose desktop is shown. False while nobody is signed in.
@@ -213,6 +218,64 @@ r5_mount_partition(BPartition* partition, uint32 mountFlags)
 	r5_owner_parameters(partition, parameters);
 	return partition->Mount(NULL, mountFlags,
 		parameters.IsEmpty() ? NULL : parameters.String());
+}
+
+
+// Whether "sender" may have the mount server do "request" (root services
+// audit R11). Mount all and the settings change what happens to every disk:
+// an administrator's Yes (r5_admin_sender_elevated()). So does mounting or
+// unmounting a disk, but for the person whose desktop is shown with a USB
+// stick or memory card (r5_is_personal_volume()), and a volume of theirs:
+// one whose root folder they own (a stick mounted for them, a network share
+// of theirs).
+static status_t
+r5_check_volume_request(const BMessage* request,
+	const r5_admin_sender& sender)
+{
+	if (r5_admin_sender_elevated(sender))
+		return B_OK;
+	if (request->what != kMountVolume && request->what != kUnmountVolume)
+		return B_NOT_ALLOWED;
+
+	uid_t uid;
+	gid_t gid;
+	if (!r5_shown_person(&uid, &gid) || uid != sender.uid)
+		return B_NOT_ALLOWED;
+
+	int32 id;
+	if (request->FindInt32("id", &id) == B_OK) {
+		BDiskDeviceRoster roster;
+		BDiskDevice device;
+		BPartition* partition;
+		if (roster.GetPartitionWithID(id, &device, &partition) != B_OK)
+			return B_ENTRY_NOT_FOUND;
+		if (!r5_is_personal_volume(partition))
+			return B_NOT_ALLOWED;
+		if (request->what == kMountVolume || !partition->IsMounted())
+			return B_OK;
+
+		BPath mountPoint;
+		struct stat st;
+		if (partition->GetMountPoint(&mountPoint) != B_OK
+			|| stat(mountPoint.Path(), &st) != 0) {
+			return B_ENTRY_NOT_FOUND;
+		}
+		return st.st_uid == sender.uid ? B_OK : B_NOT_ALLOWED;
+	}
+
+	if (request->what != kUnmountVolume)
+		return B_BAD_VALUE;
+	int32 device;
+	if (request->FindInt32("device_id", &device) != B_OK)
+		return B_BAD_VALUE;
+	BVolume volume(device);
+	BDirectory root;
+	struct stat st;
+	if (volume.InitCheck() != B_OK || volume.GetRootDirectory(&root) != B_OK
+		|| root.GetStat(&st) != B_OK) {
+		return B_ENTRY_NOT_FOUND;
+	}
+	return st.st_uid == sender.uid ? B_OK : B_NOT_ALLOWED;
 }
 
 
@@ -711,14 +774,13 @@ AutoMounter::ReadyToRun()
 	_WatchSessions();
 	_UpdateVolumeOwners();
 
-	// Archives as read-only folders (archivefs): requests come on the admin
-	// port, where the kernel names who asks.
+	// Archives as read-only folders (archivefs), and since 9 Dec 2026 every
+	// mount, unmount and network share request (root services audit R11):
+	// they come on the admin port, where the kernel names who asks.
 	fArchiveMounts = new(std::nothrow) ArchiveMounts;
-	if (fArchiveMounts != NULL) {
-		if (r5_admin_port_start("mount_server admin", &_AdminRequest, this,
-				&fAdminPort) != B_OK) {
-			fAdminPort = -1;
-		}
+	if (r5_admin_port_start("mount_server admin", &_AdminRequest, this,
+			&fAdminPort) != B_OK) {
+		fAdminPort = -1;
 	}
 	// SPDX-SnippetEnd
 
@@ -742,8 +804,25 @@ AutoMounter::MessageReceived(BMessage* message)
 		return;
 	// SPDX-SnippetEnd
 
-	if (fNetworkShares != NULL && fNetworkShares->HandleMessage(message))
-		return;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The shares are only asked for on the admin port (_AdminRequest()).
+	// What is done for a person who asked there was checked there, and then
+	// posted here, marked as this server's own (root services audit R11).
+	switch (message->what) {
+		case kMountVolume:
+		case kUnmountVolume:
+		case kSetAutomounterParams:
+		case kMountAllNow:
+			if (!r5_admin_is_local(message)) {
+				syslog(LOG_NOTICE, "mount_server: a mount request that did "
+					"not come on the admin port is ignored");
+				return;
+			}
+			break;
+	}
+	// SPDX-SnippetEnd
 
 	switch (message->what) {
 		case B_NETWORK_MONITOR:
@@ -1071,6 +1150,57 @@ AutoMounter::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 	BMessage* reply, void* cookie)
 {
 	AutoMounter* self = (AutoMounter*)cookie;
+	switch (request->what) {
+		case kMountVolume:
+		case kUnmountVolume:
+		case kMountAllNow:
+		case kSetAutomounterParams:
+		{
+			// Checked here, done by the looper, which may have to ask on
+			// the screen first: the answer only says that it was taken.
+			status_t status = r5_check_volume_request(request, sender);
+			if (status == B_OK) {
+				BMessage message(*request);
+				status = r5_admin_mark_local(&message);
+				if (status == B_OK)
+					status = self->PostMessage(&message);
+			}
+			if (status != B_OK) {
+				syslog(LOG_NOTICE, "mount_server: request '%.4s' of uid %"
+					B_PRIu32 ": %s", (const char*)&request->what,
+					(uint32)sender.uid, strerror(status));
+			}
+			reply->AddInt32("error", status);
+			return;
+		}
+
+		case kGetAutomounterParams:
+		{
+			// The looper may be waiting for an answer on the screen; this
+			// thread is not to wait with it.
+			if (self->LockWithTimeout(500000) != B_OK) {
+				reply->AddInt32("error", B_BUSY);
+				return;
+			}
+			self->_GetSettings(reply);
+			self->Unlock();
+			reply->AddInt32("error", B_OK);
+			return;
+		}
+
+		case kGetNetworkShares:
+		case kSetNetworkShare:
+		case kRemoveNetworkShare:
+		case kMountNetworkShare:
+		case kUnmountNetworkShare:
+			if (self->fNetworkShares == NULL) {
+				reply->AddInt32("error", B_NO_INIT);
+				return;
+			}
+			self->fNetworkShares->HandleRequest(request, sender, reply);
+			return;
+	}
+
 	if (self->fArchiveMounts == NULL) {
 		reply->AddInt32("error", B_NO_INIT);
 		return;
@@ -1098,6 +1228,16 @@ AutoMounter::_SuggestForceUnmount(const char* name, status_t error)
 		B_TRANSLATE("Cancel"), B_TRANSLATE("Force unmount"), NULL,
 		B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 	alert->SetShortcut(0, B_ESCAPE);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Only the person at the screen answers (root services audit R11).
+	if (r5_admin_guard_alert(alert) != B_OK) {
+		alert->Lock();
+		alert->Quit();
+		return false;
+	}
+	// SPDX-SnippetEnd
 	int32 choice = alert->Go();
 
 	return choice == 1;
@@ -1289,52 +1429,26 @@ AutoMounter::_ToMode(bool all, bool bfs, bool restore)
 void
 AutoMounter::_ReadSettings()
 {
-	BPath directoryPath;
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, &directoryPath, true)
-		!= B_OK) {
-		return;
-	}
-
-	BPath path(directoryPath);
-	path.Append(kMountServerSettings);
-	fPrefsFile.SetTo(path.Path(), O_RDWR);
-
-	if (fPrefsFile.InitCheck() != B_OK) {
-		// no prefs file yet, create a new one
-
-		BDirectory dir(directoryPath.Path());
-		dir.CreateFile(kMountServerSettings, &fPrefsFile);
-		return;
-	}
-
-	ssize_t settingsSize = (ssize_t)fPrefsFile.Seek(0, SEEK_END);
-	if (settingsSize == 0)
-		return;
-
-	ASSERT(settingsSize != 0);
-	char *buffer = new(std::nothrow) char[settingsSize];
-	if (buffer == NULL) {
-		PRINT(("error writing automounter settings, out of memory\n"));
-		return;
-	}
-
-	fPrefsFile.Seek(0, 0);
-	if (fPrefsFile.Read(buffer, (size_t)settingsSize) != settingsSize) {
-		PRINT(("error reading automounter settings\n"));
-		delete [] buffer;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// uid 0's settings folder, without following a link and only so much
+	// (root services audit R19). No file yet is the defaults.
+	BMallocIO file;
+	if (r5_admin_read_home_file(NULL, kR5MountServerSettings, file,
+			kR5MountServerSettingsLimit) != B_OK
+		|| file.BufferLength() == 0) {
 		return;
 	}
 
 	BMessage message('stng');
-	status_t result = message.Unflatten(buffer);
+	status_t result = message.Unflatten(&file);
 	if (result != B_OK) {
-		PRINT(("error %s unflattening automounter settings, size %" B_PRIdSSIZE "\n",
-			strerror(result), settingsSize));
-		delete [] buffer;
+		PRINT(("error %s unflattening automounter settings\n",
+			strerror(result)));
 		return;
 	}
-
-	delete [] buffer;
+	// SPDX-SnippetEnd
 
 	// update flags and modes from the message
 	_UpdateSettingsFromMessage(&message);
@@ -1346,30 +1460,23 @@ AutoMounter::_ReadSettings()
 void
 AutoMounter::_WriteSettings()
 {
-	if (fPrefsFile.InitCheck() != B_OK)
-		return;
-
 	BMessage message('stng');
 	_GetSettings(&message);
 
-	ssize_t settingsSize = message.FlattenedSize();
-
-	char* buffer = new(std::nothrow) char[settingsSize];
-	if (buffer == NULL) {
-		PRINT(("error writing automounter settings, out of memory\n"));
-		return;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A new file renamed over the old one, without following a link (root
+	// services audit R19).
+	BMallocIO data;
+	status_t result = message.Flatten(&data);
+	if (result == B_OK) {
+		result = r5_admin_replace_home_file(NULL, kR5MountServerSettings,
+			data.Buffer(), data.BufferLength(), 0644);
 	}
-
-	status_t result = message.Flatten(buffer, settingsSize);
-
-	fPrefsFile.Seek(0, SEEK_SET);
-	fPrefsFile.SetSize(0);
-
-	result = fPrefsFile.Write(buffer, (size_t)settingsSize);
-	if (result != settingsSize)
+	if (result != B_OK)
 		PRINT(("error writing automounter settings, %s\n", strerror(result)));
-
-	delete [] buffer;
+	// SPDX-SnippetEnd
 }
 
 
@@ -1495,6 +1602,16 @@ AutoMounter::_SuggestMountFlags(const BPartition* partition, uint32* _flags)
 			B_TRANSLATE("Cancel"), B_TRANSLATE("Mount read-only"),
 			B_WIDTH_FROM_WIDEST, B_WARNING_ALERT);
 		alert->SetShortcut(1, B_ESCAPE);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Only the person at the screen answers (root services audit R11).
+		if (r5_admin_guard_alert(alert) != B_OK) {
+			alert->Lock();
+			alert->Quit();
+			return false;
+		}
+		// SPDX-SnippetEnd
 		int32 choice = alert->Go();
 		switch (choice) {
 			case 0:

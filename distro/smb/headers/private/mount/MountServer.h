@@ -50,6 +50,28 @@ const uint32 kUnmountVolume			= 'umnt';
 // it answers and, but for kGetNetworkShares, the "id" and "name" of the share
 // and an "error" (int32). The answer comes when all is done, which for
 // mounting is when the server has answered or was given up on.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//
+// Since 9 Dec 2026 (root services audit R11) the requests above, and
+// kMountVolume, kUnmountVolume, kMountAllNow and kSetAutomounterParams, are
+// only taken on the server's admin port (r5_admin_send()), where the kernel
+// names who asks; the normal messenger ignores them. kGetAutomounterParams
+// is still answered there too.
+// On the admin port, kGetNetworkShares is answered at once, with the shares
+// and an "error". The others are answered at once with an "error" (B_OK when
+// the request was taken), and the kNetworkShareReply above goes to the
+// messenger "reply to" (BMessenger), if the request has one.
+// Each person has their own shares: they see, change and mount only the
+// ones they added. A share of a person is mounted in a folder only they can
+// open. A share from before 9 Dec 2026 has no owner: only an administrator
+// (r5_admin_sender_allowed()) sees it, and it becomes theirs when they save
+// it; until then it is not mounted.
+// kSetAutomounterParams and kMountAllNow need r5_admin_sender_elevated().
+// kMountVolume and kUnmountVolume do too, but for a USB stick or memory card
+// of the person whose desktop is shown, and a volume of theirs.
+// SPDX-SnippetEnd
 const uint32 kGetNetworkShares		= 'gnsh';
 const uint32 kSetNetworkShare		= 'snsh';
 const uint32 kRemoveNetworkShare	= 'rnsh';

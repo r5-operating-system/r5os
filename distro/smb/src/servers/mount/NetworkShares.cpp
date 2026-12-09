@@ -8,6 +8,11 @@
 
 #include <ctype.h>
 #include <errno.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <pwd.h>
+// SPDX-SnippetEnd
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -17,6 +22,12 @@
 #include <Application.h>
 #include <AutoLocker.h>
 #include <Catalog.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <DataIO.h>
+#include <driver_settings.h>
+// SPDX-SnippetEnd
 #include <Directory.h>
 #include <DriverSettingsMessageAdapter.h>
 #include <Entry.h>
@@ -37,7 +48,18 @@
 #define B_TRANSLATION_CONTEXT "NetworkShares"
 
 
-static const char* kSettingsFile = "network_shares";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// In uid 0's settings folder, read and written without following a link.
+static const char* kSettingsPath = "config/settings/network_shares";
+static const size_t kSettingsLimit = 256 * 1024;
+// Each share of a person is mounted in a folder of theirs in here, which
+// only they can open (root services audit R11).
+static const char* kShareMountBase = "/boot/system/var/r5-shares";
+// A share from before shares had an owner.
+static const uid_t kNoOwner = (uid_t)-1;
+// SPDX-SnippetEnd
 
 // The network is not there when the system starts, and wireless takes its
 // time. This is how long a share is tried again for once there is reason to
@@ -61,6 +83,11 @@ const static settings_template kShareTemplate[] = {
 	{B_BOOL_TYPE, "mount_at_startup", NULL},
 	{B_BOOL_TYPE, "read_only", NULL},
 	{B_BOOL_TYPE, "encrypt", NULL},
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	{B_INT32_TYPE, "owner", NULL},
+	// SPDX-SnippetEnd
 	{0, NULL, NULL}
 };
 
@@ -81,6 +108,12 @@ struct NetworkShares::Share {
 	bool		mountAtStartup;
 	bool		readOnly;
 	bool		encrypt;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	uid_t		owner;
+		// the person who added it, kNoOwner for one from before
+	// SPDX-SnippetEnd
 
 	// what is not in the settings
 	bool		hasPassword;
@@ -98,6 +131,7 @@ struct NetworkShares::Share {
 		mountAtStartup(true),
 		readOnly(false),
 		encrypt(false),
+		owner(kNoOwner),
 		hasPassword(false),
 		mounted(false),
 		wanted(false),
@@ -113,6 +147,13 @@ struct NetworkShares::Job {
 	uint32		what;
 	int32		id;
 	BMessage*	request;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	uid_t		sender;
+	bool		elevated;
+	BMessenger	replyTo;
+	// SPDX-SnippetEnd
 };
 
 
@@ -192,6 +233,18 @@ NetworkShares::MountAtStartup()
 	bool any = false;
 	for (int32 i = 0; i < fShares.CountItems(); i++) {
 		Share* share = fShares.ItemAt(i);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// One without an owner would be open to everyone: it waits until
+		// an administrator saves it (root services audit R11).
+		if (share->mountAtStartup && share->owner == kNoOwner) {
+			syslog(LOG_NOTICE, "mount_server: share \"%s\" has no owner "
+				"and is not mounted; an administrator who saves it in "
+				"Network shares makes it theirs", share->name.String());
+			continue;
+		}
+		// SPDX-SnippetEnd
 		if (share->mountAtStartup) {
 			share->wanted = true;
 			share->nextTry = 0;
@@ -270,57 +323,70 @@ NetworkShares::VolumeUnmounted(dev_t device)
 }
 
 
-/*!	Returns whether \a message was one for the shares. If it was, it is
-	answered, now or later.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A request from the mount server's admin port, where the kernel named
+	\a sender (root services audit R11). The list is answered in \a reply;
+	the rest is done by the worker, which tells the request's "reply to" how
+	it went, and \a reply only says whether it was taken.
 */
-bool
-NetworkShares::HandleMessage(BMessage* message)
+void
+NetworkShares::HandleRequest(BMessage* request, const r5_admin_sender& sender,
+	BMessage* reply)
 {
-	switch (message->what) {
-		case kGetNetworkShares:
-		{
-			BMessage reply(kNetworkShareReply);
-			reply.AddInt32("request", message->what);
-			_GetShares(reply);
-			message->SendReply(&reply);
-			return true;
-		}
+	// An administrator (group admin, no Yes needed: this only shows and
+	// hands over shares from before shares had an owner).
+	const bool elevated = r5_admin_sender_allowed(sender);
 
-		case kSetNetworkShare:
-			// asks the key store, which may ask the user
-			_AddJob(message->what, -1, be_app->DetachCurrentMessage());
-			return true;
-
-		case kRemoveNetworkShare:
-		case kMountNetworkShare:
-		case kUnmountNetworkShare:
-		{
-			int32 id;
-			if (message->FindInt32("id", &id) != B_OK) {
-				_Reply(message, B_BAD_VALUE);
-				return true;
-			}
-
-			_AddJob(message->what, id, be_app->DetachCurrentMessage());
-			return true;
-		}
+	if (request->what == kGetNetworkShares) {
+		reply->what = kNetworkShareReply;
+		reply->AddInt32("request", request->what);
+		_GetShares(*reply, sender.uid, elevated);
+		reply->AddInt32("error", B_OK);
+		return;
 	}
 
-	return false;
+	int32 id = -1;
+	if (request->what != kSetNetworkShare
+		&& request->FindInt32("id", &id) != B_OK) {
+		reply->AddInt32("error", B_BAD_VALUE);
+		return;
+	}
+
+	BMessenger replyTo;
+	request->FindMessenger("reply to", &replyTo);
+
+	// asks the key store, or waits for a server
+	BMessage* copy = new(std::nothrow) BMessage(*request);
+	if (copy == NULL) {
+		reply->AddInt32("error", B_NO_MEMORY);
+		return;
+	}
+	reply->AddInt32("error", _AddJob(request->what, id, copy, sender.uid,
+		elevated, replyTo));
 }
+// SPDX-SnippetEnd
 
 
 //	#pragma mark - the list
 
 
 void
-NetworkShares::_GetShares(BMessage& reply)
+NetworkShares::_GetShares(BMessage& reply, uid_t sender, bool elevated)
 {
 	AutoLocker<BLocker> locker(fLock);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Only the person's own (root services audit R11).
 	BObjectList<Share, true> shares(fShares.CountItems());
-	for (int32 i = 0; i < fShares.CountItems(); i++)
-		shares.AddItem(new Share(*fShares.ItemAt(i)));
+	for (int32 i = 0; i < fShares.CountItems(); i++) {
+		if (_MayUse(*fShares.ItemAt(i), sender, elevated))
+			shares.AddItem(new Share(*fShares.ItemAt(i)));
+	}
+	// SPDX-SnippetEnd
 
 	// asking the volumes what they are can take a while
 	locker.Unlock();
@@ -351,7 +417,8 @@ NetworkShares::_GetShares(BMessage& reply)
 	of. Only the worker does this, and takes shares away.
 */
 status_t
-NetworkShares::_SetShare(const BMessage& message, int32& _id)
+NetworkShares::_SetShare(const BMessage& message, int32& _id, uid_t sender,
+	bool elevated)
 {
 	AutoLocker<BLocker> locker(fLock);
 
@@ -361,8 +428,13 @@ NetworkShares::_SetShare(const BMessage& message, int32& _id)
 	int32 id;
 	if (message.FindInt32("id", &id) == B_OK && id >= 0) {
 		const Share* share = _ShareFor(id);
-		if (share == NULL)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// another's share is not there for them (root services audit R11)
+		if (share == NULL || !_MayUse(*share, sender, elevated))
 			return B_ENTRY_NOT_FOUND;
+		// SPDX-SnippetEnd
 
 		previous = *share;
 		isNew = false;
@@ -392,6 +464,15 @@ NetworkShares::_SetShare(const BMessage& message, int32& _id)
 		changed.mountAtStartup);
 	changed.readOnly = message.GetBool("read only", changed.readOnly);
 	changed.encrypt = message.GetBool("encrypt", changed.encrypt);
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A new share is the person's who adds it; one from before shares had
+	// an owner becomes the administrator's who saves it. The password moves
+	// along with it below, it is kept by owner.
+	if (isNew || changed.owner == kNoOwner)
+		changed.owner = sender;
 	// SPDX-SnippetEnd
 
 	changed.server.Trim();
@@ -438,7 +519,8 @@ NetworkShares::_SetShare(const BMessage& message, int32& _id)
 		== B_OK;
 
 	if (!isNew && previous.mounted) {
-		if (newPassword || changed.name != previous.name
+		if (newPassword || changed.owner != previous.owner
+			|| changed.name != previous.name
 			|| changed.server != previous.server
 			|| changed.share != previous.share
 			|| changed.path != previous.path
@@ -468,6 +550,7 @@ NetworkShares::_SetShare(const BMessage& message, int32& _id)
 		changed.hasPassword = password[0] != '\0';
 	} else if (!isNew && (_KeyIdentifier(changed) != _KeyIdentifier(previous)
 			|| changed.user != previous.user)) {
+		// (the identifier has the owner in it, root services audit R11)
 		BString kept;
 		if (_GetPassword(previous, kept) == B_OK) {
 			_SetPassword(previous, NULL);
@@ -501,6 +584,11 @@ NetworkShares::_SetShare(const BMessage& message, int32& _id)
 	share->mountAtStartup = changed.mountAtStartup;
 	share->readOnly = changed.readOnly;
 	share->encrypt = changed.encrypt;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	share->owner = changed.owner;
+	// SPDX-SnippetEnd
 	share->hasPassword = changed.hasPassword;
 	share->error = B_OK;
 
@@ -564,18 +652,36 @@ NetworkShares::_ToMessage(const Share& share, BMessage& message) const
 status_t
 NetworkShares::_ReadSettings()
 {
-	BPath path;
-	status_t status = find_directory(B_USER_SETTINGS_DIRECTORY, &path);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// uid 0's settings folder, without following a link and only so much
+	// (root services audit R19).
+	BMallocIO file;
+	status_t status = r5_admin_read_home_file(NULL, kSettingsPath, file,
+		kSettingsLimit);
 	if (status != B_OK)
 		return status;
-	path.Append(kSettingsFile);
+	if (file.Write("", 1) != 1)
+		return B_NO_MEMORY;
+
+	void* handle = parse_driver_settings_string(
+		static_cast<const char*>(file.Buffer()));
+	const driver_settings* driverSettings = handle != NULL
+		? get_driver_settings(handle) : NULL;
+	if (driverSettings == NULL) {
+		unload_driver_settings(handle);
+		return B_BAD_DATA;
+	}
 
 	BMessage settings;
 	DriverSettingsMessageAdapter adapter;
-	status = adapter.ConvertFromDriverSettings(path.Path(), kSharesTemplate,
-		settings);
+	status = adapter.ConvertFromDriverSettings(*driverSettings,
+		kSharesTemplate, settings);
+	unload_driver_settings(handle);
 	if (status != B_OK)
 		return status;
+	// SPDX-SnippetEnd
 
 	BMessage message;
 	for (int32 i = 0; settings.FindMessage("share", i, &message) == B_OK;
@@ -601,6 +707,13 @@ NetworkShares::_ReadSettings()
 		share->readOnly = message.GetBool("read_only", share->readOnly);
 		share->encrypt = message.GetBool("encrypt", share->encrypt);
 		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		int32 owner;
+		if (message.FindInt32("owner", &owner) == B_OK && owner >= 0)
+			share->owner = (uid_t)owner;
+		// SPDX-SnippetEnd
 
 		// the file can be written by hand, and then there is none
 		if (share->id < 0 || _ShareFor(share->id) != NULL)
@@ -625,12 +738,6 @@ NetworkShares::_ReadSettings()
 status_t
 NetworkShares::_WriteSettings()
 {
-	BPath path;
-	status_t status = find_directory(B_USER_SETTINGS_DIRECTORY, &path, true);
-	if (status != B_OK)
-		return status;
-	path.Append(kSettingsFile);
-
 	BMessage settings;
 	for (int32 i = 0; i < fShares.CountItems(); i++) {
 		const Share* share = fShares.ItemAt(i);
@@ -649,27 +756,53 @@ NetworkShares::_WriteSettings()
 		message.AddBool("mount_at_startup", share->mountAtStartup);
 		message.AddBool("read_only", share->readOnly);
 		message.AddBool("encrypt", share->encrypt);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (share->owner != kNoOwner)
+			message.AddInt32("owner", (int32)share->owner);
+		// SPDX-SnippetEnd
 
 		settings.AddMessage("share", &message);
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A new file renamed over the old one, without following a link (root
+	// services audit R19). Only uid 0 reads it: it says who has which share.
+	BString text;
 	DriverSettingsMessageAdapter adapter;
-	return adapter.ConvertToDriverSettings(path.Path(), kSharesTemplate,
+	status_t status = adapter.ConvertToDriverSettings(kSharesTemplate, text,
 		settings);
+	if (status != B_OK)
+		return status;
+	return r5_admin_replace_home_file(NULL, kSettingsPath, text.String(),
+		text.Length(), 0600);
+	// SPDX-SnippetEnd
 }
 
 
 //	#pragma mark - the work
 
 
-void
-NetworkShares::_AddJob(uint32 what, int32 id, BMessage* request)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Takes "request". Who asked, as the kernel named them, goes with the job
+// (root services audit R11).
+status_t
+NetworkShares::_AddJob(uint32 what, int32 id, BMessage* request, uid_t sender,
+	bool elevated, const BMessenger& replyTo)
 {
 	Job* job = new(std::nothrow) Job;
 	if (job != NULL) {
 		job->what = what;
 		job->id = id;
 		job->request = request;
+		job->sender = sender;
+		job->elevated = elevated;
+		job->replyTo = replyTo;
 
 		AutoLocker<BLocker> locker(fLock);
 		if (!fJobs.AddItem(job)) {
@@ -679,33 +812,38 @@ NetworkShares::_AddJob(uint32 what, int32 id, BMessage* request)
 	}
 
 	if (job == NULL) {
-		_Reply(request, B_NO_MEMORY);
 		delete request;
-		return;
+		return B_NO_MEMORY;
 	}
 
 	release_sem(fWakeUp);
+	return B_OK;
 }
 
 
+// How a job of someone's went, to their "reply to".
 void
-NetworkShares::_Reply(BMessage* request, status_t error, int32 id)
+NetworkShares::_Reply(const Job& job, status_t error)
 {
-	if (request == NULL)
+	if (job.request == NULL || !job.replyTo.IsValid())
 		return;
 
 	BMessage reply(kNetworkShareReply);
-	reply.AddInt32("request", request->what);
+	reply.AddInt32("request", job.request->what);
 	reply.AddInt32("error", error);
-	if (id >= 0) {
-		reply.AddInt32("id", id);
+	if (job.id >= 0) {
+		reply.AddInt32("id", job.id);
 
+		// not the name of another's
 		AutoLocker<BLocker> locker(fLock);
-		if (const Share* share = _ShareFor(id))
+		const Share* share = _ShareFor(job.id);
+		if (share != NULL && _MayUse(*share, job.sender, job.elevated))
 			reply.AddString("name", share->name);
 	}
-	request->SendReply(&reply);
+	// not waited for, they may be gone
+	job.replyTo.SendMessage(&reply, (BHandler*)NULL, 1000000);
 }
+// SPDX-SnippetEnd
 
 
 /*static*/ status_t
@@ -750,9 +888,31 @@ NetworkShares::_Worker()
 				break;
 
 			status_t error = B_OK;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// another's share is not there for them (root services audit
+			// R11)
+			if (job->request != NULL && job->what != kSetNetworkShare) {
+				locker.Lock();
+				const Share* share = _ShareFor(job->id);
+				if (share == NULL
+					|| !_MayUse(*share, job->sender, job->elevated)) {
+					error = B_ENTRY_NOT_FOUND;
+				}
+				locker.Unlock();
+			}
+			if (error != B_OK) {
+				_Reply(*job, error);
+				delete job->request;
+				delete job;
+				continue;
+			}
+			// SPDX-SnippetEnd
 			switch (job->what) {
 				case kSetNetworkShare:
-					error = _SetShare(*job->request, job->id);
+					error = _SetShare(*job->request, job->id, job->sender,
+						job->elevated);
 					break;
 				case kJobCheckPasswords:
 					_CheckPasswords();
@@ -774,7 +934,7 @@ NetworkShares::_Worker()
 					break;
 			}
 
-			_Reply(job->request, error, job->id);
+			_Reply(*job, error);
 			delete job->request;
 			delete job;
 		}
@@ -864,6 +1024,14 @@ NetworkShares::_Mount(int32 id, bool byUser)
 	dev_t device;
 	BString mountPoint;
 	bool hasPassword = copy.hasPassword;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// It would be open to everyone (root services audit R11).
+	if (copy.owner == kNoOwner)
+		error = B_NOT_ALLOWED;
+	else
+	// SPDX-SnippetEnd
 	if (!_FindVolume(copy, device, mountPoint)) {
 		// No password is one thing, and not getting to know it another:
 		// the key store may not be there yet when the system starts, and
@@ -904,6 +1072,15 @@ NetworkShares::_Mount(int32 id, bool byUser)
 				parameters << " ro";
 			if (copy.encrypt)
 				parameters << " encrypt";
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Only the owner gets in, and the password is theirs (root
+			// services audit R11).
+			struct passwd* entry = getpwuid(copy.owner);
+			parameters << " owner=" << (uint32)copy.owner << ":"
+				<< (uint32)(entry != NULL ? entry->pw_gid : copy.owner);
+			// SPDX-SnippetEnd
 
 			dev_t volume = fs_mount_volume(mountPoint.String(), NULL,
 				"userlandfs", copy.readOnly ? B_MOUNT_READ_ONLY : 0,
@@ -983,8 +1160,15 @@ NetworkShares::_Unmount(int32 id)
 
 	if (error == B_OK) {
 		// the directory was made for it, in the root file system
-		if (dev_for_path(mountPoint.String()) == dev_for_path("/"))
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// or, since 9 Dec 2026, in kShareMountBase
+		if (dev_for_path(mountPoint.String()) == dev_for_path("/")
+			|| mountPoint == _MountPointFor(copy)) {
 			rmdir(mountPoint.String());
+		}
+		// SPDX-SnippetEnd
 	}
 
 	return error;
@@ -1026,6 +1210,14 @@ NetworkShares::_FindVolume(const Share& share, dev_t& _device,
 			|| path.SetTo(&root, ".") != B_OK) {
 			continue;
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Two people may have a share of the same name: a person's is the
+		// one in their folder (root services audit R11).
+		if (share.owner != kNoOwner && _MountPointFor(share) != path.Path())
+			continue;
+		// SPDX-SnippetEnd
 
 		_device = volume.Device();
 		_mountPoint = path.Path();
@@ -1043,6 +1235,52 @@ NetworkShares::_FindVolume(const Share& share, dev_t& _device,
 /*static*/ status_t
 NetworkShares::_CreateMountPoint(const Share& share, BString& _path)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A person's share: "<owner>-<id>" in kShareMountBase, a folder of uid
+	// 0 that others can look into but not change, so nobody can put a link
+	// in its place. The mount point is the owner's, mode 0700, and smbfs
+	// lets only the owner in (root services audit R11). The volume shows up
+	// in Tracker by its name either way.
+	if (share.owner != kNoOwner) {
+		struct stat st;
+		if (lstat(kShareMountBase, &st) != 0) {
+			if (mkdir(kShareMountBase, 0755) != 0 && errno != B_FILE_EXISTS)
+				return errno;
+			if (lstat(kShareMountBase, &st) != 0)
+				return errno;
+		}
+		if (!S_ISDIR(st.st_mode) || st.st_uid != 0)
+			return B_NOT_ALLOWED;
+		if ((st.st_mode & 0777) != 0755)
+			chmod(kShareMountBase, 0755);
+
+		const BString path = _MountPointFor(share);
+		if (mkdir(path.String(), 0700) != 0) {
+			if (errno != B_FILE_EXISTS)
+				return errno;
+			// one that was left over will do, if it is an empty folder
+			if (lstat(path.String(), &st) != 0 || !S_ISDIR(st.st_mode)
+				|| dev_for_path(path.String()) != dev_for_path(
+					kShareMountBase)
+				|| BDirectory(path.String()).CountEntries() != 0) {
+				return B_FILE_EXISTS;
+			}
+		}
+		struct passwd* entry = getpwuid(share.owner);
+		if (chown(path.String(), share.owner,
+				entry != NULL ? entry->pw_gid : share.owner) != 0
+			|| chmod(path.String(), 0700) != 0) {
+			status_t error = errno;
+			rmdir(path.String());
+			return error;
+		}
+		_path = path;
+		return B_OK;
+	}
+	// SPDX-SnippetEnd
+
 	const dev_t rootDevice = dev_for_path("/");
 
 	for (int32 i = 1; i < 100; i++) {
@@ -1079,8 +1317,41 @@ NetworkShares::_KeyIdentifier(const Share& share)
 	BString identifier;
 	identifier.SetToFormat("smb://%s/%s", share.server.String(),
 		share.share.String());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Each person's password is their own, also for the same share. smbfs
+	// makes the same identifier from its "owner" (root services audit R11).
+	if (share.owner != kNoOwner)
+		identifier << "#uid=" << (uint32)share.owner;
+	// SPDX-SnippetEnd
 	return identifier;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether \a sender may see and use \a share: their own, and for an
+	administrator one from before shares had an owner. uid 0 may use all.
+*/
+/*static*/ bool
+NetworkShares::_MayUse(const Share& share, uid_t sender, bool elevated)
+{
+	return sender == 0 || share.owner == sender
+		|| (share.owner == kNoOwner && elevated);
+}
+
+
+/*static*/ BString
+NetworkShares::_MountPointFor(const Share& share)
+{
+	BString path;
+	path.SetToFormat("%s/%" B_PRIu32 "-%" B_PRId32, kShareMountBase,
+		(uint32)share.owner, share.id);
+	return path;
+}
+// SPDX-SnippetEnd
 
 
 /*static*/ status_t
