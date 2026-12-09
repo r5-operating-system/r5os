@@ -20,6 +20,11 @@
 #include <Locker.h>
 #include <Message.h>
 #include <OS.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <image.h>
+// SPDX-SnippetEnd
 #include <Path.h>
 #include <R5Admin.h>
 #include <R5Security.h>

@@ -393,9 +393,11 @@ runner_target_allowed(const BMessenger& target, uid_t senderUid)
 {
 	if (senderUid == 0)
 		return true;
+	// BMessenger::Private takes a non-const reference; work on a copy.
+	BMessenger copy(target);
 	port_info portInfo;
 	team_info teamInfo;
-	return get_port_info(BMessenger::Private(target).Port(), &portInfo)
+	return get_port_info(BMessenger::Private(copy).Port(), &portInfo)
 			== B_OK
 		&& get_team_info(portInfo.team, &teamInfo) == B_OK
 		&& teamInfo.uid == senderUid;
