@@ -7,6 +7,12 @@
 #include "IMAPConnectionWorker.h"
 
 #include <Autolock.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Entry.h>
+#include <string.h>
+// SPDX-SnippetEnd
 #include <Messenger.h>
 
 #include <AutoDeleter.h>
@@ -49,6 +55,11 @@ public:
 
 	status_t AddFolders(BObjectList<IMAPFolder>& folders)
 	{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		BAutolock locker(fWorker.fMailboxesLocker);
+// SPDX-SnippetEnd
 		IMAPConnectionWorker::MailboxMap::iterator iterator
 			= fWorker.fMailboxes.begin();
 		for (; iterator != fWorker.fMailboxes.end(); iterator++) {
@@ -73,6 +84,15 @@ public:
 	{
 		return fWorker._MailboxFor(folder);
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+	status_t TrashMailbox(BString& mailboxName)
+	{
+		return fWorker._TrashMailbox(mailboxName);
+	}
+// SPDX-SnippetEnd
 
 	int32 BodyFetchLimit() const
 	{
@@ -368,6 +388,13 @@ public:
 			fFirstIndex = fMailbox->CountMessages() + 1;
 			if (fLastIndex > 0)
 				fState = FETCH_ENTRIES;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+			// Moves to the Trash that were still queued at the last quit.
+			_SendServerChanges(worker);
+// SPDX-SnippetEnd
 		}
 
 		if (fState == FETCH_ENTRIES) {
@@ -425,6 +452,12 @@ public:
 				}
 				fState = SELECT;
 			}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+			_SendServerChanges(worker);
+// SPDX-SnippetEnd
 		}
 
 		return B_OK;
@@ -436,6 +469,32 @@ public:
 	}
 
 private:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	/*!	Queues what SyncMessageFlags() found for the server on this worker,
+		the one that checks the folder. Going through IMAPProtocol would take
+		its worker lock while this worker holds fLocker, the reverse of
+		CheckSubscribedFolders(): a deadlock.
+	*/
+	void _SendServerChanges(IMAPConnectionWorker& worker)
+	{
+		MessageUIDList trashUIDs;
+		IMAPFolder::UIDFlagsList flagUpdates;
+		fFolder->TakeServerChanges(trashUIDs, flagUpdates);
+
+		for (size_t i = 0; i < flagUpdates.size(); i++) {
+			worker.EnqueueUpdateFlags(*fFolder, flagUpdates[i].first,
+				flagUpdates[i].second);
+		}
+		for (size_t i = 0; i < trashUIDs.size(); i++) {
+			if (worker.EnqueueMoveMessage(*fFolder, trashUIDs[i], NULL, NULL)
+					!= B_OK)
+				fFolder->MoveFailed(trashUIDs[i]);
+		}
+	}
+// SPDX-SnippetEnd
+
 	enum State {
 		INIT,
 		SELECT,
@@ -499,6 +558,94 @@ private:
 	uint32					fUID;
 	uint32					fFlags;
 };
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Moves one message on the server: to \a target, or with no target to
+	the server's Trash (out of the Trash: removed for good). The local
+	file was moved already. After a move to another folder, the moved
+	file still has the old UID: it is removed, and the check that follows
+	fetches the message in its new folder. When the server refuses, a
+	moved file goes back where it came from.
+*/
+class MoveMessageCommand : public WorkerCommand {
+public:
+	MoveMessageCommand(IMAPFolder& folder, uint32 uid,
+		const entry_ref* movedRef, IMAPFolder* target)
+		:
+		fFolder(folder),
+		fTarget(target),
+		fUID(uid)
+	{
+		if (movedRef != NULL)
+			fMovedRef = *movedRef;
+	}
+
+	virtual status_t Process(IMAPConnectionWorker& worker)
+	{
+		WorkerPrivate workerPrivate(worker);
+		IMAP::Protocol& protocol = workerPrivate.Protocol();
+
+		BString destination;
+		status_t status = workerPrivate.SelectMailbox(fFolder);
+		if (status == B_OK) {
+			if (fTarget != NULL)
+				destination = fTarget->MailboxName();
+			else
+				status = workerPrivate.TrashMailbox(destination);
+		}
+
+		if (status == B_OK) {
+			IMAP::MessageUIDList uids;
+			uids.push_back(fUID);
+			if (fTarget == NULL && destination == fFolder.MailboxName()) {
+				status = protocol.ExpungeMessages(uids);
+				if (status == B_NOT_SUPPORTED) {
+					// No UIDPLUS: marked deleted, as before.
+					BString uidSet;
+					uidSet << fUID;
+					IMAP::AddFlagsCommand deleted(uidSet, IMAP::kDeleted);
+					status = protocol.ProcessCommand(deleted);
+				}
+			} else
+				status = protocol.MoveMessages(uids,
+					destination.String());
+		}
+
+		if (status == B_OK) {
+			fFolder.MoveDone(fUID);
+			if (fTarget != NULL) {
+				// Only the person's own file; it may have changed since.
+				if (IMAPFolder::IsOwn(fMovedRef))
+					BEntry(&fMovedRef).Remove();
+				worker.EnqueueCheckMailboxes();
+			}
+			return B_OK;
+		}
+
+		fprintf(stderr, "IMAP: moving message %" B_PRIu32 " of %s failed: "
+			"%s\n", fUID, fFolder.MailboxName().String(), strerror(status));
+		if (fTarget != NULL)
+			fFolder.RestoreMessage(fUID, fMovedRef);
+		else
+			fFolder.MoveFailed(fUID);
+
+		// A NO or BAD answer is this message's problem; only a lost
+		// connection ends the worker.
+		if (status == B_NOT_ALLOWED || status == B_BAD_VALUE)
+			return B_OK;
+		return status;
+	}
+
+private:
+	IMAPFolder&				fFolder;
+	IMAPFolder*				fTarget;
+	entry_ref				fMovedRef;
+	uint32					fUID;
+};
+// SPDX-SnippetEnd
 
 
 struct CommandDelete
@@ -577,7 +724,12 @@ IMAPConnectionWorker::~IMAPConnectionWorker()
 bool
 IMAPConnectionWorker::HasMailboxes() const
 {
-	BAutolock locker(const_cast<IMAPConnectionWorker*>(this)->fLocker);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BAutolock locker(
+		const_cast<IMAPConnectionWorker*>(this)->fMailboxesLocker);
+// SPDX-SnippetEnd
 	return !fMailboxes.empty();
 }
 
@@ -585,7 +737,12 @@ IMAPConnectionWorker::HasMailboxes() const
 uint32
 IMAPConnectionWorker::CountMailboxes() const
 {
-	BAutolock locker(const_cast<IMAPConnectionWorker*>(this)->fLocker);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BAutolock locker(
+		const_cast<IMAPConnectionWorker*>(this)->fMailboxesLocker);
+// SPDX-SnippetEnd
 	return fMailboxes.size();
 }
 
@@ -594,6 +751,11 @@ void
 IMAPConnectionWorker::AddMailbox(IMAPFolder* folder)
 {
 	BAutolock locker(fLocker);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BAutolock mailboxesLocker(fMailboxesLocker);
+// SPDX-SnippetEnd
 
 	fMailboxes.insert(std::make_pair(folder, (IMAPMailbox*)NULL));
 
@@ -608,15 +770,24 @@ IMAPConnectionWorker::RemoveAllMailboxes()
 {
 	BAutolock locker(fLocker);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Taken out under fMailboxesLocker, cleaned up without it.
+	MailboxMap mailboxes;
+	{
+		BAutolock mailboxesLocker(fMailboxesLocker);
+		mailboxes.swap(fMailboxes);
+		fIdleBox = NULL;
+	}
+
 	// Reset listeners, and delete the mailboxes
-	MailboxMap::iterator iterator = fMailboxes.begin();
-	for (; iterator != fMailboxes.end(); iterator++) {
+	MailboxMap::iterator iterator = mailboxes.begin();
+	for (; iterator != mailboxes.end(); iterator++) {
 		iterator->first->SetListener(NULL);
 		delete iterator->second;
 	}
-
-	fIdleBox = NULL;
-	fMailboxes.clear();
+// SPDX-SnippetEnd
 }
 
 
@@ -699,6 +870,27 @@ IMAPConnectionWorker::EnqueueUpdateFlags(IMAPFolder& folder, uint32 uid,
 	return _EnqueueCommand(new UpdateFlagsCommand(folder, *mailbox, uids,
 		flags));
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+IMAPConnectionWorker::EnqueueMoveMessage(IMAPFolder& folder, uint32 uid,
+	const entry_ref* movedRef, IMAPFolder* target)
+{
+	// Called on the looper thread: only looks, creates no mailbox, and
+	// never takes fLocker, which a command holds while on the network.
+	{
+		BAutolock locker(fMailboxesLocker);
+		if (fMailboxes.find(&folder) == fMailboxes.end())
+			return B_ENTRY_NOT_FOUND;
+	}
+
+	return _EnqueueCommand(new MoveMessageCommand(folder, uid, movedRef,
+		target));
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark - Handler listener
@@ -912,9 +1104,86 @@ IMAPConnectionWorker::_SelectMailbox(IMAPFolder& folder, uint32* _nextUID)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The server's Trash: the folder with the special use \\Trash
+	(RFC 6154), else an existing folder with a common Trash name, else a
+	new folder "Trash" (owner, 9 Dec 2026). Kept for the session.
+*/
+status_t
+IMAPConnectionWorker::_TrashMailbox(BString& mailboxName)
+{
+	if (!fTrashMailbox.IsEmpty()) {
+		mailboxName = fTrashMailbox;
+		return B_OK;
+	}
+
+	status_t status = fProtocol.GetSpecialUseFolder("\\Trash",
+		fTrashMailbox);
+	if (status == B_ENTRY_NOT_FOUND) {
+		static const char* kTrashNames[] = {
+			"Trash", "Deleted Items", "Deleted Messages", "Deleted",
+			"Bin", "Prullenbak", "Verwijderde items", "Papierkorb",
+			"Gel\xc3\xb6schte Elemente", "Gel\xc3\xb6schte Objekte",
+			"Corbeille", "\xc3\x89l\xc3\xa9ments supprim\xc3\xa9s",
+			"Papelera", "Elementos eliminados", "Cestino",
+			NULL
+		};
+
+		IMAP::FolderList folders;
+		BString separator;
+		status = fProtocol.GetFolders(folders, separator);
+		for (int32 i = 0; status == B_OK && kTrashNames[i] != NULL
+				&& fTrashMailbox.IsEmpty(); i++) {
+			for (size_t j = 0; j < folders.size(); j++) {
+				BString leaf = folders[j].folder;
+				int32 index = separator.IsEmpty()
+					? -1 : leaf.FindLast(separator);
+				if (index >= 0)
+					leaf.Remove(0, index + separator.Length());
+				if (leaf.ICompare(kTrashNames[i]) == 0) {
+					fTrashMailbox = folders[j].folder;
+					break;
+				}
+			}
+		}
+
+		if (status == B_OK && fTrashMailbox.IsEmpty()) {
+			status = fProtocol.CreateFolder("Trash");
+			if (status == B_OK)
+				fTrashMailbox = "Trash";
+			else if (status == B_NOT_ALLOWED && !separator.IsEmpty()) {
+				// Servers that keep every folder under INBOX.
+				BString name("INBOX");
+				name << separator << "Trash";
+				status = fProtocol.CreateFolder(name.String());
+				if (status == B_OK)
+					fTrashMailbox = name;
+			}
+		}
+	}
+
+	if (status != B_OK) {
+		fTrashMailbox.Truncate(0);
+		return status;
+	}
+
+	mailboxName = fTrashMailbox;
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 IMAPMailbox*
 IMAPConnectionWorker::_MailboxFor(IMAPFolder& folder)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Also called on the looper thread (EnqueueFetchBody()).
+	BAutolock locker(fMailboxesLocker);
+// SPDX-SnippetEnd
 	MailboxMap::iterator found = fMailboxes.find(&folder);
 	if (found == fMailboxes.end())
 		return NULL;

@@ -375,6 +375,112 @@ Protocol::GetQuota(uint64& used, uint64& total)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Moves the messages \a uids of the selected mailbox to \a mailboxName.
+	With MOVE (RFC 6851) the server does it in one step. Without it, the
+	messages are copied, marked \\Deleted, and with UIDPLUS (RFC 4315)
+	removed with UID EXPUNGE. A server with neither keeps them in the
+	mailbox marked \\Deleted: a plain EXPUNGE would also remove every other
+	message that someone marked deleted. Nothing is removed before the copy
+	succeeded.
+*/
+status_t
+Protocol::MoveMessages(MessageUIDList& uids, const char* mailboxName)
+{
+	if (mailboxName == NULL || mailboxName[0] == '\0')
+		return B_BAD_VALUE;
+
+	bool canMove = Capabilities().Contains("MOVE");
+	bool canExpunge = Capabilities().Contains("UIDPLUS");
+
+	while (!uids.empty()) {
+		BString uidSet = BuildUIDSet(uids, uids.size());
+		if (canMove) {
+			MoveCommand command(uidSet, mailboxName);
+			status_t status = ProcessCommand(command);
+			if (status != B_OK)
+				return status;
+			continue;
+		}
+
+		CopyCommand copy(uidSet, mailboxName);
+		status_t status = ProcessCommand(copy);
+		if (status != B_OK)
+			return status;
+
+		AddFlagsCommand deleted(uidSet, kDeleted);
+		status = ProcessCommand(deleted);
+		if (status != B_OK)
+			return status;
+
+		if (canExpunge) {
+			UIDExpungeCommand expunge(uidSet);
+			status = ProcessCommand(expunge);
+			if (status != B_OK)
+				return status;
+		}
+	}
+	return B_OK;
+}
+
+
+/*!	Removes the messages \a uids of the selected mailbox for good: marks
+	them \\Deleted and removes only those with UID EXPUNGE. Without UIDPLUS
+	it returns B_NOT_SUPPORTED and leaves the mailbox as it is, for the
+	reason given at MoveMessages().
+*/
+status_t
+Protocol::ExpungeMessages(MessageUIDList& uids)
+{
+	if (!Capabilities().Contains("UIDPLUS"))
+		return B_NOT_SUPPORTED;
+
+	while (!uids.empty()) {
+		BString uidSet = BuildUIDSet(uids, uids.size());
+		AddFlagsCommand deleted(uidSet, kDeleted);
+		status_t status = ProcessCommand(deleted);
+		if (status == B_OK) {
+			UIDExpungeCommand expunge(uidSet);
+			status = ProcessCommand(expunge);
+		}
+		if (status != B_OK)
+			return status;
+	}
+	return B_OK;
+}
+
+
+/*!	Finds the mailbox with the special-use \a attribute, such as
+	"\\Trash" or "\\Sent" (RFC 6154). Returns B_ENTRY_NOT_FOUND when the
+	server names none; which folder to use then is not decided here.
+*/
+status_t
+Protocol::GetSpecialUseFolder(const char* attribute, BString& mailboxName)
+{
+	SpecialUseCommand command(attribute,
+		Capabilities().Contains("SPECIAL-USE"));
+	status_t status = ProcessCommand(command);
+	if (status != B_OK)
+		return status;
+	if (command.MailboxName().IsEmpty())
+		return B_ENTRY_NOT_FOUND;
+
+	mailboxName = command.MailboxName();
+	return B_OK;
+}
+
+
+status_t
+Protocol::CreateFolder(const char* mailboxName)
+{
+	CreateCommand command(mailboxName);
+	return ProcessCommand(command);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Protocol::SendCommand(const char* command)
 {

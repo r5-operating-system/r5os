@@ -31,6 +31,12 @@ FILES = (
     "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPConnectionWorker.h",
     # IMAP flags: the flag after a reply (docs/design/MAIL.md).
     "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPFolder.cpp",
+    # IMAP move and delete on the server (MOVE, UIDPLUS, SPECIAL-USE).
+    "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/Commands.cpp",
+    "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/Commands.h",
+    "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPFolder.h",
+    "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPProtocol.cpp",
+    "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPProtocol.h",
 )
 
 
