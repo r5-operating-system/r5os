@@ -120,10 +120,6 @@ MIMEManager::~MIMEManager()
 			it != fUserDatabases.end(); it++) {
 		delete it->second;
 	}
-// SPDX-SnippetEnd
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 }
 // SPDX-SnippetEnd
 
