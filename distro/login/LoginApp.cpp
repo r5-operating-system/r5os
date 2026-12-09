@@ -408,14 +408,17 @@ set_pointer_guard(bool locked)
 // SPDX-License-Identifier: MIT
 //! Tells input_server whose input method line shows the text being composed:
 //! the person on screen, 0 for Sign in and the lock (docs/MULTIUSER.md).
+//! "keymap_uid" says whose keymap applies: the same person, the locked
+//! person on the lock, 0 for Sign in and switching (Sign in's own).
 static void
-set_input_method_uid(uid_t uid)
+set_input_method_uid(uid_t uid, uid_t keymapUid)
 {
 	BMessenger inputServer("application/x-vnd.Be-input_server");
 	if (!inputServer.IsValid())
 		return;
 	BMessage req(IS_R5_SET_INPUT_METHOD_UID);
 	req.AddInt32("uid", (int32)uid);
+	req.AddInt32("keymap_uid", (int32)keymapUid);
 	BMessage reply;
 	r5_admin_send(inputServer, &req, &reply, 2000000);
 }
@@ -445,6 +448,7 @@ LoginApp::LoginApp()
 // SPDX-License-Identifier: MIT
 	fTeamMonitorOpen = false;
 	fInputUid = 0;
+	fInputKeymapUid = 0;
 // SPDX-SnippetEnd
 }
 
@@ -1371,7 +1375,15 @@ LoginApp::Lock(uid_t targetUid)
 	}
 	if (shownUid >= kMinPersonUid)
 		_NotifySessionVisible(shownUid, false);
-	_SetActiveAudioUid(0);
+	// The locked person's keymap stays for their password (review C
+	// follow-up); Sign in and a switch get Sign in's own.
+	uid_t lockedUid = 0;
+	{
+		struct passwd* locked = getpwnam(name.String());
+		if (locked != NULL && locked->pw_uid >= kMinPersonUid)
+			lockedUid = locked->pw_uid;
+	}
+	_SetActiveAudioUid(0, lockedUid);
 	atomic_set(&fActiveUid, 0);
 	fLockedLogin = name;
 	clear_desktop_session();
@@ -2602,12 +2614,16 @@ LoginApp::_AppServerDestroyDesktop(uid_t uid)
 
 
 void
-LoginApp::_SetActiveAudioUid(uid_t uid)
+LoginApp::_SetActiveAudioUid(uid_t uid, uid_t keymapUid)
 {
 	// Called at every change of who is on screen; the input agent follows
-	// the same person as the sound.
+	// the same person as the sound. The keymap is the same person's too;
+	// on the lock (uid 0) the caller passes the locked person, so they type
+	// their password with their own layout, and everywhere else uid 0 is
+	// Sign in's own keymap (review C follow-up).
 	fInputUid = uid;
-	set_input_method_uid(uid);
+	fInputKeymapUid = uid != 0 ? uid : keymapUid;
+	set_input_method_uid(fInputUid, fInputKeymapUid);
 	BMessenger mediaAddon("application/x-vnd.Be.addon-host");
 	if (!mediaAddon.IsValid())
 		return;
@@ -2624,7 +2640,7 @@ void
 LoginApp::_SendInputState()
 {
 	set_pointer_guard(fElevationWindow != NULL);
-	set_input_method_uid(fInputUid);
+	set_input_method_uid(fInputUid, fInputKeymapUid);
 }
 
 

@@ -348,9 +348,10 @@ class InputServer : public BApplication {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		// The keymap and the touchpad settings are those of the last person
-		// on screen (Login's IS_R5_SET_INPUT_METHOD_UID); 0, before the
-		// first Sign in, is uid 0's own. Only the looper uses it.
+		// The keymap and the touchpad settings are those of the person Login
+		// names (IS_R5_SET_INPUT_METHOD_UID "keymap_uid": the person on
+		// screen, or the locked person on the lock); 0, on Sign in and while
+		// switching, is uid 0's own. Only the looper uses it.
 		bool			_SettingsHome(BString& home);
 		void			_SetSettingsUid(uid_t uid);
 		status_t		_RestoreKeymap();

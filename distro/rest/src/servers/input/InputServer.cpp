@@ -401,6 +401,75 @@ InputServer::_InitKeyboardMouseStates()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	True when \a offset is a string of \a chars: its length byte and that
+	many bytes after it lie within \a charsSize.
+*/
+static bool
+keymap_offset_is_sane(int32 offset, const char* chars, uint32 charsSize)
+{
+	if (offset < 0 || (uint32)offset >= charsSize)
+		return false;
+	return (uint32)offset + 1 + (uint8)chars[offset] <= charsSize;
+}
+
+
+/*!	True when the keymap \a keys (host byte order) with \a chars can be used
+	as it is: version 3 (BKeymap's), the modifier keys real key codes, and
+	every offset in the nine maps and the five dead key tables a string
+	within \a charsSize (keymap_offset_is_sane()). Offset 0, which most keys
+	without a character use, is checked too: the readers read chars[0].
+*/
+static bool
+keymap_is_sane(const key_map& keys, const char* chars, uint32 charsSize)
+{
+	if (keys.version != 3 || chars == NULL || charsSize == 0
+		|| charsSize > kMaxKeymapCharsSize) {
+		return false;
+	}
+
+	const uint32 modifierKeys[] = {
+		keys.caps_key, keys.scroll_key, keys.num_key, keys.left_shift_key,
+		keys.right_shift_key, keys.left_command_key, keys.right_command_key,
+		keys.left_control_key, keys.right_control_key, keys.left_option_key,
+		keys.right_option_key, keys.menu_key
+	};
+	for (size_t i = 0; i < sizeof(modifierKeys) / sizeof(modifierKeys[0]);
+			i++) {
+		if (modifierKeys[i] >= 128)
+			return false;
+	}
+
+	const int32* maps[] = {
+		keys.control_map, keys.option_caps_shift_map, keys.option_caps_map,
+		keys.option_shift_map, keys.option_map, keys.caps_shift_map,
+		keys.caps_map, keys.shift_map, keys.normal_map
+	};
+	for (size_t map = 0; map < sizeof(maps) / sizeof(maps[0]); map++) {
+		for (int32 key = 0; key < 128; key++) {
+			if (!keymap_offset_is_sane(maps[map][key], chars, charsSize))
+				return false;
+		}
+	}
+
+	const int32* deadKeys[] = {
+		keys.acute_dead_key, keys.grave_dead_key, keys.circumflex_dead_key,
+		keys.dieresis_dead_key, keys.tilde_dead_key
+	};
+	for (size_t table = 0; table < sizeof(deadKeys) / sizeof(deadKeys[0]);
+			table++) {
+		for (int32 i = 0; i < 32; i++) {
+			if (!keymap_offset_is_sane(deadKeys[table][i], chars, charsSize))
+				return false;
+		}
+	}
+	return true;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 InputServer::_LoadKeymap()
 {
@@ -456,6 +525,17 @@ InputServer::_LoadKeymap()
 
 	for (uint32 i = 0; i < sizeof(keys) / 4; i++)
 		((uint32*)&keys)[i] = B_BENDIAN_TO_HOST_INT32(((uint32*)&keys)[i]);
+
+	// The file may be a person's (review C follow-up): get_key_map(),
+	// BKeymap and the keyboard add-on index the characters by these
+	// offsets without a check, so a bad one would crash input_server or
+	// type its memory. The caller falls back to the system keymap.
+	if (!keymap_is_sane(keys, chars, charsSize)) {
+		syslog(LOG_WARNING, "input_server: refused a damaged keymap, using "
+			"the system keymap\n");
+		delete[] chars;
+		return B_BAD_DATA;
+	}
 
 	fKeys = keys;
 	delete[] fChars;
@@ -1713,9 +1793,13 @@ InputServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 		self->_SetInputMethodUid(uid > 0 ? (uid_t)uid : 0);
 		// The keymap and the touchpad follow the same person (home
 		// layout, 9 Dec 2026), changed on the looper, like every other
-		// use of the keymap.
+		// use of the keymap. Login names whose keymap applies in
+		// "keymap_uid": the person on screen, the locked person on the
+		// lock, 0 on Sign in and while switching (review C follow-up).
+		// Without it (an older Login) the person on screen.
+		int32 keymapUid = request->GetInt32("keymap_uid", uid);
 		BMessage settingsUid(kMsgSettingsUid);
-		settingsUid.AddInt32("uid", uid > 0 ? uid : 0);
+		settingsUid.AddInt32("uid", keymapUid > 0 ? keymapUid : 0);
 		self->_PostLocal(&settingsUid);
 		reply->AddInt32("status", B_OK);
 		return;
@@ -1803,16 +1887,18 @@ InputServer::_SettingsHome(BString& home)
 }
 
 
-/*!	Login says who is on screen (IS_R5_SET_INPUT_METHOD_UID). A new person
-	gets their own keymap and touchpad settings, which their preferences
-	wrote in their home. 0 (Sign in, the lock, switching) keeps those of
-	the last person: on the lock that person types their password with
-	their own keyboard layout. Before the first Sign in uid 0's own apply.
+/*!	Login says whose keymap applies (IS_R5_SET_INPUT_METHOD_UID,
+	"keymap_uid"). A person gets their own keymap and touchpad settings,
+	which their preferences wrote in their home: the person on screen, and
+	on the lock the locked person, who types their password with their own
+	keyboard layout. 0 (Sign in, switching people, before the first Sign in)
+	is uid 0's own: the last person's layout never stays for the next one
+	(review C follow-up).
 */
 void
 InputServer::_SetSettingsUid(uid_t uid)
 {
-	if (uid == 0 || uid == fSettingsUid)
+	if (uid == fSettingsUid)
 		return;
 	fSettingsUid = uid;
 	_RestoreKeymap();

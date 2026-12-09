@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-09 - Accounts: a person's keymap is checked, and Sign in gets its own back (review C follow-up)
+
+- **Problem:** (2) input_server (uid 0) now loads the `Key_map` of the person on screen, a file that person writes, without checking the offsets in it. `get_key_map()`, `BKeymap` and the keyboard add-on index the characters by those offsets without a bounds check, so a crafted file could crash input_server or make it type its own memory. (4) `_SetSettingsUid()` ignored uid 0, so after a person logged out or switched, their keyboard layout stayed on Sign in and for the next person's password.
+- **What changed:** `_LoadKeymap()` refuses a keymap (and the system keymap applies) unless its version is 3, its twelve modifier keys are key codes below 128, the character size is 1 to 16 KiB, and every offset in the nine maps and the five dead key tables, 0 included, is a string inside the characters (`0 <= offset < size` and `offset + 1 + length <= size`). Login now sends input_server `keymap_uid` with `IS_R5_SET_INPUT_METHOD_UID`: the person on screen, the locked person on the lock (so they type their password with their own layout), 0 on Sign in and while switching people. input_server loads that keymap and those touchpad settings; 0 is root's own. Login keeps the value for a restarted input_server; an older Login without the field means the person on screen.
+- **Limits:** a keymap whose characters are valid but whose strings are not UTF-8 is still taken, as in Haiku. The pad blocker still reads root's touchpad threshold once at start.
+- **Tested:** not built, not run.
+
 ## 2026-12-09 - Accounts: keyboard layout, touchpad, pointer size and clock follow the person again (review C)
 
 - **Problem:** since the home layout of 9 Dec 2026, `find_directory()` gives every uid 0 program root's own home (`/boot/system/var/root`) for every `B_USER_*` folder. Before, that was `/boot/home`, the administrator's. A uid 0 service that read a file a person's preference wrote in the person's home now read root's copy: the keymap chosen in Keymap (input_server, also after `IS_RESTORE_KEY_MAP`), the touchpad settings of the Input preference (input_server's touchpad device), the pointer size of the Input preference (app_server, `r5_cursor_scale`) and, at the next start, the time zone and the hardware clock mode of the Time preference (launch_daemon's `InitRealTimeClockJob`). The review also named notifications and printing; see "Not affected".
