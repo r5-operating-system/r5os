@@ -683,8 +683,7 @@ static bool
 isolation_requested()
 {
 	// The computer's driver settings (home layout, 9 Dec 2026): Haiku's
-	// parser reads the system file, else the old place in /boot/home until
-	// R5 2027.1 (reuse audit C1).
+	// parser reads the system file (reuse audit C1).
 	void* handle = load_driver_settings("radeon_hd");
 	if (handle == NULL)
 		return false;
