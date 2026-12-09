@@ -17,6 +17,24 @@ echo "R5: removing Haiku's system package repository from the image"
 $rm -f "${tPrefix}system/settings/package-repositories/Haiku"
 $rm -f "${tPrefix}system/cache/package-repositories/Haiku"
 
+# The product update channel (docs/LIBR5.md, "Update service"): the R5
+# package site on GitHub Pages, trusted through the system's CA certificates
+# and the R5 release key. apply-overlay.sh fills in the line from
+# scripts/product-channel.py; it is empty while the release key is not in
+# the tree, and then the image gets no channel file. On the install medium
+# the service leaves it alone (r5_is_live_medium()); the Installer copies it
+# to the installed system.
+r5ProductChannel='@R5_PRODUCT_CHANNEL@'
+if [ -n "$r5ProductChannel" ]; then
+	echo "R5: writing the product update channel"
+	$mkdir -p "${tPrefix}system/settings/r5-update"
+	r5ChannelFile="$(mktemp)"
+	printf '%s\n' "$r5ProductChannel" > "$r5ChannelFile"
+	chmod 644 "$r5ChannelFile"
+	$cp "${sPrefix}$r5ChannelFile" "${tPrefix}system/settings/r5-update/channel"
+	rm -f "$r5ChannelFile"
+fi
+
 echo "R5: creating /boot/home/Shared"
 $mkdir -p "${tPrefix}home/Shared"
 

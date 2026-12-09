@@ -161,6 +161,56 @@ valid_package_name(const BString& name)
 }
 
 
+/*!	"https://host[:port]" with an optional path of plain characters: no
+	query, fragment, user, "..", "//" or slash at the end. The service adds
+	"/channel.json" and the package paths to it.
+*/
+static bool
+valid_channel_url(const BString& url)
+{
+	if (!url.StartsWith("https://") || url.Length() < 9 || url.Length() > 512
+		|| url.EndsWith("/") || url.FindFirst("..") >= 0
+		|| url.FindFirst("//", 8) >= 0) {
+		return false;
+	}
+	for (int32 i = 8; i < url.Length(); i++) {
+		char c = url.ByteAt(i);
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+				|| (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_'
+				|| c == '~' || c == '/' || c == ':')) {
+			return false;
+		}
+	}
+	// The host is up to the first slash; a ':' only there, for the port.
+	int32 slash = url.FindFirst('/', 8);
+	int32 colon = url.FindFirst(':', 8);
+	if (colon >= 0 && slash >= 0 && colon > slash)
+		return false;
+	return slash != 8 && colon != 8;
+}
+
+
+/*!	A path below the channel URL for the packages: "packages", or segments
+	of [a-z0-9_-] joined by single slashes.
+*/
+static bool
+valid_packages_path(const BString& path)
+{
+	if (path.IsEmpty() || path.Length() > 128 || path.StartsWith("/")
+		|| path.EndsWith("/") || path.FindFirst("//") >= 0) {
+		return false;
+	}
+	for (int32 i = 0; i < path.Length(); i++) {
+		char c = path.ByteAt(i);
+		if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'
+				|| c == '-' || c == '/')) {
+			return false;
+		}
+	}
+	return true;
+}
+
+
 // #pragma mark - channel file
 
 
@@ -186,17 +236,32 @@ load_channel_settings(ChannelSettings& settings, BString& error)
 
 	settings.url = json.GetString("url", "");
 	settings.certificate = json.GetString("certificate", "");
+	BString trust = json.GetString("trust", "pinned");
 	settings.test = json.GetBool("test", false);
 	double interval = json.GetDouble("interval", 30);
 	double keepStates = json.GetDouble("keep_states", settings.test ? 10 : 3);
 
-	if (!settings.url.StartsWith("https://") || settings.url.Length() < 9
-		|| settings.url.FindFirst('/', 8) >= 0) {
-		error = "The channel URL must be https://host or https://host:port.";
+	if (!valid_channel_url(settings.url)) {
+		error = "The channel URL must be https://host[:port][/path], "
+			"without a slash at the end.";
 		return B_BAD_DATA;
 	}
-	if (settings.certificate.FindFirst("-----BEGIN CERTIFICATE-----") < 0) {
-		error = "The channel file has no pinned certificate.";
+	if (trust == "pinned") {
+		settings.pinned = true;
+		if (settings.certificate.FindFirst("-----BEGIN CERTIFICATE-----")
+				< 0) {
+			error = "The channel file has no pinned certificate.";
+			return B_BAD_DATA;
+		}
+	} else if (trust == "ca") {
+		settings.pinned = false;
+		if (!settings.certificate.IsEmpty()) {
+			error = "A channel that trusts the CA certificates has no "
+				"pinned certificate.";
+			return B_BAD_DATA;
+		}
+	} else {
+		error = "The channel's trust must be \"pinned\" or \"ca\".";
 		return B_BAD_DATA;
 	}
 	if (!parse_hex(json.GetString("public_key", ""), settings.publicKey,
@@ -263,6 +328,8 @@ private:
 
 class PinnedListener : public BUrlProtocolListener {
 public:
+	// An empty pinnedText (a CA channel) refuses every certificate that
+	// failed the normal checks.
 	PinnedListener(const BString& pinnedText)
 		:
 		fPinnedText(pinnedText),
@@ -275,9 +342,9 @@ public:
 		BCertificate& certificate, const char*)
 	{
 		// The same OpenSSL call BCertificate::String() makes prints the
-		// pinned certificate in PinnedClient(): equal text is the same
+		// pinned certificate in ChannelClient(): equal text is the same
 		// certificate, key and signature included.
-		if (certificate.String() == fPinnedText) {
+		if (!fPinnedText.IsEmpty() && certificate.String() == fPinnedText) {
 			fMatched = true;
 			return true;
 		}
@@ -305,14 +372,20 @@ private:
 }	// namespace
 
 
-// #pragma mark - PinnedClient
+// #pragma mark - ChannelClient
 
 
-PinnedClient::PinnedClient(const ChannelSettings& settings)
+ChannelClient::ChannelClient(const ChannelSettings& settings)
 	:
 	fInitStatus(B_NO_INIT),
-	fBaseUrl(settings.url)
+	fBaseUrl(settings.url),
+	fPinned(settings.pinned)
 {
+	if (!fPinned) {
+		fInitStatus = B_OK;
+		return;
+	}
+
 	BIO* input = BIO_new_mem_buf(settings.certificate.String(),
 		settings.certificate.Length());
 	if (input == NULL) {
@@ -342,14 +415,14 @@ PinnedClient::PinnedClient(const ChannelSettings& settings)
 
 
 status_t
-PinnedClient::InitCheck() const
+ChannelClient::InitCheck() const
 {
 	return fInitStatus;
 }
 
 
 status_t
-PinnedClient::Get(const char* path, BDataIO* output, off_t maxSize,
+ChannelClient::Get(const char* path, BDataIO* output, off_t maxSize,
 	BString& error)
 {
 	return _Run(B_HTTP_GET, path, output, maxSize, NULL, 0, NULL, 0, error);
@@ -357,7 +430,7 @@ PinnedClient::Get(const char* path, BDataIO* output, off_t maxSize,
 
 
 status_t
-PinnedClient::Post(const char* path, const void* data, size_t size,
+ChannelClient::Post(const char* path, const void* data, size_t size,
 	const char* const* headers, int32 headerCount, BString& error)
 {
 	BMallocIO reply;
@@ -367,7 +440,7 @@ PinnedClient::Post(const char* path, const void* data, size_t size,
 
 
 status_t
-PinnedClient::_Run(const char* method, const char* path, BDataIO* output,
+ChannelClient::_Run(const char* method, const char* path, BDataIO* output,
 	off_t maxSize, const void* data, size_t size, const char* const* headers,
 	int32 headerCount, BString& error)
 {
@@ -434,8 +507,13 @@ PinnedClient::_Run(const char* method, const char* path, BDataIO* output,
 	delete http;
 
 	if (listener.SawOther()) {
-		error.SetToFormat("%s: the server showed another certificate than "
-			"the pinned one.", fBaseUrl.String());
+		if (fPinned) {
+			error.SetToFormat("%s: the server showed another certificate "
+				"than the pinned one.", fBaseUrl.String());
+		} else {
+			error.SetToFormat("%s: the server's certificate is not trusted.",
+				fBaseUrl.String());
+		}
 		return B_NOT_ALLOWED;
 	}
 	if (limited.Overflow()) {
@@ -446,7 +524,7 @@ PinnedClient::_Run(const char* method, const char* path, BDataIO* output,
 		error.SetToFormat("%s %s: %s", method, path, strerror(status));
 		return status;
 	}
-	if (!listener.Pinned()) {
+	if (fPinned && !listener.Pinned()) {
 		// The connection was made with a certificate that passed the normal
 		// checks without the listener: not the self-signed pinned one.
 		error.SetToFormat("%s: the server did not show the pinned "
@@ -476,7 +554,7 @@ ChannelList::ChannelList()
 
 
 status_t
-fetch_channel_list(PinnedClient& client, const ChannelSettings& settings,
+fetch_channel_list(ChannelClient& client, const ChannelSettings& settings,
 	ChannelList& list, BString& error)
 {
 	BMallocIO listData;
@@ -518,6 +596,11 @@ fetch_channel_list(PinnedClient& client, const ChannelSettings& settings,
 	list.build = (int32)json.GetDouble("build", 0);
 	list.buildId = json.GetString("build_id", "");
 	list.version = json.GetString("version", "");
+	list.packagesPath = json.GetString("packages_path", "packages");
+	if (!valid_packages_path(list.packagesPath)) {
+		error = "channel.json has a bad packages_path.";
+		return B_BAD_DATA;
+	}
 	list.loaderChanged = json.GetBool("loader_changed", false);
 	const char* loaderSha = json.GetString("loader_sha256", NULL);
 	if (loaderSha != NULL) {
