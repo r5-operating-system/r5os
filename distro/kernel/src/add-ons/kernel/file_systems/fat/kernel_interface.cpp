@@ -5,11 +5,15 @@
  * This file may be used under the terms of the Be Sample Code License.
  */
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * R5OS modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work. The hardening changes were ported from RenkuOS.
  */
+// SPDX-SnippetEnd
 
 
 /*-
@@ -1349,14 +1353,10 @@ dosfs_ioctl(fs_volume* volume, fs_vnode* vnode, void* cookie, uint32 op, void* b
 			locker.Unlock();
 			if (copyCount && user_memcpy(buffer, &count, sizeof(count)) != B_OK)
 				RETURN_ERROR(B_BAD_ADDRESS);
-			// SPDX-SnippetEnd
 
 			break;
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		}
-		// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 
 		case FAT_IOCTL_GET_UTF16_LONGNAME:
 		{

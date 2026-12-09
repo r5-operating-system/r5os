@@ -7881,17 +7881,21 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 
 	// sync() first, so there's less to write during teardown
 	err = fs_sync(path != NULL ? pathVnode->device : mountID);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (err != B_OK && (flags & B_FORCE_UNMOUNT) == 0)
+	// SPDX-SnippetEnd
 		return err;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (err != B_OK) {
 		dprintf("fs_unmount(): sync failed on dev %" B_PRId32
 			" (%s), continuing forced unmount\n",
 			path != NULL ? pathVnode->device : mountID, strerror(err));
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	RecursiveLocker mountOpLocker(sMountOpLock);
 	ReadLocker mountLocker(sMountLock);

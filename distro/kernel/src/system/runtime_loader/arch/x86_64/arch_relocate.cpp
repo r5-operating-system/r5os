@@ -3,6 +3,9 @@
  * Distributed under the terms of the MIT License.
  */
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * The R5 change in this file is the SPDX snippet. Copyright 2026 R5OS
  * Contributors. The Haiku copyright and the license above still cover the
@@ -11,6 +14,7 @@
  * not the ELF TLS block. The stored value is the offset from %fs to the
  * template bytes placed for the startup images.
  */
+// SPDX-SnippetEnd
 
 
 #include "runtime_loader_private.h"
@@ -21,7 +25,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include "elf_tls.h"
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -77,8 +85,8 @@ relocate_rela(image_t* rootImage, image_t* image, Elf64_Rela* rel,
 				relocValue = symAddr;
 				break;
 			// SPDX-SnippetBegin
-			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			case R_X86_64_TPOFF32:
 			case R_X86_64_TPOFF64: {
 				unsigned dso = symbolImage != NULL
@@ -92,8 +100,12 @@ relocate_rela(image_t* rootImage, image_t* image, Elf64_Rela* rel,
 				return B_BAD_DATA;
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (type == R_X86_64_PC32 || type == R_X86_64_DTPOFF32
 			|| type == R_X86_64_TPOFF32)
+		// SPDX-SnippetEnd
 			*(Elf32_Addr *)relocAddr = relocValue;
 		else
 			*(Elf64_Addr *)relocAddr = relocValue;
@@ -128,8 +140,8 @@ arch_relocate_image(image_t* rootImage, image_t* image,
 	}
 
 	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	// Only now may another thread copy this image's TLS (elf_tls.cpp,
 	// Materialize()): its segments are mapped and relocated.
 	if (image->dso_tls_id != unsigned(-1))

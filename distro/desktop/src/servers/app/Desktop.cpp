@@ -1153,23 +1153,15 @@ Desktop::Activate()
 		return B_OK;
 
 	BRect screenFrame;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 	BMessage r5Screens;
-// SPDX-SnippetEnd
 	{
 		AutoWriteLocker windowLock(fWindowLock);
 		if (fShown)
 			return B_OK;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 		// The client origin while hidden: (0, 0) at the first show, the
 		// last layout's after a hide (VirtualScreen::R5Origin()).
 		BPoint r5HiddenOrigin = fVirtualScreen.R5Origin();
-// SPDX-SnippetEnd
 		{
 			AutoWriteLocker screenLock(fScreenLock);
 			uint32 changedScreens = 0;
@@ -1182,18 +1174,11 @@ Desktop::Activate()
 			fShown = true;
 			screenFrame = fVirtualScreen.Frame();
 			fScreenRegion = screenFrame;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 			if (fVirtualScreen.CountScreens() > 1)
 				fVirtualScreen.GetScreenRegion(fScreenRegion);
 			_R5AddScreens(r5Screens, screenFrame);
-// SPDX-SnippetEnd
 		}
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 		// More than one screen (docs/DISPLAY-CORE.md): while hidden the
 		// desktop was one screen at (0, 0), and Tracker and the Deskbar
 		// placed their windows on it (QEMU, 1 Dec 2026: with a screen left
@@ -1210,7 +1195,6 @@ Desktop::Activate()
 			if (!window->IsHidden())
 				_R5PlaceOnMainScreen(window);
 		}
-// SPDX-SnippetEnd
 
 		fEventDispatcher.SetHWInterface(fVirtualScreen.HWInterface());
 
@@ -1234,9 +1218,6 @@ Desktop::Activate()
 		if (fCursor.IsSet())
 			HWInterface()->SetCursor(fCursor.Get());
 		HWInterface()->SetCursorVisible(true);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 		{
 			// Where the pointer is when the desktop is shown (#4760).
 			BPoint cursor = HWInterface()->CursorPosition();
@@ -1245,7 +1226,6 @@ Desktop::Activate()
 				" %d,%d)\n", (int)cursor.x, (int)cursor.y,
 				(int)(cursor.x - origin.x), (int)(cursor.y - origin.y));
 		}
-// SPDX-SnippetEnd
 
 		_ResumeDirectFrameBufferAccess();
 	}
@@ -1256,14 +1236,10 @@ Desktop::Activate()
 		stream = gInputManager->GetStream();
 	if (stream != NULL)
 		fEventDispatcher.SetTo(stream);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 	// input_server works in client coordinates. It gets the main screen
 	// and every screen from the shown desktop (#4760): its own BScreen
 	// asks the uid 0 desktop, which may be hidden.
 	gInputManager->R5UpdateScreens(r5Screens);
-// SPDX-SnippetEnd
 
 	return B_OK;
 }

@@ -344,4 +344,12 @@ status_t r5_wifi_connect_dialog(const char* device, const char* name,
 	const char* subtitle, uint32 authentication, int32 bars);
 
 
+/*!	The name of the network the first wireless adapter is associated with.
+	\a deviceName, when set, receives that adapter's interface name, also
+	when nothing is associated. B_ERROR when no wireless adapter is
+	associated. Does not start a WiFiController.
+*/
+status_t r5_wifi_current_ssid(BString& ssid, BString* deviceName = NULL);
+
+
 #endif	// WIFI_CONTROLLER_H
