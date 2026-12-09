@@ -444,15 +444,6 @@ reply_runner_error(BMessage* request, status_t error)
 }
 
 
-/*!	A KMessage on the public port is forwarded as a KMessage, with the same
-	stamps, its target token and its own reply port. Made a BMessage, it kept
-	MESSAGE_FLAG_REPLY_AS_KMESSAGE; BMessage::_SendMessage() then sends it on
-	with KMessage::SendTo(port, token), without the reply port, whenever the
-	token has no direct target (B_PREFERRED_TOKEN), and the sender waits for
-	ever. The same mistake hung the launch_daemon's proxy at boot (w41). A
-	KMessage field cannot be removed: one that already carries a stamp was
-	written by the sender, and is refused with an answer.
-*/
 // One thread forwards for every sender: a target whose port stays full, or
 // a sender whose reply port does, must not stop it. Writing only waits
 // when the port's queue is full; the message is then dropped and a waiting
@@ -469,6 +460,15 @@ proxy_reply_error(BMessage& message)
 }
 
 
+/*!	A KMessage on the public port is forwarded as a KMessage, with the same
+	stamps, its target token and its own reply port. Made a BMessage, it kept
+	MESSAGE_FLAG_REPLY_AS_KMESSAGE; BMessage::_SendMessage() then sends it on
+	with KMessage::SendTo(port, token), without the reply port, whenever the
+	token has no direct target (B_PREFERRED_TOKEN), and the sender waits for
+	ever. The same mistake hung the launch_daemon's proxy at boot (w41). A
+	KMessage field cannot be removed: one that already carries a stamp was
+	written by the sender, and is refused with an answer.
+*/
 static void
 forward_kmessage(const char* buffer, ssize_t size,
 	const port_message_info& info, const uint8* secret, size_t secretSize,
