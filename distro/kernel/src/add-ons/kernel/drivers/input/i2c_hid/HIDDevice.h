@@ -19,15 +19,23 @@
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+// SPDX-License-Identifier: MIT
 class InputReadyLine;
+// SPDX-SnippetEnd
 class ProtocolHandler;
 
 
 class HIDDevice {
 public:
 								HIDDevice(uint16 descriptorAddress, i2c_device_interface* i2c,
+									// SPDX-SnippetBegin
+									// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+									// SPDX-License-Identifier: MIT
 									i2c_device i2cCookie,
 									InputReadyLine* inputReady);
+									// SPDX-SnippetEnd
 								~HIDDevice();
 
 			status_t			InitCheck() const { return fStatus; }
@@ -103,7 +111,11 @@ private:
 			int32				fTransferScheduled;
 			size_t				fTransferBufferSize;
 			uint8 *				fTransferBuffer;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+			// SPDX-License-Identifier: MIT
 			InputReadyLine*		fInputReady;
+			// SPDX-SnippetEnd
 
 			int32				fOpenCount;
 			bool				fRemoved;

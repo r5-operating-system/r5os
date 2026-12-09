@@ -6,7 +6,8 @@
  * build baseline and is not reported here. AVX, AVX2 and FMA count only
  * when the OS enabled XSAVE and both XMM and YMM in XCR0. The first call
  * in a translation unit reads the leaves; later calls reuse that value.
- * There is no new exported libroot symbol.
+ * There is no new exported libroot symbol. r5_x86_cpu_brand() gives the
+ * processor's name for Settings (Information) and CPUInfo.
  */
 
 
@@ -162,6 +163,36 @@ static inline uint32_t
 r5_x86_cpu_llc(void)
 {
 	return (uint32_t)(r5_x86_cpu_pack() >> 32);
+}
+
+
+/* The processor's brand string (CPUID 0x80000002 to 0x80000004) without
+ * its leading spaces, into name (49 bytes, always terminated). Returns 0,
+ * with an empty name, when
+ * the CPU has no brand string. No libc calls: libroot's string code
+ * includes this header. */
+static inline int
+r5_x86_cpu_brand(char name[49])
+{
+	uint32_t regs[12];
+	uint32_t eax, ebx, ecx, edx;
+	const char* text = (const char*)regs;
+	int from = 0;
+	int to = 0;
+	name[0] = '\0';
+	r5_x86_cpuid(0x80000000, 0, &eax, &ebx, &ecx, &edx);
+	if (eax < 0x80000004)
+		return 0;
+	for (uint32_t i = 0; i < 3; i++) {
+		r5_x86_cpuid(0x80000002 + i, 0, &regs[i * 4 + 0], &regs[i * 4 + 1],
+			&regs[i * 4 + 2], &regs[i * 4 + 3]);
+	}
+	while (from < 48 && text[from] == ' ')
+		from++;
+	while (from < 48 && text[from] != '\0')
+		name[to++] = text[from++];
+	name[to] = '\0';
+	return to > 0;
 }
 
 #endif

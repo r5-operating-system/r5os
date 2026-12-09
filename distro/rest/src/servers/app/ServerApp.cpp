@@ -130,19 +130,11 @@ r5_screen_change_allowed(team_id team, bool makeDefault)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include "Compositor.h"
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 #include "DrawCompare.h"
 #include "SkiaGpu.h"
-// SPDX-SnippetEnd
 #include "View.h"
 #include "WindowEffectLevels.h"
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 #include "WindowOutline.h"
-// SPDX-SnippetEnd
 
 
 /*!	M11 step 4: one line when the user changes a window effect, in both

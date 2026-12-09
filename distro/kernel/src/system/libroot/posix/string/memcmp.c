@@ -10,7 +10,12 @@
 #undef memcmp
 
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
 #if !defined(__x86_64__) || defined(_BOOT_MODE) || defined(_KERNEL_MODE)
+/* SPDX-SnippetEnd */
 
 #define MISALIGNMENT(PTR, TYPE) ((addr_t)(PTR) & (sizeof(TYPE) - 1))
 
@@ -45,12 +50,12 @@ memcmp(const void *_a, const void *_b, size_t count)
 	return *a - *b;
 }
 
-#else
-
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
  */
+#else
+
 
 #include <r5_string_x86.h>
 
@@ -164,6 +169,6 @@ memcmp(const void *_a, const void *_b, size_t count)
 	return fn(a, b, count);
 }
 
-/* SPDX-SnippetEnd */
 
 #endif
+/* SPDX-SnippetEnd */
