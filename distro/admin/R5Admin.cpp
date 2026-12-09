@@ -12,6 +12,8 @@
 #include <r5_devfs_defs.h>
 #include <syscalls.h>
 
+#include <Alert.h>
+#include <Button.h>
 #include <DataIO.h>
 #include <Drivers.h>
 #include <FindDirectory.h>
@@ -1875,5 +1877,71 @@ r5_admin_become(uid_t uid)
 		|| setuid(0) == 0) {
 		return B_NOT_ALLOWED;
 	}
+	return B_OK;
+}
+
+
+// #pragma mark - alerts of a uid 0 service (9 Dec 2026)
+
+
+// BAlert's buttons send this (Alert.cpp, kAlertButtonMsg).
+static const uint32 kAlertButtonMessage = 'ALTB';
+
+
+static filter_result
+r5_admin_alert_filter(BMessage* message, BHandler** target,
+	BMessageFilter* filter)
+{
+	if (message->what == kAlertButtonMessage && !r5_admin_is_local(message))
+		return B_SKIP_MESSAGE;
+	return B_DISPATCH_MESSAGE;
+}
+
+
+status_t
+r5_admin_guard_alert(BAlert* alert)
+{
+	if (alert == NULL)
+		return B_BAD_VALUE;
+
+	// All marked copies first: a button left with its old message could
+	// not be pressed at all once the filter is there.
+	BMessage* messages[3] = { NULL, NULL, NULL };
+	status_t status = B_OK;
+	for (int32 i = 0; i < 3 && status == B_OK; i++) {
+		BButton* button = alert->ButtonAt(i);
+		if (button == NULL || button->Message() == NULL)
+			continue;
+		messages[i] = new(std::nothrow) BMessage(*button->Message());
+		if (messages[i] == NULL)
+			status = B_NO_MEMORY;
+		else
+			status = r5_admin_mark_local(messages[i]);
+	}
+
+	BMessageFilter* input = NULL;
+	BMessageFilter* buttons = NULL;
+	if (status == B_OK) {
+		input = r5_admin_new_input_filter();
+		buttons = new(std::nothrow) BMessageFilter(B_ANY_DELIVERY,
+			B_ANY_SOURCE, r5_admin_alert_filter);
+		if (input == NULL || buttons == NULL)
+			status = B_NO_MEMORY;
+	}
+
+	if (status != B_OK) {
+		for (int32 i = 0; i < 3; i++)
+			delete messages[i];
+		delete input;
+		delete buttons;
+		return status;
+	}
+
+	for (int32 i = 0; i < 3; i++) {
+		if (messages[i] != NULL)
+			alert->ButtonAt(i)->SetMessage(messages[i]);
+	}
+	alert->AddCommonFilter(input);
+	alert->AddCommonFilter(buttons);
 	return B_OK;
 }

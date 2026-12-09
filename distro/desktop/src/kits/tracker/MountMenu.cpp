@@ -55,6 +55,7 @@ All rights reserved.
 #include <Autolock.h>
 #include <Locker.h>
 #include <MountServer.h>
+#include "MountServerRequest.h"
 #include <OS.h>
 // SPDX-SnippetEnd
 
@@ -104,8 +105,10 @@ ask_for_shares(bigtime_t timeout)
 {
 	BMessage request(kGetNetworkShares);
 	BMessage* reply = new BMessage;
-	status_t status = BMessenger(kMountServerSignature).SendMessage(&request,
-		reply, timeout, timeout);
+	// on the mount server's admin port, which answers with the person's own
+	// shares (root services audit R11)
+	status_t status = send_mount_server_request(&request, NULL, reply,
+		timeout);
 	if (status != B_OK) {
 		delete reply;
 		return status;

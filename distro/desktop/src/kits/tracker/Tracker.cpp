@@ -123,6 +123,11 @@ namespace BPrivate {
 // SPDX-License-Identifier: MIT
 #include "ArchiveFolders.h"
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "MountServerRequest.h"
+// SPDX-SnippetEnd
 #include "VirtualDirectoryWindow.h"
 
 
@@ -657,16 +662,29 @@ TTracker::MessageReceived(BMessage* message)
 			// Fall through...
 		case kMountVolume:
 		case kMountAllNow:
-			MountServer().SendMessage(message);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// On the mount server's admin port (root services audit R11). A
+			// disk that is not the person's own asks an administrator first.
+			send_mount_server_request_async(*message,
+				message->what == kUnmountVolume
+					? B_TRANSLATE("Unmount a disk")
+					: B_TRANSLATE("Mount a disk"));
+// SPDX-SnippetEnd
 			break;
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 		case kMountNetworkShare:
-			// how that went is known when the server has answered
-			MountServer().SendMessage(message, this);
+		{
+			// how that went is known when the server has answered, on its
+			// admin port since 9 Dec 2026 (root services audit R11)
+			BMessenger replyTo(this);
+			send_mount_server_request_async(*message, NULL, &replyTo);
 			break;
+		}
 
 		case kNetworkShareReply:
 		{
