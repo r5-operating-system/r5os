@@ -773,6 +773,10 @@ InputServer::MessageReceived(BMessage* message)
 
 			case SYSTEM_SHUTTING_DOWN:
 			case IS_RETRY_UNSTARTED_DEVICES:
+			case IS_SAVE_SETTINGS:
+			case IS_SAVE_KEYMAP:
+				// The saves come only from input_server itself
+				// (_SaveLater()), after a change that was allowed.
 				if (!_SenderIsSystem(message))
 					refused = B_NOT_ALLOWED;
 				break;
@@ -1164,7 +1168,11 @@ InputServer::HandleGetSetKeyRepeatDelay(BMessage* message, BMessage* reply)
 	bigtime_t delay;
 	if (message->FindInt64("delay", &delay) == B_OK) {
 		fKeyboardSettings.SetKeyboardRepeatDelay(delay);
-		be_app_messenger.SendMessage(IS_SAVE_SETTINGS);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_SaveLater(IS_SAVE_SETTINGS);
+// SPDX-SnippetEnd
 
 		BMessage msg(IS_CONTROL_DEVICES);
 		msg.AddInt32("type", B_KEYBOARD_DEVICE);
@@ -1305,7 +1313,11 @@ InputServer::HandleSetModifierKey(BMessage* message, BMessage* reply)
 
 		// TODO: unmap the key ?
 
-		be_app_messenger.SendMessage(IS_SAVE_KEYMAP);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_SaveLater(IS_SAVE_KEYMAP);
+// SPDX-SnippetEnd
 
 		BMessage msg(IS_CONTROL_DEVICES);
 		msg.AddInt32("type", B_KEYBOARD_DEVICE);
@@ -1321,7 +1333,11 @@ status_t
 InputServer::HandleSetKeyboardLocks(BMessage* message, BMessage* reply)
 {
 	if (message->FindInt32("locks", (int32*)&fKeys.lock_settings) == B_OK) {
-		be_app_messenger.SendMessage(IS_SAVE_KEYMAP);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_SaveLater(IS_SAVE_KEYMAP);
+// SPDX-SnippetEnd
 
 		BMessage msg(IS_CONTROL_DEVICES);
 		msg.AddInt32("type", B_KEYBOARD_DEVICE);
@@ -1424,7 +1440,11 @@ InputServer::HandleGetSetMouseType(BMessage* message, BMessage* reply)
 			settings->SetMouseType(type);
 		}
 
-		be_app_messenger.SendMessage(IS_SAVE_SETTINGS);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_SaveLater(IS_SAVE_SETTINGS);
+// SPDX-SnippetEnd
 
 		return _PostMouseControlMessage(B_MOUSE_TYPE_CHANGED, mouseName);
 	}
@@ -1455,7 +1475,11 @@ InputServer::HandleGetSetMouseAcceleration(BMessage* message, BMessage* reply)
 			settings->SetAccelerationFactor(factor);
 		}
 
-		be_app_messenger.SendMessage(IS_SAVE_SETTINGS);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_SaveLater(IS_SAVE_SETTINGS);
+// SPDX-SnippetEnd
 
 		return _PostMouseControlMessage(B_MOUSE_ACCELERATION_CHANGED, mouseName);
 	}
@@ -1486,7 +1510,11 @@ InputServer::HandleGetSetMouseSpeed(BMessage* message, BMessage* reply)
 			settings->SetMouseSpeed(speed);
 		}
 
-		be_app_messenger.SendMessage(IS_SAVE_SETTINGS);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_SaveLater(IS_SAVE_SETTINGS);
+// SPDX-SnippetEnd
 
 		return _PostMouseControlMessage(B_MOUSE_SPEED_CHANGED, mouseName);
 	}
@@ -1524,7 +1552,11 @@ InputServer::HandleGetSetMouseMap(BMessage* message, BMessage* reply)
 			settings->SetMapping(*map);
 		}
 
-		be_app_messenger.SendMessage(IS_SAVE_SETTINGS);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_SaveLater(IS_SAVE_SETTINGS);
+// SPDX-SnippetEnd
 
 		return _PostMouseControlMessage(B_MOUSE_MAP_CHANGED, mouseName);
 	}
@@ -1557,7 +1589,11 @@ InputServer::HandleGetSetClickSpeed(BMessage* message, BMessage* reply)
 			settings->SetClickSpeed(clickSpeed);
 		}
 
-		be_app_messenger.SendMessage(IS_SAVE_SETTINGS);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_SaveLater(IS_SAVE_SETTINGS);
+// SPDX-SnippetEnd
 
 		return _PostMouseControlMessage(B_CLICK_SPEED_CHANGED, mouseName);
 	}
@@ -2075,8 +2111,6 @@ InputServer::_IsClientRequest(uint32 what)
 		case IS_ACQUIRE_INPUT:
 		case IS_RELEASE_INPUT:
 		case IS_SCREEN_BOUNDS_UPDATED:
-		case IS_SAVE_SETTINGS:
-		case IS_SAVE_KEYMAP:
 			return true;
 	}
 	return false;
@@ -2113,6 +2147,15 @@ InputServer::_PostLocal(BMessage* message)
 {
 	if (r5_admin_mark_local(message) == B_OK)
 		PostMessage(message);
+}
+
+
+//! Saves the settings or the keymap in the looper, marked as our own.
+void
+InputServer::_SaveLater(uint32 what)
+{
+	BMessage message(what);
+	_PostLocal(&message);
 }
 // SPDX-SnippetEnd
 
@@ -2189,7 +2232,11 @@ InputServer::HandleGetSetKeyRepeatRate(BMessage* message, BMessage* reply)
 	int32 keyRepeatRate;
 	if (message->FindInt32("rate", &keyRepeatRate) == B_OK) {
 		fKeyboardSettings.SetKeyboardRepeatRate(keyRepeatRate);
-		be_app_messenger.SendMessage(IS_SAVE_SETTINGS);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_SaveLater(IS_SAVE_SETTINGS);
+// SPDX-SnippetEnd
 
 		BMessage msg(IS_CONTROL_DEVICES);
 		msg.AddInt32("type", B_KEYBOARD_DEVICE);
