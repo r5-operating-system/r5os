@@ -8,8 +8,10 @@
 
 #include <Font.h>
 #include <InterfaceDefs.h>
+#include <Region.h>
 #include <View.h>
 
+#include <algorithm>
 #include <math.h>
 #include <string.h>
 
@@ -127,6 +129,36 @@ r5ui_draw_tag(BView* view, BRect frame, const char* label, const BFont& font,
 	view->SetFont(&oldFont);
 	view->SetDrawingMode(oldMode);
 	view->SetLowColor(oldLow);
+}
+
+
+void
+r5ui_stroke_dashed_round(BView* view, BRect frame, float radius)
+{
+	float c = std::max(radius, 1.0f);
+	BRegion dashes;
+	dashes.Include(BRect(frame.left, frame.top, frame.left + c,
+		frame.top + c));
+	dashes.Include(BRect(frame.right - c, frame.top, frame.right,
+		frame.top + c));
+	dashes.Include(BRect(frame.left, frame.bottom - c, frame.left + c,
+		frame.bottom));
+	dashes.Include(BRect(frame.right - c, frame.bottom - c, frame.right,
+		frame.bottom));
+	for (float x = frame.left + c + 1; x < frame.right - c; x += 7) {
+		float end = std::min(x + 3, frame.right - c);
+		dashes.Include(BRect(x, frame.top, end, frame.top));
+		dashes.Include(BRect(x, frame.bottom, end, frame.bottom));
+	}
+	for (float y = frame.top + c + 1; y < frame.bottom - c; y += 7) {
+		float end = std::min(y + 3, frame.bottom - c);
+		dashes.Include(BRect(frame.left, y, frame.left, end));
+		dashes.Include(BRect(frame.right, y, frame.right, end));
+	}
+	view->PushState();
+	view->ConstrainClippingRegion(&dashes);
+	view->StrokeRoundRect(frame, radius, radius);
+	view->PopState();
 }
 
 

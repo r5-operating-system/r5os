@@ -1,3 +1,7 @@
+R5 2026.1-dev Build 10099 - Glass and themes
+
+We fixed two bugs you could really see. The frosted glass works again, and the theme cards in Settings now match the rest of R5.
+
 R5 2026.1-dev Build 10098 - Try R5 or install it
 
 When you start R5 from a USB stick, it now opens with a welcome screen. Choose Try R5 to look around without changing anything on your computer, or Install R5 to put it on a disk. Your language and keyboard are at the top right.

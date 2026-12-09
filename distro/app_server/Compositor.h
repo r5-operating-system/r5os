@@ -272,6 +272,8 @@ private:
 			bool				_ShadowSettleDamage(bigtime_t now);
 			bool				_EnsureGlassCache(Layer* layer,
 									const BRegion& glass);
+			// 9 Dec 2026: a blur this frame does not record is redone
+			void				_KeepBlurStale(Layer* layer);
 			bool				_EnsureScratch();
 			void				_RecordBlur(Layer* layer, uint64 frame,
 									uint32 frameStride);
