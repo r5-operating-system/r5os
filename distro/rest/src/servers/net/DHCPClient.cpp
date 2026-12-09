@@ -865,12 +865,16 @@ DHCPClient::_SendNetServerMessage(BMessage& message, BMessage& reply)
 	// NetServer may be waiting for this looper while it answers. Do not
 	// hold the looper lock across the synchronous reply; the timeout stays
 	// as a backstop for a net_server that is busy elsewhere.
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// net_server takes network changes only from its own team (audit P9).
 	r5_admin_mark_local(&message);
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+	// SPDX-License-Identifier: MIT
 	UnlockLooper();
 	status_t status = Target().SendMessage(&message, &reply,
 		AS_USECS(NET_SERVER_REPLY_TIMEOUT),

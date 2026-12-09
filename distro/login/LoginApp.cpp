@@ -2504,14 +2504,10 @@ LoginApp::_AppServerCreateDesktop(uid_t uid, bool activate)
 status_t
 LoginApp::_AppServerActivateDesktop(uid_t uid)
 {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	// Audit P1: Login shows a person's desktop, so the secure screen of the
 	// team monitor is over.
 	if (uid != 0)
 		fTeamMonitorOpen = false;
-// SPDX-SnippetEnd
 	BMessenger appServer("application/x-vnd.Haiku-app_server");
 	if (!appServer.IsValid())
 		return B_ERROR;
@@ -2915,9 +2911,6 @@ is_r5_package(const BPackageKit::BPackageInfo& info)
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 // Accounts and privilege audit P20 (9 Dec 2026): an interpreter runs what
 // it is given. Its package says nothing about the script, so the prompt
 // must not call it a verified publisher (with Yes as the default button).
@@ -2945,7 +2938,6 @@ is_interpreter(const char* path)
 	}
 	return false;
 }
-// SPDX-SnippetEnd
 
 
 static bool
@@ -2955,12 +2947,8 @@ program_origin(const char* path, BString& package, BString& publisher)
 		|| strncmp(path, "/boot/system/non-packaged/", 26) == 0) {
 		return false;
 	}
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	if (is_interpreter(path))
 		return false;
-	// SPDX-SnippetEnd
 	fs_info fs;
 	if (fs_stat_dev(dev_for_path(path), &fs) != 0
 		|| strcmp(fs.fsh_name, "packagefs") != 0) {

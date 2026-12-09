@@ -362,9 +362,6 @@ Registrar::VerifiedSenderUID(const BMessage* message, uid_t* _uid)
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 //! The uid and the team the kernel named for a message that came through
 //! the public port (stamped by _PortProxyLoop()).
 /*static*/ bool
@@ -423,7 +420,6 @@ reply_runner_error(BMessage* request, status_t error)
 	reply.AddInt32("error", error);
 	request->SendReply(&reply);
 }
-// SPDX-SnippetEnd
 
 
 /*static*/ status_t

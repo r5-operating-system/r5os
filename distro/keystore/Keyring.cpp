@@ -663,7 +663,11 @@ Keyring::_DecryptFromFlatBuffer()
 		return B_OK;
 
 	BMessage container;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	status_t result;
+	// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
@@ -702,7 +706,11 @@ Keyring::_DecryptFromFlatBuffer()
 	} else {
 // SPDX-SnippetEnd
 	fFlatBuffer.Seek(0, SEEK_SET);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	result = container.Unflatten(&fFlatBuffer);
+	// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
