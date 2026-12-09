@@ -32,6 +32,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
+#include <limits.h>
 #include <new>
 #include <pthread.h>
 #include <pwd.h>
@@ -1837,4 +1838,42 @@ r5_admin_read_home_file(const char* home, const char* relative,
 		data.SetSize(0);
 	data.Seek(0, SEEK_SET);
 	return status;
+}
+
+
+// #pragma mark - give up uid 0 (9 Dec 2026)
+
+
+status_t
+r5_admin_become(uid_t uid)
+{
+	if (uid == 0)
+		return B_BAD_VALUE;
+	if (geteuid() != 0)
+		return geteuid() == uid && getuid() == uid ? B_OK : B_NOT_ALLOWED;
+
+	struct passwd entry;
+	struct passwd* account = NULL;
+	char buffer[4096];
+	if (getpwuid_r(uid, &entry, buffer, sizeof(buffer), &account) != 0
+		|| account == NULL) {
+		return B_NAME_NOT_FOUND;
+	}
+	gid_t gid = account->pw_gid;
+	gid_t groups[NGROUPS_MAX];
+	int count = NGROUPS_MAX;
+	if (getgrouplist(account->pw_name, gid, groups, &count) < 0) {
+		groups[0] = gid;
+		count = 1;
+	}
+	if (setgroups(count, groups) != 0 || setgid(gid) != 0
+		|| setuid(uid) != 0) {
+		return B_NOT_ALLOWED;
+	}
+	// no way back
+	if (geteuid() != uid || getuid() != uid || getegid() != gid
+		|| setuid(0) == 0) {
+		return B_NOT_ALLOWED;
+	}
+	return B_OK;
 }
