@@ -11,6 +11,7 @@
 #include <CheckBox.h>
 #include <LayoutBuilder.h>
 #include <NumberFormat.h>
+#include <R5UI.h>
 #include <Slider.h>
 #include <StringFormat.h>
 #include <StringView.h>
@@ -469,7 +470,7 @@ Ruler::Draw(BRect updateRect)
 			+ roundf(16 * scale) - 1);
 	float radius = roundf(3 * scale);
 	SetHighColor(stripColor);
-	FillRoundRect(strip, radius, radius);
+	r5_fill_round_rect(this, strip, radius, radius);
 	SetHighColor(marginColor);
 	BRect leftMargin(strip.left + 1, strip.top + 1,
 		floorf(_X(fSetup.left_margin)), strip.bottom - 1);

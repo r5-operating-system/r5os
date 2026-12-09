@@ -1,0 +1,50 @@
+SubDir HAIKU_TOP src servers print_addon ;
+
+UsePrivateHeaders shared print ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# R5 (docs/PRINTERS.md, "Who runs what"): the Page setup and Print setup
+# window moved here from print_server, and the preview (libprint) is shown
+# here, both as the person who prints.
+UsePrivateHeaders interface locale ;
+SubDirHdrs [ FDirName $(HAIKU_TOP) headers libs print libprint ] ;
+# SPDX-SnippetEnd
+
+AddResources print_addon_server :
+	print_addon_server.rdef
+;
+
+Application print_addon_server :
+	PrintAddOnServerApplication.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	ConfigWindow.cpp
+# SPDX-SnippetEnd
+;
+
+LinkAgainst print_addon_server :
+	be
+	root
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	translation
+	libprint.a
+# SPDX-SnippetEnd
+	libprintutils.a
+	localestub
+	[ TargetLibsupc++ ]
+;
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+DoCatalogs print_addon_server :
+	x-vnd.haiku-print-addon-server
+	:
+	ConfigWindow.cpp
+	PrintAddOnServerApplication.cpp
+;
+# SPDX-SnippetEnd

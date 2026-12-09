@@ -246,6 +246,24 @@ BColorDots::Draw(BRect updateRect)
 		color.alpha = 255;
 		if (!IsEnabled())
 			color = blend(panel, color, 0.4f);
+		// The focus ring is a filled circle 1 px outside the selection
+		// ring, drawn first: a 1 px StrokeEllipse() left its arcs pale.
+		bool focusRing = IsFocus() && Window() != NULL
+			&& Window()->IsActive()
+			&& (Value() == i || (Value() < 0 && i == 0));
+		if (focusRing) {
+			BRect ring(dot);
+			ring.InsetBy(-px(4) - 1, -px(4) - 1);
+			SetHighColor(ui_color(B_KEYBOARD_NAVIGATION_COLOR));
+			FillEllipse(BRect(ring.left, ring.top, ring.right + 1,
+				ring.bottom + 1));
+			if (Value() != i) {
+				ring.InsetBy(1, 1);
+				SetHighColor(panel);
+				FillEllipse(BRect(ring.left, ring.top, ring.right + 1,
+					ring.bottom + 1));
+			}
+		}
 		if (Value() == i) {
 			// box-shadow: 0 0 0 2px card, 0 0 0 4px colour
 			BRect ring(dot);
@@ -258,23 +276,17 @@ BColorDots::Draw(BRect updateRect)
 			FillEllipse(BRect(ring.left, ring.top, ring.right + 1,
 				ring.bottom + 1));
 		}
-		SetHighColor(color);
-		FillEllipse(BRect(dot.left, dot.top, dot.right + 1, dot.bottom + 1));
+		BRect face(dot.left, dot.top, dot.right + 1, dot.bottom + 1);
 		// A very light dot (white) needs an edge to be seen on a light
 		// panel; the others are drawn as the Theme page always drew them.
+		// The edge is filled under the dot, so it is as even as the sides.
 		if (color.red + color.green + color.blue > 3 * 220) {
 			SetHighColor(tint_color(panel, B_DARKEN_2_TINT));
-			StrokeEllipse(BRect(dot.left, dot.top, dot.right + 1,
-				dot.bottom + 1));
+			FillEllipse(face);
+			face.InsetBy(1, 1);
 		}
-		if (IsFocus() && Window() != NULL && Window()->IsActive()
-			&& (Value() == i || (Value() < 0 && i == 0))) {
-			BRect ring(dot);
-			ring.InsetBy(-px(4) - 1, -px(4) - 1);
-			SetHighColor(ui_color(B_KEYBOARD_NAVIGATION_COLOR));
-			StrokeEllipse(BRect(ring.left, ring.top, ring.right + 1,
-				ring.bottom + 1));
-		}
+		SetHighColor(color);
+		FillEllipse(face);
 	}
 	SetDrawingMode(B_OP_COPY);
 }
