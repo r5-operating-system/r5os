@@ -25,6 +25,7 @@
 
 #include "CardStrip.h"
 
+#include "CardDrawing.h"
 #include "R5UI.h"
 
 #include <Bitmap.h>
@@ -33,7 +34,6 @@
 #include <InterfaceDefs.h>
 #include <LayoutUtils.h>
 #include <Message.h>
-#include <Region.h>
 #include <String.h>
 #include <Window.h>
 
@@ -1143,27 +1143,8 @@ BCardStrip::_DrawEndCard(BRect frame)
 
 	float r = std::max(be_plain_font->Size() * 0.25f, roundf(4 * u));
 	PushState();
-	BRegion dashes;
-	dashes.Include(BRect(frame.left, frame.top, frame.left + r, frame.top + r));
-	dashes.Include(BRect(frame.right - r, frame.top, frame.right,
-		frame.top + r));
-	dashes.Include(BRect(frame.left, frame.bottom - r, frame.left + r,
-		frame.bottom));
-	dashes.Include(BRect(frame.right - r, frame.bottom - r, frame.right,
-		frame.bottom));
-	for (float x = frame.left + r + 1; x < frame.right - r; x += 7) {
-		float end = std::min(x + 3, frame.right - r);
-		dashes.Include(BRect(x, frame.top, end, frame.top));
-		dashes.Include(BRect(x, frame.bottom, end, frame.bottom));
-	}
-	for (float y = frame.top + r + 1; y < frame.bottom - r; y += 7) {
-		float end = std::min(y + 3, frame.bottom - r);
-		dashes.Include(BRect(frame.left, y, frame.left, end));
-		dashes.Include(BRect(frame.right, y, frame.right, end));
-	}
-	ConstrainClippingRegion(&dashes);
 	SetHighColor(line);
-	StrokeRoundRect(frame, r, r);
+	r5ui_stroke_dashed_round(this, frame, r);
 	PopState();
 
 	// The plus in a ring, in the place of the picture.

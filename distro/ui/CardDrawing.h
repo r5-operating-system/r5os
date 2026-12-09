@@ -47,6 +47,13 @@ void		r5ui_draw_tag(BView* view, BRect frame, const char* label,
 				rgb_color textColor, bool round);
 
 
+//!	A 1 pixel line round \a frame in the view's high color: 4 on and 3 off
+//	on the straight sides, the corners of \a radius solid. The dash of the
+//	Theme page's "Save as theme…" card (BChoiceCard::SetDashedBorder(),
+//	BCardStrip's end card). The view's state is put back.
+void		r5ui_stroke_dashed_round(BView* view, BRect frame, float radius);
+
+
 }	// namespace BAppearanceKit
 
 

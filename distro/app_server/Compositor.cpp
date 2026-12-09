@@ -2839,6 +2839,10 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 				"signals %zu shares %" B_PRId32 " skipped 0",
 				(fLateLogged - slotStart) / 1000, fPendingSlot,
 				fPendingSignals, fPendingShares);
+			// 9 Dec 2026: nothing of this frame was recorded; the kept
+			// blur _PrepareEffects() counted as made stays to be made
+			for (int32 i = 0; i < layers.CountItems(); i++)
+				_KeepBlurStale(layers.ItemAt(i));
 			Damage(damage);
 			return true;
 		} else {
@@ -3025,8 +3029,11 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			bool outlineHit = layer->outline.CountRects() > 0
 				&& damage.Intersects(layer->outline.Frame());
 			if (part.CountRects() == 0 && edgePart.CountRects() == 0
-				&& !shadowHit && !outlineHit)
+				&& !shadowHit && !outlineHit) {
+				// 9 Dec 2026: its blur is not recorded; it stays to do
+				_KeepBlurStale(layer);
 				continue;
+			}
 		}
 		if (withEffects) {
 			// The blur reads what lies below, before this window's own
