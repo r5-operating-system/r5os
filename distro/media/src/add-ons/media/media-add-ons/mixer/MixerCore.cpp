@@ -69,6 +69,9 @@ struct chan_info {
 static bool
 read_virtual_surround_enabled()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	// The computer's driver settings (home layout, 9 Dec 2026), which Media
 	// writes through the lock; the old place in /boot/home until R5 2027.1.
 	int fd = open("/boot/system/settings/kernel/drivers/virtual_surround",
@@ -77,6 +80,7 @@ read_virtual_surround_enabled()
 		fd = open("/boot/home/config/settings/kernel/drivers/virtual_surround",
 			O_RDONLY);
 	}
+// SPDX-SnippetEnd
 	if (fd < 0)
 		return false;
 
