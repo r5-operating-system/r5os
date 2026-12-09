@@ -44,7 +44,7 @@ over(rgb_color base, rgb_color over, float amount)
 }
 
 
-//!  color with  amount (0 to 1) as its alpha: a layer that is drawn
+//! \a color with \a amount (0 to 1) as its alpha: a layer that is drawn
 //! with B_ALPHA_COMPOSITE over the card. On glass the compose lays it over
 //! the same glass as the card (LIBR5.md, "What glass means for the
 //! pixels"); an opaque colour hid the glass (29 Nov 2026).

@@ -172,7 +172,7 @@ MIMEManager::_Sender(BMessage* message, uid_t& uid)
 }
 
 
-/*!	A notice from the registrar (uid 0) goes only to a program of  uid.
+/*!	A notice from the registrar (uid 0) goes only to a program of \a uid.
 	The owner is the team that owns the messenger's port: the team in a
 	BMessenger is the sender's own word.
 */

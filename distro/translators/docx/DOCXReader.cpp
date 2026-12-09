@@ -4372,7 +4372,7 @@ Reader::_ContentsField(pugi::xml_node paragraph, std::string* instruction)
 }
 
 
-//! Removes the runs up to the field's end mark from  paragraph when text
+//! Removes the runs up to the field's end mark from \a paragraph when text
 //! follows that mark. Returns whether such text was left.
 bool
 Reader::_TrimFieldEnd(pugi::xml_node paragraph)

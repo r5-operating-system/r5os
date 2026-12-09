@@ -188,7 +188,7 @@ r5_real_event_fields_equal(const BMessage& a, const BMessage& b)
 	return true;
 }
 
-/*!	The modifier state of  modifiers as an index into a shortcut's table.
+/*!	The modifier state of \a modifiers as an index into a shortcut's table.
 	The generic bits (B_SHIFT_KEY, ...) follow from the left and right keys;
 	a generic bit without a side counts as the left key.
 */
