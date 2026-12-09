@@ -178,13 +178,13 @@ nvme_mem_alloc_dma(dma_device device, size_t size, size_t align,
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void*
 nvme_mem_alloc_node(size_t size, size_t align, unsigned int node_id,
 	phys_addr_t* paddr)
 {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	// For the controller nvme_disk named, if this is its thread.
 	dma_device device = NULL;
 	if (sDMAWindowThread == find_thread(NULL))
@@ -194,8 +194,8 @@ nvme_mem_alloc_node(size_t size, size_t align, unsigned int node_id,
 			"physical addresses\n");
 	}
 	return nvme_mem_alloc_dma(device, size, align, paddr);
-// SPDX-SnippetEnd
 }
+// SPDX-SnippetEnd
 
 
 void*
@@ -233,8 +233,8 @@ nvme_free(void* addr)
 		}
 		delete dmaArea;
 	}
-// SPDX-SnippetEnd
 	delete_area(area);
+// SPDX-SnippetEnd
 }
 
 

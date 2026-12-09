@@ -10,7 +10,11 @@
 
 
 #include <condition_variable.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <OS.h>
+// SPDX-SnippetEnd
 #include <SupportDefs.h>
 #include <lock.h>
 
