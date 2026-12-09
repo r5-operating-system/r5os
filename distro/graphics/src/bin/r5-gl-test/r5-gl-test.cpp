@@ -72,18 +72,8 @@ gpu_available(const char* node)
 static bool
 zink_asked()
 {
-	static const char* const kSettings[] = {
-		"/boot/system/settings/kernel/drivers/radeon_hd",
-		"/boot/home/config/settings/kernel/drivers/radeon_hd",
-	};
-	void* handle = NULL;
-	for (size_t i = 0; i < sizeof(kSettings) / sizeof(kSettings[0]); i++) {
-		struct stat st;
-		if (stat(kSettings[i], &st) != 0 && errno == ENOENT)
-			continue;
-		handle = load_driver_settings(kSettings[i]);
-		break;
-	}
+	void* handle = load_driver_settings(
+		"/boot/system/settings/kernel/drivers/radeon_hd");
 	// No file: nothing turns Zink off; the bit decides.
 	bool asked = true;
 	if (handle != NULL) {

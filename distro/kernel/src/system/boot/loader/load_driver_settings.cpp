@@ -123,14 +123,8 @@ load_driver_settings(stage2_args* /*args*/, Directory* volume)
 {
 	// Home layout (owner, 9 Dec 2026): the driver settings belong to the
 	// computer, /boot/system/settings/kernel/drivers on the boot volume
-	// itself (BFS, not packagefs). A disk from before that layout still has
-	// them in /boot/home/config/settings/kernel/drivers until the first Sign
-	// in moves them; that folder is read first, so a file of the same name
-	// in the system folder comes later in the list and wins (the list is
-	// searched from its head, and each file is added at the head). The old
-	// folder is read until R5 2027.1.
-	load_driver_settings_directory(volume,
-		"home/config/settings/kernel/drivers");
+	// itself (BFS, not packagefs). The old folder in /boot/home is not
+	// read (#5165).
 	load_driver_settings_directory(volume, "system/settings/kernel/drivers");
 	return B_OK;
 }
