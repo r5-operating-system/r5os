@@ -14,6 +14,11 @@ FILES = (
     "src/add-ons/mail_daemon/inbound_protocols/pop3/Jamfile",
     "src/add-ons/mail_daemon/inbound_protocols/imap/Jamfile",
     "src/add-ons/mail_daemon/inbound_protocols/imap/Settings.cpp",
+    # IMAP IDLE (docs/design/MAIL.md).
+    "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPConnectionWorker.cpp",
+    "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPConnectionWorker.h",
+    "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/Protocol.cpp",
+    "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/Protocol.h",
 )
 
 
