@@ -86,6 +86,13 @@ float r5_avatar_icon_side(float circleSide);</div>
 				temporary file is removed and the old file is left alone. <code class="inline">path</code> must be
 				absolute, and <code class="inline">data</code> may be <code class="inline">NULL</code> only when
 				<code class="inline">size</code> is 0. The new file gets mode 0644.</p></div>
+			<div class="member"><div class="sig">status_t r5_replace_file_typed(const char* path, const void* data,
+	size_t size, const char* mimeType);</div>
+				<p>Added 7 Dec 2026. Works like <code class="inline">r5_replace_file()</code>, and gives the temporary
+				file <code class="inline">mimeType</code> as its <code class="inline">BEOS:TYPE</code> before the
+				rename. The file therefore never appears in Tracker without its type, as a just-saved document with
+				the generic icon. <code class="inline">B_BAD_VALUE</code> for a <code class="inline">NULL</code> or
+				empty <code class="inline">mimeType</code>.</p></div>
 <pre class="code"><span class="k">float</span> side = r5_avatar_icon_side(44);
 BBitmap* people = r5_mime_icon_bitmap(<span class="s">"application/x-vnd.Be-PEPL"</span>, side);
 r5_avatar_draw(<span class="k">this</span>, BRect(0, 0, 43, 43), people, <span class="k">true</span>);</pre>
