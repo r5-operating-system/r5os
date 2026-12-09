@@ -62,7 +62,11 @@ extern "C" {
 #include <shared.h>
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 //#define TRACE_WLAN
+// SPDX-SnippetEnd
 #ifdef TRACE_WLAN
 #	define TRACE(x...) dprintf(x);
 #else
@@ -83,9 +87,10 @@ static net_notifications_module_info* sNotificationModule;
  * priv(9) NET80211 checks.
  * Return 0 if operation is allowed, E* (usually EPERM) otherwise.
  */
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
- * SPDX-License-Identifier: MIT
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+/*
  * The network server and the supplicant run as root. The signed-in
  * person scans through the kit and does not set keys.
  */
@@ -98,14 +103,18 @@ ieee80211_r5_root(void)
 		return 0;
 	return thread->team->effective_uid == 0;
 }
-/* SPDX-SnippetEnd */
+// SPDX-SnippetEnd
 
 int
 ieee80211_priv_check_vap_getkey(u_long cmd __unused,
      struct ieee80211vap *vap __unused, struct ifnet *ifp __unused)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (!ieee80211_r5_root())
 		return EPERM;
+	// SPDX-SnippetEnd
 	return 0;
 }
 
@@ -120,8 +129,12 @@ int
 ieee80211_priv_check_vap_setmac(u_long cmd __unused,
      struct ieee80211vap *vap __unused, struct ifnet *ifp __unused)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (!ieee80211_r5_root())
 		return EPERM;
+	// SPDX-SnippetEnd
 	return 0;
 }
 
@@ -129,8 +142,12 @@ int
 ieee80211_priv_check_create_vap(u_long cmd __unused,
     struct ieee80211vap *vap __unused, struct ifnet *ifp __unused)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (!ieee80211_r5_root())
 		return EPERM;
+	// SPDX-SnippetEnd
 	return 0;
 }
 
@@ -174,14 +191,22 @@ start_wlan(device_t device)
 	if (ic == NULL)
 		return B_BAD_VALUE;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Ian
+	// SPDX-License-Identifier: MIT
 	// Like FreeBSD's ieee80211_clone(), pass a zeroed BSSID rather than
 	// NULL: drivers may copy it unconditionally.
 	static const uint8_t zeroBssid[IEEE80211_ADDR_LEN] = {};
+	// SPDX-SnippetEnd
 	struct ieee80211vap* vap = ic->ic_vap_create(ic, "wlan",
 		device_get_unit(device),
 		IEEE80211_M_STA,		// mode
 		0,						// flags
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Ian
+		// SPDX-License-Identifier: MIT
 		zeroBssid,				// BSSID
+		// SPDX-SnippetEnd
 		ic->ic_macaddr);		// MAC address
 
 	if (vap == NULL)

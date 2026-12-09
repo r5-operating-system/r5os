@@ -45,6 +45,7 @@
 #include <string>
 #include <vector>
 
+#include "DocumentTime.h"
 #include "Measure.h"
 #include "miniz.h"
 #include "ZipRead.h"
@@ -3278,40 +3279,6 @@ Reader::_Vml(pugi::xml_node pict, bool object)
 // #pragma mark - tracked changes and comments (round 6)
 
 
-//! The seconds since 1970 of a UTC date (timegm() is not in every libc).
-static time_t
-utc_time(const struct tm& parts)
-{
-	int32 year = parts.tm_year + 1900;
-	int32 month = parts.tm_mon + 1;
-	year -= month <= 2 ? 1 : 0;
-	int32 era = (year >= 0 ? year : year - 399) / 400;
-	int32 yearOfEra = year - era * 400;
-	int32 dayOfYear = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5
-		+ parts.tm_mday - 1;
-	int32 dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100
-		+ dayOfYear;
-	int64 days = static_cast<int64>(era) * 146097 + dayOfEra - 719468;
-	return (time_t)(days * 86400 + parts.tm_hour * 3600 + parts.tm_min * 60
-		+ parts.tm_sec);
-}
-
-
-//! "2026-12-04T10:20:00Z" as a time; 0 when it is not one.
-static time_t
-parse_time(const char* text)
-{
-	struct tm parts;
-	memset(&parts, 0, sizeof(parts));
-	if (sscanf(text, "%d-%d-%dT%d:%d:%d", &parts.tm_year, &parts.tm_mon,
-			&parts.tm_mday, &parts.tm_hour, &parts.tm_min, &parts.tm_sec) < 3)
-		return 0;
-	parts.tm_year -= 1900;
-	parts.tm_mon -= 1;
-	return utc_time(parts);
-}
-
-
 //! A change for w:ins or w:del: the one before when it is of the same kind,
 //! author and time.
 int32
@@ -3325,7 +3292,7 @@ Reader::_Change(pugi::xml_node node, uint32 what)
 	if (fLastChange != 0 && key == fLastChangeKey)
 		return fLastChange;
 	fLastChange = fDocument.AddChange(what, author.c_str(),
-		parse_time(date.c_str()));
+		document_parse_time(date.c_str()));
 	fLastChangeKey = key;
 	return fLastChange;
 }
@@ -3338,7 +3305,7 @@ Reader::_FormatChange(pugi::xml_node node, int32 change)
 {
 	uint32 what = 0;
 	BString author = node.attribute("w:author").value();
-	time_t when = parse_time(node.attribute("w:date").value());
+	time_t when = document_parse_time(node.attribute("w:date").value());
 	if (change != 0
 		&& fDocument.GetChange(change, &what, &author, &when) != B_OK)
 		what = 0;
@@ -3402,7 +3369,7 @@ Reader::_ReadComments()
 				parent = up->second;
 		}
 		int32 id = fDocument.AddComment(comment.attribute("w:author").value(),
-			parse_time(comment.attribute("w:date").value()), text.c_str(),
+			document_parse_time(comment.attribute("w:date").value()), text.c_str(),
 			parent);
 		if (id == 0)
 			continue;
