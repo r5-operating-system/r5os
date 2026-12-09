@@ -69,15 +69,15 @@ check_for_boot_keys(void)
 		if (keycode == 0x3920) {
 			// space - option menu
 			options |= BOOT_OPTION_MENU;
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		} else if (keycode == 0x011B) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			// R5: ESC opens the menu too (row 22 of
 			// docs/design/INSTALLER.md); debug output is in Debug options
 			options |= BOOT_OPTION_MENU;
+			// SPDX-SnippetEnd
  		}
-		// SPDX-SnippetEnd
 	}
 
 	dprintf("options = %d\n", options);

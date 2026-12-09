@@ -43,17 +43,25 @@ has_cache_expired(const ThreadData* threadData)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 /*!	A core with nothing to do and nothing on its way. A core stays in its
 	package's list of idle ones until it gets to run the thread it was given,
 	so the list alone sent two threads woken together to the same core, where
 	the second waited for the first while other cores sat idle.
 */
+// SPDX-SnippetEnd
 static CoreEntry*
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 find_idle_core(const ThreadData* threadData)
 {
 	// Cores of several speeds: the fastest idle one.
 	if (gHeterogeneousCores)
 		return FastestIdleCore(threadData, 0);
+// SPDX-SnippetEnd
 
 	// wake new package
 	PackageEntry* package = gIdlePackageList.Last();
@@ -61,26 +69,38 @@ find_idle_core(const ThreadData* threadData)
 		// wake new core
 		package = PackageEntry::GetMostIdlePackage();
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	if (package == NULL)
 		return NULL;
+	// SPDX-SnippetEnd
 
 	CPUSet mask = threadData->GetCPUMask();
 	const bool useMask = !mask.IsEmpty();
 
 	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	CoreEntry* fallback = NULL;
 	const bool preferLocalCache = gCacheDomainCount > 1
 		&& threadData->Core() != NULL;
 	const int32 localCache = preferLocalCache
 		? threadData->Core()->CacheDomain() : -1;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	for (int32 index = 0; index < smp_get_num_cpus(); index++) {
 		CoreEntry* core = package->GetIdleCore(index);
 		if (core == NULL)
 			break;
 		if (useMask && !core->CPUMask().Matches(mask))
 			continue;
+	// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		if (core->ThreadCount() == 0) {
 			if (!preferLocalCache || core->CacheDomain() == localCache)
 				return core;
@@ -90,8 +110,11 @@ find_idle_core(const ThreadData* threadData)
 	}
 	if (fallback != NULL)
 		return fallback;
-	// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	// The package lists lag behind (a core leaves them only when it runs
 	// what it was given): ask the cores themselves.
 	return FastestIdleCore(threadData, 0);
@@ -154,9 +177,14 @@ choose_core(const ThreadData* threadData)
 		faster = faster_core_with_idle_cpu(threadData, 0);
 	if (faster != NULL)
 		return faster;
+	// SPDX-SnippetEnd
 	if (core == NULL) {
 		ReadSpinLocker coreLocker(gCoreHeapsLock);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		int32 index = 0;
+		// SPDX-SnippetEnd
 		// no idle cores, use least occupied core
 		do {
 			core = gCoreLoadHeap.PeekMinimum(index++);
@@ -182,6 +210,9 @@ rebalance(const ThreadData* threadData)
 	CoreEntry* core = threadData->Core();
 	ASSERT(core != NULL);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	// Cores of several speeds: where the thread would run at once without
 	// taking anyone's place - its own core when that has nothing to do, else
 	// the fastest idle one - unless a faster core has nothing to do either,
@@ -226,6 +257,7 @@ rebalance(const ThreadData* threadData)
 		if (idle != NULL)
 			return idle;
 	}
+	// SPDX-SnippetEnd
 
 	// Get the least loaded core.
 	ReadSpinLocker coreLocker(gCoreHeapsLock);
@@ -250,12 +282,16 @@ rebalance(const ThreadData* threadData)
 	ASSERT(other != NULL);
 
 	// Check if the least loaded core is significantly less loaded than
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	// the current one. For the current one that is what its threads ask
 	// for: GetLoad() stops at "all of it", and a core with two threads that
 	// each want a processor to themselves looked no fuller than a core with
 	// one. The second thread then never left (moving it "would not bring
 	// the two loads closer"), while another core sat idle.
 	int32 coreLoad = core->GetRequestedLoad();
+	// SPDX-SnippetEnd
 	int32 otherLoad = other->GetLoad();
 	if (other == core || otherLoad + kLoadDifference >= coreLoad)
 		return core;
@@ -265,9 +301,13 @@ rebalance(const ThreadData* threadData)
 	int32 difference = coreLoad - otherLoad - kLoadDifference;
 	ASSERT(difference > 0);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	int32 threadLoad = threadData->GetLoad()
 		/ std::max(core->CPUCount(), (int32)1);
 		// (0 while its last CPU is being disabled)
+	// SPDX-SnippetEnd
 	return difference >= threadLoad ? other : core;
 }
 

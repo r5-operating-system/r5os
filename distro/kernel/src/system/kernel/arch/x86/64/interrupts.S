@@ -4,11 +4,15 @@
  * Distributed under the terms of the MIT License.
  */
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * R5OS modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work.
  */
+// SPDX-SnippetEnd
 
 
 #include <asm_defs.h>
@@ -92,7 +96,11 @@
 	movb	$1, THREAD_in_kernel(%r12);							\
 																\
 	addl	$1, THREAD_time_seq(%r12);
+// SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #define UPDATE_THREAD_KERNEL_TIME()								\
 	call	system_time;										\
 	movq	%rax, %r13;											\
@@ -110,11 +118,7 @@
 	movb	$0, THREAD_in_kernel(%r12);							\
 																\
 	addl	$1, THREAD_time_seq(%r12);
-// SPDX-SnippetEnd
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 // R5: sets ZF when the user RIP in the iframe at RBP is canonical (48-bit;
 // with 5-level paging a user RIP is still below USER_TOP). Clobbers RAX, RCX.
 #define TEST_IFRAME_IP_CANONICAL()								\
@@ -232,13 +236,13 @@ STATIC_FUNCTION(intr_bottom):
 	// Coming from user-mode requires special handling.
 	testl	$3, 24(%rsp)
 	jnz		intr_bottom_user
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// R5: no speculation past the CPL test with the GS base of the user
 	// (swapgs, CVE-2019-1125). The user path has its lfence after swapgs.
 	lfence
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	// Push the rest of the interrupt frame to the stack.
 	PUSH_IFRAME_BOTTOM(IFRAME_TYPE_OTHER)
@@ -252,19 +256,27 @@ STATIC_FUNCTION(intr_bottom):
 	// exception.
 	orq		$X86_EFLAGS_RESUME, IFRAME_flags(%rbp)
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// xsave needs a 64-byte alignment; only the 64-byte XSAVE header needs zeroing
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetEnd
 	andq	$~63, %rsp
 	movq	(gFPUSaveLength), %rcx
 	subq	%rcx, %rsp
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	cmpq	$576, %rcx
 	jb		1f
 	leaq	512(%rsp), %rdi
 	movq	$8, %rcx
 	xorl	%eax, %eax
+	// SPDX-SnippetEnd
 	rep stosq
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 1:
 // SPDX-SnippetEnd
 	movl	(gXsaveMask), %eax
@@ -352,11 +364,11 @@ STATIC_FUNCTION(intr_bottom_user):
 	CODEPATCH_END(ALTCODEPATCH_TAG_XRSTOR)
 	movq	%rbp, %rsp
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	GUARD_USER_RETURN_IP()
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	// Restore the saved registers.
 	RESTORE_IFRAME()
 
@@ -390,11 +402,11 @@ STATIC_FUNCTION(intr_bottom_user):
 	CODEPATCH_END(ALTCODEPATCH_TAG_XRSTOR)
 	movq	%rbp, %rsp
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	GUARD_USER_RETURN_IP()
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	// Restore the saved registers.
 	RESTORE_IFRAME()
 
@@ -419,12 +431,12 @@ FUNCTION(x86_64_syscall_entry):
 	// scratch space to store the user stack pointer in before we can push it
 	// to the stack.
 	swapgs
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// R5: GS is used right below; no speculation with the old GS base.
 	lfence
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	movq	%rsp, %gs:ARCH_THREAD_user_rsp
 	movq	%gs:ARCH_THREAD_syscall_rsp, %rsp
 
@@ -441,13 +453,13 @@ FUNCTION(x86_64_syscall_entry):
 	push	$99							// vector
 	PUSH_IFRAME_BOTTOM(IFRAME_TYPE_SYSCALL)
 	cld
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	CODEPATCH_START
 	.byte X86_NOP3
 	CODEPATCH_END(ALTCODEPATCH_TAG_VZEROUPPER)
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	// Frame pointer is the iframe.
 	movq	%rsp, %rbp
@@ -534,15 +546,15 @@ FUNCTION(x86_64_syscall_entry):
 
 	CLEAR_FPU_STATE()
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// R5: SYSRET loads RCX into RIP. On Intel a non-canonical RCX raises #GP
 	// in kernel mode with the user RSP already loaded. Such a RIP returns
 	// through IRETQ, where GUARD_USER_RETURN_IP() handles it.
 	TEST_IFRAME_IP_CANONICAL()
 	jne		.Liret
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	// Restore the iframe and RCX/R11 for SYSRET.
 	RESTORE_IFRAME()
@@ -626,11 +638,11 @@ FUNCTION(x86_64_syscall_entry):
 	fxrstorq	(%rdi)
 	CODEPATCH_END(ALTCODEPATCH_TAG_XRSTOR)
 .Liret:
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	GUARD_USER_RETURN_IP()
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	// Restore the saved registers.
 	RESTORE_IFRAME()
 
@@ -710,11 +722,11 @@ FUNCTION(x86_return_to_userland):
 
 	CLEAR_FPU_STATE()
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	GUARD_USER_RETURN_IP()
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	// Restore the frame and return.
 	RESTORE_IFRAME()
 	swapgs
@@ -739,11 +751,11 @@ FUNCTION(x86_return_to_userland):
 1:
 	CLEAR_FPU_STATE()
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	GUARD_USER_RETURN_IP()
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	// Restore the frame and return.
 	RESTORE_IFRAME()
 	swapgs
