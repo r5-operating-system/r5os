@@ -204,7 +204,9 @@ BSignInRequest::BSignInRequest(const char* provider, const char* accountID)
 	fInvoker(NULL),
 	fListener(-1),
 	fCancelled(0),
-	fInitStatus(B_OK)
+	fInitStatus(B_OK),
+	fThread(-1),
+	fRunning(0)
 {
 	const provider_info* info = provider_for(provider);
 	if (info == NULL)
@@ -216,8 +218,13 @@ BSignInRequest::BSignInRequest(const char* provider, const char* accountID)
 }
 
 
+/*!	Cancels a sign-in that is still going and waits for its thread, so the
+	invoker is never used after this returns.
+*/
 BSignInRequest::~BSignInRequest()
 {
+	Cancel();
+	_WaitForThread();
 	delete fInvoker;
 }
 
@@ -234,8 +241,13 @@ BSignInRequest::Go(BMessage* answer)
 {
 	BMessage reply;
 	status_t status = fInitStatus;
-	if (status == B_OK)
+	if (status == B_OK && atomic_get(&fRunning) != 0)
+		status = B_BUSY;
+	if (status == B_OK) {
+		_WaitForThread();
+		atomic_set(&fCancelled, 0);
 		status = _Run(reply);
+	}
 	reply.RemoveName("status");
 	reply.AddInt32("status", status);
 	if (answer != NULL)
@@ -247,20 +259,44 @@ BSignInRequest::Go(BMessage* answer)
 status_t
 BSignInRequest::Go(BInvoker* invoker)
 {
-	if (fInitStatus != B_OK) {
+	// The request takes the invoker in every case, like BAlert::Go().
+	status_t status = fInitStatus;
+	if (status == B_OK && atomic_get(&fRunning) != 0)
+		status = B_BUSY;
+	if (status != B_OK) {
 		delete invoker;
-		return fInitStatus;
+		return status;
 	}
+
+	// A sign-in that ran before has ended; collect its thread.
+	_WaitForThread();
 	delete fInvoker;
 	fInvoker = invoker;
+	atomic_set(&fCancelled, 0);
+	atomic_set(&fRunning, 1);
+
 	thread_id thread = spawn_thread(&_Thread, "sign in",
 		B_NORMAL_PRIORITY, this);
-	if (thread < 0)
+	if (thread < 0) {
+		atomic_set(&fRunning, 0);
+		delete fInvoker;
+		fInvoker = NULL;
 		return thread;
-	return resume_thread(thread);
+	}
+	fThread = thread;
+	status = resume_thread(thread);
+	if (status != B_OK) {
+		kill_thread(thread);
+		fThread = -1;
+		atomic_set(&fRunning, 0);
+		delete fInvoker;
+		fInvoker = NULL;
+	}
+	return status;
 }
 
 
+//! Safe at any time: it only sets a flag the sign-in checks twice a second.
 void
 BSignInRequest::Cancel()
 {
@@ -268,25 +304,37 @@ BSignInRequest::Cancel()
 }
 
 
+void
+BSignInRequest::_WaitForThread()
+{
+	if (fThread < 0)
+		return;
+	status_t result;
+	wait_for_thread(fThread, &result);
+	fThread = -1;
+}
+
+
 /*static*/ status_t
 BSignInRequest::_Thread(void* _self)
 {
+	// The request belongs to the caller; its destructor waits for this
+	// thread, so the thread never deletes it.
 	BSignInRequest* self = static_cast<BSignInRequest*>(_self);
 	BMessage reply;
 	status_t status = self->_Run(reply);
-	reply.RemoveName("status");
-	reply.AddInt32("status", status);
 	if (self->fInvoker != NULL) {
 		BMessage message;
 		if (self->fInvoker->Message() != NULL)
 			message = *self->fInvoker->Message();
+		message.RemoveName("status");
 		message.AddInt32("status", status);
 		const char* id;
 		if (reply.FindString("account id", &id) == B_OK)
 			message.AddString("account id", id);
 		self->fInvoker->Invoke(&message);
 	}
-	delete self;
+	atomic_set(&self->fRunning, 0);
 	return status;
 }
 
@@ -340,6 +388,13 @@ BSignInRequest::_Run(BMessage& answer)
 		BOnlineAccount existing;
 		if (BOnlineAccountRoster::Default()->GetAccount(fAccountID.String(),
 				&existing) == B_OK) {
+			if (strcmp(existing.Provider(), provider->id) != 0) {
+				close(listener);
+				fListener = -1;
+				wipe(verifier);
+				wipe(state);
+				return B_BAD_VALUE;
+			}
 			hint = existing.Address();
 		}
 	}
@@ -465,8 +520,10 @@ BSignInRequest::_Run(BMessage& answer)
 	BMessage reply;
 	status = post_token_request(provider->tokenURL, form, reply);
 	wipe(form);
-	if (status != B_OK)
+	if (status != B_OK) {
+		wipe_token_reply(reply);
 		return status;
+	}
 
 	BString accessToken = reply.GetString("access_token", "");
 	BString refreshToken = reply.GetString("refresh_token", "");
@@ -474,9 +531,7 @@ BSignInRequest::_Run(BMessage& answer)
 	BString mailAddress;
 	BString name;
 	read_id_token(reply.GetString("id_token", NULL), mailAddress, name);
-	BSecureBuffer::WipeMessageField(reply, "access_token");
-	BSecureBuffer::WipeMessageField(reply, "refresh_token");
-	BSecureBuffer::WipeMessageField(reply, "id_token");
+	wipe_token_reply(reply);
 
 	if (accessToken.IsEmpty() || refreshToken.IsEmpty() || expiresIn <= 0
 		|| mailAddress.IsEmpty()) {
@@ -491,6 +546,13 @@ BSignInRequest::_Run(BMessage& answer)
 	bool add = true;
 	if (!fAccountID.IsEmpty()
 		&& roster->GetAccount(fAccountID.String(), &account) == B_OK) {
+		// The provider let the person choose an address; tokens of
+		// another address must never be stored under this account.
+		if (mailAddress.ICompare(account.Address()) != 0) {
+			wipe(accessToken);
+			wipe(refreshToken);
+			return B_NOT_ALLOWED;
+		}
 		add = false;
 	} else
 		account.SetUsesService(B_ONLINE_SERVICE_MAIL, true);

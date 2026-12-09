@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-09 - Online accounts: a repeat sign-in keeps the right account (review of #5198)
+
+- **Problem:** a review of the Online Accounts Kit found three defects. A repeat sign-in (`BSignInRequest` with an account id) stored the new tokens under the old account without checking the address; with Google's `prompt=consent` and Microsoft's `select_account` the person can pick another identity, whose tokens then became the old account's. `Go(BInvoker*)` deleted the request from its own thread, so `Cancel()` or `delete` by the caller after that was a use-after-free. Token answers and the posted form with a refresh token or code were freed unwiped on some return paths.
+- **What changed:** the address from the ID token must match the account's, without case; otherwise `B_NOT_ALLOWED` and nothing is stored (an account of another provider is `B_BAD_VALUE` before the browser opens). The caller owns the request: the thread never deletes it, the destructor cancels and waits for the thread, `Go()` while one runs is `B_BUSY`, and `Go(BInvoker*)` deletes the invoker when it fails. `post_token_request()` posts from a `BSecureBuffer` of its own through a `BMemoryIO`, wipes it after the thread ended, and wipes the token fields on every error; `r5_online_get_access_token()` and the sign-in wipe the reply on every return; keys read from the key store are wiped. Documented in `OnlineAccounts.h` and `docs/LIBR5.md`.
+- **Limits:** `Cancel()` is checked while the sign-in waits for the browser, not during the token request. Copies inside libnetservices and `BJson` are outside the kit's reach.
+- **Tested:** not built, not run
+
 ## 2026-12-09 - Online accounts: the Online Accounts Kit (libr5online.so, Sendan round 4, part 1)
 
 - **Why:** Microsoft and Google mail need a sign-in in the browser and a token instead of a password (`docs/design/MAIL.md`, "Online Accounts Kit"). Settings, `mail_daemon` and later the Cloud Kit share it, so it is a library. The owner approved the API on 9 Dec 2026.

@@ -49,9 +49,14 @@ status_t	store_access_token(const char* accountID, const BString& token,
 				bigtime_t validFor);
 
 // A POST of form fields (already URL-encoded) to a token address; the JSON
-// answer as a BMessage. B_OK only for HTTP 200.
+// answer as a BMessage. B_OK only for HTTP 200; on an error the token
+// fields of the reply are wiped already. The form is copied into a buffer
+// that is wiped once the request is done; the caller still wipes the form.
 status_t	post_token_request(const char* url, const BString& form,
 				BMessage& reply);
+
+// Wipes and removes "access_token", "refresh_token" and "id_token".
+void		wipe_token_reply(BMessage& reply);
 
 // "name=value&" with the value URL-encoded.
 void		add_form_field(BString& form, const char* name,

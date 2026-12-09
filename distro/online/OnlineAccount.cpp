@@ -76,6 +76,17 @@ static const provider_info kProviders[] = {
 // #pragma mark - private helpers
 
 
+//! Overwrites the secret a key holds before the key is freed.
+static void
+wipe_key(BKey& key)
+{
+	if (key.DataLength() > 0) {
+		BSecureBuffer::WipeMemory(const_cast<uint8*>(key.Data()),
+			key.DataLength());
+	}
+}
+
+
 const provider_info*
 BOnlineKit::Private::provider_for(const char* id)
 {
@@ -104,6 +115,15 @@ BOnlineKit::Private::wipe(BString& string)
 }
 
 
+void
+BOnlineKit::Private::wipe_token_reply(BMessage& reply)
+{
+	BSecureBuffer::WipeMessageField(reply, "access_token");
+	BSecureBuffer::WipeMessageField(reply, "refresh_token");
+	BSecureBuffer::WipeMessageField(reply, "id_token");
+}
+
+
 status_t
 BOnlineKit::Private::store_secret(const char* accountID, const char* kind,
 	const char* secret)
@@ -120,9 +140,12 @@ BOnlineKit::Private::store_secret(const char* accountID, const char* kind,
 			existing) == B_OK) {
 		keyStore.RemoveKey(kKeyring, existing);
 	}
+	wipe_key(existing);
 
 	BPasswordKey key(secret, B_KEY_PURPOSE_WEB, accountID, kind);
-	return keyStore.AddKey(kKeyring, key);
+	status_t status = keyStore.AddKey(kKeyring, key);
+	wipe_key(key);
+	return status;
 }
 
 
@@ -134,10 +157,10 @@ BOnlineKit::Private::load_secret(const char* accountID, const char* kind,
 	BPasswordKey key;
 	status_t status = keyStore.GetKey(kKeyring, B_KEY_TYPE_PASSWORD,
 		accountID, kind, key);
-	if (status != B_OK)
-		return status;
-	secret = key.Password();
-	return B_OK;
+	if (status == B_OK)
+		secret = key.Password();
+	wipe_key(key);
+	return status;
 }
 
 
@@ -152,6 +175,7 @@ BOnlineKit::Private::remove_secrets(const char* accountID)
 				kKinds[i], key) == B_OK) {
 			keyStore.RemoveKey(kKeyring, key);
 		}
+		wipe_key(key);
 	}
 }
 
@@ -187,6 +211,8 @@ BOnlineKit::Private::post_token_request(const char* url, const BString& form,
 		return B_BAD_VALUE;
 
 	BMallocIO answer;
+	answer.SetBlockSize(65536);
+		// One block for any token answer, so no grown copy is left behind.
 	BUrlRequest* request = BUrlProtocolRoster::MakeRequest(address, &answer,
 		NULL, NULL);
 	BHttpRequest* http = dynamic_cast<BHttpRequest*>(request);
@@ -195,24 +221,35 @@ BOnlineKit::Private::post_token_request(const char* url, const BString& form,
 		return B_NOT_SUPPORTED;
 	}
 
-	BMallocIO* input = new(std::nothrow) BMallocIO;
-	if (input == NULL) {
-		delete http;
-		return B_NO_MEMORY;
+	// The form holds a refresh token or a code. The request adopts only a
+	// BMemoryIO over this buffer; the buffer stays here and is wiped once
+	// the request's thread is done with it.
+	BSecureBuffer body;
+	status_t status = body.SetTo(form.String(), form.Length());
+	BMemoryIO* input = NULL;
+	if (status == B_OK) {
+		input = new(std::nothrow) BMemoryIO(
+			static_cast<const void*>(body.Data()), body.Size());
+		if (input == NULL)
+			status = B_NO_MEMORY;
 	}
-	input->Write(form.String(), form.Length());
-	input->Seek(0, SEEK_SET);
+	if (status != B_OK) {
+		delete http;
+		body.Wipe();
+		return status;
+	}
 
 	BHttpHeaders headers;
 	headers.AddHeader("Content-Type", "application/x-www-form-urlencoded");
 	headers.AddHeader("Accept", "application/json");
 	http->SetMethod(B_HTTP_POST);
 	http->SetHeaders(headers);
-	http->AdoptInputData(input, form.Length());
+	http->AdoptInputData(input, body.Size());
 
 	thread_id thread = http->Run();
 	if (thread < 0) {
 		delete http;
+		body.Wipe();
 		return thread;
 	}
 	wait_for_thread(thread, NULL);
@@ -221,21 +258,25 @@ BOnlineKit::Private::post_token_request(const char* url, const BString& form,
 		= dynamic_cast<const BHttpResult&>(http->Result());
 	int32 statusCode = result.StatusCode();
 	delete http;
+	body.Wipe();
 
 	// The answer holds tokens: parse it, then wipe the buffer.
 	answer.Write("", 1);
-	status_t status = BPrivate::BJson::Parse(
+	status = BPrivate::BJson::Parse(
 		static_cast<const char*>(answer.Buffer()), reply);
 	BSecureBuffer::WipeMemory(const_cast<void*>(answer.Buffer()),
 		answer.BufferLength());
 	if (status != B_OK)
-		return statusCode == 200 ? status : B_ERROR;
-	if (statusCode == 400 || statusCode == 401) {
+		status = statusCode == 200 ? status : B_ERROR;
+	else if (statusCode == 400 || statusCode == 401) {
 		// RFC 6749, 5.2: "invalid_grant" means the person has to sign in
 		// again.
-		return B_NOT_ALLOWED;
-	}
-	return statusCode == 200 ? B_OK : B_ERROR;
+		status = B_NOT_ALLOWED;
+	} else if (statusCode != 200)
+		status = B_ERROR;
+	if (status != B_OK)
+		wipe_token_reply(reply);
+	return status;
 }
 
 
@@ -776,23 +817,25 @@ r5_online_get_access_token(const char* accountID, const char* service,
 	BMessage reply;
 	status = post_token_request(provider->tokenURL, form, reply);
 	wipe(form);
-	if (status != B_OK)
+	if (status != B_OK) {
+		wipe_token_reply(reply);
 		return status;
+	}
 
 	BString accessToken = reply.GetString("access_token", "");
 	double expiresIn = reply.GetDouble("expires_in", 0);
-	if (accessToken.IsEmpty() || expiresIn <= 0)
-		return B_BAD_DATA;
-
 	// A provider may hand out a new refresh token (Microsoft does).
 	BString newRefresh = reply.GetString("refresh_token", "");
+	wipe_token_reply(reply);
+	if (accessToken.IsEmpty() || expiresIn <= 0) {
+		wipe(accessToken);
+		wipe(newRefresh);
+		return B_BAD_DATA;
+	}
+
 	if (!newRefresh.IsEmpty())
 		store_secret(accountID, "refresh", newRefresh.String());
 	wipe(newRefresh);
-
-	BSecureBuffer::WipeMessageField(reply, "access_token");
-	BSecureBuffer::WipeMessageField(reply, "refresh_token");
-	BSecureBuffer::WipeMessageField(reply, "id_token");
 
 	store_access_token(accountID, accessToken,
 		(bigtime_t)(expiresIn * 1000000));
