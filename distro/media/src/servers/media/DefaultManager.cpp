@@ -225,7 +225,6 @@ status_t
 DefaultManager::SaveState(NodeManager *node_manager)
 {
 	CALLED();
-	status_t err = B_OK;
 	BList list;
 
 	uint32 default_types[] = {kMsgTypeVideoIn, kMsgTypeVideoOut,
