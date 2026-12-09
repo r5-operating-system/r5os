@@ -1628,6 +1628,12 @@ static const char* kProxyTeamField = "_r5_sender_team";
 static const char* kProxySecretField = "_r5_proxy_secret";
 static const size_t kProxySecretSize = 32;
 static const int32 kProxyMaxRoutes = 8;
+// One thread forwards for every sender: a target whose port stays full, or
+// a sender whose reply port does, must not stop it. Writing only waits
+// when the port's queue is full; the message is then dropped and a waiting
+// sender gets an error.
+static const bigtime_t kProxySendTimeout = 2000000;
+static const bigtime_t kProxyReplyTimeout = 100000;
 
 
 struct r5_admin_proxy {
@@ -1703,11 +1709,13 @@ proxy_forward(r5_admin_proxy* proxy, BMessage& message,
 		int32 token = messagePrivate.GetTarget();
 		BMessenger replyTo;
 		status = messagePrivate.SendMessage(proxy_route(proxy, token),
-			proxy->team, token, B_INFINITE_TIMEOUT,
+			proxy->team, token, kProxySendTimeout,
 			message.IsSourceWaiting(), replyTo);
 	}
-	if (status != B_OK && message.IsSourceWaiting())
-		message.SendReply(B_NO_REPLY);
+	if (status != B_OK && message.IsSourceWaiting()) {
+		BMessage reply(B_NO_REPLY);
+		message.SendReply(&reply, (BHandler*)NULL, kProxyReplyTimeout);
+	}
 }
 
 
@@ -1755,7 +1763,7 @@ proxy_forward_kmessage(r5_admin_proxy* proxy, const char* buffer,
 	if (status == B_OK) {
 		int32 token = message.TargetToken();
 		status = message.SendTo(proxy_route(proxy, token), token,
-			message.ReplyPort(), message.ReplyToken(), B_INFINITE_TIMEOUT,
+			message.ReplyPort(), message.ReplyToken(), kProxySendTimeout,
 			info.sender_team);
 	}
 	if (status != B_OK && message.ReplyPort() >= 0) {
@@ -1763,7 +1771,7 @@ proxy_forward_kmessage(r5_admin_proxy* proxy, const char* buffer,
 		// result.
 		KMessage reply(status);
 		reply.SendTo(message.ReplyPort(), message.ReplyToken(), -1, -1,
-			1000000);
+			kProxyReplyTimeout);
 	}
 }
 
