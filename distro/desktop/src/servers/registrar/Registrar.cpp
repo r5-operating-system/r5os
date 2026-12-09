@@ -130,7 +130,13 @@ Registrar::Registrar(status_t* _error)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	fPublicPort(-1),
-	fPortThread(-1)
+	fPortThread(-1),
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fMIMEPort(-1),
+	fMIMEToken(B_NULL_TOKEN)
 // SPDX-SnippetEnd
 {
 	FUNCTION_START();
@@ -274,6 +280,16 @@ Registrar::ReadyToRun()
 	// create MIME manager
 	fMIMEManager = new MIMEManager;
 	fMIMEManager->Run();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	{
+		BMessenger mimeMessenger(NULL, fMIMEManager);
+		BMessenger::Private mp(mimeMessenger);
+		atomic_set(&fMIMEToken, mp.Token());
+		atomic_set(&fMIMEPort, mp.Port());
+	}
+// SPDX-SnippetEnd
 
 	// create message runner manager
 	fMessageRunnerManager = new MessageRunnerManager(fEventQueue);
@@ -508,9 +524,19 @@ Registrar::_PortProxyLoop()
 					BMessage::Private msgPriv(msg);
 					bool replyRequired = msg.IsSourceWaiting();
 					BMessenger replyTo;
-					status_t sendErr = msgPriv.SendMessage(innerPort, selfTeam,
-						msgPriv.GetTarget(), B_INFINITE_TIMEOUT, replyRequired,
-						replyTo);
+					// Root services audit R9: in this team the message goes straight into the
+					// looper of the token; the port only wakes it. A message
+					// for the MIME manager wakes the MIME manager.
+					port_id targetPort = innerPort;
+					int32 mimeToken = atomic_get(&fMIMEToken);
+					if (mimeToken != B_NULL_TOKEN
+						&& msgPriv.GetTarget() == mimeToken
+						&& !msgPriv.UsePreferredTarget()) {
+						targetPort = atomic_get(&fMIMEPort);
+					}
+					status_t sendErr = msgPriv.SendMessage(targetPort,
+						selfTeam, msgPriv.GetTarget(), B_INFINITE_TIMEOUT,
+						replyRequired, replyTo);
 					if (sendErr != B_OK && msg.IsSourceWaiting())
 						msg.SendReply(B_NO_REPLY);
 				} else if (msg.IsSourceWaiting()) {
@@ -561,6 +587,18 @@ Registrar::_MessageReceived(BMessage *message)
 		{
 			PRINT("B_REG_GET_MIME_MESSENGER\n");
 			BMessenger messenger(NULL, fMIMEManager);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Root services audit R9 (9 Dec 2026): through the public
+			// port, so the MIME manager knows who asks (the kernel names
+			// the sender). Its own port is writable by anyone, and an
+			// unstamped request is refused there.
+			if (fPublicPort >= 0) {
+				BMessenger::Private mp(messenger);
+				mp.SetTo(be_app->Team(), fPublicPort, mp.Token());
+			}
+// SPDX-SnippetEnd
 			BMessage reply(B_REG_SUCCESS);
 			reply.AddMessenger("messenger", messenger);
 			message->SendReply(&reply);
@@ -671,15 +709,16 @@ Registrar::_MessageReceived(BMessage *message)
 		case B_REG_ADD_TO_RECENT_APPS:
 			fRoster->HandleAddToRecentApps(message);
 			break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Root services audit R13: each account clears its own lists.
 		case B_REG_CLEAR_RECENT_DOCUMENTS:
-			fRoster->ClearRecentDocuments();
-			break;
 		case B_REG_CLEAR_RECENT_FOLDERS:
-			fRoster->ClearRecentFolders();
-			break;
 		case B_REG_CLEAR_RECENT_APPS:
-			fRoster->ClearRecentApps();
+			fRoster->HandleClearRecent(message);
 			break;
+// SPDX-SnippetEnd
 		case B_REG_LOAD_RECENT_LISTS:
 			fRoster->HandleLoadRecentLists(message);
 			break;

@@ -113,6 +113,18 @@ private:
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Root services audit R9 (9 Dec 2026): the MIME database of account
+// "uid", for the registrar, which only reads it: that account's own
+// directories (not followed through a link) and the system's. In
+// database_support.cpp.
+status_t	fill_user_database_location(DatabaseLocation* location,
+				uid_t uid);
+// SPDX-SnippetEnd
+
+
 } // namespace Mime
 } // namespace Storage
 } // namespace BPrivate
