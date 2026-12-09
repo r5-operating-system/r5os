@@ -88,10 +88,6 @@ KeymapMethod InputServer::gKeymapMethod;
 static BLocker sEventStateLocker("is_event_state");
 static BLocker sInputStateLocker("is_input_state");
 static thread_id sEventLoopThread = -1;
-// SPDX-SnippetEnd
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 // Display step 4 (docs/DISPLAY-CORE.md): fFrame is the whole desktop, which
 // may be more than one screen. A device with absolute coordinates (touch
 // screen, tablet) maps onto the main screen.

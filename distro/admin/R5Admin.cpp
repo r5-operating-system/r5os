@@ -5,6 +5,8 @@
  * libr5admin.so: see R5Admin.h.
  */
 
+#include <MessagePrivate.h>
+#include <kernel/util/KMessage.h>
 
 #include <R5Admin.h>
 
@@ -13,7 +15,11 @@
 #include <r5_devfs_defs.h>
 #include <syscalls.h>
 
+#include <Alert.h>
+#include <Button.h>
+#include <DataIO.h>
 #include <Drivers.h>
+#include <FindDirectory.h>
 #include <InterfaceDefs.h>
 #include <Invoker.h>
 #include <MessageFilter.h>
@@ -31,6 +37,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
+#include <limits.h>
 #include <new>
 #include <pthread.h>
 #include <pwd.h>
@@ -1540,4 +1547,670 @@ r5_efi_add_extra_boot_entry(const char* partitionPath, const char* loaderPath,
 		return B_ERROR;
 	*_number = (uint16)number;
 	return B_OK;
+}
+
+
+// #pragma mark - files in a person's home, for uid 0 (9 Dec 2026)
+
+
+static const mode_t kHomeDirectoryMode = 0755;
+
+
+// Opens the directory of "relative" under "home" without following a link,
+// making missing directories for the owner of "home" when "create" is true.
+// "name" gets the last part, "uid" and "gid" the owner of "home". Returns the
+// directory's descriptor, or -1 with errno set.
+static int
+open_home_parent(const char* home, const char* relative, bool create,
+	BString& name, uid_t& uid, gid_t& gid)
+{
+	char homePath[B_PATH_NAME_LENGTH];
+	if (home == NULL) {
+		status_t status = find_directory(B_USER_DIRECTORY, -1, false,
+			homePath, sizeof(homePath));
+		if (status != B_OK) {
+			errno = status;
+			return -1;
+		}
+		home = homePath;
+	}
+	if (home[0] != '/' || relative == NULL || relative[0] == '\0'
+		|| relative[0] == '/') {
+		errno = B_BAD_VALUE;
+		return -1;
+	}
+
+	int fd = r5_admin_open_nofollow(home, NULL, O_RDONLY | O_DIRECTORY);
+	if (fd < 0)
+		return -1;
+	struct stat st;
+	if (fstat(fd, &st) != 0 || !S_ISDIR(st.st_mode)) {
+		close(fd);
+		errno = B_NOT_A_DIRECTORY;
+		return -1;
+	}
+	uid = st.st_uid;
+	gid = st.st_gid;
+
+	const int kAlways = O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC;
+	const char* cursor = relative;
+	for (;;) {
+		const char* end = strchr(cursor, '/');
+		size_t length = end != NULL ? (size_t)(end - cursor) : strlen(cursor);
+		if (length == 0 || length >= B_FILE_NAME_LENGTH) {
+			close(fd);
+			errno = length == 0 ? B_BAD_VALUE : B_NAME_TOO_LONG;
+			return -1;
+		}
+		BString part(cursor, length);
+		if (part == "." || part == "..") {
+			close(fd);
+			errno = B_BAD_VALUE;
+			return -1;
+		}
+		if (end == NULL) {
+			name = part;
+			return fd;
+		}
+		cursor = end + 1;
+
+		int next = openat(fd, part.String(), O_RDONLY | O_DIRECTORY | kAlways);
+		if (next < 0 && errno == ENOENT && create) {
+			bool made = mkdirat(fd, part.String(), kHomeDirectoryMode) == 0;
+			if (made || errno == EEXIST) {
+				next = openat(fd, part.String(),
+					O_RDONLY | O_DIRECTORY | kAlways);
+			}
+			// only a directory made here changes owner
+			if (made && next >= 0) {
+				status_t status = r5_admin_set_owner(next, uid, gid,
+					kHomeDirectoryMode);
+				if (status != B_OK) {
+					close(next);
+					next = -1;
+					errno = status;
+				}
+			}
+		}
+		int error = errno;
+		close(fd);
+		if (next < 0) {
+			errno = error;
+			return -1;
+		}
+		fd = next;
+	}
+}
+
+
+status_t
+r5_admin_replace_home_file(const char* home, const char* relative,
+	const void* data, size_t size, mode_t mode, const char* mimeType)
+{
+	if (data == NULL && size != 0)
+		return B_BAD_VALUE;
+
+	BString name;
+	uid_t uid;
+	gid_t gid;
+	int directory = open_home_parent(home, relative, true, name, uid, gid);
+	if (directory < 0)
+		return errno != 0 ? errno : B_ERROR;
+
+	BString temp(name);
+	temp.Append(".tmp");
+	if (temp.Length() >= B_FILE_NAME_LENGTH) {
+		close(directory);
+		return B_NAME_TOO_LONG;
+	}
+
+	// A leftover (or a link someone put there) goes first; O_EXCL then makes
+	// sure the file written is a new one.
+	unlinkat(directory, temp.String(), 0);
+	int fd = openat(directory, temp.String(),
+		O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode & 0777);
+	if (fd < 0) {
+		status_t error = errno;
+		close(directory);
+		return error;
+	}
+
+	status_t status = B_OK;
+	size_t written = 0;
+	while (written < size) {
+		ssize_t bytes = write(fd, static_cast<const uint8*>(data) + written,
+			size - written);
+		if (bytes < 0 && errno == EINTR)
+			continue;
+		if (bytes <= 0) {
+			status = bytes < 0 ? errno : B_IO_ERROR;
+			break;
+		}
+		written += bytes;
+	}
+	if (status == B_OK)
+		status = r5_admin_set_owner(fd, uid, gid, mode & 0777);
+	if (status == B_OK && mimeType != NULL) {
+		ssize_t bytes = fs_write_attr(fd, "BEOS:TYPE", B_MIME_STRING_TYPE, 0,
+			mimeType, strlen(mimeType) + 1);
+		if (bytes < 0)
+			status = bytes;
+	}
+	if (status == B_OK && fsync(fd) != 0)
+		status = errno;
+	if (close(fd) != 0 && status == B_OK)
+		status = errno;
+	if (status == B_OK
+		&& renameat(directory, temp.String(), directory, name.String()) != 0) {
+		status = errno;
+	}
+	if (status != B_OK)
+		unlinkat(directory, temp.String(), 0);
+	close(directory);
+	return status;
+}
+
+
+status_t
+r5_admin_read_home_file(const char* home, const char* relative,
+	BMallocIO& data, size_t maxSize)
+{
+	data.SetSize(0);
+	data.Seek(0, SEEK_SET);
+
+	BString name;
+	uid_t uid;
+	gid_t gid;
+	int directory = open_home_parent(home, relative, false, name, uid, gid);
+	if (directory < 0)
+		return errno != 0 ? errno : B_ERROR;
+
+	int fd = openat(directory, name.String(),
+		O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	status_t error = errno;
+	close(directory);
+	if (fd < 0)
+		return error == ELOOP ? B_NOT_ALLOWED : error;
+
+	struct stat st;
+	status_t status = B_OK;
+	if (fstat(fd, &st) != 0)
+		status = errno;
+	else if (!S_ISREG(st.st_mode) || st.st_nlink != 1
+		|| (st.st_uid != uid && st.st_uid != 0)) {
+		status = B_NOT_ALLOWED;
+	} else if (st.st_size < 0 || (uint64)st.st_size > maxSize)
+		status = B_BAD_DATA;
+
+	// read to the end, but never past "maxSize" (the file may grow)
+	size_t total = 0;
+	while (status == B_OK) {
+		char buffer[4096];
+		ssize_t bytes = read(fd, buffer, sizeof(buffer));
+		if (bytes < 0 && errno == EINTR)
+			continue;
+		if (bytes <= 0) {
+			if (bytes < 0)
+				status = errno;
+			break;
+		}
+		total += bytes;
+		if (total > maxSize)
+			status = B_BAD_DATA;
+		else {
+			ssize_t stored = data.Write(buffer, bytes);
+			if (stored != bytes)
+				status = stored < 0 ? stored : B_NO_MEMORY;
+		}
+	}
+	close(fd);
+	if (status != B_OK)
+		data.SetSize(0);
+	data.Seek(0, SEEK_SET);
+	return status;
+}
+
+
+// #pragma mark - give up uid 0 (9 Dec 2026)
+
+
+status_t
+r5_admin_become(uid_t uid)
+{
+	if (uid == 0)
+		return B_BAD_VALUE;
+	if (geteuid() != 0)
+		return geteuid() == uid && getuid() == uid ? B_OK : B_NOT_ALLOWED;
+
+	struct passwd entry;
+	struct passwd* account = NULL;
+	char buffer[4096];
+	if (getpwuid_r(uid, &entry, buffer, sizeof(buffer), &account) != 0
+		|| account == NULL) {
+		return B_NAME_NOT_FOUND;
+	}
+	gid_t gid = account->pw_gid;
+	gid_t groups[NGROUPS_MAX];
+	int count = NGROUPS_MAX;
+	if (getgrouplist(account->pw_name, gid, groups, &count) < 0) {
+		groups[0] = gid;
+		count = 1;
+	}
+	if (setgroups(count, groups) != 0 || setgid(gid) != 0
+		|| setuid(uid) != 0) {
+		return B_NOT_ALLOWED;
+	}
+	// no way back
+	if (geteuid() != uid || getuid() != uid || getegid() != gid
+		|| setuid(0) == 0) {
+		return B_NOT_ALLOWED;
+	}
+	return B_OK;
+}
+
+
+// #pragma mark - alerts of a uid 0 service (9 Dec 2026)
+
+
+// BAlert's buttons send this (Alert.cpp, kAlertButtonMsg).
+static const uint32 kAlertButtonMessage = 'ALTB';
+
+
+static filter_result
+r5_admin_alert_filter(BMessage* message, BHandler** target,
+	BMessageFilter* filter)
+{
+	if (message->what == kAlertButtonMessage && !r5_admin_is_local(message))
+		return B_SKIP_MESSAGE;
+	return B_DISPATCH_MESSAGE;
+}
+
+
+status_t
+r5_admin_guard_alert(BAlert* alert)
+{
+	if (alert == NULL)
+		return B_BAD_VALUE;
+
+	// All marked copies first: a button left with its old message could
+	// not be pressed at all once the filter is there.
+	BMessage* messages[3] = { NULL, NULL, NULL };
+	status_t status = B_OK;
+	for (int32 i = 0; i < 3 && status == B_OK; i++) {
+		BButton* button = alert->ButtonAt(i);
+		if (button == NULL || button->Message() == NULL)
+			continue;
+		messages[i] = new(std::nothrow) BMessage(*button->Message());
+		if (messages[i] == NULL)
+			status = B_NO_MEMORY;
+		else
+			status = r5_admin_mark_local(messages[i]);
+	}
+
+	BMessageFilter* input = NULL;
+	BMessageFilter* buttons = NULL;
+	if (status == B_OK) {
+		input = r5_admin_new_input_filter();
+		buttons = new(std::nothrow) BMessageFilter(B_ANY_DELIVERY,
+			B_ANY_SOURCE, r5_admin_alert_filter);
+		if (input == NULL || buttons == NULL)
+			status = B_NO_MEMORY;
+	}
+
+	if (status != B_OK) {
+		for (int32 i = 0; i < 3; i++)
+			delete messages[i];
+		delete input;
+		delete buttons;
+		return status;
+	}
+
+	for (int32 i = 0; i < 3; i++) {
+		if (messages[i] != NULL)
+			alert->ButtonAt(i)->SetMessage(messages[i]);
+	}
+	alert->AddCommonFilter(input);
+	alert->AddCommonFilter(buttons);
+	return B_OK;
+}
+
+// #pragma mark - port proxy (9 Dec 2026)
+
+
+static const char* kProxyUidField = "_r5_sender_uid";
+static const char* kProxyGidField = "_r5_sender_gid";
+static const char* kProxyTeamField = "_r5_sender_team";
+static const char* kProxySecretField = "_r5_proxy_secret";
+static const size_t kProxySecretSize = 32;
+static const int32 kProxyMaxRoutes = 8;
+// One thread forwards for every sender: a target whose port stays full, or
+// a sender whose reply port does, must not stop it. Writing only waits
+// when the port's queue is full; the message is then dropped and a waiting
+// sender gets an error.
+static const bigtime_t kProxySendTimeout = 2000000;
+static const bigtime_t kProxyReplyTimeout = 100000;
+
+
+struct r5_admin_proxy {
+	port_id		publicPort;
+	port_id		innerPort;
+	team_id		team;
+	thread_id	thread;
+	uint8		secret[kProxySecretSize];
+	pthread_mutex_t lock;
+	int32		routeCount;
+	int32		routeTokens[kProxyMaxRoutes];
+	port_id		routePorts[kProxyMaxRoutes];
+};
+
+
+static bool
+proxy_read_secret(uint8* secret)
+{
+	int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return false;
+	size_t done = 0;
+	while (done < kProxySecretSize) {
+		ssize_t bytes = read(fd, secret + done, kProxySecretSize - done);
+		if (bytes <= 0)
+			break;
+		done += bytes;
+	}
+	close(fd);
+	return done == kProxySecretSize;
+}
+
+
+static port_id
+proxy_route(r5_admin_proxy* proxy, int32 token)
+{
+	port_id port = proxy->innerPort;
+	pthread_mutex_lock(&proxy->lock);
+	for (int32 i = 0; i < proxy->routeCount; i++) {
+		if (proxy->routeTokens[i] == token) {
+			port = proxy->routePorts[i];
+			break;
+		}
+	}
+	pthread_mutex_unlock(&proxy->lock);
+	return port;
+}
+
+
+static void
+proxy_forward(r5_admin_proxy* proxy, BMessage& message,
+	const port_message_info& info)
+{
+	// A stamp the sender wrote itself is removed first.
+	message.RemoveName(kProxyUidField);
+	message.RemoveName(kProxyGidField);
+	message.RemoveName(kProxyTeamField);
+	message.RemoveName(kProxySecretField);
+	status_t status = message.AddInt32(kProxyUidField, (int32)info.sender);
+	if (status == B_OK)
+		status = message.AddInt32(kProxyGidField, (int32)info.sender_group);
+	if (status == B_OK)
+		status = message.AddInt32(kProxyTeamField, (int32)info.sender_team);
+	if (status == B_OK) {
+		status = message.AddData(kProxySecretField, B_RAW_TYPE, proxy->secret,
+			kProxySecretSize);
+	}
+
+	if (status == B_OK) {
+		// BMessage::Private::SendMessage() keeps the target token and the
+		// reply address, and passes a large message by area.
+		BMessage::Private messagePrivate(message);
+		int32 token = messagePrivate.GetTarget();
+		BMessenger replyTo;
+		status = messagePrivate.SendMessage(proxy_route(proxy, token),
+			proxy->team, token, kProxySendTimeout,
+			message.IsSourceWaiting(), replyTo);
+	}
+	if (status != B_OK && message.IsSourceWaiting()) {
+		BMessage reply(B_NO_REPLY);
+		message.SendReply(&reply, (BHandler*)NULL, kProxyReplyTimeout);
+	}
+}
+
+
+/*!	A KMessage (libroot's get_launch_data(), which getpwnam() and syslog()
+	use) is forwarded as a KMessage, with the same stamps, its target token
+	and its own reply port. Made a BMessage, it kept
+	MESSAGE_FLAG_REPLY_AS_KMESSAGE, and BMessage::_SendMessage() then sent it
+	on with KMessage::SendTo(port, token): without the reply port. The
+	launch_daemon could not answer, and the sender waited for ever; at boot
+	autologin never started the first session (w41).
+*/
+static void
+proxy_forward_kmessage(r5_admin_proxy* proxy, const char* buffer,
+	ssize_t size, const port_message_info& info)
+{
+	// The clone is an aligned buffer of its own, which can grow.
+	KMessage message;
+	if (message.SetTo(const_cast<char*>(buffer), size, 0,
+			KMessage::KMESSAGE_INIT_FROM_BUFFER
+				| KMessage::KMESSAGE_CLONE_BUFFER) != B_OK) {
+		return;
+	}
+
+	// A KMessage field cannot be removed: one that already carries a stamp
+	// was written by the sender itself, and is refused.
+	status_t status = B_OK;
+	KMessageField field;
+	if (message.FindField(kProxyUidField, &field) == B_OK
+		|| message.FindField(kProxyGidField, &field) == B_OK
+		|| message.FindField(kProxyTeamField, &field) == B_OK
+		|| message.FindField(kProxySecretField, &field) == B_OK) {
+		status = B_NOT_ALLOWED;
+	}
+
+	if (status == B_OK)
+		status = message.AddInt32(kProxyUidField, (int32)info.sender);
+	if (status == B_OK)
+		status = message.AddInt32(kProxyGidField, (int32)info.sender_group);
+	if (status == B_OK)
+		status = message.AddInt32(kProxyTeamField, (int32)info.sender_team);
+	if (status == B_OK) {
+		status = message.AddData(kProxySecretField, B_RAW_TYPE, proxy->secret,
+			kProxySecretSize);
+	}
+	if (status == B_OK) {
+		int32 token = message.TargetToken();
+		status = message.SendTo(proxy_route(proxy, token), token,
+			message.ReplyPort(), message.ReplyToken(), kProxySendTimeout,
+			info.sender_team);
+	}
+	if (status != B_OK && message.ReplyPort() >= 0) {
+		// The sender waits for an answer; libroot takes its what as the
+		// result.
+		KMessage reply(status);
+		reply.SendTo(message.ReplyPort(), message.ReplyToken(), -1, -1,
+			kProxyReplyTimeout);
+	}
+}
+
+
+static status_t
+proxy_thread(void* data)
+{
+	r5_admin_proxy* proxy = (r5_admin_proxy*)data;
+	while (true) {
+		port_message_info info;
+		status_t status = get_port_message_info_etc(proxy->publicPort, &info,
+			0, 0);
+		if (status == B_INTERRUPTED)
+			continue;
+		if (status != B_OK)
+			break;
+
+		int32 code = 0;
+		char* buffer = info.size > 0 ? (char*)malloc(info.size) : NULL;
+		ssize_t bytesRead;
+		if (buffer != NULL) {
+			// The sender comes from the message that is read, in the same
+			// step (docs/KERNEL.md, "Ports"). B_BUFFER_OVERFLOW: a larger
+			// message is first now; look again.
+			bytesRead = _kern_r5_read_port_with_info_etc(proxy->publicPort,
+				&code, buffer, info.size, &info, sizeof(info),
+				B_RELATIVE_TIMEOUT, 0);
+			if (bytesRead == B_BUFFER_OVERFLOW) {
+				free(buffer);
+				continue;
+			}
+		} else {
+			// An empty message, or no memory: read it, or it would stay
+			// first in the port.
+			char dummy;
+			bytesRead = read_port_etc(proxy->publicPort, &code, &dummy,
+				sizeof(dummy), B_RELATIVE_TIMEOUT, 0);
+		}
+		if (bytesRead == B_BAD_PORT_ID) {
+			free(buffer);
+			break;
+		}
+		if (buffer == NULL || bytesRead != (ssize_t)info.size) {
+			free(buffer);
+			continue;
+		}
+
+		if (code == 'KMSG') {
+			proxy_forward_kmessage(proxy, buffer, bytesRead, info);
+			free(buffer);
+			continue;
+		}
+
+		BMessage message;
+		status = message.Unflatten(buffer);
+		free(buffer);
+		if (status == B_OK)
+			proxy_forward(proxy, message, info);
+	}
+	return B_OK;
+}
+
+
+status_t
+r5_admin_proxy_start(port_id publicPort, port_id innerPort,
+	r5_admin_proxy** _proxy)
+{
+	if (publicPort < 0 || innerPort < 0 || publicPort == innerPort
+		|| _proxy == NULL) {
+		return B_BAD_VALUE;
+	}
+
+	port_info portInfo;
+	status_t status = get_port_info(innerPort, &portInfo);
+	if (status != B_OK)
+		return status;
+
+	r5_admin_proxy* proxy = new(std::nothrow) r5_admin_proxy;
+	if (proxy == NULL)
+		return B_NO_MEMORY;
+	proxy->publicPort = publicPort;
+	proxy->innerPort = innerPort;
+	proxy->team = portInfo.team;
+	proxy->routeCount = 0;
+
+	bool seeded = proxy_read_secret(proxy->secret);
+	for (int32 attempt = 0; !seeded && attempt < 50; attempt++) {
+		snooze(100000);
+		seeded = proxy_read_secret(proxy->secret);
+	}
+	uint8 bits = 0;
+	for (size_t i = 0; seeded && i < kProxySecretSize; i++)
+		bits |= proxy->secret[i];
+	if (!seeded || bits == 0) {
+		delete proxy;
+		return B_NOT_INITIALIZED;
+	}
+
+	if (pthread_mutex_init(&proxy->lock, NULL) != 0) {
+		wipe_memory(proxy->secret, kProxySecretSize);
+		delete proxy;
+		return B_NO_MEMORY;
+	}
+
+	proxy->thread = spawn_thread(proxy_thread, "r5 port proxy",
+		B_NORMAL_PRIORITY + 1, proxy);
+	if (proxy->thread < 0) {
+		status = proxy->thread;
+		pthread_mutex_destroy(&proxy->lock);
+		wipe_memory(proxy->secret, kProxySecretSize);
+		delete proxy;
+		return status;
+	}
+	resume_thread(proxy->thread);
+	*_proxy = proxy;
+	return B_OK;
+}
+
+
+status_t
+r5_admin_proxy_add_route(r5_admin_proxy* proxy, int32 handlerToken,
+	port_id port)
+{
+	if (proxy == NULL || port < 0)
+		return B_BAD_VALUE;
+
+	status_t status = B_OK;
+	pthread_mutex_lock(&proxy->lock);
+	if (proxy->routeCount >= kProxyMaxRoutes)
+		status = B_NO_MEMORY;
+	else {
+		proxy->routeTokens[proxy->routeCount] = handlerToken;
+		proxy->routePorts[proxy->routeCount] = port;
+		proxy->routeCount++;
+	}
+	pthread_mutex_unlock(&proxy->lock);
+	return status;
+}
+
+
+bool
+r5_admin_proxy_sender(const r5_admin_proxy* proxy, const BMessage* message,
+	r5_admin_sender* sender)
+{
+	if (proxy == NULL || message == NULL || sender == NULL)
+		return false;
+
+	const void* data = NULL;
+	ssize_t size = 0;
+	if (message->FindData(kProxySecretField, B_RAW_TYPE, &data, &size) != B_OK
+		|| data == NULL || size != (ssize_t)kProxySecretSize) {
+		return false;
+	}
+	// The same time for every wrong secret.
+	uint8 difference = 0;
+	for (size_t i = 0; i < kProxySecretSize; i++)
+		difference |= ((const uint8*)data)[i] ^ proxy->secret[i];
+	if (difference != 0)
+		return false;
+
+	int32 uid = -1;
+	int32 gid = -1;
+	int32 team = -1;
+	if (message->FindInt32(kProxyUidField, &uid) != B_OK || uid < 0
+		|| message->FindInt32(kProxyGidField, &gid) != B_OK || gid < 0
+		|| message->FindInt32(kProxyTeamField, &team) != B_OK || team < 0) {
+		return false;
+	}
+	sender->uid = (uid_t)uid;
+	sender->gid = (gid_t)gid;
+	sender->team = (team_id)team;
+	return true;
+}
+
+
+void
+r5_admin_proxy_stop(r5_admin_proxy* proxy)
+{
+	if (proxy == NULL)
+		return;
+	delete_port(proxy->publicPort);
+	status_t result;
+	wait_for_thread(proxy->thread, &result);
+	pthread_mutex_destroy(&proxy->lock);
+	wipe_memory(proxy->secret, kProxySecretSize);
+	delete proxy;
 }

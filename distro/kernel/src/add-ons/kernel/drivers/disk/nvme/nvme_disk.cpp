@@ -48,6 +48,9 @@ extern "C" {
 #define CALLED() 			TRACE("CALLED %s\n", __PRETTY_FUNCTION__)
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * The R5 changes in this file are the SPDX snippets, copyright 2026 R5
  * Operating System Contributors, MIT. The Haiku copyright and the license
@@ -55,6 +58,7 @@ extern "C" {
  * threads that wait on a queue with a new completion (docs/KERNEL.md,
  * "NVMe completions").
  */
+// SPDX-SnippetEnd
 
 
 static const uint8 kDriveIcon[] = {
@@ -131,16 +135,16 @@ typedef struct {
 	DMAResource				dma_resource;
 	sem_id					dma_buffers_sem;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// The DMA layer (DMA.h): the controller's device. Translated, every
 	// address it gets is a device address: DMA memory of libnvme
 	// (nvme_mem.h), mapped vecs here, DMABuffer::DeviceVecs().
 	dma_module_info*		dma;
 	dma_device				dmaDevice;
 	bool					dma_translated;
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	RequestOwnerHashTable	request_owners;
 	mutex					request_owners_lock;
@@ -151,12 +155,12 @@ typedef struct {
 
 	struct qpair_info {
 		struct nvme_qpair*	qpair;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		// R5: the threads waiting on this queue; was one variable for all
 		ConditionVariable	interrupt;
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 	}						qpairs[NVME_MAX_QPAIRS];
 	uint32					qpair_count;
 } nvme_disk_driver_info;
@@ -454,12 +458,12 @@ nvme_disk_init_device(void* _info, void** _cookie)
 	} else {
 		info->polling = 0;
 	}
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// R5: the handler only looks at queues that are published here.
 	atomic_set((int32*)&info->qpair_count, 0);
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	install_io_interrupt_handler(irq, nvme_interrupt_handler, (void*)info, B_NO_HANDLED_INFO);
 
 	if (info->ctrlr->feature_supported[NVME_FEAT_INTERRUPT_COALESCING]) {
@@ -568,13 +572,13 @@ nvme_disk_init_device(void* _info, void** _cookie)
 		if (info->qpairs[i].qpair == NULL)
 			break;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		// R5: set up the queue before the interrupt handler can see it.
 		info->qpairs[i].interrupt.Init(info, "nvme_disk qpair");
 		atomic_set((int32*)&info->qpair_count, i + 1);
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 	}
 	if (info->qpair_count == 0) {
 		TRACE_ERROR("failed to allocate qpairs!\n");
@@ -603,13 +607,13 @@ nvme_disk_init_device(void* _info, void** _cookie)
 	restrictions.max_transfer_size = cstat->max_xfer_size;
 	info->max_io_blocks = cstat->max_xfer_size / nsstat.sector_size;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// R5: pass the node, so the DMA layer knows the PCI device
 	err = info->dma_resource.Init(info->node, restrictions, B_PAGE_SIZE,
 		buffers, buffers);
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	if (err != 0) {
 		TRACE_ERROR("failed to initialize DMA resource!\n");
 		nvme_ctrlr_close(info->ctrlr);
@@ -644,14 +648,14 @@ nvme_disk_uninit_device(void* _cookie)
 
 	remove_io_interrupt_handler(info->info.u.h0.interrupt_line,
 		nvme_interrupt_handler, (void*)info);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// R5: the handler stays installed when it was on an MSI(-X) vector
 	// (the line above names the legacy line); it must not touch the queues
 	// once they are closed.
 	atomic_set((int32*)&info->qpair_count, 0);
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	rw_lock_destroy(&info->rounded_write_lock);
 
@@ -735,20 +739,24 @@ qpair_has_completion(struct nvme_qpair* qpair)
 /*!	R5: wakes only the threads that wait on a queue with a new completion,
 	not all of them. One MSI-X vector still serves all queues.
 */
+// SPDX-SnippetEnd
 static int32
 nvme_interrupt_handler(void* _info)
 {
 	nvme_disk_driver_info* info = (nvme_disk_driver_info*)_info;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	uint32 count = atomic_get((int32*)&info->qpair_count);
 	for (uint32 i = 0; i < count && i < NVME_MAX_QPAIRS; i++) {
 		qpair_info* qpinfo = &info->qpairs[i];
 		if (qpair_has_completion(qpinfo->qpair))
 			qpinfo->interrupt.NotifyAll();
 	}
+	// SPDX-SnippetEnd
 	info->polling = -1;
 	return 0;
 }
-// SPDX-SnippetEnd
 
 
 
@@ -774,40 +782,40 @@ io_finished_callback(status_t* status, const struct nvme_cpl* cpl)
 	on this queue are woken: the interrupt handler may already have found
 	the queue empty.
 */
+// SPDX-SnippetEnd
 static void
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 poll_qpair(qpair_info* qpinfo, const status_t& status)
 {
 	unsigned int completions = nvme_qpair_poll(qpinfo->qpair, 0);
 	if (completions > 1 || (completions == 1 && status == EINPROGRESS))
 		qpinfo->interrupt.NotifyAll();
 }
-// SPDX-SnippetEnd
 
 
 static void
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 await_status(nvme_disk_driver_info* info, qpair_info* qpinfo, status_t& status)
 // SPDX-SnippetEnd
 {
 	CALLED();
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	struct nvme_qpair* qpair = qpinfo->qpair;
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	ConditionVariableEntry entry;
 	int timeouts = 0;
 	while (status == EINPROGRESS) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		qpinfo->interrupt.Add(&entry);
 
 		poll_qpair(qpinfo, status);
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 
 		if (status != EINPROGRESS)
 			return;
@@ -835,11 +843,11 @@ await_status(nvme_disk_driver_info* info, qpair_info* qpinfo, status_t& status)
 			}
 		}
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		poll_qpair(qpinfo, status);
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 	}
 }
 
@@ -921,11 +929,11 @@ do_nvme_io_request(nvme_disk_driver_info* info, nvme_io_request* request)
 		return ret;
 	}
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	await_status(info, qpinfo, request->status);
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	if (request->status != B_OK) {
 		TRACE_ERROR("%s at LBA %" B_PRIdOFF " of %" B_PRIuSIZE
@@ -1332,11 +1340,11 @@ nvme_disk_flush(nvme_disk_driver_info* info)
 	if (ret != 0)
 		return ret;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	await_status(info, qpinfo, status);
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	return status;
 }
 
@@ -1409,11 +1417,11 @@ nvme_disk_trim(nvme_disk_driver_info* info, fs_trim_data* trimData)
 			(nvme_cmd_cb)io_finished_callback, &status) != 0)
 		return B_IO_ERROR;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	await_status(info, qpair, status);
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	if (status != B_OK)
 		return status;
 

@@ -7,6 +7,12 @@
 #include "DefaultManager.h"
 
 #include <Application.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <DataIO.h>
+#include <R5Admin.h>
+// SPDX-SnippetEnd
 #include <Directory.h>
 #include <File.h>
 #include <FindDirectory.h>
@@ -45,6 +51,14 @@ const char *kDefaultManagerInput 			= "be:_input_id";
 
 const char *kDefaultManagerSettingsDirectory			= "Media";
 const char *kDefaultManagerSettingsFile				= "MDefaultManager";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const char* kDefaultManagerSettingsRelative
+	= "config/settings/Media/MDefaultManager";
+static const size_t kDefaultManagerSettingsMaxSize = 256 * 1024;
+static const uint32 kDefaultManagerMaxCategories = 16;
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -142,14 +156,18 @@ DefaultManager::LoadState()
 {
 	CALLED();
 	status_t err = B_OK;
-	BPath path;
-	if ((err = find_directory(B_USER_SETTINGS_DIRECTORY, &path)) != B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The server is uid 0 and the administrator owns /boot/home: the file
+	// is read without following a link or waiting on a FIFO, and at most
+	// 256 KB of it (root services audit R10, R19).
+	BMallocIO file;
+	if ((err = r5_admin_read_home_file(NULL, kDefaultManagerSettingsRelative,
+			file, kDefaultManagerSettingsMaxSize)) != B_OK) {
 		return err;
-
-	path.Append(kDefaultManagerSettingsDirectory);
-	path.Append(kDefaultManagerSettingsFile);
-
-	BFile file(path.Path(), B_READ_ONLY);
+	}
+	// SPDX-SnippetEnd
 
 	uint32 categoryCount;
 	ssize_t size = sizeof(uint32) * 3;
@@ -165,6 +183,13 @@ DefaultManager::LoadState()
 		return B_ERROR;
 	}
 	TRACE("DefaultManager::LoadState() categoryCount %ld\n", categoryCount);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Four defaults are written; a larger count is not this file.
+	if (categoryCount > kDefaultManagerMaxCategories)
+		return B_BAD_DATA;
+	// SPDX-SnippetEnd
 	while (categoryCount--) {
 		BMessage settings;
 		uint32 msg_header;
@@ -200,15 +225,7 @@ status_t
 DefaultManager::SaveState(NodeManager *node_manager)
 {
 	CALLED();
-	status_t err = B_OK;
-	BPath path;
 	BList list;
-	if ((err = find_directory(B_USER_SETTINGS_DIRECTORY, &path, true)) != B_OK)
-		return err;
-	path.Append(kDefaultManagerSettingsDirectory);
-	if ((err = create_directory(path.Path(), 0755)) != B_OK)
-		return err;
-	path.Append(kDefaultManagerSettingsFile);
 
 	uint32 default_types[] = {kMsgTypeVideoIn, kMsgTypeVideoOut,
 		kMsgTypeAudioIn, kMsgTypeAudioOut};
@@ -299,7 +316,13 @@ DefaultManager::SaveState(NodeManager *node_manager)
 	}
 	// SPDX-SnippetEnd
 
-	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Written in memory, then replaced in one step without following a link
+	// (root services audit R10).
+	BMallocIO file;
+	// SPDX-SnippetEnd
 
 	if (file.Write(fBeginHeader, sizeof(uint32)*3) < (int32)sizeof(uint32)*3)
 		return B_ERROR;
@@ -324,7 +347,12 @@ DefaultManager::SaveState(NodeManager *node_manager)
 	if (file.Write(fEndHeader, sizeof(uint32)*3) < (int32)sizeof(uint32)*3)
 		return B_ERROR;
 
-	return B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return r5_admin_replace_home_file(NULL, kDefaultManagerSettingsRelative,
+		file.Buffer(), file.BufferLength(), 0644);
+	// SPDX-SnippetEnd
 }
 
 

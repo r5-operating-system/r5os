@@ -107,8 +107,12 @@ resolve_response_endpoint(HciConnection* conn, L2capEndpoint* identEndpoint,
 
 
 static void
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 l2cap_handle_connection_rsp(HciConnection* conn, L2capEndpoint* endpoint,
 	uint8 ident, net_buffer* buffer, bool& releaseIdent)
+// SPDX-SnippetEnd
 {
 	NetBufferHeaderReader<l2cap_connection_rsp> command(buffer);
 	if (command.Status() != B_OK)
@@ -146,22 +150,22 @@ l2cap_handle_connection_rsp(HciConnection* conn, L2capEndpoint* endpoint,
 	target->_HandleConnectionRsp(ident, response);
 	if (releaseTarget)
 		gSocketModule->release_socket(target->socket);
-	// SPDX-SnippetEnd
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 // The options are copied out of the buffer and walked with
 // l2cap_parse_next_option(), which the host fuzzer runs too. Before, an
 // option that ran past the command was read from the next command, a short
 // value left the rest of "value" uninitialized, and a failed create() of
 // the reject buffer was not checked.
+	// SPDX-SnippetEnd
 static void
 parse_configuration_options(net_buffer* buffer, size_t offset, uint16 length,
 	l2cap_config_options& options)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (offset >= length)
 		return;
 
@@ -177,7 +181,11 @@ parse_configuration_options(net_buffer* buffer, size_t offset, uint16 length,
 	l2cap_parse_option parsed;
 	bool malformed = false;
 	while (l2cap_parse_next_option(data, size, &position, &parsed, &malformed)) {
+	// SPDX-SnippetEnd
 		l2cap_configuration_option_value value;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		memset(&value, 0, sizeof(value));
 		memcpy(&value, parsed.value, min_c(sizeof(value), (size_t)parsed.length));
 
@@ -205,9 +213,9 @@ parse_configuration_options(net_buffer* buffer, size_t offset, uint16 length,
 		}
 		if (!known)
 			option.type = 0xff;
+		// SPDX-SnippetEnd
 
 		switch (option.type) {
-// SPDX-SnippetEnd
 			case l2cap_configuration_option::OPTION_MTU:
 				options.mtu = le16toh(value.mtu);
 				options.mtu_set = true;
@@ -233,14 +241,18 @@ parse_configuration_options(net_buffer* buffer, size_t offset, uint16 length,
 				if (hint)
 					break;
 
+				// Unknown option: we need to reject it.
 				// SPDX-SnippetBegin
 				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 				// SPDX-License-Identifier: MIT
-				// Unknown option: we need to reject it.
 				dprintf("l2cap: rejecting config option type %u len %u\n",
 					parsed.type, parsed.length);
+				// SPDX-SnippetEnd
 				if (options.rejected == NULL)
 					options.rejected = gBufferModule->create(128);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-License-Identifier: MIT
 				if (options.rejected == NULL) {
 					options.malformed = true;
 					break;
@@ -248,18 +260,14 @@ parse_configuration_options(net_buffer* buffer, size_t offset, uint16 length,
 				gBufferModule->append(options.rejected,
 					parsed.value - L2CAP_PARSE_OPTION_HEADER,
 					L2CAP_PARSE_OPTION_HEADER + parsed.length);
-				// SPDX-SnippetEnd
 			}
 		}
 	}
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	if (malformed)
 		options.malformed = true;
 	free(data);
-	// SPDX-SnippetEnd
+				// SPDX-SnippetEnd
 }
 
 
@@ -370,9 +378,13 @@ l2cap_handle_configuration_rsp(HciConnection* conn, L2capEndpoint* endpoint,
 	if (options.rejected != NULL || options.malformed) {
 		if (options.rejected != NULL)
 			gBufferModule->free(options.rejected);
+	// SPDX-SnippetEnd
 		// Reject without doing anything else.
 		send_l2cap_command_reject(conn, ident,
 			l2cap_command_reject::REJECTED_NOT_UNDERSTOOD, 0, 0, 0);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		// No usable answer will come for this identifier: free it and
 		// wake the waiting connect() (it kept waiting before).
 		if (!releaseTarget)
@@ -380,13 +392,21 @@ l2cap_handle_configuration_rsp(HciConnection* conn, L2capEndpoint* endpoint,
 		target->_HandleBadResponse(ident);
 		if (releaseTarget)
 			gSocketModule->release_socket(target->socket);
+		// SPDX-SnippetEnd
 		return B_OK;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	target->_HandleConfigurationRsp(ident, scid, flags, result,
+	// SPDX-SnippetEnd
 		options.mtu_set ? &options.mtu : NULL,
 		options.flush_timeout_set ? &options.flush_timeout : NULL,
 		options.qos_set ? &options.qos : NULL);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (releaseTarget)
 		gSocketModule->release_socket(target->socket);
 	// SPDX-SnippetEnd
@@ -431,8 +451,12 @@ l2cap_handle_disconnection_req(HciConnection* conn, uint8 ident, net_buffer* buf
 
 
 static status_t
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 l2cap_handle_disconnection_rsp(HciConnection* conn, L2capEndpoint* endpoint,
 	uint8 ident, net_buffer* buffer, bool& releaseIdent)
+// SPDX-SnippetEnd
 {
 	NetBufferHeaderReader<l2cap_disconnection_rsp> command(buffer);
 	if (command.Status() != B_OK)
@@ -518,8 +542,12 @@ l2cap_handle_info_rsp(L2capEndpoint* endpoint, uint8 ident, net_buffer* buffer)
 
 
 static status_t
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 l2cap_handle_command_reject(L2capEndpoint* endpoint, uint8 ident, net_buffer* buffer,
 	uint16 length)
+// SPDX-SnippetEnd
 {
 	if (endpoint == NULL) {
 		ERROR("l2cap: unexpected command rejected: ident %d unknown\n", ident);
@@ -538,7 +566,11 @@ l2cap_handle_command_reject(L2capEndpoint* endpoint, uint8 ident, net_buffer* bu
 	// SPDX-License-Identifier: MIT
 	// Only what this command has after the reason: the buffer also holds
 	// the commands after it in the same packet (review of #4291).
+	// SPDX-SnippetEnd
 	l2cap_command_reject_data data = {};
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (length > sizeof(l2cap_command_reject)
 		&& buffer->size >= length) {
 		gBufferModule->read(buffer, sizeof(l2cap_command_reject), &data,
@@ -715,19 +747,31 @@ l2cap_handle_signaling_command(HciConnection* connection, net_buffer* buffer)
 	status_t result = B_OK;
 	// The LE signalling channel has its own commands (step 1c).
 	const bool le = connection->type == R5_HCI_LINK_LE;
+	// SPDX-SnippetEnd
 	while (buffer->size != 0) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		// Every round must consume at least the 4 header bytes; stop
 		// rather than spin when it does not (review of #4291).
 		const size_t sizeBefore = buffer->size;
+		// SPDX-SnippetEnd
 		NetBufferHeaderReader<l2cap_command_header> commandHeader(buffer);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		if (commandHeader.Status() != B_OK) {
 			result = ENOBUFS;
 			break;
 		}
+		// SPDX-SnippetEnd
 
 		const uint8 code = commandHeader->code;
 		const uint8 ident = commandHeader->ident;
 		const uint16 length = le16toh(commandHeader->length);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		commandHeader.Remove();
 		if (buffer->size >= sizeBefore) {
 			result = EMSGSIZE;
@@ -754,9 +798,17 @@ l2cap_handle_signaling_command(HciConnection* connection, net_buffer* buffer)
 		}
 
 		// Not L2CAP_IS_SIGNAL_RSP(): 0x18 and 0x1a are answers too.
+		// SPDX-SnippetEnd
 		L2capEndpoint* endpoint = NULL;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		if (l2cap_parse_is_response(code)) {
+		// SPDX-SnippetEnd
 			endpoint = static_cast<L2capEndpoint*>(
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-License-Identifier: MIT
 				l2cap_take_command_ident(connection, ident));
 		}
 
@@ -767,9 +819,13 @@ l2cap_handle_signaling_command(HciConnection* connection, net_buffer* buffer)
 			endpoint = NULL;
 		}
 		if (check == L2CAP_PARSE_TRUNCATED) {
+				// SPDX-SnippetEnd
 			ERROR("%s: invalid L2CAP signaling command packet, code=%#x, "
 				"ident=%d, length=%d, buffer size=%" B_PRIu32 "\n", __func__,
 				code, ident, length, buffer->size);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			result = EMSGSIZE;
 			break;
 		}
@@ -788,11 +844,15 @@ l2cap_handle_signaling_command(HciConnection* connection, net_buffer* buffer)
 		// A handler clears this when more answers with this identifier
 		// follow (a pending connection, a configuration continuation).
 		bool releaseIdent = true;
-		// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 
 		switch (code) {
 			case L2CAP_COMMAND_REJECT_RSP:
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				l2cap_handle_command_reject(endpoint, ident, buffer, length);
+				// SPDX-SnippetEnd
 				break;
 
 			case L2CAP_CONNECTION_REQ:
@@ -800,8 +860,12 @@ l2cap_handle_signaling_command(HciConnection* connection, net_buffer* buffer)
 				break;
 
 			case L2CAP_CONNECTION_RSP:
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				l2cap_handle_connection_rsp(connection, endpoint, ident, buffer,
 					releaseIdent);
+				// SPDX-SnippetEnd
 				break;
 
 			case L2CAP_CONFIGURATION_REQ:
@@ -819,8 +883,12 @@ l2cap_handle_signaling_command(HciConnection* connection, net_buffer* buffer)
 				break;
 
 			case L2CAP_DISCONNECTION_RSP:
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				l2cap_handle_disconnection_rsp(connection, endpoint, ident,
 					buffer, releaseIdent);
+				// SPDX-SnippetEnd
 				break;
 
 			case L2CAP_ECHO_REQ:
@@ -864,16 +932,20 @@ l2cap_handle_signaling_command(HciConnection* connection, net_buffer* buffer)
 		// with it are expected, else drop its socket reference.
 		if (endpoint != NULL) {
 			if (releaseIdent)
+		// SPDX-SnippetEnd
 				gSocketModule->release_socket(endpoint->socket);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			else
 				l2cap_keep_command_ident(connection, ident, endpoint);
+			// SPDX-SnippetEnd
 		}
-		// SPDX-SnippetEnd
 
+		// Advance to the next command (if any.)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 		// SPDX-License-Identifier: MIT
-		// Advance to the next command (if any.)
 		if (gBufferModule->remove_header(buffer, length) != B_OK) {
 			result = EMSGSIZE;
 			break;
@@ -882,5 +954,9 @@ l2cap_handle_signaling_command(HciConnection* connection, net_buffer* buffer)
 	}
 
 	gBufferModule->free(buffer);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	return result;
+	// SPDX-SnippetEnd
 }

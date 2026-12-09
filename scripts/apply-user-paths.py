@@ -23,6 +23,10 @@ COPIES = (
      "headers/private/storage/mime/DatabaseLocation.h"),
     ("storage/mime/database_support.cpp",
      "src/kits/storage/mime/database_support.cpp"),
+    ("storage/mime/DatabaseLocation.cpp",
+     "src/kits/storage/mime/DatabaseLocation.cpp"),
+    ("storage/mime/DatabaseDirectory.cpp",
+     "src/kits/storage/mime/DatabaseDirectory.cpp"),
     ("data/mime_db/application/x-vnd.haiku-virtual-directory",
      "src/data/mime_db/application/x-vnd.haiku-virtual-directory"),
 )

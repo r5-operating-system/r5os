@@ -89,15 +89,19 @@ typedef struct CACHE_LINE_ALIGN cpu_ent {
 	// arch-specific stuff
 	arch_cpu_info 	arch;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	// How fast this CPU is at its top speed, against the others: any unit,
 	// the same for all of them, larger is faster; 0 when the architecture
 	// cannot tell. Set by arch_cpu_init_percpu() before the scheduler starts,
 	// which prefers the faster ones (big.LITTLE, hybrid x86). Last, so that
 	// modules built without it still find the fields before it.
 	uint32			capacity;
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	// Non-zero while this CPU is in MONITOR/MWAIT idle watching invoke_scheduler.
 	int32			mwait_polling;
 	// SPDX-SnippetEnd

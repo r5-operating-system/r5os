@@ -7,11 +7,15 @@
  * Distributed under the terms of the NewOS License.
  */
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * R5OS modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work.
  */
+// SPDX-SnippetEnd
 
 #include <arch/timer.h>
 #include <arch_system_info.h>
@@ -351,7 +355,11 @@ calibration_loop_pit(uint8 desiredHighByte, uint8 channel, uint64& tscDelta,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static bool
+// SPDX-SnippetEnd
 calibration_loop_hpet(uint8 ticks, hpet_regs* hpet, uint64& tscDelta,
 	double& conversionFactor, uint16& expired)
 {
@@ -411,13 +419,13 @@ calibration_loop_hpet(uint8 ticks, hpet_regs* hpet, uint64& tscDelta,
 		return false;
 	// SPDX-SnippetEnd
 	conversionFactor = (double)tscDelta / (double)expired;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	return true;
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 static void
 r5_hpet_give_up_for_pit(bool& useHPET, uint8 pitChannel,
 	uint32& quickSampleCount, uint32& slowSampleCount)
@@ -432,8 +440,8 @@ r5_hpet_give_up_for_pit(bool& useHPET, uint8 pitChannel,
 		out8(control, PIT_CHANNEL_2_CONTROL);
 	}
 	dprintf("CPU: HPET TSC calibration failed, using PIT\n");
+	// SPDX-SnippetEnd
 }
-// SPDX-SnippetEnd
 
 
 static void
@@ -464,33 +472,33 @@ calculate_cpu_conversion_factor(kernel_args* args, uint8 pitChannel, uint32* con
 	uint32 slowSampleCount = 1;
 
 quick_sample:
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (useHPET) {
 		if (!calibration_loop_hpet(31, hpet, tscDeltaQuick,
 				conversionFactorQuick, expired)) {
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-			// SPDX-License-Identifier: MIT
 			r5_hpet_give_up_for_pit(useHPET, pitChannel, quickSampleCount,
 				slowSampleCount);
 			goto quick_sample;
-			// SPDX-SnippetEnd
 		}
 	} else
+	// SPDX-SnippetEnd
 		calibration_loop_pit(224, pitChannel, tscDeltaQuick, conversionFactorQuick, expired);
 
 slower_sample:
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (useHPET) {
 		if (!calibration_loop_hpet(63, hpet, tscDeltaSlower,
 				conversionFactorSlower, expired)) {
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-			// SPDX-License-Identifier: MIT
 			r5_hpet_give_up_for_pit(useHPET, pitChannel, quickSampleCount,
 				slowSampleCount);
 			goto quick_sample;
-			// SPDX-SnippetEnd
 		}
 	} else
+	// SPDX-SnippetEnd
 		calibration_loop_pit(192, pitChannel, tscDeltaSlower, conversionFactorSlower, expired);
 
 	double deviation = conversionFactorQuick / conversionFactorSlower;
@@ -501,18 +509,18 @@ slower_sample:
 	}
 
 	// Slow sample
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (useHPET) {
 		if (!calibration_loop_hpet(127, hpet, tscDeltaSlow,
 				conversionFactorSlow, expired)) {
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-			// SPDX-License-Identifier: MIT
 			r5_hpet_give_up_for_pit(useHPET, pitChannel, quickSampleCount,
 				slowSampleCount);
 			goto quick_sample;
-			// SPDX-SnippetEnd
 		}
 	} else
+	// SPDX-SnippetEnd
 		calibration_loop_pit(128, pitChannel, tscDeltaSlow, conversionFactorSlow, expired);
 
 	deviation = conversionFactorSlower / conversionFactorSlow;
@@ -629,7 +637,11 @@ init_tsc_with_cpuid(kernel_args* args, uint32* conversionFactor)
 
 	// compute for microseconds as follows (1000000 << 32) / (tsc freq in Hz),
 	// or (1000 << 32) / (tsc freq in kHz)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	*conversionFactor = (1000ULL << 32) / tscKhz;
+	// SPDX-SnippetEnd
 
 	dprintf("CPU: using TSC frequency from CPUID: %" B_PRIu32 "\n", *conversionFactor);
 }
@@ -673,8 +685,12 @@ init_tsc_with_msr(kernel_args* args, uint32* conversionFactor)
 		return;
 
 	dprintf("CPU: using TSC frequency from MSR %" B_PRIu64 "\n", tscKhz);
+	// SPDX-SnippetEnd
 	// compute for microseconds as follows (1000000 << 32) / (tsc freq in Hz),
 	// or (1000 << 32) / (tsc freq in kHz)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	*conversionFactor = (1000ULL << 32) / tscKhz;
 	// SPDX-SnippetEnd
 }
@@ -699,6 +715,7 @@ init_tsc_on_hypervisor(kernel_args* args, uint32* conversionFactor)
 		// SPDX-License-Identifier: MIT
 		// Leaf present with EAX=0 still must not divide (Haiku #20400).
 		if (info.regs.eax != 0) {
+		// SPDX-SnippetEnd
 			uint64 clockSpeed = uint64(info.regs.eax) * 1000;
 			*conversionFactor = (uint64(1000) << 32) / info.regs.eax;
 
@@ -706,6 +723,9 @@ init_tsc_on_hypervisor(kernel_args* args, uint32* conversionFactor)
 
 			dprintf("CPU: TSC frequency read from hypervisor CPUID leaf\n");
 			return;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		}
 		// SPDX-SnippetEnd
 	}
