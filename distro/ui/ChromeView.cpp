@@ -167,8 +167,13 @@ void
 BChromeView::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
-		case B_COLORS_UPDATED:
 		case B_WINDOW_EFFECTS_CHANGED:
+			// Not passed on: BHandler hands what a view does not handle to
+			// its parent and, from the top view, to the window, which
+			// posts it here again.
+			Invalidate();
+			return;
+		case B_COLORS_UPDATED:
 			Invalidate();
 			break;
 	}

@@ -241,6 +241,7 @@ int32 SortColumn() const;</div><p>The inset lines the first title up with the te
 			</table>
 			<p>The chrome of a window is what sits around its content: the menu bar, a toolbar, a side column, a status line. In the GPU mode it can show the window's frosted glass while the content stays opaque. <code class="inline">BChromeView</code> is a group view for such a part, with a hairline on the edge that faces the content.</p>
 			<p>It keeps the panel colour as its view colour. app_server erases a glass view with that colour at alpha 0, so the blur shows; without the frosted effect the part is the plain panel. Put <a href="appearance-controls.html#BToolButton">BToolButton</a>s in it: they draw with alpha, so the blur shows around them.</p>
+			<p>When the window gets <code class="inline">B_WINDOW_EFFECTS_CHANGED</code>, post it to the view. The view redraws and does not pass the message on. A view hands a message it does not handle to its parent, and the top view hands it to the window, which would post it again. A view of your own that gets this message from the window must stop it the same way.</p>
 
 			<figure class="stage">
 				<div class="shot sys"><div class="m-chrome">

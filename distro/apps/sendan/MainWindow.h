@@ -38,7 +38,6 @@ class BMenu;
 class BMenuBar;
 class BMenuItem;
 class BMessageRunner;
-class BScrollView;
 class BStringView;
 class ReadingView;
 class QueryRelay;
@@ -116,7 +115,6 @@ private:
 			BAppearanceKit::BChromeView* fToolBar;
 			std::map<uint32, BAppearanceKit::BToolButton*> fToolButtons;
 			BAppearanceKit::BSourceListView* fSources;
-			BScrollView*		fSourcesScroll;
 			BAppearanceKit::BSummaryTitleView* fTitles;
 			BAppearanceKit::BSummaryListView* fList;
 			ReadingView*		fReading;
