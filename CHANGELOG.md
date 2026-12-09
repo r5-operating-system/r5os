@@ -10,6 +10,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-09 - Settings Theme page: the theme cards use the shared choice card (#4995)
+
+- **Problem:** the Theme page drew its own theme cards (`ThemeCards` in `distro/settings/ThemeModule.cpp`): its own selection, hit testing and delete badge, next to libr5ui's `BChoiceCard` that the installer, the recovery app and the first-boot prompt use. Issue #4995 asked to move them onto the shared class.
+- **What changed:**
+  - libr5ui `BAppearanceKit::BChoiceCard`, added at the end of the class without a virtual (owner's choices of 9 Dec 2026): `SetPicture()` / `Picture()`, a picture across the top scaled to the card's width (its shape kept), the title and summary left under it, one line each; `SetCornerAction()` / `CornerAction()` / `CornerFrame()`, a small red delete badge in the top right corner whose click, or Delete on the focused card, sends its own message instead of choosing the card. Both are archived (`r5:picture`, `r5:corner`). A card that uses neither is drawn and behaves as before.
+  - Theme page: one `BChoiceCard` per theme in a five-column grid (`BGridView`); the click sends the same `kMsgPickTheme` with "name"; "(changed)" through `SetLabel()`, "Built in" / "Your theme" through `SetSummary()`; the thumbnail is drawn into a bitmap at twice the size and handed to `SetPicture()`; your own themes get `SetCornerAction()` with `kMsgDeleteTheme`. While the theme in use is changed, a click (or Space/Enter) on its card picks it again, as before. Keyboard choice and focus come from `BChoiceCard`. The dashed "Save as theme…" card stays the page's own small view at the end, as high as the theme cards; it now also takes keyboard focus (Space/Enter).
+  - Look (accepted by the owner): the chosen ring is `B_STATUS_BAR_COLOR` instead of `B_CONTROL_HIGHLIGHT_COLOR`, the corners 8 (square in the R5 and Classic looks) instead of 10, and the cards have the card face as fill.
+  - Docs: `docs/LIBR5.md` ("Choice card"; also a `\n` there that had become a real line break), `docs/APPEARANCE-KIT.md`, R5Book `appearance-cards.html`, `docs/SETTINGS.md` (the Theme page text said Save and Delete sat above the cards), `docs/design/THEMING.md`.
+- **Limits:** not built and not run yet; the lead builds and tests in QEMU. The picture grows with the card when the window is wider (it keeps its shape), where the old thumbnail stayed 78 high.
+- **Tested:** nothing yet (desk review only).
+
 ## 2026-12-08 - IOMMU stick tools: plant, iommu-check, iommu-next
 
 - **Problem:** round 2 of #4719 (Wi-Fi translated, opt-in) needs a boot on the reference machine, and the settings must change between boots by a script, not by hand.

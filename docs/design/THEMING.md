@@ -325,6 +325,11 @@ in QEMU without the owner.
    card always at the end. The choices: keep the page's own view (now),
    use `BCardStrip` and accept its look, or add those three things to
    `BCardStrip` at the end of its API.
+   Since 9 Dec 2026 (#4995, owner's choice) each theme is a libr5ui
+   `BChoiceCard` with a picture (`SetPicture()`), and your own themes have
+   its delete badge (`SetCornerAction()`); the ring, corners and card face
+   follow `BChoiceCard`. The dashed "Save as theme…" card is an action, not
+   a choice, and stays the page's own small view at the end of the grid.
 
 1. **Live switching inside libbe** (decided: accepted by the owner on
    23 Nov 2026). The handler in `BWindow` is new

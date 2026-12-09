@@ -98,6 +98,25 @@ public:
 			void				SetIconAbove(bool above);
 			bool				IconAbove() const;
 
+			// A picture across the top of the card (the Theme page's
+			// themes): the bitmap is copied and scaled to the card's width,
+			// keeping its shape; the title and the summary sit left under
+			// it, one line each. NULL turns it off. It wins over the icon,
+			// the marker, SetIconAbove(), the tag and the usage bar.
+			// Added 9 Dec 2026.
+			void				SetPicture(const BBitmap* picture);
+			const BBitmap*		Picture() const;
+
+			// A small round delete badge in the top right corner: a click
+			// on it, or Delete on the focused card, sends this message to
+			// the target instead of choosing the card. The card owns the
+			// message, as SetMessage(); NULL removes the badge.
+			// CornerFrame() is where it is drawn, or an invalid BRect.
+			// Added 9 Dec 2026.
+			void				SetCornerAction(BMessage* message);
+			BMessage*			CornerAction() const;
+			BRect				CornerFrame() const;
+
 private:
 			struct Data;
 

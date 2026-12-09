@@ -19,21 +19,27 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <new>
 #include <vector>
 
 #include <Alert.h>
 #include <AppFileInfo.h>
+#include <Bitmap.h>
 #include <Box.h>
 #include <Button.h>
 #include <Catalog.h>
 #include <CheckBox.h>
+#include <Control.h>
 #include <ControlLook.h>
 #include <DecorInfo.h>
 #include <Directory.h>
 #include <Entry.h>
 #include <File.h>
+#include <GridLayout.h>
+#include <GridView.h>
 #include <GroupView.h>
 #include <LayoutBuilder.h>
+#include <LayoutUtils.h>
 #include <MenuField.h>
 #include <MenuItem.h>
 #include <Path.h>
@@ -49,6 +55,7 @@
 #include <TextView.h>
 #include <Window.h>
 
+#include <ChoiceCard.h>
 #include <ColorDots.h>
 #include <R5Icons.h>
 #include <SegmentedControl.h>
@@ -139,15 +146,6 @@ static bool
 dark()
 {
 	return ui_color(B_PANEL_BACKGROUND_COLOR).IsDark();
-}
-
-
-//! The thin line (#d5dae2 light, #3a404c dark).
-static rgb_color
-line_color()
-{
-	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
-	return dark() ? blend(panel, kWhite, 0.13f) : blend(panel, kInk, 0.11f);
 }
 
 
@@ -255,161 +253,18 @@ is_classic(const theme_info& info)
 // #pragma mark - ThemeCards
 
 
-/*!	The theme cards (A1): a small picture of a window and the Deskbar in
-	each theme, its name and where it comes from, and the "Save as theme…"
-	card at the end. Five to a row.
-*/
-class ThemeCards : public BView {
-public:
-								ThemeCards();
-
-			void				SetThemes(const std::vector<theme_info>& themes,
-									const char* selected, bool changed,
-									int32 mode);
-			void				SetTarget(BHandler* target);
-
-	virtual	void				Draw(BRect updateRect);
-	virtual	void				MouseDown(BPoint where);
-	virtual	bool				HasHeightForWidth();
-	virtual	void				GetHeightForWidth(float width, float* min,
-									float* max, float* preferred);
-	virtual	BSize				MinSize();
-	virtual	void				FrameResized(float width, float height);
-
-private:
-			float				_CardWidth(float width) const;
-			float				_CardHeight() const;
-			BRect				_Card(int32 index) const;
-			void				_DrawCard(int32 index, BRect frame);
-			void				_DrawThumb(const theme_info& theme,
-									BRect thumb);
-			void				_DrawSaveCard(BRect frame);
-
-			std::vector<theme_info> fThemes;
-			BString				fSelected;
-			bool				fChanged;
-			int32				fMode;
-			BMessenger			fTarget;
-};
-
-
 static const int32 kColumns = 5;
+// The picture of a theme at 12 points: the width of a card's picture at
+// the Settings window's first size, and the height of the mockup's thumb.
+static const float kThumbWidth = 134;
+static const float kThumbHeight = 78;
 
 
-ThemeCards::ThemeCards()
-	:
-	BView("theme cards", B_WILL_DRAW | B_FRAME_EVENTS),
-	fChanged(false),
-	fMode(B_THEME_LIGHT)
-{
-	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-	SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
-}
-
-
-void
-ThemeCards::SetTarget(BHandler* target)
-{
-	fTarget = BMessenger(target);
-}
-
-
-void
-ThemeCards::SetThemes(const std::vector<theme_info>& themes,
-	const char* selected, bool changed, int32 mode)
-{
-	fThemes = themes;
-	fSelected = selected;
-	fChanged = changed;
-	fMode = mode;
-	InvalidateLayout();
-	Invalidate();
-}
-
-
-float
-ThemeCards::_CardWidth(float width) const
-{
-	return floorf((width + 1 - px(12) * (kColumns - 1)) / kColumns);
-}
-
-
-float
-ThemeCards::_CardHeight() const
-{
-	font_height bold;
-	r5_settings_bold_font()->GetHeight(&bold);
-	font_height plain;
-	r5_settings_plain_font()->GetHeight(&plain);
-	return px(6) + px(78) + px(7) + ceilf(bold.ascent + bold.descent)
-		+ ceilf(plain.ascent + plain.descent) + px(6) + 2;
-}
-
-
-BRect
-ThemeCards::_Card(int32 index) const
-{
-	float width = _CardWidth(Bounds().Width());
-	int32 column = index % kColumns;
-	int32 row = index / kColumns;
-	// one pixel kept free round each card for the chosen ring
-	float x = column * (width + px(12));
-	float y = row * (_CardHeight() + px(12)) + 1;
-	return BRect(x + 1, y, x + width - 2, y + _CardHeight() - 1);
-}
-
-
-bool
-ThemeCards::HasHeightForWidth()
-{
-	return true;
-}
-
-
-void
-ThemeCards::GetHeightForWidth(float width, float* min, float* max,
-	float* preferred)
-{
-	int32 count = (int32)fThemes.size() + 1;
-	int32 rows = (count + kColumns - 1) / kColumns;
-	float height = rows * _CardHeight() + (rows - 1) * px(12) + px(4) - 1;
-	if (min != NULL)
-		*min = height;
-	if (max != NULL)
-		*max = height;
-	if (preferred != NULL)
-		*preferred = height;
-}
-
-
-BSize
-ThemeCards::MinSize()
-{
-	float height;
-	GetHeightForWidth(px(600), &height, NULL, NULL);
-	return BSize(px(500), height);
-}
-
-
-void
-ThemeCards::FrameResized(float width, float height)
-{
-	Invalidate();
-}
-
-
-void
-ThemeCards::Draw(BRect updateRect)
-{
-	SetDrawingMode(B_OP_ALPHA);
-	for (int32 i = 0; i < (int32)fThemes.size(); i++)
-		_DrawCard(i, _Card(i));
-	_DrawSaveCard(_Card((int32)fThemes.size()));
-}
-
-
-void
-ThemeCards::_DrawThumb(const theme_info& theme, BRect thumb)
+/*!	A small picture of a window and the Deskbar in \a theme, in the
+	rectangle \a thumb of \a view (the mockup's colours for each theme).
+*/
+static void
+draw_theme_thumb(BView* view, const theme_info& theme, BRect thumb)
 {
 	bool classic = is_classic(theme);
 	bool darkTheme = !classic && theme.mode == B_THEME_DARK;
@@ -434,161 +289,297 @@ ThemeCards::_DrawThumb(const theme_info& theme, BRect thumb)
 		desk = blend(desk, theme.accent, darkTheme ? 0.18f : 0.12f);
 	}
 
-	PushState();
-	BRegion clip;
-	clip.Set(BRect(thumb.left, thumb.top, thumb.right + 1, thumb.bottom + 1));
-	ConstrainClippingRegion(&clip);
-	fill_round(this, thumb, px(6), desk);
+	fill_round(view, thumb, px(6), desk);
 
 	// the Deskbar: right 8, top 8, 28 by 40
 	BRect deskbar(thumb.right - px(8) - px(28) + 1, thumb.top + px(8),
 		thumb.right - px(8), thumb.top + px(8) + px(40) - 1);
 	rgb_color shadow = hex(0x000000);
 	shadow.alpha = 46;
-	SetHighColor(shadow);
+	view->SetHighColor(shadow);
 	// round only when the theme's Deskbar is (external review 2.7)
 	float deskbarRadius = !classicBar && theme.deskbar_rounded ? px(6) : 0;
-	FillRoundRect(deskbar.OffsetByCopy(0, 2), deskbarRadius, deskbarRadius);
-	fill_round(this, deskbar, deskbarRadius, bar);
+	view->FillRoundRect(deskbar.OffsetByCopy(0, 2), deskbarRadius,
+		deskbarRadius);
+	fill_round(view, deskbar, deskbarRadius, bar);
 
 	// the window: left 12, top 22, 70 by 44, and its tab of 40 by 10
 	BRect win(thumb.left + px(12), thumb.top + px(22),
 		thumb.left + px(12) + px(70) - 1, thumb.top + px(22) + px(44) - 1);
 	shadow.alpha = 64;
-	SetHighColor(shadow);
-	FillRoundRect(BRect(win.left, win.top + 3, win.right + 1,
+	view->SetHighColor(shadow);
+	view->FillRoundRect(BRect(win.left, win.top + 3, win.right + 1,
 		win.bottom + 4), r, r);
 	BRect tabRect(win.left, thumb.top + px(14), win.left + px(40) - 1,
 		thumb.top + px(14) + px(10) - 1);
 	BRect tabShape(tabRect.left, tabRect.top, tabRect.right + 1,
 		tabRect.bottom + 1 + r);
-	SetHighColor(tab);
-	FillRoundRect(tabShape, r, r);
-	fill_round(this, win, r, window);
-	PopState();
+	view->SetHighColor(tab);
+	view->FillRoundRect(tabShape, r, r);
+	fill_round(view, win, r, window);
 }
 
 
-static BRect
-delete_badge(BRect frame)
+/*!	The picture of \a theme for its card (BChoiceCard::SetPicture()), drawn
+	twice as large as at the card's first size, so it stays sharp when the
+	card scales it to its width. The corners outside the round desktop are
+	transparent.
+*/
+static BBitmap*
+theme_thumb_bitmap(const theme_info& theme)
 {
-	float side = px(18);
-	return BRect(frame.right - px(4) - side + 1, frame.top + px(4),
-		frame.right - px(4), frame.top + px(4) + side - 1);
+	float width = px(kThumbWidth);
+	float height = px(kThumbHeight);
+	BBitmap* bitmap = new(std::nothrow) BBitmap(
+		BRect(0, 0, 2 * width - 1, 2 * height - 1), B_BITMAP_ACCEPTS_VIEWS,
+		B_RGBA32);
+	if (bitmap == NULL || bitmap->InitCheck() != B_OK) {
+		delete bitmap;
+		return NULL;
+	}
+	memset(bitmap->Bits(), 0, bitmap->BitsLength());
+	BView* view = new(std::nothrow) BView(bitmap->Bounds(), "thumb",
+		B_FOLLOW_NONE, B_WILL_DRAW);
+	if (view == NULL) {
+		delete bitmap;
+		return NULL;
+	}
+	bitmap->AddChild(view);
+	if (bitmap->Lock()) {
+		view->SetScale(2);
+		// into a transparent bitmap: the alpha is built up, not copied
+		view->SetDrawingMode(B_OP_ALPHA);
+		view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
+		draw_theme_thumb(view, theme, BRect(0, 0, width - 1, height - 1));
+		view->Sync();
+		bitmap->RemoveChild(view);
+		bitmap->Unlock();
+	}
+	delete view;
+	return bitmap;
 }
+
+
+/*!	One theme on the page: a BChoiceCard with the theme's picture. While
+	the theme in use is changed, a click on its card picks it again, so it
+	comes back as it was saved (BChoiceCard, like BRadioButton, sends its
+	message only when it is turned on).
+*/
+class ThemeCard : public BChoiceCard {
+public:
+	ThemeCard(const char* name, BMessage* message)
+		:
+		BChoiceCard(name, name, NULL, message),
+		fPickAgain(false),
+		fPressed(false)
+	{
+	}
+
+	void SetPickAgain(bool again)
+	{
+		fPickAgain = again;
+	}
+
+	virtual void MouseDown(BPoint where)
+	{
+		fPressed = IsEnabled() && Bounds().Contains(where)
+			&& !CornerFrame().Contains(where);
+		BChoiceCard::MouseDown(where);
+	}
+
+	virtual void MouseUp(BPoint where)
+	{
+		bool again = fPressed && fPickAgain && Value() == B_CONTROL_ON
+			&& Bounds().Contains(where);
+		fPressed = false;
+		BChoiceCard::MouseUp(where);
+		if (again)
+			Invoke();
+	}
+
+	virtual void KeyDown(const char* bytes, int32 numBytes)
+	{
+		bool again = fPickAgain && IsEnabled() && Value() == B_CONTROL_ON
+			&& numBytes == 1 && (bytes[0] == B_SPACE || bytes[0] == B_ENTER);
+		BChoiceCard::KeyDown(bytes, numBytes);
+		if (again)
+			Invoke();
+	}
+
+private:
+	bool		fPickAgain;
+	bool		fPressed;
+};
+
+
+/*!	The dashed card after the themes: "Save as theme…", "Keep these
+	choices". It is an action, not a choice, so it is not a BChoiceCard;
+	it takes the size of the theme cards beside it, and draws its text as
+	they do (BChoiceCard::SetPicture()).
+*/
+class SaveThemeCard : public BControl {
+public:
+	SaveThemeCard()
+		:
+		BControl("save as theme", B_TRANSLATE("Save as theme…"),
+			new BMessage(kMsgSaveTheme), B_WILL_DRAW | B_NAVIGABLE
+				| B_FULL_UPDATE_ON_RESIZE),
+		fPressed(false)
+	{
+	}
+
+	virtual void AttachedToWindow()
+	{
+		BControl::AttachedToWindow();
+		SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+		SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
+	}
+
+	virtual void Draw(BRect updateRect);
+
+	virtual void MouseDown(BPoint where)
+	{
+		if (!IsEnabled())
+			return;
+		if (!IsFocus())
+			MakeFocus(true);
+		fPressed = true;
+		SetMouseEventMask(B_POINTER_EVENTS, B_LOCK_WINDOW_FOCUS);
+	}
+
+	virtual void MouseUp(BPoint where)
+	{
+		if (!fPressed)
+			return;
+		fPressed = false;
+		if (Bounds().Contains(where))
+			Invoke();
+	}
+
+	virtual void KeyDown(const char* bytes, int32 numBytes)
+	{
+		if (numBytes == 1 && (bytes[0] == B_SPACE || bytes[0] == B_ENTER)) {
+			Invoke();
+			return;
+		}
+		BControl::KeyDown(bytes, numBytes);
+	}
+
+	virtual void MakeFocus(bool focus = true)
+	{
+		BControl::MakeFocus(focus);
+		Invalidate();
+	}
+
+	virtual BSize MinSize()
+	{
+		BChoiceCard* card = _Card();
+		BSize size = card != NULL ? card->MinSize() : BSize(px(90), px(120));
+		return BLayoutUtils::ComposeSize(ExplicitMinSize(), size);
+	}
+
+	virtual BSize MaxSize()
+	{
+		return BLayoutUtils::ComposeSize(ExplicitMaxSize(),
+			BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
+	}
+
+	virtual BSize PreferredSize()
+	{
+		BChoiceCard* card = _Card();
+		BSize size = card != NULL ? card->PreferredSize()
+			: BSize(px(146), px(128));
+		return BLayoutUtils::ComposeSize(ExplicitPreferredSize(), size);
+	}
+
+	virtual bool HasHeightForWidth()
+	{
+		return _Card() != NULL;
+	}
+
+	virtual void GetHeightForWidth(float width, float* min, float* max,
+		float* preferred)
+	{
+		// the height of a theme card of the same width
+		BChoiceCard* card = _Card();
+		if (card != NULL) {
+			card->GetHeightForWidth(width, min, max, preferred);
+			return;
+		}
+		BControl::GetHeightForWidth(width, min, max, preferred);
+	}
+
+private:
+	BChoiceCard* _Card() const
+	{
+		if (Parent() == NULL)
+			return NULL;
+		for (int32 i = 0; i < Parent()->CountChildren(); i++) {
+			BChoiceCard* card = dynamic_cast<BChoiceCard*>(
+				Parent()->ChildAt(i));
+			if (card != NULL)
+				return card;
+		}
+		return NULL;
+	}
+
+	bool		fPressed;
+};
 
 
 void
-ThemeCards::_DrawCard(int32 index, BRect frame)
+SaveThemeCard::Draw(BRect updateRect)
 {
-	const theme_info& theme = fThemes[index];
-	bool selected = fSelected == theme.name;
-	rgb_color accent = ui_color(B_CONTROL_HIGHLIGHT_COLOR);
-
-	if (selected) {
-		BRect ring(frame);
-		ring.InsetBy(-1, -1);
-		stroke_round(this, ring, px(10) + 1, accent);
-		stroke_round(this, frame, px(10), accent);
-	} else
-		stroke_round(this, frame, px(10), line_color());
-
-	BRect thumb(frame);
-	thumb.InsetBy(px(6), px(6));
-	thumb.bottom = thumb.top + px(78) - 1;
-	_DrawThumb(theme, thumb);
-
-	// Red X badge in the top-right corner of user-saved themes for direct delete
-	if (!is_built_in_theme(theme.name)) {
-		BRect badge = delete_badge(frame);
-		PushState();
-		SetDrawingMode(B_OP_ALPHA);
-		SetHighColor(make_color(220, 38, 38, 255));
-		FillEllipse(badge);
-		SetHighColor(kWhite);
-		SetPenSize(std::max(1.5f, px(1.8f)));
-		SetLineMode(B_ROUND_CAP, B_ROUND_JOIN);
-		BPoint c((badge.left + badge.right + 1) / 2,
-			(badge.top + badge.bottom + 1) / 2);
-		float arm = px(3.5f);
-		StrokeLine(BPoint(c.x - arm, c.y - arm), BPoint(c.x + arm, c.y + arm));
-		StrokeLine(BPoint(c.x + arm, c.y - arm), BPoint(c.x - arm, c.y + arm));
-		PopState();
-	}
-
-	const BFont* bold = r5_settings_bold_font();
-	const BFont* plain = r5_settings_plain_font();
-	font_height boldHeight;
-	bold->GetHeight(&boldHeight);
-	font_height plainHeight;
-	plain->GetHeight(&plainHeight);
-
-	BString name(theme.name);
-	if (selected && fChanged) {
-		name = B_TRANSLATE("%name% (changed)");
-		name.ReplaceFirst("%name%", theme.name);
-	}
-	bold->TruncateString(&name, B_TRUNCATE_END, thumb.Width());
-	float y = thumb.bottom + 1 + px(7) + ceilf(boldHeight.ascent);
-	draw_text(this, name.String(), BPoint(thumb.left, y), bold,
-		ui_color(B_PANEL_TEXT_COLOR));
-
-	BString sub;
-	if (!is_built_in_theme(theme.name))
-		sub = B_TRANSLATE("Your theme");
-	else if (strcmp(theme.name, "Classic (Haiku)") == 0)
-		sub = B_TRANSLATE("Built in · light only");
-	else
-		sub = B_TRANSLATE("Built in");
-	BFont small(plain);
-	small.SetSize(plain->Size() * 11.5f / 12.5f);
-	small.TruncateString(&sub, B_TRUNCATE_END, thumb.Width());
-	y += ceilf(boldHeight.descent) + ceilf(plainHeight.ascent);
-	draw_text(this, sub.String(), BPoint(thumb.left, y), &small, text2_color());
-}
-
-
-//! The dashed card: "Save as theme…", "Keep these choices".
-void
-ThemeCards::_DrawSaveCard(BRect frame)
-{
+	BRect frame(Bounds());
 	rgb_color line = ui_color(B_CONTROL_BORDER_COLOR);
 	if (dark())
 		line = blend(ui_color(B_PANEL_BACKGROUND_COLOR), kWhite, 0.22f);
-	float r = px(10);
+	bool focused = IsFocus() && Window() != NULL && Window()->IsActive();
+	if (focused)
+		line = ui_color(B_KEYBOARD_NAVIGATION_COLOR);
+	// the corners of the theme cards (8 at 12 points, square in the R5 and
+	// Classic looks)
+	float r = theme_corner_radius(B_THEME_CORNER_CARD);
 
 	// a dashed line, 4 on and 3 off, on the straight sides; the corners
 	// solid
 	PushState();
 	BRegion corners;
-	corners.Include(BRect(frame.left, frame.top, frame.left + r,
-		frame.top + r));
-	corners.Include(BRect(frame.right - r, frame.top, frame.right,
-		frame.top + r));
-	corners.Include(BRect(frame.left, frame.bottom - r, frame.left + r,
+	float c = std::max(r, 1.0f);
+	corners.Include(BRect(frame.left, frame.top, frame.left + c,
+		frame.top + c));
+	corners.Include(BRect(frame.right - c, frame.top, frame.right,
+		frame.top + c));
+	corners.Include(BRect(frame.left, frame.bottom - c, frame.left + c,
 		frame.bottom));
-	corners.Include(BRect(frame.right - r, frame.bottom - r, frame.right,
+	corners.Include(BRect(frame.right - c, frame.bottom - c, frame.right,
 		frame.bottom));
-	for (float x = frame.left + r + 1; x < frame.right - r; x += 7) {
-		corners.Include(BRect(x, frame.top, std::min(x + 3, frame.right - r),
+	for (float x = frame.left + c + 1; x < frame.right - c; x += 7) {
+		corners.Include(BRect(x, frame.top, std::min(x + 3, frame.right - c),
 			frame.top));
 		corners.Include(BRect(x, frame.bottom, std::min(x + 3,
-			frame.right - r), frame.bottom));
+			frame.right - c), frame.bottom));
 	}
-	for (float y = frame.top + r + 1; y < frame.bottom - r; y += 7) {
+	for (float y = frame.top + c + 1; y < frame.bottom - c; y += 7) {
 		corners.Include(BRect(frame.left, y, frame.left, std::min(y + 3,
-			frame.bottom - r)));
+			frame.bottom - c)));
 		corners.Include(BRect(frame.right, y, frame.right, std::min(y + 3,
-			frame.bottom - r)));
+			frame.bottom - c)));
 	}
 	ConstrainClippingRegion(&corners);
 	stroke_round(this, frame, r, line);
 	PopState();
 
-	BRect thumb(frame);
-	thumb.InsetBy(px(6), px(6));
-	thumb.bottom = thumb.top + px(78) - 1;
+	// the well where a theme card has its picture, as high as theirs
+	float u = be_plain_font->Size() / 12.0f;
+	float inset = floorf(6 * u + 0.5f);
+	float inner = std::max(1.0f, frame.Width() + 1 - 2 * inset);
+	BRect thumb(frame.left + inset, frame.top + inset, frame.right - inset,
+		frame.top + inset + ceilf(inner * kThumbHeight / kThumbWidth) - 1);
+	PushState();
+	SetDrawingMode(B_OP_ALPHA);
 	fill_round(this, thumb, px(6), well_color());
+	PopState();
 
 	float side = px(26);
 	BRect circle(floorf((thumb.left + thumb.right + 1 - side) / 2),
@@ -614,45 +605,159 @@ ThemeCards::_DrawSaveCard(BRect frame)
 		BPoint(center.x, center.y + arm));
 	PopState();
 
-	const BFont* bold = r5_settings_bold_font();
-	const BFont* plain = r5_settings_plain_font();
+	// the text as on a theme card: bold 12.5 and plain 11.5 at 12 points,
+	// 7 under the picture
+	BFont bold(be_bold_font);
+	bold.SetSize(12.5f * u);
+	BFont small(be_plain_font);
+	small.SetSize(11.5f * u);
 	font_height boldHeight;
-	bold->GetHeight(&boldHeight);
-	font_height plainHeight;
-	plain->GetHeight(&plainHeight);
-	float y = thumb.bottom + 1 + px(7) + ceilf(boldHeight.ascent);
-	draw_text(this, B_TRANSLATE("Save as theme…"), BPoint(thumb.left, y), bold,
+	bold.GetHeight(&boldHeight);
+	font_height smallHeight;
+	small.GetHeight(&smallHeight);
+	float textWidth = thumb.Width() + 1;
+	BString title(Label());
+	bold.TruncateString(&title, B_TRUNCATE_END, textWidth);
+	BString note(B_TRANSLATE("Keep these choices"));
+	small.TruncateString(&note, B_TRUNCATE_END, textWidth);
+	float y = thumb.bottom + 1 + floorf(7 * u + 0.5f) + ceilf(boldHeight.ascent);
+	draw_text(this, title.String(), BPoint(thumb.left, y), &bold,
 		ui_color(B_PANEL_TEXT_COLOR));
-	BFont small(plain);
-	small.SetSize(plain->Size() * 11.5f / 12.5f);
-	y += ceilf(boldHeight.descent) + ceilf(plainHeight.ascent);
-	draw_text(this, B_TRANSLATE("Keep these choices"), BPoint(thumb.left, y), &small,
+	y += ceilf(boldHeight.descent) + ceilf(smallHeight.ascent);
+	draw_text(this, note.String(), BPoint(thumb.left, y), &small,
 		text2_color());
 }
 
 
-void
-ThemeCards::MouseDown(BPoint where)
+/*!	The theme cards (A1): one BChoiceCard for each theme, with a picture of
+	a window and the Deskbar in that theme, its name and where it comes
+	from, and the "Save as theme…" card at the end. Five to a row. Your
+	own themes have a delete badge in their corner.
+*/
+class ThemeCards : public BGridView {
+public:
+								ThemeCards();
+
+			void				SetThemes(const std::vector<theme_info>& themes,
+									const char* selected, bool changed);
+			void				SetTarget(BHandler* target);
+
+private:
+			void				_Rebuild(
+									const std::vector<theme_info>& themes);
+
+			std::vector<ThemeCard*> fCards;
+			std::vector<BLayoutItem*> fFillers;
+			SaveThemeCard*		fSaveCard;
+			BMessenger			fTarget;
+};
+
+
+ThemeCards::ThemeCards()
+	:
+	BGridView("theme cards", px(12), px(12)),
+	fSaveCard(new SaveThemeCard())
 {
-	for (int32 i = 0; i <= (int32)fThemes.size(); i++) {
-		BRect card = _Card(i);
-		if (!card.Contains(where))
-			continue;
-		if (i == (int32)fThemes.size()) {
-			fTarget.SendMessage(kMsgSaveTheme);
-			return;
+	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+	SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
+	// five columns of one width, also while there are fewer cards
+	for (int32 column = 0; column < kColumns; column++) {
+		GridLayout()->SetColumnWeight(column, 1.0f);
+		GridLayout()->SetMinColumnWidth(column, px(90));
+	}
+	GridLayout()->AddView(fSaveCard, 0, 0);
+}
+
+
+void
+ThemeCards::SetTarget(BHandler* target)
+{
+	fTarget = BMessenger(target);
+	for (size_t i = 0; i < fCards.size(); i++)
+		fCards[i]->SetTarget(fTarget);
+	fSaveCard->SetTarget(fTarget);
+}
+
+
+void
+ThemeCards::_Rebuild(const std::vector<theme_info>& themes)
+{
+	for (size_t i = 0; i < fCards.size(); i++) {
+		fCards[i]->RemoveSelf();
+		delete fCards[i];
+	}
+	fCards.clear();
+	for (size_t i = 0; i < fFillers.size(); i++) {
+		GridLayout()->RemoveItem(fFillers[i]);
+		delete fFillers[i];
+	}
+	fFillers.clear();
+	fSaveCard->RemoveSelf();
+
+	for (size_t i = 0; i < themes.size(); i++) {
+		BMessage* message = new BMessage(kMsgPickTheme);
+		message->AddString("name", themes[i].name);
+		ThemeCard* card = new ThemeCard(themes[i].name, message);
+		card->SetTarget(fTarget);
+		if (!is_built_in_theme(themes[i].name)) {
+			BMessage* remove = new BMessage(kMsgDeleteTheme);
+			remove->AddString("name", themes[i].name);
+			card->SetCornerAction(remove);
 		}
-		if (!is_built_in_theme(fThemes[i].name)
-			&& delete_badge(card).Contains(where)) {
-			BMessage del(kMsgDeleteTheme);
-			del.AddString("name", fThemes[i].name);
-			fTarget.SendMessage(&del);
-			return;
+		GridLayout()->AddView(card, i % kColumns, i / kColumns);
+		fCards.push_back(card);
+	}
+	int32 count = (int32)themes.size();
+	GridLayout()->AddView(fSaveCard, count % kColumns, count / kColumns);
+	fSaveCard->SetTarget(fTarget);
+	// with fewer than five cards the empty columns keep their width
+	for (int32 column = count + 1; column < kColumns; column++) {
+		BLayoutItem* filler = BSpaceLayoutItem::CreateGlue();
+		GridLayout()->AddItem(filler, column, 0);
+		fFillers.push_back(filler);
+	}
+}
+
+
+void
+ThemeCards::SetThemes(const std::vector<theme_info>& themes,
+	const char* selected, bool changed)
+{
+	bool same = themes.size() == fCards.size();
+	for (size_t i = 0; same && i < themes.size(); i++)
+		same = strcmp(fCards[i]->Name(), themes[i].name) == 0;
+	if (!same)
+		_Rebuild(themes);
+
+	for (size_t i = 0; i < themes.size(); i++) {
+		const theme_info& theme = themes[i];
+		ThemeCard* card = fCards[i];
+		bool chosen = selected != NULL && strcmp(selected, theme.name) == 0;
+
+		BString name(theme.name);
+		if (chosen && changed) {
+			name = B_TRANSLATE("%name% (changed)");
+			name.ReplaceFirst("%name%", theme.name);
 		}
-		BMessage message(kMsgPickTheme);
-		message.AddString("name", fThemes[i].name);
-		fTarget.SendMessage(&message);
-		return;
+		if (name != card->Label())
+			card->SetLabel(name.String());
+
+		const char* summary;
+		if (!is_built_in_theme(theme.name))
+			summary = B_TRANSLATE("Your theme");
+		else if (strcmp(theme.name, "Classic (Haiku)") == 0)
+			summary = B_TRANSLATE("Built in · light only");
+		else
+			summary = B_TRANSLATE("Built in");
+		if (strcmp(card->Summary(), summary) != 0)
+			card->SetSummary(summary);
+
+		BBitmap* thumb = theme_thumb_bitmap(theme);
+		card->SetPicture(thumb);
+		delete thumb;
+
+		card->SetPickAgain(chosen && changed);
+		card->SetValue(chosen ? B_CONTROL_ON : B_CONTROL_OFF);
 	}
 }
 
@@ -1610,7 +1715,7 @@ ThemePage::_Update()
 			info.mode = fCurrent.mode;
 		themes.push_back(info);
 	}
-	fCards->SetThemes(themes, fCurrent.base, _IsChanged(), fCurrent.mode);
+	fCards->SetThemes(themes, fCurrent.base, _IsChanged());
 
 	bool classic = is_classic(fCurrent);
 	fMode->SetValue(fCurrent.mode == B_THEME_DARK ? 1 : 0);
