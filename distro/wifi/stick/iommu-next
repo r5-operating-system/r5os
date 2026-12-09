@@ -7,19 +7,24 @@
 # restart on y. The boot loader reads that file, so a change needs the
 # restart. Other lines of the file (syslog size, ...) are kept.
 #
-#   iommu-next      the next boot in the order 1, 2, then done
-#   iommu-next N    boot N (1 or 2)
+#   iommu-next      the next boot in the order 1, 2, 3, then done
+#   iommu-next N    boot N (1, 2 or 3)
 #
 # Boot 1: "iommu true" (every device in pass-through).
-# Boot 2: "iommu true" and "iommu_translate <driver>" (the Wi-Fi card
-# translated). Done: both lines are removed, so the machine keeps no test
-# switch. The driver is mt7922wifi; IOMMU_DRIVER=ipro1000 is for QEMU.
+# Boot 2: "iommu true" and "iommu_translate rtsx" (the card reader
+# translated).
+# Boot 3: "iommu true" and "iommu_translate rtsx,nvme_disk,xhci,hda,
+# mt7922wifi" (card reader, NVMe, USB, sound and Wi-Fi translated).
+# Done: the IOMMU lines are removed, so the machine keeps no test switch.
+# IOMMU_BOOT2 and IOMMU_BOOT3 replace the driver lists, for QEMU (no card
+# reader, no Wi-Fi there), as in iommu-check.
 
 fd() {
 	finddir "$1" 2>/dev/null || echo "$2"
 }
 
-driver=${IOMMU_DRIVER:-mt7922wifi}
+boot2=${IOMMU_BOOT2:-rtsx}
+boot3=${IOMMU_BOOT3:-rtsx,nvme_disk,xhci,hda,mt7922wifi}
 home=$(fd B_USER_DIRECTORY /boot/home)
 dir=$home/iommu-stick
 file=$(fd B_USER_SETTINGS_DIRECTORY "$home/config/settings")/kernel/drivers/kernel
@@ -27,9 +32,13 @@ mkdir -p "$dir" "$(dirname "$file")"
 
 # The note wins; without one the settings file says which boot ran.
 cur=0
+translate=""
+[ -f "$file" ] && translate=$(sed -n 's/^iommu_translate *//p' "$file")
 if [ -f "$dir/next" ]; then
 	cur=$(cat "$dir/next")
-elif [ -f "$file" ] && grep -q '^iommu_translate' "$file"; then
+elif [ -n "$translate" ] && [ "$translate" = "$boot3" ]; then
+	cur=3
+elif [ -n "$translate" ]; then
 	cur=2
 elif [ -f "$file" ] && grep -q '^iommu true' "$file"; then
 	cur=1
@@ -56,7 +65,10 @@ case "$next" in
 		printf 'iommu true\n' >> "$file"
 		;;
 	2)
-		printf 'iommu true\niommu_translate %s\n' "$driver" >> "$file"
+		printf 'iommu true\niommu_translate %s\n' "$boot2" >> "$file"
+		;;
+	3)
+		printf 'iommu true\niommu_translate %s\n' "$boot3" >> "$file"
 		;;
 	*)
 		echo done > "$dir/next"

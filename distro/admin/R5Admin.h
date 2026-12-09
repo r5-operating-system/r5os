@@ -10,8 +10,10 @@
  * another uid 0 process there. A service that decides by the sender (an
  * administrator, uid 0, a team with a grant) reads such requests from its
  * own port instead. The kernel gives the uid, group and team of every
- * message on a port (get_port_message_info_etc()), and nobody can change
- * those.
+ * message on a port, and nobody can change those. The service reads the
+ * message and its sender in one step (_kern_r5_read_port_with_info_etc()),
+ * and only the team that owns or made a port, or uid 0, may read it
+ * (docs/KERNEL.md, "Ports").
  *
  * Service: r5_admin_port_start() once; answer R5_ADMIN_PORT_REQUEST on the
  * normal looper with r5_admin_port_reply(); decide in the handler by the
@@ -234,8 +236,10 @@ bool		r5_admin_in_admin_group(const char* login);
 // person, the same in Settings, Sign in, sudo_server and the installer: 1 to
 // 31 characters, small letters, digits, "_" and "-", starting with a small
 // letter or "_". The system logins root, sshd, ftp and nobody, guest, shared,
-// the group name admin and the image's administrator user are refused. It
-// does not look whether the name is taken.
+// the group name admin and the image's administrator user are refused;
+// since 9 Dec 2026 also the image's group names users, wheel and party
+// (installer security audit L5). It does not look whether the name is
+// taken.
 bool		r5_admin_valid_login_name(const char* name);
 
 // Added 7 Dec 2026. A login name made from a real name: the first word,
@@ -256,7 +260,8 @@ bool		r5_admin_valid_real_name(const char* realName);
 // Added 7 Dec 2026 (the R5 installer). The same rule as
 // r5_admin_valid_login_name(), with the reason: B_OK for a valid name,
 // B_NAME_IN_USE for a name kept for the system (root, sshd, ftp, nobody,
-// guest, shared, admin, user), B_BAD_VALUE for a name that breaks the
+// guest, shared, admin, user, and since 9 Dec 2026 users, wheel, party),
+// B_BAD_VALUE for a name that breaks the
 // format, and for NULL. It does not look whether the name is taken.
 // r5_admin_valid_login_name() is true exactly when this gives B_OK.
 status_t	r5_admin_check_login_name(const char* name);

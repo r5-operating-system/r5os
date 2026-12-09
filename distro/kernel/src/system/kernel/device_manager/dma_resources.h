@@ -87,6 +87,30 @@ public:
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			bool				IsMapped() const { return fMapped; }
 			void				SetMapped(bool mapped) { fMapped = mapped; }
+
+			// The address the device must use for [physical, physical +
+			// length), a piece of one vec as DMAResource mapped it (an
+			// IOOperation may cut its vecs afterwards). Without the DMA
+			// layer it is the physical address. B_BAD_ADDRESS when the
+			// range is not in one mapped vec.
+			status_t			DeviceAddress(generic_addr_t physical,
+									generic_size_t length,
+									generic_addr_t* _deviceAddress) const;
+			// The same for every vec of \a vecs, into \a deviceVecs.
+			status_t			DeviceVecs(const generic_io_vec* vecs,
+									uint32 count,
+									generic_io_vec* deviceVecs) const;
+
+			struct Mapping {
+				generic_addr_t	physical;
+				generic_size_t	length;
+				generic_addr_t	device;
+			};
+			Mapping*			Mappings() const { return fMappings; }
+			uint32				MappingCount() const
+									{ return fMappingCount; }
+			void				SetMappingCount(uint32 count)
+									{ fMappingCount = count; }
 	// SPDX-SnippetEnd
 
 private:
@@ -98,6 +122,9 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			bool				fMapped;
 				// vecs are mapped through generic/dma/v1
+			Mapping*			fMappings;
+				// what _MapVecs() mapped, fCapacity entries
+			uint32				fMappingCount;
 // SPDX-SnippetEnd
 			generic_io_vec		fVecs[1];
 };

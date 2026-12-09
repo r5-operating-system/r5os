@@ -583,6 +583,12 @@ Location: `distro/print/libharu`, copied to `src/libs/libharu` by `scripts/apply
 
 libharu 2.4.6 (tag `v2.4.6`, 26 Mar 2026), from https://github.com/libharu/libharu. Copyright (C) 1999-2006 Takeshi Kanno, (C) 2007-2009 Antony Dovgal. License: Zlib (`distro/print/libharu/LICENSE`, `LICENSES/Zlib.txt`). Unmodified; the Chinese, Japanese and Korean predefined fonts and encodings are left out, and `hpdf_config.h` is added (`distro/print/libharu/README.R5.md`, with the archive's SHA-256). Linked statically into the PDF Writer printer driver, with zlib and libpng from the image.
 
+### Epson ESC/P-R (Epson Inkjet printer driver)
+
+Location: `distro/print/escpr`, copied to `src/add-ons/print/drivers/epson_inkjet` by `scripts/apply-print-escpr.py`.
+
+Epson Inkjet Printer Driver (ESC/P-R) for Linux 1.8.10 (`epson-inkjet-printer-escpr`), Copyright (C) Seiko Epson Corporation 2000-2016, (C) AVASYS Corporation 2000-2009. License: GPL-2.0-or-later (`distro/print/escpr/COPYING`, `LICENSES/GPL-2.0-or-later.txt`). The library in `lib/` is unmodified except for one marked change in `epson-escpr-api.c`; `EscprJob.c` is the package's `src/filter.c` rewritten for the driver. R5's driver files around it are MIT; the `Epson Inkjet` add-on as a whole is GPL-2.0-or-later. Details and the archive's SHA-256: `distro/print/escpr/README.R5.md`.
+
 ### PDF Writer (Save as PDF)
 
 Location: `distro/print/pdfwriter`, copied to `src/add-ons/print/drivers/pdf_writer`.

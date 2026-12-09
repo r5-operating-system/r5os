@@ -14,6 +14,10 @@
 #include <ObjectList.h>
 #include <String.h>
 #include <SupportDefs.h>
+#include <sys/types.h>
+
+
+struct stat;
 
 
 // The R5 volume of this computer, as recovery sees it.
@@ -22,25 +26,45 @@ public:
 								MainVolume();
 								~MainVolume();
 
-			// Finds the R5 BFS volume (not the recovery partition, not a
-			// removable drive), preferably on the disk recovery started
-			// from, and mounts it read-only when it is not mounted yet.
-			// mount_server mounts no fixed disk in recovery.
+			// Finds the R5 BFS volume (not the recovery partition) on the
+			// disk recovery started from, never on another disk, and mounts
+			// it read-only when it is not mounted yet. Every BFS partition
+			// of that disk is tried until one holds R5. mount_server
+			// mounts no fixed disk in recovery.
 			status_t			FindAndMount();
 			status_t			InitCheck() const { return fStatus; }
 
 			// The mount point ("/R5"), or "" before FindAndMount().
 			const char*			Path() const { return fPath.String(); }
 			int32				PartitionID() const { return fPartitionID; }
+			dev_t				Device() const { return fDevice; }
+			// The partition Erase formats: R5's volume when it was found,
+			// otherwise R5's partition right before the recovery partition,
+			// even when its file system is damaged (audit A10). -1 when
+			// there is neither: Erase is not offered.
+			int32				EraseTarget() const
+									{ return fEraseTarget; }
 			// "Internal disk (512 GB)" as the erase alert names it.
 			const char*			DiskName() const { return fDiskName.String(); }
 
 private:
+			status_t			_TryPartition(int32 id, int32 bootDeviceID);
+
 			status_t			fStatus;
 			BString				fPath;
 			BString				fDiskName;
 			int32				fPartitionID;
+			dev_t				fDevice;
+			int32				fEraseTarget;
 };
+
+
+// Opens "relative" under the volume at "root" without following any link
+// on the way (r5_admin_open_nofollow()), and only when what it opens is on
+// that volume. "st" gets its stat when not NULL. The descriptor, or -1.
+// For everything recovery reads from the R5 volume, which is not trusted.
+int				recovery_open(const char* root, const char* relative,
+					int flags, struct stat* st);
 
 
 // One earlier state of the R5 volume: a folder

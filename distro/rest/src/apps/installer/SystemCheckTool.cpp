@@ -119,7 +119,10 @@ static void
 print_check(BDiskDevice& device, uint32 flags, bool resizeDryRun)
 {
 	BPath path;
-	device.GetPath(&path);
+	if (device.GetPath(&path) != B_OK || path.Path() == NULL) {
+		printf("disk %" B_PRId32 ": no path\n", device.ID());
+		return;
+	}
 	BSystemCheck check(device.ID(), flags);
 	printf("disk %s (%s)\n", path.Path(), size_text(device.Size()));
 	if (check.InitCheck() != B_OK) {
@@ -197,7 +200,8 @@ main(int argc, char** argv)
 	int found = 0;
 	while (roster.GetNextDevice(&device) == B_OK) {
 		BPath path;
-		device.GetPath(&path);
+		if (device.GetPath(&path) != B_OK || path.Path() == NULL)
+			continue;
 		if (only != NULL && strcmp(path.Path(), only) != 0)
 			continue;
 		print_check(device, flags, resizeDryRun);

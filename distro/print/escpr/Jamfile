@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# The Epson Inkjet printer driver: the MIT driver (EpsonInkjet*.cpp) and
+# Epson's ESC/P-R library (lib/, EscprJob.c; GPL-2.0-or-later, README.R5.md).
+# The add-on as a whole is GPL-2.0-or-later. scripts/apply-print-escpr.py
+# copies this folder to src/add-ons/print/drivers/epson_inkjet.
+SubDir HAIKU_TOP src add-ons print drivers epson_inkjet ;
+
+SubDirHdrs [ FDirName $(HAIKU_TOP) headers libs print libprint ] ;
+SubDirHdrs [ FDirName $(SUBDIR) lib ] ;
+SEARCH_SOURCE += [ FDirName $(SUBDIR) lib ] ;
+
+# The defines of the library's own lib/Makefile.am, plus R5_ESCPR: the
+# output goes to escpr_r5_write() (EscprJob.c). Only the C files get them.
+SubDirCcFlags -w
+	-DEPS_FILTER -DR5_ESCPR
+	-DGCOMSW_PRT_USE_USB -DGCOMSW_PRT_USE_LPR -DGCOMSW_PRT_USE_RAW
+	-DGCOMSW_EL_CDLABEL -DGCOMSW_EF_MAINTE
+	-DGCOMSW_ASYNCJOB_SUPPORT -DGCOMSW_RAWFILE_SUPPORT
+	;
+
+AddResources Epson\ Inkjet : EpsonInkjet.rdef ;
+
+Addon Epson\ Inkjet :
+	EpsonInkjetEntry.cpp
+	EpsonInkjet.cpp
+	EpsonInkjetCap.cpp
+	EscprJob.c
+
+	epson-cbt.c
+	epson-escpr-api.c
+	epson-escpr-dbg.c
+	epson-escpr-mem.c
+	epson-escpr-pm.c
+	epson-escpr-services.c
+	epson-layout.c
+	epson-net-lpr.c
+	epson-net-raw.c
+	epson-net-snmp.c
+	epson-protocol.c
+	epson-usb.c
+	: be libprint.a [ TargetLibstdc++ ]
+;

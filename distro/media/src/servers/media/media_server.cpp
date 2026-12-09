@@ -36,13 +36,17 @@ char __dont_remove_copyright_from_binary[] = "Copyright (c) 2002, 2003 "
 #include <stdio.h>
 #include <string.h>
 
-#include <Alert.h>
 #include <Autolock.h>
 #include <Directory.h>
 #include <Roster.h>
 #include <MediaDefs.h>
 #include <MediaFormats.h>
 #include <Messenger.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Notification.h>
+// SPDX-SnippetEnd
 #include <Server.h>
 
 #include <syscalls.h>
@@ -224,10 +228,20 @@ ServerApp::_LaunchAddOnServer()
 	if (err == B_OK)
 		return;
 
-	BAlert* alert = new BAlert("media_server", "Launching media_addon_server "
-		"failed.\n\nmedia_server will terminate", "OK");
-		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-		alert->Go();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// media_server runs as uid 0 and attached to the desktop shown at boot
+	// (Sign in), which is hidden once someone signs in. The registrar sends
+	// a uid 0 notification to the person on screen (docs/MULTIUSER.md).
+	// Send() leaves the message in the server's port, so exit() below
+	// does not lose it.
+	BNotification notification(B_ERROR_NOTIFICATION);
+	notification.SetGroup("media_server");
+	notification.SetTitle("Launching media_addon_server failed");
+	notification.SetContent("media_server will terminate.");
+	notification.Send();
+// SPDX-SnippetEnd
 	fprintf(stderr, "Launching media_addon_server (%s) failed: %s\n",
 		B_MEDIA_ADDON_SERVER_SIGNATURE, strerror(err));
 	exit(1);

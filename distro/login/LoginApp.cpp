@@ -379,6 +379,25 @@ set_pointer_guard(bool locked)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//! Tells input_server whose input method line shows the text being composed:
+//! the person on screen, 0 for Sign in and the lock (docs/MULTIUSER.md).
+static void
+set_input_method_uid(uid_t uid)
+{
+	BMessenger inputServer("application/x-vnd.Be-input_server");
+	if (!inputServer.IsValid())
+		return;
+	BMessage req(IS_R5_SET_INPUT_METHOD_UID);
+	req.AddInt32("uid", (int32)uid);
+	BMessage reply;
+	r5_admin_send(inputServer, &req, &reply, 2000000);
+}
+// SPDX-SnippetEnd
+
+
 LoginApp::LoginApp()
 	:
 	BApplication(kLoginAppSig),
@@ -1012,6 +1031,10 @@ LoginApp::TryLogin(BMessage* message)
 					bigtime_t tShell = system_time();
 					_LaunchSessionAppFor(login,
 						"/system/servers/notification_server");
+					// The bottom line of input methods, as this person
+					// (input_server stays uid 0 on its own desktop).
+					_LaunchSessionAppFor(login,
+						"/system/servers/input_method_line");
 					status = _LaunchSessionAppFor(login, "/system/Tracker");
 					if (status == B_OK) {
 						status = _LaunchSessionAppFor(login,
@@ -2443,6 +2466,9 @@ LoginApp::_AppServerDestroyDesktop(uid_t uid)
 void
 LoginApp::_SetActiveAudioUid(uid_t uid)
 {
+	// Called at every change of who is on screen; the input method line
+	// follows the same person as the sound.
+	set_input_method_uid(uid);
 	BMessenger mediaAddon("application/x-vnd.Be.addon-host");
 	if (!mediaAddon.IsValid())
 		return;

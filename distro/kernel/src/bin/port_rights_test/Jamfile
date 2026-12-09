@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The port rules of accounts audit P2 (docs/KERNEL.md, "Ports").
+SubDir HAIKU_TOP src bin port_rights_test ;
+
+UsePrivateSystemHeaders ;
+
+Application port_rights_test :
+	port_rights_test.cpp
+	: be [ TargetLibsupc++ ]
+	;

@@ -67,7 +67,6 @@ def copy_sources() -> None:
         "SignInLook.h",
         "TrayApp.cpp",
         "main.cpp",
-        "r5_pebble.inc",
     ):
         shutil.copy2(SRC / name, dest / name)
         (dest / name).touch()
@@ -321,6 +320,15 @@ def patch_image() -> None:
         "SYSTEM_APPS += r5-desktop ;\n"
         "SYSTEM_APPS += r5-tray ;\n",
         "r5-tray SYSTEM_APPS",
+    )
+    # The input method line, which Login starts for each person.
+    replace_once(
+        regular,
+        "SYSTEM_SERVERS += [ FFilterByBuildFeatures\n",
+        "SYSTEM_SERVERS += input_method_line ;\n"
+        "SYSTEM_SERVERS += [ FFilterByBuildFeatures\n",
+        "input_method_line SYSTEM_SERVERS",
+        marker="SYSTEM_SERVERS += input_method_line ;",
     )
 
 

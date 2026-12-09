@@ -25,6 +25,14 @@
 #include <R5Admin.h>
 #include <String.h>
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <stdlib.h>
+#include <syslog.h>
+
+#include <List.h>
+// SPDX-SnippetEnd
 
 #include <AppMisc.h>
 #include <AutoDeleter.h>
@@ -93,6 +101,166 @@ r5_wait_for_owner_desktop(team_id team, uid_t ownerUid)
 			return true;
 		snooze(250000);
 	}
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The Debugger runs as the person whose program crashed (9 Dec 2026).
+// debug_server is uid 0. A Debugger it starts with load_image() would be
+// uid 0 too: its file panels and "Save report" could write anywhere and
+// browse other homes, and it could attach to any team. So for a team that
+// is not uid 0, the Debugger (or gdb, or consoled) starts through
+// r5-desktop, which drops to the owner's account, home and environment,
+// the way Login starts a session program. The kernel then lets it debug
+// only that person's teams. A uid 0 team keeps the direct start.
+static const char* kR5DesktopPath = "/system/apps/r5-desktop";
+
+
+static bool
+r5_owner_entry(uid_t ownerUid, struct passwd& _entry, char* buffer,
+	size_t bufferSize)
+{
+	struct passwd* pwd = NULL;
+	if (getpwuid_r(ownerUid, &_entry, buffer, bufferSize, &pwd) != 0
+		|| pwd == NULL || pwd->pw_uid != ownerUid || pwd->pw_uid == 0
+		|| pwd->pw_name == NULL || pwd->pw_name[0] == '\0') {
+		return false;
+	}
+	return true;
+}
+
+
+// Starts argv as the owner through r5-desktop. Returns the started team; its
+// main thread has the same id, so debug_server's "is the debugger still
+// there" check keeps working.
+static thread_id
+r5_load_image_as_owner(uid_t ownerUid, int argc, const char** argv)
+{
+	struct passwd entry;
+	char buffer[1024];
+	if (!r5_owner_entry(ownerUid, entry, buffer, sizeof(buffer))) {
+		syslog(LOG_ERR, "debug_server: no account for uid %d, the debugger "
+			"is not started", (int)ownerUid);
+		return B_NOT_ALLOWED;
+	}
+
+	int fds[2];
+	if (pipe(fds) != 0)
+		return B_ERROR;
+	fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+
+	// A private environment for this one call: debug_server's own environ
+	// is not changed, and no other child gets the variable.
+	char envEntry[36];
+	snprintf(envEntry, sizeof(envEntry), "R5_REPORT_TEAM_FD=%d", fds[1]);
+	size_t envCount = 0;
+	if (environ != NULL) {
+		while (environ[envCount] != NULL)
+			envCount++;
+	}
+	const char** childEnv = static_cast<const char**>(
+		malloc((envCount + 2) * sizeof(const char*)));
+	const char** childArgv = static_cast<const char**>(
+		malloc((argc + 4) * sizeof(const char*)));
+	if (childEnv == NULL || childArgv == NULL) {
+		free(childEnv);
+		free(childArgv);
+		close(fds[0]);
+		close(fds[1]);
+		return B_NO_MEMORY;
+	}
+	size_t envIndex = 0;
+	for (size_t i = 0; i < envCount; i++) {
+		if (strncmp(environ[i], "R5_REPORT_TEAM_FD=", 18) == 0)
+			continue;
+		childEnv[envIndex++] = environ[i];
+	}
+	childEnv[envIndex++] = envEntry;
+	childEnv[envIndex] = NULL;
+
+	int childArgc = 0;
+	childArgv[childArgc++] = kR5DesktopPath;
+	childArgv[childArgc++] = "--user";
+	childArgv[childArgc++] = entry.pw_name;
+	for (int i = 0; i < argc; i++)
+		childArgv[childArgc++] = argv[i];
+	childArgv[childArgc] = NULL;
+
+	thread_id thread = load_image(childArgc, childArgv, childEnv);
+	free(childEnv);
+	free(childArgv);
+	close(fds[1]);
+	if (thread < 0) {
+		close(fds[0]);
+		syslog(LOG_ERR, "debug_server: r5-desktop for uid %d: %s",
+			(int)ownerUid, strerror(thread));
+		return thread;
+	}
+	resume_thread(thread);
+
+	status_t result = B_ERROR;
+	wait_for_thread(thread, &result);
+	team_id team = -1;
+	ssize_t bytes = read(fds[0], &team, sizeof(team));
+	close(fds[0]);
+	if (result != B_OK || bytes != static_cast<ssize_t>(sizeof(team))
+		|| team < 0) {
+		syslog(LOG_ERR, "debug_server: the debugger for uid %d did not "
+			"start", (int)ownerUid);
+		return B_ERROR;
+	}
+	return team;
+}
+
+
+// A Debugger that already runs gets the team only when it belongs to the
+// same person. Otherwise a new one is started as that person.
+static bool
+r5_find_owner_debugger(uid_t ownerUid, BMessenger& _messenger)
+{
+	BList teams;
+	be_roster->GetAppList(kDebuggerSignature, &teams);
+	for (int32 i = 0; i < teams.CountItems(); i++) {
+		team_id team = (team_id)(addr_t)teams.ItemAt(i);
+		team_info info;
+		if (get_team_info(team, &info) != B_OK || info.uid != ownerUid)
+			continue;
+		BMessenger messenger(kDebuggerSignature, team);
+		if (messenger.IsValid()) {
+			_messenger = messenger;
+			return true;
+		}
+	}
+	return false;
+}
+
+
+// The core file goes into the Desktop of the person whose program crashed,
+// not into the administrator's (uid 0's find_directory() answer). The
+// crashed team's own debug nub writes the file, with that person's rights.
+static status_t
+r5_owner_desktop(uid_t ownerUid, BPath& _path)
+{
+	if (ownerUid == 0)
+		return find_directory(B_DESKTOP_DIRECTORY, &_path);
+
+	struct passwd entry;
+	char buffer[1024];
+	if (!r5_owner_entry(ownerUid, entry, buffer, sizeof(buffer))
+		|| entry.pw_dir == NULL || entry.pw_dir[0] != '/') {
+		return B_ENTRY_NOT_FOUND;
+	}
+	BString desktop(entry.pw_dir);
+	desktop << "/Desktop";
+	struct stat st;
+	if (lstat(desktop.String(), &st) != 0 || !S_ISDIR(st.st_mode)
+		|| st.st_uid != ownerUid) {
+		return B_ENTRY_NOT_FOUND;
+	}
+	return _path.SetTo(desktop.String());
 }
 // SPDX-SnippetEnd
 
@@ -694,13 +862,18 @@ TeamDebugHandler::_EnterDebugger(bool saveReport)
 		"terminal (debugger) for team %" B_PRId32 "...\n", fTeam));
 
 #elif defined(HANDOVER_USE_DEBUGGER)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Only a Debugger of the same person may take the team (R5).
+	BMessenger messenger;
 	if (!debugInConsoled && !saveReport
-		&& be_roster->IsRunning(kDebuggerSignature)) {
+		&& r5_find_owner_debugger(fTeamInfo.uid, messenger)) {
+	// SPDX-SnippetEnd
 
 		// for graphical handovers, check if Debugger is already running,
 		// and if it is, simply send it a message to attach to the requested
 		// team.
-		BMessenger messenger(kDebuggerSignature);
 		BMessage message(MSG_DEBUG_THIS_TEAM);
 		if (message.AddInt32("team", fTeam) == B_OK
 			&& messenger.SendMessage(&message) == B_OK) {
@@ -765,13 +938,24 @@ TeamDebugHandler::_EnterDebugger(bool saveReport)
 		argv[argc++] = arguments.StringAt(i).String();
 	argv[argc] = NULL;
 
-	thread_id thread = load_image(argc, argv, (const char**)environ);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	thread_id thread;
+	if (fTeamInfo.uid != 0) {
+		// as the owner of the crashed team, already resumed (R5)
+		thread = r5_load_image_as_owner(fTeamInfo.uid, argc, argv);
+	} else {
+		thread = load_image(argc, argv, (const char**)environ);
+		if (thread >= 0)
+			resume_thread(thread);
+	}
+	// SPDX-SnippetEnd
 	if (thread < 0) {
 		debug_printf("debug_server: Failed to start debugger: %s\n",
 			strerror(thread));
 		return thread;
 	}
-	resume_thread(thread);
 
 	TRACE(("debug_server: TeamDebugHandler::_EnterDebugger(): debugger started "
 		"for team %" B_PRId32 ": thread: %" B_PRId32 "\n", fTeam, thread));
@@ -792,7 +976,12 @@ TeamDebugHandler::_WriteCoreFile()
 {
 	// get a usable path for the core file
 	BPath directoryPath;
-	status_t error = find_directory(B_DESKTOP_DIRECTORY, &directoryPath);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// the Desktop of the person whose program crashed (R5)
+	status_t error = r5_owner_desktop(fTeamInfo.uid, directoryPath);
+	// SPDX-SnippetEnd
 	if (error != B_OK) {
 		debug_printf("debug_server: Couldn't get desktop directory: %s\n",
 			strerror(error));
