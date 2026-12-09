@@ -82,18 +82,14 @@ list_text(const BView* owner)
 }
 
 
-// A column that can be glass keeps the alpha of what it draws, for the
-// blur behind it (docs/LIBR5.md, "Window effects"); over the panel colour
-// that it fills without glass this looks the same as B_OP_OVER.
+// Everything is drawn with B_ALPHA_COMPOSITE: on glass the pixels keep
+// their alpha for the blur behind them (docs/LIBR5.md, "Window effects");
+// on an opaque background it looks the same as B_OP_OVER.
 static void
 text_mode(BView* owner)
 {
-	if (owner->ViewColor() == B_TRANSPARENT_COLOR) {
-		owner->SetDrawingMode(B_OP_ALPHA);
-		owner->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
-		return;
-	}
-	owner->SetDrawingMode(B_OP_OVER);
+	owner->SetDrawingMode(B_OP_ALPHA);
+	owner->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
 }
 
 
@@ -247,7 +243,8 @@ BSourceListItem::DrawItem(BView* owner, BRect frame, bool complete)
 	BSourceListView* list = dynamic_cast<BSourceListView*>(owner);
 	owner->SetLowColor(list_background(owner));
 	if (list != NULL && list->_IsGlass()) {
-		// The blur behind the column is the background.
+		// app_server erased the row with the view colour at alpha 0; the
+		// blur behind the column is the background.
 		text_mode(owner);
 	} else {
 		owner->SetDrawingMode(B_OP_COPY);
@@ -556,12 +553,9 @@ BSourceListView::AttachedToWindow()
 void
 BSourceListView::Draw(BRect updateRect)
 {
-	// A transparent view colour is for glass. Without the frosted effect
-	// the column is the panel, also below the last row.
-	if (ViewColor() == B_TRANSPARENT_COLOR && !_IsGlass()) {
-		SetLowColor(ui_color(B_PANEL_BACKGROUND_COLOR));
-		FillRect(updateRect, B_SOLID_LOW);
-	}
+	// The view colour is the background, glass or not: app_server erases
+	// with it (at alpha 0 on a glass view). B_TRANSPARENT_COLOR would mean
+	// "do not erase" and leave old pixels where the column grew.
 	BOutlineListView::Draw(updateRect);
 }
 
@@ -755,7 +749,7 @@ BSourceListView::_NextRow(int32 from, int32 step) const
 bool
 BSourceListView::_IsGlass() const
 {
-	return _reserved[0] != 0 && ViewColor() == B_TRANSPARENT_COLOR;
+	return _reserved[0] != 0;
 }
 
 
