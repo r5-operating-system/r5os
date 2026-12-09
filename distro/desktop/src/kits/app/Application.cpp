@@ -1418,6 +1418,34 @@ BApplication::_InitGUIContext()
 status_t
 BApplication::_ConnectToServer()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// be_app is this application at both callers (_InitData() sets it first);
+	// AppServerLink needs it.
+	if (be_app == NULL)
+		return B_NO_INIT;
+
+	// Hold the app_server link lock until AS_CREATE_APP is answered, so no
+	// other thread puts a message into fServerLink in between.
+	BPrivate::AppServerLink serverLock;
+
+	// Before the connection, an AppServerLink caller (BScreen, so
+	// system_colors(), while create_app_meta_mime() turns the vector icon
+	// into the small B_CMAP8 icons) writes to port -1. Its Flush() fails and
+	// LinkSender keeps the message, so it was sent in front of AS_CREATE_APP,
+	// and Desktop refuses an AS_CREATE_APP that is not the first link
+	// message of its port message (5625U, 9 Dec 2026: VulkanTeapot). The
+	// same holds for messages to a dead app_server before a reconnect. Their
+	// callers already got an error: start on an empty link.
+	BPrivate::PortLink* freshLink = new(std::nothrow) BPrivate::PortLink(-1,
+		-1);
+	if (freshLink == NULL)
+		return B_NO_MEMORY;
+	delete fServerLink;
+	fServerLink = freshLink;
+// SPDX-SnippetEnd
+
 	status_t status
 		= create_desktop_connection(fServerLink, "a<app_server", 100);
 	if (status != B_OK)

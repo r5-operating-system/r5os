@@ -65,9 +65,12 @@
 				<tr><th>Folder</th><th>For</th></tr>
 				<tr><td><code>/boot/system/add-ons/Settings</code></td><td>Pages that ship with R5</td></tr>
 				<tr><td><code>/boot/system/non-packaged/add-ons/Settings</code></td><td>For every account, outside a package</td></tr>
-				<tr><td><code>/boot/home/config/add-ons/Settings</code></td><td>One account, from a package</td></tr>
-				<tr><td><code>/boot/home/config/non-packaged/add-ons/Settings</code></td><td>One account, outside a package</td></tr>
+				<tr><td><code>~/config/add-ons/Settings</code></td><td>One account only (<code>B_USER_ADDONS_DIRECTORY</code>)</td></tr>
+				<tr><td><code>~/config/non-packaged/add-ons/Settings</code></td><td>One account only (<code>B_USER_NONPACKAGED_ADDONS_DIRECTORY</code>)</td></tr>
 			</table>
+			<p><code class="inline">~</code> is the home of the person who runs Settings,
+			<code class="inline">/boot/home/users/&lt;name&gt;</code>. A page there shows only in that person's
+			Settings. There are no packages in a home, so a page for every account goes in a system folder.</p>
 			<p>A module that fails to load does not stop the others. If two modules have the same identifier,
 			only one is loaded.</p>
 		</section>
