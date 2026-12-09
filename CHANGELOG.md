@@ -10,6 +10,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-09 - Policy checks: the pebble check no longer runs past the time limit
+
+**Problem.** Since the pebble check (`pebble-one-source`) landed, the policy check on a larger pull request stopped at the 5-minute limit. In CI the repository is a partial clone without file contents, and the check read about 2,200 `distro/` files one by one, so each file was a fetch of its own.
+
+**What changed.** `scripts/check-pr-policy.py` collects the object ids of those files first and fetches them in one request (`prefetch()`, as the haiku/ comparison already did).
+
+**Tested.** Locally against #5101: same result (2236 files, 0 problems). The CI run of this pull request shows the time.
+
 ## 2026-12-09 - The R5 pebble: one source, sharp at every size
 
 - **Problem (owner, w38 QEMU):** the large pebble in the installer while it copies was ugly, with a bend at the top of the drop, and the pebble differed between screens. The code showed four kinds: `distro/settings/r5_pebble.inc` (installer, welcome screen, Recovery, Settings Home and About R5 rows), a hand-made HVIF with a gloss line added on 30 Nov (#4720) and not made by the generator; `distro/login/r5_pebble.inc` and `distro/desktop/src/apps/deskbar/r5_pebble.inc` (administrator prompt, Sign in, lock screen, Deskbar, Aomi), the artwork's HVIF without gloss; the About R5 header in Settings, which drew the SVG coordinates as a `BShape` with a turning gradient; and the start picture (boot loader and splash), a PNG from the generator with a soft gloss and a shadow. The installer header also cut a 52 px pebble into a 44 px box, which flattened the circle's right and bottom edge. Where the bend comes from was not shown on a screenshot; the copy screen drew the hand-made HVIF at 132 px.
