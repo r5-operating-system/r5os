@@ -19,6 +19,7 @@ Open `index.html` directly in a browser. The book is static HTML with one styles
 | `appearance-kit.html` | `libr5ui.so`: overview, linking, and redirect map for `#B*` anchors | `distro/ui/*.h`, `docs/LIBR5.md`, `docs/APPEARANCE-KIT.md` |
 | `appearance-cards.html` | `libr5ui.so`: `BActionCard`, `BCard`, `BCardStrip`, `BCardStripItem` | `distro/ui/*.h`, `docs/APPEARANCE-KIT.md` |
 | `appearance-controls.html` | `libr5ui.so`: `BAccentButton`, `BAxisBar`, `BIconView`, `BPasswordControl`, `BScreenArrangement`, `BTiltLevel` | `distro/ui/*.h`, `docs/APPEARANCE-KIT.md` |
+| `appearance-lists.html` | `libr5ui.so`: `BSourceListView`, `BSourceListItem`, `BSummaryListView`, `BSummaryListItem`, `BSummaryTitleView`, `BChromeView`, `BChromeMenuBar`, `BToolSeparator`, `set_chrome_glass()` | `distro/ui/SourceListView.h`, `SummaryListView.h`, `ChromeView.h`, `docs/LIBR5.md` |
 | `appearance-settings.html` | `libr5ui.so`: `BAdminLockBar`, `BPageHeader`, `BSidebar`, `BSidebarItem`, `BUserCard`, `BUserListItem` | `distro/ui/*.h`, `docs/APPEARANCE-KIT.md` |
 | `appearance-effects.html` | `libr5ui.so`: `r5_screen_draw()`, `r5_avatar_draw()`, and `WindowEffects.h` | `distro/ui/R5UI.h`, `distro/ui/WindowEffects.h` |
 | `bluetooth-kit.html` | `libr5bt.so`: `BluetoothView`, `BluetoothController`, `BluetoothState`, switch, `RemoteDevice`, HID, LE, audio | `distro/bluetooth/lib/R5Bluetooth.h`, `docs/LIBR5.md`, `docs/BLUETOOTH.md` |

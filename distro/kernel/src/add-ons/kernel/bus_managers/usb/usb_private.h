@@ -161,6 +161,15 @@ public:
 		area_id							AllocateArea(void **logicalAddress,
 											phys_addr_t *physicalAddress,
 											size_t size, const char *name);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The physically contiguous pool AllocateChunk() takes from, so a
+		// host controller can map it once through the DMA layer (DMA.h).
+		status_t						GetChunkPool(
+											phys_addr_t *physicalBase,
+											size_t *size) const;
+// SPDX-SnippetEnd
 
 		void							NotifyDeviceChange(Device *device,
 											rescan_item **rescanList,

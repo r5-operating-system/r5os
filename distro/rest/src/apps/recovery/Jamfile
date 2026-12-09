@@ -19,7 +19,6 @@ UsePrivateSystemHeaders ;
 SubDirHdrs [ FDirName $(HAIKU_TOP) src apps installer ] ;
 SubDirHdrs [ FDirName $(HAIKU_TOP) src apps firstbootprompt ] ;
 SubDirHdrs [ FDirName $(HAIKU_TOP) src preferences keymap ] ;
-SubDirHdrs [ FDirName $(HAIKU_TOP) src preferences settings ] ;
 
 SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps installer ] ;
 SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps firstbootprompt ] ;

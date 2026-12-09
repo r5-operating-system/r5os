@@ -9,11 +9,14 @@
  */
 
 
+#include <fcntl.h>
+#include <new>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <Application.h>
+#include <DataIO.h>
 #include <Entry.h>
-#include <File.h>
 #include <Message.h>
 #include <Path.h>
 
@@ -100,28 +103,56 @@ RecoveryApp::_UseVolumeLanguage()
 	if (fVolume.InitCheck() != B_OK)
 		return;
 
-	BPath settings(fVolume.Path());
-	settings.Append("home/config/settings");
+	// This runs before anyone signs in, as root, on a volume that is not
+	// trusted (audit A4): no link is followed on the way, the files must be
+	// small regular files on the volume itself, and the settings are read
+	// from memory. The volume is mounted read-only, so the file that was
+	// checked is the file that is read.
+	static const off_t kMaxSettingsSize = 64 * 1024;
+	static const char* kSettings = "home/config/settings";
 
-	BPath keymapPath(settings);
-	keymapPath.Append("Key_map");
-	entry_ref ref;
-	if (get_ref_for_path(keymapPath.Path(), &ref) == B_OK
-		&& BEntry(&ref).Exists()) {
-		BPrivate::UseKeymap(ref);
+	BString keymapRelative(kSettings);
+	keymapRelative << "/Key_map";
+	struct stat st;
+	int fd = recovery_open(fVolume.Path(), keymapRelative.String(), O_RDONLY,
+		&st);
+	if (fd >= 0) {
+		close(fd);
+		BPath keymapPath(fVolume.Path(), keymapRelative.String());
+		entry_ref ref;
+		if (S_ISREG(st.st_mode) && st.st_size <= kMaxSettingsSize
+			&& get_ref_for_path(keymapPath.Path(), &ref) == B_OK) {
+			BPrivate::UseKeymap(ref);
+		}
 	}
 
 	// The language last: its B_LOCALE_CHANGED makes the pill draw its
 	// language and keyboard items again, so both show the disk's.
-	BPath localePath(settings);
-	localePath.Append("Locale settings");
-	BFile file(localePath.Path(), B_READ_ONLY);
+	BString localeRelative(kSettings);
+	localeRelative << "/Locale settings";
+	fd = recovery_open(fVolume.Path(), localeRelative.String(), O_RDONLY,
+		&st);
+	if (fd < 0)
+		return;
+	char* buffer = NULL;
+	ssize_t bytesRead = -1;
+	if (S_ISREG(st.st_mode) && st.st_size > 0
+		&& st.st_size <= kMaxSettingsSize) {
+		buffer = new(std::nothrow) char[st.st_size];
+		if (buffer != NULL)
+			bytesRead = read(fd, buffer, st.st_size);
+	}
+	close(fd);
 	BMessage locale;
 	const char* language;
-	if (file.InitCheck() == B_OK && locale.Unflatten(&file) == B_OK
-		&& locale.FindString("language", &language) == B_OK) {
-		BPrivate::SetPreferredLanguage(language);
+	if (buffer != NULL && bytesRead == st.st_size) {
+		BMemoryIO io(buffer, bytesRead);
+		if (locale.Unflatten(&io) == B_OK
+			&& locale.FindString("language", &language) == B_OK) {
+			BPrivate::SetPreferredLanguage(language);
+		}
 	}
+	delete[] buffer;
 }
 
 

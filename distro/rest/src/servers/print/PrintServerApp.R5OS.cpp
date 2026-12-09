@@ -499,6 +499,26 @@ PrintServerApp::_R5AddPrinter(BMessage* request)
 	// Register it now, not when the node monitor gets round to it, so it
 	// can become the default below.
 	BDirectory dir(path.Path());
+
+	// Haiku's LPR transport reads the server and the queue from attributes
+	// of its own, not from "transport_address", and asks for them in a
+	// window of its own at the first job when they are missing. "host/queue"
+	// (from "lpr://host/queue", or a printer found on the network) fills
+	// them in here.
+	if (transport == "LPR" && address.Length() > 0) {
+		BString server(address);
+		BString queue;
+		int32 slash = server.FindFirst('/');
+		if (slash >= 0) {
+			server.CopyInto(queue, slash + 1, server.Length() - slash - 1);
+			server.Truncate(slash);
+		}
+		if (queue.Length() == 0)
+			queue = "auto";
+		dir.WriteAttrString("_lpr/server_name", &server);
+		dir.WriteAttrString("_lpr/queue_name", &queue);
+	}
+
 	RegisterPrinter(&dir);
 
 	if (request->GetBool("make default", false) || fDefaultPrinter == NULL)
