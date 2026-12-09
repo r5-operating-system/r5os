@@ -7,11 +7,15 @@
  *		Paweł Dziepak, <pdziepak@quarnos.org>
  */
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * R5OS modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work.
  */
+// SPDX-SnippetEnd
 
 
 #include <cpufreq.h>
@@ -26,12 +30,8 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <r5_power_profile.h>
-// SPDX-SnippetEnd
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 // Version 2 of the cpufreq interface: the profile (docs/POWER.md, section 4)
 #define INTEL_PSTATES_MODULE_NAME \
 	CPUFREQ_MODULES_PREFIX "/intel_pstates" CPUFREQ_MODULE_V2_SUFFIX
@@ -104,14 +104,14 @@ static void
 pstates_set_scheduler_mode(scheduler_mode mode)
 {
 	sAvoidBoost = mode == SCHEDULER_MODE_POWER_SAVING;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	// what the scheduler modes always meant here: power saving keeps the
 	// processor below its boost, low latency allows it
 	atomic_set(&sProfile, sAvoidBoost
 		? R5_POWER_PROFILE_SAVER : R5_POWER_PROFILE_PERFORMANCE);
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	if (sHWPActive)
 		call_all_cpus(set_normal_pstate, NULL);
 }
@@ -249,9 +249,9 @@ set_normal_pstate(void* /* dummy */, int cpu)
 		hwpRequest &= ~IA32_HWP_REQUEST_MINIMUM_PERFORMANCE;
 		hwpRequest |= sHWPLowest;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		// docs/POWER.md, section 4: Power saver stays at the guaranteed
 		// level and leans toward energy; Balanced and Performance allow
 		// the boost. The levels come from this CPU's capabilities.
@@ -261,20 +261,32 @@ set_normal_pstate(void* /* dummy */, int cpu)
 		uint64 maximum = profile == R5_POWER_PROFILE_SAVER
 			? IA32_HWP_CAPS_GUARANTEED_PERFORMANCE(caps)
 			: IA32_HWP_CAPS_HIGHEST_PERFORMANCE(caps);
+		// SPDX-SnippetEnd
 
 		hwpRequest &= ~IA32_HWP_REQUEST_MAXIMUM_PERFORMANCE;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		hwpRequest |= maximum << 8;
+		// SPDX-SnippetEnd
 
 		if (x86_check_feature(IA32_FEATURE_HWP_EPP, FEATURE_6_EAX)) {
 			hwpRequest &= ~IA32_HWP_REQUEST_ENERGY_PERFORMANCE_PREFERENCE;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			hwpRequest |= (uint64)kHWPEPP[profile] << 24;
+			// SPDX-SnippetEnd
 		} else if (x86_check_feature(IA32_FEATURE_EPB, FEATURE_6_ECX)) {
 			uint64 perfBias = x86_read_msr(IA32_MSR_ENERGY_PERF_BIAS);
 			perfBias &= ~(0xfULL << 0);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			perfBias |= (uint64)kEPB[profile] << 0;
+			// SPDX-SnippetEnd
 			x86_write_msr(IA32_MSR_ENERGY_PERF_BIAS, perfBias);
 		}
-// SPDX-SnippetEnd
 
 		if (sHWPPackage) {
 			x86_write_msr(IA32_MSR_HWP_REQUEST, hwpRequest
@@ -282,16 +294,16 @@ set_normal_pstate(void* /* dummy */, int cpu)
 			x86_write_msr(IA32_MSR_HWP_REQUEST_PKG, hwpRequest);
 		} else
 			x86_write_msr(IA32_MSR_HWP_REQUEST, hwpRequest);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		uint64 actual = x86_read_msr(IA32_MSR_HWP_REQUEST);
 		dprintf("R5 HWP: cpu %d profile %" B_PRId32 " caps 0x%08" B_PRIx64
 			" request 0x%08" B_PRIx64 " epp %" B_PRIu64 " min %" B_PRIu64
 			" max %" B_PRIu64 "\n", cpu, profile, caps & 0xffffffff,
 			actual & 0xffffffff, (actual >> 24) & 0xff, actual & 0xff,
 			(actual >> 8) & 0xff);
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 	} else {
 		measure_pstate(&sCPUEntries[cpu]);
 		set_pstate(sMaxPState);
@@ -419,8 +431,8 @@ static cpufreq_module_info_v2 sIntelPStates = {
 
 	pstates_set_profile,
 	pstates_method
-};
 // SPDX-SnippetEnd
+};
 
 
 module_info* modules[] = {
