@@ -94,10 +94,11 @@ Session home must come from `passwd` + `find_directory`, not copied path strings
 1. The marker says `moving <name> <uid> <gid>`.
 2. The driver settings in the old home are copied to `/boot/system/settings/kernel/drivers` (a file already there wins), and the Sign in settings (language, keymap, keyboard, mouse) to root's settings.
 3. Valid `.hpkg` files in `/boot/home/config/packages` are copied to `/boot/system/packages` and removed from the home; each is named in the syslog. A package of the same name in the system stays, and the home copy stays too.
-4. Everything in `/boot/home` except `users` and `Shared` moves into a new folder that becomes `users/<name>`. Links that pointed into the old home are pointed at the new one. A folder `users/<name>` that was already there is set aside as `.<name>.old-<n>`.
-5. The marker says `moved`; the account's home in `passwd` changes through the registrar; the home gets its owner and mode 0700; `/boot/home` becomes root's, mode 0755; the marker says `done`.
+4. Everything in `/boot/home` except `users` and `Shared` moves into a new folder that becomes `users/<name>`. Every entry is checked first (same volume, not a mount point, not already in the new folder); when one fails, or a later rename fails, everything moved so far goes back to `/boot/home`, so the old layout stays whole and the next Sign in tries again. Links that pointed into the old home are pointed at the new one. A folder `users/<name>` that was already there is set aside as `.<name>.old-<n>`.
+5. Before the files get their owner, what uid 0 wrote in the old `config/settings` (also inside the person's own folders there) moves to the same place in `/boot/system/var/root/config/settings`: root services kept their settings in the old home, mount_server its `network_shares` with everyone's shares. A name root already has is kept and the old one becomes `<name>.old-<n>`. The Sign in settings stay with the person (root got its copy in step 2). This is decided by owner only when the old first walk gave `/boot/home` to the administrator; otherwise every file has uid 0 and only `network_shares` moves (owner root, mode 0600). mount_server, which found no `network_shares` at startup, reads it again before its first request.
+6. The marker says `moved`; the account's home in `passwd` changes through the registrar; the home gets its owner and mode 0700; `/boot/home` becomes root's, mode 0755; the marker says `done`.
 
-Each step can be repeated, so a power cut in the middle continues at the next Sign in.
+Each step can be repeated, so a power cut in the middle continues at the next Sign in. Only that administrator's Sign in waits for the move (and shows "Could not prepare your files" when it failed); an account whose home is already in `/boot/home/users` signs in, also while the move runs or after it failed.
 
 ### Login and sessions (later)
 

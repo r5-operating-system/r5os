@@ -1041,18 +1041,6 @@ LoginApp::TryLogin(BMessage* message)
 	BMessage reply(kLoginBad);
 	status_t status = B_BAD_VALUE;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-	if (fHomeWalkThread >= 0 && message != fPendingLogin) {
-		reply.AddInt32("error", B_BUSY);
-		reply.AddString("text",
-			B_TRANSLATE("Your files are still being prepared."));
-		message->SendReply(&reply);
-		return;
-	}
-// SPDX-SnippetEnd
-
 	const char* login = NULL;
 	if (message->FindString("login", &login) == B_OK) {
 		const char* password = message->GetString("password");
@@ -1107,17 +1095,33 @@ LoginApp::TryLogin(BMessage* message)
 			// (_HomeWalkDone()), before anything uses the person's files.
 			// Since the home layout of 9 Dec 2026 it moves the files of
 			// the administrator of an older disk from /boot/home to
-			// /boot/home/users/<name>, whoever signs in first.
+			// /boot/home/users/<name>. Review B (9 Dec 2026): only that
+			// administrator waits for it (also after a move that failed);
+			// an account whose home is already in /boot/home/users signs
+			// in, also while the move runs.
 			BString walkName;
 			uid_t walkUid = 0;
 			gid_t walkGid = 0;
 			if (status == B_OK && message != fPendingLogin
 				&& home_layout_move_needed(walkName, walkUid, walkGid)) {
-				status = _StartHomeWalk(message, walkName.String(), walkUid,
-					walkGid);
-				if (status == B_OK) {
-					wiper.Keep();
+				struct passwd* who = getpwnam(login);
+				bool waits = who == NULL || who->pw_uid == walkUid
+					|| who->pw_dir == NULL
+					|| strncmp(who->pw_dir, "/boot/home/users/", 17) != 0;
+				if (waits && fHomeWalkThread >= 0) {
+					reply.AddInt32("error", B_BUSY);
+					reply.AddString("text",
+						B_TRANSLATE("Your files are still being prepared."));
+					message->SendReply(&reply);
 					return;
+				}
+				if (waits) {
+					status = _StartHomeWalk(message, walkName.String(),
+						walkUid, walkGid);
+					if (status == B_OK) {
+						wiper.Keep();
+						return;
+					}
 				}
 			}
 			struct passwd* pwd = getpwnam(login);
