@@ -96,7 +96,7 @@ public:
 		}
 		BRect r = Bounds();
 		SetHighColor(0, 140, 210);
-		FillEllipse(r.InsetByCopy(1, 1));
+		r5_fill_ellipse(this, r.InsetByCopy(1, 1));
 		SetHighColor(255, 255, 255);
 		BFont font(be_bold_font);
 		float size = r.Height() - 6;

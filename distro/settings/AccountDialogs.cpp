@@ -661,22 +661,21 @@ public:
 			rgb_color fill = chosen ? mix_color(document, accent, 28) : document;
 			if (!IsEnabled())
 				fill = mix_color(fill, ui_color(B_PANEL_BACKGROUND_COLOR), 128);
-			SetHighColor(fill);
-			FillRoundRect(part, radius, radius);
-			SetHighColor(chosen ? accent : border);
-			StrokeRoundRect(part, radius, radius);
-			if (chosen) {
-				StrokeRoundRect(part.InsetByCopy(1, 1), radius - 1,
-					radius - 1);
-			}
-			if (chosen && focus) {
-				rgb_color halo = accent;
-				halo.alpha = 80;
-				SetDrawingMode(B_OP_ALPHA);
-				SetHighColor(halo);
-				StrokeRoundRect(part.InsetByCopy(2, 2), radius - 2,
-					radius - 2);
-				SetDrawingMode(B_OP_COPY);
+			// The border, the chosen ring and the focus halo are filled
+			// rings, one inside the other: a 1 px StrokeRoundRect() left
+			// the arcs paler than the sides. The halo is the accent at 80.
+			int32 lines = chosen ? (focus ? 3 : 2) : 1;
+			for (int32 line = 0; line <= lines; line++) {
+				rgb_color color = fill;
+				if (line < lines) {
+					color = chosen ? accent : border;
+					if (line == 2)
+						color = mix_color(fill, accent, 80);
+				}
+				SetHighColor(color);
+				r5_fill_round_rect(this, part.InsetByCopy(line, line),
+					std::max(radius - line, 0.0f),
+					std::max(radius - line, 0.0f));
 			}
 
 			float left = part.left + px(12);
@@ -812,9 +811,9 @@ public:
 		BRect badge(bounds.right - side, bounds.bottom - side, bounds.right,
 			bounds.bottom);
 		SetHighColor(ui_color(B_PANEL_BACKGROUND_COLOR));
-		FillEllipse(badge.InsetByCopy(-1, -1));
+		r5_fill_ellipse(this, badge.InsetByCopy(-1, -1));
 		SetHighColor(ui_color(B_STATUS_BAR_COLOR));
-		FillEllipse(badge);
+		r5_fill_ellipse(this, badge);
 		// A small camera: the body and the lens.
 		rgb_color white = ui_color(B_STATUS_BAR_COLOR).IsLight()
 			? make_color(0, 0, 0) : make_color(255, 255, 255);
@@ -822,14 +821,14 @@ public:
 		BRect body(badge.left + w * 0.24f, badge.top + w * 0.36f,
 			badge.right - w * 0.24f, badge.bottom - w * 0.28f);
 		SetHighColor(white);
-		FillRoundRect(body, w * 0.06f, w * 0.06f);
+		r5_fill_round_rect(this, body, w * 0.06f, w * 0.06f);
 		FillRect(BRect(badge.left + w * 0.40f, badge.top + w * 0.28f,
 			badge.left + w * 0.60f, body.top));
 		float lens = w * 0.11f;
 		BPoint center((body.left + body.right) / 2,
 			(body.top + body.bottom) / 2);
 		SetHighColor(ui_color(B_STATUS_BAR_COLOR));
-		FillEllipse(center, lens, lens);
+		r5_fill_ellipse(this, center, lens, lens);
 	}
 
 	virtual void MouseDown(BPoint where)

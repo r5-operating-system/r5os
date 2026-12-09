@@ -9,6 +9,7 @@
 
 #include <Bitmap.h>
 #include <ControlLook.h>
+#include <R5UI.h>
 #include <View.h>
 
 #include <string.h>
@@ -101,7 +102,7 @@ DeviceItem::_DrawBadge(BView* owner, BRect icon)
 			BPoint(badge.left + 4, badge.bottom - 1));
 	} else if (fStatus == DM_STATUS_OFF_AFTER_RESTART) {
 		owner->SetHighColor(250, 250, 250);
-		owner->FillEllipse(badge);
+		r5_fill_ellipse(owner, badge);
 		owner->SetHighColor(90, 90, 90);
 		owner->StrokeEllipse(badge);
 		owner->FillTriangle(BPoint(badge.left + 2, badge.top + 3),

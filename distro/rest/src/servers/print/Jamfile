@@ -29,7 +29,12 @@ Application print_server :
 	Transport.cpp
 	ResourceManager.cpp
 	Settings.cpp
-	ConfigWindow.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# R5: ConfigWindow.cpp (Page setup, Print setup) moved to print_addon_server,
+# which the person's own program starts (docs/PRINTERS.md, "Who runs what").
+# SPDX-SnippetEnd
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT
@@ -71,7 +76,6 @@ LinkAgainst print_server :
 DoCatalogs print_server :
 	x-vnd.Be-PSRV
 	:
-	ConfigWindow.cpp
 	Printer.Scripting.cpp
 	PrintServerApp.cpp
 	PrintServerApp.R5.cpp

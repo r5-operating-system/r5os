@@ -45,6 +45,7 @@
 #include <Window.h>
 
 #include <r5_mdns.h>
+#include <string.h>
 
 #include <map>
 #include <stdio.h>
@@ -696,18 +697,32 @@ DiscoveryView::_SearchThread(void* data)
 		const char*	type;
 		const char*	kind;
 	} types[] = {
+		// A printer announces each way in under the same name (IPP, IPPS,
+		// port 9100, LPD); one without IPP still shows up, once.
 		{ "_ipp._tcp.local", B_TRANSLATE("Printer") },
+		{ "_ipps._tcp.local", B_TRANSLATE("Printer") },
+		{ "_pdl-datastream._tcp.local", B_TRANSLATE("Printer") },
+		{ "_printer._tcp.local", B_TRANSLATE("Printer") },
 		{ "_airplay._tcp.local", B_TRANSLATE("AirPlay speaker") },
 		{ "_ssh._tcp.local", "SSH" },
 		{ "_smb._tcp.local", B_TRANSLATE("File sharing") }
 	};
 
 	BMessage found(kMsgFound);
+	BStringList seenPrinters;
 	r5_mdns_service services[R5_MDNS_MAX_SERVICES];
 	for (size_t t = 0; t < sizeof(types) / sizeof(types[0]); t++) {
 		int count = r5_mdns_browse(types[t].type, services,
 			R5_MDNS_MAX_SERVICES, 800);
+		bool printer = strcmp(types[t].type, "_airplay._tcp.local") != 0
+			&& strcmp(types[t].type, "_ssh._tcp.local") != 0
+			&& strcmp(types[t].type, "_smb._tcp.local") != 0;
 		for (int i = 0; i < count; i++) {
+			if (printer) {
+				if (seenPrinters.HasString(services[i].name))
+					continue;
+				seenPrinters.Add(services[i].name);
+			}
 			BString detail(types[t].kind);
 			if (services[i].host[0] != '\0')
 				detail << " · " << services[i].host;

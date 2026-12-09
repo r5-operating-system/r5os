@@ -170,6 +170,20 @@ For step 4 of `docs/design/INSTALLER.md` (section 6): the installer makes room f
 
 **Existing gap, closed already:** R5's NTFS driver (also NTFS-3G, GPL-2.0-or-later) was missing from the notices until 23 Nov 2026; it is in `THIRD_PARTY_NOTICES.md` and the row above since then. ntfsresize is a second, separate use of the same project and gets its own row.
 
+### Epson ESC/P-R (Epson Inkjet printer driver), report of 9 Dec 2026
+
+For Epson inkjets without IPP, such as the Expression Home XP-2200 series, which offer only port 9100 and LPD and take ESC/P-R. The owner chose Epson's own Linux driver on 9 Dec 2026, as a separate printer driver add-on.
+
+1. **Project and source.** Epson Inkjet Printer Driver (ESC/P-R) for Linux 1.8.10, `epson-inkjet-printer-escpr_1.8.10.orig.tar.gz` from deb.debian.org, sha256 `05bba6cfff028b46272d8d430dd421491c0c71b9f813ba33d611e3a3dcaa138e`.
+2. **Licence.** GPL-2.0-or-later: `COPYING` is GPL v2, `lib/Makefile.am` and `src/filter.c` say "either version 2 of the License, or (at your option) any later version", Debian's `debian/copyright` says GPL-2+. The `lib/` headers say "All rights reserved" without a licence text of their own and are distributed under the package licence.
+3. **Copyright holders.** Seiko Epson Corporation (2000-2016), AVASYS Corporation (2000-2009).
+4. **Dependencies.** None: the library uses only the C library, through the function table the driver fills.
+5. **Integration.** `distro/print/escpr/lib` is the archive's `lib/` with Unix line ends and one change in `epson-escpr-api.c` (output to the driver instead of standard output, marked in the file). `EscprJob.c` is `src/filter.c` rewritten for the driver (GPL-2.0-or-later). The R5 driver files around it are MIT. All of it is linked into one add-on, `Epson Inkjet`, which is GPL-2.0-or-later as a whole; `scripts/apply-print-escpr.py` copies it into the tree.
+6. **Compatibility.** MIT code (R5's driver files, libprint) combines with GPL-2.0-or-later. The add-on is loaded by the print server, as Haiku's Gutenprint driver (GPL) is; no GPL-3.0-only code is involved.
+7. **Patents, trademarks.** None known. "Epson" and "ESC/P-R" are Seiko Epson trademarks, used only to name the printers the driver is for.
+8. **What a binary release must ship.** The GPL v2 text and the corresponding source. The full source is in this repository (`distro/print/escpr`), with the archive's checksum in `README.R5.md`.
+9. **Lawyer.** Not needed as far as this report can tell; this is not a legal review.
+
 Firmware and other blobs are a separate question. An open driver does not license its firmware. Leave unclear redistribution rights out of official images.
 
 ## AI-assisted code
@@ -287,6 +301,7 @@ Checked file by file on 2026-10-31. A header was added only where the file is on
 | `distro/users/` | MIT | Account changes for Login (`AccountAdmin`, `HomeLock`). The separate Users program was removed on 30 Nov 2026; Users and Accounts is the Settings page |
 | `distro/network/` | MIT | New IPv6 and Wi-Fi code. Four headers had said “Copyright 2026, R5OS” and MIT. That was R5’s own grant; the whole directory is MIT since 12 Nov 2026. They are compiled into `net_server`. Haiku’s `net_server` files stay MIT. The linked server is one combined work |
 | `distro/print/airprint/` | MIT | New print add-on, loaded by the print server |
+| `distro/print/escpr/` | GPL-2.0-or-later (Epson's library, `EscprJob.c`) and MIT (R5's driver files) | Epson Inkjet print add-on; the add-on as a whole is GPL-2.0-or-later (`README.R5.md`) |
 | `distro/vboxclip/` | MIT | Separate COM1 clipboard program |
 | `distro/zeroconf/` | MIT | New mDNS code |
 | `distro/airplay/` except `AirPlayDeskbar.cpp`, `AirPlayDeskbar.rdef`, and `third_party/` | MIT | RAOP flow follows Shairport. Not relicensed to GPL |

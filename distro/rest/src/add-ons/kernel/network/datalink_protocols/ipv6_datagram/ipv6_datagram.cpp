@@ -584,7 +584,14 @@ ndp_set_local_entry(ipv6_datalink_protocol* protocol, const sockaddr* local,
 	bool tentative = false)
 // SPDX-SnippetEnd
 {
-	MutexLocker locker(sCacheLock);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The cache lock is taken after the multicast join below, as in
+	// ndp_remove_local_entry(): the join takes the interface list lock,
+	// and no other lock may be held while it does.
+	MutexLocker locker(sCacheLock, false, false);
+// SPDX-SnippetEnd
 
 	net_interface* interface = protocol->interface;
 	in6_addr inetAddress;
@@ -616,6 +623,8 @@ ndp_set_local_entry(ipv6_datalink_protocol* protocol, const sockaddr* local,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	locker.Lock();
+
 	if (!tentative && IN6_IS_ADDR_UNSPECIFIED(&protocol->local_address))
 // SPDX-SnippetEnd
 		memcpy(&protocol->local_address, &inetAddress, sizeof(in6_addr));

@@ -895,7 +895,10 @@ InstallWindow::_UpdateNextButton()
 			enabled = geteuid() == 0;
 			break;
 		case kScreenOverview:
-			enabled = enabled && fBackupTick->Value() == B_CONTROL_ON
+			// The password is not kept when the window is rebuilt in another
+			// language (audit 9 Dec, A11).
+			enabled = enabled && _AccountIsValid()
+				&& fBackupTick->Value() == B_CONTROL_ON
 				&& _ChosenDisk() != NULL
 				&& (fMode == R5_INSTALL_ERASE_DISK
 					|| _ChosenPartition() != NULL);
@@ -2301,6 +2304,10 @@ InstallWindow::_RestoreState(const BMessage& state)
 		&& state.FindMessage("failure", &fFailure) != B_OK) {
 		screen = kScreenOverview;
 	}
+	// The password is not saved across a language change: back to the
+	// account screen to type it again (audit 9 Dec, A11).
+	if (screen == kScreenOverview)
+		screen = kScreenAccount;
 	if ((screen < kScreenHow || screen > kScreenOverview)
 		&& screen != kScreenFailed) {
 		screen = kScreenBefore;

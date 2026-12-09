@@ -123,6 +123,13 @@ struct Port : public KernelReferenceable {
 	Port*				hash_link;
 	port_id				id;
 	team_id				owner;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	team_id				creator;
+		// the team that made the port; it keeps the right to read it,
+		// close it, delete it and give it away (may_use_port())
+// SPDX-SnippetEnd
 	Port*				name_hash_link;
 	size_t				name_hash;
 	int32				capacity;
@@ -140,6 +147,11 @@ struct Port : public KernelReferenceable {
 	Port(team_id owner, int32 queueLength, const char* name)
 		:
 		owner(owner),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		creator(owner),
+// SPDX-SnippetEnd
 		name_hash(0),
 		capacity(queueLength),
 		state(kUnused),
@@ -669,6 +681,33 @@ is_port_closed(Port* port)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Accounts audit P2: whether the calling team may read the messages of
+	\a port, close it, delete it or give it away. That is the team that owns
+	the port, the team that made it, and uid 0. Writing to a port stays open
+	to every team, and so does port information (get_port_info()).
+
+	The team that made a port keeps its right after giving the port away:
+	libbe gives a reply port to the team it waits on, so that the port goes
+	when that team dies, and still reads the reply itself (BMessage), and
+	the app_server does the same with the port it reads a client from.
+
+	Only system calls ask (B_CHECK_PERMISSION); the kernel itself does not.
+	The port's lock must be held: the check is made again after a wait,
+	right before the message is taken, because the owner may change while
+	the caller waits.
+*/
+static bool
+may_use_port(Port* port)
+{
+	const team_id team = team_get_current_team_id();
+	return team == port->owner || team == port->creator || geteuid() == 0;
+}
+// SPDX-SnippetEnd
+
+
 static void
 put_port_message(port_message* message)
 {
@@ -1072,8 +1111,22 @@ create_port(int32 queueLength, const char* name)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t close_port_internal(port_id id, bool checkAccess);
+
+
 status_t
 close_port(port_id id)
+{
+	return close_port_internal(id, false);
+}
+
+
+static status_t
+close_port_internal(port_id id, bool checkAccess)
+// SPDX-SnippetEnd
 {
 	TRACE(("close_port(id = %ld)\n", id));
 
@@ -1087,6 +1140,12 @@ close_port(port_id id)
 		return B_BAD_PORT_ID;
 	}
 	MutexLocker lock(&portRef->lock, true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (checkAccess && !may_use_port(portRef))
+		return B_NOT_ALLOWED;
+// SPDX-SnippetEnd
 
 	// mark port to disable writing - deleting the semaphores will
 	// wake up waiting read/writes
@@ -1102,8 +1161,22 @@ close_port(port_id id)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t delete_port_internal(port_id id, bool checkAccess);
+
+
 status_t
 delete_port(port_id id)
+{
+	return delete_port_internal(id, false);
+}
+
+
+static status_t
+delete_port_internal(port_id id, bool checkAccess)
+// SPDX-SnippetEnd
 {
 	TRACE(("delete_port(id = %ld)\n", id));
 
@@ -1116,6 +1189,15 @@ delete_port(port_id id)
 		TRACE(("delete_port: invalid port_id %ld\n", id));
 		return B_BAD_PORT_ID;
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (checkAccess) {
+		MutexLocker locker(portRef->lock);
+		if (!may_use_port(portRef))
+			return B_NOT_ALLOWED;
+	}
+// SPDX-SnippetEnd
 
 	status_t status = delete_port_logical(portRef);
 		// Contains linearization point
@@ -1350,6 +1432,11 @@ _get_port_message_info_etc(port_id id, port_message_info* info,
 	if (!sPortsActive || id < 0)
 		return B_BAD_PORT_ID;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	const bool checkAccess = (flags & B_CHECK_PERMISSION) != 0;
+// SPDX-SnippetEnd
 	flags &= B_CAN_INTERRUPT | B_KILL_CAN_INTERRUPT | B_RELATIVE_TIMEOUT
 		| B_ABSOLUTE_TIMEOUT;
 
@@ -1358,6 +1445,12 @@ _get_port_message_info_etc(port_id id, port_message_info* info,
 	if (portRef == NULL)
 		return B_BAD_PORT_ID;
 	MutexLocker locker(portRef->lock, true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (checkAccess && !may_use_port(portRef))
+		return B_NOT_ALLOWED;
+// SPDX-SnippetEnd
 
 	if (is_port_closed(portRef) && portRef->messages.IsEmpty()) {
 		T(Info(portRef, 0, B_BAD_PORT_ID));
@@ -1398,6 +1491,16 @@ _get_port_message_info_etc(port_id id, port_message_info* info,
 			return B_BAD_PORT_ID;
 		}
 	}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The owner may have changed while we waited.
+	if (checkAccess && !may_use_port(portRef)) {
+		portRef->read_condition.NotifyOne();
+		return B_NOT_ALLOWED;
+	}
+// SPDX-SnippetEnd
 
 	// determine tail & get the length of the message
 	port_message* message = portRef->messages.Head();
@@ -1446,9 +1549,32 @@ read_port(port_id port, int32* msgCode, void* buffer, size_t bufferSize)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static ssize_t read_port_internal(port_id id, int32* _code, void* buffer,
+	size_t bufferSize, uint32 flags, bigtime_t timeout,
+	port_message_info* _info);
+
+
 ssize_t
 read_port_etc(port_id id, int32* _code, void* buffer, size_t bufferSize,
 	uint32 flags, bigtime_t timeout)
+{
+	return read_port_internal(id, _code, buffer, bufferSize, flags, timeout,
+		NULL);
+}
+
+
+/*!	read_port_etc(), and with \a _info also the sender of the message that
+	is read (_user_r5_read_port_with_info_etc()). With \a _info, a message
+	larger than \a bufferSize is not taken: the call returns
+	B_BUFFER_OVERFLOW and \a _info holds its size and sender.
+*/
+static ssize_t
+read_port_internal(port_id id, int32* _code, void* buffer, size_t bufferSize,
+	uint32 flags, bigtime_t timeout, port_message_info* _info)
+// SPDX-SnippetEnd
 {
 	if (!sPortsActive || id < 0)
 		return B_BAD_PORT_ID;
@@ -1458,6 +1584,11 @@ read_port_etc(port_id id, int32* _code, void* buffer, size_t bufferSize,
 	bool userCopy = (flags & PORT_FLAG_USE_USER_MEMCPY) != 0;
 	bool peekOnly = !userCopy && (flags & B_PEEK_PORT_MESSAGE) != 0;
 		// TODO: we could allow peeking for user apps now
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	const bool checkAccess = (flags & B_CHECK_PERMISSION) != 0;
+// SPDX-SnippetEnd
 
 	flags &= B_CAN_INTERRUPT | B_KILL_CAN_INTERRUPT | B_RELATIVE_TIMEOUT
 		| B_ABSOLUTE_TIMEOUT;
@@ -1467,6 +1598,12 @@ read_port_etc(port_id id, int32* _code, void* buffer, size_t bufferSize,
 	if (portRef == NULL)
 		return B_BAD_PORT_ID;
 	MutexLocker locker(portRef->lock, true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (checkAccess && !may_use_port(portRef))
+		return B_NOT_ALLOWED;
+// SPDX-SnippetEnd
 
 	if (is_port_closed(portRef) && portRef->messages.IsEmpty()) {
 		T(Read(portRef, 0, B_BAD_PORT_ID));
@@ -1508,12 +1645,41 @@ read_port_etc(port_id id, int32* _code, void* buffer, size_t bufferSize,
 		}
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The owner may have changed while we waited: a team that held the port
+	// for one reply must not take the next one.
+	if (checkAccess && !may_use_port(portRef)) {
+		portRef->read_condition.NotifyOne();
+		return B_NOT_ALLOWED;
+	}
+// SPDX-SnippetEnd
+
 	// determine tail & get the length of the message
 	port_message* message = portRef->messages.Head();
 	if (message == NULL) {
 		panic("port %" B_PRId32 ": no messages found\n", portRef->id);
 		return B_ERROR;
 	}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Accounts audit P2: the sender comes from the message that is taken,
+	// under the same lock, so another message cannot be swapped in.
+	if (_info != NULL) {
+		_info->size = message->size;
+		_info->sender = message->sender;
+		_info->sender_group = message->sender_group;
+		_info->sender_team = message->sender_team;
+		if (message->size > bufferSize) {
+			portRef->read_condition.NotifyOne();
+				// not taken; let the next reader look
+			return B_BUFFER_OVERFLOW;
+		}
+	}
+// SPDX-SnippetEnd
 
 	if (peekOnly) {
 		size_t size = copy_port_message(message, _code, buffer, bufferSize,
@@ -1677,6 +1843,14 @@ writev_port_etc(port_id id, int32 msgCode, const iovec* msgVecs,
 
 			offset += bytes;
 		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+
+		// do not hand uninitialized memory to the reader
+		if (bufferSize > 0)
+			memset(message->buffer + offset, 0, bufferSize);
+// SPDX-SnippetEnd
 	}
 
 	portRef->messages.Add(message);
@@ -1701,8 +1875,26 @@ error:
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t set_port_owner_internal(port_id id, team_id newTeamID,
+	bool checkAccess);
+
+
 status_t
 set_port_owner(port_id id, team_id newTeamID)
+{
+	return set_port_owner_internal(id, newTeamID, false);
+}
+
+
+/*!	A team may give a port to any team (libbe gives a reply port to the
+	team it waits on), but only a port it may use (may_use_port()).
+*/
+static status_t
+set_port_owner_internal(port_id id, team_id newTeamID, bool checkAccess)
+// SPDX-SnippetEnd
 {
 	TRACE(("set_port_owner(id = %ld, team = %ld)\n", id, newTeamID));
 
@@ -1722,6 +1914,12 @@ set_port_owner(port_id id, team_id newTeamID)
 		return B_BAD_PORT_ID;
 	}
 	MutexLocker locker(portRef->lock, true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (checkAccess && !may_use_port(portRef))
+		return B_NOT_ALLOWED;
+// SPDX-SnippetEnd
 
 	// transfer ownership to other team
 	if (team->id != portRef->owner) {
@@ -1781,14 +1979,22 @@ _user_create_port(int32 queueLength, const char *userName)
 status_t
 _user_close_port(port_id id)
 {
-	return close_port(id);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	return close_port_internal(id, true);
+// SPDX-SnippetEnd
 }
 
 
 status_t
 _user_delete_port(port_id id)
 {
-	return delete_port(id);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	return delete_port_internal(id, true);
+// SPDX-SnippetEnd
 }
 
 
@@ -1860,8 +2066,12 @@ _user_port_buffer_size_etc(port_id port, uint32 flags, bigtime_t timeout)
 {
 	syscall_restart_handle_timeout_pre(flags, timeout);
 
-	status_t status = port_buffer_size_etc(port, flags | B_CAN_INTERRUPT,
-		timeout);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status_t status = port_buffer_size_etc(port,
+		flags | B_CAN_INTERRUPT | B_CHECK_PERMISSION, timeout);
+// SPDX-SnippetEnd
 
 	return syscall_restart_handle_timeout_post(status, timeout);
 }
@@ -1877,7 +2087,11 @@ _user_port_count(port_id port)
 status_t
 _user_set_port_owner(port_id port, team_id team)
 {
-	return set_port_owner(port, team);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	return set_port_owner_internal(port, team, true);
+// SPDX-SnippetEnd
 }
 
 
@@ -1896,8 +2110,13 @@ _user_read_port_etc(port_id port, int32 *userCode, void *userBuffer,
 		|| (userBuffer != NULL && !IS_USER_ADDRESS(userBuffer)))
 		return B_BAD_ADDRESS;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	bytesRead = read_port_etc(port, &messageCode, userBuffer, bufferSize,
-		flags | PORT_FLAG_USE_USER_MEMCPY | B_CAN_INTERRUPT, timeout);
+		flags | PORT_FLAG_USE_USER_MEMCPY | B_CAN_INTERRUPT
+			| B_CHECK_PERMISSION, timeout);
+// SPDX-SnippetEnd
 
 	if (bytesRead >= 0 && userCode != NULL
 		&& user_memcpy(userCode, &messageCode, sizeof(int32)) < B_OK)
@@ -1966,8 +2185,12 @@ _user_get_port_message_info_etc(port_id port, port_message_info *userInfo,
 	syscall_restart_handle_timeout_pre(flags, timeout);
 
 	port_message_info info;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	status_t error = _get_port_message_info_etc(port, &info, sizeof(info),
-		flags | B_CAN_INTERRUPT, timeout);
+		flags | B_CAN_INTERRUPT | B_CHECK_PERMISSION, timeout);
+// SPDX-SnippetEnd
 
 	// copy info to userland
 	if (error == B_OK && (!IS_USER_ADDRESS(userInfo)
@@ -1977,3 +2200,47 @@ _user_get_port_message_info_etc(port_id port, port_message_info *userInfo,
 
 	return syscall_restart_handle_timeout_post(error, timeout);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Accounts audit P2: reads a message and its kernel-named sender in one
+	step (docs/KERNEL.md, "Ports"). get_port_message_info_etc() followed by
+	read_port_etc() looks at the first message twice, and another message
+	could be read in between. Here both come from the message that is
+	taken. A message larger than \a bufferSize stays in the port; the call
+	returns B_BUFFER_OVERFLOW with its size and sender in \a userInfo.
+*/
+ssize_t
+_user_r5_read_port_with_info_etc(port_id port, int32* userCode,
+	void* userBuffer, size_t bufferSize, port_message_info* userInfo,
+	size_t infoSize, uint32 flags, bigtime_t timeout)
+{
+	if (userInfo == NULL || infoSize != sizeof(port_message_info))
+		return B_BAD_VALUE;
+	if (userBuffer == NULL && bufferSize != 0)
+		return B_BAD_VALUE;
+	if (!IS_USER_ADDRESS(userInfo)
+		|| (userCode != NULL && !IS_USER_ADDRESS(userCode))
+		|| (userBuffer != NULL && !IS_USER_ADDRESS(userBuffer)))
+		return B_BAD_ADDRESS;
+
+	syscall_restart_handle_timeout_pre(flags, timeout);
+
+	port_message_info info;
+	int32 messageCode;
+	ssize_t bytesRead = read_port_internal(port, &messageCode, userBuffer,
+		bufferSize, flags | PORT_FLAG_USE_USER_MEMCPY | B_CAN_INTERRUPT
+			| B_CHECK_PERMISSION, timeout, &info);
+
+	if ((bytesRead >= 0 || bytesRead == B_BUFFER_OVERFLOW)
+		&& user_memcpy(userInfo, &info, sizeof(info)) != B_OK)
+		return B_BAD_ADDRESS;
+	if (bytesRead >= 0 && userCode != NULL
+		&& user_memcpy(userCode, &messageCode, sizeof(int32)) != B_OK)
+		return B_BAD_ADDRESS;
+
+	return syscall_restart_handle_timeout_post(bytesRead, timeout);
+}
+// SPDX-SnippetEnd
