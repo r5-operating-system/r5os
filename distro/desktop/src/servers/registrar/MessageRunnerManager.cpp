@@ -484,7 +484,7 @@ MessageRunnerManager::HandleGetRunnerInfo(BMessage *request)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	rief Returns the team that registered the runner  token, or -1.
+/*!	\brief Returns the team that registered the runner \a token, or -1.
 
 	Accounts and privilege audit P6 (9 Dec 2026): the registrar uses it so
 	that only that team (or uid 0) may unregister a runner, change it or
