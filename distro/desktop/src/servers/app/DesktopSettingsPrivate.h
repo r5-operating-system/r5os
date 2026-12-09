@@ -127,6 +127,8 @@ private:
 			// The settings are in a folder the person owns, and app_server
 			// is uid 0: no link is followed, nothing blocks, no root file
 			// is truncated.
+			status_t			_RelativePath(const BPath& path,
+									BString& relative);
 			status_t			_ReadSettings(const BPath& path,
 									BMallocIO& data);
 			status_t			_WriteSettings(const BPath& path,
@@ -161,8 +163,7 @@ private:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			uid_t				fSettingsOwner;
-			gid_t				fSettingsGroup;
+			BString				fSettingsHome;
 // SPDX-SnippetEnd
 
 			server_read_only_memory& fShared;
