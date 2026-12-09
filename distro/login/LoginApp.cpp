@@ -1031,14 +1031,10 @@ LoginApp::TryLogin(BMessage* message)
 					bigtime_t tShell = system_time();
 					_LaunchSessionAppFor(login,
 						"/system/servers/notification_server");
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 					// The bottom line of input methods, as this person
 					// (input_server stays uid 0 on its own desktop).
 					_LaunchSessionAppFor(login,
 						"/system/servers/input_method_line");
-// SPDX-SnippetEnd
 					status = _LaunchSessionAppFor(login, "/system/Tracker");
 					if (status == B_OK) {
 						status = _LaunchSessionAppFor(login,
@@ -2470,13 +2466,9 @@ LoginApp::_AppServerDestroyDesktop(uid_t uid)
 void
 LoginApp::_SetActiveAudioUid(uid_t uid)
 {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	// Called at every change of who is on screen; the input method line
 	// follows the same person as the sound.
 	set_input_method_uid(uid);
-// SPDX-SnippetEnd
 	BMessenger mediaAddon("application/x-vnd.Be.addon-host");
 	if (!mediaAddon.IsValid())
 		return;
