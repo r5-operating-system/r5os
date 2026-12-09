@@ -267,12 +267,6 @@ protected:
 								bool deep);
 			Overlay*		_Overlay() const;
 			void			_UpdateOverlayView() const;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-			rgb_color		fGlassTintSent;
-			bool			fGlassTintKnown;
-// SPDX-SnippetEnd
 
 			BString			fName;
 			int32			fToken;
@@ -328,6 +322,13 @@ protected:
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 			bool			fGlass;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// 9 Dec 2026: the colour Draw() last reported (GlassTintSent())
+			rgb_color		fGlassTintSent;
+			bool			fGlassTintKnown;
 // SPDX-SnippetEnd
 };
 
