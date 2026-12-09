@@ -29,13 +29,14 @@ Open `index.html` directly in a browser. The book is static HTML with one styles
 | `midi2-kit.html` | `libmidi2.so`: MIDI 2.0 UMP, Property Exchange, Profiles, discovery | `distro/media/headers/os/midi2`, `docs/MIDI2.md` |
 | `power-kit.html` | `libr5power.so`: `BPowerRoster`, the watch messages, brightness through `BScreen`, no battery, Safe mode | `distro/power/lib/PowerRoster.h`, `docs/LIBR5.md`, `docs/POWER.md` |
 | `security-kit.html` | `libr5security.so`: `BSecureBuffer`, `BRandom`, `BPasswordHash`, `BSealedData`, Ed25519 signatures | `distro/security/R5Security.h`, `docs/LIBR5.md` |
-| `storage-kit.html` | `libr5storage.so`: `r5_find_documents_directory()`, `BSystemCheck`, `r5_is_windows_volume()`, `r5_get_esp_system_folders()` | `distro/storage/R5Storage.h`, `docs/LIBR5.md` |
+| `storage-kit.html` | `libr5storage.so`: `r5_find_documents_directory()`, `BSystemCheck`, `r5_is_windows_volume()`, `r5_get_esp_system_folders()`, `r5_is_external_disk()` | `distro/storage/R5Storage.h`, `docs/LIBR5.md` |
 | `update-kit.html` | `libr5update.so`: the update service's status, check now, the boot counter | `distro/update/lib/R5Update.h`, `docs/LIBR5.md` |
 | `wifi-kit.html` | `libr5wifi.so`: `WiFiView`, `WiFiController`, `WiFiState`, glyphs, `BNetworkRoster`, link details | `distro/wifi/lib/*.h`, `docs/LIBR5.md` |
 
 ### Drivers
 | Page | Covers | Source of truth |
 |---|---|---|
+| `user-buffers.html` | Pointers from programs in `read()`, `write()`, `ioctl()` and generic syscalls: `is_user_address_range()`, `user_memcpy()`, what the kernel checks, copies and locks | `haiku/headers/private/kernel/kernel.h`, `docs/KERNEL.md` |
 | `dma-for-drivers.html` | `generic/dma/v1`: `dma_module_info`, `map_buffer()`, `map_physical()`, DMAResource and bus_dma, the `iommu` setting | `distro/kernel/headers/os/drivers/DMA.h`, `docs/KERNEL.md` |
 
 ### Guides (reading order)

@@ -9,6 +9,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-09 - R5Book: after #5096, #5109 and #5110 (keep only once they are merged)
+
+- **What changed:** `storage-kit.html` gets `r5_is_external_disk()` (#5096). `admin-kit.html`: the reserved names `users`, `wheel` and `party` (#5096); an empty password is always refused by `r5_admin_verify_password()` and the input filter checks Tab, modifier and function keys (#5110); the seat devices go back to mode 0600 at every hand-over (#5109, K7). `appearance-settings.html`: `r5_admin_unlock()` only from the shown person's program, with a growing wait after a wrong password (#5110). New driver page `user-buffers.html`: the rules for a pointer a program hands to a driver, and the x86_64 #GP path that now returns `B_BAD_ADDRESS` (#5109).
+- **Limits:** docs only. Drop this commit if one of those PRs changes before it is merged.
+
 ## 2026-12-09 - R5Book: the storage, update, admin and security calls of 6 to 9 Dec
 
 - **Problem:** R5Book had fallen behind the pull requests of 6 to 9 Dec 2026. `libr5storage.so` (#5013, #5041) and `libr5update.so` (#5059) had no page; the Admin Kit page missed `r5_is_live_medium()`, `r5_is_recovery_system()`, `r5_admin_assign_seat_devices()`, `r5_admin_volume_administrators()`, `r5_admin_verify_volume_password()` and `r5_efi_add_extra_boot_entry()` (#5039, #5053, #5059, #5060); the Security Kit page missed the Ed25519 calls (#5059); `r5_bitmap_has_visible_pixel()` and `r5_replace_file_typed()` (#4983) were not described; the port rights of #5106 were only in the security pages, not with the Haiku calls they change.

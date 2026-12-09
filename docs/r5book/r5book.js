@@ -422,6 +422,17 @@
 						["dma-for-drivers.html#limits", "Limits"],
 					],
 				},
+				{
+					file: "user-buffers.html",
+					label: "Buffers from programs",
+					items: [
+						["user-buffers.html#rules", "The rules"],
+						["user-buffers.html#calls", "The calls"],
+						["user-buffers.html#what-is-checked", "What the kernel checks"],
+						["user-buffers.html#example", "Example"],
+						["user-buffers.html#locks", "Copies and locks"],
+					],
+				},
 			],
 		},
 		{
@@ -555,6 +566,8 @@
 		{ name: "r5_bitmap_has_visible_pixel()", kind: "function", where: "Icons Kit", header: "<R5Icons.h>", lib: "libr5icons.so", href: "icons-kit.html#r5_file_thumbnail_bitmap", desc: "False for a picture that would draw as nothing." },
 		{ name: "r5_replace_file_typed()", kind: "function", where: "Appearance: Functions", header: "<R5UI.h>", lib: "libr5ui.so", href: "appearance-effects.html#functions", desc: "Writes a whole file and its file type in one step." },
 		{ name: "Port rights", kind: "rule", where: "Haiku kits", header: "<OS.h>", lib: "kernel", href: "haiku-additions.html#ports", desc: "Who may read, close or delete a port." },
+		{ name: "is_user_address_range()", kind: "function", where: "Drivers", header: "<kernel.h>", lib: "kernel", href: "user-buffers.html#calls", desc: "True when a whole range lies in user memory." },
+		{ name: "r5_is_external_disk()", kind: "function", where: "Storage Kit", header: "<R5Storage.h>", lib: "libr5storage.so", href: "storage-kit.html#functions", desc: "True for a disk plugged in from outside (USB, card reader)." },
 		{ name: "r5_security_crypt()", kind: "function", where: "Security Kit", header: "<R5Security.h>", lib: "libr5security.so", href: "security-kit.html#crypt", desc: "Argon2id back end of libroot crypt()." },
 		{ name: "r5_admin_send()", kind: "function", where: "Admin Kit", header: "<R5Admin.h>", lib: "libr5admin.so", href: "admin-kit.html#client", desc: "Sends a privileged request to a service admin port." },
 		{ name: "BAdminRequest", kind: "class", where: "Admin Kit", header: "<R5Admin.h>", lib: "libr5admin.so", href: "admin-kit.html#BAdminRequest", desc: "Asks the person at the screen for an administrator's Yes." },
