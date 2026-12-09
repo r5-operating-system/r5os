@@ -46,6 +46,10 @@ lock_entry_at(int dirFd, const char* name, mode_t dirMode, mode_t fileMode,
 	if (fstat(fd, &st) == 0 && st.st_dev == homeDevice
 		&& (S_ISDIR(st.st_mode) || S_ISREG(st.st_mode))) {
 		mode_t mode = S_ISDIR(st.st_mode) ? dirMode : fileMode;
+		// A program or script the owner could run stays runnable by the
+		// owner; others still get nothing (audit 9 Dec, A16).
+		if (S_ISREG(st.st_mode) && (st.st_mode & S_IXUSR) != 0)
+			mode |= S_IXUSR;
 		if ((st.st_mode & 07777) != mode)
 			fchmod(fd, mode);
 	}

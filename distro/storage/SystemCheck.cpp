@@ -14,6 +14,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -151,19 +152,42 @@ system_check_ntfs_journal(const char* path, bool* cachedMetadata,
 	if (memcmp(boot + 3, "NTFS    ", 8) != 0)
 		return B_BAD_DATA;
 
+	// The disk is not trusted: every shift and product is bounded before it
+	// is made (installer security audit L3). NTFS clusters are at most
+	// 2 MiB (a shift of 21), MFT records at most 4 KiB.
 	uint32 sectorSize = B_LENDIAN_TO_HOST_INT16(*(uint16*)(boot + 0x0b));
-	uint8 sectorsByte = boot[0x0d];
-	uint32 sectorsPerCluster = sectorsByte <= 0x80
-		? sectorsByte : 1U << (256 - sectorsByte);
-	uint32 clusterSize = sectorSize * sectorsPerCluster;
-	int8 recordByte = (int8)boot[0x40];
-	uint32 recordSize = recordByte < 0
-		? 1U << -recordByte : (uint32)recordByte * clusterSize;
-	uint64 mftCluster = B_LENDIAN_TO_HOST_INT64(*(uint64*)(boot + 0x30));
-	if (sectorSize < 512 || sectorSize > 4096 || clusterSize == 0
-		|| recordSize < 1024 || recordSize > 4096) {
+	if (sectorSize < 512 || sectorSize > 4096)
 		return B_BAD_DATA;
+	uint8 sectorsByte = boot[0x0d];
+	uint32 sectorsPerCluster;
+	if (sectorsByte <= 0x80)
+		sectorsPerCluster = sectorsByte;
+	else {
+		int shift = 256 - sectorsByte;
+		if (shift > 21)
+			return B_BAD_DATA;
+		sectorsPerCluster = 1U << shift;
 	}
+	uint64 clusterSize64 = (uint64)sectorSize * sectorsPerCluster;
+	if (clusterSize64 == 0 || clusterSize64 > 2 * 1024 * 1024)
+		return B_BAD_DATA;
+	uint32 clusterSize = (uint32)clusterSize64;
+	int8 recordByte = (int8)boot[0x40];
+	uint64 recordSize64;
+	if (recordByte < 0) {
+		int shift = -(int)recordByte;
+		if (shift > 12)
+			return B_BAD_DATA;
+		recordSize64 = 1ULL << shift;
+	} else
+		recordSize64 = (uint64)recordByte * clusterSize;
+	if (recordSize64 < 1024 || recordSize64 > 4096)
+		return B_BAD_DATA;
+	uint32 recordSize = (uint32)recordSize64;
+	uint64 mftCluster = B_LENDIAN_TO_HOST_INT64(*(uint64*)(boot + 0x30));
+	// The offset below must fit in an off_t.
+	if (mftCluster > ((uint64)INT64_MAX - 2 * recordSize) / clusterSize)
+		return B_BAD_DATA;
 
 	// MFT record 2 is $LogFile. The first MFT records are always in the
 	// MFT's first run.
@@ -204,13 +228,16 @@ system_check_ntfs_journal(const char* path, bool* cachedMetadata,
 					break;
 				}
 				const uint8* cluster = attribute + pairs + 1 + lengthBytes;
-				int64 lcn = 0;
+				// Unsigned while it is put together, so no shift of a
+				// signed value overflows (audit L3).
+				uint64 raw = 0;
 				for (int i = offsetBytes - 1; i >= 0; i--)
-					lcn = (lcn << 8) | cluster[i];
+					raw = (raw << 8) | cluster[i];
 				// sign-extend
 				if ((cluster[offsetBytes - 1] & 0x80) != 0 && offsetBytes < 8)
-					lcn -= (int64)1 << (offsetBytes * 8);
-				if (lcn > 0)
+					raw |= ~(uint64)0 << (offsetBytes * 8);
+				int64 lcn = (int64)raw;
+				if (lcn > 0 && (uint64)lcn <= (uint64)INT64_MAX / clusterSize)
 					journalOffset = lcn * clusterSize;
 				break;
 			}

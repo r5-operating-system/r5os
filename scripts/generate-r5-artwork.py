@@ -190,6 +190,10 @@ def make_diagonal_gradient(
 
 PEBBLE_PATHS: dict[str, list[list[tuple[tuple[float, float], ...]]]] = {}
 
+# The pebble has no gloss line (owner, 9 Dec 2026): every picture of it
+# looks like r5-symbol.hvif, the one source (docs/ICONS.md, "The pebble").
+PEBBLE_GLOSS = False
+
 
 def render_wave_pebble(
     target_size: int,
@@ -210,7 +214,7 @@ def render_wave_pebble(
 
     if mode == "color":
         fill_rgb = make_diagonal_gradient(canvas, BRAND_STOPS).convert("RGBA")
-        if not simplified:
+        if not simplified and PEBBLE_GLOSS:
             hl_layer = Image.new("RGBA", (canvas, canvas), (0, 0, 0, 0))
             hdraw = ImageDraw.Draw(hl_layer)
             hl_pts = cubic_bezier(
@@ -343,7 +347,8 @@ def render_boot_splash() -> tuple[Image.Image, bytes]:
     draw = ImageDraw.Draw(img)
 
     icon_px = 58 * ss
-    pebble = render_wave_pebble(icon_px, mode="color", with_shadow=True)
+    # as everywhere else: no shadow, no gloss (owner, 9 Dec 2026)
+    pebble = render_wave_pebble(icon_px, mode="color", with_shadow=False)
     icon_x = 22 * ss
     icon_y = (sh - icon_px) // 2
     img.alpha_composite(pebble, (icon_x, icon_y))
@@ -906,6 +911,61 @@ def replace_about_icon(text: str, hvif: bytes) -> str:
     return text[:start] + about_icon_resource(hvif) + text[end:]
 
 
+PEBBLE_HEADER = (
+    ROOT / "distro" / "desktop" / "headers" / "private" / "interface" / "R5Pebble.h"
+)
+
+
+def pebble_header(hvif: bytes) -> str:
+    """The one place every program takes the pebble from (owner, 9 Dec 2026):
+    the bytes of r5-symbol.hvif and the one call that draws them."""
+    parts = [f"0x{byte:02x}" for byte in hvif]
+    rows = ["\t" + ", ".join(parts[at : at + 12]) + ","
+        for at in range(0, len(parts), 12)]
+    rows[-1] = rows[-1].rstrip(",")
+    return (
+        "/*\n"
+        " * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors\n"
+        " * SPDX-License-Identifier: GPL-3.0-or-later\n"
+        " *\n"
+        " * The R5 wave pebble: the one source of the pebble on screen (owner,\n"
+        " * 9 Dec 2026). The bytes are distro/artwork/r5-symbol.hvif, written\n"
+        " * here by scripts/generate-r5-artwork.py --install. Do not edit them,\n"
+        " * and do not copy them into another file: the pebble-one-source check\n"
+        " * of scripts/check-pr-policy.py fails a pull request that does.\n"
+        " *\n"
+        " * Draw the pebble with r5_pebble_bitmap() at the size it is shown,\n"
+        " * 1:1, never scaled (docs/ICONS.md, \"The pebble\").\n"
+        " */\n"
+        "#ifndef _R5_PEBBLE_H\n"
+        "#define _R5_PEBBLE_H\n"
+        "\n"
+        "\n"
+        "#include <Bitmap.h>\n"
+        "#include <R5Icons.h>\n"
+        "\n"
+        "#include <math.h>\n"
+        "\n"
+        "\n"
+        "static const uint8 kR5Pebble[] = {\n"
+        + "\n".join(rows)
+        + "\n};\n"
+        "\n"
+        "\n"
+        "// The pebble, side by side pixels. The side is rounded to whole pixels,\n"
+        "// so the curves are drawn at the size they are shown. NULL on failure.\n"
+        "static inline BBitmap*\n"
+        "r5_pebble_bitmap(float side)\n"
+        "{\n"
+        "\treturn r5_vector_icon_bitmap(kR5Pebble, sizeof(kR5Pebble),\n"
+        "\t\tfloorf(side + 0.5f));\n"
+        "}\n"
+        "\n"
+        "\n"
+        "#endif\t// _R5_PEBBLE_H\n"
+    )
+
+
 PRODUCT_NAMES = (
     "r5-symbol.svg",
     "r5-symbol.png",
@@ -1056,6 +1116,10 @@ def check_artwork() -> int:
         live_icon = ABOUT_RDEF.read_text(encoding="utf-8")
         if about_icon_resource(hvif) not in live_icon:
             mismatches.append(str(ABOUT_RDEF.relative_to(ROOT)))
+        live_header = (PEBBLE_HEADER.read_bytes().replace(b"\r\n", b"\n")
+            if PEBBLE_HEADER.is_file() else b"")
+        if live_header != pebble_header(hvif).encode("utf-8"):
+            mismatches.append(str(PEBBLE_HEADER.relative_to(ROOT)))
     if mismatches:
         print("artwork does not match the generator:", file=sys.stderr)
         for item in mismatches:
@@ -1092,6 +1156,8 @@ def main() -> int:
             encoding="utf-8",
             newline="\n",
         )
+        PEBBLE_HEADER.write_text(pebble_header(hvif), encoding="utf-8",
+            newline="\n")
         print("Installed active artwork assets into:", ARTWORK_DIR)
     else:
         kit = OUT_DIR

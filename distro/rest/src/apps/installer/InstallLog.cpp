@@ -7,6 +7,7 @@
 #include "InstallLog.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -60,11 +61,37 @@ install_log_path()
 }
 
 
+/*!	The log, opened to append. The temporary folder is shared by every
+	account, so the file is never reached through a link, is made mode 0600,
+	and is used only when it is a regular file of this account with one
+	link (installer security audit L1). NULL otherwise: the line still goes
+	to stderr.
+*/
+static FILE*
+open_log()
+{
+	int fd = open(log_path(), O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW
+		| O_CLOEXEC, 0600);
+	if (fd < 0)
+		return NULL;
+	struct stat st;
+	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_nlink != 1
+		|| st.st_uid != geteuid()) {
+		close(fd);
+		return NULL;
+	}
+	FILE* file = fdopen(fd, "a");
+	if (file == NULL)
+		close(fd);
+	return file;
+}
+
+
 void
 install_log(const char* format, ...)
 {
 	BAutolock _(sLogLock);
-	FILE* file = fopen(log_path(), "a");
+	FILE* file = open_log();
 
 	char stamp[32];
 	time_t now = time(NULL);
@@ -77,6 +104,12 @@ install_log(const char* format, ...)
 	char line[1024];
 	vsnprintf(line, sizeof(line), format, args);
 	va_end(args);
+	// One line per entry: a disk or volume name with a new line or an
+	// escape sequence in it cannot forge lines or move a terminal (L1).
+	for (char* c = line; *c != '\0'; c++) {
+		if ((unsigned char)*c < 0x20 || *c == 0x7f)
+			*c = '?';
+	}
 
 	if (file != NULL) {
 		fprintf(file, "%s %s\n", stamp, line);

@@ -22,7 +22,7 @@ resource app_version {
 resource(1, "prefs-overlay") #'VICN' import "overlay-prefs.hvif";
 
 // The application icon is the R5 wave pebble from
-// distro/rest/src/apps/aboutsystem/AboutSystem.rdef with the last
+// distro/artwork/r5-symbol.hvif with the last
 // two shapes of R_PrefsDirIcon (Haiku src/kits/tracker/TrackerIcons.rdef,
 // the same wrench as overlay-prefs.hvif). Built by
 // scripts/join-settings-icon.py. Do not edit the bytes by hand.

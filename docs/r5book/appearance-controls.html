@@ -249,7 +249,7 @@ picker-&gt;SetValue(BScreen().DesktopColor());</pre>
 			<div class="member"><div class="sig">void SetIcon(const BBitmap* icon);
 const BBitmap* Icon() const;</div><p>The view keeps a copy of the icon and takes on its size.</p></div>
 
-<pre class="code">BBitmap* pebble = r5_vector_icon_bitmap(kR5Pebble, <span class="k">sizeof</span>(kR5Pebble), 44);
+<pre class="code">BBitmap* pebble = r5_pebble_bitmap(44);	<span class="c">// R5Pebble.h</span>
 BAppearanceKit::BIconView* logo = <span class="k">new</span> BAppearanceKit::BIconView(<span class="s">"logo"</span>, pebble);
 <span class="k">delete</span> pebble;</pre>
 
