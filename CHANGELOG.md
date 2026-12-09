@@ -10,6 +10,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-09 - Packages: one copy of the package daemon's commit code
+
+- **Problem:** the reuse audit of `distro/` (`docs/reviews/REUSE-AUDIT-DISTRO-2026-12.md`, finding #2) found two copies of Haiku's `CommitTransactionHandler.cpp`: `distro/package/...` and `distro/rest/...`. `apply-high-bugs.py` ran after `apply-rest-native.py` and copied the first over the second, so the second was dead, and a fix made there would have been lost without a word. They differed in one place: the copy that won removes the empty transaction directory as uid 0 after every commit, the other only during first-boot processing. Also, `patch_packages_first_boot()` in `apply-high-bugs.py` string-patched `Volume.cpp`, but `distro/rest`'s `Volume.cpp` already carries Haiku #16573, so that patch always printed "already" and did nothing.
+- **What changed:** `distro/rest/src/servers/package/CommitTransactionHandler.cpp` is now the copy that ran (always remove the empty transaction directory). `distro/package/` is deleted, and `copy_package_scripts()` and `patch_packages_first_boot()` are removed from `apply-high-bugs.py`. `docs/LICENSING.md` names the new path. The image gets the same file as before: no functional change.
+- **Whole-stack search:** no other file under `distro/` is copied to the same Haiku path by two apply scripts.
+- **Tested:** not built and not run (no build in this session). To check in the lead's build: the overlay applies without "pattern not found", and installing a package in HaikuDepot as the administrator leaves no empty `transaction-N` folder in `/boot/system/packages/administrative`.
+
 ## 2026-12-09 - Writan: chrome from libr5ui, one copy left
 
 - **Problem:** Sendan round 1 (#5101) moved Writan's glass chrome into libr5ui (`<ChromeView.h>`: `BChromeView`, `BChromeMenuBar`, `BToolSeparator`, `set_chrome_glass()`), but Writan kept its own copy in `Chrome.h`/`Chrome.cpp`, so there were two.
