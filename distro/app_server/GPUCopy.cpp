@@ -9,8 +9,8 @@
 #include "RenderingBuffer.h"
 
 #include <r5_gpu.h>
+#include <r5_gpu_settings.h>
 
-#include <FindDirectory.h>
 #include <GraphicsDefs.h>
 #include <OS.h>
 
@@ -146,28 +146,16 @@ load_settings()
 	// M13: on by default on a release-supported GPU (the back buffer for
 	// the compositor's scanout). gpu_app_server false turns it off.
 	sWant = release_default();
-	char path[B_PATH_NAME_LENGTH];
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, -1, false, path,
-			sizeof(path)) != B_OK)
+	void* settings = r5_gpu_settings_load();
+	if (settings == NULL)
 		return;
-	if (strlcat(path, "/kernel/drivers/radeon_hd", sizeof(path))
-			>= sizeof(path))
-		return;
-	FILE* file = fopen(path, "r");
-	if (file == NULL)
-		return;
-	char line[256];
-	while (fgets(line, sizeof(line), file) != NULL) {
-		if (strncmp(line, "gpu_app_server true", 19) == 0)
-			sWant = true;
-		if (strncmp(line, "gpu_app_server false", 20) == 0)
-			sWant = false;
-		if (strncmp(line, "gpu_app_server_fail true", 24) == 0)
-			sForceFail = true;
-		if (strncmp(line, "gpu_copy_debug true", 19) == 0)
-			sDebug = true;
-	}
-	fclose(file);
+	sWant = get_driver_boolean_parameter(settings, "gpu_app_server", sWant,
+		sWant);
+	sForceFail = get_driver_boolean_parameter(settings, "gpu_app_server_fail",
+		false, false);
+	sDebug = get_driver_boolean_parameter(settings, "gpu_copy_debug", false,
+		false);
+	unload_driver_settings(settings);
 }
 
 

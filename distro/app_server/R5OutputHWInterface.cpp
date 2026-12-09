@@ -19,45 +19,54 @@
 #include <unistd.h>
 
 #include <Autolock.h>
-#include <FindDirectory.h>
 
 #include <sys/stat.h>
 
 #include <edid.h>
 
 #include "AccelerantBuffer.h"
+#include <r5_gpu_settings.h>
 #include <r5_monitor_key.h>
 #include "MallocBuffer.h"
 
 
-static const char* kSettingsFile = "/kernel/drivers/radeon_hd";
 static const uint32 kMinSize = 320;
 static const uint32 kMaxSize = 8192;
 
 
+/*!	The values after \a name on the last such line of the radeon_hd
+	settings, into \a rest, separated by one space. With \a first, only a
+	line whose first value is \a first counts, and \a rest gets the values
+	after it.
+*/
 static bool
-r5_settings_line(const char* prefix, char* rest, size_t restSize)
+r5_settings_line(const char* name, const char* first, char* rest,
+	size_t restSize)
 {
-	char path[B_PATH_NAME_LENGTH];
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, -1, false, path,
-			sizeof(path)) != B_OK
-		|| strlcat(path, kSettingsFile, sizeof(path)) >= sizeof(path))
+	void* handle = r5_gpu_settings_load();
+	if (handle == NULL)
 		return false;
-	FILE* file = fopen(path, "r");
-	if (file == NULL)
-		return false;
-	char line[256];
-	bool found = false;
-	size_t length = strlen(prefix);
-	while (fgets(line, sizeof(line), file) != NULL) {
-		if (strncmp(line, prefix, length) == 0
-			&& (line[length] == ' ' || line[length] == '\t')) {
-			strlcpy(rest, line + length + 1, restSize);
-			found = true;
+	const driver_settings* settings = get_driver_settings(handle);
+	const driver_parameter* found = NULL;
+	for (int i = 0; settings != NULL && i < settings->parameter_count; i++) {
+		const driver_parameter& parameter = settings->parameters[i];
+		if (strcmp(parameter.name, name) != 0)
+			continue;
+		if (first != NULL && (parameter.value_count < 1
+				|| strcmp(parameter.values[0], first) != 0))
+			continue;
+		found = &parameter;
+	}
+	if (found != NULL) {
+		rest[0] = '\0';
+		for (int i = first != NULL ? 1 : 0; i < found->value_count; i++) {
+			if (rest[0] != '\0')
+				strlcat(rest, " ", restSize);
+			strlcat(rest, found->values[i], restSize);
 		}
 	}
-	fclose(file);
-	return found;
+	unload_driver_settings(handle);
+	return found != NULL;
 }
 
 
@@ -68,10 +77,13 @@ r5_settings_line(const char* prefix, char* rest, size_t restSize)
 bool
 r5_multi_screen_enabled()
 {
-	char value[32];
-	if (!r5_settings_line("multi_screen", value, sizeof(value)))
+	void* handle = r5_gpu_settings_load();
+	if (handle == NULL)
 		return true;
-	return strncmp(value, "false", 5) != 0;
+	bool enabled = get_driver_boolean_parameter(handle, "multi_screen", true,
+		true);
+	unload_driver_settings(handle);
+	return enabled;
 }
 
 
@@ -80,10 +92,8 @@ r5_multi_screen_place(const char* key, int32* x, int32* y)
 {
 	if (key == NULL || key[0] == '\0' || x == NULL || y == NULL)
 		return false;
-	char prefix[96];
-	snprintf(prefix, sizeof(prefix), "multi_screen_place %s", key);
 	char value[64];
-	if (!r5_settings_line(prefix, value, sizeof(value)))
+	if (!r5_settings_line("multi_screen_place", key, value, sizeof(value)))
 		return false;
 	int px = 0;
 	int py = 0;
@@ -108,7 +118,7 @@ r5_multi_screen_main(char* key, size_t size)
 		return false;
 	key[0] = '\0';
 	char value[96];
-	if (!r5_settings_line("multi_screen_main", value, sizeof(value)))
+	if (!r5_settings_line("multi_screen_main", NULL, value, sizeof(value)))
 		return false;
 	size_t length = strcspn(value, " \t\r\n");
 	if (length == 0 || length >= size)
@@ -122,13 +132,9 @@ r5_multi_screen_main(char* key, size_t size)
 bigtime_t
 r5_multi_screen_settings_time()
 {
-	char path[B_PATH_NAME_LENGTH];
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, -1, false, path,
-			sizeof(path)) != B_OK
-		|| strlcat(path, kSettingsFile, sizeof(path)) >= sizeof(path))
-		return 0;
+	const char* path = r5_gpu_settings_path();
 	struct stat st;
-	if (stat(path, &st) != 0)
+	if (path == NULL || stat(path, &st) != 0)
 		return 0;
 	return (bigtime_t)st.st_mtim.tv_sec * 1000000
 		+ st.st_mtim.tv_nsec / 1000;
@@ -139,7 +145,8 @@ bool
 r5_multi_screen_test_output(uint32* width, uint32* height)
 {
 	char value[64];
-	if (!r5_settings_line("multi_screen_test_output", value, sizeof(value)))
+	if (!r5_settings_line("multi_screen_test_output", NULL, value,
+			sizeof(value)))
 		return false;
 	unsigned w = 0;
 	unsigned h = 0;

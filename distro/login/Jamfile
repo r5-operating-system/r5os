@@ -6,6 +6,7 @@ UsePrivateHeaders input ;
 UsePrivateHeaders interface ;
 UsePrivateHeaders kernel ;
 UsePrivateHeaders libroot ;
+UsePrivateHeaders r5gpu ;
 UsePrivateHeaders shared ;
 
 # Turning drivers off and on for Device Manager (DriverAdmin.cpp).
