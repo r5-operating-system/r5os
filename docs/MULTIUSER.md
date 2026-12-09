@@ -80,7 +80,7 @@ The answers to the questions of the same day:
 
 1. All administrators are equal. There is no "first administrator" any more; the last-administrator rule (no disabling, deleting or demoting the last enabled administrator) protects the computer.
 2. No compatibility links in `/boot/home`.
-3. Kernel driver settings belong to the computer: `/boot/system/settings/kernel/drivers`. The kernel and the boot loader read it first and, until R5 2027.1, fall back to the old `/boot/home/config/settings/kernel/drivers` (libroot's `driver_settings.cpp`). Only root writes the new folder, so Media, Display, Screen and Virtual memory write through the lock and Login (`r5_admin_set_driver_setting()`, `docs/LIBR5.md`).
+3. Kernel driver settings belong to the computer: `/boot/system/settings/kernel/drivers`. The kernel, the boot loader and libroot's `driver_settings.cpp` read only that folder; the old `/boot/home/config/settings/kernel/drivers` is not read, and the first Sign in after the move does not copy it (#5165: R5 was not released with the old layout). Only root writes the new folder, so Media, Display, Screen and Virtual memory write through the lock and Login (`r5_admin_set_driver_setting()`, `docs/LIBR5.md`).
 4. No home packagefs: `vfs_boot.cpp` no longer mounts `/boot/home/config`. Packages that were in `/boot/home/config/packages` move to `/boot/system/packages`.
 
 What a home holds: Desktop, Documents, Pictures, Videos, Downloads, Music, mail and `config` (`create_home()` in `distro/users/AccountAdmin.cpp`). `/boot/home` itself holds only `users` and `Shared`, owned by root, mode 0755. A new home gets the language and keyboard of the Sign in screen from root's settings.
@@ -92,7 +92,7 @@ Session home must come from `passwd` + `find_directory`, not copied path strings
 **An older disk.** On the first Sign in after the update, Login moves the old layout (`move_first_home()` in `AccountAdmin.cpp`), with the Sign in screen's progress:
 
 1. The marker says `moving <name> <uid> <gid>`.
-2. The driver settings in the old home are copied to `/boot/system/settings/kernel/drivers` (a file already there wins), and the Sign in settings (language, keymap, keyboard, mouse) to root's settings.
+2. The Sign in settings (language, keymap, keyboard, mouse) are copied to root's settings. The old home's driver settings are not copied (#5165); they move with the home and are not read.
 3. Valid `.hpkg` files in `/boot/home/config/packages` are copied to `/boot/system/packages` and removed from the home; each is named in the syslog. A package of the same name in the system stays, and the home copy stays too.
 4. Everything in `/boot/home` except `users` and `Shared` moves into a new folder that becomes `users/<name>`. Links that pointed into the old home are pointed at the new one. A folder `users/<name>` that was already there is set aside as `.<name>.old-<n>`.
 5. The marker says `moved`; the account's home in `passwd` changes through the registrar; the home gets its owner and mode 0700; `/boot/home` becomes root's, mode 0755; the marker says `done`.
@@ -428,7 +428,7 @@ Deskbar shows the same Preferences list to everyone (build 10009). Nothing is hi
 | Sounds | yes | |
 | Notifications | yes | |
 | E-mail | yes | accounts in `~/config/settings` |
-| Media | yes | The USB layout, Latency and Virtual surround menus are machine settings: the drivers read them in the kernel and the mixer in media_addon_server (system service), both from `/boot/home/config/settings/kernel/drivers`. An administrator writes them there directly. For a standard account those three menus are gray behind a lock next to them; after an administrator password, Login writes them (`r5_admin_set_driver_setting()`, only those keys and values). The other Media settings stay personal. |
+| Media | yes | The USB layout, Latency and Virtual surround menus are machine settings: the drivers read them in the kernel and the mixer in media_addon_server (system service), both from `/boot/system/settings/kernel/drivers`, which only root writes. For a standard account those three menus are gray behind a lock next to them; after an administrator password, Login writes them (`r5_admin_set_driver_setting()`, only those keys and values). The other Media settings stay personal. |
 | Locale | yes | Locale Kit catalogs, not this preflet’s own `find_directory` |
 | FileTypes | yes | user overrides; system types stay in the system |
 | Joysticks | yes (on the image) | `find_directory`; keep personal |
@@ -444,7 +444,7 @@ Deskbar shows the same Preferences list to everyone (build 10009). Nothing is hi
 | Time | yes | clock and timezone for the machine | also writes some `B_USER_SETTINGS` (NTP UI) |
 | Printers | yes | queues on this host | build 10012: `B_USER_PRINTERS_DIRECTORY` is `/boot/system/settings/printers` for every account. Window position stays personal |
 | Repositories | yes | pkgman sources | build 10012: list file and `package-repositories` are under `B_SYSTEM_SETTINGS`. Lock on the window |
-| VirtualMemory | power user | swap is the machine | build 10012: `virtual_memory` is `/boot/system/settings/kernel/drivers/virtual_memory`. The kernel still falls back to the old user file if that one is missing. Window position stays personal |
+| VirtualMemory | power user | swap is the machine | build 10012: `virtual_memory` is `/boot/system/settings/kernel/drivers/virtual_memory`. The old user file is not read (#5165). Window position stays personal |
 
 **Admin only:**
 

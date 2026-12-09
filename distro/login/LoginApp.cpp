@@ -2039,10 +2039,8 @@ gpu_selftest_requested()
 {
 	// The computer's driver settings (home layout, 9 Dec 2026, R5 Operating
 	// System Contributors): Login is uid 0, and root's own settings are not
-	// these. The old place in /boot/home until R5 2027.1.
+	// these.
 	FILE* file = fopen("/boot/system/settings/kernel/drivers/radeon_hd", "r");
-	if (file == NULL)
-		file = fopen("/boot/home/config/settings/kernel/drivers/radeon_hd", "r");
 	if (file == NULL)
 		return false;
 	bool on = false;
