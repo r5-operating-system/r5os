@@ -10,14 +10,22 @@
 #include "VirtualDirectoryManager.h"
 
 #include <errno.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <string.h>
+// SPDX-SnippetEnd
 
 #include <new>
 
 #include <Directory.h>
 #include <File.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <FindDirectory.h>
 #include <Path.h>
+// SPDX-SnippetEnd
 #include <StringList.h>
 
 #include <AutoDeleter.h>
@@ -294,14 +302,14 @@ public:
 			= driverSettings.ParameterIterator("directory");
 		while (it.HasNext()) {
 			BDriverParameter parameter = it.Next();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			for (int32 i = 0; i < parameter.CountValues(); i++) {
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-				// SPDX-License-Identifier: MIT
 				fDirectoryPaths.Add(r5_user_directory_path(
 					BString(parameter.ValueAt(i))));
-				// SPDX-SnippetEnd
 			}
+			// SPDX-SnippetEnd
 		}
 
 		// update file time and check whether something has changed

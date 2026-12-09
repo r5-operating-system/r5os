@@ -497,9 +497,6 @@ B_TRANSLATE_MARK_VOID("About R5")
 				|| strcmp(pw->pw_name, "guest") == 0) {
 				continue;
 			}
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			// Home layout (owner, 9 Dec 2026): a person lives in
 			// /boot/home/users/<name>; /boot/home is the administrator of a
 			// disk from before, until its first sign-in moves it. The same
@@ -509,7 +506,6 @@ B_TRANSLATE_MARK_VOID("About R5")
 					&& strncmp(pw->pw_dir, "/boot/home/users/", 17) != 0)) {
 				continue;
 			}
-			// SPDX-SnippetEnd
 			if (pw->pw_shell != NULL
 				&& (strcmp(pw->pw_shell, "false") == 0
 					|| strcmp(pw->pw_shell, "/bin/false") == 0
