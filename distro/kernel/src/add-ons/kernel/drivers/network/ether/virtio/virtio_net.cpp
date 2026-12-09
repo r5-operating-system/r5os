@@ -91,6 +91,11 @@ typedef struct {
 	bool					promiscuous;
 	uint32					maxframesize;
 	ether_address_t			macaddr;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+	// SPDX-License-Identifier: MIT
+	sem_id					linkStateSem;
+	// SPDX-SnippetEnd
 
 #define MAX_MULTI 128
 	uint32					multiCount;
@@ -125,6 +130,11 @@ static device_manager_info* sDeviceManager;
 static net_buffer_module_info* sBufferModule;
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+// SPDX-License-Identifier: MIT
+static void virtio_net_configChanged(void* cookie);
+// SPDX-SnippetEnd
 static void virtio_net_rxDone(void* driverCookie, void* cookie);
 static void virtio_net_txDone(void* driverCookie, void* cookie);
 
@@ -431,7 +441,12 @@ virtio_net_init_device(void* _info, void** _cookie)
 	mutex_init(&info->txLock, "virtionet tx lock");
 
 	// Setup interrupt
-	status = info->virtio->setup_interrupt(info->virtio_device, NULL, info);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+	// SPDX-License-Identifier: MIT
+	status = info->virtio->setup_interrupt(info->virtio_device,
+		virtio_net_configChanged, info);
+	// SPDX-SnippetEnd
 	if (status != B_OK) {
 		ERROR("interrupt setup failed (%s)\n", strerror(status));
 		goto err7;
@@ -605,6 +620,20 @@ virtio_net_free(void* cookie)
 	free(handle);
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+// SPDX-License-Identifier: MIT
+static void
+virtio_net_configChanged(void* cookie)
+{
+	virtio_net_driver_info* info = (virtio_net_driver_info*)cookie;
+
+	if (info->linkStateSem >= 0)
+		release_sem_etc(info->linkStateSem, 1, B_DO_NOT_RESCHEDULE);
+}
+// SPDX-SnippetEnd
 
 
 static void
@@ -936,6 +965,21 @@ virtio_net_ioctl(void* cookie, uint32 op, void* buffer, size_t length)
 			}
 			return B_BAD_VALUE;
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+		// SPDX-License-Identifier: MIT
+		case ETHER_SET_LINK_STATE_SEM:
+		{
+			sem_id sem;
+			if (length != sizeof(sem))
+				return B_BAD_VALUE;
+			if (user_memcpy(&sem, buffer, sizeof(sem)) != B_OK)
+				return B_BAD_ADDRESS;
+			info->linkStateSem = sem;
+			return B_OK;
+		}
+		// SPDX-SnippetEnd
+
 		case ETHER_GET_LINK_STATE:
 		{
 			TRACE("ioctl: get link state\n");
@@ -1037,6 +1081,11 @@ virtio_net_init_driver(device_node* node, void** cookie)
 	memset((void*)info, 0, sizeof(*info));
 
 	info->node = node;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+	// SPDX-License-Identifier: MIT
+	info->linkStateSem = -1;
+	// SPDX-SnippetEnd
 
 	*cookie = info;
 	return B_OK;
