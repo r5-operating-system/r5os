@@ -56,6 +56,7 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 		status_t					_ProgramChecksum(const char* path,
+										dev_t device, ino_t node,
 										BString& checksum);
 // SPDX-SnippetEnd
 		status_t					_RequestAppAccess(

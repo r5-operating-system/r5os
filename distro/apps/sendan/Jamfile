@@ -43,6 +43,8 @@ Application Sendan :
 	shared be tracker translation localestub libmail.so libtextencoding.so
 	libr5ui.so
 	libr5icons.so libr5spell.so
+	# r5_update_old_home_path(): account folders from before the home move.
+	libr5storage.so
 	[ TargetLibstdc++ ]
 	:
 	Sendan.rdef MailIcons.rdef

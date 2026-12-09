@@ -435,6 +435,23 @@ from_person(const BMessage* message)
 }
 
 
+/*!	Review A, finding 2 (9 Dec 2026): from_person() let a message without a
+	stamp through, and every team may write to the registrar's inner port.
+	A package change, a debugger alert and the end of a shut down are taken
+	only from a uid 0 sender the proxy stamped (package_daemon and
+	debug_server go through BRoster) or from the registrar itself
+	(r5_admin_mark_local()). The kernel's notices are checked against the
+	system instead (B_SYSTEM_OBJECT_UPDATE).
+*/
+static bool
+from_system(const BMessage* message)
+{
+	uid_t uid = 0;
+	return (Registrar::VerifiedSenderUID(message, &uid) && uid == 0)
+		|| r5_admin_is_local(message);
+}
+
+
 static void
 reply_runner_error(BMessage* request, status_t error)
 {
@@ -722,11 +739,16 @@ Registrar::_MessageReceived(BMessage *message)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			if (from_person(message))
+			if (!from_system(message))
 				break;
+			// The shut down process takes it only with the registrar's
+			// own mark: its port is open to every team too.
+			if (fShutdownProcess != NULL) {
+				BMessage notice(*message);
+				if (r5_admin_mark_local(&notice) == B_OK)
+					fShutdownProcess->PostMessage(&notice);
+			}
 // SPDX-SnippetEnd
-			if (fShutdownProcess != NULL)
-				fShutdownProcess->PostMessage(message);
 			break;
 		}
 
@@ -874,7 +896,7 @@ Registrar::_MessageReceived(BMessage *message)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			if (from_person(message))
+			if (!from_system(message))
 				break;
 // SPDX-SnippetEnd
 			fPackageWatchingManager->NotifyWatchers(message);
@@ -893,8 +915,15 @@ Registrar::_MessageReceived(BMessage *message)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			if (team >= 0 && message->GetInt32("opcode", 0) == B_TEAM_DELETED
-				&& message->GetBool("r5:out_of_memory", false)) {
+			// The kernel's notice comes without a stamp, and so does one
+			// that another program wrote to the inner port: act only when
+			// the team is really gone (review A, finding 2), the check
+			// HandleRemoveApp() also makes.
+			team_info teamInfo;
+			if (team < 0 || message->GetInt32("opcode", 0) != B_TEAM_DELETED
+				|| get_team_info(team, &teamInfo) == B_OK)
+				break;
+			if (message->GetBool("r5:out_of_memory", false)) {
 				// before HandleRemoveApp(), which forgets the application
 				BMessage* notice = new(nothrow) BMessage(*message);
 				entry_ref ref;
@@ -918,7 +947,9 @@ Registrar::_MessageReceived(BMessage *message)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			if (from_person(message))
+			// Only the shut down process sends it (ShutdownProcess.cpp,
+			// MSG_DONE), with the registrar's own mark.
+			if (!r5_admin_is_local(message))
 				break;
 // SPDX-SnippetEnd
 			if (fShutdownProcess) {
