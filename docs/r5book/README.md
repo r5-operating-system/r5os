@@ -45,6 +45,7 @@ Open `index.html` directly in a browser. The book is static HTML with one styles
 |---|---|---|
 | `settings-modules.html` | Settings add-ons: `SettingsModule`, `SettingsContext`, entry points; `r5_settings_open_page()` | `distro/settings/SettingsModule.h`, `distro/settings/ModuleAPI.md`, `distro/ui/R5UI.h` |
 | `accounts.html` | Accounts, sessions, lock and log out; Sign in example with screenshots in `img/` | `docs/MULTIUSER.md`, `distro/login` |
+| `porting-multi-user.html` | Porting a Haiku or BeOS program to multi-user R5: home layout, rights, private settings, per-account file types, add-ons, root services, what breaks, checklist | `docs/MULTIUSER.md`, `docs/LIBR5.md`, `distro/admin`, `distro/rest/src/system/libroot/os/find_directory.cpp` |
 | `security.html` | Security architecture: the seven layers, admin requests, `sudo`, desktops, limits (inline SVG diagrams) | `docs/MULTIUSER.md`, `docs/LIBR5.md`, `distro/admin`, `distro/sudo`, `distro/users` |
 | `vulkan.html` | Vulkan in a `BView`: `VK_RFIVE_view_surface` | `distro/vulkan/include/vulkan/vulkan_r5.h`, `docs/VULKAN-WSI.md` |
 | `web-content-view.html` | `BWebContentView`: the page view between Aomi's window and its web engine | `distro/apps/aomi/WebContentView.h` |

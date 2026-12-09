@@ -670,10 +670,13 @@ CommitTransactionHandler::HandleRequest(
 
 	_ApplyChanges();
 
-	// Clean up the unused empty transaction directory for first boot
-	// processing, since it's usually an internal to package_daemon
-	// operation and there is no external client to clean it up.
-	if (fFirstBootProcessing) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	// Always remove the now-empty transaction directory as uid 0 so non-root
+	// administrator clients (HaikuDepot, SoftwareUpdater, pkgman) do not fail
+	// removing it from 0755 administrative/.
+	{
 		RelativePath directoryPath(kAdminDirectoryName,
 			transaction.TransactionDirectoryName().String());
 		BDirectory transactionDir;
@@ -686,6 +689,7 @@ CommitTransactionHandler::HandleRequest(
 				transactionDirEntry.Remove(); // Okay to fail when non-empty.
 		}
 	}
+	// SPDX-SnippetEnd
 }
 
 

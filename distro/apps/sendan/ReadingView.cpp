@@ -506,11 +506,16 @@ ReadingView::_OpenAttachment(int32 index)
 		return;
 	BString name(attachment->name);
 	name.ReplaceAll('/', '-');
+	// A name the mail chose is never a path.
+	if (name.IsEmpty() || name == "." || name == "..")
+		name = B_TRANSLATE("Attachment");
 	if (path.Append(name.String()) != B_OK)
 		return;
 	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
 	if (file.InitCheck() != B_OK)
 		return;
+	// Part of a message: only its owner reads it.
+	file.SetPermissions(0600);
 	file.Write(attachment->data->Buffer(), attachment->data->BufferLength());
 	if (attachment->type.Length() > 0)
 		BNodeInfo(&file).SetType(attachment->type.String());
