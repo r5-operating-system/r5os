@@ -2552,6 +2552,19 @@ refresh_machine_settings_access()
 
 	mkdir(kNetworkSettings, 0755);
 	chmod_settings_tree(kNetworkSettings, dirMode, fileMode, owner, gid);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Accounts and privilege audit P10 (9 Dec 2026): the saved Wi-Fi
+	// passwords are root's alone. net_server reads them; the Wi-Fi pages ask
+	// net_server, which gives them to an administrator only.
+	int networksFd = r5_admin_open_nofollow(kNetworkSettings,
+		"wireless_networks", O_RDONLY);
+	if (networksFd >= 0) {
+		r5_admin_set_owner(networksFd, 0, 0, 0600);
+		close(networksFd);
+	}
+	// SPDX-SnippetEnd
 
 	mkdir(kMachinePrinters, 0755);
 	copy_tree_if_empty(kUserPrinters, kMachinePrinters);
@@ -3349,8 +3362,15 @@ handle_admin_message(BMessage* request, BMessage& reply)
 			}
 
 			// root's own file, 0644, written beside it and renamed
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The saved Wi-Fi passwords: 0600 (audit P10).
+			mode_t mode = strcmp(target, "network/wireless_networks") == 0
+				? 0600 : 0644;
+			// SPDX-SnippetEnd
 			status = r5_admin_replace_file(fullPath.String(), data,
-				(size_t)size, 0644, 0, 0);
+				(size_t)size, mode, 0, 0);
 			break;
 		}
 		default:
