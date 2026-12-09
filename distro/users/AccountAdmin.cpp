@@ -945,15 +945,31 @@ write_home_owner(uid_t uid)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Accounts and privilege audit P17 (9 Dec 2026): Login is uid 0 and the
+// home belongs to the person. The links are made in the opened folder
+// (symlinkat()), so a Desktop or home that is itself a link is not
+// followed.
+static void
+ensure_link_in(const char* home, const char* folder, const char* name,
+	const char* target)
+{
+	int dirFd = r5_admin_open_nofollow(home, folder, O_RDONLY | O_DIRECTORY);
+	if (dirFd < 0)
+		return;
+	struct stat st;
+	if (fstatat(dirFd, name, &st, AT_SYMLINK_NOFOLLOW) != 0)
+		symlinkat(target, dirFd, name);
+	close(dirFd);
+}
+
+
 static void
 ensure_desktop_link(const char* home, const char* name, const char* target)
 {
-	BString path;
-	path.SetToFormat("%s/Desktop/%s", home, name);
-	struct stat st;
-	if (lstat(path.String(), &st) == 0)
-		return;
-	symlink(target, path.String());
+	ensure_link_in(home, "Desktop", name, target);
 }
 
 
@@ -964,14 +980,11 @@ ensure_desktop_links(const char* home)
 		return;
 	ensure_desktop_link(home, "Home", home);
 	ensure_desktop_link(home, "Shared", kSharedFolderPath);
-	if (strcmp(home, kHome) != 0) {
-		BString homeShared;
-		homeShared.SetToFormat("%s/Shared", home);
-		struct stat st;
-		if (lstat(homeShared.String(), &st) != 0)
-			symlink(kSharedFolderPath, homeShared.String());
-	}
+	if (strcmp(home, kHome) != 0)
+		ensure_link_in(home, NULL, "Shared", kSharedFolderPath);
 }
+// SPDX-SnippetEnd
+
 
 
 // Trash follows the account home ($h/trash). The image only had /boot/trash,
@@ -2205,7 +2218,14 @@ delete_account(const char* name, bool deleteFiles, BString& error)
 		return B_NOT_ALLOWED;
 	}
 	// Login is uid 0. The person at the screen is the session file, not getuid().
-	if (is_signed_in_name(name)) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Audit P17: also a person signed in on a hidden desktop (fast user
+	// switching), not only the one at the screen.
+	if (is_signed_in_name(name) || is_user_signed_in(name)) {
+// SPDX-SnippetEnd
+
 		error = B_TRANSLATE("You cannot delete the account that is signed in.");
 		return B_NOT_ALLOWED;
 	}
@@ -2497,57 +2517,160 @@ directory_has_entries(const char* path)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Accounts and privilege audit P17 (9 Dec 2026): these copy the
+// administrator's old settings (in the administrator's own home) into the
+// machine settings, as uid 0. "cp -R" and fopen() followed links, so a link
+// there copied any file of the system (/etc/shadow) into a folder everybody
+// reads. Now only folders and plain files are copied, opened without
+// following a link, with their attributes (a printer is a folder whose
+// settings are attributes).
+static void
+copy_attributes(int fromFd, int toFd)
+{
+	DIR* attributes = fs_fopen_attr_dir(fromFd);
+	if (attributes == NULL)
+		return;
+	while (struct dirent* entry = fs_read_attr_dir(attributes)) {
+		attr_info info;
+		if (fs_stat_attr(fromFd, entry->d_name, &info) != 0
+			|| info.size < 0 || info.size > 1024 * 1024)
+			continue;
+		void* data = malloc(info.size > 0 ? (size_t)info.size : 1);
+		if (data == NULL)
+			continue;
+		ssize_t got = fs_read_attr(fromFd, entry->d_name, info.type, 0, data,
+			(size_t)info.size);
+		if (got == info.size) {
+			fs_write_attr(toFd, entry->d_name, info.type, 0, data,
+				(size_t)info.size);
+		}
+		free(data);
+	}
+	fs_close_attr_dir(attributes);
+}
+
+
+static void
+copy_regular_file_fd(int fromFd, int toFd)
+{
+	char buffer[4096];
+	ssize_t got;
+	while ((got = read(fromFd, buffer, sizeof(buffer))) > 0) {
+		if (write(toFd, buffer, (size_t)got) != got)
+			break;
+	}
+	copy_attributes(fromFd, toFd);
+}
+
+
+static void
+copy_entry_nofollow(int fromDir, const char* name, int toDir, int32 depth)
+{
+	int fromFd = openat(fromDir, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK
+		| O_CLOEXEC);
+	if (fromFd < 0)
+		return;
+	struct stat st;
+	if (fstat(fromFd, &st) != 0) {
+		close(fromFd);
+		return;
+	}
+	if (S_ISREG(st.st_mode)) {
+		int toFd = openat(toDir, name, O_WRONLY | O_CREAT | O_EXCL
+			| O_NOFOLLOW | O_CLOEXEC, 0644);
+		if (toFd >= 0) {
+			copy_regular_file_fd(fromFd, toFd);
+			close(toFd);
+		}
+	} else if (S_ISDIR(st.st_mode) && depth < 16) {
+		if (mkdirat(toDir, name, 0755) == 0 || errno == EEXIST) {
+			int toFd = openat(toDir, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW
+				| O_CLOEXEC);
+			if (toFd >= 0) {
+				copy_attributes(fromFd, toFd);
+				int listFd = dup(fromFd);
+				DIR* folder = listFd >= 0 ? fdopendir(listFd) : NULL;
+				if (folder == NULL && listFd >= 0)
+					close(listFd);
+				while (folder != NULL) {
+					struct dirent* entry = readdir(folder);
+					if (entry == NULL)
+						break;
+					if (strcmp(entry->d_name, ".") != 0
+						&& strcmp(entry->d_name, "..") != 0) {
+						copy_entry_nofollow(fromFd, entry->d_name, toFd,
+							depth + 1);
+					}
+				}
+				if (folder != NULL)
+					closedir(folder);
+				close(toFd);
+			}
+		}
+	}
+	close(fromFd);
+}
+
+
 static void
 copy_tree_if_empty(const char* from, const char* to)
 {
 	if (directory_has_entries(to) || !directory_has_entries(from))
 		return;
-	DIR* folder = opendir(from);
-	if (folder == NULL)
+	int fromFd = r5_admin_open_nofollow(from, NULL, O_RDONLY | O_DIRECTORY);
+	if (fromFd < 0)
 		return;
-	while (struct dirent* entry = readdir(folder)) {
-		if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
-			continue;
-		BString source;
-		BString dest;
-		source.SetToFormat("%s/%s", from, entry->d_name);
-		dest.SetToFormat("%s/%s", to, entry->d_name);
-		BString ignored;
-		char* argv[] = {
-			const_cast<char*>("/bin/cp"),
-			const_cast<char*>("-R"),
-			const_cast<char*>(source.String()),
-			const_cast<char*>(dest.String()),
-			NULL
-		};
-		run_argv(argv, ignored);
+	int toFd = r5_admin_open_nofollow(to, NULL, O_RDONLY | O_DIRECTORY);
+	if (toFd < 0) {
+		close(fromFd);
+		return;
 	}
-	closedir(folder);
+	int listFd = dup(fromFd);
+	DIR* folder = listFd >= 0 ? fdopendir(listFd) : NULL;
+	if (folder == NULL && listFd >= 0)
+		close(listFd);
+	while (folder != NULL) {
+		struct dirent* entry = readdir(folder);
+		if (entry == NULL)
+			break;
+		if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0)
+			copy_entry_nofollow(fromFd, entry->d_name, toFd, 0);
+	}
+	if (folder != NULL)
+		closedir(folder);
+	close(toFd);
+	close(fromFd);
 }
 
 
 static void
 copy_file_if_missing(const char* from, const char* to)
 {
-	if (access(to, F_OK) == 0 || access(from, F_OK) != 0)
+	if (from == NULL || to == NULL)
 		return;
-	FILE* in = fopen(from, "r");
-	if (in == NULL)
+	int fromFd = r5_admin_open_nofollow(from, NULL, O_RDONLY);
+	if (fromFd < 0)
 		return;
-	FILE* out = fopen(to, "w");
-	if (out == NULL) {
-		fclose(in);
+	struct stat st;
+	if (fstat(fromFd, &st) != 0 || !S_ISREG(st.st_mode)) {
+		close(fromFd);
 		return;
 	}
-	char buffer[4096];
-	size_t got = 0;
-	while ((got = fread(buffer, 1, sizeof(buffer), in)) > 0) {
-		if (fwrite(buffer, 1, got, out) != got)
-			break;
+	// The machine file is in a folder of root's; O_EXCL keeps one that is
+	// there.
+	int toFd = open(to, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+		0644);
+	if (toFd >= 0) {
+		copy_regular_file_fd(fromFd, toFd);
+		close(toFd);
 	}
-	fclose(out);
-	fclose(in);
+	close(fromFd);
 }
+// SPDX-SnippetEnd
+
 
 
 static void
