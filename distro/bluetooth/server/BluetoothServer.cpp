@@ -776,9 +776,6 @@ BluetoothServer::_RadioRequestAllowed(BMessage* message) const
 	if ((rawOpcode >> 10) == 0x06)
 		return false;
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	// The answers to a pairing request (Core 6.0, Vol 4, Part E, 7.1):
 	// only from this server's own pairing windows, never from a program,
 	// which could otherwise pair a device for everyone without the person
@@ -803,7 +800,6 @@ BluetoothServer::_RadioRequestAllowed(BMessage* message) const
 				break;
 		}
 	}
-	// SPDX-SnippetEnd
 
 	if (fRadioEnabled)
 		return true;
