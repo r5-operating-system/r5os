@@ -66,8 +66,28 @@ r5_user_directory_path(const BString& path)
 // SPDX-SnippetEnd
 
 static const size_t kMaxVirtualDirectoryFileSize = 10 * 1024;
-static const char* const kTemporaryDefinitionFileBaseDirectoryPath
-	= "/tmp/tracker/virtual-directories";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Review B (9 Dec 2026): the definition files of each account are in its
+// own cache folder, mode 0700. The shared /tmp/tracker belonged to whoever
+// made it first, and with fast user switching the next person could not
+// open the subfolders of a merged folder.
+static const char* const kTemporaryDefinitionFileBaseDirectory
+	= "tracker/virtual-directories";
+
+
+static status_t
+definition_file_directory_path(const BString& id, BPath& path)
+{
+	status_t error = find_directory(B_USER_CACHE_DIRECTORY, &path);
+	if (error == B_OK)
+		error = path.Append(kTemporaryDefinitionFileBaseDirectory);
+	if (error == B_OK)
+		error = path.Append(id.String());
+	return error;
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark - VirtualDirectoryManager::Info
@@ -505,15 +525,18 @@ VirtualDirectoryManager::TranslateDirectoryEntry(
 			if (id.IsEmpty())
 				return B_NO_MEMORY;
 
-			BPath path(kTemporaryDefinitionFileBaseDirectoryPath, id);
-			status_t error = path.InitCheck();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			BPath path;
+			status_t error = definition_file_directory_path(id, path);
 			if (error != B_OK)
 				return error;
 
-			error = create_directory(path.Path(),
-				S_IRWXU | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH);
+			error = create_directory(path.Path(), S_IRWXU);
 			if (error != B_OK)
 				return error;
+			// SPDX-SnippetEnd
 
 			struct stat st;
 			if (lstat(path.Path(), &st) != 0)
@@ -717,9 +740,13 @@ VirtualDirectoryManager::_RemoveDirectory(Info* info)
 
 	// remove the directory for the child definition file
 	if (!info->Id().IsEmpty()) {
-		BPath path(kTemporaryDefinitionFileBaseDirectoryPath, info->Id());
-		if (path.InitCheck() == B_OK)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		BPath path;
+		if (definition_file_directory_path(info->Id(), path) == B_OK)
 			rmdir(path.Path());
+		// SPDX-SnippetEnd
 	}
 
 	// unless this is the root directory, remove the definition file
