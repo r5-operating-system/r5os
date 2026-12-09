@@ -54,19 +54,16 @@ void		r5ui_draw_tag(BView* view, BRect frame, const char* label,
 void		r5ui_stroke_dashed_round(BView* view, BRect frame, float radius);
 
 
-//!	 frame filled round ( radius; 0 is square) with  color, the edge
-//	pixels blended with what is under them (B_OP_ALPHA, B_PIXEL_ALPHA,
-//	B_ALPHA_COMPOSITE). In B_OP_COPY Painter blends an antialiased edge with
-//	the view's low color instead, which gave light or dark corners on a view
-//	whose low color is not the color under it (w39). The high color is left
-//	at  color; the drawing and blending modes are put back.
+//!	A round fill (radius 0 is square) in a color: the public
+//	r5_fill_round_rect() (R5UI.h) after SetHighColor(color). The edge blends
+//	with what is under it, not with the low color (w39).
 void		r5ui_fill_round_rect(BView* view, BRect frame, float radius,
 				rgb_color color);
 
-//!	The same for an ellipse in  frame.
+//!	The same for an ellipse in a frame.
 void		r5ui_fill_ellipse(BView* view, BRect frame, rgb_color color);
 
-//!	The same for an ellipse round  center.
+//!	The same for an ellipse round a center.
 void		r5ui_fill_ellipse(BView* view, BPoint center, float radiusX,
 				float radiusY, rgb_color color);
 
