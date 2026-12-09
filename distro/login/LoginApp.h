@@ -33,6 +33,11 @@ const uint32 kQuerySessionsAction = 'qses';
 // Safe mode administrator password reset (#4778):
 const uint32 kSafeModeResetPassword = 'smrp';
 const uint32 kSafeModeResetDone = 'smrd';
+// Accounts and privilege audit P1 (9 Dec 2026): the team monitor in the
+// input_server (uid 0) asks Login to start Terminal or the desktop as the
+// shown person. String "program" ("terminal", "desktop"), int32 "uid".
+// Only from a uid 0 sender, on the admin port.
+const uint32 kTeamMonitorLaunchAction = 'r5tm';
 
 // Issue #4639: a message from Login's own windows. Every message that
 // signs in, unlocks, locks, logs out, restarts or shuts down carries
