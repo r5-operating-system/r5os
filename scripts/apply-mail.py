@@ -14,6 +14,13 @@ FILES = (
     "src/add-ons/mail_daemon/inbound_protocols/pop3/Jamfile",
     "src/add-ons/mail_daemon/inbound_protocols/imap/Jamfile",
     "src/add-ons/mail_daemon/inbound_protocols/imap/Settings.cpp",
+    # Mail stays private: folders 0700, messages 0600 (code review).
+    "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPFolder.cpp",
+    "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPProtocol.cpp",
+    "src/kits/mail/HaikuMailFormatFilter.cpp",
+    "src/kits/mail/MailMessage.cpp",
+    "src/kits/mail/MailSettings.cpp",
+    "src/kits/mail/numailkit.cpp",
 )
 
 

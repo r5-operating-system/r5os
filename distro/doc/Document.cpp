@@ -474,6 +474,17 @@ unflatten_run_array(const void* data, size_t size)
 			< static_cast<size_t>(count)) {
 		return NULL;
 	}
+	// The font names are fixed fields that must end in NUL, or the font
+	// lookup reads on past them (code review, 9 Dec 2026).
+	for (int32 i = 0; i < count; i++) {
+		const uint8* run = bytes + kFlattenedRunsHeader
+			+ (size_t)i * kFlattenedRunSize;
+		const uint8* family = run + 4;
+		const uint8* style = family + sizeof(font_family);
+		if (memchr(family, 0, sizeof(font_family)) == NULL
+			|| memchr(style, 0, sizeof(font_style)) == NULL)
+			return NULL;
+	}
 	return BTextView::UnflattenRunArray(data);
 }
 
