@@ -21,7 +21,7 @@ Application Example :
 
 On a running system the file is `/system/lib/libr5icons.so`. The soname is `libr5icons.so`, with no version suffix, the same way `libbe.so` is named. The regular image and the minimum image both install it. A program that is linked against it will not start if that file is missing.
 
-The C++ is MIT, so any application can link this library. Code added to it must be MIT-compatible. The four navigation pictures are unmodified Tracker HVIF and stay under the Open Tracker license (`distro/icons/TRACKER_ICON_NOTICE.txt`). The open and closed locks are unmodified Haiku artwork, `Action_Login` and `Action_Logout`, under the MIT license (`distro/icons/HAIKU_ICON_NOTICE.txt`). Do not put a license header on `standard_icons.inc` or `lock_icons.inc`. Do not move these calls into `libbe`. `libbe` stays MIT. A program that does not link `libr5icons.so` is unchanged.
+The C++ is MIT, so any application can link this library. Code added to it must be MIT-compatible. The four navigation pictures and the mail folder, queries folder and Trash (added 9 Dec 2026) are unmodified Tracker HVIF and stay under the Open Tracker license (`distro/icons/TRACKER_ICON_NOTICE.txt`). The open and closed locks are unmodified Haiku artwork, `Action_Login` and `Action_Logout`, under the MIT license (`distro/icons/HAIKU_ICON_NOTICE.txt`). Do not put a license header on `standard_icons.inc` or `lock_icons.inc`. Do not move these calls into `libbe`. `libbe` stays MIT. A program that does not link `libr5icons.so` is unchanged.
 
 Adding a function, or a new `r5_icon` value at the end of the enum, keeps old programs working. Changing a function’s arguments, removing a function, or renumbering an icon breaks programs already built against this soname. Do that only with a written note in this file and in `CHANGELOG.md`.
 
@@ -73,6 +73,9 @@ Added 4 Dec 2026 (Tracker 2027, `docs/design/TRACKER-2027.md`, section 4). One s
 | `R5_ICON_HOME` | 4 | The house Tracker draws on the home folder (`R_HomeDirIcon`) |
 | `R5_ICON_UNLOCKED` | 5 | Haiku's open lock (`Action_Login`) |
 | `R5_ICON_LOCKED` | 6 | Haiku's closed lock (`Action_Logout`) |
+| `R5_ICON_MAIL_FOLDER` | 7 | The folder with a letter Tracker draws on the mail folder (`R_MailDirIcon`). Added 9 Dec 2026 for Sendan |
+| `R5_ICON_QUERY_FOLDER` | 8 | The folder with a magnifier Tracker draws on the queries folder (`R_QueryDirIcon`). Added 9 Dec 2026 for Sendan |
+| `R5_ICON_TRASH` | 9 | Tracker's empty Trash (`R_TrashIcon`). Added 9 Dec 2026 for Sendan |
 
 The numbers are part of the contract. Do not change a number that already shipped. A new predefined icon is added at the end of `enum r5_icon`, with the next number, the unmodified picture, and a row in this table.
 
@@ -177,6 +180,9 @@ Haiku's icon set has no power symbol, no circular arrow, no clock face for a sma
 | `R5_GLYPH_KEYBOARD` | 46 | A keyboard: the body, two rows of four keys and the space bar (the keyboard item of the installer's Deskbar pill, 7 Dec 2026) |
 | `R5_GLYPH_TERMINAL` | 47 | A screen with a ">" prompt and a cursor line (the Terminal item of the recovery pill, 8 Dec 2026) |
 | `R5_GLYPH_DRIVE` | 48 | A drive with a slot and its light (the DriveSetup item of the recovery pill, 8 Dec 2026) |
+| `R5_GLYPH_LINK` | 49 | Two links of a chain on the diagonal (the link button of Sendan's formatting bar, 9 Dec 2026) |
+| `R5_GLYPH_PAPERCLIP` | 50 | An upright paperclip (a message with an attachment in Sendan's list, 9 Dec 2026) |
+| `R5_GLYPH_FLAG` | 51 | A pole with a notched pennant (a flagged message in Sendan's list, 9 Dec 2026) |
 
 The numbers are part of the contract, the same as `r5_icon`. A new glyph is added at the end of `enum r5_glyph`, with a row in this table.
 

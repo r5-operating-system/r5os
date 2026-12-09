@@ -26,6 +26,7 @@
 #include "CardStrip.h"
 
 #include "CardDrawing.h"
+#include "R5ModernStyle.h"
 #include "R5UI.h"
 
 #include <Bitmap.h>
@@ -843,11 +844,23 @@ BCardStrip::_LayoutButton()
 }
 
 
+/*!	The corner of a card: 8 under R5 Modern, like BChoiceCard and BCard
+	(docs/design/MAIL.md, decision 24), else a quarter of the font size.
+*/
+static float
+card_corner()
+{
+	if (r5ui_modern_controls())
+		return roundf(be_plain_font->Size() * 8 / 12);
+	return be_plain_font->Size() * 0.25f;
+}
+
+
 void
 BCardStrip::_DrawCard(BCardStripItem* item, BRect frame, bool selected)
 {
 	float u = _Unit();
-	float radius = be_plain_font->Size() * 0.25f;
+	float radius = card_corner();
 	rgb_color base = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
 	rgb_color accent = ui_color(B_STATUS_BAR_COLOR);
 	if (selected)
@@ -1133,7 +1146,7 @@ BCardStrip::_DrawEndCard(BRect frame)
 		line = mix_color(base, make_color(255, 255, 255), 56);
 	rgb_color ink = enabled ? quiet_text() : mix_color(base, quiet_text(), 110);
 
-	float r = std::max(be_plain_font->Size() * 0.25f, roundf(4 * u));
+	float r = std::max(card_corner(), roundf(4 * u));
 	PushState();
 	SetHighColor(line);
 	r5ui_stroke_dashed_round(this, frame, r);

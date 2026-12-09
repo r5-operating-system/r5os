@@ -140,6 +140,18 @@ r5_icon_bitmap(r5_icon which, float side)
 			data = kLockedIcon;
 			size = kLockedIconSize;
 			break;
+		case R5_ICON_MAIL_FOLDER:
+			data = kMailFolderIcon;
+			size = kMailFolderIconSize;
+			break;
+		case R5_ICON_QUERY_FOLDER:
+			data = kQueryFolderIcon;
+			size = kQueryFolderIconSize;
+			break;
+		case R5_ICON_TRASH:
+			data = kTrashIcon;
+			size = kTrashIconSize;
+			break;
 		default:
 			return NULL;
 	}
@@ -882,6 +894,53 @@ glyph_paint(BView* view, r5_glyph which, BRect frame, float factor)
 			glyph_arc(view, space, 16.5f, 12.25f, 1, 0, 360);
 			break;
 
+		case R5_GLYPH_LINK:
+		{
+			// The mail mockup's link (docs/design/mail-mockup/sendan.html,
+			// object G): two links of a chain on the diagonal. Each is a
+			// short arc where it holds the other, a straight side and a
+			// half circle at its outer end; the second is the first turned
+			// half a circle around the middle of the grid.
+			const float kHalf = 4.243f;
+			for (int32 turn = 0; turn < 2; turn++) {
+				float sign = turn == 0 ? 1 : -1;
+				float offset = turn == 0 ? 0 : 180;
+				glyph_arc(view, space, 12 + sign * 1, 12 - sign * 0.646f, 4,
+					41.4f + offset, 97.2f);
+				glyph_line(view, space, 12 + sign * 4, 12 + sign * 2,
+					12 + sign * 7, 12 - sign * 1);
+				glyph_arc(view, space, 12 + sign * 4, 12 - sign * 4, kHalf,
+					-135 + offset, 180);
+				glyph_line(view, space, 12 + sign * 1, 12 - sign * 7,
+					12, 12 - sign * 6);
+			}
+			break;
+		}
+
+		case R5_GLYPH_PAPERCLIP:
+			// An upright clip: the outer loop down the left, round the
+			// bottom, up the right and round the top, then the inner loop
+			// down to its own small bend.
+			glyph_line(view, space, 8, 8, 8, 17);
+			glyph_arc(view, space, 11.5f, 17, 3.5f, 180, 180);
+			glyph_line(view, space, 15, 17, 15, 6);
+			glyph_arc(view, space, 12.5f, 6, 2.5f, 0, 180);
+			glyph_line(view, space, 10, 6, 10, 15);
+			glyph_arc(view, space, 11.25f, 15, 1.25f, 180, 180);
+			glyph_line(view, space, 12.5f, 15, 12.5f, 9);
+			break;
+
+		case R5_GLYPH_FLAG:
+		{
+			// A pole and a pennant with a notch in its free end.
+			glyph_line(view, space, 6, 3, 6, 21);
+			const float points[10] = {
+				6, 4, 18, 4, 15, 8.5f, 18, 13, 6, 13
+			};
+			glyph_polygon(view, space, points, 5, true);
+			break;
+		}
+
 		default:
 			break;
 	}
@@ -938,7 +997,7 @@ static BBitmap*
 glyph_render(r5_glyph which, BRect paint, BRect bounds, rgb_color color)
 {
 	// The last glyph of enum r5_glyph; update it with every new glyph.
-	if (which < R5_GLYPH_POWER || which > R5_GLYPH_DRIVE)
+	if (which < R5_GLYPH_POWER || which > R5_GLYPH_FLAG)
 		return NULL;
 
 	int32 width = bounds.IntegerWidth() + 1;
