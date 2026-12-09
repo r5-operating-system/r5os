@@ -1980,6 +1980,26 @@ Compositor::GlassViewChanged(Window* window, View* view)
 }
 
 
+/*!	9 Dec 2026, from View::Draw() with the window locked: the colour of
+	 window's glass views (View::GetGlassColor()). The glass effect blends
+	a pixel drawn with alpha over that colour's glass, as its alpha-0
+	neighbours show it, so the edges of glass text get no fringe.
+*/
+void
+Compositor::SetGlassTint(Window* window, bool known, rgb_color color)
+{
+	if (!IsActive() || window == NULL)
+		return;
+	int32 word = known ? (int32)((uint32)color.blue
+		| ((uint32)color.green << 8) | ((uint32)color.red << 16)
+		| 0xff000000u) : 0;
+	BAutolock _(fEntryLock);
+	Entry* entry = _FindEntry(window);
+	if (entry != NULL)
+		atomic_set(&entry->glassTint, word);
+}
+
+
 //	#pragma mark - compose thread
 
 

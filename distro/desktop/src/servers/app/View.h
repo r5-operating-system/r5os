@@ -220,6 +220,13 @@ public:
 			void			AddGlassRegion(BRegion* region,
 								const BRegion* windowContentClipping) const;
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// 9 Dec 2026: the colour of the visible glass views of this
+			// subtree when they all have the same one
+			bool			GetGlassColor(rgb_color* _color) const;
+// SPDX-SnippetEnd
 	inline	bool			IsScreenClippingValid() const
 								{
 									return fScreenClippingValid
@@ -247,6 +254,12 @@ protected:
 								bool deep);
 			Overlay*		_Overlay() const;
 			void			_UpdateOverlayView() const;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void			_CollectGlassColor(rgb_color* color,
+								int32* found) const;
+// SPDX-SnippetEnd
 
 			BString			fName;
 			int32			fToken;
