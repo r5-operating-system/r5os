@@ -1,25 +1,23 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 <!-- SPDX-License-Identifier: MIT -->
 <!-- The first release shows this text under "What's in R5" instead of What's new: someone who downloads R5 for the first time needs the whole picture, not the last build. Built from What's new (builds 10001 to 10099) and the merged pull requests, with doubles taken out. Only what works in the release build goes in. -->
-R5 is a desktop operating system built on Haiku, which itself carries on BeOS. Haiku programs run on R5 as they are. On top of that, R5 adds accounts for more than one person, a new look, one Settings window, an installer and a lot of new hardware support.
+<!-- draft: not yet approved by the owner. scripts/publish-release.py refuses a draft until this line is gone. -->
+R5 is a desktop operating system built on Haiku, which itself carries on BeOS. Haiku programs run on R5 as they are. Underneath, a lot has changed.
 
-### Start and install
+### The big things
 
-- Start R5 from a USB stick and choose Try R5 to look around, or Install R5 to put it on a disk. Your language and keyboard are at the top right.
-- The installer uses a whole disk or the free space on one, shows what's already on each disk (Windows, Linux), and sets up your account while it copies.
-- With Windows on the same computer, press Space or Esc while R5 starts and pick Windows from the menu.
+**A desktop drawn by the graphics chip.** Every window gets its own picture, and the graphics chip puts them together on the screen. That's what gives R5 its soft shadows, frosted glass and smooth animations, and moving a window no longer makes the windows behind it draw themselves again. Vulkan and OpenGL programs draw on the graphics chip as well, several times faster than before. On Selected Hardware the chip does all of this; on other computers and in a virtual machine the same desktop is drawn by the processor.
 
-### People and accounts
+**Made for more than one person.** R5 is multi-user now. Everyone gets their own account, password and private home folder, and you switch between people without closing anyone's programs. Your own account is an administrator, not the all-powerful root: R5 asks before a program changes your computer, and `sudo` works in Terminal. There's a Guest account that is wiped at log out, and a Shared folder for everyone.
 
-- A Sign in screen, and an account for everyone who uses the computer, each with a private home folder.
-- Switch to another person without closing anyone's programs. Lock the screen when you walk away.
-- A Guest account that is wiped when the guest logs out, and a Shared folder on the desktop for files you want to pass around.
-- Your account is an administrator, not root. R5 asks before a program changes your computer, and `sudo` works in Terminal.
+**Faster on today's PCs.** R5 is 64-bit and tuned for modern AMD and Intel processors. It knows which threads share a core, sends busy programs to the fast cores first, lets an idle processor sleep deeper, and loads the latest processor fixes from AMD or Intel at every start. Starting up, opening programs and copying files are quicker, and R5 stays just as quick after a whole day of use. When memory runs out, R5 closes one program instead of the whole system.
+
+**Its own installer.** Start R5 from a USB stick, try it without touching your computer, and install it when you like it. The installer shows what's already on each disk, sets up your account while it copies, and puts R5 in your computer's start menu. Windows stays one key press away.
 
 ### A new look
 
 - Themes in Settings: light or dark, an accent colour, and windows, controls and the Deskbar to mix as you like.
-- Windows with rounded corners and soft shadows, frosted glass, and a Deskbar that can float as a rounded bar. The classic look is one click away.
+- Windows with rounded corners, and a Deskbar that can float as a rounded glass bar. The classic look is one click away.
 - Notifications on a calm card, in the same style.
 
 ### One Settings window
@@ -49,5 +47,4 @@ R5 is a desktop operating system built on Haiku, which itself carries on BeOS. H
 - Game controllers from PlayStation, Xbox, Nintendo and 8BitDo, with a picture of your own model in Settings.
 - USB sound cards, MIDI 2.0 devices, Realtek SD card readers, and AirPlay speakers on your network.
 - Printers that speak AirPrint or IPP.
-- On Selected Hardware the graphics chip draws the desktop and Vulkan and OpenGL programs. Everywhere else the processor does it.
 - A Power page for the battery, the processor profile, the screen brightness and what the lid does.
