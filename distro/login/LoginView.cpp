@@ -13,7 +13,7 @@
 // SPDX-License-Identifier: MIT
 #include "AccountAdmin.h"
 #include "SignInLook.h"
-#include "r5_pebble.inc"
+#include <R5Pebble.h>
 
 #include <AccentButton.h>
 #include <Bitmap.h>
@@ -490,8 +490,7 @@ LoginView::LoginView()
 	// Header card: the pebble, "Welcome to R5" and the subtitle.
 	fHeaderCard = new BCard("header", BAppearanceKit::B_CARD_DOCUMENT,
 		B_HORIZONTAL);
-	BBitmap* pebble = r5_vector_icon_bitmap(kR5Pebble, sizeof(kR5Pebble),
-		px_side(44));
+	BBitmap* pebble = r5_pebble_bitmap(px_side(44));
 	BIconView* logo = new BIconView("logo", pebble);
 	delete pebble;
 
