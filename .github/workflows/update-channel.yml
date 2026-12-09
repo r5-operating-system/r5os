@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# The R5 update site on GitHub Pages (docs/design/INSTALL-UPDATE.md):
+# https://r5-operating-system.github.io/r5os/. Built from the last three
+# published releases by scripts/update-site.py, which checks every list
+# against the R5 release key and every package against the signed list.
+# Nothing of it is committed to git.
+#
+# Pages of this repository must use "GitHub Actions" as its source
+# (Settings, Pages).
+
+name: update channel
+
+on:
+  release:
+    types: [published, edited, deleted]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: update-channel
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            distro/release
+            scripts/update-site.py
+          sparse-checkout-cone-mode: false
+      - name: Build the site from the last releases
+        run: python3 scripts/update-site.py _site
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

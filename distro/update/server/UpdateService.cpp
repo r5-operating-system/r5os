@@ -349,7 +349,15 @@ UpdateService::_Worker()
 
 		ChannelSettings settings;
 		BString error;
-		status_t status = load_channel_settings(settings, error);
+		status_t status;
+		bool liveMedium = r5_is_live_medium();
+		if (liveMedium) {
+			// Try R5 on the install medium: nothing is installed there.
+			// The installed system gets the same channel file.
+			status = B_NOT_ALLOWED;
+			error = "Updates are off while R5 runs from its install medium.";
+		} else
+			status = load_channel_settings(settings, error);
 		bool haveChannel = status == B_OK;
 		{
 			BAutolock _(fLock);
@@ -360,6 +368,8 @@ UpdateService::_Worker()
 			interval = kNoChannelInterval;
 			if (status == B_ENTRY_NOT_FOUND)
 				_SetState(R5_UPDATE_STATE_OFF);
+			else if (liveMedium)
+				_SetState(R5_UPDATE_STATE_OFF, error.String());
 			else {
 				syslog(LOG_ERR, "update_service: %s", error.String());
 				_SetState(R5_UPDATE_STATE_OFF, error.String());
@@ -523,7 +533,7 @@ UpdateService::_SendLogs(const ChannelSettings& settings)
 		fRunningState.IsEmpty() ? "newest" : fRunningState.String(),
 		fBootTryText.String(), date, fStatusLogKey.String());
 
-	PinnedClient client(settings);
+	ChannelClient client(settings);
 	BString error;
 	status = upload_logs(client, key, info, error);
 	wipe_log_key(key);
@@ -611,7 +621,7 @@ UpdateService::_Check(const ChannelSettings& settings)
 		fStatusLastCheck = real_time_clock();
 	}
 
-	PinnedClient client(settings);
+	ChannelClient client(settings);
 	ChannelList list;
 	BString error;
 	status_t status = fetch_channel_list(client, settings, list, error);
@@ -657,7 +667,7 @@ UpdateService::_Check(const ChannelSettings& settings)
 	}
 
 	_SetState(R5_UPDATE_STATE_DOWNLOADING);
-	status = download_packages(client, plan, error);
+	status = download_packages(client, list.packagesPath, plan, error);
 	if (status != B_OK) {
 		syslog(LOG_ERR, "update_service: %s", error.String());
 		_SetState(R5_UPDATE_STATE_FAILED, error.String());
