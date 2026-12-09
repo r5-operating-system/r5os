@@ -128,6 +128,9 @@ answer(port_id replyPort, team_id senderTeam, BMessage& reply)
 		write_port_etc(replyPort, kReplyCode, buffer, size,
 			B_RELATIVE_TIMEOUT, 1000000);
 	}
+	// Accounts and privilege audit P21 (9 Dec 2026): an answer may carry a
+	// secret (a key handed to Login); wiped before it is freed.
+	wipe_memory(buffer, size);
 	free(buffer);
 }
 
@@ -350,10 +353,13 @@ r5_admin_send(const BMessenger& service, BMessage* request, BMessage* reply,
 		B_RELATIVE_TIMEOUT, 0);
 	delete_port(replyPort);
 	if (read < 0) {
+		wipe_memory(replyBuffer, replySize);
 		free(replyBuffer);
 		return read;
 	}
 	status = code == kReplyCode ? reply->Unflatten(replyBuffer) : B_ERROR;
+	// Audit P21: the reply may carry a secret; wiped before it is freed.
+	wipe_memory(replyBuffer, replySize);
 	free(replyBuffer);
 	return status;
 }
@@ -805,18 +811,26 @@ password_matches_hash(const char* password, const BString& required)
 		return status == B_OK && matches;
 	}
 
+	// Accounts and privilege audit P21 (9 Dec 2026): crypt() returns a
+	// static buffer, and services call this from several threads (an admin
+	// port thread, a looper). One at a time, and the result is compared
+	// while the lock is held.
+	static pthread_mutex_t sCryptLock = PTHREAD_MUTEX_INITIALIZER;
+	pthread_mutex_lock(&sCryptLock);
+	bool matches = false;
 	const char* crypted = crypt(password, required.String());
-	if (crypted == NULL)
-		return false;
-
-	size_t expectedLen = (size_t)required.Length();
-	size_t actualLen = strlen(crypted);
-	if (actualLen != expectedLen)
-		return false;
-	uint8 diff = 0;
-	for (size_t i = 0; i < expectedLen; i++)
-		diff |= (uint8)crypted[i] ^ (uint8)required.ByteAt(i);
-	return diff == 0;
+	if (crypted != NULL) {
+		size_t expectedLen = (size_t)required.Length();
+		size_t actualLen = strlen(crypted);
+		if (actualLen == expectedLen) {
+			uint8 diff = 0;
+			for (size_t i = 0; i < expectedLen; i++)
+				diff |= (uint8)crypted[i] ^ (uint8)required.ByteAt(i);
+			matches = diff == 0;
+		}
+	}
+	pthread_mutex_unlock(&sCryptLock);
+	return matches;
 }
 
 
