@@ -22,8 +22,12 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+// HaikuDepot and SoftwareUpdater build this file too, as the person;
+// only package_daemon (uid 0) guards it (R5_PACKAGE_DAEMON, Jamfile).
+#ifdef R5_PACKAGE_DAEMON
 #include <MessageFilter.h>
 #include <R5Admin.h>
+#endif
 // SPDX-SnippetEnd
 
 
@@ -83,6 +87,7 @@ ResultWindow::ResultWindow()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+#ifdef R5_PACKAGE_DAEMON
 	// Only the person at the screen answers (issue #5155): the buttons'
 	// messages carry this team's token, and the window takes only real
 	// clicks and keys. package_daemon runs as uid 0.
@@ -94,6 +99,7 @@ ResultWindow::ResultWindow()
 		|| r5_admin_mark_local(fApplyButton->Message()) != B_OK) {
 		throw std::bad_alloc();
 	}
+#endif
 	// SPDX-SnippetEnd
 }
 
@@ -202,11 +208,13 @@ ResultWindow::MessageReceived(BMessage* message)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+#ifdef R5_PACKAGE_DAEMON
 	// Only this window's own buttons answer (issue #5155).
 	if ((message->what == B_CANCEL || message->what == kApplyMessage)
 		&& !r5_admin_is_local(message)) {
 		return;
 	}
+#endif
 	// SPDX-SnippetEnd
 
 	switch (message->what) {
