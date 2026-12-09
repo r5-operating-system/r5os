@@ -78,11 +78,22 @@ struct chan_info {
 static bool
 read_virtual_surround_enabled()
 {
-	// The mixer runs in media_addon_server (uid 0) and the file is in
-	// /boot/home, which the administrator owns: read without following a
-	// link or waiting on a FIFO (root services audit R10).
+	// The computer's driver settings (home layout, 9 Dec 2026), which Media
+	// writes through the lock. The system folder is root's own. The old
+	// place in /boot/home (until R5 2027.1) belongs to the administrator:
+	// read it without following a link or waiting on a FIFO (root services
+	// audit R10).
 	BMallocIO file;
-	if (r5_admin_read_home_file(NULL,
+	int fd = open("/boot/system/settings/kernel/drivers/virtual_surround",
+		O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+	if (fd >= 0) {
+		char buffer[64];
+		ssize_t bytesRead = read(fd, buffer, sizeof(buffer));
+		close(fd);
+		if (bytesRead <= 0)
+			return false;
+		file.Write(buffer, bytesRead);
+	} else if (r5_admin_read_home_file(NULL,
 			"config/settings/kernel/drivers/virtual_surround", file, 4096)
 				!= B_OK) {
 		return false;
