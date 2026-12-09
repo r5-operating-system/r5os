@@ -745,10 +745,14 @@ get_boot_file_system(stage2_args* args, BootVolume& _bootVolume)
 		while (allIterator.HasNext() && index < partitionCount)
 			partitions[index++] = (Partition*)allIterator.Next();
 		partitionCount = index;
+		// SPDX-SnippetEnd
 
 		NodeList bootPartitions;
 		error = platform_get_boot_partitions(args, device, &gPartitions, &bootPartitions);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		int32 chosenCount = 0;
 		NodeIterator chosenIterator = bootPartitions.GetIterator();
 		while (chosenIterator.HasNext() && chosenCount < partitionCount)
@@ -758,10 +762,14 @@ get_boot_file_system(stage2_args* args, BootVolume& _bootVolume)
 		gPartitions.RemoveAll();
 		for (index = 0; index < partitionCount; index++)
 			gPartitions.Add(partitions[index]);
+		// SPDX-SnippetEnd
 
 		if (error != B_OK)
 			continue;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		for (index = 0; index < chosenCount; index++) {
 			Partition *partition = chosen[index];
 			// The automatic start never picks the recovery partition: it is

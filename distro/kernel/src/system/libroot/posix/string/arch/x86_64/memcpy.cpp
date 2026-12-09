@@ -16,15 +16,19 @@
 #ifndef _KERNEL_MODE
 #include <immintrin.h>
 #endif
-// SPDX-SnippetEnd
 
 #include <r5_x86_cpu.h>
+// SPDX-SnippetEnd
 
 
 namespace {
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 static const uintptr_t kPageSize = 4096;
+// SPDX-SnippetEnd
 
 
 // __m128i resolves to a type with an attribute, which can't get into the
@@ -66,12 +70,12 @@ memcpy_repmovs(uint8_t* destination, const uint8_t* source, size_t length)
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 static inline void
 memcpy_small(uint8_t* destination, const uint8_t* source, size_t length)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (length >= 8) {
 		uint64_t a, b;
 		__builtin_memcpy(&a, source, 8);
@@ -92,9 +96,9 @@ memcpy_small(uint8_t* destination, const uint8_t* source, size_t length)
 		__builtin_memcpy(destination + length - 2, &b, 2);
 	} else if (length == 1) {
 		*destination = *source;
+	// SPDX-SnippetEnd
 	}
 }
-// SPDX-SnippetEnd
 
 
 template<size_t N>
@@ -114,6 +118,9 @@ copy_sse<0>(__m128i* destination, const __m128i* source)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 #ifndef _KERNEL_MODE
 static inline void
 memcpy_nt(uint8_t* destination, const uint8_t* source, size_t length)
@@ -152,9 +159,6 @@ memcpy_nt(uint8_t* destination, const uint8_t* source, size_t length)
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 static __attribute__((target("avx2"))) void
 memcpy_nt_avx2(uint8_t* destination, const uint8_t* source, size_t length)
 {
@@ -245,8 +249,8 @@ memcpy_avx2_core(uint8_t* destination, const uint8_t* source, size_t length)
 	if (length)
 		_mm256_storeu_si256(toEnd, _mm256_loadu_si256(fromEnd));
 }
-// SPDX-SnippetEnd
 #endif
+// SPDX-SnippetEnd
 
 
 static inline void
@@ -262,9 +266,13 @@ memcpy_sse(uint8_t* destination, const uint8_t* source, size_t length)
 		from += 4;
 		length -= 64;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	while (length >= 16) {
 		copy_sse<1>(to++, from++);
 		length -= 16;
+	// SPDX-SnippetEnd
 	}
 	if (length) {
 		copy_sse<1>(toEnd, fromEnd);
@@ -285,6 +293,7 @@ static size_t sMemcpyStreaming;
 static size_t sMemcpyRepFrom = 2048;
 static int sMemcpyUseAvx2;
 static int sMemcpyChosen;
+// SPDX-SnippetEnd
 
 
 extern "C" void*
@@ -297,6 +306,9 @@ memcpy(void* destination, const void* source, size_t length)
 		return destination;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	MemcpyBulk bulk;
 	size_t streaming;
 	size_t repFrom;
@@ -329,9 +341,17 @@ memcpy(void* destination, const void* source, size_t length)
 		return destination;
 	}
 #endif
+	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	uintptr_t distance = (reinterpret_cast<uintptr_t>(to)
 		- reinterpret_cast<uintptr_t>(from)) & (kPageSize - 1);
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	static const uintptr_t kAliasWindow = 32;
 	bool aliased = distance != 0
 		&& (distance < kAliasWindow || distance > kPageSize - 16);
@@ -341,6 +361,7 @@ memcpy(void* destination, const void* source, size_t length)
 		if (useAvx2)
 			memcpy_avx2_core(to, from, length);
 		else
+	// SPDX-SnippetEnd
 #endif
 			memcpy_sse(to, from, length);
 		return destination;
@@ -349,4 +370,3 @@ memcpy(void* destination, const void* source, size_t length)
 	memcpy_repmovs(to, from, length);
 	return destination;
 }
-// SPDX-SnippetEnd
