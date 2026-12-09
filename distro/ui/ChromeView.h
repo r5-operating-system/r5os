@@ -38,7 +38,9 @@ namespace BAppearanceKit {
 // at alpha 0 on a glass view (docs/LIBR5.md, "Window effects"), and draws
 // with B_ALPHA_COMPOSITE. Make them glass with set_chrome_glass() after the
 // window is shown. Each follows B_WINDOW_EFFECTS_CHANGED: post that message
-// to it from the window. First users: Writan's design, Sendan.
+// to it from the window. It does not pass that message on to its parent,
+// which would hand it back to the window. First users: Writan's design,
+// Sendan.
 
 
 // Makes the view and every view under it glass, as set_view_glass() does
