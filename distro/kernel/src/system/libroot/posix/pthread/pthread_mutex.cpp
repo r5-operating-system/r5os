@@ -18,14 +18,14 @@
 #include <time_private.h>
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 #if defined(__x86_64__)
 #include <stdint.h>
 
 extern int32 __gCPUCount;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 static inline void
 r5_pause(void)
 {
@@ -54,8 +54,8 @@ r5_lock_word_clear(int32* word, uint64_t budgetCycles)
 		r5_pause();
 	}
 }
-// SPDX-SnippetEnd
 #endif
+// SPDX-SnippetEnd
 
 
 #define MUTEX_TYPE_BITS		0x0000000f
@@ -114,15 +114,19 @@ __pthread_mutex_lock(pthread_mutex_t* mutex, uint32 flags, bigtime_t timeout)
 	}
 
 	// set the locked flag
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	int32 oldValue = atomic_test_and_set((int32*)&mutex->lock, B_USER_MUTEX_LOCKED, 0);
+	// SPDX-SnippetEnd
 	if (oldValue != 0) {
 		// someone else has the lock or is at least waiting for it
 		if (timeout < 0)
 			return EBUSY;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 #if defined(__x86_64__)
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-		// SPDX-License-Identifier: MIT
 		// Read the word only. The spin stops on the clock, then one more try.
 		// Skip spinning on a single-CPU system or when waiters are already queued.
 		if (__gCPUCount > 1 && (oldValue & B_USER_MUTEX_WAITING) == 0
@@ -132,8 +136,8 @@ __pthread_mutex_lock(pthread_mutex_t* mutex, uint32 flags, bigtime_t timeout)
 		}
 		if (oldValue == 0)
 			goto locked;
-		// SPDX-SnippetEnd
 #endif
+// SPDX-SnippetEnd
 		if ((mutex->flags & MUTEX_FLAG_SHARED) != 0)
 			flags |= B_USER_MUTEX_SHARED;
 
@@ -147,9 +151,13 @@ __pthread_mutex_lock(pthread_mutex_t* mutex, uint32 flags, bigtime_t timeout)
 			return error;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #if defined(__x86_64__)
 locked:
 #endif
+// SPDX-SnippetEnd
 	// we have locked the mutex for the first time
 	assert(mutex->owner == -1);
 	mutex->owner = thisThread;

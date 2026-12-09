@@ -15,38 +15,82 @@
 #include <algorithm>
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 // Resets of a port in a row. A device that still fails after that is broken.
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 static const uint8 kMaxPlatformResets = 3;
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 // The bounded per-port retry and power-cycle backoff is enabled on x86,
 // 32-bit and 64-bit. It was written for old 32-bit machines. On 64-bit it
 // stops a device that keeps failing setup from being reset several times
 // a second for as long as it stays plugged in. Every other architecture
 // keeps servicing a failing port on every poll.
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 David Beckman
+// SPDX-License-Identifier: MIT
 #if defined(__i386__) || defined(__x86_64__)
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 rainygirl
+// SPDX-License-Identifier: MIT
 static const bool kBoundedPortRetries = true;
 #else
 static const bool kBoundedPortRetries = false;
 #endif
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 // Consecutive failed setups, with no real disconnect in between, before a
 // port is no longer retried on every poll. Each attempt is a debounce, a
 // port reset and up to three address attempts.
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 rainygirl
+// SPDX-License-Identifier: MIT
 static const uint8 kMaxPortFailedAttempts = 2;
+// SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 // Power-off and power-on cycles after those failures, before the port is
 // left alone. Only a hub that switches power per port gets this.
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 rainygirl
+// SPDX-License-Identifier: MIT
 static const uint8 kMaxPortPowerCycleAttempts = 2;
+// SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 // After the retries and the power cycles, a fresh connection that arrives
 // after this wait earns another round, up to kMaxPortRearms times. An
 // internal device can be present but unpowered for the first seconds of
 // boot. After the last re-arm the port stays ignored for the rest of the
 // boot.
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 rainygirl
+// SPDX-License-Identifier: MIT
 static const bigtime_t kPortIgnoreCooldown = 5000000;
 static const uint8 kMaxPortRearms = 3;
+// SPDX-SnippetEnd
 
 
 Hub::Hub(Object *parent, int8 hubAddress, uint8 hubPort,
@@ -56,22 +100,46 @@ Hub::Hub(Object *parent, int8 hubAddress, uint8 hubPort,
 			depth, controllerCookie),
 		fInterruptPipe(NULL),
 		fPortCount(0),
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		fPowerOnToPowerGood(0),
+		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		fEnumeratingPort(0)
+		// SPDX-SnippetEnd
 {
 	TRACE("creating hub\n");
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	memset(fNextWarmReset, 0, sizeof(fNextWarmReset));
 	memset(fWarmResets, 0, sizeof(fWarmResets));
 	memset(fPlatformResets, 0, sizeof(fPlatformResets));
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	fHubCharacteristics = 0;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 rainygirl
+	// SPDX-License-Identifier: MIT
 	for (int32 i = 0; i < USB_MAX_PORT_COUNT; i++) {
+	// SPDX-SnippetEnd
 		fChildren[i] = NULL;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 rainygirl
+		// SPDX-License-Identifier: MIT
 		fFailedAttempts[i] = 0;
 		fPowerCycleAttempts[i] = 0;
 		fIgnoredUntil[i] = 0;
 		fRearmCount[i] = 0;
 	}
+		// SPDX-SnippetEnd
 
 	if (!fInitOK) {
 		TRACE_ERROR("device failed to initialize\n");
@@ -121,7 +189,11 @@ Hub::Hub(Object *parent, int8 hubAddress, uint8 hubPort,
 		}
 		fPortCount = hubSsDescriptor.num_ports;
 		fPowerOnToPowerGood = hubSsDescriptor.power_on_to_power_good;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		fHubCharacteristics = hubSsDescriptor.characteristics;
+		// SPDX-SnippetEnd
 	} else {
 		memset(&hubDescriptor, 0, sizeof(hubDescriptor));
 		status_t status = GetDescriptor(USB_DESCRIPTOR_HUB, 0, 0,
@@ -140,7 +212,11 @@ Hub::Hub(Object *parent, int8 hubAddress, uint8 hubPort,
 		}
 		fPortCount = hubDescriptor.num_ports;
 		fPowerOnToPowerGood = hubDescriptor.power_on_to_power_good;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		fHubCharacteristics = hubDescriptor.characteristics;
+		// SPDX-SnippetEnd
 	}
 
 	TRACE("hub descriptor (%ld bytes):\n", actualLength);
@@ -216,6 +292,9 @@ Hub::Changed(change_item **changeList, bool added)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 uint8
 Hub::PortOf(const Device* child) const
 {
@@ -225,6 +304,7 @@ Hub::PortOf(const Device* child) const
 	}
 	return 0;
 }
+// SPDX-SnippetEnd
 
 
 status_t
@@ -297,9 +377,16 @@ Hub::DisablePort(uint8 index)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 rainygirl
+// SPDX-License-Identifier: MIT
 status_t
 Hub::PowerCyclePort(uint8 index)
 {
+// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// A power-off and power-on is the closest a driver can get to
 	// unplugging the device. Only where the hub switches power per port.
 	// Bits 0-1 of the characteristics are the switching mode, and any
@@ -311,9 +398,21 @@ Hub::PowerCyclePort(uint8 index)
 	// hub that switches power per port. The refusal is a property of the
 	// hub, so it is not printed on every failed round.
 	if ((fHubCharacteristics & 0x3) != 0x1) {
+	// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 rainygirl
+		// SPDX-License-Identifier: MIT
 		TRACE("hub does not switch port power individually "
 			"(characteristics 0x%04x); not power cycling port %u\n",
+		// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			fHubCharacteristics, index);
+			// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 rainygirl
+		// SPDX-License-Identifier: MIT
 		return B_NOT_SUPPORTED;
 	}
 
@@ -334,6 +433,7 @@ Hub::PowerCyclePort(uint8 index)
 	snooze(USB_DELAY_HUB_POWER_UP);
 	return B_OK;
 }
+		// SPDX-SnippetEnd
 
 
 
@@ -341,11 +441,22 @@ void
 Hub::Explore(change_item **changeList)
 {
 	for (int32 i = 0; i < fPortCount; i++) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 rainygirl
+		// SPDX-License-Identifier: MIT
 		if (kBoundedPortRetries && fIgnoredUntil[i] != 0) {
+		// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			// Read the status even while the port is ignored. Skipping the
 			// read would leave a port written off for the boot unable to
 			// notice that the device was unplugged. Reading does not clear
 			// the change bits.
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 rainygirl
+			// SPDX-License-Identifier: MIT
 			if (UpdatePortStatus(i) < B_OK)
 				continue;
 
@@ -369,6 +480,7 @@ Hub::Explore(change_item **changeList)
 					i, fRearmCount[i], kMaxPortRearms);
 			}
 		}
+			// SPDX-SnippetEnd
 
 		status_t result = UpdatePortStatus(i);
 		if (result < B_OK)
@@ -384,8 +496,15 @@ Hub::Explore(change_item **changeList)
 		}
 #endif
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		// A warm reset leaves the device without its address, so it is
 		// enumerated again.
+		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		if ((fPortStatus[i].change & PORT_CHANGE_BH_PORT_RESET) != 0
 			&& (fPortStatus[i].status & PORT_STATUS_CONNECTION) != 0
 			&& fChildren[i] != NULL) {
@@ -394,11 +513,20 @@ Hub::Explore(change_item **changeList)
 			fChildren[i]->Changed(changeList, false);
 			fChildren[i] = NULL;
 		}
+		// SPDX-SnippetEnd
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		bool freshConnection = (fPortStatus[i].change & PORT_STATUS_CONNECTION)
 			!= 0;
+		// SPDX-SnippetEnd
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 rainygirl
+		// SPDX-License-Identifier: MIT
 		if (freshConnection
+		// SPDX-SnippetEnd
 				|| ((fPortStatus[i].status & PORT_STATUS_CONNECTION)
 					&& fChildren[i] == NULL)) {
 			// clear status change
@@ -410,7 +538,11 @@ Hub::Explore(change_item **changeList)
 				// new device attached!
 				TRACE_ALWAYS("port %" B_PRId32 ": new device connected\n", i);
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 jmgasper
+				// SPDX-License-Identifier: MIT
 				bool setupFailed = false;
+				// SPDX-SnippetEnd
 				int32 retry = 2;
 				while (retry--) {
 					// wait for stable device power
@@ -478,37 +610,72 @@ Hub::Explore(change_item **changeList)
 						hubPort = i + 1;
 					}
 
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 jmgasper
+					// SPDX-License-Identifier: MIT
 					fEnumeratingPort = i + 1;
+					// SPDX-SnippetEnd
 					Device *newDevice = GetBusManager()->AllocateDevice(this,
 						hubAddress, hubPort, speed);
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 jmgasper
+					// SPDX-License-Identifier: MIT
 					fEnumeratingPort = 0;
+					// SPDX-SnippetEnd
 
 					if (newDevice) {
 						newDevice->Changed(changeList, true);
 						fChildren[i] = newDevice;
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 jmgasper
+						// SPDX-License-Identifier: MIT
 						fPlatformResets[i] = 0;
+						// SPDX-SnippetEnd
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 rainygirl
+						// SPDX-License-Identifier: MIT
 						fFailedAttempts[i] = 0;
 						fPowerCycleAttempts[i] = 0;
+						// SPDX-SnippetEnd
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 jmgasper
+						// SPDX-License-Identifier: MIT
 						setupFailed = false;
+						// SPDX-SnippetEnd
 						break;
 					} else {
 						// the device failed to setup correctly, disable the
 						// port so that the device doesn't get in the way of
 						// future addressing.
 						DisablePort(i);
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 jmgasper
+						// SPDX-License-Identifier: MIT
 						setupFailed = true;
 					}
 				}
+						// SPDX-SnippetEnd
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				// An internal device that does not even take an address may
 				// have a reset line the platform can pulse. Out of reset, it
 				// connects again and is enumerated then.
+				// SPDX-SnippetEnd
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 jmgasper
+				// SPDX-License-Identifier: MIT
 				if (setupFailed && GetBusManager()->GetRootHub() == this
 					&& fPlatformResets[i] < kMaxPlatformResets) {
 					fPlatformResets[i]++;
 					GetBusManager()->PlatformResetPort(i);
 				}
+				// SPDX-SnippetEnd
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 rainygirl
+				// SPDX-License-Identifier: MIT
 				if (kBoundedPortRetries && fChildren[i] == NULL
 						&& fFailedAttempts[i] < kMaxPortFailedAttempts) {
 					fFailedAttempts[i]++;
@@ -534,6 +701,7 @@ Hub::Explore(change_item **changeList)
 								"repeated setup failures, ignoring for the "
 								"rest of this boot\n", i);
 						}
+				// SPDX-SnippetEnd
 					}
 				}
 			} else {
@@ -545,12 +713,20 @@ Hub::Explore(change_item **changeList)
 					fChildren[i] = NULL;
 				}
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				// A clean disconnect, with nothing left connected, starts
 				// the counters over. A bounce that reconnects in the same
 				// pass does not.
+				// SPDX-SnippetEnd
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 rainygirl
+				// SPDX-License-Identifier: MIT
 				fFailedAttempts[i] = 0;
 				fPowerCycleAttempts[i] = 0;
 				fRearmCount[i] = 0;
+				// SPDX-SnippetEnd
 			}
 		}
 
@@ -593,9 +769,16 @@ Hub::Explore(change_item **changeList)
 				0, NULL, 0, NULL);
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		// A SuperSpeed link in SS.Inactive or Compliance recovers only by a
 		// warm reset. Three tries, two seconds apart. A port whose lanes all
 		// carry DisplayPort stays inactive.
+		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		uint16 linkState = fPortStatus[i].status & (0xf << 5);
 		bool stuck = linkState == (0x6 << 5) || linkState == (0xa << 5);
 		if (!stuck)
@@ -610,6 +793,7 @@ Hub::Explore(change_item **changeList)
 				USB_REQUEST_SET_FEATURE, PORT_BH_PORT_RESET, i + 1, 0, NULL, 0,
 				NULL);
 		}
+		// SPDX-SnippetEnd
 
 		if (fPortStatus[i].change & PORT_CHANGE_BH_PORT_RESET) {
 			TRACE_ALWAYS("port %" B_PRId32 " was warm reset\n", i);
