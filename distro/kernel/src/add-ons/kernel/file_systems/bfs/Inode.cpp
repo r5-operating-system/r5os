@@ -3341,9 +3341,26 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 		node->parent = parentRun;
 
 	node->uid = HOST_ENDIAN_TO_BFS_INT32(geteuid());
-	node->gid = HOST_ENDIAN_TO_BFS_INT32(parent
-		? parent->Node().GroupID() : getegid());
-		// the group ID is inherited from the parent, if available
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Issue #5085: a file or folder gets the group of the program that
+	// makes it, as on Linux. Only a folder with the set-group-ID bit hands
+	// its own group on, and a folder made in it gets that bit too. An
+	// attribute directory, an attribute or an index still takes the group
+	// of the node it belongs to.
+	gid_t group = getegid();
+	if (parent != NULL) {
+		if (!parent->IsDirectory())
+			group = parent->Node().GroupID();
+		else if ((parent->Mode() & S_ISGID) != 0) {
+			group = parent->Node().GroupID();
+			if (S_ISDIR(mode) && (mode & S_EXTENDED_TYPES) == 0)
+				node->mode |= HOST_ENDIAN_TO_BFS_INT32(S_ISGID);
+		}
+	}
+	node->gid = HOST_ENDIAN_TO_BFS_INT32(group);
+// SPDX-SnippetEnd
 
 	node->type = HOST_ENDIAN_TO_BFS_INT32(type);
 

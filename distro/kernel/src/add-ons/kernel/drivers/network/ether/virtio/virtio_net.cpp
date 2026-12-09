@@ -679,10 +679,21 @@ virtio_net_receive(void* cookie, net_buffer** _buffer)
 				break;
 			}
 
-			if (usedLength > sizeof(virtio_net_hdr))
-				buf->rxUsedLength = usedLength - sizeof(virtio_net_hdr);
-			else
-				buf->rxUsedLength = 0;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+			// SPDX-License-Identifier: MIT
+			const size_t maxRxUsedLength = sizeof(virtio_net_hdr)
+				+ BUFFER_SIZE - sizeof(virtio_net_rx_hdr);
+			if (usedLength <= sizeof(virtio_net_hdr)
+					|| usedLength > maxRxUsedLength) {
+				ERROR("rx length %" B_PRIu32 " outside valid range\n",
+					usedLength);
+				virtio_net_rx_enqueue_buf(info, buf);
+				continue;
+			}
+
+			buf->rxUsedLength = usedLength - sizeof(virtio_net_hdr);
+			// SPDX-SnippetEnd
 			info->rxFullList.Add(buf);
 		}
 		TRACE("virtio_net_read: finished waiting\n");
@@ -867,7 +878,11 @@ virtio_net_ioctl(void* cookie, uint32 op, void* buffer, size_t length)
 				return B_BAD_VALUE;
 			if (user_memcpy(&value, buffer, sizeof(value)) != B_OK)
 				return B_BAD_ADDRESS;
-			info->nonblocking = value == 0;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+			// SPDX-License-Identifier: MIT
+			info->nonblocking = value != 0;
+			// SPDX-SnippetEnd
 			return B_OK;
 		}
 		case ETHER_ADDMULTI:
