@@ -29,7 +29,6 @@
 #include <Button.h>
 #include <Catalog.h>
 #include <CheckBox.h>
-#include <Control.h>
 #include <ControlLook.h>
 #include <DecorInfo.h>
 #include <Directory.h>
@@ -39,7 +38,6 @@
 #include <GridView.h>
 #include <GroupView.h>
 #include <LayoutBuilder.h>
-#include <LayoutUtils.h>
 #include <MenuField.h>
 #include <MenuItem.h>
 #include <Path.h>
@@ -176,19 +174,6 @@ fill_round(BView* view, BRect rect, float radius, rgb_color color)
 }
 
 
-//! A 1 px line round \a rect, on its outer pixels, as a CSS border.
-static void
-stroke_round(BView* view, BRect rect, float radius, rgb_color color)
-{
-	view->PushState();
-	view->SetDrawingMode(B_OP_ALPHA);
-	view->SetHighColor(color);
-	view->SetPenSize(1);
-	view->StrokeRoundRect(rect, radius, radius);
-	view->PopState();
-}
-
-
 static void
 draw_text(BView* view, const char* text, BPoint where, const BFont* font,
 	rgb_color color)
@@ -320,13 +305,16 @@ draw_theme_thumb(BView* view, const theme_info& theme, BRect thumb)
 }
 
 
-/*!	The picture of \a theme for its card (BChoiceCard::SetPicture()), drawn
-	twice as large as at the card's first size, so it stays sharp when the
-	card scales it to its width. The corners outside the round desktop are
-	transparent.
+static void draw_save_well(BView* view, BRect thumb);
+
+
+/*!	The picture of \a theme for its card (BChoiceCard::SetPicture()), or
+	with NULL that of the "Save as theme…" card, drawn twice as large as at
+	the card's first size, so it stays sharp when the card scales it to its
+	width. The corners outside the round picture are transparent.
 */
 static BBitmap*
-theme_thumb_bitmap(const theme_info& theme)
+theme_thumb_bitmap(const theme_info* theme)
 {
 	float width = px(kThumbWidth);
 	float height = px(kThumbHeight);
@@ -350,7 +338,11 @@ theme_thumb_bitmap(const theme_info& theme)
 		// into a transparent bitmap: the alpha is built up, not copied
 		view->SetDrawingMode(B_OP_ALPHA);
 		view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
-		draw_theme_thumb(view, theme, BRect(0, 0, width - 1, height - 1));
+		BRect thumb(0, 0, width - 1, height - 1);
+		if (theme != NULL)
+			draw_theme_thumb(view, *theme, thumb);
+		else
+			draw_save_well(view, thumb);
 		view->Sync();
 		bitmap->RemoveChild(view);
 		bitmap->Unlock();
@@ -412,227 +404,43 @@ private:
 };
 
 
-/*!	The dashed card after the themes: "Save as theme…", "Keep these
-	choices". It is an action, not a choice, so it is not a BChoiceCard;
-	it takes the size of the theme cards beside it, and draws its text as
-	they do (BChoiceCard::SetPicture()).
+/*!	The picture of the "Save as theme…" card: the well where a theme card
+	has its picture, with a ring and a plus in the middle (owner's decision
+	on review point 1.7: two bars of 10, round ends, the ring's colour).
 */
-class SaveThemeCard : public BControl {
-public:
-	SaveThemeCard()
-		:
-		BControl("save as theme", B_TRANSLATE("Save as theme…"),
-			new BMessage(kMsgSaveTheme), B_WILL_DRAW | B_NAVIGABLE
-				| B_FULL_UPDATE_ON_RESIZE),
-		fPressed(false)
-	{
-	}
-
-	virtual void AttachedToWindow()
-	{
-		BControl::AttachedToWindow();
-		SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-		SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
-	}
-
-	virtual void Draw(BRect updateRect);
-
-	virtual void MouseDown(BPoint where)
-	{
-		if (!IsEnabled())
-			return;
-		if (!IsFocus())
-			MakeFocus(true);
-		fPressed = true;
-		SetMouseEventMask(B_POINTER_EVENTS, B_LOCK_WINDOW_FOCUS);
-	}
-
-	virtual void MouseUp(BPoint where)
-	{
-		if (!fPressed)
-			return;
-		fPressed = false;
-		if (Bounds().Contains(where))
-			Invoke();
-	}
-
-	virtual void KeyDown(const char* bytes, int32 numBytes)
-	{
-		if (numBytes == 1 && (bytes[0] == B_SPACE || bytes[0] == B_ENTER)) {
-			Invoke();
-			return;
-		}
-		BControl::KeyDown(bytes, numBytes);
-	}
-
-	virtual void MakeFocus(bool focus = true)
-	{
-		BControl::MakeFocus(focus);
-		Invalidate();
-	}
-
-	virtual BSize MinSize()
-	{
-		BChoiceCard* card = _Card();
-		BSize size = card != NULL ? card->MinSize() : BSize(px(90), px(120));
-		return BLayoutUtils::ComposeSize(ExplicitMinSize(), size);
-	}
-
-	virtual BSize MaxSize()
-	{
-		return BLayoutUtils::ComposeSize(ExplicitMaxSize(),
-			BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
-	}
-
-	virtual BSize PreferredSize()
-	{
-		BChoiceCard* card = _Card();
-		BSize size = card != NULL ? card->PreferredSize()
-			: BSize(px(146), px(128));
-		return BLayoutUtils::ComposeSize(ExplicitPreferredSize(), size);
-	}
-
-	virtual bool HasHeightForWidth()
-	{
-		return _Card() != NULL;
-	}
-
-	virtual void GetHeightForWidth(float width, float* min, float* max,
-		float* preferred)
-	{
-		// the height of a theme card of the same width
-		BChoiceCard* card = _Card();
-		if (card != NULL) {
-			card->GetHeightForWidth(width, min, max, preferred);
-			return;
-		}
-		BControl::GetHeightForWidth(width, min, max, preferred);
-	}
-
-private:
-	BChoiceCard* _Card() const
-	{
-		if (Parent() == NULL)
-			return NULL;
-		for (int32 i = 0; i < Parent()->CountChildren(); i++) {
-			BChoiceCard* card = dynamic_cast<BChoiceCard*>(
-				Parent()->ChildAt(i));
-			if (card != NULL)
-				return card;
-		}
-		return NULL;
-	}
-
-	bool		fPressed;
-};
-
-
-void
-SaveThemeCard::Draw(BRect updateRect)
+static void
+draw_save_well(BView* view, BRect thumb)
 {
-	BRect frame(Bounds());
-	rgb_color line = ui_color(B_CONTROL_BORDER_COLOR);
-	if (dark())
-		line = blend(ui_color(B_PANEL_BACKGROUND_COLOR), kWhite, 0.22f);
-	bool focused = IsFocus() && Window() != NULL && Window()->IsActive();
-	if (focused)
-		line = ui_color(B_KEYBOARD_NAVIGATION_COLOR);
-	// the corners of the theme cards (8 at 12 points, square in the R5 and
-	// Classic looks)
-	float r = theme_corner_radius(B_THEME_CORNER_CARD);
-
-	// a dashed line, 4 on and 3 off, on the straight sides; the corners
-	// solid
-	PushState();
-	BRegion corners;
-	float c = std::max(r, 1.0f);
-	corners.Include(BRect(frame.left, frame.top, frame.left + c,
-		frame.top + c));
-	corners.Include(BRect(frame.right - c, frame.top, frame.right,
-		frame.top + c));
-	corners.Include(BRect(frame.left, frame.bottom - c, frame.left + c,
-		frame.bottom));
-	corners.Include(BRect(frame.right - c, frame.bottom - c, frame.right,
-		frame.bottom));
-	for (float x = frame.left + c + 1; x < frame.right - c; x += 7) {
-		corners.Include(BRect(x, frame.top, std::min(x + 3, frame.right - c),
-			frame.top));
-		corners.Include(BRect(x, frame.bottom, std::min(x + 3,
-			frame.right - c), frame.bottom));
-	}
-	for (float y = frame.top + c + 1; y < frame.bottom - c; y += 7) {
-		corners.Include(BRect(frame.left, y, frame.left, std::min(y + 3,
-			frame.bottom - c)));
-		corners.Include(BRect(frame.right, y, frame.right, std::min(y + 3,
-			frame.bottom - c)));
-	}
-	ConstrainClippingRegion(&corners);
-	stroke_round(this, frame, r, line);
-	PopState();
-
-	// the well where a theme card has its picture, as high as theirs
-	float u = be_plain_font->Size() / 12.0f;
-	float inset = floorf(6 * u + 0.5f);
-	float inner = std::max(1.0f, frame.Width() + 1 - 2 * inset);
-	BRect thumb(frame.left + inset, frame.top + inset, frame.right - inset,
-		frame.top + inset + ceilf(inner * kThumbHeight / kThumbWidth) - 1);
-	PushState();
-	SetDrawingMode(B_OP_ALPHA);
-	fill_round(this, thumb, px(6), well_color());
-	PopState();
+	fill_round(view, thumb, px(6), well_color());
 
 	float side = px(26);
 	BRect circle(floorf((thumb.left + thumb.right + 1 - side) / 2),
 		floorf((thumb.top + thumb.bottom + 1 - side) / 2), 0, 0);
 	circle.right = circle.left + side - 1;
 	circle.bottom = circle.top + side - 1;
-	PushState();
-	SetPenSize(px(2));
-	SetHighColor(text2_color());
+	view->SetPenSize(px(2));
+	view->SetHighColor(text2_color());
 	BRect ring(circle);
 	ring.InsetBy(px(1), px(1));
-	StrokeEllipse(BRect(ring.left, ring.top, ring.right + 1, ring.bottom + 1));
-	// the plus inside the ring (owner's decision on review point 1.7): two
-	// bars of 10, round ends, the ring's colour
-	SetDrawingMode(B_OP_ALPHA);
-	SetLineMode(B_ROUND_CAP, B_ROUND_JOIN);
+	view->StrokeEllipse(BRect(ring.left, ring.top, ring.right + 1,
+		ring.bottom + 1));
+	view->SetLineMode(B_ROUND_CAP, B_ROUND_JOIN);
 	BPoint center((circle.left + circle.right + 1) / 2,
 		(circle.top + circle.bottom + 1) / 2);
 	float arm = px(10) / 2;
-	StrokeLine(BPoint(center.x - arm, center.y),
+	view->StrokeLine(BPoint(center.x - arm, center.y),
 		BPoint(center.x + arm, center.y));
-	StrokeLine(BPoint(center.x, center.y - arm),
+	view->StrokeLine(BPoint(center.x, center.y - arm),
 		BPoint(center.x, center.y + arm));
-	PopState();
-
-	// the text as on a theme card: bold 12.5 and plain 11.5 at 12 points,
-	// 7 under the picture
-	BFont bold(be_bold_font);
-	bold.SetSize(12.5f * u);
-	BFont small(be_plain_font);
-	small.SetSize(11.5f * u);
-	font_height boldHeight;
-	bold.GetHeight(&boldHeight);
-	font_height smallHeight;
-	small.GetHeight(&smallHeight);
-	float textWidth = thumb.Width() + 1;
-	BString title(Label());
-	bold.TruncateString(&title, B_TRUNCATE_END, textWidth);
-	BString note(B_TRANSLATE("Keep these choices"));
-	small.TruncateString(&note, B_TRUNCATE_END, textWidth);
-	float y = thumb.bottom + 1 + floorf(7 * u + 0.5f) + ceilf(boldHeight.ascent);
-	draw_text(this, title.String(), BPoint(thumb.left, y), &bold,
-		ui_color(B_PANEL_TEXT_COLOR));
-	y += ceilf(boldHeight.descent) + ceilf(smallHeight.ascent);
-	draw_text(this, note.String(), BPoint(thumb.left, y), &small,
-		text2_color());
 }
 
 
 /*!	The theme cards (A1): one BChoiceCard for each theme, with a picture of
 	a window and the Deskbar in that theme, its name and where it comes
 	from, and the "Save as theme…" card at the end. Five to a row. Your
-	own themes have a delete badge in their corner.
+	own themes have a delete badge in their corner. "Save as theme…" is a
+	BChoiceCard too, with a dashed border; it is an action, not a choice,
+	so it is never left chosen.
 */
 class ThemeCards : public BGridView {
 public:
@@ -648,7 +456,7 @@ private:
 
 			std::vector<ThemeCard*> fCards;
 			std::vector<BLayoutItem*> fFillers;
-			SaveThemeCard*		fSaveCard;
+			BChoiceCard*		fSaveCard;
 			BMessenger			fTarget;
 };
 
@@ -656,8 +464,10 @@ private:
 ThemeCards::ThemeCards()
 	:
 	BGridView("theme cards", px(12), px(12)),
-	fSaveCard(new SaveThemeCard())
+	fSaveCard(new BChoiceCard("save as theme", B_TRANSLATE("Save as theme…"),
+		B_TRANSLATE("Keep these choices"), new BMessage(kMsgSaveTheme)))
 {
+	fSaveCard->SetDashedBorder(true);
 	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 	SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
 	// five columns of one width, also while there are fewer cards
@@ -752,13 +562,19 @@ ThemeCards::SetThemes(const std::vector<theme_info>& themes,
 		if (strcmp(card->Summary(), summary) != 0)
 			card->SetSummary(summary);
 
-		BBitmap* thumb = theme_thumb_bitmap(theme);
+		BBitmap* thumb = theme_thumb_bitmap(&theme);
 		card->SetPicture(thumb);
 		delete thumb;
 
 		card->SetPickAgain(chosen && changed);
 		card->SetValue(chosen ? B_CONTROL_ON : B_CONTROL_OFF);
 	}
+
+	// the well follows light and dark; the card is never left chosen
+	BBitmap* well = theme_thumb_bitmap(NULL);
+	fSaveCard->SetPicture(well);
+	delete well;
+	fSaveCard->SetValue(B_CONTROL_OFF);
 }
 
 
@@ -2023,6 +1839,9 @@ ThemePage::MessageReceived(BMessage* message)
 
 		case kMsgSaveTheme:
 		{
+			// "Save as theme…" is a card of the group, but an action: the
+			// theme in use is the chosen card again
+			_Update();
 			BString windows = _WindowsLabel(fCurrent.decorator);
 			BString controls = control_look_label(fCurrent.control_look);
 			SaveThemeWindow* window = new SaveThemeWindow(Window(), this,

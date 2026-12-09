@@ -328,8 +328,9 @@ in QEMU without the owner.
    Since 9 Dec 2026 (#4995, owner's choice) each theme is a libr5ui
    `BChoiceCard` with a picture (`SetPicture()`), and your own themes have
    its delete badge (`SetCornerAction()`); the ring, corners and card face
-   follow `BChoiceCard`. The dashed "Save as theme…" card is an action, not
-   a choice, and stays the page's own small view at the end of the grid.
+   follow `BChoiceCard`. The dashed "Save as theme…" card is a `BChoiceCard`
+   too (`SetDashedBorder()`, its picture the well with the plus); it is an
+   action, not a choice, so the page turns it off again at once.
 
 1. **Live switching inside libbe** (decided: accepted by the owner on
    23 Nov 2026). The handler in `BWindow` is new

@@ -84,6 +84,7 @@ struct BChoiceCard::Data {
 	BBitmap*	picture;
 	BMessage*	corner;
 	bool		cornerPressed;
+	bool		dashed;
 
 	Data()
 		:
@@ -97,7 +98,8 @@ struct BChoiceCard::Data {
 		iconAbove(false),
 		picture(NULL),
 		corner(NULL),
-		cornerPressed(false)
+		cornerPressed(false),
+		dashed(false)
 	{
 	}
 
@@ -146,7 +148,8 @@ static void
 draw_corner_badge(BView* view, BRect badge, bool pressed, bool enabled,
 	rgb_color backdrop)
 {
-	rgb_color red = make_color(220, 38, 38, 255);
+	// the theme's colour for a failure, so the themes and Classic follow it
+	rgb_color red = ui_color(B_FAILURE_COLOR);
 	rgb_color white = make_color(255, 255, 255, 255);
 	if (pressed)
 		red = tint_color(red, B_DARKEN_1_TINT);
@@ -234,6 +237,7 @@ BChoiceCard::BChoiceCard(BMessage* archive)
 		fData->tag = text;
 	fData->marker = archive->GetBool("r5:marker", false);
 	fData->iconAbove = archive->GetBool("r5:iconAbove", false);
+	fData->dashed = archive->GetBool("r5:dashed", false);
 	fData->system = archive->GetFloat("r5:system", -1);
 	fData->used = archive->GetFloat("r5:used", -1);
 	// BControl does not archive its icon; the card keeps the plain one.
@@ -298,6 +302,8 @@ BChoiceCard::Archive(BMessage* archive, bool deep) const
 			status = archive->AddBool("r5:marker", fData->marker);
 		if (status == B_OK && fData->iconAbove)
 			status = archive->AddBool("r5:iconAbove", true);
+		if (status == B_OK && fData->dashed)
+			status = archive->AddBool("r5:dashed", true);
 		if (status == B_OK && fData->used >= 0) {
 			status = archive->AddFloat("r5:system", fData->system);
 			if (status == B_OK)
@@ -431,6 +437,23 @@ BChoiceCard::SetCornerAction(BMessage* message)
 	fData->corner = message;
 	fData->cornerPressed = false;
 	Invalidate();
+}
+
+
+void
+BChoiceCard::SetDashedBorder(bool dashed)
+{
+	if (fData == NULL || fData->dashed == dashed)
+		return;
+	fData->dashed = dashed;
+	Invalidate();
+}
+
+
+bool
+BChoiceCard::DashedBorder() const
+{
+	return fData != NULL && fData->dashed;
 }
 
 
@@ -713,7 +736,10 @@ BChoiceCard::Draw(BRect updateRect)
 		StrokeRoundRect(bounds.InsetByCopy(1, 1), radius, radius);
 	} else {
 		SetHighColor(border);
-		StrokeRoundRect(bounds, radius, radius);
+		if (fData->dashed)
+			r5ui_stroke_dashed_round(this, bounds, radius);
+		else
+			StrokeRoundRect(bounds, radius, radius);
 	}
 
 	if (fData->picture != NULL) {

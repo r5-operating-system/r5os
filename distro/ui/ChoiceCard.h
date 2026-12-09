@@ -117,6 +117,13 @@ public:
 			BMessage*			CornerAction() const;
 			BRect				CornerFrame() const;
 
+			// A dashed border instead of the solid one (4 on, 3 off; the
+			// corners solid), for a card that adds something rather than
+			// being one of the choices: the Theme page's "Save as theme…".
+			// The chosen and focus rings stay solid. Added 9 Dec 2026.
+			void				SetDashedBorder(bool dashed);
+			bool				DashedBorder() const;
+
 private:
 			struct Data;
 

@@ -352,8 +352,11 @@ const BBitmap* Picture() const;</div>
 			<div class="member"><div class="sig">void SetCornerAction(BMessage* message);
 BMessage* CornerAction() const;
 BRect CornerFrame() const;</div>
-				<p>A small round delete badge in the top right corner. A click on it, or Delete on the focused card, sends this message instead of choosing the card. The card owns the message; <code class="inline">NULL</code> removes the badge. <code class="inline">CornerFrame()</code> says where the badge is.</p></div>
-			<p>The card is archived with its title, summary, tag, marker, icon, icon placement, usage bar, picture, corner action and message.</p>
+				<p>A small round delete badge in the top right corner. A click on it, or Delete on the focused card, sends this message instead of choosing the card. The card owns the message; <code class="inline">NULL</code> removes the badge. <code class="inline">CornerFrame()</code> says where the badge is. The badge has the theme's failure colour.</p></div>
+			<div class="member"><div class="sig">void SetDashedBorder(bool dashed);
+bool DashedBorder() const;</div>
+				<p>A dashed border, for a card that adds something rather than being one of the choices, such as &ldquo;Save as theme&hellip;&rdquo;. The chosen and focus rings stay solid. The card is still part of the group, so turn it off again when its message arrives.</p></div>
+			<p>The card is archived with its title, summary, tag, marker, icon, icon placement, usage bar, picture, corner action, dashed border and message.</p>
 
 <pre class="code"><span class="k">#include</span> <span class="s">&lt;ChoiceCard.h&gt;</span>
 
