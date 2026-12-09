@@ -1767,6 +1767,17 @@ WorkerThread::_CarrySettings(const BPath& targetDirectory)
 		install_log("Settings: Wi-Fi networks: %s", strerror(status));
 		if (status != B_OK)
 			return status;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The saved Wi-Fi passwords are root's alone (accounts and
+		// privilege audit P10).
+		if (chmod(targetNetworks.Path(), 0600) != 0
+			|| chown(targetNetworks.Path(), 0, 0) != 0) {
+			install_log("Settings: Wi-Fi networks: %s", strerror(errno));
+			return errno;
+		}
+		// SPDX-SnippetEnd
 	}
 	return B_OK;
 }
