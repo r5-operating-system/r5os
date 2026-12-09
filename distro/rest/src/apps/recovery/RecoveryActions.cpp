@@ -13,14 +13,20 @@
 #include <sys/stat.h>
 #include <syslog.h>
 #include <time.h>
+#include <unistd.h>
 
 #include <Catalog.h>
 #include <DateFormat.h>
 #include <Directory.h>
+#include <DiskDevice.h>
+#include <DiskDeviceRoster.h>
 #include <Entry.h>
+#include <fs_info.h>
 #include <Message.h>
+#include <Partition.h>
 #include <Path.h>
 #include <StringList.h>
+#include <Volume.h>
 
 #include <r5_os_version.h>
 
@@ -100,12 +106,17 @@ namespace {
 
 
 // Everything under a home, except special files and, for the
-// administrator's home, the other people's homes in "users".
+// administrator's home, the other people's homes in "users". On a drive
+// that cannot hold links (FAT, exFAT) the links are left out and counted,
+// instead of stopping the whole copy at the first one (audit A5). A link
+// is never followed: CopyEngine copies it as a link.
 class HomeFilter : public CopyEngine::EntryFilter {
 public:
-	HomeFilter(bool skipUsers)
+	HomeFilter(bool skipUsers, bool skipLinks, int32* skipped)
 		:
-		fSkipUsers(skipUsers)
+		fSkipUsers(skipUsers),
+		fSkipLinks(skipLinks),
+		fSkipped(skipped)
 	{
 	}
 
@@ -118,11 +129,18 @@ public:
 		}
 		if (fSkipUsers && strcmp(path, "users") == 0)
 			return false;
+		if (fSkipLinks && S_ISLNK(statInfo.st_mode)) {
+			if (fSkipped != NULL)
+				(*fSkipped)++;
+			return false;
+		}
 		return true;
 	}
 
 private:
 	bool	fSkipUsers;
+	bool	fSkipLinks;
+	int32*	fSkipped;
 };
 
 
@@ -133,9 +151,43 @@ struct CopyJob {
 };
 
 
+/*!	A folder name made from a name in the untrusted passwd file of the R5
+	volume (audit A4): no "/" or "\\", nothing FAT refuses, no control
+	characters, no leading dot, so it can never be "..", a hidden folder or
+	a path. Empty afterwards gives \a fallback, then "Home".
+*/
+BString
+safe_folder_name(const char* name, const char* fallback)
+{
+	BString safe(name != NULL ? name : "");
+	for (int32 i = 0; i < safe.Length(); i++) {
+		unsigned char c = (unsigned char)safe.ByteAt(i);
+		if (c < 0x20 || c == 0x7f || strchr("/\\:*?\"<>|", c) != NULL)
+			safe.SetByteAt(i, '_');
+	}
+	safe.Trim();
+	while (safe.ByteAt(0) == '.')
+		safe.Remove(0, 1);
+	safe.Trim();
+	if (safe.CountChars() > 64)
+		safe.TruncateChars(64);
+	if (safe.IsEmpty()) {
+		if (fallback != NULL && fallback[0] != '\0')
+			return safe_folder_name(fallback, NULL);
+		safe = "Home";
+	}
+	return safe;
+}
+
+
 status_t
 make_unique_folder(const char* parent, const char* name, BString& made)
 {
+	// Only ever one folder inside "parent" (audit A4).
+	if (name == NULL || name[0] == '\0' || strchr(name, '/') != NULL
+		|| strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
+		return B_BAD_VALUE;
+	}
 	for (int32 i = 1; i < 100; i++) {
 		made = parent;
 		made << '/' << name;
@@ -165,7 +217,24 @@ copy_thread(void* data)
 
 	BString folder;
 	status_t status = make_unique_folder(job->targetRoot.String(),
-		folderName.String(), folder);
+		safe_folder_name(folderName.String(), NULL).String(), folder);
+	bool changed = status == B_OK;
+
+	// Can the drive hold a link? FAT and exFAT cannot; then links are left
+	// out instead of failing the copy (audit A5).
+	bool skipLinks = false;
+	if (status == B_OK) {
+		BString probe(folder);
+		probe << "/.r5-link-test";
+		if (symlink("R5", probe.String()) == 0)
+			unlink(probe.String());
+		else {
+			skipLinks = true;
+			syslog(LOG_INFO, "Recovery: %s holds no links (%s), they are "
+				"left out\n", job->targetRoot.String(), strerror(errno));
+		}
+	}
+	int32 linksSkipped = 0;
 
 	ProgressReporter reporter(job->target,
 		new BMessage(kMsgRecoveryProgress));
@@ -173,12 +242,13 @@ copy_thread(void* data)
 	for (int32 i = 0; status == B_OK && i < job->homes->CountItems(); i++) {
 		HomeToCopy* home = job->homes->ItemAt(i);
 		BString destination;
-		status = make_unique_folder(folder.String(), home->name.String(),
+		status = make_unique_folder(folder.String(),
+			safe_folder_name(home->name.String(), "Home").String(),
 			destination);
 		if (status != B_OK)
 			break;
 		destinations.Add(destination);
-		HomeFilter filter(home->skipUsers);
+		HomeFilter filter(home->skipUsers, skipLinks, NULL);
 		CopyEngine engine(&reporter, &filter);
 		engine.ResetTargets(home->home.String());
 		status = engine.CollectTargets(home->home.String());
@@ -190,7 +260,7 @@ copy_thread(void* data)
 				i++) {
 			HomeToCopy* home = job->homes->ItemAt(i);
 			BString destination = destinations.StringAt(i);
-			HomeFilter filter(home->skipUsers);
+			HomeFilter filter(home->skipUsers, skipLinks, &linksSkipped);
 			CopyEngine engine(&reporter, &filter);
 			engine.ResetTargets(home->home.String());
 			status = engine.Copy(home->home.String(), destination.String());
@@ -200,9 +270,34 @@ copy_thread(void* data)
 		}
 	}
 
+	// The drive can only be taken out safely once it is unmounted: synced
+	// and unmounted here, and the window says so only when that worked
+	// (audit A14).
+	bool unmounted = false;
+	if (status == B_OK) {
+		sync();
+		BVolume volume(dev_for_path(job->targetRoot.String()));
+		BDiskDeviceRoster roster;
+		BDiskDevice device;
+		BPartition* partition = NULL;
+		status_t unmount = volume.InitCheck();
+		if (unmount == B_OK) {
+			unmount = roster.FindPartitionByVolume(volume, &device,
+				&partition);
+		}
+		if (unmount == B_OK)
+			unmount = partition->Unmount();
+		unmounted = unmount == B_OK;
+		syslog(unmounted ? LOG_INFO : LOG_WARNING, "Recovery: unmount %s: "
+			"%s\n", job->targetRoot.String(), strerror(unmount));
+	}
+
 	BMessage done(kMsgRecoveryCopyDone);
 	done.AddInt32("status", status);
 	done.AddString("folder", folder);
+	done.AddBool("unmounted", unmounted);
+	done.AddInt32("links skipped", linksSkipped);
+	done.AddBool("changed", changed);
 	job->target.SendMessage(&done);
 
 	delete job->homes;

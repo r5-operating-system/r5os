@@ -1139,9 +1139,13 @@ r5_admin_check_login_name(const char* name)
 	}
 	// The union of the lists the installer, sudo_server, Settings and Sign in
 	// had before (lead review, 7 Dec 2026): "admin" is the group of the
-	// administrators and "user" the administrator of the image.
+	// administrators and "user" the administrator of the image. Since 9 Dec
+	// 2026 also the image's other groups (installer security audit L5): an
+	// account named "wheel", "users" or "party" would share its name with a
+	// group, and "wheel" counts as an administrators' group in app_server.
 	static const char* const kReserved[] = { "root", "sshd", "ftp",
-		"nobody", "guest", "shared", "admin", "user" };
+		"nobody", "guest", "shared", "admin", "user", "users", "wheel",
+		"party" };
 	for (size_t i = 0; i < sizeof(kReserved) / sizeof(kReserved[0]); i++) {
 		if (strcmp(name, kReserved[i]) == 0)
 			return B_NAME_IN_USE;

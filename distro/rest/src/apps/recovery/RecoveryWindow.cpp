@@ -48,6 +48,7 @@
 #include <R5IconView.h>
 #include <R5Icons.h>
 #include <R5InstallerDeskbar.h>
+#include <R5Security.h>
 #include <TextField.h>
 #include <WindowEffects.h>
 
@@ -194,7 +195,27 @@ remove_children(BView* parent)
 
 namespace {
 
+// The password is wiped when the job goes, on every path: after the check,
+// and when the thread could not be started (audit A8). WipeMemory() is a
+// wipe the compiler does not leave out, unlike memset() before a delete.
 struct SignInJob {
+	~SignInJob()
+	{
+		WipePassword();
+	}
+
+	void WipePassword()
+	{
+		int32 length = password.Length();
+		if (length <= 0)
+			return;
+		char* buffer = password.LockBuffer(0);
+		if (buffer != NULL)
+			BSecurityKit::BSecureBuffer::WipeMemory(buffer, length);
+		password.UnlockBuffer(0);
+		password.Truncate(0);
+	}
+
 	BString		root;
 	BString		login;
 	BString		password;
@@ -210,10 +231,7 @@ sign_in_thread(void* data)
 		job->login.String(), job->password.String());
 
 	// The password goes as soon as it has been checked.
-	char* buffer = job->password.LockBuffer(0);
-	if (buffer != NULL)
-		memset(buffer, 0, job->password.Length());
-	job->password.UnlockBuffer(0);
+	job->WipePassword();
 
 	BMessage result(kMsgSignInResult);
 	result.AddBool("ok", ok);
@@ -582,10 +600,16 @@ RecoveryWindow::_BuildRollBack()
 	// r3: one card per earlier state of the R5 volume.
 	fStateCards = new BView("states", 0);
 	BLayoutBuilder::Group<>(fStateCards, B_VERTICAL, install_px(10));
+	// A new install has no earlier state yet (audit A15).
+	fNoStatesLabel = new InstallLabel("noStates",
+		B_TRANSLATE("There is nothing to roll back yet. R5 keeps the earlier "
+			"state each time it updates."), 12.5f, false, 219);
+	fNoStatesLabel->Hide();
 
 	BView* view = new BView("rollBackPage", 0);
 	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(14))
 		.Add(fStateCards, 0.0f)
+		.Add(fNoStatesLabel, 0.0f)
 		.AddGlue()
 		.Add(small_text("rollBackNote", B_TRANSLATE("R5 starts in the chosen "
 			"state. Your files, and the programs you installed yourself, "
@@ -738,6 +762,15 @@ RecoveryWindow::_FillAdministrators()
 		delete item;
 
 	if (fVolume.InitCheck() != B_OK) {
+		// Erase is offered only when it has R5's partition to format;
+		// otherwise the note says where R5 is installed again from
+		// (audit A10).
+		if (fVolume.EraseTarget() < 0) {
+			fVolumeNote->SetText(B_TRANSLATE("R5 Operating System was not "
+				"found on this computer's disk. To install it again, start "
+				"the computer from the R5 installation USB disk."));
+			fForgotLink->SetEnabled(false);
+		}
 		fVolumeNote->Show();
 		fAdminField->SetEnabled(false);
 		fPassword->SetEnabled(false);
@@ -789,6 +822,11 @@ RecoveryWindow::_FillStates()
 		if (i == 0)
 			card->SetValue(B_CONTROL_ON);
 	}
+	bool empty = fStates.IsEmpty();
+	if (empty && fNoStatesLabel->IsHidden(fNoStatesLabel))
+		fNoStatesLabel->Show();
+	else if (!empty && !fNoStatesLabel->IsHidden(fNoStatesLabel))
+		fNoStatesLabel->Hide();
 }
 
 
@@ -864,23 +902,21 @@ RecoveryWindow::_FillHomes()
 		fHomeList->GetLayout()->AddView(box);
 		if (job != NULL) {
 			job->homes.Add(owner->home);
-			// The administrator's home holds the other homes in "users".
-			BString users(owner->home);
-			users << "/users";
-			bool skip = false;
-			for (int32 j = 0; j < fHomes.CountItems(); j++) {
-				if (fHomes.ItemAt(j)->home.StartsWith(users))
-					skip = true;
-			}
-			job->skipUsers.AddItem(skip ? (void*)1 : NULL);
+			job->skipUsers.AddItem(_IsAdministratorHome(owner) ? (void*)1
+				: NULL);
 		}
 	}
 	if (job != NULL) {
 		job->target = BMessenger(this);
 		thread_id thread = spawn_thread(size_thread, "home sizes",
 			B_LOW_PRIORITY, job);
-		if (thread < 0 || resume_thread(thread) != B_OK)
+		if (thread < 0)
 			delete job;
+		else if (resume_thread(thread) != B_OK) {
+			// Never ran: the job is still ours (audit A16).
+			kill_thread(thread);
+			delete job;
+		}
 	}
 	_UpdateCopyButton();
 }
@@ -899,6 +935,20 @@ RecoveryWindow::_HomeSize(const BMessage* message)
 	label.SetToFormat("%s \xc2\xb7 %s", owner->realName.String(),
 		size_text(owner->size).String());
 	box->SetLabel(label.String());
+}
+
+
+/*!	The administrator's home, /boot/home, holds the other people's homes
+	in "users" (docs/MULTIUSER.md): its copy always leaves "users" out, also
+	when nobody else is in passwd any more (audit A14). Each person is
+	copied from their own home.
+*/
+bool
+RecoveryWindow::_IsAdministratorHome(const HomeOwner* owner) const
+{
+	BString adminHome(fVolume.Path());
+	adminHome << "/home";
+	return owner != NULL && owner->home == adminHome;
 }
 
 
@@ -1120,10 +1170,16 @@ RecoveryWindow::_SignIn()
 		delete job;
 		return;
 	}
+	if (resume_thread(thread) != B_OK) {
+		// The thread never ran: the job and its password are still ours,
+		// and Sign in stays usable (audit A8).
+		kill_thread(thread);
+		delete job;
+		return;
+	}
 	fBusy = true;
 	fNextButton->SetEnabled(false);
 	fSignInHint->SetText("");
-	resume_thread(thread);
 }
 
 
@@ -1270,13 +1326,7 @@ RecoveryWindow::_Copy()
 		home->name = owner->realName.IsEmpty() ? owner->login
 			: owner->realName;
 		home->home = owner->home;
-		BString users(owner->home);
-		users << "/users";
-		home->skipUsers = false;
-		for (int32 j = 0; j < fHomes.CountItems(); j++) {
-			if (fHomes.ItemAt(j)->home.StartsWith(users))
-				home->skipUsers = true;
-		}
+		home->skipUsers = _IsAdministratorHome(owner);
 		homes->AddItem(home);
 	}
 
@@ -1310,12 +1360,15 @@ RecoveryWindow::_Erase()
 	}
 	fWorker = new(std::nothrow) WorkerThread(BMessenger(this));
 	if (fWorker == NULL) {
+		// The semaphore goes too, so a next try starts clean (audit A16).
+		delete_sem(fCancelSemaphore);
+		fCancelSemaphore = -1;
 		_Failed(B_NO_MEMORY);
 		return;
 	}
 	fWorker->SetLock(fCancelSemaphore);
 	fAction = kActionErase;
-	fWorker->StartR5Erase(fVolume.PartitionID());
+	fWorker->StartR5Erase(fVolume.EraseTarget());
 
 	fHeader->SetTitle(B_TRANSLATE("Erase everything and install R5 again"));
 	if (fProgress->IsHidden(fProgress))
@@ -1377,10 +1430,32 @@ RecoveryWindow::_Finished(const char* title, const char* cardTitle,
 }
 
 
+/*!	True when _Failed() says "Nothing has been changed." for \a status:
+	any error without a text of its own.
+*/
+bool
+RecoveryWindow::_FailureChangedNothing(status_t status) const
+{
+	switch (status) {
+		case B_DEVICE_FULL:
+		case B_READ_ONLY_DEVICE:
+		case B_DEV_NO_MEDIA:
+		case B_DEV_NOT_READY:
+			return false;
+		default:
+			return true;
+	}
+}
+
+
 void
 RecoveryWindow::_Failed(status_t status)
 {
-	if (status == B_NOT_SUPPORTED) {
+	// "Cannot do this yet" only for the actions that wait for the R5
+	// updater (RecoveryActions.h); a copy that a drive does not support is
+	// an ordinary failure.
+	if (status == B_NOT_SUPPORTED && (fAction == kActionRollBack
+			|| fAction == kActionRestore)) {
 		_Finished(B_TRANSLATE("That did not work"),
 			B_TRANSLATE("This version of recovery cannot do this yet"),
 			B_TRANSLATE("Nothing has been changed."), false, true);
@@ -1449,7 +1524,8 @@ RecoveryWindow::MessageReceived(BMessage* message)
 				_Restart(message->GetBool("reboot", true));
 			break;
 		case kMsgForgot:
-			_AskToErase();
+			if (fVolume.EraseTarget() >= 0)
+				_AskToErase();
 			break;
 		case kMsgEraseConfirmed:
 			_Erase();
@@ -1520,18 +1596,35 @@ RecoveryWindow::MessageReceived(BMessage* message)
 		case kMsgRecoveryCopyDone:
 		{
 			status_t status = message->GetInt32("status", B_ERROR);
+			const char* folder = BPath(message->GetString("folder", ""))
+				.Leaf();
 			if (status != B_OK) {
 				_Failed(status);
+				if (message->GetBool("changed", false)
+					&& _FailureChangedNothing(status)) {
+					// Folders and part of the files are on the drive
+					// already: never "Nothing has been changed" (audit A5).
+					BString text;
+					text.SetToFormat(B_TRANSLATE("Part of the files may "
+						"already be in the folder \"%s\" on the USB disk."),
+						folder != NULL ? folder : "");
+					fDoneText->SetText(text.String());
+				}
 				break;
 			}
 			BString text;
 			text.SetToFormat(B_TRANSLATE("The files are in the folder "
-				"\"%s\"."),
-				BPath(message->GetString("folder", "")).Leaf());
-			sync();
+				"\"%s\"."), folder != NULL ? folder : "");
+			if (message->GetInt32("links skipped", 0) > 0) {
+				text << ' ' << B_TRANSLATE("Links to other files were left "
+					"out, because this USB disk cannot hold them.");
+			}
+			// Only an unmounted drive can be taken out (audit A14).
+			bool unmounted = message->GetBool("unmounted", false);
 			_Finished(B_TRANSLATE("Your files are copied"),
-				B_TRANSLATE("You can take out the USB disk"), text.String(),
-				false);
+				unmounted ? B_TRANSLATE("You can take out the USB disk")
+					: B_TRANSLATE("Restart before you take out the USB "
+						"disk"), text.String(), false);
 			break;
 		}
 
