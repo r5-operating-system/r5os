@@ -98,6 +98,8 @@ public:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 			const entry_ref&	Ref() const { return fRef; }
+			// The file or folder belongs to the person mail_daemon runs as.
+	static	bool				IsOwn(const entry_ref& ref);
 
 			// A message file left this folder: the folder stops acting on
 			// its UID (see IMAPProtocol::_HandleNodeMonitor()).

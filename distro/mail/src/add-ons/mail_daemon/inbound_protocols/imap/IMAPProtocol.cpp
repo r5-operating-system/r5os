@@ -359,10 +359,18 @@ IMAPProtocol::_CreateFolder(const BString& mailbox, const BString& separator)
 // SPDX-License-Identifier: MIT
 	// A message moved to another folder of the account, or to the Trash,
 	// is moved on the server too (owner, 9 Dec 2026).
+	// Only the account's own folders, owned by the person this
+	// mail_daemon runs as.
 	node_ref nodeRef;
 	nodeRef.device = ref.device;
 	nodeRef.node = folder->NodeID();
-	status = watch_node(&nodeRef, B_WATCH_DIRECTORY, this);
+	if (!IMAPFolder::IsOwn(ref)) {
+		fprintf(stderr, "IMAP: %s is not this person's, not watched
+",
+			path.Path());
+		status = B_NOT_ALLOWED;
+	} else
+		status = watch_node(&nodeRef, B_WATCH_DIRECTORY, this);
 	if (status != B_OK) {
 		fprintf(stderr, "IMAP: cannot watch %s: %s\n", path.Path(),
 			strerror(status));
@@ -449,6 +457,10 @@ IMAPProtocol::_HandleNodeMonitor(BMessage* message)
 		source->MessageRenamed(oldRef, entry_ref(device, to, name));
 		return;
 	}
+
+	// Never act on a file of another person, wherever it went.
+	if (!IMAPFolder::IsOwn(entry_ref(device, to, name)))
+		return;
 
 	uint32 uid;
 	IMAPFolder* target = _FolderFor(to);
