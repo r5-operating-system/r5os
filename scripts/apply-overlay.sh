@@ -146,6 +146,9 @@ python3 "$ROOT/scripts/apply-archive.py" "$ROOT/haiku"
 # libr5storage.so, the Documents folder (docs/LIBR5.md, "Storage calls");
 # after apply-archive.py, whose lines it follows.
 python3 "$ROOT/scripts/apply-storage.py" "$ROOT/haiku"
+# libr5online.so, the Online Accounts Kit (docs/LIBR5.md, "Online accounts");
+# after apply-storage.py, whose lines it follows.
+python3 "$ROOT/scripts/apply-online.py" "$ROOT/haiku"
 # The R5 update service and libr5update.so (docs/design/X1-TEST-UPDATER.md);
 # after apply-sudo.py and apply-storage.py, whose lines it follows.
 python3 "$ROOT/scripts/apply-update.py" "$ROOT/haiku"
