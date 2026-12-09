@@ -598,8 +598,14 @@ NetworkShares::_SetShare(const BMessage& message, int32& _id, uid_t sender,
 	locker.Unlock();
 
 	// how that goes is for the share to tell, it was set at any rate
-	if (error == B_OK && mount)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Only the owner's request mounts it with the owner's password (root
+	// services audit R11).
+	if (error == B_OK && mount && changed.owner == sender)
 		_Mount(_id, true);
+	// SPDX-SnippetEnd
 
 	return error;
 }
@@ -899,6 +905,11 @@ NetworkShares::_Worker()
 				if (share == NULL
 					|| !_MayUse(*share, job->sender, job->elevated)) {
 					error = B_ENTRY_NOT_FOUND;
+				} else if (job->what == kMountNetworkShare
+					&& share->owner != job->sender) {
+					// The password stored for it is the owner's: only the
+					// owner mounts it, not even uid 0 for them.
+					error = B_NOT_ALLOWED;
 				}
 				locker.Unlock();
 			}
