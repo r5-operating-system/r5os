@@ -13,8 +13,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 ## 2026-12-09 - Project: a code of conduct
 
 - **Problem:** neither this repository nor the website repository had a code of conduct, so GitHub's community profile listed none. Found on 9 Dec 2026 while looking at Netlify's open-source plan (R5 stays on GitHub Pages and GitHub Releases).
-- **What changed:** `CODE_OF_CONDUCT.md` is the Contributor Covenant 2.1, unmodified apart from the contact for reports, with an SPDX `CC-BY-4.0` line at the end. `LICENSES/CC-BY-4.0.txt` is the unmodified license text (SPDX license-list-data). `README.md` and `CONTRIBUTING.md` link to it; `docs/LICENSING.md` and `THIRD_PARTY_NOTICES.md` name the CC-BY-4.0 text. The website repository gets the same file in its own pull request.
-- **Limits:** the contact for reports is still the template's `[INSERT CONTACT METHOD]` until the owner has made a project address; the pull request stays a draft until then. This repository still has no root `LICENSE`, on purpose: R5 is multi-license, and a single MIT file would make GitHub label the whole tree MIT.
+- **What changed:** `CODE_OF_CONDUCT.md` is the Contributor Covenant 2.1, unmodified apart from the contact for reports (the project address r5operatingsystem@protonmail.com), with an SPDX `CC-BY-4.0` line at the end. `LICENSES/CC-BY-4.0.txt` is the unmodified license text (SPDX license-list-data). `README.md` and `CONTRIBUTING.md` link to it; `docs/LICENSING.md` and `THIRD_PARTY_NOTICES.md` name the CC-BY-4.0 text. The website repository gets the same file in its own pull request.
+- **Limits:** This repository still has no root `LICENSE`, on purpose: R5 is multi-license, and a single MIT file would make GitHub label the whole tree MIT.
 - **Tested:** docs only, no build. GitHub's community profile is checked after the merge.
 
 ## 2026-12-09 - Kernel: NVMe, USB, sound and card reader behind the IOMMU (round 3)
