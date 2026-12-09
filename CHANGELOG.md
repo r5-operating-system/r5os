@@ -11,6 +11,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 <!-- changelog-archive: end -->
 ## 2026-12-09 - R5Book: after #5096, #5109 and #5110 (keep only once they are merged)
 
+## 2026-12-09 - GPU: the GPU settings are read by the system's own reader
+
+- **Problem:** the reuse audit of `distro/` (`docs/reviews/REUSE-AUDIT-DISTRO-2026-12.md`, C1-C5) found the radeon_hd settings file read by hand in several places, each with its own rules (`strncmp(line, "gpu_selftest true", 17)`, a prefix match, `sscanf` of two words), while Haiku's `load_driver_settings()` already reads it. #5159 (home layout) fixed which file is read and moved GPUCopy, the Compositor and SkiaOffscreen to `load_driver_settings("radeon_hd")`, which since then reads `/boot/system/settings/kernel/drivers/radeon_hd` and the old file in `/boot/home` only while the system file is missing, until R5 2027.1. Three hand readers were left.
+- **What changed:** `R5OutputHWInterface` (`multi_screen`, `multi_screen_place`, `multi_screen_main`, `multi_screen_test_output`), Login's `gpu_selftest` and `r5-gpu-selftest`'s `gpu_isolation_test` use `load_driver_settings("radeon_hd")` with `get_driver_boolean_parameter()` or the parsed parameters. The file time for multi-screen still comes from #5159's `r5_settings_path()`, which picks the same file. The first version of this change had its own header (`r5_gpu_settings.h`); after #5159 it was not needed and was dropped.
+- **Behaviour:** the same file, keys and defaults. A boolean now also accepts what the kernel accepts (`on`, `yes`, `1`, `enable`, `enabled`), and a value is a whole word. A key without a value stays off for `gpu_selftest` and `gpu_isolation_test`, as before.
+- **Also:** `distro/mesa/haiku-extra/sys/sysmacros.h` is deleted (audit C5). Only an old `build-radv.sh` used it; the Mesa build takes `distro/mesa/compat/include/sys/sysmacros.h`.
+- **Not in this change:** the libdrm and Mesa WSI readers (`r5_translate.c`, `wsi_common_haiku.cpp`) ship as prebuilt packages and wait for the package rebuild (#5134).
+- **Tested:** not built and not run (no build in this session). To check in the lead's build: QEMU boots to the desktop with the compositor on; with `multi_screen false` in `/boot/system/settings/kernel/drivers/radeon_hd` the syslog shows one screen; Settings › Display places a second screen as before.
+## 2026-12-09 - Packages: one copy of the package daemon's commit code
+
+- **Problem:** the reuse audit of `distro/` (`docs/reviews/REUSE-AUDIT-DISTRO-2026-12.md`, finding #2) found two copies of Haiku's `CommitTransactionHandler.cpp`: `distro/package/...` and `distro/rest/...`. `apply-high-bugs.py` ran after `apply-rest-native.py` and copied the first over the second, so the second was dead, and a fix made there would have been lost without a word. They differed in one place: the copy that won removes the empty transaction directory as uid 0 after every commit, the other only during first-boot processing. Also, `patch_packages_first_boot()` in `apply-high-bugs.py` string-patched `Volume.cpp`, but `distro/rest`'s `Volume.cpp` already carries Haiku #16573, so that patch always printed "already" and did nothing.
+- **What changed:** `distro/rest/src/servers/package/CommitTransactionHandler.cpp` is now the copy that ran (always remove the empty transaction directory). `distro/package/` is deleted, and `copy_package_scripts()` and `patch_packages_first_boot()` are removed from `apply-high-bugs.py`. `docs/LICENSING.md` names the new path. The image gets the same file as before: no functional change.
+- **Merged with main (9 Dec, after W41):** #5138 (root services audit R6) changed both copies the same way. The kept `distro/rest` copy now has all of #5138 (`run_program()` and the rest) plus the transaction-directory cleanup above. It matches main's `distro/package` copy byte for byte.
+- **Whole-stack search:** no other file under `distro/` is copied to the same Haiku path by two apply scripts.
+- **Tested:** not built and not run (no build in this session). To check in the lead's build: the overlay applies without "pattern not found", and installing a package in HaikuDepot as the administrator leaves no empty `transaction-N` folder in `/boot/system/packages/administrative`.
+
 ## 2026-12-09 - Mail: Sendan round 2, writing, replying and forwarding
 
 - **Problem:** Sendan round 1 could only read mail; New, Reply and Forward were gray (`docs/design/MAIL.md`).
