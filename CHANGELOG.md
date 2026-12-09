@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-09 - Online accounts: the Online Accounts Kit (libr5online.so, Sendan round 4, part 1)
+
+- **Why:** Microsoft and Google mail need a sign-in in the browser and a token instead of a password (`docs/design/MAIL.md`, "Online Accounts Kit"). Settings, `mail_daemon` and later the Cloud Kit share it, so it is a library. The owner approved the API on 9 Dec 2026.
+- **What changed:** new `libr5online.so` (`distro/online`, MIT, both images; `scripts/apply-online.py`, hooked into `apply-overlay.sh` after `apply-storage.py`) with `BOnlineKit::BOnlineAccount`, `BOnlineAccountRoster`, `BSignInRequest` and `r5_online_get_access_token()`. The sign-in is OAuth 2.0 with PKCE `S256` and an answer on `127.0.0.1` (RFC 6749, 7636, 8252), opened in the person's browser; the address comes from the OpenID Connect ID token. The account list is `~/config/settings/r5-online/accounts` (0700/0600, no secrets); tokens and passwords are in the key store, keyring `Online accounts`, and are wiped from memory after use. HTTPS through netservices (`BHttpRequest`, as HaikuDepot), JSON through `BJson`, SHA-256 from OpenSSL. `docs/LIBR5.md` has the section "Online accounts"; `MAIL.md` records the approval and the HTTP choice.
+- **Limits:** the client ids are empty until R5's app is registered with Microsoft and Google (the owner's step), so `BSignInRequest::InitCheck()` is `B_NOT_SUPPORTED` and only password accounts can be added. Nothing uses the library yet: the Settings page `settings_online` and XOAUTH2/OAUTHBEARER in the add-ons come next. `StartWatching()` sends `B_NODE_MONITOR` of the list file, not a message of its own.
+- **Tested:** not built, not run. Desk-checked against the RFCs and the Haiku headers (KeyStore.h, HttpRequest.h, Url.h, Json.h). The build is with the lead; a real sign-in needs the registration first.
+
 ## 2026-12-09 - R5Book: after #5096, #5109 and #5110 (keep only once they are merged)
 
 ## 2026-12-09 - Mail: Sendan round 2, writing, replying and forwarding
