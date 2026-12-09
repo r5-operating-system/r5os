@@ -21,12 +21,15 @@
 #include <unistd.h>
 
 
-// load_driver_settings() in the kernel reads virtual_memory from
-// /boot/system/settings/kernel/drivers/virtual_memory first
-// (driver_settings.cpp), and other driver settings from
-// kUserSettingsDirectory ("/boot/home/config/settings") plus "kernel/drivers".
-static const char* kSystemSettingsDirectory = "/boot/system/settings";
-static const char* kKernelSettingsDirectory = "/boot/home/config/settings";
+// Driver settings belong to the computer (home layout, owner, 9 Dec 2026):
+// load_driver_settings() in the kernel and the boot loader reads
+// /boot/system/settings/kernel/drivers (driver_settings.cpp). Only root
+// writes there, so a person changes them through the lock and Login
+// (r5_admin_set_driver_setting()). Until R5 2027.1 a file that is only in
+// the old place, /boot/home/config/settings/kernel/drivers, is still read,
+// and a write starts from it.
+static const char* kKernelSettingsDirectory = "/boot/system/settings";
+static const char* kLegacySettingsDirectory = "/boot/home/config/settings";
 static const char* kDriverSettingsSubdirectory = "kernel/drivers";
 
 // Larger than any of these files. A bigger file is left alone instead of
@@ -34,25 +37,41 @@ static const char* kDriverSettingsSubdirectory = "kernel/drivers";
 static const off_t kMaxDriverSettingsSize = 1024 * 1024;
 
 
-static const char*
-settings_base_directory(const char* fileName)
-{
-	if (fileName != NULL && strcmp(fileName, "virtual_memory") == 0)
-		return kSystemSettingsDirectory;
-	return kKernelSettingsDirectory;
-}
+static status_t read_whole_file(const char* path, BString& text);
 
 
 static status_t
-driver_settings_path(const char* fileName, char* path, size_t pathSize)
+driver_settings_path(const char* baseDirectory, const char* fileName,
+	char* path, size_t pathSize)
 {
 	if (fileName == NULL || fileName[0] == '\0' || strchr(fileName, '/') != NULL
 		|| strcmp(fileName, ".") == 0 || strcmp(fileName, "..") == 0)
 		return B_BAD_VALUE;
-	if (snprintf(path, pathSize, "%s/%s/%s", settings_base_directory(fileName),
+	if (snprintf(path, pathSize, "%s/%s/%s", baseDirectory,
 			kDriverSettingsSubdirectory, fileName) >= (int)pathSize)
 		return B_NAME_TOO_LONG;
 	return B_OK;
+}
+
+
+/*!	Reads the file from the system folder or, while it is not there yet,
+	from the old place in /boot/home (until R5 2027.1).
+*/
+static status_t
+read_settings_file(const char* fileName, BString& text)
+{
+	char path[B_PATH_NAME_LENGTH];
+	status_t status = driver_settings_path(kKernelSettingsDirectory, fileName,
+		path, sizeof(path));
+	if (status != B_OK)
+		return status;
+	status = read_whole_file(path, text);
+	if (status != B_ENTRY_NOT_FOUND)
+		return status;
+	if (driver_settings_path(kLegacySettingsDirectory, fileName, path,
+			sizeof(path)) != B_OK)
+		return status;
+	return read_whole_file(path, text);
 }
 
 
@@ -154,13 +173,8 @@ r5_driver_settings_read(const char* fileName, const char* key, BString& value)
 	if (key == NULL || key[0] == '\0')
 		return B_BAD_VALUE;
 
-	char path[B_PATH_NAME_LENGTH];
-	status_t status = driver_settings_path(fileName, path, sizeof(path));
-	if (status != B_OK)
-		return status;
-
 	BString text;
-	status = read_whole_file(path, text);
+	status_t status = read_settings_file(fileName, text);
 	if (status != B_OK)
 		return status;
 
@@ -188,19 +202,20 @@ r5_driver_settings_write(const char* fileName, const char* const* keys,
 	int32 keyCount, const char* lines, bool replaceFile)
 {
 	char path[B_PATH_NAME_LENGTH];
-	status_t status = driver_settings_path(fileName, path, sizeof(path));
+	status_t status = driver_settings_path(kKernelSettingsDirectory, fileName,
+		path, sizeof(path));
 	if (status != B_OK)
 		return status;
 	if (keyCount < 0 || (keyCount > 0 && keys == NULL))
 		return B_BAD_VALUE;
-	status = make_driver_settings_directory(settings_base_directory(fileName));
+	status = make_driver_settings_directory(kKernelSettingsDirectory);
 	if (status != B_OK)
 		return status;
 
 	BString kept;
 	if (!replaceFile) {
 		BString text;
-		status = read_whole_file(path, text);
+		status = read_settings_file(fileName, text);
 		if (status != B_OK && status != B_ENTRY_NOT_FOUND)
 			return status;
 

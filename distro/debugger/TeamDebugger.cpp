@@ -530,10 +530,14 @@ TeamDebugger::Init(DebuggerInterface* interface, thread_id threadID, int argc,
 		return error;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// Activate() runs from MSG_LOAD_SETTINGS. Posting that before Init()
 	// calls Show() on a null window and leaves no BWindow at all.
 	fUserInterface->Show();
 	PostMessage(MSG_LOAD_SETTINGS);
+	// SPDX-SnippetEnd
 
 	// if requested, stop the given thread
 	if (threadID >= 0 && !fDebuggerInterface->IsPostMortem()) {

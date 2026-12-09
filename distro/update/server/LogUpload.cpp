@@ -186,7 +186,7 @@ collect_logs(BMallocIO& archive, const BString& info)
 
 
 status_t
-upload_logs(PinnedClient& client, const LogKey& key, const BString& info,
+upload_logs(ChannelClient& client, const LogKey& key, const BString& info,
 	BString& error)
 {
 	BMallocIO archive;

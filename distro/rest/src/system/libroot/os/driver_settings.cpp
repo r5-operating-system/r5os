@@ -788,34 +788,25 @@ load_driver_settings(const char *driverName)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+		// Home layout (9 Dec 2026): driver settings belong to the computer,
+		// in /boot/system/settings/kernel/drivers, which only root writes.
+		// They were in the first administrator's home before; that path is
+		// read when the system file is missing, until the first start of
+		// the new layout has copied it (Login, docs/MULTIUSER.md). It is a
+		// fixed path, never the home of the program's own user. To be
+		// removed in R5 2027.1.
 		file = -1;
-		if (strcmp(driverName, "virtual_memory") == 0) {
-			file = open(
-				"/boot/system/settings/kernel/drivers/virtual_memory",
-				O_RDONLY);
-		}
-		if (file < 0) {
-// SPDX-SnippetEnd
-#ifdef _BOOT_MODE
-		strcpy(path, kUserSettingsDirectory);
-#else
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-		// Other driver settings still follow the user directory.
-// SPDX-SnippetEnd
-		if (__find_directory(B_USER_SETTINGS_DIRECTORY, -1, false, path,
-				sizeof(path)) == B_OK)
-#endif
-		{
+		if (strlen(driverName) < B_FILE_NAME_LENGTH) {
+			strlcpy(path, kSystemSettingsDirectory, sizeof(path));
 			strlcat(path, SETTINGS_DIRECTORY, sizeof(path));
 			strlcat(path, driverName, sizeof(path));
-		}
-
-		file = open(path, O_RDONLY);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+			file = open(path, O_RDONLY);
+			if (file < 0) {
+				strlcpy(path, kUserSettingsDirectory, sizeof(path));
+				strlcat(path, SETTINGS_DIRECTORY, sizeof(path));
+				strlcat(path, driverName, sizeof(path));
+				file = open(path, O_RDONLY);
+			}
 		}
 // SPDX-SnippetEnd
 	} else

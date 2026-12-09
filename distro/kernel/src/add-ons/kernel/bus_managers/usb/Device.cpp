@@ -384,14 +384,26 @@ Device::~Device()
 		fNode = NULL;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	// A driver may be waiting for a control request to a device that is
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// gone, holding a reference to an endpoint meanwhile. Fail those
 	// requests now: the control timeout is far longer than the endpoints
 	// below wait to become idle.
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	if (fDefaultPipe != NULL) {
 		fDefaultPipe->PutUSBID(false);
 		fDefaultPipe->CancelQueuedTransfers(true);
 	}
+	// SPDX-SnippetEnd
 
 	// Destroy open endpoints. Do not send a device request to unconfigure
 	// though, since we may be deleted because the device was unplugged already.
@@ -720,6 +732,9 @@ Device::ClearEndpoints(int32 interfaceIndex)
 status_t
 Device::SetAltInterface(const usb_interface_info* interface)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// bInterfaceNumber and bAlternateSetting are not array indexes.
 	// A webcam audio interface uses them that way and walks off alt[]
 	// (Haiku #20323). The caller already holds the parsed alternate.
@@ -744,6 +759,7 @@ Device::SetAltInterface(const usb_interface_info* interface)
 	}
 	if (interfaceIndex < 0)
 		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 
 	uint8 interfaceNumber = interface->descr->interface_number;
 	// Tell the device to set the alternate settings
@@ -755,13 +771,21 @@ Device::SetAltInterface(const usb_interface_info* interface)
 		return result;
 
 	// Clear the no longer active endpoints
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	ClearEndpoints(interfaceIndex);
 
 	fCurrentConfiguration->interface[interfaceIndex].active
 		= const_cast<usb_interface_info*>(interface);
+	// SPDX-SnippetEnd
 
 	// Initialize the new endpoints
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	InitEndpoints(interfaceIndex);
+	// SPDX-SnippetEnd
 	return result;
 }
 

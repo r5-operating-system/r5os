@@ -319,9 +319,9 @@ def main():
         handle.write((str(small_mb) if smalls else "") + "\n")
     with open(os.path.join(stage, "UserBootscript"), "w",
               newline="\n") as handle:
-        handle.write("#!/bin/sh\n/bin/sh /boot/home/oom/guest.sh"
-                     " > /boot/home/oom/run.txt 2>&1 &\n")
-    boot = "myfs/home/config/settings/boot"
+        handle.write("#!/bin/sh\n/bin/sh /boot/home/users/user/oom/guest.sh"
+                     " > /boot/home/users/user/oom/run.txt 2>&1 &\n")
+    boot = "myfs/home/users/user/config/settings/boot"
     catalog_commands = []
     if smalls:
         # The user kernel settings file replaces the system one, so
@@ -329,11 +329,11 @@ def main():
         with open(os.path.join(stage, "kernel"), "w", newline="\n") as handle:
             handle.write("load_symbols true\n"
                          "r5_oom_test_protect oom_hog\n")
-        drivers = "myfs/home/config/settings/kernel/drivers"
+        drivers = "myfs/system/settings/kernel/drivers"
         catalog_commands += [
-            "mkdir myfs/home/config",
-            "mkdir myfs/home/config/settings",
-            "mkdir myfs/home/config/settings/kernel",
+            "mkdir myfs/home/users/user/config",
+            "mkdir myfs/home/users/user/config/settings",
+            "mkdir myfs/system/settings/kernel",
             "mkdir " + drivers,
             "rm %s/kernel" % drivers,
             "cp :%s/kernel %s/kernel" % (stage, drivers),
@@ -354,33 +354,33 @@ def main():
     # Try R5, as the test signs in (installer audit H1).
     r5_try_image.plant(bfs, image, stage)
     text = bfs(image, [
-        "mkdir myfs/home/oom",
-        "mkdir myfs/home/config",
-        "mkdir myfs/home/config/settings",
+        "mkdir myfs/home/users/user/oom",
+        "mkdir myfs/home/users/user/config",
+        "mkdir myfs/home/users/user/config/settings",
         "mkdir " + boot,
         # cp does not replace a file; the image has a UserBootscript
-        "rm myfs/home/oom/oom_hog",
-        "rm myfs/home/oom/guest.sh",
-        "rm myfs/home/oom/hogs",
-        "rm myfs/home/oom/language",
-        "rm myfs/home/oom/huge",
-        "cp :%s/huge myfs/home/oom/huge" % stage,
-        "rm myfs/home/oom/smalls",
-        "rm myfs/home/oom/small_mb",
-        "cp :%s/smalls myfs/home/oom/smalls" % stage,
-        "cp :%s/small_mb myfs/home/oom/small_mb" % stage,
-        "rm myfs/home/oom/oom_locale",
-        "cp :%s/language myfs/home/oom/language" % stage,
+        "rm myfs/home/users/user/oom/oom_hog",
+        "rm myfs/home/users/user/oom/guest.sh",
+        "rm myfs/home/users/user/oom/hogs",
+        "rm myfs/home/users/user/oom/language",
+        "rm myfs/home/users/user/oom/huge",
+        "cp :%s/huge myfs/home/users/user/oom/huge" % stage,
+        "rm myfs/home/users/user/oom/smalls",
+        "rm myfs/home/users/user/oom/small_mb",
+        "cp :%s/smalls myfs/home/users/user/oom/smalls" % stage,
+        "cp :%s/small_mb myfs/home/users/user/oom/small_mb" % stage,
+        "rm myfs/home/users/user/oom/oom_locale",
+        "cp :%s/language myfs/home/users/user/oom/language" % stage,
     ] + catalog_commands + [
-        "cp :%s/oom_locale myfs/home/oom/oom_locale" % stage,
-        "chmod 755 myfs/home/oom/oom_locale",
-        "cp :%s/hogs myfs/home/oom/hogs" % stage,
+        "cp :%s/oom_locale myfs/home/users/user/oom/oom_locale" % stage,
+        "chmod 755 myfs/home/users/user/oom/oom_locale",
+        "cp :%s/hogs myfs/home/users/user/oom/hogs" % stage,
         "rm %s/UserBootscript" % boot,
-        "cp :%s/oom_hog myfs/home/oom/oom_hog" % stage,
-        "cp :%s/guest.sh myfs/home/oom/guest.sh" % stage,
+        "cp :%s/oom_hog myfs/home/users/user/oom/oom_hog" % stage,
+        "cp :%s/guest.sh myfs/home/users/user/oom/guest.sh" % stage,
         "cp :%s/UserBootscript %s/UserBootscript" % (stage, boot),
-        "chmod 755 myfs/home/oom/oom_hog",
-        "chmod 755 myfs/home/oom/guest.sh",
+        "chmod 755 myfs/home/users/user/oom/oom_hog",
+        "chmod 755 myfs/home/users/user/oom/guest.sh",
         "chmod 755 %s/UserBootscript" % boot,
     ])
     if "Unmounting FS failed" in text:

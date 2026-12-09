@@ -551,15 +551,19 @@ omalloc_init(void)
 	/*
 	 * Default options
 	 */
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 #ifdef __HAIKU__
 	mopts.malloc_mutexes = r5_heap_pool_count();
 #else
+// SPDX-SnippetEnd
 	mopts.malloc_mutexes = 8;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 #endif
-	// SPDX-SnippetEnd
+// SPDX-SnippetEnd
 #ifndef __HAIKU__
 	mopts.def_malloc_junk = 1;
 #endif

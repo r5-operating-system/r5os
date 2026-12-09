@@ -301,7 +301,13 @@ PrintServerApp::SetupPrinterList()
 		return status;
 
 	// Directory has to exist in order to watch it
-	mode_t mode = 0777;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Only print_server writes here; every account may read the printers
+	// (root services audit R17: was 0777).
+	mode_t mode = 0755;
+// SPDX-SnippetEnd
 	create_directory(path.Path(), mode);
 
 	BDirectory dir(path.Path());
