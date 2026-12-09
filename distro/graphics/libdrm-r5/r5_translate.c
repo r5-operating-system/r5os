@@ -32,6 +32,7 @@
 
 #if defined(__HAIKU__)
 #include <OS.h>
+#include <driver_settings.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
 #endif
@@ -74,28 +75,20 @@ static int sR5Trace = -1;
 static void
 r5_read_log_keys(void)
 {
-	FILE *file;
-	char line[128];
+	void *settings;
 	if (sR5Debug >= 0)
 		return;
 	sR5Debug = 0;
 	sR5Trace = 0;
-	/* The computer's driver settings first (home layout, 9 Dec 2026); the
-	   old place in /boot/home until R5 2027.1. */
-	file = fopen("/boot/system/settings/kernel/drivers/radeon_hd", "r");
-	if (file == NULL)
-		file = fopen("/boot/home/config/settings/kernel/drivers/radeon_hd", "r");
-	if (file == NULL)
+	/* The computer's driver settings (home layout, 9 Dec 2026): Haiku's
+	   parser reads the system file, else the old place in /boot/home until
+	   R5 2027.1 (reuse audit C2). */
+	settings = load_driver_settings("radeon_hd");
+	if (settings == NULL)
 		return;
-	while (fgets(line, (int)sizeof(line), file) != NULL) {
-		if (strncmp(line, "gpu_debug", 9) == 0
-			&& strstr(line, "true") != NULL)
-			sR5Debug = 1;
-		if (strncmp(line, "gpu_trace", 9) == 0
-			&& strstr(line, "true") != NULL)
-			sR5Trace = 1;
-	}
-	fclose(file);
+	sR5Debug = get_driver_boolean_parameter(settings, "gpu_debug", 0, 0);
+	sR5Trace = get_driver_boolean_parameter(settings, "gpu_trace", 0, 0);
+	unload_driver_settings(settings);
 }
 static int
 r5_debug_on(void)

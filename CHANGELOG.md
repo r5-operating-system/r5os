@@ -11,6 +11,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 <!-- changelog-archive: end -->
 ## 2026-12-09 - R5Book: after #5096, #5109 and #5110 (keep only once they are merged)
 
+## 2026-12-09 - GPU: libdrm and Vulkan read the GPU settings with the system's own reader
+
+- **Problem:** the reuse audit of `distro/` (`docs/reviews/REUSE-AUDIT-DISTRO-2026-12.md`, C2, C3) found the radeon_hd settings file read by hand in libdrm (`r5_translate.c`, `gpu_debug` and `gpu_trace` matched with `strstr(line, "true")`) and in the Mesa WSI (`wsi_common_haiku.cpp`, `sscanf` of two words). #5159 (home layout) already made both read `/boot/system/settings/kernel/drivers/radeon_hd` first; the hand parsers stayed.
+- **What changed:** both use `load_driver_settings("radeon_hd")`, which since #5159 reads the system file and the old one in `/boot/home` only while the system file is missing, until R5 2027.1. libdrm reads `gpu_debug` and `gpu_trace` with `get_driver_boolean_parameter()`; the WSI reads `gpu_present`, `gpu` and `gpu_present_fail` the same way, a key without a value still meaning true. The first version of this change had its own header (`r5_gpu_settings.h`); after #5159 it was not needed and was dropped, with its copies in `haiku.py` and `build-radv.sh`. These readers load no code, so #5137's `r5_add_on_path_is_trusted()` does not apply.
+- **Behaviour:** the same file, keys and defaults. A boolean now accepts what the kernel accepts (`on`, `yes`, `1`, `enable`, `enabled`); `gpu_debug something-true` no longer counts as on.
+- **Needs:** a rebuild of the libdrm and Mesa packages; until then the image keeps the prebuilt ones.
+- **Tested:** not built and not run (no build in this session). To check after the package rebuild: VulkanTeapot runs on the GPU; with `gpu_present false` in the system file it presents through the CPU path; `gpu_debug true` prints the libdrm debug lines.
+
 ## 2026-12-09 - Mail: Sendan round 2, writing, replying and forwarding
 
 - **Problem:** Sendan round 1 could only read mail; New, Reply and Forward were gray (`docs/design/MAIL.md`).
