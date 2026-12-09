@@ -5,7 +5,7 @@
  * Discovery, under Network: this computer's name and its .local name,
  * whether other devices may find it, what it shares, and the devices
  * r5-mdns can find. Like Display, a change is applied at once after
- * AdminChangeAllowed(). Rename… is the same sethostname() as on
+ * AdminChangeAllowed(). Rename… is the same settings_set_host_name() as on
  * Information. The services are the Network program's own service add-ons
  * (Network Settings), with their list items and views, so every service
  * add-on shows up here.
@@ -14,6 +14,7 @@
 
 
 #include "AccountAdmin.h"
+#include "HostName.h"
 #include "NetworkPage.h"
 #include "RenameWindow.h"
 #include "SettingsFont.h"
@@ -892,7 +893,7 @@ DiscoveryModule::_Apply(const DiscoverySetup& to)
 {
 	status_t result = B_OK;
 	if (to.name != fCurrent.name) {
-		if (sethostname(to.name, to.name.Length()) == 0)
+		if (settings_set_host_name(to.name) == B_OK)
 			fCurrent.name = to.name;
 		else {
 			result = B_ERROR;
