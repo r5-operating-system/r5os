@@ -60,7 +60,6 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-#include "WiFiWindow.h"
 #include <new>
 #include <OS.h>
 #include <R5WiFi.h>

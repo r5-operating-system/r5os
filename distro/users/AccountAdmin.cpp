@@ -70,11 +70,35 @@ static const char* kGuestUidPath = "/boot/system/settings/r5-guest-uid";
 static const char* kSystemRootName = "root";
 
 
+// Groups are read with getgrnam_r(): getgrnam() returns one shared buffer
+// that another thread of Login may overwrite (reuse audit B6).
+static bool
+find_group(const char* groupName, gid_t* gid = NULL)
+{
+	struct group entry;
+	struct group* group = NULL;
+	char buffer[4096];
+	if (groupName == NULL || getgrnam_r(groupName, &entry, buffer,
+			sizeof(buffer), &group) != 0 || group == NULL)
+		return false;
+	if (gid != NULL)
+		*gid = group->gr_gid;
+	return true;
+}
+
+
 static bool
 group_has_member(const char* groupName, const char* user)
 {
-	struct group* group = getgrnam(groupName);
-	if (group == NULL || group->gr_mem == NULL || user == NULL)
+	if (groupName == NULL || user == NULL)
+		return false;
+	if (strcmp(groupName, kAdminGroupName) == 0)
+		return r5_admin_in_admin_group(user);
+	struct group entry;
+	struct group* group = NULL;
+	char buffer[4096];
+	if (getgrnam_r(groupName, &entry, buffer, sizeof(buffer), &group) != 0
+		|| group == NULL || group->gr_mem == NULL)
 		return false;
 	for (int32 i = 0; group->gr_mem[i] != NULL; i++) {
 		if (strcmp(group->gr_mem[i], user) == 0)
@@ -478,7 +502,7 @@ set_first_password(const char* login, const char* realName,
 static status_t
 ensure_admin_group(BString& errorText)
 {
-	if (getgrnam(kAdminGroupName) != NULL)
+	if (find_group(kAdminGroupName))
 		return B_OK;
 	char* argv[] = {
 		const_cast<char*>("/bin/groupadd"),
@@ -494,7 +518,7 @@ add_to_group(const char* groupName, const char* user, BString& errorText)
 {
 	if (groupName == NULL || user == NULL)
 		return B_BAD_VALUE;
-	if (getgrnam(groupName) == NULL)
+	if (!find_group(groupName))
 		return B_NAME_NOT_FOUND;
 	if (group_has_member(groupName, user))
 		return B_OK;
@@ -514,7 +538,7 @@ remove_from_group(const char* groupName, const char* user, BString& errorText)
 {
 	if (groupName == NULL || user == NULL)
 		return B_BAD_VALUE;
-	if (getgrnam(groupName) == NULL || !group_has_member(groupName, user))
+	if (!find_group(groupName) || !group_has_member(groupName, user))
 		return B_OK;
 	char* argv[] = {
 		const_cast<char*>("/bin/groupmod"),
@@ -755,9 +779,9 @@ first_free_person_uid()
 static gid_t
 users_gid()
 {
-	struct group* group = getgrnam("users");
-	if (group != NULL)
-		return group->gr_gid;
+	gid_t gid;
+	if (find_group("users", &gid))
+		return gid;
 	return 100;
 }
 
@@ -1280,7 +1304,7 @@ set_first_admin_groups(const char* name, BStringList& added)
 	}
 	static const char* kGroups[] = { kAdminGroupName, "users", "wheel", NULL };
 	for (int32 i = 0; kGroups[i] != NULL; i++) {
-		if (getgrnam(kGroups[i]) == NULL) {
+		if (!find_group(kGroups[i])) {
 			syslog(LOG_WARNING, "Login: there is no group %s", kGroups[i]);
 			continue;
 		}
@@ -2701,8 +2725,9 @@ refresh_machine_settings_access()
 {
 	BString error;
 	ensure_admin_group(error);
-	struct group* admin = getgrnam(kAdminGroupName);
-	gid_t gid = admin != NULL ? admin->gr_gid : 0;
+	gid_t gid = 0;
+	if (!find_group(kAdminGroupName, &gid))
+		gid = 0;
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
