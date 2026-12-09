@@ -17,6 +17,11 @@
 
 #include "DecorManager.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <DataIO.h>
+// SPDX-SnippetEnd
 #include <Directory.h>
 #include <Entry.h>
 #include <File.h>
@@ -158,8 +163,8 @@ struct DecorManager::DesktopDecor {
 };
 
 
-static const char* kSettingsDir = "config/settings/system/app_server";
-static const char* kSettingsFile = "decorator_settings";
+static const char* kSettingsFile
+	= "config/settings/system/app_server/decorator_settings";
 static const off_t kMaxSettingsSize = 4096;
 
 
@@ -566,11 +571,11 @@ DecorManager::_DecorFor(Desktop* desktop)
 }
 
 
-/*!	The person's own settings file. A desktop of uid 0 has none: its
-	B_USER_SETTINGS_DIRECTORY is the administrator's home.
+/*!	The person's home folder. A desktop of uid 0 has none: it always uses
+	the system decorator.
 */
 bool
-DecorManager::_SettingsPath(Desktop* desktop, BPath& path)
+DecorManager::_SettingsHome(Desktop* desktop, BString& home)
 {
 	if (desktop == NULL || desktop->UserID() == 0)
 		return false;
@@ -584,38 +589,30 @@ DecorManager::_SettingsPath(Desktop* desktop, BPath& path)
 		return false;
 	}
 
-	return path.SetTo(pwd.pw_dir, kSettingsDir) == B_OK
-		&& path.Append(kSettingsFile) == B_OK;
+	home = pwd.pw_dir;
+	return true;
 }
 
 
-/*!	The file is in a folder the person owns: it is opened without following
-	a link and without blocking, and only a small regular file is read.
+/*!	Read through r5_admin_read_home_file(): no link anywhere from the home
+	folder down, no waiting on a FIFO, only a small regular file of the
+	person (or of root).
 */
 bool
 DecorManager::_LoadSettingsFromDisk(Desktop* desktop, BString& decorPath)
 {
-	BPath path;
-	if (!_SettingsPath(desktop, path))
+	BString home;
+	if (!_SettingsHome(desktop, home))
 		return false;
 
-	int fd = open(path.Path(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
-	if (fd < 0)
+	BMallocIO data;
+	if (r5_admin_read_home_file(home.String(), kSettingsFile, data,
+			kMaxSettingsSize) != B_OK) {
 		return false;
-
-	struct stat st;
-	char data[kMaxSettingsSize];
-	ssize_t length = -1;
-	if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)
-		&& st.st_size <= kMaxSettingsSize) {
-		length = read(fd, data, sizeof(data));
 	}
-	close(fd);
-	if (length <= 0)
-		return false;
 
 	BMessage settings;
-	if (settings.Unflatten(data, length) != B_OK
+	if (settings.Unflatten(&data) != B_OK
 		|| settings.FindString("decorator", &decorPath) != B_OK) {
 		return false;
 	}
@@ -623,23 +620,16 @@ DecorManager::_LoadSettingsFromDisk(Desktop* desktop, BString& decorPath)
 }
 
 
-/*!	Written as that person, through r5_admin_replace_file(), which never
-	follows a link at the temporary name.
+/*!	Written through r5_admin_replace_home_file(): no link is followed
+	anywhere from the home folder down, missing folders and the file belong
+	to the person.
 */
 bool
 DecorManager::_SaveSettingsToDisk(Desktop* desktop, const BString& decorPath)
 {
-	BPath path;
-	if (!_SettingsPath(desktop, path))
+	BString home;
+	if (!_SettingsHome(desktop, home))
 		return false;
-
-	struct passwd pwd;
-	struct passwd* result = NULL;
-	char buffer[1024];
-	if (getpwuid_r(desktop->UserID(), &pwd, buffer, sizeof(buffer), &result)
-			!= 0 || result == NULL) {
-		return false;
-	}
 
 	BMessage settings;
 	if (settings.AddString("decorator", decorPath.String()) != B_OK)
@@ -652,8 +642,8 @@ DecorManager::_SaveSettingsToDisk(Desktop* desktop, const BString& decorPath)
 	if (settings.Flatten(data, size) != B_OK)
 		return false;
 
-	status_t status = r5_admin_replace_file(path.Path(), data, size, 0644,
-		pwd.pw_uid, pwd.pw_gid);
+	status_t status = r5_admin_replace_home_file(home.String(), kSettingsFile,
+		data, size, 0644);
 	if (status != B_OK) {
 		syslog(LOG_WARNING, "app_server: decorator choice not saved: %s\n",
 			strerror(status));
