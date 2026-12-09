@@ -80,6 +80,12 @@ public:
 			if (status != B_OK)
 				return status;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// A message is only its owner's.
+			fFile.SetPermissions(0600);
+// SPDX-SnippetEnd
 			fDeleteFile = true;
 			return get_ref_for_path(fPath.Path(), &ref);
 		}
@@ -794,6 +800,16 @@ IMAPFolder::_ReadFolderState()
 		}
 		uint32 uid = _ReadUniqueID(node);
 		uint32 flags = _ReadFlags(node);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Messages fetched before were 0644; only the owner reads
+		// them now.
+		mode_t permissions;
+		if (node.GetPermissions(&permissions) == B_OK
+			&& (permissions & 077) != 0)
+			node.SetPermissions(permissions & 0700);
+// SPDX-SnippetEnd
 
 		MutexLocker locker(fLock);
 		if (fQuitFolderState)

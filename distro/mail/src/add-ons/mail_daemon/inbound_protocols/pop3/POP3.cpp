@@ -33,6 +33,11 @@
 #include <Catalog.h>
 #include <Debug.h>
 #include <Directory.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <sys/stat.h>
+// SPDX-SnippetEnd
 #include <fs_attr.h>
 #include <Path.h>
 #include <SecureSocket.h>
@@ -121,7 +126,14 @@ POP3Protocol::POP3Protocol(const BMailAccountSettings& settings)
 	}
 // SPDX-SnippetEnd
 
-	create_directory(fDestinationDir, 0777);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Mail is the person's own: folders 0700, messages 0600, also when
+	// a query finds them (code review, 9 Dec 2026).
+	if (create_directory(fDestinationDir, 0700) == B_OK)
+		chmod(fDestinationDir, 0700);
+// SPDX-SnippetEnd
 
 	fFetchBodyLimit = -1;
 	if (fSettings.HasInt32("partial_download_limit"))
@@ -179,7 +191,11 @@ POP3Protocol::SyncMessages()
 		leaveOnServer = true;
 
 	// create directory if not exist
-	create_directory(fDestinationDir, 0777);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	create_directory(fDestinationDir, 0700);
+// SPDX-SnippetEnd
 
 	printf("POP3Protocol::SyncMessages()\n");
 	_ReadManifest();
@@ -243,6 +259,11 @@ POP3Protocol::SyncMessages()
 			printf("POP3: Can't create file %s\n ", path.Path());
 			break;
 		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		file.SetPermissions(0600);
+// SPDX-SnippetEnd
 		BMailMessageIO mailIO(this, &file, toRetrieve);
 		BMessage attributes;
 

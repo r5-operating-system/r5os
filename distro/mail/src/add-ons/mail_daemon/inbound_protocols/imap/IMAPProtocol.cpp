@@ -7,6 +7,11 @@
 #include "IMAPProtocol.h"
 
 #include <Directory.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <sys/stat.h>
+// SPDX-SnippetEnd
 #include <Messenger.h>
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -34,7 +39,15 @@ IMAPProtocol::IMAPProtocol(const BMailAccountSettings& settings)
 {
 	BPath destination = fSettings.Destination();
 
-	status_t status = create_directory(destination.Path(), 0755);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Mail is the person's own: folders 0700, messages 0600, also when
+	// a query finds them (code review, 9 Dec 2026).
+	status_t status = create_directory(destination.Path(), 0700);
+	if (status == B_OK)
+		chmod(destination.Path(), 0700);
+// SPDX-SnippetEnd
 	if (status != B_OK) {
 		fprintf(stderr, "IMAP: Could not create destination directory %s: %s\n",
 			destination.Path(), strerror(status));
@@ -311,7 +324,11 @@ IMAPProtocol::_CreateFolder(const BString& mailbox, const BString& separator)
 			return NULL;
 		}
 	} else {
-		status = create_directory(path.Path(), 0755);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		status = create_directory(path.Path(), 0700);
+// SPDX-SnippetEnd
 		if (status != B_OK) {
 			fprintf(stderr, "Could not create path %s: %s\n", path.Path(),
 				strerror(status));

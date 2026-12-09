@@ -37,6 +37,11 @@ FILES = (
     "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPFolder.h",
     "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPProtocol.cpp",
     "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPProtocol.h",
+    # Mail stays private: folders 0700, messages 0600 (code review).
+    "src/kits/mail/HaikuMailFormatFilter.cpp",
+    "src/kits/mail/MailMessage.cpp",
+    "src/kits/mail/MailSettings.cpp",
+    "src/kits/mail/numailkit.cpp",
 )
 
 
