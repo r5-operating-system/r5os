@@ -1273,7 +1273,11 @@ TRoster::HandleGetRecentApps(BMessage* request)
 // SPDX-SnippetEnd
 	status_t error = request->FindInt32("max count", &maxCount);
 	if (!error)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		error = recent.apps->Get(maxCount, &reply);
+// SPDX-SnippetEnd
 	reply.AddInt32("result", error);
 	request->SendReply(&reply);
 
@@ -1314,7 +1318,11 @@ TRoster::HandleAddToRecentDocuments(BMessage* request)
 	if (!error)
 		error = request->FindString("app sig", &appSig);
 	if (!error)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		error = recent.documents->Add(&ref, appSig);
+// SPDX-SnippetEnd
 	reply.AddInt32("result", error);
 	request->SendReply(&reply);
 
@@ -1355,7 +1363,11 @@ TRoster::HandleAddToRecentFolders(BMessage* request)
 	if (!error)
 		error = request->FindString("app sig", &appSig);
 	if (!error)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		error = recent.folders->Add(&ref, appSig);
+// SPDX-SnippetEnd
 	reply.AddInt32("result", error);
 	request->SendReply(&reply);
 
@@ -1393,7 +1405,11 @@ TRoster::HandleAddToRecentApps(BMessage* request)
 // SPDX-SnippetEnd
 	status_t error = request->FindString("app sig", &appSig);
 	if (!error)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		error = recent.apps->Add(appSig);
+// SPDX-SnippetEnd
 	reply.AddInt32("result", error);
 	request->SendReply(&reply);
 
@@ -1730,14 +1746,22 @@ TRoster::SetShuttingDown(bool shuttingDown)
 
 	fShuttingDown = shuttingDown;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	if (shuttingDown) {
+// SPDX-SnippetEnd
 		_SaveRosterSettings();
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 		_SavePersonRecentLists();
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	}
+// SPDX-SnippetEnd
 }
 
 
@@ -2193,15 +2217,23 @@ TRoster::_HandleGetRecentEntries(BMessage* request)
 	if (!error) {
 		switch (request->what) {
 			case B_REG_GET_RECENT_DOCUMENTS:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 				error = recent.documents->Get(maxCount,
 					(const char**)fileTypes, fileTypesCount, appSig, &reply);
 				D(recent.documents->Print());
+// SPDX-SnippetEnd
 		   	    break;
 
 			case B_REG_GET_RECENT_FOLDERS:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 				error = recent.folders->Get(maxCount,
 					(const char**)fileTypes, fileTypesCount, appSig, &reply);
 				D(recent.folders->Print());
+// SPDX-SnippetEnd
 			    break;
 
 			default:
@@ -2324,12 +2356,16 @@ TRoster::_LoadRosterSettings(const char* path)
 		_ReadRecentLists(stream_data, recent);
 	}
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	if (error) {
 		D(PRINT("WARNING: TRoster::_LoadRosterSettings(): error loading roster "
 			"settings from '%s', 0x%" B_PRIx32 "\n", settingsPath, error));
 	}
 	return error;
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -2345,9 +2381,9 @@ TRoster::_ReadRecentLists(const BString& data, RecentRefs& refs)
 	RosterSettingsCharStream stream;
 	if (stream.SetTo(data) != B_OK)
 		return;
-// SPDX-SnippetEnd
 
-	// The rest is Haiku's _LoadRosterSettings(), for the lists in "refs".
+	// The rest is Haiku's _LoadRosterSettings(), moved here and written
+	// for the lists in "refs".
 	// Clear the current lists as
 	// we'll be manually building them up
 	refs.documents->Clear();
@@ -2433,8 +2469,8 @@ TRoster::_ReadRecentLists(const BString& data, RecentRefs& refs)
 							streamError));
 						if (streamError
 								!= RosterSettingsCharStream::kEndOfLine
-						    && streamError
-						    	!= RosterSettingsCharStream::kEndOfStream)
+							&& streamError
+								!= RosterSettingsCharStream::kEndOfStream)
 						stream.SkipLine();
 					}
 
@@ -2483,9 +2519,6 @@ TRoster::_ReadRecentLists(const BString& data, RecentRefs& refs)
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 void
 TRoster::_ReplyResult(BMessage* request, status_t result)
 {
