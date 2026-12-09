@@ -9,9 +9,18 @@
 
 #include "Root.h"
 
-#include <Alert.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Catalog.h>
+// SPDX-SnippetEnd
 #include <Directory.h>
 #include <Entry.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Notification.h>
+// SPDX-SnippetEnd
 #include <package/CommitTransactionResult.h>
 #include <package/PackageDefs.h>
 #include <Path.h>
@@ -30,6 +39,16 @@
 
 using namespace BPackageKit::BPrivate;
 using namespace BPackageKit::BManager::BPrivate;
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The context of PackageManager's own warnings, so both share one
+// notification group.
+#undef B_TRANSLATION_CONTEXT
+#define B_TRANSLATION_CONTEXT "PackageManager"
+// SPDX-SnippetEnd
 
 
 // #pragma mark - AbstractVolumeJob
@@ -684,16 +703,20 @@ Root::_JobRunner()
 /*static*/ void
 Root::_ShowError(const char* errorMessage)
 {
-	BServer* server = dynamic_cast<BServer*>(be_app);
-	if (server != NULL && server->InitGUIContext() == B_OK) {
-		BAlert* alert = new(std::nothrow) BAlert("Package error",
-			errorMessage, "OK", NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
-		if (alert != NULL) {
-			alert->SetShortcut(0, B_ESCAPE);
-			alert->Go();
-			return;
-		}
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// package_daemon runs as uid 0. An alert stayed on the desktop that was
+	// shown when the daemon first opened a window, which may be hidden or
+	// belong to another person. The registrar sends a uid 0 notification to
+	// the person on screen (docs/MULTIUSER.md), as PackageManager::Warn()
+	// does.
+	BNotification notification(B_ERROR_NOTIFICATION);
+	notification.SetGroup(B_TRANSLATE("Package daemon"));
+	notification.SetTitle(B_TRANSLATE("Package error"));
+	notification.SetContent(errorMessage);
+	notification.Send();
+// SPDX-SnippetEnd
 
 	ERROR("Root::_ShowError(): %s\n", errorMessage);
 }
