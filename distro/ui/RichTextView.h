@@ -164,6 +164,11 @@ public:
 	virtual	void				MakeFocus(bool focus = true);
 	virtual	void				Select(int32 startOffset, int32 endOffset);
 	virtual	bool				CanEndLine(int32 offset);
+	virtual	void				Copy(BClipboard* clipboard);
+	virtual	void				Paste(BClipboard* clipboard);
+	virtual	void				GetDragParameters(BMessage* drag,
+									BBitmap** bitmap, BPoint* point,
+									BHandler** handler);
 
 protected:
 	virtual	void				InsertText(const char* text, int32 length,
@@ -196,6 +201,15 @@ private:
 									BMessage* kept) const;
 			void				_RestoreImages(const BMessage* kept);
 			void				_CheckImages(int32 start, int32 end);
+			bool				_HasImageIn(int32 start, int32 end) const;
+			void				_AddClipData(BMessage* clip, int32 start,
+									int32 end) const;
+			status_t			_ReadRichText(const BMessage* clip,
+									BString* text, text_run_array** runs);
+			status_t			_AddImages(BMessage* message, int32 from,
+									int32 to) const;
+			void				_TakeImages(const BMessage* message,
+									text_run_array* runs);
 			void				_ResetUndo();
 
 	virtual	void				_ReservedRichTextView1();
