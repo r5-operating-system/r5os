@@ -341,7 +341,7 @@ window_outline_build(const window_outline_rect* rects, int32 count,
 
 
 /*!	Input: the corner of the first rectangle (the frame) whose cut holds
-	 where, 0 to 3 as window_corner::kind; -1 when the point is not in a
+	\a where, 0 to 3 as window_corner::kind; -1 when the point is not in a
 	cut corner of the frame, or lies inside one of the other rectangles.
 	Cut means less than half covered, in both modes (Default (R5 Modern):
 	that wedge is the resize corner, 22 Nov 2026).

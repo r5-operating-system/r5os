@@ -65,8 +65,8 @@ extern char** environ;
 /*!	Root services audit R6 (9 Dec 2026). Runs argv[0] with its arguments,
 	without a shell, so nothing in a name or path is read as a command. The
 	program is started directly; a script without a "#!" line or the
-	execute bit goes to /bin/sh, as system() did. With  drop the child
-	first becomes  uid and  gid with that account's groups, home and
+	execute bit goes to /bin/sh, as system() did. With \a drop the child
+	first becomes \a uid and \a gid with that account's groups, home and
 	name, and the program does not start when that fails. Returns the wait
 	status, like system(): 127 when the program could not be started, -1
 	when no child could be made.
