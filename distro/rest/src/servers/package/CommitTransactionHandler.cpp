@@ -29,6 +29,8 @@
 #include <fcntl.h>
 #include <fs_attr.h>
 #include <string.h>
+#include <limits.h>
+#include <vector>
 // SPDX-SnippetEnd
 
 #include <File.h>
@@ -57,42 +59,85 @@ using BPackageKit::BTransactionIssue;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+extern char** environ;
+
+
 /*!	Root services audit R6 (9 Dec 2026). Runs argv[0] with its arguments,
 	without a shell, so nothing in a name or path is read as a command. The
 	program is started directly; a script without a "#!" line or the
-	execute bit goes to /bin/sh, as system() did. With \a drop the child
-	first becomes \a uid and \a gid with that account's groups, home and
+	execute bit goes to /bin/sh, as system() did. With  drop the child
+	first becomes  uid and  gid with that account's groups, home and
 	name, and the program does not start when that fails. Returns the wait
 	status, like system(): 127 when the program could not be started, -1
 	when no child could be made.
+
+	The account, its groups and the environment are looked up here, before
+	fork(): the child of this multithreaded daemon has only the calling
+	thread, and a lock another thread held (getpwuid(), malloc()) would
+	never be released there. The child only calls setgroups(), setgid(),
+	setuid(), chdir(), execve() and _exit().
 */
 static int
 run_program(const char* const* argv, bool drop, uid_t uid, gid_t gid)
 {
+	gid_t groups[NGROUPS_MAX + 1];
+	int groupCount = NGROUPS_MAX + 1;
+	BString home;
+	BString homeVariable;
+	BString userVariable;
+	std::vector<char*> environment;
+	if (drop) {
+		struct passwd account;
+		struct passwd* found = NULL;
+		char buffer[2048];
+		if (getpwuid_r(uid, &account, buffer, sizeof(buffer), &found) != 0
+			|| found == NULL
+			|| getgrouplist(account.pw_name, gid, groups, &groupCount) < 0) {
+			return 127;
+		}
+		home = account.pw_dir;
+		homeVariable.SetToFormat("HOME=%s", account.pw_dir);
+		userVariable.SetToFormat("USER=%s", account.pw_name);
+		if (home.IsEmpty() || homeVariable.IsEmpty()
+			|| userVariable.IsEmpty()) {
+			return 127;
+		}
+		try {
+			for (char** variable = environ;
+					variable != NULL && *variable != NULL; variable++) {
+				if (strncmp(*variable, "HOME=", 5) != 0
+					&& strncmp(*variable, "USER=", 5) != 0) {
+					environment.push_back(*variable);
+				}
+			}
+			environment.push_back((char*)homeVariable.String());
+			environment.push_back((char*)userVariable.String());
+			environment.push_back(NULL);
+		} catch (...) {
+			return -1;
+		}
+	}
+	char* const* envp = drop ? &environment[0] : environ;
+	const char* shell[] = { "/bin/sh", argv[0], NULL };
+
 	pid_t child = fork();
 	if (child < 0)
 		return -1;
 
 	if (child == 0) {
 		if (drop) {
-			struct passwd* account = getpwuid(uid);
-			if (account == NULL
-				|| initgroups(account->pw_name, gid) != 0
+			if (setgroups(groupCount, groups) != 0
 				|| setgid(gid) != 0 || setuid(uid) != 0
 				|| getuid() != uid || geteuid() != uid
 				|| getegid() != gid) {
 				_exit(127);
 			}
-			setenv("HOME", account->pw_dir, 1);
-			setenv("USER", account->pw_name, 1);
-			if (chdir(account->pw_dir) != 0)
+			if (chdir(home.String()) != 0)
 				chdir("/");
 		}
-		execv(argv[0], (char* const*)argv);
-		if (errno == ENOEXEC || errno == EACCES) {
-			const char* shell[] = { "/bin/sh", argv[0], NULL };
-			execv(shell[0], (char* const*)shell);
-		}
+		execve(argv[0], (char* const*)argv, envp);
+		if (errno == ENOEXEC || errno == EACCES)
+			execve(shell[0], (char* const*)shell, envp);
 		_exit(127);
 	}
 
@@ -153,12 +198,19 @@ owned_directory_at(int parent, const char* name, uid_t uid, gid_t gid,
 	if (fd < 0)
 		return errno == ELOOP ? B_NOT_ALLOWED : errno;
 	struct stat st;
-	if (created && fchown(fd, uid, gid) != 0) {
-		status_t error = errno;
+	if (fstat(fd, &st) != 0 || !S_ISDIR(st.st_mode)) {
 		close(fd);
-		return error;
+		return B_NOT_ALLOWED;
 	}
-	if (fstat(fd, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != uid) {
+	// Through the open directory, and only one this daemon made (uid 0).
+	if (created && st.st_uid == 0) {
+		if (fchown(fd, uid, gid) != 0 || fstat(fd, &st) != 0) {
+			status_t error = errno;
+			close(fd);
+			return error;
+		}
+	}
+	if (st.st_uid != uid) {
 		close(fd);
 		return B_NOT_ALLOWED;
 	}
@@ -328,13 +380,25 @@ copy_entry_at(int sourceParent, const char* sourceName, int targetParent,
 		link[length] = '\0';
 		if (symlinkat(link, targetParent, targetName) != 0)
 			return errno == EEXIST ? B_OK : errno;
-		if (fchownat(targetParent, targetName, uid, gid,
-				AT_SYMLINK_NOFOLLOW) != 0) {
-			status_t error = errno;
-			unlinkat(targetParent, targetName, 0);
-			return error;
-		}
-		return B_OK;
+		// The owner is set on the link's own node, opened without
+		// following it, and only on the link this daemon made (uid 0,
+		// one name): the person can swap the name in between, and a
+		// chown by name would then hand over whatever is there.
+		int node = openat(targetParent, targetName,
+			O_RDONLY | O_NOTRAVERSE | O_NONBLOCK | O_CLOEXEC);
+		struct stat linkStat;
+		status_t error = B_OK;
+		if (node < 0)
+			error = errno;
+		else if (fstat(node, &linkStat) != 0
+			|| !S_ISLNK(linkStat.st_mode) || linkStat.st_uid != 0
+			|| linkStat.st_nlink != 1) {
+			error = B_NOT_ALLOWED;
+		} else if (fchown(node, uid, gid) != 0)
+			error = errno;
+		if (node >= 0)
+			close(node);
+		return error;
 	}
 
 	if (!S_ISDIR(st.st_mode))
