@@ -127,8 +127,8 @@ ensure_user_settings(const struct passwd* pwd)
 	const char* suffixes[] = {
 		"config/settings",
 		"config/settings/system",
-		"config/settings/kernel",
-		"config/settings/kernel/drivers",
+		// No kernel/drivers: driver settings belong to the computer since
+		// the home layout of 9 Dec 2026 (/boot/system/settings).
 		"config/settings/r5",
 		"config/settings/deskbar",
 		NULL

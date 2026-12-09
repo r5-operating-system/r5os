@@ -5,11 +5,15 @@
  * Thread definition and structures
  */
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * R5OS modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work.
  */
+// SPDX-SnippetEnd
 #ifndef _KERNEL_THREAD_TYPES_H
 #define _KERNEL_THREAD_TYPES_H
 
@@ -18,7 +22,11 @@
 
 #include <pthread.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <arch/cpu.h>
+// SPDX-SnippetEnd
 #include <arch/thread_types.h>
 #include <condition_variable.h>
 #include <heap.h>
@@ -258,7 +266,11 @@ struct Thread : TeamThreadIteratorEntry<thread_id>, KernelReferenceable {
 	size_t			signal_stack_size;		// only accessed by this thread
 	bool			signal_stack_enabled;	// only accessed by this thread
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	bool			in_kernel;		// protected by time_seq, only written by
+	// SPDX-SnippetEnd
 									// this thread
 	bool			has_yielded;	// protected by scheduler lock
 	Scheduler::ThreadData*	scheduler_data; // protected by scheduler lock
@@ -324,24 +336,24 @@ struct Thread : TeamThreadIteratorEntry<thread_id>, KernelReferenceable {
 	int				kernel_errno;
 		// kernel "errno" differs from its userspace alter ego
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	// time_lock protects cpu_clock_offset and thread CPU-time user timers.
 	// user_time, kernel_time, last_time, and in_kernel are only written by the
 	// thread itself (or before it runs / at exit) and are protected by
 	// time_seq for lockless readers.
+	// SPDX-SnippetEnd
 	spinlock		time_lock;
-// SPDX-SnippetEnd
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	uint32			time_seq;			// sequence counter for time fields
-// SPDX-SnippetEnd
 	bigtime_t		user_time;			// protected by time_seq
 	bigtime_t		kernel_time;		// protected by time_seq
 	bigtime_t		last_time;			// protected by time_seq
 	bigtime_t		cpu_clock_offset;	// protected by time_seq
+	// SPDX-SnippetEnd
 
 	void			(*post_interrupt_callback)(void*);
 	void*			post_interrupt_data;
@@ -429,9 +441,9 @@ public:
 									CPUTimeUserTimerIterator() const
 									{ return fCPUTimeUserTimers.GetIterator(); }
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	inline	void				BeginTimeWrite();
 	inline	void				EndTimeWrite();
 	inline	void				ReadTimes(bigtime_t& _userTime,
@@ -443,7 +455,7 @@ public:
 									bigtime_t& _kernelTime,
 									bigtime_t& _lastTime,
 									bool& _inKernel) const;
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	inline	bigtime_t			CPUTime(bool ignoreCurrentRun) const;
 
 private:
@@ -863,10 +875,10 @@ Thread::ReadTimes(bigtime_t& _userTime, bigtime_t& _kernelTime,
 	bigtime_t clockOffset;
 	ReadTimes(_userTime, _kernelTime, _lastTime, _inKernel, clockOffset);
 }
-// SPDX-SnippetEnd
 
 
 /*!	Returns the thread's current total CPU time (kernel + user + offset).
+// SPDX-SnippetEnd
 
 	\param ignoreCurrentRun If \c true and the thread is currently running,
 		don't add the time since the last time \c last_time was updated. Should
@@ -877,9 +889,9 @@ Thread::ReadTimes(bigtime_t& _userTime, bigtime_t& _kernelTime,
 inline bigtime_t
 Thread::CPUTime(bool ignoreCurrentRun) const
 {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	bigtime_t userTime;
 	bigtime_t kernelTime;
 	bigtime_t lastTime;
@@ -888,14 +900,18 @@ Thread::CPUTime(bool ignoreCurrentRun) const
 	ReadTimes(userTime, kernelTime, lastTime, inKernel, clockOffset);
 
 	bigtime_t time = userTime + kernelTime + clockOffset;
+	// SPDX-SnippetEnd
 
 	// If currently running, also add the time since the last check, unless
 	// requested otherwise.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (!ignoreCurrentRun && lastTime != 0)
 		time += system_time() - lastTime;
+	// SPDX-SnippetEnd
 
 	return time;
-// SPDX-SnippetEnd
 }
 
 

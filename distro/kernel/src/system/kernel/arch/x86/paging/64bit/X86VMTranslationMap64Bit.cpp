@@ -8,11 +8,15 @@
  * Distributed under the terms of the NewOS License.
  */
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * R5OS modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work.
  */
+// SPDX-SnippetEnd
 
 
 #include "paging/64bit/X86VMTranslationMap64Bit.h"
@@ -30,7 +34,11 @@
 #include "paging/64bit/X86PagingStructures64Bit.h"
 #include "paging/x86_physical_page_mapper.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <arch/x86/arch_cpuasm.h>
+// SPDX-SnippetEnd
 
 
 //#define TRACE_X86_VM_TRANSLATION_MAP_64BIT
@@ -48,11 +56,11 @@ X86VMTranslationMap64Bit::X86VMTranslationMap64Bit(bool la57)
 	:
 	fPagingStructures(NULL),
 	fLA57(la57),
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	fStandbyPageTableHead(0)
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 {
 }
 
@@ -107,12 +115,12 @@ X86VMTranslationMap64Bit::~X86VMTranslationMap64Bit()
 					if ((virtualPageDir[k] & X86_64_PDE_PRESENT) == 0)
 						continue;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+					// SPDX-License-Identifier: MIT
 					if ((virtualPageDir[k] & X86_64_PDE_LARGE_PAGE) != 0)
 						continue;
-// SPDX-SnippetEnd
+					// SPDX-SnippetEnd
 
 					address = virtualPageDir[k] & X86_64_PDE_ADDRESS_MASK;
 					page = vm_lookup_page(address / B_PAGE_SIZE);
@@ -162,9 +170,9 @@ X86VMTranslationMap64Bit::~X86VMTranslationMap64Bit()
 		}
 	}
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	while (fStandbyPageTableHead != 0) {
 		address = _PopStandbyPageTable();
 		page = vm_lookup_page(address / B_PAGE_SIZE);
@@ -173,7 +181,7 @@ X86VMTranslationMap64Bit::~X86VMTranslationMap64Bit()
 			vm_page_free_etc(NULL, page, &reservation);
 		}
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	vm_page_unreserve_pages(&reservation);
 
@@ -388,9 +396,9 @@ X86VMTranslationMap64Bit::Map(addr_t virtualAddress, phys_addr_t physicalAddress
 
 	ThreadCPUPinner pinner(thread_get_current_thread());
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	uint64* pde = X86PagingMethod64Bit::PageDirectoryEntryForAddress(
 		fPagingStructures->VirtualPMLTop(), virtualAddress, fIsKernelMap,
 		true, reservation, fPageMapper, fMapCount);
@@ -400,7 +408,7 @@ X86VMTranslationMap64Bit::Map(addr_t virtualAddress, phys_addr_t physicalAddress
 		_SplitLargePage(pde, ROUNDDOWN(virtualAddress, k64BitPageTableRange),
 			"map_4k");
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	// Look up the page table for the virtual address, allocating new tables
 	// if required. Shouldn't fail.
@@ -526,9 +534,9 @@ X86VMTranslationMap64Bit::Unmap(addr_t start, addr_t end)
 	ThreadCPUPinner pinner(thread_get_current_thread());
 
 	do {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		uint64* pde = X86PagingMethod64Bit::PageDirectoryEntryForAddress(
 			fPagingStructures->VirtualPMLTop(), start, fIsKernelMap, false,
 			NULL, fPageMapper, fMapCount);
@@ -550,7 +558,7 @@ X86VMTranslationMap64Bit::Unmap(addr_t start, addr_t end)
 			_SplitLargePage(pde, ROUNDDOWN(start, k64BitPageTableRange),
 				"unmap_partial");
 		}
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 
 		uint64* pageTable = X86PagingMethod64Bit::PageTableForAddress(
 			fPagingStructures->VirtualPMLTop(), start, fIsKernelMap, false,
@@ -597,12 +605,16 @@ X86VMTranslationMap64Bit::UnmapPage(VMArea* area, addr_t address,
 
 	TRACE("X86VMTranslationMap64Bit::UnmapPage(%#" B_PRIxADDR ")\n", address);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	RecursiveLocker locker(fLock);
+	// SPDX-SnippetEnd
 	ThreadCPUPinner pinner(thread_get_current_thread());
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	uint64* pde = X86PagingMethod64Bit::PageDirectoryEntryForAddress(
 		fPagingStructures->VirtualPMLTop(), address, fIsKernelMap,
 		false, NULL, fPageMapper, fMapCount);
@@ -612,7 +624,7 @@ X86VMTranslationMap64Bit::UnmapPage(VMArea* area, addr_t address,
 		_SplitLargePage(pde, ROUNDDOWN(address, k64BitPageTableRange),
 			"unmap_page");
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	// Look up the page table for the virtual address.
 	uint64* entry = X86PagingMethod64Bit::PageTableEntryForAddress(
@@ -693,12 +705,16 @@ X86VMTranslationMap64Bit::UnmapPages(VMArea* area, addr_t base, size_t size,
 	ThreadCPUPinner pinner(thread_get_current_thread());
 
 	do {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		uint64* pde = X86PagingMethod64Bit::PageDirectoryEntryForAddress(
+		// SPDX-SnippetEnd
 			fPagingStructures->VirtualPMLTop(), start, fIsKernelMap, false,
 			NULL, fPageMapper, fMapCount);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		if (pde == NULL || (*pde & X86_64_PDE_PRESENT) == 0) {
 			start = ROUNDUP(start + 1, k64BitPageTableRange);
 			continue;
@@ -739,7 +755,7 @@ X86VMTranslationMap64Bit::UnmapPages(VMArea* area, addr_t base, size_t size,
 		}
 		uint64* pageTable = (uint64*)fPageMapper->GetPageTableAt(
 			*pde & X86_64_PDE_ADDRESS_MASK);
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 
 		if (pageTable == NULL) {
 			// Move on to the next page table.
@@ -775,12 +791,12 @@ X86VMTranslationMap64Bit::UnmapPages(VMArea* area, addr_t base, size_t size,
 		}
 	} while (start != 0 && start < end);
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	Flush();
 		// single batched TLB shootdown for the entire unmapped range
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	// TODO: As in UnmapPage() we can lose page dirty flags here. ATM it's not
 	// really critical here, as in all cases this method is used, the unmapped
@@ -821,11 +837,11 @@ X86VMTranslationMap64Bit::Query(addr_t virtualAddress,
 	uint64 entry;
 	if ((*pde & X86_64_PDE_LARGE_PAGE) != 0) {
 		entry = *pde;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		*_physicalAddress = (entry & X86_64_PDE_LARGE_ADDRESS_MASK)
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 			+ (virtualAddress % 0x200000);
 	} else {
 		uint64* virtualPageTable = (uint64*)fPageMapper->GetPageTableAt(
@@ -893,9 +909,9 @@ X86VMTranslationMap64Bit::Protect(addr_t start, addr_t end, uint32 attributes,
 	ThreadCPUPinner pinner(thread_get_current_thread());
 
 	do {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		uint64* pde = X86PagingMethod64Bit::PageDirectoryEntryForAddress(
 			fPagingStructures->VirtualPMLTop(), start, fIsKernelMap, false,
 			NULL, fPageMapper, fMapCount);
@@ -932,7 +948,7 @@ X86VMTranslationMap64Bit::Protect(addr_t start, addr_t end, uint32 attributes,
 			_SplitLargePage(pde, ROUNDDOWN(start, k64BitPageTableRange),
 				"protect_partial");
 		}
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 
 		uint64* pageTable = X86PagingMethod64Bit::PageTableForAddress(
 			fPagingStructures->VirtualPMLTop(), start, fIsKernelMap, false,
@@ -991,9 +1007,9 @@ X86VMTranslationMap64Bit::ClearFlags(addr_t address, uint32 flags)
 
 	ThreadCPUPinner pinner(thread_get_current_thread());
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	uint64* pde = X86PagingMethod64Bit::PageDirectoryEntryForAddress(
 		fPagingStructures->VirtualPMLTop(), address, fIsKernelMap,
 		false, NULL, fPageMapper, fMapCount);
@@ -1008,7 +1024,7 @@ X86VMTranslationMap64Bit::ClearFlags(addr_t address, uint32 flags)
 			InvalidatePage(ROUNDDOWN(address, k64BitPageTableRange));
 		return B_OK;
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	uint64* entry = X86PagingMethod64Bit::PageTableEntryForAddress(
 		fPagingStructures->VirtualPMLTop(), address, fIsKernelMap,
@@ -1041,9 +1057,9 @@ X86VMTranslationMap64Bit::ClearAccessedAndModified(VMArea* area, addr_t address,
 	RecursiveLocker locker(fLock);
 	ThreadCPUPinner pinner(thread_get_current_thread());
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	uint64* pde = X86PagingMethod64Bit::PageDirectoryEntryForAddress(
 		fPagingStructures->VirtualPMLTop(), address, fIsKernelMap,
 		false, NULL, fPageMapper, fMapCount);
@@ -1056,7 +1072,7 @@ X86VMTranslationMap64Bit::ClearAccessedAndModified(VMArea* area, addr_t address,
 		_SplitLargePage(pde, ROUNDDOWN(address, k64BitPageTableRange),
 			"clear_accessed_modified");
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	uint64* entry = X86PagingMethod64Bit::PageTableEntryForAddress(
 		fPagingStructures->VirtualPMLTop(), address, fIsKernelMap,
@@ -1171,12 +1187,12 @@ X86VMTranslationMap64Bit::DebugGetReverseMappingInfo(phys_addr_t physicalAddress
 						continue;
 
 					if ((virtualPageDir[k] & X86_64_PDE_LARGE_PAGE) != 0) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+						// SPDX-License-Identifier: MIT
 						phys_addr_t largeAddress = virtualPageDir[k]
 							& X86_64_PDE_LARGE_ADDRESS_MASK;
-// SPDX-SnippetEnd
+						// SPDX-SnippetEnd
 						if (physicalAddress >= largeAddress
 								&& physicalAddress < (largeAddress + k64BitPageTableRange)) {
 							off_t offset = physicalAddress - largeAddress;

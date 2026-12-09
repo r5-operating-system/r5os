@@ -1,4 +1,7 @@
 /*
+ * SPDX-FileCopyrightText: 2005-2007 Stephan Aßmus <superstippi@gmx.de>
+ * SPDX-FileCopyrightText: 2008 Andrej Spielmann <andrej.spielmann@seh.ox.ac.uk>
+ * SPDX-FileCopyrightText: 2015 Julian Harnath <julian.harnath@rwth-aachen.de>
  * SPDX-FileCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
  *
@@ -8,6 +11,9 @@
  * Painter.cpp line for line, so both engines start from the same numbers.
  * Skia only computes coverage; Haiku's integer blend formulas of every
  * drawing mode run in one R5 runtime shader on the GPU.
+ *
+ * The class follows Haiku's src/servers/app/drawing/Painter/Painter.h,
+ * distributed under the MIT License; its authors are listed above.
  *
  * Only app_server's Skia code includes this header (decision 3).
  */

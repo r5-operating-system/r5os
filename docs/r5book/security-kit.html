@@ -37,6 +37,7 @@
 				<li><a href="#BRandom">BRandom</a> &mdash; Random bytes strong enough for keys.</li>
 				<li><a href="#BPasswordHash">BPasswordHash</a> &mdash; Argon2id for keys and stored password hashes.</li>
 				<li><a href="#BSealedData">BSealedData</a> &mdash; Encrypts a buffer or a file so that any change is detected.</li>
+				<li><a href="#ed25519">Signatures</a> &mdash; Ed25519: check that a file comes from whoever holds the key.</li>
 				<li><a href="#crypt">crypt() and r5_security_crypt()</a> &mdash; How Argon2id passwords in <code class="inline">/etc/shadow</code> are checked.</li>
 				<li><a href="#format">R5SD wire format</a> &mdash; The bytes of a sealed blob.</li>
 				<li><a href="#example">Example</a> &mdash; Seal a secret to a file and open it again.</li>
@@ -180,6 +181,40 @@ static status_t OpenFromFile(const BSecureBuffer&amp; key, const char* path,
 				into place. A link at <code class="inline">path</code> is replaced rather than followed.
 				<code class="inline">OpenFromFile()</code> reads a regular file and passes it to
 				<code class="inline">Open()</code>.</p></div>
+		</section>
+
+		<section class="entry" id="ed25519">
+			<div class="entry-header"><h2 class="plain">Signatures</h2><span class="kind">functions</span></div>
+			<p>A signature proves that a file was made by whoever holds a secret key, and that nobody changed it
+			since. Anyone with the matching public key can check it. A program that downloads something it will
+			trust, such as a list of packages, checks the signature before it reads a single byte of the list.</p>
+			<p>These calls use Ed25519 (RFC 8032), so a signature made with OpenSSL or another Ed25519 library checks
+			here, and the other way round. A public key is 32 bytes, a signature 64 bytes. A secret key is 64 bytes:
+			the 32-byte seed followed by the public key.</p>
+			<div class="member"><div class="sig">#define R5_ED25519_PUBLIC_KEY_SIZE  32
+#define R5_ED25519_SECRET_KEY_SIZE  64
+#define R5_ED25519_SIGNATURE_SIZE   64</div></div>
+			<div class="member"><div class="sig">status_t r5_security_ed25519_verify(const uint8* publicKey,
+    const void* data, size_t size, const uint8* signature);</div>
+				<p><code class="inline">B_OK</code> when <code class="inline">signature</code> is a signature of the
+				<code class="inline">size</code> bytes at <code class="inline">data</code> by
+				<code class="inline">publicKey</code>, <code class="inline">B_NOT_ALLOWED</code> when it is not,
+				<code class="inline">B_BAD_VALUE</code> for a <code class="inline">NULL</code> argument.</p></div>
+			<div class="member"><div class="sig">status_t r5_security_ed25519_key_pair(uint8* secretKey, uint8* publicKey);</div>
+				<p>Makes a new key pair from <a href="#BRandom">BRandom</a>. Wipe <code class="inline">secretKey</code>
+				with <code class="inline">BSecureBuffer::WipeMemory()</code> when you no longer need it.</p></div>
+			<div class="member"><div class="sig">status_t r5_security_ed25519_sign(const uint8* secretKey,
+    const void* data, size_t size, uint8* signature);</div>
+				<p>Signs the <code class="inline">size</code> bytes at <code class="inline">data</code>;
+				<code class="inline">signature</code> gets 64 bytes.</p></div>
+<pre class="code"><span class="k">static const</span> uint8 kChannelKey[R5_ED25519_PUBLIC_KEY_SIZE] = { <span class="c">/* ... */</span> };
+
+<span class="k">if</span> (r5_security_ed25519_verify(kChannelKey, list, listSize, signature) != B_OK)
+	<span class="k">return</span> B_NOT_ALLOWED;
+<span class="c">// Only now parse the list.</span></pre>
+			<p>Added 8 Dec 2026. The R5 update service checks its channel's list with
+			<code class="inline">r5_security_ed25519_verify()</code> and signs the logs of the test channel with a
+			key of its own. Monocypher's optional Ed25519 module does the work.</p>
 		</section>
 
 		<section class="entry" id="crypt">

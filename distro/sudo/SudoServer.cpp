@@ -522,6 +522,16 @@ start_drivesetup_as_root()
 static const char* const kInstallHome = "/boot/home";
 static const char* const kInstallUsers = "/boot/home/users";
 static const char* const kInstallUsersPrefix = "/boot/home/users/";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Home layout (owner, 9 Dec 2026): the image's account "user" has its home
+// in /boot/home/users like every person. A disk from before keeps its
+// administrator at /boot/home (kInstallHome) when its account files are
+// kept; Login moves those files at the first sign-in.
+static const char* const kInstallImageAccount = "user";
+static const char* const kInstallImageHome = "/boot/home/users/user";
+// SPDX-SnippetEnd
 
 
 // The files are opened in the etc folder of the new disk by name, through
@@ -603,7 +613,50 @@ write_lines(int dirFd, const char* name, const BStringList& lines,
 
 static status_t
 install_account_in(int etcFd, const char* login, const char* realName,
-	const char* password, BString& error);
+	const char* password, BString& error, bool& imageHome);
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t
+rename_image_home(const char* targetRoot, dev_t device, const char* login,
+	BString& error)
+{
+	int usersFd = r5_admin_open_nofollow(targetRoot, "home/users",
+		O_RDONLY | O_DIRECTORY, 0, 0);
+	if (usersFd < 0) {
+		error = "The home folder of the new disk could not be found.";
+		return errno;
+	}
+	struct stat usersStat;
+	if (fstat(usersFd, &usersStat) != 0 || usersStat.st_dev != device) {
+		close(usersFd);
+		return B_NOT_ALLOWED;
+	}
+	struct stat st;
+	status_t status = B_OK;
+	if (fstatat(usersFd, login, &st, AT_SYMLINK_NOFOLLOW) == 0) {
+		status = B_FILE_EXISTS;
+		for (int32 i = 1; i < 100 && status != B_OK; i++) {
+			BString aside;
+			aside.SetToFormat(".%s.old-%" B_PRId32, login, i);
+			if (fstatat(usersFd, aside.String(), &st, AT_SYMLINK_NOFOLLOW) != 0
+				&& renameat(usersFd, login, usersFd, aside.String()) == 0)
+				status = B_OK;
+		}
+	}
+	if (status == B_OK
+		&& renameat(usersFd, kInstallImageAccount, usersFd, login) != 0)
+		status = errno;
+	close(usersFd);
+	if (status != B_OK)
+		error = "The home folder could not be given the new name.";
+	syslog(LOG_INFO, "sudo_server: home folder %s on the new disk: %s", login,
+		strerror(status));
+	return status;
+}
+// SPDX-SnippetEnd
 
 
 // The password inside the request: its bytes are wiped where the message
@@ -662,18 +715,29 @@ handle_install_account(const char* targetRoot, const char* login,
 		close(etcFd);
 		return B_NOT_ALLOWED;
 	}
+	bool imageHome = false;
 	status_t status = install_account_in(etcFd, login, realName, password,
-		error);
+		error, imageHome);
 	close(etcFd);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The image's home folder gets the new name (home layout, 9 Dec 2026).
+	// A folder with that name left on the disk is set aside, never deleted.
+	if (status == B_OK && imageHome && strcmp(login, kInstallImageAccount) != 0)
+		status = rename_image_home(targetRoot, targetStat.st_dev, login, error);
+	// SPDX-SnippetEnd
 	return status;
 }
 
 
 static status_t
 install_account_in(int etcFd, const char* login, const char* realName,
-	const char* password, BString& error)
+	const char* password, BString& error, bool& imageHome)
 {
-	// passwd: the account whose home is /boot/home (is_first_home_admin()).
+	// passwd: the image's account (kInstallImageHome), or on a disk whose
+	// account files were kept the administrator whose home is /boot/home.
+	imageHome = false;
 	BStringList passwd;
 	status_t status = read_lines(etcFd, "passwd", passwd);
 	if (status != B_OK) {
@@ -689,6 +753,8 @@ install_account_in(int etcFd, const char* login, const char* realName,
 		BStringList fields;
 		passwd.StringAt(i).Split(":", false, fields);
 		if (fields.CountStrings() >= 7
+			&& !(fields.StringAt(0) == kInstallImageAccount
+				&& fields.StringAt(5) == kInstallImageHome)
 			&& (fields.StringAt(5) == kInstallUsers
 				|| fields.StringAt(5).StartsWith(kInstallUsersPrefix))) {
 			dropped.Add(fields.StringAt(0));
@@ -697,14 +763,23 @@ install_account_in(int etcFd, const char* login, const char* realName,
 	}
 	BString oldLogin;
 	int32 adminLine = -1;
-	for (int32 i = 0; i < passwd.CountStrings(); i++) {
+	for (int32 i = 0; i < passwd.CountStrings() && adminLine < 0; i++) {
+		BStringList fields;
+		passwd.StringAt(i).Split(":", false, fields);
+		if (fields.CountStrings() >= 7
+			&& fields.StringAt(5) == kInstallImageHome) {
+			adminLine = i;
+			oldLogin = fields.StringAt(0);
+			imageHome = true;
+		}
+	}
+	for (int32 i = 0; i < passwd.CountStrings() && adminLine < 0; i++) {
 		BStringList fields;
 		passwd.StringAt(i).Split(":", false, fields);
 		if (fields.CountStrings() >= 7
 			&& fields.StringAt(5) == kInstallHome) {
 			adminLine = i;
 			oldLogin = fields.StringAt(0);
-			break;
 		}
 	}
 	if (adminLine < 0) {
@@ -723,9 +798,12 @@ install_account_in(int etcFd, const char* login, const char* realName,
 	{
 		BStringList fields;
 		passwd.StringAt(adminLine).Split(":", false, fields);
+		BString home(kInstallHome);
+		if (imageHome)
+			home.SetToFormat("%s%s", kInstallUsersPrefix, login);
 		BString line;
 		line << login << ":x:" << fields.StringAt(2) << ':'
-			<< fields.StringAt(3) << ':' << realName << ':' << kInstallHome
+			<< fields.StringAt(3) << ':' << realName << ':' << home
 			<< ':' << fields.StringAt(6);
 		passwd.Replace(adminLine, line);
 	}

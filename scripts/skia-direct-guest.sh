@@ -7,7 +7,7 @@
 # and 1-pixel windows and bitmaps (zero_size_draw), then app_server's time
 # and memory under app_quit_stress's blocker picture (2048 ops, as in the
 # #4917 run), app_quit_stress (2048- and 256-op blocker) and window_stress.
-# Planted as /boot/home/stabtest by scripts/qemu-stability-tests.py with
+# Planted as /boot/home/users/user/stabtest by scripts/qemu-stability-tests.py with
 #   STAB_GUEST=scripts/skia-direct-guest.sh STAB_ROOT=scripts/skia-mem-root.sh
 #   STAB_FILES="window_stress app_quit_stress zero_size_draw"
 #   STAB_RADEON="gpu_draw true;gpu_compositor_lavapipe true;gpu_debug true"
@@ -34,19 +34,19 @@ frame() {
 	done
 	say "hey failed: $(echo $answer | head -c 120)"
 }
-T=/boot/home/stabtests
-H=/boot/home
+T=/boot/home/users/user/stabtests
+H=/boot/home/users/user
 say start
 sleep 5
 screenmode 1280 800 32 >/dev/null 2>&1
-say "radeon_hd: $(tr '\n' ' ' < $H/config/settings/kernel/drivers/radeon_hd)"
+say "radeon_hd: $(tr '\n' ' ' < /boot/system/settings/kernel/drivers/radeon_hd)"
 say "budget: $(grep 'gpu draw budget' /var/log/syslog | tail -1)"
 say "raster: $(grep -c 'gpu draw raster' /var/log/syslog) $(grep 'gpu draw raster' /var/log/syslog | tail -1)"
 
 # 1. pixels: Skia against Painter, in app_server (classic look, the limits
 # of docs/APP-SERVER-GPU-DRAWING.md part 5). Only with gpu_debug true;
 # without it the timing matches the #4917 run (no per-compose CPU compare).
-if grep -q "gpu_debug true" $H/config/settings/kernel/drivers/radeon_hd; then
+if grep -q "gpu_debug true" /boot/system/settings/kernel/drivers/radeon_hd; then
 r5-draw-compare > $H/draw-compare.log 2>&1
 say "compare exit $?: $(tail -1 $H/draw-compare.log)"
 grep "FAIL\|refused" $H/draw-compare.log | head -40 | while IFS= read -r line; do

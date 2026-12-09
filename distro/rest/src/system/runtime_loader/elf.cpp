@@ -29,6 +29,11 @@
 #include <util/kernel_cpp.h>
 
 #include <locks.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_trusted_add_on.h>
+// SPDX-SnippetEnd
 
 #include "add_ons.h"
 #include "commpage.h"
@@ -672,6 +677,22 @@ load_library(char const *path, uint32 flags, bool addOn, void* caller,
 			requestingObjectPath = callerImage->path;
 		}
 	}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// dlopen() with a path in a uid 0 team: the same rule as for add-ons
+	// (load_image()), except that the name may be a soname link
+	// (r5_trusted_add_on.h). A bare name is searched in the system folders.
+	if (!addOn && strchr(path, '/') != NULL && r5_effective_uid_is_root()) {
+		status = r5_check_trusted_code(path, -1, true);
+		if (status != B_OK) {
+			FATAL("%s: refused, a uid 0 team loads libraries only from the "
+				"system folders: %s\n", path, strerror(status));
+			return B_NOT_ALLOWED;
+		}
+	}
+// SPDX-SnippetEnd
 
 	status = load_image(path, type, rpath, runpath, requestingObjectPath, &image);
 	if (status < B_OK) {

@@ -1,24 +1,24 @@
 #!/bin/sh
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
-# Planted as /boot/home/writantest. The host watches /dev/dprintf for "writan:".
+# Planted as /boot/home/users/user/writantest. The host watches /dev/dprintf for "writan:".
 mkdir /tmp/writantest.lock 2>/dev/null || exit 0
 echo "writan: start" > /dev/dprintf
 sleep 2
 screenmode 1280 800 32 >/dev/null 2>&1
 echo "writan: screenmode $?" > /dev/dprintf
 
-chmod 755 /boot/home/WritanHostileTest 2>/dev/null
-ls -l /boot/home/WritanHostileTest /boot/home/hostile > /dev/dprintf 2>&1
+chmod 755 /boot/home/users/user/WritanHostileTest 2>/dev/null
+ls -l /boot/home/users/user/WritanHostileTest /boot/home/users/user/hostile > /dev/dprintf 2>&1
 echo "writan: hostile-test" > /dev/dprintf
-/boot/home/WritanHostileTest /boot/home/hostile > /dev/dprintf 2>&1
+/boot/home/users/user/WritanHostileTest /boot/home/users/user/hostile > /dev/dprintf 2>&1
 echo "writan: test-exit $?" > /dev/dprintf
 
 # One window at a time, so a click lands on the document and not on
 # the one behind it.
 hey application/x-vnd.R5-Writan QUIT >/dev/null 2>&1
 sleep 1
-/boot/system/apps/Writan /boot/home/hostile/cells.r5doc &
+/boot/system/apps/Writan /boot/home/users/user/hostile/cells.r5doc &
 sleep 5
 echo "writan: drag 250 250 520 250" > /dev/dprintf
 sleep 2
@@ -37,7 +37,7 @@ sleep 1
 
 hey application/x-vnd.R5-Writan QUIT >/dev/null 2>&1
 sleep 1
-/boot/system/apps/Writan /boot/home/hostile/table-start.r5doc &
+/boot/system/apps/Writan /boot/home/users/user/hostile/table-start.r5doc &
 sleep 5
 echo "writan: key alt+a" > /dev/dprintf
 sleep 2
@@ -48,7 +48,7 @@ sleep 1
 
 hey application/x-vnd.R5-Writan QUIT >/dev/null 2>&1
 sleep 1
-/boot/system/apps/Writan /boot/home/hostile/sections.r5doc &
+/boot/system/apps/Writan /boot/home/users/user/hostile/sections.r5doc &
 sleep 5
 # Select all is the command key, which is Alt on this keyboard.
 echo "writan: key alt+a" > /dev/dprintf
@@ -60,7 +60,7 @@ sleep 2
 
 hey application/x-vnd.R5-Writan QUIT >/dev/null 2>&1
 sleep 1
-/boot/system/apps/Writan /boot/home/hostile/filelink.r5doc &
+/boot/system/apps/Writan /boot/home/users/user/hostile/filelink.r5doc &
 sleep 4
 echo "writan: shot two-windows" > /dev/dprintf
 sleep 2
@@ -74,7 +74,7 @@ sleep 1
 for name in equation equation-matrix; do
 	hey application/x-vnd.R5-Writan QUIT >/dev/null 2>&1
 	sleep 1
-	/boot/system/apps/Writan /boot/home/hostile/$name.docx &
+	/boot/system/apps/Writan /boot/home/users/user/hostile/$name.docx &
 	# On a busy host the first window takes more than 5 s to draw.
 	sleep 12
 	echo "writan: shot $name" > /dev/dprintf
@@ -160,10 +160,10 @@ sleep 8
 echo "writan: shot equation-shortcut" > /dev/dprintf
 sleep 2
 
-if [ -f /boot/home/hostile/word.docx ]; then
+if [ -f /boot/home/users/user/hostile/word.docx ]; then
 	hey application/x-vnd.R5-Writan QUIT >/dev/null 2>&1
 	sleep 1
-	/boot/system/apps/Writan /boot/home/hostile/word.docx &
+	/boot/system/apps/Writan /boot/home/users/user/hostile/word.docx &
 	sleep 4
 	echo "writan: shot word" > /dev/dprintf
 	sleep 2
