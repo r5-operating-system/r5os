@@ -46,6 +46,11 @@
 
 #include <AutoDeleter.h>
 #include <pr_server.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <PrintAddOnServerProtocol.h>
+// SPDX-SnippetEnd
 #include <ViewPrivate.h>
 
 using BPrivate::gSystemCatalog;
@@ -416,6 +421,46 @@ remember_last_printer(const char* printerName)
 
 
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Everything the person sees while printing runs as the person
+	(docs/PRINTERS.md, "Who runs what"): this program starts its own
+	print_addon_server, which therefore has the person's uid, home and
+	desktop. print_server, which is uid 0, only spools and sends.
+*/
+static status_t
+launch_own_print_addon_server(BMessenger& messenger)
+{
+	if (be_roster == NULL)
+		return B_NO_INIT;
+	team_id team = -1;
+	status_t status = be_roster->Launch(R5_PRINT_ADDON_SIGNATURE,
+		(BMessage*)NULL, &team);
+	if (status != B_OK)
+		return status;
+	messenger = BMessenger(R5_PRINT_ADDON_SIGNATURE, team);
+	return messenger.IsValid() ? B_OK : B_ERROR;
+}
+
+
+/*!	The transport of a printer, from its folder attribute. */
+static BString
+printer_transport(const char* printerName)
+{
+	BString transport;
+	BPath printer;
+	if (printerName == NULL || printerName[0] == '\0'
+		|| strchr(printerName, '/') != NULL
+		|| find_directory(B_USER_PRINTERS_DIRECTORY, &printer) != B_OK
+		|| printer.Append(printerName) != B_OK) {
+		return transport;
+	}
+	BNode node(printer.Path());
+	node.ReadAttrString(PSRV_PRINTER_ATTR_TRANSPORT, &transport);
+	return transport;
+}
+// SPDX-SnippetEnd
 
 void
 BPrintJob::CommitJob()
@@ -459,6 +504,39 @@ BPrintJob::CommitJob()
 	delete fSpoolFile;
 	fSpoolFile = NULL;
 	fError = B_ERROR;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The preview, and a printer that writes into a file the person picks,
+	// run as the person: the job goes to this program's own
+	// print_addon_server, which shows the preview, prints a "Print To File"
+	// job itself (save panel and file as the person) or hands any other
+	// job to print_server. Without them, the job goes to print_server
+	// directly, as before.
+	bool toFile = printer_transport(printerName) == R5_PRINT_TO_FILE_TRANSPORT;
+	bool preview = fSetupMessage->GetBool(R5_PRINT_SHOW_PREVIEW_FIELD, false);
+	if (toFile || preview) {
+		BMessenger addOnServer;
+		if (launch_own_print_addon_server(addOnServer) == B_OK) {
+			BMessage commit(kMessageR5CommitJob);
+			commit.AddString(R5_PRINT_ADDON_JOB, fSpoolFileName);
+			commit.AddString(R5_PRINT_ADDON_PRINTER, printerName);
+			commit.AddString(R5_PRINT_ADDON_JOB_NAME, fPrintJobName);
+			commit.AddBool(R5_PRINT_ADDON_PREVIEW, preview);
+			if (addOnServer.SendMessage(&commit) == B_OK) {
+				remember_last_printer(printerName);
+				return;
+			}
+			addOnServer.SendMessage(B_QUIT_REQUESTED);
+		}
+		if (toFile) {
+			// Never as uid 0 (print_server refuses it as well).
+			BEntry(fSpoolFileName).Remove();
+			return;
+		}
+	}
+// SPDX-SnippetEnd
 
 	// notify print server
 	BMessenger printServer;
@@ -1021,6 +1099,49 @@ PrintServerMessenger::MessengerThread(void* data)
 		messenger->SetResult(NULL);
 		return B_ERROR;
 	}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (request->what == PSRV_SHOW_PAGE_SETUP
+		|| request->what == PSRV_SHOW_PRINT_SETUP) {
+		// Page setup and Print setup run in this program's own
+		// print_addon_server, as the person (docs/PRINTERS.md, "Who runs
+		// what"); print_server, which is uid 0, refuses them. print_server
+		// still names the printer: the one in the request if it exists,
+		// else the default for everyone.
+		BMessage active(PSRV_GET_ACTIVE_PRINTER);
+		const char* asked;
+		if (request->FindString("printer", &asked) == B_OK)
+			active.AddString("printer", asked);
+		BMessage activeReply;
+		BString printer;
+		if (printServer.SendMessage(&active, &activeReply) == B_OK)
+			printer = activeReply.GetString("printer_name", "");
+
+		BMessenger addOnServer;
+		if (launch_own_print_addon_server(addOnServer) != B_OK) {
+			messenger->SetResult(NULL);
+			return B_ERROR;
+		}
+		BMessage setup(request->what == PSRV_SHOW_PAGE_SETUP
+			? kMessageR5PageSetup : kMessageR5PrintSetup);
+		setup.AddString(R5_PRINT_ADDON_PRINTER, printer);
+		BMessage settings;
+		if (messenger->fInput != NULL)
+			settings = *messenger->fInput;
+		setup.AddMessage(R5_PRINT_ADDON_SETTINGS, &settings);
+
+		BMessage reply;
+		if (addOnServer.SendMessage(&setup, &reply) != B_OK
+			|| reply.what != 'okok') {
+			messenger->SetResult(NULL);
+			return B_ERROR;
+		}
+		messenger->SetResult(new BMessage(reply));
+		return B_OK;
+	}
+// SPDX-SnippetEnd
 
 
 	BMessage reply;

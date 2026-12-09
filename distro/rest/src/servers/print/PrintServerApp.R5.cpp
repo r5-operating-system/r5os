@@ -15,7 +15,6 @@
 
 #include "pr_server.h"
 #include "Printer.h"
-#include "ConfigWindow.h"
 
 	// BeOS API
 #include <Alert.h>
@@ -66,50 +65,21 @@ PrintServerApp::async_thread(void* data)
 		AutoReply sender(msg, 'stop');
 		switch (msg->what) {
 			// Handle showing the config dialog
-			case PSRV_SHOW_PAGE_SETUP: {
-			case PSRV_SHOW_PRINT_SETUP:
-				if (printer) {
-					if (p->app->fUseConfigWindow) {
-						config_setup_kind kind = kJobSetup;
-						if (msg->what == PSRV_SHOW_PAGE_SETUP)
-							kind = kPageSetup;
-						ConfigWindow* w = new ConfigWindow(kind, printer, msg,
-							&sender);
-						w->Go();
-					} else {
-						BMessage reply(*msg);
-						status_t status = B_ERROR;
-						if (msg->what == PSRV_SHOW_PAGE_SETUP)
-							status = printer->ConfigurePage(reply);
-						else
-							status = printer->ConfigureJob(reply);
-
-						if (status == B_OK)
-							sender.SetReply(&reply);
-					}
-				} else {
-					// If no default printer is set, give user
-					// choice of aborting or setting up a printer
-					int32 count = Printer::CountPrinters();
-					BString alertText(
-						B_TRANSLATE("There are no printers set up."));
-					if (count > 0)
-						alertText.SetTo(B_TRANSLATE(
-							"There is no default printer set up."));
-
-					alertText.Append(" ");
-					alertText.Append(
-						B_TRANSLATE("Would you like to set one up now?"));
-					BAlert* alert = new BAlert("Info", alertText.String(),
-						B_TRANSLATE("No"), B_TRANSLATE("Yes"));
-					alert->SetShortcut(0, B_ESCAPE);
-					if (alert->Go() == 1) {
-						if (count == 0)
-							run_add_printer_panel();
-						else
-							run_select_printer_panel();
-					}
-				}
+			case PSRV_SHOW_PAGE_SETUP:
+			case PSRV_SHOW_PRINT_SETUP: {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// R5 (docs/PRINTERS.md, "Who runs what"): the Page setup and
+				// Print setup windows, the driver's dialogs and "set up a
+				// printer now?" run as the person who prints, in a
+				// print_addon_server that the person's own BPrintJob starts.
+				// print_server is uid 0 and shows none of them: here they
+				// ran as root, and the question opened Settings as root.
+				BMessage refusal(B_REPLY);
+				refusal.AddInt32("error", B_NOT_ALLOWED);
+				sender.SetReply(&refusal);
+// SPDX-SnippetEnd
 			}	break;
 
 			// Retrieve default configuration message from printer add-on
