@@ -221,10 +221,14 @@ if_free_inplace(struct ifnet *ifp)
 	IF_ADDR_LOCK_DESTROY(ifp);
 
 	delete_sem(ifp->receive_sem);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	// Frames the stack did not read before the device was closed are still
 	// queued. Free them before the queue goes away: they would leak, and the
 	// driver's mbuf cache panics on unload while they are outstanding.
 	IF_DRAIN(&ifp->receive_queue);
+	// SPDX-SnippetEnd
 	ifq_uninit(&ifp->receive_queue);
 }
 
@@ -778,6 +782,9 @@ ether_output(struct ifnet *ifp, struct mbuf *m, struct sockaddr *dst,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 /* The stack takes received frames off this queue on a thread of its own, and
  * nothing else bounds it: a reader that falls behind - on a machine busy with
  * other work, say, while a wireless card hears a whole network's broadcasts -
@@ -786,18 +793,26 @@ ether_output(struct ifnet *ifp, struct mbuf *m, struct sockaddr *dst,
  * IFQ_MAXLEN - 50 - and far too few for a gigabit card's bursts.)
  */
 #define RECEIVE_QUEUE_LIMIT	4096
+// SPDX-SnippetEnd
 
 static void
 ether_input(struct ifnet *ifp, struct mbuf *m)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	struct mbuf *dropped = NULL;
 	int32 count = 0, dropCount = 0;
+	// SPDX-SnippetEnd
 
 	IF_LOCK(&ifp->receive_queue);
 	while (m != NULL) {
 		struct mbuf *mn = m->m_nextpkt;
 		m->m_nextpkt = NULL;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		if (ifp->receive_queue.ifq_len >= RECEIVE_QUEUE_LIMIT) {
 			m->m_nextpkt = dropped;
 			dropped = m;
@@ -806,11 +821,15 @@ ether_input(struct ifnet *ifp, struct mbuf *m)
 			_IF_ENQUEUE(&ifp->receive_queue, m);
 			count++;
 		}
+		// SPDX-SnippetEnd
 
 		m = mn;
 	}
 	IF_UNLOCK(&ifp->receive_queue);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	while (dropped != NULL) {
 		struct mbuf *next = dropped->m_nextpkt;
 		dropped->m_nextpkt = NULL;
@@ -822,6 +841,7 @@ ether_input(struct ifnet *ifp, struct mbuf *m)
 
 	if (count > 0)
 		release_sem_etc(ifp->receive_sem, count, B_DO_NOT_RESCHEDULE);
+	// SPDX-SnippetEnd
 }
 
 

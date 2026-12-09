@@ -798,6 +798,9 @@ struct ieee80211_haiku_join_req {
 #endif
 };
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 /*
 	Haiku extension: the transmit rate the driver last used (or its rate
 	control last selected) towards the associated access point. Fields are
@@ -816,10 +819,12 @@ struct ieee80211_haiku_tx_rate {
 		/* channel width in MHz */
 	uint16 i_reserved;
 };
+// SPDX-SnippetEnd
 
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
- * SPDX-License-Identifier: MIT
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+/*
  * SAE is authentication algorithm 3. The body is the management frame
  * body, including the 6-byte authentication header. The key index of an
  * IGTK is 4 or 5, which does not fit the four group-key slots.
@@ -896,7 +901,7 @@ int ieee80211_send_sae_auth(struct ieee80211vap *, const uint8_t *,
 	const uint8_t *, int);
 int ieee80211_take_sae_auth(struct ieee80211vap *, uint8_t *, uint8_t *,
 	uint16_t *);
-/* SPDX-SnippetEnd */
+// SPDX-SnippetEnd
 #endif /* __HAIKU__ */
 
 /*

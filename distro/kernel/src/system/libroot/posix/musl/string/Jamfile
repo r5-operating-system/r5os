@@ -4,7 +4,11 @@ SubDirSysHdrs [ FDirName $(SUBDIR) .. include ] ;
 UseHeaders [ FDirName $(SUBDIR) .. internal ] ;
 
 SubDirCcFlags -fno-builtin ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
 UsePrivateSystemHeaders ;
+# SPDX-SnippetEnd
 
 local architectureObject ;
 for architectureObject in [ MultiArchSubDirSetup ] {

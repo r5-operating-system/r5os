@@ -906,19 +906,27 @@ virtio_net_ioctl(void* cookie, uint32 op, void* buffer, size_t length)
 				return B_BAD_VALUE;
 			if (user_memcpy(&address, buffer, sizeof(address)) != B_OK)
 				return B_BAD_ADDRESS;
+			// SPDX-SnippetEnd
 
 			for (i = 0; i < multiCount; i++) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				if (memcmp(&info->multi[i], &address,
+				// SPDX-SnippetEnd
 					sizeof(info->multi[0])) == 0) {
 					break;
 				}
 			}
 
 			if (i == multiCount) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				memcpy(&info->multi[i], &address, sizeof(info->multi[i]));
+				// SPDX-SnippetEnd
 				info->multiCount++;
 			}
-			// SPDX-SnippetEnd
 			if (info->multiCount == 1) {
 				TRACE("Enabling multicast\n");
 				vtnet_set_allmulti(info, true);
@@ -942,14 +950,18 @@ virtio_net_ioctl(void* cookie, uint32 op, void* buffer, size_t length)
 				return B_BAD_VALUE;
 			if (user_memcpy(&address, buffer, sizeof(address)) != B_OK)
 				return B_BAD_ADDRESS;
+			// SPDX-SnippetEnd
 
 			for (i = 0; i < multiCount; i++) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				if (memcmp(&info->multi[i], &address,
+				// SPDX-SnippetEnd
 					sizeof(info->multi[0])) == 0) {
 					break;
 				}
 			}
-			// SPDX-SnippetEnd
 
 			if (i != multiCount) {
 				if (i < multiCount - 1) {

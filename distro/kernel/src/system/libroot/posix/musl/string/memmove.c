@@ -2,6 +2,10 @@
 #include <stdint.h>
 #undef memmove
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+ * SPDX-License-Identifier: MIT
+ */
 #if defined(__x86_64__)
 #include <emmintrin.h>
 #ifndef _KERNEL_MODE
@@ -9,9 +13,7 @@
 #include <r5_x86_cpu.h>
 #endif
 
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
- * SPDX-License-Identifier: MIT
+/*
  * Overlap is copied 16 bytes at a time. A backward copy steps by 16 only
  * when the two regions are at least 16 bytes apart; a closer overlap would
  * let the store reach bytes the next load still needs. Neither path uses
@@ -123,8 +125,8 @@ move_avx2(unsigned char* d, const unsigned char* s, size_t n, int forward)
 	move_sse(d, s, n, forward);
 }
 #endif
-
 /* SPDX-SnippetEnd */
+
 #endif
 
 void *memmove(void *dest, const void *src, size_t n)
@@ -135,11 +137,11 @@ void *memmove(void *dest, const void *src, size_t n)
 	if (d==s) return d;
 	if ((uintptr_t)s-(uintptr_t)d-n <= -2*n) return memcpy(d, s, n);
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+ * SPDX-License-Identifier: MIT
+ */
 #if defined(__x86_64__)
-	/* SPDX-SnippetBegin
-	 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	 * SPDX-License-Identifier: MIT
-	 */
 	{
 		unsigned char* destBytes = (unsigned char*)d;
 		const unsigned char* srcBytes = (const unsigned char*)s;
@@ -167,12 +169,12 @@ void *memmove(void *dest, const void *src, size_t n)
 		else
 			move_bytes(destBytes, srcBytes, n, forward);
 	}
-	/* SPDX-SnippetEnd */
 #else
 #if defined(__GNUC__) && __GNUC__ >= 4
 	typedef __attribute__((__may_alias__)) size_t WT;
 #define WS (sizeof(WT))
 #endif
+/* SPDX-SnippetEnd */
 
 	if (d<s) {
 #if defined(__GNUC__) && __GNUC__ >= 4
@@ -197,7 +199,12 @@ void *memmove(void *dest, const void *src, size_t n)
 #endif
 		while (n) n--, d[n] = s[n];
 	}
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
 #endif
+/* SPDX-SnippetEnd */
 
 	return dest;
 }
