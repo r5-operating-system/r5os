@@ -16,6 +16,8 @@
 
 #include "r5_span_avx.h"
 
+#include <r5_gpu_settings.h>
+
 
 // The earliest mouse move that no damage has answered yet, or 0.
 static int64 sInputWhen = 0;
@@ -118,18 +120,11 @@ load_settings(settings& out)
 	// checks, Lavapipe otherwise. gpu_compositor false is the opt-out.
 	out.want = true;
 	out.scanout = GPUCopy::ReleaseDefault();
-	char path[B_PATH_NAME_LENGTH];
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, -1, false, path,
-			sizeof(path)) != B_OK)
-		return;
-	if (strlcat(path, "/kernel/drivers/radeon_hd", sizeof(path))
-			>= sizeof(path))
-		return;
 	// 6 Dec 2026 (audit 3.8): Haiku's driver settings parser, as the
-	// radeon_hd driver and SkiaOffscreen read the same file, from the
-	// same directory (B_USER_SETTINGS_DIRECTORY/kernel/drivers). A value
-	// is a whole word: "gpu_draw false_extra" is not "false".
-	void* handle = load_driver_settings("radeon_hd");
+	// radeon_hd driver and SkiaOffscreen read the same file
+	// (r5_gpu_settings.h). A value is a whole word: "gpu_draw false_extra"
+	// is not "false".
+	void* handle = r5_gpu_settings_load();
 	if (handle == NULL) {
 		fprintf(stderr, "app_server: radeon_hd settings none\n");
 		syslog(LOG_INFO, "app_server: radeon_hd settings none\n");

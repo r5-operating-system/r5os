@@ -8,6 +8,7 @@
 
 
 #include "r5_gpu.h"
+#include "r5_gpu_settings.h"
 #include "r5_selftest_ib.h"
 
 #include <FindDirectory.h>
@@ -681,26 +682,14 @@ stage_selftest(FILE* out)
 static bool
 isolation_requested()
 {
-	char base[512];
-	char path[640];
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, -1, false, base, sizeof(base))
-			!= B_OK)
+	// Login starts this as the person who signed in: read the file the
+	// driver reads, not the one in that person's home.
+	void* settings = r5_gpu_settings_load();
+	if (settings == NULL)
 		return false;
-	snprintf(path, sizeof(path), "%s/kernel/drivers/radeon_hd", base);
-	FILE* file = fopen(path, "r");
-	if (file == NULL)
-		return false;
-	bool on = false;
-	char line[256];
-	while (fgets(line, sizeof(line), file) != NULL) {
-		char key[64];
-		char value[64];
-		if (sscanf(line, " %63s %63s", key, value) != 2)
-			continue;
-		if (strcmp(key, "gpu_isolation_test") == 0)
-			on = strcmp(value, "true") == 0 || strcmp(value, "1") == 0;
-	}
-	fclose(file);
+	bool on = get_driver_boolean_parameter(settings, "gpu_isolation_test",
+		false, false);
+	unload_driver_settings(settings);
 	return on;
 }
 

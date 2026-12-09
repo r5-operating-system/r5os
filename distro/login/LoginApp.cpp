@@ -33,6 +33,7 @@
 #include <WindowEffects.h>
 #include "KeyStoreCrypto.h"
 #include "KeyStoreProtocol.h"
+#include <r5_gpu_settings.h>
 // SPDX-SnippetEnd
 
 #include <Alert.h>
@@ -2004,23 +2005,12 @@ LoginApp::_StartVirtualBoxGuest(const char* login)
 static bool
 gpu_selftest_requested()
 {
-	char path[B_PATH_NAME_LENGTH];
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, -1, false, path,
-			sizeof(path)) != B_OK)
+	void* settings = r5_gpu_settings_load();
+	if (settings == NULL)
 		return false;
-	if (strlcat(path, "/kernel/drivers/radeon_hd", sizeof(path))
-			>= sizeof(path))
-		return false;
-	FILE* file = fopen(path, "r");
-	if (file == NULL)
-		return false;
-	bool on = false;
-	char line[256];
-	while (fgets(line, sizeof(line), file) != NULL) {
-		if (strncmp(line, "gpu_selftest true", 17) == 0)
-			on = true;
-	}
-	fclose(file);
+	bool on = get_driver_boolean_parameter(settings, "gpu_selftest", false,
+		false);
+	unload_driver_settings(settings);
 	return on;
 }
 // SPDX-SnippetEnd
