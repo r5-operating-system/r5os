@@ -331,6 +331,7 @@ class InputServer : public BApplication {
 		bool			_MayChangeSettings(const BMessage* message);
 		static bool		_TeamRuns(team_id team, const char* path);
 		void			_PostLocal(BMessage* message);
+		void			_SaveLater(uint32 what);
 
 		BLocker			fInputMethodLineLock;
 		uid_t			fInputMethodUid;
