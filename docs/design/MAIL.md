@@ -51,6 +51,7 @@ Every state exists in R5 and R5 Modern, light and dark, with and without GPU: co
 | 22 | Sendan's own settings | A `BSettingsWindow` like Writan's, with the pages Reading, Writing and Signatures, holding Haiku Mail's settings (`Prefs.cpp:158-256`) |
 | 23 | Feature parity | Sendan aims at the mail part of the new Outlook for Windows. First version: conversations, flag, undo send, send later, read receipts. Later: pin, snooze. Rules: later, [#5094](https://github.com/r5-operating-system/r5os/issues/5094). See "Feature parity with Mail for Windows" |
 | 24 | Card corners | Under R5 Modern every card strip has round corners (8), the attachments and the account cards too |
+| 25 | App icon | **Writan's tile with an envelope drawn as one line** in the R5 pebble colours, its shadow to the lower left, no black outline. The same tile, perspective and shadows as Writan (`scripts/build_writan_svg.py`), so the two read as one family. Rejected on the way: Haiku's envelope or mailbox on the tile, a V, a paper plane, an arrow, a Y, an @, and a stamp in the corner. Files: `mail-mockup/sendan-icon.svg` and `sendan-icon-flat.svg` (the flat design with the perspective matrix), GPL-3.0-or-later like Writan's icon because of the pebble colours. In the implementation round they move to `distro/artwork/` with their own build script, and the HVIF keeps the flat paths with HVIF's perspective transformer, as Writan's does |
 
 ## Inventory
 
