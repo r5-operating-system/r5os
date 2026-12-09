@@ -10,6 +10,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-09 - Network and accounts: an unused Wi-Fi window removed, group checks safe from any thread
+
+- **Problem:** the reuse audit of `distro/` (`docs/reviews/REUSE-AUDIT-DISTRO-2026-12.md`, B1, B6) found that `distro/network/WiFiWindow.{cpp,h}` was compiled into NetworkStatus but never opened: its Wi-Fi entry opens `r5_settings_open_page("wifi")`. And `AccountAdmin.cpp`, which runs in Login, looked groups up with `getgrnam()`, whose one shared buffer another thread may overwrite, while `r5_admin_in_admin_group()` (getgrnam_r) already answers "is this person in admin".
+- **What changed:** `distro/network/WiFiWindow.*` is deleted, with its include in `NetworkStatusView.cpp`, its line in the NetworkStatus Jamfile, and `copy_sources()` in `apply-wifi.py`. `docs/MULTIUSER.md` says what `apply-wifi.py` still does. In `AccountAdmin.cpp` the admin membership check is `r5_admin_in_admin_group()`; every other group lookup goes through a new `find_group()` and `group_has_member()` on `getgrnam_r()`.
+- **Behaviour:** nothing changes on screen. The Wi-Fi program (`distro/wifi/app`) has a window of the same name and is not touched.
+- **Tested:** not built and not run (no build in this session). To check in the lead's build: NetworkStatus in the Deskbar opens the Wi-Fi page from its menu; in Settings › Accounts, make a standard account an administrator and back, and sign in as it; the administrator prompt still accepts an administrator.
+
 ## 2026-12-09 - Writan: chrome from libr5ui, one copy left
 
 - **Problem:** Sendan round 1 (#5101) moved Writan's glass chrome into libr5ui (`<ChromeView.h>`: `BChromeView`, `BChromeMenuBar`, `BToolSeparator`, `set_chrome_glass()`), but Writan kept its own copy in `Chrome.h`/`Chrome.cpp`, so there were two.
