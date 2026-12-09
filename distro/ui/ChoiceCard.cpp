@@ -725,22 +725,18 @@ BChoiceCard::Draw(BRect updateRect)
 	SetDrawingMode(B_OP_COPY);
 	// The corners outside the round card show the parent, glass too
 	// (B_TRANSPARENT_BACKGROUND); no fill of the parent's colour.
-	SetHighColor(base);
-	FillRoundRect(bounds, radius, radius);
+	// The line is a filled ring, so its arcs match the sides.
 	if (enabled && (chosen || focused)) {
 		// The mockup's selection: a 1 px border and a 1 px ring.
 		rgb_color ring = chosen ? accent
 			: ui_color(B_KEYBOARD_NAVIGATION_COLOR);
-		SetHighColor(ring);
-		StrokeRoundRect(bounds, radius, radius);
-		StrokeRoundRect(bounds.InsetByCopy(1, 1), radius, radius);
-	} else {
+		r5ui_fill_framed(this, bounds, radius, ring, base, 2);
+	} else if (fData->dashed) {
+		r5ui_fill_round_rect(this, bounds, radius, base);
 		SetHighColor(border);
-		if (fData->dashed)
-			r5ui_stroke_dashed_round(this, bounds, radius);
-		else
-			StrokeRoundRect(bounds, radius, radius);
-	}
+		r5ui_stroke_dashed_round(this, bounds, radius);
+	} else
+		r5ui_fill_framed(this, bounds, radius, border, base);
 
 	if (fData->picture != NULL) {
 		// SetPicture(): the picture across the top, scaled to the card's

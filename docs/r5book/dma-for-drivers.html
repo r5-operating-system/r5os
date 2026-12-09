@@ -50,7 +50,7 @@
 			<tr><th>Module</th><td>B_DMA_MODULE_NAME, "generic/dma/v1", fetched with get_module()</td></tr>
 			<tr><th>Source</th><td>distro/kernel/src/add-ons/kernel/generic/dma</td></tr>
 			<tr><th>Contract</th><td>docs/KERNEL.md, "DMA mapping and the IOMMU"</td></tr>
-			<tr><th>First user</th><td>DMAResource (disk drivers) and the FreeBSD compat bus_dma (network and Wi-Fi drivers)</td></tr>
+			<tr><th>First user</th><td>DMAResource (disk drivers), the FreeBSD compat bus_dma (network and Wi-Fi drivers), NVMe, xHCI, HD Audio and the Realtek card reader</td></tr>
 		</table>
 
 		<section class="entry" id="overview">
@@ -191,6 +191,21 @@ read_from_device(device_node* node, void* buffer, size_t length)
 			itself. <code class="inline">DMAResource::Init(node, ...)</code> looks the device up, and the
 			resource maps every transfer and gives it back. A driver that only had restrictions passes its node
 			too: <code class="inline">Init(node, restrictions, blockSize, bufferCount, bounceBufferCount)</code>.</p>
+			<p>The vecs of an <code class="inline">IOOperation</code> stay physical, because the bounce buffer
+			is copied by physical address. Give the device the addresses its <code class="inline">DMABuffer</code>
+			hands out:</p>
+			<div class="member"><div class="sig">status_t DMABuffer::DeviceAddress(generic_addr_t physical, generic_size_t length, generic_addr_t* _device) const;</div>
+				<p>The device address of a physical run inside the buffer. Without a mapping (no IOMMU, or
+				pass-through) it is the physical address. <code class="inline">B_BAD_ADDRESS</code> when the run is
+				not inside one mapping.</p></div>
+			<div class="member"><div class="sig">status_t DMABuffer::DeviceVecs(const generic_io_vec* vecs, uint32 count, generic_io_vec* deviceVecs) const;</div>
+				<p>The same for every vec: pass <code class="inline">operation-&gt;Vecs()</code> and
+				<code class="inline">VecCount()</code>, and an array of that many entries for the result. The
+				mapping lasts until the operation is finished, so the device may use the addresses until then.</p></div>
+			<p>Both are kernel-private, like <code class="inline">DMAResource</code>. A driver behind a
+			<code class="inline">DMAResource</code> that wants to be translated calls
+			<code class="inline">request_translation()</code> on its device before the resource maps anything,
+			then uses only these addresses (the NVMe disk and the card reader do).</p>
 			<p>Network and Wi-Fi drivers from FreeBSD use <code class="inline">bus_dma</code>. The compat
 			layer maps their segments in <code class="inline">bus_dmamap_load()</code> and gives them back in
 			<code class="inline">bus_dmamap_unload()</code>, so these drivers need no change.
@@ -227,7 +242,7 @@ iommu_translate mt7922wifi</pre>
 		<section class="entry" id="limits">
 			<div class="entry-header"><h2 class="plain">Limits</h2></div>
 			<ul>
-				<li>Only devices that call <code class="inline">request_translation()</code> can be translated; today that is the FreeBSD compat <code class="inline">bus_dma</code>. Every other device stays in pass-through.</li>
+				<li>Only devices that call <code class="inline">request_translation()</code> can be translated; today that is the FreeBSD compat <code class="inline">bus_dma</code>, the NVMe disk (<code class="inline">nvme_disk</code>), xHCI USB (<code class="inline">xhci</code>), HD Audio (<code class="inline">hda</code>) and the Realtek card reader (<code class="inline">rtsx</code>). Every other device stays in pass-through.</li>
 				<li>At most 32 translated devices, 2 GiB of device addresses each.</li>
 				<li>AMD IOMMU only, on AMD64. Intel, ARM64 and RISC-V have no IOMMU module yet; their devices are <code class="inline">B_DMA_NO_IOMMU</code>.</li>
 				<li>PCI segment 0 only. No interrupt remapping.</li>

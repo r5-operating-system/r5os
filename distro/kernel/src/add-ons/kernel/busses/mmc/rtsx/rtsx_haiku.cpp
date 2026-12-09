@@ -13,6 +13,7 @@
 
 
 #include <new>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -20,6 +21,7 @@
 #include <PCI.h>
 #include <bus/PCI.h>
 #include <device_manager.h>
+#include <DMA.h>
 #include <r5_shutdown.h>
 #include <util/AutoLock.h>
 
@@ -346,6 +348,22 @@ free_softc(rtsx_softc* sc)
 		sc->pci->disable_msi(sc->device);
 		sc->pci->unconfigure_msi(sc->device);
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The chip is quiet (interrupts off, no command running): the buffer
+	// may leave its domain before the memory goes back.
+	if (sc->dma_mapped) {
+		sc->dma->unmap_physical(sc->dma_dev, sc->dma_phys,
+			RTSX_DMA_BUFSIZE);
+		sc->dma_mapped = false;
+	}
+	if (sc->dma_dev != NULL)
+		sc->dma->put_device(sc->dma_dev);
+	if (sc->dma != NULL)
+		put_module(B_DMA_MODULE_NAME);
+	free(sc->dma_vecs);
+	// SPDX-SnippetEnd
 	if (sc->dma_area >= 0)
 		delete_area(sc->dma_area);
 	if (sc->regs_area >= 0)
@@ -448,8 +466,66 @@ init_bus(device_node* node, void** _cookie)
 		free_softc(sc);
 		return B_NO_MEMORY;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sc->dma_physical = entry.address;
 	sc->dma_phys = entry.address;
 	memset(sc->dma_virt, 0, RTSX_DMA_BUFSIZE);
+
+	sc->dma_vecs = (generic_io_vec*)malloc(
+		sizeof(generic_io_vec) * RTSX_ADMA_MAX_DESC);
+	if (sc->dma_vecs == NULL) {
+		free_softc(sc);
+		return B_NO_MEMORY;
+	}
+
+	// The DMA layer: translation is opt-in (iommu_translate rtsx). It is
+	// asked for before anything is mapped, so the buffer and mmc_disk's
+	// DMAResource, which maps the data, land in the same domain. Without
+	// the module the reader uses physical addresses, as before.
+	if (get_module(B_DMA_MODULE_NAME, (module_info**)&sc->dma) != B_OK)
+		sc->dma = NULL;
+	else if (sc->dma->get_node_device(node, &sc->dma_dev) != B_OK) {
+		sc->dma_dev = NULL;
+		put_module(B_DMA_MODULE_NAME);
+		sc->dma = NULL;
+	}
+	if (sc->dma_dev != NULL) {
+		// An error leaves the reader in pass-through, still working.
+		sc->dma->request_translation(sc->dma_dev, "rtsx");
+
+		// Host commands are read, responses and ADMA status written.
+		generic_addr_t deviceAddress;
+		status_t status = sc->dma->map_physical(sc->dma_dev,
+			sc->dma_physical, RTSX_DMA_BUFSIZE, B_DMA_IO | B_READ_DEVICE,
+			&deviceAddress);
+		if (status != B_OK || deviceAddress + RTSX_DMA_BUFSIZE
+				> 0x100000000ULL) {
+			ERROR("%s: cannot map DMA memory: %s\n", chip->name,
+				strerror(status != B_OK ? status : B_BAD_ADDRESS));
+			if (status == B_OK) {
+				sc->dma->unmap_physical(sc->dma_dev, deviceAddress,
+					RTSX_DMA_BUFSIZE);
+			}
+			free_softc(sc);
+			return status != B_OK ? status : B_BAD_ADDRESS;
+		}
+		sc->dma_phys = deviceAddress;
+		sc->dma_mapped = true;
+
+		dma_device_info dmaInfo;
+		dmaInfo.size = sizeof(dmaInfo);
+		if (sc->dma->get_device_info(sc->dma_dev, &dmaInfo) == B_OK) {
+			dprintf("rtsx: %s: DMA device %02x:%02x.%x, %s, buffer at "
+				"%#" B_PRIxPHYSADDR "\n", chip->name, dmaInfo.pci_bus,
+				dmaInfo.pci_device, dmaInfo.pci_function,
+				dmaInfo.mode == B_DMA_TRANSLATED ? "translated"
+					: dmaInfo.mode == B_DMA_PASS_THROUGH ? "pass-through"
+					: "no IOMMU", sc->dma_phys);
+		}
+	}
+	// SPDX-SnippetEnd
 
 	uint16 command = pci->read_pci_config(device, PCI_command, 2);
 	command &= ~PCI_command_io;
@@ -645,6 +721,27 @@ do_io(void* controller, uint8_t command, IOOperation* operation,
 	MutexLocker locker(sc->lock);
 	if (!sc->powered)
 		return B_DEV_NO_MEDIA;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The operation's vecs are physical; the chip gets device addresses.
+	// mmc_disk's DMAResource mapped the buffer (bounce buffer included)
+	// for this device before the operation got here, and unmaps it after.
+	// In pass-through a device address is the physical address.
+	if (cmd.vec_count > RTSX_ADMA_MAX_DESC)
+		return B_BAD_VALUE;
+	if (operation->Buffer() != NULL) {
+		status_t status = operation->Buffer()->DeviceVecs(cmd.vecs,
+			cmd.vec_count, sc->dma_vecs);
+		if (status != B_OK) {
+			ERROR("no device address for the transfer: %s\n",
+				strerror(status));
+			return status;
+		}
+		cmd.vecs = sc->dma_vecs;
+	}
+	// SPDX-SnippetEnd
 
 	status_t status = rtsx_exec_command(sc, &cmd);
 

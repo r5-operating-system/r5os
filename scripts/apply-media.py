@@ -33,6 +33,8 @@ FILES = (
     "src/add-ons/media/media-add-ons/mixer/MixerInput.h",
     "src/add-ons/media/media-add-ons/mixer/VirtualSurround.cpp",
     "src/add-ons/media/media-add-ons/mixer/VirtualSurround.h",
+    # R5: the video window node runs in the team that asks for it
+    "src/add-ons/media/media-add-ons/videowindow/VideoAddOn.cpp",
     "src/add-ons/media/media-add-ons/multi_audio/MultiAudioAddOn.cpp",
     "src/add-ons/media/media-add-ons/multi_audio/MultiAudioAddOn.h",
     "src/add-ons/media/media-add-ons/multi_audio/MultiAudioDevice.h",
@@ -53,6 +55,8 @@ FILES = (
     "src/add-ons/kernel/drivers/audio/hda/hda_codec_defs.h",
     "src/add-ons/kernel/drivers/audio/hda/hda_controller.cpp",
     "src/add-ons/kernel/drivers/audio/hda/hda_multi_audio.cpp",
+    # R5: device addresses from the DMA layer (IOMMU round 3)
+    "src/add-ons/kernel/drivers/audio/hda/driver.h",
     "headers/os/drivers/AudioAmp.h",
     "src/add-ons/kernel/generic/audio_amp/Jamfile",
     "src/add-ons/kernel/generic/audio_amp/audio_amp.cpp",

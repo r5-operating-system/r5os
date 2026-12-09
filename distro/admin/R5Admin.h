@@ -10,8 +10,10 @@
  * another uid 0 process there. A service that decides by the sender (an
  * administrator, uid 0, a team with a grant) reads such requests from its
  * own port instead. The kernel gives the uid, group and team of every
- * message on a port (get_port_message_info_etc()), and nobody can change
- * those.
+ * message on a port, and nobody can change those. The service reads the
+ * message and its sender in one step (_kern_r5_read_port_with_info_etc()),
+ * and only the team that owns or made a port, or uid 0, may read it
+ * (docs/KERNEL.md, "Ports").
  *
  * Service: r5_admin_port_start() once; answer R5_ADMIN_PORT_REQUEST on the
  * normal looper with r5_admin_port_reply(); decide in the handler by the
