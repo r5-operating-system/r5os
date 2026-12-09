@@ -64,6 +64,11 @@ All rights reserved.
 #include <NodeInfo.h>
 
 #include "icons.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Pebble.h>
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -177,9 +182,12 @@ TBarMenuBar::TBarMenuBar(BRect frame, const char* name, TBarView* barView)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #else
-	icon = BTranslationUtils::GetBitmap(B_PNG_FORMAT, "r5_deskbar_logo.png");
+	// The one pebble (R5Pebble.h), drawn at its own size so it stays sharp
+	// at every font size; it was the fixed 28 x 22 r5_deskbar_logo.png
+	// (22 pixels of pebble, 3 on each side).
+	icon = r5_pebble_bitmap(R5Deskbar::Size(22));
 	if (icon != NULL)
-		fSymbolWidth = icon->Bounds().Width() + 1;
+		fSymbolWidth = icon->Bounds().Width() + 1 + 2 * R5Deskbar::Size(3);
 #endif
 // SPDX-SnippetEnd
 

@@ -5,9 +5,6 @@ UsePrivateSystemHeaders ;
 
 SubDirHdrs [ FDirName $(HAIKU_TOP) src kits tracker ] ;
 SubDirHdrs [ FDirName $(HAIKU_TOP) src servers launch ] ;
-# The R5 wave pebble (r5_pebble.inc, GPL-3.0-or-later artwork) from
-# Settings, the same file About R5 and Home draw.
-SubDirHdrs [ FDirName $(HAIKU_TOP) src preferences settings ] ;
 
 # R5: the installer window of docs/design/INSTALLER.md (InstallWindow,
 # InstallViews, EraseAlert, DiskList, InstallLog) replaces Haiku's

@@ -24,6 +24,8 @@
 
 #include "UserListItem.h"
 
+#include "CardDrawing.h"
+
 #include <Bitmap.h>
 #include <Catalog.h>
 #include <Font.h>
@@ -317,9 +319,8 @@ BUserListItem::DrawItem(BView* owner, BRect itemRect, bool complete)
 					- statusHeight.descent) / 2.0f + statusHeight.ascent;
 			float dotCenterY = statusY - (statusHeight.ascent * 0.35f);
 			rgb_color green = ui_color(B_SUCCESS_COLOR);
-			owner->SetHighColor(green);
-			owner->FillEllipse(BPoint(statusLeft + dotRadius, dotCenterY),
-				dotRadius, dotRadius);
+			r5ui_fill_ellipse(owner, BPoint(statusLeft + dotRadius,
+				dotCenterY), dotRadius, dotRadius, green);
 			owner->SetFont(&statusFont);
 			owner->DrawString(signedInText.String(),
 				BPoint(statusLeft + dotRadius * 2.0f + 4.0f * u, statusY));

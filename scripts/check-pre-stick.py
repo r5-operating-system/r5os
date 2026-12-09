@@ -39,7 +39,19 @@ PACKAGES = (
     "vulkanteapot-1.0.0-6-x86_64.hpkg",
 )
 
-HAIKU_PKG = "haiku-r1~beta6_r5_2026.1_dev-1-x86_64.hpkg"
+def _first_line(path: Path) -> str:
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            return line
+    raise SystemExit(f"{path} is empty")
+
+
+# The system package as PackageRules names it from HAIKU_REVISION
+# (scripts/r5-version.sh --revision, with "-" and "+" turned into "_").
+_REVISION = "r5_{}_{}".format(_first_line(ROOT / "distro" / "BUILD"),
+    _first_line(ROOT / "distro" / "VERSION")).replace("-", "_").replace("+", "_")
+HAIKU_PKG = f"haiku-r1~beta6_{_REVISION}-1-x86_64.hpkg"
 BUILT = {
     "r5-gpu-selftest": (
         f"{GENERATED}/objects/haiku/x86_64/release/bin/r5-gpu-selftest/r5-gpu-selftest",

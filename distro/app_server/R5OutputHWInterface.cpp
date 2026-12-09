@@ -10,6 +10,7 @@
 
 #include "R5OutputHWInterface.h"
 
+#include <fcntl.h>
 #include <new>
 #include <stdio.h>
 #include <stdlib.h>
@@ -759,9 +760,20 @@ R5OutputHWInterface::_Dump()
 		fScreenID);
 	char temporary[72];
 	snprintf(temporary, sizeof(temporary), "%s.new", path);
-	FILE* file = fopen(temporary, "wb");
-	if (file == NULL)
+	// Accounts and privilege audit, P7's mistake elsewhere: app_server is
+	// uid 0 and /tmp is everybody's. A link put at the temporary name took
+	// the write to any file. Remove the name, make it new, never follow.
+	unlink(temporary);
+	int fd = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW
+		| O_CLOEXEC, 0600);
+	if (fd < 0)
 		return;
+	FILE* file = fdopen(fd, "wb");
+	if (file == NULL) {
+		close(fd);
+		unlink(temporary);
+		return;
+	}
 	uint32 width = fFront->Width();
 	uint32 height = fFront->Height();
 	fprintf(file, "P6\n%" B_PRIu32 " %" B_PRIu32 "\n255\n", width, height);

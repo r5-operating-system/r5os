@@ -31,6 +31,12 @@
 #include <bus/PCI.h>
 #include <condition_variable.h>
 #include <lock.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <DMA.h>
+#include <util/iovec_support.h>
+// SPDX-SnippetEnd
 
 #include "mmc.h"
 
@@ -88,7 +94,26 @@ struct rtsx_softc {
 
 	area_id			dma_area;
 	uint8*			dma_virt;		/* host command buffer, then ADMA table */
-	phys_addr_t		dma_phys;
+	phys_addr_t		dma_phys;		/* the address the chip is given */
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/*
+	 * The DMA layer. dma_phys is the device address of the buffer: the
+	 * physical address in pass-through, an IOMMU address when translated.
+	 * dma_vecs holds the device addresses of one transfer (do_io, under
+	 * lock), RTSX_ADMA_MAX_DESC entries.
+	 */
+	struct dma_module_info*	dma;
+	dma_device		dma_dev;
+	phys_addr_t		dma_physical;	/* the memory behind dma_phys */
+	bool			dma_mapped;		/* dma_phys came from map_physical */
+	generic_io_vec*	dma_vecs;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 
 	uint32			irq;
 	bool			msi;

@@ -7,11 +7,14 @@
 #include "R5Storage.h"
 
 #include <pwd.h>
+#include <string.h>
 #include <sys/stat.h>
 
 #include <Directory.h>
+#include <DiskDevice.h>
 #include <Entry.h>
 #include <FindDirectory.h>
+#include <fs_info.h>
 #include <Path.h>
 
 
@@ -89,4 +92,37 @@ r5_find_documents_directory(BPath* path, bool create, uid_t user)
 	if (status != B_OK)
 		return status;
 	return path->SetTo(&entry);
+}
+
+
+bool
+r5_is_external_disk(const BDiskDevice* device)
+{
+	if (device == NULL)
+		return false;
+	BPath devicePath;
+	if (device->GetPath(&devicePath) != B_OK || devicePath.Path() == NULL)
+		return false;
+
+	// "/dev/disk/usb/0/0/raw" -> "/dev/disk/usb/0/0/"
+	BString directory(devicePath.Path());
+	int32 slash = directory.FindLast('/');
+	if (slash < 0)
+		return false;
+	directory.Truncate(slash + 1);
+
+	// Never the disk R5 started from; when that is not known, no disk is
+	// taken for an external one.
+	fs_info bootInfo;
+	dev_t bootDevice = dev_for_path("/boot");
+	if (bootDevice < 0 || fs_stat_dev(bootDevice, &bootInfo) != 0)
+		return false;
+	if (strncmp(bootInfo.device_name, directory.String(),
+			directory.Length()) == 0) {
+		return false;
+	}
+
+	return device->IsRemovableMedia()
+		|| directory.StartsWith("/dev/disk/usb/")
+		|| directory.StartsWith("/dev/disk/mmc/");
 }
