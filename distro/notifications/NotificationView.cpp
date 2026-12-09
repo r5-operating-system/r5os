@@ -38,11 +38,7 @@
 #include <Catalog.h>
 #include <algorithm>
 #include <math.h>
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 #include <unistd.h>
-// SPDX-SnippetEnd
 #include <string.h>
 #include <R5Icons.h>
 
