@@ -513,6 +513,18 @@ extern status_t		_kern_writev_port_etc(port_id id, int32 msgCode,
 extern status_t		_kern_get_port_message_info_etc(port_id port,
 						port_message_info *info, size_t infoSize, uint32 flags,
 						bigtime_t timeout);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Accounts audit P2: a message and the sender the kernel named for it, in
+// one step (docs/KERNEL.md, "Ports"). Only the team that owns or made the
+// port, or uid 0, may read it. A message larger than bufferSize stays in
+// the port: B_BUFFER_OVERFLOW, with its size and sender in info.
+extern ssize_t		_kern_r5_read_port_with_info_etc(port_id port,
+						int32 *msgCode, void *msgBuffer, size_t bufferSize,
+						port_message_info *info, size_t infoSize,
+						uint32 flags, bigtime_t timeout);
+// SPDX-SnippetEnd
 
 // debug support functions
 extern status_t		_kern_kernel_debugger(const char *message);

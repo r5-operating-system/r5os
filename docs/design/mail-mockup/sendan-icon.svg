@@ -1,0 +1,18 @@
+<!--
+  SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+  SPDX-License-Identifier: GPL-3.0-or-later
+  Sendan app icon, owner's choice 9 Dec 2026 (docs/design/MAIL.md, decision 25).
+  Writan's tile and perspective (scripts/build_writan_svg.py) with an envelope
+  drawn as one line in the R5 pebble colours (distro/artwork/brand-kit/r5-symbol.svg),
+  so this file is GPL-3.0-or-later like distro/artwork/.
+  The icon, at every size.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="512" height="512">
+<defs><linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="75.98" y1="22.58" x2="151.40" y2="224.28"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#f6f6f7"/><stop offset="1" stop-color="#e8e8eb"/></linearGradient><linearGradient id="env" gradientUnits="userSpaceOnUse" x1="59.09" y1="63.79" x2="202.83" y2="178.53"><stop offset="0" stop-color="#0084ff"/><stop offset=".45" stop-color="#3898ff"/><stop offset=".72" stop-color="#65b891"/><stop offset="1" stop-color="#ffb800"/></linearGradient></defs>
+<path d="M 33.95,33.50 L 203.21,21.12 C 211.44,20.52 219.11,26.65 220.40,34.87 L 246.90,203.52 C 248.37,212.88 242.52,221.59 233.77,222.94 L 52.77,250.74 C 42.65,252.30 33.72,245.19 32.90,234.92 L 18.15,50.86 C 17.43,41.94 24.53,34.19 33.95,33.50 Z" fill="#000" opacity=".16"/>
+<path d="M 31.57,30.68 L 200.92,18.47 C 208.64,17.92 215.83,23.67 217.03,31.36 L 243.31,199.73 C 244.68,208.49 239.18,216.63 230.97,217.87 L 49.99,245.28 C 40.51,246.72 32.15,240.06 31.38,230.46 L 16.75,46.90 C 16.08,38.56 22.74,31.31 31.57,30.68 Z" fill="#000" opacity=".22"/>
+<path d="M 27.96,25.95 L 199.29,13.91 C 206.49,13.41 213.20,18.77 214.31,25.93 L 240.70,195.80 C 241.97,203.96 236.83,211.52 229.17,212.66 L 46.07,240.00 C 37.22,241.32 29.43,235.12 28.72,226.18 L 14.11,41.01 C 13.49,33.26 19.72,26.53 27.96,25.95 Z" fill="url(#tile)" stroke="#000" stroke-opacity=".12" stroke-width="1"/>
+<path d="M 43.63,82.62 L 182.43,69.93 L 197.53,177.10 L 53.71,196.32 Z M 62.29,97.51 L 69.79,176.30 L 179.13,162.41 L 168.96,87.10 Z M 62.29,97.51 L 63.19,106.94 L 122.94,146.30 L 170.18,96.12 L 168.96,87.10 L 155.00,88.46 L 120.43,124.55 L 77.26,96.05 Z" fill="#000" fill-rule="evenodd" opacity=".12"/>
+<path d="M 46.58,79.24 L 184.92,66.75 L 200.09,173.55 L 56.76,192.53 Z M 65.19,94.10 L 72.75,172.61 L 181.73,158.90 L 171.51,83.85 Z M 65.19,94.10 L 66.10,103.49 L 125.70,142.78 L 172.74,92.84 L 171.51,83.85 L 157.60,85.19 L 123.18,121.10 L 80.11,92.66 Z" fill="#000" fill-rule="evenodd" opacity=".2"/>
+<path d="M 51.36,72.63 L 188.90,60.53 L 204.17,166.63 L 61.70,185.14 Z M 69.90,87.43 L 77.56,165.40 L 185.89,152.04 L 175.60,77.48 Z M 69.90,87.43 L 70.82,96.76 L 130.15,135.91 L 176.83,86.41 L 175.60,77.48 L 161.76,78.78 L 127.60,114.37 L 84.73,86.03 Z" fill="url(#env)" fill-rule="evenodd"/>
+</svg>

@@ -349,6 +349,26 @@ Added 6 Dec 2026, after a QEMU run of `app_quit_stress` filled the guest's memor
 
 **Limits.** With swap on (the default: automatic), the killer acts only once RAM and swap are both full, so the desktop can be slow for minutes first while pages go to swap (QEMU run 8, two programs filling memory: about 3 minutes); issue #4948. A thread of a closed team that waits for pages in another kernel path (an area created fully locked, a file read through the file cache) still waits until the page daemon has freed pages, as in Haiku.
 
+## Ports
+
+Accounts audit P2 (December 2026, `docs/reviews/AUDIT-ACCOUNTS-PRIVILEGE-2026-12.md` on the audit branch). Until then any program could read the messages of any port, close or delete it, or give it to another team. A standard account could read a password from the port of Login, take down a system server, or take a uid 0 request off an admin port in the moment between the service looking at the sender and reading the message.
+
+**Who may do what.** Writing to a port stays open to every team, and so does information about a port (`get_port_info()`, `get_next_port_info()`, `port_count()`, `select_port()`): Haiku programs and the BeOS ABI depend on both. Reading a message, looking at the next message (`port_buffer_size_etc()`, `get_port_message_info_etc()`), `close_port()`, `delete_port()` and `set_port_owner()` are for these teams only, checked in the system call (`may_use_port()` in `port.cpp`):
+
+- the team that owns the port now;
+- the team that made the port, also after it gave the port away;
+- uid 0.
+
+Any other team gets `B_NOT_ALLOWED`. The kernel's own calls are not checked. The check is made again after a read has waited, right before the message is taken, so a team that held a port for one reply cannot wait on it for the next.
+
+The team that made a port keeps its rights because Haiku gives ports away and keeps reading them. `BMessage::SendMessage()` with a reply gives its reply port to the team it waits on, so that the port is deleted when that team dies, reads the reply itself and takes the port back (`set_port_owner()`); `KMessage::SendTo()` does the same. The app_server gives the port it reads a client from to the client. The registrar and launch_daemon make a program's looper port and give it to the program before it starts; launch_daemon deletes those ports again. A port can be given to any team, also of another account: a program waits on the registrar (uid 0) through its own reply port. Only a port the caller may use can be given away, so nobody can take another team's port or make it look like a uid 0 team's. The app_server reads the input_server's event port as uid 0.
+
+**Message and sender in one step.** `_kern_r5_read_port_with_info_etc(port, &code, buffer, size, &info, sizeof(info), flags, timeout)` (private, `<syscalls.h>`) reads a message and fills `port_message_info` (size, uid, group, team) from that same message, under the port's lock. A message larger than `size` stays in the port: the call returns `B_BUFFER_OVERFLOW` with its size and sender in `info`, and the caller makes room and reads again. The same rights apply as for `read_port_etc()`. Every R5 reader that decides by the sender uses it: the Admin Kit (`r5_admin_port_start()`, so sudo_server, Login and the other admin ports), the port proxies of the registrar, the app_server and the key store, the app_server's client links (`SenderLinkReceiver`), and `KMessage::ReceiveFrom()` in user space (the registrar's account requests). A service of another developer uses the Admin Kit.
+
+**What changes for programs.** A program that read, closed, deleted or gave away a port it neither made nor owns, without being uid 0, now gets `B_NOT_ALLOWED`. No program in the R5 tree does that; a third-party tool that drained or deleted other programs' ports (to clean up after a crash, say) must run as uid 0. Writing, `find_port()` and port information are unchanged, so a program that only links `libbe` works as before. A child after `fork()` is a new team: it cannot read a port its parent made before the fork, unless the parent gives it the port.
+
+**Also in this change.** A message written from fewer bytes than its size no longer hands the reader leftover kernel memory (the fix of an outside contributor that sat in an unused copy of `port.cpp`; the unused copy is gone).
+
 ## DMA mapping and the IOMMU
 
 Round 1 of #4719 (December 2026). Design and the register-by-register comparison with Linux: `docs/design/IOMMU-RESEARCH.md`, sections 7 and 8. For driver writers: the R5Book page "DMA for drivers" (`docs/r5book/dma-for-drivers.html`).
