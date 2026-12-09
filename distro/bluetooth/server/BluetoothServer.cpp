@@ -1432,7 +1432,7 @@ BluetoothServer::_R5VoiceEnabled()
 				== B_OK
 		&& homeCopy.Write("", 1) == 1) {
 		settings = parse_driver_settings_string(
-			(const char*)homeCopy.Buffer());
+			static_cast<const char*>(homeCopy.Buffer()));
 	}
 	if (settings == NULL) {
 		settings = load_driver_settings(
