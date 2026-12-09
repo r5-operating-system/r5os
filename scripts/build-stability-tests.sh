@@ -20,6 +20,10 @@
 #                                  Login (root; scripts/qemu-mount-owner.py)
 #   ether_ioctl_test               ethernet ioctls with user buffers (SMAP,
 #                                  scripts/ether-ioctl-guest.sh)
+#   user_boundary_test             the kernel/user boundary audit fixes
+#                                  (December 2026): bad addresses, ARP,
+#                                  GPU, FAT, seat devices; as a standard
+#                                  account and as root
 #   efi_boot_test                  the firmware boot entry and BootNext
 #                                  (root; scripts/efi-boot-root.sh)
 #   boot_try_test                  the boot counter R5BootTry (root;
@@ -46,6 +50,10 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/ether_ioctl_test" \
 	-I"$HAIKU/headers/private/net" -I"$HAIKU/headers/os/drivers" \
 	"$WIN/distro/tests/kernel/ether_ioctl_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/user_boundary_test" \
+	-I"$HAIKU/headers/private/net" -I"$HAIKU/headers/os/drivers" \
+	-I"$WIN/distro/graphics/headers/private/r5gpu" \
+	"$WIN/distro/tests/kernel/user_boundary_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/window_stress" \
 	"$WIN/distro/tests/app_server/window_stress.cpp" \
 	-L"$LIBS/kits" -lbe

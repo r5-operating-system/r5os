@@ -10,6 +10,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-09 - Kernel: programs can no longer reach kernel memory through drivers (audit K1-K10)
+
+- **Problem:** Gemini's kernel/user boundary audit (`docs/reviews/AUDIT-KERNEL-USER-BOUNDARY-2026-12.md` on branch `gemini/audit-kernel-user-boundary-2026-12-09`) found places where a program's pointer or count reached `user_memcpy()` unchecked, two races across a dropped GPU lock, an ARP table any account could change, a seat device mode that outlived its owner, and an unlimited GPU open. `user_memcpy()` does not check where it copies; `_user_ioctl()` only refuses an address at or above `KERNEL_BASE`, and a generic syscall checks nothing.
+- **What changed, per finding (each checked in the code first):**
+  - K1 (confirmed): `R5_GPU_SYNCOBJ_BATCH` QUERY wrote the points to `in.points` unchecked. New `gpu_copy_to_user()` checks the range, like `gpu_copy_user()` for the other direction.
+  - K2 (confirmed): `gpu_bo_create()` drops the GPU lock while it clears VRAM; a second thread of the same file passed the per-file limit too and wrote past `handles[]`. The handle is counted in `handlesPending` from the slot check until the fill returns, and `gpu_slot_take()` counts it.
+  - K4 (confirmed): `arp_control()` (generic syscall) read and wrote the caller's buffer unchecked. It now checks `is_user_address_range()` first.
+  - K5 (confirmed): `FAT_IOCTL_DUMP_DIR` wrote the count with `memcpy()` and `FAT_IOCTL_GET_UTF16_LONGNAME` used the program's buffer directly as name and output (SMAP panic on a normal buffer). Both now copy through a kernel buffer with a range check, and the copy back happens after the node lock is released. The directory dump (to the system log) is root only.
+  - K6 (partly real): the plain kernel-address write the audit describes is already refused by `_user_ioctl()`. A non-canonical address still reached `user_strlcpy()` and took a general protection fault in kernel mode, which panics. The three radeon_hd ioctls now check the whole range, and `RADEON_GET_PRIVATE_DATA` the length.
+  - K7 (confirmed): `r5_set_seat_owner()` changed the owner of a seat device but not a mode its previous owner had set (`chmod 666`). It now resets the mode to 0600 as well, and only root changes the mode or owner of a seat device.
+  - K8 (confirmed): every account could set, delete and flush ARP entries and stop ARP replies. Only reading stays open; changes need root.
+  - K9 (confirmed): `gpu_submit()` picked a free job before `gpu_wait_room()`, which may drop the lock; another submit could take the same job. The job is picked after the wait now.
+  - K10 (mechanism not real, problem real): the 16 in `r5_pasid_alloc(&sPasids, 16)` is a 16-bit width (65535 ids), not 16 slots. Each open still costs kernel memory and page-table pages from VRAM, without a limit. A program of an account other than root opens at most 16 render files, all programs of one account 64 (owner's choice, 9 Dec 2026). Root has no limit. The refusal is `B_NO_MORE_FDS`, logged once per team.
+  - Same mistake elsewhere (rule 5): `B_GET_VECTOR_ICON` in mmc_disk, nvme_disk and usb_disk wrote to `icon_data`, a pointer inside the request, unchecked; now checked (those devices are root only).
+- **New test:** `distro/tests/kernel/user_boundary_test.cpp` (built by `scripts/build-stability-tests.sh`) calls the fixed paths with a non-canonical address and with a normal buffer, as a standard account and as root. The GPU parts only run on a supported AMD GPU.
+- **Limits:** K3 (port.cpp) is done in its own change (#5106). K11 to K15 are out of scope. A file a previous seat owner already opened stays open after a switch (K7 resets the mode, not open files). The global PRT table (`sPrt[32]`) and the fence teams (`sFenceTeams[32]`) have no per-account share; the fence page is a fast path with a fallback, PRT only matters for sparse Vulkan resources. New finding, not fixed here: a #GP in kernel mode under `user_memcpy()` panics instead of going to the fault handler (`x86_unexpected_exception()`), so any driver that copies to an unchecked ioctl buffer can be stopped with a non-canonical address; `user_boundary_test gp` checks it.
+- **Tested:** nothing built or booted in this change (the lead builds). The K2 and K9 races are not reproduced by the test.
+
 ## 2026-12-09 - Mail: Sendan design round 2 (look, compose, settings, Microsoft Graph)
 
 - **Problem:** round 1 drew the windows from older screenshots and left the look, the compose window, Sendan's own settings and the Microsoft protocol open.
