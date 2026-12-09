@@ -269,9 +269,14 @@ def release_notes(version: str, build: int, sections, xz_size: int,
     limits = body("known-limits.md")
     for key, value in values.items():
         intro = intro.replace("{" + key + "}", value)
-    parts = [intro.strip(), "", "## What's new", ""]
-    for section_build, title, body in sections:
-        parts += [f"### {title} (Build {section_build})", "", body, ""]
+    if not previous_release_build() and (NOTES_DIR / "first-release.md").is_file():
+        # The first release: the whole picture instead of the last build.
+        parts = [intro.strip(), "", "## What's in R5", "",
+            body("first-release.md").strip(), ""]
+    else:
+        parts = [intro.strip(), "", "## What's new", ""]
+        for section_build, title, text in sections:
+            parts += [f"### {title} (Build {section_build})", "", text, ""]
     parts += [limits.strip(), "", "## Check your download", "",
         "```", sums.strip(), "```", "",
         "`SHA256SUMS.sig` is signed with the R5 release key "
@@ -458,8 +463,8 @@ def draft(args: argparse.Namespace) -> None:
     for name in assets + ("notes.md",):
         if not (out / name).is_file():
             die(f"{out / name} is missing")
-    for name in ("intro.md", "known-limits.md"):
-        if DRAFT_MARK in notes_text(name) and not args.draft_text_ok:
+    for name in ("intro.md", "known-limits.md", "first-release.md"):
+        if (NOTES_DIR / name).is_file() and DRAFT_MARK in notes_text(name) and not args.draft_text_ok:
             die(f"distro/release/{name} is still a draft the owner has not "
                 "approved (--draft-text-ok for a test draft)")
     commit = gh("api", f"repos/{REPO}/commits/{meta['commit']}",
