@@ -205,14 +205,17 @@ VSTAddOn::InstantiateNodeFor(const flavor_info* info, BMessage* config,
 	}
 
 	// Loaded once to see that it is one and to learn its name; the node
-	// loads it for itself.
-	VSTPlugin plugin;
-	if (plugin.LoadModule(path.String()) != B_OK) {
-		*err = B_BAD_DATA;
-		return NULL;
+	// loads it for itself. ~VSTPlugin() unloads it: UnLoadModule() keeps
+	// the plug-in marked active, so calling it here would close it twice.
+	BString name;
+	{
+		VSTPlugin plugin;
+		if (plugin.LoadModule(path.String()) != B_OK) {
+			*err = B_BAD_DATA;
+			return NULL;
+		}
+		name = plugin.ModuleName();
 	}
-	BString name(plugin.ModuleName());
-	plugin.UnLoadModule();
 
 	VSTNode* node = new(std::nothrow) VSTNode(this, name.String(),
 		path.String());
