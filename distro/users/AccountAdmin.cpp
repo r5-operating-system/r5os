@@ -3559,7 +3559,10 @@ handle_admin_message(BMessage* request, BMessage& reply)
 				|| strcmp(target, "network/wireless_networks") == 0
 				|| strcmp(target, "network/services") == 0
 				// DNS of Settings, Connections (4 Dec 2026)
-				|| strcmp(target, "network/resolv.conf") == 0) {
+				|| strcmp(target, "network/resolv.conf") == 0
+				// Let other devices find this computer (Settings,
+				// Discovery; reuse audit A4, 9 Dec 2026)
+				|| strcmp(target, "network/discovery") == 0) {
 				mkdir(kNetworkSettings, 0755);
 				fullPath.SetToFormat("/boot/system/settings/%s", target);
 			} else if (strcmp(target, "Repositories_settings") == 0) {
