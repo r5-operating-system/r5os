@@ -398,6 +398,71 @@ sender_is_drivesetup(team_id team)
 // SPDX-SnippetEnd
 
 
+/*!	Accounts and privilege audit P16 (9 Dec 2026): after a wrong password
+	the same uid waits 1, 2, 4 ... up to 300 seconds before sudo checks
+	another, so a program cannot try passwords one after the other. The
+	admin port has one thread, so no lock.
+*/
+struct password_failures {
+	uid_t		uid;
+	int32		count;
+	bigtime_t	notBefore;
+};
+static password_failures sPasswordFailures[16];
+
+
+static password_failures*
+password_failures_for(uid_t uid, bool create)
+{
+	password_failures* oldest = NULL;
+	for (size_t i = 0; i < B_COUNT_OF(sPasswordFailures); i++) {
+		password_failures& entry = sPasswordFailures[i];
+		if (entry.count > 0 && entry.uid == uid)
+			return &entry;
+		if (oldest == NULL || entry.notBefore < oldest->notBefore)
+			oldest = &entry;
+	}
+	if (!create)
+		return NULL;
+	oldest->uid = uid;
+	oldest->count = 0;
+	oldest->notBefore = 0;
+	return oldest;
+}
+
+
+static void
+password_failed(uid_t uid)
+{
+	password_failures* entry = password_failures_for(uid, true);
+	if (entry->count < 30)
+		entry->count++;
+	bigtime_t wait = (bigtime_t)1000000 << min_c(entry->count - 1, 9);
+	if (wait > 300000000LL)
+		wait = 300000000LL;
+	entry->notBefore = system_time() + wait;
+}
+
+
+static void
+password_matched(uid_t uid)
+{
+	password_failures* entry = password_failures_for(uid, false);
+	if (entry != NULL) {
+		entry->count = 0;
+		entry->notBefore = 0;
+	}
+}
+
+
+static bool
+password_must_wait(uid_t uid)
+{
+	password_failures* entry = password_failures_for(uid, false);
+	return entry != NULL && system_time() < entry->notBefore;
+}
+
+
 static status_t
 start_drivesetup_as_root()
 {
@@ -1032,11 +1097,28 @@ private:
 		}
 
 		if (needsPassword) {
+			if (password_must_wait(sender.uid)) {
+				BSecurityKit::BSecureBuffer::WipeMemory(
+					passwordCopy.LockBuffer(0),
+					(size_t)passwordCopy.Length());
+				passwordCopy.UnlockBuffer(0);
+				syslog(LOG_AUTH | LOG_WARNING,
+					"sudo: uid %d waits after wrong passwords",
+					(int)sender.uid);
+				reply->AddInt32("status", B_BUSY);
+				reply->AddString("error",
+					"Too many wrong passwords. Wait a moment and try again.");
+				return;
+			}
 			bool matched = r5_admin_verify_password(callerName.String(),
 				passwordCopy.String());
 			BSecurityKit::BSecureBuffer::WipeMemory(
 				passwordCopy.LockBuffer(0), (size_t)passwordCopy.Length());
 			passwordCopy.UnlockBuffer(0);
+			if (matched)
+				password_matched(sender.uid);
+			else
+				password_failed(sender.uid);
 			if (!matched) {
 				syslog(LOG_AUTH | LOG_WARNING,
 					"sudo: authentication failed for uid %d (%s)",

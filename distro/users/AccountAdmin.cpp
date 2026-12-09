@@ -3187,10 +3187,62 @@ handle_admin_message(BMessage* request, BMessage& reply)
 		}
 		case kMsgAdminUnlock:
 		{
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Accounts and privilege audit P16 (9 Dec 2026): this takes an
+			// administrator's password without a window, so any program
+			// could try passwords in the background. Only a program of the
+			// person whose desktop is shown may ask (not the guest, not a
+			// hidden desktop, not behind the lock), and after wrong
+			// passwords it waits: 1, 2, 4 ... up to 300 seconds.
+			uid_t uid = (uid_t)-1;
+			BString shown;
+			struct passwd* shownPwd = NULL;
+			if (!sender_is_root(request)) {
+				if (!sender_uid(request, uid) || signed_in_name(shown) != B_OK
+					|| (shownPwd = getpwnam(shown.String())) == NULL
+					|| shownPwd->pw_uid != uid
+					|| r5_admin_is_system_guest(uid)) {
+					status = B_NOT_ALLOWED;
+					error = B_TRANSLATE("That account cannot unlock settings.");
+					break;
+				}
+			}
+			static int32 sUnlockFailures = 0;
+			static bigtime_t sUnlockNotBefore = 0;
+			if (system_time() < sUnlockNotBefore) {
+				status = B_BUSY;
+				error = B_TRANSLATE("Too many wrong passwords. Wait a moment "
+					"and try again.");
+				syslog(LOG_AUTH | LOG_WARNING, "Login: unlock refused for "
+					"uid %d, waiting after wrong passwords", (int)uid);
+				break;
+			}
+			// SPDX-SnippetEnd
 			const char* name = NULL;
 			request->FindString("name", &name);
 			const char* password = request->GetString("password", "");
 			status = admin_check_password(name, password, error);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (status == B_PERMISSION_DENIED) {
+				if (sUnlockFailures < 30)
+					sUnlockFailures++;
+				bigtime_t wait = (bigtime_t)1000000 << min_c(sUnlockFailures - 1,
+					9);
+				if (wait > 300000000LL)
+					wait = 300000000LL;
+				sUnlockNotBefore = system_time() + wait;
+				syslog(LOG_AUTH | LOG_WARNING, "Login: wrong administrator "
+					"password from uid %d (%" B_PRId32 " in a row)", (int)uid,
+					sUnlockFailures);
+			} else if (status == B_OK) {
+				sUnlockFailures = 0;
+				sUnlockNotBefore = 0;
+			}
+			// SPDX-SnippetEnd
 			if (status == B_OK) {
 				remember_grant(sender);
 				refresh_machine_settings_access();
