@@ -139,4 +139,18 @@ status_t r5_replace_file(const char* path, const void* data, size_t size);
 status_t r5_replace_file_typed(const char* path, const void* data,
 	size_t size, const char* mimeType);
 
+// Added 9 Dec 2026. BView::FillRoundRect() and BView::FillEllipse() in the
+// view's high color, with the antialiased edge blended with what is already
+// in the view (B_OP_ALPHA, B_PIXEL_ALPHA, B_ALPHA_COMPOSITE), on a panel and
+// on glass alike. In B_OP_COPY Painter blends that edge with the view's low
+// color instead, which leaves light or dark corners wherever the low color is
+// not the color under the shape. A radius of 0 fills a square rect. The
+// view's drawing and blending modes are put back; the high color is not
+// changed.
+void r5_fill_round_rect(BView* view, BRect rect, float xRadius,
+	float yRadius);
+void r5_fill_ellipse(BView* view, BRect rect);
+void r5_fill_ellipse(BView* view, BPoint center, float xRadius,
+	float yRadius);
+
 #endif

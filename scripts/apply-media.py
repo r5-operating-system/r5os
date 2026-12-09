@@ -33,6 +33,8 @@ FILES = (
     "src/add-ons/media/media-add-ons/mixer/MixerInput.h",
     "src/add-ons/media/media-add-ons/mixer/VirtualSurround.cpp",
     "src/add-ons/media/media-add-ons/mixer/VirtualSurround.h",
+    # R5: the video window node runs in the team that asks for it
+    "src/add-ons/media/media-add-ons/videowindow/VideoAddOn.cpp",
     "src/add-ons/media/media-add-ons/multi_audio/MultiAudioAddOn.cpp",
     "src/add-ons/media/media-add-ons/multi_audio/MultiAudioAddOn.h",
     "src/add-ons/media/media-add-ons/multi_audio/MultiAudioDevice.h",
