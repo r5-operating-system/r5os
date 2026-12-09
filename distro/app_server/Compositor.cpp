@@ -183,6 +183,11 @@ load_settings(settings& out)
 		&& value >= 4 && value <= 1024)
 		out.lavapipeWindowBudget = value;
 	unload_driver_settings(handle);
+	// load_driver_settings() reads the system file, else the old one in
+	// /boot/home (home layout, 9 Dec 2026); the log names the one it found.
+	const char* path = "/boot/system/settings/kernel/drivers/radeon_hd";
+	if (access(path, F_OK) != 0)
+		path = "/boot/home/config/settings/kernel/drivers/radeon_hd";
 	fprintf(stderr, "app_server: radeon_hd settings %s\n", path);
 	syslog(LOG_INFO, "app_server: radeon_hd settings %s\n", path);
 }
