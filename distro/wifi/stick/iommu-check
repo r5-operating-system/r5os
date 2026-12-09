@@ -3,28 +3,45 @@
 # SPDX-License-Identifier: MIT
 #
 # IOMMU stick: PASS or FAIL per line for the current boot, after the Wi-Fi
-# network is joined and a page has loaded. The boot is the number
-# iommu-next noted in ~/iommu-stick/next (without a note, the settings file
-# says). Files go to ~/iommu-stick/boot<k>/ (boot<k>-2, ... when it already
+# network is joined, a page has loaded and an SD card is in the reader (with
+# a file system the desktop mounted). The boot is the number iommu-next
+# noted in ~/iommu-stick/next (without a note, the settings file says).
+# Files go to ~/iommu-stick/boot<k>/ (boot<k>-2, ... when it already
 # exists): check.txt, this boot's syslog, its IOMMU lines, ifconfig and the
 # settings file. read-stick-logs.py copies ~/iommu-stick.
-# IOMMU_DRIVER=ipro1000 is for QEMU, as in iommu-next.
+#
+# Per boot it checks the IOMMU lines, which driver is translated and that
+# each translated device has a domain of its own; then the data: the boot
+# volume and a mounted SD card get a 16 MiB file (the next boot reads it
+# back from the device), raw reads of the NVMe disk, the USB disk and the
+# SD card twice with the same sum, and a beep through the sound card (you
+# answer y or n). The NVMe disk is only written when R5 runs from it.
+#
+# IOMMU_BOOT2 and IOMMU_BOOT3 replace the driver lists, as in iommu-next;
+# IOMMU_DEVICES the devices this machine must have (QEMU: no card reader,
+# no Wi-Fi). IOMMU_NO_ASK=1 skips the beep question.
 
 fd() {
 	finddir "$1" 2>/dev/null || echo "$2"
 }
 
-driver=${IOMMU_DRIVER:-mt7922wifi}
+boot2=${IOMMU_BOOT2:-rtsx}
+boot3=${IOMMU_BOOT3:-rtsx,nvme_disk,xhci,hda,mt7922wifi}
+devices=${IOMMU_DEVICES:-rtsx nvme_disk xhci hda mt7922wifi}
 home=$(fd B_USER_DIRECTORY /boot/home)
 dir=$home/iommu-stick
 file=$(fd B_USER_SETTINGS_DIRECTORY "$home/config/settings")/kernel/drivers/kernel
 syslog=$(fd B_SYSTEM_LOG_DIRECTORY /boot/system/var/log)/syslog
 mkdir -p "$dir"
 
+translate=""
+[ -f "$file" ] && translate=$(sed -n 's/^iommu_translate *//p' "$file")
 boot=0
 if [ -f "$dir/next" ]; then
 	boot=$(cat "$dir/next")
-elif [ -f "$file" ] && grep -q '^iommu_translate' "$file"; then
+elif [ -n "$translate" ] && [ "$translate" = "$boot3" ]; then
+	boot=3
+elif [ -n "$translate" ]; then
 	boot=2
 elif [ -f "$file" ] && grep -q '^iommu true' "$file"; then
 	boot=1
@@ -49,8 +66,8 @@ else
 	cp "$syslog" "$out/syslog-boot.txt"
 fi
 rm -f "$all"
-grep -E 'amd_vi:|dma:|bus_dma|IO_PAGE_FAULT' "$out/syslog-boot.txt" \
-	> "$out/syslog-iommu.txt"
+grep -E 'amd_vi:|dma:|bus_dma|IO_PAGE_FAULT|DMA device|DMA [a-zA-Z -]*, chunk pool|DMAResource|rtsx:' \
+	"$out/syslog-boot.txt" > "$out/syslog-iommu.txt"
 ifconfig > "$out/ifconfig.txt" 2>&1
 [ -f "$file" ] && cp "$file" "$out/kernel"
 
@@ -76,13 +93,30 @@ expect() {
 refuse() {
 	if has "$1"; then result FAIL "$(line "$1")"; else result PASS "$2"; fi
 }
+# The driver's own line that names its DMA mode.
+mode_pattern() {
+	case "$1" in
+		nvme_disk) echo 'nvme_disk: DMA device' ;;
+		xhci) echo 'DMA [a-zA-Z -]*, chunk pool' ;;
+		hda) echo 'hda: DMA device' ;;
+		rtsx) echo 'rtsx: .*DMA device' ;;
+		*) echo "($1) translated" ;;
+	esac
+}
+present() {
+	case " $devices " in
+		*" $1 "*) return 0 ;;
+	esac
+	return 1
+}
 
-echo "iommu-check: boot $boot, driver $driver, files in $out" | tee "$out/check.txt"
+echo "iommu-check: boot $boot, files in $out" | tee "$out/check.txt"
 
 case "$boot" in
-	1) want="iommu true" ;;
-	2) want="iommu true iommu_translate $driver" ;;
-	*) want="?" ;;
+	1) want="iommu true"; list="" ;;
+	2) want="iommu true iommu_translate $boot2"; list=$boot2 ;;
+	3) want="iommu true iommu_translate $boot3"; list=$boot3 ;;
+	*) want="?"; list="" ;;
 esac
 got=""
 [ -f "$file" ] && got=$(grep '^iommu' "$file" | tr '\n' ' ' | sed 's/ *$//')
@@ -99,26 +133,192 @@ expect 'event log poller started' "no 'event log poller started' line"
 refuse 'IO_PAGE_FAULT' "no IO_PAGE_FAULT"
 refuse 'did not start:' "the IOMMU started"
 
-case "$boot" in
-	1)
-		refuse ' translated: domain' "no device translated (pass-through)"
-		;;
-	2)
-		expect "dma: translation asked for driver $driver" \
-			"no 'translation asked for driver $driver' line"
-		expect ' translated: domain' "no 'translated: domain' line"
-		expect "($driver) translated" "no '($driver) translated' line"
-		refuse "($driver) stays in pass-through" "$driver not refused"
-		refuse 'bus_dma: device address .* is outside the tag' "every bus_dma address fits its tag"
-		;;
-esac
+# The card reader: chip and card, on every boot.
+if present rtsx; then
+	expect 'rtsx: RTS' "rtsx found no chip"
+	expect 'rtsx: card inserted' "rtsx saw no card (is an SD card in the reader?)"
+	refuse 'rtsx: .*cannot map DMA memory\|rtsx: no device address' \
+		"rtsx has device addresses for its buffer and every transfer"
+fi
 
-if grep -q 'inet addr' "$out/ifconfig.txt"; then
-	result INFO "ifconfig saved; check that the Wi-Fi adapter has an address"
+# Each driver: translated when this boot's list names it, else not.
+if [ -n "$list" ]; then
+	expect "dma: translation asked for driver" \
+		"no 'translation asked for driver' line"
+fi
+for drv in $devices; do
+	case ",$list," in
+		*",$drv,"*)
+			expect "($drv) translated" "no '($drv) translated' line"
+			refuse "($drv) stays in pass-through" "$drv not refused"
+			pattern=$(mode_pattern "$drv")
+			if [ "$drv" != mt7922wifi ]; then
+				if grep -- "$pattern" "$out/syslog-boot.txt" \
+						| grep -q -v translated; then
+					result FAIL "$drv: $(grep -- "$pattern" "$out/syslog-boot.txt" | grep -v translated | tail -n 1)"
+				else
+					expect "$pattern.*translated" "$drv names no translated DMA"
+				fi
+			fi
+			;;
+		*)
+			refuse "($drv) translated" "$drv in pass-through"
+			pattern=$(mode_pattern "$drv")
+			if [ "$drv" != mt7922wifi ] && [ "$boot" != 0 ]; then
+				expect "$pattern.*pass-through" "$drv names no pass-through DMA"
+			fi
+			;;
+	esac
+done
+
+# Every translated device in a domain of its own.
+grep -o 'amd_vi: [0-9a-f:.]* translated: domain [0-9]*' "$out/syslog-boot.txt" \
+	| awk '{print $2, $5}' | sort -u > "$out/domains.txt"
+devs=$(awk '{print $1}' "$out/domains.txt" | sort -u | wc -l)
+doms=$(awk '{print $2}' "$out/domains.txt" | sort -u | wc -l)
+shared=$(awk '{print $2}' "$out/domains.txt" | sort | uniq -d | tr '\n' ' ')
+if [ -n "$list" ]; then
+	if [ "$devs" -gt 0 ] && [ -z "$shared" ] && [ "$devs" = "$doms" ]; then
+		result PASS "$devs translated devices, $doms domains, none shared"
+	else
+		result FAIL "translated devices $devs, domains $doms, shared: ${shared:-none} (domains.txt)"
+	fi
 else
-	result INFO "ifconfig saved, no address in it"
+	refuse ' translated: domain' "no device translated (pass-through)"
+fi
+if case ",$list," in *",mt7922wifi,"*) true ;; *) false ;; esac; then
+	refuse 'bus_dma: device address .* is outside the tag' \
+		"every bus_dma address fits its tag"
+fi
+
+# The data. The mount point and device of every volume at the top level.
+mounts=$out/mounts.txt
+: > "$mounts"
+for d in /*; do
+	[ -d "$d" ] || continue
+	info=$(df "$d" 2>/dev/null)
+	at=$(printf '%s\n' "$info" | sed -n 's/^ *Mounted at: //p')
+	dev=$(printf '%s\n' "$info" | sed -n 's/^ *Device: //p')
+	[ "$at" = "$d" ] && printf '%s\t%s\n' "$dev" "$d" >> "$mounts"
+done
+mount_of() {
+	grep "^/dev/disk/$1/" "$mounts" | head -n 1 | cut -f2
+}
+sum() {
+	md5sum < "$1" | cut -d' ' -f1
+}
+# read_back LABEL MOUNT: the file the previous boot wrote, now from the
+# device (a new boot has no cache of it).
+read_back() {
+	f="$2/iommu-stick-$1.bin"
+	note=$dir/sum-$1
+	if [ -f "$f" ] && [ -f "$note" ]; then
+		if [ "$(sum "$f")" = "$(cut -d' ' -f1 "$note")" ]; then
+			result PASS "$1: read back the file boot $(cut -d' ' -f2 "$note") wrote"
+		else
+			result FAIL "$1: the file boot $(cut -d' ' -f2 "$note") wrote reads back different"
+		fi
+	else
+		result INFO "$1: no file of an earlier boot to read back"
+	fi
+}
+# write_new LABEL MOUNT: 16 MiB for the next boot to read back.
+write_new() {
+	f="$2/iommu-stick-$1.bin"
+	rm -f "$f"
+	if dd if=/dev/urandom of="$f" bs=1048576 count=16 2>/dev/null \
+			&& sync; then
+		echo "$(sum "$f") $boot" > "$dir/sum-$1"
+		sync
+		result PASS "$1: wrote and synced 16 MiB to $f"
+	else
+		result FAIL "$1: cannot write $f"
+	fi
+}
+# raw_read LABEL CLASS: 32 MiB from the raw device, twice, the same sum.
+raw_read() {
+	raw=$(find "/dev/disk/$2" -name raw 2>/dev/null | head -n 1)
+	if [ -z "$raw" ]; then
+		result FAIL "$1: no raw device under /dev/disk/$2"
+		return
+	fi
+	a=$(dd if="$raw" bs=1048576 count=32 2>/dev/null | md5sum | cut -d' ' -f1)
+	b=$(dd if="$raw" bs=1048576 count=32 2>/dev/null | md5sum | cut -d' ' -f1)
+	if [ -n "$a" ] && [ "$a" = "$b" ]; then
+		result PASS "$1: read 32 MiB from $raw twice, same data"
+	else
+		result FAIL "$1: two reads of $raw differ or failed"
+	fi
+}
+
+if ! command -v md5sum > /dev/null; then
+	result FAIL "no md5sum, the data checks are skipped"
+else
+	bootdev=$(grep "	/boot\$" "$mounts" | cut -f1)
+	result INFO "boot volume on ${bootdev:-?}"
+
+	# The boot volume: the USB stick on the machine, the NVMe disk or USB
+	# disk in QEMU.
+	read_back boot /boot
+	write_new boot /boot
+
+	if present nvme_disk; then
+		raw_read nvme nvme
+		case "$bootdev" in
+			/dev/disk/nvme/*) ;;
+			*) result INFO "nvme: not written (R5 does not run from it)" ;;
+		esac
+	fi
+	if present xhci; then
+		raw_read usb usb
+		usb=$(mount_of usb)
+		if [ -z "$usb" ]; then
+			result FAIL "usb: no USB volume mounted"
+		elif [ "$usb" != /boot ]; then
+			read_back usb "$usb"
+			write_new usb "$usb"
+		fi
+	fi
+	if present rtsx; then
+		raw_read sd mmc
+		sd=$(mount_of mmc)
+		if [ -z "$sd" ]; then
+			result FAIL "sd: no SD card volume mounted (mount it, run iommu-check again)"
+		else
+			read_back sd "$sd"
+			write_new sd "$sd"
+		fi
+	fi
+fi
+
+# Sound: a beep through the sound card.
+if present hda; then
+	refuse 'hda: init_corb_rirb_pos failed\|hda: bad codec status\|hda: .*cannot map' \
+		"hda started"
+	if [ "${IOMMU_NO_ASK:-0}" = 1 ]; then
+		result INFO "sound: not asked"
+	else
+		beep
+		printf 'iommu-check: did you hear a beep? [y/n] '
+		read answer
+		if [ "$answer" = y ]; then
+			result PASS "sound: beep heard"
+		else
+			result FAIL "sound: no beep heard"
+		fi
+	fi
+fi
+
+if present mt7922wifi; then
+	if grep -q 'inet addr' "$out/ifconfig.txt"; then
+		result INFO "ifconfig saved; check that the Wi-Fi adapter has an address"
+	else
+		result INFO "ifconfig saved, no address in it"
+	fi
 fi
 
 echo "iommu-check: $pass PASS, $fail FAIL" | tee -a "$out/check.txt"
-echo "iommu-check: now write down whether a web page loaded (see the stick card)"
+if present mt7922wifi; then
+	echo "iommu-check: now write down whether a web page loaded (see the stick card)"
+fi
 sync

@@ -36,8 +36,17 @@ DMABuffer::Create(size_t count)
 {
 	ASSERT(count < (UINT32_MAX / sizeof(generic_io_vec)));
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// The vecs, then one mapping per vec (DMAResource::_MapVecs()).
+	ASSERT(count < (UINT32_MAX / sizeof(Mapping)));
+	size_t mappingsOffset = ROUNDUP(
+		sizeof(DMABuffer) + sizeof(generic_io_vec) * (count - 1),
+		sizeof(generic_addr_t));
 	DMABuffer* buffer = (DMABuffer*)malloc(
-		sizeof(DMABuffer) + sizeof(generic_io_vec) * (count - 1));
+		mappingsOffset + sizeof(Mapping) * count);
+// SPDX-SnippetEnd
 	if (buffer == NULL)
 		return NULL;
 
@@ -48,6 +57,8 @@ DMABuffer::Create(size_t count)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	buffer->fMapped = false;
 		// see DMAResource::_MapVecs()
+	buffer->fMappings = (Mapping*)((uint8*)buffer + mappingsOffset);
+	buffer->fMappingCount = 0;
 // SPDX-SnippetEnd
 	return buffer;
 }
@@ -70,6 +81,48 @@ DMABuffer::AddVec(generic_addr_t base, generic_size_t size)
 	vec.base = base;
 	vec.length = size;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+status_t
+DMABuffer::DeviceAddress(generic_addr_t physical, generic_size_t length,
+	generic_addr_t* _deviceAddress) const
+{
+	if (!fMapped) {
+		// No DMA layer for this resource: physical addresses, as before.
+		*_deviceAddress = physical;
+		return B_OK;
+	}
+
+	for (uint32 i = 0; i < fMappingCount; i++) {
+		const Mapping& mapping = fMappings[i];
+		if (physical >= mapping.physical
+			&& physical - mapping.physical <= mapping.length
+			&& length <= mapping.length - (physical - mapping.physical)) {
+			*_deviceAddress = mapping.device + (physical - mapping.physical);
+			return B_OK;
+		}
+	}
+	return B_BAD_ADDRESS;
+}
+
+
+status_t
+DMABuffer::DeviceVecs(const generic_io_vec* vecs, uint32 count,
+	generic_io_vec* deviceVecs) const
+{
+	for (uint32 i = 0; i < count; i++) {
+		status_t status = DeviceAddress(vecs[i].base, vecs[i].length,
+			&deviceVecs[i].base);
+		if (status != B_OK)
+			return status;
+		deviceVecs[i].length = vecs[i].length;
+	}
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 bool
@@ -933,9 +986,10 @@ dma_buffer_free(buffer)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 /*!	Maps every vec of \a buffer through the DMA layer. The vecs stay
 	physical addresses, because IOOperation copies bounce buffers by
-	physical address. That is only right when the device address equals the
-	physical address (no IOMMU, or pass-through); any other answer is
-	refused, and nothing stays mapped.
+	physical address; the device addresses are kept next to them, and the
+	driver asks for them with DMABuffer::DeviceAddress() or DeviceVecs()
+	(round 3 of the IOMMU work: a translated device behind a DMAResource,
+	the NVMe disk and the card reader). On an error nothing stays mapped.
 	Called with fLock held.
 */
 status_t
@@ -951,29 +1005,26 @@ DMAResource::_MapVecs(DMABuffer& buffer, bool write)
 	if (!write || buffer.BounceBuffer() != NULL)
 		flags |= B_READ_DEVICE;
 
+	DMABuffer::Mapping* mappings = buffer.Mappings();
+	buffer.SetMappingCount(0);
 	for (uint32 i = 0; i < buffer.VecCount(); i++) {
 		generic_io_vec& vec = buffer.VecAt(i);
 		generic_addr_t deviceAddress;
 		status_t status = fDMAModule->map_physical(fDMADevice,
 			(phys_addr_t)vec.base, (size_t)vec.length, flags, &deviceAddress);
-		if (status == B_OK && deviceAddress != vec.base) {
-			fDMAModule->unmap_physical(fDMADevice, deviceAddress,
-				(size_t)vec.length);
-			dprintf("DMAResource@%p: device address %#" B_PRIxGENADDR " is not the"
-				" physical address %#" B_PRIxGENADDR "; refused\n", this,
-				deviceAddress, vec.base);
-			status = B_NOT_SUPPORTED;
-		}
 		if (status != B_OK) {
 			for (uint32 j = 0; j < i; j++) {
-				generic_io_vec& mapped = buffer.VecAt(j);
-				fDMAModule->unmap_physical(fDMADevice, mapped.base,
-					(size_t)mapped.length);
+				fDMAModule->unmap_physical(fDMADevice, mappings[j].device,
+					(size_t)mappings[j].length);
 			}
 			return status;
 		}
+		mappings[i].physical = vec.base;
+		mappings[i].length = vec.length;
+		mappings[i].device = deviceAddress;
 	}
 
+	buffer.SetMappingCount(buffer.VecCount());
 	buffer.SetMapped(true);
 	return B_OK;
 }
@@ -1012,10 +1063,13 @@ DMAResource::_UnmapVecs(DMABuffer& buffer)
 
 	buffer.SetMapped(false);
 
-	for (uint32 i = 0; i < buffer.VecCount(); i++) {
-		generic_io_vec& vec = buffer.VecAt(i);
-		fDMAModule->unmap_physical(fDMADevice, vec.base,
-			(size_t)vec.length);
+	// What was mapped, not the vecs: an IOOperation may have cut those, and
+	// a translated device address is not the physical one.
+	DMABuffer::Mapping* mappings = buffer.Mappings();
+	for (uint32 i = 0; i < buffer.MappingCount(); i++) {
+		fDMAModule->unmap_physical(fDMADevice, mappings[i].device,
+			(size_t)mappings[i].length);
 	}
+	buffer.SetMappingCount(0);
 }
 // SPDX-SnippetEnd
