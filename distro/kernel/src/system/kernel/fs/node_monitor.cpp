@@ -110,11 +110,6 @@ class UserNodeListener : public UserMessagingListener {
 		UserNodeListener(port_id port, int32 token)
 			: UserMessagingListener(sNodeMonitorSender, port, token)
 		{
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
-			fR5Subject = NULL;
-			// SPDX-SnippetEnd
 		}
 
 		// SPDX-SnippetBegin
@@ -175,7 +170,7 @@ class UserNodeListener : public UserMessagingListener {
 	private:
 		UserNodeListener& operator=(const UserNodeListener& other);
 
-		r5_notice_subject* fR5Subject;
+		r5_notice_subject* fR5Subject = NULL;
 	// SPDX-SnippetEnd
 };
 
