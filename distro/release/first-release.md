@@ -1,7 +1,6 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 <!-- SPDX-License-Identifier: MIT -->
 <!-- The first release notes are this text (the owner's, 9 Dec 2026), then "Make a USB stick" from intro.md and the checksums; known-limits.md is left out because this text has its own. -->
-<!-- draft: not yet approved by the owner. scripts/publish-release.py refuses a draft until this line is gone. -->
 # R5 Operating System Alpha 1
 
 **A new beginning, a familiar feeling, and a whole lot more.**
