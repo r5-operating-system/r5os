@@ -365,8 +365,7 @@ IMAPProtocol::_CreateFolder(const BString& mailbox, const BString& separator)
 	nodeRef.device = ref.device;
 	nodeRef.node = folder->NodeID();
 	if (!IMAPFolder::IsOwn(ref)) {
-		fprintf(stderr, "IMAP: %s is not this person's, not watched
-",
+		fprintf(stderr, "IMAP: %s is not this person's, not watched\n",
 			path.Path());
 		status = B_NOT_ALLOWED;
 	} else
