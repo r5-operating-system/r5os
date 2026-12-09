@@ -106,7 +106,7 @@ private:
 			void				_Release(DecorAddOn* decor);
 			DesktopDecor*		_EntryFor(Desktop* desktop);
 			DecorAddOn*			_DecorFor(Desktop* desktop);
-			bool				_SettingsPath(Desktop* desktop, BPath& path);
+			bool				_SettingsHome(Desktop* desktop, BString& home);
 			bool				_LoadSettingsFromDisk(Desktop* desktop,
 									BString& decorPath);
 			bool				_SaveSettingsToDisk(Desktop* desktop,
