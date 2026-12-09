@@ -131,7 +131,11 @@ struct NetworkShares::Share {
 		mountAtStartup(true),
 		readOnly(false),
 		encrypt(false),
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		owner(kNoOwner),
+		// SPDX-SnippetEnd
 		hasPassword(false),
 		mounted(false),
 		wanted(false),
@@ -372,8 +376,12 @@ NetworkShares::HandleRequest(BMessage* request, const r5_admin_sender& sender,
 //	#pragma mark - the list
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 NetworkShares::_GetShares(BMessage& reply, uid_t sender, bool elevated)
+// SPDX-SnippetEnd
 {
 	AutoLocker<BLocker> locker(fLock);
 
@@ -416,9 +424,13 @@ NetworkShares::_GetShares(BMessage& reply, uid_t sender, bool elevated)
 /*!	Adds the share \a message describes, or changes the one it has the ID
 	of. Only the worker does this, and takes shares away.
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
 NetworkShares::_SetShare(const BMessage& message, int32& _id, uid_t sender,
 	bool elevated)
+// SPDX-SnippetEnd
 {
 	AutoLocker<BLocker> locker(fLock);
 
@@ -519,8 +531,12 @@ NetworkShares::_SetShare(const BMessage& message, int32& _id, uid_t sender,
 		== B_OK;
 
 	if (!isNew && previous.mounted) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (newPassword || changed.owner != previous.owner
 			|| changed.name != previous.name
+		// SPDX-SnippetEnd
 			|| changed.server != previous.server
 			|| changed.share != previous.share
 			|| changed.path != previous.path
@@ -922,8 +938,12 @@ NetworkShares::_Worker()
 			// SPDX-SnippetEnd
 			switch (job->what) {
 				case kSetNetworkShare:
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
 					error = _SetShare(*job->request, job->id, job->sender,
 						job->elevated);
+					// SPDX-SnippetEnd
 					break;
 				case kJobCheckPasswords:
 					_CheckPasswords();
@@ -945,7 +965,11 @@ NetworkShares::_Worker()
 					break;
 			}
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			_Reply(*job, error);
+			// SPDX-SnippetEnd
 			delete job->request;
 			delete job;
 		}
