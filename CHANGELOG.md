@@ -10,6 +10,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-08 - Drivers: virtio-net honors the nonblocking ioctl value
+
+- Problem: `ETHER_NONBLOCK` inverted the caller's value in the virtio-net
+  driver. A nonzero request disabled nonblocking mode and zero enabled it.
+- What changed: the driver now stores nonzero as nonblocking and zero as
+  blocking, matching the ethernet-driver interface and the other in-tree
+  drivers. Ported from RenkuOS PR #1058.
+- Test: AMD64 `jam -q -j4 virtio_net` passed. No QEMU boot or ioctl-level
+  runtime test; QEMU networking regression evidence exists only in the
+  original RenkuOS PR, not in R5.
+
 ## 2026-12-09 - IOMMU: round 2 passes on the reference machine (#4719)
 
 - **What ran:** the IOMMU stick of 9 Dec (round 2 code from #5079, planted with `scripts/plant-iommu-stick.sh` from #5088) on the reference machine with the MT7922 Wi-Fi card. Logs: `generated/boot-5625u-61/` (`iommu-stick/boot1`, `iommu-stick/boot2`).
