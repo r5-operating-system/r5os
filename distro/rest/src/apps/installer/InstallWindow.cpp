@@ -2020,6 +2020,18 @@ InstallWindow::_AskToStop()
 		B_TRANSLATE_COMMENT("Stop", "In alert after pressing Stop"), NULL,
 		B_WIDTH_AS_USUAL, B_STOP_ALERT);
 	alert->SetShortcut(0, B_ESCAPE);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The installer runs as uid 0: only the person at the screen answers
+	// (issue #5155).
+	if (r5_admin_guard_alert(alert) != B_OK) {
+		alert->Lock();
+		alert->Quit();
+		release_sem(fCancelSemaphore);
+		return;
+	}
+	// SPDX-SnippetEnd
 	if (alert->Go() == 1) {
 		// The copy engine and the worker between its stages stop when
 		// the lock fails. Stop cannot be pressed twice.
