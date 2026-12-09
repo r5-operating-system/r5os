@@ -14,10 +14,20 @@
 #include "NotificationWindow.h"
 
 #include <algorithm>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <unistd.h>
+// SPDX-SnippetEnd
 
 #include <Alert.h>
 #include <Application.h>
 #include <Catalog.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <DataIO.h>
+// SPDX-SnippetEnd
 #include <Deskbar.h>
 #include <Directory.h>
 #include <File.h>
@@ -166,10 +176,26 @@ NotificationWindow::NotificationWindow()
 {
 	status_t result = find_directory(B_USER_CACHE_DIRECTORY, &fCachePath);
 	fCachePath.Append("Notifications");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The copy for the Sign in screen runs as uid 0, and its home is the
+	// administrator's: it makes nothing there (root services audit R10).
+	// Nothing in this server reads the cache directory.
+	if (geteuid() != 0) {
+// SPDX-SnippetEnd
 	BDirectory cacheDir;
 	result = cacheDir.SetTo(fCachePath.Path());
 	if (result == B_ENTRY_NOT_FOUND)
 		cacheDir.CreateDirectory(fCachePath.Path(), NULL);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	} else {
+		// clicks only from the mouse and keys really pressed (R14)
+		AddCommonFilter(r5_admin_new_input_filter());
+	}
+// SPDX-SnippetEnd
 
 	SetLayout(new BGroupLayout(B_VERTICAL, 0));
 // SPDX-SnippetBegin
@@ -765,10 +791,19 @@ NotificationWindow::_LoadSettings(bool startMonitor)
 		return;
 
 	BEntry fileEntry(path.Path());
-	if (fileEntry.Exists()) {
-		BFile file(path.Path(), B_READ_ONLY);
-		if (file.InitCheck() == B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Read without following a link and without waiting on a FIFO: the
+	// person owns the home, and this server may run as uid 0 (root
+	// services audit R10).
+	BMallocIO file;
+	status_t readStatus = r5_admin_read_home_file(NULL,
+		"config/settings/system/notifications", file, 256 * 1024);
+	if (readStatus != B_ENTRY_NOT_FOUND) {
+		if (readStatus == B_OK)
 			settings.Unflatten(&file);
+// SPDX-SnippetEnd
 		_LoadGeneralSettings(settings);
 		_LoadDisplaySettings(settings);
 		_LoadAppFilters(settings);
