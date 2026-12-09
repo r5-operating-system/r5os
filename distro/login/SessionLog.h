@@ -50,8 +50,7 @@ r5_session_log(const char* format, ...)
 		close(fd);
 		return;
 	}
-	fprintf(file, "%lld uid=%d euid=%d %s
-",
+	fprintf(file, "%lld uid=%d euid=%d %s\n",
 		(long long)system_time(), (int)getuid(), (int)geteuid(), line);
 	fclose(file);
 }
