@@ -27,7 +27,8 @@ SubDir HAIKU_TOP src preferences r5admin ;
 UsePrivateSystemHeaders ;
 # MessagePrivate.h: the port proxy forwards with BMessage::Private.
 # R5AdminWire.h: the wire format, shared with libbe (_control_input_server_).
-UsePrivateHeaders app shared ;
+# InputServerTypes.h: the real-event check (r5_admin_event_is_real()).
+UsePrivateHeaders app input shared ;
 
 # libr5admin.so: admin requests with a sender the kernel names (R5Admin.h,
 # docs/LIBR5.md "Admin requests"). Both images install it through
