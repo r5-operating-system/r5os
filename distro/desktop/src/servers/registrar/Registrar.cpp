@@ -453,6 +453,22 @@ reply_runner_error(BMessage* request, status_t error)
 	KMessage field cannot be removed: one that already carries a stamp was
 	written by the sender, and is refused with an answer.
 */
+// One thread forwards for every sender: a target whose port stays full, or
+// a sender whose reply port does, must not stop it. Writing only waits
+// when the port's queue is full; the message is then dropped and a waiting
+// sender gets an error.
+static const bigtime_t kProxySendTimeout = 2000000;
+static const bigtime_t kProxyReplyTimeout = 100000;
+
+
+static void
+proxy_reply_error(BMessage& message)
+{
+	BMessage reply(B_NO_REPLY);
+	message.SendReply(&reply, (BHandler*)NULL, kProxyReplyTimeout);
+}
+
+
 static void
 forward_kmessage(const char* buffer, ssize_t size,
 	const port_message_info& info, const uint8* secret, size_t secretSize,
@@ -488,12 +504,12 @@ forward_kmessage(const char* buffer, ssize_t size,
 		if (mimeToken != B_NULL_TOKEN && token == mimeToken)
 			targetPort = mimePort;
 		status = message.SendTo(targetPort, token, message.ReplyPort(),
-			message.ReplyToken(), B_INFINITE_TIMEOUT, info.sender_team);
+			message.ReplyToken(), kProxySendTimeout, info.sender_team);
 	}
 	if (status != B_OK && message.ReplyPort() >= 0) {
 		KMessage reply(status);
 		reply.SendTo(message.ReplyPort(), message.ReplyToken(), -1, -1,
-			1000000);
+			kProxyReplyTimeout);
 	}
 }
 
@@ -532,7 +548,7 @@ Registrar::_PortProxyLoop()
 				BMessage droppedMsg;
 				if (droppedMsg.Unflatten(discard) == B_OK
 					&& droppedMsg.IsSourceWaiting()) {
-					droppedMsg.SendReply(B_NO_REPLY);
+					proxy_reply_error(droppedMsg);
 				}
 			}
 			continue;
@@ -598,12 +614,12 @@ Registrar::_PortProxyLoop()
 						targetPort = atomic_get(&fMIMEPort);
 					}
 					status_t sendErr = msgPriv.SendMessage(targetPort,
-						selfTeam, msgPriv.GetTarget(), B_INFINITE_TIMEOUT,
+						selfTeam, msgPriv.GetTarget(), kProxySendTimeout,
 						replyRequired, replyTo);
 					if (sendErr != B_OK && msg.IsSourceWaiting())
-						msg.SendReply(B_NO_REPLY);
+						proxy_reply_error(msg);
 				} else if (msg.IsSourceWaiting()) {
-					msg.SendReply(B_NO_REPLY);
+					proxy_reply_error(msg);
 				}
 				continue;
 			}
@@ -612,7 +628,7 @@ Registrar::_PortProxyLoop()
 		status_t writeErr;
 		do {
 			writeErr = write_port_etc(innerPort, code, buffer, bytesRead,
-				B_RELATIVE_TIMEOUT, 5000000);
+				B_RELATIVE_TIMEOUT, kProxySendTimeout);
 		} while (writeErr == B_INTERRUPTED);
 		(void)writeErr;
 		free(buffer);
