@@ -44,6 +44,11 @@
 #include <FindDirectory.h>
 #include <LaunchRoster.h>
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <driver_settings.h>
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <Bitmap.h>
@@ -2038,20 +2043,14 @@ static bool
 gpu_selftest_requested()
 {
 	// The computer's driver settings (home layout, 9 Dec 2026, R5 Operating
-	// System Contributors): Login is uid 0, and root's own settings are not
-	// these. The old place in /boot/home until R5 2027.1.
-	FILE* file = fopen("/boot/system/settings/kernel/drivers/radeon_hd", "r");
-	if (file == NULL)
-		file = fopen("/boot/home/config/settings/kernel/drivers/radeon_hd", "r");
-	if (file == NULL)
+	// System Contributors): Haiku's parser reads the system file, else the
+	// old place in /boot/home until R5 2027.1 (reuse audit C1).
+	void* handle = load_driver_settings("radeon_hd");
+	if (handle == NULL)
 		return false;
-	bool on = false;
-	char line[256];
-	while (fgets(line, sizeof(line), file) != NULL) {
-		if (strncmp(line, "gpu_selftest true", 17) == 0)
-			on = true;
-	}
-	fclose(file);
+	bool on = get_driver_boolean_parameter(handle, "gpu_selftest", false,
+		true);
+	unload_driver_settings(handle);
 	return on;
 }
 // SPDX-SnippetEnd

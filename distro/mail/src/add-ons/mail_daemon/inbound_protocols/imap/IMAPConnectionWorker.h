@@ -70,6 +70,11 @@ private:
 			status_t			_Worker();
 			status_t			_EnqueueCommand(WorkerCommand* command);
 			void				_WaitForCommands();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void				_Idle();
+// SPDX-SnippetEnd
 
 			status_t			_SelectMailbox(IMAPFolder& folder,
 									uint32* _nextUID);
@@ -118,6 +123,7 @@ private:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+			bool				fIdleSelect;
 			BString				fTrashMailbox;
 			// Guards fMailboxes and fIdleBox. fLocker is held while a
 			// command waits on the network, so the looper thread, which

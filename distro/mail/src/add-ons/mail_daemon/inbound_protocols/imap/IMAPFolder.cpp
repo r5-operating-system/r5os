@@ -334,10 +334,36 @@ IMAPFolder::SyncMessageFlags(uint32 uid, uint32 mailboxFlags)
 		IMAP::kSeen, nextFlags);
 	_TestMessageFlags(previousFlags, mailboxFlags, currentFlags,
 		IMAP::kAnswered, nextFlags);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The flag too: before, a flag set or cleared here never reached the
+	// server, and the next check put the old state back.
+	_TestMessageFlags(previousFlags, mailboxFlags, currentFlags,
+		IMAP::kFlagged, nextFlags);
+// SPDX-SnippetEnd
 
-	if (nextFlags != previousFlags)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (nextFlags != previousFlags) {
 		_WriteFlags(node, nextFlags);
-	if (currentFlags != nextFlags) {
+		// Also when only the server changes: otherwise the next check
+		// takes the old flags as the last ones, sees a change on both
+		// sides and sets the flag again (an unflag or "unread" came back).
+		MutexLocker locker(fLock);
+		fFlagsMap[uid] = nextFlags;
+	}
+
+	// A reply to a flagged message wrote "Replied" over "Starred"; the
+	// flag stays (docs/design/MAIL.md), so the status shows it again.
+	BString mailStatus;
+	node.ReadAttrString(B_MAIL_ATTR_STATUS, &mailStatus);
+	bool flagHidden = (nextFlags & IMAP::kFlagged) != 0
+		&& mailStatus != "Starred";
+
+	if (currentFlags != nextFlags || flagHidden) {
+// SPDX-SnippetEnd
 		// Update mail message attributes
 		BMessage attributes;
 		_IMAPToMailFlags(nextFlags, attributes);
@@ -879,10 +905,17 @@ void
 IMAPFolder::_IMAPToMailFlags(uint32 flags, BMessage& attributes)
 {
 	// TODO: add some utility function for this in libmail.so
-	if ((flags & IMAP::kAnswered) != 0)
-		attributes.AddString(B_MAIL_ATTR_STATUS, "Answered");
-	else if ((flags & IMAP::kFlagged) != 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// MAIL:status holds one value. A flagged message stays flagged after
+	// a reply (docs/design/MAIL.md, the feature table); the server keeps
+	// \Answered.
+	if ((flags & IMAP::kFlagged) != 0)
 		attributes.AddString(B_MAIL_ATTR_STATUS, "Starred");
+	else if ((flags & IMAP::kAnswered) != 0)
+		attributes.AddString(B_MAIL_ATTR_STATUS, "Answered");
+// SPDX-SnippetEnd
 	else if ((flags & IMAP::kSeen) != 0)
 		attributes.AddString(B_MAIL_ATTR_STATUS, "Read");
 }
@@ -896,15 +929,27 @@ IMAPFolder::_MailToIMAPFlags(BNode& node, uint32& flags)
 	if (status != B_OK)
 		return status;
 
-	flags &= ~(IMAP::kAnswered | IMAP::kSeen);
-
 	// TODO: add some utility function for this in libmail.so
-	if (mailStatus == "Answered")
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// \a flags comes in as the flags the server had; a status only
+	// changes what it says something about. Haiku Mail and Sendan write
+	// "Replied" and "Forwarded", which were not known here: the \Seen
+	// of a message was taken away on the server after a reply.
+	if (mailStatus == "Answered" || mailStatus == "Replied") {
+		// A reply to a flagged message keeps the flag.
 		flags |= IMAP::kAnswered | IMAP::kSeen;
-	else if (mailStatus == "Read")
+	} else if (mailStatus == "Forwarded")
 		flags |= IMAP::kSeen;
+	else if (mailStatus == "Read") {
+		flags |= IMAP::kSeen;
+		flags &= ~IMAP::kFlagged;
+	} else if (mailStatus == "New")
+		flags &= ~(IMAP::kSeen | IMAP::kFlagged);
 	else if (mailStatus == "Starred")
 		flags |= IMAP::kFlagged | IMAP::kSeen;
+// SPDX-SnippetEnd
 
 	return B_OK;
 }

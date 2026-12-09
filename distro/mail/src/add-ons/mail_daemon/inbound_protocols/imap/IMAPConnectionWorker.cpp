@@ -21,6 +21,17 @@
 #include "IMAPMailbox.h"
 #include "IMAPProtocol.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <stdio.h>
+#include <string.h>
+
+// RFC 2177: IDLE is ended and sent again within 29 minutes, before the
+// server may drop a quiet connection.
+static const bigtime_t kIdleTime = 25 * 60 * 1000000LL;
+// SPDX-SnippetEnd
+
 
 using IMAP::MessageUIDList;
 
@@ -682,6 +693,18 @@ IMAPConnectionWorker::IMAPConnectionWorker(IMAPProtocol& owner,
 	fMain(main),
 	fStopped(false)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// These had no value before the first connection; fSyncPending is
+	// read by EnqueueCheckMailboxes() right away.
+	fSyncPending = 0;
+	fSelectedBox = NULL;
+	fMessagesExist = 0;
+	fThread = -1;
+	fIdle = false;
+	fIdleSelect = false;
+// SPDX-SnippetEnd
 	fExistsHandler.SetListener(this);
 	fProtocol.AddHandler(fExistsHandler);
 
@@ -879,6 +902,16 @@ IMAPConnectionWorker::MessageExistsReceived(uint32 count)
 	printf("Message exists: %" B_PRIu32 "\n", count);
 	fMessagesExist = count;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The SELECT before IDLE reports what the last check just saw; a
+	// check for it would select the other mailboxes, and then this one
+	// again, for ever.
+	if (fIdleSelect)
+		return;
+// SPDX-SnippetEnd
+
 	// TODO: We might want to trigger another check even during sync
 	// (but only one), if this isn't the result of a SELECT
 	EnqueueCheckMailboxes();
@@ -918,7 +951,14 @@ IMAPConnectionWorker::_Worker()
 				_Disconnect();
 			qlocker.Unlock();
 
-			// TODO: in idle mode, we'd need to parse any incoming message here
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (fIdle) {
+				_Idle();
+				continue;
+			}
+// SPDX-SnippetEnd
 			_WaitForCommands();
 			continue;
 		}
@@ -988,6 +1028,60 @@ IMAPConnectionWorker::_WaitForCommands()
 	while (acquire_sem_etc(fPendingCommandsSemaphore, count, 0,
 			B_INFINITE_TIMEOUT) == B_INTERRUPTED);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Waits in IDLE on the idle mailbox until a command is queued, the
+	server ends it, or kIdleTime has passed. New mail comes in as EXISTS,
+	which queues a check. When IDLE fails, this connection stops using it:
+	the worker disconnects and waits as without IDLE, and tries again on
+	the next connection.
+*/
+void
+IMAPConnectionWorker::_Idle()
+{
+	// The commands that came in are in the queue: their counts go, and
+	// anything queued from now on wakes IDLE.
+	int32 count = 0;
+	if (get_sem_count(fPendingCommandsSemaphore, &count) == B_OK && count > 0) {
+		acquire_sem_etc(fPendingCommandsSemaphore, count, B_RELATIVE_TIMEOUT,
+			0);
+	}
+	{
+		BAutolock qlocker(fQueueLocker);
+		if (!fPendingCommands.IsEmpty() || fStopped)
+			return;
+	}
+
+	status_t status = B_ERROR;
+	{
+		BAutolock locker(fLocker);
+		if (fIdleBox != NULL) {
+			status = _Connect();
+			if (status == B_OK && fIdle) {
+				fIdleSelect = true;
+				status = _SelectMailbox(*fIdleBox, NULL);
+				fIdleSelect = false;
+			} else if (status == B_OK)
+				status = B_NOT_SUPPORTED;
+		}
+	}
+
+	// Not under fLocker: the main worker locks it to hand out mailboxes,
+	// and that queues a check, which ends IDLE.
+	if (status == B_OK)
+		status = fProtocol.Idle(fPendingCommandsSemaphore, kIdleTime);
+
+	if (status != B_OK) {
+		printf("IMAP: worker %p: IDLE ended: %s\n", this, strerror(status));
+		BAutolock locker(fLocker);
+		fIdle = false;
+		_Disconnect();
+	}
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -1131,8 +1225,13 @@ IMAPConnectionWorker::_Connect()
 	while (tries-- > 0) {
 		if (_IsQuitPending())
 			break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		status = fProtocol.Connect(fSettings.ServerAddress(),
-			fSettings.Username(), fSettings.Password(), fSettings.UseSSL());
+			fSettings.Username(), fSettings.Password(), fSettings.UseSSL(),
+			fSettings.UseStartTLS());
+// SPDX-SnippetEnd
 		if (status == B_OK)
 			break;
 
@@ -1144,9 +1243,11 @@ IMAPConnectionWorker::_Connect()
 	if (status != B_OK)
 		return status;
 
-	//fIdle = fSettings.IdleMode() && fProtocol.Capabilities().Contains("IDLE");
-	// TODO: Idle mode is not yet implemented!
-	fIdle = false;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fIdle = fSettings.IdleMode() && fProtocol.Capabilities().Contains("IDLE");
+// SPDX-SnippetEnd
 	return B_OK;
 }
 
