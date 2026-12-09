@@ -107,6 +107,12 @@ int4 over(int4 d, int3 s, int cov) {
 }
 
 int4 composite(int4 d, int3 s, int a) {
+	// 9 Dec 2026: nothing is drawn. Haiku's BLEND_COMPOSITE wrote the
+	// source colour with alpha 0 over a transparent pixel; on a glass view
+	// alpha 0 is the glass and its colour the tint (effects.comp), so the
+	// faintest edge pixel of glass text showed as a dark speck (w38)
+	if (a == 0)
+		return d;
 	if (d.a == 255)
 		return int4(alphaRGB(d.rgb, s, a), 255);
 	if (d.a == 0)
@@ -494,6 +500,10 @@ half4 main(float2 p) {
 		int4 rr = cov3.r == 0 ? d : blendPixel(d, cov3.r, p, px);
 		int4 rg = cov3.g == 0 ? d : blendPixel(d, cov3.g, p, px);
 		int4 rb = cov3.b == 0 ? d : blendPixel(d, cov3.b, p, px);
+		// 9 Dec 2026: the alpha is green's; a glass pixel (alpha 0) that
+		// stays at alpha 0 keeps its colour (composite())
+		if (d.a == 0 && rg.a == 0)
+			return dstColor;
 		return toH(int4(rr.r, rg.g, rb.b, rg.a));
 	}
 	int cov = 255;
