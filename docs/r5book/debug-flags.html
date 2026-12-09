@@ -49,10 +49,8 @@
 		<section class="entry" id="how">
 			<div class="entry-header"><h2>How the settings files work</h2><span class="kind">Settings files</span></div>
 
-			<p>A kernel driver reads <code class="inline">/boot/system/settings/kernel/drivers/&lt;name&gt;</code> with
-			<code class="inline">load_driver_settings("&lt;name&gt;")</code>. The folder belongs to the computer and only root
-			writes there: use <code class="inline">sudo</code> in Terminal. Until R5 2027.1 a file that is not there yet is
-			still read from the old place, <code class="inline">/boot/home/config/settings/kernel/drivers</code>. Each line holds one switch, for example
+			<p>A kernel driver reads <code class="inline">/boot/system/settings/kernel/drivers/&lt;name&gt;</code>, which only root writes, with
+			<code class="inline">load_driver_settings("&lt;name&gt;")</code>. Each line holds one switch, for example
 			<code class="inline">gpu_debug true</code>. A change takes effect on the next start unless the table says
 			otherwise.</p>
 
