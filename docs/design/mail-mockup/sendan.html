@@ -204,12 +204,36 @@ body.modern .att { border-radius:7px; }
 #notes h4 { margin:0 0 4px; font-size:12px; }
 #notes ol { margin:0; padding-left:16px; }
 body.clean #notes { display:none; }
+/* ---- New message: Haiku Mail's compose window (MailWindow.cpp: menu bar, toolbar, header with
+   window insets, content; Header.cpp labels; Enclosures.cpp "Attachments:") ---- */
+#win2 { position:absolute; left:250px; top:118px; width:700px; height:560px; display:none; }
+body.composing #win2 { display:block; }
+body.composing #win .tab { background:#e8e8e8; color:#505050; }
+body.composing.dark #win .tab { background:#39404f; color:#b3bccb; }
+body.composing #win .tab .close, body.composing #win .tab .zoom { opacity:.45; }
+#win2 .frame { background:var(--panel); }
+body.gpu #win2 .frame { background:transparent; }
+.chead { padding:10px 14px 8px; display:grid; grid-template-columns:auto 1fr; gap:6px 8px; align-items:center; flex:none; border-bottom:1px solid var(--border); }
+.chead .k { text-align:right; }
+.field { height:24px; display:flex; align-items:center; padding:0 7px; background:var(--doc); border:1px solid var(--border); white-space:nowrap; overflow:hidden; }
+body.modern .field { border-radius:7px; }
+.field.menu { background:var(--control); }
+.field.menu::after { content:""; margin-left:auto; width:6px; height:6px; border-right:1.6px solid var(--text); border-bottom:1.6px solid var(--text); transform:rotate(45deg) translate(-2px,-2px); }
+.field.focus { border-color:var(--accent); box-shadow:0 0 0 2px rgba(0,132,255,.25); }
+.field .caret { display:inline-block; width:1px; height:14px; background:var(--text); margin-left:1px; }
+.ctext { flex:1; margin:0; background:var(--doc); color:var(--text); padding:12px 16px; white-space:pre-wrap; overflow:hidden; border-bottom:1px solid var(--border); }
+.ctext .sp { text-decoration:underline wavy #e5484d; text-decoration-thickness:1px; text-underline-offset:3px; }
+.encl { flex:none; padding:6px 14px 8px; display:flex; align-items:center; gap:8px; background:var(--panel); }
+body.gpu #win2 .encl { background:transparent; }
+.encl .lst { flex:1; display:flex; gap:8px; padding:3px; background:var(--list); border:1px solid var(--border); }
+body.modern .encl .lst { border-radius:3px; }
+.tb.off { opacity:.45; }
 </style>
 </head>
 <body class="r5 light gpu">
 <div id="ctl">
 	<b>Sendan</b>
-	Scene <span class="seg" id="s-scene"><button class="on" data-v="html">HTML mail</button><button data-v="plain">Plain text</button></span>
+	Scene <span class="seg" id="s-scene"><button class="on" data-v="html">HTML mail</button><button data-v="plain">Plain text</button><button data-v="compose">New message</button></span>
 	Theme <span class="seg" id="s-theme"><button class="on" data-v="r5">R5</button><button data-v="modern">R5 Modern</button></span>
 	Mode <span class="seg" id="s-mode"><button class="on" data-v="light">Light</button><button data-v="dark">Dark</button></span>
 	GPU <span class="seg" id="s-gpu"><button class="on" data-v="gpu">Glass (GPU)</button><button data-v="flat">No GPU</button></span>
@@ -258,6 +282,35 @@ body.clean #notes { display:none; }
 			<div class="status" id="status">10 messages, 3 unread</div>
 		</div>
 	</div>
+	<div id="win2">
+		<div class="tab"><span class="close"></span><span class="ttl">Re: Dinner on Friday</span><span class="zoom"></span></div>
+		<div class="frame">
+			<div class="menubar"><span>File</span><span>Edit</span><span>Message</span><span>Queries</span></div>
+			<div class="toolbar">
+				<span class="tb"><img src="haiku-icons/tb-new.svg" alt="">New</span>
+				<span class="tbsep"></span>
+				<span class="tb hot"><img src="haiku-icons/tb-send.svg" alt="">Send</span>
+				<span class="tb"><img src="haiku-icons/tb-signature.svg" alt="">Signature</span>
+				<span class="tb"><img src="haiku-icons/tb-save.svg" alt="">Save</span>
+				<span class="tb"><img src="haiku-icons/tb-print.svg" alt="">Print</span>
+				<span class="tb"><img src="haiku-icons/tb-trash.svg" alt="">Trash</span>
+			</div>
+			<div class="chead">
+				<span class="k">From:</span><span class="field menu">Outlook.com &nbsp;·&nbsp; me@outlook.example</span>
+				<span class="k">To:</span><span class="field">Tom Bakker &lt;tom.bakker@example.com&gt;</span>
+				<span class="k">Cc:</span><span class="field"></span>
+				<span class="k">Subject:</span><span class="field">Re: Dinner on Friday</span>
+			</div>
+			<div class="ctext">Great, dessert is very welcome. We will bring the <span class="sp">wiene</span> and something for the kids.<span class="caret" style="display:inline-block;width:1px;height:14px;background:var(--text)"></span>
+
+See you Friday!
+
+&gt; Seven works for us. Shall I bring dessert? I found the menu of
+&gt; the new place on the corner; they have a table for six on the
+&gt; terrace if the weather holds.</div>
+			<div class="encl"><span>Attachments:</span><span class="lst"><span class="att"><img src="haiku-icons/email-file.svg" alt="">directions.pdf · 88 KB</span></span></div>
+		</div>
+	</div>
 </div></div>
 
 <div id="notes">
@@ -271,6 +324,7 @@ body.clean #notes { display:none; }
 		<li>List: option A, Tracker column titles, two lines; unread bold with the full icon, read with a lighter icon; on the row under the mouse Read, Reply and Trash (owner 9 Dec). Compact = one line.</li>
 		<li>HTML mail: BServoView on a white sheet, internet pictures held back until "Show pictures" (decision 6/9).</li>
 		<li>Deskbar mail glyph and count: R5_GLYPH_MAIL_NEW (ICONS.md:150) drawn here as a stand-in; the count beside it is decision 7.</li>
+		<li>New message: Haiku Mail's compose window and toolbar (New | Send, Signature, Save, Print, Trash), From as a menu of the accounts, labels right-aligned (STYLE.md), spelling from Writan (libr5spell).</li>
 		<li>Haiku icons converted from HVIF for this mockup only; the people and messages are made up.</li>
 	</ol>
 </div>
@@ -334,6 +388,7 @@ Tom
 &gt; Dinner on Friday? Seven at our place.</div></div></div>`
 };
 let scene = 'html';
+let lastRead = 'html';
 function render() {
 	document.getElementById('folders').innerHTML = FOLDERS;
 	document.getElementById('rows').innerHTML = rows();
@@ -346,7 +401,7 @@ function seg(id, fn) {
 	});
 }
 const B = document.body.classList;
-seg('s-scene', v => scene = v);
+seg('s-scene', v => { B.toggle('composing', v === 'compose'); if (v !== 'compose') scene = v; });
 seg('s-theme', v => { B.toggle('r5', v === 'r5'); B.toggle('modern', v === 'modern'); });
 seg('s-mode', v => { B.toggle('light', v === 'light'); B.toggle('dark', v === 'dark'); });
 seg('s-gpu', v => B.toggle('gpu', v === 'gpu'));
