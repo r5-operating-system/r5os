@@ -317,6 +317,22 @@ Compositor::_ShadowSettleDamage(bigtime_t now)
 }
 
 
+/*!	9 Dec 2026: this frame does not record the blur _PrepareEffects() asked
+	for \a layer (it opens, has no pixels yet, nothing of it is drawn, or
+	the frame was not submitted). That part stays to be blurred: the next
+	frame that draws the window blurs it, even without damage below.
+	Compose thread, as the other kept-blur fields.
+*/
+void
+Compositor::_KeepBlurStale(Layer* layer)
+{
+	if (layer == NULL || layer->blurRegion.CountRects() == 0)
+		return;
+	layer->entry->glassStale.Include(&layer->blurRegion);
+	layer->blurRegion.MakeEmpty();
+}
+
+
 //!	A kept blur buffer as large as the glass of the window.
 bool
 Compositor::_EnsureGlassCache(Layer* layer, const BRegion& glass)
@@ -477,6 +493,14 @@ Compositor::_PrepareEffects(BRegion& damage, const LayerList& layers,
 			layer->blurRegion.Exclude(&hidden[i]);
 			entry->glassStale.Include(&skipped);
 			entry->glassStale.Exclude(&layer->blurRegion);
+			// 9 Dec 2026: _Compose() blurs only a window it draws with its
+			// effects: one with pixels that is not opening. Otherwise the
+			// kept blur counted as made while it held nothing, and only
+			// what changed below it later was blurred again: a window whose
+			// glass was set before its first pixels (set before Show(), a
+			// menu) showed the glass tint over black, an opaque gray.
+			if (!layer->HasPixels() || layer->visible >= 0)
+				_KeepBlurStale(layer);
 			// The blur is made per glass rectangle, for the box around
 			// what is new in it; its input must be composed fresh.
 			for (int32 g = 0; g < glass.CountRects()
