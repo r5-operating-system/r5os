@@ -94,7 +94,7 @@ struct hda_controller {
 	// Every address the controller gets is a device address, so it may be
 	// translated ("iommu_translate hda").
 	dma_module_info*	dma;
-	dma_device		dma_device;
+	dma_device		dmaDevice;
 	phys_addr_t		corb_rirb_pos_dma;
 // SPDX-SnippetEnd
 

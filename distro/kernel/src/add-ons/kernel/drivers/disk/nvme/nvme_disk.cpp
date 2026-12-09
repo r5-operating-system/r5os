@@ -138,7 +138,7 @@ typedef struct {
 	// address it gets is a device address: DMA memory of libnvme
 	// (nvme_mem.h), mapped vecs here, DMABuffer::DeviceVecs().
 	dma_module_info*		dma;
-	dma_device				dma_device;
+	dma_device				dmaDevice;
 	bool					dma_translated;
 // SPDX-SnippetEnd
 
@@ -225,18 +225,18 @@ nvme_disk_start_dma(nvme_disk_driver_info* info)
 		info->dma = NULL;
 		return B_OK;
 	}
-	if (info->dma->get_node_device(info->node, &info->dma_device) != B_OK) {
-		info->dma_device = NULL;
+	if (info->dma->get_node_device(info->node, &info->dmaDevice) != B_OK) {
+		info->dmaDevice = NULL;
 		put_module(B_DMA_MODULE_NAME);
 		info->dma = NULL;
 		return B_OK;
 	}
 
-	info->dma->request_translation(info->dma_device, "nvme_disk");
+	info->dma->request_translation(info->dmaDevice, "nvme_disk");
 
 	dma_device_info dmaInfo;
 	dmaInfo.size = sizeof(dmaInfo);
-	if (info->dma->get_device_info(info->dma_device, &dmaInfo) == B_OK) {
+	if (info->dma->get_device_info(info->dmaDevice, &dmaInfo) == B_OK) {
 		info->dma_translated = dmaInfo.mode == B_DMA_TRANSLATED;
 		TRACE_ALWAYS("DMA device %02x:%02x.%x, %s\n", dmaInfo.pci_bus,
 			dmaInfo.pci_device, dmaInfo.pci_function,
@@ -254,9 +254,9 @@ nvme_disk_stop_dma(nvme_disk_driver_info* info)
 {
 	if (info->dma == NULL)
 		return;
-	if (info->dma_device != NULL)
-		info->dma->put_device(info->dma_device);
-	info->dma_device = NULL;
+	if (info->dmaDevice != NULL)
+		info->dma->put_device(info->dmaDevice);
+	info->dmaDevice = NULL;
 	info->dma_translated = false;
 	put_module(B_DMA_MODULE_NAME);
 	info->dma = NULL;
@@ -272,7 +272,7 @@ public:
 		:
 		fOpen(true)
 	{
-		nvme_dma_begin(info->dma_device);
+		nvme_dma_begin(info->dmaDevice);
 	}
 
 	~NVMeDMAWindow()
@@ -303,11 +303,11 @@ nvme_disk_map_vecs(nvme_disk_driver_info* info, const physical_entry* vecs,
 	uint32 flags = B_DMA_IO | (write ? 0 : B_READ_DEVICE);
 	for (int32 i = 0; i < count; i++) {
 		generic_addr_t address;
-		status_t status = info->dma->map_physical(info->dma_device,
+		status_t status = info->dma->map_physical(info->dmaDevice,
 			vecs[i].address, vecs[i].size, flags, &address);
 		if (status != B_OK) {
 			for (int32 j = 0; j < i; j++) {
-				info->dma->unmap_physical(info->dma_device,
+				info->dma->unmap_physical(info->dmaDevice,
 					deviceVecs[j].address, deviceVecs[j].size);
 			}
 			return status;
@@ -325,7 +325,7 @@ nvme_disk_unmap_vecs(nvme_disk_driver_info* info,
 	const physical_entry* deviceVecs, int32 count)
 {
 	for (int32 i = 0; i < count; i++) {
-		info->dma->unmap_physical(info->dma_device, deviceVecs[i].address,
+		info->dma->unmap_physical(info->dmaDevice, deviceVecs[i].address,
 			deviceVecs[i].size);
 	}
 }
@@ -490,7 +490,7 @@ nvme_disk_init_device(void* _info, void** _cookie)
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			// R5: the controller reads the table: DMA memory, not the heap.
-			uint64* table = (uint64*)nvme_mem_alloc_dma(info->dma_device,
+			uint64* table = (uint64*)nvme_mem_alloc_dma(info->dmaDevice,
 				tableSize, 0, NULL);
 			if (table == NULL) {
 				nvme_ctrlr_close(info->ctrlr);
@@ -1370,7 +1370,7 @@ nvme_disk_trim(nvme_disk_driver_info* info, fs_trim_data* trimData)
 	// SPDX-License-Identifier: MIT
 	// R5: mapped for this controller (nvme_mem.h).
 	nvme_dsm_range* dsmRanges = (nvme_dsm_range*)nvme_mem_alloc_dma(
-		info->dma_device, trimData->range_count * sizeof(nvme_dsm_range), 0,
+		info->dmaDevice, trimData->range_count * sizeof(nvme_dsm_range), 0,
 		NULL);
 	// SPDX-SnippetEnd
 	if (dsmRanges == NULL)
@@ -1567,7 +1567,7 @@ nvme_disk_init_driver(device_node* node, void** cookie)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	info->dma = NULL;
-	info->dma_device = NULL;
+	info->dmaDevice = NULL;
 	info->dma_translated = false;
 	// SPDX-SnippetEnd
 

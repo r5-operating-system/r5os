@@ -548,17 +548,17 @@ hda_dma_start(hda_controller* controller)
 
 	const pci_info& info = controller->pci_info;
 	if (controller->dma->get_pci_device(0, info.bus, info.device,
-			info.function, &controller->dma_device) != B_OK) {
-		controller->dma_device = NULL;
+			info.function, &controller->dmaDevice) != B_OK) {
+		controller->dmaDevice = NULL;
 		put_module(B_DMA_MODULE_NAME);
 		controller->dma = NULL;
 		return;
 	}
-	controller->dma->request_translation(controller->dma_device, "hda");
+	controller->dma->request_translation(controller->dmaDevice, "hda");
 
 	dma_device_info dmaInfo;
 	dmaInfo.size = sizeof(dmaInfo);
-	if (controller->dma->get_device_info(controller->dma_device, &dmaInfo)
+	if (controller->dma->get_device_info(controller->dmaDevice, &dmaInfo)
 			== B_OK) {
 		dprintf("hda: DMA device %02x:%02x.%x, %s\n", dmaInfo.pci_bus,
 			dmaInfo.pci_device, dmaInfo.pci_function,
@@ -575,8 +575,8 @@ hda_dma_stop(hda_controller* controller)
 {
 	if (controller->dma == NULL)
 		return;
-	controller->dma->put_device(controller->dma_device);
-	controller->dma_device = NULL;
+	controller->dma->put_device(controller->dmaDevice);
+	controller->dmaDevice = NULL;
 	put_module(B_DMA_MODULE_NAME);
 	controller->dma = NULL;
 }
@@ -590,7 +590,7 @@ static status_t
 hda_dma_map_area(hda_controller* controller, area_id area,
 	phys_addr_t physical, phys_addr_t* _deviceAddress)
 {
-	if (controller->dma_device == NULL) {
+	if (controller->dmaDevice == NULL) {
 		*_deviceAddress = physical;
 		return B_OK;
 	}
@@ -601,7 +601,7 @@ hda_dma_map_area(hda_controller* controller, area_id area,
 		return status;
 
 	generic_addr_t deviceAddress;
-	status = controller->dma->map_physical(controller->dma_device, physical,
+	status = controller->dma->map_physical(controller->dmaDevice, physical,
 		info.size, B_DMA_IO | B_READ_DEVICE, &deviceAddress);
 	if (status != B_OK) {
 		dprintf("hda: cannot map %s: %s\n", info.name, strerror(status));
@@ -619,10 +619,10 @@ hda_dma_delete_area(hda_controller* controller, area_id area,
 {
 	if (area < 0)
 		return;
-	if (controller->dma_device != NULL) {
+	if (controller->dmaDevice != NULL) {
 		area_info info;
 		if (get_area_info(area, &info) == B_OK) {
-			controller->dma->unmap_physical(controller->dma_device,
+			controller->dma->unmap_physical(controller->dmaDevice,
 				deviceAddress, info.size);
 		}
 	}
