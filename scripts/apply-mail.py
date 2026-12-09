@@ -27,6 +27,8 @@ FILES = (
     "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/Protocol.h",
     "src/add-ons/mail_daemon/outbound_protocols/smtp/ConfigView.cpp",
     "src/add-ons/mail_daemon/outbound_protocols/smtp/SMTP.cpp",
+    # IMAP IDLE (docs/design/MAIL.md).
+    "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPConnectionWorker.h",
 )
 
 
