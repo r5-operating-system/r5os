@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-09 - MIDI: midi_server checks who sends a request (issue #5150)
+
+- **Problem:** midi_server runs as uid 0 and knew a program only by the reply address in its message, which the sender chooses. A program could name another team there and delete, rename or rewire that team's MIDI endpoints, connect or cut any connection between anyone's endpoints, send a "purge" that looked local (`IsSourceRemote()`), and open an About window as root.
+- **What changed:** libmidi2's `BMidiRoster` sends every request to midi_server's admin port, where the kernel names the sending team and uid (`R5AdminWire.h`, header-only, as libbe does for input_server; libmidi2 does not load libr5admin and exports nothing new). midi_server reads them with `r5_admin_port_start()`, records the team and uid of each registered app (the messenger for its notifications must be in that same team), and matches every request to the app by that team. Requests that arrive on its normal port get `B_NOT_ALLOWED`. A connection is made or cut only between endpoints of the sender's own account; an endpoint of the system (a MIDI device, made by midi_server itself) only for the person whose desktop is shown, uid 0 or a program with an administrator's Yes, the rule media_server uses for the defaults (#5143). A hidden desktop keeps its connections. The purge message is marked with `r5_admin_mark_local()`. `AboutRequested()` shows nothing. Haiku's `MidiServerApp.cpp`, `MidiServerApp.h`, `ServerDefs.h`, its Jamfile and libmidi2's `MidiRoster.cpp` are copied into `distro/media` (`scripts/apply-media.py`).
+- **Limits:** MIDI data does not go through midi_server: a producer writes straight to a consumer's port, and every app learns the port of every consumer. A program can still write MIDI events to another person's consumer port; that is not changed here. Every app still sees every endpoint, as in Haiku.
+- **Tested:** not built, not run, no MIDI device. Desk-checked; build and QEMU are with the lead.
+
 ## 2026-12-09 - R5Book: after #5096, #5109 and #5110 (keep only once they are merged)
 
 ## 2026-12-09 - Mail: Sendan round 2, writing, replying and forwarding
