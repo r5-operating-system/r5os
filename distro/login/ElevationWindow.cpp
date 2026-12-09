@@ -13,7 +13,7 @@
 
 #include "LoginApp.h"
 #include "SignInLook.h"
-#include "r5_pebble.inc"
+#include <R5Pebble.h>
 
 #include <AccentButton.h>
 #include <Bitmap.h>
@@ -218,8 +218,7 @@ ElevationWindow::ElevationWindow(const BMessage& info, BBitmap* screen)
 	// Header card: the pebble and the question.
 	BCard* header = new BCard("header", BAppearanceKit::B_CARD_DOCUMENT,
 		B_HORIZONTAL);
-	BBitmap* pebble = r5_vector_icon_bitmap(kR5Pebble, sizeof(kR5Pebble),
-		px_side(44));
+	BBitmap* pebble = r5_pebble_bitmap(px_side(44));
 	BIconView* logo = new BIconView("logo", pebble);
 	delete pebble;
 	BTextView* question = make_wrapped("question", fVerified

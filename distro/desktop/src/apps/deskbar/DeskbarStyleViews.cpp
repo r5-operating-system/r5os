@@ -799,9 +799,11 @@ TBarMenuTitle::_DrawModern()
 
 	const BBitmap* icon = pebble ? Pebble(iconSide) : fIcon;
 	if (icon != NULL) {
+		// The pebble's own size, so DrawIcon() draws it 1:1: iconSide may be
+		// fractional, the bitmap is whole pixels (docs/ICONS.md, "The pebble")
 		BRect bounds = icon->Bounds();
-		float width = pebble ? iconSide : bounds.Width() + 1;
-		float height = pebble ? iconSide : bounds.Height() + 1;
+		float width = bounds.Width() + 1;
+		float height = bounds.Height() + 1;
 		float x = button.left + floorf((button.Width() + 1 - width) / 2);
 		float y = button.top + floorf((button.Height() + 1 - height) / 2)
 			+ (open ? 1 : 0);

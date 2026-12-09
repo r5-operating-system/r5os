@@ -12,7 +12,7 @@
 #include "AomiPages.h"
 #include "ServoContentView.h"
 #include "WebContentView.h"
-#include "r5_pebble.inc"
+#include <R5Pebble.h>
 
 #include <Alert.h>
 #include <Application.h>
@@ -875,7 +875,9 @@ public:
 		if (fPebble != NULL) {
 			SetDrawingMode(B_OP_ALPHA);
 			SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-			DrawBitmap(fPebble, BPoint(floorf(cx - pSz / 2.0f), logoTop));
+			// whole pixels: the pebble is drawn 1:1 (docs/ICONS.md)
+			DrawBitmap(fPebble, BPoint(floorf(cx - pSz / 2.0f),
+				floorf(logoTop)));
 			SetDrawingMode(B_OP_COPY);
 		}
 
@@ -1019,7 +1021,7 @@ private:
 		if (fPebble != NULL && fPebbleSize == want)
 			return;
 		delete fPebble;
-		fPebble = r5_vector_icon_bitmap(kR5Pebble, sizeof(kR5Pebble), want);
+		fPebble = r5_pebble_bitmap(want);
 		fPebbleSize = want;
 	}
 

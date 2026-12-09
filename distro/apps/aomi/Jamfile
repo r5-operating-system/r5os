@@ -3,7 +3,7 @@
 
 SubDir HAIKU_TOP src apps aomi ;
 
-UsePrivateHeaders shared system ;
+UsePrivateHeaders interface shared system ;
 
 Application Aomi :
 	AomiApp.cpp

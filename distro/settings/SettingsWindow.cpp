@@ -53,7 +53,7 @@
 #include <TextView.h>
 
 #include "about_icons.inc"
-#include "r5_pebble.inc"
+#include <R5Pebble.h>
 
 #include <math.h>
 #include <stdio.h>
@@ -1260,7 +1260,7 @@ about_page_icon(const char* moduleId, float side)
 	if (moduleId == NULL)
 		return NULL;
 	if (strcmp(moduleId, "about") == 0)
-		return r5_vector_icon_bitmap(kR5Pebble, sizeof(kR5Pebble), side);
+		return r5_pebble_bitmap(side);
 	if (strcmp(moduleId, "whatsnew") == 0)
 		return r5_vector_icon_bitmap(kIconNewsFeed, sizeof(kIconNewsFeed), side);
 	if (strcmp(moduleId, "credits") == 0) {
@@ -1286,8 +1286,7 @@ SettingsWindow::_BuildSidebar()
 {
 	fAdjusting = true;
 	float side = roundf(be_plain_font->Size() / 13.0f * 24.0f);
-	BBitmap* pebble = r5_vector_icon_bitmap(kR5Pebble, sizeof(kR5Pebble),
-		side);
+	BBitmap* pebble = r5_pebble_bitmap(side);
 	BAppearanceKit::BSidebarItem* home
 		= new BAppearanceKit::BSidebarItem(B_TRANSLATE("Home"), "home", pebble);
 	home->SetEmphasized(true);
@@ -1334,8 +1333,7 @@ SettingsWindow::_BuildSidebar()
 	SettingsModule* about = fManager->Find("about");
 	if (about != NULL) {
 		fList->AddItem(new BAppearanceKit::BSidebarItem("", ""));
-		BBitmap* aboutIcon = r5_vector_icon_bitmap(kR5Pebble,
-			sizeof(kR5Pebble), side);
+		BBitmap* aboutIcon = r5_pebble_bitmap(side);
 		BAppearanceKit::BSidebarItem* section
 			= new BAppearanceKit::BSidebarItem(about->Name(), "about",
 				aboutIcon);
@@ -1397,7 +1395,7 @@ SettingsWindow::_ShowHome()
 		icon = r5_vector_icon_bitmap(static_cast<const uint8*>(data), bytes,
 			side);
 	if (icon == NULL) {
-		icon = r5_vector_icon_bitmap(kR5Pebble, sizeof(kR5Pebble), side);
+		icon = r5_pebble_bitmap(side);
 		if (icon != NULL)
 			r5_settings_apply_prefs_overlay(icon);
 	}
@@ -1891,8 +1889,7 @@ SettingsWindow::_ReloadIcons()
 	if (fList != NULL) {
 		float side = roundf(be_plain_font->Size() / 13.0f * 24.0f);
 		if (BAppearanceKit::BSidebarItem* home = fList->ItemForId("home")) {
-			BBitmap* pebble = r5_vector_icon_bitmap(kR5Pebble,
-				sizeof(kR5Pebble), side);
+			BBitmap* pebble = r5_pebble_bitmap(side);
 			home->SetIcon(pebble);
 			delete pebble;
 		}
@@ -1907,8 +1904,7 @@ SettingsWindow::_ReloadIcons()
 			delete icon;
 		}
 		if (BAppearanceKit::BSidebarItem* about = fList->ItemForId("about")) {
-			BBitmap* pebble = r5_vector_icon_bitmap(kR5Pebble,
-				sizeof(kR5Pebble), side);
+			BBitmap* pebble = r5_pebble_bitmap(side);
 			about->SetIcon(pebble);
 			delete pebble;
 		}
@@ -1969,8 +1965,7 @@ SettingsWindow::_ReloadIcons()
 				bytes, headerSide);
 		}
 		if (icon == NULL) {
-			icon = r5_vector_icon_bitmap(kR5Pebble, sizeof(kR5Pebble),
-				headerSide);
+			icon = r5_pebble_bitmap(headerSide);
 			if (icon != NULL)
 				r5_settings_apply_prefs_overlay(icon);
 		}

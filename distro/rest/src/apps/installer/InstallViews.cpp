@@ -45,7 +45,7 @@
 
 #include <AccentButton.h>
 
-#include "r5_pebble.inc"
+#include <R5Pebble.h>
 #include "tracker_private.h"
 
 
@@ -129,7 +129,7 @@ install_time_left(off_t done, off_t total, bigtime_t elapsed, int32 part,
 BBitmap*
 install_pebble(float side)
 {
-	return r5_vector_icon_bitmap(kR5Pebble, sizeof(kR5Pebble), side);
+	return r5_pebble_bitmap(side);
 }
 
 
@@ -349,25 +349,20 @@ void
 InstallHeader::_UpdateSizes()
 {
 	// The mockup draws the 52.4 pixel symbol 4.2 pixels outside a 44 pixel
-	// box, so the pebble fills the box: the middle of a 52.4 pixel pebble.
+	// box, so the circle fills the box. The whole pebble is shown, 1:1: the
+	// margin around its circle stands where the box's insets were, instead
+	// of being cut off (a cut took the circle's own edge with it).
 	float box = install_px(44);
-	float inset = install_px(4.2f);
 	BBitmap* pebble = install_pebble(install_px(52.4f));
-	BBitmap* clipped = new(std::nothrow) BBitmap(
-		BRect(0, 0, box - 1, box - 1), 0, B_RGBA32);
-	if (pebble != NULL && clipped != NULL && clipped->InitCheck() == B_OK) {
-		memset(clipped->Bits(), 0, clipped->BitsLength());
-		clipped->ImportBits(pebble, BPoint(inset, inset), BPoint(0, 0),
-			BSize(box - 1, box - 1));
-		fPebble->SetIcon(clipped);
-	} else
-		fPebble->SetIcon(pebble);
-	delete clipped;
+	float margin = 0;
+	if (pebble != NULL)
+		margin = floorf((pebble->Bounds().Width() + 1 - box) / 2);
+	fPebble->SetIcon(pebble);
 	delete pebble;
 
-	GroupLayout()->SetInsets(install_px(28), install_px(22), install_px(28),
-		install_px(10));
-	GroupLayout()->SetSpacing(install_px(14));
+	GroupLayout()->SetInsets(install_px(28) - margin, install_px(22) - margin,
+		install_px(28), install_px(10) - margin);
+	GroupLayout()->SetSpacing(install_px(14) - margin);
 	if (fText != NULL)
 		fText->SetSpacing(install_px(2));
 }
