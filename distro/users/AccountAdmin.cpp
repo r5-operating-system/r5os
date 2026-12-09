@@ -2263,6 +2263,28 @@ delete_account(const char* name, bool deleteFiles, BString& error)
 }
 
 
+// The hostname file as sethostname() writes it: the name and one newline.
+// The name is letters, digits and '-', at most 63, not starting or ending
+// with '-', the rule of Settings' Rename window.
+static bool
+valid_host_name_file(const char* data, ssize_t size)
+{
+	if (data == NULL || size < 2 || size > 64 || data[size - 1] != '\n')
+		return false;
+	ssize_t length = size - 1;
+	if (data[0] == '-' || data[length - 1] == '-')
+		return false;
+	for (ssize_t i = 0; i < length; i++) {
+		char c = data[i];
+		bool letter = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+		bool digit = c >= '0' && c <= '9';
+		if (!letter && !digit && c != '-')
+			return false;
+	}
+	return true;
+}
+
+
 struct admin_grant {
 	team_id	team;
 	time_t	until;
@@ -3530,6 +3552,7 @@ handle_admin_message(BMessage* request, BMessage& reply)
 			}
 			BString fullPath;
 			bool allowRemove = false;
+			bool hostName = false;
 			if (strcmp(target, "network/interfaces") == 0
 				|| strcmp(target, "network/wireless_networks") == 0
 				|| strcmp(target, "network/services") == 0
@@ -3539,6 +3562,13 @@ handle_admin_message(BMessage* request, BMessage& reply)
 				fullPath.SetToFormat("/boot/system/settings/%s", target);
 			} else if (strcmp(target, "Repositories_settings") == 0) {
 				fullPath.SetTo(kRepoSettings);
+			} else if (strcmp(target, "network/hostname") == 0) {
+				// The computer's name (Settings, Information and Discovery,
+				// 9 Dec 2026): sethostname() writes this file, which is
+				// root's since #4786. Only a valid name is written.
+				mkdir(kNetworkSettings, 0755);
+				fullPath.SetTo("/boot/system/settings/network/hostname");
+				hostName = true;
 			} else if (strncmp(target, "package-repositories/", 21) == 0) {
 				const char* leaf = target + 21;
 				if (leaf[0] == '\0' || strlen(leaf) >= B_FILE_NAME_LENGTH
@@ -3572,6 +3602,10 @@ handle_admin_message(BMessage* request, BMessage& reply)
 			if (request->FindData("data", B_RAW_TYPE, &data, &size) != B_OK
 				|| size < 0 || size > 56 * 1024
 				|| (size > 0 && data == NULL)) {
+				status = B_BAD_VALUE;
+				break;
+			}
+			if (hostName && !valid_host_name_file((const char*)data, size)) {
 				status = B_BAD_VALUE;
 				break;
 			}

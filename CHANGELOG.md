@@ -10,6 +10,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-09 - Settings: Rename saves the computer's name for the administrator
+
+- **Problem:** Rename… on Information and Discovery called `sethostname()`, which opens `/boot/system/settings/network/hostname` itself. That folder is root's since #4786, so for the administrator (uid 1000 and up) Rename always said "The name could not be saved." Found during the distro reuse audit while fixing Discovery's other switch.
+- **What changed:** new `distro/settings/HostName.{h,cpp}` with `settings_set_host_name()`, used by both pages. As uid 0 it is `sethostname()`. Otherwise Login writes `network/hostname` through `kMsgAdminWriteMachineFile` while the lock is open, as Connections does with `resolv.conf`. Login accepts `network/hostname` only as a valid name and one newline: letters, digits and '-', at most 63, not starting or ending with '-', the rule of the Rename window. `settings_information` and `settings_discovery` link `libr5admin.so`.
+- **Tested:** not built and not run (no build in this session). To check in the lead's build: as the administrator, open the lock on Information, Rename… to "r5-test"; the name shows at once, `/boot/system/settings/network/hostname` says `r5-test`, and Discovery shows `r5-test.local`. The same from Discovery's Rename…. Without the lock, Rename stays gray.
+
 ## 2026-12-09 - Writan: chrome from libr5ui, one copy left
 
 - **Problem:** Sendan round 1 (#5101) moved Writan's glass chrome into libr5ui (`<ChromeView.h>`: `BChromeView`, `BChromeMenuBar`, `BToolSeparator`, `set_chrome_glass()`), but Writan kept its own copy in `Chrome.h`/`Chrome.cpp`, so there were two.

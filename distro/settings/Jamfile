@@ -100,9 +100,10 @@ Addon settings_power :
 
 Addon settings_information :
 	InformationModule.cpp
+	HostName.cpp
 	RenameWindow.cpp
 	SettingsFont.cpp
-	: $(r5SettingsLibs)
+	: $(r5SettingsLibs) libr5admin.so
 	;
 
 Addon settings_about :
@@ -164,12 +165,13 @@ Addon settings_connections :
 
 Addon settings_discovery :
 	DiscoveryModule.cpp
+	HostName.cpp
 	NetworkPage.cpp
 	NetworkSettingsAddOn.cpp
 	ServiceListItem.cpp
 	ServiceView.cpp
 	SettingsFont.cpp
-	: $(r5SettingsLibs) bnetapi network
+	: $(r5SettingsLibs) libr5admin.so bnetapi network
 	;
 
 Addon settings_accounts :

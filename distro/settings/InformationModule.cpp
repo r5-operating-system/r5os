@@ -7,6 +7,7 @@
 
 
 
+#include "HostName.h"
 #include "RenameWindow.h"
 #include "SettingsFont.h"
 #include "SettingsMessages.h"
@@ -1437,7 +1438,7 @@ InformationView::_ApplyName(const char* name)
 {
 	if (!fCanRename || !name_ok(name))
 		return;
-	if (sethostname(name, strlen(name)) != 0) {
+	if (settings_set_host_name(name) != B_OK) {
 		BAlert* alert = new BAlert(B_TRANSLATE("Rename"),
 			B_TRANSLATE("The name could not be saved."), B_TRANSLATE("OK"),
 			NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
