@@ -43,6 +43,7 @@
 #include <string>
 #include <vector>
 
+#include "DocumentTime.h"
 #include "Measure.h"
 #include "miniz.h"
 #include "ZipRead.h"
@@ -2653,40 +2654,6 @@ Reader::_Body(pugi::xml_node node)
 // #pragma mark - tracked changes and comments (round 6)
 
 
-//! The seconds since 1970 of a UTC date (timegm() is not in every libc).
-static time_t
-utc_time(const struct tm& parts)
-{
-	int32 year = parts.tm_year + 1900;
-	int32 month = parts.tm_mon + 1;
-	year -= month <= 2 ? 1 : 0;
-	int32 era = (year >= 0 ? year : year - 399) / 400;
-	int32 yearOfEra = year - era * 400;
-	int32 dayOfYear = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5
-		+ parts.tm_mday - 1;
-	int32 dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100
-		+ dayOfYear;
-	int64 days = static_cast<int64>(era) * 146097 + dayOfEra - 719468;
-	return (time_t)(days * 86400 + parts.tm_hour * 3600 + parts.tm_min * 60
-		+ parts.tm_sec);
-}
-
-
-//! "2026-12-04T10:20:00" as a time; 0 when it is not one.
-static time_t
-parse_time(const char* text)
-{
-	struct tm parts;
-	memset(&parts, 0, sizeof(parts));
-	if (sscanf(text, "%d-%d-%dT%d:%d:%d", &parts.tm_year, &parts.tm_mon,
-			&parts.tm_mday, &parts.tm_hour, &parts.tm_min, &parts.tm_sec) < 3)
-		return 0;
-	parts.tm_year -= 1900;
-	parts.tm_mon -= 1;
-	return utc_time(parts);
-}
-
-
 //! The text of the paragraphs in `node`, one per line.
 /*!	Review 6.3: the descendants of `root` in document order, without
 	XPath (not built) and without recursion, so a deep file does not use up
@@ -3273,7 +3240,7 @@ Reader::_RegionChange(const char* id)
 	pugi::xml_node info = kind.child("office:change-info");
 	int32 change = fDocument.AddChange(what,
 		info.child_value("dc:creator"),
-		parse_time(info.child_value("dc:date")));
+		document_parse_time(info.child_value("dc:date")));
 	fRegionChanges[id] = change;
 	return change;
 }
@@ -3294,7 +3261,7 @@ Reader::_Annotation(pugi::xml_node node, const TextProperties& text)
 			parent = found->second;
 	}
 	int32 id = fDocument.AddComment(node.child_value("dc:creator"),
-		parse_time(node.child_value("dc:date")),
+		document_parse_time(node.child_value("dc:date")),
 		paragraph_text(node).c_str(), parent);
 	if (id == 0)
 		return;

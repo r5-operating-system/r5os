@@ -1263,31 +1263,24 @@ ScreenWindow::MessageReceived(BMessage* message)
 status_t
 ScreenWindow::_WriteVesaModeFile(const screen_mode& mode) const
 {
-	BPath path;
-	status_t status = find_directory(B_USER_SETTINGS_DIRECTORY, &path, true);
-	if (status < B_OK)
-		return status;
-
-	path.Append("kernel/drivers");
-	status = create_directory(path.Path(), 0755);
-	if (status < B_OK)
-		return status;
-
-	path.Append("vesa");
-	BFile file;
-	status = file.SetTo(path.Path(), B_CREATE_FILE | B_WRITE_ONLY | B_ERASE_FILE);
-	if (status < B_OK)
-		return status;
-
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The boot loader reads vesa from the computer's driver settings,
+	// /boot/system/settings/kernel/drivers (home layout, 9 Dec 2026). Only
+	// root writes there; another program goes through Login with the lock
+	// open (libr5ui, docs/LIBR5.md "Driver settings").
 	char buffer[256];
 	snprintf(buffer, sizeof(buffer), "mode %" B_PRId32 " %" B_PRId32 " %"
 		B_PRId32 "\n", mode.width, mode.height, mode.BitsPerPixel());
 
-	ssize_t bytesWritten = file.Write(buffer, strlen(buffer));
-	if (bytesWritten < B_OK)
-		return bytesWritten;
-
-	return B_OK;
+	static const char* kVesaKeys[] = { "mode" };
+	if (r5_driver_settings_writable())
+		return r5_driver_settings_write("vesa", kVesaKeys, 1, buffer, false);
+	BString error;
+	return r5_admin_set_driver_setting("vesa", kVesaKeys, 1, buffer, false,
+		error);
+// SPDX-SnippetEnd
 }
 
 

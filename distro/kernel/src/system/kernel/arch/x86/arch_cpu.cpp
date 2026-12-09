@@ -9,11 +9,15 @@
  * Distributed under the terms of the NewOS License.
  */
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * R5OS modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work.
  */
+// SPDX-SnippetEnd
 
 
 #include <cpu.h>
@@ -109,15 +113,19 @@ extern addr_t _xsave;
 // SPDX-License-Identifier: MIT
 extern addr_t _xsavec;
 extern addr_t _rdtscp;
+// SPDX-SnippetEnd
 extern addr_t _xrstor;
 extern addr_t _vzeroall;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 extern addr_t _vzeroupper;
+// SPDX-SnippetEnd
 extern addr_t _xrstor_initial;
 uint64 gXsaveMask;
 uint64 gFPUSaveLength = 512;
 bool gHasXsave = false;
 bool gHasXsavec = false;
-// SPDX-SnippetEnd
 #endif
 
 // SPDX-SnippetBegin
@@ -680,6 +688,9 @@ get_cpu_legacy_initial_apic_id(int /* currentCPU */)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 static uint32
 get_amd_extended_apic_id(int /* currentCPU */)
 {
@@ -695,7 +706,11 @@ get_amd_extended_apic_id(int /* currentCPU */)
 	so that every thread looked like a core of its own: the scheduler then put
 	two busy threads on the two halves of one core while whole cores idled.
 */
+// SPDX-SnippetEnd
 static inline status_t
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 detect_zen_cpu_topology(uint32 maxExtendedLeaf)
 {
 	if (maxExtendedLeaf < 0x8000001e
@@ -719,9 +734,13 @@ detect_zen_cpu_topology(uint32 maxExtendedLeaf)
 	compute_cpu_hierarchy_masks(maxLogicalID, maxLogicalID / threadsPerCore);
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 static inline status_t
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 detect_amd_cpu_topology(cpu_ent* cpu, uint32 maxBasicLeaf,
 	uint32 maxExtendedLeaf)
 {
@@ -729,6 +748,7 @@ detect_amd_cpu_topology(cpu_ent* cpu, uint32 maxBasicLeaf,
 		&& detect_zen_cpu_topology(maxExtendedLeaf) == B_OK) {
 		return B_OK;
 	}
+// SPDX-SnippetEnd
 
 	sGetCPUTopologyID = get_cpu_legacy_initial_apic_id;
 
@@ -768,7 +788,11 @@ detect_amd_cache_topology(uint32 maxExtendedLeaf)
 	if (maxExtendedLeaf < 0x8000001d)
 		return;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	uint32 hierarchyLevels[CPU_MAX_CACHE_LEVEL];
+	// SPDX-SnippetEnd
 	int maxCacheLevel = 0;
 
 	int currentLevel = 0;
@@ -782,9 +806,17 @@ detect_amd_cache_topology(uint32 maxExtendedLeaf)
 			break;
 
 		int cacheLevel = (cpuid.regs.eax >> 5) & 0x7;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		// the number of logical processors sharing the cache (SMT included)
+		// SPDX-SnippetEnd
 		hierarchyLevels[cacheLevel - 1]
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
 			= next_power_of_2(((cpuid.regs.eax >> 14) & 0xfff) + 1);
+			// SPDX-SnippetEnd
 		maxCacheLevel = std::max(maxCacheLevel, cacheLevel);
 
 		currentLevel++;
@@ -954,14 +986,18 @@ detect_cpu_topology(int currentCPU, cpu_ent* cpu, uint32 maxBasicLeaf,
 		if (x86_check_feature(IA32_FEATURE_HTT, FEATURE_COMMON)) {
 			if (cpu->arch.vendor == VENDOR_AMD
 				|| cpu->arch.vendor == VENDOR_HYGON) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 jmgasper
+				// SPDX-License-Identifier: MIT
 				result = detect_amd_cpu_topology(cpu, maxBasicLeaf,
 					maxExtendedLeaf);
+				// SPDX-SnippetEnd
 
 				if (result == B_OK)
 					detect_amd_cache_topology(maxExtendedLeaf);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-License-Identifier: MIT
 				// The raw words behind the SMT and core masks, once, so a
 				// boot log shows what the topology was built from.
 				cpuid_info raw;
@@ -988,7 +1024,7 @@ detect_cpu_topology(int currentCPU, cpu_ent* cpu, uint32 maxBasicLeaf,
 					cpu->arch.feature[FEATURE_EXT], leaf8, leaf1e,
 					sHierarchyMask[CPU_TOPOLOGY_SMT],
 					sHierarchyMask[CPU_TOPOLOGY_CORE]);
-// SPDX-SnippetEnd
+				// SPDX-SnippetEnd
 			}
 
 			if (cpu->arch.vendor == VENDOR_INTEL) {
@@ -1090,11 +1126,11 @@ find_microcode_intel(addr_t data, size_t size, uint32 patchLevel)
 	// 9.11.4 Platform Identification
 	uint64 platformBits = (x86_read_msr(IA32_MSR_PLATFORM_ID) >> 50) & 0x7;
 	uint64 mask = 1 << platformBits;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	const addr_t start = data;
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	while (size > 0) {
 		if (size < sizeof(struct intel_microcode_header)) {
@@ -1111,9 +1147,9 @@ find_microcode_intel(addr_t data, size_t size, uint32 patchLevel)
 			totalSize = sizeof(struct intel_microcode_header)
 				+ dataSize;
 		}
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		// A total size below the header and data (0 kept this loop on the
 		// same patch forever) or not in whole dwords cannot be walked: stop,
 		// as Linux does (arch/x86/kernel/cpu/microcode/intel.c).
@@ -1123,7 +1159,7 @@ find_microcode_intel(addr_t data, size_t size, uint32 patchLevel)
 			dprintf("find_microcode_intel update size invalid\n");
 			break;
 		}
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 		if (totalSize > size) {
 			dprintf("find_microcode_intel update is too small for data\n");
 			break;
@@ -1150,9 +1186,9 @@ find_microcode_intel(addr_t data, size_t size, uint32 patchLevel)
 			dprintf("find_microcode_intel update_revision is lower\n");
 			continue;
 		}
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		bool found = signature == header->processor_signature
 			&& (mask & header->processor_flags) != 0;
 		// The extended signature table fills the rest of total_size. Its
@@ -1186,8 +1222,12 @@ find_microcode_intel(addr_t data, size_t size, uint32 patchLevel)
 			}
 		}
 		if (!found)
+		// SPDX-SnippetEnd
 			continue;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		// 9.11.6 The microcode update data requires a 16-byte boundary
 		// alignment. The boot loader reads the file to a 16-byte aligned
 		// buffer and Intel's total sizes are multiples of 1024, so this is
@@ -1203,9 +1243,9 @@ find_microcode_intel(addr_t data, size_t size, uint32 patchLevel)
 			header = (struct intel_microcode_header*)start;
 			dprintf("find_microcode_intel patch moved to an aligned "
 				"address\n");
+		// SPDX-SnippetEnd
 		}
 		return header;
-// SPDX-SnippetEnd
 	}
 	return NULL;
 }
@@ -1224,10 +1264,10 @@ load_microcode_intel(int currentCPU, cpu_ent* cpu)
 		update = find_microcode_intel((addr_t)sUcodeData, sUcodeDataSize,
 			revision);
 	}
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 	if (update == NULL) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		// With the revision, a BIOS that is newer than the file shows.
 		dprintf("CPU %d: no update found (revision 0x%" B_PRIx32 ")\n",
 			currentCPU, revision);
@@ -1236,15 +1276,15 @@ load_microcode_intel(int currentCPU, cpu_ent* cpu)
 		// one loaded; a BIOS update may also be at or past the file.
 		dprintf("CPU %d: already at revision 0x%" B_PRIx32 "\n", currentCPU,
 			revision);
-// SPDX-SnippetEnd
 	} else {
+		// SPDX-SnippetEnd
 		addr_t data = (addr_t)update + sizeof(struct intel_microcode_header);
 		wbinvd();
 		x86_write_msr(IA32_MSR_UCODE_WRITE, data);
 		detect_intel_patch_level(cpu);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		// SDM Vol. 3A, "Microcode Update Facilities": the update loaded when
 		// IA32_BIOS_SIGN_ID, read after CPUID leaf 1, reports the update's
 		// own revision. Linux checks the same (intel.c, apply_microcode).
@@ -1252,7 +1292,7 @@ load_microcode_intel(int currentCPU, cpu_ent* cpu)
 			dprintf("CPU %d: update failed (revision 0x%" B_PRIx32 ", update "
 				"0x%" B_PRIx32 ")\n", currentCPU, cpu->arch.patch_level,
 				update->update_revision);
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 		} else {
 			if (sLoadedUcodeUpdate == NULL)
 				sLoadedUcodeUpdate = update;
@@ -1286,22 +1326,22 @@ find_microcode_amd(addr_t data, size_t size, uint32 patchLevel)
 	size -= sizeof(*container);
 	data += sizeof(*container);
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (size < sizeof(struct amd_section_header)) {
 		dprintf("find_microcode_amd update is too small for first section\n");
 		return NULL;
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	struct amd_section_header* section =
 		(struct amd_section_header*)data;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (section->type != 0 || section->size == 0
 		|| section->size > size - sizeof(*section)) {
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 		dprintf("find_microcode_amd update first section invalid\n");
 		return NULL;
 	}
@@ -1314,14 +1354,14 @@ find_microcode_amd(addr_t data, size_t size, uint32 patchLevel)
 	data += section->size;
 
 	uint16 equiv_id = 0;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	for (uint32 i = 0; (i + 1) * sizeof(amd_equiv_cpu_entry) <= section->size
 			&& table[i].installed_cpu != 0; i++) {
 		if (signature == table[i].installed_cpu) {
+	// SPDX-SnippetEnd
 			equiv_id = table[i].equiv_cpu;
-// SPDX-SnippetEnd
 			dprintf("find_microcode_amd found equiv cpu: %x\n", equiv_id);
 			break;
 		}
@@ -1357,10 +1397,10 @@ find_microcode_amd(addr_t data, size_t size, uint32 patchLevel)
 			dprintf("find_microcode_amd update chipset specific firmware\n");
 			continue;
 		}
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 		if (((addr_t)header % 16) != 0) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			// The patches in a container are not 16-byte aligned: the
 			// fam19h patch for the 5625U (equiv a500, 5568 bytes) starts
 			// at an offset that is 4 mod 16, and every core skipped it.
@@ -1374,13 +1414,17 @@ find_microcode_amd(addr_t data, size_t size, uint32 patchLevel)
 			if (section->size > sizeof(sAlignedPatch)) {
 				dprintf("find_microcode_amd patch too large to align: %"
 					B_PRIu32 "\n", (uint32)section->size);
+			// SPDX-SnippetEnd
 				continue;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			}
 			memcpy(sAlignedPatch, header, section->size);
 			header = (struct amd_microcode_header*)sAlignedPatch;
 			dprintf("find_microcode_amd patch copied to an aligned buffer\n");
+			// SPDX-SnippetEnd
 		}
-// SPDX-SnippetEnd
 
 		return header;
 	}
@@ -1402,9 +1446,9 @@ load_microcode_amd(int currentCPU, cpu_ent* cpu)
 		update = find_microcode_amd((addr_t)sUcodeData, sUcodeDataSize,
 			revision);
 	}
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	// The two threads of a core share its microcode: after one thread
 	// loaded the patch, the other already reports the new level (5625U:
 	// six of the twelve threads said "update failed").
@@ -1416,7 +1460,7 @@ load_microcode_amd(int currentCPU, cpu_ent* cpu)
 			release_spinlock(&sUcodeUpdateLock);
 		return;
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	if (update != NULL) {
 		addr_t data = (addr_t)update;
 		wbinvd();
@@ -1619,13 +1663,13 @@ detect_cpu(int currentCPU, bool full = true)
 		cpu->arch.feature[FEATURE_7_EBX] = cpuid.regs.ebx;
 		cpu->arch.feature[FEATURE_7_ECX] = cpuid.regs.ecx;
 		cpu->arch.feature[FEATURE_7_EDX] = cpuid.regs.edx;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		/* CPUID leaf 7 EDX bit 4: Fast Short REP MOVSB (FSRM). */
 		if ((cpuid.regs.edx & (1u << 4)) != 0)
 			gX86UserMemcpyRepFrom = 64;
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 		get_current_cpuid(&cpuid, 7, 1);
 		cpu->arch.feature[FEATURE_7_1_EAX] = cpuid.regs.eax;
 	}
@@ -1653,6 +1697,9 @@ detect_cpu(int currentCPU, bool full = true)
 		detect_amd_patch_level(cpu);
 
 	cpu->arch.hybrid_type = get_hybrid_cpu_type();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	// Efficiency cores do about 60 % of a performance core's work at the
 	// same load (the scheduler prefers the faster ones).
 	if (cpu->arch.hybrid_type == 0x40)
@@ -1674,10 +1721,11 @@ detect_cpu(int currentCPU, bool full = true)
 			cpu->capacity = (cpuid.regs.ebx >> 28) == 0 ? 1024 : 768;
 		}
 	}
+	// SPDX-SnippetEnd
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	// AMD CPPC preferred cores (e.g. Ryzen 5 5625U: highest 186 vs 181).
 	// Skip under a hypervisor (where MSR_AMD_CPPC_CAP1 may #GP), and keep
 	// capacity 0 unless cores actually differ in highest_perf.
@@ -1703,7 +1751,7 @@ detect_cpu(int currentCPU, bool full = true)
 			}
 		}
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 #if DUMP_FEATURE_STRING
 	dump_feature_string(currentCPU, cpu);
@@ -1778,9 +1826,9 @@ arch_cpu_preboot_init_percpu(kernel_args* args, int cpu)
 			kDoubleFaultStackSize * smp_get_num_cpus(), 0, 0, 0);
 	}
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	// R5: first measure whether the TSCs the firmware left are already in
 	// sync (x86_tsc_warp_check). They are on current machines, and on a
 	// hypervisor that keeps its virtual TSCs together: then they stay as
@@ -1806,7 +1854,7 @@ arch_cpu_preboot_init_percpu(kernel_args* args, int cpu)
 			gX86TscKept = true;
 		}
 	} else if (smp_get_num_cpus() > 1) {
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	// On SMP system we want to synchronize the CPUs' TSCs, so system_time()
 	// will return consistent values.
 		// let the first CPU prepare the rendezvous point
@@ -2025,15 +2073,15 @@ arch_cpu_init_post_vm(kernel_args* args)
 	// else fpu gets set up in smp code
 
 #ifdef __x86_64__
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// R5: the kernel's system_time() reads the TSC with rdtscp when the CPU
 	// has it, without a function pointer (system_time.cpp). Interrupts are
 	// still off and the other CPUs wait, as for the SMAP patch below.
 	if (x86_check_feature(IA32_FEATURE_AMD_EXT_RDTSCP, FEATURE_EXT_AMD))
 		arch_altcodepatch_replace(ALTCODEPATCH_TAG_RDTSCP, &_rdtscp, 3);
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	// if available enable SMEP (Supervisor Memory Execution Protection)
 	if (x86_check_feature(IA32_FEATURE_SMEP, FEATURE_7_EBX)) {
@@ -2059,10 +2107,11 @@ arch_cpu_init_post_vm(kernel_args* args)
 	// if available enable XSAVE (XSAVE and extended states)
 	gHasXsave = x86_check_feature(IA32_FEATURE_EXT_XSAVE, FEATURE_EXT);
 	if (gHasXsave) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		gHasXsavec = x86_check_feature(IA32_FEATURE_XSAVEC, FEATURE_D_1_EAX);
+		// SPDX-SnippetEnd
 
 		call_all_cpus_sync(&enable_osxsave, NULL);
 		// also enable the cached boot cpu feature bit
@@ -2081,10 +2130,14 @@ arch_cpu_init_post_vm(kernel_args* args)
 		if (gFPUSaveLength > sizeof(((struct arch_thread *)0)->user_fpu_state))
 			gFPUSaveLength = 832;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		void* xsaveOp = gHasXsavec ? &_xsavec : &_xsave;
 		const char* xsaveName = gHasXsavec ? "XSAVEC" : "XSAVE";
 		arch_altcodepatch_replace(ALTCODEPATCH_TAG_XSAVE, xsaveOp, 4);
 		arch_altcodepatch_replace(ALTCODEPATCH_TAG_XRSTOR, &_xrstor, 4);
+		// SPDX-SnippetEnd
 
 		if ((gXsaveMask & IA32_XCR0_AVX) != 0) {
 			if ((gXsaveMask & ~(IA32_XCR0_X87 | IA32_XCR0_SSE | IA32_XCR0_AVX)) == 0) {
@@ -2096,15 +2149,22 @@ arch_cpu_init_post_vm(kernel_args* args)
 				arch_altcodepatch_replace(ALTCODEPATCH_TAG_CLEAR_FPU,
 					&_xrstor_initial, 24);
 			}
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			if (gCPU[0].arch.vendor == VENDOR_INTEL) {
 				arch_altcodepatch_replace(ALTCODEPATCH_TAG_VZEROUPPER,
 					&_vzeroupper, 3);
 			}
+			// SPDX-SnippetEnd
 		}
 
 		dprintf("enable %s 0x%" B_PRIx64 " %" B_PRId64 "\n",
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			xsaveName, gXsaveMask, gFPUSaveLength);
-// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 	}
 #endif
 
@@ -2172,9 +2232,9 @@ arch_cpu_user_tlb_invalidate(intptr_t context)
 void
 arch_cpu_global_tlb_invalidate()
 {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (x86_check_feature(IA32_FEATURE_INVPCID, FEATURE_7_EBX)) {
 		struct {
 			uint64 pcid;
@@ -2187,7 +2247,7 @@ arch_cpu_global_tlb_invalidate()
 	}
 
 	addr_t flags = x86_read_cr4();
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	if ((flags & IA32_CR4_GLOBAL_PAGES) != 0) {
 		// disable and reenable the global pages to flush all TLBs regardless
 		// of the global page bit
@@ -2205,9 +2265,9 @@ arch_cpu_invalidate_tlb_range(intptr_t context, addr_t start, addr_t end)
 	if (context != 0 && (intptr_t)x86_read_cr3() != context)
 		return;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	const addr_t kMaxRangePages = 64;
 	if (start > end || (end - start) / B_PAGE_SIZE >= kMaxRangePages) {
 		if (context != 0)
@@ -2216,7 +2276,7 @@ arch_cpu_invalidate_tlb_range(intptr_t context, addr_t start, addr_t end)
 			arch_cpu_global_tlb_invalidate();
 		return;
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	while (start <= end) {
 		invalidate_TLB(start);
@@ -2231,9 +2291,9 @@ arch_cpu_invalidate_tlb_list(intptr_t context, addr_t pages[], int num_pages)
 	if (context != 0 && (intptr_t)x86_read_cr3() != context)
 		return;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	const int kMaxRangePages = 64;
 	if (num_pages >= kMaxRangePages) {
 		if (context != 0)
@@ -2242,7 +2302,7 @@ arch_cpu_invalidate_tlb_list(intptr_t context, addr_t pages[], int num_pages)
 			arch_cpu_global_tlb_invalidate();
 		return;
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	for (int i = 0; i < num_pages; i++)
 		invalidate_TLB(pages[i]);
@@ -2252,20 +2312,24 @@ arch_cpu_invalidate_tlb_list(intptr_t context, addr_t pages[], int num_pages)
 status_t
 arch_cpu_shutdown(bool rebootSystem)
 {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	r5_shutdown_trail(rebootSystem ? "acpi_reboot" : "acpi_poweroff", false);
 	status_t acpiStatus = acpi_shutdown(rebootSystem);
 	if (acpiStatus == B_OK)
+	// SPDX-SnippetEnd
 		return B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	{
 		char step[64];
 		snprintf(step, sizeof(step), "acpi_returned=0x%x",
 			(unsigned)acpiStatus);
 		r5_shutdown_trail(step, false);
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	if (!rebootSystem) {
 #ifndef __x86_64__
@@ -2275,18 +2339,18 @@ arch_cpu_shutdown(bool rebootSystem)
 #endif
 	}
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	r5_shutdown_trail("hw_reset_cf9_kbc_triple", false);
 	sync();
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	cpu_status state = disable_interrupts();
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	// PCI reset via port 0xCF9 (Linux arch/x86/kernel/reboot.c):
 	// assert SYS_RST (0x02), wait, then pulse RST_CPU | SYS_RST (0x06),
 	// then FULL_RST | RST_CPU | SYS_RST (0x0e). Never touch CMOS/RTC.
@@ -2307,14 +2371,18 @@ arch_cpu_shutdown(bool rebootSystem)
 			break;
 		spin(50);
 	}
+	// SPDX-SnippetEnd
 	out8(0xfe, 0x64);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	// Give some time to the controller to do its job (0.5s, busy-wait)
 	spin(500000);
 
 	// Last resort: triple fault via null IDT
 	dprintf("r5 shutdown: x86_reboot\n");
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	x86_reboot();
 
 	restore_interrupts(state);

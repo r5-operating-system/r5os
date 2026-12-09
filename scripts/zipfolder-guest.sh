@@ -12,7 +12,7 @@
 # nothing outside; and the mount goes when Tracker is killed.
 #
 # A QMP mouse drag does not reach Tracker as a drag, so copying out and the
-# drop in use File > Copy to's own message through /boot/home/trcopy
+# drop in use File > Copy to's own message through /boot/home/users/user/trcopy
 # (scripts/trcopy.cpp); a drop runs the same BPoseView::MoveSelectionInto().
 # The zips come from scripts/make-zipfolder-test.py.
 #   TRTEST_GUEST=scripts/zipfolder-guest.sh \
@@ -21,9 +21,9 @@
 #   scripts/qemu-tracker-cleanup.py IMAGE OUT
 
 T=application/x-vnd.Be-TRAK
-out=/boot/home/trtest-out
-tc=/boot/home/trcopy
-z=/boot/home/zt
+out=/boot/home/users/user/trtest-out
+tc=/boot/home/users/user/trcopy
+z=/boot/home/users/user/zt
 base=/boot/system/var/r5-archives
 mkdir -p "$out"
 chmod +x $tc
@@ -62,7 +62,7 @@ note "installed: $(ls /boot/system/lib/libr5archive.so \
 	/boot/system/add-ons/userlandfs/archivefs 2>&1 | oneline)"
 
 mkdir -p $z/out
-cp /boot/home/test.zip $z/test.zip
+cp /boot/home/users/user/test.zip $z/test.zip
 mimeset -f $z/test.zip
 note "type: $(catattr -d BEOS:TYPE $z/test.zip 2>&1)"
 echo "dropped" > $z/drop.txt
@@ -131,7 +131,7 @@ note "link: $(readlink $z/test/link-to-readme 2>&1)"
 shot extract-done
 
 # ---- a crafted zip ------------------------------------------------------
-cp /boot/home/evil.zip $z/evil.zip
+cp /boot/home/users/user/evil.zip $z/evil.zip
 mimeset -f $z/evil.zip
 note "open evil: $($tc openref $z/evil.zip)"
 k=0
@@ -152,7 +152,7 @@ k=0
 while [ $k -lt 30 ] && [ ! -f $z/evil/ok.txt ]; do sleep 1; k=$((k + 1)); done
 sleep 4
 note "evil extracted: $(cd $z/evil 2>&1 && ls -lR 2>&1 | oneline)"
-note "nothing outside (want none): $(ls -d $z/escape.txt $z/up.txt /boot/home/escape.txt /boot/home/up.txt /abs.txt /boot/abs.txt $z/x.txt 2> /dev/null | oneline)"
+note "nothing outside (want none): $(ls -d $z/escape.txt $z/up.txt /boot/home/users/user/escape.txt /boot/home/users/user/up.txt /abs.txt /boot/abs.txt $z/x.txt 2> /dev/null | oneline)"
 # bomb.bin cannot be read: the copy asks what to do; answer with the
 # default button, so the copy ends and lets go of the zip.
 shot evil-extracted
@@ -191,6 +191,6 @@ sleep 10
 /boot/system/preferences/Settings --page archives > /dev/null 2>&1 &
 sleep 12
 shot settings-archives
-note "settings file: $(ls -l /boot/home/config/settings/r5/archives 2>&1)"
+note "settings file: $(ls -l /boot/home/users/user/config/settings/r5/archives 2>&1)"
 note "end $(date)"
 say done

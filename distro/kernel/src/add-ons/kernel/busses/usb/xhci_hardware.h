@@ -18,8 +18,12 @@
 #define	PCI_DEVICE_INTEL_BAYTRAIL_XHCI			0x0f35
 #define	PCI_DEVICE_INTEL_WILDCAT_POINT_XHCI		0x8cb1
 #define	PCI_DEVICE_INTEL_WILDCAT_POINT_LP_XHCI	0x9cb1
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Witold Bołt
+// SPDX-License-Identifier: MIT
 #define	PCI_VENDOR_VIA							0x1106
 #define	PCI_DEVICE_VIA_VL805					0x3483
+// SPDX-SnippetEnd
 
 // Intel quirks registers in PCI config
 #define	XHCI_INTEL_USB3PRM				0xdc	// USB 3.0 Port Routing Mask
@@ -27,8 +31,12 @@
 #define	XHCI_INTEL_USB2PRM				0xd4	// USB 2.0 Port Routing Mask
 #define	XHCI_INTEL_XUSB2PR				0xd0	// USB 2.0 Port Routing
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Witold Bołt
+// SPDX-License-Identifier: MIT
 // VIA VL805 registers in PCI config
 #define	XHCI_VL805_FIRMWARE_VERSION		0x50
+// SPDX-SnippetEnd
 
 // Host Controller Capability Registers
 #define XHCI_HCI_CAPLENGTH	0x00		// HCI Capability Register Length
@@ -176,7 +184,11 @@
 #define PS_CAS					(1 << 24)
 #define PS_WCE					(1 << 25)
 #define PS_WDE					(1 << 26)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 #define PS_WPR					(1u << 31)	// warm port reset (xHCI 5.4.8)
+// SPDX-SnippetEnd
 
 #define PS_CLEAR				0x80FF00F7U
 

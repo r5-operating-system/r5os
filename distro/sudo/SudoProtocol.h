@@ -45,10 +45,12 @@ static const uint32 kMsgSudoFinishInstall = 'r5SI';
 
 // Installer helper (docs/design/INSTALLER.md, step 1): the administrator on
 // the installed disk. Fields: string "target" (the mount point of the new R5
-// volume, never /boot), "login", "name", "password". The account whose home
-// is /boot/home in the target's passwd gets the new login name and real
-// name, its group memberships follow the name, and shadow gets an Argon2id
-// hash of the password. Reply: int32 "status", optional string "error".
+// volume, never /boot), "login", "name", "password". The image's account
+// (home /boot/home/users/user, home layout of 9 Dec 2026; on a disk whose
+// account files were kept, the account whose home is /boot/home) gets the
+// new login name, the home /boot/home/users/<login> (the folder is renamed)
+// and the real name, its group memberships follow the name, and shadow
+// gets an Argon2id hash of the password. Reply: int32 "status", optional string "error".
 // The password is never logged. Requires r5_admin_sender_elevated(sender):
 // uid 0, or a team that got a Yes from the administrator prompt.
 static const uint32 kMsgSudoInstallAccount = 'r5IA';

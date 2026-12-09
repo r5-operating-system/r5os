@@ -25,8 +25,20 @@ echo "Wrote $DEST (HAIKU_REVISION=${REV})"
 
 # Late image script named in UserBuildConfig (no Haiku repository in the image).
 lateImage="$ROOT/haiku/build/scripts/r5_late_image"
-tr -d '\r' < "$ROOT/distro/image/r5_late_image" > "$lateImage"
-echo "Wrote $lateImage"
+# The product update channel goes in only when the R5 release key's public
+# half is in the tree (scripts/product-channel.py prints nothing otherwise).
+productChannel="$(python3 "$ROOT/scripts/product-channel.py")"
+tr -d '\r' < "$ROOT/distro/image/r5_late_image" \
+	| sed "s|@R5_PRODUCT_CHANNEL@|${productChannel}|" > "$lateImage"
+if grep -q '@R5_PRODUCT_CHANNEL@' "$lateImage"; then
+	echo "the product channel was not filled in" >&2
+	exit 1
+fi
+echo "Wrote $lateImage${productChannel:+ (with the product update channel)}"
+# The minimum image's home layout (Haiku's minimum-* profiles).
+minimumImage="$ROOT/haiku/build/scripts/r5_late_minimum"
+tr -d '\r' < "$ROOT/distro/image/r5_late_minimum" > "$minimumImage"
+echo "Wrote $minimumImage"
 # Only the stick image runs this one (@r5-anyboot, installer audit H1).
 liveImage="$ROOT/haiku/build/scripts/r5_late_live_medium"
 tr -d '\r' < "$ROOT/distro/image/r5_late_live_medium" > "$liveImage"

@@ -1,7 +1,11 @@
 SubDir HAIKU_TOP src system boot ;
 
 UsePrivateHeaders [ FDirName libroot locale ] ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
 UsePrivateSystemHeaders ;
+# SPDX-SnippetEnd
 
 rule BuildOpenFirmwareLoader {
 	local haikuLoader = $(1) ;

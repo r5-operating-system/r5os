@@ -168,36 +168,36 @@ def main():
     os.makedirs(stage, exist_ok=True)
     files = {
         "kernel": "syslog_time_stamps true\nsyslog_max_size 4M\n",
-        "UserBootscript": "#!/bin/sh\n/bin/sh /boot/home/mouser"
+        "UserBootscript": "#!/bin/sh\n/bin/sh /boot/home/users/user/mouser"
                           " > /tmp/mouser-user.txt 2>&1 &\n",
         "mo-coords": "".join(word + "\n" for word in COORDS.split()),
         "mouser": read_text("mount-owner-user.sh"),
         "moroot": read_text("mount-owner-root.sh"),
         "root-job": "job x-vnd.R5OS-mount-owner-test {\n"
-                    "\tlaunch /bin/sh /boot/home/moroot\n"
+                    "\tlaunch /bin/sh /boot/home/users/user/moroot\n"
                     "\ton initial_volumes_mounted\n"
                     "}\n",
     }
     for name, text in files.items():
         with open(os.path.join(stage, name), "w", newline="\n") as f:
             f.write(text)
-    drivers = "myfs/home/config/settings/kernel/drivers"
-    boot = "myfs/home/config/settings/boot"
+    drivers = "myfs/system/settings/kernel/drivers"
+    boot = "myfs/home/users/user/config/settings/boot"
     planted = {
         drivers + "/kernel": "kernel",
         boot + "/UserBootscript": "UserBootscript",
-        "myfs/home/mouser": "mouser",
-        "myfs/home/moroot": "moroot",
+        "myfs/home/users/user/mouser": "mouser",
+        "myfs/home/users/user/moroot": "moroot",
         "myfs/system/settings/launch/mount-owner-test": "root-job",
-        "myfs/home/mo-coords": "mo-coords",
+        "myfs/home/users/user/mo-coords": "mo-coords",
     }
-    commands = ["mkdir myfs/home/config/settings/kernel", "mkdir " + drivers,
+    commands = ["mkdir myfs/system/settings/kernel", "mkdir " + drivers,
                 "mkdir " + boot, "mkdir myfs/system/settings/launch"]
     for target, name in planted.items():
         commands += ["rm " + target, "cp :%s/%s %s" % (stage, name, target)]
-    commands += ["rm myfs/home/mofixture",
-                 "cp :%s myfs/home/mofixture" % FIXTURE,
-                 "chmod 755 myfs/home/mofixture"]
+    commands += ["rm myfs/home/users/user/mofixture",
+                 "cp :%s myfs/home/users/user/mofixture" % FIXTURE,
+                 "chmod 755 myfs/home/users/user/mofixture"]
     # Try R5, as the test signs in (installer audit H1).
     r5_try_image.plant(bfs, image, stage)
     text = bfs(image, commands)

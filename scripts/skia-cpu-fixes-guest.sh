@@ -73,7 +73,7 @@ hey $SETTINGS quit > /dev/null 2>&1
 sleep 3
 
 # Writan with the test document
-/boot/system/apps/Writan /boot/home/scroll-test.docx > /dev/null 2>&1 &
+/boot/system/apps/Writan /boot/home/users/user/scroll-test.docx > /dev/null 2>&1 &
 i=0
 while [ $i -lt 60 ]; do
 	hey $WRITAN get Title of Window 0 2>/dev/null | grep -q "scroll-test" \

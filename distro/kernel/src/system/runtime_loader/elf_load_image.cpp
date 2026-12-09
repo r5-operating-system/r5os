@@ -9,9 +9,9 @@
  */
 
 /*
- * The R5 change in this file is the SPDX snippet. Copyright 2026 R5OS
+ * The R5 changes in this file are the SPDX snippets. Copyright 2026 R5OS
  * Contributors. The Haiku copyright and the licenses above still cover the
- * original work. The snippet is MIT.
+ * original work. The snippets are MIT.
  */
 
 #include "elf_load_image.h"
@@ -20,6 +20,11 @@
 #include <string.h>
 
 #include <syscalls.h>
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include <r5_trusted_add_on.h>
+// SPDX-SnippetEnd
 
 #include "add_ons.h"
 #include "elf_haiku_version.h"
@@ -548,6 +553,24 @@ load_image(char const* name, image_type type, const char* rpath, const char* run
 		KTRACE("rld: load_container(\"%s\"): failed to open file", name);
 		return fd;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// A uid 0 team loads an add-on only from the system add-on and library
+	// folders, root-owned and not writable by others, and not through a
+	// symbolic link (r5_trusted_add_on.h; audit R1, R4, R8). Its
+	// constructors would otherwise run as root.
+	if (type == B_ADD_ON_IMAGE && r5_effective_uid_is_root()) {
+		status = r5_check_trusted_code(path, fd, false);
+		if (status != B_OK) {
+			FATAL("%s: refused, a uid 0 team loads add-ons only from the "
+				"system folders: %s\n", path, strerror(status));
+			status = B_NOT_ALLOWED;
+			goto err1;
+		}
+	}
+	// SPDX-SnippetEnd
 
 	// normalize the image path
 	status = _kern_normalize_path(path, true, path);
