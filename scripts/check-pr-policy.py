@@ -663,13 +663,20 @@ def check_pebble(report: Report, blobs: Blobs, head: str) -> None:
 		PEBBLE_ABOUT_RDEF: "its vector_icon is written by "
 			"scripts/generate-r5-artwork.py --install",
 	}
-	files = decode(git("ls-tree", "-r", "--name-only", head, "--",
-		"distro")).splitlines()
-	for path in files:
+	files = []
+	object_ids = []
+	for line in decode(git("ls-tree", "-r", head, "--", "distro")).splitlines():
+		meta, _, path = line.partition("	")
 		if path.startswith(PEBBLE_ARTWORK_DIR) or path.startswith(THIRD_PARTY_DIRS):
 			continue
 		if extension(path) not in PEBBLE_EXTENSIONS:
 			continue
+		files.append(path)
+		object_ids.append(meta.split()[2])
+	# In a partial clone (CI), fetch all of them in one request; read one by
+	# one, each file would be a fetch of its own.
+	prefetch(object_ids)
+	for path in files:
 		data = blobs.get(head, path)
 		if data is None:
 			continue
