@@ -2619,40 +2619,54 @@ sender_may_edit(BMessage* request, const struct passwd* pwd)
 }
 
 
-static BString
-account_settings_dir(const char* home)
+// Accounts and privilege audit P3 (9 Dec 2026). Login is uid 0 and the
+// account folder is in the person's home, which the person can change: a
+// link at any part of the path took root to another file (read the shadow
+// file, overwrite and chown a system file). Every part is opened without
+// following a link, files are made new with O_EXCL after the old name is
+// removed, and owner and mode are set on the open descriptor.
+static int
+open_account_dir(const struct passwd* pwd, bool create)
 {
-	BString path;
-	if (home != NULL)
-		path.SetToFormat("%s/config/settings/r5-account", home);
-	return path;
+	if (pwd == NULL || pwd->pw_dir == NULL || pwd->pw_dir[0] == ' ') {
+		errno = B_BAD_VALUE;
+		return -1;
+	}
+	static const char* const kParts[] = {
+		"config",
+		"config/settings",
+		"config/settings/r5-account"
+	};
+	int fd = -1;
+	for (size_t i = 0; i < sizeof(kParts) / sizeof(kParts[0]); i++) {
+		if (fd >= 0)
+			close(fd);
+		fd = r5_admin_open_nofollow(pwd->pw_dir, kParts[i],
+			O_RDONLY | O_DIRECTORY, create ? 0700 : 0);
+		if (fd < 0)
+			return -1;
+		if (create && i > 0) {
+			status_t status = r5_admin_set_owner(fd, pwd->pw_uid,
+				pwd->pw_gid, i == 2 ? 0700 : (mode_t)-1);
+			if (status != B_OK) {
+				close(fd);
+				errno = status;
+				return -1;
+			}
+		}
+	}
+	return fd;
 }
 
 
 static status_t
-ensure_account_dir(const struct passwd* pwd, BString& dir)
-{
-	if (pwd == NULL || pwd->pw_dir == NULL)
-		return B_BAD_VALUE;
-	BString settings;
-	settings.SetToFormat("%s/config/settings", pwd->pw_dir);
-	mkdir(settings.String(), 0700);
-	chown(settings.String(), pwd->pw_uid, pwd->pw_gid);
-	dir = account_settings_dir(pwd->pw_dir);
-	if (mkdir(dir.String(), 0700) != 0 && errno != EEXIST)
-		return errno;
-	chmod(dir.String(), 0700);
-	if (chown(dir.String(), pwd->pw_uid, pwd->pw_gid) != 0)
-		return errno;
-	return B_OK;
-}
-
-
-static status_t
-write_owned_file(const char* path, const void* data, size_t size,
+write_owned_file(int dirFd, const char* name, const void* data, size_t size,
 	uid_t uid, gid_t gid)
 {
-	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	if (unlinkat(dirFd, name, 0) != 0 && errno != ENOENT)
+		return errno;
+	int fd = openat(dirFd, name,
+		O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
 	if (fd < 0)
 		return errno;
 	const char* bytes = (const char*)data;
@@ -2666,10 +2680,27 @@ write_owned_file(const char* path, const void* data, size_t size,
 		}
 		done += wrote;
 	}
+	status_t status = r5_admin_set_owner(fd, uid, gid, 0600);
 	close(fd);
-	chmod(path, 0600);
-	chown(path, uid, gid);
-	return B_OK;
+	return status;
+}
+
+
+//! Opens  name in the account folder for reading: a regular file of the
+//! person with one name only (a hard link to a system file is refused).
+static int
+open_profile_file(int dirFd, const char* name, uid_t uid, struct stat& st)
+{
+	int fd = openat(dirFd, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK
+		| O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_nlink != 1
+		|| st.st_uid != uid) {
+		close(fd);
+		return -1;
+	}
+	return fd;
 }
 
 
@@ -2678,29 +2709,30 @@ read_profile_files(const struct passwd* pwd, BMessage& reply)
 {
 	if (pwd == NULL || pwd->pw_dir == NULL)
 		return;
-	BString dir = account_settings_dir(pwd->pw_dir);
-	BString emailPath;
-	emailPath.SetToFormat("%s/email", dir.String());
-	FILE* file = fopen(emailPath.String(), "r");
-	if (file != NULL) {
+	int dirFd = open_account_dir(pwd, false);
+	if (dirFd < 0)
+		return;
+
+	struct stat st;
+	int fd = open_profile_file(dirFd, "email", pwd->pw_uid, st);
+	if (fd >= 0) {
 		char buffer[256];
-		if (fgets(buffer, sizeof(buffer), file) != NULL) {
-			size_t length = strlen(buffer);
-			while (length > 0 && (buffer[length - 1] == '\n'
-				|| buffer[length - 1] == '\r'))
-				buffer[--length] = '\0';
+		ssize_t got = read(fd, buffer, sizeof(buffer) - 1);
+		close(fd);
+		if (got > 0) {
+			buffer[got] = ' ';
+			size_t length = strcspn(buffer, "
+");
+			buffer[length] = ' ';
 			reply.AddString("email", buffer);
 		}
-		fclose(file);
 	}
 
-	BString picturePath;
-	picturePath.SetToFormat("%s/picture", dir.String());
-	int fd = open(picturePath.String(), O_RDONLY);
+	fd = open_profile_file(dirFd, "picture", pwd->pw_uid, st);
+	close(dirFd);
 	if (fd < 0)
 		return;
-	struct stat st;
-	if (fstat(fd, &st) != 0 || st.st_size < 12 || st.st_size > 512 * 1024) {
+	if (st.st_size < 12 || st.st_size > 512 * 1024) {
 		close(fd);
 		return;
 	}
@@ -2926,44 +2958,46 @@ update_profile(BMessage* request, BString& error)
 	if (!hasEmail && !hasPicture && !clearPicture)
 		return B_OK;
 
-	BString dir;
-	status_t status = ensure_account_dir(pwd, dir);
-	if (status != B_OK) {
+	int dirFd = open_account_dir(pwd, true);
+	if (dirFd < 0) {
 		error = B_TRANSLATE("The account folder could not be updated.");
-		return status;
+		return errno;
 	}
+	status_t status = B_OK;
 	if (hasEmail) {
 		if (email == NULL)
 			email = "";
-		if (strlen(email) > 200 || strchr(email, '\n') != NULL) {
+		if (strlen(email) > 200 || strchr(email, '
+') != NULL) {
+			close(dirFd);
 			error = B_TRANSLATE("That email address cannot be saved.");
 			return B_BAD_VALUE;
 		}
-		BString path;
-		path.SetToFormat("%s/email", dir.String());
-		status = write_owned_file(path.String(), email, strlen(email),
+		status = write_owned_file(dirFd, "email", email, strlen(email),
 			uid, gid);
 		if (status != B_OK) {
+			close(dirFd);
 			error = B_TRANSLATE("The email address could not be saved.");
 			return status;
 		}
 	}
-	BString picturePath;
-	picturePath.SetToFormat("%s/picture", dir.String());
 	if (clearPicture)
-		unlink(picturePath.String());
+		unlinkat(dirFd, "picture", 0);
 	else if (hasPicture) {
 		if (pictureSize < 12 || pictureSize > 512 * 1024) {
+			close(dirFd);
 			error = B_TRANSLATE("That picture is too large.");
 			return B_BAD_VALUE;
 		}
-		status = write_owned_file(picturePath.String(), picture, pictureSize,
+		status = write_owned_file(dirFd, "picture", picture, pictureSize,
 			uid, gid);
 		if (status != B_OK) {
+			close(dirFd);
 			error = B_TRANSLATE("The picture could not be saved.");
 			return status;
 		}
 	}
+	close(dirFd);
 	return B_OK;
 }
 

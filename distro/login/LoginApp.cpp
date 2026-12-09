@@ -530,6 +530,28 @@ LoginApp::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 			reply->AddInt32("error", B_OK);
 			break;
 		}
+		case kTeamMonitorLaunchAction:
+		{
+			// Accounts and privilege audit P1: the team monitor runs in the
+			// input_server, uid 0. It used to start Terminal, Tracker and
+			// Deskbar itself, as root. Login starts them as the person
+			// whose desktop is shown, and only for the uid the team
+			// monitor saw.
+			uid_t shownUid = (uid_t)atomic_get(&app->fActiveUid);
+			uid_t askedUid = (uid_t)request->GetInt32("uid", -1);
+			if (sender.uid != 0 || atomic_get(&app->fLocked) != 0
+				|| shownUid < kMinPersonUid || askedUid != shownUid) {
+				reply->AddInt32("error", B_NOT_ALLOWED);
+				break;
+			}
+			BMessage* action = login_local_message(kTeamMonitorLaunchAction);
+			action->AddString("program", request->GetString("program", ""));
+			action->AddInt32("uid", (int32)shownUid);
+			app->PostMessage(action);
+			delete action;
+			reply->AddInt32("error", B_OK);
+			break;
+		}
 		case kHaltAction:
 		case kRebootAction:
 		{
@@ -757,6 +779,50 @@ LoginApp::MessageReceived(BMessage* message)
 			if (error.Length() > 0)
 				reply.AddString("text", error);
 			message->SendReply(&reply);
+			break;
+		}
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kTeamMonitorLaunchAction:
+		{
+			// Accounts and privilege audit P1. The admin port checked the
+			// sender; look again: the screen may have locked since.
+			if (!r5_admin_is_local(message))
+				break;
+			uid_t uid = (uid_t)message->GetInt32("uid", -1);
+			if (atomic_get(&fLocked) != 0
+				|| (uid_t)atomic_get(&fActiveUid) != uid
+				|| uid < kMinPersonUid) {
+				break;
+			}
+			struct passwd* pwd = getpwuid(uid);
+			if (pwd == NULL || pwd->pw_name == NULL)
+				break;
+			BString login(pwd->pw_name);
+			BString program(message->GetString("program", ""));
+			if (program == "terminal") {
+				_LaunchSessionAppFor(login.String(), "/system/apps/Terminal");
+			} else if (program == "desktop") {
+				// Each signed-in person has their own Tracker and Deskbar.
+				auto running = [uid](const char* signature) {
+					BList teams;
+					be_roster->GetAppList(signature, &teams);
+					for (int32 i = 0; i < teams.CountItems(); i++) {
+						team_info info;
+						if (get_team_info((team_id)(addr_t)teams.ItemAt(i),
+								&info) == B_OK && info.uid == uid) {
+							return true;
+						}
+					}
+					return false;
+				};
+				if (!running("application/x-vnd.Be-TRAK"))
+					_LaunchSessionAppFor(login.String(), "/system/Tracker");
+				if (!running("application/x-vnd.Be-TSKB"))
+					_LaunchSessionAppFor(login.String(), "/system/Deskbar");
+			}
 			break;
 		}
 // SPDX-SnippetEnd
@@ -1813,14 +1879,21 @@ LoginApp::_StartVirtualBoxGuest(const char* login)
 
 	BPath home;
 	if (_SessionHomeFor(login, home) == B_OK) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Audit P5: the login name too, so the script makes the Desktop
+		// link as the person (r5-desktop) and never as root.
 		const char* args[] = {
 			"/bin/sh",
 			"/system/non-packaged/bin/r5-vbox-shares",
 			home.Path(),
+			login,
 			NULL
 		};
 		r5_session_log("launch r5-vbox-shares %s", home.Path());
-		thread_id thread = load_image(3, args, (const char**)environ);
+		thread_id thread = load_image(4, args, (const char**)environ);
+		// SPDX-SnippetEnd
 		if (thread < B_OK) {
 			r5_session_log("r5-vbox-shares: %s", strerror(thread));
 		} else {
