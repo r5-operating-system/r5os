@@ -19,7 +19,7 @@ SharedLibrary [ MultiArchDefaultGristFiles libr5online.so ] :
 	OnlineAccount.cpp
 	SignInRequest.cpp
 	: be bnetapi network [ MultiArchDefaultGristFiles libnetservices.a ]
-	libshared.a libr5security.so
+	[ MultiArchDefaultGristFiles libshared.a ] libr5security.so
 	[ BuildFeatureAttribute openssl : libraries ]
 	[ TargetLibstdc++ ] [ TargetLibsupc++ ]
 	;
