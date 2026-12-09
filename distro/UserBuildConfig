@@ -34,7 +34,10 @@ switch $(HAIKU_BUILD_PROFILE) {
 		HAIKU_IMAGE_LABEL = "R5" ;
 		HAIKU_IMAGE_SIZE = 2048 ;
 
-		AddUserToHaikuImage user : 1001 : 100 : /boot/home : /bin/bash
+		# Home layout (owner, 9 Dec 2026): every person, the administrator
+		# too, lives in /boot/home/users/<name>; distro/image/r5_late_image
+		# moves the home skeleton there.
+		AddUserToHaikuImage user : 1001 : 100 : /boot/home/users/user : /bin/bash
 			: "R5 user" ;
 		AddGroupToHaikuImage party : 101 : user sshd ;
 		AddGroupToHaikuImage admin : 103 : user ;

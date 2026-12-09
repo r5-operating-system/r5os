@@ -126,14 +126,12 @@ struct AccountInfo {
 	uid_t		uid;
 	bool		admin;
 	bool		disabled;
-	bool		first;
 
 	AccountInfo()
 		:
 		uid((uid_t)-1),
 		admin(false),
-		disabled(false),
-		first(false)
+		disabled(false)
 	{
 	}
 
@@ -817,7 +815,6 @@ AccountsView::Reload(const char* select)
 		info.uid = (uid_t)reply.GetInt32("uid", i, -1);
 		info.admin = reply.GetBool("admin", i, false);
 		info.disabled = reply.GetBool("disabled", i, false);
-		info.first = reply.GetBool("first", i, false);
 
 		BBitmap* photo = NULL;
 		BMessage profileRequest(kMsgAdminGetProfile);
@@ -950,12 +947,14 @@ AccountsView::_SyncEnabled()
 	fChoose->SetEnabled(edit);
 	fRemovePicture->SetEnabled(edit && fPicture->Picture() != NULL);
 	fPassword->SetEnabled(edit);
-	fType->SetEnabled(shown && fManaging && !fShown.first
+	// Every administrator is equal (home layout, 9 Dec 2026): only the
+	// last enabled administrator stays one.
+	fType->SetEnabled(shown && fManaging
 		&& !(fShown.admin && _LastAdmin(fShown)));
 
 	fAdd->SetEnabled(fManaging);
 	fGuestSwitch->SetEnabled(fManaging);
-	bool other = shown && fManaging && !fShown.first && !self;
+	bool other = shown && fManaging && !self;
 	fDisable->SetLabel(shown && fShown.disabled ? B_TRANSLATE("Enable account")
 		: B_TRANSLATE("Disable account"));
 	fDisable->SetEnabled(other && (fShown.disabled || !_LastAdmin(fShown)));
@@ -1222,7 +1221,7 @@ AccountsView::_DisableOrEnable()
 void
 AccountsView::_Delete()
 {
-	if (!fHasShown || !fManaging || fShown.first || fShown.IsSelf())
+	if (!fHasShown || !fManaging || fShown.IsSelf())
 		return;
 	BString name(fShown.name);
 	BString text(B_TRANSLATE("Delete the account of %name%?\n\nKeep files "
