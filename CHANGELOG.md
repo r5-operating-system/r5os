@@ -10,6 +10,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-09 - Updates: the product channel on GitHub Pages
+
+- Problem: the update service only knew the test channel: a self-signed certificate pinned in the channel file and a URL without a path. GitHub Pages has a CA-signed certificate that GitHub replaces now and then, and R5's site is `https://r5-operating-system.github.io/r5os`, which has a path. There was no product channel, nothing that built the site, and the service would also have run on the install medium.
+- What changed (owner's design of 23 Nov 2026 and choices of 9 Dec 2026, `docs/design/INSTALL-UPDATE.md`):
+  - `update_service`: the channel file can say `"trust": "ca"`. The server's certificate must then pass the normal checks against the system's CA certificates and the host name, and the list is still trusted only through its Ed25519 signature. `url` may have a path. The signed list may name `packages_path`, so one site can hold several builds. The test channel's file works as before (`trust` defaults to `pinned`). `PinnedClient` is now `ChannelClient`. On the install medium (`r5_is_live_medium()`) the service leaves every channel alone.
+  - The image: `scripts/product-channel.py` makes the product channel file (`distro/update/product-channel.json`: the Pages URL, `ca`, every 6 hours, 3 states kept) with the R5 release key's public half from `distro/release/r5-release-key.pem`. `apply-overlay.sh` puts it into the late image script, which writes `/boot/system/settings/r5-update/channel`. Without the key in the tree the image has no channel file, as before.
+  - The site: `.github/workflows/update-channel.yml` runs `scripts/update-site.py` when a release is published, edited or deleted, or by hand. It takes the last three published releases that carry `channel.json`, `channel.sig` and `r5-update-packages.tar`. Each list must verify with the release key in the tree and name its own build and `builds/<build>/packages`, and each package must match the signed size and SHA-256; otherwise the run stops and the site online stays as it is. The newest list is also at the top. Nothing is in git.
+- Limits: needs the release key from #5124 in the tree, and the release tooling that puts `channel.json` and the package tar on a release (#5124). Pages of this repository must be switched to "GitHub Actions" (owner, in Settings). Whether the image's CA certificates accept GitHub's certificate is only known after a QEMU run. The Settings Updates page is not part of this.
+- Tested: `product-channel.py` with and without the key (the key gives `3876ca29...b33552`, the same as `publish-release.py`); the filled-in late image line. The C++ is not compiled; `update-site.py` and the workflow have not run.
+
 ## 2026-12-09 - Kernel: NVMe, USB, sound and card reader behind the IOMMU (round 3)
 
 - Problem: with the IOMMU on, only compat `bus_dma` devices (Wi-Fi, network) could be translated. NVMe, xHCI USB, HD Audio and the Realtek card reader handed their devices physical addresses from `get_memory_map()`, so they had to stay in pass-through (#5069, #5071, #5072, #5073).
