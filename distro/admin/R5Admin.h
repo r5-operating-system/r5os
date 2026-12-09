@@ -404,4 +404,48 @@ status_t	r5_admin_become(uid_t uid);
 // unchanged; do not show it then.
 status_t	r5_admin_guard_alert(BAlert* alert);
 
+// Added 9 Dec 2026 (root services audit R2, R9). A port proxy for a service
+// that takes ordinary BMessages (BLaunchRoster, BRoster, BMimeType, ...)
+// from every program and decides by who sent them. Programs keep writing to
+// "publicPort", the port under the service's old name. The proxy's thread
+// reads each message there together with its sender, as the kernel names
+// it (_kern_r5_read_port_with_info_etc()), stamps the uid, group and team
+// in it with a 32-byte secret that only this proxy knows, and forwards it
+// to "innerPort", the looper port of the service, made without the old
+// name. A message that is not a BMessage is dropped. The reply address,
+// the target token and a waiting sender stay as they were; a message that
+// cannot be forwarded gets B_NO_REPLY.
+//
+// Writing to a port is open to every team, so a program can still write
+// to "innerPort" directly. Such a message carries no stamp, or one with the
+// wrong secret, and r5_admin_proxy_sender() is false for it: the service
+// refuses it, unless r5_admin_is_local() says that the service made it
+// itself. A BMessageRunner or a BMessenger of the service's own looper
+// writes to "innerPort" too: the service marks such a message with
+// r5_admin_mark_local() before it sends it, or points the messenger at
+// "publicPort" (it then arrives stamped with the service's own uid).
+//
+// The proxy takes over "publicPort": delete it only through
+// r5_admin_proxy_stop(). The secret comes from /dev/urandom; when that
+// cannot be read for five seconds, B_NOT_INITIALIZED (fail closed: the
+// service must then not start).
+typedef struct r5_admin_proxy r5_admin_proxy;
+
+status_t	r5_admin_proxy_start(port_id publicPort, port_id innerPort,
+				r5_admin_proxy** _proxy);
+// Messages for the handler with token "handlerToken" (a BMessenger made
+// for that handler, BMessage::Private::GetTarget()) go to "port" instead
+// of "innerPort": for a second looper behind the same public port. At most
+// eight routes.
+status_t	r5_admin_proxy_add_route(r5_admin_proxy* proxy,
+				int32 handlerToken, port_id port);
+// True when "message" came through this proxy; "sender" then gets the uid,
+// group and team the kernel named. False for a message without a stamp or
+// with a stamp of another proxy, and when "sender" is NULL.
+bool		r5_admin_proxy_sender(const r5_admin_proxy* proxy,
+				const BMessage* message, r5_admin_sender* sender);
+// Deletes the public port, waits for the proxy's thread and frees "proxy".
+void		r5_admin_proxy_stop(r5_admin_proxy* proxy);
+
+
 #endif	// R5_ADMIN_H

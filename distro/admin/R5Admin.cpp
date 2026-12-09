@@ -5,6 +5,8 @@
  * libr5admin.so: see R5Admin.h.
  */
 
+#include <MessagePrivate.h>
+#include <kernel/util/KMessage.h>
 
 #include <R5Admin.h>
 
@@ -1944,4 +1946,345 @@ r5_admin_guard_alert(BAlert* alert)
 	alert->AddCommonFilter(input);
 	alert->AddCommonFilter(buttons);
 	return B_OK;
+}
+
+// #pragma mark - port proxy (9 Dec 2026)
+
+
+static const char* kProxyUidField = "_r5_sender_uid";
+static const char* kProxyGidField = "_r5_sender_gid";
+static const char* kProxyTeamField = "_r5_sender_team";
+static const char* kProxySecretField = "_r5_proxy_secret";
+static const size_t kProxySecretSize = 32;
+static const int32 kProxyMaxRoutes = 8;
+// One thread forwards for every sender: a target whose port stays full, or
+// a sender whose reply port does, must not stop it. Writing only waits
+// when the port's queue is full; the message is then dropped and a waiting
+// sender gets an error.
+static const bigtime_t kProxySendTimeout = 2000000;
+static const bigtime_t kProxyReplyTimeout = 100000;
+
+
+struct r5_admin_proxy {
+	port_id		publicPort;
+	port_id		innerPort;
+	team_id		team;
+	thread_id	thread;
+	uint8		secret[kProxySecretSize];
+	pthread_mutex_t lock;
+	int32		routeCount;
+	int32		routeTokens[kProxyMaxRoutes];
+	port_id		routePorts[kProxyMaxRoutes];
+};
+
+
+static bool
+proxy_read_secret(uint8* secret)
+{
+	int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return false;
+	size_t done = 0;
+	while (done < kProxySecretSize) {
+		ssize_t bytes = read(fd, secret + done, kProxySecretSize - done);
+		if (bytes <= 0)
+			break;
+		done += bytes;
+	}
+	close(fd);
+	return done == kProxySecretSize;
+}
+
+
+static port_id
+proxy_route(r5_admin_proxy* proxy, int32 token)
+{
+	port_id port = proxy->innerPort;
+	pthread_mutex_lock(&proxy->lock);
+	for (int32 i = 0; i < proxy->routeCount; i++) {
+		if (proxy->routeTokens[i] == token) {
+			port = proxy->routePorts[i];
+			break;
+		}
+	}
+	pthread_mutex_unlock(&proxy->lock);
+	return port;
+}
+
+
+static void
+proxy_forward(r5_admin_proxy* proxy, BMessage& message,
+	const port_message_info& info)
+{
+	// A stamp the sender wrote itself is removed first.
+	message.RemoveName(kProxyUidField);
+	message.RemoveName(kProxyGidField);
+	message.RemoveName(kProxyTeamField);
+	message.RemoveName(kProxySecretField);
+	status_t status = message.AddInt32(kProxyUidField, (int32)info.sender);
+	if (status == B_OK)
+		status = message.AddInt32(kProxyGidField, (int32)info.sender_group);
+	if (status == B_OK)
+		status = message.AddInt32(kProxyTeamField, (int32)info.sender_team);
+	if (status == B_OK) {
+		status = message.AddData(kProxySecretField, B_RAW_TYPE, proxy->secret,
+			kProxySecretSize);
+	}
+
+	if (status == B_OK) {
+		// BMessage::Private::SendMessage() keeps the target token and the
+		// reply address, and passes a large message by area.
+		BMessage::Private messagePrivate(message);
+		int32 token = messagePrivate.GetTarget();
+		BMessenger replyTo;
+		status = messagePrivate.SendMessage(proxy_route(proxy, token),
+			proxy->team, token, kProxySendTimeout,
+			message.IsSourceWaiting(), replyTo);
+	}
+	if (status != B_OK && message.IsSourceWaiting()) {
+		BMessage reply(B_NO_REPLY);
+		message.SendReply(&reply, (BHandler*)NULL, kProxyReplyTimeout);
+	}
+}
+
+
+/*!	A KMessage (libroot's get_launch_data(), which getpwnam() and syslog()
+	use) is forwarded as a KMessage, with the same stamps, its target token
+	and its own reply port. Made a BMessage, it kept
+	MESSAGE_FLAG_REPLY_AS_KMESSAGE, and BMessage::_SendMessage() then sent it
+	on with KMessage::SendTo(port, token): without the reply port. The
+	launch_daemon could not answer, and the sender waited for ever; at boot
+	autologin never started the first session (w41).
+*/
+static void
+proxy_forward_kmessage(r5_admin_proxy* proxy, const char* buffer,
+	ssize_t size, const port_message_info& info)
+{
+	// The clone is an aligned buffer of its own, which can grow.
+	KMessage message;
+	if (message.SetTo(const_cast<char*>(buffer), size, 0,
+			KMessage::KMESSAGE_INIT_FROM_BUFFER
+				| KMessage::KMESSAGE_CLONE_BUFFER) != B_OK) {
+		return;
+	}
+
+	// A KMessage field cannot be removed: one that already carries a stamp
+	// was written by the sender itself, and is refused.
+	status_t status = B_OK;
+	KMessageField field;
+	if (message.FindField(kProxyUidField, &field) == B_OK
+		|| message.FindField(kProxyGidField, &field) == B_OK
+		|| message.FindField(kProxyTeamField, &field) == B_OK
+		|| message.FindField(kProxySecretField, &field) == B_OK) {
+		status = B_NOT_ALLOWED;
+	}
+
+	if (status == B_OK)
+		status = message.AddInt32(kProxyUidField, (int32)info.sender);
+	if (status == B_OK)
+		status = message.AddInt32(kProxyGidField, (int32)info.sender_group);
+	if (status == B_OK)
+		status = message.AddInt32(kProxyTeamField, (int32)info.sender_team);
+	if (status == B_OK) {
+		status = message.AddData(kProxySecretField, B_RAW_TYPE, proxy->secret,
+			kProxySecretSize);
+	}
+	if (status == B_OK) {
+		int32 token = message.TargetToken();
+		status = message.SendTo(proxy_route(proxy, token), token,
+			message.ReplyPort(), message.ReplyToken(), kProxySendTimeout,
+			info.sender_team);
+	}
+	if (status != B_OK && message.ReplyPort() >= 0) {
+		// The sender waits for an answer; libroot takes its what as the
+		// result.
+		KMessage reply(status);
+		reply.SendTo(message.ReplyPort(), message.ReplyToken(), -1, -1,
+			kProxyReplyTimeout);
+	}
+}
+
+
+static status_t
+proxy_thread(void* data)
+{
+	r5_admin_proxy* proxy = (r5_admin_proxy*)data;
+	while (true) {
+		port_message_info info;
+		status_t status = get_port_message_info_etc(proxy->publicPort, &info,
+			0, 0);
+		if (status == B_INTERRUPTED)
+			continue;
+		if (status != B_OK)
+			break;
+
+		int32 code = 0;
+		char* buffer = info.size > 0 ? (char*)malloc(info.size) : NULL;
+		ssize_t bytesRead;
+		if (buffer != NULL) {
+			// The sender comes from the message that is read, in the same
+			// step (docs/KERNEL.md, "Ports"). B_BUFFER_OVERFLOW: a larger
+			// message is first now; look again.
+			bytesRead = _kern_r5_read_port_with_info_etc(proxy->publicPort,
+				&code, buffer, info.size, &info, sizeof(info),
+				B_RELATIVE_TIMEOUT, 0);
+			if (bytesRead == B_BUFFER_OVERFLOW) {
+				free(buffer);
+				continue;
+			}
+		} else {
+			// An empty message, or no memory: read it, or it would stay
+			// first in the port.
+			char dummy;
+			bytesRead = read_port_etc(proxy->publicPort, &code, &dummy,
+				sizeof(dummy), B_RELATIVE_TIMEOUT, 0);
+		}
+		if (bytesRead == B_BAD_PORT_ID) {
+			free(buffer);
+			break;
+		}
+		if (buffer == NULL || bytesRead != (ssize_t)info.size) {
+			free(buffer);
+			continue;
+		}
+
+		if (code == 'KMSG') {
+			proxy_forward_kmessage(proxy, buffer, bytesRead, info);
+			free(buffer);
+			continue;
+		}
+
+		BMessage message;
+		status = message.Unflatten(buffer);
+		free(buffer);
+		if (status == B_OK)
+			proxy_forward(proxy, message, info);
+	}
+	return B_OK;
+}
+
+
+status_t
+r5_admin_proxy_start(port_id publicPort, port_id innerPort,
+	r5_admin_proxy** _proxy)
+{
+	if (publicPort < 0 || innerPort < 0 || publicPort == innerPort
+		|| _proxy == NULL) {
+		return B_BAD_VALUE;
+	}
+
+	port_info portInfo;
+	status_t status = get_port_info(innerPort, &portInfo);
+	if (status != B_OK)
+		return status;
+
+	r5_admin_proxy* proxy = new(std::nothrow) r5_admin_proxy;
+	if (proxy == NULL)
+		return B_NO_MEMORY;
+	proxy->publicPort = publicPort;
+	proxy->innerPort = innerPort;
+	proxy->team = portInfo.team;
+	proxy->routeCount = 0;
+
+	bool seeded = proxy_read_secret(proxy->secret);
+	for (int32 attempt = 0; !seeded && attempt < 50; attempt++) {
+		snooze(100000);
+		seeded = proxy_read_secret(proxy->secret);
+	}
+	uint8 bits = 0;
+	for (size_t i = 0; seeded && i < kProxySecretSize; i++)
+		bits |= proxy->secret[i];
+	if (!seeded || bits == 0) {
+		delete proxy;
+		return B_NOT_INITIALIZED;
+	}
+
+	if (pthread_mutex_init(&proxy->lock, NULL) != 0) {
+		wipe_memory(proxy->secret, kProxySecretSize);
+		delete proxy;
+		return B_NO_MEMORY;
+	}
+
+	proxy->thread = spawn_thread(proxy_thread, "r5 port proxy",
+		B_NORMAL_PRIORITY + 1, proxy);
+	if (proxy->thread < 0) {
+		status = proxy->thread;
+		pthread_mutex_destroy(&proxy->lock);
+		wipe_memory(proxy->secret, kProxySecretSize);
+		delete proxy;
+		return status;
+	}
+	resume_thread(proxy->thread);
+	*_proxy = proxy;
+	return B_OK;
+}
+
+
+status_t
+r5_admin_proxy_add_route(r5_admin_proxy* proxy, int32 handlerToken,
+	port_id port)
+{
+	if (proxy == NULL || port < 0)
+		return B_BAD_VALUE;
+
+	status_t status = B_OK;
+	pthread_mutex_lock(&proxy->lock);
+	if (proxy->routeCount >= kProxyMaxRoutes)
+		status = B_NO_MEMORY;
+	else {
+		proxy->routeTokens[proxy->routeCount] = handlerToken;
+		proxy->routePorts[proxy->routeCount] = port;
+		proxy->routeCount++;
+	}
+	pthread_mutex_unlock(&proxy->lock);
+	return status;
+}
+
+
+bool
+r5_admin_proxy_sender(const r5_admin_proxy* proxy, const BMessage* message,
+	r5_admin_sender* sender)
+{
+	if (proxy == NULL || message == NULL || sender == NULL)
+		return false;
+
+	const void* data = NULL;
+	ssize_t size = 0;
+	if (message->FindData(kProxySecretField, B_RAW_TYPE, &data, &size) != B_OK
+		|| data == NULL || size != (ssize_t)kProxySecretSize) {
+		return false;
+	}
+	// The same time for every wrong secret.
+	uint8 difference = 0;
+	for (size_t i = 0; i < kProxySecretSize; i++)
+		difference |= ((const uint8*)data)[i] ^ proxy->secret[i];
+	if (difference != 0)
+		return false;
+
+	int32 uid = -1;
+	int32 gid = -1;
+	int32 team = -1;
+	if (message->FindInt32(kProxyUidField, &uid) != B_OK || uid < 0
+		|| message->FindInt32(kProxyGidField, &gid) != B_OK || gid < 0
+		|| message->FindInt32(kProxyTeamField, &team) != B_OK || team < 0) {
+		return false;
+	}
+	sender->uid = (uid_t)uid;
+	sender->gid = (gid_t)gid;
+	sender->team = (team_id)team;
+	return true;
+}
+
+
+void
+r5_admin_proxy_stop(r5_admin_proxy* proxy)
+{
+	if (proxy == NULL)
+		return;
+	delete_port(proxy->publicPort);
+	status_t result;
+	wait_for_thread(proxy->thread, &result);
+	pthread_mutex_destroy(&proxy->lock);
+	wipe_memory(proxy->secret, kProxySecretSize);
+	delete proxy;
 }
