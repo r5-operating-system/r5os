@@ -151,10 +151,12 @@ public:
 			status_t			InsertImage(const BBitmap* picture,
 									const char* source,
 									const char* name = NULL);
-			// The pictures in the text now, in order.
+			// The pictures in the text now, in order. A picture asked for
+			// is a copy, as large as it is shown, which the caller deletes.
 			int32				CountImages() const;
 			status_t			GetImageAt(int32 index, BString* source,
-									BString* name = NULL) const;
+									BString* name = NULL,
+									BBitmap** _picture = NULL) const;
 
 	virtual	void				AttachedToWindow();
 	virtual	void				Draw(BRect updateRect);

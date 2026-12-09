@@ -601,7 +601,7 @@ What was checked first: Haiku has no segmented control; `BTabView` draws tabs ov
 | `SetList(list)`, `ListAt(offset)` | `B_RICH_TEXT_BULLETS`, `B_RICH_TEXT_NUMBERS` or `B_RICH_TEXT_NO_LIST` for the paragraphs of the selection |
 | `SetTextAlignment(align)` | Left, centre or right, for the whole text |
 | `GetFormat(&format)` | The look at the caret (`rich_text_format`), for a bar that shows it |
-| `InsertImage(bitmap, source, name)`, `CountImages()`, `GetImageAt(index, &source, &name)` | A picture at the caret, no wider than the text; the pictures in the text now, in order. `source` is the address the HTML gives it (a mail uses `cid:`), `name` its text in the plain text and the HTML's `alt` |
+| `InsertImage(bitmap, source, name)`, `CountImages()`, `GetImageAt(index, &source, &name, &picture)` | A picture at the caret, no wider than the text; the pictures in the text now, in order. `source` is the address the HTML gives it (a mail uses `cid:`), `name` its text in the plain text and the HTML's `alt`; `picture`, when asked for, is a copy as large as it is shown, which the caller deletes |
 | `GetHTML(&html)`, `GetPlainText(&text)` | The two parts of a `multipart/alternative` message. The view's own font and text colour are left to the reader; the alignment is on every paragraph; a picture is an `<img>`; a link becomes its text and then the URL in angle brackets in the plain text, a picture its name in brackets |
 | `GetContent(&message)`, `SetContent(message)` | Everything (text, runs, highlights, links, pictures, alignment), to keep a draft and open it again |
 | `SetSpellChecking(on, language)`, `IsSpellChecking()` | The underline and the right-click suggestions of the Spelling Kit (below); off by default |

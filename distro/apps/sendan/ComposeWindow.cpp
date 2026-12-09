@@ -29,8 +29,10 @@
 
 #include <Alert.h>
 #include <Application.h>
+#include <Autolock.h>
 #include <Beep.h>
 #include <Bitmap.h>
+#include <BitmapStream.h>
 #include <Button.h>
 #include <CardStrip.h>
 #include <CardStripItem.h>
@@ -52,6 +54,7 @@
 #include <FindDirectory.h>
 #include <FormatBar.h>
 #include <LayoutBuilder.h>
+#include <Locker.h>
 #include <MailAttachment.h>
 #include <MailContainer.h>
 #include <MailDaemon.h>
@@ -76,6 +79,8 @@
 #include <TextControl.h>
 #include <ToolButton.h>
 #include <TranslationUtils.h>
+#include <TranslatorFormats.h>
+#include <TranslatorRoster.h>
 
 #include <StringForSize.h>
 
@@ -153,6 +158,40 @@ static const char*
 safe(const char* text)
 {
 	return text != NULL ? text : "";
+}
+
+
+// Every picture a compose window put in its text while Sendan runs, as
+// "cid" and "path": a picture copied or dragged to another window keeps
+// its Content-ID, and that window finds its file here.
+static BLocker sInlineLock("Sendan pictures");
+static BMessage sInlineFiles;
+
+
+static void
+remember_inline(const char* cid, const char* path)
+{
+	BAutolock locker(sInlineLock);
+	const char* found;
+	for (int32 i = 0; sInlineFiles.FindString("cid", i, &found) == B_OK; i++) {
+		if (strcmp(found, cid) == 0)
+			return;
+	}
+	sInlineFiles.AddString("cid", cid);
+	sInlineFiles.AddString("path", path);
+}
+
+
+//! The path in \a list ("cid" and "path") of the picture \a cid.
+static const char*
+inline_path(const BMessage& list, const char* cid)
+{
+	const char* found;
+	for (int32 i = 0; list.FindString("cid", i, &found) == B_OK; i++) {
+		if (strcmp(found, cid) == 0)
+			return list.GetString("path", i, NULL);
+	}
+	return NULL;
 }
 
 
@@ -669,8 +708,13 @@ ComposeWindow::_LoadDraft(const entry_ref& ref)
 		char* buffer = new(std::nothrow) char[info.size];
 		if (buffer != NULL
 			&& file.ReadAttr(kInlineAttribute, B_MESSAGE_TYPE, 0, buffer,
-				info.size) == info.size) {
-			fInline.Unflatten(buffer);
+				info.size) == info.size
+			&& fInline.Unflatten(buffer) == B_OK) {
+			const char* cid;
+			for (int32 i = 0; fInline.FindString("cid", i, &cid) == B_OK;
+					i++) {
+				remember_inline(cid, fInline.GetString("path", i, ""));
+			}
 		}
 		delete[] buffer;
 	}
@@ -1017,9 +1061,20 @@ ComposeWindow::_InsertImages(const BMessage* message)
 			beep();
 			continue;
 		}
+		// The same file twice is one part of the mail, with one Content-ID.
 		BString cid;
-		cid << atomic_add(&sCount, 1) + 1 << '.' << system_time()
-			<< "@sendan.r5";
+		const char* found;
+		for (int32 j = 0; fInline.FindString("path", j, &found) == B_OK; j++) {
+			if (strcmp(found, path.Path()) == 0) {
+				cid = fInline.GetString("cid", j, "");
+				break;
+			}
+		}
+		bool known = !cid.IsEmpty();
+		if (!known) {
+			cid << atomic_add(&sCount, 1) + 1 << '.' << system_time()
+				<< "@sendan.r5";
+		}
 		BString source("cid:");
 		source << cid;
 		status_t status = fText->InsertImage(picture, source.String(),
@@ -1029,8 +1084,11 @@ ComposeWindow::_InsertImages(const BMessage* message)
 			beep();
 			continue;
 		}
-		fInline.AddString("cid", cid);
-		fInline.AddString("path", path.Path());
+		if (!known) {
+			fInline.AddString("cid", cid);
+			fInline.AddString("path", path.Path());
+			remember_inline(cid.String(), path.Path());
+		}
 		_AddAttachment(resolved);
 	}
 	fText->MakeFocus(true);
@@ -1165,29 +1223,29 @@ ComposeWindow::_BuildMail(BEmailMessage* mail)
 	alternative->AddComponent(plainPart);
 
 	// The pictures in the text: multipart/related, the HTML first, then
-	// each picture once, named by its Content-ID (RFC 2387, RFC 2392).
+	// each Content-ID once (RFC 2387, RFC 2392). A picture copied from
+	// another window is found in the list of this run; one whose file is
+	// not known goes as the picture in the text, in PNG.
 	BStringList inlinePaths;
+	BStringList cids;
 	BMIMEMultipartMailContainer* related = NULL;
 	BString source;
-	for (int32 i = 0; fText->GetImageAt(i, &source) == B_OK; i++) {
+	BString name;
+	for (int32 i = 0; fText->GetImageAt(i, &source, &name) == B_OK; i++) {
 		if (!source.StartsWith("cid:"))
 			continue;
 		BString cid(source.String() + 4);
-		const char* found;
-		const char* path = NULL;
-		for (int32 j = 0; fInline.FindString("cid", j, &found) == B_OK; j++) {
-			if (cid == found) {
-				path = fInline.GetString("path", j, NULL);
-				break;
-			}
-		}
-		if (path == NULL || inlinePaths.HasString(path))
+		if (cids.HasString(cid))
 			continue;
+		BString path = _InlinePath(cid.String());
+		BSimpleMailAttachment* picture = NULL;
 		entry_ref ref;
-		if (get_ref_for_path(path, &ref) != B_OK || !BEntry(&ref).Exists())
-			continue;
-		BSimpleMailAttachment* picture
-			= new(std::nothrow) BSimpleMailAttachment(&ref);
+		if (!path.IsEmpty() && get_ref_for_path(path.String(), &ref) == B_OK
+			&& BEntry(&ref).Exists()) {
+			picture = new(std::nothrow) BSimpleMailAttachment(&ref);
+			name = ref.name;
+		} else
+			picture = _PictureAttachment(i, &name);
 		if (picture == NULL || picture->InitCheck() != B_OK) {
 			delete picture;
 			continue;
@@ -1197,7 +1255,7 @@ ComposeWindow::_BuildMail(BEmailMessage* mail)
 		picture->SetHeaderField("Content-ID", id.String());
 		BMessage disposition;
 		disposition.AddString("unlabeled", "inline");
-		disposition.AddString("filename", ref.name);
+		disposition.AddString("filename", name.String());
 		picture->SetHeaderField("Content-Disposition", &disposition);
 		if (related == NULL) {
 			related = new(std::nothrow) BMIMEMultipartMailContainer(NULL, NULL,
@@ -1210,10 +1268,17 @@ ComposeWindow::_BuildMail(BEmailMessage* mail)
 			BString relatedBoundary(boundary);
 			relatedBoundary << "-related";
 			related->SetBoundary(relatedBoundary.String());
+			// RFC 2387: the type of the first part, the HTML.
+			BMessage type;
+			related->HeaderField("Content-Type", &type);
+			type.AddString("type", "text/html");
+			related->SetHeaderField("Content-Type", &type);
 			related->AddComponent(htmlPart);
 		}
 		related->AddComponent(picture);
-		inlinePaths.Add(path);
+		cids.Add(cid);
+		if (!path.IsEmpty())
+			inlinePaths.Add(path);
 	}
 	if (related != NULL)
 		alternative->AddComponent(related);
@@ -1235,6 +1300,64 @@ ComposeWindow::_BuildMail(BEmailMessage* mail)
 			mail->Attach(&ref, prefs.attachAttributes);
 	}
 	return B_OK;
+}
+
+
+/*!	The file of the picture \a cid: from this window's list, or from the
+	list of this run for a picture copied from another window, which then
+	joins this window's list.
+*/
+BString
+ComposeWindow::_InlinePath(const char* cid)
+{
+	BString path(inline_path(fInline, cid));
+	if (path.IsEmpty()) {
+		BAutolock locker(sInlineLock);
+		path = inline_path(sInlineFiles, cid);
+		if (!path.IsEmpty()) {
+			fInline.AddString("cid", cid);
+			fInline.AddString("path", path);
+		}
+	}
+	return path;
+}
+
+
+/*!	The picture \a index of the text as a PNG part, for a picture whose
+	file this window does not know. \a name gets its file name.
+*/
+BSimpleMailAttachment*
+ComposeWindow::_PictureAttachment(int32 index, BString* name)
+{
+	BBitmap* bitmap = NULL;
+	BString source;
+	if (fText->GetImageAt(index, &source, name, &bitmap) != B_OK)
+		return NULL;
+	BBitmapStream stream(bitmap);
+	BMallocIO* png = new(std::nothrow) BMallocIO;
+	if (png == NULL
+		|| BTranslatorRoster::Default()->Translate(&stream, NULL, NULL, png,
+			B_PNG_FORMAT) != B_OK) {
+		delete png;
+		return NULL;
+	}
+	// The stream deletes the bitmap.
+	png->Seek(0, SEEK_SET);
+	// This constructor makes the part ready; then it owns the PNG.
+	BSimpleMailAttachment* picture
+		= new(std::nothrow) BSimpleMailAttachment(png);
+	if (picture == NULL) {
+		delete png;
+		return NULL;
+	}
+	picture->SetDecodedDataAndDeleteWhenDone(png);
+	picture->SetHeaderField("Content-Type", "image/png");
+	if (name->IsEmpty())
+		*name = "image";
+	if (!name->IEndsWith(".png"))
+		*name << ".png";
+	picture->SetFileName(name->String());
+	return picture;
 }
 
 
@@ -1445,6 +1568,12 @@ ComposeWindow::_SaveDraft()
 			draft.WriteAttr(kContentAttribute, B_MESSAGE_TYPE, 0,
 				flat.Buffer(), flat.BufferLength());
 		}
+	}
+	// A picture copied from another window: its file, for this draft.
+	BString image;
+	for (int32 i = 0; fText->GetImageAt(i, &image) == B_OK; i++) {
+		if (image.StartsWith("cid:"))
+			_InlinePath(image.String() + 4);
 	}
 	BMallocIO inlineFlat;
 	if (!fInline.IsEmpty() && fInline.Flatten(&inlineFlat) == B_OK) {

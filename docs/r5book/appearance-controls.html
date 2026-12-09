@@ -619,7 +619,8 @@ void SetTextAlignment(alignment align);
 void GetFormat(rich_text_format* format) const;</div><p>Lists for the paragraphs of the selection; left, centre or right for the whole text; the look at the caret.</p></div>
 			<div class="member"><div class="sig">status_t InsertImage(const BBitmap* picture, const char* source, const char* name = NULL);
 int32 CountImages() const;
-status_t GetImageAt(int32 index, BString* source, BString* name = NULL) const;</div><p>A picture at the caret, no wider than the text, and the pictures in the text now. <code class="inline">source</code> is what the HTML gives as its address (a mail uses <code class="inline">cid:</code>); <code class="inline">name</code> is its text in the plain text.</p></div>
+status_t GetImageAt(int32 index, BString* source, BString* name = NULL,
+    BBitmap** picture = NULL) const;</div><p>A picture at the caret, no wider than the text, and the pictures in the text now. <code class="inline">source</code> is what the HTML gives as its address (a mail uses <code class="inline">cid:</code>); <code class="inline">name</code> is its text in the plain text; <code class="inline">picture</code>, when asked for, is a copy as large as it is shown, which you delete.</p></div>
 			<div class="member"><div class="sig">status_t GetHTML(BString* html) const;
 status_t GetPlainText(BString* text) const;
 status_t GetContent(BMessage* content) const;
