@@ -11,7 +11,11 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			Interpolate.cpp
 			MixerAddOn.cpp
 			MixerCore.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
 			VirtualSurround.cpp
+# SPDX-SnippetEnd
 			MixerInput.cpp
 			MixerOutput.cpp
 			MixerSettings.cpp
