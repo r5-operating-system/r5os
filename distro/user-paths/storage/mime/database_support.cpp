@@ -127,7 +127,11 @@ static const char* kRootSettingsDirectory
 
 
 static bool
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 home_directory_for_uid(uid_t uid, BString& home)
+// SPDX-SnippetEnd
 {
 	// Read the file directly. getpwnam() asks the registrar, and the
 	// registrar calls this while it is still inside ReadyToRun().

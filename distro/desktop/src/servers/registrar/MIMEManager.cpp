@@ -121,7 +121,11 @@ MIMEManager::~MIMEManager()
 		delete it->second;
 	}
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -377,9 +381,17 @@ MIMEManager::MessageReceived(BMessage *message)
 			const char *supertype;
 			err = message->FindString("supertype", &supertype);
 			if (err == B_NAME_NOT_FOUND)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 				err = database->GetInstalledTypes(&reply);
+// SPDX-SnippetEnd
 			else if (!err)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 				err = database->GetInstalledTypes(supertype, &reply);
+// SPDX-SnippetEnd
 
 			reply.what = B_REG_RESULT;
 			reply.AddInt32("result", err);
@@ -389,7 +401,11 @@ MIMEManager::MessageReceived(BMessage *message)
 
 		case B_REG_MIME_GET_INSTALLED_SUPERTYPES:
 		{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			err = database->GetInstalledSupertypes(&reply);
+// SPDX-SnippetEnd
 
 			reply.what = B_REG_RESULT;
 			reply.AddInt32("result", err);
@@ -402,7 +418,11 @@ MIMEManager::MessageReceived(BMessage *message)
 			const char *type;
 			err = message->FindString("type", &type);
 			if (!err)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 				err = database->GetSupportingApps(type, &reply);
+// SPDX-SnippetEnd
 
 			reply.what = B_REG_RESULT;
 			reply.AddInt32("result", err);
@@ -415,7 +435,11 @@ MIMEManager::MessageReceived(BMessage *message)
 			const char *extension;
 			err = message->FindString("extension", &extension);
 			if (!err)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 				err = database->GetAssociatedTypes(extension, &reply);
+// SPDX-SnippetEnd
 
 			reply.what = B_REG_RESULT;
 			reply.AddInt32("result", err);
@@ -430,18 +454,30 @@ MIMEManager::MessageReceived(BMessage *message)
 			const char *filename;
 			err = message->FindString("filename", &filename);
 			if (!err)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 				err = database->GuessMimeType(filename, &str);
+// SPDX-SnippetEnd
 			else if (err == B_NAME_NOT_FOUND) {
 				err = message->FindRef("file ref", &ref);
 				if (!err)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 					err = database->GuessMimeType(&ref, &str);
+// SPDX-SnippetEnd
 				else if (err == B_NAME_NOT_FOUND) {
 					const void *data;
 					ssize_t dataSize;
 					err = message->FindData("data", B_RAW_TYPE, &data,
 						&dataSize);
 					if (!err)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 						err = database->GuessMimeType(data, dataSize, &str);
+// SPDX-SnippetEnd
 				}
 			}
 			if (!err)
