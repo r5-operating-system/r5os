@@ -457,3 +457,47 @@ With `iommu true` only, the unit started and e1000e worked in pass-through. With
 ### 9.8 Limits
 
 Translation for compat `bus_dma` devices only, opt-in by driver name, AMD-Vi only, PCI segment 0. At most 32 translated devices. 2 GiB of device addresses per device. A `bus_dma` tag that asks for an alignment above the mapping's own size gets a failed load (logged) rather than a wrong address. No interrupt remapping (answer 7): MSIs pass through the IOMMU untranslated, as in round 1.
+
+## 10. Round 3: NVMe, USB, sound and card reader (9 Dec 2026)
+
+Issues #5069, #5071, #5072 and #5073. The same calls as round 2; the only addition is on the kernel-private `DMABuffer` (`DeviceAddress()`, `DeviceVecs()`), documented in the R5Book page "DMA for drivers". Translation names: `nvme_disk`, `xhci`, `hda`, `rtsx`.
+
+### 10.1 Every site where a device gets an address
+
+| Driver | Site | Now |
+|---|---|---|
+| `nvme_disk` / libnvme | `nvme_mem_alloc_node()` (admin and I/O queues, PRP lists, identify and log pages, feature buffers) | mapped for the controller being opened, unmapped in `nvme_free()` before `delete_area()` |
+| | `nvme_mem_vtophys()` | the device address of a known area; with translation on, `NVME_VTOPHYS_ERROR` for any other memory |
+| | `nvme_ctrlr_identify()` into `ctrlr->cdata` (heap) | identify into `nvme_zmalloc()` memory, then copied |
+| | APST table, trim ranges (`nvme_disk.cpp`) | `nvme_mem_alloc_dma()` for this controller |
+| | bounced I/O (`IOOperation` vecs) | `DMABuffer::DeviceVecs()` |
+| | direct I/O (`get_memory_map_etc()` of the request) | each run mapped before the command, unmapped after it completes |
+| | controller memory buffer | stays off (no mapping for peer memory) |
+| `xhci` | DCBA, scratchpad pages, ERST, input and device contexts, endpoint rings | own areas, mapped when made, unmapped before they are freed |
+| | TRBs and transfer buffers from `Stack::AllocateChunk()` | the chunk pool mapped once per controller; chunk device address = pool device address + offset |
+| | physical transfers (`queue_*_physical`, `usb_disk`) | each vec mapped when the TD is made, unmapped in `FreeDescriptor()` |
+| `hda` | CORB, RIRB, position buffer | mapped; the registers get the device address |
+| | stream buffers, BDL entries and the BDL base | mapped; unmapped in the delete and clear paths |
+| `rtsx` | host command buffer (`HCBAR`), ADMA table (`HDBAR`) | the buffer mapped at attach; `dma_phys` is now its device address |
+| | data (`do_io()`, ADMA descriptors) | `DeviceVecs()` of `mmc_disk`'s `DMAResource`, mapped into the reader's domain |
+
+### 10.2 Checked and left
+
+- xhci: the bookkeeping chunks (`xhci_td`, the buffer pointer arrays) are only read by the CPU.
+- `usb_disk`: hands physical vecs to the stack, which xhci now maps; no change.
+- EHCI, OHCI, UHCI: not translated; they never call `request_translation()`.
+- libnvme: namespace attach, create and firmware download payloads are not used by `nvme_disk`.
+- `hda_codec.cpp`, `hda_multi_audio.cpp`: no DMA addresses.
+- RTS5228 code (`rtsx_5228.cpp`, clean room): writes `sc->dma_phys`, which is now the device address; the file is unchanged.
+
+### 10.3 Lifetime
+
+Mapped before the device can see the address, unmapped only after it is done: NVMe after `nvme_ctrlr_close()` and after each request completes; xhci after the controller is halted (teardown) or the TD is finished; hda after the stream is stopped and in `hda_hw_uninit()` after the reset; rtsx in `free_softc()` after interrupts are off. Every error path frees its mappings.
+
+### 10.4 32-bit limits
+
+Translated device addresses are below 2 GiB, so the 32-bit limits of the USB chunk pool, the card reader (`HCBAR`, ADMA descriptors) and older HDA controllers always hold when translated. In pass-through the old checks stay (the pool is `B_32_BIT_CONTIGUOUS`, rtsx checks `< 4 GiB`).
+
+### 10.5 Limits
+
+A translated xHCI controller can reach the whole USB chunk pool, which all controllers of the stack share. With two NVMe controllers, each is translated for the memory libnvme allocates while that controller is opened (all of it today). The card reader cannot be tested in QEMU.

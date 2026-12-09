@@ -69,6 +69,11 @@ def install_kernel_sources() -> None:
         # R5: the NVMe interrupt wakes only the threads of a queue with a
         # new completion (docs/KERNEL.md, "NVMe completions")
         "src/add-ons/kernel/drivers/disk/nvme/nvme_disk.cpp",
+        # R5: libnvme memory through the DMA layer, identify into DMA memory
+        # (docs/KERNEL.md, "DMA mapping and the IOMMU", round 3)
+        "src/add-ons/kernel/drivers/disk/nvme/compat/libnvme_haiku.cpp",
+        "src/add-ons/kernel/drivers/disk/nvme/compat/nvme_mem.h",
+        "src/add-ons/kernel/drivers/disk/nvme/libnvme/nvme_ctrlr.c",
         # R5: the AC state is read at start and on every read (stick 74)
         "src/add-ons/kernel/drivers/power/acpi_ac/acpi_ac.cpp",
         "src/add-ons/kernel/busses/pci/ecam/ECAMPCIControllerACPI.cpp",
@@ -525,6 +530,8 @@ def install_usb_stability() -> None:
         "src/add-ons/kernel/bus_managers/usb/BusManager.cpp",
         "src/add-ons/kernel/bus_managers/usb/Stack.cpp",
         "src/add-ons/kernel/bus_managers/usb/usb.cpp",
+        # R5: the chunk pool's range, for xhci's DMA mapping
+        "src/add-ons/kernel/bus_managers/usb/PhysicalMemoryAllocator.h",
         "headers/os/drivers/usb/R5USBSpeed.h",
         "src/add-ons/kernel/drivers/network/ether/usb_ecm/ECMDevice.cpp",
         # R5: ethernet ioctl buffers through user_memcpy (SMAP)

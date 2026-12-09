@@ -53,6 +53,8 @@ FILES = (
     "src/add-ons/kernel/drivers/audio/hda/hda_codec_defs.h",
     "src/add-ons/kernel/drivers/audio/hda/hda_controller.cpp",
     "src/add-ons/kernel/drivers/audio/hda/hda_multi_audio.cpp",
+    # R5: device addresses from the DMA layer (IOMMU round 3)
+    "src/add-ons/kernel/drivers/audio/hda/driver.h",
     "headers/os/drivers/AudioAmp.h",
     "src/add-ons/kernel/generic/audio_amp/Jamfile",
     "src/add-ons/kernel/generic/audio_amp/audio_amp.cpp",
