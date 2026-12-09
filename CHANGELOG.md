@@ -10,6 +10,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-09 - IOMMU: round 2 passes on the reference machine (#4719)
+
+- **What ran:** the IOMMU stick of 9 Dec (round 2 code from #5079, planted with `scripts/plant-iommu-stick.sh` from #5088) on the reference machine with the MT7922 Wi-Fi card. Logs: `generated/boot-5625u-61/` (`iommu-stick/boot1`, `iommu-stick/boot2`).
+- **Boot 1 (`iommu true`, pass-through):** `iommu-check` 8 PASS, 0 FAIL. The unit started (`amd_vi: unit 00:00.2 on`), every device in pass-through, the poller started, no `IO_PAGE_FAULT`, no panic.
+- **Boot 2 (`iommu true`, `iommu_translate mt7922wifi`):** `iommu-check` 12 PASS, 0 FAIL. `amd_vi: 01:00.0 translated: domain 2, page table 0x1f10000, device addresses 0x100000-0x7fffffff`, `dma: 01:00.0 (mt7922wifi) translated`, every `bus_dma` address inside its tag, no `IO_PAGE_FAULT`. Wi-Fi connected through the translated path: DHCP gave 192.168.1.77 and mDNS joined on that address. The owner reported the boot as a success.
+- **Limits:** the copied logs end before power off, so the shutdown lines (`bus master off before the IOMMU`, unit off) were not seen on this machine. A few `CTRL-EVENT-SCAN-FAILED ... retry` lines appear in both boots, so they are not caused by translation. Translation stays opt-in; no other driver was translated. The `IOMMU stick tools` entry below still describes only its QEMU test; this entry adds the hardware result.
+
 ## 2026-12-08 - IOMMU stick tools: plant, iommu-check, iommu-next
 
 - **Problem:** round 2 of #4719 (Wi-Fi translated, opt-in) needs a boot on the reference machine, and the settings must change between boots by a script, not by hand.
