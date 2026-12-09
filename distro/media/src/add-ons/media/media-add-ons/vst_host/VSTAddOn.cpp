@@ -19,6 +19,8 @@
 #include <unistd.h>
 
 #include <Path.h>
+
+#include <R5VSTPlugins.h>
 // SPDX-SnippetEnd
 
 #include "VSTNode.h"
@@ -36,76 +38,21 @@
 //    media_addon_server (which refuses a global request for a local flavor);
 //  - listing the flavors loads nothing: a flavor is a plug-in's file name.
 //    The list media_addon_server makes (as uid 0) has the system folders
-//    only, never a folder of a person;
+//    only, never a folder of a person. A person's own plug-ins are added to
+//    the list by that person's program, by name, through media_server
+//    (issue #5157, R5VSTPlugins.h); they get ids from kR5VSTOwnFlavorBase;
 //  - in the person's program, the plug-in of that name is looked for in the
 //    system folders, then in that person's own (find_directory()), and only
 //    there loaded.
-
-static const char* kPluginsFolder = "media/vstplugins";
-// what a nest of folders, or a loop of links, gets to
-static const int32 kMaxDepth = 4;
-static const int32 kMaxPlugins = 256;
-
-
-// Collects the plug-in files of "path" by name, without loading one, into
-// lists the caller owns: two node requests may look at the same time. The
-// first of a name wins.
-static void
-scan_plugins_folder(const char* path, int32 depth, BStringList& names,
-	BStringList& paths)
-{
-	if (depth > kMaxDepth)
-		return;
-
-	BDirectory dir(path);
-	if (dir.InitCheck() != B_OK)
-		return;
-
-	BEntry ent;
-	while (dir.GetNextEntry(&ent) == B_OK
-		&& names.CountStrings() < kMaxPlugins) {
-		BPath p(&ent);
-		if (p.InitCheck() != B_OK)
-			continue;
-		if (ent.IsDirectory()) {
-			scan_plugins_folder(p.Path(), depth + 1, names, paths);
-		} else if (ent.IsFile() && !names.HasString(p.Leaf())) {
-			names.Add(p.Leaf());
-			paths.Add(p.Path());
-		}
-	}
-}
 
 
 // The folders to look in: the system's, and for a person their own too.
 static void
 plugin_folders(BStringList& folders)
 {
-	static const directory_which kSystem[] = {
-		B_SYSTEM_NONPACKAGED_ADDONS_DIRECTORY,
-		B_SYSTEM_ADDONS_DIRECTORY
-	};
-	static const directory_which kPerson[] = {
-		B_USER_NONPACKAGED_ADDONS_DIRECTORY,
-		B_USER_ADDONS_DIRECTORY
-	};
-
-	for (size_t i = 0; i < sizeof(kSystem) / sizeof(kSystem[0]); i++) {
-		BPath path;
-		if (find_directory(kSystem[i], &path) == B_OK
-			&& path.Append(kPluginsFolder) == B_OK) {
-			folders.Add(path.Path());
-		}
-	}
-	if (geteuid() == 0)
-		return;
-	for (size_t i = 0; i < sizeof(kPerson) / sizeof(kPerson[0]); i++) {
-		BPath path;
-		if (find_directory(kPerson[i], &path) == B_OK
-			&& path.Append(kPluginsFolder) == B_OK) {
-			folders.Add(path.Path());
-		}
-	}
+	r5_vst_plugin_folders(false, folders);
+	if (geteuid() != 0)
+		r5_vst_plugin_folders(true, folders);
 }
 
 
@@ -114,17 +61,15 @@ plugin_folders(BStringList& folders)
 static status_t
 find_plugin(const char* name, BString& _path)
 {
-	if (strchr(name, '/') != NULL || strcmp(name, ".") == 0
-		|| strcmp(name, "..") == 0) {
+	if (!r5_vst_valid_plugin_name(name))
 		return B_BAD_VALUE;
-	}
 
 	BStringList folders;
 	plugin_folders(folders);
 	for (int32 i = 0; i < folders.CountStrings(); i++) {
 		BStringList names;
 		BStringList paths;
-		scan_plugins_folder(folders.StringAt(i).String(), 0, names, paths);
+		r5_vst_scan_folder(folders.StringAt(i).String(), 0, names, paths);
 		int32 index = names.IndexOf(name);
 		if (index >= 0) {
 			_path = paths.StringAt(index);
@@ -147,42 +92,24 @@ VSTAddOn::VSTAddOn(image_id image)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	fFormat.type = B_MEDIA_RAW_AUDIO;
-	fFormat.u.raw_audio = media_raw_audio_format::wildcard;
-	fFormat.u.raw_audio.format = media_raw_audio_format::B_AUDIO_FLOAT;
+	r5_vst_plugin_format(fFormat);
 
 	// The flavors are the system's plug-ins, in every team the same list
 	// in the same order, so a flavor's number means the same everywhere.
-	static const directory_which kSystem[] = {
-		B_SYSTEM_NONPACKAGED_ADDONS_DIRECTORY,
-		B_SYSTEM_ADDONS_DIRECTORY
-	};
+	BStringList folders;
+	r5_vst_plugin_folders(false, folders);
 	BStringList names;
 	BStringList paths;
-	for (size_t i = 0; i < sizeof(kSystem) / sizeof(kSystem[0]); i++) {
-		BPath path;
-		if (find_directory(kSystem[i], &path) == B_OK
-			&& path.Append(kPluginsFolder) == B_OK) {
-			scan_plugins_folder(path.Path(), 0, names, paths);
-		}
-	}
+	for (int32 i = 0; i < folders.CountStrings(); i++)
+		r5_vst_scan_folder(folders.StringAt(i).String(), 0, names, paths);
 
 	for (int32 i = 0; i < names.CountStrings(); i++) {
 		flavor_info* info = new(std::nothrow) flavor_info;
 		if (info == NULL)
 			break;
-		info->internal_id = i;
-		info->kinds = B_BUFFER_CONSUMER | B_BUFFER_PRODUCER | B_CONTROLLABLE;
-		info->possible_count = 0;
-		info->flavor_flags = B_FLAVOR_IS_LOCAL;
+		r5_vst_plugin_flavor(*info, NULL, i, &fFormat);
 		info->name = strdup(names.StringAt(i).String());
 		info->info = strdup("VST plug-in");
-		info->in_format_count = 1;
-		info->in_format_flags = 0;
-		info->in_formats = &fFormat;
-		info->out_format_count = 1;
-		info->out_format_flags = 0;
-		info->out_formats = &fFormat;
 		if (!fFlavors.AddItem(info)) {
 			free(const_cast<char*>(info->name));
 			free(const_cast<char*>(info->info));
