@@ -318,6 +318,19 @@ Stack::FreeChunk(void *logicalAddress, phys_addr_t physicalAddress,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+Stack::GetChunkPool(phys_addr_t *physicalBase, size_t *size) const
+{
+	if (fAllocator == NULL || physicalBase == NULL || size == NULL)
+		return B_NO_INIT;
+	return fAllocator->GetPool(physicalBase, size);
+}
+// SPDX-SnippetEnd
+
+
 area_id
 Stack::AllocateArea(void **logicalAddress, phys_addr_t *physicalAddress, size_t size,
 	const char *name)

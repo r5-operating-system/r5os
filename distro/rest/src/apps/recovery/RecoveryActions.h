@@ -24,7 +24,10 @@
 // "progress", int64 "bytes done", "bytes total".
 static const uint32 kMsgRecoveryProgress = 'RcPg';
 // The copy ended: int32 "status", string "folder" (the folder made on the
-// drive).
+// drive), bool "unmounted" (after a copy that worked, the drive was
+// unmounted and can be taken out), int32 "links skipped" (links left out
+// because the drive cannot hold them, FAT or exFAT), bool "changed" (a
+// folder was made on the drive, also when the copy failed).
 static const uint32 kMsgRecoveryCopyDone = 'RcCd';
 
 
@@ -75,6 +78,8 @@ typedef BObjectList<HomeToCopy, true> HomeToCopyList;
 
 // Copies the homes into a new folder "R5 files <day>" on the drive at
 // "targetRoot", in a thread of its own, with the installer's CopyEngine.
+// A link is copied as a link, or left out when the drive cannot hold one;
+// it is never followed. Afterwards the drive is synced and unmounted.
 // Progress and the end go to "target" (kMsgRecoveryProgress,
 // kMsgRecoveryCopyDone). Takes the list. Returns the thread's status.
 status_t	recovery_copy_homes(HomeToCopyList* homes, const char* targetRoot,

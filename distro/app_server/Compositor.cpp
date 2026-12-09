@@ -924,6 +924,7 @@ Compositor::Compositor(Desktop* desktop, HWInterface* screen)
 	fGeneration(0),
 	fEntryLock("compositor entries"),
 	fEntries(20),
+	fTintLock("compositor glass tints"),
 	fShareLock("compositor shares"),
 	fShares(10),
 	fShareCounter(0),
@@ -1634,6 +1635,8 @@ Compositor::ClippingChanged()
 				layer->glassAlpha.IntersectWith(&full);
 				layer->glassAlpha.Exclude(&layer->glassFixed);
 			}
+			// 9 Dec 2026: the colours of its glass views, where they are now
+			_UpdateGlassTints(entry, window);
 		}
 
 		// M11 step 4b: a window that shows for the first time opens.
@@ -1977,6 +1980,54 @@ Compositor::GlassViewChanged(Window* window, View* view)
 		window->ProcessDirtyRegion(content, content);
 	}
 	ClippingChanged();
+}
+
+
+/*!	9 Dec 2026, from View::Draw() with the window locked: a glass view of
+	\a window has a new colour.
+*/
+void
+Compositor::GlassTintsChanged(Window* window)
+{
+	if (!IsActive() || window == NULL)
+		return;
+	BAutolock _(fEntryLock);
+	Entry* entry = _FindEntry(window);
+	if (entry != NULL)
+		_UpdateGlassTints(entry, window);
+}
+
+
+/*!	9 Dec 2026, with \a window locked: the screen area and the colour of
+	each of its glass views (View::AddGlassTints()), as frame words, for
+	_RecordGlass(). The glass effect blends a pixel drawn with alpha (the
+	edge of a letter or an icon) over the glass of its view's colour, the
+	glass its alpha-0 neighbours show, so the edges get no fringe.
+*/
+void
+Compositor::_UpdateGlassTints(Entry* entry, Window* window)
+{
+	BObjectList<view_glass_tint, true> views(4);
+	if (entry->hasGlassViews && window->TopView() != NULL)
+		window->TopView()->AddGlassTints(views);
+	BObjectList<glass_tint, true> tints(views.CountItems() + 1);
+	for (int32 i = 0; i < views.CountItems(); i++) {
+		const view_glass_tint* view = views.ItemAt(i);
+		glass_tint* tint = new(std::nothrow) glass_tint;
+		if (tint == NULL)
+			continue;
+		tint->region = view->region;
+		tint->word = (uint32)view->color.blue
+			| ((uint32)view->color.green << 8)
+			| ((uint32)view->color.red << 16) | 0xff000000u;
+		if (!tints.AddItem(tint))
+			delete tint;
+	}
+	BAutolock _(fTintLock);
+	entry->glassTints.MakeEmpty();
+	for (int32 i = 0; i < tints.CountItems(); i++)
+		entry->glassTints.AddItem(tints.ItemAt(i));
+	tints.MakeEmpty(false);
 }
 
 

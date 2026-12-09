@@ -56,6 +56,9 @@ def main() -> int:
     copy("R5OutputHWInterface.cpp", local / "R5OutputHWInterface.cpp")
     copy("drawing/Painter/Jamfile", app / "drawing" / "Painter" / "Jamfile")
     copy("drawing/Painter/Painter.cpp", app / "drawing" / "Painter" / "Painter.cpp")
+    # Alpha 0 keeps the pixel's colour in BLEND_COMPOSITE (glass text specks).
+    copy("drawing/Painter/drawing_modes/DrawingMode.h",
+        app / "drawing" / "Painter" / "drawing_modes" / "DrawingMode.h")
     copy("drawing/Painter/bitmap_painter/DrawBitmapBilinear.h",
         app / "drawing" / "Painter" / "bitmap_painter" / "DrawBitmapBilinear.h")
     copy("ServerBitmap.h", app / "ServerBitmap.h")

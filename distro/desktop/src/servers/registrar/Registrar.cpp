@@ -25,11 +25,17 @@
 #include <fcntl.h>
 #include <pwd.h>
 #include <stdlib.h>
+#include <syslog.h>
 #include <unistd.h>
 // SPDX-SnippetEnd
 #include <Message.h>
 #include <MessengerPrivate.h>
 #include <OS.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <syscalls.h>
+// SPDX-SnippetEnd
 #include <RegistrarDefs.h>
 #include <RosterPrivate.h>
 #include <system_info.h>
@@ -141,16 +147,23 @@ Registrar::Registrar(status_t* _error)
 			close(fd);
 			seeded = (got == (ssize_t)sizeof(fProxySecret));
 		}
-		if (!seeded) {
-			bigtime_t t = system_time();
-			uint64 mix = (uint64)t ^ ((uint64)find_thread(NULL) << 32)
-				^ (uint64)(uintptr_t)this;
-			for (size_t i = 0; i < sizeof(fProxySecret); i++) {
-				mix ^= mix >> 12;
-				mix ^= mix << 25;
-				mix ^= mix >> 27;
-				fProxySecret[i] = (uint8)((mix * 0x2545F4914F6CDD1DULL) >> 56);
+		for (int32 attempt = 0; !seeded && attempt < 50; attempt++) {
+			// Accounts and privilege audit P22 (9 Dec 2026, R5 Operating
+			// System Contributors): the fallback was the time and the
+			// thread id, which can be guessed. /dev/urandom is asked
+			// again for five seconds; without it the secret stays all
+			// zero, which the check refuses (fail closed).
+			snooze(100000);
+			int retry = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+			if (retry >= 0) {
+				seeded = read(retry, fProxySecret, sizeof(fProxySecret))
+					== (ssize_t)sizeof(fProxySecret);
+				close(retry);
 			}
+		}
+		if (!seeded) {
+			memset(fProxySecret, 0, sizeof(fProxySecret));
+			syslog(LOG_CRIT, "registrar: no random numbers, verified senders refused");
 		}
 	}
 	fPublicPort = BLaunchRoster().GetPort(B_REGISTRAR_SIGNATURE, NULL);
@@ -335,6 +348,12 @@ Registrar::VerifiedSenderUID(const BMessage* message, uid_t* _uid)
 	}
 	const uint8* got = (const uint8*)secret;
 	uint8 diff = 0;
+	// Audit P22: a secret that was never seeded is all zero and proves nothing.
+	uint8 seededBits = 0;
+	for (size_t i = 0; i < sizeof(app->fProxySecret); i++)
+		seededBits |= app->fProxySecret[i];
+	if (seededBits == 0)
+		return false;
 	for (size_t i = 0; i < sizeof(app->fProxySecret); i++)
 		diff |= got[i] ^ app->fProxySecret[i];
 	if (diff != 0)
@@ -345,6 +364,66 @@ Registrar::VerifiedSenderUID(const BMessage* message, uid_t* _uid)
 		return false;
 	*_uid = (uid_t)uid;
 	return true;
+}
+
+
+//! The uid and the team the kernel named for a message that came through
+//! the public port (stamped by _PortProxyLoop()).
+/*static*/ bool
+Registrar::VerifiedSender(const BMessage* message, uid_t* _uid,
+	team_id* _team)
+{
+	if (_team == NULL || !VerifiedSenderUID(message, _uid))
+		return false;
+	int32 team = -1;
+	if (message->FindInt32("_r5_sender_team", &team) != B_OK || team < 0)
+		return false;
+	*_team = (team_id)team;
+	return true;
+}
+
+
+/*!	Accounts and privilege audit P6 (9 Dec 2026). A message runner's
+	messages are sent by the registrar, uid 0. A person's program may aim
+	a runner only at a team of the same person, and may unregister, change
+	or read only the runners its own team made (tokens are small numbers,
+	easy to guess). uid 0 may do all of it. The owner of the target is the
+	team that owns its port: the team in a BMessenger is the sender's word.
+*/
+static bool
+runner_target_allowed(const BMessenger& target, uid_t senderUid)
+{
+	if (senderUid == 0)
+		return true;
+	// BMessenger::Private takes a non-const reference; work on a copy.
+	BMessenger copy(target);
+	port_info portInfo;
+	team_info teamInfo;
+	return get_port_info(BMessenger::Private(copy).Port(), &portInfo)
+			== B_OK
+		&& get_team_info(portInfo.team, &teamInfo) == B_OK
+		&& teamInfo.uid == senderUid;
+}
+
+
+//! Audit P6, the same mistake elsewhere: the registrar's internal messages
+//! (a team that ended, the end of a shut down, a package change, a debugger
+//! alert) come from the kernel, the registrar itself or a uid 0 service. One
+//! that came through the public port from a person's program is refused.
+static bool
+from_person(const BMessage* message)
+{
+	uid_t uid = 0;
+	return Registrar::VerifiedSenderUID(message, &uid) && uid != 0;
+}
+
+
+static void
+reply_runner_error(BMessage* request, status_t error)
+{
+	BMessage reply(B_REG_ERROR);
+	reply.AddInt32("error", error);
+	request->SendReply(&reply);
 }
 
 
@@ -389,8 +468,12 @@ Registrar::_PortProxyLoop()
 		}
 
 		int32 code = 0;
-		ssize_t bytesRead = read_port_etc(fPublicPort, &code, buffer,
-			info.size, B_RELATIVE_TIMEOUT, 0);
+		// Accounts audit P2: the sender stamped below comes from the message
+		// that is read, in the same step (docs/KERNEL.md, "Ports").
+		// B_BUFFER_OVERFLOW: a larger message is first now; look again.
+		ssize_t bytesRead = _kern_r5_read_port_with_info_etc(fPublicPort,
+			&code, buffer, info.size, &info, sizeof(info), B_RELATIVE_TIMEOUT,
+			0);
 		if (bytesRead < 0) {
 			free(buffer);
 			if (bytesRead == B_BAD_PORT_ID)
@@ -519,6 +602,12 @@ Registrar::_MessageReceived(BMessage *message)
 		}
 		case B_REG_TEAM_DEBUGGER_ALERT:
 		{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (from_person(message))
+				break;
+// SPDX-SnippetEnd
 			if (fShutdownProcess != NULL)
 				fShutdownProcess->PostMessage(message);
 			break;
@@ -605,10 +694,9 @@ Registrar::_MessageReceived(BMessage *message)
 		case B_REG_REGISTER_MESSAGE_RUNNER:
 		{
 			uid_t senderUid = 0;
-			if (!Registrar::VerifiedSenderUID(message, &senderUid)) {
-				BMessage reply(B_REG_ERROR);
-				reply.AddInt32("error", B_PERMISSION_DENIED);
-				message->SendReply(&reply);
+			team_id senderTeam = -1;
+			if (!Registrar::VerifiedSender(message, &senderUid, &senderTeam)) {
+				reply_runner_error(message, B_PERMISSION_DENIED);
 				break;
 			}
 			BMessenger target;
@@ -618,26 +706,46 @@ Registrar::_MessageReceived(BMessage *message)
 				port_id innerPort = BMessenger::Private(be_app_messenger).Port();
 				if (target.Team() == Team()
 					|| targetPort == fPublicPort
-					|| targetPort == innerPort) {
-					BMessage reply(B_REG_ERROR);
-					reply.AddInt32("error", B_PERMISSION_DENIED);
-					message->SendReply(&reply);
+					|| targetPort == innerPort
+					|| !runner_target_allowed(target, senderUid)) {
+					reply_runner_error(message, B_PERMISSION_DENIED);
 					break;
 				}
 			}
+			// Audit P6: the runner belongs to the team the kernel named.
+			message->RemoveName("team");
+			message->AddInt32("team", (int32)senderTeam);
 			fMessageRunnerManager->HandleRegisterRunner(message);
 			break;
 		}
-// SPDX-SnippetEnd
 		case B_REG_UNREGISTER_MESSAGE_RUNNER:
-			fMessageRunnerManager->HandleUnregisterRunner(message);
-			break;
 		case B_REG_SET_MESSAGE_RUNNER_PARAMS:
-			fMessageRunnerManager->HandleSetRunnerParams(message);
-			break;
 		case B_REG_GET_MESSAGE_RUNNER_INFO:
-			fMessageRunnerManager->HandleGetRunnerInfo(message);
+		{
+			uid_t senderUid = 0;
+			team_id senderTeam = -1;
+			int32 token = -1;
+			if (!Registrar::VerifiedSender(message, &senderUid, &senderTeam)) {
+				reply_runner_error(message, B_PERMISSION_DENIED);
+				break;
+			}
+			// Another team's runner looks like no runner at all.
+			if (senderUid != 0
+				&& (message->FindInt32("token", &token) != B_OK
+					|| fMessageRunnerManager->TeamForToken(token)
+						!= senderTeam)) {
+				reply_runner_error(message, B_BAD_VALUE);
+				break;
+			}
+			if (message->what == B_REG_UNREGISTER_MESSAGE_RUNNER)
+				fMessageRunnerManager->HandleUnregisterRunner(message);
+			else if (message->what == B_REG_SET_MESSAGE_RUNNER_PARAMS)
+				fMessageRunnerManager->HandleSetRunnerParams(message);
+			else
+				fMessageRunnerManager->HandleGetRunnerInfo(message);
 			break;
+		}
+// SPDX-SnippetEnd
 
 		// package watching requests
 		case B_REG_PACKAGE_START_WATCHING:
@@ -645,12 +753,24 @@ Registrar::_MessageReceived(BMessage *message)
 			fPackageWatchingManager->HandleStartStopWatching(message);
 			break;
 		case B_PACKAGE_UPDATE:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (from_person(message))
+				break;
+// SPDX-SnippetEnd
 			fPackageWatchingManager->NotifyWatchers(message);
 			break;
 
 		// internal messages
 		case B_SYSTEM_OBJECT_UPDATE:
 		{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (from_person(message))
+				break;
+// SPDX-SnippetEnd
 			team_id team = (team_id)message->GetInt32("team", -1);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -677,6 +797,12 @@ Registrar::_MessageReceived(BMessage *message)
 			break;
 		}
 		case B_REG_SHUTDOWN_FINISHED:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (from_person(message))
+				break;
+// SPDX-SnippetEnd
 			if (fShutdownProcess) {
 				fShutdownProcess->PostMessage(B_QUIT_REQUESTED,
 					fShutdownProcess);

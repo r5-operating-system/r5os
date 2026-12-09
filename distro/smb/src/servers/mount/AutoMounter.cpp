@@ -151,29 +151,9 @@ r5_is_personal_volume(BPartition* partition)
 		return false;
 	}
 
-	BDiskDevice* device = partition->Device();
-	BPath devicePath;
-	if (device == NULL || device->GetPath(&devicePath) != B_OK)
-		return false;
-
-	// "/dev/disk/usb/0/0/raw" -> "/dev/disk/usb/0/0/"
-	BString deviceDirectory(devicePath.Path());
-	int32 slash = deviceDirectory.FindLast('/');
-	if (slash < 0)
-		return false;
-	deviceDirectory.Truncate(slash + 1);
-
-	fs_info bootInfo;
-	dev_t bootDevice = dev_for_path("/boot");
-	if (bootDevice >= 0 && fs_stat_dev(bootDevice, &bootInfo) == 0
-		&& strncmp(bootInfo.device_name, deviceDirectory.String(),
-			deviceDirectory.Length()) == 0) {
-		return false;
-	}
-
-	return device->IsRemovableMedia()
-		|| deviceDirectory.StartsWith("/dev/disk/usb/")
-		|| deviceDirectory.StartsWith("/dev/disk/mmc/");
+	// A USB stick, a memory card or removable media, not the start disk
+	// (libr5storage, the same rule recovery uses for its copy targets).
+	return r5_is_external_disk(partition->Device());
 }
 
 
@@ -211,6 +191,18 @@ r5_read_only_on_live_medium(const BPartition* partition)
 static status_t
 r5_mount_partition(BPartition* partition, uint32 mountFlags)
 {
+	// The recovery partition is never mounted by the mount_server, however
+	// the mount was asked for (an automatic one, the restore of an archived
+	// mount, the Mount menu): installer and recovery audit A7. In recovery
+	// itself only external disks are mounted, for copying files; the
+	// recovery app mounts the R5 volume read-only on its own.
+	if (r5_is_recovery_partition_type(partition->Type())
+		|| (r5_is_recovery_system()
+			&& !r5_is_external_disk(partition->Device()))) {
+		syslog(LOG_INFO, "mount_server: %s is not mounted here",
+			partition->ContentName().String());
+		return B_NOT_ALLOWED;
+	}
 	if ((mountFlags & B_MOUNT_READ_ONLY) == 0
 		&& r5_read_only_on_live_medium(partition)) {
 		syslog(LOG_INFO, "mount_server: %s is mounted read-only on the "
@@ -396,8 +388,16 @@ MountVisitor::Visit(BPartition* partition, int32 level)
 			return false;
 	}
 
-	mount_mode mode = !fInitialRescan && partition->Device()->IsRemovableMedia()
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: a USB hard disk or SSD says its media is fixed; it is plugged in
+	// like a stick, so it follows the removable setting (audit A6).
+	mount_mode mode = !fInitialRescan
+			&& (partition->Device()->IsRemovableMedia()
+				|| r5_is_external_disk(partition->Device()))
 		? fRemovableMode : fNormalMode;
+	// SPDX-SnippetEnd
 	if (mode == kNoVolumes || partition->IsMounted()
 		|| !partition->ContainsFileSystem()) {
 		return false;
@@ -410,9 +410,10 @@ MountVisitor::Visit(BPartition* partition, int32 level)
 	// section 16). Only the update service mounts it, for a refresh.
 	if (r5_is_recovery_partition_type(partition->Type()))
 		return false;
-	// In recovery itself only removable drives are mounted, for copying
-	// files; the recovery app mounts the R5 volume read-only on its own.
-	if (r5_is_recovery_system() && !partition->Device()->IsRemovableMedia())
+	// In recovery itself only external disks are mounted, for copying
+	// files, also a USB disk that says it is fixed (audit A6); the recovery
+	// app mounts the R5 volume read-only on its own.
+	if (r5_is_recovery_system() && !r5_is_external_disk(partition->Device()))
 		return false;
 	// SPDX-SnippetEnd
 
@@ -518,6 +519,14 @@ MountArchivedVisitor::Visit(BPartition* partition, int32 level)
 {
 	if (partition->IsMounted() || !partition->ContainsFileSystem())
 		return false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: an archived mount never brings the recovery partition back
+	// (audit A7); r5_mount_partition() refuses it as well.
+	if (r5_is_recovery_partition_type(partition->Type()))
+		return false;
+	// SPDX-SnippetEnd
 
 	int score = _Score(partition);
 	if (score > fBestScore) {
@@ -589,6 +598,14 @@ ArchiveVisitor::Visit(BPartition* partition, int32 level)
 {
 	if (!partition->ContainsFileSystem())
 		return false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: the recovery partition is not remembered for the next start
+	// (audit A7).
+	if (r5_is_recovery_partition_type(partition->Type()))
+		return false;
+	// SPDX-SnippetEnd
 
 	BPath path;
 	if (partition->GetPath(&path) != B_OK)
@@ -1441,6 +1458,13 @@ AutoMounter::_SuggestMountFlags(const BPartition* partition, uint32* _flags)
 		mountFlags |= B_MOUNT_READ_ONLY;
 		askReadOnly = false;
 	}
+	// In recovery an external disk is there to copy files to: read-write,
+	// without the question, which a read-only answer would make useless
+	// (audit A6). Recovery mounts nothing else (r5_mount_partition()).
+	if (askReadOnly && r5_is_recovery_system()
+		&& r5_is_external_disk(partition->Device())) {
+		askReadOnly = false;
+	}
 	// SPDX-SnippetEnd
 
 	if (askReadOnly && ((BServer*)be_app)->InitGUIContext() != B_OK) {
@@ -1455,11 +1479,16 @@ AutoMounter::_SuggestMountFlags(const BPartition* partition, uint32* _flags)
 		string.SetToFormat(B_TRANSLATE("Mounting volume '%s'\n\n"),
 			partition->ContentName().String());
 
-		// TODO: Use distro name instead of "Haiku"...
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// R5: the product's name, not Haiku's (AGENTS.md, "Name"; audit
+		// A15).
 		string << B_TRANSLATE("The file system on this volume is not the "
 			"Be file system. It is recommended to mount it in read-only "
 			"mode, to prevent unintentional data loss because of bugs "
-			"in Haiku.");
+			"in R5.");
+		// SPDX-SnippetEnd
 
 		BAlert* alert = new BAlert(B_TRANSLATE("Mount warning"),
 			string.String(), B_TRANSLATE("Mount read/write"),

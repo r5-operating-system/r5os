@@ -15,7 +15,6 @@
 #include <Catalog.h>
 #include <Entry.h>
 #include <Font.h>
-#include <GradientLinear.h>
 #include <GridView.h>
 #include <GroupLayout.h>
 #include <LayoutBuilder.h>
@@ -23,9 +22,9 @@
 #include <MessageRunner.h>
 #include <OS.h>
 #include <R5Icons.h>
+#include <R5Pebble.h>
 #include <R5UI.h>
 #include <Roster.h>
-#include <Shape.h>
 #include <String.h>
 #include <Window.h>
 #include <WindowEffects.h>
@@ -53,7 +52,6 @@ static const char* kGitHubURL = "https://github.com/r5-operating-system/r5os";
 static const char* kWebPositiveSignature = "application/x-vnd.Haiku-WebPositive";
 
 static const bigtime_t kFadeDuration = 700000;		// 0.7 s
-static const bigtime_t kTurnDuration = 6000000;		// 6.0 s
 static const bigtime_t kTickInterval = 16667;		// ~60 fps
 
 
@@ -102,10 +100,9 @@ kernel_line()
 }
 
 
-// Low BCard header: animated vector R5 symbol on the left (even-odd
-// transparent hole, fade-in over 0.7 s, one 360-degree gradient turn over
-// 6 s, then still), "R5 Operating System", "Version ... • Arch • Build N",
-// and the small Kernel line underneath.
+// Low BCard header: the R5 pebble on the left (R5Pebble.h, the one pebble
+// source; it fades in over 0.7 s, then stands still), "R5 Operating System",
+// "Version ... • Arch • Build N", and the small Kernel line underneath.
 class AboutHeaderCard : public BAppearanceKit::BCard {
 public:
 								AboutHeaderCard();
@@ -124,9 +121,6 @@ private:
 			void				_StartAnimation();
 			void				_StopAnimation();
 			BRect				_PebbleRect() const;
-			void				_BuildPebbleShape(BShape& pebble,
-									BShape& highlight, BRect rect,
-									float scale) const;
 			void				_DrawPebble(BRect rect);
 			float				_Height() const;
 
@@ -135,6 +129,9 @@ private:
 			bool				fAnimDone;
 			BString				fVersionLine;
 			BString				fKernelLine;
+			BBitmap*			fPebble;
+			float				fPebbleSide;
+			BBitmap*			fFaded;
 };
 
 
@@ -143,7 +140,10 @@ AboutHeaderCard::AboutHeaderCard()
 	BCard("about-header", BAppearanceKit::B_CARD_DOCUMENT),
 	fRunner(NULL),
 	fStartTime(0),
-	fAnimDone(false)
+	fAnimDone(false),
+	fPebble(NULL),
+	fPebbleSide(0),
+	fFaded(NULL)
 {
 	SetLayout(NULL);
 	SetFlags(Flags() | B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE);
@@ -158,6 +158,8 @@ AboutHeaderCard::AboutHeaderCard()
 AboutHeaderCard::~AboutHeaderCard()
 {
 	_StopAnimation();
+	delete fPebble;
+	delete fFaded;
 }
 
 
@@ -233,59 +235,13 @@ AboutHeaderCard::_PebbleRect() const
 
 
 void
-AboutHeaderCard::_BuildPebbleShape(BShape& pebble, BShape& highlight,
-	BRect rect, float scale) const
-{
-	const float side = rect.Width() + 1.0f;
-	const float s = (side / 100.0f) * scale;
-	const float ox = rect.left + (side - 100.0f * s) * 0.5f;
-	const float oy = rect.top + (side - 100.0f * s) * 0.5f;
-	auto pt = [s, ox, oy](float x, float y) -> BPoint {
-		return BPoint(ox + x * s, oy + y * s);
-	};
-
-	// Outer ring (r5-full from distro/artwork/r5-symbol.svg, clockwise)
-	pebble.MoveTo(pt(50, 8));
-	BPoint o1[3] = { pt(74, 8), pt(92, 25), pt(92, 49) };
-	pebble.BezierTo(o1);
-	BPoint o2[3] = { pt(92, 74), pt(73, 92), pt(49, 92) };
-	pebble.BezierTo(o2);
-	BPoint o3[3] = { pt(25, 92), pt(8, 75), pt(8, 50) };
-	pebble.BezierTo(o3);
-	BPoint o4[3] = { pt(8, 24), pt(27, 8), pt(50, 8) };
-	pebble.BezierTo(o4);
-	pebble.Close();
-
-	// Inner wave hole (r5-full from distro/artwork/r5-symbol.svg, counter-clockwise)
-	pebble.MoveTo(pt(54, 24));
-	BPoint i1[3] = { pt(42, 24), pt(37, 32), pt(43, 42) };
-	pebble.BezierTo(i1);
-	BPoint i2[3] = { pt(49, 51), pt(46, 62), pt(35, 66) };
-	pebble.BezierTo(i2);
-	BPoint i3[3] = { pt(26, 69), pt(27, 77), pt(41, 77) };
-	pebble.BezierTo(i3);
-	BPoint i4[3] = { pt(64, 77), pt(77, 64), pt(77, 48) };
-	pebble.BezierTo(i4);
-	BPoint i5[3] = { pt(77, 33), pt(66, 24), pt(54, 24) };
-	pebble.BezierTo(i5);
-	pebble.Close();
-
-	// Upper-left highlight arc: M22,29 C30,17 44,12 58,14
-	highlight.MoveTo(pt(22, 29));
-	BPoint h1[3] = { pt(30, 17), pt(44, 12), pt(58, 14) };
-	highlight.BezierTo(h1);
-}
-
-
-void
 AboutHeaderCard::_DrawPebble(BRect rect)
 {
+	// The one pebble (R5Pebble.h), drawn 1:1 at whole pixels, never scaled.
+	// Its only movement is a fade (owner, 9 Dec 2026): the faded copy keeps
+	// the pebble's own alpha, scaled.
 	float side = rect.Width() + 1.0f;
-	float scale = 1.0f;
-	float alpha = 1.0f;
-	const float baseAngle = (float)(M_PI * 0.25);
-	float angle = baseAngle;
-
+	uint8 alpha = 255;
 	if (!fAnimDone && fRunner != NULL) {
 		bigtime_t elapsed = system_time() - fStartTime;
 		if (elapsed < 0)
@@ -293,52 +249,49 @@ AboutHeaderCard::_DrawPebble(BRect rect)
 		if (elapsed < kFadeDuration) {
 			float t = (float)elapsed / (float)kFadeDuration;
 			float eased = 1.0f - powf(1.0f - t, 3.0f);
-			alpha = eased;
-			scale = 0.88f + 0.12f * eased;
-		} else {
-			float t = (float)(elapsed - kFadeDuration) / (float)kTurnDuration;
-			if (t > 1.0f)
-				t = 1.0f;
-			float eased = 0.5f - 0.5f * cosf((float)M_PI * t);
-			angle = baseAngle + eased * 2.0f * (float)M_PI;
+			alpha = (uint8)roundf(255.0f * eased);
+		}
+	}
+	if (alpha == 0)
+		return;
+
+	float drawn = floorf(side + 0.5f);
+	if (fPebble == NULL || fPebbleSide != drawn) {
+		delete fPebble;
+		fPebble = r5_pebble_bitmap(drawn);
+		fPebbleSide = drawn;
+	}
+	if (fPebble == NULL)
+		return;
+
+	const BBitmap* bitmap = fPebble;
+	if (alpha < 255) {
+		if (fFaded == NULL || fFaded->Bounds() != fPebble->Bounds()) {
+			delete fFaded;
+			fFaded = new(std::nothrow) BBitmap(fPebble->Bounds(), 0, B_RGBA32);
+		}
+		if (fFaded != NULL && fFaded->InitCheck() == B_OK
+			&& fFaded->BitsLength() == fPebble->BitsLength()) {
+			const uint8* source = (const uint8*)fPebble->Bits();
+			uint8* target = (uint8*)fFaded->Bits();
+			int32 length = fPebble->BitsLength();
+			for (int32 i = 0; i + 3 < length; i += 4) {
+				target[i] = source[i];
+				target[i + 1] = source[i + 1];
+				target[i + 2] = source[i + 2];
+				target[i + 3] = (uint8)((source[i + 3] * alpha + 127) / 255);
+			}
+			bitmap = fFaded;
 		}
 	}
 
-	if (alpha <= 0.001f)
-		return;
-
-	BShape pebble;
-	BShape highlight;
-	_BuildPebbleShape(pebble, highlight, rect, scale);
-
-	const float cx = rect.left + side * 0.5f;
-	const float cy = rect.top + side * 0.5f;
-	const float halfDiag = side * 0.38f * 1.41421356f * scale;
-	const float dx = cosf(angle) * halfDiag;
-	const float dy = sinf(angle) * halfDiag;
-
-	auto stopColor = [alpha](uint8 r, uint8 g, uint8 b) -> rgb_color {
-		return make_color(r, g, b, (uint8)roundf(255.0f * alpha));
-	};
-
-	BGradientLinear gradient(BPoint(cx - dx, cy - dy), BPoint(cx + dx, cy + dy));
-	gradient.AddColor(stopColor(0x00, 0x84, 0xFF), 0.0f);
-	gradient.AddColor(stopColor(0x38, 0x98, 0xFF), 115.0f);
-	gradient.AddColor(stopColor(0x65, 0xB8, 0x91), 184.0f);
-	gradient.AddColor(stopColor(0xFF, 0xB8, 0x00), 255.0f);
-
+	BRect bounds = bitmap->Bounds();
+	BPoint where(floorf(rect.left + (side - (bounds.Width() + 1)) / 2),
+		floorf(rect.top + (side - (bounds.Height() + 1)) / 2));
 	PushState();
 	SetDrawingMode(B_OP_ALPHA);
 	SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-	SetFillRule(B_EVEN_ODD);
-	MovePenTo(B_ORIGIN);
-	FillShape(&pebble, gradient);
-
-	SetLineMode(B_ROUND_CAP, B_ROUND_JOIN);
-	SetPenSize((side / 100.0f) * 2.5f * scale);
-	SetHighColor(make_color(255, 255, 255, (uint8)roundf(97.0f * alpha)));
-	MovePenTo(B_ORIGIN);
-	StrokeShape(&highlight);
+	DrawBitmap(bitmap, where);
 	PopState();
 }
 
@@ -392,7 +345,7 @@ AboutHeaderCard::MessageReceived(BMessage* message)
 {
 	if (message->what == kMsgAnimTick) {
 		bigtime_t elapsed = system_time() - fStartTime;
-		if (elapsed >= kFadeDuration + kTurnDuration) {
+		if (elapsed >= kFadeDuration) {
 			fAnimDone = true;
 			_StopAnimation();
 		}
@@ -400,6 +353,8 @@ AboutHeaderCard::MessageReceived(BMessage* message)
 		return;
 	}
 	if (message->what == B_FONTS_UPDATED || message->what == B_COLORS_UPDATED) {
+		delete fPebble;
+		fPebble = NULL;
 		InvalidateLayout();
 		Invalidate();
 	}

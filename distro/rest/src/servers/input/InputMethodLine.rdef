@@ -1,0 +1,20 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+resource app_signature "application/x-vnd.R5OS-input_method_line";
+
+// One for each signed-in person, each as that person.
+resource app_flags B_MULTIPLE_LAUNCH | B_BACKGROUND_APP;
+
+resource app_version {
+	major  = 1,
+	middle = 0,
+	minor  = 0,
+
+	variety = B_APPV_FINAL,
+	internal = 0,
+
+	short_info = "Input method line",
+	long_info = "Shows the text an input method is composing, for the person on screen."
+};

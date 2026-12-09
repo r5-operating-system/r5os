@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <new>
+#include <R5UI.h>
 #include <vector>
 
 #include <Alert.h>
@@ -170,7 +171,7 @@ static void
 fill_round(BView* view, BRect rect, float radius, rgb_color color)
 {
 	view->SetHighColor(color);
-	view->FillRoundRect(rect, radius, radius);
+	r5_fill_round_rect(view, rect, radius, radius);
 }
 
 
@@ -284,7 +285,7 @@ draw_theme_thumb(BView* view, const theme_info& theme, BRect thumb)
 	view->SetHighColor(shadow);
 	// round only when the theme's Deskbar is (external review 2.7)
 	float deskbarRadius = !classicBar && theme.deskbar_rounded ? px(6) : 0;
-	view->FillRoundRect(deskbar.OffsetByCopy(0, 2), deskbarRadius,
+	r5_fill_round_rect(view, deskbar.OffsetByCopy(0, 2), deskbarRadius,
 		deskbarRadius);
 	fill_round(view, deskbar, deskbarRadius, bar);
 
@@ -293,14 +294,14 @@ draw_theme_thumb(BView* view, const theme_info& theme, BRect thumb)
 		thumb.left + px(12) + px(70) - 1, thumb.top + px(22) + px(44) - 1);
 	shadow.alpha = 64;
 	view->SetHighColor(shadow);
-	view->FillRoundRect(BRect(win.left, win.top + 3, win.right + 1,
+	r5_fill_round_rect(view, BRect(win.left, win.top + 3, win.right + 1,
 		win.bottom + 4), r, r);
 	BRect tabRect(win.left, thumb.top + px(14), win.left + px(40) - 1,
 		thumb.top + px(14) + px(10) - 1);
 	BRect tabShape(tabRect.left, tabRect.top, tabRect.right + 1,
 		tabRect.bottom + 1 + r);
 	view->SetHighColor(tab);
-	view->FillRoundRect(tabShape, r, r);
+	r5_fill_round_rect(view, tabShape, r, r);
 	fill_round(view, win, r, window);
 }
 
