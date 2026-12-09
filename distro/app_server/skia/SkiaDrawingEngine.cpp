@@ -720,8 +720,8 @@ SkiaDrawingEngine::_Throttle(int64* _ticket)
 
 
 /*!	The throttle's wait (4 Dec 2026), without the target's lock: for the
-	run of  ticket, or with ticket 0 for a run that covers everything
-	drawn so far.  inside is true inside a message (locks held).
+	run of \a ticket, or with ticket 0 for a run that covers everything
+	drawn so far. \a inside is true inside a message (locks held).
 	A nested drawing call (the lock still held) and the thread of the run
 	itself do not wait.
 	The wait goes on as long as runs finish: on Lavapipe one run can take

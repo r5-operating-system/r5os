@@ -369,8 +369,8 @@ static const rgb_color kR5White = { 255, 255, 255, 255 };
 
 
 /*!	True when the control look asks for the R5 menu style: it returns more
-	than Haiku's 1 for B_MENU_BACKGROUND.  margin is that inset, the space
-	inside the menu window;  padding is the B_MENU_ITEM_BACKGROUND inset,
+	than Haiku's 1 for B_MENU_BACKGROUND. \a margin is that inset, the space
+	inside the menu window; \a padding is the B_MENU_ITEM_BACKGROUND inset,
 	the space around the content of an item (a row of 26 at 12 points in R5
 	Modern). Haiku's looks return 1, so their menus stay as they were.
 */
