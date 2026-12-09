@@ -31,6 +31,8 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <fcntl.h>
+#include <limits.h>
+#include <stdlib.h>
 #include <sys/stat.h>
 // SPDX-SnippetEnd
 
@@ -113,8 +115,19 @@ static DatabaseLocation* sDefaultDatabaseLocation = NULL;
 static BString sDefaultDatabaseLocationKey;
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Root services audit R9 (9 Dec 2026): by uid, for the registrar's
+// database of one account (fill_user_database_location()). uid 0 has its
+// own settings folder in root's own home (Login moves root there).
+static const char* kRootSettingsDirectory
+	= "/boot/system/var/root/config/settings";
+// SPDX-SnippetEnd
+
+
 static bool
-home_directory_for_name(const char* name, BString& home)
+home_directory_for_uid(uid_t uid, BString& home)
 {
 	// Read the file directly. getpwnam() asks the registrar, and the
 	// registrar calls this while it is still inside ReadyToRun().
@@ -136,10 +149,16 @@ home_directory_for_name(const char* name, BString& home)
 			*colon = '\0';
 			cursor = colon + 1;
 		}
-		if (count < 6 || strcmp(fields[0], name) != 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		char* end = NULL;
+		if (count < 6 || fields[2][0] == '\0'
+			|| strtoul(fields[2], &end, 10) != (unsigned long)uid
+			|| *end != '\0') {
 			continue;
-		if (strcmp(fields[2], "0") == 0)
-			break;
+		}
+// SPDX-SnippetEnd
 
 		char* directory = fields[5];
 		size_t length = strlen(directory);
@@ -163,49 +182,19 @@ home_directory_for_name(const char* name, BString& home)
 static BString
 mime_user_settings_path()
 {
-	// Registrar is uid 0, so find_directory would always pick /boot/home.
-	// After Sign in, use that account's settings instead.
-	if (geteuid() == 0) {
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		// This is libbe, which cannot link libr5admin.so (that library
-		// links libbe). The same checks as r5_admin_active_session(): a
-		// regular file of uid 0 that group and others cannot write, opened
-		// without following a link.
-		FILE* file = NULL;
-		int fd = open("/boot/system/settings/r5-desktop-session",
-			O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
-		if (fd >= 0) {
-			struct stat st;
-			if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == 0
-				&& (st.st_mode & (S_IWGRP | S_IWOTH)) == 0)
-				file = fdopen(fd, "r");
-			if (file == NULL)
-				close(fd);
-		}
-		// SPDX-SnippetEnd
-		if (file != NULL) {
-			char name[64];
-			name[0] = '\0';
-			if (fgets(name, sizeof(name), file) != NULL) {
-				size_t length = strlen(name);
-				while (length > 0 && (name[length - 1] == '\n'
-					|| name[length - 1] == '\r'
-					|| name[length - 1] == ' ')) {
-					name[--length] = '\0';
-				}
-				BString home;
-				if (length > 0 && home_directory_for_name(name, home)) {
-					BString path;
-					path.SetToFormat("%s/config/settings", home.String());
-					fclose(file);
-					return path;
-				}
-			}
-			fclose(file);
-		}
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Root services audit R9, owner's decision (9 Dec 2026): uid 0 uses
+	// its own database, in root's own home, never the one of the person
+	// whose desktop is shown, which that person can write (an app hint
+	// there was then started as root). find_directory() still gives
+	// /boot/home for uid 0. Every other account writes its own database
+	// itself (<mime/MimeRequest.h>); the registrar reads it per account
+	// (fill_user_database_location()).
+	if (geteuid() == 0)
+		return BString(kRootSettingsDirectory);
+// SPDX-SnippetEnd
 
 	BPath path;
 	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) == B_OK)
@@ -225,6 +214,16 @@ fill_default_database_location(DatabaseLocation* location)
 	for (size_t i = 1;
 		i < sizeof(kBaseDirectoryConstants)
 			/ sizeof(kBaseDirectoryConstants[0]); i++) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// For uid 0 these would be /boot/home: the administrator's.
+		if (geteuid() == 0
+			&& (kBaseDirectoryConstants[i] == B_USER_NONPACKAGED_DATA_DIRECTORY
+				|| kBaseDirectoryConstants[i] == B_USER_DATA_DIRECTORY)) {
+			continue;
+		}
+// SPDX-SnippetEnd
 		BPath path;
 		if (find_directory(kBaseDirectoryConstants[i], &path) != B_OK)
 			continue;
@@ -260,6 +259,78 @@ default_database_location()
 	pthread_mutex_unlock(&sDefaultDatabaseLocationLock);
 	return sDefaultDatabaseLocation;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	A directory inside \a home that is reached without a link anywhere
+//!	on the way, and owned by \a owner unless \a owner is -1.
+static bool
+real_directory(const BString& home, const BString& path, uid_t owner)
+{
+	char resolved[PATH_MAX];
+	struct stat st;
+	if (realpath(path.String(), resolved) == NULL
+		|| strcmp(resolved, path.String()) != 0
+		|| strncmp(resolved, home.String(), home.Length()) != 0
+		|| resolved[home.Length()] != '/') {
+		return false;
+	}
+	return lstat(path.String(), &st) == 0 && S_ISDIR(st.st_mode)
+		&& (owner == (uid_t)-1 || st.st_uid == owner);
+}
+
+
+status_t
+fill_user_database_location(DatabaseLocation* location, uid_t uid)
+{
+	if (location == NULL)
+		return B_BAD_VALUE;
+	location->MakeEmpty();
+
+	if (uid == 0) {
+		BString rootMime(kRootSettingsDirectory);
+		rootMime += "/mime_db";
+		location->AddDirectory(rootMime);
+	} else {
+		// Only read: the registrar never writes here. A folder reached
+		// through a link is left out, so a person cannot make uid 0 read
+		// someone else's folder. Without the person's own database, the first directory
+		// (the one Database makes when missing) is a system one.
+		BString home;
+		if (home_directory_for_uid(uid, home)) {
+			const char* kHomeDirectories[] = {
+				"/config/settings/mime_db",
+				"/config/non-packaged/data/mime_db",
+				"/config/data/mime_db"
+			};
+			for (size_t i = 0; i < sizeof(kHomeDirectories)
+					/ sizeof(kHomeDirectories[0]); i++) {
+				BString path(home);
+				path += kHomeDirectories[i];
+				if (real_directory(home, path, i == 0 ? uid : (uid_t)-1))
+					location->AddDirectory(path);
+			}
+		}
+	}
+
+	const directory_which kSystemDirectories[] = {
+		B_SYSTEM_NONPACKAGED_DATA_DIRECTORY,
+		B_SYSTEM_DATA_DIRECTORY
+	};
+	for (size_t i = 0; i < sizeof(kSystemDirectories)
+			/ sizeof(kSystemDirectories[0]); i++) {
+		BPath path;
+		if (find_directory(kSystemDirectories[i], &path) != B_OK)
+			continue;
+		BString directory(path.Path());
+		directory += "/mime_db";
+		location->AddDirectory(directory);
+	}
+	return location->Directories().IsEmpty() ? B_ENTRY_NOT_FOUND : B_OK;
+}
+// SPDX-SnippetEnd
 
 
 #else	// building for the host platform

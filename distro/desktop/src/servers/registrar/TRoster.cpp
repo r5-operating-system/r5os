@@ -15,6 +15,13 @@
 
 #include <errno.h>
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <pwd.h>
@@ -100,12 +107,21 @@ const bigtime_t kMaximalEarlyPreRegistrationPeriod = 60000000LL;
 static const char*
 get_default_roster_settings_path(BPath& path, bool createDirectory)
 {
-	// get the path of the settings dir and append the subpath of our file
-	status_t error = find_directory(B_USER_SETTINGS_DIRECTORY, &path);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Root services audit R13b (9 Dec 2026): the registrar's own lists
+	// (uid 0) are kept in root's own home, never in /boot/home, which the
+	// administrator can write: the file is written as root at shut down,
+	// and a link there pointed it at any file. find_directory() still
+	// gives /boot/home for uid 0. The same folder as
+	// mime_user_settings_path() in database_support.cpp.
+	status_t error = path.SetTo("/boot/system/var/root/config/settings");
 	if (error == B_OK)
 		error = path.Append("system/registrar");
 	if (error == B_OK && createDirectory)
-		error = create_directory(path.Path(), 0777);
+		error = create_directory(path.Path(), 0700);
+// SPDX-SnippetEnd
 	if (error == B_OK)
 		error = path.Append("RosterSettings");
 
@@ -321,10 +337,18 @@ TRoster::HandleAddApplication(BMessage* request)
 	// reply to the request
 	if (error == B_OK) {
 		// add to recent apps if successful
-		if (signature && signature[0] != '\0')
-			fRecentApps.Add(signature, flags);
-		else
-			fRecentApps.Add(&ref, flags);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// R13: in the list of the account the application runs as.
+		RecentRefs recent;
+		if (_RecentFor(appUid, recent)) {
+			if (signature && signature[0] != '\0')
+				recent.apps->Add(signature, flags);
+			else
+				recent.apps->Add(&ref, flags);
+		}
+// SPDX-SnippetEnd
 
 		BMessage reply(B_REG_SUCCESS);
 		// The token is valid only when no team ID has been supplied.
@@ -1237,9 +1261,19 @@ TRoster::HandleGetRecentApps(BMessage* request)
 	int32 maxCount;
 	BMessage reply(B_REG_RESULT);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	uid_t uid;
+	RecentRefs recent;
+	if (!_SenderUID(request, &uid) || !_RecentFor(uid, recent)) {
+		_ReplyResult(request, B_PERMISSION_DENIED);
+		return;
+	}
+// SPDX-SnippetEnd
 	status_t error = request->FindInt32("max count", &maxCount);
 	if (!error)
-		error = fRecentApps.Get(maxCount, &reply);
+		error = recent.apps->Get(maxCount, &reply);
 	reply.AddInt32("result", error);
 	request->SendReply(&reply);
 
@@ -1266,11 +1300,21 @@ TRoster::HandleAddToRecentDocuments(BMessage* request)
 	const char* appSig;
 	BMessage reply(B_REG_RESULT);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	uid_t uid;
+	RecentRefs recent;
+	if (!_SenderUID(request, &uid) || !_RecentFor(uid, recent)) {
+		_ReplyResult(request, B_PERMISSION_DENIED);
+		return;
+	}
+// SPDX-SnippetEnd
 	status_t error = request->FindRef("ref", &ref);
 	if (!error)
 		error = request->FindString("app sig", &appSig);
 	if (!error)
-		error = fRecentDocuments.Add(&ref, appSig);
+		error = recent.documents->Add(&ref, appSig);
 	reply.AddInt32("result", error);
 	request->SendReply(&reply);
 
@@ -1297,11 +1341,21 @@ TRoster::HandleAddToRecentFolders(BMessage* request)
 	const char* appSig;
 	BMessage reply(B_REG_RESULT);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	uid_t uid;
+	RecentRefs recent;
+	if (!_SenderUID(request, &uid) || !_RecentFor(uid, recent)) {
+		_ReplyResult(request, B_PERMISSION_DENIED);
+		return;
+	}
+// SPDX-SnippetEnd
 	status_t error = request->FindRef("ref", &ref);
 	if (!error)
 		error = request->FindString("app sig", &appSig);
 	if (!error)
-		error = fRecentFolders.Add(&ref, appSig);
+		error = recent.folders->Add(&ref, appSig);
 	reply.AddInt32("result", error);
 	request->SendReply(&reply);
 
@@ -1327,9 +1381,19 @@ TRoster::HandleAddToRecentApps(BMessage* request)
 	const char* appSig;
 	BMessage reply(B_REG_RESULT);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	uid_t uid;
+	RecentRefs recent;
+	if (!_SenderUID(request, &uid) || !_RecentFor(uid, recent)) {
+		_ReplyResult(request, B_PERMISSION_DENIED);
+		return;
+	}
+// SPDX-SnippetEnd
 	status_t error = request->FindString("app sig", &appSig);
 	if (!error)
-		error = fRecentApps.Add(appSig);
+		error = recent.apps->Add(appSig);
 	reply.AddInt32("result", error);
 	request->SendReply(&reply);
 
@@ -1349,6 +1413,17 @@ TRoster::HandleLoadRecentLists(BMessage* request)
 		return;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Root services audit R13b (9 Dec 2026): the file is opened as root,
+	// by a name the sender chooses; "w+" emptied any file. uid 0 only.
+	uid_t uid;
+	if (!_SenderUID(request, &uid) || uid != 0) {
+		_ReplyResult(request, B_NOT_ALLOWED);
+		return;
+	}
+// SPDX-SnippetEnd
 	const char* filename;
 	BMessage reply(B_REG_RESULT);
 
@@ -1374,6 +1449,17 @@ TRoster::HandleSaveRecentLists(BMessage* request)
 		return;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Root services audit R13b (9 Dec 2026): the file is opened as root,
+	// by a name the sender chooses; "w+" emptied any file. uid 0 only.
+	uid_t uid;
+	if (!_SenderUID(request, &uid) || uid != 0) {
+		_ReplyResult(request, B_NOT_ALLOWED);
+		return;
+	}
+// SPDX-SnippetEnd
 	const char* filename;
 	BMessage reply(B_REG_RESULT);
 
@@ -1644,8 +1730,14 @@ TRoster::SetShuttingDown(bool shuttingDown)
 
 	fShuttingDown = shuttingDown;
 
-	if (shuttingDown)
+	if (shuttingDown) {
 		_SaveRosterSettings();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_SavePersonRecentLists();
+// SPDX-SnippetEnd
+	}
 }
 
 
@@ -2046,6 +2138,16 @@ TRoster::_HandleGetRecentEntries(BMessage* request)
 		return;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	uid_t uid;
+	RecentRefs recent;
+	if (!_SenderUID(request, &uid) || !_RecentFor(uid, recent)) {
+		_ReplyResult(request, B_PERMISSION_DENIED);
+		return;
+	}
+// SPDX-SnippetEnd
 	int32 maxCount;
 	BMessage reply(B_REG_RESULT);
 	char** fileTypes = NULL;
@@ -2091,15 +2193,15 @@ TRoster::_HandleGetRecentEntries(BMessage* request)
 	if (!error) {
 		switch (request->what) {
 			case B_REG_GET_RECENT_DOCUMENTS:
-				error = fRecentDocuments.Get(maxCount, (const char**)fileTypes,
-					fileTypesCount, appSig, &reply);
-				D(fRecentDocuments.Print());
+				error = recent.documents->Get(maxCount,
+					(const char**)fileTypes, fileTypesCount, appSig, &reply);
+				D(recent.documents->Print());
 		   	    break;
 
 			case B_REG_GET_RECENT_FOLDERS:
-				error = fRecentFolders.Get(maxCount, (const char**)fileTypes,
-					fileTypesCount, appSig, &reply);
-				D(fRecentFolders.Print());
+				error = recent.folders->Get(maxCount,
+					(const char**)fileTypes, fileTypesCount, appSig, &reply);
+				D(recent.folders->Print());
 			    break;
 
 			default:
@@ -2198,153 +2300,391 @@ TRoster::_LoadRosterSettings(const char* path)
 		ssize_t bytes = file.Read(data, size);
 		error = bytes < 0 ? bytes : (bytes == size ? B_OK : B_FILE_ERROR);
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BString stream_data;
 	if (!error) {
 		data[size] = 0;
-		error = stream.SetTo(BString(data));
+		stream_data = data;
+		error = stream.SetTo(stream_data);
 	}
+// SPDX-SnippetEnd
 
 	delete[] data;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	if (!error) {
-		// Clear the current lists as
-		// we'll be manually building them up
-		fRecentDocuments.Clear();
-		fRecentFolders.Clear();
-		fRecentApps.Clear();
-
-		// Now we just walk through the file and read in the info
-		while (true) {
-			status_t streamError;
-			char str[B_PATH_NAME_LENGTH];
-
-			// (RecentDoc | RecentFolder | RecentApp)
-			streamError = stream.GetString(str);
-			if (!streamError) {
-				enum EntryType {
-					etDoc,
-					etFolder,
-					etApp,
-					etSomethingIsAmiss,
-				} type;
-
-				if (strcmp(str, "RecentDoc") == 0)
-					type = etDoc;
-				else if (strcmp(str, "RecentFolder") == 0)
-					type = etFolder;
-				else if (strcmp(str, "RecentApp") == 0)
-					type = etApp;
-				else
-					type = etSomethingIsAmiss;
-
-				switch (type) {
-					case etDoc:
-					case etFolder:
-					{
-						// For curing laziness
-						std::list<recent_entry*>* list = type == etDoc
-							? &fRecentDocuments.fEntryList
-							: &fRecentFolders.fEntryList;
-
-						char path[B_PATH_NAME_LENGTH];
-						char app[B_PATH_NAME_LENGTH];
-						char rank[B_PATH_NAME_LENGTH];
-						entry_ref ref;
-						ulong index = 0;
-
-						// Convert the given path to an entry ref
-						streamError = stream.GetString(path);
-						if (!streamError)
-							streamError = get_ref_for_path(path, &ref);
-
-						// Add a new entry to the list for each application
-						// signature and rank we find
-						while (!streamError) {
-							if (!streamError)
-								streamError = stream.GetString(app);
-							if (!streamError) {
-								BPrivate::Storage::to_lower(app);
-								streamError = stream.GetString(rank);
-							}
-							if (!streamError) {
-								index = strtoul(rank, NULL, 10);
-								if (index == ULONG_MAX)
-									streamError = errno;
-							}
-							recent_entry* entry = NULL;
-							if (!streamError) {
-								entry = new(nothrow) recent_entry(&ref, app,
-									index);
-								streamError = entry ? B_OK : B_NO_MEMORY;
-							}
-							if (!streamError) {
-								D(printf("pushing entry, leaf == '%s', app == "
-									"'%s', index == %" B_PRId32 "\n",
-									entry->ref.name, entry->sig.c_str(),
-									entry->index));
-
-								list->push_back(entry);
-							}
-						}
-
-						if (streamError) {
-							D(printf("entry error 0x%" B_PRIx32 "\n",
-								streamError));
-							if (streamError
-									!= RosterSettingsCharStream::kEndOfLine
-							    && streamError
-							    	!= RosterSettingsCharStream::kEndOfStream)
-							stream.SkipLine();
-						}
-
-						break;
-					}
-
-
-					case etApp:
-					{
-						char app[B_PATH_NAME_LENGTH];
-						streamError = stream.GetString(app);
-						if (!streamError) {
-							BPrivate::Storage::to_lower(app);
-							fRecentApps.fAppList.push_back(app);
-						} else
-							stream.SkipLine();
-						break;
-					}
-
-					default:
-						// Something was amiss; skip to the next line
-						stream.SkipLine();
-						break;
-				}
-
-			}
-
-			if (streamError == RosterSettingsCharStream::kEndOfStream)
-				break;
-		}
-
-		// Now we must sort our lists of documents and folders by the
-		// indices we read for each entry (largest index first)
-		fRecentDocuments.fEntryList.sort(larger_index);
-		fRecentFolders.fEntryList.sort(larger_index);
-
-		D(
-			printf("----------------------------------------------------------------------\n");
-			fRecentDocuments.Print();
-			printf("----------------------------------------------------------------------\n");
-			fRecentFolders.Print();
-			printf("----------------------------------------------------------------------\n");
-			fRecentApps.Print();
-			printf("----------------------------------------------------------------------\n");
-		);
+		RecentRefs recent;
+		recent.apps = &fRecentApps;
+		recent.documents = &fRecentDocuments;
+		recent.folders = &fRecentFolders;
+		_ReadRecentLists(stream_data, recent);
 	}
+// SPDX-SnippetEnd
 	if (error) {
 		D(PRINT("WARNING: TRoster::_LoadRosterSettings(): error loading roster "
 			"settings from '%s', 0x%" B_PRIx32 "\n", settingsPath, error));
 	}
 	return error;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Root services audit R13 (9 Dec 2026). Reads the lists in \a data (the
+	format of the RosterSettings file) into \a refs, replacing what was
+	there. Was the second half of _LoadRosterSettings().
+*/
+void
+TRoster::_ReadRecentLists(const BString& data, RecentRefs& refs)
+{
+	RosterSettingsCharStream stream;
+	if (stream.SetTo(data) != B_OK)
+		return;
+// SPDX-SnippetEnd
+
+	// The rest is Haiku's _LoadRosterSettings(), for the lists in "refs".
+	// Clear the current lists as
+	// we'll be manually building them up
+	refs.documents->Clear();
+	refs.folders->Clear();
+	refs.apps->Clear();
+
+	// Now we just walk through the file and read in the info
+	while (true) {
+		status_t streamError;
+		char str[B_PATH_NAME_LENGTH];
+
+		// (RecentDoc | RecentFolder | RecentApp)
+		streamError = stream.GetString(str);
+		if (!streamError) {
+			enum EntryType {
+				etDoc,
+				etFolder,
+				etApp,
+				etSomethingIsAmiss,
+			} type;
+
+			if (strcmp(str, "RecentDoc") == 0)
+				type = etDoc;
+			else if (strcmp(str, "RecentFolder") == 0)
+				type = etFolder;
+			else if (strcmp(str, "RecentApp") == 0)
+				type = etApp;
+			else
+				type = etSomethingIsAmiss;
+
+			switch (type) {
+				case etDoc:
+				case etFolder:
+				{
+					// For curing laziness
+					std::list<recent_entry*>* list = type == etDoc
+						? &refs.documents->fEntryList
+						: &refs.folders->fEntryList;
+
+					char path[B_PATH_NAME_LENGTH];
+					char app[B_PATH_NAME_LENGTH];
+					char rank[B_PATH_NAME_LENGTH];
+					entry_ref ref;
+					ulong index = 0;
+
+					// Convert the given path to an entry ref
+					streamError = stream.GetString(path);
+					if (!streamError)
+						streamError = get_ref_for_path(path, &ref);
+
+					// Add a new entry to the list for each application
+					// signature and rank we find
+					while (!streamError) {
+						if (!streamError)
+							streamError = stream.GetString(app);
+						if (!streamError) {
+							BPrivate::Storage::to_lower(app);
+							streamError = stream.GetString(rank);
+						}
+						if (!streamError) {
+							index = strtoul(rank, NULL, 10);
+							if (index == ULONG_MAX)
+								streamError = errno;
+						}
+						recent_entry* entry = NULL;
+						if (!streamError) {
+							entry = new(nothrow) recent_entry(&ref, app,
+								index);
+							streamError = entry ? B_OK : B_NO_MEMORY;
+						}
+						if (!streamError) {
+							D(printf("pushing entry, leaf == '%s', app == "
+								"'%s', index == %" B_PRId32 "\n",
+								entry->ref.name, entry->sig.c_str(),
+								entry->index));
+
+							list->push_back(entry);
+						}
+					}
+
+					if (streamError) {
+						D(printf("entry error 0x%" B_PRIx32 "\n",
+							streamError));
+						if (streamError
+								!= RosterSettingsCharStream::kEndOfLine
+						    && streamError
+						    	!= RosterSettingsCharStream::kEndOfStream)
+						stream.SkipLine();
+					}
+
+					break;
+				}
+
+
+				case etApp:
+				{
+					char app[B_PATH_NAME_LENGTH];
+					streamError = stream.GetString(app);
+					if (!streamError) {
+						BPrivate::Storage::to_lower(app);
+						refs.apps->fAppList.push_back(app);
+					} else
+						stream.SkipLine();
+					break;
+				}
+
+				default:
+					// Something was amiss; skip to the next line
+					stream.SkipLine();
+					break;
+			}
+
+		}
+
+		if (streamError == RosterSettingsCharStream::kEndOfStream)
+			break;
+	}
+
+	// Now we must sort our lists of documents and folders by the
+	// indices we read for each entry (largest index first)
+	refs.documents->fEntryList.sort(larger_index);
+	refs.folders->fEntryList.sort(larger_index);
+
+	D(
+		printf("----------------------------------------------------------------------\n");
+		refs.documents->Print();
+		printf("----------------------------------------------------------------------\n");
+		refs.folders->Print();
+		printf("----------------------------------------------------------------------\n");
+		refs.apps->Print();
+		printf("----------------------------------------------------------------------\n");
+	);
+}
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+TRoster::_ReplyResult(BMessage* request, status_t result)
+{
+	BMessage reply(B_REG_RESULT);
+	reply.AddInt32("result", result);
+	request->SendReply(&reply);
+}
+
+
+static const char* kPersonRecentDirectory = "config/settings/system";
+static const char* kPersonRecentFile = "RosterSettings";
+static const off_t kMaxPersonRecentSize = 1024 * 1024;
+
+
+static bool
+person_home(uid_t uid, BString& home, gid_t& gid)
+{
+	struct passwd entry;
+	struct passwd* result = NULL;
+	char buffer[2048];
+	if (getpwuid_r(uid, &entry, buffer, sizeof(buffer), &result) != 0
+		|| result == NULL || result->pw_dir == NULL
+		|| result->pw_dir[0] != '/') {
+		return false;
+	}
+	home = result->pw_dir;
+	gid = result->pw_gid;
+	return true;
+}
+
+
+/*!	The lists of account \a uid. uid 0 has the registrar's own lists; any
+	other account gets its own, read the first time from its own home
+	(never through a link). The guest's lists are never read or saved.
+*/
+bool
+TRoster::_RecentFor(uid_t uid, RecentRefs& refs)
+{
+	if (uid == 0) {
+		refs.apps = &fRecentApps;
+		refs.documents = &fRecentDocuments;
+		refs.folders = &fRecentFolders;
+		return true;
+	}
+
+	RecentLists* lists;
+	map<uid_t, RecentLists*>::iterator found = fPersonRecent.find(uid);
+	if (found != fPersonRecent.end())
+		lists = found->second;
+	else {
+		lists = new(std::nothrow) RecentLists;
+		if (lists == NULL)
+			return false;
+		fPersonRecent[uid] = lists;
+		refs.apps = &lists->apps;
+		refs.documents = &lists->documents;
+		refs.folders = &lists->folders;
+
+		BString home;
+		gid_t gid;
+		if (!r5_admin_is_system_guest(uid) && person_home(uid, home, gid)) {
+			BString relative(kPersonRecentDirectory);
+			relative << "/registrar/" << kPersonRecentFile;
+			int fd = r5_admin_open_nofollow(home.String(), relative.String(),
+				O_RDONLY);
+			struct stat st;
+			if (fd >= 0 && fstat(fd, &st) == 0 && S_ISREG(st.st_mode)
+				&& st.st_uid == uid && st.st_size > 0
+				&& st.st_size <= kMaxPersonRecentSize) {
+				BString data;
+				char* buffer = data.LockBuffer(st.st_size + 1);
+				ssize_t got = buffer != NULL
+					? read(fd, buffer, st.st_size) : -1;
+				data.UnlockBuffer(got > 0 ? got : 0);
+				if (got == st.st_size)
+					_ReadRecentLists(data, refs);
+			}
+			if (fd >= 0)
+				close(fd);
+		}
+		return true;
+	}
+
+	refs.apps = &lists->apps;
+	refs.documents = &lists->documents;
+	refs.folders = &lists->folders;
+	return true;
+}
+
+
+//!	Writes one person's lists into config/settings/system/registrar in
+//!	that person's home, as that person, without following a link.
+static status_t
+save_person_recent_lists(uid_t uid, TRoster::RecentLists& lists)
+{
+	BString home;
+	gid_t gid;
+	if (!person_home(uid, home, gid))
+		return B_ENTRY_NOT_FOUND;
+
+	int parent = r5_admin_open_nofollow(home.String(), kPersonRecentDirectory,
+		O_RDONLY | O_DIRECTORY);
+	if (parent < 0)
+		return errno;
+	struct stat st;
+	if (fstat(parent, &st) != 0 || st.st_uid != uid) {
+		close(parent);
+		return B_NOT_ALLOWED;
+	}
+	if (mkdirat(parent, "registrar", 0700) == 0) {
+		int created = openat(parent, "registrar",
+			O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+		if (created >= 0) {
+			fchown(created, uid, gid);
+			close(created);
+		}
+	}
+	int directory = openat(parent, "registrar",
+		O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	close(parent);
+	if (directory < 0)
+		return errno;
+	if (fstat(directory, &st) != 0 || st.st_uid != uid) {
+		close(directory);
+		return B_NOT_ALLOWED;
+	}
+
+	BString temporary(kPersonRecentFile);
+	temporary << ".tmp";
+	unlinkat(directory, temporary.String(), 0);
+	int fd = openat(directory, temporary.String(),
+		O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+	if (fd < 0) {
+		status_t error = errno;
+		close(directory);
+		return error;
+	}
+	status_t error = fchown(fd, uid, gid) == 0 ? B_OK : errno;
+	FILE* file = error == B_OK ? fdopen(fd, "w") : NULL;
+	if (file == NULL) {
+		if (error == B_OK)
+			error = errno;
+		close(fd);
+	} else {
+		lists.documents.Save(file, "Recent documents", "RecentDoc");
+		lists.folders.Save(file, "Recent folders", "RecentFolder");
+		lists.apps.Save(file);
+		if (fflush(file) != 0 || fsync(fileno(file)) != 0)
+			error = errno;
+		fclose(file);
+	}
+	if (error == B_OK
+		&& renameat(directory, temporary.String(), directory,
+			kPersonRecentFile) != 0) {
+		error = errno;
+	}
+	if (error != B_OK)
+		unlinkat(directory, temporary.String(), 0);
+	close(directory);
+	return error;
+}
+
+
+void
+TRoster::_SavePersonRecentLists()
+{
+	for (map<uid_t, RecentLists*>::iterator it = fPersonRecent.begin();
+			it != fPersonRecent.end(); it++) {
+		if (!r5_admin_is_system_guest(it->first))
+			save_person_recent_lists(it->first, *it->second);
+	}
+}
+
+
+/*!	B_REG_CLEAR_RECENT_DOCUMENTS, _FOLDERS and _APPS: the sender's own
+	list. Before R13 any program emptied the one list everybody shared.
+*/
+void
+TRoster::HandleClearRecent(BMessage* request)
+{
+	BAutolock _(fLock);
+
+	uid_t uid;
+	RecentRefs recent;
+	if (!_SenderUID(request, &uid) || !_RecentFor(uid, recent))
+		return;
+	switch (request->what) {
+		case B_REG_CLEAR_RECENT_DOCUMENTS:
+			recent.documents->Clear();
+			break;
+		case B_REG_CLEAR_RECENT_FOLDERS:
+			recent.folders->Clear();
+			break;
+		case B_REG_CLEAR_RECENT_APPS:
+			recent.apps->Clear();
+			break;
+	}
+}
+// SPDX-SnippetEnd
 
 
 status_t
