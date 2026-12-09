@@ -10,6 +10,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-09 - Crashes: the Debugger and crash reports run as you
+
+**Problem.** debug_server runs as uid 0 and started the Debugger with `load_image()`, so the Debugger was uid 0 too. A standard person who chose Debug or Save report after a crash got a root Debugger: its file panels and "Save report" could write anywhere (`/boot/system`, other homes), and it could attach to any team. The report and the core file went to `find_directory(B_DESKTOP_DIRECTORY)` of uid 0, which is the administrator's Desktop, not the person's. A Debugger that was already running took the team whoever owned it.
+
+**What changed.** `distro/rest/src/servers/debug/DebugServer.cpp` (SPDX snippets). For a crashed team that is not uid 0, debug_server starts the Debugger (graphical, `--save-report`, or `consoled` with `--cli`) through `/system/apps/r5-desktop --user <owner>`, the way Login starts session programs: it drops to the owner's uid, groups, home and environment, so `find_directory()` in the Debugger gives that person's Desktop. r5-desktop reports the started team through `R5_REPORT_TEAM_FD` (as `LoginApp::_LaunchSessionAppGetTeamFor`), and debug_server keeps watching that team as before. If the owner has no account entry, no debugger is started and the team is killed, never a root Debugger. "Debugger already running" hands the team only to a Debugger whose team uid is the owner's. "Write core file" writes into the owner's own `Desktop` (home from the password entry, checked with `lstat` to be a directory owned by that person); the crashed team's own debug nub writes the file, with that person's rights. A uid 0 team keeps the old path (root Debugger, root's Desktop).
+
+**Limits.** A crash of a non-person system account (uid 1 to 999) now gets a Debugger as that account, which may have no desktop of its own. The command-line case (`consoled`, when the GUI servers are gone) runs as the owner and may fail to open the console; then the team is killed as when no debugger starts. The kernel already refuses a non-root debugger on another uid's team (`_user_install_team_debugger`).
+
+**Not built or tested.** Not compiled, booted or run in QEMU; the lead builds this round.
+
 ## 2026-12-09 - Kernel: NVMe, USB, sound and card reader behind the IOMMU (round 3)
 
 - Problem: with the IOMMU on, only compat `bus_dma` devices (Wi-Fi, network) could be translated. NVMe, xHCI USB, HD Audio and the Realtek card reader handed their devices physical addresses from `get_memory_map()`, so they had to stay in pass-through (#5069, #5071, #5072, #5073).
