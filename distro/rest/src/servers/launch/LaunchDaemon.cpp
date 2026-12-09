@@ -289,6 +289,9 @@ private:
 // SPDX-License-Identifier: MIT
 			port_id				fPublicPort;
 			r5_admin_proxy*		fProxy;
+			// Session launch_daemons this daemon started (_StartSession())
+			// that have not registered yet.
+			std::set<team_id>	fStartedSessions;
 // SPDX-SnippetEnd
 };
 
@@ -695,6 +698,8 @@ LaunchDaemon::MessageReceived(BMessage* message)
 			team_info deletedTeam;
 			if (get_team_info(team, &deletedTeam) == B_OK)
 				break;
+			// A session daemon that ended before it registered.
+			fStartedSessions.erase(team);
 // SPDX-SnippetEnd
 
 			MutexLocker locker(fTeamsLock);
@@ -1231,12 +1236,16 @@ LaunchDaemon::_HandleRegisterSessionDaemon(BMessage* message)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// Root services audit R2, owner's decision: sessions are uid 0 only. A
-	// session daemon registers itself: the messenger is the sender's team.
+	// Root services audit R2, owner's decision: only uid 0 starts a
+	// session. The session's launch_daemon has already become the account
+	// (user_main()) when it registers itself, so it is taken for the uid
+	// the kernel names, but only from a team this daemon started for a
+	// session, once, and with a messenger of its own team.
 	r5_admin_sender sender;
-	if (status == B_OK && (fUserMode || user != 0
+	if (status == B_OK && (fUserMode
 			|| !r5_admin_proxy_sender(fProxy, message, &sender)
-			|| target.Team() != sender.team)) {
+			|| sender.uid != user || target.Team() != sender.team
+			|| fStartedSessions.erase(sender.team) != 1)) {
 		status = B_NOT_ALLOWED;
 	}
 	// A running session keeps its place; one whose daemon ended is replaced.
@@ -2392,6 +2401,16 @@ LaunchDaemon::_StartSession(const char* login)
 	status = posix_spawn(&pid, path, NULL, NULL, (char* const*)argv, environ);
 	if (status != B_OK)
 		return status;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Only this team may register as the session's daemon.
+	try {
+		fStartedSessions.insert(pid);
+	} catch (...) {
+		return B_NO_MEMORY;
+	}
+// SPDX-SnippetEnd
 
 	return B_OK;
 }
