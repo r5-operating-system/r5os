@@ -715,13 +715,15 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 			// media_addon_server (uid 0) loads every registered add-on
 			// (audit R8). Only a uid 0 team may register one, and only from
 			// the system add-on folders.
-			BPath addOnPath(&request->ref);
+			entry_ref addOnRef = request->ref;
+			BPath addOnPath(&addOnRef);
 			if (fRequestSender != 0 || addOnPath.InitCheck() != B_OK
 				|| r5_check_trusted_code(addOnPath.Path(), -1, false)
 					!= B_OK) {
 				syslog(LOG_WARNING, "media_server: add-on %s from uid %"
 					B_PRId32 " refused\n", addOnPath.InitCheck() == B_OK
-						? addOnPath.Path() : request->ref.name,
+						? addOnPath.Path()
+						: (addOnRef.name != NULL ? addOnRef.name : "?"),
 					(int32)fRequestSender);
 				reply.add_on_id = -1;
 				request->SendReply(B_NOT_ALLOWED, &reply, sizeof(reply));
