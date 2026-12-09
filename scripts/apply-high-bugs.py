@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Apply HIGH boot/install/DriveSetup fixes: #16573 #13754 #10208.
+"""Apply HIGH boot/install/DriveSetup fixes: #13754 #10208.
+
+Haiku #16573 and the package transaction cleanup live in distro/rest
+(src/servers/package), copied by scripts/apply-rest-native.py.
 
 The radeon_hd sources, including #17377, #17664 and the Barcelo probe,
 are copied from distro/graphics by scripts/apply-radeon.py.
@@ -38,74 +41,6 @@ def replace_all(path: pathlib.Path, old: str, new: str, tag: str) -> None:
         raise SystemExit(f"pattern not found in {path} ({tag})")
     path.write_text(text.replace(old, new), encoding="utf-8")
     print(f"patched {path} ({tag})")
-
-
-def patch_packages_first_boot() -> None:
-    path = HAIKU / "src/servers/package/Volume.cpp"
-    replace_once(
-        path,
-        """		bool anyPackages = false;
-		for (PackageNodeRefHashTable::Iterator it =
-				fActiveState->ByNodeRefIterator(); it.HasNext();) {
-			Package* package = it.Next();
-			if (package->IsActive()) {
-				anyPackages = true;
-				break;
-			}
-		}
-
-		if (anyPackages) {
-			// Create first boot processing special transaction for current
-			// volume, which also creates an empty transaction directory.
-			BPackageInstallationLocation location = Location();
-			BDirectory transactionDirectory;
-			BActivationTransaction transaction;
-			error = CreateTransaction(location, transaction,
-				transactionDirectory);
-			if (error != B_OK)
-				RETURN_ERROR(error);
-
-			// Add all package files in currently active state to transaction.
-			for (PackageNodeRefHashTable::Iterator it =
-					fActiveState->ByNodeRefIterator(); it.HasNext();) {
-				Package* package = it.Next();
-				if (package->IsActive()) {
-					if (!transaction.AddPackageToActivate(
-							package->FileName().String()))
-						RETURN_ERROR(B_NO_MEMORY);
-				}
-			}""",
-        """		// Haiku #16573: after install, packages on disk may not yet be marked
-		// active. Queue every package file, not only the currently active set.
-		bool anyPackages = false;
-		for (PackageFileNameHashTable::Iterator it
-				= fLatestState->ByFileNameIterator();
-			Package* package = it.Next();) {
-			(void)package;
-			anyPackages = true;
-			break;
-		}
-
-		if (anyPackages) {
-			// Create first boot processing special transaction for current
-			// volume, which also creates an empty transaction directory.
-			BPackageInstallationLocation location = Location();
-			BDirectory transactionDirectory;
-			BActivationTransaction transaction;
-			error = CreateTransaction(location, transaction,
-				transactionDirectory);
-			if (error != B_OK)
-				RETURN_ERROR(error);
-
-			for (PackageFileNameHashTable::Iterator it
-					= fLatestState->ByFileNameIterator();
-				Package* package = it.Next();) {
-				if (!transaction.AddPackageToActivate(
-						package->FileName().String()))
-					RETURN_ERROR(B_NO_MEMORY);
-			}""",
-        "Haiku #16573 first-boot packages",
-    )
 
 
 def patch_input_retry() -> None:
@@ -315,22 +250,7 @@ SizeSlider::SetValue(int32 value)
     )
 
 
-def copy_package_scripts() -> None:
-    root = pathlib.Path(__file__).resolve().parents[1]
-    source = root / "distro/package/src/servers/package/CommitTransactionHandler.cpp"
-    destination = HAIKU / "src/servers/package/CommitTransactionHandler.cpp"
-    if not source.is_file():
-        raise SystemExit(f"missing {source}")
-    if not destination.parent.is_dir():
-        raise SystemExit(f"missing {destination.parent}")
-    text = source.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
-    destination.write_bytes(text)
-    print(f"copied {destination.relative_to(HAIKU)}")
-
-
 def main() -> int:
-    copy_package_scripts()
-    patch_packages_first_boot()
     patch_input_retry()
     patch_drivesetup_size()
     return 0
