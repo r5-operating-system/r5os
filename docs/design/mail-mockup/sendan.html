@@ -468,14 +468,14 @@ The route: <a href="#" style="color:var(--accent)">bike path along the river</a>
 				<div class="pcontent pageonly">
 					<span class="btitle">Accounts</span>
 					<div class="dstrip">
-						<div class="scard sel"><span class="gp"><svg viewBox="0 0 30 24"><rect x="2" y="3" width="26" height="18" rx="2"/><path d="M3 5l12 9 12-9"/></svg></span><span class="tx"><b>me@outlook.example</b><small><span class="dot"></span>Microsoft · Signed in</small></span></div>
-						<div class="scard"><span class="gp"><svg viewBox="0 0 30 24"><rect x="2" y="3" width="26" height="18" rx="2"/><path d="M3 5l12 9 12-9"/></svg></span><span class="tx"><b>me@gmail.example</b><small><span class="dot"></span>Google · App password</small></span></div>
+						<div class="scard sel"><span class="gp"><svg viewBox="0 0 30 24"><rect x="2" y="3" width="26" height="18" rx="2"/><path d="M3 5l12 9 12-9"/></svg></span><span class="tx"><b>me@outlook.example</b><small><span class="dot"></span>Microsoft · Mail</small></span></div>
+						<div class="scard"><span class="gp"><svg viewBox="0 0 30 24"><rect x="2" y="3" width="26" height="18" rx="2"/><path d="M3 5l12 9 12-9"/></svg></span><span class="tx"><b>me@gmail.example</b><small><span class="dot"></span>Google · Mail</small></span></div>
 						<div class="scard add"><span class="ring">+</span><span class="tx"><b>Add account</b></span></div>
 					</div>
 					<div class="fbox">
-						<span class="k">Mail:</span><span class="chk on"><i></i>Fetch and send mail for this account</span>
-						<span class="k">Notifications:</span><span class="chk on"><i></i>Show a notification for new mail</span>
-						<span class="k">Signed in:</span><span>Through the browser, 9 Dec 2026</span>
+						<span class="k">Use this account for:</span><span class="chk on"><i></i>Mail, in Sendan</span>
+						<span></span><span class="chk on" style="padding-left:21px"><i></i>Show a notification for new mail</span>
+						<span class="k">Account:</span><span>Microsoft, signed in through the browser on 9 Dec 2026</span>
 						<span></span><span class="brow"><span class="btn">Sign in again</span><span class="btn">Remove…</span></span>
 					</div>
 				</div>
@@ -507,7 +507,7 @@ The route: <a href="#" style="color:var(--accent)">bike path along the river</a>
 		<li>HTML mail: BServoView on a white sheet, internet pictures held back until "Show pictures" (decision 6/9).</li>
 		<li>Deskbar mail glyph and count: R5_GLYPH_MAIL_NEW (ICONS.md:150) drawn here as a stand-in; the count beside it is decision 7.</li>
 		<li>New message: Haiku Mail's compose window and toolbar (New | Send, Signature, Save, Print, Trash). Minimal like Gmail (owner 9 Dec): To and Subject; From, Cc and Bcc behind "Cc, Bcc". Labels right-aligned (STYLE.md). Formatting bar: Writan's buttons (WritanWindow.cpp 1200-1265: undo, redo, font, size, B I U, colour, highlight, alignment, lists, image), without its Styles, Table, Find and Panel; a link glyph is missing (dashed). Attachments: a BCardStrip with the "Add attachment…" end card, as Printers and Game controllers. Spelling from Writan (libr5spell).</li>
-		<li>Settings: Accounts &gt; Online accounts, built like Printers (BCardStrip of accounts with an "Add account" end card, the chosen account below). Not locked (your own accounts); Defaults gray. Add account: BChoiceCards; Microsoft and Google continue in the browser (decision 4). No provider logos. Category and page icons from ../settings-mockup/icons; the page icon is Haiku Mail&#39;s until Sendan has its own.</li>
+		<li>Settings: Accounts &gt; Online accounts, built like Printers (BCardStrip of accounts with an "Add account" end card, the chosen account below). Each card says what the account is used for (now only Mail); "Use this account for" lists one check box per service, so files, sync or VPN can be added later without a new page (owner 9 Dec 2026). Not locked (your own accounts); Defaults gray. Add account: BChoiceCards; Microsoft and Google continue in the browser (decision 4). No provider logos. Category and page icons from ../settings-mockup/icons; the page icon is Haiku Mail&#39;s until Sendan has its own.</li>
 		<li>Haiku icons converted from HVIF for this mockup only; the people and messages are made up.</li>
 	</ol>
 </div>
