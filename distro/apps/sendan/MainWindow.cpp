@@ -57,6 +57,7 @@
 #include <Path.h>
 #include <PrintJob.h>
 #include <R5Icons.h>
+#include <R5Storage.h>
 #include <Roster.h>
 #include <ScrollView.h>
 #include <SpaceLayoutItem.h>
@@ -726,12 +727,15 @@ MainWindow::_BuildSources()
 		// Where the inbound add-on keeps the folders: its "destination",
 		// or mail/<account> in the home folder (IMAP's and POP3's
 		// Settings::Destination()).
+		// A folder stored while the administrator's home was /boot/home is
+		// in the person's own home now, as the add-ons read it.
 		BPath root;
-		const char* destination = NULL;
+		BString destination;
 		if (account->InboundSettings().FindString("destination",
-				&destination) == B_OK && destination[0] != '\0')
-			root.SetTo(destination);
-		else if (find_directory(B_USER_DIRECTORY, &root) == B_OK) {
+				&destination) == B_OK && !destination.IsEmpty()) {
+			r5_update_old_home_path(destination);
+			root.SetTo(destination.String());
+		} else if (find_directory(B_USER_DIRECTORY, &root) == B_OK) {
 			root.Append("mail");
 			root.Append(account->Name());
 		}

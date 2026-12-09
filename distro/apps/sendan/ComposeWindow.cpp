@@ -161,6 +161,17 @@ safe(const char* text)
 }
 
 
+//! Takes out CR, LF and NUL, so a value stays one header line.
+static void
+header_value(BString& value)
+{
+	value.RemoveAll("\r");
+	value.RemoveAll("\n");
+	// A BString may hold a NUL; the header ends there.
+	value.Truncate(strlen(value.String()));
+}
+
+
 // Every picture a compose window put in its text while Sendan runs, as
 // "cid" and "path": a picture copied or dragged to another window keeps
 // its Content-ID, and that window finds its file here.
@@ -897,22 +908,44 @@ ComposeWindow::_KeepAttachment(const char* name, BPositionIO* data,
 			return status;
 		fTemporaryFolder = path;
 	}
-	BString fileName(name);
-	fileName.ReplaceAll('/', '-');
-	BPath path(fTemporaryFolder);
-	path.Append(fileName.String());
-	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-	status_t status = file.InitCheck();
+	// Every part keeps its own file: two parts with the same name, or
+	// several without one, got the same file before and only the last
+	// one was sent. A name the mail chose is never a path.
+	BString baseName(name);
+	baseName.ReplaceAll('/', '-');
+	baseName.Truncate(B_FILE_NAME_LENGTH - 16);
+	if (baseName.IsEmpty() || baseName == "." || baseName == "..")
+		baseName = B_TRANSLATE("Attachment");
+
+	BDirectory folder(fTemporaryFolder.Path());
+	status_t status = folder.InitCheck();
 	if (status != B_OK)
 		return status;
+	BFile file;
+	BString fileName(baseName);
+	for (int32 i = 2; ; i++) {
+		status = file.SetTo(&folder, fileName.String(),
+			B_WRITE_ONLY | B_CREATE_FILE | B_FAIL_IF_EXISTS);
+		if (status != B_FILE_EXISTS)
+			break;
+		fileName = baseName;
+		fileName << ' ' << i;
+	}
+	if (status != B_OK)
+		return status;
+	file.SetPermissions(0600);
+
+	BEntry entry(&folder, fileName.String());
 	data->Seek(0, SEEK_SET);
 	char buffer[16384];
 	ssize_t read;
 	while ((read = data->Read(buffer, sizeof(buffer))) > 0) {
-		if (file.Write(buffer, read) != read)
+		if (file.Write(buffer, read) != read) {
+			entry.Remove();
 			return B_IO_ERROR;
+		}
 	}
-	return get_ref_for_path(path.Path(), ref);
+	return entry.GetRef(ref);
 }
 
 
@@ -1177,8 +1210,14 @@ ComposeWindow::_BuildMail(BEmailMessage* mail)
 	if (fAccount >= 0)
 		mail->SendViaAccount(fAccount);
 	if (fInReplyTo.Length() > 0) {
-		mail->SetHeaderField("In-Reply-To", fInReplyTo.String());
-		mail->SetHeaderField("References", fReferences.String());
+		// Both come from the original's decoded headers or from a draft:
+		// a line break there would start a header of the sender's choice.
+		BString inReplyTo(fInReplyTo);
+		BString references(fReferences);
+		header_value(inReplyTo);
+		header_value(references);
+		mail->SetHeaderField("In-Reply-To", inReplyTo.String());
+		mail->SetHeaderField("References", references.String());
 	}
 	mail->SetHeaderField("X-Mailer", "Sendan (R5)");
 
@@ -1523,7 +1562,7 @@ ComposeWindow::_SaveDraft()
 		if (status == B_OK)
 			status = path.Append(kDraftPath);
 		if (status == B_OK)
-			status = create_directory(path.Path(), 0755);
+			status = create_directory(path.Path(), 0700);
 		BDirectory folder(path.Path());
 		if (status == B_OK)
 			status = folder.InitCheck();
@@ -1555,6 +1594,8 @@ ComposeWindow::_SaveDraft()
 	}
 	if (status != B_OK)
 		return status;
+	// A draft is mail: only its owner reads it, an older one too.
+	draft.SetPermissions(0600);
 
 	// The plain text, which Haiku Mail opens, and Sendan's formatted text
 	// in an attribute.
