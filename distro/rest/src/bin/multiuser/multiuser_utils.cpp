@@ -103,13 +103,17 @@ verify_password(passwd* passwd, spwd* spwd, const char* plainPassword)
 		requiredPassword = spwd->sp_pwdp;
 	}
 
-	// If no password is required, we're done.
-	if (requiredPassword == NULL || requiredPassword[0] == '\0') {
-		if (plainPassword == NULL || plainPassword[0] == '\0')
-			return true;
-
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Owner's decision of 9 Dec 2026 (accounts and privilege audit): an
+	// account without a stored password is refused, not let in with an
+	// empty one. su, login and passwd's old-password check all come here,
+	// so "su" to a passwordless account (root included) needs no password
+	// no more: it does not work at all.
+	if (requiredPassword == NULL || requiredPassword[0] == '\0')
 		return false;
-	}
+// SPDX-SnippetEnd
 
 	// crypt and check it
 	char* encryptedPassword = crypt(plainPassword, requiredPassword);
