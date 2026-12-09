@@ -18,6 +18,14 @@
 #include <errno.h>
 #include <grp.h>
 #include <pwd.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+// SPDX-SnippetEnd
 
 #include <File.h>
 #include <Path.h>
@@ -40,6 +48,74 @@
 using namespace BPackageKit::BPrivate;
 
 using BPackageKit::BTransactionIssue;
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Root services audit R6 (9 Dec 2026). Runs argv[0] with its arguments,
+	without a shell, so nothing in a name or path is read as a command. The
+	program is started directly; a script without a "#!" line or the
+	execute bit goes to /bin/sh, as system() did. With \a drop the child
+	first becomes \a uid and \a gid with that account's groups, home and
+	name, and the program does not start when that fails. Returns the wait
+	status, like system(): 127 when the program could not be started, -1
+	when no child could be made.
+*/
+static int
+run_program(const char* const* argv, bool drop, uid_t uid, gid_t gid)
+{
+	pid_t child = fork();
+	if (child < 0)
+		return -1;
+
+	if (child == 0) {
+		if (drop) {
+			struct passwd* account = getpwuid(uid);
+			if (account == NULL
+				|| initgroups(account->pw_name, gid) != 0
+				|| setgid(gid) != 0 || setuid(uid) != 0
+				|| getuid() != uid || geteuid() != uid
+				|| getegid() != gid) {
+				_exit(127);
+			}
+			setenv("HOME", account->pw_dir, 1);
+			setenv("USER", account->pw_name, 1);
+			if (chdir(account->pw_dir) != 0)
+				chdir("/");
+		}
+		execv(argv[0], (char* const*)argv);
+		if (errno == ENOEXEC || errno == EACCES) {
+			const char* shell[] = { "/bin/sh", argv[0], NULL };
+			execv(shell[0], (char* const*)shell);
+		}
+		_exit(127);
+	}
+
+	int status;
+	while (waitpid(child, &status, 0) < 0) {
+		if (errno != EINTR)
+			return -1;
+	}
+	return status;
+}
+
+
+//!	The account that owns a home volume's packages directory.
+static bool
+home_owner(const node_ref& packagesDirectory, uid_t& uid, gid_t& gid)
+{
+	BDirectory directory;
+	struct stat st;
+	if (directory.SetTo(&packagesDirectory) != B_OK
+		|| directory.GetStat(&st) != B_OK) {
+		return false;
+	}
+	uid = st.st_uid;
+	gid = st.st_gid;
+	return true;
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark - TransactionIssueBuilder
@@ -776,13 +852,30 @@ CommitTransactionHandler::_AddGroup(Package* package, const BString& groupName)
 	if ((error == 0 && groupFound != NULL) || error == ERANGE)
 		return;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Root services audit R6, owner's decision (9 Dec 2026): a package in
+	// a person's home does not make groups for the whole system.
+	if (fVolume->MountType() == PACKAGE_FS_MOUNT_TYPE_HOME) {
+		ERROR("Refused group \"%s\" of home package %s.\n",
+			groupName.String(), package->FileName().String());
+		throw Exception(B_TRANSACTION_FAILED_TO_ADD_GROUP)
+			.SetPackageName(package->FileName())
+			.SetString1(groupName);
+	}
+
+// SPDX-SnippetEnd
 	// add it
 	fAddedGroups.insert(groupName.String());
 
-	std::string commandLine("groupadd ");
-	commandLine += FSUtils::ShellEscapeString(groupName).String();
-
-	if (system(commandLine.c_str()) != 0) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	const char* groupaddArgs[] = { "/bin/groupadd", groupName.String(),
+		NULL };
+	if (run_program(groupaddArgs, false, 0, 0) != 0) {
+// SPDX-SnippetEnd
 		fAddedGroups.erase(groupName.String());
 		ERROR("Failed to add group \"%s\".\n", groupName.String());
 		throw Exception(B_TRANSACTION_FAILED_TO_ADD_GROUP)
@@ -804,35 +897,49 @@ CommitTransactionHandler::_AddUser(Package* package, const BUser& user)
 	if ((error == 0 && passwdFound != NULL) || error == ERANGE)
 		return;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Root services audit R6, owner's decision: nor accounts.
+	if (fVolume->MountType() == PACKAGE_FS_MOUNT_TYPE_HOME) {
+		ERROR("Refused user \"%s\" of home package %s.\n",
+			user.Name().String(), package->FileName().String());
+		throw Exception(B_TRANSACTION_FAILED_TO_ADD_USER)
+			.SetPackageName(package->FileName())
+			.SetString1(user.Name());
+	}
+
+// SPDX-SnippetEnd
 	// add it
 	fAddedUsers.insert(user.Name().String());
 
-	std::string commandLine("useradd ");
-
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	const char* useraddArgs[12];
+	int32 argCount = 0;
+	useraddArgs[argCount++] = "/bin/useradd";
 	if (!user.RealName().IsEmpty()) {
-		commandLine += std::string("-n ")
-			+ FSUtils::ShellEscapeString(user.RealName()).String() + " ";
+		useraddArgs[argCount++] = "-n";
+		useraddArgs[argCount++] = user.RealName().String();
 	}
-
 	if (!user.Home().IsEmpty()) {
-		commandLine += std::string("-d ")
-			+ FSUtils::ShellEscapeString(user.Home()).String() + " ";
+		useraddArgs[argCount++] = "-d";
+		useraddArgs[argCount++] = user.Home().String();
 	}
-
 	if (!user.Shell().IsEmpty()) {
-		commandLine += std::string("-s ")
-			+ FSUtils::ShellEscapeString(user.Shell()).String() + " ";
+		useraddArgs[argCount++] = "-s";
+		useraddArgs[argCount++] = user.Shell().String();
 	}
-
 	if (!user.Groups().IsEmpty()) {
-		commandLine += std::string("-g ")
-			+ FSUtils::ShellEscapeString(user.Groups().First()).String()
-			+ " ";
+		useraddArgs[argCount++] = "-g";
+		useraddArgs[argCount++] = user.Groups().First().String();
 	}
+	useraddArgs[argCount++] = user.Name().String();
+	useraddArgs[argCount] = NULL;
 
-	commandLine += FSUtils::ShellEscapeString(user.Name()).String();
-
-	if (system(commandLine.c_str()) != 0) {
+	if (run_program(useraddArgs, false, 0, 0) != 0) {
+// SPDX-SnippetEnd
 		fAddedUsers.erase(user.Name().String());
 		ERROR("Failed to add user \"%s\".\n", user.Name().String());
 		throw Exception(B_TRANSACTION_FAILED_TO_ADD_USER)
@@ -844,12 +951,13 @@ CommitTransactionHandler::_AddUser(Package* package, const BUser& user)
 	// add the supplementary groups
 	int32 groupCount = user.Groups().CountStrings();
 	for (int32 i = 1; i < groupCount; i++) {
-		commandLine = std::string("groupmod -A ")
-			+ FSUtils::ShellEscapeString(user.Name()).String()
-			+ " "
-			+ FSUtils::ShellEscapeString(user.Groups().StringAt(i))
-				.String();
-		if (system(commandLine.c_str()) != 0) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		const char* groupmodArgs[] = { "/bin/groupmod", "-A",
+			user.Name().String(), user.Groups().StringAt(i).String(), NULL };
+		if (run_program(groupmodArgs, false, 0, 0) != 0) {
+// SPDX-SnippetEnd
 			fAddedUsers.erase(user.Name().String());
 			ERROR("Failed to add user \"%s\" to group \"%s\".\n",
 				user.Name().String(), user.Groups().StringAt(i).String());
@@ -1401,18 +1509,24 @@ CommitTransactionHandler::_RevertUserGroupChanges()
 	// delete users
 	for (StringSet::const_iterator it = fAddedUsers.begin();
 		it != fAddedUsers.end(); ++it) {
-		std::string commandLine("userdel ");
-		commandLine += FSUtils::ShellEscapeString(it->c_str()).String();
-		if (system(commandLine.c_str()) != 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		const char* userdelArgs[] = { "/bin/userdel", it->c_str(), NULL };
+		if (run_program(userdelArgs, false, 0, 0) != 0)
+// SPDX-SnippetEnd
 			ERROR("failed to remove user \"%s\"\n", it->c_str());
 	}
 
 	// delete groups
 	for (StringSet::const_iterator it = fAddedGroups.begin();
 		it != fAddedGroups.end(); ++it) {
-		std::string commandLine("groupdel ");
-		commandLine += FSUtils::ShellEscapeString(it->c_str()).String();
-		if (system(commandLine.c_str()) != 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		const char* groupdelArgs[] = { "/bin/groupdel", it->c_str(), NULL };
+		if (run_program(groupdelArgs, false, 0, 0) != 0)
+// SPDX-SnippetEnd
 			ERROR("failed to remove group \"%s\"\n", it->c_str());
 	}
 }
@@ -1485,7 +1599,32 @@ CommitTransactionHandler::_RunPostOrPreScript(Package* package,
 		package->FileName().String());
 // SPDX-SnippetEnd
 	errno = 0;
-	int result = system(scriptPath.Path());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Root services audit R6, owner's decision (9 Dec 2026): the script of
+	// a package in a person's home runs as the owner of that home's
+	// packages directory, not as root. No shell reads the path.
+	bool drop = false;
+	uid_t ownerUid = 0;
+	gid_t ownerGid = 0;
+	if (fVolume->MountType() == PACKAGE_FS_MOUNT_TYPE_HOME) {
+		if (!home_owner(fVolume->PackagesDirectoryRef(), ownerUid,
+				ownerGid)) {
+			ERROR("No owner for the home packages; %s script \"%s\" not "
+				"run.\n", postOrPreInstallWording, script.String());
+			_AddIssue(TransactionIssueBuilder(postNotPre
+					? BTransactionIssue::B_STARTING_POST_INSTALL_SCRIPT_FAILED
+					: BTransactionIssue::B_STARTING_PRE_UNINSTALL_SCRIPT_FAILED)
+				.SetPath1(BString(scriptPath.Path()))
+				.SetSystemError(B_NOT_ALLOWED));
+			return;
+		}
+		drop = ownerUid != 0;
+	}
+	const char* scriptArgs[] = { scriptPath.Path(), NULL };
+	int result = run_program(scriptArgs, drop, ownerUid, ownerGid);
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
