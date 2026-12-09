@@ -776,6 +776,31 @@ BluetoothServer::_RadioRequestAllowed(BMessage* message) const
 	if ((rawOpcode >> 10) == 0x06)
 		return false;
 
+	// The answers to a pairing request (Core 6.0, Vol 4, Part E, 7.1):
+	// only from this server's own pairing windows, never from a program,
+	// which could otherwise pair a device for everyone without the person
+	// at the screen (root services audit R12).
+	if ((rawOpcode >> 10) == OGF_LINK_CONTROL) {
+		switch (rawOpcode & 0x03ff) {
+			case 0x000b:	// Link Key Request Reply
+			case 0x000c:	// Link Key Request Negative Reply
+			case 0x000d:	// PIN Code Request Reply
+			case 0x000e:	// PIN Code Request Negative Reply
+			case 0x002b:	// IO Capability Request Reply
+			case 0x002c:	// User Confirmation Request Reply
+			case 0x002d:	// User Confirmation Request Negative Reply
+			case 0x002e:	// User Passkey Request Reply
+			case 0x002f:	// User Passkey Request Negative Reply
+			case 0x0030:	// Remote OOB Data Request Reply
+			case 0x0033:	// Remote OOB Data Request Negative Reply
+			case 0x0034:	// IO Capability Request Negative Reply
+			case 0x003d:	// Remote OOB Extended Data Request Reply
+				if (!r5_admin_is_local(message))
+					return false;
+				break;
+		}
+	}
+
 	if (fRadioEnabled)
 		return true;
 
@@ -1357,15 +1382,12 @@ BluetoothServer::_R5DevicePaired(const bdaddr_t& address, void*)
 bool
 BluetoothServer::_R5VoiceEnabled()
 {
-	// The same file and line the h2generic driver reads (step 7c). By
-	// path: a bare name would follow this service's home folder, while
-	// the kernel reads the boot volume's settings.
+	// The same file and line the h2generic driver reads (step 7c). Since
+	// 9 Dec 2026 kernel driver settings are in /boot/system, which only
+	// root writes; the home copy is not read any more (root services audit
+	// R10: this service is uid 0 and the administrator owns /boot/home).
 	void* settings = load_driver_settings(
-		"/boot/home/config/settings/kernel/drivers/h2generic");
-	if (settings == NULL) {
-		settings = load_driver_settings(
-			"/boot/system/settings/kernel/drivers/h2generic");
-	}
+		"/boot/system/settings/kernel/drivers/h2generic");
 	bool enabled = get_driver_boolean_parameter(settings, "bt_voice", false,
 		true);
 	unload_driver_settings(settings);

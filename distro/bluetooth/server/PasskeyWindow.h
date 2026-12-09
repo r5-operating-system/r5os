@@ -16,6 +16,8 @@
 #include <bluetooth/bluetooth.h>
 #include <bluetooth/HCI/btHCI.h>
 
+#include <PincodeWindow.h>
+
 
 class BButton;
 class BStringView;
@@ -56,6 +58,7 @@ private:
 			void				_Build(const BString& name);
 			void				_SendReply(bool accept);
 			void				_UpdateTyped();
+	static	BMessage*			_LocalMessage(uint32 what);
 
 			bdaddr_t			fAddress;
 			hci_id				fHid;
@@ -70,5 +73,26 @@ private:
 			BButton*			fPairButton;
 };
 
+
+
+// Legacy pairing (PIN code), Haiku's window with this server's rule
+// (root services audit R12): its buttons send messages only this team
+// knows, only a real click or key counts, and the answer to the radio is
+// marked as this server's own (bluetooth_server refuses a pairing answer
+// from any program).
+class R5PincodeWindow : public PincodeWindow {
+public:
+								R5PincodeWindow(bdaddr_t address,
+									hci_id hid);
+
+	virtual	void				MessageReceived(BMessage* message);
+
+private:
+			void				_Answer(bool accept);
+
+			bdaddr_t			fAddress;
+			hci_id				fHid;
+			bool				fAnswered;
+};
 
 #endif // R5_PASSKEY_WINDOW_H

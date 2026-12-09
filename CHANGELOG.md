@@ -11,6 +11,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 <!-- changelog-archive: end -->
 ## 2026-12-09 - R5Book: after #5096, #5109 and #5110 (keep only once they are merged)
 
+## 2026-12-09 - Bluetooth: only the person at the screen can answer a pairing request (root services audit, part 2)
+
+- **Problem:** the root services audit (`docs/reviews/AUDIT-ROOT-SERVICES-2026-12.md`, PR #5120, R12) found that bluetooth_server's pairing window (uid 0) took its Pair and Cancel messages from any program, so a program could pair a device for everyone. The whole-stack search found two more ways to the same end: any program could send bluetooth_server the raw radio commands that answer a pairing request (PIN, link key, confirmation, passkey, IO capability, OOB) itself, and Haiku's legacy PIN window answered for any sender too. R10: the Bluetooth audio settings file and the driver's `h2generic` settings were read and written in a home by plain path.
+- **What changed:**
+  - The pairing window's buttons send messages marked with `r5_admin_mark_local()`; Pair and Cancel, and the keyboard's key-press updates, count only with that mark, and the window takes only real clicks and keys (`r5_admin_new_input_filter()`).
+  - bluetooth_server refuses the thirteen pairing-answer commands (Link Control 0x0b to 0x0e, 0x2b to 0x30, 0x33, 0x34, 0x3d) unless the request carries this server's own mark. Its own windows mark theirs.
+  - Legacy PIN pairing uses `R5PincodeWindow`, Haiku's `PincodeWindow` with the same rule: marked buttons, the input filter, and an answer built and marked by the server.
+  - The Bluetooth audio choice (`config/settings/Media/bluetooth_audio`) is read and written through `r5_admin_read_home_file()` and `r5_admin_replace_home_file()`, also by the uid 0 audio add-on in the shown person's home.
+  - bluetooth_server reads the `h2generic` settings only from `/boot/system/settings/kernel/drivers`, where kernel driver settings live since 9 Dec 2026; it no longer reads the home copy, which it opened as uid 0 by plain path.
+- **Limits:** LE pairing answers already went through the server's own marked message.
+- **Tested:** not built and not run (no build in this session). No Bluetooth hardware here. The lead builds; checklist in the ready-to-build note.
+
 ## 2026-12-09 - System services: notifications, printing, the system log and CD lookup stay out of other people's files (root services audit, part 1)
 
 - **Problem:** the root services audit (`docs/reviews/AUDIT-ROOT-SERVICES-2026-12.md`, PR #5120) found uid 0 services that write in a home the administrator owns by plain `open()` (a link put there sends the write anywhere), that act on any program's messages, or that leave a person's data readable by others. This part covers R10 (notification_server), R14, R17, R18 and R19 (power_daemon), plus the shared calls the other parts use.

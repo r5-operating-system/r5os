@@ -33,6 +33,7 @@
 #include <unistd.h>
 
 #include "PasskeyWindow.h"
+#include <R5Admin.h>
 #include "HFPGateway.h"
 #include "LEManager.h"
 #include "PairingNotice.h"
@@ -2513,7 +2514,12 @@ LocalDeviceImpl::PinCodeRequest(struct hci_ev_pin_code_req* event,
 	// SPDX-License-Identifier: MIT
 	syslog(LOG_INFO, "bluetooth_server: pin code request (legacy pairing)");
 	// SPDX-SnippetEnd
-	PincodeWindow* iPincode = new PincodeWindow(event->bdaddr, GetID());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Haiku's window with this server's rule (root services audit R12)
+	PincodeWindow* iPincode = new R5PincodeWindow(event->bdaddr, GetID());
+	// SPDX-SnippetEnd
 	iPincode->Show();
 }
 
@@ -3422,6 +3428,7 @@ LocalDeviceImpl::KeypressNotification(
 		return;
 
 	BMessage keypress(kMsgPasskeyKeypress);
+	r5_admin_mark_local(&keypress);
 	keypress.AddUInt8("type", event->type);
 	fPasskeyWindow.SendMessage(&keypress);
 }
