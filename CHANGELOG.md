@@ -11,6 +11,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 <!-- changelog-archive: end -->
 ## 2026-12-09 - R5Book: after #5096, #5109 and #5110 (keep only once they are merged)
 
+## 2026-12-09 - Apps: no /boot/home defaults (home layout, apps)
+
+- **Problem:** with the home layout of 9 Dec 2026 (every person in `/boot/home/users/<name>`, `/boot/home` a root-owned system folder), apps that wrote a fixed `/boot/home/...` default, or kept a path stored in the old layout, wrote into the system folder or into a place that no longer exists. Mail's POP3 and IMAP folders, WebPositive's download folder and Welcome page, the Rage Theater microcode, the SlideShow saver's folder, `useradd`'s default home and the `sshd` login's home.
+- **What changed:** `libr5storage.so` has `r5_update_old_home_path()`: a path in the old administrator home (in `/boot/home`, not in `users` or `Shared`) becomes the same place in the home of the person the program runs as. POP3 and IMAP use it for a stored mail folder and take the default from `find_directory()`; WebPositive uses it for the stored download folder, and its default download folder and Welcome page come from `find_directory()`. The Rage Theater add-on and the SlideShow saver take their defaults from `find_directory()`. `useradd` without `-d` gives `/boot/home/users/<name>`. The `sshd` login that the Network page creates gets `/boot/system/var/empty`. Haiku's files are copied to `distro/user-paths` and `distro/mail` with SPDX snippets (`scripts/apply-user-paths.py`, `scripts/apply-mail.py`). `docs/LIBR5.md` "Storage calls".
+- **Limits:** apps that already use `find_directory()` and only fall back to `/boot/home` (the mail kit, CodyCam, Icon-O-Matic and others) are unchanged. WebPositive keeps a start page URL the person saved in the old layout. A stored SlideShow folder is not translated. `r5_pstate_log` (a stick diagnostic as root) still writes in `/boot/home`.
+- **Tested:** nothing built, no QEMU. Desk review only; the lead builds. To check: POP3 or IMAP fetch on an account made before the update, a WebPositive download after the update, `useradd test` then `finddir B_USER_DIRECTORY` as that account.
+
 ## 2026-12-09 - Accounts: every person in /boot/home/users, root in its own home
 
 - **Problem:** the first administrator owned `/boot/home`, which also held every other home (`users`), Shared, the kernel driver settings and a packagefs for home packages. Root's programs read settings, fonts and driver settings from that person's home, and that administrator was special ("first administrator") in Users and Accounts.
