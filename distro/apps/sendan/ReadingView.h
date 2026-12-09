@@ -32,6 +32,7 @@
 
 
 class BGroupLayout;
+class BGroupView;
 class BMallocIO;
 class BScrollView;
 class BStringView;
@@ -86,10 +87,10 @@ private:
 			BStringView*		fDate;
 			BView*				fHeader;
 			BAppearanceKit::BNote* fNote;
-			BView*				fNoteBox;
-			BView*				fSheetBox;
+			BGroupView*			fNoteBox;
+			BGroupView*			fSheetBox;
 			BStringView*		fEmpty;
-			BView*				fEmptyBox;
+			BGroupView*			fEmptyBox;
 			BTextView*			fText;
 			BScrollView*		fSheet;
 			BGroupLayout*		fAttachmentRow;
