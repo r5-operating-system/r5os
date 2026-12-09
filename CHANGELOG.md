@@ -9,6 +9,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-09 - R5Book: after #5096, #5109 and #5110 (keep only once they are merged)
+
+- **What changed:** `storage-kit.html` gets `r5_is_external_disk()` (#5096). `admin-kit.html`: the reserved names `users`, `wheel` and `party` (#5096); an empty password is always refused by `r5_admin_verify_password()` and the input filter checks Tab, modifier and function keys (#5110); the seat devices go back to mode 0600 at every hand-over (#5109, K7). `appearance-settings.html`: `r5_admin_unlock()` only from the shown person's program, with a growing wait after a wrong password (#5110). New driver page `user-buffers.html`: the rules for a pointer a program hands to a driver, and the x86_64 #GP path that now returns `B_BAD_ADDRESS` (#5109).
+- **Limits:** docs only. Drop this commit if one of those PRs changes before it is merged.
+
+## 2026-12-09 - R5Book: the storage, update, admin and security calls of 6 to 9 Dec
+
+- **Problem:** R5Book had fallen behind the pull requests of 6 to 9 Dec 2026. `libr5storage.so` (#5013, #5041) and `libr5update.so` (#5059) had no page; the Admin Kit page missed `r5_is_live_medium()`, `r5_is_recovery_system()`, `r5_admin_assign_seat_devices()`, `r5_admin_volume_administrators()`, `r5_admin_verify_volume_password()` and `r5_efi_add_extra_boot_entry()` (#5039, #5053, #5059, #5060); the Security Kit page missed the Ed25519 calls (#5059); `r5_bitmap_has_visible_pixel()` and `r5_replace_file_typed()` (#4983) were not described; the port rights of #5106 were only in the security pages, not with the Haiku calls they change.
+- **What changed:** new pages `storage-kit.html` and `update-kit.html` (nav, search index, `index.html` kit cards and linking table, README table). New sections in `admin-kit.html` (Which system is running, Seat devices, Another R5 on a volume, the extra firmware entry), `security-kit.html` (Signatures), `haiku-additions.html` (Ports), and entries in `icons-kit.html`, `appearance-effects.html` and `appearance-controls.html` (the password field wipes its text, #5080). `BAdminRequest` names the publisher "R5 Operating System" for R5's own packages (#5092). `docs/APPEARANCE-KIT.md` gets the `BAdminLockBar` row its header already had.
+- **Mistake fixed:** `admin-kit.html` still said a program with a Yes from the administrator prompt may write the firmware's start menu; since 8 Dec 2026 (installer audit M1) only uid 0 may.
+- **Limits:** docs only. Items from the open PRs #5096, #5109 and #5110 are in a separate commit, to be kept only once those PRs are merged.
+
+## 2026-12-09 - Policy checks: a Haiku line may move out of an R5 snippet
+
+- **Problem:** `scripts/check-pr-policy.py` (spdx-snippet) compares a changed file with its previous `distro/` version. When an unchanged Haiku line moved out of an R5 snippet at its edge, git diff showed it as removed and added again, and the check failed it as a line changed outside a snippet. The SPDX audit of the Haiku copies has to move many such lines (#5158 left six inside for this reason).
+- **What changed:** a line that the check would fail is accepted when it is byte-identical to its line in the Haiku origin file: the `haiku/` file at the merge base that the check already finds for a copy (same path, or the same name with the longest matching path tail, sharing most lines), then the same file on `upstream/master` when that ref exists. "Its line" means git diff keeps it as context against that file; there is no fuzzy match, so a line with one space changed still fails. The `haiku/` files of changed copies are now fetched in the same single request as those of new copies in a partial clone. New `scripts/test-check-pr-policy.py` (unittest, builds a small git repository in a temporary directory) checks both directions: a Haiku line moved out of a snippet passes, a changed line outside a snippet fails, and a line differing only in spaces fails.
+- **Limits:** CI has no `upstream` remote, so there only `haiku/` at the merge base counts. A CR at the end of a line is ignored here, as before; the line-endings check covers it.
+- **Tested:** `python3 scripts/test-check-pr-policy.py`: 3 tests pass; with the old checker the moved-line test fails. The new checker still passes #5131, #5145 and #5158.
 
 ## 2026-12-09 - Licensing: Interpolate.cpp keeps Haiku's year, SkiaPainter names Painter's authors (SPDX audit, part 1)
 
@@ -192,6 +210,13 @@ Card and button lines (owner's decision, 9 Dec 2026; was issue #5118): the borde
   `compositor_shaders.h` was regenerated with `scripts/gen-compositor-shaders.sh` (glslang 16.6.0); only the effects SPIR-V changed.
 - Limits: a new glass colour reaches the compositor at the next background fill of that glass view, normally in the same redraw as the change. Other comp ops (source in/out, clear) still give the Haiku result on glass pixels.
 - Test plan: lead builds and runs QEMU. Take 8x crops of the Recovery footer, the installer footer, a Settings label and a Sendan/Writan toolbar label, on light, dark and glass backgrounds. Count pixels much darker than the ink, and compare the colour of edge pixels with the panel next to them. Not built or run in this session. The shader was compiled with glslang, and nothing else.
+
+## 2026-12-09 - Project: a code of conduct
+
+- **Problem:** neither this repository nor the website repository had a code of conduct, so GitHub's community profile listed none. Found on 9 Dec 2026 while looking at Netlify's open-source plan (R5 stays on GitHub Pages and GitHub Releases).
+- **What changed:** `CODE_OF_CONDUCT.md` is the Contributor Covenant 2.1, unmodified apart from the contact for reports (the project address r5operatingsystem@protonmail.com), with an SPDX `CC-BY-4.0` line at the end. `LICENSES/CC-BY-4.0.txt` is the unmodified license text (SPDX license-list-data). `README.md` and `CONTRIBUTING.md` link to it; `docs/LICENSING.md` and `THIRD_PARTY_NOTICES.md` name the CC-BY-4.0 text. The website repository gets the same file in its own pull request.
+- **Limits:** This repository still has no root `LICENSE`, on purpose: R5 is multi-license, and a single MIT file would make GitHub label the whole tree MIT.
+- **Tested:** docs only, no build. GitHub's community profile is checked after the merge.
 
 ## 2026-12-09 - Kernel: NVMe, USB, sound and card reader behind the IOMMU (round 3)
 
