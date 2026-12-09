@@ -183,8 +183,8 @@ R5 is much easier to install and look after now.
 - A welcome screen when you start from a USB stick.
 - Try R5 without installing it.
 - An installer that walks you through every step.
-<!-- check: resize Windows: only if #4577 lands and the Alpha 1 stick confirms it; then the line below can say "or resize your Windows installation to make room" (owner, 9 Dec 2026). -->
 - Install on a whole disk, or in free space or an empty partition.
+- Installing next to Windows, where R5 makes room for itself, is planned. Until then, shrink your Windows drive in Windows' own Disk Management first, and install R5 in the free space.
 - Create your account while R5 installs.
 - R5 recognises systems that are already on a disk.
 - Better start-up settings on supported computers.
