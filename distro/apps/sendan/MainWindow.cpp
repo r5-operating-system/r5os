@@ -27,6 +27,7 @@
 #include "MessageWindow.h"
 #include "ReadingView.h"
 #include "Sendan.h"
+#include "SendanPrefs.h"
 
 #include <Alert.h>
 #include <Application.h>
@@ -398,8 +399,6 @@ MainWindow::MainWindow(const BMessage& settings)
 		B_TRANSLATE("Reply"));
 	fList->AddHoverAction(new BMessage(kMsgHoverTrash), trashIcon,
 		B_TRANSLATE("Move to Trash"));
-	// Writing comes in the next round (docs/design/MAIL.md).
-	fList->SetHoverActionEnabled(kActionReply, false);
 	delete unreadIcon;
 	delete readIcon;
 	delete replyIcon;
@@ -511,6 +510,9 @@ MainWindow::_BuildMenu()
 	menu->AddItem(new BMenuItem(B_TRANSLATE("Print" B_UTF8_ELLIPSIS),
 		new BMessage(kMsgPrint), 'P'));
 	menu->AddSeparatorItem();
+	menu->AddItem(item = new BMenuItem(B_TRANSLATE("Settings" B_UTF8_ELLIPSIS),
+		new BMessage(kMsgSettings), ','));
+	item->SetTarget(be_app);
 	menu->AddItem(new BMenuItem(B_TRANSLATE("About Sendan"),
 		new BMessage(B_ABOUT_REQUESTED)));
 	menu->AddItem(item = new BMenuItem(B_TRANSLATE("Quit"),
@@ -1269,11 +1271,9 @@ MainWindow::_UpdateActions()
 {
 	MailRecord* record = _SelectedRecord();
 	bool has = record != NULL;
-	// Writing a message is the next round (docs/design/MAIL.md); the
-	// buttons are there and gray until then.
-	_SetActionEnabled(kMsgNew, false);
-	_SetActionEnabled(kMsgReply, false);
-	_SetActionEnabled(kMsgForward, false);
+	_SetActionEnabled(kMsgNew, true);
+	_SetActionEnabled(kMsgReply, has);
+	_SetActionEnabled(kMsgForward, has);
 	_SetActionEnabled(kMsgPrint, has);
 	_SetActionEnabled(kMsgTrash, has);
 	_SetActionEnabled(kMsgNext, fList->CountItems() > 0);
@@ -1300,12 +1300,9 @@ MainWindow::MenusBeginning()
 			if (message == NULL)
 				continue;
 			switch (message->what) {
-				case kMsgNew:
 				case kMsgReply:
 				case kMsgReplyAll:
 				case kMsgForward:
-					item->SetEnabled(false);
-					break;
 				case kMsgPrint:
 				case kMsgTrash:
 				case kMsgOpenMessage:
@@ -1360,7 +1357,10 @@ MainWindow::_ShowSelection()
 		return;
 	}
 	fReading->ShowMessage(record->ref);
-	if (record->IsUnread()) {
+	int32 markRead = sendan_prefs().markRead;
+	if (record->IsUnread() && markRead == kMarkReadAtOnce)
+		_MarkRead(record, B_READ);
+	else if (record->IsUnread() && markRead == kMarkReadAfterDelay) {
 		// Read after two seconds on the message, so going down the list
 		// with the arrow keys does not mark everything read.
 		BMessage message(kMsgMarkReadLater);
@@ -1589,11 +1589,38 @@ MainWindow::MessageReceived(BMessage* message)
 		}
 		case kMsgOpenMessage:
 		{
+			// The application opens a draft to go on with, other mail to
+			// read (SendanApp.cpp).
 			MailRecord* record = _SelectedRecord();
-			if (record != NULL)
-				(new MessageWindow(record->ref))->Show();
+			if (record != NULL) {
+				BMessage open(B_REFS_RECEIVED);
+				open.AddRef("refs", &record->ref);
+				be_app->PostMessage(&open);
+			}
 			break;
 		}
+		case kMsgNew:
+			be_app->PostMessage(kMsgNew);
+			break;
+		case kMsgReply:
+		case kMsgReplyAll:
+		case kMsgForward:
+		case kMsgHoverReply:
+		{
+			MailRecord* record = message->what == kMsgHoverReply
+				? _RecordAt(message->GetInt32("index", -1))
+				: _SelectedRecord();
+			if (record == NULL)
+				break;
+			BMessage compose(message->what == kMsgHoverReply ? kMsgReply
+				: message->what);
+			compose.AddRef("ref", &record->ref);
+			be_app->PostMessage(&compose);
+			break;
+		}
+		case kMsgPrefsChanged:
+			fReading->PrefsChanged();
+			break;
 		case kMsgSort:
 			fSortColumn = message->GetInt32("column", kColumnWhen);
 			fSortAscending = message->GetBool("ascending", false);
