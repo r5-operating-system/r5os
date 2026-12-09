@@ -98,6 +98,15 @@
 
 #include <unistd.h>
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <pwd.h>
+
+#include <DataIO.h>
+#include <R5Admin.h>
+#include <String.h>
+// SPDX-SnippetEnd
 
 #if TEST_MODE
 #	include "EventStream.h"
@@ -313,21 +322,38 @@ r5_start_relay(port_id from, port_id to, bool toClient, const char* name)
 }
 
 
+/*!	The pointer size the Input preference wrote in the settings of the
+	desktop's person (home layout, 9 Dec 2026: app_server is uid 0, and its
+	own home is root's). A desktop of uid 0 (Sign in) reads root's. Read
+	like DesktopSettings: no link from the home down, only a small regular
+	file of the owner of the home (or of root).
+*/
 static float
-r5_cursor_scale(float fontScale)
+r5_cursor_scale(float fontScale, uid_t user)
 {
+	BString home;
+	if (user != 0) {
+		struct passwd pwd;
+		struct passwd* result = NULL;
+		char buffer[1024];
+		if (getpwuid_r(user, &pwd, buffer, sizeof(buffer), &result) != 0
+			|| result == NULL || pwd.pw_dir == NULL || pwd.pw_dir[0] != '/') {
+			return fontScale;
+		}
+		home = pwd.pw_dir;
+	}
+
 	float extra = 1.0f;
-	BPath path;
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) == B_OK) {
-		path.Append("r5_cursor_scale");
-		BFile file(path.Path(), B_READ_ONLY);
-		if (file.InitCheck() == B_OK)
-			file.Read(&extra, sizeof(extra));
-		if (extra < 1.0f)
+	BMallocIO file;
+	if (r5_admin_read_home_file(user != 0 ? home.String() : NULL,
+			"config/settings/r5_cursor_scale", file, 64) == B_OK
+		&& file.Read(&extra, sizeof(extra)) == (ssize_t)sizeof(extra)) {
+		if (!(extra >= 1.0f))
 			extra = 1.0f;
 		if (extra > 3.0f)
 			extra = 3.0f;
-	}
+	} else
+		extra = 1.0f;
 	return fontScale * extra;
 }
 
@@ -956,7 +982,7 @@ Desktop::Init(bool startHidden)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	fCursorManager.InitializeCursors(r5_cursor_scale(
-		fSettings->DefaultBoldFont().Size() / 12.0f));
+		fSettings->DefaultBoldFont().Size() / 12.0f, fUserID));
 // SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
@@ -2698,7 +2724,7 @@ Desktop::FontsChanged(Window* window)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	fCursorManager.InitializeCursors(r5_cursor_scale(
-		fSettings->DefaultBoldFont().Size() / 12.0f));
+		fSettings->DefaultBoldFont().Size() / 12.0f, fUserID));
 // SPDX-SnippetEnd
 }
 

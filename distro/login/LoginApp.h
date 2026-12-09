@@ -92,7 +92,7 @@ private:
 	status_t		_AppServerCreateDesktop(uid_t uid, bool activate);
 	status_t		_AppServerActivateDesktop(uid_t uid);
 	status_t		_AppServerDestroyDesktop(uid_t uid);
-	void			_SetActiveAudioUid(uid_t uid);
+	void			_SetActiveAudioUid(uid_t uid, uid_t keymapUid = 0);
 	void			_NotifySessionVisible(uid_t uid, bool visible);
 	status_t		_WaitSessionTeamFor(const char* signature, uid_t uid,
 						const char* path = NULL);
@@ -145,6 +145,9 @@ private:
 	// Who input_server was last told is on screen (0 for Sign in and the
 	// lock). A restarted input_server knows nothing: Login tells it again.
 	uid_t			fInputUid;
+	// Whose keymap input_server uses: the person on screen, the locked
+	// person on the lock, else 0 (Sign in's own).
+	uid_t			fInputKeymapUid;
 	void			_SendInputState();
 
 	// The administrator prompt (2 Dec 2026, ElevationWindow.cpp): the

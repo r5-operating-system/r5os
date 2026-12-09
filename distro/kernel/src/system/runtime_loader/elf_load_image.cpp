@@ -36,6 +36,14 @@
 
 
 static const char* sSearchPathSubDir = NULL;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// Set by load_library() (elf.cpp), under its lock, around the load_image()
+// of a library that a uid 0 team dlopen()s by path: that one is checked
+// like an add-on, on the file opened here (review C, 9 Dec 2026).
+bool gR5CheckDlopenLibrary = false;
+// SPDX-SnippetEnd
 
 
 static const char*
@@ -560,12 +568,18 @@ load_image(char const* name, image_type type, const char* rpath, const char* run
 	// A uid 0 team loads an add-on only from the system add-on and library
 	// folders, root-owned and not writable by others, and not through a
 	// symbolic link (r5_trusted_add_on.h; audit R1, R4, R8). Its
-	// constructors would otherwise run as root.
-	if (type == B_ADD_ON_IMAGE && r5_effective_uid_is_root()) {
-		status = r5_check_trusted_code(path, fd, false);
+	// constructors would otherwise run as root. A library it dlopen()s by
+	// path gets the same check, on this open file, so it cannot be swapped
+	// between the check and the load; its name may be a soname link.
+	if ((type == B_ADD_ON_IMAGE
+			|| (type == B_LIBRARY_IMAGE && gR5CheckDlopenLibrary))
+		&& r5_effective_uid_is_root()) {
+		status = r5_check_trusted_code(path, fd, type != B_ADD_ON_IMAGE);
 		if (status != B_OK) {
-			FATAL("%s: refused, a uid 0 team loads add-ons only from the "
-				"system folders: %s\n", path, strerror(status));
+			FATAL("%s: refused, a uid 0 team loads %s only from the "
+				"system folders: %s\n", path,
+				type == B_ADD_ON_IMAGE ? "add-ons" : "libraries",
+				strerror(status));
 			status = B_NOT_ALLOWED;
 			goto err1;
 		}
