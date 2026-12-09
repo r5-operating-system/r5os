@@ -10,6 +10,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-09 - Mail: design for Sendan, a native R5 email client
+
+- **Problem:** R5 has only Haiku's Mail, which opens one message per window, keeps mail passwords XORed in its settings file, and cannot sign in to Microsoft or Google (OAuth2). The owner asked for a native mail program that feels a bit like Mail on Windows, built the BeOS way.
+- **What changed:** design only. `docs/design/MAIL.md` (11 owner decisions of 9 Dec 2026, the inventory of Haiku and R5 parts, protocols, providers, secrets, HTML mail through a locked-down Servo, licensing, out of scope) and the mockup `docs/design/mail-mockup/sendan.html`. The program is named Sendan; accounts go on a new Settings page Accounts > Online accounts, shared later with the Cloud Kit.
+- **Limits:** no code. Proton needs a port of Proton Mail Bridge (Go, GPL-3.0) and is a later step. Sign in with Google stays in Google's test mode (at most 100 users) until the owner decides about the paid CASA assessment; Gmail works for everyone with an app password. The Servo script switch and load hook are not checked against `r5_servo_abi.h` yet.
+- **Tested:** the mockup was opened in a browser: Inbox (light, glass), HTML mail (dark, no GPU) and Add account (dark, no GPU). The other scenes were not looked at. Nothing built, no QEMU.
+
 ## 2026-12-09 - IOMMU: round 2 passes on the reference machine (#4719)
 
 - **What ran:** the IOMMU stick of 9 Dec (round 2 code from #5079, planted with `scripts/plant-iommu-stick.sh` from #5088) on the reference machine with the MT7922 Wi-Fi card. Logs: `generated/boot-5625u-61/` (`iommu-stick/boot1`, `iommu-stick/boot2`).

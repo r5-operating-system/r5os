@@ -1,0 +1,439 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sendan mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Source+Serif+4:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
+/* mockup control bar, not part of the design */
+.bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:8px 12px;background:#0f172a;color:#cbd5e1;font-size:12.5px}
+.bar b{margin:0 4px 0 12px;color:#94a3b8;font-weight:600}
+.bar button{font-family:inherit;font-size:12.5px;padding:5px 12px;border:1px solid #475569;background:#1e293b;color:#e2e8f0;cursor:pointer}
+.bar button.on{background:#0084ff;border-color:#0084ff;color:#fff}
+
+/* desktop and colours: R5 Modern light (A1) and dark (A2), docs/design/THEMING.md */
+.desk{--panel:#eef1f5;--glass:rgba(238,241,245,.72);--text:#141414;--sub:#5b6270;--field:#fff;--fline:#b8c0cc;
+  --ctl:#f7f8fa;--cline:#b4bcc8;--frame:#9aa3b0;--tab:#ffd42e;--tabtext:#141414;--hair:#d3d8df;
+  --list:#fff;--accent:#0084ff;--accsoft:rgba(0,132,255,.14);--sheet:#fff;--note:#fff6d6;--noteline:#e8cf73;
+  --h:28px;position:relative;width:1280px;height:800px;overflow:hidden;color:var(--text);font-size:13px;
+  background:url(../../../distro/artwork/r5-wallpaper.jpg) center/cover,#9cc0ee}
+.desk.dark{--panel:#1f232b;--glass:rgba(31,35,43,.70);--text:#e6e9ef;--sub:#a3abb8;--field:#15181e;--fline:#454c59;
+  --ctl:#2a2f39;--cline:#454c59;--frame:#4a515e;--tab:#e8b923;--tabtext:#1a1a1a;--hair:#353b46;
+  --list:#1b1f26;--accent:#287fda;--accsoft:rgba(40,127,218,.28);--sheet:#fff;--note:#3a3320;--noteline:#7a6526;
+  background:linear-gradient(rgba(5,10,20,.55),rgba(5,10,20,.55)),url(../../../distro/artwork/r5-wallpaper.jpg) center/cover,#1b2a44}
+
+/* window: Haiku tab + 1 px line (the decorator draws it) */
+.win{position:absolute;display:none;flex-direction:column}
+.wtab{align-self:flex-start;display:flex;align-items:center;gap:8px;height:24px;padding:0 6px;box-sizing:border-box;
+  background:var(--tab);color:var(--tabtext);border:1px solid var(--frame);border-bottom:none;font-size:12.5px;font-weight:700;white-space:nowrap}
+.wtab .box{width:12px;height:12px;border:1px solid rgba(0,0,0,.55);background:linear-gradient(135deg,#fff8d0,#e8c020);box-sizing:border-box}
+.wtab .zoom{margin-left:14px;position:relative}
+.wtab .zoom::after{content:"";position:absolute;left:-1px;top:-1px;width:7px;height:7px;border:1px solid rgba(0,0,0,.55);background:#fff8d0}
+.wbody{flex:1;display:flex;flex-direction:column;border:1px solid var(--frame);background:var(--panel);min-height:0;overflow:hidden}
+.glass .wbody.g{background:var(--glass);backdrop-filter:blur(22px) saturate(1.25);box-shadow:0 14px 40px rgba(10,20,40,.35)}
+.menubar{display:flex;height:24px;align-items:center;padding:0 4px;border-bottom:1px solid var(--hair)}
+.menubar span{padding:0 9px;line-height:24px}
+
+/* toolbar */
+.tools{display:flex;align-items:center;gap:6px;height:44px;padding:0 10px;border-bottom:1px solid var(--hair)}
+.sep{width:1px;height:20px;background:var(--hair);margin:0 4px}
+.ib{height:var(--h);min-width:var(--h);display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:7px;color:var(--text);box-sizing:border-box;padding:0 6px;font-size:12.5px;white-space:nowrap}
+.ib svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.ib.on{background:var(--accsoft);color:var(--accent)}
+.btn{height:var(--h);display:inline-flex;align-items:center;gap:6px;padding:0 14px;border:1px solid var(--cline);border-radius:7px;background:var(--ctl);font-size:12.5px;box-sizing:border-box;white-space:nowrap}
+.btn.acc{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.btn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.field{height:var(--h);display:flex;align-items:center;gap:6px;padding:0 9px;border:1px solid var(--fline);border-radius:7px;background:var(--field);box-sizing:border-box;color:var(--sub);font-size:12.5px}
+.field svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8}
+.field b{color:var(--text);font-weight:400}
+
+/* three columns */
+.cols{flex:1;display:flex;min-height:0}
+.folders{width:228px;flex:none;border-right:1px solid var(--hair);padding:8px 0;overflow:hidden}
+.fitem{display:flex;align-items:center;gap:8px;height:28px;margin:0 8px;padding:0 8px;border-radius:7px}
+.fitem svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;color:var(--sub);flex:none}
+.fitem .n{margin-left:auto;font-size:11.5px;font-weight:700;color:var(--accent)}
+.fitem.sel{background:var(--accsoft);font-weight:700}
+.fitem.sel svg{color:var(--accent)}
+.facct{display:flex;align-items:center;gap:6px;margin:12px 16px 4px;font-size:11.5px;font-weight:800;color:var(--sub);text-transform:uppercase;letter-spacing:.04em}
+.facct::before{content:"";width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid var(--sub)}
+.facct.shut::before{border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:5px solid var(--sub);border-right:none}
+.fitem.sub{padding-left:22px}
+.list{width:372px;flex:none;border-right:1px solid var(--hair);background:var(--list);display:flex;flex-direction:column;min-height:0}
+.lhead{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--hair)}
+.lhead h2{margin:0;font-size:15px;font-weight:800;flex:1}
+.segc{display:inline-flex;height:24px;border:1px solid var(--cline);border-radius:6px;overflow:hidden;font-size:11.5px}
+.segc span{padding:0 9px;line-height:22px}
+.segc span+span{border-left:1px solid var(--cline)}
+.segc .on{background:var(--accent);color:#fff;font-weight:700}
+.msg{position:relative;padding:9px 12px 9px 16px;border-bottom:1px solid var(--hair)}
+.msg .r1{display:flex;gap:8px;align-items:baseline}
+.msg .who{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msg .t{font-size:11.5px;color:var(--sub)}
+.msg .s{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.msg .p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--sub);font-size:12px;margin-top:1px}
+.msg.unread .who,.msg.unread .s{font-weight:800}
+.msg.unread::before{content:"";position:absolute;left:5px;top:12px;bottom:12px;width:3px;border-radius:2px;background:var(--accent)}
+.msg.sel{background:var(--accsoft)}
+.msg .ic{display:inline-flex;gap:4px;color:var(--sub)}
+.msg .ic svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.7}
+.msg .ic .flag{color:#d9480f}
+.day{padding:6px 16px;font-size:11.5px;font-weight:700;color:var(--sub);background:var(--panel);border-bottom:1px solid var(--hair)}
+
+/* reading pane */
+.read{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--list)}
+.rtools{display:flex;gap:2px;padding:6px 10px;border-bottom:1px solid var(--hair)}
+.rhead{padding:14px 20px 10px;border-bottom:1px solid var(--hair)}
+.rhead h1{margin:0 0 10px;font-size:19px;font-weight:800}
+.from{display:flex;gap:10px;align-items:center}
+.av{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;flex:none}
+.from .l2{font-size:12px;color:var(--sub)}
+.from .when{margin-left:auto;font-size:12px;color:var(--sub);align-self:flex-start}
+.chips{display:flex;gap:8px;margin-top:10px}
+.chip{display:flex;align-items:center;gap:8px;padding:5px 10px;border:1px solid var(--cline);border-radius:8px;background:var(--ctl);font-size:12px}
+.chip i{width:20px;height:24px;background:#e8eef6;border:1px solid #9aa3b0;position:relative;font-style:normal}
+.chip i::after{content:"PDF";position:absolute;left:-3px;bottom:2px;font-size:7px;font-weight:800;background:#d9480f;color:#fff;padding:0 2px}
+.chip small{color:var(--sub)}
+.body{flex:1;padding:16px 20px;overflow:hidden;line-height:1.55}
+.body p{margin:0 0 10px}
+.banner{display:flex;align-items:center;gap:10px;margin:10px 20px 0;padding:7px 10px;border:1px solid var(--noteline);background:var(--note);border-radius:8px;font-size:12.5px}
+.banner svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;flex:none}
+.banner .btn{margin-left:auto;height:24px;padding:0 10px}
+/* the HTML sheet (Servo) is always white, like the Writan page */
+.sheet{margin:12px 20px;background:var(--sheet);color:#1d2430;border:1px solid var(--hair);border-radius:4px;overflow:hidden;font-family:Georgia,serif}
+.sheet .mast{background:#0b5d4b;color:#fff;padding:14px 18px;font:800 18px 'Manrope',sans-serif}
+.sheet .ph{height:120px;margin:14px 18px;border:1px dashed #b8c0cc;display:flex;align-items:center;justify-content:center;color:#8a93a3;font:12px 'Manrope',sans-serif;background:repeating-linear-gradient(45deg,#f4f6f9 0 8px,#eef1f5 8px 16px)}
+.sheet h3{margin:4px 18px 6px;font:800 15px 'Manrope',sans-serif}
+.sheet p{margin:0 18px 10px;font-size:13.5px;line-height:1.5}
+.sheet a{color:#0b5d4b;font-weight:700}
+
+/* compose */
+.crow{display:flex;align-items:center;gap:10px;padding:6px 14px;border-bottom:1px solid var(--hair)}
+.crow label{width:56px;color:var(--sub);text-align:right;font-size:12.5px}
+.tok{display:inline-flex;align-items:center;gap:6px;padding:2px 8px 2px 2px;border-radius:12px;background:var(--accsoft);font-size:12.5px}
+.tok .av{width:20px;height:20px;font-size:10px}
+.ctext{flex:1;background:var(--list);padding:16px 20px;line-height:1.6}
+.wavy{text-decoration:underline wavy #e03131;text-underline-offset:3px}
+
+/* Settings frame (opaque in every mode, AGENTS.md Settings window) */
+.sbody{flex:1;display:flex;min-height:0}
+.side{width:200px;flex:none;display:flex;flex-direction:column;border-right:1px solid var(--hair);padding:8px 0}
+.side .fitem{height:26px}
+.side .search{margin:auto 8px 0}
+.page{flex:1;display:flex;flex-direction:column;min-width:0}
+.phead{display:flex;align-items:center;gap:14px;margin:14px 18px 6px;padding:14px 16px;border:1px solid var(--hair);border-radius:10px;background:var(--list)}
+.phead .cat{font-size:11.5px;color:var(--sub);font-weight:700}
+.phead h1{margin:2px 0;font-size:20px;font-weight:800}
+.phead .d{color:var(--sub)}
+.phead .pic{margin-left:auto;position:relative}
+.pcontent{flex:1;padding:6px 18px;overflow:hidden}
+.acard{display:flex;align-items:center;gap:12px;padding:12px 14px;margin-bottom:10px;border:1px solid var(--hair);border-radius:10px;background:var(--list)}
+.acard .pv{width:40px;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex:none;background:var(--accsoft);color:var(--accent)}
+.acard .pv svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.acard .a1{font-weight:800}
+.acard .a2{font-size:12px;color:var(--sub)}
+.state{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700}
+.state::before{content:"";width:8px;height:8px;border-radius:50%;background:#2f9e44}
+.state.warn::before{background:#f08c00}
+.sw{display:inline-flex;align-items:center;gap:6px;font-size:12px}
+.sw i{width:30px;height:16px;border-radius:9px;background:var(--accent);position:relative}
+.sw i::after{content:"";position:absolute;right:2px;top:2px;width:12px;height:12px;border-radius:50%;background:#fff}
+.sw.off i{background:var(--cline)}
+.sw.off i::after{right:auto;left:2px}
+.acard .acts{margin-left:auto;display:flex;align-items:center;gap:14px}
+.bottom{display:flex;gap:8px;padding:10px 18px;border-top:1px solid var(--hair)}
+.bottom .lockb{width:var(--h);padding:0;justify-content:center}
+.bottom .dis{opacity:.45}
+
+/* dialog */
+.dlg .wbody{background:var(--panel)}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:4px 20px 14px}
+.cc{position:relative;padding:12px;border:1px solid var(--hair);border-radius:10px;background:var(--list)}
+.cc .t{font-weight:800;margin-top:8px}
+.cc .s{font-size:11.5px;color:var(--sub);margin-top:2px;line-height:1.35}
+.cc .pv{width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:var(--accsoft);color:var(--accent)}
+.cc .pv svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.cc .rad{position:absolute;right:10px;top:10px;width:14px;height:14px;border-radius:50%;border:1.5px solid var(--cline);box-sizing:border-box}
+.cc.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.cc.sel .rad{border:4px solid var(--accent)}
+.cc .tag{position:absolute;right:10px;bottom:10px;font-size:10.5px;font-weight:800;color:var(--sub)}
+.dh{padding:16px 20px 10px}
+.dh h1{margin:0;font-size:17px;font-weight:800}
+.dh p{margin:4px 0 0;color:var(--sub)}
+.dfoot{display:flex;gap:8px;justify-content:flex-end;padding:12px 20px;border-top:1px solid var(--hair)}
+.form{padding:0 20px 8px;display:grid;grid-template-columns:110px 1fr;gap:10px 12px;align-items:center}
+.form label{text-align:right;color:var(--sub)}
+.bnote{margin:6px 20px 12px;padding:9px 12px;border-radius:8px;background:var(--note);border:1px solid var(--noteline);font-size:12.5px;line-height:1.45}
+.spin{width:34px;height:34px;border-radius:50%;border:3px solid var(--accsoft);border-top-color:var(--accent);margin:8px auto 10px}
+
+/* notification (R5 style, dark glass, square corners) */
+.notif{position:absolute;right:16px;bottom:16px;width:300px;display:none;gap:10px;padding:12px;background:rgba(24,28,36,.86);color:#eef1f5;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.glass .notif{backdrop-filter:blur(18px)}
+.flat .notif{background:#1d2129}
+.notif .t{font-weight:800}
+.notif .s{font-size:12px;color:#c3cad6}
+.notif .app{font-size:11px;color:#9aa3b0;margin-bottom:2px}
+.flat .wbody,.flat .wbody.g{backdrop-filter:none}
+
+/* deskbar stand-in */
+.deskbar{position:absolute;right:14px;top:10px;height:28px;display:flex;align-items:center;gap:10px;padding:0 10px;background:var(--glass);border:1px solid var(--frame);font-size:12px;font-weight:700}
+.flat .deskbar{background:var(--panel)}
+.dbm{position:relative;display:inline-flex}
+.dbm svg{width:18px;height:18px;fill:none;stroke:var(--text);stroke-width:1.6}
+.dbm em{position:absolute;right:-7px;top:-5px;min-width:14px;height:14px;border-radius:7px;background:#e03131;color:#fff;font:800 9.5px/14px 'Manrope';text-align:center;font-style:normal;padding:0 2px;box-sizing:border-box}
+
+/* notes */
+.callout{position:absolute;z-index:9;background:#fffbe6;color:#3d3000;border:1px solid #e0c040;padding:7px 9px;font-size:11.5px;line-height:1.4;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.clean .callout{display:none}
+.callout b{font-weight:800}
+
+.scene-inbox #w-main,.scene-html #w-main,.scene-compose #w-main{display:flex}
+.scene-compose #w-compose{display:flex}
+.scene-accounts #w-settings,.scene-add #w-settings,.scene-signin #w-settings{display:flex}
+.scene-add #w-add,.scene-signin #w-signin{display:flex}
+.scene-inbox .notif{display:flex}
+.c-inbox,.c-html,.c-compose,.c-accounts,.c-add,.c-signin{display:none}
+.scene-inbox .c-inbox,.scene-html .c-html,.scene-compose .c-compose,.scene-accounts .c-accounts,.scene-add .c-add,.scene-signin .c-signin{display:block}
+.scene-html .m-plain,.scene-inbox .m-news,.scene-compose .m-news{display:none}
+.scene-add #w-settings .wbody,.scene-signin #w-settings .wbody{filter:brightness(.92)}
+</style>
+</head>
+<body>
+<div class="bar">
+  <b>Scene</b>
+  <button data-scene="inbox">Inbox</button><button data-scene="html">HTML mail</button><button data-scene="compose">New message</button>
+  <button data-scene="accounts">Settings: Online accounts</button><button data-scene="add">Add account</button><button data-scene="signin">Sign in</button>
+  <b>Mode</b><button data-mode="light">Light</button><button data-mode="dark">Dark</button>
+  <b>Effects</b><button data-fx="glass">Glass (GPU)</button><button data-fx="flat">No GPU</button>
+  <b>Notes</b><button data-notes="notes">Notes</button><button data-notes="clean">Clean</button>
+</div>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5l8.5 6.5 8.5-6.5"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1.5 2.5h5L16 13h5"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3L3 11l7 2 2 7z"/><path d="M10 13l11-10"/></symbol>
+  <symbol id="i-draft" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></symbol>
+  <symbol id="i-junk" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/></symbol>
+  <symbol id="i-all" viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M8 9h8M7.5 11h9"/></symbol>
+  <symbol id="i-new" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-5l-2 2M4 13a8 8 0 0 0 14 5l2-2"/><path d="M4 4v4h4M20 20v-4h-4"/></symbol>
+  <symbol id="i-reply" viewBox="0 0 24 24"><path d="M10 7L4 12l6 5"/><path d="M4 12h10a6 6 0 0 1 6 6"/></symbol>
+  <symbol id="i-replyall" viewBox="0 0 24 24"><path d="M9 7l-6 5 6 5"/><path d="M13 7l-6 5 6 5"/><path d="M7 12h8a6 6 0 0 1 6 6"/></symbol>
+  <symbol id="i-fwd" viewBox="0 0 24 24"><path d="M14 7l6 5-6 5"/><path d="M20 12H10a6 6 0 0 0-6 6"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4h11l-2 4 2 4H5"/></symbol>
+  <symbol id="i-move" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/><path d="M10 14h6M13.5 11.5L16 14l-2.5 2.5"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24"><path d="M20 11l-8 8a5 5 0 0 1-7-7l8-8a3.3 3.3 0 0 1 5 5l-8 8a1.7 1.7 0 0 1-2.5-2.5L15 7"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></symbol>
+  <symbol id="i-pic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 8"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 9.5 4.3 4.3 0 0 1 17.5 18z"/></symbol>
+  <symbol id="i-at" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M15.5 12v1.5a2.5 2.5 0 0 0 5 0V12a8.5 8.5 0 1 0-3.3 6.7"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></symbol>
+  <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14a5 5 0 0 1 6 5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-bold" viewBox="0 0 24 24"><path d="M7 4h6a4 4 0 0 1 0 8H7zM7 12h7a4 4 0 0 1 0 8H7z"/></symbol>
+  <symbol id="i-ital" viewBox="0 0 24 24"><path d="M10 4h8M6 20h8M14 4l-4 16"/></symbol>
+  <symbol id="i-listb" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+</svg>
+
+<div class="desk light glass scene-inbox" id="desk">
+  <div class="deskbar"><span class="dbm"><svg viewBox="0 0 24 24"><use href="#i-mail"/></svg><em>3</em></span><span>13:42</span></div>
+
+  <!-- ============ Sendan main window ============ -->
+  <div class="win" id="w-main" style="left:40px;top:22px;width:1180px;height:752px">
+    <div class="wtab"><span class="box"></span>Sendan<span class="box zoom"></span></div>
+    <div class="wbody g">
+      <div class="menubar"><span>File</span><span>Edit</span><span>Message</span><span>View</span><span>Help</span></div>
+      <div class="tools">
+        <span class="btn acc"><svg><use href="#i-new"/></svg>New message</span>
+        <span class="ib"><svg><use href="#i-sync"/></svg>Check now</span>
+        <span class="sep"></span>
+        <span class="field" style="width:300px"><svg viewBox="0 0 24 24"><use href="#i-search"/></svg>Search mail</span>
+      </div>
+      <div class="cols">
+        <div class="folders">
+          <div class="fitem sel"><svg><use href="#i-all"/></svg>All inboxes<span class="n">3</span></div>
+          <div class="facct">anna@outlook.com</div>
+          <div class="fitem sub"><svg><use href="#i-inbox"/></svg>Inbox<span class="n">2</span></div>
+          <div class="fitem sub"><svg><use href="#i-draft"/></svg>Drafts</div>
+          <div class="fitem sub"><svg><use href="#i-send"/></svg>Sent</div>
+          <div class="fitem sub"><svg><use href="#i-junk"/></svg>Junk</div>
+          <div class="fitem sub"><svg><use href="#i-trash"/></svg>Deleted</div>
+          <div class="fitem sub"><svg><use href="#i-folder"/></svg>Holiday 2027</div>
+          <div class="fitem sub"><svg><use href="#i-folder"/></svg>Receipts</div>
+          <div class="facct">anna.devries@gmail.com</div>
+          <div class="fitem sub"><svg><use href="#i-inbox"/></svg>Inbox<span class="n">1</span></div>
+          <div class="fitem sub"><svg><use href="#i-send"/></svg>Sent</div>
+          <div class="facct shut">anna@gmx.net</div>
+        </div>
+        <div class="list">
+          <div class="lhead"><h2>All inboxes</h2><span class="segc"><span class="on">All</span><span>Unread</span><span>Flagged</span></span></div>
+          <div class="day">Today</div>
+          <div class="msg unread m-plain sel"><div class="r1"><span class="who">Pieter Jansen</span><span class="ic"><svg viewBox="0 0 24 24"><use href="#i-clip"/></svg></span><span class="t">13:40</span></div><div class="s">Photos and the plan for Saturday</div><div class="p">Hi Anna, here are the photos from last week and the route…</div></div>
+          <div class="msg unread m-news"><div class="r1"><span class="who">Pieter Jansen</span><span class="ic"><svg viewBox="0 0 24 24"><use href="#i-clip"/></svg></span><span class="t">13:40</span></div><div class="s">Photos and the plan for Saturday</div><div class="p">Hi Anna, here are the photos from last week and the route…</div></div>
+          <div class="msg unread m-news sel"><div class="r1"><span class="who">Green Valley Market</span><span class="t">11:02</span></div><div class="s">Fresh this week: apples, pumpkins and bread</div><div class="p">Our winter season starts on Saturday. Come and taste…</div></div>
+          <div class="msg unread m-plain"><div class="r1"><span class="who">Green Valley Market</span><span class="t">11:02</span></div><div class="s">Fresh this week: apples, pumpkins and bread</div><div class="p">Our winter season starts on Saturday. Come and taste…</div></div>
+          <div class="msg"><div class="r1"><span class="who">Sara Okafor</span><span class="ic"><svg class="flag" viewBox="0 0 24 24"><use href="#i-flag"/></svg></span><span class="t">09:15</span></div><div class="s">Re: Book club in January</div><div class="p">That works for me. Shall we read the second one first?</div></div>
+          <div class="day">Yesterday</div>
+          <div class="msg unread"><div class="r1"><span class="who">Library of Westerdam</span><span class="t">Tue</span></div><div class="s">Your reservation is ready</div><div class="p">The book you asked for can be picked up until 15 December.</div></div>
+          <div class="msg"><div class="r1"><span class="who">Mark de Boer</span><span class="t">Tue</span></div><div class="s">Invoice 2026-118</div><div class="p">Please find the invoice for November attached.</div></div>
+          <div class="msg"><div class="r1"><span class="who">Sara Okafor</span><span class="t">Tue</span></div><div class="s">Book club in January</div><div class="p">Hi all, which date suits you best? I have put three…</div></div>
+        </div>
+        <div class="read">
+          <div class="rtools">
+            <span class="ib"><svg><use href="#i-reply"/></svg>Reply</span><span class="ib"><svg><use href="#i-replyall"/></svg>Reply all</span><span class="ib"><svg><use href="#i-fwd"/></svg>Forward</span>
+            <span class="sep" style="align-self:center"></span>
+            <span class="ib"><svg><use href="#i-trash"/></svg></span><span class="ib"><svg><use href="#i-flag"/></svg></span><span class="ib"><svg><use href="#i-move"/></svg></span>
+          </div>
+          <div class="rhead m-plain">
+            <h1>Photos and the plan for Saturday</h1>
+            <div class="from"><span class="av" style="background:#2b8a3e">PJ</span><div><div><b>Pieter Jansen</b> &lt;pieter.jansen@example.nl&gt;</div><div class="l2">To: anna@outlook.com</div></div><span class="when">Wed 9 Dec, 13:40</span></div>
+            <div class="chips"><span class="chip"><i></i><span>route-saturday.pdf<br><small>184 KB</small></span></span><span class="chip"><svg style="width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6" viewBox="0 0 24 24"><use href="#i-pic"/></svg><span>photos.zip<br><small>12.4 MB</small></span></span></div>
+          </div>
+          <div class="body m-plain">
+            <p>Hi Anna,</p>
+            <p>Here are the photos from last week. The route for Saturday is in the PDF: we start at the mill at ten and walk along the river to the old ferry. It is about twelve kilometres, with coffee halfway.</p>
+            <p>Can you bring the thermos? I will bring sandwiches for everyone.</p>
+            <p>See you Saturday,<br>Pieter</p>
+          </div>
+          <div class="rhead m-news">
+            <h1>Fresh this week: apples, pumpkins and bread</h1>
+            <div class="from"><span class="av" style="background:#0b5d4b">GV</span><div><div><b>Green Valley Market</b> &lt;news@greenvalley.example&gt;</div><div class="l2">To: anna.devries@gmail.com</div></div><span class="when">Wed 9 Dec, 11:02</span></div>
+          </div>
+          <div class="banner m-news"><svg viewBox="0 0 24 24"><use href="#i-pic"/></svg>Pictures from the internet are not shown, so the sender cannot see that you read this.<span class="btn">Show pictures</span></div>
+          <div class="sheet m-news">
+            <div class="mast">Green Valley Market</div>
+            <div class="ph">picture from the internet: not loaded</div>
+            <h3>Our winter season starts on Saturday</h3>
+            <p>Come and taste the first apples of the cold store, three kinds of pumpkin soup, and rye bread from the wood oven.</p>
+            <p><a>See the opening hours</a></p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ Compose window ============ -->
+  <div class="win" id="w-compose" style="left:300px;top:110px;width:700px;height:520px;z-index:3">
+    <div class="wtab"><span class="box"></span>New message<span class="box zoom"></span></div>
+    <div class="wbody" style="box-shadow:0 14px 40px rgba(10,20,40,.35)">
+      <div class="tools">
+        <span class="btn acc"><svg><use href="#i-send"/></svg>Send</span>
+        <span class="ib"><svg><use href="#i-clip"/></svg>Attach</span>
+        <span class="sep"></span>
+        <span class="ib"><svg><use href="#i-bold"/></svg></span><span class="ib"><svg><use href="#i-ital"/></svg></span><span class="ib"><svg><use href="#i-listb"/></svg></span><span class="ib"><svg><use href="#i-link"/></svg></span>
+      </div>
+      <div class="crow"><label>From</label><span class="field" style="width:280px;justify-content:space-between"><b>anna@outlook.com</b>▾</span></div>
+      <div class="crow"><label>To</label><span class="tok"><span class="av" style="background:#2b8a3e">PJ</span>Pieter Jansen</span><span style="margin-left:auto;color:var(--accent);font-size:12px">Cc, Bcc</span></div>
+      <div class="crow"><label>Subject</label><b>Re: Photos and the plan for Saturday</b></div>
+      <div class="ctext">
+        <p style="margin:0 0 10px">Hi Pieter,</p>
+        <p style="margin:0 0 10px">Lovely photos! I will bring the thermos and some <span class="wavy">cinammon</span> rolls.</p>
+        <p style="margin:0">Anna</p>
+        <p style="margin:18px 0 0;color:var(--sub);border-left:3px solid var(--hair);padding-left:10px">On Wed 9 Dec, Pieter Jansen wrote:<br>Hi Anna, here are the photos from last week…</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ Settings: Online accounts ============ -->
+  <div class="win" id="w-settings" style="left:125px;top:80px;width:1030px;height:610px">
+    <div class="wtab"><span class="box"></span>Settings<span class="box zoom"></span></div>
+    <div class="wbody">
+      <div class="sbody">
+        <div class="side">
+          <div class="fitem">Home</div>
+          <div class="facct shut" style="text-transform:none;font-size:13px;color:var(--text);font-weight:600">Personalization</div>
+          <div class="facct shut" style="text-transform:none;font-size:13px;color:var(--text);font-weight:600">System</div>
+          <div class="facct shut" style="text-transform:none;font-size:13px;color:var(--text);font-weight:600">Devices</div>
+          <div class="facct shut" style="text-transform:none;font-size:13px;color:var(--text);font-weight:600">Network</div>
+          <div class="facct" style="text-transform:none;font-size:13px;color:var(--text);font-weight:600">Accounts</div>
+          <div class="fitem sel sub">Online accounts</div>
+          <div class="fitem sub">Users and Accounts</div>
+          <div style="height:1px;background:var(--hair);margin:8px 12px"></div>
+          <div class="facct shut" style="text-transform:none;font-size:13px;color:var(--text);font-weight:600">About R5</div>
+          <div class="field search"><svg viewBox="0 0 24 24"><use href="#i-search"/></svg>Search</div>
+        </div>
+        <div class="page">
+          <div class="phead"><div><div class="cat">Accounts</div><h1>Online accounts</h1><div class="d">Mail and other online services</div></div>
+            <span class="pic"><span class="pv" style="width:40px;height:40px;display:flex;align-items:center;justify-content:center;border-radius:10px;background:var(--accsoft);color:var(--accent)"><svg style="width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.6" viewBox="0 0 24 24"><use href="#i-mail"/></svg></span></span></div>
+          <div class="pcontent">
+            <div class="acard"><span class="pv"><svg viewBox="0 0 24 24"><use href="#i-cloud"/></svg></span><div><div class="a1">anna@outlook.com</div><div class="a2">Microsoft · <span class="state">Signed in</span></div></div>
+              <div class="acts"><span class="sw"><i></i>Mail</span><span class="sw"><i></i>Notifications</span><span class="btn">Remove…</span></div></div>
+            <div class="acard"><span class="pv"><svg viewBox="0 0 24 24"><use href="#i-key"/></svg></span><div><div class="a1">anna.devries@gmail.com</div><div class="a2">Google, app password · <span class="state">Signed in</span></div></div>
+              <div class="acts"><span class="sw"><i></i>Mail</span><span class="sw off"><i></i>Notifications</span><span class="btn">Remove…</span></div></div>
+            <div class="acard"><span class="pv"><svg viewBox="0 0 24 24"><use href="#i-at"/></svg></span><div><div class="a1">anna@gmx.net</div><div class="a2">GMX · <span class="state warn">Needs sign-in</span></div></div>
+              <div class="acts"><span class="btn">Sign in again…</span><span class="btn">Remove…</span></div></div>
+            <span class="btn acc" style="margin-top:4px"><svg><use href="#i-new"/></svg>Add account…</span>
+          </div>
+          <div class="bottom"><span class="btn lockb"><svg><use href="#i-lock"/></svg></span><span class="btn">Revert</span><span class="btn dis">Defaults</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ Add account dialog ============ -->
+  <div class="win dlg" id="w-add" style="left:330px;top:170px;width:620px;height:410px;z-index:4">
+    <div class="wtab"><span class="box"></span>Add account</div>
+    <div class="wbody" style="box-shadow:0 14px 40px rgba(10,20,40,.4)">
+      <div class="dh"><h1>Add an account</h1><p>Choose who provides your mail.</p></div>
+      <div class="cards">
+        <div class="cc sel"><span class="rad"></span><span class="pv"><svg viewBox="0 0 24 24"><use href="#i-cloud"/></svg></span><div class="t">Microsoft</div><div class="s">Outlook.com, Hotmail, Microsoft 365</div></div>
+        <div class="cc"><span class="rad"></span><span class="pv"><svg viewBox="0 0 24 24"><use href="#i-mail"/></svg></span><div class="t">Google</div><div class="s">Gmail and Google Workspace</div></div>
+        <div class="cc"><span class="rad"></span><span class="pv"><svg viewBox="0 0 24 24"><use href="#i-key"/></svg></span><div class="t">iCloud</div><div class="s">With an app-specific password</div></div>
+        <div class="cc"><span class="rad"></span><span class="pv"><svg viewBox="0 0 24 24"><use href="#i-key"/></svg></span><div class="t">Yahoo</div><div class="s">Yahoo and AOL, with an app password</div></div>
+        <div class="cc"><span class="rad"></span><span class="pv"><svg viewBox="0 0 24 24"><use href="#i-at"/></svg></span><div class="t">Other account</div><div class="s">Fastmail, GMX, WEB.DE and any IMAP mail</div></div>
+      </div>
+      <div style="flex:1"></div>
+      <div class="dfoot"><span class="btn">Cancel</span><span class="btn acc">Continue in your browser</span></div>
+    </div>
+  </div>
+
+  <!-- ============ Sign in: waiting for the browser ============ -->
+  <div class="win dlg" id="w-signin" style="left:400px;top:210px;width:480px;height:290px;z-index:4">
+    <div class="wtab"><span class="box"></span>Add account</div>
+    <div class="wbody" style="box-shadow:0 14px 40px rgba(10,20,40,.4)">
+      <div class="dh" style="text-align:center;padding-top:22px"><div class="spin"></div><h1>Finish signing in in your browser</h1><p>Your browser shows Microsoft's sign-in page. When you are done there, you come back here by yourself.</p></div>
+      <div class="bnote">R5 never sees your Microsoft password. It only keeps a key that lets Sendan read and send your mail, locked in your key store.</div>
+      <div style="flex:1"></div>
+      <div class="dfoot"><span class="btn">Open the page again</span><span class="btn">Cancel</span></div>
+    </div>
+  </div>
+
+  <!-- ============ notification ============ -->
+  <div class="notif"><span class="av" style="background:#2b8a3e">PJ</span><div><div class="app">Sendan · anna@outlook.com</div><div class="t">Pieter Jansen</div><div class="s">Photos and the plan for Saturday</div></div></div>
+
+  <!-- ============ notes ============ -->
+  <div class="callout c-inbox" style="left:58px;top:440px;width:190px"><b>BSidebar</b> with <b>BSidebarItem</b>s: All inboxes (a query over every account), then each account. The count is the unread mail in that folder.</div>
+  <div class="callout c-inbox" style="left:300px;top:640px;width:330px">Each row is a file in <b>~/mail/&lt;account&gt;/&lt;folder&gt;</b> with <b>MAIL:</b> attributes; the list is a live <b>BQuery</b>. Unread: bold with a blue bar (<b>MAIL:status</b>). mail_daemon fetches; Sendan never talks to a server.</div>
+  <div class="callout c-inbox" style="left:930px;top:560px;width:250px">Plain text: a <b>BTextView</b>. Servo is not started. The notification is the <b>notifier</b> filter; a click opens this message. The count is on the Deskbar icon.</div>
+  <div class="callout c-html" style="left:860px;top:600px;width:330px">HTML: <b>BServoView</b> (libr5servo), scripts off, no network of its own. <b>cid:</b> pictures come from the message. Internet pictures only after "Show pictures". The sheet is white in every mode. Without Servo: plain text.</div>
+  <div class="callout c-compose" style="left:1010px;top:140px;width:200px">Compose is its own window, opaque. To completes from People (<b>application/x-person</b>). Spelling: <b>BSpellChecker</b> (libr5spell). Sent as plain text plus HTML.</div>
+  <div class="callout c-accounts" style="left:20px;top:700px;width:420px">A Settings add-on page under Accounts (<b>settings_online</b>, id <b>online</b>), after Users and Accounts by the alphabetical rule. Opaque in every mode. Not locked: your own accounts. Defaults is gray (no factory setup).</div>
+  <div class="callout c-accounts" style="left:870px;top:700px;width:340px">No provider logos. Tokens and passwords: <b>BKeyStore</b>, keyring "Online accounts". The list: <b>BOnlineAccountRoster</b> (libr5online, proposed).</div>
+  <div class="callout c-add" style="left:960px;top:200px;width:250px"><b>BChoiceCard</b>s. Microsoft and Google go through the browser; the others ask address and password with a note on how to make an app password. Proton is not in the first version.</div>
+  <div class="callout c-signin" style="left:900px;top:230px;width:290px"><b>BSignInRequest::Go(BInvoker*)</b> (proposed): opens the browser, waits on 127.0.0.1 for the answer (RFC 8252, PKCE). No web view in Settings.</div>
+</div>
+
+<script>
+const state={scene:'inbox',mode:'light',fx:'glass',notes:'notes'};
+const desk=document.getElementById('desk');
+function apply(){
+  desk.className='desk '+state.mode+' '+state.fx+(state.notes==='clean'?' clean':'')+' scene-'+state.scene;
+  document.querySelectorAll('.bar button').forEach(b=>{
+    const k=Object.keys(b.dataset)[0];b.classList.toggle('on',state[k]===b.dataset[k]);});
+  location.hash=state.scene+'-'+state.mode+'-'+state.fx+'-'+state.notes;
+}
+document.querySelectorAll('.bar button').forEach(b=>b.onclick=()=>{const k=Object.keys(b.dataset)[0];state[k]=b.dataset[k];apply();});
+const h=location.hash.slice(1).split('-');
+if(h.length===4){[state.scene,state.mode,state.fx,state.notes]=h;}
+apply();
+</script>
+</body>
+</html>

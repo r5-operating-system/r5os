@@ -1,0 +1,205 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+
+# Sendan: a native R5 email client (design)
+
+Status: design. The owner set the plan in two question rounds on 9 Dec 2026. Nothing here is built. No code starts until the owner approves this document and the mockup (`mail-mockup/`).
+
+Sendan is R5's email program. It looks and feels a bit like Mail on Windows (folders, list and reading pane side by side), but it is built the BeOS way. Every message is a file on BFS with `MAIL:` attributes, so Tracker queries, the Deskbar and other programs keep working. Fetching and sending stay with Haiku's `mail_daemon`. Accounts live in one Settings page that the Cloud Kit can use later.
+
+## Decisions
+
+| # | Question | Decision (owner, 9 Dec 2026) |
+|---|---|---|
+| 1 | Extend Haiku Mail or make a new app | **A new app on Haiku's engine.** A new R5 window on `mail_daemon`, `libmail` and the BFS mail files. Haiku's Mail stays installed |
+| 2 | Where accounts live in Settings | **Accounts > Online accounts**, a new page under the Accounts category. Later the Cloud Kit uses the same Microsoft and Google sign-in, so one sign-in covers both mail and files |
+| 3 | Providers in the first version | **Microsoft and Gmail, plus "Other account"** with ready-made settings for iCloud, Yahoo, Fastmail, and GMX and WEB.DE (app password or the account password), and plain IMAP. **Proton comes later**, after Proton Mail Bridge is ported (see "Proton") |
+| 4 | Sign-in without a browser engine in the app | **Through the browser.** Settings opens the provider's sign-in page in R5's browser and gets the answer back on a loopback address (RFC 8252). No web view in Settings |
+| 5 | Window layout | **Three columns**, like Mail on Windows: accounts and folders on the left, the message list in the middle (two lines per message), the reading pane on the right. A double click opens a message in a window of its own |
+| 6 | HTML mail | **Servo, locked down.** Asked on 9 Dec: "can you use our Servo port for this?" Decision: the reading pane shows HTML with `BServoView` (`libr5servo.so`). Scripts are off, and Servo makes no network requests of its own: Sendan supplies every resource. Pictures inside the message show. Pictures from the internet show only after a click on "Show pictures". Without Servo, or for a plain-text message, the pane is a text view |
+| 7 | Notifications | **A notification and a count.** An R5 notification with the sender and the subject, and a click opens that message. The number of unread messages sits on Sendan's Deskbar icon. Each account turns notifications on or off on the Online accounts page |
+| 8 | Name | **Sendan** (owner's own name, in the line of Writan). Signature `application/x-vnd.R5-Sendan` |
+| 9 | Servo conditions | Confirmed with decision 6: scripts off, no own network traffic, internet pictures after a click, plain text without Servo |
+| 10 | Gmail and Google's paid check | **App password now, Google sign-in in test mode.** Anyone can add Gmail with a Google app password, which is free but needs 2-Step Verification. Sign in with Google stays in Google's test mode for the R5 team and testers (at most 100). Before a release the owner decides whether the yearly security assessment (CASA) is worth the money |
+| 11 | Default mail program | **Sendan** opens mail files (`text/x-email`) and `mailto:` links. Haiku's Mail stays installed and can be picked with "Open with" |
+
+## Inventory
+
+Reuse first. This is the table of rule 3 (`AGENTS.md`, `docs/LIBR5.md`), shown to the owner on 9 Dec 2026.
+
+| Piece | Exists (Haiku or R5) | Missing |
+|---|---|---|
+| A message as a file | `MAIL:` attributes and the type `text/x-email` (`headers/os/mail/E-mail.h`): `MAIL:from`, `MAIL:to`, `MAIL:subject`, `MAIL:when`, `MAIL:status`, `MAIL:flags`, `MAIL:read`, `MAIL:thread`, `MAIL:account`, `MAIL:account_id`. Indexed, so Tracker queries work. `text/x-partial-email` for a header-only message. `BEmailMessage` reads and writes them | Nothing. Sendan adds no attributes of its own in the first version |
+| Fetch and send | `mail_daemon` (`src/servers/mail`) with the add-ons `imap`, `pop3` and `smtp` (`src/add-ons/mail_daemon`), filters `spam_filter`, `match_header`, `notifier`, `fortune`. `BMailDaemon` (`MailDaemon.h`) to check now, send now, count new mail. R5 already has two fixes in `distro/mail` (POP3 flush, the obsolete UT zone) | IMAP `IDLE` (`IMAPConnectionWorker.cpp:879`: "Idle mode is not yet implemented"), delete and move on the server (`IMAPFolder.cpp:251`, `:479`, TODOs), `MOVE` and `UIDPLUS`. `STARTTLS` in SMTP and IMAP (only implicit TLS on 465 and 993 today; Microsoft and iCloud send only on 587 with STARTTLS). SASL `XOAUTH2` and `OAUTHBEARER` in IMAP and SMTP (only LOGIN, PLAIN, CRAM-MD5, DIGEST-MD5 today) |
+| Account settings | `BMailAccounts`, `BMailAccountSettings` (`MailSettings.h`), one BMessage file per account in `~/config/settings/Mail/accounts/`. Haiku's E-mail preferences (`src/preferences/mail`) with `AutoConfig` (MX lookup by `DNSQuery`) and the `ProviderInfo` list | A link from a mail account to an online account (one field), the Settings page |
+| Passwords | `BKeyStore`, `BPasswordKey` (`headers/os/app/KeyStore.h`). R5's `keystore_server` (`distro/keystore`) encrypts the key store with the sign-in password through the Security Kit (`KeyStoreCrypto.cpp`), with "may this application use this key?" (`AppAccessRequestWindow`). Try R5 keeps it in memory only (`docs/MULTIUSER.md`) | Haiku's mail keeps the password in the account file, only XORed with a fixed key (`src/kits/mail/crypt.cpp`). That moves to the key store (see "Secrets") |
+| Online accounts | Users and Accounts under Accounts (`distro/settings/AccountsModule.cpp`) is for the people on this computer, not online services. The Cloud Kit (owner, 23 Nov 2026) needs the same Microsoft and Google sign-in, but it is a plan with no code | OAuth 2.0 sign-in, token refresh, the account list: a small shared library (see "Online Accounts Kit"). The Settings page `online` |
+| Settings page frame | `ModuleAPI.md`, `BPageHeader`, `BActionCard`, `BChoiceCard`, `BTextField`, `BPasswordControl`, `BNote`, `BAccentButton`, `BSegmentedControl` (libr5ui, `docs/APPEARANCE-KIT.md`) | Only the page |
+| Main window | `BSidebar`, `BSidebarItem` (folding list with a count), `BToolButton`, `BAboutPanel`, `BSettingsWindow` (libr5ui). `BQuery` and live queries for the list. `BColumnListView` (Haiku private shared kit, used by Tracker-like programs) | The two-line message list row, the reading pane header. Haiku's Mail opens one message per window and leaves mailboxes to Tracker |
+| HTML mail | `BServoView` (`<r5/BServoView.h>`, `libr5servo.so`, package `r5servo`, R5Book `servo-view.html`) with `LoadHTML()`. Haiku's Mail shows plain text only | A switch to turn scripts off, and a hook that answers every resource load (`cid:` pictures from the message, internet pictures only after a click). Both go in servo-haiku first (see "HTML mail") |
+| Compose | Haiku Mail's `AddressTextControl` (People lookup), `Enclosures`, `Signature`, the spelling of Writan (`libr5spell.so`, `BSpellChecker`) | Nothing new beyond the window |
+| Contacts | People files (`application/x-person`, `META:email` and the other `META:` attributes), queried by Haiku Mail's address field | Nothing |
+| Notifications and Deskbar | The `notifier` filter (`BNotification`), the Deskbar view of `mail_daemon` (`DeskbarView.cpp`), R5's notification server and its style | A click target on the notification (`BNotification::SetOnClickApp` and a file ref exist), the count on Sendan's icon |
+| Translation | `B_TRANSLATE`, catkeys in `distro/catalogs` (`translations-rule`) | Only Sendan's own strings |
+
+## How the parts fit
+
+```
+Settings > Accounts > Online accounts            Sendan (the window)
+  |  add, remove, sign in                           |  reads files, queries,
+  v                                                 |  asks mail_daemon to
+libr5online.so  ---- tokens ---->  keystore_server  |  check, send, move
+  ^  (refresh)                         ^            v
+  |                                    |       mail_daemon + add-ons
+  +------- imap / smtp add-ons --------+       (imap, smtp, filters)
+                                                    |
+                                           ~/mail/<account>/<folder>/*  (BFS files with MAIL: attributes)
+```
+
+- **Sendan never talks to a mail server.** It shows the files that `mail_daemon` writes, and asks `mail_daemon` to fetch, send, move, delete and mark. So Tracker, a query in the Deskbar, and another mail program see the same mail.
+- **`mail_daemon` stays the engine.** The changes are fixes in the add-ons (IDLE, server-side move and delete, STARTTLS, OAuth SASL), copied into `distro/mail` with SPDX-Snippet tags. Haiku's Mail and Sendan use the same engine.
+- **Where the mail is.** As today: `~/mail/<account>/<folder>/`, one file per message. IMAP folders are folders. Drafts, Sent and Trash map to the server's special folders (`\Drafts`, `\Sent`, `\Trash`, RFC 6154).
+
+## Sendan
+
+Main window (`mail-mockup/`):
+
+- **Left:** the accounts and their folders in a `BSidebar`. At the top, "All inboxes" (a query over every account). Each folder shows its unread count. Favourites (Inbox, Drafts, Sent) come first under each account, the other folders fold.
+- **Middle:** the message list. Two lines per message: the sender and the time, then the subject and the first line of text. Unread is bold with a blue bar on the left. A paperclip for an attachment, a flag for a flagged one. Above the list: Search (a `BQuery` on the `MAIL:` attributes, plus the text through the index when there is one) and the filter All, Unread, Flagged.
+- **Right:** the reading pane. The heading is the subject, the sender with the People picture when there is one, the recipients, the time. The buttons are Reply, Reply all, Forward, Delete, Flag and Move. Attachments are chips under the heading that open with "Open with" or save with a `BFilePanel`.
+- **Toolbar:** New message, Check now, and the window's search. A menu bar stays (File, Edit, Message, View, Help), because R5 programs have one.
+- **Compose** is a window of its own: From (the account), To, Cc, Bcc (shown on request), Subject, the text, attachments, Send. To and Cc complete from People. Spelling as in Writan. The text is plain or simple rich text (bold, italic, lists, links). It is sent as `multipart/alternative`, plain text plus HTML.
+- **A message in its own window** on a double click, with the same reading pane.
+
+Sendan's own settings (reading, compose, signatures) are a `BSettingsWindow` inside the program, like Writan's. Accounts are not there. Its "Accounts…" item opens Settings on Online accounts (`r5_settings_open_page("online")`).
+
+## Settings: Online accounts
+
+A page under Accounts, the add-on `settings_online`, id `online`, after Users and Accounts by the alphabetical rule. Subtitle and card: "Mail and other online services". The icon is Sendan's with the Settings wrench.
+
+- A card per account: the provider's logo is not used (trademarks). Instead the card shows a generic envelope or cloud picture, the address, the provider name in text, and the state (Signed in, Needs sign-in, Off).
+- Under each card: Mail on or off, Notifications on or off, "Sign in again", Remove (asks first, and never deletes the mail files).
+- "Add account…" shows the choice as `BChoiceCard`s: Microsoft (Outlook.com, Hotmail, Microsoft 365), Google (Gmail), iCloud, Yahoo, Other account. Proton is shown as "Proton (later)" only once its step starts; not in the first version.
+- Microsoft and Google: "Continue in your browser". The page waits with a Cancel button while the browser is open, and shows the address when the answer comes back.
+- iCloud, Yahoo, Fastmail, GMX, WEB.DE and Gmail by app password: address and password, with a `BNote` that says where to make an app password for that provider. Servers come from the built-in list, so no server fields are shown.
+- Other account: address and password. The servers come from the built-in list, then Thunderbird's autoconfig lookup, then a guess (`imap.`, `smtp.`, MX through Haiku's `DNSQuery`). "Server settings…" opens the fields by hand. POP3 is only offered there.
+- The page is not locked: these are the signed-in person's own accounts. A change applies at once. Revert puts back the account list from when the page was opened, but cannot undo a sign-out at the provider. Defaults is gray (no factory setup).
+
+## Online Accounts Kit
+
+The sign-in is needed by Settings, the `imap` and `smtp` add-ons, and later the Cloud Kit. So it goes in a shared library (`AGENTS.md`, LibR5). Proposed, to be shown to the owner with the first implementation round:
+
+- `libr5online.so`, header `<OnlineAccounts.h>`, namespace `BOnlineKit`, source `distro/online`, MIT. Both images.
+- `BOnlineAccount`: one account (id, provider, address, display name, services). `InitCheck()`, `status_t` results, archived as a `BMessage`.
+- `BOnlineAccountRoster`: the list of accounts, `StartWatching(BMessenger)` for changes, like `BLocaleRoster` and `BMediaRoster`.
+- `BSignInRequest`: the sign-in, in the shape of `BAlert`: `Go()` and `Go(BInvoker*)`, the answer as a `BMessage` with the new account id or the error. It opens the browser with `BRoster::Launch()` on the `https` type, listens on `127.0.0.1` on a random port, checks the `state` value, and trades the code for tokens with PKCE.
+- `r5_online_get_access_token(accountID, service, BString* token)`: a quiet C call. It gives a token that is still valid, and refreshes it first when it is not. The `imap` and `smtp` add-ons call it before they log in.
+- The account list is `~/config/settings/r5-online/accounts` (BMessage, no secrets). Tokens and passwords go in the key store.
+
+The calls are checked against the Be Book shape: the nearest Haiku classes are `BAlert` for the request, `BLocaleRoster` for the roster, `find_directory()` for the C call.
+
+## Protocols
+
+| What | Standard | Note |
+|---|---|---|
+| Fetch | IMAP4rev1 (RFC 3501) with `IDLE` (RFC 2177), `MOVE` (RFC 6851), `UIDPLUS` (RFC 4315), `SPECIAL-USE` (RFC 6154) | Haiku's `imap` add-on has IMAP4rev1; the others are missing (inventory). POP3 stays for Other account only |
+| Send | SMTP submission (RFC 6409) on 587 with `STARTTLS` (RFC 3207), or 465 with implicit TLS (RFC 8314) | STARTTLS is missing today |
+| Sign in by token | SASL `XOAUTH2` (Google, Microsoft) and `OAUTHBEARER` (RFC 7628) | New in both add-ons |
+| Sign-in flow | OAuth 2.0 authorization code (RFC 6749) with PKCE (RFC 7636) and a loopback redirect for native apps (RFC 8252, section 7.3) | Works for Microsoft and Google. No client secret is kept in R5 |
+| Finding servers | The built-in list, Thunderbird's autoconfig (ISPDB) lookup, Haiku's MX lookup | The ISPDB is queried online and not copied into R5 |
+| Message format | RFC 5322, MIME (RFC 2045 to 2049), `multipart/alternative` for sending | `BEmailMessage` |
+
+### Providers
+
+| Provider | How | Servers | What the person needs | First version |
+|---|---|---|---|---|
+| Microsoft (Outlook.com, Hotmail, Live, Microsoft 365) | OAuth 2.0, `XOAUTH2` | `outlook.office365.com` 993, `smtp-mail.outlook.com` 587 STARTTLS (Microsoft 365: `smtp.office365.com` 587) | Nothing. Microsoft turned password sign-in off for these accounts. Some Microsoft 365 organisations require their administrator to allow the app first | Yes |
+| Google (Gmail, Google Workspace) | App password now; OAuth 2.0 (`XOAUTH2`) in test mode | `imap.gmail.com` 993, `smtp.gmail.com` 465 | For the app password: 2-Step Verification on and an app password made in the Google account. OAuth: listed as a tester until the CASA decision (decision 10) | Yes |
+| iCloud | App password | `imap.mail.me.com` 993, `smtp.mail.me.com` 587 STARTTLS | Two-factor sign-in on and an app-specific password | Yes |
+| Yahoo, AOL | App password | `imap.mail.yahoo.com` 993, `smtp.mail.yahoo.com` 465 (AOL: `imap.aol.com`, `smtp.aol.com`) | An app password from the account's security page | Yes |
+| Fastmail | App password | `imap.fastmail.com` 993, `smtp.fastmail.com` 465 | An app password. Fastmail also has JMAP, not used now | Yes |
+| GMX, WEB.DE | Password | `imap.gmx.net` / `imap.web.de` 993, `mail.gmx.net` / `smtp.web.de` 587 STARTTLS | IMAP turned on in the web mail settings first (off by default) | Yes |
+| Other IMAP | Password | Autoconfig or by hand | Whatever the provider says | Yes |
+| Proton | Through Proton Mail Bridge on `127.0.0.1` | Bridge's own IMAP and SMTP ports | A paid Proton plan and Bridge running on the same computer | Later |
+
+Why these: Microsoft and Google are the two largest, and the owner asked for them. iCloud, Yahoo, Fastmail, GMX and WEB.DE (the large German providers) are well known and need nothing new: they are the same IMAP and SMTP with a password, so only a line in the built-in list each. Protocol work is the same for all of them.
+
+Before the first sign-in works, R5 must register an app with Microsoft (Entra ID, a public client with the loopback redirect, scopes `IMAP.AccessAsUser.All`, `SMTP.Send`, `offline_access`) and with Google (a Cloud project in test mode, scope `https://mail.google.com/`). That registration is the owner's step, with an R5 project account, not a personal one. The client ids are written in the library. They are not secrets (a public client with PKCE).
+
+### Google's check (CASA)
+
+Google calls full mail access (`https://mail.google.com/`) a restricted scope. An app that asks for it for anyone outside its testers needs Google's verification plus a yearly security assessment by an approved lab (CASA), which costs money every year. Until then Google allows at most 100 test users, who see an "unverified app" warning. On 23 Nov 2026 the owner chose no paid CASA for the Cloud Kit. So, decision 10: Gmail works for everyone with an app password, Sign in with Google stays in test mode, and the owner decides about CASA before a release. Limit: Google may stop app passwords one day. That would make CASA the only way, and the decision comes back.
+
+### Proton
+
+Proton encrypts mail end to end and has no IMAP of its own. A desktop mail program reaches Proton only through **Proton Mail Bridge**, Proton's own program. Bridge signs in to Proton, decrypts on the computer and offers IMAP and SMTP on `127.0.0.1`.
+
+- **License:** GPL-3.0 (the `proton-bridge` repository on GitHub; whether `-only` or `-or-later` is read from the file headers before any port). As a separate program that Sendan talks to over IMAP, it does not touch Sendan's MIT license. A shipped Bridge brings the GPL source offer (`docs/LICENSING.md`).
+- **A separate program:** written in Go, with a Qt window or a command line mode. It keeps its own vault and asks the system's keychain for the vault key.
+- **Runs on R5?** No. Proton ships it for Windows, macOS and Linux only. A port needs Go on R5 (Haiku has a Go port, its age and completeness are not checked here), Bridge's Go libraries, its use of cgo, and a keychain back end (R5's key store would be a new back end). It is not checked how much of that works.
+- **Paid only:** Bridge works only with a paid Proton plan.
+- **Alternatives:** none that are honest. Running Bridge on another computer and reaching it over the network sends decrypted mail over the LAN; not recommended.
+
+Decision 3: Proton is a later step. That step starts with a check (does Go and Bridge build on R5, which license line, which keychain), reported to the owner before any port.
+
+## Secrets
+
+- Tokens (the refresh token, the current access token and its end time) and passwords go in `BKeyStore`, keyring `Online accounts`, one `BPasswordKey` per account with the account id as the identifier. R5's key store is encrypted with the sign-in password (`distro/keystore`). In Try R5 it is in memory only, and Sign in already says so.
+- Only `libr5online.so` reads them, inside the process that asks: Settings, `mail_daemon`. The key store's "may this application use this key?" protects them from other programs.
+- The XOR password of Haiku's mail settings (`crypt.cpp`) is not used for new accounts. An existing Haiku mail account is moved: the first start of `mail_daemon` after the change moves the password to the key store and removes it from the account file. That code goes in `distro/mail` with SPDX-Snippet tags.
+- No token, password, authorization code or PKCE verifier in a log, in argv, in a URL other than the provider's own, or in What's new. The loopback answer page says only "You can close this tab".
+- Remove an account: the keys are removed. When the provider offers a revoke address, the token is revoked there too.
+
+## HTML mail
+
+Decision 6. The reading pane holds a `BServoView` for an HTML part and a `BTextView` for plain text.
+
+- **One engine per program** (R5Book, `servo-view.html`). Sendan runs Servo on a thread of its own, as Aomi does, so the main window and separate message windows share it.
+- **Scripts off.** Servo must run no script in a message. If `libr5servo.so` has no switch for that, it is added in servo-haiku first (a new call at the end of `r5_servo_abi.h`, MIT, with a `WHY`).
+- **No network of its own.** Every load goes through Sendan: `cid:` pictures are answered from the message's own parts, everything else is refused until "Show pictures". Then it fetches only pictures (no CSS, no fonts, no frames). Links open in the browser, never in the pane. This needs a load hook in servo-haiku if `r5_servo_abi.h` lacks one.
+- **No forms, no frames.** Forms are shown but do not submit. Frames and `<object>` are refused.
+- **Without Servo:** when `libr5servo.so` is missing, or does not start, the pane converts the HTML to plain text (as Haiku's Mail does) and says "Shown as plain text" with no error. A setting "Always show plain text" is in Sendan's own settings.
+- **Light and dark:** `SetColorScheme(dark)`. A message with its own colours keeps them on a white sheet, like the Writan page.
+- **Cost:** Servo draws with Zink on the GPU or on Lavapipe. Without a GPU the first HTML message after start takes longer (shaders, R5Book). Plain text never starts Servo.
+
+## Notifications and the Deskbar
+
+- The `notifier` filter of `mail_daemon` sends the notification: sender and subject, Sendan's icon, a click opens that message in Sendan (`BNotification::SetOnClickApp`, `SetOnClickFile`). Several messages at once become one notification ("5 new messages"). The filter is copied into `distro/mail` for the click and the per-account switch.
+- The unread count is on Sendan's Deskbar icon when Sendan runs, and on `mail_daemon`'s Deskbar view when it does not (both from the same query, `MAIL:status == New`).
+- Notifications per account are switched on the Online accounts page. The general on and off and the look stay on the Notifications page.
+
+## The window look
+
+- The R5 frame: yellow Haiku tab, 1 px line. Colours are R5 Modern light (A1) and dark (A2) from `THEMING.md`.
+- With a GPU: the folder column and the toolbar are glass. The message list and the reading pane are opaque (a list and a letter stay readable). Without a GPU every part is opaque with the same layout (`design-briefs-glass`).
+- Icons: Haiku's own icons and `libr5icons` line glyphs; the mockup uses line stand-ins.
+- Settings' Online accounts page is opaque in every mode, like all Settings pages.
+
+## Licensing
+
+- Sendan, `libr5online.so` and the Settings page: R5 code, MIT with SPDX.
+- Changed Haiku files (`mail_daemon` add-ons, `libmail`, `notifier`): copied into `distro/mail` with their MIT header kept and the R5 parts in SPDX-Snippet tags.
+- Servo: already in R5 (MPL-2.0 and its crates, `docs/LICENSING.md`). Sendan loads it with `dlopen()` like Aomi; a change in servo-haiku stays there.
+- Proton Mail Bridge: GPL-3.0, not shipped in the first version. If it is ported later: a separate package with its own license and source offer.
+- Provider names appear in text only. No provider logos.
+
+## Out of scope
+
+- Calendar, contacts sync, tasks (Exchange ActiveSync, EWS, Microsoft Graph, CalDAV, CardDAV).
+- JMAP, Exchange EWS and Graph mail. IMAP and SMTP only.
+- OpenPGP and S/MIME encryption and signing.
+- Proton in the first version (later step, see "Proton").
+- Server-side rules and filters; Sendan has no rules editor in the first version (the `match_header` filter stays).
+- A mail import from other programs (mbox, Outlook PST).
+- Changes to Haiku's Mail program beyond what the shared engine fixes give it.
+- Any implementation before the owner approves this document and the mockup.
+
+## Steps after approval
+
+The rounds are proposed, not planned on the roadmap (`roadmap-only-on-request`).
+
+1. **Engine:** STARTTLS, IDLE, server-side move and delete, SASL `XOAUTH2` and `OAUTHBEARER`, the password move to the key store. In `distro/mail`. Tested in QEMU with a local IMAP server and in VirtualBox against real accounts.
+2. **Online Accounts Kit and the Settings page:** `libr5online.so`, `settings_online`, the app registrations (the owner's step).
+3. **Sendan:** the window, compose, notifications, the default for `text/x-email` and `mailto:`.
+4. **Servo locked down:** the script switch and the load hook in servo-haiku, then HTML in the pane.
+5. **Later:** CASA decision, Proton check, the Cloud Kit on the same accounts.
