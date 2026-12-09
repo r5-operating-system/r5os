@@ -886,6 +886,7 @@ Since November 2026 every one of these calls reaches Login through `r5_admin_sen
 | `r5_is_recovery_system()` | Added 8 Dec 2026, at the end of `<R5Admin.h>` (recovery partition, `docs/design/INSTALLER.md`, section 16). True when this system is the recovery system: `/boot/system/settings/r5-recovery` is a regular file, not a link, owned by uid 0, that group and others cannot write. The installer writes it on the recovery partition only. The same shape as `r5_is_live_medium()`. Used by mount_server (only removable drives are mounted), Deskbar's recovery pill and the recovery app |
 | `r5_admin_volume_administrators()` | Added 8 Dec 2026, at the end of `<R5Admin.h>` (recovery). The administrators (group `admin`) of the R5 on another volume, mounted at an absolute path: its own `system/settings/etc/group` and `passwd`, read without following a link and only as regular files of at most 1 MiB. Login names and full names, in passwd order. The registrar is not asked: those accounts are not the running system's. The recovery app's sign-in list |
 | `r5_admin_verify_volume_password()` | Added 8 Dec 2026, at the end of `<R5Admin.h>` (recovery). True when the login is an administrator of the R5 on that volume and the password matches that volume's `shadow` entry. The hash check is the one of `r5_admin_verify_password()` (Argon2id through the Security Kit, legacy `crypt()` with a constant-time compare, locked accounts refused), shared in `R5Admin.cpp`; unlike it, an account without a password is always refused. Sleeps one second on failure; never logs the password. The recovery app's sign-in |
+| `r5_add_on_path_is_trusted(path)` | Added 9 Dec 2026, at the end of `<R5Admin.h>` (root services audit R1, R4, R8). True when `path` is code a uid 0 team may load. See "Trusted add-ons" below |
 
 **Passwords in a request (issue #5043, 8 Dec 2026).** A request may hold a password. Where each copy is wiped:
 
@@ -897,6 +898,29 @@ Since November 2026 every one of these calls reaches Login through `r5_admin_sen
 The field the person typed in wipes itself: `BTextView` wipes its text buffer once it has hidden typing, and turns off its undo (see "Password control"). What stays: the key presses on their way from input_server through app_server to the window, which are short `B_KEY_DOWN` messages, and a password sent with a plain `BMessenger::SendMessage()` to another team, which libbe flattens into a buffer it frees without wiping. Use `r5_admin_send()` for a password.
 
 Services: Login (accounts, unlock, relock, clock, time zone, driver blocking and driver settings; its normal messenger only answers the query) and bluetooth_server (`BT_MSG_R5_SET_RADIO`, administrator or grant; `BT_MSG_R5_AUDIO_*`, uid 0) and the power service (`kMsgPowerSetSettings`, through `BPowerRoster::SetSettings()`). Since 2 Dec 2026 they take a change only from uid 0 or a team with a grant (`r5_admin_sender_elevated()`), and Login also answers the administrator prompt (`'r5ev'`, `'r5es'`). The R5Book page is `docs/r5book/admin-kit.html`.
+
+## Trusted add-ons
+
+A program that runs as uid 0 loads code only from the system. Since 9 Dec 2026 the runtime_loader refuses, for a team whose effective uid is 0, a `load_add_on()` (and a `dlopen()` with a path) of a file that is not trusted, with `B_NOT_ALLOWED` and a line on the team's standard error. A file is trusted when:
+
+- its normalized path is inside `/boot/system/add-ons`, `/boot/system/non-packaged/add-ons`, `/boot/system/lib` or `/boot/system/non-packaged/lib`;
+- it is a regular file owned by uid 0 that group and others cannot write;
+- every folder from `/boot/system` down to it is owned by uid 0 and not writable by group or others, so nobody else can swap the file after the check;
+- for an add-on, the name given is not a symbolic link (a library may be found through its soname link; its target is checked).
+
+Everything that comes in a package passes (packagefs reports uid 0 and mode `0555` folders). A program's own `add-ons` folder next to it, `~/config` and `/tmp` do not, for uid 0. Programs of a person are unchanged.
+
+`r5_add_on_path_is_trusted(path)` in `libr5admin.so` (`<R5Admin.h>`) is the same check for any caller. A service that takes a path from a person calls it first, to refuse with a clear error before the loader does: app_server for a decorator (`AS_SET_DECORATOR`, the preview, the saved choice) and a control look (`AS_SET_CONTROL_LOOK` and the saved one). media_server uses the same check (`r5_trusted_add_on.h`) when an add-on is registered, and takes a registration only from a uid 0 team.
+
+The check itself is one private header, `headers/private/system/r5_trusted_add_on.h`, built into the runtime_loader and `libr5admin.so`. It uses only system calls, because the runtime_loader has no libroot. A name that a service appends to a system folder (a print driver or transport, a screen saver, a userlandfs file system) is first checked with `r5_is_plain_add_on_name()` (`headers/private/shared/r5_add_on_name.h`): not empty, no `/`, not `.` or `..`.
+
+```cpp
+if (!r5_add_on_path_is_trusted(path.String()))
+	return B_NOT_ALLOWED;
+```
+
+Users: app_server (decorators, control looks). Each desktop, that is each person, has its own decorator since 9 Dec 2026, saved in that person's `config/settings/system/app_server/decorator_settings`; Sign in (uid 0) always has the system one. Appearance and Settings list only the system decorators and control looks.
+
 
 ## Firmware boot entry
 
