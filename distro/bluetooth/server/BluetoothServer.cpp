@@ -44,6 +44,7 @@ static void admin_request(BMessage* request, const r5_admin_sender& sender,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+#include <DataIO.h>
 #include <driver_settings.h>
 // SPDX-SnippetEnd
 
@@ -792,6 +793,35 @@ BluetoothServer::_RadioRequestAllowed(BMessage* message) const
 	if ((rawOpcode >> 10) == 0x06)
 		return false;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The answers to a pairing request (Core 6.0, Vol 4, Part E, 7.1):
+	// only from this server's own pairing windows, never from a program,
+	// which could otherwise pair a device for everyone without the person
+	// at the screen (root services audit R12).
+	if ((rawOpcode >> 10) == OGF_LINK_CONTROL) {
+		switch (rawOpcode & 0x03ff) {
+			case 0x000b:	// Link Key Request Reply
+			case 0x000c:	// Link Key Request Negative Reply
+			case 0x000d:	// PIN Code Request Reply
+			case 0x000e:	// PIN Code Request Negative Reply
+			case 0x002b:	// IO Capability Request Reply
+			case 0x002c:	// User Confirmation Request Reply
+			case 0x002d:	// User Confirmation Request Negative Reply
+			case 0x002e:	// User Passkey Request Reply
+			case 0x002f:	// User Passkey Request Negative Reply
+			case 0x0030:	// Remote OOB Data Request Reply
+			case 0x0033:	// Remote OOB Data Request Negative Reply
+			case 0x0034:	// IO Capability Request Negative Reply
+			case 0x003d:	// Remote OOB Extended Data Request Reply
+				if (!r5_admin_is_local(message))
+					return false;
+				break;
+		}
+	}
+	// SPDX-SnippetEnd
+
 	if (fRadioEnabled)
 		return true;
 
@@ -1392,8 +1422,18 @@ BluetoothServer::_R5VoiceEnabled()
 	// The same file and line the h2generic driver reads (step 7c). By
 	// path: a bare name would follow this service's home folder, while
 	// the kernel reads the boot volume's settings.
-	void* settings = load_driver_settings(
-		"/boot/home/config/settings/kernel/drivers/h2generic");
+	// The home copy is read without following a link and without waiting
+	// on a FIFO: this service is uid 0 and the administrator owns
+	// /boot/home (root services audit R10).
+	void* settings = NULL;
+	BMallocIO homeCopy;
+	if (r5_admin_read_home_file("/boot/home",
+			"config/settings/kernel/drivers/h2generic", homeCopy, 64 * 1024)
+				== B_OK
+		&& homeCopy.Write("", 1) == 1) {
+		settings = parse_driver_settings_string(
+			(const char*)homeCopy.Buffer());
+	}
 	if (settings == NULL) {
 		settings = load_driver_settings(
 			"/boot/system/settings/kernel/drivers/h2generic");
