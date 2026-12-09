@@ -29,6 +29,8 @@ FILES = (
     "src/add-ons/mail_daemon/outbound_protocols/smtp/SMTP.cpp",
     # IMAP IDLE (docs/design/MAIL.md).
     "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPConnectionWorker.h",
+    # IMAP flags: the flag after a reply (docs/design/MAIL.md).
+    "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPFolder.cpp",
 )
 
 
