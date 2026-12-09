@@ -58,18 +58,33 @@ def run(*args: str, cwd: Path | None = None) -> str:
 
 
 def releases() -> list[tuple[int, str]]:
-    """(build, tag) of the published R5 releases with an update, newest first."""
+    """(build, tag) of the published R5 releases with an update, newest first.
+
+    One release per build: two published releases with the same build
+    number (another version label, or a release made again) would both
+    write builds/<N>. The one published last is kept, with a note."""
     raw = run("gh", "api", "--paginate", f"repos/{REPO}/releases?per_page=100",
         "--jq", ".[] | select(.draft == false) | "
-        "{tag: .tag_name, assets: [.assets[].name]}")
-    found = []
+        "{tag: .tag_name, published: .published_at, "
+        "assets: [.assets[].name]}")
+    by_build: dict[int, tuple[str, str]] = {}
     for line in raw.splitlines():
         entry = json.loads(line)
         match = TAG.match(entry["tag"])
-        if match and all(name in entry["assets"] for name in ASSETS):
-            found.append((int(match.group(1)), entry["tag"]))
-    found.sort(reverse=True)
-    return found
+        if not match or not all(name in entry["assets"] for name in ASSETS):
+            continue
+        build = int(match.group(1))
+        # ISO 8601 in UTC, so the text sorts like the time.
+        candidate = (entry.get("published") or "", entry["tag"])
+        kept = by_build.get(build)
+        if kept is not None:
+            newer, older = max(kept, candidate), min(kept, candidate)
+            print(f"note: build {build} is in two releases; {newer[1]} "
+                f"(published last) is used, not {older[1]}")
+            candidate = newer
+        by_build[build] = candidate
+    return [(build, by_build[build][1]) for build in sorted(by_build,
+        reverse=True)]
 
 
 def verify_signature(listing: Path, signature: Path) -> None:

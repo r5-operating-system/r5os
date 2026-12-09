@@ -957,6 +957,8 @@ A program that runs as uid 0 loads code only from the system. Since 9 Dec 2026 t
 - every folder from `/boot/system` down to it is owned by uid 0 and not writable by group or others, so nobody else can swap the file after the check;
 - for an add-on, the name given is not a symbolic link (a library may be found through its soname link; its target is checked).
 
+The runtime_loader checks the file it has already opened, and that it is the same file as the trusted path, so it cannot be swapped between the check and the load (for `dlopen()` since review C, 9 Dec 2026).
+
 Everything that comes in a package passes (packagefs reports uid 0 and mode `0555` folders). A program's own `add-ons` folder next to it, `~/config` and `/tmp` do not, for uid 0. Programs of a person are unchanged.
 
 `r5_add_on_path_is_trusted(path)` in `libr5admin.so` (`<R5Admin.h>`) is the same check for any caller. A service that takes a path from a person calls it first, to refuse with a clear error before the loader does: app_server for a decorator (`AS_SET_DECORATOR`, the preview, the saved choice) and a control look (`AS_SET_CONTROL_LOOK` and the saved one). media_server uses the same check (`r5_trusted_add_on.h`) when an add-on is registered, and takes a registration only from a uid 0 team.
