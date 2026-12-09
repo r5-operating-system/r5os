@@ -25,6 +25,10 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <dirent.h>
+#include <fcntl.h>
+#include <fs_attr.h>
+#include <string.h>
 // SPDX-SnippetEnd
 
 #include <File.h>
@@ -114,6 +118,304 @@ home_owner(const node_ref& packagesDirectory, uid_t& uid, gid_t& gid)
 	uid = st.st_uid;
 	gid = st.st_gid;
 	return true;
+}
+
+
+/*!	Root services audit R6, the writable files of a package in a person's
+	home (lead's decision, 9 Dec 2026). The package daemon is uid 0 and the
+	person can change everything under the home volume, also the extracted
+	copy in its administrative folder. So every part of a path is opened
+	relative to the folder before it, never through a link; a missing part
+	is created there (O_CREAT | O_EXCL | O_NOFOLLOW, mkdirat()) and given to
+	\a uid and \a gid. An existing entry is used only when it is what it
+	should be and owned by \a uid; an existing file is kept as it is.
+*/
+static const int kMaxWritableDepth = 32;
+
+
+static int
+open_directory_at(int parent, const char* name)
+{
+	return openat(parent, name,
+		O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+}
+
+
+//!	A directory the person owns (or created now for \a uid).
+static status_t
+owned_directory_at(int parent, const char* name, uid_t uid, gid_t gid,
+	int& _fd)
+{
+	bool created = mkdirat(parent, name, 0755) == 0;
+	if (!created && errno != EEXIST)
+		return errno;
+	int fd = open_directory_at(parent, name);
+	if (fd < 0)
+		return errno == ELOOP ? B_NOT_ALLOWED : errno;
+	struct stat st;
+	if (created && fchown(fd, uid, gid) != 0) {
+		status_t error = errno;
+		close(fd);
+		return error;
+	}
+	if (fstat(fd, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != uid) {
+		close(fd);
+		return B_NOT_ALLOWED;
+	}
+	_fd = fd;
+	return B_OK;
+}
+
+
+/*!	Opens the directory \a path below \a base, one part at a time. With
+	\a create, missing parts are made for \a uid and every part must be
+	owned by \a uid. "." and ".." are refused.
+*/
+static status_t
+open_path_at(int base, const BString& path, bool create, uid_t uid,
+	gid_t gid, int& _fd)
+{
+	int fd = dup(base);
+	if (fd < 0)
+		return errno;
+	int32 start = 0;
+	while (start < path.Length()) {
+		int32 end = path.FindFirst('/', start);
+		if (end < 0)
+			end = path.Length();
+		BString part(path.String() + start, end - start);
+		start = end + 1;
+		if (part.IsEmpty())
+			continue;
+		if (part == "." || part == "..") {
+			close(fd);
+			return B_NOT_ALLOWED;
+		}
+		int next;
+		status_t error = B_OK;
+		if (create)
+			error = owned_directory_at(fd, part.String(), uid, gid, next);
+		else {
+			next = open_directory_at(fd, part.String());
+			if (next < 0)
+				error = errno == ELOOP ? B_NOT_ALLOWED : errno;
+		}
+		close(fd);
+		if (error != B_OK)
+			return error;
+		fd = next;
+	}
+	_fd = fd;
+	return B_OK;
+}
+
+
+static status_t
+copy_attributes(int source, int target)
+{
+	DIR* attributes = fs_fopen_attr_dir(source);
+	if (attributes == NULL)
+		return B_OK;
+	status_t error = B_OK;
+	while (dirent* entry = fs_read_attr_dir(attributes)) {
+		attr_info info;
+		if (fs_stat_attr(source, entry->d_name, &info) != 0
+			|| info.size < 0 || info.size > 1024 * 1024) {
+			continue;
+		}
+		char* data = (char*)malloc(info.size > 0 ? info.size : 1);
+		if (data == NULL) {
+			error = B_NO_MEMORY;
+			break;
+		}
+		ssize_t got = fs_read_attr(source, entry->d_name, info.type, 0,
+			data, info.size);
+		if (got >= 0) {
+			fs_write_attr(target, entry->d_name, info.type, 0, data,
+				got);
+		}
+		free(data);
+	}
+	fs_close_attr_dir(attributes);
+	return error;
+}
+
+
+static status_t
+copy_file_at(int sourceParent, const char* sourceName, int targetParent,
+	const char* targetName, mode_t mode, uid_t uid, gid_t gid)
+{
+	int target = openat(targetParent, targetName,
+		O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode & 0777);
+	if (target < 0) {
+		if (errno != EEXIST)
+			return errno;
+		// Already there: keep the person's file, if it is one.
+		int existing = openat(targetParent, targetName,
+			O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+		if (existing < 0)
+			return B_NOT_ALLOWED;
+		struct stat st;
+		bool ok = fstat(existing, &st) == 0 && S_ISREG(st.st_mode)
+			&& st.st_uid == uid;
+		close(existing);
+		return ok ? B_OK : B_NOT_ALLOWED;
+	}
+
+	status_t error = fchown(target, uid, gid) == 0 ? B_OK : errno;
+	int source = -1;
+	if (error == B_OK) {
+		source = openat(sourceParent, sourceName,
+			O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+		struct stat st;
+		if (source < 0)
+			error = errno == ELOOP ? B_NOT_ALLOWED : errno;
+		else if (fstat(source, &st) != 0 || !S_ISREG(st.st_mode))
+			error = B_NOT_ALLOWED;
+	}
+	char buffer[16 * 1024];
+	while (error == B_OK) {
+		ssize_t got = read(source, buffer, sizeof(buffer));
+		if (got < 0) {
+			if (errno == EINTR)
+				continue;
+			error = errno;
+			break;
+		}
+		if (got == 0)
+			break;
+		for (ssize_t done = 0; error == B_OK && done < got;) {
+			ssize_t written = write(target, buffer + done, got - done);
+			if (written < 0 && errno != EINTR)
+				error = errno;
+			else if (written > 0)
+				done += written;
+		}
+	}
+	if (error == B_OK)
+		error = copy_attributes(source, target);
+	if (source >= 0)
+		close(source);
+	close(target);
+	if (error != B_OK)
+		unlinkat(targetParent, targetName, 0);
+	return error;
+}
+
+
+static status_t
+copy_entry_at(int sourceParent, const char* sourceName, int targetParent,
+	const char* targetName, uid_t uid, gid_t gid, int depth)
+{
+	if (depth > kMaxWritableDepth)
+		return B_NOT_ALLOWED;
+
+	struct stat st;
+	if (fstatat(sourceParent, sourceName, &st, AT_SYMLINK_NOFOLLOW) != 0)
+		return errno;
+
+	if (S_ISREG(st.st_mode)) {
+		return copy_file_at(sourceParent, sourceName, targetParent,
+			targetName, st.st_mode, uid, gid);
+	}
+
+	if (S_ISLNK(st.st_mode)) {
+		char link[B_PATH_NAME_LENGTH];
+		ssize_t length = readlinkat(sourceParent, sourceName, link,
+			sizeof(link) - 1);
+		if (length < 0)
+			return errno;
+		link[length] = '\0';
+		if (symlinkat(link, targetParent, targetName) != 0)
+			return errno == EEXIST ? B_OK : errno;
+		if (fchownat(targetParent, targetName, uid, gid,
+				AT_SYMLINK_NOFOLLOW) != 0) {
+			status_t error = errno;
+			unlinkat(targetParent, targetName, 0);
+			return error;
+		}
+		return B_OK;
+	}
+
+	if (!S_ISDIR(st.st_mode))
+		return B_OK;
+
+	int target;
+	status_t error = owned_directory_at(targetParent, targetName, uid, gid,
+		target);
+	if (error != B_OK)
+		return error;
+	int source = open_directory_at(sourceParent, sourceName);
+	if (source < 0) {
+		error = errno == ELOOP ? B_NOT_ALLOWED : errno;
+		close(target);
+		return error;
+	}
+	DIR* directory = fdopendir(source);
+	if (directory == NULL) {
+		error = errno;
+		close(source);
+		close(target);
+		return error;
+	}
+	while (error == B_OK) {
+		dirent* entry = readdir(directory);
+		if (entry == NULL)
+			break;
+		if (strcmp(entry->d_name, ".") == 0
+			|| strcmp(entry->d_name, "..") == 0) {
+			continue;
+		}
+		error = copy_entry_at(source, entry->d_name, target, entry->d_name,
+			uid, gid, depth + 1);
+	}
+	closedir(directory);
+	close(target);
+	return error;
+}
+
+
+//!	Copies the writable file \a path from \a extracted into \a root.
+static status_t
+add_home_writable_file(BDirectory& extracted, BDirectory& root,
+	const BString& path, uid_t uid, gid_t gid)
+{
+	BString parentPath;
+	BString leaf(path);
+	int32 slash = path.FindLast('/');
+	if (slash >= 0) {
+		parentPath.SetTo(path.String(), slash);
+		leaf.SetTo(path.String() + slash + 1);
+	}
+	if (leaf.IsEmpty() || leaf == "." || leaf == "..")
+		return B_NOT_ALLOWED;
+
+	int extractedFd = extracted.Dup();
+	int rootFd = root.Dup();
+	int sourceParent = -1;
+	int targetParent = -1;
+	status_t error = extractedFd >= 0 && rootFd >= 0 ? B_OK : B_NO_INIT;
+	if (error == B_OK) {
+		error = open_path_at(extractedFd, parentPath, false, uid, gid,
+			sourceParent);
+	}
+	if (error == B_OK) {
+		error = open_path_at(rootFd, parentPath, true, uid, gid,
+			targetParent);
+	}
+	if (error == B_OK) {
+		error = copy_entry_at(sourceParent, leaf.String(), targetParent,
+			leaf.String(), uid, gid, 0);
+	}
+	if (sourceParent >= 0)
+		close(sourceParent);
+	if (targetParent >= 0)
+		close(targetParent);
+	if (extractedFd >= 0)
+		close(extractedFd);
+	if (rootFd >= 0)
+		close(rootFd);
+	return error;
 }
 // SPDX-SnippetEnd
 
@@ -1040,6 +1342,34 @@ CommitTransactionHandler::_AddGlobalWritableFile(Package* package,
 	const BGlobalWritableFileInfo& file, const BDirectory& rootDirectory,
 	const BDirectory& extractedFilesDirectory)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Root services audit R6: a home volume is the person's. Copied
+	// without following a link, as the person (add_home_writable_file()).
+	// An existing file is kept; Haiku's compare and replace below works by
+	// path and is not used there.
+	if (fVolume->MountType() == PACKAGE_FS_MOUNT_TYPE_HOME) {
+		uid_t uid;
+		gid_t gid;
+		status_t error = home_owner(fVolume->PackagesDirectoryRef(), uid,
+			gid) ? B_OK : B_NOT_ALLOWED;
+		if (error == B_OK) {
+			error = add_home_writable_file(
+				const_cast<BDirectory&>(extractedFilesDirectory),
+				const_cast<BDirectory&>(rootDirectory), file.Path(), uid,
+				gid);
+		}
+		if (error != B_OK) {
+			throw Exception(B_TRANSACTION_FAILED_TO_COPY_FILE)
+				.SetPath1(file.Path())
+				.SetPackageName(package->FileName())
+				.SetSystemError(error);
+		}
+		return;
+	}
+// SPDX-SnippetEnd
+
 	// open parent directory of the source entry
 	const char* lastSlash = strrchr(file.Path(), '/');
 	const BDirectory* sourceDirectory;
