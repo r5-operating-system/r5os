@@ -117,6 +117,9 @@ public:
 	// Step 7b: whether a Classic device has its link, for HFPGateway
 	// (takes fDevicesLock).
 	static bool	_R5DeviceConnected(const bdaddr_t& address, void* cookie);
+	// Whether a Classic device has a link key, for HIDHost (takes
+	// fDevicesLock).
+	static bool	_R5DevicePaired(const bdaddr_t& address, void* cookie);
 	// Step 7c: the voice path is on (bt_voice in the h2generic driver
 	// settings, read once), and the HFPGateway voice callback.
 	static bool	_R5VoiceEnabled();
