@@ -9,6 +9,7 @@
 #include <R5Admin.h>
 
 #include <MessagePrivate.h>
+#include <kernel/util/KMessage.h>
 #include <SudoProtocol.h>
 #include <r5_devfs_defs.h>
 #include <syscalls.h>
@@ -1710,6 +1711,63 @@ proxy_forward(r5_admin_proxy* proxy, BMessage& message,
 }
 
 
+/*!	A KMessage (libroot's get_launch_data(), which getpwnam() and syslog()
+	use) is forwarded as a KMessage, with the same stamps, its target token
+	and its own reply port. Made a BMessage, it kept
+	MESSAGE_FLAG_REPLY_AS_KMESSAGE, and BMessage::_SendMessage() then sent it
+	on with KMessage::SendTo(port, token): without the reply port. The
+	launch_daemon could not answer, and the sender waited for ever; at boot
+	autologin never started the first session (w41).
+*/
+static void
+proxy_forward_kmessage(r5_admin_proxy* proxy, const char* buffer,
+	ssize_t size, const port_message_info& info)
+{
+	// The clone is an aligned buffer of its own, which can grow.
+	KMessage message;
+	if (message.SetTo(const_cast<char*>(buffer), size, 0,
+			KMessage::KMESSAGE_INIT_FROM_BUFFER
+				| KMessage::KMESSAGE_CLONE_BUFFER) != B_OK) {
+		return;
+	}
+
+	// A KMessage field cannot be removed: one that already carries a stamp
+	// was written by the sender itself, and is refused.
+	status_t status = B_OK;
+	KMessageField field;
+	if (message.FindField(kProxyUidField, &field) == B_OK
+		|| message.FindField(kProxyGidField, &field) == B_OK
+		|| message.FindField(kProxyTeamField, &field) == B_OK
+		|| message.FindField(kProxySecretField, &field) == B_OK) {
+		status = B_NOT_ALLOWED;
+	}
+
+	if (status == B_OK)
+		status = message.AddInt32(kProxyUidField, (int32)info.sender);
+	if (status == B_OK)
+		status = message.AddInt32(kProxyGidField, (int32)info.sender_group);
+	if (status == B_OK)
+		status = message.AddInt32(kProxyTeamField, (int32)info.sender_team);
+	if (status == B_OK) {
+		status = message.AddData(kProxySecretField, B_RAW_TYPE, proxy->secret,
+			kProxySecretSize);
+	}
+	if (status == B_OK) {
+		int32 token = message.TargetToken();
+		status = message.SendTo(proxy_route(proxy, token), token,
+			message.ReplyPort(), message.ReplyToken(), B_INFINITE_TIMEOUT,
+			info.sender_team);
+	}
+	if (status != B_OK && message.ReplyPort() >= 0) {
+		// The sender waits for an answer; libroot takes its what as the
+		// result.
+		KMessage reply(status);
+		reply.SendTo(message.ReplyPort(), message.ReplyToken(), -1, -1,
+			1000000);
+	}
+}
+
+
 static status_t
 proxy_thread(void* data)
 {
@@ -1749,6 +1807,12 @@ proxy_thread(void* data)
 			break;
 		}
 		if (buffer == NULL || bytesRead != (ssize_t)info.size) {
+			free(buffer);
+			continue;
+		}
+
+		if (code == 'KMSG') {
+			proxy_forward_kmessage(proxy, buffer, bytesRead, info);
 			free(buffer);
 			continue;
 		}
