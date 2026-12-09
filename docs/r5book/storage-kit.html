@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<!--
+  SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+  SPDX-License-Identifier: MIT
+-->
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Storage Kit additions</title>
+	<link rel="preconnect" href="https://fonts.googleapis.com" />
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+	<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet" />
+	<link rel="stylesheet" href="r5book.css" />
+</head>
+<body data-page="storage">
+
+<div class="book">
+	<aside class="toc"></aside>
+
+	<main class="page">
+		<div class="breadcrumb"><a href="index.html">R5Book</a> &rsaquo; <a href="index.html#kits">Kits</a> &rsaquo; Storage Kit additions</div>
+
+		<section class="page-hero">
+			<span class="kit-label">libr5storage.so</span>
+			<h1>Storage Kit additions</h1>
+			<p><code class="inline">libr5storage.so</code> adds what Haiku's Storage Kit does not have: a
+			person's Documents folder, and the disk checks that tell whether another operating system lives on a
+			disk and whether R5 may go next to it. The calls have the shape of
+			<code class="inline">find_directory()</code>; the class lives in
+			<code class="inline">namespace BStorageKit</code>.</p>
+		</section>
+
+		<nav class="on-this-page" aria-label="On this page">
+			<h3>What is in this page</h3>
+			<ul>
+				<li><a href="#documents">r5_find_documents_directory</a> &mdash; The Documents folder in a person's home.</li>
+				<li><a href="#BSystemCheck">BSystemCheck</a> &mdash; The other systems on a disk, and whether R5 fits next to them.</li>
+				<li><a href="#structs">What a check returns</a> &mdash; Partitions, systems, places for R5 and the disk's health.</li>
+				<li><a href="#verdicts">Verdicts and flags</a> &mdash; Why R5 may or may not go next to another system.</li>
+				<li><a href="#functions">Windows volumes, start folders, external disks</a> &mdash; <code class="inline">r5_is_windows_volume()</code>, <code class="inline">r5_get_esp_system_folders()</code> and <code class="inline">r5_is_external_disk()</code>.</li>
+				<li><a href="#example">Example</a> &mdash; Check a disk on a thread of its own.</li>
+			</ul>
+		</nav>
+
+		<table class="facts">
+			<tr><th>Declared in</th><td>&lt;R5Storage.h&gt; (the disk checks in namespace BStorageKit)</td></tr>
+			<tr><th>Library</th><td>libr5storage.so (link be and libr5storage.so), in the regular and the minimum image</td></tr>
+			<tr><th>Source</th><td>distro/storage (MIT)</td></tr>
+			<tr><th>Used by</th><td>Writan, the PDF printer, the Installer, the Recovery app, the mount_server, DriveSetup</td></tr>
+			<tr><th>Contract</th><td>docs/LIBR5.md, "Storage calls" and "Disk checks"</td></tr>
+		</table>
+
+		<section class="entry" id="documents">
+			<div class="entry-header"><h2>r5_find_documents_directory</h2><span class="kind">function</span></div>
+			<p><code class="inline">find_directory()</code> knows the home folder and the config folders, but has no
+			constant for Documents. A program that saves a new document there asks with this call instead of
+			building the path itself.</p>
+			<div class="member"><div class="sig">#define R5_CURRENT_USER ((uid_t)-1)
+
+status_t r5_find_documents_directory(BPath* path, bool create = false,
+	uid_t user = R5_CURRENT_USER);</div>
+				<p><code class="inline">path</code> gets <code class="inline">Documents</code> in a person's home.
+				Without <code class="inline">user</code> that is the home of the person your program runs as, the
+				same home <code class="inline">find_directory(B_USER_DIRECTORY)</code> gives. With
+				<code class="inline">create</code> a missing folder is made, mode <code class="inline">0700</code>
+				like the one Users &amp; Accounts makes; without it a missing folder gives
+				<code class="inline">B_ENTRY_NOT_FOUND</code>.</p>
+				<p>A service that works for someone else, such as the PDF printer, passes that person's uid. The
+				home then comes from the passwd entry, and both the home and Documents must belong to that uid,
+				otherwise the call returns <code class="inline">B_PERMISSION_DENIED</code>. A folder made this way
+				gets that uid and its group.</p></div>
+<pre class="code">BPath documents;
+<span class="k">if</span> (r5_find_documents_directory(&amp;documents, <span class="k">true</span>) == B_OK)
+	savePanel-&gt;SetPanelDirectory(documents.Path());</pre>
+			<p>Added 7 Dec 2026. Writan and the PDF printer use it.</p>
+		</section>
+
+		<section class="entry" id="BSystemCheck">
+			<div class="entry-header"><h2>BSystemCheck</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;R5Storage.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5storage.so</td></tr>
+				<tr><th>Derived from</th><td>none</td></tr>
+				<tr><th>First user</th><td>The Installer ("Install next to Windows")</td></tr>
+			</table>
+			<p>A <code class="inline">BSystemCheck</code> looks at one disk and says which other operating systems
+			are on it, and whether R5 can be installed next to them without harm. It recognises Windows, BitLocker,
+			Linux file systems and disk encryption, the EFI start partition with the start folders of other systems,
+			and the signs that Windows did not shut down fully (hibernation, Fast Startup, an open NTFS journal).
+			For every place R5 could take room from, it works out how much the other system keeps and how much R5
+			gets.</p>
+			<p>The check writes nothing. Partitions are read through their device files, opened read-only. With
+			<code class="inline">B_SYSTEM_CHECK_MAY_MOUNT</code>, an NTFS or EFI partition that is not mounted is
+			mounted read-only for the time of the check and unmounted again, also when the check fails. A mount is a
+			device update, so a window runs the check on a thread of its own.</p>
+			<p>The check takes Haiku's disk device objects (<code class="inline">BDiskDevice</code>,
+			<code class="inline">BPartition</code>). Their headers are private, so a program that uses it adds
+			<code class="inline">UsePrivateHeaders storage ;</code> to its Jamfile, as DriveSetup does.</p>
+			<div class="member"><div class="sig">BSystemCheck(partition_id disk, uint32 flags = B_SYSTEM_CHECK_MAY_MOUNT);
+status_t InitCheck() const;</div>
+				<p>Checks the disk <code class="inline">disk</code> at once; <code class="inline">InitCheck()</code>
+				gives the result. Pass 0 as <code class="inline">flags</code> to mount nothing.</p></div>
+			<div class="member"><div class="sig">system_check_verdict Verdict() const;
+uint32 Reasons() const;</div>
+				<p><code class="inline">Verdict()</code> is <code class="inline">B_SYSTEM_CHECK_POSSIBLE</code> when R5
+				may go next to the other systems, otherwise the most important reason why not.
+				<code class="inline">Reasons()</code> has the bit <code class="inline">1 &lt;&lt; verdict</code> set for
+				every reason found.</p></div>
+			<div class="member"><div class="sig">int32 CountSystems() const;
+const system_check_system* SystemAt(int32 index) const;</div>
+				<p>The other systems on the disk, Windows first.</p></div>
+			<div class="member"><div class="sig">int32 CountPartitions() const;
+const system_check_partition* PartitionAt(int32 index) const;</div>
+				<p>Every partition, with what the check found on it.</p></div>
+			<div class="member"><div class="sig">int32 CountRooms() const;
+const system_check_room* RoomAt(int32 index) const;
+const system_check_room* SuggestedRoom() const;</div>
+				<p>The places R5 can take room from: free space first, then partitions that would be shrunk, the
+				largest first. <code class="inline">SuggestedRoom()</code> is the place chosen in advance, or
+				<code class="inline">NULL</code> when none is usable.</p></div>
+			<div class="member"><div class="sig">const system_check_health&amp; Health() const;</div>
+				<p>The disk's media status, whether it is read-only, and how many reads failed.</p></div>
+			<div class="member"><div class="sig">BString SystemNames() const;
+status_t Archive(BMessage* into) const;</div>
+				<p><code class="inline">SystemNames()</code> gives "Windows", "Windows and Ubuntu" and so on, in
+				English, for a log. <code class="inline">Archive()</code> puts the whole answer into a message.</p></div>
+			<p>Added 8 Dec 2026. The Installer, the mount_server and DriveSetup use one copy of these checks.</p>
+		</section>
+
+		<section class="entry" id="structs">
+			<div class="entry-header"><h2 class="plain">What a check returns</h2><span class="kind">struct</span></div>
+			<p>The kit makes these; a program only reads them. Each ends in reserved fields, so the kit can grow
+			without breaking a program.</p>
+			<div class="member"><div class="sig">struct system_check_partition {
+	partition_id  id;
+	off_t         offset;
+	off_t         size;
+	off_t         used;          // -1 when not known
+	uint32        flags;         // B_SYSTEM_CHECK_NTFS, ...
+	BString       content_type;  // "ntfs", "ext4", "BitLocker", ...
+	BString       volume_name;
+	char          hiber_header[5];
+};</div>
+				<p>One partition. <code class="inline">content_type</code> is Haiku's content type, or what the
+				check found itself. <code class="inline">hiber_header</code> holds the first four bytes of Windows'
+				<code class="inline">hiberfil.sys</code>, for a log.</p></div>
+			<div class="member"><div class="sig">struct system_check_system {
+	BString       name;          // "Windows", "Ubuntu"
+	BString       esp_folder;    // its folder under EFI, or empty
+	partition_id  partition;     // -1 when only its start files were seen
+	uint32        flags;
+};</div>
+				<p>One other operating system, named the way people know it.</p></div>
+			<div class="member"><div class="sig">struct system_check_room {
+	partition_id  source;        // the partition to shrink, -1 for free space
+	BString       system_name;   // whose room it is, empty for free space
+	off_t         offset;
+	off_t         size;
+	off_t         other_keeps;   // used + 20 GB
+	off_t         r5_minimum;    // 20 GB
+	off_t         r5_maximum;
+	off_t         r5_suggested;  // 64 GB, or r5_maximum when smaller
+	bool          needs_resize;
+	system_check_verdict verdict;
+};</div>
+				<p>One place for R5. The other system always keeps what it uses plus 20 GB.
+				<code class="inline">verdict</code> says why this place cannot be used, or is
+				<code class="inline">B_SYSTEM_CHECK_POSSIBLE</code>.</p></div>
+			<div class="member"><div class="sig">struct system_check_health {
+	status_t      media_status;
+	bool          read_only;
+	int32         read_errors;
+	bool          smart_available;   // false: no SMART call yet
+};</div></div>
+		</section>
+
+		<section class="entry" id="verdicts">
+			<div class="entry-header"><h2 class="plain">Verdicts and flags</h2><span class="kind">enum</span></div>
+			<p>Only <code class="inline">B_SYSTEM_CHECK_POSSIBLE</code> lets R5 go next to another system. The other
+			verdicts are in order of importance; <code class="inline">Verdict()</code> is the first that applies.</p>
+			<table class="spec">
+				<tr><th>Verdict</th><th>Meaning</th></tr>
+				<tr><td><code>B_SYSTEM_CHECK_POSSIBLE</code></td><td>R5 can go next to the other systems.</td></tr>
+				<tr><td><code>B_SYSTEM_CHECK_NO_OTHER_SYSTEM</code></td><td>There is nothing to install next to.</td></tr>
+				<tr><td><code>B_SYSTEM_CHECK_DISK_PROBLEM</code></td><td>The disk reports an error, or a read failed.</td></tr>
+				<tr><td><code>B_SYSTEM_CHECK_ENCRYPTED</code></td><td>BitLocker, or LUKS on the partition R5 would take room from.</td></tr>
+				<tr><td><code>B_SYSTEM_CHECK_NOT_SHUT_DOWN</code></td><td>Windows is hibernated, kept its session for Fast Startup, or its journal is not clean.</td></tr>
+				<tr><td><code>B_SYSTEM_CHECK_CANNOT_INSPECT</code></td><td>An NTFS volume could not be looked into, so it may be a hibernated Windows.</td></tr>
+				<tr><td><code>B_SYSTEM_CHECK_DYNAMIC</code></td><td>A Microsoft dynamic disk, whose layout R5 cannot change.</td></tr>
+				<tr><td><code>B_SYSTEM_CHECK_DISK_READ_ONLY</code></td><td>The disk cannot be written.</td></tr>
+				<tr><td><code>B_SYSTEM_CHECK_NO_PARTITION_SLOT</code></td><td>An MBR disk that already has four primary partitions.</td></tr>
+				<tr><td><code>B_SYSTEM_CHECK_NO_START_PARTITION</code></td><td>A GPT disk without an EFI system partition.</td></tr>
+				<tr><td><code>B_SYSTEM_CHECK_SPACE_UNKNOWN</code></td><td>How full the partition is could not be read.</td></tr>
+				<tr><td><code>B_SYSTEM_CHECK_CANNOT_SHRINK</code></td><td>R5 cannot shrink this file system yet; only NTFS can be shrunk.</td></tr>
+				<tr><td><code>B_SYSTEM_CHECK_TOO_LITTLE_ROOM</code></td><td>No place gives R5 20 GB and the other system 20 GB more than it uses.</td></tr>
+			</table>
+			<p>The bits in <code class="inline">system_check_partition::flags</code> say what a partition holds:
+			<code class="inline">B_SYSTEM_CHECK_NTFS</code>, <code class="inline">_WINDOWS_FOLDER</code> (Windows'
+			own partition), <code class="inline">_BITLOCKER</code>, <code class="inline">_HIBERNATED</code>,
+			<code class="inline">_CACHED_METADATA</code>, <code class="inline">_JOURNAL_NOT_CLEAN</code>,
+			<code class="inline">_EXT</code>, <code class="inline">_BTRFS</code>, <code class="inline">_SWAP</code>,
+			<code class="inline">_LUKS</code>, <code class="inline">_ESP</code>,
+			<code class="inline">_MICROSOFT_RESERVED</code>, <code class="inline">_WINDOWS_RECOVERY</code>,
+			<code class="inline">_DYNAMIC_DISK</code>, <code class="inline">_OTHER_SYSTEM</code> (macOS, a BSD,
+			ChromeOS and others, by partition type), <code class="inline">_READ_ERROR</code>,
+			<code class="inline">_READ_ONLY</code> and <code class="inline">_NOT_INSPECTED</code>. Each name starts
+			with <code class="inline">B_SYSTEM_CHECK</code>.</p>
+			<p>A BitLocker partition is never written, and a volume marked
+			<code class="inline">B_SYSTEM_CHECK_NOT_INSPECTED</code> is left alone: R5 cannot tell whether that
+			Windows is hibernated.</p>
+		</section>
+
+		<section class="entry" id="functions">
+			<div class="entry-header"><h2 class="plain">Windows volumes, start folders, external disks</h2><span class="kind">functions</span></div>
+			<div class="member"><div class="sig">bool r5_is_windows_volume(const BPartition* partition);</div>
+				<p>True when the volume on <code class="inline">partition</code> belongs to Windows: an NTFS volume,
+				or a FAT or exFAT volume (the EFI system partition included) on a disk where
+				<code class="inline">BSystemCheck</code> sees Windows. It only reads and never mounts. On the
+				installation medium the mount_server and DriveSetup mount such a volume read-only, so trying R5 never
+				changes Windows.</p></div>
+			<div class="member"><div class="sig">status_t r5_get_esp_system_folders(const char* mountPoint,
+	BStringList* folders);</div>
+				<p>Adds to <code class="inline">folders</code> the folders under <code class="inline">EFI</code> of
+				the start partition mounted at <code class="inline">mountPoint</code> that belong to another system,
+				such as <code class="inline">Microsoft</code> or <code class="inline">ubuntu</code>.
+				<code class="inline">BOOT</code>, R5's and Haiku's own folders and a computer maker's tools do not
+				count. Returns the error of opening <code class="inline">EFI</code> when there is none, and
+				<code class="inline">B_BAD_VALUE</code> for a <code class="inline">NULL</code> argument.</p></div>
+			<div class="member"><div class="sig">bool r5_is_external_disk(const BDiskDevice* device);</div>
+				<p>True for a disk that is plugged in from outside: removable media, or any disk on USB or in a memory
+				card reader, also one that reports itself as fixed, such as a USB hard disk or SSD. Never the disk R5
+				started from, and <code class="inline">false</code> when that disk is not known. It only reads. The
+				Installer and the Recovery app use it so that they never offer the wrong disk. Added 9 Dec 2026.</p></div>
+			<p>Added 8 Dec 2026.</p>
+		</section>
+
+		<section class="entry" id="example">
+			<div class="entry-header"><h2 class="plain">Example</h2></div>
+<pre><code>#include &lt;R5Storage.h&gt;
+
+using namespace BStorageKit;
+
+// On a thread of its own, never a window's: the check may mount.
+static status_t
+check_disk(void* data)
+{
+	BMessenger* target = (BMessenger*)data;
+	BSystemCheck check(sDiskID);
+	BMessage answer(kMsgDiskChecked);
+	if (check.InitCheck() == B_OK)
+		check.Archive(&amp;answer);
+	answer.AddInt32("verdict", check.Verdict());
+	target-&gt;SendMessage(&amp;answer);
+	delete target;
+	return B_OK;
+}
+
+thread_id thread = spawn_thread(check_disk, "check disk",
+	B_NORMAL_PRIORITY, new BMessenger(this));
+resume_thread(thread);</code></pre>
+<pre class="code">Application Example :
+	Example.cpp
+	: be libr5storage.so [ TargetLibstdc++ ]
+	;</pre>
+		</section>
+	</main>
+</div>
+
+<script src="r5book.js"></script>
+</body>
+</html>

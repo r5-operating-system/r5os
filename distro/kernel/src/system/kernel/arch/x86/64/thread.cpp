@@ -76,10 +76,14 @@ extern uint64 gFPUSaveLength;
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 extern uint64 gXsaveMask;
+// SPDX-SnippetEnd
 extern bool gHasXsave;
 extern bool gHasXsavec;
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 static void
 copy_fpu_to_signal_frame(savefpu* dest, const void* src)
 {
@@ -240,10 +244,11 @@ arch_thread_init(kernel_args* args)
 	// Save one global valid FPU state; it will be copied in the arch dependent
 	// part of each new thread.
 	// Use 0xFFFFFFFF as the mask to save all supported state components.
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (gHasXsave) {
+	// SPDX-SnippetEnd
 		if (gHasXsavec) {
 			asm volatile (
 				"clts;"		\
@@ -271,7 +276,6 @@ arch_thread_init(kernel_args* args)
 			"fxsaveq %0"
 			:: "m" (gInitialState.user_fpu_state));
 	}
-// SPDX-SnippetEnd
 
 	// FNINIT does not affect MXCSR or data registers, so we reset them in the state.
 	savefpu* initialState = ((savefpu*)&gInitialState.user_fpu_state);
@@ -445,17 +449,17 @@ arch_setup_signal_frame(Thread* thread, struct sigaction* action,
 	signalFrameData->context.uc_mcontext.rip = frame->ip;
 	signalFrameData->context.uc_mcontext.rflags = frame->flags;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 	if (frame->fpu != nullptr) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		copy_fpu_to_signal_frame(&signalFrameData->context.uc_mcontext.fpu,
 			frame->fpu);
 	} else {
 		copy_fpu_to_signal_frame(&signalFrameData->context.uc_mcontext.fpu,
 			gInitialState.user_fpu_state);
+		// SPDX-SnippetEnd
 	}
-// SPDX-SnippetEnd
 
 	signalFrameData->context.uc_mcontext.fpu.fp_fxsave.fault_address = x86_read_cr2();
 	signalFrameData->context.uc_mcontext.fpu.fp_fxsave.error_code = frame->error_code;
@@ -539,12 +543,12 @@ arch_restore_signal_frame(struct signal_frame_data* signalFrameData)
 
 	Thread* thread = thread_get_current_thread();
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	copy_fpu_from_signal_frame(thread->arch_info.user_fpu_state,
 		&signalFrameData->context.uc_mcontext.fpu);
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	frame->fpu = &thread->arch_info.user_fpu_state;
 
 	// The syscall return code overwrites frame->ax with the return value of
