@@ -56,6 +56,8 @@ static const char* const kCleanPath
 	= "/boot/system/non-packaged/bin:/bin:/boot/system/apps:/boot/system/preferences";
 static const bigtime_t kSessionExpiry = 15 * 1000000LL;
 static const int32 kMaxPendingSessions = 32;
+// Audit P15: how long a client of the socket has to send its token.
+static const int kSudoTokenWaitMs = 2000;
 static const char* const kNotAdminMessage = "Only an administrator can do this.";
 
 
@@ -1264,7 +1266,25 @@ private:
 			msg.msg_control = control.buf;
 			msg.msg_controllen = sizeof(control.buf);
 
-			ssize_t received = recvmsg(clientFd, &msg, 0);
+			// Accounts and privilege audit P15 (9 Dec 2026): this loop takes
+			// one connection at a time, and the socket is open to everybody.
+			// A client that connected and sent nothing held every sudo of
+			// the machine. It has two seconds to send its token now; a
+			// stream socket that polls readable returns at once.
+			struct pollfd pfd;
+			pfd.fd = clientFd;
+			pfd.events = POLLIN;
+			pfd.revents = 0;
+			int ready;
+			do {
+				ready = poll(&pfd, 1, kSudoTokenWaitMs);
+			} while (ready < 0 && errno == EINTR);
+			if (ready <= 0 || (pfd.revents & POLLIN) == 0) {
+				close(clientFd);
+				continue;
+			}
+
+			ssize_t received = recvmsg(clientFd, &msg, MSG_DONTWAIT);
 			int fds[3] = { -1, -1, -1 };
 			int fdCount = 0;
 			for (struct cmsghdr* cmsg = CMSG_FIRSTHDR(&msg); cmsg != NULL;
