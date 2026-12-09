@@ -11,6 +11,12 @@
 #include <string.h>
 
 #include <Autolock.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <DataIO.h>
+#include <R5Admin.h>
+// SPDX-SnippetEnd
 #include <Directory.h>
 #include <Entry.h>
 #include <FindDirectory.h>
@@ -29,6 +35,12 @@
 #define MULTI_SAVE
 
 const char* kSettingsName = "Media/multi_audio_settings";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const char* kSettingsRelative
+	= "config/settings/Media/multi_audio_settings";
+// SPDX-SnippetEnd
 
 /* A flavor index is the list index. Removing a slot would point a later
  * device at an old index. A gone device stays, with present clear, and a
@@ -370,15 +382,18 @@ void
 MultiAudioAddOn::_SaveSettings()
 {
 	CALLED();
-	BPath path;
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK)
-		return;
-
-	path.Append(kSettingsName);
-
-	BFile file(path.Path(), B_READ_WRITE | B_CREATE_FILE | B_ERASE_FILE);
-	if (file.InitCheck() == B_OK)
-		fSettings.Flatten(&file);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// media_addon_server is uid 0 and the administrator owns /boot/home:
+	// written in one step without following a link (root services audit
+	// R10).
+	BMallocIO buffer;
+	if (fSettings.Flatten(&buffer) == B_OK) {
+		r5_admin_replace_home_file(NULL, kSettingsRelative, buffer.Buffer(),
+			buffer.BufferLength(), 0644);
+	}
+	// SPDX-SnippetEnd
 }
 
 
@@ -388,16 +403,18 @@ MultiAudioAddOn::_LoadSettings()
 	CALLED();
 	fSettings.MakeEmpty();
 
-	BPath path;
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK)
-		return;
-
-	path.Append(kSettingsName);
-
-	BFile file(path.Path(), B_READ_ONLY);
-	if (file.InitCheck() == B_OK && fSettings.Unflatten(&file) == B_OK) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Read without following a link or waiting on a FIFO, at most 256 KB.
+	BMallocIO file;
+	if (r5_admin_read_home_file(NULL, kSettingsRelative, file, 256 * 1024)
+			== B_OK
+		&& fSettings.Unflatten(&file) == B_OK) {
 		PRINT_OBJECT(fSettings);
 	} else {
-		PRINT(("Error unflattening settings file %s\n", path.Path()));
+		fSettings.MakeEmpty();
+		PRINT(("Error unflattening settings file %s\n", kSettingsRelative));
 	}
+	// SPDX-SnippetEnd
 }

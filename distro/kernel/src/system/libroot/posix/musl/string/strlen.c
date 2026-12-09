@@ -1,9 +1,14 @@
 #include <string.h>
 #include <stdint.h>
 #include <limits.h>
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
 #undef strlen
 
 #if !defined(__x86_64__) || defined(_BOOT_MODE) || defined(_KERNEL_MODE)
+/* SPDX-SnippetEnd */
 
 #define ALIGN (sizeof(size_t))
 #define ONES ((size_t)-1/UCHAR_MAX)
@@ -24,12 +29,12 @@ size_t strlen(const char *s)
 	return s-a;
 }
 
-#else
-
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
  */
+#else
+
 
 #include <r5_string_x86.h>
 
@@ -92,6 +97,6 @@ strlen(const char *s)
 	return seen + fn(p);
 }
 
-/* SPDX-SnippetEnd */
 
 #endif
+/* SPDX-SnippetEnd */

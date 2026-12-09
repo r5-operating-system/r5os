@@ -32,6 +32,11 @@
 #include <Messenger.h>
 
 #include <map>
+#include <vector>
+
+#include <R5Admin.h>
+
+#include "InputServerTypes.h"
 // SPDX-SnippetEnd
 
 #include <shared_cursor_area.h>
@@ -177,6 +182,15 @@ class InputServer : public BApplication {
 		bool SafeMode();
 
 		::AddOnManager* AddOnManager() { return fAddOnManager; }
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// For the screen_saver filter: the settings of the person on screen,
+		// and starting their screen saver through their agent.
+		bool ShownScreenSaver(int32* flags, bigtime_t* blankTime,
+					int32* blankCorner, int32* neverBlankCorner);
+		status_t StartScreenSaver();
+// SPDX-SnippetEnd
 
 		static BList gInputFilterList;
 		static BLocker gInputFilterListLocker;
@@ -271,19 +285,64 @@ class InputServer : public BApplication {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		// The input method line of each signed-in person (input_method_line,
-		// runs as that person), and who is on screen (from Login; 0 for
-		// Sign in and the lock). Events go only to the line of that uid.
+		// The input agent of each signed-in person (input_agent, runs as
+		// that person; docs/MULTIUSER.md), and who is on screen (from
+		// Login; 0 for Sign in and the lock). Input method events and
+		// shortcuts go only to the agent of that uid, never on the secure
+		// screen.
+		struct InputAgent {
+			BMessenger			messenger;
+			team_id				team;
+			int32				serial;
+			uint8				token[kAgentTokenSize];
+			std::vector<int32>	keys;
+			std::vector<uint8>	tables;
+			int32				saverFlags;
+			bigtime_t			saverBlankTime;
+			int32				saverBlankCorner;
+			int32				saverNeverCorner;
+		};
+
 		void			_SetInputMethodUid(uid_t uid);
-		BMessenger*		_InputMethodLineLocked();
+		InputAgent*		_InputAgentLocked();
 		void			_SendToInputMethodLine(BMessage* event,
 							bool starting);
 		void			_StopInputMethodLine();
+		status_t		_RegisterInputAgent(BMessage* request,
+							const struct r5_admin_sender& sender);
+		status_t		_InjectEvents(BMessage* request,
+							const struct r5_admin_sender& sender);
+		void			_MatchShortcuts(EventList& events);
+		bool			_SecureScreen();
+
+		// Who sent a request, as the kernel named it on the admin port
+		// (libbe's _control_input_server_() and app_server send there;
+		// _AdminRequest() stamps the sender with fStampSecret and hands
+		// the request to the looper). False for a message on the public
+		// port that input_server did not post itself.
+		bool			_Sender(const BMessage* message,
+							struct r5_admin_sender& sender);
+		bool			_SenderIsSystem(const BMessage* message);
+		static bool		_IsClientRequest(uint32 what);
+		void			_StampSender(BMessage* message,
+							const struct r5_admin_sender& sender);
+		static void		_RemoveStamp(BMessage* message);
+		bool			_MaySeeKeys(const BMessage* message);
+		bool			_MayChangeSettings(const BMessage* message);
+		static bool		_TeamRuns(team_id team, const char* path);
+		void			_PostLocal(BMessage* message);
+		void			_SaveLater(uint32 what);
 
 		BLocker			fInputMethodLineLock;
 		uid_t			fInputMethodUid;
 		bool			fInputMethodLineShown;
-		std::map<uid_t, BMessenger> fInputMethodLines;
+		std::map<uid_t, InputAgent> fInputAgents;
+		// Login has not yet said whether the pointer is guarded (start, or
+		// a restart of input_server): a program may not move it.
+		int32			fGuardKnown;
+		// Random per start; no stamp is trusted without it.
+		uint8			fStampSecret[32];
+		bool			fStampReady;
 // SPDX-SnippetEnd
 };
 

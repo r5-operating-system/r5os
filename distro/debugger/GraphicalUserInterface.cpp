@@ -7,7 +7,11 @@
 
 #include "GraphicalUserInterface.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <stdio.h>
+// SPDX-SnippetEnd
 
 #include <Alert.h>
 #include <AutoDeleter.h>
@@ -167,12 +171,20 @@ GraphicalUserInterface::Init(Team* team, UserInterfaceListener* listener)
 		}
 		fTeamWindow->AddHandler(fFilePanelHandler);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		// Show level starts at 1. Hide() before the first Show() leaves it
 		// at 1, so the window never appears and Deskbar says "No windows".
+		// SPDX-SnippetEnd
 		fTeamWindow->Show();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (fTeamWindow->Thread() < B_OK) {
 			fprintf(stderr, "Debugger: team window has no app_server link\n");
 		}
+		// SPDX-SnippetEnd
 	} catch (...) {
 		// TODO: Notify the user!
 		ERROR("Error: Failed to create team window!\n");
@@ -186,8 +198,12 @@ GraphicalUserInterface::Init(Team* team, UserInterfaceListener* listener)
 void
 GraphicalUserInterface::Show()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (fTeamWindow == NULL)
 		return;
+	// SPDX-SnippetEnd
 
 	if (fTeamWindow->IsHidden())
 		fTeamWindow->Show();
