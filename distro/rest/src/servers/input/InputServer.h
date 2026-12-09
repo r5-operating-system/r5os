@@ -343,6 +343,27 @@ class InputServer : public BApplication {
 		// Random per start; no stamp is trusted without it.
 		uint8			fStampSecret[32];
 		bool			fStampReady;
+		// The last mouse event that set a button came from an input
+		// agent; under sInputStateLocker (review A, finding 1).
+		bool			fInjectedButtons;
+
+		// The last real key and click events, for the windows of uid 0
+		// programs (IS_R5_CHECK_INPUT_EVENT, review A follow-up). Under
+		// fRealEventLock.
+		struct RealEvent {
+			BMessage	fields;
+			bigtime_t	sent;
+		};
+		void			_MarkRealEvent(BMessage* event);
+		bool			_IsRealEvent(const BMessage* event);
+		bool			_RandomBytes(uint8* buffer, size_t size);
+
+		BLocker			fRealEventLock;
+		RealEvent		fRealEvents[kMaxRealEvents];
+		int32			fNextRealEvent;
+		int				fRandomFD;
+		uint8			fRandomPool[256];
+		size_t			fRandomUsed;
 // SPDX-SnippetEnd
 };
 

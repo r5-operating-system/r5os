@@ -10,6 +10,7 @@
 
 #include <R5Admin.h>
 
+#include <InputServerTypes.h>
 #include <R5AdminWire.h>
 #include <SudoProtocol.h>
 #include <r5_devfs_defs.h>
@@ -39,6 +40,7 @@
 #include <fcntl.h>
 #include <grp.h>
 #include <limits.h>
+#include <math.h>
 #include <new>
 #include <pthread.h>
 #include <pwd.h>
@@ -49,6 +51,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include <vector>
 
 
 // The wire format is shared with libbe (_control_input_server_(), which
@@ -809,6 +812,10 @@ r5_admin_verify_password(const char* userName, const char* password)
 // agree, the key gives that character in the keymap, and that key is down
 // now. Plain typing (a password) is not held to it: a quick typist lets go
 // before the window reads the key, and a typed letter does not answer.
+//
+// Review A follow-up (9 Dec 2026): "that key is down now" became "input_server
+// sent this event" (r5_admin_event_is_real()), for those keys and for every
+// click; a click's points must also be the real pointer, to 1 pixel.
 
 
 static bool
@@ -823,6 +830,8 @@ admin_filter_activating(int32 character)
 static bool
 admin_filter_key_gives(int32 key, char character)
 {
+	if (key < 0 || key >= 128)
+		return false;
 	key_map* map = NULL;
 	char* chars = NULL;
 	get_key_map(&map, &chars);
@@ -849,12 +858,11 @@ admin_filter_key_gives(int32 key, char character)
 }
 
 
+//! True when \a a and \a b are at most a pixel apart on each axis.
 static bool
-admin_filter_key_is_down(int32 key)
+admin_filter_near(BPoint a, BPoint b)
 {
-	key_info info;
-	return key >= 0 && key < 128 && get_key_info(&info) == B_OK
-		&& (info.key_states[key >> 3] & (1 << (7 - (key & 7)))) != 0;
+	return fabsf(a.x - b.x) <= 1.0f && fabsf(a.y - b.y) <= 1.0f;
 }
 
 
@@ -877,6 +885,22 @@ r5_admin_input_filter(BMessage* message, BHandler** target,
 			view->GetMouse(&where, &buttons, false);
 			if (buttons == 0 || !view->Bounds().Contains(where))
 				return B_SKIP_MESSAGE;
+			// Review A follow-up (9 Dec 2026): the view acts on the first
+			// "be:view_where" (and "where"), which a program could set to
+			// any button while the real button was held elsewhere. Every
+			// point the message gives must be the real pointer, to 1 pixel,
+			// and the click must be one input_server sent.
+			BPoint point;
+			if (message->FindPoint("be:view_where", &point) != B_OK
+				|| !admin_filter_near(point, where)
+				|| (message->FindPoint("where", &point) == B_OK
+					&& !admin_filter_near(point, where))
+				|| (message->FindPoint("screen_where", &point) == B_OK
+					&& !admin_filter_near(view->ConvertFromScreen(point),
+						where))
+				|| !r5_admin_event_is_real(message)) {
+				return B_SKIP_MESSAGE;
+			}
 			// A real click goes to the deepest view under the pointer: the
 			// target must be that view or hold it. A program can name any
 			// view of the window as target while a real button is down.
@@ -906,7 +930,11 @@ r5_admin_input_filter(BMessage* message, BHandler** target,
 			if (!activating && !shortcut && !printKey)
 				break;
 			int32 key = message->GetInt32("key", -1);
-			if (!admin_filter_key_is_down(key))
+			// Review A follow-up (9 Dec 2026): the key input_server sent,
+			// with these "key", "bytes", "byte", "raw_char" and modifiers,
+			// also when it was let go before the window read it. Asking
+			// whether "key" was down tied none of the characters to it.
+			if (!r5_admin_event_is_real(message))
 				return B_SKIP_MESSAGE;
 			if (activating && (byte != rawChar
 					|| !admin_filter_key_gives(key, (char)rawChar))) {
@@ -1823,6 +1851,13 @@ r5_admin_alert_filter(BMessage* message, BHandler** target,
 {
 	if (message->what == kAlertButtonMessage && !r5_admin_is_local(message))
 		return B_SKIP_MESSAGE;
+	// Review A (9 Dec 2026): BAlert's own filter presses the button whose
+	// shortcut is the int8 "byte" of a B_KEY_DOWN, and a button without a
+	// shortcut has 0, so another program pressed one with {"byte": 0}. An
+	// alert takes no typing: every key must be one input_server sent, with
+	// the same "byte", "bytes" and "key" (r5_admin_event_is_real()).
+	if (message->what == B_KEY_DOWN && !r5_admin_event_is_real(message))
+		return B_SKIP_MESSAGE;
 	return B_DISPATCH_MESSAGE;
 }
 
@@ -1834,10 +1869,12 @@ r5_admin_guard_alert(BAlert* alert)
 		return B_BAD_VALUE;
 
 	// All marked copies first: a button left with its old message could
-	// not be pressed at all once the filter is there.
-	BMessage* messages[3] = { NULL, NULL, NULL };
+	// not be pressed at all once the filter is there. Every button, also
+	// a fourth one (the registrar's shut down window has four).
+	int32 count = alert->CountButtons();
+	std::vector<BMessage*> messages(count, (BMessage*)NULL);
 	status_t status = B_OK;
-	for (int32 i = 0; i < 3 && status == B_OK; i++) {
+	for (int32 i = 0; i < count && status == B_OK; i++) {
 		BButton* button = alert->ButtonAt(i);
 		if (button == NULL || button->Message() == NULL)
 			continue;
@@ -1859,19 +1896,28 @@ r5_admin_guard_alert(BAlert* alert)
 	}
 
 	if (status != B_OK) {
-		for (int32 i = 0; i < 3; i++)
+		for (int32 i = 0; i < count; i++)
 			delete messages[i];
 		delete input;
 		delete buttons;
 		return status;
 	}
 
-	for (int32 i = 0; i < 3; i++) {
+	for (int32 i = 0; i < count; i++) {
 		if (messages[i] != NULL)
 			alert->ButtonAt(i)->SetMessage(messages[i]);
 	}
 	alert->AddCommonFilter(input);
 	alert->AddCommonFilter(buttons);
+	// Before BAlert's own filter, which was added first and would press a
+	// button before these filters saw the key (review A).
+	BList* filters = alert->CommonFilterList();
+	if (filters != NULL) {
+		filters->RemoveItem(buttons);
+		filters->AddItem(buttons, 0);
+		filters->RemoveItem(input);
+		filters->AddItem(input, 0);
+	}
 	return B_OK;
 }
 
@@ -2224,4 +2270,59 @@ bool
 r5_add_on_path_is_trusted(const char* path)
 {
 	return r5_check_trusted_code(path, -1, false) == B_OK;
+}
+
+
+// #pragma mark - real keys and clicks (9 Dec 2026)
+
+
+static pthread_mutex_t sInputServerAdminLock = PTHREAD_MUTEX_INITIALIZER;
+static port_id sInputServerAdminPort = -1;
+static team_id sInputServerTeam = -1;
+
+
+bool
+r5_admin_event_is_real(const BMessage* message)
+{
+	if (message == NULL || (message->what != B_KEY_DOWN
+			&& message->what != B_UNMAPPED_KEY_DOWN
+			&& message->what != B_MOUSE_DOWN)
+		|| !message->HasData(kRealEventField, B_RAW_TYPE)) {
+		return false;
+	}
+
+	// Only the fields input_server compares, so the request stays small
+	// whatever else a sent message holds.
+	BMessage request(IS_R5_CHECK_INPUT_EVENT);
+	BMessage event;
+	r5_real_event_copy_fields(*message, event);
+	if (request.AddMessage("event", &event) != B_OK)
+		return false;
+
+	// The admin port is looked up once (input_server's looper answers
+	// that), and again when input_server was restarted.
+	static const bigtime_t kTimeout = 2000000;
+	pthread_mutex_lock(&sInputServerAdminLock);
+	status_t status = B_ERROR;
+	BMessage reply;
+	for (int32 attempt = 0; attempt < 2; attempt++) {
+		if (sInputServerAdminPort < 0) {
+			BMessenger inputServer("application/x-vnd.Be-input_server");
+			port_id port;
+			status = r5_admin_wire_find_port(inputServer, kTimeout, &port);
+			if (status != B_OK)
+				break;
+			sInputServerAdminPort = port;
+			sInputServerTeam = inputServer.Team();
+		}
+		status = r5_admin_wire_call(sInputServerAdminPort, sInputServerTeam,
+			&request, &reply, kTimeout, wipe_message);
+		if (status != B_BAD_PORT_ID)
+			break;
+		sInputServerAdminPort = -1;
+		sInputServerTeam = -1;
+	}
+	pthread_mutex_unlock(&sInputServerAdminLock);
+
+	return status == B_OK && reply.GetInt32("status", B_ERROR) == B_OK;
 }

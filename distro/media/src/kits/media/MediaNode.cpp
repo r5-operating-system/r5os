@@ -42,8 +42,11 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <FindDirectory.h>
+#include <Path.h>
 #include <TLS.h>
 #include <pthread.h>
+#include <sys/stat.h>
 // SPDX-SnippetEnd
 
 #include "DataExchange.h"
@@ -92,6 +95,31 @@ namespace {
 int32 sSenderSlot = tls_allocate();
 pthread_once_t sActiveSlotOnce = PTHREAD_ONCE_INIT;
 int32* sActiveAudioUid = NULL;
+// This team runs the system's media_addon_server (review A, finding 6).
+bool sInAddonServer = false;
+
+
+//! True when \a team's program is the file
+//! B_SYSTEM_SERVERS_DIRECTORY/media_addon_server, by device and node.
+bool
+team_is_media_addon_server(team_id team)
+{
+	BPath path;
+	struct stat st;
+	if (find_directory(B_SYSTEM_SERVERS_DIRECTORY, &path) != B_OK
+		|| path.Append("media_addon_server") != B_OK
+		|| stat(path.Path(), &st) != 0) {
+		// Not known: taken as the server, so its checks fail closed.
+		return true;
+	}
+	int32 cookie = 0;
+	image_info image;
+	while (get_next_image_info(team, &cookie, &image) == B_OK) {
+		if (image.type == B_APP_IMAGE)
+			return image.device == st.st_dev && image.node == st.st_ino;
+	}
+	return true;
+}
 
 
 void
@@ -100,8 +128,11 @@ find_active_audio_uid_slot()
 	// Only in media_addon_server, and only its own area: an area with the
 	// same name in another team is never used.
 	thread_info thread;
-	if (get_thread_info(find_thread(NULL), &thread) != B_OK)
+	if (get_thread_info(find_thread(NULL), &thread) != B_OK) {
+		sInAddonServer = true;
 		return;
+	}
+	sInAddonServer = team_is_media_addon_server(thread.team);
 	ssize_t cookie = 0;
 	area_info area;
 	while (get_next_area_info(thread.team, &cookie, &area) == B_OK) {
@@ -151,8 +182,11 @@ message_sender_is_shown()
 	if (uid == (uid_t)-1 || uid == 0)
 		return true;
 	pthread_once(&sActiveSlotOnce, &find_active_audio_uid_slot);
+	// Review A, finding 6: without the slot media_addon_server cannot tell
+	// who is shown, and refuses every person (fails closed). Another
+	// team's nodes belong to that program.
 	if (sActiveAudioUid == NULL)
-		return true;
+		return !sInAddonServer;
 	int32 shown = atomic_get(sActiveAudioUid);
 	return shown >= 0 && (uid_t)shown == uid;
 }
