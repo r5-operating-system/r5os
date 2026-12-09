@@ -10,6 +10,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-09 - Writan: chrome from libr5ui, one copy left
+
+- **Problem:** Sendan round 1 (#5101) moved Writan's glass chrome into libr5ui (`<ChromeView.h>`: `BChromeView`, `BChromeMenuBar`, `BToolSeparator`, `set_chrome_glass()`), but Writan kept its own copy in `Chrome.h`/`Chrome.cpp`, so there were two.
+- **What changed:** Writan uses the shared classes. Deleted from `distro/apps/writan/Chrome.h`/`.cpp`: `ChromeView`, `ChromeMenuBar`, `ToolbarSeparator`, `writan_glass()`, `writan_update_glass()`, `writan_fill_chrome()` and `writan_chrome_glass()` (nothing else used `writan_glass()`). The toolbar, side panel, status line and find bar are `BChromeView`s, the menu bar is a `BChromeMenuBar`. `WritanWindow::Show()` calls `set_chrome_glass()` on the menu bar, toolbar, side panel and status line, and gives their `BStringView`s `B_OP_OVER` as `writan_chrome_glass()` did (the shared call leaves drawing modes alone). `B_WINDOW_EFFECTS_CHANGED` is now posted to the menu bar, toolbar, side panel, status line and ruler, because `BChromeMenuBar` keeps whether it is on glass per view instead of asking a Writan global. `writan_tool_separator()` keeps Writan's separator: 8 wide at font size 12 with a line 20 high (the shared one is 13 wide and draws 3 in from top and bottom, so the view is 26 pixels high). `docs/LIBR5.md` "Chrome", `docs/APPEARANCE-KIT.md` and R5Book `appearance-lists.html` name Writan as a user and say that labels on glass need `B_OP_OVER`.
+- **Limits:** the shared menu bar draws its hairline with `B_ALPHA_COMPOSITE` on glass; Writan's drew it plainly. Without glass the panel is now filled by app_server from the view colour instead of by `Draw()`; both are the panel colour. The separator line may sit 1 pixel lower depending on how the layout rounds the centring. Based on `r5/sendan-window` (#5101); it lands after that PR.
+- **Tested:** not built and not run (no build in this session). To check in the lead's build: Writan's toolbar, side panel, status line and find bar, with and without glass, light and dark.
+
 ## 2026-12-09 - Mail: Sendan round 1, the window and reading mail
 
 - **Problem:** R5 had only Haiku Mail, a window per message with no folder list. The owner approved Sendan's design (`docs/design/MAIL.md`, mockup `docs/design/mail-mockup/sendan.html`, list option A) and chose to build the window first.

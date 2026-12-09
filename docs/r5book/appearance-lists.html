@@ -237,7 +237,7 @@ int32 SortColumn() const;</div><p>The inset lines the first title up with the te
 				<tr><th>Declared in</th><td>&lt;ChromeView.h&gt;</td></tr>
 				<tr><th>Library</th><td>libr5ui.so</td></tr>
 				<tr><th>Derived from</th><td>BGroupView</td></tr>
-				<tr><th>First user</th><td>Sendan (the toolbar)</td></tr>
+				<tr><th>First users</th><td>Sendan (the toolbar); Writan (the toolbar, the side panel, the status line, the find bar)</td></tr>
 			</table>
 			<p>The chrome of a window is what sits around its content: the menu bar, a toolbar, a side column, a status line. In the GPU mode it can show the window's frosted glass while the content stays opaque. <code class="inline">BChromeView</code> is a group view for such a part, with a hairline on the edge that faces the content.</p>
 			<p>It keeps the panel colour as its view colour. app_server erases a glass view with that colour at alpha 0, so the blur shows; without the frosted effect the part is the plain panel. Put <a href="appearance-controls.html#BToolButton">BToolButton</a>s in it: they draw with alpha, so the blur shows around them.</p>
@@ -275,7 +275,7 @@ toolbar-&gt;AddChild(<span class="k">new</span> BAppearanceKit::BToolSeparator);
 				<tr><th>Declared in</th><td>&lt;ChromeView.h&gt;</td></tr>
 				<tr><th>Library</th><td>libr5ui.so</td></tr>
 				<tr><th>Derived from</th><td>BMenuBar</td></tr>
-				<tr><th>First user</th><td>Sendan</td></tr>
+				<tr><th>First users</th><td>Sendan, Writan</td></tr>
 			</table>
 			<p>A menu bar for a window with glass chrome. On glass it draws only its titles and a hairline under them, so the blur runs from the tab down to the content. Without the frosted effect it is Haiku's menu bar. It follows <code class="inline">B_WINDOW_EFFECTS_CHANGED</code> when the window posts that message to it.</p>
 			<div class="member"><div class="sig">BChromeMenuBar(const char* name);</div></div>
@@ -288,6 +288,7 @@ toolbar-&gt;AddChild(<span class="k">new</span> BAppearanceKit::BToolSeparator);
 				<tr><th>Declared in</th><td>&lt;ChromeView.h&gt;</td></tr>
 				<tr><th>Library</th><td>libr5ui.so</td></tr>
 				<tr><th>Derived from</th><td>BView</td></tr>
+				<tr><th>First users</th><td>Sendan; Writan (8 wide, set with <code class="inline">SetExplicitSize()</code>)</td></tr>
 			</table>
 			<p>The upright hairline between groups of a toolbar: 1 wide in the middle of 13 at font size 12, 3 in from the top and the bottom. An explicit size changes the width.</p>
 			<div class="member"><div class="sig">BToolSeparator(const char* name = NULL);</div></div>
@@ -300,7 +301,7 @@ toolbar-&gt;AddChild(<span class="k">new</span> BAppearanceKit::BToolSeparator);
 				<tr><th>Declared in</th><td>&lt;ChromeView.h&gt;</td></tr>
 				<tr><th>Library</th><td>libr5ui.so</td></tr>
 			</table>
-			<div class="member"><div class="sig">status_t set_chrome_glass(BView* root, bool glass = true);</div><p>Makes the view and every view under it glass, as <a href="appearance-effects.html#window-effects">set_view_glass()</a> does for one view. A child with <code class="inline">B_TRANSPARENT_COLOR</code> gets the panel colour first, so it is erased. Call it with the window locked, after <code class="inline">Show()</code>. Returns <code class="inline">B_BAD_VALUE</code> for a view that is not attached.</p></div>
+			<div class="member"><div class="sig">status_t set_chrome_glass(BView* root, bool glass = true);</div><p>Makes the view and every view under it glass, as <a href="appearance-effects.html#window-effects">set_view_glass()</a> does for one view. A child with <code class="inline">B_TRANSPARENT_COLOR</code> gets the panel colour first, so it is erased. Call it with the window locked, after <code class="inline">Show()</code>. Returns <code class="inline">B_BAD_VALUE</code> for a view that is not attached. It leaves drawing modes alone: a <code class="inline">BStringView</code> draws its text in <code class="inline">B_OP_COPY</code>, a box around every letter on the glass, so give a label on glass <code class="inline">B_OP_OVER</code>, as Writan does.</p></div>
 <pre class="code"><span class="k">void</span>
 MailWindow::Show()
 {
