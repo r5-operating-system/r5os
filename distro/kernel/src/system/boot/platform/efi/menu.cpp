@@ -30,18 +30,22 @@ platform_add_menus(Menu *menu)
 		// R5: the main menu lists the operating systems (B4 of
 		// docs/design/INSTALLER.md, section 14); the video mode moved to the
 		// safe mode options.
+		// SPDX-SnippetEnd
 		case MAIN_MENU:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			r5_add_other_systems(menu);
 			break;
 
 		case SAFE_MODE_MENU:
+			// SPDX-SnippetEnd
 			item = new(std::nothrow)MenuItem("Select video mode", video_mode_menu());
 			if (item != NULL) {
 				menu->AddItem(item);
 				item->SetTarget(video_mode_hook);
 				item->SetShortcut('v');
 			}
-		// SPDX-SnippetEnd
 
 			item = new(std::nothrow) MenuItem("Use fail-safe graphics driver");
 			if (item != NULL) {
