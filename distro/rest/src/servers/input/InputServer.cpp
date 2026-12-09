@@ -59,7 +59,11 @@
 #include <fcntl.h>
 #include <fs_attr.h>
 #include <image.h>
+#include <pwd.h>
 #include <unistd.h>
+
+#include <DataIO.h>
+#include <touchpad_settings.h>
 // SPDX-SnippetEnd
 
 #include "SystemKeymap.h"
@@ -113,6 +117,17 @@ static const char* kStampUidField = "_r5_is_sender_uid";
 static const char* kStampGidField = "_r5_is_sender_gid";
 static const char* kStampTeamField = "_r5_is_sender_team";
 static const char* kStampSecretField = "_r5_is_sender_secret";
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The keymap and the touchpad settings, under a home (home layout, 9 Dec
+// 2026: the person on screen, else uid 0's own).
+static const char* kKeymapRelative = "config/settings/Key_map";
+static const char* kTouchpadRelative = "config/settings/" TOUCHPAD_SETTINGS_FILE;
+static const size_t kMaxTouchpadSettingsSize = 64 * 1024;
+// Posted by _AdminRequest() to the looper: the person on screen changed.
+static const uint32 kMsgSettingsUid = 'Irsu';
 // SPDX-SnippetEnd
 
 
@@ -229,7 +244,8 @@ InputServer::InputServer()
 	fInputMethodUid(0),
 	fInputMethodLineShown(false),
 	fGuardKnown(0),
-	fStampReady(false)
+	fStampReady(false),
+	fSettingsUid(0)
 // SPDX-SnippetEnd
 {
 // SPDX-SnippetBegin
@@ -395,20 +411,33 @@ InputServer::_LoadKeymap()
 	// person: the file is opened without following a symbolic link (audit
 	// R10; a link to a secret file would come back from get_key_map()), and
 	// its size is checked before it is used (audit R19).
-	BPath path;
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK)
-		return B_BAD_VALUE;
-
-	int fd = r5_admin_open_nofollow(path.Path(), "Key_map", O_RDONLY);
-	if (fd < 0)
-		return errno;
+	// Since the home layout of 9 Dec 2026 it is the Key_map of the person
+	// on screen (_SettingsHome()), which the Keymap preference wrote; before
+	// the first Sign in uid 0's own. r5_admin_read_home_file() follows
+	// no link anywhere from the home down and takes only a regular file of
+	// the owner of the home (or of root).
+	BString home;
+	bool person = _SettingsHome(home);
+	BMallocIO file;
+	const size_t maxSize
+		= sizeof(key_map) + sizeof(uint32) + kMaxKeymapCharsSize;
+	status_t status = r5_admin_read_home_file(person ? home.String() : NULL,
+		kKeymapRelative, file, maxSize);
+	if (person && status == B_ENTRY_NOT_FOUND) {
+		// No keymap chosen yet: the one of Sign in, as before the layout,
+		// when everyone used the same file.
+		status = r5_admin_read_home_file(NULL, kKeymapRelative, file,
+			maxSize);
+	}
+	if (status != B_OK)
+		return status;
 
 	key_map keys;
 	uint32 charsSize;
 	char* chars = NULL;
-	status_t status = B_BAD_VALUE;
-	if (read(fd, &keys, sizeof(keys)) == (ssize_t)sizeof(keys)
-		&& read(fd, &charsSize, sizeof(charsSize))
+	status = B_BAD_VALUE;
+	if (file.Read(&keys, sizeof(keys)) == (ssize_t)sizeof(keys)
+		&& file.Read(&charsSize, sizeof(charsSize))
 			== (ssize_t)sizeof(charsSize)) {
 		charsSize = B_BENDIAN_TO_HOST_INT32(charsSize);
 		// Haiku's keymaps are a few KiB (BKeymap allows 16 KiB).
@@ -416,11 +445,10 @@ InputServer::_LoadKeymap()
 			chars = new(std::nothrow) char[charsSize];
 			if (chars == NULL)
 				status = B_NO_MEMORY;
-			else if (read(fd, chars, charsSize) == (ssize_t)charsSize)
+			else if (file.Read(chars, charsSize) == (ssize_t)charsSize)
 				status = B_OK;
 		}
 	}
-	close(fd);
 	if (status != B_OK) {
 		delete[] chars;
 		return status;
@@ -463,6 +491,50 @@ InputServer::_SaveKeymap(bool isDefault)
 // SPDX-License-Identifier: MIT
 	// Written without following a symbolic link (audit R10): a link in a
 	// settings folder a person owns must not make uid 0 write elsewhere.
+	key_map keys = fKeys;
+	for (uint32 i = 0; i < sizeof(keys) / sizeof(uint32); i++)
+		((uint32*)&keys)[i] = B_HOST_TO_BENDIAN_INT32(((uint32*)&keys)[i]);
+	uint32 size = B_HOST_TO_BENDIAN_INT32(fCharsSize);
+
+	BMallocIO data;
+	if (data.Write(&keys, sizeof(keys)) != (ssize_t)sizeof(keys)
+		|| data.Write(&size, sizeof(size)) != (ssize_t)sizeof(size)
+		|| data.Write(fChars, fCharsSize) != (ssize_t)fCharsSize)
+		return B_NO_MEMORY;
+
+	BString home;
+	if (_SettingsHome(home)) {
+		// The person on screen (home layout, 9 Dec 2026): a new file that
+		// belongs to them, written by r5_admin_replace_home_file(). The
+		// system keymap that _LoadSystemKeymap() falls back to is not
+		// written into their home. The name the Keymap preference gave
+		// the keymap is kept.
+		if (isDefault)
+			return B_OK;
+		char name[B_FILE_NAME_LENGTH];
+		ssize_t nameSize = -1;
+		int old = r5_admin_open_nofollow(home.String(), kKeymapRelative,
+			O_RDONLY);
+		if (old >= 0) {
+			nameSize = fs_read_attr(old, "keymap:name", B_STRING_TYPE, 0,
+				name, sizeof(name) - 1);
+			close(old);
+		}
+		status_t status = r5_admin_replace_home_file(home.String(),
+			kKeymapRelative, data.Buffer(), data.BufferLength(), 0644);
+		if (status == B_OK && nameSize > 0) {
+			name[nameSize] = '\0';
+			int fd = r5_admin_open_nofollow(home.String(), kKeymapRelative,
+				O_WRONLY);
+			if (fd >= 0) {
+				fs_write_attr(fd, "keymap:name", B_STRING_TYPE, 0, name,
+					strlen(name) + 1);
+				close(fd);
+			}
+		}
+		return status;
+	}
+
 	BPath path;
 	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK)
 		return B_BAD_VALUE;
@@ -475,15 +547,9 @@ InputServer::_SaveKeymap(bool isDefault)
 		return error;
 	}
 
-	key_map keys = fKeys;
-	for (uint32 i = 0; i < sizeof(keys) / sizeof(uint32); i++)
-		((uint32*)&keys)[i] = B_HOST_TO_BENDIAN_INT32(((uint32*)&keys)[i]);
-	uint32 size = B_HOST_TO_BENDIAN_INT32(fCharsSize);
-
 	status_t status = B_OK;
-	if (write(fd, &keys, sizeof(keys)) != (ssize_t)sizeof(keys)
-		|| write(fd, &size, sizeof(size)) != (ssize_t)sizeof(size)
-		|| write(fd, fChars, fCharsSize) != (ssize_t)fCharsSize)
+	if (write(fd, data.Buffer(), data.BufferLength())
+			!= (ssize_t)data.BufferLength())
 		status = B_IO_ERROR;
 
 	// don't bother reporting an error if this fails, since this isn't fatal
@@ -771,8 +837,10 @@ InputServer::MessageReceived(BMessage* message)
 			case IS_RETRY_UNSTARTED_DEVICES:
 			case IS_SAVE_SETTINGS:
 			case IS_SAVE_KEYMAP:
+			case kMsgSettingsUid:
 				// The saves come only from input_server itself
-				// (_SaveLater()), after a change that was allowed.
+				// (_SaveLater()), after a change that was allowed; the
+				// person on screen only from its admin port (Login).
 				if (!_SenderIsSystem(message))
 					refused = B_NOT_ALLOWED;
 				break;
@@ -1106,6 +1174,14 @@ InputServer::MessageReceived(BMessage* message)
 		case IS_SAVE_KEYMAP:
 			_SaveKeymap();
 			return;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kMsgSettingsUid:
+			_SetSettingsUid((uid_t)message->GetInt32("uid", 0));
+			return;
+// SPDX-SnippetEnd
 
 		case B_SOME_APP_LAUNCHED:
 		{
@@ -1635,6 +1711,12 @@ InputServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 		}
 		int32 uid = request->GetInt32("uid", 0);
 		self->_SetInputMethodUid(uid > 0 ? (uid_t)uid : 0);
+		// The keymap and the touchpad follow the same person (home
+		// layout, 9 Dec 2026), changed on the looper, like every other
+		// use of the keymap.
+		BMessage settingsUid(kMsgSettingsUid);
+		settingsUid.AddInt32("uid", uid > 0 ? uid : 0);
+		self->_PostLocal(&settingsUid);
 		reply->AddInt32("status", B_OK);
 		return;
 	}
@@ -1695,6 +1777,101 @@ InputServer::_SetInputMethodUid(uid_t uid)
 		fInputMethodLineShown = false;
 	}
 	fInputMethodUid = uid;
+}
+
+
+/*!	The home whose keymap and touchpad settings apply: that of the last
+	person on screen, as Login said (home layout, 9 Dec 2026). False until
+	someone signs in, and when the account has no home: then uid 0's own
+	settings apply.
+*/
+bool
+InputServer::_SettingsHome(BString& home)
+{
+	if (fSettingsUid == 0)
+		return false;
+
+	struct passwd pwd;
+	struct passwd* result = NULL;
+	char buffer[1024];
+	if (getpwuid_r(fSettingsUid, &pwd, buffer, sizeof(buffer), &result) != 0
+		|| result == NULL || pwd.pw_dir == NULL || pwd.pw_dir[0] != '/') {
+		return false;
+	}
+	home = pwd.pw_dir;
+	return true;
+}
+
+
+/*!	Login says who is on screen (IS_R5_SET_INPUT_METHOD_UID). A new person
+	gets their own keymap and touchpad settings, which their preferences
+	wrote in their home. 0 (Sign in, the lock, switching) keeps those of
+	the last person: on the lock that person types their password with
+	their own keyboard layout. Before the first Sign in uid 0's own apply.
+*/
+void
+InputServer::_SetSettingsUid(uid_t uid)
+{
+	if (uid == 0 || uid == fSettingsUid)
+		return;
+	fSettingsUid = uid;
+	_RestoreKeymap();
+	_ApplyTouchpadSettings();
+}
+
+
+/*!	Loads the keymap of _SettingsHome() (else the system keymap) and tells
+	the keyboards and every program. IS_RESTORE_KEY_MAP does the same.
+*/
+status_t
+InputServer::_RestoreKeymap()
+{
+	status_t status = _LoadKeymap();
+	if (status != B_OK) {
+		status = _LoadSystemKeymap();
+		if (status != B_OK)
+			return status;
+	}
+
+	BMessage msg(IS_CONTROL_DEVICES);
+	msg.AddInt32("type", B_KEYBOARD_DEVICE);
+	msg.AddInt32("code", B_KEY_MAP_CHANGED);
+	status = fAddOnManager->PostMessage(&msg);
+
+	if (status == B_OK) {
+		BMessage appMsg(B_KEY_MAP_LOADED);
+		be_roster->Broadcast(&appMsg);
+	}
+
+	return status;
+}
+
+
+/*!	Hands the touchpad settings of _SettingsHome() (the Input preference
+	writes Touchpad_settings there) to the touchpads, the way the preference
+	does (B_SET_TOUCHPAD_SETTINGS). Without a file, or with one that cannot
+	be read, the defaults apply: the fields missing from the message keep
+	kDefaultTouchpadSettings. A touchpad that starts later reads uid 0's
+	file (MouseInputDevice) until the next change of person.
+*/
+void
+InputServer::_ApplyTouchpadSettings()
+{
+	BString home;
+	bool person = _SettingsHome(home);
+	BMallocIO file;
+	BMessage settings;
+	if (r5_admin_read_home_file(person ? home.String() : NULL,
+			kTouchpadRelative, file, kMaxTouchpadSettingsSize) == B_OK
+		&& settings.Unflatten(&file) != B_OK) {
+		settings.MakeEmpty();
+	}
+
+	BMessage msg(IS_CONTROL_DEVICES);
+	msg.AddInt32("type", B_POINTING_DEVICE);
+	msg.AddInt32("code", B_SET_TOUCHPAD_SETTINGS);
+	msg.AddMessage("message", &settings);
+	fAddOnManager->PostMessage(&msg);
 }
 
 
@@ -2258,24 +2435,13 @@ InputServer::HandleGetSetKeyMap(BMessage* message, BMessage* reply)
 		return status;
 	}
 
-	status = _LoadKeymap();
-	if (status != B_OK) {
-		status = _LoadSystemKeymap();
-		if (status != B_OK)
-			return status;
-	}
-
-	BMessage msg(IS_CONTROL_DEVICES);
-	msg.AddInt32("type", B_KEYBOARD_DEVICE);
-	msg.AddInt32("code", B_KEY_MAP_CHANGED);
-	status = fAddOnManager->PostMessage(&msg);
-
-	if (status == B_OK) {
-		BMessage appMsg(B_KEY_MAP_LOADED);
-		be_roster->Broadcast(&appMsg);
-	}
-
-	return status;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The keymap of the person on screen (_RestoreKeymap(), also used when
+	// that person changes).
+	return _RestoreKeymap();
+// SPDX-SnippetEnd
 }
 
 

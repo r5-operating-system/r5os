@@ -30,6 +30,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <Messenger.h>
+#include <String.h>
 
 #include <map>
 #include <vector>
@@ -343,6 +344,19 @@ class InputServer : public BApplication {
 		// Random per start; no stamp is trusted without it.
 		uint8			fStampSecret[32];
 		bool			fStampReady;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The keymap and the touchpad settings are those of the last person
+		// on screen (Login's IS_R5_SET_INPUT_METHOD_UID); 0, before the
+		// first Sign in, is uid 0's own. Only the looper uses it.
+		bool			_SettingsHome(BString& home);
+		void			_SetSettingsUid(uid_t uid);
+		status_t		_RestoreKeymap();
+		void			_ApplyTouchpadSettings();
+
+		uid_t			fSettingsUid;
 // SPDX-SnippetEnd
 };
 

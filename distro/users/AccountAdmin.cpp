@@ -14,6 +14,9 @@
 
 #include <fs_attr.h>
 #include <Catalog.h>
+#include <DataIO.h>
+#include <File.h>
+#include <FindDirectory.h>
 #include <Message.h>
 #include <Node.h>
 #include <OS.h>
@@ -3181,6 +3184,57 @@ deny_locked(BMessage& reply)
 }
 
 
+/*!	The clock belongs to the computer. At start, launch_daemon's
+	InitRealTimeClockJob sets the time zone and whether the hardware clock
+	keeps GMT from "Time settings" and "RTC_time_settings" in uid 0's own
+	settings, root's home since the home layout of 9 Dec 2026. The Time
+	preference writes those files in the home of whoever changed them, so
+	Login, which makes the change, keeps uid 0's copy too. Called after the
+	kernel took the new value.
+*/
+static void
+save_machine_clock(const BMessage* request)
+{
+	BPath path;
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path, true) != B_OK)
+		return;
+
+	status_t status;
+	if (request->what == kMsgAdminSetTimezone) {
+		const char* name = NULL;
+		if (request->FindString("name", &name) != B_OK || name == NULL
+			|| name[0] == '\0' || path.Append("Time settings") != B_OK) {
+			return;
+		}
+		// The other fields of uid 0's file stay.
+		BMessage settings;
+		BFile old(path.Path(), B_READ_ONLY);
+		if (old.InitCheck() != B_OK || settings.Unflatten(&old) != B_OK)
+			settings.MakeEmpty();
+		settings.RemoveName("timezone");
+		settings.AddString("timezone", name);
+		BMallocIO data;
+		status = settings.Flatten(&data);
+		if (status == B_OK) {
+			status = r5_admin_replace_file(path.Path(), data.Buffer(),
+				data.BufferLength(), 0644);
+		}
+	} else if (request->what == kMsgAdminSetClockGmt) {
+		if (path.Append("RTC_time_settings") != B_OK)
+			return;
+		const char* text = request->GetBool("gmt", false) ? "gmt" : "local";
+		status = r5_admin_replace_file(path.Path(), text, strlen(text),
+			0644);
+	} else
+		return;
+
+	if (status != B_OK) {
+		syslog(LOG_WARNING, "Login: could not keep the clock setting for "
+			"the next start: %s", strerror(status));
+	}
+}
+
+
 status_t
 handle_admin_message(BMessage* request, BMessage& reply)
 {
@@ -3359,6 +3413,8 @@ handle_admin_message(BMessage* request, BMessage& reply)
 			}
 			if (status != B_OK)
 				error = B_TRANSLATE("The clock could not be changed.");
+			else
+				save_machine_clock(request);
 			break;
 
 		default:

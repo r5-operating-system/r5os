@@ -17,13 +17,16 @@ later release or update can be signed with the same key.
 
 prepare takes the image that was written to a stick that passed: LOG is
 that stick's .write.log (scripts/write-stick.py), which names the image and
-its SHA-256. The image must still have that hash. Version and build come
-from distro/VERSION and distro/BUILD at COMMIT, the commit the build was cut
-from. prepare writes generated/release/<tag>/: the .iso.xz, SHA256SUMS (the
-.xz and the decompressed image), SHA256SUMS.sig and the release notes made
-from distro/release/ and What's new; and the update for the product channel
-(docs/LIBR5.md, "Update service"): the packages taken out of that same
-image in r5-update-packages.tar, and channel.json with channel.sig. Nothing
+its SHA-256. prepare copies the image once into the output folder and
+makes everything from that copy, which must still have that hash, so a
+build that replaces the image meanwhile cannot change the release. Version
+and build come from distro/VERSION and distro/BUILD at COMMIT, the commit
+the build was cut from. prepare writes generated/release/<tag>/: the
+.iso.xz, SHA256SUMS (the .xz and the decompressed image), SHA256SUMS.sig
+and the release notes made from distro/release/ and What's new; and the
+update for the product channel (docs/LIBR5.md, "Update service"): the
+packages taken out of that same copy in r5-update-packages.tar, and
+channel.json with channel.sig. Nothing
 leaves this computer. The image is read with the bfs_shell and package
 tools of the shared WSL tree; nothing in the tree is changed.
 
@@ -415,8 +418,16 @@ def prepare(args: argparse.Namespace) -> None:
         die(f"{out} is not empty; remove it to prepare {tag} again")
     out.mkdir(parents=True, exist_ok=True)
 
-    say(f"compressing {image} (xz -9, all cores; some minutes)")
-    src, xz = quote(to_wsl(image)), quote(to_wsl(out / XZ_NAME))
+    # The image is read once, into this folder, and everything below (the
+    # hash, the .xz and the packages) is made from that copy. A build that
+    # finishes meanwhile and replaces the image can then not mix its
+    # packages into this release (review C, 9 Dec 2026).
+    copy = out / "release-copy.iso"
+    say(f"copying {image} once; the release is made from that copy")
+    wsl(f"cp -- {quote(to_wsl(image))} {quote(to_wsl(copy))}")
+
+    say("compressing the copy (xz -9, all cores; some minutes)")
+    src, xz = quote(to_wsl(copy)), quote(to_wsl(out / XZ_NAME))
     lines = wsl(f"""set -e
 sha256sum < {src} | cut -d' ' -f1
 xz -T0 -9 -c < {src} > {xz}
@@ -444,7 +455,8 @@ stat -c %s {xz}
     say(f"signed with the release key {raw_key.hex()[:16]}…")
 
     sections = release_sections(build, commit)
-    make_update(image, out, version, build, tag, sections)
+    make_update(copy, out, version, build, tag, sections)
+    copy.unlink()
 
     notes = release_notes(version, build, sections, xz_size, sums)
     (out / "notes.md").write_text(notes, encoding="utf-8", newline="\n")
