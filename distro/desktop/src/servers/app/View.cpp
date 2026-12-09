@@ -133,7 +133,8 @@ View::View(IntRect frame, IntPoint scrollingOffset, const char* name,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	fGlass(false)
+	fGlass(false),
+	fGlassTintKnown(false)
 // SPDX-SnippetEnd
 {
 	if (fDrawState.IsSet())
@@ -1195,12 +1196,25 @@ View::Draw(DrawingEngine* drawingEngine, const BRegion* effectiveClipping,
 			// draw over it with correct alpha, every other mode opaque.
 			rgb_color fill = overlayCookie != NULL
 				? overlayCookie->Color() : fViewColor;
+			bool glassFill = false;
 			if (fGlass && overlayCookie == NULL && fWindow != NULL
 				&& fWindow->Desktop() != NULL
 				&& fWindow->Desktop()->GetCompositor() != NULL
-				&& fWindow->Desktop()->GetCompositor()->GlassActive())
+				&& fWindow->Desktop()->GetCompositor()->GlassActive()) {
 				fill.alpha = 0;
+				glassFill = true;
+			}
 			drawingEngine->FillRegion(*redraw, fill);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// 9 Dec 2026: a glass view with a new colour; the compositor
+			// takes the colours of the window's glass views again
+			// (AddGlassTints()). A move or a resize goes through
+			// Compositor::ClippingChanged().
+			if (glassFill && GlassTintSent(fViewColor))
+				fWindow->Desktop()->GetCompositor()->GlassTintsChanged(fWindow);
 // SPDX-SnippetEnd
 
 		}
@@ -1598,5 +1612,58 @@ View::AddGlassRegion(BRegion* region,
 	for (View* child = FirstChild(); child != NULL;
 			child = child->NextSibling())
 		child->AddGlassRegion(region, windowContentClipping);
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	9 Dec 2026: the screen area and the colour of every visible glass view
+	of this subtree that fills its background with alpha 0 (Draw()), in
+	drawing order: a parent before its children, so a later entry is on
+	top. The area is the view's visible bounds, children included, so text
+	in a transparent label on a glass view takes that view's colour. The
+	compositor blends a glass pixel that a program drew with alpha (the
+	edge of a letter) over the glass of that colour, the glass its alpha-0
+	neighbours show.
+*/
+void
+View::AddGlassTints(BObjectList<view_glass_tint, true>& tints) const
+{
+	if (!fVisible)
+		return;
+	// as Draw(): an overlay keeps its colour key, a transparent view fills
+	// nothing
+	if (fGlass && _Overlay() == NULL && fViewColor != B_TRANSPARENT_COLOR) {
+		IntRect bounds = Bounds();
+		ConvertToVisibleInTopView(&bounds);
+		if (bounds.IsValid()) {
+			view_glass_tint* tint = new(std::nothrow) view_glass_tint;
+			if (tint != NULL) {
+				tint->region.Set((clipping_rect)bounds);
+				tint->color = fViewColor;
+				if (!tints.AddItem(tint))
+					delete tint;
+			}
+		}
+	}
+	for (View* child = FirstChild(); child != NULL;
+			child = child->NextSibling())
+		child->AddGlassTints(tints);
+}
+
+
+//!	Whether \a color differs from the one Draw() last reported; keeps it.
+bool
+View::GlassTintSent(rgb_color color)
+{
+	if (fGlassTintKnown && fGlassTintSent.red == color.red
+		&& fGlassTintSent.green == color.green
+		&& fGlassTintSent.blue == color.blue)
+		return false;
+	fGlassTintSent = color;
+	fGlassTintKnown = true;
+	return true;
 }
 // SPDX-SnippetEnd

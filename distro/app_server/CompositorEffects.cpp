@@ -778,6 +778,20 @@ Compositor::_RecordGlass(Layer* layer, const BRegion& damage, uint64 frame,
 	effect_rect effect;
 	memset(&effect, 0, sizeof(effect));
 	effect.mode = kEffectGlass | (fromImage ? kEffectFromImage : 0);
+	// 9 Dec 2026: the area and colour of each glass view
+	// (_UpdateGlassTints()), later ones on top; the effect blends the
+	// edges of what is drawn on a glass view over that view's colour
+	// (shape[2].x in effects.comp, 0 for none)
+	BObjectList<glass_tint, true> tints(4);
+	{
+		BAutolock _(fTintLock);
+		for (int32 i = 0; i < entry->glassTints.CountItems(); i++) {
+			glass_tint* tint = new(std::nothrow) glass_tint(
+				*entry->glassTints.ItemAt(i));
+			if (tint != NULL && !tints.AddItem(tint))
+				delete tint;
+		}
+	}
 	effect.targetStride = frameStride;
 	effect.sourceStride = layer->buffer->Width();
 	BRect pixelRect = layer->PixelRect();
@@ -822,17 +836,31 @@ Compositor::_RecordGlass(Layer* layer, const BRegion& damage, uint64 frame,
 						layer->round);
 				}
 				rest.Exclude(&here);
-				for (int32 i = 0; i < here.CountRects(); i++) {
-					clipping_rect r = here.RectAtInt(i);
-					effect.width = r.right - r.left + 1;
-					effect.height = r.bottom - r.top + 1;
-					effect.targetX = r.left;
-					effect.targetY = r.top;
-					effect.sourceX = r.left - layer->SourceLeft();
-					effect.sourceY = r.top - layer->SourceTop();
-					effect.auxX = cacheOffset + (r.left - area.left);
-					effect.auxY = r.top - area.top;
-					dispatch_effect(vk, effect);
+				// 9 Dec 2026: alpha glass piece by piece, each glass view
+				// with its own colour, the topmost first; the rest (and
+				// the fixed glass) without one
+				BRegion left(here);
+				int32 tintCount = kind == 1 ? tints.CountItems() : 0;
+				for (int32 t = tintCount; t >= 0; t--) {
+					BRegion piece(left);
+					if (t > 0) {
+						piece.IntersectWith(&tints.ItemAt(t - 1)->region);
+						left.Exclude(&piece);
+						effect.shape[8] = (int32)tints.ItemAt(t - 1)->word;
+					} else
+						effect.shape[8] = 0;
+					for (int32 i = 0; i < piece.CountRects(); i++) {
+						clipping_rect r = piece.RectAtInt(i);
+						effect.width = r.right - r.left + 1;
+						effect.height = r.bottom - r.top + 1;
+						effect.targetX = r.left;
+						effect.targetY = r.top;
+						effect.sourceX = r.left - layer->SourceLeft();
+						effect.sourceY = r.top - layer->SourceTop();
+						effect.auxX = cacheOffset + (r.left - area.left);
+						effect.auxY = r.top - area.top;
+						dispatch_effect(vk, effect);
+					}
 				}
 			}
 		}
