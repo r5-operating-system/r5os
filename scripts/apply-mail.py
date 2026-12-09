@@ -14,6 +14,8 @@ FILES = (
     "src/add-ons/mail_daemon/inbound_protocols/pop3/Jamfile",
     "src/add-ons/mail_daemon/inbound_protocols/imap/Jamfile",
     "src/add-ons/mail_daemon/inbound_protocols/imap/Settings.cpp",
+    # IMAP flags: the flag after a reply (docs/design/MAIL.md).
+    "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPFolder.cpp",
 )
 
 
