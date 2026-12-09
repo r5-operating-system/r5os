@@ -65,6 +65,71 @@ public:
 private:
 	bool	fIdling;
 };
+
+
+// #pragma mark - SocketReader
+
+
+SocketReader::SocketReader(BDataIO& stream, size_t bufferSize)
+	:
+	fStream(stream),
+	fBuffer(new(std::nothrow) uint8[bufferSize]),
+	fBufferSize(bufferSize),
+	fPosition(0),
+	fSize(0)
+{
+}
+
+
+SocketReader::~SocketReader()
+{
+	delete[] fBuffer;
+}
+
+
+status_t
+SocketReader::InitCheck() const
+{
+	return fBuffer != NULL ? B_OK : B_NO_MEMORY;
+}
+
+
+/*!	Returns what is buffered, or reads once from the stream: never waits
+	for more than the stream has, like BBufferedDataIO with partial reads.
+*/
+ssize_t
+SocketReader::Read(void* buffer, size_t size)
+{
+	if (buffer == NULL)
+		return B_BAD_VALUE;
+	if (size == 0)
+		return 0;
+
+	if (fSize == 0) {
+		if (size >= fBufferSize)
+			return fStream.Read(buffer, size);
+
+		ssize_t bytesRead = fStream.Read(fBuffer, fBufferSize);
+		if (bytesRead <= 0)
+			return bytesRead;
+
+		fPosition = 0;
+		fSize = bytesRead;
+	}
+
+	size_t bytesCopied = std::min(size, fSize);
+	memcpy(buffer, fBuffer + fPosition, bytesCopied);
+	fPosition += bytesCopied;
+	fSize -= bytesCopied;
+	return bytesCopied;
+}
+
+
+ssize_t
+SocketReader::Write(const void* buffer, size_t size)
+{
+	return fStream.Write(buffer, size);
+}
 // SPDX-SnippetEnd
 
 
@@ -103,10 +168,16 @@ Protocol::Connect(const BNetworkAddress& address, const char* username,
 	if (status != B_OK)
 		return status;
 
-	fBufferedSocket = new(std::nothrow) BBufferedDataIO(*fSocket, 32768, false,
-		true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fBufferedSocket = new(std::nothrow) SocketReader(*fSocket, 32768);
 	if (fBufferedSocket == NULL)
 		return B_NO_MEMORY;
+	status = fBufferedSocket->InitCheck();
+	if (status != B_OK)
+		return status;
+// SPDX-SnippetEnd
 
 	TRACE("Login\n");
 
@@ -477,14 +548,18 @@ Protocol::Idle(sem_id wakeUp, bigtime_t maxTime)
 		if (left <= 0)
 			break;
 
-		status = fSocket->WaitForReadable(std::min(left, kPoll));
-		if (status == B_TIMED_OUT || status == B_WOULD_BLOCK) {
-			status = B_OK;
-			continue;
-		}
-		if (status != B_OK) {
-			_Disconnect();
-			break;
+		// What is buffered already never makes the socket readable: an
+		// EXISTS that came with "+ idling" would wait for the next packet.
+		if (fBufferedSocket->BytesBuffered() == 0) {
+			status = fSocket->WaitForReadable(std::min(left, kPoll));
+			if (status == B_TIMED_OUT || status == B_WOULD_BLOCK) {
+				status = B_OK;
+				continue;
+			}
+			if (status != B_OK) {
+				_Disconnect();
+				break;
+			}
 		}
 		status = _HandleNextResponse(parser, response, kIMAP4ClientTimeout,
 			true, commandStatus);
