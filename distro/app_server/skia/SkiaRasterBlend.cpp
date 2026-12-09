@@ -154,6 +154,10 @@ private:
 
 	I4 Composite(const I4& d, int32 sr, int32 sg, int32 sb, int32 a) const
 	{
+		// 9 Dec 2026: nothing is drawn; see composite() in SkiaShaders.h
+		// (the dark specks in glass text, w38)
+		if (a == 0)
+			return d;
 		if (d.a == 255) {
 			I4 r;
 			AlphaRGB(d, sr, sg, sb, a, r);
@@ -717,6 +721,10 @@ r5_raster_blend_rect(const r5_raster_blend& b, const r5_raster_plane& dst,
 					I4 rr = cr == 0 ? dc : blender.BlendPixel(dc, cr, x, y, src);
 					I4 rg = cg == 0 ? dc : blender.BlendPixel(dc, cg, x, y, src);
 					I4 rb = cb == 0 ? dc : blender.BlendPixel(dc, cb, x, y, src);
+					// 9 Dec 2026: the alpha is green's; a glass pixel
+					// (alpha 0) that stays at alpha 0 keeps its colour
+					if (dc.a == 0 && rg.a == 0)
+						continue;
 					store(d, I4{ rr.r, rg.g, rb.b, rg.a });
 					continue;
 				}
