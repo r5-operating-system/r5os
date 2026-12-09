@@ -204,6 +204,13 @@ Card and button lines (owner's decision, 9 Dec 2026; was issue #5118): the borde
 - Limits: a new glass colour reaches the compositor at the next background fill of that glass view, normally in the same redraw as the change. Other comp ops (source in/out, clear) still give the Haiku result on glass pixels.
 - Test plan: lead builds and runs QEMU. Take 8x crops of the Recovery footer, the installer footer, a Settings label and a Sendan/Writan toolbar label, on light, dark and glass backgrounds. Count pixels much darker than the ink, and compare the colour of edge pixels with the panel next to them. Not built or run in this session. The shader was compiled with glslang, and nothing else.
 
+## 2026-12-09 - Project: a code of conduct
+
+- **Problem:** neither this repository nor the website repository had a code of conduct, so GitHub's community profile listed none. Found on 9 Dec 2026 while looking at Netlify's open-source plan (R5 stays on GitHub Pages and GitHub Releases).
+- **What changed:** `CODE_OF_CONDUCT.md` is the Contributor Covenant 2.1, unmodified apart from the contact for reports (the project address r5operatingsystem@protonmail.com), with an SPDX `CC-BY-4.0` line at the end. `LICENSES/CC-BY-4.0.txt` is the unmodified license text (SPDX license-list-data). `README.md` and `CONTRIBUTING.md` link to it; `docs/LICENSING.md` and `THIRD_PARTY_NOTICES.md` name the CC-BY-4.0 text. The website repository gets the same file in its own pull request.
+- **Limits:** This repository still has no root `LICENSE`, on purpose: R5 is multi-license, and a single MIT file would make GitHub label the whole tree MIT.
+- **Tested:** docs only, no build. GitHub's community profile is checked after the merge.
+
 ## 2026-12-09 - Kernel: NVMe, USB, sound and card reader behind the IOMMU (round 3)
 
 - Problem: with the IOMMU on, only compat `bus_dma` devices (Wi-Fi, network) could be translated. NVMe, xHCI USB, HD Audio and the Realtek card reader handed their devices physical addresses from `get_memory_map()`, so they had to stay in pass-through (#5069, #5071, #5072, #5073).
