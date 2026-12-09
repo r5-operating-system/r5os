@@ -141,6 +141,10 @@ public:
 			bool				DebugEnabled() const { return fDebug; }
 	// All windows locked: a view of this window was marked or unmarked.
 			void				GlassViewChanged(Window* window, View* view);
+	// 9 Dec 2026, from View::Draw() (window locked): a glass view of this
+	// window has a new colour; the glass effect takes the colours of its
+	// glass views again, for the edges of what is drawn on them.
+			void				GlassTintsChanged(Window* window);
 
 	// The screen rectangle the window's buffer covers; false without a
 	// buffer. Drawing is limited to it, whatever the window's regions say.
@@ -254,6 +258,9 @@ private:
 									uint32 height, const Entry* keep,
 									bool memory);
 			Entry*				_FindEntry(Window* window) const;
+			// 9 Dec 2026: the window locked
+			void				_UpdateGlassTints(Entry* entry,
+									Window* window);
 
 	static	status_t			_ComposeThread(void* data);
 			void				_ComposeLoop();
@@ -413,6 +420,9 @@ private:
 
 			BLocker				fEntryLock;
 			BObjectList<Entry, false> fEntries;
+			// 9 Dec 2026: Entry::glassTints. A leaf lock: nothing else is
+			// taken while it is held.
+			BLocker				fTintLock;
 
 			// M11 step 3b: shared views. fShareLock is taken after the
 			// window lock and fEntryLock, never before.
