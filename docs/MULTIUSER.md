@@ -49,17 +49,17 @@ Haiku is single-user: every device node was published `0644`, devfs never enforc
 
 Haiku's boot option "Disable user add-ons" still works as before, for every account; for uid 0 the home folders are already off without it.
 
-**What is not changed (lead to confirm).** Root servers still read settings and data from `/boot/home`: input_server (keymap, mouse, keyboard, shortcuts), app_server (fonts in `B_USER_FONTS_DIRECTORY` and `B_USER_NONPACKAGED_FONTS_DIRECTORY`, its settings), media_server, notification_server, the welcome screen and the installer. Those are parsed, not run, and moving them would change what every person sees; a later change should give each of them the shown person's settings or the system's. `package_daemon` still manages the packages in `~/config/packages`: what they install is code in the home, and root does not load it. A person who wants a kernel driver of their own must put it in `/boot/system/non-packaged/add-ons/kernel` (with `sudo`); `~/config/non-packaged/add-ons/kernel` is no longer read.
+**What is not changed (lead to confirm).** Root servers still read settings and data from `/boot/home` (until 9 Dec 2026; since then from root's own home, `/boot/system/var/root`): input_server (keymap, mouse, keyboard, shortcuts), app_server (fonts in `B_USER_FONTS_DIRECTORY` and `B_USER_NONPACKAGED_FONTS_DIRECTORY`, its settings), media_server, notification_server, the welcome screen and the installer. Those are parsed, not run, and moving them would change what every person sees; a later change should give each of them the shown person's settings or the system's. `package_daemon` still manages the packages in `~/config/packages`: what they install is code in the home, and root does not load it. A person who wants a kernel driver of their own must put it in `/boot/system/non-packaged/add-ons/kernel` (with `sudo`); `~/config/non-packaged/add-ons/kernel` is no longer read.
 
 ## Current system (audit, 2026-10-29)
 
 ### Accounts and desktop
 
 - Image user is `HAIKU_ROOT_USER_NAME = user` (`distro/UserBuildConfig`), real name `R5 user` (`R5OS` before 8 Dec 2026), host `r5os`.
-- Home is **`/boot/home`**. Tracker Desktop, `~/config`, mail, and `find_directory(B_USER_* )` all point there for the live session.
+- Home is **`/boot/home/users/<name>`** for every person since 9 Dec 2026 ("Chosen home layout"); before that the first administrator had `/boot/home`. Tracker Desktop, `~/config`, mail, and `find_directory(B_USER_* )` all point there for the live session.
 - `/etc/passwd` and `/etc/shadow` exist. Tools: `src/bin/multiuser` (`useradd`, `userdel`, `passwd`, `su`, `login`) and `verify_password()`.
 - Graphical **Login** is on the boot path (build 10004): `data/launch/user` `run { login }` starts `/system/apps/Login` instead of `desktop`. Password check uses `verify_password`. Success starts `target desktop` in the same session (`BLaunchRoster().Target("desktop")`). Login stays running (hidden). **Log out** (build 10005) is Deskbar → Login: quit session apps, `StopTarget("desktop")`, show Sign in. `StartSession` for a different account is not wired (would start a second app_server). **Home modes** (build 10006): extra homes `0700`; `/boot/home` is `0711` with private children. **Build 10007:** After a valid password, Login asks the registrar to move `user` to a free uid ≥ 1000 (since 25 Nov 2026 one registrar request, `new uid` in `B_REG_UPDATE_USER`, so the account is never deleted on the way; before that delete + add, issue #4640; the account is put in group `admin` first and the sign-in fails if that fails, issue #4641; the walk that gives it `/boot/home` runs once, on its own thread, with progress on Sign in and a marker `/boot/system/settings/r5-home-owner`, and leaves `/boot/home/users` with uid 0, issue #4644; Log out stops every team of that uid, issue #4642) and keeps a locked `root` at uid 0. Tracker/Deskbar start via `r5-desktop` (`load_image` then exit so Deskbar shows Tracker/Deskbar, not four helper names). Login stops `x-vnd.Be-TRAK` / `x-vnd.Be-TSKB` by name before that; `GetJobs("desktop")` fails without a session daemon. launch_daemon jobs are not prefixed with `r5-desktop`. app_server keeps those apps on the existing screen (uid 0 Login desktop) until `StartSession`; otherwise they open a second, invisible desktop. Do not rewrite `/etc/passwd` behind the registrar. Extra homes then apply to the person at the desktop. **Build 10008:** Sign in writes that account into the session file. Tracker and Deskbar run as that uid and home (`/boot/home` or `/boot/home/users/<name>`). Still one screen. Not `BLaunchRoster::StartSession`. Log out does not message the launch daemon (a `launch_daemon user` stopped in the debugger never replies). Sign in does not call `Target("desktop")`. `target desktop` jobs are not tied to `initial_volumes_mounted`.
-- **Image identity (#68, 2 Dec 2026).** New images ship `root` at uid 0 (home `/boot/system/var/root`, locked `!` in `/etc/shadow` mode `0600`) and `user` at uid 1001, gid 100 (`users`), home `/boot/home`, member of group `admin` (`gid 103`). `autologin` explicitly starts `"root"` (falling back to `getpwuid(0)` only on unmigrated disks where `root` does not exist yet). `/boot/home` is intentionally left owned by uid 0 in the image so Login's existing `first_home_walk_needed()` / `own_first_home()` runs once on the first Sign in and hands over both `/boot/home` and FirstBootPrompt's `Locale settings` and `Key_map` to `user`. Existing disks where `user` is still uid 0 keep `migrate_admin_off_root()` unchanged.
+- **Image identity (#68, 2 Dec 2026).** New images ship `root` at uid 0 (home `/boot/system/var/root`, locked `!` in `/etc/shadow` mode `0600`) and `user` at uid 1001, gid 100 (`users`), home `/boot/home/users/user` (since 9 Dec 2026; `/boot/home` before), member of group `admin` (`gid 103`). `autologin` explicitly starts `"root"` (falling back to `getpwuid(0)` only on unmigrated disks where `root` does not exist yet). Since 9 Dec 2026 `/boot/home` stays root's; on the first Sign in `create_home()` hands `/boot/home/users/user` to `user` and copies FirstBootPrompt's `Locale settings` and `Key_map` from root's settings (the walk `first_home_walk_needed()` / `own_first_home()` is gone). Existing disks where `user` is still uid 0 keep `migrate_admin_off_root()` unchanged.
 - **`sudo` (#4755, 2 Dec 2026).** Unprivileged `/boot/system/bin/sudo` sends requests over `libr5admin` (`r5_admin_send()`) to the headless uid 0 `sudo_server` (`data/launch/system`, without `no_safemode`, so it works in Safe mode and over SSH). Only members of group `admin` (not standard accounts, not guest, and not a Settings unlock grant) are allowed, with their own password. I/O descriptors are passed over `/boot/system/var/run/r5-sudo.sock` via `SCM_RIGHTS` with a single-use 128-bit token. Started from a DVD, where `/boot` cannot hold a socket, the socket is `/run/r5-sudo.sock` on the in-memory root file system; the reply to the run request names the path (8 Dec 2026).
 - **Packages and Installer (#68, 2 Dec 2026).** `package_daemon` exposes a `libr5admin` admin port and refuses `B_MESSAGE_COMMIT_TRANSACTION` on its normal port. `BDaemonClient::CreateTransaction()` and `CommitTransaction()` go through `r5_admin_send()`: `package_daemon` checks `r5_admin_sender_allowed()`, creates `transaction-N` owned by the caller (mode `0700`), normalizes system `.hpkg` ownership to `0:0`, and removes the empty transaction directory after commit. Non-administrators receive `"Only an administrator can install or update system packages."` in `pkgman`, `HaikuDepot`, and `SoftwareUpdater`. `Installer` preserves existing `passwd`, `group`, and `shadow` on reinstall and refuses non-administrators. Since 7 Dec 2026 it installs only as root, from the welcome screen; `sudo_server`'s `kMsgSudoFinishInstall` (ownership and `shadow` for a start from a live desktop) is retired.
 - **Printing as the person (9 Dec 2026).** The Page setup and Print setup windows, the driver dialogs, the preview, the "set up a printer?" question and a "Print To File" printer's save panel and file run in a `print_addon_server` that the person's own `BPrintJob` starts, so they have the person's uid, home and desktop. print_server (uid 0) keeps the spool, the queue and the device and network transports, and refuses `PSRV_SHOW_PAGE_SETUP`/`PSRV_SHOW_PRINT_SETUP` and every Print To File job. Before, all of these ran as root: the save panel could overwrite any file and browse every home, and the question opened Settings as root. `docs/PRINTERS.md`, "Who runs what".
@@ -71,11 +71,32 @@ Haiku's boot option "Disable user add-ons" still works as before, for every acco
 
 ### Chosen home layout
 
-Keep **`/boot/home` as the first account’s home** so existing installs and Haiku apps keep working.
+The owner's decision of 9 Dec 2026, which replaces the earlier rule that the first account kept `/boot/home`:
 
-Additional users: **`/boot/home/users/<username>`** (Desktop, Documents, Pictures, Videos, Downloads, Music, `config`). Do not nest extra users as siblings of `Desktop` without the `users/` prefix (that mixes people with folders).
+> `/boot/home` becomes a root-owned system folder. Every person, the administrator too, lives in `/boot/home/users/<name>`, mode 0700. Root's home is `/boot/system/var/root`, mode 0700. For uid 0, every `B_USER_*` and `B_FIND_PATH` user location resolves to root's own folder.
 
-Session home must come from `passwd` + `find_directory`, not copied path strings.
+The answers to the questions of the same day:
+
+1. All administrators are equal. There is no "first administrator" any more; the last-administrator rule (no disabling, deleting or demoting the last enabled administrator) protects the computer.
+2. No compatibility links in `/boot/home`.
+3. Kernel driver settings belong to the computer: `/boot/system/settings/kernel/drivers`. The kernel and the boot loader read it first and, until R5 2027.1, fall back to the old `/boot/home/config/settings/kernel/drivers` (libroot's `driver_settings.cpp`). Only root writes the new folder, so Media, Display, Screen and Virtual memory write through the lock and Login (`r5_admin_set_driver_setting()`, `docs/LIBR5.md`).
+4. No home packagefs: `vfs_boot.cpp` no longer mounts `/boot/home/config`. Packages that were in `/boot/home/config/packages` move to `/boot/system/packages`.
+
+What a home holds: Desktop, Documents, Pictures, Videos, Downloads, Music, mail and `config` (`create_home()` in `distro/users/AccountAdmin.cpp`). `/boot/home` itself holds only `users` and `Shared`, owned by root, mode 0755. A new home gets the language and keyboard of the Sign in screen from root's settings.
+
+Session home must come from `passwd` + `find_directory`, not copied path strings. For uid 0, `find_directory()` gives `/boot/system/var/root` for every user folder (`get_user_home_path()` in `find_directory.cpp`), and `SetupEnvironment` sets `HOME` to it.
+
+**Image and Installer.** The image puts Haiku's home skeleton in `/boot/home/users/user`, the home of the image account (`distro/image/r5_late_image`), and writes the marker `/boot/system/settings/r5-home-layout` with `done`. The Desktop "Home" link points one folder up (`..`), so it stays right when the Installer renames `users/user` to the login name chosen at install (`sudo_server`, `rename_image_home()`). The Installer copies the language and keyboard to the new home and to root's settings.
+
+**An older disk.** On the first Sign in after the update, Login moves the old layout (`move_first_home()` in `AccountAdmin.cpp`), with the Sign in screen's progress:
+
+1. The marker says `moving <name> <uid> <gid>`.
+2. The driver settings in the old home are copied to `/boot/system/settings/kernel/drivers` (a file already there wins), and the Sign in settings (language, keymap, keyboard, mouse) to root's settings.
+3. Valid `.hpkg` files in `/boot/home/config/packages` are copied to `/boot/system/packages` and removed from the home; each is named in the syslog. A package of the same name in the system stays, and the home copy stays too.
+4. Everything in `/boot/home` except `users` and `Shared` moves into a new folder that becomes `users/<name>`. Links that pointed into the old home are pointed at the new one. A folder `users/<name>` that was already there is set aside as `.<name>.old-<n>`.
+5. The marker says `moved`; the account's home in `passwd` changes through the registrar; the home gets its owner and mode 0700; `/boot/home` becomes root's, mode 0755; the marker says `done`.
+
+Each step can be repeated, so a power cut in the middle continues at the next Sign in.
 
 ### Login and sessions (later)
 
@@ -87,7 +108,7 @@ Admin vs standard: POSIX groups (not only a checkbox). Privileged work through a
 
 ### Migration of existing disks
 
-Detect actual layout. Typical live disk: one `user` and `/boot/home` already full of files. Map that identity to the first administrator. Back up before chown/move. Fresh install: first-boot create-admin is a later step. If the layout is unknown, refuse destructive changes.
+Detect actual layout. Typical live disk: one `user` and `/boot/home` already full of files. Map that identity to the first administrator. Back up before chown/move. Fresh install: first-boot create-admin is a later step. If the layout is unknown, refuse destructive changes. Since 9 Dec 2026 that administrator's files move to `/boot/home/users/<name>` ("Chosen home layout").
 
 ## Password hashes (accounts step 5, 24 Nov 2026)
 
@@ -126,7 +147,7 @@ Since 8 Dec 2026 (installer audit H1) the raw image (`@r5-raw`, QEMU and Virtual
 
 ## Who the people are
 
-The image has **one administrator**: login name `user`, gecos "R5 user" (R5OS before 8 Dec 2026), home `/boot/home`. That is who should work at the desktop after Sign in.
+The image has **one administrator**: login name `user`, gecos "R5 user" (R5OS before 8 Dec 2026), home `/boot/home/users/user` (since 9 Dec 2026). That is who should work at the desktop after Sign in.
 
 A **standard user** is optional: created in Users & Accounts, uid ≥ 1000, home `/boot/home/users/<name>`, group `users`, not `admin`. Sign in as that person (build 10008) starts Tracker and Deskbar as that uid and home. One screen. Preferences stay visible. Network, Screen, Time, and Users & Accounts are locked until an administrator password is entered (build 10009). Users & Accounts (build 10011) shows that person their own card only, and they can change their own name, email, picture, and password while the lock is on. The people list, Add, Disable, and Delete appear after Unlock. Sign in still lists every account that can sign in.
 
@@ -345,7 +366,7 @@ VBox 2026-10-29 15:26 Europe/Amsterdam: steps 4 confirmed (`nicky` uid 1001, own
 Haiku `find_directory(B_USER_* )` resolves `$h` via `get_user_home_path`:
 
 - **uid ≠ 0:** `getpwuid_r` → `pw_dir` (e.g. `/boot/home/users/nicky/config/settings`).
-- **uid 0:** always `kUserDirectory` (`/boot/home`). Launch_daemon/registrar must not call `getpwuid_r`.
+- **uid 0:** always root's own home, `/boot/system/var/root` (since 9 Dec 2026; `kUserDirectory`, `/boot/home`, before). Launch_daemon/registrar must not call `getpwuid_r`.
 
 Checked in the jammed AMD64 tree (2026-10-29):
 

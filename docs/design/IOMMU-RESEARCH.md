@@ -380,7 +380,7 @@ Nothing else differs. Each one is also named in the module source where it appli
 
 | # | Question | Answer |
 |---|---|---|
-| 11 | The settings line that turns it on during opt-in | **`iommu true` in the kernel settings file** (`~/config/settings/kernel/drivers/kernel`, next to the `acpi` and `smp` lines; correction 8 Dec: the boot loader reads that file, not `/boot/system/settings/kernel/drivers/kernel`, which the first text named and which does nothing). "Disable IOMMU" in the boot menu always wins. When it becomes the default, the line goes and only the boot menu stays (answer 5a). |
+| 11 | The settings line that turns it on during opt-in | **`iommu true` in the kernel settings file** (`/boot/system/settings/kernel/drivers/kernel`, next to the `acpi` and `smp` lines; correction 8 Dec: the boot loader reads that file, not `/boot/system/settings/kernel/drivers/kernel`, which the first text named and which does nothing). "Disable IOMMU" in the boot menu always wins. When it becomes the default, the line goes and only the boot menu stays (answer 5a). |
 | 12 | Event log | **Polled once a second** by a kernel daemon, and once more at shutdown (row 11 of 8.2). |
 | 13 | Ids in no IVRS entry | **Blocked for DMA, like Linux** (8.3, last row). |
 | 14 | GT and the PPR log | **GTEn on like Linux, PPR log off** (rows 7 and 12 of 8.2). |
