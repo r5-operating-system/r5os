@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-09 - R5Book: the storage, update, admin and security calls of 6 to 9 Dec
+
+- **Problem:** R5Book had fallen behind the pull requests of 6 to 9 Dec 2026. `libr5storage.so` (#5013, #5041) and `libr5update.so` (#5059) had no page; the Admin Kit page missed `r5_is_live_medium()`, `r5_is_recovery_system()`, `r5_admin_assign_seat_devices()`, `r5_admin_volume_administrators()`, `r5_admin_verify_volume_password()` and `r5_efi_add_extra_boot_entry()` (#5039, #5053, #5059, #5060); the Security Kit page missed the Ed25519 calls (#5059); `r5_bitmap_has_visible_pixel()` and `r5_replace_file_typed()` (#4983) were not described; the port rights of #5106 were only in the security pages, not with the Haiku calls they change.
+- **What changed:** new pages `storage-kit.html` and `update-kit.html` (nav, search index, `index.html` kit cards and linking table, README table). New sections in `admin-kit.html` (Which system is running, Seat devices, Another R5 on a volume, the extra firmware entry), `security-kit.html` (Signatures), `haiku-additions.html` (Ports), and entries in `icons-kit.html`, `appearance-effects.html` and `appearance-controls.html` (the password field wipes its text, #5080). `BAdminRequest` names the publisher "R5 Operating System" for R5's own packages (#5092). `docs/APPEARANCE-KIT.md` gets the `BAdminLockBar` row its header already had.
+- **Mistake fixed:** `admin-kit.html` still said a program with a Yes from the administrator prompt may write the firmware's start menu; since 8 Dec 2026 (installer audit M1) only uid 0 may.
+- **Limits:** docs only. Items from the open PRs #5096, #5109 and #5110 are in a separate commit, to be kept only once those PRs are merged.
 
 ## 2026-12-09 - Kernel: NVMe, USB, sound and card reader behind the IOMMU (round 3)
 
