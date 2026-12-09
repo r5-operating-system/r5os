@@ -32,6 +32,11 @@
 #include <StackOrHeapArray.h>
 
 #include <arch/int.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <fs/r5_ref_access.h>
+// SPDX-SnippetEnd
 #include <heap.h>
 #include <kernel.h>
 #include <Notifications.h>
@@ -708,6 +713,30 @@ may_use_port(Port* port)
 {
 	const team_id team = team_get_current_team_id();
 	return team == port->owner || team == port->creator || geteuid() == 0;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Folders by reference (docs/MULTIUSER.md): vfs.cpp opens a live query of
+	a person only on a port that person may read (may_use_port()), so that
+	the person cannot give the port to a uid 0 team and have the notices
+	sent to it unchecked.
+*/
+status_t
+r5_port_check_use(port_id id)
+{
+	if (!sPortsActive || id < 0)
+		return B_BAD_PORT_ID;
+
+	BReference<Port> portRef = get_locked_port(id);
+	if (portRef == NULL)
+		return B_BAD_PORT_ID;
+	MutexLocker locker(&portRef->lock, true);
+
+	return may_use_port(portRef) ? B_OK : B_NOT_ALLOWED;
 }
 // SPDX-SnippetEnd
 

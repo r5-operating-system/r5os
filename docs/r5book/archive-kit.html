@@ -186,8 +186,14 @@ status_t r5_archive_entry_data(off_t size, BPositionIO** _data);</div>
 
 using namespace BArchiveKit;
 
+// The person's home and Desktop, never a literal /boot/home path.
+BPath home, desktop;
+find_directory(B_USER_DIRECTORY, &amp;home);
+find_directory(B_DESKTOP_DIRECTORY, &amp;desktop);
+
 // List what is in a zip.
-BArchive archive("/boot/home/photos.zip");
+BPath zip(home.Path(), "photos.zip");
+BArchive archive(zip.Path());
 if (archive.InitCheck() == B_OK) {
 	BArchiveEntry entry;
 	while (archive.GetNextEntry(&amp;entry) == B_OK)
@@ -197,8 +203,10 @@ if (archive.InitCheck() == B_OK) {
 // Pack a folder at the best compression.
 BMessage options;
 options.AddInt32(B_ARCHIVE_LEVEL_OPTION, B_ARCHIVE_LEVEL_MAXIMUM);
-BArchiveWriter writer("/boot/home/Desktop/project.zip", "zip", &amp;options);
-if (writer.AddEntry(BEntry("/boot/home/project")) == B_OK)
+BPath target(desktop.Path(), "project.zip");
+BPath folder(home.Path(), "project");
+BArchiveWriter writer(target.Path(), "zip", &amp;options);
+if (writer.AddEntry(BEntry(folder.Path())) == B_OK)
 	writer.Finish();</code></pre>
 			<p>Tracker's Compress (ZipOMatic) uses the writer entry by entry, so it can count, pause and
 			stop between two files. It passes no options, so the level and Solid are the choices of

@@ -193,7 +193,12 @@ NetworkShares::NetworkShares()
 	fNextID(1),
 	fWorker(-1),
 	fWakeUp(-1),
-	fRetryUntil(0)
+	fRetryUntil(0),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fSettingsMissing(false)
+// SPDX-SnippetEnd
 {
 }
 
@@ -210,7 +215,11 @@ NetworkShares::~NetworkShares()
 status_t
 NetworkShares::Init()
 {
-	_ReadSettings();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fSettingsMissing = _ReadSettings() == B_ENTRY_NOT_FOUND;
+// SPDX-SnippetEnd
 
 	fWakeUp = create_sem(0, "network shares jobs");
 	if (fWakeUp < 0)
@@ -342,6 +351,8 @@ NetworkShares::HandleRequest(BMessage* request, const r5_admin_sender& sender,
 	// An administrator (group admin, no Yes needed: this only shows and
 	// hands over shares from before shares had an owner).
 	const bool elevated = r5_admin_sender_allowed(sender);
+
+	_ReadSettingsIfMoved();
 
 	if (request->what == kGetNetworkShares) {
 		reply->what = kNetworkShareReply;
@@ -763,9 +774,35 @@ NetworkShares::_ReadSettings()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Review B (9 Dec 2026): on a disk from before the home layout, Login
+	moves the old network_shares into root's settings at the first Sign in,
+	after this server found none there. It is read before the first request
+	that could write the file, so the moved shares are not overwritten.
+*/
+void
+NetworkShares::_ReadSettingsIfMoved()
+{
+	AutoLocker<BLocker> locker(fLock);
+	if (!fSettingsMissing)
+		return;
+	if (_ReadSettings() != B_ENTRY_NOT_FOUND)
+		fSettingsMissing = false;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 NetworkShares::_WriteSettings()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// What this server has is what the file holds from now on.
+	fSettingsMissing = false;
+// SPDX-SnippetEnd
 	BMessage settings;
 	for (int32 i = 0; i < fShares.CountItems(); i++) {
 		const Share* share = fShares.ItemAt(i);
