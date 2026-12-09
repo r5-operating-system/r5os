@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+# libr5online.so: the Online Accounts Kit (BOnlineKit, OnlineAccounts.h,
+# docs/LIBR5.md "Online accounts", docs/design/MAIL.md). Both images install
+# it. scripts/apply-online.py copies this folder to src/libs/r5online.
+SubDir HAIKU_TOP src libs r5online ;
+
+# HTTPS to the providers' token addresses through Haiku's netservices
+# (BHttpRequest, as HaikuDepot and WebPositive use it), the JSON answer
+# through BJson (libshared.a), SHA-256 for PKCE from OpenSSL's libcrypto,
+# which BSecureSocket already loads.
+UsePrivateHeaders netservices shared ;
+UseBuildFeatureHeaders openssl ;
+Includes [ FGristFiles SignInRequest.cpp ]
+	: [ BuildFeatureAttribute openssl : headers ] ;
+
+SharedLibrary [ MultiArchDefaultGristFiles libr5online.so ] :
+	OnlineAccount.cpp
+	SignInRequest.cpp
+	: be bnetapi network [ MultiArchDefaultGristFiles libnetservices.a ]
+	shared libr5security.so
+	[ BuildFeatureAttribute openssl : libraries ]
+	[ TargetLibstdc++ ] [ TargetLibsupc++ ]
+	;

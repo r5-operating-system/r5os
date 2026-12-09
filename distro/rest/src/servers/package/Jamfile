@@ -3,6 +3,10 @@ SubDir HAIKU_TOP src servers package ;
 UsePrivateSystemHeaders ;
 UsePrivateHeaders app interface shared storage ;
 
+# R5 (issue #5155): ProblemWindow and ResultWindow guard their buttons
+# only here; HaikuDepot and SoftwareUpdater build the same files.
+SubDirC++Flags -DR5_PACKAGE_DAEMON ;
+
 Application package_daemon
 	:
 	CommitTransactionHandler.cpp
