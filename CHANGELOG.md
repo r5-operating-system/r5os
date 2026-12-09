@@ -10,6 +10,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-09 - Mail: Sendan design round 2 (look, compose, settings, Microsoft Graph)
+
+- **Problem:** round 1 drew the windows from older screenshots and left the look, the compose window, Sendan's own settings and the Microsoft protocol open.
+- **What changed:** design only. `docs/design/MAIL.md` now has 24 owner decisions of 9 Dec 2026. The look is taken from the code: R5 and R5 Modern are the defaults, and glass is only the frame and toolbar. The message list has two lines, as Tracker shows mail. The main window uses Haiku Mail's toolbar and a Queries section. New message is minimal, with Writan's formatting buttons and attachments as a `BCardStrip`. Sendan has its own settings window. The Online accounts page says what each account is used for, and its icon is a globe with People and no wrench (an owner exception). A feature-parity table compares Sendan with the mail part of the new Outlook for Windows. Microsoft accounts go through a new `graph` add-on for `mail_daemon` instead of IMAP, and every other provider stays on IMAP and SMTP. A reuse check found that the flag (`MAIL:status` "Starred"), undo send (the pending queue) and STARTTLS (the `BProxySecureSocket` shape) need no new attribute or API. Mockup: `docs/design/mail-mockup/` (`sendan.html`, `list-options.html`, Haiku icons converted from HVIF). Rules are issue #5094.
+- **Mistakes fixed:** round 1 placed Online accounts after Users and Accounts; by the alphabetical rule it comes before. Round 1 drew Settings with glass; Settings asks for no glass, so it is opaque. Round 1 planned a new attribute for the flag; Haiku already keeps it in step with IMAP.
+- **Limits:** no code. The Graph details are general knowledge, to be checked against Microsoft's reference in the implementation round. The curl and libetpan licenses are from memory and are not used yet. Graph has no push for a desktop program, so Microsoft mail arrives on the check interval.
+- **Tested:** the mockup scenes were opened in headless Edge and checked as screenshots (main window, Online accounts, Add account, Sendan settings). Nothing was built or booted.
+
 ## 2026-12-09 - Mail: design for Sendan, a native R5 email client
 
 - **Problem:** R5 has only Haiku's Mail, which opens one message per window, keeps mail passwords XORed in its settings file, and cannot sign in to Microsoft or Google (OAuth2). The owner asked for a native mail program that feels a bit like Mail on Windows, built the BeOS way.

@@ -3,7 +3,7 @@
 
 # Sendan: a native R5 email client (design)
 
-Status: design. The owner set the plan in two question rounds on 9 Dec 2026. Nothing here is built. No code starts until the owner approves this document and the mockup (`mail-mockup/`).
+Status: design. The owner set the plan in question rounds on 9 Dec 2026 (round 1: the plan, round 2: the look of every window, feature parity, Graph). Nothing here is built. No code starts until the owner approves this document and the mockup (`mail-mockup/`).
 
 Sendan is R5's email program. It looks and feels a bit like Mail on Windows (folders, list and reading pane side by side), but it is built the BeOS way. Every message is a file on BFS with `MAIL:` attributes, so Tracker queries, the Deskbar and other programs keep working. Fetching and sending stay with Haiku's `mail_daemon`. Accounts live in one Settings page that the Cloud Kit can use later.
 
@@ -23,6 +23,18 @@ Sendan is R5's email program. It looks and feels a bit like Mail on Windows (fol
 | 10 | Gmail and Google's paid check | **App password now, Google sign-in in test mode.** Anyone can add Gmail with a Google app password, which is free but needs 2-Step Verification. Sign in with Google stays in Google's test mode for the R5 team and testers (at most 100). Before a release the owner decides whether the yearly security assessment (CASA) is worth the money |
 | 11 | Default mail program | **Sendan** opens mail files (`text/x-email`) and `mailto:` links. Haiku's Mail stays installed and can be picked with "Open with" |
 | 12 | Microsoft: IMAP or Microsoft Graph | **Microsoft Graph from the first version** (owner: "Graph meteen"). Microsoft accounts fetch and send through Graph, not IMAP and SMTP. Graph also opens what IMAP cannot give for Microsoft later (automatic replies, server rules, categories, calendar, contacts), and it works where a Microsoft 365 administrator turned IMAP off. All other providers stay on IMAP and SMTP |
+| 13 | Message list | **Two lines, as Tracker shows mail** (option A of `mail-mockup/list-options.html`): the sender and the time, then the subject. No preview line. Roomy and Compact, chosen in View |
+| 14 | Unread | **Bold, with Haiku's unread mail icon** |
+| 15 | Buttons on a row | **On hover: mark read or unread, Reply, Move to Trash** |
+| 16 | Glass | **Only the chrome**: the window frame and a toolbar across the whole width. The folder column, the list and the reading pane are opaque |
+| 17 | Main window | **Haiku Mail's toolbar** (New, Reply, Forward, Print, Trash, Next, Unread, Previous) with Haiku's icons, and a **Queries** section under the accounts with live queries (Unread mail, From family, With attachments) |
+| 18 | New message | **Minimal, as Gmail on the web**: To, Subject and the text. A "Cc, Bcc" button shows From, Cc and Bcc. The formatting bar sits above the text from the start, with Writan's buttons (no Style, no Table). Attachments are a `BCardStrip` under the text, with an "Add attachment…" end card |
+| 19 | Send icon | Stays as drawn now. A better one is a separate issue later (owner) |
+| 20 | Online accounts page | Each account says what it is used for ("Use this account for: Mail, in Sendan"), because an online account can later also be storage, sync or VPN. Subtitle and card: **"Mail and other online services"**. The account cards are a `BCardStrip` |
+| 21 | Online accounts icon | **The Locale globe with People as an overlay at the lower left, and no wrench.** An exception to the wrench rule of `AGENTS.md` (Settings window), decided by the owner on 9 Dec 2026; `AGENTS.md` itself changes only when the owner says so |
+| 22 | Sendan's own settings | A `BSettingsWindow` like Writan's, with the pages Reading, Writing and Signatures, holding Haiku Mail's settings (`Prefs.cpp:158-256`) |
+| 23 | Feature parity | Sendan aims at the mail part of the new Outlook for Windows. First version: conversations, flag, undo send, send later, read receipts. Later: pin, snooze. Rules: later, [#5094](https://github.com/r5-operating-system/r5os/issues/5094). See "Feature parity with Mail for Windows" |
+| 24 | Card corners | Under R5 Modern every card strip has round corners (8), the attachments and the account cards too |
 
 ## Inventory
 
@@ -64,27 +76,33 @@ libr5online.so  ---- tokens ---->  keystore_server  |  check, send, move
 
 ## Sendan
 
-Main window (`mail-mockup/`):
+Main window (`mail-mockup/sendan.html`, decisions 5, 13 to 17):
 
-- **Left:** the accounts and their folders in a `BSidebar`. At the top, "All inboxes" (a query over every account). Each folder shows its unread count. Favourites (Inbox, Drafts, Sent) come first under each account, the other folders fold.
-- **Middle:** the message list. Two lines per message: the sender and the time, then the subject and the first line of text. Unread is bold with a blue bar on the left. A paperclip for an attachment, a flag for a flagged one. Above the list: Search (a `BQuery` on the `MAIL:` attributes, plus the text through the index when there is one) and the filter All, Unread, Flagged.
-- **Right:** the reading pane. The heading is the subject, the sender with the People picture when there is one, the recipients, the time. The buttons are Reply, Reply all, Forward, Delete, Flag and Move. Attachments are chips under the heading that open with "Open with" or save with a `BFilePanel`.
-- **Toolbar:** New message, Check now, and the window's search. A menu bar stays (File, Edit, Message, View, Help), because R5 programs have one.
-- **Compose** is a window of its own: From (the account), To, Cc, Bcc (shown on request), Subject, the text, attachments, Send. To and Cc complete from People. Spelling as in Writan. The text is plain or simple rich text (bold, italic, lists, links). It is sent as `multipart/alternative`, plain text plus HTML.
+- **Menu bar:** File, Edit, View, Message, Queries, as Haiku Mail has (`MailWindow.cpp:236-559`).
+- **Toolbar:** across the whole width, Haiku Mail's buttons with Haiku's icons and the label beside the icon (`MailWindow.cpp:679-737`). Show icons and labels, icons only, or no toolbar, as in Haiku Mail's settings.
+- **Left:** the accounts and their folders in a `BSidebar`, with the unread count. Under them **Queries**: live `BQuery`s that Sendan and Tracker share (Unread mail, From family, With attachments). A new query is made with Tracker's Find window.
+- **Middle:** the message list, two lines per message like Tracker shows mail: the sender and the time, then the subject. No preview line. Unread is bold with Haiku's unread mail icon. A paperclip for an attachment, a flag for a flagged one. Roomy or Compact in View. On hover a row shows three buttons: mark read or unread, Reply, Move to Trash. Conversations group a thread (`MAIL:thread`).
+- **Right:** the reading pane. The heading is the subject, the sender, the recipients and the time. An HTML message is a white sheet (`BServoView`). Pictures from the internet wait for "Show pictures", shown in a `BNote`. Attachments are chips under the message.
+- **Bottom:** a status line with the count of messages and of unread ones.
 - **A message in its own window** on a double click, with the same reading pane.
 
-Sendan's own settings (reading, compose, signatures) are a `BSettingsWindow` inside the program, like Writan's. Accounts are not there. Its "Accounts…" item opens Settings on Online accounts (`r5_settings_open_page("online")`).
+New message (decision 18): a window of its own with only To, Subject and the text. "Cc, Bcc" shows From, Cc and Bcc. To and Cc complete from People (Haiku Mail's `AddressTextControl`). The formatting bar sits above the text from the start: Writan's `BToolButton`s for undo, redo, bold, italic, underline, alignment, lists, picture and highlight; Style and Table are left out. A link button needs a link glyph, which `libr5icons` lacks (finding below). Spelling through `BSpellChecker`. Attachments are a `BCardStrip` under the text with an "Add attachment…" end card. Send offers Send now, Send later, and for a few seconds Undo. The message goes out as `multipart/alternative`, plain text plus HTML.
+
+Sendan's own settings (decision 22): a `BSettingsWindow` like Writan's.
+
+- **Reading:** font, size, mark as read (at once, after 2 seconds, never), colour quoted text, pictures from the internet (when I click Show pictures, always, never), the toolbar.
+- **Writing:** send from (the default account), reply from (the default account or the account the mail came to), the signature, the reply line ("On %d, %n wrote:"), spell checking, the encoding, include file attributes.
+- **Signatures:** the list of signatures, as Haiku Mail keeps them.
+
+Accounts are not in Sendan's settings. Its "Accounts…" item opens Settings on Online accounts (`r5_settings_open_page("online")`).
 
 ## Settings: Online accounts
 
-A page under Accounts, the add-on `settings_online`, id `online`, after Users and Accounts by the alphabetical rule. Subtitle and card: "Mail and other online services". The icon is Sendan's with the Settings wrench.
+A page under Accounts, the add-on `settings_online`, id `online`. By the alphabetical rule it comes before Users and Accounts. Subtitle and card: "Mail and other online services". The icon is the Locale globe with People at the lower left, without the wrench (decision 21).
 
-- A card per account: the provider's logo is not used (trademarks). Instead the card shows a generic envelope or cloud picture, the address, the provider name in text, and the state (Signed in, Needs sign-in, Off).
-- Under each card: Mail on or off, Notifications on or off, "Sign in again", Remove (asks first, and never deletes the mail files).
-- "Add account…" shows the choice as `BChoiceCard`s: Microsoft (Outlook.com, Hotmail, Microsoft 365), Google (Gmail), iCloud, Yahoo, Other account. Proton is shown as "Proton (later)" only once its step starts; not in the first version.
-- Microsoft and Google: "Continue in your browser". The page waits with a Cancel button while the browser is open, and shows the address when the answer comes back.
-- iCloud, Yahoo, Fastmail, GMX, WEB.DE and Gmail by app password: address and password, with a `BNote` that says where to make an app password for that provider. Servers come from the built-in list, so no server fields are shown.
-- Other account: address and password. The servers come from the built-in list, then Thunderbird's autoconfig lookup, then a guess (`imap.`, `smtp.`, MX through Haiku's `DNSQuery`). "Server settings…" opens the fields by hand. POP3 is only offered there.
+- **Accounts:** a `BCardStrip`, one card per account, with Haiku's E-mail icon (`src/preferences/mail`), the address, and the provider and services in the subtitle ("Microsoft · Mail"). A green dot for signed in. No provider logos (trademarks). The dashed end card is "Add account".
+- **Under the strip, for the chosen account:** "Use this account for:" with a check box per service. Now only "Mail, in Sendan", with "Show a notification for new mail" under it. Later storage, sync or VPN add their own line here (decision 20). Then "Account: Microsoft, signed in through the browser on <date>", "Sign in again" and "Remove…" (asks first, and never deletes the mail files).
+- **Add account:** `BChoiceCard`s Microsoft (Outlook.com, Hotmail, Microsoft 365), Google (Gmail) and Other account (iCloud, Yahoo, Fastmail, GMX, WEB.DE, any IMAP). Microsoft and Google: "Continue in your browser", and the page waits with Cancel. Gmail by app password and the other providers: address and password with a `BNote` that says where to make an app password. Servers come from the built-in list, then Thunderbird's autoconfig lookup, then a guess (`imap.`, `smtp.`, MX through Haiku's `DNSQuery`). "Server settings…" opens the fields by hand; POP3 is only offered there.
 - The page is not locked: these are the signed-in person's own accounts. A change applies at once. Revert puts back the account list from when the page was opened, but cannot undo a sign-out at the provider. Defaults is gray (no factory setup).
 
 ## Online Accounts Kit
@@ -202,10 +220,21 @@ Decision 6. The reading pane holds a `BServoView` for an HTML part and a `BTextV
 
 ## The window look
 
-- The R5 frame: yellow Haiku tab, 1 px line. Colours are R5 Modern light (A1) and dark (A2) from `THEMING.md`.
-- With a GPU: the folder column and the toolbar are glass. The message list and the reading pane are opaque (a list and a letter stay readable). Without a GPU every part is opaque with the same layout (`design-briefs-glass`).
-- Icons: Haiku's own icons and `libr5icons` line glyphs; the mockup uses line stand-ins.
-- Settings' Online accounts page is opaque in every mode, like all Settings pages.
+Taken from the code, not from older screenshots (owner, 9 Dec 2026). R5 and R5 Modern are the default themes; Classic (Haiku) exists but is not the default (`Themes.cpp:368-395`).
+
+- **R5:** the R5 frame (`R5Decorator`, yellow Haiku tab, 1 px line) and `R5ControlLook`, light palette `DesktopSettings.cpp:127-156`, tab `#ffcb00` (`InterfaceDefs.cpp:81`). Manrope 12.
+- **R5 Modern:** `R5ModernDecorator`, window radius 18, tab card. Buttons and fields 7, boxes and cards 8.
+- **Dark:** the colours of `Themes.cpp:208-230`.
+- **Glass (decision 16):** only with a GPU and frosted glass on (`docs/APPEARANCE-KIT.md`): the frame and the toolbar. The folder column, the list, the reading pane, the compose window and Settings are opaque. Without a GPU everything is opaque with the same layout.
+- **Icons:** Haiku's own icons (mail, folders, queries, toolbar) and `libr5icons` line glyphs for the formatting bar.
+
+### Findings from round 2
+
+- `BCardStrip` draws its cards with the same corner in every look (`CardStrip.cpp:850`). Under R5 Modern it should be 8, like `BChoiceCard` (`ChoiceCard.cpp:533`). That fixes Game controllers too. A libr5ui change for the implementation round.
+- `libr5icons` has no link glyph (`R5Icons.h:110-172`). One is added at the end of the enum, with a line in `docs/ICONS.md`.
+- The Send icon gets a new design later, as an issue of its own (decision 19).
+- The Online accounts icon without the wrench (decision 21) is an exception to the wrench rule in `AGENTS.md`. Recording it there is the owner's call.
+- Disagreements reported to the owner, where the code was chosen: the dark colours (`THEMING.md:252-256` against `Themes.cpp:208-230`), the R5 light selection (grey in the docs and a comment at `Themes.cpp:305`, the accent in `Themes.cpp:327` and `DesktopSettings.cpp:144`), and `LOOK.md:20` "no compositor" against the compositor and glass.
 
 ## Licensing
 
