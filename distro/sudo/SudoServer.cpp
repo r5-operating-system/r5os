@@ -370,6 +370,32 @@ static const char* const kDriveSetupSignature
 	= "application/x-vnd.Haiku-DriveSetup";
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Accounts and privilege audit P11 (9 Dec 2026): a Yes is given to one
+	program for what it asked, but any program with a Yes could have
+	DriveSetup started as root. Only DriveSetup itself, the system's copy,
+	may ask: the program image of the sender team, as the kernel lists it.
+*/
+static bool
+sender_is_drivesetup(team_id team)
+{
+	BPath path;
+	if (find_directory(B_SYSTEM_APPS_DIRECTORY, &path) != B_OK
+		|| path.Append("DriveSetup") != B_OK)
+		return false;
+	image_info info;
+	int32 cookie = 0;
+	while (get_next_image_info(team, &cookie, &info) == B_OK) {
+		if (info.type == B_APP_IMAGE)
+			return strcmp(info.name, path.Path()) == 0;
+	}
+	return false;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 start_drivesetup_as_root()
 {
@@ -924,7 +950,8 @@ private:
 			// may have DriveSetup started again as root. Only this one
 			// program, from the system's own apps folder, so the Yes cannot
 			// start anything else as root.
-			if (!r5_admin_sender_elevated(sender)) {
+			if (!r5_admin_sender_elevated(sender)
+				|| (sender.uid != 0 && !sender_is_drivesetup(sender.team))) {
 				syslog(LOG_AUTH | LOG_WARNING,
 					"sudo_server: DriveSetup as root refused for uid %d",
 					(int)sender.uid);
