@@ -2088,7 +2088,8 @@ BRichTextView::CountImages() const
 
 
 status_t
-BRichTextView::GetImageAt(int32 index, BString* source, BString* name) const
+BRichTextView::GetImageAt(int32 index, BString* source, BString* name,
+	BBitmap** _picture) const
 {
 	int32 start;
 	int32 end;
@@ -2103,6 +2104,14 @@ BRichTextView::GetImageAt(int32 index, BString* source, BString* name) const
 			*source = found->second.source;
 		if (name != NULL)
 			*name = found->second.name;
+		if (_picture != NULL) {
+			*_picture = new(std::nothrow) BBitmap(found->second.bitmap);
+			if (*_picture == NULL || (*_picture)->InitCheck() != B_OK) {
+				delete *_picture;
+				*_picture = NULL;
+				return B_NO_MEMORY;
+			}
+		}
 		return B_OK;
 	}
 	return B_BAD_INDEX;

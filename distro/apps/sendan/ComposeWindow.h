@@ -41,6 +41,7 @@ class BMenuField;
 class BMenuItem;
 class BMessageRunner;
 class BPositionIO;
+class BSimpleMailAttachment;
 class BTextControl;
 
 namespace BAppearanceKit {
@@ -117,6 +118,9 @@ private:
 			void				_InsertSignature(const char* text);
 
 			status_t			_BuildMail(BEmailMessage* mail);
+			BString				_InlinePath(const char* cid);
+			BSimpleMailAttachment*	_PictureAttachment(int32 index,
+									BString* name);
 			void				_Send();
 			status_t			_SendNow(bool quit = true);
 			void				_UndoSend();
