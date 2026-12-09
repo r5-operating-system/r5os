@@ -778,6 +778,8 @@ Compositor::_RecordGlass(Layer* layer, const BRegion& damage, uint64 frame,
 	effect_rect effect;
 	memset(&effect, 0, sizeof(effect));
 	effect.mode = kEffectGlass | (fromImage ? kEffectFromImage : 0);
+	// 9 Dec 2026: the glass views' own colour (shape[2].x in effects.comp)
+	effect.shape[8] = atomic_get(&entry->glassTint);
 	effect.targetStride = frameStride;
 	effect.sourceStride = layer->buffer->Width();
 	BRect pixelRect = layer->PixelRect();

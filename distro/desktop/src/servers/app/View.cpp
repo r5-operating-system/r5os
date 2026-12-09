@@ -1195,12 +1195,28 @@ View::Draw(DrawingEngine* drawingEngine, const BRegion* effectiveClipping,
 			// draw over it with correct alpha, every other mode opaque.
 			rgb_color fill = overlayCookie != NULL
 				? overlayCookie->Color() : fViewColor;
+			bool glassFill = false;
 			if (fGlass && overlayCookie == NULL && fWindow != NULL
 				&& fWindow->Desktop() != NULL
 				&& fWindow->Desktop()->GetCompositor() != NULL
-				&& fWindow->Desktop()->GetCompositor()->GlassActive())
+				&& fWindow->Desktop()->GetCompositor()->GlassActive()) {
 				fill.alpha = 0;
+				glassFill = true;
+			}
 			drawingEngine->FillRegion(*redraw, fill);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// 9 Dec 2026: the glass colour for the edges of what is drawn
+			// on it (GetGlassColor()), current for every glass background
+			if (glassFill) {
+				rgb_color tint = {};
+				bool known = fWindow->TopView() != NULL
+					&& fWindow->TopView()->GetGlassColor(&tint);
+				fWindow->Desktop()->GetCompositor()->SetGlassTint(fWindow,
+					known, tint);
+			}
 // SPDX-SnippetEnd
 
 		}
@@ -1598,5 +1614,53 @@ View::AddGlassRegion(BRegion* region,
 	for (View* child = FirstChild(); child != NULL;
 			child = child->NextSibling())
 		child->AddGlassRegion(region, windowContentClipping);
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	9 Dec 2026: the colour that the visible glass views of this subtree
+	fill their background with (alpha 0, Draw()), when they all have the
+	same one. The compositor blends a glass pixel that a program drew with
+	alpha (the edge of a letter) over that colour's glass, the glass its
+	alpha-0 neighbours show; without one colour it keeps its own surface.
+	Returns false when there is no such view, or when two differ.
+*/
+bool
+View::GetGlassColor(rgb_color* _color) const
+{
+	int32 found = 0;
+	rgb_color color = {};
+	_CollectGlassColor(&color, &found);
+	if (found != 1)
+		return false;
+	*_color = color;
+	return true;
+}
+
+
+void
+View::_CollectGlassColor(rgb_color* color, int32* found) const
+{
+	if (!fVisible || *found > 1)
+		return;
+	// as Draw(): an overlay keeps its colour key, a transparent view fills
+	// nothing
+	if (fGlass && _Overlay() == NULL && fViewColor != B_TRANSPARENT_COLOR) {
+		if (*found == 0) {
+			*color = fViewColor;
+			*found = 1;
+		} else if (color->red != fViewColor.red
+			|| color->green != fViewColor.green
+			|| color->blue != fViewColor.blue) {
+			*found = 2;
+			return;
+		}
+	}
+	for (View* child = FirstChild(); child != NULL;
+			child = child->NextSibling())
+		child->_CollectGlassColor(color, found);
 }
 // SPDX-SnippetEnd

@@ -479,6 +479,7 @@ struct Compositor::Entry : public BReferenceable {
 		glassStrength(0),
 		glassBelow(0),
 		glassValid(false),
+		glassTint(0),
 		animOpen(false),
 		animStart(0),
 		animFrom(0),
@@ -535,6 +536,10 @@ struct Compositor::Entry : public BReferenceable {
 	int32				glassStrength;
 	uint32				glassBelow;		// which windows lay below
 	bool				glassValid;
+	// 9 Dec 2026, atomic: the colour of the window's glass views as a frame
+	// word with alpha 255 (View::GetGlassColor()), or 0 when they have none
+	// or more than one. Set by View::Draw(), read by _RecordGlass().
+	int32				glassTint;
 	// review 17 Nov 2026: glass left unblurred while it was hidden; it is
 	// blurred when it shows, even without damage from below
 	BRegion				glassStale;

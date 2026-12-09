@@ -141,6 +141,10 @@ public:
 			bool				DebugEnabled() const { return fDebug; }
 	// All windows locked: a view of this window was marked or unmarked.
 			void				GlassViewChanged(Window* window, View* view);
+	// 9 Dec 2026, from View::Draw() (window locked): the colour of the
+	// window's glass views, for the edges of what is drawn on them.
+			void				SetGlassTint(Window* window, bool known,
+									rgb_color color);
 
 	// The screen rectangle the window's buffer covers; false without a
 	// buffer. Drawing is limited to it, whatever the window's regions say.
