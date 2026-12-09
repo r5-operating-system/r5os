@@ -10,6 +10,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-09 - Installer: no "Install next to Windows" card in Alpha 1
+
+- **Problem:** on a disk with Windows, the How page showed "Install next to Windows" as a gray card with "Not available yet". Making room is not wired in yet (#4577), and the owner decided on 9 Dec 2026 that Alpha 1 ships without it.
+- **What changed:** `InstallWindow.cpp` has `kOfferNextTo = false`, and `_UpdateNextToCard()` keeps the card hidden while it is false. The detection of other systems, SystemCheck and the ntfsresize dry run are unchanged, and so are the disk cards, which still name the systems on each disk. `docs/design/INSTALLER.md` (P4) says the card is hidden.
+- **Limits:** to install next to Windows, make free space first with Windows' own Disk Management (the Alpha 1 release text says so). The card comes back when #4577 lands.
+- **Tested:** not compiled and not run. The lead checks it in QEMU: on a disk with Windows, the How page shows only Erase and free space or an empty partition.
+
 ## 2026-12-09 - Writan: chrome from libr5ui, one copy left
 
 - **Problem:** Sendan round 1 (#5101) moved Writan's glass chrome into libr5ui (`<ChromeView.h>`: `BChromeView`, `BChromeMenuBar`, `BToolSeparator`, `set_chrome_glass()`), but Writan kept its own copy in `Chrome.h`/`Chrome.cpp`, so there were two.

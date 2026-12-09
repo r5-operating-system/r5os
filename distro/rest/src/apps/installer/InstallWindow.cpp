@@ -77,6 +77,13 @@
 #define B_TRANSLATION_CONTEXT "InstallerWindow"
 
 
+// Alpha 1 ships without installing next to another system (owner, 9 Dec
+// 2026; #4577): the card "Install next to ..." stays hidden, not gray. The
+// detection, SystemCheck and the ntfsresize dry run stay. True again once
+// making room works.
+static const bool kOfferNextTo = false;
+
+
 using namespace BAppearanceKit;
 
 
@@ -326,7 +333,8 @@ InstallWindow::~InstallWindow()
 BView*
 InstallWindow::_BuildHow()
 {
-	// T2-T4, P1-P4. "Next to Windows" is gray in the first version.
+	// T2-T4, P1-P4. "Next to Windows" stays hidden until it works
+	// (kOfferNextTo).
 	fNextToCard = new BChoiceCard("nextTo",
 		B_TRANSLATE("Install next to Windows"),
 		B_TRANSLATE("Keeps Windows and its files, and makes room for R5. "
@@ -1113,8 +1121,8 @@ InstallWindow::_ApplySystemNames()
 }
 
 
-/*!	"Install next to ..." (T4, P3, P22): gray, "Not available yet", and
-	shown only when another system was found on a disk. It names them all.
+/*!	"Install next to ..." (T4, P3, P22): shown only when another system was
+	found on a disk, and only while kOfferNextTo is true. It names them all.
 */
 void
 InstallWindow::_UpdateNextToCard()
@@ -1136,7 +1144,7 @@ InstallWindow::_UpdateNextToCard()
 		names.Add("Windows", 0);
 	}
 
-	if (names.IsEmpty()) {
+	if (!kOfferNextTo || names.IsEmpty()) {
 		if (!fNextToCard->IsHidden(fNextToCard))
 			fNextToCard->Hide();
 		return;

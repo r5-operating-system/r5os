@@ -297,7 +297,7 @@ Chosen after a second look at what the other installers write under their choice
 | P1 | Under "Erase disk and install R5" | "Deletes all files on the selected disk, such as documents, photos and other operating systems." |
 | P2 | Under "Choose a partition myself (advanced)" | "Choose an existing partition, or create or resize partitions yourself in DriveSetup." |
 | P3 | Under "Install next to Windows" | "Keeps Windows and its files, and makes room for R5. Choose which one to start each time the computer starts." |
-| P4 | Tag on the gray choice | "Not available yet" (replaces "Coming soon", answer 18) |
+| P4 | Tag on the gray choice | "Not available yet" (replaces "Coming soon", answer 18). Not shown in Alpha 1: the whole card is hidden until installing next to another system works (owner, 9 Dec 2026; #4577; `kOfferNextTo` in `InstallWindow.cpp`) |
 | P5 | Under the disk cards | "The installation media is not shown." |
 | P6 | Warning at the bottom of "Choose a disk" | Left out |
 | P7 | Disk card | "512 GB · Windows"; "Empty" when nothing is on it |
