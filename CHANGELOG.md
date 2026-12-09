@@ -17,6 +17,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **What changed:** `Compositor::_KeepBlurStale()` puts a blur that a frame does not record back in `glassStale`, so the first frame that draws the window blurs it, also without damage below. `_PrepareEffects()` calls it for a window without pixels or one that opens (no extra input is composed for it then), and `_Compose()` for a window it skips and for a frame it does not record. Nothing changes for applications: `set_window_glass()` and `set_view_glass()` work before and after `Show()`.
 - **Checked for the same mistake:** the shadow masks are made on the CPU before the frame and do not depend on the compose; the glass cache is the only state that counted GPU work as done before it was recorded.
 - **Limits:** not built, not run (the lead builds). Whether this is all of "less clear" is not known: it covers glass that was blurred over nothing or over an old picture; the blur strength and tint did not change.
+- **Tested (lead, build w34 with #5090 and #5092 on main, QEMU 10.2.1 q35 UEFI, 9 Dec 2026):** CPU Info's cards showed the blurred windows behind them as soon as it opened; the installer's welcome panel showed the blurred wallpaper instead of gray; Settings and the recovery panels looked as before. Not tested: the Wi-Fi connect window (QEMU has no Wi-Fi), Writan, Aomi, the Deskbar menu and real hardware; no build from before 6 Dec was at hand to compare the overall clarity.
 
 ## 2026-12-09 - IOMMU: round 2 passes on the reference machine (#4719)
 
