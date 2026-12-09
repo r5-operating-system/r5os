@@ -439,6 +439,9 @@ cancel_scan(struct ieee80211vap *vap, int any, const char *func)
 	int signal;
 
 	IEEE80211_LOCK(ic);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+// SPDX-License-Identifier: MIT
 #if defined(__HAIKU__)
 	/*
 	 * Outbound traffic (ieee80211_start_pkt) pauses any scan. Only a
@@ -452,6 +455,7 @@ cancel_scan(struct ieee80211vap *vap, int any, const char *func)
 		return;
 	}
 #endif
+// SPDX-SnippetEnd
 	signal = any ? ISCAN_PAUSE : ISCAN_CANCEL;
 	if ((ic->ic_flags & IEEE80211_F_SCAN) &&
 	    (any || ss->ss_vap == vap) &&
