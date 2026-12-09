@@ -71,16 +71,17 @@ enum ieee80211_phymode {
 	IEEE80211_MODE_QUARTER	= 11,	/* OFDM, 1/4x clock */
 	IEEE80211_MODE_VHT_2GHZ	= 12,	/* 2GHz, VHT */
 	IEEE80211_MODE_VHT_5GHZ	= 13,	/* 5GHz, VHT */
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
- * SPDX-License-Identifier: MIT
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+/*
  * HE uses the HT/VHT channel entries. MODE_BYTES stays 2 (16 bits).
  */
 	IEEE80211_MODE_HE_2GHZ	= 14,	/* 2GHz, HE */
 	IEEE80211_MODE_HE_5GHZ	= 15,	/* 5GHz, HE */
-/* SPDX-SnippetEnd */
 };
 #define	IEEE80211_MODE_MAX	(IEEE80211_MODE_HE_5GHZ+1)
+// SPDX-SnippetEnd
 #define	IEEE80211_MODE_BYTES	howmany(IEEE80211_MODE_MAX, NBBY)
 
 /*
@@ -203,12 +204,11 @@ struct ieee80211_channel {
 #define	IEEE80211_CHAN_VHT160	0x10000000 /* VHT160 channel */
 #define	IEEE80211_CHAN_VHT80P80	0x20000000 /* VHT80+80 channel */
 /* XXX note: 0x80000000 is used in src/sbin/ifconfig/ifieee80211.c :( */
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
- * SPDX-License-Identifier: MIT
- */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 #define	IEEE80211_CHAN_HE	0x40000000 /* HE on this HT/VHT channel */
-/* SPDX-SnippetEnd */
+// SPDX-SnippetEnd
 
 #define	IEEE80211_CHAN_HT40	(IEEE80211_CHAN_HT40U | IEEE80211_CHAN_HT40D)
 #define	IEEE80211_CHAN_HT	(IEEE80211_CHAN_HT20 | IEEE80211_CHAN_HT40)
@@ -244,14 +244,15 @@ struct ieee80211_channel {
 #define	IEEE80211_CHAN_ST \
 	(IEEE80211_CHAN_108A | IEEE80211_CHAN_STURBO)
 
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
- * SPDX-License-Identifier: MIT
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+/*
  * CHAN_HE is a mark on an existing HT or VHT entry, not its own channel.
  * find_channel compares against this mask. Including HE here makes an
  * HT lookup miss the entry once the mark is set.
  */
-/* SPDX-SnippetEnd */
+// SPDX-SnippetEnd
 #define	IEEE80211_CHAN_ALL \
 	(IEEE80211_CHAN_2GHZ | IEEE80211_CHAN_5GHZ | IEEE80211_CHAN_GFSK | \
 	 IEEE80211_CHAN_CCK | IEEE80211_CHAN_OFDM | IEEE80211_CHAN_DYN | \
@@ -335,8 +336,12 @@ struct ieee80211_channel {
 
 #define	IEEE80211_IS_CHAN_VHT(_c) \
 	(((_c)->ic_flags & IEEE80211_CHAN_VHT) != 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #define	IEEE80211_IS_CHAN_HE(_c) \
 	(((_c)->ic_flags & IEEE80211_CHAN_HE) != 0)
+// SPDX-SnippetEnd
 #define	IEEE80211_IS_CHAN_VHT_2GHZ(_c) \
 	(IEEE80211_IS_CHAN_2GHZ(_c) && \
 	 ((_c)->ic_flags & IEEE80211_CHAN_VHT) != 0)

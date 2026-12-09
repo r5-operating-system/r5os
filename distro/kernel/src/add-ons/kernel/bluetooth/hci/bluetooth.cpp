@@ -192,8 +192,8 @@ Assemble(bluetooth_device* bluetoothDevice, bt_packet_t type, void* data,
 		ERROR("%s: dropped a packet of type %d: %s\n", __func__, type,
 			strerror(status));
 	return status;
-}
 // SPDX-SnippetEnd
+}
 
 
 status_t
@@ -221,8 +221,8 @@ HciPacketHandler(void* data, int32 code, size_t size)
 		// PortListener ends the receive thread on anything but B_OK, and
 		// then the transport blocks on the full port (review of #4288).
 		Assemble(bluetoothDevice, Bluetooth::CodeHandler::Protocol(code),
-			data, size);
 		// SPDX-SnippetEnd
+			data, size);
 	} else {
 		ERROR("%s: Device 0x%" B_PRIx32 " could not be matched\n", __func__,
 			deviceId);
@@ -322,16 +322,16 @@ UnregisterDriver(hci_id id)
 status_t
 PostCommand(hci_id hciId, net_buffer* buffer)
 {
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	if (buffer == NULL)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		return B_BAD_VALUE;
 
 	// Held through the hook, so UnregisterDriver() cannot delete the device
 	// in between (review of #4288). The hooks do not take this lock.
 	RecursiveLocker locker(&sListLock);
-	// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 
 	bluetooth_device* device = FindDeviceByID(hciId);
 	if (device == NULL) {
@@ -386,17 +386,17 @@ PostACL(hci_id hciId, net_buffer* buffer)
 	net_buffer* next_frame = buffer;
 	uint8 flag = HCI_ACL_PACKET_START;
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	if (buffer == NULL)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		return B_BAD_VALUE;
 
 	// PostACL() owns the buffer, also when it fails: after a split, part of
 	// it may already be sent, so a caller cannot free or resend it. Held
 	// through the hooks, as in PostCommand().
 	RecursiveLocker locker(&sListLock);
-	// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 
 	uint16 handle = buffer->type; // TODO: CodeHandler
 
@@ -443,15 +443,19 @@ PostACL(hci_id hciId, net_buffer* buffer)
 		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 		// SPDX-License-Identifier: MIT
 		if (curr_frame->size > fragment) {
-			next_frame = curr_frame;
-			curr_frame = gBufferModule->split(next_frame, fragment);
 		// SPDX-SnippetEnd
+			next_frame = curr_frame;
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			// SPDX-License-Identifier: MIT
+			curr_frame = gBufferModule->split(next_frame, fragment);
 			if (curr_frame == NULL) {
 				gBufferModule->free(next_frame);
+			// SPDX-SnippetEnd
 				return B_NO_MEMORY;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			}
 			// SPDX-SnippetEnd
 		} else {
@@ -466,7 +470,11 @@ PostACL(hci_id hciId, net_buffer* buffer)
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			// SPDX-License-Identifier: MIT
 			// The frame was leaked here, and the rest went out without it.
+			// SPDX-SnippetEnd
 			if (status < B_OK) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-License-Identifier: MIT
 				gBufferModule->free(curr_frame);
 				if (next_frame != NULL)
 					gBufferModule->free(next_frame);
@@ -479,12 +487,8 @@ PostACL(hci_id hciId, net_buffer* buffer)
 				pack_acl_handle_flags(handle, flag, 0));
 			bufferHeader->alen = B_HOST_TO_LENDIAN_INT16(
 				curr_frame->size - sizeof(struct hci_acl_header));
-			// SPDX-SnippetEnd
 		}
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-		// SPDX-License-Identifier: MIT
 		// The USB transport sends a frame as one block and panics on one
 		// in pieces (h2generic, nb_get_whole_buffer()). A frame in pieces
 		// is copied into one buffer first, whoever built it.
@@ -493,8 +497,8 @@ PostACL(hci_id hciId, net_buffer* buffer)
 			if (next_frame != NULL)
 				gBufferModule->free(next_frame);
 			return B_NO_MEMORY;
+				// SPDX-SnippetEnd
 		}
-		// SPDX-SnippetEnd
 
 		// Send to driver
 		curr_frame->protocol = BT_ACL;
@@ -623,8 +627,12 @@ bluetooth_std_ops(int32 op, ...)
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			// SPDX-License-Identifier: MIT
 			recursive_lock_init(&sListLock, "bluetooth devices");
+			// SPDX-SnippetEnd
 
 			// status = InitializeAclConnectionThread();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			// That thread was never started, so the "Connection Thread
 			// error" logged here on every boot said nothing.
 			// SPDX-SnippetEnd
@@ -643,10 +651,14 @@ bluetooth_std_ops(int32 op, ...)
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			// SPDX-License-Identifier: MIT
 			recursive_lock_destroy(&sListLock);
-			put_module(NET_BUFFER_MODULE_NAME);
-			// NET_STACK_MODULE_NAME was never taken, so it is not put.
-			put_module(BT_CORE_DATA_MODULE_NAME);
 			// SPDX-SnippetEnd
+			put_module(NET_BUFFER_MODULE_NAME);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
+			// NET_STACK_MODULE_NAME was never taken, so it is not put.
+			// SPDX-SnippetEnd
+			put_module(BT_CORE_DATA_MODULE_NAME);
 			remove_debugger_command("btLocalDevices", &dump_bluetooth_devices);
 			// status_t status = QuitAclConnectionThread();
 

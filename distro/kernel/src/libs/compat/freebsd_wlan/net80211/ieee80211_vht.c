@@ -243,13 +243,13 @@ ieee80211_vht_node_cleanup(struct ieee80211_node *ni)
 void
 ieee80211_parse_vhtopmode(struct ieee80211_node *ni, const uint8_t *ie)
 {
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
- * SPDX-License-Identifier: MIT
- */
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	 * SPDX-License-Identifier: MIT
+	 */
 	if (ie == NULL || ie[1] < sizeof(struct ieee80211_vht_operation))
 		return;
-/* SPDX-SnippetEnd */
+	/* SPDX-SnippetEnd */
 	/* vht operation */
 	ni->ni_vht_chanwidth = ie[2];
 	ni->ni_vht_chan1 = ie[3];
@@ -272,13 +272,13 @@ ieee80211_parse_vhtopmode(struct ieee80211_node *ni, const uint8_t *ie)
 void
 ieee80211_parse_vhtcap(struct ieee80211_node *ni, const uint8_t *ie)
 {
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
- * SPDX-License-Identifier: MIT
- */
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	 * SPDX-License-Identifier: MIT
+	 */
 	if (ie == NULL || ie[1] < sizeof(struct ieee80211_vht_cap))
 		return;
-/* SPDX-SnippetEnd */
+	/* SPDX-SnippetEnd */
 
 	/* vht capability */
 	ni->ni_vhtcap = le32dec(ie + 2);
@@ -298,6 +298,10 @@ ieee80211_vht_updateparams(struct ieee80211_node *ni,
 
 	//printf("%s: called\n", __func__);
 
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT
+	 */
 	if (vhtcap_ie == NULL
 	    || vhtcap_ie[1] < sizeof(struct ieee80211_vht_cap)
 	    || vhtop_ie == NULL
@@ -305,6 +309,7 @@ ieee80211_vht_updateparams(struct ieee80211_node *ni,
 		ieee80211_vht_node_cleanup(ni);
 		return (EINVAL);
 	}
+	/* SPDX-SnippetEnd */
 
 	ieee80211_parse_vhtcap(ni, vhtcap_ie);
 	ieee80211_parse_vhtopmode(ni, vhtop_ie);
