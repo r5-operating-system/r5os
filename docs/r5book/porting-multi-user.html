@@ -41,6 +41,7 @@
 				<li><a href="#standard">What a standard account can do</a> &mdash; And what needs an administrator.</li>
 				<li><a href="#private">Settings are private</a> &mdash; A home is mode 0700.</li>
 				<li><a href="#types">File types and recent documents</a> &mdash; One set for each account.</li>
+				<li><a href="#refs">References, queries and node monitoring</a> &mdash; Other people's folders stay closed by any route.</li>
 				<li><a href="#add-ons">Add-ons and translators</a> &mdash; Code in a home loads only in that person's programs.</li>
 				<li><a href="#services">Servers and daemons</a> &mdash; What a program that runs as root must do.</li>
 				<li><a href="#breaks">What breaks in older programs</a> &mdash; Each problem with its fix.</li>
@@ -137,6 +138,31 @@
 			<code class="inline">B_EXCLUSIVE_LAUNCH</code> count per person: Anna and Ben can each run one copy.</p>
 		</section>
 
+		<section class="entry" id="refs">
+			<div class="entry-header"><h2 class="plain">References, queries and node monitoring</h2><span class="kind">entry_ref, node_ref</span></div>
+			<p>Haiku reaches a file by path, and also by <code class="inline">entry_ref</code> or
+			<code class="inline">node_ref</code>, which name a folder by its inode. A program that does not run as
+			uid 0 reaches a file or folder by reference only when it could reach it by path: it needs search
+			permission on the folder and on every folder above it, up to the root. A file in another person's home
+			is therefore closed by every route, also to an administrator's programs. Root is not affected.</p>
+			<table class="spec">
+				<tr><th>Call</th><th>For a file the program cannot reach</th></tr>
+				<tr><td><code>BFile</code>, <code>BNode</code>, <code>BEntry</code> by <code>entry_ref</code>, and creating a file by <code>entry_ref</code></td><td><code>B_PERMISSION_DENIED</code></td></tr>
+				<tr><td><code>BDirectory</code> by <code>node_ref</code> or <code>entry_ref</code></td><td><code>B_PERMISSION_DENIED</code></td></tr>
+				<tr><td><code>BPath</code> from an <code>entry_ref</code></td><td><code>B_PERMISSION_DENIED</code></td></tr>
+				<tr><td><code>BQuery</code> results</td><td>Left out</td></tr>
+				<tr><td>Live query notices</td><td>Not sent. A file that moves out of reach arrives as removed, one that moves into reach as created.</td></tr>
+				<tr><td><code>watch_node()</code></td><td><code>B_PERMISSION_DENIED</code></td></tr>
+				<tr><td><code>watch_volume()</code></td><td><code>B_PERMISSION_DENIED</code> for every program that is not uid 0</td></tr>
+			</table>
+			<p>A program that opens a reference handles <code class="inline">B_PERMISSION_DENIED</code> like any other
+			error, and says which file it could not open. This matters for a reference that comes from outside the
+			program: a message, a saved setting, a recent list or a document that links to another file. A query
+			counts and finds only the files the person may reach, so a program never takes the result of a query
+			for everything on the disk. A program that watched a whole volume watches its own folders with
+			<code class="inline">watch_node()</code> instead, or uses a live query.</p>
+		</section>
+
 		<section class="entry" id="add-ons">
 			<div class="entry-header"><h2 class="plain">Add-ons and translators</h2><span class="kind">code in a home</span></div>
 			<p>A person can install add-ons, translators, libraries and programs in their own
@@ -174,6 +200,12 @@
 				the sender chooses those.</li>
 				<li><strong>Refuse what crosses people.</strong> A request from one person about another person's
 				files, programs, desktop or devices is refused, unless the sender is uid 0.</li>
+				<li><strong>Follow the person on screen.</strong> A root service that needs a person's own choice, such
+				as the keymap, the touchpad settings or the pointer size, reads it from the home of the person whose
+				desktop is shown, with <code class="inline">r5_admin_read_home_file()</code>, and reads it again when
+				someone else signs in or switches. It never asks <code class="inline">find_directory(B_USER_*)</code> for
+				it: for uid 0 that is root's own home, and the person's choice would be ignored. input_server does this
+				for the keymap and the touchpad, app_server for the pointer size of each desktop.</li>
 				<li><strong>Read and write a person's files without following links.</strong> The person owns their
 				home and can put a link or a FIFO there. Find the home from the passwd entry of the person (for example
 				<code class="inline">r5_admin_active_session()</code> and <code class="inline">getpwnam()</code>), then use
@@ -187,8 +219,16 @@
 				<li><strong>Give up root for outside data.</strong> A helper that parses data from the network or a
 				medium for a person calls <code class="inline">r5_admin_become()</code> with that person's uid first.</li>
 				<li><strong>Talk to the person on screen.</strong> A message that needs no answer is a notification; the
-				registrar sends it to the person whose desktop is shown. An alert whose answer the server acts on is
-				guarded with <code class="inline">r5_admin_guard_alert()</code>.</li>
+				registrar sends it to the person whose desktop is shown.</li>
+				<li><strong>Take answers only from the person at the keyboard.</strong> Any program can send a message
+				to a window's port, so a root service's window must not act on a click or a key that another program
+				posted. Call <code class="inline">r5_admin_guard_alert()</code> before <code class="inline">Go()</code> on
+				a <code class="inline">BAlert</code> whose answer the service acts on. In a window of its own, add the
+				filter from <code class="inline">r5_admin_new_input_filter()</code>, which takes only real clicks and
+				keys, mark the messages of its own controls with <code class="inline">r5_admin_mark_local()</code>, and
+				act on a message only when <code class="inline">r5_admin_is_local()</code> is true. In a window that takes
+				no typing, act on a key only when <code class="inline">r5_admin_key_is_down()</code> says it is held down
+				now.</li>
 			</ul>
 			<p>A program that only needs the person's own rights should not be a root service at all. Run it as the
 			person instead (see the launch_daemon entry below).</p>
@@ -231,11 +271,14 @@
 				<tr><td>Starts itself with a launch_daemon job in the home (<code>~/config/data/launch</code>, <code>~/config/settings/launch</code>)</td>
 					<td>The file is not read. Jobs in the system launch files run as root.</td>
 					<td>A program that does a person's work starts at sign-in from <code>~/config/settings/boot/UserBootscript</code>, which runs as that person, or is started by the program that needs it. A real system service goes in a system launch file and follows <a href="#services">Servers and daemons</a>.</td></tr>
+				<tr><td>Watches a whole volume with <code>watch_volume()</code>, or counts on a query to see every file</td>
+					<td><code>watch_volume()</code> fails with <code>B_PERMISSION_DENIED</code>. Queries and node monitoring leave out other people's files, and opening another person's file by reference fails.</td>
+					<td>Watch the program's own folders with <code>watch_node()</code>, or use a live query. Handle <code>B_PERMISSION_DENIED</code> on every reference (<a href="#refs">References</a>).</td></tr>
 				<tr><td>Installs a package into the home</td>
 					<td>There are no packages in a home. Every package is for the whole computer.</td>
 					<td>Install it with the administrator's yes. Plain files for one person go in <code>~/config/non-packaged</code>.</td></tr>
 				<tr><td>Writes a kernel driver setting in <code>~/config/settings/kernel/drivers</code></td>
-					<td>The kernel reads <code>/boot/system/settings/kernel/drivers</code>. The old place is read only as a fallback, until R5 2027.1.</td>
+					<td>The file has no effect. The kernel reads only <code>/boot/system/settings/kernel/drivers</code>, which belongs to the computer.</td>
 					<td><code>r5_driver_settings_read()</code> and <code>r5_admin_set_driver_setting()</code>.</td></tr>
 				<tr><td>Asks "Save changes?" in <code>QuitRequested()</code> at log out</td>
 					<td>Nobody answers; the person has already left.</td>
@@ -251,8 +294,13 @@
 				<li>Stored paths from an older version pass through <code class="inline">r5_update_old_home_path()</code>.</li>
 				<li>Nothing is written outside the home, Shared and the temporary folder.</li>
 				<li>No test of <code class="inline">getuid() == 0</code>; a machine change goes through <code class="inline">BAdminRequest</code> and a service.</li>
+				<li>Every open by <code class="inline">entry_ref</code> or <code class="inline">node_ref</code> handles
+				<code class="inline">B_PERMISSION_DENIED</code>, and nothing expects a query or <code class="inline">watch_volume()</code>
+				to see other people's files.</li>
 				<li>Add-ons for root servers are installed in the system, never in a home.</li>
-				<li>A root service decides by the sender the kernel names, reads a person's files with <code class="inline">r5_admin_read_home_file()</code> and loads only trusted code.</li>
+				<li>A root service decides by the sender the kernel names, reads a person's files and settings with
+				<code class="inline">r5_admin_read_home_file()</code> for the person on screen, takes answers only from
+				real input and loads only trusted code.</li>
 				<li>The program works when two people run it at the same time, and for a standard account.</li>
 				<li><code class="inline">QuitRequested()</code> saves without asking.</li>
 			</ul>

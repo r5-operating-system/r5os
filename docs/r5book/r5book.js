@@ -357,6 +357,7 @@
 						["porting-multi-user.html#standard", "What a standard account can do"],
 						["porting-multi-user.html#private", "Settings are private"],
 						["porting-multi-user.html#types", "File types and recent documents"],
+						["porting-multi-user.html#refs", "References and queries"],
 						["porting-multi-user.html#add-ons", "Add-ons and translators"],
 						["porting-multi-user.html#services", "Servers and daemons"],
 						["porting-multi-user.html#breaks", "What breaks in older programs"],
