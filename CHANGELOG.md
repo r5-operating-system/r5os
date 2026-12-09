@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-09 - Mail: IMAP commands to move and delete on the server (Sendan round 3, part 4)
+
+- **Problem:** the `imap` add-on could only mark a message `\Deleted`; it had no move, no expunge of single messages, and could not find the server's Trash (MAIL.md engine round: `MOVE` RFC 6851, `UIDPLUS` RFC 4315, `SPECIAL-USE` RFC 6154).
+- **What changed:** `imap_lib` gets the commands `UID MOVE`, `UID COPY`, `UID STORE +FLAGS.SILENT`, `UID EXPUNGE` and a `LIST` that finds a special-use folder, and `Protocol` gets `MoveMessages()`, `ExpungeMessages()` and `GetSpecialUseFolder()`. A move uses `MOVE`; without it, copy, then `\Deleted`, then `UID EXPUNGE` with `UIDPLUS`. Without `UIDPLUS` the originals stay marked deleted, and `ExpungeMessages()` refuses, because a plain `EXPUNGE` would also remove other messages marked deleted. Nothing is removed before the copy succeeded.
+- **Limits:** nothing calls these yet. What Sendan's Trash and a move in Tracker do on the server waits for the owner's two questions (how a move reaches `mail_daemon`, and server Trash or delete at once); the folder to use when a server names no Trash is part of that.
+- **Tested:** not built, not run. Desk-checked against RFC 6851, 4315 and 6154.
+
 ## 2026-12-09 - R5Book: after #5096, #5109 and #5110 (keep only once they are merged)
 
 ## 2026-12-09 - Mail: Sendan round 2, writing, replying and forwarding

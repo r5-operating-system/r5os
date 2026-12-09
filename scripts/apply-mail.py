@@ -14,6 +14,11 @@ FILES = (
     "src/add-ons/mail_daemon/inbound_protocols/pop3/Jamfile",
     "src/add-ons/mail_daemon/inbound_protocols/imap/Jamfile",
     "src/add-ons/mail_daemon/inbound_protocols/imap/Settings.cpp",
+    # IMAP move and delete on the server (MOVE, UIDPLUS, SPECIAL-USE).
+    "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/Commands.cpp",
+    "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/Commands.h",
+    "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/Protocol.cpp",
+    "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/Protocol.h",
 )
 
 
