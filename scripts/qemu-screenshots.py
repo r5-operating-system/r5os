@@ -12,9 +12,9 @@ the shared one is overwritten by the next build). GROUPS is a comma list of
 desktop, graphics, settings, programs (default: all). It:
 
   1. copies IMAGE to OUT/shots.image and plants, with bfs_shell, the shot
-     list scripts/screenshots-guest.sh as /boot/home/shots-run, the demo
+     list scripts/screenshots-guest.sh as /boot/home/users/user/shots-run, the demo
      files (made here: a letter and a review document for Writan, a PDF, a
-     text file) in /boot/home/shots-demo, a UserBootscript that starts the
+     text file) in /boot/home/users/user/shots-demo, a UserBootscript that starts the
      list after Sign in, and the Try R5 marker (scripts/r5_try_image.py);
   2. boots QEMU (KVM, std VGA, usb-tablet, usernet with IPv4 for Aomi and
      vkQuake2, serial to OUT/serial.log, QMP), takes the welcome screen,
@@ -260,20 +260,20 @@ def main():
         f.write(guest)
     with open(os.path.join(stage, "UserBootscript"), "w", newline="\n") as f:
         f.write("#!/bin/sh\nmkdir /tmp/shots.lock 2>/dev/null || exit 0\n"
-                "/bin/sh /boot/home/shots-run %s > /boot/home/shots-run.txt"
+                "/bin/sh /boot/home/users/user/shots-run %s > /boot/home/users/user/shots-run.txt"
                 " 2>&1 &\n" % groups)
 
-    boot = "myfs/home/config/settings/boot"
+    boot = "myfs/home/users/user/config/settings/boot"
     commands = ["mkdir " + boot, "rm " + boot + "/UserBootscript",
                 "cp :%s/UserBootscript %s/UserBootscript" % (stage, boot),
-                "rm myfs/home/shots-run",
-                "cp :%s/shots-run myfs/home/shots-run" % stage,
-                "mkdir myfs/home/shots-demo",
-                "mkdir myfs/home/shots-demo/Documents"]
+                "rm myfs/home/users/user/shots-run",
+                "cp :%s/shots-run myfs/home/users/user/shots-run" % stage,
+                "mkdir myfs/home/users/user/shots-demo",
+                "mkdir myfs/home/users/user/shots-demo/Documents"]
     for name in sorted(os.listdir(os.path.join(stage, "shots-demo",
                                                "Documents"))):
         commands.append("cp :%s/shots-demo/Documents/%s "
-                        "\"myfs/home/shots-demo/Documents/%s\""
+                        "\"myfs/home/users/user/shots-demo/Documents/%s\""
                         % (stage, name, name))
     r5_try_image.plant(bfs, image, stage)
     text = bfs(image, commands)
@@ -361,8 +361,8 @@ def main():
         except subprocess.TimeoutExpired:
             qemu.kill()
 
-    bfs(image, ["cp myfs/home/shots-notes.txt :%s/notes.txt" % out,
-                "cp myfs/home/shots-run.txt :%s/shots-run.txt" % out,
+    bfs(image, ["cp myfs/home/users/user/shots-notes.txt :%s/notes.txt" % out,
+                "cp myfs/home/users/user/shots-run.txt :%s/shots-run.txt" % out,
                 "cp myfs/system/var/log/syslog :%s/syslog.txt" % out])
     os.remove(image)
     shutil.rmtree(stage, ignore_errors=True)
