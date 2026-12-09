@@ -317,6 +317,11 @@ fill_user_database_location(DatabaseLocation* location, uid_t uid)
 					location->AddDirectory(path);
 			}
 		}
+		// The check above is by path and can race with a link; every node
+		// opened in these directories is checked again
+		// (DatabaseLocation::IsAcceptedNode()).
+		location->SetPersonDirectories(
+			location->Directories().CountStrings(), uid);
 	}
 
 	const directory_which kSystemDirectories[] = {

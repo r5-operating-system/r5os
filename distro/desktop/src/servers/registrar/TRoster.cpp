@@ -177,6 +177,15 @@ TRoster::TRoster()
 */
 TRoster::~TRoster()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	for (map<uid_t, RecentLists*>::iterator it = fPersonRecent.begin();
+			it != fPersonRecent.end(); it++) {
+		delete it->second;
+	}
+	fPersonRecent.clear();
+// SPDX-SnippetEnd
 }
 
 

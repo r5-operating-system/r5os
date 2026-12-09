@@ -35,6 +35,7 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <MessengerPrivate.h>
 #include <MimeType.h>
 #include <mime/MimeRequest.h>
 
@@ -171,6 +172,22 @@ MIMEManager::_Sender(BMessage* message, uid_t& uid)
 }
 
 
+/*!	A notice from the registrar (uid 0) goes only to a program of  uid.
+	The owner is the team that owns the messenger's port: the team in a
+	BMessenger is the sender's own word.
+*/
+static bool
+watcher_owned_by(const BMessenger& target, uid_t uid)
+{
+	BMessenger copy(target);
+	port_info portInfo;
+	team_info teamInfo;
+	return get_port_info(BMessenger::Private(copy).Port(), &portInfo) == B_OK
+		&& get_team_info(portInfo.team, &teamInfo) == B_OK
+		&& teamInfo.uid == uid;
+}
+
+
 BPrivate::Storage::Mime::Database*
 MIMEManager::_DatabaseFor(uid_t uid)
 {
@@ -215,8 +232,11 @@ MIMEManager::_Refresh(uid_t uid, BMessage* message)
 				&& message->FindMessage("r5:notice", i, &notice) == B_OK; i++) {
 			if (notice.what != B_META_MIME_CHANGED)
 				continue;
-			for (size_t j = 0; j < watchers->second.size(); j++)
-				Notify(&notice, watchers->second[j]);
+			for (size_t j = 0; j < watchers->second.size(); j++) {
+				// A port can end and its number go to another team.
+				if (watcher_owned_by(watchers->second[j], uid))
+					Notify(&notice, watchers->second[j]);
+			}
 		}
 	}
 
@@ -299,6 +319,13 @@ MIMEManager::MessageReceived(BMessage *message)
 				err = message->FindMessenger("target", &target);
 				if (err == B_OK && !target.IsValid())
 					err = B_BAD_VALUE;
+				// Audit R9 review: only a program of the same account,
+				// or the registrar would send notices to anyone's port.
+				if (err == B_OK
+					&& message->what == B_REG_MIME_START_WATCHING
+					&& !watcher_owned_by(target, senderUid)) {
+					err = B_NOT_ALLOWED;
+				}
 				if (err == B_OK) {
 					std::vector<BMessenger>& list = fUserWatchers[senderUid];
 					// Programs that ended without stopping.
