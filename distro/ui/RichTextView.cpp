@@ -23,6 +23,8 @@
 #include "RichTextView.h"
 
 #include <Bitmap.h>
+#include <Clipboard.h>
+#include <DataIO.h>
 #include <Message.h>
 #include <MenuItem.h>
 #include <PopUpMenu.h>
@@ -59,6 +61,17 @@ static const char* kHairSpace = "\xE2\x80\x8A";
 static const int32 kImageCharLength = 3;
 static const uint8 kImageAlpha = 7;
 static const int32 kMaxImageID = 0xffffff;
+static const float kMaxImageSide = 8192;
+
+// What the view puts on the clipboard and in a drag next to the plain text
+// and Be's runs, which give a picture as its name in brackets: the text
+// with its pictures, as a flattened BMessage.
+static const char* kRichTextType = "application/x-vnd.R5-rich-text";
+static const char* kRunArrayType = "application/x-vnd.Be-text_run_array";
+
+// One number for every picture in the program, so two views never give
+// the same number to different pictures.
+static int32 sLastImage = 0;
 
 
 namespace {
@@ -263,6 +276,21 @@ image_id(rgb_color color)
 }
 
 
+int32
+next_image_id()
+{
+	int32 id = atomic_add(&sLastImage, 1) + 1;
+	return id <= kMaxImageID ? id : -1;
+}
+
+
+size_t
+run_array_size(int32 count)
+{
+	return sizeof(text_run_array) + sizeof(text_run) * (count - 1);
+}
+
+
 //! A copy of `source` at `width` by `height` pixels, smoothed.
 BBitmap*
 scaled_copy(const BBitmap* source, float width, float height)
@@ -324,13 +352,11 @@ struct BRichTextView::Data {
 	// Every picture the view has had, also one that was deleted, so Undo
 	// can bring it back.
 	std::map<int32, ImageInfo>		images;
-	int32							lastImage;
 	int32							lastCaret;
 
 	Data()
 		:
 		checker(NULL),
-		lastImage(0),
 		lastCaret(0)
 	{
 		typingHighlight = make_color(0, 0, 0, 0);
@@ -348,7 +374,6 @@ struct BRichTextView::Data {
 		for (it = images.begin(); it != images.end(); it++)
 			delete it->second.bitmap;
 		images.clear();
-		lastImage = 0;
 	}
 };
 
@@ -1133,40 +1158,8 @@ BRichTextView::GetContent(BMessage* content) const
 	}
 	if (status == B_OK)
 		status = content->AddInt32("align", Alignment());
-
-	std::map<int32, bool> saved;
-	int32 start;
-	int32 end;
-	for (int32 offset = 0, id; status == B_OK
-			&& (id = _FindImage(offset, &start, &end)) >= 0; offset = end) {
-		if (saved[id])
-			continue;
-		saved[id] = true;
-		const ImageInfo& info = fData->images[id];
-		BMessage bitmap;
-		font_family family;
-		font_style style;
-		info.font.GetFamilyAndStyle(&family, &style);
-		status = info.bitmap->Archive(&bitmap);
-		if (status == B_OK)
-			status = content->AddInt32("image:id", id);
-		if (status == B_OK)
-			status = content->AddString("image:source", info.source);
-		if (status == B_OK)
-			status = content->AddString("image:name", info.name);
-		if (status == B_OK)
-			status = content->AddString("image:family", family);
-		if (status == B_OK)
-			status = content->AddString("image:style", style);
-		if (status == B_OK)
-			status = content->AddFloat("image:size", info.font.Size());
-		if (status == B_OK)
-			status = content->AddFloat("image:width", info.width);
-		if (status == B_OK)
-			status = content->AddFloat("image:height", info.height);
-		if (status == B_OK)
-			status = content->AddMessage("image:bitmap", &bitmap);
-	}
+	if (status == B_OK)
+		status = _AddImages(content, 0, TextLength());
 	return status;
 }
 
@@ -1188,34 +1181,7 @@ BRichTextView::SetContent(const BMessage* content)
 	fData->highlights.clear();
 	fData->links.clear();
 	fData->ClearImages();
-	int32 id;
-	for (int32 i = 0; content->FindInt32("image:id", i, &id) == B_OK; i++) {
-		BMessage archive;
-		const char* family;
-		const char* style;
-		ImageInfo info;
-		if (id <= 0 || id > kMaxImageID
-			|| content->FindMessage("image:bitmap", i, &archive) != B_OK
-			|| content->FindString("image:family", i, &family) != B_OK
-			|| content->FindString("image:style", i, &style) != B_OK) {
-			continue;
-		}
-		info.bitmap = new(std::nothrow) BBitmap(&archive);
-		if (info.bitmap == NULL || !info.bitmap->IsValid()) {
-			delete info.bitmap;
-			continue;
-		}
-		float size = content->GetFloat("image:size", i, 12);
-		info.font.SetFamilyAndStyle(family, style);
-		info.font.SetSize(size);
-		info.source = content->GetString("image:source", i, "");
-		info.name = content->GetString("image:name", i, "");
-		info.width = info.bitmap->Bounds().Width() + 1;
-		info.height = info.bitmap->Bounds().Height() + 1;
-		delete fData->images[id].bitmap;
-		fData->images[id] = info;
-		fData->lastImage = std::max(fData->lastImage, id);
-	}
+	_TakeImages(content, runs);
 	SetText(text, runs);
 	FreeRunArray(runs);
 
@@ -1484,6 +1450,28 @@ BRichTextView::KeyDown(const char* bytes, int32 numBytes)
 void
 BRichTextView::MessageReceived(BMessage* message)
 {
+	if (message->WasDropped() && IsEditable()
+		&& message->HasData(kRichTextType, B_MIME_TYPE)) {
+		// The text with its pictures, which get numbers of this view;
+		// BTextView then drops it as it does (with Undo, and a move
+		// inside the view).
+		BString text;
+		text_run_array* runs = NULL;
+		if (_ReadRichText(message, &text, &runs) == B_OK) {
+			message->RemoveName("text/plain");
+			message->RemoveName(kRunArrayType);
+			message->AddData("text/plain", B_MIME_TYPE, text.String(),
+				text.Length());
+			if (runs != NULL) {
+				message->AddData(kRunArrayType, B_MIME_TYPE, runs,
+					run_array_size(runs->count));
+			}
+			FreeRunArray(runs);
+		}
+		BTextView::MessageReceived(message);
+		return;
+	}
+
 	switch (message->what) {
 		case kMsgReplaceWord:
 		{
@@ -1655,10 +1643,11 @@ BRichTextView::InsertText(const char* text, int32 length, int32 offset,
 		}
 	}
 
-	if (runs == NULL && offset >= kImageCharLength
-		&& _ImageAt(offset - kImageCharLength) >= 0) {
-		// Typed right after a picture: the look of the text around it,
-		// with a face chosen at the caret.
+	if (runs == NULL && ((offset >= kImageCharLength
+			&& _ImageAt(offset - kImageCharLength) >= 0)
+		|| _ImageAt(offset) >= 0)) {
+		// Typed at or right after a picture: the look of the text before
+		// it, with a face chosen at the caret; never the picture's run.
 		BFont caret;
 		uint32 mode = 0;
 		rgb_color caretColor;
@@ -1703,6 +1692,297 @@ BRichTextView::DeleteText(int32 fromOffset, int32 toOffset)
 }
 
 
+// #pragma mark - Clipboard and drag
+
+
+void
+BRichTextView::Copy(BClipboard* clipboard)
+{
+	int32 start;
+	int32 end;
+	GetSelection(&start, &end);
+	// BTextView::Cut() copies with this too.
+	if (fData == NULL || !_HasImageIn(start, end)) {
+		BTextView::Copy(clipboard);
+		return;
+	}
+	if (!clipboard->Lock())
+		return;
+	clipboard->Clear();
+	BMessage* clip = clipboard->Data();
+	if (clip != NULL) {
+		_AddClipData(clip, start, end);
+		clipboard->Commit();
+	}
+	clipboard->Unlock();
+}
+
+
+void
+BRichTextView::Paste(BClipboard* clipboard)
+{
+	if (!IsEditable() || !clipboard->Lock())
+		return;
+	BString text;
+	text_run_array* runs = NULL;
+	BMessage* clip = clipboard->Data();
+	bool rich = clip != NULL && clip->HasData(kRichTextType, B_MIME_TYPE)
+		&& _ReadRichText(clip, &text, &runs) == B_OK;
+	clipboard->Unlock();
+	if (!rich) {
+		BTextView::Paste(clipboard);
+		return;
+	}
+
+	// BTextView pastes from a clipboard, with Undo: give it one that
+	// holds the text with this view's numbers for the pictures.
+	BClipboard own("x-vnd.R5-rich-text-paste", true);
+	if (own.Lock()) {
+		own.Clear();
+		BMessage* data = own.Data();
+		if (data != NULL) {
+			data->AddData("text/plain", B_MIME_TYPE, text.String(),
+				text.Length());
+			if (runs != NULL) {
+				data->AddData(kRunArrayType, B_MIME_TYPE, runs,
+					run_array_size(runs->count));
+			}
+			own.Commit();
+		}
+		own.Unlock();
+		BTextView::Paste(&own);
+	}
+	FreeRunArray(runs);
+}
+
+
+void
+BRichTextView::GetDragParameters(BMessage* drag, BBitmap** bitmap,
+	BPoint* point, BHandler** handler)
+{
+	BTextView::GetDragParameters(drag, bitmap, point, handler);
+	int32 start;
+	int32 end;
+	GetSelection(&start, &end);
+	if (drag == NULL || fData == NULL || !_HasImageIn(start, end))
+		return;
+	drag->RemoveName("text/plain");
+	drag->RemoveName(kRunArrayType);
+	_AddClipData(drag, start, end);
+}
+
+
+bool
+BRichTextView::_HasImageIn(int32 start, int32 end) const
+{
+	int32 imageStart;
+	return _FindImage(start, &imageStart, NULL) >= 0 && imageStart < end;
+}
+
+
+void
+BRichTextView::_AddClipData(BMessage* clip, int32 start, int32 end) const
+{
+	// For every program: the text with each picture as its name in
+	// brackets, in the look of the text before it.
+	BString plain;
+	std::vector<text_run> plainRuns;
+	int32 count = 0;
+	text_run_array* runs = RunArray(start, end, &count);
+	for (int32 offset = start; offset < end;) {
+		int32 imageStart;
+		int32 imageEnd;
+		int32 id = _ImageAt(offset);
+		if (id >= 0 && _ImageGroup(offset, &imageStart, &imageEnd)) {
+			const BString& name = fData->images[id].name;
+			text_run run;
+			run.offset = plain.Length();
+			_PlainLook(imageStart, &run.font, &run.color);
+			plainRuns.push_back(run);
+			plain << '[' << (name.IsEmpty() ? "image" : name.String())
+				<< ']';
+			offset = std::min(imageEnd, end);
+			continue;
+		}
+		int32 next = end;
+		if (_FindImage(offset, &imageStart, &imageEnd) >= 0)
+			next = std::min(next, imageStart);
+		// The runs of this piece, moved to where it is in the plain text.
+		if (runs != NULL) {
+			for (int32 r = 0; r < runs->count; r++) {
+				int32 runStart = start + runs->runs[r].offset;
+				int32 runEnd = r + 1 < runs->count
+					? start + runs->runs[r + 1].offset : end;
+				if (runEnd <= offset || runStart >= next)
+					continue;
+				text_run run = runs->runs[r];
+				run.offset = plain.Length() + std::max(runStart, offset)
+					- offset;
+				if (image_id(run.color) >= 0)
+					_PlainLook(std::max(runStart, offset), &run.font,
+						&run.color);
+				plainRuns.push_back(run);
+			}
+		}
+		plain.Append(Text() + offset, next - offset);
+		offset = next;
+	}
+
+	clip->AddData("text/plain", B_MIME_TYPE, plain.String(), plain.Length());
+	if (!plainRuns.empty()) {
+		size_t size = run_array_size(plainRuns.size());
+		text_run_array* array = (text_run_array*)malloc(size);
+		if (array != NULL) {
+			array->count = plainRuns.size();
+			for (size_t i = 0; i < plainRuns.size(); i++)
+				array->runs[i] = plainRuns[i];
+			clip->AddData(kRunArrayType, B_MIME_TYPE, array, size);
+			free(array);
+		}
+	}
+
+	// For a rich text view: the text itself, its runs and its pictures.
+	BMessage rich;
+	rich.AddString("text", BString(Text() + start, end - start));
+	if (runs != NULL) {
+		int32 flatSize = 0;
+		void* flat = FlattenRunArray(runs, &flatSize);
+		if (flat != NULL) {
+			rich.AddData("runs", B_RAW_TYPE, flat, flatSize);
+			free(flat);
+		}
+	}
+	FreeRunArray(runs);
+	if (_AddImages(&rich, start, end) == B_OK) {
+		BMallocIO flat;
+		if (rich.Flatten(&flat) == B_OK) {
+			clip->AddData(kRichTextType, B_MIME_TYPE, flat.Buffer(),
+				flat.BufferLength());
+		}
+	}
+}
+
+
+status_t
+BRichTextView::_ReadRichText(const BMessage* clip, BString* text,
+	text_run_array** _runs)
+{
+	const void* data;
+	ssize_t size;
+	BMessage rich;
+	const char* string;
+	if (clip->FindData(kRichTextType, B_MIME_TYPE, &data, &size) != B_OK
+		|| rich.Unflatten((const char*)data) != B_OK
+		|| rich.FindString("text", &string) != B_OK) {
+		return B_BAD_VALUE;
+	}
+	text_run_array* runs = NULL;
+	if (rich.FindData("runs", B_RAW_TYPE, &data, &size) == B_OK)
+		runs = UnflattenRunArray(data);
+	_TakeImages(&rich, runs);
+	*text = string;
+	*_runs = runs;
+	return B_OK;
+}
+
+
+status_t
+BRichTextView::_AddImages(BMessage* message, int32 from, int32 to) const
+{
+	std::map<int32, bool> saved;
+	status_t status = B_OK;
+	int32 start;
+	int32 end;
+	for (int32 offset = from, id; status == B_OK
+			&& (id = _FindImage(offset, &start, &end)) >= 0 && start < to;
+			offset = end) {
+		if (saved[id])
+			continue;
+		saved[id] = true;
+		const ImageInfo& info = fData->images[id];
+		BMessage bitmap;
+		font_family family;
+		font_style style;
+		info.font.GetFamilyAndStyle(&family, &style);
+		status = info.bitmap->Archive(&bitmap);
+		if (status == B_OK)
+			status = message->AddInt32("image:id", id);
+		if (status == B_OK)
+			status = message->AddString("image:source", info.source);
+		if (status == B_OK)
+			status = message->AddString("image:name", info.name);
+		if (status == B_OK)
+			status = message->AddString("image:family", family);
+		if (status == B_OK)
+			status = message->AddString("image:style", style);
+		if (status == B_OK)
+			status = message->AddFloat("image:size", info.font.Size());
+		if (status == B_OK)
+			status = message->AddFloat("image:width", info.width);
+		if (status == B_OK)
+			status = message->AddFloat("image:height", info.height);
+		if (status == B_OK)
+			status = message->AddMessage("image:bitmap", &bitmap);
+	}
+	return status;
+}
+
+
+void
+BRichTextView::_TakeImages(const BMessage* message, text_run_array* runs)
+{
+	// Every picture gets a new number of the program, and the runs that
+	// named it the old one name the new one. A run whose picture did not
+	// come along keeps an unknown number; InsertText() gives it the look
+	// of the text.
+	std::map<int32, int32> renamed;
+	int32 id;
+	for (int32 i = 0; message->FindInt32("image:id", i, &id) == B_OK; i++) {
+		BMessage archive;
+		const char* family;
+		const char* style;
+		if (id <= 0 || id > kMaxImageID || renamed.count(id) != 0
+			|| message->FindMessage("image:bitmap", i, &archive) != B_OK
+			|| message->FindString("image:family", i, &family) != B_OK
+			|| message->FindString("image:style", i, &style) != B_OK) {
+			continue;
+		}
+		ImageInfo info;
+		info.bitmap = new(std::nothrow) BBitmap(&archive);
+		if (info.bitmap == NULL || !info.bitmap->IsValid()
+			|| info.bitmap->Bounds().Width() >= kMaxImageSide
+			|| info.bitmap->Bounds().Height() >= kMaxImageSide) {
+			delete info.bitmap;
+			continue;
+		}
+		int32 newID = next_image_id();
+		if (newID < 0) {
+			delete info.bitmap;
+			break;
+		}
+		info.font.SetFamilyAndStyle(family, style);
+		info.font.SetSize(message->GetFloat("image:size", i, 12));
+		info.source = message->GetString("image:source", i, "");
+		info.name = message->GetString("image:name", i, "");
+		info.width = info.bitmap->Bounds().Width() + 1;
+		info.height = info.bitmap->Bounds().Height() + 1;
+		fData->images[newID] = info;
+		renamed[id] = newID;
+	}
+	if (runs == NULL)
+		return;
+	for (int32 r = 0; r < runs->count; r++) {
+		int32 old = image_id(runs->runs[r].color);
+		if (old < 0)
+			continue;
+		std::map<int32, int32>::iterator found = renamed.find(old);
+		// Not one of the pictures that came: a number no picture has.
+		runs->runs[r].color = image_color(found != renamed.end()
+			? found->second : 0);
+	}
+}
+
+
 // #pragma mark - Pictures
 
 
@@ -1712,8 +1992,6 @@ BRichTextView::InsertImage(const BBitmap* picture, const char* source,
 {
 	if (picture == NULL || !picture->IsValid())
 		return B_BAD_VALUE;
-	if (fData->lastImage >= kMaxImageID)
-		return B_NO_MEMORY;
 
 	// No wider than the text, and no taller than that width.
 	float maxWidth = TextRect().Width() - 2;
@@ -1759,6 +2037,9 @@ BRichTextView::InsertImage(const BBitmap* picture, const char* source,
 	for (int32 i = 0; i < hairs; i++)
 		spaces << kHairSpace;
 
+	int32 id = next_image_id();
+	if (id < 0)
+		return B_NO_MEMORY;
 	ImageInfo info;
 	info.bitmap = scaled_copy(picture, width, height);
 	if (info.bitmap == NULL)
@@ -1768,7 +2049,6 @@ BRichTextView::InsertImage(const BBitmap* picture, const char* source,
 	info.font = font;
 	info.width = width;
 	info.height = height;
-	int32 id = ++fData->lastImage;
 	fData->images[id] = info;
 
 	text_run_array run;
@@ -1915,8 +2195,10 @@ BRichTextView::_FindImage(int32 from, int32* _start, int32* _end) const
 		int32 end = offset + kImageCharLength;
 		while (_ImageAt(end) == id)
 			end += kImageCharLength;
-		*_start = offset;
-		*_end = end;
+		if (_start != NULL)
+			*_start = offset;
+		if (_end != NULL)
+			*_end = end;
 		return id;
 	}
 	return -1;
