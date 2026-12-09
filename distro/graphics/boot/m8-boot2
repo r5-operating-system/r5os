@@ -1,6 +1,6 @@
 #!/bin/sh
 # Remove the settings file and write the CPU-copy boot. Restart only on y.
-file=/boot/home/config/settings/kernel/drivers/radeon_hd
+file=/boot/system/settings/kernel/drivers/radeon_hd
 echo "m8-boot2: remove the settings file"
 rm -f "$file"
 if [ -f "$file" ]; then

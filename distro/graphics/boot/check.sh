@@ -2,7 +2,7 @@
 # M8 stick. Boot 1 is the file with gpu_app_server true. Boot 2 is the
 # CPU copy. Each boot keeps its own files under ~/boot1 or ~/boot2.
 log=/boot/system/var/log/syslog
-settings=/boot/home/config/settings/kernel/drivers/radeon_hd
+settings=/boot/system/settings/kernel/drivers/radeon_hd
 other=0
 
 boot=2

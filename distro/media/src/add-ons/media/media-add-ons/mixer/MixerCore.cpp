@@ -69,17 +69,14 @@ struct chan_info {
 static bool
 read_virtual_surround_enabled()
 {
-	char settings[B_PATH_NAME_LENGTH];
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, (dev_t)-1, false, settings,
-			(int32)sizeof(settings)) != B_OK)
-		return false;
-
-	char path[B_PATH_NAME_LENGTH];
-	if (snprintf(path, sizeof(path), "%s/kernel/drivers/virtual_surround",
-			settings) >= (int)sizeof(path))
-		return false;
-
-	int fd = open(path, O_RDONLY);
+	// The computer's driver settings (home layout, 9 Dec 2026), which Media
+	// writes through the lock; the old place in /boot/home until R5 2027.1.
+	int fd = open("/boot/system/settings/kernel/drivers/virtual_surround",
+		O_RDONLY);
+	if (fd < 0) {
+		fd = open("/boot/home/config/settings/kernel/drivers/virtual_surround",
+			O_RDONLY);
+	}
 	if (fd < 0)
 		return false;
 

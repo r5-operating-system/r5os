@@ -59,7 +59,7 @@ fd() {
 
 home=${R5_HOME:-$(fd B_USER_DIRECTORY /boot/home)}
 m10=$home/m10
-file=${R5_USER_SETTINGS:-$(fd B_USER_SETTINGS_DIRECTORY "$home/config/settings")}/kernel/drivers/radeon_hd
+file=${R5_USER_SETTINGS:-$(fd B_SYSTEM_SETTINGS_DIRECTORY /boot/system/settings)}/kernel/drivers/radeon_hd
 sysfile=${R5_SYSTEM_SETTINGS:-$(fd B_SYSTEM_SETTINGS_DIRECTORY /boot/system/settings)/kernel/drivers/radeon_hd}
 mkdir -p "$m10"
 
