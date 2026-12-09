@@ -8,7 +8,11 @@
 
 #include <Locker.h>
 #include <Message.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <Messenger.h>
+// SPDX-SnippetEnd
 #include <ObjectList.h>
 #include <String.h>
 

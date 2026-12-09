@@ -55,11 +55,7 @@ All rights reserved.
 #include <Autolock.h>
 #include <Locker.h>
 #include <MountServer.h>
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 #include "MountServerRequest.h"
-// SPDX-SnippetEnd
 #include <OS.h>
 // SPDX-SnippetEnd
 
