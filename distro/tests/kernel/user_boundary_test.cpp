@@ -18,10 +18,10 @@
  * starts with "boundary:". A part whose device is missing (no AMD GPU in
  * QEMU, no FAT volume given) says "skip". Exit 0 when nothing failed.
  *
- * "gp" is a separate check, outside these fixes: a terminal ioctl (a Haiku
- * driver that checks no range) with the same address. If the kernel does
- * not send a general protection fault in user_memcpy() to the fault
- * handler, this stops the machine. Run it last, in a throwaway QEMU.
+ * "gp" checks the x86_64 general protection fix: Haiku drivers that copy
+ * to their ioctl buffer without a range check (terminal, accelerants),
+ * with the same address. Without that fix each call stops the machine, so
+ * run it last.
  */
 
 
@@ -295,23 +295,56 @@ test_fat(const char* path)
 }
 
 
-// Not one of the fixes: whether a #GP inside user_memcpy() reaches the
-// fault handler. The terminal driver copies to the buffer without a range
-// check; _user_ioctl() lets a non-canonical address through.
+// The #GP fix (descriptors.cpp, x86_64): a driver that copies to or from
+// the ioctl buffer without a range check, given a non-canonical address,
+// must answer B_BAD_ADDRESS. _user_ioctl() lets such an address through
+// (it only refuses the kernel half). Before the fix each call below
+// stopped the machine.
 static int
 test_gp()
 {
 	int fd = open("/dev/tty", O_RDWR);
 	if (fd < 0) {
 		skip("gp tty", "no controlling terminal; run it in Terminal");
-		return 1;
+	} else {
+		printf("boundary: gp calls with a non-canonical buffer...\n");
+		fflush(stdout);
+		// Kernel writes to the buffer.
+		check("gp tty TCGETA, bad buffer", call(fd, TCGETA, kBadAddress,
+			sizeof(struct termios)), B_BAD_ADDRESS);
+		// Kernel reads from the buffer.
+		check("gp tty TCSETA, bad buffer", call(fd, TCSETA, kBadAddress,
+			sizeof(struct termios)), B_BAD_ADDRESS);
+		// The copy starts in user memory and runs into the non-canonical
+		// half: the 2 MB hole below it gives a page fault first.
+		check("gp tty TCGETA, buffer at USER_TOP", call(fd, TCGETA,
+			(void*)(addr_t)(0x800000000000ull - 0x200000ull - 8),
+			sizeof(struct termios)), B_BAD_ADDRESS);
+		close(fd);
 	}
-	printf("boundary: gp tty ioctl with a non-canonical buffer...\n");
-	fflush(stdout);
-	status_t status = call(fd, TCGETA, kBadAddress, sizeof(struct termios));
-	check("gp tty TCGETA, bad buffer (the machine is still running)", status,
-		B_BAD_ADDRESS);
-	close(fd);
+
+	// Any accelerant device (vesa, framebuffer, radeon_hd) the seat user
+	// may open: the Haiku drivers copy the signature unchecked.
+	DIR* dir = opendir("/dev/graphics");
+	if (dir != NULL) {
+		while (dirent* entry = readdir(dir)) {
+			if (entry->d_name[0] == '.')
+				continue;
+			char path[B_PATH_NAME_LENGTH];
+			snprintf(path, sizeof(path), "/dev/graphics/%s", entry->d_name);
+			int device = open(path, O_RDWR);
+			if (device < 0)
+				continue;
+			check("gp graphics signature, bad buffer", call(device,
+				B_GET_ACCELERANT_SIGNATURE, kBadAddress, 64), B_BAD_ADDRESS);
+			close(device);
+			break;
+		}
+		closedir(dir);
+	}
+
+	printf("boundary: gp %s, %d failed (the machine is still running)\n",
+		sFailures == 0 ? "PASS" : "FAIL", sFailures);
 	return sFailures == 0 ? 0 : 1;
 }
 
