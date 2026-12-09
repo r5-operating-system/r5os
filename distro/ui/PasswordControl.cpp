@@ -509,21 +509,18 @@ BPasswordControl::Draw(BRect updateRect)
 	BRect bounds = Bounds();
 	if (bounds.Width() <= 0 || bounds.Height() <= 0)
 		return;
-	rgb_color border = tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
-		B_DARKEN_3_TINT);
-
 	bool hasFocus = fData != NULL && fData->textView != NULL
 		&& fData->textView->IsFocus() && Window() != NULL
 		&& Window()->IsActive();
 	bool invalid = fData != NULL && fData->invalid;
-	bool showHalo = false;
-	if (invalid && IsEnabled())
-		border = ui_color(B_FAILURE_COLOR);
-	else if (hasFocus && IsEnabled()) {
-		border = ui_color(B_STATUS_BAR_COLOR);
-		showHalo = true;
-	}
-	draw_field_frame(this, bounds, IsEnabled(), showHalo, border);
+	uint32 flags = 0;
+	if (!IsEnabled())
+		flags |= BControlLook::B_DISABLED;
+	if (hasFocus)
+		flags |= BControlLook::B_FOCUSED;
+	if (invalid)
+		flags |= BControlLook::B_INVALID;
+	draw_field_frame(this, bounds, flags);
 
 	_DrawEyeButton();
 }
