@@ -259,6 +259,43 @@ skip_dns_name(const uint8_t* msg, size_t len, size_t* off)
 
 
 static int
+from_mdns_port(const struct sockaddr_storage* from, socklen_t fromLen)
+{
+	if (from->ss_family == AF_INET && fromLen >= sizeof(struct sockaddr_in))
+		return ntohs(((const struct sockaddr_in*)from)->sin_port) == MDNS_PORT;
+	if (from->ss_family == AF_INET6
+		&& fromLen >= sizeof(struct sockaddr_in6))
+		return ntohs(((const struct sockaddr_in6*)from)->sin6_port)
+			== MDNS_PORT;
+	return 0;
+}
+
+
+/*!	Whether the owner name at \a nameOff is \a want, without case and
+	without a final dot on either side (RFC 6762 section 16: names are
+	compared case-insensitively).
+*/
+static int
+owner_is(const uint8_t* msg, size_t len, size_t nameOff, const char* want)
+{
+	char owner[256];
+	size_t ownerLen;
+	size_t wantLen;
+
+	if (want == NULL || decode_dns_name(msg, len, nameOff, owner,
+			sizeof(owner)) != 0)
+		return 0;
+	ownerLen = strlen(owner);
+	if (ownerLen > 0 && owner[ownerLen - 1] == '.')
+		ownerLen--;
+	wantLen = strlen(want);
+	if (wantLen > 0 && want[wantLen - 1] == '.')
+		wantLen--;
+	return ownerLen == wantLen && strncasecmp(owner, want, wantLen) == 0;
+}
+
+
+static int
 read_u16(const uint8_t* msg, size_t len, size_t* off, uint16_t* value)
 {
 	if (*off + 2 > len)
@@ -450,8 +487,15 @@ mdns_query(const char* name, uint16_t type, uint8_t* replies, size_t replyCap,
 		for (si = 0; si < nfds && nfound < maxReplies; si++) {
 			if ((pfds[si].revents & POLLIN) == 0)
 				continue;
-			got = recv(pfds[si].fd, replies + nfound * replyCap, replyCap, 0);
+			struct sockaddr_storage from;
+			socklen_t fromLen = sizeof(from);
+			got = recvfrom(pfds[si].fd, replies + nfound * replyCap, replyCap,
+				0, (struct sockaddr*)&from, &fromLen);
 			if (got <= 0)
+				continue;
+			// An answer comes from port 5353; others are ignored (RFC 6762
+			// section 6, N6 of the network audit, Dec 2026).
+			if (!from_mdns_port(&from, fromLen))
 				continue;
 			replyLens[nfound] = (size_t)got;
 			nfound++;
@@ -474,6 +518,11 @@ foreach_rr(const uint8_t* msg, size_t len,
 	uint16_t qd, an, ns, ar, i, total;
 
 	if (len < 12)
+		return 0;
+	// Only answers count: QR set, RCODE 0 (RFC 6762 section 18.2 and
+	// 18.11). Another computer's query was read as an answer before (N6 of
+	// the network audit, Dec 2026).
+	if ((msg[2] & 0x80) == 0 || (msg[3] & 0x0f) != 0)
 		return 0;
 	qd = (uint16_t)((msg[4] << 8) | msg[5]);
 	an = (uint16_t)((msg[6] << 8) | msg[7]);
@@ -522,6 +571,8 @@ foreach_rr(const uint8_t* msg, size_t len,
 struct a_parse_state {
 	struct in_addr addrs[MDNS_MAX_ADDRS];
 	int count;
+	const char* want;
+		// the name asked for: only its records count
 };
 
 
@@ -531,11 +582,12 @@ parse_a_cb(const uint8_t* msg, size_t len, size_t nameOff, uint16_t type,
 {
 	struct a_parse_state* st = (struct a_parse_state*)cookie;
 
-	(void)msg;
-	(void)len;
-	(void)nameOff;
 	(void)classValue;
-	if (type == DNS_TYPE_A && rdlength == 4 && st->count < MDNS_MAX_ADDRS) {
+	// Only a record of the name asked for: every A or AAAA record in any
+	// answer counted before, also those of other computers (N6 of the
+	// network audit, Dec 2026).
+	if (type == DNS_TYPE_A && rdlength == 4 && st->count < MDNS_MAX_ADDRS
+		&& owner_is(msg, len, nameOff, st->want)) {
 		memcpy(&st->addrs[st->count], rdata, 4);
 		st->count++;
 	}
@@ -544,12 +596,14 @@ parse_a_cb(const uint8_t* msg, size_t len, size_t nameOff, uint16_t type,
 
 
 static int
-parse_a_records(const uint8_t* msg, size_t len, struct in_addr* addrs, int max)
+parse_a_records(const uint8_t* msg, size_t len, struct in_addr* addrs, int max,
+	const char* hostname)
 {
 	struct a_parse_state state;
 	int n;
 
 	memset(&state, 0, sizeof(state));
+	state.want = hostname;
 	foreach_rr(msg, len, parse_a_cb, &state);
 	n = state.count;
 	if (n > max)
@@ -591,6 +645,8 @@ make_ai6(const struct addrinfo* pai, const struct in6_addr* addr)
 struct aaaa_parse_state {
 	struct in6_addr addrs[MDNS_MAX_ADDRS];
 	int count;
+	const char* want;
+		// the name asked for: only its records count
 };
 
 
@@ -600,11 +656,12 @@ parse_aaaa_cb(const uint8_t* msg, size_t len, size_t nameOff, uint16_t type,
 {
 	struct aaaa_parse_state* st = (struct aaaa_parse_state*)cookie;
 
-	(void)msg;
-	(void)len;
-	(void)nameOff;
 	(void)classValue;
-	if (type == DNS_TYPE_AAAA && rdlength == 16 && st->count < MDNS_MAX_ADDRS) {
+	// Only a record of the name asked for: every A or AAAA record in any
+	// answer counted before, also those of other computers (N6 of the
+	// network audit, Dec 2026).
+	if (type == DNS_TYPE_AAAA && rdlength == 16 && st->count < MDNS_MAX_ADDRS
+		&& owner_is(msg, len, nameOff, st->want)) {
 		memcpy(&st->addrs[st->count], rdata, 16);
 		st->count++;
 	}
@@ -614,12 +671,13 @@ parse_aaaa_cb(const uint8_t* msg, size_t len, size_t nameOff, uint16_t type,
 
 static int
 parse_aaaa_records(const uint8_t* msg, size_t len, struct in6_addr* addrs,
-	int max)
+	int max, const char* hostname)
 {
 	struct aaaa_parse_state state;
 	int n;
 
 	memset(&state, 0, sizeof(state));
+	state.want = hostname;
 	foreach_rr(msg, len, parse_aaaa_cb, &state);
 	n = state.count;
 	if (n > max)
@@ -688,7 +746,7 @@ r5_mdns_getaddrinfo(const char* hostname, const struct addrinfo* pai,
 			MDNS_MAX_ADDRS, MDNS_TIMEOUT_MS, 0);
 		for (i = 0; i < nmsg && nfound < MDNS_MAX_ADDRS; i++) {
 			nfound += parse_a_records(replies[i], lens[i], found + nfound,
-				MDNS_MAX_ADDRS - nfound);
+				MDNS_MAX_ADDRS - nfound, hostname);
 		}
 	}
 	if (want6) {
@@ -696,7 +754,7 @@ r5_mdns_getaddrinfo(const char* hostname, const struct addrinfo* pai,
 			MDNS_MAX_ADDRS, MDNS_TIMEOUT_MS, 0);
 		for (i = 0; i < nmsg && nfound6 < MDNS_MAX_ADDRS; i++) {
 			nfound6 += parse_aaaa_records(replies[i], lens[i], found6 + nfound6,
-				MDNS_MAX_ADDRS - nfound6);
+				MDNS_MAX_ADDRS - nfound6, hostname);
 		}
 	}
 

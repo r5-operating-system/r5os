@@ -325,13 +325,14 @@ BTextField::Draw(BRect updateRect)
 	// Around the frame the parent shows, glass too, as in
 	// BPasswordControl (B_TRANSPARENT_BACKGROUND).
 
-	rgb_color border = tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
-		B_DARKEN_3_TINT);
 	bool focus = fTextView->IsFocus() && Window() != NULL
 		&& Window()->IsActive();
-	if (focus && IsEnabled())
-		border = ui_color(B_STATUS_BAR_COLOR);
-	draw_field_frame(this, bounds, IsEnabled(), focus && IsEnabled(), border);
+	uint32 flags = 0;
+	if (!IsEnabled())
+		flags |= BControlLook::B_DISABLED;
+	if (focus)
+		flags |= BControlLook::B_FOCUSED;
+	draw_field_frame(this, bounds, flags);
 
 	if (fRightHint.Length() > 0) {
 		BFont small(be_plain_font);

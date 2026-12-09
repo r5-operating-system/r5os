@@ -26,6 +26,13 @@
 #include <Screen.h>
 #include <StringList.h>
 #include <SupportDefs.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Messenger.h>
+
+#include <map>
+// SPDX-SnippetEnd
 
 #include <shared_cursor_area.h>
 
@@ -260,6 +267,23 @@ class InputServer : public BApplication {
 		static void		_AdminRequest(BMessage* request,
 							const struct r5_admin_sender& sender,
 							BMessage* reply, void* cookie);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The input method line of each signed-in person (input_method_line,
+		// runs as that person), and who is on screen (from Login; 0 for
+		// Sign in and the lock). Events go only to the line of that uid.
+		void			_SetInputMethodUid(uid_t uid);
+		BMessenger*		_InputMethodLineLocked();
+		void			_SendToInputMethodLine(BMessage* event,
+							bool starting);
+		void			_StopInputMethodLine();
+
+		BLocker			fInputMethodLineLock;
+		uid_t			fInputMethodUid;
+		bool			fInputMethodLineShown;
+		std::map<uid_t, BMessenger> fInputMethodLines;
 // SPDX-SnippetEnd
 };
 

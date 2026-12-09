@@ -61,6 +61,11 @@
 #include <String.h>
 #include <StringList.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <ctype.h>
+// SPDX-SnippetEnd
 #include <errno.h>
 #include <fcntl.h>
 #include <image.h>
@@ -135,8 +140,22 @@ team_named(const char* needle)
 	int32 cookie = 0;
 	team_info info;
 	while (get_next_team_info(&cookie, &info) == B_OK) {
-		if (strstr(info.args, needle) != NULL)
-			return true;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Audit P8's mistake elsewhere: the program the kernel loaded, not
+		// argv, which any program sets (one called "VBoxService" kept the
+		// real one from starting).
+		image_info image;
+		int32 imageCookie = 0;
+		while (get_next_image_info(info.team, &imageCookie, &image) == B_OK) {
+			if (image.type != B_APP_IMAGE)
+				continue;
+			if (strstr(image.name, needle) != NULL)
+				return true;
+			break;
+		}
+// SPDX-SnippetEnd
 	}
 	return false;
 }
@@ -379,6 +398,25 @@ set_pointer_guard(bool locked)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//! Tells input_server whose input method line shows the text being composed:
+//! the person on screen, 0 for Sign in and the lock (docs/MULTIUSER.md).
+static void
+set_input_method_uid(uid_t uid)
+{
+	BMessenger inputServer("application/x-vnd.Be-input_server");
+	if (!inputServer.IsValid())
+		return;
+	BMessage req(IS_R5_SET_INPUT_METHOD_UID);
+	req.AddInt32("uid", (int32)uid);
+	BMessage reply;
+	r5_admin_send(inputServer, &req, &reply, 2000000);
+}
+// SPDX-SnippetEnd
+
+
 LoginApp::LoginApp()
 	:
 	BApplication(kLoginAppSig),
@@ -397,6 +435,11 @@ LoginApp::LoginApp()
 	fShownSince(0),
 	fElevationRunner(NULL)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fTeamMonitorOpen = false;
+// SPDX-SnippetEnd
 }
 
 
@@ -530,6 +573,36 @@ LoginApp::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 			reply->AddInt32("error", B_OK);
 			break;
 		}
+		case kTeamMonitorLaunchAction:
+		{
+			// Accounts and privilege audit P1: the team monitor runs in the
+			// input_server, uid 0. It used to start Terminal, Tracker and
+			// Deskbar itself, as root. Login starts them as the person
+			// whose desktop is shown, and only for the uid the team
+			// monitor saw.
+			// "open" shows Login's own desktop (the secure screen, as for
+			// the administrator prompt; owner's choice, 9 Dec 2026), where
+			// the team monitor's window is; "close" goes back. "close" is
+			// taken also behind the lock: it only ends the team monitor's
+			// turn, the looper decides whether to switch.
+			uid_t shownUid = (uid_t)atomic_get(&app->fActiveUid);
+			uid_t askedUid = (uid_t)request->GetInt32("uid", -1);
+			BString program(request->GetString("program", ""));
+			bool closing = program == "close";
+			if (sender.uid != 0 || (!closing
+				&& (atomic_get(&app->fLocked) != 0
+					|| shownUid < kMinPersonUid || askedUid != shownUid))) {
+				reply->AddInt32("error", B_NOT_ALLOWED);
+				break;
+			}
+			BMessage* action = login_local_message(kTeamMonitorLaunchAction);
+			action->AddString("program", program);
+			action->AddInt32("uid", (int32)(closing ? askedUid : shownUid));
+			app->PostMessage(action);
+			delete action;
+			reply->AddInt32("error", B_OK);
+			break;
+		}
 		case kHaltAction:
 		case kRebootAction:
 		{
@@ -587,6 +660,11 @@ LoginApp::ReadyToRun()
 	}
 
 	lock_private_homes();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	ensure_temp_sticky();
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
@@ -757,6 +835,67 @@ LoginApp::MessageReceived(BMessage* message)
 			if (error.Length() > 0)
 				reply.AddString("text", error);
 			message->SendReply(&reply);
+			break;
+		}
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kTeamMonitorLaunchAction:
+		{
+			// Accounts and privilege audit P1. The admin port checked the
+			// sender; look again: the screen may have locked since.
+			if (!r5_admin_is_local(message))
+				break;
+			uid_t uid = (uid_t)message->GetInt32("uid", -1);
+			BString what(message->GetString("program", ""));
+			if (what == "close") {
+				if (!fTeamMonitorOpen)
+					break;
+				fTeamMonitorOpen = false;
+				// Back to the person, unless the lock, another person or
+				// the administrator prompt took the screen meanwhile.
+				uid_t active = (uid_t)atomic_get(&fActiveUid);
+				if (fElevationWindow == NULL && atomic_get(&fLocked) == 0
+					&& active >= kMinPersonUid && active == uid) {
+					_AppServerActivateDesktop(active);
+				}
+				break;
+			}
+			if (atomic_get(&fLocked) != 0
+				|| (uid_t)atomic_get(&fActiveUid) != uid
+				|| uid < kMinPersonUid) {
+				break;
+			}
+			struct passwd* pwd = getpwuid(uid);
+			if (pwd == NULL || pwd->pw_name == NULL)
+				break;
+			BString login(pwd->pw_name);
+			BString program(what);
+			if (program == "open") {
+				fTeamMonitorOpen = true;
+				_AppServerActivateDesktop(0);
+			} else if (program == "terminal") {
+				_LaunchSessionAppFor(login.String(), "/system/apps/Terminal");
+			} else if (program == "desktop") {
+				// Each signed-in person has their own Tracker and Deskbar.
+				auto running = [uid](const char* signature) {
+					BList teams;
+					be_roster->GetAppList(signature, &teams);
+					for (int32 i = 0; i < teams.CountItems(); i++) {
+						team_info info;
+						if (get_team_info((team_id)(addr_t)teams.ItemAt(i),
+								&info) == B_OK && info.uid == uid) {
+							return true;
+						}
+					}
+					return false;
+				};
+				if (!running("application/x-vnd.Be-TRAK"))
+					_LaunchSessionAppFor(login.String(), "/system/Tracker");
+				if (!running("application/x-vnd.Be-TSKB"))
+					_LaunchSessionAppFor(login.String(), "/system/Deskbar");
+			}
 			break;
 		}
 // SPDX-SnippetEnd
@@ -1012,6 +1151,10 @@ LoginApp::TryLogin(BMessage* message)
 					bigtime_t tShell = system_time();
 					_LaunchSessionAppFor(login,
 						"/system/servers/notification_server");
+					// The bottom line of input methods, as this person
+					// (input_server stays uid 0 on its own desktop).
+					_LaunchSessionAppFor(login,
+						"/system/servers/input_method_line");
 					status = _LaunchSessionAppFor(login, "/system/Tracker");
 					if (status == B_OK) {
 						status = _LaunchSessionAppFor(login,
@@ -1448,6 +1591,18 @@ LoginApp::ValidateLogin(const char* login, const char* password)
 	if (account_password_matches(pwd, password))
 		return B_OK;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Try R5: the medium's account has no password, and Sign in and the
+	// lock let it in with none, as before. r5_admin_verify_password()
+	// refuses an empty stored password since 9 Dec 2026, so that sudo and
+	// the administrator prompt never do; this is Sign in's own exception.
+	if (r5_is_live_medium() && account_has_no_password(pwd)
+		&& (password == NULL || password[0] == '\0'))
+		return B_OK;
+// SPDX-SnippetEnd
+
 	return B_PERMISSION_DENIED;
 }
 
@@ -1813,14 +1968,21 @@ LoginApp::_StartVirtualBoxGuest(const char* login)
 
 	BPath home;
 	if (_SessionHomeFor(login, home) == B_OK) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Audit P5: the login name too, so the script makes the Desktop
+		// link as the person (r5-desktop) and never as root.
 		const char* args[] = {
 			"/bin/sh",
 			"/system/non-packaged/bin/r5-vbox-shares",
 			home.Path(),
+			login,
 			NULL
 		};
 		r5_session_log("launch r5-vbox-shares %s", home.Path());
-		thread_id thread = load_image(3, args, (const char**)environ);
+		thread_id thread = load_image(4, args, (const char**)environ);
+		// SPDX-SnippetEnd
 		if (thread < B_OK) {
 			r5_session_log("r5-vbox-shares: %s", strerror(thread));
 		} else {
@@ -2132,48 +2294,12 @@ login_local_message(uint32 what)
 }
 
 
-// Issue #4642: system servers that are never stopped at Log out, even if
-// one of them runs with the person's uid. A team is kept only when its
-// program is this name in /boot/system/servers (or /system/servers), or
-// the kernel. Everything else of that uid stops: also a Terminal job in
-// the background and a program without a signature.
-static const char* kKeptSystemTeams[] = {
-	"app_server",
-	"debug_server",
-	"input_server",
-	"launch_daemon",
-	"mount_server",
-	"net_server",
-	"package_daemon",
-	"registrar",
-	"syslog_daemon",
-	NULL
-};
-
-
-static bool
-is_kept_system_team(const team_info& info)
-{
-	if (strcmp(info.args, "kernel_team") == 0)
-		return true;
-	char program[sizeof(info.args)];
-	strlcpy(program, info.args, sizeof(program));
-	char* space = strchr(program, ' ');
-	if (space != NULL)
-		*space = '\0';
-	const char* name = NULL;
-	if (strncmp(program, "/boot/system/servers/", 21) == 0)
-		name = program + 21;
-	else if (strncmp(program, "/system/servers/", 16) == 0)
-		name = program + 16;
-	if (name == NULL)
-		return false;
-	for (int32 i = 0; kKeptSystemTeams[i] != NULL; i++) {
-		if (strcmp(name, kKeptSystemTeams[i]) == 0)
-			return true;
-	}
-	return false;
-}
+// Issue #4642 kept a list of system servers by the program name in
+// team_info.args. Accounts and privilege audit P8 (9 Dec 2026): args is
+// argv, which every program chooses for itself ("kernel_team",
+// "/system/servers/app_server"), so a person's program survived Log out and
+// the guest's wipe. The system servers run as uid 0 and the function below
+// only stops a person's uid, so nothing is kept by name any more.
 
 
 // Stops every team of "uid" by the uid the kernel gives the team, not by
@@ -2189,8 +2315,7 @@ stop_teams_of_uid(uid_t uid)
 	team_info info;
 	int32 signalled = 0;
 	while (get_next_team_info(&cookie, &info) == B_OK) {
-		if (info.uid != uid || info.team == self || info.team <= 1
-			|| is_kept_system_team(info))
+		if (info.uid != uid || info.team == self || info.team <= 1)
 			continue;
 		send_signal(info.team, SIGTERM);
 		signalled++;
@@ -2205,8 +2330,7 @@ stop_teams_of_uid(uid_t uid)
 		bool left = false;
 		cookie = 0;
 		while (get_next_team_info(&cookie, &info) == B_OK) {
-			if (info.uid == uid && info.team != self && info.team > 1
-				&& !is_kept_system_team(info)) {
+			if (info.uid == uid && info.team != self && info.team > 1) {
 				left = true;
 				break;
 			}
@@ -2219,8 +2343,7 @@ stop_teams_of_uid(uid_t uid)
 	}
 	cookie = 0;
 	while (get_next_team_info(&cookie, &info) == B_OK) {
-		if (info.uid != uid || info.team == self || info.team <= 1
-			|| is_kept_system_team(info))
+		if (info.uid != uid || info.team == self || info.team <= 1)
 			continue;
 		r5_session_log("logout: killing team %d of uid %d", (int)info.team,
 			(int)uid);
@@ -2404,6 +2527,10 @@ LoginApp::_AppServerCreateDesktop(uid_t uid, bool activate)
 status_t
 LoginApp::_AppServerActivateDesktop(uid_t uid)
 {
+	// Audit P1: Login shows a person's desktop, so the secure screen of the
+	// team monitor is over.
+	if (uid != 0)
+		fTeamMonitorOpen = false;
 	BMessenger appServer("application/x-vnd.Haiku-app_server");
 	if (!appServer.IsValid())
 		return B_ERROR;
@@ -2443,6 +2570,9 @@ LoginApp::_AppServerDestroyDesktop(uid_t uid)
 void
 LoginApp::_SetActiveAudioUid(uid_t uid)
 {
+	// Called at every change of who is on screen; the input method line
+	// follows the same person as the sound.
+	set_input_method_uid(uid);
 	BMessenger mediaAddon("application/x-vnd.Be.addon-host");
 	if (!mediaAddon.IsValid())
 		return;
@@ -2807,6 +2937,35 @@ is_r5_package(const BPackageKit::BPackageInfo& info)
 }
 
 
+// Accounts and privilege audit P20 (9 Dec 2026): an interpreter runs what
+// it is given. Its package says nothing about the script, so the prompt
+// must not call it a verified publisher (with Yes as the default button).
+static bool
+is_interpreter(const char* path)
+{
+	const char* leaf = strrchr(path, '/');
+	leaf = leaf != NULL ? leaf + 1 : path;
+	static const char* const kInterpreters[] = {
+		"sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish", "env",
+		"python", "perl", "ruby", "lua", "luajit", "node", "php", "tclsh",
+		"wish", "awk", "gawk", "mawk", "busybox", "jam", "make"
+	};
+	for (size_t i = 0; i < sizeof(kInterpreters) / sizeof(kInterpreters[0]);
+			i++) {
+		size_t length = strlen(kInterpreters[i]);
+		if (strncmp(leaf, kInterpreters[i], length) != 0)
+			continue;
+		// "python3", "python3.12", "perl5.36": the name and a version.
+		const char* rest = leaf + length;
+		while (*rest != '\0' && (isdigit((unsigned char)*rest) || *rest == '.'))
+			rest++;
+		if (*rest == '\0')
+			return true;
+	}
+	return false;
+}
+
+
 static bool
 program_origin(const char* path, BString& package, BString& publisher)
 {
@@ -2814,6 +2973,8 @@ program_origin(const char* path, BString& package, BString& publisher)
 		|| strncmp(path, "/boot/system/non-packaged/", 26) == 0) {
 		return false;
 	}
+	if (is_interpreter(path))
+		return false;
 	fs_info fs;
 	if (fs_stat_dev(dev_for_path(path), &fs) != 0
 		|| strcmp(fs.fsh_name, "packagefs") != 0) {
@@ -3137,7 +3298,7 @@ LoginApp::_CloseElevation(status_t result, bool switchBack)
 	r5_session_log("administrator prompt: %s",
 		result == B_OK ? "yes" : result == B_TIMED_OUT ? "no answer" : "no");
 
-	if (switchBack && atomic_get(&fLocked) == 0) {
+	if (switchBack && atomic_get(&fLocked) == 0 && !fTeamMonitorOpen) {
 		uid_t uid = (uid_t)atomic_get(&fActiveUid);
 		if (uid >= kMinPersonUid)
 			_AppServerActivateDesktop(uid);

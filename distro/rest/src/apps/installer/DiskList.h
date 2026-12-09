@@ -133,6 +133,26 @@ off_t install_minimum_floor();
 partition_id install_find_recovery(BDiskDevice& device);
 // Up to the next 1 MiB boundary, as Windows and Linux align partitions.
 off_t install_align_up(off_t offset);
+// Down to the 1 MiB boundary before it.
+off_t install_align_down(off_t offset);
+// The bytes R5's partition gets in the space of "size" bytes at "offset"
+// when a new recovery partition of 14 GB takes the end of it, both on
+// 1 MiB boundaries, exactly as WorkerThread::_CreateR5AndRecovery() places
+// them. 0 or less when they do not fit (installer and recovery audit A2).
+off_t install_room_next_to_recovery(off_t offset, off_t size);
+// True when a disk of "diskSize" bytes, erased, holds R5 of "minimum"
+// bytes (its EFI partition included) next to a new recovery partition:
+// the GUID partition map at both ends, the EFI partition of 256 MiB and
+// the 1 MiB boundaries are counted, on the safe side, as
+// WorkerThread::_PrepareWholeDisk() lays the disk out. The window and the
+// worker use the same rule, and the worker checks it before it erases.
+bool install_erased_disk_fits(off_t diskSize, off_t minimum);
+// R5's partition as the installer lays it out: the partition of R5's
+// partition type right before "recovery", the recovery partition, in the
+// same partition map, with nothing between them. Its file system may be
+// damaged or gone. NULL when there is none. Recovery erases only this one
+// when it cannot find R5 (installer and recovery audit A10).
+BPartition* install_r5_partition_before(BPartition* recovery);
 
 // Haiku's string_for_size(), as DriveSetup and Tracker show a size.
 BString install_size_string(off_t bytes);

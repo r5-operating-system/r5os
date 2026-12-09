@@ -359,7 +359,8 @@ length_control(const char* name, uint32 field)
 
 SidePanel::SidePanel()
 	:
-	ChromeView("side panel", B_VERTICAL, 0, kEdgeLeft),
+	BChromeView("side panel", B_VERTICAL, 0,
+		BAppearanceKit::B_CHROME_EDGE_LEFT),
 	fUnits(WRITAN_UNITS_CENTIMETERS),
 	fObject(0),
 	fEquationForm(NULL),
@@ -686,7 +687,7 @@ SidePanel::_PageCard()
 void
 SidePanel::AttachedToWindow()
 {
-	ChromeView::AttachedToWindow();
+	BChromeView::AttachedToWindow();
 	// The controls report here; the panel speaks to the window.
 	fTabs->SetTarget(this);
 	fFont->Menu()->SetTargetForItems(this);
@@ -2084,7 +2085,7 @@ SidePanel::MessageReceived(BMessage* message)
 		}
 
 		default:
-			ChromeView::MessageReceived(message);
+			BChromeView::MessageReceived(message);
 			break;
 	}
 }

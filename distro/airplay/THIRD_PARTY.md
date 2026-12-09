@@ -19,7 +19,10 @@ AirPlay 2 pairing (HomeKit HAP / SRP), NQPTP timing, and FairPlay video are
 ## ALAC decoder (MIT)
 
 `alac.c` / `alac.h` are David Hammerton's Apple Lossless decoder, as shipped
-with Shairport.
+with Shairport. R5 added bounds checks in December 2026 (input length, output
+capacity, sample size, rice parameter, frame size). They are marked with
+SPDX-Snippet tags (MIT, R5 Operating System Contributors); the original
+header and copyright stay as they were.
 
 http://crazney.net/programs/itunes/alac.html
 

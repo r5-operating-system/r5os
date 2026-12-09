@@ -272,71 +272,144 @@ void HttpURLConnection::setContent()
 {
 }
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//
+// The printer writes the response, so the parser trusts nothing of it (N9
+// of the network audit, Dec 2026):
+// - a line loses its "\r" only where it has one; "buffer[gcount() - 2]"
+//   wrote before buffer for a bare "\n";
+// - "100 Continue" and a redirect are rounds of a loop with a limit; each
+//   was a recursive call, and a printer that kept sending them ran the
+//   stack of print_server out;
+// - a redirect goes only to the same printer (same host), with an IPP or
+//   HTTP scheme, and never from TLS to plain;
+// - at most kMaxHeaderLines header lines are kept.
+
+static const int kMaxResponseRounds = 8;
+static const int kMaxHeaderLines = 100;
+
+
+static void
+strip_cr(char *line)
+{
+	size_t length = strlen(line);
+	if (length > 0 && line[length - 1] == '\r')
+		line[length - 1] = '\0';
+}
+
+
+static bool
+is_tls_scheme(const char *scheme)
+{
+	return !stricmp(scheme, "ipps") || !stricmp(scheme, "https");
+}
+
+
+static bool
+redirect_allowed(const BUrl &from, const BUrl &to)
+{
+	if (!to.IsValid() || !to.HasHost())
+		return false;
+	const char *scheme = to.Protocol();
+	if (stricmp(scheme, "ipp") && stricmp(scheme, "ipps")
+		&& stricmp(scheme, "http") && stricmp(scheme, "https"))
+		return false;
+	if (is_tls_scheme(from.Protocol()) && !is_tls_scheme(scheme))
+		return false;
+	return !stricmp(from.Host().String(), to.Host().String());
+}
+
+
 void HttpURLConnection::getResponse()
 {
-	if (connected) {
+	for (int round = 0; connected && __response == NULL; round++) {
+		__response = new Fields;
+		if (round >= kMaxResponseRounds) {
+			__error_msg = "too many interim responses or redirects";
+			__response_code = HTTP_UNKNOWN;
+			disconnect();
+			return;
+		}
 
-		if (__response == NULL) {
-			__response = new Fields;
+		istream &is = getInputStream();
 
-			istream &is = getInputStream();
+		char buffer[1024];
 
-			char buffer[1024];
+		if (!is.getline(buffer, sizeof(buffer))) {
+			__error_msg = __sock->getLastError();
+			return;
+		}
+		strip_cr(buffer);
+		__response_message = buffer;
+		strtok(buffer, " ");
+		char *p = strtok(NULL, " ");
+		__response_code = p ? (HTTP_RESPONSECODE)atoi(p) : HTTP_UNKNOWN;
 
-			if (!is.getline(buffer, sizeof(buffer))) {
-				__error_msg = __sock->getLastError();
+		int lines = 0;
+		while (is.getline(buffer, sizeof(buffer))) {
+			strip_cr(buffer);
+			if (buffer[0] == '\0') {
+				break;
+			}
+			if (++lines > kMaxHeaderLines) {
+				__error_msg = "too many header lines";
+				__response_code = HTTP_UNKNOWN;
+				disconnect();
 				return;
 			}
-			buffer[is.gcount() - 2] = '\0';
-			__response_message = buffer;
-			strtok(buffer, " ");
-			char *p = strtok(NULL, " ");
-			__response_code = p ? (HTTP_RESPONSECODE)atoi(p) : HTTP_UNKNOWN;
+			__response->push_back(Field(buffer));
+		}
 
-			while (is.getline(buffer, sizeof(buffer))) {
-				if (buffer[0] == '\r') {
+		int size = getContentLength();
+		if (size > 0) {
+			getContent();
+		}
+
+		if (__response_code != HTTP_CONTINUE) {
+			const char *s = getHeaderField("Connection");
+			if (s == NULL) {
+				connected = false;
+				__error_msg = "cannot found \"Connection\" field";
+			} else if (stricmp(s, "Keep-Alive")) {
+				connected = false;
+			}
+		}
+
+		switch (__response_code) {
+		case HTTP_MOVED_TEMP:
+			{
+				const char *location = getHeaderField("Location");
+				if (location == NULL) {
 					break;
 				}
-				buffer[is.gcount() - 2] = '\0';
-				__response->push_back(Field(buffer));
-			}
-
-			int size = getContentLength();
-			if (size > 0) {
-				getContent();
-			}
-
-			if (__response_code != HTTP_CONTINUE) {
-				const char *s = getHeaderField("Connection");
-				if (s == NULL) {
-					connected = false;
-					__error_msg = "cannot found \"Connection\" field";
-				} else if (stricmp(s, "Keep-Alive")) {
-					connected = false;
+				BUrl trueUrl(location, true);
+				if (!redirect_allowed(url, trueUrl)) {
+					__error_msg = "redirect to another printer refused";
+					break;
 				}
-			}
-
-			switch (__response_code) {
-			case HTTP_MOVED_TEMP:
-				{
-					const char *p = getHeaderField("Location");
-					if (p) {
-						BUrl trueUrl(p, true);
-						url = trueUrl;
-						delete __response;
-						__response = NULL;
-						action();
-					}
-				}
-				break;
-			case HTTP_CONTINUE:
+				url = trueUrl;
 				delete __response;
 				__response = NULL;
-				getResponse();
-				break;
-			default:
-				break;
+				// What action() did: the same request again, on a new
+				// connection when the old one ended. The old socket goes.
+				if (!connected) {
+					delete __sock;
+					__sock = NULL;
+					connect();
+				}
+				if (connected) {
+					setRequest();
+				}
 			}
+			break;
+		case HTTP_CONTINUE:
+			delete __response;
+			__response = NULL;
+			break;
+		default:
+			break;
 		}
 	}
 }
@@ -348,11 +421,17 @@ void HttpURLConnection::getContent()
 		int size = getContentLength();
 		if (size > 0) {
 			istream &is = getInputStream();
-			int bufsize = min(size, maxBufSize);
 			char buf[maxBufSize];
-			while (size > 0 && is.read(buf, bufsize)) {
+			// Each read only what is left: a fixed 1024 read past the end
+			// of the body into the next response.
+			while (size > 0) {
+				int bufsize = min(size, maxBufSize);
+				if (!is.read(buf, bufsize)) {
+					break;
+				}
 				size -= bufsize;
 			}
 		}
 	}
 }
+// SPDX-SnippetEnd

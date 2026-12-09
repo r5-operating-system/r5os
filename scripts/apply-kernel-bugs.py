@@ -34,6 +34,9 @@ def install_kernel_sources() -> None:
         "src/system/kernel/arch/x86/64/arch.S",
         "src/system/kernel/arch/x86/64/stubs.S",
         "src/system/kernel/arch/x86/64/thread.cpp",
+        # R5: a #GP under user_memcpy()'s fault handler (a non-canonical
+        # address) returns B_BAD_ADDRESS instead of a panic (kernel audit)
+        "src/system/kernel/arch/x86/64/descriptors.cpp",
         # R5: port messages are wiped when freed (issue #5043); only the
         # team that owns or made a port, or uid 0, reads, closes, deletes
         # or gives it away, and _kern_r5_read_port_with_info_etc() (accounts
