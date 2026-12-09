@@ -62,11 +62,13 @@
 #include <net80211/ieee80211_ratectl.h>
 #include <net80211/ieee80211_sta.h>
 #include <net80211/ieee80211_vht.h>
-#include <net80211/ieee80211_he.h>
-
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
+ */
+#include <net80211/ieee80211_he.h>
+
+/*
  * Each station keeps four SAE bodies. A read removes the oldest. A fifth
  * frame is dropped, so a later frame cannot replace one that was not read.
  * The com lock is recursive. The integrity-key flag is the same table:
@@ -378,6 +380,8 @@ sta_newstate(struct ieee80211vap *vap, enum ieee80211_state nstate, int arg)
 	/* SPDX-SnippetBegin
 	 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	 * SPDX-License-Identifier: MIT
+	 */
+	/*
 	 * An integrity key and SAE frames belong to one authentication.
 	 * A roam, or a return to scan, must not keep ignoring deauths
 	 * for an access point that has no integrity key.
@@ -396,7 +400,12 @@ sta_newstate(struct ieee80211vap *vap, enum ieee80211_state nstate, int arg)
 		callout_stop(&vap->iv_swbmiss);
 	switch (nstate) {
 	case IEEE80211_S_INIT:
+		/* SPDX-SnippetBegin
+		 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		 * SPDX-License-Identifier: MIT
+		 */
 		r5_sae_pending_clear(vap);
+		/* SPDX-SnippetEnd */
 		switch (ostate) {
 		case IEEE80211_S_SLEEP:
 			/* XXX wakeup */
@@ -432,7 +441,12 @@ sta_newstate(struct ieee80211vap *vap, enum ieee80211_state nstate, int arg)
 		/* SPDX-SnippetEnd */
 		break;
 	case IEEE80211_S_SCAN:
+		/* SPDX-SnippetBegin
+		 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		 * SPDX-License-Identifier: MIT
+		 */
 		r5_sae_pending_clear(vap);
+		/* SPDX-SnippetEnd */
 		switch (ostate) {
 		case IEEE80211_S_INIT:
 			/*
@@ -500,6 +514,8 @@ sta_newstate(struct ieee80211vap *vap, enum ieee80211_state nstate, int arg)
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
+ */
+/*
  * SAE does not send an open authentication frame. The supplicant sends
  * the SAE frames itself.
  */
@@ -818,6 +834,10 @@ sta_input(struct ieee80211_node *ni, struct mbuf *m,
 			if (IEEE80211_QOS_HAS_SEQ(wh) &&
 			    TID_TO_WME_AC(tid) >= WME_AC_VI)
 				ic->ic_wme.wme_hipri_traffic++;
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+ * SPDX-License-Identifier: MIT
+ */
 #if defined(__HAIKU__)
 			/*
 			 * Some APs (TP-Link Deco Wi-Fi 7 seen) send their
@@ -837,6 +857,7 @@ sta_input(struct ieee80211_node *ni, struct mbuf *m,
 				;
 			else
 #endif
+/* SPDX-SnippetEnd */
 			if (! ieee80211_check_rxseq(ni, wh, bssid, rxs))
 				goto out;
 		}
@@ -1422,6 +1443,8 @@ ieee80211_parse_csaparams(struct ieee80211vap *vap, uint8_t *frm,
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
+ */
+/*
  * A channel-switch element shorter than 3 bytes is dropped.
  */
 	if (frm == NULL || frm[1] < 3)
@@ -1599,7 +1622,12 @@ sta_recv_mgmt(struct ieee80211_node *ni, struct mbuf *m0, int subtype,
 	uint8_t *frm, *efrm;
 	uint8_t *rates, *xrates, *wme, *htcap, *htinfo;
 	uint8_t *vhtcap, *vhtopmode;
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT
+	 */
 	uint8_t *hecap, *heop;
+	/* SPDX-SnippetEnd */
 	uint8_t rate;
 	uint8_t qosinfo;
 
@@ -1738,19 +1766,26 @@ sta_recv_mgmt(struct ieee80211_node *ni, struct mbuf *m0, int subtype,
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
+ */
+/*
  * ieee80211_add_quiet writes 6 bytes after the length. A shorter element,
  * or a driver that never set the callback, must not be read or called.
  */
 			if (scan.quiet != NULL && scan.quiet[1] >= 6) {
 				if (ic->ic_set_quiet != NULL)
 					ic->ic_set_quiet(ni, scan.quiet);
+/* SPDX-SnippetEnd */
 				ni->ni_quiet_ie_set = 1;
 				memcpy(&ni->ni_quiet_ie, scan.quiet,
 				    sizeof(struct ieee80211_quiet_ie));
 			} else {
+				/* SPDX-SnippetBegin
+				 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				 * SPDX-License-Identifier: MIT
+				 */
 				if (ni->ni_quiet_ie_set == 1 && ic->ic_set_quiet != NULL)
+				/* SPDX-SnippetEnd */
 					ic->ic_set_quiet(ni, NULL);
-/* SPDX-SnippetEnd */
 				ni->ni_quiet_ie_set = 0;
 				bzero(&ni->ni_quiet_ie,
 				    sizeof(struct ieee80211_quiet_ie));
@@ -1759,6 +1794,8 @@ sta_recv_mgmt(struct ieee80211_node *ni, struct mbuf *m0, int subtype,
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
+ */
+/*
  * count, period, bitmap control, and one bitmap byte.
  */
 			if (scan.tim != NULL && scan.tim[1] >= 4) {
@@ -1945,6 +1982,8 @@ sta_recv_mgmt(struct ieee80211_node *ni, struct mbuf *m0, int subtype,
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
+ */
+/*
  * Algorithm 3 is SAE. Keep the body for the supplicant and stay in
  * this state. The body is not written to the log.
  */
@@ -2020,7 +2059,12 @@ sta_recv_mgmt(struct ieee80211_node *ni, struct mbuf *m0, int subtype,
 
 		rates = xrates = wme = htcap = htinfo = NULL;
 		vhtcap = vhtopmode = NULL;
+		/* SPDX-SnippetBegin
+		 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		 * SPDX-License-Identifier: MIT
+		 */
 		hecap = heop = NULL;
+		/* SPDX-SnippetEnd */
 		while (efrm - frm > 1) {
 			IEEE80211_VERIFY_LENGTH(efrm - frm, frm[1] + 2, return);
 			switch (*frm) {
@@ -2060,17 +2104,17 @@ sta_recv_mgmt(struct ieee80211_node *ni, struct mbuf *m0, int subtype,
 			case IEEE80211_ELEMID_VHT_OPMODE:
 				vhtopmode = frm;
 				break;
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
- * SPDX-License-Identifier: MIT
- */
+			/* SPDX-SnippetBegin
+			 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			 * SPDX-License-Identifier: MIT
+			 */
 			case IEEE80211_ELEMID_EXTFIELD:
 				if (frm[1] >= 1 && frm[2] == IEEE80211_ELEMID_EXT_HE_CAPA)
 					hecap = frm;
 				else if (frm[1] >= 1 && frm[2] == IEEE80211_ELEMID_EXT_HE_OPER)
 					heop = frm;
 				break;
-/* SPDX-SnippetEnd */
+			/* SPDX-SnippetEnd */
 			}
 			frm += frm[1] + 2;
 		}
@@ -2115,9 +2159,14 @@ sta_recv_mgmt(struct ieee80211_node *ni, struct mbuf *m0, int subtype,
 		    (vap->iv_flags_ht & IEEE80211_FHT_HT)) {
 			ieee80211_ht_node_init(ni);
 			ieee80211_ht_updateparams(ni, htcap, htinfo);
+			/* SPDX-SnippetBegin
+			 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			 * SPDX-License-Identifier: MIT
+			 */
 			/* A short element clears the flag and must not be read again. */
 			if ((ni->ni_flags & IEEE80211_NODE_HT) == 0)
 				goto assoc_ht_done;
+			/* SPDX-SnippetEnd */
 
 			if ((vhtcap != NULL) && (vhtopmode != NULL) &
 			    (vap->iv_vht_flags & IEEE80211_FVHT_VHT)) {
@@ -2132,6 +2181,10 @@ sta_recv_mgmt(struct ieee80211_node *ni, struct mbuf *m0, int subtype,
 				} else {
 					ieee80211_vht_node_init(ni);
 					ieee80211_vht_updateparams(ni, vhtcap, vhtopmode);
+					/* SPDX-SnippetBegin
+					 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					 * SPDX-License-Identifier: MIT
+					 */
 					if ((ni->ni_flags & IEEE80211_NODE_VHT) != 0)
 						ieee80211_setup_vht_rates(ni);
 				}
@@ -2140,6 +2193,7 @@ sta_recv_mgmt(struct ieee80211_node *ni, struct mbuf *m0, int subtype,
 				ieee80211_parse_hecap(ni, hecap, 2 + hecap[1]);
 			if (heop != NULL)
 				ieee80211_parse_heop(ni, heop, 2 + heop[1]);
+					/* SPDX-SnippetEnd */
 
 			ieee80211_ht_updateparams_final(ni, htcap, htinfo);
 			ieee80211_setup_htrates(ni, htcap,
@@ -2148,8 +2202,13 @@ sta_recv_mgmt(struct ieee80211_node *ni, struct mbuf *m0, int subtype,
 
 			ieee80211_node_setuptxparms(ni);
 			ieee80211_ratectl_node_init(ni);
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
 assoc_ht_done:
 			;
+/* SPDX-SnippetEnd */
 		}
 
 		/*
@@ -2228,6 +2287,8 @@ assoc_ht_done:
 		/* SPDX-SnippetBegin
 		 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 		 * SPDX-License-Identifier: MIT
+		 */
+		/*
 		 * An integrity key means management protection was negotiated.
 		 * An unprotected deauth is ignored. A protected one is still
 		 * dropped earlier: this stack does not check the BIP MIC yet.

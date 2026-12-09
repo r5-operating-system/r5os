@@ -15,10 +15,6 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <r5_shutdown.h>
-// SPDX-SnippetEnd
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 #include <stddef.h>
 
 #include <ACPI.h>
@@ -36,7 +32,11 @@
 
 #include <boot/kernel_args.h>
 #include <kscheduler.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <thread.h>
+// SPDX-SnippetEnd
 #include <thread_types.h>
 #include <util/AutoLock.h>
 #include <util/ThreadAutoLock.h>
@@ -83,6 +83,9 @@ cpu_init_post_vm(kernel_args *args)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 /*!	Gets the best ranked module of those in \a prefix. Only the one it
 	returns is still loaded: the others were put again before anybody could
 	use them. (The other CPUs already run when the modules are loaded, so
@@ -96,12 +99,16 @@ get_best_cpu_module(const char* prefix)
 	ModuleInfo* best = NULL;
 
 	void* cookie = open_module_list(prefix);
+// SPDX-SnippetEnd
 	while (true) {
 		char name[B_FILE_NAME_LENGTH];
 		size_t nameLength = sizeof(name);
 		if (read_next_module_name(cookie, name, &nameLength) != B_OK)
 			break;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		ModuleInfo* current = NULL;
 		if (get_module(name, (module_info**)&current) != B_OK)
 			continue;
@@ -115,8 +122,12 @@ get_best_cpu_module(const char* prefix)
 		} else
 			put_module(name);
 	}
+		// SPDX-SnippetEnd
 	close_module_list(cookie);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	return best;
 }
 
@@ -126,6 +137,7 @@ load_cpufreq_module()
 {
 	sCPUPerformanceModule
 		= get_best_cpu_module<cpufreq_module_info>(CPUFREQ_MODULES_PREFIX);
+	// SPDX-SnippetEnd
 
 	if (sCPUPerformanceModule == NULL)
 		dprintf("no valid cpufreq module found\n");
@@ -137,6 +149,9 @@ load_cpufreq_module()
 static void
 load_cpuidle_module()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	cpuidle_module_info* module
 		= get_best_cpu_module<cpuidle_module_info>(CPUIDLE_MODULES_PREFIX);
 	if (module == NULL) {
@@ -147,6 +162,7 @@ load_cpuidle_module()
 	dprintf("using cpuidle module %s\n", module->info.name);
 	memory_write_barrier();
 	sCPUIdleModule = module;
+	// SPDX-SnippetEnd
 }
 
 
@@ -159,11 +175,11 @@ cpu_init_post_modules(kernel_args *args)
 
 	load_cpufreq_module();
 	load_cpuidle_module();
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	r5_shutdown_log_previous();
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -340,16 +356,20 @@ cpu_set_scheduler_mode(enum scheduler_mode mode)
 		sCPUPerformanceModule->cpufreq_set_scheduler_mode(mode);
 	if (sCPUIdleModule != NULL)
 		sCPUIdleModule->cpuidle_set_scheduler_mode(mode);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	// A scheduler mode set on its own (ProcessController, an old program)
 	// is the profile a version 2 module maps it to: power saving is Power
 	// saver, low latency keeps the boost and EPP performance it always had.
 	atomic_set(&sPowerProfile, mode == SCHEDULER_MODE_POWER_SAVING
 		? R5_POWER_PROFILE_SAVER : R5_POWER_PROFILE_PERFORMANCE);
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -546,8 +566,8 @@ cpu_idle(void)
 		arch_cpu_idle();
 
 	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	// MWAIT wake-up via invoke_scheduler does not fire an interrupt, so
 	// reschedule here the same way x86_hardware_interrupt() does.
 	cpu_status state = disable_interrupts();
@@ -573,8 +593,8 @@ cpu_wait(int32* variable, int32 test)
 
 
 // SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 extern "C" bool
 r5_cpu_idle_has_module(void)
 {

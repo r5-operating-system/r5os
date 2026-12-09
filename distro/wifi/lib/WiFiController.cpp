@@ -1624,3 +1624,32 @@ WiFiController::_SendToNetServer(BMessage& message, BMessage& reply,
 	// administrator only.
 	return r5_admin_send(netServer, &message, &reply, timeout);
 }
+
+
+status_t
+r5_wifi_current_ssid(BString& ssid, BString* deviceName)
+{
+	// Moved from NetworkStatus' WiFiWindow.cpp (9 Dec 2026), unchanged:
+	// the Deskbar network menu names the joined network with it.
+	ssid.Truncate(0);
+	BNetworkRoster& roster = BNetworkRoster::Default();
+	BNetworkInterface interface;
+	uint32 cookie = 0;
+	while (roster.GetNextInterface(&cookie, interface) == B_OK) {
+		if ((interface.Flags() & IFF_LOOPBACK) != 0)
+			continue;
+		BNetworkDevice device(interface.Name());
+		if (!device.IsWireless())
+			continue;
+		if (deviceName != NULL)
+			*deviceName = interface.Name();
+		uint32 associated = 0;
+		wireless_network network;
+		if (device.GetNextAssociatedNetwork(associated, network) == B_OK
+			&& network.name[0] != '\0') {
+			ssid = network.name;
+			return B_OK;
+		}
+	}
+	return B_ERROR;
+}

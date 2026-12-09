@@ -24,10 +24,6 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include "video.h"
-// SPDX-SnippetEnd
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 #include "r5_other_systems.h"
 // SPDX-SnippetEnd
 
@@ -208,6 +204,7 @@ EFITextConsole::SetColors(int32 foreground, int32 background)
 // menu's countdown uses (r5_other_systems.cpp).
 static int
 translate_key(const efi_input_key& key);
+// SPDX-SnippetEnd
 
 
 int
@@ -223,6 +220,9 @@ console_wait_for_key(void)
 		status = kSystemTable->ConIn->ReadKeyStroke(kSystemTable->ConIn, &key);
 	} while (status == EFI_NOT_READY);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	return translate_key(key);
 }
 
@@ -243,7 +243,7 @@ console_read_key(void)
 static int
 translate_key(const efi_input_key& key)
 {
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	if (key.UnicodeChar > 0)
 		return (int) key.UnicodeChar;
 
@@ -280,13 +280,13 @@ static void update_screen_size(void)
 	for (int mode = 0; mode < ConOut->Mode->MaxMode; ++mode) {
 		if (ConOut->QueryMode(ConOut, mode, &width, &height) == EFI_SUCCESS) {
 			if (width * height > area) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				// Keep the largest area so far, so the loop picks the
 				// largest text mode and not the last one that answers.
 				area = width * height;
-// SPDX-SnippetEnd
+				// SPDX-SnippetEnd
 				sConsole.fScreenWidth = width;
 				sConsole.fScreenHeight = height;
 				sScreenMode = mode;
@@ -294,14 +294,14 @@ static void update_screen_size(void)
 		}
 	}
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// Like the graphics mode in video.cpp: leave the text mode alone when it
 	// is already the one chosen, so the firmware does not reset the screen.
 	if ((int32)sScreenMode != ConOut->Mode->Mode)
+	// SPDX-SnippetEnd
 		ConOut->SetMode(ConOut, sScreenMode);
-// SPDX-SnippetEnd
 }
 
 
@@ -311,13 +311,13 @@ console_init(void)
 #if 1
 	gConsoleNode = &sConsole;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// The text mode below can change the graphics mode on some firmware;
 	// the loader's default screen mode starts from the firmware's own.
 	r5_efi_video_remember_firmware_mode(true);
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	update_screen_size();
 	console_hide_cursor();
 	console_clear_screen();
@@ -359,9 +359,13 @@ console_check_boot_keys(void)
 		// R5: row 22 of docs/design/INSTALLER.md: Space or Esc opens the
 		// boot menu. On screen debug output is in Advanced options, Debug
 		// options.
-		if (key.UnicodeChar == 0 && key.ScanCode == SCAN_ESC)
-			return BOOT_OPTION_MENU;
 		// SPDX-SnippetEnd
+		if (key.UnicodeChar == 0 && key.ScanCode == SCAN_ESC)
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			return BOOT_OPTION_MENU;
+			// SPDX-SnippetEnd
 		if (key.UnicodeChar == ' ')
 			return BOOT_OPTION_MENU;
 	}
