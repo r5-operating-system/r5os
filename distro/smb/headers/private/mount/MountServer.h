@@ -62,7 +62,8 @@ const uint32 kUnmountVolume			= 'umnt';
 // On the admin port, kGetNetworkShares is answered at once, with the shares
 // and an "error". The others are answered at once with an "error" (B_OK when
 // the request was taken), and the kNetworkShareReply above goes to the
-// messenger "reply to" (BMessenger), if the request has one.
+// messenger "reply to" (BMessenger), if the request has one; it must be a
+// messenger of the sender's own team, or the request gets B_NOT_ALLOWED.
 // Each person has their own shares: they see, change and mount only the
 // ones they added. A share of a person is mounted in a folder only they can
 // open. A share from before 9 Dec 2026 has no owner: only an administrator

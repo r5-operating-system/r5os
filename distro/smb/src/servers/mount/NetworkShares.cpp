@@ -358,8 +358,14 @@ NetworkShares::HandleRequest(BMessage* request, const r5_admin_sender& sender,
 		return;
 	}
 
+	// Only a messenger of the sender's own team: mount_server (uid 0) does
+	// not send to a port someone else names.
 	BMessenger replyTo;
-	request->FindMessenger("reply to", &replyTo);
+	if (request->FindMessenger("reply to", &replyTo) == B_OK
+		&& replyTo.Team() != sender.team) {
+		reply->AddInt32("error", B_NOT_ALLOWED);
+		return;
+	}
 
 	// asks the key store, or waits for a server
 	BMessage* copy = new(std::nothrow) BMessage(*request);
