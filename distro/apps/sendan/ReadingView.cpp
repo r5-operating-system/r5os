@@ -34,6 +34,13 @@
 #include <DataIO.h>
 #include <DateTimeFormat.h>
 #include <Directory.h>
+#include <Entry.h>
+#include <Font.h>
+#include <MailComponent.h>
+#include <Messenger.h>
+#include <MimeType.h>
+#include <Node.h>
+#include <ObjectList.h>
 #include <E-mail.h>
 #include <File.h>
 #include <FindDirectory.h>

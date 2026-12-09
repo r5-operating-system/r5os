@@ -24,6 +24,7 @@
 
 #include "Sendan.h"
 
+#include <Bitmap.h>
 #include <Button.h>
 #include <Catalog.h>
 #include <CharacterSet.h>
@@ -34,6 +35,7 @@
 #include <MailSettings.h>
 #include <MenuField.h>
 #include <MenuItem.h>
+#include <ObjectList.h>
 #include <PopUpMenu.h>
 #include <ScrollView.h>
 #include <StringView.h>
