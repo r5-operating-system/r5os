@@ -1125,6 +1125,7 @@ The code is air/OS's WiFi preferences (MIT, jmgasper; `THIRD_PARTY_NOTICES.md`).
 | `r5_wifi_connect_subtitle(subtitle, authentication, bars, routerStandard)` | Security, a signal word from `bars` (0 to 4), and `routerStandard` when that pointer is set |
 | `r5_wifi_connect_dialog(device, name, subtitle, authentication, bars)` | Blocks until the join succeeds (`B_OK`) or the window is closed (`B_CANCELED`). A second call returns `B_BUSY`. The Deskbar and the Wi-Fi program use it. It starts its own `WiFiController`. A timeout says the router was not reached. The red line and the red field border are used when the result carries bool `"key_failed"`. The supplicant sends that on a 4-way mismatch and on a rejected SAE confirm |
 | `kMsgWiFiConnectClosed` | The connect window tells `WiFiView` it has closed, so the view drops its pointer |
+| `r5_wifi_current_ssid(ssid, deviceName)` | Added at the end (9 Dec 2026). The network the first wireless adapter is associated with; `deviceName`, when set, gets that adapter's interface name. `B_ERROR` when none is associated. It does not start a `WiFiController`. The Deskbar network menu uses it to name and tick the joined network (moved from NetworkStatus' own `WiFiWindow.cpp`) |
 
 `BNetworkRoster::AddPersistentNetwork(const wireless_network&, const char* password)` is an addition to Haiku's `libbnetapi.so` (air/OS), not to this library; the one-argument call stays. `scripts/apply-wireless.py` copies the library, the WiFi program and the headers, and adds `libr5wifi.so` and WiFi to the regular image.
 
