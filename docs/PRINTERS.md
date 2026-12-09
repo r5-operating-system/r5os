@@ -156,8 +156,10 @@ series, for example) announce only `_pdl-datastream._tcp` (port 9100) and
 
 The Epson Inkjet driver (`distro/print/escpr`) sends each page through
 Epson's own ESC/P-R library (GPL-2.0-or-later, `README.R5.md`): 360 dpi,
-3 mm borders, A4, Letter, Legal and A5, colour or black ink, eight paper
-types and two qualities.
+3 mm borders, the 18 page sizes of the XP-2200 series (A4 to A6, B5, B6,
+Letter, Legal, 16K, photo sizes from 9 x 13 cm to 8 x 10 in, the postcard
+and three envelopes), colour or black ink, eight paper types and two
+qualities.
 
 `r5_mdns_browse()` (libnetwork, `distro/zeroconf/r5_mdns.c`) was audited
 at the same time: it now asks on every network interface, waits for the
