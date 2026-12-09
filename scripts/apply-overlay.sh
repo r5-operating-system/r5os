@@ -35,6 +35,10 @@ if grep -q '@R5_PRODUCT_CHANNEL@' "$lateImage"; then
 	exit 1
 fi
 echo "Wrote $lateImage${productChannel:+ (with the product update channel)}"
+# The minimum image's home layout (Haiku's minimum-* profiles).
+minimumImage="$ROOT/haiku/build/scripts/r5_late_minimum"
+tr -d '\r' < "$ROOT/distro/image/r5_late_minimum" > "$minimumImage"
+echo "Wrote $minimumImage"
 # Only the stick image runs this one (@r5-anyboot, installer audit H1).
 liveImage="$ROOT/haiku/build/scripts/r5_late_live_medium"
 tr -d '\r' < "$ROOT/distro/image/r5_late_live_medium" > "$liveImage"

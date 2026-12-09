@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT
 #
-# Planted as /boot/home/aomitest by scripts/qemu-aomi.py (AOMI_GUEST, with
+# Planted as /boot/home/users/user/aomitest by scripts/qemu-aomi.py (AOMI_GUEST, with
 # AOMI_LINK_OFF=1) for the fix round of the Aomi review (PR 4707): Aomi
 # starts without network and recovers, typed text, the same link twice,
 # the Downloads and Settings windows, Downloads closed while a download
@@ -13,12 +13,12 @@ say start
 sleep 4
 screenmode 1280 800 32 >/dev/null 2>&1
 
-export AOMI_LOG=/boot/home/aomi-events.log
+export AOMI_LOG=/boot/home/users/user/aomi-events.log
 rm -f "$AOMI_LOG"
 AOMI=/boot/system/apps/Aomi
 SIG=application/x-vnd.R5-Aomi
 RESOLV=/boot/system/settings/network/resolv.conf
-DESK=/boot/home/Desktop
+DESK=/boot/home/users/user/Desktop
 FIELD_X=420
 FIELD_Y=86
 
@@ -44,7 +44,7 @@ desktop() {
 NIC=/dev/net/virtio/0
 ifconfig $NIC down
 rm -f "$RESOLV"
-"$AOMI" "https://example.com" >/boot/home/aomi.txt 2>&1 &
+"$AOMI" "https://example.com" >/boot/home/users/user/aomi.txt 2>&1 &
 wait_log "title tab=0" 300 || say "no-title-yet"
 sleep 8
 say shot 01-offline
@@ -146,7 +146,7 @@ say "quit running=$(running) after ${i}s"
 sleep 2
 desktop after-quit
 ls "$DESK"/*.part >/dev/null 2>&1 && say "part LEFT" || say "part none"
-ls /boot/home/config/cache/Aomi 2>/dev/null | while IFS= read -r line; do
+ls /boot/home/users/user/config/cache/Aomi 2>/dev/null | while IFS= read -r line; do
 	say "cache $line"
 done
 ls /tmp | grep -c aomi-download | while IFS= read -r line; do

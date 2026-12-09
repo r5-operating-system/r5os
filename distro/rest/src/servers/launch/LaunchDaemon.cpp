@@ -39,6 +39,11 @@
 #include <Entry.h>
 #include <File.h>
 #include <ObjectList.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <FindDirectory.h>
+// SPDX-SnippetEnd
 #include <Path.h>
 #include <PathFinder.h>
 // SPDX-SnippetBegin
@@ -654,7 +659,16 @@ LaunchDaemon::ReadyToRun()
 
 	BStringList paths;
 #ifdef TEST_MODE
-	paths.Add("/boot/home/test_launch");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Home layout (9 Dec 2026): the home of the person it runs as, not
+	// /boot/home, which is a system folder.
+	BPath testPath;
+	if (find_directory(B_USER_DIRECTORY, &testPath) == B_OK
+		&& testPath.Append("test_launch") == B_OK)
+		paths.Add(testPath.Path());
+// SPDX-SnippetEnd
 #else
 	if (fUserMode) {
 		// System-wide user specific jobs

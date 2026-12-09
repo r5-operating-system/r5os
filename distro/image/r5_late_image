@@ -17,6 +17,56 @@ echo "R5: removing Haiku's system package repository from the image"
 $rm -f "${tPrefix}system/settings/package-repositories/Haiku"
 $rm -f "${tPrefix}system/cache/package-repositories/Haiku"
 
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# Home layout (owner, 9 Dec 2026): /boot/home is a system folder owned by
+# root, and every person, the administrator too, lives in
+# /boot/home/users/<name>. Haiku's image definitions put the home skeleton
+# (Desktop, mail, config, the Desktop links, the boot scripts) straight in
+# home. All of it moves as one folder to home/users/user, the image
+# account's home (distro/UserBuildConfig): home is renamed aside, an empty
+# home is made, and the old one goes in as users/user. The marker tells
+# Login that no old home needs moving (distro/users/AccountAdmin.cpp,
+# move_first_home()).
+echo "R5: moving the home skeleton to /boot/home/users/user"
+if [ -n "${fsShellCommand:-}" ]; then
+	r5Mv="$fsShellCommand mv"
+else
+	r5Mv=mv
+fi
+$r5Mv "${tPrefix}home" "${tPrefix}r5-home-skeleton"
+$mkdir -p "${tPrefix}home/users"
+$r5Mv "${tPrefix}r5-home-skeleton" "${tPrefix}home/users/user"
+# Haiku's "Home" link on the Desktop points at /boot/home. It now points
+# one folder up from the Desktop, so it stays right when the Installer
+# renames users/user to the person's login name.
+$rm -f "${tPrefix}home/users/user/Desktop/Home"
+$ln -s .. "${tPrefix}home/users/user/Desktop/Home"
+# Haiku's kernel settings file belongs to the computer:
+# /boot/system/settings/kernel/drivers, which the kernel and the boot loader
+# read (libroot's driver_settings.cpp).
+$mkdir -p "${tPrefix}system/settings/kernel/drivers"
+$r5Mv "${tPrefix}home/users/user/config/settings/kernel/drivers/kernel" \
+	"${tPrefix}system/settings/kernel/drivers/kernel"
+# Root's own home gets the same config folders the home skeleton has. Until
+# this layout uid 0 used /boot/home/config, which the image filled; an empty
+# /boot/system/var/root would make every uid 0 server create them at its
+# first start, which on the live medium (iso9660 under write_overlay and
+# attribute_overlay, through the system packagefs) is new and untested.
+$mkdir -p "${tPrefix}system/var/root"
+$cp -r "${tPrefix}home/users/user/config" "${tPrefix}system/var/root/config"
+r5LayoutMarker="$(mktemp)"
+printf 'done\n' > "$r5LayoutMarker"
+$cp "${sPrefix}$r5LayoutMarker" "${tPrefix}system/settings/r5-home-layout"
+rm -f "$r5LayoutMarker"
+if [ -n "${fsShellCommand:-}" ]; then
+	$fsShellCommand chmod 755 "${tPrefix}home"
+	$fsShellCommand chmod 755 "${tPrefix}home/users"
+	$fsShellCommand chmod 700 "${tPrefix}home/users/user"
+	$fsShellCommand chmod 644 "${tPrefix}system/settings/r5-home-layout"
+fi
+# SPDX-SnippetEnd
 # The product update channel (docs/LIBR5.md, "Update service"): the R5
 # package site on GitHub Pages, trusted through the system's CA certificates
 # and the R5 release key. apply-overlay.sh fills in the line from
@@ -46,20 +96,22 @@ $mkdir -p "${tPrefix}home/Shared"
 # because BFS can lose a file that was created just before a hard power-off,
 # and then a hung start would hang again on every start. Same 64 bytes as
 # scripts/plant-display-core-stick.sh plants.
+# Driver settings belong to the computer since the home layout of 9 Dec 2026.
 echo "R5: planting the Display Core crash marker"
-$mkdir -p "${tPrefix}home/config/settings/kernel/drivers"
+$mkdir -p "${tPrefix}system/settings/kernel/drivers"
 r5DcMarker="$(mktemp)"
 printf '0%62s\n' '' > "$r5DcMarker"
 $cp "${sPrefix}$r5DcMarker" \
-	"${tPrefix}home/config/settings/kernel/drivers/radeon_hd_display_core_marker"
+	"${tPrefix}system/settings/kernel/drivers/radeon_hd_display_core_marker"
 rm -f "$r5DcMarker"
 
 # Issue #68: root is uid 0 with home /boot/system/var/root and locked ('!')
 # in /etc/shadow from the first boot; user is uid 1001 with an empty shadow
 # password (Try R5 signs in without a password; installed R5 asks for a first
-# password). /boot/home is intentionally left owned by uid 0 so Login's
-# existing home walk runs on first Sign in and hands over both /boot/home and
-# FirstBootPrompt's Locale settings and Key_map.
+# password). /boot/home stays owned by uid 0: it is a system folder. The
+# image account's home, /boot/home/users/user, is uid 0 in the image too;
+# Login hands it to the account on the first Sign in (create_home()), with
+# FirstBootPrompt's Locale settings and Key_map from root's settings.
 echo "R5: creating /boot/system/var/root, /boot/system/var/run, and locked shadow"
 $mkdir -p "${tPrefix}system/var/root"
 $mkdir -p "${tPrefix}system/var/run"

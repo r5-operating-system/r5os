@@ -146,23 +146,23 @@ def main():
     with open(os.path.join(stage, "aomitest"), "w", newline="\n") as handle:
         handle.write(guest)
     with open(os.path.join(stage, "UserBootscript"), "w", newline="\n") as handle:
-        handle.write("#!/bin/sh\n/bin/sh /boot/home/aomitest "
-                     "> /boot/home/aomitest.txt 2>&1 &\n")
-    boot = "myfs/home/config/settings/boot"
+        handle.write("#!/bin/sh\n/bin/sh /boot/home/users/user/aomitest "
+                     "> /boot/home/users/user/aomitest.txt 2>&1 &\n")
+    boot = "myfs/home/users/user/config/settings/boot"
     cmds = [
-        "mkdir myfs/home/config/settings",
+        "mkdir myfs/home/users/user/config/settings",
         "mkdir " + boot,
         "rm " + boot + "/UserBootscript",
-        "rm myfs/home/aomitest",
+        "rm myfs/home/users/user/aomitest",
         "cp :%s/UserBootscript %s/UserBootscript" % (stage, boot),
-        "cp :%s/aomitest myfs/home/aomitest" % stage,
+        "cp :%s/aomitest myfs/home/users/user/aomitest" % stage,
     ]
     helper = os.environ.get("AOMI_TEST_HELPER", "/tmp/aomi-test-helper")
     if os.path.isfile(helper):
         cmds += [
-            "rm myfs/home/aomi-test-helper",
-            "cp :%s myfs/home/aomi-test-helper" % helper,
-            "chmod 755 myfs/home/aomi-test-helper",
+            "rm myfs/home/users/user/aomi-test-helper",
+            "cp :%s myfs/home/users/user/aomi-test-helper" % helper,
+            "chmod 755 myfs/home/users/user/aomi-test-helper",
         ]
     # Try R5, as the test signs in (installer audit H1).
     r5_try_image.plant(bfs, image, stage)

@@ -326,22 +326,22 @@ def main():
     files = {
         "radeon_hd": "gpu_debug true\n",
         "kernel": "syslog_time_stamps true\nsyslog_max_size 4M\n",
-        "UserBootscript": "#!/bin/sh\n/bin/sh /boot/home/reuse-fix-a "
-                          "> /boot/home/reuse-boot.txt 2>&1 &\n",
+        "UserBootscript": "#!/bin/sh\n/bin/sh /boot/home/users/user/reuse-fix-a "
+                          "> /boot/home/users/user/reuse-boot.txt 2>&1 &\n",
         "reuse-fix-a": guest,
     }
     for name, text in files.items():
         with open(os.path.join(stage, name), "w", newline="\n") as handle:
             handle.write(text)
-    drivers = "myfs/home/config/settings/kernel/drivers"
-    boot_dir = "myfs/home/config/settings/boot"
-    commands = ["mkdir myfs/home/config/settings/kernel", "mkdir " + drivers,
+    drivers = "myfs/system/settings/kernel/drivers"
+    boot_dir = "myfs/home/users/user/config/settings/boot"
+    commands = ["mkdir myfs/system/settings/kernel", "mkdir " + drivers,
                 "mkdir " + boot_dir]
     planted = {
         drivers + "/radeon_hd": "radeon_hd",
         drivers + "/kernel": "kernel",
         boot_dir + "/UserBootscript": "UserBootscript",
-        "myfs/home/reuse-fix-a": "reuse-fix-a",
+        "myfs/home/users/user/reuse-fix-a": "reuse-fix-a",
     }
     for target, name in planted.items():
         commands += ["rm " + target, "cp :%s/%s %s" % (stage, name, target)]
@@ -373,8 +373,8 @@ def main():
     qemu, qmp, result = boot(image, out, serial, qmp_path, 2)
     stop(qemu, qmp)
     bfs(image, [
-        "cp myfs/home/reuse-files.txt :%s/reuse-files.txt" % out,
-        "cp myfs/home/reuse-log.txt :%s/reuse-log.txt" % out,
+        "cp myfs/home/users/user/reuse-files.txt :%s/reuse-files.txt" % out,
+        "cp myfs/home/users/user/reuse-log.txt :%s/reuse-log.txt" % out,
         "cp myfs/system/var/log/syslog :%s/syslog.txt" % out,
     ])
     print("second boot:", result)

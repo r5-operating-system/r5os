@@ -60,6 +60,7 @@ def copy_sources() -> None:
         "LoginView.h",
         "LoginWindow.cpp",
         "LoginWindow.h",
+        "MachineFileTool.cpp",
         "R5Desktop.cpp",
         "SessionLog.h",
         "SignInBackground.cpp",
@@ -339,17 +340,8 @@ def patch_image() -> None:
 
 
 def patch_session_paths() -> None:
-    # Shells source this and would otherwise force every account onto
-    # /boot/home, then fail to read that account's profile.
-    replace_once(
-        HAIKU / "data" / "system" / "boot" / "SetupEnvironment",
-        "export HOME=/boot/home\n",
-        "export HOME=`finddir B_USER_DIRECTORY`\n"
-        "if [ -z \"$HOME\" ]; then\n"
-        "\texport HOME=/boot/home\n"
-        "fi\n",
-        "HOME follows the signed-in account",
-    )
+    # SetupEnvironment is the distro copy (distro/rest/data/system/boot);
+    # HOME follows the signed-in account there, so it is not patched here.
     replace_once(
         HAIKU / "src" / "system" / "libroot" / "os" / "find_directory.cpp",
         '\t\t\t\ttemplatePath = "trash"; '
