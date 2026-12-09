@@ -17,9 +17,11 @@ export PATH=/home/nickr/r5os/mesa-build:/home/nickr/r5os/mesa-build/bin:/usr/bin
 cp -f "$ROOT/distro/vulkan/include/vulkan/vk_icd.h" "$MESA/include/vulkan/vk_icd.h"
 cp -f "$ROOT/distro/vulkan/include/vulkan/vulkan_r5.h" "$MESA/include/vulkan/vulkan_r5.h"
 cp -f "$ROOT/distro/mesa/wsi/wsi_common_haiku.cpp" "$MESA/src/vulkan/wsi/wsi_common_haiku.cpp"
+cp -f "$ROOT/distro/graphics/headers/private/r5gpu/r5_gpu_settings.h" "$MESA/src/vulkan/wsi/r5_gpu_settings.h"
 sed -i 's/\r$//' "$MESA/include/vulkan/vk_icd.h" \
 	"$MESA/include/vulkan/vulkan_r5.h" \
-	"$MESA/src/vulkan/wsi/wsi_common_haiku.cpp"
+	"$MESA/src/vulkan/wsi/wsi_common_haiku.cpp" \
+	"$MESA/src/vulkan/wsi/r5_gpu_settings.h"
 
 if ! grep -q 'VK_ICD_WSI_PLATFORM_VIEW_RFIVE + 1' "$MESA/src/vulkan/wsi/wsi_common.h"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-view-surface.patch"

@@ -10,6 +10,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-09 - GPU: Vulkan applications of a standard account follow the GPU settings
+
+- **Problem:** the reuse audit search for hand parsers of the radeon_hd settings (C1-C4) found two more, in code that ships as prebuilt packages. The Mesa WSI (`distro/mesa/wsi/wsi_common_haiku.cpp`, `r5_read_settings()`) looked in `B_USER_SETTINGS_DIRECTORY`, so a Vulkan application run by a standard account read a file in that person's own home and ignored `gpu_present`, `gpu false` and `gpu_present_fail` in the file the driver reads. libdrm (`distro/graphics/libdrm-r5/r5_translate.c`, `r5_read_log_keys()`) read the right file, but any `gpu_debug...` line with "true" anywhere on it turned the log on.
+- **What changed:** both read through `r5_gpu_settings.h` (the private header from "GPU: every program reads the GPU settings from the same file") with `get_driver_boolean_parameter()`. `build-radv.sh` and libdrm's `haiku.py` copy the header into the Mesa and libdrm trees. The same keys and defaults; in the WSI a key without a value still means true.
+- **Limits:** this only reaches the image when the libdrm and Mesa (RADV, Lavapipe) packages are built again and their lines in `distro/packages/packages.sha256` are updated. Until then the image keeps the old readers.
+- **Tested:** not built and not run (no build in this session). To check after the package build: `vkcube` or VulkanTeapot run by a standard account in QEMU; with `gpu_present false` in `/boot/home/config/settings/kernel/drivers/radeon_hd` the syslog says "RADV view surface: no, window through Lavapipe", and with `gpu_debug true` libdrm logs its ioctls.
+
 ## 2026-12-09 - Writan: chrome from libr5ui, one copy left
 
 - **Problem:** Sendan round 1 (#5101) moved Writan's glass chrome into libr5ui (`<ChromeView.h>`: `BChromeView`, `BChromeMenuBar`, `BToolSeparator`, `set_chrome_glass()`), but Writan kept its own copy in `Chrome.h`/`Chrome.cpp`, so there were two.

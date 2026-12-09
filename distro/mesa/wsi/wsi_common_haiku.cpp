@@ -47,6 +47,7 @@
 #include "vk_instance.h"
 #include "vk_queue.h"
 #include "vulkan/vulkan_r5.h"
+#include "r5_gpu_settings.h"
 
 #include <Application.h>
 #include <Bitmap.h>
@@ -293,35 +294,19 @@ r5_read_settings(void)
 	if (gSettingsReady)
 		return;
 	gSettingsReady = true;
-	char base[512];
-	char path[640];
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, -1, false, base, sizeof(base)) != B_OK)
+	// The file the driver reads (r5_gpu_settings.h), not the one in the
+	// home of the person running the application. A key without a value
+	// means true, as in the kernel's reader.
+	void *settings = r5_gpu_settings_load();
+	if (settings == NULL)
 		return;
-	snprintf(path, sizeof(path), "%s/kernel/drivers/radeon_hd", base);
-	FILE *file = fopen(path, "r");
-	if (file == NULL)
-		return;
-	char line[256];
-	while (fgets(line, sizeof(line), file) != NULL) {
-		char key[64];
-		char value[64];
-		// A key without a value means true, as in the kernel's reader.
-		int fields = sscanf(line, " %63s %63s", key, value);
-		if (fields < 1)
-			continue;
-		if (fields == 1)
-			strcpy(value, "true");
-		if (key[0] == '#')
-			continue;
-		bool on = strcmp(value, "true") == 0 || strcmp(value, "1") == 0;
-		if (strcmp(key, "gpu_present") == 0)
-			gGpuPresent = on ? 1 : 0;
-		else if (strcmp(key, "gpu") == 0)
-			gGpuPresentOff = !on;
-		else if (strcmp(key, "gpu_present_fail") == 0)
-			gGpuPresentFail = on;
-	}
-	fclose(file);
+	if (get_driver_parameter(settings, "gpu_present", NULL, "") != NULL)
+		gGpuPresent = get_driver_boolean_parameter(settings, "gpu_present",
+			false, true) ? 1 : 0;
+	gGpuPresentOff = !get_driver_boolean_parameter(settings, "gpu", true, true);
+	gGpuPresentFail = get_driver_boolean_parameter(settings, "gpu_present_fail",
+		false, true);
+	unload_driver_settings(settings);
 }
 
 // R5 GPU interface (r5_gpu.h, MIT): the first 32 bytes of GET_INFO end
