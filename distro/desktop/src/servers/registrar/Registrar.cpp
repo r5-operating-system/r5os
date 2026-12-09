@@ -348,6 +348,68 @@ Registrar::VerifiedSenderUID(const BMessage* message, uid_t* _uid)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//! The uid and the team the kernel named for a message that came through
+//! the public port (stamped by _PortProxyLoop()).
+/*static*/ bool
+Registrar::VerifiedSender(const BMessage* message, uid_t* _uid,
+	team_id* _team)
+{
+	if (_team == NULL || !VerifiedSenderUID(message, _uid))
+		return false;
+	int32 team = -1;
+	if (message->FindInt32("_r5_sender_team", &team) != B_OK || team < 0)
+		return false;
+	*_team = (team_id)team;
+	return true;
+}
+
+
+/*!	Accounts and privilege audit P6 (9 Dec 2026). A message runner's
+	messages are sent by the registrar, uid 0. A person's program may aim
+	a runner only at a team of the same person, and may unregister, change
+	or read only the runners its own team made (tokens are small numbers,
+	easy to guess). uid 0 may do all of it. The owner of the target is the
+	team that owns its port: the team in a BMessenger is the sender's word.
+*/
+static bool
+runner_target_allowed(const BMessenger& target, uid_t senderUid)
+{
+	if (senderUid == 0)
+		return true;
+	port_info portInfo;
+	team_info teamInfo;
+	return get_port_info(BMessenger::Private(target).Port(), &portInfo)
+			== B_OK
+		&& get_team_info(portInfo.team, &teamInfo) == B_OK
+		&& teamInfo.uid == senderUid;
+}
+
+
+//! Audit P6, the same mistake elsewhere: the registrar's internal messages
+//! (a team that ended, the end of a shut down, a package change, a debugger
+//! alert) come from the kernel, the registrar itself or a uid 0 service. One
+//! that came through the public port from a person's program is refused.
+static bool
+from_person(const BMessage* message)
+{
+	uid_t uid = 0;
+	return Registrar::VerifiedSenderUID(message, &uid) && uid != 0;
+}
+
+
+static void
+reply_runner_error(BMessage* request, status_t error)
+{
+	BMessage reply(B_REG_ERROR);
+	reply.AddInt32("error", error);
+	request->SendReply(&reply);
+}
+// SPDX-SnippetEnd
+
+
 /*static*/ status_t
 Registrar::_PortProxyThread(void* data)
 {
@@ -519,6 +581,12 @@ Registrar::_MessageReceived(BMessage *message)
 		}
 		case B_REG_TEAM_DEBUGGER_ALERT:
 		{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (from_person(message))
+				break;
+// SPDX-SnippetEnd
 			if (fShutdownProcess != NULL)
 				fShutdownProcess->PostMessage(message);
 			break;
@@ -605,10 +673,9 @@ Registrar::_MessageReceived(BMessage *message)
 		case B_REG_REGISTER_MESSAGE_RUNNER:
 		{
 			uid_t senderUid = 0;
-			if (!Registrar::VerifiedSenderUID(message, &senderUid)) {
-				BMessage reply(B_REG_ERROR);
-				reply.AddInt32("error", B_PERMISSION_DENIED);
-				message->SendReply(&reply);
+			team_id senderTeam = -1;
+			if (!Registrar::VerifiedSender(message, &senderUid, &senderTeam)) {
+				reply_runner_error(message, B_PERMISSION_DENIED);
 				break;
 			}
 			BMessenger target;
@@ -618,26 +685,46 @@ Registrar::_MessageReceived(BMessage *message)
 				port_id innerPort = BMessenger::Private(be_app_messenger).Port();
 				if (target.Team() == Team()
 					|| targetPort == fPublicPort
-					|| targetPort == innerPort) {
-					BMessage reply(B_REG_ERROR);
-					reply.AddInt32("error", B_PERMISSION_DENIED);
-					message->SendReply(&reply);
+					|| targetPort == innerPort
+					|| !runner_target_allowed(target, senderUid)) {
+					reply_runner_error(message, B_PERMISSION_DENIED);
 					break;
 				}
 			}
+			// Audit P6: the runner belongs to the team the kernel named.
+			message->RemoveName("team");
+			message->AddInt32("team", (int32)senderTeam);
 			fMessageRunnerManager->HandleRegisterRunner(message);
 			break;
 		}
-// SPDX-SnippetEnd
 		case B_REG_UNREGISTER_MESSAGE_RUNNER:
-			fMessageRunnerManager->HandleUnregisterRunner(message);
-			break;
 		case B_REG_SET_MESSAGE_RUNNER_PARAMS:
-			fMessageRunnerManager->HandleSetRunnerParams(message);
-			break;
 		case B_REG_GET_MESSAGE_RUNNER_INFO:
-			fMessageRunnerManager->HandleGetRunnerInfo(message);
+		{
+			uid_t senderUid = 0;
+			team_id senderTeam = -1;
+			int32 token = -1;
+			if (!Registrar::VerifiedSender(message, &senderUid, &senderTeam)) {
+				reply_runner_error(message, B_PERMISSION_DENIED);
+				break;
+			}
+			// Another team's runner looks like no runner at all.
+			if (senderUid != 0
+				&& (message->FindInt32("token", &token) != B_OK
+					|| fMessageRunnerManager->TeamForToken(token)
+						!= senderTeam)) {
+				reply_runner_error(message, B_BAD_VALUE);
+				break;
+			}
+			if (message->what == B_REG_UNREGISTER_MESSAGE_RUNNER)
+				fMessageRunnerManager->HandleUnregisterRunner(message);
+			else if (message->what == B_REG_SET_MESSAGE_RUNNER_PARAMS)
+				fMessageRunnerManager->HandleSetRunnerParams(message);
+			else
+				fMessageRunnerManager->HandleGetRunnerInfo(message);
 			break;
+		}
+// SPDX-SnippetEnd
 
 		// package watching requests
 		case B_REG_PACKAGE_START_WATCHING:
@@ -645,12 +732,24 @@ Registrar::_MessageReceived(BMessage *message)
 			fPackageWatchingManager->HandleStartStopWatching(message);
 			break;
 		case B_PACKAGE_UPDATE:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (from_person(message))
+				break;
+// SPDX-SnippetEnd
 			fPackageWatchingManager->NotifyWatchers(message);
 			break;
 
 		// internal messages
 		case B_SYSTEM_OBJECT_UPDATE:
 		{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (from_person(message))
+				break;
+// SPDX-SnippetEnd
 			team_id team = (team_id)message->GetInt32("team", -1);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -677,6 +776,12 @@ Registrar::_MessageReceived(BMessage *message)
 			break;
 		}
 		case B_REG_SHUTDOWN_FINISHED:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (from_person(message))
+				break;
+// SPDX-SnippetEnd
 			if (fShutdownProcess) {
 				fShutdownProcess->PostMessage(B_QUIT_REQUESTED,
 					fShutdownProcess);
