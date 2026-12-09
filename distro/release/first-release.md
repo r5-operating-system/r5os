@@ -183,7 +183,7 @@ R5 is much easier to install and look after now.
 - A welcome screen when you start from a USB stick.
 - Try R5 without installing it.
 - An installer that walks you through every step.
-- Install on a whole disk or on the free space.
+- Install on a whole disk or on the free space, or resize your Windows installation to make room.
 - Create your account while R5 installs.
 - R5 recognises systems that are already on a disk.
 - Better start-up settings on supported computers.
