@@ -28,8 +28,13 @@ Application launch_daemon
 	InitSharedMemoryDirectoryJob.cpp
 	InitTemporaryDirectoryJob.cpp
 	:
-	be network bnetapi shared libmultiuser_utils.a libr5admin.so
-	[ TargetLibstdc++ ]
+	be network bnetapi shared libmultiuser_utils.a [ TargetLibstdc++ ]
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# Root services audit R2: the admin proxy (r5_admin_proxy_start()).
+	libr5admin.so
+# SPDX-SnippetEnd
 	:
 	LaunchDaemon.rdef
 ;

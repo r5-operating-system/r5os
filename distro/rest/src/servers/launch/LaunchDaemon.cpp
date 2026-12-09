@@ -663,15 +663,15 @@ LaunchDaemon::ReadyToRun()
 			_LaunchJobs(target);
 	}
 
-	if (fUserMode) {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	if (fUserMode) {
 		// Through the proxy, so that the registrar's messages arrive
 		// stamped with uid 0 (MessageReceived(), B_SOME_APP_LAUNCHED).
 		be_roster->StartWatching(_PublicMessenger(), B_REQUEST_LAUNCHED);
-// SPDX-SnippetEnd
 	}
+// SPDX-SnippetEnd
 }
 
 
