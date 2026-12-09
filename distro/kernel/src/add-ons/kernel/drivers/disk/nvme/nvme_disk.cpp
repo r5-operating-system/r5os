@@ -25,6 +25,12 @@
 #include "IORequest.h"
 #include "IOScheduler.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <DMA.h>
+// SPDX-SnippetEnd
+
 extern "C" {
 #include <libnvme/nvme.h>
 #include <libnvme/nvme_internal.h>
@@ -125,6 +131,17 @@ typedef struct {
 	DMAResource				dma_resource;
 	sem_id					dma_buffers_sem;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The DMA layer (DMA.h): the controller's device. Translated, every
+	// address it gets is a device address: DMA memory of libnvme
+	// (nvme_mem.h), mapped vecs here, DMABuffer::DeviceVecs().
+	dma_module_info*		dma;
+	dma_device				dmaDevice;
+	bool					dma_translated;
+// SPDX-SnippetEnd
+
 	RequestOwnerHashTable	request_owners;
 	mutex					request_owners_lock;
 
@@ -192,6 +209,129 @@ nvme_disk_set_capacity(nvme_disk_driver_info* info, uint64 capacity,
 static int32 nvme_interrupt_handler(void* _info);
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The controller's device in the DMA layer, and translation if the kernel
+	settings name nvme_disk on their "iommu_translate" line. Without the
+	layer, or when the node names no PCI function, every address stays
+	physical. An error from request_translation() leaves the controller in
+	pass-through, still working.
+*/
+static status_t
+nvme_disk_start_dma(nvme_disk_driver_info* info)
+{
+	if (get_module(B_DMA_MODULE_NAME, (module_info**)&info->dma) != B_OK) {
+		info->dma = NULL;
+		return B_OK;
+	}
+	if (info->dma->get_node_device(info->node, &info->dmaDevice) != B_OK) {
+		info->dmaDevice = NULL;
+		put_module(B_DMA_MODULE_NAME);
+		info->dma = NULL;
+		return B_OK;
+	}
+
+	info->dma->request_translation(info->dmaDevice, "nvme_disk");
+
+	dma_device_info dmaInfo;
+	dmaInfo.size = sizeof(dmaInfo);
+	if (info->dma->get_device_info(info->dmaDevice, &dmaInfo) == B_OK) {
+		info->dma_translated = dmaInfo.mode == B_DMA_TRANSLATED;
+		TRACE_ALWAYS("DMA device %02x:%02x.%x, %s\n", dmaInfo.pci_bus,
+			dmaInfo.pci_device, dmaInfo.pci_function,
+			dmaInfo.mode == B_DMA_TRANSLATED ? "translated"
+				: dmaInfo.mode == B_DMA_PASS_THROUGH ? "pass-through"
+				: "no IOMMU");
+	}
+	return B_OK;
+}
+
+
+//! After nvme_ctrlr_close(): every DMA area is given back.
+static void
+nvme_disk_stop_dma(nvme_disk_driver_info* info)
+{
+	if (info->dma == NULL)
+		return;
+	if (info->dmaDevice != NULL)
+		info->dma->put_device(info->dmaDevice);
+	info->dmaDevice = NULL;
+	info->dma_translated = false;
+	put_module(B_DMA_MODULE_NAME);
+	info->dma = NULL;
+}
+
+
+/*!	While it exists, the DMA memory libnvme allocates in this thread is
+	mapped for this controller (nvme_dma_begin(), nvme_mem.h).
+*/
+class NVMeDMAWindow {
+public:
+	NVMeDMAWindow(nvme_disk_driver_info* info)
+		:
+		fOpen(true)
+	{
+		nvme_dma_begin(info->dmaDevice);
+	}
+
+	~NVMeDMAWindow()
+	{
+		End();
+	}
+
+	void End()
+	{
+		if (fOpen)
+			nvme_dma_end();
+		fOpen = false;
+	}
+
+private:
+	bool	fOpen;
+};
+
+
+/*!	A translated controller gets device addresses: maps \a count physical
+	entries into \a deviceVecs. On an error nothing stays mapped.
+*/
+static status_t
+nvme_disk_map_vecs(nvme_disk_driver_info* info, const physical_entry* vecs,
+	int32 count, bool write, physical_entry* deviceVecs)
+{
+	// A write only lets the controller read the memory.
+	uint32 flags = B_DMA_IO | (write ? 0 : B_READ_DEVICE);
+	for (int32 i = 0; i < count; i++) {
+		generic_addr_t address;
+		status_t status = info->dma->map_physical(info->dmaDevice,
+			vecs[i].address, vecs[i].size, flags, &address);
+		if (status != B_OK) {
+			for (int32 j = 0; j < i; j++) {
+				info->dma->unmap_physical(info->dmaDevice,
+					deviceVecs[j].address, deviceVecs[j].size);
+			}
+			return status;
+		}
+		deviceVecs[i].address = address;
+		deviceVecs[i].size = vecs[i].size;
+	}
+	return B_OK;
+}
+
+
+//! Gives back what nvme_disk_map_vecs() mapped, once the I/O is done.
+static void
+nvme_disk_unmap_vecs(nvme_disk_driver_info* info,
+	const physical_entry* deviceVecs, int32 count)
+{
+	for (int32 i = 0; i < count; i++) {
+		info->dma->unmap_physical(info->dmaDevice, deviceVecs[i].address,
+			deviceVecs[i].size);
+	}
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 nvme_disk_init_device(void* _info, void** _cookie)
 {
@@ -225,6 +365,18 @@ nvme_disk_init_device(void* _info, void** _cookie)
 	uint16 command = pci->read_pci_config(pcidev, PCI_command, 2);
 	command |= PCI_command_master | PCI_command_memory;
 	pci->write_pci_config(pcidev, PCI_command, 2, command);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: the controller's DMA device, translated if the kernel settings
+	// say "iommu_translate nvme_disk"; before it gets its first address.
+	// Every area libnvme allocates until the queues exist is mapped for
+	// it (NVMeDMAWindow).
+	if (nvme_disk_start_dma(info) != B_OK)
+		return B_ERROR;
+	NVMeDMAWindow dmaWindow(info);
+	// SPDX-SnippetEnd
 
 	// open the controller
 	info->ctrlr = nvme_ctrlr_open(device, NULL);
@@ -334,7 +486,17 @@ nvme_disk_init_device(void* _info, void** _cookie)
 			}
 
 			uint32_t tableSize = 32 * sizeof(uint64);
-			uint64* table = (uint64*)malloc(tableSize);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// R5: the controller reads the table: DMA memory, not the heap.
+			uint64* table = (uint64*)nvme_mem_alloc_dma(info->dmaDevice,
+				tableSize, 0, NULL);
+			if (table == NULL) {
+				nvme_ctrlr_close(info->ctrlr);
+				return B_NO_MEMORY;
+			}
+			// SPDX-SnippetEnd
 			memset(table, 0, tableSize);
 
 			// configure apst: the table is filled with two differents states which matches
@@ -381,7 +543,11 @@ nvme_disk_init_device(void* _info, void** _cookie)
 			else
 				TRACE_ALWAYS("\t=> feature apst table set\n");
 
-			free(table);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			nvme_free(table);
+			// SPDX-SnippetEnd
 		}
 	}
 
@@ -418,6 +584,12 @@ nvme_disk_init_device(void* _info, void** _cookie)
 	if (info->qpair_count != try_qpairs) {
 		TRACE_ALWAYS("warning: did not get expected number of qpairs\n");
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The queues exist: libnvme allocates no more DMA memory on its own.
+	dmaWindow.End();
+	// SPDX-SnippetEnd
 
 	// allocate DMA buffers
 	int buffers = info->qpair_count * 2;
@@ -485,6 +657,12 @@ nvme_disk_uninit_device(void* _cookie)
 
 	nvme_ns_close(info->ns);
 	nvme_ctrlr_close(info->ctrlr);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: the DMA memory is unmapped and freed; now the device goes.
+	nvme_disk_stop_dma(info);
+	// SPDX-SnippetEnd
 
 	// TODO: Deallocate MSI(-X).
 	// TODO: Deallocate PCI.
@@ -782,6 +960,13 @@ nvme_disk_bounced_io(nvme_disk_handle* handle, io_request* request)
 		request->IsWrite() ? "yes" : "no");
 
 	nvme_io_request nvme_request;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A translated controller gets the device addresses DMAResource mapped
+	// for its vecs (at most max_segment_count of them).
+	physical_entry deviceVecs[NVME_MAX_SGL_DESCRIPTORS / 2];
+	// SPDX-SnippetEnd
 	while (request->RemainingBytes() > 0) {
 		IOOperation operation;
 		status = handle->info->dma_resource.TranslateNext(request, &operation, 0);
@@ -798,6 +983,24 @@ nvme_disk_bounced_io(nvme_disk_handle* handle, io_request* request)
 			nvme_request.lba_count = operation.Length() / block_size;
 			nvme_request.iovecs = (physical_entry*)operation.Vecs();
 			nvme_request.iovec_count = operation.VecCount();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (handle->info->dma_translated) {
+				status = B_BAD_VALUE;
+				if (operation.VecCount() <= B_COUNT_OF(deviceVecs)) {
+					status = operation.Buffer()->DeviceVecs(operation.Vecs(),
+						operation.VecCount(), (generic_io_vec*)deviceVecs);
+				}
+				if (status != B_OK) {
+					TRACE_ERROR("no device address for an I/O vec: %s\n",
+						strerror(status));
+					operation.SetStatus(status, 0);
+					break;
+				}
+				nvme_request.iovecs = deviceVecs;
+			}
+			// SPDX-SnippetEnd
 
 			status = do_nvme_io_request(handle->info, &nvme_request);
 
@@ -958,6 +1161,31 @@ do_io(nvme_disk_handle* handle, io_request* request)
 		return status;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: a translated controller gets device addresses for the vecs; they
+	// are given back below, once every command of this request is done.
+	physical_entry* deviceVecs = NULL;
+	MemoryDeleter deviceVecsDeleter;
+	const int32 mappedCount = nvme_request.iovec_count;
+	if (handle->info->dma_translated) {
+		deviceVecs = (physical_entry*)malloc(
+			sizeof(physical_entry) * mappedCount);
+		deviceVecsDeleter.SetTo(deviceVecs);
+		status = deviceVecs != NULL
+			? nvme_disk_map_vecs(handle->info, nvme_request.iovecs,
+				mappedCount, nvme_request.write, deviceVecs)
+			: B_NO_MEMORY;
+		if (status != B_OK) {
+			TRACE_ERROR("I/O vecs not mapped: %s\n", strerror(status));
+			request->SetStatusAndNotify(status);
+			return status;
+		}
+		nvme_request.iovecs = deviceVecs;
+	}
+	// SPDX-SnippetEnd
+
 	const uint32 max_io_blocks = handle->info->max_io_blocks;
 	int32 remaining = nvme_request.iovec_count;
 	nvme_request.lba_start = rounded_pos / block_size;
@@ -990,6 +1218,13 @@ do_io(nvme_disk_handle* handle, io_request* request)
 
 	if (status != B_OK)
 		TRACE_ERROR("I/O failed: %s\n", strerror(status));
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (deviceVecs != NULL)
+		nvme_disk_unmap_vecs(handle->info, deviceVecs, mappedCount);
+	// SPDX-SnippetEnd
 
 	readLocker.Unlock();
 
@@ -1130,8 +1365,14 @@ nvme_disk_trim(nvme_disk_driver_info* info, fs_trim_data* trimData)
 	}
 
 	// We need contiguous memory for the DSM ranges.
-	nvme_dsm_range* dsmRanges = (nvme_dsm_range*)nvme_mem_alloc_node(
-		trimData->range_count * sizeof(nvme_dsm_range), 0, 0, NULL);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: mapped for this controller (nvme_mem.h).
+	nvme_dsm_range* dsmRanges = (nvme_dsm_range*)nvme_mem_alloc_dma(
+		info->dmaDevice, trimData->range_count * sizeof(nvme_dsm_range), 0,
+		NULL);
+	// SPDX-SnippetEnd
 	if (dsmRanges == NULL)
 		return B_NO_MEMORY;
 	CObjectDeleter<void, void, nvme_free> dsmRangesDeleter(dsmRanges);
@@ -1322,6 +1563,13 @@ nvme_disk_init_driver(device_node* node, void** cookie)
 	info->node = node;
 
 	info->ctrlr = NULL;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	info->dma = NULL;
+	info->dmaDevice = NULL;
+	info->dma_translated = false;
+	// SPDX-SnippetEnd
 
 	*cookie = info;
 	return B_OK;
