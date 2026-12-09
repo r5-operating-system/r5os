@@ -22,6 +22,11 @@
 #include <Catalog.h>
 #include <Locale.h>
 #include <PrintJob.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Admin.h>
+// SPDX-SnippetEnd
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -136,6 +141,16 @@ PrintServerApp::async_thread(void* data)
 						BAlert* alert = new BAlert("", text.String(),
 							B_TRANSLATE("No"), B_TRANSLATE("Yes"));
 						alert->SetShortcut(0, B_ESCAPE);
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						// Only the person at the screen answers (#5155).
+						if (r5_admin_guard_alert(alert) != B_OK) {
+							alert->Lock();
+							alert->Quit();
+							break;
+						}
+						// SPDX-SnippetEnd
 						if (alert->Go() == 1)
 							p->app->SelectPrinter(printerName.String());
 					}

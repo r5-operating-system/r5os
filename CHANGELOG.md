@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-09 - Security: root questions answer only to the person on screen (issue #5155)
+
+- **Problem:** since #5154 the mount server's questions go through `r5_admin_guard_alert()`. Other uid 0 programs still showed a plain `BAlert` or window and acted on its answer, so another program could press the button by sending the window its message: the registrar's "Shut down?" question and its shutdown window (Kill application, Cancel shutdown, Restart system), package_daemon's package problem and "Apply changes" windows, print_server's "Replace printer?" and "Make it the default printer?", FirstBootPrompt's "Restart system?" and the installer's "Stop the installation?".
+- **What changed:** those alerts call `r5_admin_guard_alert()` before `Go()`; when the guard fails the program takes the safe answer (no shutdown, no replace, no default, no restart, keep installing). The shutdown window and the two package_daemon windows are not plain alerts: their buttons' messages are marked with `r5_admin_mark_local()`, the windows take `r5_admin_new_input_filter()`, and the handler ignores Kill, Cancel, Restart, Retry and Apply when `r5_admin_is_local()` is false. `ShutdownProcess.cpp`, `ProblemWindow.cpp` and `ResultWindow.cpp` are copied from Haiku into `distro/` with SPDX snippets. Where they show: registrar, print_server and package_daemon follow the person on screen (`r5_is_shared_ui_service()`); FirstBootPrompt and the installer run on the live medium's own screen.
+- **Not changed:** alerts with only OK (Login's errors, media_server, notification_server, the PDF Writer and IPP errors) ask nothing, so there is no answer to fake. The printer setup windows (LPR, HP JetDirect, IPP, and the drivers' printer choice) still run as uid 0 when an administrator adds a printer; see the PR.
+- **Tested:** not built, not run. Desk-checked; build and QEMU are with the lead.
+
 ## 2026-12-09 - R5Book: after #5096, #5109 and #5110 (keep only once they are merged)
 
 ## 2026-12-09 - Mail: Sendan round 2, writing, replying and forwarding
