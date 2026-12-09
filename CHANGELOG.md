@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-09 - Mail: new mail that comes with the start of IDLE shows at once (IMAP IDLE review)
+
+- **Problem (review of the IDLE change):** `Protocol::Idle()` waited with `fSocket->WaitForReadable()`, but responses are read through a buffer of up to 32 KB. When an `EXISTS` arrived in the same packet as "+ idling", it was already in the buffer, the socket never became readable for it, and the message waited for the next packet or the end of IDLE (up to 25 minutes). `BBufferedDataIO` does not say how much it holds.
+- **What changed:** `imap_lib` reads the socket through its own `SocketReader`, which buffers like `BBufferedDataIO` with partial reads and tells `BytesBuffered()`. IDLE waits on the socket only when nothing is buffered; otherwise it reads the next response at once. A TLS record already decrypted is covered by `BSecureSocket::WaitForReadable()` (`SSL_pending`).
+- **Limits:** none known beyond the IDLE change itself.
+- **Tested:** not built, not run
+
 ## 2026-12-09 - Mail: new IMAP mail arrives at once (IDLE, Sendan round 3, part 2)
 
 - **Problem:** `mail_daemon`'s `imap` add-on had Haiku's design for IDLE (one worker per connection, the INBOX preferred as the idle mailbox) but not the waiting itself (`IMAPConnectionWorker.cpp`: "Idle mode is not yet implemented"), so new mail only came in on the check interval.

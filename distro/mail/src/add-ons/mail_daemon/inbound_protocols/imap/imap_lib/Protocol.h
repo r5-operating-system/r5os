@@ -52,6 +52,36 @@ public:
 typedef std::vector<FolderEntry> FolderList;
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Reads the socket through a buffer, like BBufferedDataIO with partial
+	reads, and says how much of it is still unread. IDLE needs that: what
+	arrived together with "+ idling" is already in the buffer, and never
+	makes the socket readable again. BBufferedDataIO does not tell.
+*/
+class SocketReader : public BDataIO {
+public:
+								SocketReader(BDataIO& stream,
+									size_t bufferSize);
+	virtual						~SocketReader();
+
+			status_t			InitCheck() const;
+			size_t				BytesBuffered() const { return fSize; }
+
+	virtual	ssize_t				Read(void* buffer, size_t size);
+	virtual	ssize_t				Write(const void* buffer, size_t size);
+
+private:
+			BDataIO&			fStream;
+			uint8*				fBuffer;
+			size_t				fBufferSize;
+			size_t				fPosition;
+			size_t				fSize;
+};
+// SPDX-SnippetEnd
+
+
 class Protocol {
 public:
 								Protocol();
@@ -118,7 +148,11 @@ private:
 
 protected:
 			BSocket* 			fSocket;
-			BBufferedDataIO*	fBufferedSocket;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			SocketReader*		fBufferedSocket;
+// SPDX-SnippetEnd
 
 			HandlerList			fHandlerList;
 			ArgumentList		fCapabilities;
