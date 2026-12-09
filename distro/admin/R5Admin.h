@@ -457,4 +457,15 @@ void		r5_admin_proxy_stop(r5_admin_proxy* proxy);
 // to refuse a path early with a clear error. Any caller, any uid.
 bool		r5_add_on_path_is_trusted(const char* path);
 
+// Added 9 Dec 2026 (review A), at the end. For a window of a uid 0 program
+// that takes no typing (an alert, Team Monitor): true when the B_KEY_DOWN
+// or B_UNMAPPED_KEY_DOWN "message" is a key that is physically held down
+// now (its "key", in the key states input_server keeps from the devices,
+// never from injected events), and for B_KEY_DOWN its int8 "byte", when
+// there, is the first of its non-empty "bytes". Another program can send
+// any key message to the window's port; BAlert and Team Monitor act on
+// plain keys and on "byte". A quick tap that is let go before the window
+// reads it is refused too.
+bool		r5_admin_key_is_down(const BMessage* message);
+
 #endif	// R5_ADMIN_H

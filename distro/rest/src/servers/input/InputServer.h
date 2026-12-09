@@ -343,6 +343,9 @@ class InputServer : public BApplication {
 		// Random per start; no stamp is trusted without it.
 		uint8			fStampSecret[32];
 		bool			fStampReady;
+		// The last mouse event that set a button came from an input
+		// agent; under sInputStateLocker (review A, finding 1).
+		bool			fInjectedButtons;
 // SPDX-SnippetEnd
 };
 

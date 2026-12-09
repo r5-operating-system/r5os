@@ -133,6 +133,12 @@ QuitTeamThreadFunction(void* data)
 		message.what = kMsgQuitFailed;
 		message.AddPointer("TeamQuitter", teamQuitter);
 		message.AddInt32("error", reply.what);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The window frees the pointer: only its own thread may say so.
+		r5_admin_mark_local(&message);
+		// SPDX-SnippetEnd
 		if (teamQuitter->window != NULL)
 			teamQuitter->window->PostMessage(&message);
 		return reply.what;
@@ -158,6 +164,16 @@ FilterKeyDown(BMessage* message, BHandler** target,
 	BMessageFilter *filter)
 {
 	if (message->what == B_KEY_DOWN && gTeamMonitorWindow != NULL) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Review A: the window is input_server's (uid 0) and its port is
+		// open to every team. It takes no typing, so every key must be a
+		// key held down now: a sent 'k' with a team picked by sent arrow
+		// keys killed a system team.
+		if (!r5_admin_key_is_down(message))
+			return B_SKIP_MESSAGE;
+		// SPDX-SnippetEnd
 		if (gTeamMonitorWindow->HandleKeyDown(message))
 			return B_SKIP_MESSAGE;
 	}
@@ -285,8 +301,23 @@ TeamMonitorWindow::TeamMonitorWindow()
 
 	fRestartButton->Hide();
 
-	AddShortcut('T', B_COMMAND_KEY | B_OPTION_KEY,
-		new BMessage(kMsgLaunchTerminal));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Review A: the messages that end teams, restart, or start a program
+	// carry this team's mark, and MessageReceived() drops them without
+	// it; another program could post them to this uid 0 window. Only a
+	// real click reaches the buttons (r5_admin_new_input_filter()).
+	BMessage* terminal = new BMessage(kMsgLaunchTerminal);
+	r5_admin_mark_local(terminal);
+	AddShortcut('T', B_COMMAND_KEY | B_OPTION_KEY, terminal);
+	r5_admin_mark_local(fKillButton->Message());
+	r5_admin_mark_local(fQuitButton->Message());
+	r5_admin_mark_local(forceReboot->Message());
+	r5_admin_mark_local(fRestartButton->Message());
+	r5_admin_mark_local(openTerminal->Message());
+	AddCommonFilter(r5_admin_new_input_filter());
+	// SPDX-SnippetEnd
 	AddShortcut('W', B_COMMAND_KEY, new BMessage(B_QUIT_REQUESTED));
 
 	gLocalizedNamePreferred
@@ -322,6 +353,23 @@ TeamMonitorWindow::~TeamMonitorWindow()
 void
 TeamMonitorWindow::MessageReceived(BMessage* msg)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	switch (msg->what) {
+		case kMsgCtrlAltDelPressed:
+		case kMsgLaunchTerminal:
+		case TM_FORCE_REBOOT:
+		case TM_KILL_APPLICATION:
+		case TM_QUIT_APPLICATION:
+		case kMsgQuitFailed:
+		case TM_RESTART_DESKTOP:
+			if (!r5_admin_is_local(msg))
+				return;
+			break;
+	}
+	// SPDX-SnippetEnd
+
 	switch (msg->what) {
 		case SYSTEM_SHUTTING_DOWN:
 			fQuitting = true;
@@ -623,13 +671,16 @@ TeamMonitorWindow::HandleKeyDown(BMessage* msg)
 			break;
 	}
 
-	if (quit) {
-		PostMessage(TM_QUIT_APPLICATION);
-		return true;
-	} else if (kill) {
-		PostMessage(TM_KILL_APPLICATION);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (quit || kill) {
+		BMessage action(quit ? TM_QUIT_APPLICATION : TM_KILL_APPLICATION);
+		r5_admin_mark_local(&action);
+		PostMessage(&action);
 		return true;
 	}
+	// SPDX-SnippetEnd
 
 	return false;
 }
@@ -897,11 +948,20 @@ TeamDescriptionView::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
 		case kMsgRebootTick:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Only this view's own runner counts the keys down (review A).
+			if (fRebootRunner == NULL || !r5_admin_is_local(message))
+				break;
 			fSeconds--;
-			if (fSeconds == 0)
-				Window()->PostMessage(TM_FORCE_REBOOT);
-			else
+			if (fSeconds == 0) {
+				BMessage reboot(TM_FORCE_REBOOT);
+				r5_admin_mark_local(&reboot);
+				Window()->PostMessage(&reboot);
+			} else
 				SetItem(fItem);
+			// SPDX-SnippetEnd
 			break;
 
 		default:
@@ -923,6 +983,11 @@ TeamDescriptionView::CtrlAltDelPressed(bool keyDown)
 	if (keyDown) {
 		Window()->PostMessage(kMsgDeselectAll);
 		BMessage tick(kMsgRebootTick);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		r5_admin_mark_local(&tick);
+		// SPDX-SnippetEnd
 		fRebootRunner = new BMessageRunner(this, &tick, 1000000LL);
 	}
 

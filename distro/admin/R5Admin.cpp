@@ -49,6 +49,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include <vector>
 
 
 // The wire format is shared with libbe (_control_input_server_(), which
@@ -1823,6 +1824,12 @@ r5_admin_alert_filter(BMessage* message, BHandler** target,
 {
 	if (message->what == kAlertButtonMessage && !r5_admin_is_local(message))
 		return B_SKIP_MESSAGE;
+	// Review A (9 Dec 2026): BAlert's own filter presses the button whose
+	// shortcut is the int8 "byte" of a B_KEY_DOWN, and a button without a
+	// shortcut has 0, so another program pressed one with {"byte": 0}. An
+	// alert takes no typing: every key is held to a real key.
+	if (message->what == B_KEY_DOWN && !r5_admin_key_is_down(message))
+		return B_SKIP_MESSAGE;
 	return B_DISPATCH_MESSAGE;
 }
 
@@ -1834,10 +1841,12 @@ r5_admin_guard_alert(BAlert* alert)
 		return B_BAD_VALUE;
 
 	// All marked copies first: a button left with its old message could
-	// not be pressed at all once the filter is there.
-	BMessage* messages[3] = { NULL, NULL, NULL };
+	// not be pressed at all once the filter is there. Every button, also
+	// a fourth one (the registrar's shut down window has four).
+	int32 count = alert->CountButtons();
+	std::vector<BMessage*> messages(count, (BMessage*)NULL);
 	status_t status = B_OK;
-	for (int32 i = 0; i < 3 && status == B_OK; i++) {
+	for (int32 i = 0; i < count && status == B_OK; i++) {
 		BButton* button = alert->ButtonAt(i);
 		if (button == NULL || button->Message() == NULL)
 			continue;
@@ -1859,19 +1868,28 @@ r5_admin_guard_alert(BAlert* alert)
 	}
 
 	if (status != B_OK) {
-		for (int32 i = 0; i < 3; i++)
+		for (int32 i = 0; i < count; i++)
 			delete messages[i];
 		delete input;
 		delete buttons;
 		return status;
 	}
 
-	for (int32 i = 0; i < 3; i++) {
+	for (int32 i = 0; i < count; i++) {
 		if (messages[i] != NULL)
 			alert->ButtonAt(i)->SetMessage(messages[i]);
 	}
 	alert->AddCommonFilter(input);
 	alert->AddCommonFilter(buttons);
+	// Before BAlert's own filter, which was added first and would press a
+	// button before these filters saw the key (review A).
+	BList* filters = alert->CommonFilterList();
+	if (filters != NULL) {
+		filters->RemoveItem(buttons);
+		filters->AddItem(buttons, 0);
+		filters->RemoveItem(input);
+		filters->AddItem(input, 0);
+	}
 	return B_OK;
 }
 
@@ -2224,4 +2242,27 @@ bool
 r5_add_on_path_is_trusted(const char* path)
 {
 	return r5_check_trusted_code(path, -1, false) == B_OK;
+}
+
+
+// #pragma mark - real keys (9 Dec 2026)
+
+
+bool
+r5_admin_key_is_down(const BMessage* message)
+{
+	if (message == NULL)
+		return false;
+	if (message->what == B_KEY_DOWN) {
+		const char* bytes = NULL;
+		int8 byte = 0;
+		if (message->FindString("bytes", &bytes) != B_OK || bytes == NULL
+			|| bytes[0] == 0
+			|| (message->FindInt8("byte", &byte) == B_OK
+				&& byte != (int8)bytes[0])) {
+			return false;
+		}
+	} else if (message->what != B_UNMAPPED_KEY_DOWN)
+		return false;
+	return admin_filter_key_is_down(message->GetInt32("key", -1));
 }
