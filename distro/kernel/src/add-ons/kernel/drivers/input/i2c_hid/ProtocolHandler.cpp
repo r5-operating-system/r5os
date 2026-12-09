@@ -19,7 +19,11 @@
 #include "KeyboardProtocolHandler.h"
 #include "MouseProtocolHandler.h"
 #include "TabletProtocolHandler.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include "TouchpadProtocolHandler.h"
+// SPDX-SnippetEnd
 
 
 ProtocolHandler::ProtocolHandler(HIDDevice *device, const char *basePath,

@@ -10,6 +10,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-09 - Licensing: every change in the kernel add-ons' Haiku copies marked with its author (SPDX audit, part 4)
+
+- **Problem:** the SPDX audit of the Haiku copies in `distro/` found R5 lines outside snippets and unchanged Haiku lines inside them in 79 files under `distro/kernel/src/add-ons` (USB, input, Bluetooth, file systems, power, network drivers). Many of those lines are not R5's: they are the RenkuOS and air/OS ports listed in `THIRD_PARTY_NOTICES.md` (David Beckman, rainygirl, atomozero, Bryan Irvine, Mas Ahmad Muhammad, duncanmcqueen, idumych, Felipe De Bene, jmgasper), haiku-pi blocks (Witold Bołt) and Janos Szenfner's ports, and many had no snippet.
+- **What changed:** 75 of the 79 files get their snippets set again from the Haiku original, with the tool of part 3 (#5158), now stricter: a line is Haiku's only when it is byte-identical to its line in Haiku's file (`haiku/` and Haiku's current `master`), so a Haiku line that R5 indented differently is R5's change and sits in a snippet. Who wrote a line: for each of the 59 upstream commits that R5's port commits name (air/OS and RenkuOS, read through the GitHub API), a line of the port commit (from `git blame`) is that author's only when its text is among the lines that upstream commit added to the same file; everything else in a port commit, and every other commit, is R5's. haiku-pi ports are Witold Bołt's and Janos Szenfner's own commits are his. Existing snippets of other authors are left as they are. Comments only: the code lines of all 75 files are unchanged.
+- **Limits:** `ehci.cpp`, `ohci.cpp`, `uhci.cpp` and exFAT `Volume.cpp` follow after #5145 (broken markers) is merged, because that pull request changes them. Many Haiku lines move out of snippets at their edge, which the spdx-snippet check accepts only with #5161; this pull request lands after #5161. A lone `}`, `{`, `else` or `break;` between changed lines, and the Haiku lines of a changed macro, stay inside a snippet.
+- **Tested:** `scripts/check-pr-policy.py` of #5161 passes (the one on `main` still fails the moved Haiku lines, as expected); the code lines of all 75 files are identical before and after. Not built (comment-only change).
+
 ## 2026-12-09 - Writan: chrome from libr5ui, one copy left
 
 - **Problem:** Sendan round 1 (#5101) moved Writan's glass chrome into libr5ui (`<ChromeView.h>`: `BChromeView`, `BChromeMenuBar`, `BToolSeparator`, `set_chrome_glass()`), but Writan kept its own copy in `Chrome.h`/`Chrome.cpp`, so there were two.

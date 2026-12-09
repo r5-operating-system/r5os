@@ -5,17 +5,29 @@ SubDirC++Flags -fno-rtti ;
 SubDirSysHdrs $(HAIKU_TOP) headers os drivers ;
 SubDirSysHdrs $(SUBDIR) $(DOTDOT) i2c_hid ;
 SubDirSysHdrs $(SUBDIR) $(DOTDOT) hid_shared ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+# SPDX-License-Identifier: MIT
 SubDirHdrs [ FDirName $(HAIKU_TOP) src add-ons kernel bus_managers acpi acpica include ] ;
 SubDirHdrs [ FDirName $(HAIKU_TOP) src add-ons kernel bus_managers acpi acpica include platform ] ;
+# SPDX-SnippetEnd
 UsePrivateHeaders [ FDirName kernel util ] input drivers device i2c ;
 UsePrivateKernelHeaders ;
 
 SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src add-ons kernel drivers input hid_shared ] ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 idumych
+# SPDX-License-Identifier: MIT
 SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src add-ons kernel drivers input i2c_hid ] ;
+# SPDX-SnippetEnd
 
 KernelAddon i2c_elan :
 	DeviceList.cpp
 	Driver.cpp
 	ELANDevice.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+# SPDX-License-Identifier: MIT
 	InputReadyLine.cpp
+# SPDX-SnippetEnd
 ;

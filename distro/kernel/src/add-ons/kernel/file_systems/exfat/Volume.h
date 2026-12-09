@@ -15,7 +15,11 @@
 
 
 #include "exfat.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include "exfat_update.h"
+// SPDX-SnippetEnd
 #include "system_dependencies.h"
 
 
@@ -113,8 +117,12 @@ public:
 
 			bool				IsValidSuperBlock();
 			bool				IsReadOnly() const
+								// SPDX-SnippetBegin
+								// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+								// SPDX-License-Identifier: MIT
 								{ return (atomic_get((int32*)&fFlags)
 									& VOLUME_READ_ONLY) != 0; }
+								// SPDX-SnippetEnd
 
 			Inode*				RootNode() const { return fRootNode; }
 			int					Device() const { return fDevice; }
@@ -149,6 +157,9 @@ public:
 			Inode *				FindInode(cluster_t cluster);
 			cluster_t			NextCluster(cluster_t cluster);
 			ino_t				GetIno(cluster_t cluster, uint32 offset,
+									// SPDX-SnippetBegin
+									// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+									// SPDX-License-Identifier: MIT
 									ino_t parent, uint32 dirCluster = 0,
 									uint64 dirLength = 0, uint8 dirFlags = 0,
 									bool dirRoot = false);
@@ -159,9 +170,6 @@ public:
 			void				SetDir(ino_t ino, uint32 dirCluster,
 									uint64 dirLength, uint8 dirFlags,
 									bool dirRoot);
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-			// SPDX-License-Identifier: MIT
 			exfat_store*		Store() { return &fStore; }
 			exfat_disk*			Disk() { return &fDisk; }
 			mutex*				AllocLock() { return &fAllocLock; }
@@ -176,17 +184,13 @@ public:
 			status_t			FlushDrive();
 			void				RegisterInode(Inode* inode);
 			void				UnregisterInode(Inode* inode);
-			// SPDX-SnippetEnd
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			// exFAT keeps no owners: the whole volume belongs to one person.
 			uid_t				OwnerUID() const { return fOwnerUID; }
 			gid_t				OwnerGID() const { return fOwnerGID; }
 			void				SetOwner(uid_t uid, gid_t gid)
 								{ fOwnerUID = uid; fOwnerGID = gid; }
 			void				SetOwnerFromArgs(const char* args);
-			// SPDX-SnippetEnd
+									// SPDX-SnippetEnd
 private:
 			ino_t				_NextID() { return fNextId++; }
 
@@ -196,7 +200,11 @@ private:
 			exfat_super_block	fSuperBlock;
 			char				fName[B_FILE_NAME_LENGTH];
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			int32				fFlags;
+			// SPDX-SnippetEnd
 			uint32				fBlockSize;
 			uint32				fEntriesPerBlock;
 			Inode*				fRootNode;
@@ -208,15 +216,11 @@ private:
 			NodeTree			fNodeTree;
 			InoTree				fInoTree;
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			mutex				fAllocLock;
 			exfat_store			fStore;
 			exfat_disk			fDisk;
-			// SPDX-SnippetEnd
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			uid_t				fOwnerUID;
 			gid_t				fOwnerGID;
 			// SPDX-SnippetEnd
