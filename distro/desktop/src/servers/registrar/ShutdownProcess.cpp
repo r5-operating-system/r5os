@@ -42,7 +42,6 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-#include <MessageFilter.h>
 #include <R5Admin.h>
 // SPDX-SnippetEnd
 
@@ -143,6 +142,12 @@ public:
 
 		fMessage.AddInt32("phase", INVALID_PHASE);
 		fMessage.AddInt32("team", -1);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The shut down process takes a time-out only with this mark.
+		r5_admin_mark_local(&fMessage);
+// SPDX-SnippetEnd
 	}
 
 	void SetPhase(int32 phase)
@@ -325,24 +330,18 @@ public:
 		fAbortedOKButton->SetMessage(message);
 		fAbortedOKButton->SetTarget(target);
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		// Only the person at the screen answers (issue #5155): the buttons'
-		// messages carry this team's token, which ShutdownProcess checks,
-		// and the window takes only real clicks and keys.
-		BButton* buttons[] = { fKillAppButton, fCancelShutdownButton,
-			fRebootSystemButton, fAbortedOKButton };
-		for (size_t i = 0; i < sizeof(buttons) / sizeof(buttons[0]); i++) {
-			status_t error = r5_admin_mark_local(buttons[i]->Message());
-			if (error != B_OK)
-				return error;
-		}
-		BMessageFilter* input = r5_admin_new_input_filter();
-		if (input == NULL)
-			return B_NO_MEMORY;
-		AddCommonFilter(input);
-		// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The window is the registrar's (uid 0), and every team may write
+		// to its port: only a real click or key presses a button, and the
+		// shut down process takes only the marked messages of these
+		// buttons (review A). The buttons get marked copies.
+		status_t status = r5_admin_guard_alert(this);
+		if (status != B_OK)
+			return status;
+		fKillAppMessage = fKillAppButton->Message();
+// SPDX-SnippetEnd
 
 		return B_OK;
 	}
@@ -806,6 +805,27 @@ ShutdownProcess::Init(BMessage* request)
 void
 ShutdownProcess::MessageReceived(BMessage* message)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Review A (9 Dec 2026): every team may write to this looper's port.
+	// What stops, cancels or ends the shut down, or kills the application
+	// it waits for, comes only from the registrar itself: its window's
+	// buttons, its time-out, its worker, and the debugger alerts the
+	// registrar checked (r5_admin_mark_local()).
+	switch (message->what) {
+		case MSG_PHASE_TIMED_OUT:
+		case MSG_KILL_APPLICATION:
+		case MSG_CANCEL_SHUTDOWN:
+		case MSG_REBOOT_SYSTEM:
+		case MSG_DONE:
+		case B_REG_TEAM_DEBUGGER_ALERT:
+			if (!r5_admin_is_local(message))
+				return;
+			break;
+	}
+// SPDX-SnippetEnd
+
 	switch (message->what) {
 		case B_SOME_APP_QUIT:
 		{
@@ -933,7 +953,13 @@ ShutdownProcess::MessageReceived(BMessage* message)
 		case MSG_DONE:
 		{
 			// notify the registrar that we're done
-			be_app->PostMessage(B_REG_SHUTDOWN_FINISHED, be_app);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			BMessage finished(B_REG_SHUTDOWN_FINISHED);
+			r5_admin_mark_local(&finished);
+			be_app->PostMessage(&finished, be_app);
+// SPDX-SnippetEnd
 			break;
 		}
 
@@ -1339,7 +1365,13 @@ ShutdownProcess::_Worker()
 	// this can happen only, if the shutdown process failed or was aborted:
 	// notify the looper
 	_SetPhase(DONE_PHASE);
-	PostMessage(MSG_DONE);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BMessage done(MSG_DONE);
+	r5_admin_mark_local(&done);
+	PostMessage(&done);
+// SPDX-SnippetEnd
 
 	return B_OK;
 }

@@ -1047,8 +1047,25 @@ KeyStoreServer::_ValidateAppAccess(Keyring& keyring, const app_info& appInfo,
 	// Accounts and privilege audit P14: "checksum" was the path, so any
 	// program put at an allowed path had the access. It is the SHA-256 of
 	// the program file now; a changed program is asked again.
+	// Review A (9 Dec 2026): the path is the one the program gave the
+	// roster when it registered, so another program of the person named an
+	// approved program there and got its keys. The file hashed must be the
+	// program the calling team runs, as the kernel names it (its
+	// B_APP_IMAGE), and that must be the file at the path.
+	image_info image;
+	int32 cookie = 0;
+	bool foundImage = false;
+	while (get_next_image_info(appInfo.team, &cookie, &image) == B_OK) {
+		if (image.type == B_APP_IMAGE) {
+			foundImage = true;
+			break;
+		}
+	}
+	if (!foundImage || path.InitCheck() != B_OK)
+		return B_NOT_ALLOWED;
 	BString checksum;
-	result = _ProgramChecksum(path.Path(), checksum);
+	result = _ProgramChecksum(path.Path(), image.device, image.node,
+		checksum);
 	if (result != B_OK)
 		return result;
 	result = B_OK;
@@ -1098,10 +1115,12 @@ KeyStoreServer::_ValidateAppAccess(Keyring& keyring, const app_info& appInfo,
 // SPDX-License-Identifier: MIT
 /*!	The SHA-256 of the program file, as "sha256:" and hex. Read through an
 	open file, the result kept per path while the file's inode, size and
-	modification time stay the same.
+	modification time stay the same. The open file must be \a device and
+	\a node (the caller's B_APP_IMAGE), or B_NOT_ALLOWED.
 */
 status_t
-KeyStoreServer::_ProgramChecksum(const char* path, BString& checksum)
+KeyStoreServer::_ProgramChecksum(const char* path, dev_t device, ino_t node,
+	BString& checksum)
 {
 	static BString sPath;
 	static BString sChecksum;
@@ -1116,7 +1135,8 @@ KeyStoreServer::_ProgramChecksum(const char* path, BString& checksum)
 	if (fd < 0)
 		return errno;
 	struct stat st;
-	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)
+		|| st.st_dev != device || st.st_ino != node) {
 		close(fd);
 		return B_NOT_ALLOWED;
 	}

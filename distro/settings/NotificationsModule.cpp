@@ -494,8 +494,11 @@ load_state(status_t* statusOut)
 		if (store.FindData(kAppUsageName, kAppUsageType, i, &data,
 			&flatSize) != B_OK)
 			continue;
+		// The flat message is read within its own size: a damaged
+		// settings file must not make Settings read past it.
+		BMemoryIO flat(data, flatSize);
 		BMessage inner;
-		if (inner.Unflatten((const char*)data) != B_OK)
+		if (flatSize <= 0 || inner.Unflatten(&flat) != B_OK)
 			continue;
 		AppFilter app;
 		const char* name = inner.GetString("name", "");

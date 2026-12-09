@@ -553,11 +553,29 @@ LaunchDaemon::_QuerySession(uid_t user) const
 }
 
 
+/*!	Review A (9 Dec 2026): a message forwarded to a session daemon kept
+	the proxy's stamp, with this daemon's secret (r5_admin_proxy_start()),
+	in a team of the person. The stamp is removed once this daemon has
+	decided by it. It is removed from the message itself, not from a copy:
+	a copy loses the flag that the sender waits for a reply
+	(BMessage::operator=), and the original would answer B_NO_REPLY.
+*/
+static void
+remove_sender_stamp(BMessage* message)
+{
+	message->RemoveName("_r5_sender_uid");
+	message->RemoveName("_r5_sender_gid");
+	message->RemoveName("_r5_sender_team");
+	message->RemoveName("_r5_proxy_secret");
+}
+
+
 //!	Forwards a question about a job or a target of a session; answers
 //!	B_NAME_NOT_FOUND when there is none, so the sender does not wait.
 void
 LaunchDaemon::_ForwardQuery(uid_t user, BMessage* message)
 {
+	remove_sender_stamp(message);
 	Session* session = _QuerySession(user);
 	if (session == NULL || session->Daemon().SendMessage(message) != B_OK) {
 		BMessage reply((uint32)B_NAME_NOT_FOUND);
@@ -2457,6 +2475,12 @@ LaunchDaemon::_ForwardEventMessage(uid_t user, BMessage* message)
 {
 	if (fUserMode)
 		return;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	remove_sender_stamp(message);
+// SPDX-SnippetEnd
 
 	// Forward event to user launch_daemon(s)
 	if (user == 0) {

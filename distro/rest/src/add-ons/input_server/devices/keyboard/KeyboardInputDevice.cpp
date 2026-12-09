@@ -27,6 +27,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <List.h>
+#include <R5Admin.h>
 #include <Roster.h>
 // SPDX-SnippetEnd
 
@@ -381,6 +382,12 @@ KeyboardDevice::_ControlThread()
 			if (fOwner->fTeamMonitorWindow != NULL) {
 				BMessage message(kMsgCtrlAltDelPressed);
 				message.AddBool("key down", isKeyDown);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// Team Monitor takes it only with this team's mark.
+				r5_admin_mark_local(&message);
+				// SPDX-SnippetEnd
 				fOwner->fTeamMonitorWindow->PostMessage(&message);
 			}
 
