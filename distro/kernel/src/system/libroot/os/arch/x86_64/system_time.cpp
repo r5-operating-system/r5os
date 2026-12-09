@@ -38,21 +38,22 @@ tsc_since_base(uint64_t tsc)
 	// behind gives 0, not a value near 2^64.
 	return tsc > cv_base ? tsc - cv_base : 0;
 }
-// SPDX-SnippetEnd
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 // R5: the four readers count from cv_base (tsc_since_base()). The kernel does
 // not use them (kernel_read_tsc()).
 #ifndef _KERNEL_MODE
+// SPDX-SnippetEnd
 static int64_t
 __system_time_lfence()
 {
 	__builtin_ia32_lfence();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	__uint128_t time = static_cast<__uint128_t>(tsc_since_base(__rdtsc()))
 		* cv_factor;
+	// SPDX-SnippetEnd
 	return time >> 64;
 }
 
@@ -61,8 +62,12 @@ static int64_t
 __system_time_rdtscp()
 {
 	uint32_t aux;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	__uint128_t time
 		= static_cast<__uint128_t>(tsc_since_base(__rdtscp(&aux))) * cv_factor;
+	// SPDX-SnippetEnd
 	return time >> 64;
 }
 
@@ -71,8 +76,12 @@ static int64_t
 __system_time_nsecs_lfence()
 {
 	__builtin_ia32_lfence();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	__uint128_t t = static_cast<__uint128_t>(tsc_since_base(__rdtsc()))
 		* cv_factor_nsec;
+	// SPDX-SnippetEnd
 	return t >> 32;
 }
 
@@ -81,19 +90,22 @@ static int64_t
 __system_time_nsecs_rdtscp()
 {
 	uint32_t aux;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	__uint128_t t = static_cast<__uint128_t>(tsc_since_base(__rdtscp(&aux)))
 		* cv_factor_nsec;
+	// SPDX-SnippetEnd
 	return t >> 32;
 }
-#endif	// !_KERNEL_MODE
-
-
-// SPDX-SnippetEnd
-
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#endif	// !_KERNEL_MODE
+
+
+
+
 #ifdef _KERNEL_MODE
 /*!	R5: the kernel calls system_time() on every entry and exit. There it reads
 	the TSC directly, without the function pointer: "lfence; rdtsc" by
@@ -112,8 +124,12 @@ kernel_read_tsc()
 	return (static_cast<uint64_t>(high) << 32) | low;
 }
 #else
+// SPDX-SnippetEnd
 static int64_t (*sSystemTime)(void) = __system_time_lfence;
 static int64_t (*sSystemTimeNsecs)(void) = __system_time_nsecs_lfence;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #endif
 // SPDX-SnippetEnd
 
@@ -149,13 +165,9 @@ __x86_setup_system_time(uint64_t cv, uint64_t cv_nsec)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #endif
-// SPDX-SnippetEnd
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 /*!	R5: set once, before __x86_setup_system_time(): by the kernel from
 	x86_init_tsc(), by libroot from the commpage (__arch_init_time()). Not
 	exported from libroot.so.

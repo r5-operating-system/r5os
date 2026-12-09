@@ -10,7 +10,11 @@
 #include "DataStream.h"
 
 #include "Volume.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include "exfat_update.h"
+// SPDX-SnippetEnd
 
 
 //#define TRACE_EXFAT
@@ -40,18 +44,22 @@ DataStream::~DataStream()
 
 
 status_t
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 DataStream::FindBlock(off_t pos, off_t& physical, off_t *_length, off_t maxRun)
 {
 	if (pos < 0)
 		return B_BAD_VALUE;
+// SPDX-SnippetEnd
 	if (pos >= fSize) {
 		TRACE("FindBlock: offset larger than size\n");
 		return B_ENTRY_NOT_FOUND;
 	}
+	cluster_t cluster = fInode->StartCluster();
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
-	cluster_t cluster = fInode->StartCluster();
 	exfat_disk* disk = fVolume->Disk();
 	uint32 heap = disk->cluster_count + 1;
 	if (cluster < 2 || cluster > heap) {
@@ -61,8 +69,12 @@ DataStream::FindBlock(off_t pos, off_t& physical, off_t *_length, off_t maxRun)
 				" cluster %" B_PRIu32 " heap %" B_PRIu32 "\n",
 				fInode->ID(), pos, cluster, heap);
 		}
+	// SPDX-SnippetEnd
 		return B_BAD_DATA;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	uint64 clusterIndex = (uint64)pos / kClusterSize;
 	uint64 within = (uint64)pos % kClusterSize;
 	if (fInode->IsContiguous()) {
@@ -116,9 +128,9 @@ DataStream::FindBlock(off_t pos, off_t& physical, off_t *_length, off_t maxRun)
 	}
 	if (_length != NULL)
 		*_length = run;
-	// SPDX-SnippetEnd
 	TRACE("inode %" B_PRIdINO ": pos %" B_PRIdOFF ", %" B_PRIdOFF "\n",
 		fInode->ID(), pos, physical);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 

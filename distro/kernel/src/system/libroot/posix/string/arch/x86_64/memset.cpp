@@ -16,9 +16,9 @@
 #ifndef _KERNEL_MODE
 #include <immintrin.h>
 #endif
-// SPDX-SnippetEnd
 
 #include <r5_x86_cpu.h>
+// SPDX-SnippetEnd
 
 
 static inline void
@@ -159,6 +159,9 @@ memset_small(uint8_t* destination, uint8_t value, size_t length)
 			length -= 8;
 		}
 		*end = packed;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	} else if (length >= 4) {
 		uint32_t packed = static_cast<uint32_t>(value) * 0x01010101u;
 		__builtin_memcpy(destination, &packed, 4);
@@ -173,9 +176,6 @@ memset_small(uint8_t* destination, uint8_t value, size_t length)
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 using MemsetBulk = void (*)(uint8_t*, uint8_t, size_t);
 
 static MemsetBulk sMemsetBulk = memset_sse;
@@ -183,6 +183,7 @@ static size_t sMemsetStreaming;
 static size_t sMemsetRepFrom = 2048;
 static int sMemsetUseAvx2;
 static int sMemsetChosen;
+	// SPDX-SnippetEnd
 
 
 extern "C" void*
@@ -195,6 +196,9 @@ memset(void* ptr, int chr, size_t length)
 		return ptr;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	MemsetBulk bulk;
 	size_t streaming;
 	size_t repFrom;
@@ -233,6 +237,7 @@ memset(void* ptr, int chr, size_t length)
 			memset_avx2(destination, value, length);
 		else
 #endif
+	// SPDX-SnippetEnd
 			memset_sse(destination, value, length);
 		return ptr;
 	}
@@ -240,4 +245,3 @@ memset(void* ptr, int chr, size_t length)
 	memset_repstos(destination, value, length);
 	return ptr;
 }
-// SPDX-SnippetEnd
