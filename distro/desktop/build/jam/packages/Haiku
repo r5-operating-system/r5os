@@ -499,7 +499,12 @@ AddFilesToPackage add-ons input_server devices :
 AddFilesToPackage add-ons input_server filters :
 	padblocker
 	screen_saver
-	shortcut_catcher
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	# No shortcut_catcher: it ran a person's shortcuts in input_server, as
+	# uid 0. input_agent runs them as the person (docs/MULTIUSER.md).
+# SPDX-SnippetEnd
 	switch_workspace
 	;
 AddDirectoryToPackage add-ons input_server methods ;
