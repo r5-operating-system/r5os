@@ -230,7 +230,7 @@ public:
 		rgb_color dotColor = fDevice.connected && IsEnabled()
 			? ui_color(B_SUCCESS_COLOR) : faint_color(text, background);
 		owner->SetHighColor(dotColor);
-		owner->FillEllipse(dotFrame);
+		r5_fill_ellipse(owner, dotFrame);
 		owner->SetHighColor(faint_color(text, background));
 		owner->DrawString(state.String(), BPoint(stateLeft, baseline));
 

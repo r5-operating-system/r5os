@@ -27,6 +27,7 @@
 #include <GradientLinear.h>
 #include <InterfaceDefs.h>
 #include <LayoutUtils.h>
+#include <R5UI.h>
 #include <Shape.h>
 #include <MessageRunner.h>
 #include <Messenger.h>
@@ -121,7 +122,7 @@ box_body(const painter& p)
 	p.view->SetHighColor(p.body);
 	BRect r = p.MapRect(10, 44, 380, 170);
 	float radius = p.Size(26);
-	p.view->FillRoundRect(r, radius, radius);
+	r5_fill_round_rect(p.view, r, radius, radius);
 	p.view->SetHighColor(p.line);
 	p.view->SetPenSize(std::max(1.0f, p.Size(2)));
 	p.view->StrokeRoundRect(r, radius, radius);
@@ -170,7 +171,7 @@ key(const painter& p, float cx, float cy, float radius, bool pressed,
 {
 	BRect r = p.MapRect(cx - radius, cy - radius, 2 * radius, 2 * radius);
 	p.view->SetHighColor(pressed ? p.lit : p.key);
-	p.view->FillEllipse(r);
+	r5_fill_ellipse(p.view, r);
 	p.view->SetHighColor(pressed ? p.litLine : p.line);
 	p.view->SetPenSize(std::max(1.0f, p.Size(1.6f)));
 	p.view->StrokeEllipse(r);
@@ -209,7 +210,7 @@ stick(const painter& p, float cx, float cy, float radius, int16 x, int16 y,
 	BRect ring = p.MapRect(cx - radius, cy - radius, 2 * radius, 2 * radius);
 	if (pressed) {
 		p.view->SetHighColor(p.lit);
-		p.view->FillEllipse(ring);
+		r5_fill_ellipse(p.view, ring);
 	}
 	p.view->SetHighColor(p.line);
 	p.view->SetPenSize(std::max(1.0f, p.Size(2)));
@@ -223,7 +224,7 @@ stick(const painter& p, float cx, float cy, float radius, int16 x, int16 y,
 	bool moved = abs(x) > 6000 || abs(y) > 6000;
 	p.view->SetHighColor(pressed ? p.onLit : (moved ? p.lit : p.line));
 	float dot = 8;
-	p.view->FillEllipse(p.MapRect(cx + dx - dot, cy + dy - dot, 2 * dot,
+	r5_fill_ellipse(p.view, p.MapRect(cx + dx - dot, cy + dy - dot, 2 * dot,
 		2 * dot));
 }
 
@@ -364,7 +365,7 @@ trigger_cap(BView* view, const painter& p, const model_painter& m,
 	float radius = capWidth * 0.3f;
 
 	view->SetHighColor(p.key);
-	view->FillRoundRect(cap, radius, radius);
+	r5_fill_round_rect(view, cap, radius, radius);
 	float fraction = std::min(1.0f, std::max(0.0f, value / 32767.0f));
 	if (fraction > 0) {
 		BRect fill = cap;
@@ -372,7 +373,7 @@ trigger_cap(BView* view, const painter& p, const model_painter& m,
 		view->PushState();
 		view->ClipToRect(fill);
 		view->SetHighColor(p.lit);
-		view->FillRoundRect(cap, radius, radius);
+		r5_fill_round_rect(view, cap, radius, radius);
 		view->PopState();
 	}
 	view->SetHighColor(p.line);

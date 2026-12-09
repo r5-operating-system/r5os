@@ -6,6 +6,8 @@
 
 #include "CardDrawing.h"
 
+#include "R5UI.h"
+
 #include <Font.h>
 #include <InterfaceDefs.h>
 #include <Region.h>
@@ -109,10 +111,8 @@ r5ui_draw_tag(BView* view, BRect frame, const char* label, const BFont& font,
 	drawing_mode oldMode = view->DrawingMode();
 	rgb_color oldLow = view->LowColor();
 
-	view->SetDrawingMode(B_OP_COPY);
-	view->SetHighColor(fill);
 	float radius = round ? frame.Height() / 2 : 0.0f;
-	view->FillRoundRect(frame, radius, radius);
+	r5ui_fill_round_rect(view, frame, radius, fill);
 
 	if (label != NULL && label[0] != '\0') {
 		font_height height;
@@ -129,6 +129,51 @@ r5ui_draw_tag(BView* view, BRect frame, const char* label, const BFont& font,
 	view->SetFont(&oldFont);
 	view->SetDrawingMode(oldMode);
 	view->SetLowColor(oldLow);
+}
+
+
+void
+r5ui_fill_round_rect(BView* view, BRect frame, float radius, rgb_color color)
+{
+	if (view == NULL)
+		return;
+	view->SetHighColor(color);
+	r5_fill_round_rect(view, frame, radius, radius);
+}
+
+
+void
+r5ui_fill_framed(BView* view, BRect frame, float radius, rgb_color line,
+	rgb_color face, float width)
+{
+	if (view == NULL)
+		return;
+	width = std::max(width, 1.0f);
+	r5ui_fill_round_rect(view, frame, radius, line);
+	BRect inner = frame.InsetByCopy(width, width);
+	if (inner.IsValid())
+		r5ui_fill_round_rect(view, inner, std::max(radius - width, 0.0f), face);
+}
+
+
+void
+r5ui_fill_ellipse(BView* view, BRect frame, rgb_color color)
+{
+	if (view == NULL)
+		return;
+	view->SetHighColor(color);
+	r5_fill_ellipse(view, frame);
+}
+
+
+void
+r5ui_fill_ellipse(BView* view, BPoint center, float radiusX, float radiusY,
+	rgb_color color)
+{
+	if (view == NULL)
+		return;
+	view->SetHighColor(color);
+	r5_fill_ellipse(view, center, radiusX, radiusY);
 }
 
 

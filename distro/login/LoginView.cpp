@@ -114,7 +114,7 @@ public:
 		rgb_color document = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
 		float radius = bounds.Height() / 2;
 		SetHighColor(mix_color(document, accent, 40));
-		FillRoundRect(bounds, radius, radius);
+		r5_fill_round_rect(this, bounds, radius, radius);
 
 		BFont font;
 		GetFont(&font);

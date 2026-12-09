@@ -190,7 +190,7 @@ Public: **R5 YYYY.N**, in full R5 Operating System YYYY.N (`2026.1`, …). New y
 
 Integer **build** in `distro/BUILD` (authoritative). Sequence: `10001`, `10002`, `10003`, … Never reuse or reset. About R5 is the Settings page `about`. Its header card shows `Version YYYY.N-dev • <arch> • Build N`, from `r5_os_version.h`. What's new is a page of its own under About R5; every section heading carries the version and build (`R5 <VERSION> Build <N> - Title`), newest first, so the current version and build are its first line. Do not hardcode a build number in About R5, the splash, or `wsl-install-branding.sh`.
 
-Jam `HAIKU_REVISION` is `r5-` plus the VERSION string (`scripts/r5-version.sh --revision`), not the build number. Do not use Haiku `hrev` as the distro version. Keep upstream hrev only where it is still needed for debugging.
+Jam `HAIKU_REVISION` is `r5-<BUILD>-<VERSION>` (`scripts/r5-version.sh --revision`), so every package version is `r1~beta6_r5_<BUILD>_<VERSION>-1` and the build number decides which build is newer, never a label such as `dev` or `alpha` (owner, 9 Dec 2026). Do not use Haiku `hrev` as the distro version. Keep upstream hrev only where it is still needed for debugging.
 
 Bump `distro/BUILD` by **exactly one** when adding a **What's new** section (`distro/WHATSNEW`). Do not bump on every jam. Headings: `R5 <VERSION> Build <N> - Title`. Newest build first. Preserve older build sections; do not reassign history.
 
