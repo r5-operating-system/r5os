@@ -60,6 +60,7 @@ def copy_sources() -> None:
         "LoginView.h",
         "LoginWindow.cpp",
         "LoginWindow.h",
+        "MachineFileTool.cpp",
         "R5Desktop.cpp",
         "SessionLog.h",
         "SignInBackground.cpp",
