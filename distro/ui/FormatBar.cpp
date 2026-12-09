@@ -26,6 +26,7 @@
 #include <Catalog.h>
 #include <Clipboard.h>
 #include <Font.h>
+#include <GroupView.h>
 #include <LayoutBuilder.h>
 #include <MenuField.h>
 #include <MenuItem.h>

@@ -35,9 +35,11 @@
 #include <Application.h>
 #include <Bitmap.h>
 #include <Catalog.h>
+#include <Entry.h>
 #include <File.h>
 #include <FindDirectory.h>
 #include <IconUtils.h>
+#include <Messenger.h>
 #include <Node.h>
 #include <NodeInfo.h>
 #include <Path.h>

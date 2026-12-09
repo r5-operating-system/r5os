@@ -39,6 +39,13 @@
 #include <ControlLook.h>
 #include <DataIO.h>
 #include <Directory.h>
+#include <Entry.h>
+#include <fs_attr.h>
+#include <GroupView.h>
+#include <MailComponent.h>
+#include <Messenger.h>
+#include <ObjectList.h>
+#include <Path.h>
 #include <E-mail.h>
 #include <File.h>
 #include <FilePanel.h>

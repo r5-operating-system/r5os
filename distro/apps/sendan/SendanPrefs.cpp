@@ -33,6 +33,7 @@
 #include <Message.h>
 #include <Node.h>
 #include <NodeInfo.h>
+#include <ObjectList.h>
 #include <Path.h>
 #include <Window.h>
 

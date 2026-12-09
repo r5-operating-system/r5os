@@ -25,6 +25,7 @@
 #include <Bitmap.h>
 #include <Clipboard.h>
 #include <DataIO.h>
+#include <Font.h>
 #include <Message.h>
 #include <MenuItem.h>
 #include <PopUpMenu.h>
