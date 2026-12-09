@@ -11,6 +11,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 <!-- changelog-archive: end -->
 ## 2026-12-09 - R5Book: after #5096, #5109 and #5110 (keep only once they are merged)
 
+## 2026-12-09 - Sound and video: no demo add-ons, VST plug-ins load only in your own program (root services audit, part 5)
+
+- **Problem:** media_addon_server runs as uid 0 and loads every media add-on. Haiku's VST host loaded every VST plug-in it found, also in the folders of the person's home, in that server at start, so a plug-in file ran as root (R16d). The test tone and test video producers are developer demos that also ran there.
+- **What changed (owner's choice, 9 Dec 2026):**
+  - The test tone (`tone_producer_demo`) and test video (`video_producer_demo`) add-ons are no longer in the regular image (`hook_demo_addons()` in `scripts/apply-media.py`). Their source stays in the tree.
+  - The VST host (`vst_host/VSTAddOn.cpp` and `.h`, copied into `distro/media`) stays. Its flavors are local (`B_FLAVOR_IS_LOCAL`), as the video window's since #5116: a VST node is made in the program of the person who asks for it, as that person. media_addon_server already refuses a global request for a local flavor, and the add-on also refuses to make a node as uid 0.
+  - Listing the flavors loads no plug-in: a flavor is a plug-in's file name, from the system folders (`B_SYSTEM_NONPACKAGED_ADDONS_DIRECTORY` and `B_SYSTEM_ADDONS_DIRECTORY`, `media/vstplugins`), never from a home. In the person's program the plug-in of that name is looked for in those folders first, then in the person's own (`find_directory()` for `B_USER_NONPACKAGED_ADDONS_DIRECTORY` and `B_USER_ADDONS_DIRECTORY`), and loaded there. No links are followed, at most 4 folders deep and 256 plug-ins.
+- **Limits:** the list of VST flavors comes from media_addon_server, so a plug-in that is only in a person's own folder is not listed and cannot be chosen (#5157); a person's file with the same name as a system plug-in is not used either (the system's comes first). A program that asks for a VST node with `B_FLAVOR_IS_GLOBAL` now gets an error and has to ask for a local one (Cortex's add-on host asks without flags, which is local). Plug-ins must be put in the system non-packaged folder by an administrator to be listed.
+- **Tested:** not built and not run (no build in this session). The lead builds; checklist in the ready-to-build note.
+
 ## 2026-12-09 - Sound and video: one person cannot change another's devices or settings files (root services audit, part 3)
 
 - **Problem:** the root services audit (`docs/reviews/AUDIT-ROOT-SERVICES-2026-12.md`, PR #5120) found that media_server and the media add-ons (uid 0) write and read their settings in `/boot/home` by plain path (R10: `MDefaultManager`, `System Audio Mixer`, `multi_audio_settings`, the `virtual_surround` switch; the mixer opened its file read-write and created it through a link), that `MDefaultManager`'s category count was not limited (R19), and that any program, also one on a hidden desktop, could change the default devices, the system sounds, the volume and the settings of the sound and video devices, or connect the microphone or camera (R16).
