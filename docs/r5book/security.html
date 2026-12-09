@@ -202,13 +202,14 @@
 			<table class="spec">
 				<tr><th>Account</th><th>uid</th><th>Groups</th><th>Home</th><th>Notes</th></tr>
 				<tr><td><code>root</code></td><td>0</td><td></td><td><code>/boot/system/var/root</code></td><td>Locked: <code>!</code> in <code>/etc/shadow</code>. Nobody signs in as root. System services run as uid 0.</td></tr>
-				<tr><td>The administrator, <code>user</code></td><td>1001</td><td><code>users</code>, <code>admin</code></td><td><code>/boot/home</code></td><td>A person, not root. Being in group <code>admin</code> is what makes someone an administrator.</td></tr>
+				<tr><td>The administrator, <code>user</code></td><td>1001</td><td><code>users</code>, <code>admin</code></td><td><code>/boot/home/users/user</code>, mode 0700</td><td>A person, not root. Being in group <code>admin</code> is what makes someone an administrator.</td></tr>
 				<tr><td>A standard account</td><td>a free uid above 1000</td><td><code>users</code></td><td><code>/boot/home/users/&lt;name&gt;</code>, mode 0700</td><td>Changes only their own things. Machine settings need an administrator.</td></tr>
 				<tr><td>The guest</td><td>recorded in <code>r5-guest-uid</code></td><td></td><td><code>/boot/home/users/guest</code></td><td>Off by default. Its home is wiped at log out. Recognise it with <code>r5_admin_is_system_guest()</code>, never by the name.</td></tr>
 				<tr><td><code>sshd</code></td><td>1000</td><td></td><td></td><td>A system login, not a person.</td></tr>
 			</table>
-			<p>Anyone can list the names directly under <code class="inline">/boot/home</code> (mode 0755), but
-			not what is inside the private folders. <code class="inline">/boot/home/Shared</code> (mode 01777) is
+			<p><code class="inline">/boot/home</code> is a system folder owned by root (mode 0755). It holds only
+			<code class="inline">users</code> and <code class="inline">Shared</code>; anyone can list the homes in
+			<code class="inline">users</code>, but not what is inside them. <code class="inline">/boot/home/Shared</code> (mode 01777) is
 			open to everybody. Anyone can put a file there, and only its owner, the administrator whose desktop
 			is shown and uid 0 can delete it. Passwords are stored as Argon2id in
 			<code class="inline">/etc/shadow</code> (mode 0600). <a href="accounts.html">Accounts and sessions</a>
