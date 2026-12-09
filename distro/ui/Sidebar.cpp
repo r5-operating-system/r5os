@@ -24,6 +24,7 @@
 
 #include "Sidebar.h"
 
+#include "CardDrawing.h"
 #include "R5ModernStyle.h"
 
 #include <Catalog.h>
@@ -180,9 +181,9 @@ BSidebar::Draw(BRect updateRect)
 				block.InsetBy(roundf(u * 6.0f), 0);
 				radius = roundf(be_plain_font->Size() * 8 / 12);
 			}
-			SetHighColor(mix_color(ui_color(B_LIST_BACKGROUND_COLOR),
-				ui_color(B_CONTROL_HIGHLIGHT_COLOR), 40));
-			FillRoundRect(block, radius, radius);
+			r5ui_fill_round_rect(this, block, radius,
+				mix_color(ui_color(B_LIST_BACKGROUND_COLOR),
+					ui_color(B_CONTROL_HIGHLIGHT_COLOR), 40));
 			haveGroup = false;
 		}
 		itemFrame.top = itemFrame.bottom + 1;

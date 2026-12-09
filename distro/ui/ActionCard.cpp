@@ -34,6 +34,7 @@
 #include <Message.h>
 #include <Window.h>
 
+#include <algorithm>
 #include <math.h>
 #include <new>
 #include <stdio.h>
@@ -186,20 +187,18 @@ BActionCard::Draw(BRect updateRect)
 	// The corners show the parent (BCard's B_TRANSPARENT_BACKGROUND).
 	float radius = r5ui_modern_controls()
 		? roundf(be_plain_font->Size() * 8 / 12) : 0.0f;
-	SetHighColor(base);
-	FillRoundRect(Bounds(), radius, radius);
 	rgb_color border = tint_color(panel, B_DARKEN_2_TINT);
 	if ((flags & BControlLook::B_HOVER) != 0)
 		border = accent;
 	if ((flags & BControlLook::B_FOCUSED) != 0)
 		border = ui_color(B_KEYBOARD_NAVIGATION_COLOR);
-	SetHighColor(border);
-	StrokeRoundRect(Bounds(), radius, radius);
+	// The border and the ring are filled, so their arcs match the sides.
 	if ((flags & (BControlLook::B_HOVER | BControlLook::B_ACTIVATED)) != 0) {
-		SetHighColor(mix_color(base, accent, 70));
-		BRect ring = Bounds().InsetByCopy(1, 1);
-		StrokeRoundRect(ring, radius, radius);
-	}
+		r5ui_fill_round_rect(this, Bounds(), radius, border);
+		r5ui_fill_framed(this, Bounds().InsetByCopy(1, 1),
+			std::max(radius - 1, 0.0f), mix_color(base, accent, 70), base);
+	} else
+		r5ui_fill_framed(this, Bounds(), radius, border, base);
 
 	// Padding is u*10 by u*14. The icon is roundf(u*44), then a gap of u*12.
 	float u = unit();
