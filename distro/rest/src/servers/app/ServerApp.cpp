@@ -34,62 +34,45 @@
 // SPDX-License-Identifier: MIT
 
 #include <OS.h>
-#include <grp.h>
+#include <R5Admin.h>
+#include <String.h>
 #include <pwd.h>
-#include <sys/stat.h>
-#include <time.h>
 
 
+/*!	Accounts and privilege audit P19 (9 Dec 2026, R5 Operating System
+	Contributors). Every program of an administrator could change the
+	screen without the lock, while an administrator also starts locked
+	(owner's choice, 2 Dec 2026). The owner's rule of 9 Dec 2026:
+	- a change for now (a game going full screen) is free for the person
+	  whose desktop is shown;
+	- a change that is kept (Screen, "make default") needs the lock opened
+	  (r5_admin_sender_elevated(): uid 0 or Login's grant), also for an
+	  administrator.
+*/
 static bool
-r5_screen_change_allowed(team_id team)
+r5_screen_change_allowed(team_id team, bool makeDefault)
 {
 	team_info info;
 	if (get_team_info(team, &info) != B_OK)
 		return false;
-	if (info.uid == 0)
+	r5_admin_sender sender;
+	sender.uid = info.uid;
+	sender.gid = info.gid;
+	sender.team = team;
+	if (r5_admin_sender_elevated(sender))
 		return true;
-
-	struct passwd* pwd = getpwuid(info.uid);
-	if (pwd != NULL && pwd->pw_dir != NULL
-		&& strcmp(pwd->pw_dir, "/boot/home") == 0) {
-		return true;
-	}
-	if (pwd != NULL && pwd->pw_name != NULL) {
-		const char* groups[] = { "admin", "wheel", NULL };
-		for (int32 i = 0; groups[i] != NULL; i++) {
-			struct group* group = getgrnam(groups[i]);
-			if (group == NULL || group->gr_mem == NULL)
-				continue;
-			for (int32 member = 0; group->gr_mem[member] != NULL; member++) {
-				if (strcmp(group->gr_mem[member], pwd->pw_name) == 0)
-					return true;
-			}
-		}
-	}
-
-	FILE* file = fopen("/boot/system/settings/r5-machine-unlock", "r");
-	if (file == NULL)
+	if (makeDefault)
 		return false;
-	// Login's file (uid 0, not writable by group or others), the same check
-	// as libr5admin's team_in_grant_file() (installer audit M2).
-	struct stat st;
-	if (fstat(fileno(file), &st) != 0 || st.st_uid != 0
-		|| (st.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
-		fclose(file);
+
+	BString login;
+	if (r5_admin_active_session(login) != B_OK)
 		return false;
-	}
-	bool allowed = false;
-	char line[128];
-	while (fgets(line, (int)sizeof(line), file) != NULL) {
-		long granted = 0;
-		long long until = 0;
-		if (sscanf(line, "team %ld until %lld", &granted, &until) == 2
-			&& (team_id)granted == team && (time_t)until > time(NULL)) {
-			allowed = true;
-		}
-	}
-	fclose(file);
-	return allowed;
+	struct passwd entry;
+	struct passwd* result = NULL;
+	char buffer[2048];
+	return getpwnam_r(login.String(), &entry, buffer, sizeof(buffer), &result)
+			== 0
+		&& result != NULL && result->pw_uid == info.uid;
 }
 
 
@@ -3486,7 +3469,8 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-			if (status == B_OK && !r5_screen_change_allowed(ClientTeam()))
+			if (status == B_OK
+				&& !r5_screen_change_allowed(ClientTeam(), makeDefault))
 				status = B_PERMISSION_DENIED;
 
 // SPDX-SnippetEnd

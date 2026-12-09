@@ -269,8 +269,12 @@ BToolButton::Draw(BRect updateRect)
 	if (IsEnabled() && on)
 		ink = dark ? blend(accent, make_color(255, 255, 255, 255), 0.55f)
 			: blend(accent, text, 0.35f);
-	if (!IsEnabled())
-		ink = with_alpha(text, 90);
+	if (!IsEnabled()) {
+		// An opaque gray, not the text colour at alpha 90: app_server adds
+		// up the coverage where a glyph's or a stroke's parts overlap, and
+		// a translucent colour showed dark specks in the letters on glass.
+		ink = blend(panel, text, 90 / 255.0f);
+	}
 
 	float side = px(16);
 	float barHeight = fData->hasBar ? px(3) : 0;
@@ -323,7 +327,9 @@ BToolButton::Draw(BRect updateRect)
 		BRect bar(content.left, content.bottom + gap, content.right,
 			content.bottom + gap + barHeight - 1);
 		if (fData->bar.alpha == 0) {
-			SetHighColor(with_alpha(text, IsEnabled() ? 110 : 50));
+			// opaque, as the ink: the corners of the stroke overlap
+			SetHighColor(blend(panel, text, (IsEnabled() ? 110 : 50)
+				/ 255.0f));
 			StrokeRoundRect(bar, 2, 2);
 		} else {
 			rgb_color color = fData->bar;

@@ -308,5 +308,12 @@ bool		r5_is_windows_volume(const BPartition* partition);
 status_t	r5_get_esp_system_folders(const char* mountPoint,
 				BStringList* folders);
 
+// Added 9 Dec 2026 (installer and recovery audit A6). True for a disk
+// that is plugged in from outside: removable media, or any disk on USB or
+// a memory card reader (/dev/disk/usb/, /dev/disk/mmc/), also one that
+// says it is fixed (a USB hard disk or SSD). Never the disk R5 started
+// from, and false when that disk is not known. Reads only.
+bool		r5_is_external_disk(const BDiskDevice* device);
+
 
 #endif	// _R5_STORAGE_H

@@ -1,6 +1,9 @@
 /*
  * Copyright 2005-2010, Ingo Weinhold, ingo_weinhold@gmx.de.
  * Distributed under the terms of the MIT License.
+ *
+ * R5 Operating System modifications in this file are MIT. They are wrapped
+ * in SPDX-Snippet markers.
  */
 
 
@@ -20,6 +23,13 @@
 #else
 #	include <new>
 #endif
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#if !defined(_KERNEL_MODE) && !defined(KMESSAGE_CONTAINER_ONLY)
+#	include <syscalls.h>
+#endif
+// SPDX-SnippetEnd
 
 
 // TODO: Add a field index using a hash map, so that lookup improves to O(1)
@@ -628,8 +638,32 @@ KMessage::ReceiveFrom(port_id fromPort, bigtime_t timeout,
 
 	// read the message
 	int32 what;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#ifdef _KERNEL_MODE
 	ssize_t realSize = read_port_etc(fromPort, &what, buffer, messageInfo->size,
 		B_RELATIVE_TIMEOUT, 0);
+#else
+	// Accounts audit P2: messageInfo (the registrar decides by its sender)
+	// comes from the message that is read, in the same step (docs/KERNEL.md,
+	// "Ports"). A larger message first now (B_BUFFER_OVERFLOW) stays in the
+	// port: make room for it and read it.
+	ssize_t realSize;
+	while (true) {
+		const size_t bufferSize = messageInfo->size;
+		realSize = _kern_r5_read_port_with_info_etc(fromPort, &what, buffer,
+			bufferSize, messageInfo, sizeof(*messageInfo), B_RELATIVE_TIMEOUT,
+			0);
+		if (realSize != B_BUFFER_OVERFLOW)
+			break;
+		free(buffer);
+		buffer = (uint8*)MEMALIGN(kMessageBufferAlignment, messageInfo->size);
+		if (!buffer)
+			return B_NO_MEMORY;
+	}
+#endif
+// SPDX-SnippetEnd
 	if (realSize < 0) {
 		free(buffer);
 		return realSize;

@@ -42,7 +42,7 @@
 #include "BarApp.h"
 #include "BarSettings.h"
 
-#include "r5_pebble.inc"
+#include <R5Pebble.h>
 
 
 namespace R5Deskbar {
@@ -574,7 +574,7 @@ Pebble(float side)
 	static float sSide = 0;
 	if (sPebble == NULL || sSide != side) {
 		delete sPebble;
-		sPebble = r5_vector_icon_bitmap(kR5Pebble, sizeof(kR5Pebble), side);
+		sPebble = r5_pebble_bitmap(side);
 		sSide = side;
 	}
 	return sPebble;

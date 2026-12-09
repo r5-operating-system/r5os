@@ -7,6 +7,7 @@
 #include "ChartDrawing.h"
 
 #include <Font.h>
+#include <R5UI.h>
 #include <String.h>
 #include <View.h>
 
@@ -294,7 +295,7 @@ draw_chart(BView* view, BRect frame, const BChartBlock& chart)
 					yOf(chart.Value(r, s)));
 				if (r > 0)
 					view->StrokeLine(last, point);
-				view->FillEllipse(point, 2.5f * scale, 2.5f * scale);
+				r5_fill_ellipse(view, point, 2.5f * scale, 2.5f * scale);
 				if (values) {
 					BString text = value_text(chart.Value(r, s));
 					view->DrawString(text.String(), BPoint(point.x

@@ -865,18 +865,12 @@ BCardStrip::_DrawCard(BCardStripItem* item, BRect frame, bool selected)
 	rgb_color accent = ui_color(B_STATUS_BAR_COLOR);
 	if (selected)
 		base = mix_color(base, accent, 26);
-	SetHighColor(base);
-	FillRoundRect(frame, radius, radius);
+	// The line is a filled ring, so its arcs match the sides.
 	if (selected) {
-		SetHighColor(IsFocus() ? ui_color(B_KEYBOARD_NAVIGATION_COLOR)
-			: accent);
-		SetPenSize(2);
-		StrokeRoundRect(frame.InsetByCopy(0.5f, 0.5f), radius, radius);
-		SetPenSize(1);
-	} else {
-		SetHighColor(card_border());
-		StrokeRoundRect(frame, radius, radius);
-	}
+		r5ui_fill_framed(this, frame, radius,
+			IsFocus() ? ui_color(B_KEYBOARD_NAVIGATION_COLOR) : accent, base, 2);
+	} else
+		r5ui_fill_framed(this, frame, radius, card_border(), base);
 
 	bool status, levels;
 	_Extras(&status, &levels);
@@ -1097,9 +1091,8 @@ BCardStrip::_DrawExtendedCard(BCardStripItem* item, BRect frame,
 	if (item->GetStatusColor(&dot)) {
 		float side = roundf(7 * u);
 		float middle = y - roundf(smallHeight.ascent * 0.35f);
-		SetHighColor(dot);
-		FillEllipse(BRect(left, middle - side / 2, left + side - 1,
-			middle + side / 2 - 1));
+		r5ui_fill_ellipse(this, BRect(left, middle - side / 2,
+			left + side - 1, middle + side / 2 - 1), dot);
 		left += side + roundf(6 * u);
 	}
 	SetFont(&small);
@@ -1121,15 +1114,14 @@ BCardStrip::_DrawExtendedCard(BCardStripItem* item, BRect frame,
 		for (int32 i = 0; i < count; i++) {
 			BRect bar(area.left + i * (width + gap), area.top,
 				area.left + i * (width + gap) + width - 1, area.bottom);
-			SetHighColor(track);
-			FillRoundRect(bar, radius, radius);
+			r5ui_fill_round_rect(this, bar, radius, track);
 			float level = item->LevelAt(i);
 			if (level > 0) {
 				BRect filled(bar);
 				filled.right = bar.left + std::max(barHeight,
 					roundf((bar.Width() + 1) * level)) - 1;
-				SetHighColor(item->LevelColorAt(i));
-				FillRoundRect(filled, radius, radius);
+				r5ui_fill_round_rect(this, filled, radius,
+					item->LevelColorAt(i));
 			}
 		}
 	}

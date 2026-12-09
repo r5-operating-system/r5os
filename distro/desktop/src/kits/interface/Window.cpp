@@ -68,6 +68,7 @@
 #include <image.h>
 #include <new>
 #include <pthread.h>
+#include <unistd.h>
 // SPDX-SnippetEnd
 #include <binary_compatibility/Interface.h>
 #include <input_globals.h>
@@ -3843,6 +3844,16 @@ BWindow::_HandleKeyDown(BMessage* event)
 
 	// PrtScr key takes a screenshot
 	if (key == B_FUNCTION_KEY && rawKey == B_PRINT_KEY) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Accounts and privilege audit P12 (9 Dec 2026): a window of a uid 0
+		// team (Sign in, the lock screen, the administrator prompt, the
+		// keystore's questions, the team monitor) would start the
+		// screenshot programs as root, also before anybody signed in.
+		if (geteuid() == 0)
+			return true;
+// SPDX-SnippetEnd
 		// With no modifier keys the best way to get a screenshot is by
 		// calling the screenshot CLI
 		if (modifiers == 0) {

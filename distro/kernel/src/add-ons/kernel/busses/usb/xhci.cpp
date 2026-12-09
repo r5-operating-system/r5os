@@ -352,6 +352,17 @@ XHCI::XHCI(pci_info* info, pci_device_module_info* pci, pci_device* device,
 	fTrbPad(info != NULL && info->vendor_id == PCI_VENDOR_VIA
 		&& info->device_id == PCI_DEVICE_VIA_VL805 ? XHCI_TRB_OVERFETCH : 0),
 	fRingStride(XHCI_ENDPOINT_RING_SIZE + fTrbPad),
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fDMA(NULL),
+	fDMADevice(NULL),
+	fPoolPhysical(0),
+	fPoolDevice(0),
+	fPoolSize(0),
+	fErstDMAAddress(0),
+	fDcbaDMAAddress(0),
+	// SPDX-SnippetEnd
 	fErstArea(-1),
 	fDcbaArea(-1),
 	fCmdCompSem(-1),
@@ -590,6 +601,13 @@ XHCI::~XHCI()
 	TRACE("tear down XHCI host controller driver\n");
 
 	WriteOpReg(XHCI_CMD, 0);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// No address is given back before the controller has stopped.
+	if (fRegisters != NULL && WaitOpBits(XHCI_STS, STS_HCH, STS_HCH) != B_OK)
+		TRACE_ERROR("controller did not halt before teardown\n");
+	// SPDX-SnippetEnd
 
 	int32 result = 0;
 	fStopThreads = true;
@@ -605,10 +623,32 @@ XHCI::~XHCI()
 	remove_io_interrupt_handler(fIRQ, InterruptHandler, (void*)this);
 
 	delete_area(fRegisterArea);
-	delete_area(fErstArea);
-	for (uint32 i = 0; i < fScratchpadCount; i++)
-		delete_area(fScratchpadArea[i]);
-	delete_area(fDcbaArea);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The device contexts and rings of devices that are still there, then
+	// the controller's own areas, each unmapped before it is deleted.
+	// fDevices[] is only cleared once the constructor got that far.
+	for (uint32 i = 0; fInitOK && i < XHCI_MAX_DEVICES; i++) {
+		xhci_device* device = &fDevices[i];
+		if (device->trb_addr != 0)
+			_FreeDMAArea(device->trb_area, device->trb_addr);
+		if (device->input_ctx_addr != 0)
+			_FreeDMAArea(device->input_ctx_area, device->input_ctx_addr);
+		if (device->device_ctx_addr != 0)
+			_FreeDMAArea(device->device_ctx_area, device->device_ctx_addr);
+	}
+	if (fErstArea >= 0)
+		_FreeDMAArea(fErstArea, fErstDMAAddress);
+	// fScratchpadArea[] is only set once the DCBA exists.
+	for (uint32 i = 0; fDcbaArea >= 0 && i < fScratchpadCount; i++) {
+		if (fScratchpadArea[i] > 0)
+			_FreeDMAArea(fScratchpadArea[i], fDcba->scratchpad[i]);
+	}
+	if (fDcbaArea >= 0)
+		_FreeDMAArea(fDcbaArea, fDcbaDMAAddress);
+	_StopDMA();
+	// SPDX-SnippetEnd
 
 	if (fUseMSI) {
 		fPci->disable_msi(fDevice);
@@ -632,6 +672,223 @@ XHCI::_SwitchIntelPorts()
 	ports = fPci->read_pci_config(fDevice, XHCI_INTEL_XUSB2PR, 4);
 	TRACE("USB 2.0 ports now under XHCI: 0x%" B_PRIx32 "\n", ports);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The DMA layer for this controller (DMA.h). Every address the controller
+	gets comes from here: the areas through _AllocateDMAArea(), the stack's
+	chunks through the pool mapped below, and the physical vecs of a
+	transfer through _MapPhysicalVecs(). So the driver may ask for
+	translation ("iommu_translate xhci" in the kernel settings). Without the
+	layer, or for a controller it cannot name, the addresses stay physical.
+*/
+status_t
+XHCI::_StartDMA()
+{
+	if (get_module(B_DMA_MODULE_NAME, (module_info**)&fDMA) != B_OK) {
+		fDMA = NULL;
+	} else if (fDMA->get_node_device(Node(), &fDMADevice) != B_OK) {
+		fDMADevice = NULL;
+		put_module(B_DMA_MODULE_NAME);
+		fDMA = NULL;
+	} else {
+		// An error leaves the controller in pass-through, still working.
+		fDMA->request_translation(fDMADevice, "xhci");
+	}
+
+	status_t status = fStack->GetChunkPool(&fPoolPhysical, &fPoolSize);
+	if (status != B_OK) {
+		TRACE_ERROR("no chunk pool: %s\n", strerror(status));
+		fPoolSize = 0;
+		return status;
+	}
+
+	if (fDMADevice == NULL) {
+		fPoolDevice = fPoolPhysical;
+		return B_OK;
+	}
+
+	// The controller reads and writes the chunks: rings, buffers.
+	generic_addr_t deviceAddress;
+	status = fDMA->map_physical(fDMADevice, fPoolPhysical, fPoolSize,
+		B_DMA_IO | B_READ_DEVICE, &deviceAddress);
+	if (status != B_OK) {
+		TRACE_ERROR("cannot map the chunk pool: %s\n", strerror(status));
+		fPoolSize = 0;
+		return status;
+	}
+	fPoolDevice = deviceAddress;
+
+	dma_device_info info;
+	info.size = sizeof(info);
+	if (fDMA->get_device_info(fDMADevice, &info) == B_OK) {
+		TRACE_ALWAYS("DMA %s, chunk pool %#" B_PRIxPHYSADDR " (%" B_PRIuSIZE
+			" bytes) at device address %#" B_PRIxPHYSADDR "\n",
+			info.mode == B_DMA_TRANSLATED ? "translated"
+				: info.mode == B_DMA_PASS_THROUGH ? "pass-through" : "no IOMMU",
+			fPoolPhysical, fPoolSize, fPoolDevice);
+	}
+	return B_OK;
+}
+
+
+//! Gives the pool back; the controller is halted and every area is freed.
+void
+XHCI::_StopDMA()
+{
+	if (fDMA == NULL)
+		return;
+
+	if (fDMADevice != NULL) {
+		if (fPoolSize != 0)
+			fDMA->unmap_physical(fDMADevice, fPoolDevice, fPoolSize);
+		fDMA->put_device(fDMADevice);
+		fDMADevice = NULL;
+	}
+	fPoolSize = 0;
+	put_module(B_DMA_MODULE_NAME);
+	fDMA = NULL;
+}
+
+
+/*!	Stack::AllocateArea() and the device address of the whole area.
+	On a mapping error the area is deleted again.
+*/
+area_id
+XHCI::_AllocateDMAArea(void** logicalAddress, phys_addr_t* deviceAddress,
+	size_t size, const char* name)
+{
+	void* logical;
+	phys_addr_t physical;
+	area_id area = fStack->AllocateArea(&logical, &physical, size, name);
+	if (area < B_OK)
+		return area;
+
+	if (fDMADevice != NULL) {
+		area_info info;
+		generic_addr_t mapped;
+		status_t status = get_area_info(area, &info);
+		if (status == B_OK) {
+			status = fDMA->map_physical(fDMADevice, physical, info.size,
+				B_DMA_IO | B_READ_DEVICE, &mapped);
+		}
+		if (status != B_OK) {
+			TRACE_ERROR("cannot map %s: %s\n", name, strerror(status));
+			delete_area(area);
+			return status;
+		}
+		physical = mapped;
+	}
+
+	if (logicalAddress != NULL)
+		*logicalAddress = logical;
+	*deviceAddress = physical;
+	return area;
+}
+
+
+//! Unmaps an area of _AllocateDMAArea() and deletes it.
+void
+XHCI::_FreeDMAArea(area_id area, phys_addr_t deviceAddress)
+{
+	if (area < B_OK)
+		return;
+
+	if (fDMADevice != NULL) {
+		area_info info;
+		if (get_area_info(area, &info) == B_OK)
+			fDMA->unmap_physical(fDMADevice, deviceAddress, info.size);
+	}
+	delete_area(area);
+}
+
+
+/*!	Stack::AllocateChunk() with the chunk's device address: the pool is
+	mapped once, so this is only arithmetic, also in the kernel debugger.
+*/
+status_t
+XHCI::_AllocateChunk(void** logicalAddress, phys_addr_t* deviceAddress,
+	size_t size)
+{
+	phys_addr_t physical;
+	status_t status = fStack->AllocateChunk(logicalAddress, &physical, size);
+	if (status != B_OK)
+		return status;
+
+	if (physical < fPoolPhysical
+		|| physical + size > fPoolPhysical + fPoolSize) {
+		// Only the pool is mapped: never hand out anything else.
+		TRACE_ERROR("chunk %#" B_PRIxPHYSADDR " is outside the pool\n",
+			physical);
+		fStack->FreeChunk(*logicalAddress, 0, size);
+		*logicalAddress = NULL;
+		return B_ERROR;
+	}
+
+	*deviceAddress = physical - fPoolPhysical + fPoolDevice;
+	return B_OK;
+}
+
+
+/*!	Maps the physical vecs of \a transfer (queue_bulk_v_physical(), used by
+	usb_disk) for the controller and keeps the device addresses in
+	\a td->dma_vecs, for the TRBs and for FreeDescriptor(). The controller
+	only takes 32-bit addresses here, as before.
+*/
+status_t
+XHCI::_MapPhysicalVecs(xhci_td* td, Transfer* transfer, bool directionIn)
+{
+	const generic_io_vec* source = transfer->Vector();
+	size_t count = transfer->VectorCount();
+
+	td->dma_vecs = (generic_io_vec*)malloc(sizeof(generic_io_vec) * count);
+	if (td->dma_vecs == NULL)
+		return B_NO_MEMORY;
+	td->dma_vec_count = 0;
+
+	uint32 flags = B_DMA_IO | (directionIn ? B_READ_DEVICE : 0);
+	for (size_t i = 0; i < count; i++) {
+		generic_addr_t address = source[i].base;
+		if (fDMADevice != NULL && source[i].length > 0) {
+			status_t status = fDMA->map_physical(fDMADevice,
+				(phys_addr_t)source[i].base, (size_t)source[i].length, flags,
+				&address);
+			if (status != B_OK)
+				return status;
+		}
+		td->dma_vecs[i].base = address;
+		td->dma_vecs[i].length = source[i].length;
+		td->dma_vec_count = i + 1;
+
+		// There's an XHCI context parameter to indicate if the controller is
+		// 64-bit capable, but for consistency we require 32-bit DMA.
+		if ((address + source[i].length) > UINT32_MAX)
+			return B_BAD_VALUE;
+	}
+	return B_OK;
+}
+
+
+//! Gives back what _MapPhysicalVecs() mapped, also after an error.
+void
+XHCI::_UnmapPhysicalVecs(xhci_td* td)
+{
+	if (td->dma_vecs == NULL)
+		return;
+
+	for (uint32 i = 0; fDMADevice != NULL && i < td->dma_vec_count; i++) {
+		if (td->dma_vecs[i].length > 0) {
+			fDMA->unmap_physical(fDMADevice, td->dma_vecs[i].base,
+				(size_t)td->dma_vecs[i].length);
+		}
+	}
+	free(td->dma_vecs);
+	td->dma_vecs = NULL;
+	td->dma_vec_count = 0;
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -714,14 +971,25 @@ XHCI::Start()
 	WriteOpReg(XHCI_STS, ReadOpReg(XHCI_STS));
 	WriteOpReg(XHCI_DNCTRL, 0);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The controller is halted and reset: ask for translation before it is
+	// given its first address.
+	status_t dmaStatus = _StartDMA();
+	if (dmaStatus != B_OK)
+		return dmaStatus;
+
 	// allocate Device Context Base Address array
 	phys_addr_t dmaAddress;
-	fDcbaArea = fStack->AllocateArea((void**)&fDcba, &dmaAddress,
+	fDcbaArea = _AllocateDMAArea((void**)&fDcba, &dmaAddress,
 		sizeof(*fDcba), "DCBA Area");
 	if (fDcbaArea < B_OK) {
 		TRACE_ERROR("unable to create the DCBA area\n");
 		return B_ERROR;
 	}
+	fDcbaDMAAddress = dmaAddress;
+	// SPDX-SnippetEnd
 	memset(fDcba, 0, sizeof(*fDcba));
 	memset(fScratchpadArea, 0, sizeof(fScratchpadArea));
 	memset(fScratchpad, 0, sizeof(fScratchpad));
@@ -733,8 +1001,12 @@ XHCI::Start()
 	// fill up the scratchpad array with scratchpad pages
 	for (uint32 i = 0; i < fScratchpadCount; i++) {
 		phys_addr_t scratchDmaAddress;
-		fScratchpadArea[i] = fStack->AllocateArea((void**)&fScratchpad[i],
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		fScratchpadArea[i] = _AllocateDMAArea((void**)&fScratchpad[i],
 			&scratchDmaAddress, B_PAGE_SIZE, "Scratchpad Area");
+		// SPDX-SnippetEnd
 		if (fScratchpadArea[i] < B_OK) {
 			TRACE_ERROR("unable to create the scratchpad area\n");
 			return B_ERROR;
@@ -748,16 +1020,22 @@ XHCI::Start()
 
 	// allocate Event Ring Segment Table
 	uint8* addr;
-	fErstArea = fStack->AllocateArea((void**)&addr, &dmaAddress,
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fErstArea = _AllocateDMAArea((void**)&addr, &dmaAddress,
 		(XHCI_MAX_COMMANDS + XHCI_MAX_EVENTS) * sizeof(xhci_trb)
 			+ sizeof(xhci_erst_element),
 		"USB XHCI ERST CMD_RING and EVENT_RING Area");
 
 	if (fErstArea < B_OK) {
+		// The destructor gives back the DCBA and the scratchpads (this
+		// path used to delete the DCBA, and the destructor a second time).
 		TRACE_ERROR("unable to create the ERST AND RING area\n");
-		delete_area(fDcbaArea);
 		return B_ERROR;
 	}
+	fErstDMAAddress = dmaAddress;
+	// SPDX-SnippetEnd
 	fErst = (xhci_erst_element*)addr;
 	memset(fErst, 0, (XHCI_MAX_COMMANDS + XHCI_MAX_EVENTS) * sizeof(xhci_trb)
 		+ sizeof(xhci_erst_element));
@@ -1032,11 +1310,12 @@ XHCI::SubmitNormalRequest(Transfer* transfer)
 		trbCount = 0;
 
 		for (size_t i = 0; i < transfer->VectorCount(); i++) {
-			// There's an XHCI context parameter to indicate if the controller is
-			// 64-bit capable, but for consistency we require 32-bit DMA.
-			if ((transferVec[i].base + transferVec[i].length) > UINT32_MAX)
-				return B_BAD_VALUE;
-
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The 32-bit check is made on the device addresses, once the
+			// vecs are mapped (_MapPhysicalVecs()).
+			// SPDX-SnippetEnd
 			trbCount += (transferVec[i].length + endpoint->max_burst_payload - 1)
 				/ endpoint->max_burst_payload;
 		}
@@ -1057,6 +1336,21 @@ XHCI::SubmitNormalRequest(Transfer* transfer)
 	// SPDX-SnippetEnd
 	if (td == NULL)
 		return B_NO_MEMORY;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (transfer->IsPhysical()) {
+		// The controller gets the device addresses of the vecs, not the
+		// physical addresses the caller passed.
+		status = _MapPhysicalVecs(td, transfer, directionIn);
+		if (status != B_OK) {
+			FreeDescriptor(td);
+			return status;
+		}
+		transferVec = td->dma_vecs;
+	}
+	// SPDX-SnippetEnd
 
 	// Normal Stage
 	const size_t maxPacketSize = endpoint->max_packet_size;
@@ -1698,8 +1992,14 @@ XHCI::CreateDescriptor(uint32 trbCount, uint32 bufferCount, size_t bufferSize)
 	trbCount++;
 	// Leave empty slots after the link. A VL805 reads past the doorbell.
 	uint32 padded = trbCount + fTrbPad;
-	if (fStack->AllocateChunk((void**)&result->trbs, &result->trb_addr,
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	result->dma_vecs = NULL;
+	result->dma_vec_count = 0;
+	if (_AllocateChunk((void**)&result->trbs, &result->trb_addr,
 			(padded * sizeof(xhci_trb))) < B_OK) {
+	// SPDX-SnippetEnd
 		TRACE_ERROR("failed to allocate TRBs\n");
 		FreeDescriptor(result);
 		return NULL;
@@ -1738,8 +2038,12 @@ XHCI::CreateDescriptor(uint32 trbCount, uint32 bufferCount, size_t bufferSize)
 		// allocator can handle), we allocate only one buffer and segment it.
 		size_t totalSize = bufferSize * bufferCount;
 		if (totalSize < (32 * B_PAGE_SIZE)) {
-			if (fStack->AllocateChunk(&result->buffers[0],
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (_AllocateChunk(&result->buffers[0],
 					&result->buffer_addrs[0], totalSize) < B_OK) {
+			// SPDX-SnippetEnd
 				TRACE_ERROR("unable to allocate space for large buffer (size %ld)\n",
 					totalSize);
 				FreeDescriptor(result);
@@ -1754,8 +2058,12 @@ XHCI::CreateDescriptor(uint32 trbCount, uint32 bufferCount, size_t bufferSize)
 		} else {
 			// Otherwise, we allocate each buffer individually.
 			for (uint32 i = 0; i < bufferCount; i++) {
-				if (fStack->AllocateChunk(&result->buffers[i],
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (_AllocateChunk(&result->buffers[i],
 						&result->buffer_addrs[i], bufferSize) < B_OK) {
+				// SPDX-SnippetEnd
 					TRACE_ERROR("unable to allocate space for a buffer (size "
 						"%" B_PRIuSIZE ", count %" B_PRIu32 ")\n",
 						bufferSize, bufferCount);
@@ -1789,24 +2097,32 @@ XHCI::FreeDescriptor(xhci_td* descriptor)
 
 	const bool inKDL = debug_debugger_running();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The chunks are given back by their kernel address: *_addr hold the
+	// controller's addresses, which are not physical when it is translated.
+	_UnmapPhysicalVecs(descriptor);
+
 	if (descriptor->trbs != NULL) {
-		fStack->FreeChunk(descriptor->trbs, descriptor->trb_addr,
+		fStack->FreeChunk(descriptor->trbs, 0,
 			((descriptor->trb_count + fTrbPad) * sizeof(xhci_trb)));
 	}
 	if (descriptor->buffers != NULL) {
 		size_t totalSize = descriptor->buffer_size * descriptor->buffer_count;
 		if (totalSize < (32 * B_PAGE_SIZE)) {
 			// This was allocated as one contiguous buffer.
-			fStack->FreeChunk(descriptor->buffers[0], descriptor->buffer_addrs[0],
-				totalSize);
+			if (descriptor->buffers[0] != NULL)
+				fStack->FreeChunk(descriptor->buffers[0], 0, totalSize);
 		} else {
 			for (uint32 i = 0; i < descriptor->buffer_count; i++) {
 				if (descriptor->buffers[i] == NULL)
 					continue;
-				fStack->FreeChunk(descriptor->buffers[i], descriptor->buffer_addrs[i],
+				fStack->FreeChunk(descriptor->buffers[i], 0,
 					descriptor->buffer_size);
 			}
 		}
+	// SPDX-SnippetEnd
 
 		if (!inKDL) {
 			free(descriptor->buffers);
@@ -1914,9 +2230,13 @@ XHCI::AllocateDevice(Hub* parent, int8 hubAddress, uint8 hubPort, usb_speed spee
 	struct xhci_device* device = &fDevices[slot];
 	device->slot = slot;
 
-	device->input_ctx_area = fStack->AllocateArea((void**)&device->input_ctx,
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	device->input_ctx_area = _AllocateDMAArea((void**)&device->input_ctx,
 		&device->input_ctx_addr, sizeof(*device->input_ctx) << fContextSizeShift,
 		"XHCI input context");
+	// SPDX-SnippetEnd
 	if (device->input_ctx_area < B_OK) {
 		TRACE_ERROR("unable to create a input context area\n");
 		CleanupDevice(device);
@@ -2036,9 +2356,13 @@ XHCI::AllocateDevice(Hub* parent, int8 hubAddress, uint8 hubPort, usb_speed spee
 		_ReadContext(&device->input_ctx->slot.dwslot2),
 		_ReadContext(&device->input_ctx->slot.dwslot3));
 
-	device->device_ctx_area = fStack->AllocateArea((void**)&device->device_ctx,
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	device->device_ctx_area = _AllocateDMAArea((void**)&device->device_ctx,
 		&device->device_ctx_addr, sizeof(*device->device_ctx) << fContextSizeShift,
 		"XHCI device context");
+	// SPDX-SnippetEnd
 	if (device->device_ctx_area < B_OK) {
 		TRACE_ERROR("unable to create a device context area\n");
 		CleanupDevice(device);
@@ -2046,9 +2370,13 @@ XHCI::AllocateDevice(Hub* parent, int8 hubAddress, uint8 hubPort, usb_speed spee
 	}
 	memset(device->device_ctx, 0, sizeof(*device->device_ctx) << fContextSizeShift);
 
-	device->trb_area = fStack->AllocateArea((void**)&device->trbs,
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	device->trb_area = _AllocateDMAArea((void**)&device->trbs,
 		&device->trb_addr, sizeof(xhci_trb) * (XHCI_MAX_ENDPOINTS - 1)
 			* fRingStride, "XHCI endpoint trbs");
+	// SPDX-SnippetEnd
 	if (device->trb_area < B_OK) {
 		TRACE_ERROR("unable to create a device trbs area\n");
 		CleanupDevice(device);
@@ -2253,12 +2581,17 @@ XHCI::CleanupDevice(xhci_device* device)
 		fDcba->baseAddress[device->slot] = 0;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// After Disable Slot the controller no longer uses the contexts.
 	if (device->trb_addr != 0)
-		delete_area(device->trb_area);
+		_FreeDMAArea(device->trb_area, device->trb_addr);
 	if (device->input_ctx_addr != 0)
-		delete_area(device->input_ctx_area);
+		_FreeDMAArea(device->input_ctx_area, device->input_ctx_addr);
 	if (device->device_ctx_addr != 0)
-		delete_area(device->device_ctx_area);
+		_FreeDMAArea(device->device_ctx_area, device->device_ctx_addr);
+	// SPDX-SnippetEnd
 
 	memset((void*)device, 0, sizeof(xhci_device));
 }

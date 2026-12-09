@@ -24,6 +24,8 @@
 
 #include "R5UI.h"
 
+#include "CardDrawing.h"
+
 #include <Application.h>
 #include <Bitmap.h>
 #include <Font.h>
@@ -67,10 +69,9 @@ r5_screen_draw(BView* view, BRect bounds, rgb_color contentColor)
 	BRect outer(left, top, left + width, top + height);
 	BRect inner = outer.InsetByCopy(5, 5);
 
-	view->SetHighColor(ui_color(B_CONTROL_BORDER_COLOR));
-	view->FillRoundRect(outer, 4, 4);
-	view->SetHighColor(contentColor);
-	view->FillRoundRect(inner, 2, 2);
+	BAppearanceKit::r5ui_fill_round_rect(view, outer, 4,
+		ui_color(B_CONTROL_BORDER_COLOR));
+	BAppearanceKit::r5ui_fill_round_rect(view, inner, 2, contentColor);
 	view->SetHighColor(ui_color(B_CONTROL_BORDER_COLOR));
 	view->StrokeRoundRect(inner, 2, 2);
 	return inner;
@@ -348,4 +349,70 @@ r5_replace_file_typed(const char* path, const void* data, size_t size,
 	if (mimeType == NULL || mimeType[0] == '\0')
 		return B_BAD_VALUE;
 	return replace_file(path, data, size, mimeType);
+}
+
+
+namespace {
+
+
+//! B_OP_ALPHA with B_ALPHA_COMPOSITE while it lives; the modes put back.
+class CompositeFill {
+public:
+	CompositeFill(BView* view)
+		:
+		fView(view),
+		fMode(view->DrawingMode())
+	{
+		view->GetBlendingMode(&fSource, &fFunction);
+		view->SetDrawingMode(B_OP_ALPHA);
+		view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
+	}
+
+	~CompositeFill()
+	{
+		fView->SetDrawingMode(fMode);
+		fView->SetBlendingMode(fSource, fFunction);
+	}
+
+private:
+	BView*			fView;
+	drawing_mode	fMode;
+	source_alpha	fSource;
+	alpha_function	fFunction;
+};
+
+
+}	// namespace
+
+
+void
+r5_fill_round_rect(BView* view, BRect rect, float xRadius, float yRadius)
+{
+	if (view == NULL || !rect.IsValid())
+		return;
+	CompositeFill fill(view);
+	if (xRadius <= 0 || yRadius <= 0)
+		view->FillRect(rect);
+	else
+		view->FillRoundRect(rect, xRadius, yRadius);
+}
+
+
+void
+r5_fill_ellipse(BView* view, BRect rect)
+{
+	if (view == NULL || !rect.IsValid())
+		return;
+	CompositeFill fill(view);
+	view->FillEllipse(rect);
+}
+
+
+void
+r5_fill_ellipse(BView* view, BPoint center, float xRadius, float yRadius)
+{
+	if (view == NULL || xRadius < 0 || yRadius < 0)
+		return;
+	CompositeFill fill(view);
+	view->FillEllipse(center, xRadius, yRadius);
 }
