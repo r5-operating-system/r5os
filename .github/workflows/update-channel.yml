@@ -8,7 +8,11 @@
 # Nothing of it is committed to git.
 #
 # Pages of this repository must use "GitHub Actions" as its source
-# (Settings, Pages).
+# (Settings, Pages). A repository has one Pages site, deployed as a whole:
+# the R5 package repository (docs/design/INSTALL-UPDATE.md, step 1) must be
+# added to this workflow and scripts/update-site.py (repo, repo.info,
+# repo.sha256 at the root next to channel.json), not deployed by a second
+# workflow, which would replace this site.
 
 name: update channel
 
