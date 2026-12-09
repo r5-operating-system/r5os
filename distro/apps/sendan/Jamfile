@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+SubDir HAIKU_TOP src apps sendan ;
+
+# Sendan, the R5 mail app (docs/design/MAIL.md), on Haiku's mail daemon and
+# libmail. scripts/apply-sendan.py copies this folder to src/apps/sendan.
+
+# mail_util.h (write_read_attr()), ToolBar.h and StringForSize.h.
+UsePrivateHeaders interface mail shared storage ;
+
+local sources =
+	HtmlToText.cpp
+	MailStore.cpp
+	MainWindow.cpp
+	MessageWindow.cpp
+	ReadingView.cpp
+	SendanApp.cpp
+	;
+
+Application Sendan :
+	$(sources)
+	:
+	shared be tracker localestub libmail.so libr5ui.so libr5icons.so
+	[ TargetLibstdc++ ]
+	:
+	Sendan.rdef MailIcons.rdef
+	;
+
+DoCatalogs Sendan :
+	application/x-vnd.R5-Sendan
+	:
+	$(sources)
+	;
