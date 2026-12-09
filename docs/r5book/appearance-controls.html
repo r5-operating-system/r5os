@@ -314,6 +314,14 @@ BAppearanceKit::BNote* note = <span class="k">new</span> BAppearanceKit::BNote(
 			</table>
 			<p><code class="inline">BPasswordControl</code> is a password field with an eye inside it. A click on the open eye shows the password, and the crossed-out eye hides it again.</p>
 			<p>Enter invokes the control's message, or else the window's default button. The password is never archived.</p>
+			<p>The field wipes what was typed. Since 8 Dec 2026 its <code class="inline">BTextView</code> overwrites
+			the text buffer with zeros once typing is hidden, and has no undo. Your own copies are yours to wipe:
+			send the password to a service with <code class="inline">r5_admin_send()</code>, which wipes its
+			flattened copy, and clear the field in your <code class="inline">BMessage</code> with
+			<code class="inline">BSecurityKit::BSecureBuffer::WipeMessageField()</code>.
+			<code class="inline">MakeEmpty()</code>, <code class="inline">RemoveName()</code> and the destructor free
+			the bytes without wiping them, and so does a plain <code class="inline">BMessenger::SendMessage()</code>
+			to another team.</p>
 
 			<figure class="stage">
 				<div class="shot sys">
@@ -589,6 +597,74 @@ level-&gt;SetValue(motion.acceleration[0], motion.acceleration[2]);</pre>
 				<a href="#BAxisBar">BAxisBar</a>
 				<a href="game-kit.html#motion-view">BGameControllerMotionView</a>
 			</div>
+		</section>
+		<!-- BRichTextView -->
+		<section class="entry" id="BRichTextView">
+			<div class="entry-header"><h2>BRichTextView</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;RichTextView.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5ui.so</td></tr>
+				<tr><th>Derived from</th><td>BTextView</td></tr>
+				<tr><th>First user</th><td>Sendan (the compose window). A chat program is the next user</td></tr>
+			</table>
+			<p><code class="inline">BRichTextView</code> is a <code class="inline">BTextView</code> for text a person writes to send: a mail, a chat message. Bold, italic, underline, font, size and colour are the text view's own runs; on top of them come a highlight behind the text, links, bulleted and numbered lists, and the wavy line of the <a href="spelling-kit.html">Spelling Kit</a> under misspelt words. When it is time to send, <code class="inline">GetHTML()</code> and <code class="inline">GetPlainText()</code> give the two parts of a <code class="inline">multipart/alternative</code> message.</p>
+			<p>A list item is a paragraph that starts with its label and a tab, so a list survives undo, cut and paste. Return goes on with the list; Return in an empty item ends it. A picture sits in the text as characters of its own: it moves and wraps with the text, and Backspace takes it like a character. Copied or dragged to another program, a picture is its name in brackets; between rich text views it stays a picture (<code class="inline">application/x-vnd.R5-rich-text</code>). The alignment is that of the whole text, because <code class="inline">BTextView</code> lays out every line with one alignment; the HTML repeats it on every paragraph.</p>
+
+			<div class="use-grid">
+				<div class="use-box yes"><h4>Use it for</h4><p>A message field with formatting, under a <a href="#BFormatBar">BFormatBar</a>.</p></div>
+				<div class="use-box no"><h4>Not for</h4><p>A document with pages and styles (that is the <a href="document-kit.html">Document Kit</a>). Plain text (a plain <code class="inline">BTextView</code>).</p></div>
+			</div>
+
+			<div class="member"><div class="sig">void SetTextFace(uint16 face, bool on);
+void SetTextFamily(const char* family);
+void SetTextSize(float size);
+void SetTextColor(rgb_color color);
+void SetTextHighlight(rgb_color color);</div><p>On the selection; with no selection, on what is typed next. A highlight with alpha 0 removes it.</p></div>
+			<div class="member"><div class="sig">status_t SetLink(const char* url);
+const char* LinkAt(int32 offset) const;</div><p>A link on the selection; <code class="inline">NULL</code> removes it.</p></div>
+			<div class="member"><div class="sig">void SetList(rich_text_list list);
+void SetTextAlignment(alignment align);
+void GetFormat(rich_text_format* format) const;</div><p>Lists for the paragraphs of the selection; left, centre or right for the whole text; the look at the caret.</p></div>
+			<div class="member"><div class="sig">status_t InsertImage(const BBitmap* picture, const char* source, const char* name = NULL);
+int32 CountImages() const;
+status_t GetImageAt(int32 index, BString* source, BString* name = NULL,
+    BBitmap** picture = NULL) const;</div><p>A picture at the caret, no wider than the text, and the pictures in the text now. <code class="inline">source</code> is what the HTML gives as its address (a mail uses <code class="inline">cid:</code>); <code class="inline">name</code> is its text in the plain text; <code class="inline">picture</code>, when asked for, is a copy as large as it is shown, which you delete.</p></div>
+			<div class="member"><div class="sig">status_t GetHTML(BString* html) const;
+status_t GetPlainText(BString* text) const;
+status_t GetContent(BMessage* content) const;
+status_t SetContent(const BMessage* content);</div><p>The text to send, and everything to keep a draft and open it again.</p></div>
+			<div class="member"><div class="sig">status_t SetSpellChecking(bool on, const char* language = NULL);</div><p>The wavy line and the suggestions on the right mouse button; off by default.</p></div>
+			<p>The view tells its watchers <code class="inline">B_RICH_TEXT_CHANGED</code> with <code class="inline">"modified"</code>: true when the text or its look changed, false when only the selection moved.</p>
+<pre class="code">#include &lt;RichTextView.h&gt;
+
+BAppearanceKit::BRichTextView* text = <span class="k">new</span> BAppearanceKit::BRichTextView(<span class="s">"text"</span>);
+text-&gt;SetSpellChecking(<span class="k">true</span>);
+text-&gt;StartWatching(window, BAppearanceKit::B_RICH_TEXT_CHANGED);
+
+BString plain, html;
+text-&gt;GetPlainText(&amp;plain);
+text-&gt;GetHTML(&amp;html);</pre>
+		</section>
+
+		<!-- BFormatBar -->
+		<section class="entry" id="BFormatBar">
+			<div class="entry-header"><h2>BFormatBar</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;FormatBar.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5ui.so</td></tr>
+				<tr><th>Derived from</th><td>BGroupView</td></tr>
+				<tr><th>First user</th><td>Sendan (the compose window)</td></tr>
+			</table>
+			<p><code class="inline">BFormatBar</code> is the row of controls over a <a href="#BRichTextView">BRichTextView</a>: undo and redo, font and size, bold, italic and underline, text colour and highlight, the alignment, bulleted and numbered lists, a picture and a link. The buttons are <a href="#BToolButton">BToolButton</a>s, so it sits on glass or on a plain panel; put it in a <a href="appearance-lists.html#BChromeView">BChromeView</a> for the hairline. It follows its target and shows the look at the caret.</p>
+			<div class="member"><div class="sig">BFormatBar(const char* name, BRichTextView* target = NULL);
+void SetTarget(BRichTextView* target);</div></div>
+			<div class="member"><div class="sig">void SetItemEnabled(format_bar_item item, bool enabled);</div><p>Turns one item off or on. The picture button (<code class="inline">B_FORMAT_IMAGE</code>) starts off; turned on, it posts <code class="inline">B_FORMAT_INSERT_IMAGE</code> to the window, which decides what a picture becomes.</p></div>
+<pre class="code">#include &lt;ChromeView.h&gt;
+#include &lt;FormatBar.h&gt;
+
+BAppearanceKit::BChromeView* bar = <span class="k">new</span> BAppearanceKit::BChromeView(<span class="s">"format"</span>,
+	B_HORIZONTAL, 0, BAppearanceKit::B_CHROME_EDGE_BOTTOM);
+bar-&gt;AddChild(<span class="k">new</span> BAppearanceKit::BFormatBar(<span class="s">"format bar"</span>, text));</pre>
 		</section>
 	</main>
 </div>

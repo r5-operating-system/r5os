@@ -16,7 +16,11 @@
 #include "usb_private.h"
 #include "PhysicalMemoryAllocator.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 David Beckman
+// SPDX-License-Identifier: MIT
 #include <boot_device.h>
+// SPDX-SnippetEnd
 #include <fs/devfs.h>
 #include <kdevice_manager.h>
 
@@ -220,6 +224,9 @@ Stack::Explore()
 	recursive_lock* dmLock = device_manager_get_lock();
 	if (find_thread(NULL) != fExploreThread
 			&& recursive_lock_get_recursion(dmLock) > 0) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		// Once the boot volume is mounted, do not explore here. This is a
 		// host controller starting under the device manager lock, after the
 		// mount. Exploring can then remove a device whose disk is already
@@ -227,10 +234,15 @@ Stack::Explore()
 		// holds while it waits for the device manager lock. Leave it to the
 		// explore thread, which runs once this lock is released. Before the
 		// mount, the boot device may be on USB, so keep exploring here.
+		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 David Beckman
+		// SPDX-License-Identifier: MIT
 		if (gBootDevice >= 0) {
 			release_sem(fExploreSem);
 			return;
 		}
+		// SPDX-SnippetEnd
 
 		// This should only happen during the initial device scan, during which
 		// we should be able to acquire the explore lock immediately (since the

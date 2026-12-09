@@ -2,14 +2,14 @@
 # M8 stick. Boot 1 is the file with gpu_app_server true. Boot 2 is the
 # CPU copy. Each boot keeps its own files under ~/boot1 or ~/boot2.
 log=/boot/system/var/log/syslog
-settings=/boot/home/config/settings/kernel/drivers/radeon_hd
+settings=/boot/system/settings/kernel/drivers/radeon_hd
 other=0
 
 boot=2
 if grep -q "^gpu_app_server true" "$settings" 2>/dev/null; then
 	boot=1
 fi
-keep=/boot/home/boot$boot
+keep=$HOME/boot$boot
 mkdir -p "$keep"
 report=$keep/check.txt
 : > "$report"
@@ -119,13 +119,13 @@ if [ "$boot" -eq 1 ]; then
 	else
 		say 1 "copy gpu median three times"
 	fi
-	if [ ! -s /boot/home/boot2/cpu.txt ]; then
+	if [ ! -s $HOME/boot2/cpu.txt ]; then
 		emit "FAIL speed rule needs the cpu boot"
 	else
 		gus=$(median_field "$keep/gpu.txt" 1)
 		gms=$(median_field "$keep/gpu.txt" 2)
-		cus=$(median_field /boot/home/boot2/cpu.txt 1)
-		cms=$(median_field /boot/home/boot2/cpu.txt 2)
+		cus=$(median_field $HOME/boot2/cpu.txt 1)
+		cms=$(median_field $HOME/boot2/cpu.txt 2)
 		text="speed rule gpu ${gus} us / ${gms} ms against cpu ${cus} us / ${cms} ms"
 		if [ -n "$gus" ] && [ -n "$gms" ] && [ -n "$cus" ] && [ -n "$cms" ] \
 			&& [ $((gms * 2)) -le "$cms" ] && [ "$gus" -le "$cus" ]; then
@@ -149,8 +149,8 @@ else
 	else
 		say 1 "copy cpu median three times"
 	fi
-	gus=$(median_field /boot/home/boot1/gpu.txt 1)
-	gms=$(median_field /boot/home/boot1/gpu.txt 2)
+	gus=$(median_field $HOME/boot1/gpu.txt 1)
+	gms=$(median_field $HOME/boot1/gpu.txt 2)
 	cus=$(median_field "$keep/cpu.txt" 1)
 	cms=$(median_field "$keep/cpu.txt" 2)
 	text="speed rule gpu ${gus} us / ${gms} ms against cpu ${cus} us / ${cms} ms"

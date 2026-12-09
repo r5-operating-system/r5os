@@ -192,9 +192,13 @@ static int32						FinishIsochronousThread(void *data);
 										bool *nextDataToggle);
 		size_t						WriteIsochronousDescriptorChain(
 										isochronous_transfer_data *transfer);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 David Beckman
+		// SPDX-License-Identifier: MIT
 		int32						GetIsoAnchor(Pipe *pipe);
 		void						SetIsoAnchor(Pipe *pipe, int32 frame);
 		void						ClearIsoAnchor(Pipe *pipe);
+		// SPDX-SnippetEnd
 
 		size_t						ReadIsochronousDescriptorChain(
 										isochronous_transfer_data *transfer);
@@ -242,6 +246,9 @@ inline	uint32						ReadCapReg32(uint32 reg);
 		bool						fStopThreads;
 		int32						fNextStartingFrame;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 David Beckman
+		// SPDX-License-Identifier: MIT
 		// Per-pipe isochronous chaining anchors. Concurrent isochronous
 		// streams -- an audio data OUT endpoint and its feedback IN endpoint
 		// -- must not share one next-frame anchor: every submit of one
@@ -254,6 +261,7 @@ inline	uint32						ReadCapReg32(uint32 reg);
 		static const int			kIsoAnchorCount = 8;
 		iso_anchor					fIsoAnchors[kIsoAnchorCount];
 		int32						fIsoAnchorEvict;
+		// SPDX-SnippetEnd
 
 		// fFrameBandwidth[n] holds the available bandwidth
 		// of the nth frame in microseconds

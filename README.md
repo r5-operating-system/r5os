@@ -155,7 +155,8 @@ contributions made that way, so R5's own changes stay in R5.
 ## For developers
 
 Everything below is for people who build R5 or work on it. If you want to
-send a change, read [`CONTRIBUTING.md`](CONTRIBUTING.md) first.
+send a change, read [`CONTRIBUTING.md`](CONTRIBUTING.md) first. Everyone who
+takes part follows our [code of conduct](CODE_OF_CONDUCT.md).
 
 ### Trying it
 
@@ -234,6 +235,7 @@ The full policy is in [`docs/LICENSING.md`](docs/LICENSING.md). About R5 shows t
 AI-assisted work is welcome here. It is held to the same bar as any other change: it has to build, boot and be tested before it counts as done. Before you start, read [`AGENTS.md`](AGENTS.md). It covers the development loop, the fixed parts of the system, versioning, and how to record changes.
 
 - Pull requests target `main`.
+- Everyone who takes part, in issues, pull requests, reviews or translations, follows the [code of conduct](CODE_OF_CONDUCT.md).
 - User-visible changes get a What's new entry in plain language. Technical details go in `CHANGELOG.md`.
 - Use the name **R5 Operating System**, short **R5** (see "Name" in `AGENTS.md`). Do not use Haiku or BeOS names or logos on the image.
 

@@ -172,8 +172,12 @@ compat_send(void *cookie, net_buffer *buffer)
 
 	//if_printf(ifp, "compat_send(%p, [%lu])\n", buffer, length);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	if ((ifp->flags & DEVICE_CLOSED) != 0)
 		return B_INTERRUPTED;
+	// SPDX-SnippetEnd
 
 	if (length <= MHLEN) {
 		mb = m_gethdr(0, MT_DATA);
@@ -189,7 +193,11 @@ compat_send(void *cookie, net_buffer *buffer)
 
 	status_t status = gBufferModule->read(buffer, 0, mtod(mb, void *), length);
 	if (status != B_OK) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		m_freem(mb);
+		// SPDX-SnippetEnd
 		return status;
 	}
 	mb->m_pkthdr.len = mb->m_len = length;

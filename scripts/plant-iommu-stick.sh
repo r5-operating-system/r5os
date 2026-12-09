@@ -34,17 +34,15 @@ printf 'syslog_time_stamps true\nsyslog_max_size 4M\niommu true\n' \
 [ $TRANSLATE = 1 ] && printf 'iommu_translate %s\n' "$BOOT2" >> "$STAGE/kernel"
 [ $TRANSLATE = 2 ] && printf 'iommu_translate %s\n' "$BOOT3" >> "$STAGE/kernel"
 "$BFS" --start-offset 6291456 "$IMG" <<EOT
-mkdir myfs/home/config
-mkdir myfs/home/config/settings
-mkdir myfs/home/config/settings/kernel
-mkdir myfs/home/config/settings/kernel/drivers
-rm myfs/home/config/settings/kernel/drivers/kernel
-cp :$STAGE/kernel myfs/home/config/settings/kernel/drivers/kernel
+mkdir myfs/system/settings/kernel
+mkdir myfs/system/settings/kernel/drivers
+rm myfs/system/settings/kernel/drivers/kernel
+cp :$STAGE/kernel myfs/system/settings/kernel/drivers/kernel
 quit
 EOT
 # bfs_shell has no "put": read the file back and stop when it differs.
 got=$("$BFS" --start-offset 6291456 "$IMG" <<EOT 2>/dev/null
-cat myfs/home/config/settings/kernel/drivers/kernel
+cat myfs/system/settings/kernel/drivers/kernel
 quit
 EOT
 )

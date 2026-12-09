@@ -1,0 +1,3 @@
+SPDX-FileCopyrightText: 2012 Gerasim Troeglazov (3dEyes**), 3dEyes@gmail.com
+SPDX-License-Identifier: MIT
+Copied from Haiku src/add-ons/media/media-add-ons/vst_host; the original header stays in the file. The R5 parts are marked with SPDX snippets (MIT).
