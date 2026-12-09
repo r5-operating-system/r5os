@@ -39,6 +39,7 @@
 				<li><a href="#wheel-phase">input_wheel_phase</a> &mdash; The scroll phase a touchpad adds to wheel messages.</li>
 				<li><a href="#usb-speed">B_USB_IOCTL_GET_DEVICE_SPEED</a> &mdash; Asks at which speed a USB device runs.</li>
 				<li><a href="#efi">EFI variables for drivers</a> &mdash; Lets a kernel driver read UEFI variables.</li>
+				<li><a href="#ports">Ports</a> &mdash; Only the owner, the maker or uid 0 may read, close or delete a port.</li>
 			</ul>
 		</nav>
 
@@ -477,6 +478,40 @@ efi_module_info* efi;
 			<p>The module does not write variables; there is no <code class="inline">SetVariable</code>. New calls
 			are only ever added at the end of <code class="inline">efi_module_info</code>, so a driver built against
 			this version keeps working.</p>
+		</section>
+
+		<section class="entry" id="ports">
+			<div class="entry-header"><h2 class="plain">Ports</h2><span class="kind">rule</span></div>
+			<p>Ports carry the messages between programs, so a port can hold a password on its way to Sign in or a
+			request on its way to a system service. In R5 only these teams may read a port, look at its next
+			message, close it, delete it or give it to another team:</p>
+			<ul>
+				<li>the team that owns the port now;</li>
+				<li>the team that made the port, also after it gave the port away;</li>
+				<li>a team that runs as uid 0.</li>
+			</ul>
+			<p>Any other team gets <code class="inline">B_NOT_ALLOWED</code> from <code class="inline">read_port()</code>,
+			<code class="inline">read_port_etc()</code>, <code class="inline">port_buffer_size_etc()</code>,
+			<code class="inline">get_port_message_info_etc()</code>, <code class="inline">close_port()</code>,
+			<code class="inline">delete_port()</code> and <code class="inline">set_port_owner()</code>. The check is made
+			again right before a waiting read takes its message, so a team that held a port for one reply cannot wait
+			on it for the next.</p>
+			<p>Everything else works as in Haiku. Any team may write to a port, find it with
+			<code class="inline">find_port()</code>, and read its information with <code class="inline">get_port_info()</code>,
+			<code class="inline">get_next_port_info()</code>, <code class="inline">port_count()</code> and
+			<code class="inline">select_port()</code>. A port can still be given to any team, also one of another
+			account: that is how <code class="inline">BMessage::SendMessage()</code> waits for a reply from the
+			registrar and then takes its reply port back. A program that only uses <code class="inline">libbe</code>
+			messaging is not affected.</p>
+			<div class="note">A tool that read, closed or deleted the ports of other programs, to clean up after a
+			crash for example, must now run as uid 0 (<code class="inline">sudo</code>). After
+			<code class="inline">fork()</code> the child is a new team: it cannot read a port its parent made before the
+			fork, unless the parent gives it the port with <code class="inline">set_port_owner()</code>.</div>
+			<p>A service that decides by who sent a message reads the message and its sender in one step, so the two
+			always belong together. Use the <a href="admin-kit.html">Admin Kit</a> for that; the system call
+			underneath is private. A message written from fewer bytes than its size no longer hands the reader
+			leftover kernel memory either.</p>
+			<p>Added 9 Dec 2026. The design is in <code class="inline">docs/KERNEL.md</code>, "Ports".</p>
 		</section>
 	</main>
 </div>

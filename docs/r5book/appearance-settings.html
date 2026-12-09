@@ -138,7 +138,10 @@ status_t r5_admin_relock();</div>
 				not in a window of this program. After a Yes, <code class="inline">kMsgAdminLockChanged</code> goes to
 				<code class="inline">target</code>. <code class="inline">r5_admin_unlock()</code> is the older unlock with a
 				name and password and no window, and <code class="inline">r5_admin_relock()</code> ends the grant. The
-				password is not logged.</p></div>
+				password is not logged. Since 9 Dec 2026 Login takes <code class="inline">r5_admin_unlock()</code> only from a
+				program of the person whose desktop is shown, not from the guest or a hidden desktop. After a wrong
+				password it answers <code class="inline">B_BUSY</code> for 1, 2, 4 and more seconds, up to five minutes.
+				The grant lasts until the program quits.</p></div>
 			<div class="member"><div class="sig">status_t r5_admin_set_clock(unsigned long seconds);
 status_t r5_admin_set_timezone(int32 offset, const char* name);
 status_t r5_admin_set_clock_gmt(bool gmt);</div>
