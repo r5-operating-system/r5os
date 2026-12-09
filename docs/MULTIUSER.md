@@ -82,8 +82,8 @@ Everything else that names a node by (device, inode) works on a file descriptor 
 - A file on a file system other than BFS cannot be followed to its folder, so `watch_node()` on such a file is allowed as before. Homes are on BFS.
 - A permission change after a watch or a live query has started is not seen by that watch; the folder's own node monitor still sends its notices.
 - A query result whose folder (`d_pino`) cannot be found is left out for a person who is not uid 0.
-- `index_server` watches whole volumes with `watch_volume()`; run as a person it now gets `B_PERMISSION_DENIED` (lead to decide).
-- Before the first release: not built, not run. Test: `secret-test` (`distro/tests/kernel/secret_test.cpp`, built by `scripts/build-stability-tests.sh`). Person A runs `secret-test setup` and gives the printed probe line to person B; B runs it and, while it waits for live query notices, A runs `secret-test touch`. Every check prints PASS or FAIL; as root the same probe must succeed in every check.
+- `index_server` watches whole volumes with `watch_volume()`; run as a person it would get `B_PERMISSION_DENIED`. R5 does not ship or start it.
+- Test: `secret-test` (`distro/tests/kernel/secret_test.cpp`, built by `scripts/build-stability-tests.sh`). Person A runs `secret-test setup` and gives the printed probe line to person B; B runs it and, while it waits for live query notices, A runs `secret-test touch`. Every check prints PASS or FAIL; as root the same probe must succeed in every check.
 
 ## Current system (audit, 2026-10-29)
 
