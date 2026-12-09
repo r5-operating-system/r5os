@@ -6,7 +6,7 @@
  * the uid 0 system service /boot/system/servers/sudo_server.
  *
  * Authentication and authorization always go over sudo_server's libr5admin
- * port (get_port_message_info_etc()), where the kernel names sender.uid,
+ * port (_kern_r5_read_port_with_info_etc()), where the kernel names sender.uid,
  * sender.gid, and sender.team. After authorization, sudo_server returns a
  * single-use 128-bit token; the client connects to the reply's "socket" path
  * and sends that token with SCM_RIGHTS carrying stdin/stdout/stderr.

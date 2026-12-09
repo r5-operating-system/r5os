@@ -19,6 +19,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/types.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "r5_mdns.h"
@@ -123,35 +124,48 @@ mdns_link_scope(void)
 }
 
 
+/*!	Writes \a name as DNS labels. "\." is a dot inside a label and "\\" a
+	backslash (RFC 6763 section 4.3), as decode_dns_name() writes them, so a
+	DNS-SD instance name such as "Printer v2.1" stays one label.
+*/
 static size_t
 put_dns_name(uint8_t* out, size_t cap, size_t off, const char* name)
 {
-	char copy[256];
-	char* label;
-	char* rest;
-	size_t n;
+	char label[63];
+	size_t n = 0;
+	const char* p = name;
 
-	n = strlen(name);
-	if (n >= sizeof(copy))
-		return 0;
-	memcpy(copy, name, n + 1);
-	if (n > 0 && copy[n - 1] == '.')
-		copy[n - 1] = '\0';
-
-	rest = copy;
-	while (rest != NULL && *rest != '\0') {
-		label = rest;
-		rest = strchr(rest, '.');
-		if (rest != NULL) {
-			*rest = '\0';
-			rest++;
+	for (;;) {
+		char c = *p;
+		if (c == '\\' && p[1] != '\0') {
+			if (n >= sizeof(label))
+				return 0;
+			label[n++] = p[1];
+			p += 2;
+			continue;
 		}
-		n = strlen(label);
-		if (n == 0 || n > 63 || off + n + 1 >= cap)
+		if (c == '.' || c == '\0') {
+			if (n == 0) {
+				// Only the end of the name, or a dot just before it.
+				if (c == '\0' || p[1] == '\0')
+					break;
+				return 0;
+			}
+			if (off + n + 1 >= cap)
+				return 0;
+			out[off++] = (uint8_t)n;
+			memcpy(out + off, label, n);
+			off += n;
+			n = 0;
+			if (c == '\0')
+				break;
+			p++;
+			continue;
+		}
+		if (n >= sizeof(label))
 			return 0;
-		out[off++] = (uint8_t)n;
-		memcpy(out + off, label, n);
-		off += n;
+		label[n++] = c;
+		p++;
 	}
 	if (off + 1 >= cap)
 		return 0;
@@ -189,15 +203,22 @@ decode_dns_name(const uint8_t* msg, size_t len, size_t off, char* out,
 				return -1;
 			out[dlen++] = '.';
 		}
-		if (dlen + lab >= cap)
-			return -1;
-		memcpy(out + dlen, msg + off + 1, lab);
-		dlen += lab;
+		// A dot or a backslash inside a label is escaped (RFC 6763
+		// section 4.3), so the name splits only where a label ends.
+		for (size_t i = 0; i < lab; i++) {
+			char c = (char)msg[off + 1 + i];
+			if (c == '.' || c == '\\') {
+				if (dlen + 1 >= cap)
+					return -1;
+				out[dlen++] = '\\';
+			}
+			if (dlen + 1 >= cap)
+				return -1;
+			out[dlen++] = c;
+		}
 		off += 1 + lab;
 	}
 	out[dlen] = '\0';
-	if (dlen > 0 && out[dlen - 1] == '.')
-		out[dlen - 1] = '\0';
 	return 0;
 }
 
@@ -268,9 +289,82 @@ build_query(uint8_t* out, size_t cap, const char* name, uint16_t type)
 }
 
 
+static int64_t
+now_ms(void)
+{
+	struct timespec ts;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+		return 0;
+	return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+
+/*!	Sends the query on every IPv4 interface that is up, and joins the group
+	there, so a printer behind the second network card answers too. Only
+	the interface of the default route when there is no list (as before).
+	Returns how many sends went out.
+*/
+static int
+send_query4(int sock, const uint8_t* query, size_t qlen,
+	const struct sockaddr_in* dest)
+{
+	struct ifaddrs* ifa;
+	struct ifaddrs* p;
+	int sent = 0;
+	int reuse = 1;
+
+	setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+	if (getifaddrs(&ifa) == 0) {
+		for (p = ifa; p != NULL; p = p->ifa_next) {
+			struct in_addr local;
+			struct ip_mreq mreq;
+			if (p->ifa_addr == NULL || p->ifa_addr->sa_family != AF_INET)
+				continue;
+			if ((p->ifa_flags & IFF_UP) == 0
+				|| (p->ifa_flags & IFF_LOOPBACK) != 0)
+				continue;
+#ifdef IFF_MULTICAST
+			if ((p->ifa_flags & IFF_MULTICAST) == 0)
+				continue;
+#endif
+			local = ((struct sockaddr_in*)p->ifa_addr)->sin_addr;
+			if (local.s_addr == htonl(INADDR_ANY))
+				continue;
+			memset(&mreq, 0, sizeof(mreq));
+			mreq.imr_multiaddr = dest->sin_addr;
+			mreq.imr_interface = local;
+			setsockopt(sock, IPPROTO_IP, IP_ADD_MEMBERSHIP, &mreq,
+				sizeof(mreq));
+			if (setsockopt(sock, IPPROTO_IP, IP_MULTICAST_IF, &local,
+					sizeof(local)) != 0)
+				continue;
+			if (sendto(sock, query, qlen, 0, (const struct sockaddr*)dest,
+					sizeof(*dest)) >= 0)
+				sent++;
+		}
+		freeifaddrs(ifa);
+	}
+	if (sent == 0) {
+		join_mdns4(sock);
+		if (sendto(sock, query, qlen, 0, (const struct sockaddr*)dest,
+				sizeof(*dest)) >= 0)
+			sent++;
+	}
+	return sent;
+}
+
+
+/*!	One question to 224.0.0.251 and ff02::fb, from a port of its own (a
+	one-shot query, RFC 6762 section 5.1: responders answer it by unicast).
+	With \a waitAll the answers are gathered until \a timeoutMs has passed,
+	because every responder waits 20 to 120 ms or more before it answers
+	(section 6); without it the gathering stops 150 ms after the last answer,
+	for a host name that has one owner.
+*/
 static int
 mdns_query(const char* name, uint16_t type, uint8_t* replies, size_t replyCap,
-	size_t* replyLens, int maxReplies, int timeoutMs)
+	size_t* replyLens, int maxReplies, int timeoutMs, int waitAll)
 {
 	uint8_t query[512];
 	struct sockaddr_in dest;
@@ -278,6 +372,8 @@ mdns_query(const char* name, uint16_t type, uint8_t* replies, size_t replyCap,
 	size_t qlen;
 	int sock;
 	int nfound = 0;
+	int sent = 0;
+	int64_t deadline;
 
 	qlen = build_query(query, sizeof(query), name, type);
 	if (qlen == 0)
@@ -286,7 +382,6 @@ mdns_query(const char* name, uint16_t type, uint8_t* replies, size_t replyCap,
 	sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 	if (sock < 0)
 		return 0;
-	join_mdns4(sock);
 
 	memset(&dest, 0, sizeof(dest));
 	dest.sin_len = sizeof(dest);
@@ -297,10 +392,7 @@ mdns_query(const char* name, uint16_t type, uint8_t* replies, size_t replyCap,
 		return 0;
 	}
 
-	if (sendto(sock, query, qlen, 0, (struct sockaddr*)&dest, sizeof(dest)) < 0) {
-		close(sock);
-		return 0;
-	}
+	sent = send_query4(sock, query, qlen, &dest);
 
 	int sock6 = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
 	if (sock6 >= 0) {
@@ -315,9 +407,18 @@ mdns_query(const char* name, uint16_t type, uint8_t* replies, size_t replyCap,
 		inet_pton(AF_INET6, MDNS_ADDR6, &dest6.sin6_addr);
 		setsockopt(sock6, IPPROTO_IPV6, IPV6_V6ONLY, &only, sizeof(only));
 		join_mdns6(sock6, scope);
-		sendto(sock6, query, qlen, 0, (struct sockaddr*)&dest6, sizeof(dest6));
+		if (sendto(sock6, query, qlen, 0, (struct sockaddr*)&dest6,
+				sizeof(dest6)) >= 0)
+			sent++;
+	}
+	if (sent == 0) {
+		close(sock);
+		if (sock6 >= 0)
+			close(sock6);
+		return 0;
 	}
 
+	deadline = now_ms() + timeoutMs;
 	pfd.fd = sock;
 	pfd.events = POLLIN;
 	while (nfound < maxReplies) {
@@ -325,6 +426,14 @@ mdns_query(const char* name, uint16_t type, uint8_t* replies, size_t replyCap,
 		ssize_t got;
 		struct pollfd pfds[2];
 		int nfds = 1;
+		int64_t left = deadline - now_ms();
+		int wait;
+
+		if (left <= 0)
+			break;
+		wait = (int)left;
+		if (!waitAll && nfound > 0 && wait > 150)
+			wait = 150;
 
 		pfds[0] = pfd;
 		if (sock6 >= 0) {
@@ -332,7 +441,9 @@ mdns_query(const char* name, uint16_t type, uint8_t* replies, size_t replyCap,
 			pfds[1].events = POLLIN;
 			nfds = 2;
 		}
-		n = poll(pfds, nfds, nfound == 0 ? timeoutMs : 150);
+		n = poll(pfds, nfds, wait);
+		if (n < 0 && errno == EINTR)
+			continue;
 		if (n <= 0)
 			break;
 		int si;
@@ -382,6 +493,7 @@ foreach_rr(const uint8_t* msg, size_t len,
 	for (i = 0; i < total; i++) {
 		size_t nameOff = off;
 		uint16_t type, classValue, rdlength;
+		uint32_t ttl;
 
 		if (skip_dns_name(msg, len, &off) != 0)
 			return -1;
@@ -390,13 +502,16 @@ foreach_rr(const uint8_t* msg, size_t len,
 			return -1;
 		if (off + 4 > len)
 			return -1;
+		ttl = ((uint32_t)msg[off] << 24) | ((uint32_t)msg[off + 1] << 16)
+			| ((uint32_t)msg[off + 2] << 8) | msg[off + 3];
 		off += 4;
 		if (read_u16(msg, len, &off, &rdlength) != 0)
 			return -1;
 		if (off + rdlength > len)
 			return -1;
-		if (cb(msg, len, nameOff, type, classValue, msg + off, rdlength,
-				cookie) != 0)
+		// TTL 0 is a goodbye (RFC 6762 section 10.1): the record is gone.
+		if (ttl != 0 && cb(msg, len, nameOff, type, classValue, msg + off,
+				rdlength, cookie) != 0)
 			return -1;
 		off += rdlength;
 	}
@@ -570,7 +685,7 @@ r5_mdns_getaddrinfo(const char* hostname, const struct addrinfo* pai,
 
 	if (want4) {
 		nmsg = mdns_query(hostname, DNS_TYPE_A, (uint8_t*)replies, 1500, lens,
-			MDNS_MAX_ADDRS, MDNS_TIMEOUT_MS);
+			MDNS_MAX_ADDRS, MDNS_TIMEOUT_MS, 0);
 		for (i = 0; i < nmsg && nfound < MDNS_MAX_ADDRS; i++) {
 			nfound += parse_a_records(replies[i], lens[i], found + nfound,
 				MDNS_MAX_ADDRS - nfound);
@@ -578,7 +693,7 @@ r5_mdns_getaddrinfo(const char* hostname, const struct addrinfo* pai,
 	}
 	if (want6) {
 		nmsg = mdns_query(hostname, DNS_TYPE_AAAA, (uint8_t*)replies, 1500, lens,
-			MDNS_MAX_ADDRS, MDNS_TIMEOUT_MS);
+			MDNS_MAX_ADDRS, MDNS_TIMEOUT_MS, 0);
 		for (i = 0; i < nmsg && nfound6 < MDNS_MAX_ADDRS; i++) {
 			nfound6 += parse_aaaa_records(replies[i], lens[i], found6 + nfound6,
 				MDNS_MAX_ADDRS - nfound6);
@@ -622,6 +737,9 @@ struct browse_state {
 	int max;
 	int count;
 	const char* wantType;
+	const char* baseType;
+		// wantType without a "<subtype>._sub." in front: the type of the
+		// instances themselves (RFC 6763 section 7.1)
 };
 
 
@@ -655,18 +773,58 @@ static void
 instance_from_ptr(const char* fqdn, char* name, size_t nameCap, char* type,
 	size_t typeCap)
 {
-	const char* dot = strchr(fqdn, '.');
-	if (dot == NULL) {
-		strlcpy(name, fqdn, nameCap);
-		strlcpy(type, "", typeCap);
-		return;
+	// The instance is the first label, up to the first dot that is not
+	// escaped; its name is given without the escapes, as people read it.
+	const char* p = fqdn;
+	size_t n = 0;
+
+	while (*p != '\0' && *p != '.') {
+		if (*p == '\\' && p[1] != '\0')
+			p++;
+		if (n + 1 < nameCap)
+			name[n++] = *p;
+		p++;
 	}
-	size_t n = (size_t)(dot - fqdn);
-	if (n >= nameCap)
-		n = nameCap - 1;
-	memcpy(name, fqdn, n);
-	name[n] = '\0';
-	strlcpy(type, dot + 1, typeCap);
+	if (nameCap > 0)
+		name[n] = '\0';
+	strlcpy(type, *p == '.' ? p + 1 : "", typeCap);
+}
+
+
+/*!	\a name with a backslash before every dot and backslash, so that
+	put_dns_name() keeps it one label.
+*/
+static void
+escape_label(const char* name, char* out, size_t cap)
+{
+	size_t n = 0;
+
+	if (cap == 0)
+		return;
+	for (; *name != '\0'; name++) {
+		if (*name == '.' || *name == '\\') {
+			if (n + 2 >= cap)
+				break;
+			out[n++] = '\\';
+		} else if (n + 1 >= cap)
+			break;
+		out[n++] = *name;
+	}
+	out[n] = '\0';
+}
+
+
+/*!	Only an IPP printer gets an ipp:// or ipps:// address; LPD and port 9100
+	printers are reached by their host and port.
+*/
+static const char*
+ipp_scheme(const char* type)
+{
+	if (strncasecmp(type, "_ipps.", 6) == 0)
+		return "ipps";
+	if (strncasecmp(type, "_ipp.", 5) == 0)
+		return "ipp";
+	return NULL;
 }
 
 
@@ -753,7 +911,7 @@ browse_cb(const uint8_t* msg, size_t len, size_t nameOff, uint16_t type,
 		char target[256];
 		instance_from_ptr(owner, name, sizeof(name), svcType, sizeof(svcType));
 		(void)name;
-		if (!service_type_ok(svcType, st->wantType))
+		if (!service_type_ok(svcType, st->baseType))
 			return 0;
 		svc = find_or_add(st, owner);
 		if (svc == NULL)
@@ -768,10 +926,9 @@ browse_cb(const uint8_t* msg, size_t len, size_t nameOff, uint16_t type,
 	if (type == DNS_TYPE_TXT) {
 		char name[64];
 		char svcType[64];
-		char rp[128];
 		instance_from_ptr(owner, name, sizeof(name), svcType, sizeof(svcType));
 		(void)name;
-		if (!service_type_ok(svcType, st->wantType))
+		if (!service_type_ok(svcType, st->baseType))
 			return 0;
 		svc = find_or_add(st, owner);
 		if (svc == NULL)
@@ -781,15 +938,8 @@ browse_cb(const uint8_t* msg, size_t len, size_t nameOff, uint16_t type,
 			svc->txt[rdlength] = '\0';
 		}
 		txt_get(rdata, rdlength, "pdl", svc->pdl, sizeof(svc->pdl));
-		txt_get(rdata, rdlength, "rp", rp, sizeof(rp));
-		if (rp[0] == '\0')
-			strlcpy(rp, "ipp/print", sizeof(rp));
-		if (svc->host[0] != '\0' && svc->port != 0) {
-			const char* scheme = strstr(svc->type, "_ipps.") != NULL
-				? "ipps" : "ipp";
-			snprintf(svc->uri, sizeof(svc->uri), "%s://%s:%u/%s", scheme,
-				svc->host, svc->port, rp[0] == '/' ? rp + 1 : rp);
-		}
+		// The address is made in finish_uris(), once the SRV record is
+		// known too: it may come after this TXT record.
 		return 0;
 	}
 
@@ -804,18 +954,26 @@ browse_cb(const uint8_t* msg, size_t len, size_t nameOff, uint16_t type,
 }
 
 
+/*!	ipp:// or ipps:// with the printer's own resource path ("rp" in its TXT
+	record, "ipp/print" when it has none), for IPP printers only.
+*/
 static void
 finish_uris(r5_mdns_service* svcs, int count)
 {
 	int i;
 	for (i = 0; i < count; i++) {
-		char rp[128] = "ipp/print";
-		if (svcs[i].uri[0] != '\0')
+		char rp[128];
+		const char* scheme = ipp_scheme(svcs[i].type);
+		if (scheme == NULL || svcs[i].uri[0] != '\0')
 			continue;
 		if (svcs[i].host[0] == '\0' || svcs[i].port == 0)
 			continue;
-		snprintf(svcs[i].uri, sizeof(svcs[i].uri), "ipp://%s:%u/%s",
-			svcs[i].host, svcs[i].port, rp);
+		txt_get((const uint8_t*)svcs[i].txt, (uint16_t)strlen(svcs[i].txt),
+			"rp", rp, sizeof(rp));
+		if (rp[0] == '\0')
+			strlcpy(rp, "ipp/print", sizeof(rp));
+		snprintf(svcs[i].uri, sizeof(svcs[i].uri), "%s://%s:%u/%s", scheme,
+			svcs[i].host, svcs[i].port, rp[0] == '/' ? rp + 1 : rp);
 	}
 }
 
@@ -824,10 +982,14 @@ int
 r5_mdns_browse(const char* serviceType, r5_mdns_service* out, int max,
 	int timeoutMs)
 {
+	enum { kReplies = 24, kReplySize = 9000 };
+		// RFC 6762 section 17: an answer may be up to 9000 bytes; a busy
+		// network has more than 8 responders.
 	char qname[256];
-	uint8_t replies[8][1500];
-	size_t lens[8];
+	uint8_t* replies;
+	size_t lens[kReplies];
 	struct browse_state st;
+	const char* sub;
 	int nmsg;
 	int i;
 
@@ -843,22 +1005,30 @@ r5_mdns_browse(const char* serviceType, r5_mdns_service* out, int max,
 	st.max = max;
 	st.count = 0;
 	st.wantType = serviceType;
+	sub = strstr(serviceType, "._sub.");
+	st.baseType = sub != NULL ? sub + 6 : serviceType;
 
-	nmsg = mdns_query(qname, DNS_TYPE_PTR, (uint8_t*)replies, 1500, lens, 8,
-		timeoutMs > 0 ? timeoutMs : 1200);
+	replies = (uint8_t*)malloc((size_t)kReplies * kReplySize);
+	if (replies == NULL)
+		return 0;
+	nmsg = mdns_query(qname, DNS_TYPE_PTR, replies, kReplySize, lens, kReplies,
+		timeoutMs > 0 ? timeoutMs : 1200, 1);
 	for (i = 0; i < nmsg; i++)
-		foreach_rr(replies[i], lens[i], browse_cb, &st);
+		foreach_rr(replies + (size_t)i * kReplySize, lens[i], browse_cb, &st);
+	free(replies);
 
 	for (i = 0; i < st.count; i++) {
 		if (st.out[i].host[0] == '\0' || st.out[i].port == 0) {
 			char inst[256];
+			char label[128];
 			uint8_t one[1500];
 			size_t oneLen;
 			int n;
 
-			snprintf(inst, sizeof(inst), "%s.%s", st.out[i].name,
-				st.out[i].type[0] ? st.out[i].type : qname);
-			n = mdns_query(inst, DNS_TYPE_SRV, one, 1500, &oneLen, 1, 400);
+			escape_label(st.out[i].name, label, sizeof(label));
+			snprintf(inst, sizeof(inst), "%s.%s", label,
+				st.out[i].type[0] ? st.out[i].type : st.baseType);
+			n = mdns_query(inst, DNS_TYPE_SRV, one, 1500, &oneLen, 1, 400, 0);
 			if (n > 0)
 				foreach_rr(one, oneLen, browse_cb, &st);
 		}
@@ -866,7 +1036,7 @@ r5_mdns_browse(const char* serviceType, r5_mdns_service* out, int max,
 			uint8_t one[1500];
 			size_t oneLen;
 			int n = mdns_query(st.out[i].host, DNS_TYPE_A, one, 1500, &oneLen,
-				1, 400);
+				1, 400, 0);
 			if (n > 0)
 				foreach_rr(one, oneLen, browse_cb, &st);
 		}
@@ -874,4 +1044,18 @@ r5_mdns_browse(const char* serviceType, r5_mdns_service* out, int max,
 
 	finish_uris(st.out, st.count);
 	return st.count;
+}
+
+
+void
+r5_mdns_txt_value(const r5_mdns_service* service, const char* key, char* out,
+	size_t cap)
+{
+	if (out == NULL || cap == 0)
+		return;
+	out[0] = '\0';
+	if (service == NULL || key == NULL)
+		return;
+	txt_get((const uint8_t*)service->txt, (uint16_t)strlen(service->txt), key,
+		out, cap);
 }

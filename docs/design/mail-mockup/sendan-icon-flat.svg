@@ -1,0 +1,18 @@
+<!--
+  SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+  SPDX-License-Identifier: GPL-3.0-or-later
+  Sendan app icon, owner's choice 9 Dec 2026 (docs/design/MAIL.md, decision 25).
+  Writan's tile and perspective (scripts/build_writan_svg.py) with an envelope
+  drawn as one line in the R5 pebble colours (distro/artwork/brand-kit/r5-symbol.svg),
+  so this file is GPL-3.0-or-later like distro/artwork/.
+  Perspective (flat 200x200 -> 256 box): 1.07921, 0.0736674, 13, -0.064935, 0.985433, 27, 0.000389613, -0.000377752, 1
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-10 -10 220 220" width="512" height="512">
+<defs><linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="60.00" y1="0.00" x2="110.00" y2="200.00"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#f6f6f7"/><stop offset="1" stop-color="#e8e8eb"/></linearGradient><linearGradient id="env" gradientUnits="userSpaceOnUse" x1="40.00" y1="40.00" x2="165.00" y2="165.00"><stop offset="0" stop-color="#0084ff"/><stop offset=".45" stop-color="#3898ff"/><stop offset=".72" stop-color="#65b891"/><stop offset="1" stop-color="#ffb800"/></linearGradient></defs>
+<path d="M 19.00,8.00 L 189.00,8.00 C 197.84,8.00 205.00,15.16 205.00,24.00 L 205.00,194.00 C 205.00,202.84 197.84,210.00 189.00,210.00 L 19.00,210.00 C 10.16,210.00 3.00,202.84 3.00,194.00 L 3.00,24.00 C 3.00,15.16 10.16,8.00 19.00,8.00 Z" fill="#000" opacity=".16"/>
+<path d="M 17.00,5.00 L 187.00,5.00 C 195.28,5.00 202.00,11.72 202.00,20.00 L 202.00,190.00 C 202.00,198.28 195.28,205.00 187.00,205.00 L 17.00,205.00 C 8.72,205.00 2.00,198.28 2.00,190.00 L 2.00,20.00 C 2.00,11.72 8.72,5.00 17.00,5.00 Z" fill="#000" opacity=".22"/>
+<path d="M 14.00,0.00 L 186.00,0.00 C 193.73,0.00 200.00,6.27 200.00,14.00 L 200.00,186.00 C 200.00,193.73 193.73,200.00 186.00,200.00 L 14.00,200.00 C 6.27,200.00 0.00,193.73 0.00,186.00 L 0.00,14.00 C 0.00,6.27 6.27,0.00 14.00,0.00 Z" fill="url(#tile)" stroke="#000" stroke-opacity=".12" stroke-width="1"/>
+<path d="M 24.00,57.00 L 160.00,57.00 L 160.00,163.00 L 24.00,163.00 Z M 40.00,73.00 L 40.00,147.00 L 144.00,147.00 L 144.00,73.00 Z M 40.00,73.00 L 40.00,82.08 L 92.00,125.41 L 144.00,82.08 L 144.00,73.00 L 129.90,73.00 L 92.00,104.59 L 54.10,73.00 Z" fill="#000" fill-rule="evenodd" opacity=".12"/>
+<path d="M 27.00,54.00 L 163.00,54.00 L 163.00,160.00 L 27.00,160.00 Z M 43.00,70.00 L 43.00,144.00 L 147.00,144.00 L 147.00,70.00 Z M 43.00,70.00 L 43.00,79.08 L 95.00,122.41 L 147.00,79.08 L 147.00,70.00 L 132.90,70.00 L 95.00,101.59 L 57.10,70.00 Z" fill="#000" fill-rule="evenodd" opacity=".2"/>
+<path d="M 32.00,48.00 L 168.00,48.00 L 168.00,154.00 L 32.00,154.00 Z M 48.00,64.00 L 48.00,138.00 L 152.00,138.00 L 152.00,64.00 Z M 48.00,64.00 L 48.00,73.08 L 100.00,116.41 L 152.00,73.08 L 152.00,64.00 L 137.90,64.00 L 100.00,95.59 L 62.10,64.00 Z" fill="url(#env)" fill-rule="evenodd"/>
+</svg>
