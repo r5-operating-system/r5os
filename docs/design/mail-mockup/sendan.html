@@ -304,7 +304,7 @@ body.modern .phead { border-radius:8px; }
 .phead .t div { color:var(--muted); }
 .phead .icon { margin-left:auto; width:48px; height:48px; position:relative; }
 .phead .icon img { position:absolute; inset:0; width:48px; height:48px; }
-.phead .icon img.ppl { inset:auto; right:-3px; bottom:-2px; width:26px; height:26px; }
+.phead .icon img.ppl { inset:auto; left:-4px; bottom:-3px; width:28px; height:28px; }
 .pcontent { flex:1; flex-direction:column; gap:10px; overflow:hidden; }
 .btitle { font-weight:700; }
 .dstrip { display:flex; gap:8px; }
@@ -344,12 +344,32 @@ body.modern .abtn { border-radius:7px; }
 #win3 .addonly { display:none; }
 body.addacct #win3 .addonly { display:flex; }
 body.addacct #win3 .pageonly { display:none; }
+/* ---- Sendan settings: BSettingsWindow, like Writan's (APPEARANCE-KIT.md; writan-mockup); the pages
+   hold Haiku Mail's settings (haiku/src/apps/mail/Prefs.cpp 158-256) ---- */
+#win4 { position:absolute; left:200px; top:130px; width:760px; height:500px; display:none; }
+body.prefsread #win4, body.prefswrite #win4 { display:block; }
+body.prefsread #win .tab, body.prefswrite #win .tab { background:#e8e8e8; color:#505050; }
+body.prefsread.dark #win .tab, body.prefswrite.dark #win .tab { background:#39404f; color:#b3bccb; }
+#win4 .frame { flex-direction:row; padding:12px; gap:12px; background:var(--panel); }
+body.gpu #win4 .frame { background:var(--panel); }
+body.gpu #win4 .frame::before { display:none; }
+#win4 .si { font-weight:400; height:30px; }
+body.prefsread #win4 .p-read, body.prefswrite #win4 .p-write { background:var(--accent); color:#fff; }
+body.modern.prefsread #win4 .p-read, body.modern.prefswrite #win4 .p-write { border-radius:6px; margin:0 4px; }
+#win4 .phead .icon img { width:40px; height:40px; }
+#win4 .pcontent { display:none; }
+body.prefsread #win4 .pr-read, body.prefswrite #win4 .pr-write { display:flex; }
+.form { display:grid; grid-template-columns:150px max-content; gap:8px 10px; align-items:center; }
+.form .k { text-align:right; }
+.mf { height:24px; display:inline-flex; align-items:center; padding:0 7px; background:var(--control); border:1px solid var(--border); }
+.mf::after { content:""; margin-left:auto; width:6px; height:6px; border-right:1.6px solid var(--text); border-bottom:1.6px solid var(--text); transform:rotate(45deg) translate(-2px,-2px); }
+body.modern .mf { border-radius:7px; }
 </style>
 </head>
 <body class="r5 light gpu">
 <div id="ctl">
 	<b>Sendan</b>
-	Scene <span class="seg" id="s-scene"><button class="on" data-v="html">HTML mail</button><button data-v="plain">Plain text</button><button data-v="compose">New message</button><button data-v="settings">Settings: Online accounts</button><button data-v="addacct">Add account</button></span>
+	Scene <span class="seg" id="s-scene"><button class="on" data-v="html">HTML mail</button><button data-v="plain">Plain text</button><button data-v="compose">New message</button><button data-v="settings">Settings: Online accounts</button><button data-v="addacct">Add account</button><button data-v="prefsread">Sendan settings: Reading</button><button data-v="prefswrite">Writing</button></span>
 	Theme <span class="seg" id="s-theme"><button class="on" data-v="r5">R5</button><button data-v="modern">R5 Modern</button></span>
 	Mode <span class="seg" id="s-mode"><button class="on" data-v="light">Light</button><button data-v="dark">Dark</button></span>
 	GPU <span class="seg" id="s-gpu"><button class="on" data-v="gpu">Glass (GPU)</button><button data-v="flat">No GPU</button></span>
@@ -465,12 +485,12 @@ The route: <a href="#" style="color:var(--accent)">bike path along the river</a>
 			</div>
 			<div class="spage">
 				<div class="phead"><div class="t"><small>Accounts</small><h2>Online accounts</h2><div>Mail and other online services</div></div>
-					<div class="icon"><img src="haiku-icons/locale.svg" alt=""><img class="ppl" src="../settings-mockup/icons/people.svg" alt=""><img src="../settings-mockup/icons/prefs-wrench.svg" alt=""></div></div>
+					<div class="icon"><img src="haiku-icons/locale.svg" alt=""><img class="ppl" src="../settings-mockup/icons/people.svg" alt=""></div></div>
 				<div class="pcontent pageonly">
 					<span class="btitle">Accounts</span>
 					<div class="dstrip">
-						<div class="scard sel"><span class="gp"><svg viewBox="0 0 30 24"><rect x="2" y="3" width="26" height="18" rx="2"/><path d="M3 5l12 9 12-9"/></svg></span><span class="tx"><b>me@outlook.example</b><small><span class="dot"></span>Microsoft · Mail</small></span></div>
-						<div class="scard"><span class="gp"><svg viewBox="0 0 30 24"><rect x="2" y="3" width="26" height="18" rx="2"/><path d="M3 5l12 9 12-9"/></svg></span><span class="tx"><b>me@gmail.example</b><small><span class="dot"></span>Google · Mail</small></span></div>
+						<div class="scard sel"><span class="gp"><img src="haiku-icons/email-prefs.svg" alt="" style="width:32px;height:32px"></span><span class="tx"><b>me@outlook.example</b><small><span class="dot"></span>Microsoft · Mail</small></span></div>
+						<div class="scard"><span class="gp"><img src="haiku-icons/email-prefs.svg" alt="" style="width:32px;height:32px"></span><span class="tx"><b>me@gmail.example</b><small><span class="dot"></span>Google · Mail</small></span></div>
 						<div class="scard add"><span class="ring">+</span><span class="tx"><b>Add account</b></span></div>
 					</div>
 					<div class="fbox">
@@ -483,14 +503,66 @@ The route: <a href="#" style="color:var(--accent)">bike path along the river</a>
 				<div class="pcontent addonly">
 					<span class="btitle">Add an account</span>
 					<div class="choices">
-						<div class="ccard sel"><span class="mk"></span><span class="gp"><svg viewBox="0 0 30 24"><rect x="2" y="3" width="26" height="18" rx="2"/><path d="M3 5l12 9 12-9"/></svg></span><span><b>Microsoft</b><small>Outlook.com, Hotmail, Microsoft 365</small></span></div>
-						<div class="ccard"><span class="mk"></span><span class="gp"><svg viewBox="0 0 30 24"><rect x="2" y="3" width="26" height="18" rx="2"/><path d="M3 5l12 9 12-9"/></svg></span><span><b>Google</b><small>Gmail</small></span></div>
-						<div class="ccard"><span class="mk"></span><span class="gp"><svg viewBox="0 0 30 24"><rect x="2" y="3" width="26" height="18" rx="2"/><path d="M3 5l12 9 12-9"/></svg></span><span><b>Other account</b><small>iCloud, Yahoo, Fastmail, GMX, WEB.DE, IMAP</small></span></div>
+						<div class="ccard sel"><span class="mk"></span><span class="gp"><img src="haiku-icons/email-prefs.svg" alt="" style="width:32px;height:32px"></span><span><b>Microsoft</b><small>Outlook.com, Hotmail, Microsoft 365</small></span></div>
+						<div class="ccard"><span class="mk"></span><span class="gp"><img src="haiku-icons/email-prefs.svg" alt="" style="width:32px;height:32px"></span><span><b>Google</b><small>Gmail</small></span></div>
+						<div class="ccard"><span class="mk"></span><span class="gp"><img src="haiku-icons/email-prefs.svg" alt="" style="width:32px;height:32px"></span><span><b>Other account</b><small>iCloud, Yahoo, Fastmail, GMX, WEB.DE, IMAP</small></span></div>
 					</div>
 					<div class="notebox">Microsoft's sign-in page opens in your browser. When you are done there, the account shows up here.</div>
 					<div class="brow"><span class="btn">Cancel</span><span class="abtn">Continue in your browser</span></div>
 				</div>
 				<div class="sbottom"><span class="lockb"><img src="../settings-mockup/icons/unlocked.svg" alt=""></span><span style="flex:1"></span><span class="btn">Revert</span><span class="btn off">Defaults</span></div>
+			</div>
+		</div>
+	</div>
+	<div id="win4">
+		<div class="tab"><span class="close"></span><span class="ttl">Sendan settings</span><span class="zoom"></span></div>
+		<div class="frame">
+			<div class="slist" style="width:200px">
+				<div class="box">
+					<div class="si p-read"><img src="haiku-icons/email-file.svg" alt="" style="width:16px;height:16px">Reading</div>
+					<div class="si p-write"><img src="haiku-icons/tb-new.svg" alt="" style="width:16px;height:16px">Writing</div>
+					<div class="si"><img src="haiku-icons/tb-signature.svg" alt="" style="width:16px;height:16px">Signatures</div>
+				</div>
+			</div>
+			<div class="spage">
+				<div class="phead"><div class="t"><small>SENDAN</small><h2 class="pr-title">Reading</h2><div class="pr-desc">How messages look and when they count as read</div></div>
+					<div class="icon"><img src="haiku-icons/mail-app.svg" alt=""></div></div>
+				<div class="pcontent pr-read">
+					<span class="btitle">Messages</span>
+					<div class="form">
+						<span class="k">Font:</span><span class="mf" style="width:200px">Manrope</span>
+						<span class="k">Size:</span><span class="mf" style="width:90px">12</span>
+						<span class="k">Mark as read:</span><span class="mf" style="width:200px">After 2 seconds</span>
+						<span></span><span class="chk on"><i></i>Colour quoted text</span>
+					</div>
+					<span class="btitle">Pictures from the internet</span>
+					<div class="form">
+						<span class="k">Show them:</span><span class="mf" style="width:200px">When I click Show pictures</span>
+					</div>
+					<span class="btitle">Window</span>
+					<div class="form">
+						<span class="k">Toolbar:</span><span class="mf" style="width:200px">Show icons &amp; labels</span>
+					</div>
+				</div>
+				<div class="pcontent pr-write">
+					<span class="btitle">New messages</span>
+					<div class="form">
+						<span class="k">Send from:</span><span class="mf" style="width:240px">me@outlook.example</span>
+						<span class="k">Reply from:</span><span class="mf" style="width:240px">The account the mail came to</span>
+						<span class="k">Signature:</span><span class="mf" style="width:240px">Short</span>
+					</div>
+					<span class="btitle">Replies</span>
+					<div class="form">
+						<span class="k">Start with:</span><span class="field" style="width:320px">On %d, %n wrote:</span>
+						<span></span><span class="chk on"><i></i>Check spelling while I type</span>
+					</div>
+					<span class="btitle">Sending</span>
+					<div class="form">
+						<span class="k">Encoding:</span><span class="mf" style="width:200px">Unicode (UTF-8)</span>
+						<span></span><span class="chk"><i></i>Include file attributes in attachments</span>
+					</div>
+				</div>
+				<div class="sbottom"><span style="flex:1"></span><span class="btn">Revert</span><span class="btn">Defaults</span></div>
 			</div>
 		</div>
 	</div>
@@ -508,7 +580,8 @@ The route: <a href="#" style="color:var(--accent)">bike path along the river</a>
 		<li>HTML mail: BServoView on a white sheet, internet pictures held back until "Show pictures" (decision 6/9).</li>
 		<li>Deskbar mail glyph and count: R5_GLYPH_MAIL_NEW (ICONS.md:150) drawn here as a stand-in; the count beside it is decision 7.</li>
 		<li>New message: Haiku Mail's compose window and toolbar (New | Send, Signature, Save, Print, Trash). Minimal like Gmail (owner 9 Dec): To and Subject; From, Cc and Bcc behind "Cc, Bcc". Labels right-aligned (STYLE.md). Formatting bar: Writan's buttons (WritanWindow.cpp 1200-1265: undo, redo, font, size, B I U, colour, highlight, alignment, lists, image), without its Styles, Table, Find and Panel; a link glyph is missing (dashed). Attachments: a BCardStrip with the "Add attachment…" end card, as Printers and Game controllers. Spelling from Writan (libr5spell).</li>
-		<li>Settings: Accounts &gt; Online accounts, built like Printers (BCardStrip of accounts with an "Add account" end card, the chosen account below). Each card says what the account is used for (now only Mail); "Use this account for" lists one check box per service, so files, sync or VPN can be added later without a new page (owner 9 Dec 2026). Not locked (your own accounts); Defaults gray. Add account: BChoiceCards; Microsoft and Google continue in the browser (decision 4). No provider logos. Category and page icons from ../settings-mockup/icons; the page icon is Haiku&#39;s Locale globe with People at the lower right and the wrench (owner 9 Dec 2026), as a proposal for a new icon.</li>
+		<li>Settings: Accounts &gt; Online accounts, built like Printers (BCardStrip of accounts with an "Add account" end card, the chosen account below). Each card says what the account is used for (now only Mail); "Use this account for" lists one check box per service, so files, sync or VPN can be added later without a new page (owner 9 Dec 2026). Not locked (your own accounts); Defaults gray. Add account: BChoiceCards; Microsoft and Google continue in the browser (decision 4). No provider logos; every account and choice card shows Haiku&#39;s E-mail icon (src/preferences/mail/e-mail.rdef). Category and page icons from ../settings-mockup/icons; the page icon is Haiku&#39;s Locale globe with People at the lower left, where the wrench would be, and no wrench: an exception like About R5 (owner 9 Dec 2026).</li>
+		<li>Sendan settings: a BSettingsWindow like Writan&#39;s (Reading, Writing, Signatures) holding Haiku Mail&#39;s settings (Prefs.cpp 158-256). "Pictures from the internet" is new (decision 6/9). Accounts are not here: they are in Settings, Online accounts.</li>
 		<li>Haiku icons converted from HVIF for this mockup only; the people and messages are made up.</li>
 	</ol>
 </div>
@@ -602,7 +675,7 @@ function seg(id, fn) {
 	});
 }
 const B = document.body.classList;
-seg('s-scene', v => { B.toggle('composing', v === 'compose'); B.toggle('settings', v === 'settings'); B.toggle('addacct', v === 'addacct'); if (v === 'html' || v === 'plain') scene = v; });
+seg('s-scene', v => { B.toggle('composing', v === 'compose'); B.toggle('settings', v === 'settings'); B.toggle('addacct', v === 'addacct'); B.toggle('prefsread', v === 'prefsread'); B.toggle('prefswrite', v === 'prefswrite'); document.querySelector('#win4 .pr-title').textContent = v === 'prefswrite' ? 'Writing' : 'Reading'; document.querySelector('#win4 .pr-desc').textContent = v === 'prefswrite' ? 'Accounts, replies and signatures for new messages' : 'How messages look and when they count as read'; if (v === 'html' || v === 'plain') scene = v; });
 seg('s-theme', v => { B.toggle('r5', v === 'r5'); B.toggle('modern', v === 'modern'); });
 seg('s-mode', v => { B.toggle('light', v === 'light'); B.toggle('dark', v === 'dark'); });
 seg('s-gpu', v => B.toggle('gpu', v === 'gpu'));
