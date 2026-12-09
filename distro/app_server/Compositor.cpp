@@ -16,8 +16,6 @@
 
 #include "r5_span_avx.h"
 
-#include <r5_gpu_settings.h>
-
 
 // The earliest mouse move that no damage has answered yet, or 0.
 static int64 sInputWhen = 0;
@@ -121,10 +119,11 @@ load_settings(settings& out)
 	out.want = true;
 	out.scanout = GPUCopy::ReleaseDefault();
 	// 6 Dec 2026 (audit 3.8): Haiku's driver settings parser, as the
-	// radeon_hd driver and SkiaOffscreen read the same file
-	// (r5_gpu_settings.h). A value is a whole word: "gpu_draw false_extra"
-	// is not "false".
-	void* handle = r5_gpu_settings_load();
+	// radeon_hd driver and SkiaOffscreen read the same file, from the
+	// same directory (/boot/system/settings/kernel/drivers since the home
+	// layout of 9 Dec 2026). A value is a whole word: "gpu_draw
+	// false_extra" is not "false".
+	void* handle = load_driver_settings("radeon_hd");
 	if (handle == NULL) {
 		fprintf(stderr, "app_server: radeon_hd settings none\n");
 		syslog(LOG_INFO, "app_server: radeon_hd settings none\n");
@@ -184,6 +183,11 @@ load_settings(settings& out)
 		&& value >= 4 && value <= 1024)
 		out.lavapipeWindowBudget = value;
 	unload_driver_settings(handle);
+	// load_driver_settings() reads the system file, else the old one in
+	// /boot/home (home layout, 9 Dec 2026); the log names the one it found.
+	const char* path = "/boot/system/settings/kernel/drivers/radeon_hd";
+	if (access(path, F_OK) != 0)
+		path = "/boot/home/config/settings/kernel/drivers/radeon_hd";
 	fprintf(stderr, "app_server: radeon_hd settings %s\n", path);
 	syslog(LOG_INFO, "app_server: radeon_hd settings %s\n", path);
 }

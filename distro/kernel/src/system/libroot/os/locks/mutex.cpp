@@ -18,12 +18,12 @@
 #include <user_mutex_defs.h>
 
 
-#if defined(__x86_64__)
-#include <stdint.h>
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+#if defined(__x86_64__)
+#include <stdint.h>
+
 static inline void
 r5_pause(void)
 {
@@ -53,10 +53,14 @@ r5_lock_word_ready(int32* word, uint64_t budgetCycles)
 		r5_pause();
 	}
 }
-// SPDX-SnippetEnd
 #else
+// SPDX-SnippetEnd
 #define MAX_UNSUCCESSFUL_SPINS	100
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #endif
+// SPDX-SnippetEnd
 
 
 extern int32 __gCPUCount;
@@ -97,14 +101,14 @@ __mutex_destroy(mutex *lock)
 status_t
 __mutex_lock(mutex *lock)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 #if defined(__x86_64__)
 	int32 oldValue = atomic_test_and_set(&lock->lock, B_USER_MUTEX_LOCKED, 0);
 	if (oldValue == 0 || (oldValue & B_USER_MUTEX_DISABLED) != 0)
 		return B_OK;
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	// Adaptive locks wait longer. The bound is TSC cycles, not a loop of
 	// pause, so a slow pause does not stretch the wait. Skip spinning on a
 	// single-CPU system or when a non-adaptive lock already has waiters.
@@ -117,8 +121,8 @@ __mutex_lock(mutex *lock)
 				return B_OK;
 		}
 	}
-	// SPDX-SnippetEnd
 #else
+// SPDX-SnippetEnd
 	uint32 count = 0;
 	const uint32 kMaxCount
 		= (lock->flags & MUTEX_FLAG_ADAPTIVE) != 0 ? MAX_UNSUCCESSFUL_SPINS : 1;
@@ -129,7 +133,11 @@ __mutex_lock(mutex *lock)
 		if (oldValue == 0 || (oldValue & B_USER_MUTEX_DISABLED) != 0)
 			return B_OK;
 	} while (count++ < kMaxCount && (oldValue & B_USER_MUTEX_WAITING) != 0);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #endif
+// SPDX-SnippetEnd
 
 	// we have to call the kernel
 	status_t error;

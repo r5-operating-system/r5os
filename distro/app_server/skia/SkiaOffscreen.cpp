@@ -19,7 +19,6 @@
 #include <OS.h>
 
 #include <driver_settings.h>
-#include <r5_gpu_settings.h>
 
 #include <AutoDeleter.h>
 
@@ -223,7 +222,7 @@ private:
 static void
 warm_up_settle()
 {
-	void* settings = r5_gpu_settings_load();
+	void* settings = load_driver_settings("radeon_hd");
 	if (settings == NULL)
 		return;
 	bool settle = get_driver_boolean_parameter(settings, "gpu_draw_settle",

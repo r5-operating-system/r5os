@@ -39,6 +39,12 @@
 #include <TimeSource.h>
 
 #include <string.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <TLS.h>
+#include <pthread.h>
+// SPDX-SnippetEnd
 
 #include "DataExchange.h"
 #include "MediaDebug.h"
@@ -48,6 +54,11 @@
 #include "ServerInterface.h"
 #include "TimeSourceObject.h"
 #include "TimeSourceObjectManager.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "R5MediaSender.h"
+// SPDX-SnippetEnd
 
 using std::nothrow;
 using std::nothrow_t;
@@ -62,6 +73,94 @@ using std::nothrow_t;
 
 // Don't rename this one, it's used and exported for binary compatibility
 int32 BMediaNode::_m_changeTag = 0;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5: the sender of the node message being handled (root services audit
+// R16, R5MediaSender.h). Declared here: libmedia does not use the private
+// system headers.
+extern "C" ssize_t _kern_r5_read_port_with_info_etc(port_id port,
+	int32* _code, void* buffer, size_t bufferSize, port_message_info* info,
+	size_t infoSize, uint32 flags, bigtime_t timeout);
+
+
+namespace {
+
+
+// uid + 1 of the sender, 0 when there is none
+int32 sSenderSlot = tls_allocate();
+pthread_once_t sActiveSlotOnce = PTHREAD_ONCE_INIT;
+int32* sActiveAudioUid = NULL;
+
+
+void
+find_active_audio_uid_slot()
+{
+	// Only in media_addon_server, and only its own area: an area with the
+	// same name in another team is never used.
+	thread_info thread;
+	if (get_thread_info(find_thread(NULL), &thread) != B_OK)
+		return;
+	ssize_t cookie = 0;
+	area_info area;
+	while (get_next_area_info(thread.team, &cookie, &area) == B_OK) {
+		if (strcmp(area.name, "r5_active_audio_uid") == 0
+			&& area.address != NULL) {
+			sActiveAudioUid = static_cast<int32*>(area.address);
+			return;
+		}
+	}
+}
+
+
+// Keeps the sender for this thread while one message is handled.
+class SenderScope {
+public:
+	SenderScope(uid_t uid)
+	{
+		tls_set(sSenderSlot, reinterpret_cast<void*>((addr_t)uid + 1));
+	}
+
+	~SenderScope()
+	{
+		tls_set(sSenderSlot, NULL);
+	}
+};
+
+
+}	// namespace
+
+
+namespace BPrivate {
+namespace media {
+
+
+uid_t
+message_sender_uid()
+{
+	addr_t value = reinterpret_cast<addr_t>(tls_get(sSenderSlot));
+	return value == 0 ? (uid_t)-1 : (uid_t)(value - 1);
+}
+
+
+bool
+message_sender_is_shown()
+{
+	uid_t uid = message_sender_uid();
+	if (uid == (uid_t)-1 || uid == 0)
+		return true;
+	pthread_once(&sActiveSlotOnce, &find_active_audio_uid_slot);
+	if (sActiveAudioUid == NULL)
+		return true;
+	int32 shown = atomic_get(sActiveAudioUid);
+	return shown >= 0 && (uid_t)shown == uid;
+}
+
+
+}	// namespace media
+}	// namespace BPrivate
+// SPDX-SnippetEnd
 
 // media_node
 
@@ -363,9 +462,15 @@ BMediaNode::WaitForMessage(bigtime_t waitUntil, uint32 flags,
 	int32 message;
 	ssize_t size;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The sender the kernel names comes with the message (root services
+	// audit R16); a message larger than any request is read away.
+	port_message_info info;
 	while (true) {
-		size = read_port_etc(ControlPort(), &message, data,
-			sizeof(data), B_ABSOLUTE_TIMEOUT, waitUntil);
+		size = _kern_r5_read_port_with_info_etc(ControlPort(), &message, data,
+			sizeof(data), &info, sizeof(info), B_ABSOLUTE_TIMEOUT, waitUntil);
 
 		if (size >= 0)
 			break;
@@ -373,6 +478,12 @@ BMediaNode::WaitForMessage(bigtime_t waitUntil, uint32 flags,
 		status_t error = (status_t)size;
 		if (error == B_INTERRUPTED)
 			continue;
+		if (error == B_BUFFER_OVERFLOW) {
+			read_port_etc(ControlPort(), &message, data, sizeof(data),
+				B_RELATIVE_TIMEOUT, 0);
+			continue;
+		}
+	// SPDX-SnippetEnd
 
 		if (error != B_TIMED_OUT && error != B_BAD_PORT_ID) {
 			ERROR("BMediaNode::WaitForMessage: read_port_etc error: %s\n",
@@ -387,6 +498,11 @@ BMediaNode::WaitForMessage(bigtime_t waitUntil, uint32 flags,
 
 	if (message == GENERAL_PURPOSE_WAKEUP)
 		return B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	SenderScope senderScope(info.sender);
+	// SPDX-SnippetEnd
 
 	if (message > NODE_MESSAGE_START && message < NODE_MESSAGE_END) {
 		TRACE("BMediaNode::WaitForMessage calling BMediaNode\n");

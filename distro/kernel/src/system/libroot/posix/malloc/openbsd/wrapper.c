@@ -182,20 +182,24 @@ static void _malloc_init(int from_rthreads);
 static inline void
 _MALLOC_LOCK(int32 index)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	mutex_lock(&sMallocMutexes[index].lock);
+	// SPDX-SnippetEnd
 }
 
 
 static inline void
 _MALLOC_UNLOCK(int32 index)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	mutex_unlock(&sMallocMutexes[index].lock);
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 static void
 r5_init_heap_mutex(mutex* lock)
 {
@@ -223,8 +227,8 @@ r5_heap_pool_count(void)
 	if (count > _MALLOC_MUTEXES)
 		count = _MALLOC_MUTEXES;
 	return count;
+	// SPDX-SnippetEnd
 }
-// SPDX-SnippetEnd
 
 
 static void
@@ -232,7 +236,11 @@ init_threaded_malloc()
 {
 	u_int i;
 	for (i = 2; i < _MALLOC_MUTEXES; i++)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		r5_init_heap_mutex(&sMallocMutexes[i].lock);
+		// SPDX-SnippetEnd
 
 	_MALLOC_LOCK(0);
 	_malloc_init(1);

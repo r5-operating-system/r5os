@@ -1,6 +1,10 @@
 #include <math.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <r5_x86_cpu.h>
+// SPDX-SnippetEnd
 
 
 #if __FMA__
@@ -21,14 +25,18 @@ double fma(double x, double y, double z)
 
 #else
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #define fma r5_fma_c
+// SPDX-SnippetEnd
 #include "../fma.c"
-#undef fma
-
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+#undef fma
+
+
 static double __attribute__((target("fma")))
 r5_fma_fma3(double x, double y, double z)
 {

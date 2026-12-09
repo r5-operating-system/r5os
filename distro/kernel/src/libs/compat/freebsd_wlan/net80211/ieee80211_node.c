@@ -54,7 +54,12 @@
 #include <net80211/ieee80211_mesh.h>
 #include <net80211/ieee80211_ratectl.h>
 #include <net80211/ieee80211_vht.h>
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
 #include <net80211/ieee80211_he.h>
+/* SPDX-SnippetEnd */
 
 #include <net/bpf.h>
 
@@ -919,6 +924,8 @@ ieee80211_sta_join1(struct ieee80211_node *selbs)
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
+ */
+/*
  * A second join while SAE authentication is already underway asks for
  * the association. The first join only entered AUTH, without an open
  * authentication frame.
@@ -1005,7 +1012,12 @@ ieee80211_sta_join(struct ieee80211vap *vap, struct ieee80211_channel *chan,
 			ieee80211_parse_vhtcap(ni, ni->ni_ies.vhtcap_ie);
 		if (ni->ni_ies.vhtopmode_ie != NULL)
 			ieee80211_parse_vhtopmode(ni, ni->ni_ies.vhtopmode_ie);
+		/* SPDX-SnippetBegin
+		 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		 * SPDX-License-Identifier: MIT
+		 */
 		ieee80211_he_update(ni);
+		/* SPDX-SnippetEnd */
 
 		/* XXX parse BSSLOAD IE */
 		/* XXX parse TXPWRENV IE */
@@ -1135,6 +1147,8 @@ ieee80211_ies_init(struct ieee80211_ies *ies, const uint8_t *data, int len)
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
+ */
+/*
  * A length that does not fit is refused. 4096 is more than one management
  * frame of information elements.
  */
@@ -1157,13 +1171,13 @@ ieee80211_ies_init(struct ieee80211_ies *ies, const uint8_t *data, int len)
 			return 0;
 		}
 	}
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
- * SPDX-License-Identifier: MIT
- */
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	 * SPDX-License-Identifier: MIT
+	 */
 	if (len > 0)
 		memcpy(ies->data, data, len);
-/* SPDX-SnippetEnd */
+	/* SPDX-SnippetEnd */
 	ies->len = len;
 	return 1;
 }
@@ -1238,17 +1252,17 @@ ieee80211_ies_expand(struct ieee80211_ies *ies)
 		case IEEE80211_ELEMID_VHT_PWR_ENV:
 			ies->vhtpwrenv_ie = ie;
 			break;
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
- * SPDX-License-Identifier: MIT
- */
+		/* SPDX-SnippetBegin
+		 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		 * SPDX-License-Identifier: MIT
+		 */
 		case IEEE80211_ELEMID_EXTFIELD:
 			if (ie[1] >= 1 && ie[2] == IEEE80211_ELEMID_EXT_HE_CAPA)
 				ies->hecap_ie = ie;
 			else if (ie[1] >= 1 && ie[2] == IEEE80211_ELEMID_EXT_HE_OPER)
 				ies->heop_ie = ie;
 			break;
-/* SPDX-SnippetEnd */
+		/* SPDX-SnippetEnd */
 		case IEEE80211_ELEMID_BSSLOAD:
 			ies->bssload_ie = ie;
 			break;
@@ -1872,7 +1886,12 @@ ieee80211_init_neighbor(struct ieee80211_node *ni,
 			ieee80211_parse_vhtcap(ni, ni->ni_ies.vhtcap_ie);
 		if (ni->ni_ies.vhtopmode_ie != NULL)
 			ieee80211_parse_vhtopmode(ni, ni->ni_ies.vhtopmode_ie);
+		/* SPDX-SnippetBegin
+		 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		 * SPDX-License-Identifier: MIT
+		 */
 		ieee80211_he_update(ni);
+		/* SPDX-SnippetEnd */
 
 		if ((ni->ni_ies.htcap_ie != NULL) &&
 		    (ni->ni_ies.htinfo_ie != NULL) &&

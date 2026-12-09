@@ -32,9 +32,9 @@
 # trcopy: scripts/trcopy.cpp; doc.odt: scripts/make-icons-test.py.
 
 T=application/x-vnd.Be-TRAK
-out=/boot/home/trtest-out
-tc=/boot/home/trcopy
-d=/boot/home/it
+out=/boot/home/users/user/trtest-out
+tc=/boot/home/users/user/trcopy
+d=/boot/home/users/user/it
 mkdir -p "$out"
 chmod +x $tc
 say() { echo "trtest: $*" > /dev/dprintf 2> /dev/null; }
@@ -63,9 +63,9 @@ for name in c-third a-first b-second; do
 	echo "$name" > $d/$name.txt
 	sleep 1
 done
-cp /boot/home/doc.odt $d/doc.odt
-cp /boot/home/doc.odt $d/blank.odt
-cp /boot/home/doc.odt $d/page.odt
+cp /boot/home/users/user/doc.odt $d/doc.odt
+cp /boot/home/users/user/doc.odt $d/blank.odt
+cp /boot/home/users/user/doc.odt $d/page.odt
 mimeset -f $d
 note "type: $(catattr -d BEOS:TYPE $d/doc.odt 2>&1)"
 note "blank: $($tc thumb $d/blank.odt blank)"
@@ -173,7 +173,7 @@ sleep 2
 # Desktop, by date it stays last. The shots show which order the window uses.
 h=$(finddir B_USER_DIRECTORY)
 note "home view state: $(listattr $h 2>&1 | grep -i trk | oneline)"
-cp /boot/home/doc.odt $h/Document.odt
+cp /boot/home/users/user/doc.odt $h/Document.odt
 echo last > $h/0-last.txt
 open $h
 sleep 6

@@ -346,17 +346,22 @@ def copy_m10(bfs, dest):
     account's in its own home (check-user). The M11 stick uses ~/m11,
     the M12 stick ~/m12, the M13 stick ~/m13 and the compare images in
     ~/draw-compare, the Wi-Fi stick ~/wifi-stick, the IOMMU stick
-    ~/iommu-stick."""
+    ~/iommu-stick. Since the home layout of 9 Dec 2026 every home,
+    the administrator's too, is in /boot/home/users; a stick from before
+    has the administrator's in /boot/home. Both land in the same folder:
+    check-user writes in ~/<stick>/user-<account>, so nothing collides."""
     users = bfs.walk("home/users")
     for stick in ("m10", "m11", "m12", "m13", "m13f", "cs35l41", "round2", "round3",
                   "draw-compare", "wifi-stick", "iommu-stick", "Documents"):
         total = copy_tree(bfs, "home/%s" % stick, dest / stick)
         if users is not None and (bfs.mode(users) & 0o170000) == 0o040000:
             for name, _block in bfs.list_dir(users):
+                if name in (".", ".."):
+                    continue
                 total += copy_tree(bfs, "home/users/%s/%s" % (name, stick),
-                                   dest / "users" / name / stick)
+                                   dest / stick)
         if total:
-            print("copied %u files from /boot/home/%s into %s"
+            print("copied %u files from ~/%s into %s"
                   % (total, stick, dest / stick))
         else:
             print("missing home/%s" % stick)
@@ -382,18 +387,26 @@ def copy_logs(bfs, dest, list_root):
         written[name] = path
         print("copied %s (%u bytes) from %s" % (name, len(data), path))
     copy_m10(bfs, dest)
-    # Screenshots the owner took on the stick (Haiku saves them in ~).
-    home = bfs.walk("home")
-    if home is not None:
+    # Screenshots the owner took on the stick (Haiku saves them in ~): the
+    # old home and every home under home/users (home layout, 9 Dec 2026).
+    homes = ["home"]
+    users = bfs.walk("home/users")
+    if users is not None and (bfs.mode(users) & 0o170000) == 0o040000:
+        homes += ["home/users/" + name for name, _block in bfs.list_dir(users)
+                  if name not in (".", "..")]
+    for folder in homes:
+        home = bfs.walk(folder)
+        if home is None or (bfs.mode(home) & 0o170000) != 0o040000:
+            continue
         for entry, _block in bfs.list_dir(home):
             if not entry.lower().endswith(".png"):
                 continue
-            inode = bfs.walk("home/" + entry)
+            inode = bfs.walk(folder + "/" + entry)
             if inode is None:
                 continue
             data = bfs.read_file(inode)
             (dest / entry).write_bytes(data)
-            print("copied %s (%u bytes) from home" % (entry, len(data)))
+            print("copied %s (%u bytes) from %s" % (entry, len(data), folder))
     if "syslog" not in written and "radeon_hd" not in written:
         die("neither the syslog nor the radeon_hd settings were on the volume")
     print("logs: %s" % dest)

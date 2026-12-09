@@ -8,12 +8,12 @@
 
 
 #include "r5_gpu.h"
-#include "r5_gpu_settings.h"
 #include "r5_selftest_ib.h"
 
 #include <FindDirectory.h>
 #include <Path.h>
 #include <Roster.h>
+#include <driver_settings.h>
 
 #include <OS.h>
 
@@ -682,14 +682,15 @@ stage_selftest(FILE* out)
 static bool
 isolation_requested()
 {
-	// Login starts this as the person who signed in: read the file the
-	// driver reads, not the one in that person's home.
-	void* settings = r5_gpu_settings_load();
-	if (settings == NULL)
+	// The computer's driver settings (home layout, 9 Dec 2026): Haiku's
+	// parser reads the system file, else the old place in /boot/home until
+	// R5 2027.1 (reuse audit C1).
+	void* handle = load_driver_settings("radeon_hd");
+	if (handle == NULL)
 		return false;
-	bool on = get_driver_boolean_parameter(settings, "gpu_isolation_test",
+	bool on = get_driver_boolean_parameter(handle, "gpu_isolation_test",
 		false, false);
-	unload_driver_settings(settings);
+	unload_driver_settings(handle);
 	return on;
 }
 

@@ -40,6 +40,9 @@
 				<li><a href="#names">Account names</a> &mdash; One rule for login names and real names.</li>
 				<li><a href="#BAdminRequest">BAdminRequest</a> &mdash; Ask the person at the screen before a machine change.</li>
 				<li><a href="#efi-boot">Firmware boot entry</a> &mdash; Put R5 first in the computer's start menu, or start it once.</li>
+				<li><a href="#which-system">Which system is running</a> &mdash; Try R5 from the installation medium, or the recovery system.</li>
+				<li><a href="#seat">Seat devices</a> &mdash; Disc drives, joysticks and the screen belong to the person at the screen.</li>
+				<li><a href="#other-volume">Another R5 on a volume</a> &mdash; The administrators of a mounted R5, and their passwords.</li>
 				<li><a href="#services">Where it is used</a> &mdash; The system services that take admin requests.</li>
 				<li><a href="#sudo">Administrator at uid 1001 and sudo</a> &mdash; Root commands in Terminal without setuid.</li>
 			</ul>
@@ -103,15 +106,19 @@
 				<p>Checks a person's password against <code class="inline">/etc/passwd</code> and
 				<code class="inline">/etc/shadow</code>. Argon2id hashes go through the Security Kit; older scrypt and
 				DES hashes go through <code class="inline">crypt()</code> with a constant-time compare. Login and
-				<code class="inline">sudo_server</code> both use it. An empty password is accepted only on the live
-				medium, and only when no password is set. A locked account (<code class="inline">!</code> or
+				<code class="inline">sudo_server</code> both use it. An empty password and an account without a
+				password are always refused (since 9 Dec 2026; before, the live medium accepted them). Sign in lets the
+				live medium's passwordless account in by a check of its own, not through this call. A locked account (<code class="inline">!</code> or
 				<code class="inline">*</code>) is refused. After a wrong password it sleeps one second, and it never
 				logs the password. Added 2 Dec 2026.</p></div>
 			<div class="member"><div class="sig">BMessageFilter* r5_admin_new_input_filter();</div>
 				<p>Returns a <code class="inline">BMessageFilter</code> for
 				<code class="inline">BWindow::AddCommonFilter()</code>; the caller owns it. The filter refuses
 				scripting messages. It lets a mouse click, Enter or Space through only while the real button or key
-				is held down on the view that was hit or has focus. Login's administrator prompt and
+				is held down on the view that was hit or has focus. Since 9 Dec 2026 the same holds for Tab, a key
+				with Command, Control or Option, and a function key: it passes only while that key is physically
+				down, its character matches the key in the keymap, and it goes to the window or its focus view.
+				Ordinary typing is not checked. Login's administrator prompt and
 				<code class="inline">keystore_server</code>'s access window use it. Added 2 Dec 2026.</p></div>
 			<div class="member"><div class="sig">void r5_admin_port_stop(port_id port);</div>
 				<p>Deletes the port and waits for its thread. Do not hold the lock the handler takes when you call it.</p></div>
@@ -208,7 +215,9 @@ fShutDownButton-&gt;SetMessage(message);
 				<code class="inline">-</code>, starting with a small letter or <code class="inline">_</code>. The system
 				logins, <code class="inline">guest</code>, <code class="inline">shared</code>, the group name
 				<code class="inline">admin</code> and the image's administrator <code class="inline">user</code> are
-				refused. It does not look whether the name is taken.</p></div>
+				refused, and since 9 Dec 2026 also the image's group names <code class="inline">users</code>,
+				<code class="inline">wheel</code> and <code class="inline">party</code>. It does not look whether the
+				name is taken.</p></div>
 			<div class="member"><div class="sig">status_t r5_admin_suggest_login_name(const char* realName, char* name, size_t size);</div>
 				<p>A login name from a real name: the first word in small ASCII letters and digits, at most 24
 				characters ("Ada Lovelace" gives "ada"). <code class="inline">B_BAD_VALUE</code> when there is no
@@ -268,8 +277,8 @@ r5_admin_replace_file(<span class="s">"/boot/system/settings/my-service"</span>,
 			asks a question. Sign in shows the request on its own screen, over a dimmed picture of the desktop that
 			is blurred when there is a GPU and only darkened without one. No other program can draw over it or
 			click it. An administrator answers <strong>Yes</strong> or <strong>No</strong>; a standard account picks
-			an administrator and types that password. A program from an installed system package shows its
-			publisher. Any other program gets "Publisher: Unknown" on an orange band, with <strong>No</strong> as
+			an administrator and types that password. A program from an installed system package shows "Verified
+			publisher" and the package's vendor; a package of R5's own build shows "R5 Operating System". Any other program gets "Publisher: Unknown" on an orange band, with <strong>No</strong> as
 			the default. If nobody answers within two minutes, the answer is No. A Yes lasts until the program quits,
 			or until the screen is locked or the person switches user or logs out. Added 2 Dec 2026, in the namespace
 			<code class="inline">BAdminKit</code>.</p>
@@ -307,10 +316,11 @@ case kMsgAnswered:
 			<div class="entry-header"><h2 class="plain">Firmware boot entry</h2><span class="kind">functions</span></div>
 			<p>A UEFI computer keeps its own start menu: a list of entries and the order to try them in. After an
 			installation R5 adds itself there, first in line, and can ask the firmware to start it once at the
-			next start, even while the USB stick is still in. Both calls are carried out by
-			<code class="inline">sudo_server</code>; your program never touches the firmware. They work for uid 0
-			and for a program that got a Yes from <a href="#BAdminRequest">BAdminRequest</a>; anyone else gets
-			<code class="inline">B_NOT_ALLOWED</code>.</p>
+			next start, even while the USB stick is still in. The calls are carried out by
+			<code class="inline">sudo_server</code>; your program never touches the firmware. They work only for
+			uid 0, such as the Installer. Since 8 Dec 2026 any other program gets
+			<code class="inline">B_NOT_ALLOWED</code>, also one that got a Yes from
+			<a href="#BAdminRequest">BAdminRequest</a>.</p>
 			<div class="member"><div class="sig">status_t r5_efi_add_boot_entry(const char* partitionPath,
 	const char* loaderPath, uint16* _number);</div>
 				<p>Adds the entry <em>R5 Operating System</em> that starts <code class="inline">loaderPath</code>
@@ -321,10 +331,19 @@ case kMsgAnswered:
 				same partition adds nothing. <code class="inline">_number</code> gets the entry's number.
 				<code class="inline">B_BAD_TYPE</code> when the partition is not an EFI system partition,
 				<code class="inline">B_NOT_SUPPORTED</code> when the computer did not start through UEFI or runs
-				in Safe mode.</p></div>
+				in Safe mode, and on the R5 USB stick, whose start partition the firmware cannot start through an
+				entry.</p></div>
 			<div class="member"><div class="sig">status_t r5_efi_set_boot_next(uint16 number);</div>
 				<p>Starts entry <code class="inline">number</code> once at the next start. The firmware forgets it
 				after that start. <code class="inline">B_ENTRY_NOT_FOUND</code> when there is no such entry.</p></div>
+			<div class="member"><div class="sig">status_t r5_efi_add_extra_boot_entry(const char* partitionPath,
+	const char* loaderPath, const char* description, uint16* _number);</div>
+				<p>Added 8 Dec 2026. A second entry that does not push itself to the front, such as
+				<em>R5 Operating System, previous loader</em>. <code class="inline">description</code> is the line in
+				the menu: printable ASCII, 1 to 64 characters. A new entry goes to the end of the order; one that
+				already starts that file on that partition keeps its place. Otherwise it works like
+				<code class="inline">r5_efi_add_boot_entry()</code>, with the same errors. The update service uses
+				it.</p></div>
 <pre class="code">BPath esp;
 efiPartition-&gt;GetPath(&amp;esp);
 uint16 number;
@@ -340,6 +359,75 @@ status_t status = r5_efi_add_boot_entry(esp.Path(), NULL, &amp;number);
 			Windows updates, put their own entry first again; the loader file
 			<code class="inline">\EFI\BOOT\BOOTX64.EFI</code> keeps working then.</div>
 			<p>Added 7 Dec 2026. The Installer uses them after it has written the loader.</p>
+		</section>
+
+		<section class="entry" id="which-system">
+			<div class="entry-header"><h2 class="plain">Which system is running</h2><span class="kind">functions</span></div>
+			<p>The same R5 runs in three places: installed on a disk, as "Try R5" from the installation medium, and
+			as the recovery system on its own partition. A program that must behave differently on the medium or in
+			recovery asks with these calls instead of looking at a volume name.</p>
+			<div class="member"><div class="sig">bool r5_is_live_medium();</div>
+				<p>True when this system runs from the R5 installation medium. The image carries the file
+				<code class="inline">/boot/system/settings/r5-live-medium</code>, and the Installer never copies it,
+				so an installed R5 never has it. The file counts only when it is a regular file, not a link, owned by
+				uid 0 and not writable by group or others. Sign in, the welcome screen, the Installer and the
+				administrator check use it. Added 8 Dec 2026.</p></div>
+			<div class="member"><div class="sig">bool r5_is_recovery_system();</div>
+				<p>True when this system is the recovery system. The Installer writes
+				<code class="inline">/boot/system/settings/r5-recovery</code> on the recovery partition only, with the
+				same checks as above. The mount_server, the Deskbar pill, launch conditions and the Recovery app use
+				it. Added 8 Dec 2026.</p></div>
+<pre class="code"><span class="k">if</span> (r5_is_live_medium() || r5_is_recovery_system()) {
+	<span class="c">// Nothing is installed here: do not offer to start at login.</span>
+}</pre>
+		</section>
+
+		<section class="entry" id="seat">
+			<div class="entry-header"><h2 class="plain">Seat devices</h2><span class="kind">function</span></div>
+			<p>Some devices belong to whoever sits at the computer: the screen for a full-screen game
+			(<code class="inline">BWindowScreen</code>), joysticks, serial ports, and CD, DVD and Blu-ray drives.
+			R5 gives them to the person whose desktop is shown, with that account's uid and group and mode
+			<code class="inline">0600</code>. When another person's desktop comes up, they move to that person;
+			when nobody's desktop is shown, they go back to root. A file that is already open stays open.
+			Since 9 Dec 2026 the mode goes back to <code class="inline">0600</code> at every hand-over, and only root
+			changes the mode or the owner of a seat device.</p>
+			<p>The seat devices are <code class="inline">/dev/graphics</code>, <code class="inline">/dev/joystick</code>,
+			<code class="inline">/dev/ports</code> and every disc drive. Hard disks, partitions and USB sticks are
+			not seat devices: their raw devices stay <code class="inline">0600</code> root, and only an
+			administrator reaches them (since 8 Dec 2026). A program that reads files on a disk goes through the
+			mounted volume, never the device. A program that partitions or writes a whole disk, such as DriveSetup
+			or the Installer, runs as an administrator.</p>
+			<div class="member"><div class="sig">int32 r5_admin_assign_seat_devices();</div>
+				<p>Hands the seat devices to the person whose desktop is shown
+				(<a href="#sessions"><code class="inline">r5_admin_active_session()</code></a>), or to root when there
+				is nobody. Returns the number of disc drives it gave, or an error. Root only; anyone else gets
+				<code class="inline">B_PERMISSION_DENIED</code>. Sign in calls it whenever the shown person changes,
+				and the mount_server when a disc drive appears. Added 8 Dec 2026.</p></div>
+			<div class="note">An ordinary program never calls this. It is here so that you know why a DVD or a
+			joystick can be opened without an administrator, and a hard disk cannot.</div>
+		</section>
+
+		<section class="entry" id="other-volume">
+			<div class="entry-header"><h2 class="plain">Another R5 on a volume</h2><span class="kind">functions</span></div>
+			<p>The recovery system repairs an R5 that no longer starts. Before it touches that R5, it asks for the
+			password of one of its administrators. Those accounts live on the other volume, not in the running
+			system, so these calls read that volume's own files.</p>
+			<div class="member"><div class="sig">int32 r5_admin_volume_administrators(const char* volumeRoot,
+	BStringList&amp; logins, BStringList&amp; realNames);</div>
+				<p>The members of group <code class="inline">admin</code> of the R5 mounted at the absolute path
+				<code class="inline">volumeRoot</code>, read from its <code class="inline">system/settings/etc/group</code>
+				and <code class="inline">passwd</code>. <code class="inline">logins</code> gets the login names,
+				<code class="inline">realNames</code> the full names (the login name when there is none), in the order
+				of the passwd file. The files are read only when they are regular files, not links, of at most 1 MiB.
+				Returns the count, 0 on any error.</p></div>
+			<div class="member"><div class="sig">bool r5_admin_verify_volume_password(const char* volumeRoot,
+	const char* login, const char* password);</div>
+				<p>True when <code class="inline">login</code> is an administrator of that R5 and
+				<code class="inline">password</code> matches its entry in that volume's shadow file, checked the way
+				<code class="inline">r5_admin_verify_password()</code> checks the running system. An empty password,
+				an account without a password and a locked account are refused. After a wrong password it sleeps one
+				second, and it never logs the password.</p></div>
+			<p>Added 8 Dec 2026. The Recovery app uses them.</p>
 		</section>
 
 		<section class="entry" id="services">

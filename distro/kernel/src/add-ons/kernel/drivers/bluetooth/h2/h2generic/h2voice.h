@@ -8,7 +8,7 @@
  * Complete, and the /dev/bluetooth/voice/<n> node that carries the link's
  * SCO packets (<R5BluetoothVoice.h>).
  *
- * Off unless ~/config/settings/kernel/drivers/h2generic says
+ * Off unless /boot/system/settings/kernel/drivers/h2generic says
  * "bt_voice true". While it is off, h2_voice_enabled() is false, every
  * other call here returns at once, no node is published, and the driver
  * does what it did before: on the MediaTek MT7922 a standing isochronous

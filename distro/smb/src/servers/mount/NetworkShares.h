@@ -8,8 +8,19 @@
 
 #include <Locker.h>
 #include <Message.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Messenger.h>
+// SPDX-SnippetEnd
 #include <ObjectList.h>
 #include <String.h>
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Admin.h>
+// SPDX-SnippetEnd
 
 
 /*!	The shares of other machines that are mounted here: which there are, and
@@ -30,20 +41,37 @@ public:
 			void				NetworkChanged();
 			void				VolumeUnmounted(dev_t device);
 
-			bool				HandleMessage(BMessage* message);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A request from the mount server's admin port (MountServer.h).
+			void				HandleRequest(BMessage* request,
+									const r5_admin_sender& sender,
+									BMessage* reply);
+	// SPDX-SnippetEnd
 
 private:
 			struct Share;
 			struct Job;
 
-			void				_GetShares(BMessage& reply);
-			status_t			_SetShare(const BMessage& message, int32& _id);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+			void				_GetShares(BMessage& reply, uid_t sender,
+									bool elevated);
+			status_t			_SetShare(const BMessage& message, int32& _id,
+									uid_t sender, bool elevated);
 			status_t			_RemoveShare(int32 id);
 
-			void				_AddJob(uint32 what, int32 id,
-									BMessage* request);
-			void				_Reply(BMessage* request, status_t error,
-									int32 id = -1);
+			status_t			_AddJob(uint32 what, int32 id,
+									BMessage* request, uid_t sender = 0,
+									bool elevated = true,
+									const BMessenger& replyTo = BMessenger());
+			void				_Reply(const Job& job, status_t error);
+	static	bool				_MayUse(const Share& share, uid_t sender,
+									bool elevated);
+	static	BString				_MountPointFor(const Share& share);
+	// SPDX-SnippetEnd
 
 	static	status_t			_WorkerEntry(void* data);
 			void				_Worker();

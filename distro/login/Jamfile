@@ -6,7 +6,6 @@ UsePrivateHeaders input ;
 UsePrivateHeaders interface ;
 UsePrivateHeaders kernel ;
 UsePrivateHeaders libroot ;
-UsePrivateHeaders r5gpu ;
 UsePrivateHeaders shared ;
 
 # Turning drivers off and on for Device Manager (DriverAdmin.cpp).
@@ -44,6 +43,13 @@ Application Login :
 
 Application r5-desktop :
 	R5Desktop.cpp
+	: be libr5admin.so [ TargetLibstdc++ ]
+;
+
+# The stick tools write the computer's driver settings through Login
+# (home layout, 9 Dec 2026). distro/UserBuildConfig puts it in the image.
+Application r5-machine-file :
+	MachineFileTool.cpp
 	: be libr5admin.so [ TargetLibstdc++ ]
 ;
 

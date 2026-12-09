@@ -33,7 +33,6 @@
 #include <WindowEffects.h>
 #include "KeyStoreCrypto.h"
 #include "KeyStoreProtocol.h"
-#include <r5_gpu_settings.h>
 // SPDX-SnippetEnd
 
 #include <Alert.h>
@@ -44,6 +43,11 @@
 // SPDX-SnippetEnd
 #include <FindDirectory.h>
 #include <LaunchRoster.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <driver_settings.h>
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
@@ -77,6 +81,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <strings.h>
+// SPDX-SnippetEnd
 #include <syslog.h>
 #include <unistd.h>
 
@@ -440,6 +449,7 @@ LoginApp::LoginApp()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	fTeamMonitorOpen = false;
+	fInputUid = 0;
 // SPDX-SnippetEnd
 }
 
@@ -694,6 +704,10 @@ LoginApp::ReadyToRun()
 			remove_signed_in_session(stale.StringAt(i).String());
 	}
 	_SetActiveAudioUid(0);
+	// input_server starts with the pointer guarded against programs and
+	// nobody on screen; tell it now, and again whenever it starts.
+	be_roster->StartWatching(be_app_messenger, B_REQUEST_LAUNCHED);
+	_SendInputState();
 	// The administrator prompt: the two minutes, and grants of programs
 	// that quit.
 	{
@@ -945,6 +959,23 @@ LoginApp::MessageReceived(BMessage* message)
 			break;
 		}
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case B_SOME_APP_LAUNCHED:
+		{
+			// A restarted input_server forgot the guard and who is on
+			// screen. Anybody can send this; it only repeats Login's state.
+			const char* signature;
+			if (message->FindString("be:signature", &signature) == B_OK
+				&& strcasecmp(signature,
+					"application/x-vnd.Be-input_server") == 0) {
+				_SendInputState();
+			}
+			BApplication::MessageReceived(message);
+			break;
+		}
+// SPDX-SnippetEnd
 		default:
 			BApplication::MessageReceived(message);
 			break;
@@ -1079,11 +1110,16 @@ LoginApp::TryLogin(BMessage* message)
 			// Issue #4644: the first walk of /boot/home runs on its own
 			// thread; this sign-in goes on when it is done
 			// (_HomeWalkDone()), before anything uses the person's files.
+			// Since the home layout of 9 Dec 2026 it moves the files of
+			// the administrator of an older disk from /boot/home to
+			// /boot/home/users/<name>, whoever signs in first.
+			BString walkName;
 			uid_t walkUid = 0;
 			gid_t walkGid = 0;
 			if (status == B_OK && message != fPendingLogin
-				&& first_home_walk_needed(walkUid, walkGid)) {
-				status = _StartHomeWalk(message, walkUid, walkGid);
+				&& home_layout_move_needed(walkName, walkUid, walkGid)) {
+				status = _StartHomeWalk(message, walkName.String(), walkUid,
+					walkGid);
 				if (status == B_OK) {
 					wiper.Keep();
 					return;
@@ -1152,10 +1188,11 @@ LoginApp::TryLogin(BMessage* message)
 					bigtime_t tShell = system_time();
 					_LaunchSessionAppFor(login,
 						"/system/servers/notification_server");
-					// The bottom line of input methods, as this person
-					// (input_server stays uid 0 on its own desktop).
+					// The input agent (input method line and keyboard
+					// shortcuts), as this person; input_server stays uid 0
+					// on its own desktop.
 					_LaunchSessionAppFor(login,
-						"/system/servers/input_method_line");
+						"/system/servers/input_agent");
 					status = _LaunchSessionAppFor(login, "/system/Tracker");
 					if (status == B_OK) {
 						status = _LaunchSessionAppFor(login,
@@ -2005,12 +2042,15 @@ LoginApp::_StartVirtualBoxGuest(const char* login)
 static bool
 gpu_selftest_requested()
 {
-	void* settings = r5_gpu_settings_load();
-	if (settings == NULL)
+	// The computer's driver settings (home layout, 9 Dec 2026, R5 Operating
+	// System Contributors): Haiku's parser reads the system file, else the
+	// old place in /boot/home until R5 2027.1 (reuse audit C1).
+	void* handle = load_driver_settings("radeon_hd");
+	if (handle == NULL)
 		return false;
-	bool on = get_driver_boolean_parameter(settings, "gpu_selftest", false,
-		false);
-	unload_driver_settings(settings);
+	bool on = get_driver_boolean_parameter(handle, "gpu_selftest", false,
+		true);
+	unload_driver_settings(handle);
 	return on;
 }
 // SPDX-SnippetEnd
@@ -2343,6 +2383,7 @@ stop_teams_of_uid(uid_t uid)
 
 
 struct HomeWalkJob {
+	BString		name;
 	uid_t		uid;
 	gid_t		gid;
 	BMessenger	view;
@@ -2370,8 +2411,8 @@ static status_t
 home_walk_thread(void* data)
 {
 	HomeWalkJob* job = (HomeWalkJob*)data;
-	status_t status = own_first_home(job->uid, job->gid,
-		&home_walk_progress_report, job);
+	status_t status = move_first_home(job->name.String(), job->uid,
+		job->gid, &home_walk_progress_report, job);
 	r5_session_log("home walk for uid %d: %s", (int)job->uid,
 		strerror(status));
 	BMessage* done = login_local_message(kHomeWalkDone);
@@ -2384,13 +2425,15 @@ home_walk_thread(void* data)
 
 
 status_t
-LoginApp::_StartHomeWalk(BMessage* message, uid_t uid, gid_t gid)
+LoginApp::_StartHomeWalk(BMessage* message, const char* name, uid_t uid,
+	gid_t gid)
 {
 	if (fHomeWalkThread >= 0 || fPendingLogin != NULL)
 		return B_BUSY;
 	HomeWalkJob* job = new(std::nothrow) HomeWalkJob;
 	if (job == NULL)
 		return B_NO_MEMORY;
+	job->name = name;
 	job->uid = uid;
 	job->gid = gid;
 	job->view = message->ReturnAddress();
@@ -2560,8 +2603,9 @@ LoginApp::_AppServerDestroyDesktop(uid_t uid)
 void
 LoginApp::_SetActiveAudioUid(uid_t uid)
 {
-	// Called at every change of who is on screen; the input method line
-	// follows the same person as the sound.
+	// Called at every change of who is on screen; the input agent follows
+	// the same person as the sound.
+	fInputUid = uid;
 	set_input_method_uid(uid);
 	BMessenger mediaAddon("application/x-vnd.Be.addon-host");
 	if (!mediaAddon.IsValid())
@@ -2570,6 +2614,16 @@ LoginApp::_SetActiveAudioUid(uid_t uid)
 	req.AddInt32("uid", (int32)uid);
 	BMessage reply;
 	r5_admin_send(mediaAddon, &req, &reply, 2000000LL);
+}
+
+
+//! Tells input_server everything it must know from Login: whether the
+//! administrator prompt guards the pointer, and who is on screen.
+void
+LoginApp::_SendInputState()
+{
+	set_pointer_guard(fElevationWindow != NULL);
+	set_input_method_uid(fInputUid);
 }
 
 
