@@ -614,9 +614,6 @@ void BluetoothServer::MessageReceived(BMessage* message)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 		// SPDX-License-Identifier: MIT
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-		// SPDX-License-Identifier: MIT
 		// LE pairing windows answer here; only from this process
 		// (PasskeyWindow), never from another team. The reply address
 		// proves nothing; the team token does (r5_admin_mark_local()).
@@ -633,7 +630,6 @@ void BluetoothServer::MessageReceived(BMessage* message)
 					fLocalDevicesList.ItemAt(i)->R5NamePulse();
 			}
 			break;
-		// SPDX-SnippetEnd
 
 		case BT_MSG_R5_GET_RADIO:
 			status = reply.AddBool("enabled", fRadioEnabled);
@@ -647,9 +643,6 @@ void BluetoothServer::MessageReceived(BMessage* message)
 			}
 			break;
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-		// SPDX-License-Identifier: MIT
 		// My devices on the Bluetooth page: names and states, no keys.
 		case BT_MSG_R5_GET_PAIRED:
 		{
@@ -659,11 +652,7 @@ void BluetoothServer::MessageReceived(BMessage* message)
 			break;
 		}
 
-		// SPDX-SnippetEnd
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-		// SPDX-License-Identifier: MIT
 		// Decided by the sender: only on the admin port (R5AdminRequest()),
 		// where the kernel names it. Here the reply address is whatever the
 		// sender chose.
@@ -684,7 +673,6 @@ void BluetoothServer::MessageReceived(BMessage* message)
 		case R5_ADMIN_PORT_REQUEST:
 			r5_admin_port_reply(message, fAdminPort);
 			break;
-		// SPDX-SnippetEnd
 
 		case kMsgReportStarted:
 		{
@@ -754,9 +742,6 @@ BluetoothServer::_FindAddress(BMessage* message, const bdaddr_t** _address)
 bool
 BluetoothServer::_RadioRequestAllowed(BMessage* message) const
 {
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	// While bluetooth_audio streams, an inquiry would take the radio's time
 	// slots from the audio link and make it stutter: scans wait for the end
 	// of the stream (docs/BLUETOOTH.md, step 5).
@@ -776,7 +761,6 @@ BluetoothServer::_RadioRequestAllowed(BMessage* message) const
 			}
 		}
 	}
-	// SPDX-SnippetEnd
 
 	const void* data;
 	ssize_t size;
@@ -791,6 +775,35 @@ BluetoothServer::_RadioRequestAllowed(BMessage* message) const
 		((const struct hci_command_header*)data)->opcode);
 	if ((rawOpcode >> 10) == 0x06)
 		return false;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The answers to a pairing request (Core 6.0, Vol 4, Part E, 7.1):
+	// only from this server's own pairing windows, never from a program,
+	// which could otherwise pair a device for everyone without the person
+	// at the screen (root services audit R12).
+	if ((rawOpcode >> 10) == OGF_LINK_CONTROL) {
+		switch (rawOpcode & 0x03ff) {
+			case 0x000b:	// Link Key Request Reply
+			case 0x000c:	// Link Key Request Negative Reply
+			case 0x000d:	// PIN Code Request Reply
+			case 0x000e:	// PIN Code Request Negative Reply
+			case 0x002b:	// IO Capability Request Reply
+			case 0x002c:	// User Confirmation Request Reply
+			case 0x002d:	// User Confirmation Request Negative Reply
+			case 0x002e:	// User Passkey Request Reply
+			case 0x002f:	// User Passkey Request Negative Reply
+			case 0x0030:	// Remote OOB Data Request Reply
+			case 0x0033:	// Remote OOB Data Request Negative Reply
+			case 0x0034:	// IO Capability Request Negative Reply
+			case 0x003d:	// Remote OOB Extended Data Request Reply
+				if (!r5_admin_is_local(message))
+					return false;
+				break;
+		}
+	}
+	// SPDX-SnippetEnd
 
 	if (fRadioEnabled)
 		return true;
@@ -828,9 +841,6 @@ BluetoothServer::_RadioRequestAllowed(BMessage* message) const
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 // Whether bluetooth_audio streams: it said so, and its team still lives (a
 // media_addon_server that crashed never says it stopped).
 bool
@@ -839,12 +849,8 @@ BluetoothServer::AudioStreaming() const
 	team_info info;
 	return fAudioTeam >= 0 && get_team_info(fAudioTeam, &info) == B_OK;
 }
-// SPDX-SnippetEnd
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 // The admin port (libr5admin.so): the radio switch and bluetooth_audio's
 // requests, with the sender the kernel named.
 static void
@@ -867,9 +873,6 @@ BluetoothServer::R5AdminRequest(BMessage* message, BMessage& reply,
 	BAutolock locker(fDevicesLock);
 	status_t status = B_BAD_VALUE;
 	switch (message->what) {
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		// Accounts and privilege audit P18 (9 Dec 2026): a paired device
 		// is forgotten for everybody, so only by an administrator (group
 		// admin, or the lock opened). A link is ended by the person at the
@@ -928,7 +931,6 @@ BluetoothServer::R5AdminRequest(BMessage* message, BMessage& reply,
 			status = B_OK;
 			break;
 		}
-		// SPDX-SnippetEnd
 
 		case BT_MSG_R5_SET_RADIO:
 		{
@@ -1050,12 +1052,8 @@ BluetoothServer::R5AdminRequest(BMessage* message, BMessage& reply,
 	}
 	return status;
 }
-// SPDX-SnippetEnd
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 // Whether the sender of a radio switch request may change a machine
 // setting: uid 0, or a team the person at the screen said Yes for
 // (the administrator prompt, 2 Dec 2026). The same rule as every service
@@ -1081,7 +1079,6 @@ sender_is_shown(uid_t uid)
 			== 0
 		&& result != NULL && result->pw_uid == uid;
 }
-// SPDX-SnippetEnd
 
 
 // The server's own settings: the radio switch and the pairing keys. It runs
@@ -1389,17 +1386,12 @@ BluetoothServer::_R5DevicePaired(const bdaddr_t& address, void*)
 bool
 BluetoothServer::_R5VoiceEnabled()
 {
-	// The same file and line the h2generic driver reads (step 7c). By
-	// path: a bare name would follow this service's home folder, while
-	// the kernel reads the boot volume's settings.
-	// The system folder first, as the kernel reads it (home layout, 9 Dec
-	// 2026); the old place in /boot/home until R5 2027.1.
+	// The same file and line the h2generic driver reads (step 7c). Since
+	// 9 Dec 2026 kernel driver settings are in /boot/system, which only
+	// root writes; the home copy is not read any more (root services audit
+	// R10: this service is uid 0 and the administrator owns /boot/home).
 	void* settings = load_driver_settings(
 		"/boot/system/settings/kernel/drivers/h2generic");
-	if (settings == NULL) {
-		settings = load_driver_settings(
-			"/boot/home/config/settings/kernel/drivers/h2generic");
-	}
 	bool enabled = get_driver_boolean_parameter(settings, "bt_voice", false,
 		true);
 	unload_driver_settings(settings);

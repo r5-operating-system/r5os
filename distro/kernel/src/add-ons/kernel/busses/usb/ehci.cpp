@@ -7,6 +7,8 @@
  *		Jérôme Duval <korli@users.berlios.de>
  */
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 David Beckman
+// SPDX-SnippetCopyrightText: 2026 atomozero
 // SPDX-License-Identifier: MIT
 // RenkuOS group B on this copy: isochronous OUT, the per-pipe anchor, the
 // callback outside the lock, and the data toggle after an error. Authors

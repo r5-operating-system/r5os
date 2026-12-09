@@ -97,15 +97,11 @@ target login {
 	job x-vnd.Haiku-Login {
 		launch /system/apps/Login
 		on initial_volumes_mounted
-# SPDX-SnippetBegin
-# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-# SPDX-License-Identifier: MIT
 		# Not on the recovery partition: there Recovery asks for an
 		# administrator (target recovery below).
 		if {
 			not file_exists /boot/system/settings/r5-recovery
 		}
-# SPDX-SnippetEnd
 		legacy
 	}
 }

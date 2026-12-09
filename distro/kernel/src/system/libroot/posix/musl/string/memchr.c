@@ -1,9 +1,14 @@
 #include <string.h>
 #include <stdint.h>
 #include <limits.h>
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
 #undef memchr
 
 #if !defined(__x86_64__) || defined(_BOOT_MODE) || defined(_KERNEL_MODE)
+/* SPDX-SnippetEnd */
 
 #define SS (sizeof(size_t))
 #define ALIGN (sizeof(size_t)-1)
@@ -29,12 +34,12 @@ void *memchr(const void *src, int c, size_t n)
 	return n ? (void *)s : 0;
 }
 
-#else
-
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
  */
+#else
+
 
 #include <r5_string_x86.h>
 
@@ -105,6 +110,6 @@ memchr(const void *src, int c, size_t n)
 	return (void *)fn(s, c, n);
 }
 
-/* SPDX-SnippetEnd */
 
 #endif
+/* SPDX-SnippetEnd */
