@@ -11,6 +11,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 <!-- changelog-archive: end -->
 ## 2026-12-09 - R5Book: after #5096, #5109 and #5110 (keep only once they are merged)
 
+## 2026-12-09 - Settings: shared parts instead of copies, and Discovery's switch saves again
+
+- **Problem:** the reuse audit of `distro/` (`docs/reviews/REUSE-AUDIT-DISTRO-2026-12.md`) found Settings pages with their own copies of parts that already exist: Display's `FilledBox`, `BoxTitle` and `box_fill()` (A1, the same as `NetworkPage`); Discovery's own Rename window (A2, the same as `RenameWindow`) and the host name check, copied on Information too; Discovery's and r5-mdns's hand parsers of `network/discovery` (A4, B3); the hand-drawn magnifier in Search (A8, `R5_GLYPH_SEARCH` exists); the print queue's job size as `"%.2f KB"` (A9, `string_for_size()` exists); and two copies of the CPUID brand string reader (A10). While A4 was fixed, Discovery's writer turned out to open `/boot/system/settings/network/discovery` directly. That folder is root's since #4786, so as the administrator (uid 1000 and up) "Let other devices find this computer" could not be saved.
+- **What changed:**
+  - Display uses `NetworkPage`'s `FilledBox`, `BoxTitle` and `network_box_fill()` (NetworkPage.cpp added to `settings_display`).
+  - Discovery uses `RenameWindow`. The host name check is `rename_host_name_ok()` in `RenameWindow.h`, used by Information and Discovery.
+  - Discovery and r5-mdns read `network/discovery` with `load_driver_settings()`. Discovery writes it with `r5_replace_file()` as uid 0, and otherwise through Login's `kMsgAdminWriteMachineFile`, the way Connections writes `resolv.conf`. Login's list of machine files now includes `network/discovery`, and `settings_discovery` links `libr5admin.so`.
+  - Search draws `R5_GLYPH_SEARCH` with `r5_glyph_draw()`. The circle is the same size and in the same place; the pen and the handle are the shared glyph's. The owner chose this.
+  - The print queue shows the job size with `string_for_size()`, so a large job reads "30.00 MB" instead of "30720.00 KB". The Printers program now links `libshared.a`.
+  - New inline `r5_x86_cpu_brand()` in `r5_x86_cpu.h`, used by Information and CPUInfo. Information now also checks that the CPU has the brand leaves.
+- **Left out:** CPUInfo's cache sizes (A9) stay on their own formatter. `string_for_size()` prints two decimals above 1000 bytes ("16.00 MB" for "16 MB"), so the window would change; that is for the owner to decide. The same goes for pdfwriter's font sizes. The `unit()` and `quiet_color()` copies are finding B5, which has its own round. Rename (Information and Discovery) calls `sethostname()`, which also writes into the root-owned network folder, so it fails for the administrator in the same way; that is reported to the lead as a follow-up.
+- **Tested:** not built and not run (no build in this session). To check in the lead's build, see the pull request.
 ## 2026-12-09 - Network and accounts: an unused Wi-Fi window removed, group checks safe from any thread
 
 - **Problem:** the reuse audit of `distro/` (`docs/reviews/REUSE-AUDIT-DISTRO-2026-12.md`, B1, B6) found that `distro/network/WiFiWindow.{cpp,h}` was compiled into NetworkStatus but never opened: its Wi-Fi entry opens `r5_settings_open_page("wifi")`. And `AccountAdmin.cpp`, which runs in Login, looked groups up with `getgrnam()`, whose one shared buffer another thread may overwrite, while `r5_admin_in_admin_group()` (getgrnam_r) already answers "is this person in admin".
