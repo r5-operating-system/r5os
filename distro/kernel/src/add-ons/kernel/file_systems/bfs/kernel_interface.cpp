@@ -39,6 +39,11 @@
 	// SPDX-SnippetCopyrightText: 2026 Witold Bołt
 #	include <vfs.h>
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+#	include <fs/r5_ref_access.h>
+	// SPDX-SnippetEnd
 #endif
 
 
@@ -685,6 +690,24 @@ bfs_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 
 	switch (cmd) {
 #ifndef FS_SHELL
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case R5_BFS_IOCTL_GET_PARENT:
+		{
+			// R5: the VFS asks for the directory of a file (folders by
+			// reference, docs/MULTIUSER.md). Kernel only: a file
+			// descriptor always has a cookie, the VFS passes none.
+			if (_cookie != NULL || buffer == NULL || IS_USER_ADDRESS(buffer)
+				|| bufferLength != sizeof(ino_t))
+				return B_NOT_ALLOWED;
+
+			Inode* inode = (Inode*)_node->private_node;
+			*(ino_t*)buffer = inode->ParentID();
+			return B_OK;
+		}
+		// SPDX-SnippetEnd
+
 		case B_TRIM_DEVICE:
 		{
 			fs_trim_data* trimData;

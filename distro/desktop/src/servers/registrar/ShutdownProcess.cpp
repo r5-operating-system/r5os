@@ -907,6 +907,14 @@ ShutdownProcess::MessageReceived(BMessage* message)
 
 		case MSG_KILL_APPLICATION:
 		{
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Only the shutdown window's own buttons (issue #5155): another
+			// program cannot kill, cancel or restart in the person's place.
+			if (!r5_admin_is_local(message))
+				break;
+			// SPDX-SnippetEnd
 			team_id team;
 			if (message->FindInt32("team", &team) != B_OK)
 				break;
@@ -918,6 +926,12 @@ ShutdownProcess::MessageReceived(BMessage* message)
 
 		case MSG_CANCEL_SHUTDOWN:
 		{
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!r5_admin_is_local(message))
+				break;
+			// SPDX-SnippetEnd
 			// post the event
 			_PushEvent(ABORT_EVENT, -1, fCurrentPhase);
 			break;
@@ -925,6 +939,12 @@ ShutdownProcess::MessageReceived(BMessage* message)
 
 		case MSG_REBOOT_SYSTEM:
 		{
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!r5_admin_is_local(message))
+				break;
+			// SPDX-SnippetEnd
 			// post the event
 			_PushEvent(REBOOT_SYSTEM_EVENT, -1, INVALID_PHASE);
 			break;
@@ -1391,6 +1411,17 @@ ShutdownProcess::_WorkerDoShutdown()
 		// Deskbar.
 		alert->SetFlags(alert->Flags() | B_NOT_MINIMIZABLE | B_CLOSE_ON_ESCAPE);
 		alert->SetWorkspaces(B_ALL_WORKSPACES);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Only the person at the screen answers (issue #5155). Without the
+		// guard there is no question, so the shutdown does not go ahead.
+		if (r5_admin_guard_alert(alert) != B_OK) {
+			alert->Lock();
+			alert->Quit();
+			throw_error(B_SHUTDOWN_CANCELLED);
+		}
+		// SPDX-SnippetEnd
 		int32 result = alert->Go();
 
 		if (result == 1) {

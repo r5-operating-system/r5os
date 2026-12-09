@@ -9,7 +9,8 @@
 // Lines that start with # are notes.
 // Since the home layout of 9 Dec 2026 the administrator's files are in
 // home/users/user, root's in system/var/root and the driver settings in
-// system/settings/kernel/drivers; the old places stay listed for a disk from
+// system/settings/kernel/drivers. The driver settings are no longer looked
+// for in home/config (#5165); other old places stay listed for a disk from
 // before that layout.
 R"R5(
 system/var/log/syslog	syslog
@@ -31,27 +32,18 @@ home/config/cache/r5-gpu-selftest.old.txt	r5-gpu-selftest.old.txt
 home/users/user/config/cache/r5-gpu-selftest.old.txt	r5-gpu-selftest.old.txt
 system/var/root/config/cache/r5-gpu-selftest.old.txt	r5-gpu-selftest.old.txt
 system/settings/kernel/drivers/radeon_hd	radeon_hd
-home/config/settings/kernel/drivers/radeon_hd	radeon_hd-home
-home/config/settings/kernel/drivers/mt7922wifi	mt7922wifi-home
 # Display Core (docs/DISPLAY-CORE.md): the fsynced report of the last two
 # starts, and the marker a start that did not finish leaves.
 system/settings/kernel/drivers/radeon_hd_display_core_report	display-core-report
-home/config/settings/kernel/drivers/radeon_hd_display_core_report	display-core-report
 system/settings/kernel/drivers/radeon_hd_display_core_report.prev	display-core-report.prev
-home/config/settings/kernel/drivers/radeon_hd_display_core_report.prev	display-core-report.prev
 system/settings/kernel/drivers/radeon_hd_display_core_marker	display-core-marker
-home/config/settings/kernel/drivers/radeon_hd_display_core_marker	display-core-marker
 system/settings/kernel/drivers/radeon_hd_display_core_once	display-core-once
-home/config/settings/kernel/drivers/radeon_hd_display_core_once	display-core-once
 # CS35L41 speaker stick: boot-next cs35l41 writes it (#4482).
 system/settings/kernel/drivers/cs35l41	cs35l41-home
-home/config/settings/kernel/drivers/cs35l41	cs35l41-home
 system/settings/kernel/drivers/mt7922wifi	mt7922wifi
 # Intel graphics and Wi-Fi (the second AMD64 machine, step I0).
 system/settings/kernel/drivers/intel_extreme	intel_extreme
-home/config/settings/kernel/drivers/intel_extreme	intel_extreme-home
 system/settings/kernel/drivers/iaxwifi200	iaxwifi200
-home/config/settings/kernel/drivers/iaxwifi200	iaxwifi200-home
 # Deskbar's add-on list (TReplicantTray). The M10 stick crashed in it.
 home/config/settings/deskbar/replicants	deskbar-replicants
 home/users/user/config/settings/deskbar/replicants	deskbar-replicants
@@ -78,6 +70,5 @@ home/r5-hardware.txt	r5-hardware.txt
 home/users/user/r5-hardware.txt	r5-hardware.txt
 home/r5-amd64-check.txt	r5-amd64-check.txt
 home/users/user/r5-amd64-check.txt	r5-amd64-check.txt
-home/config/settings/kernel/drivers/kernel	kernel-settings-home
 system/settings/kernel/drivers/kernel	kernel-settings
 )R5"
