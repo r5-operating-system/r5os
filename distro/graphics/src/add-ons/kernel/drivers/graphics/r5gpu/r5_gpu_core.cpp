@@ -660,6 +660,22 @@ gpu_copy_user(void* local, uint64 address, size_t bytes)
 }
 
 
+/* The other way: a user array named by a 64-bit address inside a request.
+ * user_memcpy itself does not check where it writes (kernel audit K1). */
+static status_t
+gpu_copy_to_user(uint64 address, const void* local, size_t bytes)
+{
+	if (bytes == 0)
+		return B_OK;
+	void* user = (void*)(addr_t)address;
+	if (!is_user_address_range(user, bytes))
+		return B_BAD_ADDRESS;
+	if (user_memcpy(user, local, bytes) != B_OK)
+		return B_BAD_ADDRESS;
+	return B_OK;
+}
+
+
 static bool
 gpu_retire_has_work()
 {
@@ -1010,7 +1026,8 @@ gpu_slot_take(gpu_client* client, int* reason)
 	/* The team info is read only when the reserve is all that is left. */
 	int appServer = live >= kMaxBo - R5_SHARE_RESERVE
 		&& gpu_caller_is_app_server() ? 1 : 0;
-	*reason = r5_share_slot_check(live, client->handleCount, appServer);
+	*reason = r5_share_slot_check(live,
+		client->handleCount + client->handlesPending, appServer);
 	if (*reason == R5_SHARE_OK && slot >= 0)
 		return slot;
 	if (*reason == R5_SHARE_OK)
@@ -1058,7 +1075,11 @@ gpu_bo_create(gpu_client* client, void* buffer, size_t length)
 	bo->mapTeam = -1;
 	bo->backing = backing;
 	backing->bytes = bytes;
+	/* Kernel audit K2: gpu_bo_fill may drop the lock; the handle is
+	 * counted from here, so another thread of this file sees it. */
+	client->handlesPending++;
 	status = gpu_bo_fill(client, bo, &in, bytes);
+	client->handlesPending--;
 	if (status != B_OK) {
 		bo->backing = NULL;
 		gpu_backing_drop(backing);
@@ -2408,16 +2429,6 @@ gpu_submit(gpu_client* client, void* buffer, size_t length)
 					in.ib_count, 0, waits[i].handle, in.ring, waits[i].flags);
 		}
 	}
-	int jobSlot = -1;
-	for (uint32 i = 0; i < kMaxJob; i++) {
-		if (!sJobs[i].live) {
-			jobSlot = (int)i;
-			break;
-		}
-	}
-	if (jobSlot < 0)
-		return gpu_refuse("CS_SUBMIT", "job", B_BUSY, in.context, 0, in.ib_count,
-			0, 0, in.ring, 0);
 	if (gR5GpuOps.commit_dwords == NULL)
 		return gpu_refuse("CS_SUBMIT", "room", B_NOT_SUPPORTED, in.context, 0,
 			in.ib_count, ibs[0].gpu_va, 0, in.ring, 0);
@@ -2466,6 +2477,19 @@ gpu_submit(gpu_client* client, void* buffer, size_t length)
 		for (uint32 i = 0; i < in.ib_count; i++)
 			gpu_log_submit(ibs[i].gpu_va, ibs[i].dwords, ibs[i].flags);
 	}
+	/* Kernel audit K9: the free job is picked only now. gpu_wait_room may
+	 * drop the lock, and another submit could take a slot picked before
+	 * it; nothing below drops the lock before job->live is set. */
+	int jobSlot = -1;
+	for (uint32 i = 0; i < kMaxJob; i++) {
+		if (!sJobs[i].live) {
+			jobSlot = (int)i;
+			break;
+		}
+	}
+	if (jobSlot < 0)
+		return gpu_refuse("CS_SUBMIT", "job", B_BUSY, in.context, 0, in.ib_count,
+			0, 0, in.ring, 0);
 	gpu_job* job = &sJobs[jobSlot];
 	memset(job, 0, sizeof(*job));
 	uint32 signalFlags[kMaxList];
@@ -2942,8 +2966,7 @@ gpu_sync_batch(gpu_client* client, void* buffer, size_t length)
 	if (in.op == R5_GPU_SYNCOBJ_OP_QUERY) {
 		for (uint32 i = 0; i < in.count; i++)
 			points[i] = syncs[i]->point;
-		return user_memcpy((void*)(addr_t)in.points, points,
-			sizeof(uint64) * in.count);
+		return gpu_copy_to_user(in.points, points, sizeof(uint64) * in.count);
 	}
 	return B_BAD_VALUE;
 }
@@ -3116,7 +3139,34 @@ gpu_open(const char* name, uint32 flags, void** cookie)
 		return B_NO_MEMORY;
 	memset(client, 0, sizeof(*client));
 	client->info = device;
+	client->team = team_get_current_team_id();
+	client->uid = geteuid();
 	gpu_lock();
+	if (client->uid != 0) {
+		uint32 teamFiles = 0;
+		uint32 userFiles = 0;
+		for (gpu_client* other = sClientList; other != NULL;
+				other = other->next) {
+			if (other->uid != client->uid)
+				continue;
+			userFiles++;
+			if (other->team == client->team)
+				teamFiles++;
+		}
+		if (teamFiles >= kMaxTeamFiles || userFiles >= kMaxUserFiles) {
+			/* One line per team that reaches it, not one per open. */
+			static team_id sLimitLogged = -1;
+			bool log = sLimitLogged != client->team;
+			sLimitLogged = client->team;
+			gpu_unlock();
+			if (log) {
+				dprintf("radeon_hd: open limit reached, team %ld uid %ld\n",
+					(long)client->team, (long)client->uid);
+			}
+			free(client);
+			return B_NO_MORE_FDS;
+		}
+	}
 	int pasid = r5_pasid_alloc(&sPasids, 16);
 	if (pasid < 0) {
 		gpu_unlock();

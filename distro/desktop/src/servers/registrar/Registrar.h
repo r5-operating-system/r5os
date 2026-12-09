@@ -58,6 +58,12 @@ public:
 	port_id PublicPort() const { return fPublicPort; }
 	static bool VerifiedSenderUID(const BMessage *message, uid_t *_uid);
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	static bool VerifiedSender(const BMessage *message, uid_t *_uid,
+		team_id *_team);
+// SPDX-SnippetEnd
 
 	static Registrar *App();
 

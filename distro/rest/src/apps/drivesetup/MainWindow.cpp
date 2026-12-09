@@ -178,6 +178,10 @@ private:
 static status_t
 r5_mount(BPartition* partition)
 {
+	// The recovery partition is locked (INSTALLER.md, section 16): not by
+	// Mount, nor by Mount all (installer and recovery audit A7).
+	if (r5_is_recovery_partition_type(partition->Type()))
+		return B_NOT_ALLOWED;
 	uint32 flags = 0;
 	if (r5_is_live_medium() && r5_is_windows_volume(partition))
 		flags |= B_MOUNT_READ_ONLY;
@@ -209,7 +213,9 @@ public:
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		r5_mount(partition);
+		// r5_mount() leaves the recovery partition alone.
+		if (!r5_is_recovery_partition_type(partition->Type()))
+			r5_mount(partition);
 		// SPDX-SnippetEnd
 		return false; // Don't stop yet!
 	}
@@ -612,6 +618,21 @@ MainWindow::MessageReceived(BMessage* message)
 		{
 			PartitionListRow* row = dynamic_cast<PartitionListRow*>(
 				fListView->CurrentSelection());
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// R5: not the locked recovery partition (audit A7), whatever
+			// sent the message; nothing without a selection.
+			if (row == NULL)
+				break;
+			BPartition* selected = fCurrentDisk != NULL
+				&& fCurrentPartitionID >= 0
+				? fCurrentDisk->FindDescendant(fCurrentPartitionID) : NULL;
+			if (selected != NULL
+				&& r5_is_recovery_partition_type(selected->Type())) {
+				break;
+			}
+			// SPDX-SnippetEnd
 			const char* args[] = { row->DevicePath(), NULL };
 
 			be_roster->Launch("application/x-vnd.Haiku-DiskProbe", 1,
@@ -1478,6 +1499,19 @@ MainWindow::_UpdateMenus(BDiskDevice* disk,
 
 		fOpenDiskProbeMenuItem->SetEnabled(true);
 		fOpenDiskProbeContextMenuItem->SetEnabled(true);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// R5: DiskProbe can write the locked recovery partition too (audit
+		// A7).
+		BPartition* selected = selectedPartition >= 0
+			? disk->FindDescendant(selectedPartition) : NULL;
+		if (selected != NULL
+			&& r5_is_recovery_partition_type(selected->Type())) {
+			fOpenDiskProbeMenuItem->SetEnabled(false);
+			fOpenDiskProbeContextMenuItem->SetEnabled(false);
+		}
+		// SPDX-SnippetEnd
 
 		fMountAllMenuItem->SetEnabled(true);
 	}
@@ -1541,6 +1575,18 @@ MainWindow::_Mount(BDiskDevice* disk, partition_id selectedPartition)
 			"partition by ID."));
 		return;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: the menus are gray for the recovery partition; a message that
+	// comes anyway is refused here too (audit A7).
+	if (r5_is_recovery_partition_type(partition->Type())) {
+		_DisplayPartitionError(B_TRANSLATE("The recovery partition cannot be "
+			"changed here."));
+		return;
+	}
+	// SPDX-SnippetEnd
 
 	if (!partition->IsMounted()) {
 		// SPDX-SnippetBegin
@@ -1651,6 +1697,18 @@ MainWindow::_Initialize(BDiskDevice* disk, partition_id selectedPartition,
 			"partition by ID."));
 		return;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: the menus are gray for the recovery partition; a message that
+	// comes anyway is refused here too (audit A7).
+	if (r5_is_recovery_partition_type(partition->Type())) {
+		_DisplayPartitionError(B_TRANSLATE("The recovery partition cannot be "
+			"changed here."));
+		return;
+	}
+	// SPDX-SnippetEnd
 
 	if (partition->IsMounted()) {
 		if (partition->Unmount() != B_OK) {
@@ -1974,6 +2032,18 @@ MainWindow::_Delete(BDiskDevice* disk, partition_id selectedPartition)
 		return;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: the menus are gray for the recovery partition; a message that
+	// comes anyway is refused here too (audit A7).
+	if (r5_is_recovery_partition_type(partition->Type())) {
+		_DisplayPartitionError(B_TRANSLATE("The recovery partition cannot be "
+			"changed here."));
+		return;
+	}
+	// SPDX-SnippetEnd
+
 	BPartition* parent = partition->Parent();
 	if (!parent) {
 		_DisplayPartitionError(B_TRANSLATE("The currently selected partition "
@@ -2047,6 +2117,18 @@ MainWindow::_ChangeParameters(BDiskDevice* disk, partition_id selectedPartition)
 			"partition by ID."));
 		return;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: the menus are gray for the recovery partition; a message that
+	// comes anyway is refused here too (audit A7).
+	if (r5_is_recovery_partition_type(partition->Type())) {
+		_DisplayPartitionError(B_TRANSLATE("The recovery partition cannot be "
+			"changed here."));
+		return;
+	}
+	// SPDX-SnippetEnd
 
 	ModificationPreparer modificationPreparer(disk);
 	status_t status = modificationPreparer.ModificationStatus();

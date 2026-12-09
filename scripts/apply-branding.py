@@ -78,7 +78,8 @@ def patch_icons_rdef(path: pathlib.Path) -> None:
 
 def patch_barmenubar(path: pathlib.Path) -> None:
     text = path.read_text(encoding="utf-8")
-    if "r5_deskbar_logo.png" in text:
+    # distro/desktop's BarMenuBar.cpp draws the pebble from R5Pebble.h.
+    if "r5_deskbar_logo.png" in text or "r5_pebble_bitmap" in text:
         print(f"already patched {path}")
         return
     if "#include <TranslationUtils.h>" not in text:

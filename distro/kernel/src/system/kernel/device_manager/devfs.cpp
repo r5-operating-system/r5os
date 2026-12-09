@@ -245,6 +245,9 @@ struct r5_device_mode {
 
 static uid_t sR5SeatUser = 0;
 static gid_t sR5SeatGroup = 0;
+// Kernel audit K7: the mode of every seat device. A new owner always gets
+// this one, whatever the previous owner set.
+static const mode_t kR5SeatMode = 0600;
 
 static const r5_device_mode kR5DeviceModes[] = {
 	// The POSIX devices everyone uses.
@@ -271,9 +274,9 @@ static const r5_device_mode kR5DeviceModes[] = {
 	// Seat devices, opened by the shown person's programs directly:
 	// BJoystick, BSerialPort, and BWindowScreen's clone of the graphics
 	// accelerant (app_server itself runs as root).
-	{ "joystick/", 0600, true },
-	{ "ports/", 0600, true },
-	{ "graphics/", 0600, true },
+	{ "joystick/", kR5SeatMode, true },
+	{ "ports/", kR5SeatMode, true },
+	{ "graphics/", kR5SeatMode, true },
 	// USB device descriptors for Devices and listusb (BUSBDevice opens them
 	// O_RDWR). usb_raw allows only the descriptor reads to everyone; a
 	// configuration change and every transfer need root.
@@ -1055,12 +1058,20 @@ r5_set_seat_owner(uid_t uid, gid_t gid)
 		devfs_vnode* vnode = iterator.Next();
 		if (!vnode->r5_seat || !S_ISCHR(vnode->stream.type))
 			continue;
-		if (vnode->uid == uid && vnode->gid == gid)
+		// Kernel audit K7: the mode goes back as well. Before, a chmod 666
+		// by one person stayed after the seat went to the next.
+		mode_t mode = (vnode->stream.type & ~S_IUMSK) | kR5SeatMode;
+		uint32 changed = 0;
+		if (vnode->uid != uid || vnode->gid != gid)
+			changed |= B_STAT_UID | B_STAT_GID;
+		if (vnode->stream.type != mode)
+			changed |= B_STAT_MODE;
+		if (changed == 0)
 			continue;
 		vnode->uid = uid;
 		vnode->gid = gid;
-		notify_stat_changed(fs->id, get_parent_id(vnode), vnode->id,
-			B_STAT_UID | B_STAT_GID);
+		vnode->stream.type = mode;
+		notify_stat_changed(fs->id, get_parent_id(vnode), vnode->id, changed);
 	}
 }
 
@@ -2107,6 +2118,12 @@ devfs_write_stat(fs_volume* _volume, fs_vnode* _vnode, const struct stat* stat,
 		vnode->stream.type, statMask, stat);
 	if (status != B_OK)
 		return status;
+	// Kernel audit K7: a seat device is lent to the person at the screen.
+	// Only Sign in (root) changes who owns it or its mode; the person
+	// cannot open it to others.
+	if (vnode->r5_seat && geteuid() != 0
+		&& (statMask & (B_STAT_MODE | B_STAT_UID | B_STAT_GID)) != 0)
+		return B_NOT_ALLOWED;
 	// SPDX-SnippetEnd
 
 	if (statMask & B_STAT_MODE) {

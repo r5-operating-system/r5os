@@ -20,6 +20,7 @@
 #include <NetworkRoster.h>
 
 #include <NetServer.h>
+#include <R5Admin.h>
 
 extern "C" {
 #	include <freebsd_network/compat/sys/cdefs.h>
@@ -49,7 +50,6 @@ static const bigtime_t kJoinTimeout = 30000000;
 static const bigtime_t kSavedRefreshInterval = 30000000;
 static const bigtime_t kMinimumEntryAge = 180000000;
 static const bigtime_t kMissedScanGrace = 50000000;
-static const bigtime_t kNetServerDeliveryTimeout = 2000000;
 static const bigtime_t kNetServerReplyTimeout = 8000000;
 static const bigtime_t kTargetTimeout = 250000;
 	// Never block on a busy target, it may be waiting for us to quit
@@ -1618,6 +1618,9 @@ WiFiController::_SendToNetServer(BMessage& message, BMessage& reply,
 	if (!netServer.IsValid())
 		return B_NAME_NOT_FOUND;
 
-	return netServer.SendMessage(&message, &reply, kNetServerDeliveryTimeout,
-		timeout);
+	// net_server takes joins, leaves and saved networks only on its admin
+	// port, where the kernel names the sender (accounts and privilege audit
+	// P9, 9 Dec 2026). The passwords of saved networks reach an
+	// administrator only.
+	return r5_admin_send(netServer, &message, &reply, timeout);
 }

@@ -15,7 +15,7 @@ done
 ver="$(sed -n '/^[[:space:]]*[^#[:space:]]/p' "$WIN/distro/VERSION" | head -1 | tr -d '\r' | tr -d '[:space:]')"
 build="$(sed -n '/^[[:space:]]*[^#[:space:]]/p' "$WIN/distro/BUILD" | head -1 | tr -d '\r' | tr -d '[:space:]')"
 stamp="$(TZ=Europe/Amsterdam date '+%-d %b %Y, %H:%M')"
-rev="r5-${ver}"
+rev="r5-${build}-${ver}"  # as scripts/r5-version.sh --revision
 tr -d '\r' < "$WIN/distro/UserBuildConfig" | sed "s/^HAIKU_REVISION = .*/HAIKU_REVISION = ${rev} ;/" > "$HAIKU/build/jam/UserBuildConfig"
 mkdir -p "$HAIKU/generated.x86_64/build" "$HAIKU/headers/private/system"
 printf '%s\n' "$rev" > "$HAIKU/generated.x86_64/build/haiku-revision"

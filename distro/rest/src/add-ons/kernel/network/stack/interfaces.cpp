@@ -894,11 +894,16 @@ Interface::Control(net_domain* domain, int32 option, ifreq& request,
 				if (wasTentative && !isTentative && address->local != NULL) {
 					domain_datalink* datalink = DomainDatalink(domain->family);
 					if (datalink != NULL && datalink->first_protocol != NULL) {
+						// Without the interface lock, as in _ChangeAddress():
+						// IPv6 takes the interface list lock in there (see
+						// add_interface_address()). We hold a reference.
+						locker.Unlock();
 						status = datalink->first_protocol->module->change_address(
 							datalink->first_protocol, address, SIOCAIFADDR,
 							NULL, address->local);
+						locker.Lock();
 					}
-					if (status == B_OK) {
+					if (status == B_OK && IndexOfAddress(address) >= 0) {
 						address->AddDefaultRoutes(SIOCSIFADDR);
 						if (domain->family == AF_INET6) {
 							extern void r5_rebind_ipv6_offlink_routes(
@@ -1388,19 +1393,63 @@ add_interface_address(Interface* interface, net_domain_private* domain,
 	if (status == B_OK)
 		status = interface->AddAddress(address);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	bool referenced = false;
+	bool removed = false;
+// SPDX-SnippetEnd
 	if (status == B_OK && address->local != NULL) {
 		// update the datalink protocols
 		domain_datalink* datalink = interface->DomainDatalink(domain->family);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Call the datalink protocols without the interface lock, as
+		// Interface::_ChangeAddress() does. IPv6 joins the solicited-node
+		// group there, and that looks the interface up under the interface
+		// list lock. The order is list lock, then interface lock
+		// (list_interfaces()), so holding this lock here deadlocked against
+		// an interface listing. The reference keeps the address alive; it
+		// may be removed by someone else while the lock is not held.
+		address->AcquireReference();
+		referenced = true;
+		locker.Unlock();
+
 		status = datalink->first_protocol->module->change_address(
 			datalink->first_protocol, address, SIOCAIFADDR, NULL,
 			address->local);
-		if (status != B_OK)
+
+		locker.Lock();
+		removed = interface->IndexOfAddress(address) < 0;
+		if (status != B_OK && !removed) {
 			interface->RemoveAddress(address);
+			// drop the list's reference; ours is dropped below
+			address->ReleaseReference();
+		}
+// SPDX-SnippetEnd
 	}
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	if (referenced) {
+		if (status == B_OK && !removed) {
+			if ((address->flags & IFAF_TENTATIVE) == 0) {
+				address->AddDefaultRoutes(SIOCSIFADDR);
+				if (domain->family == AF_INET6) {
+					extern void r5_rebind_ipv6_offlink_routes(
+						Interface* interface, net_domain_private* domain,
+						InterfaceAddress* source);
+					r5_rebind_ipv6_offlink_routes(interface, domain, address);
+				}
+			}
+			notify_interface_changed(interface);
+		}
+		address->ReleaseReference();
+		return status;
+	}
+
 	if (status == B_OK) {
 		if ((address->flags & IFAF_TENTATIVE) == 0) {
 			// SIOCAIFADDR / ADD_ALIAS used to skip this; IPv6 SLAAC then had

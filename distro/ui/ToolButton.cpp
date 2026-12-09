@@ -24,6 +24,7 @@
 
 #include "ToolButton.h"
 
+#include <Bitmap.h>
 #include <Font.h>
 #include <InterfaceDefs.h>
 #include <LayoutUtils.h>
@@ -268,8 +269,12 @@ BToolButton::Draw(BRect updateRect)
 	if (IsEnabled() && on)
 		ink = dark ? blend(accent, make_color(255, 255, 255, 255), 0.55f)
 			: blend(accent, text, 0.35f);
-	if (!IsEnabled())
-		ink = with_alpha(text, 90);
+	if (!IsEnabled()) {
+		// An opaque gray, not the text colour at alpha 90: app_server adds
+		// up the coverage where a glyph's or a stroke's parts overlap, and
+		// a translucent colour showed dark specks in the letters on glass.
+		ink = blend(panel, text, 90 / 255.0f);
+	}
 
 	float side = px(16);
 	float barHeight = fData->hasBar ? px(3) : 0;
@@ -280,7 +285,29 @@ BToolButton::Draw(BRect updateRect)
 		0, top + side);
 	content.right = content.left + side;
 
-	if (fData->glyph != 0) {
+	const BBitmap* icon = IconBitmap(B_INACTIVE_ICON_BITMAP);
+	if (icon != NULL) {
+		// BControl::SetIcon()'s picture and the label side by side: 5 in,
+		// the picture, 5, the label. Disabled: Haiku's gray picture, when
+		// the caller asked for one (B_CREATE_DISABLED_ICON_BITMAPS).
+		const BBitmap* disabled = IconBitmap(
+			B_INACTIVE_ICON_BITMAP | B_DISABLED_ICON_BITMAP);
+		if (!IsEnabled() && disabled != NULL)
+			icon = disabled;
+		BRect iconBounds = icon->Bounds();
+		BPoint iconAt(bounds.left + px(5), floorf(bounds.top
+			+ (bounds.Height() - iconBounds.Height()) / 2));
+		DrawBitmap(icon, iconAt);
+		if (Label() != NULL) {
+			font_height height;
+			GetFontHeight(&height);
+			float baseline = floorf(bounds.top + (bounds.Height() + 1
+				+ height.ascent - height.descent) / 2);
+			SetHighColor(ink);
+			DrawString(Label(), BPoint(iconAt.x + iconBounds.Width() + 1
+				+ px(5), baseline));
+		}
+	} else if (fData->glyph != 0) {
 		r5_glyph_draw(this, (r5_glyph)fData->glyph, content, ink);
 		// r5_glyph_draw keeps the state; the mode is ours again
 		SetDrawingMode(B_OP_ALPHA);
@@ -300,7 +327,9 @@ BToolButton::Draw(BRect updateRect)
 		BRect bar(content.left, content.bottom + gap, content.right,
 			content.bottom + gap + barHeight - 1);
 		if (fData->bar.alpha == 0) {
-			SetHighColor(with_alpha(text, IsEnabled() ? 110 : 50));
+			// opaque, as the ink: the corners of the stroke overlap
+			SetHighColor(blend(panel, text, (IsEnabled() ? 110 : 50)
+				/ 255.0f));
 			StrokeRoundRect(bar, 2, 2);
 		} else {
 			rgb_color color = fData->bar;
@@ -395,7 +424,17 @@ BToolButton::MinSize()
 {
 	float side = px(28);
 	float width = side;
-	if (fData != NULL && fData->glyph == 0 && Label() != NULL)
+	const BBitmap* iconBitmap = IconBitmap(B_INACTIVE_ICON_BITMAP);
+	if (fData != NULL && iconBitmap != NULL) {
+		// 5, the icon, 5, the label, 7 (Haiku Mail's toolbar).
+		BRect icon = iconBitmap->Bounds();
+		width = px(5) + icon.Width() + 1;
+		if (Label() != NULL)
+			width += px(5) + ceilf(StringWidth(Label())) + px(7);
+		else
+			width += px(5);
+		side = std::max(side, icon.Height() + 1 + px(6));
+	} else if (fData != NULL && fData->glyph == 0 && Label() != NULL)
 		width = std::max(side, ceilf(StringWidth(Label())) + px(12));
 	return BLayoutUtils::ComposeSize(ExplicitMinSize(), BSize(width, side));
 }
