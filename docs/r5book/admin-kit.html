@@ -36,8 +36,12 @@
 				<li><a href="#service">Service side</a> &mdash; Open an admin port and check who the sender is.</li>
 				<li><a href="#client">Client side</a> &mdash; Sending a request with <code class="inline">r5_admin_send()</code>.</li>
 				<li><a href="#local">Messages within one team</a> &mdash; <code class="inline">r5_admin_mark_local()</code> and <code class="inline">r5_admin_is_local()</code>.</li>
-				<li><a href="#home-files">Files in a person's home</a> &mdash; Opening and handing over a file without following a link.</li>
+				<li><a href="#home-files">Files in a person's home</a> &mdash; Reading, writing and handing over a file without following a link.</li>
 				<li><a href="#names">Account names</a> &mdash; One rule for login names and real names.</li>
+				<li><a href="#port-proxy">Port proxy for a service</a> &mdash; The kernel's sender in ordinary messages, without changing the clients.</li>
+				<li><a href="#guard-alert">Guarding an alert</a> &mdash; Only the person at the screen answers a root service's question.</li>
+				<li><a href="#become">Giving up uid 0</a> &mdash; A helper that reads outside data runs as the person.</li>
+				<li><a href="#trusted-add-ons">Trusted add-ons</a> &mdash; Which code a uid 0 team may load.</li>
 				<li><a href="#BAdminRequest">BAdminRequest</a> &mdash; Ask the person at the screen before a machine change.</li>
 				<li><a href="#efi-boot">Firmware boot entry</a> &mdash; Put R5 first in the computer's start menu, or start it once.</li>
 				<li><a href="#which-system">Which system is running</a> &mdash; Try R5 from the installation medium, or the recovery system.</li>
@@ -52,7 +56,7 @@
 			<tr><th>Declared in</th><td>&lt;R5Admin.h&gt;</td></tr>
 			<tr><th>Library</th><td>libr5admin.so (link be and libr5admin.so), in the regular and the minimum image</td></tr>
 			<tr><th>Source</th><td>distro/admin</td></tr>
-			<tr><th>Used by</th><td>Login, bluetooth_server, the power service, package_daemon, sudo_server, sudo, Installer, libpackage, libr5ui (the administrator lock), libr5bt, libr5power, Settings, bluetooth_audio</td></tr>
+			<tr><th>Used by</th><td>Login, bluetooth_server, the power service, package_daemon, sudo_server, sudo, Installer, libpackage, libr5ui (the administrator lock), libr5bt, libr5power, Settings, bluetooth_audio, launch_daemon, app_server, media_server, mount_server, notification_server, cddb_lookup</td></tr>
 			<tr><th>Contract</th><td>docs/LIBR5.md, "Admin requests"</td></tr>
 		</table>
 
@@ -180,9 +184,80 @@ fShutDownButton-&gt;SetMessage(message);
 
 		<section class="entry" id="home-files">
 			<div class="entry-header"><h2 class="plain">Files in a person's home</h2><span class="kind">functions</span></div>
-			<p>A uid 0 program that writes in someone's home must not follow a link. The person owns that folder
-			and can put a link there that points to <code class="inline">/etc/shadow</code> or any other system
-			file. Use these two calls to open a file there and hand it over to its owner.</p>
+			<p>A uid 0 program that reads or writes in someone's home must not follow a link. The person owns that
+			folder and can put a link there that points to <code class="inline">/etc/shadow</code> or any other system
+			file, or a FIFO that blocks the first reader for good. A plain <code class="inline">open()</code> or a
+			<code class="inline">BFile</code> of root goes wherever that link points.</p>
+			<p>For a whole file, such as a person's settings, use <code class="inline">r5_admin_read_home_file()</code>
+			and <code class="inline">r5_admin_replace_home_file()</code>. They do every check for you and are the
+			usual choice. When you need a descriptor, for a folder or for a file you write over time, use
+			<code class="inline">r5_admin_open_nofollow()</code> and <code class="inline">r5_admin_set_owner()</code>.</p>
+			<p>A program that runs as the person, which is every ordinary application, needs none of this: it can
+			only reach what the person can reach anyway. It uses <code class="inline">BFile</code>, or
+			<code class="inline">r5_replace_file()</code> in libr5ui. <code class="inline">r5_admin_replace_file()</code>
+			is not enough in a home either: it never follows a link at the file itself, but it does follow one in
+			the folders above it.</p>
+			<div class="member"><div class="sig">status_t r5_admin_read_home_file(const char* home, const char* relative,
+	BMallocIO&amp; data, size_t maxSize);</div>
+				<p>Reads the file <code class="inline">relative</code> under the folder <code class="inline">home</code>
+				into <code class="inline">data</code>. <code class="inline">home</code> is an absolute path, or
+				<code class="inline">NULL</code> for <code class="inline">find_directory(B_USER_DIRECTORY)</code> of
+				the calling program. <code class="inline">relative</code> is a path such as
+				<code class="inline">"config/settings/my_service"</code>, with no leading slash and no
+				<code class="inline">.</code> or <code class="inline">..</code> part. No link is followed anywhere on
+				the way, not even <code class="inline">home</code> itself, and the file is opened with
+				<code class="inline">O_NONBLOCK</code>, so a FIFO never makes the service wait.</p>
+				<p>Only a regular file with one hard link is read, owned by the owner of
+				<code class="inline">home</code> or by uid 0, and at most <code class="inline">maxSize</code> bytes long.
+				<code class="inline">data</code> is emptied first; on success it holds the bytes and is positioned at 0.
+				On an error it is empty.</p>
+				<p>Returns <code class="inline">B_OK</code>; <code class="inline">B_ENTRY_NOT_FOUND</code> when there
+				is no such file; <code class="inline">B_NOT_ALLOWED</code> when the file is a link, not a regular file,
+				has more than one hard link or belongs to someone else; <code class="inline">B_LINK_LIMIT</code> when a
+				folder on the way is a link; <code class="inline">B_BAD_DATA</code> when the file is larger than
+				<code class="inline">maxSize</code>; <code class="inline">B_BAD_VALUE</code> for a path that breaks the
+				rules above. Added 9 Dec 2026.</p></div>
+			<div class="member"><div class="sig">status_t r5_admin_replace_home_file(const char* home, const char* relative,
+	const void* data, size_t size, mode_t mode = 0644, const char* mimeType = NULL);</div>
+				<p>Writes <code class="inline">size</code> bytes of <code class="inline">data</code> to
+				<code class="inline">relative</code> under <code class="inline">home</code>, with the same rules for
+				both paths. Missing folders on the way are made with mode <code class="inline">0755</code> and given to
+				the owner of <code class="inline">home</code>.</p>
+				<p>The file is new each time. The data goes into <code class="inline">&lt;name&gt;.tmp</code> in the same
+				folder, made with <code class="inline">O_CREAT | O_EXCL | O_NOFOLLOW</code> after any leftover is
+				removed. That file gets <code class="inline">mode</code>, the owner of <code class="inline">home</code>
+				and, when <code class="inline">mimeType</code> is not <code class="inline">NULL</code>, that file type;
+				then it is synced and renamed onto <code class="inline">&lt;name&gt;</code>. A reader sees the old file
+				or the new one, never half of it, and a link at the file's own name is replaced, not followed.
+				<code class="inline">data</code> may be <code class="inline">NULL</code> only when
+				<code class="inline">size</code> is 0.</p>
+				<p>Returns <code class="inline">B_OK</code>, or the error of the step that failed:
+				<code class="inline">B_BAD_VALUE</code> for a bad path or a <code class="inline">NULL</code>
+				<code class="inline">data</code>, <code class="inline">B_LINK_LIMIT</code> for a link on the way,
+				<code class="inline">B_NAME_TOO_LONG</code>, or the error of the write, the sync or the rename. On any
+				error the old file stays as it was and the temporary file is removed. Added 9 Dec 2026.</p></div>
+<pre class="code">BString login;
+<span class="k">if</span> (r5_admin_active_session(login) != B_OK)
+	<span class="k">return</span>;
+<span class="k">struct</span> passwd* account = getpwnam(login.String());
+<span class="k">if</span> (account == NULL)
+	<span class="k">return</span>;
+
+BMessage settings;
+BMallocIO data;
+<span class="k">if</span> (r5_admin_read_home_file(account-&gt;pw_dir, <span class="s">"config/settings/my_service"</span>,
+		data, 64 * 1024) == B_OK)
+	settings.Unflatten(&amp;data);
+
+<span class="c">// ... change settings ...</span>
+
+BMallocIO flat;
+<span class="k">if</span> (settings.Flatten(&amp;flat) == B_OK) {
+	r5_admin_replace_home_file(account-&gt;pw_dir, <span class="s">"config/settings/my_service"</span>,
+		flat.Buffer(), flat.BufferLength());
+}</pre>
+			<p>app_server, media_server, the mixer, the multi_audio and Bluetooth audio add-ons, the mount_server and
+			notification_server keep a person's files only through these two calls.</p>
 			<div class="member"><div class="sig">int r5_admin_open_nofollow(const char* base, const char* relative, int flags,
 	mode_t createMode = 0, mode_t fileMode = 0600);</div>
 				<p>Opens <code class="inline">relative</code> under the folder <code class="inline">base</code>, one part
@@ -270,6 +345,172 @@ fShutDownButton-&gt;SetMessage(message);
 r5_admin_replace_file(<span class="s">"/boot/system/settings/my-service"</span>, line, strlen(line),
 	0600, 0, 0);</pre>
 			<p>Login, <code class="inline">net_server</code> and the Archive Kit use it. Added 7 Dec 2026.</p>
+		</section>
+
+		<section class="entry" id="port-proxy">
+			<div class="entry-header"><h2 class="plain">Port proxy for a service</h2><span class="kind">functions</span></div>
+			<p>An admin port suits a service with requests of its own, which its clients send with
+			<code class="inline">r5_admin_send()</code>. Some uid 0 services instead take ordinary
+			<code class="inline">BMessage</code>s from every program, through a Haiku API whose clients cannot
+			change: the launch_daemon behind <code class="inline">BLaunchRoster</code> is one. Those clients write to
+			the port under the service's well-known name, and the service still has to know who wrote.</p>
+			<p>The proxy sits on that port. The service makes its looper port without the old name
+			(<code class="inline">innerPort</code>) and a new port under the old name
+			(<code class="inline">publicPort</code>), and starts the proxy. The proxy's thread reads each message on
+			<code class="inline">publicPort</code> together with the sender the kernel names, stamps the uid, group
+			and team into it with a 32-byte secret that only this proxy knows, and forwards it to
+			<code class="inline">innerPort</code>. The service reads the stamp with
+			<code class="inline">r5_admin_proxy_sender()</code>. A stamp the sender wrote itself is removed before
+			the real one goes in.</p>
+			<p>The reply address, the target token and a waiting sender stay as they were, so
+			<code class="inline">SendReply()</code> works as before. A KMessage, which libroot uses to ask the
+			launch_daemon, is forwarded as a KMessage with the same stamp; one that already carries a stamp is
+			answered with <code class="inline">B_NOT_ALLOWED</code>. Data that is neither a
+			<code class="inline">BMessage</code> nor a KMessage is dropped. One thread forwards for every sender, so it waits at most two seconds for a full target port;
+			the message is then dropped, and a sender that waits for a reply gets
+			<code class="inline">B_NO_REPLY</code>.</p>
+			<div class="member"><div class="sig">status_t r5_admin_proxy_start(port_id publicPort, port_id innerPort,
+	r5_admin_proxy** _proxy);</div>
+				<p>Starts the proxy's thread and returns the proxy in <code class="inline">_proxy</code>. The messages go
+				to the team that owns <code class="inline">innerPort</code>. From now on the proxy owns
+				<code class="inline">publicPort</code>: delete it only through
+				<code class="inline">r5_admin_proxy_stop()</code>.</p>
+				<p>Returns <code class="inline">B_OK</code>; <code class="inline">B_BAD_VALUE</code> for a negative
+				port, the same port twice or a <code class="inline">NULL</code> <code class="inline">_proxy</code>; the
+				error of <code class="inline">get_port_info()</code> for <code class="inline">innerPort</code>;
+				<code class="inline">B_NO_MEMORY</code>, or the error of starting the thread.
+				<code class="inline">B_NOT_INITIALIZED</code> means no secret could be read from
+				<code class="inline">/dev/urandom</code> within five seconds. The service must then not start: without
+				the proxy it cannot tell one sender from another.</p></div>
+			<div class="member"><div class="sig">bool r5_admin_proxy_sender(const r5_admin_proxy* proxy, const BMessage* message,
+	r5_admin_sender* sender);</div>
+				<p>True when <code class="inline">message</code> came through this proxy;
+				<code class="inline">sender</code> then gets the uid, group and team the kernel named. False for a
+				message without a stamp, with the stamp of another proxy, or when an argument is
+				<code class="inline">NULL</code>.</p>
+				<p>Writing to a port is open to every team, so a program can still write to
+				<code class="inline">innerPort</code> directly. Such a message has no stamp: refuse it, unless
+				<code class="inline">r5_admin_is_local()</code> says that the service sent it itself.</p></div>
+			<div class="member"><div class="sig">status_t r5_admin_proxy_add_route(r5_admin_proxy* proxy, int32 handlerToken,
+	port_id port);</div>
+				<p>Sends the messages for the handler with token <code class="inline">handlerToken</code> to
+				<code class="inline">port</code> instead of <code class="inline">innerPort</code>. Use it for a second
+				looper behind the same public port; the token is the one in a <code class="inline">BMessenger</code>
+				made for that handler. At most eight routes. <code class="inline">B_NO_MEMORY</code> when all eight are
+				taken, <code class="inline">B_BAD_VALUE</code> for a <code class="inline">NULL</code> proxy or a
+				negative port.</p></div>
+			<div class="member"><div class="sig">void r5_admin_proxy_stop(r5_admin_proxy* proxy);</div>
+				<p>Deletes the public port, waits for the proxy's thread and frees <code class="inline">proxy</code>.
+				<code class="inline">NULL</code> does nothing.</p></div>
+<pre class="code">BMessenger self(<span class="k">this</span>);
+port_id innerPort = BMessenger::Private(self).Port();
+fPublicPort = create_port(B_LOOPER_PORT_DEFAULT_CAPACITY, kMyServicePortName);
+status_t status = fPublicPort &lt; 0 ? fPublicPort
+	: r5_admin_proxy_start(fPublicPort, innerPort, &amp;fProxy);
+<span class="k">if</span> (status != B_OK) {
+	<span class="c">// fail closed: do not run without the proxy</span>
+}
+
+<span class="c">// in MessageReceived()</span>
+r5_admin_sender sender;
+<span class="k">if</span> (!r5_admin_proxy_sender(fProxy, message, &amp;sender) || sender.uid != 0)
+	<span class="k">break</span>;</pre>
+			<p>The service's own messages need care. A <code class="inline">BMessageRunner</code>, a
+			<code class="inline">PostMessage()</code> or a <code class="inline">BMessenger</code> of its own looper
+			writes to <code class="inline">innerPort</code> without a stamp. Mark such a message with
+			<code class="inline">r5_admin_mark_local()</code> before it is sent, or point the messenger at
+			<code class="inline">publicPort</code>, where it is stamped with the service's own uid. A message the
+			kernel sends, such as a system watching notice, has no stamp either: check what it says against the
+			system instead of trusting it.</p>
+			<div class="note">A new service with requests of its own does not need the proxy. It opens an admin port
+			with <code class="inline">r5_admin_port_start()</code>, which is simpler. The proxy is for a service
+			whose clients are Haiku code that writes to a well-known port. The launch_daemon uses it. Added
+			9 Dec 2026.</div>
+		</section>
+
+		<section class="entry" id="guard-alert">
+			<div class="entry-header"><h2 class="plain">Guarding an alert</h2><span class="kind">function</span></div>
+			<p>A <code class="inline">BAlert</code> is a window, and any program can send a window a message. When a
+			uid 0 service shows an alert and acts on the answer, another program could press a button by sending
+			the alert that button's message, and the service would act as if the person had clicked.</p>
+			<div class="member"><div class="sig">status_t r5_admin_guard_alert(BAlert* alert);</div>
+				<p>Call it after the alert is made and before <code class="inline">Go()</code>. The alert then takes
+				only real clicks and keys (<code class="inline">r5_admin_new_input_filter()</code>), and a button
+				message only when one of its own buttons sent it: each button's message is marked with
+				<code class="inline">r5_admin_mark_local()</code>.</p>
+				<p>Returns <code class="inline">B_OK</code>; <code class="inline">B_BAD_VALUE</code> for
+				<code class="inline">NULL</code>; <code class="inline">B_NO_MEMORY</code> or the error of
+				<code class="inline">r5_admin_mark_local()</code>. On an error the alert is unchanged. Do not show it
+				then: quit it and take the safe answer.</p></div>
+<pre class="code">BAlert* alert = <span class="k">new</span> BAlert(title, text, B_TRANSLATE(<span class="s">"Cancel"</span>),
+	B_TRANSLATE(<span class="s">"Force unmount"</span>), NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+<span class="k">if</span> (r5_admin_guard_alert(alert) != B_OK) {
+	alert-&gt;Lock();
+	alert-&gt;Quit();
+	<span class="k">return</span> <span class="k">false</span>;	<span class="c">// the safe answer</span>
+}
+<span class="k">return</span> alert-&gt;Go() == 1;</pre>
+			<p>An alert in an ordinary application, which runs as the person, does not need it. To ask whether a
+			program may change the computer, use <a href="#BAdminRequest">BAdminRequest</a> instead. The
+			mount_server guards its mount and force unmount questions this way. Added 9 Dec 2026.</p>
+		</section>
+
+		<section class="entry" id="become">
+			<div class="entry-header"><h2 class="plain">Giving up uid 0</h2><span class="kind">function</span></div>
+			<p>A helper that reads data from outside, such as a reply from a network server or the contents of a
+			disc, should not do that as root. If the data breaks its parser, the damage then stays inside one
+			person's rights. Start the helper as a team of its own and let it give up uid 0 before it reads
+			anything.</p>
+			<div class="member"><div class="sig">status_t r5_admin_become(uid_t uid);</div>
+				<p>Turns the calling team, which runs as uid 0, into the account <code class="inline">uid</code> for
+				good. It sets the account's primary group from the passwd file and its other groups
+				(<code class="inline">getgrouplist()</code>), then calls <code class="inline">setgid()</code> and
+				<code class="inline">setuid()</code>. Afterwards <code class="inline">setuid(0)</code> must fail; if it
+				does not, the call fails.</p>
+				<p>Returns <code class="inline">B_OK</code>, also when the team already runs as
+				<code class="inline">uid</code>; <code class="inline">B_BAD_VALUE</code> for uid 0;
+				<code class="inline">B_NAME_NOT_FOUND</code> for an unknown account; <code class="inline">B_NOT_ALLOWED</code>
+				when the team runs as someone else or a step failed. After an error the team may be half changed, so
+				the helper quits instead of going on.</p></div>
+<pre class="code">BString login;
+<span class="k">struct</span> passwd* account = r5_admin_active_session(login) == B_OK
+	? getpwnam(login.String()) : NULL;
+<span class="k">if</span> (account == NULL || r5_admin_become(account-&gt;pw_uid) != B_OK)
+	exit(1);
+<span class="c">// from here on, read the network reply as that person</span></pre>
+			<p>A service that needs root for its own work keeps it and starts such a helper; it does not call
+			this itself. <code class="inline">cddb_lookup</code> uses it to run as the person whose desktop is
+			shown. Added 9 Dec 2026.</p>
+		</section>
+
+		<section class="entry" id="trusted-add-ons">
+			<div class="entry-header"><h2 class="plain">Trusted add-ons</h2><span class="kind">function</span></div>
+			<p>A team that runs as uid 0 loads code only from the system. The runtime_loader refuses, for such a
+			team, a <code class="inline">load_add_on()</code> or a <code class="inline">dlopen()</code> with a path of
+			a file that is not trusted, with <code class="inline">B_NOT_ALLOWED</code>. Everything that comes in a
+			system package passes. A program's own <code class="inline">add-ons</code> folder,
+			<code class="inline">~/config</code> and <code class="inline">/tmp</code> do not. Programs that run as a
+			person are not affected.</p>
+			<div class="member"><div class="sig">bool r5_add_on_path_is_trusted(const char* path);</div>
+				<p>The same check, for any caller and any uid. True when all of these hold:</p>
+				<ul>
+					<li>the normalized path is inside <code class="inline">/boot/system/add-ons</code>,
+					<code class="inline">lib</code>, <code class="inline">apps</code>, <code class="inline">preferences</code>,
+					<code class="inline">servers</code> or <code class="inline">bin</code>, or the same folder under
+					<code class="inline">/boot/system/non-packaged</code>;</li>
+					<li>it is a regular file owned by uid 0 that group and others cannot write;</li>
+					<li>every folder from <code class="inline">/boot/system</code> down to it is owned by uid 0 and not
+					writable by group or others, so nobody else can swap the file after the check;</li>
+					<li>the name given is not a symbolic link.</li>
+				</ul>
+				<p>False otherwise, also for a path that does not exist.</p></div>
+<pre class="code"><span class="k">if</span> (!r5_add_on_path_is_trusted(path.String()))
+	<span class="k">return</span> B_NOT_ALLOWED;
+image_id image = load_add_on(path.String());</pre>
+			<p>A service that takes a path from a person, such as app_server for the decorator someone picked,
+			calls it first. The person then gets a clear error at once, instead of a load that fails somewhere
+			later. The runtime_loader still checks at load time; this call does not replace that. An ordinary
+			application that loads its own add-ons does not need it. Added 9 Dec 2026.</p>
 		</section>
 		<section class="entry" id="BAdminRequest">
 			<div class="entry-header"><h2>BAdminRequest</h2><span class="kind">class</span></div>
