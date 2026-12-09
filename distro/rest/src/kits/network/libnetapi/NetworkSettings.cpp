@@ -742,7 +742,8 @@ BNetworkSettings::_Save(const char* name)
 				kNetworksTemplate, networks)
 			: adapter.ConvertToDriverSettings(
 				_Path(path, kNetworksSettingsName).Path(),
-				kNetworksTemplate, networks);// SPDX-SnippetBegin
+				kNetworksTemplate, networks);
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 		// The saved Wi-Fi passwords are root's alone (accounts and privilege

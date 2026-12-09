@@ -1126,7 +1126,8 @@ KeyStoreServer::_ProgramChecksum(const char* path, BString& checksum)
 
 	SHA256 hash;
 	hash.Init();
-	uint8 buffer[65536];
+	// Small enough for the looper's stack.
+	uint8 buffer[16384];
 	ssize_t got;
 	while ((got = read(fd, buffer, sizeof(buffer))) > 0)
 		hash.Update(buffer, (size_t)got);

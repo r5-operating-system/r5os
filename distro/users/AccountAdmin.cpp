@@ -3137,8 +3137,7 @@ update_profile(BMessage* request, BString& error)
 	if (hasEmail) {
 		if (email == NULL)
 			email = "";
-		if (strlen(email) > 200 || strchr(email, '
-') != NULL) {
+		if (strlen(email) > 200 || strchr(email, '\n') != NULL) {
 			close(dirFd);
 			error = B_TRANSLATE("That email address cannot be saved.");
 			return B_BAD_VALUE;
