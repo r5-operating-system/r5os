@@ -321,7 +321,13 @@ def patch_image() -> None:
         "SYSTEM_APPS += r5-tray ;\n",
         "r5-tray SYSTEM_APPS",
     )
-    # The input agent, which Login starts for each person.
+    # The input agent, which Login starts for each person. Trees applied
+    # before the rename still list the old server name; drop it.
+    text = regular.read_text(encoding="utf-8")
+    stale = "SYSTEM_SERVERS += input_method_line ;\n"
+    if stale in text:
+        regular.write_text(text.replace(stale, ""), encoding="utf-8")
+        print("removed regular (stale input_method_line)")
     replace_once(
         regular,
         "SYSTEM_SERVERS += [ FFilterByBuildFeatures\n",
