@@ -224,7 +224,7 @@ send_own_vst_plugins()
 	// Sent also when the list is empty: a removed plug-in leaves the list.
 	server_set_own_vst_plugins_reply reply;
 	QueryServer(SERVER_SET_OWN_VST_PLUGINS, request,
-		offsetof(server_set_own_vst_plugins_request, names) + used, &reply,
+		(size_t)(request->names - (char*)request) + used, &reply,
 		sizeof(reply));
 	delete request;
 }

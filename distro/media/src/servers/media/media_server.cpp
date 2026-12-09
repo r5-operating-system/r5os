@@ -871,8 +871,9 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 			// nothing; the uid is the one the kernel named.
 			const server_set_own_vst_plugins_request* request
 				= static_cast<const server_set_own_vst_plugins_request*>(data);
-			size_t header = offsetof(server_set_own_vst_plugins_request,
-				names);
+			// The struct is not standard layout (request_data), so offsetof()
+			// is not allowed: the offset of the names, from the struct itself.
+			size_t header = (size_t)(request->names - (const char*)request);
 			if (size < header)
 				break;
 			server_set_own_vst_plugins_reply reply;
