@@ -86,7 +86,7 @@ What a home holds: Desktop, Documents, Pictures, Videos, Downloads, Music, mail 
 
 Session home must come from `passwd` + `find_directory`, not copied path strings. For uid 0, `find_directory()` gives `/boot/system/var/root` for every user folder (`get_user_home_path()` in `find_directory.cpp`), and `SetupEnvironment` sets `HOME` to it.
 
-**Image and Installer.** The image puts Haiku's home skeleton in `/boot/home/users/user`, the home of the image account (`distro/image/r5_late_image`), and writes the marker `/boot/system/settings/r5-home-layout` with `done`. The Desktop "Home" link points one folder up (`..`), so it stays right when the Installer renames `users/user` to the login name chosen at install (`sudo_server`, `rename_image_home()`). The Installer copies the language and keyboard to the new home and to root's settings.
+**Image and Installer.** The image puts Haiku's home skeleton in `/boot/home/users/user`, the home of the image account (`distro/image/r5_late_image`), and writes the marker `/boot/system/settings/r5-home-layout` with `done`. The Desktop "Home" link points one folder up (`..`), so it stays right when the Installer renames `users/user` to the login name chosen at install (`sudo_server`, `rename_image_home()`). The Installer copies the language and keyboard to the new home and to root's settings. The minimum image has only root, so its skeleton becomes `/boot/system/var/root`, next to an empty `/boot/home/users` and `/boot/home/Shared` (`distro/image/r5_late_minimum`).
 
 **An older disk.** On the first Sign in after the update, Login moves the old layout (`move_first_home()` in `AccountAdmin.cpp`), with the Sign in screen's progress:
 

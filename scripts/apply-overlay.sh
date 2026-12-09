@@ -27,6 +27,10 @@ echo "Wrote $DEST (HAIKU_REVISION=${REV})"
 lateImage="$ROOT/haiku/build/scripts/r5_late_image"
 tr -d '\r' < "$ROOT/distro/image/r5_late_image" > "$lateImage"
 echo "Wrote $lateImage"
+# The minimum image's home layout (Haiku's minimum-* profiles).
+minimumImage="$ROOT/haiku/build/scripts/r5_late_minimum"
+tr -d '\r' < "$ROOT/distro/image/r5_late_minimum" > "$minimumImage"
+echo "Wrote $minimumImage"
 # Only the stick image runs this one (@r5-anyboot, installer audit H1).
 liveImage="$ROOT/haiku/build/scripts/r5_late_live_medium"
 tr -d '\r' < "$ROOT/distro/image/r5_late_live_medium" > "$liveImage"

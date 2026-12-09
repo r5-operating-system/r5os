@@ -18,6 +18,25 @@ fd() {
 	finddir "$1" 2>/dev/null || echo "$2"
 }
 
+# The computer's driver settings (home layout, 9 Dec 2026): only root may
+# write /boot/system/settings/kernel/drivers. An administrator's write goes
+# through Login with r5-machine-file, which asks the administrator prompt.
+drv_put() {
+	if [ -w "$(dirname "$1")" ]; then
+		cat > "$1"
+	else
+		r5-machine-file "kernel/drivers/$(basename "$1")" -
+	fi
+}
+drv_rm() {
+	[ -e "$1" ] || return 0
+	if [ -w "$(dirname "$1")" ]; then
+		rm -f "$1"
+	else
+		r5-machine-file --remove "kernel/drivers/$(basename "$1")"
+	fi
+}
+
 home=$(fd B_USER_DIRECTORY /boot/home)
 dir=$home/wifi-stick
 file=$(fd B_SYSTEM_SETTINGS_DIRECTORY /boot/system/settings)/kernel/drivers/mt7922wifi
@@ -39,23 +58,20 @@ else
 	next=$((cur + 1))
 fi
 
-# A planted file belongs to root; the directory is the user's, so the file
-# is removed and written again.
-rm -f "$file"
 case "$next" in
 	1)
 		# Wi-Fi 4, 5 and 6 are on by default since 1 Dec 2026, so boot 1
 		# (everything off) needs the file.
-		printf 'ht_vht false\nhe false\n' > "$file"
+		printf 'ht_vht false\nhe false\n' | drv_put "$file"
 		;;
 	2)
-		printf 'ht_vht true\nhe false\n' > "$file"
+		printf 'ht_vht true\nhe false\n' | drv_put "$file"
 		;;
 	3)
-		printf 'ht_vht true\nhe true\n' > "$file"
+		printf 'ht_vht true\nhe true\n' | drv_put "$file"
 		;;
 	*)
-		rm -f "$file"
+		drv_rm "$file"
 		echo done > "$dir/next"
 		echo "wifi-next: the stick is done, the settings file is removed"
 		echo "wifi-next: shut down, then put the stick back in the PC"
@@ -72,7 +88,7 @@ if [ -f "$file" ]; then
 else
 	echo "wifi-next: no settings file"
 fi
-if [ -f "$sysfile" ]; then
+if [ "$sysfile" != "$file" ] && [ -f "$sysfile" ]; then
 	echo "wifi-next: note, $sysfile exists; the driver reads the home file first"
 fi
 

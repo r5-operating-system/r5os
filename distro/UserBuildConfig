@@ -112,6 +112,11 @@ switch $(HAIKU_BUILD_PROFILE) {
 		# guest test (scripts/installer-next-to-guest.sh). It only reads.
 		AddFilesToHaikuImage system non-packaged bin : installer-check ;
 
+		# The stick tools (boot-next, iommu-next, wifi-next) write the
+		# computer's driver settings with it, through Login (home layout,
+		# 9 Dec 2026).
+		AddFilesToHaikuImage system non-packaged bin : r5-machine-file ;
+
 		R5ImageRepositories ;
 
 		# No Haiku system repository in the image, so SoftwareUpdater cannot
@@ -136,5 +141,11 @@ switch $(HAIKU_BUILD_PROFILE) {
 		# built in this tree.
 		AddPackageFilesToHaikuImage system packages : archive_formats.hpkg ;
 		R5ImageRepositories ;
+		# Home layout (owner, 9 Dec 2026), as in the regular image: /boot/home
+		# is a system folder and root, the only account, has its home in
+		# /boot/system/var/root. distro/image/r5_late_minimum, copied by
+		# scripts/apply-overlay.sh.
+		HAIKU_IMAGE_LATE_USER_SCRIPTS
+			+= [ FDirName $(HAIKU_TOP) build scripts r5_late_minimum ] ;
 	}
 }

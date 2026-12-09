@@ -3397,6 +3397,33 @@ handle_admin_message(BMessage* request, BMessage& reply)
 				mkdir(kPackageRepos, 0755);
 				fullPath.SetToFormat("%s/%s", kPackageRepos, leaf);
 				allowRemove = true;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			} else if (strncmp(target, "kernel/drivers/", 15) == 0) {
+				// Home layout (9 Dec 2026): driver settings are the
+				// computer's. The stick tools of the test rounds
+				// (boot-next, iommu-next, wifi-next through r5-machine-file)
+				// write whole files, only these.
+				static const char* const kStickFiles[] = {
+					"radeon_hd", "radeon_hd_display_core_once", "kernel",
+					"mt7922wifi", "cs35l41", NULL
+				};
+				const char* leaf = target + 15;
+				bool known = false;
+				for (int32 i = 0; kStickFiles[i] != NULL; i++) {
+					if (strcmp(leaf, kStickFiles[i]) == 0)
+						known = true;
+				}
+				if (!known) {
+					status = B_NOT_ALLOWED;
+					break;
+				}
+				mkdir("/boot/system/settings/kernel", 0755);
+				mkdir("/boot/system/settings/kernel/drivers", 0755);
+				fullPath.SetToFormat("/boot/system/settings/%s", target);
+				allowRemove = true;
+			// SPDX-SnippetEnd
 			} else {
 				status = B_NOT_ALLOWED;
 				break;
