@@ -16,7 +16,7 @@
 #include <R5Security.h>
 
 
-class PinnedClient;
+class ChannelClient;
 
 
 struct LogKey {
@@ -32,7 +32,7 @@ void		wipe_log_key(LogKey& key);
 // Collects the files of log-files.inc, the output of listdev, ifconfig,
 // uname -a and sysinfo, and "info" as r5-update.txt into one zip, signs it
 // with the log key and sends it with POST /logs.
-status_t	upload_logs(PinnedClient& client, const LogKey& key,
+status_t	upload_logs(ChannelClient& client, const LogKey& key,
 				const BString& info, BString& error);
 
 

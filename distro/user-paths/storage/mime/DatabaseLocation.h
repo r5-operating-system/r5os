@@ -24,8 +24,24 @@ public:
 								~DatabaseLocation();
 
 			bool				AddDirectory(const BString& directory);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			void				MakeEmpty()
-									{ fDirectories.MakeEmpty(); }
+									{ fDirectories.MakeEmpty();
+									  fPersonCount = 0; }
+
+			// Root services audit R9 (9 Dec 2026): the first "count"
+			// directories belong to account "owner", and are read by uid 0
+			// (the registrar). A node opened there is used only when that
+			// account owns it, or when it is on a packagefs volume: a link
+			// anywhere on the way cannot make uid 0 read someone else's file.
+			void				SetPersonDirectories(int32 count, uid_t owner)
+									{ fPersonCount = count;
+									  fPersonOwner = owner; }
+			bool				IsAcceptedNode(int32 index,
+									const BNode& node) const;
+// SPDX-SnippetEnd
 
 			// paths
 
@@ -110,7 +126,25 @@ private:
 
 private:
 			BStringList			fDirectories;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			int32				fPersonCount;
+			uid_t				fPersonOwner;
+// SPDX-SnippetEnd
 };
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Root services audit R9 (9 Dec 2026): the MIME database of account
+// "uid", for the registrar, which only reads it: that account's own
+// directories (not followed through a link) and the system's. In
+// database_support.cpp.
+status_t	fill_user_database_location(DatabaseLocation* location,
+				uid_t uid);
+// SPDX-SnippetEnd
 
 
 } // namespace Mime

@@ -20,6 +20,11 @@
 #include <SupportDefs.h>
 
 #include <map>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <String.h>
+// SPDX-SnippetEnd
 
 
 using std::map;
@@ -55,6 +60,11 @@ public:
 			void			HandleAddToRecentApps(BMessage* request);
 			void			HandleLoadRecentLists(BMessage* request);
 			void			HandleSaveRecentLists(BMessage* request);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void			HandleClearRecent(BMessage* request);
+// SPDX-SnippetEnd
 
 			void			HandleAppServerStarted(BMessage* request);
 // SPDX-SnippetBegin
@@ -118,6 +128,32 @@ private:
 
 			status_t		_LoadRosterSettings(const char* path = NULL);
 			status_t		_SaveRosterSettings(const char* path = NULL);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Root services audit R13 (9 Dec 2026): recent documents, folders and
+	// applications per account. uid 0 keeps fRecentApps, fRecentDocuments
+	// and fRecentFolders; every other account has its own, read from and
+	// saved in its own home.
+public:
+			struct RecentLists {
+				RecentApps		apps;
+				RecentEntries	documents;
+				RecentEntries	folders;
+			};
+			struct RecentRefs {
+				RecentApps*		apps;
+				RecentEntries*	documents;
+				RecentEntries*	folders;
+			};
+private:
+			bool			_RecentFor(uid_t uid, RecentRefs& refs);
+			void			_ReadRecentLists(const BString& data,
+								RecentRefs& refs);
+			void			_SavePersonRecentLists();
+			void			_ReplyResult(BMessage* request,
+								status_t result);
+// SPDX-SnippetEnd
 	static	const char*		kDefaultRosterSettingsFile;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -141,6 +177,11 @@ private:
 			RecentApps		fRecentApps;
 			RecentEntries	fRecentDocuments;
 			RecentEntries	fRecentFolders;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			map<uid_t, RecentLists*> fPersonRecent;
+// SPDX-SnippetEnd
 			uint32			fLastToken;
 			bool			fShuttingDown;
 			BPath			fSystemAppPath;

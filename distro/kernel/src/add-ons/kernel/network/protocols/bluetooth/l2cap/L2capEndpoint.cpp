@@ -222,7 +222,11 @@ L2capEndpoint::Shutdown()
 			// Out of the channel table too: a closed endpoint kept its CID
 			// and its socket reference.
 			_MarkClosed();
+		// SPDX-SnippetEnd
 			return status;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		}
 		// SPDX-SnippetEnd
 	}
@@ -294,8 +298,8 @@ L2capEndpoint::Unbind()
 	// The address module does not know sockaddr_l2cap_le, so an LE bind
 	// (fixed channel or LE PSM) looked empty and was never released.
 	if (fFixedChannel == 0 && !fLEBound && LocalAddress().IsEmpty(true))
-		return EINVAL;
 	// SPDX-SnippetEnd
+		return EINVAL;
 
 	status_t status = gL2capEndpointManager.Unbind(this);
 	if (status != B_OK)
@@ -421,7 +425,11 @@ L2capEndpoint::Connect(const struct sockaddr* _address)
 				&& l2cap_claim_command_ident(fConnection, ident, this))
 				gSocketModule->release_socket(socket);
 			_MarkClosed();
+		// SPDX-SnippetEnd
 			return status;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		}
 		// SPDX-SnippetEnd
 	}
@@ -616,7 +624,11 @@ L2capEndpoint::_SendQueued()
 		// Written back before the buffer goes: PostACL() owns it, and
 		// the destructor wrote into it afterwards.
 		header.Sync();
+		// SPDX-SnippetEnd
 		buffer->type = fConnection->handle;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		// Through the send thread, not under this endpoint's lock
 		// (l2cap_tx.cpp).
 		l2cap_post_acl(fConnection->ndevice->index, buffer);
@@ -686,18 +698,14 @@ L2capEndpoint::_HandleCommandRejected(uint8 ident, uint16 reason,
 			// Nothing resends it, so connect() waited forever. Close.
 			_MarkClosed();
 			socket->error = ECONNREFUSED;
-			// SPDX-SnippetEnd
 		break;
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-		// SPDX-License-Identifier: MIT
 		case WAIT_FOR_DISCONNECTION_RSP:
 			// The remote refused our disconnection request; the channel is
 			// gone for us either way, and shutdown() waited forever.
 			_MarkClosed();
+			// SPDX-SnippetEnd
 		break;
-		// SPDX-SnippetEnd
 
 	default:
 		ERROR("l2cap: unknown command unexpectedly rejected (ident %d)\n", ident);
@@ -983,14 +991,18 @@ L2capEndpoint::_HandleConfigurationRsp(uint8 ident, uint16 scid, uint16 flags,
 	// In a Configuration Response, Source CID is the requester's own local
 	// channel (fChannelID), matching Linux l2cap_config_rsp ->
 	// l2cap_get_chan_by_scid.
+	// SPDX-SnippetEnd
 	if (scid != fChannelID) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		ERROR("l2cap: unexpected configuration rsp: invalid source channel (cid=%d, remote=%d, scid=%d)\n",
 			fChannelID, fDestinationChannelID, scid);
+		// SPDX-SnippetEnd
 		send_l2cap_command_reject(fConnection, ident,
 			l2cap_command_reject::REJECTED_INVALID_CID, 0, scid, fChannelID);
 		return;
 	}
-	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
