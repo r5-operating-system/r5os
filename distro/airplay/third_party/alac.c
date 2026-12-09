@@ -883,7 +883,11 @@ static int sample_size_ok(int readsamplesize)
 /* SPDX-SnippetEnd */
 
 void alac_decode_frame(alac_file *alac,
+                       /* SPDX-SnippetBegin
+                        * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+                        * SPDX-License-Identifier: MIT */
                        unsigned char *inbuffer, int inputsize,
+                       /* SPDX-SnippetEnd */
                        void *outbuffer, int *outputsize)
 {
     int channels;
