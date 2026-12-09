@@ -21,6 +21,9 @@
 //             rounds a window's corners when auxStride is 1 (shape[1]:
 //             the four radii)
 //
+// Mode 3, 9 Dec 2026: shape[2].x is the colour of the glass view under the
+// rectangle as a frame word (View::AddGlassTints()), or 0 for none.
+//
 // M13 step 2: with 0x10 in the mode, modes 3 and 4 read the window from its
 // image (binding 3) instead of the source buffer: a window that Skia draws.
 // Mode 3 reads texel by texel; mode 4 filters through the sampler
@@ -366,6 +369,11 @@ main()
 		vec3 surface = darkGlass
 			? vec3(22.0 / 255.0, 26.0 / 255.0, 34.0 / 255.0)
 			: vec3(240.0 / 255.0, 245.0 / 255.0, 252.0 / 255.0);
+		// 9 Dec 2026: over the glass the alpha-0 pixels around it show,
+		// its glass view's own colour: the edges of glass text and icons
+		// then have no lighter fringe
+		if (effect.shape[2].x != 0)
+			surface = unpack(uint(effect.shape[2].x)).rgb;
 		vec3 glassBase = mix(surface, blur.rgb, seeThrough);
 		color = mix(glassBase, pixel.rgb, pixel.a);
 	}

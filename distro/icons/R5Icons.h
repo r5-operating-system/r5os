@@ -62,7 +62,13 @@ enum r5_icon {
 	R5_ICON_UP = 3,
 	R5_ICON_HOME = 4,
 	R5_ICON_UNLOCKED = 5,
-	R5_ICON_LOCKED = 6
+	R5_ICON_LOCKED = 6,
+	// Added 9 Dec 2026 for Sendan's folder column (docs/design/MAIL.md):
+	// the folders Tracker draws for the mail folder, the queries folder and
+	// the empty Trash. Unmodified Tracker HVIF.
+	R5_ICON_MAIL_FOLDER = 7,
+	R5_ICON_QUERY_FOLDER = 8,
+	R5_ICON_TRASH = 9
 };
 
 
@@ -169,7 +175,14 @@ enum r5_glyph {
 	// (docs/design/INSTALLER.md, section 16): a screen with a prompt, and
 	// a drive with its light.
 	R5_GLYPH_TERMINAL = 47,
-	R5_GLYPH_DRIVE = 48
+	R5_GLYPH_DRIVE = 48,
+	// The link button of Sendan's formatting bar (docs/design/MAIL.md):
+	// two links of a chain, slanted.
+	R5_GLYPH_LINK = 49,
+	// The marks of a message in Sendan's list (docs/design/MAIL.md): a
+	// paperclip for an attachment, a flag for a flagged message.
+	R5_GLYPH_PAPERCLIP = 50,
+	R5_GLYPH_FLAG = 51
 };
 
 // Draws the glyph inside `frame` of `view`, in `color`. The view's

@@ -36,4 +36,5 @@ DoCatalogs package_daemon :
 	PackageManager.cpp
 	ProblemWindow.cpp
 	ResultWindow.cpp
+	Root.cpp
 ;

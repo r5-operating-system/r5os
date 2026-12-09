@@ -10,7 +10,8 @@ SubDir HAIKU_TOP src servers r5update ;
 # RosterPrivate.h (restart), DaemonClient.h and ActivationTransaction.h
 # (package_daemon), the netservices HTTP client, Json.h, SHA256.h (libroot,
 # the one `package checksum` uses) and RemoveEngine.h (old states).
-UsePrivateHeaders app libroot netservices package shared storage ;
+# r5_os_version.h (R5_OS_BUILD) is in the system private headers.
+UsePrivateHeaders app libroot netservices package shared storage system ;
 
 # Channel.cpp prints the pinned certificate with the same OpenSSL call as
 # BCertificate::String().

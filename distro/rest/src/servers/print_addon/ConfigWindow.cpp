@@ -6,7 +6,7 @@
  *		Michael Pfeiffer
  */
 /*
- * R5OS modifications in this file are MIT, like the original work. They are
+ * R5 modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work.
  */
@@ -15,6 +15,11 @@
 #include "ConfigWindow.h"
 
 #include <limits.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <stdio.h>
+// SPDX-SnippetEnd
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,10 +37,22 @@
 #include <OS.h>
 #include <Resources.h>
 #include <Window.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Directory.h>
+#include <Entry.h>
+#include <File.h>
+#include <FindDirectory.h>
+#include <Node.h>
+#include <NodeInfo.h>
+#include <StringList.h>
+
+#include <PrintAddOnServerProtocol.h>
+#include <PrinterDriverAddOn.h>
+// SPDX-SnippetEnd
 
 #include "pr_server.h"
-#include "Printer.h"
-#include "PrintServerApp.h"
 #include "PrintUtils.h"
 
 
@@ -137,23 +154,96 @@ LeftAlign(BView* view)
 }
 
 
-ConfigWindow::ConfigWindow(config_setup_kind kind, Printer* defaultPrinter,
-	BMessage* settings, AutoReply* sender)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The page and job settings a person made last, per printer. They are the
+	person's own (print_server kept one copy for every account):
+	r5-settings/print-setup in B_USER_SETTINGS_DIRECTORY, a flattened
+	BMessage with one "printer" message per printer: "name", "page", "job".
+*/
+static status_t
+print_setup_file(BPath* path, bool create)
+{
+	status_t status = find_directory(B_USER_SETTINGS_DIRECTORY, path, create);
+	if (status == B_OK)
+		status = path->Append("r5-settings");
+	if (status == B_OK && create)
+		status = create_directory(path->Path(), 0755);
+	if (status == B_OK)
+		status = path->Append("print-setup");
+	return status;
+}
+
+
+static void
+read_print_setup(BMessage* all)
+{
+	all->MakeEmpty();
+	BPath path;
+	if (print_setup_file(&path, false) != B_OK)
+		return;
+	BFile file(path.Path(), B_READ_ONLY);
+	if (file.InitCheck() != B_OK || all->Unflatten(&file) != B_OK)
+		all->MakeEmpty();
+}
+
+
+static void
+write_print_setup(const BMessage& all)
+{
+	BPath path;
+	if (print_setup_file(&path, true) != B_OK)
+		return;
+	// Written next to it, then put in its place.
+	BString temp(path.Path());
+	temp << ".tmp";
+	BFile file(temp.String(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+	if (file.InitCheck() != B_OK || all.Flatten(&file) != B_OK) {
+		BEntry(temp.String()).Remove();
+		return;
+	}
+	file.Sync();
+	file.Unset();
+	BEntry entry(temp.String());
+	entry.Rename(path.Leaf(), true);
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+ConfigWindow::ConfigWindow(config_setup_kind kind, const char* printer,
+	BMessage* request)
+// SPDX-SnippetEnd
 	:
-	BWindow(ConfigWindow::GetWindowFrame(),
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	BWindow(BRect(30, 30, 40, 40),
+	// SPDX-SnippetEnd
 		B_TRANSLATE("Page setup"),
 		B_TITLED_WINDOW,
 		B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_AUTO_UPDATE_SIZE_LIMITS
 			| B_CLOSE_ON_ESCAPE),
 	fKind(kind),
-	fDefaultPrinter(defaultPrinter),
-	fSettings(settings),
-	fSender(sender),
-	fCurrentPrinter(NULL),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fRequest(request),
+	fChosenPrinter(printer != NULL ? printer : ""),
+	fHasPrinter(false),
+// SPDX-SnippetEnd
 	fPageFormatText(NULL),
 	fJobSetupText(NULL)
 {
-	MimeTypeForSender(settings, fSenderMimeType);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fRequest != NULL)
+		fRequest->FindMessage(kPrintSettingsAttribute, &fProgramSettings);
+// SPDX-SnippetEnd
 	PrinterForMimeType();
 
 	if (kind == kJobSetup)
@@ -252,36 +342,63 @@ ConfigWindow::ConfigWindow(config_setup_kind kind, Printer* defaultPrinter,
 
 ConfigWindow::~ConfigWindow()
 {
-	if (fCurrentPrinter)
-		fCurrentPrinter->Release();
-	release_sem(fFinished);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Closed without OK: the program gets "cancelled".
+	ReplyStatus(B_CANCELED);
+	// One print_addon_server per request: it quits with its window.
+	be_app->PostMessage(B_QUIT_REQUESTED);
+// SPDX-SnippetEnd
 }
 
 
 void
 ConfigWindow::Go()
 {
-	sem_id sid = create_sem(0, "finished");
-	if (sid >= 0) {
-		fFinished = sid;
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		// print_server is a background app. Show() only queues the map, so
-		// Activate() here can run before the window is on a workspace and
-		// is ignored. UseDriverDefaults() activates it again once this
-		// window's thread is running.
-		syslog(LOG_INFO, "print_server: showing the print dialog\n");
-		Show();
-		MoveTo(160, 80);
-		PostMessage(kMsgUseDefaults);
+	// The window answers the request itself (OK, Cancel, or closed), so
+	// print_addon_server's application thread is not blocked. Show() only
+	// queues the map; UseDriverDefaults() brings the window to the front
+	// once its thread runs.
+	Show();
+	MoveTo(160, 80);
+	PostMessage(kMsgUseDefaults);
 // SPDX-SnippetEnd
-		acquire_sem(sid);
-		delete_sem(sid);
-	} else {
-		Quit();
-	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+ConfigWindow::QuitRequested()
+{
+	return true;
+}
+
+
+void
+ConfigWindow::Reply(BMessage* reply)
+{
+	if (fRequest == NULL)
+		return;
+	fRequest->SendReply(reply);
+	delete fRequest;
+	fRequest = NULL;
+}
+
+
+void
+ConfigWindow::ReplyStatus(status_t status)
+{
+	BMessage reply(B_REPLY);
+	reply.AddInt32(kPrintAddOnServerStatusAttribute, status);
+	Reply(&reply);
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -298,24 +415,53 @@ ConfigWindow::MessageReceived(BMessage* m)
 		{
 			BString printer;
 			if (m->FindString("name", &printer) == B_OK) {
-				UpdateAppSettings(fSenderMimeType.String(), printer.String());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				fChosenPrinter = printer;
+// SPDX-SnippetEnd
 				PrinterForMimeType();
 				UpdateSettings(true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				UseDriverDefaults(false);
+// SPDX-SnippetEnd
 			}
 			break;
 		}
 		case kMsgUseDefaults:
-			UseDriverDefaults();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			UseDriverDefaults(true);
+			// SPDX-SnippetEnd
 			break;
 		case MSG_OK:
-			syslog(LOG_INFO, "print_server: print dialog OK\n");
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		{
+		// SPDX-SnippetEnd
 			UpdateSettings(false);
-			if (fKind == kPageSetup)
-				fSender->SetReply(&fPageSettings);
-			else
-				fSender->SetReply(&fJobSettings);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The printer chosen here goes back with the settings, so the
+			// job is spooled for it.
+			BMessage reply(fKind == kPageSetup ? fPageSettings : fJobSettings);
+			reply.what = 'okok';
+			reply.RemoveName(PSRV_FIELD_CURRENT_PRINTER);
+			reply.AddString(PSRV_FIELD_CURRENT_PRINTER, fPrinterName);
+			Reply(&reply);
+// SPDX-SnippetEnd
 			Quit();
 			break;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		}
+		// SPDX-SnippetEnd
 		case B_ABOUT_REQUESTED: AboutRequested();
 			break;
 		default:
@@ -338,37 +484,6 @@ ConfigWindow::AboutRequested()
 		B_TRANSLATE("OK"));
 	about->SetFlags(about->Flags() | B_CLOSE_ON_ESCAPE);
 	about->Go();
-}
-
-
-void
-ConfigWindow::FrameMoved(BPoint p)
-{
-	BRect frame = GetWindowFrame();
-	frame.OffsetTo(p);
-	SetWindowFrame(frame);
-}
-
-
-BRect
-ConfigWindow::GetWindowFrame()
-{
-	BRect frame(0, 0, 10, 10);
-	BAutolock lock(gLock);
-	if (lock.IsLocked())
-		frame.OffsetBy(Settings::GetSettings()->ConfigWindowFrame().LeftTop());
-
-	frame.OffsetBy(30, 30);
-	return frame;
-}
-
-
-void
-ConfigWindow::SetWindowFrame(BRect r)
-{
-	BAutolock lock(gLock);
-	if (lock.IsLocked())
-		Settings::GetSettings()->SetConfigWindowFrame(r);
 }
 
 
@@ -404,29 +519,74 @@ ConfigWindow::AddPictureButton(BView* panel, const char* name,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A printer is a folder in B_USER_PRINTERS_DIRECTORY (the same folder for
+	every account, readable by everyone) with the printer file type and a
+	driver name.
+*/
+bool
+ConfigWindow::PrinterFolder(const char* name, BPath* folder,
+	BString* driver) const
+{
+	if (name == NULL || name[0] == '\0' || strchr(name, '/') != NULL
+		|| strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
+		return false;
+	}
+	BPath path;
+	if (find_directory(B_USER_PRINTERS_DIRECTORY, &path) != B_OK
+		|| path.Append(name) != B_OK) {
+		return false;
+	}
+	BNode node(path.Path());
+	BNodeInfo info(&node);
+	char type[B_MIME_TYPE_LENGTH];
+	BString driverName;
+	if (node.InitCheck() != B_OK || !node.IsDirectory()
+		|| info.GetType(type) != B_OK
+		|| strcmp(type, PSRV_PRINTER_FILETYPE) != 0
+		|| node.ReadAttrString(PSRV_PRINTER_ATTR_DRV_NAME, &driverName) != B_OK
+		|| driverName.Length() == 0) {
+		return false;
+	}
+	if (folder != NULL)
+		*folder = path;
+	if (driver != NULL)
+		*driver = driverName;
+	return true;
+}
+
+
+status_t
+ConfigWindow::GetDefaultSettings(BMessage& settings)
+{
+	if (!fHasPrinter)
+		return B_ERROR;
+	BDirectory folder(fPrinterFolder.Path());
+	PrinterDriverAddOn addOn(fDriver.String());
+	return addOn.DefaultSettings(&folder, &settings);
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 ConfigWindow::PrinterForMimeType()
 {
-	BAutolock lock(gLock);
-	if (fCurrentPrinter) {
-		fCurrentPrinter->Release();
-		fCurrentPrinter = NULL;
-	}
-
-	if (lock.IsLocked()) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-		// R5: the printer print_server chose for this account (its own
-		// default, fixed or last used), not one printer per application
-		// for every account.
-		fPrinterName = fDefaultPrinter ? fDefaultPrinter->Name() : "";
 // SPDX-SnippetEnd
-
-		fCurrentPrinter = Printer::Find(fPrinterName);
-		if (fCurrentPrinter)
-			fCurrentPrinter->Acquire();
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// R5: the printer the person's program chose (its own default, fixed or
+	// last used), or the one picked in this window; not one printer per
+	// application for every account.
+	fPrinterName = fChosenPrinter;
+	fHasPrinter = PrinterFolder(fPrinterName.String(), &fPrinterFolder,
+		&fDriver);
+// SPDX-SnippetEnd
 }
 
 
@@ -438,65 +598,61 @@ ConfigWindow::SetupPrintersMenu(BMenu* menu)
 		delete menu->RemoveItem((int32)0);
 
 	// fill menu with printer names
-	BAutolock lock(gLock);
-	if (lock.IsLocked()) {
-		BString n;
-		BMessage* m;
-		BMenuItem* item;
-		for (int i = 0; i < Printer::CountPrinters(); i ++) {
-			Printer::At(i)->GetName(n);
-			m = new BMessage(MSG_PRINTER_SELECTED);
-			m->AddString("name", n.String());
-			menu->AddItem(item = new BMenuItem(n.String(), m));
-			if (n == fPrinterName)
-				item->SetMarked(true);
-		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BPath printers;
+	if (find_directory(B_USER_PRINTERS_DIRECTORY, &printers) != B_OK)
+		return;
+	BStringList names;
+	BDirectory folder(printers.Path());
+	BEntry entry;
+	while (folder.GetNextEntry(&entry) == B_OK) {
+		char name[B_FILE_NAME_LENGTH];
+		if (entry.GetName(name) == B_OK && PrinterFolder(name, NULL, NULL))
+			names.Add(name);
 	}
+	names.Sort();
+	for (int32 i = 0; i < names.CountStrings(); i++) {
+		BString n = names.StringAt(i);
+		BMessage* m = new BMessage(MSG_PRINTER_SELECTED);
+		m->AddString("name", n.String());
+		BMenuItem* item = new BMenuItem(n.String(), m);
+		menu->AddItem(item);
+		if (n == fPrinterName)
+			item->SetMarked(true);
+	}
+// SPDX-SnippetEnd
 }
 
 
 void
-ConfigWindow::UpdateAppSettings(const char* mime, const char* printer)
-{
-	BAutolock lock(gLock);
-	if (lock.IsLocked()) {
-		Settings* s = Settings::GetSettings();
-		AppSettings* app = s->FindAppSettings(mime);
-		if (app)
-			app->SetPrinter(printer);
-		else
-			s->AddAppSettings(new AppSettings(mime, printer));
-	}
-}
-
-
-void
-ConfigWindow::UseDriverDefaults()
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+ConfigWindow::UseDriverDefaults(bool bringToFront)
+// SPDX-SnippetEnd
 {
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// Done after Show(), on the window's own thread. A normal window of
-	// print_server opens under the document (print_server is a background
-	// app) and Activate() does not keep it there: Enter never reaches OK.
-	// Once the window is on a workspace, modal-to-every-window puts it in
-	// front of the document.
-	MoveTo(160, 80);
-	snooze(200000);
-	status_t feel = SetFeel(B_MODAL_ALL_WINDOW_FEEL);
-	Activate(true);
-	syslog(LOG_INFO,
-		"print_server: print dialog frame %.0f,%.0f %.0fx%.0f feel %s hidden %d active %d\n",
-		Frame().left, Frame().top, Frame().Width(), Frame().Height(),
-		strerror(feel), IsHidden() ? 1 : 0, IsActive() ? 1 : 0);
+	// First done after Show(), on the window's own thread.
+	// print_addon_server is a background app; once the window is on a
+	// workspace, modal-to-every-window puts it in front of the document.
+	if (bringToFront) {
+		MoveTo(160, 80);
+		snooze(200000);
+		SetFeel(B_MODAL_ALL_WINDOW_FEEL);
+		Activate(true);
+	}
 
 	// A printer that has never been set up has empty page and job messages,
 	// and OK stays disabled until Paper setup and Job setup have both been
 	// opened. The driver's defaults are one whole page, all pages, one copy,
 	// so Enter confirms the first Print setup.
-	if (fPageSettings.IsEmpty() && fCurrentPrinter != NULL) {
+	if (fPageSettings.IsEmpty() && fHasPrinter) {
 		BMessage driverDefaults;
-		if (fCurrentPrinter->GetDefaultSettings(driverDefaults) == B_OK)
+		if (GetDefaultSettings(driverDefaults) == B_OK)
 			fPageSettings = driverDefaults;
 	}
 	if (fJobSettings.IsEmpty() && !fPageSettings.IsEmpty()) {
@@ -510,8 +666,6 @@ ConfigWindow::UseDriverDefaults()
 			fJobSettings.AddInt32(PSRV_FIELD_COPIES, 1);
 	}
 	UpdateUI();
-	syslog(LOG_INFO, "print_server: print dialog defaults %s\n",
-		fJobSettings.IsEmpty() ? "empty" : "ready");
 // SPDX-SnippetEnd
 }
 
@@ -519,23 +673,46 @@ ConfigWindow::UseDriverDefaults()
 void
 ConfigWindow::UpdateSettings(bool read)
 {
-	BAutolock lock(gLock);
-	if (lock.IsLocked()) {
-		Settings* s = Settings::GetSettings();
-		PrinterSettings* p = s->FindPrinterSettings(fPrinterName.String());
-		if (p == NULL) {
-			p = new PrinterSettings(fPrinterName.String());
-			s->AddPrinterSettings(p);
-		}
-		ASSERT(p != NULL);
-		if (read) {
-			fPageSettings = *p->GetPageSettings();
-			fJobSettings = *p->GetJobSettings();
-		} else {
-			p->SetPageSettings(&fPageSettings);
-			p->SetJobSettings(&fJobSettings);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BMessage all;
+	read_print_setup(&all);
+	BMessage printer;
+	int32 index = -1;
+	for (int32 i = 0; all.FindMessage("printer", i, &printer) == B_OK; i++) {
+		if (fPrinterName == printer.GetString("name", "")) {
+			index = i;
+			break;
 		}
 	}
+
+	if (read) {
+		fPageSettings.MakeEmpty();
+		fJobSettings.MakeEmpty();
+		if (index >= 0) {
+			printer.FindMessage("page", &fPageSettings);
+			printer.FindMessage("job", &fJobSettings);
+		} else if (fPrinterName
+				== fProgramSettings.GetString(PSRV_FIELD_CURRENT_PRINTER, "")
+			&& !fProgramSettings.IsEmpty()) {
+			// Nothing kept yet: the settings the program printed with.
+			fPageSettings = fProgramSettings;
+			if (fKind == kJobSetup)
+				fJobSettings = fProgramSettings;
+		}
+	} else if (fPrinterName.Length() > 0) {
+		BMessage entry;
+		entry.AddString("name", fPrinterName);
+		entry.AddMessage("page", &fPageSettings);
+		entry.AddMessage("job", &fJobSettings);
+		if (index >= 0)
+			all.ReplaceMessage("printer", index, &entry);
+		else
+			all.AddMessage("printer", &entry);
+		write_print_setup(all);
+	}
+// SPDX-SnippetEnd
 	UpdateUI();
 }
 
@@ -543,7 +720,11 @@ ConfigWindow::UpdateSettings(bool read)
 void
 ConfigWindow::UpdateUI()
 {
-	if (fCurrentPrinter == NULL) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (!fHasPrinter) {
+// SPDX-SnippetEnd
 		fPageSetup->SetEnabled(false);
 		if (fJobSetup) {
 			fJobSetup->SetEnabled(false);
@@ -625,11 +806,23 @@ ConfigWindow::UpdateUI()
 void
 ConfigWindow::Setup(config_setup_kind kind)
 {
-	if (fCurrentPrinter) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The driver add-on is called in this team, as the person
+	// (print_server called it through a uid 0 print_addon_server).
+	if (fHasPrinter) {
+		BDirectory folder(fPrinterFolder.Path());
+		PrinterDriverAddOn addOn(fDriver.String());
+// SPDX-SnippetEnd
 		Hide();
 		if (kind == kPageSetup) {
 			BMessage settings = fPageSettings;
-			if (fCurrentPrinter->ConfigurePage(settings) == B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (addOn.ConfigPage(&folder, &settings) == B_OK) {
+// SPDX-SnippetEnd
 				fPageSettings = settings;
 				if (!fJobSettings.IsEmpty())
 					AddFields(&fJobSettings, &fPageSettings);
@@ -639,7 +832,11 @@ ConfigWindow::Setup(config_setup_kind kind)
 			if (fJobSettings.IsEmpty()) settings = fPageSettings;
 			else settings = fJobSettings;
 
-			if (fCurrentPrinter->ConfigureJob(settings) == B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (addOn.ConfigJob(&folder, &settings) == B_OK)
+// SPDX-SnippetEnd
 				fJobSettings = settings;
 		}
 		UpdateUI();

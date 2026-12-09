@@ -14,6 +14,12 @@
 
 #include <util/DoublyLinkedList.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <DMA.h>
+// SPDX-SnippetEnd
+
 #include "usb_private.h"
 #include "xhci_hardware.h"
 
@@ -50,6 +56,14 @@ struct xhci_td : public DoublyLinkedListLinkImpl<xhci_td> {
 	uint32		buffer_count;
 
 	Transfer*	transfer;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A transfer with physical vecs (usb_disk): the device addresses the
+	// DMA layer gave them, given back in FreeDescriptor().
+	generic_io_vec* dma_vecs;
+	uint32		dma_vec_count;
+// SPDX-SnippetEnd
 	uint8		trb_completion_code;
 	int32		td_transferred;
 	int32		trb_left;
@@ -245,6 +259,27 @@ private:
 
 			void				_SwitchIntelPorts();
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The DMA layer (DMA.h, docs/KERNEL.md "DMA mapping and the
+			// IOMMU"). Every *_addr and dmaAddress in this driver is the
+			// address the controller uses: the physical address in
+			// pass-through, an I/O virtual address when it is translated.
+			status_t			_StartDMA();
+			void				_StopDMA();
+			area_id				_AllocateDMAArea(void** logicalAddress,
+									phys_addr_t* deviceAddress, size_t size,
+									const char* name);
+			void				_FreeDMAArea(area_id area,
+									phys_addr_t deviceAddress);
+			status_t			_AllocateChunk(void** logicalAddress,
+									phys_addr_t* deviceAddress, size_t size);
+			status_t			_MapPhysicalVecs(xhci_td* td,
+									Transfer* transfer, bool directionIn);
+			void				_UnmapPhysicalVecs(xhci_td* td);
+// SPDX-SnippetEnd
+
 private:
 			area_id				fRegisterArea;
 			uint8 *				fRegisters;
@@ -266,6 +301,19 @@ private:
 			uint32				fTrbPad;
 			uint32				fRingStride;
 			// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			dma_module_info*	fDMA;
+			dma_device			fDMADevice;
+			// The USB stack's chunk pool, mapped once for this controller.
+			phys_addr_t			fPoolPhysical;
+			phys_addr_t			fPoolDevice;
+			size_t				fPoolSize;
+			phys_addr_t			fErstDMAAddress;
+			phys_addr_t			fDcbaDMAAddress;
+// SPDX-SnippetEnd
 
 			area_id				fErstArea;
 			xhci_erst_element *	fErst;

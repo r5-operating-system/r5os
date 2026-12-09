@@ -24,6 +24,8 @@
 
 #include "ScreenArrangement.h"
 
+#include "CardDrawing.h"
+
 #include <Bitmap.h>
 #include <ControlLook.h>
 #include <Deskbar.h>
@@ -572,8 +574,7 @@ BScreenArrangement::Draw(BRect updateRect)
 			center.x + disc / 2.0f, center.y + disc / 2.0f);
 		rgb_color bubbleColor = selected
 			? selectedColor : ui_color(B_CONTROL_BORDER_COLOR);
-		SetHighColor(bubbleColor);
-		FillEllipse(bubble);
+		r5ui_fill_ellipse(this, bubble, bubbleColor);
 		int32 luminance = bubbleColor.red * 30 + bubbleColor.green * 59
 			+ bubbleColor.blue * 11;
 		SetHighColor(luminance < 14000

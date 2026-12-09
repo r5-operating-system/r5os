@@ -24,6 +24,12 @@
 #include <boot/stage2.h>
 #include <syscall_utils.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5RecoveryPartition.h>
+// SPDX-SnippetEnd
+
 #include "package_support.h"
 #include "RootFileSystem.h"
 #include "file_systems/packagefs/packagefs.h"
@@ -758,6 +764,14 @@ get_boot_file_system(stage2_args* args, BootVolume& _bootVolume)
 
 		for (index = 0; index < chosenCount; index++) {
 			Partition *partition = chosen[index];
+			// The automatic start never picks the recovery partition: it is
+			// started only from the boot menu, which sets the recovery flag
+			// so the kernel mounts it read-only. A damaged main partition
+			// would otherwise start recovery read-write, with swap on it
+			// (audit 9 Dec, A3). With nothing else left, the loader shows
+			// the boot menu.
+			if (r5_is_recovery_partition_type(partition->type))
+				continue;
 		// SPDX-SnippetEnd
 
 			Directory *fileSystem;

@@ -61,6 +61,9 @@ SharedLibrary [ MultiArchDefaultGristFiles libr5ui.so ] :
 	ToolButton.cpp
 	SettingsWindow.cpp
 	AboutPanel.cpp
+	SourceListView.cpp
+	SummaryListView.cpp
+	ChromeView.cpp
 	: be libr5icons.so libr5admin.so libr5security.so localestub
 	[ TargetLibstdc++ ]
 	;
