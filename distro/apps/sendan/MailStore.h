@@ -28,6 +28,7 @@
 #include <Messenger.h>
 #include <Node.h>
 #include <ObjectList.h>
+#include <OS.h>
 #include <String.h>
 
 #include <map>

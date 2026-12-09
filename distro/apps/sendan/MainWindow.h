@@ -24,6 +24,7 @@
 #define SENDAN_MAIN_WINDOW_H
 
 
+#include <E-mail.h>
 #include <Window.h>
 
 #include <map>
@@ -80,7 +81,7 @@ private:
 			void				_DeleteItems();
 			BAppearanceKit::BSummaryListItem* _MakeItem(MailRecord* record);
 			void				_ApplyLayoutTitles();
-			void				_SetLayout(int32 layout);
+			void				_SetRowLayout(int32 layout);
 			void				_AddRecords(const BMessage* batch);
 			void				_UpdateItem(MailRecord* record);
 			void				_RemoveRecord(const node_ref& node);
