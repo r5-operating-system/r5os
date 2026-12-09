@@ -760,7 +760,11 @@ Desktop::Desktop(uid_t userID, const char* targetScreen)
 	RegisterListener(&fStackAndTile);
 
 	const DesktopListenerList& newListeners
-		= gDecorManager.GetDesktopListeners();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		= gDecorManager.GetDesktopListeners(this);
+// SPDX-SnippetEnd
 	for (int i = 0; i < newListeners.CountItems(); i++)
  		RegisterListener(newListeners.ItemAt(i));
 }
@@ -791,6 +795,12 @@ Desktop::~Desktop()
 	delete_area(fSharedReadOnlyArea);
 	delete_port(fMessagePort);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// This person's decorator (audit R1, one per desktop).
+	gDecorManager.ForgetDesktop(this);
+// SPDX-SnippetEnd
 	free(fTargetScreen);
 }
 
@@ -3250,7 +3260,11 @@ Desktop::ReloadDecor(DecorAddOn* oldDecor)
 
 	// register new listeners
 	const DesktopListenerList& newListeners
-		= gDecorManager.GetDesktopListeners();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		= gDecorManager.GetDesktopListeners(this);
+// SPDX-SnippetEnd
 	for (int i = 0; i < newListeners.CountItems(); i++)
  		RegisterListener(newListeners.ItemAt(i));
 

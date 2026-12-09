@@ -467,8 +467,13 @@ LookAndFeelSettingsView::_BuildControlLookMenu()
 		item->SetMarked(true);
 	fControlLookMenu->AddItem(item);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Only a control look in the system folders is used (audit R1).
 	status_t error = pathFinder.FindPaths(B_FIND_PATH_ADD_ONS_DIRECTORY,
-		"control_look", paths);
+		"control_look", B_FIND_PATHS_SYSTEM_ONLY, paths);
+// SPDX-SnippetEnd
 
 	int32 count = paths.CountStrings();
 	for (int32 i = 0; i < count; ++i) {

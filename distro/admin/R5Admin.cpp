@@ -13,6 +13,7 @@
 #include <R5AdminWire.h>
 #include <SudoProtocol.h>
 #include <r5_devfs_defs.h>
+#include <r5_trusted_add_on.h>
 #include <syscalls.h>
 
 #include <Alert.h>
@@ -2213,4 +2214,14 @@ r5_admin_proxy_stop(r5_admin_proxy* proxy)
 	pthread_mutex_destroy(&proxy->lock);
 	wipe_memory(proxy->secret, kProxySecretSize);
 	delete proxy;
+}
+
+
+// #pragma mark - trusted add-ons (9 Dec 2026)
+
+
+bool
+r5_add_on_path_is_trusted(const char* path)
+{
+	return r5_check_trusted_code(path, -1, false) == B_OK;
 }
