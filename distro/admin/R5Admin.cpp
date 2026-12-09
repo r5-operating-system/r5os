@@ -8,6 +8,7 @@
 
 #include <R5Admin.h>
 
+#include <R5AdminWire.h>
 #include <SudoProtocol.h>
 #include <r5_devfs_defs.h>
 #include <syscalls.h>
@@ -42,11 +43,12 @@
 #include <unistd.h>
 
 
-static const int32 kRequestCode = 'r5AR';
-static const int32 kReplyCode = 'r5AA';
-static const char* kReplyPortField = "r5:reply port";
-// Larger requests are refused: an admin request is a few fields.
-static const ssize_t kMaxRequest = 64 * 1024;
+// The wire format is shared with libbe (_control_input_server_(), which
+// cannot link this library): R5AdminWire.h, header-only.
+static const int32 kRequestCode = kR5AdminRequestCode;
+static const int32 kReplyCode = kR5AdminReplyCode;
+static const char* kReplyPortField = kR5AdminReplyPortField;
+static const ssize_t kMaxRequest = kR5AdminMaxRequest;
 
 
 namespace {
@@ -289,91 +291,15 @@ r5_admin_send(const BMessenger& service, BMessage* request, BMessage* reply,
 {
 	if (request == NULL || reply == NULL)
 		return B_BAD_VALUE;
-	if (!service.IsValid())
-		return B_BAD_PORT_ID;
-
-	// The service names its port, and the port must be its team's: a port
-	// with the same name made by another program gets nothing.
-	BMessage portRequest(R5_ADMIN_PORT_REQUEST);
-	BMessage portReply;
-	status_t status = service.SendMessage(&portRequest, &portReply, timeout,
-		timeout);
+	// The wire format and the client's checks (the port is the service
+	// team's; a caller that is not uid 0 talks only to a uid 0 team,
+	// installer audit M2) are in R5AdminWire.h, shared with libbe.
+	port_id port;
+	status_t status = r5_admin_wire_find_port(service, timeout, &port);
 	if (status != B_OK)
 		return status;
-	port_id port = portReply.GetInt32("port", -1);
-	port_info info;
-	if (port < 0 || get_port_info(port, &info) != B_OK
-		|| info.team != service.Team())
-		return B_BAD_PORT_ID;
-	// Installer audit M2: the services that take admin requests run as uid
-	// 0 (Login, sudo_server, app_server, the servers of the system launch
-	// file). A program of any account could register a service's
-	// signature while the service is not running, and then receive the
-	// next request, a password included. So a caller that is not root
-	// talks only to a uid 0 team. Root may still address a team of any
-	// account (Login, to the programs of a session).
-	if (geteuid() != 0) {
-		team_info serviceTeam;
-		if (get_team_info(service.Team(), &serviceTeam) != B_OK
-			|| serviceTeam.uid != 0)
-			return B_NOT_ALLOWED;
-	}
-
-	port_id replyPort = create_port(1, "r5 admin reply");
-	if (replyPort < 0)
-		return replyPort;
-
-	BMessage copy(*request);
-	copy.RemoveName(kReplyPortField);
-	copy.AddInt32(kReplyPortField, replyPort);
-	ssize_t size = copy.FlattenedSize();
-	char* buffer = size > 0 && size <= kMaxRequest
-		? (char*)malloc(size) : NULL;
-	if (buffer == NULL) {
-		wipe_message(copy);
-		delete_port(replyPort);
-		return size > kMaxRequest ? B_BAD_VALUE : B_NO_MEMORY;
-	}
-	status = copy.Flatten(buffer, size);
-	if (status == B_OK) {
-		status = write_port_etc(port, kRequestCode, buffer, size,
-			B_RELATIVE_TIMEOUT, timeout);
-	}
-	// The request may hold a password or derived key: wipe before freeing,
-	// the flattened buffer and the copy alike.
-	wipe_memory(buffer, size);
-	free(buffer);
-	wipe_message(copy);
-	if (status != B_OK) {
-		delete_port(replyPort);
-		return status;
-	}
-
-	ssize_t replySize = port_buffer_size_etc(replyPort, B_RELATIVE_TIMEOUT,
-		timeout);
-	if (replySize < 0) {
-		delete_port(replyPort);
-		return replySize;
-	}
-	char* replyBuffer = (char*)malloc(replySize > 0 ? replySize : 1);
-	if (replyBuffer == NULL) {
-		delete_port(replyPort);
-		return B_NO_MEMORY;
-	}
-	int32 code;
-	ssize_t read = read_port_etc(replyPort, &code, replyBuffer, replySize,
-		B_RELATIVE_TIMEOUT, 0);
-	delete_port(replyPort);
-	if (read < 0) {
-		wipe_memory(replyBuffer, replySize);
-		free(replyBuffer);
-		return read;
-	}
-	status = code == kReplyCode ? reply->Unflatten(replyBuffer) : B_ERROR;
-	// Audit P21: the reply may carry a secret; wiped before it is freed.
-	wipe_memory(replyBuffer, replySize);
-	free(replyBuffer);
-	return status;
+	return r5_admin_wire_call(port, service.Team(), request, reply, timeout,
+		wipe_message);
 }
 
 

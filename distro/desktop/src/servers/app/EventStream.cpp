@@ -12,6 +12,11 @@
 #include <InputServerTypes.h>
 #include <ServerProtocol.h>
 #include <shared_cursor_area.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Admin.h>
+// SPDX-SnippetEnd
 
 #include <AppMisc.h>
 #include <AutoDeleter.h>
@@ -64,8 +69,14 @@ InputServerStream::InputServerStream(BMessenger& messenger)
 		message.AddInt32("cursor area", fCursorArea);
 
 	BMessage reply;
-	if (messenger.SendMessage(&message, &reply) != B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// input_server hands the input stream only to app_server, which it
+	// knows by the sender the kernel names on its admin port (audit R7).
+	if (r5_admin_send(messenger, &message, &reply, 5000000) != B_OK)
 		return;
+// SPDX-SnippetEnd
 
 	if (reply.FindInt32("event port", &fPort) != B_OK)
 		fPort = -1;
@@ -118,7 +129,14 @@ InputServerStream::UpdateScreenBounds(BRect bounds)
 	BMessage update(IS_SCREEN_BOUNDS_UPDATED);
 	update.AddRect("screen_bounds", bounds);
 
-	fInputServer.SendMessage(&update);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Admin port, as IS_ACQUIRE_INPUT. input_server sends no answer
+	// (B_NO_REPLY): the short wait is only for the hand-over.
+	BMessage reply;
+	r5_admin_send(fInputServer, &update, &reply, 2000000);
+// SPDX-SnippetEnd
 }
 
 
@@ -139,7 +157,8 @@ InputServerStream::R5UpdateScreens(const BMessage& update)
 {
 	BMessage copy(update);
 	copy.what = IS_SCREEN_BOUNDS_UPDATED;
-	fInputServer.SendMessage(&copy);
+	BMessage reply;
+	r5_admin_send(fInputServer, &copy, &reply, 2000000);
 }
 // SPDX-SnippetEnd
 

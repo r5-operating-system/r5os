@@ -315,12 +315,18 @@ class InputServer : public BApplication {
 		void			_MatchShortcuts(EventList& events);
 		bool			_SecureScreen();
 
-		// Who sent a message to the public port, as the kernel names it
-		// (r5_admin_proxy). False for a message nobody can vouch for.
+		// Who sent a request, as the kernel named it on the admin port
+		// (libbe's _control_input_server_() and app_server send there;
+		// _AdminRequest() stamps the sender with fStampSecret and hands
+		// the request to the looper). False for a message on the public
+		// port that input_server did not post itself.
 		bool			_Sender(const BMessage* message,
 							struct r5_admin_sender& sender);
 		bool			_SenderIsSystem(const BMessage* message);
-		bool			_SenderIsAppServer(const BMessage* message);
+		static bool		_IsClientRequest(uint32 what);
+		void			_StampSender(BMessage* message,
+							const struct r5_admin_sender& sender);
+		static void		_RemoveStamp(BMessage* message);
 		bool			_MaySeeKeys(const BMessage* message);
 		bool			_MayChangeSettings(const BMessage* message);
 		static bool		_TeamRuns(team_id team, const char* path);
@@ -333,7 +339,9 @@ class InputServer : public BApplication {
 		// Login has not yet said whether the pointer is guarded (start, or
 		// a restart of input_server): a program may not move it.
 		int32			fGuardKnown;
-		struct r5_admin_proxy* fProxy;
+		// Random per start; no stamp is trusted without it.
+		uint8			fStampSecret[32];
+		bool			fStampReady;
 // SPDX-SnippetEnd
 };
 

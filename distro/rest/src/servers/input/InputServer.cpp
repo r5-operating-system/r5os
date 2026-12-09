@@ -111,6 +111,12 @@ static int32 sScreenCount = 0;
 static int32 sMouseButtons = 0;
 // BKeymap's limit for the characters of a keymap (audit R19).
 static const uint32 kMaxKeymapCharsSize = 16 * 1024;
+// The sender of an admin request, as the kernel named it, stamped by
+// _AdminRequest() for MessageReceived() (with this start's secret).
+static const char* kStampUidField = "_r5_is_sender_uid";
+static const char* kStampGidField = "_r5_is_sender_gid";
+static const char* kStampTeamField = "_r5_is_sender_team";
+static const char* kStampSecretField = "_r5_is_sender_secret";
 // SPDX-SnippetEnd
 
 
@@ -227,9 +233,26 @@ InputServer::InputServer()
 	fInputMethodUid(0),
 	fInputMethodLineShown(false),
 	fGuardKnown(0),
-	fProxy(NULL)
+	fStampReady(false)
 // SPDX-SnippetEnd
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Without a secret no stamped request is trusted: every request then
+	// counts as nobody's (fails closed).
+	{
+		int fd = open("/dev/urandom", O_RDONLY);
+		if (fd >= 0) {
+			fStampReady = read(fd, fStampSecret, sizeof(fStampSecret))
+				== (ssize_t)sizeof(fStampSecret);
+			close(fd);
+		}
+		if (!fStampReady)
+			syslog(LOG_ERR, "input_server: no random secret, requests are "
+				"refused\n");
+	}
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
@@ -552,8 +575,8 @@ InputServer::ReadyToRun()
 	// ready after first boot. Retry Start() a few times.
 	BMessage retry(IS_RETRY_UNSTARTED_DEVICES);
 	retry.AddInt32("attempt", 0);
-	// A BMessageRunner's message reaches the looper without the kernel's
-	// stamp: input_server's own mark says it is ours (r5_admin_proxy).
+	// A BMessageRunner's message reaches the looper without a sender:
+	// input_server's own mark says it is ours (r5_admin_mark_local()).
 	r5_admin_mark_local(&retry);
 	BMessageRunner::StartSending(this, &retry, 2000000, 1);
 // SPDX-SnippetEnd
@@ -652,7 +675,9 @@ InputServer::MessageReceived(BMessage* message)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	// Who may ask what (docs/MULTIUSER.md; audit R7 and R15). The sender is
-	// the one the kernel names (r5_admin_proxy), never the reply address.
+	// the one the kernel named on the admin port (_Sender()), never the
+	// reply address. What comes straight to the public port has no sender:
+	// key info is zeros there, and every change is refused.
 	{
 		status_t refused = B_OK;
 		switch (message->what) {
@@ -1062,6 +1087,14 @@ InputServer::MessageReceived(BMessage* message)
 		case IS_CONTROL_DEVICES:
 		case SYSTEM_SHUTTING_DOWN:
 		case IS_METHOD_REGISTER:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Checked above; AddOnManager takes it because input_server
+			// marks it (AddOnManager::PostMessage()), and the secret stays
+			// in this looper.
+			_RemoveStamp(message);
+// SPDX-SnippetEnd
 			fAddOnManager->PostMessage(message);
 			return;
 
@@ -1581,6 +1614,23 @@ InputServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 		reply->AddInt32("status", self->_InjectEvents(request, sender));
 		return;
 	}
+	if (_IsClientRequest(request->what)) {
+		// libbe (_control_input_server_()) and app_server: the request
+		// goes to the looper with the sender the kernel named, and runs
+		// through the same checks as before (MessageReceived()).
+		BMessage forward(*request);
+		self->_StampSender(&forward, sender);
+		BMessage answer;
+		status_t status = BMessenger(self).SendMessage(&forward, &answer,
+			5000000, 5000000);
+		_RemoveStamp(&forward);
+		if (status != B_OK) {
+			reply->AddInt32("status", status);
+			return;
+		}
+		*reply = answer;
+		return;
+	}
 // SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -1898,18 +1948,38 @@ InputServer::_SecureScreen()
 }
 
 
-/*!	Who sent \a message to the public port, as the kernel named it
-	(r5_admin_proxy). A message input_server posted to itself carries its
-	own mark (r5_admin_mark_local()) and counts as uid 0. Anything else is
-	nobody.
+/*!	Who sent \a message: the sender the kernel named on the admin port,
+	stamped by _AdminRequest() with this start's secret. A message
+	input_server posted to itself carries its own mark
+	(r5_admin_mark_local()) and counts as uid 0. Anything else, everything
+	that came straight to the public port, is nobody.
 */
 bool
 InputServer::_Sender(const BMessage* message, r5_admin_sender& sender)
 {
 	if (message == NULL)
 		return false;
-	if (fProxy != NULL && r5_admin_proxy_sender(fProxy, message, &sender))
-		return true;
+	const void* secret;
+	ssize_t size;
+	if (fStampReady && message->FindData(kStampSecretField, B_RAW_TYPE,
+			&secret, &size) == B_OK && size == (ssize_t)sizeof(fStampSecret)) {
+		uint8 difference = 0;
+		for (size_t i = 0; i < sizeof(fStampSecret); i++)
+			difference |= ((const uint8*)secret)[i] ^ fStampSecret[i];
+		int32 uid;
+		int32 gid;
+		int32 team;
+		if (difference == 0
+			&& message->FindInt32(kStampUidField, &uid) == B_OK
+			&& message->FindInt32(kStampGidField, &gid) == B_OK
+			&& message->FindInt32(kStampTeamField, &team) == B_OK) {
+			sender.uid = (uid_t)uid;
+			sender.gid = (gid_t)gid;
+			sender.team = team;
+			return true;
+		}
+		return false;
+	}
 	if (r5_admin_is_local(message)) {
 		sender.uid = 0;
 		sender.gid = 0;
@@ -1961,6 +2031,80 @@ InputServer::_TeamRuns(team_id team, const char* path)
 			return strcmp(info.name, path) == 0;
 	}
 	return false;
+}
+
+
+//! The requests of libbe and app_server that the admin port takes.
+/*static*/ bool
+InputServer::_IsClientRequest(uint32 what)
+{
+	switch (what) {
+		case IS_GET_MOUSE_TYPE:
+		case IS_SET_MOUSE_TYPE:
+		case IS_GET_MOUSE_ACCELERATION:
+		case IS_SET_MOUSE_ACCELERATION:
+		case IS_GET_KEY_REPEAT_DELAY:
+		case IS_SET_KEY_REPEAT_DELAY:
+		case IS_GET_KEY_INFO:
+		case IS_GET_MODIFIERS:
+		case IS_GET_MODIFIER_KEY:
+		case IS_SET_MODIFIER_KEY:
+		case IS_SET_KEYBOARD_LOCKS:
+		case IS_GET_MOUSE_SPEED:
+		case IS_SET_MOUSE_SPEED:
+		case IS_SET_MOUSE_POSITION:
+		case IS_GET_MOUSE_MAP:
+		case IS_SET_MOUSE_MAP:
+		case IS_GET_KEYBOARD_ID:
+		case IS_GET_CLICK_SPEED:
+		case IS_SET_CLICK_SPEED:
+		case IS_GET_KEY_REPEAT_RATE:
+		case IS_SET_KEY_REPEAT_RATE:
+		case IS_GET_KEY_MAP:
+		case IS_RESTORE_KEY_MAP:
+		case IS_FOCUS_IM_AWARE_VIEW:
+		case IS_UNFOCUS_IM_AWARE_VIEW:
+		case IS_SET_METHOD:
+		case IS_METHOD_REGISTER:
+		case IS_FIND_DEVICES:
+		case IS_WATCH_DEVICES:
+		case IS_IS_DEVICE_RUNNING:
+		case IS_START_DEVICE:
+		case IS_STOP_DEVICE:
+		case IS_CONTROL_DEVICES:
+		case IS_ACQUIRE_INPUT:
+		case IS_RELEASE_INPUT:
+		case IS_SCREEN_BOUNDS_UPDATED:
+		case IS_SAVE_SETTINGS:
+		case IS_SAVE_KEYMAP:
+			return true;
+	}
+	return false;
+}
+
+
+void
+InputServer::_StampSender(BMessage* message, const r5_admin_sender& sender)
+{
+	_RemoveStamp(message);
+	if (!fStampReady)
+		return;
+	message->AddInt32(kStampUidField, (int32)sender.uid);
+	message->AddInt32(kStampGidField, (int32)sender.gid);
+	message->AddInt32(kStampTeamField, sender.team);
+	message->AddData(kStampSecretField, B_RAW_TYPE, fStampSecret,
+		sizeof(fStampSecret));
+}
+
+
+//! Before a request goes on (AddOnManager) or away: the secret stays here.
+/*static*/ void
+InputServer::_RemoveStamp(BMessage* message)
+{
+	message->RemoveName(kStampUidField);
+	message->RemoveName(kStampGidField);
+	message->RemoveName(kStampTeamField);
+	message->RemoveName(kStampSecretField);
 }
 
 
