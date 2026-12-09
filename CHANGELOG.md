@@ -63,6 +63,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** a moved Haiku line at a snippet edge needs the spdx-snippet check of #5161; this pull request lands after it. A lone `}` or `else` between changed lines stays inside a snippet. "Ian" is the name air/OS records; no surname was added.
 - **Tested:** `scripts/check-pr-policy.py` of #5161 passes; the code lines of all 27 files are identical before and after. Not built (comment-only change).
 
+## 2026-12-09 - Word and OpenDocument: one date reader, the system's UTF-8 decoder
+
+- **Problem:** the reuse audit of `distro/` (`docs/reviews/REUSE-AUDIT-DISTRO-2026-12.md`, A6, A7) found the same `utc_time()` and `parse_time()` in `DOCXReader.cpp` and `ODTReader.cpp`: a hand-written days-since-1970 calculation, "because timegm() is not in every libc", while Haiku's libroot has `timegm()`. And `DOCXWriter.cpp` decoded UTF-8 by hand where `BUnicodeChar::FromUTF8()` exists.
+- **What changed:** new `distro/translators/r5document/DocumentTime.h` (MIT) with `document_parse_time()` on `timegm()`, used by both readers; their Jamfiles put `headers/compatibility/bsd` on the include path for it. `DOCXWriter`'s `utf8_next()` decodes with `BUnicodeChar::FromUTF8()`; its own check stays, so a sequence cut off at the end of a run is one byte and the decoder never reads past the run.
+- **Behaviour:** the same dates for every valid date (tracked changes and comments in Word, `dc:date` of comments and changes in ODT). The right-to-left runs in DOCX are found the same way for valid UTF-8.
+- **Tested:** not built and not run (no build in this session). To check in the lead's build: open a DOCX and an ODT with tracked changes and comments in Writan; the times of the changes and comments are as before. Save a document with Arabic or Hebrew text as DOCX and open it again: the right-to-left runs are kept.
+
 ## 2026-12-09 - Writan: chrome from libr5ui, one copy left
 
 - **Problem:** Sendan round 1 (#5101) moved Writan's glass chrome into libr5ui (`<ChromeView.h>`: `BChromeView`, `BChromeMenuBar`, `BToolSeparator`, `set_chrome_glass()`), but Writan kept its own copy in `Chrome.h`/`Chrome.cpp`, so there were two.
