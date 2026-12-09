@@ -4,12 +4,16 @@
  * Distributed under the terms of the MIT License.
  */
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * The R5 change in this file is the SPDX snippet. It is haiku-pi
  * 5180e96119 (star row 23), copyright 2026 Witold Bołt. The Haiku copyright
  * and the license above still cover the original work. The snippet is
  * MIT.
  */
+// SPDX-SnippetEnd
 
 
 #include <errno.h>
@@ -1523,7 +1527,11 @@ profiling_flush(void*)
 	Called with interrupts disabled.
 */
 static int32
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Witold Bołt
+// SPDX-License-Identifier: MIT
 profiling_event(timer* timer)
+// SPDX-SnippetEnd
 {
 	Thread* thread = thread_get_current_thread();
 	thread_debug_info& debugInfo = thread->debug_info;

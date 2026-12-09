@@ -1,10 +1,10 @@
 #!/bin/sh
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
-# Planted as /boot/home/writantest by writan-roundtrip-qemu.py with
+# Planted as /boot/home/users/user/writantest by writan-roundtrip-qemu.py with
 # R5_WRITAN_GUEST set to this file (code review fixes of 4 Dec 2026). Runs
 # WritanHostileTest, opens the hostile samples for C1-C8 in Writan, and
-# opens the normal DOCX, ODT and RTF in /boot/home/rt, types with Track
+# opens the normal DOCX, ODT and RTF in /boot/home/users/user/rt, types with Track
 # changes on, drags the typed line and saves as DOCX and ODT. The host
 # watches /dev/dprintf for "writan:" and takes the screenshots, presses the
 # keys, clicks and types the names.
@@ -14,12 +14,12 @@ mkdir /tmp/writantest.lock 2>/dev/null || exit 0
 echo "writan: start" > /dev/dprintf
 sleep 45
 screenmode 1280 800 32 >/dev/null 2>&1
-RT=/boot/home/rt
-HOSTILE=/boot/home/hostile
+RT=/boot/home/users/user/rt
+HOSTILE=/boot/home/users/user/hostile
 WRITAN=application/x-vnd.R5-Writan
 
-chmod 755 /boot/home/WritanHostileTest 2>/dev/null
-/boot/home/WritanHostileTest $HOSTILE > /dev/dprintf 2>&1
+chmod 755 /boot/home/users/user/WritanHostileTest 2>/dev/null
+/boot/home/users/user/WritanHostileTest $HOSTILE > /dev/dprintf 2>&1
 echo "writan: test-exit $?" > /dev/dprintf
 
 quit_writan() {

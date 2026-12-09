@@ -23,7 +23,7 @@
 who=$(id -un 2>/dev/null || echo unknown)
 home=${R5_HOME:-$HOME}
 stick=m10
-admin=${R5_ADMIN_SETTINGS:-/boot/home/config/settings/kernel/drivers/radeon_hd}
+admin=${R5_ADMIN_SETTINGS:-/boot/system/settings/kernel/drivers/radeon_hd}
 if grep -q '^gpu_compositor true' "$admin" 2>/dev/null; then
 	stick=m11
 fi

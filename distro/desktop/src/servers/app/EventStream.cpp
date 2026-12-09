@@ -12,6 +12,11 @@
 #include <InputServerTypes.h>
 #include <ServerProtocol.h>
 #include <shared_cursor_area.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5AdminWire.h>
+// SPDX-SnippetEnd
 
 #include <AppMisc.h>
 #include <AutoDeleter.h>
@@ -55,6 +60,11 @@ InputServerStream::InputServerStream(BMessenger& messenger)
 	fQuitting(false),
 	fLatestMouseMoved(NULL)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fAdminPort = -1;
+// SPDX-SnippetEnd
 	BMessage message(IS_ACQUIRE_INPUT);
 	message.AddInt32("remote team", BPrivate::current_team());
 
@@ -64,8 +74,19 @@ InputServerStream::InputServerStream(BMessenger& messenger)
 		message.AddInt32("cursor area", fCursorArea);
 
 	BMessage reply;
-	if (messenger.SendMessage(&message, &reply) != B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// input_server hands the input stream only to app_server, which it
+	// knows by the sender the kernel names on its admin port (audit R7).
+	// The port is kept for the screen updates, which do not wait.
+	port_id adminPort;
+	if (r5_admin_wire_find_port(messenger, 5000000, &adminPort) != B_OK
+		|| r5_admin_wire_call(adminPort, messenger.Team(), &message, &reply,
+			5000000, NULL) != B_OK)
 		return;
+	fAdminPort = adminPort;
+// SPDX-SnippetEnd
 
 	if (reply.FindInt32("event port", &fPort) != B_OK)
 		fPort = -1;
@@ -81,6 +102,11 @@ InputServerStream::InputServerStream()
 	fCursorSemaphore(-1),
 	fLatestMouseMoved(NULL)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fAdminPort = -1;
+// SPDX-SnippetEnd
 	fPort = find_port(SERVER_INPUT_PORT);
 }
 #endif
@@ -118,7 +144,14 @@ InputServerStream::UpdateScreenBounds(BRect bounds)
 	BMessage update(IS_SCREEN_BOUNDS_UPDATED);
 	update.AddRect("screen_bounds", bounds);
 
-	fInputServer.SendMessage(&update);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Admin port, as IS_ACQUIRE_INPUT, without waiting for input_server
+	// (Haiku's SendMessage() did not wait either): this runs on the
+	// desktop's thread, which draws.
+	r5_admin_wire_post(fAdminPort, fInputServer.Team(), &update, 100000);
+// SPDX-SnippetEnd
 }
 
 
@@ -139,7 +172,7 @@ InputServerStream::R5UpdateScreens(const BMessage& update)
 {
 	BMessage copy(update);
 	copy.what = IS_SCREEN_BOUNDS_UPDATED;
-	fInputServer.SendMessage(&copy);
+	r5_admin_wire_post(fAdminPort, fInputServer.Team(), &copy, 100000);
 }
 // SPDX-SnippetEnd
 

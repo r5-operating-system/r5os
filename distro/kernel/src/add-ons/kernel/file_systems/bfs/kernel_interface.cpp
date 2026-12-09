@@ -3,12 +3,16 @@
  * This file may be used under the terms of the MIT License.
  */
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * The R5 change in this file is the SPDX snippet. It is haiku-pi
  * 44cc183c0c (star row 57), copyright 2026 Witold Bołt. The Haiku copyright
  * and the license above still cover the original work. The snippet is
  * MIT.
  */
+// SPDX-SnippetEnd
 
 
 //!	file system interface to Haiku's vnode layer
@@ -1228,9 +1232,9 @@ bfs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 	if (vnode.Get(&inode) != B_OK)
 		return B_IO_ERROR;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	// POSIX sticky bit (S_ISVTX) on the source directory: only root, the
 	// directory owner, or the entry owner may rename or move an entry out.
 	if ((oldDirectory->Mode() & S_ISVTX) != 0) {
@@ -1240,7 +1244,7 @@ bfs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 			return B_PERMISSION_DENIED;
 		}
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	// Don't move a directory into one of its children - we soar up
 	// from the newDirectory to either the root node or the old

@@ -10,6 +10,9 @@
 
 #include <i2c.h>
 #include <keyboard_mouse_driver.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 idumych
+// SPDX-License-Identifier: MIT
 #include <lock.h>
 
 #define ELAN_MAX_REPORT_LENGTH	39
@@ -24,13 +27,18 @@ struct elan_finger {
 	uint32	pressure;
 	uint32	width;
 };
+// SPDX-SnippetEnd
 
 class ELANDevice {
 public:
+								// SPDX-SnippetBegin
+								// SPDX-SnippetCopyrightText: 2026 idumych
+								// SPDX-License-Identifier: MIT
 								ELANDevice(device_node* parent,
 									i2c_device_interface* i2c,
 									i2c_device i2cCookie,
 									InputReadyLine* inputReady);
+								// SPDX-SnippetEnd
 								~ELANDevice();
 
 			status_t			InitCheck() const { return fStatus; }
@@ -44,11 +52,22 @@ public:
 			bool				IsRemoved() const { return fRemoved; }
 
 			void				SetPublishPath(char *publishPath);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 idumych
+			// SPDX-License-Identifier: MIT
 			const char *		PublishPath() { return fPublishPath; }
+			// SPDX-SnippetEnd
 			status_t			Control(uint32 op, void *buffer, size_t length);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 idumych
+			// SPDX-License-Identifier: MIT
 			device_node*		Parent() { return fParent; }
+			// SPDX-SnippetEnd
 
 private:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 idumych
+			// SPDX-License-Identifier: MIT
 			status_t			_Initialize();
 			status_t			_QueryDevice();
 			status_t			_Wake();
@@ -72,6 +91,7 @@ private:
 			status_t			_Receive(void* buffer, size_t length);
 			status_t			_Exec(const uint8* cmd, size_t cmdLength,
 									void* buffer, size_t length);
+			// SPDX-SnippetEnd
 
 private:
 			status_t			fStatus;
@@ -81,10 +101,17 @@ private:
 
 			char *				fPublishPath;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 idumych
+			// SPDX-License-Identifier: MIT
 			device_node*		fParent;
 
 			i2c_device_interface* fI2C;
+			// SPDX-SnippetEnd
 			i2c_device			fI2CCookie;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 idumych
+			// SPDX-License-Identifier: MIT
 			InputReadyLine*		fInputReady;
 
 			mutex				fReadLock;
@@ -98,8 +125,16 @@ private:
 			uint8				fReport[ELAN_MAX_REPORT_LENGTH];
 			uint8				fLastReport[ELAN_MAX_REPORT_LENGTH];
 			uint32				fBadReports;
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			bigtime_t			fLastReportTime;
+			// SPDX-SnippetEnd
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 idumych
+			// SPDX-License-Identifier: MIT
 			elan_finger			fFingers[ELAN_MAX_FINGERS];
 			elan_finger			fLastFingers[ELAN_MAX_FINGERS];
 			uint32				fFingerMask;
@@ -120,6 +155,7 @@ private:
 			bool				fPendingRelease;
 
 			touchpad_specs		fHardwareSpecs;
+			// SPDX-SnippetEnd
 };
 
 

@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 #
 # Themes in QEMU (docs/design/THEMING.md), the guest side.
-# scripts/qemu-theming.py plants this as /boot/home/thtest and starts it from
+# scripts/qemu-theming.py plants this as /boot/home/users/user/thtest and starts it from
 # the UserBootscript. It switches themes with r5-effects-test (the same
 # libr5ui calls as the Theme page), says on the serial port what is on
 # screen, and the host takes the screendump. Argument "safe": the short run
@@ -11,7 +11,7 @@
 
 S=application/x-vnd.R5OS-Settings
 T=r5-effects-test
-out=/boot/home/theming
+out=/boot/home/users/user/theming
 mkdir -p "$out"
 say() { echo "thtest: $*" > /dev/dprintf 2> /dev/null; }
 shot() { sleep 4; say "shot $1"; sleep 3; }

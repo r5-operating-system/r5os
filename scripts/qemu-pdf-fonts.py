@@ -168,27 +168,27 @@ def main():
         handle.write(guest)
     os.chmod(os.path.join(stage, "pdffonts"), 0o755)
     shutil.copy(page, os.path.join(stage, "pdf-font-page"))
-    boot = "#!/bin/sh\n/bin/sh /boot/home/pdffonts > /boot/home/pdffonts.txt 2>&1 &\n"
+    boot = "#!/bin/sh\n/bin/sh /boot/home/users/user/pdffonts > /boot/home/users/user/pdffonts.txt 2>&1 &\n"
     with open(os.path.join(stage, "UserBootscript"), "w", newline="\n") as handle:
         handle.write(boot)
     with open(os.path.join(stage, "radeon_hd"), "w", newline="\n") as handle:
         handle.write("gpu_compositor_lavapipe true\n")
 
-    drivers = "myfs/home/config/settings/kernel/drivers"
-    settings = "myfs/home/config/settings/boot"
+    drivers = "myfs/system/settings/kernel/drivers"
+    settings = "myfs/home/users/user/config/settings/boot"
     commands = [
-        "mkdir myfs/home/config/settings/kernel",
+        "mkdir myfs/system/settings/kernel",
         "mkdir " + drivers,
         "mkdir " + settings,
         "rm " + drivers + "/radeon_hd",
         "cp :%s/radeon_hd %s/radeon_hd" % (stage, drivers),
         "rm " + settings + "/UserBootscript",
         "cp :%s/UserBootscript %s/UserBootscript" % (stage, settings),
-        "rm myfs/home/pdffonts",
-        "cp :%s/pdffonts myfs/home/pdffonts" % stage,
-        "rm myfs/home/pdf-font-page",
-        "cp :%s/pdf-font-page myfs/home/pdf-font-page" % stage,
-        "chmod 755 myfs/home/pdf-font-page",
+        "rm myfs/home/users/user/pdffonts",
+        "cp :%s/pdffonts myfs/home/users/user/pdffonts" % stage,
+        "rm myfs/home/users/user/pdf-font-page",
+        "cp :%s/pdf-font-page myfs/home/users/user/pdf-font-page" % stage,
+        "chmod 755 myfs/home/users/user/pdf-font-page",
     ]
     # Try R5, as the test signs in (installer audit H1).
     r5_try_image.plant(bfs, image, stage)
@@ -268,19 +268,19 @@ def main():
             qemu.kill()
 
     listing = bfs(image, [
-        "ls myfs/home",
-        "ls myfs/home/Documents",
+        "ls myfs/home/users/user",
+        "ls myfs/home/users/user/Documents",
         "cp myfs/system/var/log/syslog :%s/syslog.txt" % out,
-        "cp myfs/home/pdffonts.txt :%s/pdffonts.txt" % out,
-        "cp myfs/home/pdf-font-page.txt :%s/pdf-font-page.txt" % out,
-        "cp myfs/home/hey-print.txt :%s/hey-print.txt" % out,
+        "cp myfs/home/users/user/pdffonts.txt :%s/pdffonts.txt" % out,
+        "cp myfs/home/users/user/pdf-font-page.txt :%s/pdf-font-page.txt" % out,
+        "cp myfs/home/users/user/hey-print.txt :%s/hey-print.txt" % out,
     ])
     print(listing)
     # copy every pdf the listing names
     for name in re.findall(r"\d\d:\d\d:\d\d\s+([^\r\n]+\.pdf)", listing):
         name = name.strip()
         dest = os.path.join(out, name.replace(" ", "_"))
-        bfs(image, ["cp \"myfs/home/Documents/%s\" :%s" % (name, dest)])
+        bfs(image, ["cp \"myfs/home/users/user/Documents/%s\" :%s" % (name, dest)])
         if os.path.exists(dest):
             check_pdf(dest)
     return result

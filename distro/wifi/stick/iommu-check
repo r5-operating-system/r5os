@@ -30,7 +30,7 @@ boot3=${IOMMU_BOOT3:-rtsx,nvme_disk,xhci,hda,mt7922wifi}
 devices=${IOMMU_DEVICES:-rtsx nvme_disk xhci hda mt7922wifi}
 home=$(fd B_USER_DIRECTORY /boot/home)
 dir=$home/iommu-stick
-file=$(fd B_USER_SETTINGS_DIRECTORY "$home/config/settings")/kernel/drivers/kernel
+file=$(fd B_SYSTEM_SETTINGS_DIRECTORY /boot/system/settings)/kernel/drivers/kernel
 syslog=$(fd B_SYSTEM_LOG_DIRECTORY /boot/system/var/log)/syslog
 mkdir -p "$dir"
 

@@ -1,0 +1,134 @@
+/*
+ * Copyright 2011-2013, Axel Dörfler, axeld@pinc-software.de.
+ * Distributed under the terms of the MIT License.
+ */
+
+
+#include "Settings.h"
+
+#include <crypt.h>
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <FindDirectory.h>
+#include <R5Storage.h>
+// SPDX-SnippetEnd
+
+
+Settings::Settings(const char* accountName, const BMessage& archive)
+	:
+	fMessage(archive),
+	fAccountName(accountName)
+{
+}
+
+
+Settings::~Settings()
+{
+}
+
+
+BNetworkAddress
+Settings::ServerAddress() const
+{
+	return BNetworkAddress(Server(), Port());
+}
+
+
+BString
+Settings::Server() const
+{
+	return fMessage.GetString("server", "");
+}
+
+
+uint16
+Settings::Port() const
+{
+	int32 port;
+	if (fMessage.FindInt32("port", &port) == B_OK)
+		return port;
+
+	return UseSSL() ? 993 : 143;
+}
+
+
+bool
+Settings::UseSSL() const
+{
+	return fMessage.GetInt32("flavor", 1) == 1;
+}
+
+
+BString
+Settings::Username() const
+{
+	return fMessage.GetString("username", "");
+}
+
+
+BString
+Settings::Password() const
+{
+	BString password;
+	char* passwd = get_passwd(&fMessage, "cpasswd");
+	if (passwd != NULL) {
+		password = passwd;
+		delete[] passwd;
+		return password;
+	}
+
+	return "";
+}
+
+
+BPath
+Settings::Destination() const
+{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Home layout (9 Dec 2026): a folder stored while the administrator's
+	// home was /boot/home is in the person's own home now, and the default
+	// is the mail folder of the home this add-on runs for.
+	BString destination(fMessage.FindString("destination"));
+	if (!destination.IsEmpty()) {
+		r5_update_old_home_path(destination);
+		return BPath(destination.String());
+	}
+	BPath path;
+	if (find_directory(B_USER_DIRECTORY, &path) != B_OK)
+		return BPath();
+	path.Append("mail");
+	path.Append(fAccountName.String());
+	return path;
+// SPDX-SnippetEnd
+}
+
+
+int32
+Settings::MaxConnections() const
+{
+	return fMessage.GetInt32("max connections", 1);
+}
+
+
+bool
+Settings::IdleMode() const
+{
+	return fMessage.GetBool("idle", true);
+}
+
+
+int32
+Settings::BodyFetchLimit() const
+{
+	return fMessage.GetInt32("partial_download_limit", -1);
+}
+
+bool
+Settings::DeleteRemoteWhenLocal() const
+{
+	return fMessage.FindBool("delete_remote_when_local");
+}

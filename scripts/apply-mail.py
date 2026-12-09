@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Copy the mail date fix and the POP3 flush fix into the Haiku tree."""
+"""Copy the mail date fix, the POP3 flush fix and the home-layout folders
+(POP3, IMAP) into the Haiku tree."""
 from __future__ import annotations
 
 import pathlib
@@ -10,6 +11,9 @@ import sys
 FILES = (
     "src/kits/mail/mail_util.cpp",
     "src/add-ons/mail_daemon/inbound_protocols/pop3/POP3.cpp",
+    "src/add-ons/mail_daemon/inbound_protocols/pop3/Jamfile",
+    "src/add-ons/mail_daemon/inbound_protocols/imap/Jamfile",
+    "src/add-ons/mail_daemon/inbound_protocols/imap/Settings.cpp",
 )
 
 

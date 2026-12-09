@@ -314,6 +314,14 @@ BAppearanceKit::BNote* note = <span class="k">new</span> BAppearanceKit::BNote(
 			</table>
 			<p><code class="inline">BPasswordControl</code> is a password field with an eye inside it. A click on the open eye shows the password, and the crossed-out eye hides it again.</p>
 			<p>Enter invokes the control's message, or else the window's default button. The password is never archived.</p>
+			<p>The field wipes what was typed. Since 8 Dec 2026 its <code class="inline">BTextView</code> overwrites
+			the text buffer with zeros once typing is hidden, and has no undo. Your own copies are yours to wipe:
+			send the password to a service with <code class="inline">r5_admin_send()</code>, which wipes its
+			flattened copy, and clear the field in your <code class="inline">BMessage</code> with
+			<code class="inline">BSecurityKit::BSecureBuffer::WipeMessageField()</code>.
+			<code class="inline">MakeEmpty()</code>, <code class="inline">RemoveName()</code> and the destructor free
+			the bytes without wiping them, and so does a plain <code class="inline">BMessenger::SendMessage()</code>
+			to another team.</p>
 
 			<figure class="stage">
 				<div class="shot sys">
