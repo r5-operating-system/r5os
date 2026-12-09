@@ -18,8 +18,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   - bluetooth_server refuses the thirteen pairing-answer commands (Link Control 0x0b to 0x0e, 0x2b to 0x30, 0x33, 0x34, 0x3d) unless the request carries this server's own mark. Its own windows mark theirs.
   - Legacy PIN pairing uses `R5PincodeWindow`, Haiku's `PincodeWindow` with the same rule: marked buttons, the input filter, and an answer built and marked by the server.
   - The Bluetooth audio choice (`config/settings/Media/bluetooth_audio`) is read and written through `r5_admin_read_home_file()` and `r5_admin_replace_home_file()`, also by the uid 0 audio add-on in the shown person's home.
-  - bluetooth_server reads the home copy of the `h2generic` settings through `r5_admin_read_home_file()` (no link, no FIFO, at most 64 KB) and parses it with `parse_driver_settings_string()`; the system copy as before.
-- **Limits:** the h2generic driver itself still reads the home copy first (kernel driver settings); moving driver settings out of the home is the home-layout round. LE pairing answers already went through the server's own marked message.
+  - bluetooth_server reads the `h2generic` settings only from `/boot/system/settings/kernel/drivers`, where kernel driver settings live since 9 Dec 2026; it no longer reads the home copy, which it opened as uid 0 by plain path.
+- **Limits:** LE pairing answers already went through the server's own marked message.
 - **Tested:** not built and not run (no build in this session). No Bluetooth hardware here. The lead builds; checklist in the ready-to-build note.
 
 ## 2026-12-09 - System services: notifications, printing, the system log and CD lookup stay out of other people's files (root services audit, part 1)

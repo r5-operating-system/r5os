@@ -44,7 +44,6 @@ static void admin_request(BMessage* request, const r5_admin_sender& sender,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-#include <DataIO.h>
 #include <driver_settings.h>
 // SPDX-SnippetEnd
 
@@ -1419,25 +1418,12 @@ BluetoothServer::_R5DevicePaired(const bdaddr_t& address, void*)
 bool
 BluetoothServer::_R5VoiceEnabled()
 {
-	// The same file and line the h2generic driver reads (step 7c). By
-	// path: a bare name would follow this service's home folder, while
-	// the kernel reads the boot volume's settings.
-	// The home copy is read without following a link and without waiting
-	// on a FIFO: this service is uid 0 and the administrator owns
-	// /boot/home (root services audit R10).
-	void* settings = NULL;
-	BMallocIO homeCopy;
-	if (r5_admin_read_home_file("/boot/home",
-			"config/settings/kernel/drivers/h2generic", homeCopy, 64 * 1024)
-				== B_OK
-		&& homeCopy.Write("", 1) == 1) {
-		settings = parse_driver_settings_string(
-			static_cast<const char*>(homeCopy.Buffer()));
-	}
-	if (settings == NULL) {
-		settings = load_driver_settings(
-			"/boot/system/settings/kernel/drivers/h2generic");
-	}
+	// The same file and line the h2generic driver reads (step 7c). Since
+	// 9 Dec 2026 kernel driver settings are in /boot/system, which only
+	// root writes; the home copy is not read any more (root services audit
+	// R10: this service is uid 0 and the administrator owns /boot/home).
+	void* settings = load_driver_settings(
+		"/boot/system/settings/kernel/drivers/h2generic");
 	bool enabled = get_driver_boolean_parameter(settings, "bt_voice", false,
 		true);
 	unload_driver_settings(settings);
