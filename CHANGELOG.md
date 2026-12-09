@@ -25,6 +25,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   - A language change on "Check and install" goes back to the account screen, and Install needs a valid account; HomeLock keeps the owner's execute bit; empty Roll back explains itself; the mount warning names R5.
 - Not changed: the boot menu (`menu.cpp`: fallback to another recovery partition, rescan, Haiku help texts), M3 (mount race while NTFS is shrunk; fixed with "Install next to Windows", which stays gray), the Stop/finish race in the installer window (the worker only finishes after its last stop check, so "installed" is true), a file name FAT cannot hold still stops a copy, Restore stays "cannot do this yet".
 - Not built yet: no jam, no QEMU run. To be tested by the lead: two disks with Erase refused on the other disk, a disk at the minimum size, a damaged main partition at start, a USB disk plugged in during recovery.
+
 ## 2026-12-09 - Mail: Sendan design round 2 (look, compose, settings, Microsoft Graph)
 
 - **Problem:** round 1 drew the windows from older screenshots and left the look, the compose window, Sendan's own settings and the Microsoft protocol open.
