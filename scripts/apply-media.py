@@ -44,6 +44,9 @@ FILES = (
     "src/add-ons/media/media-add-ons/mixer/VirtualSurround.h",
     # R5: the video window node runs in the team that asks for it
     "src/add-ons/media/media-add-ons/videowindow/VideoAddOn.cpp",
+    # R5: VST plug-ins load in the person's program, never as uid 0 (R16d)
+    "src/add-ons/media/media-add-ons/vst_host/VSTAddOn.cpp",
+    "src/add-ons/media/media-add-ons/vst_host/VSTAddOn.h",
     "src/add-ons/media/media-add-ons/multi_audio/MultiAudioAddOn.cpp",
     "src/add-ons/media/media-add-ons/multi_audio/MultiAudioAddOn.h",
     "src/add-ons/media/media-add-ons/multi_audio/Jamfile",
@@ -175,6 +178,31 @@ def main() -> None:
     hook_webcam(haiku)
     hook_mixer(haiku)
     hook_audio_amp(haiku)
+    hook_demo_addons(haiku)
+
+
+def hook_demo_addons(haiku: pathlib.Path) -> None:
+    """The test tone and test video producers are not in the image (owner,
+    9 Dec 2026, root services audit R16d): developer demos that ran in
+    media_addon_server as uid 0. Their source stays in the tree."""
+    regular = haiku / "build" / "jam" / "images" / "definitions" / "regular"
+    text = regular.read_text(encoding="utf-8")
+    if "\tvst_host.media_addon\n" not in text:
+        raise SystemExit(f"{regular}: SYSTEM_ADD_ONS_MEDIA not as expected")
+    for addon in ("tone_producer_demo", "video_producer_demo"):
+        line = f"\t{addon}.media_addon\n"
+        count = text.count(line)
+        if count > 1:
+            raise SystemExit(f"{regular}: {addon} more than once")
+        if count == 1:
+            text = text.replace(line, "", 1)
+            print(f"removed {addon} from the regular image")
+        else:
+            print(f"already without {addon}")
+    regular.write_text(text, encoding="utf-8")
+    minimum = haiku / "build" / "jam" / "images" / "definitions" / "minimum"
+    if "producer_demo" in minimum.read_text(encoding="utf-8"):
+        raise SystemExit(f"{minimum}: has a demo producer")
 
 
 def insert_after(path: pathlib.Path, anchor: str, line: str, tag: str) -> None:
