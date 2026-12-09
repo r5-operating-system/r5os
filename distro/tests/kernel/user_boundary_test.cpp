@@ -38,6 +38,7 @@
 
 #include <Drivers.h>
 #include <OS.h>
+#include <graphic_driver.h>
 
 #include <arp_control.h>
 #include <r5_gpu.h>
