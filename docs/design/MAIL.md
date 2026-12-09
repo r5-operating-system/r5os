@@ -109,6 +109,21 @@ The calls are checked against the Be Book shape: the nearest Haiku classes are `
 | Finding servers | The built-in list, Thunderbird's autoconfig (ISPDB) lookup, Haiku's MX lookup | The ISPDB is queried online and not copied into R5 |
 | Message format | RFC 5322, MIME (RFC 2045 to 2049), `multipart/alternative` for sending | `BEmailMessage` |
 
+### Reuse for the engine
+
+Microsoft and Gmail speak plain IMAP and SMTP. Only the sign-in differs (a token instead of a password). So there is no protocol per provider to build. Asked by the owner on 9 Dec 2026: is there MIT code to use?
+
+| Piece | Existing code | License | Use |
+|---|---|---|---|
+| IMAP, SMTP | Haiku's `imap` and `smtp` add-ons (`src/add-ons/mail_daemon`) | MIT | The base. Stays the one engine for Haiku Mail and Sendan |
+| OAuth 2.0 with PKCE and the loopback answer | `BHttpSession` (netservices) and `BJson` in Haiku | MIT | A few HTTP requests and JSON. No library needed |
+| STARTTLS, `XOAUTH2`, `OAUTHBEARER` | libcurl, already in R5 for Aomi (`docs/AOMI.md:141`) | curl license (MIT-like) | Reference only |
+| `IDLE`, `MOVE`, `UIDPLUS` | libetpan | BSD-3-Clause | Reference only |
+
+Proposal: keep Haiku's add-ons and add the missing parts in `distro/mail`. A second mail engine next to `mail_daemon` would break "one engine". The licenses of curl and libetpan above are from memory. They are read from the projects' own license files before any code is taken over (`docs/LICENSING.md`). That curl has no `IDLE` is not checked either.
+
+Open point: `BSecureSocket` (`headers/os/net/SecureSocket.h`) has no public call to start TLS on a connection that is already open (`_SetupConnect` at line 46 is private). STARTTLS likely needs one, as an additive call.
+
 ### Providers
 
 | Provider | How | Servers | What the person needs | First version |
