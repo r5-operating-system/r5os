@@ -57,7 +57,9 @@ extern "C" status_t _kern_create_dir_entry_ref(dev_t device, ino_t inode,
 
 
 static const char* kType = "application/x-vnd.R5-secret-test";
-static const char* kTypeAttribute = "BEOS:TYPE";
+// A query finds only an attribute with an index: BEOS:TYPE has none on an
+// R5 volume (Haiku makes none either), META:nickname has one (People).
+static const char* kTypeAttribute = "META:nickname";
 static const char* kSecretAttribute = "R5:secret";
 static const char* kSecretText = "only for person A";
 static const char* kTouchAttribute = "R5:touch-count";
@@ -133,7 +135,7 @@ write_attributes(const char* path, bool secret)
 
 	// removed and written again, so that a live query sees it change
 	file.RemoveAttr(kTypeAttribute);
-	ssize_t written = file.WriteAttr(kTypeAttribute, B_MIME_STRING_TYPE, 0,
+	ssize_t written = file.WriteAttr(kTypeAttribute, B_STRING_TYPE, 0,
 		kType, strlen(kType) + 1);
 	if (written >= 0 && secret) {
 		written = file.WriteAttr(kSecretAttribute, B_STRING_TYPE, 0,
