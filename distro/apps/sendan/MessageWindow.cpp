@@ -68,6 +68,14 @@ MessageWindow::MessageWindow(const entry_ref& ref)
 		new BMessage(B_SELECT_ALL), 'A'));
 	item->SetTarget(NULL, this);
 	menuBar->AddItem(menu);
+	menu = new BMenu(B_TRANSLATE("Message"));
+	menu->AddItem(new BMenuItem(B_TRANSLATE("Reply"),
+		new BMessage(kMsgReply), 'R'));
+	menu->AddItem(new BMenuItem(B_TRANSLATE("Reply to all"),
+		new BMessage(kMsgReplyAll), 'R', B_SHIFT_KEY));
+	menu->AddItem(new BMenuItem(B_TRANSLATE("Forward"),
+		new BMessage(kMsgForward), 'J'));
+	menuBar->AddItem(menu);
 
 	fReading = new ReadingView;
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
@@ -104,6 +112,19 @@ MessageWindow::MessageReceived(BMessage* message)
 	switch (message->what) {
 		case kMsgPrint:
 			fReading->Print();
+			break;
+		case kMsgReply:
+		case kMsgReplyAll:
+		case kMsgForward:
+		{
+			// The application opens the new message (SendanApp.cpp).
+			BMessage compose(message->what);
+			compose.AddRef("ref", &fRef);
+			be_app->PostMessage(&compose);
+			break;
+		}
+		case kMsgPrefsChanged:
+			fReading->PrefsChanged();
 			break;
 		default:
 			BWindow::MessageReceived(message);

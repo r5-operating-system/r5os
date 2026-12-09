@@ -587,6 +587,46 @@ What was checked first: Haiku has no segmented control; `BTabView` draws tabs ov
 
 `<ChromeView.h>` (added 9 Dec 2026, Sendan round 1; the shape of Writan's chrome) holds the parts of a window around its content that show glass in the GPU mode. Each keeps the panel colour as its view colour, so app_server erases it with that colour, at alpha 0 on a glass view, and draws with `B_ALPHA_COMPOSITE`. `set_chrome_glass(root, glass)` makes a view and every view under it glass (`set_view_glass()` on each; a child with `B_TRANSPARENT_COLOR` gets the panel colour first); call it with the window locked, after `Show()`. `BChromeView(name, orientation, spacing, edge)` is a `BGroupView` with a hairline on one edge (`B_CHROME_EDGE_BOTTOM` under a toolbar, `_TOP` over a status line, `_LEFT` or `_RIGHT` beside a column). `BChromeMenuBar` draws only its titles and a hairline on glass, so the blur runs from the tab to the content, and is Haiku's `BMenuBar` without the frosted effect. `BToolSeparator` is the upright hairline between groups of a toolbar, 13 wide at font size 12 and 3 in from the top and bottom. The hairline is the panel colour at `B_DARKEN_2_TINT`. Each follows `B_WINDOW_EFFECTS_CHANGED` when the window posts it to the view, and does not pass it on: a view hands a message it does not handle to its parent and, from the top view, to the window, which would post it again. A view of your own that the window posts this message to must not pass it on either. `BChromeMenuBar` keeps whether it is on glass, so the window posts that message to it as well. `set_chrome_glass()` does not change drawing modes: a `BStringView` draws its text in `B_OP_COPY`, so a label on glass gets `B_OP_OVER` from the program. Users: Sendan (menu bar, toolbar) and, since 9 Dec 2026, Writan (menu bar, toolbar, side panel, status line, find bar; its separators keep their own size, 8 wide with a line 20 high, through `SetExplicitSize()`).
 
+## Rich text and the format bar
+
+`BAppearanceKit::BRichTextView` (`<RichTextView.h>`) and `BAppearanceKit::BFormatBar` (`<FormatBar.h>`) were added 9 Dec 2026 for Sendan's compose window (`docs/design/MAIL.md`). They are generic: a chat program is the next user. `libr5ui.so` links `libr5spell.so` for them.
+
+`BRichTextView` is a `BTextView` for formatted text that a program sends as e-mail or as a chat message. Bold, italic, underline, font, size and colour are `BTextView`'s own runs; the view adds a highlight behind the text, links, bulleted and numbered lists, and the wavy line under misspelt words. A list item is a paragraph that starts with its label and a tab, so a list stays a list through undo, cut and paste; Return continues a list and Return in an empty item ends it. Undo is `BTextView`'s single step. A picture sits in the text as characters of its own, so it moves and wraps with the text and Backspace takes it like a character; the view draws it over them. Copy, Cut and a drag give other programs the text with each picture as its name in brackets (`text/plain` and Be's `application/x-vnd.Be-text_run_array`, in the look of the text before the picture), and add `application/x-vnd.R5-rich-text`: a flattened `BMessage` with the text, its runs and its pictures, which a `BRichTextView` pastes or takes as a drop with the pictures. A picture's number is unique in the program, and a pasted or dropped picture gets a new one, so it never shows another view's picture. Text typed at or after a picture has the look of the text before it. The alignment is that of the whole text, because `BTextView` lays out every line with one alignment; the HTML repeats it on every paragraph. Alignment per paragraph comes when the view moves to Writan's text layout, once the Document Kit shares it ([#5147](https://github.com/r5-operating-system/r5os/issues/5147)); `SetTextAlignment()` stays the one place that changes. The view tells its watchers (`BHandler::StartWatching()`) `B_RICH_TEXT_CHANGED` with `"modified"` (bool): true when the text or its look changed, false when only the selection moved.
+
+| Call | What it does |
+|---|---|
+| `BRichTextView(name, flags)` | The view; `B_PULSE_NEEDED` is in the default flags for the caret |
+| `SetTextFace(face, on)`, `SetTextFamily()`, `SetTextSize()`, `SetTextColor()`, `SetTextHighlight(color)` | On the selection; with no selection, on what is typed next. A highlight with alpha 0 removes it |
+| `SetLink(url)`, `LinkAt(offset)`, `GetLinkRange(offset, &start, &end)` | A link on the selection (NULL or "" removes it), the URL at a place, and its range |
+| `SetList(list)`, `ListAt(offset)` | `B_RICH_TEXT_BULLETS`, `B_RICH_TEXT_NUMBERS` or `B_RICH_TEXT_NO_LIST` for the paragraphs of the selection |
+| `SetTextAlignment(align)` | Left, centre or right, for the whole text |
+| `GetFormat(&format)` | The look at the caret (`rich_text_format`), for a bar that shows it |
+| `InsertImage(bitmap, source, name)`, `CountImages()`, `GetImageAt(index, &source, &name, &picture)` | A picture at the caret, no wider than the text; the pictures in the text now, in order. `source` is the address the HTML gives it (a mail uses `cid:`), `name` its text in the plain text and the HTML's `alt`; `picture`, when asked for, is a copy as large as it is shown, which the caller deletes |
+| `GetHTML(&html)`, `GetPlainText(&text)` | The two parts of a `multipart/alternative` message. The view's own font and text colour are left to the reader; the alignment is on every paragraph; a picture is an `<img>`; a link becomes its text and then the URL in angle brackets in the plain text, a picture its name in brackets |
+| `GetContent(&message)`, `SetContent(message)` | Everything (text, runs, highlights, links, pictures, alignment), to keep a draft and open it again |
+| `SetSpellChecking(on, language)`, `IsSpellChecking()` | The underline and the right-click suggestions of the Spelling Kit (below); off by default |
+
+`BFormatBar` is the row of controls over a `BRichTextView`: undo and redo, font and size, bold, italic and underline, text colour and highlight, the alignment (a `BSegmentedControl` of three), bulleted and numbered lists, a picture and a link. Its buttons are `BToolButton`s, so it sits on glass or on a plain panel; put it in a `BChromeView` for the hairline. It watches its target and shows the look at the caret. `SetItemEnabled(item, enabled)` turns one item off; the picture button is off until the program turns it on, and then it posts `B_FORMAT_INSERT_IMAGE` to the window, because what a picture becomes (an attachment, a picture in the message) is the program's choice (Sendan puts it in the text with `InsertImage()` and sends it inline). The link button asks for the address in a small window over the program's window.
+
+What was checked first. The Document Kit (`BDocument`) holds a word processor's document with pages, sections and styles; it has no view and no HTML export, and Writan draws its own pages, so neither fits a message field. Haiku Mail's `TTextView` is plain text. Haiku's `BTextView` keeps the runs, the undo and the editing, so the new view is built on it rather than beside it. Reused: the Spelling Kit's `BSpellChecker` (the underline with `r5_spell_draw_underline()`, the suggestions with `AddMenuItems()`), `BToolButton`, `BSegmentedControl` and `BChromeView`, and Writan's text and highlight colours so a mail and a document look alike.
+
+```cpp
+#include <ChromeView.h>
+#include <FormatBar.h>
+#include <RichTextView.h>
+
+BAppearanceKit::BRichTextView* text = new BAppearanceKit::BRichTextView("text");
+text->SetSpellChecking(true);
+BAppearanceKit::BChromeView* bar = new BAppearanceKit::BChromeView("format",
+	B_HORIZONTAL, 0, BAppearanceKit::B_CHROME_EDGE_BOTTOM);
+bar->AddChild(new BAppearanceKit::BFormatBar("format bar", text));
+
+// When sending:
+BString plain, html;
+text->GetPlainText(&plain);
+text->GetHTML(&html);
+```
+
 ## Document Kit
 
 `libr5doc.so` (`namespace BDocumentKit`, headers in `headers/os/document`, included as `<document/Document.h>`; added 2 Dec 2026, Writan round 1, `docs/WRITAN.md`) holds a text document as a word processor sees it, and R5's base format for documents in the Translation Kit. R5's own code, MIT. It links `libbe` and ICU (word counts by UAX #29).
