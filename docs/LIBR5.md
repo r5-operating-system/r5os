@@ -903,7 +903,7 @@ Services: Login (accounts, unlock, relock, clock, time zone, driver blocking and
 
 A program that runs as uid 0 loads code only from the system. Since 9 Dec 2026 the runtime_loader refuses, for a team whose effective uid is 0, a `load_add_on()` (and a `dlopen()` with a path) of a file that is not trusted, with `B_NOT_ALLOWED` and a line on the team's standard error. A file is trusted when:
 
-- its normalized path is inside `/boot/system/add-ons`, `/boot/system/non-packaged/add-ons`, `/boot/system/lib` or `/boot/system/non-packaged/lib`;
+- its normalized path is inside `/boot/system/add-ons`, `/boot/system/lib`, `/boot/system/apps`, `/boot/system/preferences`, `/boot/system/servers` or `/boot/system/bin`, or the same folder under `/boot/system/non-packaged`. A program is loaded as an add-on for its replicant: the Deskbar of the installer, which runs as uid 0, loads NetworkStatus and PowerStatus from `/boot/system/apps` that way;
 - it is a regular file owned by uid 0 that group and others cannot write;
 - every folder from `/boot/system` down to it is owned by uid 0 and not writable by group or others, so nobody else can swap the file after the check;
 - for an add-on, the name given is not a symbolic link (a library may be found through its soname link; its target is checked).
