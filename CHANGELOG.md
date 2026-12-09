@@ -25,6 +25,74 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** no code. Proton needs a port of Proton Mail Bridge (Go, GPL-3.0) and is a later step. Sign in with Google stays in Google's test mode (at most 100 users) until the owner decides about the paid CASA assessment; Gmail works for everyone with an app password. The Servo script switch and load hook are not checked against `r5_servo_abi.h` yet.
 - **Tested:** the mockup was opened in a browser: Inbox (light, glass), HTML mail (dark, no GPU) and Add account (dark, no GPU). The other scenes were not looked at. Nothing built, no QEMU.
 
+## 2026-12-08 - Drivers: virtio-net reports link-state changes
+
+- Problem: the ethernet device module asks link-capable drivers for a
+  link-state semaphore while registering them. virtio-net did not implement
+  that ioctl, logged an invalid-ioctl diagnostic, and could not wake the
+  link checker early when the device configuration changed.
+- What changed: virtio-net now stores the supplied semaphore and releases
+  it from the virtio configuration-change interrupt handler. Ported from
+  RenkuOS PR #1059.
+- Test: AMD64 `jam -q -j4 virtio_net` passed. No QEMU boot or link-change
+  runtime test in R5; QEMU regression evidence exists only in the original
+  RenkuOS PR.
+- Tested (lead, build w35 with #5081 and #5082 on main, QEMU 10.2.1 q35 UEFI, 9 Dec 2026): after `set_link net0 off` the link flag was gone from `ifconfig`, and after `on` it was back. The boot log no longer has virtio_net's invalid-ioctl line.
+## 2026-12-08 - Drivers: virtio-net checks receive descriptor lengths
+
+- Problem: the virtio-net driver trusted the receive length reported by the
+  device. A malformed device could report more data than fits in the
+  receive slot, making the driver copy beyond the backing buffer.
+- What changed: empty and over-long receive descriptors are dropped and
+  their buffers are queued again. Valid packets are unchanged. Ported from
+  RenkuOS PR #1060.
+- Test: AMD64 `jam -q -j4 virtio_net` passed. No QEMU boot and no
+  malformed-device injection test; normal-path QEMU evidence exists only in
+  the original RenkuOS PR, not in R5.
+- Tested (lead, build w35 with #5081 and #5083 on main, QEMU 10.2.1 q35 UEFI, 9 Dec 2026): normal receive worked, DHCP and an HTTP download, 71 packets in with 0 errors. No bad lengths were injected.
+## 2026-12-08 - Drivers: virtio-net honors the nonblocking ioctl value
+
+- Problem: `ETHER_NONBLOCK` inverted the caller's value in the virtio-net
+  driver. A nonzero request disabled nonblocking mode and zero enabled it.
+- What changed: the driver now stores nonzero as nonblocking and zero as
+  blocking, matching the ethernet-driver interface and the other in-tree
+  drivers. Ported from RenkuOS PR #1058.
+- Test: AMD64 `jam -q -j4 virtio_net` passed. No QEMU boot or ioctl-level
+  runtime test; QEMU networking regression evidence exists only in the
+  original RenkuOS PR, not in R5.
+- Tested (lead, build w35 with #5082 and #5083 on main, QEMU 10.2.1 q35 UEFI, 9 Dec 2026): DHCP gave virtio-net an address and an HTTP download finished. A nonblocking read was not tested on its own.
+## 2026-12-09 - Settings Theme page: the theme cards use the shared choice card (#4995)
+
+- **Problem:** the Theme page drew its own theme cards (`ThemeCards` in `distro/settings/ThemeModule.cpp`): its own selection, hit testing and delete badge, next to libr5ui's `BChoiceCard` that the installer, the recovery app and the first-boot prompt use. Issue #4995 asked to move them onto the shared class.
+- **What changed:**
+  - libr5ui `BAppearanceKit::BChoiceCard`, added at the end of the class without a virtual (owner's choices of 9 Dec 2026): `SetPicture()` / `Picture()`, a picture across the top scaled to the card's width (its shape kept), the title and summary left under it, one line each; `SetCornerAction()` / `CornerAction()` / `CornerFrame()`, a small delete badge (in `B_FAILURE_COLOR`) in the top right corner whose click, or Delete on the focused card, sends its own message instead of choosing the card; `SetDashedBorder()` / `DashedBorder()`, a dashed border for a card that adds something. All are archived (`r5:picture`, `r5:corner`, `r5:dashed`). A card that uses none of them is drawn and behaves as before. The dash is one internal routine, `r5ui_stroke_dashed_round()` in `CardDrawing`, now also used by `BCardStrip`'s end card instead of its own copy.
+  - Theme page: one `BChoiceCard` per theme in a five-column grid (`BGridView`); the click sends the same `kMsgPickTheme` with "name"; "(changed)" through `SetLabel()`, "Built in" / "Your theme" through `SetSummary()`; the thumbnail is drawn into a bitmap at twice the size and handed to `SetPicture()`; your own themes get `SetCornerAction()` with `kMsgDeleteTheme`. While the theme in use is changed, a click (or Space/Enter) on its card picks it again, as before. Keyboard choice and focus come from `BChoiceCard`. "Save as theme…" is a `BChoiceCard` too, with `SetDashedBorder()` and the well with the plus as its picture, so it has the same size, focus and Space/Enter; it is an action, so on its message the page shows the theme in use as chosen again before the save window opens.
+  - Look (accepted by the owner): the chosen ring is `B_STATUS_BAR_COLOR` instead of `B_CONTROL_HIGHLIGHT_COLOR`, the corners 8 (square in the R5 and Classic looks) instead of 10, and the cards have the card face as fill.
+  - Docs: `docs/LIBR5.md` ("Choice card"; also a `\n` there that had become a real line break), `docs/APPEARANCE-KIT.md`, R5Book `appearance-cards.html`, `docs/SETTINGS.md` (the Theme page text said Save and Delete sat above the cards), `docs/design/THEMING.md`.
+- **Mistake and fix (lead review of 20beb0ddaf):** the first version kept "Save as theme…" as a hand-made view of about 200 lines that copied the card's press and key handling and its picture measures (they would drift from `BChoiceCard`'s), and the delete badge had a fixed red. Now the Save card is a `BChoiceCard` and the badge uses `B_FAILURE_COLOR`.
+- **Limits:** the picture grows with the card when the window is wider (it keeps its shape), where the old thumbnail stayed 78 high.
+- **Tested (lead, build w34 with #5091 and #5092 on main, QEMU 10.2.1 q35 UEFI, 1280x800, 9 Dec 2026):** the Theme page in light and dark showed the three built-in cards and Save in one row at the same height, with the five column widths kept; Classic showed the Haiku look with square corners; "Save as theme…" opened the save window while the theme in use stayed chosen; saving added a chosen card with the delete badge; a click on the badge opened the delete alert without picking the theme, and Delete removed it. The installer's welcome cards and the recovery home cards looked as before. Not tested: the Delete key, Tab, Space and Enter, BCardStrip's end card. Seen: after a click on the badge the card shows the blue focus ring, which looks like the chosen ring.
+
+## 2026-12-09 - Accounts: your own add-on folders, your own group, R5 as the publisher (#5084, #5085, #5086)
+
+- **Problem (#5084):** after "Erase disk and install", `~/config/non-packaged` and every folder under it (`add-ons`, `add-ons/input_server/filters`, `lib`, `data/fonts`, ...) belonged to root, mode 0755. The image (`common-tail`) makes them as root, the installer copies them so, and Login's one-time walk that gives the first administrator `/boot/home` stops at `~/config`, which is the home's packagefs mount (another device). So the administrator could not copy their own add-ons there.
+- **What changed (#5084):** `r5-desktop` (`distro/login/R5Desktop.cpp`, `ensure_user_non_packaged()`) gives the person, at every sign-in, each folder under `~/config/non-packaged` and `~/config/var` that root still owns. It keeps the mode, opens every step without following a link (`r5_admin_open_nofollow()`), does not cross to another volume, goes at most 8 folders deep, and leaves files, links and folders of another account alone. This repairs systems installed before the fix and works the same for a standard account. `~/config/settings` and `~/config/cache` were already handled there.
+- **Problem (#5085):** files made by a program of the session got group root in `/tmp`, while `id` printed gid=100(users). The session was right: `r5-desktop` already calls `setresgid`, `initgroups`, then `setresuid`; su/login (`multiuser_utils`), launch_daemon, sudo_server and archivefs use the same order. The cause was BFS: `Inode::Create()` gave every new node the group of its folder (the BSD rule), and `/tmp` is group root. ext2 and btrfs did the same.
+- **What changed (#5085):** BFS (`distro/kernel/.../bfs/Inode.cpp`), ext2 and btrfs (copied to `distro/rest/src/add-ons/kernel/file_systems/{ext2,btrfs}/Inode.cpp`) now follow the Linux rule: a new file or folder gets the effective group of the program that makes it. Only a folder with the set-group-ID bit hands its own group on, and a folder made in it gets that bit too. In BFS an attribute directory, an attribute or an index still takes the group of the node it belongs to. Existing files keep their group. The image build (fs_shell, `getegid()` is 0) is unchanged. The owner chose this rule on 9 Dec 2026.
+- **Problem (#5086):** the administrator prompt showed "Verified publisher: Haiku Project" for Settings. Login reads the vendor of the system package the program comes from, and R5's own packages carry the vendor of the Haiku tree they are built from.
+- **What changed (#5086):** `program_origin()` in `distro/login/LoginApp.cpp` shows "R5 Operating System" for a package made by R5's own build (packager "The Haiku build system") or by one of R5's package scripts (vendor "R5OS" or "R5 Operating System"). The package files are not changed: libsolv refuses a normal update to a package of another vendor, so changing the vendor would block updates of installed systems (owner's choice, 9 Dec 2026). A HaikuPorts package in `/boot/system` still shows its own vendor; a program outside the system packages (non-packaged, `~/config/packages`, a copied file) still shows "Publisher: Unknown".
+- **Limits:** a file made by root (uid 0 programs) in someone's folder now gets group root rather than the folder's group.
+- **Tested (lead, build w34 with #5090 and #5091 on main, QEMU 10.2.1 q35 UEFI, 9 Dec 2026, after "Erase disk and install", administrator uid 1001):** `~/config/non-packaged`, its `add-ons` and `add-ons/input_server/filters` belonged to the administrator, group users; copying a file into `~/config/non-packaged/add-ons` worked without sudo; files made in Terminal (in `/tmp` and the home) and by `UserSetupEnvironment` at sign-in got group users; in a set-group-ID folder of group admin, a new file and a new folder got group admin and the folder kept the s bit; the Settings lock prompt said "Verified publisher: R5 Operating System". Not tested: a standard account, ext2 and btrfs, an install from before this fix. Seen and not yet explained: a file in the home went from 0644 to 0600 after a restart; it is in the installer and recovery audit.
+
+## 2026-12-09 - Glass: the kept blur is made again when a window gets its pixels
+
+- **Problem (owner on hardware and lead in QEMU, 9 Dec 2026):** glass views set before a window is shown came out as an opaque gray: the Wi-Fi connect window (its whole body) and the cards of CPU Info. Windows that set their glass after `Show()` (Writan, Aomi) looked right. The owner also found glass in general less clear than before.
+- **Cause:** the compositor keeps the blur behind each glass window and only makes it again where something below that window changed (`Compositor::_PrepareEffects()`, the kept blur of M11 step 4). `_PrepareEffects()` marked that blur as made (`glassValid`, `glassStale` cleared) before the frame was recorded, but `_Compose()` records the blur only for a window it draws with its effects: one that has pixels and is not opening. A window whose glass was known before its first pixels (glass set before `Show()`, a menu, a raster window's first frames) got a new, empty blur buffer that then counted as made, so its glass showed the glass tint over black until something below it moved. A later glass call changed the glass region, which threw the kept blur away; that is why the calls after `Show()` worked. The same gap was in a frame that waited for a busy slot and was not recorded, and in a window none of whose parts was drawn in a frame. The installer's gray panel of 7 Dec 2026 ("blurred over nothing") was the same fault. Since 7 Dec a raster window (Skia CPU, QEMU) has no pixels until its first update is copied into its buffer (`Layer::HasPixels()`, `WindowBuffer::IsShown()`), which makes every new glass window on the CPU device hit it; on the GPU a window has no pixels until its first Skia run delivers its image. Which 6 to 7 Dec change made it show on the GPU is not proven.
+- **What changed:** `Compositor::_KeepBlurStale()` puts a blur that a frame does not record back in `glassStale`, so the first frame that draws the window blurs it, also without damage below. `_PrepareEffects()` calls it for a window without pixels or one that opens (no extra input is composed for it then), and `_Compose()` for a window it skips and for a frame it does not record. Nothing changes for applications: `set_window_glass()` and `set_view_glass()` work before and after `Show()`.
+- **Checked for the same mistake:** the shadow masks are made on the CPU before the frame and do not depend on the compose; the glass cache is the only state that counted GPU work as done before it was recorded.
+- **Limits:** whether this is all of "less clear" is not known: it covers glass that was blurred over nothing or over an old picture; the blur strength and tint did not change.
+- **Tested (lead, build w34 with #5090 and #5092 on main, QEMU 10.2.1 q35 UEFI, 9 Dec 2026):** CPU Info's cards showed the blurred windows behind them as soon as it opened; the installer's welcome panel showed the blurred wallpaper instead of gray; Settings and the recovery panels looked as before. Not tested: the Wi-Fi connect window (QEMU has no Wi-Fi), Writan, Aomi, the Deskbar menu and real hardware; no build from before 6 Dec was at hand to compare the overall clarity.
+
 ## 2026-12-09 - IOMMU: round 2 passes on the reference machine (#4719)
 
 - **What ran:** the IOMMU stick of 9 Dec (round 2 code from #5079, planted with `scripts/plant-iommu-stick.sh` from #5088) on the reference machine with the MT7922 Wi-Fi card. Logs: `generated/boot-5625u-61/` (`iommu-stick/boot1`, `iommu-stick/boot2`).
