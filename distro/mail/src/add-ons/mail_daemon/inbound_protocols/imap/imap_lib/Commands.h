@@ -437,6 +437,17 @@ private:
 			BString				fMailboxName;
 			bool				fExtended;
 };
+
+
+class CreateCommand : public Command {
+public:
+								CreateCommand(const char* mailboxName);
+
+	virtual	BString				CommandString();
+
+private:
+			BString				fMailboxName;
+};
 // SPDX-SnippetEnd
 
 

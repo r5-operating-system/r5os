@@ -1029,6 +1029,22 @@ SpecialUseCommand::HandleUntagged(Response& response)
 	}
 	return true;
 }
+
+
+CreateCommand::CreateCommand(const char* mailboxName)
+{
+	RFC3501Encoding encoding;
+	fMailboxName = encoding.Encode(mailboxName);
+}
+
+
+BString
+CreateCommand::CommandString()
+{
+	BString command = "CREATE \"";
+	command << fMailboxName << "\"";
+	return command;
+}
 // SPDX-SnippetEnd
 
 

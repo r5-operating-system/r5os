@@ -83,6 +83,7 @@ public:
 			status_t			ExpungeMessages(MessageUIDList& uids);
 			status_t			GetSpecialUseFolder(const char* attribute,
 									BString& mailboxName);
+			status_t			CreateFolder(const char* mailboxName);
 // SPDX-SnippetEnd
 
 			status_t			SendCommand(const char* command);

@@ -315,6 +315,14 @@ Protocol::GetSpecialUseFolder(const char* attribute, BString& mailboxName)
 	mailboxName = command.MailboxName();
 	return B_OK;
 }
+
+
+status_t
+Protocol::CreateFolder(const char* mailboxName)
+{
+	CreateCommand command(mailboxName);
+	return ProcessCommand(command);
+}
 // SPDX-SnippetEnd
 
 
