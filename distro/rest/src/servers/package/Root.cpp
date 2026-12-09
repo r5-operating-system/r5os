@@ -7,20 +7,19 @@
  */
 
 
-#include "Root.h"
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+// Before "Root.h": through Volume.h it brings BPackageKit's names in, and
+// LocaleRoster.h's BPrivate would then be ambiguous.
 #include <Catalog.h>
-// SPDX-SnippetEnd
-#include <Directory.h>
-#include <Entry.h>
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 #include <Notification.h>
 // SPDX-SnippetEnd
+
+#include "Root.h"
+
+#include <Directory.h>
+#include <Entry.h>
 #include <package/CommitTransactionResult.h>
 #include <package/PackageDefs.h>
 #include <Path.h>
