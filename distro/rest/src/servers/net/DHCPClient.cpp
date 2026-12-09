@@ -38,6 +38,11 @@
 #include <Message.h>
 #include <MessageRunner.h>
 #include <Looper.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Admin.h>
+// SPDX-SnippetEnd
 
 #include "NetServer.h"
 
@@ -860,6 +865,12 @@ DHCPClient::_SendNetServerMessage(BMessage& message, BMessage& reply)
 	// NetServer may be waiting for this looper while it answers. Do not
 	// hold the looper lock across the synchronous reply; the timeout stays
 	// as a backstop for a net_server that is busy elsewhere.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// net_server takes network changes only from its own team (audit P9).
+	r5_admin_mark_local(&message);
+	// SPDX-SnippetEnd
 	UnlockLooper();
 	status_t status = Target().SendMessage(&message, &reply,
 		AS_USECS(NET_SERVER_REPLY_TIMEOUT),

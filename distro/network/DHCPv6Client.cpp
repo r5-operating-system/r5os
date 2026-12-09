@@ -32,6 +32,8 @@
 #include <OS.h>
 #include <String.h>
 
+#include <R5Admin.h>
+
 #include "NetServer.h"
 
 
@@ -799,6 +801,11 @@ DHCPv6Client::_HandleReply(const uint8* packet, ssize_t bytes, uint32 ifIndex)
 	if (nameservers > 0) {
 		resolver.AddString("device", Device());
 		resolver.AddInt32("nameserver_count", nameservers);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		r5_admin_mark_local(&resolver);
+		// SPDX-SnippetEnd
 		Target().SendMessage(&resolver);
 	}
 
