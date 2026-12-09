@@ -9,6 +9,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-10 - Night round of 9 Dec: built and checked in QEMU before the merge
+
+- **What:** the round's pull requests (#5130, #5133, #5173, #5176-#5178, #5180-#5190, #5193, #5194, #5198) were reviewed twice by fresh sessions, the findings fixed in the same pull requests, and all of them built together as one image (lead build w42e, `@r5-anyboot`, whole build, jam exit 0). #5134 stays open: it needs the libdrm and Mesa package rebuild.
+- **Tested in QEMU (UEFI, 40 GB disk, KVM), on w42e:** install with "Erase this disk" (real clicks through the guarded question), first Sign in, the administrator's home is `/boot/home/users/<name>` with mode 0700 and `/boot/home` is root's with 0755; a standard account made with `useradd`; VulkanTeapot draws on Lavapipe; Team Monitor (Control-Alt-Delete) opens on the secure screen and real arrow keys select a row; Log out returns to Sign in; Shut down on Sign in powers off (`acpi_poweroff`).
+- **secret-test (docs/MULTIUSER.md, "Folders by reference"):** as the standard account all 29 checks PASS, as root all 27 PASS, after one fix to the test itself: its query controls used `BEOS:TYPE`, which has no index on an R5 volume (Haiku makes none either), so the controls found nothing, also for root, and the live query never read the folders it later had to report a removal from. The test now uses `META:nickname`, which has an index. The kernel needed no change for this.
+- **Merge to main:** the conflicts between the mail pull requests (STARTTLS, IDLE, flags, move, private) and between #5184 and #5133 were resolved by hand to the same code as the tested build; `main` differs from w42e only by #5134 and two comment-level fixes below.
+- **Mistakes and fixes:** one of my merge resolutions in the test branch had turned the Doxygen `` in a comment of `R5OutputHWInterface.cpp` into the control character 0x07; it was fixed before main. Eight older comments on main had the same problem (#5201). The node monitor's new listener field gets its empty value from a default member initializer, so Haiku's constructor stays as it was (policy check `spdx-snippet`).
+- **Not tested:** mail against a real IMAP or POP3 server (no server in QEMU usernet), MIDI and VST changes, the keyboard layout per person, fast user switching with virtual folders, Try R5, and any of it on hardware.
+- **Issues filed tonight:** #5199 (installer: why a disk is gray, and the size of the recovery partition), #5200 (`sudo -s` stops right away).
+
 ## 2026-12-09 - Accounts: a person's keymap is checked, and Sign in gets its own back (review C follow-up)
 
 - **Problem:** (2) input_server (uid 0) now loads the `Key_map` of the person on screen, a file that person writes, without checking the offsets in it. `get_key_map()`, `BKeymap` and the keyboard add-on index the characters by those offsets without a bounds check, so a crafted file could crash input_server or make it type its own memory. (4) `_SetSettingsUid()` ignored uid 0, so after a person logged out or switched, their keyboard layout stayed on Sign in and for the next person's password.
