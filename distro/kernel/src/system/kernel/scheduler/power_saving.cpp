@@ -18,8 +18,12 @@ using namespace Scheduler;
 
 
 const bigtime_t kCacheExpire = 100000;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 // how long a thread that did not fit a slower core stays on faster ones
 const bigtime_t kKeepFaster = 5000000;
+// SPDX-SnippetEnd
 
 static CoreEntry* sSmallTaskCore;
 
@@ -49,6 +53,9 @@ has_cache_expired(const ThreadData* threadData)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 /*!	Cores of several speeds: the busiest of the slowest cores that still
 	has room, where small tasks cost the least energy. NULL when there is
 	none.
@@ -69,6 +76,7 @@ slow_core_with_room()
 	}
 	return chosen;
 }
+// SPDX-SnippetEnd
 
 
 static CoreEntry*
@@ -77,8 +85,12 @@ choose_small_task_core()
 	SCHEDULER_ENTER_FUNCTION();
 
 	ReadSpinLocker coreLocker(gCoreHeapsLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	CoreEntry* core = gHeterogeneousCores
 		? slow_core_with_room() : gCoreLoadHeap.PeekMaximum();
+	// SPDX-SnippetEnd
 	if (core == NULL)
 		return sSmallTaskCore;
 
@@ -116,12 +128,16 @@ choose_core(const ThreadData* threadData)
 	CPUSet mask = threadData->GetCPUMask();
 	const bool useMask = !mask.IsEmpty();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	// a thread that did not fit a slower core lately: the fastest idle one
 	if (gHeterogeneousCores && threadData->ShouldKeepOnFasterCores()) {
 		core = FastestIdleCore(threadData, gMaxCoreCapacity);
 		if (core != NULL)
 			return core;
 	}
+	// SPDX-SnippetEnd
 
 	// try to pack all threads on one core
 	core = choose_small_task_core();
@@ -170,6 +186,9 @@ rebalance(const ThreadData* threadData)
 
 	CoreEntry* core = threadData->Core();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	// What the core's threads ask for, not what it can give them: the load
 	// of a core stops at "all of it", so with six busy threads packed onto
 	// one core each of them wanted more than a third of that, none ever
@@ -203,30 +222,43 @@ rebalance(const ThreadData* threadData)
 			return faster;
 		}
 	}
+	// SPDX-SnippetEnd
 
 	if (coreLoad > kHighLoad) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		// A thread that is not busy itself (it took this faster core from a
 		// busy one, see above) is not pushed to a slower core for the load
 		// the busy one leaves: it came straight back as a misfit, and a 3 ms
 		// job every frame ran on a ROCK 5's little core every sixth time.
 		const bool keepFaster = gHeterogeneousCores
 			&& !threadData->IsPenalized();
+		// SPDX-SnippetEnd
 
 		if (sSmallTaskCore == core) {
 			sSmallTaskCore = NULL;
 			CoreEntry* smallTaskCore = choose_small_task_core();
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
 			if ((threadLoad > coreLoad / 3 && !overloaded)
 				|| smallTaskCore == NULL || smallTaskCore == core
 				|| (useMask && !smallTaskCore->CPUMask().Matches(mask))
 				|| (keepFaster
 					&& smallTaskCore->Capacity() < core->Capacity())) {
+			// SPDX-SnippetEnd
 				return core;
 			}
 			return coreLoad > kVeryHighLoad ? smallTaskCore : core;
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		if (threadLoad >= coreLoad / 2 && !overloaded)
+		// SPDX-SnippetEnd
 			return core;
 
 		ReadSpinLocker coreLocker(gCoreHeapsLock);
@@ -244,16 +276,24 @@ rebalance(const ThreadData* threadData)
 		coreLocker.Unlock();
 		ASSERT(other != NULL);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		if (keepFaster && other->Capacity() < core->Capacity())
 			return core;
+		// SPDX-SnippetEnd
 
 		int32 coreNewLoad = coreLoad - threadLoad;
 		int32 otherNewLoad = other->GetLoad() + threadLoad;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		if (overloaded) {
 			// moving it makes the two closer
 			return coreNewLoad - other->GetLoad() >= kLoadDifference / 2
 				? other : core;
 		}
+		// SPDX-SnippetEnd
 		return coreNewLoad - otherNewLoad >= kLoadDifference / 2 ? other : core;
 	}
 
@@ -263,6 +303,9 @@ rebalance(const ThreadData* threadData)
 	CoreEntry* smallTaskCore = choose_small_task_core();
 	if (smallTaskCore == NULL || (useMask && !smallTaskCore->CPUMask().Matches(mask)))
 		return core;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	if (smallTaskCore->Capacity() < core->Capacity()) {
 		if (threadData->ShouldKeepOnFasterCores()) {
 			// still doing real work up here: for a while longer
@@ -281,6 +324,7 @@ rebalance(const ThreadData* threadData)
 		return smallTaskCore->GetLoad() + loadThere < kLowLoad
 			? smallTaskCore : core;
 	}
+	// SPDX-SnippetEnd
 	return smallTaskCore->GetLoad() + threadLoad < kHighLoad
 		? smallTaskCore : core;
 }
@@ -308,16 +352,27 @@ pack_irqs()
 
 	SpinLocker locker(cpu->irqs_lock);
 	irq_assignment* irq = cpu->irqs.First();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	while (irq != NULL) {
+	// SPDX-SnippetEnd
 		locker.Unlock();
 
 		int32 newCPU = smallTaskCore->CPUHeap()->PeekRoot()->ID();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		if (newCPU == cpu->cpu_num)
 			return;
+		// SPDX-SnippetEnd
 
 		assign_io_interrupt_to_cpu(irq->irq, newCPU);
 
 		locker.Lock();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		// An architecture that cannot route the interrupt elsewhere (arm64
 		// so far) leaves it on this processor's list: asking again would
 		// never end. That spun this processor with interrupts disabled as
@@ -326,6 +381,7 @@ pack_irqs()
 		if (irq->cpu == cpu->cpu_num)
 			return;
 		irq = cpu->irqs.First();
+		// SPDX-SnippetEnd
 	}
 }
 
