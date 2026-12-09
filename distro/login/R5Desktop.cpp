@@ -11,6 +11,7 @@
 
 #include "SessionLog.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
@@ -144,6 +145,84 @@ ensure_user_settings(const struct passwd* pwd)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Issue #5084: the image (common-tail) makes config/non-packaged and the
+// folders under it as root, mode 0755, and the installer copies them so.
+// config is the packagefs root, so Login's walk that gives the first
+// administrator /boot/home stops there. These are the person's own add-on,
+// library and font folders: each sign-in gives every folder in them that
+// root still owns to the person, keeping its mode. Files, links, other
+// volumes and folders of another account are left alone. That also repairs
+// a system installed before this fix.
+static const int kOwnTreeMaxDepth = 8;
+
+
+static void
+own_folder_tree(const struct passwd* pwd, const BString& relative,
+	dev_t device, int depth)
+{
+	int fd = r5_admin_open_nofollow(pwd->pw_dir, relative.String(),
+		O_RDONLY | O_DIRECTORY);
+	if (fd < 0)
+		return;
+	struct stat st;
+	if (fstat(fd, &st) != 0 || !S_ISDIR(st.st_mode)
+		|| (device >= 0 && st.st_dev != device)) {
+		close(fd);
+		return;
+	}
+	if (st.st_uid == 0) {
+		status_t status = r5_admin_set_owner(fd, pwd->pw_uid, pwd->pw_gid,
+			(mode_t)-1);
+		if (status != B_OK) {
+			r5_session_log("own %s/%s: %s", pwd->pw_dir, relative.String(),
+				strerror(status));
+		}
+	} else if (st.st_uid != pwd->pw_uid) {
+		close(fd);
+		return;
+	}
+	if (depth >= kOwnTreeMaxDepth) {
+		close(fd);
+		return;
+	}
+	DIR* dir = fdopendir(fd);
+	if (dir == NULL) {
+		close(fd);
+		return;
+	}
+	while (struct dirent* entry = readdir(dir)) {
+		if (strcmp(entry->d_name, ".") == 0
+			|| strcmp(entry->d_name, "..") == 0) {
+			continue;
+		}
+		struct stat childStat;
+		if (fstatat(dirfd(dir), entry->d_name, &childStat,
+				AT_SYMLINK_NOFOLLOW) != 0
+			|| !S_ISDIR(childStat.st_mode)) {
+			continue;
+		}
+		BString child(relative);
+		child << "/" << entry->d_name;
+		own_folder_tree(pwd, child, st.st_dev, depth + 1);
+	}
+	closedir(dir);
+}
+
+
+static void
+ensure_user_non_packaged(const struct passwd* pwd)
+{
+	if (pwd->pw_dir == NULL || pwd->pw_dir[0] == '\0')
+		return;
+	own_folder_tree(pwd, "config/non-packaged", -1, 0);
+	own_folder_tree(pwd, "config/var", -1, 0);
+}
+// SPDX-SnippetEnd
+
+
 int
 main(int argc, char** argv)
 {
@@ -189,6 +268,7 @@ main(int argc, char** argv)
 
 	ensure_user_cache(pwd);
 	ensure_user_settings(pwd);
+	ensure_user_non_packaged(pwd);
 
 	if (setresgid(pwd->pw_gid, pwd->pw_gid, pwd->pw_gid) != 0) {
 		r5_session_log("setresgid: %s", strerror(errno));

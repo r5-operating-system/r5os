@@ -2790,6 +2790,23 @@ read_screen_picture(BBitmap** _picture)
 // A verified publisher: the program is a file of an installed system
 // package (packagefs under /boot/system), not a file copied somewhere.
 // The publisher is the vendor written in that package.
+// Issue #5086: R5's own packages keep the vendor of the Haiku tree they are
+// built from ("Haiku Project"), because libsolv refuses an update to a
+// package of another vendor. A package made by R5's own build (packager
+// "The Haiku build system", or one of R5's package scripts) shows R5 as
+// its publisher. A package from HaikuPorts or another repository shows its
+// own vendor.
+static const char* const kR5Publisher = "R5 Operating System";
+
+
+static bool
+is_r5_package(const BPackageKit::BPackageInfo& info)
+{
+	return info.Packager() == "The Haiku build system"
+		|| info.Vendor() == "R5OS" || info.Vendor() == kR5Publisher;
+}
+
+
 static bool
 program_origin(const char* path, BString& package, BString& publisher)
 {
@@ -2817,7 +2834,8 @@ program_origin(const char* path, BString& package, BString& publisher)
 	if (info.ReadFromPackageFile(packagePath.String()) == B_OK) {
 		package.SetToFormat("%s %s", info.Name().String(),
 			info.Version().ToString().String());
-		publisher = info.Vendor();
+		publisher = is_r5_package(info) ? BString(kR5Publisher)
+			: info.Vendor();
 	}
 	if (publisher.Length() == 0)
 		publisher = package;
