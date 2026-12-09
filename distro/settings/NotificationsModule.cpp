@@ -747,7 +747,7 @@ NotificationPlace::Draw(BRect updateRect)
 
 	BRect card = _Card(inner);
 	SetHighColor(ui_color(B_LIST_BACKGROUND_COLOR));
-	FillRoundRect(card, 2, 2);
+	r5_fill_round_rect(this, card, 2, 2);
 	SetHighColor(border);
 	StrokeRoundRect(card, 2, 2);
 	BRect icon = card.InsetByCopy(3, 4);

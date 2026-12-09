@@ -12,7 +12,7 @@
 #include "AomiPages.h"
 #include "ServoContentView.h"
 #include "WebContentView.h"
-#include "r5_pebble.inc"
+#include <R5Pebble.h>
 
 #include <Alert.h>
 #include <Application.h>
@@ -34,6 +34,7 @@
 #include <NodeMonitor.h>
 #include <Path.h>
 #include <PopUpMenu.h>
+#include <R5UI.h>
 #include <Roster.h>
 #include <Screen.h>
 #include <StringView.h>
@@ -44,6 +45,7 @@
 #include <Themes.h>
 #include <WindowEffects.h>
 
+#include <algorithm>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -328,7 +330,7 @@ public:
 			if (i == active) {
 				tab.bottom += 1;
 				SetHighColor(p.field);
-				FillRoundRect(tab, tabRad, tabRad);
+				r5_fill_round_rect(this, tab, tabRad, tabRad);
 				SetHighColor(p.hair);
 				StrokeRoundRect(tab, tabRad, tabRad);
 				SetHighColor(p.text);
@@ -388,7 +390,7 @@ public:
 			BRect dot(fDownloads.right - d - sc(1), fDownloads.top + sc(1),
 				fDownloads.right - sc(1), fDownloads.top + sc(1) + d);
 			SetHighColor(p.accent);
-			FillEllipse(dot);
+			r5_fill_ellipse(this, dot);
 		}
 		right -= btnStep;
 		if (fWindow->Private()) {
@@ -401,7 +403,7 @@ public:
 			float w = small.StringWidth(B_TRANSLATE("Private")) + sc(28);
 			fPill = BRect(right - w, by + sc(3), right, by + btnSize - sc(3));
 			SetHighColor(p.dark ? rgb(60, 40, 90) : rgb(237, 231, 250));
-			FillRoundRect(fPill, sc(12), sc(12));
+			r5_fill_round_rect(this, fPill, sc(12), sc(12));
 			r5_glyph_draw(this, R5_GLYPH_MASK,
 				BRect(fPill.left + sc(6), fPill.top + sc(2),
 					fPill.left + sc(20), fPill.bottom - sc(2)),
@@ -414,10 +416,13 @@ public:
 			fPill = BRect();
 		}
 		fURL = BRect(x, by, right, by + btnSize);
-		SetHighColor(p.field);
-		FillRoundRect(fURL, tabRad, tabRad);
+		// The line is a filled ring under the field, so its arcs match
+		// the sides (a 1 px stroke left them pale).
 		SetHighColor(fFocus ? p.accent : p.fline);
-		StrokeRoundRect(fURL, tabRad, tabRad);
+		r5_fill_round_rect(this, fURL, tabRad, tabRad);
+		SetHighColor(p.field);
+		r5_fill_round_rect(this, fURL.InsetByCopy(1, 1),
+			std::max(tabRad - 1, 0.0f), std::max(tabRad - 1, 0.0f));
 		BString address(fWindow->Address());
 		bool blank = address.Length() == 0 || address.StartsWith("aomi:");
 		if (!blank && address.StartsWith("http")) {
@@ -643,7 +648,7 @@ private:
 		float inset = sc(5);
 		BRect rect(x, y, x + bSize, y + bSize);
 		SetHighColor(p.ctl);
-		FillRoundRect(rect, rad, rad);
+		r5_fill_round_rect(this, rect, rad, rad);
 		SetHighColor(p.cline);
 		StrokeRoundRect(rect, rad, rad);
 		rgb_color color = on ? p.text : mix(p.text, p.panel, 0.62f);
@@ -875,7 +880,9 @@ public:
 		if (fPebble != NULL) {
 			SetDrawingMode(B_OP_ALPHA);
 			SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-			DrawBitmap(fPebble, BPoint(floorf(cx - pSz / 2.0f), logoTop));
+			// whole pixels: the pebble is drawn 1:1 (docs/ICONS.md)
+			DrawBitmap(fPebble, BPoint(floorf(cx - pSz / 2.0f),
+				floorf(logoTop)));
 			SetDrawingMode(B_OP_COPY);
 		}
 
@@ -895,7 +902,7 @@ public:
 		rgb_color fieldBg = (p.dark && !fPrivate) ? rgb(26, 32, 42) : rgb(255, 255, 255);
 		rgb_color fieldFg = (p.dark && !fPrivate) ? rgb(230, 233, 239) : rgb(20, 25, 35);
 		SetHighColor(fieldBg);
-		FillRoundRect(pill, pillRad, pillRad);
+		r5_fill_round_rect(this, pill, pillRad, pillRad);
 		SetHighColor(p.accent);
 		StrokeRoundRect(pill, pillRad, pillRad);
 		float gSz = sc(16);
@@ -956,7 +963,7 @@ public:
 					startX + i * (cardW + gap) + cardW - 1, topY + cardH - 1);
 				fTiles[i] = tile;
 				SetHighColor(p.dark ? rgb(26, 36, 54) : rgb(255, 255, 255));
-				FillRoundRect(tile, sc(12), sc(12));
+				r5_fill_round_rect(this, tile, sc(12), sc(12));
 				SetHighColor(p.dark ? rgb(53, 66, 90) : rgb(216, 224, 236));
 				StrokeRoundRect(tile, sc(12), sc(12));
 
@@ -964,7 +971,7 @@ public:
 				BRect badge(tile.left + (cardW - bSize) / 2, tile.top + sc(16),
 					tile.left + (cardW + bSize) / 2 - 1, tile.top + sc(16) + bSize - 1);
 				SetHighColor(shortcut.color);
-				FillRoundRect(badge, sc(8), sc(8));
+				r5_fill_round_rect(this, badge, sc(8), sc(8));
 
 				BFont bf(be_bold_font);
 				bf.SetSize(13.5f * s);
@@ -1019,7 +1026,7 @@ private:
 		if (fPebble != NULL && fPebbleSize == want)
 			return;
 		delete fPebble;
-		fPebble = r5_vector_icon_bitmap(kR5Pebble, sizeof(kR5Pebble), want);
+		fPebble = r5_pebble_bitmap(want);
 		fPebbleSize = want;
 	}
 
@@ -2576,7 +2583,7 @@ public:
 
 		auto drawPill = [&](BRect r, const char* label) {
 			menu->SetHighColor(p.ctl);
-			menu->FillRoundRect(r, sc(6), sc(6));
+			r5_fill_round_rect(menu, r, sc(6), sc(6));
 			menu->SetHighColor(p.cline);
 			menu->StrokeRoundRect(r, sc(6), sc(6));
 			menu->SetHighColor(p.text);

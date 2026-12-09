@@ -18,6 +18,13 @@
 // SPDX-License-Identifier: MIT
 #include <R5PrintServer.h>
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <syslog.h>
+
+#include <PrintAddOnServerProtocol.h>
+// SPDX-SnippetEnd
 
 #include "BeUtils.h"
 #include "pr_server.h"
@@ -518,6 +525,23 @@ Printer::PrintSpooledJob(const char* spoolFile)
 	if (result != B_OK)
 		return result;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A printer that writes into a file the person picks prints in the
+	// person's own print_addon_server (BPrintJob, docs/PRINTERS.md, "Who
+	// runs what"). Here it would show the save panel and write the file as
+	// root: anywhere on the disk, over a system file, or in another
+	// person's home. A job for it that reaches print_server (an old
+	// program, a hand-made request) fails.
+	BString transport;
+	if (SpoolDir()->ReadAttrString(PSRV_PRINTER_ATTR_TRANSPORT, &transport)
+			== B_OK && transport == R5_PRINT_TO_FILE_TRANSPORT) {
+		syslog(LOG_WARNING, "print_server: a Print To File job is printed by "
+			"the program that made it, not as uid 0; refused\n");
+		return B_NOT_ALLOWED;
+	}
+// SPDX-SnippetEnd
 	PrintAddOnServer addOn(driver.String());
 	return addOn.TakeJob(spoolFile, SpoolDir());
 }

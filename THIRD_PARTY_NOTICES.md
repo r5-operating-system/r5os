@@ -10,7 +10,9 @@ The preferences wrench on Settings page icons and home cards is Haiku’s unmodi
 
 The seven boot-progress icons are unmodified Haiku drawings, MIT, copyright Haiku, Inc. and its contributors: Kernel, Harddisk_Development, Devices, Harddisk, Virtual_Memory, Config_Folder, and Window. The SVGs and the list are in `distro/artwork/boot_splash/icons-src/`. `SOURCES.md` names each file. The 308×80 strip is built from renders of those SVGs.
 
-The Back, Forward, Up, and Home pictures in `libr5icons.so` are unmodified HVIF from Haiku’s `src/kits/tracker/TrackerIcons.rdef` (`R_ResBackNav`, `R_ResForwNav`, `R_ResUpNav`, `R_HomeDirIcon`). The bytes live in `distro/icons/standard_icons.inc`. The Open Tracker notice is `distro/icons/TRACKER_ICON_NOTICE.txt`. The open and closed locks are unmodified HVIF of Haiku’s `Action_Login` and `Action_Logout` artwork. The bytes live in `distro/icons/lock_icons.inc`. The MIT notice is `distro/icons/HAIKU_ICON_NOTICE.txt`. The C++ around them is MIT (`docs/LICENSING.md`), so any application can link the library. The picture bytes keep their own notices. Those pictures do not get the preferences wrench. Settings does not read Tracker’s private resources at run time. `r5_button_set_lock()` is the public call that puts one of those locks on a button.
+The Back, Forward, Up, and Home pictures in `libr5icons.so` are unmodified HVIF from Haiku’s `src/kits/tracker/TrackerIcons.rdef` (`R_ResBackNav`, `R_ResForwNav`, `R_ResUpNav`, `R_HomeDirIcon`), and since 9 Dec 2026 the mail folder, queries folder and Trash (`R_MailDirIcon`, `R_QueryDirIcon`, `R_TrashIcon`). The bytes live in `distro/icons/standard_icons.inc`. The Open Tracker notice is `distro/icons/TRACKER_ICON_NOTICE.txt`. The open and closed locks are unmodified HVIF of Haiku’s `Action_Login` and `Action_Logout` artwork. The bytes live in `distro/icons/lock_icons.inc`. The MIT notice is `distro/icons/HAIKU_ICON_NOTICE.txt`. The C++ around them is MIT (`docs/LICENSING.md`), so any application can link the library. The picture bytes keep their own notices. Those pictures do not get the preferences wrench. Settings does not read Tracker’s private resources at run time. `r5_button_set_lock()` is the public call that puts one of those locks on a button.
+
+Sendan (`distro/apps/sendan`) carries two pieces of Haiku Mail, both under the Open Tracker License, copyright Be Incorporated: the toolbar pictures of `src/apps/mail/pictures.rdef`, unmodified, in `MailIcons.rdef` (notice `distro/apps/sendan/MAIL_ICON_NOTICE.txt`), and the HTML-to-text filter of `src/apps/mail/Content.cpp` in `HtmlToText.cpp`, with its license header kept and R5's changes as MIT snippets. The rest of Sendan is MIT.
 
 ## Identified in this repository
 
@@ -580,6 +582,12 @@ The Linux `amdgpu` driver is not imported. The clear-state table above is the on
 Location: `distro/print/libharu`, copied to `src/libs/libharu` by `scripts/apply-print-pdf.py`.
 
 libharu 2.4.6 (tag `v2.4.6`, 26 Mar 2026), from https://github.com/libharu/libharu. Copyright (C) 1999-2006 Takeshi Kanno, (C) 2007-2009 Antony Dovgal. License: Zlib (`distro/print/libharu/LICENSE`, `LICENSES/Zlib.txt`). Unmodified; the Chinese, Japanese and Korean predefined fonts and encodings are left out, and `hpdf_config.h` is added (`distro/print/libharu/README.R5.md`, with the archive's SHA-256). Linked statically into the PDF Writer printer driver, with zlib and libpng from the image.
+
+### Epson ESC/P-R (Epson Inkjet printer driver)
+
+Location: `distro/print/escpr`, copied to `src/add-ons/print/drivers/epson_inkjet` by `scripts/apply-print-escpr.py`.
+
+Epson Inkjet Printer Driver (ESC/P-R) for Linux 1.8.10 (`epson-inkjet-printer-escpr`), Copyright (C) Seiko Epson Corporation 2000-2016, (C) AVASYS Corporation 2000-2009. License: GPL-2.0-or-later (`distro/print/escpr/COPYING`, `LICENSES/GPL-2.0-or-later.txt`). The library in `lib/` is unmodified except for one marked change in `epson-escpr-api.c`; `EscprJob.c` is the package's `src/filter.c` rewritten for the driver. R5's driver files around it are MIT; the `Epson Inkjet` add-on as a whole is GPL-2.0-or-later. Details and the archive's SHA-256: `distro/print/escpr/README.R5.md`.
 
 ### PDF Writer (Save as PDF)
 

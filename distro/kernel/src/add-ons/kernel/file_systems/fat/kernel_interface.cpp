@@ -1310,7 +1310,26 @@ dosfs_ioctl(fs_volume* volume, fs_vnode* vnode, void* cookie, uint32 op, void* b
 	switch (op) {
 #ifdef _KERNEL_MODE
 		case FAT_IOCTL_DUMP_DIR:
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		{
+		// SPDX-SnippetEnd
 			FUNCTION_START("FAT_IOCTL_DUMP_DIR\n");
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// R5 (kernel audit K5): the list goes to the system log, so only
+			// root asks for it, and the count goes back through
+			// user_memcpy() into a buffer that is the program's own.
+			if (geteuid() != 0)
+				RETURN_ERROR(B_NOT_ALLOWED);
+			bool copyCount = length >= sizeof(size_t);
+			if (copyCount && (buffer == NULL
+					|| !is_user_address_range(buffer, sizeof(size_t))))
+				RETURN_ERROR(B_BAD_ADDRESS);
+			// SPDX-SnippetEnd
 
 			locker.SetTo(bsdNode->v_vnlock->haikuRW, false);
 
@@ -1318,16 +1337,49 @@ dosfs_ioctl(fs_volume* volume, fs_vnode* vnode, void* cookie, uint32 op, void* b
 			if (status != B_OK)
 				RETURN_ERROR(status);
 
-			size_t count;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			size_t count = 0;
+			// SPDX-SnippetEnd
 			status = dprintf_fat_dir(bsdVolume, bsdNode, count);
-			if (length >= sizeof(count))
-				memcpy(buffer, &count, sizeof(count));
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			locker.Unlock();
+			if (copyCount && user_memcpy(buffer, &count, sizeof(count)) != B_OK)
+				RETURN_ERROR(B_BAD_ADDRESS);
+			// SPDX-SnippetEnd
 
 			break;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		}
+		// SPDX-SnippetEnd
 
 		case FAT_IOCTL_GET_UTF16_LONGNAME:
 		{
 			FUNCTION_START("FAT_IOCTL_GET_UTF16_LONGNAME\n");
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// R5 (kernel audit K5): the buffer is the program's. It is read
+			// into the kernel before any lock is taken (a directory's name
+			// comes in it), the name is built there, and the same bytes go
+			// back with user_memcpy() once the locks are gone.
+			uint16 nameBuffer[WIN_MAXLEN + 1];
+			size_t nameBytes = min_c(length, sizeof(nameBuffer));
+			size_t nameUnits = nameBytes / 2;
+			if (buffer == NULL || nameUnits == 0
+				|| !is_user_address_range(buffer, nameBytes)
+				|| user_memcpy(nameBuffer, buffer, nameBytes) != B_OK)
+				RETURN_ERROR(B_BAD_ADDRESS);
+			char inputName[sizeof(nameBuffer) + 1];
+			memcpy(inputName, nameBuffer, nameBytes);
+			inputName[nameBytes] = '\0';
+			// SPDX-SnippetEnd
 
 			msdosfsmount* fatVolume = reinterpret_cast<msdosfsmount*>(bsdVolume->mnt_data);
 			denode* fatNode = reinterpret_cast<denode*>(bsdNode->v_data);
@@ -1355,7 +1407,12 @@ dosfs_ioctl(fs_volume* volume, fs_vnode* vnode, void* cookie, uint32 op, void* b
 			if (bsdNode->v_type == VDIR) {
 				daddr_t dirClust;
 				u_long dirOffset;
-				ComponentName bsdName(0, NOCRED, LOOKUP, 0, reinterpret_cast<char*>(buffer));
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// R5 (kernel audit K5): the copy, not the program's buffer.
+				ComponentName bsdName(0, NOCRED, LOOKUP, 0, inputName);
+				// SPDX-SnippetEnd
 				status = B_FROM_POSIX_ERROR(
 					msdosfs_lookup_ino(parentBsdNode, NULL, bsdName.Data(), &dirClust, &dirOffset));
 				if (status != B_OK)
@@ -1377,8 +1434,14 @@ dosfs_ioctl(fs_volume* volume, fs_vnode* vnode, void* cookie, uint32 op, void* b
 				direntryOffset = clusterIndex * fatVolume->pm_bpcluster + fatNode->de_diroffset;
 			}
 
-			status = read_longname(parentBsdNode, direntryOffset, reinterpret_cast<uint16*>(buffer),
-				length / 2);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status = read_longname(parentBsdNode, direntryOffset, nameBuffer, nameUnits);
+			locker.Unlock();
+			if (status == B_OK && user_memcpy(buffer, nameBuffer, nameUnits * 2) != B_OK)
+				status = B_BAD_ADDRESS;
+			// SPDX-SnippetEnd
 		} break;
 #endif
 		default:
