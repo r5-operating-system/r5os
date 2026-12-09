@@ -11,6 +11,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 <!-- changelog-archive: end -->
 ## 2026-12-09 - R5Book: after #5096, #5109 and #5110 (keep only once they are merged)
 
+## 2026-12-09 - System services: notifications, printing, the system log and CD lookup stay out of other people's files (root services audit, part 1)
+
+- **Problem:** the root services audit (`docs/reviews/AUDIT-ROOT-SERVICES-2026-12.md`, PR #5120) found uid 0 services that write in a home the administrator owns by plain `open()` (a link put there sends the write anywhere), that act on any program's messages, or that leave a person's data readable by others. This part covers R10 (notification_server), R14, R17, R18 and R19 (power_daemon), plus the shared calls the other parts use.
+- **What changed:**
+  - libr5admin: `r5_admin_replace_home_file()` and `r5_admin_read_home_file()` read and write a file in a home without following a link anywhere on the way, never block on a FIFO, and give new files and folders to the home's owner; `r5_admin_become()` gives up uid 0 for an account for good. Added at the end of `<R5Admin.h>`, documented in `docs/LIBR5.md`.
+  - notification_server (the uid 0 copy for the Sign in screen, R10, R14): makes no cache folder in the administrator's home, reads its settings through `r5_admin_read_home_file()`, starts no program when a notification is clicked (it only closes), and its window takes only real clicks and key presses (`r5_admin_new_input_filter()`). The per-person copy Login starts is unchanged.
+  - print_server (R17): a job moved into the printer folder is checked on the open file and gets mode 0600, so another account can no longer read a queued document. The printers folder is made 0755 instead of 0777.
+  - syslog_daemon (R18), copied into `distro/rest`: ignores B_QUIT_REQUESTED and B_ABOUT_REQUESTED from other programs; log listeners are taken only on its admin port from uid 0, kept as copies (Haiku stored a pointer to a messenger on the stack), at most 16, and sent with timeout 0 so a full listener cannot stop the log.
+  - cddb_lookup (R18), copied into `distro/rest`: the launch_daemon job runs as uid 0 on every mount and reads answers over plain HTTP; it now gives up uid 0 for the person whose desktop is shown (who also has the CD drives) and does nothing when nobody is shown.
+  - power_daemon (R19): at most 8 watchers per team and 64 in all.
+- **Whole-stack search:** every uid 0 service in `data/launch/system` was checked for `open`, `creat`, `chmod`, `chown`, `rename` and `BFile` in a home. The media, mount, SMB and Bluetooth cases are in the other parts of this round; input_server's (keymap, keyboard and mouse settings) is in the input_server round.
+- **Limits:** syslog listeners from other programs are no longer accepted (no program in the tree uses them). The CD lookup does not run for a CD inserted while nobody is signed in. The printer folders stay 0755, so the names of queued jobs are still visible to everyone, not their contents.
+- **Tested:** not built and not run (no build in this session). The lead builds; checklist in the ready-to-build note.
 ## 2026-12-09 - Settings: Rename saves the computer's name for the administrator
 
 - **Problem:** Rename… on Information and Discovery called `sethostname()`, which opens `/boot/system/settings/network/hostname` itself. That folder is root's since #4786, so for the administrator (uid 1000 and up) Rename always said "The name could not be saved." Found during the distro reuse audit while fixing Discovery's other switch.
