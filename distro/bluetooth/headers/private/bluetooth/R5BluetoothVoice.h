@@ -3,8 +3,8 @@
  * Copyright 2026 R5OS Contributors
  *
  * The voice node of the h2generic driver (docs/BLUETOOTH.md, step 7c).
- * Only when the driver settings file (~/config/settings/kernel/drivers/
- * h2generic) says "bt_voice true", h2generic publishes
+ * Only when the driver settings file (/boot/system/settings/kernel/
+ * drivers/h2generic) says "bt_voice true", h2generic publishes
  * /dev/bluetooth/voice/<n> for each radio. While a SCO or eSCO link is up
  * it runs the radio's isochronous endpoints, and the node carries that
  * link's HCI SCO packets (Core 5.4, Vol 4, Part E, 5.4.3):

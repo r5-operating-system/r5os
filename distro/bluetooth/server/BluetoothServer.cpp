@@ -1392,11 +1392,13 @@ BluetoothServer::_R5VoiceEnabled()
 	// The same file and line the h2generic driver reads (step 7c). By
 	// path: a bare name would follow this service's home folder, while
 	// the kernel reads the boot volume's settings.
+	// The system folder first, as the kernel reads it (home layout, 9 Dec
+	// 2026); the old place in /boot/home until R5 2027.1.
 	void* settings = load_driver_settings(
-		"/boot/home/config/settings/kernel/drivers/h2generic");
+		"/boot/system/settings/kernel/drivers/h2generic");
 	if (settings == NULL) {
 		settings = load_driver_settings(
-			"/boot/system/settings/kernel/drivers/h2generic");
+			"/boot/home/config/settings/kernel/drivers/h2generic");
 	}
 	bool enabled = get_driver_boolean_parameter(settings, "bt_voice", false,
 		true);
