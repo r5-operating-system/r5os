@@ -652,8 +652,8 @@ WorkerThread::_ProcessZipPackages(const char* sourcePath,
 		status_t ret = entry.GetPath(&path);
 		if (ret != B_OK)
 			return ret;
-		// SPDX-SnippetEnd
 		ret = unzipEngine->SetTo(path.Path(), targetPath);
+		// SPDX-SnippetEnd
 		if (ret != B_OK)
 			return ret;
 
