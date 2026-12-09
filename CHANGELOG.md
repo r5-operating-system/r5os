@@ -10,6 +10,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-09 - Kernel: NVMe, USB, sound and card reader behind the IOMMU (round 3, not built yet)
+
+- Problem: with the IOMMU on, only compat `bus_dma` devices (Wi-Fi, network) could be translated. NVMe, xHCI USB, HD Audio and the Realtek card reader handed their devices physical addresses from `get_memory_map()`, so they had to stay in pass-through (#5069, #5071, #5072, #5073).
+- What changed: each of the four drivers asks for translation under its own name (`nvme_disk`, `xhci`, `hda`, `rtsx`) and gives its device only addresses from the DMA layer. Translation stays opt-in per driver through `iommu_translate`; without the line every device stays in pass-through and behaves as before.
+  - NVMe: every libnvme allocation (queues, identify and log pages, PRP lists, APST table, trim ranges) is mapped for the controller being opened and unmapped before it is freed; identify-controller now goes into DMA memory instead of the heap; the data path uses device addresses (bounced through `DMABuffer::DeviceVecs()`, direct ones mapped around the request). The controller memory buffer stays off.
+  - USB: xhci maps the USB stack's chunk pool once per controller and its own areas (DCBA, scratchpads, ERST, contexts, rings) one by one; physical transfers (`usb_disk`) are mapped per TD. Fixed on the way: a failed ERST allocation deleted the DCBA twice, and teardown freed memory before the controller had halted.
+  - HD Audio: CORB, RIRB, the position buffer, stream buffers and BDLs are mapped. Fixed on the way: a failed start leaked the CORB area and left stale area ids.
+  - Card reader: the command and ADMA buffer is mapped at attach, and transfers use the device addresses of `mmc_disk`'s `DMAResource`. The RTS5228 part is unchanged (clean room).
+  - `DMAResource` keeps every mapping in its `DMABuffer`, hands out device addresses (`DeviceAddress()`, `DeviceVecs()`, R5Book "DMA for drivers") and unmaps what it mapped, not the vecs an `IOOperation` may have cut. It no longer refuses a device address that differs from the physical one.
+  - Stick tools: three boots on one stick (pass-through; card reader translated; all four plus Wi-Fi translated), with a domain check per device and data checks for the boot volume, NVMe, USB, the SD card and sound.
+- Limits: AMD64 and AMD-Vi only. A translated xHCI can reach the whole USB chunk pool, which all USB controllers share. EHCI, OHCI and UHCI are not translated. The USB stack's 32-bit pool and the card reader still need memory below 4 GiB in pass-through. The beep check needs a person to listen.
+- Test: **not built yet**, not run in QEMU, not on hardware. Lead builds and runs QEMU (q35, `amd-iommu,dma-remap=on`, NVMe, qemu-xhci with a usb-storage disk, intel-hda), each device in pass-through and translated. The card reader can only be tested on hardware.
 ## 2026-12-08 - Drivers: virtio-net reports link-state changes
 
 - Problem: the ethernet device module asks link-capable drivers for a

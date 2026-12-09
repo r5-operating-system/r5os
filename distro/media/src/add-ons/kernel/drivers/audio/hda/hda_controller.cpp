@@ -5,6 +5,9 @@
  * Authors:
  *		Ithamar Adema, ithamar AT unet DOT nl
  *		Axel Dörfler, axeld@pinc-software.de
+ *
+ * R5 changes (the DMA layer, DMA.h) are marked with SPDX-Snippet tags,
+ * copyright 2026 R5 Operating System Contributors, MIT.
  */
 
 
@@ -524,6 +527,110 @@ reset_controller(hda_controller* controller)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The controller's device in the DMA layer, translated if the kernel
+	settings say "iommu_translate hda". Called with the controller reset,
+	before it gets its first address. Without the layer the addresses stay
+	physical; an error from request_translation() leaves it in pass-through.
+*/
+static void
+hda_dma_start(hda_controller* controller)
+{
+	if (controller->dma != NULL)
+		return;
+	if (get_module(B_DMA_MODULE_NAME, (module_info**)&controller->dma)
+			!= B_OK) {
+		controller->dma = NULL;
+		return;
+	}
+
+	const pci_info& info = controller->pci_info;
+	if (controller->dma->get_pci_device(0, info.bus, info.device,
+			info.function, &controller->dma_device) != B_OK) {
+		controller->dma_device = NULL;
+		put_module(B_DMA_MODULE_NAME);
+		controller->dma = NULL;
+		return;
+	}
+	controller->dma->request_translation(controller->dma_device, "hda");
+
+	dma_device_info dmaInfo;
+	dmaInfo.size = sizeof(dmaInfo);
+	if (controller->dma->get_device_info(controller->dma_device, &dmaInfo)
+			== B_OK) {
+		dprintf("hda: DMA device %02x:%02x.%x, %s\n", dmaInfo.pci_bus,
+			dmaInfo.pci_device, dmaInfo.pci_function,
+			dmaInfo.mode == B_DMA_TRANSLATED ? "translated"
+				: dmaInfo.mode == B_DMA_PASS_THROUGH ? "pass-through"
+				: "no IOMMU");
+	}
+}
+
+
+//! After every area of the controller is unmapped and freed.
+static void
+hda_dma_stop(hda_controller* controller)
+{
+	if (controller->dma == NULL)
+		return;
+	controller->dma->put_device(controller->dma_device);
+	controller->dma_device = NULL;
+	put_module(B_DMA_MODULE_NAME);
+	controller->dma = NULL;
+}
+
+
+/*!	The device address of a contiguous \a area at \a physical. The
+	controller reads and writes it (CORB, RIRB, positions, buffers, BDL).
+	On an error the caller still owns the area.
+*/
+static status_t
+hda_dma_map_area(hda_controller* controller, area_id area,
+	phys_addr_t physical, phys_addr_t* _deviceAddress)
+{
+	if (controller->dma_device == NULL) {
+		*_deviceAddress = physical;
+		return B_OK;
+	}
+
+	area_info info;
+	status_t status = get_area_info(area, &info);
+	if (status != B_OK)
+		return status;
+
+	generic_addr_t deviceAddress;
+	status = controller->dma->map_physical(controller->dma_device, physical,
+		info.size, B_DMA_IO | B_READ_DEVICE, &deviceAddress);
+	if (status != B_OK) {
+		dprintf("hda: cannot map %s: %s\n", info.name, strerror(status));
+		return status;
+	}
+	*_deviceAddress = deviceAddress;
+	return B_OK;
+}
+
+
+//! Unmaps an area of hda_dma_map_area() and deletes it.
+static void
+hda_dma_delete_area(hda_controller* controller, area_id area,
+	phys_addr_t deviceAddress)
+{
+	if (area < 0)
+		return;
+	if (controller->dma_device != NULL) {
+		area_info info;
+		if (get_area_info(area, &info) == B_OK) {
+			controller->dma->unmap_physical(controller->dma_device,
+				deviceAddress, info.size);
+		}
+	}
+	delete_area(area);
+}
+// SPDX-SnippetEnd
+
+
 /*! Allocates and initializes the Command Output Ring Buffer (CORB), and
 	Response Input Ring Buffer (RIRB) to the maximum supported size, and also
 	the DMA position buffer.
@@ -596,6 +703,11 @@ init_corb_rirb_pos(hda_controller* controller, uint32 quirks)
 	status_t status = get_memory_map(controller->corb, memSize, &pe, 1);
 	if (status != B_OK) {
 		delete_area(controller->corb_rirb_pos_area);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		controller->corb_rirb_pos_area = B_ERROR;
+		// SPDX-SnippetEnd
 		return status;
 	}
 
@@ -604,26 +716,42 @@ init_corb_rirb_pos(hda_controller* controller, uint32 quirks)
 			pe.address, B_UNCACHED_MEMORY);
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The controller gets the device address (DMA.h); the memory type
+	// above stays a property of the physical memory.
+	phys_addr_t dmaAddress;
+	status = hda_dma_map_area(controller, controller->corb_rirb_pos_area,
+		pe.address, &dmaAddress);
+	if (status != B_OK) {
+		delete_area(controller->corb_rirb_pos_area);
+		controller->corb_rirb_pos_area = B_ERROR;
+		return status;
+	}
+	controller->corb_rirb_pos_dma = dmaAddress;
+
 	// Program CORB/RIRB for these locations
-	controller->Write32(HDAC_CORB_BASE_LOWER, (uint32)pe.address);
+	controller->Write32(HDAC_CORB_BASE_LOWER, (uint32)dmaAddress);
 	if (controller->is_64_bit) {
 		controller->Write32(HDAC_CORB_BASE_UPPER,
-			(uint32)((uint64)pe.address >> 32));
+			(uint32)((uint64)dmaAddress >> 32));
 	}
 
-	controller->Write32(HDAC_RIRB_BASE_LOWER, (uint32)pe.address + rirbOffset);
+	controller->Write32(HDAC_RIRB_BASE_LOWER, (uint32)dmaAddress + rirbOffset);
 	if (controller->is_64_bit) {
 		controller->Write32(HDAC_RIRB_BASE_UPPER,
-			(uint32)(((uint64)pe.address + rirbOffset) >> 32));
+			(uint32)(((uint64)dmaAddress + rirbOffset) >> 32));
 	}
 
 	// Program DMA position update
 	controller->Write32(HDAC_DMA_POSITION_BASE_LOWER,
-		(uint32)pe.address + posOffset);
+		(uint32)dmaAddress + posOffset);
 	if (controller->is_64_bit) {
 		controller->Write32(HDAC_DMA_POSITION_BASE_UPPER,
-			(uint32)(((uint64)pe.address + posOffset) >> 32));
+			(uint32)(((uint64)dmaAddress + posOffset) >> 32));
 	}
+	// SPDX-SnippetEnd
 
 	controller->stream_positions = (uint32*)
 		((uint8*)controller->corb + posOffset);
@@ -689,11 +817,21 @@ init_corb_rirb_pos(hda_controller* controller, uint32 quirks)
 void
 hda_stream_delete(hda_stream* stream)
 {
-	if (stream->buffer_area >= 0)
-		delete_area(stream->buffer_area);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The stream was stopped and the controller reset (hda_hw_uninit()).
+	if (stream->buffer_area >= 0) {
+		hda_dma_delete_area(stream->controller, stream->buffer_area,
+			stream->physical_buffers[0]);
+	}
 
-	if (stream->buffer_descriptors_area >= 0)
-		delete_area(stream->buffer_descriptors_area);
+	if (stream->buffer_descriptors_area >= 0) {
+		hda_dma_delete_area(stream->controller,
+			stream->buffer_descriptors_area,
+			stream->physical_buffer_descriptors);
+	}
+	// SPDX-SnippetEnd
 
 	free(stream);
 }
@@ -839,15 +977,23 @@ hda_stream_setup_buffers(hda_audio_group* audioGroup, hda_stream* stream,
 	hda_stream_reset(stream);
 
 	// Clear previously allocated memory
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The reset above stopped the stream: its addresses can go.
 	if (stream->buffer_area >= 0) {
-		delete_area(stream->buffer_area);
+		hda_dma_delete_area(stream->controller, stream->buffer_area,
+			stream->physical_buffers[0]);
 		stream->buffer_area = B_ERROR;
 	}
 
 	if (stream->buffer_descriptors_area >= 0) {
-		delete_area(stream->buffer_descriptors_area);
+		hda_dma_delete_area(stream->controller,
+			stream->buffer_descriptors_area,
+			stream->physical_buffer_descriptors);
 		stream->buffer_descriptors_area = B_ERROR;
 	}
+	// SPDX-SnippetEnd
 
 	// Find out stream format and sample rate
 	uint16 format = (stream->num_channels - 1) & 0xf;
@@ -901,6 +1047,11 @@ hda_stream_setup_buffers(hda_audio_group* audioGroup, hda_stream* stream,
 	status_t status = get_memory_map(buffer, alloc, &pe, 1);
 	if (status != B_OK) {
 		delete_area(stream->buffer_area);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		stream->buffer_area = B_ERROR;
+		// SPDX-SnippetEnd
 		return status;
 	}
 
@@ -910,6 +1061,19 @@ hda_stream_setup_buffers(hda_audio_group* audioGroup, hda_stream* stream,
 		vm_set_area_memory_type(stream->buffer_area,
 			bufferPhysicalAddress, B_UNCACHED_MEMORY);
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// From here on the buffers are known by their device address.
+	status = hda_dma_map_area(stream->controller, stream->buffer_area,
+		bufferPhysicalAddress, &bufferPhysicalAddress);
+	if (status != B_OK) {
+		delete_area(stream->buffer_area);
+		stream->buffer_area = B_ERROR;
+		return status;
+	}
+	// SPDX-SnippetEnd
 
 	dprintf("hda: %s(%s): Allocated %" B_PRIu32 " bytes for %" B_PRIu32
 		" buffers\n", __func__, desc, alloc, stream->num_buffers);
@@ -931,25 +1095,40 @@ hda_stream_setup_buffers(hda_audio_group* audioGroup, hda_stream* stream,
 		(void**)&bufferDescriptors, B_ANY_KERNEL_ADDRESS, alloc,
 		stream->controller->is_64_bit ? B_CONTIGUOUS : B_32_BIT_CONTIGUOUS,
 		B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Each error unmaps what it gives back, and leaves no area id behind
+	// for the next call or hda_stream_delete() to delete a second time.
 	if (stream->buffer_descriptors_area < B_OK) {
-		delete_area(stream->buffer_area);
-		return stream->buffer_descriptors_area;
+		status = stream->buffer_descriptors_area;
+		hda_dma_delete_area(stream->controller, stream->buffer_area,
+			stream->physical_buffers[0]);
+		stream->buffer_area = B_ERROR;
+		stream->buffer_descriptors_area = B_ERROR;
+		return status;
 	}
 
 	// Get the physical address of memory
 	status = get_memory_map(bufferDescriptors, alloc, &pe, 1);
+	if (status == B_OK && !stream->controller->dma_snooping) {
+		vm_set_area_memory_type(stream->buffer_descriptors_area,
+			pe.address, B_UNCACHED_MEMORY);
+	}
+	if (status == B_OK) {
+		status = hda_dma_map_area(stream->controller,
+			stream->buffer_descriptors_area, pe.address,
+			&stream->physical_buffer_descriptors);
+	}
 	if (status != B_OK) {
-		delete_area(stream->buffer_area);
+		hda_dma_delete_area(stream->controller, stream->buffer_area,
+			stream->physical_buffers[0]);
 		delete_area(stream->buffer_descriptors_area);
+		stream->buffer_area = B_ERROR;
+		stream->buffer_descriptors_area = B_ERROR;
 		return status;
 	}
-
-	stream->physical_buffer_descriptors = pe.address;
-
-	if (!stream->controller->dma_snooping) {
-		vm_set_area_memory_type(stream->buffer_descriptors_area,
-			stream->physical_buffer_descriptors, B_UNCACHED_MEMORY);
-	}
+	// SPDX-SnippetEnd
 
 	dprintf("hda: %s(%s): Allocated %" B_PRIu32 " bytes for %" B_PRIu32
 		" BDLEs\n", __func__, desc, alloc, bdlCount);
@@ -1272,6 +1451,13 @@ hda_hw_init(hda_controller* controller)
 		goto reset_failed;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The controller is reset and does no DMA: name its device now.
+	hda_dma_start(controller);
+	// SPDX-SnippetEnd
+
 	// Setup CORB/RIRB/DMA POS
 	status = init_corb_rirb_pos(controller, quirks);
 	if (status != B_OK) {
@@ -1336,6 +1522,22 @@ hda_hw_init(hda_controller* controller)
 
 corb_rirb_failed:
 	controller->Write32(HDAC_INTR_CONTROL, 0);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Stop the CORB and RIRB DMA before their memory goes (it was left
+	// allocated here before).
+	reset_controller(controller);
+	if (controller->corb_rirb_pos_area > 0) {
+		hda_dma_delete_area(controller, controller->corb_rirb_pos_area,
+			controller->corb_rirb_pos_dma);
+	}
+	controller->corb_rirb_pos_area = B_ERROR;
+	controller->corb = NULL;
+	controller->rirb = NULL;
+	controller->stream_positions = NULL;
+	hda_dma_stop(controller);
+	// SPDX-SnippetEnd
 
 reset_failed:
 	remove_io_interrupt_handler(controller->irq,
@@ -1413,7 +1615,12 @@ hda_hw_uninit(hda_controller* controller)
 
 	// Delete corb/rirb area
 	if (controller->corb_rirb_pos_area >= 0) {
-		delete_area(controller->corb_rirb_pos_area);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		hda_dma_delete_area(controller, controller->corb_rirb_pos_area,
+			controller->corb_rirb_pos_dma);
+		// SPDX-SnippetEnd
 		controller->corb_rirb_pos_area = B_ERROR;
 		controller->corb = NULL;
 		controller->rirb = NULL;
@@ -1433,4 +1640,10 @@ hda_hw_uninit(hda_controller* controller)
 			hda_codec_delete(controller->codecs[index]);
 	}
 	controller->active_codec = NULL;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The streams went with their codecs; every area is unmapped.
+	hda_dma_stop(controller);
+	// SPDX-SnippetEnd
 }
