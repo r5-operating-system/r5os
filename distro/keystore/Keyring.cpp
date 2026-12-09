@@ -1,10 +1,91 @@
 /*
  * Copyright 2012, Michael Lotz, mmlr@mlotz.ch. All Rights Reserved.
  * Distributed under the terms of the MIT License.
+ *
+ * R5 Operating System changes (2026) are MIT, wrapped in SPDX-Snippet
+ * markers. The notice above still applies to the rest of the file.
  */
 
 
 #include "Keyring.h"
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <ByteOrder.h>
+#include <string.h>
+
+using BSecurityKit::BPasswordHash;
+using BSecurityKit::BRandom;
+using BSecurityKit::BSealedData;
+using BSecurityKit::BSecureBuffer;
+
+
+/*!	Accounts and privilege audit P13 (9 Dec 2026). Haiku left the
+	encryption of a keyring with its own password as a TODO: any password
+	opened it. A keyring with a password is now stored as
+		"R5KR" | version 1 | 3 zero bytes | memory KiB | passes | lanes
+		(little endian uint32) | 16 byte salt | BSealedData
+	The key is Argon2id of the password (the "data" of the BPasswordKey);
+	the header and the keyring's name are the associated data, so neither
+	can be swapped. A keyring saved before this change is read once as it
+	is and sealed when it is saved again.
+*/
+static const uint8 kSealMagic[4] = { 'R', '5', 'K', 'R' };
+static const uint8 kSealVersion = 1;
+static const size_t kSealHeaderSize = 4 + 4 + 3 * 4 + 16;
+
+
+static void
+wipe_message(BMessage& message)
+{
+	char* name;
+	type_code type;
+	for (int32 count = message.CountNames(B_ANY_TYPE); count > 0
+			&& message.GetInfo(B_ANY_TYPE, 0, &name, &type) == B_OK; count--) {
+		BString field(name);
+		BSecureBuffer::WipeMessageField(message, field.String());
+	}
+	message.MakeEmpty();
+}
+
+
+static void
+write_seal_header(uint8* header, const uint8* salt,
+	const BPasswordHash::Parameters& params)
+{
+	memset(header, 0, kSealHeaderSize);
+	memcpy(header, kSealMagic, 4);
+	header[4] = kSealVersion;
+	uint32 values[3] = { B_HOST_TO_LENDIAN_INT32(params.memoryKiB),
+		B_HOST_TO_LENDIAN_INT32(params.passes),
+		B_HOST_TO_LENDIAN_INT32(params.lanes) };
+	memcpy(header + 8, values, sizeof(values));
+	memcpy(header + 20, salt, 16);
+}
+
+
+static bool
+read_seal_header(const uint8* data, size_t size, uint8* salt,
+	BPasswordHash::Parameters& params)
+{
+	if (size < kSealHeaderSize + BSealedData::kOverhead
+		|| memcmp(data, kSealMagic, 4) != 0 || data[4] != kSealVersion)
+		return false;
+	uint32 values[3];
+	memcpy(values, data + 8, sizeof(values));
+	params.memoryKiB = B_LENDIAN_TO_HOST_INT32(values[0]);
+	params.passes = B_LENDIAN_TO_HOST_INT32(values[1]);
+	params.lanes = B_LENDIAN_TO_HOST_INT32(values[2]);
+	if (params.memoryKiB < BPasswordHash::kMinMemoryKiB
+		|| params.memoryKiB > BPasswordHash::kMaxMemoryKiB
+		|| params.passes == 0 || params.passes > BPasswordHash::kMaxPasses
+		|| params.lanes == 0 || params.lanes > BPasswordHash::kMaxLanes)
+		return false;
+	memcpy(salt, data + 20, 16);
+	return true;
+}
+// SPDX-SnippetEnd
 
 
 Keyring::Keyring()
@@ -13,6 +94,12 @@ Keyring::Keyring()
 	fUnlocked(false),
 	fModified(false)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	memset(fSealSalt, 0, sizeof(fSealSalt));
+	fSealParams = BPasswordHash::DefaultParameters();
+// SPDX-SnippetEnd
 }
 
 
@@ -23,11 +110,22 @@ Keyring::Keyring(const char* name)
 	fUnlocked(false),
 	fModified(false)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	memset(fSealSalt, 0, sizeof(fSealSalt));
+	fSealParams = BPasswordHash::DefaultParameters();
+// SPDX-SnippetEnd
 }
 
 
 Keyring::~Keyring()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_WipeSecrets();
+// SPDX-SnippetEnd
 }
 
 
@@ -105,7 +203,11 @@ Keyring::Unlock(const BMessage* keyMessage)
 
 	status_t result = _DecryptFromFlatBuffer();
 	if (result != B_OK) {
-		fUnlockKey.MakeEmpty();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_WipeSecrets();
+// SPDX-SnippetEnd
 		return result;
 	}
 
@@ -122,9 +224,12 @@ Keyring::Lock()
 
 	_EncryptToFlatBuffer();
 
-	fUnlockKey.MakeEmpty();
-	fData.MakeEmpty();
-	fApplications.MakeEmpty();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Audit P23: the keys and the password are wiped, not only dropped.
+	_WipeSecrets();
+// SPDX-SnippetEnd
 	fUnlocked = false;
 }
 
@@ -156,6 +261,13 @@ Keyring::SetUnlockKey(const BMessage& keyMessage)
 	if (!fUnlocked)
 		return B_NOT_ALLOWED;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status_t status = _NewSealKey(keyMessage);
+	if (status != B_OK)
+		return status;
+// SPDX-SnippetEnd
 	fHasUnlockKey = true;
 	fUnlockKey = keyMessage;
 	fModified = true;
@@ -170,6 +282,11 @@ Keyring::RemoveUnlockKey()
 		return B_NOT_ALLOWED;
 
 	fUnlockKey.MakeEmpty();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fSealKey.Clear();
+// SPDX-SnippetEnd
 	fHasUnlockKey = false;
 	fModified = true;
 	return B_OK;
@@ -485,16 +602,54 @@ Keyring::_EncryptToFlatBuffer()
 	if (result != B_OK)
 		return result;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fHasUnlockKey) {
+		// Sealed with the keyring's own password (audit P13).
+		if (fSealKey.IsEmpty())
+			return B_NOT_ALLOWED;
+		BMallocIO plain;
+		result = container.Flatten(&plain);
+		wipe_message(container);
+		if (result != B_OK)
+			return result;
+		uint8 header[kSealHeaderSize];
+		write_seal_header(header, fSealSalt, fSealParams);
+		BMallocIO aad;
+		aad.Write(header, sizeof(header));
+		aad.Write(fName.String(), fName.Length());
+		size_t capacity = plain.BufferLength() + BSealedData::kOverhead;
+		BSecureBuffer sealed;
+		result = sealed.Allocate(capacity);
+		size_t sealedSize = 0;
+		if (result == B_OK) {
+			result = BSealedData::Seal(fSealKey, plain.Buffer(),
+				plain.BufferLength(), aad.Buffer(), aad.BufferLength(),
+				sealed.Data(), capacity, &sealedSize);
+		}
+		BSecureBuffer::WipeMemory((void*)plain.Buffer(), plain.BufferLength());
+		if (result != B_OK)
+			return result;
+		fFlatBuffer.SetSize(0);
+		fFlatBuffer.Seek(0, SEEK_SET);
+		if (fFlatBuffer.Write(header, sizeof(header)) != (ssize_t)sizeof(header)
+			|| fFlatBuffer.Write(sealed.Data(), sealedSize)
+				!= (ssize_t)sealedSize) {
+			fFlatBuffer.SetSize(0);
+			return B_NO_MEMORY;
+		}
+		fModified = false;
+		return B_OK;
+	}
+// SPDX-SnippetEnd
+
 	fFlatBuffer.SetSize(0);
 	fFlatBuffer.Seek(0, SEEK_SET);
 
 	result = container.Flatten(&fFlatBuffer);
 	if (result != B_OK)
 		return result;
-
-	if (fHasUnlockKey) {
-		// TODO: Actually encrypt the flat buffer...
-	}
 
 	fModified = false;
 	return B_OK;
@@ -507,13 +662,52 @@ Keyring::_DecryptFromFlatBuffer()
 	if (fFlatBuffer.BufferLength() == 0)
 		return B_OK;
 
-	if (fHasUnlockKey) {
-		// TODO: Actually decrypt the flat buffer...
-	}
-
 	BMessage container;
+	status_t result;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fHasUnlockKey) {
+		const uint8* data = (const uint8*)fFlatBuffer.Buffer();
+		size_t size = fFlatBuffer.BufferLength();
+		uint8 salt[16];
+		BPasswordHash::Parameters params;
+		if (read_seal_header(data, size, salt, params)) {
+			result = _DeriveSealKey(fUnlockKey, salt, params);
+			if (result != B_OK)
+				return result;
+			BMallocIO aad;
+			aad.Write(data, kSealHeaderSize);
+			aad.Write(fName.String(), fName.Length());
+			BSecureBuffer plain;
+			result = BSealedData::Open(fSealKey, data + kSealHeaderSize,
+				size - kSealHeaderSize, aad.Buffer(), aad.BufferLength(),
+				plain);
+			if (result != B_OK) {
+				// The wrong password: nothing is opened.
+				fSealKey.Clear();
+				return B_NOT_ALLOWED;
+			}
+			result = container.Unflatten((const char*)plain.Data());
+		} else {
+			// Saved before the keyring was sealed: read it as it is, and
+			// seal it with this password when it is saved.
+			fFlatBuffer.Seek(0, SEEK_SET);
+			result = container.Unflatten(&fFlatBuffer);
+			if (result == B_OK)
+				result = _NewSealKey(fUnlockKey);
+			if (result == B_OK)
+				fModified = true;
+		}
+	} else {
+// SPDX-SnippetEnd
 	fFlatBuffer.Seek(0, SEEK_SET);
-	status_t result = container.Unflatten(&fFlatBuffer);
+	result = container.Unflatten(&fFlatBuffer);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	}
+// SPDX-SnippetEnd
 	if (result != B_OK)
 		return result;
 
@@ -527,5 +721,59 @@ Keyring::_DecryptFromFlatBuffer()
 		return result;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	wipe_message(container);
+// SPDX-SnippetEnd
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+Keyring::_DeriveSealKey(const BMessage& keyMessage, const uint8* salt,
+	const BPasswordHash::Parameters& params)
+{
+	const void* password = NULL;
+	ssize_t length = 0;
+	if (keyMessage.FindData("data", B_RAW_TYPE, &password, &length) != B_OK
+		|| password == NULL || length <= 0)
+		return B_BAD_VALUE;
+	fSealKey.Clear();
+	status_t status = BPasswordHash::DeriveKey(password, (size_t)length,
+		salt, 16, params, fSealKey, BSealedData::kKeySize);
+	if (status != B_OK) {
+		fSealKey.Clear();
+		return status;
+	}
+	memcpy(fSealSalt, salt, sizeof(fSealSalt));
+	fSealParams = params;
+	return B_OK;
+}
+
+
+//! A new salt for a new or changed keyring password.
+status_t
+Keyring::_NewSealKey(const BMessage& keyMessage)
+{
+	uint8 salt[16];
+	status_t status = BRandom::Fill(salt, sizeof(salt));
+	if (status != B_OK)
+		return status;
+	return _DeriveSealKey(keyMessage, salt,
+		BPasswordHash::DefaultParameters());
+}
+
+
+void
+Keyring::_WipeSecrets()
+{
+	fSealKey.Clear();
+	wipe_message(fUnlockKey);
+	wipe_message(fData);
+	fApplications.MakeEmpty();
+}
+// SPDX-SnippetEnd
