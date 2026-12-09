@@ -36,6 +36,7 @@
 #include <AccentButton.h>
 #include <ChoiceCard.h>
 #include <WindowEffects.h>
+#include <R5Admin.h>
 // SPDX-SnippetEnd
 
 #include "BootPrompt.h"
@@ -242,6 +243,17 @@ BootPromptWindow::QuitRequested()
 	// well try to reboot. There probably isn't much else to do anyway.
 	if (alert != NULL) {
 		alert->SetShortcut(0, B_ESCAPE);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// FirstBootPrompt runs as uid 0: only the person at the screen
+		// answers (issue #5155).
+		if (r5_admin_guard_alert(alert) != B_OK) {
+			alert->Lock();
+			alert->Quit();
+			return false;
+		}
+		// SPDX-SnippetEnd
 
 		if (alert->Go() == 0) {
 			// User doesn't want to exit after all

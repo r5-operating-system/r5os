@@ -12,8 +12,10 @@ Put the module in its own directory and build it with the `Addon` rule. Install 
 
 - `/boot/system/add-ons/Settings`
 - `/boot/system/non-packaged/add-ons/Settings`
-- `/boot/home/config/add-ons/Settings`
-- `/boot/home/config/non-packaged/add-ons/Settings`
+- `~/config/add-ons/Settings`
+- `~/config/non-packaged/add-ons/Settings`
+
+`~` is the home of the person who runs Settings (`find_directory(B_USER_ADDONS_DIRECTORY)` and `B_USER_NONPACKAGED_ADDONS_DIRECTORY` in `SettingsManager.cpp`), `/boot/home/users/<name>` since 9 Dec 2026. A page there shows only in that person's Settings.
 
 The pages of the image are in `/boot/system/add-ons/Settings`, in the regular and the minimum image alike:
 

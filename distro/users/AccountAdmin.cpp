@@ -2186,14 +2186,9 @@ static admin_grant sGrants[kMaxAdminGrants];
 static const char* kGrantPath = "/boot/system/settings/r5-machine-unlock";
 static const char* kNetworkSettings = "/boot/system/settings/network";
 static const char* kMachinePrinters = "/boot/system/settings/printers";
-static const char* kUserPrinters = "/boot/home/config/settings/printers";
 static const char* kSwapSettings =
 	"/boot/system/settings/kernel/drivers/virtual_memory";
-static const char* kUserSwapSettings =
-	"/boot/home/config/settings/kernel/drivers/virtual_memory";
 static const char* kRepoSettings = "/boot/system/settings/Repositories_settings";
-static const char* kUserRepoSettings =
-	"/boot/home/config/settings/Repositories_settings";
 static const char* kPackageRepos = "/boot/system/settings/package-repositories";
 
 // SPDX-SnippetBegin
@@ -2418,35 +2413,15 @@ clear_admin_grants()
 }
 
 
-static bool
-directory_has_entries(const char* path)
-{
-	DIR* folder = opendir(path);
-	if (folder == NULL)
-		return false;
-	bool any = false;
-	while (struct dirent* entry = readdir(folder)) {
-		if (strcmp(entry->d_name, ".") != 0
-			&& strcmp(entry->d_name, "..") != 0) {
-			any = true;
-			break;
-		}
-	}
-	closedir(folder);
-	return any;
-}
-
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-// Accounts and privilege audit P17 (9 Dec 2026): these copy the
-// administrator's old settings (in the administrator's own home) into the
-// machine settings, as uid 0. "cp -R" and fopen() followed links, so a link
+// Accounts and privilege audit P17 (9 Dec 2026): these copy files out of a
+// person's home as uid 0. "cp -R" and fopen() followed links, so a link
 // there copied any file of the system (/etc/shadow) into a folder everybody
-// reads. Now only folders and plain files are copied, opened without
-// following a link, with their attributes (a printer is a folder whose
-// settings are attributes).
+// reads. Now only plain files are copied, opened without following a link,
+// with their attributes. (#5165 removed the copies of the old home's
+// printers, swap and repository settings into the machine settings.)
 static void
 copy_attributes(int fromFd, int toFd)
 {
@@ -2483,86 +2458,6 @@ copy_regular_file_fd(int fromFd, int toFd)
 			break;
 	}
 	copy_attributes(fromFd, toFd);
-}
-
-
-static void
-copy_entry_nofollow(int fromDir, const char* name, int toDir, int32 depth)
-{
-	int fromFd = openat(fromDir, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK
-		| O_CLOEXEC);
-	if (fromFd < 0)
-		return;
-	struct stat st;
-	if (fstat(fromFd, &st) != 0) {
-		close(fromFd);
-		return;
-	}
-	if (S_ISREG(st.st_mode)) {
-		int toFd = openat(toDir, name, O_WRONLY | O_CREAT | O_EXCL
-			| O_NOFOLLOW | O_CLOEXEC, 0644);
-		if (toFd >= 0) {
-			copy_regular_file_fd(fromFd, toFd);
-			close(toFd);
-		}
-	} else if (S_ISDIR(st.st_mode) && depth < 16) {
-		if (mkdirat(toDir, name, 0755) == 0 || errno == EEXIST) {
-			int toFd = openat(toDir, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW
-				| O_CLOEXEC);
-			if (toFd >= 0) {
-				copy_attributes(fromFd, toFd);
-				int listFd = dup(fromFd);
-				DIR* folder = listFd >= 0 ? fdopendir(listFd) : NULL;
-				if (folder == NULL && listFd >= 0)
-					close(listFd);
-				while (folder != NULL) {
-					struct dirent* entry = readdir(folder);
-					if (entry == NULL)
-						break;
-					if (strcmp(entry->d_name, ".") != 0
-						&& strcmp(entry->d_name, "..") != 0) {
-						copy_entry_nofollow(fromFd, entry->d_name, toFd,
-							depth + 1);
-					}
-				}
-				if (folder != NULL)
-					closedir(folder);
-				close(toFd);
-			}
-		}
-	}
-	close(fromFd);
-}
-
-
-static void
-copy_tree_if_empty(const char* from, const char* to)
-{
-	if (directory_has_entries(to) || !directory_has_entries(from))
-		return;
-	int fromFd = r5_admin_open_nofollow(from, NULL, O_RDONLY | O_DIRECTORY);
-	if (fromFd < 0)
-		return;
-	int toFd = r5_admin_open_nofollow(to, NULL, O_RDONLY | O_DIRECTORY);
-	if (toFd < 0) {
-		close(fromFd);
-		return;
-	}
-	int listFd = dup(fromFd);
-	DIR* folder = listFd >= 0 ? fdopendir(listFd) : NULL;
-	if (folder == NULL && listFd >= 0)
-		close(listFd);
-	while (folder != NULL) {
-		struct dirent* entry = readdir(folder);
-		if (entry == NULL)
-			break;
-		if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0)
-			copy_entry_nofollow(fromFd, entry->d_name, toFd, 0);
-	}
-	if (folder != NULL)
-		closedir(folder);
-	close(toFd);
-	close(fromFd);
 }
 
 
@@ -2646,7 +2541,6 @@ refresh_machine_settings_access()
 	// SPDX-SnippetEnd
 
 	mkdir(kMachinePrinters, 0755);
-	copy_tree_if_empty(kUserPrinters, kMachinePrinters);
 	chmod_settings_tree(kMachinePrinters, dirMode, fileMode, owner, gid);
 
 	mkdir("/boot/system/settings/kernel", 0755);
@@ -2655,7 +2549,6 @@ refresh_machine_settings_access()
 	chown("/boot/system/settings/kernel/drivers", 0, gid);
 	chmod("/boot/system/settings/kernel", 0755);
 	chmod("/boot/system/settings/kernel/drivers", 0755);
-	copy_file_if_missing(kUserSwapSettings, kSwapSettings);
 	if (access(kSwapSettings, F_OK) != 0) {
 		FILE* created = fopen(kSwapSettings, "w");
 		if (created != NULL)
@@ -2663,7 +2556,6 @@ refresh_machine_settings_access()
 	}
 	share_file(kSwapSettings, fileMode, owner, gid);
 
-	copy_file_if_missing(kUserRepoSettings, kRepoSettings);
 	share_file(kRepoSettings, fileMode, owner, gid);
 
 	mkdir(kPackageRepos, 0755);
@@ -2737,7 +2629,13 @@ open_account_dir(const struct passwd* pwd, bool create)
 			O_RDONLY | O_DIRECTORY, create ? 0700 : 0);
 		if (fd < 0)
 			return -1;
-		if (create && i > 0) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Review B (9 Dec 2026): also "config", which uid 0 makes when it is
+		// missing.
+		if (create) {
+		// SPDX-SnippetEnd
 			status_t status = r5_admin_set_owner(fd, pwd->pw_uid,
 				pwd->pw_gid, i == 2 ? 0700 : (mode_t)-1);
 			if (status != B_OK) {
@@ -3642,16 +3540,21 @@ static const char* kHomeLayoutMarkerPath
 	= "/boot/system/settings/r5-home-layout";
 static const char* kRootHomePath = "/boot/system/var/root";
 static const char* kOldConfigSettings = "/boot/home/config/settings";
-static const char* kOldDriverSettings
-	= "/boot/home/config/settings/kernel/drivers";
 static const char* kOldHomePackages = "/boot/home/config/packages";
-static const char* kSystemDriverSettings
-	= "/boot/system/settings/kernel/drivers";
 static const char* kSystemPackagesPath = "/boot/system/packages";
 
 // What the Sign in screen uses before anyone signs in: root's own copy.
 static const char* const kSignInSettings[] = {
 	"Locale settings", "Key_map", "Keyboard_settings", "Mouse_settings",
+	NULL
+};
+// The clock's time zone and whether the hardware clock keeps GMT, which
+// launch_daemon's InitRealTimeClockJob reads from root's settings at start
+// (review B follow-up): without them a moved disk started in GMT with a UTC
+// hardware clock. Root gets its own copy and the person keeps theirs, like
+// kSignInSettings, but a new home is not seeded with them.
+static const char* const kClockSettings[] = {
+	"Time settings", "RTC_time_settings",
 	NULL
 };
 
@@ -3732,47 +3635,14 @@ write_home_layout_marker(const char* state, const char* name, uid_t uid,
 }
 
 
-/*!	Driver settings belong to the computer now (owner, 9 Dec 2026): the
-	kernel and the boot loader read /boot/system/settings/kernel/drivers.
-	The old files are copied there (a file already there wins), so a
-	setting such as "gpu false" stays. Root gets its own copy of what the
-	Sign in screen uses. Only plain files, opened without following a link.
+/*!	Root gets its own copy of what the Sign in screen uses. Only plain
+	files, opened without following a link. The old home's driver settings
+	are not copied (#5165): R5 was not released with the old layout, so no
+	disk that is updated still has them.
 */
 static void
 copy_old_home_settings()
 {
-	mkdir("/boot/system/settings/kernel", 0755);
-	mkdir(kSystemDriverSettings, 0755);
-	int dirFd = r5_admin_open_nofollow(kOldDriverSettings, NULL,
-		O_RDONLY | O_DIRECTORY);
-	if (dirFd >= 0) {
-		int listFd = dup(dirFd);
-		DIR* dir = listFd >= 0 ? fdopendir(listFd) : NULL;
-		if (dir == NULL && listFd >= 0)
-			close(listFd);
-		while (dir != NULL) {
-			struct dirent* entry = readdir(dir);
-			if (entry == NULL)
-				break;
-			if (entry->d_name[0] == '.')
-				continue;
-			BString from(kOldDriverSettings);
-			from << '/' << entry->d_name;
-			BString to(kSystemDriverSettings);
-			to << '/' << entry->d_name;
-			if (access(to.String(), F_OK) == 0)
-				continue;
-			copy_file_if_missing(from.String(), to.String());
-			if (access(to.String(), F_OK) == 0) {
-				syslog(LOG_NOTICE, "Login: driver settings %s copied to %s",
-					entry->d_name, kSystemDriverSettings);
-			}
-		}
-		if (dir != NULL)
-			closedir(dir);
-		close(dirFd);
-	}
-
 	mkdir("/boot/system/var", 0755);
 	mkdir(kRootHomePath, 0700);
 	BString rootSettings(kRootHomePath);
@@ -3785,6 +3655,14 @@ copy_old_home_settings()
 		from << '/' << kSignInSettings[i];
 		BString to(rootSettings);
 		to << '/' << kSignInSettings[i];
+		copy_file_if_missing(from.String(), to.String());
+	}
+	// The clock, when root has none (review B follow-up).
+	for (int32 i = 0; kClockSettings[i] != NULL; i++) {
+		BString from(kOldConfigSettings);
+		from << '/' << kClockSettings[i];
+		BString to(rootSettings);
+		to << '/' << kClockSettings[i];
 		copy_file_if_missing(from.String(), to.String());
 	}
 }
@@ -3936,9 +3814,210 @@ relink_old_home_links(int dirFd, const char* newHome, dev_t device,
 }
 
 
+// What only root uses, even when the old walk gave it to the person:
+// mount_server's list of everyone's network shares.
+static const char* const kRootOnlySettings[] = {
+	"network_shares",
+	NULL
+};
+
+
+static bool
+is_listed_name(const char* name, const char* const* list)
+{
+	for (int32 i = 0; list[i] != NULL; i++) {
+		if (strcmp(name, list[i]) == 0)
+			return true;
+	}
+	return false;
+}
+
+
+//!	Renames \a name to root's folder; a name already there is kept, and
+//!	this one gets ".old-<n>".
+static bool
+move_to_root_settings(int fromFd, const char* name, int toFd,
+	BString& target)
+{
+	target = name;
+	struct stat st;
+	for (int32 i = 1; fstatat(toFd, target.String(), &st,
+			AT_SYMLINK_NOFOLLOW) == 0; i++) {
+		if (i >= 100)
+			return false;
+		target.SetToFormat("%s.old-%" B_PRId32, name, i);
+	}
+	if (renameat(fromFd, name, toFd, target.String()) != 0) {
+		syslog(LOG_ERR, "Login: root's settings %s not moved: %s", name,
+			strerror(errno));
+		return false;
+	}
+	syslog(LOG_NOTICE, "Login: settings %s are root's; now %s/config/"
+		"settings/%s", name, kRootHomePath, target.String());
+	return true;
+}
+
+
+/*!	Review B (9 Dec 2026). Before the layout change uid 0 services kept
+	their settings in /boot/home/config/settings, mount_server the shares
+	of every person. What uid 0 wrote there goes to the same place in
+	root's settings before own_tree() gives the home to its person, so the
+	person never gets a file of root's. The Sign in files and the clock
+	files stay with the person: root already has its own copy
+	(copy_old_home_settings()).
+	Only when the old walk gave the home to the person (\a walkDone) does
+	uid 0 tell root's files apart; otherwise every file has uid 0, and
+	only kRootOnlySettings move. Nothing is followed and no other volume
+	is entered.
+*/
+static void
+move_root_settings(int fromFd, int toFd, dev_t device, bool walkDone,
+	int32 depth)
+{
+	int listFd = dup(fromFd);
+	DIR* dir = listFd >= 0 ? fdopendir(listFd) : NULL;
+	if (dir == NULL) {
+		if (listFd >= 0)
+			close(listFd);
+		return;
+	}
+	while (struct dirent* entry = readdir(dir)) {
+		const char* name = entry->d_name;
+		if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0
+			|| (depth == 0 && (is_listed_name(name, kSignInSettings)
+				|| is_listed_name(name, kClockSettings))))
+			continue;
+		struct stat st;
+		if (fstatat(fromFd, name, &st, AT_SYMLINK_NOFOLLOW) != 0
+			|| st.st_dev != device)
+			continue;
+		if (depth == 0 && is_listed_name(name, kRootOnlySettings)) {
+			BString target;
+			if (S_ISREG(st.st_mode) && move_to_root_settings(fromFd, name,
+					toFd, target)) {
+				int fd = openat(toFd, target.String(), O_RDONLY | O_NOFOLLOW
+					| O_NONBLOCK | O_CLOEXEC);
+				if (fd >= 0) {
+					r5_admin_set_owner(fd, 0, 0, 0600);
+					close(fd);
+				}
+			}
+			continue;
+		}
+		if (!walkDone)
+			continue;
+		if (st.st_uid == 0) {
+			BString target;
+			move_to_root_settings(fromFd, name, toFd, target);
+			continue;
+		}
+		if (!S_ISDIR(st.st_mode) || depth >= 16)
+			continue;
+
+		// A folder of the person can hold a file of root's.
+		int childFd = openat(fromFd, name, O_RDONLY | O_DIRECTORY
+			| O_NOFOLLOW | O_CLOEXEC);
+		if (childFd < 0)
+			continue;
+		bool made = mkdirat(toFd, name, 0755) == 0;
+		int childToFd = openat(toFd, name, O_RDONLY | O_DIRECTORY
+			| O_NOFOLLOW | O_CLOEXEC);
+		if (childToFd >= 0) {
+			move_root_settings(childFd, childToFd, device, walkDone,
+				depth + 1);
+			close(childToFd);
+		}
+		if (made)
+			unlinkat(toFd, name, AT_REMOVEDIR);
+				// only when nothing was moved into it
+		close(childFd);
+	}
+	closedir(dir);
+}
+
+
+static bool
+is_moved_home_entry(const char* name)
+{
+	return strcmp(name, ".") != 0 && strcmp(name, "..") != 0
+		&& strcmp(name, "users") != 0 && strcmp(name, "Shared") != 0;
+}
+
+
+/*!	A name "<name>.old-<n>" that is in neither \a dirFd nor \a otherFd, the
+	way move_to_root_settings() sets a second entry aside (review B
+	follow-up). False only when a thousand are taken.
+*/
+static bool
+free_old_home_name(int dirFd, int otherFd, const char* name, BString& target)
+{
+	BString base(name);
+	// Room for ".old-<n>" in B_FILE_NAME_LENGTH.
+	if (base.Length() > B_FILE_NAME_LENGTH - 16)
+		base.Truncate(B_FILE_NAME_LENGTH - 16);
+	struct stat st;
+	for (int32 i = 1; i <= 1000; i++) {
+		target.SetToFormat("%s.old-%" B_PRId32, base.String(), i);
+		if (fstatat(dirFd, target.String(), &st, AT_SYMLINK_NOFOLLOW) != 0
+			&& (otherFd < 0 || fstatat(otherFd, target.String(), &st,
+				AT_SYMLINK_NOFOLLOW) != 0)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+
+/*!	Review B (9 Dec 2026): a move that stops half way puts everything in
+	"moving" back into /boot/home, so the old layout stays whole (one
+	renameat() each). Review B follow-up: a name that is in both places was
+	made again in /boot/home after the first was moved, so the one in
+	/boot/home is the newer one: it is set aside as "<name>.old-<n>" and the
+	moved one goes back under its name. Nothing stays in "moving", so a
+	leftover never blocks the next attempt.
+*/
+static void
+put_back_old_home_entries(int homeFd, int movingFd)
+{
+	int listFd = dup(movingFd);
+	DIR* dir = listFd >= 0 ? fdopendir(listFd) : NULL;
+	if (dir == NULL) {
+		if (listFd >= 0)
+			close(listFd);
+		return;
+	}
+	while (struct dirent* entry = readdir(dir)) {
+		const char* name = entry->d_name;
+		if (!is_moved_home_entry(name))
+			continue;
+		struct stat st;
+		if (fstatat(homeFd, name, &st, AT_SYMLINK_NOFOLLOW) == 0) {
+			BString aside;
+			if (!free_old_home_name(homeFd, movingFd, name, aside)
+				|| renameat(homeFd, name, homeFd, aside.String()) != 0) {
+				syslog(LOG_ERR, "Login: %s could not be put back in "
+					"/boot/home", name);
+				continue;
+			}
+			syslog(LOG_NOTICE, "Login: the newer /boot/home/%s is now "
+				"/boot/home/%s", name, aside.String());
+		}
+		if (renameat(movingFd, name, homeFd, name) != 0) {
+			syslog(LOG_ERR, "Login: %s could not be put back in /boot/home",
+				name);
+		}
+	}
+	closedir(dir);
+}
+
+
 /*!	Moves what is in /boot/home (but users and Shared) into "moving".
-	Returns B_BUSY when /boot/home/config is still a mount point (a kernel
-	from before mounted the home packages there).
+	Every entry is checked first: on the same volume (B_BUSY when one is a
+	mount point, such as /boot/home/config under a kernel from before that
+	mounted the home packages there). A name already in "moving" is not
+	replaced: the entry from /boot/home goes there as "<name>.old-<n>"
+	(review B follow-up). When a rename still fails, what was moved goes
+	back (put_back_old_home_entries()).
 */
 static status_t
 move_old_home_entries(const char* moving, home_walk& walk)
@@ -3965,15 +4044,18 @@ move_old_home_entries(const char* moving, home_walk& walk)
 	status_t status = B_OK;
 	int listFd = dup(homeFd);
 	DIR* dir = listFd >= 0 ? fdopendir(listFd) : NULL;
-	if (dir == NULL && listFd >= 0)
-		close(listFd);
-	while (dir != NULL) {
-		struct dirent* entry = readdir(dir);
-		if (entry == NULL)
-			break;
+	if (dir == NULL) {
+		if (listFd >= 0)
+			close(listFd);
+		close(movingFd);
+		close(homeFd);
+		return B_NO_MEMORY;
+	}
+
+	// First check them all, so a move does not stop half way.
+	while (struct dirent* entry = readdir(dir)) {
 		const char* name = entry->d_name;
-		if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0
-			|| strcmp(name, "users") == 0 || strcmp(name, "Shared") == 0)
+		if (!is_moved_home_entry(name))
 			continue;
 		struct stat st;
 		if (fstatat(homeFd, name, &st, AT_SYMLINK_NOFOLLOW) != 0)
@@ -3986,20 +4068,56 @@ move_old_home_entries(const char* moving, home_walk& walk)
 			status = B_BUSY;
 			break;
 		}
-		if (renameat(homeFd, name, movingFd, name) != 0) {
-			syslog(LOG_ERR, "Login: /boot/home/%s not moved: %s", name,
-				strerror(errno));
-			status = errno;
-			break;
-		}
-		walk.count++;
-		if (walk.progress != NULL)
-			walk.progress(walk.count, walk.cookie);
 	}
-	if (dir != NULL)
-		closedir(dir);
+
+	if (status == B_OK) {
+		rewinddir(dir);
+		while (struct dirent* entry = readdir(dir)) {
+			const char* name = entry->d_name;
+			if (!is_moved_home_entry(name))
+				continue;
+			// Review B follow-up: a name already in "moving" (an earlier
+			// attempt was cut off, and the name was made again in
+			// /boot/home) refused the move on every try, and the only
+			// administrator could not sign in. As in move_to_root_settings(),
+			// the newer one, the one in /boot/home, gets "<name>.old-<n>";
+			// renameat() would replace the one in "moving".
+			const char* targetName = name;
+			BString aside;
+			struct stat st;
+			if (fstatat(movingFd, name, &st, AT_SYMLINK_NOFOLLOW) == 0) {
+				if (!free_old_home_name(movingFd, homeFd, name, aside)) {
+					status = B_FILE_EXISTS;
+					syslog(LOG_ERR, "Login: /boot/home/%s is also in %s; no "
+						"free name to set it aside", name, moving);
+					break;
+				}
+				targetName = aside.String();
+				syslog(LOG_NOTICE, "Login: /boot/home/%s is also in %s; the "
+					"newer one is moved as %s", name, moving, targetName);
+			}
+			if (renameat(homeFd, name, movingFd, targetName) != 0) {
+				status = errno;
+				syslog(LOG_ERR, "Login: /boot/home/%s not moved: %s", name,
+					strerror(status));
+				break;
+			}
+			walk.count++;
+			if (walk.progress != NULL)
+				walk.progress(walk.count, walk.cookie);
+		}
+	}
+	closedir(dir);
+
+	if (status != B_OK) {
+		// Also what an earlier, cut off attempt moved.
+		put_back_old_home_entries(homeFd, movingFd);
+		syslog(LOG_ERR, "Login: the home stays in /boot/home");
+	}
 	close(movingFd);
 	close(homeFd);
+	if (status != B_OK)
+		rmdir(moving);
 	return status;
 }
 
@@ -4123,6 +4241,26 @@ move_first_home(const char* name, uid_t uid, gid_t gid,
 				close(movingFd);
 				return status;
 			}
+
+			// Root's own settings go to root before own_tree() below. The
+			// old walk gave /boot/home itself to the person last.
+			struct stat homeStat;
+			bool walkDone = lstat(kHome, &homeStat) == 0
+				&& homeStat.st_uid == uid;
+			BString rootSettings(kRootHomePath);
+			rootSettings << "/config/settings";
+			int fromFd = r5_admin_open_nofollow(moving.String(),
+				"config/settings", O_RDONLY | O_DIRECTORY);
+			int toFd = r5_admin_open_nofollow(rootSettings.String(), NULL,
+				O_RDONLY | O_DIRECTORY);
+			if (fromFd >= 0 && toFd >= 0) {
+				move_root_settings(fromFd, toFd, movingStat.st_dev, walkDone,
+					0);
+			}
+			if (fromFd >= 0)
+				close(fromFd);
+			if (toFd >= 0)
+				close(toFd);
 			relink_old_home_links(movingFd, target.String(),
 				movingStat.st_dev, 0);
 			// The Home folder's own window and icon attributes.
