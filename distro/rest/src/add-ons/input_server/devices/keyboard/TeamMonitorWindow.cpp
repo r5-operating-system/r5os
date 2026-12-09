@@ -43,6 +43,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <pwd.h>
+#include <string.h>
 
 #include <List.h>
 #include <OS.h>
@@ -466,6 +467,15 @@ TeamMonitorWindow::Enable()
 		}
 		// SPDX-SnippetEnd
 		if (IsHidden()) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The input_server is uid 0, so this window is on Login's own
+			// desktop, not on the person's. Login shows that desktop (the
+			// secure screen, as for the administrator prompt; owner's
+			// choice, 9 Dec 2026) and goes back when the window closes.
+			_LaunchInSession("open");
+			// SPDX-SnippetEnd
 			BMessage message(kMsgUpdate);
 			fUpdateRunner = new BMessageRunner(this, &message, 1000000LL);
 
@@ -485,9 +495,21 @@ TeamMonitorWindow::Enable()
 void
 TeamMonitorWindow::Disable()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool wasShown = !IsHidden();
+	// SPDX-SnippetEnd
 	delete fUpdateRunner;
 	fUpdateRunner = NULL;
 	Hide();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Back to the person's desktop (Login decides; not behind the lock).
+	if (wasShown)
+		_LaunchInSession("close");
+	// SPDX-SnippetEnd
 	fListView->DeselectAll();
 	for (int32 i = 0; i < fListView->FullListCountItems(); i++) {
 		TeamListItem* item = dynamic_cast<TeamListItem*>(fListView->FullListItemAt(i));
@@ -797,7 +819,9 @@ TeamMonitorWindow::_SessionAppRunning(const char* signature) const
 void
 TeamMonitorWindow::_LaunchInSession(const char* program)
 {
-	if (!_RefreshSession())
+	// "close" goes also when nobody is shown any more (the lock): Login
+	// then only forgets that the team monitor was open.
+	if (strcmp(program, "close") != 0 && !_RefreshSession())
 		return;
 	BMessenger login("application/x-vnd.Haiku-Login");
 	BMessage request(kTeamMonitorLaunchRequest);

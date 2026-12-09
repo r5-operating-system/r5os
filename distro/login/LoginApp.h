@@ -162,6 +162,14 @@ private:
 	bigtime_t		fShownSince;
 	BMessageRunner*	fElevationRunner;
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Accounts and privilege audit P1 (9 Dec 2026): the team monitor is
+	// open on Login's own desktop (the secure screen), so Login does not
+	// switch back to the person's desktop until it closes.
+	bool			fTeamMonitorOpen;
+// SPDX-SnippetEnd
 };
 
 

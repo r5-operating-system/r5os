@@ -416,6 +416,11 @@ LoginApp::LoginApp()
 	fShownSince(0),
 	fElevationRunner(NULL)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fTeamMonitorOpen = false;
+// SPDX-SnippetEnd
 }
 
 
@@ -556,16 +561,24 @@ LoginApp::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 			// Deskbar itself, as root. Login starts them as the person
 			// whose desktop is shown, and only for the uid the team
 			// monitor saw.
+			// "open" shows Login's own desktop (the secure screen, as for
+			// the administrator prompt; owner's choice, 9 Dec 2026), where
+			// the team monitor's window is; "close" goes back. "close" is
+			// taken also behind the lock: it only ends the team monitor's
+			// turn, the looper decides whether to switch.
 			uid_t shownUid = (uid_t)atomic_get(&app->fActiveUid);
 			uid_t askedUid = (uid_t)request->GetInt32("uid", -1);
-			if (sender.uid != 0 || atomic_get(&app->fLocked) != 0
-				|| shownUid < kMinPersonUid || askedUid != shownUid) {
+			BString program(request->GetString("program", ""));
+			bool closing = program == "close";
+			if (sender.uid != 0 || (!closing
+				&& (atomic_get(&app->fLocked) != 0
+					|| shownUid < kMinPersonUid || askedUid != shownUid))) {
 				reply->AddInt32("error", B_NOT_ALLOWED);
 				break;
 			}
 			BMessage* action = login_local_message(kTeamMonitorLaunchAction);
-			action->AddString("program", request->GetString("program", ""));
-			action->AddInt32("uid", (int32)shownUid);
+			action->AddString("program", program);
+			action->AddInt32("uid", (int32)(closing ? askedUid : shownUid));
 			app->PostMessage(action);
 			delete action;
 			reply->AddInt32("error", B_OK);
@@ -816,6 +829,20 @@ LoginApp::MessageReceived(BMessage* message)
 			if (!r5_admin_is_local(message))
 				break;
 			uid_t uid = (uid_t)message->GetInt32("uid", -1);
+			BString what(message->GetString("program", ""));
+			if (what == "close") {
+				if (!fTeamMonitorOpen)
+					break;
+				fTeamMonitorOpen = false;
+				// Back to the person, unless the lock, another person or
+				// the administrator prompt took the screen meanwhile.
+				uid_t active = (uid_t)atomic_get(&fActiveUid);
+				if (fElevationWindow == NULL && atomic_get(&fLocked) == 0
+					&& active >= kMinPersonUid && active == uid) {
+					_AppServerActivateDesktop(active);
+				}
+				break;
+			}
 			if (atomic_get(&fLocked) != 0
 				|| (uid_t)atomic_get(&fActiveUid) != uid
 				|| uid < kMinPersonUid) {
@@ -825,8 +852,11 @@ LoginApp::MessageReceived(BMessage* message)
 			if (pwd == NULL || pwd->pw_name == NULL)
 				break;
 			BString login(pwd->pw_name);
-			BString program(message->GetString("program", ""));
-			if (program == "terminal") {
+			BString program(what);
+			if (program == "open") {
+				fTeamMonitorOpen = true;
+				_AppServerActivateDesktop(0);
+			} else if (program == "terminal") {
 				_LaunchSessionAppFor(login.String(), "/system/apps/Terminal");
 			} else if (program == "desktop") {
 				// Each signed-in person has their own Tracker and Deskbar.
@@ -2474,6 +2504,14 @@ LoginApp::_AppServerCreateDesktop(uid_t uid, bool activate)
 status_t
 LoginApp::_AppServerActivateDesktop(uid_t uid)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Audit P1: Login shows a person's desktop, so the secure screen of the
+	// team monitor is over.
+	if (uid != 0)
+		fTeamMonitorOpen = false;
+// SPDX-SnippetEnd
 	BMessenger appServer("application/x-vnd.Haiku-app_server");
 	if (!appServer.IsValid())
 		return B_ERROR;
@@ -3246,7 +3284,7 @@ LoginApp::_CloseElevation(status_t result, bool switchBack)
 	r5_session_log("administrator prompt: %s",
 		result == B_OK ? "yes" : result == B_TIMED_OUT ? "no answer" : "no");
 
-	if (switchBack && atomic_get(&fLocked) == 0) {
+	if (switchBack && atomic_get(&fLocked) == 0 && !fTeamMonitorOpen) {
 		uid_t uid = (uid_t)atomic_get(&fActiveUid);
 		if (uid >= kMinPersonUid)
 			_AppServerActivateDesktop(uid);
