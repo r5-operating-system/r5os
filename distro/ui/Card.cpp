@@ -279,8 +279,7 @@ BCard::Draw(BRect updateRect)
 	// are square (0 px)
 	float radius = r5ui_modern_controls() ? roundf(be_plain_font->Size() * 8 / 12)
 		: 0.0f;
-	SetHighColor(card_fill(fStyle));
-	FillRoundRect(bounds, radius, radius);
+	r5ui_fill_round_rect(this, bounds, radius, card_fill(fStyle));
 	SetHighColor(card_border());
 	StrokeRoundRect(bounds, radius, radius);
 }

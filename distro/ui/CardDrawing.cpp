@@ -109,10 +109,8 @@ r5ui_draw_tag(BView* view, BRect frame, const char* label, const BFont& font,
 	drawing_mode oldMode = view->DrawingMode();
 	rgb_color oldLow = view->LowColor();
 
-	view->SetDrawingMode(B_OP_COPY);
-	view->SetHighColor(fill);
 	float radius = round ? frame.Height() / 2 : 0.0f;
-	view->FillRoundRect(frame, radius, radius);
+	r5ui_fill_round_rect(view, frame, radius, fill);
 
 	if (label != NULL && label[0] != '\0') {
 		font_height height;
@@ -129,6 +127,73 @@ r5ui_draw_tag(BView* view, BRect frame, const char* label, const BFont& font,
 	view->SetFont(&oldFont);
 	view->SetDrawingMode(oldMode);
 	view->SetLowColor(oldLow);
+}
+
+
+namespace {
+
+
+class FillMode {
+public:
+	FillMode(BView* view, rgb_color color)
+		:
+		fView(view),
+		fMode(view->DrawingMode())
+	{
+		view->GetBlendingMode(&fSource, &fFunction);
+		view->SetHighColor(color);
+		view->SetDrawingMode(B_OP_ALPHA);
+		view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
+	}
+
+	~FillMode()
+	{
+		fView->SetDrawingMode(fMode);
+		fView->SetBlendingMode(fSource, fFunction);
+	}
+
+private:
+	BView*			fView;
+	drawing_mode	fMode;
+	source_alpha	fSource;
+	alpha_function	fFunction;
+};
+
+
+}	// namespace
+
+
+void
+r5ui_fill_round_rect(BView* view, BRect frame, float radius, rgb_color color)
+{
+	if (view == NULL || !frame.IsValid())
+		return;
+	FillMode mode(view, color);
+	if (radius <= 0)
+		view->FillRect(frame);
+	else
+		view->FillRoundRect(frame, radius, radius);
+}
+
+
+void
+r5ui_fill_ellipse(BView* view, BRect frame, rgb_color color)
+{
+	if (view == NULL || !frame.IsValid())
+		return;
+	FillMode mode(view, color);
+	view->FillEllipse(frame);
+}
+
+
+void
+r5ui_fill_ellipse(BView* view, BPoint center, float radiusX, float radiusY,
+	rgb_color color)
+{
+	if (view == NULL)
+		return;
+	FillMode mode(view, color);
+	view->FillEllipse(center, radiusX, radiusY);
 }
 
 

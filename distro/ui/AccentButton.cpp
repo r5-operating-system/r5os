@@ -24,6 +24,7 @@
 
 #include "AccentButton.h"
 
+#include "CardDrawing.h"
 #include "R5ModernStyle.h"
 
 #include <ControlLook.h>
@@ -143,9 +144,7 @@ BAccentButton::Draw(BRect updateRect)
 	rgb_color border = tint_color(fill, 1.12f);
 
 	// The corners show the parent: the view has a transparent background.
-	SetDrawingMode(B_OP_COPY);
-	SetHighColor(fill);
-	FillRoundRect(bounds, radius, radius);
+	r5ui_fill_round_rect(this, bounds, radius, fill);
 	SetHighColor(border);
 	StrokeRoundRect(bounds, radius, radius);
 

@@ -24,6 +24,7 @@
 
 #include "SidebarItem.h"
 
+#include "CardDrawing.h"
 #include "R5ModernStyle.h"
 #include "R5UI.h"
 
@@ -245,9 +246,8 @@ BSidebarItem::DrawItem(BView* owner, BRect frame, bool complete)
 		// The row under the pointer gets a light tint of the selection
 		// blue, with the same small corner.
 		BRect mark = row.InsetByCopy(padX, 0);
-		owner->SetHighColor(mix_color(background, ui_color(B_STATUS_BAR_COLOR),
-			28));
-		owner->FillRoundRect(mark, u * 4.0f, u * 4.0f);
+		r5ui_fill_round_rect(owner, mark, u * 4.0f, mix_color(background,
+			ui_color(B_STATUS_BAR_COLOR), 28));
 	}
 	if (selected) {
 		// B_LIST_SELECTED_BACKGROUND_COLOR is gray. The row is the
@@ -261,8 +261,8 @@ BSidebarItem::DrawItem(BView* owner, BRect frame, bool complete)
 				mark = row.InsetByCopy(padX + roundf(u * 4.0f), 0);
 			corner = roundf(be_plain_font->Size() * 6 / 12);
 		}
-		owner->SetHighColor(ui_color(B_STATUS_BAR_COLOR));
-		owner->FillRoundRect(mark, corner, corner);
+		r5ui_fill_round_rect(owner, mark, corner,
+			ui_color(B_STATUS_BAR_COLOR));
 		// light text: the list colour on a light list, white on a dark one
 		// (the dark list colour on the blue was unreadable; external review
 		// 1.3)

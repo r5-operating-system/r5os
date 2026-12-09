@@ -6,6 +6,7 @@
 
 #include "PasswordControl.h"
 
+#include "CardDrawing.h"
 #include "FieldFrame.h"
 
 #include <Button.h>
@@ -763,8 +764,8 @@ BPasswordStrengthBar::Draw(BRect updateRect)
 	for (int32 i = 0; i < 4; i++) {
 		BRect part(bounds.left + i * (width + gap), bounds.top,
 			bounds.left + i * (width + gap) + width - 1, bounds.bottom);
-		SetHighColor(i < fStrength ? on : off);
-		FillRoundRect(part, bounds.Height() / 2, bounds.Height() / 2);
+		r5ui_fill_round_rect(this, part, bounds.Height() / 2,
+			i < fStrength ? on : off);
 	}
 }
 
