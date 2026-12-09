@@ -56,8 +56,8 @@ L2capEndpointManager::Bind(L2capEndpoint* endpoint, const sockaddr_l2cap& addres
 	// PSM values must be odd, and bit 8 must be 0 (Core 6.0, Vol 3, Part A,
 	// 4.2); only the first was checked.
 	if (!l2cap_parse_valid_psm(address.l2cap_psm))
-		return EINVAL;
 	// SPDX-SnippetEnd
+		return EINVAL;
 
 	WriteLocker _(fBoundEndpointsLock);
 
@@ -165,9 +165,13 @@ L2capEndpointManager::GetForChannel(uint16 cid)
 // so a connect() or shutdown() waiting on that link stayed blocked
 // (review of #4291). The endpoint lock is taken outside the channel lock:
 // Connect() holds the endpoint lock while it binds a channel.
+// SPDX-SnippetEnd
 void
 L2capEndpointManager::Disconnected(HciConnection* connection)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	L2capEndpoint** endpoints = NULL;
 	int32 count = 0;
 	{
@@ -200,9 +204,13 @@ L2capEndpointManager::Disconnected(HciConnection* connection)
 	for (int32 i = 0; i < count; i++) {
 		L2capEndpoint* endpoint = endpoints[i];
 		endpoint->_HandleLinkLost();
+	// SPDX-SnippetEnd
 		gSocketModule->notify(endpoint->socket, B_SELECT_ERROR, ENOTCONN);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		gSocketModule->release_socket(endpoint->socket);
 	}
 	free(endpoints);
+		// SPDX-SnippetEnd
 }
-// SPDX-SnippetEnd

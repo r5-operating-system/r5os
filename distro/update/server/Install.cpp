@@ -170,8 +170,8 @@ make_cache_directory()
 
 
 status_t
-download_packages(PinnedClient& client, const UpdatePlan& plan,
-	BString& error)
+download_packages(ChannelClient& client, const BString& packagesPath,
+	const UpdatePlan& plan, BString& error)
 {
 	status_t status = make_cache_directory();
 	if (status != B_OK) {
@@ -203,8 +203,8 @@ download_packages(PinnedClient& client, const UpdatePlan& plan,
 			return status;
 		}
 
-		BString urlPath("/packages/");
-		urlPath << package->file;
+		BString urlPath("/");
+		urlPath << packagesPath << "/" << package->file;
 		status = client.Get(urlPath.String(), &file, package->size, error);
 		if (status == B_OK)
 			status = file.Sync();

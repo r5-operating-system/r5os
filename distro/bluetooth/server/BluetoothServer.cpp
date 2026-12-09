@@ -614,9 +614,6 @@ void BluetoothServer::MessageReceived(BMessage* message)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 		// SPDX-License-Identifier: MIT
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-		// SPDX-License-Identifier: MIT
 		// LE pairing windows answer here; only from this process
 		// (PasskeyWindow), never from another team. The reply address
 		// proves nothing; the team token does (r5_admin_mark_local()).
@@ -633,7 +630,6 @@ void BluetoothServer::MessageReceived(BMessage* message)
 					fLocalDevicesList.ItemAt(i)->R5NamePulse();
 			}
 			break;
-		// SPDX-SnippetEnd
 
 		case BT_MSG_R5_GET_RADIO:
 			status = reply.AddBool("enabled", fRadioEnabled);
@@ -647,9 +643,6 @@ void BluetoothServer::MessageReceived(BMessage* message)
 			}
 			break;
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-		// SPDX-License-Identifier: MIT
 		// My devices on the Bluetooth page: names and states, no keys.
 		case BT_MSG_R5_GET_PAIRED:
 		{
@@ -659,11 +652,7 @@ void BluetoothServer::MessageReceived(BMessage* message)
 			break;
 		}
 
-		// SPDX-SnippetEnd
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-		// SPDX-License-Identifier: MIT
 		// Decided by the sender: only on the admin port (R5AdminRequest()),
 		// where the kernel names it. Here the reply address is whatever the
 		// sender chose.
@@ -684,7 +673,6 @@ void BluetoothServer::MessageReceived(BMessage* message)
 		case R5_ADMIN_PORT_REQUEST:
 			r5_admin_port_reply(message, fAdminPort);
 			break;
-		// SPDX-SnippetEnd
 
 		case kMsgReportStarted:
 		{
@@ -754,9 +742,6 @@ BluetoothServer::_FindAddress(BMessage* message, const bdaddr_t** _address)
 bool
 BluetoothServer::_RadioRequestAllowed(BMessage* message) const
 {
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	// While bluetooth_audio streams, an inquiry would take the radio's time
 	// slots from the audio link and make it stutter: scans wait for the end
 	// of the stream (docs/BLUETOOTH.md, step 5).
@@ -776,7 +761,6 @@ BluetoothServer::_RadioRequestAllowed(BMessage* message) const
 			}
 		}
 	}
-	// SPDX-SnippetEnd
 
 	const void* data;
 	ssize_t size;
@@ -857,9 +841,6 @@ BluetoothServer::_RadioRequestAllowed(BMessage* message) const
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 // Whether bluetooth_audio streams: it said so, and its team still lives (a
 // media_addon_server that crashed never says it stopped).
 bool
@@ -868,12 +849,8 @@ BluetoothServer::AudioStreaming() const
 	team_info info;
 	return fAudioTeam >= 0 && get_team_info(fAudioTeam, &info) == B_OK;
 }
-// SPDX-SnippetEnd
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 // The admin port (libr5admin.so): the radio switch and bluetooth_audio's
 // requests, with the sender the kernel named.
 static void
@@ -896,9 +873,6 @@ BluetoothServer::R5AdminRequest(BMessage* message, BMessage& reply,
 	BAutolock locker(fDevicesLock);
 	status_t status = B_BAD_VALUE;
 	switch (message->what) {
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		// Accounts and privilege audit P18 (9 Dec 2026): a paired device
 		// is forgotten for everybody, so only by an administrator (group
 		// admin, or the lock opened). A link is ended by the person at the
@@ -957,7 +931,6 @@ BluetoothServer::R5AdminRequest(BMessage* message, BMessage& reply,
 			status = B_OK;
 			break;
 		}
-		// SPDX-SnippetEnd
 
 		case BT_MSG_R5_SET_RADIO:
 		{
@@ -1079,12 +1052,8 @@ BluetoothServer::R5AdminRequest(BMessage* message, BMessage& reply,
 	}
 	return status;
 }
-// SPDX-SnippetEnd
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 // Whether the sender of a radio switch request may change a machine
 // setting: uid 0, or a team the person at the screen said Yes for
 // (the administrator prompt, 2 Dec 2026). The same rule as every service
@@ -1110,7 +1079,6 @@ sender_is_shown(uid_t uid)
 			== 0
 		&& result != NULL && result->pw_uid == uid;
 }
-// SPDX-SnippetEnd
 
 
 // The server's own settings: the radio switch and the pairing keys. It runs

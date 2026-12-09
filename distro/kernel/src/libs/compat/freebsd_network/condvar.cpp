@@ -75,11 +75,15 @@ cv_timedwait(struct cv* variable, struct mtx* mutex, int timeout)
 {
 	const uint32 flags = timeout ? B_RELATIVE_TIMEOUT : 0;
 	const bigtime_t bigtimeout = TICKS_2_USEC(timeout);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Ian
+	// SPDX-License-Identifier: MIT
 	int status = cv_wait_etc(variable, mutex, flags, bigtimeout);
 	// FreeBSD reports a timeout as EWOULDBLOCK, and drivers test for it.
 	if (status == B_TIMED_OUT)
 		return EWOULDBLOCK;
 	return status;
+	// SPDX-SnippetEnd
 }
 
 
