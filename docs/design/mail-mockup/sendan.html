@@ -304,6 +304,7 @@ body.modern .phead { border-radius:8px; }
 .phead .t div { color:var(--muted); }
 .phead .icon { margin-left:auto; width:48px; height:48px; position:relative; }
 .phead .icon img { position:absolute; inset:0; width:48px; height:48px; }
+.phead .icon img.ppl { inset:auto; right:-3px; bottom:-2px; width:26px; height:26px; }
 .pcontent { flex:1; flex-direction:column; gap:10px; overflow:hidden; }
 .btitle { font-weight:700; }
 .dstrip { display:flex; gap:8px; }
@@ -464,7 +465,7 @@ The route: <a href="#" style="color:var(--accent)">bike path along the river</a>
 			</div>
 			<div class="spage">
 				<div class="phead"><div class="t"><small>Accounts</small><h2>Online accounts</h2><div>Mail and other online services</div></div>
-					<div class="icon"><img src="haiku-icons/mail-app.svg" alt=""><img src="../settings-mockup/icons/prefs-wrench.svg" alt=""></div></div>
+					<div class="icon"><img src="haiku-icons/locale.svg" alt=""><img class="ppl" src="../settings-mockup/icons/people.svg" alt=""><img src="../settings-mockup/icons/prefs-wrench.svg" alt=""></div></div>
 				<div class="pcontent pageonly">
 					<span class="btitle">Accounts</span>
 					<div class="dstrip">
@@ -507,7 +508,7 @@ The route: <a href="#" style="color:var(--accent)">bike path along the river</a>
 		<li>HTML mail: BServoView on a white sheet, internet pictures held back until "Show pictures" (decision 6/9).</li>
 		<li>Deskbar mail glyph and count: R5_GLYPH_MAIL_NEW (ICONS.md:150) drawn here as a stand-in; the count beside it is decision 7.</li>
 		<li>New message: Haiku Mail's compose window and toolbar (New | Send, Signature, Save, Print, Trash). Minimal like Gmail (owner 9 Dec): To and Subject; From, Cc and Bcc behind "Cc, Bcc". Labels right-aligned (STYLE.md). Formatting bar: Writan's buttons (WritanWindow.cpp 1200-1265: undo, redo, font, size, B I U, colour, highlight, alignment, lists, image), without its Styles, Table, Find and Panel; a link glyph is missing (dashed). Attachments: a BCardStrip with the "Add attachment…" end card, as Printers and Game controllers. Spelling from Writan (libr5spell).</li>
-		<li>Settings: Accounts &gt; Online accounts, built like Printers (BCardStrip of accounts with an "Add account" end card, the chosen account below). Each card says what the account is used for (now only Mail); "Use this account for" lists one check box per service, so files, sync or VPN can be added later without a new page (owner 9 Dec 2026). Not locked (your own accounts); Defaults gray. Add account: BChoiceCards; Microsoft and Google continue in the browser (decision 4). No provider logos. Category and page icons from ../settings-mockup/icons; the page icon is Haiku Mail&#39;s until Sendan has its own.</li>
+		<li>Settings: Accounts &gt; Online accounts, built like Printers (BCardStrip of accounts with an "Add account" end card, the chosen account below). Each card says what the account is used for (now only Mail); "Use this account for" lists one check box per service, so files, sync or VPN can be added later without a new page (owner 9 Dec 2026). Not locked (your own accounts); Defaults gray. Add account: BChoiceCards; Microsoft and Google continue in the browser (decision 4). No provider logos. Category and page icons from ../settings-mockup/icons; the page icon is Haiku&#39;s Locale globe with People at the lower right and the wrench (owner 9 Dec 2026), as a proposal for a new icon.</li>
 		<li>Haiku icons converted from HVIF for this mockup only; the people and messages are made up.</li>
 	</ol>
 </div>
