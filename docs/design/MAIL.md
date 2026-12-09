@@ -22,6 +22,7 @@ Sendan is R5's email program. It looks and feels a bit like Mail on Windows (fol
 | 9 | Servo conditions | Confirmed with decision 6: scripts off, no own network traffic, internet pictures after a click, plain text without Servo |
 | 10 | Gmail and Google's paid check | **App password now, Google sign-in in test mode.** Anyone can add Gmail with a Google app password, which is free but needs 2-Step Verification. Sign in with Google stays in Google's test mode for the R5 team and testers (at most 100). Before a release the owner decides whether the yearly security assessment (CASA) is worth the money |
 | 11 | Default mail program | **Sendan** opens mail files (`text/x-email`) and `mailto:` links. Haiku's Mail stays installed and can be picked with "Open with" |
+| 12 | Microsoft: IMAP or Microsoft Graph | **Microsoft Graph from the first version** (owner: "Graph meteen"). Microsoft accounts fetch and send through Graph, not IMAP and SMTP. Graph also opens what IMAP cannot give for Microsoft later (automatic replies, server rules, categories, calendar, contacts), and it works where a Microsoft 365 administrator turned IMAP off. All other providers stay on IMAP and SMTP |
 
 ## Inventory
 
@@ -30,7 +31,7 @@ Reuse first. This is the table of rule 3 (`AGENTS.md`, `docs/LIBR5.md`), shown t
 | Piece | Exists (Haiku or R5) | Missing |
 |---|---|---|
 | A message as a file | `MAIL:` attributes and the type `text/x-email` (`headers/os/mail/E-mail.h`): `MAIL:from`, `MAIL:to`, `MAIL:subject`, `MAIL:when`, `MAIL:status`, `MAIL:flags`, `MAIL:read`, `MAIL:thread`, `MAIL:account`, `MAIL:account_id`. Indexed, so Tracker queries work. `text/x-partial-email` for a header-only message. `BEmailMessage` reads and writes them | Nothing. Sendan adds no attributes of its own in the first version |
-| Fetch and send | `mail_daemon` (`src/servers/mail`) with the add-ons `imap`, `pop3` and `smtp` (`src/add-ons/mail_daemon`), filters `spam_filter`, `match_header`, `notifier`, `fortune`. `BMailDaemon` (`MailDaemon.h`) to check now, send now, count new mail. R5 already has two fixes in `distro/mail` (POP3 flush, the obsolete UT zone) | IMAP `IDLE` (`IMAPConnectionWorker.cpp:879`: "Idle mode is not yet implemented"), delete and move on the server (`IMAPFolder.cpp:251`, `:479`, TODOs), `MOVE` and `UIDPLUS`. `STARTTLS` in SMTP and IMAP (only implicit TLS on 465 and 993 today; Microsoft and iCloud send only on 587 with STARTTLS). SASL `XOAUTH2` and `OAUTHBEARER` in IMAP and SMTP (only LOGIN, PLAIN, CRAM-MD5, DIGEST-MD5 today) |
+| Fetch and send | `mail_daemon` (`src/servers/mail`) with the add-ons `imap`, `pop3` and `smtp` (`src/add-ons/mail_daemon`), filters `spam_filter`, `match_header`, `notifier`, `fortune`. `BMailDaemon` (`MailDaemon.h`) to check now, send now, count new mail. R5 already has two fixes in `distro/mail` (POP3 flush, the obsolete UT zone) | IMAP `IDLE` (`IMAPConnectionWorker.cpp:879`: "Idle mode is not yet implemented"), delete and move on the server (`IMAPFolder.cpp:251`, `:479`, TODOs), `MOVE` and `UIDPLUS`. `STARTTLS` in SMTP and IMAP (only implicit TLS on 465 and 993 today; Microsoft and iCloud send only on 587 with STARTTLS). SASL `XOAUTH2` and `OAUTHBEARER` in IMAP and SMTP (only LOGIN, PLAIN, CRAM-MD5, DIGEST-MD5 today). A `graph` protocol add-on for Microsoft (decision 12) |
 | Account settings | `BMailAccounts`, `BMailAccountSettings` (`MailSettings.h`), one BMessage file per account in `~/config/settings/Mail/accounts/`. Haiku's E-mail preferences (`src/preferences/mail`) with `AutoConfig` (MX lookup by `DNSQuery`) and the `ProviderInfo` list | A link from a mail account to an online account (one field), the Settings page |
 | Passwords | `BKeyStore`, `BPasswordKey` (`headers/os/app/KeyStore.h`). R5's `keystore_server` (`distro/keystore`) encrypts the key store with the sign-in password through the Security Kit (`KeyStoreCrypto.cpp`), with "may this application use this key?" (`AppAccessRequestWindow`). Try R5 keeps it in memory only (`docs/MULTIUSER.md`) | Haiku's mail keeps the password in the account file, only XORed with a fixed key (`src/kits/mail/crypt.cpp`). That moves to the key store (see "Secrets") |
 | Online accounts | Users and Accounts under Accounts (`distro/settings/AccountsModule.cpp`) is for the people on this computer, not online services. The Cloud Kit (owner, 23 Nov 2026) needs the same Microsoft and Google sign-in, but it is a plan with no code | OAuth 2.0 sign-in, token refresh, the account list: a small shared library (see "Online Accounts Kit"). The Settings page `online` |
@@ -58,6 +59,7 @@ libr5online.so  ---- tokens ---->  keystore_server  |  check, send, move
 
 - **Sendan never talks to a mail server.** It shows the files that `mail_daemon` writes, and asks `mail_daemon` to fetch, send, move, delete and mark. So Tracker, a query in the Deskbar, and another mail program see the same mail.
 - **`mail_daemon` stays the engine.** The changes are fixes in the add-ons (IDLE, server-side move and delete, STARTTLS, OAuth SASL), copied into `distro/mail` with SPDX-Snippet tags. Haiku's Mail and Sendan use the same engine.
+- **Microsoft through a `graph` add-on** (decision 12). A new `mail_daemon` protocol add-on, R5's own, MIT, in `distro/mail`. It is one add-on with both entry points Haiku defines, `instantiate_inbound_protocol()` and `instantiate_outbound_protocol()` (`headers/os/add-ons/mail_daemon/MailProtocol.h:168-170`), so it is a `BInboundMailProtocol` (`SyncMessages()`, `FetchBody()`, `MarkMessageAsRead()`) and a `BOutboundMailProtocol` (`SendMessages()`) like `imap` and `smtp` are. It writes the same BFS files with the same `MAIL:` attributes: Sendan, Tracker and Haiku Mail cannot tell a Graph account from an IMAP one. Each message is fetched as its MIME source, so `BEmailMessage` reads it as it reads IMAP mail.
 - **Where the mail is.** As today: `~/mail/<account>/<folder>/`, one file per message. IMAP folders are folders. Drafts, Sent and Trash map to the server's special folders (`\Drafts`, `\Sent`, `\Trash`, RFC 6154).
 
 ## Sendan
@@ -118,7 +120,8 @@ The calls are checked against the Be Book shape: the nearest Haiku classes are `
 |---|---|---|
 | Fetch | IMAP4rev1 (RFC 3501) with `IDLE` (RFC 2177), `MOVE` (RFC 6851), `UIDPLUS` (RFC 4315), `SPECIAL-USE` (RFC 6154) | Haiku's `imap` add-on has IMAP4rev1; the others are missing (inventory). POP3 stays for Other account only |
 | Send | SMTP submission (RFC 6409) on 587 with `STARTTLS` (RFC 3207), or 465 with implicit TLS (RFC 8314) | STARTTLS is missing today |
-| Sign in by token | SASL `XOAUTH2` (Google, Microsoft) and `OAUTHBEARER` (RFC 7628) | New in both add-ons |
+| Sign in by token | SASL `XOAUTH2` (Google) and `OAUTHBEARER` (RFC 7628) | New in the `imap` and `smtp` add-ons |
+| Microsoft | Microsoft Graph mail API over HTTPS, with an OAuth bearer token | The new `graph` add-on (decision 12). What it uses, from general knowledge, to be checked against Microsoft's Graph reference in the implementation round: the mail folders, a delta query per folder to fetch only what changed, a message's MIME source (`$value`), `isRead` and the follow-up flag for read and flag, move and delete, and send with a MIME message. No push: Graph's change notifications need a public web address, so the add-on asks for the delta on the check interval |
 | Sign-in flow | OAuth 2.0 authorization code (RFC 6749) with PKCE (RFC 7636) and a loopback redirect for native apps (RFC 8252, section 7.3) | Works for Microsoft and Google. No client secret is kept in R5 |
 | Finding servers | The built-in list, Thunderbird's autoconfig (ISPDB) lookup, Haiku's MX lookup | The ISPDB is queried online and not copied into R5 |
 | Message format | RFC 5322, MIME (RFC 2045 to 2049), `multipart/alternative` for sending | `BEmailMessage` |
@@ -142,7 +145,7 @@ STARTTLS needs no new call. `BSecureSocket::_SetupConnect()` is protected (`Secu
 
 | Provider | How | Servers | What the person needs | First version |
 |---|---|---|---|---|
-| Microsoft (Outlook.com, Hotmail, Live, Microsoft 365) | OAuth 2.0, `XOAUTH2` | `outlook.office365.com` 993, `smtp-mail.outlook.com` 587 STARTTLS (Microsoft 365: `smtp.office365.com` 587) | Nothing. Microsoft turned password sign-in off for these accounts. Some Microsoft 365 organisations require their administrator to allow the app first | Yes |
+| Microsoft (Outlook.com, Hotmail, Live, Microsoft 365) | OAuth 2.0, Microsoft Graph (decision 12) | `graph.microsoft.com` over HTTPS | Nothing. Some Microsoft 365 organisations require their administrator to allow the app first | Yes |
 | Google (Gmail, Google Workspace) | App password now; OAuth 2.0 (`XOAUTH2`) in test mode | `imap.gmail.com` 993, `smtp.gmail.com` 465 | For the app password: 2-Step Verification on and an app password made in the Google account. OAuth: listed as a tester until the CASA decision (decision 10) | Yes |
 | iCloud | App password | `imap.mail.me.com` 993, `smtp.mail.me.com` 587 STARTTLS | Two-factor sign-in on and an app-specific password | Yes |
 | Yahoo, AOL | App password | `imap.mail.yahoo.com` 993, `smtp.mail.yahoo.com` 465 (AOL: `imap.aol.com`, `smtp.aol.com`) | An app password from the account's security page | Yes |
@@ -151,9 +154,9 @@ STARTTLS needs no new call. `BSecureSocket::_SetupConnect()` is protected (`Secu
 | Other IMAP | Password | Autoconfig or by hand | Whatever the provider says | Yes |
 | Proton | Through Proton Mail Bridge on `127.0.0.1` | Bridge's own IMAP and SMTP ports | A paid Proton plan and Bridge running on the same computer | Later |
 
-Why these: Microsoft and Google are the two largest, and the owner asked for them. iCloud, Yahoo, Fastmail, GMX and WEB.DE (the large German providers) are well known and need nothing new: they are the same IMAP and SMTP with a password, so only a line in the built-in list each. Protocol work is the same for all of them.
+Why these: Microsoft and Google are the two largest, and the owner asked for them. iCloud, Yahoo, Fastmail, GMX and WEB.DE (the large German providers) are well known and need nothing new: they are the same IMAP and SMTP with a password, so only a line in the built-in list each. The IMAP work is the same for all of them; Microsoft has its own `graph` add-on (decision 12).
 
-Before the first sign-in works, R5 must register an app with Microsoft (Entra ID, a public client with the loopback redirect, scopes `IMAP.AccessAsUser.All`, `SMTP.Send`, `offline_access`) and with Google (a Cloud project in test mode, scope `https://mail.google.com/`). That registration is the owner's step, with an R5 project account, not a personal one. The client ids are written in the library. They are not secrets (a public client with PKCE).
+Before the first sign-in works, R5 must register an app with Microsoft (Entra ID, a public client with the loopback redirect, Graph scopes `Mail.ReadWrite`, `Mail.Send`, `offline_access`; more scopes only when a later step needs them, such as `MailboxSettings.ReadWrite` for automatic replies) and with Google (a Cloud project in test mode, scope `https://mail.google.com/`). That registration is the owner's step, with an R5 project account, not a personal one. The client ids are written in the library. They are not secrets (a public client with PKCE).
 
 ### Google's check (CASA)
 
@@ -237,15 +240,15 @@ The owner, 9 Dec 2026: Sendan should in the end do what Mail for Windows does. W
 | Schedule send | `B_MAIL_PENDING` (`E-mail.h:50`) has no send time | First version: a time attribute, `mail_daemon` sends at that time (only while the computer is on) |
 | Undo send | `BEmailMessage::Send(false)` queues the message as pending (`MailMessage.h:119`, `E-mail.h:50`); `BMailDaemon::SendQueuedMail()` sends the queue | First version: Sendan queues, waits a few seconds, then asks `mail_daemon` to send. Undo removes the queued file. No engine change |
 | Rules, Sweep | `match_header` filter, no editor | Later, own GitHub issue |
-| Focused Inbox | Sorting by Microsoft for its own accounts | Not proposed |
-| Automatic replies (out of office) | IMAP has none; Sieve `vacation` (RFC 5230) or Microsoft's own API | Not proposed |
+| Focused Inbox | Sorting by Microsoft for its own accounts; Graph exposes it | Not proposed. Possible for Microsoft accounts through the `graph` add-on |
+| Automatic replies (out of office) | IMAP has none; Sieve `vacation` (RFC 5230); Graph's mailbox settings for Microsoft | Not proposed |
 | Read receipts | RFC 8098, not in Haiku Mail | First version: ask for one and answer one |
 | Calendar, tasks, Copilot, translation | None | Out of scope |
 
 ## Out of scope
 
 - Calendar, contacts sync, tasks (Exchange ActiveSync, EWS, Microsoft Graph, CalDAV, CardDAV).
-- JMAP, Exchange EWS and Graph mail. IMAP and SMTP only.
+- JMAP, Exchange EWS and ActiveSync. Microsoft goes through Graph (decision 12), everyone else through IMAP and SMTP.
 - OpenPGP and S/MIME encryption and signing.
 - Proton in the first version (later step, see "Proton").
 - Server-side rules and filters; Sendan has no rules editor in the first version (the `match_header` filter stays).
@@ -257,7 +260,7 @@ The owner, 9 Dec 2026: Sendan should in the end do what Mail for Windows does. W
 
 The rounds are proposed, not planned on the roadmap (`roadmap-only-on-request`).
 
-1. **Engine:** STARTTLS, IDLE, server-side move and delete, SASL `XOAUTH2` and `OAUTHBEARER`, the password move to the key store. In `distro/mail`. Tested in QEMU with a local IMAP server and in VirtualBox against real accounts.
+1. **Engine:** STARTTLS, IDLE, server-side move and delete, SASL `XOAUTH2` and `OAUTHBEARER`, the password move to the key store, and the new `graph` add-on for Microsoft. In `distro/mail`. Tested in QEMU with a local IMAP server and in VirtualBox against real accounts.
 2. **Online Accounts Kit and the Settings page:** `libr5online.so`, `settings_online`, the app registrations (the owner's step).
 3. **Sendan:** the window, compose, notifications, the default for `text/x-email` and `mailto:`.
 4. **Servo locked down:** the script switch and the load hook in servo-haiku, then HTML in the pane.
