@@ -10,6 +10,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-09 - Network: no freeze when an IPv6 address is added while interfaces are listed
+
+Problem: in QEMU on build w40 the Installer froze on its account page, and Deskbar stopped too. KDL showed a lock-order deadlock in the network stack. net_server's SLAAC thread added an IPv6 link-local address: `add_interface_address()` held the interface lock while it called the datalink protocols. IPv6's `ndp_set_local_entry()` then joined the solicited-node group, and that looks the interface up by index under the interface list lock ("net interfaces"). At the same time r5-mdns listed interfaces: `list_interfaces()` holds the list lock and then takes each interface lock. Every other program that asked for the interface list (the Installer, Deskbar) waited behind them. The pattern is in Haiku's own code too; R5's SLAAC and mDNS make it show up at boot. It is intermittent: w39 and a second w40 boot did not hit it.
+
+Change: `add_interface_address()` and the R5 tentative-address path of `B_SOCKET_SET_ALIAS` now call `change_address()` without the interface lock, as Haiku's `Interface::_ChangeAddress()` already does. A reference keeps the address alive, and after the lock is taken again the code checks that the address is still on the interface before routes are added. `ndp_set_local_entry()` joins the multicast group before it takes the NDP cache lock, as `ndp_remove_local_entry()` already did.
+
+Limits: the reference leak of the IPv6 group join by interface index (Haiku's own TODO, also in IPv4) is unchanged. When an interface is busy coming up, the join still fails quietly, as in Haiku.
+
+Tested: see the pull request (QEMU stress test of address changes against interface listing).
 ## 2026-12-09 - Crashes: the Debugger and crash reports run as you
 
 **Problem.** debug_server runs as uid 0 and started the Debugger with `load_image()`, so the Debugger was uid 0 too. A standard person who chose Debug or Save report after a crash got a root Debugger: its file panels and "Save report" could write anywhere (`/boot/system`, other homes), and it could attach to any team. The report and the core file went to `find_directory(B_DESKTOP_DIRECTORY)` of uid 0, which is the administrator's Desktop, not the person's. A Debugger that was already running took the team whoever owned it.
