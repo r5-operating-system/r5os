@@ -5,11 +5,23 @@ UsePrivateKernelHeaders ;
 
 KernelAddon h2generic :
 	h2generic.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 jmgasper
+# SPDX-License-Identifier: MIT
 	h2mediatek.cpp
+# SPDX-SnippetEnd
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
 	h2realtek.cpp
+# SPDX-SnippetEnd
 	h2transactions.cpp
 	h2upper.cpp
 	h2util.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
 	h2voice.cpp
+# SPDX-SnippetEnd
 	snet_buffer.cpp
 	;

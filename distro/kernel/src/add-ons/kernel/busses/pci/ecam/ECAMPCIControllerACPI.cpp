@@ -3,11 +3,15 @@
  * Distributed under the terms of the MIT License.
  */
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * The R5 change in this file is the SPDX snippet. Copyright 2026 R5OS
  * Contributors. The Haiku copyright and the license above still cover the
  * original work. The snippet is MIT.
  */
+// SPDX-SnippetEnd
 
 
 #include "ECAMPCIController.h"
@@ -62,18 +66,22 @@ ECAMPCIControllerACPI::ReadResourceInfo(device_node* parent)
 			alloc->address, alloc->pci_segment, alloc->start_bus_number, alloc->end_bus_number);
 
 		if (alloc->pci_segment != 0) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 #ifdef ECAM_PCI_CONTROLLER_NO_INIT
-			// SPDX-SnippetBegin
-			// SPDX-License-Identifier: MIT
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			void r5_pci_note_mcfg_segment(uint64 address, uint16 segment,
 				uint8 startBus, uint8 endBus);
 			r5_pci_note_mcfg_segment(alloc->address, alloc->pci_segment,
 				alloc->start_bus_number, alloc->end_bus_number);
-			// SPDX-SnippetEnd
 #else
+// SPDX-SnippetEnd
 			dprintf("PCI: multiple segments not supported!");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #endif
+// SPDX-SnippetEnd
 			continue;
 		}
 
