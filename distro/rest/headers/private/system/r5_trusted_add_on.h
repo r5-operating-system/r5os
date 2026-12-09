@@ -10,8 +10,10 @@
  * system calls, because the runtime_loader has no libroot.
  *
  * A file is trusted when
- *  - its normalized path is inside one of the system add-on or library
- *    folders below (a person cannot write there),
+ *  - its normalized path is inside one of the system folders below that
+ *    hold code (add-ons, libraries, and the programs in apps, preferences,
+ *    servers and bin, which a team loads as an add-on for its replicant,
+ *    like the Deskbar does for NetworkStatus); a person cannot write there,
  *  - it is a regular file owned by uid 0 that group and others cannot write,
  *  - every folder from /boot/system down to it is owned by uid 0 and cannot
  *    be written by group or others, so nobody else can swap the file after
@@ -79,6 +81,14 @@ r5_check_trusted_code(const char* path, int fd, bool allowLinkLeaf)
 		"/boot/system/non-packaged/add-ons/",
 		"/boot/system/lib/",
 		"/boot/system/non-packaged/lib/",
+		"/boot/system/apps/",
+		"/boot/system/non-packaged/apps/",
+		"/boot/system/preferences/",
+		"/boot/system/non-packaged/preferences/",
+		"/boot/system/servers/",
+		"/boot/system/non-packaged/servers/",
+		"/boot/system/bin/",
+		"/boot/system/non-packaged/bin/",
 	};
 
 	char normalized[PATH_MAX];
