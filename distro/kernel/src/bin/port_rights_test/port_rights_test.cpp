@@ -11,8 +11,9 @@
  *				at, close, delete or re-own that port, the
  *				ports of uid 0 teams or an admin port
  *   port_rights_test self	as any account: its own ports, the creator
- *				right, the new one-step read, and a
- *				synchronous BMessage to the registrar
+ *				right, the new one-step read, zeros after a
+ *				short writev message (kernel audit K3), and
+ *				a synchronous BMessage to the registrar
  *
  * Every check prints PASS or FAIL; the exit status is the number of FAILs.
  * attack only uses close_port(), delete_port() and set_port_owner() on the
@@ -22,6 +23,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <sys/uio.h>
 #include <unistd.h>
 
 #include <List.h>
@@ -227,6 +229,37 @@ run_self()
 	check(info.sender == geteuid() && info.sender_group == getegid()
 		&& info.sender_team == getpid(),
 		"one-step read names this program as the sender", B_OK);
+
+	// Kernel audit K3: a message written from fewer bytes than its size
+	// holds zeros after them, not old kernel memory.
+	{
+		static const size_t kSize = 4096;
+		static uint8 sReceived[kSize];
+		bool clean = true;
+		for (int round = 0; round < 16 && clean; round++) {
+			iovec vec = { (void*)kSecret, 4 };
+			status = _kern_writev_port_etc(port, kSecretCode, &vec, 1, kSize,
+				B_RELATIVE_TIMEOUT, 0);
+			if (status != B_OK)
+				break;
+			memset(sReceived, 0xaa, kSize);
+			size = read_port_etc(port, &code, sReceived, kSize,
+				B_RELATIVE_TIMEOUT, 0);
+			if (size != (ssize_t)kSize) {
+				status = size < 0 ? size : B_ERROR;
+				break;
+			}
+			for (size_t i = 4; i < kSize; i++) {
+				if (sReceived[i] != 0) {
+					clean = false;
+					break;
+				}
+			}
+		}
+		check(status == B_OK && clean,
+			"a short writev message holds zeros after the written bytes (K3)",
+			status);
+	}
 
 	// The creator keeps its rights after giving the port away, as
 	// BMessage does with its reply port.
