@@ -699,14 +699,10 @@ LoginApp::ReadyToRun()
 			remove_signed_in_session(stale.StringAt(i).String());
 	}
 	_SetActiveAudioUid(0);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	// input_server starts with the pointer guarded against programs and
 	// nobody on screen; tell it now, and again whenever it starts.
 	be_roster->StartWatching(be_app_messenger, B_REQUEST_LAUNCHED);
 	_SendInputState();
-// SPDX-SnippetEnd
 	// The administrator prompt: the two minutes, and grants of programs
 	// that quit.
 	{

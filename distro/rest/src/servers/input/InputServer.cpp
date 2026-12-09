@@ -88,6 +88,7 @@ KeymapMethod InputServer::gKeymapMethod;
 static BLocker sEventStateLocker("is_event_state");
 static BLocker sInputStateLocker("is_input_state");
 static thread_id sEventLoopThread = -1;
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
@@ -105,7 +106,6 @@ static const int32 kMaxScreens = 16;
 static BRect sScreenFrames[kMaxScreens];
 static int32 sScreenIds[kMaxScreens];
 static int32 sScreenCount = 0;
-// SPDX-SnippetEnd
 // The buttons of the last mouse event, for a shortcut that clicks
 // (input_agent). Under sInputStateLocker.
 static int32 sMouseButtons = 0;
