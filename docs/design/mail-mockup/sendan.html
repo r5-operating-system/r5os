@@ -228,6 +228,24 @@ body.gpu #win2 .encl { background:transparent; }
 .encl .lst { flex:1; display:flex; gap:8px; padding:3px; background:var(--list); border:1px solid var(--border); }
 body.modern .encl .lst { border-radius:3px; }
 .tb.off { opacity:.45; }
+.chead .more-row { display:none; }
+body.more .chead .more-row { display:flex; }
+.chead .k.more-row { display:none; }
+body.more .chead .k.more-row { display:block; }
+.field.to { padding-right:4px; }
+.more { margin-left:auto; display:inline-flex; align-items:center; gap:4px; padding:1px 6px; color:var(--muted); cursor:pointer; font-size:11px; }
+body.modern .more { border-radius:5px; }
+.more:hover { background:var(--control); color:var(--text); }
+.more .chev { width:6px; height:6px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(45deg) translate(-1px,-1px); }
+body.more .more .chev { transform:rotate(225deg) translate(-1px,-1px); }
+.fmtbar { flex:none; display:flex; align-items:center; gap:2px; padding:4px 10px; border-bottom:1px solid var(--border); }
+.tbtn { width:26px; height:24px; display:inline-flex; align-items:center; justify-content:center; position:relative; font-size:13px; }
+body.modern .tbtn { border-radius:6px; }
+.tbtn svg { width:16px; height:16px; fill:none; stroke:var(--text); stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.tbtn.on { background:rgba(0,132,255,.16); }
+.tbtn.missing { outline:1px dashed #e0a100; outline-offset:-2px; }
+.tbtn .cbar { position:absolute; left:7px; right:7px; bottom:3px; height:3px; background:#e5484d; border-radius:1px; }
+.fsep { width:1px; height:18px; background:var(--border); margin:0 5px; }
 </style>
 </head>
 <body class="r5 light gpu">
@@ -295,19 +313,29 @@ body.modern .encl .lst { border-radius:3px; }
 				<span class="tb"><img src="haiku-icons/tb-print.svg" alt="">Print</span>
 				<span class="tb"><img src="haiku-icons/tb-trash.svg" alt="">Trash</span>
 			</div>
-			<div class="chead">
-				<span class="k">From:</span><span class="field menu">Outlook.com &nbsp;·&nbsp; me@outlook.example</span>
-				<span class="k">To:</span><span class="field">Tom Bakker &lt;tom.bakker@example.com&gt;</span>
-				<span class="k">Cc:</span><span class="field"></span>
+			<div class="chead" id="chead">
+				<span class="k more-row">From:</span><span class="field menu more-row">Outlook.com &nbsp;·&nbsp; me@outlook.example</span>
+				<span class="k">To:</span><span class="field to">Tom Bakker &lt;tom.bakker@example.com&gt;<span class="more" id="more" title="From, Cc and Bcc">Cc, Bcc <span class="chev"></span></span></span>
+				<span class="k more-row">Cc:</span><span class="field more-row"></span>
+				<span class="k more-row">Bcc:</span><span class="field more-row"></span>
 				<span class="k">Subject:</span><span class="field">Re: Dinner on Friday</span>
 			</div>
-			<div class="ctext">Great, dessert is very welcome. We will bring the <span class="sp">wiene</span> and something for the kids.<span class="caret" style="display:inline-block;width:1px;height:14px;background:var(--text)"></span>
+			<div class="fmtbar">
+				<span class="tbtn">${G.undo}</span><span class="tbtn">${G.redo}</span><span class="fsep"></span>
+				<span class="tbtn on" style="font-weight:800">B</span><span class="tbtn" style="font-style:italic;font-family:Georgia,serif">I</span><span class="tbtn" style="text-decoration:underline">U</span>
+				<span class="tbtn colour">A<span class="cbar"></span></span><span class="fsep"></span>
+				<span class="tbtn">${G.bullets}</span><span class="tbtn">${G.numbers}</span><span class="fsep"></span>
+				<span class="tbtn missing" title="No link glyph in libr5icons yet">${G.link}</span><span class="tbtn">${G.image}</span>
+			</div>
+			<div class="ctext">Great, <b>dessert is very welcome</b>. We will bring the <span class="sp">wiene</span> and something for the kids.<span class="caret" style="display:inline-block;width:1px;height:14px;background:var(--text)"></span>
 
 See you Friday!
 
 &gt; Seven works for us. Shall I bring dessert? I found the menu of
 &gt; the new place on the corner; they have a table for six on the
-&gt; terrace if the weather holds.</div>
+&gt; terrace if the weather holds.
+
+The route: <a href="#" style="color:var(--accent)">bike path along the river</a></div>
 			<div class="encl"><span>Attachments:</span><span class="lst"><span class="att"><img src="haiku-icons/email-file.svg" alt="">directions.pdf · 88 KB</span></span></div>
 		</div>
 	</div>
@@ -324,12 +352,24 @@ See you Friday!
 		<li>List: option A, Tracker column titles, two lines; unread bold with the full icon, read with a lighter icon; on the row under the mouse Read, Reply and Trash (owner 9 Dec). Compact = one line.</li>
 		<li>HTML mail: BServoView on a white sheet, internet pictures held back until "Show pictures" (decision 6/9).</li>
 		<li>Deskbar mail glyph and count: R5_GLYPH_MAIL_NEW (ICONS.md:150) drawn here as a stand-in; the count beside it is decision 7.</li>
-		<li>New message: Haiku Mail's compose window and toolbar (New | Send, Signature, Save, Print, Trash), From as a menu of the accounts, labels right-aligned (STYLE.md), spelling from Writan (libr5spell).</li>
+		<li>New message: Haiku Mail's compose window and toolbar (New | Send, Signature, Save, Print, Trash). Minimal like Gmail (owner 9 Dec): To and Subject; From, Cc and Bcc behind "Cc, Bcc". Labels right-aligned (STYLE.md). Formatting bar of BToolButtons (ToolButton.h); a link glyph is missing (dashed). Spelling from Writan (libr5spell).</li>
 		<li>Haiku icons converted from HVIF for this mockup only; the people and messages are made up.</li>
 	</ol>
 </div>
 
 <script>
+const G = {
+	undo:'<svg viewBox="0 0 24 24"><path d="M9 7L4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 0 12h-2" transform="translate(0,-6)"/></svg>',
+	redo:'<svg viewBox="0 0 24 24"><path d="M15 7l5 5-5 5"/><path d="M20 12H10a6 6 0 0 0 0 12h2" transform="translate(0,-6)"/></svg>',
+	bullets:'<svg viewBox="0 0 24 24"><circle cx="5" cy="7" r="1"/><circle cx="5" cy="12" r="1"/><circle cx="5" cy="17" r="1"/><path d="M10 7h10M10 12h10M10 17h10"/></svg>',
+	numbers:'<svg viewBox="0 0 24 24"><path d="M4 5h2v5M4 10h3M4 14h3l-3 4h3M10 7h10M10 12h10M10 17h10"/></svg>',
+	link:'<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1"/><path d="M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/></svg>',
+	image:'<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg>'
+};
+// stand-ins for the libr5icons glyphs R5_GLYPH_UNDO, _REDO, _BULLETED_LIST, _NUMBERED_LIST, _IMAGE (R5Icons.h);
+// there is no link glyph yet (dashed)
+document.querySelector('.fmtbar').innerHTML = document.querySelector('.fmtbar').innerHTML.replace(/\$\{G\.(\w+)\}/g, (m, k) => G[k]);
+document.getElementById('more').onclick = () => document.body.classList.toggle('more');
 const MAIL = [
 	{ who:"Sanne de Vries", subj:"Photos from Saturday", when:"10:42", unread:true },
 	{ who:"R5 Hub", subj:"Build 10142 is ready", when:"09:15", unread:true, hot:true },
