@@ -33,6 +33,7 @@
 #include <sys/types.h>
 
 
+class BAlert;
 class BMallocIO;
 class BString;
 class BStringList;
@@ -393,5 +394,14 @@ status_t	r5_admin_read_home_file(const char* home, const char* relative,
 // unknown account is B_NAME_NOT_FOUND. For a helper that reads data from
 // the network or a medium on behalf of a person.
 status_t	r5_admin_become(uid_t uid);
+
+// Added 9 Dec 2026 (root services audit R11). For an alert that a uid 0
+// service shows and whose answer it acts on (BAlert::Go()): call it before
+// Go(). The alert then takes only real clicks and keys
+// (r5_admin_new_input_filter()), and only button messages that its own
+// buttons sent (r5_admin_mark_local()): another program can no longer press
+// a button by sending the alert the message. On an error the alert is
+// unchanged; do not show it then.
+status_t	r5_admin_guard_alert(BAlert* alert);
 
 #endif	// R5_ADMIN_H
