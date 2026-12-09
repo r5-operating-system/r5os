@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sendan - message list options (question 12)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* Colours: distro/ui/Themes.cpp kModernLightColors (R5 and R5 Modern light share them),
+   accent Blue #0084ff (Themes.cpp kAccents), selection = accent + white text
+   (Themes.cpp get_theme_colors, DesktopSettings.cpp kR5LightDefaults).
+   Font: Manrope 12 (distro/app_server/ServerConfig.h). */
+:root {
+	--panel: #eef1f5; --text: #141414; --list: #ffffff; --control: #f7f8fa;
+	--border: #b4bcc8; --accent: #0084ff; --thumb: #b6bec9; --muted: #6b7380;
+	--frame-r: 0px; --ctl-r: 0px; --sel-r: 0px; --scroll-r: 0px;
+}
+body.modern { --frame-r: 3px; --ctl-r: 7px; --sel-r: 0px; --scroll-r: 99px; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #dfe4ea; color: var(--text);
+	font: 12px/1.35 'Manrope', system-ui, sans-serif; }
+header.bar { position: sticky; top: 0; z-index: 5; display: flex; gap: 16px; align-items: center;
+	padding: 10px 20px; background: #1f232b; color: #e6e9ef; font-size: 13px; }
+header.bar b { font-weight: 700; margin-right: 8px; }
+.seg { display: inline-flex; border: 1px solid #454c59; border-radius: 6px; overflow: hidden; }
+.seg button { font: inherit; color: inherit; background: transparent; border: 0; padding: 4px 12px; cursor: pointer; }
+.seg button.on { background: #0084ff; color: #fff; }
+main { padding: 20px; display: grid; grid-template-columns: repeat(4, 360px); gap: 22px; justify-content: center; }
+.opt h2 { font-size: 15px; margin: 0 0 2px; }
+.opt .sub { color: #3d4450; margin: 0 0 10px; min-height: 34px; }
+.opt ul { margin: 10px 0 0; padding-left: 16px; color: #2c323c; }
+.opt li { margin: 3px 0; }
+
+/* the pane: the middle pane of Sendan, on the panel */
+.pane { background: var(--panel); padding: 8px; border: 1px solid #c9ced6; }
+.listframe { background: var(--list); border: 1px solid var(--border); border-radius: var(--frame-r);
+	height: 430px; display: flex; overflow: hidden; }
+.rows { flex: 1; overflow: hidden; }
+.sb { width: 14px; border-left: 1px solid var(--border); background: var(--control); position: relative; }
+.sb::before { content: ""; position: absolute; left: 2px; right: 2px; top: 16px; height: 120px;
+	background: var(--thumb); border-radius: var(--scroll-r); }
+body:not(.modern) .sb::before { left: 1px; right: 1px; border: 1px solid #9aa3b0; }
+.titles { display: flex; height: 18px; border-bottom: 1px solid var(--border); background: var(--control);
+	font-size: 11px; color: #3d4450; }
+.titles span { padding: 2px 6px; border-right: 1px solid #d5dae1; white-space: nowrap; }
+.titles span.sorted::after { content: " \25BE"; }
+
+.row { position: relative; border-bottom: 1px solid #eceff3; padding: 5px 8px 5px 8px; cursor: default; }
+.row .l1, .row .l2 { display: flex; gap: 8px; align-items: baseline; white-space: nowrap; }
+.row .l1 .who { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.row .l2 { overflow: hidden; text-overflow: ellipsis; }
+.row .when { color: var(--muted); font-size: 11px; }
+.row .subj { overflow: hidden; text-overflow: ellipsis; }
+.row .prev { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.row.unread .who { font-weight: 700; }
+.row.unread .subj { font-weight: 600; }
+.row.sel { background: var(--accent); color: #fff; border-radius: var(--sel-r); }
+.row.sel .when, .row.sel .prev { color: rgba(255,255,255,.85); }
+.row .hover { display: none; gap: 2px; }
+.row.hot { background: #f1f5fb; }
+.row.hot .hover { display: inline-flex; }
+.row.hot .when { display: none; }
+.hb { width: 22px; height: 20px; border-radius: var(--ctl-r); display: inline-flex; align-items: center; justify-content: center; }
+.hb:hover, .hb.press { background: #e1e7ef; box-shadow: inset 0 0 0 1px var(--border); }
+.hb img { width: 16px; height: 16px; }
+.ic16 { width: 16px; height: 16px; flex: none; align-self: center; }
+.ic32 { width: 32px; height: 32px; flex: none; }
+
+/* A: Tracker title view, two lines */
+.optA .row { padding-left: 26px; }
+.optA .row .ic16 { position: absolute; left: 6px; top: 7px; }
+
+/* B: like the people list (BUserListItem): 32 icon, bold name, second line */
+.optB .row { display: flex; gap: 8px; align-items: center; padding: 6px 8px; }
+.optB .row .txt { flex: 1; min-width: 0; }
+.optB .row.read .ic32 { opacity: .55; }
+
+/* C: with preview, unread bar like the Deskbar front-program bar */
+.optC .row { padding-left: 12px; }
+.optC .row .subj { flex: none; max-width: 58%; }
+.optC .row.unread::before { content: ""; position: absolute; left: 3px; top: 7px; bottom: 7px; width: 3px;
+	border-radius: 2px; background: var(--accent); }
+.optC .row.sel::before { background: #fff; }
+.optC .row .l3 { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.optC .row.sel .l3 { color: rgba(255,255,255,.85); }
+
+/* D: compact, one line, Tracker columns */
+.optD .row { display: grid; grid-template-columns: 20px 104px 1fr 58px; gap: 6px; padding: 2px 6px; align-items: center; }
+.optD .row > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.optD .row .ic16 { width: 14px; height: 14px; }
+.optD .row.hot .hover { display: inline-flex; justify-self: end; }
+.optD .titles { display: grid; grid-template-columns: 26px 110px 1fr 64px; }
+
+footer { max-width: 1500px; margin: 10px auto 40px; padding: 0 20px; color: #2c323c; }
+footer code { background: #eef1f5; padding: 0 3px; }
+</style>
+</head>
+<body>
+<header class="bar">
+	<b>Sendan - message list, question 12</b>
+	Theme <span class="seg" id="theme"><button class="on" data-v="r5">R5</button><button data-v="modern">R5 Modern</button></span>
+	Mouse <span class="seg" id="hover"><button class="on" data-v="on">On a row</button><button data-v="off">Away</button></span>
+	<span style="opacity:.75">Light mode. Dark and glass follow in the full mockup.</span>
+</header>
+
+<main>
+	<section class="opt optA">
+		<h2>A. Tracker, two lines</h2>
+		<p class="sub">Tracker's column titles stay: click one to sort. Each message takes two lines.</p>
+		<div class="pane"><div class="listframe"><div class="rows" data-kind="A"></div><div class="sb"></div></div></div>
+		<ul>
+			<li>Column titles like a Tracker list view (<code>BTitleView</code>); sorting by any <code>MAIL:</code> attribute.</li>
+			<li>Line 1: sender and date. Line 2: subject.</li>
+			<li>Unread: bold. Status icon: the Haiku mail file icon.</li>
+		</ul>
+	</section>
+
+	<section class="opt optB">
+		<h2>B. Like the people list</h2>
+		<p class="sub">The shape of R5's Users list: a larger icon, the name in bold, a second line under it.</p>
+		<div class="pane"><div class="listframe"><div class="rows" data-kind="B"></div><div class="sb"></div></div></div>
+		<ul>
+			<li>Same shape as <code>BUserListItem</code> (Sign in, Users and Accounts).</li>
+			<li>No column titles; sort through the View menu.</li>
+			<li>Read messages: the icon is lighter, the name plain.</li>
+		</ul>
+	</section>
+
+	<section class="opt optC">
+		<h2>C. With a preview</h2>
+		<p class="sub">Closest to Mail on Windows: line 2 holds the subject and, in gray, the first words of the text.</p>
+		<div class="pane"><div class="listframe"><div class="rows" data-kind="C"></div><div class="sb"></div></div></div>
+		<ul>
+			<li>Line 1: sender and date. Line 2: subject, then the start of the text in gray.</li>
+			<li>Unread: the thin accent line, as the Deskbar marks the front program.</li>
+			<li>The preview text is not a <code>MAIL:</code> attribute; it needs a new one or a read of the file.</li>
+		</ul>
+	</section>
+
+	<section class="opt optD">
+		<h2>D. Compact (one line)</h2>
+		<p class="sub">Not two lines: this is what a Tracker query on your mail looks like today. Shown as the "Compact" density.</p>
+		<div class="pane"><div class="listframe"><div class="rows" data-kind="D"></div><div class="sb"></div></div></div>
+		<ul>
+			<li>Exactly Tracker's list: one line, font height (<code>PoseView.cpp</code>).</li>
+			<li>Choose it with the density setting, next to A, B or C.</li>
+		</ul>
+	</section>
+</main>
+
+<footer>
+	<p>Sources: colours <code>distro/ui/Themes.cpp</code> and <code>DesktopSettings.cpp</code> (the code counts, owner 9 Dec 2026); font Manrope 12, <code>distro/app_server/ServerConfig.h</code>; icons are Haiku's own (<code>src/data/mime_db/text/x-email</code>, <code>src/apps/mail/pictures.rdef</code>), converted from HVIF for this mockup only. Mouse buttons on a row: Trash and Read/Unread, Haiku Mail's toolbar icons. Haiku has no "flag" attribute (<code>E-mail.h</code>); a flag would be a new <code>MAIL:</code> attribute. The people and messages are made up.</p>
+</footer>
+
+<script>
+const MAIL = [
+	{ who: "Sanne de Vries", subj: "Photos from Saturday", prev: "I put them all in one folder, the ones by the lake came out best", when: "10:42", unread: true },
+	{ who: "R5 Hub", subj: "Build 10142 is ready", prev: "What's new: the Settings window remembers its size, and", when: "09:15", unread: true, hot: true },
+	{ who: "Tom Bakker", subj: "Re: Dinner on Friday", prev: "Seven works for us. Shall I bring dessert?", when: "08:03", unread: false, sel: true },
+	{ who: "Mila Jansen", subj: "Invoice December", prev: "Attached is the invoice for the December work, as agreed", when: "Yesterday", unread: false },
+	{ who: "Library", subj: "Your books are due on 12 December", prev: "You can renew them online or at the desk", when: "Yesterday", unread: true },
+	{ who: "Pieter Smit", subj: "Bike club: route for Sunday", prev: "We start at the bridge at nine, about sixty kilometres", when: "Mon", unread: false },
+	{ who: "Anna Visser", subj: "Re: Recipe", prev: "Here it is. Less sugar than it says, trust me", when: "Sun", unread: false },
+	{ who: "Train tickets", subj: "Your trip to Utrecht", prev: "Your ticket is attached. Show it on your phone or print it", when: "Sat", unread: false },
+	{ who: "Jesse Mulder", subj: "Band practice moved", prev: "Thursday instead of Wednesday, same time", when: "5 Dec", unread: false },
+	{ who: "Noor Hendriks", subj: "Book club", prev: "Next one is at my place. We read the new one by", when: "4 Dec", unread: false }
+];
+const ICON = {
+	"email-file": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImVtYWlsLWZpbGUtZzIiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIiB4MT0iLTY0IiB5MT0iMCIgeDI9IjY0IiB5Mj0iMCIgZ3JhZGllbnRUcmFuc2Zvcm09Im1hdHJpeCgwLjE2MTMgMC4yNTM3IC0wLjU1MzggMC4zNTIyIDU3LjkzNTggMjkuMjE1NSkiPjxzdG9wIG9mZnNldD0iMC4wMDAiIHN0b3AtY29sb3I9IiNmZmZjYWMiIHN0b3Atb3BhY2l0eT0iMS4wMDAiLz48c3RvcCBvZmZzZXQ9IjEuMDAwIiBzdG9wLWNvbG9yPSIjZTZlMjdjIiBzdG9wLW9wYWNpdHk9IjEuMDAwIi8+PC9saW5lYXJHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9ImVtYWlsLWZpbGUtZzUiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIiB4MT0iLTY0IiB5MT0iMCIgeDI9IjY0IiB5Mj0iMCIgZ3JhZGllbnRUcmFuc2Zvcm09Im1hdHJpeCgtMC4wMTc5IDAuMDg3NiAtMC4zNjc0IC0wLjA3NDkgNTIuOTU2NSAyOC41MTc3KSI+PHN0b3Agb2Zmc2V0PSIwLjAwMCIgc3RvcC1jb2xvcj0iI2VjZTk4NiIgc3RvcC1vcGFjaXR5PSIxLjAwMCIvPjxzdG9wIG9mZnNldD0iMS4wMDAiIHN0b3AtY29sb3I9IiNjOWM1NWMiIHN0b3Atb3BhY2l0eT0iMS4wMDAiLz48L2xpbmVhckdyYWRpZW50PjxsaW5lYXJHcmFkaWVudCBpZD0iZW1haWwtZmlsZS1nNiIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiIHgxPSItNjQiIHkxPSIwIiB4Mj0iNjQiIHkyPSIwIiBncmFkaWVudFRyYW5zZm9ybT0ibWF0cml4KDAuMTQzMCAtMC4wNDQ2IDAuMDgzOCAwLjI2ODUgMjUuNTc2MCAyNS4xOTc0KSI+PHN0b3Agb2Zmc2V0PSIwLjAwMCIgc3RvcC1jb2xvcj0iI2Q2ZDZkNiIgc3RvcC1vcGFjaXR5PSIxLjAwMCIvPjxzdG9wIG9mZnNldD0iMS4wMDAiIHN0b3AtY29sb3I9IiNmZmZmZmYiIHN0b3Atb3BhY2l0eT0iMS4wMDAiLz48L2xpbmVhckdyYWRpZW50PjwvZGVmcz48cGF0aCBkPSJNMzkuMDAgNTYuMDBDMzkuMDAgNTYuMDAgNDIuMDAgNTcuMDAgNDIuMDAgNTcuMDBDNDIuMDAgNTcuMDAgNTcuMDAgNDIuMDAgNTcuMDAgNDIuMDBDNTcuMDAgNDIuMDAgNjQuMDAgMzkuMDAgNjQuMDAgMzYuMDBDNjQuMDAgMzMuMDAgNTQuMDAgMjguMDAgNTQuMDAgMjguMDBDNTQuMDAgMjguMDAgMzkuMDAgNTYuMDAgMzkuMDAgNTYuMDBaIiBmaWxsPSIjMDEwMTAxIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGZpbGwtb3BhY2l0eT0iMC40NzEiLz48cGF0aCBkPSJNMi4wMCAzOC4wMEMyLjAwIDM4LjAwIDM4LjAwIDU2LjAwIDM4LjAwIDU2LjAwQzM4LjAwIDU2LjAwIDU4LjAwIDM2LjAwIDU4LjAwIDM2LjAwQzU4LjAwIDM2LjAwIDQ2LjAwIDE0LjAwIDQyLjAwIDE0LjAwQzM4LjAwIDE0LjAwIDIyLjAwIDIxLjAwIDIyLjAwIDIxLjAwQzIyLjAwIDIxLjAwIDIuMDAgMzguMDAgMi4wMCAzOC4wMFoiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzAwMDAwMCIgc3Ryb2tlLXdpZHRoPSI0LjAwIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0iYnV0dCIgc3Ryb2tlLW9wYWNpdHk9IjEuMDAwIi8+PHBhdGggZD0iTTIyLjAwIDIxLjAwQzIyLjAwIDIxLjAwIDU4LjAwIDM2LjAwIDU4LjAwIDM2LjAwQzU4LjAwIDM2LjAwIDM0LjAwIDM4LjAwIDM0LjAwIDM4LjAwQzM0LjAwIDM4LjAwIDI2LjAwIDM1LjAwIDI2LjAwIDM1LjAwQzI2LjAwIDM1LjAwIDIyLjAwIDIxLjAwIDIyLjAwIDIxLjAwWiIgZmlsbD0iI2EwODkzYyIgZmlsbC1ydWxlPSJldmVub2RkIiBmaWxsLW9wYWNpdHk9IjEuMDAwIi8+PHBhdGggZD0iTTU4LjAwIDM2LjAwQzU4LjAwIDM2LjAwIDQ2LjAwIDE0LjAwIDQyLjAwIDE0LjAwQzM4LjAwIDE0LjAwIDIyLjAwIDIxLjAwIDIyLjAwIDIxLjAwQzIyLjAwIDIxLjAwIDU4LjAwIDM2LjAwIDU4LjAwIDM2LjAwWiIgZmlsbD0idXJsKCNlbWFpbC1maWxlLWc1KSIgZmlsbC1ydWxlPSJldmVub2RkIi8+PHBhdGggZD0iTTI1LjAwIDI1LjAwQzI1LjAwIDI1LjAwIDUxLjAwIDM1LjAwIDUxLjAwIDM1LjAwQzUxLjAwIDM1LjAwIDM3LjAwIDUxLjAwIDM3LjAwIDUxLjAwQzM3LjAwIDUxLjAwIDEyLjAwIDM4LjAwIDEyLjAwIDM4LjAwQzEyLjAwIDM4LjAwIDI1LjAwIDI1LjAwIDI1LjAwIDI1LjAwWiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMDAwMDAwIiBzdHJva2Utd2lkdGg9IjIuMDAiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiIHN0cm9rZS1saW5lY2FwPSJidXR0IiBzdHJva2Utb3BhY2l0eT0iMS4wMDAiLz48cGF0aCBkPSJNMjUuMDAgMjUuMDBDMjUuMDAgMjUuMDAgNTEuMDAgMzUuMDAgNTEuMDAgMzUuMDBDNTEuMDAgMzUuMDAgMzcuMDAgNTEuMDAgMzcuMDAgNTEuMDBDMzcuMDAgNTEuMDAgMTIuMDAgMzguMDAgMTIuMDAgMzguMDBDMTIuMDAgMzguMDAgMjUuMDAgMjUuMDAgMjUuMDAgMjUuMDBaIiBmaWxsPSJ1cmwoI2VtYWlsLWZpbGUtZzYpIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiLz48cGF0aCBkPSJNMjIuMDAgMjEuMDBDMjIuMDAgMjEuMDAgMjQuMDAgMzUuMDAgMjQuMDAgMzUuMDBDMjQuMDAgMzUuMDAgMzAuMDAgMzcuMDAgMzAuMDAgMzcuMDBDMzAuMDAgMzcuMDAgMzMuMDAgNDAuMDAgMzMuMDAgNDAuMDBDMzMuMDAgNDAuMDAgNTguMDAgMzYuMDAgNTguMDAgMzYuMDBDNTguMDAgMzYuMDAgMzguMDAgNTYuMDAgMzguMDAgNTYuMDBDMzguMDAgNTYuMDAgMi4wMCAzOC4wMCAyLjAwIDM4LjAwQzIuMDAgMzguMDAgMjIuMDAgMjEuMDAgMjIuMDAgMjEuMDBaIiBmaWxsPSJ1cmwoI2VtYWlsLWZpbGUtZzIpIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiLz48cGF0aCBkPSJNMjIuMDAgMjEuMDBDMjIuMDAgMjEuMDAgMjMuMDAgMzQuMDAgMjMuMDAgMzQuMDBDMjMuMDAgMzQuMDAgMy4wMCAzOC4wMCAzLjAwIDM4LjAwQzMuMDAgMzguMDAgMjUuMDAgMzYuMDAgMjUuMDAgMzYuMDBDMjUuMDAgMzYuMDAgMzAuMDAgMzguMDAgMzAuMDAgMzguMDBDMzAuMDAgMzguMDAgMzcuMDAgNTUuMDAgMzcuMDAgNTUuMDBDMzcuMDAgNTUuMDAgMzMuMDAgNDAuMDAgMzMuMDAgNDAuMDBDMzMuMDAgNDAuMDAgNTguMDAgMzYuMDAgNTguMDAgMzYuMDBDNTguMDAgMzYuMDAgMzMuMDAgMzguMDAgMzMuMDAgMzguMDBDMzMuMDAgMzguMDAgMzEuMDAgMzYuMDAgMzEuMDAgMzYuMDBDMzEuMDAgMzYuMDAgMjcuMDAgMzQuMDAgMjcuMDAgMzQuMDBDMjcuMDAgMzQuMDAgMjUuMDAgMzQuMDAgMjUuMDAgMzQuMDBDMjUuMDAgMzQuMDAgMjIuMDAgMjEuMDAgMjIuMDAgMjEuMDBaIiBmaWxsPSIjYTA3ZDMzIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGZpbGwtb3BhY2l0eT0iMS4wMDAiLz48L3N2Zz4K",
+	"tb-read": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9InRiLXJlYWQtZzIiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIiB4MT0iLTY0IiB5MT0iMCIgeDI9IjY0IiB5Mj0iMCIgZ3JhZGllbnRUcmFuc2Zvcm09Im1hdHJpeCgwLjAwMDAgMC4yMTg4IC0xLjAwMDAgMC4wMDAwIDY0LjAwMDAgMjIuMDAwMCkiPjxzdG9wIG9mZnNldD0iMC4wMDAiIHN0b3AtY29sb3I9IiNmZmZmODAiIHN0b3Atb3BhY2l0eT0iMS4wMDAiLz48c3RvcCBvZmZzZXQ9IjEuMDAwIiBzdG9wLWNvbG9yPSIjZmZkNDAwIiBzdG9wLW9wYWNpdHk9IjEuMDAwIi8+PC9saW5lYXJHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9InRiLXJlYWQtZzQiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIiB4MT0iLTY0IiB5MT0iMCIgeDI9IjY0IiB5Mj0iMCIgZ3JhZGllbnRUcmFuc2Zvcm09Im1hdHJpeCgwLjAwMDAgMC4xNTYyIC0xLjAwMDAgMC4wMDAwIDY0LjAwMDAgMTIuMDAwMCkiPjxzdG9wIG9mZnNldD0iMC4wMDAiIHN0b3AtY29sb3I9IiNmZmZmZmYiIHN0b3Atb3BhY2l0eT0iMS4wMDAiLz48c3RvcCBvZmZzZXQ9IjEuMDAwIiBzdG9wLWNvbG9yPSIjZDlkOWZmIiBzdG9wLW9wYWNpdHk9IjEuMDAwIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PGcgdHJhbnNmb3JtPSJtYXRyaXgoMS40MDkxIDAuMDAwMCAwLjAwMDAgMS40MDkxIDMuODE4MiAzLjgxODIpIj48cGF0aCBkPSJNMi4wMCAxMi4wMEMyLjAwIDEyLjAwIDQwLjAwIDEyLjAwIDQwLjAwIDEyLjAwQzQwLjAwIDEyLjAwIDQwLjAwIDQwLjAwIDQwLjAwIDQwLjAwQzQwLjAwIDQwLjAwIDIuMDAgNDAuMDAgMi4wMCA0MC4wMEMyLjAwIDQwLjAwIDIuMDAgMTIuMDAgMi4wMCAxMi4wMFoiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzAwMDAwMCIgc3Ryb2tlLXdpZHRoPSIzLjAwIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1vcGFjaXR5PSIwLjQwMCIvPjwvZz48ZyB0cmFuc2Zvcm09Im1hdHJpeCgxLjQwOTEgMC4wMDAwIDAuMDAwMCAxLjQwOTEgMS4wMDAwIDEuMDAwMCkiPjxwYXRoIGQ9Ik0yLjAwIDEyLjAwQzIuMDAgMTIuMDAgNDAuMDAgMTIuMDAgNDAuMDAgMTIuMDBDNDAuMDAgMTIuMDAgNDAuMDAgNDAuMDAgNDAuMDAgNDAuMDBDNDAuMDAgNDAuMDAgMi4wMCA0MC4wMCAyLjAwIDQwLjAwQzIuMDAgNDAuMDAgMi4wMCAxMi4wMCAyLjAwIDEyLjAwWiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYmY1MDAwIiBzdHJva2Utd2lkdGg9IjMuMDAiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLW9wYWNpdHk9IjEuMDAwIi8+PC9nPjxnIHRyYW5zZm9ybT0ibWF0cml4KDEuNDA5MSAwLjAwMDAgMC4wMDAwIDEuNDA5MSAxLjAwMDAgMS4wMDAwKSI+PHBhdGggZD0iTTIuMDAgMTIuMDBDMi4wMCAxMi4wMCA0MC4wMCAxMi4wMCA0MC4wMCAxMi4wMEM0MC4wMCAxMi4wMCA0MC4wMCA0MC4wMCA0MC4wMCA0MC4wMEM0MC4wMCA0MC4wMCAyLjAwIDQwLjAwIDIuMDAgNDAuMDBDMi4wMCA0MC4wMCAyLjAwIDEyLjAwIDIuMDAgMTIuMDBaIiBmaWxsPSJ1cmwoI3RiLXJlYWQtZzIpIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiLz48L2c+PGcgdHJhbnNmb3JtPSJtYXRyaXgoMS40MDkxIDAuMDAwMCAwLjAwMDAgMS40MDkxIDEuMDAwMCAxLjAwMDApIj48cGF0aCBkPSJNNi4wMCAxMy4wMEM2LjAwIDEzLjAwIDYuMDAgMi4wMCA2LjAwIDIuMDBDNi4wMCAyLjAwIDM2LjAwIDIuMDAgMzYuMDAgMi4wMEMzNi4wMCAyLjAwIDM2LjAwIDEzLjAwIDM2LjAwIDEzLjAwIiBmaWxsPSJub25lIiBzdHJva2U9IiMwMDAwODAiIHN0cm9rZS13aWR0aD0iNC4wMCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2Utb3BhY2l0eT0iMS4wMDAiLz48L2c+PGcgdHJhbnNmb3JtPSJtYXRyaXgoMS40MDkxIDAuMDAwMCAwLjAwMDAgMS40MDkxIDEuMDAwMCAxLjAwMDApIj48cGF0aCBkPSJNMzYuMDAgMTUuMDBDMzYuMDAgMTUuMDAgMjYuMDAgMjIuMDAgMjYuMDAgMjIuMDBDMjYuMDAgMjIuMDAgMTYuMDAgMjIuMDAgMTYuMDAgMjIuMDBDMTYuMDAgMjIuMDAgNi4wMCAxNS4wMCA2LjAwIDE1LjAwQzYuMDAgMTUuMDAgNi4wMCAyLjAwIDYuMDAgMi4wMEM2LjAwIDIuMDAgMzYuMDAgMi4wMCAzNi4wMCAyLjAwQzM2LjAwIDIuMDAgMzYuMDAgMTUuMDAgMzYuMDAgMTUuMDBaIiBmaWxsPSJ1cmwoI3RiLXJlYWQtZzQpIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiLz48L2c+PGcgdHJhbnNmb3JtPSJtYXRyaXgoMS40MDkxIDAuMDAwMCAwLjAwMDAgMS40MDkxIDEuMDAwMCAxLjAwMDApIj48cGF0aCBkPSJNNDAuMDAgNDAuMDBDNDAuMDAgNDAuMDAgMjguMDAgMjIuMDAgMjguMDAgMjIuMDBDMjguMDAgMjIuMDAgMjYuMDAgMjQuMDAgMjYuMDAgMjQuMDBDMjYuMDAgMjQuMDAgNDAuMDAgNDAuMDAgNDAuMDAgNDAuMDBaTTE2LjAwIDI0LjAwQzE2LjAwIDI0LjAwIDE0LjAwIDIyLjAwIDE0LjAwIDIyLjAwQzE0LjAwIDIyLjAwIDIuMDAgNDAuMDAgMi4wMCA0MC4wMEMyLjAwIDQwLjAwIDE2LjAwIDI0LjAwIDE2LjAwIDI0LjAwWk00MC4wMCAxMS45OEM0MC4wMCAxMS45OCAyNi4wMCAyMi4wMCAyNi4wMCAyMi4wMEMyNi4wMCAyMi4wMCAxNi4wMCAyMi4wMCAxNi4wMCAyMi4wMEMxNi4wMCAyMi4wMCAyLjAwIDExLjk4IDIuMDAgMTEuOThDMi4wMCAxMS45OCAxNC4wMCAyNC4wMCAxNC4wMCAyNC4wMEMxNC4wMCAyNC4wMCAyOC4wMCAyNC4wMCAyOC4wMCAyNC4wMEMyOC4wMCAyNC4wMCA0MC4wMCAxMS45OCA0MC4wMCAxMS45OFoiIGZpbGw9IiNiZjUwMDAiIGZpbGwtcnVsZT0iZXZlbm9kZCIgZmlsbC1vcGFjaXR5PSIxLjAwMCIvPjwvZz48ZyB0cmFuc2Zvcm09Im1hdHJpeCgxLjQwOTEgMC4wMDAwIDAuMDAwMCAxLjQwOTEgMS4wMDAwIDEuMDAwMCkiPjxwYXRoIGQ9Ik0xMi4wMCA4LjAwQzEyLjAwIDguMDAgMzAuMDAgOC4wMCAzMC4wMCA4LjAwTTEyLjAwIDE2LjAwQzEyLjAwIDE2LjAwIDI2LjAwIDE2LjAwIDI2LjAwIDE2LjAwIiBmaWxsPSJub25lIiBzdHJva2U9IiMwMDAwODAiIHN0cm9rZS13aWR0aD0iNC4wMCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2Utb3BhY2l0eT0iMS4wMDAiLz48L2c+PC9zdmc+Cg==",
+	"tb-unread": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9InRiLXVucmVhZC1nMiIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiIHgxPSItNjQiIHkxPSIwIiB4Mj0iNjQiIHkyPSIwIiBncmFkaWVudFRyYW5zZm9ybT0ibWF0cml4KDAuMDAwMCAwLjIxODggLTEuMDAwMCAwLjAwMDAgNjQuMDAwMCAyMi4wMDAwKSI+PHN0b3Agb2Zmc2V0PSIwLjAwMCIgc3RvcC1jb2xvcj0iI2ZmZmY4MCIgc3RvcC1vcGFjaXR5PSIxLjAwMCIvPjxzdG9wIG9mZnNldD0iMS4wMDAiIHN0b3AtY29sb3I9IiNmZmQ0MDAiIHN0b3Atb3BhY2l0eT0iMS4wMDAiLz48L2xpbmVhckdyYWRpZW50PjwvZGVmcz48ZyB0cmFuc2Zvcm09Im1hdHJpeCgxLjQxMTggMC4wMDAwIDAuMDAwMCAxLjQxMTggMy44MjM1IDIuMzUyOSkiPjxwYXRoIGQ9Ik0yLjAwIDguMDBDMi4wMCA4LjAwIDQwLjAwIDguMDAgNDAuMDAgOC4wMEM0MC4wMCA4LjAwIDQwLjAwIDM2LjAwIDQwLjAwIDM2LjAwQzQwLjAwIDM2LjAwIDIuMDAgMzYuMDAgMi4wMCAzNi4wMEMyLjAwIDM2LjAwIDIuMDAgOC4wMCAyLjAwIDguMDBaIiBmaWxsPSJub25lIiBzdHJva2U9IiMwMDAwMDAiIHN0cm9rZS13aWR0aD0iMy4wMCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2Utb3BhY2l0eT0iMC40MDAiLz48L2c+PGcgdHJhbnNmb3JtPSJtYXRyaXgoMS40MTE4IDAuMDAwMCAwLjAwMDAgMS40MTE4IDEuMDAwMCAtMC40NzA2KSI+PHBhdGggZD0iTTIuMDAgOC4wMEMyLjAwIDguMDAgNDAuMDAgOC4wMCA0MC4wMCA4LjAwQzQwLjAwIDguMDAgNDAuMDAgMzYuMDAgNDAuMDAgMzYuMDBDNDAuMDAgMzYuMDAgMi4wMCAzNi4wMCAyLjAwIDM2LjAwQzIuMDAgMzYuMDAgMi4wMCA4LjAwIDIuMDAgOC4wMFoiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2JmNTAwMCIgc3Ryb2tlLXdpZHRoPSIzLjAwIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1vcGFjaXR5PSIxLjAwMCIvPjwvZz48ZyB0cmFuc2Zvcm09Im1hdHJpeCgxLjQxMTggMC4wMDAwIDAuMDAwMCAxLjQxMTggMS4wMDAwIC0wLjQ3MDYpIj48cGF0aCBkPSJNMi4wMCA4LjAwQzIuMDAgOC4wMCA0MC4wMCA4LjAwIDQwLjAwIDguMDBDNDAuMDAgOC4wMCA0MC4wMCAzNi4wMCA0MC4wMCAzNi4wMEM0MC4wMCAzNi4wMCAyLjAwIDM2LjAwIDIuMDAgMzYuMDBDMi4wMCAzNi4wMCAyLjAwIDguMDAgMi4wMCA4LjAwWiIgZmlsbD0idXJsKCN0Yi11bnJlYWQtZzIpIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiLz48L2c+PGcgdHJhbnNmb3JtPSJtYXRyaXgoMS40MTE4IDAuMDAwMCAwLjAwMDAgMS40MTE4IDEuMDAwMCAtMC40NzA2KSI+PHBhdGggZD0iTTQwLjAwIDcuOThDNDAuMDAgNy45OCAyMS4wMCAyMS4wMCAyMS4wMCAyMS4wMEMyMS4wMCAyMS4wMCAyLjAwIDcuOTggMi4wMCA3Ljk4QzIuMDAgNy45OCAyMS4wMCAyNS4wMCAyMS4wMCAyNS4wMEMyMS4wMCAyNS4wMCA0MC4wMCA3Ljk4IDQwLjAwIDcuOThaTTQwLjAwIDM2LjAwQzQwLjAwIDM2LjAwIDI4LjAwIDE4LjAwIDI4LjAwIDE4LjAwQzI4LjAwIDE4LjAwIDI2LjAwIDIwLjAwIDI2LjAwIDIwLjAwQzI2LjAwIDIwLjAwIDQwLjAwIDM2LjAwIDQwLjAwIDM2LjAwWk0xNi4wMCAyMC4wMEMxNi4wMCAyMC4wMCAxNC4wMCAxOC4wMCAxNC4wMCAxOC4wMEMxNC4wMCAxOC4wMCAyLjAwIDM2LjAwIDIuMDAgMzYuMDBDMi4wMCAzNi4wMCAxNi4wMCAyMC4wMCAxNi4wMCAyMC4wMFoiIGZpbGw9IiNiZjUwMDAiIGZpbGwtcnVsZT0iZXZlbm9kZCIgZmlsbC1vcGFjaXR5PSIxLjAwMCIvPjwvZz48L3N2Zz4K",
+	"tb-trash": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9InRiLXRyYXNoLWcxIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSIgeDE9Ii02NCIgeTE9IjAiIHgyPSI2NCIgeTI9IjAiIGdyYWRpZW50VHJhbnNmb3JtPSJtYXRyaXgoLTAuMTQzMyAwLjI4NTUgLTAuNTQ0NCAtMC4yNzMzIDQ0LjE2MjQgNTUuODY2MCkiPjxzdG9wIG9mZnNldD0iMC4yNjMiIHN0b3AtY29sb3I9IiMwMjU4NWQiIHN0b3Atb3BhY2l0eT0iMS4wMDAiLz48c3RvcCBvZmZzZXQ9IjAuNDAwIiBzdG9wLWNvbG9yPSIjMDRkNDdlIiBzdG9wLW9wYWNpdHk9IjEuMDAwIi8+PHN0b3Agb2Zmc2V0PSIxLjAwMCIgc3RvcC1jb2xvcj0iIzA0YTE5NyIgc3RvcC1vcGFjaXR5PSIxLjAwMCIvPjwvbGluZWFyR3JhZGllbnQ+PGxpbmVhckdyYWRpZW50IGlkPSJ0Yi10cmFzaC1nMiIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiIHgxPSItNjQiIHkxPSIwIiB4Mj0iNjQiIHkyPSIwIiBncmFkaWVudFRyYW5zZm9ybT0ibWF0cml4KDAuMjQ2MiAwLjA3MDIgLTAuMjc0MSAwLjk2MTcgNDQuNTEwMCAxNi4wODczKSI+PHN0b3Agb2Zmc2V0PSIwLjAwMCIgc3RvcC1jb2xvcj0iIzAyNTc1MiIgc3RvcC1vcGFjaXR5PSIxLjAwMCIvPjxzdG9wIG9mZnNldD0iMS4wMDAiIHN0b3AtY29sb3I9IiMwNGFiYTEiIHN0b3Atb3BhY2l0eT0iMS4wMDAiLz48L2xpbmVhckdyYWRpZW50PjxsaW5lYXJHcmFkaWVudCBpZD0idGItdHJhc2gtZzMiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIiB4MT0iLTY0IiB5MT0iMCIgeDI9IjY0IiB5Mj0iMCI+PHN0b3Agb2Zmc2V0PSIwLjAwMCIgc3RvcC1jb2xvcj0iI2ZmZmZmZiIgc3RvcC1vcGFjaXR5PSIxLjAwMCIvPjxzdG9wIG9mZnNldD0iMS4wMDAiIHN0b3AtY29sb3I9IiNhZWFlYWUiIHN0b3Atb3BhY2l0eT0iMS4wMDAiLz48L2xpbmVhckdyYWRpZW50PjxsaW5lYXJHcmFkaWVudCBpZD0idGItdHJhc2gtZzQiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIiB4MT0iLTY0IiB5MT0iMCIgeDI9IjY0IiB5Mj0iMCIgZ3JhZGllbnRUcmFuc2Zvcm09Im1hdHJpeCgwLjAwMDAgMC4yODM3IC0wLjUyNTggMC4wMDAwIDUxLjkzNzUgMTcuNTYyNCkiPjxzdG9wIG9mZnNldD0iMC4wMDAiIHN0b3AtY29sb3I9IiNhOWE5YTkiIHN0b3Atb3BhY2l0eT0iMS4wMDAiLz48c3RvcCBvZmZzZXQ9IjEuMDAwIiBzdG9wLWNvbG9yPSIjNDc0NzQ3IiBzdG9wLW9wYWNpdHk9IjEuMDAwIi8+PC9saW5lYXJHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9InRiLXRyYXNoLWc1IiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSIgeDE9Ii02NCIgeTE9IjAiIHgyPSI2NCIgeTI9IjAiIGdyYWRpZW50VHJhbnNmb3JtPSJtYXRyaXgoMC4zMDcwIC0wLjAxODIgMC4wNTkxIDAuOTk4MiA3LjkwNTYgLTQuOTk3NSkiPjxzdG9wIG9mZnNldD0iMC4wMDAiIHN0b3AtY29sb3I9IiMwMTAxMDEiIHN0b3Atb3BhY2l0eT0iMS4wMDAiLz48c3RvcCBvZmZzZXQ9IjAuODc4IiBzdG9wLWNvbG9yPSIjMDEwMTAxIiBzdG9wLW9wYWNpdHk9IjEuMDAwIi8+PHN0b3Agb2Zmc2V0PSIwLjk5NiIgc3RvcC1jb2xvcj0iIzgzODM4MyIgc3RvcC1vcGFjaXR5PSIxLjAwMCIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxwYXRoIGQ9Ik0zMi4wMCA2NC4wMEMzMi4wMCA2NC4wMCA0NS4wMCA2NC4wMCA0NS4wMCA2NC4wMEM0NS4wMCA2NC4wMCA1Ny4wMCA1Mi4wMCA1Ny4wMCA1Mi4wMEM1Ny4wMCA1Mi4wMCA0NS4wMCA0Ni4wMCA0NS4wMCA0Ni4wMEM0NS4wMCA0Ni4wMCAzMi4wMCA2NC4wMCAzMi4wMCA2NC4wMFoiIGZpbGw9IiMwMTAxMDEiIGZpbGwtcnVsZT0iZXZlbm9kZCIgZmlsbC1vcGFjaXR5PSIwLjQ1MSIvPjxwYXRoIGQ9Ik0xNi4wMCA1My4wMEMxNi4wMCA1My4wMCAzMi4wMCA2Mi4wMCAzMi4wMCA2Mi4wMEMzMi4wMCA2Mi4wMCA0NC4wMCA1MC4wMCA0NC4wMCA1MC4wMEM0NC4wMCA1MC4wMCA1MC4wMCAxOC4wMCA1MC4wMCAxOC4wMEM1MC4wMCAxOC4wMCA4LjAwIDE4LjAwIDguMDAgMTguMDBDOC4wMCAxOC4wMCAxNi4wMCA1My4wMCAxNi4wMCA1My4wMFoiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzAwMDAwMCIgc3Ryb2tlLXdpZHRoPSI0LjAwIiBzdHJva2UtbGluZWpvaW49Im1pdGVyIiBzdHJva2UtbGluZWNhcD0iYnV0dCIgc3Ryb2tlLW9wYWNpdHk9IjEuMDAwIi8+PHBhdGggZD0iTTguMDAgMTguMDBDOC4wMCAxOC4wMCAxNi4wMCA1My4wMCAxNi4wMCA1My4wMEMxNi4wMCA1My4wMCAzMi4wMCA2Mi4wMCAzMi4wMCA2Mi4wMEMzMi4wMCA2Mi4wMCAzMi4wMCAxOC4wMCAzMi4wMCAxOC4wMEMzMi4wMCAxOC4wMCA4LjAwIDE4LjAwIDguMDAgMTguMDBaIiBmaWxsPSJ1cmwoI3RiLXRyYXNoLWcxKSIgZmlsbC1ydWxlPSJldmVub2RkIi8+PHBhdGggZD0iTTMyLjAwIDE4LjAwQzMyLjAwIDE4LjAwIDMyLjAwIDYyLjAwIDMyLjAwIDYyLjAwQzMyLjAwIDYyLjAwIDQ0LjAwIDUwLjAwIDQ0LjAwIDUwLjAwQzQ0LjAwIDUwLjAwIDUwLjAwIDE4LjAwIDUwLjAwIDE4LjAwQzUwLjAwIDE4LjAwIDMyLjAwIDE4LjAwIDMyLjAwIDE4LjAwWiIgZmlsbD0idXJsKCN0Yi10cmFzaC1nMikiIGZpbGwtcnVsZT0iZXZlbm9kZCIvPjxwYXRoIGQ9Ik00LjAwIDIyLjAwQzQuMDAgMjIuMDAgMzIuMDAgMzcuMDAgMzIuMDAgMzcuMDBDMzIuMDAgMzcuMDAgNTQuMDAgMjAuMDAgNTQuMDAgMjAuMDBDNTQuMDAgMjAuMDAgNTQuMDAgMTcuMDAgNTQuMDAgMTcuMDBDNTQuMDAgMTUuOTMgNTMuMjQgMTQuNjQgNTEuOTYgMTQuMDVDNTEuOTYgMTQuMDUgMjYuMDAgMi4wMCAyNi4wMCAyLjAwQzI2LjAwIDIuMDAgNS44MiAxNS43NSA1LjgyIDE1Ljc1QzQuNjkgMTYuNTMgNC4wMCAxNy45MyA0LjAwIDE5LjAwQzQuMDAgMTkuMDAgNC4wMCAyMi4wMCA0LjAwIDIyLjAwWiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMDAwMDAwIiBzdHJva2Utd2lkdGg9IjQuMDAiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJidXR0IiBzdHJva2Utb3BhY2l0eT0iMS4wMDAiLz48cGF0aCBkPSJNNC4wMCAxOS4wMEM0LjAwIDE5LjAwIDQuMDAgMjIuMDAgNC4wMCAyMi4wMEM0LjAwIDIyLjAwIDMyLjAwIDM3LjAwIDMyLjAwIDM3LjAwQzMyLjAwIDM3LjAwIDMyLjAwIDM0LjAwIDMyLjAwIDM0LjAwQzMyLjAwIDM0LjAwIDQuMDAgMTkuMDAgNC4wMCAxOS4wMFoiIGZpbGw9IiM3Njc2NzYiIGZpbGwtcnVsZT0iZXZlbm9kZCIgZmlsbC1vcGFjaXR5PSIxLjAwMCIvPjxwYXRoIGQ9Ik0zMi4wMCAzNy4wMEMzMi4wMCAzNy4wMCA1NC4wMCAxOS44NyA1NC4wMCAxOS44N0M1NC4wMCAxOS44NyA1NC4wMCAxNi4wMCA1NC4wMCAxNi4wMEM1NC4wMCAxNi4wMCAzMi4wMCAzMy4wMCAzMi4wMCAzMy4wMEMzMi4wMCAzMy4wMCAzMi4wMCAzNy4wMCAzMi4wMCAzNy4wMFoiIGZpbGw9InVybCgjdGItdHJhc2gtZzQpIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiLz48cGF0aCBkPSJNMjYuMDAgMi4wMEMyNi4wMCAyLjAwIDI2LjAwIDI3LjAwIDI2LjAwIDI3LjAwQzI2LjAwIDI3LjAwIDMyLjAwIDMwLjAwIDMyLjAwIDMwLjAwQzMyLjAwIDMwLjAwIDUyLjAwIDE0LjEyIDUyLjAwIDE0LjEyQzUyLjAwIDE0LjEyIDI2LjAwIDIuMDAgMjYuMDAgMi4wMFoiIGZpbGw9InVybCgjdGItdHJhc2gtZzQpIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiLz48cGF0aCBkPSJNMjYuMDAgMi4wMEMyNi4wMCAyLjAwIDI4LjAwIDMuMDAgMjguMDAgMy4wMEMyOC4wMCAzLjAwIDI4LjAwIDI4LjAwIDI4LjAwIDI4LjAwQzI4LjAwIDI4LjAwIDcuMDAgMTYuMDAgNy4wMCAxNi4wMEM3LjAwIDE2LjAwIDI2LjAwIDIuMDAgMjYuMDAgMi4wMFoiIGZpbGw9InVybCgjdGItdHJhc2gtZzUpIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiLz48cGF0aCBkPSJNNi4wMCAxOC4wMEM2LjAwIDE4LjAwIDMyLjAwIDMyLjAwIDMyLjAwIDMyLjAwQzMyLjAwIDMyLjAwIDUyLjAwIDE2LjM3IDUyLjAwIDE2LjM3IiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjdGItdHJhc2gtZzMpIiBzdHJva2Utd2lkdGg9IjQuMDAiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjwvc3ZnPgo="
+};
+// the files in haiku-icons/, inlined so the page also opens as a single file
+const I = n => ICON[n];
+function hover(m) {
+	return `<span class="hover"><span class="hb"><img src="${I(m.unread ? 'tb-read' : 'tb-unread')}" title="${m.unread ? 'Mark as read' : 'Mark as unread'}"></span><span class="hb"><img src="${I('tb-trash')}" title="Move to Trash"></span></span>`;
+}
+function cls(m) { return "row" + (m.unread ? " unread" : " read") + (m.sel ? " sel" : "") + (m.hot ? " hot" : ""); }
+const KIND = {
+	A: m => `<div class="${cls(m)}"><img class="ic16" src="${I('email-file')}"><div class="l1"><span class="who">${m.who}</span><span class="when">${m.when}</span>${hover(m)}</div><div class="l2"><span class="subj">${m.subj}</span></div></div>`,
+	B: m => `<div class="${cls(m)}"><img class="ic32" src="${I('email-file')}"><div class="txt"><div class="l1"><span class="who">${m.who}</span><span class="when">${m.when}</span>${hover(m)}</div><div class="l2"><span class="subj">${m.subj}</span></div></div></div>`,
+	C: m => `<div class="${cls(m)}"><div class="l1"><span class="who">${m.who}</span><span class="when">${m.when}</span>${hover(m)}</div><div class="l2"><span class="subj">${m.subj}</span><span class="prev">${m.prev}</span></div></div>`,
+	D: m => `<div class="${cls(m)}"><img class="ic16" src="${I('email-file')}"><span class="who">${m.who}</span><span class="subj">${m.subj}</span><span class="when">${m.when}</span>${m.hot ? hover(m) : ''}</div>`
+};
+const TITLES = {
+	A: `<div class="titles"><span style="width:150px;padding-left:26px">From</span><span style="flex:1">Subject</span><span class="sorted" style="width:72px">When</span></div>`,
+	D: `<div class="titles"><span></span><span>From</span><span>Subject</span><span class="sorted">When</span></div>`
+};
+function render() {
+	document.querySelectorAll('.rows').forEach(el => {
+		const k = el.dataset.kind;
+		el.innerHTML = (TITLES[k] || '') + MAIL.map(KIND[k]).join('');
+		if (k === 'D') el.querySelectorAll('.row.hot .when').forEach(w => w.remove());
+	});
+}
+function seg(id, fn) {
+	document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
+		document.querySelectorAll(`#${id} button`).forEach(x => x.classList.toggle('on', x === b));
+		fn(b.dataset.v);
+	});
+}
+seg('theme', v => document.body.classList.toggle('modern', v === 'modern'));
+seg('hover', v => { MAIL[1].hot = v === 'on'; render(); });
+render();
+</script>
+</body>
+</html>
