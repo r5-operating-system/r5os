@@ -18,7 +18,11 @@ Checks:
 	spdx-snippet    an added or changed line in a file from someone else
 	                (Haiku, NTFS-3G, ...) sits between SPDX-SnippetBegin and
 	                SPDX-SnippetEnd. A file copied from haiku/ into distro/
-	                is compared with that haiku/ file.
+	                is compared with that haiku/ file. A line outside the
+	                snippets that is byte-identical to its line in the
+	                Haiku file (haiku/ at the merge base, then
+	                upstream/master when that ref exists) is Haiku's and
+	                passes, so a Haiku line can move out of a snippet.
 	haiku-tree      nothing under haiku/ changes. The label upstream-merge
 	                allows it.
 	line-endings    no file is mostly a CRLF/LF rewrite, and
@@ -480,6 +484,50 @@ class HaikuTree:
 		return best
 
 
+def unchanged_lines(origin_spec: str, head_spec: str, total: int) -> set[int]:
+	"""Line numbers at HEAD that git diff keeps as context against the origin.
+
+	No fuzzy match: a line counts only when it is byte-identical to its
+	line in the origin (a CR at the end aside, which line-endings checks).
+	"""
+	out = decode(git("diff", "-U0", "--no-color", "--no-renames",
+		"--ignore-cr-at-eol", origin_spec, head_spec))
+	added: set[int] = set()
+	new_line = 0
+	in_hunk = False
+	for line in out.split("\n"):
+		if line.startswith("@@"):
+			match = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
+			new_line = int(match.group(1))
+			in_hunk = True
+			continue
+		if not in_hunk:
+			continue
+		if line.startswith("+"):
+			added.add(new_line)
+			new_line += 1
+	return set(range(1, total + 1)) - added
+
+
+def haiku_identical(haiku: "HaikuTree", path: str, data: bytes,
+		head_spec: str, total: int) -> set[int]:
+	"""Line numbers at HEAD that are Haiku's, unchanged.
+
+	The origin is the haiku/ file at the merge base that the check finds
+	for a new copy, then the same file on upstream/master when that ref
+	exists.
+	"""
+	origin = haiku.origin(path, data)
+	if origin is None:
+		return set()
+	same = unchanged_lines(f"{haiku.merge_base}:{origin}", head_spec, total)
+	upstream = f"upstream/master:{origin[len('haiku/'):]}"
+	if subprocess.run(["git", "cat-file", "-e", upstream],
+			stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+		same |= unchanged_lines(upstream, head_spec, total)
+	return same
+
+
 def prefetch(object_ids: list[str]) -> None:
 	"""Fetch missing objects of a partial clone in one request."""
 	if not object_ids:
@@ -717,10 +765,10 @@ def check(base: str, head: str, labels: set[str]) -> Report:
 	blobs = Blobs()
 	globs = reuse_globs(blobs, head)
 	haiku = HaikuTree(blobs, merge_base)
-	# In a partial clone (CI), fetch the haiku/ files that new distro/ files
-	# may copy in one request instead of one by one.
+	# In a partial clone (CI), fetch the haiku/ files that distro/ files may
+	# copy in one request instead of one by one.
 	prefetch([haiku.object_id[c] for c in (haiku.candidate(change.path)
-		for change in changes if change.status == "A") if c])
+		for change in changes if change.status != "D") if c])
 	# Someone else's code brought in or updated as a whole: its own headers
 	# and whitespace stay as upstream wrote them.
 	license_level = "WARN" if LABEL_THIRD_PARTY in labels else "FAIL"
@@ -796,6 +844,10 @@ def check(base: str, head: str, labels: set[str]) -> Report:
 				code = code_line_flags(lines, path)
 				missing = [n for n in added_lines(origin_spec, head_spec)
 					if n <= len(lines) and code[n - 1] and not covered[n - 1]]
+				if missing:
+					same = haiku_identical(haiku, path, data, head_spec,
+						len(lines))
+					missing = [n for n in missing if n not in same]
 				for start, end in ranges(missing):
 					where = f"line {start}" if start == end else f"lines {start}-{end}"
 					report.add(level, "spdx-snippet", path, start,
