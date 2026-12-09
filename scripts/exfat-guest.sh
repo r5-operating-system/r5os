@@ -28,12 +28,12 @@ if [ -z "$DEV" ]; then
 fi
 say "device $DEV"
 ls /dev/disk/ata/0/slave > /dev/dprintf 2>&1
-mkdir -p /boot/home/card
-mount -t exfat "$DEV" /boot/home/card > /tmp/exfat-mount.txt 2>&1
+mkdir -p /boot/home/users/user/card
+mount -t exfat "$DEV" /boot/home/users/user/card > /tmp/exfat-mount.txt 2>&1
 mounted=$?
 say "mount $mounted $(tr '\n' ' ' < /tmp/exfat-mount.txt)"
 if [ "$mounted" -ne 0 ]; then
-	mount "$DEV" /boot/home/card > /tmp/exfat-mount.txt 2>&1
+	mount "$DEV" /boot/home/users/user/card > /tmp/exfat-mount.txt 2>&1
 	mounted=$?
 	say "mount-auto $mounted $(tr '\n' ' ' < /tmp/exfat-mount.txt)"
 fi
@@ -42,10 +42,10 @@ if [ "$mounted" -ne 0 ]; then
 	say done
 	exit 1
 fi
-chmod 755 /boot/home/exfat-ops
-/boot/home/exfat-ops /boot/home/card
+chmod 755 /boot/home/users/user/exfat-ops
+/boot/home/users/user/exfat-ops /boot/home/users/user/card
 say "ops $?"
-unmount /boot/home/card
+unmount /boot/home/users/user/card
 say "unmount $?"
 sync
 say done

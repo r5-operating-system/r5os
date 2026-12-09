@@ -36,6 +36,12 @@
 #include <Query.h>
 
 #include <mail_util.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <FindDirectory.h>
+#include <R5Storage.h>
+// SPDX-SnippetEnd
 
 #include "crypt.h"
 #include "MailSettings.h"
@@ -75,8 +81,21 @@ POP3Protocol::POP3Protocol(const BMailAccountSettings& settings)
 
 	fUseSSL = fSettings.FindInt32("flavor") == 1 ? true : false;
 
-	if (fSettings.FindString("destination", &fDestinationDir) != B_OK)
-		fDestinationDir = "/boot/home/mail/in";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Home layout (9 Dec 2026): a folder stored while the administrator's
+	// home was /boot/home is in the person's own home now; the default is
+	// the mail folder of this home.
+	if (fSettings.FindString("destination", &fDestinationDir) == B_OK)
+		r5_update_old_home_path(fDestinationDir);
+	else {
+		BPath inbox;
+		if (find_directory(B_USER_DIRECTORY, &inbox) == B_OK
+			&& inbox.Append("mail/in") == B_OK)
+			fDestinationDir = inbox.Path();
+	}
+// SPDX-SnippetEnd
 
 	create_directory(fDestinationDir, 0777);
 

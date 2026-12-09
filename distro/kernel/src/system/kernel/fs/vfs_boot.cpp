@@ -610,13 +610,15 @@ vfs_mount_boot_file_system(kernel_args* args)
 				strerror(packageMount));
 		}
 
-		packageMount = _kern_mount("/boot/home/config", NULL, kPackageFSName, 0,
-			"packages /boot/home/config/packages; type home",
-			0 /* unused argument length */);
-		if (packageMount < 0) {
-			dprintf("Failed to mount home packagefs: %s\n",
-				strerror(packageMount));
-		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// No home packagefs (home layout, owner 9 Dec 2026): /boot/home is a
+		// system folder and every person has /boot/home/users/<name>, so
+		// /boot/home/config is no one's ~/config. Packages are installed for
+		// the whole computer; the first start of the new layout moves the
+		// old home packages to /boot/system/packages (docs/MULTIUSER.md).
+// SPDX-SnippetEnd
 	}
 
 	// Now that packagefs is mounted, the boot volume is really ready.

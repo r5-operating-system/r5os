@@ -5,11 +5,15 @@
  * Distributed under the terms of the MIT License.
  */
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * R5OS modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work.
  */
+// SPDX-SnippetEnd
 
 
 #include <arch/cpu.h>
@@ -125,14 +129,15 @@ video_display_splash(addr_t frameBuffer)
 			* gKernelArgs.frame_buffer.height * 4u,
 		gKernelArgs.frame_buffer.physical_buffer.size);
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 	uint8 fillByte = 0;
 	uint32 fillWord = 0;
 	if (gKernelArgs.frame_buffer.depth >= 24) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		fillByte = 0xff;
 		fillWord = 0x00ffffff;
+		// SPDX-SnippetEnd
 	}
 	if (size >= 64) {
 		// Align writes
@@ -147,7 +152,6 @@ video_display_splash(addr_t frameBuffer)
 	// Write a few bytes more
 	for (; pos < size; pos++)
 		*(char*)(frameBuffer + pos) = fillByte;
-// SPDX-SnippetEnd
 
 	uint8* uncompressedLogo = NULL;
 	unsigned int uncompressedSize = kSplashLogoWidth * kSplashLogoHeight;

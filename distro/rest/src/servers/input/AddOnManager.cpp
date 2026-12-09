@@ -34,6 +34,11 @@
 #include <String.h>
 
 #include <PathMonitor.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Admin.h>
+// SPDX-SnippetEnd
 #include <driver_settings.h>
 #include <safemode_defs.h>
 #include <syscalls.h>
@@ -156,6 +161,33 @@ AddOnManager::MessageReceived(BMessage* message)
 
 	TRACE("%s what: %.4s\n", __PRETTY_FUNCTION__, (char*)&message->what);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// input_server checked who asked before it passed a request on
+	// (InputServer::MessageReceived()); another program that writes to this
+	// port directly is refused (audit R15).
+	switch (message->what) {
+		case IS_FIND_DEVICES:
+		case IS_WATCH_DEVICES:
+		case IS_NOTIFY_DEVICE:
+		case IS_IS_DEVICE_RUNNING:
+		case IS_START_DEVICE:
+		case IS_STOP_DEVICE:
+		case IS_CONTROL_DEVICES:
+		case SYSTEM_SHUTTING_DOWN:
+		case IS_METHOD_REGISTER:
+			if (!r5_admin_is_local(message)) {
+				syslog(LOG_WARNING, "input_server: refused %.4s that "
+					"input_server did not pass on\n", (char*)&message->what);
+				reply.AddInt32("status", B_NOT_ALLOWED);
+				message->SendReply(&reply);
+				return;
+			}
+			break;
+	}
+
+// SPDX-SnippetEnd
 	switch (message->what) {
 		case IS_FIND_DEVICES:
 			status = _HandleFindDevices(message, &reply);
@@ -812,6 +844,25 @@ AddOnManager::_HandleWatchDevices(BMessage* message, BMessage* reply)
 
 	if (fWatcherMessengerList.find(watcherMessenger)
 		== fWatcherMessengerList.end()) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// One program cannot grow this list without end (audit R15).
+		if (startWatching) {
+			static const size_t kMaxWatchers = 256;
+			static const int32 kMaxWatchersPerTeam = 16;
+			int32 sameTeam = 0;
+			std::set<BMessenger>::iterator it = fWatcherMessengerList.begin();
+			for (; it != fWatcherMessengerList.end(); it++) {
+				if (it->Team() == watcherMessenger.Team())
+					sameTeam++;
+			}
+			if (fWatcherMessengerList.size() >= kMaxWatchers
+				|| sameTeam >= kMaxWatchersPerTeam) {
+				return B_NO_MEMORY;
+			}
+		}
+// SPDX-SnippetEnd
 		if (startWatching)
 			fWatcherMessengerList.insert(watcherMessenger);
 		else
@@ -1042,3 +1093,17 @@ AddOnManager::_RemoveDevicePath(DeviceAddOn* addOn, const char* path,
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+AddOnManager::PostMessage(BMessage* message)
+{
+	status_t status = r5_admin_mark_local(message);
+	if (status != B_OK)
+		return status;
+	return AddOnMonitor::PostMessage(message);
+}
+// SPDX-SnippetEnd

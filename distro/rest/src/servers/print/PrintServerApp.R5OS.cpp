@@ -17,6 +17,7 @@
 #include "PrintServerApp.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <pwd.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -329,14 +330,24 @@ PrintServerApp::R5AdoptSpoolFile(BMessage* message)
 	// What arrived in the printer folder must still be that file: the
 	// owner could have put a link in its place before the move, and a
 	// link would make the driver print another file as root.
+	// Checked on the open file, which then gets mode 0600: everyone may
+	// list the printer folder, and the job is a person's document (root
+	// services audit R17). The owner keeps it, so the Printers page still
+	// shows the owner's own job.
 	BEntry moved(&printerDir, target.String(), false);
+	BPath movedPath(&printerDir, target.String());
+	int fd = open(movedPath.Path(),
+		O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
 	struct stat arrived;
-	if (moved.GetStat(&arrived) != B_OK || !S_ISREG(arrived.st_mode)
-		|| arrived.st_dev != st.st_dev || arrived.st_ino != st.st_ino) {
+	if (fd < 0 || fstat(fd, &arrived) != 0 || !S_ISREG(arrived.st_mode)
+		|| arrived.st_dev != st.st_dev || arrived.st_ino != st.st_ino
+		|| r5_admin_set_owner(fd, (uid_t)-1, (gid_t)-1, 0600) != B_OK) {
 		syslog(LOG_NOTICE, "print_server: job %s changed while it was taken, "
 			"removed\n", spoolFile);
 		moved.Remove();
 	}
+	if (fd >= 0)
+		close(fd);
 	// "The printer I used last" is written by the person's own BPrintJob.
 }
 

@@ -151,8 +151,8 @@ def main():
 
     print("copying", source)
     shutil.copyfile(source, image)
-    drivers = "myfs/home/config/settings/kernel/drivers"
-    boot = "myfs/home/config/settings/boot"
+    drivers = "myfs/system/settings/kernel/drivers"
+    boot = "myfs/home/users/user/config/settings/boot"
     stage = os.path.join(out, "stage")
     os.makedirs(stage, exist_ok=True)
     files = {"kernel": (drivers + "/kernel",
@@ -170,11 +170,11 @@ def main():
                           + "".join(line + "\n" for line in os.environ.get(
                               "R5_MS_EXTRA", "").split("|") if line)),
             "UserBootscript": (boot + "/UserBootscript",
-                               "#!/bin/sh\n/bin/sh /boot/home/mstest"
-                               " > /boot/home/mstest.txt 2>&1 &\n"),
-            "mstest": ("myfs/home/mstest", guest),
+                               "#!/bin/sh\n/bin/sh /boot/home/users/user/mstest"
+                               " > /boot/home/users/user/mstest.txt 2>&1 &\n"),
+            "mstest": ("myfs/home/users/user/mstest", guest),
         })
-    commands = ["mkdir myfs/home/config/settings/kernel", "mkdir " + drivers,
+    commands = ["mkdir myfs/system/settings/kernel", "mkdir " + drivers,
                 "mkdir " + boot]
     for name, (target, text) in files.items():
         with open(os.path.join(stage, name), "w", newline="\n") as f:
@@ -263,14 +263,14 @@ def main():
         except subprocess.TimeoutExpired:
             qemu.kill()
 
-    listing = bfs(image, ["ls myfs/home/mstests"]) if not plain else ""
+    listing = bfs(image, ["ls myfs/home/users/user/mstests"]) if not plain else ""
     copies = ["cp myfs/system/var/log/syslog :%s/syslog" % out]
     if not plain:
-        copies.append("cp myfs/home/mstests/notes.txt :%s/notes.txt" % out)
-        copies.append("cp myfs/home/mstest.txt :%s/mstest.txt" % out)
+        copies.append("cp myfs/home/users/user/mstests/notes.txt :%s/notes.txt" % out)
+        copies.append("cp myfs/home/users/user/mstest.txt :%s/mstest.txt" % out)
         for word in listing.split():
             if word.startswith("r5-screen-") and word.endswith(".ppm"):
-                copies.append("cp myfs/home/mstests/%s :%s/%s"
+                copies.append("cp myfs/home/users/user/mstests/%s :%s/%s"
                               % (word, out, word))
     bfs(image, copies)
     for name in os.listdir(out):

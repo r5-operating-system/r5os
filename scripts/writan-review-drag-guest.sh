@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
-# Planted as /boot/home/writantest by writan-roundtrip-qemu.py with
+# Planted as /boot/home/users/user/writantest by writan-roundtrip-qemu.py with
 # R5_WRITAN_GUEST set to this file: the second run for the code review
 # fixes of 4 Dec 2026. WritanHostileTest; the RTF emoji sample; the link
 # cursor with Command; input method events (WritanGuestTool ime); dragging
@@ -12,17 +12,17 @@ mkdir /tmp/writantest.lock 2>/dev/null || exit 0
 echo "writan: start" > /dev/dprintf
 sleep 45
 screenmode 1280 800 32 >/dev/null 2>&1
-RT=/boot/home/rt
-HOSTILE=/boot/home/hostile
+RT=/boot/home/users/user/rt
+HOSTILE=/boot/home/users/user/hostile
 WRITAN=application/x-vnd.R5-Writan
-TOOL=/boot/home/WritanGuestTool
-chmod 755 /boot/home/WritanHostileTest $TOOL 2>/dev/null
+TOOL=/boot/home/users/user/WritanGuestTool
+chmod 755 /boot/home/users/user/WritanHostileTest $TOOL 2>/dev/null
 
 say() {
 	echo "writan: $*" > /dev/dprintf
 }
 
-/boot/home/WritanHostileTest $HOSTILE > /dev/dprintf 2>&1
+/boot/home/users/user/WritanHostileTest $HOSTILE > /dev/dprintf 2>&1
 say test-exit $?
 
 quit_writan() {

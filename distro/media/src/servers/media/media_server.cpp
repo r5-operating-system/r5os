@@ -48,6 +48,14 @@ char __dont_remove_copyright_from_binary[] = "Copyright (c) 2002, 2003 "
 #include <Notification.h>
 // SPDX-SnippetEnd
 #include <Server.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Admin.h>
+#include <String.h>
+
+#include <pwd.h>
+// SPDX-SnippetEnd
 
 #include <syscalls.h>
 // SPDX-SnippetBegin
@@ -107,6 +115,14 @@ private:
 			port_id				_ControlPort() const { return fControlPort; }
 
 			static	int32		_ControlThread(void* arg);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bool				_SenderMayChangeDefaults() const;
+
+			// the request being handled, as the kernel saw it
+			port_message_info	fSender;
+// SPDX-SnippetEnd
 
 			BLocker				fLocker;
 			port_id				fControlPort;
@@ -355,6 +371,12 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 
 		case SERVER_RESCAN_DEFAULTS:
 		{
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!_SenderMayChangeDefaults())
+				break;
+			// SPDX-SnippetEnd
 			gNodeManager->RescanDefaultNodes();
 			break;
 		}
@@ -649,6 +671,14 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 				break;
 			server_set_node_reply reply;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!_SenderMayChangeDefaults()) {
+				request->SendReply(B_NOT_ALLOWED, &reply, sizeof(reply));
+				break;
+			}
+			// SPDX-SnippetEnd
 			status_t status = gNodeManager->SetDefaultNode(request->type,
 				request->use_node ? &request->node : NULL,
 				request->use_dni ? &request->dni : NULL,
@@ -1005,6 +1035,14 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 			server_set_ref_for_reply reply;
 			entry_ref ref = request->ref;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!_SenderMayChangeDefaults()) {
+				request->SendReply(B_NOT_ALLOWED, &reply, sizeof(reply));
+				break;
+			}
+			// SPDX-SnippetEnd
 			status_t status = gMediaFilesManager->SetRefFor(request->type,
 				request->item, ref);
 			request->SendReply(status, &reply, sizeof(reply));
@@ -1018,6 +1056,14 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 				break;
 			server_invalidate_item_reply reply;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!_SenderMayChangeDefaults()) {
+				request->SendReply(B_NOT_ALLOWED, &reply, sizeof(reply));
+				break;
+			}
+			// SPDX-SnippetEnd
 			status_t status = gMediaFilesManager->InvalidateItem(request->type,
 				request->item);
 			request->SendReply(status, &reply, sizeof(reply));
@@ -1031,6 +1077,14 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 				break;
 			server_remove_media_item_reply reply;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!_SenderMayChangeDefaults()) {
+				request->SendReply(B_NOT_ALLOWED, &reply, sizeof(reply));
+				break;
+			}
+			// SPDX-SnippetEnd
 			status_t status = gMediaFilesManager->RemoveItem(request->type,
 				request->item);
 			request->SendReply(status, &reply, sizeof(reply));
@@ -1057,6 +1111,14 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 				break;
 			server_set_ref_for_reply reply;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!_SenderMayChangeDefaults()) {
+				request->SendReply(B_NOT_ALLOWED, &reply, sizeof(reply));
+				break;
+			}
+			// SPDX-SnippetEnd
 			status_t status = gMediaFilesManager->SetAudioGainFor(request->type,
 				request->item, request->gain);
 			request->SendReply(status, &reply, sizeof(reply));
@@ -1071,6 +1133,41 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The defaults, the system sounds and their volume are the same for
+	everyone: only uid 0, the person whose desktop is shown, or a program
+	with an administrator's Yes changes them. A hidden desktop keeps its own
+	connections (root services audit R16).
+*/
+bool
+ServerApp::_SenderMayChangeDefaults() const
+{
+	if (fSender.sender == 0)
+		return true;
+
+	BString login;
+	if (r5_admin_active_session(login) == B_OK) {
+		struct passwd entry;
+		struct passwd* account = NULL;
+		char buffer[1024];
+		if (getpwnam_r(login.String(), &entry, buffer, sizeof(buffer),
+				&account) == 0
+			&& account != NULL && account->pw_uid == fSender.sender) {
+			return true;
+		}
+	}
+
+	r5_admin_sender sender;
+	sender.uid = fSender.sender;
+	sender.gid = fSender.sender_group;
+	sender.team = fSender.sender_team;
+	return r5_admin_sender_elevated(sender);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 ServerApp::_ControlThread(void* _server)
 {
@@ -1083,23 +1180,34 @@ ServerApp::_ControlThread(void* _server)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
+	// The kernel names the sender of each request, read in the same step
+	// as the request (docs/KERNEL.md, "Ports"); the requests that change
+	// the defaults for everyone check it (root services audit R16).
 	while (true) {
-		// Who sent the next message; this thread is the only reader, so it
-		// is the message read below.
 		port_message_info info;
-		status_t infoStatus = get_port_message_info_etc(
-			server->_ControlPort(), &info, 0, 0);
-		if (infoStatus == B_INTERRUPTED)
+		status_t status = get_port_message_info_etc(server->_ControlPort(),
+			&info, 0, 0);
+		if (status == B_INTERRUPTED)
 			continue;
-		if (infoStatus != B_OK)
+		if (status != B_OK)
 			break;
+		if (info.size > sizeof(data)) {
+			// no request is this large: read it away
+			size = read_port_etc(server->_ControlPort(), &code, data,
+				sizeof(data), B_RELATIVE_TIMEOUT, 0);
+			if (size == B_BAD_PORT_ID)
+				break;
+			continue;
+		}
+		size = _kern_r5_read_port_with_info_etc(server->_ControlPort(), &code,
+			data, sizeof(data), &info, sizeof(info), B_RELATIVE_TIMEOUT, 0);
+		if (size == B_BAD_PORT_ID)
+			break;
+		if (size < 0)
+			continue;
+		server->fSender = info;
+		// the sender for the add-on path check (audit R8c)
 		server->fRequestSender = info.sender;
-		size = read_port_etc(server->_ControlPort(), &code, data,
-			sizeof(data), 0, 0);
-		if (size == B_INTERRUPTED)
-			continue;
-		if (size <= 0)
-			break;
 		server->_HandleMessage(code, data, size);
 	}
 	// SPDX-SnippetEnd

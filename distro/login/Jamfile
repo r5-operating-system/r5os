@@ -46,6 +46,13 @@ Application r5-desktop :
 	: be libr5admin.so [ TargetLibstdc++ ]
 ;
 
+# The stick tools write the computer's driver settings through Login
+# (home layout, 9 Dec 2026). distro/UserBuildConfig puts it in the image.
+Application r5-machine-file :
+	MachineFileTool.cpp
+	: be libr5admin.so [ TargetLibstdc++ ]
+;
+
 Application r5-tray :
 	TrayApp.cpp
 	: be [ TargetLibstdc++ ]

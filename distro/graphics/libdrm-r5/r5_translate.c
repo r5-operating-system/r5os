@@ -80,9 +80,11 @@ r5_read_log_keys(void)
 		return;
 	sR5Debug = 0;
 	sR5Trace = 0;
-	file = fopen("/boot/home/config/settings/kernel/drivers/radeon_hd", "r");
+	/* The computer's driver settings first (home layout, 9 Dec 2026); the
+	   old place in /boot/home until R5 2027.1. */
+	file = fopen("/boot/system/settings/kernel/drivers/radeon_hd", "r");
 	if (file == NULL)
-		file = fopen("/boot/system/settings/kernel/drivers/radeon_hd", "r");
+		file = fopen("/boot/home/config/settings/kernel/drivers/radeon_hd", "r");
 	if (file == NULL)
 		return;
 	while (fgets(line, (int)sizeof(line), file) != NULL) {
