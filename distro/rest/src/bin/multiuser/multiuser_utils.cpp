@@ -124,7 +124,22 @@ verify_password(passwd* passwd, spwd* spwd, const char* plainPassword)
 		return false;
 // SPDX-SnippetEnd
 
-	return (strcmp(encryptedPassword, requiredPassword) == 0);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Accounts and privilege audit P21 (9 Dec 2026): strcmp() stops at the
+	// first different byte, so the time it took told how much of the hash
+	// was right. Every byte is compared now.
+	size_t expectedLength = strlen(requiredPassword);
+	if (strlen(encryptedPassword) != expectedLength)
+		return false;
+	unsigned char difference = 0;
+	for (size_t i = 0; i < expectedLength; i++) {
+		difference |= (unsigned char)encryptedPassword[i]
+			^ (unsigned char)requiredPassword[i];
+	}
+	return difference == 0;
+// SPDX-SnippetEnd
 }
 
 
