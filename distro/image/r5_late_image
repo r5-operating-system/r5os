@@ -49,6 +49,13 @@ $ln -s .. "${tPrefix}home/users/user/Desktop/Home"
 $mkdir -p "${tPrefix}system/settings/kernel/drivers"
 $r5Mv "${tPrefix}home/users/user/config/settings/kernel/drivers/kernel" \
 	"${tPrefix}system/settings/kernel/drivers/kernel"
+# Root's own home gets the same config folders the home skeleton has. Until
+# this layout uid 0 used /boot/home/config, which the image filled; an empty
+# /boot/system/var/root would make every uid 0 server create them at its
+# first start, which on the live medium (iso9660 under write_overlay and
+# attribute_overlay, through the system packagefs) is new and untested.
+$mkdir -p "${tPrefix}system/var/root"
+$cp -r "${tPrefix}home/users/user/config" "${tPrefix}system/var/root/config"
 r5LayoutMarker="$(mktemp)"
 printf 'done\n' > "$r5LayoutMarker"
 $cp "${sPrefix}$r5LayoutMarker" "${tPrefix}system/settings/r5-home-layout"
