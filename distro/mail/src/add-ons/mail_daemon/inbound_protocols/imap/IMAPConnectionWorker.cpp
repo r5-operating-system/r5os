@@ -956,8 +956,13 @@ IMAPConnectionWorker::_Connect()
 	while (tries-- > 0) {
 		if (_IsQuitPending())
 			break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		status = fProtocol.Connect(fSettings.ServerAddress(),
-			fSettings.Username(), fSettings.Password(), fSettings.UseSSL());
+			fSettings.Username(), fSettings.Password(), fSettings.UseSSL(),
+			fSettings.UseStartTLS());
+// SPDX-SnippetEnd
 		if (status == B_OK)
 			break;
 

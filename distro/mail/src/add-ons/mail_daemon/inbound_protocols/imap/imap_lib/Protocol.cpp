@@ -13,6 +13,7 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <StartTLSSocket.h>
 #include <string.h>
 #include <strings.h>
 
@@ -153,10 +154,19 @@ Protocol::~Protocol()
 
 status_t
 Protocol::Connect(const BNetworkAddress& address, const char* username,
-	const char* password, bool useSSL)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	const char* password, bool useSSL, bool useStartTLS)
 {
 	TRACE("Connect\n");
-	if (useSSL)
+	BStartTLSSocket* startTLS = NULL;
+	if (useStartTLS) {
+		startTLS = new(std::nothrow) BStartTLSSocket;
+		if (startTLS != NULL && startTLS->InitCheck() == B_OK)
+			startTLS->Connect(address);
+		fSocket = startTLS;
+	} else if (useSSL)
 		fSocket = new(std::nothrow) BSecureSocket(address);
 	else
 		fSocket = new(std::nothrow) BSocket(address);
@@ -165,23 +175,52 @@ Protocol::Connect(const BNetworkAddress& address, const char* username,
 		return B_NO_MEMORY;
 
 	status_t status = fSocket->InitCheck();
-	if (status != B_OK)
+	if (status == B_OK && !fSocket->IsConnected())
+		status = B_ERROR;
+	if (status != B_OK) {
+		_Disconnect();
 		return status;
+	}
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	fBufferedSocket = new(std::nothrow) SocketReader(*fSocket, 32768);
-	if (fBufferedSocket == NULL)
+	if (fBufferedSocket == NULL || fBufferedSocket->InitCheck() != B_OK) {
+		_Disconnect();
 		return B_NO_MEMORY;
-	status = fBufferedSocket->InitCheck();
-	if (status != B_OK)
-		return status;
-// SPDX-SnippetEnd
-
-	TRACE("Login\n");
+	}
 
 	fIsConnected = true;
+
+	if (startTLS != NULL) {
+		// RFC 2595: STARTTLS before the login, and nothing in the clear
+		// after it. No fallback to a plain login when the server says no.
+		TRACE("StartTLS\n");
+		RawCommand command("STARTTLS");
+		status = ProcessCommand(command);
+		if (status == B_OK && fIsConnected) {
+			// Whatever the server sent with its answer was in the clear:
+			// a new buffer drops it, and the handshake reads the socket.
+			delete fBufferedSocket;
+			fBufferedSocket = NULL;
+			status = startTLS->StartTLS();
+			if (status == B_OK) {
+				fBufferedSocket = new(std::nothrow) SocketReader(*fSocket,
+					32768);
+				if (fBufferedSocket == NULL
+					|| fBufferedSocket->InitCheck() != B_OK)
+					status = B_NO_MEMORY;
+			}
+		} else if (status == B_OK)
+			status = B_ERROR;
+		if (status != B_OK) {
+			_Disconnect();
+			return status;
+		}
+		// What the server said it can do before TLS does not count.
+		fCapabilities.MakeEmpty();
+	}
+
+	TRACE("Login\n");
+// SPDX-SnippetEnd
 
 	LoginCommand login(username, password);
 	status = ProcessCommand(login);

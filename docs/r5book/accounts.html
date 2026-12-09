@@ -50,7 +50,7 @@
 			<ul class="plain">
 				<li>Your program runs as the person who signed in, never as root. A new R5 image ships the
 				administrator, login name <code class="inline">user</code>, at <strong>uid 1001</strong> (home
-				<code class="inline">/boot/home</code>, groups <code class="inline">users</code> and
+				<code class="inline">/boot/home/users/user</code>, groups <code class="inline">users</code> and
 				<code class="inline">admin</code>), and keeps <code class="inline">root</code> at uid 0 locked from
 				the start (<code class="inline">!</code> in <code class="inline">/etc/shadow</code>, home
 				<code class="inline">/boot/system/var/root</code>). <code class="inline">sshd</code> stays uid 1000.</li>
@@ -68,7 +68,7 @@
 			</ul>
 			<table class="spec">
 				<tr><th>Account</th><th>Home folder</th><th>Groups</th></tr>
-				<tr><td>The administrator (<code>user</code>)</td><td><code>/boot/home</code></td><td><code>users</code>, <code>admin</code></td></tr>
+				<tr><td>An administrator (the image's is <code>user</code>)</td><td><code>/boot/home/users/&lt;name&gt;</code>, mode 0700</td><td><code>users</code>, <code>admin</code></td></tr>
 				<tr><td>A standard account</td><td><code>/boot/home/users/&lt;name&gt;</code>, mode 0700</td><td><code>users</code></td></tr>
 			</table>
 		</section>
@@ -80,17 +80,18 @@
 			<div class="use-grid">
 				<div class="use-box yes"><h4>Do</h4><p><code class="inline">find_directory(B_USER_SETTINGS_DIRECTORY, &amp;path)</code> for your settings, and
 				<code class="inline">getpwuid(getuid())</code> when you need the person's name or home.</p></div>
-				<div class="use-box no"><h4>Don't</h4><p>Hardcode <code class="inline">/boot/home/config/settings</code>. For a standard account that is
-				someone else's folder, and your program cannot write there.</p></div>
+				<div class="use-box no"><h4>Don't</h4><p>Hardcode <code class="inline">/boot/home/config/settings</code>. <code class="inline">/boot/home</code> is a
+				system folder that belongs to root, and your program cannot write there.</p></div>
 			</div>
 <pre class="code">BPath path;
 <span class="k">if</span> (find_directory(B_USER_SETTINGS_DIRECTORY, &amp;path) == B_OK) {
 	path.Append(<span class="s">"MyApp settings"</span>);
-	<span class="c">// /boot/home/config/settings/... for the administrator,</span>
+	<span class="c">// /boot/home/users/user/config/settings/... for the administrator,</span>
 	<span class="c">// /boot/home/users/nicky/config/settings/... for Nicky</span>
 }</pre>
 			<p>A setting that is for the whole computer lives in <code class="inline">B_SYSTEM_SETTINGS_DIRECTORY</code>,
-			and only an administrator changes it.</p>
+			and only an administrator changes it. <a href="porting-multi-user.html">Porting to multi-user R5</a> lists
+			what else changes for an older program.</p>
 		</section>
 
 		<section class="entry" id="admin">

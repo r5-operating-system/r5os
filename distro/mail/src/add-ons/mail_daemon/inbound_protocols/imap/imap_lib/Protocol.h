@@ -89,7 +89,12 @@ public:
 
 			status_t			Connect(const BNetworkAddress& address,
 									const char* username, const char* password,
-									bool useSSL = true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+									bool useSSL = true,
+									bool useStartTLS = false);
+// SPDX-SnippetEnd
 			status_t			Disconnect();
 			bool				IsConnected();
 
