@@ -1310,7 +1310,11 @@ dosfs_ioctl(fs_volume* volume, fs_vnode* vnode, void* cookie, uint32 op, void* b
 	switch (op) {
 #ifdef _KERNEL_MODE
 		case FAT_IOCTL_DUMP_DIR:
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		{
+		// SPDX-SnippetEnd
 			FUNCTION_START("FAT_IOCTL_DUMP_DIR\n");
 
 			// SPDX-SnippetBegin
@@ -1333,7 +1337,11 @@ dosfs_ioctl(fs_volume* volume, fs_vnode* vnode, void* cookie, uint32 op, void* b
 			if (status != B_OK)
 				RETURN_ERROR(status);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			size_t count = 0;
+			// SPDX-SnippetEnd
 			status = dprintf_fat_dir(bsdVolume, bsdNode, count);
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -1344,7 +1352,11 @@ dosfs_ioctl(fs_volume* volume, fs_vnode* vnode, void* cookie, uint32 op, void* b
 			// SPDX-SnippetEnd
 
 			break;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		}
+		// SPDX-SnippetEnd
 
 		case FAT_IOCTL_GET_UTF16_LONGNAME:
 		{
