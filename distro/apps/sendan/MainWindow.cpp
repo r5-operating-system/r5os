@@ -39,6 +39,7 @@
 #include <E-mail.h>
 #include <File.h>
 #include <FindDirectory.h>
+#include <GroupLayout.h>
 #include <LayoutBuilder.h>
 #include <List.h>
 #include <MailDaemon.h>
@@ -52,16 +53,18 @@
 #include <R5Icons.h>
 #include <Roster.h>
 #include <ScrollView.h>
+#include <SpaceLayoutItem.h>
 #include <SplitView.h>
 #include <StringFormat.h>
 #include <StringView.h>
 #include <TimeFormat.h>
 
+#include <ChromeView.h>
 #include <SourceListView.h>
 #include <SummaryListView.h>
+#include <ToolButton.h>
 #include <WindowEffects.h>
 
-#include <ToolBar.h>
 #include <mail_util.h>
 
 #include <algorithm>
@@ -298,6 +301,34 @@ collect_folders(const BPath& root, const BString& prefix,
 }
 
 
+// #pragma mark - SplitLines
+
+
+// The columns' split view: a 1 pixel line between the columns, as the
+// mockup's column borders, in place of the control look's grip.
+class SplitLines : public BSplitView {
+public:
+	SplitLines()
+		:
+		BSplitView(B_HORIZONTAL, 0)
+	{
+		SetSplitterSize(1);
+	}
+
+protected:
+	virtual void DrawSplitter(BRect frame, const BRect& updateRect,
+		orientation direction, bool pressed)
+	{
+		(void)updateRect;
+		(void)direction;
+		(void)pressed;
+		SetHighColor(tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
+			B_DARKEN_2_TINT));
+		FillRect(frame);
+	}
+};
+
+
 // #pragma mark - MainWindow
 
 
@@ -339,7 +370,7 @@ MainWindow::MainWindow(const BMessage& settings)
 	fFlagMark = r5_glyph_bitmap(R5_GLYPH_FLAG, side,
 		ui_color(B_FAILURE_COLOR));
 
-	BMenuBar* menuBar = _BuildMenu();
+	fMenuBar = static_cast<BAppearanceKit::BChromeMenuBar*>(_BuildMenu());
 	_BuildToolBar();
 
 	fSources = new BSourceListView("sources");
@@ -389,14 +420,19 @@ MainWindow::MainWindow(const BMessage& settings)
 	fReading = new ReadingView;
 	fStatus = new StatusLine;
 
+	// The columns start at the mockup's 210 and 360; BSplitLayout shares
+	// the width by weight, so the weights are those widths.
+	SplitLines* split = new SplitLines;
+	split->AddChild(fSources, 210.0f);
+	split->AddChild(listColumn, 360.0f);
+	split->AddChild(fReading, 428.0f);
+	// A drag moves a line; it does not fold a column away.
+	split->SetCollapsible(false);
+
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
-		.Add(menuBar)
+		.Add(fMenuBar)
 		.Add(fToolBar)
-		.AddSplit(B_HORIZONTAL, 0, 1.0f)
-			.Add(fSources, 0.0f)
-			.Add(listColumn, 0.0f)
-			.Add(fReading, 1.0f)
-		.End()
+		.Add(split, 1.0f)
 		.Add(fStatus);
 
 	_ApplyLayoutTitles();
@@ -458,7 +494,7 @@ BMenuBar*
 MainWindow::_BuildMenu()
 {
 	// Haiku Mail's menus (MailWindow.cpp), with what reading needs.
-	BMenuBar* menuBar = new BMenuBar("menu");
+	BMenuBar* menuBar = new BAppearanceKit::BChromeMenuBar("menu");
 	BMenuItem* item;
 
 	BMenu* menu = new BMenu(B_TRANSLATE("File"));
@@ -538,8 +574,14 @@ MainWindow::_BuildToolBar()
 {
 	// Haiku Mail's toolbar for a message that was received
 	// (TMailWindow::BuildToolBar()), its icons and its labels.
+	// Built from libr5ui's chrome so it can be glass: BToolBar's flat
+	// buttons fill their background and would cover the blur.
+	float u = unit();
 	float side = be_control_look->ComposeIconSize(22).Width() + 1;
-	fToolBar = new BPrivate::BToolBar(B_HORIZONTAL);
+	fToolBar = new BAppearanceKit::BChromeView("toolbar", B_HORIZONTAL,
+		roundf(2 * u), BAppearanceKit::B_CHROME_EDGE_BOTTOM);
+	fToolBar->GroupLayout()->SetInsets(roundf(6 * u), roundf(3 * u),
+		roundf(6 * u), roundf(3 * u));
 	struct {
 		uint32		command;
 		int32		icon;
@@ -567,21 +609,58 @@ MainWindow::_BuildToolBar()
 	};
 	for (size_t i = 0; i < sizeof(actions) / sizeof(actions[0]); i++) {
 		if (actions[i].command == 0) {
-			fToolBar->AddSeparator();
+			fToolBar->AddChild(new BAppearanceKit::BToolSeparator);
 			continue;
 		}
-		BBitmap* icon = sendan_mail_icon(actions[i].icon, side);
-		fToolBar->AddAction(actions[i].command, this, icon, actions[i].tip,
-			actions[i].label);
-		delete icon;
+		_AddToolButton(actions[i].command, actions[i].icon,
+			actions[i].label, actions[i].tip, side);
 	}
 	// The read button takes the place of Unread on an unread message, as
 	// in Haiku Mail.
-	BBitmap* icon = sendan_mail_icon(kIconRead, side);
-	fToolBar->AddAction(kMsgMarkRead, this, icon, B_TRANSLATE("Mark as read"),
-		B_TRANSLATE("Read"));
+	_AddToolButton(kMsgMarkRead, kIconRead, B_TRANSLATE("Read"),
+		B_TRANSLATE("Mark as read"), side);
+	fToolBar->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
+}
+
+
+void
+MainWindow::_AddToolButton(uint32 command, int32 iconId, const char* label,
+	const char* tip, float side)
+{
+	BAppearanceKit::BToolButton* button = new BAppearanceKit::BToolButton(
+		label, label, new BMessage(command));
+	BBitmap* icon = sendan_mail_icon(iconId, side);
+	button->SetIcon(icon);
 	delete icon;
-	fToolBar->AddGlue();
+	button->SetToolTip(tip);
+	fToolBar->AddChild(button);
+	fToolButtons[command] = button;
+}
+
+
+void
+MainWindow::_SetActionEnabled(uint32 command, bool enabled)
+{
+	std::map<uint32, BAppearanceKit::BToolButton*>::iterator found
+		= fToolButtons.find(command);
+	if (found != fToolButtons.end())
+		found->second->SetEnabled(enabled);
+}
+
+
+void
+MainWindow::_SetActionVisible(uint32 command, bool visible)
+{
+	std::map<uint32, BAppearanceKit::BToolButton*>::iterator found
+		= fToolButtons.find(command);
+	if (found == fToolButtons.end())
+		return;
+	// Show() and Hide() nest; only change what is not as wanted.
+	BView* button = found->second;
+	if (visible && button->IsHidden(button))
+		button->Show();
+	else if (!visible && !button->IsHidden(button))
+		button->Hide();
 }
 
 
@@ -1192,18 +1271,18 @@ MainWindow::_UpdateActions()
 	bool has = record != NULL;
 	// Writing a message is the next round (docs/design/MAIL.md); the
 	// buttons are there and gray until then.
-	fToolBar->SetActionEnabled(kMsgNew, false);
-	fToolBar->SetActionEnabled(kMsgReply, false);
-	fToolBar->SetActionEnabled(kMsgForward, false);
-	fToolBar->SetActionEnabled(kMsgPrint, has);
-	fToolBar->SetActionEnabled(kMsgTrash, has);
-	fToolBar->SetActionEnabled(kMsgNext, fList->CountItems() > 0);
-	fToolBar->SetActionEnabled(kMsgPrevious, fList->CountItems() > 0);
+	_SetActionEnabled(kMsgNew, false);
+	_SetActionEnabled(kMsgReply, false);
+	_SetActionEnabled(kMsgForward, false);
+	_SetActionEnabled(kMsgPrint, has);
+	_SetActionEnabled(kMsgTrash, has);
+	_SetActionEnabled(kMsgNext, fList->CountItems() > 0);
+	_SetActionEnabled(kMsgPrevious, fList->CountItems() > 0);
 	bool unread = has && record->IsUnread();
-	fToolBar->SetActionVisible(kMsgMarkRead, unread);
-	fToolBar->SetActionVisible(kMsgMarkUnread, !unread);
-	fToolBar->SetActionEnabled(kMsgMarkUnread, has);
-	fToolBar->SetActionEnabled(kMsgMarkRead, has);
+	_SetActionVisible(kMsgMarkRead, unread);
+	_SetActionVisible(kMsgMarkUnread, !unread);
+	_SetActionEnabled(kMsgMarkUnread, has);
+	_SetActionEnabled(kMsgMarkRead, has);
 }
 
 
@@ -1433,9 +1512,12 @@ MainWindow::_SaveSettings()
 void
 MainWindow::_UpdateGlass()
 {
-	// The folder column is glass, as the mockup's frame, while the
-	// frosted effect is on (BSourceListView draws the panel without it).
+	// Glass behind the menu bar, the toolbar and the folder column, as the
+	// mockup's frame, while the frosted effect is on; the list and the
+	// reading pane stay opaque. Without the effect each is the panel.
 	BAppearanceKit::set_window_glass(this, true);
+	BAppearanceKit::set_chrome_glass(fMenuBar, true);
+	BAppearanceKit::set_chrome_glass(fToolBar, true);
 	BAppearanceKit::set_view_glass(fSources, true);
 }
 
@@ -1599,7 +1681,9 @@ MainWindow::MessageReceived(BMessage* message)
 			break;
 
 		case BAppearanceKit::B_WINDOW_EFFECTS_CHANGED:
-			// The column redraws as glass or as the panel.
+			// The chrome and the column redraw as glass or as the panel.
+			PostMessage(message, fMenuBar);
+			PostMessage(message, fToolBar);
 			PostMessage(message, fSources);
 			break;
 

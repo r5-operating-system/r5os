@@ -43,11 +43,10 @@ class BStringView;
 class ReadingView;
 class QueryRelay;
 
-namespace BPrivate {
-	class BToolBar;
-}
-
 namespace BAppearanceKit {
+	class BChromeMenuBar;
+	class BChromeView;
+	class BToolButton;
 	class BSourceListView;
 	class BSummaryListItem;
 	class BSummaryListView;
@@ -98,6 +97,13 @@ private:
 			BString				_WhenText(time_t when) const;
 			void				_SaveSettings();
 			void				_UpdateGlass();
+			void				_AddToolButton(uint32 command, int32 icon,
+									const char* label, const char* tip,
+									float side);
+			void				_SetActionEnabled(uint32 command,
+									bool enabled);
+			void				_SetActionVisible(uint32 command,
+									bool visible);
 
 			BMenu*				fQueriesMenu;
 			BMenuItem*			fRoomyItem;
@@ -106,7 +112,9 @@ private:
 			BMenuItem*			fMarkReadItem;
 			BMenuItem*			fMarkUnreadItem;
 			BMenuItem*			fFlagItem;
-			BPrivate::BToolBar*	fToolBar;
+			BAppearanceKit::BChromeMenuBar* fMenuBar;
+			BAppearanceKit::BChromeView* fToolBar;
+			std::map<uint32, BAppearanceKit::BToolButton*> fToolButtons;
 			BAppearanceKit::BSourceListView* fSources;
 			BScrollView*		fSourcesScroll;
 			BAppearanceKit::BSummaryTitleView* fTitles;

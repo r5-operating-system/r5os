@@ -6,7 +6,7 @@ SubDir HAIKU_TOP src apps sendan ;
 # Sendan, the R5 mail app (docs/design/MAIL.md), on Haiku's mail daemon and
 # libmail. scripts/apply-sendan.py copies this folder to src/apps/sendan.
 
-# mail_util.h (write_read_attr()), ToolBar.h and StringForSize.h.
+# mail_util.h (write_read_attr()) and StringForSize.h.
 UsePrivateHeaders interface mail shared storage ;
 
 local sources =
