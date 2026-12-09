@@ -200,22 +200,6 @@ IMAPProtocol::UpdateMessageFlags(IMAPFolder& folder, uint32 uid, uint32 flags)
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-/*!	Moves the message \a uid of \a folder to the server's Trash, or
-	removes it for good when \a folder is the Trash. The caller has
-	detached the UID from the folder.
-*/
-status_t
-IMAPProtocol::TrashMessage(IMAPFolder& folder, uint32 uid)
-{
-	MutexLocker locker(fWorkerLock);
-	return _EnqueueMove(folder, uid, NULL, NULL);
-}
-// SPDX-SnippetEnd
-
-
 status_t
 IMAPProtocol::SyncMessages()
 {
@@ -418,11 +402,12 @@ IMAPProtocol::_HandleNodeMonitor(BMessage* message)
 		if (folder == NULL || folder->Ref().device != device)
 			return;
 
+		// The folder remembers whether each UID still goes to the server's
+		// Trash, so a move that is lost at quit is sent at the next start.
+		bool trash = fSettings.DeleteRemoteWhenLocal();
 		IMAP::MessageUIDList uids;
-		folder->DetachMissingMessages(uids);
-		for (size_t i = 0; i < uids.size(); i++) {
-			if (!fSettings.DeleteRemoteWhenLocal())
-				continue;
+		folder->DetachMissingMessages(uids, trash);
+		for (size_t i = 0; trash && i < uids.size(); i++) {
 			if (_EnqueueMove(*folder, uids[i], NULL, NULL) != B_OK)
 				folder->MoveFailed(uids[i]);
 		}
@@ -466,12 +451,14 @@ IMAPProtocol::_HandleNodeMonitor(BMessage* message)
 	bool toTrash = target == NULL && _IsTrash(device, to);
 	if (target == NULL && !toTrash) {
 		// Out of the account: a copy to keep. The server keeps the
-		// message, and this folder no longer acts on it.
-		source->DetachMessage(oldRef, uid);
+		// message, and this folder no longer acts on it, also after a
+		// restart.
+		source->DetachMessage(oldRef, uid, false);
 		return;
 	}
 
-	if (source->DetachMessage(oldRef, uid) != B_OK)
+	bool trash = toTrash && fSettings.DeleteRemoteWhenLocal();
+	if (source->DetachMessage(oldRef, uid, trash) != B_OK)
 		return;
 
 	if (target != NULL) {
@@ -481,7 +468,7 @@ IMAPProtocol::_HandleNodeMonitor(BMessage* message)
 		return;
 	}
 
-	if (!fSettings.DeleteRemoteWhenLocal())
+	if (!trash)
 		return;
 	if (_EnqueueMove(*source, uid, NULL, NULL) != B_OK)
 		source->MoveFailed(uid);
