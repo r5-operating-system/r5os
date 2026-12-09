@@ -23,6 +23,7 @@
 #include "LocalDeviceImpl.h"
 #include "PairingNotice.h"
 #include "PasskeyWindow.h"
+#include <R5Admin.h>
 #include "le_parse.h"
 
 
@@ -229,6 +230,7 @@ LEManager::_SMPReceived(Link* link, const uint8* pdu, size_t size)
 		case kSMPKeypress:
 			if (link->passkeyWindow.IsValid()) {
 				BMessage keypress(kMsgPasskeyKeypress);
+				r5_admin_mark_local(&keypress);
 				keypress.AddUInt8("type", pdu[1]);
 				link->passkeyWindow.SendMessage(&keypress);
 			}

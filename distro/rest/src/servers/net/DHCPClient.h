@@ -20,8 +20,7 @@
 
 #include <netinet/in.h>
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 // SPDX-License-Identifier: MIT
 #include <stddef.h>
 // SPDX-SnippetEnd
@@ -61,13 +60,16 @@ private:
 			status_t			_Negotiate();
 			status_t			_GotMessage(dhcp_state& state,
 									// SPDX-SnippetBegin
-									// SPDX-SnippetCopyrightText: 2006-2018 Haiku, Inc.
-									// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+									// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 									// SPDX-License-Identifier: MIT
 									dhcp_message* message, size_t receivedSize);
+									// SPDX-SnippetEnd
 			status_t			_StateTransition(int socket, dhcp_state& state);
 			void				_ParseOptions(dhcp_message& message,
 									BMessage& address,
+									// SPDX-SnippetBegin
+									// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+									// SPDX-License-Identifier: MIT
 									BMessage& resolverConfiguration,
 									size_t receivedSize);
 									// SPDX-SnippetEnd

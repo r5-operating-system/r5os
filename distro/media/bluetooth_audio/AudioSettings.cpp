@@ -11,6 +11,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <DataIO.h>
 #include <Directory.h>
 #include <File.h>
 #include <FindDirectory.h>
@@ -52,17 +53,41 @@ bluetooth_audio_session_settings_path(BPath& path)
 }
 
 
+// The home a settings path is in: every path above ends in
+// "config/settings/Media/bluetooth_audio".
+static const char* kHomeRelativePath = "config/settings/Media/bluetooth_audio";
+
+
+static status_t
+split_settings_path(const BPath& path, BString& home)
+{
+	BString full(path.Path());
+	BString suffix("/");
+	suffix << kHomeRelativePath;
+	if (full.Length() <= suffix.Length() || !full.EndsWith(suffix))
+		return B_BAD_VALUE;
+	full.Truncate(full.Length() - suffix.Length());
+	home = full;
+	return B_OK;
+}
+
+
+// The file is read and written without following a link and without
+// waiting on a FIFO, also by the uid 0 media add-on in the shown person's
+// home (root services audit R10).
 status_t
 bluetooth_audio_read_device(const BPath& path, bdaddr_t* device)
 {
-	BFile file(path.Path(), B_READ_ONLY);
-	status_t status = file.InitCheck();
+	BString home;
+	status_t status = split_settings_path(path, home);
 	if (status != B_OK)
 		return status;
 	// A settings file is small; a large one is not this file.
-	off_t size;
-	if (file.GetSize(&size) != B_OK || size > 4096)
-		return B_BAD_DATA;
+	BMallocIO file;
+	status = r5_admin_read_home_file(home.String(), kHomeRelativePath, file,
+		4096);
+	if (status != B_OK)
+		return status;
 
 	BMessage settings;
 	status = settings.Unflatten(&file);
@@ -83,11 +108,8 @@ bluetooth_audio_read_device(const BPath& path, bdaddr_t* device)
 status_t
 bluetooth_audio_write_device(const BPath& path, const bdaddr_t* device)
 {
-	BPath parent;
-	status_t status = path.GetParent(&parent);
-	if (status != B_OK)
-		return status;
-	status = create_directory(parent.Path(), 0755);
+	BString home;
+	status_t status = split_settings_path(path, home);
 	if (status != B_OK)
 		return status;
 
@@ -95,17 +117,10 @@ bluetooth_audio_write_device(const BPath& path, const bdaddr_t* device)
 	if (device != NULL)
 		settings.AddData("device", B_RAW_TYPE, device, sizeof(bdaddr_t));
 
-	BPath temporary(parent.Path(), "bluetooth_audio.new");
-	BFile file(temporary.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-	status = file.InitCheck();
-	if (status == B_OK)
-		status = settings.Flatten(&file);
-	if (status == B_OK)
-		status = file.Sync();
-	file.Unset();
-	if (status == B_OK && rename(temporary.Path(), path.Path()) != 0)
-		status = B_ERROR;
+	BMallocIO data;
+	status = settings.Flatten(&data);
 	if (status != B_OK)
-		unlink(temporary.Path());
-	return status;
+		return status;
+	return r5_admin_replace_home_file(home.String(), kHomeRelativePath,
+		data.Buffer(), data.BufferLength(), 0644);
 }
