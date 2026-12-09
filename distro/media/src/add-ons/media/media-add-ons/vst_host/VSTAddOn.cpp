@@ -126,8 +126,8 @@ VSTAddOn::VSTAddOn(image_id image)
 		info->out_format_flags = 0;
 		info->out_formats = &fFormat;
 		if (!fFlavors.AddItem(info)) {
-			free(info->name);
-			free(info->info);
+			free(const_cast<char*>(info->name));
+			free(const_cast<char*>(info->info));
 			delete info;
 			break;
 		}
@@ -142,8 +142,8 @@ VSTAddOn::~VSTAddOn()
 // SPDX-License-Identifier: MIT
 	for (int32 i = 0; i < fFlavors.CountItems(); i++) {
 		flavor_info* info = static_cast<flavor_info*>(fFlavors.ItemAt(i));
-		free(info->name);
-		free(info->info);
+		free(const_cast<char*>(info->name));
+		free(const_cast<char*>(info->info));
 		delete info;
 	}
 // SPDX-SnippetEnd
