@@ -30,6 +30,7 @@
 #include "SendanPrefs.h"
 
 
+class BBitmap;
 class BButton;
 class BCheckBox;
 class BListView;
