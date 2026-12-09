@@ -13,7 +13,11 @@
 
 #include <ACPI.h>
 #include <Drivers.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <driver_settings.h>
+// SPDX-SnippetEnd
 #include <Errors.h>
 #include <KernelExport.h>
 
@@ -22,7 +26,11 @@
 #include <cpuidle.h>
 #include <smp.h>
 #include <thread.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 #include <util/AutoLock.h>
+// SPDX-SnippetEnd
 
 #include "x86_mwait.h"
 
@@ -117,8 +125,15 @@ static int64 sCstateResidencyUs[MAX_CSTATES];
 static bigtime_t sCstateLastReport = 0;
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 // the deepest state the scheduler mode allows
+// SPDX-SnippetEnd
 static int32 sStateIndex = -1;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 // a state is worth entering when the CPU is expected to stay idle for this
 // many times its exit latency
 static uint32 sResidencyFactor = 4;
@@ -143,6 +158,7 @@ static idle_history sIdleTime[SMP_MAX_CPUS];
 static int32 sStateEntered[MAX_CSTATES];
 static int32 sBusMasterDemoted;
 #endif
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -237,9 +253,13 @@ static inline void
 acpi_cstate_ffh_enter(acpi_cstate_info *ci)
 {
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// The register's address is the MWAIT hint (C1 is 0, C2 0x10, ...).
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	// Monitor invoke_scheduler so enqueue_thread can skip the reschedule IPI.
 	cpu_ent* cpu = get_cpu_struct();
 	__atomic_store_n(&cpu->mwait_polling, 1, __ATOMIC_SEQ_CST);
@@ -274,9 +294,16 @@ acpi_cstate_enter(acpi_cstate_info *ci)
 static void
 acpi_cstate_set_scheduler_mode(scheduler_mode mode)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	bool powerSaving = mode == SCHEDULER_MODE_POWER_SAVING;
+	// SPDX-SnippetEnd
 
 	acpi_cpuidle_driver_info *pi = sAcpiProcessor[0];
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	sResidencyFactor = powerSaving ? 2 : 4;
 	sLowLatency = !powerSaving;
 	sStateIndex = pi->state_count - 1;
@@ -291,16 +318,24 @@ acpi_cstate_set_scheduler_mode(scheduler_mode mode)
 	events, and the I/O port reads of C2 and C3 leave their state on a
 	pending interrupt anyway. Only HLT needs them enabled.
 */
+	// SPDX-SnippetEnd
 static void
 acpi_cstate_idle()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	int32 stateIndex = sStateIndex;
 	if (stateIndex < 0) {
+	// SPDX-SnippetEnd
 		// No C-state currently set.
 		acpi_cstate_halt();
 		return;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	int32 cpu = smp_get_current_cpu();
 	acpi_cpuidle_driver_info *pi = sAcpiProcessor[cpu];
 	bigtime_t expected = sIdleTime[cpu].time;
@@ -319,9 +354,13 @@ acpi_cstate_idle()
 		bigtime_t start = system_time();
 		acpi_cstate_halt();
 		sIdleTime[cpu].time = (expected + system_time() - start) / 2;
+	// SPDX-SnippetEnd
 		return;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	InterruptsLocker locker;
 
 	// With bus master activity, C3 would have to keep the caches coherent:
@@ -348,7 +387,11 @@ acpi_cstate_idle()
 
 	bigtime_t start = system_time();
 	if (ci->type != ACPI_STATE_C3)
+	// SPDX-SnippetEnd
 		acpi_cstate_enter(ci);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	else {
 		// set BM_RLD for Bus Master to activity to wake the system from C3
 		// With Newer chipsets BM_RLD is a NOP Since DMA is automatically
@@ -369,12 +412,13 @@ acpi_cstate_idle()
 		if (pi->flags & ACPI_FLAG_C_ARB)
 			sAcpi->write_bit_register(ACPI_BITREG_ARB_DISABLE, 0);
 	}
-	bigtime_t spent = system_time() - start;
-	sIdleTime[cpu].time = (expected + spent) / 2;
-
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
+	bigtime_t spent = system_time() - start;
+	sIdleTime[cpu].time = (expected + spent) / 2;
+
 	if (sCstateStats && stateIndex >= 0 && stateIndex < MAX_CSTATES) {
 		atomic_add64(&sCstateEntries[stateIndex], 1);
 		if (spent > 0)
@@ -510,6 +554,9 @@ acpi_cstate_quirks(acpi_cpuidle_driver_info *device)
 	// Calculated Model Value: M = (Extended Model << 4) + Model
 	uint32 model = (cpu->arch.extended_model << 4) + cpu->arch.model;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	// AMD Zen and later keep their caches coherent in C3 and do not use
 	// ARB_DIS (as Linux): neither BM_RLD nor ARB_DIS are written.
 	if (cpu->arch.vendor == VENDOR_AMD && cpu->arch.family == 0xf
@@ -517,6 +564,7 @@ acpi_cstate_quirks(acpi_cpuidle_driver_info *device)
 		device->flags &= ~(ACPI_FLAG_C_ARB | ACPI_FLAG_C_BM);
 		return;
 	}
+	// SPDX-SnippetEnd
 
 	// On all recent Intel platforms, ARB_DIS is not necessary
 	if (cpu->arch.vendor != VENDOR_INTEL)
@@ -531,12 +579,20 @@ acpi_cpuidle_setup(acpi_cpuidle_driver_info *device)
 {
 	// _PDC is deprecated in the ACPI 3.0, we will try _OSC firstly
 	// and fall back to _PDC if _OSC fail
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	// (Firmware that does not want to know, like the processor devices of
 	// AMD's Phoenix, has neither: like Linux, go on without.)
+	// SPDX-SnippetEnd
 	status_t status = acpi_eval_osc(device);
 	if (status != B_OK)
 		status = acpi_eval_pdc(device);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	if (status != B_OK)
+	// SPDX-SnippetEnd
 		dprintf("failed to eval _OSC and _PDC\n");
 
 	acpi_data buffer;
@@ -587,21 +643,32 @@ acpi_cpuidle_setup(acpi_cpuidle_driver_info *device)
 
 
 static status_t
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 acpi_processor_init(acpi_cpuidle_driver_info *device, bool isDevice)
 {
 	// get the CPU index: a Processor object's ID, or a processor device's
 	// _UID (ACPI0007), both the ACPI processor UID of the MADT
+// SPDX-SnippetEnd
 	acpi_data buffer;
 	buffer.pointer = NULL;
 	buffer.length = ACPI_ALLOCATE_BUFFER;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	status_t status = device->acpi->evaluate_method(device->acpi_cookie,
 		isDevice ? "_UID" : NULL, NULL, &buffer);
+	// SPDX-SnippetEnd
 	if (status != B_OK) {
 		dprintf("failed to get processor obj\n");
 		return status;
 	}
 
 	acpi_object_type *tmpObject = (acpi_object_type *)buffer.pointer;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	uint32 processor_cpu_id;
 	if (!isDevice)
 		processor_cpu_id = tmpObject->processor.cpu_id;
@@ -611,6 +678,7 @@ acpi_processor_init(acpi_cpuidle_driver_info *device, bool isDevice)
 		free(buffer.pointer);
 		return B_BAD_TYPE;
 	}
+	// SPDX-SnippetEnd
 	free(buffer.pointer);
 
 	// Find this processor's CPU index.
@@ -651,6 +719,9 @@ acpi_cpuidle_uninit()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 static status_t std_ops(int32 op, ...);
 
 
@@ -668,6 +739,7 @@ static cpuidle_module_info sAcpiidleModule = {
 	acpi_cstate_idle,
 	acpi_cstate_wait
 };
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -681,15 +753,26 @@ acpi_cpuidle_init()
 	status_t status = B_OK;
 	int32 processors = 0;
 	device_node* processor = NULL;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	bool isDevice = false;
+	// SPDX-SnippetEnd
 	while (true) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		// Processor objects first, then processor devices (ACPI0007), which
 		// replace them in newer firmware
+		// SPDX-SnippetEnd
 		device_attr acpiAttrs[] = {
 			{ B_DEVICE_BUS, B_STRING_TYPE, { .string = "acpi" }},
 			{ ACPI_DEVICE_TYPE_ITEM, B_UINT32_TYPE, { .ui32 = ACPI_TYPE_PROCESSOR }},
 			{ NULL }
 		};
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		device_attr deviceAttrs[] = {
 			{ B_DEVICE_BUS, B_STRING_TYPE, { .string = "acpi" }},
 			{ ACPI_DEVICE_HID_ITEM, B_STRING_TYPE, { .string = "ACPI0007" }},
@@ -704,6 +787,7 @@ acpi_cpuidle_init()
 			processor = NULL;
 			continue;
 		}
+		// SPDX-SnippetEnd
 
 		acpi_cpuidle_driver_info *device;
 		device = (acpi_cpuidle_driver_info *)calloc(1, sizeof(*device));
@@ -717,7 +801,11 @@ acpi_cpuidle_init()
 		sDeviceManager->get_driver(processor, (driver_module_info **)&device->acpi,
 			(void **)&device->acpi_cookie);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		status = acpi_processor_init(device, isDevice);
+		// SPDX-SnippetEnd
 		if (status != B_OK) {
 			sDeviceManager->put_node(processor);
 			free(device);
@@ -760,6 +848,9 @@ acpi_cpuidle_init()
 		}
 		// SPDX-SnippetEnd
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		// AMD's MWAIT only enters C1: deeper states (the cores' CC6) are
 		// only to be had through _CST, so on AMD this module comes before
 		// x86_cstates.
@@ -768,6 +859,7 @@ acpi_cpuidle_init()
 			&& pi->states[pi->state_count - 1].type > ACPI_STATE_C1) {
 			sAcpiidleModule.rank = 0.9f;
 		}
+		// SPDX-SnippetEnd
 	}
 
 	if (status != B_OK)

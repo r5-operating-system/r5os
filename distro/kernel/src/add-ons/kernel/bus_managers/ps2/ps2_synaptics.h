@@ -58,14 +58,22 @@ struct packet_buffer*	synaptics_ring_buffer;
 } synaptics_cookie;
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+// SPDX-License-Identifier: MIT
 void synaptics_guest_detect_failed(ps2_dev *dev);
 void synaptics_guest_standard_fallback(ps2_dev *dev);
 bool synaptics_hot_plug_is_pt_payload(ps2_dev *dev);
+// SPDX-SnippetEnd
 status_t synaptics_pass_through_set_packet_size(ps2_dev *dev, uint8 size);
 status_t passthrough_command(ps2_dev *dev, uint8 cmd, const uint8 *out,
 	int out_count, uint8 *in, int in_count, bigtime_t timeout);
 status_t probe_synaptics(ps2_dev *dev);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+// SPDX-License-Identifier: MIT
 void synaptics_stall_probe(ps2_dev *guest);
+// SPDX-SnippetEnd
 
 status_t synaptics_open(const char *name, uint32 flags, void **_cookie);
 status_t synaptics_close(void *_cookie);
