@@ -13,7 +13,11 @@
 
 #include "ps2_synaptics.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+// SPDX-License-Identifier: MIT
 #include <stdio.h>
+// SPDX-SnippetEnd
 #include <string.h>
 #include <stdlib.h>
 
@@ -99,6 +103,9 @@ const char* kSynapticsPath[4] = {
 static touchpad_info sTouchpadInfo;
 static ps2_dev *sPassthroughDevice = &ps2_device[PS2_DEVICE_SYN_PASSTHROUGH];
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+// SPDX-License-Identifier: MIT
 // When the guest last ran its self-test (sent AA), and how many self-test
 // announces arrived in place of an ack or a reply (the "bounce": the pad
 // synthesizes AA 00 ~84 ms after delivering a byte it could not handle).
@@ -231,6 +238,7 @@ check_stall(void)
 	} else
 		sSlowPackets = 0;
 }
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -424,10 +432,14 @@ get_synaptics_movment(synaptics_cookie *cookie, touchpad_movement *_event, bigti
 		if (sTouchpadInfo.capMiddleButton || sTouchpadInfo.capFourButtons)
 			event.buttons |= ((event_buffer[0] ^ event_buffer[3]) & 0x01) << 2;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+		// SPDX-License-Identifier: MIT
 		if (sTouchpadInfo.nExtendedButtons > 0 && !ext_buttons_use_guest()) {
 			// The state is tracked in synaptics_ext_buttons_changed(); when
 			// the buttons belong to a published trackpoint, they are
 			// reported through it instead of here.
+		// SPDX-SnippetEnd
 			event.buttons |= sTouchpadInfo.extendedButtonsState
 				<< sTouchpadInfo.firstExtendedButton;
 		}
@@ -558,6 +570,9 @@ query_capability(ps2_dev *dev)
 //	#pragma mark - exported functions
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+// SPDX-License-Identifier: MIT
 static int32 sGuestDetectRetries;
 
 
@@ -619,6 +634,7 @@ synaptics_hot_plug_is_pt_payload(ps2_dev *dev)
 		&& (cookie->buffer[0] & 0xFC) == 0x84
 		&& cookie->buffer[1] == PS2_CMD_TEST_PASSED;
 }
+// SPDX-SnippetEnd
 
 
 status_t
@@ -652,15 +668,26 @@ synaptics_pass_through_set_packet_size(ps2_dev *dev, uint8 size)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+// SPDX-License-Identifier: MIT
 static status_t
 passthrough_send_byte(ps2_dev *padDev, uint8 val, bigtime_t timeout)
 {
 	// Deliver one byte to the guest: sliced E8 arguments carrying the byte,
 	// then the magic sample rate that makes the pad forward it.
+// SPDX-SnippetEnd
 	uint8 passThroughCmd = SYN_PASSTHROUGH_CMD;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+	// SPDX-License-Identifier: MIT
 	status_t status = send_touchpad_arg_timeout(padDev, val, timeout);
+	// SPDX-SnippetEnd
 	if (status != B_OK)
 		return status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+	// SPDX-License-Identifier: MIT
 	return ps2_dev_command_timeout(padDev, PS2_CMD_SET_SAMPLE_RATE,
 		&passThroughCmd, 1, NULL, 0, timeout);
 }
@@ -679,7 +706,11 @@ guest_wait_ack(uint8 cmd)
 		if (remaining <= 0)
 			return B_TIMED_OUT;
 		status_t status = guest_reply_pop(&reply, remaining);
+	// SPDX-SnippetEnd
 		if (status != B_OK)
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+			// SPDX-License-Identifier: MIT
 			return status;
 		if (reply == PS2_REPLY_ACK)
 			return B_OK;
@@ -720,7 +751,11 @@ passthrough_command_once(ps2_dev *dev, uint8 cmd, const uint8 *out,
 	// a byte-level dump), so wrap the command in disable/enable.
 	status = ps2_dev_command_timeout(padDev, PS2_CMD_DISABLE, NULL, 0, NULL, 0,
 		padTimeout);
+			// SPDX-SnippetEnd
 	if (status != B_OK)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+		// SPDX-License-Identifier: MIT
 		return status;
 
 	atomic_set(&sGuestCommandInFlight, 1);
@@ -816,6 +851,7 @@ synaptics_stall_probe(ps2_dev *guest)
 	sStallQuietUntil = system_time() + 3000000;
 	sSlowPackets = 0;
 	sStallPending = false;
+		// SPDX-SnippetEnd
 }
 
 
@@ -930,11 +966,15 @@ synaptics_open(const char *name, uint32 flags, void **_cookie)
 	// create pass through dev
 	if (sTouchpadInfo.capPassThrough) {
 		TRACE("SYNAPTICS: pass through detected\n");
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+		// SPDX-License-Identifier: MIT
 		if (sGuestReplySem < 0) {
 			sGuestReplySem = create_sem(0, "ps2 guest reply");
 			if (sGuestReplySem < 0)
 				goto err4;
 		}
+		// SPDX-SnippetEnd
 		sPassthroughDevice->parent_dev = dev;
 		sPassthroughDevice->idx = dev->idx;
 		ps2_service_notify_device_added(sPassthroughDevice);
@@ -1087,13 +1127,20 @@ synaptics_handle_int(ps2_dev *dev)
 		cookie->packet_index = 0;
 		return B_UNHANDLED_INTERRUPT;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+	// SPDX-License-Identifier: MIT
 	if (cookie->packet_index == 0)
 		sPacketStart = system_time();
+	// SPDX-SnippetEnd
 	cookie->buffer[cookie->packet_index] = val;
 
 	cookie->packet_index++;
 	if (cookie->packet_index >= 6) {
 		cookie->packet_index = 0;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+		// SPDX-License-Identifier: MIT
 		check_stall();
 
 		if (IS_SYN_PT_PACKAGE(cookie->buffer)) {
@@ -1131,8 +1178,12 @@ synaptics_handle_int(ps2_dev *dev)
 				sPassthroughDevice->history[0].data = cookie->buffer[4];
 				sPassthroughDevice->handle_int(sPassthroughDevice);
 				sPassthroughDevice->history[0].data = cookie->buffer[5];
+		// SPDX-SnippetEnd
 				status = sPassthroughDevice->handle_int(sPassthroughDevice);
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+				// SPDX-License-Identifier: MIT
 				if (cookie->dev->packet_size == 4) {
 					sPassthroughDevice->history[0].data = cookie->buffer[2];
 					status = sPassthroughDevice->handle_int(sPassthroughDevice);
@@ -1152,6 +1203,7 @@ synaptics_handle_int(ps2_dev *dev)
 			// sends it when the state changes (packets without this flag
 			// mean "unchanged", not "released"), so track it here.
 			synaptics_ext_buttons_changed(cookie->buffer);
+				// SPDX-SnippetEnd
 		}
 
 		if (packet_buffer_write(cookie->synaptics_ring_buffer,

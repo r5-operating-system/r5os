@@ -25,6 +25,8 @@ SubDir HAIKU_TOP src preferences r5admin ;
 # SudoProtocol.h (headers/private/system, scripts/apply-sudo.py): the
 # firmware boot entry calls go to sudo_server.
 UsePrivateSystemHeaders ;
+# MessagePrivate.h: the port proxy forwards with BMessage::Private.
+UsePrivateHeaders app shared ;
 
 # libr5admin.so: admin requests with a sender the kernel names (R5Admin.h,
 # docs/LIBR5.md "Admin requests"). Both images install it through
