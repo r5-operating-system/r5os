@@ -27,6 +27,8 @@
 // SPDX-License-Identifier: MIT
 #include <condition_variable.h>
 #include <fs/r5_ref_access.h>
+#include <heap.h>
+#include <team.h>
 #include <thread.h>
 // SPDX-SnippetEnd
 #include <lock.h>
@@ -83,12 +85,81 @@ struct interested_monitor_listener_list {
 
 static UserMessagingMessageSender sNodeMonitorSender;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5: checked notices (docs/MULTIUSER.md, "Folders by reference"); defined
+// in the section "R5 checked notices" below.
+struct r5_notice_subject;
+static void r5_subject_acquire(r5_notice_subject* subject);
+static void r5_subject_release(r5_notice_subject* subject);
+
+// which folders of a move the listener watches itself
+enum {
+	R5_KNOWN_FROM	= 0x01,
+	R5_KNOWN_TO		= 0x02
+};
+
+static void r5_queue_watch_move(r5_notice_subject* subject, uint32 known,
+	dev_t device, ino_t fromDirectory, const char* fromName,
+	ino_t toDirectory, const char* toName, dev_t nodeDevice, ino_t node);
+// SPDX-SnippetEnd
+
 class UserNodeListener : public UserMessagingListener {
 	public:
 		UserNodeListener(port_id port, int32 token)
 			: UserMessagingListener(sNodeMonitorSender, port, token)
 		{
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			fR5Subject = NULL;
+			// SPDX-SnippetEnd
 		}
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// R5: a listener of a team that is not uid 0 carries the subject
+		// its cross-folder moves are checked for (the team and uid that
+		// started the watch). Copies share it.
+		UserNodeListener(const UserNodeListener& other)
+			: UserMessagingListener(other)
+		{
+			fR5Subject = other.fR5Subject;
+			if (fR5Subject != NULL)
+				r5_subject_acquire(fR5Subject);
+		}
+
+		virtual ~UserNodeListener()
+		{
+			if (fR5Subject != NULL)
+				r5_subject_release(fR5Subject);
+		}
+
+		//! Takes over the caller's reference to \a subject.
+		void R5SetSubject(r5_notice_subject* subject)
+		{
+			if (fR5Subject != NULL)
+				r5_subject_release(fR5Subject);
+			fR5Subject = subject;
+		}
+
+		/*!	The same port and token, added by another team that is not
+			uid 0: from now on the stricter check applies. */
+		void R5AdoptSubject(const UserNodeListener& other)
+		{
+			if (fR5Subject != NULL || other.fR5Subject == NULL)
+				return;
+			fR5Subject = other.fR5Subject;
+			r5_subject_acquire(fR5Subject);
+		}
+
+		r5_notice_subject* R5Subject() const
+		{
+			return fR5Subject;
+		}
+		// SPDX-SnippetEnd
 
 		bool operator==(const NotificationListener& _other) const
 		{
@@ -97,6 +168,15 @@ class UserNodeListener : public UserMessagingListener {
 			return other != NULL && other->Port() == Port()
 				&& other->Token() == Token();
 		}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	private:
+		UserNodeListener& operator=(const UserNodeListener& other);
+
+		r5_notice_subject* fR5Subject;
+	// SPDX-SnippetEnd
 };
 
 class NodeMonitorService : public NotificationService {
@@ -169,6 +249,16 @@ class NodeMonitorService : public NotificationService {
 			int32 interestedListenerCount);
 		void _ResolveMountPoint(dev_t device, ino_t directory,
 			dev_t& parentDevice, ino_t& parentDirectory);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status_t _R5SendMovedMessage(KMessage& message,
+			interested_monitor_listener_list* interestedListeners,
+			int32 interestedListenerCount, int32 fromIndex, int32 toIndex,
+			dev_t device, ino_t fromDirectory, const char* fromName,
+			ino_t toDirectory, const char* toName, dev_t nodeDevice,
+			ino_t node);
+		// SPDX-SnippetEnd
 
 		struct monitor_hash_key {
 			dev_t	device;
@@ -599,6 +689,91 @@ NodeMonitorService::_SendNotificationMessage(KMessage &message,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	R5: sends a move to another folder (docs/MULTIUSER.md, "Folders by
+	reference"). The kernel, uid 0 and listeners without a subject get
+	\a message as before. A listener of a person gets it through the notice
+	worker, which checks the side the listener does not watch itself: a
+	move to a folder they may not reach arrives as B_ENTRY_REMOVED, a move
+	from such a folder as B_ENTRY_CREATED. The walk cannot run here, the
+	file system's locks are held. One move is queued once per subject, with
+	the folders its listeners watch (\a fromIndex, \a toIndex: the lists
+	of the source and the target directory, -1 when there is none).
+	Must be called with the monitors lock held.
+*/
+status_t
+NodeMonitorService::_R5SendMovedMessage(KMessage& message,
+	interested_monitor_listener_list* interestedListeners,
+	int32 interestedListenerCount, int32 fromIndex, int32 toIndex,
+	dev_t device, ino_t fromDirectory, const char* fromName,
+	ino_t toDirectory, const char* toName, dev_t nodeDevice, ino_t node)
+{
+	struct deferred_listener {
+		r5_notice_subject*	subject;
+		uint32				known;
+	};
+	deferred_listener deferred[16];
+	int32 deferredCount = 0;
+
+	interested_monitor_listener_list* list = interestedListeners;
+	for (int32 i = 0; i < interestedListenerCount; i++, list++) {
+		uint32 known = (i == fromIndex ? R5_KNOWN_FROM : 0)
+			| (i == toIndex ? R5_KNOWN_TO : 0);
+
+		MonitorListenerList::Iterator iterator = list->iterator;
+		do {
+			monitor_listener* listener = iterator.Current();
+			if ((listener->flags & list->flags) == 0)
+				continue;
+
+			UserNodeListener* userListener
+				= dynamic_cast<UserNodeListener*>(listener->listener);
+			r5_notice_subject* subject = userListener != NULL
+				? userListener->R5Subject() : NULL;
+			if (subject == NULL) {
+				listener->listener->EventOccurred(*this, &message);
+				continue;
+			}
+
+			// one notice per subject and move
+			int32 index = 0;
+			while (index < deferredCount && deferred[index].subject != subject)
+				index++;
+			if (index < deferredCount)
+				deferred[index].known |= known;
+			else if (deferredCount < (int32)B_COUNT_OF(deferred)) {
+				deferred[deferredCount].subject = subject;
+				deferred[deferredCount].known = known;
+				deferredCount++;
+			} else {
+				// more subjects than fit: queue this one on its own
+				r5_queue_watch_move(subject, known, device, fromDirectory,
+					fromName, toDirectory, toName, nodeDevice, node);
+			}
+		} while (iterator.Next() != NULL);
+	}
+
+	list = interestedListeners;
+	for (int32 i = 0; i < interestedListenerCount; i++, list++) {
+		do {
+			monitor_listener* listener = list->iterator.Current();
+			if (listener->flags & list->flags)
+				listener->listener->AllListenersNotified(*this);
+		} while (list->iterator.Next() != NULL);
+	}
+
+	for (int32 i = 0; i < deferredCount; i++) {
+		r5_queue_watch_move(deferred[i].subject, deferred[i].known, device,
+			fromDirectory, fromName, toDirectory, toName, nodeDevice, node);
+	}
+
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 /*!	\brief Resolves the device/directory node pair to the node it's covered
 	by, if any.
 */
@@ -698,12 +873,36 @@ NodeMonitorService::NotifyEntryMoved(dev_t device, ino_t fromDirectory,
 	_GetInterestedMonitorListeners(nodeDevice, node, B_WATCH_NAME,
 		interestedListeners, interestedListenerCount);
 	// ... for the source directory
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: which list watches which directory, for _R5SendMovedMessage()
+	int32 r5FromIndex = interestedListenerCount;
+	int32 r5ToIndex = -1;
+	// SPDX-SnippetEnd
 	_GetInterestedMonitorListeners(device, fromDirectory, B_WATCH_DIRECTORY,
 		interestedListeners, interestedListenerCount);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (interestedListenerCount == r5FromIndex)
+		r5FromIndex = -1;
+	// SPDX-SnippetEnd
 	// ... for the target directory
 	if (toDirectory != fromDirectory) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		r5ToIndex = interestedListenerCount;
+		// SPDX-SnippetEnd
 		_GetInterestedMonitorListeners(device, toDirectory, B_WATCH_DIRECTORY,
 			interestedListeners, interestedListenerCount);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (interestedListenerCount == r5ToIndex)
+			r5ToIndex = -1;
+		// SPDX-SnippetEnd
 	}
 
 	if (interestedListenerCount == 0)
@@ -721,6 +920,18 @@ NodeMonitorService::NotifyEntryMoved(dev_t device, ino_t fromDirectory,
 	message.AddInt64("node", node);
 	message.AddString("from name", fromName);		// Haiku only
 	message.AddString("name", toName);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: a move to another folder names both folders; a person's watch
+	// only learns the side they may reach (docs/MULTIUSER.md)
+	if (toDirectory != fromDirectory) {
+		return _R5SendMovedMessage(message, interestedListeners,
+			interestedListenerCount, r5FromIndex, r5ToIndex, device,
+			fromDirectory, fromName, toDirectory, toName, nodeDevice, node);
+	}
+	// SPDX-SnippetEnd
 
 	return _SendNotificationMessage(message, interestedListeners,
 		interestedListenerCount);
@@ -1036,6 +1247,14 @@ NodeMonitorService::UpdateUserListener(io_context *context, dev_t device,
 	while (monitor_listener* listener = iterator.Next()) {
 		if (*listener->listener == userListener) {
 			listener->flags |= flags;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			UserNodeListener* existing
+				= dynamic_cast<UserNodeListener*>(listener->listener);
+			if (existing != NULL)
+				existing->R5AdoptSubject(userListener);
+			// SPDX-SnippetEnd
 			return B_OK;
 		}
 	}
@@ -1141,196 +1360,937 @@ notify_query_entry_moved(int32 opcode, port_id port, int32 token,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-//	#pragma mark - R5 live query notices
+//	#pragma mark - R5 checked notices
 
 
-/*!	R5: folders by reference (docs/MULTIUSER.md). A live query notice names
-	a directory and an entry. When the port of the query belongs to a team
-	that is not uid 0, the notice is only sent if that team may reach the
-	directory as by a path walk. The file system calls the notify functions
-	with its own locks held, so the walk cannot run there: the notice is
-	queued and one kernel thread checks and sends the notices in order.
+/*!	R5: folders by reference (docs/MULTIUSER.md). A live query notice and a
+	move to another folder name a directory. For a person (not uid 0) such a
+	notice is only sent when that person may reach the directory as by a
+	path walk. The file system sends these notices with its own locks held,
+	so the walk cannot run there: the notice is queued and the kernel thread
+	"r5 checked notices" checks and sends it.
+
+	The person is the subject: for a live query the team and uid that
+	opened it (registered by vfs.cpp in query_open(), never the owner of the
+	port, which can be given to another team), for a watch the team and uid
+	that started it. Each subject has its own queue, so the notices of one
+	query stay in order; the worker takes one notice per subject in turn,
+	so one busy subject does not hold up the others.
+
+	- A directory that is busy is not waited for: the subject is tried
+	  again after kR5BusyRetryDelay, at most kR5BusyRetries times.
+	- The worker keeps its answers for kR5WalkCacheLifetime while it has
+	  work, so a burst of notices for one folder walks once.
+	- Every answer "may reach" is kept per subject (the last
+	  kR5ReachableDirectories folders, also from query_read()). A removal,
+	  or the source of a move, whose folder is already gone is sent when
+	  that folder is in this list: the person could reach it before.
+	  Anything else that cannot be decided is not sent.
+	- At most kR5MaxQueuedPerTeam notices wait per team, and
+	  kR5MaxQueuedTotal in all. Above that a notice is dropped, and the
+	  drops are counted per subject and logged at most once per
+	  kR5DropReportInterval. Haiku has no way to tell a live query that it
+	  missed notices (docs/MULTIUSER.md, "Limits").
+
+	sR5NoticeLock guards everything here. It is taken under the file system
+	locks and the node monitor lock, and nothing is called with it held that
+	takes another lock of the file system or the VFS.
 */
-struct r5_query_notice : DoublyLinkedListLinkImpl<r5_query_notice> {
-	team_id		team;
-	port_id		port;
-	int32		token;
+
+static const int32 kR5MaxQueuedPerTeam = 2048;
+static const int32 kR5MaxQueuedTotal = 16384;
+static const int32 kR5ReachableDirectories = 64;
+static const int32 kR5BusyRetries = 50;
+static const bigtime_t kR5BusyRetryDelay = 20000;
+static const bigtime_t kR5DropReportInterval = 10000000;
+static const int32 kR5WalkCacheSize = 8;
+static const bigtime_t kR5WalkCacheLifetime = 100000;
+
+enum {
+	R5_SUBJECT_QUERY	= 1,
+	R5_SUBJECT_WATCH	= 2
+};
+
+enum {
+	R5_SIDE_HIDDEN		= 0,
+	R5_SIDE_VISIBLE,
+	R5_SIDE_BUSY
+};
+
+
+struct r5_notice : DoublyLinkedListLinkImpl<r5_notice> {
 	int32		opcode;
 	dev_t		device;
+	dev_t		nodeDevice;
 	ino_t		directory;
 	ino_t		toDirectory;
 	ino_t		node;
 	int32		cause;
-	char		name[B_FILE_NAME_LENGTH];
-	char		toName[B_FILE_NAME_LENGTH];
+	uint32		known;
+	const char*	name;
+	const char*	toName;
+		// both point behind the structure, in the same allocation
 };
 
-typedef DoublyLinkedList<r5_query_notice> R5QueryNoticeList;
-
-static const int32 kR5MaxQueuedQueryNotices = 4096;
-
-static mutex sR5QueryNoticeLock = MUTEX_INITIALIZER("r5 live query notices");
-static ConditionVariable sR5QueryNoticeCondition;
-static R5QueryNoticeList sR5QueryNotices;
-static int32 sR5QueryNoticeCount = 0;
-static thread_id sR5QueryNoticeThread = -1;
-static bool sR5QueryNoticeDropWarned = false;
+typedef DoublyLinkedList<r5_notice> R5NoticeList;
 
 
-/*!	Returns the team that owns \a port when it is not uid 0, or -1 when the
-	notice may be sent right away.
-*/
-static team_id
-r5_query_notice_owner(port_id port)
-{
-	port_info info;
-	if (get_port_info(port, &info) != B_OK)
-		return -1;
+struct r5_reachable_directory {
+	dev_t		device;
+	ino_t		directory;
+};
 
-	Team* team = Team::Get(info.team);
-	if (team == NULL)
-		return -1;
-	BReference<Team> teamReference(team, true);
 
-	return team->effective_uid == 0 ? -1 : info.team;
-}
+struct r5_notice_subject {
+	r5_notice_subject(int32 kind, port_id port, int32 token, dev_t device,
+		team_id team, uid_t uid)
+		:
+		kind(kind),
+		refCount(1),
+		inReady(false),
+		processing(false),
+		closed(false),
+		port(port),
+		token(token),
+		device(device),
+		team(team),
+		uid(uid),
+		queued(0),
+		busyRetries(0),
+		retryTime(0),
+		reachableCount(0),
+		reachableNext(0),
+		dropped(0),
+		lastDropReport(0)
+	{
+	}
+
+	DoublyLinkedListLink<r5_notice_subject> registryLink;
+	DoublyLinkedListLink<r5_notice_subject> readyLink;
+
+	const int32		kind;
+	int32			refCount;
+		// the live query registrations or the watch listeners
+	bool			inReady;
+	bool			processing;
+	bool			closed;
+
+	const port_id	port;
+	const int32		token;
+	const dev_t		device;
+		// of a live query; -1 for a watch
+	const team_id	team;
+	const uid_t		uid;
+
+	R5NoticeList	notices;
+	int32			queued;
+		// in notices, plus the one the worker holds
+	int32			busyRetries;
+	bigtime_t		retryTime;
+
+	r5_reachable_directory reachable[kR5ReachableDirectories];
+	int32			reachableCount;
+	int32			reachableNext;
+
+	int32			dropped;
+	bigtime_t		lastDropReport;
+};
+
+typedef DoublyLinkedList<r5_notice_subject,
+	DoublyLinkedListMemberGetLink<r5_notice_subject,
+		&r5_notice_subject::registryLink> > R5SubjectList;
+typedef DoublyLinkedList<r5_notice_subject,
+	DoublyLinkedListMemberGetLink<r5_notice_subject,
+		&r5_notice_subject::readyLink> > R5ReadyList;
+
+
+//! One opened live query; several may share a subject.
+struct r5_live_query_registration
+	: DoublyLinkedListLinkImpl<r5_live_query_registration> {
+	void*				cookie;
+	r5_notice_subject*	subject;
+};
+
+typedef DoublyLinkedList<r5_live_query_registration> R5RegistrationList;
+
+
+struct r5_walk_answer {
+	team_id		team;
+	uid_t		uid;
+	dev_t		device;
+	ino_t		directory;
+	status_t	status;
+	bigtime_t	time;
+};
+
+struct r5_walk_cache {
+	r5_walk_answer	answers[kR5WalkCacheSize];
+	int32			count;
+	int32			next;
+};
+
+
+static mutex sR5NoticeLock = MUTEX_INITIALIZER("r5 checked notices");
+static ConditionVariable sR5NoticeCondition;
+static R5SubjectList sR5Subjects;
+static R5ReadyList sR5ReadySubjects;
+static R5RegistrationList sR5Registrations;
+static int32 sR5QueuedTotal = 0;
+static thread_id sR5NoticeThread = -1;
 
 
 static bool
-r5_query_notice_reachable(const r5_query_notice* notice, ino_t directory)
+r5_is_denial(status_t status)
 {
-	return r5_vfs_check_dir_reachable_for_team(notice->device, directory,
-		notice->team) == B_OK;
+	return status == B_PERMISSION_DENIED || status == B_NOT_ALLOWED;
+}
+
+
+static r5_notice*
+r5_create_notice(int32 opcode, dev_t device, ino_t directory,
+	const char* name, ino_t toDirectory, const char* toName, ino_t node,
+	dev_t nodeDevice, int32 cause, uint32 known)
+{
+	const size_t nameLength = strlen(name) + 1;
+	const size_t toNameLength = toName != NULL ? strlen(toName) + 1 : 0;
+
+	// the file system's locks are held: do not wait for memory
+	void* buffer = malloc_etc(sizeof(r5_notice) + nameLength + toNameLength,
+		HEAP_DONT_WAIT_FOR_MEMORY);
+	if (buffer == NULL)
+		return NULL;
+
+	r5_notice* notice = new(buffer) r5_notice;
+	char* names = (char*)(notice + 1);
+	memcpy(names, name, nameLength);
+	notice->name = names;
+	if (toName != NULL) {
+		memcpy(names + nameLength, toName, toNameLength);
+		notice->toName = names + nameLength;
+	} else
+		notice->toName = NULL;
+
+	notice->opcode = opcode;
+	notice->device = device;
+	notice->nodeDevice = nodeDevice;
+	notice->directory = directory;
+	notice->toDirectory = toDirectory;
+	notice->node = node;
+	notice->cause = cause;
+	notice->known = known;
+	return notice;
 }
 
 
 static void
-r5_deliver_query_notice(const r5_query_notice* notice)
+r5_free_notice(r5_notice* notice)
 {
-	switch (notice->opcode) {
-		case B_ENTRY_CREATED:
-		case B_ENTRY_REMOVED:
-			if (r5_query_notice_reachable(notice, notice->directory)) {
-				notify_query_entry_created_or_removed(notice->opcode,
-					notice->port, notice->token, notice->device,
-					notice->directory, notice->name, notice->node);
-			}
-			break;
+	free(notice);
+}
 
-		case B_ATTR_CHANGED:
-			if (r5_query_notice_reachable(notice, notice->directory)) {
-				notify_query_attr_changed(notice->port, notice->token,
-					notice->device, notice->directory, notice->node,
-					notice->name, notice->cause);
-			}
-			break;
 
-		case B_ENTRY_MOVED:
-		{
-			// a move out of sight is a removal, into sight a creation
-			bool from = r5_query_notice_reachable(notice, notice->directory);
-			bool to = r5_query_notice_reachable(notice, notice->toDirectory);
-			if (from && to) {
-				notify_query_entry_moved(B_ENTRY_MOVED, notice->port,
-					notice->token, notice->device, notice->directory,
-					notice->name, notice->toDirectory, notice->toName,
-					notice->node);
-			} else if (from) {
-				notify_query_entry_created_or_removed(B_ENTRY_REMOVED,
-					notice->port, notice->token, notice->device,
-					notice->directory, notice->name, notice->node);
-			} else if (to) {
-				notify_query_entry_created_or_removed(B_ENTRY_CREATED,
-					notice->port, notice->token, notice->device,
-					notice->toDirectory, notice->toName, notice->node);
-			}
-			break;
-		}
+//	#pragma mark - R5 checked notices: subjects (sR5NoticeLock held)
+
+
+static void
+r5_report_drops_locked(r5_notice_subject* subject, bool force)
+{
+	if (subject->dropped == 0)
+		return;
+
+	const bigtime_t now = system_time();
+	if (!force && subject->lastDropReport != 0
+		&& now - subject->lastDropReport < kR5DropReportInterval) {
+		return;
+	}
+
+	dprintf("node_monitor: %" B_PRId32 " %s notices dropped for team %"
+		B_PRId32 " (port %" B_PRId32 ", token %" B_PRId32 "), too many "
+		"waiting\n", subject->dropped,
+		subject->kind == R5_SUBJECT_QUERY ? "live query" : "node monitor",
+		subject->team, subject->port, subject->token);
+	subject->dropped = 0;
+	subject->lastDropReport = now;
+}
+
+
+static int32
+r5_team_queued_locked(team_id team)
+{
+	int32 count = 0;
+	R5SubjectList::Iterator iterator = sR5Subjects.GetIterator();
+	while (r5_notice_subject* subject = iterator.Next()) {
+		if (subject->team == team)
+			count += subject->queued;
+	}
+	return count;
+}
+
+
+/*!	Queues \a notice for \a subject, or drops it (also when \a notice is
+	NULL, there was no memory). */
+static void
+r5_enqueue_notice_locked(r5_notice_subject* subject, r5_notice* notice)
+{
+	if (subject->closed) {
+		if (notice != NULL)
+			r5_free_notice(notice);
+		return;
+	}
+
+	if (notice == NULL || sR5QueuedTotal >= kR5MaxQueuedTotal
+		|| r5_team_queued_locked(subject->team) >= kR5MaxQueuedPerTeam) {
+		if (notice != NULL)
+			r5_free_notice(notice);
+		subject->dropped++;
+		r5_report_drops_locked(subject, false);
+		return;
+	}
+
+	subject->notices.Add(notice);
+	subject->queued++;
+	sR5QueuedTotal++;
+
+	if (!subject->inReady && !subject->processing) {
+		sR5ReadySubjects.Add(subject);
+		subject->inReady = true;
+		sR5NoticeCondition.NotifyOne();
 	}
 }
 
 
-static status_t
-r5_query_notice_thread(void*)
+/*!	Drops a reference. The last one closes the subject: its waiting notices
+	are dropped, and it is deleted unless the worker holds it (the worker
+	deletes it then). */
+static void
+r5_release_subject_locked(r5_notice_subject* subject)
 {
-	while (true) {
-		MutexLocker locker(sR5QueryNoticeLock);
-		while (sR5QueryNotices.IsEmpty())
-			sR5QueryNoticeCondition.Wait(&sR5QueryNoticeLock);
+	if (--subject->refCount > 0)
+		return;
 
-		r5_query_notice* notice = sR5QueryNotices.RemoveHead();
-		sR5QueryNoticeCount--;
+	subject->closed = true;
+	sR5Subjects.Remove(subject);
+
+	while (r5_notice* notice = subject->notices.RemoveHead()) {
+		r5_free_notice(notice);
+		subject->queued--;
+		sR5QueuedTotal--;
+	}
+	r5_report_drops_locked(subject, true);
+
+	if (subject->inReady) {
+		sR5ReadySubjects.Remove(subject);
+		subject->inReady = false;
+	}
+
+	if (!subject->processing)
+		delete subject;
+}
+
+
+static r5_notice_subject*
+r5_find_query_subject_locked(port_id port, int32 token, dev_t device)
+{
+	R5SubjectList::Iterator iterator = sR5Subjects.GetIterator();
+	while (r5_notice_subject* subject = iterator.Next()) {
+		if (subject->kind == R5_SUBJECT_QUERY && subject->port == port
+			&& subject->token == token && subject->device == device) {
+			return subject;
+		}
+	}
+	return NULL;
+}
+
+
+static r5_live_query_registration*
+r5_find_registration_locked(void* cookie)
+{
+	if (cookie == NULL)
+		return NULL;
+
+	R5RegistrationList::Iterator iterator = sR5Registrations.GetIterator();
+	while (r5_live_query_registration* registration = iterator.Next()) {
+		if (registration->cookie == cookie)
+			return registration;
+	}
+	return NULL;
+}
+
+
+static bool
+r5_reachable_find_locked(const r5_notice_subject* subject, dev_t device,
+	ino_t directory, int32* _index)
+{
+	for (int32 i = 0; i < subject->reachableCount; i++) {
+		if (subject->reachable[i].device == device
+			&& subject->reachable[i].directory == directory) {
+			if (_index != NULL)
+				*_index = i;
+			return true;
+		}
+	}
+	return false;
+}
+
+
+static void
+r5_reachable_add_locked(r5_notice_subject* subject, dev_t device,
+	ino_t directory)
+{
+	if (r5_reachable_find_locked(subject, device, directory, NULL))
+		return;
+
+	int32 index;
+	if (subject->reachableCount < kR5ReachableDirectories)
+		index = subject->reachableCount++;
+	else {
+		index = subject->reachableNext;
+		subject->reachableNext
+			= (subject->reachableNext + 1) % kR5ReachableDirectories;
+	}
+
+	subject->reachable[index].device = device;
+	subject->reachable[index].directory = directory;
+}
+
+
+static void
+r5_reachable_forget_locked(r5_notice_subject* subject, dev_t device,
+	ino_t directory)
+{
+	int32 index;
+	if (!r5_reachable_find_locked(subject, device, directory, &index))
+		return;
+
+	subject->reachable[index]
+		= subject->reachable[--subject->reachableCount];
+	subject->reachableNext = 0;
+}
+
+
+static status_t
+r5_start_notice_worker_locked();
+
+
+static void
+r5_subject_acquire(r5_notice_subject* subject)
+{
+	MutexLocker locker(sR5NoticeLock);
+	subject->refCount++;
+}
+
+
+static void
+r5_subject_release(r5_notice_subject* subject)
+{
+	MutexLocker locker(sR5NoticeLock);
+	r5_release_subject_locked(subject);
+}
+
+
+/*!	The subject of a watch by (port, token) of the calling team, for a
+	person that is not uid 0. Watches of the same port and token share one,
+	so their moves stay in order. Returns a new reference. */
+static status_t
+r5_watch_subject_get(port_id port, int32 token, r5_notice_subject** _subject)
+{
+	const team_id team = team_get_current_team_id();
+	const uid_t uid = geteuid();
+
+	r5_notice_subject* created = new(std::nothrow) r5_notice_subject(
+		R5_SUBJECT_WATCH, port, token, -1, team, uid);
+	if (created == NULL)
+		return B_NO_MEMORY;
+
+	MutexLocker locker(sR5NoticeLock);
+
+	status_t status = r5_start_notice_worker_locked();
+	if (status != B_OK) {
 		locker.Unlock();
+		delete created;
+		return status;
+	}
 
-		r5_deliver_query_notice(notice);
-		delete notice;
+	R5SubjectList::Iterator iterator = sR5Subjects.GetIterator();
+	while (r5_notice_subject* subject = iterator.Next()) {
+		if (subject->kind == R5_SUBJECT_WATCH && subject->port == port
+			&& subject->token == token && subject->team == team
+			&& subject->uid == uid) {
+			subject->refCount++;
+			locker.Unlock();
+			delete created;
+			*_subject = subject;
+			return B_OK;
+		}
+	}
+
+	sR5Subjects.Add(created);
+	*_subject = created;
+	return B_OK;
+}
+
+
+//	#pragma mark - R5 checked notices: the worker
+
+
+static bool
+r5_walk_cache_lookup(r5_walk_cache& cache, const r5_notice_subject* subject,
+	dev_t device, ino_t directory, status_t& _status)
+{
+	const bigtime_t now = system_time();
+	for (int32 i = 0; i < cache.count; i++) {
+		const r5_walk_answer& answer = cache.answers[i];
+		if (answer.team == subject->team && answer.uid == subject->uid
+			&& answer.device == device && answer.directory == directory
+			&& now - answer.time < kR5WalkCacheLifetime) {
+			_status = answer.status;
+			return true;
+		}
+	}
+	return false;
+}
+
+
+static void
+r5_walk_cache_store(r5_walk_cache& cache, const r5_notice_subject* subject,
+	dev_t device, ino_t directory, status_t status)
+{
+	int32 index;
+	if (cache.count < kR5WalkCacheSize)
+		index = cache.count++;
+	else {
+		index = cache.next;
+		cache.next = (cache.next + 1) % kR5WalkCacheSize;
+	}
+
+	r5_walk_answer& answer = cache.answers[index];
+	answer.team = subject->team;
+	answer.uid = subject->uid;
+	answer.device = device;
+	answer.directory = directory;
+	answer.status = status;
+	answer.time = system_time();
+}
+
+
+/*!	Whether the subject may reach (device, directory). \a removal: the
+	notice takes something away there (a removal, the source of a move), so
+	a folder that is gone counts as reachable when the subject could reach
+	it before. */
+static int32
+r5_check_side(r5_walk_cache& cache, r5_notice_subject* subject, dev_t device,
+	ino_t directory, bool removal, bool lastTry)
+{
+	status_t status;
+	if (!r5_walk_cache_lookup(cache, subject, device, directory, status)) {
+		status = r5_vfs_check_dir_reachable_for(device, directory,
+			subject->team, subject->uid, false);
+		if (status == B_OK || r5_is_denial(status))
+			r5_walk_cache_store(cache, subject, device, directory, status);
+	}
+
+	MutexLocker locker(sR5NoticeLock);
+
+	if (status == B_OK) {
+		r5_reachable_add_locked(subject, device, directory);
+		return R5_SIDE_VISIBLE;
+	}
+	if (r5_is_denial(status)) {
+		r5_reachable_forget_locked(subject, device, directory);
+		return R5_SIDE_HIDDEN;
+	}
+	if (status == B_BUSY && !lastTry)
+		return R5_SIDE_BUSY;
+
+	// not to be decided: the folder is gone, or stays busy
+	if (removal && r5_reachable_find_locked(subject, device, directory, NULL))
+		return R5_SIDE_VISIBLE;
+	return R5_SIDE_HIDDEN;
+}
+
+
+static void
+r5_send_node_entry(const r5_notice_subject* subject, int32 opcode,
+	dev_t device, ino_t directory, const char* name, ino_t node)
+{
+	char messageBuffer[1024];
+	KMessage message;
+	message.SetTo(messageBuffer, sizeof(messageBuffer), B_NODE_MONITOR);
+	message.AddInt32("opcode", opcode);
+	message.AddInt32("device", device);
+	message.AddInt64("directory", directory);
+	message.AddInt64("node", node);
+	message.AddString("name", name);
+
+	messaging_target target;
+	target.port = subject->port;
+	target.token = subject->token;
+	send_message(&message, &target, 1);
+}
+
+
+static void
+r5_send_node_moved(const r5_notice_subject* subject, const r5_notice* notice)
+{
+	// the same fields as NodeMonitorService::NotifyEntryMoved()
+	char messageBuffer[1024];
+	KMessage message;
+	message.SetTo(messageBuffer, sizeof(messageBuffer), B_NODE_MONITOR);
+	message.AddInt32("opcode", B_ENTRY_MOVED);
+	message.AddInt32("device", notice->device);
+	message.AddInt64("from directory", notice->directory);
+	message.AddInt64("to directory", notice->toDirectory);
+	message.AddInt32("node device", notice->nodeDevice);
+	message.AddInt64("node", notice->node);
+	message.AddString("from name", notice->name);
+	message.AddString("name", notice->toName);
+
+	messaging_target target;
+	target.port = subject->port;
+	target.token = subject->token;
+	send_message(&message, &target, 1);
+}
+
+
+/*!	Checks and sends one notice. Returns B_BUSY when a folder was busy and
+	the notice must be tried again later, B_OK otherwise (sent or not). */
+static status_t
+r5_deliver_notice(r5_walk_cache& cache, r5_notice_subject* subject,
+	const r5_notice* notice, bool lastTry)
+{
+	if (subject->kind == R5_SUBJECT_WATCH) {
+		// only moves to another folder come here
+		int32 from = (notice->known & R5_KNOWN_FROM) != 0 ? R5_SIDE_VISIBLE
+			: r5_check_side(cache, subject, notice->device, notice->directory,
+				true, lastTry);
+		if (from == R5_SIDE_BUSY)
+			return B_BUSY;
+		int32 to = (notice->known & R5_KNOWN_TO) != 0 ? R5_SIDE_VISIBLE
+			: r5_check_side(cache, subject, notice->device,
+				notice->toDirectory, false, lastTry);
+		if (to == R5_SIDE_BUSY)
+			return B_BUSY;
+
+		if (from == R5_SIDE_VISIBLE && to == R5_SIDE_VISIBLE)
+			r5_send_node_moved(subject, notice);
+		else if (from == R5_SIDE_VISIBLE) {
+			r5_send_node_entry(subject, B_ENTRY_REMOVED, notice->device,
+				notice->directory, notice->name, notice->node);
+		} else if (to == R5_SIDE_VISIBLE) {
+			r5_send_node_entry(subject, B_ENTRY_CREATED, notice->device,
+				notice->toDirectory, notice->toName, notice->node);
+		}
+		return B_OK;
+	}
+
+	switch (notice->opcode) {
+		case B_ENTRY_CREATED:
+		case B_ENTRY_REMOVED:
+		{
+			int32 side = r5_check_side(cache, subject, notice->device,
+				notice->directory, notice->opcode == B_ENTRY_REMOVED,
+				lastTry);
+			if (side == R5_SIDE_BUSY)
+				return B_BUSY;
+			if (side == R5_SIDE_VISIBLE) {
+				notify_query_entry_created_or_removed(notice->opcode,
+					subject->port, subject->token, notice->device,
+					notice->directory, notice->name, notice->node);
+			}
+			break;
+		}
+
+		case B_ATTR_CHANGED:
+		{
+			int32 side = r5_check_side(cache, subject, notice->device,
+				notice->directory, false, lastTry);
+			if (side == R5_SIDE_BUSY)
+				return B_BUSY;
+			if (side == R5_SIDE_VISIBLE) {
+				notify_query_attr_changed(subject->port, subject->token,
+					notice->device, notice->directory, notice->node,
+					notice->name, notice->cause);
+			}
+			break;
+		}
+
+		case B_ENTRY_MOVED:
+		{
+			// a move out of sight is a removal, into sight a creation
+			int32 from = r5_check_side(cache, subject, notice->device,
+				notice->directory, true, lastTry);
+			if (from == R5_SIDE_BUSY)
+				return B_BUSY;
+			int32 to = r5_check_side(cache, subject, notice->device,
+				notice->toDirectory, false, lastTry);
+			if (to == R5_SIDE_BUSY)
+				return B_BUSY;
+
+			if (from == R5_SIDE_VISIBLE && to == R5_SIDE_VISIBLE) {
+				notify_query_entry_moved(B_ENTRY_MOVED, subject->port,
+					subject->token, notice->device, notice->directory,
+					notice->name, notice->toDirectory, notice->toName,
+					notice->node);
+			} else if (from == R5_SIDE_VISIBLE) {
+				notify_query_entry_created_or_removed(B_ENTRY_REMOVED,
+					subject->port, subject->token, notice->device,
+					notice->directory, notice->name, notice->node);
+			} else if (to == R5_SIDE_VISIBLE) {
+				notify_query_entry_created_or_removed(B_ENTRY_CREATED,
+					subject->port, subject->token, notice->device,
+					notice->toDirectory, notice->toName, notice->node);
+			}
+			break;
+		}
 	}
 
 	return B_OK;
 }
 
 
-/*!	Queues the notice when the port's owner is not uid 0 and returns true;
-	returns false when the caller sends it right away.
+/*!	Waits for a subject whose turn it is and takes it off the ready list.
+	sR5NoticeLock is held. */
+static r5_notice_subject*
+r5_next_ready_subject_locked(r5_walk_cache& cache)
+{
+	while (true) {
+		const bigtime_t now = system_time();
+		bigtime_t wakeUp = B_INFINITE_TIMEOUT;
+
+		R5ReadyList::Iterator iterator = sR5ReadySubjects.GetIterator();
+		while (r5_notice_subject* subject = iterator.Next()) {
+			if (subject->retryTime <= now) {
+				sR5ReadySubjects.Remove(subject);
+				subject->inReady = false;
+				return subject;
+			}
+			if (subject->retryTime < wakeUp)
+				wakeUp = subject->retryTime;
+		}
+
+		if (sR5ReadySubjects.IsEmpty()) {
+			// idle: answers may be stale by the next notice
+			cache.count = 0;
+			cache.next = 0;
+			sR5NoticeCondition.Wait(&sR5NoticeLock);
+		} else {
+			sR5NoticeCondition.Wait(&sR5NoticeLock, B_ABSOLUTE_TIMEOUT,
+				wakeUp);
+		}
+	}
+}
+
+
+static status_t
+r5_notice_worker(void*)
+{
+	r5_walk_cache cache;
+	cache.count = 0;
+	cache.next = 0;
+
+	while (true) {
+		MutexLocker locker(sR5NoticeLock);
+
+		r5_notice_subject* subject = r5_next_ready_subject_locked(cache);
+		r5_notice* notice = subject->notices.RemoveHead();
+		if (notice == NULL) {
+			// cannot happen: a subject is only ready with notices
+			continue;
+		}
+		subject->processing = true;
+		const bool lastTry = subject->busyRetries >= kR5BusyRetries;
+		locker.Unlock();
+
+		// the subject cannot be deleted while it is processed
+		status_t status = r5_deliver_notice(cache, subject, notice, lastTry);
+
+		locker.Lock();
+		subject->processing = false;
+
+		if (status == B_BUSY && !subject->closed) {
+			// back to the head: the notices of a subject stay in order
+			subject->notices.Insert(notice, false);
+			subject->busyRetries++;
+			subject->retryTime = system_time() + kR5BusyRetryDelay;
+		} else {
+			r5_free_notice(notice);
+			subject->queued--;
+			sR5QueuedTotal--;
+			subject->busyRetries = 0;
+			subject->retryTime = 0;
+		}
+
+		if (subject->closed) {
+			// released while it was processed; its other notices are gone
+			delete subject;
+			continue;
+		}
+
+		if (!subject->notices.IsEmpty() && !subject->inReady) {
+			sR5ReadySubjects.Add(subject);
+			subject->inReady = true;
+		}
+	}
+
+	return B_OK;
+}
+
+
+static status_t
+r5_start_notice_worker_locked()
+{
+	if (sR5NoticeThread >= 0)
+		return B_OK;
+
+	thread_id thread = spawn_kernel_thread(r5_notice_worker,
+		"r5 checked notices", B_NORMAL_PRIORITY, NULL);
+	if (thread < 0)
+		return thread;
+
+	sR5NoticeThread = thread;
+	resume_thread(thread);
+	return B_OK;
+}
+
+
+//	#pragma mark - R5 checked notices: entry points
+
+
+/*!	Called by the notify_query_*() functions, with the file system's locks
+	held. Queues the notice when the query was opened by a person and
+	returns true; returns false when the caller sends it right away (the
+	kernel or uid 0 opened it).
 */
 static bool
 r5_queue_query_notice(int32 opcode, port_id port, int32 token, dev_t device,
 	ino_t directory, const char* name, ino_t toDirectory, const char* toName,
 	ino_t node, int32 cause)
 {
-	team_id team = r5_query_notice_owner(port);
-	if (team < 0)
-		return false;
-
 	if (name == NULL || (opcode == B_ENTRY_MOVED && toName == NULL)) {
 		// the plain functions answer B_BAD_VALUE
 		return false;
 	}
 
-	r5_query_notice* notice = new(std::nothrow) r5_query_notice;
-	if (notice == NULL)
-		return true;
+	MutexLocker locker(sR5NoticeLock);
 
-	notice->team = team;
-	notice->port = port;
-	notice->token = token;
-	notice->opcode = opcode;
-	notice->device = device;
-	notice->directory = directory;
-	notice->toDirectory = toDirectory;
-	notice->node = node;
-	notice->cause = cause;
-	strlcpy(notice->name, name, sizeof(notice->name));
-	strlcpy(notice->toName, toName != NULL ? toName : "",
-		sizeof(notice->toName));
+	r5_notice_subject* subject
+		= r5_find_query_subject_locked(port, token, device);
+	if (subject == NULL)
+		return false;
 
-	MutexLocker locker(sR5QueryNoticeLock);
-
-	if (sR5QueryNoticeThread < 0) {
-		sR5QueryNoticeThread = spawn_kernel_thread(r5_query_notice_thread,
-			"r5 live query notices", B_NORMAL_PRIORITY, NULL);
-		if (sR5QueryNoticeThread < 0) {
-			// without the thread nothing can be checked: drop it
-			delete notice;
-			return true;
-		}
-		resume_thread(sR5QueryNoticeThread);
-	}
-
-	if (sR5QueryNoticeCount >= kR5MaxQueuedQueryNotices) {
-		if (!sR5QueryNoticeDropWarned) {
-			dprintf("node_monitor: live query notices dropped, the queue "
-				"is full\n");
-			sR5QueryNoticeDropWarned = true;
-		}
-		delete notice;
-		return true;
-	}
-
-	sR5QueryNotices.Add(notice);
-	sR5QueryNoticeCount++;
-	sR5QueryNoticeCondition.NotifyOne();
+	r5_enqueue_notice_locked(subject, r5_create_notice(opcode, device,
+		directory, name, toDirectory, toName, node, device, cause, 0));
 	return true;
+}
+
+
+static void
+r5_queue_watch_move(r5_notice_subject* subject, uint32 known, dev_t device,
+	ino_t fromDirectory, const char* fromName, ino_t toDirectory,
+	const char* toName, dev_t nodeDevice, ino_t node)
+{
+	MutexLocker locker(sR5NoticeLock);
+	r5_enqueue_notice_locked(subject, r5_create_notice(B_ENTRY_MOVED, device,
+		fromDirectory, fromName, toDirectory, toName, node, nodeDevice, 0,
+		known));
+}
+
+
+status_t
+r5_live_query_register(dev_t device, port_id port, int32 token,
+	team_id team, uid_t uid, void** _handle)
+{
+	r5_live_query_registration* registration
+		= new(std::nothrow) r5_live_query_registration;
+	r5_notice_subject* created = new(std::nothrow) r5_notice_subject(
+		R5_SUBJECT_QUERY, port, token, device, team, uid);
+	if (registration == NULL || created == NULL) {
+		delete registration;
+		delete created;
+		return B_NO_MEMORY;
+	}
+
+	MutexLocker locker(sR5NoticeLock);
+
+	status_t status = r5_start_notice_worker_locked();
+	r5_notice_subject* subject = NULL;
+	if (status == B_OK) {
+		subject = r5_find_query_subject_locked(port, token, device);
+		if (subject != NULL && (subject->team != team || subject->uid != uid)) {
+			// the notices of the two could not be told apart
+			status = B_BUSY;
+		}
+	}
+	if (status != B_OK) {
+		locker.Unlock();
+		delete registration;
+		delete created;
+		return status;
+	}
+
+	if (subject != NULL)
+		subject->refCount++;
+	else {
+		subject = created;
+		created = NULL;
+		sR5Subjects.Add(subject);
+	}
+
+	registration->cookie = NULL;
+	registration->subject = subject;
+	sR5Registrations.Add(registration);
+	*_handle = registration;
+
+	locker.Unlock();
+	delete created;
+	return B_OK;
+}
+
+
+void
+r5_live_query_set_cookie(void* handle, void* cookie)
+{
+	MutexLocker locker(sR5NoticeLock);
+	((r5_live_query_registration*)handle)->cookie = cookie;
+}
+
+
+void*
+r5_live_query_detach(void* cookie)
+{
+	MutexLocker locker(sR5NoticeLock);
+	r5_live_query_registration* registration
+		= r5_find_registration_locked(cookie);
+	if (registration != NULL)
+		registration->cookie = NULL;
+	return registration;
+}
+
+
+void
+r5_live_query_unregister(void* handle)
+{
+	r5_live_query_registration* registration
+		= (r5_live_query_registration*)handle;
+
+	MutexLocker locker(sR5NoticeLock);
+	sR5Registrations.Remove(registration);
+	r5_release_subject_locked(registration->subject);
+	locker.Unlock();
+
+	delete registration;
+}
+
+
+void
+r5_live_query_note_reachable(void* cookie, team_id reader, dev_t device,
+	ino_t directory)
+{
+	MutexLocker locker(sR5NoticeLock);
+	r5_live_query_registration* registration
+		= r5_find_registration_locked(cookie);
+	if (registration != NULL && registration->subject->team == reader)
+		r5_reachable_add_locked(registration->subject, device, directory);
 }
 
 
@@ -1357,8 +2317,10 @@ node_monitor_init(void)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	sR5QueryNoticeCondition.Init(&sR5QueryNotices, "r5 live query notices");
-	new(&sR5QueryNotices) R5QueryNoticeList;
+	new(&sR5Subjects) R5SubjectList;
+	new(&sR5ReadySubjects) R5ReadyList;
+	new(&sR5Registrations) R5RegistrationList;
+	sR5NoticeCondition.Init(&sR5ReadySubjects, "r5 checked notices");
 	// SPDX-SnippetEnd
 
 	return B_OK;
@@ -1651,6 +2613,19 @@ _user_start_watching(dev_t device, ino_t node, uint32 flags, port_id port,
 
 	// SPDX-SnippetEnd
 	UserNodeListener listener(port, token);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: a person's moves to another folder are checked for the team and
+	// uid that start the watch (_R5SendMovedMessage())
+	if (geteuid() != 0) {
+		r5_notice_subject* subject;
+		status_t status = r5_watch_subject_get(port, token, &subject);
+		if (status != B_OK)
+			return status;
+		listener.R5SetSubject(subject);
+	}
+	// SPDX-SnippetEnd
 	return sNodeMonitorService.UpdateUserListener(context, device, node, flags,
 		listener);
 }

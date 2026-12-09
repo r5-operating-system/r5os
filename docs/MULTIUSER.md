@@ -58,7 +58,7 @@ Haiku's boot option "Disable user add-ons" still works as before, for every acco
 
 **The rule.** For a caller that is not the kernel and whose effective uid is not 0, a node reached by reference is allowed only when a path walk would allow it: search (`X`) permission on its directory and on every directory above it, up to the root of its volume and on through the mount points above, to the global root. A volume's root folder is checked, the mount point it hides is not, as in a path walk. uid 0 and the kernel skip the walk; nothing changes for them.
 
-**How.** `vfs.cpp` walks up with the `..` lookup that `dir_vnode_to_path()` uses and checks each folder with the file system's `access()` hook, the check a path walk makes (`r5_check_dir_reachable()`). For another team (a live query owner) the same `check_access_permissions()` rules are applied to the folder's stat for that team's effective uid and groups. Where it applies:
+**How.** `vfs.cpp` walks up with the `..` lookup that `dir_vnode_to_path()` uses and checks each folder with the file system's `access()` hook, the check a path walk makes (`r5_check_dir_reachable()`). For someone else (the person who opened a live query or started a watch) the same `check_access_permissions()` rules are applied to the folder's stat, for the uid recorded when the query or watch was opened and the groups of that team (no groups once the team is gone). Where it applies:
 
 | Route | What happens for a person who may not reach the folder |
 |---|---|
@@ -67,23 +67,41 @@ Haiku's boot option "Disable user add-ons" still works as before, for every acco
 | `_kern_entry_ref_to_path()` (`BPath(entry_ref)`) | `B_PERMISSION_DENIED` |
 | Query results (`_kern_read_query()`) | the result is left out |
 | Live query notices | not sent; a move out of sight arrives as a removal, a move into sight as a creation |
+| Opening a live query on a port the person may not read (`_kern_open_query()`) | `B_NOT_ALLOWED` |
 | `watch_node()` on a folder, or on a BFS file through its folder | `B_PERMISSION_DENIED` |
+| A move to another folder, sent to an existing watch | a move to a folder the watcher may not reach arrives as `B_ENTRY_REMOVED`, a move from such a folder as `B_ENTRY_CREATED` |
 | `watch_volume()` (all nodes of a volume) | `B_PERMISSION_DENIED` (uid 0 only) |
 
 Everything else that names a node by (device, inode) works on a file descriptor that was already opened through one of these routes or by path: stat, attributes, rename, unlink and link take a descriptor and a path, so they follow the path walk. `_kern_get_next_fd_info()` was already uid 0 only.
 
-**Live queries.** The file system sends live query notices with its own locks held, so the walk cannot run there. When the port of the query belongs to a team that is not uid 0, the notice is queued and one kernel thread ("r5 live query notices") checks and sends the notices in order. At most 4096 wait; more are dropped (one line in the syslog). A notice for a uid 0 team is sent at once, as before.
+**Live queries and moves (round 2, 9 Dec 2026).** The file system sends live query notices and moves with its own locks held, so the walk cannot run there. The notice is queued and the kernel thread "r5 checked notices" (`node_monitor.cpp`) checks and sends it.
 
-**Cost.** Per call, one `access()` hook call and one `..` lookup per folder level, from the entry cache and the vnode cache, without allocation and without reading the disk when the folders are cached. For `/boot/home/users/<name>/mail/in` that is seven levels. Query results of one folder share one walk. uid 0 (the registrar, Login, the servers) does not walk.
+- *Who is checked.* A live query is checked against the person who opened it: `query_open()` in `vfs.cpp` registers the opener's team and uid (by port, token and device) before the file system can send anything, and removes the registration after the file system freed the query. The owner of the port does not matter any more: a person could make a port, give it to a uid 0 team with `set_port_owner()` and still read it as its maker. A person may only open a live query on a port they may read (the owner, the maker, or uid 0, as `read_port()` checks), otherwise `B_NOT_ALLOWED`. Two live queries of different people with the same port, token and volume are refused (`B_BUSY`), because their notices cannot be told apart. A watch is checked against the team and uid that started it. A live query or a watch that the kernel or uid 0 opened is sent at once, as before, whatever port it names.
+- *Moves for a watch.* A move to another folder names both folders. A person's watch on one of them learns the other only when they may reach it: otherwise the move arrives as `B_ENTRY_REMOVED` (moved out of sight) or `B_ENTRY_CREATED` (moved into sight); when neither may be reached nothing is sent. A rename inside one folder is sent at once.
+- *Order and fairness.* Each subject (one live query opener by port, token and volume, or one watch by port and token) has its own queue, in order. The thread takes one notice per subject in turn, so one slow subject does not hold up the others.
+- *Busy folders.* The thread does not wait for a busy folder: that subject is tried again after 20 ms, at most 50 times (one second); then the notice is decided as for a folder that is gone. Each try may print Haiku's "vnode ... is busy!" line in the syslog.
+- *Folders that are gone.* Every "may reach" answer is remembered per subject (the last 64 folders), from the thread's own checks and from the results the opener read with `query_read()`. A removal, or the source of a move, whose folder can no longer be found (it was removed, as with `rm -rf` or emptying the Trash) is sent when that folder is in this list: the person could reach it before. A "may not reach" answer takes the folder out of the list. Any other notice that cannot be decided is not sent.
+- *Dropped notices.* At most 2048 notices wait per team and 16384 in all. Above that a notice is dropped. Haiku has no way to tell a live query or a watch that it missed notices (there is no such opcode in `NodeMonitor.h`), so a Find window keeps what it showed until it is opened again. The drops are counted per subject and written to the syslog at most once per 10 seconds, and when the query closes: "node_monitor: N live query notices dropped for team T (port P, token K), too many waiting".
+
+**Cost.** Per call, one `access()` hook call and one `..` lookup per folder level, from the entry cache and the vnode cache, without allocation and without reading the disk when the folders are cached. For `/boot/home/users/<name>/mail/in` that is seven levels. Query results of one folder share one walk. uid 0 (the registrar, Login, the servers) does not walk. A checked notice costs one allocation (without waiting for memory; when there is none, the notice is dropped and counted), one scan of the open subjects under one mutex, and later one walk; the thread reuses its answers for 100 ms while it has work, so a burst in one folder walks once. Each person's live query keeps about 1 KiB for the 64 folders.
 
 **Limits.**
 
 - The administrator, when not uid 0, is treated like any person: they cannot open another person's folders by reference either. `sudo` and root still can.
 - A file on a file system other than BFS cannot be followed to its folder, so `watch_node()` on such a file is allowed as before. Homes are on BFS.
-- A permission change after a watch or a live query has started is not seen by that watch; the folder's own node monitor still sends its notices.
+- A permission change after a watch has started is not seen by that watch: the folder's own notices, and the stat and attribute notices of a watched file, are still sent. Only a move to another folder is checked again. A live query checks every notice.
+- A checked move reaches a watch later than the notices sent at once (creations, removals and stat changes in the same folder), so it can arrive after a notice that happened later.
+- A removal from a folder that is gone is only sent when that folder was among the last 64 the subject was found to reach.
+- A walk above the folder itself (the `..` lookups) still waits when one of those folders is busy; only the folder named in the notice is not waited for.
 - A query result whose folder (`d_pino`) cannot be found is left out for a person who is not uid 0.
 - `index_server` watches whole volumes with `watch_volume()`; run as a person it would get `B_PERMISSION_DENIED`. R5 does not ship or start it.
-- Test: `secret-test` (`distro/tests/kernel/secret_test.cpp`, built by `scripts/build-stability-tests.sh`). Person A runs `secret-test setup` and gives the printed probe line to person B; B runs it and, while it waits for live query notices, A runs `secret-test touch`. Every check prints PASS or FAIL; as root the same probe must succeed in every check.
+- Test: `secret-test` (`distro/tests/kernel/secret_test.cpp`, built by `scripts/build-stability-tests.sh`):
+  1. Person A runs `secret-test setup`. It makes `~/private` (0755, inside the 0700 home) with the file `secret` and the folder `drop` (0777), and `/boot/home/Shared/secret-test` with `visible`, `moving`, `gone/doomed` and `marker`, and prints the probe line.
+  2. Person B (a standard account) runs that line: `secret-test probe <device> <home> <private> <drop> <secret node>`. Without waiting it checks `BFile(entry_ref)`, `BDirectory(node_ref)`, `BDirectory(entry_ref)` with a name, `BPath(entry_ref)`, creating a file and a folder by `entry_ref` in `drop`, queries by name and by attribute, `watch_node()` on the folder and on the file and `watch_volume()` (all refused or empty), and as controls a query that finds `visible` in Shared and a watch on the Shared folder (both must work). It opens a live query on a port of a uid 0 team (must be refused), and one on its own port after giving that port to a uid 0 team with `set_port_owner()` (opened, but checked for B).
+  3. While B waits (up to 60 s), person A runs `secret-test touch`. It changes `secret`, makes and removes `drop/created`, changes `visible`, moves `moving` into `drop` and back, removes `gone/doomed` and the folder `gone` (and makes them again for the next run), and counts up the attribute of `marker` last.
+  4. B checks that the marker changed (otherwise none of the notice checks count, and the probe fails), then: notices for `visible` arrived on the live query and on the given port (the controls); nothing on either names A's folders, `secret` or `created`; the move out arrived as a removal and the move back as a creation, on the live query, the watch and the given port; the removal of `doomed` arrived although its folder was gone.
+  5. Root runs the same probe line: every check must succeed, every notice about A's folder must arrive, and the watch must get the moves as moves.
+  Every check prints PASS or FAIL.
 
 ## Current system (audit, 2026-10-29)
 
