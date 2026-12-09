@@ -30,6 +30,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <Messenger.h>
+#include <String.h>
 
 #include <map>
 #include <vector>
@@ -364,6 +365,20 @@ class InputServer : public BApplication {
 		int				fRandomFD;
 		uint8			fRandomPool[256];
 		size_t			fRandomUsed;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The keymap and the touchpad settings are those of the person Login
+		// names (IS_R5_SET_INPUT_METHOD_UID "keymap_uid": the person on
+		// screen, or the locked person on the lock); 0, on Sign in and while
+		// switching, is uid 0's own. Only the looper uses it.
+		bool			_SettingsHome(BString& home);
+		void			_SetSettingsUid(uid_t uid);
+		status_t		_RestoreKeymap();
+		void			_ApplyTouchpadSettings();
+
+		uid_t			fSettingsUid;
 // SPDX-SnippetEnd
 };
 

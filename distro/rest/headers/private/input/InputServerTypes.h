@@ -57,7 +57,9 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 // Admin port (r5_admin_send()). Login (uid 0) names the person on screen,
-// 0 for Sign in and the lock: "uid" int32.
+// 0 for Sign in and the lock: "uid" int32. "keymap_uid" int32: whose keymap
+// and touchpad settings apply (the person on screen, the locked person on the
+// lock, 0 for Sign in's own); without it, "uid".
 #define IS_R5_SET_INPUT_METHOD_UID		'Irmu'
 // A person's input agent (input_agent, docs/MULTIUSER.md) registers its
 // "messenger"; input_server keeps one per uid, named by the kernel. The
