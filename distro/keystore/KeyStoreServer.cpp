@@ -47,6 +47,11 @@
 #include <syslog.h>
 #include <unistd.h>
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <SHA256.h>
+// SPDX-SnippetEnd
 
 
 using namespace BPrivate;
@@ -297,6 +302,12 @@ KeyStoreServer::MessageReceived(BMessage* message)
 		case KEY_STORE_REMOVE_KEY:
 		case KEY_STORE_IS_KEYRING_UNLOCKED:
 		case KEY_STORE_LOCK_KEYRING:
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case KEY_STORE_REMOVE_KEYRING:
+		case KEY_STORE_GET_NEXT_KEYRING:
+		// SPDX-SnippetEnd
 		case KEY_STORE_SET_UNLOCK_KEY:
 		case KEY_STORE_REMOVE_UNLOCK_KEY:
 		case KEY_STORE_ADD_KEYRING_TO_MASTER:
@@ -307,6 +318,13 @@ KeyStoreServer::MessageReceived(BMessage* message)
 			BString keyringName;
 			if (message->FindString("keyring", &keyringName) != B_OK)
 				keyringName = "";
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Listing the keyrings is checked against the master keyring.
+			if (message->what == KEY_STORE_GET_NEXT_KEYRING)
+				keyringName = "";
+			// SPDX-SnippetEnd
 
 			keyring = _FindKeyring(keyringName);
 			if (keyring == NULL) {
@@ -326,6 +344,17 @@ KeyStoreServer::MessageReceived(BMessage* message)
 				case KEY_STORE_ADD_KEYRING_TO_MASTER:
 				case KEY_STORE_GET_NEXT_APPLICATION:
 				case KEY_STORE_REMOVE_APPLICATION:
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// Accounts and privilege audit P14 (9 Dec 2026): removing a
+				// keyring, taking it off the master keyring and listing the
+				// keyrings asked nobody, so any program of the person could
+				// delete every secret. They are now asked like the rest.
+				case KEY_STORE_REMOVE_KEYRING:
+				case KEY_STORE_REMOVE_KEYRING_FROM_MASTER:
+				case KEY_STORE_GET_NEXT_KEYRING:
+				// SPDX-SnippetEnd
 				{
 					// These need keyring access to do anything.
 					while (!keyring->IsUnlocked()) {
@@ -336,6 +365,13 @@ KeyStoreServer::MessageReceived(BMessage* message)
 							break;
 						}
 					}
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					// Not unlocked: nothing to ask, nothing to do.
+					if (message->what == 0)
+						break;
+					// SPDX-SnippetEnd
 
 					status_t validateResult = _ValidateAppAccess(*keyring,
 						callingAppInfo, accessFlags);
@@ -347,6 +383,22 @@ KeyStoreServer::MessageReceived(BMessage* message)
 
 					break;
 				}
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				case KEY_STORE_LOCK_KEYRING:
+				{
+					if (!keyring->IsUnlocked())
+						break;
+					status_t validateResult = _ValidateAppAccess(*keyring,
+						callingAppInfo, accessFlags);
+					if (validateResult != B_OK) {
+						result = validateResult;
+						message->what = 0;
+					}
+					break;
+				}
+				// SPDX-SnippetEnd
 			}
 
 			break;
@@ -968,8 +1020,18 @@ KeyStoreServer::_ValidateAppAccess(Keyring& keyring, const app_info& appInfo,
 	if (result != B_OK && result != B_ENTRY_NOT_FOUND)
 		return result;
 
-	// TODO: Implement running image checksum mechanism.
-	BString checksum = path.Path();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Accounts and privilege audit P14: "checksum" was the path, so any
+	// program put at an allowed path had the access. It is the SHA-256 of
+	// the program file now; a changed program is asked again.
+	BString checksum;
+	result = _ProgramChecksum(path.Path(), checksum);
+	if (result != B_OK)
+		return result;
+	result = B_OK;
+	// SPDX-SnippetEnd
 
 	bool appIsNew = false;
 	bool appWasUpdated = false;
@@ -1008,6 +1070,68 @@ KeyStoreServer::_ValidateAppAccess(Keyring& keyring, const app_info& appInfo,
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The SHA-256 of the program file, as "sha256:" and hex. Read through an
+	open file, the result kept per path while the file's inode, size and
+	modification time stay the same.
+*/
+status_t
+KeyStoreServer::_ProgramChecksum(const char* path, BString& checksum)
+{
+	static BString sPath;
+	static BString sChecksum;
+	static ino_t sNode = 0;
+	static dev_t sDevice = 0;
+	static off_t sSize = -1;
+	static bigtime_t sModified = 0;
+
+	if (path == NULL)
+		return B_BAD_VALUE;
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return errno;
+	struct stat st;
+	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+		close(fd);
+		return B_NOT_ALLOWED;
+	}
+	bigtime_t modified = (bigtime_t)st.st_mtim.tv_sec * 1000000
+		+ st.st_mtim.tv_nsec / 1000;
+	if (sPath == path && sNode == st.st_ino && sDevice == st.st_dev
+		&& sSize == st.st_size && sModified == modified) {
+		close(fd);
+		checksum = sChecksum;
+		return B_OK;
+	}
+
+	SHA256 hash;
+	hash.Init();
+	uint8 buffer[65536];
+	ssize_t got;
+	while ((got = read(fd, buffer, sizeof(buffer))) > 0)
+		hash.Update(buffer, (size_t)got);
+	close(fd);
+	if (got < 0)
+		return errno;
+
+	const uint8* digest = hash.Digest();
+	checksum = "sha256:";
+	for (size_t i = 0; i < hash.DigestLength(); i++)
+		checksum << BString().SetToFormat("%02x", digest[i]);
+
+	sPath = path;
+	sChecksum = checksum;
+	sNode = st.st_ino;
+	sDevice = st.st_dev;
+	sSize = st.st_size;
+	sModified = modified;
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 status_t
