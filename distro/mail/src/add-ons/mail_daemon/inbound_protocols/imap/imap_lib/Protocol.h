@@ -109,6 +109,17 @@ public:
 			status_t			SubscribeFolder(const char* folder);
 			status_t			UnsubscribeFolder(const char* folder);
 			status_t			GetQuota(uint64& used, uint64& total);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// On the selected mailbox; \a uids is emptied.
+			status_t			MoveMessages(MessageUIDList& uids,
+									const char* mailboxName);
+			status_t			ExpungeMessages(MessageUIDList& uids);
+			status_t			GetSpecialUseFolder(const char* attribute,
+									BString& mailboxName);
+			status_t			CreateFolder(const char* mailboxName);
+// SPDX-SnippetEnd
 
 			status_t			SendCommand(const char* command);
 			status_t			SendCommand(int32 id, const char* command);

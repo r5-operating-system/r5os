@@ -7,6 +7,11 @@
 
 
 #include <Locker.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Entry.h>
+// SPDX-SnippetEnd
 #include <String.h>
 
 #include "Protocol.h"
@@ -49,6 +54,13 @@ public:
 									uint32 uid, const BMessenger& replyTo);
 			status_t			EnqueueUpdateFlags(IMAPFolder& folder,
 									uint32 uid, uint32 flags);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status_t			EnqueueMoveMessage(IMAPFolder& folder,
+									uint32 uid, const entry_ref* movedRef,
+									IMAPFolder* target);
+// SPDX-SnippetEnd
 
 	// Handler listener
 	virtual	void				MessageExistsReceived(uint32 index);
@@ -74,6 +86,11 @@ private:
 			bool				_IsQuitPending();
 
 			status_t			_Connect();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status_t			_TrashMailbox(BString& mailboxName);
+// SPDX-SnippetEnd
 			void				_Disconnect();
 
 	static	status_t			_Worker(void* self);
@@ -107,6 +124,11 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 			bool				fIdleSelect;
+			BString				fTrashMailbox;
+			// Guards fMailboxes and fIdleBox. fLocker is held while a
+			// command waits on the network, so the looper thread, which
+			// enqueues commands, must not take it.
+			BLocker				fMailboxesLocker;
 // SPDX-SnippetEnd
 };
 
