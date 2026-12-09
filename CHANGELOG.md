@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-09 - Mail: new IMAP mail arrives at once (IDLE, Sendan round 3, part 2)
+
+- **Problem:** `mail_daemon`'s `imap` add-on had Haiku's design for IDLE (one worker per connection, the INBOX preferred as the idle mailbox) but not the waiting itself (`IMAPConnectionWorker.cpp`: "Idle mode is not yet implemented"), so new mail only came in on the check interval.
+- **What changed:** `IMAP::Protocol::Idle()` (RFC 2177): IDLE, "+ idling", then EXISTS and EXPUNGE go to the existing handlers; it ends with DONE when a command is queued, after 25 minutes (before the 29 of the RFC), or when the server ends it. A worker with nothing to do idles on its idle mailbox when the server lists IDLE and the account's `idle` setting is on (Haiku's default); EXISTS queues a check, which fetches the new mail and lets the notifier show it. The EXISTS from the SELECT before IDLE does not queue a check, or one worker with several mailboxes would check them for ever. When IDLE fails, that connection disconnects and works as before, and tries again on the next connection. `HandleResponse()` reads through a new `_HandleNextResponse()` with Haiku's loop body unchanged, which IDLE uses too. Found on the way and fixed: the constructor left `fSyncPending`, `fSelectedBox`, `fMessagesExist` and `fIdle` without a value (`fSyncPending > 0` could stop every check); IMAP's trace printed LOGIN with the password, and POP3 printed PASS and APOP when a command failed, now `<hidden>`; IMAP commands were built in 2048 bytes with `snprintf()`, whose full length then went to `Write()`, so a long UID set read past the buffer; now a `BString`.
+- **Limits:** the parser has no timeout, so IDLE looks at the socket and the queue twice a second; a server update already in the read buffer together with "+ idling" waits until the next update or the next DONE. Flag changes made in another program arrive on the next check, not during IDLE. With the default of one connection per account, only the idle mailbox (the INBOX) is pushed; other folders follow on the check interval. Conflicts with #5173 in `Protocol.cpp`, `Protocol.h` and `apply-mail.py`; whichever lands second is rebased.
+- **Tested:** not built, not run. Desk-checked; the build, QEMU with an IMAP account, and a message sent from elsewhere are with the lead.
+
 ## 2026-12-09 - R5Book: after #5096, #5109 and #5110 (keep only once they are merged)
 
 ## 2026-12-09 - Mail: Sendan round 2, writing, replying and forwarding
