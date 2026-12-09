@@ -86,6 +86,11 @@ private:
 
 			status_t			_ReadSettings();
 			status_t			_WriteSettings();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void				_ReadSettingsIfMoved();
+// SPDX-SnippetEnd
 
 	static	bool				_FindVolume(const Share& share, dev_t& _device,
 									BString& _mountPoint);
@@ -108,6 +113,11 @@ private:
 			thread_id			fWorker;
 			sem_id				fWakeUp;
 			bigtime_t			fRetryUntil;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bool				fSettingsMissing;
+// SPDX-SnippetEnd
 };
 
 

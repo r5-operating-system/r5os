@@ -159,12 +159,8 @@ run {
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 			# FirstBootPrompt runs as root and writes root's own settings
-			# (home layout, 9 Dec 2026). A disk from before that layout has
-			# them in /boot/home until the first Sign in moves the home.
-			and {
-				not file_exists /boot/system/var/root/config/settings/Locale\ settings
-				not file_exists /boot/home/config/settings/Locale\ settings
-			}
+			# (home layout, 9 Dec 2026).
+			not file_exists /boot/system/var/root/config/settings/Locale\ settings
 # SPDX-SnippetEnd
 			read_only
 # SPDX-SnippetBegin

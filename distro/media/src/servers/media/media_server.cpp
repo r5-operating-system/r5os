@@ -52,9 +52,12 @@ char __dont_remove_copyright_from_binary[] = "Copyright (c) 2002, 2003 "
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <R5Admin.h>
+#include <R5VSTPlugins.h>
 #include <String.h>
+#include <StringList.h>
 
 #include <pwd.h>
+#include <stddef.h>
 // SPDX-SnippetEnd
 
 #include <syscalls.h>
@@ -359,8 +362,15 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 			status_t status = B_BAD_VALUE;
 
 			if (request->delta == 1) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// the uid the kernel named sees its own VST plug-ins
+				// (issue #5157)
 				status = gNodeManager->IncrementFlavorInstancesCount(
-					request->add_on_id, request->flavor_id, request->team);
+					request->add_on_id, request->flavor_id, request->team,
+					fSender.sender);
+				// SPDX-SnippetEnd
 			} else if (request->delta == -1) {
 				status = gNodeManager->DecrementFlavorInstancesCount(
 					request->add_on_id, request->flavor_id, request->team);
@@ -833,7 +843,8 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 					request->has_input ? &request->input_format : NULL,
 					request->has_output ? &request->output_format : NULL,
 					request->has_name ? request->name : NULL,
-					request->require_kinds, request->deny_kinds);
+					request->require_kinds, request->deny_kinds,
+					fSender.sender);
 			} else
 				reply.result = B_NO_MEMORY;
 
@@ -850,6 +861,51 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 			break;
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case SERVER_SET_OWN_VST_PLUGINS:
+		{
+			// A person's own VST plug-ins, by file name, from that person's
+			// program (issue #5157). media_server reads no folder and loads
+			// nothing; the uid is the one the kernel named.
+			const server_set_own_vst_plugins_request* request
+				= static_cast<const server_set_own_vst_plugins_request*>(data);
+			// The struct is not standard layout (request_data), so offsetof()
+			// is not allowed: the offset of the names, from the struct itself.
+			size_t header = (size_t)(request->names - (const char*)request);
+			if (size < header)
+				break;
+			server_set_own_vst_plugins_reply reply;
+			status_t status = B_OK;
+			BStringList names;
+			const char* name = request->names;
+			const char* end = (const char*)data + size;
+			for (int32 i = 0; i < request->count && i < kR5VSTMaxPlugins
+					&& name < end; i++) {
+				size_t length = strnlen(name, end - name);
+				if (length == (size_t)(end - name)) {
+					status = B_BAD_VALUE;
+					break;
+				}
+				if (r5_vst_valid_plugin_name(name) && !names.HasString(name))
+					names.Add(name);
+				name += length + 1;
+			}
+			media_addon_id addOnID = -1;
+			if (status == B_OK) {
+				status = gNodeManager->FindSystemAddOn(kR5VSTAddOnName,
+					&addOnID);
+			}
+			if (status == B_OK) {
+				status = gNodeManager->SetOwnVSTPlugins(addOnID,
+					fSender.sender, names);
+			}
+			request->SendReply(status, &reply, sizeof(reply));
+			break;
+		}
+
+		// SPDX-SnippetEnd
 		case SERVER_GET_DORMANT_FLAVOR_INFO:
 		{
 			const server_get_dormant_flavor_info_request* request;
@@ -857,8 +913,13 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 				break;
 			dormant_flavor_info dormantFlavorInfo;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			status_t status = gNodeManager->GetDormantFlavorInfoFor(
-				request->add_on_id, request->flavor_id, &dormantFlavorInfo);
+				request->add_on_id, request->flavor_id, &dormantFlavorInfo,
+				fSender.sender);
+			// SPDX-SnippetEnd
 			if (status != B_OK) {
 				server_get_dormant_flavor_info_reply reply;
 				reply.result = status;
