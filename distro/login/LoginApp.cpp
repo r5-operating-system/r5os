@@ -2888,9 +2888,9 @@ is_interpreter(const char* path)
 			continue;
 		// "python3", "python3.12", "perl5.36": the name and a version.
 		const char* rest = leaf + length;
-		while (*rest != ' ' && (isdigit((unsigned char)*rest) || *rest == '.'))
+		while (*rest != '\0' && (isdigit((unsigned char)*rest) || *rest == '.'))
 			rest++;
-		if (*rest == ' ')
+		if (*rest == '\0')
 			return true;
 	}
 	return false;

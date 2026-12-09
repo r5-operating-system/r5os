@@ -2641,7 +2641,7 @@ sender_may_edit(BMessage* request, const struct passwd* pwd)
 static int
 open_account_dir(const struct passwd* pwd, bool create)
 {
-	if (pwd == NULL || pwd->pw_dir == NULL || pwd->pw_dir[0] == ' ') {
+	if (pwd == NULL || pwd->pw_dir == NULL || pwd->pw_dir[0] == '\0') {
 		errno = B_BAD_VALUE;
 		return -1;
 	}
@@ -2733,10 +2733,9 @@ read_profile_files(const struct passwd* pwd, BMessage& reply)
 		ssize_t got = read(fd, buffer, sizeof(buffer) - 1);
 		close(fd);
 		if (got > 0) {
-			buffer[got] = ' ';
-			size_t length = strcspn(buffer, "
-");
-			buffer[length] = ' ';
+			buffer[got] = '\0';
+			size_t length = strcspn(buffer, "\r\n");
+			buffer[length] = '\0';
 			reply.AddString("email", buffer);
 		}
 	}
