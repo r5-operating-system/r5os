@@ -315,5 +315,15 @@ status_t	r5_get_esp_system_folders(const char* mountPoint,
 // from, and false when that disk is not known. Reads only.
 bool		r5_is_external_disk(const BDiskDevice* device);
 
+// Added 9 Dec 2026 (home layout). A path that a program stored while the
+// administrator's home was /boot/home: "path" is /boot/home itself, or a
+// path in it that is not under /boot/home/users or /boot/home/Shared.
+// Then "path" becomes the same place in the home of the person this
+// program runs as (find_directory(B_USER_DIRECTORY)), where the move to
+// /boot/home/users/<name> put it, and the result is true. Any other path
+// stays as it is, and the result is false. Reads nothing on disk but the
+// home's location.
+bool		r5_update_old_home_path(BString& path);
+
 
 #endif	// _R5_STORAGE_H
