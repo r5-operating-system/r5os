@@ -47,6 +47,36 @@ static const int32 kMaxDepth = 4;
 static const int32 kMaxPlugins = 256;
 
 
+// Collects the plug-in files of "path" by name, without loading one, into
+// lists the caller owns: two node requests may look at the same time. The
+// first of a name wins.
+static void
+scan_plugins_folder(const char* path, int32 depth, BStringList& names,
+	BStringList& paths)
+{
+	if (depth > kMaxDepth)
+		return;
+
+	BDirectory dir(path);
+	if (dir.InitCheck() != B_OK)
+		return;
+
+	BEntry ent;
+	while (dir.GetNextEntry(&ent) == B_OK
+		&& names.CountStrings() < kMaxPlugins) {
+		BPath p(&ent);
+		if (p.InitCheck() != B_OK)
+			continue;
+		if (ent.IsDirectory()) {
+			scan_plugins_folder(p.Path(), depth + 1, names, paths);
+		} else if (ent.IsFile() && !names.HasString(p.Leaf())) {
+			names.Add(p.Leaf());
+			paths.Add(p.Path());
+		}
+	}
+}
+
+
 // The folders to look in: the system's, and for a person their own too.
 static void
 plugin_folders(BStringList& folders)
@@ -77,6 +107,32 @@ plugin_folders(BStringList& folders)
 		}
 	}
 }
+
+
+// The file of the plug-in called "name": in the system folders first (the
+// ones the flavors come from), then in the person's own.
+static status_t
+find_plugin(const char* name, BString& _path)
+{
+	if (strchr(name, '/') != NULL || strcmp(name, ".") == 0
+		|| strcmp(name, "..") == 0) {
+		return B_BAD_VALUE;
+	}
+
+	BStringList folders;
+	plugin_folders(folders);
+	for (int32 i = 0; i < folders.CountStrings(); i++) {
+		BStringList names;
+		BStringList paths;
+		scan_plugins_folder(folders.StringAt(i).String(), 0, names, paths);
+		int32 index = names.IndexOf(name);
+		if (index >= 0) {
+			_path = paths.StringAt(index);
+			return B_OK;
+		}
+	}
+	return B_ENTRY_NOT_FOUND;
+}
 // SPDX-SnippetEnd
 
 extern "C" _EXPORT BMediaAddOn* make_media_addon(image_id image)
@@ -101,15 +157,17 @@ VSTAddOn::VSTAddOn(image_id image)
 		B_SYSTEM_NONPACKAGED_ADDONS_DIRECTORY,
 		B_SYSTEM_ADDONS_DIRECTORY
 	};
+	BStringList names;
+	BStringList paths;
 	for (size_t i = 0; i < sizeof(kSystem) / sizeof(kSystem[0]); i++) {
 		BPath path;
 		if (find_directory(kSystem[i], &path) == B_OK
 			&& path.Append(kPluginsFolder) == B_OK) {
-			ScanPluginsFolder(path.Path(), 0);
+			scan_plugins_folder(path.Path(), 0, names, paths);
 		}
 	}
 
-	for (int32 i = 0; i < fNames.CountStrings(); i++) {
+	for (int32 i = 0; i < names.CountStrings(); i++) {
 		flavor_info* info = new(std::nothrow) flavor_info;
 		if (info == NULL)
 			break;
@@ -117,7 +175,7 @@ VSTAddOn::VSTAddOn(image_id image)
 		info->kinds = B_BUFFER_CONSUMER | B_BUFFER_PRODUCER | B_CONTROLLABLE;
 		info->possible_count = 0;
 		info->flavor_flags = B_FLAVOR_IS_LOCAL;
-		info->name = strdup(fNames.StringAt(i).String());
+		info->name = strdup(names.StringAt(i).String());
 		info->info = strdup("VST plug-in");
 		info->in_format_count = 1;
 		info->in_format_flags = 0;
@@ -198,7 +256,7 @@ VSTAddOn::InstantiateNodeFor(const flavor_info* info, BMessage* config,
 	}
 
 	BString path;
-	status_t status = FindPlugin(info->name, path);
+	status_t status = find_plugin(info->name, path);
 	if (status != B_OK) {
 		*err = status;
 		return NULL;
@@ -225,62 +283,6 @@ VSTAddOn::InstantiateNodeFor(const flavor_info* info, BMessage* config,
 // SPDX-SnippetEnd
 }
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-// Collects the plug-in files of "path" by name, without loading one. The
-// first of a name wins.
-void
-VSTAddOn::ScanPluginsFolder(const char* path, int32 depth)
-{
-	if (depth > kMaxDepth)
-		return;
-
-	BDirectory dir(path);
-	if (dir.InitCheck() != B_OK)
-		return;
-
-	BEntry ent;
-	while (dir.GetNextEntry(&ent) == B_OK
-		&& fNames.CountStrings() < kMaxPlugins) {
-		BPath p(&ent);
-		if (p.InitCheck() != B_OK)
-			continue;
-		if (ent.IsDirectory()) {
-			ScanPluginsFolder(p.Path(), depth + 1);
-		} else if (ent.IsFile() && !fNames.HasString(p.Leaf())) {
-			fNames.Add(p.Leaf());
-			fPaths.Add(p.Path());
-		}
-	}
-}
-
-
-// The file of the plug-in called "name": in the system folders first (the
-// ones the flavors come from), then in the person's own.
-status_t
-VSTAddOn::FindPlugin(const char* name, BString& _path)
-{
-	if (strchr(name, '/') != NULL || strcmp(name, ".") == 0
-		|| strcmp(name, "..") == 0) {
-		return B_BAD_VALUE;
-	}
-
-	BStringList folders;
-	plugin_folders(folders);
-	for (int32 i = 0; i < folders.CountStrings(); i++) {
-		fNames.MakeEmpty();
-		fPaths.MakeEmpty();
-		ScanPluginsFolder(folders.StringAt(i).String(), 0);
-		int32 index = fNames.IndexOf(name);
-		if (index >= 0) {
-			_path = fPaths.StringAt(index);
-			return B_OK;
-		}
-	}
-	return B_ENTRY_NOT_FOUND;
-}
-// SPDX-SnippetEnd
 
 status_t
 VSTAddOn::GetConfigurationFor(BMediaNode* node, BMessage* message)

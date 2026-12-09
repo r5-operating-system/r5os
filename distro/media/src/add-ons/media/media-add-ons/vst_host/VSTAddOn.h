@@ -12,7 +12,6 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <List.h>
-#include <StringList.h>
 // SPDX-SnippetEnd
 #include "VSTHost.h"
 
@@ -34,11 +33,6 @@ private:
 // SPDX-License-Identifier: MIT
 	// Names only: a plug-in is loaded when a node is made, in the program
 	// that asks (root services audit R16d).
-				void		ScanPluginsFolder(const char* path, int32 depth);
-				status_t	FindPlugin(const char* name, BString& path);
-
-				BStringList	fNames;
-				BStringList	fPaths;
 				BList		fFlavors;
 					// flavor_info*
 				media_format fFormat;
