@@ -32,31 +32,18 @@
 
 
 // The computer's driver settings (home layout, 9 Dec 2026); app_server is
-// uid 0, and root's own settings are not these. The old place in /boot/home
-// is read while the new file is missing, until R5 2027.1.
+// uid 0, and root's own settings are not these.
 static const char* kSettingsFile
 	= "/boot/system/settings/kernel/drivers/radeon_hd";
-static const char* kLegacySettingsFile
-	= "/boot/home/config/settings/kernel/drivers/radeon_hd";
 static const uint32 kMinSize = 320;
 static const uint32 kMaxSize = 8192;
-
-
-static const char*
-r5_settings_path()
-{
-	if (access(kSettingsFile, F_OK) == 0
-		|| access(kLegacySettingsFile, F_OK) != 0)
-		return kSettingsFile;
-	return kLegacySettingsFile;
-}
 
 
 /*!	The values after \a name on the last such line of the radeon_hd
 	settings, into \a rest, separated by one space. With \a first, only a
 	line whose first value is \a first counts, and \a rest gets the values
-	after it. Haiku's parser reads the same file as r5_settings_path(): the
-	system file, else the old one until R5 2027.1 (reuse audit C1).
+	after it. Haiku's parser reads the computer's file, kSettingsFile
+	(reuse audit C1).
 */
 static bool
 r5_settings_line(const char* name, const char* first, char* rest,
@@ -152,7 +139,7 @@ bigtime_t
 r5_multi_screen_settings_time()
 {
 	struct stat st;
-	if (stat(r5_settings_path(), &st) != 0)
+	if (stat(kSettingsFile, &st) != 0)
 		return 0;
 	return (bigtime_t)st.st_mtim.tv_sec * 1000000
 		+ st.st_mtim.tv_nsec / 1000;
