@@ -521,10 +521,26 @@ MediaAddonServer::_HandleMessage(int32 code, const void* data, size_t size)
 						data);
 			add_on_server_instantiate_dormant_node_reply reply;
 
-			status_t status
-				= MediaRosterEx(fMediaRoster)->InstantiateDormantNode(
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// A B_FLAVOR_IS_LOCAL node runs in the team that asks for it
+			// (the video window opens on that person's desktop). BMediaRoster
+			// never forwards one here; refuse a request sent to this port
+			// directly as well.
+			dormant_flavor_info flavorInfo;
+			status_t status = MediaRosterEx(fMediaRoster)->GetDormantFlavorInfo(
+				request->add_on_id, request->flavor_id, &flavorInfo);
+			if (status == B_OK
+				&& (flavorInfo.flavor_flags & B_FLAVOR_IS_LOCAL) != 0) {
+				status = B_NOT_ALLOWED;
+			}
+			if (status == B_OK) {
+				status = MediaRosterEx(fMediaRoster)->InstantiateDormantNode(
 					request->add_on_id, request->flavor_id,
 					request->creator_team, &reply.node);
+			}
+			// SPDX-SnippetEnd
 			request->SendReply(status, &reply, sizeof(reply));
 
 			if (status == B_OK) {
