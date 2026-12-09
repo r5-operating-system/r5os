@@ -41,7 +41,6 @@
 #include <ScreenArrangement.h>
 #include <Path.h>
 #include <R5Icons.h>
-#include <Region.h>
 #include <Resources.h>
 #include <Roster.h>
 #include <ScrollBar.h>
@@ -227,7 +226,6 @@ public:
 								SearchField();
 	virtual	void				AttachedToWindow();
 	virtual	void				DoLayout();
-	virtual	void				DrawAfterChildren(BRect updateRect);
 	virtual	void				FrameResized(float width, float height);
 	virtual	void				MessageReceived(BMessage* message);
 	virtual	void				KeyDown(const char* bytes, int32 numBytes);
@@ -532,7 +530,7 @@ SearchField::SearchField()
 	fGlass(NULL),
 	fWatch(NULL)
 {
-	SetFlags(Flags() | B_DRAW_ON_CHILDREN | B_FULL_UPDATE_ON_RESIZE);
+	SetFlags(Flags() | B_FULL_UPDATE_ON_RESIZE);
 	SetDivider(0);
 	fHint = new SearchHint(TextView());
 	AddChild(fHint);
@@ -556,76 +554,11 @@ SearchField::AttachedToWindow()
 void
 SearchField::DoLayout()
 {
+	// BTextControl keeps the text view inside the look's round face
+	// (B_TEXT_CONTROL_FRAME), so the text, the magnifier and the hint never
+	// cover the field's corners, and the field draws its own frame (w39).
 	BTextControl::DoLayout();
-	// Keep TextView at the full inner width so the border aligns with the
-	// 200 px sidebar above; under R5 Modern DrawAfterChildren() masks the
-	// rounded corners and lets the control look draw the frame there again,
-	// so TextView/SearchGlass/SearchHint never clip the arc.
-	if (TextView() != NULL) {
-		BRect inner = Bounds().InsetByCopy(2, 2);
-		TextView()->MoveTo(inner.LeftTop());
-		TextView()->ResizeTo(inner.Width(), inner.Height());
-	}
 	_SyncHint();
-}
-
-
-void
-SearchField::DrawAfterChildren(BRect updateRect)
-{
-	(void)updateRect;
-	if (be_control_look == NULL)
-		return;
-	float left = 0, top = 0, right = 0, bottom = 0;
-	be_control_look->GetBackgroundInsets(BControlLook::B_MENU_BAR_BACKGROUND,
-		0, left, top, right, bottom);
-	if (left <= 6)
-		return;
-
-	BRect frame(Bounds());
-	float r = roundf(7 * be_plain_font->Size() / 12.0f);
-	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
-	PushState();
-	SetDrawingMode(B_OP_ALPHA);
-	SetHighColor(panel);
-	for (int32 i = 0; i < 4; i++) {
-		bool isLeft = i == 0 || i == 2;
-		bool isTop = i < 2;
-		float x = isLeft ? frame.left : frame.right + 1;
-		float y = isTop ? frame.top : frame.bottom + 1;
-		float dx = isLeft ? r : -r;
-		float dy = isTop ? r : -r;
-		BShape wedge;
-		wedge.MoveTo(BPoint(x, y));
-		wedge.LineTo(BPoint(x + dx, y));
-		wedge.ArcTo(r, r, 0, false, isLeft == isTop, BPoint(x, y + dy));
-		wedge.Close();
-		MovePenTo(B_ORIGIN);
-		FillShape(&wedge);
-	}
-	// The text view covers the inside of the arcs: the control look draws
-	// the field's own frame again over the four corners, so the search has
-	// the line, the focus ring, the radius and the colours of every text
-	// field (w39; its own 1 px stroke in the navigation colour differed).
-	BRegion corners;
-	corners.Include(BRect(frame.left, frame.top, frame.left + r,
-		frame.top + r));
-	corners.Include(BRect(frame.right - r, frame.top, frame.right,
-		frame.top + r));
-	corners.Include(BRect(frame.left, frame.bottom - r, frame.left + r,
-		frame.bottom));
-	corners.Include(BRect(frame.right - r, frame.bottom - r, frame.right,
-		frame.bottom));
-	ConstrainClippingRegion(&corners);
-	uint32 flags = 0;
-	if (!IsEnabled())
-		flags |= BControlLook::B_DISABLED;
-	if (TextView() != NULL && TextView()->IsFocus() && Window() != NULL
-		&& Window()->IsActive()) {
-		flags |= BControlLook::B_FOCUSED;
-	}
-	be_control_look->DrawTextControlBorder(this, frame, frame, panel, flags);
-	PopState();
 }
 
 

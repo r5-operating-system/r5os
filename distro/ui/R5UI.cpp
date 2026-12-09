@@ -24,6 +24,8 @@
 
 #include "R5UI.h"
 
+#include "CardDrawing.h"
+
 #include <Application.h>
 #include <Bitmap.h>
 #include <Font.h>
@@ -67,10 +69,9 @@ r5_screen_draw(BView* view, BRect bounds, rgb_color contentColor)
 	BRect outer(left, top, left + width, top + height);
 	BRect inner = outer.InsetByCopy(5, 5);
 
-	view->SetHighColor(ui_color(B_CONTROL_BORDER_COLOR));
-	view->FillRoundRect(outer, 4, 4);
-	view->SetHighColor(contentColor);
-	view->FillRoundRect(inner, 2, 2);
+	BAppearanceKit::r5ui_fill_round_rect(view, outer, 4,
+		ui_color(B_CONTROL_BORDER_COLOR));
+	BAppearanceKit::r5ui_fill_round_rect(view, inner, 2, contentColor);
 	view->SetHighColor(ui_color(B_CONTROL_BORDER_COLOR));
 	view->StrokeRoundRect(inner, 2, 2);
 	return inner;

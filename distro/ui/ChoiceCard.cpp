@@ -725,8 +725,7 @@ BChoiceCard::Draw(BRect updateRect)
 	SetDrawingMode(B_OP_COPY);
 	// The corners outside the round card show the parent, glass too
 	// (B_TRANSPARENT_BACKGROUND); no fill of the parent's colour.
-	SetHighColor(base);
-	FillRoundRect(bounds, radius, radius);
+	r5ui_fill_round_rect(this, bounds, radius, base);
 	if (enabled && (chosen || focused)) {
 		// The mockup's selection: a 1 px border and a 1 px ring.
 		rgb_color ring = chosen ? accent

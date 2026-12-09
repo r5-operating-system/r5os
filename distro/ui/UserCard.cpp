@@ -24,6 +24,8 @@
 
 #include "UserCard.h"
 
+#include "CardDrawing.h"
+
 #include <Bitmap.h>
 #include <Catalog.h>
 #include <Font.h>
@@ -312,8 +314,7 @@ BUserCard::Draw(BRect updateRect)
 	if (IsFocus() && !fData->selected)
 		border = ui_color(B_KEYBOARD_NAVIGATION_COLOR);
 
-	SetHighColor(background);
-	FillRoundRect(bounds, radius, radius);
+	r5ui_fill_round_rect(this, bounds, radius, background);
 
 	SetHighColor(border);
 	StrokeRoundRect(bounds, radius, radius);
@@ -397,9 +398,8 @@ BUserCard::Draw(BRect updateRect)
 			float dotRadius = 3.0f * u;
 			float dotCenterY = statusY - (statusHeight.ascent * 0.35f);
 			rgb_color green = ui_color(B_SUCCESS_COLOR);
-			SetHighColor(green);
-			FillEllipse(BPoint(textLeft + dotRadius, dotCenterY),
-				dotRadius, dotRadius);
+			r5ui_fill_ellipse(this, BPoint(textLeft + dotRadius, dotCenterY),
+				dotRadius, dotRadius, green);
 
 			float labelLeft = textLeft + dotRadius * 2.0f + 4.0f * u;
 			BString signedInText(B_TRANSLATE("Signed in"));

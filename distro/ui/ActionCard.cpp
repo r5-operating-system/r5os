@@ -186,8 +186,7 @@ BActionCard::Draw(BRect updateRect)
 	// The corners show the parent (BCard's B_TRANSPARENT_BACKGROUND).
 	float radius = r5ui_modern_controls()
 		? roundf(be_plain_font->Size() * 8 / 12) : 0.0f;
-	SetHighColor(base);
-	FillRoundRect(Bounds(), radius, radius);
+	r5ui_fill_round_rect(this, Bounds(), radius, base);
 	rgb_color border = tint_color(panel, B_DARKEN_2_TINT);
 	if ((flags & BControlLook::B_HOVER) != 0)
 		border = accent;

@@ -1846,6 +1846,19 @@ R5ModernControlLook::GetFrameInsets(frame_type frameType, uint32 flags,
 		flags &= ~B_DEFAULT_BUTTON;
 	HaikuControlLook::GetFrameInsets(frameType, flags, _left, _top, _right,
 		_bottom);
+
+	float r = radius(7);
+	if (frameType == B_TEXT_CONTROL_FRAME && r > 1) {
+		// R5's BTextControl puts its square text view this far in on the
+		// left and right (2 at the top and bottom, Haiku's), so it stays
+		// inside the field's round face (1 in, round r - 1) and never paints
+		// over its corners (w39): the first pixel column whose top corner,
+		// 2 down, lies inside the arc
+		float face = r - 1;
+		float side = ceilf(1 + face - sqrtf(2 * face - 1));
+		_left = std::max(_left, side);
+		_right = std::max(_right, side);
+	}
 }
 
 
