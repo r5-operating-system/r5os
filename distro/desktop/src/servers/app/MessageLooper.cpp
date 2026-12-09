@@ -14,6 +14,11 @@
 #include <string.h>
 
 #include <Autolock.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <syscalls.h>
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -80,14 +85,29 @@ SenderLinkReceiver::ReadFromPort(bigtime_t timeout)
 
 		int32 code;
 		ssize_t bytesRead;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Accounts audit P2: the sender comes from the message that is read,
+		// in the same step (docs/KERNEL.md, "Ports").
 		do {
-			bytesRead = read_port_etc(fReceivePort, &code, fRecvBuffer,
-				fRecvBufferSize, B_RELATIVE_TIMEOUT, 0);
+			bytesRead = _kern_r5_read_port_with_info_etc(fReceivePort, &code,
+				fRecvBuffer, fRecvBufferSize, &info, sizeof(info),
+				B_RELATIVE_TIMEOUT, 0);
 		} while (bytesRead == B_INTERRUPTED);
 		if (bytesRead == B_WOULD_BLOCK) {
 			// Not expected with one reader: wait for the next message.
 			continue;
 		}
+		if (bytesRead == B_BUFFER_OVERFLOW) {
+			// Larger than the link buffer can grow: LinkReceiver cut such a
+			// message short, which no handler can use. Drop it.
+			char drop;
+			read_port_etc(fReceivePort, &code, &drop, sizeof(drop),
+				B_RELATIVE_TIMEOUT, 0);
+			continue;
+		}
+// SPDX-SnippetEnd
 		if (bytesRead < B_OK)
 			return (status_t)bytesRead;
 
