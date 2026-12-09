@@ -95,6 +95,39 @@ private:
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Root services audit R9 (9 Dec 2026). The database of one account that
+	is not uid 0, read only: that account's program writes it itself
+	(<mime/MimeRequest.h>), and the registrar answers the questions that
+	need the whole database (installed types, supporting apps, sniffing)
+	from it.
+*/
+struct MIMEManager::UserDatabase {
+	UserDatabase(uid_t uid, MIMEManager* manager)
+		:
+		location(),
+		database(NULL)
+	{
+		if (BPrivate::Storage::Mime::fill_user_database_location(&location,
+				uid) == B_OK) {
+			database = new(std::nothrow) BPrivate::Storage::Mime::Database(
+				&location, MimeSnifferAddonManager::Default(), manager);
+		}
+	}
+
+	~UserDatabase()
+	{
+		delete database;
+	}
+
+	BPrivate::Storage::Mime::DatabaseLocation	location;
+	BPrivate::Storage::Mime::Database*			database;
+};
+// SPDX-SnippetEnd
+
+
 /*!	\brief Creates and initializes a MIMEManager.
 */
 MIMEManager::MIMEManager()
@@ -127,35 +160,6 @@ MIMEManager::~MIMEManager()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	Root services audit R9 (9 Dec 2026). The database of one account that
-	is not uid 0, read only: that account's program writes it itself
-	(<mime/MimeRequest.h>), and the registrar answers the questions that
-	need the whole database (installed types, supporting apps, sniffing)
-	from it.
-*/
-struct MIMEManager::UserDatabase {
-	UserDatabase(uid_t uid, MIMEManager* manager)
-		:
-		location(),
-		database(NULL)
-	{
-		if (BPrivate::Storage::Mime::fill_user_database_location(&location,
-				uid) == B_OK) {
-			database = new(std::nothrow) BPrivate::Storage::Mime::Database(
-				&location, MimeSnifferAddonManager::Default(), manager);
-		}
-	}
-
-	~UserDatabase()
-	{
-		delete database;
-	}
-
-	BPrivate::Storage::Mime::DatabaseLocation	location;
-	BPrivate::Storage::Mime::Database*			database;
-};
-
-
 //!	The uid the kernel named for \a message; false (and refused) without.
 bool
 MIMEManager::_Sender(BMessage* message, uid_t& uid)
