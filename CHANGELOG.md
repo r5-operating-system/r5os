@@ -28,6 +28,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** CI has no `upstream` remote, so there only `haiku/` at the merge base counts. A CR at the end of a line is ignored here, as before; the line-endings check covers it.
 - **Tested:** `python3 scripts/test-check-pr-policy.py`: 3 tests pass; with the old checker the moved-line test fails. The new checker still passes #5131, #5145 and #5158.
 
+## 2026-12-09 - Licensing: Interpolate.cpp keeps Haiku's year, SkiaPainter names Painter's authors (SPDX audit, part 1)
+
+- **Problem:** the SPDX audit of the Haiku copies in `distro/` (Gemini, `docs/reviews/AUDIT-SPDX-HAIKU-COPIES-2026-12.md` on `gemini/audit-spdx-haiku-copies-2026-12-09`) listed 29 files for a header fix. Only one was real: the cubic Hermite mixer change (97e4f3b195) had turned Haiku's "Copyright 2010-2014 Haiku, inc." in `mixer/Interpolate.cpp` into 2010-2026, and its R5 lines were not in snippets. `SkiaPainter.cpp`/`.h` said that no Painter code was copied verbatim, but about 100 lines match Painter's line for line. The other 27: the six PDF Writer headers are byte-identical to HaikuArchives/PDFWriter ec11100d, `bluetooth/app/Jamfile` is an R5 file, and the 19 "Copyright 2026, Haiku, Inc." headers are air/OS and RenkuOS files whose headers stay as their authors wrote them (owner's decision).
+- **What changed:** `Interpolate.cpp` has Haiku's header back (2010-2014) and every R5 line in an MIT snippet. `SkiaPainter.cpp` and `SkiaPainter.h` list Painter's authors as `SPDX-FileCopyrightText` next to the R5 line and stay MIT; the "verbatim" sentence now says the code is rewritten and can match Painter where it follows the same geometry. Comments only: the code lines are unchanged.
+- **Limits:** the other audit classes (broken markers, R5 lines outside snippets, Haiku lines inside them) follow in later pull requests, one per directory. In `Interpolate.cpp` the closing braces of the resampling loop and Haiku's `if (src_format == ...B_AUDIO_UCHAR)` sit inside the snippet around the new code.
+- **Tested:** `scripts/check-pr-policy.py` passes; the code lines of the three files are identical before and after (compared with the policy checker's comment detection). Not built (comment-only change).
+
 ## 2026-12-09 - Writan: chrome from libr5ui, one copy left
 
 - **Problem:** Sendan round 1 (#5101) moved Writan's glass chrome into libr5ui (`<ChromeView.h>`: `BChromeView`, `BChromeMenuBar`, `BToolSeparator`, `set_chrome_glass()`), but Writan kept its own copy in `Chrome.h`/`Chrome.cpp`, so there were two.
