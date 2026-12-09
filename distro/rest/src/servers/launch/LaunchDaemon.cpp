@@ -13,6 +13,11 @@
 
 #include "LaunchDaemon.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <syslog.h>
+// SPDX-SnippetEnd
 #include <map>
 #include <set>
 
@@ -261,6 +266,12 @@ private:
 			void				_GetBaseJobInfo(BaseJob* job, BMessage& info);
 			void				_ForwardEventMessage(uid_t user,
 									BMessage* message);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			Session*			_QuerySession(uid_t user) const;
+			void				_ForwardQuery(uid_t user, BMessage* message);
+// SPDX-SnippetEnd
 
 			status_t			_StartSession(const char* login);
 
@@ -515,6 +526,40 @@ LaunchDaemon::FindSession(uid_t user) const
 
 	return NULL;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The session that answers a question (a list, an info, the log) of
+	\a user. In R5 a person signed in on the screen has no session of their
+	own: Login runs that person's Tracker and Deskbar in the one session
+	autologin started for uid 0 (docs/MULTIUSER.md). Such a person's
+	questions are answered by that session; anything that changes a job or
+	a target still goes only to the person's own session.
+*/
+Session*
+LaunchDaemon::_QuerySession(uid_t user) const
+{
+	Session* session = FindSession(user);
+	if (session == NULL && user != 0)
+		session = FindSession(0);
+	return session;
+}
+
+
+//!	Forwards a question about a job or a target of a session; answers
+//!	B_NAME_NOT_FOUND when there is none, so the sender does not wait.
+void
+LaunchDaemon::_ForwardQuery(uid_t user, BMessage* message)
+{
+	Session* session = _QuerySession(user);
+	if (session == NULL || session->Daemon().SendMessage(message) != B_OK) {
+		BMessage reply((uint32)B_NAME_NOT_FOUND);
+		message->SendReply(&reply);
+	}
+}
+// SPDX-SnippetEnd
 
 
 bool
@@ -1247,6 +1292,10 @@ LaunchDaemon::_HandleRegisterSessionDaemon(BMessage* message)
 			|| sender.uid != user || target.Team() != sender.team
 			|| fStartedSessions.erase(sender.team) != 1)) {
 		status = B_NOT_ALLOWED;
+		syslog(LOG_NOTICE, "launch_daemon: refused a session daemon for uid "
+			"%u from team %" B_PRId32 " (user mode %d, stamped %d)\n",
+			(unsigned)user, (int32)target.Team(), fUserMode ? 1 : 0,
+			r5_admin_proxy_sender(fProxy, message, &sender) ? 1 : 0);
 	}
 	// A running session keeps its place; one whose daemon ended is replaced.
 	Session* existing = FindSession(user);
@@ -1455,7 +1504,12 @@ LaunchDaemon::_HandleGetLaunchTargets(BMessage* message)
 
 	if (!fUserMode) {
 		// Request the data from the user's daemon, too
-		Session* session = FindSession(user);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		Session* session = _QuerySession(user);
+// SPDX-SnippetEnd
+
 		if (session != NULL) {
 			BMessage request(B_GET_LAUNCH_TARGETS);
 			status = request.AddInt32("user", 0);
@@ -1494,7 +1548,11 @@ LaunchDaemon::_HandleGetLaunchTargetInfo(BMessage* message)
 	const char* name = message->GetString("name");
 	Target* target = FindTarget(name);
 	if (target == NULL && !fUserMode) {
-		_ForwardEventMessage(user, message);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_ForwardQuery(user, message);
+// SPDX-SnippetEnd
 		return;
 	}
 
@@ -1531,7 +1589,12 @@ LaunchDaemon::_HandleGetLaunchJobs(BMessage* message)
 
 	if (!fUserMode) {
 		// Request the data from the user's daemon, too
-		Session* session = FindSession(user);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		Session* session = _QuerySession(user);
+// SPDX-SnippetEnd
+
 		if (session != NULL) {
 			BMessage request(B_GET_LAUNCH_JOBS);
 			status = request.AddInt32("user", 0);
@@ -1578,7 +1641,11 @@ LaunchDaemon::_HandleGetLaunchJobInfo(BMessage* message)
 	const char* name = message->GetString("name");
 	Job* job = FindJob(name);
 	if (job == NULL && !fUserMode) {
-		_ForwardEventMessage(user, message);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_ForwardQuery(user, message);
+// SPDX-SnippetEnd
 		return;
 	}
 
@@ -1665,7 +1732,12 @@ LaunchDaemon::_HandleGetLaunchLog(BMessage* message)
 	}
 
 	// Get the list from the user daemon, and merge it into our reply
-	Session* session = FindSession(user);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	Session* session = _QuerySession(user);
+// SPDX-SnippetEnd
+
 	if (session != NULL && !systemOnly) {
 		if (limit != 0) {
 			// Update limit for user daemon
