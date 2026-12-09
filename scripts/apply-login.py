@@ -321,14 +321,14 @@ def patch_image() -> None:
         "SYSTEM_APPS += r5-tray ;\n",
         "r5-tray SYSTEM_APPS",
     )
-    # The input method line, which Login starts for each person.
+    # The input agent, which Login starts for each person.
     replace_once(
         regular,
         "SYSTEM_SERVERS += [ FFilterByBuildFeatures\n",
-        "SYSTEM_SERVERS += input_method_line ;\n"
+        "SYSTEM_SERVERS += input_agent ;\n"
         "SYSTEM_SERVERS += [ FFilterByBuildFeatures\n",
-        "input_method_line SYSTEM_SERVERS",
-        marker="SYSTEM_SERVERS += input_method_line ;",
+        "input_agent SYSTEM_SERVERS",
+        marker="SYSTEM_SERVERS += input_agent ;",
     )
 
 

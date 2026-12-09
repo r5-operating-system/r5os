@@ -142,6 +142,14 @@ private:
 	int32			fActiveUid;
 	int32			fLocked;
 	BString			fLockedLogin;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Who input_server was last told is on screen (0 for Sign in and the
+	// lock). A restarted input_server knows nothing: Login tells it again.
+	uid_t			fInputUid;
+	void			_SendInputState();
+// SPDX-SnippetEnd
 
 	// The administrator prompt (2 Dec 2026, ElevationWindow.cpp): the
 	// questions programs asked (one shown at a time), on the admin port

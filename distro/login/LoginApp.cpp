@@ -76,6 +76,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <strings.h>
+// SPDX-SnippetEnd
 #include <syslog.h>
 #include <unistd.h>
 
@@ -439,6 +444,7 @@ LoginApp::LoginApp()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	fTeamMonitorOpen = false;
+	fInputUid = 0;
 // SPDX-SnippetEnd
 }
 
@@ -693,6 +699,14 @@ LoginApp::ReadyToRun()
 			remove_signed_in_session(stale.StringAt(i).String());
 	}
 	_SetActiveAudioUid(0);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// input_server starts with the pointer guarded against programs and
+	// nobody on screen; tell it now, and again whenever it starts.
+	be_roster->StartWatching(be_app_messenger, B_REQUEST_LAUNCHED);
+	_SendInputState();
+// SPDX-SnippetEnd
 	// The administrator prompt: the two minutes, and grants of programs
 	// that quit.
 	{
@@ -944,6 +958,23 @@ LoginApp::MessageReceived(BMessage* message)
 			break;
 		}
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case B_SOME_APP_LAUNCHED:
+		{
+			// A restarted input_server forgot the guard and who is on
+			// screen. Anybody can send this; it only repeats Login's state.
+			const char* signature;
+			if (message->FindString("be:signature", &signature) == B_OK
+				&& strcasecmp(signature,
+					"application/x-vnd.Be-input_server") == 0) {
+				_SendInputState();
+			}
+			BApplication::MessageReceived(message);
+			break;
+		}
+// SPDX-SnippetEnd
 		default:
 			BApplication::MessageReceived(message);
 			break;
@@ -1151,10 +1182,11 @@ LoginApp::TryLogin(BMessage* message)
 					bigtime_t tShell = system_time();
 					_LaunchSessionAppFor(login,
 						"/system/servers/notification_server");
-					// The bottom line of input methods, as this person
-					// (input_server stays uid 0 on its own desktop).
+					// The input agent (input method line and keyboard
+					// shortcuts), as this person; input_server stays uid 0
+					// on its own desktop.
 					_LaunchSessionAppFor(login,
-						"/system/servers/input_method_line");
+						"/system/servers/input_agent");
 					status = _LaunchSessionAppFor(login, "/system/Tracker");
 					if (status == B_OK) {
 						status = _LaunchSessionAppFor(login,
@@ -2570,8 +2602,9 @@ LoginApp::_AppServerDestroyDesktop(uid_t uid)
 void
 LoginApp::_SetActiveAudioUid(uid_t uid)
 {
-	// Called at every change of who is on screen; the input method line
-	// follows the same person as the sound.
+	// Called at every change of who is on screen; the input agent follows
+	// the same person as the sound.
+	fInputUid = uid;
 	set_input_method_uid(uid);
 	BMessenger mediaAddon("application/x-vnd.Be.addon-host");
 	if (!mediaAddon.IsValid())
@@ -2580,6 +2613,16 @@ LoginApp::_SetActiveAudioUid(uid_t uid)
 	req.AddInt32("uid", (int32)uid);
 	BMessage reply;
 	r5_admin_send(mediaAddon, &req, &reply, 2000000LL);
+}
+
+
+//! Tells input_server everything it must know from Login: whether the
+//! administrator prompt guards the pointer, and who is on screen.
+void
+LoginApp::_SendInputState()
+{
+	set_pointer_guard(fElevationWindow != NULL);
+	set_input_method_uid(fInputUid);
 }
 
 
