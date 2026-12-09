@@ -384,4 +384,14 @@ status_t	r5_admin_replace_home_file(const char* home, const char* relative,
 status_t	r5_admin_read_home_file(const char* home, const char* relative,
 				BMallocIO& data, size_t maxSize);
 
+
+// Added 9 Dec 2026 (root services audit R11, R18). A uid 0 program gives up
+// uid 0 for good, for the account "uid": its primary group from the passwd
+// file, its other groups (getgrouplist()), then setgid() and setuid(), and
+// afterwards setuid(0) must fail. A program that already runs as "uid" gets
+// B_OK, as someone else B_NOT_ALLOWED. uid 0 is refused (B_BAD_VALUE), an
+// unknown account is B_NAME_NOT_FOUND. For a helper that reads data from
+// the network or a medium on behalf of a person.
+status_t	r5_admin_become(uid_t uid);
+
 #endif	// R5_ADMIN_H

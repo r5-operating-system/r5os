@@ -38,6 +38,11 @@
 #include <Catalog.h>
 #include <algorithm>
 #include <math.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <unistd.h>
+// SPDX-SnippetEnd
 #include <string.h>
 #include <R5Icons.h>
 
@@ -400,7 +405,14 @@ NotificationView::MouseDown(BPoint point)
 				closeRect = _CloseRectR5().InsetByCopy(-4, -4);
 // SPDX-SnippetEnd
 
-			if (!closeRect.Contains(point)) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The copy for the Sign in screen runs as uid 0: a click there
+			// would start the program a notification names as root (root
+			// services audit R14). It only closes the notification.
+			if (!closeRect.Contains(point) && geteuid() != 0) {
+// SPDX-SnippetEnd
 				entry_ref launchRef;
 				BString launchString;
 				BMessage argMsg(B_ARGV_RECEIVED);
@@ -448,7 +460,11 @@ NotificationView::MouseDown(BPoint point)
 					be_roster->Launch(fNotification->OnClickApp(), &messages);
 				else
 					be_roster->Launch(fNotification->OnClickFile(), &messages);
-			} else {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			} else if (closeRect.Contains(point)) {
+// SPDX-SnippetEnd
 				fCloseClicked = true;
 			}
 
