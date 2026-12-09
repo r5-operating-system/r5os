@@ -1481,6 +1481,15 @@ nvme_disk_ioctl(void* cookie, uint32 op, void* buffer, size_t length)
 				return B_BAD_ADDRESS;
 
 			if (iconData.icon_size >= (int32)sizeof(kDriveIcon)) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// R5 (kernel audit, same as K1): icon_data is a pointer
+				// inside the request; user_memcpy() does not check it.
+				if (!is_user_address_range(iconData.icon_data,
+						sizeof(kDriveIcon)))
+					return B_BAD_ADDRESS;
+				// SPDX-SnippetEnd
 				if (user_memcpy(iconData.icon_data, kDriveIcon,
 						sizeof(kDriveIcon)) != B_OK)
 					return B_BAD_ADDRESS;

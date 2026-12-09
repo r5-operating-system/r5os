@@ -514,7 +514,16 @@ vfs_mount_boot_file_system(kernel_args* args)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		uint32 mountFlags = 0;
-		if (recovery) {
+		// The recovery partition is mounted read-only even when the loader
+		// did not say it started recovery (a loader that picked it by
+		// itself): it never holds swap or a write (audit 9 Dec, A3).
+		const bool recoveryPartition = bootPartition->Type() != NULL
+			&& r5_is_recovery_partition_type(bootPartition->Type());
+		if (!recovery && recoveryPartition) {
+			dprintf("R5 recovery: %s is the recovery partition, mounted "
+				"read-only\n", path.Path());
+		}
+		if (recovery || recoveryPartition) {
 			if (bootPartition->ContentType() == NULL
 				|| strcmp(bootPartition->ContentType(), kPartitionTypeBFS) != 0
 				|| !r5_is_recovery_partition_type(bootPartition->Type())) {
@@ -545,7 +554,7 @@ vfs_mount_boot_file_system(kernel_args* args)
 		// SPDX-License-Identifier: MIT
 		bootDevice = _kern_mount("/boot", path.Path(), fsName, mountFlags,
 			NULL, 0);
-		if (bootDevice < 0 && recovery) {
+		if (bootDevice < 0 && (recovery || recoveryPartition)) {
 			// BFS refuses a read-only mount while its log holds a transaction
 			// that was not written back (the update service was cut off).
 			// Let BFS replay its log, the one write; write_overlay still
@@ -554,7 +563,7 @@ vfs_mount_boot_file_system(kernel_args* args)
 				"BFS can replay its log\n", strerror(bootDevice));
 			bootDevice = _kern_mount("/boot", path.Path(), fsName, 0, NULL, 0);
 		}
-		if (bootDevice >= 0 && recovery)
+		if (bootDevice >= 0 && (recovery || recoveryPartition))
 			dprintf("R5 recovery: boot volume mounted read-only, writes stay "
 				"in memory\n");
 		// SPDX-SnippetEnd

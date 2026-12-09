@@ -26,6 +26,7 @@
 class BMessage;
 #include <R5Admin.h>
 static bool radio_sender_allowed(const r5_admin_sender& sender);
+static bool sender_is_shown(uid_t uid);
 static void admin_request(BMessage* request, const r5_admin_sender& sender,
 	BMessage* reply, void* cookie);
 // SPDX-SnippetEnd
@@ -148,6 +149,7 @@ BluetoothServer::BluetoothServer()
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	fHIDHost = new HIDHost();
+	fHIDHost->SetPairedCheck(_R5DevicePaired, NULL);
 	{
 		HFPGateway::Options options = HFPGateway::DefaultOptions();
 		options.connected = _R5DeviceConnected;
@@ -648,27 +650,6 @@ void BluetoothServer::MessageReceived(BMessage* message)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 		// SPDX-License-Identifier: MIT
-		// Forget a paired device: like Pair, for every signed-in person.
-		case BT_MSG_R5_FORGET:
-		{
-			const void* data;
-			ssize_t size;
-			if (message->FindData("bdaddr", B_ANY_TYPE, &data, &size) != B_OK
-				|| size != (ssize_t)sizeof(bdaddr_t)) {
-				status = B_BAD_VALUE;
-				break;
-			}
-			bool forgotten = false;
-			for (int32 i = 0; i < fLocalDevicesList.CountItems(); i++) {
-				if (fLocalDevicesList.ItemAt(i)->R5Forget(
-						*(const bdaddr_t*)data))
-					forgotten = true;
-			}
-			reply.AddBool("forgotten", forgotten);
-			status = B_OK;
-			break;
-		}
-
 		// My devices on the Bluetooth page: names and states, no keys.
 		case BT_MSG_R5_GET_PAIRED:
 		{
@@ -678,25 +659,6 @@ void BluetoothServer::MessageReceived(BMessage* message)
 			break;
 		}
 
-		case BT_MSG_R5_DISCONNECT:
-		{
-			const void* data;
-			ssize_t size;
-			if (message->FindData("bdaddr", B_ANY_TYPE, &data, &size) != B_OK
-				|| size != (ssize_t)sizeof(bdaddr_t)) {
-				status = B_BAD_VALUE;
-				break;
-			}
-			bool disconnected = false;
-			for (int32 i = 0; i < fLocalDevicesList.CountItems(); i++) {
-				if (fLocalDevicesList.ItemAt(i)->R5Disconnect(
-						*(const bdaddr_t*)data))
-					disconnected = true;
-			}
-			reply.AddBool("disconnected", disconnected);
-			status = B_OK;
-			break;
-		}
 		// SPDX-SnippetEnd
 
 		// SPDX-SnippetBegin
@@ -710,6 +672,11 @@ void BluetoothServer::MessageReceived(BMessage* message)
 		case BT_MSG_R5_AUDIO_PAIRED:
 		case BT_MSG_R5_AUDIO_CONNECT:
 		case BT_MSG_R5_AUDIO_VOICE:
+		// Accounts and privilege audit P18 (9 Dec 2026, R5 Operating
+		// System Contributors): forgetting and disconnecting a device
+		// changed the machine for everybody, from any program.
+		case BT_MSG_R5_FORGET:
+		case BT_MSG_R5_DISCONNECT:
 			status = B_NOT_ALLOWED;
 			reply.AddString("text", "Send this with r5_admin_send().");
 			break;
@@ -900,6 +867,69 @@ BluetoothServer::R5AdminRequest(BMessage* message, BMessage& reply,
 	BAutolock locker(fDevicesLock);
 	status_t status = B_BAD_VALUE;
 	switch (message->what) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Accounts and privilege audit P18 (9 Dec 2026): a paired device
+		// is forgotten for everybody, so only by an administrator (group
+		// admin, or the lock opened). A link is ended by the person at the
+		// screen or an administrator.
+		case BT_MSG_R5_FORGET:
+		{
+			if (!r5_admin_sender_allowed(sender)) {
+				syslog(LOG_NOTICE, "bluetooth_server: forget refused for "
+					"uid %d", (int)sender.uid);
+				reply.AddBool("forgotten", false);
+				status = B_NOT_ALLOWED;
+				break;
+			}
+			const void* data;
+			ssize_t size;
+			if (message->FindData("bdaddr", B_ANY_TYPE, &data, &size) != B_OK
+				|| size != (ssize_t)sizeof(bdaddr_t)) {
+				status = B_BAD_VALUE;
+				break;
+			}
+			bool forgotten = false;
+			for (int32 i = 0; i < fLocalDevicesList.CountItems(); i++) {
+				if (fLocalDevicesList.ItemAt(i)->R5Forget(
+						*(const bdaddr_t*)data))
+					forgotten = true;
+			}
+			reply.AddBool("forgotten", forgotten);
+			status = B_OK;
+			break;
+		}
+
+		case BT_MSG_R5_DISCONNECT:
+		{
+			if (!r5_admin_sender_allowed(sender)
+				&& !sender_is_shown(sender.uid)) {
+				syslog(LOG_NOTICE, "bluetooth_server: disconnect refused for "
+					"uid %d", (int)sender.uid);
+				reply.AddBool("disconnected", false);
+				status = B_NOT_ALLOWED;
+				break;
+			}
+			const void* data;
+			ssize_t size;
+			if (message->FindData("bdaddr", B_ANY_TYPE, &data, &size) != B_OK
+				|| size != (ssize_t)sizeof(bdaddr_t)) {
+				status = B_BAD_VALUE;
+				break;
+			}
+			bool disconnected = false;
+			for (int32 i = 0; i < fLocalDevicesList.CountItems(); i++) {
+				if (fLocalDevicesList.ItemAt(i)->R5Disconnect(
+						*(const bdaddr_t*)data))
+					disconnected = true;
+			}
+			reply.AddBool("disconnected", disconnected);
+			status = B_OK;
+			break;
+		}
+		// SPDX-SnippetEnd
+
 		case BT_MSG_R5_SET_RADIO:
 		{
 			bool enabled;
@@ -1034,6 +1064,22 @@ static bool
 radio_sender_allowed(const r5_admin_sender& sender)
 {
 	return r5_admin_sender_elevated(sender);
+}
+
+
+//! Audit P18: the person whose desktop is shown (not a hidden one).
+static bool
+sender_is_shown(uid_t uid)
+{
+	BString login;
+	if (uid == 0 || r5_admin_active_session(login) != B_OK)
+		return false;
+	struct passwd entry;
+	struct passwd* result = NULL;
+	char buffer[2048];
+	return getpwnam_r(login.String(), &entry, buffer, sizeof(buffer), &result)
+			== 0
+		&& result != NULL && result->pw_uid == uid;
 }
 // SPDX-SnippetEnd
 
@@ -1318,6 +1364,22 @@ BluetoothServer::_R5DeviceConnected(const bdaddr_t& address, void*)
 			= server->fLocalDevicesList.ItemAt(i)->RemoteDeviceByAddr(address);
 		if (rd != NULL && rd->conn_state == RemoteDevice::CONNECTED
 			&& rd->encryption_enabled != 0)
+			return true;
+	}
+	return false;
+}
+
+
+bool
+BluetoothServer::_R5DevicePaired(const bdaddr_t& address, void*)
+{
+	BluetoothServer* server = (BluetoothServer*)be_app;
+	BAutolock locker(server->fDevicesLock);
+	linkkey_t nullKey = LinkKeyUtils::NullKey();
+	for (int32 i = 0; i < server->fLocalDevicesList.CountItems(); i++) {
+		ServerRemoteDevice* rd
+			= server->fLocalDevicesList.ItemAt(i)->RemoteDeviceByAddr(address);
+		if (rd != NULL && !LinkKeyUtils::Compare(&rd->link_key, &nullKey))
 			return true;
 	}
 	return false;
