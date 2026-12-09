@@ -34,6 +34,81 @@ this, a standard account could not print at all.
 A job an older program wrote straight into the printer folder (an
 administrator's) is printed as before.
 
+## Who runs what
+
+Everything a person sees or answers while printing runs as that person
+(9 Dec 2026). print_server is uid 0 and keeps only what needs it: the spool,
+the queue, the status, and sending a job to a USB, parallel or serial
+device or over the network (LPR needs port 721, which only root may use).
+Haiku's design stays: the dialogs come from driver add-ons loaded by
+`print_addon_server`, and the add-on interface (`config_page`, `config_job`,
+`default_settings`, `take_job`, `init_transport`) is unchanged. What changed
+is who starts `print_addon_server`.
+
+| Step | Runs in | As |
+|---|---|---|
+| Page setup and Print setup window, the printer menu | `print_addon_server` started by the person's `BPrintJob` (`ConfigWindow`, moved from print_server) | the person |
+| The driver's page and job dialogs | the same `print_addon_server` | the person |
+| "There are no printers set up. Set one up now?", then Settings | the same `print_addon_server` | the person |
+| The preview ("Show preview before printing") | `print_addon_server` started by `BPrintJob::CommitJob()`, before the job is sent | the person |
+| A "Print To File" printer: the save panel, the driver and the file | the same `print_addon_server`; the job never reaches print_server | the person |
+| Adopting the spool file, the queue, status, notifications | print_server | uid 0 |
+| Driver defaults (no window) | `print_addon_server` started by print_server | uid 0 |
+| Sending a job to a device or a network printer | `print_addon_server` started by print_server | uid 0 |
+| Adding a printer (the transport's and driver's setup windows) | `print_addon_server` started by print_server for an administrator's `R5_PSRV_ADD_PRINTER` | uid 0 |
+| Save as PDF (PDF Writer without a transport) | `print_addon_server` started by print_server, writes into the owner's Documents (`SaveToDocuments.cpp`) | uid 0 |
+
+A program it starts runs as the person, and app_server puts its windows
+on that person's desktop. So the uid comes from the kernel, not from a
+message: no return address is trusted and no uid is changed.
+
+- **Messages.** `kMessageR5PageSetup`, `kMessageR5PrintSetup` and
+  `kMessageR5CommitJob`, at the end of `PrintAddOnServerProtocol.h`
+  (`distro/rest/headers/private/print`). `BPrintJob::ConfigPage()` and
+  `ConfigJob()` still ask print_server which printer (`PSRV_GET_ACTIVE_PRINTER`
+  with the person's own choice), then send the setup message to their own
+  `print_addon_server` and wait for the answer, as they waited for
+  print_server before. `CommitJob()` sends `kMessageR5CommitJob` when the
+  printer's transport is "Print To File" or the job asks for a preview, and
+  does not wait. Otherwise the job goes to print_server directly, as before.
+- **The person's job file.** `kMessageR5CommitJob` takes only a plain file
+  with one link, owned by the person, directly in the person's own
+  `B_USER_CACHE_DIRECTORY/print-spool`, which must be a real folder of
+  the person that nobody else may write. A link is refused at every step.
+- **Settings per person.** The page and job settings made last are kept per
+  printer in `r5-settings/print-setup` in `B_USER_SETTINGS_DIRECTORY` (a
+  flattened `BMessage`, one `printer` message with `name`, `page`, `job`). Before,
+  print_server kept one copy for every account. A driver that also writes
+  its last settings on the printer folder (libprint) cannot do so for a
+  standard account (the folder is root:admin, 0775); libprint ignores that.
+- **print_server refuses.** `PSRV_SHOW_PAGE_SETUP` and `PSRV_SHOW_PRINT_SETUP`
+  get `B_NOT_ALLOWED`. A job for a "Print To File" printer that reaches
+  print_server (an older program that writes into the printer folder, a
+  hand-made `PSRV_PRINT_SPOOLED_JOB`) fails ("Could not print").
+- **uid 0 print_addon_server refuses.** Any program can send a message to
+  the `print_addon_server` that print_server started. As uid 0 it does only a
+  printer's own work, for a printer folder directly in the printer folder
+  (checked by device and node, not by name): adding a printer, its
+  defaults, and a job whose file is in that printer folder, never for a
+  "Print To File" printer. It refuses the setup windows, the driver's job
+  dialogs and the R5 messages. libprint shows no preview as uid 0
+  (`PrinterDriver::TakeJob()`).
+- **Compatibility.** A program that sends `PSRV_SHOW_PAGE_SETUP` or
+  `PSRV_SHOW_PRINT_SETUP` to print_server itself, not through `BPrintJob`,
+  now gets `B_NOT_ALLOWED` instead of a dialog that ran as root. No Haiku or
+  BeOS program is known to do so; every one uses `BPrintJob`. Migration:
+  call `BPrintJob::ConfigPage()` or `ConfigJob()`. The scripting property
+  "UseConfigWindow" of print_server still answers but changes nothing.
+- **Still uid 0, no file access.** libprint's progress window while a job is
+  sent to a device or network printer (Cancel only), and the setup windows
+  of a transport or driver while an administrator adds a printer.
+- **Translations.** The setup window keeps its English texts and the context
+  `ConfigWindow`; the "no printers" question keeps `PrintServerApp`. They are
+  now in print_addon_server's catalog (`x-vnd.haiku-print-addon-server`,
+  `DoCatalogs`). After the first build, `catalogs.py export --add
+  servers/print_addon` makes its folder in `distro/catalogs`, and Haiku's
+  translations of the same texts are taken over there.
+
 ## Requests
 
 Changes go through print_server's admin port (`r5_admin_send()`,
