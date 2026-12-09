@@ -40,7 +40,8 @@ Application Sendan :
 	AutoCompleterDefaultImpl.cpp
 	TextViewCompleter.cpp
 	:
-	shared be tracker localestub libmail.so libtextencoding.so libr5ui.so
+	shared be tracker translation localestub libmail.so libtextencoding.so
+	libr5ui.so
 	libr5icons.so libr5spell.so
 	[ TargetLibstdc++ ]
 	:

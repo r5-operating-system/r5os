@@ -68,6 +68,7 @@
 #include <StringView.h>
 #include <TextControl.h>
 #include <ToolButton.h>
+#include <TranslationUtils.h>
 
 #include <StringForSize.h>
 
@@ -97,6 +98,8 @@ static const char* kDraftPath = "mail/draft";
 static const char* kDraftType = "text/x-vnd.Be-MailDraft";
 // The formatted text of a draft, which Haiku Mail leaves alone.
 static const char* kContentAttribute = "SENDAN:content";
+// The files of the pictures in a draft's text.
+static const char* kInlineAttribute = "SENDAN:inline";
 
 // How long Undo is offered after Send.
 static const bigtime_t kUndoTime = 5000000;
@@ -105,7 +108,30 @@ enum {
 	kMsgFieldChanged		= 'Cfch',
 	kMsgLoadDone			= 'Cldd',
 	kMsgAccountChosen		= 'Cacc',
-	kMsgAttachmentSelected	= 'Cats'
+	kMsgAttachmentSelected	= 'Cats',
+	kMsgImagesChosen		= 'Cimg'
+};
+
+
+// Only pictures (and folders to find them) in the picture panel.
+class ImageFilter : public BRefFilter {
+public:
+	virtual bool Filter(const entry_ref* ref, BNode* node,
+		struct stat_beos* stat, const char* mimeType)
+	{
+		if (node->IsDirectory())
+			return true;
+		if (node->IsSymLink()) {
+			BEntry entry(ref, true);
+			if (entry.IsDirectory())
+				return true;
+			BNode target(&entry);
+			char type[B_MIME_TYPE_LENGTH];
+			return BNodeInfo(&target).GetType(type) == B_OK
+				&& strncmp(type, "image/", 6) == 0;
+		}
+		return mimeType != NULL && strncmp(mimeType, "image/", 6) == 0;
+	}
 };
 
 
@@ -215,6 +241,10 @@ ComposeWindow::~ComposeWindow()
 	delete fSendRunner;
 	delete fPending;
 	delete fFilePanel;
+	if (fImagePanel != NULL) {
+		delete fImagePanel->RefFilter();
+		delete fImagePanel;
+	}
 }
 
 
@@ -224,6 +254,7 @@ ComposeWindow::_Init()
 	fSendRunner = NULL;
 	fPending = NULL;
 	fFilePanel = NULL;
+	fImagePanel = NULL;
 	fSaveItem = NULL;
 	fReadReceiptItem = NULL;
 	fRemoveAttachmentItem = NULL;
@@ -626,6 +657,16 @@ ComposeWindow::_LoadDraft(const entry_ref& ref)
 	}
 	if (!loaded)
 		fText->SetText(plain.String(), plain.Length());
+	else if (file.GetAttrInfo(kInlineAttribute, &info) == B_OK
+		&& info.size > 0 && info.size < 1024 * 1024) {
+		char* buffer = new(std::nothrow) char[info.size];
+		if (buffer != NULL
+			&& file.ReadAttr(kInlineAttribute, B_MESSAGE_TYPE, 0, buffer,
+				info.size) == info.size) {
+			fInline.Unflatten(buffer);
+		}
+		delete[] buffer;
+	}
 
 	if (file.ReadAttrString("MAIL:attachments", &string) == B_OK) {
 		BStringList paths;
@@ -934,6 +975,62 @@ ComposeWindow::_ShowAttachmentPanel()
 }
 
 
+void
+ComposeWindow::_ShowImagePanel()
+{
+	if (fImagePanel == NULL) {
+		BMessenger target(this);
+		fImagePanel = new BFilePanel(B_OPEN_PANEL, &target, NULL,
+			B_FILE_NODE, true, new BMessage(kMsgImagesChosen), NULL, false,
+			true);
+		fImagePanel->SetRefFilter(new ImageFilter);
+		fImagePanel->Window()->SetTitle(B_TRANSLATE("Insert image"));
+		fImagePanel->SetButtonLabel(B_DEFAULT_BUTTON, B_TRANSLATE("Insert"));
+	}
+	fImagePanel->Show();
+}
+
+
+void
+ComposeWindow::_InsertImages(const BMessage* message)
+{
+	// Each picture in the text at the caret, as Gmail, Outlook and Apple
+	// Mail do: in the mail it is an inline part the HTML names by its
+	// Content-ID, and it is an attachment card too.
+	static int32 sCount = 0;
+	entry_ref ref;
+	for (int32 i = 0; message->FindRef("refs", i, &ref) == B_OK; i++) {
+		BEntry entry(&ref, true);
+		BPath path;
+		entry_ref resolved;
+		if (entry.GetRef(&resolved) != B_OK || entry.GetPath(&path) != B_OK)
+			continue;
+		BBitmap* picture = BTranslationUtils::GetBitmap(&resolved);
+		if (picture == NULL) {
+			beep();
+			continue;
+		}
+		BString cid;
+		cid << atomic_add(&sCount, 1) + 1 << '.' << system_time()
+			<< "@sendan.r5";
+		BString source("cid:");
+		source << cid;
+		status_t status = fText->InsertImage(picture, source.String(),
+			resolved.name);
+		delete picture;
+		if (status != B_OK) {
+			beep();
+			continue;
+		}
+		fInline.AddString("cid", cid);
+		fInline.AddString("path", path.Path());
+		_AddAttachment(resolved);
+	}
+	fText->MakeFocus(true);
+	_SetChanged(true);
+}
+
+
 // #pragma mark - Signatures
 
 
@@ -1059,15 +1156,74 @@ ComposeWindow::_BuildMail(BEmailMessage* mail)
 	htmlPart->SetHeaderField("Content-Type", "text/html");
 	htmlPart->SetEncoding(quoted_printable, charset);
 	alternative->AddComponent(plainPart);
-	alternative->AddComponent(htmlPart);
+
+	// The pictures in the text: multipart/related, the HTML first, then
+	// each picture once, named by its Content-ID (RFC 2387, RFC 2392).
+	BStringList inlinePaths;
+	BMIMEMultipartMailContainer* related = NULL;
+	BString source;
+	for (int32 i = 0; fText->GetImageAt(i, &source) == B_OK; i++) {
+		if (!source.StartsWith("cid:"))
+			continue;
+		BString cid(source.String() + 4);
+		const char* found;
+		const char* path = NULL;
+		for (int32 j = 0; fInline.FindString("cid", j, &found) == B_OK; j++) {
+			if (cid == found) {
+				path = fInline.GetString("path", j, NULL);
+				break;
+			}
+		}
+		if (path == NULL || inlinePaths.HasString(path))
+			continue;
+		entry_ref ref;
+		if (get_ref_for_path(path, &ref) != B_OK || !BEntry(&ref).Exists())
+			continue;
+		BSimpleMailAttachment* picture
+			= new(std::nothrow) BSimpleMailAttachment(&ref);
+		if (picture == NULL || picture->InitCheck() != B_OK) {
+			delete picture;
+			continue;
+		}
+		BString id;
+		id << '<' << cid << '>';
+		picture->SetHeaderField("Content-ID", id.String());
+		BMessage disposition;
+		disposition.AddString("unlabeled", "inline");
+		disposition.AddString("filename", ref.name);
+		picture->SetHeaderField("Content-Disposition", &disposition);
+		if (related == NULL) {
+			related = new(std::nothrow) BMIMEMultipartMailContainer(NULL, NULL,
+				charset);
+			if (related == NULL) {
+				delete picture;
+				break;
+			}
+			related->SetHeaderField("Content-Type", "multipart/related");
+			BString relatedBoundary(boundary);
+			relatedBoundary << "-related";
+			related->SetBoundary(relatedBoundary.String());
+			related->AddComponent(htmlPart);
+		}
+		related->AddComponent(picture);
+		inlinePaths.Add(path);
+	}
+	if (related != NULL)
+		alternative->AddComponent(related);
+	else
+		alternative->AddComponent(htmlPart);
 	status_t status = mail->AddComponent(alternative);
 	if (status != B_OK) {
 		delete alternative;
 		return status;
 	}
 
+	// The attachments; a picture that is in the text already went with it.
 	for (int32 i = 0; i < fAttachmentRefs.CountItems(); i++) {
 		entry_ref ref = *fAttachmentRefs.ItemAt(i);
+		BPath path(&ref);
+		if (path.InitCheck() == B_OK && inlinePaths.HasString(path.Path()))
+			continue;
 		if (BEntry(&ref).Exists())
 			mail->Attach(&ref, prefs.attachAttributes);
 	}
@@ -1215,7 +1371,7 @@ ComposeWindow::_SetEditable(bool editable)
 		BAppearanceKit::B_FORMAT_HIGHLIGHT, BAppearanceKit::B_FORMAT_ALIGNMENT,
 		BAppearanceKit::B_FORMAT_BULLETS, BAppearanceKit::B_FORMAT_NUMBERS,
 		BAppearanceKit::B_FORMAT_LINK, BAppearanceKit::B_FORMAT_UNDO,
-		BAppearanceKit::B_FORMAT_REDO };
+		BAppearanceKit::B_FORMAT_REDO, BAppearanceKit::B_FORMAT_IMAGE };
 	for (size_t i = 0; i < sizeof(items) / sizeof(items[0]); i++)
 		fFormatBar->SetItemEnabled(items[i], editable);
 }
@@ -1283,6 +1439,12 @@ ComposeWindow::_SaveDraft()
 				flat.Buffer(), flat.BufferLength());
 		}
 	}
+	BMallocIO inlineFlat;
+	if (!fInline.IsEmpty() && fInline.Flatten(&inlineFlat) == B_OK) {
+		draft.WriteAttr(kInlineAttribute, B_MESSAGE_TYPE, 0,
+			inlineFlat.Buffer(), inlineFlat.BufferLength());
+	} else
+		draft.RemoveAttr(kInlineAttribute);
 
 	BString value(fTo->Text());
 	draft.WriteAttrString(B_MAIL_ATTR_NAME, &value);
@@ -1438,6 +1600,14 @@ ComposeWindow::MessageReceived(BMessage* message)
 			break;
 		case kMsgAttachmentsChosen:
 			AddAttachments(message);
+			break;
+		case BAppearanceKit::B_FORMAT_INSERT_IMAGE:
+			if (fPending == NULL)
+				_ShowImagePanel();
+			break;
+		case kMsgImagesChosen:
+			if (fPending == NULL)
+				_InsertImages(message);
 			break;
 		case kMsgRemoveAttachment:
 			if (fPending == NULL)
