@@ -26,6 +26,7 @@
 
 #include "HtmlToText.h"
 #include "Sendan.h"
+#include "SendanPrefs.h"
 
 #include <Bitmap.h>
 #include <Button.h>
@@ -386,12 +387,19 @@ ReadingView::_SetText(const char* text, bool html)
 	_SetVisible(fNoteBox, html);
 	fText->SetText(text);
 	// Plain text in the fixed font at the plain size, as the mockup's
-	// sheet; the text of an HTML message in the plain font.
+	// sheet; the text of an HTML message in the plain font. The font and
+	// size of the settings, when chosen, for both.
+	const SendanPrefs& prefs = sendan_prefs();
 	BFont font(html ? be_plain_font : be_fixed_font);
 	font.SetSize(be_plain_font->Size());
+	if (prefs.readingFamily.Length() > 0)
+		font.SetFamilyAndStyle(prefs.readingFamily.String(), NULL);
+	if (prefs.readingSize > 0)
+		font.SetSize(prefs.readingSize);
 	rgb_color color = ui_color(B_DOCUMENT_TEXT_COLOR);
 	fText->SetFontAndColor(0, fText->TextLength(), &font, B_FONT_ALL, &color);
-	_ColorQuotes();
+	if (prefs.colorQuotes)
+		_ColorQuotes();
 	fText->ScrollToOffset(0);
 }
 
@@ -534,6 +542,16 @@ ReadingView::Print()
 		return B_CANCELED;
 	job.CommitJob();
 	return B_OK;
+}
+
+
+void
+ReadingView::PrefsChanged()
+{
+	if (!fHasMessage)
+		return;
+	entry_ref ref = fRef;
+	ShowMessage(ref);
 }
 
 

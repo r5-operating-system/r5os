@@ -6,22 +6,42 @@ SubDir HAIKU_TOP src apps sendan ;
 # Sendan, the R5 mail app (docs/design/MAIL.md), on Haiku's mail daemon and
 # libmail. scripts/apply-sendan.py copies this folder to src/apps/sendan.
 
-# mail_util.h (write_read_attr()) and StringForSize.h.
-UsePrivateHeaders interface mail shared storage ;
+# mail_util.h (write_read_attr()) and StringForSize.h; the character sets
+# for the encoding setting, as in Haiku Mail.
+UsePrivateHeaders interface mail shared storage textencoding ;
+
+# Haiku Mail's address field and its address completion, used unchanged
+# (People, QueryList and WebPositive's completer) or, for
+# AddressTextControl.cpp, as a copy in this folder that asks Sendan for the
+# people lists.
+SubDirHdrs [ FDirName $(HAIKU_TOP) src apps mail ] ;
+SubDirHdrs [ FDirName $(HAIKU_TOP) src apps webpositive autocompletion ] ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps mail ] ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps webpositive autocompletion ] ;
 
 local sources =
+	AddressTextControl.cpp
+	ComposeWindow.cpp
 	HtmlToText.cpp
 	MailStore.cpp
 	MainWindow.cpp
 	MessageWindow.cpp
 	ReadingView.cpp
 	SendanApp.cpp
+	SendanPrefs.cpp
+	SendanSettingsWindow.cpp
 	;
 
 Application Sendan :
 	$(sources)
+	People.cpp
+	QueryList.cpp
+	AutoCompleter.cpp
+	AutoCompleterDefaultImpl.cpp
+	TextViewCompleter.cpp
 	:
-	shared be tracker localestub libmail.so libr5ui.so libr5icons.so
+	shared be tracker localestub libmail.so libtextencoding.so libr5ui.so
+	libr5icons.so libr5spell.so
 	[ TargetLibstdc++ ]
 	:
 	Sendan.rdef MailIcons.rdef
