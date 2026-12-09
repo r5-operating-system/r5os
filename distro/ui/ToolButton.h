@@ -27,6 +27,9 @@
 #include <Control.h>
 
 
+class BBitmap;
+
+
 namespace BAppearanceKit {
 
 
@@ -60,6 +63,11 @@ public:
 			// an empty outline (no highlight).
 			void				SetColorBar(rgb_color color);
 			void				RemoveColorBar();
+
+			// A picture left of the label, as in Haiku Mail's toolbar: the
+			// icon, 5 apart, the label; the button grows to fit both. The
+			// bitmap is copied; NULL removes it. Added 9 Dec 2026 (Sendan).
+			void				SetIcon(const BBitmap* icon);
 
 	virtual	void				AttachedToWindow();
 	virtual	void				Draw(BRect updateRect);

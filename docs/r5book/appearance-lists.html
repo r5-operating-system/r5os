@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<!--
+  SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+  SPDX-License-Identifier: MIT
+-->
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Lists &amp; chrome — Appearance Kit — R5Book</title>
+	<link rel="preconnect" href="https://fonts.googleapis.com" />
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+	<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet" />
+	<link rel="stylesheet" href="r5book.css" />
+	<style>
+		.m-src { width: 210px; background: #eef1f5; border: 1px solid #b4bcc8; padding: 6px 0; font-size: 12px; color: #141414; }
+		.m-src .g { display: flex; align-items: center; gap: 4px; padding: 6px 8px 3px; font-weight: 700; }
+		.m-src .g i { width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid #141414; margin: 0 3px; }
+		.m-src .h { color: #6b7380; font-weight: 700; font-size: 11px; padding: 12px 8px 3px; }
+		.m-src .r { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 24px; }
+		.m-src .r b { width: 16px; height: 16px; background: #c9d3e0; border-radius: 2px; }
+		.m-src .r .n { margin-left: auto; color: #6b7380; font-size: 11px; }
+		.m-src .r.sel { background: #0084ff; color: #fff; }
+		.m-src .r.sel .n { color: #fff; }
+		.m-src .r.u { font-weight: 700; }
+		.m-sum { width: 340px; background: #fff; border: 1px solid #b4bcc8; font-size: 12px; color: #141414; }
+		.m-sum .t { display: flex; height: 18px; background: #f7f8fa; border-bottom: 1px solid #b4bcc8; font-size: 11px; color: #6b7380; }
+		.m-sum .t span { padding: 2px 6px; border-right: 1px solid #e6e9ee; }
+		.m-sum .row { position: relative; padding: 5px 8px 5px 30px; border-bottom: 1px solid #e6e9ee; }
+		.m-sum .row b.ic { position: absolute; left: 7px; top: 7px; width: 16px; height: 16px; background: #c9d3e0; border-radius: 2px; }
+		.m-sum .row.read b.ic { opacity: .5; }
+		.m-sum .l1 { display: flex; gap: 8px; }
+		.m-sum .l1 .w { flex: 1; }
+		.m-sum .l1 .d { color: #6b7380; font-size: 11px; }
+		.m-sum .row.new .w, .m-sum .row.new .s { font-weight: 700; }
+		.m-sum .row.hot { background: #f1f5fb; }
+		.m-sum .hb { display: inline-flex; gap: 1px; }
+		.m-sum .hb i { width: 22px; height: 20px; display: inline-flex; align-items: center; justify-content: center; }
+		.m-sum .hb i::before { content: ""; width: 14px; height: 14px; background: #c9d3e0; border-radius: 2px; }
+		.m-chrome { width: 420px; background: #eef1f5; border: 1px solid #b4bcc8; font-size: 12px; color: #141414; }
+		.m-chrome .mb { height: 21px; display: flex; align-items: center; padding-left: 2px; border-bottom: 1px solid #b4bcc8; }
+		.m-chrome .mb span { padding: 0 8px; }
+		.m-chrome .tb { display: flex; align-items: center; gap: 2px; padding: 3px 6px; border-bottom: 1px solid #b4bcc8; }
+		.m-chrome .tb span { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px 3px 5px; }
+		.m-chrome .tb span::before { content: ""; width: 22px; height: 22px; background: #c9d3e0; border-radius: 3px; }
+		.m-chrome .tb .sep { width: 1px; align-self: stretch; margin: 3px 6px; padding: 0; background: #b4bcc8; }
+		.m-chrome .tb .sep::before { display: none; }
+	</style>
+</head>
+<body data-page="appearance">
+
+<div class="book">
+	<aside class="toc"></aside>
+
+	<main class="page">
+		<div class="breadcrumb"><a href="index.html">R5Book</a> &rsaquo; <a href="appearance-kit.html">Appearance Kit</a> &rsaquo; Lists &amp; chrome</div>
+
+		<section class="page-hero">
+			<span class="kit-label">libr5ui.so &middot; namespace BAppearanceKit</span>
+			<h1>Lists &amp; chrome</h1>
+			<p>The parts of a program that shows sources and the items in them: a mail program, a chat program, a feed reader. A column of sources at the left, a list of items with a short summary each, and the menu bar and toolbar above them, which show the window's glass.</p>
+		</section>
+
+		<nav class="on-this-page" aria-label="On this page">
+			<h3>What is in this page</h3>
+			<ul>
+				<li><a href="#BSourceListView">BSourceListView</a> &mdash; The column of sources: groups, rows with a count, headings.</li>
+				<li><a href="#BSourceListItem">BSourceListItem</a> &mdash; One row, group or heading of that column.</li>
+				<li><a href="#BSummaryListView">BSummaryListView</a> &mdash; A list of messages or chats, two lines or one a row.</li>
+				<li><a href="#BSummaryListItem">BSummaryListItem</a> &mdash; One message or chat of that list.</li>
+				<li><a href="#BSummaryTitleView">BSummaryTitleView</a> &mdash; The column titles above it, which sort.</li>
+				<li><a href="#BChromeView">BChromeView</a> &mdash; A toolbar or status line that can be glass.</li>
+				<li><a href="#BChromeMenuBar">BChromeMenuBar</a> &mdash; A menu bar that can be glass.</li>
+				<li><a href="#BToolSeparator">BToolSeparator</a> &mdash; The line between groups of a toolbar.</li>
+				<li><a href="#set_chrome_glass">set_chrome_glass()</a> &mdash; Makes a part of the chrome glass.</li>
+			</ul>
+		</nav>
+
+		<!-- BSourceListView -->
+		<section class="entry" id="BSourceListView">
+			<div class="entry-header"><h2>BSourceListView</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;SourceListView.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5ui.so</td></tr>
+				<tr><th>Derived from</th><td>BOutlineListView</td></tr>
+				<tr><th>First user</th><td>Sendan (accounts, folders and queries)</td></tr>
+			</table>
+			<p><code class="inline">BSourceListView</code> is the left column of a program that shows sources. It holds <a href="#BSourceListItem">BSourceListItem</a>s of three kinds. A group is a bold label after a triangle, such as an account; a click folds or unfolds the rows added under it with <code class="inline">AddUnder()</code>. A row has a small icon, a label and a count at the right, such as a folder and its unread messages. A heading is a small gray label that starts a section, such as Queries.</p>
+			<p>Only rows are selected. Up and Down skip groups and headings, and Left folds the group of the selected row. The selection is the accent with white text; under R5 Modern it is a pill with round corners. Rows are 24 high at font size 12; sizes follow the plain font.</p>
+			<p>Give the column glass with <code class="inline">set_view_glass()</code> after the window is shown. It is glass while the frosted window effect is on and its view colour without it; keep the panel colour as the view colour. Post <code class="inline">B_WINDOW_EFFECTS_CHANGED</code> to the view when the window gets it.</p>
+
+			<figure class="stage">
+				<div class="shot sys"><div class="m-src">
+					<div class="g"><i></i>Outlook.com</div>
+					<div class="r sel u"><b></b>Inbox<span class="n">3</span></div>
+					<div class="r"><b></b>Drafts</div>
+					<div class="r"><b></b>Sent</div>
+					<div class="h">QUERIES</div>
+					<div class="r"><b></b>Unread mail</div>
+				</div></div>
+				<figcaption><span>A group, three rows and a heading</span><span class="badge-mockup">Mockup</span></figcaption>
+			</figure>
+
+			<div class="use-grid">
+				<div class="use-box yes"><h4>Use it for</h4><p>Accounts and folders, chat folders and channels, feeds and saved searches.</p></div>
+				<div class="use-box no"><h4>Not for</h4><p>The pages of a settings window. That is <a href="appearance-settings.html#BSidebar">BSidebar</a>, with bigger rows and one open category.</p></div>
+			</div>
+
+			<div class="member"><div class="sig">BSourceListView(const char* name);</div></div>
+			<div class="member"><div class="sig">BSourceListItem* ItemForId(const char* id) const;
+bool SelectId(const char* id);
+const char* SelectedId() const;</div><p>Find and select rows by the id the program gave them. <code class="inline">SelectId()</code> sends no selection message.</p></div>
+			<div class="member"><div class="sig">float IconSize() const;</div><p>The side at which to render a row's icon.</p></div>
+<pre class="code">#include &lt;SourceListView.h&gt;
+
+<span class="k">using</span> BAppearanceKit::BSourceListItem;
+
+BAppearanceKit::BSourceListView* sources
+	= <span class="k">new</span> BAppearanceKit::BSourceListView(<span class="s">"sources"</span>);
+BSourceListItem* account = <span class="k">new</span> BSourceListItem(<span class="s">"Outlook.com"</span>,
+	<span class="s">"outlook"</span>, NULL, BAppearanceKit::B_SOURCE_LIST_GROUP);
+sources-&gt;AddItem(account);
+BSourceListItem* inbox = <span class="k">new</span> BSourceListItem(<span class="s">"Inbox"</span>,
+	<span class="s">"outlook/inbox"</span>, folderIcon);
+inbox-&gt;SetCount(3);
+inbox-&gt;SetEmphasized(<span class="k">true</span>);
+sources-&gt;AddUnder(inbox, account);</pre>
+		</section>
+
+		<!-- BSourceListItem -->
+		<section class="entry" id="BSourceListItem">
+			<div class="entry-header"><h2>BSourceListItem</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;SourceListView.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5ui.so</td></tr>
+				<tr><th>Derived from</th><td>BListItem</td></tr>
+			</table>
+			<p>One row, group or heading of a <a href="#BSourceListView">BSourceListView</a>. It is not a view: the list draws it. The icon is copied.</p>
+			<div class="member"><div class="sig">BSourceListItem(const char* label, const char* id, const BBitmap* icon = NULL,
+	source_list_item_kind kind = B_SOURCE_LIST_ROW);</div><p>The kind is <code class="inline">B_SOURCE_LIST_ROW</code>, <code class="inline">B_SOURCE_LIST_GROUP</code> or <code class="inline">B_SOURCE_LIST_HEADING</code>.</p></div>
+			<div class="member"><div class="sig">void SetCount(int32 count);</div><p>The number at the right; -1 shows none.</p></div>
+			<div class="member"><div class="sig">void SetEmphasized(bool emphasized);</div><p>The label and the count in bold, for a folder with something new.</p></div>
+			<div class="member"><div class="sig">void SetIcon(const BBitmap* icon);</div></div>
+		</section>
+
+		<!-- BSummaryListView -->
+		<section class="entry" id="BSummaryListView">
+			<div class="entry-header"><h2>BSummaryListView</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;SummaryListView.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5ui.so</td></tr>
+				<tr><th>Derived from</th><td>BOutlineListView</td></tr>
+				<tr><th>First user</th><td>Sendan (the message list)</td></tr>
+			</table>
+			<p><code class="inline">BSummaryListView</code> is a list of messages, chats or contacts. Each <a href="#BSummaryListItem">BSummaryListItem</a> has a title, a summary and a detail. In <code class="inline">B_SUMMARY_TWO_LINES</code> the title and the detail (a time) share the first line and the summary (a subject, the last message of a chat) is the second. In <code class="inline">B_SUMMARY_COMPACT</code> all three are on one line, in columns of 110, the rest and 58 at font size 12.</p>
+			<p>A row added with <code class="inline">AddUnder()</code> belongs to the conversation of the row above it, one step in, and that row gets a triangle that folds it. Selection and invocation are those of <code class="inline">BListView</code>.</p>
+			<p>Buttons can show on the row under the mouse, in place of the detail. A click on one sends its message with an <code class="inline">"index"</code> to the list's target and does not select the row. On an emphasized row a button can show another icon and tip, for a read and unread toggle.</p>
+
+			<figure class="stage">
+				<div class="shot sys"><div class="m-sum">
+					<div class="t"><span style="width:150px;padding-left:30px">From</span><span style="flex:1">Subject</span><span style="width:60px">When</span></div>
+					<div class="row new"><b class="ic"></b><div class="l1"><span class="w">Sanne de Vries</span><span class="d">10:42</span></div><div class="s">Photos from Saturday</div></div>
+					<div class="row new hot"><b class="ic"></b><div class="l1"><span class="w">R5 Hub</span><span class="hb"><i></i><i></i><i></i></span></div><div class="s">Build 10142 is ready</div></div>
+					<div class="row read"><b class="ic"></b><div class="l1"><span class="w">Tom Bakker</span><span class="d">08:03</span></div><div class="s">Re: Dinner on Friday</div></div>
+				</div></div>
+				<figcaption><span>Two new messages, one under the mouse with its buttons, and a read one</span><span class="badge-mockup">Mockup</span></figcaption>
+			</figure>
+
+			<div class="use-grid">
+				<div class="use-box yes"><h4>Use it for</h4><p>Mail, chats, notifications, a feed: items that a person scans by who and what.</p></div>
+				<div class="use-box no"><h4>Not for</h4><p>A table with many columns that the person resizes (Haiku's <code class="inline">BColumnListView</code>). A plain list of names (<code class="inline">BListView</code>).</p></div>
+			</div>
+
+			<div class="member"><div class="sig">BSummaryListView(const char* name, list_view_type type = B_SINGLE_SELECTION_LIST);</div></div>
+			<div class="member"><div class="sig">void SetRowLayout(summary_list_layout layout);
+summary_list_layout RowLayout() const;</div><p><code class="inline">B_SUMMARY_TWO_LINES</code> or <code class="inline">B_SUMMARY_COMPACT</code>. The names keep <code class="inline">BView::SetLayout()</code> visible.</p></div>
+			<div class="member"><div class="sig">int32 AddHoverAction(BMessage* message, const BBitmap* icon, const char* toolTip,
+	const BBitmap* alternateIcon = NULL, const char* alternateTip = NULL);
+void SetHoverActionEnabled(int32 action, bool enabled);
+int32 CountHoverActions() const;</div><p>A button of 22 by 20 on the row under the mouse. The list owns the message; the icons are copied. Returns the button's index.</p></div>
+			<div class="member"><div class="sig">float IconSize() const;
+void GetColumnWidths(float width, float* title, float* summary, float* detail) const;</div><p>The side at which to render a row's icon and marks, and the compact columns for a given width, for the titles above the list.</p></div>
+<pre class="code">#include &lt;SummaryListView.h&gt;
+
+BAppearanceKit::BSummaryListView* list
+	= <span class="k">new</span> BAppearanceKit::BSummaryListView(<span class="s">"messages"</span>);
+list-&gt;AddHoverAction(<span class="k">new</span> BMessage(kMsgToggleRead), unreadIcon,
+	<span class="s">"Mark as unread"</span>, readIcon, <span class="s">"Mark as read"</span>);
+
+BAppearanceKit::BSummaryListItem* item = <span class="k">new</span> BAppearanceKit::BSummaryListItem(
+	<span class="s">"Sanne de Vries"</span>, <span class="s">"Photos from Saturday"</span>, <span class="s">"10:42"</span>, mailIcon);
+item-&gt;SetEmphasized(<span class="k">true</span>);
+list-&gt;AddItem(item);</pre>
+		</section>
+
+		<!-- BSummaryListItem -->
+		<section class="entry" id="BSummaryListItem">
+			<div class="entry-header"><h2>BSummaryListItem</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;SummaryListView.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5ui.so</td></tr>
+				<tr><th>Derived from</th><td>BListItem</td></tr>
+			</table>
+			<p>One item of a <a href="#BSummaryListView">BSummaryListView</a>. It is not a view: the list draws it. Bitmaps are copied.</p>
+			<div class="member"><div class="sig">BSummaryListItem(const char* title, const char* summary, const char* detail,
+	const BBitmap* icon = NULL);</div></div>
+			<div class="member"><div class="sig">void SetEmphasized(bool emphasized);</div><p>The title and the summary in bold, for something new.</p></div>
+			<div class="member"><div class="sig">void SetIconDimmed(bool dimmed);</div><p>The icon at half strength, for something read.</p></div>
+			<div class="member"><div class="sig">void SetMarks(const BBitmap* const* marks, int32 count);
+int32 CountMarks() const;</div><p>Up to four small icons at the right of the summary: a paperclip, a flag, a pin.</p></div>
+			<div class="member"><div class="sig">void SetCount(int32 count);</div><p>A round badge with a number; -1 shows none.</p></div>
+			<div class="member"><div class="sig">void SetData(void* data);
+void* Data() const;</div><p>The program's own pointer, such as its record of the message.</p></div>
+		</section>
+
+		<!-- BSummaryTitleView -->
+		<section class="entry" id="BSummaryTitleView">
+			<div class="entry-header"><h2>BSummaryTitleView</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;SummaryListView.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5ui.so</td></tr>
+				<tr><th>Derived from</th><td>BView</td></tr>
+			</table>
+			<p>The strip of column titles above a <a href="#BSummaryListView">BSummaryListView</a>, as Tracker shows them, 18 high at font size 12. A click on a title sends the sort message with <code class="inline">"column"</code> and <code class="inline">"ascending"</code>; the sorted title shows a small arrow.</p>
+			<div class="member"><div class="sig">BSummaryTitleView(const char* name, BMessage* sortMessage = NULL);</div></div>
+			<div class="member"><div class="sig">void AddTitle(const char* label, float width = 0);
+void SetTitleWidth(int32 column, float width);</div><p>A width of 0 takes the rest of the strip.</p></div>
+			<div class="member"><div class="sig">void SetLeftInset(float inset);
+void SetSort(int32 column, bool ascending);
+int32 SortColumn() const;</div><p>The inset lines the first title up with the text of the rows.</p></div>
+		</section>
+
+		<!-- BChromeView -->
+		<section class="entry" id="BChromeView">
+			<div class="entry-header"><h2>BChromeView</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;ChromeView.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5ui.so</td></tr>
+				<tr><th>Derived from</th><td>BGroupView</td></tr>
+				<tr><th>First user</th><td>Sendan (the toolbar)</td></tr>
+			</table>
+			<p>The chrome of a window is what sits around its content: the menu bar, a toolbar, a side column, a status line. In the GPU mode it can show the window's frosted glass while the content stays opaque. <code class="inline">BChromeView</code> is a group view for such a part, with a hairline on the edge that faces the content.</p>
+			<p>It keeps the panel colour as its view colour. app_server erases a glass view with that colour at alpha 0, so the blur shows; without the frosted effect the part is the plain panel. Put <a href="appearance-controls.html#BToolButton">BToolButton</a>s in it: they draw with alpha, so the blur shows around them.</p>
+
+			<figure class="stage">
+				<div class="shot sys"><div class="m-chrome">
+					<div class="mb"><span>File</span><span>Edit</span><span>View</span><span>Message</span></div>
+					<div class="tb"><span>New</span><i class="sep"></i><span>Reply</span><span>Forward</span><i class="sep"></i><span>Next</span></div>
+				</div></div>
+				<figcaption><span>A menu bar and a toolbar with picture buttons and separators, without glass</span><span class="badge-mockup">Mockup</span></figcaption>
+			</figure>
+
+			<div class="member"><div class="sig">BChromeView(const char* name, orientation direction = B_HORIZONTAL,
+	float spacing = 0, chrome_edge edge = B_CHROME_EDGE_NONE);</div><p>The edge is <code class="inline">B_CHROME_EDGE_BOTTOM</code> under a toolbar, <code class="inline">B_CHROME_EDGE_TOP</code> over a status line, <code class="inline">B_CHROME_EDGE_LEFT</code> or <code class="inline">B_CHROME_EDGE_RIGHT</code> beside a column.</p></div>
+			<div class="member"><div class="sig">void SetEdge(chrome_edge edge);
+chrome_edge Edge() const;</div></div>
+<pre class="code">#include &lt;ChromeView.h&gt;
+#include &lt;ToolButton.h&gt;
+
+BAppearanceKit::BChromeView* toolbar = <span class="k">new</span> BAppearanceKit::BChromeView(
+	<span class="s">"toolbar"</span>, B_HORIZONTAL, 2, BAppearanceKit::B_CHROME_EDGE_BOTTOM);
+toolbar-&gt;GroupLayout()-&gt;SetInsets(6, 3, 6, 3);
+
+BAppearanceKit::BToolButton* reply = <span class="k">new</span> BAppearanceKit::BToolButton(
+	<span class="s">"reply"</span>, <span class="s">"Reply"</span>, <span class="k">new</span> BMessage(kMsgReply));
+reply-&gt;SetIcon(replyIcon);
+toolbar-&gt;AddChild(reply);
+toolbar-&gt;AddChild(<span class="k">new</span> BAppearanceKit::BToolSeparator);</pre>
+		</section>
+
+		<!-- BChromeMenuBar -->
+		<section class="entry" id="BChromeMenuBar">
+			<div class="entry-header"><h2>BChromeMenuBar</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;ChromeView.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5ui.so</td></tr>
+				<tr><th>Derived from</th><td>BMenuBar</td></tr>
+				<tr><th>First user</th><td>Sendan</td></tr>
+			</table>
+			<p>A menu bar for a window with glass chrome. On glass it draws only its titles and a hairline under them, so the blur runs from the tab down to the content. Without the frosted effect it is Haiku's menu bar. It follows <code class="inline">B_WINDOW_EFFECTS_CHANGED</code> when the window posts that message to it.</p>
+			<div class="member"><div class="sig">BChromeMenuBar(const char* name);</div></div>
+		</section>
+
+		<!-- BToolSeparator -->
+		<section class="entry" id="BToolSeparator">
+			<div class="entry-header"><h2>BToolSeparator</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;ChromeView.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5ui.so</td></tr>
+				<tr><th>Derived from</th><td>BView</td></tr>
+			</table>
+			<p>The upright hairline between groups of a toolbar: 1 wide in the middle of 13 at font size 12, 3 in from the top and the bottom. An explicit size changes the width.</p>
+			<div class="member"><div class="sig">BToolSeparator(const char* name = NULL);</div></div>
+		</section>
+
+		<!-- set_chrome_glass -->
+		<section class="entry" id="set_chrome_glass">
+			<div class="entry-header"><h2>set_chrome_glass()</h2><span class="kind">function</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;ChromeView.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5ui.so</td></tr>
+			</table>
+			<div class="member"><div class="sig">status_t set_chrome_glass(BView* root, bool glass = true);</div><p>Makes the view and every view under it glass, as <a href="appearance-effects.html#window-effects">set_view_glass()</a> does for one view. A child with <code class="inline">B_TRANSPARENT_COLOR</code> gets the panel colour first, so it is erased. Call it with the window locked, after <code class="inline">Show()</code>. Returns <code class="inline">B_BAD_VALUE</code> for a view that is not attached.</p></div>
+<pre class="code"><span class="k">void</span>
+MailWindow::Show()
+{
+	BWindow::Show();
+	<span class="k">if</span> (Lock()) {
+		BAppearanceKit::set_window_glass(<span class="k">this</span>, <span class="k">true</span>);
+		BAppearanceKit::set_chrome_glass(fMenuBar);
+		BAppearanceKit::set_chrome_glass(fToolBar);
+		Unlock();
+	}
+}</pre>
+		</section>
+	</main>
+</div>
+
+<script src="r5book.js"></script>
+</body>
+</html>
