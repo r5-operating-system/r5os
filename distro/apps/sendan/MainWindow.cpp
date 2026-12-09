@@ -40,6 +40,7 @@
 #include <File.h>
 #include <FindDirectory.h>
 #include <LayoutBuilder.h>
+#include <List.h>
 #include <MailDaemon.h>
 #include <MailSettings.h>
 #include <MenuBar.h>
@@ -68,6 +69,7 @@
 #include <new>
 #include <string.h>
 #include <strings.h>
+#include <time.h>
 #include <vector>
 
 
@@ -309,10 +311,10 @@ MainWindow::MainWindow(const BMessage& settings)
 	fCounter(NULL),
 	fGeneration(0),
 	fLoading(false),
-	fReadRunner(NULL),
 	fMailIcon(NULL),
 	fClipMark(NULL),
-	fFlagMark(NULL)
+	fFlagMark(NULL),
+	fReadRunner(NULL)
 {
 	float u = unit();
 	fSortColumn = settings.GetInt32("sort column", kColumnWhen);
@@ -374,7 +376,7 @@ MainWindow::MainWindow(const BMessage& settings)
 	delete trashIcon;
 	if (settings.GetInt32("layout", BAppearanceKit::B_SUMMARY_TWO_LINES)
 			== BAppearanceKit::B_SUMMARY_COMPACT)
-		fList->SetLayout(BAppearanceKit::B_SUMMARY_COMPACT);
+		fList->SetRowLayout(BAppearanceKit::B_SUMMARY_COMPACT);
 	BScrollView* listScroll = new BScrollView("listScroll", fList, 0, false,
 		true, B_NO_BORDER);
 	BView* listColumn = new BView("listColumn", 0);
@@ -588,7 +590,7 @@ void
 MainWindow::_ApplyLayoutTitles()
 {
 	float u = unit();
-	if (fList->Layout() == BAppearanceKit::B_SUMMARY_COMPACT) {
+	if (fList->RowLayout() == BAppearanceKit::B_SUMMARY_COMPACT) {
 		float title, summary, detail;
 		fList->GetColumnWidths(fList->Bounds().Width() + 1, &title, &summary,
 			&detail);
@@ -604,9 +606,9 @@ MainWindow::_ApplyLayoutTitles()
 
 
 void
-MainWindow::_SetLayout(int32 layout)
+MainWindow::_SetRowLayout(int32 layout)
 {
-	fList->SetLayout((BAppearanceKit::summary_list_layout)layout);
+	fList->SetRowLayout((BAppearanceKit::summary_list_layout)layout);
 	_ApplyLayoutTitles();
 	fList->ScrollToSelection();
 }
@@ -1244,7 +1246,7 @@ MainWindow::MenusBeginning()
 	fMarkUnreadItem->SetEnabled(has && !record->IsUnread());
 	fFlagItem->SetEnabled(has);
 	fFlagItem->SetMarked(has && record->IsFlagged());
-	bool compact = fList->Layout() == BAppearanceKit::B_SUMMARY_COMPACT;
+	bool compact = fList->RowLayout() == BAppearanceKit::B_SUMMARY_COMPACT;
 	fRoomyItem->SetMarked(!compact);
 	fCompactItem->SetMarked(compact);
 	fConversationsItem->SetMarked(fConversations);
@@ -1411,7 +1413,7 @@ MainWindow::_SaveSettings()
 {
 	BMessage settings;
 	settings.AddRect("frame", Frame());
-	settings.AddInt32("layout", fList->Layout());
+	settings.AddInt32("layout", fList->RowLayout());
 	settings.AddBool("conversations", fConversations);
 	settings.AddInt32("sort column", fSortColumn);
 	settings.AddBool("sort ascending", fSortAscending);
@@ -1586,10 +1588,10 @@ MainWindow::MessageReceived(BMessage* message)
 			break;
 		}
 		case kMsgRoomy:
-			_SetLayout(BAppearanceKit::B_SUMMARY_TWO_LINES);
+			_SetRowLayout(BAppearanceKit::B_SUMMARY_TWO_LINES);
 			break;
 		case kMsgCompact:
-			_SetLayout(BAppearanceKit::B_SUMMARY_COMPACT);
+			_SetRowLayout(BAppearanceKit::B_SUMMARY_COMPACT);
 			break;
 		case kMsgConversations:
 			fConversations = !fConversations;

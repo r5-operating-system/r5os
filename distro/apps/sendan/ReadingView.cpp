@@ -27,6 +27,7 @@
 #include "HtmlToText.h"
 #include "Sendan.h"
 
+#include <Bitmap.h>
 #include <Button.h>
 #include <Catalog.h>
 #include <DataIO.h>

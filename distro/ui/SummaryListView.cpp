@@ -182,7 +182,7 @@ BSummaryListItem::Update(BView* owner, const BFont* font)
 	float line = line_height(be_plain_font->Size());
 	// Padding 5 above and below two lines, or 2 round one; then the
 	// 1 pixel line under the row.
-	if (list != NULL && list->Layout() == B_SUMMARY_COMPACT)
+	if (list != NULL && list->RowLayout() == B_SUMMARY_COMPACT)
 		SetHeight(roundf(2 * u) * 2 + line + 1);
 	else
 		SetHeight(roundf(5 * u) * 2 + line * 2 + 1);
@@ -194,7 +194,7 @@ BSummaryListItem::DrawItem(BView* owner, BRect frame, bool complete)
 {
 	(void)complete;
 	BSummaryListView* list = dynamic_cast<BSummaryListView*>(owner);
-	bool compact = list != NULL && list->Layout() == B_SUMMARY_COMPACT;
+	bool compact = list != NULL && list->RowLayout() == B_SUMMARY_COMPACT;
 	int32 index = list != NULL ? list->IndexOf(this) : -1;
 	bool hot = list != NULL && index >= 0 && index == list->fHoverRow;
 	bool selected = IsSelected();
@@ -550,7 +550,7 @@ BSummaryListView::~BSummaryListView()
 
 
 void
-BSummaryListView::SetLayout(summary_list_layout layout)
+BSummaryListView::SetRowLayout(summary_list_layout layout)
 {
 	if (fLayout == layout)
 		return;
@@ -562,7 +562,7 @@ BSummaryListView::SetLayout(summary_list_layout layout)
 
 
 summary_list_layout
-BSummaryListView::Layout() const
+BSummaryListView::RowLayout() const
 {
 	return fLayout;
 }
@@ -767,7 +767,8 @@ BSummaryListView::_ActionAt(BPoint where, int32* _row) const
 		*_row = row;
 	if (row < 0 || row != fHoverRow)
 		return -1;
-	BRect frame = ItemFrame(row);
+	// BListView::ItemFrame() is not const.
+	BRect frame = const_cast<BSummaryListView*>(this)->ItemFrame(row);
 	for (int32 index = 0; index < fActions.CountItems(); index++) {
 		if (_ActionFrame(frame, index).Contains(where))
 			return index;

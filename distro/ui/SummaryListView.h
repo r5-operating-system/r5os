@@ -136,8 +136,9 @@ public:
 										= B_SINGLE_SELECTION_LIST);
 	virtual						~BSummaryListView();
 
-			void				SetLayout(summary_list_layout layout);
-			summary_list_layout	Layout() const;
+			// Named so they do not hide BView::SetLayout() and Layout().
+			void				SetRowLayout(summary_list_layout layout);
+			summary_list_layout	RowLayout() const;
 
 			// A button on the row under the mouse. A click sends a copy of
 			// message to the target with "index" (int32), the row's index
