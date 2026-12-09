@@ -1082,9 +1082,6 @@ ServerApp::_ControlThread(void* _server)
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	while (true) {
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		// Who sent the next message; this thread is the only reader, so it
 		// is the message read below.
 		port_message_info info;
@@ -1095,7 +1092,6 @@ ServerApp::_ControlThread(void* _server)
 		if (infoStatus != B_OK)
 			break;
 		server->fRequestSender = info.sender;
-		// SPDX-SnippetEnd
 		size = read_port_etc(server->_ControlPort(), &code, data,
 			sizeof(data), 0, 0);
 		if (size == B_INTERRUPTED)

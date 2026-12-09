@@ -401,14 +401,13 @@ DesktopSettingsPrivate::_Load()
 			}
 
 			const char* controlLook;
-			if (settings.FindString("control look", &controlLook) == B_OK
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+			if (settings.FindString("control look", &controlLook) == B_OK
 				&& (controlLook[0] == '\0'
-					|| r5_add_on_path_is_trusted(controlLook))
+					|| r5_add_on_path_is_trusted(controlLook))) {
 // SPDX-SnippetEnd
-				) {
 				fControlLook = controlLook;
 				hasControlLook = true;
 			}

@@ -61,7 +61,7 @@ DecorManager gDecorManager;
 DecorAddOn::DecorAddOn(image_id id, const char* name)
 	:
 	fImageID(id),
- 	fName(name)
+	fName(name)
 {
 }
 
