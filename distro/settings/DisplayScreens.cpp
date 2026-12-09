@@ -301,11 +301,6 @@ display_screen_store_layout(const char* mainKey, const char* const* keys,
 	// sent again, so the places of other monitors stay.
 	BString text;
 	BFile in("/boot/system/settings/kernel/drivers/radeon_hd", B_READ_ONLY);
-	if (in.InitCheck() == B_ENTRY_NOT_FOUND) {
-		// The old place in /boot/home, until R5 2027.1.
-		in.SetTo("/boot/home/config/settings/kernel/drivers/radeon_hd",
-			B_READ_ONLY);
-	}
 	off_t size = 0;
 	if (in.InitCheck() == B_OK && in.GetSize(&size) == B_OK && size > 0
 		&& size < 65536) {

@@ -138,26 +138,13 @@ write_flag(int fd, const char* text, off_t size)
 
 /*!	The computer's driver settings (home layout, 9 Dec 2026):
 	/boot/system/settings/kernel/drivers. app_server is uid 0, and root's
-	own settings are not these. A file that is only in the old place,
-	/boot/home/config/settings/kernel/drivers, is used there until R5 2027.1,
-	so a planted marker keeps working on a disk from before the layout.
+	own settings are not these.
 */
 static bool
 settings_path(const char* name, char* path, size_t size)
 {
-	if (snprintf(path, size, "/boot/system/settings/kernel/drivers/%s", name)
-			>= (int)size)
-		return false;
-	if (access(path, F_OK) == 0)
-		return true;
-	char legacy[B_PATH_NAME_LENGTH];
-	if (snprintf(legacy, sizeof(legacy),
-			"/boot/home/config/settings/kernel/drivers/%s", name)
-			< (int)sizeof(legacy)
-		&& access(legacy, F_OK) == 0) {
-		return strlcpy(path, legacy, size) < size;
-	}
-	return true;
+	return snprintf(path, size, "/boot/system/settings/kernel/drivers/%s",
+		name) < (int)size;
 }
 
 

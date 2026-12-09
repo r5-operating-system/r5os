@@ -25,11 +25,9 @@
 // load_driver_settings() in the kernel and the boot loader reads
 // /boot/system/settings/kernel/drivers (driver_settings.cpp). Only root
 // writes there, so a person changes them through the lock and Login
-// (r5_admin_set_driver_setting()). Until R5 2027.1 a file that is only in
-// the old place, /boot/home/config/settings/kernel/drivers, is still read,
-// and a write starts from it.
+// (r5_admin_set_driver_setting()). The old place in /boot/home is not read
+// (#5165).
 static const char* kKernelSettingsDirectory = "/boot/system/settings";
-static const char* kLegacySettingsDirectory = "/boot/home/config/settings";
 static const char* kDriverSettingsSubdirectory = "kernel/drivers";
 
 // Larger than any of these files. A bigger file is left alone instead of
@@ -54,8 +52,7 @@ driver_settings_path(const char* baseDirectory, const char* fileName,
 }
 
 
-/*!	Reads the file from the system folder or, while it is not there yet,
-	from the old place in /boot/home (until R5 2027.1).
+/*!	Reads the file from the system folder.
 */
 static status_t
 read_settings_file(const char* fileName, BString& text)
@@ -64,12 +61,6 @@ read_settings_file(const char* fileName, BString& text)
 	status_t status = driver_settings_path(kKernelSettingsDirectory, fileName,
 		path, sizeof(path));
 	if (status != B_OK)
-		return status;
-	status = read_whole_file(path, text);
-	if (status != B_ENTRY_NOT_FOUND)
-		return status;
-	if (driver_settings_path(kLegacySettingsDirectory, fileName, path,
-			sizeof(path)) != B_OK)
 		return status;
 	return read_whole_file(path, text);
 }

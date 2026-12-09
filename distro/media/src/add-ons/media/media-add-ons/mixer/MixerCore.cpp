@@ -79,25 +79,18 @@ static bool
 read_virtual_surround_enabled()
 {
 	// The computer's driver settings (home layout, 9 Dec 2026), which Media
-	// writes through the lock. The system folder is root's own. The old
-	// place in /boot/home (until R5 2027.1) belongs to the administrator:
-	// read it without following a link or waiting on a FIFO (root services
-	// audit R10).
+	// writes through the lock. The system folder is root's own.
 	BMallocIO file;
 	int fd = open("/boot/system/settings/kernel/drivers/virtual_surround",
 		O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
-	if (fd >= 0) {
-		char buffer[64];
-		ssize_t bytesRead = read(fd, buffer, sizeof(buffer));
-		close(fd);
-		if (bytesRead <= 0)
-			return false;
-		file.Write(buffer, bytesRead);
-	} else if (r5_admin_read_home_file(NULL,
-			"config/settings/kernel/drivers/virtual_surround", file, 4096)
-				!= B_OK) {
+	if (fd < 0)
 		return false;
-	}
+	char buffer[64];
+	ssize_t bytesRead = read(fd, buffer, sizeof(buffer));
+	close(fd);
+	if (bytesRead <= 0)
+		return false;
+	file.Write(buffer, bytesRead);
 	const char* bytes = static_cast<const char*>(file.Buffer());
 	size_t length = file.BufferLength();
 	if (length < 19 || strncmp(bytes, "virtual_surround on", 19) != 0)
