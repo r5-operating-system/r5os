@@ -1280,6 +1280,21 @@ migrate_admin_off_root()
 	uid_t uid = 0;
 	gid_t gid = 0;
 	status_t status = find_first_home_admin(name, uid, gid);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Home layout (owner, 9 Dec 2026): no account has /boot/home any more
+	// on the image and on a disk the Installer wrote (the administrator is
+	// already a person, uid 1001, in /boot/home/users/<name>). Then there is
+	// nothing to move off uid 0, and the sign-in goes on; returning the
+	// error stopped every sign-in with "Could not start the desktop."
+	// (w41 install test, 9 Dec 2026).
+	if (status == B_NAME_NOT_FOUND) {
+		if (ensure_system_root() != B_OK)
+			syslog(LOG_WARNING, "Login: the locked root account is missing");
+		return B_OK;
+	}
+	// SPDX-SnippetEnd
 	if (status != B_OK)
 		return status;
 	if (uid != 0) {
