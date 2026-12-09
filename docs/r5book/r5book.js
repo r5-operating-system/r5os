@@ -287,6 +287,7 @@
 					label: "Storage Kit additions",
 					items: [
 						["storage-kit.html#documents", "Documents folder"],
+						["storage-kit.html#old-home-path", "Paths from before the home move"],
 						["storage-kit.html#BSystemCheck", "BSystemCheck"],
 						["storage-kit.html#structs", "What a check returns"],
 						["storage-kit.html#verdicts", "Verdicts and flags"],
@@ -350,6 +351,21 @@
 						["accounts.html#first", "Try R5 and the first password"],
 						["accounts.html#guest", "The guest and Shared"],
 						["accounts.html#example", "Example: Sign in"],
+					],
+				},
+				{
+					file: "porting-multi-user.html",
+					label: "Porting to multi-user R5",
+					items: [
+						["porting-multi-user.html#layout", "The home layout"],
+						["porting-multi-user.html#standard", "What a standard account can do"],
+						["porting-multi-user.html#private", "Settings are private"],
+						["porting-multi-user.html#types", "File types and recent documents"],
+						["porting-multi-user.html#refs", "References and queries"],
+						["porting-multi-user.html#add-ons", "Add-ons and translators"],
+						["porting-multi-user.html#services", "Servers and daemons"],
+						["porting-multi-user.html#breaks", "What breaks in older programs"],
+						["porting-multi-user.html#checklist", "Checklist"],
 					],
 				},
 				{
@@ -583,6 +599,7 @@
 		{ name: "r5_efi_set_boot_next()", kind: "function", where: "Admin Kit", header: "<R5Admin.h>", lib: "libr5admin.so", href: "admin-kit.html#efi-boot", desc: "Starts a firmware entry once at the next start." },
 		{ name: "r5_efi_add_extra_boot_entry()", kind: "function", where: "Admin Kit", header: "<R5Admin.h>", lib: "libr5admin.so", href: "admin-kit.html#efi-boot", desc: "Adds a second firmware entry that does not go first." },
 		{ name: "r5_find_documents_directory()", kind: "function", where: "Storage Kit", header: "<R5Storage.h>", lib: "libr5storage.so", href: "storage-kit.html#documents", desc: "The Documents folder in a person's home." },
+		{ name: "r5_update_old_home_path()", kind: "function", where: "Storage Kit", header: "<R5Storage.h>", lib: "libr5storage.so", href: "storage-kit.html#old-home-path", desc: "Moves a stored /boot/home path into the person's new home." },
 		{ name: "BSystemCheck", kind: "class", where: "Storage Kit", header: "<R5Storage.h>", lib: "libr5storage.so", href: "storage-kit.html#BSystemCheck", desc: "The other systems on a disk, and whether R5 fits next to them." },
 		{ name: "system_check_room", kind: "struct", where: "Storage Kit", header: "<R5Storage.h>", lib: "libr5storage.so", href: "storage-kit.html#structs", desc: "One place R5 can take room from." },
 		{ name: "system_check_verdict", kind: "enum", where: "Storage Kit", header: "<R5Storage.h>", lib: "libr5storage.so", href: "storage-kit.html#verdicts", desc: "Why R5 may or may not go next to another system." },
@@ -677,6 +694,7 @@
 		{ name: "dma_device_info", kind: "struct", where: "Drivers", header: "<DMA.h>", lib: "generic/dma/v1", href: "dma-for-drivers.html#types", desc: "Mode, PCI address and IOMMU of a DMA device." },
 		{ name: "B_DMA_MODULE_NAME", kind: "constant", where: "Drivers", header: "<DMA.h>", lib: "generic/dma/v1", href: "dma-for-drivers.html#overview", desc: "\"generic/dma/v1\", for get_module()." },
 		// Guides & concepts
+		{ name: "Porting to multi-user R5", kind: "guide", where: "Guides", header: "", lib: "", href: "porting-multi-user.html", desc: "What changes for a Haiku or BeOS program: home folders, rights, add-ons, root services, and the fixes." },
 		{ name: "Accounts & sessions", kind: "guide", where: "Guides", header: "", lib: "", href: "accounts.html", desc: "User uid, home folders, admin changes, lock and log out, Try R5, the guest and Shared." },
 		{ name: "Security architecture", kind: "guide", where: "Guides", header: "", lib: "", href: "security.html", desc: "The layers: kernel, accounts, uid 0 services, Admin Kit, asking, desktops, limits." },
 		{ name: "Translations", kind: "guide", where: "Guides", header: "Catalog.h", lib: "localestub", href: "translations.html", desc: "B_TRANSLATE, DoCatalogs, the catalog files and Weblate." },
