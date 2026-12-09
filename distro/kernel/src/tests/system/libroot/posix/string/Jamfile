@@ -4,6 +4,10 @@ SimpleTest compare_test
 	: compare_test.cpp
 ;
 
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 jmgasper
+# SPDX-License-Identifier: MIT
 SimpleTest memcpy_test
 	: memcpy_test.cpp
 ;
+# SPDX-SnippetEnd
