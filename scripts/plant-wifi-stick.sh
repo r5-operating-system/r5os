@@ -33,16 +33,14 @@ mkdir -p "$STAGE"
 if [ $WIFI6 = 1 ]; then
 	printf 'ht_vht true\nhe true\n' > "$STAGE/mt7922wifi"
 	"$BFS" --start-offset 6291456 "$IMG" <<EOT
-mkdir myfs/home/config
-mkdir myfs/home/config/settings
-mkdir myfs/home/config/settings/kernel
-mkdir myfs/home/config/settings/kernel/drivers
-rm myfs/home/config/settings/kernel/drivers/mt7922wifi
-cp :$STAGE/mt7922wifi myfs/home/config/settings/kernel/drivers/mt7922wifi
+mkdir myfs/system/settings/kernel
+mkdir myfs/system/settings/kernel/drivers
+rm myfs/system/settings/kernel/drivers/mt7922wifi
+cp :$STAGE/mt7922wifi myfs/system/settings/kernel/drivers/mt7922wifi
 quit
 EOT
 	got=$("$BFS" --start-offset 6291456 "$IMG" <<EOT 2>/dev/null
-cat myfs/home/config/settings/kernel/drivers/mt7922wifi
+cat myfs/system/settings/kernel/drivers/mt7922wifi
 quit
 EOT
 )
@@ -58,20 +56,18 @@ fi
 printf 'ht_vht true\nhe false\n' > "$STAGE/mt7922wifi"
 printf 'syslog_time_stamps true\nsyslog_max_size 4M\n' > "$STAGE/kernel"
 "$BFS" --start-offset 6291456 "$IMG" <<EOT
-mkdir myfs/home/config
-mkdir myfs/home/config/settings
-mkdir myfs/home/config/settings/kernel
-mkdir myfs/home/config/settings/kernel/drivers
-rm myfs/home/config/settings/kernel/drivers/mt7922wifi
-rm myfs/home/config/settings/kernel/drivers/kernel
-cp :$STAGE/mt7922wifi myfs/home/config/settings/kernel/drivers/mt7922wifi
-cp :$STAGE/kernel myfs/home/config/settings/kernel/drivers/kernel
+mkdir myfs/system/settings/kernel
+mkdir myfs/system/settings/kernel/drivers
+rm myfs/system/settings/kernel/drivers/mt7922wifi
+rm myfs/system/settings/kernel/drivers/kernel
+cp :$STAGE/mt7922wifi myfs/system/settings/kernel/drivers/mt7922wifi
+cp :$STAGE/kernel myfs/system/settings/kernel/drivers/kernel
 quit
 EOT
 # bfs_shell has no "put": read both files back and stop when they differ.
 for name in mt7922wifi kernel; do
 	got=$("$BFS" --start-offset 6291456 "$IMG" <<EOT 2>/dev/null
-cat myfs/home/config/settings/kernel/drivers/$name
+cat myfs/system/settings/kernel/drivers/$name
 quit
 EOT
 )

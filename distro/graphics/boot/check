@@ -48,7 +48,7 @@ bin=${R5_BIN:-/bin}
 m10=$home/m10
 cache=${R5_CACHE:-$(fd B_USER_CACHE_DIRECTORY "$home/config/cache")}
 selftest=$cache/r5-gpu-selftest.txt
-settings=${R5_USER_SETTINGS:-$(fd B_USER_SETTINGS_DIRECTORY "$home/config/settings")}/kernel/drivers/radeon_hd
+settings=${R5_USER_SETTINGS:-$(fd B_SYSTEM_SETTINGS_DIRECTORY /boot/system/settings)}/kernel/drivers/radeon_hd
 bad=0
 
 mkdir -p "$m10"

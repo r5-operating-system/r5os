@@ -14,7 +14,7 @@ keep_boot1 /boot/home/wsi.txt
 keep_boot1 /boot/home/win-teapot.txt
 keep_boot1 /boot/home/win-vkcube.txt
 keep_boot1 /boot/home/config/cache/r5-gpu-selftest.txt
-file=/boot/home/config/settings/kernel/drivers/radeon_hd
+file=/boot/system/settings/kernel/drivers/radeon_hd
 old=$(cat "$file" 2>/dev/null || true)
 rm -f "$file"
 mkdir -p "$(dirname "$file")"

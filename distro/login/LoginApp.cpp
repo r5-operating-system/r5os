@@ -2009,14 +2009,12 @@ LoginApp::_StartVirtualBoxGuest(const char* login)
 static bool
 gpu_selftest_requested()
 {
-	char path[B_PATH_NAME_LENGTH];
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, -1, false, path,
-			sizeof(path)) != B_OK)
-		return false;
-	if (strlcat(path, "/kernel/drivers/radeon_hd", sizeof(path))
-			>= sizeof(path))
-		return false;
-	FILE* file = fopen(path, "r");
+	// The computer's driver settings (home layout, 9 Dec 2026, R5 Operating
+	// System Contributors): Login is uid 0, and root's own settings are not
+	// these. The old place in /boot/home until R5 2027.1.
+	FILE* file = fopen("/boot/system/settings/kernel/drivers/radeon_hd", "r");
+	if (file == NULL)
+		file = fopen("/boot/home/config/settings/kernel/drivers/radeon_hd", "r");
 	if (file == NULL)
 		return false;
 	bool on = false;

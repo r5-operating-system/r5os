@@ -1,6 +1,6 @@
 #!/bin/sh
 # Print this boot's check and the copy lines after the last boot marker.
-settings=/boot/home/config/settings/kernel/drivers/radeon_hd
+settings=/boot/system/settings/kernel/drivers/radeon_hd
 boot=2
 if grep -q "^gpu_app_server true" "$settings" 2>/dev/null; then
 	boot=1

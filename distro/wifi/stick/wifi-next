@@ -20,7 +20,7 @@ fd() {
 
 home=$(fd B_USER_DIRECTORY /boot/home)
 dir=$home/wifi-stick
-file=$(fd B_USER_SETTINGS_DIRECTORY "$home/config/settings")/kernel/drivers/mt7922wifi
+file=$(fd B_SYSTEM_SETTINGS_DIRECTORY /boot/system/settings)/kernel/drivers/mt7922wifi
 sysfile=$(fd B_SYSTEM_SETTINGS_DIRECTORY /boot/system/settings)/kernel/drivers/mt7922wifi
 mkdir -p "$dir" "$(dirname "$file")"
 
