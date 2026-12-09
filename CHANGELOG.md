@@ -10,6 +10,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-09 - Licensing: the FreeBSD network layer, the boot loader and Debugger copies marked with their authors (SPDX audit, part 5)
+
+- **Problem:** the SPDX audit of the Haiku copies in `distro/` found R5 lines outside snippets and Haiku lines inside them in 28 files under `distro/kernel/src/libs` (the FreeBSD network and wireless layers), `distro/boot` and `distro/debugger`. The air/OS fixes in the FreeBSD layers (jmgasper, Felipe De Bene and Ian, listed in `THIRD_PARTY_NOTICES.md`) were inside R5 snippets or had none.
+- **What changed:** 27 files get their snippets set again with the method of part 4 (#5164): a line is Haiku's only when it is byte-identical to its line in Haiku's file (`haiku/` and Haiku's current `master`); a line of an R5 port commit belongs to the air/OS author only when it is among the lines that the named air/OS commit added to the same file, read through the GitHub API (16 commits). The rest is R5's. `bios_ia32/cpu.cpp` was already right. Comments only: the code lines are unchanged.
+- **Limits:** a moved Haiku line at a snippet edge needs the spdx-snippet check of #5161; this pull request lands after it. A lone `}` or `else` between changed lines stays inside a snippet. "Ian" is the name air/OS records; no surname was added.
+- **Tested:** `scripts/check-pr-policy.py` of #5161 passes; the code lines of all 27 files are identical before and after. Not built (comment-only change).
+
 ## 2026-12-09 - Writan: chrome from libr5ui, one copy left
 
 - **Problem:** Sendan round 1 (#5101) moved Writan's glass chrome into libr5ui (`<ChromeView.h>`: `BChromeView`, `BChromeMenuBar`, `BToolSeparator`, `set_chrome_glass()`), but Writan kept its own copy in `Chrome.h`/`Chrome.cpp`, so there were two.

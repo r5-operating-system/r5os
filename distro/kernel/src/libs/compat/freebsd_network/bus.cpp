@@ -2,8 +2,12 @@
  * Copyright 2007, Hugo Santos. All Rights Reserved.
  * Copyright 2004, Marcus Overhagen. All Rights Reserved.
  * Distributed under the terms of the MIT License.
+ // SPDX-SnippetBegin
+ // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ // SPDX-License-Identifier: MIT
  *
  * R5 changes are marked with SPDX-Snippet tags below.
+ // SPDX-SnippetEnd
  */
 
 
@@ -49,7 +53,11 @@ struct internal_intr {
 };
 
 static int32 intr_wrapper(void *data);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian
+// SPDX-License-Identifier: MIT
 static int32 filter_wrapper(void *data);
+// SPDX-SnippetEnd
 
 
 static area_id
@@ -334,6 +342,9 @@ intr_wrapper(void *data)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian
+// SPDX-License-Identifier: MIT
 // Used when a driver passes both a filter and a handler: as on FreeBSD, the
 // filter runs in interrupt context and defers to the handler thread by
 // returning FILTER_SCHEDULE_THREAD.
@@ -351,6 +362,7 @@ filter_wrapper(void *data)
 	release_sem_etc(intr->sem, 1, B_DO_NOT_RESCHEDULE);
 	return B_INVOKE_SCHEDULER;
 }
+// SPDX-SnippetEnd
 
 
 static int32
@@ -375,8 +387,12 @@ intr_handler(void *data)
 		if ((intr->flags & INTR_MPSAFE) == 0)
 			mtx_unlock(&Giant);
 		atomic_and(&intr->handling, 0);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Ian
+		// SPDX-License-Identifier: MIT
 		if (intr->filter == NULL)
 			HAIKU_REENABLE_INTERRUPTS(intr->dev);
+		// SPDX-SnippetEnd
 	}
 
 	return 0;
@@ -417,7 +433,11 @@ bus_setup_intr(device_t dev, struct resource *res, int flags,
 	intr->sem = -1;
 	intr->thread = -1;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Ian
+	// SPDX-License-Identifier: MIT
 	if (filter != NULL && handler == NULL) {
+	// SPDX-SnippetEnd
 		status = install_io_interrupt_handler(intr->irq,
 			(interrupt_handler)intr->filter, intr->arg, 0);
 	} else {
@@ -440,7 +460,11 @@ bus_setup_intr(device_t dev, struct resource *res, int flags,
 		}
 
 		status = install_io_interrupt_handler(intr->irq,
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Ian
+			// SPDX-License-Identifier: MIT
 			filter != NULL ? filter_wrapper : intr_wrapper, intr, 0);
+			// SPDX-SnippetEnd
 	}
 
 	if (status == B_OK && res->r_bustag == BUS_SPACE_TAG_MSI) {
@@ -490,12 +514,20 @@ bus_teardown_intr(device_t dev, struct resource *res, void *arg)
 		gPci->disable_msi(info->bus, info->device, info->function);
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Ian
+	// SPDX-License-Identifier: MIT
 	if (intr->filter != NULL && intr->handler == NULL) {
+	// SPDX-SnippetEnd
 		remove_io_interrupt_handler(intr->irq, (interrupt_handler)intr->filter,
 			intr->arg);
 	} else {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Ian
+		// SPDX-License-Identifier: MIT
 		remove_io_interrupt_handler(intr->irq,
 			intr->filter != NULL ? filter_wrapper : intr_wrapper, intr);
+		// SPDX-SnippetEnd
 	}
 
 	free_internal_intr(intr);
@@ -529,8 +561,8 @@ int bus_describe_intr(device_t dev, struct resource *irq, void *cookie,
 
 
 // SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 extern "C" bus_dma_tag_t bus_dma_device_root_tag(device_t device,
 	uint32 domain, uint8 bus, uint8 pciDevice, uint8 function);
 	// bus_dma.cpp
@@ -541,17 +573,21 @@ extern "C" bus_dma_tag_t bus_dma_device_root_tag(device_t device,
 	The tag is the same on every call and belongs to the root device, as in
 	FreeBSD. Every other device gets NULL, as before: physical addresses.
 */
+// SPDX-SnippetEnd
 bus_dma_tag_t
 bus_get_dma_tag(device_t dev)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	pci_info* info = get_device_pci_info(dev);
 	if (info == NULL)
 		return NULL;
 
 	return bus_dma_device_root_tag(dev->root, pci_get_domain(dev), info->bus,
 		info->device, info->function);
+	// SPDX-SnippetEnd
 }
-// SPDX-SnippetEnd
 
 
 int
