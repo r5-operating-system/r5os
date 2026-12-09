@@ -24,6 +24,7 @@
 #define SENDAN_PREFS_H
 
 
+#include <Entry.h>
 #include <ObjectList.h>
 #include <String.h>
 #include <StorageDefs.h>

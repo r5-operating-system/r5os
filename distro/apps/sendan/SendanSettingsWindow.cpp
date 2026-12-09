@@ -60,7 +60,7 @@ using BPrivate::BCharacterSetRoster;
 enum {
 	kMsgFamily			= 'pFam',
 	kMsgSize			= 'pSiz',
-	kMsgMarkRead		= 'pMrd',
+	kMsgPrefMarkRead		= 'pMrd',
 	kMsgColorQuotes		= 'pCqt',
 	kMsgSendFrom		= 'pSfr',
 	kMsgReplyFrom		= 'pRfr',
@@ -208,7 +208,7 @@ SendanSettingsWindow::_ReadingPage()
 	const char* reads[] = { B_TRANSLATE("At once"),
 		B_TRANSLATE("After 2 seconds"), B_TRANSLATE("Never") };
 	for (int32 i = 0; i < 3; i++) {
-		message = new BMessage(kMsgMarkRead);
+		message = new BMessage(kMsgPrefMarkRead);
 		message->AddInt32("mark read", i);
 		readMenu->AddItem(new BMenuItem(reads[i], message));
 	}
@@ -522,7 +522,7 @@ SendanSettingsWindow::MessageReceived(BMessage* message)
 			prefs.readingSize = message->GetFloat("size", 0);
 			_Changed();
 			break;
-		case kMsgMarkRead:
+		case kMsgPrefMarkRead:
 			prefs.markRead = message->GetInt32("mark read",
 				kMarkReadAfterDelay);
 			_Changed();
