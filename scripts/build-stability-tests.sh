@@ -52,6 +52,7 @@ mkdir -p "$OUT"
 	"$WIN/distro/tests/kernel/ether_ioctl_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/user_boundary_test" \
 	-I"$HAIKU/headers/private/net" -I"$HAIKU/headers/os/drivers" \
+	-I"$HAIKU/headers/os/device" \
 	-I"$WIN/distro/graphics/headers/private/r5gpu" \
 	"$WIN/distro/tests/kernel/user_boundary_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/window_stress" \
