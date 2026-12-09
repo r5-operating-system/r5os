@@ -42,6 +42,16 @@ class ServerCursor;
 class ServerPicture;
 class BGradient;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	9 Dec 2026: a glass view's area on screen and its colour.
+struct view_glass_tint {
+	BRegion		region;
+	rgb_color	color;
+};
+// SPDX-SnippetEnd
+
 class View: public Canvas {
 public:
 							View(IntRect frame, IntPoint scrollingOffset,
@@ -223,9 +233,12 @@ public:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			// 9 Dec 2026: the colour of the visible glass views of this
-			// subtree when they all have the same one
-			bool			GetGlassColor(rgb_color* _color) const;
+			// 9 Dec 2026: the screen area and the colour of every visible
+			// glass view of this subtree, parents before children
+			void			AddGlassTints(BObjectList<view_glass_tint, true>&
+								tints) const;
+			// the colour last reported to the compositor (Draw())
+			bool			GlassTintSent(rgb_color color);
 // SPDX-SnippetEnd
 	inline	bool			IsScreenClippingValid() const
 								{
@@ -257,8 +270,8 @@ protected:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			void			_CollectGlassColor(rgb_color* color,
-								int32* found) const;
+			rgb_color		fGlassTintSent;
+			bool			fGlassTintKnown;
 // SPDX-SnippetEnd
 
 			BString			fName;
