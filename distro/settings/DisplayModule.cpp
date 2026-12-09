@@ -31,6 +31,7 @@
 #include <MessageRunner.h>
 #include <OS.h>
 #include <PopUpMenu.h>
+#include <R5UI.h>
 #include <Screen.h>
 #include <ScreenArrangement.h>
 #include <Spinner.h>
@@ -491,7 +492,7 @@ WorkspaceGrid::Draw(BRect updateRect)
 	BSize size = _Size();
 	BRect plate(0, 0, size.width - 1, size.height - 1);
 	SetHighColor(frame);
-	FillRoundRect(plate, u * 3.0f, u * 3.0f);
+	r5_fill_round_rect(this, plate, u * 3.0f, u * 3.0f);
 	// The desktop colour itself, so a change on the Wallpaper page or a colour
 	// dropped on the desktop shows here (issue #4615).
 	rgb_color other = tint_color(BScreen(Window()).DesktopColor(),

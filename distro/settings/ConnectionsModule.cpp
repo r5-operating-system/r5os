@@ -936,7 +936,7 @@ ConnectionItem::DrawItem(BView* owner, BRect frame, bool complete)
 
 	owner->SetHighColor(fConnected ? ui_color(B_SUCCESS_COLOR)
 		: tint_color(background, B_DARKEN_2_TINT));
-	owner->FillEllipse(BPoint(x + u * 4, top + line / 2), u * 4, u * 4);
+	r5_fill_ellipse(owner, BPoint(x + u * 4, top + line / 2), u * 4, u * 4);
 	x += u * 16;
 
 	owner->SetFont(be_bold_font);
