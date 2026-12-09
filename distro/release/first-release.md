@@ -1,6 +1,5 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 <!-- SPDX-License-Identifier: MIT -->
-<!-- draft: not yet approved by the owner. scripts/publish-release.py refuses a draft until this line is gone. -->
 <!-- The first release shows this text under "What's in R5" instead of What's new: someone who downloads R5 for the first time needs the whole picture, not the last build. Built from What's new (builds 10001 to 10099) and the merged pull requests, with doubles taken out. Only what works in the release build goes in. -->
 R5 is a desktop operating system built on Haiku, which itself carries on BeOS. Haiku programs run on R5 as they are. On top of that, R5 adds accounts for more than one person, a new look, one Settings window, an installer and a lot of new hardware support.
 
