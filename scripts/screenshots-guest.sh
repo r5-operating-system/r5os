@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: MIT
 #
 # The website and release screenshots, the guest side (docs/SCREENSHOTS.md).
-# scripts/qemu-screenshots.py plants this as /boot/home/shots-run with the
-# demo files in /boot/home/shots-demo, and starts it from the UserBootscript
+# scripts/qemu-screenshots.py plants this as /boot/home/users/user/shots-run with the
+# demo files in /boot/home/users/user/shots-demo, and starts it from the UserBootscript
 # after Try R5. This file is the shot list: it sets up every scene with the
 # same calls the Settings pages make (r5-effects-test, Deskbar's R5ds and
 # sloc messages, hey), then says "shots: shot NAME" on the serial port and
@@ -20,7 +20,7 @@
 # Argument: a comma-separated list of groups to run (default: all).
 
 say() { echo "shots: $*" > /dev/dprintf 2> /dev/null; }
-note() { echo "$*" >> /boot/home/shots-notes.txt; }
+note() { echo "$*" >> /boot/home/users/user/shots-notes.txt; }
 DB=application/x-vnd.Be-TSKB
 TR=application/x-vnd.Be-TRAK
 ST=application/x-vnd.R5OS-Settings
@@ -34,11 +34,11 @@ shot() { sleep 5; say "shot $1"; sleep 4; }
 # names the website expects (r5-operating-system.github.io, screenshots/).
 both() {
 	scene=$1
-	$T theme mode light >> /boot/home/shots-notes.txt 2>&1; sleep 3
+	$T theme mode light >> /boot/home/users/user/shots-notes.txt 2>&1; sleep 3
 	shot "$scene-light"
-	$T theme mode dark >> /boot/home/shots-notes.txt 2>&1; sleep 3
+	$T theme mode dark >> /boot/home/users/user/shots-notes.txt 2>&1; sleep 3
 	shot "$scene-dark"
-	$T theme mode light >> /boot/home/shots-notes.txt 2>&1; sleep 2
+	$T theme mode light >> /boot/home/users/user/shots-notes.txt 2>&1; sleep 2
 }
 
 # style STYLE LAYOUT ROUNDED FLOATING, as the Desktop and Deskbar page sends
@@ -98,7 +98,7 @@ done
 sleep 10
 
 # 1920 x 1080 for every shot; the host refuses a screendump of another size.
-screenmode 1920 1080 32 >> /boot/home/shots-notes.txt 2>&1
+screenmode 1920 1080 32 >> /boot/home/users/user/shots-notes.txt 2>&1
 sleep 5
 note "mode: $(screenmode -s 2>&1 | head -n 1)"
 note "themes: $($T theme list 2>&1 | tr '\n' ' ')"
@@ -108,7 +108,7 @@ note "decorators: $($T decorator list 2>&1 | tr '\n' ' ')"
 # paths come from finddir, not from a fixed /boot/home).
 docs=$(finddir B_USER_DOCUMENTS_DIRECTORY 2> /dev/null || echo "$HOME/Documents")
 mkdir -p "$docs" "$HOME/Pictures"
-cp -r /boot/home/shots-demo/Documents/. "$docs/" 2> /dev/null
+cp -r /boot/home/users/user/shots-demo/Documents/. "$docs/" 2> /dev/null
 for picture in /boot/system/data/artwork/*.jpg /boot/system/data/artwork/*.png \
 		/boot/system/data/backgrounds/*; do
 	[ -f "$picture" ] && cp "$picture" "$HOME/Pictures/" 2> /dev/null
@@ -117,8 +117,8 @@ done
 note "documents: $(ls "$docs" | tr '\n' ' ')"
 note "pictures: $(ls "$HOME/Pictures" | wc -l)"
 
-$T theme "R5 Modern" light >> /boot/home/shots-notes.txt 2>&1
-$T strength balanced >> /boot/home/shots-notes.txt 2>&1
+$T theme "R5 Modern" light >> /boot/home/users/user/shots-notes.txt 2>&1
+$T strength balanced >> /boot/home/users/user/shots-notes.txt 2>&1
 deskbar_default
 sleep 4
 
@@ -136,26 +136,26 @@ if want desktop; then
 	deskbar 0 2 1 1; deskbar_at 0; both deskbar-bar
 	deskbar_default
 	both theme
-	$T theme "R5" light >> /boot/home/shots-notes.txt 2>&1; sleep 3
+	$T theme "R5" light >> /boot/home/users/user/shots-notes.txt 2>&1; sleep 3
 	both windows-r5
-	$T theme "R5 Modern" light >> /boot/home/shots-notes.txt 2>&1; sleep 3
+	$T theme "R5 Modern" light >> /boot/home/users/user/shots-notes.txt 2>&1; sleep 3
 	both windows-modern
-	$T theme "Classic" light >> /boot/home/shots-notes.txt 2>&1 \
-		|| $T theme "Haiku" light >> /boot/home/shots-notes.txt 2>&1
+	$T theme "Classic" light >> /boot/home/users/user/shots-notes.txt 2>&1 \
+		|| $T theme "Haiku" light >> /boot/home/users/user/shots-notes.txt 2>&1
 	deskbar 1 0 1 1; deskbar_at 3; sleep 3
 	both windows-classic
-	$T theme "R5 Modern" light >> /boot/home/shots-notes.txt 2>&1
+	$T theme "R5 Modern" light >> /boot/home/users/user/shots-notes.txt 2>&1
 	deskbar_default
 	quit $ST
 
 	# Glassy: three windows over each other, so shadow and glass show.
-	$T strength glassy >> /boot/home/shots-notes.txt 2>&1
+	$T strength glassy >> /boot/home/users/user/shots-notes.txt 2>&1
 	start /boot/system/apps/Terminal && place application/x-vnd.Haiku-Terminal 300 200 1000 650
 	start /boot/system/apps/StyledEdit && place application/x-vnd.Haiku-StyledEdit 620 330 1320 800
 	page appearance
 	place $ST 860 140 1700 720
 	both glassy
-	$T strength balanced >> /boot/home/shots-notes.txt 2>&1
+	$T strength balanced >> /boot/home/users/user/shots-notes.txt 2>&1
 	quit $ST; quit application/x-vnd.Haiku-StyledEdit
 	quit application/x-vnd.Haiku-Terminal
 
@@ -248,6 +248,6 @@ if want programs; then
 	fi
 fi
 
-$T theme "R5 Modern" light >> /boot/home/shots-notes.txt 2>&1
+$T theme "R5 Modern" light >> /boot/home/users/user/shots-notes.txt 2>&1
 deskbar_default
 say done
