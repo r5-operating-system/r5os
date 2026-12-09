@@ -187,8 +187,7 @@ struct hda_stream {
 	uint8*		buffers[STREAM_MAX_BUFFERS];
 					/* Virtual addresses for buffer */
 	phys_addr_t	physical_buffers[STREAM_MAX_BUFFERS];
-					/* Device addresses for buffer (R5: from the DMA
-					   layer; physical unless translated) */
+					/* Physical addresses for buffer */
 
 	volatile bigtime_t	real_time;
 	volatile uint64		frames_count;
@@ -199,7 +198,7 @@ struct hda_stream {
 
 	area_id		buffer_area;
 	area_id		buffer_descriptors_area;
-	phys_addr_t	physical_buffer_descriptors;	/* BDL device address (R5) */
+	phys_addr_t	physical_buffer_descriptors;	/* BDL physical address */
 
 	int32		incorrect_position_count;
 	bool		use_dma_position;
