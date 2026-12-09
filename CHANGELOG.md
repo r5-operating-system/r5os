@@ -10,6 +10,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-09 - System: messages from system services appear on your own screen
+
+- **Problem:** the privilege audit of 9 Dec (PR #5110) found two alerts from system services (uid 0) that could land on the wrong desktop. media_server's "Launching media_addon_server failed" alert opened on the desktop that was shown at boot (Sign in), which is hidden once someone signs in. package_daemon's "Package error" alert opened on the desktop shown when the daemon first opened a window, which after a switch can be hidden or another person's. Its ProblemWindow and ResultWindow (which need an answer) had the same fault.
+- **What changed:** a search of every uid 0 team (servers, their add-ons, launch_daemon jobs, Login) for alerts, windows and notifications; table in the PR. Fixed with the two routes R5 already has, no new mechanism:
+  - Messages that need no answer are error notifications, which the registrar sends to the person on screen: media_server (`distro/media/src/servers/media/media_server.cpp`) and package_daemon `Root::_ShowError()` (`distro/rest/src/servers/package/Root.cpp`, same group as `PackageManager::Warn()`; `Root.cpp` added to the package_daemon catalog).
+  - package_daemon is on `r5_is_shared_ui_service()` (`distro/desktop/src/servers/app/Desktop.cpp`), with the same binary and parent check as the mount_server, so ProblemWindow and ResultWindow follow the shown desktop.
+  - `docs/MULTIUSER.md` updated.
+- **Limits:** `media_addon_server` (the Video Window media node) and `input_server` (the line of an input method without inline input) still open on the desktop shown when they started; both are left for a separate change (moving a person's video to another screen, and the input path). Print driver and transport dialogs run as uid 0 in print_addon_server; they open on the shown desktop, but "Print to file" is a uid 0 save panel (separate finding). A notification times out like any other; the old alerts waited for OK.
+- **Tested:** not built or booted (lead builds). QEMU checklist in the PR.
+
 ## 2026-12-09 - Kernel: NVMe, USB, sound and card reader behind the IOMMU (round 3)
 
 - Problem: with the IOMMU on, only compat `bus_dma` devices (Wi-Fi, network) could be translated. NVMe, xHCI USB, HD Audio and the Realtek card reader handed their devices physical addresses from `get_memory_map()`, so they had to stay in pass-through (#5069, #5071, #5072, #5073).
