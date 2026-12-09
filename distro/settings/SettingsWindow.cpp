@@ -41,6 +41,7 @@
 #include <ScreenArrangement.h>
 #include <Path.h>
 #include <R5Icons.h>
+#include <Region.h>
 #include <Resources.h>
 #include <Roster.h>
 #include <ScrollBar.h>
@@ -557,8 +558,9 @@ SearchField::DoLayout()
 {
 	BTextControl::DoLayout();
 	// Keep TextView at the full inner width so the border aligns with the
-	// 200 px sidebar above; DrawAfterChildren() masks the rounded corners
-	// under R5 Modern so TextView/SearchGlass/SearchHint never clip the arc.
+	// 200 px sidebar above; under R5 Modern DrawAfterChildren() masks the
+	// rounded corners and lets the control look draw the frame there again,
+	// so TextView/SearchGlass/SearchHint never clip the arc.
 	if (TextView() != NULL) {
 		BRect inner = Bounds().InsetByCopy(2, 2);
 		TextView()->MoveTo(inner.LeftTop());
@@ -601,13 +603,28 @@ SearchField::DrawAfterChildren(BRect updateRect)
 		MovePenTo(B_ORIGIN);
 		FillShape(&wedge);
 	}
-	bool focused = TextView() != NULL && TextView()->IsFocus();
-	rgb_color line = focused ? ui_color(B_KEYBOARD_NAVIGATION_COLOR)
-		: (panel.IsLight()
-			? mix_color(panel, make_color(15, 23, 42), 45)
-			: mix_color(panel, make_color(255, 255, 255), 40));
-	SetHighColor(line);
-	StrokeRoundRect(frame, r, r);
+	// The text view covers the inside of the arcs: the control look draws
+	// the field's own frame again over the four corners, so the search has
+	// the line, the focus ring, the radius and the colours of every text
+	// field (w39; its own 1 px stroke in the navigation colour differed).
+	BRegion corners;
+	corners.Include(BRect(frame.left, frame.top, frame.left + r,
+		frame.top + r));
+	corners.Include(BRect(frame.right - r, frame.top, frame.right,
+		frame.top + r));
+	corners.Include(BRect(frame.left, frame.bottom - r, frame.left + r,
+		frame.bottom));
+	corners.Include(BRect(frame.right - r, frame.bottom - r, frame.right,
+		frame.bottom));
+	ConstrainClippingRegion(&corners);
+	uint32 flags = 0;
+	if (!IsEnabled())
+		flags |= BControlLook::B_DISABLED;
+	if (TextView() != NULL && TextView()->IsFocus() && Window() != NULL
+		&& Window()->IsActive()) {
+		flags |= BControlLook::B_FOCUSED;
+	}
+	be_control_look->DrawTextControlBorder(this, frame, frame, panel, flags);
 	PopState();
 }
 
