@@ -9,6 +9,7 @@ The design is `../MAIL.md`. It covers Sendan, R5's mail program, and the Online 
 |---|---|
 | `sendan.html` | The bar at the top picks the scene, the theme, the mode, GPU or not, the list density, and whether notes are shown |
 | `list-options.html` | The four message-list options A to D that the owner chose from (A was chosen), under R5 and R5 Modern, with and without hover |
+| `sendan-icon.svg`, `sendan-icon-flat.svg` | Sendan's app icon (decision 25): the icon, and the flat design with the perspective matrix. GPL-3.0-or-later, like Writan's icon |
 | `haiku-icons/` | Haiku's own icons, converted from their HVIF source to SVG for the mockup. Each file names its source in a comment |
 
 ## Scenes in `sendan.html`
