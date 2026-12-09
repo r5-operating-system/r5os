@@ -21,7 +21,11 @@ its SHA-256. The image must still have that hash. Version and build come
 from distro/VERSION and distro/BUILD at COMMIT, the commit the build was cut
 from. prepare writes generated/release/<tag>/: the .iso.xz, SHA256SUMS (the
 .xz and the decompressed image), SHA256SUMS.sig and the release notes made
-from distro/release/ and What's new. Nothing leaves this computer.
+from distro/release/ and What's new; and the update for the product channel
+(docs/LIBR5.md, "Update service"): the packages taken out of that same
+image in r5-update-packages.tar, and channel.json with channel.sig. Nothing
+leaves this computer. The image is read with the bfs_shell and package
+tools of the shared WSL tree; nothing in the tree is changed.
 
 draft makes a draft release of the prepared folder with gh. A draft is not
 public: the owner reads it and presses Publish on GitHub (AGENTS.md). This
@@ -56,6 +60,16 @@ DRAFT_MARK = "<!-- draft"
 HEADING = re.compile(r"^R5 (\S+) Build (\d+) - (.+)$")
 TAG = re.compile(r"^r5-[0-9a-z.\-]+-build([0-9]+)$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
+PACKAGE_NAME = re.compile(r"^[a-z0-9_]{1,200}$")
+PACKAGE_FILE = re.compile(r"^[A-Za-z0-9_.~+\-]{1,250}\.hpkg$")
+PACKAGE_TAR = "r5-update-packages.tar"
+# The host tools of the shared WSL tree, as scripts/check-pre-stick.py uses
+# them, and where BFS starts in the anyboot image.
+WSL_TOOLS = ("/home/nickr/r5os/haiku/generated.x86_64/objects/linux/x86_64"
+    "/release/tools")
+BFS_SHELL = WSL_TOOLS + "/bfs_shell/bfs_shell"
+PACKAGE_TOOL = WSL_TOOLS + "/package/package"
+BFS_OFFSET = "6291456"
 
 
 def die(message: str) -> None:
@@ -231,15 +245,20 @@ def notes_text(name: str) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def release_notes(version: str, build: int, commit: str, xz_size: int,
-        sums: str) -> str:
+def release_sections(build: int, commit: str) -> list[tuple[int, str, str]]:
+    """What's new since the previous release. The first release names only
+    its own build: the whole history of test builds is not news to someone
+    who downloads R5 for the first time."""
     previous = previous_release_build()
-    # The first release names only its own build: the whole history of test
-    # builds is not news to someone who downloads R5 for the first time.
     sections = whats_new(git_show(commit, "distro/WHATSNEW"),
         previous if previous else build - 1, build)
     if not sections or sections[0][0] != build:
         die(f"What's new at {commit} has no section for build {build}")
+    return sections
+
+
+def release_notes(version: str, build: int, sections, xz_size: int,
+        sums: str) -> str:
     values = {"label": label(version), "build": str(build),
         "size_mb": str(round(xz_size / 1e6)), "xz": XZ_NAME, "iso": ISO_NAME}
     # The comment lines (licence, the draft mark, hints) stay out of the notes.
@@ -265,11 +284,111 @@ def release_notes(version: str, build: int, commit: str, xz_size: int,
     return "\n".join(parts)
 
 
+# Signing and the update
+
+
+def sign(data: Path, signature: Path) -> None:
+    """Sign data with the release key and check it with the key in git."""
+    raw = openssl("pkeyutl", "-sign", "-inkey", to_wsl(RELEASE_KEY),
+        "-rawin", "-in", to_wsl(data))
+    if len(raw) != 64:
+        die("OpenSSL gave no Ed25519 signature")
+    signature.write_bytes(raw)
+    check = subprocess.run(["wsl", "-e", "openssl", "pkeyutl", "-verify",
+        "-pubin", "-inkey", to_wsl(PUBLIC_KEY), "-rawin",
+        "-in", to_wsl(data), "-sigfile", to_wsl(signature)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if check.returncode != 0 \
+            or b"Signature Verified Successfully" not in check.stdout:
+        die(f"{signature.name} does not verify with the public key in git")
+
+
+def check_tools() -> None:
+    wsl(f"test -x {BFS_SHELL} && test -x {PACKAGE_TOOL}")
+
+
+def package_name(file: str) -> str:
+    """The package name in an .hpkg file name, with or without version."""
+    if not PACKAGE_FILE.match(file):
+        die(f"{file} is not a package file name the update service takes")
+    name = file[:-len(".hpkg")].split("-", 1)[0]
+    if not PACKAGE_NAME.match(name):
+        die(f"{file} has no valid package name")
+    return name
+
+
+def make_update(image: Path, out: Path, version: str, build: int, tag: str,
+        sections) -> None:
+    """The packages of the image, in r5-update-packages.tar, and the signed
+    channel.json that lists them (the update service's format 1)."""
+    say("taking the packages out of the image")
+    work = out / "update"
+    work_wsl, src = quote(to_wsl(work)), quote(to_wsl(image))
+    lines = wsl(f"""set -e
+rm -rf {work_wsl}
+mkdir -p {work_wsl}/packages {work_wsl}/haiku
+{BFS_SHELL} --start-offset {BFS_OFFSET} {src} >/dev/null <<EOF
+cp -r myfs/system/packages/. :{to_wsl(work)}/packages
+quit
+EOF
+cd {work_wsl}/packages
+rm -rf administrative
+for f in *; do test -f "$f" && case "$f" in *.hpkg) ;; *) echo "not a package: $f" >&2; exit 1;; esac; done
+haiku=$(ls haiku-*.hpkg haiku.hpkg 2>/dev/null | head -1)
+test -n "$haiku"
+{PACKAGE_TOOL} extract -C {work_wsl}/haiku "$haiku" >/dev/null
+loader=$(find {work_wsl}/haiku -name haiku_loader.efi -type f)
+test "$(printf '%s\\n' "$loader" | wc -l)" = 1 && test -n "$loader"
+echo "loader $(sha256sum < "$loader" | cut -d' ' -f1)"
+for f in *.hpkg; do echo "pkg $(stat -c %s "$f") $(sha256sum "$f")"; done
+tar -cf {quote(to_wsl(out / PACKAGE_TAR))} --owner=0 --group=0 *.hpkg
+""").decode().splitlines()
+    loader_sha = None
+    packages = []
+    for line in lines:
+        if line.startswith("loader "):
+            loader_sha = line[7:].strip()
+        elif line.startswith("pkg "):
+            _, size, digest, file = line.split(None, 3)
+            file = file.lstrip("*")
+            name = package_name(file)
+            if any(p["name"] == name for p in packages):
+                die(f"the image has two files for the package {name}")
+            packages.append({"name": name, "file": file, "size": int(size),
+                "sha256": digest})
+    if not loader_sha or not HEX64.match(loader_sha):
+        die("haiku_loader.efi was not found in the image's system package")
+    if not packages:
+        die("the image has no packages")
+    listing = {
+        "format": 1,
+        "build": build,
+        "build_id": tag,
+        "version": version,
+        "loader_changed": True,
+        "loader_sha256": loader_sha,
+        # The update site keeps three builds (scripts/update-site.py).
+        "packages_path": f"builds/{build}/packages",
+        "packages": packages,
+        # For the Updates page in Settings: What's new since the previous
+        # release, in the person's language (distro/WHATSNEW).
+        "whats_new": [{"build": b, "title": t, "text": x}
+            for b, t, x in sections],
+    }
+    (out / "channel.json").write_text(json.dumps(listing, indent=2) + "\n",
+        encoding="utf-8", newline="\n")
+    sign(out / "channel.json", out / "channel.sig")
+    wsl(f"rm -rf {work_wsl}")
+    size = (out / PACKAGE_TAR).stat().st_size
+    say(f"update: {len(packages)} packages, {size} bytes, channel.json signed")
+
+
 # prepare and draft
 
 
 def prepare(args: argparse.Namespace) -> None:
     raw_key = checked_key()
+    check_tools()
     commit = args.commit
     version = first_value(git_show(commit, "distro/VERSION"))
     build = int(first_value(git_show(commit, "distro/BUILD")))
@@ -312,22 +431,13 @@ stat -c %s {xz}
 
     sums = f"{xz_sha}  {XZ_NAME}\n{iso_sha}  {ISO_NAME}\n"
     (out / "SHA256SUMS").write_text(sums, encoding="ascii", newline="\n")
-    signature = openssl("pkeyutl", "-sign", "-inkey", to_wsl(RELEASE_KEY),
-        "-rawin", "-in", to_wsl(out / "SHA256SUMS"))
-    if len(signature) != 64:
-        die("OpenSSL gave no Ed25519 signature")
-    (out / "SHA256SUMS.sig").write_bytes(signature)
-    check = subprocess.run(["wsl", "-e", "openssl", "pkeyutl", "-verify",
-        "-pubin", "-inkey", to_wsl(PUBLIC_KEY), "-rawin",
-        "-in", to_wsl(out / "SHA256SUMS"),
-        "-sigfile", to_wsl(out / "SHA256SUMS.sig")],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    if check.returncode != 0 \
-            or b"Signature Verified Successfully" not in check.stdout:
-        die("the signature does not verify with the public key in git")
+    sign(out / "SHA256SUMS", out / "SHA256SUMS.sig")
     say(f"signed with the release key {raw_key.hex()[:16]}…")
 
-    notes = release_notes(version, build, commit, xz_size, sums)
+    sections = release_sections(build, commit)
+    make_update(image, out, version, build, tag, sections)
+
+    notes = release_notes(version, build, sections, xz_size, sums)
     (out / "notes.md").write_text(notes, encoding="utf-8", newline="\n")
     meta = {"tag": tag, "title": f"R5 {label(version)} (Build {build})",
         "commit": commit, "version": version, "build": build}
@@ -343,7 +453,9 @@ def draft(args: argparse.Namespace) -> None:
     if not meta_path.is_file():
         die(f"{args.tag} is not prepared ({meta_path})")
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    for name in (XZ_NAME, "SHA256SUMS", "SHA256SUMS.sig", "notes.md"):
+    assets = (XZ_NAME, "SHA256SUMS", "SHA256SUMS.sig", "channel.json",
+        "channel.sig", PACKAGE_TAR)
+    for name in assets + ("notes.md",):
         if not (out / name).is_file():
             die(f"{out / name} is missing")
     for name in ("intro.md", "known-limits.md"):
@@ -357,8 +469,7 @@ def draft(args: argparse.Namespace) -> None:
     gh("release", "create", meta["tag"], "--repo", REPO, "--draft",
         "--target", commit, "--title", meta["title"],
         "--notes-file", str(out / "notes.md"),
-        str(out / XZ_NAME), str(out / "SHA256SUMS"),
-        str(out / "SHA256SUMS.sig"))
+        *[str(out / name) for name in assets])
     say(f"draft {meta['tag']} made on GitHub; nothing is public. The owner "
         "reads it and presses Publish there")
 
