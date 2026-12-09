@@ -65,8 +65,12 @@ PrintServerApp::async_thread(void* data)
 		AutoReply sender(msg, 'stop');
 		switch (msg->what) {
 			// Handle showing the config dialog
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			case PSRV_SHOW_PAGE_SETUP:
 			case PSRV_SHOW_PRINT_SETUP: {
+			// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT

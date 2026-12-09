@@ -17,8 +17,12 @@
 #include <Directory.h>
 #include <File.h>
 #include <Message.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <Path.h>
 #include <String.h>
+// SPDX-SnippetEnd
 #include <SupportDefs.h>
 
 #include <PrintAddOnServerProtocol.h>
