@@ -10,6 +10,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-08 - Drivers: virtio-net honors the nonblocking ioctl value
+
+- Problem: `ETHER_NONBLOCK` inverted the caller's value in the virtio-net
+  driver. A nonzero request disabled nonblocking mode and zero enabled it.
+- What changed: the driver now stores nonzero as nonblocking and zero as
+  blocking, matching the ethernet-driver interface and the other in-tree
+  drivers. Ported from RenkuOS PR #1058.
+- Test: AMD64 `jam -q -j4 virtio_net` passed. No QEMU boot or ioctl-level
+  runtime test; QEMU networking regression evidence exists only in the
+  original RenkuOS PR, not in R5.
+- Tested (lead, build w35 with #5082 and #5083 on main, QEMU 10.2.1 q35 UEFI, 9 Dec 2026): DHCP gave virtio-net an address and an HTTP download finished. A nonblocking read was not tested on its own.
 ## 2026-12-09 - Settings Theme page: the theme cards use the shared choice card (#4995)
 
 - **Problem:** the Theme page drew its own theme cards (`ThemeCards` in `distro/settings/ThemeModule.cpp`): its own selection, hit testing and delete badge, next to libr5ui's `BChoiceCard` that the installer, the recovery app and the first-boot prompt use. Issue #4995 asked to move them onto the shared class.
