@@ -19,6 +19,13 @@ FILES = (
     "src/kits/media/BufferProducer.cpp",
     "src/kits/media/BufferConsumer.cpp",
     "headers/private/media/R5MediaSender.h",
+    # R5: a person's own VST plug-ins in the list (issue #5157)
+    "headers/private/media/R5VSTPlugins.h",
+    "headers/private/media/ServerInterface.h",
+    "src/kits/media/MediaRoster.cpp",
+    "src/servers/media/NodeManager.cpp",
+    "src/servers/media/NodeManager.h",
+    "src/add-ons/media/media-add-ons/vst_host/Jamfile",
     "src/kits/media/DefaultMediaTheme.cpp",
     "src/kits/media/MediaFormats.cpp",
     "src/servers/media/NotificationManager.cpp",

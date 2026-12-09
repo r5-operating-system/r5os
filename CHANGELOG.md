@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-09 - Sound: VST plug-ins in your own folder show up in the list (issue #5157)
+
+- **Problem:** since #5156 a VST plug-in loads only in the person's own program, from the system folders first and then the person's own. But the list of nodes comes from media_server, which got it from media_addon_server (uid 0), and that never reads a person's folder. A plug-in that was only in the person's folder could not be picked.
+- **What changed (owner's choice B, 9 Dec 2026):** `BMediaRoster::GetDormantNodes()` first reads the person's own plug-in folders (`find_directory()`, `B_USER_NONPACKAGED_ADDONS_DIRECTORY` and `B_USER_ADDONS_DIRECTORY`, `media/vstplugins`) by file name and sends the names to media_server (`SERVER_SET_OWN_VST_PLUGINS`). A uid 0 program sends nothing. media_server takes the uid the kernel named, finds the vst_host add-on in a system folder (`r5_add_on_path_is_trusted()`), and keeps the names as vst_host flavors for that uid only, with ids from 0x10000; a flavor keeps its id while its name stays. `GetDormantNodes`, `GetDormantFlavorInfo` and the instance count show them only to that uid; a name the system already lists is left out. Making the node is unchanged: the person's program loads vst_host and the plug-in by name, as in #5156. Root never reads a person's folder and never loads a plug-in. The folder, the scan and the flavor are in one private header, `R5VSTPlugins.h`, used by vst_host, libmedia and media_server. Haiku's `MediaRoster.cpp`, `NodeManager.cpp`, `NodeManager.h`, `ServerInterface.h` and the vst_host Jamfile are copied into `distro/media`.
+- **Limits:** the person's list is sent again at every `GetDormantNodes()` call, so a new plug-in shows the next time a program asks for the list. At most 256 plug-ins, and as many names as fit in one media_server request (about 16 KB). Every account still sees the system's plug-ins.
+- **Tested:** not built, not run, no VST plug-in. Desk-checked; build and QEMU are with the lead.
+
 ## 2026-12-09 - R5Book: after #5096, #5109 and #5110 (keep only once they are merged)
 
 ## 2026-12-09 - Mail: Sendan round 2, writing, replying and forwarding
