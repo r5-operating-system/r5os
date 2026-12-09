@@ -10,6 +10,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-09 - Sound and video: one person cannot change another's devices or settings files (root services audit, part 3)
+
+- **Problem:** the root services audit (`docs/reviews/AUDIT-ROOT-SERVICES-2026-12.md`, PR #5120) found that media_server and the media add-ons (uid 0) write and read their settings in `/boot/home` by plain path (R10: `MDefaultManager`, `System Audio Mixer`, `multi_audio_settings`, the `virtual_surround` switch; the mixer opened its file read-write and created it through a link), that `MDefaultManager`'s category count was not limited (R19), and that any program, also one on a hidden desktop, could change the default devices, the system sounds, the volume and the settings of the sound and video devices, or connect the microphone or camera (R16).
+- **What changed:**
+  - media_server reads and writes `MDefaultManager`, and the mixer, multi_audio and the virtual surround switch their files, through `r5_admin_read_home_file()` and `r5_admin_replace_home_file()` (no link, no FIFO, a size limit, the home's owner). At most 16 categories are read.
+  - media_server reads each control request with the sender the kernel names (`_kern_r5_read_port_with_info_etc()`). Setting a default node, rescanning the defaults and changing, removing or setting the gain of a system sound are taken only from uid 0, the person whose desktop is shown, or a program with an administrator's Yes.
+  - libmedia: `BMediaNode::WaitForMessage()` reads node messages with the kernel's sender and keeps it while the message is handled (`R5MediaSender.h`, private). In media_addon_server, a parameter change (`CONTROLLABLE_SET_PARAMETER_DATA`: the volume, the sound card's controls) and a connection to a node of kind `B_PHYSICAL_INPUT` (microphone, line in, camera) are refused with `B_NOT_ALLOWED` unless they come from uid 0 or the person shown (the `r5_active_audio_uid` slot Sign in sets). Nodes in a program's own team are unchanged; a hidden desktop keeps its own playback and connections.
+- **Limits:** a node that reads its control port itself, not through `WaitForMessage()`, gets no sender and is not limited. Nobody shown means only uid 0 changes those devices. R16 for the MIDI server is not in this change: its requests come through `BMessenger`, so the server cannot know the sender without a protocol change in libmidi2; that is a separate step.
+- **Tested:** not built and not run (no build in this session). The lead builds; checklist in the ready-to-build note.
+
 ## 2026-12-09 - System services: notifications, printing, the system log and CD lookup stay out of other people's files (root services audit, part 1)
 
 - **Problem:** the root services audit (`docs/reviews/AUDIT-ROOT-SERVICES-2026-12.md`, PR #5120) found uid 0 services that write in a home the administrator owns by plain `open()` (a link put there sends the write anywhere), that act on any program's messages, or that leave a person's data readable by others. This part covers R10 (notification_server), R14, R17, R18 and R19 (power_daemon), plus the shared calls the other parts use.

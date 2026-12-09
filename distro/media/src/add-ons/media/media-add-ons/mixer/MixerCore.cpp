@@ -25,6 +25,12 @@
 #include <StackOrHeapArray.h>
 #include <StopWatch.h>
 #include <TimeSource.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <DataIO.h>
+#include <R5Admin.h>
+// SPDX-SnippetEnd
 
 #include "AudioMixer.h"
 #include "Interpolate.h"
@@ -66,32 +72,29 @@ struct chan_info {
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static bool
 read_virtual_surround_enabled()
 {
-	char settings[B_PATH_NAME_LENGTH];
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, (dev_t)-1, false, settings,
-			(int32)sizeof(settings)) != B_OK)
+	// The mixer runs in media_addon_server (uid 0) and the file is in
+	// /boot/home, which the administrator owns: read without following a
+	// link or waiting on a FIFO (root services audit R10).
+	BMallocIO file;
+	if (r5_admin_read_home_file(NULL,
+			"config/settings/kernel/drivers/virtual_surround", file, 4096)
+				!= B_OK) {
 		return false;
-
-	char path[B_PATH_NAME_LENGTH];
-	if (snprintf(path, sizeof(path), "%s/kernel/drivers/virtual_surround",
-			settings) >= (int)sizeof(path))
+	}
+	const char* bytes = static_cast<const char*>(file.Buffer());
+	size_t length = file.BufferLength();
+	if (length < 19 || strncmp(bytes, "virtual_surround on", 19) != 0)
 		return false;
-
-	int fd = open(path, O_RDONLY);
-	if (fd < 0)
-		return false;
-
-	char bytes[64];
-	ssize_t length = read(fd, bytes, sizeof(bytes) - 1);
-	close(fd);
-	if (length <= 0)
-		return false;
-	bytes[length] = '\0';
-	return strncmp(bytes, "virtual_surround on", 19) == 0
-		&& (bytes[19] == '\0' || bytes[19] == '\n' || bytes[19] == '\r');
+	return length == 19 || bytes[19] == '\0' || bytes[19] == '\n'
+		|| bytes[19] == '\r';
 }
+// SPDX-SnippetEnd
 
 
 MixerCore::MixerCore(AudioMixer *node)
