@@ -777,6 +777,7 @@ LEManager::_ConnectionComplete(const uint8* data, size_t size, uint8 subevent)
 	link->keySize = 0;
 	link->keysExpected = 0;
 	link->keysReceived = 0;
+	link->earlyKeyCount = 0;
 	link->mtu = 23;
 	link->requestPending = false;
 	link->gattStep = 0;
@@ -1438,6 +1439,16 @@ LEManager::_LoadBonds()
 		ok = ok && entry.FindUInt8("type", &bond->addressType) == B_OK
 			&& entry.FindUInt16("ediv", &bond->ediv) == B_OK
 			&& entry.FindUInt8("keysize", &bond->keySize) == B_OK;
+		if (ok && bond->keySize != 16) {
+			// A bond made before the 16-byte minimum (kMinimumKeySize in
+			// LEManagerSMP.cpp, N8 of the network audit, Dec 2026) holds a
+			// key that can be searched through: the device pairs again.
+			// The file loses it at the next save.
+			syslog(LOG_NOTICE, "bluetooth_server: dropped a paired LE device"
+				" with a %u-byte key; pair it again",
+				(unsigned)bond->keySize);
+			ok = false;
+		}
 		if (!ok) {
 			memset(bond->ltk, 0, sizeof(bond->ltk));
 			delete bond;

@@ -72,9 +72,14 @@ router_preference(uint8 flags)
 static bool
 read_privacy_key(const BString& path, uint8 key[32])
 {
-	int fd = open(path.String(), O_RDONLY);
+	int fd = open(path.String(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
 	if (fd < 0)
 		return false;
+	// Older builds let the account service make this key 0644 (network
+	// audit, Dec 2026): put it back to owner-only before using it.
+	struct stat st;
+	if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && (st.st_mode & 0077) != 0)
+		fchmod(fd, 0600);
 	size_t have = 0;
 	while (have < 32) {
 		ssize_t bytes = read(fd, key + have, 32 - have);
