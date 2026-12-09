@@ -31,6 +31,7 @@ class InstallHeader;
 class InstallLabel;
 class InstallLink;
 class InstallPulse;
+class InstallText;
 class WorkerThread;
 
 namespace BAppearanceKit {
@@ -130,10 +131,10 @@ private:
 			BAppearanceKit::BChoiceCard* fNewestCard;
 
 			BGridView*			fTargetGrid;
-			InstallLabel*		fNoTargetLabel;
-			InstallLabel*		fNoStatesLabel;
+			InstallText*		fNoTargetLabel;
+			InstallText*		fNoStatesLabel;
 			BView*				fHomeList;
-			InstallLabel*		fCopyNote;
+			InstallText*		fCopyNote;
 
 			InstallLabel*		fWorkingTitle;
 			BStatusBar*			fProgress;
@@ -143,8 +144,8 @@ private:
 			BGroupLayout*		fButtonRow;
 
 			BAppearanceKit::BIconView* fDoneIcon;
-			InstallLabel*		fDoneTitle;
-			InstallLabel*		fDoneText;
+			InstallText*		fDoneTitle;
+			InstallText*		fDoneText;
 			bool				fDoneRestarts;
 			bool				fSignedIn;
 

@@ -14,6 +14,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <fs_info.h>
+
 #include <Application.h>
 #include <Bitmap.h>
 #include <Button.h>
@@ -37,6 +39,7 @@
 #include <StatusBar.h>
 #include <StringList.h>
 #include <StringView.h>
+#include <Volume.h>
 #include <VolumeRoster.h>
 
 #include <AccentButton.h>
@@ -121,6 +124,16 @@ static InstallLabel*
 small_text(const char* name, const char* text)
 {
 	return new InstallLabel(name, text, 11.5f, false, 160);
+}
+
+
+// small_text() for a sentence: wrapped inside the page (the installer's
+// InstallText, Haiku's BTextView), so a long sentence in any language never
+// widens the page past its right margin.
+static InstallText*
+small_paragraph(const char* name, const char* text)
+{
+	return new InstallText(name, text, 11.5f, false, 160);
 }
 
 
@@ -548,9 +561,9 @@ RecoveryWindow::_BuildSignIn()
 			.AddGlue()
 		.End()
 		.AddGlue()
-		.Add(small_text("why", B_TRANSLATE("Recovery can change the system "
-			"and read everyone's files, so only an administrator can use "
-			"it.")), 0.0f)
+		.Add(small_paragraph("why", B_TRANSLATE("Recovery can change the "
+			"system and read everyone's files, so only an administrator can "
+			"use it.")), 0.0f)
 		.AddGroup(B_HORIZONTAL, 0, 0.0f)
 			.Add(fForgotLink)
 			.AddGlue()
@@ -601,7 +614,7 @@ RecoveryWindow::_BuildRollBack()
 	fStateCards = new BView("states", 0);
 	BLayoutBuilder::Group<>(fStateCards, B_VERTICAL, install_px(10));
 	// A new install has no earlier state yet (audit A15).
-	fNoStatesLabel = new InstallLabel("noStates",
+	fNoStatesLabel = new InstallText("noStates",
 		B_TRANSLATE("There is nothing to roll back yet. R5 keeps the earlier "
 			"state each time it updates."), 12.5f, false, 219);
 	fNoStatesLabel->Hide();
@@ -611,9 +624,9 @@ RecoveryWindow::_BuildRollBack()
 		.Add(fStateCards, 0.0f)
 		.Add(fNoStatesLabel, 0.0f)
 		.AddGlue()
-		.Add(small_text("rollBackNote", B_TRANSLATE("R5 starts in the chosen "
-			"state. Your files, and the programs you installed yourself, "
-			"stay as they are.")), 0.0f);
+		.Add(small_paragraph("rollBackNote", B_TRANSLATE("R5 starts in the "
+			"chosen state. Your files, and the programs you installed "
+			"yourself, stay as they are.")), 0.0f);
 	return view;
 }
 
@@ -661,7 +674,7 @@ RecoveryWindow::_BuildCopy()
 {
 	// r5: only to a USB drive or an external disk.
 	fTargetGrid = new BGridView(install_px(12), install_px(12));
-	fNoTargetLabel = new InstallLabel("noTarget",
+	fNoTargetLabel = new InstallText("noTarget",
 		B_TRANSLATE("Connect a USB drive or an external disk."), 12.5f,
 		false, 219);
 	fHomeList = new BView("homes", 0);
@@ -674,7 +687,7 @@ RecoveryWindow::_BuildCopy()
 	folder.SetToFormat(B_TRANSLATE("The files are copied into a folder "
 		"\"R5 files %s\" on the USB disk. Nothing on "
 		"this computer changes."), day_text(time(NULL)).String());
-	fCopyNote = small_text("copyNote", folder.String());
+	fCopyNote = small_paragraph("copyNote", folder.String());
 
 	BView* view = new BView("copyPage", 0);
 	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(8))
@@ -726,8 +739,10 @@ RecoveryWindow::_BuildDone()
 	// one line; a failure shows Haiku's error icon (INSTALLER.md, section
 	// 13). The header above says what happened.
 	fDoneIcon = new BIconView("doneIcon");
-	fDoneTitle = new InstallLabel("doneTitle", "", 15, true, 255);
-	fDoneText = new InstallLabel("doneText", "", 12.5f, false, 196);
+	// Wrapped (InstallText): a long sentence, such as where the copied
+	// files are, stays inside the card, with the same margin on both sides.
+	fDoneTitle = new InstallText("doneTitle", "", 15, true, 255);
+	fDoneText = new InstallText("doneText", "", 12.5f, false, 196);
 
 	BAppearanceKit::BCard* card = install_card("doneCard", 18, 18);
 	BGroupLayout* cardLayout = dynamic_cast<BGroupLayout*>(card->GetLayout());
@@ -740,8 +755,7 @@ RecoveryWindow::_BuildDone()
 		.AddGroup(B_VERTICAL, install_px(3))
 			.Add(fDoneTitle)
 			.Add(fDoneText)
-		.End()
-		.AddGlue();
+		.End();
 
 	BView* view = new BView("done", 0);
 	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(12))
@@ -857,10 +871,23 @@ RecoveryWindow::_FillTargets()
 		message->AddString("path", target->path);
 		BChoiceCard* card = new BChoiceCard(NULL, title.String(),
 			summary.String(), message);
-		BBitmap* icon = r5_file_icon_bitmap(target->path.String(),
-			install_px(40));
-		if (icon != NULL)
+		// The volume's own icon, as Tracker draws it (BVolume::GetIcon()):
+		// the driver names it, the USB disk icon for usb_disk. The folder
+		// icon of the mount point was Haiku's generic disk.
+		int32 side = (int32)install_px(40);
+		BBitmap* icon = new(std::nothrow) BBitmap(
+			BRect(0, 0, side - 1, side - 1), B_RGBA32);
+		BVolume volume(dev_for_path(target->path.String()));
+		if (icon != NULL && icon->InitCheck() == B_OK
+			&& volume.InitCheck() == B_OK
+			&& volume.GetIcon(icon, (icon_size)side) == B_OK) {
 			card->SetIcon(icon);
+		} else {
+			delete icon;
+			icon = r5_file_icon_bitmap(target->path.String(), side);
+			if (icon != NULL)
+				card->SetIcon(icon);
+		}
 		delete icon;
 		if (target->capacity > 0) {
 			card->SetUsage(0,
@@ -1422,8 +1449,8 @@ RecoveryWindow::_Finished(const char* title, const char* cardTitle,
 		failed ? "dialog-error" : "dialog-information", install_px(44));
 	fDoneIcon->SetIcon(icon);
 	delete icon;
-	fDoneTitle->SetText(cardTitle);
-	fDoneText->SetText(text);
+	fDoneTitle->SetLabelText(cardTitle);
+	fDoneText->SetLabelText(text);
 	fDoneRestarts = restart;
 	_Show(kPageDone);
 	fNextButton->MakeDefault(true);
@@ -1584,9 +1611,9 @@ RecoveryWindow::MessageReceived(BMessage* message)
 			if (message->GetBool("disk changed", false)) {
 				// R5's partition is already formatted: only Erase again
 				// gives a working R5 (r6), so say that.
-				fDoneTitle->SetText(B_TRANSLATE("R5's partition was already "
-					"erased"));
-				fDoneText->SetText(B_TRANSLATE("R5 does not start now. "
+				fDoneTitle->SetLabelText(B_TRANSLATE("R5's partition was "
+					"already erased"));
+				fDoneText->SetLabelText(B_TRANSLATE("R5 does not start now. "
 					"Restart the computer and choose \xe2\x80\x9cR5 Operating "
 					"System, recovery\xe2\x80\xa6\xe2\x80\x9d to try again."));
 			}
@@ -1608,7 +1635,7 @@ RecoveryWindow::MessageReceived(BMessage* message)
 					text.SetToFormat(B_TRANSLATE("Part of the files may "
 						"already be in the folder \"%s\" on the USB disk."),
 						folder != NULL ? folder : "");
-					fDoneText->SetText(text.String());
+					fDoneText->SetLabelText(text.String());
 				}
 				break;
 			}
