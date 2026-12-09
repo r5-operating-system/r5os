@@ -613,10 +613,14 @@ acpi_configure_source_overrides(acpi_table_madt* madt)
 				TRACE("found local apic with id %u, processor id %u, "
 					"flags 0x%08" B_PRIx32 "\n", info->Id, info->ProcessorId,
 					(uint32)info->LapicFlags);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 jmgasper
+				// SPDX-License-Identifier: MIT
 				// (Entries of processors that are not there, often with APIC
 				// ID 0, would claim the boot CPU.)
 				if ((info->LapicFlags & ACPI_MADT_ENABLED) == 0)
 					break;
+				// SPDX-SnippetEnd
 				for (int32 i = 0; i < smp_get_num_cpus(); i++) {
 					if (x86_get_cpu_apic_id(i) == info->Id) {
 						gCPU[i].arch.acpi_processor_id = info->ProcessorId;
@@ -626,6 +630,9 @@ acpi_configure_source_overrides(acpi_table_madt* madt)
 				break;
 			}
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
 			case ACPI_MADT_TYPE_LOCAL_X2APIC:
 			{
 				// purely informational
@@ -641,6 +648,7 @@ acpi_configure_source_overrides(acpi_table_madt* madt)
 				}
 				break;
 			}
+			// SPDX-SnippetEnd
 
 #ifdef TRACE_IOAPIC
 			case ACPI_MADT_TYPE_LOCAL_APIC_NMI:
