@@ -187,6 +187,7 @@ R5 is much easier to install and look after now.
 - Create your account while R5 installs.
 - R5 recognises systems that are already on a disk.
 - Better start-up settings on supported computers.
+<!-- check: the lead has not tested Recovery yet (9 Dec 2026). Remove the next line before the draft if the Alpha 1 stick does not confirm it. -->
 - A separate recovery system.
 
 ## 📬 More programs on the way
