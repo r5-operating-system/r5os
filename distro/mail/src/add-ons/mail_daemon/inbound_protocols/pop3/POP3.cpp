@@ -16,6 +16,11 @@
 #include <netdb.h>
 #include <stdio.h>
 #include <stdlib.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <strings.h>
+// SPDX-SnippetEnd
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -65,6 +70,24 @@ NotHere(BStringList& that, BStringList& otherList, BStringList* results)
 			results->Add(otherList.StringAt(i));
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The command as it may go to the log: the password of PASS and the
+	digest of APOP stay out.
+*/
+static const char*
+loggable_command(const char* command)
+{
+	if (strncasecmp(command, "PASS ", 5) == 0)
+		return "PASS <hidden>";
+	if (strncasecmp(command, "APOP ", 5) == 0)
+		return "APOP <hidden>";
+	return command;
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark -
@@ -862,7 +885,11 @@ POP3Protocol::SendCommand(const char* cmd)
 	if (fServerConnection->Write(cmd, ::strlen(cmd)) < 0) {
 		fLog = strerror(errno);
 		printf("POP3Protocol::SendCommand Send \"%s\" failed, code %d: %s\n",
-			cmd, errno, fLog.String());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			loggable_command(cmd), errno, fLog.String());
+// SPDX-SnippetEnd
 		return errno;
 	}
 
@@ -873,12 +900,20 @@ POP3Protocol::SendCommand(const char* cmd)
 
 	if (fLog.ICompare("-ERR", 4) == 0) {
 		printf("POP3Protocol::SendCommand \"%s\" got error message "
-			"from server: %s\n", cmd, fLog.String());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			"from server: %s\n", loggable_command(cmd), fLog.String());
+// SPDX-SnippetEnd
 		return B_ERROR;
 	}
 
 	printf("POP3Protocol::SendCommand \"%s\" got nonsense message "
-		"from server: %s\n", cmd, fLog.String());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		"from server: %s\n", loggable_command(cmd), fLog.String());
+// SPDX-SnippetEnd
 	return B_BAD_DATA;
 		// If it's not +OK, and it's not -ERR, then what the heck
 		// is it? Presume an error
