@@ -30,20 +30,31 @@
 #include "MallocBuffer.h"
 
 
-static const char* kSettingsFile = "/kernel/drivers/radeon_hd";
+// The computer's driver settings (home layout, 9 Dec 2026); app_server is
+// uid 0, and root's own settings are not these. The old place in /boot/home
+// is read while the new file is missing, until R5 2027.1.
+static const char* kSettingsFile
+	= "/boot/system/settings/kernel/drivers/radeon_hd";
+static const char* kLegacySettingsFile
+	= "/boot/home/config/settings/kernel/drivers/radeon_hd";
 static const uint32 kMinSize = 320;
 static const uint32 kMaxSize = 8192;
+
+
+static const char*
+r5_settings_path()
+{
+	if (access(kSettingsFile, F_OK) == 0
+		|| access(kLegacySettingsFile, F_OK) != 0)
+		return kSettingsFile;
+	return kLegacySettingsFile;
+}
 
 
 static bool
 r5_settings_line(const char* prefix, char* rest, size_t restSize)
 {
-	char path[B_PATH_NAME_LENGTH];
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, -1, false, path,
-			sizeof(path)) != B_OK
-		|| strlcat(path, kSettingsFile, sizeof(path)) >= sizeof(path))
-		return false;
-	FILE* file = fopen(path, "r");
+	FILE* file = fopen(r5_settings_path(), "r");
 	if (file == NULL)
 		return false;
 	char line[256];
@@ -122,13 +133,8 @@ r5_multi_screen_main(char* key, size_t size)
 bigtime_t
 r5_multi_screen_settings_time()
 {
-	char path[B_PATH_NAME_LENGTH];
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, -1, false, path,
-			sizeof(path)) != B_OK
-		|| strlcat(path, kSettingsFile, sizeof(path)) >= sizeof(path))
-		return 0;
 	struct stat st;
-	if (stat(path, &st) != 0)
+	if (stat(r5_settings_path(), &st) != 0)
 		return 0;
 	return (bigtime_t)st.st_mtim.tv_sec * 1000000
 		+ st.st_mtim.tv_nsec / 1000;

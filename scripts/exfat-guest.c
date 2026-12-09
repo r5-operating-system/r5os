@@ -430,7 +430,7 @@ main(int argc, char** argv)
 	// Nothing is written after this. The host stops on the line, while
 	// sync.bin stays open, so a later close or page write is not the flush.
 	say("exfat: pull");
-	if (access("/boot/home/exfat-unmount", F_OK) == 0)
+	if (access("/boot/home/users/user/exfat-unmount", F_OK) == 0)
 		return ok ? 0 : 1;
 	for (;;)
 		sleep(60);

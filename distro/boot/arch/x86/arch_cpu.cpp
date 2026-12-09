@@ -134,9 +134,9 @@ cpu_has_x86_64_v2()
 extern "C" status_t
 boot_arch_cpu_init()
 {
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 #if defined(__x86_64__) || defined(R5_REQUIRE_X86_64_V2)
 	if (!cpu_has_x86_64_v2()) {
 		dprintf("This R5 Operating System build requires an x86-64-v2 CPU"
@@ -147,9 +147,9 @@ boot_arch_cpu_init()
 		}
 	}
 #endif
-	// SPDX-SnippetEnd
 
 	return B_OK;
+// SPDX-SnippetEnd
 }
 
 

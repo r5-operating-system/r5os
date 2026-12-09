@@ -14,19 +14,17 @@ for name in m8-run m8-boot2 m8-show check.sh radeon_hd; do
 	"$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/$name" > "$STAGE/$name"
 done
 "$BFS" --start-offset 6291456 "$IMG" <<EOF
-mkdir myfs/home/config
-mkdir myfs/home/config/settings
-mkdir myfs/home/config/settings/kernel
-mkdir myfs/home/config/settings/kernel/drivers
-put $STAGE/m8-run myfs/home/m8-run
-put $STAGE/m8-boot2 myfs/home/m8-boot2
-put $STAGE/m8-show myfs/home/m8-show
-put $STAGE/check.sh myfs/home/check.sh
-put $STAGE/radeon_hd myfs/home/config/settings/kernel/drivers/radeon_hd
-chmod 755 myfs/home/m8-run
-chmod 755 myfs/home/m8-boot2
-chmod 755 myfs/home/m8-show
-chmod 755 myfs/home/check.sh
+mkdir myfs/system/settings/kernel
+mkdir myfs/system/settings/kernel/drivers
+put $STAGE/m8-run myfs/home/users/user/m8-run
+put $STAGE/m8-boot2 myfs/home/users/user/m8-boot2
+put $STAGE/m8-show myfs/home/users/user/m8-show
+put $STAGE/check.sh myfs/home/users/user/check.sh
+put $STAGE/radeon_hd myfs/system/settings/kernel/drivers/radeon_hd
+chmod 755 myfs/home/users/user/m8-run
+chmod 755 myfs/home/users/user/m8-boot2
+chmod 755 myfs/home/users/user/m8-show
+chmod 755 myfs/home/users/user/check.sh
 quit
 EOF
 echo planted

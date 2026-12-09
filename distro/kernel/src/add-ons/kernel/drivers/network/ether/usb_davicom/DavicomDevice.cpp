@@ -407,32 +407,60 @@ DavicomDevice::Control(uint32 op, void *buffer, size_t length)
 		// kernel address when the network stack does. user_memcpy() handles
 		// both; a plain load or store faults on a user page under SMAP.
 		// The flags keep the old one-byte read, as before.
+		// SPDX-SnippetEnd
 		case ETHER_GETADDR:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			return user_memcpy(buffer, &fMACAddress, sizeof(fMACAddress));
+			// SPDX-SnippetEnd
 
 		case ETHER_GETFRAMESIZE:
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		{
 			uint32 frameSize = kFrameSize;
 			if (length < sizeof(frameSize))
 				return B_BAD_VALUE;
 			return user_memcpy(buffer, &frameSize, sizeof(frameSize));
 		}
+		// SPDX-SnippetEnd
 
 		case ETHER_NONBLOCK:
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		{
+		// SPDX-SnippetEnd
 			TRACE("ETHER_NONBLOCK\n");
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			uint8 value;
 			if (length < sizeof(value))
 				return B_BAD_VALUE;
 			if (user_memcpy(&value, buffer, sizeof(value)) != B_OK)
 				return B_BAD_ADDRESS;
 			fNonBlocking = value;
+			// SPDX-SnippetEnd
 			return B_OK;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		}
+		// SPDX-SnippetEnd
 
 		case ETHER_SETPROMISC:
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		{
+		// SPDX-SnippetEnd
 			TRACE("ETHER_SETPROMISC\n");
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			uint8 value;
 			if (length < sizeof(value))
 				return B_BAD_VALUE;
@@ -440,9 +468,13 @@ DavicomDevice::Control(uint32 op, void *buffer, size_t length)
 				return B_BAD_ADDRESS;
 			return _SetPromiscuousMode(value);
 		}
+			// SPDX-SnippetEnd
 
 		case ETHER_ADDMULTI:
 		case ETHER_REMMULTI:
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		{
 			TRACE("%s\n", op == ETHER_ADDMULTI
 				? "ETHER_ADDMULTI" : "ETHER_REMMULTI");
@@ -453,8 +485,12 @@ DavicomDevice::Control(uint32 op, void *buffer, size_t length)
 				return B_BAD_ADDRESS;
 			return _ModifyMulticastTable(op == ETHER_ADDMULTI, &group);
 		}
+		// SPDX-SnippetEnd
 
 		case ETHER_SET_LINK_STATE_SEM:
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		{
 			sem_id semaphore;
 			if (length < sizeof(semaphore))
@@ -462,10 +498,18 @@ DavicomDevice::Control(uint32 op, void *buffer, size_t length)
 			if (user_memcpy(&semaphore, buffer, sizeof(semaphore)) != B_OK)
 				return B_BAD_ADDRESS;
 			fLinkStateChangeSem = semaphore;
+		// SPDX-SnippetEnd
 			return B_OK;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		}
+		// SPDX-SnippetEnd
 
 		case ETHER_GET_LINK_STATE:
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		{
 			ether_link_state state;
 			if (length < sizeof(state))

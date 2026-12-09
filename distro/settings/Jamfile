@@ -100,9 +100,10 @@ Addon settings_power :
 
 Addon settings_information :
 	InformationModule.cpp
+	HostName.cpp
 	RenameWindow.cpp
 	SettingsFont.cpp
-	: $(r5SettingsLibs)
+	: $(r5SettingsLibs) libr5admin.so
 	;
 
 Addon settings_about :
@@ -144,6 +145,7 @@ Addon settings_licenses :
 Addon settings_display :
 	DisplayModule.cpp
 	DisplayScreens.cpp
+	NetworkPage.cpp
 	SettingsFont.cpp
 	: $(r5SettingsLibs)
 	;
@@ -164,12 +166,14 @@ Addon settings_connections :
 
 Addon settings_discovery :
 	DiscoveryModule.cpp
+	HostName.cpp
 	NetworkPage.cpp
 	NetworkSettingsAddOn.cpp
+	RenameWindow.cpp
 	ServiceListItem.cpp
 	ServiceView.cpp
 	SettingsFont.cpp
-	: $(r5SettingsLibs) bnetapi network
+	: $(r5SettingsLibs) libr5admin.so bnetapi network
 	;
 
 Addon settings_accounts :
@@ -285,7 +289,7 @@ R5SettingsPageCatalog settings_display : DisplayModule.cpp DisplayScreens.cpp ;
 R5SettingsPageCatalog settings_wifi : WiFiModule.cpp ;
 R5SettingsPageCatalog settings_connections : ConnectionsModule.cpp NetworkPage.cpp ;
 R5SettingsPageCatalog settings_discovery : DiscoveryModule.cpp NetworkPage.cpp
-	ServiceListItem.cpp ServiceView.cpp ;
+	RenameWindow.cpp ServiceListItem.cpp ServiceView.cpp ;
 R5SettingsPageCatalog settings_accounts : AccountsModule.cpp AccountDialogs.cpp ;
 R5SettingsPageCatalog settings_sound : LegacySound.cpp LegacyPages.cpp ;
 R5SettingsPageCatalog settings_keyboard : LegacyKeyboard.cpp LegacyPages.cpp ;

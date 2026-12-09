@@ -11,7 +11,7 @@ soft): the compare with gpu_debug for Default (R5), Classic (Haiku) and
 Default (R5 Modern) with the effects off, then board 4's two windows with
 shadow and glass, a move by the tab, a resize by the round corner,
 Appearance, and the switch back to Default (R5). The screendumps are PPM
-files in OUT; the shell side's files are in /boot/home/r5modern.
+files in OUT; the shell side's files are in /boot/home/users/user/r5modern.
 
 Copies IMAGE to OUT/test.image (not with --safe: that boots the copy
 again, into Safe mode), plants gpu_debug, the Lavapipe compositor, the
@@ -166,8 +166,8 @@ def main():
         files = {
             "radeon_hd": "gpu_debug true\ngpu_compositor_lavapipe true\n",
             "kernel": "syslog_time_stamps true\nsyslog_max_size 4M\n",
-            "UserBootscript": "#!/bin/sh\n/bin/sh /boot/home/r5modern-test "
-                              "> /boot/home/r5modern-run.txt 2>&1 &\n",
+            "UserBootscript": "#!/bin/sh\n/bin/sh /boot/home/users/user/r5modern-test "
+                              "> /boot/home/users/user/r5modern-run.txt 2>&1 &\n",
         }
         for name, text in files.items():
             with open(os.path.join(stage, name), "w", newline="\n") as f:
@@ -177,15 +177,15 @@ def main():
         with open(os.path.join(stage, "r5modern-test"), "w",
                   newline="\n") as f:
             f.write(text)
-        drivers = "myfs/home/config/settings/kernel/drivers"
-        boot = "myfs/home/config/settings/boot"
+        drivers = "myfs/system/settings/kernel/drivers"
+        boot = "myfs/home/users/user/config/settings/boot"
         planted = {
             drivers + "/radeon_hd": "radeon_hd",
             drivers + "/kernel": "kernel",
             boot + "/UserBootscript": "UserBootscript",
-            "myfs/home/r5modern-test": "r5modern-test",
+            "myfs/home/users/user/r5modern-test": "r5modern-test",
         }
-        commands = ["mkdir myfs/home/config/settings/kernel",
+        commands = ["mkdir myfs/system/settings/kernel",
                     "mkdir " + drivers, "mkdir " + boot]
         for target, name in planted.items():
             commands += ["rm " + target, "cp :%s/%s %s" % (stage, name, target)]

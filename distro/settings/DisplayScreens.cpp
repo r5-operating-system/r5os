@@ -9,6 +9,8 @@
 
 #include "DisplayScreens.h"
 
+#include <AdminLock.h>
+
 #include <Catalog.h>
 #include <File.h>
 #include <FindDirectory.h>
@@ -290,22 +292,28 @@ display_screen_store_layout(const char* mainKey, const char* const* keys,
 		if (!display_key_valid(keys[i]))
 			return B_BAD_VALUE;
 	}
-	BPath path;
-	status_t status = find_directory(B_USER_SETTINGS_DIRECTORY, &path);
-	if (status != B_OK)
-		return status;
-	path.Append("kernel/drivers/radeon_hd");
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The computer's driver settings (home layout, 9 Dec 2026): only root
+	// writes /boot/system/settings/kernel/drivers, so with the lock open the
+	// page asks Login (r5_admin_set_driver_setting()). Every place line is
+	// sent again, so the places of other monitors stay.
 	BString text;
-	BFile in(path.Path(), B_READ_ONLY);
+	BFile in("/boot/system/settings/kernel/drivers/radeon_hd", B_READ_ONLY);
+	if (in.InitCheck() == B_ENTRY_NOT_FOUND) {
+		// The old place in /boot/home, until R5 2027.1.
+		in.SetTo("/boot/home/config/settings/kernel/drivers/radeon_hd",
+			B_READ_ONLY);
+	}
 	off_t size = 0;
 	if (in.InitCheck() == B_OK && in.GetSize(&size) == B_OK && size > 0
 		&& size < 65536) {
 		char* buffer = text.LockBuffer((int32)size + 1);
-		ssize_t got = in.ReadAt(0, buffer, (size_t)size);
+		ssize_t got = buffer != NULL ? in.ReadAt(0, buffer, (size_t)size) : -1;
 		text.UnlockBuffer(got > 0 ? (int32)got : 0);
 	}
-	BString result;
+	BString lines;
 	int32 start = 0;
 	while (start < text.Length()) {
 		int32 end = text.FindFirst('\n', start);
@@ -314,42 +322,32 @@ display_screen_store_layout(const char* mainKey, const char* const* keys,
 		BString line;
 		text.CopyInto(line, start, end - start);
 		start = end + 1;
-		if (line.Length() == 0)
+		line.RemoveAll("\r");
+		if (!line.StartsWith("multi_screen_place "))
 			continue;
-		bool drop = mainKey != NULL && (line == "multi_screen_main"
-			|| line.StartsWith("multi_screen_main "));
+		bool drop = false;
 		for (int32 i = 0; i < count && !drop; i++) {
 			BString prefix("multi_screen_place ");
 			prefix << keys[i] << " ";
 			drop = line.StartsWith(prefix);
 		}
 		if (!drop)
-			result << line << "\n";
+			lines << line << "\n";
 	}
 	for (int32 i = 0; i < count; i++)
-		result << "multi_screen_place " << keys[i] << " " << x[i] << " " << y[i]
+		lines << "multi_screen_place " << keys[i] << " " << x[i] << " " << y[i]
 			<< "\n";
 	if (mainKey != NULL && mainKey[0] != '\0')
-		result << "multi_screen_main " << mainKey << "\n";
+		lines << "multi_screen_main " << mainKey << "\n";
 
-	BString temporary(path.Path());
-	temporary << ".r5-new";
-	BFile out(temporary.String(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-	status = out.InitCheck();
-	if (status != B_OK)
-		return status;
-	ssize_t written = out.Write(result.String(), result.Length());
-	if (written != result.Length()) {
-		out.Unset();
-		unlink(temporary.String());
-		return written < 0 ? (status_t)written : B_IO_ERROR;
+	const char* settingKeys[] = { "multi_screen_place", "multi_screen_main" };
+	int32 keyCount = mainKey != NULL ? 2 : 1;
+	if (r5_driver_settings_writable()) {
+		return r5_driver_settings_write("radeon_hd", settingKeys, keyCount,
+			lines.String(), false);
 	}
-	out.Sync();
-	out.Unset();
-	if (rename(temporary.String(), path.Path()) != 0) {
-		status = errno;
-		unlink(temporary.String());
-		return status;
-	}
-	return B_OK;
+	BString error;
+	return r5_admin_set_driver_setting("radeon_hd", settingKeys, keyCount,
+		lines.String(), false, error);
+	// SPDX-SnippetEnd
 }

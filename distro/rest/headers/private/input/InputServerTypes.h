@@ -59,9 +59,115 @@
 // Admin port (r5_admin_send()). Login (uid 0) names the person on screen,
 // 0 for Sign in and the lock: "uid" int32.
 #define IS_R5_SET_INPUT_METHOD_UID		'Irmu'
-// A person's input method line (input_method_line) registers its
-// "messenger"; input_server keeps one per uid, named by the kernel.
-#define IS_R5_REGISTER_INPUT_METHOD_LINE	'Irml'
+// A person's input agent (input_agent, docs/MULTIUSER.md) registers its
+// "messenger"; input_server keeps one per uid, named by the kernel. The
+// message also carries that person's shortcuts as plain data, never an
+// archived object: "serial" int32, and for each shortcut a "key" int32 and a
+// "modifiers" B_RAW_TYPE table of kShortcutModifierTableSize bytes, one bit
+// for each modifier state (r5_shortcut_modifier_index()).
+#define IS_R5_REGISTER_INPUT_AGENT		'Irml'
+// The input agent of the person on screen gives back the events its
+// shortcut made: "event" BMessage, at most kMaxInjectedEvents.
+#define IS_R5_INJECT_INPUT_EVENTS		'Irie'
+// Sent to the input agent of the person on screen to start their screen
+// saver (/boot/system/bin/screen_blanker, as that person), with the token.
+// The agent's registration carries the person's screen saver settings:
+// "saver_flags" int32, "saver_blank_time" int64, "saver_blank_corner" and
+// "saver_never_corner" int32.
+#define IS_R5_START_SCREEN_SAVER		'Irss'
+// Sent to the input agent of the person on screen when a key event matches
+// one of their shortcuts: the event, plus "be:r5_shortcut" int32 (the index),
+// "be:r5_serial" int32, and the pointer as "be:r5_where" and
+// "be:r5_buttons".
+#define kShortcutIndexField				"be:r5_shortcut"
+#define kShortcutSerialField			"be:r5_serial"
+#define kShortcutWhereField				"be:r5_where"
+#define kShortcutButtonsField			"be:r5_buttons"
+// Set by input_server on the events an agent gave back, so they are not
+// matched against the shortcuts again; removed before they are sent on.
+#define kShortcutInjectedField			"be:r5_injected"
+// The agent's own random "token" (B_RAW_TYPE, kAgentTokenSize bytes), sent
+// with its registration over the admin port. input_server puts it in every
+// message it sends to the agent, so the agent can tell them from a message
+// another program wrote to its port.
+#define kAgentTokenField				"be:r5_token"
+#define kAgentTokenSize					32
+
+#define kMaxShortcuts					96
+	// 96 tables of 512 bytes fit in one admin request (64 KiB).
+#define kMaxInjectedEvents				64
+// 12 modifier states: four left keys, four right keys, caps, scroll and num
+// lock, and the menu key.
+#define kShortcutModifierStates			4096
+#define kShortcutModifierTableSize		(kShortcutModifierStates / 8)
+
+#ifdef __cplusplus
+#include <InterfaceDefs.h>
+
+/*!	The modifier state of  modifiers as an index into a shortcut's table.
+	The generic bits (B_SHIFT_KEY, ...) follow from the left and right keys;
+	a generic bit without a side counts as the left key.
+*/
+static inline uint32
+r5_shortcut_modifier_index(uint32 modifiers)
+{
+	static const uint32 kSides[4][3] = {
+		{ B_SHIFT_KEY, B_LEFT_SHIFT_KEY, B_RIGHT_SHIFT_KEY },
+		{ B_COMMAND_KEY, B_LEFT_COMMAND_KEY, B_RIGHT_COMMAND_KEY },
+		{ B_CONTROL_KEY, B_LEFT_CONTROL_KEY, B_RIGHT_CONTROL_KEY },
+		{ B_OPTION_KEY, B_LEFT_OPTION_KEY, B_RIGHT_OPTION_KEY }
+	};
+	uint32 index = 0;
+	for (int i = 0; i < 4; i++) {
+		bool left = (modifiers & kSides[i][1]) != 0;
+		bool right = (modifiers & kSides[i][2]) != 0;
+		if ((modifiers & kSides[i][0]) != 0 && !left && !right)
+			left = true;
+		if (left)
+			index |= 1 << i;
+		if (right)
+			index |= 1 << (4 + i);
+	}
+	if ((modifiers & B_CAPS_LOCK) != 0)
+		index |= 1 << 8;
+	if ((modifiers & B_SCROLL_LOCK) != 0)
+		index |= 1 << 9;
+	if ((modifiers & B_NUM_LOCK) != 0)
+		index |= 1 << 10;
+	if ((modifiers & B_MENU_KEY) != 0)
+		index |= 1 << 11;
+	return index;
+}
+
+
+//!	The modifiers word for a table index (the inverse of the call above).
+static inline uint32
+r5_shortcut_modifiers_for_index(uint32 index)
+{
+	static const uint32 kSides[4][3] = {
+		{ B_SHIFT_KEY, B_LEFT_SHIFT_KEY, B_RIGHT_SHIFT_KEY },
+		{ B_COMMAND_KEY, B_LEFT_COMMAND_KEY, B_RIGHT_COMMAND_KEY },
+		{ B_CONTROL_KEY, B_LEFT_CONTROL_KEY, B_RIGHT_CONTROL_KEY },
+		{ B_OPTION_KEY, B_LEFT_OPTION_KEY, B_RIGHT_OPTION_KEY }
+	};
+	uint32 modifiers = 0;
+	for (int i = 0; i < 4; i++) {
+		if ((index & (1 << i)) != 0)
+			modifiers |= kSides[i][0] | kSides[i][1];
+		if ((index & (1 << (4 + i))) != 0)
+			modifiers |= kSides[i][0] | kSides[i][2];
+	}
+	if ((index & (1 << 8)) != 0)
+		modifiers |= B_CAPS_LOCK;
+	if ((index & (1 << 9)) != 0)
+		modifiers |= B_SCROLL_LOCK;
+	if ((index & (1 << 10)) != 0)
+		modifiers |= B_NUM_LOCK;
+	if ((index & (1 << 11)) != 0)
+		modifiers |= B_MENU_KEY;
+	return modifiers;
+}
+#endif
 // SPDX-SnippetEnd
 #define SYSTEM_SHUTTING_DOWN			'SSDn'
 

@@ -73,8 +73,8 @@ static bool
 zink_asked()
 {
 	static const char* const kSettings[] = {
-		"/boot/home/config/settings/kernel/drivers/radeon_hd",
 		"/boot/system/settings/kernel/drivers/radeon_hd",
+		"/boot/home/config/settings/kernel/drivers/radeon_hd",
 	};
 	void* handle = NULL;
 	for (size_t i = 0; i < sizeof(kSettings) / sizeof(kSettings[0]); i++) {

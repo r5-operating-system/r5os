@@ -116,30 +116,32 @@ def main():
     with open(os.path.join(stage, "UserBootscript"), "w",
               newline="\n") as handle:
         # LINK_ARGS: e.g. "edit", only the StyledEdit scenarios
-        handle.write("#!/bin/sh\n/bin/sh /boot/home/stabtest %s "
-                     "> /boot/home/stabtest.txt 2>&1 &\n"
+        handle.write("#!/bin/sh\n/bin/sh /boot/home/users/user/stabtest %s "
+                     "> /boot/home/users/user/stabtest.txt 2>&1 &\n"
                      % os.environ.get("LINK_ARGS", ""))
     with open(os.path.join(stage, "radeon_hd"), "w", newline="\n") as handle:
         handle.write(os.environ.get("LINK_RADEON", RADEON))
-    settings = "myfs/home/config/settings"
+    settings = "myfs/home/users/user/config/settings"
     commands = [
         "mkdir " + settings, "mkdir %s/boot" % settings,
-        "mkdir %s/kernel" % settings, "mkdir %s/kernel/drivers" % settings,
-        "rm %s/kernel/drivers/radeon_hd" % settings,
-        "cp :%s/radeon_hd %s/kernel/drivers/radeon_hd" % (stage, settings),
+        "mkdir myfs/system/settings/kernel",
+        "mkdir myfs/system/settings/kernel/drivers",
+        "rm myfs/system/settings/kernel/drivers/radeon_hd",
+        "cp :%s/radeon_hd myfs/system/settings/kernel/drivers/radeon_hd"
+        % stage,
         "rm %s/boot/UserBootscript" % settings,
         "cp :%s/UserBootscript %s/boot/UserBootscript" % (stage, settings),
-        "rm myfs/home/stabtest",
-        "cp :%s/stabtest myfs/home/stabtest" % stage,
-        "mkdir myfs/home/stabtests",
-        "rm myfs/home/stabtests/window_stress",
-        "cp :%s/window_stress myfs/home/stabtests/window_stress" % tests,
-        "chmod 755 myfs/home/stabtests/window_stress"]
+        "rm myfs/home/users/user/stabtest",
+        "cp :%s/stabtest myfs/home/users/user/stabtest" % stage,
+        "mkdir myfs/home/users/user/stabtests",
+        "rm myfs/home/users/user/stabtests/window_stress",
+        "cp :%s/window_stress myfs/home/users/user/stabtests/window_stress" % tests,
+        "chmod 755 myfs/home/users/user/stabtests/window_stress"]
     # Try R5, as the test signs in (installer audit H1).
     r5_try_image.plant(stab.bfs, image, stage)
     text = stab.bfs(image, commands)
     if "Unmounting FS failed" in text or "window_stress" not in stab.bfs(
-            image, ["ls myfs/home/stabtests"]):
+            image, ["ls myfs/home/users/user/stabtests"]):
         print(text)
         print("FAIL bfs_shell did not plant the files")
         return 1

@@ -119,7 +119,7 @@ private:
 };
 
 
-// The step 4 switches, from ~/config/settings/kernel/drivers/radeon_hd (the
+// The step 4 switches, from /boot/system/settings/kernel/drivers/radeon_hd (the
 // file the compositor and boot-next use).
 bool r5_multi_screen_enabled();
 bool r5_multi_screen_test_output(uint32* width, uint32* height);
