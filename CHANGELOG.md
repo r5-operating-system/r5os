@@ -36,38 +36,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   - P21: libr5admin wipes replies before freeing them and checks one password at a time; `su` and `login` compare hashes in constant time.
   - P22: registrar, app_server and keystore_server no longer fall back to a guessable proxy secret; without random numbers they refuse verified senders.
   - P23: a locked keyring wipes its keys and password. Password text fields were already wiped by libbe (#5043).
+  - Empty stored passwords (owner's decision, 9 Dec 2026): `su`, `login` and `passwd`'s old-password check (`verify_password()` in `multiuser_utils.cpp`) and `r5_admin_verify_password()` (sudo_server, the administrator prompt's password, Login's password unlock, the old password in Users and Accounts) refuse an account whose stored password is empty, also on Try R5. So `su` to root, or to any account without a password, no longer works without a password. Sign in and the lock on Try R5 keep letting the medium's passwordless account in, through a check of their own in `LoginApp::ValidateLogin()`. On an installed R5 such an account still chooses a password on Sign in before its first desktop, as before. The recovery sign-in already refused it. `sshd` (OpenSSH package, not started by default) uses its own check with `PermitEmptyPasswords no` by default; `ftpd` (minimum image, not started) compares against `/etc/passwd`'s `x` and cannot sign anyone in.
 - **Mistakes fixed:** while editing, a shell here-document turned `\n` and `\0` into real line breaks and NUL bytes in three files; found by a literal check and fixed before the PR.
-- **Limits:** not built yet, not booted, no QEMU or VirtualBox run. The reply of `r5_admin_send()` and the registrar's internal messages can only be tied to a sender after P2. `su` and `login` still accept an empty stored password (Haiku behaviour), left for the owner to decide.
-- **Tested:** nothing ran. Every finding was checked against the code on `main` first.
-
-## 2026-12-09 - Accounts: no root shell at sign-in, safer admin prompts (accounts and privilege audit, all but P2)
-
-- **Problem:** the accounts and privilege audit (`docs/reviews/AUDIT-ACCOUNTS-PRIVILEGE-2026-12.md`) found 23 ways in which a program, a standard account or the guest could act as root or as another person. P2 (kernel port ownership and the two-step sender read) is another session's work and is not in this change.
-- **What changed:**
-  - P1: Ctrl+Alt+Del does nothing on Sign in and behind the lock. Team Monitor (`input_server`, copied into `distro/rest`) shows a standard person only their own programs; an administrator sees and may end all of them. Terminal and "restart the desktop" run as the person through Login. Force reboot: an administrator always, a standard person only when nobody else is signed in (owner's choices, 9 Dec 2026). The Menu key goes only to the shown person's Deskbar.
-  - P3: Login reads and writes a person's profile files (`config/settings/r5-account`) through `r5_admin_open_nofollow()`, never through a link, and only files the person owns.
-  - P4: the admin prompt's input filter also checks the `bytes` field, Tab and shortcut keys (key really down, keymap agrees).
-  - P5: VirtualBox shares are mounted under `/boot/system/var/vbox-shares/<uid>`; the Desktop link is made by the person, not by root.
-  - P6: the registrar ties a message runner to the team that made it; only that team (or root) changes or ends it, and a runner may only target a team of the same uid. Debugger alerts, package and system-object updates and "shutdown finished" are taken from root only.
-  - P7: the session log is root's own file in `/boot/system/var/log`, opened without following a link; `/tmp` gets the sticky bit; app_server's screen dump does not follow links.
-  - P8: Log out ends every program of the person; the "kept system teams" list trusted the program's own argv and is gone. Login matches programs by their image path.
-  - P9: net_server takes joins, leaves, saved networks, addresses and DNS only on its admin port. Join/leave: the shown person or an administrator; save/remove: an administrator; addresses, DNS and auto join: the lock opened. Saved passwords go to administrators only.
-  - P10: `wireless_networks` is 0600 root:root everywhere it is written.
-  - P11: a Yes lasts 15 minutes in the grant file and Login renews it while the program runs (it was ten years). Only DriveSetup itself may have DriveSetup started as root.
-  - P12: Print Screen does nothing in a window of uid 0 (Sign in, the lock, the admin prompt).
-  - P13: a keyring with its own password is sealed with it (Argon2id, XChaCha20-Poly1305); a wrong password opens nothing. The password field hides typing. A keyring saved before is sealed at its next save.
-  - P14: removing, listing and locking keyrings asks like the other keystore requests; a program is known by the SHA-256 of its file, not its path. Programs allowed before are asked once more.
-  - P15: sudo_server gives a socket client two seconds to send its token.
-  - P16: Login's password unlock answers only the person at the screen and waits 1 s up to 300 s after wrong passwords; sudo_server waits the same way per uid.
-  - P17: desktop links, the printer/swap/repository migration and the grant file never follow a person's links; delete refuses a person signed in on a hidden desktop; the registrar writes the password file 0600 from the first byte.
-  - P18: forgetting a Bluetooth device needs an administrator; disconnecting needs the person at the screen or an administrator (admin port).
-  - P19: a screen mode that is kept needs the lock, also for an administrator; a change for now (a game) stays free for the shown person (owner's choice, 9 Dec 2026).
-  - P20: an interpreter (sh, python, perl, ...) is never shown as a verified program in the admin prompt, so No stays the default.
-  - P21: libr5admin wipes replies before freeing them and checks one password at a time; `su` and `login` compare hashes in constant time.
-  - P22: registrar, app_server and keystore_server no longer fall back to a guessable proxy secret; without random numbers they refuse verified senders.
-  - P23: a locked keyring wipes its keys and password. Password text fields were already wiped by libbe (#5043).
-- **Mistakes fixed:** while editing, a shell here-document turned `\n` and `\0` into real line breaks and NUL bytes in three files; found by a literal check and fixed before the PR.
-- **Limits:** not built yet, not booted, no QEMU or VirtualBox run. The reply of `r5_admin_send()` and the registrar's internal messages can only be tied to a sender after P2. `su` and `login` still accept an empty stored password (Haiku behaviour), left for the owner to decide.
+- **Limits:** not built yet, not booted, no QEMU or VirtualBox run. The reply of `r5_admin_send()` and the registrar's internal messages can only be tied to a sender after P2. On Try R5 the passwordless account can no longer use `sudo`, `su`, `passwd` or the password field of Users and Accounts to set a password, because each needs the old password and there is none.
 - **Tested:** nothing ran. Every finding was checked against the code on `main` first.
 
 ## 2026-12-09 - Mail: Sendan design round 2 (look, compose, settings, Microsoft Graph)
