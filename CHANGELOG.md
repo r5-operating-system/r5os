@@ -10,6 +10,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-09 - Installer and Recovery: never the wrong disk, safer on a damaged disk
+
+- Problem: the audit of 9 Dec (`docs/reviews/AUDIT-INSTALLER-RECOVERY-2026-12-09.md`, A1 to A16) and open points of the December security audit (M3, L1, L3 to L7). Recovery could erase a BFS partition on another disk (A1); a disk just at the minimum size was erased before the installer found out it did not fit (A2); when the R5 partition did not start, the loader could start the recovery partition read-write with swap on it (A3); recovery mounted and copied from untrusted paths and followed links (A4, A5, A7, A8); a USB disk plugged in during recovery did not show (A6); several smaller leaks, crashes and texts (A9 to A16).
+- What changed:
+  - Recovery erases only on the disk it started from, and only R5's partition or a BFS volume there (`_PerformR5Erase`). When R5 cannot be read, Erase formats R5's partition right before the recovery partition (new `install_r5_partition_before()`), and with none the link is gray and the note points to the installation USB disk (owner's choice).
+  - The installer checks, before it erases anything, that R5 and a new 14 GB recovery partition fit, with the same rule the disk list uses (`install_erased_disk_fits()`, `install_room_next_to_recovery()`).
+  - The loader's automatic start skips the recovery partition (boot menu only), and the kernel mounts a recovery partition read-only under write_overlay even without the loader's recovery flag, so swap stays off.
+  - mount_server and DriveSetup never mount or change the recovery partition; in recovery only external disks mount, read-write without the question. New `r5_is_external_disk()` in libr5storage (USB, card reader, removable; never the start disk).
+  - Recovery reads the R5 volume without following links (`recovery_open()`), tries every BFS partition of its own disk, copies homes without links (counted and told), uses safe folder names on FAT, unmounts the USB disk after a copy, and wipes the typed password.
+  - Install log: opened without following a link, mode 0600, control characters replaced. Shadow, passwd, group and services are written atomically with mode 0600 where needed. Empty passwords are locked when an install stops halfway. makebootable runs without a shell.
+  - EFI boot entries: GPT header and entry CRCs and the backup table are checked; an entry is reused only when its description matches; a full BootOrder gives an error.
+  - NTFS and FAT checks bound their shifts and sizes; "users", "wheel" and "party" are reserved login names.
+  - A language change on "Check and install" goes back to the account screen, and Install needs a valid account; HomeLock keeps the owner's execute bit; empty Roll back explains itself; the mount warning names R5.
+- Not changed: the boot menu (`menu.cpp`: fallback to another recovery partition, rescan, Haiku help texts), M3 (mount race while NTFS is shrunk; fixed with "Install next to Windows", which stays gray), the Stop/finish race in the installer window (the worker only finishes after its last stop check, so "installed" is true), a file name FAT cannot hold still stops a copy, Restore stays "cannot do this yet".
+- Not built yet: no jam, no QEMU run. To be tested by the lead: two disks with Erase refused on the other disk, a disk at the minimum size, a damaged main partition at start, a USB disk plugged in during recovery.
+
 ## 2026-12-08 - Drivers: virtio-net reports link-state changes
 
 - Problem: the ethernet device module asks link-capable drivers for a

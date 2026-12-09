@@ -64,6 +64,7 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <image.h>
 #include <sys/stat.h>
 // Haiku's private BCopyEngine (headers/private/storage), not the
 // installer's own "CopyEngine.h".
@@ -449,17 +450,34 @@ arch_efi_default_prefix()
 status_t
 WorkerThread::_WriteBootSector(BPath &path)
 {
-	BPath bootPath;
-	find_directory(B_BEOS_BOOT_DIRECTORY, &bootPath);
-	BString command;
-	command.SetToFormat("makebootable \"%s\"", path.Path());
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// Each step names itself the same way (owner, 8 Dec 2026).
 	_SetStatusMessage(B_TRANSLATE("Installing bootloader"));
+	// makebootable by its full path, without a shell or a PATH lookup: the
+	// installer runs as root (installer security audit L7).
+	BPath makebootable;
+	status_t status = find_directory(B_SYSTEM_BIN_DIRECTORY, &makebootable);
+	if (status == B_OK)
+		status = makebootable.Append("makebootable");
+	if (status != B_OK)
+		return status;
+	const char* args[] = { makebootable.Path(), path.Path(), NULL };
+	thread_id thread = load_image(2, args, (const char**)environ);
+	if (thread < 0)
+		return thread;
+	status = resume_thread(thread);
+	if (status != B_OK) {
+		kill_thread(thread);
+		return status;
+	}
+	status_t exitStatus = B_ERROR;
+	status = wait_for_thread(thread, &exitStatus);
+	if (status != B_OK)
+		return status;
+	return exitStatus == 0 ? B_OK : B_ERROR;
 	// SPDX-SnippetEnd
-	return system(command.String());
 }
 
 
@@ -472,26 +490,40 @@ WorkerThread::_LaunchFinishScript(BPath &path)
 	_SetStatusMessage(B_TRANSLATE("Finishing installation"));
 	// SPDX-SnippetEnd
 
-	BString command;
-	command.SetToFormat("mkdir -p \"%s/system/cache/tmp\"", path.Path());
-	if (system(command.String()) != 0)
-		return B_ERROR;
-	command.SetToFormat("mkdir -p \"%s/system/packages/administrative\"",
-		path.Path());
-	if (system(command.String()) != 0)
-		return B_ERROR;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The same steps as Haiku's shell commands, done directly: no shell
+	// and no PATH lookup as root (installer security audit L7).
+	BPath cache(path.Path(), "system/cache/tmp");
+	status_t status = create_directory(cache.Path(), 0755);
+	if (status != B_OK)
+		return status;
+	BPath administrative(path.Path(), "system/packages/administrative");
+	status = create_directory(administrative.Path(), 0755);
+	if (status != B_OK)
+		return status;
 
 	// Ask for first boot processing of all the packages copied into the new
 	// installation, since by just copying them the normal package processing
 	// isn't done.  package_daemon will detect the magic file and do it.
-	command.SetToFormat("echo 'First Boot written by Installer.' > "
-		"\"%s/system/packages/administrative/FirstBootProcessingNeeded\"",
-		path.Path());
-	if (system(command.String()) != 0)
-		return B_ERROR;
+	BPath firstBoot(administrative.Path(), "FirstBootProcessingNeeded");
+	static const char* kFirstBoot = "First Boot written by Installer.\n";
+	status = r5_admin_replace_file(firstBoot.Path(), kFirstBoot,
+		strlen(kFirstBoot), 0644);
+	if (status != B_OK)
+		return status;
 
-	command.SetToFormat("rm -f \"%s/home/Desktop/Installer\"", path.Path());
-	return system(command.String());
+	// "rm -f": the entry itself, also a link; no error when it is not there.
+	BPath installerLink(path.Path(), "home/Desktop/Installer");
+	BEntry entry(installerLink.Path());
+	if (entry.Exists()) {
+		status = entry.Remove();
+		if (status != B_OK)
+			return status;
+	}
+	return B_OK;
+	// SPDX-SnippetEnd
 }
 
 
@@ -613,8 +645,15 @@ WorkerThread::_ProcessZipPackages(const char* sourcePath,
 			return B_NO_MEMORY;
 		}
 		BPath path;
-		entry.GetPath(&path);
-		status_t ret = unzipEngine->SetTo(path.Path(), targetPath);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// R5: no NULL path to the unzip engine (audit A12).
+		status_t ret = entry.GetPath(&path);
+		if (ret != B_OK)
+			return ret;
+		// SPDX-SnippetEnd
+		ret = unzipEngine->SetTo(path.Path(), targetPath);
 		if (ret != B_OK)
 			return ret;
 
@@ -975,7 +1014,11 @@ WorkerThread::_PrepareWholeDisk(partition_id deviceID, off_t minimum,
 		return status;
 	}
 	BPath path;
-	device.GetPath(&path);
+	if (device.GetPath(&path) != B_OK || path.Path() == NULL) {
+		install_log("Erase: the path of disk %" B_PRId32 " is not known",
+			deviceID);
+		return B_ENTRY_NOT_FOUND;
+	}
 	install_log("Erase: %s, %" B_PRIdOFF " bytes", path.Path(), device.Size());
 	if (_IsInstallationMedium(deviceID)) {
 		install_log("Erase: refused, it is the installation medium");
@@ -987,10 +1030,14 @@ WorkerThread::_PrepareWholeDisk(partition_id deviceID, off_t minimum,
 	}
 	if (minimum < install_minimum_floor())
 		minimum = install_minimum_floor();
-	if (device.Size() < minimum + R5_RECOVERY_PARTITION_SIZE) {
+	// The partition map, the EFI partition and the 1 MiB boundaries are
+	// counted too, before anything is deleted: a disk at the edge failed
+	// only after its partitions were gone (installer and recovery audit
+	// A2). The window greys such a disk by the same rule.
+	if (!install_erased_disk_fits(device.Size(), minimum)) {
 		install_log("Erase: refused, the disk is too small (%" B_PRIdOFF
-			" bytes needed with recovery)",
-			(off_t)(minimum + R5_RECOVERY_PARTITION_SIZE));
+			" bytes for R5 and its EFI partition, next to recovery)",
+			minimum);
 		return B_DEVICE_FULL;
 	}
 
@@ -1088,8 +1135,11 @@ WorkerThread::_PrepareWholeDisk(partition_id deviceID, off_t minimum,
 	// align them; Haiku's GPT module only aligns to 4 KiB.
 	off_t efiOffset = install_align_up(spaceOffset);
 	off_t efiSize = kR5EFISize;
+	// An EFI partition the map makes much smaller is refused, as R5's and
+	// recovery's partitions are (audit A2).
 	status = r5_create_partition(device, "Erase: EFI partition", efiOffset,
-		efiSize, 0, kInstallEFIType, "EFI", efiID, changed);
+		efiSize, kR5EFISize - kR5Alignment, kInstallEFIType, "EFI", efiID,
+		changed);
 	if (status != B_OK)
 		return status;
 	status = r5_initialize_partition(device, "Erase: EFI partition", efiID,
@@ -1123,11 +1173,11 @@ WorkerThread::_CreateR5AndRecovery(BDiskDevice& device, const char* step,
 {
 	bfsID = -1;
 	recoveryID = -1;
-	off_t end = (offset + size) / kR5Alignment * kR5Alignment;
+	// The same layout the window and the checks before an erase count
+	// with (install_room_next_to_recovery()).
+	off_t end = install_align_down(offset + size);
+	off_t bfsSize = install_room_next_to_recovery(offset, size);
 	offset = install_align_up(offset);
-	off_t bfsEnd = (end - R5_RECOVERY_PARTITION_SIZE) / kR5Alignment
-		* kR5Alignment;
-	off_t bfsSize = bfsEnd - offset;
 	BString r5Step;
 	r5Step.SetToFormat("%s: R5 partition", step);
 	BString recoveryStep;
@@ -1254,7 +1304,12 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 					? ", read-only" : "");
 			return B_NOT_ALLOWED;
 		}
-		if (partition->Size() < needed) {
+		// Without a recovery partition on the disk, R5 and a new one must
+		// fit in this partition as they are placed (1 MiB boundaries),
+		// before the partition is deleted to make room for them (audit A2).
+		if (partition->Size() < needed || (existingRecovery < 0
+				&& install_room_next_to_recovery(partition->Offset(),
+					partition->Size()) < minimum)) {
 			install_log("Partition: refused, %" B_PRIdOFF " bytes is too small",
 				partition->Size());
 			return B_DEVICE_FULL;
@@ -2006,6 +2061,9 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 /*!	Stages 2 to 5 on the mounted target. Returns the error _R5Error()
 	reported, or B_OK.
 */
+static status_t r5_lock_empty_passwords(const BPath& root);
+
+
 status_t
 WorkerThread::_InstallOnto(const BMessage& choices, const BPath& srcDirectory,
 	const BPath& targetDirectory, partition_id efiID, partition_id recoveryID,
@@ -2018,25 +2076,42 @@ WorkerThread::_InstallOnto(const BMessage& choices, const BPath& srcDirectory,
 	install_log("Install: target mounted at %s", targetDirectory.Path());
 
 	// 2. Copy. The copy engine stops itself when the person stops.
+	// Until the account step has worked, the copied image's administrator
+	// has no password, which an installed R5 lets the first person at the
+	// screen set at Sign in. A disk that stops before then must not start
+	// that way: every account without a password is locked (installer
+	// security audit L6).
 	status_t err = _CopySystem(srcDirectory, targetDirectory);
-	if (err != B_OK)
+	if (err != B_OK) {
+		r5_lock_empty_passwords(targetDirectory);
 		return _R5Error(err, R5_STAGE_COPY, true);
+	}
 
 	// "Setting up recovery": the same system on the recovery partition
 	// (docs/design/INSTALLER.md, section 16, screen n5r). Part of the copy
 	// stage: a failure there is a failed copy.
-	if (_R5Canceled())
+	if (_R5Canceled()) {
+		r5_lock_empty_passwords(targetDirectory);
 		return _R5Error(B_CANCELED, R5_STAGE_COPY, true);
+	}
 	err = _SetUpRecovery(srcDirectory, recoveryID);
-	if (err != B_OK)
+	if (err != B_OK) {
+		r5_lock_empty_passwords(targetDirectory);
 		return _R5Error(err, R5_STAGE_COPY, true);
+	}
 
 	// 3. The account.
-	if (_R5Canceled())
+	if (_R5Canceled()) {
+		r5_lock_empty_passwords(targetDirectory);
 		return _R5Error(B_CANCELED, R5_STAGE_ACCOUNT, true);
+	}
 	err = _CreateAccount(targetDirectory, choices);
-	if (err != B_OK)
+	if (err != B_OK) {
+		// See the copy above (L6).
+		status_t lock = r5_lock_empty_passwords(targetDirectory);
+		install_log("Account: empty passwords locked: %s", strerror(lock));
 		return _R5Error(err, R5_STAGE_ACCOUNT, true);
+	}
 
 	// 4. Language, keyboard and Wi-Fi.
 	if (_R5Canceled())
@@ -2077,30 +2152,24 @@ WorkerThread::_InstallOnto(const BMessage& choices, const BPath& srcDirectory,
 
 
 /*!	A small file at \a path under \a root, with \a mode; the folder on the
-	way is made. A file that is there is replaced.
+	way is made. A file that is there is replaced in one step with
+	r5_admin_replace_file() (libr5admin): a new file made with \a mode
+	from the start, never through a link, synced, then renamed over the old
+	one. So shadow is never readable by others for a moment, and a cut-off
+	write leaves the old file (installer and recovery audit A13).
 */
 static status_t
 r5_write_text_file(const BPath& root, const char* path, const char* text,
 	mode_t mode)
 {
 	BPath file(root.Path(), path);
+	status_t status = file.InitCheck();
+	if (status != B_OK)
+		return status;
 	BPath parent;
 	if (file.GetParent(&parent) == B_OK)
 		create_directory(parent.Path(), 0755);
-	BFile target(file.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-	status_t status = target.InitCheck();
-	if (status != B_OK)
-		return status;
-	size_t length = strlen(text);
-	ssize_t written = target.Write(text, length);
-	if (written < 0)
-		return (status_t)written;
-	if ((size_t)written != length)
-		return B_IO_ERROR;
-	status = target.SetPermissions(mode);
-	if (status == B_OK)
-		status = target.Sync();
-	return status;
+	return r5_admin_replace_file(file.Path(), text, strlen(text), mode);
 }
 
 
@@ -2137,6 +2206,39 @@ r5_read_lines(const BPath& root, const char* path, BStringList& lines)
 		lines.Remove(lines.CountStrings() - 1);
 	}
 	return B_OK;
+}
+
+
+/*!	Every account in the shadow file under \a root with an empty password
+	gets "!", a locked password that nothing matches. For a disk whose
+	account step failed (installer security audit L6). B_OK when there is
+	no shadow file.
+*/
+static status_t
+r5_lock_empty_passwords(const BPath& root)
+{
+	static const char* kShadow = "system/settings/etc/shadow";
+	BStringList shadow;
+	status_t status = r5_read_lines(root, kShadow, shadow);
+	if (status == ENOENT)
+		return B_OK;
+	if (status != B_OK)
+		return status;
+	bool changed = false;
+	for (int32 i = 0; i < shadow.CountStrings(); i++) {
+		BStringList fields;
+		shadow.StringAt(i).Split(":", false, fields);
+		if (fields.CountStrings() < 2 || !fields.StringAt(1).IsEmpty())
+			continue;
+		fields.Replace(1, "!");
+		shadow.Replace(i, fields.Join(":"));
+		changed = true;
+	}
+	if (!changed)
+		return B_OK;
+	BString text = shadow.Join("\n");
+	text << '\n';
+	return r5_write_text_file(root, kShadow, text.String(), 0600);
 }
 
 
@@ -2335,20 +2437,30 @@ WorkerThread::_PerformR5Erase(const BMessage& message)
 	if (status != B_OK)
 		return _R5Error(status, R5_STAGE_PREPARE, false);
 	// Never the volume recovery runs from, never the recovery partition,
-	// and only R5's own kind of volume.
+	// and only R5's own kind of volume. Only on the disk recovery started
+	// from: never a partition of another disk, whatever the window sent
+	// (installer and recovery audit A1). Without knowing that disk, nothing
+	// is erased. A BFS volume, or R5's partition right before the recovery
+	// partition when its file system is damaged or gone (audit A10).
 	BDiskDevice bootDevice;
 	BPartition* bootPartition;
 	bool refused = fDDRoster.FindPartitionByMountPoint(BOOT_PATH, &bootDevice,
 			&bootPartition) != B_OK
+		|| device.ID() != bootDevice.ID()
 		|| bootPartition->ID() == id
 		|| r5_is_recovery_partition_type(partition->Type())
 		|| partition->IsDevice() || partition->IsReadOnly()
-		|| partition->CountChildren() > 0
-		|| partition->ContentType() == NULL
-		|| strcmp(partition->ContentType(), kPartitionTypeBFS) != 0;
+		|| partition->CountChildren() > 0;
+	if (!refused) {
+		bool bfs = partition->ContentType() != NULL
+			&& strcmp(partition->ContentType(), kPartitionTypeBFS) == 0;
+		BPartition* r5 = install_r5_partition_before(
+			bootDevice.FindDescendant(bootPartition->ID()));
+		refused = !bfs && (r5 == NULL || r5->ID() != id);
+	}
 	if (refused) {
 		install_log("Erase from recovery: refused, partition %" B_PRId32
-			" is not an R5 volume", id);
+			" is not an R5 volume on the disk recovery started from", id);
 		return _R5Error(B_NOT_ALLOWED, R5_STAGE_PREPARE, false);
 	}
 	if (partition->IsMounted()) {
