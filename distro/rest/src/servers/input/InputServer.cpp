@@ -229,7 +229,8 @@ InputServer::InputServer()
 	fInputMethodUid(0),
 	fInputMethodLineShown(false),
 	fGuardKnown(0),
-	fStampReady(false)
+	fStampReady(false),
+	fInjectedButtons(false)
 // SPDX-SnippetEnd
 {
 // SPDX-SnippetBegin
@@ -1618,8 +1619,33 @@ InputServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 			return;
 		}
 		bool locked = request->GetBool("locked", false);
-		atomic_set(&self->fPointerGuarded, locked ? 1 : 0);
+		// Under the lock _UpdateMouseAndKeys() decides with: an injected
+		// event is either taken before the guard, and its button is let go
+		// here, or dropped after it (review A, finding 1).
+		bool releaseButtons = false;
+		BPoint where;
+		{
+			BAutolock _(sInputStateLocker);
+			atomic_set(&self->fPointerGuarded, locked ? 1 : 0);
+			if (locked && self->fInjectedButtons) {
+				self->fInjectedButtons = false;
+				releaseButtons = true;
+				where = self->fMousePos;
+			}
+		}
 		atomic_set(&self->fGuardKnown, 1);
+		if (releaseButtons) {
+			// A button an agent pressed is not held over the secure
+			// screen: the app_server's last mouse state is what
+			// r5_admin_new_input_filter() takes for a real click.
+			BMessage* up = new(std::nothrow) BMessage(B_MOUSE_UP);
+			if (up != NULL) {
+				up->AddPoint("where", where);
+				up->AddInt32("buttons", 0);
+				if (self->EnqueueDeviceMessage(up) != B_OK)
+					delete up;
+			}
+		}
 		reply->AddInt32("status", B_OK);
 		return;
 	}
@@ -1850,6 +1876,9 @@ InputServer::_InjectEvents(BMessage* request, const r5_admin_sender& sender)
 			return B_NO_MEMORY;
 		copy->RemoveName(kShortcutInjectedField);
 		copy->AddBool(kShortcutInjectedField, true);
+		// The key states are input_server's own (_SanitizeEvents() adds
+		// them): a program must not say which keys are held down.
+		copy->RemoveName("states");
 		if (EnqueueDeviceMessage(copy) != B_OK) {
 			delete copy;
 			return B_NO_MEMORY;
@@ -1879,13 +1908,12 @@ InputServer::_MatchShortcuts(EventList& events)
 			case B_UNMAPPED_KEY_UP:
 				break;
 			default:
-				event->RemoveName(kShortcutInjectedField);
 				continue;
 		}
-		if (event->HasBool(kShortcutInjectedField)) {
-			event->RemoveName(kShortcutInjectedField);
+		// The mark stays until _DispatchEvent(): an injected event never
+		// sets the key states (_UpdateMouseAndKeys()).
+		if (event->HasBool(kShortcutInjectedField))
 			continue;
-		}
 		if (agent == NULL || agent->keys.empty())
 			continue;
 
@@ -1913,6 +1941,19 @@ InputServer::_MatchShortcuts(EventList& events)
 			shortcut.AddData(kAgentTokenField, B_RAW_TYPE, agent->token,
 				kAgentTokenSize);
 			agent->messenger.SendMessage(&shortcut, (BHandler*)NULL, 0);
+
+			// This is the real key, and what the agent gives back is not
+			// trusted with the key states: they are taken from here.
+			{
+				BAutolock stateLock(sInputStateLocker);
+				fKeyInfo.modifiers = (uint32)modifiers;
+				const void* states;
+				ssize_t size;
+				if (event->FindData("states", B_UINT8_TYPE, &states, &size)
+						== B_OK && size == sizeof(fKeyInfo.key_states)) {
+					memcpy(fKeyInfo.key_states, states, size);
+				}
+			}
 
 			// The agent gives back what the shortcut keeps or makes.
 			events.RemoveItemAt(index--);
@@ -2776,6 +2817,22 @@ InputServer::_EventLoop()
 			fEventQueueLock.Unlock();
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Every team may write to this port, and input_server only writes
+		// empty wake-ups to it (EnqueueDeviceMessage(),
+		// EnqueueMethodMessage()). An event in the message itself came
+		// from another program: it would reach the focused window as a
+		// real key or click and set the key states that the administrator
+		// prompt trusts (review A, finding 1). It is dropped.
+		if (length > 0) {
+			PRINTERR(("InputServer: dropped an event written to the event "
+				"port by another team\n"));
+			length = 0;
+		}
+// SPDX-SnippetEnd
+
 		if (length > 0) {
 			BMessage* event = new BMessage;
 
@@ -2814,6 +2871,21 @@ InputServer::_UpdateMouseAndKeys(EventList& events)
 {
 	for (int32 index = 0;BMessage* event = (BMessage*)events.ItemAt(index);
 			index++) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Events an input agent gave back (_InjectEvents()) never set the
+		// key states, which get_key_info() reports as the keys really held
+		// down, and are dropped once Sign in, the lock or the administrator
+		// prompt is on screen, also when they were queued before
+		// (review A, finding 1).
+		bool injected = event->HasBool(kShortcutInjectedField);
+		if (injected && _SecureScreen()) {
+			events.RemoveItemAt(index--);
+			delete event;
+			continue;
+		}
+// SPDX-SnippetEnd
 		switch (event->what) {
 			case B_MOUSE_DOWN:
 			case B_MOUSE_UP:
@@ -2823,10 +2895,17 @@ InputServer::_UpdateMouseAndKeys(EventList& events)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 				BAutolock _(sInputStateLocker);
+				if (injected && _SecureScreen()) {
+					// The guard came on since the check above.
+					events.RemoveItemAt(index--);
+					delete event;
+					continue;
+				}
 				event->FindPoint("where", &fMousePos);
 				if (event->FindInt32("buttons", &sMouseButtons) != B_OK
 					&& event->what == B_MOUSE_UP)
 					sMouseButtons = 0;
+				fInjectedButtons = injected && sMouseButtons != 0;
 // SPDX-SnippetEnd
 				break;
 			}
@@ -2842,13 +2921,14 @@ InputServer::_UpdateMouseAndKeys(EventList& events)
 					BAutolock _(sInputStateLocker);
 					// update modifiers
 					uint32 modifiers;
-					if (event->FindInt32("modifiers", (int32*)&modifiers) == B_OK)
+					if (!injected && event->FindInt32("modifiers",
+							(int32*)&modifiers) == B_OK)
 						fKeyInfo.modifiers = modifiers;
 
 					// update key states
 					const uint8 *data;
 					ssize_t size;
-					if (event->FindData("states", B_UINT8_TYPE,
+					if (!injected && event->FindData("states", B_UINT8_TYPE,
 							(const void**)&data, &size) == B_OK) {
 						PRINT(("updated keyinfo\n"));
 						if (size == sizeof(fKeyInfo.key_states))
@@ -3197,6 +3277,11 @@ InputServer::_DispatchEvent(BMessage* event)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+	// An injected event (_InjectEvents()) gets the key states but never
+	// sets them; the mark is input_server's own and is not sent on.
+	bool injected = event->HasBool(kShortcutInjectedField);
+	event->RemoveName(kShortcutInjectedField);
+
 	switch (event->what) {
 		case B_MOUSE_MOVED:
 		case B_MOUSE_DOWN:
@@ -3231,9 +3316,10 @@ InputServer::_DispatchEvent(BMessage* event)
 			BAutolock _(sInputStateLocker);
 			// update or add modifiers
 			uint32 modifiers;
-			if (event->FindInt32("modifiers", (int32*)&modifiers) == B_OK)
-				fKeyInfo.modifiers = modifiers;
-			else
+			if (event->FindInt32("modifiers", (int32*)&modifiers) == B_OK) {
+				if (!injected)
+					fKeyInfo.modifiers = modifiers;
+			} else
 				event->AddInt32("modifiers", fKeyInfo.modifiers);
 
 			// update or add key states
@@ -3242,7 +3328,7 @@ InputServer::_DispatchEvent(BMessage* event)
 			if (event->FindData("states", B_UINT8_TYPE,
 					(const void**)&data, &size) == B_OK) {
 				PRINT(("updated keyinfo\n"));
-				if (size == sizeof(fKeyInfo.key_states))
+				if (!injected && size == sizeof(fKeyInfo.key_states))
 					memcpy(fKeyInfo.key_states, data, size);
 			} else {
 				event->AddData("states", B_UINT8_TYPE, fKeyInfo.key_states,

@@ -194,8 +194,10 @@ DesktopSettingsPrivate::_GetPath(BPath& path)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// The person's own folder. A desktop of uid 0 (Sign in) uses the
-	// administrator's home, as before. Only the name is made here: every
+	// The person's own folder. A desktop of uid 0 (Sign in) uses root's
+	// own home: find_directory() gives /boot/system/var/root for uid 0
+	// since the home layout of 9 Dec 2026, the folder the registrar uses
+	// too (review A, finding 7). Only the name is made here: every
 	// file is read and written by r5_admin_read_home_file() and
 	// r5_admin_replace_home_file(), which open each folder from the home
 	// down without following a link, make missing ones for the owner of the
