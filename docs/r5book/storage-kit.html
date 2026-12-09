@@ -76,6 +76,25 @@ status_t r5_find_documents_directory(BPath* path, bool create = false,
 			<p>Added 7 Dec 2026. Writan and the PDF printer use it.</p>
 		</section>
 
+		<section class="entry" id="old-home-path">
+			<div class="entry-header"><h2>r5_update_old_home_path</h2><span class="kind">function</span></div>
+			<p>Until 9 Dec 2026 the administrator's home was <code class="inline">/boot/home</code>. It is now
+			<code class="inline">/boot/home/users/&lt;name&gt;</code>, like every other home, and a path that a
+			program stored before then points to the wrong place.</p>
+			<div class="member"><div class="sig">bool r5_update_old_home_path(BString&amp; path);</div>
+				<p>When <code class="inline">path</code> is <code class="inline">/boot/home</code> or a path in it that is
+				not under <code class="inline">/boot/home/users</code> or <code class="inline">/boot/home/Shared</code>,
+				it becomes the same place in the home of the person the program runs as
+				(<code class="inline">find_directory(B_USER_DIRECTORY)</code>), and the result is
+				<code class="inline">true</code>. Any other path stays as it is, and the result is
+				<code class="inline">false</code>. It reads nothing on disk but the home's location.</p></div>
+<pre class="code">BString folder;
+<span class="k">if</span> (settings.FindString(<span class="s">"download path"</span>, &amp;folder) == B_OK
+	&amp;&amp; r5_update_old_home_path(folder))
+	settings.ReplaceString(<span class="s">"download path"</span>, folder);</pre>
+			<p>Added 9 Dec 2026. Mail and WebPositive use it for their stored folders.</p>
+		</section>
+
 		<section class="entry" id="BSystemCheck">
 			<div class="entry-header"><h2>BSystemCheck</h2><span class="kind">class</span></div>
 			<table class="facts">
