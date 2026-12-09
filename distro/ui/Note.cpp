@@ -175,10 +175,7 @@ BNote::Draw(BRect updateRect)
 	}
 	// The corners outside the round box show the parent, glass too: the
 	// view has a transparent background (docs/APPEARANCE-KIT.md).
-	SetHighColor(fill);
-	FillRoundRect(bounds, radius, radius);
-	SetHighColor(edge);
-	StrokeRoundRect(bounds, radius, radius);
+	r5ui_fill_framed(this, bounds, radius, edge, fill);
 
 	BFont font;
 	GetFont(&font);
