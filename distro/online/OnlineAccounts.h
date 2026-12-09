@@ -15,6 +15,7 @@
 
 #include <Archivable.h>
 #include <Messenger.h>
+#include <OS.h>
 #include <String.h>
 #include <StringList.h>
 
@@ -131,6 +132,18 @@ private:
 /*!	The sign-in in the browser (OAuth 2.0 with PKCE and a loopback answer,
 	RFC 6749, 7636 and 8252), in the shape of BAlert. The answer is a
 	BMessage: "status" (int32), and on success "account id" (string).
+
+	With \a accountID it signs that account in again. The provider lets
+	the person choose an address there; when the address that comes back
+	is not the account's (compared without case), the answer is
+	B_NOT_ALLOWED and nothing is stored. Another address is a new account:
+	a request without an account id.
+
+	The caller owns the request, also after Go(BInvoker*): the request
+	never deletes itself. Delete it once the invoker's message came, or
+	earlier to stop the sign-in: the destructor cancels it and waits until
+	its thread has ended, so no message comes after that. Cancel() is safe
+	at any time.
 */
 class BSignInRequest {
 public:
@@ -143,13 +156,20 @@ public:
 			// Waits until the person answered in the browser, or the
 			// request was cancelled or timed out.
 			status_t			Go(BMessage* answer = NULL);
-			// Returns at once; the invoker's message gets the answer's
-			// fields. The request deletes itself when it is done.
+			// Returns at once; the invoker's message gets "status" and
+			// "account id" when the sign-in ends. The request takes the
+			// invoker in every case. When this Go() fails (InitCheck(),
+			// B_BUSY while a sign-in is still going, or no thread), the
+			// invoker is deleted at once, no message comes, and the
+			// request is still the caller's to delete.
 			status_t			Go(BInvoker* invoker);
+			// Stops a sign-in that still waits for the browser; its
+			// answer is B_CANCELED.
 			void				Cancel();
 
 private:
 			status_t			_Run(BMessage& answer);
+			void				_WaitForThread();
 	static	status_t			_Thread(void* self);
 
 			BString				fProvider;
@@ -158,8 +178,10 @@ private:
 			int					fListener;
 			int32				fCancelled;
 			status_t			fInitStatus;
+			thread_id			fThread;
+			int32				fRunning;
 
-			uint32				_reserved[4];
+			uint32				_reserved[2];
 };
 
 
