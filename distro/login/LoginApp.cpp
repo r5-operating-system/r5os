@@ -1105,11 +1105,16 @@ LoginApp::TryLogin(BMessage* message)
 			// Issue #4644: the first walk of /boot/home runs on its own
 			// thread; this sign-in goes on when it is done
 			// (_HomeWalkDone()), before anything uses the person's files.
+			// Since the home layout of 9 Dec 2026 it moves the files of
+			// the administrator of an older disk from /boot/home to
+			// /boot/home/users/<name>, whoever signs in first.
+			BString walkName;
 			uid_t walkUid = 0;
 			gid_t walkGid = 0;
 			if (status == B_OK && message != fPendingLogin
-				&& first_home_walk_needed(walkUid, walkGid)) {
-				status = _StartHomeWalk(message, walkUid, walkGid);
+				&& home_layout_move_needed(walkName, walkUid, walkGid)) {
+				status = _StartHomeWalk(message, walkName.String(), walkUid,
+					walkGid);
 				if (status == B_OK) {
 					wiper.Keep();
 					return;
@@ -2032,14 +2037,12 @@ LoginApp::_StartVirtualBoxGuest(const char* login)
 static bool
 gpu_selftest_requested()
 {
-	char path[B_PATH_NAME_LENGTH];
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, -1, false, path,
-			sizeof(path)) != B_OK)
-		return false;
-	if (strlcat(path, "/kernel/drivers/radeon_hd", sizeof(path))
-			>= sizeof(path))
-		return false;
-	FILE* file = fopen(path, "r");
+	// The computer's driver settings (home layout, 9 Dec 2026, R5 Operating
+	// System Contributors): Login is uid 0, and root's own settings are not
+	// these. The old place in /boot/home until R5 2027.1.
+	FILE* file = fopen("/boot/system/settings/kernel/drivers/radeon_hd", "r");
+	if (file == NULL)
+		file = fopen("/boot/home/config/settings/kernel/drivers/radeon_hd", "r");
 	if (file == NULL)
 		return false;
 	bool on = false;
@@ -2381,6 +2384,7 @@ stop_teams_of_uid(uid_t uid)
 
 
 struct HomeWalkJob {
+	BString		name;
 	uid_t		uid;
 	gid_t		gid;
 	BMessenger	view;
@@ -2408,8 +2412,8 @@ static status_t
 home_walk_thread(void* data)
 {
 	HomeWalkJob* job = (HomeWalkJob*)data;
-	status_t status = own_first_home(job->uid, job->gid,
-		&home_walk_progress_report, job);
+	status_t status = move_first_home(job->name.String(), job->uid,
+		job->gid, &home_walk_progress_report, job);
 	r5_session_log("home walk for uid %d: %s", (int)job->uid,
 		strerror(status));
 	BMessage* done = login_local_message(kHomeWalkDone);
@@ -2422,13 +2426,15 @@ home_walk_thread(void* data)
 
 
 status_t
-LoginApp::_StartHomeWalk(BMessage* message, uid_t uid, gid_t gid)
+LoginApp::_StartHomeWalk(BMessage* message, const char* name, uid_t uid,
+	gid_t gid)
 {
 	if (fHomeWalkThread >= 0 || fPendingLogin != NULL)
 		return B_BUSY;
 	HomeWalkJob* job = new(std::nothrow) HomeWalkJob;
 	if (job == NULL)
 		return B_NO_MEMORY;
+	job->name = name;
 	job->uid = uid;
 	job->gid = gid;
 	job->view = message->ReturnAddress();

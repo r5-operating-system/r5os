@@ -16,7 +16,7 @@
 # a pixel of the main screen), "rel DX DY" (relative mouse steps, to reach
 # the left screen) and "click left|right".
 
-out=/boot/home/mstests
+out=/boot/home/users/user/mstests
 mkdir -p "$out"
 say() { echo "mstest: $*" > /dev/dprintf 2> /dev/null; }
 note() { echo "$*" >> "$out/notes.txt"; }

@@ -1,11 +1,11 @@
 #!/bin/sh
-# Planted as /boot/home/aomitest. The host watches /dev/dprintf for "aomi:".
+# Planted as /boot/home/users/user/aomitest. The host watches /dev/dprintf for "aomi:".
 mkdir /tmp/aomitest.lock 2>/dev/null || exit 0
 echo "aomi: start" > /dev/dprintf
 sleep 4
 screenmode 1280 800 32 >/dev/null 2>&1
-ifconfig /dev/net/virtio/0 inet 10.0.2.15 netmask 255.255.255.0 up >/boot/home/ifconfig.txt 2>&1
-route add default 10.0.2.2 >/boot/home/route.txt 2>&1
+ifconfig /dev/net/virtio/0 inet 10.0.2.15 netmask 255.255.255.0 up >/boot/home/users/user/ifconfig.txt 2>&1
+route add default 10.0.2.2 >/boot/home/users/user/route.txt 2>&1
 mkdir -p /boot/system/settings/network
 printf 'nameserver 10.0.2.3\n' > /boot/system/settings/network/resolv.conf
 echo "aomi: net-set" > /dev/dprintf
@@ -13,11 +13,11 @@ echo "aomi: net-set" > /dev/dprintf
 export GALLIUM_DRIVER=zink
 export LIBGL_ALWAYS_SOFTWARE=1
 export R5_GL_TRACE=1
-export AOMI_LOG=/boot/home/aomi-events.log
+export AOMI_LOG=/boot/home/users/user/aomi-events.log
 rm -f "$AOMI_LOG"
 
 AOMI=/boot/system/apps/Aomi
-HELPER=/boot/home/aomi-test-helper
+HELPER=/boot/home/users/user/aomi-test-helper
 chmod +x "$HELPER" 2>/dev/null || true
 
 wait_log() {
@@ -47,10 +47,10 @@ else
 fi
 
 # Render HVIF app icon preview (64, 32, 16 px on white and black)
-"$HELPER" icon-preview /boot/home/aomi-icon-preview.ppm >/boot/home/icon-preview.txt 2>&1 || true
+"$HELPER" icon-preview /boot/home/users/user/aomi-icon-preview.ppm >/boot/home/users/user/icon-preview.txt 2>&1 || true
 
 # 1. Start Aomi on example.com and wait until first Servo frame + load finished
-"$AOMI" "https://example.com" >/boot/home/aomi.txt 2>&1 &
+"$AOMI" "https://example.com" >/boot/home/users/user/aomi.txt 2>&1 &
 AOMI_PID=$!
 wait_log "title tab=0" 150 || true
 sleep 3
@@ -93,11 +93,11 @@ sleep 2
 
 # 2. Theme switch stress test: Light -> Dark -> Light -> Dark
 echo "aomi: theme-switch-start pid=$AOMI_PID" > /dev/dprintf
-"$HELPER" theme dark >> /boot/home/aomi-helper.txt 2>&1
+"$HELPER" theme dark >> /boot/home/users/user/aomi-helper.txt 2>&1
 sleep 2
-"$HELPER" theme light >> /boot/home/aomi-helper.txt 2>&1
+"$HELPER" theme light >> /boot/home/users/user/aomi-helper.txt 2>&1
 sleep 2
-"$HELPER" theme dark >> /boot/home/aomi-helper.txt 2>&1
+"$HELPER" theme dark >> /boot/home/users/user/aomi-helper.txt 2>&1
 sleep 2
 if kill -0 "$AOMI_PID" 2>/dev/null; then
 	echo "aomi: theme-switch-alive=yes" > /dev/dprintf
@@ -146,7 +146,7 @@ sleep 5
 echo "aomi: shot tech-dark" > /dev/dprintf
 sleep 1
 
-"$HELPER" theme light >> /boot/home/aomi-helper.txt 2>&1
+"$HELPER" theme light >> /boot/home/users/user/aomi-helper.txt 2>&1
 sleep 4
 echo "aomi: shot tech-light" > /dev/dprintf
 sleep 1
@@ -157,7 +157,7 @@ echo "aomi: shot about-light" > /dev/dprintf
 sleep 1
 
 # 5. Font scaling test: 18 pt (page + newtab), then back to 12 pt
-"$HELPER" font 18 >> /boot/home/aomi-helper.txt 2>&1
+"$HELPER" font 18 >> /boot/home/users/user/aomi-helper.txt 2>&1
 sleep 2
 echo "aomi: shot font18-page" > /dev/dprintf
 sleep 1
@@ -166,7 +166,7 @@ sleep 2
 echo "aomi: shot font18-newtab" > /dev/dprintf
 sleep 1
 "$AOMI" --close-tab 1 >/dev/null 2>&1
-"$HELPER" font 12 >> /boot/home/aomi-helper.txt 2>&1
+"$HELPER" font 12 >> /boot/home/users/user/aomi-helper.txt 2>&1
 sleep 2
 
 # 6. Probe pages in existing Servo WebView (--go) + close middle tab while loading
@@ -221,24 +221,24 @@ sleep 2
 sleep 2
 "$AOMI" --download "https://example.com/" >/dev/null 2>&1
 sleep 4
-DL_COUNT=$(ls -1 /boot/home/Desktop/* 2>/dev/null | wc -l)
-BM_COUNT=$(ls -1 /boot/home/config/settings/WebPositive/Bookmarks/* 2>/dev/null | wc -l)
+DL_COUNT=$(ls -1 /boot/home/users/user/Desktop/* 2>/dev/null | wc -l)
+BM_COUNT=$(ls -1 /boot/home/users/user/config/settings/WebPositive/Bookmarks/* 2>/dev/null | wc -l)
 echo "aomi: func-check downloads=$DL_COUNT bookmarks=$BM_COUNT" > /dev/dprintf
 
 # 8. Technical JSON check
-"$AOMI" --technical-json > /boot/home/aomi-tech.json 2>/dev/null
+"$AOMI" --technical-json > /boot/home/users/user/aomi-tech.json 2>/dev/null
 if [ -s /tmp/aomi-technical.json ]; then
-	cp /tmp/aomi-technical.json /boot/home/aomi-tech-live.json
+	cp /tmp/aomi-technical.json /boot/home/users/user/aomi-tech-live.json
 fi
-echo "aomi: tech-json-bytes=$(wc -c < /boot/home/aomi-tech.json 2>/dev/null || echo 0)" > /dev/dprintf
+echo "aomi: tech-json-bytes=$(wc -c < /boot/home/users/user/aomi-tech.json 2>/dev/null || echo 0)" > /dev/dprintf
 if command -v python3 >/dev/null 2>&1; then
-	python3 -m json.tool /boot/home/aomi-tech.json >/dev/null 2>&1 && echo "aomi: tech-json-valid=yes" > /dev/dprintf || echo "aomi: tech-json-valid=NO" > /dev/dprintf
+	python3 -m json.tool /boot/home/users/user/aomi-tech.json >/dev/null 2>&1 && echo "aomi: tech-json-valid=yes" > /dev/dprintf || echo "aomi: tech-json-valid=NO" > /dev/dprintf
 fi
-head -c 600 /boot/home/aomi-tech.json | tr '\n' ' ' > /tmp/tech-one.txt
+head -c 600 /boot/home/users/user/aomi-tech.json | tr '\n' ' ' > /tmp/tech-one.txt
 echo "aomi: tech-json=$(cat /tmp/tech-one.txt)" > /dev/dprintf
 
 # Dump R5_GL_TRACE / GL renderer lines
-grep -i -E 'zink|llvmpipe|r5-servo gl|protocol' /boot/home/aomi.txt 2>/dev/null | head -n 10 | while IFS= read -r line; do
+grep -i -E 'zink|llvmpipe|r5-servo gl|protocol' /boot/home/users/user/aomi.txt 2>/dev/null | head -n 10 | while IFS= read -r line; do
 	echo "aomi: gl $line" > /dev/dprintf
 done
 

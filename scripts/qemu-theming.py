@@ -8,7 +8,7 @@ Save as theme, and the dark desktop, on Lavapipe without the owner.
 Run in WSL on a private copy of r5-os.image:
 
   1. copies IMAGE to OUT/theme.image and plants, with bfs_shell,
-     scripts/theming-guest.sh as /boot/home/thtest, a UserBootscript that
+     scripts/theming-guest.sh as /boot/home/users/user/thtest, a UserBootscript that
      starts it after Sign in, and the radeon_hd settings (the Lavapipe
      compositor, gpu_debug true for the compare);
   2. boots QEMU (KVM, usb-tablet, serial to OUT/serial.log, QMP), presses
@@ -166,8 +166,8 @@ def main():
     files = {
         "radeon_hd": "gpu_debug true\ngpu_compositor_lavapipe true\n",
         "kernel": "syslog_time_stamps true\nsyslog_max_size 4M\n",
-        "UserBootscript": "#!/bin/sh\n/bin/sh /boot/home/thtest %s"
-                          " > /boot/home/thtest.txt 2>&1 &\n"
+        "UserBootscript": "#!/bin/sh\n/bin/sh /boot/home/users/user/thtest %s"
+                          " > /boot/home/users/user/thtest.txt 2>&1 &\n"
                           % ("tabs" if tabs
                              else ("safe-menus" if safe else "menus") if menus
                              else "safe" if safe else "menu" if menu else ""),
@@ -176,15 +176,15 @@ def main():
     for name, text in files.items():
         with open(os.path.join(stage, name), "w", newline="\n") as f:
             f.write(text)
-    drivers = "myfs/home/config/settings/kernel/drivers"
-    boot = "myfs/home/config/settings/boot"
+    drivers = "myfs/system/settings/kernel/drivers"
+    boot = "myfs/home/users/user/config/settings/boot"
     planted = {
         drivers + "/radeon_hd": "radeon_hd",
         drivers + "/kernel": "kernel",
         boot + "/UserBootscript": "UserBootscript",
-        "myfs/home/thtest": "thtest",
+        "myfs/home/users/user/thtest": "thtest",
     }
-    commands = ["mkdir myfs/home/config/settings/kernel", "mkdir " + drivers,
+    commands = ["mkdir myfs/system/settings/kernel", "mkdir " + drivers,
                 "mkdir " + boot]
     for target, name in planted.items():
         commands += ["rm " + target, "cp :%s/%s %s" % (stage, name, target)]
@@ -288,8 +288,8 @@ def main():
             qemu.kill()
 
     text = bfs(image, ["cp myfs/system/var/log/syslog :%s/syslog.txt" % out,
-                       "cp myfs/home/thtest.txt :%s/thtest.txt" % out,
-                       "cp myfs/home/config/settings/r5/theme :%s/theme.txt"
+                       "cp myfs/home/users/user/thtest.txt :%s/thtest.txt" % out,
+                       "cp myfs/home/users/user/config/settings/r5/theme :%s/theme.txt"
                        % out])
     try:
         with open(os.path.join(out, "syslog.txt"), errors="replace") as f:

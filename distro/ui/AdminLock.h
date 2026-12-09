@@ -51,8 +51,10 @@ status_t r5_admin_set_driver_blocked(const char* driver, bool blocked,
 	BString& error);
 
 // Driver settings: files in the kernel/drivers directory that the kernel
-// reads (load_driver_settings()), which is the administrator's settings, not
-// the signed-in person's. DriverSettings.cpp.
+// reads (load_driver_settings()): /boot/system/settings/kernel/drivers since
+// the home layout of 9 Dec 2026, settings of the computer that only root
+// writes. A read falls back to the old place in /boot/home until R5 2027.1.
+// DriverSettings.cpp.
 // True when this program may write that directory itself.
 bool r5_driver_settings_writable();
 // The value after key on its line. B_NAME_NOT_FOUND without that line.

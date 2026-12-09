@@ -6,16 +6,16 @@
 # Tracker window, the arrows through the folder with the selection
 # following, a text, a folder, a file without a preview, more than one file
 # selected, Esc and Space to close, Enter to open, and the preview button on
-# the file under the mouse. The files are selected with /boot/home/trcopy
+# the file under the mouse. The files are selected with /boot/home/users/user/trcopy
 # (scripts/trcopy.cpp); keys and the mouse come from the host.
 #   TRTEST_GUEST=scripts/quickpreview-guest.sh \
 #   TRTEST_EXTRA=/path/to/trcopy scripts/qemu-tracker-cleanup.py IMAGE OUT
 
 T=application/x-vnd.Be-TRAK
 QP=application/x-vnd.R5-QuickPreview
-out=/boot/home/trtest-out
-tc=/boot/home/trcopy
-d=/boot/home/qp
+out=/boot/home/users/user/trtest-out
+tc=/boot/home/users/user/trcopy
+d=/boot/home/users/user/qp
 mkdir -p "$out"
 chmod +x $tc
 say() { echo "trtest: $*" > /dev/dprintf 2> /dev/null; }
@@ -116,7 +116,7 @@ fi
 note "tracker: $(if hey $T get Window 0 > /dev/null 2>&1; then echo alive; else echo gone; fi)"
 
 r=0
-for f in /boot/home/Desktop/*.report; do
+for f in /boot/home/users/user/Desktop/*.report; do
 	[ -f "$f" ] || continue
 	r=$((r + 1))
 	cp "$f" "$out/report-$r.txt"

@@ -9,7 +9,7 @@
 mkdir /tmp/efiboot.lock 2>/dev/null || exit 0
 say() { echo "stab: $*" > /dev/dprintf 2> /dev/null; }
 say start
-T=/boot/home/stabtests/efi_boot_test
+T=/boot/home/users/user/stabtests/efi_boot_test
 say "session uid $(id -u)"
 if [ "$(id -u)" != "0" ]; then
 	out=$("$T" list 2>&1 | head -1)
@@ -23,4 +23,4 @@ if [ "$(id -u)" != "0" ]; then
 		*) say "FAIL session set BootNext: $out" ;;
 	esac
 fi
-echo done > /boot/home/efiboot.session
+echo done > /boot/home/users/user/efiboot.session
