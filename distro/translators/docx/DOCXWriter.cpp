@@ -18,6 +18,7 @@
 #include <String.h>
 #include <TranslatorFormats.h>
 #include <TranslatorRoster.h>
+#include <UnicodeChar.h>
 
 #include <document/ChartBlock.h>
 #include <document/ContentsBlock.h>
@@ -765,17 +766,22 @@ rtl_language(uint32 c)
 // SPDX-SnippetEnd
 
 
+//!	The character at text[i] and its size in bytes. BUnicodeChar decodes
+//!	it; a sequence cut off by the end of the run is one byte, so the decoder
+//!	never reads past length.
 static int32
 utf8_next(const char* text, int32 length, int32 i, uint32* c)
 {
 	unsigned char b = static_cast<unsigned char>(text[i]);
 	int32 size = b < 0x80 ? 1 : b < 0xe0 ? 2 : b < 0xf0 ? 3 : 4;
-	if (i + size > length)
-		size = 1;
-	*c = size == 1 ? b : b & (0xff >> (size + 1));
-	for (int32 k = 1; k < size; k++)
-		*c = (*c << 6) | ((unsigned char)text[i + k] & 0x3f);
-	return size;
+	if (size == 1 || i + size > length) {
+		*c = b;
+		return 1;
+	}
+	const char* start = text + i;
+	const char* next = start;
+	*c = BUnicodeChar::FromUTF8(&next);
+	return next > start ? static_cast<int32>(next - start) : 1;
 }
 
 

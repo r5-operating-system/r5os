@@ -46,6 +46,10 @@ lock_entry_at(int dirFd, const char* name, mode_t dirMode, mode_t fileMode,
 	if (fstat(fd, &st) == 0 && st.st_dev == homeDevice
 		&& (S_ISDIR(st.st_mode) || S_ISREG(st.st_mode))) {
 		mode_t mode = S_ISDIR(st.st_mode) ? dirMode : fileMode;
+		// A program or script the owner could run stays runnable by the
+		// owner; others still get nothing (audit 9 Dec, A16).
+		if (S_ISREG(st.st_mode) && (st.st_mode & S_IXUSR) != 0)
+			mode |= S_IXUSR;
 		if ((st.st_mode & 07777) != mode)
 			fchmod(fd, mode);
 	}
@@ -137,4 +141,26 @@ lock_private_homes()
 	}
 	close(usersFd);
 	return B_OK;
+}
+
+
+status_t
+ensure_temp_sticky()
+{
+	// "/tmp" is root's link to the system temp folder; the folder itself is
+	// opened, so it is checked, not a name in it.
+	int fd = open("/tmp", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	if (fd < 0)
+		return errno;
+	struct stat st;
+	status_t status = B_OK;
+	if (fstat(fd, &st) != 0)
+		status = errno;
+	else if (st.st_uid == 0 && (st.st_mode & S_IWOTH) != 0
+		&& (st.st_mode & S_ISVTX) == 0
+		&& fchmod(fd, (st.st_mode & 07777) | S_ISVTX) != 0) {
+		status = errno;
+	}
+	close(fd);
+	return status;
 }

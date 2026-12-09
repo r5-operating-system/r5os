@@ -53,7 +53,7 @@
 #include <TextView.h>
 
 #include "about_icons.inc"
-#include "r5_pebble.inc"
+#include <R5Pebble.h>
 
 #include <math.h>
 #include <stdio.h>
@@ -196,18 +196,16 @@ void
 SearchGlass::Draw(BRect update)
 {
 	(void)update;
+	// The shared magnifier (reuse audit A8). On its 24 grid the circle has
+	// radius 6 around (11, 11): at 18 units that is the circle of before,
+	// in the same place.
 	float u = be_plain_font->Size() / 13.0f;
-	float size = u * 14.0f;
-	float radius = size * 0.32f;
-	float cx = u * 10.0f + radius;
-	float cy = Bounds().Height() / 2.0f - radius * 0.25f;
-	SetHighColor(mix_color(ui_color(B_DOCUMENT_BACKGROUND_COLOR),
-		ui_color(B_DOCUMENT_TEXT_COLOR), 140));
-	SetPenSize(u * 1.6f);
-	StrokeEllipse(BPoint(cx, cy), radius, radius);
-	StrokeLine(BPoint(cx + radius * 0.72f, cy + radius * 0.72f),
-		BPoint(cx + radius * 1.75f, cy + radius * 1.75f));
-	SetPenSize(1.0f);
+	float side = u * 18.0f;
+	float top = floorf((Bounds().Height() - side) / 2.0f);
+	BRect frame(u * 6.0f, top, u * 6.0f + side, top + side);
+	r5_glyph_draw(this, R5_GLYPH_SEARCH, frame,
+		mix_color(ui_color(B_DOCUMENT_BACKGROUND_COLOR),
+			ui_color(B_DOCUMENT_TEXT_COLOR), 140));
 }
 
 
@@ -226,7 +224,6 @@ public:
 								SearchField();
 	virtual	void				AttachedToWindow();
 	virtual	void				DoLayout();
-	virtual	void				DrawAfterChildren(BRect updateRect);
 	virtual	void				FrameResized(float width, float height);
 	virtual	void				MessageReceived(BMessage* message);
 	virtual	void				KeyDown(const char* bytes, int32 numBytes);
@@ -531,7 +528,7 @@ SearchField::SearchField()
 	fGlass(NULL),
 	fWatch(NULL)
 {
-	SetFlags(Flags() | B_DRAW_ON_CHILDREN | B_FULL_UPDATE_ON_RESIZE);
+	SetFlags(Flags() | B_FULL_UPDATE_ON_RESIZE);
 	SetDivider(0);
 	fHint = new SearchHint(TextView());
 	AddChild(fHint);
@@ -555,60 +552,11 @@ SearchField::AttachedToWindow()
 void
 SearchField::DoLayout()
 {
+	// BTextControl keeps the text view inside the look's round face
+	// (B_TEXT_CONTROL_FRAME), so the text, the magnifier and the hint never
+	// cover the field's corners, and the field draws its own frame (w39).
 	BTextControl::DoLayout();
-	// Keep TextView at the full inner width so the border aligns with the
-	// 200 px sidebar above; DrawAfterChildren() masks the rounded corners
-	// under R5 Modern so TextView/SearchGlass/SearchHint never clip the arc.
-	if (TextView() != NULL) {
-		BRect inner = Bounds().InsetByCopy(2, 2);
-		TextView()->MoveTo(inner.LeftTop());
-		TextView()->ResizeTo(inner.Width(), inner.Height());
-	}
 	_SyncHint();
-}
-
-
-void
-SearchField::DrawAfterChildren(BRect updateRect)
-{
-	(void)updateRect;
-	if (be_control_look == NULL)
-		return;
-	float left = 0, top = 0, right = 0, bottom = 0;
-	be_control_look->GetBackgroundInsets(BControlLook::B_MENU_BAR_BACKGROUND,
-		0, left, top, right, bottom);
-	if (left <= 6)
-		return;
-
-	BRect frame(Bounds());
-	float r = roundf(7 * be_plain_font->Size() / 12.0f);
-	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
-	PushState();
-	SetDrawingMode(B_OP_ALPHA);
-	SetHighColor(panel);
-	for (int32 i = 0; i < 4; i++) {
-		bool isLeft = i == 0 || i == 2;
-		bool isTop = i < 2;
-		float x = isLeft ? frame.left : frame.right + 1;
-		float y = isTop ? frame.top : frame.bottom + 1;
-		float dx = isLeft ? r : -r;
-		float dy = isTop ? r : -r;
-		BShape wedge;
-		wedge.MoveTo(BPoint(x, y));
-		wedge.LineTo(BPoint(x + dx, y));
-		wedge.ArcTo(r, r, 0, false, isLeft == isTop, BPoint(x, y + dy));
-		wedge.Close();
-		MovePenTo(B_ORIGIN);
-		FillShape(&wedge);
-	}
-	bool focused = TextView() != NULL && TextView()->IsFocus();
-	rgb_color line = focused ? ui_color(B_KEYBOARD_NAVIGATION_COLOR)
-		: (panel.IsLight()
-			? mix_color(panel, make_color(15, 23, 42), 45)
-			: mix_color(panel, make_color(255, 255, 255), 40));
-	SetHighColor(line);
-	StrokeRoundRect(frame, r, r);
-	PopState();
 }
 
 
@@ -1260,7 +1208,7 @@ about_page_icon(const char* moduleId, float side)
 	if (moduleId == NULL)
 		return NULL;
 	if (strcmp(moduleId, "about") == 0)
-		return r5_vector_icon_bitmap(kR5Pebble, sizeof(kR5Pebble), side);
+		return r5_pebble_bitmap(side);
 	if (strcmp(moduleId, "whatsnew") == 0)
 		return r5_vector_icon_bitmap(kIconNewsFeed, sizeof(kIconNewsFeed), side);
 	if (strcmp(moduleId, "credits") == 0) {
@@ -1286,8 +1234,7 @@ SettingsWindow::_BuildSidebar()
 {
 	fAdjusting = true;
 	float side = roundf(be_plain_font->Size() / 13.0f * 24.0f);
-	BBitmap* pebble = r5_vector_icon_bitmap(kR5Pebble, sizeof(kR5Pebble),
-		side);
+	BBitmap* pebble = r5_pebble_bitmap(side);
 	BAppearanceKit::BSidebarItem* home
 		= new BAppearanceKit::BSidebarItem(B_TRANSLATE("Home"), "home", pebble);
 	home->SetEmphasized(true);
@@ -1334,8 +1281,7 @@ SettingsWindow::_BuildSidebar()
 	SettingsModule* about = fManager->Find("about");
 	if (about != NULL) {
 		fList->AddItem(new BAppearanceKit::BSidebarItem("", ""));
-		BBitmap* aboutIcon = r5_vector_icon_bitmap(kR5Pebble,
-			sizeof(kR5Pebble), side);
+		BBitmap* aboutIcon = r5_pebble_bitmap(side);
 		BAppearanceKit::BSidebarItem* section
 			= new BAppearanceKit::BSidebarItem(about->Name(), "about",
 				aboutIcon);
@@ -1397,7 +1343,7 @@ SettingsWindow::_ShowHome()
 		icon = r5_vector_icon_bitmap(static_cast<const uint8*>(data), bytes,
 			side);
 	if (icon == NULL) {
-		icon = r5_vector_icon_bitmap(kR5Pebble, sizeof(kR5Pebble), side);
+		icon = r5_pebble_bitmap(side);
 		if (icon != NULL)
 			r5_settings_apply_prefs_overlay(icon);
 	}
@@ -1891,8 +1837,7 @@ SettingsWindow::_ReloadIcons()
 	if (fList != NULL) {
 		float side = roundf(be_plain_font->Size() / 13.0f * 24.0f);
 		if (BAppearanceKit::BSidebarItem* home = fList->ItemForId("home")) {
-			BBitmap* pebble = r5_vector_icon_bitmap(kR5Pebble,
-				sizeof(kR5Pebble), side);
+			BBitmap* pebble = r5_pebble_bitmap(side);
 			home->SetIcon(pebble);
 			delete pebble;
 		}
@@ -1907,8 +1852,7 @@ SettingsWindow::_ReloadIcons()
 			delete icon;
 		}
 		if (BAppearanceKit::BSidebarItem* about = fList->ItemForId("about")) {
-			BBitmap* pebble = r5_vector_icon_bitmap(kR5Pebble,
-				sizeof(kR5Pebble), side);
+			BBitmap* pebble = r5_pebble_bitmap(side);
 			about->SetIcon(pebble);
 			delete pebble;
 		}
@@ -1969,8 +1913,7 @@ SettingsWindow::_ReloadIcons()
 				bytes, headerSide);
 		}
 		if (icon == NULL) {
-			icon = r5_vector_icon_bitmap(kR5Pebble, sizeof(kR5Pebble),
-				headerSide);
+			icon = r5_pebble_bitmap(headerSide);
 			if (icon != NULL)
 				r5_settings_apply_prefs_overlay(icon);
 		}

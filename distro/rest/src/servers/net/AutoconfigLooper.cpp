@@ -51,6 +51,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <arp_control.h>
+#include <R5Admin.h>
 #include <string.h>
 #include <syscalls.h>
 // SPDX-SnippetEnd
@@ -307,6 +308,12 @@ AutoconfigLooper::_ConfigureIPv4Failed()
 	// SPDX-SnippetEnd
 	message.AddMessage("address", &address);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// net_server takes network changes only from its own team (audit P9).
+	r5_admin_mark_local(&message);
+	// SPDX-SnippetEnd
 	fTarget.SendMessage(&message);
 }
 
@@ -409,6 +416,11 @@ AutoconfigLooper::_NetworkMonitorNotification(BMessage* message)
 
 			BMessage message(kMsgAutoJoinNetwork);
 			message.AddString("device", fDevice);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			r5_admin_mark_local(&message);
+			// SPDX-SnippetEnd
 			fTarget.SendMessage(&message);
 			break;
 		}

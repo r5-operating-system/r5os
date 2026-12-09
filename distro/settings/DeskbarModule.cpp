@@ -622,7 +622,7 @@ DeskbarPlace::Draw(BRect updateRect)
 			bar.top = bar.bottom - thickness;
 		SetHighColor(ui_color(B_CONTROL_TEXT_COLOR));
 		if (fRounded)
-			FillRoundRect(bar, 3, 3);
+			r5_fill_round_rect(this, bar, 3, 3);
 		else
 			FillRect(bar);
 		return;
@@ -655,7 +655,7 @@ DeskbarPlace::Draw(BRect updateRect)
 	}
 	SetHighColor(ui_color(B_CONTROL_TEXT_COLOR));
 	if (modern && fRounded && fFloating)
-		FillRoundRect(bar, 3, 3);
+		r5_fill_round_rect(this, bar, 3, 3);
 	else
 		FillRect(bar);
 }

@@ -7,12 +7,16 @@
  *		Augustin Cavalier <waddlesplash>
  */
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * The R5 change in this file is the SPDX snippet. It is haiku-pi
  * d3cc8e3fd1 (star row 54), copyright 2026 Witold Bołt. The Haiku copyright
  * and the license above still cover the original work. The snippet is
  * MIT.
  */
+// SPDX-SnippetEnd
 
 
 #include "usb_disk.h"
@@ -684,8 +688,12 @@ usb_disk_request_sense(device_lun* lun, err_act* _action)
 	// SPDX-SnippetEnd
 
 	if (parameter.sense_key > SCSI_SENSE_KEY_NOT_READY
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		&& parameter.sense_key != SCSI_SENSE_KEY_UNIT_ATTENTION
 		&& !rejected) {
+		// SPDX-SnippetEnd
 		TRACE_ALWAYS("request_sense: key: 0x%02x; asc: 0x%02x; ascq: 0x%02x; %s\n",
 			parameter.sense_key, parameter.additional_sense_code,
 			parameter.additional_sense_code_qualifier, label ? label : "(unknown)");
@@ -1002,16 +1010,24 @@ usb_disk_update_capacity(device_lun* lun)
 		// USB3.h does not expose the host controller's 64-bit DMA width, so
 		// stay at 32-bit DMA; raise DMAResource pool from (1, 1) to (8, 4)
 		// to allow multiple transfers in flight.
+		// SPDX-SnippetEnd
 		restrictions.high_address = UINT32_MAX;
 		restrictions.max_transfer_size = MAX_IO_BLOCKS * lun->block_size;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		DMAResource* dmaResource = new(std::nothrow) DMAResource;
 		if (dmaResource == NULL)
 			return B_NO_MEMORY;
 		result = dmaResource->Init(restrictions, lun->block_size, 8, 4);
 		if (result != B_OK) {
 			delete dmaResource;
+		// SPDX-SnippetEnd
 			return result;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		}
 		// SPDX-SnippetEnd
 
@@ -1799,6 +1815,16 @@ usb_disk_ioctl(void* cookie, uint32 op, void* buffer, size_t length)
 			if (user_memcpy(&iconData, buffer, sizeof(device_icon)) != B_OK)
 				return B_BAD_ADDRESS;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// R5 (kernel audit, same as K1): icon_data is a pointer inside
+			// the request; user_memcpy() does not check where it writes.
+			if (iconData.icon_size >= icon->icon_size
+				&& !is_user_address_range(iconData.icon_data,
+					(size_t)icon->icon_size))
+				return B_BAD_ADDRESS;
+			// SPDX-SnippetEnd
 			if (iconData.icon_size >= icon->icon_size
 				&& user_memcpy(iconData.icon_data, icon->icon_data, (size_t)icon->icon_size)
 					!= B_OK) {

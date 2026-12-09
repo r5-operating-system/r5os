@@ -455,6 +455,13 @@ grow_region(const BRegion& region, int32 by)
 //	#pragma mark - Entry and Layer
 
 
+//!	9 Dec 2026: a glass view's area on screen and its colour (frame word).
+struct glass_tint {
+	BRegion	region;
+	uint32	word;
+};
+
+
 /*!	A window the compositor knows. It owns the window's interface, which
 	must outlive the window's engine and every compose that reads it.
 */
@@ -479,6 +486,7 @@ struct Compositor::Entry : public BReferenceable {
 		glassStrength(0),
 		glassBelow(0),
 		glassValid(false),
+		glassTints(4),
 		animOpen(false),
 		animStart(0),
 		animFrom(0),
@@ -535,6 +543,9 @@ struct Compositor::Entry : public BReferenceable {
 	int32				glassStrength;
 	uint32				glassBelow;		// which windows lay below
 	bool				glassValid;
+	// 9 Dec 2026, under fTintLock: the area (screen) and colour of each of
+	// the window's glass views, later ones on top (_UpdateGlassTints()).
+	BObjectList<glass_tint, true> glassTints;
 	// review 17 Nov 2026: glass left unblurred while it was hidden; it is
 	// blurred when it shows, even without damage from below
 	BRegion				glassStale;

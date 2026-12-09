@@ -527,6 +527,8 @@ ieee80211_parse_beacon(struct ieee80211_node *ni, struct mbuf *m,
 	/* SPDX-SnippetBegin
 	 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	 * SPDX-License-Identifier: MIT
+	 */
+	/*
 	 * A frame shorter than the fixed beacon body used to return
 	 * before the scan record was cleared, so a reused record kept
 	 * a pointer into the previous frame.
@@ -590,10 +592,13 @@ ieee80211_parse_beacon(struct ieee80211_node *ni, struct mbuf *m,
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
+ */
+/*
  * A short FH or DS element used to be read past its end.
  */
 			if (frm[1] < 5)
 				break;
+/* SPDX-SnippetEnd */
 			if (ic->ic_phytype == IEEE80211_T_FH) {
 				scan->fhdwell = le16dec(&frm[2]);
 				scan->chan = IEEE80211_FH_CHAN(frm[4], frm[5]);
@@ -605,9 +610,13 @@ ieee80211_parse_beacon(struct ieee80211_node *ni, struct mbuf *m,
 			 * XXX hack this since depending on phytype
 			 * is problematic for multi-mode devices.
 			 */
+			/* SPDX-SnippetBegin
+			 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			 * SPDX-License-Identifier: MIT
+			 */
 			if (frm[1] < 1)
 				break;
-/* SPDX-SnippetEnd */
+			/* SPDX-SnippetEnd */
 			if (ic->ic_phytype != IEEE80211_T_FH)
 				scan->chan = frm[2];
 			break;
@@ -686,13 +695,20 @@ ieee80211_parse_beacon(struct ieee80211_node *ni, struct mbuf *m,
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
+ */
+/*
  * A vendor HT information element was stored as the capabilities element,
  * and the length check then threw both away.
  */
+/* SPDX-SnippetEnd */
 				} else if (ishtinfooui(frm)) {
 					if (scan->htinfo == NULL)
+						/* SPDX-SnippetBegin
+						 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+						 * SPDX-License-Identifier: MIT
+						 */
 						scan->htinfo = frm;
-/* SPDX-SnippetEnd */
+						/* SPDX-SnippetEnd */
 				}
 			}
 			break;
@@ -764,8 +780,13 @@ ieee80211_parse_beacon(struct ieee80211_node *ni, struct mbuf *m,
 		 * be the correct length or we toss the frame.
 		 */
 		IEEE80211_VERIFY_LENGTH(scan->csa[1], 3 * sizeof(uint8_t),
+		    /* SPDX-SnippetBegin
+		     * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		     * SPDX-License-Identifier: MIT
+		     */
 		    (scan->status |= IEEE80211_BPARSE_CSA_INVALID,
 		    scan->csa = NULL));
+		    /* SPDX-SnippetEnd */
 	}
 #ifdef IEEE80211_SUPPORT_MESH
 	if (scan->meshid != NULL) {

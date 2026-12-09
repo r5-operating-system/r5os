@@ -29,6 +29,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -272,7 +273,133 @@ option_path_list(const Bytes& option, const uint8** _list, size_t* _size)
 }
 
 
+/*!	The bytes of the description of a load option, without its terminator:
+	the UCS-2 text after the attributes and the path list size.
+*/
+static bool
+option_description(const Bytes& option, const uint8** _text, size_t* _size)
+{
+	if (option.size < 6)
+		return false;
+	size_t offset = 6;
+	while (true) {
+		if (offset + 2 > option.size)
+			return false;
+		if (read16(option.data + offset) == 0)
+			break;
+		offset += 2;
+	}
+	*_text = option.data + 6;
+	*_size = offset - 6;
+	return true;
+}
+
+
+/*!	True when both options carry the same description. Only an entry R5
+	made itself, with R5's own description, is taken over (installer
+	security audit L4): an entry another program made for the same file
+	stays as it is.
+*/
+static bool
+same_description(const Bytes& a, const Bytes& b)
+{
+	const uint8* textA;
+	const uint8* textB;
+	size_t sizeA;
+	size_t sizeB;
+	return option_description(a, &textA, &sizeA)
+		&& option_description(b, &textB, &sizeB)
+		&& sizeA == sizeB && memcmp(textA, textB, sizeA) == 0;
+}
+
+
 //	#pragma mark - the partition
+
+
+/*!	CRC-32 as GPT uses it (IEEE 802.3, reflected, as zlib's crc32()). */
+static uint32
+gpt_crc32(const uint8* data, size_t size)
+{
+	uint32 crc = 0xffffffff;
+	for (size_t i = 0; i < size; i++) {
+		crc ^= data[i];
+		for (int bit = 0; bit < 8; bit++)
+			crc = (crc >> 1) ^ (0xedb88320 & (0 - (crc & 1)));
+	}
+	return ~crc;
+}
+
+
+/*!	The partition table of the GPT header at block "headerBlock", only when
+	the header and the table pass their CRCs and the header names that block
+	as its own (installer security audit L4). The disk device manager uses
+	the backup table when the primary one is broken, so the caller tries
+	both. "entries" is malloc()ed.
+*/
+static status_t
+read_gpt_table(int fd, uint32 blockSize, uint64 headerBlock,
+	uint8** _entries, uint32* _count, uint32* _entrySize)
+{
+	*_entries = NULL;
+	if (headerBlock > (uint64)INT64_MAX / blockSize)
+		return B_BAD_DATA;
+	uint8* block = (uint8*)malloc(blockSize);
+	if (block == NULL)
+		return B_NO_MEMORY;
+	status_t status = B_OK;
+	if (pread(fd, block, blockSize, (off_t)(headerBlock * blockSize))
+			!= (ssize_t)blockSize) {
+		status = B_IO_ERROR;
+	} else if (memcmp(block, "EFI PART", 8) != 0)
+		status = B_BAD_DATA;
+	uint32 headerSize = status == B_OK ? read32(block + 12) : 0;
+	if (status == B_OK && (headerSize < 92 || headerSize > blockSize))
+		status = B_BAD_DATA;
+	if (status == B_OK) {
+		uint32 headerCRC = read32(block + 16);
+		write32(block + 16, 0);
+		if (gpt_crc32(block, headerSize) != headerCRC
+			|| read64(block + 24) != headerBlock) {
+			status = B_BAD_DATA;
+		}
+	}
+	uint64 entriesBlock = 0;
+	uint32 count = 0;
+	uint32 entrySize = 0;
+	uint32 entriesCRC = 0;
+	if (status == B_OK) {
+		entriesBlock = read64(block + 72);
+		count = read32(block + 80);
+		entrySize = read32(block + 84);
+		entriesCRC = read32(block + 88);
+		if (count == 0 || count > 1024 || entrySize < 128
+			|| entrySize > 4096 || entrySize % 8 != 0
+			|| entriesBlock > (uint64)INT64_MAX / blockSize) {
+			status = B_BAD_DATA;
+		}
+	}
+	free(block);
+	if (status != B_OK)
+		return status;
+
+	size_t tableSize = (size_t)count * entrySize;
+	uint8* entries = (uint8*)malloc(tableSize);
+	if (entries == NULL)
+		return B_NO_MEMORY;
+	if (pread(fd, entries, tableSize, (off_t)(entriesBlock * blockSize))
+			!= (ssize_t)tableSize) {
+		free(entries);
+		return B_IO_ERROR;
+	}
+	if (gpt_crc32(entries, tableSize) != entriesCRC) {
+		free(entries);
+		return B_BAD_DATA;
+	}
+	*_entries = entries;
+	*_count = count;
+	*_entrySize = entrySize;
+	return B_OK;
+}
 
 
 /*!	True when the disk holds an ISO 9660 volume with an El Torito boot
@@ -361,44 +488,42 @@ hard_drive_node(const char* partitionPath, uint8* node)
 
 	status = B_ENTRY_NOT_FOUND;
 	if (strcmp(scheme, kPartitionTypeEFI) == 0) {
+		// The primary table, or the backup one at the disk's last block
+		// when the primary fails its CRCs, as the disk device manager
+		// chooses (installer security audit L4).
 		uint8* entries = NULL;
-		if (pread(fd, block, blockSize, blockSize) != (ssize_t)blockSize)
-			status = B_IO_ERROR;
-		else if (memcmp(block, "EFI PART", 8) != 0)
-			status = B_BAD_DATA;
-		else {
-			uint64 entriesBlock = read64(block + 72);
-			uint32 count = read32(block + 80);
-			uint32 entrySize = read32(block + 84);
-			size_t tableSize = (size_t)count * entrySize;
-			if (count == 0 || count > 1024 || entrySize < 128
-				|| entrySize > 4096 || entrySize % 8 != 0) {
-				status = B_BAD_DATA;
-			} else if ((entries = (uint8*)malloc(tableSize)) == NULL)
-				status = B_NO_MEMORY;
-			else if (pread(fd, entries, tableSize,
-					(off_t)(entriesBlock * blockSize)) != (ssize_t)tableSize) {
-				status = B_IO_ERROR;
-			} else {
-				for (uint32 i = 0; i < count; i++) {
-					const uint8* entry = entries + (size_t)i * entrySize;
-					uint64 first = read64(entry + 32);
-					uint64 last = read64(entry + 40);
-					if (first != startBlock || last < first
-						|| last - first + 1 != blockCount) {
-						continue;
-					}
-					if (memcmp(entry, kEspTypeGuid, 16) != 0) {
-						status = B_BAD_TYPE;
-						break;
-					}
-					write32(node + 4, i + 1);
-					memcpy(node + 24, entry + 16, 16);
-					node[40] = 2;	// GPT
-					node[41] = 2;	// GUID signature
-					status = B_OK;
+		uint32 count = 0;
+		uint32 entrySize = 0;
+		status = read_gpt_table(fd, blockSize, 1, &entries, &count,
+			&entrySize);
+		off_t diskBlocks = device.Size() / blockSize;
+		if (status != B_OK && diskBlocks > 2) {
+			syslog(LOG_WARNING, "sudo_server: boot entry: the primary GPT of "
+				"%s is not valid (%s), using the backup", devicePath.Path(),
+				strerror(status));
+			status = read_gpt_table(fd, blockSize, diskBlocks - 1, &entries,
+				&count, &entrySize);
+		}
+		if (status == B_OK) {
+			status = B_ENTRY_NOT_FOUND;
+			for (uint32 i = 0; i < count; i++) {
+				const uint8* entry = entries + (size_t)i * entrySize;
+				uint64 first = read64(entry + 32);
+				uint64 last = read64(entry + 40);
+				if (first != startBlock || last < first
+					|| last - first + 1 != blockCount) {
+					continue;
+				}
+				if (memcmp(entry, kEspTypeGuid, 16) != 0) {
+					status = B_BAD_TYPE;
 					break;
 				}
+				write32(node + 4, i + 1);
+				memcpy(node + 24, entry + 16, 16);
+				node[40] = 2;	// GPT
+				node[41] = 2;	// GUID signature
+				status = B_OK;
+				break;
 			}
 		}
 		free(entries);
@@ -512,15 +637,20 @@ build_option(const uint8* hardDrive, const char* loaderPath,
 }
 
 
-static void
+/*!	False when the order does not fit: an entry is never dropped from the
+	end without a word (installer security audit L4).
+*/
+static bool
 order_bytes(const uint16* order, size_t count, Bytes& bytes)
 {
 	bytes.size = 0;
 	for (size_t i = 0; i < count; i++) {
 		uint8 entry[2];
 		write16(entry, order[i]);
-		bytes.Append(entry, 2);
+		if (!bytes.Append(entry, 2))
+			return false;
 	}
+	return true;
 }
 
 
@@ -623,7 +753,8 @@ add_boot_entry(const char* partitionPath, const char* loaderPath,
 		size_t listSize;
 		if (option_path_list(value, &list, &listSize)
 			&& listSize == ourListSize
-			&& memcmp(list, ourList, listSize) == 0) {
+			&& memcmp(list, ourList, listSize) == 0
+			&& same_description(value, option)) {
 			found = true;
 			number = candidate;
 			existing = value;
@@ -686,7 +817,15 @@ add_boot_entry(const char* partitionPath, const char* loaderPath,
 	}
 	if (!first && !listed && count <= kMaxOrderEntries)
 		order[count++] = number;
-	order_bytes(order, count, newOrder);
+	if (!order_bytes(order, count, newOrder)) {
+		// 2048 entries and R5's do not fit in the variable: nothing is
+		// dropped, the entry is put back.
+		syslog(LOG_ERR, "sudo_server: boot entry: BootOrder has no room; "
+			"putting the entry back");
+		if (wroteOption)
+			variables.Set(optionName, found ? &existing : NULL);
+		return B_DEVICE_FULL;
+	}
 
 	if (!newOrder.Equals(oldOrder)) {
 		status = variables.Set("BootOrder", &newOrder);

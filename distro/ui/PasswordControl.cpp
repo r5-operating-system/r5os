@@ -6,6 +6,7 @@
 
 #include "PasswordControl.h"
 
+#include "CardDrawing.h"
 #include "FieldFrame.h"
 
 #include <Button.h>
@@ -509,21 +510,18 @@ BPasswordControl::Draw(BRect updateRect)
 	BRect bounds = Bounds();
 	if (bounds.Width() <= 0 || bounds.Height() <= 0)
 		return;
-	rgb_color border = tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
-		B_DARKEN_3_TINT);
-
 	bool hasFocus = fData != NULL && fData->textView != NULL
 		&& fData->textView->IsFocus() && Window() != NULL
 		&& Window()->IsActive();
 	bool invalid = fData != NULL && fData->invalid;
-	bool showHalo = false;
-	if (invalid && IsEnabled())
-		border = ui_color(B_FAILURE_COLOR);
-	else if (hasFocus && IsEnabled()) {
-		border = ui_color(B_STATUS_BAR_COLOR);
-		showHalo = true;
-	}
-	draw_field_frame(this, bounds, IsEnabled(), showHalo, border);
+	uint32 flags = 0;
+	if (!IsEnabled())
+		flags |= BControlLook::B_DISABLED;
+	if (hasFocus)
+		flags |= BControlLook::B_FOCUSED;
+	if (invalid)
+		flags |= BControlLook::B_INVALID;
+	draw_field_frame(this, bounds, flags);
 
 	_DrawEyeButton();
 }
@@ -766,8 +764,8 @@ BPasswordStrengthBar::Draw(BRect updateRect)
 	for (int32 i = 0; i < 4; i++) {
 		BRect part(bounds.left + i * (width + gap), bounds.top,
 			bounds.left + i * (width + gap) + width - 1, bounds.bottom);
-		SetHighColor(i < fStrength ? on : off);
-		FillRoundRect(part, bounds.Height() / 2, bounds.Height() / 2);
+		r5ui_fill_round_rect(this, part, bounds.Height() / 2,
+			i < fStrength ? on : off);
 	}
 }
 
