@@ -183,6 +183,36 @@ Decision 6. The reading pane holds a `BServoView` for an HTML part and a `BTextV
 - Proton Mail Bridge: GPL-3.0, not shipped in the first version. If it is ported later: a separate package with its own license and source offer.
 - Provider names appear in text only. No provider logos.
 
+## Feature parity with Mail for Windows
+
+The owner, 9 Dec 2026: Sendan should in the end do what Mail for Windows does. Windows Mail and Calendar stopped working on 31 Dec 2024, and the new Outlook for Windows replaced it ([Microsoft support](https://support.microsoft.com/office/windows-mail-calendar-and-people-are-becoming-outlook-773ecb94-5b16-4155-96e1-bc9afdc08e31)). So the bar is the new Outlook's mail part. Pin, Snooze, Sweep and Schedule send come from Microsoft's pages ([getting started](https://support.microsoft.com/en-au/outlook/getting-started-with-the-new-outlook-for-windows), [15 productivity features](https://techcommunity.microsoft.com/blog/outlook/15-productivity-features-in-the-new-outlook-for-windows/4522796)). The other rows are general knowledge of these programs, not checked against a source in this round.
+
+"Engine" says what R5 has today. The column "Sendan" is the owner's choice of 9 Dec 2026.
+
+| Feature | Engine today | Sendan |
+|---|---|---|
+| Several accounts, one window, unified view | Folders per account, queries (`E-mail.h`) | First version (Queries) |
+| Search | `BQuery` on indexed `MAIL:` attributes | First version |
+| Folders, move, delete, junk | IMAP move and delete are TODOs (inventory) | First version, after the engine round |
+| Read and unread | `MAIL:read` | First version |
+| Hover actions on a message | Nothing needed | First version (decided) |
+| Formatted compose, attachments, signatures | `BEmailMessage`, Haiku Mail's signatures | First version (decided) |
+| Notifications per account | `notifier` filter | First version (decided) |
+| Dark mode, print | R5 dark palette; Haiku Mail prints | First version |
+| Offline reading | Every message is a file on BFS | First version, comes free |
+| Contacts while typing | People files | First version |
+| Conversation view (threads) | `MAIL:thread` exists (`E-mail.h:34`) | First version (owner, 9 Dec 2026) |
+| Flag | No attribute; `MAIL:flags` (`E-mail.h:28`) holds pending, sent, save only. IMAP has `\Flagged` | First version: a new attribute, kept in step with the server's `\Flagged` |
+| Pin to the top | No attribute | Later |
+| Snooze | No attribute, nothing that brings a message back | Later |
+| Schedule send | `B_MAIL_PENDING` (`E-mail.h:50`) has no send time | First version: a time attribute, `mail_daemon` sends at that time (only while the computer is on) |
+| Undo send | Nothing | First version: Sendan waits a few seconds before it hands the message to `mail_daemon` |
+| Rules, Sweep | `match_header` filter, no editor | Later, own GitHub issue |
+| Focused Inbox | Sorting by Microsoft for its own accounts | Not proposed |
+| Automatic replies (out of office) | IMAP has none; Sieve `vacation` (RFC 5230) or Microsoft's own API | Not proposed |
+| Read receipts | RFC 8098, not in Haiku Mail | First version: ask for one and answer one |
+| Calendar, tasks, Copilot, translation | None | Out of scope |
+
 ## Out of scope
 
 - Calendar, contacts sync, tasks (Exchange ActiveSync, EWS, Microsoft Graph, CalDAV, CardDAV).
