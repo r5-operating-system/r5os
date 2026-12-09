@@ -18,9 +18,9 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-#include <pwd.h>
+#include <FindDirectory.h>
+#include <Path.h>
 #include <stdlib.h>
-#include <unistd.h>
 // SPDX-SnippetEnd
 
 #include <device/scsi.h>
@@ -124,13 +124,20 @@ TranslatePath(const char* originalPath)
 	// administrator's folder, also in a launch_daemon of another account
 	// and in root's session, where a job then ran the administrator's
 	// UserBootscript as root. It is the home of the account this
-	// launch_daemon runs as: $HOME, set from the passwd entry by
-	// user_main(), else that entry. Without one the path stays as written
-	// and does not resolve.
+	// launch_daemon runs as: $HOME (set by user_main() for a session),
+	// else find_directory(B_USER_DIRECTORY). Never getpwuid(): that asks
+	// the registrar, which the system launch_daemon starts itself: at boot
+	// it can wait for an answer that cannot come. The home is looked up
+	// only for a path that uses it.
+	if (path.FindFirst("$HOME") < 0 && path.FindFirst("${HOME}") < 0
+		&& !path.StartsWith("~/")) {
+		return path;
+	}
+	BPath homePath;
 	const char* home = getenv("HOME");
-	if (home == NULL || home[0] != '/') {
-		struct passwd* entry = getpwuid(geteuid());
-		home = entry != NULL ? entry->pw_dir : NULL;
+	if ((home == NULL || home[0] != '/')
+		&& find_directory(B_USER_DIRECTORY, &homePath) == B_OK) {
+		home = homePath.Path();
 	}
 	if (home == NULL || home[0] != '/')
 		return path;
