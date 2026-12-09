@@ -36,6 +36,8 @@
 
 #include <R5Icons.h>
 
+#include "CardDrawing.h"
+
 #include <algorithm>
 #include <math.h>
 #include <new>
@@ -129,19 +131,6 @@ segment_on_color()
 {
 	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
 	return dark() ? blend(panel, kWhite, 0.12f) : kWhite;
-}
-
-
-static void
-stroke_round(BView* view, BRect rect, float radius, rgb_color color)
-{
-	view->PushState();
-	view->SetDrawingMode(B_OP_ALPHA);
-	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
-	view->SetHighColor(color);
-	view->SetPenSize(1);
-	view->StrokeRoundRect(rect, radius, radius);
-	view->PopState();
 }
 
 
@@ -495,14 +484,12 @@ BSegmentedControl::Draw(BRect updateRect)
 	BRect bounds = Bounds();
 	SetDrawingMode(B_OP_ALPHA);
 	SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
-	if (fData->accent) {
-		SetHighColor(box_color());
-		FillRoundRect(bounds, px(7), px(7));
-	} else {
-		SetHighColor(well_color());
-		FillRoundRect(bounds, px(9), px(9));
-		stroke_round(this, bounds, px(9), line_color());
-	}
+	// The outline is a filled ring under the face, as the control look
+	// draws a field: a 1 px stroke left the arcs paler than the sides.
+	if (fData->accent)
+		r5ui_fill_framed(this, bounds, px(7), box_line_color(), box_color());
+	else
+		r5ui_fill_framed(this, bounds, px(9), line_color(), well_color());
 
 	BFont plain;
 	GetFont(&plain);
@@ -545,11 +532,14 @@ BSegmentedControl::Draw(BRect updateRect)
 			SetHighColor(shadow);
 			FillRoundRect(BRect(frame.left, frame.top + 1, frame.right + 1,
 				frame.bottom + 2), px(7), px(7));
-			SetHighColor(segment_on_color());
-			FillRoundRect(frame, px(7), px(7));
+			if (IsFocus() && Window() != NULL && Window()->IsActive()) {
+				r5ui_fill_framed(this, frame, px(7),
+					ui_color(B_CONTROL_HIGHLIGHT_COLOR), segment_on_color());
+			} else {
+				SetHighColor(segment_on_color());
+				FillRoundRect(frame, px(7), px(7));
+			}
 		}
-		if (IsFocus() && on && Window() != NULL && Window()->IsActive())
-			stroke_round(this, frame, px(7), ui_color(B_CONTROL_HIGHLIGHT_COLOR));
 
 		const BFont& font = on ? bold : plain;
 		float labelWidth = ceilf(font.StringWidth(segment.label.String()));
@@ -577,8 +567,6 @@ BSegmentedControl::Draw(BRect updateRect)
 			PopState();
 		}
 	}
-	if (fData->accent)
-		stroke_round(this, bounds, px(7), box_line_color());
 }
 
 

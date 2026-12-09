@@ -148,6 +148,39 @@ accent_color()
 }
 
 
+/*!	The soft focus ring: the accent at \a amount, as alpha, so it is right
+	on a panel and on glass alike.
+*/
+static rgb_color
+focus_ring_color(float amount)
+{
+	rgb_color color = accent_color();
+	color.alpha = static_cast<uint8>(roundf(255 * amount));
+	return color;
+}
+
+
+/*!	A focus ring round a face: \a rect filled with \a color, round \a r. The
+	face drawn over it afterwards (_DrawFace(), 1 in, round \a r - 1) leaves
+	a ring of one pixel whose arcs have the same colour as its sides. A 1 px
+	StrokeRoundRect() spreads an arc over two pixel rows at part coverage, so
+	its corners came out paler than its sides (w39, the Sign in field).
+*/
+static void
+fill_ring(BView* view, const BRect& rect, float r, const rgb_color& color)
+{
+	view->PushState();
+	view->SetDrawingMode(B_OP_ALPHA);
+	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+	view->SetHighColor(color);
+	if (r <= 0)
+		view->FillRect(rect);
+	else
+		view->FillRoundRect(rect, r, r);
+	view->PopState();
+}
+
+
 // #pragma mark - menus
 
 
@@ -656,6 +689,11 @@ R5ModernControlLook::_DrawField(BView* view, BRect& rect,
 	rgb_color background = view->LowColor();
 	if (view->Parent() != NULL)
 		background = view->Parent()->ViewColor();
+	// A field on glass (libr5ui's fields, B_TRANSPARENT_BACKGROUND): the
+	// parent shows round the face, and the colours follow the panel.
+	bool glass = background == B_TRANSPARENT_COLOR;
+	if (glass)
+		background = ui_color(B_PANEL_BACKGROUND_COLOR);
 
 	rgb_color fill = field_color();
 	rgb_color line = field_line_color(background);
@@ -667,18 +705,19 @@ R5ModernControlLook::_DrawField(BView* view, BRect& rect,
 	else if ((flags & B_FOCUSED) != 0)
 		line = accent_color();
 
-	view->PushState();
-	view->SetHighColor(background);
-	view->StrokeRect(rect);
+	if (!glass) {
+		view->PushState();
+		view->SetHighColor(background);
+		view->StrokeRect(rect);
+		view->PopState();
+	}
 	if ((flags & B_FOCUSED) != 0 && (flags & B_DISABLED) == 0
 		&& inset > 0) {
 		// the soft accent ring of the mockup's focused field (A3), on the
-		// outer pixel the face leaves free
-		view->SetDrawingMode(B_OP_ALPHA);
-		view->SetHighColor(blend(background, accent_color(), 0.25f));
-		view->StrokeRoundRect(rect, radius(7), radius(7));
+		// outer pixel the face leaves free; the one focus ring of every
+		// text field, menu field and libr5ui field
+		fill_ring(view, rect, radius(7), focus_ring_color(0.25f));
 	}
-	view->PopState();
 
 	BRect face(rect);
 	face.InsetBy(inset, inset);
@@ -1034,18 +1073,15 @@ R5ModernControlLook::DrawCheckBox(BView* view, BRect& rect,
 		line = disable_color(line, background);
 	}
 
-	_DrawFace(view, rect, radius(4), fill, line);
-
 	if ((flags & B_FOCUSED) != 0 && on && !disabled) {
-		// focus on a checked box: a ring of the accent around it
-		view->PushState();
-		view->SetDrawingMode(B_OP_ALPHA);
-		view->SetHighColor(blend(background, accent_color(), 0.35f));
+		// focus on a checked box: a ring of the accent around it, filled
+		// under the face like the ring of a field
 		BRect ring(rect);
 		ring.InsetBy(-1, -1);
-		view->StrokeRoundRect(ring, radius(4) + 1, radius(4) + 1);
-		view->PopState();
+		fill_ring(view, ring, radius(4) + 1, focus_ring_color(0.35f));
 	}
+
+	_DrawFace(view, rect, radius(4), fill, line);
 
 	if (!on)
 		return;
@@ -1352,9 +1388,20 @@ R5ModernControlLook::DrawScrollViewFrame(BView* view, BRect& rect,
 	view->PushState();
 	view->SetHighColor(base);
 	view->StrokeRect(rect);
-	view->SetDrawingMode(B_OP_ALPHA);
-	view->SetHighColor(line);
-	view->StrokeRoundRect(rect, radius(3), radius(3));
+	view->PopState();
+	// the line as a filled face, so its arcs have the colour of its sides
+	// (a 1 px StrokeRoundRect() made them paler, w39); clipped to the line
+	// and the corners, so the inside a program may already have drawn stays
+	float r = radius(3);
+	float arc = std::max(r, 1.0f);
+	BRegion band(rect);
+	band.Exclude(BRect(rect.left + 1, rect.top + arc, rect.right - 1,
+		rect.bottom - arc));
+	band.Exclude(BRect(rect.left + arc, rect.top + 1, rect.right - arc,
+		rect.bottom - 1));
+	view->PushState();
+	view->ConstrainClippingRegion(&band);
+	_DrawFace(view, rect, r, base, line);
 	view->PopState();
 	rect.InsetBy(1, 1);
 
@@ -1799,6 +1846,19 @@ R5ModernControlLook::GetFrameInsets(frame_type frameType, uint32 flags,
 		flags &= ~B_DEFAULT_BUTTON;
 	HaikuControlLook::GetFrameInsets(frameType, flags, _left, _top, _right,
 		_bottom);
+
+	float r = radius(7);
+	if (frameType == B_TEXT_CONTROL_FRAME && r > 1) {
+		// R5's BTextControl puts its square text view this far in on the
+		// left and right (2 at the top and bottom, Haiku's), so it stays
+		// inside the field's round face (1 in, round r - 1) and never paints
+		// over its corners (w39): the first pixel column whose top corner,
+		// 2 down, lies inside the arc
+		float face = r - 1;
+		float side = ceilf(1 + face - sqrtf(2 * face - 1));
+		_left = std::max(_left, side);
+		_right = std::max(_right, side);
+	}
 }
 
 

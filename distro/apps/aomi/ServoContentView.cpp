@@ -23,6 +23,7 @@
 #include <Message.h>
 #include <MessageRunner.h>
 #include <Path.h>
+#include <R5UI.h>
 #include <Roster.h>
 #include <Screen.h>
 
@@ -1497,7 +1498,7 @@ BServoContentView::Draw(BRect updateRect)
 	BRect r(floorf((b.Width() - cw) / 2), floorf((b.Height() - ch) / 2 - 20 * s),
 		floorf((b.Width() + cw) / 2), floorf((b.Height() + ch) / 2 - 20 * s));
 	SetHighColor(card);
-	FillRoundRect(r, 10 * s, 10 * s);
+	r5_fill_round_rect(this, r, 10 * s, 10 * s);
 	SetHighColor(border);
 	StrokeRoundRect(r, 10 * s, 10 * s);
 
