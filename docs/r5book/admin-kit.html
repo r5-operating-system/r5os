@@ -106,15 +106,19 @@
 				<p>Checks a person's password against <code class="inline">/etc/passwd</code> and
 				<code class="inline">/etc/shadow</code>. Argon2id hashes go through the Security Kit; older scrypt and
 				DES hashes go through <code class="inline">crypt()</code> with a constant-time compare. Login and
-				<code class="inline">sudo_server</code> both use it. An empty password is accepted only on the live
-				medium, and only when no password is set. A locked account (<code class="inline">!</code> or
+				<code class="inline">sudo_server</code> both use it. An empty password and an account without a
+				password are always refused (since 9 Dec 2026; before, the live medium accepted them). Sign in lets the
+				live medium's passwordless account in by a check of its own, not through this call. A locked account (<code class="inline">!</code> or
 				<code class="inline">*</code>) is refused. After a wrong password it sleeps one second, and it never
 				logs the password. Added 2 Dec 2026.</p></div>
 			<div class="member"><div class="sig">BMessageFilter* r5_admin_new_input_filter();</div>
 				<p>Returns a <code class="inline">BMessageFilter</code> for
 				<code class="inline">BWindow::AddCommonFilter()</code>; the caller owns it. The filter refuses
 				scripting messages. It lets a mouse click, Enter or Space through only while the real button or key
-				is held down on the view that was hit or has focus. Login's administrator prompt and
+				is held down on the view that was hit or has focus. Since 9 Dec 2026 the same holds for Tab, a key
+				with Command, Control or Option, and a function key: it passes only while that key is physically
+				down, its character matches the key in the keymap, and it goes to the window or its focus view.
+				Ordinary typing is not checked. Login's administrator prompt and
 				<code class="inline">keystore_server</code>'s access window use it. Added 2 Dec 2026.</p></div>
 			<div class="member"><div class="sig">void r5_admin_port_stop(port_id port);</div>
 				<p>Deletes the port and waits for its thread. Do not hold the lock the handler takes when you call it.</p></div>
@@ -211,7 +215,9 @@ fShutDownButton-&gt;SetMessage(message);
 				<code class="inline">-</code>, starting with a small letter or <code class="inline">_</code>. The system
 				logins, <code class="inline">guest</code>, <code class="inline">shared</code>, the group name
 				<code class="inline">admin</code> and the image's administrator <code class="inline">user</code> are
-				refused. It does not look whether the name is taken.</p></div>
+				refused, and since 9 Dec 2026 also the image's group names <code class="inline">users</code>,
+				<code class="inline">wheel</code> and <code class="inline">party</code>. It does not look whether the
+				name is taken.</p></div>
 			<div class="member"><div class="sig">status_t r5_admin_suggest_login_name(const char* realName, char* name, size_t size);</div>
 				<p>A login name from a real name: the first word in small ASCII letters and digits, at most 24
 				characters ("Ada Lovelace" gives "ada"). <code class="inline">B_BAD_VALUE</code> when there is no
@@ -382,7 +388,9 @@ status_t status = r5_efi_add_boot_entry(esp.Path(), NULL, &amp;number);
 			(<code class="inline">BWindowScreen</code>), joysticks, serial ports, and CD, DVD and Blu-ray drives.
 			R5 gives them to the person whose desktop is shown, with that account's uid and group and mode
 			<code class="inline">0600</code>. When another person's desktop comes up, they move to that person;
-			when nobody's desktop is shown, they go back to root. A file that is already open stays open.</p>
+			when nobody's desktop is shown, they go back to root. A file that is already open stays open.
+			Since 9 Dec 2026 the mode goes back to <code class="inline">0600</code> at every hand-over, and only root
+			changes the mode or the owner of a seat device.</p>
 			<p>The seat devices are <code class="inline">/dev/graphics</code>, <code class="inline">/dev/joystick</code>,
 			<code class="inline">/dev/ports</code> and every disc drive. Hard disks, partitions and USB sticks are
 			not seat devices: their raw devices stay <code class="inline">0600</code> root, and only an

@@ -38,7 +38,7 @@
 				<li><a href="#BSystemCheck">BSystemCheck</a> &mdash; The other systems on a disk, and whether R5 fits next to them.</li>
 				<li><a href="#structs">What a check returns</a> &mdash; Partitions, systems, places for R5 and the disk's health.</li>
 				<li><a href="#verdicts">Verdicts and flags</a> &mdash; Why R5 may or may not go next to another system.</li>
-				<li><a href="#functions">Windows volumes and start folders</a> &mdash; <code class="inline">r5_is_windows_volume()</code> and <code class="inline">r5_get_esp_system_folders()</code>.</li>
+				<li><a href="#functions">Windows volumes, start folders, external disks</a> &mdash; <code class="inline">r5_is_windows_volume()</code>, <code class="inline">r5_get_esp_system_folders()</code> and <code class="inline">r5_is_external_disk()</code>.</li>
 				<li><a href="#example">Example</a> &mdash; Check a disk on a thread of its own.</li>
 			</ul>
 		</nav>
@@ -212,7 +212,7 @@ status_t Archive(BMessage* into) const;</div>
 		</section>
 
 		<section class="entry" id="functions">
-			<div class="entry-header"><h2 class="plain">Windows volumes and start folders</h2><span class="kind">functions</span></div>
+			<div class="entry-header"><h2 class="plain">Windows volumes, start folders, external disks</h2><span class="kind">functions</span></div>
 			<div class="member"><div class="sig">bool r5_is_windows_volume(const BPartition* partition);</div>
 				<p>True when the volume on <code class="inline">partition</code> belongs to Windows: an NTFS volume,
 				or a FAT or exFAT volume (the EFI system partition included) on a disk where
@@ -227,6 +227,11 @@ status_t Archive(BMessage* into) const;</div>
 				<code class="inline">BOOT</code>, R5's and Haiku's own folders and a computer maker's tools do not
 				count. Returns the error of opening <code class="inline">EFI</code> when there is none, and
 				<code class="inline">B_BAD_VALUE</code> for a <code class="inline">NULL</code> argument.</p></div>
+			<div class="member"><div class="sig">bool r5_is_external_disk(const BDiskDevice* device);</div>
+				<p>True for a disk that is plugged in from outside: removable media, or any disk on USB or in a memory
+				card reader, also one that reports itself as fixed, such as a USB hard disk or SSD. Never the disk R5
+				started from, and <code class="inline">false</code> when that disk is not known. It only reads. The
+				Installer and the Recovery app use it so that they never offer the wrong disk. Added 9 Dec 2026.</p></div>
 			<p>Added 8 Dec 2026.</p>
 		</section>
 
