@@ -495,7 +495,7 @@ BToolButton(const char* name, const char* label, BMessage* message);</div><p>A g
 			<div class="member"><div class="sig">void SetToggle(bool toggle);</div><p>A click flips <code class="inline">Value()</code> before the message is sent.</p></div>
 			<div class="member"><div class="sig">void SetColorBar(rgb_color color);
 void RemoveColorBar();</div><p>A bar under the glyph or label in that colour; an outline when the alpha is 0.</p></div>
-			<div class="member"><div class="sig">void SetIcon(const BBitmap* icon);</div><p>A picture left of the label, as in Haiku Mail's toolbar: 5 in, the picture, 5, the label, 7. The button grows to fit both, and a disabled button fades the picture with the label. The bitmap is copied; <code class="inline">NULL</code> removes it. A toolbar of these is a <a href="appearance-lists.html#BChromeView">BChromeView</a>.</p></div>
+			<div class="member"><div class="sig">status_t SetIcon(const BBitmap* icon, uint32 flags = 0);</div><p>Haiku's <code class="inline">BControl</code> call. On a tool button the picture sits left of the label, as in Haiku Mail's toolbar: 5 in, the picture, 5, the label, 7, and the button grows to fit both. With <code class="inline">B_CREATE_DISABLED_ICON_BITMAPS</code> a disabled button shows Haiku's gray picture. <code class="inline">NULL</code> removes it. A toolbar of these is a <a href="appearance-lists.html#BChromeView">BChromeView</a>.</p></div>
 <pre class="code">#include &lt;ToolButton.h&gt;
 
 BAppearanceKit::BToolButton* bold = <span class="k">new</span> BAppearanceKit::BToolButton(

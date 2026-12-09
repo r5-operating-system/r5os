@@ -630,7 +630,7 @@ MainWindow::_AddToolButton(uint32 command, int32 iconId, const char* label,
 	BAppearanceKit::BToolButton* button = new BAppearanceKit::BToolButton(
 		label, label, new BMessage(command));
 	BBitmap* icon = sendan_mail_icon(iconId, side);
-	button->SetIcon(icon);
+	button->SetIcon(icon, B_CREATE_DISABLED_ICON_BITMAPS);
 	delete icon;
 	button->SetToolTip(tip);
 	fToolBar->AddChild(button);
