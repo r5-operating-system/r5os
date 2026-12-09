@@ -265,6 +265,8 @@ body.modern .segc { border-radius:7px; overflow:hidden; }
 .scard .tx { display:flex; flex-direction:column; min-width:0; }
 .scard .tx b { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .scard .tx small { font-size:10.5px; color:var(--muted); }
+body.modern .scard { border-radius:8px; }
+/* R5 Modern: 8, like BChoiceCard (ChoiceCard.cpp:533; owner 9 Dec 2026). BCardStrip draws about 3 in every look today (CardStrip.cpp:850): a libr5ui change */
 .scard.add { background:transparent; border:1.5px dashed var(--border); justify-content:center; color:var(--muted); }
 .scard.add .ring { width:22px; height:22px; border:2px solid var(--border); border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-weight:700; }
 /* ---- Settings > Accounts > Online accounts (AGENTS.md "Settings window": 1030 by 610, list and
