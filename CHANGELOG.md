@@ -10,6 +10,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-08 - Drivers: virtio-net checks receive descriptor lengths
+
+- Problem: the virtio-net driver trusted the receive length reported by the
+  device. A malformed device could report more data than fits in the
+  receive slot, making the driver copy beyond the backing buffer.
+- What changed: empty and over-long receive descriptors are dropped and
+  their buffers are queued again. Valid packets are unchanged. Ported from
+  RenkuOS PR #1060.
+- Test: AMD64 `jam -q -j4 virtio_net` passed. No QEMU boot and no
+  malformed-device injection test; normal-path QEMU evidence exists only in
+  the original RenkuOS PR, not in R5.
+- Tested (lead, build w35 with #5081 and #5083 on main, QEMU 10.2.1 q35 UEFI, 9 Dec 2026): normal receive worked, DHCP and an HTTP download, 71 packets in with 0 errors. No bad lengths were injected.
 ## 2026-12-08 - Drivers: virtio-net honors the nonblocking ioctl value
 
 - Problem: `ETHER_NONBLOCK` inverted the caller's value in the virtio-net
