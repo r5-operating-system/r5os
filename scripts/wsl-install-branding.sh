@@ -20,7 +20,7 @@ python3 "$WIN/scripts/generate_images_sans_tm.py" \
 	"$HAIKU/headers/private/kernel/boot/images-sans-tm.h"
 ver="$(sed -n '/^[[:space:]]*[^#[:space:]]/p' "$WIN/distro/VERSION" | head -1 | tr -d '\r' | tr -d '[:space:]')"
 build="$(sed -n '/^[[:space:]]*[^#[:space:]]/p' "$WIN/distro/BUILD" | head -1 | tr -d '\r' | tr -d '[:space:]')"
-rev="r5-${ver}"
+rev="r5-${build}-${ver}"  # as scripts/r5-version.sh --revision
 printf '%s\n' \
 	'#ifndef R5_OS_VERSION_H' \
 	'#define R5_OS_VERSION_H' \
