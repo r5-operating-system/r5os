@@ -10,6 +10,16 @@
 
 #include "Commands.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <StartTLSSocket.h>
+#include <string.h>
+#include <strings.h>
+
+#include <algorithm>
+// SPDX-SnippetEnd
+
 
 #define DEBUG_IMAP_PROTOCOL
 #ifdef DEBUG_IMAP_PROTOCOL
@@ -21,6 +31,107 @@
 
 
 namespace IMAP {
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//! IDLE (RFC 2177): notes the server's "+ idling".
+class IdleCommand : public Command, public Handler {
+public:
+	IdleCommand()
+		:
+		fIdling(false)
+	{
+	}
+
+	virtual BString CommandString()
+	{
+		return "IDLE";
+	}
+
+	virtual bool HandleUntagged(Response& response)
+	{
+		if (!response.IsContinuation())
+			return false;
+		fIdling = true;
+		return true;
+	}
+
+	bool IsIdling() const
+	{
+		return fIdling;
+	}
+
+private:
+	bool	fIdling;
+};
+
+
+// #pragma mark - SocketReader
+
+
+SocketReader::SocketReader(BDataIO& stream, size_t bufferSize)
+	:
+	fStream(stream),
+	fBuffer(new(std::nothrow) uint8[bufferSize]),
+	fBufferSize(bufferSize),
+	fPosition(0),
+	fSize(0)
+{
+}
+
+
+SocketReader::~SocketReader()
+{
+	delete[] fBuffer;
+}
+
+
+status_t
+SocketReader::InitCheck() const
+{
+	return fBuffer != NULL ? B_OK : B_NO_MEMORY;
+}
+
+
+/*!	Returns what is buffered, or reads once from the stream: never waits
+	for more than the stream has, like BBufferedDataIO with partial reads.
+*/
+ssize_t
+SocketReader::Read(void* buffer, size_t size)
+{
+	if (buffer == NULL)
+		return B_BAD_VALUE;
+	if (size == 0)
+		return 0;
+
+	if (fSize == 0) {
+		if (size >= fBufferSize)
+			return fStream.Read(buffer, size);
+
+		ssize_t bytesRead = fStream.Read(fBuffer, fBufferSize);
+		if (bytesRead <= 0)
+			return bytesRead;
+
+		fPosition = 0;
+		fSize = bytesRead;
+	}
+
+	size_t bytesCopied = std::min(size, fSize);
+	memcpy(buffer, fBuffer + fPosition, bytesCopied);
+	fPosition += bytesCopied;
+	fSize -= bytesCopied;
+	return bytesCopied;
+}
+
+
+ssize_t
+SocketReader::Write(const void* buffer, size_t size)
+{
+	return fStream.Write(buffer, size);
+}
+// SPDX-SnippetEnd
 
 
 Protocol::Protocol()
@@ -43,10 +154,19 @@ Protocol::~Protocol()
 
 status_t
 Protocol::Connect(const BNetworkAddress& address, const char* username,
-	const char* password, bool useSSL)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	const char* password, bool useSSL, bool useStartTLS)
 {
 	TRACE("Connect\n");
-	if (useSSL)
+	BStartTLSSocket* startTLS = NULL;
+	if (useStartTLS) {
+		startTLS = new(std::nothrow) BStartTLSSocket;
+		if (startTLS != NULL && startTLS->InitCheck() == B_OK)
+			startTLS->Connect(address);
+		fSocket = startTLS;
+	} else if (useSSL)
 		fSocket = new(std::nothrow) BSecureSocket(address);
 	else
 		fSocket = new(std::nothrow) BSocket(address);
@@ -55,17 +175,52 @@ Protocol::Connect(const BNetworkAddress& address, const char* username,
 		return B_NO_MEMORY;
 
 	status_t status = fSocket->InitCheck();
-	if (status != B_OK)
+	if (status == B_OK && !fSocket->IsConnected())
+		status = B_ERROR;
+	if (status != B_OK) {
+		_Disconnect();
 		return status;
+	}
 
-	fBufferedSocket = new(std::nothrow) BBufferedDataIO(*fSocket, 32768, false,
-		true);
-	if (fBufferedSocket == NULL)
+	fBufferedSocket = new(std::nothrow) SocketReader(*fSocket, 32768);
+	if (fBufferedSocket == NULL || fBufferedSocket->InitCheck() != B_OK) {
+		_Disconnect();
 		return B_NO_MEMORY;
-
-	TRACE("Login\n");
+	}
 
 	fIsConnected = true;
+
+	if (startTLS != NULL) {
+		// RFC 2595: STARTTLS before the login, and nothing in the clear
+		// after it. No fallback to a plain login when the server says no.
+		TRACE("StartTLS\n");
+		RawCommand command("STARTTLS");
+		status = ProcessCommand(command);
+		if (status == B_OK && fIsConnected) {
+			// Whatever the server sent with its answer was in the clear:
+			// a new buffer drops it, and the handshake reads the socket.
+			delete fBufferedSocket;
+			fBufferedSocket = NULL;
+			status = startTLS->StartTLS();
+			if (status == B_OK) {
+				fBufferedSocket = new(std::nothrow) SocketReader(*fSocket,
+					32768);
+				if (fBufferedSocket == NULL
+					|| fBufferedSocket->InitCheck() != B_OK)
+					status = B_NO_MEMORY;
+			}
+		} else if (status == B_OK)
+			status = B_ERROR;
+		if (status != B_OK) {
+			_Disconnect();
+			return status;
+		}
+		// What the server said it can do before TLS does not count.
+		fCapabilities.MakeEmpty();
+	}
+
+	TRACE("Login\n");
+// SPDX-SnippetEnd
 
 	LoginCommand login(username, password);
 	status = ProcessCommand(login);
@@ -336,15 +491,26 @@ Protocol::SendCommand(const char* command)
 status_t
 Protocol::SendCommand(int32 id, const char* command)
 {
-	char buffer[2048];
-	int32 length;
-	if (id > 0) {
-		length = snprintf(buffer, sizeof(buffer), "A%.7" B_PRId32 " %s\r\n",
-			id, command);
-	} else
-		length = snprintf(buffer, sizeof(buffer), "%s\r\n", command);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A BString, so a long UID set is sent whole: snprintf() into 2048
+	// bytes returned the full length and Write() read past the buffer.
+	BString line;
+	if (id > 0)
+		line.SetToFormat("A%.7" B_PRId32 " ", id);
+	line << command << "\r\n";
+	const char* buffer = line.String();
+	int32 length = line.Length();
 
-	TRACE("C: %s", buffer);
+	// The password never goes to the log.
+	if (strncasecmp(command, "LOGIN ", 6) == 0
+		|| strncasecmp(command, "AUTHENTICATE ", 13) == 0) {
+		TRACE("C: A%.7" B_PRId32 " %.*s <hidden>\n", id,
+			command[0] == 'A' || command[0] == 'a' ? 12 : 5, command);
+	} else
+		TRACE("C: %s", buffer);
+// SPDX-SnippetEnd
 
 	ssize_t bytesWritten = fSocket->Write(buffer, length);
 	if (bytesWritten < 0)
@@ -401,8 +567,34 @@ Protocol::HandleResponse(Command* command, bigtime_t timeout,
 
 	IMAP::Response response;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// One response at a time, as IDLE reads them too.
 	bool done = false;
 	while (!done) {
+		status_t status = _HandleNextResponse(parser, response, timeout,
+			disconnectOnTimeout, commandStatus);
+		if (status != B_OK)
+			return status;
+
+		if (fOngoingCommands.size() == 0)
+			done = true;
+	}
+
+	return commandStatus;
+}
+
+
+/*!	Reads one response: an untagged one or a continuation goes to the
+	handlers, a tagged one to its command, whose error goes in
+	\a commandStatus. The loop body of HandleResponse(), unchanged.
+*/
+status_t
+Protocol::_HandleNextResponse(ResponseParser& parser, Response& response,
+	bigtime_t timeout, bool disconnectOnTimeout, status_t& commandStatus)
+{
+// SPDX-SnippetEnd
 		try {
 			TRACE("S: ");
 			status_t status = parser.NextResponse(response, timeout);
@@ -441,13 +633,105 @@ Protocol::HandleResponse(Command* command, bigtime_t timeout,
 		} catch (StreamException& exception) {
 			return exception.Status();
 		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 
-		if (fOngoingCommands.size() == 0)
-			done = true;
+	return B_OK;
+}
+
+
+/*!	IDLE (RFC 2177). The server first answers "+ idling", then sends EXISTS,
+	EXPUNGE and the like when the mailbox changes; those go to the handlers.
+	DONE ends it.
+*/
+status_t
+Protocol::Idle(sem_id wakeUp, bigtime_t maxTime)
+{
+	if (!IsConnected())
+		return B_ERROR;
+
+	IdleCommand idle;
+	if (!AddHandler(idle))
+		return B_NO_MEMORY;
+
+	int32 commandID = NextCommandID();
+	status_t status = SendCommand(commandID, idle.CommandString().String());
+	if (status != B_OK) {
+		RemoveHandler(idle);
+		_Disconnect();
+		return status;
+	}
+	fOngoingCommands[commandID] = &idle;
+
+	IMAP::ResponseParser parser(*fBufferedSocket);
+	IMAP::Response response;
+	status_t commandStatus = B_OK;
+
+	// "+ idling", or a tagged NO or BAD
+	while (status == B_OK && !idle.IsIdling() && fOngoingCommands.size() > 0) {
+		status = _HandleNextResponse(parser, response, kIMAP4ClientTimeout,
+			true, commandStatus);
+	}
+	if (status != B_OK || !idle.IsIdling()) {
+		RemoveHandler(idle);
+		fOngoingCommands.erase(commandID);
+		if (status == B_OK)
+			status = commandStatus != B_OK ? commandStatus : B_ERROR;
+		return status;
 	}
 
-	return commandStatus;
+	// Wait for the server or for work, looking at the semaphore twice a
+	// second; the response parser itself has no timeout.
+	const bigtime_t kPoll = 500000;
+	bigtime_t end = system_time() + maxTime;
+	while (status == B_OK && fOngoingCommands.size() > 0) {
+		int32 count = 0;
+		if (get_sem_count(wakeUp, &count) != B_OK || count > 0)
+			break;
+		bigtime_t left = end - system_time();
+		if (left <= 0)
+			break;
+
+		// What is buffered already never makes the socket readable: an
+		// EXISTS that came with "+ idling" would wait for the next packet.
+		if (fBufferedSocket->BytesBuffered() == 0) {
+			status = fSocket->WaitForReadable(std::min(left, kPoll));
+			if (status == B_TIMED_OUT || status == B_WOULD_BLOCK) {
+				status = B_OK;
+				continue;
+			}
+			if (status != B_OK) {
+				_Disconnect();
+				break;
+			}
+		}
+		status = _HandleNextResponse(parser, response, kIMAP4ClientTimeout,
+			true, commandStatus);
+	}
+
+	// The server ended IDLE on its own: not again on this connection, or
+	// a server that keeps doing so would be asked in a loop.
+	if (status == B_OK && fOngoingCommands.size() == 0)
+		status = commandStatus != B_OK ? commandStatus : B_CANCELED;
+
+	// DONE, then its tagged answer.
+	if (status == B_OK && fOngoingCommands.size() > 0) {
+		ssize_t written = SendData("DONE\r\n", 6);
+		if (written != 6) {
+			status = written < 0 ? (status_t)written : B_ERROR;
+			_Disconnect();
+		} else {
+			TRACE("C: DONE\n");
+			status = HandleResponse(&idle);
+		}
+	}
+
+	RemoveHandler(idle);
+	fOngoingCommands.erase(commandID);
+	return status;
 }
+// SPDX-SnippetEnd
 
 
 int32

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Copy the mail date fix, the POP3 flush fix and the home-layout folders
-(POP3, IMAP) into the Haiku tree."""
+"""Copy the mail date fix, the POP3 flush fix, the home-layout folders
+(POP3, IMAP) and STARTTLS (IMAP, SMTP, POP3) into the Haiku tree."""
 from __future__ import annotations
 
 import pathlib
@@ -12,16 +12,28 @@ FILES = (
     "src/kits/mail/mail_util.cpp",
     "src/add-ons/mail_daemon/inbound_protocols/pop3/POP3.cpp",
     "src/add-ons/mail_daemon/inbound_protocols/pop3/Jamfile",
+    "src/add-ons/mail_daemon/inbound_protocols/pop3/ConfigView.cpp",
     "src/add-ons/mail_daemon/inbound_protocols/imap/Jamfile",
     "src/add-ons/mail_daemon/inbound_protocols/imap/Settings.cpp",
+    # STARTTLS for IMAP, SMTP and POP3 (docs/design/MAIL.md).
+    "headers/private/mail/StartTLSSocket.h",
+    "src/kits/mail/Jamfile",
+    "src/kits/mail/StartTLSSocket.cpp",
+    "src/add-ons/mail_daemon/inbound_protocols/imap/ConfigView.cpp",
+    "src/add-ons/mail_daemon/inbound_protocols/imap/FolderConfigWindow.cpp",
+    "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPConnectionWorker.cpp",
+    "src/add-ons/mail_daemon/inbound_protocols/imap/Settings.h",
+    "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/Protocol.cpp",
+    "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/Protocol.h",
+    "src/add-ons/mail_daemon/outbound_protocols/smtp/ConfigView.cpp",
+    "src/add-ons/mail_daemon/outbound_protocols/smtp/SMTP.cpp",
+    # IMAP IDLE (docs/design/MAIL.md).
+    "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPConnectionWorker.h",
+    # IMAP flags: the flag after a reply (docs/design/MAIL.md).
+    "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPFolder.cpp",
     # IMAP move and delete on the server (MOVE, UIDPLUS, SPECIAL-USE).
     "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/Commands.cpp",
     "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/Commands.h",
-    "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/Protocol.cpp",
-    "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/Protocol.h",
-    "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPConnectionWorker.cpp",
-    "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPConnectionWorker.h",
-    "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPFolder.cpp",
     "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPFolder.h",
     "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPProtocol.cpp",
     "src/add-ons/mail_daemon/inbound_protocols/imap/IMAPProtocol.h",
