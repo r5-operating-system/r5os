@@ -204,7 +204,7 @@ Add/Delete/Disable currently spawn `useradd` only if `geteuid()==0`. After the d
 | `apply-desktop-enh.py` | desktop polish | mixed | Yes |
 | `apply-zeroconf.py` | mDNS / #1042 | `distro/zeroconf` | Yes (copy-in) |
 | `apply-airplay.py` | AirPlay 1 | `distro/airplay` | Yes (copy-in) |
-| `apply-wifi.py` | Wi-Fi window | `distro/network/WiFiWindow.*` | Yes (copy-in) |
+| `apply-wifi.py` | Wi-Fi autoconfig and launch hooks | Haiku `AutoconfigLooper.cpp`, launch data | Yes |
 | `apply-vboxclip.py` | COM1 clipboard | `distro/vboxclip` | Yes (copy-in) |
 | `apply-ipv6.py` | SLAAC/DAD/DHCPv6 + kernel IPv6 | `distro/network` + kernel patches | Yes; kernel hunks are the riskiest to absorb |
 | `apply-users.py` | Users & Accounts preflet | `distro/users` | Yes (copy-in) |

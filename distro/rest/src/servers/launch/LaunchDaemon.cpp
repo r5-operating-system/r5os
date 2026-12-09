@@ -13,6 +13,11 @@
 
 #include "LaunchDaemon.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <syslog.h>
+// SPDX-SnippetEnd
 #include <map>
 #include <set>
 
@@ -36,6 +41,11 @@
 #include <ObjectList.h>
 #include <Path.h>
 #include <PathFinder.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Admin.h>
+// SPDX-SnippetEnd
 #include <Server.h>
 
 #include <AppMisc.h>
@@ -86,6 +96,14 @@ enum launch_options {
 	FORCE_NOW		= 0x01,
 	TRIGGER_DEMAND	= 0x02
 };
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// _GetUserID() could not name the sender: the request was refused.
+static const uid_t kNoUser = (uid_t)-1;
+// SPDX-SnippetEnd
 
 
 class Session {
@@ -175,6 +193,11 @@ public:
 
 	virtual	void				ReadyToRun();
 	virtual	void				MessageReceived(BMessage* message);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	virtual	bool				QuitRequested();
+// SPDX-SnippetEnd
 
 private:
 			void				_HandleGetLaunchData(BMessage* message);
@@ -196,6 +219,12 @@ private:
 			void				_HandleGetLaunchJobInfo(BMessage* message);
 			void				_HandleGetLaunchLog(BMessage* message);
 			uid_t				_GetUserID(BMessage* message);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bool				_MayChange(BMessage* message);
+			BMessenger			_PublicMessenger();
+// SPDX-SnippetEnd
 
 			void				_ReadPaths(const BStringList& paths);
 			void				_ReadEntry(const char* context, BEntry& entry);
@@ -237,6 +266,12 @@ private:
 			void				_GetBaseJobInfo(BaseJob* job, BMessage& info);
 			void				_ForwardEventMessage(uid_t user,
 									BMessage* message);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			Session*			_QuerySession(uid_t user) const;
+			void				_ForwardQuery(uid_t user, BMessage* message);
+// SPDX-SnippetEnd
 
 			status_t			_StartSession(const char* login);
 
@@ -260,6 +295,15 @@ private:
 			bool				fSafeMode;
 			bool				fReadOnlyBootVolume;
 			bool				fUserMode;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			port_id				fPublicPort;
+			r5_admin_proxy*		fProxy;
+			// Session launch_daemons this daemon started (_StartSession())
+			// that have not registered yet.
+			std::set<team_id>	fStartedSessions;
+// SPDX-SnippetEnd
 };
 
 
@@ -371,8 +415,14 @@ ExternalEventSource::RemoveDestination(Event* event)
 LaunchDaemon::LaunchDaemon(bool userMode, status_t& error)
 	:
 	BServer(kLaunchDaemonSignature, NULL,
-		create_port(B_LOOPER_PORT_DEFAULT_CAPACITY,
-			userMode ? "AppPort" : B_LAUNCH_DAEMON_PORT_NAME), false, &error),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Root services audit R2: the looper's port has no name; programs
+		// write to fPublicPort, under the old name, through the proxy.
+		create_port(B_LOOPER_PORT_DEFAULT_CAPACITY, "launch_daemon looper"),
+		false, &error),
+// SPDX-SnippetEnd
 	fJobQueue(false),
 	fInitTarget(userMode ? NULL : new Target("init")),
 #ifdef TEST_MODE
@@ -380,8 +430,42 @@ LaunchDaemon::LaunchDaemon(bool userMode, status_t& error)
 #else
 	fUserMode(userMode)
 #endif
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	,
+	fPublicPort(-1),
+	fProxy(NULL)
+// SPDX-SnippetEnd
 {
 	mutex_init(&fTeamsLock, "teams lock");
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Root services audit R2 (9 Dec 2026). Every request used to say who
+	// sent it in its own "user" field, and anyone could write to this port.
+	// The proxy (libr5admin) stamps the uid, group and team the kernel names
+	// for each message; _GetUserID() reads that stamp. Without the proxy the
+	// launch_daemon does not start (fail closed).
+	if (error == B_OK) {
+		BMessenger self(this);
+		port_id innerPort = BMessenger::Private(self).Port();
+		fPublicPort = create_port(B_LOOPER_PORT_DEFAULT_CAPACITY,
+			userMode ? "AppPort" : B_LAUNCH_DAEMON_PORT_NAME);
+		if (fPublicPort < 0)
+			error = fPublicPort;
+		else {
+			error = r5_admin_proxy_start(fPublicPort, innerPort, &fProxy);
+			if (error != B_OK) {
+				delete_port(fPublicPort);
+				fPublicPort = -1;
+				debug_printf("launch_daemon: no port proxy: %s\n",
+					strerror(error));
+			}
+		}
+	}
+// SPDX-SnippetEnd
 
 	fMainWorker = new MainWorker(fJobQueue);
 	fMainWorker->Init();
@@ -397,6 +481,11 @@ LaunchDaemon::LaunchDaemon(bool userMode, status_t& error)
 
 LaunchDaemon::~LaunchDaemon()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	r5_admin_proxy_stop(fProxy);
+// SPDX-SnippetEnd
 }
 
 
@@ -437,6 +526,40 @@ LaunchDaemon::FindSession(uid_t user) const
 
 	return NULL;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The session that answers a question (a list, an info, the log) of
+	\a user. In R5 a person signed in on the screen has no session of their
+	own: Login runs that person's Tracker and Deskbar in the one session
+	autologin started for uid 0 (docs/MULTIUSER.md). Such a person's
+	questions are answered by that session; anything that changes a job or
+	a target still goes only to the person's own session.
+*/
+Session*
+LaunchDaemon::_QuerySession(uid_t user) const
+{
+	Session* session = FindSession(user);
+	if (session == NULL && user != 0)
+		session = FindSession(0);
+	return session;
+}
+
+
+//!	Forwards a question about a job or a target of a session; answers
+//!	B_NAME_NOT_FOUND when there is none, so the sender does not wait.
+void
+LaunchDaemon::_ForwardQuery(uid_t user, BMessage* message)
+{
+	Session* session = _QuerySession(user);
+	if (session == NULL || session->Daemon().SendMessage(message) != B_OK) {
+		BMessage reply((uint32)B_NAME_NOT_FOUND);
+		message->SendReply(&reply);
+	}
+}
+// SPDX-SnippetEnd
 
 
 bool
@@ -517,7 +640,14 @@ LaunchDaemon::ReadyToRun()
 	if (fUserMode) {
 #ifndef TEST_MODE
 		BLaunchRoster roster;
-		BLaunchRoster::Private(roster).RegisterSessionDaemon(this);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The system launch_daemon writes to this session through the
+		// proxy, so its requests arrive stamped with uid 0.
+		BLaunchRoster::Private(roster).RegisterSessionDaemon(
+			_PublicMessenger());
+// SPDX-SnippetEnd
 #endif	// TEST_MODE
 	} else
 		_InitSystem();
@@ -533,9 +663,20 @@ LaunchDaemon::ReadyToRun()
 		_ReadPaths(paths);
 	}
 
-	BPathFinder::FindPaths(B_FIND_PATH_DATA_DIRECTORY, kLaunchDirectory,
-		fUserMode ? B_FIND_PATHS_USER_ONLY : B_FIND_PATHS_SYSTEM_ONLY, paths);
-	_ReadPaths(paths);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Root services audit R2: a session of uid 0 reads no launch files
+	// from a home. find_directory() still gives /boot/home for uid 0, the
+	// administrator's folder, so its jobs would run as root.
+	bool readHome = !fUserMode || getuid() != 0;
+	if (readHome) {
+		BPathFinder::FindPaths(B_FIND_PATH_DATA_DIRECTORY, kLaunchDirectory,
+			fUserMode ? B_FIND_PATHS_USER_ONLY : B_FIND_PATHS_SYSTEM_ONLY,
+			paths);
+		_ReadPaths(paths);
+	}
+// SPDX-SnippetEnd
 
 	if (fUserMode) {
 		BPathFinder::FindPaths(B_FIND_PATH_SETTINGS_DIRECTORY,
@@ -545,6 +686,12 @@ LaunchDaemon::ReadyToRun()
 
 	BPathFinder::FindPaths(B_FIND_PATH_SETTINGS_DIRECTORY, kLaunchDirectory,
 		fUserMode ? B_FIND_PATHS_USER_ONLY : B_FIND_PATHS_SYSTEM_ONLY, paths);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (!readHome)
+		paths.MakeEmpty();
+// SPDX-SnippetEnd
 #endif	// TEST_MODE
 	_ReadPaths(paths);
 
@@ -564,8 +711,15 @@ LaunchDaemon::ReadyToRun()
 			_LaunchJobs(target);
 	}
 
-	if (fUserMode)
-		be_roster->StartWatching(this, B_REQUEST_LAUNCHED);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fUserMode) {
+		// Through the proxy, so that the registrar's messages arrive
+		// stamped with uid 0 (MessageReceived(), B_SOME_APP_LAUNCHED).
+		be_roster->StartWatching(_PublicMessenger(), B_REQUEST_LAUNCHED);
+	}
+// SPDX-SnippetEnd
 }
 
 
@@ -579,6 +733,19 @@ LaunchDaemon::MessageReceived(BMessage* message)
 			team_id team = (team_id)message->GetInt32("team", -1);
 			if (opcode != B_TEAM_DELETED || team < 0)
 				break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Root services audit R2: anyone can write this message to the
+			// looper's port. The kernel takes a team out of its list before
+			// it sends it, so a team that still exists did not end, and
+			// wait_for_thread() below would block this looper.
+			team_info deletedTeam;
+			if (get_team_info(team, &deletedTeam) == B_OK)
+				break;
+			// A session daemon that ended before it registered.
+			fStartedSessions.erase(team);
+// SPDX-SnippetEnd
 
 			MutexLocker locker(fTeamsLock);
 
@@ -609,6 +776,17 @@ LaunchDaemon::MessageReceived(BMessage* message)
 		}
 		case B_SOME_APP_LAUNCHED:
 		{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Root services audit R2: only the registrar (uid 0) sends this;
+			// it changes the port a job hands out.
+			r5_admin_sender sender;
+			if (!r5_admin_proxy_sender(fProxy, message, &sender)
+				|| sender.uid != 0) {
+				break;
+			}
+// SPDX-SnippetEnd
 			team_id team = (team_id)message->GetInt32("be:team", -1);
 			Job* job = NULL;
 
@@ -704,6 +882,15 @@ LaunchDaemon::MessageReceived(BMessage* message)
 		{
 			// An internal event has been triggered.
 			// Check if its job(s) can be launched now.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Root services audit R2: "event" is a pointer into this team.
+			// Only EventContainer::Trigger() makes this message, and marks
+			// it; one from another team is dropped.
+			if (!r5_admin_is_local(message))
+				break;
+// SPDX-SnippetEnd
 			const char* name = message->GetString("owner");
 			if (name == NULL)
 				break;
@@ -737,7 +924,11 @@ void
 LaunchDaemon::_HandleGetLaunchData(BMessage* message)
 {
 	uid_t user = _GetUserID(message);
-	if (user < 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (user == kNoUser)
+// SPDX-SnippetEnd
 		return;
 
 	BMessage reply((uint32)B_OK);
@@ -798,11 +989,27 @@ void
 LaunchDaemon::_HandleLaunchTarget(BMessage* message)
 {
 	uid_t user = _GetUserID(message);
-	if (user < 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (user == kNoUser)
+// SPDX-SnippetEnd
 		return;
 
 	const char* name = message->GetString("target");
 	const char* baseName = message->GetString("base target");
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Root services audit R2, owner's decision (9 Dec 2026): starting a
+	// target of the system needs uid 0 or an administrator's Yes.
+	if ((FindTarget(name) != NULL
+			|| (baseName != NULL && FindTarget(baseName) != NULL))
+		&& !_MayChange(message)) {
+		return;
+	}
+// SPDX-SnippetEnd
 
 	Target* target = FindTarget(name);
 	if (target == NULL && baseName != NULL) {
@@ -853,7 +1060,11 @@ void
 LaunchDaemon::_HandleStopLaunchTarget(BMessage* message)
 {
 	uid_t user = _GetUserID(message);
-	if (user < 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (user == kNoUser)
+// SPDX-SnippetEnd
 		return;
 
 	const char* name = message->GetString("target");
@@ -871,6 +1082,12 @@ LaunchDaemon::_HandleStopLaunchTarget(BMessage* message)
 		message->SendReply(&reply);
 		return;
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (!_MayChange(message))
+		return;
+// SPDX-SnippetEnd
 
 	BMessage data;
 	if (message->FindMessage("data", &data) == B_OK)
@@ -889,7 +1106,11 @@ void
 LaunchDaemon::_HandleLaunchJob(BMessage* message)
 {
 	uid_t user = _GetUserID(message);
-	if (user < 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (user == kNoUser)
+// SPDX-SnippetEnd
 		return;
 
 	const char* name = message->GetString("name");
@@ -907,6 +1128,15 @@ LaunchDaemon::_HandleLaunchJob(BMessage* message)
 		message->SendReply(&reply);
 		return;
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Starting a service that is turned on stays open to everyone, as an
+	// application's start does through B_GET_LAUNCH_DATA. Turning a job on
+	// or starting a job that is not a service needs uid 0 or a Yes.
+	if ((!job->IsService() || !job->IsEnabled()) && !_MayChange(message))
+		return;
+// SPDX-SnippetEnd
 
 	job->SetEnabled(true);
 	_LaunchJob(job, FORCE_NOW);
@@ -920,7 +1150,11 @@ void
 LaunchDaemon::_HandleEnableLaunchJob(BMessage* message)
 {
 	uid_t user = _GetUserID(message);
-	if (user < 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (user == kNoUser)
+// SPDX-SnippetEnd
 		return;
 
 	const char* name = message->GetString("name");
@@ -939,6 +1173,12 @@ LaunchDaemon::_HandleEnableLaunchJob(BMessage* message)
 		message->SendReply(&reply);
 		return;
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (!_MayChange(message))
+		return;
+// SPDX-SnippetEnd
 
 	job->SetEnabled(enable);
 	fLog.JobEnabled(job, enable);
@@ -952,7 +1192,11 @@ void
 LaunchDaemon::_HandleStopLaunchJob(BMessage* message)
 {
 	uid_t user = _GetUserID(message);
-	if (user < 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (user == kNoUser)
+// SPDX-SnippetEnd
 		return;
 
 	const char* name = message->GetString("name");
@@ -970,6 +1214,12 @@ LaunchDaemon::_HandleStopLaunchJob(BMessage* message)
 		message->SendReply(&reply);
 		return;
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (!_MayChange(message))
+		return;
+// SPDX-SnippetEnd
 
 	bool force = message->GetBool("force");
 	fLog.JobStopped(job, force);
@@ -984,7 +1234,11 @@ void
 LaunchDaemon::_HandleLaunchSession(BMessage* message)
 {
 	uid_t user = _GetUserID(message);
-	if (user < 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (user == kNoUser)
+// SPDX-SnippetEnd
 		return;
 
 	status_t status = B_OK;
@@ -993,7 +1247,11 @@ LaunchDaemon::_HandleLaunchSession(BMessage* message)
 		status = B_BAD_VALUE;
 	if (status == B_OK && user != 0) {
 		// Only the root user can start sessions
-		// TODO: we'd actually need to know the uid of the sender
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// (the uid the kernel named, since 9 Dec 2026)
+// SPDX-SnippetEnd
 		status = B_PERMISSION_DENIED;
 	}
 	if (status == B_OK)
@@ -1008,7 +1266,11 @@ void
 LaunchDaemon::_HandleRegisterSessionDaemon(BMessage* message)
 {
 	uid_t user = _GetUserID(message);
-	if (user < 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (user == kNoUser)
+// SPDX-SnippetEnd
 		return;
 
 	status_t status = B_OK;
@@ -1016,6 +1278,36 @@ LaunchDaemon::_HandleRegisterSessionDaemon(BMessage* message)
 	BMessenger target;
 	if (message->FindMessenger("daemon", &target) != B_OK)
 		status = B_BAD_VALUE;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Root services audit R2, owner's decision: only uid 0 starts a
+	// session. The session's launch_daemon has already become the account
+	// (user_main()) when it registers itself, so it is taken for the uid
+	// the kernel names, but only from a team this daemon started for a
+	// session, once, and with a messenger of its own team.
+	r5_admin_sender sender;
+	if (status == B_OK && (fUserMode
+			|| !r5_admin_proxy_sender(fProxy, message, &sender)
+			|| sender.uid != user || target.Team() != sender.team
+			|| fStartedSessions.erase(sender.team) != 1)) {
+		status = B_NOT_ALLOWED;
+		syslog(LOG_NOTICE, "launch_daemon: refused a session daemon for uid "
+			"%u from team %" B_PRId32 " (user mode %d, stamped %d)\n",
+			(unsigned)user, (int32)target.Team(), fUserMode ? 1 : 0,
+			r5_admin_proxy_sender(fProxy, message, &sender) ? 1 : 0);
+	}
+	// A running session keeps its place; one whose daemon ended is replaced.
+	Session* existing = FindSession(user);
+	if (status == B_OK && existing != NULL) {
+		if (existing->Daemon().IsValid())
+			status = B_NOT_ALLOWED;
+		else {
+			fSessions.erase(user);
+			delete existing;
+		}
+	}
+// SPDX-SnippetEnd
 
 	if (status == B_OK) {
 		Session* session = new (std::nothrow) Session(user, target);
@@ -1055,7 +1347,11 @@ void
 LaunchDaemon::_HandleRegisterLaunchEvent(BMessage* message)
 {
 	uid_t user = _GetUserID(message);
-	if (user < 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (user == kNoUser)
+// SPDX-SnippetEnd
 		return;
 
 	if (user == 0 || fUserMode) {
@@ -1101,7 +1397,11 @@ void
 LaunchDaemon::_HandleUnregisterLaunchEvent(BMessage* message)
 {
 	uid_t user = _GetUserID(message);
-	if (user < 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (user == kNoUser)
+// SPDX-SnippetEnd
 		return;
 
 	if (user == 0 || fUserMode) {
@@ -1138,7 +1438,11 @@ void
 LaunchDaemon::_HandleNotifyLaunchEvent(BMessage* message)
 {
 	uid_t user = _GetUserID(message);
-	if (user < 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (user == kNoUser)
+// SPDX-SnippetEnd
 		return;
 
 	if (user == 0 || fUserMode) {
@@ -1162,7 +1466,11 @@ void
 LaunchDaemon::_HandleResetStickyLaunchEvent(BMessage* message)
 {
 	uid_t user = _GetUserID(message);
-	if (user < 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (user == kNoUser)
+// SPDX-SnippetEnd
 		return;
 
 	if (user == 0 || fUserMode) {
@@ -1184,7 +1492,11 @@ void
 LaunchDaemon::_HandleGetLaunchTargets(BMessage* message)
 {
 	uid_t user = _GetUserID(message);
-	if (user < 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (user == kNoUser)
+// SPDX-SnippetEnd
 		return;
 
 	BMessage reply;
@@ -1192,7 +1504,12 @@ LaunchDaemon::_HandleGetLaunchTargets(BMessage* message)
 
 	if (!fUserMode) {
 		// Request the data from the user's daemon, too
-		Session* session = FindSession(user);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		Session* session = _QuerySession(user);
+// SPDX-SnippetEnd
+
 		if (session != NULL) {
 			BMessage request(B_GET_LAUNCH_TARGETS);
 			status = request.AddInt32("user", 0);
@@ -1221,13 +1538,21 @@ void
 LaunchDaemon::_HandleGetLaunchTargetInfo(BMessage* message)
 {
 	uid_t user = _GetUserID(message);
-	if (user < 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (user == kNoUser)
+// SPDX-SnippetEnd
 		return;
 
 	const char* name = message->GetString("name");
 	Target* target = FindTarget(name);
 	if (target == NULL && !fUserMode) {
-		_ForwardEventMessage(user, message);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_ForwardQuery(user, message);
+// SPDX-SnippetEnd
 		return;
 	}
 
@@ -1250,7 +1575,11 @@ void
 LaunchDaemon::_HandleGetLaunchJobs(BMessage* message)
 {
 	uid_t user = _GetUserID(message);
-	if (user < 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (user == kNoUser)
+// SPDX-SnippetEnd
 		return;
 
 	const char* targetName = message->GetString("target");
@@ -1260,7 +1589,12 @@ LaunchDaemon::_HandleGetLaunchJobs(BMessage* message)
 
 	if (!fUserMode) {
 		// Request the data from the user's daemon, too
-		Session* session = FindSession(user);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		Session* session = _QuerySession(user);
+// SPDX-SnippetEnd
+
 		if (session != NULL) {
 			BMessage request(B_GET_LAUNCH_JOBS);
 			status = request.AddInt32("user", 0);
@@ -1297,13 +1631,21 @@ void
 LaunchDaemon::_HandleGetLaunchJobInfo(BMessage* message)
 {
 	uid_t user = _GetUserID(message);
-	if (user < 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (user == kNoUser)
+// SPDX-SnippetEnd
 		return;
 
 	const char* name = message->GetString("name");
 	Job* job = FindJob(name);
 	if (job == NULL && !fUserMode) {
-		_ForwardEventMessage(user, message);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_ForwardQuery(user, message);
+// SPDX-SnippetEnd
 		return;
 	}
 
@@ -1338,7 +1680,11 @@ void
 LaunchDaemon::_HandleGetLaunchLog(BMessage* message)
 {
 	uid_t user = _GetUserID(message);
-	if (user < 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (user == kNoUser)
+// SPDX-SnippetEnd
 		return;
 
 	BMessage filter;
@@ -1386,7 +1732,12 @@ LaunchDaemon::_HandleGetLaunchLog(BMessage* message)
 	}
 
 	// Get the list from the user daemon, and merge it into our reply
-	Session* session = FindSession(user);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	Session* session = _QuerySession(user);
+// SPDX-SnippetEnd
+
 	if (session != NULL && !systemOnly) {
 		if (limit != 0) {
 			// Update limit for user daemon
@@ -1421,13 +1772,92 @@ LaunchDaemon::_HandleGetLaunchLog(BMessage* message)
 uid_t
 LaunchDaemon::_GetUserID(BMessage* message)
 {
-	uid_t user = (uid_t)message->GetInt32("user", -1);
-	if (user < 0) {
-		BMessage reply((uint32)B_BAD_VALUE);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Root services audit R2 (9 Dec 2026): the "user" field is the sender's
+	// own word (uid_t is unsigned, so the old "< 0" check never fired). The
+	// uid is the one the kernel named, stamped by the port proxy. A session
+	// takes requests only from uid 0 (the system launch_daemon) and from its
+	// own account.
+	r5_admin_sender sender;
+	bool known = r5_admin_proxy_sender(fProxy, message, &sender);
+	if (known && fUserMode && sender.uid != 0 && sender.uid != getuid())
+		known = false;
+	if (!known) {
+		BMessage reply((uint32)B_NOT_ALLOWED);
 		message->SendReply(&reply);
+		return kNoUser;
 	}
-	return user;
+	return sender.uid;
 }
+
+
+/*!	Root services audit R2, owner's decision (9 Dec 2026): a request that
+	changes a target or a job of the system (start a target, stop one, turn
+	a job on or off, stop a job) needs uid 0 or an administrator's Yes
+	(r5_admin_sender_elevated()). A session's own jobs are its account's:
+	_GetUserID() already let in only uid 0 and that account. Answers
+	B_NOT_ALLOWED when refused.
+*/
+bool
+LaunchDaemon::_MayChange(BMessage* message)
+{
+	if (fUserMode)
+		return true;
+
+	r5_admin_sender sender;
+	if (r5_admin_proxy_sender(fProxy, message, &sender)
+		&& r5_admin_sender_elevated(sender)) {
+		return true;
+	}
+
+	BMessage reply((uint32)B_NOT_ALLOWED);
+	message->SendReply(&reply);
+	return false;
+}
+
+
+//!	A messenger for this looper that writes to the public port.
+BMessenger
+LaunchDaemon::_PublicMessenger()
+{
+	BMessenger messenger(this);
+	if (fPublicPort >= 0) {
+		BMessenger::Private messengerPrivate(messenger);
+		messengerPrivate.SetTo(Team(), fPublicPort, messengerPrivate.Token());
+	}
+	return messenger;
+}
+
+
+/*!	Root services audit R2: B_QUIT_REQUESTED reached BApplication from
+	anyone, and the system launch_daemon then quit. It quits for uid 0 or
+	its own account (through the proxy), for itself, and for a message on
+	the looper's port while the registrar shuts the system down.
+*/
+bool
+LaunchDaemon::QuitRequested()
+{
+	BMessage* message = CurrentMessage();
+	if (message == NULL || r5_admin_is_local(message))
+		return BServer::QuitRequested();
+
+	r5_admin_sender sender;
+	if (r5_admin_proxy_sender(fProxy, message, &sender)) {
+		if (sender.uid == 0 || (fUserMode && sender.uid == getuid()))
+			return BServer::QuitRequested();
+		return false;
+	}
+
+	bool inProgress = false;
+	if (fUserMode && BRoster::Private().IsShutDownInProgress(&inProgress)
+			== B_OK && inProgress) {
+		return BServer::QuitRequested();
+	}
+	return false;
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -2043,6 +2473,16 @@ LaunchDaemon::_StartSession(const char* login)
 	status = posix_spawn(&pid, path, NULL, NULL, (char* const*)argv, environ);
 	if (status != B_OK)
 		return status;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Only this team may register as the session's daemon.
+	try {
+		fStartedSessions.insert(pid);
+	} catch (...) {
+		return B_NO_MEMORY;
+	}
+// SPDX-SnippetEnd
 
 	return B_OK;
 }

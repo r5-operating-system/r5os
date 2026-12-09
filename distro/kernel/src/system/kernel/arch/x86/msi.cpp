@@ -3,6 +3,9 @@
  * Distributed under the terms of the MIT license.
  */
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * The R5 changes in this file are the SPDX snippets, copyright 2026 R5
  * Operating System Contributors, MIT. The Haiku copyright and the license
@@ -10,6 +13,7 @@
  * device (through the hook of the PCI bus manager), and every vector of an
  * allocation is tracked on its own.
  */
+// SPDX-SnippetEnd
 
 #include <arch/x86/apic.h>
 #include <arch/x86/msi.h>
@@ -29,9 +33,9 @@
 struct MSIConfiguration {
 	uint64*	fAddress;
 	uint32* fData;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// R5: per vector. fAddress and fData point at the caller's copy and are
 	// only set for the first vector of an allocation.
 	uint64				fCurrentAddress;
@@ -39,7 +43,7 @@ struct MSIConfiguration {
 	uint32				fIndex;
 	msi_retarget_hook	fHook;
 	void*				fHookCookie;
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 };
 
 static MSIConfiguration sMSIConfigurations[NUM_IO_VECTORS];
@@ -101,9 +105,9 @@ msi_allocate_vectors(uint32 count, uint32 *startVector, uint64 *address,
 		return B_NO_MEMORY;
 	}
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// R5: also free the allocation when it runs past the table.
 	if (vector + count > NUM_IO_VECTORS) {
 		free_io_interrupt_vectors(count, vector);
@@ -126,10 +130,14 @@ msi_allocate_vectors(uint32 count, uint32 *startVector, uint64 *address,
 		x86_set_irq_source(vector + i, IRQ_SOURCE_MSI);
 	}
 	locker.Unlock();
+	// SPDX-SnippetEnd
 
 	*startVector = (uint32)vector;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	*address = bootAddress;
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	*data = MSI_TRIGGER_MODE_EDGE | MSI_DELIVERY_MODE_FIXED
 		| ((uint16)vector + ARCH_INTERRUPT_BASE);
 
@@ -150,9 +158,9 @@ msi_free_vectors(uint32 count, uint32 startVector)
 	dprintf("msi_free_vectors: freeing %" B_PRIu32 " vectors starting from %" B_PRIu32 "\n", count,
 		startVector);
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// R5: no hook may run on a device whose vectors are gone.
 	InterruptsSpinLocker locker(sMSILock);
 	for (uint32 i = 0; i < count && startVector + i < NUM_IO_VECTORS; i++) {
@@ -164,7 +172,7 @@ msi_free_vectors(uint32 count, uint32 startVector)
 		x86_set_irq_source(startVector + i, IRQ_SOURCE_INVALID);
 	}
 	locker.Unlock();
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	free_io_interrupt_vectors(count, startVector);
 }
@@ -180,8 +188,12 @@ msi_free_vectors(uint32 count, uint32 startVector)
 	address is kept; configure writes it. Called with interrupts off.
 */
 int32
+// SPDX-SnippetEnd
 msi_assign_interrupt_to_cpu(uint32 irq, int32 cpu)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (irq >= NUM_IO_VECTORS)
 		return cpu;
 
@@ -230,4 +242,4 @@ msi_vector_address(uint32 vector)
 	InterruptsSpinLocker locker(sMSILock);
 	return sMSIConfigurations[vector].fCurrentAddress;
 }
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd

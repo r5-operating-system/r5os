@@ -1,0 +1,6 @@
+{
+	"url": "https://r5-operating-system.github.io/r5os",
+	"trust": "ca",
+	"interval": 21600,
+	"keep_states": 3
+}

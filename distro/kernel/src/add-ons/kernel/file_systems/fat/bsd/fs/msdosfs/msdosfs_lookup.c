@@ -51,10 +51,14 @@
 
 
 // Modified to support the Haiku FAT driver
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 //
 // R5 Operating System modifications in this file are MIT, like the R5 portions of the
 // other FAT driver files. They are wrapped in SPDX-Snippet markers. The copyright and
 // license notice above still cover the original work.
+// SPDX-SnippetEnd
 
 #include <sys/param.h>
 #include <sys/systm.h>
@@ -148,9 +152,9 @@ int
 msdosfs_lookup_ino(struct vnode *vdp, struct vnode **vpp, struct componentname
     *cnp, daddr_t *scnp, u_long *blkoffp)
 {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	return r5_msdosfs_lookup_ino_stored(vdp, vpp, cnp, scnp, blkoffp, NULL, 0);
 }
 
@@ -176,7 +180,7 @@ r5_msdosfs_lookup_ino_stored(struct vnode *vdp, struct vnode **vpp,
 	int lfnChain = -1;
 		// checksum of the long name entries in front of the entry being
 		// compared, -1 if there are none
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	struct mbnambuf nb;
 	daddr_t bn;
 	int error;
@@ -393,9 +397,13 @@ r5_msdosfs_lookup_ino_stored(struct vnode *vdp, struct vnode **vpp,
 				// SPDX-License-Identifier: MIT
 				lfnChain = chksum;
 				chksum = r5_winChkNameStored(&nb,
-				    (const u_char *)cnp->cn_nameptr, unlen,
-				    chksum, pmp, lfnText, sizeof(lfnText));
 				// SPDX-SnippetEnd
+				    (const u_char *)cnp->cn_nameptr, unlen,
+				    // SPDX-SnippetBegin
+				    // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				    // SPDX-License-Identifier: MIT
+				    chksum, pmp, lfnText, sizeof(lfnText));
+				    // SPDX-SnippetEnd
 				if (chksum == -2) {
 					chksum = -1;
 					continue;
