@@ -52,6 +52,12 @@ private:
 		status_t					_ValidateAppAccess(Keyring& keyring,
 										const app_info& appInfo,
 										uint32 accessFlags);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		status_t					_ProgramChecksum(const char* path,
+										BString& checksum);
+// SPDX-SnippetEnd
 		status_t					_RequestAppAccess(
 										const BString& keyringName,
 										const char* signature,
