@@ -148,6 +148,7 @@ BluetoothServer::BluetoothServer()
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	fHIDHost = new HIDHost();
+	fHIDHost->SetPairedCheck(_R5DevicePaired, NULL);
 	{
 		HFPGateway::Options options = HFPGateway::DefaultOptions();
 		options.connected = _R5DeviceConnected;
@@ -1318,6 +1319,22 @@ BluetoothServer::_R5DeviceConnected(const bdaddr_t& address, void*)
 			= server->fLocalDevicesList.ItemAt(i)->RemoteDeviceByAddr(address);
 		if (rd != NULL && rd->conn_state == RemoteDevice::CONNECTED
 			&& rd->encryption_enabled != 0)
+			return true;
+	}
+	return false;
+}
+
+
+bool
+BluetoothServer::_R5DevicePaired(const bdaddr_t& address, void*)
+{
+	BluetoothServer* server = (BluetoothServer*)be_app;
+	BAutolock locker(server->fDevicesLock);
+	linkkey_t nullKey = LinkKeyUtils::NullKey();
+	for (int32 i = 0; i < server->fLocalDevicesList.CountItems(); i++) {
+		ServerRemoteDevice* rd
+			= server->fLocalDevicesList.ItemAt(i)->RemoteDeviceByAddr(address);
+		if (rd != NULL && !LinkKeyUtils::Compare(&rd->link_key, &nullKey))
 			return true;
 	}
 	return false;

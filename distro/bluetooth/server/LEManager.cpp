@@ -777,6 +777,7 @@ LEManager::_ConnectionComplete(const uint8* data, size_t size, uint8 subevent)
 	link->keySize = 0;
 	link->keysExpected = 0;
 	link->keysReceived = 0;
+	link->earlyKeyCount = 0;
 	link->mtu = 23;
 	link->requestPending = false;
 	link->gattStep = 0;

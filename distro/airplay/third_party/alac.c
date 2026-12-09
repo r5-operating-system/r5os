@@ -76,17 +76,69 @@ void alac_free(alac_file *alac) {
     free(alac);
 }
 
-void alac_allocate_buffers(alac_file *alac)
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * R5: the frame size comes from the network (the fmtp line of an RTSP
+ * ANNOUNCE). A size of 0x40000001 made "* 4" wrap to 4 bytes, and a NULL
+ * from malloc() was used. The predictor writes up to 32 warm-up samples
+ * whatever the frame size, so a buffer has at least that many. */
+#define ALAC_MAX_SAMPLES_PER_FRAME	16384
+#define ALAC_MIN_BUFFER_SAMPLES		32
+
+static void free_buffers(alac_file *alac)
 {
-    alac->predicterror_buffer_a = malloc(alac->setinfo_max_samples_per_frame * 4);
-    alac->predicterror_buffer_b = malloc(alac->setinfo_max_samples_per_frame * 4);
-
-    alac->outputsamples_buffer_a = malloc(alac->setinfo_max_samples_per_frame * 4);
-    alac->outputsamples_buffer_b = malloc(alac->setinfo_max_samples_per_frame * 4);
-
-    alac->uncompressed_bytes_buffer_a = malloc(alac->setinfo_max_samples_per_frame * 4);
-    alac->uncompressed_bytes_buffer_b = malloc(alac->setinfo_max_samples_per_frame * 4);
+    free(alac->predicterror_buffer_a);
+    free(alac->predicterror_buffer_b);
+    free(alac->outputsamples_buffer_a);
+    free(alac->outputsamples_buffer_b);
+    free(alac->uncompressed_bytes_buffer_a);
+    free(alac->uncompressed_bytes_buffer_b);
+    alac->predicterror_buffer_a = NULL;
+    alac->predicterror_buffer_b = NULL;
+    alac->outputsamples_buffer_a = NULL;
+    alac->outputsamples_buffer_b = NULL;
+    alac->uncompressed_bytes_buffer_a = NULL;
+    alac->uncompressed_bytes_buffer_b = NULL;
+    alac->allocated_samples = 0;
 }
+
+int alac_allocate_buffers(alac_file *alac)
+{
+    uint32_t samples = alac->setinfo_max_samples_per_frame;
+    size_t bytes;
+
+    free_buffers(alac);
+    if (samples == 0 || samples > ALAC_MAX_SAMPLES_PER_FRAME)
+        return -1;
+    if (samples < ALAC_MIN_BUFFER_SAMPLES)
+        samples = ALAC_MIN_BUFFER_SAMPLES;
+    bytes = (size_t)samples * sizeof(int32_t);
+
+    alac->predicterror_buffer_a = malloc(bytes);
+    alac->predicterror_buffer_b = malloc(bytes);
+
+    alac->outputsamples_buffer_a = malloc(bytes);
+    alac->outputsamples_buffer_b = malloc(bytes);
+
+    alac->uncompressed_bytes_buffer_a = malloc(bytes);
+    alac->uncompressed_bytes_buffer_b = malloc(bytes);
+
+    if (alac->predicterror_buffer_a == NULL
+        || alac->predicterror_buffer_b == NULL
+        || alac->outputsamples_buffer_a == NULL
+        || alac->outputsamples_buffer_b == NULL
+        || alac->uncompressed_bytes_buffer_a == NULL
+        || alac->uncompressed_bytes_buffer_b == NULL)
+    {
+        free_buffers(alac);
+        return -1;
+    }
+    alac->allocated_samples = samples;
+    return 0;
+}
+/* SPDX-SnippetEnd */
 
 void alac_set_info(alac_file *alac, char *inputbuffer)
 {
@@ -137,15 +189,52 @@ void alac_set_info(alac_file *alac, char *inputbuffer)
 
 /* stream reading */
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * R5: the readers never look past input_buffer_end. A byte there reads as
+ * 0 (the 24-bit window of readbits_16() looks up to two bytes ahead of the
+ * bits it returns, also for a frame that ends exactly). Moving past the end
+ * stops at the end and marks the frame as overrun; alac_decode_frame() then
+ * drops it. */
+static uint32_t input_byte(const alac_file *alac, int index)
+{
+    if (index >= alac->input_buffer_end - alac->input_buffer)
+        return 0;
+    return alac->input_buffer[index];
+}
+
+static void input_advance(alac_file *alac, int bytes)
+{
+    if (bytes > alac->input_buffer_end - alac->input_buffer)
+    {
+        alac->input_buffer = alac->input_buffer_end;
+        alac->input_buffer_bitaccumulator = 0;
+        alac->input_overrun = 1;
+        return;
+    }
+    alac->input_buffer += bytes;
+}
+/* SPDX-SnippetEnd */
+
 /* supports reading 1 to 16 bits, in big endian format */
 static uint32_t readbits_16(alac_file *alac, int bits)
 {
     uint32_t result;
     int new_accumulator;
 
-    result = (alac->input_buffer[0] << 16) |
-             (alac->input_buffer[1] << 8) |
-             (alac->input_buffer[2]);
+    /* SPDX-SnippetBegin
+     * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+     * SPDX-License-Identifier: MIT */
+    if (bits <= 0)
+        return 0;
+    if (bits > 16)
+        bits = 16;
+    result = (input_byte(alac, 0) << 16) |
+             (input_byte(alac, 1) << 8) |
+             (input_byte(alac, 2));
+    /* SPDX-SnippetEnd */
 
     /* shift left by the number of bits we've already read,
      * so that the top 'n' bits of the 24 bits we read will
@@ -160,11 +249,15 @@ static uint32_t readbits_16(alac_file *alac, int bits)
 
     new_accumulator = (alac->input_buffer_bitaccumulator + bits);
 
-    /* increase the buffer pointer if we've read over n bytes. */
-    alac->input_buffer += (new_accumulator >> 3);
-
     /* and the remainder goes back into the bit accumulator */
     alac->input_buffer_bitaccumulator = (new_accumulator & 7);
+
+    /* increase the buffer pointer if we've read over n bytes. */
+    /* SPDX-SnippetBegin
+     * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+     * SPDX-License-Identifier: MIT */
+    input_advance(alac, new_accumulator >> 3);
+    /* SPDX-SnippetEnd */
 
     return result;
 }
@@ -173,6 +266,15 @@ static uint32_t readbits_16(alac_file *alac, int bits)
 static uint32_t readbits(alac_file *alac, int bits)
 {
     int32_t result = 0;
+
+    /* SPDX-SnippetBegin
+     * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+     * SPDX-License-Identifier: MIT */
+    if (bits <= 0)
+        return 0;
+    if (bits > 32)
+        bits = 32;
+    /* SPDX-SnippetEnd */
 
     if (bits > 16)
     {
@@ -191,7 +293,11 @@ static int readbit(alac_file *alac)
     int result;
     int new_accumulator;
 
-    result = alac->input_buffer[0];
+    /* SPDX-SnippetBegin
+     * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+     * SPDX-License-Identifier: MIT */
+    result = (int)input_byte(alac, 0);
+    /* SPDX-SnippetEnd */
 
     result = result << alac->input_buffer_bitaccumulator;
 
@@ -199,9 +305,13 @@ static int readbit(alac_file *alac)
 
     new_accumulator = (alac->input_buffer_bitaccumulator + 1);
 
-    alac->input_buffer += (new_accumulator / 8);
-
     alac->input_buffer_bitaccumulator = (new_accumulator % 8);
+
+    /* SPDX-SnippetBegin
+     * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+     * SPDX-License-Identifier: MIT */
+    input_advance(alac, new_accumulator / 8);
+    /* SPDX-SnippetEnd */
 
     return result;
 }
@@ -244,6 +354,13 @@ static int count_leading_zeros(int32_t input)
  */
 static int count_leading_zeros(int input)
 {
+    /* SPDX-SnippetBegin
+     * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+     * SPDX-License-Identifier: MIT
+     * R5: __builtin_clz(0) is undefined; a crafted frame gets there. */
+    if (input == 0)
+        return 32;
+    /* SPDX-SnippetEnd */
     return __builtin_clz(input);
 }
 #elif defined(_MSC_VER) && defined(_M_IX86)
@@ -316,6 +433,22 @@ static int32_t entropy_decode_value(alac_file* alac,
                              int rice_kmodifier_mask)
 {
     int32_t x = 0; // decoded value
+
+    /* SPDX-SnippetBegin
+     * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+     * SPDX-License-Identifier: MIT
+     * R5: k and the sample size come from the frame and its history; out
+     * of range they made shifts by negative or too large counts. */
+    if (k < 0)
+        k = 0;
+    if (k > 30)
+        k = 30;
+    if (readSampleSize < 1 || readSampleSize > 32)
+    {
+        alac->input_overrun = 1;
+        return 0;
+    }
+    /* SPDX-SnippetEnd */
 
     // read x, number of 1s before 0 represent the rice value.
     while (x <= RICE_THRESHOLD && readbit(alac))
@@ -409,15 +542,24 @@ static void entropy_rice_decode(alac_file* alac,
             // note: blockSize is always 16bit
             blockSize = entropy_decode_value(alac, 16, k, rice_kmodifier_mask);
 
+            /* SPDX-SnippetBegin
+             * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+             * SPDX-License-Identifier: MIT
+             * R5: blockSize comes from the frame; it may not run past the
+             * samples that are left (it was a heap overflow). */
+            if (blockSize > 0xFFFF)
+                signModifier = 0;
+
+            if (blockSize > outputSize - outputCount - 1)
+                blockSize = outputSize - outputCount - 1;
+
             // got blockSize 0s
             if (blockSize > 0)
             {
                 memset(&outputBuffer[outputCount + 1], 0, blockSize * sizeof(*outputBuffer));
                 outputCount += blockSize;
             }
-
-            if (blockSize > 0xFFFF)
-                signModifier = 0;
+            /* SPDX-SnippetEnd */
 
             history = 0;
         }
@@ -520,7 +662,13 @@ static void predictor_decompress_fir_adapt(int32_t *error_buffer,
                        predictor_coef_table[j];
             }
 
-            outval = (1 << (predictor_quantitization-1)) + sum;
+            /* SPDX-SnippetBegin
+             * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+             * SPDX-License-Identifier: MIT
+             * R5: a quantization of 0 from the frame shifted by -1. */
+            outval = (predictor_quantitization > 0
+                ? (1 << (predictor_quantitization-1)) : 0) + sum;
+            /* SPDX-SnippetEnd */
             outval = outval >> predictor_quantitization;
             outval = outval + buffer_out[0] + error_val;
             outval = SIGN_EXTENDED32(outval, readsamplesize);
@@ -708,20 +856,64 @@ static void deinterlace_24(int32_t *buffer_a, int32_t *buffer_b,
 
 }
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * R5: the checks of a frame from the network. The sample count of a frame
+ * with "hassize" is its own 32-bit field: it may not be negative, larger
+ * than the buffers, or more than fits the caller's output. The read sample
+ * size must be 1 to 32 bits, and the predictor order must fit the buffers.
+ * Before, the count was trusted and written into an 8 KB stack buffer. */
+static int frame_fits(alac_file *alac, int32_t outputsamples, int capacity)
+{
+    if (outputsamples < 0
+        || (uint32_t)outputsamples > alac->setinfo_max_samples_per_frame
+        || (uint32_t)outputsamples > alac->allocated_samples)
+        return 0;
+    if ((int64_t)outputsamples * alac->bytespersample > (int64_t)capacity)
+        return 0;
+    return 1;
+}
+
+static int sample_size_ok(int readsamplesize)
+{
+    return readsamplesize >= 1 && readsamplesize <= 32;
+}
+/* SPDX-SnippetEnd */
+
 void alac_decode_frame(alac_file *alac,
-                       unsigned char *inbuffer,
+                       unsigned char *inbuffer, int inputsize,
                        void *outbuffer, int *outputsize)
 {
     int channels;
     int32_t outputsamples = alac->setinfo_max_samples_per_frame;
+    /* SPDX-SnippetBegin
+     * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+     * SPDX-License-Identifier: MIT */
+    const int capacity = *outputsize;
+
+    *outputsize = 0;
+    if (inbuffer == NULL || inputsize <= 0 || outbuffer == NULL
+        || capacity <= 0 || alac->allocated_samples == 0
+        || alac->numchannels != 2
+        || alac->setinfo_sample_size != alac->samplesize
+        || (alac->samplesize != 16 && alac->samplesize != 24)
+        || alac->setinfo_rice_kmodifier > 30)
+        return;
+    /* SPDX-SnippetEnd */
 
     /* setup the stream */
     alac->input_buffer = inbuffer;
     alac->input_buffer_bitaccumulator = 0;
+    /* SPDX-SnippetBegin
+     * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+     * SPDX-License-Identifier: MIT */
+    alac->input_buffer_end = inbuffer + inputsize;
+    alac->input_overrun = 0;
+    /* SPDX-SnippetEnd */
 
     channels = readbits(alac, 3);
-
-    *outputsize = outputsamples * alac->bytespersample;
 
     switch(channels)
     {
@@ -752,10 +944,21 @@ void alac_decode_frame(alac_file *alac,
             /* now read the number of samples,
              * as a 32bit integer */
             outputsamples = readbits(alac, 32);
-            *outputsize = outputsamples * alac->bytespersample;
         }
+        /* SPDX-SnippetBegin
+         * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+         * SPDX-License-Identifier: MIT */
+        if (!frame_fits(alac, outputsamples, capacity))
+            return;
+        /* SPDX-SnippetEnd */
 
         readsamplesize = alac->setinfo_sample_size - (uncompressed_bytes * 8);
+        /* SPDX-SnippetBegin
+         * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+         * SPDX-License-Identifier: MIT */
+        if (!sample_size_ok(readsamplesize))
+            return;
+        /* SPDX-SnippetEnd */
 
         if (!isnotcompressed)
         { /* so it is compressed */
@@ -929,10 +1132,21 @@ void alac_decode_frame(alac_file *alac,
             /* now read the number of samples,
              * as a 32bit integer */
             outputsamples = readbits(alac, 32);
-            *outputsize = outputsamples * alac->bytespersample;
         }
+        /* SPDX-SnippetBegin
+         * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+         * SPDX-License-Identifier: MIT */
+        if (!frame_fits(alac, outputsamples, capacity))
+            return;
+        /* SPDX-SnippetEnd */
 
         readsamplesize = alac->setinfo_sample_size - (uncompressed_bytes * 8) + 1;
+        /* SPDX-SnippetBegin
+         * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+         * SPDX-License-Identifier: MIT */
+        if (!sample_size_ok(readsamplesize))
+            return;
+        /* SPDX-SnippetEnd */
 
         if (!isnotcompressed)
         { /* compressed */
@@ -952,6 +1166,13 @@ void alac_decode_frame(alac_file *alac,
 
             interlacing_shift = readbits(alac, 8);
             interlacing_leftweight = readbits(alac, 8);
+            /* SPDX-SnippetBegin
+             * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+             * SPDX-License-Identifier: MIT
+             * R5: a shift of 32 or more is undefined. */
+            if (interlacing_shift > 31)
+                return;
+            /* SPDX-SnippetEnd */
 
             /******** channel 1 ***********/
             prediction_type_a = readbits(alac, 4);
@@ -1122,13 +1343,35 @@ void alac_decode_frame(alac_file *alac,
 
         break;
     }
+    /* SPDX-SnippetBegin
+     * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+     * SPDX-License-Identifier: MIT
+     * R5: other channel layouts write nothing, so they give nothing. */
+    default:
+        return;
+    /* SPDX-SnippetEnd */
     }
+
+    /* SPDX-SnippetBegin
+     * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+     * SPDX-License-Identifier: MIT
+     * R5: a frame that ran past its input is dropped, not played. */
+    if (alac->input_overrun)
+        return;
+    *outputsize = outputsamples * alac->bytespersample;
+    /* SPDX-SnippetEnd */
 }
 
 alac_file *alac_create(int samplesize, int numchannels)
 {
     alac_file *newfile = malloc(sizeof(alac_file));
 
+    /* SPDX-SnippetBegin
+     * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+     * SPDX-License-Identifier: MIT */
+    if (newfile == NULL)
+        return NULL;
+    /* SPDX-SnippetEnd */
     memset(newfile, 0, sizeof(alac_file));
 
     newfile->samplesize = samplesize;
