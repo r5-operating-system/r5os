@@ -872,7 +872,7 @@ admin_filter_activating(int32 character)
 }
 
 
-//! True when  key gives the single byte  character in one of the maps
+//! True when \a key gives the single byte \a character in one of the maps
 //! of the current keymap.
 static bool
 admin_filter_key_gives(int32 key, char character)

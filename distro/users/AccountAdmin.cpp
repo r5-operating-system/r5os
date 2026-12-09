@@ -2857,7 +2857,7 @@ write_owned_file(int dirFd, const char* name, const void* data, size_t size,
 }
 
 
-//! Opens  name in the account folder for reading: a regular file of the
+//! Opens \a name in the account folder for reading: a regular file of the
 //! person with one name only (a hard link to a system file is refused).
 static int
 open_profile_file(int dirFd, const char* name, uid_t uid, struct stat& st)
