@@ -138,6 +138,74 @@ server_path(const char* path)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether a name from the server's directory list is one name here (N7 of
+	the network audit, Dec 2026): not empty, no '/' or '\\' (a server that
+	sends "a/b" made a path of it), no control character. "." and ".." are
+	the directory entries themselves.
+*/
+static bool
+entry_name_ok(const char* name)
+{
+	if (name == NULL || name[0] == '\0')
+		return false;
+	for (const char* c = name; *c != '\0'; c++) {
+		if (*c == '/' || *c == '\\' || (unsigned char)*c < 0x20
+			|| *c == 0x7f)
+			return false;
+	}
+	return true;
+}
+
+
+/*!	Whether the link at \a linkPath (a path in this volume, from its root)
+	with the target \a target (slashes already '/') ends inside the volume.
+	An absolute target never does; a relative one may go up only as far as
+	the link has folders above it.
+*/
+static bool
+link_stays_inside(const char* linkPath, const char* target)
+{
+	if (target[0] == '\0' || target[0] == '/')
+		return false;
+
+	// The folders above the link: every component of its path but the last.
+	int depth = -1;
+	for (const char* p = linkPath; *p != '\0';) {
+		while (*p == '/')
+			p++;
+		if (*p == '\0')
+			break;
+		const char* end = strchr(p, '/');
+		size_t length = end != NULL ? (size_t)(end - p) : strlen(p);
+		if (!(length == 1 && p[0] == '.'))
+			depth++;
+		p += length;
+	}
+	if (depth < 0)
+		depth = 0;
+
+	for (const char* p = target; *p != '\0';) {
+		while (*p == '/')
+			p++;
+		if (*p == '\0')
+			break;
+		const char* end = strchr(p, '/');
+		size_t length = end != NULL ? (size_t)(end - p) : strlen(p);
+		if (length == 2 && p[0] == '.' && p[1] == '.') {
+			if (--depth < 0)
+				return false;
+		} else if (!(length == 1 && p[0] == '.'))
+			depth++;
+		p += length;
+	}
+	return true;
+}
+// SPDX-SnippetEnd
+
+
 static std::string
 parent_path(const std::string& path)
 {
@@ -548,12 +616,34 @@ smbfs_readlink(const char* path, char* buffer, size_t size)
 		if (status != 0)
 			return status;
 
-		strlcpy(buffer, request.data != NULL ? (const char*)request.data : "",
-			size);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The server chooses the target. A cut-off target means something
+		// else, so a target that does not fit is an error, not a shorter
+		// link.
+		const char* target = request.data != NULL
+			? (const char*)request.data : "";
+		if (strlcpy(buffer, target, size) >= size)
+			return B_NAME_TOO_LONG;
+		// SPDX-SnippetEnd
 		for (char* c = buffer; *c != '\0'; c++) {
 			if (*c == '\\')
 				*c = '/';
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Only a link that stays inside the share: an absolute target, or
+		// one with more ".." than the link has folders above it, pointed a
+		// program on this computer at its own files (/boot/home/...), N7 of
+		// the network audit, Dec 2026.
+		if (!link_stays_inside(path, buffer)) {
+			syslog(LOG_NOTICE, "smbfs: a link that leaves the share is not "
+				"followed");
+			return B_NOT_ALLOWED;
+		}
+		// SPDX-SnippetEnd
 		return 0;
 	});
 }
@@ -1141,6 +1231,14 @@ smbfs_readdir(const char* path, void* buffer, fuse_fill_dir_t filler,
 			return B_IO_ERROR;
 
 		while (struct smb2dirent* entry = smb2_readdir(context, directory)) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The server chooses the names: one that is no single name here
+			// (empty, with a slash or a control character) is left out.
+			if (!entry_name_ok(entry->name))
+				continue;
+			// SPDX-SnippetEnd
 			struct stat st;
 			to_stat(entry->st, st);
 

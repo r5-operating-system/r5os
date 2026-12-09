@@ -36,6 +36,7 @@ namespace BDocumentKit {
 }
 
 namespace BAppearanceKit {
+	class BChromeView;
 	class BNote;
 	class BSegmentedControl;
 	class BToolButton;
@@ -45,7 +46,6 @@ namespace BAppearanceKit {
 namespace Writan {
 
 
-class ChromeView;
 class FindBar;
 class PageView;
 class PrintView;
@@ -205,7 +205,7 @@ private:
 			int32				fWords;
 
 			BMenuBar*			fMenuBar;
-			ChromeView*			fToolbar;
+			BAppearanceKit::BChromeView*	fToolbar;
 			PageView*			fPageView;
 			Ruler*				fRuler;
 			SidePanel*			fSidePanel;

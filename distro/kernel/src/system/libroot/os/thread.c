@@ -31,10 +31,10 @@ typedef struct callback_node {
 void _thread_do_exit_work(void);
 void _thread_do_exit_notification(void);
 
-// SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 /*	thread_local destructors (GitHub #3012, Haiku #18182).
 
 	The compiler registers the destructor of a thread_local object through
@@ -218,8 +218,8 @@ thread_entry(void* _entry, void* _thread)
 	__heap_thread_init();
 
 	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (__gRuntimeLoader->init_initial_exec_tls != NULL)
 		__gRuntimeLoader->init_initial_exec_tls();
 	// SPDX-SnippetEnd
@@ -243,16 +243,20 @@ _thread_do_exit_notification(void)
 void
 _thread_do_exit_work(void)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	callback_node *node;
+	// SPDX-SnippetEnd
 	callback_node *next;
 
 	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	_thread_call_tls_destructors();
-	// SPDX-SnippetEnd
 
 	node = tls_get(TLS_ON_EXIT_THREAD_SLOT);
+	// SPDX-SnippetEnd
 
 	while (node != NULL) {
 		next = node->next;

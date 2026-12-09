@@ -412,9 +412,6 @@ LocalDeviceImpl::HandleUnexpectedEvent(struct hci_event_header* event)
 				NULL);
 			break;
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-		// SPDX-License-Identifier: MIT
 		// Also without a petition: Numeric Comparison needs the device's
 		// IO capability (review of the third stick boot).
 		case HCI_EVENT_IO_CAPABILITY_RESPONSE:
@@ -422,7 +419,6 @@ LocalDeviceImpl::HandleUnexpectedEvent(struct hci_event_header* event)
 				JumpEventHeader<struct hci_ev_io_capability_response>(event),
 				NULL);
 			break;
-		// SPDX-SnippetEnd
 
 		case HCI_EVENT_USER_CONFIRMATION_REQUEST:
 			UserConfirmationRequest(
@@ -2477,6 +2473,13 @@ LocalDeviceImpl::DisconnectionComplete(hci_ev_disconnection_complete_reply* even
 		rd->conn_state = RemoteDevice::DISCONNECTED;
 		rd->handle = ServerRemoteDevice::kNoHandle;
 		rd->encryption_enabled = 0;
+		// Classic HID forgets the report descriptor of this link, so a
+		// device that takes the address later starts nothing (N4 of the
+		// network audit, Dec 2026). Before the next link is accepted:
+		// incoming connections are accepted by this same event thread.
+		HIDHost* hid = ((BluetoothServer*)be_app)->GetHIDHost();
+		if (hid != NULL)
+			hid->LinkDown(rd->bdaddr);
 	}
 	// A pairing started here that lost its link before it ended.
 	if (rd != NULL && rd->user_pairing) {
@@ -2998,6 +3001,17 @@ LocalDeviceImpl::EncryptChange(struct hci_ev_encrypt_change* event)
 		return;
 
 	rd->encryption_enabled = event->encrypt;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Encryption off (or failed) on a live link: Classic HID stops for it
+	// until encryption is on again (N4 of the network audit, Dec 2026).
+	if (rd->encryption_enabled == 0) {
+		HIDHost* hid = ((BluetoothServer*)be_app)->GetHIDHost();
+		if (hid != NULL)
+			hid->LinkDown(rd->bdaddr);
+	}
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT

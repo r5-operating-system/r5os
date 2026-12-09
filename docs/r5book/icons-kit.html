@@ -176,6 +176,13 @@ item-&gt;SetPicture(picture);</pre>
 				<p>Added 7 Dec 2026. Scales any bitmap to a square <code class="inline">B_RGBA32</code> bitmap of
 				<code class="inline">side</code> pixels, in proportion and centred, the same way the store does. It
 				runs on the CPU and needs no window. You own the bitmap.</p></div>
+			<div class="member"><div class="sig">bool r5_bitmap_has_visible_pixel(const BBitmap* bitmap);</div>
+				<p>Added 7 Dec 2026. <code class="inline">false</code> for a <code class="inline">B_RGBA32</code>
+				bitmap whose alpha is 0 everywhere, a picture that would draw as nothing, and for a
+				<code class="inline">NULL</code> or invalid bitmap. Show the file's icon then, and do not store the
+				picture as a thumbnail. Any other color space gives <code class="inline">true</code>.
+				<code class="inline">r5_file_thumbnail_bitmap()</code> already skips a stored thumbnail that draws
+				as nothing.</p></div>
 			<div class="member"><div class="sig">#define R5_TRANSLATOR_EXT_MAX_SIDE "r5:max_side"</div>
 				<p>Added 7 Dec 2026. An <code class="inline">int32</code> in the <code class="inline">ioExtension</code>
 				message of <code class="inline">BTranslatorRoster::Translate()</code>: you want a picture no larger than
@@ -267,6 +274,25 @@ BBitmap* picture = r5_file_thumbnail_bitmap(path, 64);
 				<tr><td><code>R5_GLYPH_MASK</code></td><td>30</td><td>A domino mask (a private window)</td></tr>
 				<tr><td><code>R5_GLYPH_PLUS</code></td><td>31</td><td>A plus</td></tr>
 				<tr><td><code>R5_GLYPH_HOME</code></td><td>32</td><td>A house</td></tr>
+				<tr><td><code>R5_GLYPH_UNDO</code></td><td>33</td><td>An arrow to the left with a hook back under it (Writan)</td></tr>
+				<tr><td><code>R5_GLYPH_REDO</code></td><td>34</td><td>The mirror image of Undo</td></tr>
+				<tr><td><code>R5_GLYPH_ALIGN_LEFT</code></td><td>35</td><td>Four lines, the short ones at the left</td></tr>
+				<tr><td><code>R5_GLYPH_ALIGN_CENTER</code></td><td>36</td><td>Four lines, the short ones in the middle</td></tr>
+				<tr><td><code>R5_GLYPH_ALIGN_RIGHT</code></td><td>37</td><td>Four lines, the short ones at the right</td></tr>
+				<tr><td><code>R5_GLYPH_ALIGN_JUSTIFY</code></td><td>38</td><td>Four lines of the same length</td></tr>
+				<tr><td><code>R5_GLYPH_BULLETED_LIST</code></td><td>39</td><td>Three dots, each with a line</td></tr>
+				<tr><td><code>R5_GLYPH_NUMBERED_LIST</code></td><td>40</td><td>A 1 and a 2 beside three lines</td></tr>
+				<tr><td><code>R5_GLYPH_TABLE</code></td><td>41</td><td>A box with two rows and a column line</td></tr>
+				<tr><td><code>R5_GLYPH_IMAGE</code></td><td>42</td><td>A frame with a sun and hills</td></tr>
+				<tr><td><code>R5_GLYPH_HIGHLIGHT</code></td><td>43</td><td>A marker over a line; the program draws the colour under it</td></tr>
+				<tr><td><code>R5_GLYPH_PANEL</code></td><td>44</td><td>A window with a panel at the right</td></tr>
+				<tr><td><code>R5_GLYPH_PREVIEW</code></td><td>45</td><td>The two squares of the zoom box, the front one at the lower right (Tracker's preview button, 4 Dec 2026)</td></tr>
+				<tr><td><code>R5_GLYPH_KEYBOARD</code></td><td>46</td><td>A keyboard: the body, two rows of four keys and the space bar (the keyboard item of the installer's Deskbar pill, 7 Dec 2026)</td></tr>
+				<tr><td><code>R5_GLYPH_TERMINAL</code></td><td>47</td><td>A screen with a "&gt;" prompt and a cursor line (the Terminal item of the recovery pill, 8 Dec 2026)</td></tr>
+				<tr><td><code>R5_GLYPH_DRIVE</code></td><td>48</td><td>A drive with a slot and its light (the DriveSetup item of the recovery pill, 8 Dec 2026)</td></tr>
+				<tr><td><code>R5_GLYPH_LINK</code></td><td>49</td><td>Two links of a chain on the diagonal (the link button of Sendan's formatting bar, 9 Dec 2026)</td></tr>
+				<tr><td><code>R5_GLYPH_PAPERCLIP</code></td><td>50</td><td>An upright paperclip (a message with an attachment in Sendan's list, 9 Dec 2026)</td></tr>
+				<tr><td><code>R5_GLYPH_FLAG</code></td><td>51</td><td>A pole with a notched pennant (a flagged message in Sendan's list, 9 Dec 2026)</td></tr>
 			</table>
 
 			<div class="member">
@@ -400,7 +426,7 @@ MyTrayView::MessageReceived(BMessage* message)
 					<span class="hvif" style="width:48px;height:48px">Action_<br>Login</span>
 					<span class="hvif" style="width:48px;height:48px">Action_<br>Logout</span>
 				</div>
-				<figcaption><span>The six predefined icons at 48 pixels</span><span class="badge-mockup">Stand-ins</span></figcaption>
+				<figcaption><span>The first six predefined icons at 48 pixels</span><span class="badge-mockup">Stand-ins</span></figcaption>
 			</figure>
 
 			<table class="spec">
@@ -411,6 +437,9 @@ MyTrayView::MessageReceived(BMessage* message)
 				<tr><td><code>R5_ICON_HOME</code></td><td>4</td><td>The house Tracker draws on the home folder</td></tr>
 				<tr><td><code>R5_ICON_UNLOCKED</code></td><td>5</td><td>Haiku's <code>Action_Login</code>, an open lock</td></tr>
 				<tr><td><code>R5_ICON_LOCKED</code></td><td>6</td><td>Haiku's <code>Action_Logout</code>, a closed lock</td></tr>
+				<tr><td><code>R5_ICON_MAIL_FOLDER</code></td><td>7</td><td>The folder with a letter Tracker draws on the mail folder (<code>R_MailDirIcon</code>). Added 9 Dec 2026 for Sendan</td></tr>
+				<tr><td><code>R5_ICON_QUERY_FOLDER</code></td><td>8</td><td>The folder with a magnifier Tracker draws on the queries folder (<code>R_QueryDirIcon</code>). Added 9 Dec 2026 for Sendan</td></tr>
+				<tr><td><code>R5_ICON_TRASH</code></td><td>9</td><td>Tracker's empty Trash (<code>R_TrashIcon</code>). Added 9 Dec 2026 for Sendan</td></tr>
 			</table>
 		</section>
 	</main>
