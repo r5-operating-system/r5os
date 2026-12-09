@@ -218,6 +218,9 @@ ifmedia_ioctl(ifp, ifr, ifm, cmd)
 		int oldmedia;
 		int newmedia = ifr->ifr_media;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		/*
 		 * Haiku's SIOCGIFMEDIA reports the media in use, with its own link
 		 * status bit in it, where FreeBSD's reports the media set. A caller
@@ -247,6 +250,7 @@ ifmedia_ioctl(ifp, ifr, ifm, cmd)
 					| (newmedia & IFM_OMASK);
 			}
 		}
+		// SPDX-SnippetEnd
 
 		match = ifmedia_match(ifm, newmedia, ifm->ifm_mask);
 		if (match == NULL) {

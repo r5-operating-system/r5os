@@ -165,8 +165,12 @@ static	int32						_FinishThread(void *data);
 										uint16 size);
 		void						_ReleaseIsochronousBandwidth(
 										uint16 startFrame, uint16 count);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 David Beckman
+		// SPDX-License-Identifier: MIT
 		void						_ReleaseIsochronousChainBandwidth(
 										ohci_isochronous_td *topDescriptor);
+		// SPDX-SnippetEnd
 
 		status_t					_GetStatusOfConditionCode(
 										uint8 conditionCode);

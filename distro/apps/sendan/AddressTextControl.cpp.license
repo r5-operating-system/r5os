@@ -1,0 +1,4 @@
+SPDX-FileCopyrightText: 2010 Stephan Aßmus <superstippi@gmx.de>
+SPDX-FileCopyrightText: 2015 Axel Dörfler, axeld@pinc-software.de
+SPDX-License-Identifier: MIT
+Copied from Haiku src/apps/mail/AddressTextControl.cpp; the MIT notice stays in the file. The R5 changes are SPDX snippets, MIT.

@@ -9,8 +9,9 @@
 #include "RenderingBuffer.h"
 
 #include <r5_gpu.h>
-#include <r5_gpu_settings.h>
 
+#include <FindDirectory.h>
+#include <driver_settings.h>
 #include <GraphicsDefs.h>
 #include <OS.h>
 
@@ -146,16 +147,20 @@ load_settings()
 	// M13: on by default on a release-supported GPU (the back buffer for
 	// the compositor's scanout). gpu_app_server false turns it off.
 	sWant = release_default();
-	void* settings = r5_gpu_settings_load();
-	if (settings == NULL)
+	// Haiku's driver settings parser reads the computer's file,
+	// /boot/system/settings/kernel/drivers/radeon_hd (home layout, 9 Dec
+	// 2026), as the radeon_hd driver and the compositor do. app_server is
+	// uid 0, and root's own settings are not the computer's.
+	void* handle = load_driver_settings("radeon_hd");
+	if (handle == NULL)
 		return;
-	sWant = get_driver_boolean_parameter(settings, "gpu_app_server", sWant,
+	sWant = get_driver_boolean_parameter(handle, "gpu_app_server", sWant,
 		sWant);
-	sForceFail = get_driver_boolean_parameter(settings, "gpu_app_server_fail",
-		false, false);
-	sDebug = get_driver_boolean_parameter(settings, "gpu_copy_debug", false,
+	sForceFail = get_driver_boolean_parameter(handle,
+		"gpu_app_server_fail", false, false);
+	sDebug = get_driver_boolean_parameter(handle, "gpu_copy_debug", false,
 		false);
-	unload_driver_settings(settings);
+	unload_driver_settings(handle);
 }
 
 

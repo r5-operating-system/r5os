@@ -7,6 +7,7 @@
 
 
 
+#include "HostName.h"
 #include "RenameWindow.h"
 #include "SettingsFont.h"
 #include "SettingsMessages.h"
@@ -51,6 +52,9 @@
 #include <StringForSize.h>
 #include <r5_gpu.h>
 #include <system/r5_os_version.h>
+#if defined(__i386__) || defined(__x86_64__)
+#include <r5_x86_cpu.h>
+#endif
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -169,20 +173,8 @@ static BString
 cpu_brand()
 {
 #if defined(__i386__) || defined(__x86_64__)
-	char buffer[49];
-	memset(buffer, 0, sizeof(buffer));
-	for (int32 i = 0; i < 3; i++) {
-		cpuid_info nameInfo;
-		if (get_cpuid(&nameInfo, 0x80000002 + i, 0) != B_OK)
-			return BString();
-		memcpy(buffer + (i * 16), &nameInfo.regs.eax, 4);
-		memcpy(buffer + (i * 16) + 4, &nameInfo.regs.ebx, 4);
-		memcpy(buffer + (i * 16) + 8, &nameInfo.regs.ecx, 4);
-		memcpy(buffer + (i * 16) + 12, &nameInfo.regs.edx, 4);
-	}
-	const char* name = buffer;
-	while (name[0] == ' ')
-		name++;
+	char name[49];
+	r5_x86_cpu_brand(name);
 	return BString(name);
 #else
 	return BString();
@@ -302,25 +294,6 @@ host_name()
 	if (gethostname(host, sizeof(host) - 1) != 0 || host[0] == '\0')
 		return BString(B_TRANSLATE("This computer"));
 	return BString(host);
-}
-
-
-static bool
-name_ok(const char* name)
-{
-	if (name == NULL || name[0] == '\0')
-		return false;
-	size_t length = strlen(name);
-	if (length > 63 || name[0] == '-' || name[length - 1] == '-')
-		return false;
-	for (size_t i = 0; i < length; i++) {
-		char c = name[i];
-		bool letter = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
-		bool digit = c >= '0' && c <= '9';
-		if (!letter && !digit && c != '-')
-			return false;
-	}
-	return true;
 }
 
 
@@ -1335,7 +1308,7 @@ InformationView::MessageReceived(BMessage* message)
 		case kMsgRename:
 			if (fCanRename) {
 				RenameWindow* dialog = new RenameWindow(host_name().String(),
-					BMessenger(this), kMsgApplyName, &name_ok,
+					BMessenger(this), kMsgApplyName, &rename_host_name_ok,
 					B_TRANSLATE("Use letters, digits and -, up to 63, "
 						"not starting or ending with -."));
 				dialog->Show();
@@ -1435,9 +1408,9 @@ InformationView::_Reload()
 void
 InformationView::_ApplyName(const char* name)
 {
-	if (!fCanRename || !name_ok(name))
+	if (!fCanRename || !rename_host_name_ok(name))
 		return;
-	if (sethostname(name, strlen(name)) != 0) {
+	if (settings_set_host_name(name) != B_OK) {
 		BAlert* alert = new BAlert(B_TRANSLATE("Rename"),
 			B_TRANSLATE("The name could not be saved."), B_TRANSLATE("OK"),
 			NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);

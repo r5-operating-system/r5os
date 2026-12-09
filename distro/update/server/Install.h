@@ -16,7 +16,7 @@
 #include "Channel.h"
 
 
-class PinnedClient;
+class ChannelClient;
 
 
 // Where downloads wait until they are checked and committed. Root only.
@@ -50,7 +50,9 @@ status_t	plan_update(const ChannelList& list, UpdatePlan& plan,
 
 // Downloads every planned package into UPDATE_CACHE_DIRECTORY and checks
 // its size and sha256. A file already there with the right hash is kept.
-status_t	download_packages(PinnedClient& client, const UpdatePlan& plan,
+// Fetches each package from <channel URL>/<packagesPath>/<file>.
+status_t	download_packages(ChannelClient& client,
+				const BString& packagesPath, const UpdatePlan& plan,
 				BString& error);
 
 // One package_daemon transaction: activates the downloaded files and

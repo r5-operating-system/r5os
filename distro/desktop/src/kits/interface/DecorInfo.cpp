@@ -441,6 +441,13 @@ DecorInfoUtility::ScanDecorators()
 		}
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// app_server loads only a decorator from the system folders (audit
+	// R1), so the ones in a home are not offered.
+#if 0
+// SPDX-SnippetEnd
 	BPath userPath;
 	result = find_directory(B_USER_ADDONS_DIRECTORY, &userPath);
 	if (result == B_OK)
@@ -477,6 +484,11 @@ DecorInfoUtility::ScanDecorators()
 			}
 		}
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#endif
+// SPDX-SnippetEnd
 
 	fHasScanned = true;
 

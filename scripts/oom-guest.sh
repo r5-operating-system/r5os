@@ -12,7 +12,7 @@ say() {
 	printf 'oom: %s\n' "$*"
 }
 
-DIR=/boot/home/oom
+DIR=/boot/home/users/user/oom
 
 team_of() {
 	ps 2>/dev/null | grep "$1" | grep -v grep | head -1 | awk '{print $2}'

@@ -196,18 +196,16 @@ void
 SearchGlass::Draw(BRect update)
 {
 	(void)update;
+	// The shared magnifier (reuse audit A8). On its 24 grid the circle has
+	// radius 6 around (11, 11): at 18 units that is the circle of before,
+	// in the same place.
 	float u = be_plain_font->Size() / 13.0f;
-	float size = u * 14.0f;
-	float radius = size * 0.32f;
-	float cx = u * 10.0f + radius;
-	float cy = Bounds().Height() / 2.0f - radius * 0.25f;
-	SetHighColor(mix_color(ui_color(B_DOCUMENT_BACKGROUND_COLOR),
-		ui_color(B_DOCUMENT_TEXT_COLOR), 140));
-	SetPenSize(u * 1.6f);
-	StrokeEllipse(BPoint(cx, cy), radius, radius);
-	StrokeLine(BPoint(cx + radius * 0.72f, cy + radius * 0.72f),
-		BPoint(cx + radius * 1.75f, cy + radius * 1.75f));
-	SetPenSize(1.0f);
+	float side = u * 18.0f;
+	float top = floorf((Bounds().Height() - side) / 2.0f);
+	BRect frame(u * 6.0f, top, u * 6.0f + side, top + side);
+	r5_glyph_draw(this, R5_GLYPH_SEARCH, frame,
+		mix_color(ui_color(B_DOCUMENT_BACKGROUND_COLOR),
+			ui_color(B_DOCUMENT_TEXT_COLOR), 140));
 }
 
 

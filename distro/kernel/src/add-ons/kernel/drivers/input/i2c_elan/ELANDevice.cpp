@@ -7,18 +7,30 @@
  */
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 //!	Driver for I2C Elan touchpads.
 // Speaks the native Elan I2C protocol, as the Linux elan_i2c driver does.
 // Chromebook touchpads (ELAN0000) only support this protocol, not HID.
+// SPDX-SnippetEnd
 
 
 #include "Driver.h"
 #include "ELANDevice.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 idumych
+// SPDX-License-Identifier: MIT
 #include "InputReadyLine.h"
+// SPDX-SnippetEnd
 
 #include <keyboard_mouse_driver.h>
 #include <kernel.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 idumych
+// SPDX-License-Identifier: MIT
 #include <util/AutoLock.h>
+// SPDX-SnippetEnd
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -26,6 +38,9 @@
 #include <new>
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 idumych
+// SPDX-License-Identifier: MIT
 #define ETP_I2C_RESET			0x0100
 #define ETP_I2C_WAKE_UP			0x0800
 #define ETP_I2C_SLEEP			0x0801
@@ -66,12 +81,28 @@
 // How often the input ready line is checked, and how often the touchpad is
 // read when there is no such line.
 static const bigtime_t kInputReadyPollInterval = 1000;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static const bigtime_t kInputReadyWarmInterval = 4000;
 static const bigtime_t kInputReadyIdleInterval = 16000;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 idumych
+// SPDX-License-Identifier: MIT
 static const bigtime_t kBlindPollInterval = 8000;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static const bigtime_t kInputWarmThreshold = 200000;
 static const bigtime_t kInputIdleThreshold = 1000000;
+// SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 idumych
+// SPDX-License-Identifier: MIT
 // A touch of two or more fingers that ends within this time, without moving
 // or pressing the pad, is a tap for the right (or middle) button.
 static const bigtime_t kMultiFingerTapTimeout = 250000;
@@ -79,17 +110,29 @@ static const bigtime_t kMultiFingerTapTimeout = 250000;
 #define BUTTON_LEFT		0x01
 #define BUTTON_RIGHT	0x02
 #define BUTTON_MIDDLE	0x04
+// SPDX-SnippetEnd
 
 
 ELANDevice::ELANDevice(device_node* parent, i2c_device_interface* i2c,
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 idumych
+	// SPDX-License-Identifier: MIT
 	i2c_device i2cCookie, InputReadyLine* inputReady)
+	// SPDX-SnippetEnd
 	:	fStatus(B_NO_INIT),
 		fOpenCount(0),
 		fRemoved(false),
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 idumych
+		// SPDX-License-Identifier: MIT
 		fPublishPath(NULL),
+		// SPDX-SnippetEnd
 		fParent(parent),
 		fI2C(i2c),
 		fI2CCookie(i2cCookie),
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 idumych
+		// SPDX-License-Identifier: MIT
 		fInputReady(inputReady),
 		fPattern(0),
 		fReportLength(ETP_I2C_REPORT_LEN),
@@ -97,7 +140,15 @@ ELANDevice::ELANDevice(device_node* parent, i2c_device_interface* i2c,
 		fMaxY(0),
 		fPressureAdjustment(0),
 		fBadReports(0),
+		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		fLastReportTime(0),
+		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 idumych
+		// SPDX-License-Identifier: MIT
 		fFingerMask(0),
 		fLastFingerMask(0),
 		fPositionX(0),
@@ -118,40 +169,60 @@ ELANDevice::ELANDevice(device_node* parent, i2c_device_interface* i2c,
 	if (status != B_OK) {
 		ERROR("initialization failed: %s\n", strerror(status));
 		fStatus = status;
+		// SPDX-SnippetEnd
 		return;
 	}
 
 	fHardwareSpecs.areaStartX = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 idumych
+	// SPDX-License-Identifier: MIT
 	fHardwareSpecs.areaEndX = fMaxX;
+	// SPDX-SnippetEnd
 	fHardwareSpecs.areaStartY = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 idumych
+	// SPDX-License-Identifier: MIT
 	fHardwareSpecs.areaEndY = fMaxY;
 	// The Synaptics driver uses 55 for a pad about 4000 units wide.
 	fHardwareSpecs.edgeMotionWidth = max_c(fMaxX * 55 / 4000, 1);
+	// SPDX-SnippetEnd
 	fHardwareSpecs.minPressure = 0;
 	fHardwareSpecs.realMaxPressure = 50;
 	fHardwareSpecs.maxPressure = 255;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 idumych
+	// SPDX-License-Identifier: MIT
 	TRACE_ALWAYS("touchpad %ux%u, pattern %u, report length %" B_PRIuSIZE
 		", %s\n", fMaxX, fMaxY, fPattern, fReportLength,
 		fInputReady != NULL ? "input ready line" : "polling");
 
 	// Stay quiet until someone opens the device.
 	_Sleep();
+	// SPDX-SnippetEnd
 	fStatus = B_OK;
 }
 
 
 ELANDevice::~ELANDevice()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 idumych
+	// SPDX-License-Identifier: MIT
 	delete fInputReady;
 	free(fPublishPath);
 	mutex_destroy(&fReadLock);
+	// SPDX-SnippetEnd
 }
 
 
 status_t
 ELANDevice::Open(uint32 flags)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 idumych
+	// SPDX-License-Identifier: MIT
 	if (atomic_add(&fOpenCount, 1) == 0) {
 		status_t status = _Wake();
 		if (status != B_OK) {
@@ -160,6 +231,7 @@ ELANDevice::Open(uint32 flags)
 			return status;
 		}
 	}
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -168,8 +240,12 @@ ELANDevice::Open(uint32 flags)
 status_t
 ELANDevice::Close()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 idumych
+	// SPDX-License-Identifier: MIT
 	if (atomic_add(&fOpenCount, -1) == 1)
 		_Sleep();
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -191,7 +267,11 @@ ELANDevice::SetPublishPath(char *publishPath)
 
 
 status_t
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 idumych
+// SPDX-License-Identifier: MIT
 ELANDevice::Control(uint32 op, void *buffer, size_t length)
+// SPDX-SnippetEnd
 {
 	switch (op) {
 		case B_GET_DEVICE_NAME:
@@ -199,7 +279,11 @@ ELANDevice::Control(uint32 op, void *buffer, size_t length)
 			if (!IS_USER_ADDRESS(buffer))
 				return B_BAD_ADDRESS;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 idumych
+			// SPDX-License-Identifier: MIT
 			if (user_strlcpy((char *)buffer, "Elan I2C touchpad", length) > 0)
+			// SPDX-SnippetEnd
 				return B_OK;
 
 			return B_ERROR;
@@ -208,25 +292,40 @@ ELANDevice::Control(uint32 op, void *buffer, size_t length)
 		case MS_IS_TOUCHPAD:
 			if (buffer == NULL)
 				return B_OK;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 idumych
+			// SPDX-License-Identifier: MIT
 			if (!IS_USER_ADDRESS(buffer))
 				return B_BAD_ADDRESS;
 			return user_memcpy(buffer, &fHardwareSpecs,
 				sizeof(fHardwareSpecs));
+			// SPDX-SnippetEnd
 
 		case MS_READ_TOUCHPAD:
 		{
 			touchpad_read read;
 			if (length < sizeof(touchpad_read))
 				return B_BUFFER_OVERFLOW;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 idumych
+			// SPDX-License-Identifier: MIT
 			if (!IS_USER_ADDRESS(buffer)
 				|| user_memcpy(&read.timeout,
 					&((touchpad_read*)buffer)->timeout,
 					sizeof(bigtime_t)) != B_OK) {
+			// SPDX-SnippetEnd
 				return B_BAD_ADDRESS;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 idumych
+			// SPDX-License-Identifier: MIT
 			}
+			// SPDX-SnippetEnd
 
 			read.event = MS_READ_TOUCHPAD;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 idumych
+			// SPDX-License-Identifier: MIT
 			MutexLocker locker(fReadLock);
 			status_t status = _ReadReport(&read.u.touchpad, read.timeout);
 			locker.Unlock();
@@ -244,9 +343,13 @@ ELANDevice::Control(uint32 op, void *buffer, size_t length)
 
 
 //	#pragma mark - protocol
+			// SPDX-SnippetEnd
 
 
 status_t
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 idumych
+// SPDX-License-Identifier: MIT
 ELANDevice::_Initialize()
 {
 	uint8 buffer[ETP_I2C_REPORT_DESC_LENGTH];
@@ -280,10 +383,14 @@ ELANDevice::_Initialize()
 	}
 
 	return _QueryDevice();
+// SPDX-SnippetEnd
 }
 
 
 status_t
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 idumych
+// SPDX-License-Identifier: MIT
 ELANDevice::_QueryDevice()
 {
 	uint8 value[ETP_I2C_INF_LENGTH];
@@ -317,12 +424,16 @@ ELANDevice::_QueryDevice()
 	if (status != B_OK)
 		return status;
 	fPressureAdjustment = (value[0] & 0x10) != 0 ? 0 : ETP_PRESSURE_OFFSET;
+// SPDX-SnippetEnd
 
 	return B_OK;
 }
 
 
 status_t
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 idumych
+// SPDX-License-Identifier: MIT
 ELANDevice::_Wake()
 {
 	status_t status = B_ERROR;
@@ -382,7 +493,11 @@ ELANDevice::_ReadReport(touchpad_movement* movement, bigtime_t timeout)
 			bigtime_t now = system_time();
 			if (now >= deadline)
 				return B_TIMED_OUT;
+// SPDX-SnippetEnd
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			bigtime_t idleTime = now - fLastReportTime;
 			bigtime_t interval;
 			if (fInputReady != NULL) {
@@ -395,7 +510,11 @@ ELANDevice::_ReadReport(touchpad_movement* movement, bigtime_t timeout)
 			} else {
 				interval = idleTime > kInputIdleThreshold
 					? kInputReadyIdleInterval : kBlindPollInterval;
+			// SPDX-SnippetEnd
 			}
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 idumych
+			// SPDX-License-Identifier: MIT
 			if (deadline - now < interval)
 				interval = deadline - now;
 
@@ -423,9 +542,17 @@ ELANDevice::_ReadReport(touchpad_movement* movement, bigtime_t timeout)
 		uint16 length = fReport[0] | (fReport[1] << 8);
 		if (length == 0 || length == 0xffff)
 			continue;
+			// SPDX-SnippetEnd
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		fLastReportTime = system_time();
+		// SPDX-SnippetEnd
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 idumych
+		// SPDX-License-Identifier: MIT
 		uint8 id = fReport[ETP_REPORT_ID_OFFSET];
 		if (id != ETP_REPORT_ID && id != ETP_REPORT_ID2) {
 			if (id != ETP_TP_REPORT_ID && id != ETP_TP_REPORT_ID2
@@ -677,10 +804,14 @@ ELANDevice::_EmulateButtons(touchpad_movement* movement, int count)
 	}
 
 	return true;
+		// SPDX-SnippetEnd
 }
 
 
 void
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 idumych
+// SPDX-License-Identifier: MIT
 ELANDevice::_ResetContact()
 {
 	fClickButton = 0;
@@ -703,19 +834,27 @@ ELANDevice::_ReadRegister(uint16 reg, void* value, size_t length)
 {
 	uint8 cmd[2] = { (uint8)(reg & 0xff), (uint8)(reg >> 8) };
 	return _Exec(cmd, sizeof(cmd), value, length);
+// SPDX-SnippetEnd
 }
 
 
 status_t
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 idumych
+// SPDX-License-Identifier: MIT
 ELANDevice::_WriteRegister(uint16 reg, uint16 value)
 {
 	uint8 cmd[4] = { (uint8)(reg & 0xff), (uint8)(reg >> 8),
 		(uint8)(value & 0xff), (uint8)(value >> 8) };
 	return _Exec(cmd, sizeof(cmd), NULL, 0);
+// SPDX-SnippetEnd
 }
 
 
 status_t
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 idumych
+// SPDX-License-Identifier: MIT
 ELANDevice::_Receive(void* buffer, size_t length)
 {
 	return _Exec(NULL, 0, buffer, length);
@@ -725,13 +864,18 @@ ELANDevice::_Receive(void* buffer, size_t length)
 status_t
 ELANDevice::_Exec(const uint8* cmd, size_t cmdLength, void* buffer,
 	size_t length)
+// SPDX-SnippetEnd
 {
 	status_t status = fI2C->acquire_bus(fI2CCookie);
 	if (status != B_OK)
 		return status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 idumych
+	// SPDX-License-Identifier: MIT
 	status = fI2C->exec_command(fI2CCookie,
 		length > 0 ? I2C_OP_READ_STOP : I2C_OP_WRITE_STOP, cmd, cmdLength,
 		buffer, length);
+	// SPDX-SnippetEnd
 	fI2C->release_bus(fI2CCookie);
 	return status;
 }

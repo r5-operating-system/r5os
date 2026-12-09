@@ -9,7 +9,11 @@
 #include "CachedBlock.h"
 #include "DataStream.h"
 #include "Utility.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include "exfat_update.h"
+// SPDX-SnippetEnd
 
 
 #undef ASSERT
@@ -40,7 +44,11 @@ Inode::Inode(Volume* volume, cluster_t cluster, uint32 offset)
 	if (ID() == 1) {
 		fFileEntry.file.SetAttribs(EXFAT_ENTRY_ATTRIB_SUBDIR);
 		fFileEntry.file_info.SetStartCluster(Cluster());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		fFileInfoEntry.file_info.SetStartCluster(Cluster());
+		// SPDX-SnippetEnd
 		fFileInfoEntry.file_info.SetFlag(0);
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -71,12 +79,16 @@ Inode::Inode(Volume* volume, ino_t ino)
 	fMap(NULL),
 	fInitStatus(B_NO_INIT)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	_Init();
 	struct node_key key;
 	if (volume->GetNode(ino, key, fParent, fDirCluster, fDirLength, fDirFlags,
 			fDirRoot)) {
 		fCluster = key.cluster;
 		fOffset = key.offset;
+	// SPDX-SnippetEnd
 		fInitStatus = B_OK;
 	}
 	TRACE("Inode::Inode(%" B_PRIdINO ") cluster %" B_PRIu32 "\n", ID(),
@@ -84,7 +96,11 @@ Inode::Inode(Volume* volume, ino_t ino)
 
 	if (fInitStatus == B_OK && ID() != 1) {
 		fInitStatus = UpdateNodeFromDisk();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (fInitStatus == B_OK && !IsDirectory() && !IsSymLink()) {
+		// SPDX-SnippetEnd
 			fCache = file_cache_create(fVolume->ID(), ID(), Size());
 			fMap = file_map_create(fVolume->ID(), ID(), Size());
 		}
@@ -99,14 +115,10 @@ Inode::Inode(Volume* volume, ino_t ino)
 		fFileInfoEntry.file_info.size1 = B_HOST_TO_LENDIAN_INT64(bytes);
 		fFileInfoEntry.file_info.size2 = fFileInfoEntry.file_info.size1;
 		fCommittedValid = bytes;
-		// SPDX-SnippetEnd
 	}
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	if (fInitStatus == B_OK && ID() != 0)
 		fVolume->RegisterInode(this);
-	// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 }
 
 
@@ -139,9 +151,9 @@ Inode::~Inode()
 	free(fLookupCache);
 	fLookupCache = NULL;
 	mutex_destroy(&fLookupCacheLock);
-	// SPDX-SnippetEnd
 	mutex_destroy(&fWriterLock);
 	rw_lock_destroy(&fLock);
+	// SPDX-SnippetEnd
 	TRACE("Inode destructor: Done\n");
 }
 
@@ -153,12 +165,12 @@ Inode::InitCheck()
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 status_t
 Inode::UpdateNodeFromDisk()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (ID() == 1)
 		return B_OK;
 	exfat_node dir;
@@ -187,9 +199,9 @@ Inode::UpdateNodeFromDisk()
 	fFileInfoEntry.file_info.size2 = B_HOST_TO_LENDIAN_INT64(found.data_length);
 	fFileInfoEntry.file_info.name_hash = B_HOST_TO_LENDIAN_INT16(found.name_hash);
 	fCommittedValid = found.valid_length;
+	// SPDX-SnippetEnd
 	return B_OK;
 }
-// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -294,8 +306,8 @@ Inode::NextCluster(cluster_t cluster) const
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	if (!IsContiguous())
-		return GetVolume()->NextCluster(cluster);
 	// SPDX-SnippetEnd
+		return GetVolume()->NextCluster(cluster);
 	return cluster + 1;
 }
 
@@ -309,8 +321,8 @@ Inode::Mode() const
 	// SPDX-License-Identifier: MIT
 	if (!fVolume->IsReadOnly()
 		&& (fFileEntry.file.Attribs() & 0x01) == 0)
-		mode |= S_IWUSR | S_IWGRP | S_IWOTH;
 	// SPDX-SnippetEnd
+		mode |= S_IWUSR | S_IWGRP | S_IWOTH;
 	if (fFileEntry.file.Attribs() & EXFAT_ENTRY_ATTRIB_SUBDIR)
 		mode |= S_IFDIR | S_IXUSR | S_IXGRP | S_IXOTH;
 	else
@@ -332,16 +344,20 @@ Inode::CheckPermissions(int accessMode) const
 
 
 status_t
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 Inode::FindBlock(off_t pos, off_t& physical, off_t *_length, off_t maxRun)
+// SPDX-SnippetEnd
 {
 	DataStream stream(fVolume, this, Size());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	return stream.FindBlock(pos, physical, _length, maxRun);
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 void
 Inode::EnsureCache()
 {
@@ -350,8 +366,8 @@ Inode::EnsureCache()
 	fCache = file_cache_create(fVolume->ID(), ID(), Size());
 	if (fMap == NULL)
 		fMap = file_map_create(fVolume->ID(), ID(), Size());
+	// SPDX-SnippetEnd
 }
-// SPDX-SnippetEnd
 
 
 status_t
@@ -430,27 +446,39 @@ static int leaps(int yr, int mon)
 static int daze[] = { 0,0,31,59,90,120,151,181,212,243,273,304,334,0,0,0 };
 
 void
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 Inode::_GetTimespec(uint16 date, uint16 time, uint8 tenMs, uint8 utcOffset,
 	struct timespec &timespec) const
 {
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	int32 tzoffset = 0;
 	if ((utcOffset & 0x80) != 0) {
 		int32 quarters = (int8)(utcOffset << 1) >> 1;
 		tzoffset = quarters * 15 * 60;
 	} else {
+// SPDX-SnippetEnd
 #ifdef _KERNEL_MODE
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		tzoffset = static_cast<int32>(get_timezone_offset());
+		// SPDX-SnippetEnd
 #elif defined USER
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		time_t localTime;
 		::time(&localTime);
 
 		struct tm localTm;
 		localtime_r(&localTime, &localTm);
 		tzoffset = localTm.tm_gmtoff;
+		// SPDX-SnippetEnd
 #endif
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	}
 	// SPDX-SnippetEnd
 
@@ -465,13 +493,9 @@ Inode::_GetTimespec(uint16 date, uint16 time, uint8 tenMs, uint8 utcOffset,
 	timespec.tv_sec = ((days * 24 + (time >> 11)) * 60 + ((time >> 5) & 63))
 		* 60 + 2 * (time & 31) + (tenMs / 100) - tzoffset;
 	timespec.tv_nsec = (long)(tenMs % 100) * 10000000L;
-	// SPDX-SnippetEnd
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 void
 Inode::AdoptStream(uint32 first, uint64 dataLength, uint64 validLength,
 	uint8 flags, uint16 attributes, uint8 chunks, cluster_t entryCluster,
@@ -614,7 +638,7 @@ Inode::LookupCacheClear()
 	MutexLocker locker(fLookupCacheLock);
 	if (fLookupCache != NULL)
 		memset(fLookupCache, 0, sizeof(LookupCacheEntry) * kLookupCacheSize);
+	// SPDX-SnippetEnd
 }
-// SPDX-SnippetEnd
 
 

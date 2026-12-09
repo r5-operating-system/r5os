@@ -32,7 +32,11 @@ KernelMergeObject freebsd_wlan.o :
 	ieee80211_amrr.c
 	ieee80211_crypto.c
 	ieee80211_crypto_ccmp.c
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
 	ieee80211_crypto_bip.c
+# SPDX-SnippetEnd
 	ieee80211_crypto_none.c
 	ieee80211_crypto_tkip.c
 	ieee80211_crypto_wep.c
@@ -58,7 +62,11 @@ KernelMergeObject freebsd_wlan.o :
 	ieee80211_scan_sw.c
 	ieee80211_sta.c
 	ieee80211_vht.c
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
 	ieee80211_he.c
+# SPDX-SnippetEnd
 	ieee80211_wds.c
 	ieee80211_xauth.c
 
