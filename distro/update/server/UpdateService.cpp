@@ -33,6 +33,8 @@
 #include <R5Admin.h>
 #include <R5Update.h>
 
+#include <r5_os_version.h>
+
 #include "Channel.h"
 #include "Install.h"
 #include "Loader.h"
@@ -632,6 +634,19 @@ UpdateService::_Check(const ChannelSettings& settings)
 	// of the service).
 	if (list.buildId == fFailedBuildId) {
 		_SetState(R5_UPDATE_STATE_FAILED, fFailedError.String());
+		return;
+	}
+	// The product channel never goes back: a signed list whose build is not
+	// newer than the build that runs, or than the last one installed, is
+	// refused, so an old list cannot put an older build back. Going back is
+	// the boot menu's older states. The test channel keeps its test builds,
+	// which share a build number.
+	int32 installedBuild = max_c(fUpdateState.build, (int32)R5_OS_BUILD);
+	if (!settings.test && list.build <= installedBuild) {
+		syslog(LOG_INFO, "update_service: channel build %" B_PRId32
+			" (%s) is not newer than build %" B_PRId32 "; nothing to do",
+			list.build, list.buildId.String(), installedBuild);
+		_SetState(R5_UPDATE_STATE_IDLE);
 		return;
 	}
 
