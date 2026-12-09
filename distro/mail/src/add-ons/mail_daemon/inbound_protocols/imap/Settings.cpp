@@ -61,6 +61,17 @@ Settings::UseSSL() const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+Settings::UseStartTLS() const
+{
+	return fMessage.GetInt32("flavor", 1) == 2;
+}
+// SPDX-SnippetEnd
+
+
 BString
 Settings::Username() const
 {

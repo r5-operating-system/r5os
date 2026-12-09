@@ -6,7 +6,7 @@
 
 //!	CodyCam's own notes. printf from a Deskbar launch never reaches the
 //!	syslog the stick reader copies, so the same line goes there and to
-//!	/boot/home/codycam.log.
+//!	codycam.log in the home folder of the person who runs CodyCam.
 
 
 #include <stdio.h>
@@ -16,6 +16,8 @@
 #include <fcntl.h>
 #include <stdarg.h>
 #include <unistd.h>
+
+#include <FindDirectory.h>
 
 
 static inline void
@@ -33,7 +35,14 @@ codycam_log(const char* format, ...)
 
 	syslog(LOG_INFO, "CodyCam: %s", line);
 
-	int fd = open("/boot/home/codycam.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
+	// Home layout (owner, 9 Dec 2026): /boot/home is a system folder, so
+	// the log goes to the home folder of whoever runs CodyCam.
+	char path[B_PATH_NAME_LENGTH];
+	if (find_directory(B_USER_DIRECTORY, -1, false, path, sizeof(path)) != B_OK
+		|| strlcat(path, "/codycam.log", sizeof(path)) >= sizeof(path)) {
+		return;
+	}
+	int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
 	if (fd < 0)
 		return;
 	write(fd, line, length);

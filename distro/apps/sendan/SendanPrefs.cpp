@@ -176,7 +176,7 @@ signature_directory(BDirectory* directory, bool create)
 	if (status != B_OK)
 		return status;
 	if (create)
-		create_directory(path.Path(), 0755);
+		create_directory(path.Path(), 0700);
 	return directory->SetTo(path.Path());
 }
 

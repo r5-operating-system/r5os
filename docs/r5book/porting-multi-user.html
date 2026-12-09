@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<!--
+  SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+  SPDX-License-Identifier: MIT
+-->
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Porting to multi-user R5</title>
+	<link rel="preconnect" href="https://fonts.googleapis.com" />
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+	<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&amp;family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet" />
+	<link rel="stylesheet" href="r5book.css" />
+	<style>
+		.spec td:first-child { white-space: nowrap; }
+	</style>
+</head>
+<body data-page="porting-multi-user">
+
+<div class="book">
+	<aside class="toc"></aside>
+
+	<main class="page">
+		<div class="breadcrumb"><a href="index.html">R5Book</a> &rsaquo; <a href="index.html#guides">Guides</a> &rsaquo; Porting to multi-user R5</div>
+
+		<section class="page-hero">
+			<span class="kit-label">Porting</span>
+			<h1>Porting to multi-user R5</h1>
+			<p>BeOS and Haiku have one person, and that person's programs run as root. R5 has several people. Each
+			of them signs in to a desktop of their own, has a private home folder and runs at their own uid. Root
+			runs only the system services. Most programs that ask the system where things are need no change. A
+			program that writes literal paths, expects to be root or shares files through the home folder does.
+			This page says what changes and how to fix it.</p>
+		</section>
+
+		<nav class="on-this-page" aria-label="On this page">
+			<h3>What is in this page</h3>
+			<ul>
+				<li><a href="#layout">The home layout</a> &mdash; Where each person's files are, and why a program asks <code class="inline">find_directory()</code>.</li>
+				<li><a href="#standard">What a standard account can do</a> &mdash; And what needs an administrator.</li>
+				<li><a href="#private">Settings are private</a> &mdash; A home is mode 0700.</li>
+				<li><a href="#types">File types and recent documents</a> &mdash; One set for each account.</li>
+				<li><a href="#refs">References, queries and node monitoring</a> &mdash; Other people's folders stay closed by any route.</li>
+				<li><a href="#add-ons">Add-ons and translators</a> &mdash; Code in a home loads only in that person's programs.</li>
+				<li><a href="#services">Servers and daemons</a> &mdash; What a program that runs as root must do.</li>
+				<li><a href="#breaks">What breaks in older programs</a> &mdash; Each problem with its fix.</li>
+				<li><a href="#checklist">Checklist</a> &mdash; Before you ship.</li>
+			</ul>
+		</nav>
+
+		<section class="entry" id="layout">
+			<div class="entry-header"><h2 class="plain">The home layout</h2><span class="kind">folders</span></div>
+			<table class="spec">
+				<tr><th>Folder</th><th>Owner and mode</th><th>What it is</th></tr>
+				<tr><td><code>/boot/home</code></td><td>root, 0755</td><td>A system folder. It holds only <code>users</code> and <code>Shared</code>.</td></tr>
+				<tr><td><code>/boot/home/users/&lt;name&gt;</code></td><td>the person, 0700</td><td>The home of one person, an administrator too: Desktop, Documents, Pictures, Videos, Downloads, Music, mail and <code>config</code>.</td></tr>
+				<tr><td><code>/boot/home/Shared</code></td><td>root or the administrator on screen, 01777</td><td>For files that several people use.</td></tr>
+				<tr><td><code>/boot/system/var/root</code></td><td>root, 0700</td><td>Root's home. System services find their user folders here.</td></tr>
+				<tr><td><code>/boot/system/settings</code></td><td>root</td><td>Settings of the computer, such as the network, the printers and the kernel driver settings.</td></tr>
+			</table>
+			<p>The path of a home depends on who runs the program, so a program never writes it. It asks
+			<code class="inline">find_directory()</code>, or <code class="inline">BPathFinder</code> for a list of
+			folders. For a person, every <code class="inline">B_USER_*</code> constant names a folder in that
+			person's home. For a program that runs as uid 0, every <code class="inline">B_USER_*</code> constant
+			names a folder in root's home, never in a person's. <code class="inline">getpwuid(getuid())</code>
+			gives the name and the home when a program needs them; <code class="inline">HOME</code> in the
+			environment is the same folder.</p>
+<pre class="code">BPath path;
+<span class="k">if</span> (find_directory(B_USER_SETTINGS_DIRECTORY, &amp;path) == B_OK
+	&amp;&amp; path.Append(<span class="s">"MyApp settings"</span>) == B_OK) {
+	<span class="c">// /boot/home/users/anna/config/settings/MyApp settings for Anna</span>
+}</pre>
+			<p><a href="storage-kit.html#documents"><code class="inline">r5_find_documents_directory()</code></a> in the Storage Kit
+			gives the person's Documents folder. <code class="inline">/boot/home/Shared</code> has no constant; it is
+			the one fixed path in this table that a program may write.</p>
+		</section>
+
+		<section class="entry" id="standard">
+			<div class="entry-header"><h2 class="plain">What a standard account can do</h2><span class="kind">rights</span></div>
+			<p>A program runs as the person who started it. An administrator's programs do not run as root either:
+			being in group <code class="inline">admin</code> lets a person say yes to a machine change, it does not
+			make their programs privileged.</p>
+			<table class="spec">
+				<tr><th>Any person's program can</th><th>Only after the administrator says yes</th></tr>
+				<tr><td>Read and write everything in its own home, and in Shared</td><td>Install, update or remove a package (all packages are for the whole computer)</td></tr>
+				<tr><td>Use the network, the sound, the GPU, the printers</td><td>Change a setting of the computer: network, time, screen mode, printers, Bluetooth, virtual memory</td></tr>
+				<tr><td>Open a window, use the clipboard, show notifications on its own desktop</td><td>Change a kernel driver setting (<code class="inline">r5_admin_set_driver_setting()</code>)</td></tr>
+				<tr><td>Use the joystick, serial ports and CD or DVD drive while its desktop is shown</td><td>Partition, initialize or check a disk</td></tr>
+				<tr><td>Mount a USB stick, which then belongs to that person</td><td>Add, change or remove an account</td></tr>
+			</table>
+			<p>A program cannot read another person's home, read a disk below the file system, open input or sound
+			devices directly (their servers do), or write in <code class="inline">/boot/system</code>.</p>
+			<p>To make a machine change, ask the person at the screen with
+			<a href="admin-kit.html#BAdminRequest">BAdminKit::BAdminRequest</a>, then send the request to the
+			service that carries it out with <a href="admin-kit.html#client"><code class="inline">r5_admin_send()</code></a>.
+			The service checks who sent it. A standard account picks an administrator and types that password; an
+			administrator answers Yes or No. The yes lasts until the program quits, or until the screen is locked,
+			the person switches or logs out.</p>
+<pre class="code">BAdminKit::BAdminRequest request(<span class="s">"Change the network settings"</span>);
+<span class="k">if</span> (request.Go() == B_OK) {
+	BMessage change(kMsgMyServiceChange), reply;
+	r5_admin_send(BMessenger(kMyServiceSignature), &amp;change, &amp;reply);
+}</pre>
+			<p>Call <code class="inline">Go()</code> from a thread of its own, never from a window's thread. In
+			Terminal an administrator uses <code class="inline">sudo</code>.</p>
+		</section>
+
+		<section class="entry" id="private">
+			<div class="entry-header"><h2 class="plain">Settings are private</h2><span class="kind">mode 0700</span></div>
+			<p>A home is mode 0700, so nobody else can open what is in it, whatever the mode of a single file. A
+			program's settings, caches, logs and documents in the home are that person's alone. Root's services
+			read a person's files only in the narrow way described under <a href="#services">Servers and daemons</a>.</p>
+			<p>It also means that one person's copy of a program never sees the settings of another person's
+			copy, so a program cannot keep one list for everyone in a home. A value that is the same for the
+			whole computer belongs in <code class="inline">B_SYSTEM_SETTINGS_DIRECTORY</code>, which only root
+			writes, through a service that checks the sender.</p>
+			<p>A new file gets the effective group of the program that makes it. Only a folder with the
+			set-group-ID bit hands its own group on.</p>
+		</section>
+
+		<section class="entry" id="types">
+			<div class="entry-header"><h2 class="plain">File types and recent documents</h2><span class="kind">per account</span></div>
+			<p>Each account has its own file type database, in <code class="inline">~/config/settings/mime_db</code>,
+			above the system types. <code class="inline">BMimeType::Install()</code>,
+			<code class="inline">SetPreferredApp()</code>, <code class="inline">SetIcon()</code> and the other calls
+			that change a type are carried out in the calling program, with the person's own rights, and change only
+			that person's database. The registrar then tells that person's programs that watch the type. A preferred
+			application chosen by one person never applies to another, and never to a system service: uid 0 has a
+			database of its own in root's home.</p>
+			<p>The registrar keeps the recent documents, folders and applications for each uid, in
+			<code class="inline">~/config/settings/system/registrar/RosterSettings</code>.
+			<code class="inline">be_roster-&gt;GetRecentDocuments()</code> gives only the caller's own list. The
+			guest's lists are not saved.</p>
+			<p>The registrar keeps other lists by uid too. A lookup by signature, <code class="inline">GetAppList()</code>,
+			<code class="inline">Broadcast()</code>, the active application and the clipboard see the caller's own
+			programs and the system services. <code class="inline">B_SINGLE_LAUNCH</code> and
+			<code class="inline">B_EXCLUSIVE_LAUNCH</code> count per person: Anna and Ben can each run one copy.</p>
+		</section>
+
+		<section class="entry" id="refs">
+			<div class="entry-header"><h2 class="plain">References, queries and node monitoring</h2><span class="kind">entry_ref, node_ref</span></div>
+			<p>Haiku reaches a file by path, and also by <code class="inline">entry_ref</code> or
+			<code class="inline">node_ref</code>, which name a folder by its inode. A program that does not run as
+			uid 0 reaches a file or folder by reference only when it could reach it by path: it needs search
+			permission on the folder and on every folder above it, up to the root. A file in another person's home
+			is therefore closed by every route, also to an administrator's programs. Root is not affected.</p>
+			<table class="spec">
+				<tr><th>Call</th><th>For a file the program cannot reach</th></tr>
+				<tr><td><code>BFile</code>, <code>BNode</code>, <code>BEntry</code> by <code>entry_ref</code>, and creating a file by <code>entry_ref</code></td><td><code>B_PERMISSION_DENIED</code></td></tr>
+				<tr><td><code>BDirectory</code> by <code>node_ref</code> or <code>entry_ref</code></td><td><code>B_PERMISSION_DENIED</code></td></tr>
+				<tr><td><code>BPath</code> from an <code>entry_ref</code></td><td><code>B_PERMISSION_DENIED</code></td></tr>
+				<tr><td><code>BQuery</code> results</td><td>Left out</td></tr>
+				<tr><td>Live query notices</td><td>Not sent. A file that moves out of reach arrives as removed, one that moves into reach as created.</td></tr>
+				<tr><td><code>watch_node()</code></td><td><code>B_PERMISSION_DENIED</code></td></tr>
+				<tr><td><code>watch_volume()</code></td><td><code>B_PERMISSION_DENIED</code> for every program that is not uid 0</td></tr>
+			</table>
+			<p>A program that opens a reference handles <code class="inline">B_PERMISSION_DENIED</code> like any other
+			error, and says which file it could not open. This matters for a reference that comes from outside the
+			program: a message, a saved setting, a recent list or a document that links to another file. A query
+			counts and finds only the files the person may reach, so a program never takes the result of a query
+			for everything on the disk. A program that watched a whole volume watches its own folders with
+			<code class="inline">watch_node()</code> instead, or uses a live query.</p>
+		</section>
+
+		<section class="entry" id="add-ons">
+			<div class="entry-header"><h2 class="plain">Add-ons and translators</h2><span class="kind">code in a home</span></div>
+			<p>A person can install add-ons, translators, libraries and programs in their own
+			<code class="inline">~/config/non-packaged</code> folders. They load in that person's programs: Tracker,
+			Deskbar, Settings, a program's own <code class="inline">BTranslatorRoster</code> and media plugins.
+			They never load in another person's programs, and never in a program that runs as uid 0.</p>
+			<p>For uid 0, <code class="inline">find_directory()</code> and <code class="inline">find_paths()</code>
+			leave the homes out, and the runtime_loader refuses a <code class="inline">load_add_on()</code> or a
+			<code class="inline">dlopen()</code> of any file outside the system's <code class="inline">add-ons</code>,
+			<code class="inline">lib</code>, <code class="inline">apps</code>, <code class="inline">preferences</code>,
+			<code class="inline">servers</code> and <code class="inline">bin</code> folders, also when the path comes
+			from a message or a settings file (<a href="admin-kit.html">Admin Kit</a>,
+			<code class="inline">r5_add_on_path_is_trusted()</code>). The kernel reads no drivers or modules from a
+			home.</p>
+			<p>So an add-on for a server that runs as root works only when it is installed for the whole computer,
+			by an administrator. That covers input_server devices, filters and methods; media_addon_server nodes;
+			app_server decorators and control looks; print drivers and transports; kernel drivers. Put it in a
+			package, or in <code class="inline">/boot/system/non-packaged/add-ons</code> with
+			<code class="inline">sudo</code>. It then runs for everyone who signs in, so it must not assume one
+			person (see <a href="#breaks">What breaks</a>).</p>
+		</section>
+
+		<section class="entry" id="services">
+			<div class="entry-header"><h2 class="plain">Servers and daemons</h2><span class="kind">uid 0</span></div>
+			<p>A server that runs as root serves every person at once, and any of them, or a program they started,
+			can send it a message. It decides by who sent a request, and that is only known from the kernel.</p>
+			<ul class="plain">
+				<li><strong>Check the sender.</strong> Take requests on an admin port
+				(<a href="admin-kit.html#service"><code class="inline">r5_admin_port_start()</code></a>); the kernel names
+				the uid, group and team of each message. Decide with <code class="inline">r5_admin_sender_elevated()</code>
+				(uid 0 or a yes from the administrator prompt) or by comparing the sender's uid with the person the request
+				is about. A server that must keep taking ordinary <code class="inline">BMessage</code>s from an older API
+				uses the port proxy, <code class="inline">r5_admin_proxy_start()</code>. Never decide by
+				<code class="inline">BMessage::ReturnAddress()</code> or <code class="inline">IsSourceRemote()</code>:
+				the sender chooses those.</li>
+				<li><strong>Refuse what crosses people.</strong> A request from one person about another person's
+				files, programs, desktop or devices is refused, unless the sender is uid 0.</li>
+				<li><strong>Follow the person on screen.</strong> A root service that needs a person's own choice, such
+				as the keymap, the touchpad settings or the pointer size, reads it from the home of the person whose
+				desktop is shown, with <code class="inline">r5_admin_read_home_file()</code>, and reads it again when
+				someone else signs in or switches. It never asks <code class="inline">find_directory(B_USER_*)</code> for
+				it: for uid 0 that is root's own home, and the person's choice would be ignored. input_server does this
+				for the keymap and the touchpad, app_server for the pointer size of each desktop.</li>
+				<li><strong>Read and write a person's files without following links.</strong> The person owns their
+				home and can put a link or a FIFO there. Find the home from the passwd entry of the person (for example
+				<code class="inline">r5_admin_active_session()</code> and <code class="inline">getpwnam()</code>), then use
+				<a href="admin-kit.html#home-files"><code class="inline">r5_admin_read_home_file()</code></a> and
+				<code class="inline">r5_admin_replace_home_file()</code>. For uid 0,
+				<code class="inline">find_directory()</code> gives root's home, not the person's.</li>
+				<li><strong>Load code only from the system.</strong> Check a path that comes from a person with
+				<code class="inline">r5_add_on_path_is_trusted()</code> before the loader refuses it. A name that is
+				appended to a system folder may not hold <code class="inline">/</code> and may not be
+				<code class="inline">.</code> or <code class="inline">..</code>.</li>
+				<li><strong>Give up root for outside data.</strong> A helper that parses data from the network or a
+				medium for a person calls <code class="inline">r5_admin_become()</code> with that person's uid first.</li>
+				<li><strong>Talk to the person on screen.</strong> A message that needs no answer is a notification; the
+				registrar sends it to the person whose desktop is shown.</li>
+				<li><strong>Take answers only from the person at the keyboard.</strong> Any program can send a message
+				to a window's port, so a root service's window must not act on a click or a key that another program
+				posted. Call <code class="inline">r5_admin_guard_alert()</code> before <code class="inline">Go()</code> on
+				a <code class="inline">BAlert</code> whose answer the service acts on. In a window of its own, add the
+				filter from <code class="inline">r5_admin_new_input_filter()</code>, which takes only real clicks and
+				keys, mark the messages of its own controls with <code class="inline">r5_admin_mark_local()</code>, and
+				act on a message only when <code class="inline">r5_admin_is_local()</code> is true. In a window that takes
+				no typing, act on a key only when <code class="inline">r5_admin_key_is_down()</code> says it is held down
+				now.</li>
+			</ul>
+			<p>A program that only needs the person's own rights should not be a root service at all. Run it as the
+			person instead (see the launch_daemon entry below).</p>
+		</section>
+
+		<section class="entry" id="breaks">
+			<div class="entry-header"><h2 class="plain">What breaks in older programs</h2><span class="kind">problems and fixes</span></div>
+			<table class="spec">
+				<tr><th>The program</th><th>What happens on R5</th><th>The fix</th></tr>
+				<tr><td>Writes <code>/boot/home</code>, <code>/boot/home/config</code> or <code>/boot/home/Desktop</code> into a path</td>
+					<td>The folder belongs to root and holds no one's files. Reads find nothing, writes fail with <code>B_PERMISSION_DENIED</code>.</td>
+					<td><code>find_directory()</code> with <code>B_USER_DIRECTORY</code>, <code>B_USER_SETTINGS_DIRECTORY</code>, <code>B_DESKTOP_DIRECTORY</code> and the rest.</td></tr>
+				<tr><td>Stored an absolute <code>/boot/home/…</code> path in its settings</td>
+					<td>The path no longer points to the person's files, which moved into <code>users/&lt;name&gt;</code>.</td>
+					<td>Pass a stored path through <a href="storage-kit.html#old-home-path"><code>r5_update_old_home_path()</code></a> when the settings are read.</td></tr>
+				<tr><td>Writes into <code>/boot/system</code>, <code>/etc</code> or another program's folder</td>
+					<td>Refused. Only root writes there.</td>
+					<td>Keep the person's data in the home. A setting for the whole computer goes to a service that checks the sender, after <code>BAdminRequest</code>.</td></tr>
+				<tr><td>Assumes it runs as uid 0</td>
+					<td>It runs as the person. Raw disks, input and sound devices and other people's files cannot be opened; <code>chown()</code> to someone else fails.</td>
+					<td>Do the person's work with the person's rights. Ask for the rest with <code>BAdminRequest</code> and a service. Test with a standard account.</td></tr>
+				<tr><td>Checks <code>getuid() == 0</code> to decide whether it may do something</td>
+					<td>No person is uid 0, so the feature is off for everyone.</td>
+					<td>Try the operation and handle <code>B_PERMISSION_DENIED</code>, or ask the service.</td></tr>
+				<tr><td>Shares files between people through the home folder</td>
+					<td>Nobody else can open a home.</td>
+					<td>Use <code>/boot/home/Shared</code>. Anyone can add a file; only its owner, the administrator on screen and root can delete it. A folder made in Shared belongs to its maker.</td></tr>
+				<tr><td>Expects one copy for everyone, or sends a message by signature to another person's copy</td>
+					<td>Each person has their own copy. A messenger by signature reaches only the caller's own copy and the system services.</td>
+					<td>Keep shared state in a service, or in a file in Shared.</td></tr>
+				<tr><td>Ships a Deskbar replicant</td>
+					<td>Deskbar runs as the person, so the replicant loads in that person's Deskbar only. A replicant installed in a home does not appear for others.</td>
+					<td>Add it with <code>BDeskbar::AddItem()</code> from a program the person runs, and install it for the whole computer if every person should have it. Export <code>instantiate_deskbar_item()</code> and keep the replicant small.</td></tr>
+				<tr><td>Ships an input_server add-on (device, filter or method)</td>
+					<td>input_server runs as root and loads nothing from a home. Once installed for the computer, the add-on sees the keys of whoever is on screen, and must not keep one person's data for the next.</td>
+					<td>Install it in the system with <code>sudo</code> or in a package. Read nothing from a home. Keyboard shortcuts belong in the Shortcuts settings, which run as the person, not in an input filter.</td></tr>
+				<tr><td>Ships a media node, decorator, control look, print driver or kernel driver</td>
+					<td>Loaded only from the system folders; the copy in a home is ignored.</td>
+					<td>Install it for the whole computer.</td></tr>
+				<tr><td>Starts itself with a launch_daemon job in the home (<code>~/config/data/launch</code>, <code>~/config/settings/launch</code>)</td>
+					<td>The file is not read. Jobs in the system launch files run as root.</td>
+					<td>A program that does a person's work starts at sign-in from <code>~/config/settings/boot/UserBootscript</code>, which runs as that person, or is started by the program that needs it. A real system service goes in a system launch file and follows <a href="#services">Servers and daemons</a>.</td></tr>
+				<tr><td>Watches a whole volume with <code>watch_volume()</code>, or counts on a query to see every file</td>
+					<td><code>watch_volume()</code> fails with <code>B_PERMISSION_DENIED</code>. Queries and node monitoring leave out other people's files, and opening another person's file by reference fails.</td>
+					<td>Watch the program's own folders with <code>watch_node()</code>, or use a live query. Handle <code>B_PERMISSION_DENIED</code> on every reference (<a href="#refs">References</a>).</td></tr>
+				<tr><td>Installs a package into the home</td>
+					<td>There are no packages in a home. Every package is for the whole computer.</td>
+					<td>Install it with the administrator's yes. Plain files for one person go in <code>~/config/non-packaged</code>.</td></tr>
+				<tr><td>Writes a kernel driver setting in <code>~/config/settings/kernel/drivers</code></td>
+					<td>The file has no effect. The kernel reads only <code>/boot/system/settings/kernel/drivers</code>, which belongs to the computer.</td>
+					<td><code>r5_driver_settings_read()</code> and <code>r5_admin_set_driver_setting()</code>.</td></tr>
+				<tr><td>Asks "Save changes?" in <code>QuitRequested()</code> at log out</td>
+					<td>Nobody answers; the person has already left.</td>
+					<td>Save quietly and return <code>true</code> (<a href="accounts.html#session">Accounts and sessions</a>).</td></tr>
+			</table>
+		</section>
+
+		<section class="entry" id="checklist">
+			<div class="entry-header"><h2 class="plain">Checklist</h2></div>
+			<ul class="plain">
+				<li>No literal <code class="inline">/boot/home</code> in the source, except <code class="inline">/boot/home/Shared</code>.</li>
+				<li>Every user folder comes from <code class="inline">find_directory()</code> or <code class="inline">BPathFinder</code>.</li>
+				<li>Stored paths from an older version pass through <code class="inline">r5_update_old_home_path()</code>.</li>
+				<li>Nothing is written outside the home, Shared and the temporary folder.</li>
+				<li>No test of <code class="inline">getuid() == 0</code>; a machine change goes through <code class="inline">BAdminRequest</code> and a service.</li>
+				<li>Every open by <code class="inline">entry_ref</code> or <code class="inline">node_ref</code> handles
+				<code class="inline">B_PERMISSION_DENIED</code>, and nothing expects a query or <code class="inline">watch_volume()</code>
+				to see other people's files.</li>
+				<li>Add-ons for root servers are installed in the system, never in a home.</li>
+				<li>A root service decides by the sender the kernel names, reads a person's files and settings with
+				<code class="inline">r5_admin_read_home_file()</code> for the person on screen, takes answers only from
+				real input and loads only trusted code.</li>
+				<li>The program works when two people run it at the same time, and for a standard account.</li>
+				<li><code class="inline">QuitRequested()</code> saves without asking.</li>
+			</ul>
+			<p>See also <a href="accounts.html">Accounts and sessions</a>, <a href="security.html">Security architecture</a>
+			and the <a href="admin-kit.html">Admin Kit</a>.</p>
+		</section>
+	</main>
+</div>
+
+<script src="r5book.js"></script>
+</body>
+</html>
