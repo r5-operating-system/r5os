@@ -133,6 +133,41 @@ AirPrint printers:
 - `ipps://` (IPP over TLS) works: `IppTls.cpp`, `BSecureSocket`. A printer's
   own certificate is accepted, as CUPS does on the local network.
 
+## Printers that do not speak IPP
+
+Not every network printer offers IPP. Many Epson inkjets (the XP-2200
+series, for example) announce only `_pdl-datastream._tcp` (port 9100) and
+`_printer._tcp` (LPD), with `pdl=application/vnd.epson.escpr`. Since 9 Dec
+2026:
+
+- the Printers page and Settings › Network › Discovery look for
+  `_ipp._tcp`, `_ipps._tcp`, `_pdl-datastream._tcp` and `_printer._tcp`,
+  one entry per printer name. IPP wins when a printer offers it; else port
+  9100 (HP JetDirect transport, `host:port`); else LPD (LPR transport,
+  `host/queue` with the queue from `rp`);
+- the driver follows the `pdl` key, whole words only: ESC/P-R gives
+  Epson Inkjet, PCL XL gives PCL6, PCL gives PCL5, PostScript gives PS.
+  Before, "EPSON" was read as PostScript because it contains "PS";
+- `gethostbyname()` answers `.local` names through mDNS, as
+  `getaddrinfo()` already did, so the JetDirect transport reaches
+  `EPSON3D879B.local`;
+- an LPR printer added from the page gets its server and queue
+  (`_lpr/server_name`, `_lpr/queue_name`).
+
+The Epson Inkjet driver (`distro/print/escpr`) sends each page through
+Epson's own ESC/P-R library (GPL-2.0-or-later, `README.R5.md`): 360 dpi,
+3 mm borders, the 18 page sizes of the XP-2200 series (A4 to A6, B5, B6,
+Letter, Legal, 16K, photo sizes from 9 x 13 cm to 8 x 10 in, the postcard
+and three envelopes), colour or black ink, eight paper types and two
+qualities.
+
+`r5_mdns_browse()` (libnetwork, `distro/zeroconf/r5_mdns.c`) was audited
+at the same time: it now asks on every network interface, waits for the
+full answer time instead of stopping at the first reply, reads answers up
+to 9000 bytes, ignores goodbye records, handles names with dots in them,
+answers subtype browses, and gives the TXT record to the caller
+(`r5_mdns_txt_value()`).
+
 ## IPP on x86_64
 
 Haiku's IPP code read an integer as `sizeof(long)` bytes, eight on x86_64,
