@@ -148,11 +148,23 @@ read_requests(void* data)
 		char* buffer = NULL;
 		if (info.size > 0 && (ssize_t)info.size <= kMaxRequest)
 			buffer = (char*)malloc(info.size);
-		// Read even what is refused, or it would stay first in the port.
-		char dummy;
-		ssize_t read = read_port_etc(port->port, &code,
-			buffer != NULL ? buffer : &dummy,
-			buffer != NULL ? info.size : sizeof(dummy), B_RELATIVE_TIMEOUT, 0);
+		ssize_t read;
+		if (buffer != NULL) {
+			// Accounts audit P2: the sender comes from the message that is
+			// read, in the same step (docs/KERNEL.md, "Ports"). A larger
+			// message first now (B_BUFFER_OVERFLOW): look again.
+			read = _kern_r5_read_port_with_info_etc(port->port, &code, buffer,
+				info.size, &info, sizeof(info), B_RELATIVE_TIMEOUT, 0);
+			if (read == B_BUFFER_OVERFLOW) {
+				free(buffer);
+				continue;
+			}
+		} else {
+			// Read even what is refused, or it would stay first in the port.
+			char dummy;
+			read = read_port_etc(port->port, &code, &dummy, sizeof(dummy),
+				B_RELATIVE_TIMEOUT, 0);
+		}
 		if (read == B_BAD_PORT_ID)
 			break;
 		if (buffer == NULL || read != (ssize_t)info.size
