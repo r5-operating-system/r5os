@@ -1800,9 +1800,6 @@ WorkerThread::_CarrySettings(const BPath& targetDirectory, const char* login)
 			install_log("Settings: no %s to carry", kUserFiles[i]);
 			continue;
 		}
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		// Home layout (9 Dec 2026): the new person's home (sudo_server
 		// gave home/users/user their name) and root's home, which the Sign
 		// in screen reads before anyone signs in.
@@ -1828,7 +1825,6 @@ WorkerThread::_CarrySettings(const BPath& targetDirectory, const char* login)
 			if (haveFolder)
 				lchown(target.Path(), folder.st_uid, folder.st_gid);
 		}
-		// SPDX-SnippetEnd
 	}
 
 	// net_server's networks, with the Wi-Fi password as it is stored today

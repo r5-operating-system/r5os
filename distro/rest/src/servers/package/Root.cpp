@@ -375,10 +375,10 @@ Root::HandleRequest(BMessage* message)
 	AutoLocker<BLocker> locker(fLock);
 
 	Volume* volume = GetVolume((BPackageInstallationLocation)location);
-	if (volume == NULL) {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	if (volume == NULL) {
 		// Since the home layout of 9 Dec 2026 there is no home packagefs,
 		// so B_PACKAGE_INSTALLATION_LOCATION_HOME has no volume. A commit
 		// gets a clear answer instead of no reply.
@@ -390,9 +390,9 @@ Root::HandleRequest(BMessage* message)
 					kCommunicationTimeout);
 			}
 		}
-// SPDX-SnippetEnd
 		return;
 	}
+// SPDX-SnippetEnd
 
 	switch (message->what) {
 		case B_MESSAGE_GET_INSTALLATION_LOCATION_INFO:
