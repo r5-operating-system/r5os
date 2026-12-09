@@ -14,7 +14,7 @@ Usage: writan-roundtrip-qemu.py <image> <out-dir> <samples>
 
 R5_WRITAN_GUEST names another guest script (writan-review-guest.sh), and
 R5_WRITAN_TEST a WritanHostileTest binary, planted with the hostile set in
-/boot/home/hostile. R5_WRITAN_TOOL plants WritanGuestTool. R5_WRITAN_SIGNIN_SHOT=<name>
+/boot/home/users/user/hostile. R5_WRITAN_TOOL plants WritanGuestTool. R5_WRITAN_SIGNIN_SHOT=<name>
 takes a screendump of Sign in before the first Enter. The samples may
 be .docx, .odt, .rtf and .png.
 """
@@ -134,28 +134,28 @@ def main():
         handle.write(guest)
     with open(os.path.join(stage, "UserBootscript"), "w",
               newline="\n") as handle:
-        handle.write("#!/bin/sh\n/bin/sh /boot/home/writantest &\n")
-    boot = "myfs/home/config/settings/boot"
+        handle.write("#!/bin/sh\n/bin/sh /boot/home/users/user/writantest &\n")
+    boot = "myfs/home/users/user/config/settings/boot"
     cmds = [
-        "mkdir myfs/home/config/settings",
+        "mkdir myfs/home/users/user/config/settings",
         "mkdir " + boot,
-        "mkdir myfs/home/rt",
+        "mkdir myfs/home/users/user/rt",
         "rm " + boot + "/UserBootscript",
-        "rm myfs/home/writantest",
-        "cp :%s/writantest myfs/home/writantest" % stage,
+        "rm myfs/home/users/user/writantest",
+        "cp :%s/writantest myfs/home/users/user/writantest" % stage,
         "cp :%s/UserBootscript %s/UserBootscript" % (stage, boot),
     ]
     for sample in samples:
-        cmds.append("cp :%s myfs/home/rt/%s"
+        cmds.append("cp :%s myfs/home/users/user/rt/%s"
                     % (sample, os.path.basename(sample)))
     if TOOL:
-        cmds += ["rm myfs/home/WritanGuestTool",
-                 "cp :%s myfs/home/WritanGuestTool" % TOOL]
+        cmds += ["rm myfs/home/users/user/WritanGuestTool",
+                 "cp :%s myfs/home/users/user/WritanGuestTool" % TOOL]
     if TEST:
-        cmds += ["mkdir myfs/home/hostile", "rm myfs/home/WritanHostileTest",
-                 "cp :%s myfs/home/WritanHostileTest" % TEST]
+        cmds += ["mkdir myfs/home/users/user/hostile", "rm myfs/home/users/user/WritanHostileTest",
+                 "cp :%s myfs/home/users/user/WritanHostileTest" % TEST]
         for name in sorted(os.listdir(hostile.HOSTILE)):
-            cmds.append("cp :%s/%s myfs/home/hostile/%s"
+            cmds.append("cp :%s/%s myfs/home/users/user/hostile/%s"
                         % (hostile.HOSTILE, name, name))
     # Try R5, as the test signs in (installer audit H1).
     r5_try_image.plant(hostile.bfs, image, stage)
@@ -264,11 +264,11 @@ def main():
             except subprocess.TimeoutExpired:
                 qemu.kill()
         # What Writan saved (q-*), out of the image before it goes.
-        listing = hostile.bfs(image, ["ls myfs/home/rt"])
+        listing = hostile.bfs(image, ["ls myfs/home/users/user/rt"])
         for name in sorted(set(listing.split())):
             if name.startswith("q-") and (name.endswith(".docx")
                                           or name.endswith(".odt")):
-                hostile.bfs(image, ["cp myfs/home/rt/%s :%s/%s"
+                hostile.bfs(image, ["cp myfs/home/users/user/rt/%s :%s/%s"
                                     % (name, up, name)])
         print("copied out:", sorted(os.listdir(up)))
         if os.path.isfile(image):

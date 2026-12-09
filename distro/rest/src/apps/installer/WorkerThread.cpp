@@ -142,8 +142,7 @@ public:
 			// Installer audit H2 (docs/reviews/SECURITY-AUDIT-INSTALLER-
 			// 2026-12.md): the new disk starts fresh, not with the Try R5
 			// session. The grants of the administrator prompt, the
-			// session and guest files, and who owns /boot/home (Login's
-			// home walk runs again for the new administrator).
+			// session and guest files, and the marker of the old home walk.
 			static const char* const kSessionFiles[] = {
 				"system/settings/r5-machine-unlock",
 				"system/settings/r5-desktop-session",
@@ -159,10 +158,6 @@ public:
 				// The replicants on the Try R5 sign-in screen; Login makes
 				// an empty shelf at its first start.
 				"system/settings/x-vnd.Haiku-Login/Shelf",
-				// The homes of the people made on the medium; their
-				// account lines are left out by sudo_server
-				// (kMsgSudoInstallAccount).
-				"home/users",
 				NULL
 			};
 			for (int i = 0; kSessionFiles[i] != NULL; i++)
@@ -182,25 +177,29 @@ public:
 			for (int i = 0; kEmptyFolders[i] != NULL; i++)
 				fEmptyFolders.insert(kEmptyFolders[i]);
 
-			// /boot/home: the image's folders, and of the files only the
-			// person's language and keyboard (_CarrySettings() takes them
-			// too) and the kernel driver settings, which are about the
-			// machine. Everything else the live session wrote (browser,
-			// mail, shell history, ~/.ssh, Desktop files) stays on the
-			// medium. Folders under these come along empty, except under
-			// home/config/settings/kernel.
+			// /boot/home: Shared, and the home of the image's account
+			// (home/users/user, home layout of 9 Dec 2026) with the image's
+			// folders, and of the files only the person's language and
+			// keyboard (_CarrySettings() takes them too). sudo_server gives
+			// that folder the new name. Everything else the live session
+			// wrote (browser, mail, shell history, ~/.ssh, Desktop files)
+			// and the homes of the people made on the medium (their account
+			// lines are left out by sudo_server, kMsgSudoInstallAccount)
+			// stay on the medium. Folders under these come along empty.
+			// The kernel driver settings are in system/settings now.
 			static const char* const kHomeKept[] = {
-				"home/Desktop",
 				"home/Shared",
-				"home/mail",
-				"home/config",
-				"home/config/cache",
-				"home/config/packages",
-				"home/config/settings",
-				"home/config/settings/Locale settings",
-				"home/config/settings/Key_map",
-				"home/config/var",
-				"home/config/non-packaged",
+				"home/users",
+				"home/users/user",
+				"home/users/user/Desktop",
+				"home/users/user/mail",
+				"home/users/user/config",
+				"home/users/user/config/cache",
+				"home/users/user/config/settings",
+				"home/users/user/config/settings/Locale settings",
+				"home/users/user/config/settings/Key_map",
+				"home/users/user/config/var",
+				"home/users/user/config/non-packaged",
 				NULL
 			};
 			for (int i = 0; kHomeKept[i] != NULL; i++)
@@ -231,7 +230,6 @@ public:
 // SPDX-SnippetEnd
 
 			fPackageFSRootPaths.insert("system");
-			fPackageFSRootPaths.insert("home/config");
 		} catch (std::bad_alloc&) {
 		}
 
@@ -338,21 +336,18 @@ private:
 	{
 		if (fHomeKept.find(path) != fHomeKept.end())
 			return true;
-		static const char kKernelSettings[] = "home/config/settings/kernel";
-		if (path.compare(0, sizeof(kKernelSettings) - 1, kKernelSettings) == 0
-			&& (path.length() == sizeof(kKernelSettings) - 1
-				|| path[sizeof(kKernelSettings) - 1] == '/')) {
-			return true;
-		}
 		// The folders of Haiku's non-packaged tree (common-tail), not
 		// what was installed in them.
+		static const char kNonPackaged[]
+			= "home/users/user/config/non-packaged/";
 		if (S_ISDIR(statInfo.st_mode)
-			&& path.compare(0, 25, "home/config/non-packaged/") == 0) {
+			&& path.compare(0, sizeof(kNonPackaged) - 1, kNonPackaged) == 0) {
 			return true;
 		}
 		// The links the image puts on the Desktop point into the system.
+		static const char kDesktop[] = "home/users/user/Desktop/";
 		if (S_ISLNK(statInfo.st_mode)
-			&& path.compare(0, 13, "home/Desktop/") == 0) {
+			&& path.compare(0, sizeof(kDesktop) - 1, kDesktop) == 0) {
 			BPath linkPath;
 			char target[B_PATH_NAME_LENGTH];
 			if (entry.GetPath(&linkPath) != B_OK)
@@ -515,12 +510,21 @@ WorkerThread::_LaunchFinishScript(BPath &path)
 		return status;
 
 	// "rm -f": the entry itself, also a link; no error when it is not there.
-	BPath installerLink(path.Path(), "home/Desktop/Installer");
-	BEntry entry(installerLink.Path());
-	if (entry.Exists()) {
-		status = entry.Remove();
-		if (status != B_OK)
-			return status;
+	// Every person is in home/users (home layout, 9 Dec 2026); the image's
+	// account already has the name chosen in the installer here.
+	BDirectory users(BPath(path.Path(), "home/users").Path());
+	BEntry home;
+	while (users.InitCheck() == B_OK && users.GetNextEntry(&home) == B_OK) {
+		BPath homePath;
+		if (home.GetPath(&homePath) != B_OK)
+			continue;
+		BPath installerLink(homePath.Path(), "Desktop/Installer");
+		BEntry entry(installerLink.Path());
+		if (entry.Exists()) {
+			status = entry.Remove();
+			if (status != B_OK)
+				return status;
+		}
 	}
 	return B_OK;
 	// SPDX-SnippetEnd
@@ -691,9 +695,10 @@ static const char* kR5FATParameters = "fat 32";
 static const char* kR5ServicesPath = "system/settings/network/services";
 static const char* kR5KeptServicesPath
 	= "system/settings/network/services.r5-installed";
-// The homes of the administrator and of the people made on the medium, as
-// sudo_server's kMsgSudoInstallAccount tells them apart.
-static const char* kR5AdminHome = "/boot/home";
+// The home of the image's account and of the people made on the medium, as
+// sudo_server's kMsgSudoInstallAccount tells them apart (home layout,
+// 9 Dec 2026: every person under /boot/home/users).
+static const char* kR5AdminHome = "/boot/home/users/user";
 static const char* kR5PeopleHomes = "/boot/home/users";
 
 
@@ -1776,12 +1781,11 @@ r5_copy_file_data(const char* sourcePath, const char* targetPath)
 }
 
 
-/*!	Language, keyboard and Wi-Fi come along (answer R2.4). The copy of the
-	medium already holds the files of /boot/home; this also takes them when
-	the person at the live desktop has a home of their own.
+/*!	Language, keyboard and Wi-Fi come along (answer R2.4). The installer
+	runs as root, so these are root's own: what the welcome screen wrote.
 */
 status_t
-WorkerThread::_CarrySettings(const BPath& targetDirectory)
+WorkerThread::_CarrySettings(const BPath& targetDirectory, const char* login)
 {
 	BPath settings;
 	status_t status = find_directory(B_USER_SETTINGS_DIRECTORY, &settings);
@@ -1796,12 +1800,31 @@ WorkerThread::_CarrySettings(const BPath& targetDirectory)
 			install_log("Settings: no %s to carry", kUserFiles[i]);
 			continue;
 		}
-		BPath target(targetDirectory.Path(), "home/config/settings");
-		target.Append(kUserFiles[i]);
-		status = r5_copy_file(source.Path(), target.Path());
-		install_log("Settings: %s: %s", kUserFiles[i], strerror(status));
-		if (status != B_OK)
-			return status;
+		// Home layout (9 Dec 2026): the new person's home (sudo_server
+		// gave home/users/user their name) and root's home, which the Sign
+		// in screen reads before anyone signs in.
+		BString personSettings("home/users/");
+		personSettings << login << "/config/settings";
+		const char* const kTargets[] = {
+			personSettings.String(),
+			"system/var/root/config/settings",
+		};
+		for (size_t j = 0; j < sizeof(kTargets) / sizeof(kTargets[0]); j++) {
+			BPath target(targetDirectory.Path(), kTargets[j]);
+			create_directory(target.Path(), 0755);
+			struct stat folder;
+			bool haveFolder = lstat(target.Path(), &folder) == 0;
+			target.Append(kUserFiles[i]);
+			status = r5_copy_file(source.Path(), target.Path());
+			install_log("Settings: %s to %s: %s", kUserFiles[i], kTargets[j],
+				strerror(status));
+			if (status != B_OK)
+				return status;
+			// The file belongs to whoever owns the folder, so the person
+			// can change their language later.
+			if (haveFolder)
+				lchown(target.Path(), folder.st_uid, folder.st_gid);
+		}
 	}
 
 	// net_server's networks, with the Wi-Fi password as it is stored today
@@ -2123,7 +2146,7 @@ WorkerThread::_InstallOnto(const BMessage& choices, const BPath& srcDirectory,
 	// 4. Language, keyboard and Wi-Fi.
 	if (_R5Canceled())
 		return _R5Error(B_CANCELED, R5_STAGE_SETTINGS, true);
-	err = _CarrySettings(targetDirectory);
+	err = _CarrySettings(targetDirectory, choices.GetString("login", ""));
 	if (err != B_OK)
 		return _R5Error(err, R5_STAGE_SETTINGS, true);
 
@@ -2253,7 +2276,7 @@ r5_lock_empty_passwords(const BPath& root)
 	people made while R5 ran from the medium (a home in /boot/home/users,
 	the guest included) are left out of passwd, group and shadow, as
 	sudo_server leaves them out of a new disk (installer audit H2), and
-	the administrator of /boot/home has no password again, as in the
+	the image's account (/boot/home/users/user) has no password again, as in the
 	image (distro/image/r5_late_image), which an installed R5 asks for at
 	the first sign-in. So a Try R5 session never reaches recovery, and
 	Erase starts R5 as on the first day.
@@ -2279,11 +2302,12 @@ r5_reset_recovery_accounts(const BPath& root)
 		if (fields.CountStrings() < 7)
 			continue;
 		const BString& home = fields.StringAt(5);
-		if (home == kR5PeopleHomes || home.StartsWith(peoplePrefix)) {
+		if (home == kR5AdminHome && admin.IsEmpty())
+			admin = fields.StringAt(0);
+		else if (home == kR5PeopleHomes || home.StartsWith(peoplePrefix)) {
 			dropped.Add(fields.StringAt(0));
 			passwd.Remove(i--);
-		} else if (home == kR5AdminHome && admin.IsEmpty())
-			admin = fields.StringAt(0);
+		}
 	}
 	BString text = passwd.Join("\n");
 	text << '\n';

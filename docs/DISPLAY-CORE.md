@@ -127,7 +127,7 @@ make -C distro/display/amd/host                    # in WSL
 **No GART for scanout:** the frame buffer is in VRAM, reached through the system aperture as the firmware does. So `gpu_vm_support` is off. Linux turns it on and adds host VM to the bandwidth model.
 
 **Safety:**
-- A marker file `radeon_hd_display_core_marker` (in `~/config/settings/kernel/drivers`) is written before the start and removed after it. A start that finds it skips Display Core once.
+- A marker file `radeon_hd_display_core_marker` (in `/boot/system/settings/kernel/drivers`) is written before the start and removed after it. A start that finds it skips Display Core once.
 - Every line at level info and above goes to the syslog and to `radeon_hd_display_core_report` next to it, fsynced per line. The previous report is kept as `.prev`.
 - `display_core_debug true` also puts Display Core's debug lines in the syslog.
 

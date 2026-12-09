@@ -294,8 +294,8 @@
 +// #pragma mark R5 driver choice
 +
 +static const char *const kR5Settings[] = {
-+   "/boot/home/config/settings/kernel/drivers/radeon_hd",
 +   "/boot/system/settings/kernel/drivers/radeon_hd",
++   "/boot/home/config/settings/kernel/drivers/radeon_hd",
 +};
 +
 +struct r5_gl_settings {

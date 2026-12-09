@@ -179,7 +179,7 @@ def main():
     with open(os.path.join(stage, "exfat-guest"), "w", newline="\n") as f:
         f.write(text)
     job = ("job x-vnd.R5OS-exfat-test {\n"
-           "\tlaunch /bin/sh /boot/home/exfat-guest\n"
+           "\tlaunch /bin/sh /boot/home/users/user/exfat-guest\n"
            "\ton initial_volumes_mounted\n"
            "}\n")
     with open(os.path.join(stage, "exfat-job"), "w", newline="\n") as f:
@@ -187,13 +187,13 @@ def main():
     commands = ["mkdir myfs/system/settings/launch",
                 "rm myfs/system/settings/launch/exfat-test",
                 "cp :%s/exfat-job myfs/system/settings/launch/exfat-test" % stage,
-                "rm myfs/home/exfat-guest",
-                "cp :%s/exfat-guest myfs/home/exfat-guest" % stage,
-                "rm myfs/home/exfat-ops",
-                "cp :%s/exfat-ops myfs/home/exfat-ops" % out]
+                "rm myfs/home/users/user/exfat-guest",
+                "cp :%s/exfat-guest myfs/home/users/user/exfat-guest" % stage,
+                "rm myfs/home/users/user/exfat-ops",
+                "cp :%s/exfat-ops myfs/home/users/user/exfat-ops" % out]
     planted = bfs(image, commands, bfs_path)
     if "Unmounting FS failed" in planted or "exfat-ops" not in bfs(
-            image, ["ls myfs/home"], bfs_path):
+            image, ["ls myfs/home/users/user"], bfs_path):
         print(planted)
         print("FAIL bfs_shell did not write the image")
         return 1
@@ -205,8 +205,8 @@ def main():
         with open(os.path.join(stage, "exfat-unmount"), "w", newline="\n") as f:
             f.write("unmount\n")
         planted = bfs(image, [
-            "rm myfs/home/exfat-unmount",
-            "cp :%s/exfat-unmount myfs/home/exfat-unmount" % stage], bfs_path)
+            "rm myfs/home/users/user/exfat-unmount",
+            "cp :%s/exfat-unmount myfs/home/users/user/exfat-unmount" % stage], bfs_path)
         if "Unmounting FS failed" in planted:
             print(planted)
             print("FAIL bfs_shell did not write the unmount marker")

@@ -234,20 +234,44 @@ ieee80211_ioctl_getstastats(struct ieee80211vap *vap, struct ieee80211req *ireq)
 struct scanreq {
 	struct ieee80211req_scan_result *sr;
 	size_t space;
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 Ian
+	 * SPDX-License-Identifier: MIT
+	 */
 	const struct ieee80211_scan_state *ss;
 	const struct ieee80211vap *vap;
+	/* SPDX-SnippetEnd */
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT
+	 */
 	int matchpass;		/* 2: preferred join SSID, 1: wanted, 0: the rest */
 	int truncated;
+	/* SPDX-SnippetEnd */
 };
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 Ian
+ * SPDX-License-Identifier: MIT
+ */
 static int
 scan_entry_ssid_is(const struct ieee80211_scan_entry *se,
     const uint8_t *ssid, int len)
 {
 	return len > 0 && len == se->se_ssid[1] &&
 	    memcmp(ssid, se->se_ssid + 2, len) == 0;
+/* SPDX-SnippetEnd */
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 jmgasper
+ * SPDX-License-Identifier: MIT
+ */
 }
+/* SPDX-SnippetEnd */
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 Ian
+ * SPDX-License-Identifier: MIT
+ */
 /*
  * Whether this entry carries an SSID the reader wants: one from the last
  * scan request, the vap's desired SSID, or the SSID of the BSS it is
@@ -270,21 +294,49 @@ scan_entry_wanted(const struct scanreq *req,
 		if (scan_entry_ssid_is(se, ss->ss_ssid[i].ssid,
 		    ss->ss_ssid[i].len))
 			return 1;
+/* SPDX-SnippetEnd */
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 jmgasper
+	 * SPDX-License-Identifier: MIT
+	 */
 	}
+	/* SPDX-SnippetEnd */
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 Ian
+	 * SPDX-License-Identifier: MIT
+	 */
 	for (i = 0; i < vap->iv_des_nssid; i++) {
 		if (scan_entry_ssid_is(se, vap->iv_des_ssid[i].ssid,
 		    vap->iv_des_ssid[i].len))
 			return 1;
+	/* SPDX-SnippetEnd */
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 jmgasper
+	 * SPDX-License-Identifier: MIT
+	 */
 	}
+	/* SPDX-SnippetEnd */
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 Ian
+	 * SPDX-License-Identifier: MIT
+	 */
 	if (vap->iv_bss != NULL && scan_entry_ssid_is(se,
 	    vap->iv_bss->ni_essid, vap->iv_bss->ni_esslen))
 		return 1;
 	return 0;
+	/* SPDX-SnippetEnd */
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 jmgasper
+ * SPDX-License-Identifier: MIT
+ */
 }
+/* SPDX-SnippetEnd */
 
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
+ */
+/*
  * The SSID of the join in progress. wpa_supplicant reads scan results into
  * 24 KB. A wildcard scan still lists the previous network first, and that
  * network's multi-link elements fill the buffer, so the joined SSID is
@@ -340,20 +392,30 @@ get_scan_result(void *arg, const struct ieee80211_scan_entry *se)
 	    && scan_entry_ssid_is(se, sPreferSsid.ssid, sPreferSsid.len))
 		rank = 2;
 	if (rank != req->matchpass)
-		return;
 	/* SPDX-SnippetEnd */
-
-	len = scan_space(se, &ielen);
-	if (len > req->space) {
 		/* SPDX-SnippetBegin
-		 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		 * SPDX-SnippetCopyrightText: 2026 Ian
 		 * SPDX-License-Identifier: MIT
 		 */
+		return;
+		/* SPDX-SnippetEnd */
+
+	len = scan_space(se, &ielen);
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	 * SPDX-License-Identifier: MIT
+	 */
+	if (len > req->space) {
 		if (rank == 2)
 			req->truncated = 1;
-		/* SPDX-SnippetEnd */
+	/* SPDX-SnippetEnd */
 		return;
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT
+	 */
 	}
+	/* SPDX-SnippetEnd */
 
 	sr = req->sr;
 	KASSERT(len <= 65535 && ielen <= 65535,
@@ -419,21 +481,31 @@ ieee80211_ioctl_getscanresults(struct ieee80211vap *vap,
 		if (p == NULL)
 			return ENOMEM;
 		req.sr = p;
+		/* SPDX-SnippetBegin
+		 * SPDX-SnippetCopyrightText: 2026 Ian
+		 * SPDX-License-Identifier: MIT
+		 */
 		req.ss = vap->iv_ic->ic_scan;
 		req.vap = vap;
-		req.truncated = 0;
+		/* SPDX-SnippetEnd */
 		/* SPDX-SnippetBegin
 		 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 		 * SPDX-License-Identifier: MIT
 		 */
+		req.truncated = 0;
 		req.matchpass = 2;
 		ieee80211_scan_iterate(vap, get_scan_result, &req);
 		if (req.truncated)
 			net80211_printf("wlan: preferred SSID did not fit in the scan results\n");
 		/* SPDX-SnippetEnd */
+		/* SPDX-SnippetBegin
+		 * SPDX-SnippetCopyrightText: 2026 Ian
+		 * SPDX-License-Identifier: MIT
+		 */
 		req.matchpass = 1;
 		ieee80211_scan_iterate(vap, get_scan_result, &req);
 		req.matchpass = 0;
+		/* SPDX-SnippetEnd */
 		ieee80211_scan_iterate(vap, get_scan_result, &req);
 		ireq->i_len = space - req.space;
 		error = copyout(p, ireq->i_data, ireq->i_len);
@@ -1259,6 +1331,8 @@ ieee80211_ioctl_get80211(struct ieee80211vap *vap, u_long cmd,
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
+ */
+/*
  * The driver fills a kernel copy. i_data stays a user address.
  */
 	case IEEE80211_IOC_HAIKU_TX_RATE: {
@@ -1362,6 +1436,8 @@ ieee80211_ioctl_setkey(struct ieee80211vap *vap, struct ieee80211req *ireq)
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
+ */
+/*
  * An IGTK uses key index 4 or 5. Those indexes do not fit the four
  * group-key slots. The driver is given a kernel copy and the bytes are
  * not written to the log.
@@ -1496,15 +1572,22 @@ ieee80211_ioctl_delkey(struct ieee80211vap *vap, struct ieee80211req *ireq)
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
+ */
+/*
  * wpa_supplicant flushes key indexes 0 through 5 at start. Indexes 0 to 3
  * are the group-key slots. 4 and 5 are IGTK indexes and are not in
  * iv_nw_keys (IEEE80211_WEP_NKID is 4). Deleting one that was never
  * installed is not an error; the SIOCS80211 op 20 "Invalid Argument"
  * lines were this check. Slots 0 to 3 are unchanged.
  */
-		if (kid >= IEEE80211_WEP_NKID)
-			return 0;
 /* SPDX-SnippetEnd */
+		if (kid >= IEEE80211_WEP_NKID)
+			/* SPDX-SnippetBegin
+			 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			 * SPDX-License-Identifier: MIT
+			 */
+			return 0;
+			/* SPDX-SnippetEnd */
 		/* XXX error return */
 		ieee80211_crypto_delkey(vap, &vap->iv_nw_keys[kid]);
 	}
@@ -2151,8 +2234,13 @@ findchannel(struct ieee80211com *ic, int ieee, int mode)
 	    [IEEE80211_MODE_11NG]	= IEEE80211_CHAN_G,
 	    [IEEE80211_MODE_VHT_5GHZ]	= IEEE80211_CHAN_A,
 	    [IEEE80211_MODE_VHT_2GHZ]	= IEEE80211_CHAN_G,
+	    /* SPDX-SnippetBegin
+	     * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	     * SPDX-License-Identifier: MIT
+	     */
 	    [IEEE80211_MODE_HE_5GHZ]	= IEEE80211_CHAN_A,
 	    [IEEE80211_MODE_HE_2GHZ]	= IEEE80211_CHAN_G,
+	    /* SPDX-SnippetEnd */
 	};
 	u_int modeflags;
 	int i;
@@ -2183,10 +2271,15 @@ findchannel(struct ieee80211com *ic, int ieee, int mode)
 			    !IEEE80211_IS_CHAN_VHT(c))
 				continue;
 
+			/* SPDX-SnippetBegin
+			 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			 * SPDX-License-Identifier: MIT
+			 */
 			if ((mode == IEEE80211_MODE_HE_5GHZ ||
 			    mode == IEEE80211_MODE_HE_2GHZ) &&
 			    !IEEE80211_IS_CHAN_HE(c))
 				continue;
+			/* SPDX-SnippetEnd */
 
 			/*
 			 * Must check HT specially - only match on HT,
@@ -2233,10 +2326,15 @@ check_mode_consistency(const struct ieee80211_channel *c, int mode)
 		return (IEEE80211_IS_CHAN_HTA(c));
 	case IEEE80211_MODE_11NG:
 		return (IEEE80211_IS_CHAN_HTG(c));
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT
+	 */
 	case IEEE80211_MODE_HE_2GHZ:
 		return (IEEE80211_IS_CHAN_HTG(c) && IEEE80211_IS_CHAN_HE(c));
 	case IEEE80211_MODE_HE_5GHZ:
 		return (IEEE80211_IS_CHAN_HTA(c) && IEEE80211_IS_CHAN_HE(c));
+	/* SPDX-SnippetEnd */
 	}
 	return 1;
 
@@ -2392,6 +2490,10 @@ ieee80211_ioctl_setchannel(struct ieee80211vap *vap,
 					c = c2;
 			}
 			break;
+		/* SPDX-SnippetBegin
+		 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		 * SPDX-License-Identifier: MIT
+		 */
 		case IEEE80211_MODE_HE_2GHZ:
 			if (IEEE80211_IS_CHAN_ANYG(c)) {
 				c2 = findchannel(ic, ireq->i_val,
@@ -2408,6 +2510,7 @@ ieee80211_ioctl_setchannel(struct ieee80211vap *vap,
 					c = c2;
 			}
 			break;
+		/* SPDX-SnippetEnd */
 		default:		/* NB: no static turboG */
 			break;
 		}
@@ -3048,6 +3151,8 @@ ieee80211_ioctl_set80211(struct ieee80211vap *vap, u_long cmd, struct ieee80211r
 	/* SPDX-SnippetBegin
 	 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	 * SPDX-License-Identifier: MIT
+	 */
+	/*
 	 * A program that is not root may start a scan. Keys, SAE, and the
 	 * authentication mode stay with the network server.
 	 */
@@ -3156,6 +3261,8 @@ ieee80211_ioctl_set80211(struct ieee80211vap *vap, u_long cmd, struct ieee80211r
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
+ */
+/*
  * SAE has no net80211 authenticator. Remember the mode so the first join
  * does not send an open authentication frame.
  */
@@ -3294,6 +3401,8 @@ ieee80211_ioctl_set80211(struct ieee80211vap *vap, u_long cmd, struct ieee80211r
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
+ */
+/*
  * The frame body is copied in before it is sent. It is not logged.
  */
 	case IEEE80211_IOC_HAIKU_SAE_AUTH: {
@@ -4036,7 +4145,12 @@ ieee80211_ioctl(struct ifnet *ifp, u_long cmd, caddr_t data)
 		break;
 	case SIOCSIFLLADDR:
 		error = ieee80211_priv_check_vap_setmac(cmd, vap, ifp);
+		/* SPDX-SnippetBegin
+		 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		 * SPDX-License-Identifier: MIT
+		 */
 		if (error == 0 || error == EPERM)
+		/* SPDX-SnippetEnd */
 			break;
 		/* Fallthrough */
 	default:

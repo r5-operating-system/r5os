@@ -7,10 +7,15 @@
 
 #include <stdint.h>
 #include <string.h>
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
 #undef strcmp
 
 
 #if !defined(__x86_64__) || defined(_BOOT_MODE) || defined(_KERNEL_MODE)
+/* SPDX-SnippetEnd */
 
 #define LACKS_ZERO_BYTE(value) \
 	(((value - 0x01010101) & ~value & 0x80808080) == 0)
@@ -38,12 +43,12 @@ strcmp(char const *a, char const *b)
 	return (unsigned char)*a - (unsigned char)*b;
 }
 
-#else
-
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
  */
+#else
+
 
 #include <r5_string_x86.h>
 
@@ -194,6 +199,6 @@ strcmp(char const *a, char const *b)
 	return fn(a, b);
 }
 
-/* SPDX-SnippetEnd */
 
 #endif
+/* SPDX-SnippetEnd */

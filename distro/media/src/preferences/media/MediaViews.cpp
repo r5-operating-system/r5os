@@ -352,9 +352,9 @@ ChannelMenuItem::Invoke(BMessage* message)
 
 // The HDA and usb_audio drivers read these files with load_driver_settings()
 // in the kernel, and the mixer reads virtual_surround in media_addon_server.
-// Both read the administrator's kernel/drivers directory, not the home of the
-// person running Media (libr5ui, r5_driver_settings_*()). A standard account
-// writes them through Login after unlocking.
+// Both read the computer's /boot/system/settings/kernel/drivers (home layout,
+// 9 Dec 2026), not the home of the person running Media (libr5ui,
+// r5_driver_settings_*()). Media writes them through Login after unlocking.
 
 static const char* kLatencyKeys[] = {
 	"play_buffer_frames",

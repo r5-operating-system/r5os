@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT
 #
-# Planted as /boot/home/aomitest by scripts/qemu-aomi.py (AOMI_GUEST, with
+# Planted as /boot/home/users/user/aomitest by scripts/qemu-aomi.py (AOMI_GUEST, with
 # AOMI_LINK_OFF=1). Aomi starts without network, the cable goes in, then
 # typing, Downloads, Settings, dark mode and a cookie wall. The same steps
 # run on an older Aomi: flags it does not know start with "-" and are
@@ -13,7 +13,7 @@ say start
 sleep 4
 screenmode 1280 800 32 >/dev/null 2>&1
 
-export AOMI_LOG=/boot/home/aomi-events.log
+export AOMI_LOG=/boot/home/users/user/aomi-events.log
 rm -f "$AOMI_LOG"
 AOMI=/boot/system/apps/Aomi
 RESOLV=/boot/system/settings/network/resolv.conf
@@ -40,7 +40,7 @@ NIC=/dev/net/virtio/0
 ifconfig $NIC down
 rm -f "$RESOLV"
 say "net-before $(ifconfig 2>&1 | grep -c 'inet addr')"
-"$AOMI" "https://example.com" >/boot/home/aomi.txt 2>&1 &
+"$AOMI" "https://example.com" >/boot/home/users/user/aomi.txt 2>&1 &
 wait_log "title tab=0" 300 || say "no-title-yet"
 sleep 8
 say shot 01-offline
@@ -85,7 +85,7 @@ say key ret
 sleep 25
 say shot 05-typed-loaded
 # The same without frosted glass (CPU look of the toolbar).
-r5-effects-test frosted off >/boot/home/effects.txt 2>&1
+r5-effects-test frosted off >/boot/home/users/user/effects.txt 2>&1
 sleep 3
 say click $FIELD_X $FIELD_Y
 sleep 2
@@ -93,7 +93,7 @@ say keys wikipedia.org
 sleep 3
 say shot 04b-typed-no-glass
 say key esc
-r5-effects-test frosted on >>/boot/home/effects.txt 2>&1
+r5-effects-test frosted on >>/boot/home/users/user/effects.txt 2>&1
 sleep 2
 
 # 4. Downloads: one small file that finishes, one large one that runs.
@@ -126,7 +126,7 @@ sleep 2
 "$AOMI" --go "data:text/html,<style>body{background:%23fff;color:%23000;font:24px sans-serif}@media(prefers-color-scheme:dark){body{background:%23123;color:%23eee}}</style><p>This page follows light or dark mode." >/dev/null 2>&1
 sleep 8
 say shot 10a-light-page
-r5-effects-test theme mode dark >/boot/home/theme.txt 2>&1
+r5-effects-test theme mode dark >/boot/home/users/user/theme.txt 2>&1
 sleep 8
 say shot 10-dark-page
 "$AOMI" --settings >/dev/null 2>&1
@@ -136,7 +136,7 @@ say shot 11-dark-settings
 "$AOMI" --downloads --downloads-window >/dev/null 2>&1
 sleep 14
 say shot 12-dark-downloads
-r5-effects-test theme mode light >>/boot/home/theme.txt 2>&1
+r5-effects-test theme mode light >>/boot/home/users/user/theme.txt 2>&1
 sleep 4
 
 # 6b. A page that links to a file (a download) and to an e-mail address
@@ -148,7 +148,7 @@ say shot 12b-link-download
 sleep 16
 say shot 12c-link-mailto
 say key esc
-ls -la /boot/home/Desktop | grep -i "zip\|dat" | while IFS= read -r line; do
+ls -la /boot/home/users/user/Desktop | grep -i "zip\|dat" | while IFS= read -r line; do
 	say "desktop $line"
 done
 
@@ -157,7 +157,7 @@ done
 "$AOMI" --go "https://tweakers.net/" >/dev/null 2>&1
 sleep 60
 say shot 13-tweakers
-grep -i -E "error|warn|console|uncaught|exception" /boot/home/aomi.txt \
+grep -i -E "error|warn|console|uncaught|exception" /boot/home/users/user/aomi.txt \
 	| grep -v -i "fontconfig" | tail -n 40 | while IFS= read -r line; do
 	say "err $line"
 done

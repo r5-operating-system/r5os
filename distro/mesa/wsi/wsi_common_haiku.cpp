@@ -47,7 +47,8 @@
 #include "vk_instance.h"
 #include "vk_queue.h"
 #include "vulkan/vulkan_r5.h"
-#include "r5_gpu_settings.h"
+
+#include <driver_settings.h>
 
 #include <Application.h>
 #include <Bitmap.h>
@@ -294,10 +295,11 @@ r5_read_settings(void)
 	if (gSettingsReady)
 		return;
 	gSettingsReady = true;
-	// The file the driver reads (r5_gpu_settings.h), not the one in the
-	// home of the person running the application. A key without a value
-	// means true, as in the kernel's reader.
-	void *settings = r5_gpu_settings_load();
+	// The computer's driver settings (home layout, 9 Dec 2026), the same
+	// file for every person: Haiku's parser reads the system file, else the
+	// old place in /boot/home until R5 2027.1 (reuse audit C3). A key
+	// without a value means true, as in the kernel's reader.
+	void *settings = load_driver_settings("radeon_hd");
 	if (settings == NULL)
 		return;
 	if (get_driver_parameter(settings, "gpu_present", NULL, "") != NULL)

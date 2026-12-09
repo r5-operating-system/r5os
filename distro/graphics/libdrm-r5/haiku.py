@@ -9,14 +9,13 @@ from pathlib import Path
 
 root = Path(sys.argv[1])
 here = Path(__file__).resolve().parent
-headers = here.parents[0] / "headers" / "private" / "r5gpu"
+header = here.parents[0] / "headers" / "private" / "r5gpu" / "r5_gpu.h"
 for name in ("r5_translate.c", "r5_translate.h"):
     target = root / name
     target.write_bytes((here / name).read_bytes())
     print(f"copied {target}")
-for name in ("r5_gpu.h", "r5_gpu_settings.h"):
-    (root / name).write_bytes((headers / name).read_bytes())
-    print(f"copied {root / name}")
+(root / "r5_gpu.h").write_bytes(header.read_bytes())
+print(f"copied {root / 'r5_gpu.h'}")
 
 patches = [
     "haiku-xf86drm.patch",

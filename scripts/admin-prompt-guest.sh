@@ -3,13 +3,13 @@
 # SPDX-License-Identifier: MIT
 #
 # The administrator prompt in QEMU, the guest side. scripts/qemu-admin-prompt.py
-# plants this as /boot/home/aptest and starts it from the UserBootscript, as
+# plants this as /boot/home/users/user/aptest and starts it from the UserBootscript, as
 # the administrator (Try R5: no password). It says on the serial port what is
 # on screen ("shot NAME") and which real key to press ("key NAME"); the host
 # takes the screendump and presses the key with QEMU's own keyboard.
 
 S=application/x-vnd.R5OS-Settings
-out=/boot/home/aptest-out
+out=/boot/home/users/user/aptest-out
 mkdir -p "$out"
 say() { echo "aptest: $*" > /dev/dprintf 2> /dev/null; }
 shot() { sleep 3; say "shot $1"; sleep 3; }
@@ -101,8 +101,8 @@ sleep 3
 
 # 6. A copy of Settings outside the packages: unknown publisher, No is the
 # default, so Enter answers No.
-cp /boot/system/preferences/Settings /boot/home/SettingsCopy
-/boot/home/SettingsCopy --page display > /dev/null 2>&1 &
+cp /boot/system/preferences/Settings /boot/home/users/user/SettingsCopy
+/boot/home/users/user/SettingsCopy --page display > /dev/null 2>&1 &
 sleep 10
 lock_press $S
 shot 08-prompt-unknown

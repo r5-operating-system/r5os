@@ -32,7 +32,7 @@
 
 #if defined(__HAIKU__)
 #include <OS.h>
-#include "r5_gpu_settings.h"
+#include <driver_settings.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
 #endif
@@ -80,7 +80,10 @@ r5_read_log_keys(void)
 		return;
 	sR5Debug = 0;
 	sR5Trace = 0;
-	settings = r5_gpu_settings_load();
+	/* The computer's driver settings (home layout, 9 Dec 2026): Haiku's
+	   parser reads the system file, else the old place in /boot/home until
+	   R5 2027.1 (reuse audit C2). */
+	settings = load_driver_settings("radeon_hd");
 	if (settings == NULL)
 		return;
 	sR5Debug = get_driver_boolean_parameter(settings, "gpu_debug", 0, 0);

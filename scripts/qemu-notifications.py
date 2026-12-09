@@ -12,7 +12,7 @@ Run in WSL on a private copy of r5-os.image:
   scripts/qemu-notifications.py IMAGE OUT
 
 It copies IMAGE to OUT/notif.image, plants scripts/notifications-guest.sh as
-/boot/home/ntest, the settings files in /boot/home/nset/ (flattened
+/boot/home/users/user/ntest, the settings files in /boot/home/users/user/nset/ (flattened
 BMessages, written here), a UserBootscript and the radeon_hd settings (the
 Lavapipe compositor); boots QEMU, follows the guest's "ntest:" lines, checks
 the pixels of each shot against the shot before the notifications, and
@@ -230,8 +230,8 @@ def main():
     files = {
         "radeon_hd": "gpu_compositor_lavapipe true\n",
         "kernel": "syslog_time_stamps true\nsyslog_max_size 4M\n",
-        "UserBootscript": "#!/bin/sh\n/bin/sh /boot/home/ntest"
-                          " > /boot/home/ntest.txt 2>&1 &\n",
+        "UserBootscript": "#!/bin/sh\n/bin/sh /boot/home/users/user/ntest"
+                          " > /boot/home/users/user/ntest.txt 2>&1 &\n",
         "ntest": guest,
     }
     for name, text in files.items():
@@ -248,19 +248,19 @@ def main():
     for name, data in sets.items():
         with open(os.path.join(stage, name), "wb") as f:
             f.write(data)
-    drivers = "myfs/home/config/settings/kernel/drivers"
-    boot = "myfs/home/config/settings/boot"
+    drivers = "myfs/system/settings/kernel/drivers"
+    boot = "myfs/home/users/user/config/settings/boot"
     planted = {
         drivers + "/radeon_hd": "radeon_hd",
         drivers + "/kernel": "kernel",
         boot + "/UserBootscript": "UserBootscript",
-        "myfs/home/ntest": "ntest",
+        "myfs/home/users/user/ntest": "ntest",
     }
     for name in sets:
-        planted["myfs/home/nset/" + name] = name
-    commands = ["mkdir myfs/home/config/settings/kernel", "mkdir " + drivers,
+        planted["myfs/home/users/user/nset/" + name] = name
+    commands = ["mkdir myfs/system/settings/kernel", "mkdir " + drivers,
                 "mkdir " + boot,
-                "mkdir myfs/home/nset"]
+                "mkdir myfs/home/users/user/nset"]
     for target, name in planted.items():
         commands += ["rm " + target, "cp :%s/%s %s" % (stage, name, target)]
     # Try R5, as the test signs in (installer audit H1).
@@ -407,9 +407,9 @@ def main():
               size[1], "ok" if where == expect else "FAIL want " + expect))
 
     text = bfs(image, ["cp myfs/system/var/log/syslog :%s/syslog.txt" % out,
-                       "cp myfs/home/ntest.txt :%s/ntest.txt" % out,
-                       "cp myfs/home/ntests/notes.txt :%s/notes.txt" % out,
-                       "cp myfs/home/ntests/teams.txt :%s/teams.txt" % out])
+                       "cp myfs/home/users/user/ntest.txt :%s/ntest.txt" % out,
+                       "cp myfs/home/users/user/ntests/notes.txt :%s/notes.txt" % out,
+                       "cp myfs/home/users/user/ntests/teams.txt :%s/teams.txt" % out])
     try:
         with open(os.path.join(out, "syslog.txt"), errors="replace") as f:
             syslog = f.read()
