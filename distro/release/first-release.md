@@ -1,84 +1,244 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 <!-- SPDX-License-Identifier: MIT -->
-<!-- The first release shows this text under "What's in R5" instead of What's new: someone who downloads R5 for the first time needs the whole picture, not the last build. Built from What's new (builds 10001 to 10099) and the merged pull requests, with doubles taken out. Only what works in the release build goes in. -->
+<!-- The first release notes are this text (the owner's, 9 Dec 2026), then "Make a USB stick" from intro.md and the checksums; known-limits.md is left out because this text has its own. -->
 <!-- draft: not yet approved by the owner. scripts/publish-release.py refuses a draft until this line is gone. -->
-Welcome to the first alpha of R5 Operating System.
+# R5 Operating System — Alpha 1
 
-R5 is built on Haiku, and Haiku programs run on it as they are. We started out wanting a few things Haiku didn't have yet. It grew from there: R5 now has its own look, accounts for everyone who uses the computer, its own installer, a word processor, a new browser, and a lot of work on drivers and speed. There's plenty left to do, but we're proud of how far it has come, and we'd like you to try it.
+**A new beginning. A familiar feeling. A whole lot more.**
 
-### The desktop
+Welcome to the first Alpha release of R5 Operating System!
 
-The desktop is now drawn by the graphics chip. Every window gets its own picture, and the chip puts them together on the screen. That's where the soft shadows, the frosted glass and the animations come from, and moving a window no longer makes the windows behind it draw themselves again. On Selected Hardware the chip does all of this. On other computers, and in a virtual machine, the processor draws the same desktop.
+R5 is built on the foundations of Haiku, with a clear goal: to bring the simplicity, responsiveness and distinctive desktop experience of classic personal computing into a more capable, modern operating system.
 
-- Themes in Settings: light or dark, an accent colour, and your own mix of windows, controls and Deskbar.
-- Windows with rounded corners, and a Deskbar that can float as a rounded glass bar. The classic look is one click away.
-- One Settings window for everything, with search. About R5 and What's new live there too.
-- Notifications on a calm card that follows your theme, in the corner of the screen you choose.
-- Multi-monitor: drag your screens into place, and give each one its own wallpaper or stretch one picture across all of them (On Selected Hardware).
+Alpha 1 represents a major milestone in that journey. What started as an effort to build upon a familiar desktop has grown into a much broader operating system, with its own desktop experience, account management, networking improvements, applications, system tools and hardware support.
 
-### More than one person
+There is still plenty of work ahead, but we're excited to share just how far R5 has come.
 
-R5 is multi-user. Everyone who uses the computer signs in to their own account, with a password and a private home folder. You can switch to another person without closing anyone's programs, and lock the screen when you walk away.
+## ✨ A fresh desktop experience
 
-- Your account is an administrator, but not root. R5 asks before a program changes the system, and `sudo` works in Terminal.
-- A Guest account that is wiped when the guest logs out.
-- A Shared folder on the desktop for passing files to each other.
-- A USB stick belongs to whoever is signed in when it's plugged in.
+R5 introduces a refreshed desktop that combines the familiar simplicity of its foundations with a more modern appearance.
 
-### Its own installer
+- A redesigned Deskbar with modern and classic appearance options.
+- Light and dark themes, customizable accent colours and window styles.
+- Rounded windows, subtle shadows, frosted glass and visual effects.
+- A redesigned Settings application that brings system preferences together in one place.
+- Improved notifications with support for themes, animations and configurable positioning.
+- Updated icons, visual elements and interface consistency throughout the system.
+- Multi-monitor support, including individual wallpapers and extended desktop layouts.
 
-Start R5 from a USB stick and a welcome screen asks what you'd like to do. Try R5 lets you look around without changing anything on your computer. Install R5 puts it on a disk.
+The goal is simple: make R5 feel like one coherent operating system, rather than a collection of separate tools.
 
-- The installer uses a whole disk or the free space on one, and tells you what's already on each disk, like Windows or Linux.
-- It sets up your account while it copies.
-- R5 adds itself to your computer's start menu. With Windows on the same computer, press Space or Esc while R5 starts and pick Windows.
+## 👥 Accounts and user management
 
-### Faster on today's PCs
+R5 takes a different approach to user accounts and system privileges.
 
-R5 is 64-bit and tuned for modern AMD and Intel processors. It knows which threads share a core, sends busy programs to the fast cores first, and lets an idle processor sleep deeper, which saves battery. At every start it loads the latest processor fixes from AMD or Intel.
+- A dedicated sign-in experience.
+- Individual user accounts with private home directories.
+- Administrator privileges separated from everyday application use.
+- Password-protected accounts and improved password storage.
+- User-specific settings and personal environments.
+- Shared folders for exchanging files between users.
+- Improved permission handling for removable storage.
+- Administrative authentication when system-wide changes are required.
 
-Starting up, opening programs and copying files are quicker, and R5 stays just as fast after a whole day of use. When memory runs out, R5 closes one program instead of taking the whole system down.
+These changes establish a safer foundation for computers used by more than one person.
 
-### Writan
+## 📝 Writan — Your documents, your way
 
-Writan is R5's own word processor. It opens and saves Word and OpenDocument files, and it tries hard not to lose anything it can't show yet.
+Meet Writan, R5's own word processor.
 
-- Styles, lists, tables, pictures that text flows around, headers and footers, footnotes and a table of contents.
-- Track changes and comments, for working on a text together.
-- Equations: type a/b and press Space, and it becomes a fraction.
-- Spelling as you type in English, Dutch and French, hyphenation, and AutoCorrect with the right quotes for your language.
-- Careful saving: Writan writes the new version next to your file before it swaps them, so a crash can't leave you with half a document.
+Writan has grown into a capable document editor, with support for everyday writing as well as more advanced document workflows.
 
-### Files
+Highlights include:
 
-Tracker got its biggest update in a long time.
+- Microsoft Word and OpenDocument support.
+- Text formatting, styles, lists and tables.
+- Images, page layouts, headers and footers.
+- Footnotes and automatic tables of contents.
+- Spell checking in English, Dutch and French.
+- Automatic hyphenation and text corrections.
+- Mathematical equations and symbols.
+- Track Changes and document comments.
+- Improved handling of complex documents.
+- Safer saving to help protect your work.
+- Improved compatibility when opening and saving existing documents.
 
-- Icons line up on a grid. Documents and PDFs show a preview, and Space gives you a quick look at any file.
-- Folder sizes, and renaming a batch of files at once.
-- Zip, tar, 7z, rar and cab archives open like a folder. Compress can make 7z and tar files too.
-- You can write to USB sticks, SD cards and exFAT drives. Windows drives use the newest NTFS code.
-- Network shares, mounted from Tracker.
+Writan is designed to make document editing feel natural on R5, while remaining compatible with formats people already use.
 
-### Network, Bluetooth and sound
+## 🌐 Networking and connectivity
 
-- Wi-Fi in Settings, with networks R5 remembers. MediaTek MT7921 and MT7922 cards get a driver, Bluetooth included.
-- IPv4 and IPv6, set up automatically or by hand, and your computer's name on the local network.
-- Bluetooth mice, keyboards, game controllers, headphones and speakers, with their battery level in the Deskbar.
-- Printers that speak AirPrint or IPP, and AirPlay speakers on your network.
-- Cleaner sound from the mixer, a latency choice for music work, surround layouts for USB sound cards, virtual surround in headphones, and MIDI 2.0.
+Networking has received extensive attention throughout R5's development.
 
-### Hardware and programs
+- Wi-Fi connectivity and remembered networks.
+- IPv6 support, including automatic address configuration.
+- Improved network address detection and handling.
+- AirPrint and IPP network printing.
+- AirPlay audio output.
+- Bluetooth support.
+- Network discovery and connectivity improvements.
+- Better handling of USB and removable storage.
+- Improved network reliability and error handling.
 
-- Game controllers from PlayStation, Xbox, Nintendo and 8BitDo, with a picture of your own model in Settings.
-- A Power page for the battery, the processor profile, the screen brightness and what the lid does.
-- Realtek SD card readers.
-- Device Manager, to see every device in your computer and its driver.
-- Aomi, a new web browser on the Servo engine. It's experimental, so WebPositive stays the default for now.
+R5 also includes a number of improvements to the underlying network components, helping applications communicate more reliably.
 
-### Safer underneath
+## 🔊 Audio and multimedia
 
-A program that sends the display server nonsense, a damaged picture, or a bad packet from the network or a Bluetooth device now gets a "no" instead of a crash. Other programs can't read your messages, passwords you type are wiped from memory once they've been checked, and system services no longer read anything from your home folder.
+Sound has received significant improvements, both in quality and flexibility.
 
-### What's next
+- Improved audio resampling.
+- Better handling of audio mixer delays.
+- Configurable audio latency profiles.
+- USB audio channel layouts, including stereo, 4.0, 5.1 and 7.1.
+- Clear HDMI audio device identification.
+- Virtual surround sound for headphones.
+- Improved MIDI handling and finer controller values.
+- MIDI 2.0 support.
 
-Alpha 1 is a start. Next up are more graphics chips and Wi-Fi cards, a mail program called Sendan, updates over the internet, and a lot of polish. If something breaks, please tell us. That helps more than anything.
+These changes provide a stronger foundation for multimedia applications and creative workflows.
+
+## 🖥️ Graphics and hardware support
+
+R5 continues to expand its hardware capabilities.
+
+- Improved graphics subsystem integration.
+- Mesa OpenGL support.
+- Vulkan support through Lavapipe.
+- Initial AMD graphics driver improvements.
+- Improved display configuration.
+- Multi-monitor desktop support.
+- Better controller detection and configuration.
+- Improved Realtek SD card reader support.
+- Updated AMD and Intel processor microcode.
+
+Hardware support remains a work in progress. Graphics acceleration is not yet generally available, and some graphics functionality currently relies on software rendering.
+
+## 📁 Tracker and file management
+
+File management has received a substantial overhaul.
+
+- Improved file browsing and navigation.
+- Grid-aligned desktop icons.
+- Document and PDF previews.
+- Quick file previews using the Space key.
+- Improved archive handling, including TAR, 7z, RAR and CAB.
+- Support for creating 7z and TAR archives.
+- Batch file renaming.
+- Folder size information.
+- Improved handling of large directories.
+- Better removable storage support.
+- Numerous stability and crash fixes.
+
+Everyday file operations should feel more predictable and efficient.
+
+## 🌍 Aomi — A new way to browse
+
+R5 introduces Aomi, a new web browser built specifically for the operating system.
+
+Aomi features a clean, compact interface and integrates with the R5 desktop experience.
+
+The experimental version also introduces the Servo web engine, offering a foundation for more modern web compatibility.
+
+WebPositive remains available as the default browser while Aomi continues to develop.
+
+## ⚙️ System performance and reliability
+
+A considerable amount of development has taken place beneath the desktop.
+
+- System-wide performance optimizations.
+- Faster startup and application launch times.
+- Improvements to file copying and storage operations.
+- Better memory and resource handling.
+- Improvements to filesystem stability.
+- Updated NTFS support.
+- Improved FAT and exFAT handling.
+- Better error handling across system components.
+- Numerous crash fixes and stability improvements.
+
+The focus has been on making R5 more dependable without losing the responsive desktop experience that makes it special.
+
+## 🔐 Security and system protection
+
+Security is an ongoing priority for R5.
+
+The development of Alpha 1 includes improvements to account isolation, permissions, network handling and system-level protection.
+
+Additional security work planned for Alpha 1 includes:
+
+- Stronger protection against untrusted network input.
+- Improved Bluetooth and AirPlay input validation.
+- Better protection of kernel memory boundaries.
+- Safer driver interactions with user-space applications.
+- Improved administrator authentication.
+- Better protection against unsafe installer and recovery operations.
+- Safer handling of files and privileged system processes.
+
+## 📦 Installation and system recovery
+
+R5 has made significant progress towards becoming easier to install and maintain.
+
+- A dedicated welcome experience when booting from USB.
+- Options to try R5 without installing it.
+- A graphical installation workflow.
+- Installation using an entire disk or available free space.
+- Account creation during installation.
+- Improved detection of existing operating systems.
+- Better boot configuration on supported systems.
+- A dedicated recovery environment.
+
+Further installer and recovery safeguards are planned for Alpha 1, including additional checks to prevent accidental disk erasure and unsafe recovery operations.
+
+## 📬 More applications on the way
+
+The R5 application ecosystem continues to grow.
+
+One of the planned additions is Sendan, a new mail application.
+
+Its initial release is intended to provide:
+
+- Multiple mail accounts.
+- Folder and mailbox navigation.
+- Unread and saved queries.
+- Conversation grouping.
+- Message previews and attachments.
+- Message flagging and organization.
+
+Sendan is an early addition to the application ecosystem, with further functionality planned for future development.
+
+## 🛠️ Under the hood
+
+Alongside the visible improvements, R5 has received extensive internal development.
+
+This includes work on shared libraries, desktop components, application interfaces, system services, drivers, build tooling and documentation.
+
+The project is also continuing to improve its update infrastructure, version management, system packaging and release distribution.
+
+These foundations are important for making future R5 releases easier to maintain and expand.
+
+## Known limitations
+
+R5 Alpha 1 is an early release, and some features are still under development.
+
+- General-purpose GPU acceleration is not yet available.
+- Some graphics functionality relies on software rendering.
+- Hardware support varies between computers.
+- The Servo-based Aomi browser is experimental.
+- Sleep, display backlight and HiDPI support remain limited on some hardware.
+- Only one graphical user session is available at a time.
+- Web compatibility is still a work in progress.
+- Some applications and system components are still being developed.
+
+These limitations are part of the reason this release is called Alpha.
+
+## What's next?
+
+Alpha 1 is an important foundation, not the finish line.
+
+Our focus remains on improving hardware compatibility, strengthening system security, expanding the application ecosystem and polishing the everyday desktop experience.
+
+We want R5 to become an operating system that feels familiar, works reliably and gives users a reason to enjoy their desktop again.
+
+Thank you for following the development of R5 Operating System.
+
+Welcome to Alpha 1.
+
+Welcome to R5.

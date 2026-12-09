@@ -270,14 +270,18 @@ def release_notes(version: str, build: int, sections, xz_size: int,
     for key, value in values.items():
         intro = intro.replace("{" + key + "}", value)
     if not previous_release_build() and (NOTES_DIR / "first-release.md").is_file():
-        # The first release: the whole picture instead of the last build.
-        parts = [intro.strip(), "", "## What's in R5", "",
-            body("first-release.md").strip(), ""]
+        # The first release: the owner's own text, with its own known
+        # limitations, then how to make a USB stick from intro.md.
+        steps = intro[intro.index("## Make a USB stick"):]
+        parts = [body("first-release.md").strip(), "", steps.strip(), ""]
+        limits = ""
     else:
         parts = [intro.strip(), "", "## What's new", ""]
         for section_build, title, text in sections:
             parts += [f"### {title} (Build {section_build})", "", text, ""]
-    parts += [limits.strip(), "", "## Check your download", "",
+    if limits:
+        parts += [limits.strip(), ""]
+    parts += ["## Check your download", "",
         "```", sums.strip(), "```", "",
         "`SHA256SUMS.sig` is signed with the R5 release key "
         "(`distro/release/r5-release-key.pem` in this repository). With "
