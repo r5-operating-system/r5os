@@ -361,6 +361,74 @@ install_align_up(off_t offset)
 }
 
 
+off_t
+install_align_down(off_t offset)
+{
+	const off_t kAlignment = 1024LL * 1024;
+	return offset / kAlignment * kAlignment;
+}
+
+
+off_t
+install_room_next_to_recovery(off_t offset, off_t size)
+{
+	off_t end = install_align_down(offset + size);
+	off_t start = install_align_up(offset);
+	off_t r5End = install_align_down(end - R5_RECOVERY_PARTITION_SIZE);
+	return r5End - start;
+}
+
+
+bool
+install_erased_disk_fits(off_t diskSize, off_t minimum)
+{
+	// A GUID partition map takes a header and 16 KiB of entries at the
+	// start and again at the end of the disk (Haiku's gpt module: 128
+	// entries of 128 bytes), at most 20 KiB with 4 KiB blocks. 64 KiB is
+	// kept at each end, so the room is never more than the disk gives.
+	const off_t kMapReserve = 64LL * 1024;
+	off_t efiOffset = install_align_up(kMapReserve);
+	off_t r5Offset = install_align_up(efiOffset + kEFISize);
+	off_t spaceEnd = install_align_down(diskSize - kMapReserve);
+	if (spaceEnd <= r5Offset)
+		return false;
+	off_t room = install_room_next_to_recovery(r5Offset,
+		spaceEnd - r5Offset);
+	// The worker gives R5's partition the minimum without the EFI
+	// partition, which has its own.
+	return room > 0 && room >= minimum - kEFISize;
+}
+
+
+BPartition*
+install_r5_partition_before(BPartition* recovery)
+{
+	if (recovery == NULL || recovery->Parent() == NULL
+		|| !r5_is_recovery_partition_type(recovery->Type())) {
+		return NULL;
+	}
+	BPartition* parent = recovery->Parent();
+	BPartition* before = NULL;
+	for (int32 i = 0; i < parent->CountChildren(); i++) {
+		BPartition* child = parent->ChildAt(i);
+		if (child == recovery || child->Offset() >= recovery->Offset())
+			continue;
+		if (before == NULL || child->Offset() > before->Offset())
+			before = child;
+	}
+	// Nothing between the two but the 1 MiB boundary.
+	if (before == NULL || before->Type() == NULL
+		|| strcmp(before->Type(), kPartitionTypeBFS) != 0
+		|| before->IsDevice() || before->CountChildren() > 0
+		|| before->Offset() + before->Size() > recovery->Offset()
+		|| recovery->Offset() - (before->Offset() + before->Size())
+			>= 1024LL * 1024) {
+		return NULL;
+	}
+	return before;
+}
+
+
 
 DiskList::DiskList()
 	:
@@ -477,7 +545,13 @@ DiskList::Scan(float iconSide)
 	BDiskDevice device;
 	while (roster.GetNextDevice(&device) == B_OK) {
 		BPath path;
-		device.GetPath(&path);
+		if (device.GetPath(&path) != B_OK || path.Path() == NULL) {
+			// A disk that went away while it was read (a USB disk taken
+			// out): not listed (installer and recovery audit A12).
+			install_log("Scan: disk %" B_PRId32 " has no path, skipped",
+				device.ID());
+			continue;
+		}
 		if (device.ID() == bootDevice) {
 			install_log("Scan: %s is the installation medium, not listed",
 				path.Path());
@@ -594,10 +668,12 @@ DiskList::Scan(float iconSide)
 		// (docs/design/INSTALLER.md, section 16). Erasing makes a new one;
 		// a partition or free space next to an earlier R5's recovery
 		// partition uses that one again, and needs no more room.
-		disk->selectable = disk->size
-			>= fMinimumSize + R5_RECOVERY_PARTITION_SIZE;
-		off_t partitionNeeded = install_find_recovery(device) >= 0
-			? fMinimumSize : fMinimumSize + R5_RECOVERY_PARTITION_SIZE;
+		// What fits is counted as the worker lays it out: the partition
+		// map, the EFI partition and the 1 MiB boundaries take room too, so
+		// a disk at the edge is gray here instead of failing after the
+		// erase (installer and recovery audit A2).
+		disk->selectable = install_erased_disk_fits(disk->size, fMinimumSize);
+		bool hasRecovery = install_find_recovery(device) >= 0;
 		disk->layout = disk_layout(&device);
 
 		// The partition cards (answer 24, P9). Only the top level: an
@@ -639,7 +715,9 @@ DiskList::Scan(float iconSide)
 				card->hasFiles = true;
 				// The same rule the worker checks again before it writes.
 				card->selectable = partitionable
-					&& child->Size() >= partitionNeeded
+					&& (hasRecovery ? child->Size() >= fMinimumSize
+						: install_room_next_to_recovery(child->Offset(),
+							child->Size()) >= fMinimumSize)
 					&& install_partition_usable(child);
 			}
 			// The free spaces are only known while the disk is prepared for
@@ -682,7 +760,9 @@ DiskList::Scan(float iconSide)
 					card->freeSpace = true;
 					card->title = B_TRANSLATE("Free space");
 					card->selectable = partitionable
-						&& card->size >= partitionNeeded;
+						&& (hasRecovery ? card->size >= fMinimumSize
+							: install_room_next_to_recovery(card->offset,
+								card->size) >= fMinimumSize);
 				}
 			}
 			disk->partitions.SortItems(compare_partitions);

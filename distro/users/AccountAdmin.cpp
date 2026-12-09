@@ -945,15 +945,31 @@ write_home_owner(uid_t uid)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Accounts and privilege audit P17 (9 Dec 2026): Login is uid 0 and the
+// home belongs to the person. The links are made in the opened folder
+// (symlinkat()), so a Desktop or home that is itself a link is not
+// followed.
+static void
+ensure_link_in(const char* home, const char* folder, const char* name,
+	const char* target)
+{
+	int dirFd = r5_admin_open_nofollow(home, folder, O_RDONLY | O_DIRECTORY);
+	if (dirFd < 0)
+		return;
+	struct stat st;
+	if (fstatat(dirFd, name, &st, AT_SYMLINK_NOFOLLOW) != 0)
+		symlinkat(target, dirFd, name);
+	close(dirFd);
+}
+
+
 static void
 ensure_desktop_link(const char* home, const char* name, const char* target)
 {
-	BString path;
-	path.SetToFormat("%s/Desktop/%s", home, name);
-	struct stat st;
-	if (lstat(path.String(), &st) == 0)
-		return;
-	symlink(target, path.String());
+	ensure_link_in(home, "Desktop", name, target);
 }
 
 
@@ -964,14 +980,11 @@ ensure_desktop_links(const char* home)
 		return;
 	ensure_desktop_link(home, "Home", home);
 	ensure_desktop_link(home, "Shared", kSharedFolderPath);
-	if (strcmp(home, kHome) != 0) {
-		BString homeShared;
-		homeShared.SetToFormat("%s/Shared", home);
-		struct stat st;
-		if (lstat(homeShared.String(), &st) != 0)
-			symlink(kSharedFolderPath, homeShared.String());
-	}
+	if (strcmp(home, kHome) != 0)
+		ensure_link_in(home, NULL, "Shared", kSharedFolderPath);
 }
+// SPDX-SnippetEnd
+
 
 
 // Trash follows the account home ($h/trash). The image only had /boot/trash,
@@ -2205,7 +2218,14 @@ delete_account(const char* name, bool deleteFiles, BString& error)
 		return B_NOT_ALLOWED;
 	}
 	// Login is uid 0. The person at the screen is the session file, not getuid().
-	if (is_signed_in_name(name)) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Audit P17: also a person signed in on a hidden desktop (fast user
+	// switching), not only the one at the screen.
+	if (is_signed_in_name(name) || is_user_signed_in(name)) {
+// SPDX-SnippetEnd
+
 		error = B_TRANSLATE("You cannot delete the account that is signed in.");
 		return B_NOT_ALLOWED;
 	}
@@ -2268,9 +2288,14 @@ static const char* kPackageRepos = "/boot/system/settings/package-repositories";
 // SPDX-License-Identifier: MIT
 // The administrator prompt (2 Dec 2026): a Yes lasts until the program
 // quits. A grant ends when its team is gone, at the lock screen, when the
-// person switches or logs out (clear_admin_grants()), or on relock. The
-// "until" in the grant file is far away; readers still check it.
-static const time_t kGrantLifetime = 10 * 365 * 24 * 3600;
+// person switches or logs out (clear_admin_grants()), or on relock.
+// Accounts and privilege audit P11 (9 Dec 2026, R5 Operating System
+// Contributors): the "until" in the grant file was ten years away, so a
+// grant outlived a Login that stopped. It is now 15 minutes, and Login's
+// elevation tick renews it while the program runs (renew_grants());
+// readers check it.
+static const time_t kGrantLifetime = 15 * 60;
+static const time_t kGrantRenewBelow = 10 * 60;
 
 
 static bool
@@ -2327,6 +2352,27 @@ remember_grant(team_id team)
 		}
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//! Audit P11: push "until" forward for the grants of programs still running.
+static bool
+renew_grants()
+{
+	time_t now = time(NULL);
+	bool changed = false;
+	for (int32 i = 0; i < kMaxAdminGrants; i++) {
+		if (sGrants[i].team > 0
+			&& sGrants[i].until - now < kGrantRenewBelow) {
+			sGrants[i].until = now + kGrantLifetime;
+			changed = true;
+		}
+	}
+	return changed;
+}
+// SPDX-SnippetEnd
 
 
 static void
@@ -2389,8 +2435,15 @@ chmod_settings_tree_fd(int dirFd, mode_t dirMode, mode_t fileMode,
 			if (S_ISDIR(st.st_mode)) {
 				chmod_settings_tree_fd(fd, dirMode, fileMode, uid, gid,
 					depth + 1);
-			} else if (S_ISREG(st.st_mode))
-				r5_admin_set_owner(fd, uid, gid, fileMode);
+			} else if (S_ISREG(st.st_mode)) {
+				// A file its writer made owner-only stays that way: the
+				// IPv6 privacy key is a secret (net_server, 0600), and 0644
+				// here let every account read it (network audit, Dec 2026).
+				mode_t mode = fileMode;
+				if ((st.st_mode & 0077) == 0)
+					mode = st.st_mode & 0700;
+				r5_admin_set_owner(fd, uid, gid, mode);
+			}
 		}
 		close(fd);
 	}
@@ -2416,18 +2469,27 @@ chmod_settings_tree(const char* dir, mode_t dirMode, mode_t fileMode,
 static void
 write_grant_file()
 {
-	FILE* file = fopen(kGrantPath, "w");
-	if (file == NULL)
-		return;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Accounts and privilege audit P17: written beside the file and renamed
+	// over it, so a reader never sees half a file, and never through a
+	// link.
 	forget_expired_grants();
+	BString text;
 	for (int32 i = 0; i < kMaxAdminGrants; i++) {
 		if (sGrants[i].team <= 0)
 			continue;
-		fprintf(file, "team %ld until %lld\n", (long)sGrants[i].team,
-			(long long)sGrants[i].until);
+		text << "team " << (int32)sGrants[i].team << " until "
+			<< (int64)sGrants[i].until << "\n";
 	}
-	fclose(file);
-	chmod(kGrantPath, 0644);
+	status_t status = r5_admin_replace_file(kGrantPath, text.String(),
+		text.Length(), 0644, 0, 0);
+	if (status != B_OK) {
+		syslog(LOG_ERR, "Login: cannot write the administrator grants: %s",
+			strerror(status));
+	}
+	// SPDX-SnippetEnd
 }
 
 
@@ -2462,57 +2524,160 @@ directory_has_entries(const char* path)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Accounts and privilege audit P17 (9 Dec 2026): these copy the
+// administrator's old settings (in the administrator's own home) into the
+// machine settings, as uid 0. "cp -R" and fopen() followed links, so a link
+// there copied any file of the system (/etc/shadow) into a folder everybody
+// reads. Now only folders and plain files are copied, opened without
+// following a link, with their attributes (a printer is a folder whose
+// settings are attributes).
+static void
+copy_attributes(int fromFd, int toFd)
+{
+	DIR* attributes = fs_fopen_attr_dir(fromFd);
+	if (attributes == NULL)
+		return;
+	while (struct dirent* entry = fs_read_attr_dir(attributes)) {
+		attr_info info;
+		if (fs_stat_attr(fromFd, entry->d_name, &info) != 0
+			|| info.size < 0 || info.size > 1024 * 1024)
+			continue;
+		void* data = malloc(info.size > 0 ? (size_t)info.size : 1);
+		if (data == NULL)
+			continue;
+		ssize_t got = fs_read_attr(fromFd, entry->d_name, info.type, 0, data,
+			(size_t)info.size);
+		if (got == info.size) {
+			fs_write_attr(toFd, entry->d_name, info.type, 0, data,
+				(size_t)info.size);
+		}
+		free(data);
+	}
+	fs_close_attr_dir(attributes);
+}
+
+
+static void
+copy_regular_file_fd(int fromFd, int toFd)
+{
+	char buffer[4096];
+	ssize_t got;
+	while ((got = read(fromFd, buffer, sizeof(buffer))) > 0) {
+		if (write(toFd, buffer, (size_t)got) != got)
+			break;
+	}
+	copy_attributes(fromFd, toFd);
+}
+
+
+static void
+copy_entry_nofollow(int fromDir, const char* name, int toDir, int32 depth)
+{
+	int fromFd = openat(fromDir, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK
+		| O_CLOEXEC);
+	if (fromFd < 0)
+		return;
+	struct stat st;
+	if (fstat(fromFd, &st) != 0) {
+		close(fromFd);
+		return;
+	}
+	if (S_ISREG(st.st_mode)) {
+		int toFd = openat(toDir, name, O_WRONLY | O_CREAT | O_EXCL
+			| O_NOFOLLOW | O_CLOEXEC, 0644);
+		if (toFd >= 0) {
+			copy_regular_file_fd(fromFd, toFd);
+			close(toFd);
+		}
+	} else if (S_ISDIR(st.st_mode) && depth < 16) {
+		if (mkdirat(toDir, name, 0755) == 0 || errno == EEXIST) {
+			int toFd = openat(toDir, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW
+				| O_CLOEXEC);
+			if (toFd >= 0) {
+				copy_attributes(fromFd, toFd);
+				int listFd = dup(fromFd);
+				DIR* folder = listFd >= 0 ? fdopendir(listFd) : NULL;
+				if (folder == NULL && listFd >= 0)
+					close(listFd);
+				while (folder != NULL) {
+					struct dirent* entry = readdir(folder);
+					if (entry == NULL)
+						break;
+					if (strcmp(entry->d_name, ".") != 0
+						&& strcmp(entry->d_name, "..") != 0) {
+						copy_entry_nofollow(fromFd, entry->d_name, toFd,
+							depth + 1);
+					}
+				}
+				if (folder != NULL)
+					closedir(folder);
+				close(toFd);
+			}
+		}
+	}
+	close(fromFd);
+}
+
+
 static void
 copy_tree_if_empty(const char* from, const char* to)
 {
 	if (directory_has_entries(to) || !directory_has_entries(from))
 		return;
-	DIR* folder = opendir(from);
-	if (folder == NULL)
+	int fromFd = r5_admin_open_nofollow(from, NULL, O_RDONLY | O_DIRECTORY);
+	if (fromFd < 0)
 		return;
-	while (struct dirent* entry = readdir(folder)) {
-		if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
-			continue;
-		BString source;
-		BString dest;
-		source.SetToFormat("%s/%s", from, entry->d_name);
-		dest.SetToFormat("%s/%s", to, entry->d_name);
-		BString ignored;
-		char* argv[] = {
-			const_cast<char*>("/bin/cp"),
-			const_cast<char*>("-R"),
-			const_cast<char*>(source.String()),
-			const_cast<char*>(dest.String()),
-			NULL
-		};
-		run_argv(argv, ignored);
+	int toFd = r5_admin_open_nofollow(to, NULL, O_RDONLY | O_DIRECTORY);
+	if (toFd < 0) {
+		close(fromFd);
+		return;
 	}
-	closedir(folder);
+	int listFd = dup(fromFd);
+	DIR* folder = listFd >= 0 ? fdopendir(listFd) : NULL;
+	if (folder == NULL && listFd >= 0)
+		close(listFd);
+	while (folder != NULL) {
+		struct dirent* entry = readdir(folder);
+		if (entry == NULL)
+			break;
+		if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0)
+			copy_entry_nofollow(fromFd, entry->d_name, toFd, 0);
+	}
+	if (folder != NULL)
+		closedir(folder);
+	close(toFd);
+	close(fromFd);
 }
 
 
 static void
 copy_file_if_missing(const char* from, const char* to)
 {
-	if (access(to, F_OK) == 0 || access(from, F_OK) != 0)
+	if (from == NULL || to == NULL)
 		return;
-	FILE* in = fopen(from, "r");
-	if (in == NULL)
+	int fromFd = r5_admin_open_nofollow(from, NULL, O_RDONLY);
+	if (fromFd < 0)
 		return;
-	FILE* out = fopen(to, "w");
-	if (out == NULL) {
-		fclose(in);
+	struct stat st;
+	if (fstat(fromFd, &st) != 0 || !S_ISREG(st.st_mode)) {
+		close(fromFd);
 		return;
 	}
-	char buffer[4096];
-	size_t got = 0;
-	while ((got = fread(buffer, 1, sizeof(buffer), in)) > 0) {
-		if (fwrite(buffer, 1, got, out) != got)
-			break;
+	// The machine file is in a folder of root's; O_EXCL keeps one that is
+	// there.
+	int toFd = open(to, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+		0644);
+	if (toFd >= 0) {
+		copy_regular_file_fd(fromFd, toFd);
+		close(toFd);
 	}
-	fclose(out);
-	fclose(in);
+	close(fromFd);
 }
+// SPDX-SnippetEnd
+
 
 
 static void
@@ -2552,6 +2717,19 @@ refresh_machine_settings_access()
 
 	mkdir(kNetworkSettings, 0755);
 	chmod_settings_tree(kNetworkSettings, dirMode, fileMode, owner, gid);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Accounts and privilege audit P10 (9 Dec 2026): the saved Wi-Fi
+	// passwords are root's alone. net_server reads them; the Wi-Fi pages ask
+	// net_server, which gives them to an administrator only.
+	int networksFd = r5_admin_open_nofollow(kNetworkSettings,
+		"wireless_networks", O_RDONLY);
+	if (networksFd >= 0) {
+		r5_admin_set_owner(networksFd, 0, 0, 0600);
+		close(networksFd);
+	}
+	// SPDX-SnippetEnd
 
 	mkdir(kMachinePrinters, 0755);
 	copy_tree_if_empty(kUserPrinters, kMachinePrinters);
@@ -2619,40 +2797,54 @@ sender_may_edit(BMessage* request, const struct passwd* pwd)
 }
 
 
-static BString
-account_settings_dir(const char* home)
+// Accounts and privilege audit P3 (9 Dec 2026). Login is uid 0 and the
+// account folder is in the person's home, which the person can change: a
+// link at any part of the path took root to another file (read the shadow
+// file, overwrite and chown a system file). Every part is opened without
+// following a link, files are made new with O_EXCL after the old name is
+// removed, and owner and mode are set on the open descriptor.
+static int
+open_account_dir(const struct passwd* pwd, bool create)
 {
-	BString path;
-	if (home != NULL)
-		path.SetToFormat("%s/config/settings/r5-account", home);
-	return path;
+	if (pwd == NULL || pwd->pw_dir == NULL || pwd->pw_dir[0] == '\0') {
+		errno = B_BAD_VALUE;
+		return -1;
+	}
+	static const char* const kParts[] = {
+		"config",
+		"config/settings",
+		"config/settings/r5-account"
+	};
+	int fd = -1;
+	for (size_t i = 0; i < sizeof(kParts) / sizeof(kParts[0]); i++) {
+		if (fd >= 0)
+			close(fd);
+		fd = r5_admin_open_nofollow(pwd->pw_dir, kParts[i],
+			O_RDONLY | O_DIRECTORY, create ? 0700 : 0);
+		if (fd < 0)
+			return -1;
+		if (create && i > 0) {
+			status_t status = r5_admin_set_owner(fd, pwd->pw_uid,
+				pwd->pw_gid, i == 2 ? 0700 : (mode_t)-1);
+			if (status != B_OK) {
+				close(fd);
+				errno = status;
+				return -1;
+			}
+		}
+	}
+	return fd;
 }
 
 
 static status_t
-ensure_account_dir(const struct passwd* pwd, BString& dir)
-{
-	if (pwd == NULL || pwd->pw_dir == NULL)
-		return B_BAD_VALUE;
-	BString settings;
-	settings.SetToFormat("%s/config/settings", pwd->pw_dir);
-	mkdir(settings.String(), 0700);
-	chown(settings.String(), pwd->pw_uid, pwd->pw_gid);
-	dir = account_settings_dir(pwd->pw_dir);
-	if (mkdir(dir.String(), 0700) != 0 && errno != EEXIST)
-		return errno;
-	chmod(dir.String(), 0700);
-	if (chown(dir.String(), pwd->pw_uid, pwd->pw_gid) != 0)
-		return errno;
-	return B_OK;
-}
-
-
-static status_t
-write_owned_file(const char* path, const void* data, size_t size,
+write_owned_file(int dirFd, const char* name, const void* data, size_t size,
 	uid_t uid, gid_t gid)
 {
-	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	if (unlinkat(dirFd, name, 0) != 0 && errno != ENOENT)
+		return errno;
+	int fd = openat(dirFd, name,
+		O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
 	if (fd < 0)
 		return errno;
 	const char* bytes = (const char*)data;
@@ -2666,10 +2858,27 @@ write_owned_file(const char* path, const void* data, size_t size,
 		}
 		done += wrote;
 	}
+	status_t status = r5_admin_set_owner(fd, uid, gid, 0600);
 	close(fd);
-	chmod(path, 0600);
-	chown(path, uid, gid);
-	return B_OK;
+	return status;
+}
+
+
+//! Opens \a name in the account folder for reading: a regular file of the
+//! person with one name only (a hard link to a system file is refused).
+static int
+open_profile_file(int dirFd, const char* name, uid_t uid, struct stat& st)
+{
+	int fd = openat(dirFd, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK
+		| O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_nlink != 1
+		|| st.st_uid != uid) {
+		close(fd);
+		return -1;
+	}
+	return fd;
 }
 
 
@@ -2678,29 +2887,29 @@ read_profile_files(const struct passwd* pwd, BMessage& reply)
 {
 	if (pwd == NULL || pwd->pw_dir == NULL)
 		return;
-	BString dir = account_settings_dir(pwd->pw_dir);
-	BString emailPath;
-	emailPath.SetToFormat("%s/email", dir.String());
-	FILE* file = fopen(emailPath.String(), "r");
-	if (file != NULL) {
+	int dirFd = open_account_dir(pwd, false);
+	if (dirFd < 0)
+		return;
+
+	struct stat st;
+	int fd = open_profile_file(dirFd, "email", pwd->pw_uid, st);
+	if (fd >= 0) {
 		char buffer[256];
-		if (fgets(buffer, sizeof(buffer), file) != NULL) {
-			size_t length = strlen(buffer);
-			while (length > 0 && (buffer[length - 1] == '\n'
-				|| buffer[length - 1] == '\r'))
-				buffer[--length] = '\0';
+		ssize_t got = read(fd, buffer, sizeof(buffer) - 1);
+		close(fd);
+		if (got > 0) {
+			buffer[got] = '\0';
+			size_t length = strcspn(buffer, "\r\n");
+			buffer[length] = '\0';
 			reply.AddString("email", buffer);
 		}
-		fclose(file);
 	}
 
-	BString picturePath;
-	picturePath.SetToFormat("%s/picture", dir.String());
-	int fd = open(picturePath.String(), O_RDONLY);
+	fd = open_profile_file(dirFd, "picture", pwd->pw_uid, st);
+	close(dirFd);
 	if (fd < 0)
 		return;
-	struct stat st;
-	if (fstat(fd, &st) != 0 || st.st_size < 12 || st.st_size > 512 * 1024) {
+	if (st.st_size < 12 || st.st_size > 512 * 1024) {
 		close(fd);
 		return;
 	}
@@ -2926,44 +3135,45 @@ update_profile(BMessage* request, BString& error)
 	if (!hasEmail && !hasPicture && !clearPicture)
 		return B_OK;
 
-	BString dir;
-	status_t status = ensure_account_dir(pwd, dir);
-	if (status != B_OK) {
+	int dirFd = open_account_dir(pwd, true);
+	if (dirFd < 0) {
 		error = B_TRANSLATE("The account folder could not be updated.");
-		return status;
+		return errno;
 	}
+	status_t status = B_OK;
 	if (hasEmail) {
 		if (email == NULL)
 			email = "";
 		if (strlen(email) > 200 || strchr(email, '\n') != NULL) {
+			close(dirFd);
 			error = B_TRANSLATE("That email address cannot be saved.");
 			return B_BAD_VALUE;
 		}
-		BString path;
-		path.SetToFormat("%s/email", dir.String());
-		status = write_owned_file(path.String(), email, strlen(email),
+		status = write_owned_file(dirFd, "email", email, strlen(email),
 			uid, gid);
 		if (status != B_OK) {
+			close(dirFd);
 			error = B_TRANSLATE("The email address could not be saved.");
 			return status;
 		}
 	}
-	BString picturePath;
-	picturePath.SetToFormat("%s/picture", dir.String());
 	if (clearPicture)
-		unlink(picturePath.String());
+		unlinkat(dirFd, "picture", 0);
 	else if (hasPicture) {
 		if (pictureSize < 12 || pictureSize > 512 * 1024) {
+			close(dirFd);
 			error = B_TRANSLATE("That picture is too large.");
 			return B_BAD_VALUE;
 		}
-		status = write_owned_file(picturePath.String(), picture, pictureSize,
+		status = write_owned_file(dirFd, "picture", picture, pictureSize,
 			uid, gid);
 		if (status != B_OK) {
+			close(dirFd);
 			error = B_TRANSLATE("The picture could not be saved.");
 			return status;
 		}
 	}
+	close(dirFd);
 	return B_OK;
 }
 
@@ -3106,10 +3316,62 @@ handle_admin_message(BMessage* request, BMessage& reply)
 		}
 		case kMsgAdminUnlock:
 		{
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Accounts and privilege audit P16 (9 Dec 2026): this takes an
+			// administrator's password without a window, so any program
+			// could try passwords in the background. Only a program of the
+			// person whose desktop is shown may ask (not the guest, not a
+			// hidden desktop, not behind the lock), and after wrong
+			// passwords it waits: 1, 2, 4 ... up to 300 seconds.
+			uid_t uid = (uid_t)-1;
+			BString shown;
+			struct passwd* shownPwd = NULL;
+			if (!sender_is_root(request)) {
+				if (!sender_uid(request, uid) || signed_in_name(shown) != B_OK
+					|| (shownPwd = getpwnam(shown.String())) == NULL
+					|| shownPwd->pw_uid != uid
+					|| r5_admin_is_system_guest(uid)) {
+					status = B_NOT_ALLOWED;
+					error = B_TRANSLATE("That account cannot unlock settings.");
+					break;
+				}
+			}
+			static int32 sUnlockFailures = 0;
+			static bigtime_t sUnlockNotBefore = 0;
+			if (system_time() < sUnlockNotBefore) {
+				status = B_BUSY;
+				error = B_TRANSLATE("Too many wrong passwords. Wait a moment "
+					"and try again.");
+				syslog(LOG_AUTH | LOG_WARNING, "Login: unlock refused for "
+					"uid %d, waiting after wrong passwords", (int)uid);
+				break;
+			}
+			// SPDX-SnippetEnd
 			const char* name = NULL;
 			request->FindString("name", &name);
 			const char* password = request->GetString("password", "");
 			status = admin_check_password(name, password, error);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (status == B_PERMISSION_DENIED) {
+				if (sUnlockFailures < 30)
+					sUnlockFailures++;
+				bigtime_t wait = (bigtime_t)1000000 << min_c(sUnlockFailures - 1,
+					9);
+				if (wait > 300000000LL)
+					wait = 300000000LL;
+				sUnlockNotBefore = system_time() + wait;
+				syslog(LOG_AUTH | LOG_WARNING, "Login: wrong administrator "
+					"password from uid %d (%" B_PRId32 " in a row)", (int)uid,
+					sUnlockFailures);
+			} else if (status == B_OK) {
+				sUnlockFailures = 0;
+				sUnlockNotBefore = 0;
+			}
+			// SPDX-SnippetEnd
 			if (status == B_OK) {
 				remember_grant(sender);
 				refresh_machine_settings_access();
@@ -3315,8 +3577,15 @@ handle_admin_message(BMessage* request, BMessage& reply)
 			}
 
 			// root's own file, 0644, written beside it and renamed
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The saved Wi-Fi passwords: 0600 (audit P10).
+			mode_t mode = strcmp(target, "network/wireless_networks") == 0
+				? 0600 : 0644;
+			// SPDX-SnippetEnd
 			status = r5_admin_replace_file(fullPath.String(), data,
-				(size_t)size, 0644, 0, 0);
+				(size_t)size, mode, 0, 0);
 			break;
 		}
 		default:
@@ -3394,5 +3663,7 @@ admin_forget_ended_grants()
 {
 	if (forget_expired_grants())
 		refresh_machine_settings_access();
+	else if (renew_grants())
+		write_grant_file();
 }
 // SPDX-SnippetEnd

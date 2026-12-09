@@ -20,6 +20,11 @@
 #include <Locker.h>
 #include <Message.h>
 #include <OS.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <image.h>
+// SPDX-SnippetEnd
 #include <Path.h>
 #include <R5Admin.h>
 #include <R5Security.h>
@@ -56,6 +61,8 @@ static const char* const kCleanPath
 	= "/boot/system/non-packaged/bin:/bin:/boot/system/apps:/boot/system/preferences";
 static const bigtime_t kSessionExpiry = 15 * 1000000LL;
 static const int32 kMaxPendingSessions = 32;
+// Audit P15: how long a client of the socket has to send its token.
+static const int kSudoTokenWaitMs = 2000;
 static const char* const kNotAdminMessage = "Only an administrator can do this.";
 
 
@@ -368,6 +375,97 @@ run_session_worker(void* cookie)
 */
 static const char* const kDriveSetupSignature
 	= "application/x-vnd.Haiku-DriveSetup";
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Accounts and privilege audit P11 (9 Dec 2026): a Yes is given to one
+	program for what it asked, but any program with a Yes could have
+	DriveSetup started as root. Only DriveSetup itself, the system's copy,
+	may ask: the program image of the sender team, as the kernel lists it.
+*/
+static bool
+sender_is_drivesetup(team_id team)
+{
+	BPath path;
+	if (find_directory(B_SYSTEM_APPS_DIRECTORY, &path) != B_OK
+		|| path.Append("DriveSetup") != B_OK)
+		return false;
+	image_info info;
+	int32 cookie = 0;
+	while (get_next_image_info(team, &cookie, &info) == B_OK) {
+		if (info.type == B_APP_IMAGE)
+			return strcmp(info.name, path.Path()) == 0;
+	}
+	return false;
+}
+// SPDX-SnippetEnd
+
+
+/*!	Accounts and privilege audit P16 (9 Dec 2026): after a wrong password
+	the same uid waits 1, 2, 4 ... up to 300 seconds before sudo checks
+	another, so a program cannot try passwords one after the other. The
+	admin port has one thread, so no lock.
+*/
+struct password_failures {
+	uid_t		uid;
+	int32		count;
+	bigtime_t	notBefore;
+};
+static password_failures sPasswordFailures[16];
+
+
+static password_failures*
+password_failures_for(uid_t uid, bool create)
+{
+	password_failures* oldest = NULL;
+	for (size_t i = 0; i < B_COUNT_OF(sPasswordFailures); i++) {
+		password_failures& entry = sPasswordFailures[i];
+		if (entry.count > 0 && entry.uid == uid)
+			return &entry;
+		if (oldest == NULL || entry.notBefore < oldest->notBefore)
+			oldest = &entry;
+	}
+	if (!create)
+		return NULL;
+	oldest->uid = uid;
+	oldest->count = 0;
+	oldest->notBefore = 0;
+	return oldest;
+}
+
+
+static void
+password_failed(uid_t uid)
+{
+	password_failures* entry = password_failures_for(uid, true);
+	if (entry->count < 30)
+		entry->count++;
+	bigtime_t wait = (bigtime_t)1000000 << min_c(entry->count - 1, 9);
+	if (wait > 300000000LL)
+		wait = 300000000LL;
+	entry->notBefore = system_time() + wait;
+}
+
+
+static void
+password_matched(uid_t uid)
+{
+	password_failures* entry = password_failures_for(uid, false);
+	if (entry != NULL) {
+		entry->count = 0;
+		entry->notBefore = 0;
+	}
+}
+
+
+static bool
+password_must_wait(uid_t uid)
+{
+	password_failures* entry = password_failures_for(uid, false);
+	return entry != NULL && system_time() < entry->notBefore;
+}
 
 
 static status_t
@@ -924,7 +1022,8 @@ private:
 			// may have DriveSetup started again as root. Only this one
 			// program, from the system's own apps folder, so the Yes cannot
 			// start anything else as root.
-			if (!r5_admin_sender_elevated(sender)) {
+			if (!r5_admin_sender_elevated(sender)
+				|| (sender.uid != 0 && !sender_is_drivesetup(sender.team))) {
 				syslog(LOG_AUTH | LOG_WARNING,
 					"sudo_server: DriveSetup as root refused for uid %d",
 					(int)sender.uid);
@@ -1003,11 +1102,28 @@ private:
 		}
 
 		if (needsPassword) {
+			if (password_must_wait(sender.uid)) {
+				BSecurityKit::BSecureBuffer::WipeMemory(
+					passwordCopy.LockBuffer(0),
+					(size_t)passwordCopy.Length());
+				passwordCopy.UnlockBuffer(0);
+				syslog(LOG_AUTH | LOG_WARNING,
+					"sudo: uid %d waits after wrong passwords",
+					(int)sender.uid);
+				reply->AddInt32("status", B_BUSY);
+				reply->AddString("error",
+					"Too many wrong passwords. Wait a moment and try again.");
+				return;
+			}
 			bool matched = r5_admin_verify_password(callerName.String(),
 				passwordCopy.String());
 			BSecurityKit::BSecureBuffer::WipeMemory(
 				passwordCopy.LockBuffer(0), (size_t)passwordCopy.Length());
 			passwordCopy.UnlockBuffer(0);
+			if (matched)
+				password_matched(sender.uid);
+			else
+				password_failed(sender.uid);
 			if (!matched) {
 				syslog(LOG_AUTH | LOG_WARNING,
 					"sudo: authentication failed for uid %d (%s)",
@@ -1237,7 +1353,25 @@ private:
 			msg.msg_control = control.buf;
 			msg.msg_controllen = sizeof(control.buf);
 
-			ssize_t received = recvmsg(clientFd, &msg, 0);
+			// Accounts and privilege audit P15 (9 Dec 2026): this loop takes
+			// one connection at a time, and the socket is open to everybody.
+			// A client that connected and sent nothing held every sudo of
+			// the machine. It has two seconds to send its token now; a
+			// stream socket that polls readable returns at once.
+			struct pollfd pfd;
+			pfd.fd = clientFd;
+			pfd.events = POLLIN;
+			pfd.revents = 0;
+			int ready;
+			do {
+				ready = poll(&pfd, 1, kSudoTokenWaitMs);
+			} while (ready < 0 && errno == EINTR);
+			if (ready <= 0 || (pfd.revents & POLLIN) == 0) {
+				close(clientFd);
+				continue;
+			}
+
+			ssize_t received = recvmsg(clientFd, &msg, MSG_DONTWAIT);
 			int fds[3] = { -1, -1, -1 };
 			int fdCount = 0;
 			for (struct cmsghdr* cmsg = CMSG_FIRSTHDR(&msg); cmsg != NULL;

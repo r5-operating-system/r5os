@@ -379,6 +379,9 @@ smp_init_other_cpus(void)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static void
 cpu_relax(uint32 pauses)
 {
@@ -488,6 +491,7 @@ start_application_cpu(uint32 cpu, uint32 trampolineCode, uint32 trampolineStack,
 
 	return false;
 }
+// SPDX-SnippetEnd
 
 
 void
@@ -496,8 +500,12 @@ smp_boot_other_cpus(void (*entryFunc)(void))
 	if (gKernelArgs.num_cpus < 2)
 		return;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	dprintf("smp: booting %" B_PRIu32 " other cpu%s\n",
 		gKernelArgs.num_cpus - 1, gKernelArgs.num_cpus == 2 ? "" : "s");
+	// SPDX-SnippetEnd
 
 	// The first 8 MB are identity mapped, either 0x9e000-0x9ffff is reserved
 	// for this, or when PXE services are used 0x8b000-0x8cfff.
@@ -514,9 +522,16 @@ smp_boot_other_cpus(void (*entryFunc)(void))
 #endif
 
 	// copy the trampoline code over
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	memcpy((char*)trampolineCode, (const void*)&smp_trampoline,
+	// SPDX-SnippetEnd
 		(uint32)&smp_trampoline_end - (uint32)&smp_trampoline);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	uint32 cpuCount = gKernelArgs.num_cpus;
 	for (uint32 i = 1; i < cpuCount; i++) {
 		bool started = false;
@@ -538,6 +553,7 @@ smp_boot_other_cpus(void (*entryFunc)(void))
 				B_PRIu32 " cpu%s\n", i, i, i == 1 ? "" : "s");
 			gKernelArgs.num_cpus = i;
 			return;
+	// SPDX-SnippetEnd
 		}
 	}
 }

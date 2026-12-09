@@ -215,15 +215,19 @@ l2cap_get_mtu(net_protocol* protocol, const struct sockaddr* address)
 
 
 static HciConnection*
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 connection_for(net_buffer* buffer, net_interface_address* interfaceAddress)
 {
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	// l2cap_receive_data() has already taken the address off the buffer.
 	if (interfaceAddress == NULL || interfaceAddress->local == NULL)
 		return NULL;
+// SPDX-SnippetEnd
 	const sockaddr_l2cap* l2capAddr = (sockaddr_l2cap*)buffer->source;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	const sockaddr_dl* interfaceAddr = (sockaddr_dl*)interfaceAddress->local;
 
 	// acl.cpp and btCoreData point interface_address into the connection
@@ -276,11 +280,20 @@ l2cap_receive_data(net_buffer* buffer)
 	// return below leaked it, a signalling packet without a connection
 	// panicked, and the connectionless header was used without checking
 	// that it was there.
+	// SPDX-SnippetEnd
 	NetBufferHeaderReader<l2cap_basic_header> bufferHeader(buffer);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (bufferHeader.Status() != B_OK) {
 		gBufferModule->free(buffer);
+	// SPDX-SnippetEnd
 		return ENOBUFS;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	}
+	// SPDX-SnippetEnd
 
 	uint16 length = le16toh(bufferHeader->length);
 	uint16 dcid = le16toh(bufferHeader->dcid);
@@ -292,7 +305,11 @@ l2cap_receive_data(net_buffer* buffer)
 	if (length != buffer->size) {
 		ERROR("l2cap: payload length mismatch, packetlen=%d, bufferlen=%" B_PRIu32 "\n",
 			length, buffer->size);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		gBufferModule->free(buffer);
+		// SPDX-SnippetEnd
 		return EMSGSIZE;
 	}
 
@@ -301,11 +318,19 @@ l2cap_receive_data(net_buffer* buffer)
 		case L2CAP_SIGNALING_CID:
 		{
 			// We need to find the connection this packet is associated with.
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			struct HciConnection* connection = connection_for(buffer,
 				interfaceAddress);
+			// SPDX-SnippetEnd
 			if (connection == NULL) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-License-Identifier: MIT
 				ERROR("l2cap: no connection for a received signalling packet\n");
 				gBufferModule->free(buffer);
+				// SPDX-SnippetEnd
 				return ENOTCONN;
 			}
 
@@ -316,16 +341,28 @@ l2cap_receive_data(net_buffer* buffer)
 		case L2CAP_CONNECTIONLESS_CID:
 		{
 			NetBufferHeaderReader<l2cap_connectionless_header> connlessHeader(buffer);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			if (connlessHeader.Status() != B_OK) {
 				gBufferModule->free(buffer);
 				return EMSGSIZE;
 			}
+			// SPDX-SnippetEnd
 			const uint16 psm = le16toh(connlessHeader->psm);
 			L2capEndpoint* endpoint = gL2capEndpointManager.GetForPSM(psm);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			if (endpoint == NULL) {
 				gBufferModule->free(buffer);
+			// SPDX-SnippetEnd
 				return ECONNRESET;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			}
+			// SPDX-SnippetEnd
 
 			connlessHeader.Remove();
 			buffer->interface_address = NULL;
@@ -335,6 +372,9 @@ l2cap_receive_data(net_buffer* buffer)
 			break;
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		case R5_L2CAP_CID_LE_SIGNALING:
 		case R5_L2CAP_CID_ATT:
 		case R5_L2CAP_CID_SMP:
@@ -365,9 +405,13 @@ l2cap_receive_data(net_buffer* buffer)
 			gSocketModule->release_socket(endpoint->socket);
 			break;
 		}
+		// SPDX-SnippetEnd
 
 		default:
 		{
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			// The other fixed channels (BR/EDR SMP 0x0007 and the reserved
 			// ones) are not served.
 			if (l2cap_parse_is_fixed_channel(dcid)) {
@@ -376,11 +420,19 @@ l2cap_receive_data(net_buffer* buffer)
 				gBufferModule->free(buffer);
 				return B_OK;
 			}
+			// SPDX-SnippetEnd
 
 			L2capEndpoint* endpoint = gL2capEndpointManager.GetForChannel(dcid);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			if (endpoint == NULL) {
 				gBufferModule->free(buffer);
+			// SPDX-SnippetEnd
 				return ECONNRESET;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			}
 
 			// A channel takes frames only from its own link: a device on
@@ -392,7 +444,7 @@ l2cap_receive_data(net_buffer* buffer)
 				gBufferModule->free(buffer);
 				return ECONNRESET;
 			}
-	// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 
 			buffer->interface_address = NULL;
 			status = endpoint->ReceiveData(buffer);

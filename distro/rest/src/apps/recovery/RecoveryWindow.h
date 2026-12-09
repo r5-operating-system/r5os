@@ -31,6 +31,7 @@ class InstallHeader;
 class InstallLabel;
 class InstallLink;
 class InstallPulse;
+class InstallText;
 class WorkerThread;
 
 namespace BAppearanceKit {
@@ -79,6 +80,8 @@ private:
 			void				_FillHomes();
 			void				_UpdateCopyButton();
 			void				_HomeSize(const BMessage* message);
+			bool				_IsAdministratorHome(
+									const HomeOwner* owner) const;
 
 			void				_RollBack();
 			void				_Restore();
@@ -90,6 +93,7 @@ private:
 									const char* text, bool restart,
 									bool failed = false);
 			void				_Failed(status_t status);
+			bool				_FailureChangedNothing(status_t status) const;
 			void				_Restart(bool reboot = true);
 
 			BAppearanceKit::BChoiceCard* _ChosenCard(BView* parent) const;
@@ -127,9 +131,10 @@ private:
 			BAppearanceKit::BChoiceCard* fNewestCard;
 
 			BGridView*			fTargetGrid;
-			InstallLabel*		fNoTargetLabel;
+			InstallText*		fNoTargetLabel;
+			InstallText*		fNoStatesLabel;
 			BView*				fHomeList;
-			InstallLabel*		fCopyNote;
+			InstallText*		fCopyNote;
 
 			InstallLabel*		fWorkingTitle;
 			BStatusBar*			fProgress;
@@ -139,8 +144,8 @@ private:
 			BGroupLayout*		fButtonRow;
 
 			BAppearanceKit::BIconView* fDoneIcon;
-			InstallLabel*		fDoneTitle;
-			InstallLabel*		fDoneText;
+			InstallText*		fDoneTitle;
+			InstallText*		fDoneText;
 			bool				fDoneRestarts;
 			bool				fSignedIn;
 

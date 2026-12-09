@@ -56,7 +56,7 @@ extern const int32 kHighlightColorCount;
 // The panel beside the page, 280 wide: Styles, Text, Page, and Table,
 // Image, Shape or Chart (the table the caret is in, the chosen object, the
 // text box the caret is in), in one segmented control. Sends the window the same messages as the menus.
-class SidePanel : public ChromeView {
+class SidePanel : public BAppearanceKit::BChromeView {
 public:
 	enum {
 		kStylesTab = 0,

@@ -21,7 +21,7 @@ Application Example :
 
 On a running system the file is `/system/lib/libr5icons.so`. The soname is `libr5icons.so`, with no version suffix, the same way `libbe.so` is named. The regular image and the minimum image both install it. A program that is linked against it will not start if that file is missing.
 
-The C++ is MIT, so any application can link this library. Code added to it must be MIT-compatible. The four navigation pictures are unmodified Tracker HVIF and stay under the Open Tracker license (`distro/icons/TRACKER_ICON_NOTICE.txt`). The open and closed locks are unmodified Haiku artwork, `Action_Login` and `Action_Logout`, under the MIT license (`distro/icons/HAIKU_ICON_NOTICE.txt`). Do not put a license header on `standard_icons.inc` or `lock_icons.inc`. Do not move these calls into `libbe`. `libbe` stays MIT. A program that does not link `libr5icons.so` is unchanged.
+The C++ is MIT, so any application can link this library. Code added to it must be MIT-compatible. The four navigation pictures and the mail folder, queries folder and Trash (added 9 Dec 2026) are unmodified Tracker HVIF and stay under the Open Tracker license (`distro/icons/TRACKER_ICON_NOTICE.txt`). The open and closed locks are unmodified Haiku artwork, `Action_Login` and `Action_Logout`, under the MIT license (`distro/icons/HAIKU_ICON_NOTICE.txt`). Do not put a license header on `standard_icons.inc` or `lock_icons.inc`. Do not move these calls into `libbe`. `libbe` stays MIT. A program that does not link `libr5icons.so` is unchanged.
 
 Adding a function, or a new `r5_icon` value at the end of the enum, keeps old programs working. Changing a function’s arguments, removing a function, or renumbering an icon breaks programs already built against this soname. Do that only with a written note in this file and in `CHANGELOG.md`.
 
@@ -73,6 +73,9 @@ Added 4 Dec 2026 (Tracker 2027, `docs/design/TRACKER-2027.md`, section 4). One s
 | `R5_ICON_HOME` | 4 | The house Tracker draws on the home folder (`R_HomeDirIcon`) |
 | `R5_ICON_UNLOCKED` | 5 | Haiku's open lock (`Action_Login`) |
 | `R5_ICON_LOCKED` | 6 | Haiku's closed lock (`Action_Logout`) |
+| `R5_ICON_MAIL_FOLDER` | 7 | The folder with a letter Tracker draws on the mail folder (`R_MailDirIcon`). Added 9 Dec 2026 for Sendan |
+| `R5_ICON_QUERY_FOLDER` | 8 | The folder with a magnifier Tracker draws on the queries folder (`R_QueryDirIcon`). Added 9 Dec 2026 for Sendan |
+| `R5_ICON_TRASH` | 9 | Tracker's empty Trash (`R_TrashIcon`). Added 9 Dec 2026 for Sendan |
 
 The numbers are part of the contract. Do not change a number that already shipped. A new predefined icon is added at the end of `enum r5_icon`, with the next number, the unmodified picture, and a row in this table.
 
@@ -177,6 +180,9 @@ Haiku's icon set has no power symbol, no circular arrow, no clock face for a sma
 | `R5_GLYPH_KEYBOARD` | 46 | A keyboard: the body, two rows of four keys and the space bar (the keyboard item of the installer's Deskbar pill, 7 Dec 2026) |
 | `R5_GLYPH_TERMINAL` | 47 | A screen with a ">" prompt and a cursor line (the Terminal item of the recovery pill, 8 Dec 2026) |
 | `R5_GLYPH_DRIVE` | 48 | A drive with a slot and its light (the DriveSetup item of the recovery pill, 8 Dec 2026) |
+| `R5_GLYPH_LINK` | 49 | Two links of a chain on the diagonal (the link button of Sendan's formatting bar, 9 Dec 2026) |
+| `R5_GLYPH_PAPERCLIP` | 50 | An upright paperclip (a message with an attachment in Sendan's list, 9 Dec 2026) |
+| `R5_GLYPH_FLAG` | 51 | A pole with a notched pennant (a flagged message in Sendan's list, 9 Dec 2026) |
 
 The numbers are part of the contract, the same as `r5_icon`. A new glyph is added at the end of `enum r5_glyph`, with a row in this table.
 
@@ -264,9 +270,28 @@ MyTrayView::MessageReceived(BMessage* message)
 
 Such an item links `libr5ui.so` and `libr5icons.so`. A program for Haiku that does not do this keeps its own icon in every style.
 
+## The pebble
+
+The R5 wave pebble has one source (owner, 9 Dec 2026): `distro/artwork/r5-symbol.hvif`, made by `scripts/generate-r5-artwork.py` from `distro/artwork/r5-symbol.svg`. It has no gloss line and no shadow. A program takes it from the private header `R5Pebble.h` (`distro/desktop/headers/private/interface/`, `UsePrivateHeaders interface`), which the generator writes with the same bytes, and draws it with one call:
+
+```cpp
+#include <R5Pebble.h>
+
+BBitmap* pebble = r5_pebble_bitmap(side);	// side x side pixels
+```
+
+- `r5_pebble_bitmap()` rounds the side to whole pixels and renders the vector at exactly that size, so the pebble is sharp at every size (16, 32, 55, 132 pixels). Draw it 1:1 at a whole-pixel point (`r5_draw_bitmap_1to1()`, `BIconView`); never scale the bitmap and never cut its edge off.
+- Its only movement is a fade: out and in again, like a loading screen (the start splash, the installer while it copies), or in once (About R5). It does not grow, shrink or turn.
+- The boot loader cannot draw a vector. The start picture `r5-os-splash.png` and `.bgr` (58 pixels) is rendered by the same generator from the same shape, and app_server's splash copies those pixels from the screen, so the boot picture and the splash have exactly the same size.
+- The About R5 program icon (`AboutSystem.rdef`) is written by `generate-r5-artwork.py --install`; the Settings program icon (`Settings.rdef`) is the same bytes with the wrench, written by `scripts/join-settings-icon.py`.
+- `R5Pebble.h` holds GPL-3.0-or-later artwork. It is not part of `libr5icons.so`, which stays MIT; every program that shows the pebble compiles it in, as before.
+- No other file in `distro/` may hold the pebble: no HVIF bytes (binary, `0x..` array or rdef hex) and no drawing coordinates. The check `pebble-one-source` of `scripts/check-pr-policy.py` fails a pull request that adds one.
+
+To change the pebble, change the generator or the SVG, run `python3 scripts/generate-r5-artwork.py --install` in WSL (Windows renders the text of the PNGs a little differently), and then `--check`.
+
 ## The Settings application icon
 
-The Settings application icon is the R5 wave pebble from About R5, with the preferences wrench (the last two shapes of Tracker's preferences-folder icon) drawn on it. `scripts/join-settings-icon.py` builds that HVIF into `Settings.rdef`. The Home row in the list uses the pebble alone. The wrench on a page icon is still drawn by Settings when the page is shown.
+The Settings application icon is the R5 wave pebble (`distro/artwork/r5-symbol.hvif`), with the preferences wrench (the last two shapes of Tracker's preferences-folder icon) drawn on it. `scripts/join-settings-icon.py` builds that HVIF into `Settings.rdef`. The Home row in the list uses the pebble alone. The wrench on a page icon is still drawn by Settings when the page is shown.
 
 ## Document icons
 

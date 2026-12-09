@@ -13,6 +13,7 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 #include <openssl/rand.h>
@@ -206,6 +207,11 @@ AirPlaySender::_OpenRtsp(const char* host, uint16 port)
 		close(sock);
 		return err;
 	}
+	// A receiver that stops answering may not hold the server forever.
+	struct timeval timeout;
+	timeout.tv_sec = 10;
+	timeout.tv_usec = 0;
+	setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
 	if (getsockname(sock, (struct sockaddr*)&local, &localLen) == 0)
 		inet_ntop(AF_INET, &local.sin_addr, fLocal, sizeof(fLocal));
 	else
@@ -239,8 +245,15 @@ rtsp_transact(int sock, const char* req, char* resp, size_t cap)
 		content = atoi(clen);
 	body = resp + n;
 	(void)body;
+	// The receiver chooses Content-Length: recv() gets at most the room
+	// that is left, not the length (it wrote past resp, N5 of the network
+	// audit, Dec 2026). A body that does not fit is an error.
+	if (content < 0 || content > (int)cap - 1 - n)
+		return B_BAD_DATA;
 	while (content > 0 && n + 1 < (int)cap) {
-		ssize_t got = recv(sock, resp + n, content, 0);
+		size_t room = cap - 1 - (size_t)n;
+		size_t want = (size_t)content < room ? (size_t)content : room;
+		ssize_t got = recv(sock, resp + n, want, 0);
 		if (got <= 0)
 			break;
 		n += (int)got;

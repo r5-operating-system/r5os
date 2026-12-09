@@ -21,6 +21,11 @@
 
 #include <AutoDeleter.h>
 #include <NetServer.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Admin.h>
+// SPDX-SnippetEnd
 #include <NetworkNotifications.h>
 
 extern "C" {
@@ -911,7 +916,14 @@ BNetworkDevice::JoinNetwork(const char* name, const char* password)
 
 	BMessenger networkServer(kNetServerSignature);
 	BMessage reply;
-	status = networkServer.SendMessage(&message, &reply);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// net_server takes this only on its admin port, where the kernel names
+	// the sender (accounts and privilege audit P9).
+	status = r5_admin_send(networkServer, &message, &reply,
+		B_INFINITE_TIMEOUT);
+	// SPDX-SnippetEnd
 	if (status == B_OK)
 		reply.FindInt32("status", &status);
 
@@ -950,7 +962,14 @@ BNetworkDevice::JoinNetwork(const BNetworkAddress& address,
 
 	BMessenger networkServer(kNetServerSignature);
 	BMessage reply;
-	status = networkServer.SendMessage(&message, &reply);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// net_server takes this only on its admin port, where the kernel names
+	// the sender (accounts and privilege audit P9).
+	status = r5_admin_send(networkServer, &message, &reply,
+		B_INFINITE_TIMEOUT);
+	// SPDX-SnippetEnd
 	if (status == B_OK)
 		reply.FindInt32("status", &status);
 
@@ -972,7 +991,14 @@ BNetworkDevice::LeaveNetwork(const char* name)
 
 	BMessenger networkServer(kNetServerSignature);
 	BMessage reply;
-	status = networkServer.SendMessage(&message, &reply);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// net_server takes this only on its admin port, where the kernel names
+	// the sender (accounts and privilege audit P9).
+	status = r5_admin_send(networkServer, &message, &reply,
+		B_INFINITE_TIMEOUT);
+	// SPDX-SnippetEnd
 	if (status == B_OK)
 		reply.FindInt32("status", &status);
 
@@ -1003,7 +1029,14 @@ BNetworkDevice::LeaveNetwork(const BNetworkAddress& address)
 
 	BMessenger networkServer(kNetServerSignature);
 	BMessage reply;
-	status = networkServer.SendMessage(&message, &reply);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// net_server takes this only on its admin port, where the kernel names
+	// the sender (accounts and privilege audit P9).
+	status = r5_admin_send(networkServer, &message, &reply,
+		B_INFINITE_TIMEOUT);
+	// SPDX-SnippetEnd
 	if (status == B_OK)
 		reply.FindInt32("status", &status);
 
