@@ -264,9 +264,28 @@ MyTrayView::MessageReceived(BMessage* message)
 
 Such an item links `libr5ui.so` and `libr5icons.so`. A program for Haiku that does not do this keeps its own icon in every style.
 
+## The pebble
+
+The R5 wave pebble has one source (owner, 9 Dec 2026): `distro/artwork/r5-symbol.hvif`, made by `scripts/generate-r5-artwork.py` from `distro/artwork/r5-symbol.svg`. It has no gloss line and no shadow. A program takes it from the private header `R5Pebble.h` (`distro/desktop/headers/private/interface/`, `UsePrivateHeaders interface`), which the generator writes with the same bytes, and draws it with one call:
+
+```cpp
+#include <R5Pebble.h>
+
+BBitmap* pebble = r5_pebble_bitmap(side);	// side x side pixels
+```
+
+- `r5_pebble_bitmap()` rounds the side to whole pixels and renders the vector at exactly that size, so the pebble is sharp at every size (16, 32, 55, 132 pixels). Draw it 1:1 at a whole-pixel point (`r5_draw_bitmap_1to1()`, `BIconView`); never scale the bitmap and never cut its edge off.
+- Its only movement is a fade: out and in again, like a loading screen (the start splash, the installer while it copies), or in once (About R5). It does not grow, shrink or turn.
+- The boot loader cannot draw a vector. The start picture `r5-os-splash.png` and `.bgr` (58 pixels) is rendered by the same generator from the same shape, and app_server's splash copies those pixels from the screen, so the boot picture and the splash have exactly the same size.
+- The About R5 program icon (`AboutSystem.rdef`) is written by `generate-r5-artwork.py --install`; the Settings program icon (`Settings.rdef`) is the same bytes with the wrench, written by `scripts/join-settings-icon.py`.
+- `R5Pebble.h` holds GPL-3.0-or-later artwork. It is not part of `libr5icons.so`, which stays MIT; every program that shows the pebble compiles it in, as before.
+- No other file in `distro/` may hold the pebble: no HVIF bytes (binary, `0x..` array or rdef hex) and no drawing coordinates. The check `pebble-one-source` of `scripts/check-pr-policy.py` fails a pull request that adds one.
+
+To change the pebble, change the generator or the SVG, run `python3 scripts/generate-r5-artwork.py --install` in WSL (Windows renders the text of the PNGs a little differently), and then `--check`.
+
 ## The Settings application icon
 
-The Settings application icon is the R5 wave pebble from About R5, with the preferences wrench (the last two shapes of Tracker's preferences-folder icon) drawn on it. `scripts/join-settings-icon.py` builds that HVIF into `Settings.rdef`. The Home row in the list uses the pebble alone. The wrench on a page icon is still drawn by Settings when the page is shown.
+The Settings application icon is the R5 wave pebble (`distro/artwork/r5-symbol.hvif`), with the preferences wrench (the last two shapes of Tracker's preferences-folder icon) drawn on it. `scripts/join-settings-icon.py` builds that HVIF into `Settings.rdef`. The Home row in the list uses the pebble alone. The wrench on a page icon is still drawn by Settings when the page is shown.
 
 ## Document icons
 

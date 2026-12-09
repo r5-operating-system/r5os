@@ -76,7 +76,6 @@ SOURCES = (
     "SettingsIcon.cpp",
     "SettingsIcon.h",
     "overlay-prefs.hvif",
-    "r5_pebble.inc",
     "default_star.inc",
     "about_icons.inc",
     "AboutTextPage.h",
