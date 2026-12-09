@@ -2,8 +2,8 @@
  * SPDX-FileCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
  *
- * What Connections and Discovery share: Display's filled box and its title,
- * a read-only field, and a link.
+ * What Display, Connections, Discovery and Game controllers share: the
+ * filled box and its title, a read-only field, and a link.
  */
 #ifndef R5_SETTINGS_NETWORK_PAGE_H
 #define R5_SETTINGS_NETWORK_PAGE_H

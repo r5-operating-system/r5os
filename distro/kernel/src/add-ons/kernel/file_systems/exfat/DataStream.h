@@ -24,7 +24,11 @@ public:
 								~DataStream();
 
 			status_t			FindBlock(off_t pos, off_t& physical,
+									// SPDX-SnippetBegin
+									// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+									// SPDX-License-Identifier: MIT
 									off_t *_length = NULL, off_t maxRun = 0);
+									// SPDX-SnippetEnd
 private:
 			const uint32		kBlockSize;
 			const uint32		kClusterSize;

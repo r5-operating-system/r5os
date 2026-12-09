@@ -104,12 +104,12 @@ struct cached_block {
 		// Block has been checked out for writing without transactions, and
 		// cannot be written back if set
 	bool			is_dirty : 1;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	bool			on_dirty_list : 1;
 	DoublyLinkedListLink<cached_block> dirty_link;
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	bool			unused : 1;
 	bool			discard : 1;
 	bool			busy_reading_waiters : 1;
@@ -239,21 +239,21 @@ struct block_cache : DoublyLinkedListLinkImpl<block_cache> {
 	TransactionTable transaction_hash;
 
 	object_cache*	buffer_cache;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	spinlock		unused_blocks_lock __attribute__((aligned(64)));
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	block_list		unused_blocks;
 	uint32			unused_block_count;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	uint32			soft_cap_blocks;
 	DoublyLinkedList<cached_block,
 		DoublyLinkedListMemberGetLink<cached_block,
 			&cached_block::dirty_link> > dirty_blocks;
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	ConditionVariable busy_reading_condition;
 	uint32			busy_reading_count;
@@ -1422,7 +1422,11 @@ BlockWriter::_BlockDone(cached_block* block,
 		fCache->num_dirty_blocks--;
 
 	if (_Data(block) == block->current_data)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		unmark_block_dirty(fCache, block);
+		// SPDX-SnippetEnd
 
 	_UnmarkWriting(block);
 
@@ -1698,7 +1702,11 @@ block_cache::block_cache(int _fd, off_t numBlocks, size_t blockSize,
 	last_transaction(NULL),
 	buffer_cache(NULL),
 	unused_block_count(0),
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	soft_cap_blocks(0),
+	// SPDX-SnippetEnd
 	busy_reading_count(0),
 	busy_reading_waiters(false),
 	busy_writing_count(0),
@@ -1790,14 +1798,14 @@ block_cache::Allocate()
 void
 block_cache::FreeBlock(cached_block* block)
 {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (block->on_dirty_list) {
 		dirty_blocks.Remove(block);
 		block->on_dirty_list = false;
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	Free(block->current_data);
 
 	if (block->original_data != NULL || block->parent_data != NULL) {
@@ -1858,7 +1866,11 @@ block_cache::NewBlock(off_t blockNumber)
 	block->busy_writing = false;
 	block->is_writing = false;
 	block->is_dirty = false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	block->on_dirty_list = false;
+	// SPDX-SnippetEnd
 	block->unused = false;
 	block->discard = false;
 	block->busy_reading_waiters = false;
@@ -2361,7 +2373,11 @@ get_writable_cached_block(block_cache* cache, off_t blockNumber,
 
 		if (!block->is_dirty) {
 			cache->num_dirty_blocks++;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			mark_block_dirty(cache, block);
+			// SPDX-SnippetEnd
 				// mark the block as dirty
 
 #if BLOCK_CACHE_DEBUG_CHANGED
@@ -2468,7 +2484,11 @@ get_writable_cached_block(block_cache* cache, off_t blockNumber,
 		mark_block_unbusy_reading(cache, block);
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	mark_block_dirty(cache, block);
+	// SPDX-SnippetEnd
 
 #if BLOCK_CACHE_DEBUG_CHANGED
 	if (block->compare != NULL) {
@@ -3337,7 +3357,11 @@ cache_abort_transaction(void* _cache, int32 id)
 		block->transaction = NULL;
 		block->discard = false;
 		if (block->previous_transaction == NULL)
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			unmark_block_dirty(cache, block);
+			// SPDX-SnippetEnd
 	}
 
 	cache->transaction_hash.Remove(transaction);
@@ -3503,7 +3527,11 @@ cache_abort_sub_transaction(void* _cache, int32 id)
 			if (block->previous_transaction == NULL) {
 				cache->Free(block->original_data);
 				block->original_data = NULL;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				unmark_block_dirty(cache, block);
+				// SPDX-SnippetEnd
 
 				if (block->ref_count == 0) {
 					// Move the block into the unused list if possible
@@ -3831,27 +3859,27 @@ block_cache_sync(void* _cache)
 	WriteLocker locker(&cache->lock);
 
 	BlockWriter writer(cache);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	auto iterator = cache->dirty_blocks.GetIterator();
 	while (cached_block* block = iterator.Next()) {
+	// SPDX-SnippetEnd
 		if (block->CanBeWritten())
 			writer.Add(block);
 	}
-// SPDX-SnippetEnd
 
 	status_t status = writer.Write();
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (cache->soft_cap_blocks > 0
 		&& cache->unused_block_count > cache->soft_cap_blocks) {
 		int32 excess = (int32)(cache->unused_block_count
 			- cache->soft_cap_blocks);
 		cache->RemoveUnusedBlocks(excess, 0);
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	locker.Unlock();
 

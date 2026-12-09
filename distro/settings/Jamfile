@@ -145,6 +145,7 @@ Addon settings_licenses :
 Addon settings_display :
 	DisplayModule.cpp
 	DisplayScreens.cpp
+	NetworkPage.cpp
 	SettingsFont.cpp
 	: $(r5SettingsLibs)
 	;
@@ -168,6 +169,7 @@ Addon settings_discovery :
 	HostName.cpp
 	NetworkPage.cpp
 	NetworkSettingsAddOn.cpp
+	RenameWindow.cpp
 	ServiceListItem.cpp
 	ServiceView.cpp
 	SettingsFont.cpp
@@ -287,7 +289,7 @@ R5SettingsPageCatalog settings_display : DisplayModule.cpp DisplayScreens.cpp ;
 R5SettingsPageCatalog settings_wifi : WiFiModule.cpp ;
 R5SettingsPageCatalog settings_connections : ConnectionsModule.cpp NetworkPage.cpp ;
 R5SettingsPageCatalog settings_discovery : DiscoveryModule.cpp NetworkPage.cpp
-	ServiceListItem.cpp ServiceView.cpp ;
+	RenameWindow.cpp ServiceListItem.cpp ServiceView.cpp ;
 R5SettingsPageCatalog settings_accounts : AccountsModule.cpp AccountDialogs.cpp ;
 R5SettingsPageCatalog settings_sound : LegacySound.cpp LegacyPages.cpp ;
 R5SettingsPageCatalog settings_keyboard : LegacyKeyboard.cpp LegacyPages.cpp ;
