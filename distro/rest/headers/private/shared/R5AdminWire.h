@@ -163,4 +163,41 @@ r5_admin_wire_call(port_id port, team_id serviceTeam, BMessage* request,
 }
 
 
+/*!	Writes \a request to the admin port without a reply port and does not
+	wait for an answer: for a notice the service only takes in (app_server's
+	screen layout, the input-method replicant's registration), sent from a
+	thread that must not wait on the service (Haiku sent these with
+	BMessenger::SendMessage() and no reply). The service still reads the
+	kernel-named sender; requests on one port are read in order. \a timeout
+	is only for a full port.
+*/
+static inline status_t
+r5_admin_wire_post(port_id port, team_id serviceTeam, const BMessage* request,
+	bigtime_t timeout)
+{
+	if (request == NULL)
+		return B_BAD_VALUE;
+	port_info info;
+	if (port < 0 || get_port_info(port, &info) != B_OK
+		|| info.team != serviceTeam)
+		return B_BAD_PORT_ID;
+
+	BMessage copy(*request);
+	copy.RemoveName(kR5AdminReplyPortField);
+	ssize_t size = copy.FlattenedSize();
+	char* buffer = size > 0 && size <= kR5AdminMaxRequest
+		? (char*)malloc(size) : NULL;
+	if (buffer == NULL)
+		return size > kR5AdminMaxRequest ? B_BAD_VALUE : B_NO_MEMORY;
+	status_t status = copy.Flatten(buffer, size);
+	if (status == B_OK) {
+		status = write_port_etc(port, kR5AdminRequestCode, buffer, size,
+			B_RELATIVE_TIMEOUT, timeout);
+	}
+	r5_admin_wire_wipe(buffer, size);
+	free(buffer);
+	return status;
+}
+
+
 #endif	// _R5_ADMIN_WIRE_H

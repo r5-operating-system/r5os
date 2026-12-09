@@ -14,7 +14,7 @@
 // SPDX-License-Identifier: MIT
 // input_server takes a change only from a sender the kernel names
 // (audit R7): the menu sends to its admin port.
-#include <R5Admin.h>
+#include <R5AdminWire.h>
 // SPDX-SnippetEnd
 
 #include <new>
@@ -124,8 +124,15 @@ MethodReplicant::AttachedToWindow()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	BMessage reply;
-	if (r5_admin_send(inputMessenger, &msg, &reply, 1000000) != B_OK)
+	// The admin port names the Deskbar's uid to input_server. The
+	// registration does not wait for input_server, as in Haiku: this runs
+	// in the Deskbar's window thread, with the window locked, and
+	// input_server may be asking the Deskbar about its shelf meanwhile
+	// (AddOnManager::_LoadReplicant()).
+	port_id adminPort;
+	if (r5_admin_wire_find_port(inputMessenger, 1000000, &adminPort) != B_OK
+		|| r5_admin_wire_post(adminPort, inputMessenger.Team(), &msg, 100000)
+			!= B_OK)
 		printf("error when contacting input_server\n");
 // SPDX-SnippetEnd
 }
@@ -206,8 +213,9 @@ MethodReplicant::MouseDown(BPoint point)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		BMessage reply;
-		r5_admin_send(messenger, &msg, &reply, 1000000);
+		port_id adminPort;
+		if (r5_admin_wire_find_port(messenger, 1000000, &adminPort) == B_OK)
+			r5_admin_wire_post(adminPort, messenger.Team(), &msg, 100000);
 // SPDX-SnippetEnd
 	}
 }
