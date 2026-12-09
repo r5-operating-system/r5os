@@ -461,24 +461,16 @@ NotificationWindow::_DeliverNotification(BMessage* message, bool sendReply)
 			BString groupName(notification->Group());
 			appview_t::iterator aIt = fAppViews.find(groupName);
 			AppGroupView* group = NULL;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 			// a group in its close animation is going away with its rows:
 			// a new notification of that app gets a new group
 			if (aIt != fAppViews.end() && aIt->second->IsClosing())
 				aIt = fAppViews.end();
-// SPDX-SnippetEnd
 			if (aIt == fAppViews.end()) {
 				group = new AppGroupView(this,
 					groupName == "" ? NULL : groupName.String());
 				fAppViews[groupName] = group;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 				fCard->GetLayout()->AddView(group);
 				style_notification_view(group);
-// SPDX-SnippetEnd
 			} else
 				group = aIt->second;
 

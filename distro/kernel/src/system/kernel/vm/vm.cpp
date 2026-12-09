@@ -7,12 +7,16 @@
  * Distributed under the terms of the NewOS License.
  */
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * The R5 change in this file is the SPDX snippet. It is haiku-pi
  * 6f810ed2d7, 6e517bb52c, and 894c4abe7f (star row 21), copyright 2026 Witold Bołt. The Haiku copyright and the
  * licenses above still cover the original work. The snippet is
  * MIT.
  */
+// SPDX-SnippetEnd
 
 #include <vm/vm.h>
 
@@ -267,9 +271,10 @@ static const size_t kMemoryReserveForPriority[] = {
 	VM_MEMORY_RESERVE_SYSTEM,	// system
 	0							// VIP
 };
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
- * SPDX-License-Identifier: MIT
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
  * User allocations also leave room for one page mapping object per physical
  * page. Those objects come from the slab at system priority whenever a page
  * is mapped, also for user memory, so without this a team that commits all
@@ -277,7 +282,7 @@ static const size_t kMemoryReserveForPriority[] = {
  * memory"). Set in vm_init().
  */
 static size_t sR5MappingReserve = 0;
-/* SPDX-SnippetEnd */
+// SPDX-SnippetEnd
 
 
 static ObjectCache** sPageMappingsObjectCaches;
@@ -813,15 +818,15 @@ map_page(VMArea* area, vm_page* page, addr_t address, uint32 protection,
 static inline bool
 unmap_page(VMArea* area, addr_t virtualAddress)
 {
-// SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	// AMD64: for write-combined RAM this unmaps, drains every CPU, and
 	// restores the physical map. A device area, and every other
 	// architecture, leaves that call empty. The translation map unmaps
 	// either way. A second unmap finds the entries already gone.
 	arch_vm_direct_map_release_range(area, virtualAddress, B_PAGE_SIZE);
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	return area->address_space->TranslationMap()->UnmapPage(area,
 		virtualAddress, true);
 }
@@ -831,11 +836,11 @@ unmap_page(VMArea* area, addr_t virtualAddress)
 static inline void
 unmap_pages(VMArea* area, addr_t base, size_t size)
 {
-// SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	arch_vm_direct_map_release_range(area, base, size);
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	area->address_space->TranslationMap()->UnmapPages(area, base, size, true);
 }
 
@@ -1826,9 +1831,9 @@ vm_create_anonymous_area(team_id team, const char *name, addr_t size,
 	// space. E.g. block caches can't release their memory while we hold the
 	// address space lock.
 	page_num_t reservedPages = reservedMapPages;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	const size_t kLargePageSize = 0x200000;
 	bool fullLockHasRun = false;
 	if (wiring == B_FULL_LOCK && !isStack && size >= kLargePageSize
@@ -1843,8 +1848,8 @@ vm_create_anonymous_area(team_id team, const char *name, addr_t size,
 			fullLockHasRun = true;
 	}
 	if (wiring == B_FULL_LOCK && !fullLockHasRun)
+	// SPDX-SnippetEnd
 		reservedPages += size / B_PAGE_SIZE;
-// SPDX-SnippetEnd
 
 	vm_page_reservation reservation;
 	if (reservedPages > 0) {
@@ -1862,9 +1867,9 @@ vm_create_anonymous_area(team_id team, const char *name, addr_t size,
 	if (wiring == B_CONTIGUOUS) {
 		// we try to allocate the page run here upfront as this may easily
 		// fail for obvious reasons
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		page = NULL;
 		if (size >= kLargePageSize && arch_vm_large_pages_enabled()
 			&& physicalAddressRestrictions->alignment < kLargePageSize
@@ -1873,14 +1878,22 @@ vm_create_anonymous_area(team_id team, const char *name, addr_t size,
 			physical_address_restrictions alignedPhysical
 				= *physicalAddressRestrictions;
 			alignedPhysical.alignment = kLargePageSize;
+		// SPDX-SnippetEnd
 			page = vm_page_allocate_page_run(PAGE_STATE_WIRED | pageAllocFlags,
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-License-Identifier: MIT
 				size / B_PAGE_SIZE, &alignedPhysical, priority);
 		}
 		if (page == NULL) {
+				// SPDX-SnippetEnd
 			page = vm_page_allocate_page_run(PAGE_STATE_WIRED | pageAllocFlags,
 				size / B_PAGE_SIZE, physicalAddressRestrictions, priority);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		}
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 		if (page == NULL) {
 			status = B_NO_MEMORY;
 			goto err0;
@@ -1921,9 +1934,9 @@ vm_create_anonymous_area(team_id team, const char *name, addr_t size,
 
 	cache->Lock();
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	{
 		virtual_address_restrictions alignedVirtual
 			= *virtualAddressRestrictions;
@@ -1937,17 +1950,25 @@ vm_create_anonymous_area(team_id team, const char *name, addr_t size,
 			&& alignedVirtual.alignment < kLargePageSize) {
 			alignedVirtual.alignment = kLargePageSize;
 		}
+	// SPDX-SnippetEnd
 		status = vm_map_cache(addressSpace, cache, 0, name, size, wiring,
 			protection, 0, REGION_NO_PRIVATE_MAP, flags,
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			&alignedVirtual, kernel, &area, _address);
 		if (status != B_OK && alignedVirtual.alignment == kLargePageSize) {
 			alignedVirtual.alignment = virtualAddressRestrictions->alignment;
+			// SPDX-SnippetEnd
 			status = vm_map_cache(addressSpace, cache, 0, name, size, wiring,
 				protection, 0, REGION_NO_PRIVATE_MAP, flags,
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-License-Identifier: MIT
 				&alignedVirtual, kernel, &area, _address);
 		}
 	}
-// SPDX-SnippetEnd
+				// SPDX-SnippetEnd
 
 	if (status != B_OK) {
 		cache->ReleaseRefAndUnlock();
@@ -1964,9 +1985,9 @@ vm_create_anonymous_area(team_id team, const char *name, addr_t size,
 
 		case B_FULL_LOCK:
 		{
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			if (fullLockHasRun) {
 				VMTranslationMap* map = addressSpace->TranslationMap();
 				phys_addr_t physicalAddress
@@ -2026,7 +2047,7 @@ vm_create_anonymous_area(team_id team, const char *name, addr_t size,
 				map->Unlock();
 				break;
 			}
-// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 			// Allocate and map all pages for this area
 
 			off_t offset = 0;
@@ -2109,9 +2130,9 @@ vm_create_anonymous_area(team_id team, const char *name, addr_t size,
 
 			map->Lock();
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			uint32 largePages = 0;
 			uint32 smallPages = 0;
 			while (virtualAddress < area->Base() + (area->Size() - 1)) {
@@ -2138,6 +2159,7 @@ vm_create_anonymous_area(team_id team, const char *name, addr_t size,
 					}
 					continue;
 				}
+			// SPDX-SnippetEnd
 
 				page = vm_lookup_page(physicalAddress / B_PAGE_SIZE);
 				if (page == NULL)
@@ -2148,12 +2170,19 @@ vm_create_anonymous_area(team_id team, const char *name, addr_t size,
 				if (status < B_OK)
 					panic("couldn't map physical page in page run\n");
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-License-Identifier: MIT
 				smallPages++;
+				// SPDX-SnippetEnd
 				cache->InsertPage(page, offset);
 				increment_page_wired_count(page);
 
 				DEBUG_PAGE_ACCESS_END(page);
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-License-Identifier: MIT
 				virtualAddress += B_PAGE_SIZE;
 				offset += B_PAGE_SIZE;
 				physicalAddress += B_PAGE_SIZE;
@@ -2163,8 +2192,8 @@ vm_create_anonymous_area(team_id team, const char *name, addr_t size,
 					B_PRIu32 " x 4KB)\n", name,
 					largePages > 0 ? "2MB pages" : "4KB pages",
 					largePages, smallPages);
+				// SPDX-SnippetEnd
 			}
-// SPDX-SnippetEnd
 
 			map->Unlock();
 			break;
@@ -2185,11 +2214,11 @@ vm_create_anonymous_area(team_id team, const char *name, addr_t size,
 	return area->id;
 
 err1:
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (wiring == B_CONTIGUOUS || fullLockHasRun) {
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 		// we had reserved the area space upfront...
 		phys_addr_t pageNumber = page->physical_page_number;
 		int32 i;
@@ -2256,9 +2285,9 @@ vm_map_physical_memory(team_id team, const char* name, void** _address,
 	virtual_address_restrictions addressRestrictions = {};
 	addressRestrictions.address = *_address;
 	addressRestrictions.address_specification = addressSpec & ~B_MEMORY_TYPE_MASK;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	const size_t kLargePageSize = 0x200000;
 	if (arch_vm_large_pages_enabled() && size >= kLargePageSize
 		&& (physicalAddress & (kLargePageSize - 1)) == 0
@@ -2266,10 +2295,13 @@ vm_map_physical_memory(team_id team, const char* name, void** _address,
 		&& addressRestrictions.address_specification != B_CLONE_ADDRESS) {
 		addressRestrictions.alignment = kLargePageSize;
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	status = vm_map_cache(locker.AddressSpace(), cache, 0, name, size,
 		B_FULL_LOCK, protection, 0, REGION_NO_PRIVATE_MAP, CREATE_AREA_DONT_COMMIT_MEMORY,
 		&addressRestrictions, true, &area, _address);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (status != B_OK && addressRestrictions.alignment == kLargePageSize) {
 		/* No 2 MB-aligned hole. Map at 4 KB so the framebuffer still comes up. */
 		addressRestrictions.alignment = 0;
@@ -2278,6 +2310,7 @@ vm_map_physical_memory(team_id team, const char* name, void** _address,
 			CREATE_AREA_DONT_COMMIT_MEMORY, &addressRestrictions, true, &area,
 			_address);
 	}
+	// SPDX-SnippetEnd
 
 	if (status < B_OK)
 		cache->ReleaseRefLocked();
@@ -2325,9 +2358,9 @@ vm_map_physical_memory(team_id team, const char* name, void** _address,
 
 		map->Lock();
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		uint32 largePages = 0;
 		uint32 smallPages = 0;
 		for (addr_t offset = 0; offset < size;) {
@@ -2351,8 +2384,8 @@ vm_map_physical_memory(team_id team, const char* name, void** _address,
 				B_PRIu32 " x 4KB)\n", name,
 				largePages > 0 ? "2MB pages" : "4KB pages", largePages,
 				smallPages);
+		// SPDX-SnippetEnd
 		}
-// SPDX-SnippetEnd
 
 		map->Unlock();
 
@@ -2835,10 +2868,14 @@ vm_clone_area(team_id team, const char* name, void** address,
 
 	// Check whether the source area exists and is cloneable. If so, mark it
 	// B_SHARED_AREA, so that we don't get problems with copy-on-write.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	size_t sourceSize = 0;
 	uint32 sourceMemoryType = 0;
 	uint32 sourceCacheType = CACHE_TYPE_NULL;
 	uint32 sourceWiring = 0;
+	// SPDX-SnippetEnd
 	{
 		AddressSpaceWriteLocker locker;
 		VMArea* sourceArea;
@@ -2851,14 +2888,14 @@ vm_clone_area(team_id team, const char* name, void** address,
 
 		sourceArea->protection |= B_SHARED_AREA;
 		protection |= B_SHARED_AREA;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		sourceSize = sourceArea->Size();
 		sourceMemoryType = sourceArea->MemoryType();
 		sourceCacheType = sourceArea->cache_type;
 		sourceWiring = sourceArea->wiring;
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 	}
 
 	// Now lock both address spaces and actually do the cloning.
@@ -2874,9 +2911,9 @@ vm_clone_area(team_id team, const char* name, void** address,
 	if (status != B_OK)
 		return status;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	// A write-combined RAM clone must take its own direct-map reference.
 	struct DirectMapFinish {
 		void* cookie;
@@ -2886,8 +2923,12 @@ vm_clone_area(team_id team, const char* name, void** address,
 	if (r5_clone_direct_ram(sourceCacheType, sourceMemoryType, sourceWiring)) {
 		status = r5_clone_direct_prepare(sourceID, sourceSize,
 			&directFinish.cookie);
+	// SPDX-SnippetEnd
 		if (status != B_OK)
 			return status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	}
 
 	// The type was sampled under a lock that is gone now. If the source
@@ -2900,9 +2941,13 @@ vm_clone_area(team_id team, const char* name, void** address,
 			return status;
 
 		sourceArea = lookup_area(sourceAddressSpace, sourceID);
+	// SPDX-SnippetEnd
 		if (sourceArea == NULL)
 			return B_BAD_VALUE;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		if (directFinish.cookie != NULL
 			|| !r5_clone_direct_ram(sourceArea->cache_type,
 				sourceArea->MemoryType(), sourceArea->wiring)) {
@@ -2915,7 +2960,7 @@ vm_clone_area(team_id team, const char* name, void** address,
 		if (status != B_OK)
 			return status;
 	}
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 
 	if (!kernel && (sourceArea->protection & B_KERNEL_AREA) != 0)
 		return B_NOT_ALLOWED;
@@ -2959,9 +3004,9 @@ vm_clone_area(team_id team, const char* name, void** address,
 	VMArea* newArea;
 	addressRestrictions.address = *address;
 	addressRestrictions.address_specification = addressSpec;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	const size_t kLargePageSize = 0x200000;
 	if (arch_vm_large_pages_enabled() && sourceArea->Size() >= kLargePageSize
 		&& (sourceArea->Base() & (kLargePageSize - 1)) == 0
@@ -2972,7 +3017,7 @@ vm_clone_area(team_id team, const char* name, void** address,
 		&& addressSpec != B_CLONE_ADDRESS) {
 		addressRestrictions.alignment = kLargePageSize;
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	status = vm_map_cache(targetAddressSpace, cache,
 		sourceArea->cache_offset, name, sourceArea->Size(),
 		sourceArea->wiring, protection, protectionMax,
@@ -2988,11 +3033,7 @@ vm_clone_area(team_id team, const char* name, void** address,
 		cache->AcquireRefLocked();
 	}
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 	if (newArea->wiring == B_FULL_LOCK || newArea->wiring == B_CONTIGUOUS) {
-// SPDX-SnippetEnd
 		// we need to map in everything at this point
 		if (sourceArea->cache_type == CACHE_TYPE_DEVICE) {
 			// we don't have actual pages to map but a physical area
@@ -3019,9 +3060,9 @@ vm_clone_area(team_id team, const char* name, void** address,
 					? VM_PRIORITY_SYSTEM : VM_PRIORITY_USER);
 			map->Lock();
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			for (addr_t offset = 0; offset < newArea->Size();) {
 				addr_t va = newArea->Base() + offset;
 				phys_addr_t pa = physicalAddress + offset;
@@ -3036,8 +3077,8 @@ vm_clone_area(team_id team, const char* name, void** address,
 				map->Map(va, pa, protection, newArea->MemoryType(),
 					&reservation);
 				offset += B_PAGE_SIZE;
+			// SPDX-SnippetEnd
 			}
-// SPDX-SnippetEnd
 
 			map->Unlock();
 			vm_page_unreserve_pages(&reservation);
@@ -3051,9 +3092,9 @@ vm_clone_area(team_id team, const char* name, void** address,
 				ASSERT_ALWAYS(status == B_OK);
 			}
 		} else {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			// The source pages are noted and the direct-map reference is
 			// taken before any write-combined entry of the new area is
 			// stored. The area is mapped only when that worked.
@@ -3074,7 +3115,7 @@ vm_clone_area(team_id team, const char* name, void** address,
 				}
 				newArea->SetMemoryType(sourceArea->MemoryType());
 			}
-// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 			VMTranslationMap* map = targetAddressSpace->TranslationMap();
 			size_t reservePages = map->MaxPagesNeededToMap(
 				newArea->Base(), newArea->Base() + (newArea->Size() - 1));
@@ -3083,9 +3124,9 @@ vm_clone_area(team_id team, const char* name, void** address,
 				targetAddressSpace == VMAddressSpace::Kernel()
 					? VM_PRIORITY_SYSTEM : VM_PRIORITY_USER);
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			bool mappedAsLarge = false;
 			if (arch_vm_large_pages_enabled()
 				&& newArea->Size() >= kLargePageSize
@@ -3160,6 +3201,7 @@ vm_clone_area(team_id team, const char* name, void** address,
 			}
 
 			if (!mappedAsLarge) {
+			// SPDX-SnippetEnd
 				// map in all pages from source
 				for (VMCachePagesTree::Iterator it = cache->pages.GetIterator();
 						vm_page* page  = it.Next();) {
@@ -3170,10 +3212,13 @@ vm_clone_area(team_id team, const char* name, void** address,
 								- newArea->cache_offset),
 							protection, &reservation);
 						DEBUG_PAGE_ACCESS_END(page);
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+					// SPDX-License-Identifier: MIT
 					}
+					// SPDX-SnippetEnd
 				}
 			}
-// SPDX-SnippetEnd
 			// TODO: B_FULL_LOCK means that all pages are locked. We are not
 			// ensuring that!
 
@@ -3316,9 +3361,13 @@ delete_area(VMAddressSpace* addressSpace, VMArea* area,
 		bool ignoreTopCachePageFlags
 			= topCache->temporary && topCache->RefCount() == 2;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		// The write-combined mapping goes away before the physical map
 		// returns to write-back. UnmapArea then finds the pages gone.
 		arch_vm_direct_map_release(area);
+		// SPDX-SnippetEnd
 		area->address_space->TranslationMap()->UnmapArea(area,
 			deletingAddressSpace, ignoreTopCachePageFlags);
 	}
@@ -3765,8 +3814,12 @@ vm_set_area_protection(area_id areaID, uint32 newProtection,
 		// Make sure the area (respectively, if we're going to call
 		// vm_copy_on_write_area(), all areas of the cache) doesn't have any
 		// wired ranges.
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Witold Bołt
+		// SPDX-License-Identifier: MIT
 		if (!isWritable && becomesWritable
 			&& protection_change_needs_copy_on_write(cache)) {
+		// SPDX-SnippetEnd
 			for (VMArea* otherArea = cache->areas.First(); otherArea != NULL;
 					otherArea = cache->areas.GetNext(otherArea)) {
 				if (wait_if_area_is_wired(otherArea, &locker, &cacheLocker)) {
@@ -3824,13 +3877,21 @@ vm_set_area_protection(area_id areaID, uint32 newProtection,
 	} else if (!isWritable && becomesWritable) {
 		// !writable -> writable
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Witold Bołt
+		// SPDX-License-Identifier: MIT
 		if (protection_change_needs_copy_on_write(cache)) {
+		// SPDX-SnippetEnd
 			// There are consumers -- we have to insert a new cache. Fortunately
 			// vm_copy_on_write_area() does everything that's needed.
 			changePageProtection = false;
 			status = vm_copy_on_write_area(cache, NULL);
 		} else {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Witold Bołt
+			// SPDX-License-Identifier: MIT
 			// No consumers (or a file's cache), so we don't need to insert a new one.
+			// SPDX-SnippetEnd
 			if (cache->temporary) {
 				// the cache's commitment must contain all possible pages
 				status = cache->Commit(cache->virtual_end - cache->virtual_base,
@@ -4146,20 +4207,28 @@ vm_init(kernel_args* args)
 	status_t err = 0;
 
 	TRACE(("vm_init: entry\n"));
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// R5: a failure here leaves no usable page tables; stop with a clear
 	// message instead of carrying on.
+	// SPDX-SnippetEnd
 	err = arch_vm_translation_map_init(args, &sPhysicalPageMapper);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (err != B_OK) {
 		panic("vm_init: arch_vm_translation_map_init failed: %s\n",
 			strerror(err));
 	}
+	// SPDX-SnippetEnd
 	err = arch_vm_init(args);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (err != B_OK)
 		panic("vm_init: arch_vm_init failed: %s\n", strerror(err));
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	// initialize some globals
 	vm_page_init_num_pages(args);
@@ -4231,15 +4300,14 @@ vm_init(kernel_args* args)
 #endif
 
 	create_page_mappings_object_caches();
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
- * SPDX-License-Identifier: MIT
- */
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	sR5MappingReserve = ROUNDUP((size_t)vm_page_num_pages()
 		* sizeof(vm_page_mapping), B_PAGE_SIZE);
 	dprintf("vm_init: %" B_PRIuSIZE " KB kept from user memory for page "
 		"mappings\n", sR5MappingReserve / 1024);
-/* SPDX-SnippetEnd */
+	// SPDX-SnippetEnd
 
 	vm_debug_init();
 
@@ -4278,11 +4346,11 @@ vm_init_post_thread(kernel_args* args)
 	vm_page_init_post_thread(args);
 	slab_init_post_thread();
 	deferred_free_init();
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	r5_oom_init_post_thread();
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	return heap_init_post_thread();
 }
 
@@ -4308,9 +4376,10 @@ forbid_page_faults()
 }
 
 
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
- * SPDX-License-Identifier: MIT
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
  * Out of memory (docs/KERNEL.md, "Out of memory"). A fault that cannot get
  * memory waits a bounded time and asks the out-of-memory killer to close the
  * team with the most committed anonymous memory. The kernel only records the
@@ -4968,9 +5037,9 @@ r5_oom_closed_team(team_id team, char* name, size_t nameSize,
 static status_t r5_soft_fault(VMAddressSpace* addressSpace,
 	addr_t originalAddress, bool isWrite, bool isExecute, bool isUser,
 	vm_page** wirePage, bool* _mappingShort);
+// SPDX-SnippetEnd
 
 
-/* SPDX-SnippetEnd */
 
 
 status_t
@@ -4988,11 +5057,11 @@ vm_page_fault(addr_t address, addr_t faultAddress, bool isWrite, bool isExecute,
 	status_t status = B_OK;
 	*newIP = 0;
 	atomic_add((int32*)&sPageFaults, 1);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	r5_speed_report();
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	if (IS_KERNEL_ADDRESS(pageAddress)) {
 		addressSpace = VMAddressSpace::GetKernel();
@@ -5022,20 +5091,20 @@ vm_page_fault(addr_t address, addr_t faultAddress, bool isWrite, bool isExecute,
 			VMPageFaultTracing::PAGE_FAULT_ERROR_NO_ADDRESS_SPACE));
 	}
 
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
- * SPDX-License-Identifier: MIT
- */
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	bool mappingShort = false;
+	// SPDX-SnippetEnd
 	if (status == B_OK) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		status = r5_soft_fault(addressSpace, pageAddress, isWrite, isExecute,
 			isUser, NULL, &mappingShort);
 	}
-/* SPDX-SnippetEnd */
 
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
- * SPDX-License-Identifier: MIT
+/*
  * Out of memory: wait (at most kR5OomFaultWait) while the out-of-memory
  * killer frees memory, and try again. This holds for user and kernel
  * faults; a kernel fault without a fault handler panics only after it.
@@ -5065,15 +5134,16 @@ vm_page_fault(addr_t address, addr_t faultAddress, bool isWrite, bool isExecute,
 	if (status == B_INTERRUPTED && isUser) {
 		// the kill signal is handled on the way back to user space
 		status = B_OK;
+		// SPDX-SnippetEnd
 	}
-/* SPDX-SnippetEnd */
 
 	if (status < B_OK) {
 		if (!isUser) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			Thread* thread = thread_get_current_thread();
-			/* SPDX-SnippetBegin
-			 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-			 * SPDX-License-Identifier: MIT
+			/*
 			 * A caught user copy (fault_handler set) returns B_BAD_ADDRESS.
 			 * Stick 56 logged only the thread id, so the program was unknown.
 			 */
@@ -5084,12 +5154,20 @@ vm_page_fault(addr_t address, addr_t faultAddress, bool isWrite, bool isExecute,
 				teamName = thread->team->Name();
 				teamID = thread->team->id;
 			}
+			// SPDX-SnippetEnd
 			dprintf("vm_page_fault: vm_soft_fault returned error '%s' on fault at "
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-License-Identifier: MIT
 				"0x%lx, ip 0x%lx, write %d, kernel, exec %d, thread %" B_PRId32
 				" \"%s\" team \"%s\" (%" B_PRId32 ")\n",
+				// SPDX-SnippetEnd
 				strerror(status), address, faultAddress, isWrite, isExecute,
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-License-Identifier: MIT
 				thread_get_current_thread_id(), threadName, teamName, teamID);
-			/* SPDX-SnippetEnd */
+				// SPDX-SnippetEnd
 			if (thread != NULL && thread->fault_handler != 0) {
 				// this will cause the arch dependant page fault handler to
 				// modify the IP on the interrupt frame or whatever to return
@@ -5374,9 +5452,10 @@ fault_get_page(PageFaultContext& context)
 		via this parameter.
 	\return \c B_OK on success, another error code otherwise.
 */
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
- * SPDX-License-Identifier: MIT
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
  * r5_soft_fault() is vm_soft_fault() with one more result: _mappingShort
  * says that a B_NO_MEMORY came from the page-mapping objects (the system's
  * own reserve), not from the program's memory (vm_page_fault()).
@@ -5385,7 +5464,7 @@ static status_t
 r5_soft_fault(VMAddressSpace* addressSpace, addr_t originalAddress,
 	bool isWrite, bool isExecute, bool isUser, vm_page** wirePage,
 	bool* _mappingShort)
-/* SPDX-SnippetEnd */
+// SPDX-SnippetEnd
 {
 	FTRACE(("vm_soft_fault: thid 0x%" B_PRIx32 " address 0x%" B_PRIxADDR ", "
 		"isWrite %d, isUser %d\n", thread_get_current_thread_id(),
@@ -5404,9 +5483,10 @@ r5_soft_fault(VMAddressSpace* addressSpace, addr_t originalAddress,
 	size_t reservePages = 2 + context.map->MaxPagesNeededToMap(originalAddress,
 		originalAddress);
 	context.addressSpaceLocker.Unlock();
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
- * SPDX-License-Identifier: MIT
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
  * A fault in a team's address space that can give up (a user fault, a
  * caught user copy, or a caller that wires pages) stops waiting for pages
  * when its thread is being killed, so a team the out-of-memory killer
@@ -5421,11 +5501,15 @@ r5_soft_fault(VMAddressSpace* addressSpace, addr_t originalAddress,
 			return B_INTERRUPTED;
 		}
 	} else {
+// SPDX-SnippetEnd
 		vm_page_reserve_pages(&context.reservation, reservePages,
 			addressSpace == VMAddressSpace::Kernel()
 				? VM_PRIORITY_SYSTEM : VM_PRIORITY_USER);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	}
-/* SPDX-SnippetEnd */
+	// SPDX-SnippetEnd
 
 #ifdef TRACE_FAULTS
 	const bool logFaults = true;
@@ -5614,9 +5698,10 @@ r5_soft_fault(VMAddressSpace* addressSpace, addr_t originalAddress,
 				// available.
 				DEBUG_PAGE_ACCESS_END(context.page);
 
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
- * SPDX-License-Identifier: MIT
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
  * Upstream panics here (f554fbe3e6e). R5 keeps room for the mapping
  * objects of all physical pages out of user allocations (see
  * sR5MappingReserve), and when the reserve still fails, it is memory
@@ -5626,13 +5711,21 @@ r5_soft_fault(VMAddressSpace* addressSpace, addr_t originalAddress,
  */
 				const page_num_t pageNumber
 					= context.page->physical_page_number;
+// SPDX-SnippetEnd
 
 				context.UnlockAll();
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				object_cache* mappingCache
 					= page_mapping_object_cache_for(pageNumber);
 				if (object_cache_reserve(mappingCache, 1, 0) != B_OK) {
+				// SPDX-SnippetEnd
 					status = B_NO_MEMORY;
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
 					if (_mappingShort != NULL)
 						*_mappingShort = true;
 					if (wirePage != NULL) {
@@ -5653,8 +5746,8 @@ r5_soft_fault(VMAddressSpace* addressSpace, addr_t originalAddress,
 						if (status == B_OK)
 							continue;
 					}
+					// SPDX-SnippetEnd
 				} else if (wirePage != NULL) {
-/* SPDX-SnippetEnd */
 					// The caller expects us to wire the page. Since
 					// object_cache_reserve() succeeded, we should now be able
 					// to allocate a mapping structure. Restart.
@@ -5682,10 +5775,9 @@ r5_soft_fault(VMAddressSpace* addressSpace, addr_t originalAddress,
 }
 
 
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
- * SPDX-License-Identifier: MIT
- */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
 vm_soft_fault(VMAddressSpace* addressSpace, addr_t originalAddress,
 	bool isWrite, bool isExecute, bool isUser, vm_page** wirePage)
@@ -5693,7 +5785,7 @@ vm_soft_fault(VMAddressSpace* addressSpace, addr_t originalAddress,
 	return r5_soft_fault(addressSpace, originalAddress, isWrite, isExecute,
 		isUser, wirePage, NULL);
 }
-/* SPDX-SnippetEnd */
+// SPDX-SnippetEnd
 
 
 status_t
@@ -5841,28 +5933,32 @@ vm_unreserve_memory_or_swap(uint64 amount)
 #endif
 
 
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
- * SPDX-License-Identifier: MIT
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
  * Renamed: vm_try_reserve_internal() below counts what it grants.
  */
+// SPDX-SnippetEnd
 static status_t
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 r5_try_reserve_pool(int64& pool, uint32 resource,
+// SPDX-SnippetEnd
 	int64 amount, int priority, bigtime_t absoluteTimeout)
-/* SPDX-SnippetEnd */
 {
 	ASSERT((amount % B_PAGE_SIZE) == 0);
 	ASSERT(priority >= 0 && priority < (int)B_COUNT_OF(kMemoryReserveForPriority));
 	TRACE(("try to reserve %" B_PRIuSIZE " bytes, %" B_PRIdOFF " left\n", amount, pool));
 
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
- * SPDX-License-Identifier: MIT
- */
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	size_t reserve = kMemoryReserveForPriority[priority];
 	if (priority == VM_PRIORITY_USER)
 		reserve += sR5MappingReserve;
-/* SPDX-SnippetEnd */
+	// SPDX-SnippetEnd
 	const int64 amountPlusReserve = amount + reserve;
 
 	// Try with a read-lock and atomics first, but only if there's more than double
@@ -5887,9 +5983,10 @@ r5_try_reserve_pool(int64& pool, uint32 resource,
 	if (absoluteTimeout <= system_time())
 		return B_NO_MEMORY;
 
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
- * SPDX-License-Identifier: MIT
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
  * Out of memory: a program's reservation larger than all the killer could
  * ever free fails at once, without waiting, so a program that asks for a
  * huge amount never gets another team closed.
@@ -5916,7 +6013,7 @@ r5_try_reserve_pool(int64& pool, uint32 resource,
 			return B_NO_MEMORY;
 		}
 	}
-/* SPDX-SnippetEnd */
+// SPDX-SnippetEnd
 
 	// loop until we're out of retries or the timeout occurs
 	int32 retries = 3;
@@ -5938,9 +6035,10 @@ r5_try_reserve_pool(int64& pool, uint32 resource,
 		}
 	} while (--retries > 0 && absoluteTimeout > system_time());
 
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
- * SPDX-License-Identifier: MIT
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
  * Out of memory: a program's reservation (an area created or grown, a
  * fork) that may wait does not fail after that short wait, but asks the
  * out-of-memory killer and waits for it like a page fault, at most
@@ -5975,15 +6073,16 @@ r5_try_reserve_pool(int64& pool, uint32 resource,
 			}
 		}
 	}
-/* SPDX-SnippetEnd */
+// SPDX-SnippetEnd
 
 	return B_NO_MEMORY;
 }
 
 
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
- * SPDX-License-Identifier: MIT
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
  * Out of memory: every reservation granted, by any caller and on any path,
  * is counted, so the killer can tell memory a close gave back from memory
  * that was never freed, even when other programs took it at once.
@@ -6004,7 +6103,7 @@ vm_try_reserve_internal(int64& pool, uint32 resource,
 	}
 	return status;
 }
-/* SPDX-SnippetEnd */
+// SPDX-SnippetEnd
 
 
 status_t
@@ -6086,9 +6185,10 @@ vm_set_area_memory_type(area_id id, phys_addr_t physicalBase, uint32 type)
 }
 
 
-/* SPDX-SnippetBegin
- * SPDX-License-Identifier: MIT
- * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+/*
  * Other architectures cannot name a page type, and they do not flush.
  * AMD64 replaces both when PAT is on. The write lock is held because
  * the type and the entries change together. The flush is after the
@@ -6308,7 +6408,7 @@ vm_set_area_page_memory_type(area_id id, uint32 type)
 	arch_vm_direct_map_finish(cookie);
 	return status;
 }
-/* SPDX-SnippetEnd */
+// SPDX-SnippetEnd
 
 
 /*!	This function enforces some protection properties:
@@ -6454,15 +6554,15 @@ vm_resize_area(area_id areaID, size_t newSize, bool kernel)
 		}
 	} while (restart);
 
-// SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	// R5: a team may not shrink a cache that a kernel area also maps, such
 	// as the clone of a GPU buffer: shrinking frees pages the kernel and
 	// the GPU still use. Growing frees nothing and stays allowed.
 	if (!kernel && anyKernelArea && newSize < oldSize)
 		return B_NOT_ALLOWED;
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	// Okay, looks good so far, so let's do it
 
@@ -6957,8 +7057,12 @@ lock_memory_etc(team_id team, void* address, size_t numBytes, uint32 flags)
 				range->~VMAreaWiredRange();
 				free_etc(range, mallocFlags);
 			} else {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				// Only the pages before nextAddress are wired. That is the
 				// size unlock_memory_etc() looks up when it reverts.
+				// SPDX-SnippetEnd
 				// SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 Witold Bołt
@@ -7829,7 +7933,11 @@ _user_set_memory_protection(void* _address, size_t size, uint32 protection)
 			AreaCacheLocker cacheLocker(area);
 			VMCache* cache = cacheLocker.Get();
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Witold Bołt
+			// SPDX-License-Identifier: MIT
 			if (protection_change_needs_copy_on_write(cache)) {
+			// SPDX-SnippetEnd
 				// We need to make the area copy-on-write.
 				// Unlock, then reacquire locks using MultiLocker.
 				area_id areaId = area->id;

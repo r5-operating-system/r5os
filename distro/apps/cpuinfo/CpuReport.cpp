@@ -156,22 +156,8 @@ collect_x86_64(CpuReport& report)
 	uint32 extMax = 0;
 	r5_x86_cpuid(0x80000000, 0, &extMax, &ebx, &ecx, &edx);
 
-	if (extMax >= 0x80000004) {
-		char brandBuf[49];
-		uint32* words = reinterpret_cast<uint32*>(brandBuf);
-		for (uint32 i = 0; i < 3; i++) {
-			r5_x86_cpuid(0x80000002 + i, 0,
-				&words[i * 4 + 0], &words[i * 4 + 1],
-				&words[i * 4 + 2], &words[i * 4 + 3]);
-		}
-		brandBuf[48] = '\0';
-		const char* trimmed = brandBuf;
-		while (*trimmed != '\0' && isspace((unsigned char)*trimmed))
-			trimmed++;
-		report.brand = trimmed[0] != '\0' ? trimmed : "Unknown";
-	} else {
-		report.brand = "Unknown";
-	}
+	char brand[49];
+	report.brand = r5_x86_cpu_brand(brand) ? brand : "Unknown";
 
 	uint32 l1Eax = 0, l1Ebx = 0, l1Ecx = 0, l1Edx = 0;
 	if (maxBasic >= 1)

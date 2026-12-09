@@ -16,7 +16,11 @@
 #include <arch/x86/arch_system_info.h>
 
 #include <arch/cpu.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <cpu.h>
+// SPDX-SnippetEnd
 
 #include "apic_timer.h"
 
@@ -122,15 +126,15 @@ apic_timer_interrupt(void *data)
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 static status_t
 apic_timer_set_hardware_timer(bigtime_t relativeTimeout)
 {
 	if (relativeTimeout < 1)
 		relativeTimeout = 1;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (sUseTscDeadline) {
 		uint64 ticks = timeout_to_ticks((uint64)relativeTimeout);
 		if (ticks == 0)
@@ -156,10 +160,15 @@ apic_timer_set_hardware_timer(bigtime_t relativeTimeout)
 	}
 	if (ticks == 0)
 		ticks = 1;
+	// SPDX-SnippetEnd
 	if (ticks > UINT32_MAX)
 		ticks = UINT32_MAX;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	apic_set_lvt_initial_timer_count((uint32)ticks);
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -167,16 +176,23 @@ apic_timer_set_hardware_timer(bigtime_t relativeTimeout)
 static status_t
 apic_timer_clear_hardware_timer()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (sUseTscDeadline) {
 		x86_write_msr(IA32_MSR_TSC_DEADLINE, 0);
 		return B_OK;
 	}
+	// SPDX-SnippetEnd
 
 	apic_set_lvt_initial_timer_count(0);
 	return B_OK;
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 extern "C" bool
 r5_apic_timer_uses_tsc_deadline(void)
 {
@@ -249,14 +265,19 @@ apic_timer_init(struct kernel_args *args)
 	if (!apic_available())
 		return B_ERROR;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	sUseTscDeadline = x86_check_feature(IA32_FEATURE_EXT_TSC_DEADLINE, FEATURE_EXT)
 		&& gCPUClockSpeed > 0 && !tsc_deadline_has_errata();
 	if (!sUseTscDeadline)
+	// SPDX-SnippetEnd
 		sApicTicsPerSec = determine_apic_timer_conversion_factor();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	init_timer_scale(sUseTscDeadline ? gCPUClockSpeed : sApicTicsPerSec);
+	// SPDX-SnippetEnd
 
 	reserve_io_interrupt_vectors(1, 0xfb - ARCH_INTERRUPT_BASE,
 		INTERRUPT_TYPE_LOCAL_IRQ);
@@ -264,36 +285,43 @@ apic_timer_init(struct kernel_args *args)
 		&apic_timer_interrupt, NULL, B_NO_LOCK_VECTOR);
 
 	sApicTimerConfigBase = 0xfb; // one-shot mode, vector 0xfb
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (sUseTscDeadline)
 		sApicTimerConfigBase |= APIC_LVT_TIMER_TSC_DEADLINE;
 
 	dprintf("APIC timer: using %s mode\n",
 		sUseTscDeadline ? "TSC-deadline" : "one-shot count");
+	// SPDX-SnippetEnd
 
 	apic_timer_per_cpu_init(args, 0);
-// SPDX-SnippetEnd
 		// will be called on non-boot CPUs by apic_per_cpu_init()
 
 	return B_OK;
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 status_t
 apic_timer_per_cpu_init(struct kernel_args *args, int32 cpu)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	apic_set_lvt_timer(sApicTimerConfigBase);
 	if (sUseTscDeadline) {
 		x86_write_msr(IA32_MSR_TSC_DEADLINE, 0);
 	} else {
+	// SPDX-SnippetEnd
 		apic_set_lvt_initial_timer_count(0);
 		apic_set_lvt_timer_divide_config(APIC_TIMER_DIVIDE_CONFIG_1);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	}
+	// SPDX-SnippetEnd
 	return B_OK;
 }
-// SPDX-SnippetEnd
 
 
 struct timer_info gAPICTimer = {
