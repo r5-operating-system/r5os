@@ -81,6 +81,10 @@ struct BChoiceCard::Data {
 	int32		lineCount;
 	float		wrapWidth;
 	bool		iconAbove;
+	BBitmap*	picture;
+	BMessage*	corner;
+	bool		cornerPressed;
+	bool		dashed;
 
 	Data()
 		:
@@ -91,10 +95,84 @@ struct BChoiceCard::Data {
 		used(-1),
 		lineCount(0),
 		wrapWidth(-1),
-		iconAbove(false)
+		iconAbove(false),
+		picture(NULL),
+		corner(NULL),
+		cornerPressed(false),
+		dashed(false)
 	{
 	}
+
+	~Data()
+	{
+		delete picture;
+		delete corner;
+	}
 };
+
+
+// SetPicture() (9 Dec 2026, the Theme page): the picture sits this far
+// from the card's edges, the text this far under it; the title is bold
+// 12.5 and the summary 11.5 at 12 points, one line each.
+static const float kPictureInset = 6.0f;
+static const float kPictureGap = 7.0f;
+static const float kPictureBottom = 8.0f;
+static const float kPictureTitle = 12.5f;
+static const float kPictureSummary = 11.5f;
+// The badge of SetCornerAction(): 18 across, 4 from the top and the right.
+static const float kCornerSide = 18.0f;
+static const float kCornerInset = 4.0f;
+
+
+static void
+picture_fonts(BFont& title, BFont& summary)
+{
+	title = *be_bold_font;
+	title.SetSize(kPictureTitle * unit());
+	summary = *be_plain_font;
+	summary.SetSize(kPictureSummary * unit());
+}
+
+
+static float
+picture_height(const BBitmap* picture, float width)
+{
+	BRect bounds = picture->Bounds();
+	float inner = std::max(1.0f, width - 2 * px(kPictureInset));
+	return ceilf(inner * (bounds.Height() + 1) / (bounds.Width() + 1));
+}
+
+
+//! The delete badge: a red disc with a white cross.
+static void
+draw_corner_badge(BView* view, BRect badge, bool pressed, bool enabled,
+	rgb_color backdrop)
+{
+	// the theme's colour for a failure, so the themes and Classic follow it
+	rgb_color red = ui_color(B_FAILURE_COLOR);
+	rgb_color white = make_color(255, 255, 255, 255);
+	if (pressed)
+		red = tint_color(red, B_DARKEN_1_TINT);
+	if (!enabled) {
+		red = mix_color(red, backdrop, 128);
+		white = mix_color(white, backdrop, 128);
+	}
+	view->PushState();
+	view->SetDrawingMode(B_OP_ALPHA);
+	view->SetHighColor(red);
+	view->FillEllipse(badge);
+	view->SetHighColor(white);
+	view->SetPenSize(std::max(1.5f, 1.8f * unit()));
+	view->SetLineMode(B_ROUND_CAP, B_ROUND_JOIN);
+	BPoint center((badge.left + badge.right + 1) / 2,
+		(badge.top + badge.bottom + 1) / 2);
+	float arm = 3.5f * unit();
+	view->StrokeLine(BPoint(center.x - arm, center.y - arm),
+		BPoint(center.x + arm, center.y + arm));
+	view->StrokeLine(BPoint(center.x + arm, center.y - arm),
+		BPoint(center.x - arm, center.y + arm));
+	view->PopState();
+}
 
 
 // The two sizes of the mockup: a card with the radio marker (".opt": title
@@ -159,6 +237,7 @@ BChoiceCard::BChoiceCard(BMessage* archive)
 		fData->tag = text;
 	fData->marker = archive->GetBool("r5:marker", false);
 	fData->iconAbove = archive->GetBool("r5:iconAbove", false);
+	fData->dashed = archive->GetBool("r5:dashed", false);
 	fData->system = archive->GetFloat("r5:system", -1);
 	fData->used = archive->GetFloat("r5:used", -1);
 	// BControl does not archive its icon; the card keeps the plain one.
@@ -171,6 +250,14 @@ BChoiceCard::BChoiceCard(BMessage* archive)
 			delete icon;
 		}
 	}
+	BMessage pictureArchive;
+	if (archive->FindMessage("r5:picture", &pictureArchive) == B_OK) {
+		fData->picture = dynamic_cast<BBitmap*>(
+			BBitmap::Instantiate(&pictureArchive));
+	}
+	BMessage corner;
+	if (archive->FindMessage("r5:corner", &corner) == B_OK)
+		fData->corner = new(std::nothrow) BMessage(corner);
 }
 
 
@@ -215,6 +302,8 @@ BChoiceCard::Archive(BMessage* archive, bool deep) const
 			status = archive->AddBool("r5:marker", fData->marker);
 		if (status == B_OK && fData->iconAbove)
 			status = archive->AddBool("r5:iconAbove", true);
+		if (status == B_OK && fData->dashed)
+			status = archive->AddBool("r5:dashed", true);
 		if (status == B_OK && fData->used >= 0) {
 			status = archive->AddFloat("r5:system", fData->system);
 			if (status == B_OK)
@@ -226,6 +315,13 @@ BChoiceCard::Archive(BMessage* archive, bool deep) const
 			if (icon->Archive(&iconArchive) == B_OK)
 				status = archive->AddMessage("r5:icon", &iconArchive);
 		}
+		if (status == B_OK && deep && fData->picture != NULL) {
+			BMessage pictureArchive;
+			if (fData->picture->Archive(&pictureArchive) == B_OK)
+				status = archive->AddMessage("r5:picture", &pictureArchive);
+		}
+		if (status == B_OK && fData->corner != NULL)
+			status = archive->AddMessage("r5:corner", fData->corner);
 	}
 	return status;
 }
@@ -299,6 +395,85 @@ bool
 BChoiceCard::IconAbove() const
 {
 	return fData != NULL && fData->iconAbove;
+}
+
+
+void
+BChoiceCard::SetPicture(const BBitmap* picture)
+{
+	if (fData == NULL)
+		return;
+	delete fData->picture;
+	fData->picture = NULL;
+	if (picture != NULL && picture->IsValid()) {
+		fData->picture = new(std::nothrow) BBitmap(*picture, (uint32)0);
+		if (fData->picture != NULL && !fData->picture->IsValid()) {
+			delete fData->picture;
+			fData->picture = NULL;
+		}
+	}
+	InvalidateLayout();
+	Invalidate();
+}
+
+
+const BBitmap*
+BChoiceCard::Picture() const
+{
+	return fData != NULL ? fData->picture : NULL;
+}
+
+
+void
+BChoiceCard::SetCornerAction(BMessage* message)
+{
+	if (fData == NULL) {
+		delete message;
+		return;
+	}
+	if (message == fData->corner)
+		return;
+	delete fData->corner;
+	fData->corner = message;
+	fData->cornerPressed = false;
+	Invalidate();
+}
+
+
+void
+BChoiceCard::SetDashedBorder(bool dashed)
+{
+	if (fData == NULL || fData->dashed == dashed)
+		return;
+	fData->dashed = dashed;
+	Invalidate();
+}
+
+
+bool
+BChoiceCard::DashedBorder() const
+{
+	return fData != NULL && fData->dashed;
+}
+
+
+BMessage*
+BChoiceCard::CornerAction() const
+{
+	return fData != NULL ? fData->corner : NULL;
+}
+
+
+BRect
+BChoiceCard::CornerFrame() const
+{
+	if (fData == NULL || fData->corner == NULL)
+		return BRect();
+	BRect bounds = Bounds();
+	float side = px(kCornerSide);
+	float inset = px(kCornerInset);
+	return BRect(bounds.right - inset - side + 1, bounds.top + inset,
+		bounds.right - inset, bounds.top + inset + side - 1);
 }
 
 
@@ -432,6 +607,22 @@ BChoiceCard::_HeightFor(float width)
 {
 	if (fData == NULL)
 		return px(40);
+	if (fData->picture != NULL) {
+		// SetPicture(): the picture, then one line of title and one of
+		// summary.
+		BFont title;
+		BFont summary;
+		picture_fonts(title, summary);
+		font_height titleHeight;
+		title.GetHeight(&titleHeight);
+		font_height summaryHeight;
+		summary.GetHeight(&summaryHeight);
+		float height = px(kPictureInset) + picture_height(fData->picture, width)
+			+ px(kPictureGap) + ceilf(titleHeight.ascent + titleHeight.descent);
+		if (!fData->summary.IsEmpty())
+			height += ceilf(summaryHeight.ascent + summaryHeight.descent);
+		return ceilf(height + px(kPictureBottom));
+	}
 	metrics m = metrics_for(fData->marker);
 	if (fData->iconAbove) {
 		// The marker's row, the icon, 20 pixels, the title; with a summary
@@ -545,7 +736,65 @@ BChoiceCard::Draw(BRect updateRect)
 		StrokeRoundRect(bounds.InsetByCopy(1, 1), radius, radius);
 	} else {
 		SetHighColor(border);
-		StrokeRoundRect(bounds, radius, radius);
+		if (fData->dashed)
+			r5ui_stroke_dashed_round(this, bounds, radius);
+		else
+			StrokeRoundRect(bounds, radius, radius);
+	}
+
+	if (fData->picture != NULL) {
+		// SetPicture(): the picture across the top, scaled to the card's
+		// width; the title and the summary left under it, one line each.
+		float inset = px(kPictureInset);
+		float pictureHeight = picture_height(fData->picture,
+			bounds.Width() + 1);
+		BRect dest(bounds.left + inset, bounds.top + inset,
+			bounds.right - inset, bounds.top + inset + pictureHeight - 1);
+		SetDrawingMode(B_OP_ALPHA);
+		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+		DrawBitmap(fData->picture, fData->picture->Bounds(), dest,
+			B_FILTER_BITMAP_BILINEAR);
+		if (!enabled) {
+			// at half strength, as the rest of a card that is turned off
+			rgb_color veil = base;
+			veil.alpha = 128;
+			SetBlendingMode(B_CONSTANT_ALPHA, B_ALPHA_OVERLAY);
+			SetHighColor(veil);
+			FillRect(dest);
+		}
+
+		BFont title;
+		BFont summary;
+		picture_fonts(title, summary);
+		font_height titleHeight;
+		title.GetHeight(&titleHeight);
+		font_height summaryHeight;
+		summary.GetHeight(&summaryHeight);
+		float textWidth = std::max(0.0f, dest.Width() + 1);
+		SetDrawingMode(B_OP_OVER);
+		SetLowColor(base);
+		float y = dest.bottom + 1 + px(kPictureGap) + ceilf(titleHeight.ascent);
+		BString label(Label() != NULL ? Label() : "");
+		title.TruncateString(&label, B_TRUNCATE_END, textWidth);
+		SetFont(&title);
+		SetHighColor(text);
+		DrawString(label.String(), BPoint(dest.left, y));
+		if (!fData->summary.IsEmpty()) {
+			BString line(fData->summary);
+			line.ReplaceAll('\n', ' ');
+			summary.TruncateString(&line, B_TRUNCATE_END, textWidth);
+			y += ceilf(titleHeight.descent) + ceilf(summaryHeight.ascent);
+			SetFont(&summary);
+			SetHighColor(second);
+			DrawString(line.String(), BPoint(dest.left, y));
+		}
+		SetDrawingMode(B_OP_COPY);
+		SetFont(be_plain_font);
+		if (fData->corner != NULL) {
+			draw_corner_badge(this, CornerFrame(), fData->cornerPressed,
+				enabled, backdrop);
+		}
+		return;
 	}
 
 	if (fData->iconAbove) {
@@ -624,6 +873,10 @@ BChoiceCard::Draw(BRect updateRect)
 		}
 		SetDrawingMode(B_OP_COPY);
 		SetFont(be_plain_font);
+		if (fData->corner != NULL) {
+			draw_corner_badge(this, CornerFrame(), fData->cornerPressed,
+				enabled, backdrop);
+		}
 		return;
 	}
 
@@ -761,6 +1014,10 @@ BChoiceCard::Draw(BRect updateRect)
 
 	SetDrawingMode(B_OP_COPY);
 	SetFont(be_plain_font);
+	if (fData->corner != NULL) {
+		draw_corner_badge(this, CornerFrame(), fData->cornerPressed, enabled,
+			backdrop);
+	}
 }
 
 
@@ -771,6 +1028,13 @@ BChoiceCard::MouseDown(BPoint where)
 		return;
 	if (!IsFocus())
 		MakeFocus(true);
+	if (fData->corner != NULL && CornerFrame().Contains(where)) {
+		// the badge: its own action, not the choice
+		fData->cornerPressed = true;
+		SetMouseEventMask(B_POINTER_EVENTS, B_LOCK_WINDOW_FOCUS);
+		Invalidate(CornerFrame());
+		return;
+	}
 	fData->pressed = true;
 	SetMouseEventMask(B_POINTER_EVENTS, B_LOCK_WINDOW_FOCUS);
 	Invalidate();
@@ -780,6 +1044,14 @@ BChoiceCard::MouseDown(BPoint where)
 void
 BChoiceCard::MouseUp(BPoint where)
 {
+	if (fData != NULL && fData->cornerPressed) {
+		fData->cornerPressed = false;
+		Invalidate();
+		if (fData->corner != NULL && IsEnabled()
+			&& CornerFrame().Contains(where))
+			Invoke(fData->corner);
+		return;
+	}
 	if (fData == NULL || !fData->pressed)
 		return;
 	fData->pressed = false;
@@ -810,6 +1082,11 @@ BChoiceCard::KeyDown(const char* bytes, int32 numBytes)
 {
 	if (numBytes == 1 && (bytes[0] == B_SPACE || bytes[0] == B_ENTER)) {
 		_Choose();
+		return;
+	}
+	if (numBytes == 1 && bytes[0] == B_DELETE && fData != NULL
+		&& fData->corner != NULL && IsEnabled()) {
+		Invoke(fData->corner);
 		return;
 	}
 	BControl::KeyDown(bytes, numBytes);
@@ -863,7 +1140,8 @@ BChoiceCard::FrameResized(float width, float height)
 void
 BChoiceCard::GetPreferredSize(float* width, float* height)
 {
-	float w = px(320);
+	// A picture card is one of a grid (the Theme page has five in a row).
+	float w = fData != NULL && fData->picture != NULL ? px(146) : px(320);
 	if (width != NULL)
 		*width = w;
 	if (height != NULL)
@@ -881,6 +1159,12 @@ BChoiceCard::MinSize()
 	// as the card at 200 pixels, and BLayoutItem::AlignInFrame() centred
 	// the card, at the height for its real width, in that taller row: a
 	// gray gap between the cards (Installer, 7 Dec 2026).
+	if (fData != NULL && fData->picture != NULL) {
+		// The picture grows with the width: the least height is the one
+		// at the least width.
+		return BLayoutUtils::ComposeSize(ExplicitMinSize(),
+			BSize(px(90), _HeightFor(px(90))));
+	}
 	float height = _HeightFor(kWidestText);
 	return BLayoutUtils::ComposeSize(ExplicitMinSize(),
 		BSize(px(200), height));
