@@ -154,8 +154,9 @@ status_t r5_driver_settings_read(const char* fileName, const char* key, BString&
 status_t r5_driver_settings_write(const char* fileName, const char* const* keys, int32 keyCount,
 	const char* lines, bool replaceFile);</div>
 				<p>These calls handle driver settings, the files a driver reads with
-				<code class="inline">load_driver_settings()</code>. The kernel reads them from the administrator's <code class="inline">config/settings/kernel/drivers</code>,
-				not from the signed-in person's home, so these calls always use that folder. <code class="inline">writable</code>
+				<code class="inline">load_driver_settings()</code>. The kernel reads them from <code class="inline">/boot/system/settings/kernel/drivers</code>,
+				not from the signed-in person's home, so these calls always use that folder (and, until R5 2027.1, read a
+				file that is not there yet from the old <code class="inline">/boot/home/config/settings/kernel/drivers</code>). <code class="inline">writable</code>
 				says whether this program may write there itself. <code class="inline">read</code> gives the text after
 				<code class="inline">key</code> on its line, or <code class="inline">B_NAME_NOT_FOUND</code>.
 				<code class="inline">write</code> replaces the lines that start with one of <code class="inline">keys</code>
