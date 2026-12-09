@@ -15,7 +15,11 @@
 #include "ConfigWindow.h"
 
 #include <limits.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <stdio.h>
+// SPDX-SnippetEnd
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -207,10 +211,18 @@ write_print_setup(const BMessage& all)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 ConfigWindow::ConfigWindow(config_setup_kind kind, const char* printer,
 	BMessage* request)
+// SPDX-SnippetEnd
 	:
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	BWindow(BRect(30, 30, 40, 40),
+	// SPDX-SnippetEnd
 		B_TRANSLATE("Page setup"),
 		B_TITLED_WINDOW,
 		B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_AUTO_UPDATE_SIZE_LIMITS
@@ -419,10 +431,18 @@ ConfigWindow::MessageReceived(BMessage* m)
 			break;
 		}
 		case kMsgUseDefaults:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			UseDriverDefaults(true);
+			// SPDX-SnippetEnd
 			break;
 		case MSG_OK:
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		{
+		// SPDX-SnippetEnd
 			UpdateSettings(false);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -437,7 +457,11 @@ ConfigWindow::MessageReceived(BMessage* m)
 // SPDX-SnippetEnd
 			Quit();
 			break;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		}
+		// SPDX-SnippetEnd
 		case B_ABOUT_REQUESTED: AboutRequested();
 			break;
 		default:
@@ -546,9 +570,13 @@ ConfigWindow::GetDefaultSettings(BMessage& settings)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 ConfigWindow::PrinterForMimeType()
 {
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
@@ -599,7 +627,11 @@ ConfigWindow::SetupPrintersMenu(BMenu* menu)
 
 
 void
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 ConfigWindow::UseDriverDefaults(bool bringToFront)
+// SPDX-SnippetEnd
 {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
