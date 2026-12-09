@@ -61,6 +61,11 @@
 #include <String.h>
 #include <StringList.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <ctype.h>
+// SPDX-SnippetEnd
 #include <errno.h>
 #include <fcntl.h>
 #include <image.h>
@@ -2880,6 +2885,39 @@ is_r5_package(const BPackageKit::BPackageInfo& info)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Accounts and privilege audit P20 (9 Dec 2026): an interpreter runs what
+// it is given. Its package says nothing about the script, so the prompt
+// must not call it a verified publisher (with Yes as the default button).
+static bool
+is_interpreter(const char* path)
+{
+	const char* leaf = strrchr(path, '/');
+	leaf = leaf != NULL ? leaf + 1 : path;
+	static const char* const kInterpreters[] = {
+		"sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish", "env",
+		"python", "perl", "ruby", "lua", "luajit", "node", "php", "tclsh",
+		"wish", "awk", "gawk", "mawk", "busybox", "jam", "make"
+	};
+	for (size_t i = 0; i < sizeof(kInterpreters) / sizeof(kInterpreters[0]);
+			i++) {
+		size_t length = strlen(kInterpreters[i]);
+		if (strncmp(leaf, kInterpreters[i], length) != 0)
+			continue;
+		// "python3", "python3.12", "perl5.36": the name and a version.
+		const char* rest = leaf + length;
+		while (*rest != ' ' && (isdigit((unsigned char)*rest) || *rest == '.'))
+			rest++;
+		if (*rest == ' ')
+			return true;
+	}
+	return false;
+}
+// SPDX-SnippetEnd
+
+
 static bool
 program_origin(const char* path, BString& package, BString& publisher)
 {
@@ -2887,6 +2925,12 @@ program_origin(const char* path, BString& package, BString& publisher)
 		|| strncmp(path, "/boot/system/non-packaged/", 26) == 0) {
 		return false;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (is_interpreter(path))
+		return false;
+	// SPDX-SnippetEnd
 	fs_info fs;
 	if (fs_stat_dev(dev_for_path(path), &fs) != 0
 		|| strcmp(fs.fsh_name, "packagefs") != 0) {

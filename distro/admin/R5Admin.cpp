@@ -834,6 +834,65 @@ r5_admin_verify_password(const char* userName, const char* password)
 // press a real key or mouse button. A click is taken only while the real
 // button is down over the view; Enter and Space (which activate buttons)
 // only while that key is down on the focused view. Scripting is never taken.
+//
+// Accounts and privilege audit P4 (9 Dec 2026): the check looked only at
+// "raw_char", while BButton::KeyDown() acts on "bytes", and Tab with Option
+// moves the focus. A program sent "bytes" " " with "raw_char" 'a' and
+// pressed Yes. Now a key that activates or moves the focus (Enter, Space,
+// Tab, in "raw_char" or in "bytes"), a key with Command, Control or Option
+// (a shortcut) and Print Screen are taken only when "bytes" and "raw_char"
+// agree, the key gives that character in the keymap, and that key is down
+// now. Plain typing (a password) is not held to it: a quick typist lets go
+// before the window reads the key, and a typed letter does not answer.
+
+
+static bool
+admin_filter_activating(int32 character)
+{
+	return character == B_ENTER || character == B_SPACE || character == B_TAB;
+}
+
+
+//! True when  key gives the single byte  character in one of the maps
+//! of the current keymap.
+static bool
+admin_filter_key_gives(int32 key, char character)
+{
+	key_map* map = NULL;
+	char* chars = NULL;
+	get_key_map(&map, &chars);
+	if (map == NULL || chars == NULL) {
+		free(map);
+		free(chars);
+		return false;
+	}
+	const int32* tables[] = {
+		map->normal_map, map->shift_map, map->caps_map,
+		map->caps_shift_map, map->option_map, map->option_shift_map,
+		map->option_caps_map, map->option_caps_shift_map, map->control_map
+	};
+	bool gives = false;
+	for (size_t i = 0; !gives && i < sizeof(tables) / sizeof(tables[0]);
+			i++) {
+		int32 offset = tables[i][key];
+		if (offset >= 0 && chars[offset] == 1 && chars[offset + 1] == character)
+			gives = true;
+	}
+	free(map);
+	free(chars);
+	return gives;
+}
+
+
+static bool
+admin_filter_key_is_down(int32 key)
+{
+	key_info info;
+	return key >= 0 && key < 128 && get_key_info(&info) == B_OK
+		&& (info.key_states[key >> 3] & (1 << (7 - (key & 7)))) != 0;
+}
+
+
 static filter_result
 r5_admin_input_filter(BMessage* message, BHandler** target,
 	BMessageFilter* filter)
@@ -869,13 +928,23 @@ r5_admin_input_filter(BMessage* message, BHandler** target,
 		case B_UNMAPPED_KEY_DOWN:
 		{
 			int32 rawChar = message->GetInt32("raw_char", 0);
-			if (rawChar != B_ENTER && rawChar != B_SPACE)
+			const char* bytes = NULL;
+			int32 byte = 0;
+			if (message->FindString("bytes", &bytes) == B_OK && bytes != NULL)
+				byte = (uint8)bytes[0];
+			int32 modifiers = message->GetInt32("modifiers", 0);
+			bool activating = admin_filter_activating(rawChar)
+				|| admin_filter_activating(byte);
+			bool shortcut = (modifiers
+				& (B_COMMAND_KEY | B_CONTROL_KEY | B_OPTION_KEY)) != 0;
+			bool printKey = rawChar == B_FUNCTION_KEY || byte == B_FUNCTION_KEY;
+			if (!activating && !shortcut && !printKey)
 				break;
 			int32 key = message->GetInt32("key", -1);
-			key_info info;
-			if (key < 0 || key >= 128 || get_key_info(&info) != B_OK
-				|| (info.key_states[key >> 3]
-					& (1 << (7 - (key & 7)))) == 0) {
+			if (!admin_filter_key_is_down(key))
+				return B_SKIP_MESSAGE;
+			if (activating && (byte != rawChar
+					|| !admin_filter_key_gives(key, (char)rawChar))) {
 				return B_SKIP_MESSAGE;
 			}
 			// A real key goes to the focus view (or the window). A program
