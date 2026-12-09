@@ -433,6 +433,18 @@ The Spelling Kit (`libr5spell.so`, `distro/spelling`) is R5's own code, MIT, cop
 | `hyph-fr` | hyph-utf8, Copyright 1994-2002 Daniel Flipo, Bernard Gaulle, 2016 Arthur Reutenauer | MIT |
 | `hyph-de-1996` | hyph-utf8, Copyright (c) 2013-2024 Stephan Hennig, Werner Lemberg, Günter Milde, Sander van Geloven, Georg Pfeiffer, Gisbert W. Selke, Tobias Wendorf, Keno Wehr | MIT |
 
+## Project documents
+
+### Contributor Covenant
+
+Location: `CODE_OF_CONDUCT.md`. Not part of the image.
+
+| Piece | Project | License |
+|---|---|---|
+| Code of conduct | Contributor Covenant, version 2.1 (https://www.contributor-covenant.org/version/2/1/code_of_conduct.html). Unmodified apart from the contact for reports. | CC-BY-4.0 |
+
+The attribution is the last section of the file itself. The license text is `LICENSES/CC-BY-4.0.txt`. The website repository carries the same file.
+
 ## Built outside this repository, not in the image
 
 ### VirtualBox Guest Additions 7.2.22
