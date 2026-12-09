@@ -49,17 +49,33 @@ Object::PutUSBID(bool waitForIdle)
 void
 Object::WaitForIdle()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// An isochronous transfer can finish several frames after it was
 	// cancelled. Two milliseconds is not enough. 5000 tries is half a
 	// second. Do not use the 2 second budget from the original note.
 	int32 retries = 5000;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Beckman
+	// SPDX-License-Identifier: MIT
 	while (CountReferences() != 1 && retries-- > 0)
+	// SPDX-SnippetEnd
 		snooze(100);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// The post-decrement is skipped when the count test short-circuits,
 	// so an object that went idle on the last try left retries at 0 and
 	// the old test panicked on a wait that had succeeded.
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Beckman
+	// SPDX-License-Identifier: MIT
 	if (CountReferences() != 1)
+	// SPDX-SnippetEnd
 		panic("USB object did not become idle! @! calling -m usb");
 }
 

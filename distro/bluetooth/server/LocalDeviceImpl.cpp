@@ -412,9 +412,6 @@ LocalDeviceImpl::HandleUnexpectedEvent(struct hci_event_header* event)
 				NULL);
 			break;
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-		// SPDX-License-Identifier: MIT
 		// Also without a petition: Numeric Comparison needs the device's
 		// IO capability (review of the third stick boot).
 		case HCI_EVENT_IO_CAPABILITY_RESPONSE:
@@ -422,7 +419,6 @@ LocalDeviceImpl::HandleUnexpectedEvent(struct hci_event_header* event)
 				JumpEventHeader<struct hci_ev_io_capability_response>(event),
 				NULL);
 			break;
-		// SPDX-SnippetEnd
 
 		case HCI_EVENT_USER_CONFIRMATION_REQUEST:
 			UserConfirmationRequest(
