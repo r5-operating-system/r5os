@@ -17,6 +17,7 @@ FILES = (
     # R5: the sender of a node message (root services audit R16)
     "src/kits/media/Controllable.cpp",
     "src/kits/media/BufferProducer.cpp",
+    "src/kits/media/BufferConsumer.cpp",
     "headers/private/media/R5MediaSender.h",
     "src/kits/media/DefaultMediaTheme.cpp",
     "src/kits/media/MediaFormats.cpp",

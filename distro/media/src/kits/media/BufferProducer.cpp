@@ -22,6 +22,17 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include "R5MediaSender.h"
+
+
+// A microphone, a line in or a camera records the room: only the person
+// whose desktop is shown connects, disconnects, mutes or changes one (root
+// services audit R16).
+static bool
+r5_may_change_recording(uint64 kinds)
+{
+	return (kinds & B_PHYSICAL_INPUT) == 0
+		|| BPrivate::media::message_sender_is_shown();
+}
 // SPDX-SnippetEnd
 
 
@@ -197,8 +208,7 @@ BBufferProducer::HandleMessage(int32 message, const void* data, size_t size)
 			// A microphone, a line in or a camera records the room: only
 			// the person whose desktop is shown connects one (root services
 			// audit R16).
-			if ((Kinds() & B_PHYSICAL_INPUT) != 0
-				&& !BPrivate::media::message_sender_is_shown()) {
+			if (!r5_may_change_recording(Kinds())) {
 				request->SendReply(B_NOT_ALLOWED, &reply, sizeof(reply));
 				return B_OK;
 			}
@@ -216,6 +226,14 @@ BBufferProducer::HandleMessage(int32 message, const void* data, size_t size)
 				= static_cast<const producer_connect_request*>(data);
 			producer_connect_reply reply;
 			memcpy(reply.name, request->name, B_MEDIA_NAME_LENGTH);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!r5_may_change_recording(Kinds())) {
+				request->SendReply(B_NOT_ALLOWED, &reply, sizeof(reply));
+				return B_OK;
+			}
+			// SPDX-SnippetEnd
 			Connect(request->error, request->source, request->destination,
 				request->format, reply.name);
 			request->SendReply(B_OK, &reply, sizeof(reply));
@@ -227,6 +245,14 @@ BBufferProducer::HandleMessage(int32 message, const void* data, size_t size)
 			const producer_disconnect_request* request
 				= static_cast<const producer_disconnect_request*>(data);
 			producer_disconnect_reply reply;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!r5_may_change_recording(Kinds())) {
+				request->SendReply(B_NOT_ALLOWED, &reply, sizeof(reply));
+				return B_OK;
+			}
+			// SPDX-SnippetEnd
 			Disconnect(request->source, request->destination);
 			request->SendReply(B_OK, &reply, sizeof(reply));
 			return B_OK;
@@ -291,6 +317,25 @@ BBufferProducer::HandleMessage(int32 message, const void* data, size_t size)
 			const producer_set_buffer_group_command* command
 				= static_cast<const producer_set_buffer_group_command*>(data);
 			node_request_completed_command replycommand;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!r5_may_change_recording(Kinds())) {
+				if (command->destination == media_destination::null)
+					return B_OK;
+				replycommand.info.what
+					= media_request_info::B_SET_OUTPUT_BUFFERS_FOR;
+				replycommand.info.change_tag = command->change_tag;
+				replycommand.info.status = B_NOT_ALLOWED;
+				replycommand.info.cookie = NULL;
+				replycommand.info.user_data = command->user_data;
+				replycommand.info.source = command->source;
+				replycommand.info.destination = command->destination;
+				SendToPort(command->destination.port, NODE_REQUEST_COMPLETED,
+					&replycommand, sizeof(replycommand));
+				return B_OK;
+			}
+			// SPDX-SnippetEnd
 			BBufferGroup *group;
 			group = command->buffer_count != 0
 				? new BBufferGroup(command->buffer_count, command->buffers)
@@ -325,8 +370,16 @@ BBufferProducer::HandleMessage(int32 message, const void* data, size_t size)
 					const producer_format_change_requested_command*>(data);
 			node_request_completed_command replycommand;
 			replycommand.info.format = command->format;
-			status_t status = FormatChangeRequested(command->source,
-				command->destination, &replycommand.info.format, NULL);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t status = B_NOT_ALLOWED;
+			if (r5_may_change_recording(Kinds())) {
+				status = FormatChangeRequested(command->source,
+					command->destination, &replycommand.info.format, NULL);
+			}
+			// SPDX-SnippetEnd
+
 			if (command->destination == media_destination::null)
 				return B_OK;
 			replycommand.info.what
@@ -403,13 +456,26 @@ BBufferProducer::HandleMessage(int32 message, const void* data, size_t size)
 			const producer_enable_output_command* command
 				= static_cast<const producer_enable_output_command*>(data);
 			node_request_completed_command replycommand;
-			EnableOutput(command->source, command->enabled, NULL);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t status = B_NOT_ALLOWED;
+			if (r5_may_change_recording(Kinds())) {
+				EnableOutput(command->source, command->enabled, NULL);
+				status = B_OK;
+			}
+			// SPDX-SnippetEnd
 			if (command->destination == media_destination::null)
 				return B_OK;
 
 			replycommand.info.what = media_request_info::B_SET_OUTPUT_ENABLED;
 			replycommand.info.change_tag = command->change_tag;
-			replycommand.info.status = B_OK;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			replycommand.info.status = status;
+			// SPDX-SnippetEnd
+
 			//replycommand.info.cookie
 			replycommand.info.user_data = command->user_data;
 			replycommand.info.source = command->source;
