@@ -826,7 +826,7 @@ Since November 2026 every one of these calls reaches Login through `r5_admin_sen
 
 `libr5admin.so`, header `<R5Admin.h>`, source `distro/admin`, MIT, in both images.
 
-**Look here first** for any request that a service carries out because of who sent it (an administrator, uid 0, a program with an unlock grant). Do not decide by `BMessage::ReturnAddress()` or `IsSourceRemote()`: the reply messenger is whatever the sender chose, also the messenger of Login or of another uid 0 program. Login and bluetooth_server decided that way until November 2026, so any program could act as an administrator. The kernel gives the uid, group and team of the writer of each port message (`get_port_message_info_etc()`), and nobody can change those.
+**Look here first** for any request that a service carries out because of who sent it (an administrator, uid 0, a program with an unlock grant). Do not decide by `BMessage::ReturnAddress()` or `IsSourceRemote()`: the reply messenger is whatever the sender chose, also the messenger of Login or of another uid 0 program. Login and bluetooth_server decided that way until November 2026, so any program could act as an administrator. The kernel gives the uid, group and team of the writer of each port message together with the message (`_kern_r5_read_port_with_info_etc()`, `docs/KERNEL.md`, "Ports"), nobody can change those, and only the team that owns or made a port, or uid 0, can read it.
 
 | Call | What it does |
 |---|---|

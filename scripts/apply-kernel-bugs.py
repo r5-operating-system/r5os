@@ -34,8 +34,12 @@ def install_kernel_sources() -> None:
         "src/system/kernel/arch/x86/64/arch.S",
         "src/system/kernel/arch/x86/64/stubs.S",
         "src/system/kernel/arch/x86/64/thread.cpp",
-        # R5: port messages are wiped when freed (issue #5043)
+        # R5: port messages are wiped when freed (issue #5043); only the
+        # team that owns or made a port, or uid 0, reads, closes, deletes
+        # or gives it away, and _kern_r5_read_port_with_info_etc() (accounts
+        # audit P2, docs/KERNEL.md "Ports")
         "src/system/kernel/port.cpp",
+        "headers/private/kernel/port.h",
         "src/system/kernel/signal.cpp",
         "src/system/kernel/team.cpp",
         "src/system/kernel/thread.cpp",
@@ -816,6 +820,33 @@ def install_iommu() -> None:
         raise SystemExit(f"{jam}: iommu SubInclude is not there exactly once")
 
 
+def install_port_rights_test() -> None:
+    """port_rights_test (accounts audit P2, docs/KERNEL.md "Ports"): the
+    lead's check of the port rules, in /bin of the regular image like the
+    Bluetooth tests."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    (HAIKU / "src/bin/port_rights_test").mkdir(exist_ok=True)
+    for name in ("Jamfile", "port_rights_test.cpp"):
+        relative = "src/bin/port_rights_test/" + name
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "port_rights_test")
+    jam = HAIKU / "src/bin/Jamfile"
+    jam_line = "SubInclude HAIKU_TOP src bin port_rights_test ;\n"
+    anchor = "SubInclude HAIKU_TOP src bin writembr ;\n"
+    insert_once(jam, anchor, anchor + jam_line, jam_line,
+        "port_rights_test jam")
+    image = HAIKU / "build/jam/images/definitions/regular"
+    image_line = "SYSTEM_BIN += port_rights_test ;\n"
+    anchor = "SYSTEM_BIN += userguide quicktour welcome ;\n"
+    insert_once(image, anchor, anchor + image_line, image_line,
+        "port_rights_test image")
+    for path, line in ((jam, jam_line), (image, image_line)):
+        count = path.read_text(encoding="utf-8").count(line)
+        if count != 1:
+            raise SystemExit(f"{path}: {line.strip()!r} appears {count} "
+                "times")
+
+
 def main() -> int:
     install_smp_boot()
     install_kernel_sources()
@@ -832,6 +863,7 @@ def main() -> int:
     install_fat()
     install_exfat()
     install_iommu()
+    install_port_rights_test()
     # i2c_hid (RenkuOS b37a078925) and x86_acpi_cstates (air/OS 2c48d1ae0)
     # are listed in the native build/jam/packages/Haiku in distro/desktop.
     return 0
