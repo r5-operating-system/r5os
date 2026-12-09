@@ -471,6 +471,9 @@ def draft(args: argparse.Namespace) -> None:
         if (NOTES_DIR / name).is_file() and DRAFT_MARK in notes_text(name) and not args.draft_text_ok:
             die(f"distro/release/{name} is still a draft the owner has not "
                 "approved (--draft-text-ok for a test draft)")
+        if (NOTES_DIR / name).is_file() and "<!-- check:" in notes_text(name)                 and not args.draft_text_ok:
+            die(f"distro/release/{name} has a line marked <!-- check: ...: "
+                "confirm it on the stick, then remove the mark (or the line)")
     commit = gh("api", f"repos/{REPO}/commits/{meta['commit']}",
         "--jq", ".sha").strip()
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
