@@ -47,6 +47,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <fs/r5_ref_access.h>
+#include <fs_query.h>
 // SPDX-SnippetEnd
 #include <KPath.h>
 #include <lock.h>
@@ -2785,10 +2786,12 @@ out:
 	the directory and on every directory above it, across mount points, up
 	to the root.
 
-	The subject is the team the check is made for. NULL is the calling
+	The subject is the person the check is made for. NULL is the calling
 	thread: it uses the file system's access() hook, exactly like
-	vnode_path_to_vnode(). Another team (a live query owner) is checked with
-	the same check_access_permissions() rules against the node's stat.
+	vnode_path_to_vnode(). Another subject (the opener of a live query, the
+	team of a node watcher) is checked with the same
+	check_access_permissions() rules against the node's stat, for the uid
+	given and the groups of the team; a team of NULL (gone) is in no group.
 */
 struct r5_access_subject {
 	uid_t	uid;
@@ -2904,10 +2907,13 @@ r5_check_dir_ref_reachable(dev_t device, ino_t directory)
 /*!	Drops the query results whose directory the calling thread may not
 	reach, and packs the rest. Returns the number kept. Results of one
 	directory usually follow each other, so the last answer is reused.
+	A directory that may be reached is passed on to the registration of the
+	live query (\a cookie), see r5_live_query_note_reachable().
 */
 static uint32
-r5_filter_query_entries(struct dirent* buffer, uint32 count)
+r5_filter_query_entries(void* cookie, struct dirent* buffer, uint32 count)
 {
+	const team_id reader = team_get_current_team_id();
 	dev_t lastDevice = -1;
 	ino_t lastDirectory = -1;
 	bool lastAllowed = false;
@@ -2924,6 +2930,10 @@ r5_filter_query_entries(struct dirent* buffer, uint32 count)
 			lastDirectory = entry->d_pino;
 			lastAllowed = r5_check_dir_ref_reachable(lastDevice,
 				lastDirectory) == B_OK;
+			if (lastAllowed) {
+				r5_live_query_note_reachable(cookie, reader, lastDevice,
+					lastDirectory);
+			}
 		}
 
 		if (lastAllowed) {
@@ -2974,23 +2984,22 @@ r5_vfs_check_node_reachable(dev_t device, ino_t node)
 
 
 status_t
-r5_vfs_check_dir_reachable_for_team(dev_t device, ino_t directory,
-	team_id teamID)
+r5_vfs_check_dir_reachable_for(dev_t device, ino_t directory, team_id teamID,
+	uid_t uid, bool canWait)
 {
-	Team* team = Team::Get(teamID);
-	if (team == NULL)
-		return B_BAD_TEAM_ID;
-	BReference<Team> teamReference(team, true);
-
-	if (team->effective_uid == 0)
+	if (uid == 0)
 		return B_OK;
 
+	// the team gives the groups; when it is gone, it is in no group
+	Team* team = Team::Get(teamID);
+	BReference<Team> teamReference(team, true);
+
 	struct vnode* vnode;
-	status_t status = get_vnode(device, directory, &vnode, true, false);
+	status_t status = get_vnode(device, directory, &vnode, canWait, false);
 	if (status != B_OK)
 		return status;
 
-	r5_access_subject subject = { team->effective_uid, team };
+	r5_access_subject subject = { uid, team };
 	status = r5_check_dir_reachable(vnode, &subject);
 	put_vnode(vnode);
 	return status;
@@ -4335,7 +4344,7 @@ r5_check_access_permissions_as(int accessMode, mode_t mode, gid_t nodeGroupID,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	} else if (is_in_group(team, nodeGroupID)) {
+	} else if (team != NULL && is_in_group(team, nodeGroupID)) {
 	// SPDX-SnippetEnd
 		// user is in owning group
 		permissions = groupPermissions;
@@ -7746,6 +7755,11 @@ query_open(dev_t device, const char* query, uint32 flags, port_id port,
 {
 	struct fs_mount* mount;
 	void* cookie;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	void* r5Registration = NULL;
+	// SPDX-SnippetEnd
 
 	FUNCTION(("query_open(device = %" B_PRId32 ", query = \"%s\", kernel = %d)\n",
 		device, query, kernel));
@@ -7759,10 +7773,39 @@ query_open(dev_t device, const char* query, uint32 flags, port_id port,
 		goto error;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: folders by reference (docs/MULTIUSER.md). A live query of a
+	// person is only opened on a port that person may read, and its notices
+	// are checked against the person who opened it, never against the
+	// port's owner (who may be a uid 0 team the port was given to). The
+	// opener is registered before the file system can send a notice.
+	if (r5_ref_check_needed(kernel) && port >= 0
+		&& (flags & B_LIVE_QUERY) != 0) {
+		status = r5_port_check_use(port);
+		if (status != B_OK)
+			goto error;
+
+		status = r5_live_query_register(device, port, token,
+			team_get_current_team_id(), geteuid(), &r5Registration);
+		if (status != B_OK)
+			goto error;
+	}
+	// SPDX-SnippetEnd
+
 	status = FS_MOUNT_CALL(mount, open_query, query, flags, port, token,
 		&cookie);
 	if (status != B_OK)
 		goto error;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// before the descriptor exists, so query_free_fd() always finds it
+	if (r5Registration != NULL)
+		r5_live_query_set_cookie(r5Registration, cookie);
+	// SPDX-SnippetEnd
 
 	// get fd for the index directory
 	int fd;
@@ -7773,10 +7816,23 @@ query_open(dev_t device, const char* query, uint32 flags, port_id port,
 	status = fd;
 
 	// something went wrong
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (r5Registration != NULL)
+		r5_live_query_detach(cookie);
+	// SPDX-SnippetEnd
 	FS_MOUNT_CALL(mount, close_query, cookie);
 	FS_MOUNT_CALL(mount, free_query_cookie, cookie);
 
 error:
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// after the file system freed the query: no notice can follow
+	if (r5Registration != NULL)
+		r5_live_query_unregister(r5Registration);
+	// SPDX-SnippetEnd
 	put_mount(mount);
 	return status;
 }
@@ -7802,7 +7858,21 @@ query_free_fd(struct file_descriptor* descriptor)
 	struct fs_mount* mount = descriptor->u.mount;
 
 	if (mount != NULL) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// R5: the opener stays registered until the file system freed the
+		// query, so every notice it sends is still checked; the cookie is
+		// detached first, because the address may be reused right after.
+		void* r5Registration = r5_live_query_detach(descriptor->cookie);
+		// SPDX-SnippetEnd
 		FS_MOUNT_CALL(mount, free_query_cookie, descriptor->cookie);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (r5Registration != NULL)
+			r5_live_query_unregister(r5Registration);
+		// SPDX-SnippetEnd
 		put_mount(mount);
 	}
 }
@@ -7831,7 +7901,8 @@ query_read(struct io_context* ioContext, struct file_descriptor* descriptor,
 				return status;
 			}
 
-			count = r5_filter_query_entries(buffer, count);
+			count = r5_filter_query_entries(descriptor->cookie, buffer,
+				count);
 			if (count > 0) {
 				*_count = count;
 				return B_OK;
