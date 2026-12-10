@@ -78,9 +78,6 @@ MSG_BACKUP_TICKED=r5bt
 MSG_ERASE_CONSENT=r5EC
 MSG_ERASE=r5EE
 MSG_WELCOME_NEXT=r5wn
-# vkQuake2's first start: "Download demo game data" (kMsgDownloadDemo,
-# distro/vkquake2/r5_first_start.cpp).
-MSG_Q2_DOWNLOAD=q2dl
 
 # Only if hey cannot choose Install R5: a click on its card. The welcome
 # panel is 800 x 580 at a 12 point font (install_px(), BootPromptWindow.cpp),
@@ -641,38 +638,33 @@ if want graphics; then
 	quit $ST
 	tidy
 
-	# vkQuake II needs the Quake II demo, which the image does not carry:
-	# its first start offers to download it (QEMU has internet). The shot
-	# of that window first, then the download, then the first level, opened
-	# from the console (` then "map base1").
-	if start /boot/system/apps/vkQuake2/vkQuake2; then
-		expect "$Q2"
-		both vkquake2-first-start
-		HEY -s $Q2 $MSG_Q2_DOWNLOAD of Window 0 > /dev/null 2>&1
-		settings=$(finddir B_USER_SETTINGS_DIRECTORY 2> /dev/null)
-		n=0
-		pak=""
-		while [ $n -lt 180 ]; do
-			pak=$(find "$settings" -path '*baseq2/pak0.pak' 2> /dev/null \
-				| head -n 1)
-			[ -n "$pak" ] && break
-			sleep 5; n=$((n + 1))
-		done
-		if [ -z "$pak" ]; then
-			note "vkquake2: no demo after $((n * 5)) s"
-			say "missing vkQuake2 demo download"
-		else
-			note "vkquake2: demo in $pak after $((n * 5)) s"
-			# The game starts by itself once the data is there.
-			sleep 60
+	# vkQuake II in the game. The host downloaded the official Quake II demo
+	# (the one the first start offers), checked its SHA-256, and planted its
+	# pak0.pak in shots-demo/q2 with the map to open. It goes where the
+	# first start puts it (<settings>/vkQuake2/baseq2), so the game starts
+	# at once; an autoexec.cfg there opens the map, and the console closes
+	# by itself when the level is loaded. Without the demo there is no
+	# shot: a console is no picture of the game.
+	q2=/boot/home/users/user/shots-demo/q2
+	if [ -f "$q2/pak0.pak" ] && [ -f "$q2/map" ]; then
+		level=$(cat "$q2/map")
+		base="$(finddir B_USER_SETTINGS_DIRECTORY)/vkQuake2/baseq2"
+		mkdir -p "$base"
+		cp "$q2/pak0.pak" "$base/pak0.pak"
+		printf 'map %s\n' "$level" > "$base/autoexec.cfg"
+		note "vkquake2: demo in $base, map $level"
+		if start /boot/system/apps/vkQuake2/vkQuake2 +map "$level"; then
+			expect "$Q2"
+			sleep 50
 			front $Q2
-			say "key grave_accent"; sleep 2
-			say "type map base1"; sleep 2
-			say "key ret"
-			sleep 90
+			sleep 5
 			both vkquake2
+			quit $Q2
 		fi
-		quit $Q2
+		rm -f "$base/autoexec.cfg"
+	else
+		note "vkquake2: no demo from the host; scene skipped"
+		say "missing vkQuake2 demo (the host could not download it)"
 	fi
 	tidy
 	expect "$ST"

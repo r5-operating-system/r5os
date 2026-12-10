@@ -33,7 +33,7 @@ as /boot/home/users/user/shots-run, the launch job, the demo files (made
 here: a letter and a review document for Writan, a PDF, a text file) in
 /boot/home/users/user/shots-demo, the UserBootscript, and the Try R5 marker
 (scripts/r5_try_image.py). QEMU: KVM, std VGA, usb-tablet, usernet with IPv4
-for Aomi and the vkQuake II demo, serial to OUT/serial-MODE.log, QMP. The
+for Aomi, serial to OUT/serial-MODE.log, QMP. The
 script follows the guest's "shots:" lines, and writes every screendump as
 OUT/png/NAME.png, lossless and at its own size. QEMU's screendump is the
 frame buffer itself: no window scaling, no compression, so the picture is
@@ -55,7 +55,10 @@ import shutil
 import socket
 import subprocess
 import sys
+import hashlib
+import struct
 import time
+import urllib.request
 import zipfile
 
 import r5_try_image
@@ -294,7 +297,7 @@ RECOVERY_KEYS = [["down"], ["ret"], ["down"], ["ret"]]
 RECOVERY_WAIT = 180
 
 # QEMU key names (qcodes) for "type": the letters, digits and a few signs
-# the guest types (a name, a password, a Quake II console command).
+# the guest types (a name, a password).
 SIGNS = {" ": ["spc"], "-": ["minus"], "_": ["shift", "minus"],
          ".": ["dot"], "/": ["slash"]}
 
@@ -312,6 +315,94 @@ def type_text(qmp, text):
             continue
         qmp.keys(names)
         time.sleep(0.08)
+
+
+# The official, unmodified Quake II demo, as vkQuake II's own first start
+# downloads it (distro/vkquake2/r5_first_start.cpp: kDemoUrlPrimary,
+# kDemoUrlFallback, kDemoExpectedSha256, kDemoExpectedBytes). It is fetched
+# here, checked, cached in OUT, and planted only into the screenshot copy of
+# the image; it is never committed and never in the real image.
+Q2_DEMO_URLS = (
+    "https://ftp.gwdg.de/pub/misc/ftp.idsoftware.com/idstuff/quake2/"
+    "q2-314-demo-x86.exe",
+    "http://deponie.yamagi.org/quake2/idstuff/q2-314-demo-x86.exe")
+Q2_DEMO_SHA256 = ("7ace5a43983f10d6bdc9d9b6e17a1032"
+                  "ba6223118d389bd170df89b945a04a1e")
+Q2_DEMO_BYTES = 39015499
+Q2_PAK = "Install/Data/baseq2/pak0.pak"
+
+
+def sha256_of(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def pak_maps(path):
+    """The maps in a Quake II pak (header "PACK", directory offset and
+    length, 64-byte entries of a 56-byte name, offset and length)."""
+    with open(path, "rb") as f:
+        magic, offset, length = struct.unpack("<4sii", f.read(12))
+        if magic != b"PACK":
+            return []
+        f.seek(offset)
+        table = f.read(length)
+    maps = []
+    for i in range(0, len(table) - 63, 64):
+        name = table[i:i + 56].split(b"\0", 1)[0].decode("latin-1")
+        if name.startswith("maps/") and name.endswith(".bsp"):
+            maps.append(name[5:-4])
+    return maps
+
+
+def fetch_q2_demo(out):
+    """OUT/q2-demo/pak0.pak from the checked demo archive, and the map to
+    open: demo1 when the pak has it, else its first map. (None, None) when
+    the download or the check fails; the reason is printed."""
+    cache = os.path.join(out, "q2-demo")
+    os.makedirs(cache, exist_ok=True)
+    archive = os.path.join(cache, "q2-314-demo-x86.exe")
+    pak = os.path.join(cache, "pak0.pak")
+    if not (os.path.exists(archive)
+            and os.path.getsize(archive) == Q2_DEMO_BYTES
+            and sha256_of(archive) == Q2_DEMO_SHA256):
+        if os.path.exists(pak):
+            os.remove(pak)
+        for url in Q2_DEMO_URLS:
+            print("vkquake2: downloading", url)
+            try:
+                with urllib.request.urlopen(url, timeout=60) as reply, \
+                        open(archive, "wb") as f:
+                    shutil.copyfileobj(reply, f)
+            except OSError as error:
+                print("vkquake2: download failed:", error)
+                continue
+            if (os.path.getsize(archive) == Q2_DEMO_BYTES
+                    and sha256_of(archive) == Q2_DEMO_SHA256):
+                break
+            print("vkquake2: wrong size or SHA-256 from", url)
+        else:
+            if os.path.exists(archive):
+                os.remove(archive)
+            return None, None
+    if not os.path.exists(pak):
+        # A ZIP self-extractor; only baseq2/pak0.pak is taken, no program.
+        try:
+            with zipfile.ZipFile(archive) as z, z.open(Q2_PAK) as src, \
+                    open(pak, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+        except (OSError, KeyError, zipfile.BadZipFile) as error:
+            print("vkquake2: no", Q2_PAK, "in the demo:", error)
+            if os.path.exists(pak):
+                os.remove(pak)
+            return None, None
+    maps = pak_maps(pak)
+    if not maps:
+        print("vkquake2: no maps in", pak)
+        return None, None
+    return pak, "demo1" if "demo1" in maps else maps[0]
 
 
 def plant(source, image, stage, mode, groups):
@@ -363,6 +454,21 @@ def plant(source, image, stage, mode, groups):
                      "mkdir " + HOME + "/shots-demo",
                      "mkdir " + HOME + "/shots-demo/Documents",
                      "mkdir " + HOME + "/shots-demo/Pictures"]
+        # The game's data for the vkquake2 scene, in shots-demo/q2; the
+        # guest copies it where the first start puts it, as the person.
+        if "graphics" in (groups.split(",") if groups else GROUPS):
+            pak, level = fetch_q2_demo(os.path.dirname(stage))
+            if pak:
+                with open(os.path.join(stage, "q2-map"), "w",
+                          newline="\n") as f:
+                    f.write(level + "\n")
+                commands += ["mkdir " + HOME + "/shots-demo/q2",
+                             "cp :%s %s/shots-demo/q2/pak0.pak" % (pak, HOME),
+                             "cp :%s/q2-map %s/shots-demo/q2/map"
+                             % (stage, HOME)]
+                print("vkquake2: demo planted, map", level)
+            else:
+                print("WARNING vkquake2: no demo; the scene is skipped")
         for folder in ("Documents", "Pictures"):
             for name in sorted(os.listdir(os.path.join(stage, "shots-demo",
                                                        folder))):

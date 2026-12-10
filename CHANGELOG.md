@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+
+## 2026-12-10 - Screenshots: vkQuake II in the game
+
+- **Problem:** the `vkquake2` shot showed the console with "Can't find maps/base1.bsp": the guest asked the game's first start to download the demo and then typed `map base1`, a map the demo does not have.
+- **Changed:** `scripts/qemu-screenshots.py` downloads the official, unmodified Quake II demo itself, from the addresses vkQuake II's first start uses, and checks its size and SHA-256 (`distro/vkquake2/r5_first_start.cpp`). It is cached in `generated/shots-<build>/q2-demo/`, only `baseq2/pak0.pak` is taken out, and the map is read from the pak (demo1). It is planted only in the screenshot copy of the image; `scripts/screenshots-guest.sh` copies it to `<settings>/vkQuake2/baseq2`, where the first start puts it, writes an `autoexec.cfg` with the map, starts the game, and takes `vkquake2` in light and dark. Without the download the scene is skipped with a note, never replaced by a console shot. The `vkquake2-first-start` shot is gone. The website caption carries the Quake II notice (`docs/SCREENSHOTS.md`).
+- **Limits:** not run yet; the lead runs it in QEMU. Whether vkQuake II passes `+map` on to the game is not known, so `autoexec.cfg` opens the map as well. The game runs on Lavapipe in QEMU; the wait before the shot is 50 seconds.
+
 ## 2026-12-10 - Tracker: the standard folders stay put and get their own icons
 
 - **Problem:** the owner asked (10 Dec 2026) that the standard folders of an account (Documents, Pictures, Videos, Downloads, Music) cannot be deleted, and that each gets its own icon like Home. Tracker let them be renamed, moved and put in the Trash. They had a plain folder icon; Downloads too, because Tracker looked for Haiku's `downloads` in lower case and R5 makes `Downloads`. Shift+Delete deleted even the Desktop folder: the delete task had no check, only the Trash path did.

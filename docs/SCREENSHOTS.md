@@ -40,8 +40,7 @@ scripts/qemu-screenshots.py <copy of r5-os.image> generated/shots-<build> [welco
 | `glassy` | Writan's glass menu bar, toolbar and side panel over a photo in ShowImage, strength Glassy |
 | `terminal` | Terminal |
 | `vulkan` | VulkanTeapot in front of About R5, overlapping its left edge |
-| `vkquake2-first-start` | vkQuake II's first start, which offers the demo |
-| `vkquake2` | vkQuake II in its first level, after the demo was downloaded |
+| `vkquake2` | vkQuake II in the game, on the demo's first map (demo1), with the official Quake II demo data. Website caption: "Quake II © 1997–2001 id Software, Inc. Quake is a trademark of id Software / ZeniMax Media. R5 is not affiliated with them." |
 | `about` | About R5 |
 | `settings-<page>` | Information, Display, Power, Game controllers, Notifications, Network, Wi-Fi, Bluetooth, Accounts, Wallpaper, Desktop and Deskbar, What's new |
 | `writan`, `writan-review` | Writan with the letter, and with the newsletter's tracked changes and comment |
@@ -70,5 +69,5 @@ The script makes its own demo files, so nothing personal is in view and every ru
 - Wi-Fi, Bluetooth and game controllers show their empty state.
 - Sign in is taken for Try R5's account, which has no password field. Sign in of an installed R5 would need a boot of the installed disk; that is not in the list.
 - The installer restarts ten seconds after Done and has no setting to wait. The guest pauses its team (SIGSTOP) for the Done shot and lets it go on afterwards; the progress shot is taken as soon as Stop shows. Neither of the two gets the window check, which takes seconds.
-- The vkQuake II demo is downloaded in every run (about 40 MB); without internet the game shot is listed as missing.
+- The vkQuake II scene uses the official, unmodified Quake II demo, the file vkQuake II's own first start downloads (same addresses, same SHA-256 and size, `r5_first_start.cpp`). The host downloads it once into `generated/shots-<build>/q2-demo/` (about 40 MB), checks it, takes only `baseq2/pak0.pak` out of it, and plants that only in the screenshot copy of the image; the guest puts it where the first start would, and an `autoexec.cfg` opens the map. It is never committed and never in the real image. Without the download there is no vkQuake II shot, not a shot of the console.
 - Switching people and the administrator prompt are not in the list yet.
