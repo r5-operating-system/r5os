@@ -251,8 +251,9 @@ process_options(tcp_segment_header &segment, net_buffer *buffer, size_t size)
 				// SPDX-SnippetBegin
 				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 				// SPDX-License-Identifier: MIT
-				// Ported from RenkuOS 203ec155d9.
-				if (option->length >= 2 && size >= option->length
+				// Ported from RenkuOS 203ec155d9; at least one block, as in
+				// Haiku 1a24ddffa67.
+				if (option->length > 2 && size >= option->length
 					&& (option->length - 2) % sizeof(tcp_sack) == 0) {
 				// SPDX-SnippetEnd
 					segment.options |= TCP_HAS_SACK;
@@ -543,11 +544,10 @@ tcp_close(net_protocol* protocol)
 }
 
 
-status_t
+void
 tcp_free(net_protocol* protocol)
 {
 	((TCPEndpoint*)protocol)->Free();
-	return B_OK;
 }
 
 
@@ -724,12 +724,7 @@ tcp_receive_data(net_buffer* buffer)
 	tcp_header& header = bufferHeader.Data();
 
 	uint16 headerLength = header.HeaderLength();
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
-	// Ported from RenkuOS 203ec155d9.
 	if (headerLength < sizeof(tcp_header) || headerLength > buffer->size)
-	// SPDX-SnippetEnd
 		return B_BAD_DATA;
 
 	if ((buffer->buffer_flags & NET_BUFFER_L4_CHECKSUM_VALID) == 0) {
@@ -808,12 +803,7 @@ tcp_error_received(net_error error, net_error_data* errorData, net_buffer* data)
 	tcp_header& header = bufferHeader.Data();
 
 	uint16 headerLength = header.HeaderLength();
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
-	// Ported from RenkuOS 203ec155d9.
-	if (headerLength < sizeof(tcp_header))
-	// SPDX-SnippetEnd
+	if (headerLength < sizeof(tcp_header) || headerLength > data->size)
 		return B_BAD_DATA;
 
 	EndpointManager* endpointManager = endpoint_manager_for(domain);
