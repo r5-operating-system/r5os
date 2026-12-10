@@ -538,21 +538,34 @@ if want desktop; then
 	both settings
 	quit $ST
 
+	# No theme card may read "(changed)" (owner, 10 Dec 2026): a Deskbar
+	# that differs from the chosen theme's own Deskbar marks the theme as
+	# changed (Themes.cpp, the Deskbar part). So each shot on the Theme page
+	# uses a built-in theme as it is, and a theme brings its own Deskbar.
 	page theme
-	# Standard floats away from the edges like every R5 Deskbar, with square
-	# corners; Round adds the rounded corners.
-	deskbar 0 0 0 1; deskbar_at 3; both deskbar-standard
-	deskbar 0 0 1 1; deskbar_at 3; both deskbar-round
+	# Standard is the Deskbar of the theme "R5": square, floating, top
+	# right. Never a square Deskbar under R5 Modern. Round is R5 Modern's.
+	$T theme "R5" light >> "$NOTES" 2>&1; deskbar_at 3; sleep 3
+	both deskbar-standard
+	$T theme "R5 Modern" light >> "$NOTES" 2>&1; deskbar_default; sleep 3
+	both deskbar-round
+	quit $ST
+	# The pill and the bar are layouts that no built-in theme has: they are
+	# taken beside the Desktop and Deskbar page, where the layout is chosen,
+	# not beside the theme cards.
+	page deskbar
 	deskbar 0 1 1 1; deskbar_at 3; both deskbar-pill
 	deskbar 0 2 1 1; deskbar_at 0; both deskbar-bar
 	deskbar_default
+	quit $ST
+	page theme
 	both theme
 	$T theme "R5" light >> "$NOTES" 2>&1; sleep 3
 	both windows-r5
 	$T theme "R5 Modern" light >> "$NOTES" 2>&1; sleep 3
 	both windows-modern
-	$T theme "Classic (Haiku)" light >> "$NOTES" 2>&1
-	deskbar 1 0 1 1; deskbar_at 3; sleep 3
+	# Classic brings its own Deskbar (Classic, not floating).
+	$T theme "Classic (Haiku)" light >> "$NOTES" 2>&1; deskbar_at 3; sleep 3
 	both windows-classic
 	$T theme "R5 Modern" light >> "$NOTES" 2>&1
 	deskbar_default
