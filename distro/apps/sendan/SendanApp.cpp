@@ -138,6 +138,21 @@ append_address(BString& list, const BString& address)
 }
 
 
+// A header field from a link or the command line is one line: a line break
+// or a NUL in it would start a header or an SMTP command of its own (code
+// review S3, Dec 2026).
+static BString
+one_line(const BString& text)
+{
+	BString line;
+	for (int32 i = 0; i < text.Length(); i++) {
+		char c = text.ByteAt(i);
+		line.Append(c == '\r' || c == '\n' || c == '\0' ? ' ' : c, 1);
+	}
+	return line;
+}
+
+
 struct MailtoFields {
 	BString		to;
 	BString		cc;
@@ -156,7 +171,7 @@ parse_mailto(const char* url, MailtoFields& fields)
 	const char* query = strchr(start, '?');
 	int32 length = query != NULL ? query - start : (int32)strlen(start);
 	append_address(fields.to,
-		BUrl::UrlDecode(BString(start, length), true));
+		one_line(BUrl::UrlDecode(BString(start, length), true)));
 	if (query == NULL)
 		return;
 
@@ -170,13 +185,13 @@ parse_mailto(const char* url, MailtoFields& fields)
 			BString value = BUrl::UrlDecode(BString(equals + 1,
 				partLength - (equals + 1 - part)), true);
 			if (name.ICompare("to") == 0)
-				append_address(fields.to, value);
+				append_address(fields.to, one_line(value));
 			else if (name.ICompare("cc") == 0)
-				append_address(fields.cc, value);
+				append_address(fields.cc, one_line(value));
 			else if (name.ICompare("bcc") == 0)
-				append_address(fields.bcc, value);
+				append_address(fields.bcc, one_line(value));
 			else if (name.ICompare("subject") == 0)
-				fields.subject = value;
+				fields.subject = one_line(value);
 			else if (name.ICompare("body") == 0) {
 				value.ReplaceAll("\r\n", "\n");
 				fields.body = value;
@@ -199,10 +214,15 @@ public:
 		BApplication(kSendanSignature),
 		fWindow(NULL),
 		fPeople(fPeopleQuery),
-		fPeopleGroups(fPeopleQuery),
-		fComposeFromArgs(NULL)
+		fPeopleGroups(fPeopleQuery)
 	{
 		sendan_load_prefs();
+	}
+
+	virtual ~SendanApp()
+	{
+		// The copies of attachments that were opened (code review S2).
+		sendan_clean_attachment_cache();
 	}
 
 	void _InstallTypes()
@@ -216,14 +236,43 @@ public:
 			return;
 		const char* types[] = { "text/x-email", "text/x-partial-email",
 			"application/x-vnd.Be.URL.mailto" };
+		// Done only when every type took it; else the next start tries
+		// again (code review W10, Dec 2026).
+		bool done = true;
 		for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
 			BMimeType mime(types[i]);
 			if (!mime.IsInstalled())
 				mime.Install();
-			mime.SetPreferredApp(kSendanSignature);
+			if (mime.SetPreferredApp(kSendanSignature) != B_OK)
+				done = false;
 		}
+		if (!done)
+			return;
 		sendan_prefs().typesVersion = kTypesVersion;
 		sendan_save_prefs();
+	}
+
+	virtual bool QuitRequested()
+	{
+		// The other windows are asked first, the main window last: Cancel
+		// on a message with unsaved text keeps all of Sendan open (code
+		// review W15).
+		for (int32 i = CountWindows(); i-- > 0;) {
+			BWindow* window = WindowAt(i);
+			if (window == NULL || window == fWindow || !window->Lock())
+				continue;
+			if (window->QuitRequested())
+				window->Quit();
+			else {
+				window->Unlock();
+				return false;
+			}
+		}
+		if (fWindow != NULL && fWindow->Lock()) {
+			fWindow->AllowQuit();
+			fWindow->Unlock();
+		}
+		return BApplication::QuitRequested();
 	}
 
 	virtual void ReadyToRun()
@@ -248,11 +297,17 @@ public:
 		}
 		fWindow = new MainWindow(settings);
 		fWindow->Show();
-		// A message asked for on the command line stays in front.
-		if (fComposeFromArgs != NULL) {
-			fComposeFromArgs->Activate();
-			fComposeFromArgs = NULL;
+		// A message asked for on the command line stays in front, if it is
+		// still open (code review C6, Dec 2026).
+		BLooper* looper = NULL;
+		if (fComposeFromArgs.LockTarget()) {
+			fComposeFromArgs.Target(&looper);
+			BWindow* window = dynamic_cast<BWindow*>(looper);
+			if (window != NULL)
+				window->Activate();
+			looper->Unlock();
 		}
+		fComposeFromArgs = BMessenger();
 	}
 
 	virtual void ArgvReceived(int32 argc, char** argv)
@@ -268,13 +323,13 @@ public:
 				parse_mailto(argument, fields);
 				compose = true;
 			} else if (strncmp(argument, "ccto:", 5) == 0) {
-				append_address(fields.cc, argument + 5);
+				append_address(fields.cc, one_line(argument + 5));
 				compose = true;
 			} else if (strncmp(argument, "bccto:", 6) == 0) {
-				append_address(fields.bcc, argument + 6);
+				append_address(fields.bcc, one_line(argument + 6));
 				compose = true;
 			} else if (strcmp(argument, "-subject") == 0 && i + 1 < argc) {
-				fields.subject = argv[++i];
+				fields.subject = one_line(argv[++i]);
 				compose = true;
 			} else if (strcmp(argument, "-body") == 0 && i + 1 < argc) {
 				fields.body = argv[++i];
@@ -307,7 +362,7 @@ public:
 		window->Unlock();
 		window->Show();
 		if (fWindow == NULL)
-			fComposeFromArgs = window;
+			fComposeFromArgs = BMessenger(window);
 	}
 
 	virtual void RefsReceived(BMessage* message)
@@ -404,7 +459,7 @@ private:
 	QueryList		fPeopleQuery;
 	PersonList		fPeople;
 	GroupList		fPeopleGroups;
-	ComposeWindow*	fComposeFromArgs;
+	BMessenger		fComposeFromArgs;
 	BMessenger		fSettings;
 };
 

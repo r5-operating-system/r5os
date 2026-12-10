@@ -123,6 +123,10 @@ BBitmap*	sendan_mail_icon(int32 id, float side);
 // window is locked.
 void		sendan_apply_toolbar(BView* toolBar);
 
+// Removes the copies of attachments that were opened from the cache
+// (ReadingView.cpp); Sendan calls it when it quits.
+void		sendan_clean_attachment_cache();
+
 
 // The attribute that holds when a message waits to be sent (a time_t,
 // B_TIME_TYPE): mail_daemon sends a pending message that has it only from

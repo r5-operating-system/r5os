@@ -70,6 +70,9 @@ private:
 private:
 			SendanPrefs			fOriginal;
 			bool				fShowing;
+			// The signature as it is on disk.
+			BString				fSavedName;
+			BString				fSavedText;
 
 			BMenuField*			fFont;
 			BMenuField*			fSize;

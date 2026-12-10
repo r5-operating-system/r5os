@@ -143,10 +143,18 @@ public:
 			// True when the message changed a count.
 			bool				Update(const BMessage* message);
 			int32				CountIn(const node_ref& folder) const;
+			// Unread mail outside Junk and Trash.
 			int32				Total() const;
+			// The folders Total() leaves out: Junk, Trash.
+			void				SetLeftOut(const std::set<node_ref>& folders);
+			// A message went to another folder on the same disk, which the
+			// query does not tell; true when a count changed.
+			bool				Moved(const node_ref& message,
+									const node_ref& folder);
 
 private:
 			BQuery*				fQuery;
+			std::set<node_ref>	fLeftOut;
 			BMessenger			fTarget;
 			std::map<node_ref, int32> fCounts;
 			std::set<node_ref>	fMessages;

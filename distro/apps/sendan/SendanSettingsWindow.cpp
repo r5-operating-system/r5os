@@ -492,6 +492,8 @@ SendanSettingsWindow::_ShowSignature()
 	fSignatureName->SetEnabled(item != NULL);
 	fSignatureText->MakeEditable(item != NULL);
 	fDeleteSignature->SetEnabled(item != NULL);
+	fSavedName = fSignatureName->Text();
+	fSavedText = fSignatureText->Text();
 	fShowing = false;
 }
 
@@ -503,12 +505,19 @@ SendanSettingsWindow::_SaveSignature()
 		fSignatureList->ItemAt(fSignatureList->CurrentSelection()));
 	if (item == NULL)
 		return;
+	// An arrow key or a modifier changes nothing: the file is written only
+	// when the text or the name did change (code review R5, Dec 2026).
+	if (fSavedName == fSignatureName->Text()
+		&& fSavedText == fSignatureText->Text())
+		return;
 	entry_ref ref = item->Ref();
 	BString oldName(item->Text());
 	if (sendan_save_signature(&ref, fSignatureName->Text(),
 			fSignatureText->Text()) != B_OK) {
 		return;
 	}
+	fSavedName = fSignatureName->Text();
+	fSavedText = fSignatureText->Text();
 	if (oldName != fSignatureName->Text()) {
 		item->SetText(fSignatureName->Text());
 		fSignatureList->InvalidateItem(fSignatureList->IndexOf(item));
@@ -672,7 +681,12 @@ SendanSettingsWindow::Revert()
 void
 SendanSettingsWindow::Defaults()
 {
+	// Which file types are installed is not a setting: Defaults keeps it,
+	// or the next start would install them again over the person's choice
+	// (code review W10).
+	int32 typesVersion = sendan_prefs().typesVersion;
 	sendan_default_prefs(&sendan_prefs());
+	sendan_prefs().typesVersion = typesVersion;
 	_Show(sendan_prefs());
 	_Changed();
 }

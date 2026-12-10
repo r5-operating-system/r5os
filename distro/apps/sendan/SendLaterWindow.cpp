@@ -36,12 +36,14 @@
 
 #include <CalendarView.h>
 
+#include <AccentButton.h>
 #include <Note.h>
 #include <TextField.h>
 #include <ToolButton.h>
 #include <R5Icons.h>
 
 #include <algorithm>
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <time.h>
@@ -71,13 +73,22 @@ SendLaterWindow::SendLaterWindow(BWindow* parent, BMessenger target)
 	if (parent != NULL)
 		AddToSubset(parent);
 
-	// Tomorrow at this hour, rounded to the half hour, to start with.
-	time_t start = time(NULL) + 24 * 60 * 60;
+	// Tomorrow at this hour, rounded up to the half hour, to start with;
+	// mktime() carries 24:00 over into the next day (code review W8).
+	time_t now = time(NULL);
 	struct tm then;
+	localtime_r(&now, &then);
+	then.tm_mday++;
+	if (then.tm_min < 30)
+		then.tm_min = 30;
+	else {
+		then.tm_min = 0;
+		then.tm_hour++;
+	}
+	then.tm_sec = 0;
+	then.tm_isdst = -1;
+	time_t start = mktime(&then);
 	localtime_r(&start, &then);
-	then.tm_min = then.tm_min < 30 ? 30 : 0;
-	if (then.tm_min == 0)
-		then.tm_hour = (then.tm_hour + 1) % 24;
 
 	BStringView* question = new BStringView("question",
 		B_TRANSLATE("When should this message go?"));
@@ -109,8 +120,9 @@ SendLaterWindow::SendLaterWindow(BWindow* parent, BMessenger target)
 
 	BButton* cancel = new BButton("cancel", B_TRANSLATE("Cancel"),
 		new BMessage(B_QUIT_REQUESTED));
-	BButton* chosen = new BButton("send later", B_TRANSLATE("Send later"),
-		new BMessage(kMsgChosen));
+	// The window's main action (docs/APPEARANCE-KIT.md, code review R3).
+	BButton* chosen = new BAppearanceKit::BAccentButton("send later",
+		B_TRANSLATE("Send later"), new BMessage(kMsgChosen));
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
 		.SetInsets(B_USE_WINDOW_INSETS)
@@ -165,14 +177,30 @@ SendLaterWindow::_UpdateMonth()
 bool
 SendLaterWindow::_ChosenTime(time_t* when)
 {
-	// "8", "8:30", "08:30" and "8.30" are all a time.
+	// "8", "8:30", "08:30" and "8.30" are all a time, on the 24-hour
+	// clock. Anything after it ("8:30pm"), or a separator without minutes
+	// ("08:"), is not: it would be another time than meant (code review
+	// W8).
 	int hour = -1;
 	int minute = 0;
+	int count = 1;
+	int used = 0;
 	const char* text = fTime->Text();
-	char separator = 0;
-	int count = sscanf(text, " %d%c%d", &hour, &separator, &minute);
-	if (count < 1 || hour < 0 || hour > 23 || minute < 0 || minute > 59
-		|| (count >= 2 && separator != ':' && separator != '.'))
+	if (sscanf(text, " %2d%n", &hour, &used) != 1)
+		return false;
+	const char* rest = text + used;
+	if (*rest == ':' || *rest == '.') {
+		rest++;
+		used = 0;
+		if (!isdigit((unsigned char)rest[0]) || !isdigit((unsigned char)rest[1])
+			|| sscanf(rest, "%2d%n", &minute, &used) != 1 || used != 2)
+			return false;
+		rest += used;
+		count = 3;
+	}
+	while (*rest == ' ')
+		rest++;
+	if (*rest != '\0' || hour < 0 || hour > 23 || minute < 0 || minute > 59)
 		return false;
 	struct tm then = {};
 	then.tm_year = fCalendar->Year() - 1900;
