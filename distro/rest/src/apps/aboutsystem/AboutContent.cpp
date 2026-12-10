@@ -369,7 +369,7 @@ static void
 InsertCopyrightEntries(HyperTextView* view, const TextColors& colors)
 {
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	// VirtualBox and AirPlay are entries of distro/about/licenses.txt, with
 	// everything else R5 adds (FillLicenses()).
@@ -979,7 +979,7 @@ FillCredits(HyperTextView* view, const TextColors& colors, bool settingsIntro,
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 //
 // licenses.txt names a licence by its SPDX name. Haiku's data/licenses
