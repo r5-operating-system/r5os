@@ -31,9 +31,9 @@
 /* The volume name the installer gives it. */
 #define R5_RECOVERY_VOLUME_NAME			"R5 Recovery"
 
-/* The size the installer makes it: 6 GiB (owner, 10 Dec 2026; it was 14 GiB
+/* The size the installer makes it: 6 GB (owner, 10 Dec 2026; it was 14 GB
  * until then, and such a partition is still used again). It holds the
- * recovery system, at most the medium's BFS volume (HAIKU_IMAGE_SIZE, 2 GiB in
+ * recovery system, at most the medium's BFS volume (HAIKU_IMAGE_SIZE, 2 GB in
  * distro/UserBuildConfig), plus one update of the system packages, which
  * keeps the replaced ones in a state folder until it is done: at most twice
  * that volume. A larger HAIKU_IMAGE_SIZE must be checked against this size
