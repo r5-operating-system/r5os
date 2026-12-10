@@ -9,22 +9,42 @@ Run in WSL, by the lead, on a finished build:
 
 IMAGE is the raw r5-os.image of the build (copy it right after the build;
 the shared one is overwritten by the next build). GROUPS is a comma list of
-desktop, graphics, settings, programs (default: all). It:
+welcome, installer, recovery, desktop, graphics, settings, programs (default:
+all). It boots up to three times:
 
-  1. copies IMAGE to OUT/shots.image and plants, with bfs_shell, the shot
-     list scripts/screenshots-guest.sh as /boot/home/users/user/shots-run, the demo
-     files (made here: a letter and a review document for Writan, a PDF, a
-     text file) in /boot/home/users/user/shots-demo, a UserBootscript that starts the
-     list after Sign in, and the Try R5 marker (scripts/r5_try_image.py);
-  2. boots QEMU (KVM, std VGA, usb-tablet, usernet with IPv4 for Aomi and
-     vkQuake2, serial to OUT/serial.log, QMP), takes the welcome screen,
-     presses Enter for Try R5, and follows the guest's "shots:" lines;
-  3. writes every screendump as OUT/png/NAME.png, lossless and at its own
-     size. QEMU's screendump is the frame buffer itself: no window scaling,
-     no compression, so the picture is as sharp as the screen. A shot that
-     is not 1920 x 1080 is still written, and listed as wrong at the end;
-  4. stops its own QEMU, copies the guest's notes and the syslog to OUT,
-     and deletes OUT/shots.image.
+  1. installer: OUT/shots-installer.image with an empty 24 GB second disk
+     (OUT/install-target.img, sparse). A launch job runs the shot list as
+     root before Sign in; it chooses Install R5 on the welcome screen and
+     installs onto the second disk, taking the disk, account, progress and
+     done steps. The installer's own restart ends this boot (-no-reboot).
+     The run's own disk is the installation medium, which the installer
+     does not show;
+  2. recovery: the disk the installer made, through UEFI (OVMF, q35, a USB
+     keyboard: the loader only gets keys from one). Esc opens the loader's
+     menu, Advanced options, recovery; the recovery screen is taken after
+     RECOVERY_WAIT seconds. Needs the installer group in the same run;
+     SHOTS_OVMF names the OVMF code file if it is not in /usr/share/OVMF;
+  3. session: OUT/shots.image. The launch job takes the welcome screen and
+     Sign in, then signs in (Try R5); the UserBootscript runs the desktop
+     scenes as the person.
+
+For the installer and session boots it plants, with bfs_shell, the shot list scripts/screenshots-guest.sh
+as /boot/home/users/user/shots-run, the launch job, the demo files (made
+here: a letter and a review document for Writan, a PDF, a text file) in
+/boot/home/users/user/shots-demo, the UserBootscript, and the Try R5 marker
+(scripts/r5_try_image.py). QEMU: KVM, std VGA, usb-tablet, usernet with IPv4
+for Aomi and the vkQuake II demo, serial to OUT/serial-MODE.log, QMP. The
+script follows the guest's "shots:" lines, and writes every screendump as
+OUT/png/NAME.png, lossless and at its own size. QEMU's screendump is the
+frame buffer itself: no window scaling, no compression, so the picture is
+as sharp as the screen. A shot that is not 1920 x 1080 is still written,
+and listed as wrong at the end.
+
+Before each shot the guest checks the visible windows against the windows
+the scene expects. OUT/shots.txt lists every shot with those windows and a
+warning for each extra or missing one; the same warnings are printed at
+the end. At the end the script copies the guest's notes and the syslogs to
+OUT and deletes its image copies and the second disk.
 
 The PNGs go into screenshots/ of r5-operating-system.github.io as they are.
 """
@@ -47,6 +67,7 @@ BFS = (HAIKU + "/generated.x86_64/objects/linux/x86_64/release/tools/"
        "bfs_shell/bfs_shell")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUEST = os.path.join(ROOT, "scripts", "screenshots-guest.sh")
+WALLPAPERS = os.path.join(ROOT, "docs", "website", "brand-kit", "wallpapers")
 WIDTH, HEIGHT = 1920, 1080
 TAG = "shots:"
 
@@ -209,6 +230,14 @@ def pdf(path, lines):
 
 
 def make_demo(folder):
+    # The photo archive holds R5's own wallpapers from the brand kit, so the
+    # archive scene has a few pictures to show, and nothing personal.
+    pictures = os.path.join(folder, "Pictures")
+    os.makedirs(pictures, exist_ok=True)
+    for name in sorted(os.listdir(WALLPAPERS)):
+        if name.endswith((".png", ".jpg")):
+            shutil.copyfile(os.path.join(WALLPAPERS, name),
+                            os.path.join(pictures, name))
     documents = os.path.join(folder, "Documents")
     os.makedirs(documents, exist_ok=True)
     odt(os.path.join(documents, "Letter.odt"), LETTER)
@@ -230,74 +259,170 @@ def make_demo(folder):
 
 # --- the run ------------------------------------------------------------
 
-def main():
-    args = sys.argv[1:]
-    if len(args) not in (2, 3):
-        print(__doc__)
-        return 2
-    source, out = args[0], args[1]
-    groups = args[2] if len(args) == 3 else ""
-    os.makedirs(out, exist_ok=True)
-    png_dir = os.path.join(out, "png")
-    os.makedirs(png_dir, exist_ok=True)
-    image = os.path.join(out, "shots.image")
-    serial = os.path.join(out, "serial.log")
-    qmp_path = os.path.join(out, "qmp.sock")
-    for name in (serial, qmp_path):
-        if os.path.exists(name):
-            os.remove(name)
+GROUPS = ("welcome", "installer", "recovery", "desktop", "graphics",
+          "settings", "programs")
+SESSION_GROUPS = ("welcome", "desktop", "graphics", "settings", "programs")
+# The installer's target: an empty disk, never the run's own. Erasing it
+# makes the EFI partition, R5's partition (at least 4 GB) and the recovery
+# partition of 14 GB (DiskList.cpp, install_erased_disk_fits()). The file is
+# sparse: it takes only the room the installer writes, and it is deleted at
+# the end.
+TARGET_SIZE = 24 * 1024 ** 3
+HOME = "myfs/home/users/user"
+GUEST_HOME = "/boot/home/users/user"
 
-    print("copying", source)
+# Recovery starts from the boot menu of an installed disk, which only UEFI
+# starts (the installer writes EFI/BOOT/BOOTX64.EFI on the target's EFI
+# partition, WorkerThread::_WriteFallbackLoader()). OVMF from WSL's ovmf
+# package, or SHOTS_OVMF (the code file; the variables file beside it).
+OVMF_CODE = os.environ.get("SHOTS_OVMF", "/usr/share/OVMF/OVMF_CODE_4M.fd")
+# The loader opens its menu on Space or Esc, read three times 100 ms apart
+# right after it starts (console_check_boot_keys(), efi/console.cpp). Esc,
+# not Space: Space in the open menu starts the chosen item, and a Space
+# pressed while the loader mounts its volumes waits in the firmware's key
+# buffer. Esc is pressed only after OVMF hands over ("BdsDxe: starting"),
+# because OVMF itself opens its setup on Esc. The keys only arrive from a
+# USB keyboard in QEMU (owner, 10 Dec 2026).
+LOADER_STARTED = "BdsDxe: starting"
+LOADER_WELCOME = "Welcome to the Haiku boot loader"
+# The menu (user_menu(), loader/menu.cpp): "R5 Operating System", then
+# "Advanced options..." (no other system on this disk); under it "Use a
+# previous state...", then "R5 Operating System, recovery...".
+RECOVERY_KEYS = [["down"], ["ret"], ["down"], ["ret"]]
+# Recovery runs read-only from its partition and has no shot list of its
+# own: the screen is taken after this long.
+RECOVERY_WAIT = 180
+
+# QEMU key names (qcodes) for "type": the letters, digits and a few signs
+# the guest types (a name, a password, a Quake II console command).
+SIGNS = {" ": ["spc"], "-": ["minus"], "_": ["shift", "minus"],
+         ".": ["dot"], "/": ["slash"]}
+
+
+def type_text(qmp, text):
+    for ch in text:
+        if ch.isascii() and ch.isalpha():
+            names = ["shift", ch.lower()] if ch.isupper() else [ch]
+        elif ch.isascii() and ch.isdigit():
+            names = [ch]
+        elif ch in SIGNS:
+            names = SIGNS[ch]
+        else:
+            print("cannot type", repr(ch))
+            continue
+        qmp.keys(names)
+        time.sleep(0.08)
+
+
+def plant(source, image, stage, mode, groups):
+    """Copies SOURCE to IMAGE and plants the shot list, the demo files, the
+    launch job that starts it as root before Sign in (MODE "installer" or
+    "session"), the UserBootscript (session only), "never" for the screen,
+    and the Try R5 marker. Returns False when bfs_shell did not write."""
+    print("copying", source, "to", image)
     shutil.copyfile(source, image)
-    stage = os.path.join(out, "stage")
     if os.path.exists(stage):
         shutil.rmtree(stage)
     os.makedirs(stage)
     make_demo(os.path.join(stage, "shots-demo"))
     with open(GUEST, newline="") as f:
         guest = f.read().replace("\r\n", "\n")
-    with open(os.path.join(stage, "shots-run"), "w", newline="\n") as f:
-        f.write(guest)
-    with open(os.path.join(stage, "UserBootscript"), "w", newline="\n") as f:
-        f.write("#!/bin/sh\nmkdir /tmp/shots.lock 2>/dev/null || exit 0\n"
-                "/bin/sh /boot/home/users/user/shots-run %s > /boot/home/users/user/shots-run.txt"
-                " 2>&1 &\n" % groups)
-
+    files = {"shots-run": guest}
+    files["UserBootscript"] = (
+        "#!/bin/sh\nmkdir /tmp/shots.lock 2>/dev/null || exit 0\n"
+        "/bin/sh %s/shots-run %s > %s/shots-run.txt 2>&1 &\n"
+        % (GUEST_HOME, groups, GUEST_HOME))
+    # Before Sign in, as root: the welcome screen, Sign in and the
+    # installer run on Login's own desktop (uid 0), which only a uid 0
+    # program can change (r5-effects-test theme mode).
+    files["root-job"] = (
+        "job x-vnd.R5OS-screenshots {\n"
+        "\tlaunch /bin/sh %s/shots-run --root %s %s\n"
+        "\ton initial_volumes_mounted\n"
+        "}\n" % (GUEST_HOME, mode, groups)).replace(" \n", "\n")
     # power_daemon turns the screen off after 10 minutes without input,
     # and the list takes longer: "never" (docs/POWER.md).
-    with open(os.path.join(stage, "power"), "w", newline="\n") as f:
-        f.write("display_off_on_ac 0\ndisplay_off_on_battery 0\n")
+    files["power"] = "display_off_on_ac 0\ndisplay_off_on_battery 0\n"
+    for name, text in files.items():
+        with open(os.path.join(stage, name), "w", newline="\n") as f:
+            f.write(text)
 
-    boot = "myfs/home/users/user/config/settings/boot"
-    commands = ["mkdir " + boot, "rm " + boot + "/UserBootscript",
-                "cp :%s/UserBootscript %s/UserBootscript" % (stage, boot),
-                "rm myfs/home/users/user/shots-run",
-                "cp :%s/shots-run myfs/home/users/user/shots-run" % stage,
-                "mkdir myfs/home/users/user/shots-demo",
-                "mkdir myfs/home/users/user/shots-demo/Documents",
+    boot = HOME + "/config/settings/boot"
+    commands = ["mkdir " + boot, "mkdir myfs/system/settings/launch",
+                "rm " + HOME + "/shots-run",
+                "cp :%s/shots-run %s/shots-run" % (stage, HOME),
+                "rm myfs/system/settings/launch/screenshots",
+                "cp :%s/root-job myfs/system/settings/launch/screenshots"
+                % stage,
                 "rm myfs/system/settings/power",
                 "cp :%s/power myfs/system/settings/power" % stage]
-    for name in sorted(os.listdir(os.path.join(stage, "shots-demo",
-                                               "Documents"))):
-        commands.append("cp :%s/shots-demo/Documents/%s "
-                        "\"myfs/home/users/user/shots-demo/Documents/%s\""
-                        % (stage, name, name))
+    if mode == "session":
+        commands += ["rm " + boot + "/UserBootscript",
+                     "cp :%s/UserBootscript %s/UserBootscript"
+                     % (stage, boot),
+                     "mkdir " + HOME + "/shots-demo",
+                     "mkdir " + HOME + "/shots-demo/Documents",
+                     "mkdir " + HOME + "/shots-demo/Pictures"]
+        for folder in ("Documents", "Pictures"):
+            for name in sorted(os.listdir(os.path.join(stage, "shots-demo",
+                                                       folder))):
+                commands.append("cp :%s/shots-demo/%s/%s "
+                                "\"%s/shots-demo/%s/%s\""
+                                % (stage, folder, name, HOME, folder, name))
     r5_try_image.plant(bfs, image, stage)
     text = bfs(image, commands)
     if "Unmounting FS failed" in text:
         print(text)
-        print("FAIL bfs_shell did not write the image")
-        return 1
-    if "shots-run" not in bfs(image, ["cat " + boot + "/UserBootscript"]):
-        print("FAIL the UserBootscript is not in the image")
-        return 1
-    print("planted")
+        print("FAIL bfs_shell did not write", image)
+        return False
+    job = bfs(image, ["cat myfs/system/settings/launch/screenshots"])
+    if "shots-run --root " + mode not in job:
+        print("FAIL the launch job is not in", image)
+        return False
+    if mode == "session" and "shots-run" not in bfs(
+            image, ["cat " + boot + "/UserBootscript"]):
+        print("FAIL the UserBootscript is not in", image)
+        return False
+    return True
 
+
+class Report:
+    """What the guests said: sizes of the shots, the windows each shot
+    should show, and what did not fit."""
+
+    def __init__(self):
+        self.order = []
+        self.sizes = {}
+        self.expects = {}
+        self.extras = {}
+        self.absents = {}
+        self.tidied = []
+        self.missing = []
+
+    def shot(self, name, size):
+        if name not in self.sizes:
+            self.order.append(name)
+        self.sizes[name] = size
+
+
+def run_boot(image, out, png_dir, report, mode, extra_drives=()):
+    """Boots IMAGE and follows the guest's "shots:" lines until it says
+    done, or QEMU stops (the installer's own restart ends its boot).
+    Returns True when the guest finished."""
+    serial = os.path.join(out, "serial-%s.log" % mode)
+    qmp_path = os.path.join(out, "qmp.sock")
+    for name in (serial, qmp_path):
+        if os.path.exists(name):
+            os.remove(name)
+    drives = ["-drive", "file=%s,format=raw,if=ide,index=0,media=disk"
+              % image]
+    for index, drive in enumerate(extra_drives, 1):
+        drives += ["-drive", "file=%s,format=raw,if=ide,index=%d,media=disk"
+                   % (drive, index)]
     qemu = subprocess.Popen([
-        "qemu-system-x86_64", "-name", "R5-screenshots",
+        "qemu-system-x86_64", "-name", "R5-screenshots-" + mode,
         "-machine", "pc,accel=kvm", "-cpu", "host", "-m", "4096",
-        "-smp", "4", "-display", "none",
-        "-drive", "file=%s,format=raw,if=ide,index=0,media=disk" % image,
+        "-smp", "4", "-display", "none"] + drives + [
         # The screen's preferred mode (EDID) is 1920 x 1080: R5 starts in
         # it, as on a real screen. Try R5 may not change the mode itself.
         "-vga", "none", "-device",
@@ -307,90 +432,312 @@ def main():
         "-netdev", "user,id=net0,ipv4=on,ipv6=on",
         "-device", "virtio-net-pci,netdev=net0",
         "-serial", "file:" + serial,
-        "-qmp", "unix:%s,server,nowait" % qmp_path],
+        "-qmp", "unix:%s,server,nowait" % qmp_path]
+        # The installer restarts ten seconds after Done: QEMU stops then,
+        # instead of starting the medium again.
+        + (["-no-reboot"] if mode == "installer" else []),
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    result = 1
-    sizes = {}
-    missing = []
+    finished = False
+    installed = False
     try:
         time.sleep(1)
         qmp = Qmp(qmp_path)
-        # The welcome screen of the install medium (Try R5 or Install R5).
-        time.sleep(60)
-        sizes["welcome-light"] = qmp.dump(
-            os.path.join(png_dir, "welcome-light.png"))
         seen = 0
+        root = False
         started = False
-        next_enter = time.time()
+        boot_time = time.time()
+        next_enter = 0
         next_nudge = 0
-        deadline = time.time() + 600
-        while time.time() < deadline:
+        deadline = time.time() + (5400 if mode == "installer" else 900)
+        while time.time() < deadline and qemu.poll() is None:
             time.sleep(0.3)
             try:
                 with open(serial, errors="replace") as f:
                     lines = [l.strip() for l in f if TAG in l]
             except OSError:
                 lines = []
-            if not started and time.time() >= next_enter:
+            # Without the root job (an image that does not start it) the
+            # session still runs: Enter on the welcome screen chooses
+            # Try R5, and on Sign in signs in.
+            if (mode == "session" and not root and not started
+                    and time.time() - boot_time > 300
+                    and time.time() >= next_enter):
+                if next_enter == 0:
+                    print("WARNING no root job after 300 s; Enter for "
+                          "Try R5 and Sign in")
+                    report.missing.append("root job (no welcome or "
+                                          "Sign in shots)")
                 qmp.keys(["ret"])
                 next_enter = time.time() + 15
             # The screen saver starts after 10 minutes without input and
             # covers the screen; the list takes longer. Shift alone does
             # nothing in the scenes and counts as input.
-            if started and time.time() >= next_nudge:
+            if (root or started) and time.time() >= next_nudge:
                 qmp.keys(["shift"])
                 next_nudge = time.time() + 120
             for line in lines[seen:]:
                 seen += 1
-                words = line[line.index(TAG) + len(TAG):].split()
+                text = line[line.index(TAG) + len(TAG):].strip()
+                words = text.split()
                 if not words:
                     continue
-                print(" ".join(words))
+                print(mode + ": " + text)
                 kind = words[0]
-                if kind == "start":
+                rest = text[len(kind):].strip()
+                if kind == "root":
+                    root = True
+                elif kind == "start":
                     started = True
                     deadline = time.time() + 5400
+                elif kind == "installed":
+                    installed = True
                 elif kind == "shot" and len(words) >= 2:
                     name = words[1]
-                    sizes[name] = qmp.dump(
-                        os.path.join(png_dir, name + ".png"))
+                    report.shot(name, qmp.dump(
+                        os.path.join(png_dir, name + ".png")))
                 elif kind == "key" and len(words) >= 2:
                     qmp.keys([words[1]])
                 elif kind == "keys" and len(words) >= 2:
                     qmp.keys(words[1:])
+                elif kind == "type" and rest:
+                    type_text(qmp, rest)
                 elif kind == "click" and len(words) >= 3:
                     qmp.click(float(words[1]), float(words[2]))
+                elif kind == "expect" and len(words) >= 2:
+                    report.expects[words[1]] = [
+                        e for e in " ".join(words[2:]).split(";") if e]
+                elif kind == "extra" and len(words) >= 3:
+                    report.extras.setdefault(words[1], []).append(
+                        " ".join(words[2:]))
+                elif kind == "absent" and len(words) >= 3:
+                    report.absents.setdefault(words[1], []).append(
+                        " ".join(words[2:]))
+                elif kind == "tidy":
+                    report.tidied.append(rest)
                 elif kind == "missing":
-                    missing.append(" ".join(words[1:]))
+                    report.missing.append(rest)
                 elif kind == "done":
-                    result = 0
+                    finished = True
                     deadline = 0
                     break
-        if result != 0:
-            print("FAIL the guest did not finish")
-            qmp.dump(os.path.join(out, "last.png"))
-        qmp.call("system_powerdown")
-        time.sleep(20)
-        qmp.call("quit")
+        if mode == "installer" and installed and qemu.poll() is not None:
+            # The installer restarted the computer after Done.
+            finished = True
+        if not finished:
+            print("FAIL the %s boot did not finish" % mode)
+            if qemu.poll() is None:
+                qmp.dump(os.path.join(out, "last-%s.png" % mode))
+        if qemu.poll() is None:
+            qmp.call("system_powerdown")
+            time.sleep(20)
+            if qemu.poll() is None:
+                qmp.call("quit")
     finally:
         try:
             qemu.wait(timeout=30)
         except subprocess.TimeoutExpired:
             qemu.kill()
+    if os.path.exists(qmp_path):
+        os.remove(qmp_path)
+    return finished
 
-    bfs(image, ["cp myfs/home/users/user/shots-notes.txt :%s/notes.txt" % out,
-                "cp myfs/home/users/user/shots-run.txt :%s/shots-run.txt" % out,
-                "cp myfs/system/var/log/syslog :%s/syslog.txt" % out])
-    os.remove(image)
+
+def run_recovery(target, out, png_dir, report):
+    """Starts the disk the installer made, through UEFI with a USB
+    keyboard, opens the loader's menu and chooses recovery, then takes the
+    recovery screen (light only, as the installer). True when the shot was
+    taken."""
+    template = os.path.join(os.path.dirname(OVMF_CODE), "OVMF_VARS_4M.fd")
+    if not (os.path.exists(OVMF_CODE) and os.path.exists(template)):
+        print("FAIL no OVMF (%s); set SHOTS_OVMF" % OVMF_CODE)
+        report.missing.append("recovery: no OVMF in WSL")
+        return False
+    vars_copy = os.path.join(out, "recovery-vars.fd")
+    shutil.copyfile(template, vars_copy)
+    serial = os.path.join(out, "serial-recovery.log")
+    qmp_path = os.path.join(out, "qmp.sock")
+    for name in (serial, qmp_path):
+        if os.path.exists(name):
+            os.remove(name)
+    qemu = subprocess.Popen([
+        "qemu-system-x86_64", "-name", "R5-screenshots-recovery",
+        "-machine", "q35,accel=kvm", "-cpu", "host", "-m", "4096",
+        "-smp", "4", "-display", "none",
+        "-drive", "if=pflash,format=raw,readonly=on,file=" + OVMF_CODE,
+        "-drive", "if=pflash,format=raw,file=" + vars_copy,
+        "-drive", "file=%s,format=raw,if=ide,index=0,media=disk" % target,
+        "-vga", "none", "-device",
+        "VGA,vgamem_mb=64,edid=on,xres=%d,yres=%d" % (WIDTH, HEIGHT),
+        "-usb", "-device", "usb-tablet", "-device", "usb-kbd",
+        "-serial", "file:" + serial,
+        "-qmp", "unix:%s,server,nowait" % qmp_path, "-no-reboot"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def serial_has(text):
+        try:
+            with open(serial, errors="replace") as f:
+                return text in f.read()
+        except OSError:
+            return False
+
+    taken = False
+    try:
+        time.sleep(1)
+        qmp = Qmp(qmp_path)
+        start = time.time()
+        while (not serial_has(LOADER_STARTED) and time.time() - start < 60
+               and qemu.poll() is None):
+            time.sleep(0.1)
+        if not serial_has(LOADER_STARTED):
+            print("WARNING no \"%s\" on the serial port; Esc anyway"
+                  % LOADER_STARTED)
+        start = time.time()
+        while (not serial_has(LOADER_WELCOME) and time.time() - start < 30
+               and qemu.poll() is None):
+            qmp.keys(["esc"])
+            time.sleep(0.1)
+        time.sleep(5)
+        qmp.dump(os.path.join(out, "recovery-menu.png"))
+        for keys in RECOVERY_KEYS:
+            qmp.keys(keys)
+            time.sleep(1.5)
+        qmp.dump(os.path.join(out, "recovery-menu-chosen.png"))
+        time.sleep(RECOVERY_WAIT)
+        if qemu.poll() is None:
+            report.shot("recovery-light", qmp.dump(
+                os.path.join(png_dir, "recovery-light.png")))
+            report.expects["recovery-light"] = ["Recovery (not checked: "
+                                                "no shot list in recovery)"]
+            taken = True
+            print("recovery: shot recovery-light")
+        if qemu.poll() is None:
+            qmp.call("quit")
+    finally:
+        try:
+            qemu.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            qemu.kill()
+    for name in (qmp_path, vars_copy):
+        if os.path.exists(name):
+            os.remove(name)
+    if not taken:
+        print("FAIL the recovery boot stopped before its shot")
+        report.missing.append("recovery screen")
+    return taken
+
+
+def write_list(out, report):
+    """OUT/shots.txt: every shot with the windows it should show, and what
+    the check found. Returns the number of warnings."""
+    warnings = 0
+    with open(os.path.join(out, "shots.txt"), "w", newline="\n") as f:
+        for name in report.order:
+            size = report.sizes[name]
+            expects = report.expects.get(name)
+            f.write("%s  %dx%d\n" % (name, size[0], size[1]))
+            if expects is None:
+                f.write("    windows: not checked\n")
+            else:
+                f.write("    windows: %s\n" % (", ".join(expects)
+                                              or "only the desktop"))
+            for what in report.extras.get(name, []):
+                f.write("    WARNING extra window: %s\n" % what)
+                print("WARNING %s: extra window %s" % (name, what))
+                warnings += 1
+            for what in report.absents.get(name, []):
+                f.write("    WARNING window not there: %s\n" % what)
+                print("WARNING %s: window not there: %s" % (name, what))
+                warnings += 1
+        for what in report.tidied:
+            f.write("left over, closed: %s\n" % what)
+    return warnings
+
+
+def main():
+    args = sys.argv[1:]
+    if len(args) not in (2, 3):
+        print(__doc__)
+        return 2
+    source, out = args[0], args[1]
+    groups = args[2] if len(args) == 3 else ""
+    chosen = [g for g in groups.split(",") if g] or list(GROUPS)
+    unknown = [g for g in chosen if g not in GROUPS]
+    if unknown:
+        print("unknown group:", ", ".join(unknown))
+        return 2
+    os.makedirs(out, exist_ok=True)
+    png_dir = os.path.join(out, "png")
+    os.makedirs(png_dir, exist_ok=True)
+    stage = os.path.join(out, "stage")
+    report = Report()
+    result = 0
+    target = os.path.join(out, "install-target.img")
+
+    # 1. The installer, on its own copy of the image and its own boot,
+    # onto an empty second disk. It ends with the installer's restart.
+    if "installer" in chosen:
+        image = os.path.join(out, "shots-installer.image")
+        if plant(source, image, stage, "installer", groups):
+            with open(target, "wb") as handle:
+                handle.truncate(TARGET_SIZE)
+            print("planted (installer)")
+            if not run_boot(image, out, png_dir, report, "installer",
+                            [target]):
+                result = 1
+            bfs(image, ["cp myfs/system/var/shots-root-notes.txt "
+                        ":%s/installer-root-notes.txt" % out,
+                        "cp myfs/system/var/log/syslog "
+                        ":%s/installer-syslog.txt" % out])
+        else:
+            result = 1
+        if os.path.exists(image):
+            os.remove(image)
+
+    # 2. Recovery, from the disk the installer just made.
+    if "recovery" in chosen:
+        if os.path.exists(target) and report.sizes.get(
+                "installer-done-light"):
+            if not run_recovery(target, out, png_dir, report):
+                result = 1
+        else:
+            print("FAIL recovery needs the installer's disk; run the "
+                  "installer group too")
+            report.missing.append("recovery (no installed disk)")
+            result = 1
+    if os.path.exists(target):
+        os.remove(target)
+
+    # 3. The welcome screen, Sign in and the desktop scenes.
+    if any(g in chosen for g in SESSION_GROUPS):
+        image = os.path.join(out, "shots.image")
+        if plant(source, image, stage, "session", groups):
+            print("planted (session)")
+            if not run_boot(image, out, png_dir, report, "session"):
+                result = 1
+            bfs(image, ["cp %s/shots-notes.txt :%s/notes.txt" % (HOME, out),
+                        "cp %s/shots-run.txt :%s/shots-run.txt" % (HOME, out),
+                        "cp myfs/system/var/shots-root-notes.txt "
+                        ":%s/root-notes.txt" % out,
+                        "cp myfs/system/var/log/syslog :%s/syslog.txt" % out])
+        else:
+            result = 1
+        if os.path.exists(image):
+            os.remove(image)
     shutil.rmtree(stage, ignore_errors=True)
 
-    wrong = {name: size for name, size in sizes.items()
+    # 4. The list of shots, with the windows each should show.
+    wrong = {name: size for name, size in report.sizes.items()
              if size != (WIDTH, HEIGHT)}
-    print("%d shots in %s" % (len(sizes), png_dir))
+    warnings = write_list(out, report)
+    print("%d shots in %s, listed in %s" % (len(report.sizes), png_dir,
+                                            os.path.join(out, "shots.txt")))
     for name, size in sorted(wrong.items()):
         print("WRONG SIZE %s: %dx%d" % (name, size[0], size[1]))
-    for what in missing:
+    for what in report.missing:
         print("MISSING", what)
+    for what in report.tidied:
+        print("LEFT OVER, closed:", what)
+    print("%d window warnings" % warnings)
     if wrong and result == 0:
         result = 3
     return result

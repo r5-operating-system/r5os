@@ -37,6 +37,8 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <sys/stat.h>
+#include <Entry.h>
+#include <Node.h>
 // SPDX-SnippetEnd
 #include <fs_attr.h>
 #include <Path.h>
@@ -135,6 +137,20 @@ POP3Protocol::POP3Protocol(const BMailAccountSettings& settings)
 	// a query finds them (code review, 9 Dec 2026).
 	if (create_directory(fDestinationDir, 0700) == B_OK)
 		chmod(fDestinationDir, 0700);
+
+	// Messages stored before were 0644: only the owner reads them now, as
+	// IMAPFolder::_ReadFolderState() does for IMAP. Only the person's own
+	// files, and no link is followed.
+	BDirectory destination(fDestinationDir.String());
+	BEntry entry;
+	while (destination.GetNextEntry(&entry, false) == B_OK) {
+		struct stat info;
+		if (entry.GetStat(&info) != B_OK || !S_ISREG(info.st_mode)
+			|| info.st_uid != geteuid() || (info.st_mode & 077) == 0) {
+			continue;
+		}
+		BNode(&entry).SetPermissions(info.st_mode & 0700);
+	}
 // SPDX-SnippetEnd
 
 	fFetchBodyLimit = -1;

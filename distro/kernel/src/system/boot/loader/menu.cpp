@@ -1432,11 +1432,17 @@ add_boot_volume_item(Menu* menu, Directory* volume, const char* name)
 	Partition* partition;
 	if (gRoot->GetPartitionFor(volume, &partition) == B_OK) {
 		float size = partition->Size() / (1024.0 * 1024.0);
-		const char* unit = "MiB";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// R5 shows MB and GB, as Windows does (like string_for_size()).
+		// The base stays 1024.
+		const char* unit = "MB";
 		if (size > 1024.0) {
 			size /= 1024.0;
-			unit = "GiB";
+			unit = "GB";
 		}
+// SPDX-SnippetEnd
 
 		char* newName = (char*)alloca(128);
 		snprintf(newName, 128, "%s (%f %s)", name, size, unit);
@@ -1613,11 +1619,19 @@ add_safe_mode_menu()
 
 	// ... add the menu item, if so
 	if (hasMemoryBeyond4GB || needs64BitPaging) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		safeMenu->AddItem(
-			item = new(nothrow) MenuItem("Ignore memory beyond 4 GiB"));
+			item = new(nothrow) MenuItem("Ignore memory beyond 4 GB"));
+// SPDX-SnippetEnd
 		item->SetData(B_SAFEMODE_4_GB_MEMORY_LIMIT);
 		item->SetType(MENU_ITEM_MARKABLE);
-		item->SetHelpText("Ignores all memory beyond the 4 GiB address limit, "
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		item->SetHelpText("Ignores all memory beyond the 4 GB address limit, "
+// SPDX-SnippetEnd
 			"overriding the setting in the kernel settings file.");
 	}
 #endif
