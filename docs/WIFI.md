@@ -54,7 +54,7 @@ The beacon and element parsers that a nearby access point reaches without any pa
 
 ### The Wi-Fi Kit and the pages
 
-- `libr5wifi.so`, `distro/wifi/lib/`, from air/OS (MIT, `docs/LIBR5.md` line 17 and the "Wi-Fi Kit" section from line 376). The Settings page is `distro/settings/WiFiModule.cpp`; the separate WiFi program is `distro/wifi/app`.
+- `libr5wifi.so`, `distro/wifi/lib/`, from air/OS (MIT, `docs/LIBR5.md` line 17 and the "Wi-Fi Kit" section from line 376). The Settings page is `distro/settings/WiFiModule.cpp`; the WiFi program in `distro/wifi/app` only opens that page (a launcher since 10 Dec 2026, #4615).
 - `WiFiLinkDetails` in `<R5WiFi.h>` already has `phyMode`, `channel`, `frequency`, `dBm`, `txKbps` ("Last transmit rate, 0 when the driver does not report it") and `txDetails` ("For example "HE MCS 11, 2 streams, 80 MHz"") (`R5WiFi.h` lines 102–112).
 - `WiFiController::ReadTxRate()` asks the driver with `IEEE80211_IOC_HAIKU_TX_RATE` (`WiFiController.cpp` lines 255–275; the number `0x6003` and `struct ieee80211_haiku_tx_rate` in R5's `ieee80211_ioctl.h` lines 806–807). **Nothing in the kernel answers that request yet** (no handler in `distro/` or `haiku/`), so `txKbps` is always 0 today. `phyMode` comes from the interface media word (`WiFiController.cpp` lines 742–744).
 
