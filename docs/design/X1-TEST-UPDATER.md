@@ -59,7 +59,7 @@ What follows from that choice:
 - The Wi-Fi password is stored in R5's key store, which is still plain text (`docs/VPN-KIT.md`). That is the same as any Wi-Fi password today.
 - If the AX201 does not join on Friday, the plan needs a cable. The adapter to buy then: a USB-C gigabit adapter with an **ASIX AX88179 / AX88179A** (USB ID `0b95:1790`, native driver). Second best: **RTL8153** (`0bda:8153`), only when the seller states CDC-ECM. Avoid RTL8156: no driver found.
 
-**When the network driver itself is under test:** the **recovery partition** (owner, 8 Dec 2026). It began here as a 20 GB rescue volume for the X1; the owner then made it a 14 GB recovery partition that the installer makes on every computer (`docs/design/INSTALLER.md`, section 16). That partition holds a known-good R5 build that the test channel never changes. When the main volume has no network, start "R5 Operating System, recovery…" under Advanced options. Its update service fetches the next build from the test channel and writes it to the main volume as a mounted disk ("offline": copy the packages, write `activated-packages` and the old state folder the way package_daemon would, with no package_daemon running on that volume). Whether recovery itself is ever updated is still open (`INSTALLER.md`, section 16). A broken loader is the one case left for the USB stick.
+**When the network driver itself is under test:** the **recovery partition** (owner, 8 Dec 2026). It began here as a 20 GB rescue volume for the X1; the owner then made it a 14 GB recovery partition that the installer makes on every computer (6 GB since 10 Dec 2026) (`docs/design/INSTALLER.md`, section 16). That partition holds a known-good R5 build that the test channel never changes. When the main volume has no network, start "R5 Operating System, recovery…" under Advanced options. Its update service fetches the next build from the test channel and writes it to the main volume as a mounted disk ("offline": copy the packages, write `activated-packages` and the old state folder the way package_daemon would, with no package_daemon running on that volume). Whether recovery itself is ever updated is still open (`INSTALLER.md`, section 16). A broken loader is the one case left for the USB stick.
 
 ## 2. Transport and trust
 
@@ -181,7 +181,7 @@ Step 5 can start with steps 1 to 3 only; until step 4 lands, a network failure o
 
 1. **Network:** Wi-Fi only (AX201). No adapter now. (Recommended was a USB-C AX88179 adapter.)
 2. **Account:** a separate deploy account instead of root. Superseded by answer 5: with the X1 fetching, nobody logs in from outside, and the update service does the root work.
-3. **Rescue:** a 20 GB rescue volume on the internal disk. Later the same day it became the installer's recovery partition of 14 GB, on every computer (`INSTALLER.md`, section 16).
+3. **Rescue:** a 20 GB rescue volume on the internal disk. Later the same day it became the installer's recovery partition of 14 GB, on every computer (6 GB since 10 Dec 2026) (`INSTALLER.md`, section 16).
 4. **Fall back:** the boot counter in the first round, not by hand first.
 5. **Address and direction:** the owner asked for another way that fits a general R5 update service ("https or something"). Chosen after that: the X1 fetches the build over HTTPS from a test channel on our machine; nothing on the X1 listens.
 6. **Windows:** start it once to update the BIOS and the firmware and note the hardware IDs, then erase.
