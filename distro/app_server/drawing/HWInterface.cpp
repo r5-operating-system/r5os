@@ -26,6 +26,7 @@
 #include <Autolock.h>
 // SPDX-SnippetEnd
 
+#include <Debug.h>
 #include <vesa/vesa_info.h>
 
 #include "drawing_support.h"
@@ -543,6 +544,8 @@ HWInterface::AddListener(HWInterfaceListener* listener)
 // SPDX-License-Identifier: MIT
 	BAutolock _(fListenerLock);
 // SPDX-SnippetEnd
+	ASSERT(IsExclusiveAccessLocked());
+
 	if (listener && !fListeners.HasItem(listener))
 		return fListeners.AddItem(listener);
 	return false;
@@ -557,6 +560,8 @@ HWInterface::RemoveListener(HWInterfaceListener* listener)
 // SPDX-License-Identifier: MIT
 	BAutolock _(fListenerLock);
 // SPDX-SnippetEnd
+	ASSERT(IsExclusiveAccessLocked());
+
 	fListeners.RemoveItem(listener);
 }
 

@@ -321,8 +321,10 @@ ServerWindow::~ServerWindow()
 // SPDX-SnippetEnd
 		fWindowAddedToDesktop = false;
 		fDesktop->RemoveWindow(fWindow.Get());
-		fDesktop = NULL;
+	} else {
+		fDesktop->EventDispatcher().RemoveTarget(EventTarget());
 	}
+	fDesktop = NULL;
 
 	if (App() != NULL) {
 		App()->RemoveWindow(this);
@@ -2512,14 +2514,10 @@ fDesktop->LockSingleWindow();
 			link.Read<int32>(&bufferSize);
 
 			if (bufferSize > 0) {
-				char* buffer = new (nothrow) char[bufferSize];
+				BStackOrHeapArray<char, 512> buffer(bufferSize);
 				BMessage dragMessage;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
-				if (buffer != NULL && link.Read(buffer, bufferSize) == B_OK
+				if (buffer.IsValid() && link.Read(buffer, bufferSize) == B_OK
 					&& dragMessage.Unflatten(buffer, bufferSize) == B_OK) {
-// SPDX-SnippetEnd
 						BReference<ServerBitmap> bitmap(
 							fServerApp->GetBitmap(bitmapToken), true);
 						// TODO: possible deadlock
@@ -2528,7 +2526,6 @@ fDesktop->UnlockSingleWindow();
 							bitmap, offset);
 fDesktop->LockSingleWindow();
 				}
-				delete[] buffer;
 			}
 			// sync the client (it can now delete the bitmap)
 			fLink.StartMessage(B_OK);
@@ -2550,21 +2547,16 @@ fDesktop->LockSingleWindow();
 			link.Read<int32>(&bufferSize);
 
 			if (bufferSize > 0) {
-				char* buffer = new (nothrow) char[bufferSize];
+				BStackOrHeapArray<char, 512> buffer(bufferSize);
 				BMessage dragMessage;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
-				if (buffer != NULL && link.Read(buffer, bufferSize) == B_OK
+				if (buffer.IsValid() && link.Read(buffer, bufferSize) == B_OK
 					&& dragMessage.Unflatten(buffer, bufferSize) == B_OK) {
-// SPDX-SnippetEnd
 						// TODO: possible deadlock
 fDesktop->UnlockSingleWindow();
 						fDesktop->EventDispatcher().SetDragMessage(dragMessage,
 							NULL /* should be dragRect */, offset);
 fDesktop->LockSingleWindow();
 				}
-				delete[] buffer;
 			}
 			break;
 		}
