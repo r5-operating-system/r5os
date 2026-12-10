@@ -1,10 +1,21 @@
 SubDir HAIKU_TOP src apps installer ;
 
-UsePrivateHeaders app interface shared storage tracker ;
+UsePrivateHeaders app interface locale shared storage tracker ;
 UsePrivateSystemHeaders ;
 
 SubDirHdrs [ FDirName $(HAIKU_TOP) src kits tracker ] ;
 SubDirHdrs [ FDirName $(HAIKU_TOP) src servers launch ] ;
+
+# R5: the location step (issue #5222) shows the Time preference's zone list
+# (TimeZoneList.cpp) and the keymap list of the installer's pill
+# (LanguageKeymap.cpp with the Keymap preferences' Keymap class).
+UseHeaders [ FDirName $(HAIKU_COMMON_PLATFORM_OBJECT_DIR) data keymaps ] ;
+SubDirHdrs [ FDirName $(HAIKU_TOP) src apps firstbootprompt ] ;
+SubDirHdrs [ FDirName $(HAIKU_TOP) src preferences keymap ] ;
+SubDirHdrs [ FDirName $(HAIKU_TOP) src preferences time ] ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps firstbootprompt ] ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences keymap ] ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences time ] ;
 
 # R5: the installer window of docs/design/INSTALLER.md (InstallWindow,
 # InstallViews, EraseAlert, DiskList, InstallLog) replaces Haiku's
@@ -27,6 +38,13 @@ Application Installer :
 
 	# From launch_daemon
 	Utility.cpp
+
+	# From the welcome screen and the Keymap and Time preferences
+	Keymap.cpp
+	LanguageKeymap.cpp
+	TimeZoneList.cpp
+	TimeZoneListItem.cpp
+	TimeZoneListView.cpp
 
 	: be tracker translation shared bnetapi [ TargetLibstdc++ ]
 		localestub package libr5admin.so libr5security.so libr5ui.so
@@ -57,5 +75,7 @@ DoCatalogs Installer :
 	InstallViews.cpp
 	InstallWindow.cpp
 	ProgressReporter.cpp
+	TimeZoneList.cpp
+	TimeZoneListView.cpp
 	WorkerThread.cpp
 ;

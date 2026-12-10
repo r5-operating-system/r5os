@@ -35,6 +35,8 @@
 #include <LayoutBuilder.h>
 #include <List.h>
 #include <LocaleRoster.h>
+#include <MenuField.h>
+#include <MenuItem.h>
 #include <MessageRunner.h>
 #include <Messenger.h>
 #include <NetworkDevice.h>
@@ -42,7 +44,9 @@
 #include <NetworkRoster.h>
 #include <Partition.h>
 #include <Path.h>
+#include <PopUpMenu.h>
 #include <Roster.h>
+#include <ScrollView.h>
 #include <SeparatorView.h>
 #include <SpaceLayoutItem.h>
 #include <StatusBar.h>
@@ -66,9 +70,13 @@
 #include <syscalls.h>
 
 #include "InstallerDefs.h"
+#include "LanguageKeymap.h"
 #include "InstallLog.h"
 #include "InstallViews.h"
 #include "EraseAlert.h"
+#include "TimeZoneList.h"
+#include "TimeZoneListItem.h"
+#include "TimeZoneListView.h"
 #include "WorkerThread.h"
 #include "tracker_private.h"
 
@@ -103,8 +111,15 @@ enum {
 	kMsgTryR5			= 'r5tr',
 	kMsgSystemsChecked	= 'r5sy',
 	kMsgChecksDone		= 'r5sd',
-	kMsgCountdown		= 'r5cd'
+	kMsgCountdown		= 'r5cd',
+	kMsgZoneSearch		= 'r5zs',
+	kMsgZoneChosen		= 'r5zc',
+	kMsgKeymapChosen	= 'r5km'
 };
+
+// UTC is chosen at first (owner, 10 Dec 2026): the zone of Time's list,
+// under <Other>.
+static const char* kDefaultZone = "Etc/GMT";
 
 
 // SystemCheck's answer for one disk layout (InstallDisk::layout).
@@ -189,6 +204,21 @@ suggest_username(const char* realName)
 }
 
 
+// The keymap in use with its name as the keymap list shows it.
+static BString
+keymap_display_name()
+{
+	BString current = BPrivate::CurrentKeymapName();
+	BPrivate::KeymapChoiceList keymaps(60);
+	BPrivate::GetKeymaps(keymaps);
+	for (int32 i = 0; i < keymaps.CountItems(); i++) {
+		if (current == keymaps.ItemAt(i)->ref.name)
+			return keymaps.ItemAt(i)->name;
+	}
+	return current;
+}
+
+
 // #pragma mark - InstallWindow
 
 
@@ -203,6 +233,7 @@ InstallWindow::InstallWindow(const BMessage* state)
 			| B_ASYNCHRONOUS_CONTROLS)),
 	fScreen(-1),
 	fUsernameEdited(false),
+	fZoneID(kDefaultZone),
 	fDoneText(NULL),
 	fDoneStartMenu(NULL),
 	fCountdownRunner(NULL),
@@ -230,6 +261,7 @@ InstallWindow::InstallWindow(const BMessage* state)
 	fScreens->AddView(_BuildDisk());
 	fScreens->AddView(_BuildPartition());
 	fScreens->AddView(_BuildAccount());
+	fScreens->AddView(_BuildLocation());
 	fScreens->AddView(_BuildOverview());
 	fScreens->AddView(_BuildInstalling());
 	fScreens->AddView(_BuildFailed());
@@ -547,6 +579,94 @@ InstallWindow::_BuildAccount()
 
 
 BView*
+InstallWindow::_BuildLocation()
+{
+	// Mockup n3t and n3s (issue #5222). The list is the Time preference's
+	// (TimeZoneList.cpp); the search field keeps only the zones whose city,
+	// country or region holds the text.
+	fZoneSearch = new BTextField("zoneSearch", NULL);
+	fZoneSearch->SetCompact(true);
+	fZoneSearch->SetPlaceholder(B_TRANSLATE("Search for a city or country"));
+	fZoneSearch->SetModificationMessage(new BMessage(kMsgZoneSearch));
+	float fieldHeight = fZoneSearch->MinSize().height;
+	fZoneSearch->SetExplicitMaxSize(BSize(B_SIZE_UNSET, fieldHeight));
+
+	fZoneList = new TimeZoneListView();
+	fZoneList->SetSelectionMessage(new BMessage(kMsgZoneChosen));
+	BScrollView* zoneScroll = new BScrollView("zoneScroll", fZoneList, 0,
+		false, true);
+	zoneScroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, install_px(186)));
+	zoneScroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, install_px(186)));
+	fZoneLine = small_text("zoneLine", "");
+
+	BView* zoneColumn = new BView("zoneColumn", 0);
+	BLayoutBuilder::Group<>(zoneColumn, B_VERTICAL, 0)
+		.Add(fZoneSearch)
+		.AddStrut(install_px(8))
+		.Add(zoneScroll)
+		.AddStrut(install_px(6))
+		.Add(fZoneLine);
+
+	fAutoTime = new BCheckBox("autoTime",
+		B_TRANSLATE("Set the time automatically"), NULL);
+	BFont tickFont = install_font(13, true);
+	fAutoTime->SetFont(&tickFont);
+	fAutoTime->SetValue(B_CONTROL_ON);
+
+	BPopUpMenu* keymapMenu = new BPopUpMenu("keymap", true, true);
+	fKeymapField = new BMenuField("keymapField", NULL, keymapMenu);
+	fKeymapField->SetExplicitMaxSize(BSize(install_px(260), B_SIZE_UNSET));
+	_FillKeymapMenu();
+
+	BGridView* form = new BGridView(install_px(14), install_px(12));
+	BGridLayout* grid = form->GridLayout();
+	// The labels as on the account screen: in a box as high as a field, at
+	// the top of their row.
+	BStringView* labels[2] = {
+		form_label(B_TRANSLATE("Location")),
+		form_label(B_TRANSLATE("Keyboard"))
+	};
+	float labelHeights[2] = {
+		fieldHeight,
+		fKeymapField->MinSize().height
+	};
+	BGroupView* labelBoxes[2];
+	for (int32 i = 0; i < 2; i++) {
+		labels[i]->SetExplicitAlignment(
+			BAlignment(B_ALIGN_RIGHT, B_ALIGN_MIDDLE));
+		labelBoxes[i] = new BGroupView(B_VERTICAL, 0);
+		labelBoxes[i]->GroupLayout()->AddView(labels[i]);
+		labelBoxes[i]->SetExplicitMinSize(
+			BSize(install_px(150), labelHeights[i]));
+		labelBoxes[i]->SetExplicitMaxSize(
+			BSize(install_px(150), labelHeights[i]));
+		labelBoxes[i]->SetExplicitAlignment(
+			BAlignment(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_TOP));
+	}
+	grid->AddView(labelBoxes[0], 0, 0);
+	grid->AddView(zoneColumn, 1, 0);
+	grid->AddView(fAutoTime, 1, 1);
+	grid->AddView(labelBoxes[1], 0, 2);
+	grid->AddView(fKeymapField, 1, 2);
+	grid->SetColumnWeight(0, 0.0f);
+	grid->SetColumnWeight(1, 1.0f);
+	form->SetExplicitMinSize(BSize(install_px(600), B_SIZE_UNSET));
+	form->SetExplicitMaxSize(BSize(install_px(600), B_SIZE_UNSET));
+
+	BView* view = new BView("location", 0);
+	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(12))
+		.SetInsets(0, install_px(6), 0, 0)
+		.AddGroup(B_HORIZONTAL, 0, 0.0f)
+			.Add(form)
+			.AddGlue()
+		.End()
+		.AddGlue();
+	_FillZoneList();
+	return view;
+}
+
+
+BView*
 InstallWindow::_BuildOverview()
 {
 	// T10, T13, P14, P21. Install is gray until the backup is ticked.
@@ -563,21 +683,24 @@ InstallWindow::_BuildOverview()
 		B_TRANSLATE("How"),
 		B_TRANSLATE("Disk"),
 		B_TRANSLATE("Account"),
+		B_TRANSLATE("Location"),
+		B_TRANSLATE("Keyboard"),
 		B_TRANSLATE("Settings")
 	};
-	const int32 screens[] = { kScreenHow, kScreenDisk, kScreenAccount };
-	for (int32 row = 0; row < 4; row++) {
+	const int32 screens[] = { kScreenHow, kScreenDisk, kScreenAccount,
+		kScreenLocation, kScreenLocation };
+	for (int32 row = 0; row < 6; row++) {
 		BStringView* key = new InstallLabel(NULL, keys[row], 12, true, 160);
 		key->SetExplicitMinSize(BSize(install_px(110), B_SIZE_UNSET));
 		fOverviewValue[row] = new InstallLabel(NULL, "", 13, false, 255);
 		fOverviewValue[row]->SetTruncation(B_TRUNCATE_END);
 		fOverviewValue[row]->SetExplicitMaxSize(
 			BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
-		// Rows 0, 2, 4 and 6 hold the text, 1, 3 and 5 the lines.
+		// Even rows hold the text, odd rows the lines.
 		int32 gridRow = row * 2;
 		grid->AddView(key, 0, gridRow);
 		grid->AddView(fOverviewValue[row], 1, gridRow);
-		if (row < 3) {
+		if (row < 5) {
 			BMessage* change = new BMessage(kMsgChange);
 			change->AddInt32("screen", screens[row]);
 			fOverviewChange[row] = new InstallLink(NULL,
@@ -591,7 +714,7 @@ InstallWindow::_BuildOverview()
 	// The Settings row has no Change link; every row is as high as the
 	// rows that have one.
 	float rowHeight = fOverviewChange[0]->MinSize().height;
-	for (int32 row = 0; row < 4; row++)
+	for (int32 row = 0; row < 6; row++)
 		grid->SetMinRowHeight(row * 2, rowHeight);
 
 	fBackupTick = new BCheckBox("backup",
@@ -775,23 +898,32 @@ InstallWindow::_Show(int32 screen)
 			fSteps->SetCurrent(2);
 			fNameField->MakeFocus(true);
 			break;
+		case kScreenLocation:
+			fHeader->SetTitle(
+				B_TRANSLATE("Choose your location and keyboard"));
+			fSteps->SetCurrent(3);
+			fZoneSearch->MakeFocus(true);
+			// Laid out now: the chosen zone in sight, as Time does in
+			// DoLayout().
+			fZoneList->ScrollToSelection();
+			break;
 		case kScreenOverview:
 			fHeader->SetTitle(B_TRANSLATE("Check and install"));
-			fSteps->SetCurrent(3);
+			fSteps->SetCurrent(4);
 			_FillOverview();
 			break;
 		case kScreenInstalling:
 			fHeader->SetTitle(B_TRANSLATE("Installing R5 Operating System"));
-			fSteps->SetCurrent(4);
+			fSteps->SetCurrent(5);
 			break;
 		case kScreenFailed:
 			fHeader->SetTitle(B_TRANSLATE("R5 couldn't be installed"));
-			fSteps->SetCurrent(4);
+			fSteps->SetCurrent(5);
 			break;
 		case kScreenDone:
 			fHeader->SetTitle(
 				B_TRANSLATE("R5 Operating System is installed"));
-			fSteps->SetCurrent(5);
+			fSteps->SetCurrent(6);
 			break;
 	}
 	fPulse->SetRunning(screen == kScreenInstalling);
@@ -891,6 +1023,9 @@ InstallWindow::_UpdateNextButton()
 		case kScreenAccount:
 			enabled = enabled && _AccountIsValid();
 			break;
+		case kScreenLocation:
+			enabled = enabled && !fZoneID.IsEmpty();
+			break;
 		case kScreenBefore:
 			enabled = geteuid() == 0;
 			break;
@@ -940,6 +1075,9 @@ InstallWindow::_Next()
 			_Show(kScreenAccount);
 			break;
 		case kScreenAccount:
+			_Show(kScreenLocation);
+			break;
+		case kScreenLocation:
 			_Show(kScreenOverview);
 			break;
 		case kScreenOverview:
@@ -979,8 +1117,11 @@ InstallWindow::_Back()
 			_Show(fMode == R5_INSTALL_ERASE_DISK
 				? kScreenDisk : kScreenPartition);
 			break;
-		case kScreenOverview:
+		case kScreenLocation:
 			_Show(kScreenAccount);
+			break;
+		case kScreenOverview:
+			_Show(kScreenLocation);
 			break;
 	}
 }
@@ -1608,6 +1749,134 @@ InstallWindow::_AccountIsValid() const
 }
 
 
+// #pragma mark - Location
+
+
+/*!	Fills the zone list again for the text of the search field, with the
+	chosen zone selected when the search keeps it.
+*/
+void
+InstallWindow::_FillZoneList()
+{
+	// The list lets go of its items first: MakeEmpty() still deselects
+	// them.
+	BList items;
+	for (int32 i = 0; i < fZoneList->FullListCountItems(); i++)
+		items.AddItem(fZoneList->FullListItemAt(i));
+	fZoneList->MakeEmpty();
+	for (int32 i = 0; i < items.CountItems(); i++)
+		delete (TimeZoneListItem*)items.ItemAt(i);
+
+	BString filter(fZoneSearch->Text());
+	filter.Trim();
+	TimeZoneListItem* selected = BPrivate::FillTimeZoneList(fZoneList,
+		fZoneID.String(), filter.String());
+	if (selected != NULL) {
+		if (fZoneLabel.IsEmpty())
+			_SetZoneLabel(selected);
+		fZoneList->Select(fZoneList->IndexOf(selected));
+		fZoneList->ScrollToSelection();
+	}
+	if (fZoneLabel.IsEmpty())
+		fZoneLabel = fZoneID;
+	fZoneLine->SetText(fZoneLabel.String());
+}
+
+
+void
+InstallWindow::_ZoneChosen()
+{
+	// A region or a country with more than one zone is no choice: the
+	// zone chosen before stays.
+	TimeZoneListItem* item = dynamic_cast<TimeZoneListItem*>(
+		fZoneList->ItemAt(fZoneList->CurrentSelection()));
+	if (item == NULL || !item->HasTimeZone())
+		return;
+	fZoneID = item->ID();
+	_SetZoneLabel(item);
+	fZoneLine->SetText(fZoneLabel.String());
+	_UpdateNextButton();
+}
+
+
+/*!	The name of the chosen zone, under the list and on "Check and
+	install": "Netherlands (Amsterdam)", "United States (New York)", or the
+	name in the list alone, such as GMT.
+*/
+void
+InstallWindow::_SetZoneLabel(TimeZoneListItem* item)
+{
+	BString city(item->ID());
+	city.Remove(0, city.FindLast('/') + 1);
+	city.ReplaceAll('_', ' ');
+	TimeZoneListItem* parent = dynamic_cast<TimeZoneListItem*>(
+		fZoneList->Superitem(item));
+	BString name(item->Text());
+	if (item->HasCountry() && city != name)
+		fZoneLabel.SetToFormat("%s (%s)", name.String(), city.String());
+	else if (!item->HasCountry() && parent != NULL
+		&& parent->OutlineLevel() == 1) {
+		fZoneLabel.SetToFormat("%s (%s)", parent->Text(), name.String());
+	} else
+		fZoneLabel = name;
+}
+
+
+/*!	The pill's keymap list (LanguageKeymap.cpp), with the keymap in use
+	marked.
+*/
+void
+InstallWindow::_FillKeymapMenu()
+{
+	BMenu* menu = fKeymapField->Menu();
+	while (BMenuItem* item = menu->RemoveItem((int32)0))
+		delete item;
+
+	BString current = BPrivate::CurrentKeymapName();
+	BPrivate::KeymapChoiceList keymaps(60);
+	BPrivate::GetKeymaps(keymaps);
+	for (int32 i = 0; i < keymaps.CountItems(); i++) {
+		const BPrivate::KeymapChoice* keymap = keymaps.ItemAt(i);
+		BMessage* message = new BMessage(kMsgKeymapChosen);
+		message->AddRef("ref", &keymap->ref);
+		BMenuItem* item = new BMenuItem(keymap->name.String(), message);
+		item->SetMarked(current == keymap->ref.name);
+		menu->AddItem(item);
+	}
+	menu->SetTargetForItems(this);
+}
+
+
+void
+InstallWindow::_KeymapChosen(BMessage* message)
+{
+	// Used at once, as from the pill: root's Key_map, which the
+	// installation copies to Sign in and the new account
+	// (WorkerThread::_CarrySettings()). The pill shows it through
+	// B_KEY_MAP_LOADED.
+	entry_ref ref;
+	if (message->FindRef("ref", &ref) == B_OK
+		&& BPrivate::UseKeymap(ref) != B_OK) {
+		install_log("Location: keymap %s could not be used", ref.name);
+		_FillKeymapMenu();
+	}
+}
+
+
+/*!	"Netherlands (Amsterdam) · set automatically" on "Check and install".
+*/
+BString
+InstallWindow::_LocationLine() const
+{
+	BString line(fZoneLabel);
+	if (fAutoTime->Value() == B_CONTROL_ON) {
+		line << " \xc2\xb7 ";
+		line << B_TRANSLATE("set automatically");
+	}
+	return line;
+}
+
+
 // #pragma mark - Check and install
 
 
@@ -1645,7 +1914,9 @@ InstallWindow::_FillOverview()
 	account.SetToFormat(B_TRANSLATE("%s (%s), administrator"),
 		name.String(), fUsernameField->Text());
 	fOverviewValue[2]->SetText(account.String());
-	fOverviewValue[3]->SetText(_SettingsLine().String());
+	fOverviewValue[3]->SetText(_LocationLine().String());
+	fOverviewValue[4]->SetText(keymap_display_name().String());
+	fOverviewValue[5]->SetText(_SettingsLine().String());
 
 	bool others = _OtherProgramsOpen();
 	if (others && fOpenPrograms->IsHidden(fOpenPrograms))
@@ -1687,8 +1958,9 @@ InstallWindow::_ShowProgress(off_t done, off_t total, bigtime_t elapsed,
 BString
 InstallWindow::_SettingsLine() const
 {
-	// P14: "English · US keyboard · Wi-Fi “Home”". A part that cannot be
-	// read is left out.
+	// P14: "English · Wi-Fi “Home”"; the keyboard has a row of its own
+	// since the location step (issue #5222). A part that cannot be read is
+	// left out.
 	BString line;
 	const char* separator = " \xc2\xb7 ";
 
@@ -1700,22 +1972,6 @@ InstallWindow::_SettingsLine() const
 		BString name;
 		if (language.GetName(name) == B_OK && name.Length() > 0)
 			line << name;
-	}
-
-	BPath path;
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) == B_OK
-		&& path.Append("Key_map") == B_OK) {
-		BFile file(path.Path(), B_READ_ONLY);
-		BString keymap;
-		if (file.InitCheck() == B_OK
-			&& file.ReadAttrString("keymap:name", &keymap) == B_OK
-			&& keymap.Length() > 0) {
-			BString part;
-			part.SetToFormat(B_TRANSLATE("%s keyboard"), keymap.String());
-			if (line.Length() > 0)
-				line << separator;
-			line << part;
-		}
 	}
 
 	BNetworkRoster& roster = BNetworkRoster::Default();
@@ -1976,6 +2232,13 @@ InstallWindow::_StartInstall(const BMessage* confirmed)
 	// The password goes only into this message; WorkerThread removes it
 	// after use and it is never logged.
 	choices.AddString("password", fPasswordField->Text());
+	// The location step (issue #5222). The hardware clock keeps local time
+	// only next to Windows (owner, 10 Dec 2026).
+	choices.AddString("timezone", fZoneID.String());
+	choices.AddBool("time automatically",
+		fAutoTime->Value() == B_CONTROL_ON);
+	choices.AddBool("hardware clock local",
+		fNextToCard->Value() == B_CONTROL_ON);
 
 	// SystemCheck mounts read-only; the worker mounts and writes. They
 	// never run at the same time.
@@ -2289,6 +2552,8 @@ InstallWindow::_SaveState(BMessage& state) const
 	state.AddString("login", fUsernameField->Text());
 	state.AddBool("loginEdited", fUsernameEdited);
 	state.AddBool("backup", fBackupTick->Value() == B_CONTROL_ON);
+	state.AddString("zone", fZoneID);
+	state.AddBool("autoTime", fAutoTime->Value() == B_CONTROL_ON);
 	state.AddBool("diskChanged", fDiskChanged);
 	if (fScreen == kScreenFailed)
 		state.AddMessage("failure", &fFailure);
@@ -2310,6 +2575,10 @@ InstallWindow::_RestoreState(const BMessage& state)
 	fBackupTick->SetValue(state.GetBool("backup", false)
 		? B_CONTROL_ON : B_CONTROL_OFF);
 	fDiskChanged = state.GetBool("diskChanged", false);
+	fZoneID = state.GetString("zone", kDefaultZone);
+	fAutoTime->SetValue(state.GetBool("autoTime", true)
+		? B_CONTROL_ON : B_CONTROL_OFF);
+	_FillZoneList();
 
 	int32 screen = state.GetInt32("screen", kScreenBefore);
 	if (screen == kScreenFailed
@@ -2318,7 +2587,7 @@ InstallWindow::_RestoreState(const BMessage& state)
 	}
 	// The password is not saved across a language change: back to the
 	// account screen to type it again (audit 9 Dec, A11).
-	if (screen == kScreenOverview)
+	if (screen == kScreenOverview || screen == kScreenLocation)
 		screen = kScreenAccount;
 	if ((screen < kScreenHow || screen > kScreenOverview)
 		&& screen != kScreenFailed) {
@@ -2476,6 +2745,21 @@ InstallWindow::MessageReceived(BMessage* message)
 			break;
 		case kMsgPasswordChanged:
 			_PasswordChanged();
+			break;
+		case kMsgZoneSearch:
+			_FillZoneList();
+			break;
+		case kMsgZoneChosen:
+			_ZoneChosen();
+			break;
+		case kMsgKeymapChosen:
+			_KeymapChosen(message);
+			break;
+		case B_KEY_MAP_LOADED:
+			// A keymap from the pill.
+			_FillKeymapMenu();
+			if (fScreen == kScreenOverview)
+				_FillOverview();
 			break;
 		case kMsgEraseConfirmed:
 			_StartInstall(message);
