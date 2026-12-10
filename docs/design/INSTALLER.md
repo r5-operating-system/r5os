@@ -17,7 +17,7 @@ The installer is built **exactly as the mockup** `docs/design/installer-mockup/i
 
 ## 1. Today
 
-### What the person sees
+### What the user sees
 
 1. The stick starts in FirstBootPrompt (`distro/rest/src/apps/firstbootprompt/BootPromptWindow.cpp`): "Welcome to R5 Operating System!", language, keymap, theme, and the buttons "Try R5" and "Install R5".
 2. "Install R5" opens Haiku's Installer (`distro/rest/src/apps/installer`, an R5 copy of `haiku/src/apps/installer`). One window: a menu bar with **Tools**, a white logo strip with a status text, the pop-up menus **Install from:** and **Onto:**, the buttons **Set up partitions…** and **Begin** (`InstallerWindow.cpp:214-300`). Optional packages appear under "Show optional packages" once a target is chosen.
@@ -43,7 +43,7 @@ The installer is built **exactly as the mockup** `docs/design/installer-mockup/i
 
 - Too technical: pop-up menus, a second program, a Tools menu.
 - No next to Windows: shrinking a partition needs DriveSetup, and DriveSetup cannot shrink NTFS (the NTFS `resize` hook is `NULL`, `docs/design/INSTALL-UPDATE.md`).
-- R5 often does not start after installing on UEFI: the EFI loader is copied only when the person picks it in Tools, and no entry goes into the firmware's boot list.
+- R5 often does not start after installing on UEFI: the EFI loader is copied only when the user picks it in Tools, and no entry goes into the firmware's boot list.
 - It looks like Haiku, not like R5.
 
 ## 1a. The welcome screen (owner, 7 Dec 2026)
@@ -79,7 +79,7 @@ The texts are English and translated through FirstBootPrompt's catalog, as today
 
 ### What it does
 
-- **Next** with Try R5 does what "Try R5" does today: `BLaunchRoster().Target("login")` (`BootPrompt.cpp`). With Install R5: `BLaunchRoster().Target("installer")`, and the installer's backdrop and panel take the same place, so the person sees the panel change, not a window close and another open. How the two programs hand over without showing the bare desktop is decided in the code round.
+- **Next** with Try R5 does what "Try R5" does today: `BLaunchRoster().Target("login")` (`BootPrompt.cpp`). With Install R5: `BLaunchRoster().Target("installer")`, and the installer's backdrop and panel take the same place, so the user sees the panel change, not a window close and another open. How the two programs hand over without showing the bare desktop is decided in the code round.
 - **Language list** (`w1l`): the languages that have a FirstBootPrompt catalog, each in its own name (`_PopulateLanguages()`). A choice changes the texts at once and picks the keyboard for that language (`_KeymapItemForLanguage()`), as today. The keyboard item opens today's keymap list.
 - **No step line and no Cancel.** The step line starts at the installer's first screen. Restart and shut down are the pill's power item; today's question when the window is closed ("Quit R5" … "Restart system") goes with the window frame, which the full screen has no more.
 - **Safe mode:** the plain light panel, as the installer (G1); the pill without glass.
@@ -220,7 +220,7 @@ Nothing goes into `libbe`.
 | Risk | Design step |
 |---|---|
 | Erasing the wrong disk | The stick is never listed; one disk is preselected only when it is the only one; the disk is named on the Disk screen, in the overview and in the alert; the backup tick; Cancel is the default; nothing is written before the alert's red button |
-| Data loss during the erase | Nothing to save after the alert: the person agreed to erase. The failure screen says honestly that the disk is already erased and the stick is unchanged |
+| Data loss during the erase | Nothing to save after the alert: the user agreed to erase. The failure screen says honestly that the disk is already erased and the stick is unchanged |
 | A half-written disk that does not start | The loader and the boot entry are written last, after the copy succeeded; a failed copy leaves no boot entry, so the computer does not try to start a broken R5 |
 | Firmware boot variables | Only `Boot####`, `BootOrder` and `BootNext` of the global GUID; never Secure Boot variables (`docs/EFI-RUNTIME.md`); the entry is added, Windows' entry is kept; if writing fails, the fallback file still starts R5 on most computers and the Done screen says to choose the disk in the computer's start menu |
 | Windows resets the boot order | Answer R2.3: the fallback file stays. R5 can check its own entry at each start and put it back (later, with the boot menu round) |
@@ -358,7 +358,7 @@ Not only Windows (owner, 7 Dec 2026): the boot menu and the default work for eve
 | Texts not in this design | Listed in the pull request of step 1 for the owner to approve before the merge |
 | EULA in the mockup | Screen n0 "Before you install" (mockup, approved 7 Dec 2026) is the first screen of the installer window and replaces Haiku's README window: three short paragraphs (in development and keep a backup, the licenses in Settings, What's new), Quit and Continue, no step line |
 | Partition mode, safety | "Choose a partition myself" works only on a GPT disk with an EFI partition and no other system on it (Windows, Linux, macOS, ChromeOS, the BSDs and others, by their GPT type, and by what SystemCheck finds when it mounts the NTFS and EFI partitions read-only). Other disks are gray in that mode and the note says they can only be erased for now; the start files of another system are never touched ("gray until step 3"). A partition whose contents cannot be read shows "Unknown contents" and always gets the erase alert. An empty partition gets the BFS type before it is formatted. New partitions start and end on a 1 MiB boundary. The worker checks the same rules and the minimum size again before it writes |
-| Progress bar (owner, 7 Dec 2026) | Haiku's `BStatusBar`: the step ("Copying files", "Setting up recovery") and the time left stand above the bar, not under it as in mockup pictures n5 and n5r. No amount of gigabytes: it means nothing to the person installing (owner, 8 Dec 2026) |
+| Progress bar (owner, 7 Dec 2026) | Haiku's `BStatusBar`: the step ("Copying files", "Setting up recovery") and the time left stand above the bar, not under it as in mockup pictures n5 and n5r. No amount of gigabytes: it means nothing to the user installing (owner, 8 Dec 2026) |
 | One install path (lead review, 7 Dec 2026) | Haiku's own path is gone from the build: `_PerformInstall()`, `InstallEFILoader()`, `ScanDisksPartitions()` and its visitors, `PartitionMenuItem`, `PackageViews` (optional packages) and the boot sector message. `_CopySystem()` is the one copy of the medium and `_WriteLoaderTo()` the one EFI loader path. `sudo_server` no longer answers `kMsgSudoFinishInstall` (only that path used it); the number stays reserved |
 | Time left | Through Haiku's `BDurationFormat` in whole minutes ("About 5 minutes left"), as Tracker's copy window, so every language has its own plural; "Less than a minute left" under a minute |
 | Account names | The login name and the real name are checked with libr5admin's rules (`r5_admin_valid_login_name()`, `r5_admin_valid_real_name()`) in the window, in the worker before the disk is touched, and in `sudo_server`. Refused login names: `root`, `sshd`, `ftp`, `nobody`, `guest`, `shared`, `admin` and `user` (the union of the old lists) |
@@ -403,7 +403,7 @@ Design only. Lines marked *exists* name code that is in the tree today; everythi
 **1. The partition (installer).**
 - `_PrepareWholeDisk()` (`distro/rest/src/apps/installer/WorkerThread.cpp`, *exists*) makes GPT, the EFI partition (FAT32) and one BFS partition. It gets one more step: a BFS partition of 14 GB at the end of the disk, named "R5 Recovery", with the R5 data in the BFS partition before it. "Choose a partition myself" asks for a second partition of at least 14 GB, or for 14 GB of free space next to the chosen one.
 - The partition gets its own GPT type GUID (an R5 GUID, new, in the same table as the boot counter's EFI variable GUID), so DriveSetup, the installer and mount_server can tell it from an ordinary BFS volume by type, not by name.
-- After "Copying files" the installer copies the same system packages and the same loader to it: the step "Setting up recovery" above the blue bar (screen `n5r`). The bar covers both copies. It does not copy the person's home, accounts or settings. It writes `system/settings/r5-recovery` there, a marker like `r5-live-medium` (`distro/image/r5_late_live_medium`, *exists*), which the recovery system reads to know what it is.
+- After "Copying files" the installer copies the same system packages and the same loader to it: the step "Setting up recovery" above the blue bar (screen `n5r`). The bar covers both copies. It does not copy the account's home, accounts or settings. It writes `system/settings/r5-recovery` there, a marker like `r5-live-medium` (`distro/image/r5_late_live_medium`, *exists*), which the recovery system reads to know what it is.
 
 **2. Starting it (boot loader).**
 - The loader's Advanced options get "R5 Operating System, recovery…" next to "previous state…" (`distro/kernel/src/system/boot/loader/menu.cpp`, the previous-state item at :948 and :1733, *exists*). It boots the volume with the recovery type GUID on the same disk.
@@ -443,7 +443,7 @@ The owner's decisions after the mockup (8 Dec 2026):
 |---|---|
 | Wi-Fi | An item in the recovery pill, as in the installer's pill ("so it stays the same as the rest") |
 | Language and keyboard | Items in the recovery pill. They start with the language and keymap of the R5 on the disk |
-| Restore | Keeps the programs the person installed, as macOS does; only R5's own packages are put back |
+| Restore | Keeps the programs the user installed, as macOS does; only R5's own packages are put back |
 | The app | A program of its own, Recovery (`distro/rest/src/apps/recovery`), drawn with the installer's views |
 | Erase | The installer's own initialize and copy code. Restore waits for the offline install of `docs/design/X1-TEST-UPDATER.md` |
 | Boot volume list | The recovery partition is not in the loader's "Select boot volume" list; only its own item starts it |
@@ -460,5 +460,26 @@ The answers to the open technical questions:
 - **Starting it.** `distro/rest/data/launch/user` starts the target `recovery` (the pill with `--installer --recovery`, and Recovery) when `system/settings/r5-recovery` exists, and then neither Sign in nor the welcome screen.
 - **Signing in.** `r5_admin_volume_administrators()` and `r5_admin_verify_volume_password()` in libr5admin read another volume's accounts (`docs/LIBR5.md`).
 - **The installer's partitions.** Erasing a disk makes EFI, R5, and the recovery partition of 14 GiB at the end (`WorkerThread::_CreateR5AndRecovery()`). "Choose a partition myself" uses the recovery partition of an earlier R5 on that disk again (`install_find_recovery()`); without one, the chosen free space or partition must be 14 GiB larger than R5 needs, and the recovery partition takes its end. A chosen partition is then deleted and the two are made in its place. The disk and partition cards follow the same rule, and the recovery partition shows as a gray "R5 recovery" card.
-- **Setting up recovery.** After R5's copy, `WorkerThread::_SetUpRecovery()` formats the recovery partition, copies the same system with the same filter, puts the accounts back as the image ships them (the people made on the medium leave passwd, group and shadow, as sudo_server leaves them off a new disk, and the image account `user` has no password again), replaces net_server's `system/settings/network/services` with one that starts nothing (the installed file is kept as `services.r5-installed`), and writes the marker. sshd comes from that services file, not from a launch job. The installer's bar covers both copies; its text reads "Setting up recovery" for the second.
+- **Setting up recovery.** After R5's copy, `WorkerThread::_SetUpRecovery()` formats the recovery partition, copies the same system with the same filter, puts the accounts back as the image ships them (the accounts made on the medium leave passwd, group and shadow, as sudo_server leaves them off a new disk, and the image account `user` has no password again), replaces net_server's `system/settings/network/services` with one that starts nothing (the installed file is kept as `services.r5-installed`), and writes the marker. sshd comes from that services file, not from a launch job. The installer's bar covers both copies; its text reads "Setting up recovery" for the second.
 - **Erase.** Recovery runs the installer's own worker (`WorkerThread::StartR5Erase()`): it formats R5's partition, copies the recovery system onto it without the marker, puts the installed services file back, makes it bootable, and asks for the first-start package processing. The EFI partition and the recovery partition stay. R5 then starts with the image's accounts and asks for a first password.
+
+## 17. Location and keyboard (owner, 10 Dec 2026, issue #5222)
+
+The last question before "Check and install": screen `n3t` of the mockup ("Choose your location and keyboard", step "4 Location"; the owner chose the word Location over Time), and `n3s` while searching. The step line has six steps: How, Disk, Account, Location, Check, Install.
+
+| Topic | Decision |
+|---|---|
+| Location | The time zone list of the Time preference (regions, countries, and the zones of a country with more than one), with a search field: a city, country or region typed keeps only what matches. The chosen zone's name stands under the list ("Netherlands (Amsterdam)"), without a clock: the computer's clock may not be right before the installation |
+| First choice | UTC (`Etc/GMT`, under `<Other>`); no guess from the language |
+| Set the time automatically | A tick, on. Off writes `system/settings/networktime settings` with "synchronize at boot" off; on leaves the file away (the system job `update-time`, `data/launch/r5-time`, runs when it is missing) or turns it on in a file the copy brought along |
+| Hardware clock | Local time only when R5 is installed next to Windows (that way is still gray, so for now always UTC); `RTC_time_settings` says `gmt` or `local` |
+| Keyboard | The pill's keymap list, with the keymap in use chosen (the language's, else US-International). A choice is used at once, as in the pill; the pill and the step follow each other (`B_KEY_MAP_LOADED`). The installation copies it to Sign in, and new accounts start with Sign in's |
+| Check and install | Two rows with Change: Location ("Netherlands (Amsterdam) · set automatically") and Keyboard. The Settings row keeps the language and Wi-Fi |
+| Try R5 | Unchanged: it asks nothing and keeps GMT |
+| No bottom line | The owner removed "The keyboard is also used at Sign in and for new accounts." |
+
+How it is built:
+
+- `TimeZoneList.cpp` in R5's copy of the Time preference holds the list that `TimeZoneView::_BuildZoneMenu()` built, moved as it was, plus the filter (`BPrivate::FillTimeZoneList()`). Time and the installer both call it; the installer compiles it with `TimeZoneListItem.cpp` and `TimeZoneListView.cpp`, as the pill compiles the Keymap preference's `Keymap.cpp`.
+- The keymap list moved from Deskbar's `InstallerItems.cpp` into `LanguageKeymap.cpp` (`GetKeymaps()`, `CurrentKeymapName()`), so the pill and the step show one list.
+- The zone is not set on the running system: it is written to the new disk by `WorkerThread::_SetClock()` in the settings stage: `Time settings` (the Locale Kit's file, `"timezone"`) and `RTC_time_settings` in root's settings, which launch_daemon's `InitRealTimeClockJob` reads at start, and the same two files in the person's settings, which Time reads. Recovery's "install again" sends no zone and writes none of these.

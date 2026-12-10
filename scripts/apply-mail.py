@@ -48,6 +48,8 @@ FILES = (
     "src/add-ons/mail_daemon/outbound_protocols/smtp/Jamfile",
     "src/preferences/mail/AutoConfig.cpp",
     "src/preferences/mail/AutoConfig.h",
+    # Haiku Mail's drafts are 0600 in a 0700 folder (code review).
+    "src/apps/mail/MailWindow.cpp",
 )
 
 
