@@ -291,8 +291,9 @@ BMallocIO flat;
 				logins, <code class="inline">guest</code>, <code class="inline">shared</code>, the group name
 				<code class="inline">admin</code> and the image's administrator <code class="inline">user</code> are
 				refused, and since 9 Dec 2026 also the image's group names <code class="inline">users</code>,
-				<code class="inline">wheel</code> and <code class="inline">party</code>. It does not look whether the
-				name is taken.</p></div>
+				<code class="inline">wheel</code> and <code class="inline">party</code>. Since 10 Dec 2026
+				<code class="inline">shared</code> is refused in any capitalisation, because it is the name of the
+				shared folder next to the homes. It does not look whether the name is taken.</p></div>
 			<div class="member"><div class="sig">status_t r5_admin_suggest_login_name(const char* realName, char* name, size_t size);</div>
 				<p>A login name from a real name: the first word in small ASCII letters and digits, at most 24
 				characters ("Ada Lovelace" gives "ada"). <code class="inline">B_BAD_VALUE</code> when there is no
@@ -305,8 +306,24 @@ BMallocIO flat;
 				<code class="inline">B_OK</code> for a valid name, <code class="inline">B_NAME_IN_USE</code> for a name
 				kept for the system, <code class="inline">B_BAD_VALUE</code> for a name that breaks the format.
 				<code class="inline">r5_admin_valid_login_name()</code> is true exactly when this gives
-				<code class="inline">B_OK</code>.</p></div>
+				<code class="inline">B_OK</code>. <code class="inline">Shared</code> or <code class="inline">SHARED</code>
+				gives <code class="inline">B_NAME_IN_USE</code>, so the form says the name is reserved.</p></div>
 			<p>Settings, Sign in, <code class="inline">sudo_server</code> and the installer use them. Added 7 Dec 2026.</p>
+			<div class="member"><div class="sig">bool r5_admin_is_account_home(const char* home);</div>
+				<p>True when <code class="inline">home</code> is where an account lives:
+				<code class="inline">R5_ACCOUNT_HOMES_PATH</code>/<em>name</em> with one name that does not start with
+				a dot, or <code class="inline">/boot/home</code> itself on a disk from before 9 Dec 2026, until its
+				first sign-in moves it. False for the shared folder (<code class="inline">Shared</code> in any
+				capitalisation), for the folder of the homes itself, for a deeper path and for
+				<code class="inline">NULL</code>. Only the text is looked at. Ask it before a folder in
+				<code class="inline">/boot/home/users</code> or a home from the passwd file is treated as
+				somebody's. Added 10 Dec 2026.</p></div>
+<pre class="code"><span class="c">// R5_ACCOUNT_HOMES_PATH  "/boot/home/users"</span>
+<span class="c">// R5_SHARED_FOLDER_PATH  "/boot/home/users/Shared", mode 01777, for everyone</span>
+BString home(R5_ACCOUNT_HOMES_PATH <span class="s">"/"</span>);
+home &lt;&lt; entry-&gt;d_name;
+<span class="k">if</span> (!r5_admin_is_account_home(home.String()))
+	<span class="k">continue</span>;	<span class="c">// Shared, or no account</span></pre>
 		</section>
 		<section class="entry" id="sessions">
 			<div class="entry-header"><h2 class="plain">Who is signed in</h2><span class="kind">functions</span></div>
