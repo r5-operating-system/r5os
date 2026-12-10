@@ -87,6 +87,30 @@ rgb_color gFrameColorSelected;
 rgb_color gMenuBackColorSelected;
 rgb_color gMenuBackColor;
 rgb_color gWhiteSelected;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+rgb_color gBarBackColor;
+rgb_color gBarBackColorSelected;
+
+
+// The colours of the bars in the menus that come from the system colours.
+// They are read again on B_COLORS_UPDATED, so the menus follow a change of
+// the light or dark mode. The free part of a bar is the document background:
+// white in the light colours, as before, and dark in the dark mode.
+static void
+update_bar_colors()
+{
+	gFrameColor = tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
+		B_HIGHLIGHT_BACKGROUND_TINT);
+	gFrameColorSelected = tint_color(gFrameColor, B_HIGHLIGHT_BACKGROUND_TINT);
+	gMenuBackColor = ui_color(B_MENU_BACKGROUND_COLOR);
+	gMenuBackColorSelected = ui_color(B_MENU_SELECTION_BACKGROUND_COLOR);
+	gBarBackColor = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
+	gBarBackColorSelected = tint_color(gBarBackColor,
+		B_HIGHLIGHT_BACKGROUND_TINT);
+}
+// SPDX-SnippetEnd
 ThreadBarMenu* gCurrentThreadBarMenu;
 bool gInDeskbar = false;
 
@@ -354,6 +378,16 @@ ProcessController::MessageReceived(BMessage *message)
 			break;
 
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case B_COLORS_UPDATED:
+			update_bar_colors();
+			BView::MessageReceived(message);
+			break;
+
+// SPDX-SnippetEnd
+
 		case 'Puls':
 			Update ();
 			DoDraw (false);
@@ -637,6 +671,11 @@ ProcessController::AttachedToWindow()
 	gMenuBackColor = ui_color(B_MENU_BACKGROUND_COLOR);
 	gMenuBackColorSelected = ui_color(B_MENU_SELECTION_BACKGROUND_COLOR);
 	gWhiteSelected = tint_color(kWhite, B_HIGHLIGHT_BACKGROUND_TINT);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	update_bar_colors();
+// SPDX-SnippetEnd
 
 	BMessenger messenger(this);
 	BMessage message('Puls');
