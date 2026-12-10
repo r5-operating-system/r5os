@@ -14,6 +14,13 @@
  * box. resolv.conf is replaced through r5_replace_file(). While the page is
  * open it follows the network monitor, so a card that is plugged in or out
  * appears or goes at once.
+ *
+ * The card also shows the bytes sent and received (BNetworkInterface::
+ * GetStats(), as the Network program's InterfaceView) and has Renegotiate,
+ * which asks net_server for a new automatic address through
+ * BNetworkInterface::AutoConfigure(), as `ifconfig <card> auto-config`
+ * does. net_server takes that only from an administrator (its admin port),
+ * so the button follows the lock like the page's other changes.
  */
 
 
@@ -55,6 +62,7 @@
 #include <PopUpMenu.h>
 #include <ScrollView.h>
 #include <String.h>
+#include <StringForSize.h>
 #include <StringList.h>
 #include <StringView.h>
 #include <TextControl.h>
@@ -96,6 +104,7 @@ static const uint32 kMsgEditDns = 'cned';
 static const uint32 kMsgDnsChosen = 'cndc';
 static const uint32 kMsgTick = 'cntk';
 static const uint32 kMsgDeskbar = 'cndb';
+static const uint32 kMsgRenegotiate = 'cnrn';
 
 // Login writes the machine settings (kMsgAdminWriteMachineFile).
 static const char* kLoginSignature = "application/x-vnd.Haiku-Login";
@@ -1131,6 +1140,8 @@ public:
 									bool apply);
 			void				UserEditedDns(const DnsSetup& dns);
 			void				UserEditedDeskbar(bool show);
+			// Renegotiate: a new automatic address for this card.
+			void				Renegotiate(const char* name);
 
 			// A card was plugged in or out: the list follows, and what was
 			// changed on the other cards stays.
@@ -1200,6 +1211,9 @@ private:
 			BCheckBox*			fUp;
 			ValueField*			fStatus;
 			ValueField*			fHardware;
+			ValueField*			fSent;
+			ValueField*			fReceived;
+			BButton*			fRenegotiate;
 
 			BMenuField*			fMode4;
 			BPopUpMenu*			fMode4Menu;
@@ -1272,12 +1286,34 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 		B_TRANSLATE("Hardware:"));
 	statusLabel->SetAlignment(B_ALIGN_RIGHT);
 	hardwareLabel->SetAlignment(B_ALIGN_RIGHT);
+	// Sent, Received and Renegotiate are the Network program's
+	// (InterfaceView). The counters share one row and the button stands
+	// beside Status and Hardware, so the card grows by one line only.
+	fSent = new ValueField("sent");
+	fReceived = new ValueField("received");
+	BStringView* sentLabel = new BStringView("sent label",
+		B_TRANSLATE("Sent:"));
+	BStringView* receivedLabel = new BStringView("received label",
+		B_TRANSLATE("Received:"));
+	sentLabel->SetAlignment(B_ALIGN_RIGHT);
+	receivedLabel->SetAlignment(B_ALIGN_RIGHT);
+	fRenegotiate = new BButton("renegotiate", B_TRANSLATE("Renegotiate"),
+		new BMessage(kMsgRenegotiate));
+	fRenegotiate->SetToolTip(B_TRANSLATE("Ask the network for a new "
+		"automatic address."));
 	BLayoutBuilder::Grid<>(deviceGrid)
 		.SetInsets(u * 12, u * 8, u * 12, u * 12)
 		.Add(statusLabel, 0, 0)
-		.Add(fStatus, 1, 0)
+		.Add(fStatus, 1, 0, 3)
+		.Add(fRenegotiate, 4, 0, 1, 2)
 		.Add(hardwareLabel, 0, 1)
-		.Add(fHardware, 1, 1);
+		.Add(fHardware, 1, 1, 3)
+		.Add(sentLabel, 0, 2)
+		.Add(fSent, 1, 2)
+		.Add(receivedLabel, 2, 2)
+		.Add(fReceived, 3, 2);
+	deviceGrid->GridLayout()->SetColumnWeight(1, 1);
+	deviceGrid->GridLayout()->SetColumnWeight(3, 1);
 
 	// IPv4 and IPv6 are built as InterfaceAddressView of the Network
 	// program builds them: the labels right-aligned through the layout
@@ -1488,6 +1524,7 @@ ConnectionsView::AttachedToWindow()
 	fApply4->SetTarget(this);
 	fApply6->SetTarget(this);
 	fEditDns->SetTarget(this);
+	fRenegotiate->SetTarget(this);
 	Reload();
 
 	BMessage tick(kMsgTick);
@@ -1723,6 +1760,20 @@ ConnectionsView::_ShowLive()
 	fHardware->SetText(hardware_of(setup->name));
 
 	BNetworkInterface interface(setup->name);
+
+	// InterfaceView::_Update() of the Network program
+	ifreq_stats stats;
+	if (interface.GetStats(stats) == B_OK) {
+		char buffer[64];
+		fSent->SetText(string_for_size(stats.send.bytes, buffer,
+			sizeof(buffer)));
+		fReceived->SetText(string_for_size(stats.receive.bytes, buffer,
+			sizeof(buffer)));
+	} else {
+		fSent->SetText("-");
+		fReceived->SetText("-");
+	}
+
 	BNetworkInterfaceAddress address;
 	if (setup->ipv4.mode != kModeManual) {
 		BString text4, mask4, router4;
@@ -1795,6 +1846,12 @@ ConnectionsView::_UpdateEnabled()
 	fMask6->SetEnabled(manual6);
 	fRouter6->SetEnabled(manual6);
 	fApply6->SetEnabled(manual6);
+
+	// Only for a card that is on and gets both addresses automatically:
+	// net_server's auto configuration starts IPv6 as well when it is asked
+	// for IPv4 alone, which would add addresses to a manual or Off IPv6.
+	fRenegotiate->SetEnabled(setup->up && setup->ipv4.mode == kModeAuto
+		&& setup->ipv6.mode == kModeAuto);
 }
 
 
@@ -1888,6 +1945,16 @@ ConnectionsView::MessageReceived(BMessage* message)
 		case kMsgRefreshPage:
 			Reload();
 			break;
+
+		case kMsgRenegotiate:
+		{
+			const InterfaceSetup* current = _Selected();
+			if (current == NULL)
+				break;
+			fModule->Renegotiate(current->name);
+			_ShowLive();
+			break;
+		}
 
 		case kMsgUp:
 		{
@@ -2179,6 +2246,25 @@ ConnectionsModule::UserEditedDeskbar(bool show)
 			"%error%."));
 	}
 	_Changed();
+}
+
+
+// net_server stops the card's auto configuration and starts it again (DHCP,
+// and SLAAC and DHCPv6), as `ifconfig <card> auto-config`.
+void
+ConnectionsModule::Renegotiate(const char* name)
+{
+	if (fContext == NULL || !fContext->AdminChangeAllowed())
+		return;
+	BNetworkInterface interface(name);
+	status_t status = interface.AutoConfigure(AF_INET);
+	if (status != B_OK) {
+		BString line;
+		line.SetToFormat("Connections: renegotiate %s: %s", name,
+			strerror(status));
+		fContext->Log(line.String());
+	}
+	_Report(status, B_TRANSLATE("Couldn't renegotiate: %error%."));
 }
 
 

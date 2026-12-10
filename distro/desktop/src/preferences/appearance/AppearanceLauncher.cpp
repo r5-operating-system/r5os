@@ -4,8 +4,9 @@
  *
  * The Appearance preferences are a page of Settings now (issue #4615,
  * docs/design/SETTINGS-LAUNCHERS.md). This program keeps its name, its
- * signature and its icon (Appearance.rdef), so the Preferences menu, a launch by
- * signature and Tracker still find it. It has no window: it opens Settings
+ * signature and its icon (Appearance.rdef), so a launch by name or
+ * signature and Tracker still find it (it has no link in the Deskbar
+ * Preferences menu). It has no window: it opens Settings
  * on the "fonts" page and quits, also when it was started with arguments or
  * files. It is shaped like AboutSystem (AboutStub.cpp).
  */
@@ -36,7 +37,7 @@ public:
 int
 main()
 {
-	// The name in the Preferences menu comes from this catalog entry
+	// The name Tracker shows comes from this catalog entry
 	// (app_name_catalog_entry in Appearance.rdef).
 	B_TRANSLATE_MARK_SYSTEM_NAME_VOID("Appearance");
 
