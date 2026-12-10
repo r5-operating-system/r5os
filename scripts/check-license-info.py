@@ -21,21 +21,29 @@ list. This script fails when:
   then the rest alphabetically.
 
 Run: python3 scripts/check-license-info.py
+scripts/check-pr-policy.py runs it on the pull request's HEAD (check
+license-info), through find_problems() with git objects instead of files.
 """
 from __future__ import annotations
 
 import pathlib
 import re
 import sys
+from typing import Callable
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-NOTICES = ROOT / "THIRD_PARTY_NOTICES.md"
-LICENSES_TXT = ROOT / "distro" / "about" / "licenses.txt"
-TEXTS_TSV = ROOT / "distro" / "about" / "license-texts.tsv"
-ABOUT_CPP = ROOT / "distro" / "rest" / "src" / "apps" / "aboutsystem" / "AboutContent.cpp"
-HAIKU_LICENSES = ROOT / "haiku" / "data" / "system" / "data" / "licenses"
+NOTICES = "THIRD_PARTY_NOTICES.md"
+LICENSES_TXT = "distro/about/licenses.txt"
+TEXTS_TSV = "distro/about/license-texts.tsv"
+ABOUT_CPP = "distro/rest/src/apps/aboutsystem/AboutContent.cpp"
+HAIKU_LICENSES = "haiku/data/system/data/licenses"
 
-# Haiku's data/licenses, for a checkout without the haiku/ tree.
+# Read a file of the repository by its path relative to the root; None when
+# it is missing.
+Reader = Callable[[str], "str | None"]
+
+# Haiku's data/licenses (haiku/data/system/data/licenses). Listed here so
+# the check also runs where haiku/ is not checked out.
 HAIKU_LICENSE_NAMES = {
     "Anti-Grain Geometry", "Apache v2", "Artistic", "Artistic v2.0",
     "BSD (2-clause)", "BSD (3-clause)", "BSD (4-clause)",
@@ -129,17 +137,31 @@ def fail(errors: list[str], message: str) -> None:
     errors.append(message)
 
 
-def notice_sections() -> list[str]:
+def read_file(path: str) -> str | None:
+    try:
+        return (ROOT / path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+
+
+def need(read: Reader, path: str) -> str:
+    text = read(path)
+    if text is None:
+        raise SystemExit(f"check-license-info: {path} is missing")
+    return text
+
+
+def notice_sections(read: Reader) -> list[str]:
     return [line[4:].strip()
-            for line in NOTICES.read_text(encoding="utf-8").splitlines()
+            for line in need(read, NOTICES).splitlines()
             if line.startswith("### ")]
 
 
-def page_entries(errors: list[str]) -> dict[str, dict]:
+def page_entries(read: Reader, errors: list[str]) -> dict[str, dict]:
     entries: dict[str, dict] = {}
     order: list[str] = []
     current = None
-    for line in LICENSES_TXT.read_text(encoding="utf-8").splitlines():
+    for line in need(read, LICENSES_TXT).splitlines():
         line = line.rstrip("\r")
         if line.startswith("# "):
             current = line[2:].strip()
@@ -178,8 +200,8 @@ def page_entries(errors: list[str]) -> dict[str, dict]:
     return entries
 
 
-def license_aliases() -> dict[str, str]:
-    text = ABOUT_CPP.read_text(encoding="utf-8")
+def license_aliases(read: Reader) -> dict[str, str]:
+    text = need(read, ABOUT_CPP)
     start = text.find("kLicenseFiles[] = {")
     end = text.find("};", start)
     if start < 0 or end < 0:
@@ -187,29 +209,27 @@ def license_aliases() -> dict[str, str]:
     return dict(re.findall(r'\{ "([^"]+)", "([^"]+)" \}', text[start:end]))
 
 
-def license_texts(errors: list[str]) -> set[str]:
+def license_texts(read: Reader, errors: list[str]) -> set[str]:
     names = set()
-    for line in TEXTS_TSV.read_text(encoding="utf-8").splitlines():
+    for line in need(read, TEXTS_TSV).splitlines():
         if not line.strip() or line.startswith("#"):
             continue
         name, source = line.split("\t")
-        if not (ROOT / source).is_file():
+        if read(source) is None:
             fail(errors, f"license-texts.tsv: {source} is missing")
-        if HAIKU_LICENSES.is_dir() and (HAIKU_LICENSES / name).exists() \
-                and not (HAIKU_LICENSES / name).is_symlink():
-            # A Haiku text of that name; the copy would replace it.
-            if name not in names and name in HAIKU_LICENSE_NAMES:
-                fail(errors, f"license-texts.tsv: '{name}' would replace "
-                     "Haiku's own text")
+        if name in HAIKU_LICENSE_NAMES:
+            fail(errors, f"license-texts.tsv: '{name}' would replace "
+                 "Haiku's own text")
         names.add(name)
     return names
 
 
-def main() -> int:
+def find_problems(read: Reader = read_file) -> tuple[list[str], str]:
+    """The problems, and a one-line summary when there are none."""
     errors: list[str] = []
-    entries = page_entries(errors)
-    aliases = license_aliases()
-    shipped = set(HAIKU_LICENSE_NAMES) | license_texts(errors)
+    entries = page_entries(read, errors)
+    aliases = license_aliases(read)
+    shipped = set(HAIKU_LICENSE_NAMES) | license_texts(read, errors)
 
     for name, entry in entries.items():
         for license in entry["licenses"]:
@@ -217,8 +237,14 @@ def main() -> int:
             if file not in shipped:
                 fail(errors, f"licenses.txt: '{name}' names licence "
                      f"'{license}', which has no text in data/licenses")
+            elif file in HAIKU_LICENSE_NAMES and \
+                    read(f"{HAIKU_LICENSES}/MIT") is not None and \
+                    read(f"{HAIKU_LICENSES}/{file}") is None:
+                # haiku/ is there and no longer has that text.
+                fail(errors, f"licenses.txt: '{name}' names licence "
+                     f"'{license}', but {HAIKU_LICENSES}/{file} is missing")
 
-    sections = notice_sections()
+    sections = notice_sections(read)
     for section in sections:
         if section in EXCLUDED:
             continue
@@ -236,13 +262,18 @@ def main() -> int:
             fail(errors, f"'{section}' is no longer a section of "
                  "THIRD_PARTY_NOTICES.md; update this script")
 
+    summary = (f"{len(sections)} sections ({len(EXCLUDED)} build-only), "
+               f"{len(entries)} entries, every licence has its text")
+    return errors, summary
+
+
+def main() -> int:
+    errors, summary = find_problems()
+    for error in errors:
+        print(f"check-license-info: {error}")
     if errors:
-        for error in errors:
-            print(f"check-license-info: {error}")
         return 1
-    print(f"check-license-info: OK, {len(sections)} sections "
-          f"({len(EXCLUDED)} build-only), {len(entries)} entries, "
-          f"every licence has its text")
+    print(f"check-license-info: OK, {summary}")
     return 0
 
 
