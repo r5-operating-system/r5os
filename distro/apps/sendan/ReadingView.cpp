@@ -25,6 +25,7 @@
 #include "ReadingView.h"
 
 #include "HtmlToText.h"
+#include "Outbox.h"
 #include "Sendan.h"
 #include "SendanPrefs.h"
 
@@ -48,6 +49,7 @@
 #include <GroupView.h>
 #include <LayoutBuilder.h>
 #include <MailAttachment.h>
+#include <MailSettings.h>
 #include <MailContainer.h>
 #include <MailDaemon.h>
 #include <MailMessage.h>
@@ -55,6 +57,7 @@
 #include <NodeInfo.h>
 #include <Path.h>
 #include <PrintJob.h>
+#include <Alert.h>
 #include <R5Icons.h>
 #include <Roster.h>
 #include <ScrollView.h>
@@ -193,6 +196,19 @@ ReadingView::ReadingView()
 	fNoteBox->GroupLayout()->SetInsets(roundf(14 * u), roundf(8 * u),
 		roundf(14 * u), 0);
 	fNoteBox->AddChild(fNote);
+	// A message that asks for a read receipt (decision 29).
+	fReceiptNote = new BAppearanceKit::BNote("");
+	fReceiptDecline = new BButton("decline", B_TRANSLATE("Don't send"),
+		new BMessage(kMsgReceiptDecline));
+	fReceiptSend = new BButton("send receipt", B_TRANSLATE("Send receipt"),
+		new BMessage(kMsgReceiptSend));
+	fReceiptBox = new BGroupView(B_HORIZONTAL, roundf(8 * u));
+	fReceiptBox->GroupLayout()->SetInsets(roundf(14 * u), roundf(8 * u),
+		roundf(14 * u), 0);
+	fReceiptBox->AddChild(fReceiptNote);
+	fReceiptBox->GroupLayout()->SetItemWeight(0, 1);
+	fReceiptBox->AddChild(fReceiptDecline);
+	fReceiptBox->AddChild(fReceiptSend);
 	fSheetBox = new BGroupView(B_VERTICAL, 0);
 	fSheetBox->GroupLayout()->SetInsets(roundf(14 * u), roundf(10 * u),
 		roundf(14 * u), roundf(14 * u));
@@ -212,6 +228,7 @@ ReadingView::ReadingView()
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
 		.Add(fHeader, 0)
 		.Add(fNoteBox, 0)
+		.Add(fReceiptBox, 0)
 		.Add(fSheetBox, 1)
 		.Add(fEmptyBox, 1)
 		.Add(fAttachments, 0);
@@ -229,6 +246,8 @@ void
 ReadingView::AttachedToWindow()
 {
 	BView::AttachedToWindow();
+	fReceiptDecline->SetTarget(this);
+	fReceiptSend->SetTarget(this);
 }
 
 
@@ -240,6 +259,7 @@ ReadingView::ShowEmpty(const char* text)
 	_SetHeader("", "", "", 0);
 	_SetVisible(fHeader, false);
 	_SetVisible(fNoteBox, false);
+	_SetVisible(fReceiptBox, false);
 	_SetVisible(fSheetBox, false);
 	_ClearAttachments();
 	fText->SetText("");
@@ -286,6 +306,7 @@ ReadingView::_Load()
 		_SetHeader(subject, from, to, when);
 		_ClearAttachments();
 		_SetVisible(fNoteBox, false);
+		_SetVisible(fReceiptBox, false);
 		_SetText(B_TRANSLATE("Downloading the message" B_UTF8_ELLIPSIS),
 			false);
 		BMessenger messenger(this);
@@ -301,6 +322,7 @@ ReadingView::_Load()
 	time_t when = 0;
 	node.ReadAttr(B_MAIL_ATTR_WHEN, B_TIME_TYPE, 0, &when, sizeof(when));
 	_SetHeader(mail.Subject(), mail.From(), mail.To(), when);
+	_ShowReceipt(node, mail);
 
 	bool html = false;
 	BTextMailComponent* body = mail.Body();
@@ -353,6 +375,91 @@ ReadingView::_Load()
 			_AddAttachment(name, data, typeName.String());
 		}
 	}
+}
+
+
+// The address inside "Name <address>", or all of it, in lower case.
+static BString
+address_of(const char* text)
+{
+	BString address(text);
+	int32 open = address.FindLast('<');
+	int32 close = address.FindLast('>');
+	if (open >= 0 && close > open)
+		address.Truncate(close).Remove(0, open + 1);
+	address.Trim();
+	address.ToLower();
+	return address;
+}
+
+
+void
+ReadingView::_ShowReceipt(BNode& node, BEmailMessage& mail)
+{
+	// RFC 8098: a message that asks for a receipt says where in
+	// Disposition-Notification-To. Sendan asks once a message
+	// (MAIL:receipt), as the Reading settings say.
+	_SetVisible(fReceiptBox, false);
+	BString notifyTo(mail.HeaderField("Disposition-Notification-To"));
+	notifyTo.Trim();
+	if (notifyTo.IsEmpty())
+		return;
+	BString answered;
+	if (node.ReadAttrString(SENDAN_ATTR_RECEIPT, &answered) == B_OK
+		&& answered.Length() > 0)
+		return;
+	int32 mode = sendan_prefs().readReceipts;
+	if (mode == kReceiptNever)
+		return;
+	// A message of one's own (in Sent) asks nothing of oneself.
+	BString sender = address_of(mail.From());
+	BMailAccounts accounts;
+	for (int32 i = 0; i < accounts.CountAccounts(); i++) {
+		if (address_of(accounts.AccountAt(i)->ReturnAddress()) == sender)
+			return;
+	}
+	// "Always send" goes on its own only to the sender's own address;
+	// a receipt to another address is asked first (RFC 8098, 2.1).
+	if (mode == kReceiptAlways && address_of(notifyTo) == sender) {
+		if (sendan_send_read_receipt(fRef, true) == B_OK) {
+			BString sent("sent");
+			node.WriteAttrString(SENDAN_ATTR_RECEIPT, &sent);
+		}
+		return;
+	}
+	BString name(fFromName->Text());
+	if (name.IsEmpty())
+		name = sender;
+	BString text(B_TRANSLATE("%name% asks for a read receipt."));
+	text.ReplaceFirst("%name%", name);
+	fReceiptNote->SetText(text.String());
+	_SetVisible(fReceiptBox, true);
+}
+
+
+void
+ReadingView::_AnswerReceipt(bool send)
+{
+	if (!fHasMessage)
+		return;
+	if (send) {
+		status_t status = sendan_send_read_receipt(fRef, false);
+		if (status != B_OK) {
+			BString text(B_TRANSLATE("The read receipt could not be sent: "
+				"%error%"));
+			text.ReplaceFirst("%error%", strerror(status));
+			BAlert* alert = new BAlert(B_TRANSLATE("Read receipt"),
+				text.String(), B_TRANSLATE("OK"), NULL, NULL,
+				B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+			alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+			alert->Go(NULL);
+			return;
+		}
+	}
+	BNode node(&fRef);
+	BString answer(send ? "sent" : "declined");
+	node.WriteAttrString(SENDAN_ATTR_RECEIPT, &answer);
+	_SetVisible(fReceiptBox, false);
 }
 
 
@@ -586,6 +693,10 @@ ReadingView::MessageReceived(BMessage* message)
 		}
 		case kMsgOpenAttachment:
 			_OpenAttachment(message->GetInt32("index", -1));
+			break;
+		case kMsgReceiptSend:
+		case kMsgReceiptDecline:
+			_AnswerReceipt(message->what == kMsgReceiptSend);
 			break;
 		default:
 			BView::MessageReceived(message);

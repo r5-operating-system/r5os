@@ -75,6 +75,8 @@ private:
 			BMenuField*			fSize;
 			BMenuField*			fMarkRead;
 			BCheckBox*			fColorQuotes;
+			BMenuField*			fReceipts;
+			BMenuField*			fToolbar;
 
 			BMenuField*			fSendFrom;
 			BMenuField*			fReplyFrom;

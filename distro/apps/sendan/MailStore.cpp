@@ -113,9 +113,13 @@ MailRecord::Load(const entry_ref& entryRef)
 	if (!is_mail_type(type))
 		return B_BAD_TYPE;
 	partial = strcmp(type, B_MAIL_TYPE) != 0;
+	address = "";
+	to = "";
+	file.ReadAttrString(B_MAIL_ATTR_FROM, &address);
+	file.ReadAttrString(B_MAIL_ATTR_TO, &to);
 	file.ReadAttrString(B_MAIL_ATTR_NAME, &from);
 	if (from.Length() == 0)
-		file.ReadAttrString(B_MAIL_ATTR_FROM, &from);
+		from = address;
 	file.ReadAttrString(B_MAIL_ATTR_SUBJECT, &subject);
 	file.ReadAttrString(B_MAIL_ATTR_THREAD, &thread);
 	file.ReadAttrString(B_MAIL_ATTR_STATUS, &status);
@@ -148,6 +152,10 @@ MailRecord::AddTo(BMessage* message) const
 	if (result == B_OK)
 		result = message->AddString("from", from);
 	if (result == B_OK)
+		result = message->AddString("address", address);
+	if (result == B_OK)
+		result = message->AddString("to", to);
+	if (result == B_OK)
 		result = message->AddString("subject", subject);
 	if (result == B_OK)
 		result = message->AddString("thread", thread);
@@ -176,6 +184,8 @@ MailRecord::ReadFrom(const BMessage* message, int32 index)
 	node.device = message->GetInt32("device", index, -1);
 	node.node = message->GetInt64("node", index, -1);
 	from = message->GetString("from", index, "");
+	address = message->GetString("address", index, "");
+	to = message->GetString("to", index, "");
 	subject = message->GetString("subject", index, "");
 	thread = message->GetString("thread", index, "");
 	status = message->GetString("status", index, "");

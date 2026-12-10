@@ -37,6 +37,7 @@ class AddressTextControl;
 class BEmailMessage;
 class BFilePanel;
 class BGroupView;
+class BMenu;
 class BMenuField;
 class BMenuItem;
 class BMessageRunner;
@@ -121,7 +122,11 @@ private:
 			BString				_InlinePath(const char* cid);
 			BSimpleMailAttachment*	_PictureAttachment(int32 index,
 									BString* name);
-			void				_Send();
+			// At `sendAt` (a time_t), or now when it is 0.
+			void				_Send(time_t sendAt = 0);
+			void				_ShowSendMenu();
+			void				_AddSendLaterItems(BMenu* menu);
+			status_t			_QueueLater();
 			status_t			_SendNow(bool quit = true);
 			void				_UndoSend();
 			void				_SetEditable(bool editable);
@@ -153,6 +158,9 @@ private:
 			BAppearanceKit::BCardStrip* fAttachments;
 			BObjectList<entry_ref, true> fAttachmentRefs;
 			BGroupView*			fUndoBar;
+			BAppearanceKit::BNote* fUndoNote;
+			time_t				fSendAt;
+			BMenu*				fSendLaterMenu;
 
 			BFilePanel*			fFilePanel;
 			BFilePanel*			fImagePanel;

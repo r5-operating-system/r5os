@@ -72,6 +72,8 @@ sendan_default_prefs(SendanPrefs* prefs)
 	prefs->readingSize = 0;
 	prefs->markRead = kMarkReadAfterDelay;
 	prefs->colorQuotes = true;
+	prefs->readReceipts = kReceiptAsk;
+	prefs->toolbar = kToolbarIconsAndLabels;
 	prefs->sendFrom = -1;
 	prefs->replyFromMail = true;
 	prefs->signature = "";
@@ -79,6 +81,7 @@ sendan_default_prefs(SendanPrefs* prefs)
 	prefs->spellCheck = true;
 	prefs->encoding = B_MAIL_UTF8_CONVERSION;
 	prefs->attachAttributes = false;
+	prefs->typesVersion = 0;
 }
 
 
@@ -113,6 +116,13 @@ sendan_load_prefs()
 	if (prefs.markRead < kMarkReadAtOnce || prefs.markRead > kMarkReadNever)
 		prefs.markRead = kMarkReadAfterDelay;
 	prefs.colorQuotes = settings.GetBool("color quotes", prefs.colorQuotes);
+	prefs.readReceipts = settings.GetInt32("read receipts",
+		prefs.readReceipts);
+	if (prefs.readReceipts < kReceiptAsk || prefs.readReceipts > kReceiptNever)
+		prefs.readReceipts = kReceiptAsk;
+	prefs.toolbar = settings.GetInt32("toolbar", prefs.toolbar);
+	if (prefs.toolbar < kToolbarIconsAndLabels || prefs.toolbar > kToolbarHidden)
+		prefs.toolbar = kToolbarIconsAndLabels;
 	prefs.sendFrom = settings.GetInt32("send from", prefs.sendFrom);
 	prefs.replyFromMail = settings.GetBool("reply from mail",
 		prefs.replyFromMail);
@@ -124,6 +134,8 @@ sendan_load_prefs()
 	prefs.encoding = settings.GetUInt32("encoding", prefs.encoding);
 	prefs.attachAttributes = settings.GetBool("attach attributes",
 		prefs.attachAttributes);
+	prefs.typesVersion = settings.GetInt32("types version",
+		prefs.typesVersion);
 	return B_OK;
 }
 
@@ -137,6 +149,8 @@ sendan_save_prefs()
 	settings.AddFloat("reading size", prefs.readingSize);
 	settings.AddInt32("mark read", prefs.markRead);
 	settings.AddBool("color quotes", prefs.colorQuotes);
+	settings.AddInt32("read receipts", prefs.readReceipts);
+	settings.AddInt32("toolbar", prefs.toolbar);
 	settings.AddInt32("send from", prefs.sendFrom);
 	settings.AddBool("reply from mail", prefs.replyFromMail);
 	settings.AddString("signature", prefs.signature);
@@ -144,6 +158,7 @@ sendan_save_prefs()
 	settings.AddBool("spell check", prefs.spellCheck);
 	settings.AddUInt32("encoding", prefs.encoding);
 	settings.AddBool("attach attributes", prefs.attachAttributes);
+	settings.AddInt32("types version", prefs.typesVersion);
 
 	// Every window shows the change at once.
 	if (be_app != NULL && be_app->Lock()) {

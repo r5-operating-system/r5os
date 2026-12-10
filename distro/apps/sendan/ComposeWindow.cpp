@@ -24,6 +24,8 @@
 
 #include "AddressTextControl.h"
 #include "HtmlToText.h"
+#include "Outbox.h"
+#include "SendLaterWindow.h"
 #include "Sendan.h"
 #include "SendanPrefs.h"
 
@@ -40,6 +42,8 @@
 #include <ChromeView.h>
 #include <ControlLook.h>
 #include <DataIO.h>
+#include <DateFormat.h>
+#include <DateTimeFormat.h>
 #include <Directory.h>
 #include <Entry.h>
 #include <fs_attr.h>
@@ -77,15 +81,18 @@
 #include <StringList.h>
 #include <StringView.h>
 #include <TextControl.h>
+#include <TimeFormat.h>
 #include <ToolButton.h>
 #include <TranslationUtils.h>
 #include <TranslatorFormats.h>
 #include <TranslatorRoster.h>
 
+#include <MailPrivate.h>
 #include <StringForSize.h>
 
 #include <algorithm>
 #include <math.h>
+#include <time.h>
 #include <new>
 #include <stdio.h>
 #include <string.h>
@@ -310,6 +317,8 @@ ComposeWindow::_Init()
 {
 	fSendRunner = NULL;
 	fPending = NULL;
+	fSendAt = 0;
+	fSendLaterMenu = NULL;
 	fFilePanel = NULL;
 	fImagePanel = NULL;
 	fSaveItem = NULL;
@@ -339,14 +348,14 @@ ComposeWindow::_Init()
 		attachment_key_filter));
 
 	// Shown while the message waits to be sent.
-	BNote* note = new BNote(B_TRANSLATE(
+	fUndoNote = new BNote(B_TRANSLATE(
 		"Your message is sent in a few seconds."));
 	BButton* undo = new BButton("undo", B_TRANSLATE("Undo"),
 		new BMessage(kMsgUndoSend));
 	fUndoBar = new BGroupView("undo bar", B_HORIZONTAL, roundf(8 * u));
 	BLayoutBuilder::Group<>(fUndoBar)
 		.SetInsets(roundf(14 * u), roundf(8 * u))
-		.Add(note, 1)
+		.Add(fUndoNote, 1)
 		.Add(undo);
 	fUndoBar->Hide();
 
@@ -420,8 +429,12 @@ ComposeWindow::_BuildMenu()
 	menuBar->AddItem(menu);
 
 	menu = new BMenu(B_TRANSLATE("Message"));
-	menu->AddItem(new BMenuItem(B_TRANSLATE("Send"),
+	menu->AddItem(new BMenuItem(B_TRANSLATE("Send now"),
 		new BMessage(kMsgSend), 'M'));
+	// Send later (docs/design/MAIL.md, decision 28).
+	fSendLaterMenu = new BMenu(B_TRANSLATE("Send later"));
+	_AddSendLaterItems(fSendLaterMenu);
+	menu->AddItem(fSendLaterMenu);
 	menu->AddSeparatorItem();
 	menu->AddItem(new BMenuItem(B_TRANSLATE("Add attachment" B_UTF8_ELLIPSIS),
 		new BMessage(kMsgAddAttachment), 'E'));
@@ -454,6 +467,12 @@ ComposeWindow::_BuildToolBar()
 	fToolBar->AddChild(new BAppearanceKit::BToolSeparator);
 	_AddToolButton(kMsgSend, kIconSend, B_TRANSLATE("Send"),
 		B_TRANSLATE("Send the message"), side);
+	// The menu beside Send: Send now, or later (decision 28).
+	BToolButton* later = new BToolButton("send later", R5_GLYPH_CLOCK,
+		new BMessage(kMsgSendLaterMenu));
+	later->SetToolTip(B_TRANSLATE("Send later"));
+	fToolBar->AddChild(later);
+	fToolButtons[kMsgSendLaterMenu] = later;
 	_AddToolButton(kMsgSignatureMenu, kIconSignature, B_TRANSLATE("Signature"),
 		B_TRANSLATE("Insert a signature"), side);
 	_AddToolButton(kMsgSaveDraft, kIconSave, B_TRANSLATE("Save"),
@@ -609,6 +628,7 @@ void
 ComposeWindow::_ApplyPrefs()
 {
 	fText->SetSpellChecking(sendan_prefs().spellCheck);
+	sendan_apply_toolbar(fToolBar);
 }
 
 
@@ -1401,10 +1421,143 @@ ComposeWindow::_PictureAttachment(int32 index, BString* name)
 
 
 void
-ComposeWindow::_Send()
+ComposeWindow::_ShowSendMenu()
+{
+	BToolButton* button = fToolButtons[kMsgSendLaterMenu];
+	BPopUpMenu* menu = new BPopUpMenu("send", false, false);
+	menu->AddItem(new BMenuItem(B_TRANSLATE("Send now"),
+		new BMessage(kMsgSend), 'M'));
+	menu->AddSeparatorItem();
+	BMenuItem* heading = new BMenuItem(B_TRANSLATE("Send later"), NULL);
+	heading->SetEnabled(false);
+	menu->AddItem(heading);
+	_AddSendLaterItems(menu);
+	menu->SetTargetForItems(this);
+	menu->SetAsyncAutoDestruct(true);
+	BPoint where = button->ConvertToScreen(button->Bounds().LeftBottom());
+	menu->Go(where + BPoint(0, 1), true, false, true);
+}
+
+
+void
+ComposeWindow::_AddSendLaterItems(BMenu* menu)
+{
+	// Tomorrow morning and afternoon, Monday morning, and a time of your
+	// own (mail-mockup/sendan-rest.html, scene 3).
+	time_t now = time(NULL);
+	struct tm today;
+	localtime_r(&now, &today);
+	int daysToMonday = (8 - today.tm_wday) % 7;
+	if (daysToMonday == 0)
+		daysToMonday = 7;
+	struct {
+		const char*	label;
+		int			days;
+		int			hour;
+	} times[] = {
+		{ B_TRANSLATE("Tomorrow morning"), 1, 8 },
+		{ B_TRANSLATE("Tomorrow afternoon"), 1, 13 },
+		{ B_TRANSLATE("Monday morning"), daysToMonday, 8 }
+	};
+	BDateFormat dayFormat;
+	dayFormat.SetDateFormat(B_SHORT_DATE_FORMAT, "EEE");
+	for (size_t i = 0; i < sizeof(times) / sizeof(times[0]); i++) {
+		struct tm then = today;
+		then.tm_mday += times[i].days;
+		then.tm_hour = times[i].hour;
+		then.tm_min = then.tm_sec = 0;
+		then.tm_isdst = -1;
+		time_t when = mktime(&then);
+		BString day, clock;
+		dayFormat.Format(day, when, B_SHORT_DATE_FORMAT);
+		BTimeFormat().Format(clock, when, B_SHORT_TIME_FORMAT);
+		BString label(times[i].label);
+		label << "  (" << day << " " << clock << ")";
+		BMessage* message = new BMessage(kMsgSendLater);
+		message->AddInt64("when", (int64)when);
+		menu->AddItem(new BMenuItem(label.String(), message));
+	}
+	menu->AddItem(new BMenuItem(B_TRANSLATE("Choose a time" B_UTF8_ELLIPSIS),
+		new BMessage(kMsgChooseSendTime)));
+}
+
+
+status_t
+ComposeWindow::_QueueLater()
+{
+	// As BEmailMessage::Send(false), into the account's outbox, with
+	// MAIL:send_at written before the message: the mail daemon finds a
+	// pending message as soon as its flags are there, and must see the
+	// time with them (MailDaemonApplication::SendPendingMessages()).
+	BMailAccounts accounts;
+	BMailAccountSettings* account = accounts.AccountByID(fPending->Account());
+	if (account == NULL || !account->HasOutbound()) {
+		account = accounts.AccountByID(
+			BMailSettings().DefaultOutboundAccount());
+		if (account == NULL)
+			return B_ERROR;
+		fPending->SendViaAccount(account->AccountID());
+	}
+	BDirectory directory;
+	status_t status = sendan_outbox_directory(account, &directory);
+	if (status != B_OK)
+		return status;
+
+	BString base(fPending->Subject());
+	base.ReplaceAll('/', '-');
+	base.Trim();
+	if (base.IsEmpty())
+		base = "Mail";
+	base.Truncate(200);
+	BFile file;
+	BEntry entry;
+	for (int32 number = 1; number < 1000; number++) {
+		BString name(base);
+		if (number > 1)
+			name << " " << number;
+		status = file.SetTo(&directory, name.String(),
+			B_WRITE_ONLY | B_CREATE_FILE | B_FAIL_IF_EXISTS);
+		if (status == B_OK) {
+			directory.FindEntry(name.String(), &entry);
+			break;
+		}
+		if (status != B_FILE_EXISTS)
+			return status;
+	}
+	if (status != B_OK)
+		return status;
+	file.SetPermissions(0600);
+	if (file.WriteAttr(SENDAN_ATTR_SEND_AT, B_TIME_TYPE, 0, &fSendAt,
+			sizeof(fSendAt)) != (ssize_t)sizeof(fSendAt)) {
+		entry.Remove();
+		return B_ERROR;
+	}
+	status = fPending->RenderToRFC822(&file);
+	if (status != B_OK) {
+		entry.Remove();
+		return status;
+	}
+	file.Unset();
+
+	// The mail daemon looks again, and keeps a wake-up for the earliest
+	// message that waits. Without it running, it finds the message when it
+	// starts.
+	BMessenger daemon(B_MAIL_DAEMON_SIGNATURE);
+	if (daemon.IsValid()) {
+		BMessage look(BPrivate::kMsgSendMessages);
+		look.AddBool("send later only", true);
+		daemon.SendMessage(&look);
+	}
+	return B_OK;
+}
+
+
+void
+ComposeWindow::_Send(time_t sendAt)
 {
 	if (fPending != NULL)
 		return;
+	fSendAt = sendAt;
 	if (fTo->TextLength() == 0 && fCc->TextLength() == 0
 		&& fBcc->TextLength() == 0) {
 		BAlert* alert = new BAlert(B_TRANSLATE("Send"),
@@ -1443,6 +1596,17 @@ ComposeWindow::_Send()
 		return;
 	}
 	_SetEditable(false);
+	if (fSendAt > 0) {
+		BString text(B_TRANSLATE("Your message is sent on %date%."));
+		BString date;
+		BDateTimeFormat().Format(date, fSendAt, B_LONG_DATE_FORMAT,
+			B_SHORT_TIME_FORMAT);
+		text.ReplaceFirst("%date%", date);
+		fUndoNote->SetText(text.String());
+	} else {
+		fUndoNote->SetText(B_TRANSLATE(
+			"Your message is sent in a few seconds."));
+	}
 	fUndoBar->Show();
 	BMessage sendNow(kMsgSendNow);
 	fSendRunner = new BMessageRunner(BMessenger(this), &sendNow, kUndoTime,
@@ -1474,7 +1638,7 @@ ComposeWindow::_SendNow(bool quit)
 	delete fSendRunner;
 	fSendRunner = NULL;
 
-	status_t status = fPending->Send(true);
+	status_t status = fSendAt > 0 ? _QueueLater() : fPending->Send(true);
 	if (status == B_MAIL_NO_DAEMON) {
 		// Send() put it in the outbox; the daemon sends it when it runs.
 		BAlert* alert = new BAlert(B_TRANSLATE("Send"),
@@ -1720,6 +1884,13 @@ void
 ComposeWindow::MenusBeginning()
 {
 	_UpdateActions();
+	// The times of Send later count from now.
+	if (fSendLaterMenu != NULL) {
+		while (BMenuItem* item = fSendLaterMenu->RemoveItem((int32)0))
+			delete item;
+		_AddSendLaterItems(fSendLaterMenu);
+		fSendLaterMenu->SetEnabled(fPending == NULL);
+	}
 	BWindow::MenusBeginning();
 }
 
@@ -1739,6 +1910,21 @@ ComposeWindow::MessageReceived(BMessage* message)
 			break;
 		case kMsgSend:
 			_Send();
+			break;
+		case kMsgSendLater:
+		{
+			int64 when = message->GetInt64("when", 0);
+			if (when > time(NULL))
+				_Send((time_t)when);
+			break;
+		}
+		case kMsgSendLaterMenu:
+			if (fPending == NULL)
+				_ShowSendMenu();
+			break;
+		case kMsgChooseSendTime:
+			if (fPending == NULL)
+				(new SendLaterWindow(this, BMessenger(this)))->Show();
 			break;
 		case kMsgSendNow:
 			_SendNow();

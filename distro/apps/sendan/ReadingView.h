@@ -31,7 +31,10 @@
 #include <View.h>
 
 
+class BButton;
+class BEmailMessage;
 class BGroupLayout;
+class BNode;
 class BGroupView;
 class BMallocIO;
 class BScrollView;
@@ -79,6 +82,10 @@ private:
 			void				_AddAttachment(const char* name,
 									BMallocIO* data, const char* type);
 			void				_OpenAttachment(int32 index);
+			// Read receipts (docs/design/MAIL.md, decision 29).
+			void				_ShowReceipt(BNode& node,
+									BEmailMessage& mail);
+			void				_AnswerReceipt(bool send);
 
 			entry_ref			fRef;
 			bool				fHasMessage;
@@ -90,6 +97,10 @@ private:
 			BView*				fHeader;
 			BAppearanceKit::BNote* fNote;
 			BGroupView*			fNoteBox;
+			BAppearanceKit::BNote* fReceiptNote;
+			BButton*			fReceiptDecline;
+			BButton*			fReceiptSend;
+			BGroupView*			fReceiptBox;
 			BGroupView*			fSheetBox;
 			BStringView*		fEmpty;
 			BGroupView*			fEmptyBox;
