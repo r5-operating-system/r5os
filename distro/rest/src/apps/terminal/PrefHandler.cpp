@@ -109,54 +109,62 @@ static const pref_defaults kTermDefaults[] = {
 // While the scheme colours are exactly the Default scheme (black on white,
 // kTermDefaults), getRGB() returns the document colours of the current mode
 // in dark mode, with the cursor and selection inverted as in Default, and the
-// ANSI colours of Haiku's own Relaxed scheme
-// (data/system/data/terminal_themes/Relaxed), made for a dark background.
+// ANSI colours of Haiku's own Relaxed scheme, made for a dark background and
+// read from its theme file (data/Terminal/Themes/Relaxed); without that file
+// the ANSI colours stay Default's.
 // The settings keep the Default colours, so the colour scheme menu still says
 // Default. Any other scheme, or a colour the person picked, stays as chosen.
 
 enum {
-	kR5FixedColor,
 	kR5DocumentText,
 	kR5DocumentBackground
 };
 
-struct r5_dark_color {
+struct r5_document_color {
 	const char*	key;
 	int32		source;
-	uint8		red;
-	uint8		green;
-	uint8		blue;
 };
 
-static const r5_dark_color kR5DarkColors[] = {
-	{ PREF_TEXT_FORE_COLOR,		kR5DocumentText,		0, 0, 0 },
-	{ PREF_TEXT_BACK_COLOR,		kR5DocumentBackground,	0, 0, 0 },
-	{ PREF_CURSOR_FORE_COLOR,	kR5DocumentBackground,	0, 0, 0 },
-	{ PREF_CURSOR_BACK_COLOR,	kR5DocumentText,		0, 0, 0 },
-	{ PREF_SELECT_FORE_COLOR,	kR5DocumentBackground,	0, 0, 0 },
-	{ PREF_SELECT_BACK_COLOR,	kR5DocumentText,		0, 0, 0 },
-
-	{ PREF_ANSI_BLACK_COLOR,	kR5FixedColor,	 21,  21,  21 },
-	{ PREF_ANSI_RED_COLOR,		kR5FixedColor,	186,  86,  83 },
-	{ PREF_ANSI_GREEN_COLOR,	kR5FixedColor,	144, 157,  99 },
-	{ PREF_ANSI_YELLOW_COLOR,	kR5FixedColor,	235, 193, 122 },
-	{ PREF_ANSI_BLUE_COLOR,		kR5FixedColor,	106, 135, 153 },
-	{ PREF_ANSI_MAGENTA_COLOR,	kR5FixedColor,	176, 102, 152 },
-	{ PREF_ANSI_CYAN_COLOR,		kR5FixedColor,	201, 223, 255 },
-	{ PREF_ANSI_WHITE_COLOR,	kR5FixedColor,	217, 217, 217 },
-
-	{ PREF_ANSI_BLACK_HCOLOR,	kR5FixedColor,	 99,  99,  99 },
-	{ PREF_ANSI_RED_HCOLOR,		kR5FixedColor,	188,  86,  83 },
-	{ PREF_ANSI_GREEN_HCOLOR,	kR5FixedColor,	160, 172, 119 },
-	{ PREF_ANSI_YELLOW_HCOLOR,	kR5FixedColor,	235, 192, 122 },
-	{ PREF_ANSI_BLUE_HCOLOR,	kR5FixedColor,	126, 170, 199 },
-	{ PREF_ANSI_MAGENTA_HCOLOR,	kR5FixedColor,	176, 102, 152 },
-	{ PREF_ANSI_CYAN_HCOLOR,	kR5FixedColor,	172, 187, 208 },
-	{ PREF_ANSI_WHITE_HCOLOR,	kR5FixedColor,	247, 247, 247 },
+static const r5_document_color kR5DocumentColors[] = {
+	{ PREF_TEXT_FORE_COLOR,		kR5DocumentText },
+	{ PREF_TEXT_BACK_COLOR,		kR5DocumentBackground },
+	{ PREF_CURSOR_FORE_COLOR,	kR5DocumentBackground },
+	{ PREF_CURSOR_BACK_COLOR,	kR5DocumentText },
+	{ PREF_SELECT_FORE_COLOR,	kR5DocumentBackground },
+	{ PREF_SELECT_BACK_COLOR,	kR5DocumentText },
 };
 
-static const int32 kR5DarkColorCount
-	= sizeof(kR5DarkColors) / sizeof(kR5DarkColors[0]);
+static const int32 kR5DocumentColorCount
+	= sizeof(kR5DocumentColors) / sizeof(kR5DocumentColors[0]);
+
+static const char* const kR5ANSIKeys[kANSIColorCount] = {
+	PREF_ANSI_BLACK_COLOR,
+	PREF_ANSI_RED_COLOR,
+	PREF_ANSI_GREEN_COLOR,
+	PREF_ANSI_YELLOW_COLOR,
+	PREF_ANSI_BLUE_COLOR,
+	PREF_ANSI_MAGENTA_COLOR,
+	PREF_ANSI_CYAN_COLOR,
+	PREF_ANSI_WHITE_COLOR,
+	PREF_ANSI_BLACK_HCOLOR,
+	PREF_ANSI_RED_HCOLOR,
+	PREF_ANSI_GREEN_HCOLOR,
+	PREF_ANSI_YELLOW_HCOLOR,
+	PREF_ANSI_BLUE_HCOLOR,
+	PREF_ANSI_MAGENTA_HCOLOR,
+	PREF_ANSI_CYAN_HCOLOR,
+	PREF_ANSI_WHITE_HCOLOR
+};
+
+static const int32 kR5DarkColorCount = kR5DocumentColorCount
+	+ kANSIColorCount;
+
+static const char* const kR5DarkANSIScheme = "Terminal/Themes/Relaxed";
+
+
+struct r5_ansi_colors {
+	rgb_color	colors[kANSIColorCount];
+};
 
 
 static rgb_color
@@ -168,17 +176,6 @@ r5_parse_rgb(const char* value)
 	if (value != NULL)
 		sscanf(value, "%d, %d, %d", &red, &green, &blue);
 	return make_color(red, green, blue);
-}
-
-
-static int32
-r5_dark_color_index(const char* key)
-{
-	for (int32 i = 0; i < kR5DarkColorCount; i++) {
-		if (strcmp(kR5DarkColors[i].key, key) == 0)
-			return i;
-	}
-	return -1;
 }
 
 
@@ -194,6 +191,72 @@ r5_default_value(const char* key)
 }
 
 
+//! The key of scheme colour \a index: the document colours, then ANSI 0 - 15.
+static const char*
+r5_dark_key(int32 index)
+{
+	if (index < kR5DocumentColorCount)
+		return kR5DocumentColors[index].key;
+	return kR5ANSIKeys[index - kR5DocumentColorCount];
+}
+
+
+static int32
+r5_dark_color_index(const char* key)
+{
+	for (int32 i = 0; i < kR5DarkColorCount; i++) {
+		if (strcmp(r5_dark_key(i), key) == 0)
+			return i;
+	}
+	return -1;
+}
+
+
+/*!	Reads the ANSI colours of the Relaxed scheme from its theme file, the way
+	LoadThemes() reads every scheme. Without the file they are Default's.
+*/
+static r5_ansi_colors
+r5_load_dark_ansi_colors()
+{
+	r5_ansi_colors result;
+	for (uint i = 0; i < kANSIColorCount; i++)
+		result.colors[i] = r5_parse_rgb(r5_default_value(kR5ANSIKeys[i]));
+
+	BStringList paths;
+	if (BPathFinder::FindPaths(B_FIND_PATH_DATA_DIRECTORY, kR5DarkANSIScheme,
+			B_FIND_PATH_EXISTING_ONLY, paths) != B_OK || paths.IsEmpty()) {
+		return result;
+	}
+
+	PrefHandler theme(false);
+	if (theme.OpenText(paths.StringAt(0).String()) != B_OK)
+		return result;
+
+	color_scheme scheme;
+	theme.LoadColorScheme(&scheme);
+	const ansi_color_scheme& normal = scheme.ansi_colors;
+	const ansi_color_scheme& bright = scheme.ansi_colors_h;
+	const rgb_color loaded[kANSIColorCount] = {
+		normal.black, normal.red, normal.green, normal.yellow,
+		normal.blue, normal.magenta, normal.cyan, normal.white,
+		bright.black, bright.red, bright.green, bright.yellow,
+		bright.blue, bright.magenta, bright.cyan, bright.white
+	};
+	for (uint i = 0; i < kANSIColorCount; i++)
+		result.colors[i] = loaded[i];
+	return result;
+}
+
+
+static const r5_ansi_colors&
+r5_dark_ansi_colors()
+{
+	// Read once per Terminal, on first use in dark mode.
+	static const r5_ansi_colors sColors = r5_load_dark_ansi_colors();
+	return sColors;
+}
+
+
 static bool
 r5_dark_mode()
 {
@@ -206,8 +269,8 @@ static bool
 r5_follows_mode(const BMessage& container)
 {
 	for (int32 i = 0; i < kR5DarkColorCount; i++) {
-		const char* stored = container.FindString(kR5DarkColors[i].key);
-		const char* defaultValue = r5_default_value(kR5DarkColors[i].key);
+		const char* stored = container.FindString(r5_dark_key(i));
+		const char* defaultValue = r5_default_value(r5_dark_key(i));
 		if (stored == NULL || defaultValue == NULL)
 			return false;
 		if (r5_parse_rgb(stored) != r5_parse_rgb(defaultValue))
@@ -220,15 +283,12 @@ r5_follows_mode(const BMessage& container)
 static rgb_color
 r5_dark_color(int32 index)
 {
-	const r5_dark_color& color = kR5DarkColors[index];
-	switch (color.source) {
-		case kR5DocumentText:
-			return ui_color(B_DOCUMENT_TEXT_COLOR);
-		case kR5DocumentBackground:
-			return ui_color(B_DOCUMENT_BACKGROUND_COLOR);
-		default:
-			return make_color(color.red, color.green, color.blue);
-	}
+	if (index >= kR5DocumentColorCount)
+		return r5_dark_ansi_colors().colors[index - kR5DocumentColorCount];
+
+	if (kR5DocumentColors[index].source == kR5DocumentText)
+		return ui_color(B_DOCUMENT_TEXT_COLOR);
+	return ui_color(B_DOCUMENT_BACKGROUND_COLOR);
 }
 // SPDX-SnippetEnd
 
@@ -626,7 +686,7 @@ PrefHandler::setRGB(const char *key, const rgb_color data)
 			rgb_color dark = r5_dark_color(i);
 			snprintf(buffer, sizeof(buffer), "%d, %d, %d", dark.red,
 				dark.green, dark.blue);
-			setString(kR5DarkColors[i].key, buffer);
+			setString(r5_dark_key(i), buffer);
 		}
 	}
 	// SPDX-SnippetEnd
