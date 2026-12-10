@@ -296,7 +296,26 @@ root_installer() {
 	say "type $INSTALL_PASSWORD"; sleep 2
 	light installer-account
 	next
-	# Check and install: tick "I have a backup", then Install.
+	# Choose your location and keyboard (#5223): the search field has the
+	# focus. "amster" leaves Europe and Netherlands (one zone, so the
+	# country row is the zone, TimeZoneList.cpp); choosing that last row
+	# sets "Netherlands (Amsterdam)". "Set the time automatically" stays on
+	# and the keyboard stays as it is.
+	say "type amster"; sleep 3
+	rows=$(HEY -o "$INSTALLER" count Item of View cityList of Window \
+		"$PANEL" 2> /dev/null)
+	if [ -n "$rows" ] && [ "$rows" -gt 0 ]; then
+		HEY -s "$INSTALLER" do Item $((rows - 1)) of View cityList of Window \
+			"$PANEL" > /dev/null 2>&1
+	else
+		note "installer: no zone rows for amster ($rows)"
+	fi
+	sleep 2
+	light installer-location
+	next
+	# Check and install, with the Location and Keyboard lines; then tick
+	# "I have a backup", then Install.
+	light installer-check
 	HEY -s "$INSTALLER" set Value of View backup of Window "$PANEL" to 1 \
 		> /dev/null 2>&1
 	HEY -s "$INSTALLER" $MSG_BACKUP_TICKED of Window "$PANEL" \
