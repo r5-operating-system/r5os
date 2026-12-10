@@ -329,4 +329,34 @@ bool		r5_is_external_disk(const BDiskDevice* device);
 bool		r5_update_old_home_path(BString& path);
 
 
+// #pragma mark - Standard folders (added 10 Dec 2026)
+
+
+// The standard folders every home has (docs/MULTIUSER.md, "Standard
+// folders"). Users & Accounts and the sign-in make them, Tracker gives
+// them their icons and does not delete, move or rename them. Desktop has
+// find_directory()'s B_DESKTOP_DIRECTORY and is not in this list. The
+// numbers stay; a new folder is added at the end.
+enum r5_user_folder {
+	R5_USER_DOCUMENTS_FOLDER	= 1,
+	R5_USER_PICTURES_FOLDER		= 2,
+	R5_USER_VIDEOS_FOLDER		= 3,
+	R5_USER_DOWNLOADS_FOLDER	= 4,
+	R5_USER_MUSIC_FOLDER		= 5
+};
+
+// The folder's name in the home ("Documents", "Pictures", ...), not
+// translated: the name on disk. NULL for a value that is not a folder, so
+// a loop from 1 up to the first NULL visits every standard folder.
+const char*	r5_user_folder_name(r5_user_folder folder);
+
+// The standard folder in a person's home, as r5_find_documents_directory()
+// does for Documents: without "user" the home of the person this program
+// runs as, with a uid the home of that account (folder and home must
+// belong to it, else B_PERMISSION_DENIED). With "create" a missing folder
+// is made, mode 0700. B_BAD_VALUE for an unknown folder.
+status_t	r5_find_user_folder(r5_user_folder folder, BPath* path,
+				bool create = false, uid_t user = R5_CURRENT_USER);
+
+
 #endif	// _R5_STORAGE_H

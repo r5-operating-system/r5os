@@ -28,3 +28,10 @@ them is separate and is MIT.
 distro/settings/default_star.inc holds the unmodified HVIF of Haiku's
 HaikuDepot_StarBlue artwork (data/artwork/icons), the overlay that marks the
 default printer on the Printers page. This notice covers those bytes too.
+
+The files in haiku-file-icons/ are unmodified HVIF exports of Haiku's
+File_Image_3, File_Video and File_Audio artwork (data/artwork/icons, from the
+haiku-icons collection, commit e67ecc1ac7). user_folder_icons.inc is written
+by scripts/generate-user-folder-icons.py from those files, from Haiku's PDF
+document icon (src/data/mime_db/application/pdf) and from Tracker's folder
+(TRACKER_ICON_NOTICE.txt): this notice covers the Haiku icons in it.
