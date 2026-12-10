@@ -65,7 +65,8 @@ const rgb_color M_WHITE_COLOR			= {255, 255, 255, 255};
 // text on the gray: black in the light colours, light in the dark mode
 #define M_TEXT_COLOR		ui_color(B_PANEL_TEXT_COLOR)
 // a quieter label on the gray
-#define M_LABEL_COLOR		(M_GRAY_COLOR.IsLight() ? M_DARK_GRAY_COLOR 	: tint_color(M_TEXT_COLOR, B_DARKEN_1_TINT))
+#define M_LABEL_COLOR		(M_GRAY_COLOR.IsLight() ? M_DARK_GRAY_COLOR \
+	: tint_color(M_TEXT_COLOR, B_DARKEN_1_TINT))
 // SPDX-SnippetEnd
 
 // blue
