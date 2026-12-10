@@ -302,4 +302,20 @@ const char* r5_media_length_string(bigtime_t length, char* buffer,
 status_t r5_thumbnail_cache_directory(BPath& path, bool create);
 
 
+// Added 10 Dec 2026 (Settings, Online accounts). As
+// r5_icon_apply_overlay(), in the chosen corner: the Online accounts page
+// lays People over the lower left of the Locale globe, where the wrench
+// would be on the right. r5_icon_apply_overlay() is this call with
+// R5_ICON_CORNER_BOTTOM_RIGHT.
+enum r5_icon_corner {
+	R5_ICON_CORNER_TOP_LEFT		= 0,
+	R5_ICON_CORNER_TOP_RIGHT	= 1,
+	R5_ICON_CORNER_BOTTOM_LEFT	= 2,
+	R5_ICON_CORNER_BOTTOM_RIGHT	= 3
+};
+
+status_t r5_icon_apply_overlay_at(BBitmap* icon, const uint8* data,
+	size_t size, float fraction, r5_icon_corner corner);
+
+
 #endif
