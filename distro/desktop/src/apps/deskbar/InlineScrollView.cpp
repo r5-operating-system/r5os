@@ -136,7 +136,11 @@ UpScrollArrow::Draw(BRect updateRect)
 		B_DARKEN_1_TINT));
 
 	if (IsEnabled())
-		SetHighColor(0, 0, 0);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		SetHighColor(ui_color(B_MENU_ITEM_TEXT_COLOR));
+// SPDX-SnippetEnd
 	else {
 		SetHighColor(tint_color(ui_color(B_MENU_BACKGROUND_COLOR),
 			B_DARKEN_2_TINT));
@@ -200,7 +204,11 @@ DownScrollArrow::Draw(BRect updateRect)
 		B_DARKEN_1_TINT));
 
 	if (IsEnabled())
-		SetHighColor(0, 0, 0);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		SetHighColor(ui_color(B_MENU_ITEM_TEXT_COLOR));
+// SPDX-SnippetEnd
 	else {
 		SetHighColor(tint_color(ui_color(B_MENU_BACKGROUND_COLOR),
 			B_DARKEN_2_TINT));
@@ -265,7 +273,11 @@ LeftScrollArrow::Draw(BRect updateRect)
 	SetLowColor(tint_color(ui_color(B_MENU_BACKGROUND_COLOR), B_DARKEN_1_TINT));
 
 	if (IsEnabled())
-		SetHighColor(0, 0, 0);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		SetHighColor(ui_color(B_MENU_ITEM_TEXT_COLOR));
+// SPDX-SnippetEnd
 	else {
 		SetHighColor(tint_color(ui_color(B_MENU_BACKGROUND_COLOR),
 			B_DARKEN_2_TINT));
@@ -328,7 +340,11 @@ RightScrollArrow::Draw(BRect updateRect)
 	SetLowColor(tint_color(ui_color(B_MENU_BACKGROUND_COLOR), B_DARKEN_1_TINT));
 
 	if (IsEnabled())
-		SetHighColor(0, 0, 0);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		SetHighColor(ui_color(B_MENU_ITEM_TEXT_COLOR));
+// SPDX-SnippetEnd
 	else {
 		SetHighColor(tint_color(ui_color(B_MENU_BACKGROUND_COLOR),
 			B_DARKEN_2_TINT));

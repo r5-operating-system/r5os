@@ -1356,6 +1356,11 @@ TBarApp::MessageReceived(BMessage* message)
 			break;
 		}
 
+		case B_KEY_MAP_LOADED:
+			// A keymap chosen outside the pill, such as on the installer's
+			// location step (issue #5222): the pill shows its name.
+			PostMessage(kRealignReplicants);
+			break;
 // SPDX-SnippetEnd
 		case B_LOCALE_CHANGED:
 		{
