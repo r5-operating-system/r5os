@@ -30,6 +30,14 @@ SubDirHdrs $(HAIKU_TOP) src preferences printers ;
 # and Tracker's disclosure triangle (PaneSwitch, DialogPane.h), as Installer.
 SubDirHdrs $(HAIKU_TOP) src kits tracker ;
 SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences printers ] ;
+# Online accounts uses the server lookup of the E-mail preferences
+# (AutoConfig with R5 snippets, DNSQuery; src/preferences/mail), the
+# mail_daemon accounts (MailPrivate.h) and netservices for Thunderbird's
+# lookup (ServerLookup.cpp).
+UsePrivateHeaders mail netservices ;
+SubDirHdrs $(HAIKU_TOP) src preferences mail ;
+SEARCH on [ FGristFiles AutoConfig.cpp DNSQuery.cpp ]
+	= [ FDirName $(HAIKU_TOP) src preferences mail ] ;
 
 # Settings itself is the window, Home, the list, search, the lock and the
 # loader. Every page is an add-on of its own in add-ons/Settings, one page
@@ -218,6 +226,21 @@ Addon settings_printers :
 	Globals.cpp
 	: $(r5SettingsLibs) libr5admin.so libprintutils.a tracker bnetapi network
 	;
+# The Online accounts page (docs/design/MAIL.md, "Settings: Online
+# accounts"). Regular image only: the minimum image has no libmail.so and
+# no mail_daemon (apply-online.py puts it in SYSTEM_ADD_ONS_SETTINGS).
+Addon settings_online :
+	OnlineModule.cpp
+	OnlinePage.cpp
+	ServerLookup.cpp
+	NetworkPage.cpp
+	SettingsFont.cpp
+	AutoConfig.cpp
+	DNSQuery.cpp
+	: $(r5SettingsLibs) libr5online.so libr5security.so libmail.so
+	bnetapi network [ MultiArchDefaultGristFiles libnetservices.a ]
+	;
+
 # TestPageView without the Printers program's PrinterItem.
 ObjectDefines TestPageView.cpp : R5_TEST_PAGE_NO_PRINTER_ITEM ;
 
@@ -297,5 +320,7 @@ R5SettingsPageCatalog settings_mouse : LegacyMouse.cpp LegacyPages.cpp ;
 R5SettingsPageCatalog settings_printers : PrintersModule.cpp PrintersPage.cpp
 	PrintersWindows.cpp RenameWindow.cpp JobListView.cpp TestPageView.cpp ;
 R5SettingsPageCatalog settings_bluetooth : BluetoothModule.cpp ;
+R5SettingsPageCatalog settings_online : OnlineModule.cpp OnlinePage.cpp
+	NetworkPage.cpp ;
 R5SettingsPageCatalog settings_gamecontrollers : GameControllersModule.cpp NetworkPage.cpp ;
 R5SettingsPageCatalog settings_fonts : FontsModule.cpp FontView.cpp FontSelectionView.cpp AntialiasingSettingsView.cpp ;
