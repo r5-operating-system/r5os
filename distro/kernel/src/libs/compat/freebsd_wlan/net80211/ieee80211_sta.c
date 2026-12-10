@@ -703,6 +703,35 @@ doprint(struct ieee80211vap *vap, int subtype)
 	return 1;
 }
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ * Stick 53: "wrong bss" rose between a leave and the next join. While
+ * associated, a drop of that kind names the frame's three addresses and
+ * the network's, at most one line a second.
+ */
+static void
+sta_log_wrongbss(struct ieee80211vap *vap, struct ieee80211_node *ni,
+    const struct ieee80211_frame *wh, const char *why)
+{
+	static struct timeval lasttime;
+	static int curpps;
+	const uint8_t *a1 = wh->i_addr1, *a2 = wh->i_addr2, *a3 = wh->i_addr3;
+	const uint8_t *b = ni->ni_bssid;
+
+	if (vap->iv_state != IEEE80211_S_RUN
+	    || !ppsratecheck(&lasttime, &curpps, 1))
+		return;
+	printf("wlan: wrong bss (%s), fc %02x%02x: addr1 %02x:%02x:%02x:%02x:"
+	    "%02x:%02x addr2 %02x:%02x:%02x:%02x:%02x:%02x addr3 %02x:%02x:"
+	    "%02x:%02x:%02x:%02x, bssid %02x:%02x:%02x:%02x:%02x:%02x\n", why,
+	    wh->i_fc[0], wh->i_fc[1], a1[0], a1[1], a1[2], a1[3], a1[4], a1[5],
+	    a2[0], a2[1], a2[2], a2[3], a2[4], a2[5], a3[0], a3[1], a3[2], a3[3],
+	    a3[4], a3[5], b[0], b[1], b[2], b[3], b[4], b[5]);
+}
+/* SPDX-SnippetEnd */
+
+
 /*
  * Process a received frame.  The node associated with the sender
  * should be supplied.  If nothing was found in the node table then
@@ -800,6 +829,12 @@ sta_input(struct ieee80211_node *ni, struct mbuf *m,
 			IEEE80211_DISCARD_MAC(vap, IEEE80211_MSG_INPUT,
 			    bssid, NULL, "%s", "not to bss");
 			vap->iv_stats.is_rx_wrongbss++;
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+			sta_log_wrongbss(vap, ni, wh, "not from the bss");
+/* SPDX-SnippetEnd */
 			goto out;
 		}
 
@@ -823,6 +858,12 @@ sta_input(struct ieee80211_node *ni, struct mbuf *m,
 			    bssid, NULL, "not to cur sta: lladdr=%6D, addr1=%6D",
 			    vap->iv_myaddr, ":", wh->i_addr1, ":");
 			vap->iv_stats.is_rx_wrongbss++;
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+			sta_log_wrongbss(vap, ni, wh, "not to us");
+/* SPDX-SnippetEnd */
 			goto out;
 		}
 
