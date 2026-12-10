@@ -14,6 +14,7 @@ local sources =
 	Time.cpp
 	TimeSettings.cpp
 	TimeWindow.cpp
+	TimeZoneList.cpp
 	TimeZoneListItem.cpp
 	TimeZoneListView.cpp
 	TZDisplay.cpp
@@ -27,7 +28,7 @@ Includes [ FGristFiles $(sources) ] : [ BuildFeatureAttribute icu : headers ] ;
 
 Application Time
 	: $(sources)
-	: be libr5ui.so bnetapi network shared [ TargetLibstdc++ ] localestub
+	: be libr5ui.so libr5admin.so bnetapi network shared [ TargetLibstdc++ ] localestub
 	: Time.rdef
 	;
 
@@ -40,6 +41,7 @@ DoCatalogs Time :
 	ntp.cpp
 	Time.cpp
 	TimeWindow.cpp
+	TimeZoneList.cpp
 	TimeZoneListView.cpp
 	ZoneView.cpp
 	;

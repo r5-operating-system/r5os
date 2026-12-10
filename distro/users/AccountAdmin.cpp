@@ -3591,6 +3591,7 @@ handle_admin_message(BMessage* request, BMessage& reply)
 			BString fullPath;
 			bool allowRemove = false;
 			bool hostName = false;
+			bool networkTime = false;
 			if (strcmp(target, "network/interfaces") == 0
 				|| strcmp(target, "network/wireless_networks") == 0
 				|| strcmp(target, "network/services") == 0
@@ -3603,6 +3604,16 @@ handle_admin_message(BMessage* request, BMessage& reply)
 				fullPath.SetToFormat("/boot/system/settings/%s", target);
 			} else if (strcmp(target, "Repositories_settings") == 0) {
 				fullPath.SetTo(kRepoSettings);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			} else if (strcmp(target, "networktime settings") == 0) {
+				// The network time of Time (issue #5196, 10 Dec 2026): the
+				// system job update-time reads it as uid 0. Only a flattened
+				// message is written.
+				fullPath.SetTo("/boot/system/settings/networktime settings");
+				networkTime = true;
+			// SPDX-SnippetEnd
 			} else if (strcmp(target, "network/hostname") == 0) {
 				// The computer's name (Settings, Information and Discovery,
 				// 9 Dec 2026): sethostname() writes this file, which is
@@ -3677,6 +3688,18 @@ handle_admin_message(BMessage* request, BMessage& reply)
 				status = B_BAD_VALUE;
 				break;
 			}
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (networkTime) {
+				BMemoryIO input(data, (size_t)size);
+				BMessage settings;
+				if (size == 0 || settings.Unflatten(&input) != B_OK) {
+					status = B_BAD_VALUE;
+					break;
+				}
+			}
+			// SPDX-SnippetEnd
 
 			// root's own file, 0644, written beside it and renamed
 			// SPDX-SnippetBegin

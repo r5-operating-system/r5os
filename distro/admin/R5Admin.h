@@ -437,7 +437,8 @@ status_t	r5_admin_proxy_start(port_id publicPort, port_id innerPort,
 // Messages for the handler with token "handlerToken" (a BMessenger made
 // for that handler, BMessage::Private::GetTarget()) go to "port" instead
 // of "innerPort": for a second looper behind the same public port. At most
-// eight routes.
+// eight routes. No program in R5 itself calls this yet (10 Dec 2026); it
+// stays, because a call that shipped in libr5admin does not go away.
 status_t	r5_admin_proxy_add_route(r5_admin_proxy* proxy,
 				int32 handlerToken, port_id port);
 // True when "message" came through this proxy; "sender" then gets the uid,
@@ -470,6 +471,17 @@ bool		r5_add_on_path_is_trusted(const char* path);
 // agent gave back has no id. False when input_server cannot be asked (fails
 // closed). Any caller, any uid.
 bool		r5_admin_event_is_real(const BMessage* message);
+
+// Added 10 Dec 2026 (issue #5196), at the end. Replaces one settings file of
+// the computer under /boot/system/settings through Login's admin port
+// (kMsgAdminWriteMachineFile), where the kernel names the sender: Login
+// writes it for uid 0 or a team with a grant (a Yes in the administrator
+// prompt), and only the files it knows. "target" is the path under that
+// folder, such as "networktime settings"; "data" and "size" are the whole
+// new file. Login's text, when it gives one, goes to "error". B_NAME_NOT_FOUND
+// when Sign in does not run. Any caller, any uid.
+status_t	r5_admin_write_machine_file(const char* target, const void* data,
+				size_t size, BString& error);
 
 // Added 10 Dec 2026 (the shared folder, docs/MULTIUSER.md). Where the
 // people live: every account has R5_ACCOUNT_HOMES_PATH/<name>, and the

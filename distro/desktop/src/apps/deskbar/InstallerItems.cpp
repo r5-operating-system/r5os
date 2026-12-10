@@ -172,15 +172,7 @@ AddInstallerMenuItems(BMenu* menu)
 static BString
 current_keymap_name()
 {
-	BString name;
-	entry_ref ref;
-	if (BPrivate::GetCurrentKeymapRef(ref) == B_OK) {
-		BNode node(&ref);
-		node.ReadAttrString("keymap:name", &name);
-	}
-	if (name.IsEmpty())
-		name = kDefaultKeymap;
-	return name;
+	return BPrivate::CurrentKeymapName();
 }
 
 
@@ -283,29 +275,21 @@ NewInstallerKeymapMenu()
 {
 	// As the welcome screen: every keymap in the system's Keymaps folder,
 	// with its translated name.
+	// The list is LanguageKeymap.cpp's, shared with the installer's
+	// location step (issue #5222).
 	BPopUpMenu* menu = new_pop_up("keymap");
 	BString current = current_keymap_name();
 
-	BPath path;
-	if (find_directory(B_SYSTEM_DATA_DIRECTORY, &path) != B_OK
-		|| path.Append("Keymaps") != B_OK) {
-		return menu;
-	}
-	BDirectory directory(path.Path());
-	BObjectList<BMenuItem> items(60);
-	entry_ref ref;
-	while (directory.GetNextRef(&ref) == B_OK) {
+	BPrivate::KeymapChoiceList keymaps(60);
+	BPrivate::GetKeymaps(keymaps);
+	for (int32 i = 0; i < keymaps.CountItems(); i++) {
+		const BPrivate::KeymapChoice* keymap = keymaps.ItemAt(i);
 		BMessage* message = new BMessage(kMsgInstallerKeymap);
-		message->AddRef("ref", &ref);
-		BMenuItem* item = new BMenuItem(
-			B_TRANSLATE_NOCOLLECT_ALL(ref.name, "KeymapNames", NULL),
-			message);
-		item->SetMarked(current == ref.name);
-		items.AddItem(item);
+		message->AddRef("ref", &keymap->ref);
+		BMenuItem* item = new BMenuItem(keymap->name.String(), message);
+		item->SetMarked(current == keymap->ref.name);
+		menu->AddItem(item);
 	}
-	items.SortItems(compare_items);
-	for (int32 i = 0; i < items.CountItems(); i++)
-		menu->AddItem(items.ItemAt(i));
 	menu->SetTargetForItems(be_app);
 	return menu;
 }

@@ -40,6 +40,7 @@
 #include <PageHeader.h>
 #include <ScreenArrangement.h>
 #include <Path.h>
+#include <MimeType.h>
 #include <R5Icons.h>
 #include <Resources.h>
 #include <Roster.h>
@@ -1221,6 +1222,35 @@ about_page_icon(const char* moduleId, float side)
 }
 
 
+/*!	The icon of a page outside About R5: its program's icon with the
+	preferences wrench. Exception (owner, 9 Dec 2026): Online accounts is
+	Haiku's Locale globe with People at the lower left, where the wrench
+	would be, and no wrench (docs/design/MAIL.md, decision 21).
+*/
+static BBitmap*
+module_page_icon(const char* moduleId, float side)
+{
+	if (moduleId != NULL && strcmp(moduleId, "online") == 0) {
+		BBitmap* icon = r5_mime_icon_bitmap("application/x-vnd.Haiku-Locale",
+			side);
+		uint8* people = NULL;
+		size_t size = 0;
+		if (icon != NULL
+			&& BMimeType("application/x-vnd.Be-PEPL").GetIcon(&people, &size)
+				== B_OK) {
+			r5_icon_apply_overlay_at(icon, people, size, 0.5f,
+				R5_ICON_CORNER_BOTTOM_LEFT);
+			delete[] people;
+		}
+		return icon;
+	}
+	BBitmap* icon = r5_mime_icon_bitmap(module_icon(moduleId), side);
+	if (icon != NULL)
+		r5_settings_apply_prefs_overlay(icon);
+	return icon;
+}
+
+
 static bool
 is_about_module(const SettingsModule* module)
 {
@@ -1419,9 +1449,7 @@ SettingsWindow::_ShowModule(const char* moduleId)
 		if (strcmp(module->Identifier(), "about") == 0)
 			eyebrow = NULL;
 	} else {
-		icon = r5_mime_icon_bitmap(module_icon(module->Identifier()), side);
-		if (icon != NULL)
-			r5_settings_apply_prefs_overlay(icon);
+		icon = module_page_icon(module->Identifier(), side);
 	}
 	_SetHeader(eyebrow, module->Name(), module->Description(), icon);
 	delete icon;
@@ -1761,10 +1789,7 @@ SettingsWindow::_CategoryView(const char* categoryId, const char* name)
 				message);
 		card->SetTitle(modules[i]->Name());
 		card->SetSummary(modules[i]->Description());
-		BBitmap* icon = r5_mime_icon_bitmap(
-			module_icon(modules[i]->Identifier()), side);
-		if (icon != NULL)
-			r5_settings_apply_prefs_overlay(icon);
+		BBitmap* icon = module_page_icon(modules[i]->Identifier(), side);
 		card->SetIcon(icon);
 		delete icon;
 		card->SetTarget(this);
@@ -1882,10 +1907,7 @@ SettingsWindow::_ReloadIcons()
 		if (is_about_module(fCurrent))
 			icon = about_page_icon(fCurrent->Identifier(), headerSide);
 		else {
-			icon = r5_mime_icon_bitmap(module_icon(fCurrent->Identifier()),
-				headerSide);
-			if (icon != NULL)
-				r5_settings_apply_prefs_overlay(icon);
+			icon = module_page_icon(fCurrent->Identifier(), headerSide);
 		}
 		if (fHeader != NULL)
 			fHeader->SetIcon(icon);

@@ -36,6 +36,16 @@
 #include "PoorManServer.h"
 #include "PoorManLogger.h"
 #include "constants.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+
+// The colour of plain log lines: the document text colour, kept so the
+// lines already in the log follow a change of the light or dark mode. Read
+// in the constructor, when the application knows the system colours.
+static rgb_color sLogTextColor;
+// SPDX-SnippetEnd
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -93,7 +103,13 @@ PoorManWindow::PoorManWindow(BRect frame)
 
 	fLoggingView->MakeEditable(false);	// user cannot change the text
 	fLoggingView->MakeSelectable(true);
-	fLoggingView->SetViewColor(WHITE);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// a document: white in the light colours, dark in the dark mode
+	fLoggingView->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+	sLogTextColor = ui_color(B_DOCUMENT_TEXT_COLOR);
+// SPDX-SnippetEnd
 	fLoggingView->SetStylable(true);
 
 	// create the scroll view
@@ -231,7 +247,11 @@ PoorManWindow::MessageReceived(BMessage* message)
 				address = NULL;
 
 			if (message->FindData("rgb_color", B_RGB_COLOR_TYPE, &pointer, &size) != B_OK)
-				color = BLACK;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				color = sLogTextColor;
+// SPDX-SnippetEnd
 			else
 				color = *static_cast<const rgb_color*>(pointer);
 
@@ -277,6 +297,29 @@ PoorManWindow::MessageReceived(BMessage* message)
 
 			break;
 		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case B_COLORS_UPDATED:
+		{
+			// plain log lines take the new document text colour; lines the
+			// server gave a colour of their own keep it
+			rgb_color textColor = ui_color(B_DOCUMENT_TEXT_COLOR);
+			int32 length = fLoggingView->TextLength();
+			text_run_array* runs = fLoggingView->RunArray(0, length);
+			if (runs != NULL) {
+				for (int32 i = 0; i < runs->count; i++) {
+					if (runs->runs[i].color == sLogTextColor)
+						runs->runs[i].color = textColor;
+				}
+				fLoggingView->SetRunArray(0, length, runs);
+				BTextView::FreeRunArray(runs);
+			}
+			sLogTextColor = textColor;
+			BWindow::MessageReceived(message);
+			break;
+		}
+// SPDX-SnippetEnd
 		default:
 			BWindow::MessageReceived(message);
 			break;
