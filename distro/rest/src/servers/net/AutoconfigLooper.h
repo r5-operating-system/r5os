@@ -44,6 +44,18 @@ public:
 	virtual	void				MessageReceived(BMessage* message);
 
 			BMessenger			Target() const { return fTarget; }
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Whether a family is configured automatically. Call with the
+			// looper locked.
+			bool				IsAutoConfigure(int family) const;
+			// Restarts (on) or stops (off) the auto configuration of one
+			// family; the other family keeps running as it is. Call with the
+			// looper locked: the flag changes at once, the clients restart
+			// in the looper.
+			void				SetAutoConfigure(int family, bool on);
+// SPDX-SnippetEnd
 
 private:
 			void				_RemoveClient();
@@ -61,6 +73,11 @@ private:
 // SPDX-SnippetEnd
 			void				_ConfigureIPv4Failed();
 			void				_ReadyToRun();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void				_RestartFamily(int family);
+// SPDX-SnippetEnd
 			void				_NetworkMonitorNotification(BMessage* message);
 
 			BMessenger			fTarget;

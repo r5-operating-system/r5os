@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Copy the Notifications preference and server fixes. Full-file copy."""
+"""Copy the notification server fixes. Full-file copy.
+
+The Notifications preference is a launcher for the Settings page (issue
+#4615, distro/desktop/src/preferences/notifications).
+"""
 from __future__ import annotations
 
 import pathlib
@@ -11,8 +15,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "distro" / "notifications"
 
 COPIES = (
-    ("PrefletWin.cpp", HAIKU / "src" / "preferences" / "notifications"),
-    ("NotificationsView.cpp", HAIKU / "src" / "preferences" / "notifications"),
     ("NotificationWindow.h", HAIKU / "src" / "servers" / "notification"),
     ("NotificationWindow.cpp", HAIKU / "src" / "servers" / "notification"),
     ("NotificationServer.cpp", HAIKU / "src" / "servers" / "notification"),

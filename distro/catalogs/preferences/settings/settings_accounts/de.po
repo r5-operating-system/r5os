@@ -1,5 +1,16 @@
 msgid ""
-msgstr "Project-Id-Version: x-vnd.R5OS-settings_accounts\nLanguage: de\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+msgstr ""
+"Project-Id-Version: x-vnd.R5OS-settings_accounts\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"PO-Revision-Date: 2026-12-10 14:42+0000\n"
+"Last-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\n"
+"Language-Team: German <https://hosted.weblate.org/projects/r5/"
+"preferencessettingssettings_accounts/de/>\n"
+"Plural-Forms: nplurals=2; plural=n != 1;\n"
+"X-Generator: Weblate 2026.12.2.dev0\n"
 
 #, fuzzy
 msgctxt "Settings: Users and Accounts"
@@ -99,7 +110,11 @@ msgstr "OK"
 #, fuzzy
 msgctxt "Settings: Users and Accounts"
 msgid "Delete the account of %name%?\n\nKeep files leaves the home folder %home% on the disk. Delete files removes it, with everything in it."
-msgstr "Das Konto von %name% löschen?\n\n„Dateien behalten“ lässt den Benutzerordner %home% auf dem Datenträger. „Dateien löschen“ entfernt ihn mit allem, was darin ist."
+msgstr ""
+"Das Konto von %name% löschen?\n"
+"\n"
+"„Dateien behalten“ lässt den Benutzerordner %home% auf dem Datenträger. „"
+"Dateien löschen“ entfernt ihn mit allem, was darin ist."
 
 #, fuzzy
 msgctxt "Settings: Users and Accounts"
@@ -114,17 +129,23 @@ msgstr "Konto hinzufügen"
 #, fuzzy
 msgctxt "Settings: Users and Accounts"
 msgid "Changes are saved as you make them. The last administrator cannot become a standard account."
-msgstr "Änderungen werden sofort gespeichert. Der letzte Administrator kann kein Standardkonto werden."
+msgstr ""
+"Änderungen werden sofort gespeichert. Der letzte Administrator kann kein "
+"Standardkonto werden."
 
 #, fuzzy
 msgctxt "Settings: Users and Accounts"
 msgid "A standard account sees only its own card (name, email, picture, password). The account list, account types and the guest wait for an administrator's unlock."
-msgstr "Ein Standardkonto sieht nur die eigene Karte (Name, E-Mail, Bild, Passwort). Kontoliste, Kontotypen und Gastzugang warten auf die Freigabe durch einen Administrator."
+msgstr ""
+"Ein Standardkonto sieht nur die eigene Karte (Name, E-Mail, Bild, Passwort). "
+"Kontoliste, Kontotypen und Gastzugang warten auf die Freigabe durch einen "
+"Administrator."
 
 #, fuzzy
 msgctxt "Settings: Account dialogs"
 msgid "They get their own private home folder and settings."
-msgstr "Sie bekommen einen eigenen privaten Benutzerordner und eigene Einstellungen."
+msgstr ""
+"Sie bekommen einen eigenen privaten Benutzerordner und eigene Einstellungen."
 
 #, fuzzy
 msgctxt "Settings: Account dialogs"
@@ -184,7 +205,9 @@ msgstr "Administrator"
 #, fuzzy
 msgctxt "Settings: Account dialogs"
 msgid "The account was added, but its picture was not saved.\n%error%"
-msgstr "Das Konto wurde hinzugefügt, aber sein Bild wurde nicht gespeichert.\n%error%"
+msgstr ""
+"Das Konto wurde hinzugefügt, aber sein Bild wurde nicht gespeichert.\n"
+"%error%"
 
 #, fuzzy
 msgctxt "Settings: Users and Accounts"
@@ -264,7 +287,10 @@ msgstr ""
 #, fuzzy
 msgctxt "Settings: Users and Accounts"
 msgid "user users account accounts password administrator standard picture email sign in guest shared"
-msgstr "user users account accounts password administrator standard picture email sign in guest shared benutzer konto konten passwort kennwort bild e-mail anmelden gast gemeinsam freigabe"
+msgstr ""
+"user users account accounts password administrator standard picture email "
+"sign in guest shared benutzer konto konten passwort kennwort bild e-mail "
+"anmelden gast gemeinsam freigabe"
 
 #, fuzzy
 msgctxt "Settings: Account dialogs"
@@ -324,7 +350,11 @@ msgstr "E-Mail"
 #, fuzzy
 msgctxt "Settings: Account dialogs"
 msgid "%name%'s old password is not needed. Tell %name% the new one; it works from the next sign in. Their saved passwords stay locked until they enter their old password once; otherwise they start with an empty key store."
-msgstr "Das alte Passwort von %name% wird nicht benötigt. Teilen Sie %name% das neue mit; es gilt ab der nächsten Anmeldung. Die gespeicherten Passwörter bleiben gesperrt, bis das alte Passwort einmal eingegeben wird; sonst beginnt der Schlüsselbund leer."
+msgstr ""
+"Das alte Passwort von %name% wird nicht benötigt. Teilen Sie %name% das neue "
+"mit; es gilt ab der nächsten Anmeldung. Die gespeicherten Passwörter bleiben "
+"gesperrt, bis das alte Passwort einmal eingegeben wird; sonst beginnt der "
+"Schlüsselbund leer."
 
 #, fuzzy
 msgctxt "Settings: Users and Accounts"

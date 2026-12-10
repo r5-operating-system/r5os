@@ -609,4 +609,4 @@ PDF Writer from https://github.com/HaikuArchives/PDFWriter (commit `ec11100d870e
 
 ## Not done
 
-Credits & Licenses inside About R5 is not built. It must be generated from this inventory once the image actually contains the components it names. A full scan of `haiku/`, firmware, fonts, and package dependencies is still open.
+Settings › About R5 › License info (`distro/about/licenses.txt`) has an entry for every section above that ships; `scripts/check-license-info.py` checks that. A full scan of `haiku/`, firmware, fonts, and package dependencies is still open, and the HaikuPorts packages on the image (OpenSSH, OpenSSL, Pe, Vision and others) are only credited through their own licence files, because the build does not write the `COPYRIGHTS` attribute that would list them on that page.

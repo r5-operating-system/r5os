@@ -1,144 +1,322 @@
 # R5 Operating System
-Original R5 code.
+Original R5 code. Copyright 2026 R5 Operating System Contributors.
 
 License: MIT
-Source: https://opensource.org/license/mit
+Source: https://github.com/r5-operating-system/r5os
 
 # R5 artwork
-The R5 logo, the wave pebble, the splash and the brand files.
+The R5 logo, the wave pebble, the splash, the brand files and the icons of About R5, Writan and Aomi. Copyright 2026 R5 Operating System Contributors.
 
 License: GPL-3.0-or-later
-Source: https://www.gnu.org/licenses/gpl-3.0.html
+Source: https://github.com/r5-operating-system/r5os
 
 # Haiku
-Based on Haiku. Original files retain their respective licenses.
+R5 is based on Haiku. Every Haiku file keeps its own copyright and licence: Haiku, Inc. and the authors named in each file. Tracker's icons, the Mail pictures and the HTML filter in Sendan are copyright 1991-2000 Be Incorporated.
 
-License: Various (primarily MIT)
+License: MIT, NewOS, Be Sample Code License, Open Tracker License
 Source: https://www.haiku-os.org
 
+# air/OS
+Code from the air/OS fork of Haiku: the USB controller fixes, the USB webcam, the precision touchpad, the CPU topology and scheduler, deep idle, the power service, the MediaTek Wi-Fi driver, the Wi-Fi panel and Kit, the MediaTek Bluetooth loader, the Wi-Fi fixes in the FreeBSD network layers, memcpy, and the SMB file system. Copyright 2026 Haiku, Inc. and jmgasper; Wi-Fi fixes by Felipe De Bene and Ian.
+
+License: MIT
+Source: https://github.com/airos-works/haiku
+
 # AirPlay
-Audio support using Shairport, ALAC, tiny-AES-c and OpenSSL.
+The AirPlay audio receiver. Protocol flow from Shairport and Shairport Sync, the ALAC decoder, AES-128-CBC from tiny-AES-c, and RSA through OpenSSL 3. Copyright 2011-2013 James Laird, 2014-2025 Mike Brady, 2005 David Hammerton, the tiny-AES-c authors (kokke).
 
 License: MIT, Unlicense, Apache-2.0
 Source: https://github.com/mikebrady/shairport-sync
 
-# OpenGL
-OpenGL support using Mesa 25 and libglvnd.
+# AMD CPU microcode
+Processor updates for AMD families 15h to 1Ah, unmodified. Copyright 2010-2025 Advanced Micro Devices, Inc.
 
-License: MIT, Apache-2.0
-Source: https://www.mesa3d.org
+License: LICENSE.amd-ucode
+Source: https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git
 
-# Skia
-2D drawing in app_server using Skia, skcms and the Vulkan Memory Allocator.
+# AMD Display Core
+The display code of libr5display_amd.so, from Linux 7.2.11. Copyright 2012-2026 Advanced Micro Devices, Inc.; 2008 Red Hat Inc.; 2008 Keith Packard; 2018 Intel Corp.; 2017 Google, Inc.; 2012 Avionic Design GmbH.
 
-License: BSD-3-Clause, MIT
-Source: https://skia.org
+License: MIT
+Source: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
 
-# PDFium
-PDF pages as pictures (thumbnails, Quick Preview, ShowImage), with Anti-Grain Geometry, Little CMS, OpenJPEG, Abseil, Highway, libyuv, fast_float and dragonbox.
+# AMD graphics clear-state table
+Register defaults for the radeon_hd accelerant, unmodified. Copyright 2012, 2017 Advanced Micro Devices, Inc.
 
-License: BSD-3-Clause, BSD-2-Clause, MIT, Apache-2.0, BSL-1.0
-Source: https://pdfium.googlesource.com/pdfium
+License: MIT
+Source: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
 
-# VirtualBox
-VirtualBox Guest Additions.
+# AMD Renoir graphics firmware
+Graphics firmware for AMD Renoir and Green Sardine, unmodified. Copyright 2024 Advanced Micro Devices, Inc.
 
-License: GPL-3.0-only
-Source: https://www.virtualbox.org
-
-# Manrope
-Interface typeface designed by Mikhail Sharanda.
-
-License: OFL-1.1
-Source: https://github.com/googlefonts/manrope
+License: LICENSE.amdgpu
+Source: https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git
 
 # Card readers
-Realtek SD card readers, based on the OpenBSD rtsx driver by Uwe Stuehler and Stefan Sperling.
+Realtek SD card readers, based on the OpenBSD rtsx driver. Copyright 2006 Uwe Stuehler, 2012 Stefan Sperling.
 
 License: ISC
 Source: https://www.openbsd.org
 
-# NTFS
-Reading and writing Windows disks, using NTFS-3G 2026.11.30 by Anton Altaparmakov, Szabolcs Szakacsits, Jean-Pierre Andre and others.
-The installer makes room next to Windows with ntfsresize from the same project.
+# Cirrus CS35L41 speaker firmware
+Speaker amplifier firmware and tunings, unmodified. Copyright Cirrus Logic.
 
-License: GPL-2.0-or-later
-Source: https://github.com/tuxera/ntfs-3g
-
-# Monocypher
-Cryptographic primitives in the R5 Security Kit (libr5security.so), by Loup Vaillant.
-
-License: CC0-1.0
-Source: https://monocypher.org
-
-# English dictionaries
-Spelling for English (US and UK) in the R5 Spelling Kit: SCOWL 2026.02.25 word lists by Kevin Atkinson and others, with an affix file after Ispell by Geoff Kuenning.
-
-License: SCOWL licence (MIT-like), BSD
-Source: https://wordlist.aspell.net
-
-# Dutch dictionary
-Spelling for Dutch in the R5 Spelling Kit: OpenTaal 2.20.19, by Stichting OpenTaal.
-
-License: BSD-3-Clause
-Source: https://github.com/OpenTaal/opentaal-hunspell
-
-# French dictionary
-Spelling for French in the R5 Spelling Kit: Grammalecte 7.7, all spellings, by Olivier R. and contributors. Unmodified; the files are their own source.
-
-License: MPL-2.0
-Source: https://grammalecte.net
-
-# Hyphenation patterns
-Hyphenation for English (US and UK), Dutch, French and German in the R5 Spelling Kit, from hyph-utf8: Gerard D.C. Kuiken (US English), Dominik Wujastyk and Graham Toal (UK English), Piet Tutelaers (Dutch), Daniel Flipo, Bernard Gaulle and Arthur Reutenauer (French), Stephan Hennig, Werner Lemberg, Günter Milde, Sander van Geloven, Georg Pfeiffer, Gisbert W. Selke, Tobias Wendorf and Keno Wehr (German).
-
-License: MIT, and a permissive licence for the US English patterns
-Source: https://ctan.org/pkg/hyph-utf8
-
-# Servo
-Web engine for Aomi (libr5servo.so): Servo 0.8.0, SpiderMonkey 153 (mozjs), WebRender 0.70.1, Stylo 0.23.0, and their Rust dependencies. Source offer: pinned versions, the changes and the build script are in github.com/r5-operating-system/servo-haiku.
-
-License: MPL-2.0, MIT, Apache-2.0, BSD-3-Clause, BSD-2-Clause, ISC, Zlib, Unicode-3.0
-Source: https://servo.org
-
-# FreeType (bundled in Servo)
-Portions of this software are copyright © 2025 The FreeType Project (www.freetype.org). All rights reserved.
-
-License: FTL
-Source: https://freetype.org
-
-# Bundled C libraries in Servo
-zlib (Zlib), zstd (BSD-3-Clause), HarfBuzz (MIT), ring and rustls (ISC, Apache-2.0, MIT), and aws-lc (ISC, Apache-2.0, MIT, OpenSSL and SSLeay). This product includes cryptographic software written by Eric Young (eay@cryptsoft.com), and software developed by the OpenSSL Project for use in the OpenSSL Toolkit (http://www.openssl.org/). Inside SpiderMonkey: irregexp and double-conversion (V8 authors, BSD-3-Clause), fdlibm (FreeBSD Project), Zydis and Zycore (MIT), LZ4 (Yann Collet, BSD-2-Clause), fmt (MIT), xsimd (BSD-3-Clause), function2 (BSL-1.0), gemmology (MIT), xsum (MIT) and VIXL (BSD-3-Clause). Every licence and copyright text is in /boot/system/documentation/packages/r5servo/THIRD_PARTY_NOTICES.txt.
-
-License: Zlib, BSD-3-Clause, BSD-2-Clause, MIT, ISC, Apache-2.0, OpenSSL, BSL-1.0
-Source: https://github.com/r5-operating-system/r5os
-
-# WordCraft
-ZIP local headers in OpenDocument files Writan writes, the fallback picture for an object Writan cannot draw, AutoCorrect with smart quotes, and editing equations: moving and typing in them, Math AutoCorrect, how they are drawn, and the Equation tab's galleries. Taken under MIT from MIT OR Apache-2.0. Copyright (c) 2026 ArtCraft Team and the WordCraft contributors. Commit 2d9790c3743bd565f8708f85b448b69c93a739bd.
-
-License: MIT
-Source: https://github.com/storytold/wordcraft
+License: LICENSE.cirrus
+Source: https://gitlab.com/kernel-firmware/linux-firmware
 
 # craft-libs
-How Writan keeps the parts of Word and OpenDocument files it does not read, merges Word's settings, and reads and writes watermarks, right-to-left paragraphs, OpenDocument list labels and row heights, floating pictures with text around them, and equations (Office Math and MathML). Translated to C++, no Rust. Taken under MIT from MIT OR Apache-2.0. Copyright (c) 2026 ArtCraft Team and the craft-libs contributors. Commit 5299d8d97dc04648dff735d1bd6f60bd18f10b35.
+How Writan keeps the parts of Word and OpenDocument files it does not read, merges Word's settings, and reads and writes watermarks, right-to-left paragraphs, OpenDocument list labels and row heights, floating pictures with text around them, and equations. Translated to C++. Taken under MIT from MIT OR Apache-2.0. Copyright 2026 ArtCraft Team and the craft-libs contributors.
 
 License: MIT
 Source: https://github.com/storytold/craft-libs
 
-# Noto Sans Math
-The font Writan draws equations with. Noto Sans Math 3.000, unmodified. Copyright 2022 The Noto Project Authors.
+# Dutch dictionary
+Spelling for Dutch in the R5 Spelling Kit: OpenTaal 2.20.19. Copyright Stichting OpenTaal.
 
-License: OFL-1.1
-Source: https://github.com/notofonts/math
+License: BSD-3-Clause
+Source: https://github.com/OpenTaal/opentaal-hunspell
 
-# vkQuake2
-Quake II on Vulkan (vkQuake2 1.5.10, id Software Quake II v3.21, Krzysztof Kondrak, and AMD Vulkan Memory Allocator). Source offer: fork branch r5 pinned in distro/vkquake2/vkquake2.ref and build script in distro/vkquake2/build-vkquake2.sh.
+# English dictionaries
+Spelling for English (US and UK) in the R5 Spelling Kit: SCOWL 2026.02.25 word lists, with an affix file after Ispell. Copyright 2000-2026 Kevin Atkinson; 1993 Geoff Kuenning.
 
-License: GPL-2.0-or-later, MIT
-Source: https://github.com/r5-operating-system/vkQuake2
+License: SCOWL
+Source: https://wordlist.aspell.net
+
+# Epson Inkjet printer driver
+Epson's ESC/P-R library 1.8.10 in the Epson Inkjet printer driver. Copyright 2000-2016 Seiko Epson Corporation, 2000-2009 AVASYS Corporation.
+
+License: GPL-2.0-or-later
+Source: https://packages.debian.org/source/sid/epson-inkjet-printer-escpr
+Source code: https://github.com/r5-operating-system/r5os/tree/main/distro/print/escpr
+
+# FreeType (bundled in Servo)
+Font rendering inside libr5servo.so. Portions of this software are copyright 2025 The FreeType Project (www.freetype.org). All rights reserved.
+
+License: FTL
+Source: https://freetype.org
+
+# French dictionary
+Spelling for French in the R5 Spelling Kit: Grammalecte 7.7, all spellings, unmodified; the files are their own source. Copyright Olivier R. and contributors.
+
+License: MPL-2.0
+Source: https://grammalecte.net
+
+# Game controllers
+The controller mapping database of SDL_GameControllerDB, unmodified, and the controller pictures of the Gamepad Line Art Pack by gidedin. Copyright 1997-2025 Sam Lantinga. Xbox, PlayStation, DualShock, DualSense, Nintendo Switch and Joy-Con are trademarks of their owners.
+
+License: Zlib, CC0-1.0
+Source: https://github.com/mdqinc/SDL_GameControllerDB
+
+# haiku-pi
+Kernel fixes from the haiku-pi fork of Haiku: fault signals, thread stacks, BFS, USB disks, the profiler timer, I/O requests, the page writer, wired memory, runtime-loader TLS and a VIA VL805 USB fix. Copyright 2026 Witold Bołt.
+
+License: MIT
+Source: https://github.com/haiku-pi/haiku
+
+# Hardware ID lists
+Device names in Device Manager. The PCI ID list by Martin Mares and Albert Pool, used under BSD-3-Clause. The USB ID list, maintained by Stephen J. Gowdy, states no licence.
+
+License: BSD-3-Clause
+Source: https://pci-ids.ucw.cz
+
+# HarfBuzz
+Text shaping in Writan and font subsetting in the PDF translator: HarfBuzz 14.2.0. Copyright the holders named in its COPYING and AUTHORS; COPYING.ms-use Microsoft.
+
+License: MIT-Modern-Variant, MIT
+Source: https://github.com/harfbuzz/harfbuzz
+
+# Hyphenation patterns
+Hyphenation for English (US and UK), Dutch, French and German in the R5 Spelling Kit, from hyph-utf8. Copyright 1990, 2004, 2005 Gerard D.C. Kuiken (US English); 1992, 1996, 2005, 2016 Dominik Wujastyk and Graham Toal (UK English); 1996 Piet Tutelaers (Dutch); 1994-2002 Daniel Flipo, Bernard Gaulle, 2016 Arthur Reutenauer (French); 2013-2024 Stephan Hennig, Werner Lemberg, Günter Milde, Sander van Geloven, Georg Pfeiffer, Gisbert W. Selke, Tobias Wendorf and Keno Wehr (German).
+
+License: MIT, hyph-en-us
+Source: https://ctan.org/pkg/hyph-utf8
+
+# ICU
+Unicode text handling in Writan. Copyright Unicode, Inc. and others.
+
+License: Unicode-3.0
+Source: https://icu.unicode.org
+
+# Intel CPU microcode
+Processor updates for Intel family 6, unmodified. Copyright 2018-2021 Intel Corporation.
+
+License: LICENSE.intel-ucode
+Source: https://github.com/intel/Intel-Linux-Processor-Microcode-Data-Files
 
 # libarchive
-Opens tar, 7z, cab and rar archives and packs tar and 7z, for the Archive Kit and for bsdtar and its sister programs. libarchive 3.8.11, copyright Tim Kientzle and the authors named in its files, with parts by the Regents of the University of California and public-domain code by Igor Pavlov. Built in: lz4 by Yann Collet (BSD-2-Clause). It uses zlib, bzip2, liblzma (XZ Utils, 0BSD) and Zstandard (BSD-3-Clause). No unRAR code. Every notice is in /boot/system/documentation/packages/libarchive/NOTICES.txt.
+Opens tar, 7z, cab and rar archives and packs tar and 7z, for the Archive Kit and for bsdtar and its sister programs. libarchive 3.8.11, copyright Tim Kientzle and the authors named in its files, with parts by the Regents of the University of California, 2012 Samuel Neves (BLAKE2s), and public-domain code by Igor Pavlov and Dmitry Shkarin. Built in: lz4, copyright 2011-2020 Yann Collet. It uses zlib (1995-2026 Jean-loup Gailly and Mark Adler), bzip2 (1996-2019 Julian R Seward), liblzma (XZ Utils) and Zstandard (Meta Platforms, Inc. and affiliates). No unRAR code. Every notice is in /boot/system/documentation/packages/libarchive/NOTICES.txt.
 
 License: BSD-2-Clause, BSD-3-Clause, CC0-1.0, Zlib, bzip2-1.0.6, 0BSD
 Source: https://www.libarchive.org
+
+# libdrm
+The GPU access library for Mesa: libdrm 2.4.124. Copyright 1999 Precision Insight, Inc., 2000 VA Linux Systems, Inc., 2014 Advanced Micro Devices, Inc.
+
+License: MIT
+Source: https://gitlab.freedesktop.org/mesa/drm
+
+# libglvnd
+The OpenGL dispatch library (libGL.so.1): libglvnd 1.7.0. Copyright 2013 NVIDIA.
+
+License: MIT
+Source: https://gitlab.freedesktop.org/glvnd/libglvnd
+
+# libharu
+Writes the PDF files of the Save as PDF printer: libharu 2.4.6. Copyright 1999-2006 Takeshi Kanno, 2007-2009 Antony Dovgal.
+
+License: Zlib
+Source: https://github.com/libharu/libharu
+
+# LLVM
+The shader compiler library of Mesa (libLLVM.so.21.1). Copyright 2003-2025 University of Illinois at Urbana-Champaign.
+
+License: Apache-2.0 WITH LLVM-exception
+Source: https://llvm.org
+
+# Manrope
+Interface typeface designed by Mikhail Sharanda. Copyright 2018 The Manrope Project Authors.
+
+License: OFL-1.1
+Source: https://github.com/googlefonts/manrope
+
+# MediaTek MT7921 firmware
+Wi-Fi and Bluetooth firmware for MediaTek MT7921 and MT7922, unmodified. Copyright MediaTek Inc.
+
+License: LICENCE.mediatek
+Source: https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git
+
+# Mesa
+OpenGL and Vulkan: Mesa 25.3.6 with llvmpipe, Lavapipe, RADV and Zink. Copyright Brian Paul and others; RADV 2016 Red Hat and Bas Nieuwenhuizen, based in part on 2015 Intel Corporation; Lavapipe 2019 Red Hat; Zink 2018 Collabora Ltd.
+
+License: MIT
+Source: https://www.mesa3d.org
+
+# miniz
+ZIP reading and writing in the ODT and DOCX translators and the Archive Kit: miniz 3.0.2. Copyright 2013-2014 RAD Game Tools and Valve Software, 2010-2014 Rich Geldreich and Tenacious Software LLC.
+
+License: MIT
+Source: https://github.com/richgel999/miniz
+
+# Monocypher
+Cryptographic primitives in the R5 Security Kit (libr5security.so): Monocypher 4.0.2, taken under CC0-1.0 from BSD-2-Clause OR CC0-1.0. Copyright Loup Vaillant.
+
+License: CC0-1.0
+Source: https://monocypher.org
+
+# Noto Sans Arabic, Hebrew and Math
+The fonts Writan uses for Arabic, Hebrew and equations: Noto Sans Arabic 2.013, Noto Sans Hebrew 3.001 and Noto Sans Math 3.000, unmodified. Copyright 2022 The Noto Project Authors.
+
+License: OFL-1.1
+Source: https://github.com/notofonts
+
+# NTFS
+Reading and writing Windows disks, using NTFS-3G 2026.11.30. The installer makes room next to Windows with ntfsresize from the same project. Copyright Anton Altaparmakov, Szabolcs Szakacsits, Richard Russon, Yura Pakhuchiy, Yuval Fledel, Erik Larsson, Lode Leroy, Erik Sornes, Jean-Pierre Andre and the authors named in each file.
+
+License: GPL-2.0-or-later
+Source: https://github.com/tuxera/ntfs-3g
+Source code: https://github.com/r5-operating-system/r5os/tree/main/distro/rest/src/add-ons/kernel/file_systems/ntfs
+
+# PDF Writer
+The Save as PDF printer. Copyright 2001-2009 Haiku, Inc. and the OpenBeOS authors (Philippe Houdoin, Simon Gauvin, Michael Pfeiffer); RegExp 1991-2000 Be Incorporated.
+
+License: MIT, Open Tracker License
+Source: https://github.com/HaikuArchives/PDFWriter
+
+# PDFium
+PDF pages as pictures (thumbnails, Quick Preview, ShowImage). Copyright 2014 The PDFium Authors; Anti-Grain Geometry 2002-2005 Maxim Shemanarev; Little CMS 2023 Marti Maria Saguer; OpenJPEG Université catholique de Louvain (UCL) and the OpenJPEG authors; Abseil 2017 The Abseil Authors; Highway 2020 Google LLC; libyuv 2011 The LibYuv Project Authors; fast_float 2021 The fast_float authors; dragonbox 2020-2025 Junekey Jeon.
+
+License: BSD-3-Clause, AGG-2.3, MIT, BSD-2-Clause, Apache-2.0, libyuv PATENTS, BSL-1.0
+Source: https://pdfium.googlesource.com/pdfium
+
+# pugixml
+XML reading and writing in the ODT and DOCX translators: pugixml 1.15. Copyright 2006-2025 Arseny Kapoulkine.
+
+License: MIT
+Source: https://github.com/zeux/pugixml
+
+# Realtek Bluetooth loader tables
+The chip table and project ids in the Realtek Bluetooth loader, from FreeBSD rtlbtfw. Copyright 2013 Adrian Chadd, 2019 Vladimir Kondratyev, 2023 Future Crew LLC.
+
+License: BSD-2-Clause
+Source: https://www.freebsd.org
+
+# Realtek RTL8761CU Bluetooth firmware
+Bluetooth firmware for the RTL8761CU, unmodified. Copyright 2010 Realtek Semiconductor Corporation.
+
+License: LICENCE.rtlwifi_firmware.txt
+Source: https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git
+
+# RenkuOS
+Code from RenkuOS: USB audio and MIDI, USB controller fixes, the I2C touchpad and TrackPoint fixes, and two joystick fixes. Copyright David Beckman, rations, atomozero, rainygirl, Bryan Irvine, Mas Ahmad Muhammad, duncanmcqueen, idumych and Felipe De Bene; InputReadyLine 2026 Haiku, Inc.
+
+License: MIT
+Source: https://github.com/RenkuOS/Source
+
+# SDL3 and sdl2-compat
+Games and media programs: SDL 3.4.22, and sdl2-compat 2.32.74 for SDL2 programs. Copyright 1997-2026 Sam Lantinga.
+
+License: Zlib
+Source: https://www.libsdl.org
+
+# Servo
+Web engine for Aomi (libr5servo.so): Servo 0.8.0, SpiderMonkey 153 (mozjs), WebRender 0.70.1, Stylo 0.23.0, and their Rust dependencies. Copyright Servo Project Developers, Mozilla Foundation, and contributors. Source offer: pinned versions, the changes and the build script are in github.com/r5-operating-system/servo-haiku.
+
+License: MPL-2.0, MIT, Apache-2.0, BSD-3-Clause, BSD-2-Clause, ISC, Zlib, Unicode-3.0, 0BSD, BSL-1.0, CC0-1.0, Unlicense, CDLA-Permissive-2.0, Apache-2.0 WITH LLVM-exception
+Source: https://servo.org
+Source code: https://github.com/r5-operating-system/servo-haiku
+
+# Servo bundled C libraries
+zlib (Jean-loup Gailly and Mark Adler), zstd (Meta Platforms, Inc. and affiliates), HarfBuzz (Behdad Esfahbod and contributors), ring and rustls, and aws-lc. This product includes cryptographic software written by Eric Young (eay@cryptsoft.com), and software developed by the OpenSSL Project for use in the OpenSSL Toolkit (http://www.openssl.org/). Inside SpiderMonkey: irregexp and double-conversion (V8 authors), fdlibm (FreeBSD Project), Zydis and Zycore, LZ4 (Yann Collet), fmt, xsimd, function2, gemmology, xsum, NSPR and VIXL. Every licence and copyright text is in /boot/system/documentation/packages/r5servo/THIRD_PARTY_NOTICES.txt.
+
+License: Zlib, BSD-3-Clause, BSD-2-Clause, MIT, ISC, Apache-2.0, OpenSSL, BSL-1.0, MPL-2.0
+Source: https://github.com/r5-operating-system/servo-haiku
+
+# Skia
+2D drawing in app_server: Skia with skcms and the Vulkan Memory Allocator 3.4.0. Copyright 2011 Google Inc. and the Skia authors; skcms 2018 Google Inc.; Vulkan Memory Allocator 2017-2026 Advanced Micro Devices, Inc.
+
+License: BSD-3-Clause, MIT
+Source: https://skia.org
+
+# SMB client library
+Network shares: libsmb2 6.2, linked into the SMB file system. Copyright 2016 Ronnie Sahlberg, 2017 Primary Data Inc. The source and the object files to link it again are in the R5 repository.
+
+License: LGPL-2.1-or-later
+Source: https://github.com/sahlberg/libsmb2
+Source code: https://github.com/r5-operating-system/r5os/tree/main/distro/smb
+
+# Teapot control points
+The teapot of VulkanTeapot: Martin Newell's patches as redistributed by freeglut 3.8.0. Copyright 1999-2000 Pawel W. Olszta.
+
+License: MIT
+Source: https://freeglut.sourceforge.net
+
+# VirtualBox Guest Additions
+Guest software for VirtualBox: Oracle VirtualBox 7.2.22. The licence and the source are in /boot/system/non-packaged/data/licenses/virtualbox.
+
+License: GPL-3.0-only
+Source: https://www.virtualbox.org
+
+# vkQuake2
+Quake II on Vulkan: vkQuake2 1.5.10. Copyright 1997-2001 Id Software, Inc.; 2018-2026 Krzysztof Kondrak and contributors; Vulkan Memory Allocator 2017-2026 Advanced Micro Devices, Inc. Icon by Sergei Reznikov (HaikuPorts). No Quake II game data is included.
+
+License: GPL-2.0-or-later, MIT
+Source: https://github.com/kondrak/vkQuake2
+Source code: https://github.com/r5-operating-system/vkQuake2
+
+# Vulkan loader and tools
+The Vulkan loader and vulkaninfo 1.4.367. Copyright The Khronos Group Inc., Valve Corporation, LunarG, Inc., RasterGrid Kft.
+
+License: Apache-2.0
+Source: https://github.com/KhronosGroup/Vulkan-Loader
+
+# WordCraft
+ZIP local headers in OpenDocument files Writan writes, the fallback picture for an object Writan cannot draw, AutoCorrect with smart quotes, and editing equations. Taken under MIT from MIT OR Apache-2.0. Copyright 2026 ArtCraft Team and the WordCraft contributors.
+
+License: MIT
+Source: https://github.com/storytold/wordcraft
+
+# wpa_supplicant
+Wi-Fi security: wpa_supplicant 2.11, distributed under the BSD alternative. Copyright 2002-2022 Jouni Malinen and contributors; 2011 Michael Lotz; 2010 Axel Dörfler. It uses OpenSSL 3.
+
+License: BSD-3-Clause, Apache-2.0
+Source: https://w1.fi/wpa_supplicant/
