@@ -36,6 +36,7 @@
 class BBitmap;
 class BMenu;
 class BMenuBar;
+class BMenuField;
 class BMenuItem;
 class BMessageRunner;
 class BStringView;
@@ -50,6 +51,7 @@ namespace BAppearanceKit {
 	class BSummaryListItem;
 	class BSummaryListView;
 	class BSummaryTitleView;
+	class BTextField;
 }
 
 
@@ -75,6 +77,19 @@ private:
 			void				_UpdateCounts();
 			void				_RebuildQueriesMenu();
 			void				_SelectSource(const char* id);
+			void				_ShowSource(MailSource* source);
+			void				_Search();
+			bool				_MatchesFilter(const MailRecord* record)
+									const;
+			MailSource*			_FolderSourceFor(const node_ref& folder)
+									const;
+			MailSource*			_FolderSource(int32 account, int32 rank)
+									const;
+			int32				_AccountOf(const MailRecord* record) const;
+			void				_FillMoveMenu(const MailRecord* record);
+			void				_MoveTo(const entry_ref& ref,
+									const MailSource* folder);
+			void				_Junk(MailRecord* record);
 			void				_FillList();
 			void				_DeleteItems();
 			BAppearanceKit::BSummaryListItem* _MakeItem(MailRecord* record);
@@ -111,6 +126,14 @@ private:
 			BMenuItem*			fMarkReadItem;
 			BMenuItem*			fMarkUnreadItem;
 			BMenuItem*			fFlagItem;
+			BMenu*				fMoveMenu;
+			BMenuItem*			fJunkItem;
+			BAppearanceKit::BTextField* fSearch;
+			BMenuField*			fSearchScope;
+			BMenuItem*			fSearchAllItem;
+			BString				fFilter;
+			MailSource			fSearchSource;
+			BString				fSearchReturnId;
 			BAppearanceKit::BChromeMenuBar* fMenuBar;
 			BAppearanceKit::BChromeView* fToolBar;
 			std::map<uint32, BAppearanceKit::BToolButton*> fToolButtons;

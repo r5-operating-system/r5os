@@ -45,6 +45,8 @@ struct MailRecord {
 	entry_ref		ref;
 	node_ref		node;
 	BString			from;
+	BString			address;		// MAIL:from, for the search
+	BString			to;				// MAIL:to, for the search
 	BString			subject;
 	BString			thread;
 	BString			status;
@@ -75,6 +77,15 @@ enum source_kind {
 
 
 struct MailSource {
+					MailSource()
+						:
+						kind(kSourceQuery),
+						attachmentsOnly(false),
+						account(-1),
+						rank(5)
+					{
+					}
+
 	source_kind		kind;
 	BString			id;
 	BString			label;
@@ -82,6 +93,8 @@ struct MailSource {
 	node_ref		folderNode;		// kSourceFolder, for the unread count
 	BString			predicate;		// kSourceQuery
 	bool			attachmentsOnly;	// the built-in "With attachments"
+	int32			account;		// kSourceFolder: the account's ID
+	int32			rank;			// kSourceFolder: 0 Inbox, 3 Junk, 5 other
 };
 
 

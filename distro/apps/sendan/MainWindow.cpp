@@ -31,6 +31,7 @@
 
 #include <Alert.h>
 #include <Application.h>
+#include <Beep.h>
 #include <Bitmap.h>
 #include <Catalog.h>
 #include <ControlLook.h>
@@ -46,18 +47,24 @@
 #include <File.h>
 #include <FindDirectory.h>
 #include <GroupLayout.h>
+#include <GroupView.h>
 #include <LayoutBuilder.h>
 #include <List.h>
 #include <MailDaemon.h>
 #include <MailSettings.h>
 #include <MenuBar.h>
+#include <MenuField.h>
 #include <MenuItem.h>
+#include <MessageFilter.h>
 #include <MessageRunner.h>
 #include <NodeMonitor.h>
+#include <NodeInfo.h>
 #include <Path.h>
+#include <PopUpMenu.h>
 #include <PrintJob.h>
 #include <R5Icons.h>
 #include <R5Storage.h>
+#include <R5UI.h>
 #include <Roster.h>
 #include <ScrollView.h>
 #include <SpaceLayoutItem.h>
@@ -69,12 +76,14 @@
 #include <ChromeView.h>
 #include <SourceListView.h>
 #include <SummaryListView.h>
+#include <TextField.h>
 #include <ToolButton.h>
 #include <WindowEffects.h>
 
 #include <mail_util.h>
 
 #include <algorithm>
+#include <ctype.h>
 #include <math.h>
 #include <new>
 #include <string.h>
@@ -308,6 +317,176 @@ collect_folders(const BPath& root, const BString& prefix,
 }
 
 
+// #pragma mark - search
+
+
+// A pattern for a BQuery that finds text anywhere in an attribute, upper or
+// lower case alike, as Tracker's Find window builds one: each letter as
+// [aA], the query's own characters escaped.
+static BString
+query_pattern(const BString& text)
+{
+	BString pattern("*");
+	for (int32 i = 0; i < text.Length(); i++) {
+		unsigned char c = text.ByteAt(i);
+		if (c < 128 && isalpha(c)) {
+			pattern << '[' << (char)tolower(c) << (char)toupper(c) << ']';
+			continue;
+		}
+		if (strchr("*?[]\\\"'", c) != NULL)
+			pattern << '\\';
+		pattern << (char)c;
+	}
+	pattern << "*";
+	return pattern;
+}
+
+
+// Escape in the search field empties it.
+static filter_result
+search_key_filter(BMessage* message, BHandler** target, BMessageFilter* filter)
+{
+	(void)target;
+	const char* bytes;
+	if (message->FindString("bytes", &bytes) == B_OK && bytes[0] == B_ESCAPE
+		&& filter->Looper() != NULL) {
+		filter->Looper()->PostMessage(kMsgSearchClear);
+		return B_SKIP_MESSAGE;
+	}
+	return B_DISPATCH_MESSAGE;
+}
+
+
+static bool
+is_mail_file(const entry_ref& ref)
+{
+	BNode node(&ref);
+	char type[B_MIME_TYPE_LENGTH] = "";
+	if (node.InitCheck() != B_OK
+		|| BNodeInfo(&node).GetType(type) != B_OK)
+		return false;
+	return strcmp(type, B_MAIL_TYPE) == 0
+		|| strcmp(type, "text/x-partial-email") == 0;
+}
+
+
+// #pragma mark - MessageList
+
+
+// The message list: a message is dragged to a folder in the column, or to
+// Tracker, as a file (B_SIMPLE_DATA with "refs").
+class MessageList : public BSummaryListView {
+public:
+	MessageList()
+		:
+		BSummaryListView("messages")
+	{
+	}
+
+protected:
+	virtual bool InitiateDrag(BPoint where, int32 index, bool wasSelected)
+	{
+		(void)where;
+		(void)wasSelected;
+		BSummaryListItem* item = dynamic_cast<BSummaryListItem*>(
+			ItemAt(index));
+		if (item == NULL || item->Data() == NULL)
+			return false;
+		MailRecord* record = static_cast<MailRecord*>(item->Data());
+		BMessage drag(B_SIMPLE_DATA);
+		drag.AddRef("refs", &record->ref);
+		BRect frame = ItemFrame(index);
+		DragMessage(&drag, frame);
+		return true;
+	}
+};
+
+
+// #pragma mark - FolderColumn
+
+
+// The folder column: a message dropped on a folder moves there. The folder
+// under the mouse is outlined while a message is dragged over it.
+class FolderColumn : public BSourceListView {
+public:
+	FolderColumn()
+		:
+		BSourceListView("sources"),
+		fDropIndex(-1)
+	{
+	}
+
+	virtual void MessageReceived(BMessage* message)
+	{
+		if (message->WasDropped() && message->what == B_SIMPLE_DATA
+			&& message->HasRef("refs")) {
+			int32 index = _FolderAt(ConvertFromScreen(message->DropPoint()));
+			_SetDropIndex(-1);
+			BSourceListItem* item = index >= 0
+				? dynamic_cast<BSourceListItem*>(ItemAt(index)) : NULL;
+			if (item != NULL && Window() != NULL) {
+				BMessage move(kMsgMoveTo);
+				move.AddString("id", item->Id());
+				entry_ref ref;
+				for (int32 i = 0; message->FindRef("refs", i, &ref) == B_OK;
+						i++)
+					move.AddRef("refs", &ref);
+				Window()->PostMessage(&move);
+			}
+			return;
+		}
+		BSourceListView::MessageReceived(message);
+	}
+
+	virtual void MouseMoved(BPoint where, uint32 transit,
+		const BMessage* dragMessage)
+	{
+		int32 index = -1;
+		if (dragMessage != NULL && dragMessage->what == B_SIMPLE_DATA
+			&& transit != B_EXITED_VIEW && transit != B_OUTSIDE_VIEW)
+			index = _FolderAt(where);
+		_SetDropIndex(index);
+		BSourceListView::MouseMoved(where, transit, dragMessage);
+	}
+
+	virtual void Draw(BRect updateRect)
+	{
+		BSourceListView::Draw(updateRect);
+		if (fDropIndex < 0)
+			return;
+		BRect frame = ItemFrame(fDropIndex).InsetByCopy(1, 1);
+		SetHighColor(ui_color(B_CONTROL_HIGHLIGHT_COLOR));
+		SetPenSize(2);
+		StrokeRect(frame);
+		SetPenSize(1);
+	}
+
+private:
+	int32 _FolderAt(BPoint where) const
+	{
+		int32 index = IndexOf(where);
+		BSourceListItem* item = index >= 0
+			? dynamic_cast<BSourceListItem*>(ItemAt(index)) : NULL;
+		if (item == NULL || strncmp(item->Id(), "folder:", 7) != 0)
+			return -1;
+		return index;
+	}
+
+	void _SetDropIndex(int32 index)
+	{
+		if (index == fDropIndex)
+			return;
+		if (fDropIndex >= 0)
+			Invalidate(ItemFrame(fDropIndex));
+		fDropIndex = index;
+		if (fDropIndex >= 0)
+			Invalidate(ItemFrame(fDropIndex));
+	}
+
+	int32	fDropIndex;
+};
+
+
 // #pragma mark - SplitLines
 
 
@@ -380,7 +559,7 @@ MainWindow::MainWindow(const BMessage& settings)
 	fMenuBar = static_cast<BAppearanceKit::BChromeMenuBar*>(_BuildMenu());
 	_BuildToolBar();
 
-	fSources = new BSourceListView("sources");
+	fSources = new FolderColumn;
 	fSources->SetSelectionMessage(new BMessage(kMsgSourceSelected));
 	fSources->SetExplicitPreferredSize(BSize(roundf(210 * u), B_SIZE_UNSET));
 	fSources->SetExplicitMinSize(BSize(roundf(140 * u), B_SIZE_UNSET));
@@ -392,7 +571,7 @@ MainWindow::MainWindow(const BMessage& settings)
 	fTitles->SetLeftInset(roundf(24 * u));
 	fTitles->SetSort(fSortColumn, fSortAscending);
 
-	fList = new BSummaryListView("messages");
+	fList = new MessageList;
 	fList->SetSelectionMessage(new BMessage(kMsgMessageSelected));
 	fList->SetInvocationMessage(new BMessage(kMsgOpenMessage));
 	BBitmap* unreadIcon = sendan_mail_icon(kIconUnread, side);
@@ -414,8 +593,34 @@ MainWindow::MainWindow(const BMessage& settings)
 		fList->SetRowLayout(BAppearanceKit::B_SUMMARY_COMPACT);
 	BScrollView* listScroll = new BScrollView("listScroll", fList, 0, false,
 		true, B_NO_BORDER);
+	// The search field above the list, in this folder or in all mail
+	// (docs/design/MAIL.md, decisions of 10 Dec 2026).
+	fSearch = new BAppearanceKit::BTextField("search",
+		new BMessage(kMsgSearch));
+	fSearch->SetPlaceholder(B_TRANSLATE("Search"));
+	fSearch->SetModificationMessage(new BMessage(kMsgSearch));
+	fSearch->TextView()->AddFilter(new BMessageFilter(B_KEY_DOWN,
+		search_key_filter));
+	BPopUpMenu* scopeMenu = new BPopUpMenu("search scope");
+	BMenuItem* folderItem = new BMenuItem(B_TRANSLATE("This folder"),
+		new BMessage(kMsgSearchScope));
+	folderItem->SetMarked(true);
+	scopeMenu->AddItem(folderItem);
+	scopeMenu->AddItem(fSearchAllItem = new BMenuItem(B_TRANSLATE("All mail"),
+		new BMessage(kMsgSearchScope)));
+	fSearchScope = new BMenuField("search scope", NULL, scopeMenu);
+	BGroupView* searchRow = new BGroupView(B_HORIZONTAL, roundf(6 * u));
+	searchRow->GroupLayout()->SetInsets(roundf(6 * u), roundf(5 * u),
+		roundf(6 * u), roundf(5 * u));
+	searchRow->AddChild(fSearch);
+	searchRow->AddChild(fSearchScope);
+	fSearchSource.kind = kSourceQuery;
+	fSearchSource.id = "search:";
+	fSearchSource.label = B_TRANSLATE("Search");
+
 	BView* listColumn = new BView("listColumn", 0);
 	BLayoutBuilder::Group<>(listColumn, B_VERTICAL, 0)
+		.Add(searchRow)
 		.Add(fTitles)
 		.Add(listScroll);
 	listColumn->SetExplicitPreferredSize(BSize(roundf(360 * u),
@@ -441,6 +646,7 @@ MainWindow::MainWindow(const BMessage& settings)
 		.Add(fStatus);
 
 	_ApplyLayoutTitles();
+	sendan_apply_toolbar(fToolBar);
 
 	BRect frame;
 	if (settings.FindRect("frame", &frame) == B_OK) {
@@ -533,6 +739,9 @@ MainWindow::_BuildMenu()
 	menu->AddItem(item = new BMenuItem(B_TRANSLATE("Select all"),
 		new BMessage(B_SELECT_ALL), 'A'));
 	item->SetTarget(NULL, this);
+	menu->AddSeparatorItem();
+	menu->AddItem(new BMenuItem(B_TRANSLATE("Search"),
+		new BMessage(kMsgFocusSearch), 'F'));
 	menuBar->AddItem(menu);
 
 	menu = new BMenu(B_TRANSLATE("View"));
@@ -560,6 +769,11 @@ MainWindow::_BuildMenu()
 	menu->AddItem(fFlagItem = new BMenuItem(B_TRANSLATE("Flag"),
 		new BMessage(kMsgFlag), 'G'));
 	menu->AddSeparatorItem();
+	// The folders of the message's account (MenusBeginning()).
+	fMoveMenu = new BMenu(B_TRANSLATE("Move to"));
+	menu->AddItem(fMoveMenu);
+	menu->AddItem(fJunkItem = new BMenuItem(B_TRANSLATE("Mark as junk"),
+		new BMessage(kMsgJunk), 'J', B_SHIFT_KEY));
 	menu->AddItem(new BMenuItem(B_TRANSLATE("Move to Trash"),
 		new BMessage(kMsgTrash), 'T'));
 	menu->AddSeparatorItem();
@@ -713,6 +927,7 @@ MainWindow::_BuildSources()
 		delete static_cast<BListItem*>(rows.ItemAt(i));
 	MailSource* current = fSource;
 	BString currentId(current != NULL ? current->id : BString());
+	bool searching = current == &fSearchSource;
 	fSource = NULL;
 	fSourceList.MakeEmpty();
 	stop_watching(this);
@@ -759,6 +974,8 @@ MainWindow::_BuildSources()
 			source->kind = kSourceFolder;
 			source->id << "folder:" << folder.path.Path();
 			source->label = folder.label;
+			source->account = account->AccountID();
+			source->rank = folder.rank;
 			get_ref_for_path(folder.path.Path(), &source->folder);
 			BNode(folder.path.Path()).GetNodeRef(&source->folderNode);
 			source->attachmentsOnly = false;
@@ -836,7 +1053,9 @@ MainWindow::_BuildSources()
 		if (fSourceList.ItemAt(i)->id == currentId)
 			fSource = fSourceList.ItemAt(i);
 	}
-	if (fSource != NULL)
+	if (searching)
+		fSource = &fSearchSource;
+	else if (fSource != NULL)
 		fSources->SelectId(fSource->id);
 	_UpdateCounts();
 	_RebuildQueriesMenu();
@@ -894,6 +1113,13 @@ MainWindow::_SelectSource(const char* id)
 	if (source == NULL)
 		return;
 	fSources->SelectId(id);
+	_ShowSource(source);
+}
+
+
+void
+MainWindow::_ShowSource(MailSource* source)
+{
 	fSource = source;
 
 	if (fWatchedFolder.node >= 0) {
@@ -908,8 +1134,9 @@ MainWindow::_SelectSource(const char* id)
 	fReading->ShowEmpty(B_TRANSLATE("No message selected"));
 
 	BString title(B_TRANSLATE_SYSTEM_NAME("Sendan"));
-	title << " - " << (source->kind == kSourceFolder
-		? fSources->ItemForId(id)->Label() : source->label.String());
+	BSourceListItem* row = fSources->ItemForId(source->id);
+	title << " - " << (source->kind == kSourceFolder && row != NULL
+		? row->Label() : source->label.String());
 	SetTitle(title);
 
 	if (source->kind == kSourceFolder) {
@@ -943,6 +1170,9 @@ MainWindow::_MakeItem(MailRecord* record)
 			: B_TRANSLATE("(No subject)"),
 		_WhenText(record->when), fMailIcon);
 	item->SetData(record);
+	// The search marks what it found (decision 26).
+	if (!fFilter.IsEmpty())
+		item->SetMatch(fFilter.String());
 	item->SetEmphasized(record->IsUnread());
 	item->SetIconDimmed(!record->IsUnread());
 	const BBitmap* marks[2];
@@ -974,8 +1204,10 @@ MainWindow::_FillList()
 
 	std::vector<MailRecord*> records;
 	for (std::map<node_ref, MailRecord*>::iterator it = fRecords.begin();
-			it != fRecords.end(); it++)
-		records.push_back(it->second);
+			it != fRecords.end(); it++) {
+		if (_MatchesFilter(it->second))
+			records.push_back(it->second);
+	}
 	sSortColumn = fSortColumn;
 	sSortAscending = fSortAscending;
 	std::stable_sort(records.begin(), records.end(), record_before);
@@ -1258,6 +1490,22 @@ MainWindow::_UpdateStatus()
 			unread++;
 	}
 	BString text;
+	if (!fFilter.IsEmpty()) {
+		int32 found = 0;
+		for (std::map<node_ref, MailRecord*>::iterator it = fRecords.begin();
+				it != fRecords.end(); it++) {
+			if (_MatchesFilter(it->second))
+				found++;
+		}
+		static BStringFormat foundFormat(B_TRANSLATE("{0, plural, "
+			"one{# message found} other{# messages found}}"));
+		foundFormat.Format(text, found);
+		if (fLoading)
+			text << " " << B_TRANSLATE("(loading" B_UTF8_ELLIPSIS ")");
+		fStatus->SetText(text);
+		fStatus->Invalidate();
+		return;
+	}
 	static BStringFormat messages(B_TRANSLATE("{0, plural, "
 		"one{# message} other{# messages}}"));
 	messages.Format(text, (int32)fRecords.size());
@@ -1330,6 +1578,7 @@ MainWindow::MenusBeginning()
 	fMarkUnreadItem->SetEnabled(has && !record->IsUnread());
 	fFlagItem->SetEnabled(has);
 	fFlagItem->SetMarked(has && record->IsFlagged());
+	_FillMoveMenu(has ? record : NULL);
 	bool compact = fList->RowLayout() == BAppearanceKit::B_SUMMARY_COMPACT;
 	fRoomyItem->SetMarked(!compact);
 	fCompactItem->SetMarked(compact);
@@ -1462,6 +1711,220 @@ MainWindow::_Step(int32 step, bool unreadOnly)
 }
 
 
+// #pragma mark - search, move and junk
+
+
+void
+MainWindow::_Search()
+{
+	// docs/design/MAIL.md, decision 26: "This folder" filters the messages
+	// already loaded; "All mail" is a live query on the MAIL: attributes.
+	BString text(fSearch->Text());
+	text.Trim();
+	bool all = fSearchAllItem->IsMarked();
+	bool searching = fSource == &fSearchSource;
+	fFilter = text;
+	if (text.IsEmpty() || !all) {
+		if (searching) {
+			// Back to the folder or query from before the search.
+			MailSource* back = NULL;
+			for (int32 i = 0; i < fSourceList.CountItems(); i++) {
+				if (fSourceList.ItemAt(i)->id == fSearchReturnId)
+					back = fSourceList.ItemAt(i);
+			}
+			if (back == NULL) {
+				for (int32 i = 0; i < fSourceList.CountItems(); i++) {
+					if (fSourceList.ItemAt(i)->kind == kSourceFolder) {
+						back = fSourceList.ItemAt(i);
+						break;
+					}
+				}
+			}
+			fSource = NULL;
+			if (back != NULL)
+				_SelectSource(back->id.String());
+			return;
+		}
+		_FillList();
+		return;
+	}
+
+	if (!searching && fSource != NULL)
+		fSearchReturnId = fSource->id;
+	BString pattern = query_pattern(text);
+	const char* attributes[] = { B_MAIL_ATTR_SUBJECT, B_MAIL_ATTR_NAME,
+		B_MAIL_ATTR_FROM, B_MAIL_ATTR_TO };
+	fSearchSource.predicate = "";
+	for (size_t i = 0; i < sizeof(attributes) / sizeof(attributes[0]); i++) {
+		if (i > 0)
+			fSearchSource.predicate << "||";
+		fSearchSource.predicate << "(" << attributes[i] << "==\"" << pattern
+			<< "\")";
+	}
+	fSearchSource.label = B_TRANSLATE("Search");
+	fSources->DeselectAll();
+	_ShowSource(&fSearchSource);
+}
+
+
+bool
+MainWindow::_MatchesFilter(const MailRecord* record) const
+{
+	// The query of "All mail" found them already.
+	if (fFilter.IsEmpty() || fSource == &fSearchSource)
+		return true;
+	return record->subject.IFindFirst(fFilter) >= 0
+		|| record->from.IFindFirst(fFilter) >= 0
+		|| record->address.IFindFirst(fFilter) >= 0
+		|| record->to.IFindFirst(fFilter) >= 0;
+}
+
+
+MailSource*
+MainWindow::_FolderSourceFor(const node_ref& folder) const
+{
+	for (int32 i = 0; i < fSourceList.CountItems(); i++) {
+		MailSource* source = fSourceList.ItemAt(i);
+		if (source->kind == kSourceFolder && source->folderNode == folder)
+			return source;
+	}
+	return NULL;
+}
+
+
+MailSource*
+MainWindow::_FolderSource(int32 account, int32 rank) const
+{
+	for (int32 i = 0; i < fSourceList.CountItems(); i++) {
+		MailSource* source = fSourceList.ItemAt(i);
+		if (source->kind == kSourceFolder && source->account == account
+			&& source->rank == rank)
+			return source;
+	}
+	return NULL;
+}
+
+
+int32
+MainWindow::_AccountOf(const MailRecord* record) const
+{
+	// The folder the file is in says the account; a message found by a
+	// query in a folder Sendan does not show keeps its MAIL:account_id.
+	node_ref folder;
+	folder.device = record->ref.device;
+	folder.node = record->ref.directory;
+	MailSource* source = _FolderSourceFor(folder);
+	return source != NULL ? source->account : record->account;
+}
+
+
+void
+MainWindow::_FillMoveMenu(const MailRecord* record)
+{
+	// Message > Move to: the folders of the message's account, the one it
+	// is in grayed (decision 27).
+	while (BMenuItem* item = fMoveMenu->RemoveItem((int32)0))
+		delete item;
+	fJunkItem->SetLabel(B_TRANSLATE("Mark as junk"));
+	fJunkItem->SetEnabled(false);
+	fMoveMenu->SetEnabled(false);
+	if (record == NULL)
+		return;
+	int32 account = _AccountOf(record);
+	node_ref folder;
+	folder.device = record->ref.device;
+	folder.node = record->ref.directory;
+	MailSource* here = _FolderSourceFor(folder);
+	for (int32 i = 0; i < fSourceList.CountItems(); i++) {
+		MailSource* source = fSourceList.ItemAt(i);
+		if (source->kind != kSourceFolder || source->account != account)
+			continue;
+		BMessage* message = new BMessage(kMsgMoveTo);
+		message->AddString("id", source->id);
+		BSourceListItem* row = fSources->ItemForId(source->id);
+		BMenuItem* item = new BMenuItem(row != NULL ? row->Label()
+			: source->label.String(), message);
+		item->SetEnabled(source != here);
+		fMoveMenu->AddItem(item);
+	}
+	fMoveMenu->SetEnabled(fMoveMenu->CountItems() > 0);
+	bool inJunk = here != NULL && here->rank == 3;
+	if (inJunk)
+		fJunkItem->SetLabel(B_TRANSLATE("Not junk"));
+	fJunkItem->SetEnabled(_FolderSource(account, inJunk ? 0 : 3) != NULL);
+}
+
+
+void
+MainWindow::_MoveTo(const entry_ref& ref, const MailSource* folder)
+{
+	// A move inside one account; the IMAP add-on sees the file go from one
+	// of its folders to another and moves it on the server too
+	// (IMAPProtocol::HandleNodeMessage()). Another account's folder, or a
+	// file from outside the accounts, is refused: that add-on would keep
+	// the message on its server as a copy.
+	if (folder == NULL || folder->kind != kSourceFolder || !is_mail_file(ref))
+		return;
+	node_ref from;
+	from.device = ref.device;
+	from.node = ref.directory;
+	if (from == folder->folderNode)
+		return;
+	MailSource* source = _FolderSourceFor(from);
+	if (source == NULL || source->account != folder->account) {
+		beep();
+		return;
+	}
+	BEntry entry(&ref);
+	BDirectory target(&folder->folder);
+	if (entry.InitCheck() != B_OK || target.InitCheck() != B_OK)
+		return;
+	status_t status = entry.MoveTo(&target);
+	for (int32 number = 2; status == B_FILE_EXISTS && number < 100;
+			number++) {
+		BString name(ref.name);
+		name << " " << number;
+		status = entry.MoveTo(&target, name.String());
+	}
+	if (status != B_OK) {
+		BString text(B_TRANSLATE("The message could not be moved to %folder%."));
+		BSourceListItem* row = fSources->ItemForId(folder->id);
+		text.ReplaceFirst("%folder%", row != NULL ? row->Label()
+			: folder->label.String());
+		BAlert* alert = new BAlert(B_TRANSLATE("Move to"), text,
+			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+		alert->Go(NULL);
+	}
+}
+
+
+void
+MainWindow::_Junk(MailRecord* record)
+{
+	// Mark as junk moves to the account's Junk folder; inside Junk it is
+	// Not junk, which moves back to the Inbox (decision 27).
+	if (record == NULL)
+		return;
+	node_ref folder;
+	folder.device = record->ref.device;
+	folder.node = record->ref.directory;
+	MailSource* here = _FolderSourceFor(folder);
+	bool inJunk = here != NULL && here->rank == 3;
+	MailSource* target = _FolderSource(_AccountOf(record), inJunk ? 0 : 3);
+	if (target == NULL) {
+		BAlert* alert = new BAlert(B_TRANSLATE("Mark as junk"),
+			B_TRANSLATE("This account has no Junk folder."),
+			B_TRANSLATE("OK"));
+		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+		alert->Go(NULL);
+		return;
+	}
+	entry_ref ref = record->ref;
+	_MoveTo(ref, target);
+}
+
+
 BString
 MainWindow::_WhenText(time_t when) const
 {
@@ -1504,7 +1967,9 @@ MainWindow::_SaveSettings()
 	settings.AddBool("conversations", fConversations);
 	settings.AddInt32("sort column", fSortColumn);
 	settings.AddBool("sort ascending", fSortAscending);
-	if (fSource != NULL)
+	if (fSource == &fSearchSource)
+		settings.AddString("source", fSearchReturnId);
+	else if (fSource != NULL)
 		settings.AddString("source", fSource->id);
 	if (!fPrintSettings.IsEmpty())
 		settings.AddMessage("print", &fPrintSettings);
@@ -1560,10 +2025,52 @@ MainWindow::MessageReceived(BMessage* message)
 			const char* id = message->GetString("id", NULL);
 			if (id == NULL)
 				id = fSources->SelectedId();
-			if (id != NULL && (fSource == NULL || fSource->id != id))
-				_SelectSource(id);
+			if (id == NULL || (fSource != NULL && fSource->id == id))
+				break;
+			// Another folder or query ends a search.
+			if (!fFilter.IsEmpty()) {
+				fFilter = "";
+				fSearch->SetText("");
+			}
+			_SelectSource(id);
 			break;
 		}
+		case kMsgSearch:
+		case kMsgSearchScope:
+			_Search();
+			break;
+		case kMsgSearchClear:
+			fSearch->SetText("");
+			_Search();
+			break;
+		case kMsgFocusSearch:
+			fSearch->MakeFocus(true);
+			break;
+		case kMsgMoveTo:
+		{
+			MailSource* folder = NULL;
+			const char* id = message->GetString("id", "");
+			for (int32 i = 0; i < fSourceList.CountItems(); i++) {
+				if (fSourceList.ItemAt(i)->kind == kSourceFolder
+					&& fSourceList.ItemAt(i)->id == id)
+					folder = fSourceList.ItemAt(i);
+			}
+			if (folder == NULL)
+				break;
+			entry_ref ref;
+			if (message->FindRef("refs", &ref) != B_OK) {
+				MailRecord* record = _SelectedRecord();
+				if (record != NULL)
+					_MoveTo(record->ref, folder);
+				break;
+			}
+			for (int32 i = 0; message->FindRef("refs", i, &ref) == B_OK; i++)
+				_MoveTo(ref, folder);
+			break;
+		}
+		case kMsgJunk:
+			_Junk(_SelectedRecord());
+			break;
 		case kMsgLoaded:
 			if (message->GetInt32("generation", -1) != fGeneration)
 				break;
@@ -1629,6 +2136,7 @@ MainWindow::MessageReceived(BMessage* message)
 		}
 		case kMsgPrefsChanged:
 			fReading->PrefsChanged();
+			sendan_apply_toolbar(fToolBar);
 			break;
 		case kMsgSort:
 			fSortColumn = message->GetInt32("column", kColumnWhen);
@@ -1686,9 +2194,8 @@ MainWindow::MessageReceived(BMessage* message)
 			BMailDaemon().CheckAndSendQueuedMail();
 			break;
 		case kMsgAccounts:
-			// The Online accounts page replaces this in a later round
-			// (docs/design/MAIL.md).
-			be_roster->Launch("application/x-vnd.Haiku-Mail");
+			// Accounts are in Settings, Online accounts (docs/design/MAIL.md).
+			r5_settings_open_page("online");
 			break;
 		case kMsgEditQueries:
 		{

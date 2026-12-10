@@ -40,14 +40,18 @@
 #include <FindDirectory.h>
 #include <IconUtils.h>
 #include <Messenger.h>
+#include <MimeType.h>
 #include <Node.h>
 #include <NodeInfo.h>
 #include <Path.h>
 #include <Resources.h>
 #include <Roster.h>
 #include <Url.h>
+#include <View.h>
 #include <Volume.h>
 #include <VolumeRoster.h>
+
+#include <ToolButton.h>
 
 #include <fs_index.h>
 
@@ -87,6 +91,36 @@ sendan_mail_icon(int32 id, float side)
 		return NULL;
 	}
 	return bitmap;
+}
+
+
+void
+sendan_apply_toolbar(BView* toolBar)
+{
+	// Haiku Mail's "Show icons & labels", icons only, or no toolbar. A
+	// button's name is its label (MainWindow::_AddToolButton(),
+	// ComposeWindow::_AddToolButton()); without a label BToolButton draws
+	// only the icon.
+	if (toolBar == NULL)
+		return;
+	int32 mode = sendan_prefs().toolbar;
+	for (int32 i = 0; BView* child = toolBar->ChildAt(i); i++) {
+		BAppearanceKit::BToolButton* button
+			= dynamic_cast<BAppearanceKit::BToolButton*>(child);
+		// A glyph button (Send later's clock) has no label to show.
+		if (button == NULL || button->Name() == NULL || button->Glyph() != 0)
+			continue;
+		const char* label = mode == kToolbarIconsOnly ? NULL : button->Name();
+		if ((label == NULL) == (button->Label() == NULL))
+			continue;
+		button->SetLabel(label);
+		button->InvalidateLayout();
+	}
+	bool hidden = toolBar->IsHidden(toolBar);
+	if (mode == kToolbarHidden && !hidden)
+		toolBar->Hide();
+	else if (mode != kToolbarHidden && hidden)
+		toolBar->Show();
 }
 
 
@@ -171,6 +205,27 @@ public:
 		sendan_load_prefs();
 	}
 
+	void _InstallTypes()
+	{
+		// Once: Sendan opens mail files and mailto: links (docs/design/
+		// MAIL.md, decision 11), as WritanApp::_InstallTypes() does for
+		// documents. Haiku Mail stays in "Open with"; a choice the person
+		// makes later is kept.
+		static const int32 kTypesVersion = 1;
+		if (sendan_prefs().typesVersion >= kTypesVersion)
+			return;
+		const char* types[] = { "text/x-email", "text/x-partial-email",
+			"application/x-vnd.Be.URL.mailto" };
+		for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
+			BMimeType mime(types[i]);
+			if (!mime.IsInstalled())
+				mime.Install();
+			mime.SetPreferredApp(kSendanSignature);
+		}
+		sendan_prefs().typesVersion = kTypesVersion;
+		sendan_save_prefs();
+	}
+
 	virtual void ReadyToRun()
 	{
 		// The indexes Haiku Mail makes (TMailApp::ReadyToRun()), for the
@@ -181,6 +236,7 @@ public:
 		fs_create_index(volume.Device(), "META:email", B_STRING_TYPE, 0);
 		fs_create_index(volume.Device(), "MAIL:draft", B_INT32_TYPE, 0);
 		fPeopleQuery.Init("META:email=**");
+		_InstallTypes();
 
 		BMessage settings;
 		BPath path;
