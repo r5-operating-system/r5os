@@ -291,7 +291,10 @@ def main():
         "-machine", "pc,accel=kvm", "-cpu", "host", "-m", "4096",
         "-smp", "4", "-display", "none",
         "-drive", "file=%s,format=raw,if=ide,index=0,media=disk" % image,
-        "-vga", "std", "-global", "VGA.vgamem_mb=64",
+        # The screen's preferred mode (EDID) is 1920 x 1080: R5 starts in
+        # it, as on a real screen. Try R5 may not change the mode itself.
+        "-vga", "none", "-device",
+        "VGA,vgamem_mb=64,edid=on,xres=%d,yres=%d" % (WIDTH, HEIGHT),
         "-usb", "-device", "usb-tablet",
         # ipv4=on: with only ipv6=on QEMU turns IPv4 off
         "-netdev", "user,id=net0,ipv4=on,ipv6=on",
