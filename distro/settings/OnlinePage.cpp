@@ -284,9 +284,9 @@ OnlinePage::OnlinePage(SettingsContext* context)
 	:
 	BGroupView("online page", B_VERTICAL, 0),
 	fContext(context),
-	fSignIn(NULL),
 	fLookup(NULL),
 	fGuessed(false),
+	fSignIn(NULL),
 	fHaveRevert(false)
 {
 	fDeck = new BCardLayout();

@@ -216,7 +216,7 @@ ServerLookup::_Thunderbird(BMessage& servers)
 
 	BString text(kISPDB);
 	text << BUrl::UrlEncode(domain, true);
-	BUrl url(text.String());
+	BUrl url(text.String(), true);
 	if (!url.IsValid())
 		return B_BAD_VALUE;
 
@@ -292,7 +292,8 @@ ServerLookup::_Thunderbird(BMessage& servers)
 	servers.AddString("smtp host", smtpHost);
 	servers.AddInt32("smtp port", smtpPort);
 	servers.AddInt32("smtp security", smtpSecurity);
-	servers.AddString("username", imapUser.IsEmpty() ? address : imapUser);
+	servers.AddString("username",
+		imapUser.IsEmpty() ? address : imapUser.String());
 	return B_OK;
 }
 
