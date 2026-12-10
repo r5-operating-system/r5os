@@ -66,6 +66,6 @@ The script makes its own demo files, so nothing personal is in view and every ru
 - QEMU has no supported graphics chip: the desktop is drawn by the processor. Glass, shadows and animations look the same.
 - Wi-Fi, Bluetooth and game controllers show their empty state.
 - Sign in is taken for Try R5's account, which has no password field. Sign in of an installed R5 would need a boot of the installed disk; that is not in the list.
-- The installer restarts ten seconds after Done, so its Done shot is taken at once, without the usual pause.
+- The installer restarts ten seconds after Done and has no setting to wait. The guest pauses its team (SIGSTOP) for the Done shot and lets it go on afterwards; the progress shot is taken as soon as Stop shows. Neither of the two gets the window check, which takes seconds.
 - The vkQuake II demo is downloaded in every run (about 40 MB); without internet the game shot is listed as missing.
 - Switching people and the administrator prompt are not in the list yet.
