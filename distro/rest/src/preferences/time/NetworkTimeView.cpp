@@ -25,7 +25,11 @@
 #include <Button.h>
 #include <Catalog.h>
 #include <CheckBox.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <DataIO.h>
+// SPDX-SnippetEnd
 #include <File.h>
 #include <FindDirectory.h>
 #include <Invoker.h>
@@ -34,7 +38,11 @@
 #include <Path.h>
 #include <ScrollView.h>
 #include <Size.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <String.h>
+// SPDX-SnippetEnd
 #include <TextControl.h>
 
 #include "ntp.h"

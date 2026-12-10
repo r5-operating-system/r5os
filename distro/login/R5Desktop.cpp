@@ -51,9 +51,9 @@ read_session_name(char* name, size_t nameSize)
 
 // Startup programs (issue #5196, owner, 10 Dec 2026): "--if-setting <file>
 // <field>" starts the program only when that setting of the person is on,
-// the test of launch_daemon's "if setting" (Haiku's SettingCondition::Test(),
-// Copyright 2015 Axel Dörfler, MIT; without a value). <file> is relative to
-// the person's own settings folder. Called after the uid drop, so the file
+// the same test as launch_daemon's "if setting" without a value
+// (SettingCondition::Test() in Haiku's Conditions.cpp, MIT). <file> is
+// relative to the person's own settings folder. Called after the uid drop, so the file
 // is read as the person and never as root.
 static bool
 setting_is_on(const char* relative, const char* field)
