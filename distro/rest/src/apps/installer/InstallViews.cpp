@@ -418,10 +418,11 @@ InstallStepLine::Draw(BRect updateRect)
 		B_TRANSLATE_COMMENT("How", "Step line"),
 		B_TRANSLATE_COMMENT("Disk", "Step line"),
 		B_TRANSLATE_COMMENT("Account", "Step line"),
+		B_TRANSLATE_COMMENT("Location", "Step line"),
 		B_TRANSLATE_COMMENT("Check", "Step line"),
 		B_TRANSLATE_COMMENT("Install", "Step line")
 	};
-	const int32 count = 5;
+	const int32 count = 6;
 	if (fCurrent < 0) {
 		// "Before you install" has no step line; the steps start at 1.
 		return;
