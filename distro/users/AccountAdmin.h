@@ -8,6 +8,7 @@
 
 
 #include <OS.h>
+#include <R5Admin.h>
 #include <SupportDefs.h>
 
 #include <pwd.h>
@@ -22,7 +23,15 @@ extern const char* kAdminGroupName;
 extern const char* kGuestAccountName;
 extern const char* kGuestHomePath;
 
-static const char* const kSharedFolderPath = "/boot/home/Shared";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The shared folder is next to the homes since 10 Dec 2026. Its old place
+// is no link (no compatibility links in /boot/home); ensure_shared_folder()
+// moves an old folder.
+static const char* const kSharedFolderPath = R5_SHARED_FOLDER_PATH;
+static const char* const kOldSharedFolderPath = "/boot/home/Shared";
+// SPDX-SnippetEnd
 static const uid_t kMinPersonUid = 1000;
 static const uid_t kGuestUid = 1999;
 
