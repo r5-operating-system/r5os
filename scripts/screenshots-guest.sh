@@ -205,7 +205,7 @@ shot() { sleep 5; check "$1"; say "shot $1"; sleep 4; }
 # Light and dark of the same scene: NAME-light.png and NAME-dark.png, the
 # names the website expects (r5-operating-system.github.io, screenshots/).
 # Before Sign in, as root, r5-effects-test changes the desktop that is shown:
-# the welcome screen, the installer and Sign in.
+# Sign in.
 both() {
 	scene=$1
 	$T theme mode light >> "$NOTES" 2>&1; sleep 3
@@ -214,6 +214,11 @@ both() {
 	shot "$scene-dark"
 	$T theme mode light >> "$NOTES" 2>&1; sleep 2
 }
+
+# Light only: the welcome screen, the installer, Try R5 and Recovery have
+# no dark look (owner, 10 Dec 2026), so a dark shot would be the same
+# picture twice. The name keeps "-light", as the website expects.
+light() { shot "$1-light"; }
 
 want() {
 	[ -z "$groups" ] && return 0
@@ -276,7 +281,7 @@ root_installer() {
 	next
 	next
 	sleep 10
-	both installer-disk
+	light installer-disk
 	next
 	# Create your account: the name field has the focus; Tab skips the
 	# suggested username.
@@ -289,7 +294,7 @@ root_installer() {
 	say "type $INSTALL_PASSWORD"; sleep 2
 	say "key tab"; sleep 1
 	say "type $INSTALL_PASSWORD"; sleep 2
-	both installer-account
+	light installer-account
 	next
 	# Check and install: tick "I have a backup", then Install.
 	HEY -s "$INSTALLER" set Value of View backup of Window "$PANEL" to 1 \
@@ -318,9 +323,9 @@ root_installer() {
 	sleep 1
 	HEY -s "$INSTALLER" $MSG_ERASE of Window $alert > /dev/null 2>&1
 	sleep 25
-	both installer-progress
+	light installer-progress
 	# Done: Next becomes "Restart now", and ten seconds later the computer
-	# restarts by itself (InstallWindow::_InstallFinished()): both shots are
+	# restarts by itself (InstallWindow::_InstallFinished()): the shot is
 	# taken at once, without the usual pause.
 	n=0
 	label=""
@@ -338,14 +343,9 @@ root_installer() {
 	fi
 	say installed
 	sleep 1
-	say "expect installer-done-light $EXPECT"
 	say "shot installer-done-light"
-	$T theme mode dark >> "$NOTES" 2>&1
-	sleep 2
-	say "shot installer-done-dark"
 	sleep 1
-	check installer-done-dark
-	$T theme mode light >> "$NOTES" 2>&1
+	check installer-done-light
 	return 0
 }
 
@@ -360,7 +360,7 @@ root_session() {
 	sleep 15
 	if want welcome; then
 		expect "$WELCOME=$PANEL" "$WELCOME=backdrop"
-		both welcome
+		light welcome
 	fi
 	# Try R5 is chosen in advance: Next (Enter) goes to Sign in.
 	HEY -s "$WELCOME" $MSG_WELCOME_NEXT of Window "$PANEL" > /dev/null 2>&1
