@@ -265,7 +265,7 @@ static status_t OpenFromFile(const BSecureBuffer&amp; key, const char* path,
 
 using namespace BSecurityKit;
 
-// The person's own settings folder, never a literal /boot/home path.
+// The account's own settings folder, never a literal /boot/home path.
 BPath file;
 if (find_directory(B_USER_SETTINGS_DIRECTORY, &amp;file) != B_OK
 	|| file.Append("myapp/token.sealed") != B_OK)

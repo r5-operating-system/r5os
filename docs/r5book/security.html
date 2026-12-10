@@ -202,7 +202,7 @@
 			<table class="spec">
 				<tr><th>Account</th><th>uid</th><th>Groups</th><th>Home</th><th>Notes</th></tr>
 				<tr><td><code>root</code></td><td>0</td><td></td><td><code>/boot/system/var/root</code></td><td>Locked: <code>!</code> in <code>/etc/shadow</code>. Nobody signs in as root. System services run as uid 0.</td></tr>
-				<tr><td>The administrator, <code>user</code></td><td>1001</td><td><code>users</code>, <code>admin</code></td><td><code>/boot/home/users/user</code>, mode 0700</td><td>A person, not root. Being in group <code>admin</code> is what makes someone an administrator.</td></tr>
+				<tr><td>The administrator, <code>user</code></td><td>1001</td><td><code>users</code>, <code>admin</code></td><td><code>/boot/home/users/user</code>, mode 0700</td><td>An account, not root. Being in group <code>admin</code> is what makes someone an administrator.</td></tr>
 				<tr><td>A standard account</td><td>a free uid above 1000</td><td><code>users</code></td><td><code>/boot/home/users/&lt;name&gt;</code>, mode 0700</td><td>Changes only their own things. Machine settings need an administrator.</td></tr>
 				<tr><td>The guest</td><td>recorded in <code>r5-guest-uid</code></td><td></td><td><code>/boot/home/users/guest</code></td><td>Off by default. Its home is wiped at log out. Recognise it with <code>r5_admin_is_system_guest()</code>, never by the name.</td></tr>
 				<tr><td><code>sshd</code></td><td>1000</td><td></td><td></td><td>A system login, not a person.</td></tr>

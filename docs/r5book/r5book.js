@@ -599,7 +599,7 @@
 		{ name: "r5_efi_set_boot_next()", kind: "function", where: "Admin Kit", header: "<R5Admin.h>", lib: "libr5admin.so", href: "admin-kit.html#efi-boot", desc: "Starts a firmware entry once at the next start." },
 		{ name: "r5_efi_add_extra_boot_entry()", kind: "function", where: "Admin Kit", header: "<R5Admin.h>", lib: "libr5admin.so", href: "admin-kit.html#efi-boot", desc: "Adds a second firmware entry that does not go first." },
 		{ name: "r5_find_documents_directory()", kind: "function", where: "Storage Kit", header: "<R5Storage.h>", lib: "libr5storage.so", href: "storage-kit.html#documents", desc: "The Documents folder in a person's home." },
-		{ name: "r5_update_old_home_path()", kind: "function", where: "Storage Kit", header: "<R5Storage.h>", lib: "libr5storage.so", href: "storage-kit.html#old-home-path", desc: "Moves a stored /boot/home path into the person's new home." },
+		{ name: "r5_update_old_home_path()", kind: "function", where: "Storage Kit", header: "<R5Storage.h>", lib: "libr5storage.so", href: "storage-kit.html#old-home-path", desc: "Moves a stored /boot/home path into the account's new home." },
 		{ name: "BSystemCheck", kind: "class", where: "Storage Kit", header: "<R5Storage.h>", lib: "libr5storage.so", href: "storage-kit.html#BSystemCheck", desc: "The other systems on a disk, and whether R5 fits next to them." },
 		{ name: "system_check_room", kind: "struct", where: "Storage Kit", header: "<R5Storage.h>", lib: "libr5storage.so", href: "storage-kit.html#structs", desc: "One place R5 can take room from." },
 		{ name: "system_check_verdict", kind: "enum", where: "Storage Kit", header: "<R5Storage.h>", lib: "libr5storage.so", href: "storage-kit.html#verdicts", desc: "Why R5 may or may not go next to another system." },
