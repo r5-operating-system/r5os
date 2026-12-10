@@ -26,6 +26,8 @@
 #                                  account and as root
 #   efi_boot_test                  the firmware boot entry and BootNext
 #                                  (root; scripts/efi-boot-root.sh)
+#   admin_trust_test               installer audit M1 and M2 (#5051,
+#                                  scripts/admin-trust-guest.sh)
 #   boot_try_test                  the boot counter R5BootTry (root;
 #                                  docs/BOOT-TRY.md, "Test")
 #   secret-test                    folders by reference: another
@@ -84,6 +86,11 @@ mkdir -p "$OUT"
 	-I"$WIN/distro/admin" -I"$HAIKU/headers/private/drivers" \
 	-I"$HAIKU/headers/os/drivers" -I"$HAIKU/headers/private/storage" \
 	"$WIN/distro/tests/kernel/efi_boot_test.cpp" \
+	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5admin.so | head -1)")" \
+	-lbe -lr5admin
+"$CXX" -O2 -Wall -o "$OUT/admin_trust_test" \
+	-I"$WIN/distro/admin" \
+	"$WIN/distro/tests/kernel/admin_trust_test.cpp" \
 	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5admin.so | head -1)")" \
 	-lbe -lr5admin
 "$CXX" -O2 -Wall -o "$OUT/boot_try_test" \
