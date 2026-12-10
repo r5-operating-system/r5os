@@ -87,6 +87,7 @@
 #define STA_REC_HE			14
 #define STA_REC_HE_V2			0x19
 #define UNI_BSS_INFO_HE_BASIC		5
+#define UNI_BSS_INFO_BSS_COLOR		4	/* R5 (MIT), mt76_connac_mcu.h */
 
 #define ROC_REQ_JOIN			0
 
@@ -342,7 +343,11 @@ mtk_put_he(uint8_t* m, size_t at, size_t room, uint16_t* tlvs,
 static int
 mtk_bss_he(struct mtk_softc* sc, struct ieee80211_node* ni)
 {
-	uint8_t m[20];
+	/* R5 (MIT): HE_BASIC and BSS_COLOR in one message, as
+	 * mt76_connac_mcu_uni_add_bss sends them (28 bytes). The record is kept
+	 * so that leaving can send it again with the colour off.
+	 */
+	uint8_t m[28];
 	uint16_t rts = 1023;
 	uint8_t pe = 4;
 	uint16_t mcs160 = 0xffff;
@@ -363,6 +368,14 @@ mtk_bss_he(struct mtk_softc* sc, struct ieee80211_node* ni)
 		mcs160 = sc->sc_he_tx_mcs;
 	put16(m + 14, mcs160);
 	put16(m + 16, 0xffff);
+	put16(m + 20, UNI_BSS_INFO_BSS_COLOR);
+	put16(m + 22, 8);
+	/* ieee80211_he.c keeps 0 for a colour that is off or absent. */
+	m[24] = ni->ni_he_op_ok != 0 && ni->ni_he_bss_color != 0;
+	m[25] = m[24] ? ni->ni_he_bss_color : 0;
+
+	memcpy(sc->sc_bss_he_record, m, sizeof(m));
+	sc->sc_bss_he = 1;
 	return mtk_mcu_send_uni(sc, UNI_BSS_INFO_UPDATE, m, sizeof(m), 1);
 }
 
@@ -438,7 +451,45 @@ mtk_bss_update(struct mtk_softc* sc, struct ieee80211_node* ni, int enable)
 	put16(bss + 38, 8);
 	bss[40] = ni != NULL && (ni->ni_flags & IEEE80211_NODE_QOS) != 0;
 
+	/* R5 (MIT): leaving sends the record that joining sent - beacon
+	 * interval, DTIM, PHY modes, QoS - with only the connection state
+	 * changed, then HE with the colour off and the channel, as
+	 * mt76_connac_mcu_uni_add_bss does with enable false. Without a node
+	 * the old leave sent zeros for all of those.
+	 */
+	if (!enable && sc->sc_bss_valid) {
+		memcpy(bss, sc->sc_bss_record, sizeof(bss));
+		bss[16] = 1;			/* conn_state = !enable */
+		error = mtk_mcu_send_uni(sc, UNI_BSS_INFO_UPDATE, bss, sizeof(bss),
+			1);
+		if (error == 0 && sc->sc_bss_he) {
+			uint8_t he[sizeof(sc->sc_bss_he_record)];
+
+			memcpy(he, sc->sc_bss_he_record, sizeof(he));
+			he[24] = 0;			/* bss colour off */
+			he[25] = 0;
+			error = mtk_mcu_send_uni(sc, UNI_BSS_INFO_UPDATE, he, sizeof(he),
+				1);
+		}
+		if (error == 0 && sc->sc_bss_chan != NULL)
+			error = mtk_bss_channel(sc, sc->sc_bss_chan);
+		sc->sc_bss_valid = 0;
+		sc->sc_bss_he = 0;
+		sc->sc_bss_chan = NULL;
+		if (error != 0) {
+			device_printf(sc->sc_dev, "leave: network record off failed:"
+				" %d\n", error);
+		}
+		return error;
+	}
+
 	error = mtk_mcu_send_uni(sc, UNI_BSS_INFO_UPDATE, bss, sizeof(bss), 1);
+	if (error == 0 && enable) {
+		memcpy(sc->sc_bss_record, bss, sizeof(bss));
+		sc->sc_bss_valid = 1;
+		sc->sc_bss_chan = channel;
+		sc->sc_bss_he = 0;
+	}
 	if (error != 0) {
 		device_printf(sc->sc_dev, "network record (%s): %d\n",
 			enable ? "joining" : "leaving", error);
@@ -527,7 +578,39 @@ mtk_sta_ba(struct mtk_softc* sc, uint16_t wcid, int tid, int winsize,
 	error = mtk_mcu_send_uni(sc, UNI_STA_REC_UPDATE, m, 20, 1);
 	MTK_RESULT(sc, error, "station %u block ack tid %d %s: %d\n", wcid, tid,
 		enable ? "on" : "off", error);
+	/* R5 (MIT): which receive sessions the firmware holds, so that leaving
+	 * can end them (mtk_sta_ba_all_off).
+	 */
+	if (error == 0 && !tx && wcid == MTK_WCID_AP) {
+		if (enable)
+			sc->sc_ba_on |= (uint8_t)(1 << tid);
+		else
+			sc->sc_ba_on &= (uint8_t)~(1 << tid);
+	}
 	return error;
+}
+
+
+/* R5 (MIT): mac80211 stops every receive block-ack session before it removes
+ * the station, and mt7921_ampdu_action RX_STOP tells the firmware
+ * (STA_REC_BA, enable false). The old leave removed the record with the
+ * sessions still on. On stick 52 the next join of the same access point
+ * heard its multicast and the handshake but got no DHCP answer. That was
+ * not this (stick 55: DHCPClient removed the interface's IPv4 entry), but
+ * the leave now matches Linux.
+ */
+void
+mtk_sta_ba_all_off(struct mtk_softc* sc)
+{
+	uint8_t was = sc->sc_ba_on;
+	int tid;
+
+	for (tid = 0; tid < 8; tid++) {
+		if ((was & (1 << tid)) == 0)
+			continue;
+		mtk_sta_ba(sc, MTK_WCID_AP, tid, 0, 0, 0, 0);
+	}
+	sc->sc_ba_on = 0;
 }
 
 
@@ -617,6 +700,21 @@ mtk_sta_update(struct mtk_softc* sc, struct ieee80211_node* ni,
 	if (ni != NULL) {
 		qos = (ni->ni_flags & IEEE80211_NODE_QOS) != 0;
 		aid = IEEE80211_AID(ni->ni_associd);
+		/* R5 (MIT): the removal names them too (mt76 sends the
+		 * station's aid and wme with enable false).
+		 */
+		if (wcid == MTK_WCID_AP && enable) {
+			sc->sc_ap_aid = aid;
+			sc->sc_ap_qos = (uint8_t)qos;
+		}
+	} else if (!sc->sc_ap_added) {
+		/* R5 (MIT): our own entry once the access point is gone. mac80211
+		 * has cleared the BSSID by then, and mt76 writes that empty
+		 * address as the peer (bss_info_changed ASSOC on a disassoc).
+		 */
+		static const uint8_t kNoBssid[6] = { 0, 0, 0, 0, 0, 0 };
+
+		bssid = kNoBssid;
 	}
 
 	memset(m, 0, sizeof(m));
@@ -799,6 +897,8 @@ mtk_sta_remove(struct mtk_softc* sc, uint16_t wcid, const uint8_t* bssid)
 	put16(m + 10, 20);
 	put32(m + 12, CONNECTION_INFRA_AP);
 	m[16] = CONN_STATE_DISCONNECT;
+	m[17] = wcid == MTK_WCID_AP ? sc->sc_ap_qos : 0;	/* R5 (MIT) */
+	put16(m + 18, wcid == MTK_WCID_AP ? sc->sc_ap_aid : 0);
 	memcpy(m + 20, bssid, 6);
 	put16(m + 26, EXTRA_INFO_VER);
 
