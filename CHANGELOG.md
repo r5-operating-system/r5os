@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-10 - Mail: the last private-mail leftovers of #5190
+
+- **Why:** the review of #5190 (mail stays private) left two places where mail could still be read by other accounts, and one helper that libr5ui exported by mistake.
+- **What changed:** Haiku Mail's `TMailWindow::SaveAsDraft()` (copied into `distro/mail/src/apps/mail/MailWindow.cpp`, R5 snippets) makes the drafts folder 0700, also when it existed, and every draft 0600 when it is saved. The POP3 add-on makes the messages it stored before 0600 when it starts (only the person's own regular files in its folder, no links followed), as IMAP already does in `_ReadFolderState()`. In `distro/ui/RichTextView.cpp`, `checked_run_array()` and `unflatten_bounded()` are `static` now, so libr5ui no longer exports them without a header.
+- **Limits:** an old Haiku Mail draft becomes 0600 only when it is saved again. Mail in POP3 subfolders made by filters is not walked.
+- **Tested:** not built, not run. The build is with the lead.
+
 ## 2026-12-10 - Night round of 9 Dec: built and checked in QEMU before the merge
 
 - **What:** the round's pull requests (#5130, #5133, #5173, #5176-#5178, #5180-#5190, #5193, #5194, #5198) were reviewed twice by fresh sessions, the findings fixed in the same pull requests, and all of them built together as one image (lead build w42e, `@r5-anyboot`, whole build, jam exit 0). #5134 stays open: it needs the libdrm and Mesa package rebuild.
