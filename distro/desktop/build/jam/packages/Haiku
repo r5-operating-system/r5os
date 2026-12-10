@@ -658,6 +658,7 @@ R5_SETTINGS_LAUNCHERS =
 	Deskbar
 	Network
 	Notifications
+	Printers
 	VirtualMemory
 	WiFi
 	;
