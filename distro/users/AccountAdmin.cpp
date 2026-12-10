@@ -211,11 +211,9 @@ is_listed_account(const struct passwd* pwd)
 	// An account whose home is still /boot/home is the administrator of a
 	// disk from before; it signs in once, and that sign-in moves its files
 	// (move_first_home()).
-	if (strcmp(home, kHome) == 0)
-		return true;
-	if (strncmp(home, "/boot/home/users/", 17) == 0)
-		return true;
-	return false;
+	// 10 Dec 2026: r5_admin_is_account_home(), which leaves out the shared
+	// folder in /boot/home/users.
+	return r5_admin_is_account_home(home);
 	// SPDX-SnippetEnd
 }
 
@@ -910,9 +908,13 @@ own_tree(const char* path, home_walk& walk)
 		return;
 	if (strcmp(path, kUsersRoot) == 0)
 		return;
-	if (strcmp(path, kSharedFolderPath) == 0) {
-		// Own /boot/home/Shared itself by the first administrator so the
-		// sticky bit lets them delete any file, but never chown files inside.
+	if (strcmp(path, kSharedFolderPath) == 0
+		|| strcmp(path, kOldSharedFolderPath) == 0) {
+		// Own Shared itself by the first administrator so the sticky bit
+		// lets them delete any file, but never chown files inside. Since
+		// 10 Dec 2026 it is in users/, which is not walked; the old name
+		// stays here for a disk whose folder could not be moved
+		// (move_old_shared_folder()).
 		if (S_ISDIR(st.st_mode)) {
 			int fd = r5_admin_open_nofollow(path, NULL,
 				O_RDONLY | O_DIRECTORY);
@@ -985,15 +987,44 @@ ensure_desktop_link(const char* home, const char* name, const char* target)
 }
 
 
+static bool new_shared_link_target(const char* target, BString& newTarget);
+
+
+// 10 Dec 2026: the "Shared" links R5 made before point at
+// /boot/home/Shared, which is no longer there (no compatibility links in
+// /boot/home). At every sign-in a "Shared" link into the old folder is
+// pointed at the same place in the new one.
+static void
+update_old_shared_link(const char* home, const char* folder)
+{
+	int dirFd = r5_admin_open_nofollow(home, folder, O_RDONLY | O_DIRECTORY);
+	if (dirFd < 0)
+		return;
+	char target[PATH_MAX];
+	ssize_t length = readlinkat(dirFd, "Shared", target, sizeof(target) - 1);
+	BString newTarget;
+	if (length > 0) {
+		target[length] = '\0';
+		if (new_shared_link_target(target, newTarget)
+			&& unlinkat(dirFd, "Shared", 0) == 0)
+			symlinkat(newTarget.String(), dirFd, "Shared");
+	}
+	close(dirFd);
+}
+
+
 static void
 ensure_desktop_links(const char* home)
 {
 	if (home == NULL)
 		return;
 	ensure_desktop_link(home, "Home", home);
+	update_old_shared_link(home, "Desktop");
 	ensure_desktop_link(home, "Shared", kSharedFolderPath);
-	if (strcmp(home, kHome) != 0)
+	if (strcmp(home, kHome) != 0) {
+		update_old_shared_link(home, NULL);
 		ensure_link_in(home, NULL, "Shared", kSharedFolderPath);
+	}
 }
 // SPDX-SnippetEnd
 
@@ -1504,11 +1535,142 @@ own_shared_folder(uid_t uid, gid_t gid)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static bool free_old_home_name(int dirFd, int otherFd, const char* name,
+	BString& target);
+
+
+/*!	Both /boot/home/Shared and /boot/home/users/Shared are folders: the
+	installer put a new, empty Shared on a disk from before. What is in the
+	old one goes into the new one, one renameat() each, so a stop half way
+	loses nothing and the next start goes on. A name that is in both stays
+	in the new folder; the old entry comes next to it as "<name>.old-<n>".
+	The old folder is removed when it is empty.
+*/
+static void
+merge_old_shared_folder(int homeFd, int usersFd)
+{
+	int oldFd = openat(homeFd, "Shared", O_RDONLY | O_DIRECTORY | O_NOFOLLOW
+		| O_CLOEXEC);
+	int newFd = openat(usersFd, "Shared", O_RDONLY | O_DIRECTORY | O_NOFOLLOW
+		| O_CLOEXEC);
+	int listFd = oldFd >= 0 ? dup(oldFd) : -1;
+	DIR* dir = listFd >= 0 ? fdopendir(listFd) : NULL;
+	if (dir == NULL || newFd < 0) {
+		if (dir == NULL && listFd >= 0)
+			close(listFd);
+		if (dir != NULL)
+			closedir(dir);
+		if (oldFd >= 0)
+			close(oldFd);
+		if (newFd >= 0)
+			close(newFd);
+		return;
+	}
+	while (struct dirent* entry = readdir(dir)) {
+		const char* name = entry->d_name;
+		if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
+			continue;
+		BString target(name);
+		struct stat st;
+		if (fstatat(newFd, name, &st, AT_SYMLINK_NOFOLLOW) == 0
+			&& !free_old_home_name(newFd, oldFd, name, target)) {
+			continue;
+		}
+		if (renameat(oldFd, name, newFd, target.String()) != 0) {
+			syslog(LOG_ERR, "Login: /boot/home/Shared/%s not moved: %s", name,
+				strerror(errno));
+		}
+	}
+	closedir(dir);
+	close(oldFd);
+	close(newFd);
+	if (unlinkat(homeFd, "Shared", AT_REMOVEDIR) == 0) {
+		syslog(LOG_NOTICE, "Login: the old /boot/home/Shared is now part of "
+			"%s", kSharedFolderPath);
+	}
+}
+
+
+/*!	The shared folder moved from /boot/home/Shared to
+	/boot/home/users/Shared (owner, 10 Dec 2026), next to the homes. On a
+	disk from before, the folder is moved once with one renameat(): what is
+	in it, its mode, owner and attributes and every node reference to it
+	(Tracker, queries) stay. The old place is not made a link (no
+	compatibility links in /boot/home, owner, 10 Dec 2026): the links R5
+	made are pointed at the new place at sign-in (update_old_shared_link())
+	and in a home that moves (relink_old_home_links()). Safe to repeat
+	after a power loss: the rename is one BFS transaction. Nothing is
+	followed and nothing is deleted.
+*/
+static void
+move_old_shared_folder()
+{
+	int homeFd = open(kHome, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (homeFd < 0)
+		return;
+	mkdirat(homeFd, "users", 0755);
+	int usersFd = openat(homeFd, "users", O_RDONLY | O_DIRECTORY | O_NOFOLLOW
+		| O_CLOEXEC);
+	struct stat homeStat;
+	struct stat usersStat;
+	if (usersFd < 0 || fstat(homeFd, &homeStat) != 0
+		|| fstat(usersFd, &usersStat) != 0
+		|| usersStat.st_dev != homeStat.st_dev) {
+		if (usersFd >= 0)
+			close(usersFd);
+		close(homeFd);
+		return;
+	}
+
+	struct stat oldStat;
+	struct stat newStat;
+	memset(&newStat, 0, sizeof(newStat));
+	if (fstatat(homeFd, "Shared", &oldStat, AT_SYMLINK_NOFOLLOW) == 0
+		&& S_ISDIR(oldStat.st_mode) && oldStat.st_dev == homeStat.st_dev) {
+		bool haveNew = fstatat(usersFd, "Shared", &newStat,
+			AT_SYMLINK_NOFOLLOW) == 0;
+		if (haveNew && !S_ISDIR(newStat.st_mode)) {
+			// Not a folder (a link or a file): set aside, never followed.
+			BString aside;
+			if (free_old_home_name(usersFd, -1, ".Shared", aside)
+				&& renameat(usersFd, "Shared", usersFd, aside.String()) == 0) {
+				syslog(LOG_NOTICE, "Login: %s was not a folder; it is now "
+					"%s/%s", kSharedFolderPath, R5_ACCOUNT_HOMES_PATH,
+					aside.String());
+				haveNew = false;
+			}
+		}
+		if (!haveNew) {
+			if (renameat(homeFd, "Shared", usersFd, "Shared") == 0) {
+				syslog(LOG_NOTICE, "Login: /boot/home/Shared moved to %s",
+					kSharedFolderPath);
+			} else {
+				syslog(LOG_ERR, "Login: /boot/home/Shared not moved to %s: %s",
+					kSharedFolderPath, strerror(errno));
+			}
+		} else if (S_ISDIR(newStat.st_mode))
+			merge_old_shared_folder(homeFd, usersFd);
+	}
+	close(usersFd);
+	close(homeFd);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 ensure_shared_folder()
 {
 	if (geteuid() != 0)
 		return B_PERMISSION_DENIED;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	move_old_shared_folder();
+	// SPDX-SnippetEnd
 
 	struct stat st;
 	if (lstat(kSharedFolderPath, &st) != 0) {
@@ -2140,7 +2302,13 @@ delete_account(const char* name, bool deleteFiles, BString& error)
 	if (run_argv(argv, error) != B_OK)
 		return B_ERROR;
 
-	if (deleteFiles && home.FindFirst("/boot/home/users/") == 0) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Never the shared folder (10 Dec 2026), never /boot/home itself.
+	if (deleteFiles && home != kHome
+		&& r5_admin_is_account_home(home.String())) {
+	// SPDX-SnippetEnd
 		char* rmArgv[] = {
 			const_cast<char*>("/bin/rm"),
 			const_cast<char*>("-rf"),
@@ -3822,6 +3990,24 @@ is_old_home_link(const char* target)
 }
 
 
+/*!	10 Dec 2026: the shared folder moved to kSharedFolderPath, and its old
+	place is not a link (no compatibility links in /boot/home, owner, 9 and
+	10 Dec 2026). True for a link target that is the old folder or in it;
+	\a newTarget is then the same place in the new one.
+*/
+static bool
+new_shared_link_target(const char* target, BString& newTarget)
+{
+	size_t length = strlen(kOldSharedFolderPath);
+	if (strncmp(target, kOldSharedFolderPath, length) != 0
+		|| (target[length] != '\0' && target[length] != '/'))
+		return false;
+	newTarget = kSharedFolderPath;
+	newTarget << (target + length);
+	return true;
+}
+
+
 /*!	An absolute link that pointed into /boot/home (the Desktop's Home link,
 	Deskbar menu entries, the person's own links) points into the new home.
 	Nothing is followed; only links on the home's volume are changed.
@@ -3851,10 +4037,13 @@ relink_old_home_links(int dirFd, const char* newHome, dev_t device,
 			if (length <= 0)
 				continue;
 			target[length] = '\0';
-			if (!is_old_home_link(target))
-				continue;
-			BString newTarget(newHome);
-			newTarget << (target + strlen(kHome));
+			BString newTarget;
+			if (!new_shared_link_target(target, newTarget)) {
+				if (!is_old_home_link(target))
+					continue;
+				newTarget = newHome;
+				newTarget << (target + strlen(kHome));
+			}
 			if (unlinkat(dirFd, entry->d_name, 0) == 0)
 				symlinkat(newTarget.String(), dirFd, entry->d_name);
 		} else if (S_ISDIR(st.st_mode) && depth < 64) {

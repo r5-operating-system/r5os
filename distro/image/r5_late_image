@@ -85,8 +85,11 @@ if [ -n "$r5ProductChannel" ]; then
 	rm -f "$r5ChannelFile"
 fi
 
-echo "R5: creating /boot/home/Shared"
-$mkdir -p "${tPrefix}home/Shared"
+# The shared folder is next to the homes (10 Dec 2026), like /Users/Shared
+# on a Mac. /boot/home holds no compatibility links. Login sets mode 01777
+# at every start (ensure_shared_folder()).
+echo "R5: creating /boot/home/users/Shared"
+$mkdir -p "${tPrefix}home/users/Shared"
 
 # The live-medium marker (Try R5) is not written here: only the stick image
 # gets it, from r5_late_live_medium (installer audit H1).

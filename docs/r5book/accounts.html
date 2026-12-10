@@ -162,7 +162,7 @@
 				its home is deleted.</li>
 				<li>Recognise the guest with <a href="admin-kit.html#service"><code class="inline">r5_admin_is_system_guest(getuid())</code></a>,
 				never by the name, because an older account may also be called "guest". The guest has no lock screen.</li>
-				<li><code class="inline">/boot/home/Shared</code> (mode 01777) is open to everyone. Anyone can put a file
+				<li><code class="inline">/boot/home/users/Shared</code> (mode 01777), next to the homes, is open to everyone. Anyone can put a file
 				there, but only its owner, the administrator whose desktop is shown and the system can delete it.</li>
 				<li>That rule covers Shared itself, as it does for <code class="inline">/tmp</code>. A folder made inside
 				Shared belongs to whoever made it, and that person can delete what others put in it.</li>

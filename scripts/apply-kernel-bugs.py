@@ -702,7 +702,7 @@ def install_rtsx() -> None:
 
 def install_bfs_sticky() -> None:
     """Enforce POSIX S_ISVTX (sticky bit) on BFS unlink, rmdir, and rename
-    for /boot/home/Shared (mode 1777)."""
+    for the shared folder, /boot/home/users/Shared (mode 1777)."""
     root = pathlib.Path(__file__).resolve().parents[1]
     # kernel_interface.cpp (the rename check) is already in the list of
     # install_kernel_sources().
