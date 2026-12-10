@@ -67,6 +67,7 @@ BFS = (HAIKU + "/generated.x86_64/objects/linux/x86_64/release/tools/"
        "bfs_shell/bfs_shell")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUEST = os.path.join(ROOT, "scripts", "screenshots-guest.sh")
+WALLPAPERS = os.path.join(ROOT, "docs", "website", "brand-kit", "wallpapers")
 WIDTH, HEIGHT = 1920, 1080
 TAG = "shots:"
 
@@ -229,6 +230,14 @@ def pdf(path, lines):
 
 
 def make_demo(folder):
+    # The photo archive holds R5's own wallpapers from the brand kit, so the
+    # archive scene has a few pictures to show, and nothing personal.
+    pictures = os.path.join(folder, "Pictures")
+    os.makedirs(pictures, exist_ok=True)
+    for name in sorted(os.listdir(WALLPAPERS)):
+        if name.endswith((".png", ".jpg")):
+            shutil.copyfile(os.path.join(WALLPAPERS, name),
+                            os.path.join(pictures, name))
     documents = os.path.join(folder, "Documents")
     os.makedirs(documents, exist_ok=True)
     odt(os.path.join(documents, "Letter.odt"), LETTER)
@@ -352,12 +361,14 @@ def plant(source, image, stage, mode, groups):
                      "cp :%s/UserBootscript %s/UserBootscript"
                      % (stage, boot),
                      "mkdir " + HOME + "/shots-demo",
-                     "mkdir " + HOME + "/shots-demo/Documents"]
-        for name in sorted(os.listdir(os.path.join(stage, "shots-demo",
-                                                   "Documents"))):
-            commands.append("cp :%s/shots-demo/Documents/%s "
-                            "\"%s/shots-demo/Documents/%s\""
-                            % (stage, name, HOME, name))
+                     "mkdir " + HOME + "/shots-demo/Documents",
+                     "mkdir " + HOME + "/shots-demo/Pictures"]
+        for folder in ("Documents", "Pictures"):
+            for name in sorted(os.listdir(os.path.join(stage, "shots-demo",
+                                                       folder))):
+                commands.append("cp :%s/shots-demo/%s/%s "
+                                "\"%s/shots-demo/%s/%s\""
+                                % (stage, folder, name, HOME, folder, name))
     r5_try_image.plant(bfs, image, stage)
     text = bfs(image, commands)
     if "Unmounting FS failed" in text:

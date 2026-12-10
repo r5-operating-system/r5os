@@ -497,7 +497,8 @@ note "decorators: $($T decorator list 2>&1 | tr '\n' ' ')"
 docs=$(finddir B_USER_DOCUMENTS_DIRECTORY 2> /dev/null || echo "$HOME/Documents")
 mkdir -p "$docs" "$HOME/Pictures"
 cp -r /boot/home/users/user/shots-demo/Documents/. "$docs/" 2> /dev/null
-for picture in /boot/system/data/artwork/*.jpg /boot/system/data/artwork/*.png \
+for picture in /boot/home/users/user/shots-demo/Pictures/* \
+		/boot/system/data/artwork/*.jpg /boot/system/data/artwork/*.png \
 		/boot/system/data/backgrounds/*; do
 	[ -f "$picture" ] && cp "$picture" "$HOME/Pictures/" 2> /dev/null
 done
@@ -700,15 +701,18 @@ if want programs; then
 	hey -s $TR quit Window "$folder" > /dev/null 2>&1
 	sleep 2
 
-	# The archive opens as a read-only folder (the Archive Kit), in a
-	# Tracker window named without ".tar".
-	expect "$TR=Holiday photos"
-	/boot/system/Tracker "$docs/Holiday photos.tar" > /dev/null 2>&1 &
+	# The archive opens as a read-only folder (the Archive Kit): Tracker
+	# browses it in a window named after the file, "Holiday photos.tar"
+	# (lead's run, 10 Dec 2026), with R5's wallpapers inside.
+	archive="Holiday photos.tar"
+	expect "$TR=$archive"
+	/boot/system/Tracker "$docs/$archive" > /dev/null 2>&1 &
 	sleep 8
-	hey -s $TR set Frame of Window "Holiday photos" \
+	hey -s $TR set Frame of Window "$archive" \
 		to "BRect(360,160,1400,800)" > /dev/null 2>&1
+	sleep 3
 	both tracker-archive
-	hey -s $TR quit Window "Holiday photos" > /dev/null 2>&1
+	hey -s $TR quit Window "$archive" > /dev/null 2>&1
 	quit $EXPANDER
 	tidy
 
