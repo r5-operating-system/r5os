@@ -175,6 +175,8 @@ SyslogDaemon::_Daemon()
 
 	while (true) {
 		ssize_t bytesRead = read_port(fPort, &code, &message, sizeof(buffer));
+		if (bytesRead == B_INTERRUPTED)
+			continue;
 		if (bytesRead == B_BAD_PORT_ID) {
 			// we've been quit
 			break;
@@ -184,14 +186,14 @@ SyslogDaemon::_Daemon()
 			return;
 
 		// if we don't get what we want, ignore it
-		if (bytesRead < (ssize_t)sizeof(syslog_message)
+		if (bytesRead < (ssize_t)(offsetof(syslog_message, message) + 1)
 			|| code != SYSLOG_MESSAGE)
 			continue;
 
 		// add terminating null byte
-		message.message[bytesRead - sizeof(syslog_message)] = '\0';
+		message.message[bytesRead - offsetof(syslog_message, message)] = '\0';
 
-		if (!message.message[0]) {
+		if (message.message[0] == '\0') {
 			// ignore empty messages
 			continue;
 		}
@@ -200,7 +202,6 @@ SyslogDaemon::_Daemon()
 
 		for (int32 i = fHandlers.CountItems(); i-- > 0;) {
 			handler_func handle = (handler_func)fHandlers.ItemAt(i);
-
 			handle(message);
 		}
 
