@@ -558,12 +558,32 @@ reschedule(int32 nextState)
 		}
 		// SPDX-SnippetEnd
 		if (oldThreadShouldMigrate) {
-			enqueue(oldThread, true);
 			enqueueOldThread = false;
 			oldThreadForNext = NULL;
 		}
 
 		nextThreadData = cpu->ChooseNextThread(oldThreadForNext, putOldThreadAtBack);
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// R5: the thread that moves is queued on its new core only after this
+		// CPU chose its next thread, as before hrev60600 (Haiku 06c79598b2
+		// queues it first). Queued first, two CPUs that each move their
+		// running thread to the other's core can each choose the other's
+		// thread and wait forever for its scheduler_lock, held by the other
+		// CPU until it switches. R5's low latency mode moves busy threads
+		// often, and a Servo page in Aomi did this on the Alpha 1 stick
+		// (acquire_spinlock() panic in reschedule(), 10 Dec 2026). Queued
+		// after the choice, neither CPU can choose a thread the other moved
+		// in the same round.
+		if (oldThreadShouldMigrate) {
+			enqueue(oldThread, true);
+			// replace with the idle thread, if no other thread could be found
+			if (oldThreadData == nextThreadData)
+				nextThreadData = cpu->PeekIdleThread();
+		}
+		// SPDX-SnippetEnd
 
 		// update CPU heap
 		CoreCPUHeapLocker cpuLocker(core);
