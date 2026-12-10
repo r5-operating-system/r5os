@@ -525,6 +525,41 @@ mtk_apply_phy(struct mtk_softc* sc)
 /* SPDX-SnippetEnd */
 
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ * Stick 52: every join after a leave got its keys and then no DHCP answer.
+ * These counts, since the last join, say whether unicast frames reach the
+ * driver at all, and if they do, where the stack drops them.
+ */
+static void
+mtk_tx_counters(struct mtk_softc* sc, const char* when)
+{
+	struct ieee80211vap* vap = TAILQ_FIRST(&sc->sc_ic.ic_vaps);
+
+	device_printf(sc->sc_dev, "%s: since the join: data in %u (unicast %u,"
+		" protected %u), management in %u, sent %u; all: txdone %u, txstale"
+		" %u, txfull %u, dropped %u\n", when,
+		sc->sc_data - sc->sc_watch_base[0],
+		sc->sc_data_ucast - sc->sc_watch_base[1],
+		sc->sc_data_prot - sc->sc_watch_base[2],
+		sc->sc_mgmt - sc->sc_watch_base[4],
+		sc->sc_sent - sc->sc_watch_base[3],
+		sc->sc_txdone, sc->sc_txstale, sc->sc_txfull, sc->sc_dropped);
+	if (vap == NULL)
+		return;
+	device_printf(sc->sc_dev, "%s: stack drops: wepfail %u, decap %u, dup %u,"
+		" ccmp replay %u, ccmp mic %u, unencrypted %u, wrong bss %u,"
+		" ampdu oor %u, ampdu drop %u\n", when,
+		vap->iv_stats.is_rx_wepfail, vap->iv_stats.is_rx_decap,
+		vap->iv_stats.is_rx_dup, vap->iv_stats.is_rx_ccmpreplay,
+		vap->iv_stats.is_rx_ccmpmic, vap->iv_stats.is_rx_unencrypted,
+		vap->iv_stats.is_rx_wrongbss, vap->iv_stats.is_ampdu_rx_oor,
+		vap->iv_stats.is_ampdu_rx_drop);
+}
+/* SPDX-SnippetEnd */
+
+
 /* Tell the firmware the access point is gone: its station entry and the
  * network record, and any remain-on-channel still held. Both are named by
  * the address the access point was added under, not by whatever node the
@@ -537,11 +572,31 @@ mtk_join_teardown(struct mtk_softc* sc)
 {
 	mtk_roc_abort(sc);
 
+	/* R5 (MIT): a block-ack change still queued for the old access point
+	 * must not reach the firmware after the next join.
+	 */
+	mtx_lock(&sc->sc_bamtx);
+	memset(sc->sc_ba, 0, sizeof(sc->sc_ba));
+	mtx_unlock(&sc->sc_bamtx);
+
 	if (sc->sc_ap_added) {
+		/* R5 (MIT): the order of mt76 on a disconnect - receive block
+		 * ack off (RX_STOP), the station record off, its counters
+		 * cleared, the network record off (mt7921_mac_sta_remove), then
+		 * our own entry with no access point (bss_info_changed ASSOC).
+		 */
+		mtk_tx_counters(sc, "leave");
+		mtk_sta_ba_all_off(sc);
 		sc->sc_ap_added = 0;
 		mtk_sta_remove(sc, MTK_WCID_AP, sc->sc_ap_bssid);
-		mtk_bss_update(sc, NULL, 0);
 		mtk_wtbl_clear(sc, MTK_WCID_AP);
+		mtk_bss_update(sc, NULL, 0);
+		mtk_sta_update(sc, NULL, MTK_WCID_OWN, MTK_STA_STATE_ASSOC, 1, 1);
+		device_printf(sc->sc_dev, "leave: station %u removed, own entry"
+			" %u reset\n", MTK_WCID_AP, MTK_WCID_OWN);
+		sc->sc_watch_until = 0;
+		sc->sc_ap_aid = 0;
+		sc->sc_ap_qos = 0;
 	}
 	memset(sc->sc_ccmp, 0, sizeof(sc->sc_ccmp));
 	sc->sc_ccmp_len = 0;
@@ -612,6 +667,9 @@ mtk_join_prepare(struct mtk_softc* sc, struct ieee80211_node* ni)
 	if (!sc->sc_ap_added) {
 		mtk_wtbl_clear(sc, MTK_WCID_AP);
 		error = mtk_sta_update(sc, ni, MTK_WCID_AP, MTK_STA_STATE_NONE, 1, 1);
+		/* R5 (MIT): the add, with its table entry, beside the leave. */
+		device_printf(sc->sc_dev, "join: station %u added: %d\n",
+			MTK_WCID_AP, error);
 		if (error != 0)
 			return error;
 		IEEE80211_ADDR_COPY(sc->sc_ap_bssid, ni->ni_bssid);
@@ -645,6 +703,20 @@ mtk_join_finish(struct mtk_softc* sc, struct ieee80211_node* ni)
 			1);
 
 	mtk_roc_abort(sc);
+
+	/* R5 (MIT): which records the firmware got, and counts every five
+	 * seconds for half a minute, the time DHCP takes to give up once.
+	 */
+	device_printf(sc->sc_dev, "join: station %u associated (aid %u, qos %u),"
+		" own entry %u: %d\n", MTK_WCID_AP, sc->sc_ap_aid, sc->sc_ap_qos,
+		MTK_WCID_OWN, error);
+	sc->sc_watch_base[0] = sc->sc_data;
+	sc->sc_watch_base[1] = sc->sc_data_ucast;
+	sc->sc_watch_base[2] = sc->sc_data_prot;
+	sc->sc_watch_base[3] = sc->sc_sent;
+	sc->sc_watch_base[4] = sc->sc_mgmt;
+	sc->sc_watch_next = ticks + 5 * hz;
+	sc->sc_watch_until = ticks + 30 * hz;
 	return error;
 }
 
@@ -849,6 +921,18 @@ static int
 mtk_key_set(struct ieee80211vap* vap, const struct ieee80211_key* key)
 {
 	struct mtk_softc* sc = vap->iv_ic->ic_softc;
+
+	/* R5 (MIT): which key the stack installs, never its bytes. The
+	 * stack keeps encryption; the firmware sees no key but the IGTK.
+	 */
+	if (key != NULL)
+		device_printf(sc->sc_dev, "key: %s key %u, cipher %d, length %u,"
+			" flags %#x, station %u\n",
+			(key->wk_flags & IEEE80211_KEY_GROUP) != 0 ? "group" : "pairwise",
+			(unsigned)key->wk_keyix,
+			key->wk_cipher != NULL ? (int)key->wk_cipher->ic_cipher : -1,
+			(unsigned)key->wk_keylen, (unsigned)key->wk_flags,
+			(key->wk_flags & IEEE80211_KEY_GROUP) != 0 ? 0 : MTK_WCID_AP);
 
 	if (key != NULL && key->wk_cipher != NULL
 		&& key->wk_cipher->ic_cipher == IEEE80211_CIPHER_AES_CCM
@@ -1402,6 +1486,15 @@ mtk_tick(void* arg)
 		sc->sc_last_rx_seen = sc->sc_received;
 		sc->sc_last_tx_seen = sc->sc_sent;
 		sc->sc_idle_ticks = 0;
+	}
+
+	/* R5 (MIT): the counts after a join, see mtk_tx_counters. */
+	if (sc->sc_watch_until != 0
+		&& (int)(ticks - sc->sc_watch_next) >= 0) {
+		mtk_tx_counters(sc, "join");
+		sc->sc_watch_next = ticks + 5 * hz;
+		if ((int)(ticks - sc->sc_watch_until) >= 0)
+			sc->sc_watch_until = 0;
 	}
 
 	if (sc->sc_tick_total % 3000 == 0) {

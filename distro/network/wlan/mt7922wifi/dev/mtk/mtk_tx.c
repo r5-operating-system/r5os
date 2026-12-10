@@ -681,9 +681,16 @@ mtk_receive_frame(struct mtk_softc* sc, const uint8_t* data, size_t got,
 		if ((fc & 0x0c) == 0x00) {
 			sc->sc_mgmt++;
 			sc->sc_subtype[(fc >> 4) & 0xf]++;
-		} else if ((fc & 0x0c) == 0x08)
+		} else if ((fc & 0x0c) == 0x08) {
 			sc->sc_data++;
-		else
+			/* R5 (MIT): unicast to us, and protected, for the counts
+			 * after a join (mtk_tx_counters).
+			 */
+			if (length >= 10 && (wh[4] & 0x01) == 0)
+				sc->sc_data_ucast++;
+			if ((wh[1] & 0x40) != 0)
+				sc->sc_data_prot++;
+		} else
 			sc->sc_ctrl++;
 
 		/* Naming a subtype that never arrives proves nothing, so print
