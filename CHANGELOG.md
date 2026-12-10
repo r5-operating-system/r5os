@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-10 - HaikuDepot and SoftwareUpdater are not in the Applications menu of Alpha 1
+
+- **Problem:** On an Alpha 1 test stick the owner found HaikuDepot not working. The syslog has no HaikuDepot line, so the cause is unknown (issue #5249).
+- **Changed:** `distro/desktop/build/jam/packages/Haiku` skips HaikuDepot and SoftwareUpdater in the Deskbar Applications links, next to the Installer. SoftwareUpdater goes too: it uses the same package path, was never tested on R5, and R5 has no update server of its own yet, so it could only offer HaikuPorts updates. Both programs stay installed in `/boot/system/apps`.
+- **Limits:** both still open from Tracker or by their signature. Not investigated yet.
+- **Tested:** not built yet; goes into the next Alpha 1 stick build.
+
 ## 2026-12-10 - Pe is no longer on the image
 
 - **Problem:** On the Alpha 1 stick the owner found the Pe text editor broken. It came in as a HaikuPorts package through the `r5-*` build profile.

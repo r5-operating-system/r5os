@@ -608,7 +608,11 @@ for linkTarget in $(DESKBAR_APPLICATIONS) {
 	# One route to install (owner, 7 Dec 2026): the installer starts only
 	# from "Install R5" on the welcome screen, so it has no Deskbar link,
 	# in Try R5 nor on an installed system. DriveSetup keeps its link.
-	if $(linkTarget) != Installer {
+	# HaikuDepot and SoftwareUpdater have no link in Alpha 1 (owner, 10 Dec
+	# 2026): HaikuDepot does not work on R5 yet, and R5 has no update server
+	# of its own. Both programs stay installed.
+	if $(linkTarget) != Installer && $(linkTarget) != HaikuDepot
+		&& $(linkTarget) != SoftwareUpdater {
 # SPDX-SnippetEnd
 	AddSymlinkToPackage data deskbar menu Applications
 		: ../../../../apps/$(linkTarget) : $(linkTarget) ;
