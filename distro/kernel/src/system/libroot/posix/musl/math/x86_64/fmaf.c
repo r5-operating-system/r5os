@@ -1,6 +1,10 @@
 #include <math.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <r5_x86_cpu.h>
+// SPDX-SnippetEnd
 
 
 #if __FMA__
@@ -21,14 +25,18 @@ float fmaf(float x, float y, float z)
 
 #else
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #define fmaf r5_fmaf_c
+// SPDX-SnippetEnd
 #include "../fmaf.c"
-#undef fmaf
-
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+#undef fmaf
+
+
 static float __attribute__((target("fma")))
 r5_fmaf_fma3(float x, float y, float z)
 {

@@ -14,12 +14,33 @@
 #include <StringView.h>
 #include <TextControl.h>
 
+#include <string.h>
+
 
 #undef B_TRANSLATION_CONTEXT
 #define B_TRANSLATION_CONTEXT "Settings: Rename"
 
 
 static const uint32 kMsgSubmit = 'rnSb';
+
+
+bool
+rename_host_name_ok(const char* name)
+{
+	if (name == NULL || name[0] == '\0')
+		return false;
+	size_t length = strlen(name);
+	if (length > 63 || name[0] == '-' || name[length - 1] == '-')
+		return false;
+	for (size_t i = 0; i < length; i++) {
+		char c = name[i];
+		bool letter = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+		bool digit = c >= '0' && c <= '9';
+		if (!letter && !digit && c != '-')
+			return false;
+	}
+	return true;
+}
 
 
 RenameWindow::RenameWindow(const char* name, const BMessenger& target,

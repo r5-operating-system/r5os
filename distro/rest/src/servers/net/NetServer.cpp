@@ -71,6 +71,12 @@
 #include "AutoconfigLooper.h"
 #include "Services.h"
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Admin.h>
+#include <pwd.h>
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 
@@ -99,6 +105,13 @@ public:
 	virtual	void				MessageReceived(BMessage* message);
 
 private:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	static	void				_AdminRequest(BMessage* request,
+									const r5_admin_sender& sender,
+									BMessage* reply, void* cookie);
+// SPDX-SnippetEnd
 			bool				_IsValidFamily(uint32 family);
 			bool				_IsValidInterface(BNetworkInterface& interface);
 			void				_RemoveInvalidInterfaces();
@@ -145,6 +158,11 @@ private:
 			char				fUserJoinName[IEEE80211_NWID_LEN + 1];
 			bigtime_t			fUserJoinTime;
 			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			port_id				fAdminPort;
+			// SPDX-SnippetEnd
 };
 
 
@@ -188,6 +206,7 @@ NetServer::NetServer(status_t& error)
 	fUserJoinDevice[0] = '\0';
 	fUserJoinName[0] = '\0';
 	fUserJoinTime = 0;
+	fAdminPort = -1;
 
 // SPDX-SnippetEnd
 }
@@ -195,6 +214,12 @@ NetServer::NetServer(status_t& error)
 
 NetServer::~NetServer()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fAdminPort >= 0)
+		r5_admin_port_stop(fAdminPort);
+// SPDX-SnippetEnd
 	BPrivate::BPathMonitor::StopWatching("/dev/net", this);
 }
 
@@ -202,6 +227,17 @@ NetServer::~NetServer()
 void
 NetServer::ReadyToRun()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Accounts and privilege audit P9 (9 Dec 2026): requests that change
+	// the network come on this port, where the kernel names the sender.
+	if (r5_admin_port_start("net_server admin", &NetServer::_AdminRequest,
+			this, &fAdminPort) != B_OK) {
+		fAdminPort = -1;
+		syslog(LOG_ERR, "net_server: no admin port, network changes refused");
+	}
+// SPDX-SnippetEnd
 	fSettings.StartMonitoring(this);
 	_BringUpInterfaces();
 	_StartServices();
@@ -216,9 +252,171 @@ NetServer::ReadyToRun()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Accounts and privilege audit P9 (9 Dec 2026). net_server is uid 0 and
+	took every request on its application port from anybody: a guest could
+	set the machine's DNS servers, configure an interface, remove the saved
+	networks, or read their passwords. These requests are now taken only on
+	the admin port ("net_server admin", r5_admin_send()), or from
+	net_server's own loopers (DHCP, SLAAC, DHCPv6, auto join), which mark
+	their messages with r5_admin_mark_local().
+*/
+static bool
+is_network_change(uint32 what)
+{
+	switch (what) {
+		case kMsgConfigureInterface:
+		case kMsgConfigureResolver:
+		case kMsgJoinNetwork:
+		case kMsgLeaveNetwork:
+		case kMsgAutoJoinNetwork:
+		case kMsgAddPersistentNetwork:
+		case kMsgRemovePersistentNetwork:
+			return true;
+		default:
+			return false;
+	}
+}
+
+
+//! The person whose desktop is shown (not a hidden session, not the lock).
+static bool
+sender_is_shown(uid_t uid)
+{
+	BString login;
+	if (uid == 0 || r5_admin_active_session(login) != B_OK)
+		return false;
+	struct passwd entry;
+	struct passwd* result = NULL;
+	char buffer[2048];
+	return getpwnam_r(login.String(), &entry, buffer, sizeof(buffer), &result)
+			== 0
+		&& result != NULL && result->pw_uid == uid;
+}
+
+
+//! A saved network without its password and key.
+static void
+strip_network_secrets(BMessage& reply)
+{
+	BMessage network;
+	if (reply.FindMessage("network", &network) != B_OK)
+		return;
+	network.RemoveName("password");
+	network.RemoveName("key");
+	reply.ReplaceMessage("network", &network);
+}
+
+
+/*!	The rule, by the sender the kernel named:
+	- join and leave a Wi-Fi network: the person whose desktop is shown
+	  (also the guest, owner's choice of 24 Nov 2026), or an administrator;
+	- save or remove a network: an administrator (group admin, or the lock
+	  opened);
+	- addresses, DNS servers, auto join: uid 0 or the lock opened;
+	- reading saved networks: everybody, the passwords only for an
+	  administrator.
+*/
+/*static*/ void
+NetServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
+	BMessage* reply, void* cookie)
+{
+	NetServer* self = static_cast<NetServer*>(cookie);
+	if (request == NULL || self == NULL) {
+		reply->AddInt32("status", B_BAD_VALUE);
+		return;
+	}
+
+	bool allowed = false;
+	bool secrets = false;
+	switch (request->what) {
+		case kMsgJoinNetwork:
+		case kMsgLeaveNetwork:
+			allowed = r5_admin_sender_allowed(sender)
+				|| sender_is_shown(sender.uid);
+			break;
+		case kMsgAddPersistentNetwork:
+		case kMsgRemovePersistentNetwork:
+			allowed = r5_admin_sender_allowed(sender);
+			break;
+		case kMsgConfigureInterface:
+		case kMsgConfigureResolver:
+		case kMsgAutoJoinNetwork:
+			allowed = r5_admin_sender_elevated(sender);
+			break;
+		case kMsgGetPersistentNetwork:
+			allowed = true;
+			secrets = r5_admin_sender_allowed(sender);
+			break;
+		case kMsgCountPersistentNetworks:
+		case kMsgIsServiceRunning:
+			allowed = true;
+			break;
+		default:
+			break;
+	}
+	if (!allowed) {
+		syslog(LOG_WARNING, "net_server: refused 0x%08" B_PRIx32
+			" from uid %d", request->what, (int)sender.uid);
+		reply->what = B_REPLY;
+		reply->AddInt32("status", B_NOT_ALLOWED);
+		return;
+	}
+
+	// The looper does the work, as before; the copy carries the token that
+	// only this team has.
+	BMessage forward(*request);
+	r5_admin_mark_local(&forward);
+	BMessage answer;
+	status_t status = BMessenger(self).SendMessage(&forward, &answer);
+	if (status != B_OK) {
+		reply->what = B_REPLY;
+		reply->AddInt32("status", status);
+		return;
+	}
+	if (request->what == kMsgGetPersistentNetwork && !secrets)
+		strip_network_secrets(answer);
+	*reply = answer;
+}
+// SPDX-SnippetEnd
+
+
 void
 NetServer::MessageReceived(BMessage* message)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (r5_admin_port_reply(message, fAdminPort))
+		return;
+	bool local = r5_admin_is_local(message);
+	if (is_network_change(message->what) && !local) {
+		syslog(LOG_WARNING, "net_server: 0x%08" B_PRIx32 " only on the admin "
+			"port", message->what);
+		BMessage reply(B_REPLY);
+		reply.AddInt32("status", B_NOT_ALLOWED);
+		message->SendReply(&reply);
+		return;
+	}
+	if (message->what == kMsgGetPersistentNetwork && !local) {
+		// Haiku programs ask here; they get the names, not the passwords.
+		uint32 index = 0;
+		status_t result = message->FindInt32("index", (int32*)&index);
+		BMessage reply(B_REPLY);
+		if (result == B_OK) {
+			BMessage network;
+			result = fSettings.GetNextNetwork(index, network);
+			if (result == B_OK)
+				result = reply.AddMessage("network", &network);
+		}
+		reply.AddInt32("status", result);
+		strip_network_secrets(reply);
+		message->SendReply(&reply);
+		return;
+	}
+// SPDX-SnippetEnd
 	switch (message->what) {
 		case B_PATH_MONITOR:
 		{

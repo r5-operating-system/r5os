@@ -2,8 +2,12 @@
  * Copyright 2008-2011, Ingo Weinhold, ingo_weinhold@gmx.de.
  * Copyright 2008, Axel Dörfler, axeld@pinc-software.de.
  * Distributed under the terms of the MIT License.
+ // SPDX-SnippetBegin
+ // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ // SPDX-License-Identifier: MIT
  *
  * R5 changes are marked with SPDX-Snippet tags below.
+ // SPDX-SnippetEnd
  */
 
 
@@ -36,30 +40,34 @@ DMABuffer::Create(size_t count)
 {
 	ASSERT(count < (UINT32_MAX / sizeof(generic_io_vec)));
 
-// SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// The vecs, then one mapping per vec (DMAResource::_MapVecs()).
 	ASSERT(count < (UINT32_MAX / sizeof(Mapping)));
 	size_t mappingsOffset = ROUNDUP(
 		sizeof(DMABuffer) + sizeof(generic_io_vec) * (count - 1),
 		sizeof(generic_addr_t));
+	// SPDX-SnippetEnd
 	DMABuffer* buffer = (DMABuffer*)malloc(
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		mappingsOffset + sizeof(Mapping) * count);
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 	if (buffer == NULL)
 		return NULL;
 
 	buffer->fCapacity = count;
 	buffer->fVecCount = count;
-// SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	buffer->fMapped = false;
 		// see DMAResource::_MapVecs()
 	buffer->fMappings = (Mapping*)((uint8*)buffer + mappingsOffset);
 	buffer->fMappingCount = 0;
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	return buffer;
 }
 
@@ -84,8 +92,8 @@ DMABuffer::AddVec(generic_addr_t base, generic_size_t size)
 
 
 // SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
 DMABuffer::DeviceAddress(generic_addr_t physical, generic_size_t length,
 	generic_addr_t* _deviceAddress) const
@@ -161,8 +169,8 @@ DMAResource::DMAResource()
 	:
 	fBlockSize(0),
 	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	fScratchVecs(NULL),
 	fDMAModule(NULL),
 	fDMADevice(NULL)
@@ -179,8 +187,8 @@ DMAResource::~DMAResource()
 	free(fScratchVecs);
 
 	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (fDMAModule != NULL) {
 		if (fDMADevice != NULL)
 			fDMAModule->put_device(fDMADevice);
@@ -234,16 +242,12 @@ DMAResource::Init(device_node* node, generic_size_t blockSize,
 	}
 
 	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	return Init(node, restrictions, blockSize, bufferCount, bounceBufferCount);
-	// SPDX-SnippetEnd
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 /*!	Like Init(restrictions, ...), and also asks the DMA layer
 	(generic/dma/v1) for the device behind \a node. Without that layer, or
 	when the node is not on a PCI bus, the resource keeps using physical
@@ -280,8 +284,8 @@ DMAResource::Init(device_node* node, const dma_restrictions& restrictions,
 	}
 
 	return B_OK;
+	// SPDX-SnippetEnd
 }
-// SPDX-SnippetEnd
 
 
 status_t
@@ -594,11 +598,11 @@ DMAResource::TranslateNext(IORequest* request, IOOperation* operation,
 					get_memory_map_etc(request->TeamID(),
 						(void*)base, size, &entry, &count);
 					if (count != 1)
-// SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
 						return _TranslateFailed(dmaBuffer, NULL, B_ERROR);
-// SPDX-SnippetEnd
+						// SPDX-SnippetEnd
 
 					vecs[segmentCount].base = entry.address;
 					vecs[segmentCount].length = entry.size;
@@ -641,11 +645,11 @@ DMAResource::TranslateNext(IORequest* request, IOOperation* operation,
 	if (_NeedsBoundsBuffers()) {
 		bounceBuffer = fBounceBuffers.Head();
 		if (bounceBuffer == NULL)
-// SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			return _TranslateFailed(dmaBuffer, NULL, B_BUSY);
-// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 	}
 	dmaBuffer->SetBounceBuffer(bounceBuffer);
 
@@ -669,11 +673,11 @@ DMAResource::TranslateNext(IORequest* request, IOOperation* operation,
 		if (_AddBounceBuffer(*dmaBuffer, physicalBounceBuffer, bounceLeft,
 				length, true) == 0) {
 			TRACE("  adding partial begin failed, length %lu!\n", length);
-// SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			return _TranslateFailed(dmaBuffer, NULL, B_BAD_VALUE);
-// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 		}
 
 		dmaLength += length;
@@ -814,11 +818,11 @@ DMAResource::TranslateNext(IORequest* request, IOOperation* operation,
 				// all.
 				TRACE("  adding bounce buffer failed!!!\n");
 				if (dmaLength == 0)
-// SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
 					return _TranslateFailed(dmaBuffer, NULL, B_BAD_VALUE);
-// SPDX-SnippetEnd
+					// SPDX-SnippetEnd
 			} else
 				dmaLength += fBlockSize;
 		}
@@ -889,8 +893,8 @@ DMAResource::TranslateNext(IORequest* request, IOOperation* operation,
 
 
 	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// The callers (IOSchedulerSimple, nvme_disk) only put the operation back
 	// on an error, so the buffers go back here.
 	status_t error = _MapVecs(*dmaBuffer, request->IsWrite());
@@ -898,9 +902,13 @@ DMAResource::TranslateNext(IORequest* request, IOOperation* operation,
 		return _TranslateFailed(dmaBuffer, operation, error);
 
 	error = operation->Prepare(request);
-	if (error != B_OK)
-		return _TranslateFailed(dmaBuffer, operation, error);
 	// SPDX-SnippetEnd
+	if (error != B_OK)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		return _TranslateFailed(dmaBuffer, operation, error);
+		// SPDX-SnippetEnd
 
 	request->Advance(operation->OriginalLength());
 
@@ -916,8 +924,8 @@ DMAResource::RecycleBuffer(DMABuffer* buffer)
 
 	MutexLocker _(fLock);
 	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	_Recycle(buffer);
 }
 
@@ -982,8 +990,8 @@ dma_buffer_free(buffer)
 
 
 // SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*!	Maps every vec of \a buffer through the DMA layer. The vecs stay
 	physical addresses, because IOOperation copies bounce buffers by
 	physical address; the device addresses are kept next to them, and the

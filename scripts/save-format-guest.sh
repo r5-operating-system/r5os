@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
-# Planted as /boot/home/writantest by writan-roundtrip-qemu.py
+# Planted as /boot/home/users/user/writantest by writan-roundtrip-qemu.py
 # (R5_WRITAN_GUEST=scripts/save-format-guest.sh,
 # R5_WRITAN_SIGNIN_SHOT=01-welcome: the host shoots the first screen before
 # it presses Enter; on a fresh image that is the Welcome window, whose Enter
@@ -16,7 +16,7 @@ sleep 40
 screenmode 1280 800 32 >/dev/null 2>&1
 sleep 5
 
-RT=/boot/home/rt
+RT=/boot/home/users/user/rt
 WRITAN=application/x-vnd.R5-Writan
 
 # "l t r b" of a BRect that hey printed.
@@ -88,10 +88,10 @@ echo "writan: shot 05-writan-docx" > /dev/dprintf
 sleep 2
 echo "writan: key ret" > /dev/dprintf
 sleep 8
-ls -l /boot/home/Document* 2>&1 | while read line; do
+ls -l /boot/home/users/user/Document* 2>&1 | while read line; do
 	echo "writan: file $line" > /dev/dprintf
 done
-for f in /boot/home/Document*; do
+for f in /boot/home/users/user/Document*; do
 	echo "writan: type-of $f $(catattr -d BEOS:TYPE "$f" 2>/dev/null)" \
 		> /dev/dprintf
 done
@@ -107,7 +107,7 @@ echo "writan: key esc" > /dev/dprintf
 sleep 2
 hey $WRITAN QUIT >/dev/null 2>&1
 sleep 2
-grep -a "save format" -c /boot/home/config/settings/Writan/Writan_settings \
+grep -a "save format" -c /boot/home/users/user/config/settings/Writan/Writan_settings \
 	> /dev/null 2>&1 && echo "writan: settings has save format" > /dev/dprintf
 # Sign in's screen: Deskbar's "Switch user" (Deskbar asks Login).
 hey -s application/x-vnd.Be-TSKB 'swtu' > /dev/null 2>&1

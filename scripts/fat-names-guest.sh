@@ -12,11 +12,11 @@
 #   TRTEST_ROOT=scripts/fat-names-root.sh TRTEST_EXTRA=/path/to/fatrn \
 #   scripts/qemu-tracker-cleanup.py IMAGE OUT
 
-out=/boot/home/trtest-out
-m=/boot/home/mnt
+out=/boot/home/users/user/trtest-out
+m=/boot/home/users/user/mnt
 # rename(2) without GNU mv's own same-file check (scripts/fat-rename.c),
 # planted with TRTEST_EXTRA
-rn=/boot/home/fatrn
+rn=/boot/home/users/user/fatrn
 chmod +x $rn
 f=$m/fat
 mkdir -p "$out"

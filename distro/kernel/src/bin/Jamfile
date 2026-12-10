@@ -49,13 +49,20 @@ StdBinCommands
 	renice.c
 	rescan.c
 	system_time.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
 	r5_string_fuzz.cpp
 	r5_timer_test.cpp
 	r5_usercopy_test.cpp
+# SPDX-SnippetEnd
 	unchop.c
 	vmstat.cpp
 	: : $(haiku-utils_rsrc) ;
 
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
 # R5: the XMM/YMM check uses x86 instructions.
 if $(TARGET_ARCH) = x86_64 {
 	StdBinCommands
@@ -64,6 +71,7 @@ if $(TARGET_ARCH) = x86_64 {
 		r5_sysret_test.cpp
 		: : $(haiku-utils_rsrc) ;
 }
+# SPDX-SnippetEnd
 
 # Commands which don't need another library that depend on
 # Haiku-specific code

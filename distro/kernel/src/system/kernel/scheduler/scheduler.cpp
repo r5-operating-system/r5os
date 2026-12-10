@@ -10,12 +10,16 @@
  * Distributed under the terms of the NewOS License.
  */
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * The R5 change in this file is the SPDX snippet. It is haiku-pi
  * 5180e96119 (star row 23), copyright 2026 Witold Bołt. The Haiku copyright
  * and the licenses above still cover the original work. The snippet is
  * MIT.
  */
+// SPDX-SnippetEnd
 
 
 /*! The thread scheduler */
@@ -143,8 +147,8 @@ enqueue(Thread* thread, bool newOne)
 			gCPU[targetCPU->ID()].invoke_scheduler = true;
 		} else if (atomic_get_and_set(&gCPU[targetCPU->ID()].invoke_scheduler, true) != true) {
 			// SPDX-SnippetBegin
-			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			// Skip the IPI only when the idle CPU is inside MONITOR/MWAIT on
 			// this word. x86_monitor() is a compiler barrier and MONITOR is
 			// ordered as a load, so the idle CPU's SEQ_CST load of
@@ -153,8 +157,12 @@ enqueue(Thread* thread, bool newOne)
 			// (CPUID leaf 5 refuses a line smaller than an int32), so MWAIT
 			// returns without an IPI. Outside that window mwait_polling is 0.
 			if (__atomic_load_n(&gCPU[targetCPU->ID()].mwait_polling, __ATOMIC_SEQ_CST) == 0) {
+			// SPDX-SnippetEnd
 				smp_send_ici(targetCPU->ID(), SMP_MSG_RESCHEDULE, 0, 0, 0,
 					NULL, SMP_MSG_FLAG_ASYNC);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			}
 			// SPDX-SnippetEnd
 		}
@@ -295,14 +303,14 @@ scheduler_new_thread_entry(Thread* thread)
 {
 	thread_resumes(thread);
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	bigtime_t now = system_time();
 	thread->BeginTimeWrite();
 	thread->last_time = now;
 	thread->EndTimeWrite();
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 }
 
 
@@ -440,6 +448,9 @@ reschedule(int32 nextState)
 			fetchedOldThreadMask = true;
 		}
 		bool oldThreadShouldMigrate = useOldThreadMask && !oldThreadMask.GetBit(thisCPU);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		// Low latency: a thread that never waits is placed only when it wakes
 		// up, so it would stay wherever it started. It moves to a core that
 		// has nothing to do
@@ -481,6 +492,7 @@ reschedule(int32 nextState)
 			oldThreadShouldMigrate = true;
 			oldThreadData->KeepOnFasterCores(system_time() + 5000000);
 		}
+		// SPDX-SnippetEnd
 		if (oldThreadShouldMigrate)
 			enqueueOldThread = false;
 
@@ -507,6 +519,9 @@ reschedule(int32 nextState)
 		if (enqueueOldThread) {
 			if (putOldThreadAtBack)
 				enqueue(oldThread, false);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
 			else if (gCurrentMode == &gSchedulerLowLatencyMode
 				&& oldThread->pinned_to_cpu == 0
 				&& FastestIdleCore(oldThreadData, core->Capacity()) != NULL) {
@@ -516,6 +531,7 @@ reschedule(int32 nextState)
 				// speed until its quantum ended.)
 				enqueue(oldThread, true);
 			} else
+			// SPDX-SnippetEnd
 				oldThreadData->PutBack();
 		}
 
@@ -677,11 +693,15 @@ scheduler_set_cpu_enabled(int32 cpuID, bool enabled)
 	else {
 		cpu->UpdatePriority(B_IDLE_PRIORITY);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		// Before its core goes: RemoveCPU() enqueues the threads waiting
 		// there at once, and one whose affinity mask still had this CPU
 		// found no core for it ("core != NULL" failed in choose_core(), as
 		// a laptop went to sleep while a thread was pinned to a CPU).
 		gCPUEnabled.ClearBitAtomic(cpuID);
+		// SPDX-SnippetEnd
 
 		ThreadEnqueuer enqueuer;
 		core->RemoveCPU(cpu, enqueuer);
@@ -805,11 +825,15 @@ init()
 	new(&gIdlePackageList) IdlePackageList;
 
 	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	int32 uniqueCacheIDs[SMP_MAX_CPUS];
 	gCacheDomainCount = 0;
+	// SPDX-SnippetEnd
 	for (int32 i = 0; i < cpuCount; i++) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		int32 rawCacheID = gCPUCacheLevelCount > 0
 			? gCPU[i].cache_id[gCPUCacheLevelCount - 1] : sCPUToPackage[i];
 		if (rawCacheID < 0)
@@ -825,23 +849,38 @@ init()
 			cacheDomain = gCacheDomainCount;
 			uniqueCacheIDs[gCacheDomainCount++] = rawCacheID;
 		}
+		// SPDX-SnippetEnd
 
 		CoreEntry* core = &gCoreEntries[sCPUToCore[i]];
 		PackageEntry* package = &gPackageEntries[sCPUToPackage[i]];
 
 		package->Init(sCPUToPackage[i]);
 		core->Init(sCPUToCore[i], package);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		core->SetCacheDomain(cacheDomain);
+		// SPDX-SnippetEnd
 		gCPUEntries[i].Init(i, core);
 
 		core->AddCPU(&gCPUEntries[i]);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		core->SetCapacity(std::max(core->Capacity(), gCPU[i].capacity));
 	}
+		// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	dprintf("R5 scheduler topology: %" B_PRId32 " CPUs, %" B_PRId32 " cores, %"
 		B_PRId32 " cache domains, %" B_PRId32 " packages\n",
 		cpuCount, coreCount, gCacheDomainCount, packageCount);
 	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	// The cores' speeds, the fastest at gMaxCoreCapacity; a core whose
 	// speed the architecture does not know counts as one of the fastest.
 	gMaxCoreCapacity = 0;
@@ -863,6 +902,7 @@ init()
 					/ gMaxCoreCapacity));
 		}
 		dprintf(" %% of the fastest\n");
+	// SPDX-SnippetEnd
 	}
 
 	packageEntriesDeleter.Detach();

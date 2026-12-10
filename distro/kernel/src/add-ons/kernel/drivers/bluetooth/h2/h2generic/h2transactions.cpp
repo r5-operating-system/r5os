@@ -67,10 +67,17 @@ event_complete(void* cookie, status_t status, void* data, size_t actual_len)
 	if (bdev == NULL)
 		return;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	if (status == B_CANCELED || status == B_DEV_CRC_ERROR
 		|| (bdev->state & RUNNING) == 0)
+	// SPDX-SnippetEnd
 		return; // or not running anymore...
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	if (status == B_DEV_STALLED) {
 		// The endpoint is halted in the device, and nothing here clears
 		// that. Resubmitting would only stall again, at once: the
@@ -78,6 +85,7 @@ event_complete(void* cookie, status_t status, void* data, size_t actual_len)
 		ERROR("%s: endpoint stalled, no longer receiving\n", __func__);
 		return;
 	}
+	// SPDX-SnippetEnd
 
 	if (status != B_OK || actual_len == 0)
 		goto resubmit;
@@ -104,8 +112,8 @@ event_complete(void* cookie, status_t status, void* data, size_t actual_len)
 				bdev->stat.errorRX++;
 			}
 		}
-	}
 	// SPDX-SnippetEnd
+	}
 
 resubmit:
 
@@ -134,10 +142,17 @@ acl_rx_complete(void* cookie, status_t status, void* data, size_t actual_len)
 	if (bdev == NULL)
 		return;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	if (status == B_CANCELED || status == B_DEV_CRC_ERROR
 		|| (bdev->state & RUNNING) == 0)
+	// SPDX-SnippetEnd
 		return; // or not running anymore...
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	if (status == B_DEV_STALLED) {
 		// The endpoint is halted in the device, and nothing here clears
 		// that. Resubmitting would only stall again, at once: the
@@ -145,6 +160,7 @@ acl_rx_complete(void* cookie, status_t status, void* data, size_t actual_len)
 		ERROR("%s: endpoint stalled, no longer receiving\n", __func__);
 		return;
 	}
+	// SPDX-SnippetEnd
 
 	if (status != B_OK || actual_len == 0)
 		goto resubmit;
@@ -175,8 +191,12 @@ void
 sco_rx_complete(void* cookie, status_t status, void* data, size_t actual_len)
 {
 	sco_rx_transfer_t* ctx = (sco_rx_transfer_t*)cookie;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	if (status == B_CANCELED)
 		return;
+	// SPDX-SnippetEnd
 
 	if (ctx == NULL)
 		return;
@@ -184,7 +204,11 @@ sco_rx_complete(void* cookie, status_t status, void* data, size_t actual_len)
 	bt_usb_dev* bdev = ctx->bdev;
 	status_t error;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	if ((bdev->state & RUNNING) == 0)
+	// SPDX-SnippetEnd
 		return;
 
 	size_t packetSize = bdev->max_packet_size_iso_in;

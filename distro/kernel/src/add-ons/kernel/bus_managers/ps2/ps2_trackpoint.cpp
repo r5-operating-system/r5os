@@ -34,7 +34,11 @@ const char* kTrackpointPath[4] = {
 status_t
 probe_trackpoint(ps2_dev* dev)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+	// SPDX-License-Identifier: MIT
 	uint8 val[2] = { 0, 0 };
+	// SPDX-SnippetEnd
 
 	TRACE("TRACKPOINT: probe\n");
 	ps2_dev_command(dev, 0xE1, NULL, 0, val, 2);

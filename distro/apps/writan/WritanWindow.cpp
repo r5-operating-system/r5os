@@ -40,6 +40,7 @@
 #include <Roster.h>
 #include <ScrollView.h>
 #include <Spinner.h>
+#include <StringView.h>
 #include <TextView.h>
 #include <TranslationUtils.h>
 #include <TranslatorFormats.h>
@@ -616,20 +617,33 @@ WritanWindow::~WritanWindow()
 }
 
 
+/*!	A BStringView draws its text in B_OP_COPY, a box of the low colour around
+	every letter on the glass; in B_OP_OVER only the letters are drawn.
+*/
+static void
+draw_labels_over(BView* root)
+{
+	for (int32 i = 0; BView* child = root->ChildAt(i); i++) {
+		if (dynamic_cast<BStringView*>(child) != NULL)
+			child->SetDrawingMode(B_OP_OVER);
+		draw_labels_over(child);
+	}
+}
+
+
 void
 WritanWindow::Show()
 {
 	BWindow::Show();
 	if (Lock()) {
-		writan_update_glass();
-		BAppearanceKit::set_view_glass(fMenuBar, true);
-		BAppearanceKit::set_view_glass(fToolbar, true);
-		BAppearanceKit::set_view_glass(fSidePanel, true);
-		BAppearanceKit::set_view_glass(fStatusLine, true);
-		writan_chrome_glass(fMenuBar);
-		writan_chrome_glass(fToolbar);
-		writan_chrome_glass(fSidePanel);
-		writan_chrome_glass(fStatusLine);
+		BAppearanceKit::set_chrome_glass(fMenuBar, true);
+		BAppearanceKit::set_chrome_glass(fToolbar, true);
+		BAppearanceKit::set_chrome_glass(fSidePanel, true);
+		BAppearanceKit::set_chrome_glass(fStatusLine, true);
+		// Labels draw their text over the blur, as menu items do.
+		draw_labels_over(fToolbar);
+		draw_labels_over(fSidePanel);
+		draw_labels_over(fStatusLine);
 		// The ruler moves with every scroll and zoom; it draws its own
 		// background, so it is not glass.
 		// Now the views have their frames: the ruler, the side panel and the
@@ -879,7 +893,7 @@ add_item(BMenu* menu, const char* label, uint32 what, char shortcut = 0,
 void
 WritanWindow::_BuildMenu()
 {
-	fMenuBar = new ChromeMenuBar("menu bar");
+	fMenuBar = new BAppearanceKit::BChromeMenuBar("menu bar");
 
 	BMenu* menu = new BMenu(B_TRANSLATE("File"));
 	add_item(menu, B_TRANSLATE("New"), MSG_NEW, 'N');
@@ -1202,8 +1216,9 @@ letter_button(const char* name, const char* letter, uint16 face,
 BView*
 WritanWindow::_BuildToolbar()
 {
-	fToolbar = new ChromeView("toolbar", B_HORIZONTAL,
-		roundf(6 * be_plain_font->Size() / 12), ChromeView::kEdgeBottom);
+	fToolbar = new BAppearanceKit::BChromeView("toolbar", B_HORIZONTAL,
+		roundf(6 * be_plain_font->Size() / 12),
+		BAppearanceKit::B_CHROME_EDGE_BOTTOM);
 
 	fUndoButton = glyph_button("undo", R5_GLYPH_UNDO, MSG_UNDO,
 		B_TRANSLATE("Undo"));
@@ -1281,21 +1296,21 @@ WritanWindow::_BuildToolbar()
 		.SetInsets(roundf(10 * scale), roundf(8 * scale))
 		.Add(fUndoButton)
 		.Add(fRedoButton)
-		.Add(new ToolbarSeparator())
+		.Add(writan_tool_separator())
 		.Add(styleField)
 		.Add(fFontField)
 		.Add(fSizeField)
-		.Add(new ToolbarSeparator())
+		.Add(writan_tool_separator())
 		.Add(fBoldButton)
 		.Add(fItalicButton)
 		.Add(fUnderlineButton)
 		.Add(fColorButton)
 		.Add(fHighlightButton)
-		.Add(new ToolbarSeparator())
+		.Add(writan_tool_separator())
 		.Add(fAlignment)
 		.Add(bullets)
 		.Add(numbers)
-		.Add(new ToolbarSeparator())
+		.Add(writan_tool_separator())
 		.Add(table)
 		.Add(image)
 		.AddGlue()
@@ -3103,12 +3118,13 @@ WritanWindow::MessageReceived(BMessage* message)
 			break;
 
 		case BAppearanceKit::B_WINDOW_EFFECTS_CHANGED:
-			writan_update_glass();
-			fMenuBar->Invalidate();
-			fToolbar->Invalidate();
-			fSidePanel->Invalidate();
-			fStatusLine->Invalidate();
-			fRuler->Invalidate();
+			// Each view follows the effects itself: the menu bar keeps
+			// whether it is on glass, the others redraw.
+			PostMessage(message, fMenuBar);
+			PostMessage(message, fToolbar);
+			PostMessage(message, fSidePanel);
+			PostMessage(message, fStatusLine);
+			PostMessage(message, fRuler);
 			break;
 		case B_COLORS_UPDATED:
 			// The chrome has a transparent view colour, so Haiku does not

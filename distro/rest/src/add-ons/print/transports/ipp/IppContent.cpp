@@ -33,8 +33,43 @@ readLength(istream& is)
 	short len = 0;
 	is.read((char*)&len, sizeof(short));
 	len = ntohs(len);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The printer writes the length. A failed read, or a length of 0x8000
+	// and up (negative as a short, and far past any IPP value), ends the
+	// response: it moved the stream backwards before (N9 of the network
+	// audit, Dec 2026). The callers then see 0, and input() stops on the
+	// failed stream.
+	if (!is || len < 0) {
+		is.setstate(ios::failbit);
+		return 0;
+	}
+// SPDX-SnippetEnd
 	return len;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// A value of len bytes, read whole or not at all: a short read copied
+// uninitialized memory into the attribute before (N9). Like the code it
+// replaces, the value ends at its first NUL.
+static void
+readString(istream& is, short len, string& out)
+{
+	if (len <= 0)
+		return;
+	string value((size_t)len, '\0');
+	is.read(&value[0], len);
+	if (is.gcount() != len) {
+		is.setstate(ios::failbit);
+		return;
+	}
+	out = value.c_str();
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -150,13 +185,11 @@ IppNamedAttribute::input(istream& is)
 {
 	short len = readLength(is);
 
-	if (0 < len) {
-		char* buffer = new char[len + 1];
-		is.read(buffer, len);
-		buffer[len] = '\0';
-		name = buffer;
-		delete [] buffer;
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	readString(is, len, name);
+// SPDX-SnippetEnd
 
 	return is;
 }
@@ -276,7 +309,7 @@ IppIntegerAttribute::input(istream& is)
 	short len = readLength(is);
 
 	if (len == 4) {
-		int32 raw;
+		int32 raw = 0;
 		is.read((char*)&raw, sizeof(raw));
 		value = (int32)ntohl(raw);
 	} else if (len > 0) {
@@ -469,13 +502,11 @@ IppStringAttribute::input(istream& is)
 
 	short len = readLength(is);
 
-	if (0 < len) {
-		char* buffer = new char[len + 1];
-		is.read(buffer, len);
-		buffer[len] = '\0';
-		text = buffer;
-		delete [] buffer;
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	readString(is, len, text);
+// SPDX-SnippetEnd
 
 	return is;
 }
@@ -535,23 +566,19 @@ IppDoubleStringAttribute::input(istream& is)
 
 	short len = readLength(is);
 
-	if (0 < len) {
-		char* buffer = new char[len + 1];
-		is.read(buffer, len);
-		buffer[len] = '\0';
-		text1 = buffer;
-		delete [] buffer;
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	readString(is, len, text1);
+// SPDX-SnippetEnd
 
 	len = readLength(is);
 
-	if (0 < len) {
-		char* buffer = new char[len + 1];
-		is.read(buffer, len);
-		buffer[len] = '\0';
-		text2 = buffer;
-		delete [] buffer;
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	readString(is, len, text2);
+// SPDX-SnippetEnd
 
 	return is;
 }
@@ -626,8 +653,8 @@ IppResolutionAttribute::input(istream& is)
 	short len = readLength(is);
 
 	if (len == 9) {
-		int32 raw[2];
-		char units;
+		int32 raw[2] = { 0, 0 };
+		char units = 0;
 		is.read((char*)raw, sizeof(raw));
 		is.read(&units, 1);
 		xres = (int32)ntohl(raw[0]);
@@ -718,7 +745,7 @@ IppRangeOfIntegerAttribute::input(istream& is)
 	short len = readLength(is);
 
 	if (len == 8) {
-		int32 raw[2];
+		int32 raw[2] = { 0, 0 };
 		is.read((char*)raw, sizeof(raw));
 		lower = (int32)ntohl(raw[0]);
 		upper = (int32)ntohl(raw[1]);
@@ -850,11 +877,26 @@ IppContent::input(istream& is)
 
 	request_id = ntohl(request_id);
 	char tag;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A printer that never ends its list may not fill memory (N9).
+	const int kMaxAttributes = 4096;
+	int count = 0;
+// SPDX-SnippetEnd
 
 	while (1) {
 
 		if (!is.read((char*)&tag, sizeof(tag)))
 			return is;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (++count > kMaxAttributes) {
+			is.setstate(ios::failbit);
+			return is;
+		}
+// SPDX-SnippetEnd
 
 		if (tag <= 0x0F) {	// delimiter
 

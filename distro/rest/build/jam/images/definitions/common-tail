@@ -46,6 +46,13 @@ AddDirectoryToHaikuImage system non-packaged add-ons Screen\ Savers ;
 AddDirectoryToHaikuImage system non-packaged add-ons Translators ;
 AddDirectoryToHaikuImage system var empty ;
 AddDirectoryToHaikuImage system var log ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# Root's own home (home layout, 9 Dec 2026): find_directory() gives uid 0
+# this folder for every B_USER_* location.
+AddDirectoryToHaikuImage system var root ;
+# SPDX-SnippetEnd
 AddDirectoryToHaikuImage trash : trash.rdef ;
 
 
@@ -63,7 +70,7 @@ include [ FDirName $(HAIKU_BUILD_RULES_DIR) OptionalPackages ] ;
 # SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT
 AddUserToHaikuImage $(HAIKU_ROOT_USER_NAME:E=baron) : 0 : 0
-	: $(HAIKU_ROOT_USER_HOME:E=/boot/home)
+	: $(HAIKU_ROOT_USER_HOME:E=/boot/system/var/root)
 	: $(HAIKU_ROOT_USER_SHELL:E=/bin/bash)
 	: $(HAIKU_ROOT_USER_REAL_NAME:E="Root User") ;
 # SPDX-SnippetEnd

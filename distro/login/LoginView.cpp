@@ -745,13 +745,9 @@ LoginView::AllAttached()
 {
 	BView::AllAttached();
 	_ApplyColors();
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 	// The field that is shown: on the first-start screen the password field
 	// is hidden, and keys typed there were lost (QEMU, 24 Nov 2026).
 	_FocusField();
-// SPDX-SnippetEnd
 }
 
 

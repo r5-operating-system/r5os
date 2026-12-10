@@ -161,15 +161,15 @@ public:
 		area_id							AllocateArea(void **logicalAddress,
 											phys_addr_t *physicalAddress,
 											size_t size, const char *name);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		// The physically contiguous pool AllocateChunk() takes from, so a
 		// host controller can map it once through the DMA layer (DMA.h).
 		status_t						GetChunkPool(
 											phys_addr_t *physicalBase,
 											size_t *size) const;
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 
 		void							NotifyDeviceChange(Device *device,
 											rescan_item **rescanList,
@@ -192,13 +192,21 @@ public:
 
 		void							Explore();
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		// Wake the explore thread now instead of waiting out
 		// USB_DELAY_HUB_EXPLORE. A host controller calls this when a device
 		// has moved onto a bus the current pass already walked. Safe from
 		// inside Explore(): the semaphore is drained before the root-hub
 		// loop, so a release during that loop schedules one more pass.
+		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 David Beckman
+		// SPDX-License-Identifier: MIT
 		void							TriggerExplore()
 											{ release_sem(fExploreSem); }
+		// SPDX-SnippetEnd
 
 private:
 static	int32							ExploreThread(void *data);
@@ -255,7 +263,11 @@ virtual	status_t						CancelQueuedTransfers(Pipe *pipe,
 
 virtual	status_t						NotifyPipeChange(Pipe *pipe,
 											usb_change change);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 virtual	status_t						PlatformResetPort(uint8 index);
+// SPDX-SnippetEnd
 
 		Object *						RootObject() const
 											{ return fRootObject; }
@@ -673,14 +685,22 @@ virtual	status_t						GetDescriptor(uint8 descriptorType,
 
 		Device *						ChildAt(uint8 index) const
 											{ return fChildren[index]; }
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		uint8							PortOf(const Device* child) const;
 		uint8							EnumeratingPort() const
 											{ return fEnumeratingPort; }
+		// SPDX-SnippetEnd
 
 		status_t						UpdatePortStatus(uint8 index);
 		status_t						ResetPort(uint8 index);
 		status_t						DisablePort(uint8 index);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 rainygirl
+		// SPDX-License-Identifier: MIT
 		status_t						PowerCyclePort(uint8 index);
+		// SPDX-SnippetEnd
 
 		void							Explore(change_item **changeList);
 static	void							InterruptCallback(void *cookie,
@@ -704,20 +724,32 @@ private:
 		InterruptPipe *					fInterruptPipe;
 		uint8							fPortCount;
 		uint8							fPowerOnToPowerGood;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		uint16							fHubCharacteristics;
+		// SPDX-SnippetEnd
 
 		usb_port_status					fInterruptStatus[USB_MAX_PORT_COUNT];
 		usb_port_status					fPortStatus[USB_MAX_PORT_COUNT];
 		Device *						fChildren[USB_MAX_PORT_COUNT];
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		bigtime_t						fNextWarmReset[USB_MAX_PORT_COUNT];
 		uint8							fWarmResets[USB_MAX_PORT_COUNT];
 		// the port (1-based) whose device AllocateDevice() is setting up
 		uint8							fEnumeratingPort;
 		uint8							fPlatformResets[USB_MAX_PORT_COUNT];
+		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 rainygirl
+		// SPDX-License-Identifier: MIT
 		uint8							fFailedAttempts[USB_MAX_PORT_COUNT];
 		uint8							fPowerCycleAttempts[USB_MAX_PORT_COUNT];
 		bigtime_t						fIgnoredUntil[USB_MAX_PORT_COUNT];
 		uint8							fRearmCount[USB_MAX_PORT_COUNT];
+		// SPDX-SnippetEnd
 };
 
 

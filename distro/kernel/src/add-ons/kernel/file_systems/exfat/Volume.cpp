@@ -616,9 +616,6 @@ exfat_store_flush(void* cookie, uint64 block, uint32 blocks)
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 status_t
 Volume::FlushDrive()
 {
@@ -642,7 +639,6 @@ exfat_store_drive_flush(void* cookie)
 {
 	return ((Volume*)cookie)->FlushDrive();
 }
-// SPDX-SnippetEnd
 
 
 status_t

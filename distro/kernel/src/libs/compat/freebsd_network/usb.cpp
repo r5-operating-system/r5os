@@ -132,7 +132,11 @@ get_usb_device_attach_arg(struct freebsd_usb_device* device, struct usb_attach_a
 	uaa->info.bDeviceProtocol = device_desc->device_protocol;
 
 	const usb_configuration_info* config = sUSB->get_configuration(device->haiku_usb_device);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	if (config == NULL)
+	// SPDX-SnippetEnd
 		return B_BAD_VALUE;
 
 	// TODO: represent more than just interface[0], but how?

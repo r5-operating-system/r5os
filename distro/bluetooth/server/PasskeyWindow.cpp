@@ -110,6 +110,11 @@ PasskeyWindow::_Build(const BString& name)
 	BLayoutBuilder::Group<> builder(this, B_VERTICAL);
 	builder.SetInsets(B_USE_WINDOW_SPACING);
 
+	// This window belongs to bluetooth_server (uid 0) and pairs a device
+	// for everyone. An answer counts only from its own buttons, and the
+	// buttons only from a real click or key (root services audit R12).
+	AddCommonFilter(r5_admin_new_input_filter());
+
 	if (fCompare) {
 		text = B_TRANSLATE("Does %name% show this number?");
 		text.ReplaceFirst("%name%", name);
@@ -124,13 +129,13 @@ PasskeyWindow::_Build(const BString& name)
 		memset(digits, 0, sizeof(digits));
 
 		fPairButton = new BButton("pair", B_TRANSLATE("Yes, pair"),
-			new BMessage(kMsgPair));
+			_LocalMessage(kMsgPair));
 		builder.Add(new BStringView("text", text))
 			.Add(numberView)
 			.AddGroup(B_HORIZONTAL)
 				.AddGlue()
 				.Add(new BButton("cancel", B_TRANSLATE("No"),
-					new BMessage(kMsgCancel)))
+					_LocalMessage(kMsgCancel)))
 				.Add(fPairButton)
 			.End();
 		SetDefaultButton(fPairButton);
@@ -144,14 +149,14 @@ PasskeyWindow::_Build(const BString& name)
 				fPasskeyText->TextView()->DisallowChar(c);
 		}
 		fPairButton = new BButton("pair", B_TRANSLATE("Pair"),
-			new BMessage(kMsgPair));
+			_LocalMessage(kMsgPair));
 
 		builder.Add(new BStringView("text", text))
 			.Add(fPasskeyText)
 			.AddGroup(B_HORIZONTAL)
 				.AddGlue()
 				.Add(new BButton("cancel", B_TRANSLATE("Cancel"),
-					new BMessage(kMsgCancel)))
+					_LocalMessage(kMsgCancel)))
 				.Add(fPairButton)
 			.End();
 		SetDefaultButton(fPairButton);
@@ -193,12 +198,16 @@ PasskeyWindow::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
 		case kMsgPair:
+			if (!r5_admin_is_local(message))
+				break;
 			_SendReply(true);
 			if (fAnswered)
 				Quit();
 			break;
 
 		case kMsgCancel:
+			if (!r5_admin_is_local(message))
+				break;
 			_SendReply(false);
 			Quit();
 			break;
@@ -208,7 +217,8 @@ PasskeyWindow::MessageReceived(BMessage* message)
 			// 0 started, 1 digit entered, 2 digit erased, 3 cleared,
 			// 4 completed (7.7.49).
 			uint8 type;
-			if (message->FindUInt8("type", &type) != B_OK)
+			if (!r5_admin_is_local(message)
+				|| message->FindUInt8("type", &type) != B_OK)
 				break;
 			if (type == 1)
 				fTyped++;
@@ -235,6 +245,15 @@ PasskeyWindow::QuitRequested()
 	if (!fAnswered)
 		_SendReply(false);
 	return true;
+}
+
+
+/*static*/ BMessage*
+PasskeyWindow::_LocalMessage(uint32 what)
+{
+	BMessage* message = new BMessage(what);
+	r5_admin_mark_local(message);
+	return message;
 }
 
 
@@ -274,6 +293,8 @@ PasskeyWindow::_SendReply(bool accept)
 	}
 
 	BMessage request(BT_MSG_HANDLE_SIMPLE_REQUEST);
+	// bluetooth_server takes a pairing answer only from its own windows
+	r5_admin_mark_local(&request);
 	request.AddInt32("hci_id", fHid);
 	request.AddInt16("eventExpected", HCI_EVENT_CMD_COMPLETE);
 
@@ -342,4 +363,99 @@ PasskeyWindow::_UpdateTyped()
 		text.ReplaceFirst("%count%", count);
 	}
 	fTypedView->SetText(text);
+}
+
+
+// #pragma mark - R5PincodeWindow
+
+
+// The messages of Haiku's PincodeWindow buttons (PincodeWindow.cpp).
+static const uint32 kPincodeAccept = 'acCp';
+static const uint32 kPincodeCancel = 'mVch';
+
+
+R5PincodeWindow::R5PincodeWindow(bdaddr_t address, hci_id hid)
+	:
+	PincodeWindow(address, hid),
+	fAddress(address),
+	fHid(hid),
+	fAnswered(false)
+{
+	AddCommonFilter(r5_admin_new_input_filter());
+
+	BButton* accept = dynamic_cast<BButton*>(FindView("fAcceptButton"));
+	if (accept != NULL) {
+		BMessage* message = new BMessage(kPincodeAccept);
+		r5_admin_mark_local(message);
+		accept->SetMessage(message);
+	}
+	BButton* cancel = dynamic_cast<BButton*>(FindView("fCancelButton"));
+	if (cancel != NULL) {
+		BMessage* message = new BMessage(kPincodeCancel);
+		r5_admin_mark_local(message);
+		cancel->SetMessage(message);
+	}
+}
+
+
+void
+R5PincodeWindow::MessageReceived(BMessage* message)
+{
+	switch (message->what) {
+		case kPincodeAccept:
+		case kPincodeCancel:
+			// Haiku's window would answer the radio for any sender.
+			if (r5_admin_is_local(message))
+				_Answer(message->what == kPincodeAccept);
+			return;
+	}
+	PincodeWindow::MessageReceived(message);
+}
+
+
+void
+R5PincodeWindow::_Answer(bool accept)
+{
+	if (fAnswered)
+		return;
+
+	BMessage request(BT_MSG_HANDLE_SIMPLE_REQUEST);
+	r5_admin_mark_local(&request);
+	request.AddInt32("hci_id", fHid);
+	request.AddInt16("eventExpected", HCI_EVENT_CMD_COMPLETE);
+
+	if (accept) {
+		BTextControl* text = dynamic_cast<BTextControl*>(FindView("fPINCode"));
+		const char* pin = text != NULL ? text->Text() : "";
+		size_t length = strlen(pin);
+		if (length == 0 || length > HCI_PIN_SIZE) {
+			if (text != NULL)
+				text->MarkAsInvalid(true);
+			return;
+		}
+		BluetoothCommand<typed_command(hci_cp_pin_code_reply)>
+			command(OGF_LINK_CONTROL, OCF_PIN_CODE_REPLY);
+		command->bdaddr = fAddress;
+		command->pin_len = (uint8)length;
+		memset(command->pin_code, 0, sizeof(command->pin_code));
+		memcpy(command->pin_code, pin, length);
+		request.AddData("raw command", B_ANY_TYPE, command.Data(),
+			command.Size());
+		request.AddInt16("opcodeExpected",
+			PACK_OPCODE(OGF_LINK_CONTROL, OCF_PIN_CODE_REPLY));
+		memset(command->pin_code, 0, sizeof(command->pin_code));
+	} else {
+		BluetoothCommand<typed_command(hci_cp_pin_code_neg_reply)>
+			command(OGF_LINK_CONTROL, OCF_PIN_CODE_NEG_REPLY);
+		command->bdaddr = fAddress;
+		request.AddData("raw command", B_ANY_TYPE, command.Data(),
+			command.Size());
+		request.AddInt16("opcodeExpected",
+			PACK_OPCODE(OGF_LINK_CONTROL, OCF_PIN_CODE_NEG_REPLY));
+	}
+
+	// Asynchronous: the window does not wait on the server's own looper.
+	be_app_messenger.SendMessage(&request);
+	fAnswered = true;
+	PostMessage(B_QUIT_REQUESTED);
 }

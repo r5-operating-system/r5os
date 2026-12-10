@@ -3,12 +3,16 @@
  * This file may be used under the terms of the MIT License.
  */
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * The R5 change in this file is the SPDX snippet. It is haiku-pi
  * 9799738757 (star row 50), copyright 2026 Witold Bołt. The Haiku copyright
  * and the license above still cover the original work. The snippet is
  * MIT.
  */
+// SPDX-SnippetEnd
 
 
 //! superblock, mounting, etc.
@@ -304,7 +308,11 @@ Volume::Mount(const char* deviceName, uint32 flags)
 	} else {
 		status = B_BAD_VALUE;
 		FATAL(("could not create root node!\n"));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Witold Bołt
+	// SPDX-License-Identifier: MIT
 	}
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-License-Identifier: MIT

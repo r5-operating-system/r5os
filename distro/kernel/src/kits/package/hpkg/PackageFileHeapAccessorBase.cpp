@@ -370,9 +370,9 @@ PackageFileHeapAccessorBase::ReadDataToOutput(off_t offset, size_t size,
 	size_t remainingBytes = size;
 
 	while (remainingBytes > 0) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		status_t error = B_OK;
 #if defined(_KERNEL_MODE) && !defined(_BOOT_MODE)
 		if (!decomp_cache_lookup(this, chunkIndex, uncompressedDataBuffer)) {
@@ -384,9 +384,13 @@ PackageFileHeapAccessorBase::ReadDataToOutput(off_t offset, size_t size,
 		}
 #else
 		error = ReadAndDecompressChunk(chunkIndex,
+		// SPDX-SnippetEnd
 			compressedDataBuffer, uncompressedDataBuffer, scratch);
 		if (error != B_OK)
 			return error;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 #endif
 // SPDX-SnippetEnd
 

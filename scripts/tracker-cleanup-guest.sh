@@ -4,13 +4,13 @@
 #
 # Tracker clean-up round 1 in QEMU, the guest side (#3588, #3214, #3493,
 # #3814, and the crash checks #1873 and #3481).
-# scripts/qemu-tracker-cleanup.py plants this as /boot/home/trtest and starts
+# scripts/qemu-tracker-cleanup.py plants this as /boot/home/users/user/trtest and starts
 # it from the UserBootscript. It says on the serial port what the host has to
 # do ("shot NAME", "key NAME", "keys A B", "click X Y", "rclick X Y",
-# "drag X1 Y1 X2 Y2") and writes its own findings to /boot/home/trtest-out.
+# "drag X1 Y1 X2 Y2") and writes its own findings to /boot/home/users/user/trtest-out.
 
 T=application/x-vnd.Be-TRAK
-out=/boot/home/trtest-out
+out=/boot/home/users/user/trtest-out
 mkdir -p "$out"
 say() { echo "trtest: $*" > /dev/dprintf 2> /dev/null; }
 shot() { sleep 3; say "shot $1"; sleep 3; }
@@ -66,23 +66,23 @@ say "keys alt 3"; sleep 3          # leave bin in list view as found
 close_window bin
 
 # ---- #3493: a symlink keeps its own name -----------------------------------
-mkdir -p /boot/home/linktest
-ln -sf /boot/home /boot/home/linktest/MyLink
-ln -sf /boot/system /boot/home/linktest/SysLink
-ln -sf /boot/home/config /boot/home/linktest/ConfLink
-open /boot/home/linktest; sleep 8
+mkdir -p /boot/home/users/user/linktest
+ln -sf /boot/home /boot/home/users/user/linktest/MyLink
+ln -sf /boot/system /boot/home/users/user/linktest/SysLink
+ln -sf /boot/home/users/user/config /boot/home/users/user/linktest/ConfLink
+open /boot/home/users/user/linktest; sleep 8
 say "keys alt 3"; sleep 4
 shot 3493-links
 close_window linktest
 
 # ---- #3814: label width in icon view ----------------------------------------
-mkdir -p /boot/home/labeltest
+mkdir -p /boot/home/users/user/labeltest
 i=10
 while [ $i -lt 80 ]; do
-	: > "/boot/home/labeltest/A rather long file name, number $i, for the label width test.txt"
+	: > "/boot/home/users/user/labeltest/A rather long file name, number $i, for the label width test.txt"
 	i=$((i + 1))
 done
-open /boot/home/labeltest; sleep 8
+open /boot/home/users/user/labeltest; sleep 8
 say "keys alt 3"; sleep 4          # list view first, as in the report
 shot 3814-list
 say "keys alt 1"; sleep 5
@@ -97,19 +97,19 @@ pic=$(find /boot/system -name '*.jpg' 2> /dev/null | head -1)
 [ -z "$pic" ] && pic=$(find /boot/system -name '*.png' -size +20k 2> /dev/null | head -1)
 [ -z "$pic" ] && pic=$(find /boot/system -name '*.png' 2> /dev/null | head -1)
 note "3214 picture: $pic"
-mkdir -p /boot/home/thumbtest
-cp "$pic" /boot/home/thumbtest/photo.jpg
-open /boot/home/thumbtest; sleep 6
+mkdir -p /boot/home/users/user/thumbtest
+cp "$pic" /boot/home/users/user/thumbtest/photo.jpg
+open /boot/home/users/user/thumbtest; sleep 6
 say "keys alt 1"; sleep 10         # icon view; the thumbnail job runs
 shot 3214-photo
-note "2027 photo thumbnail attributes: $(listattr /boot/home/thumbtest/photo.jpg 2> /dev/null | grep -c Media:Thumbnail)"
-first=$(ls -i /boot/home/thumbtest/photo.jpg | awk '{print $1}')
-rm /boot/home/thumbtest/photo.jpg; sleep 1
+note "2027 photo thumbnail attributes: $(listattr /boot/home/users/user/thumbtest/photo.jpg 2> /dev/null | grep -c Media:Thumbnail)"
+first=$(ls -i /boot/home/users/user/thumbtest/photo.jpg | awk '{print $1}')
+rm /boot/home/users/user/thumbtest/photo.jpg; sleep 1
 reused=no
 k=0
 while [ $k -lt 40 ]; do
-	echo "text $k" > "/boot/home/thumbtest/new$k.txt"
-	ino=$(ls -i "/boot/home/thumbtest/new$k.txt" | awk '{print $1}')
+	echo "text $k" > "/boot/home/users/user/thumbtest/new$k.txt"
+	ino=$(ls -i "/boot/home/users/user/thumbtest/new$k.txt" | awk '{print $1}')
 	if [ "$ino" = "$first" ]; then
 		reused="yes (new$k.txt)"
 		break
@@ -122,22 +122,22 @@ shot 3214-after
 close_window thumbtest
 
 # ---- Tracker 2027, step 2: folder sizes --------------------------------------
-mkdir -p /boot/home/sizetest/big /boot/home/sizetest/small
-dd if=/dev/zero of=/boot/home/sizetest/big/blob bs=1048576 count=20 \
+mkdir -p /boot/home/users/user/sizetest/big /boot/home/users/user/sizetest/small
+dd if=/dev/zero of=/boot/home/users/user/sizetest/big/blob bs=1048576 count=20 \
 	2> /dev/null
-echo small > /boot/home/sizetest/small/note.txt
-open /boot/home/sizetest; sleep 6
+echo small > /boot/home/users/user/sizetest/small/note.txt
+open /boot/home/users/user/sizetest; sleep 6
 say "keys alt 3"; sleep 10        # list view; the sizes are counted
 shot 2027-foldersize
 say "keys alt a"; sleep 3         # the count line adds the selection size
 shot 2027-foldersize-selection
-note "2027 folder sizes: du big $(du -sk /boot/home/sizetest/big | cut -f1) KB"
+note "2027 folder sizes: du big $(du -sk /boot/home/users/user/sizetest/big | cut -f1) KB"
 close_window sizetest
 
 # ---- Tracker 2027, step 4: rename many --------------------------------------
-mkdir -p /boot/home/renametest
-for f in a.txt b.txt c.jpg d.txt e.png; do echo "$f" > "/boot/home/renametest/$f"; done
-open /boot/home/renametest; sleep 6
+mkdir -p /boot/home/users/user/renametest
+for f in a.txt b.txt c.jpg d.txt e.png; do echo "$f" > "/boot/home/users/user/renametest/$f"; done
+open /boot/home/users/user/renametest; sleep 6
 say "keys alt 3"; sleep 4
 say "keys alt a"; sleep 2
 say "key f2"; sleep 2
@@ -146,9 +146,9 @@ for k in t r i p; do say "key $k"; sleep 1; done
 shot 2027-rename-hint
 say "key ret"; sleep 4
 shot 2027-rename-done
-note "2027 rename: $(ls /boot/home/renametest | tr '\n' ' ')"
+note "2027 rename: $(ls /boot/home/users/user/renametest | tr '\n' ' ')"
 say "keys alt z"; sleep 4         # one undo step puts all back
-note "2027 rename undo: $(ls /boot/home/renametest | tr '\n' ' ')"
+note "2027 rename undo: $(ls /boot/home/users/user/renametest | tr '\n' ' ')"
 close_window renametest
 
 # ---- Tracker 2027, step 1: thumbnails on a disk without attributes ----------
@@ -156,7 +156,7 @@ close_window renametest
 # r5_thumbnailer; the cache path is only used off BFS, so here we check the
 # helper ran and wrote the attribute.
 note "2027 thumbnailer: $(roster 2> /dev/null | grep -c R5-Thumbnailer) running"
-note "2027 cache: $(ls /boot/home/config/cache/thumbnails 2> /dev/null | wc -l) files"
+note "2027 cache: $(ls /boot/home/users/user/config/cache/thumbnails 2> /dev/null | wc -l) files"
 
 # ---- #3481: Tracker while packages are removed -------------------------------
 open /system/packages; sleep 8
@@ -207,9 +207,9 @@ if [ -n "$f" ]; then
 fi
 note "1873 tracker: $(tracker_alive)"
 
-ls -l /boot/home/Desktop >> "$out/notes.txt" 2>&1
+ls -l /boot/home/users/user/Desktop >> "$out/notes.txt" 2>&1
 r=0
-for f in /boot/home/Desktop/*.report; do
+for f in /boot/home/users/user/Desktop/*.report; do
 	[ -f "$f" ] || continue
 	r=$((r + 1))
 	cp "$f" "$out/report-$r.txt"

@@ -5,7 +5,9 @@
  * Bluetooth Classic HID host, HID profile 1.1.1 over BR/EDR L2CAP. Only a
  * device that is paired and encrypted gets a report descriptor
  * (DeviceReady() comes from SDPClient after Encryption Change), and only
- * then are its reports passed on. Reports are not logged.
+ * then are its reports passed on. The descriptor goes when that link goes
+ * (LinkDown()), and a device that is not paired cannot open a channel.
+ * Reports are not logged.
  */
 
 
@@ -96,7 +98,9 @@ HIDHost::HIDHost()
 	fOutputThread(-1),
 	fQuitting(false),
 	fLEOutputHook(NULL),
-	fLEOutputCookie(NULL)
+	fLEOutputCookie(NULL),
+	fPairedCheck(NULL),
+	fPairedCookie(NULL)
 {
 	for (int i = 0; i < 2; i++) {
 		fListenSockets[i] = -1;
@@ -282,6 +286,34 @@ HIDHost::DeviceReady(const bdaddr_t& address, const uint8* descriptor,
 }
 
 
+void
+HIDHost::SetPairedCheck(PairedCheck check, void* cookie)
+{
+	BAutolock locker(fLock);
+	fPairedCheck = check;
+	fPairedCookie = cookie;
+}
+
+
+void
+HIDHost::LinkDown(const bdaddr_t& address)
+{
+	if (fControlNode < 0)
+		return;
+
+	BAutolock locker(fLock);
+	Session* session = _FindLocked(address);
+	if (session == NULL)
+		return;
+
+	// The descriptor belonged to that encrypted link only.
+	free(session->descriptor);
+	session->descriptor = NULL;
+	session->descriptorLength = 0;
+	_CloseLocked(session);
+}
+
+
 /*static*/ bool
 HIDHost::FindReportDescriptor(const uint8* list, size_t listLength,
 	const uint8** _start, size_t* _length)
@@ -414,6 +446,26 @@ HIDHost::_Listen(uint16 psm)
 			if (fQuitting)
 				break;
 			snooze(100000);
+			continue;
+		}
+
+		// Only a paired device may open a HID channel. Others were kept
+		// without a reader or timeout and filled all 64 sessions. The check
+		// takes the server's device lock, so not under fLock. A paired
+		// address alone starts nothing: the report descriptor comes only
+		// with DeviceReady() after Encryption Change, and LinkDown() takes
+		// it away again (N4 of the network audit, Dec 2026).
+		PairedCheck check;
+		void* cookie;
+		{
+			BAutolock locker(fLock);
+			check = fPairedCheck;
+			cookie = fPairedCookie;
+		}
+		if (check == NULL || !check(peer.l2cap_bdaddr, cookie)) {
+			syslog(LOG_NOTICE, "bluetooth_hid: PSM %#x refused, the device "
+				"is not paired", psm);
+			close(fd);
 			continue;
 		}
 

@@ -173,10 +173,14 @@ send_syslog_message(syslog_context *context, int priority, const char *text,
 	// SPDX-License-Identifier: MIT
 	va_list formatArgs;
 	va_copy(formatArgs, args);
+	// SPDX-SnippetEnd
 	int length = vsnprintf(message.message, sizeof(buffer)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		- sizeof(syslog_message), text, formatArgs);
 	va_end(formatArgs);
-	// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 	if (message.message + length - buffer < (int32)sizeof(buffer)) {
 		if (length == 0 || message.message[length - 1] != '\n')
 			message.message[length++] = '\n';

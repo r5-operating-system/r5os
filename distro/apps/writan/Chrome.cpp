@@ -40,55 +40,6 @@
 namespace Writan {
 
 
-static bool sGlass = false;
-
-
-bool
-writan_glass()
-{
-	return sGlass;
-}
-
-
-void
-writan_update_glass()
-{
-	sGlass = BAppearanceKit::window_effects_active()
-		&& (BAppearanceKit::window_effects()
-			& BAppearanceKit::B_WINDOW_FROSTED_GLASS) != 0;
-}
-
-
-void
-writan_fill_chrome(BView* view, BRect frame)
-{
-	if (sGlass) {
-		// app_server leaves the background to the blur; what is drawn on
-		// top keeps its alpha (docs/LIBR5.md, "Window effects").
-		view->SetDrawingMode(B_OP_ALPHA);
-		view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
-		return;
-	}
-	view->SetDrawingMode(B_OP_COPY);
-	view->SetHighColor(ui_color(B_PANEL_BACKGROUND_COLOR));
-	view->FillRect(frame);
-}
-
-
-void
-writan_chrome_glass(BView* root)
-{
-	for (int32 i = 0; BView* child = root->ChildAt(i); i++) {
-		if (child->ViewColor() == B_TRANSPARENT_COLOR)
-			child->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-		if (dynamic_cast<BStringView*>(child) != NULL)
-			child->SetDrawingMode(B_OP_OVER);
-		BAppearanceKit::set_view_glass(child, true);
-		writan_chrome_glass(child);
-	}
-}
-
-
 static rgb_color
 hairline_color()
 {
@@ -96,164 +47,17 @@ hairline_color()
 }
 
 
-// #pragma mark - ChromeMenuBar
-
-
-ChromeMenuBar::ChromeMenuBar(const char* name)
-	:
-	BMenuBar(name)
+BAppearanceKit::BToolSeparator*
+writan_tool_separator()
 {
-}
-
-
-void
-ChromeMenuBar::AttachedToWindow()
-{
-	BMenuBar::AttachedToWindow();
-	// BMenuBar is transparent and draws its own background; on glass it
-	// does not, so app_server fills it (at alpha 0 under the glass).
-	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-}
-
-
-void
-ChromeMenuBar::Draw(BRect updateRect)
-{
-	if (!writan_glass()) {
-		BMenuBar::Draw(updateRect);
-		return;
-	}
-	// app_server erased the bar at alpha 0 for the blur; the titles are
-	// drawn over it (BMenuItem uses B_OP_OVER).
-	DrawItems(updateRect);
-	BRect bounds = Bounds();
-	SetHighColor(hairline_color());
-	StrokeLine(bounds.LeftBottom(), bounds.RightBottom());
-}
-
-
-// #pragma mark - ToolbarSeparator
-
-
-ToolbarSeparator::ToolbarSeparator()
-	:
-	BView("separator", B_WILL_DRAW)
-{
-}
-
-
-void
-ToolbarSeparator::AttachedToWindow()
-{
-	BView::AttachedToWindow();
-	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-}
-
-
-void
-ToolbarSeparator::Draw(BRect updateRect)
-{
-	(void)updateRect;
-	BRect bounds = Bounds();
-	float x = floorf((bounds.left + bounds.right) / 2);
-	float height = roundf(20 * be_plain_font->Size() / 12);
-	float top = floorf((bounds.top + bounds.bottom + 1 - height) / 2);
-	SetDrawingMode(B_OP_ALPHA);
-	SetHighColor(hairline_color());
-	StrokeLine(BPoint(x, top), BPoint(x, top + height - 1));
-}
-
-
-BSize
-ToolbarSeparator::MinSize()
-{
-	// 1 wide with 4 on each side at the standard font size; the
-	// toolbar's spacing adds the rest.
+	// The shared separator draws its line 3 in from the top and the bottom,
+	// so the view is that much higher than the line.
 	float scale = be_plain_font->Size() / 12;
-	return BSize(roundf(8 * scale), roundf(20 * scale));
-}
-
-
-BSize
-ToolbarSeparator::MaxSize()
-{
-	return MinSize();
-}
-
-
-BSize
-ToolbarSeparator::PreferredSize()
-{
-	return MinSize();
-}
-
-
-// #pragma mark - ChromeView
-
-
-ChromeView::ChromeView(const char* name, orientation direction,
-	float spacing, edge line)
-	:
-	BGroupView(name, direction, spacing),
-	fEdge(line)
-{
-	SetFlags(Flags() | B_WILL_DRAW | B_FRAME_EVENTS);
-}
-
-
-void
-ChromeView::AttachedToWindow()
-{
-	BGroupView::AttachedToWindow();
-	// app_server fills the view with this colour, at alpha 0 when the
-	// glass is on; a transparent view would keep stale pixels after a
-	// theme change when no blur is drawn.
-	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-	SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
-}
-
-
-void
-ChromeView::Draw(BRect updateRect)
-{
-	writan_fill_chrome(this, updateRect);
-	BRect bounds = Bounds();
-	SetHighColor(hairline_color());
-	switch (fEdge) {
-		case kEdgeBottom:
-			StrokeLine(bounds.LeftBottom(), bounds.RightBottom());
-			break;
-		case kEdgeTop:
-			StrokeLine(bounds.LeftTop(), bounds.RightTop());
-			break;
-		case kEdgeLeft:
-			StrokeLine(bounds.LeftTop(), bounds.LeftBottom());
-			break;
-		default:
-			break;
-	}
-	SetDrawingMode(B_OP_COPY);
-}
-
-
-void
-ChromeView::FrameResized(float width, float height)
-{
-	BGroupView::FrameResized(width, height);
-	Invalidate();
-}
-
-
-void
-ChromeView::MessageReceived(BMessage* message)
-{
-	switch (message->what) {
-		case B_COLORS_UPDATED:
-		case BAppearanceKit::B_WINDOW_EFFECTS_CHANGED:
-			Invalidate();
-			break;
-	}
-	BGroupView::MessageReceived(message);
+	BAppearanceKit::BToolSeparator* separator
+		= new BAppearanceKit::BToolSeparator();
+	separator->SetExplicitSize(BSize(roundf(8 * scale),
+		roundf(20 * scale) + 2 * roundf(3 * scale) - 1));
+	return separator;
 }
 
 
@@ -262,7 +66,7 @@ ChromeView::MessageReceived(BMessage* message)
 
 // BSlider::Draw() fills the space around its bar with the view colour in
 // B_OP_COPY, an opaque box on the glass. The status line's slider leaves
-// that to app_server (it is a glass view, writan_chrome_glass()) and draws
+// that to app_server (it is a glass view, set_chrome_glass()) and draws
 // only the bar and the thumb.
 class GlassSlider : public BSlider {
 public:
@@ -706,8 +510,9 @@ public:
 
 StatusLine::StatusLine()
 	:
-	ChromeView("status line", B_HORIZONTAL,
-		roundf(16 * be_plain_font->Size() / 12), kEdgeTop)
+	BChromeView("status line", B_HORIZONTAL,
+		roundf(16 * be_plain_font->Size() / 12),
+		BAppearanceKit::B_CHROME_EDGE_TOP)
 {
 	fPage = new BStringView("page", "");
 	fWords = new BStringView("words", "");
@@ -758,7 +563,7 @@ StatusLine::StatusLine()
 void
 StatusLine::AttachedToWindow()
 {
-	ChromeView::AttachedToWindow();
+	BChromeView::AttachedToWindow();
 	fZoom->SetTarget(Window());
 	static_cast<BControl*>(fZoomOut)->SetTarget(Window());
 	static_cast<BControl*>(fZoomIn)->SetTarget(Window());
@@ -768,7 +573,7 @@ StatusLine::AttachedToWindow()
 void
 StatusLine::AllAttached()
 {
-	ChromeView::AllAttached();
+	BChromeView::AllAttached();
 	UpdateColors();
 }
 
@@ -834,8 +639,8 @@ static const uint32 kMsgFindOption = 'fbop';
 
 FindBar::FindBar()
 	:
-	ChromeView("find bar", B_HORIZONTAL, roundf(6 * be_plain_font->Size()
-		/ 12), kEdgeBottom)
+	BChromeView("find bar", B_HORIZONTAL, roundf(6 * be_plain_font->Size()
+		/ 12), BAppearanceKit::B_CHROME_EDGE_BOTTOM)
 {
 	float scale = be_plain_font->Size() / 12;
 	fFind = new BTextControl("find", NULL, "", new BMessage(MSG_FIND_NEXT));
@@ -869,11 +674,11 @@ FindBar::FindBar()
 		.Add(fCount)
 		.Add(previous)
 		.Add(next)
-		.Add(new ToolbarSeparator())
+		.Add(writan_tool_separator())
 		.Add(fReplace)
 		.Add(replace)
 		.Add(replaceAll)
-		.Add(new ToolbarSeparator())
+		.Add(writan_tool_separator())
 		.Add(fMatchCase)
 		.Add(fWholeWords)
 		.AddGlue()
@@ -884,7 +689,7 @@ FindBar::FindBar()
 void
 FindBar::AttachedToWindow()
 {
-	ChromeView::AttachedToWindow();
+	BChromeView::AttachedToWindow();
 	// Every control speaks to the window.
 }
 
@@ -892,7 +697,7 @@ FindBar::AttachedToWindow()
 void
 FindBar::MessageReceived(BMessage* message)
 {
-	ChromeView::MessageReceived(message);
+	BChromeView::MessageReceived(message);
 }
 
 

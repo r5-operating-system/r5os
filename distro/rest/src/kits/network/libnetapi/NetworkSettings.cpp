@@ -34,6 +34,7 @@
 #include <R5Admin.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 // SPDX-SnippetEnd
 #include <File.h>
 #include <FindDirectory.h>
@@ -742,6 +743,22 @@ BNetworkSettings::_Save(const char* name)
 			: adapter.ConvertToDriverSettings(
 				_Path(path, kNetworksSettingsName).Path(),
 				kNetworksTemplate, networks);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The saved Wi-Fi passwords are root's alone (accounts and privilege
+		// audit P10). net_server writes this file itself as uid 0.
+		if (!viaLogin && status == B_OK) {
+			int fd = open(_Path(path, kNetworksSettingsName).Path(),
+				O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+			if (fd >= 0) {
+				struct stat st;
+				if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode))
+					fchmod(fd, 0600);
+				close(fd);
+			}
+		}
+// SPDX-SnippetEnd
 	}
 	if (name == NULL || strcmp(name, kServicesSettingsName) == 0) {
 		status = viaLogin

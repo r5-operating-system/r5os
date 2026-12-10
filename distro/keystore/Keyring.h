@@ -1,6 +1,9 @@
 /*
  * Copyright 2012, Michael Lotz, mmlr@mlotz.ch. All Rights Reserved.
  * Distributed under the terms of the MIT License.
+ *
+ * R5 Operating System changes (2026) are MIT, wrapped in SPDX-Snippet
+ * markers. The notice above still applies to the rest of the file.
  */
 #ifndef _KEYRING_H
 #define _KEYRING_H
@@ -8,6 +11,11 @@
 
 #include <Key.h>
 #include <Message.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Security.h>
+// SPDX-SnippetEnd
 
 
 class Keyring {
@@ -61,6 +69,16 @@ static	int							Compare(const BString* name,
 private:
 		status_t					_EncryptToFlatBuffer();
 		status_t					_DecryptFromFlatBuffer();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		status_t					_DeriveSealKey(const BMessage& keyMessage,
+										const uint8* salt,
+										const BSecurityKit::BPasswordHash
+											::Parameters& params);
+		status_t					_NewSealKey(const BMessage& keyMessage);
+		void						_WipeSecrets();
+// SPDX-SnippetEnd
 
 		BString						fName;
 		BMallocIO					fFlatBuffer;
@@ -70,6 +88,15 @@ private:
 		bool						fHasUnlockKey;
 		bool						fUnlocked;
 		bool						fModified;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Accounts and privilege audit P13: the key that seals the keyring
+		// with its own password, derived with Argon2id, kept while unlocked.
+		BSecurityKit::BSecureBuffer	fSealKey;
+		uint8						fSealSalt[16];
+		BSecurityKit::BPasswordHash::Parameters fSealParams;
+// SPDX-SnippetEnd
 };
 
 

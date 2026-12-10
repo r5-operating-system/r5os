@@ -13,7 +13,11 @@
 #include "HIDReport.h"
 #include "HIDReportItem.h"
 #include "HIDWriter.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+// SPDX-License-Identifier: MIT
 #include "InputReadyLine.h"
+// SPDX-SnippetEnd
 #include "ProtocolHandler.h"
 
 #include <usb/USB_hid.h>
@@ -28,8 +32,12 @@
 // As specified in https://learn.microsoft.com/en-us/windows-hardware/design/component-guidelines/touchscreen-required-hid-top-level-collections
 #define HID_USAGE_MICROSOFT_THQA_CERTIFICATE 0xC5
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+// SPDX-License-Identifier: MIT
 // Poll interval of the input ready line while no report is ready.
 static const bigtime_t kInputReadyPollInterval = 1000;
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
@@ -43,16 +51,28 @@ static const bigtime_t kInputIdleThreshold = 1000000;
 
 
 HIDDevice::HIDDevice(uint16 descriptorAddress, i2c_device_interface* i2c,
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+	// SPDX-License-Identifier: MIT
 	i2c_device i2cCookie, InputReadyLine* inputReady)
+	// SPDX-SnippetEnd
 	:	fStatus(B_NO_INIT),
 		fTransferLastschedule(0),
 		fTransferScheduled(0),
 		fTransferBufferSize(0),
 		fTransferBuffer(NULL),
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+		// SPDX-License-Identifier: MIT
 		fInputReady(inputReady),
+		// SPDX-SnippetEnd
 		fOpenCount(0),
 		fRemoved(false),
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		fLoggedInputs(0),
+		// SPDX-SnippetEnd
 		fParser(this),
 		fProtocolHandlerCount(0),
 		fProtocolHandlerList(NULL),
@@ -151,9 +171,13 @@ HIDDevice::HIDDevice(uint16 descriptorAddress, i2c_device_interface* i2c,
 	for (uint32 i = 0; i < fParser.CountReports(HID_REPORT_TYPE_FEATURE); i++) {
 		HIDReport *report = fParser.ReportAt(HID_REPORT_TYPE_FEATURE, i);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		// The input mode is set when the touchpad handler is opened. Reading
 		// it here timed out on the 5625U (4 bytes, TX abort) and the pad
 		// never left its boot mode.
+		// SPDX-SnippetEnd
 
 		// we do nothing with this value other than debugging
 		// perhaps we can get rid of this in a future patch
@@ -165,7 +189,11 @@ HIDDevice::HIDDevice(uint16 descriptorAddress, i2c_device_interface* i2c,
 			if (result != B_OK)
 				continue;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			if (latencyMode->Extract() == B_OK && latencyMode->Valid()) {
+			// SPDX-SnippetEnd
 				uint32 value = latencyMode->Data();
 				TRACE_ALWAYS("Current latency mode:%d\n", value);
 				report->DoneProcessing();
@@ -214,7 +242,11 @@ HIDDevice::~HIDDevice()
 	}
 
 	free(fTransferBuffer);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+	// SPDX-License-Identifier: MIT
 	delete fInputReady;
+	// SPDX-SnippetEnd
 }
 
 
@@ -238,8 +270,8 @@ HIDDevice::Close(ProtocolHandler *handler)
 	// whole screen to sleep while the others stayed open, and Open()
 	// never woke it again. Some devices also do not wake from a SET_POWER
 	// sleep the way the specification says.
-	atomic_add(&fOpenCount, -1);
 	// SPDX-SnippetEnd
+	atomic_add(&fOpenCount, -1);
 
 	return B_OK;
 }
@@ -263,6 +295,9 @@ HIDDevice::MaybeScheduleTransfer(HIDReport *report)
 		return B_OK;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+	// SPDX-License-Identifier: MIT
 	if (fInputReady != NULL && report->Type() == HID_REPORT_TYPE_INPUT) {
 		// Read the input register only when the device has a report ready.
 		// Some devices return their last report again otherwise, and a
@@ -272,6 +307,7 @@ HIDDevice::MaybeScheduleTransfer(HIDReport *report)
 				atomic_set(&fTransferScheduled, 0);
 				return B_DEV_NOT_READY;
 			}
+	// SPDX-SnippetEnd
 
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -284,15 +320,27 @@ HIDDevice::MaybeScheduleTransfer(HIDReport *report)
 				interval = kInputReadyWarmInterval;
 
 			status_t status = snooze_etc(interval,
-				B_SYSTEM_TIMEBASE, B_RELATIVE_TIMEOUT | B_CAN_INTERRUPT);
 			// SPDX-SnippetEnd
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+				// SPDX-License-Identifier: MIT
+				B_SYSTEM_TIMEBASE, B_RELATIVE_TIMEOUT | B_CAN_INTERRUPT);
 			if (status == B_INTERRUPTED) {
 				atomic_set(&fTransferScheduled, 0);
 				return status;
 			}
 		}
+				// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		fTransferLastschedule = system_time();
+		// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+	// SPDX-License-Identifier: MIT
 	}
+	// SPDX-SnippetEnd
 
 	status_t status = _FetchBuffer((uint8*)&fDescriptor.wInputRegister,
 		sizeof(fDescriptor.wInputRegister), fTransferBuffer, fDescriptor.wMaxInputLength);

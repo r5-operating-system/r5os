@@ -460,8 +460,8 @@ efi_disabled_by_settings()
 
 
 /*!	Test only (docs/EFI-RUNTIME.md): with "fault_test true" in
-	~/config/settings/kernel/drivers/efi, jump once into an unmapped page of
-	the firmware address space, as broken firmware would, and log whether
+	/boot/system/settings/kernel/drivers/efi, jump once into an unmapped
+	page of the firmware address space, as broken firmware would, and log whether
 	the kernel's firmware-fault hook brought the call back. The module keeps
 	working afterwards; a real fault turns it off.
 */

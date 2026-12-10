@@ -29,6 +29,14 @@
 #include <util/kernel_cpp.h>
 
 #include <locks.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_trusted_add_on.h>
+
+// Defined in elf_load_image.cpp: load_image() checks the library it opens.
+extern bool gR5CheckDlopenLibrary;
+// SPDX-SnippetEnd
 
 #include "add_ons.h"
 #include "commpage.h"
@@ -673,7 +681,24 @@ load_library(char const *path, uint32 flags, bool addOn, void* caller,
 		}
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// dlopen() with a path in a uid 0 team: the same rule as for add-ons,
+	// except that the name may be a soname link (r5_trusted_add_on.h). A
+	// bare name is searched in the system folders. load_image() checks the
+	// file it opened (review C, 9 Dec 2026: a check of the path here, before
+	// that open, could be raced). sLock is held, so the flag covers only
+	// this image, not the dependencies loaded below.
+	gR5CheckDlopenLibrary = !addOn && strchr(path, '/') != NULL;
+// SPDX-SnippetEnd
+
 	status = load_image(path, type, rpath, runpath, requestingObjectPath, &image);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	gR5CheckDlopenLibrary = false;
+// SPDX-SnippetEnd
 	if (status < B_OK) {
 		KTRACE("rld: load_library(\"%s\") failed to load container: %s", path,
 			strerror(status));

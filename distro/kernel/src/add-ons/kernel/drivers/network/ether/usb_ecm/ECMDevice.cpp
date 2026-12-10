@@ -270,18 +270,30 @@ ECMDevice::Control(uint32 op, void *buffer, size_t length)
 		// The buffer is a user address when a program calls the ioctl, and a
 		// kernel address when the network stack does. user_memcpy() handles
 		// both; a plain load or store faults on a user page under SMAP.
+		// SPDX-SnippetEnd
 		case ETHER_GETADDR:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			return user_memcpy(buffer, &fMACAddress, sizeof(fMACAddress));
+			// SPDX-SnippetEnd
 
 		case ETHER_GETFRAMESIZE:
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		{
 			uint32 frameSize = fMaxSegmentSize;
 			if (length < sizeof(frameSize))
 				return B_BAD_VALUE;
 			return user_memcpy(buffer, &frameSize, sizeof(frameSize));
 		}
+		// SPDX-SnippetEnd
 
 		case ETHER_SET_LINK_STATE_SEM:
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		{
 			sem_id semaphore;
 			if (length < sizeof(semaphore))
@@ -289,21 +301,33 @@ ECMDevice::Control(uint32 op, void *buffer, size_t length)
 			if (user_memcpy(&semaphore, buffer, sizeof(semaphore)) != B_OK)
 				return B_BAD_ADDRESS;
 			fLinkStateChangeSem = semaphore;
+		// SPDX-SnippetEnd
 			return B_OK;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		}
+		// SPDX-SnippetEnd
 
 		case ETHER_GET_LINK_STATE:
 		{
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			ether_link_state state;
 			if (length < sizeof(state))
 				return B_BAD_VALUE;
 			state.media = IFM_ETHER | IFM_FULL_DUPLEX
+			// SPDX-SnippetEnd
 				| (fHasConnection ? IFM_ACTIVE : 0);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			state.quality = 1000;
 			state.speed = fDownstreamSpeed;
 			return user_memcpy(buffer, &state, sizeof(state));
+			// SPDX-SnippetEnd
 		}
-		// SPDX-SnippetEnd
 
 		default:
 			TRACE_ALWAYS("unsupported ioctl %" B_PRIu32 "\n", op);
@@ -623,16 +647,28 @@ ECMDevice::_NotifyCallback(void *cookie, int32 status, void *data,
 
 	if (status != B_OK) {
 		TRACE_ALWAYS("device status error 0x%08" B_PRIx32 "\n", status);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		// Only a stall needs clearing. Other errors mostly mean the device
 		// is going away, and a control request would hold up its removal.
+		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		if (status == B_DEV_STALLED && !device->fRemoved
 			&& gUSBModule->clear_feature(device->fNotifyEndpoint,
 				USB_FEATURE_ENDPOINT_HALT) != B_OK)
+		// SPDX-SnippetEnd
 			TRACE_ALWAYS("failed to clear halt state in notify hook\n");
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		if (device->fRemoved) {
 			atomic_add(&device->fInsideNotify, -1);
 			return;
 		}
+		// SPDX-SnippetEnd
 	}
 
 	// schedule next notification buffer

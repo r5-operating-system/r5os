@@ -25,10 +25,10 @@
 T=application/x-vnd.Be-TRAK
 Z=application/x-vnd.haiku.zip-o-matic
 zo=/boot/system/add-ons/Tracker/ZipOMatic
-out=/boot/home/trtest-out
-tc=/boot/home/trcopy
-wt=/boot/home/archive_writer_test
-z=/boot/home/aw
+out=/boot/home/users/user/trtest-out
+tc=/boot/home/users/user/trcopy
+wt=/boot/home/users/user/archive_writer_test
+z=/boot/home/users/user/aw
 base=/boot/system/var/r5-archives
 mkdir -p "$out"
 chmod +x $tc $wt

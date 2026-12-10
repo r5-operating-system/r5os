@@ -14,7 +14,7 @@
 # driven with hey: the messages its controls send (the Fit menu, the right
 # click on a card), to the view named "wallpaper" of the Settings window.
 
-out=/boot/home/mstests
+out=/boot/home/users/user/mstests
 mkdir -p "$out"
 say() { echo "mstest: $*" > /dev/dprintf 2> /dev/null; }
 note() { echo "$*" >> "$out/notes.txt"; }
@@ -67,7 +67,7 @@ say shot solid-second
 other_picture solid-second
 
 note "Desktop attribute"
-listattr -l /boot/home/Desktop >> "$out/notes.txt" 2>&1
+listattr -l /boot/home/users/user/Desktop >> "$out/notes.txt" 2>&1
 grep -a "wallpaper\|multi_screen\|bgndimg" /var/log/syslog \
 	>> "$out/notes.txt" 2>&1
 ls -l "$out" >> "$out/notes.txt" 2>&1

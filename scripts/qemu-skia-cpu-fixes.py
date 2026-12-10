@@ -478,8 +478,8 @@ def main():
         handle.write(guest)
     with open(os.path.join(stage, "UserBootscript"), "w",
               newline="\n") as handle:
-        handle.write("#!/bin/sh\n/bin/sh /boot/home/stabtest "
-                     "> /boot/home/stabtest.txt 2>&1 &\n")
+        handle.write("#!/bin/sh\n/bin/sh /boot/home/users/user/stabtest "
+                     "> /boot/home/users/user/stabtest.txt 2>&1 &\n")
     with open(os.path.join(stage, "radeon_hd"), "w", newline="\n") as handle:
         handle.write(os.environ.get(
             "SKIA_RADEON",
@@ -487,23 +487,25 @@ def main():
             .replace(";", "\n") + "\n")
     with open(os.path.join(stage, "scroll-test.docx"), "wb") as handle:
         handle.write(test_document())
-    settings = "myfs/home/config/settings"
+    settings = "myfs/home/users/user/config/settings"
     commands = [
         "mkdir " + settings, "mkdir %s/boot" % settings,
-        "mkdir %s/kernel" % settings, "mkdir %s/kernel/drivers" % settings,
-        "rm %s/kernel/drivers/radeon_hd" % settings,
-        "cp :%s/radeon_hd %s/kernel/drivers/radeon_hd" % (stage, settings),
+        "mkdir myfs/system/settings/kernel",
+        "mkdir myfs/system/settings/kernel/drivers",
+        "rm myfs/system/settings/kernel/drivers/radeon_hd",
+        "cp :%s/radeon_hd myfs/system/settings/kernel/drivers/radeon_hd"
+        % stage,
         "rm %s/boot/UserBootscript" % settings,
         "cp :%s/UserBootscript %s/boot/UserBootscript" % (stage, settings),
-        "rm myfs/home/stabtest",
-        "cp :%s/stabtest myfs/home/stabtest" % stage,
-        "rm myfs/home/scroll-test.docx",
-        "cp :%s/scroll-test.docx myfs/home/scroll-test.docx" % stage]
+        "rm myfs/home/users/user/stabtest",
+        "cp :%s/stabtest myfs/home/users/user/stabtest" % stage,
+        "rm myfs/home/users/user/scroll-test.docx",
+        "cp :%s/scroll-test.docx myfs/home/users/user/scroll-test.docx" % stage]
     # Try R5, as the test signs in (installer audit H1).
     r5_try_image.plant(stability.bfs, image, stage)
     text = stability.bfs(image, commands)
     if "Unmounting FS failed" in text or "scroll-test.docx" not in \
-            stability.bfs(image, ["ls myfs/home"]):
+            stability.bfs(image, ["ls myfs/home/users/user"]):
         print(text)
         print("FAIL bfs_shell did not plant the files")
         return 1
@@ -560,7 +562,7 @@ def main():
                     crash = line
                     report.append("FAIL " + line)
                     time.sleep(8)
-                    type_text(qmp, "save-report /boot/home/crash.report\n")
+                    type_text(qmp, "save-report /boot/home/users/user/crash.report\n")
                     time.sleep(25)
                     run.dump("crash")
                     deadline = time.time()
@@ -594,7 +596,7 @@ def main():
         except NameError:
             pass
         if crash is not None and os.path.exists(image):
-            text = stability.bfs(image, ["cat myfs/home/crash.report"])
+            text = stability.bfs(image, ["cat myfs/home/users/user/crash.report"])
             with open(os.path.join(out, "crash.report"), "w") as handle:
                 handle.write(text)
         if os.path.exists(image):

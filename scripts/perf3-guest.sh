@@ -3,12 +3,12 @@
 # Copyright 2026 R5OS Contributors
 #
 # Performance phase 3 (time without a system call, GPU fence page). Planted
-# as /boot/home/stabtest by scripts/qemu-stability-tests.py with
+# as /boot/home/users/user/stabtest by scripts/qemu-stability-tests.py with
 # STAB_GUEST=scripts/perf3-guest.sh. Runs in the signed-in session; every
 # line for the host starts with "stab:" and goes to /dev/dprintf.
 mkdir /tmp/stabtest.lock 2>/dev/null || exit 0
 say() { echo "stab: $*" > /dev/dprintf 2> /dev/null; }
-T=/boot/home/stabtests
+T=/boot/home/users/user/stabtests
 say start
 sleep 5
 screenmode 1280 800 32 >/dev/null 2>&1
@@ -29,9 +29,9 @@ say "uid $(id -u)"
 # Vulkan loader must still pick Lavapipe and the GL/Vulkan demos draw.
 say "render nodes: $(ls /dev/gpu/radeon_hd 2>&1 | tr '\n' ' ')"
 if [ -x /boot/system/bin/VulkanTeapot ]; then
-	/boot/system/bin/VulkanTeapot --selftest > /boot/home/vkselftest.txt 2>&1
+	/boot/system/bin/VulkanTeapot --selftest > /boot/home/users/user/vkselftest.txt 2>&1
 	say "vulkanteapot selftest exit=$?"
-	head -12 /boot/home/vkselftest.txt | while IFS= read -r line; do
+	head -12 /boot/home/users/user/vkselftest.txt | while IFS= read -r line; do
 		say "vk $line"
 	done
 fi
@@ -43,9 +43,9 @@ route add default 10.0.2.2 >/dev/null 2>&1
 mkdir -p /boot/system/settings/network 2>/dev/null
 printf 'nameserver 10.0.2.3\n' > /boot/system/settings/network/resolv.conf \
 	2>/dev/null
-export AOMI_LOG=/boot/home/aomi-events.log
+export AOMI_LOG=/boot/home/users/user/aomi-events.log
 rm -f "$AOMI_LOG"
-/boot/system/apps/Aomi "https://example.com" >/boot/home/aomi.txt 2>&1 &
+/boot/system/apps/Aomi "https://example.com" >/boot/home/users/user/aomi.txt 2>&1 &
 AOMI_PID=$!
 i=0
 while [ "$i" -lt 150 ]; do

@@ -44,6 +44,9 @@ ps2_reset_mouse(ps2_dev* dev)
 
 	TRACE("ps2: ps2_reset_mouse\n");
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+	// SPDX-License-Identifier: MIT
 	if (dev == &ps2_device[PS2_DEVICE_SYN_PASSTHROUGH]) {
 		// A TrackPoint behind the touchpad already ran its self-test when
 		// the touchpad was reset, and a reset of its own makes it bounce
@@ -52,6 +55,7 @@ ps2_reset_mouse(ps2_dev* dev)
 			NULL, 0);
 	}
 	data[0] = data[1] = 0;
+	// SPDX-SnippetEnd
 	status = ps2_dev_command(dev, PS2_CMD_RESET, NULL, 0, data, 2);
 
 	if (status == B_OK && data[0] == 0xFE && data[1] == 0xAA) {
@@ -79,12 +83,20 @@ ps2_reset_mouse(ps2_dev* dev)
 status_t
 ps2_dev_detect_pointing(ps2_dev* dev, device_hooks** hooks)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+	// SPDX-License-Identifier: MIT
 	bool standardFallback = false;
+	// SPDX-SnippetEnd
 	status_t status = ps2_reset_mouse(dev);
 	if (status != B_OK) {
 		INFO("ps2_dev: reset failed: %s\n", strerror(status));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+		// SPDX-License-Identifier: MIT
 		if (dev == &(ps2_device[PS2_DEVICE_SYN_PASSTHROUGH]))
 			synaptics_guest_detect_failed(dev);
+		// SPDX-SnippetEnd
 		return B_ERROR;
 	}
 
@@ -126,20 +138,36 @@ ps2_dev_detect_pointing(ps2_dev* dev, device_hooks** hooks)
 	status = probe_standard_mouse(dev);
 	if (status == B_OK) {
 		*hooks = &gStandardMouseDeviceHooks;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+		// SPDX-License-Identifier: MIT
 		standardFallback = true;
+		// SPDX-SnippetEnd
 		goto dev_found;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+	// SPDX-License-Identifier: MIT
 	if (dev == &(ps2_device[PS2_DEVICE_SYN_PASSTHROUGH]))
 		synaptics_guest_detect_failed(dev);
+	// SPDX-SnippetEnd
 	return B_ERROR;
 
 dev_found:
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+	// SPDX-License-Identifier: MIT
 	if (dev == &(ps2_device[PS2_DEVICE_SYN_PASSTHROUGH])) {
+	// SPDX-SnippetEnd
 		synaptics_pass_through_set_packet_size(dev, dev->packet_size);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+		// SPDX-License-Identifier: MIT
 		if (standardFallback)
 			synaptics_guest_standard_fallback(dev);
 	}
+		// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -357,8 +385,12 @@ pass_to_handler:
 			return B_INVOKE_SCHEDULER;
 		}
 		if (data == 0x00 && dev->history[1].data == 0xaa
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+			// SPDX-License-Identifier: MIT
 			&& (dev->history[0].time - dev->history[1].time) < 50000
 			&& !synaptics_hot_plug_is_pt_payload(dev)) {
+			// SPDX-SnippetEnd
 			INFO("ps2: hot plugin of %s\n", dev->name);
 			if (dev->active) {
 				INFO("ps2: device %s still active, republishing...\n",

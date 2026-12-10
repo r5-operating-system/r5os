@@ -319,12 +319,16 @@ BusManager::NotifyPipeChange(Pipe *pipe, usb_change change)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 status_t
 BusManager::PlatformResetPort(uint8 index)
 {
 	// overridden by the controllers that know how
 	return B_NOT_SUPPORTED;
 }
+// SPDX-SnippetEnd
 
 
 ControlPipe *

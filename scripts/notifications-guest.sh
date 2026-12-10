@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: MIT
 #
 # The notification looks in QEMU (R5 and Classic), the guest side.
-# scripts/qemu-notifications.py plants this as /boot/home/ntest with the
-# settings files in /boot/home/nset/ and starts it from the UserBootscript.
+# scripts/qemu-notifications.py plants this as /boot/home/users/user/ntest with the
+# settings files in /boot/home/users/user/nset/ and starts it from the UserBootscript.
 # It sends notifications with Haiku's notify, writes the settings file as
 # the signed-in person (Settings does the same), switches the theme and the
 # effects, and says on the serial port what the host should do:
@@ -14,8 +14,8 @@
 # from its left and top, negative from its right and bottom).
 
 T=r5-effects-test
-out=/boot/home/ntests
-set_dir=/boot/home/config/settings/system
+out=/boot/home/users/user/ntests
+set_dir=/boot/home/users/user/config/settings/system
 set_file=$set_dir/notifications
 mkdir -p "$out"
 say() { echo "ntest: $*" > /dev/dprintf 2> /dev/null; }
@@ -24,7 +24,7 @@ note() { echo "$*" >> "$out/notes.txt"; }
 theme() { $T theme "$@" >> "$out/notes.txt" 2>&1; sleep 5; }
 use() {
 	# a new file, as the Settings page writes it (write, then rename)
-	cp /boot/home/nset/$1 "$set_file.tmp" && mv "$set_file.tmp" "$set_file"
+	cp /boot/home/users/user/nset/$1 "$set_file.tmp" && mv "$set_file.tmp" "$set_file"
 	note "settings $1: $?"
 	sleep 2
 }

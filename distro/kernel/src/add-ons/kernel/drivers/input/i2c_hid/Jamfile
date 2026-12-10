@@ -7,8 +7,12 @@ SubDirSysHdrs $(HAIKU_TOP) src add-ons kernel drivers input hid_shared ;
 UsePrivateHeaders [ FDirName kernel util ] input drivers device i2c ;
 UsePrivateKernelHeaders ;
 
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+# SPDX-License-Identifier: MIT
 SubDirHdrs [ FDirName $(HAIKU_TOP) src add-ons kernel bus_managers acpi acpica include ] ;
 SubDirHdrs [ FDirName $(HAIKU_TOP) src add-ons kernel bus_managers acpi acpica include platform ] ;
+# SPDX-SnippetEnd
 
 SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src add-ons kernel drivers input hid_shared ] ;
 
@@ -16,7 +20,11 @@ KernelAddon i2c_hid :
 	DeviceList.cpp
 	Driver.cpp
 	HIDDevice.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+# SPDX-License-Identifier: MIT
 	InputReadyLine.cpp
+# SPDX-SnippetEnd
 
 	HIDCollection.cpp
 	HIDParser.cpp
@@ -30,5 +38,9 @@ KernelAddon i2c_hid :
 	KeyboardProtocolHandler.cpp
 	MouseProtocolHandler.cpp
 	TabletProtocolHandler.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
 	TouchpadProtocolHandler.cpp
+# SPDX-SnippetEnd
 ;

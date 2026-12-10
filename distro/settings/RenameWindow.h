@@ -23,6 +23,10 @@ class BTextControl;
 // the field. A good one goes to target as what with "name" and "old name".
 typedef bool (*rename_check)(const char* name);
 
+// The check for the computer's name (Information, Discovery): letters,
+// digits and '-', at most 63, not starting or ending with '-'.
+bool rename_host_name_ok(const char* name);
+
 
 class RenameWindow : public BWindow {
 public:

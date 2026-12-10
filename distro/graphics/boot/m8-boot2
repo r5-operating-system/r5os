@@ -1,14 +1,25 @@
 #!/bin/sh
-# Remove the settings file and write the CPU-copy boot. Restart only on y.
-file=/boot/home/config/settings/kernel/drivers/radeon_hd
-echo "m8-boot2: remove the settings file"
-rm -f "$file"
-if [ -f "$file" ]; then
-	echo FAIL
-	exit 1
-fi
+# Write the settings file of the CPU-copy boot. Restart only on y.
+# The computer's driver settings (home layout, 9 Dec 2026): only root may
+# write /boot/system/settings/kernel/drivers. An administrator's write goes
+# through Login with r5-machine-file, which asks the administrator prompt.
+drv_put() {
+	if [ -w "$(dirname "$1")" ]; then
+		cat > "$1"
+	else
+		r5-machine-file "kernel/drivers/$(basename "$1")" -
+	fi
+}
+drv_rm() {
+	[ -e "$1" ] || return 0
+	if [ -w "$(dirname "$1")" ]; then
+		rm -f "$1"
+	else
+		r5-machine-file --remove "kernel/drivers/$(basename "$1")"
+	fi
+}
+file=/boot/system/settings/kernel/drivers/radeon_hd
 echo "m8-boot2: write boot 2"
-mkdir -p "$(dirname "$file")"
 {
 	echo "gfx9_ring true"
 	echo "gfx9_kernel true"
@@ -22,7 +33,7 @@ mkdir -p "$(dirname "$file")"
 	echo "gfx9_pasid_map true"
 	echo "gpu_present true"
 	echo "gpu_copy_debug true"
-} > "$file"
+} | drv_put "$file"
 if [ ! -f "$file" ] || grep -q "^gpu_app_server true" "$file" \
 	|| ! grep -q "^gpu_copy_debug true" "$file"; then
 	echo FAIL

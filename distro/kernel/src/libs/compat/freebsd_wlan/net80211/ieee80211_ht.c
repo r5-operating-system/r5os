@@ -1667,6 +1667,8 @@ ieee80211_ht_timeout(struct ieee80211vap *vap)
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
+ */
+/*
  * body is the standard element without its id and length. A vendor
  * element has four extra bytes in front of that.
  */
@@ -1691,14 +1693,22 @@ ieee80211_parse_htcap(struct ieee80211_node *ni, const uint8_t *ie)
 /* SPDX-SnippetBegin
  * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
+ */
+/*
  * ies_expand does not check the element length. A short one is dropped.
  * A short standard element clears a vendor mark left by an earlier frame.
  */
 	if (ie == NULL)
 		return;
+/* SPDX-SnippetEnd */
 	if (ie[0] == IEEE80211_ELEMID_VENDOR) {
+		/* SPDX-SnippetBegin
+		 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		 * SPDX-License-Identifier: MIT
+		 */
 		if (!ht_ie_fits(ie, sizeof(struct ieee80211_ie_htcap) - 2))
 			return;
+		/* SPDX-SnippetEnd */
 		/*
 		 * Station used Vendor OUI ie to associate;
 		 * mark the node so when we respond we'll use
@@ -1706,12 +1716,21 @@ ieee80211_parse_htcap(struct ieee80211_node *ni, const uint8_t *ie)
 		 */
 		ni->ni_flags |= IEEE80211_NODE_HTCOMPAT;
 		ie += 4;
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	 * SPDX-License-Identifier: MIT
+	 */
 	} else {
+	/* SPDX-SnippetEnd */
 		ni->ni_flags &= ~IEEE80211_NODE_HTCOMPAT;
+		/* SPDX-SnippetBegin
+		 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		 * SPDX-License-Identifier: MIT
+		 */
 		if (!ht_ie_fits(ie, sizeof(struct ieee80211_ie_htcap) - 2))
 			return;
 	}
-/* SPDX-SnippetEnd */
+		/* SPDX-SnippetEnd */
 
 	ni->ni_htcap = le16dec(ie +
 		__offsetof(struct ieee80211_ie_htcap, hc_cap));
@@ -1741,19 +1760,24 @@ htinfo_parse(struct ieee80211_node *ni,
 void
 ieee80211_parse_htinfo(struct ieee80211_node *ni, const uint8_t *ie)
 {
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
- * SPDX-License-Identifier: MIT
- */
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	 * SPDX-License-Identifier: MIT
+	 */
 	if (ie == NULL)
 		return;
 	if (ie[0] == IEEE80211_ELEMID_VENDOR) {
 		if (ie[1] < 4 + sizeof(struct ieee80211_ie_htinfo) - 2)
 			return;
+	/* SPDX-SnippetEnd */
 		ie += 4;
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	 * SPDX-License-Identifier: MIT
+	 */
 	} else if (ie[1] < sizeof(struct ieee80211_ie_htinfo) - 2)
 		return;
-/* SPDX-SnippetEnd */
+	/* SPDX-SnippetEnd */
 	htinfo_parse(ni, (const struct ieee80211_ie_htinfo *) ie);
 }
 
@@ -1948,12 +1972,17 @@ ieee80211_ht_updateparams(struct ieee80211_node *ni,
 	struct ieee80211vap *vap = ni->ni_vap;
 	const struct ieee80211_ie_htinfo *htinfo;
 
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT
+	 */
 	if (!ht_ie_fits(htcapie, sizeof(struct ieee80211_ie_htcap) - 2)
 	    || !ht_ie_fits(htinfoie, sizeof(struct ieee80211_ie_htinfo) - 2)) {
 		if (ni->ni_flags & IEEE80211_NODE_HT)
 			ieee80211_ht_node_cleanup(ni);
 		return;
 	}
+	/* SPDX-SnippetEnd */
 
 	ieee80211_parse_htcap(ni, htcapie);
 	if (vap->iv_htcaps & IEEE80211_HTC_SMPS)
@@ -2141,10 +2170,15 @@ ieee80211_ht_updateparams_final(struct ieee80211_node *ni,
 	int htflags, vhtflags;
 	int ret = 0;
 
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT
+	 */
 	if (!ht_ie_fits(htinfoie, sizeof(struct ieee80211_ie_htinfo) - 2))
 		return 0;
 	if (htinfoie[0] == IEEE80211_ELEMID_VENDOR)
 		htinfoie += 4;
+	/* SPDX-SnippetEnd */
 	htinfo = (const struct ieee80211_ie_htinfo *) htinfoie;
 
 	htflags = (vap->iv_flags_ht & IEEE80211_FHT_HT) ?
@@ -2248,9 +2282,14 @@ ieee80211_setup_htrates(struct ieee80211_node *ni, const uint8_t *ie, int flags)
 
 	rs = &ni->ni_htrates;
 	memset(rs, 0, sizeof(*rs));
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT
+	 */
 	if (ie != NULL &&
 	    !ht_ie_fits(ie, sizeof(struct ieee80211_ie_htcap) - 2))
 		ie = NULL;
+	/* SPDX-SnippetEnd */
 	if (ie != NULL) {
 		if (ie[0] == IEEE80211_ELEMID_VENDOR)
 			ie += 4;
@@ -2290,8 +2329,13 @@ ieee80211_setup_basic_htrates(struct ieee80211_node *ni, const uint8_t *ie)
 	struct ieee80211_htrateset *rs;
 	int i, j;
 
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT
+	 */
 	if (!ht_ie_fits(ie, sizeof(struct ieee80211_ie_htinfo) - 2))
 		return;
+	/* SPDX-SnippetEnd */
 	if (ie[0] == IEEE80211_ELEMID_VENDOR)
 		ie += 4;
 	htinfo = (const struct ieee80211_ie_htinfo *) ie;

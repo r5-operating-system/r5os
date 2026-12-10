@@ -3,12 +3,9 @@
 from __future__ import annotations
 
 import pathlib
-import shutil
 import sys
 
 HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/home/nickr/r5os/haiku")
-ROOT = pathlib.Path(__file__).resolve().parents[1]
-SRC = ROOT / "distro" / "network"
 
 
 def replace_once(path: pathlib.Path, old: str, new: str, tag: str) -> None:
@@ -23,17 +20,6 @@ def replace_once(path: pathlib.Path, old: str, new: str, tag: str) -> None:
         raise SystemExit(f"pattern not found in {path} ({tag})")
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
     print(f"patched {path.name} ({tag})")
-
-
-def copy_sources() -> None:
-    dest = HAIKU / "src" / "apps" / "networkstatus"
-    # NetworkStatusView.cpp/.h and the Jamfile are native R5 source in
-    # distro/rest/src/apps/networkstatus (apply-rest-native.py), which
-    # replaces the string patches this script used to apply to them.
-    for name in ("WiFiWindow.cpp", "WiFiWindow.h"):
-        shutil.copy2(SRC / name, dest / name)
-        print(f"copied {name} -> {dest}")
-
 
 
 def patch_autoconfig() -> None:
@@ -83,7 +69,6 @@ def patch_launch() -> None:
 
 
 def main() -> int:
-    copy_sources()
     patch_autoconfig()
     patch_launch()
     return 0

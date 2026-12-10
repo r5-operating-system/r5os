@@ -210,7 +210,10 @@ static const char *kUserDirectories[] = {
 	the home's add-ons): the home belongs to a person, and code put there
 	would run as root. Settings,
 	data, fonts and packages are not in this list (docs/MULTIUSER.md, "Root
-	and the homes").
+	and the homes"). Since the home layout of 9 Dec 2026 a uid 0 program gets
+	root's own home for every B_USER_* folder (get_user_home_path()); this
+	list is still what the kernel does not get, and what root gets in its own
+	home also for another volume.
 */
 #ifndef _KERNEL_MODE
 static const char* const kRootHomeDirectory = "/boot/system/var/root";
@@ -293,7 +296,13 @@ get_user_home_path(char* buffer, size_t bufferSize)
 	if (user == 0) {
 		// TODO: this is a work-around as the launch_daemon, and the registrar
 		// must not call getpwuid_r().
-		return strlcpy(buffer, kUserDirectory, bufferSize);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Root's own home (home layout, 9 Dec 2026): /boot/home is a
+		// system folder, and every person has /boot/home/users/<name>.
+		return strlcpy(buffer, kRootHomeDirectory, bufferSize);
+// SPDX-SnippetEnd
 	}
 
 	struct passwd pwBuffer;
@@ -360,7 +369,10 @@ __find_directory(directory_which which, dev_t device, bool createIt,
 	// A uid 0 program gets the same folder in root's own home, which only
 	// root can write. find_directory() keeps succeeding: callers such as
 	// DiskSystemAddOnManager treat an error as fatal (installer, w24).
-	const bool rootCode = geteuid() == 0 && is_user_code_directory(which);
+	// Since the home layout of 9 Dec 2026 this is every B_USER_* folder,
+	// not only the code folders: /boot/home is no person's home, and root
+	// reads no settings, data or fonts from a person's home either.
+	const bool rootHome = geteuid() == 0;
 #endif
 // SPDX-SnippetEnd
 	if (_pathLength <= 0)
@@ -564,8 +576,10 @@ __find_directory(directory_which which, dev_t device, bool createIt,
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #ifndef _KERNEL_MODE
-		if (rootCode) {
-			// Also for another volume: its /home is not root's.
+		if (rootHome && (is_user_code_directory(which)
+				|| bootDevice < 0 || device == bootDevice)) {
+			// Code folders also for another volume: its /home is not
+			// root's.
 			size_t length = strlcpy(buffer, kRootHomeDirectory, pathLength);
 			if (length >= pathLength)
 				return E2BIG;

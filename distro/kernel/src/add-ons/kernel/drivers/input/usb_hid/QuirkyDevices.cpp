@@ -294,11 +294,11 @@ usb_hid_quirky_device gQuirkyDevices[] = {
 		// and build a report descriptor of our own.
 		0, 0, 0xff /* vendor specific */, 0x5d /* XBOX controller */, 0x01,
 		NULL, xbox360_build_descriptor
-	},
-
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
+	},
+
 	{
 		// The Switch Pro Controller: its own descriptor does not describe
 		// the reports it sends (R5HIDReports.h).
@@ -312,8 +312,8 @@ usb_hid_quirky_device gQuirkyDevices[] = {
 		// packets.
 		0, 0, R5_HID_GIP_CLASS, R5_HID_GIP_SUBCLASS, R5_HID_GIP_PROTOCOL,
 		NULL, r5_gip_build_descriptor
-	}
 	// SPDX-SnippetEnd
+	}
 };
 
 int32 gQuirkyDeviceCount

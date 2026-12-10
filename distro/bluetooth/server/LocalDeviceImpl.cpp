@@ -33,6 +33,7 @@
 #include <unistd.h>
 
 #include "PasskeyWindow.h"
+#include <R5Admin.h>
 #include "HFPGateway.h"
 #include "LEManager.h"
 #include "PairingNotice.h"
@@ -412,9 +413,6 @@ LocalDeviceImpl::HandleUnexpectedEvent(struct hci_event_header* event)
 				NULL);
 			break;
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-		// SPDX-License-Identifier: MIT
 		// Also without a petition: Numeric Comparison needs the device's
 		// IO capability (review of the third stick boot).
 		case HCI_EVENT_IO_CAPABILITY_RESPONSE:
@@ -422,7 +420,6 @@ LocalDeviceImpl::HandleUnexpectedEvent(struct hci_event_header* event)
 				JumpEventHeader<struct hci_ev_io_capability_response>(event),
 				NULL);
 			break;
-		// SPDX-SnippetEnd
 
 		case HCI_EVENT_USER_CONFIRMATION_REQUEST:
 			UserConfirmationRequest(
@@ -2477,6 +2474,13 @@ LocalDeviceImpl::DisconnectionComplete(hci_ev_disconnection_complete_reply* even
 		rd->conn_state = RemoteDevice::DISCONNECTED;
 		rd->handle = ServerRemoteDevice::kNoHandle;
 		rd->encryption_enabled = 0;
+		// Classic HID forgets the report descriptor of this link, so a
+		// device that takes the address later starts nothing (N4 of the
+		// network audit, Dec 2026). Before the next link is accepted:
+		// incoming connections are accepted by this same event thread.
+		HIDHost* hid = ((BluetoothServer*)be_app)->GetHIDHost();
+		if (hid != NULL)
+			hid->LinkDown(rd->bdaddr);
 	}
 	// A pairing started here that lost its link before it ended.
 	if (rd != NULL && rd->user_pairing) {
@@ -2510,7 +2514,12 @@ LocalDeviceImpl::PinCodeRequest(struct hci_ev_pin_code_req* event,
 	// SPDX-License-Identifier: MIT
 	syslog(LOG_INFO, "bluetooth_server: pin code request (legacy pairing)");
 	// SPDX-SnippetEnd
-	PincodeWindow* iPincode = new PincodeWindow(event->bdaddr, GetID());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Haiku's window with this server's rule (root services audit R12)
+	PincodeWindow* iPincode = new R5PincodeWindow(event->bdaddr, GetID());
+	// SPDX-SnippetEnd
 	iPincode->Show();
 }
 
@@ -2999,6 +3008,17 @@ LocalDeviceImpl::EncryptChange(struct hci_ev_encrypt_change* event)
 
 	rd->encryption_enabled = event->encrypt;
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Encryption off (or failed) on a live link: Classic HID stops for it
+	// until encryption is on again (N4 of the network audit, Dec 2026).
+	if (rd->encryption_enabled == 0) {
+		HIDHost* hid = ((BluetoothServer*)be_app)->GetHIDHost();
+		if (hid != NULL)
+			hid->LinkDown(rd->bdaddr);
+	}
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	// While SDP still runs, its thread tells the profiles when it ends.
@@ -3408,6 +3428,7 @@ LocalDeviceImpl::KeypressNotification(
 		return;
 
 	BMessage keypress(kMsgPasskeyKeypress);
+	r5_admin_mark_local(&keypress);
 	keypress.AddUInt8("type", event->type);
 	fPasskeyWindow.SendMessage(&keypress);
 }

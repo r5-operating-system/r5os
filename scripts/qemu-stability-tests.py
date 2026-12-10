@@ -216,25 +216,27 @@ def main():
         handle.write(guest)
     with open(os.path.join(stage, "UserBootscript"), "w",
               newline="\n") as handle:
-        handle.write("#!/bin/sh\n/bin/sh /boot/home/stabtest %s "
-                     "> /boot/home/stabtest.txt 2>&1 &\n" % seconds)
+        handle.write("#!/bin/sh\n/bin/sh /boot/home/users/user/stabtest %s "
+                     "> /boot/home/users/user/stabtest.txt 2>&1 &\n" % seconds)
     with open(os.path.join(stage, "radeon_hd"), "w", newline="\n") as handle:
         # STAB_RADEON replaces the settings, e.g. "gpu_draw false" (Painter)
         handle.write(os.environ.get(
             "STAB_RADEON", "gpu_draw true;gpu_compositor_lavapipe true")
             .replace(";", "\n") + "\n")
-    settings = "myfs/home/config/settings"
+    settings = "myfs/home/users/user/config/settings"
     # bfs_shell's cp does not replace a file, so each target is removed first
     commands = [
         "mkdir " + settings, "mkdir %s/boot" % settings,
-        "mkdir %s/kernel" % settings, "mkdir %s/kernel/drivers" % settings,
-        "rm %s/kernel/drivers/radeon_hd" % settings,
-        "cp :%s/radeon_hd %s/kernel/drivers/radeon_hd" % (stage, settings),
+        "mkdir myfs/system/settings/kernel",
+        "mkdir myfs/system/settings/kernel/drivers",
+        "rm myfs/system/settings/kernel/drivers/radeon_hd",
+        "cp :%s/radeon_hd myfs/system/settings/kernel/drivers/radeon_hd"
+        % stage,
         "rm %s/boot/UserBootscript" % settings,
         "cp :%s/UserBootscript %s/boot/UserBootscript" % (stage, settings),
-        "rm myfs/home/stabtest",
-        "cp :%s/stabtest myfs/home/stabtest" % stage,
-        "mkdir myfs/home/stabtests"]
+        "rm myfs/home/users/user/stabtest",
+        "cp :%s/stabtest myfs/home/users/user/stabtest" % stage,
+        "mkdir myfs/home/users/user/stabtests"]
     if os.environ.get("STAB_DISK2"):
         # mounting needs root: a system launch job mounts the second disk
         with open(os.path.join(stage, "disk2"), "w", newline="\n") as handle:
@@ -248,15 +250,15 @@ def main():
                 "unmount /tmp/disk2 > /dev/null 2>&1\n")
         with open(os.path.join(stage, "disk2-job"), "w", newline="\n") as handle:
             handle.write("job x-vnd.R5OS-stab-disk2 {\n"
-                         "\tlaunch /bin/sh /boot/home/stabdisk2\n"
+                         "\tlaunch /bin/sh /boot/home/users/user/stabdisk2\n"
                          "\ton initial_volumes_mounted\n"
                          "}\n")
         commands += [
             "mkdir myfs/system/settings/launch",
             "rm myfs/system/settings/launch/stab-disk2",
             "cp :%s/disk2-job myfs/system/settings/launch/stab-disk2" % stage,
-            "rm myfs/home/stabdisk2",
-            "cp :%s/disk2 myfs/home/stabdisk2" % stage]
+            "rm myfs/home/users/user/stabdisk2",
+            "cp :%s/disk2 myfs/home/users/user/stabdisk2" % stage]
     if os.environ.get("STAB_ROOT"):
         with open(os.path.join(ROOT, os.environ["STAB_ROOT"]),
                   newline="") as handle:
@@ -265,24 +267,24 @@ def main():
             handle.write(root_script)
         with open(os.path.join(stage, "root-job"), "w", newline="\n") as handle:
             handle.write("job x-vnd.R5OS-stab-root {\n"
-                         "\tlaunch /bin/sh /boot/home/stabroot\n"
+                         "\tlaunch /bin/sh /boot/home/users/user/stabroot\n"
                          "\ton initial_volumes_mounted\n"
                          "}\n")
         commands += [
             "mkdir myfs/system/settings/launch",
             "rm myfs/system/settings/launch/stab-root",
             "cp :%s/root-job myfs/system/settings/launch/stab-root" % stage,
-            "rm myfs/home/stabroot",
-            "cp :%s/stabroot myfs/home/stabroot" % stage]
+            "rm myfs/home/users/user/stabroot",
+            "cp :%s/stabroot myfs/home/users/user/stabroot" % stage]
     for name in files:
-        commands += ["rm myfs/home/stabtests/%s" % name,
-                     "cp :%s/%s myfs/home/stabtests/%s" % (tests, name, name),
-                     "chmod 755 myfs/home/stabtests/%s" % name]
+        commands += ["rm myfs/home/users/user/stabtests/%s" % name,
+                     "cp :%s/%s myfs/home/users/user/stabtests/%s" % (tests, name, name),
+                     "chmod 755 myfs/home/users/user/stabtests/%s" % name]
     # Try R5, as the test signs in (installer audit H1).
     r5_try_image.plant(bfs, image, stage)
     text = bfs(image, commands)
     if "Unmounting FS failed" in text or files[-1] not in bfs(
-            image, ["ls myfs/home/stabtests"]):
+            image, ["ls myfs/home/users/user/stabtests"]):
         print(text)
         print("FAIL bfs_shell did not plant the tests")
         return 1

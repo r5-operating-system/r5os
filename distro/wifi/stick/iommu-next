@@ -23,11 +23,30 @@ fd() {
 	finddir "$1" 2>/dev/null || echo "$2"
 }
 
+# The computer's driver settings (home layout, 9 Dec 2026): only root may
+# write /boot/system/settings/kernel/drivers. An administrator's write goes
+# through Login with r5-machine-file, which asks the administrator prompt.
+drv_put() {
+	if [ -w "$(dirname "$1")" ]; then
+		cat > "$1"
+	else
+		r5-machine-file "kernel/drivers/$(basename "$1")" -
+	fi
+}
+drv_rm() {
+	[ -e "$1" ] || return 0
+	if [ -w "$(dirname "$1")" ]; then
+		rm -f "$1"
+	else
+		r5-machine-file --remove "kernel/drivers/$(basename "$1")"
+	fi
+}
+
 boot2=${IOMMU_BOOT2:-rtsx}
 boot3=${IOMMU_BOOT3:-rtsx,nvme_disk,xhci,hda,mt7922wifi}
 home=$(fd B_USER_DIRECTORY /boot/home)
 dir=$home/iommu-stick
-file=$(fd B_USER_SETTINGS_DIRECTORY "$home/config/settings")/kernel/drivers/kernel
+file=$(fd B_SYSTEM_SETTINGS_DIRECTORY /boot/system/settings)/kernel/drivers/kernel
 mkdir -p "$dir" "$(dirname "$file")"
 
 # The note wins; without one the settings file says which boot ran.
@@ -49,26 +68,28 @@ else
 	next=$((cur + 1))
 fi
 
-# The other lines stay. A planted file belongs to root; the directory is
-# the user's, so the file is removed and written again.
+# The other lines stay. The whole file is written again (drv_put).
 keep=$dir/kernel.keep
 if [ -f "$file" ]; then
 	grep -v '^iommu' "$file" > "$keep"
 else
 	: > "$keep"
 fi
-rm -f "$file"
-cp "$keep" "$file"
-rm -f "$keep"
 case "$next" in
 	1)
-		printf 'iommu true\n' >> "$file"
+		printf 'iommu true\n' >> "$keep"
 		;;
 	2)
-		printf 'iommu true\niommu_translate %s\n' "$boot2" >> "$file"
+		printf 'iommu true\niommu_translate %s\n' "$boot2" >> "$keep"
 		;;
 	3)
-		printf 'iommu true\niommu_translate %s\n' "$boot3" >> "$file"
+		printf 'iommu true\niommu_translate %s\n' "$boot3" >> "$keep"
+		;;
+esac
+drv_put "$file" < "$keep"
+rm -f "$keep"
+case "$next" in
+	1|2|3)
 		;;
 	*)
 		echo done > "$dir/next"

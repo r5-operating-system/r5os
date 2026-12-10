@@ -13,6 +13,7 @@
 #include <FindDirectory.h>
 #include <Path.h>
 #include <Roster.h>
+#include <driver_settings.h>
 
 #include <OS.h>
 
@@ -681,26 +682,14 @@ stage_selftest(FILE* out)
 static bool
 isolation_requested()
 {
-	char base[512];
-	char path[640];
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, -1, false, base, sizeof(base))
-			!= B_OK)
+	// The computer's driver settings (home layout, 9 Dec 2026): Haiku's
+	// parser reads the system file (reuse audit C1).
+	void* handle = load_driver_settings("radeon_hd");
+	if (handle == NULL)
 		return false;
-	snprintf(path, sizeof(path), "%s/kernel/drivers/radeon_hd", base);
-	FILE* file = fopen(path, "r");
-	if (file == NULL)
-		return false;
-	bool on = false;
-	char line[256];
-	while (fgets(line, sizeof(line), file) != NULL) {
-		char key[64];
-		char value[64];
-		if (sscanf(line, " %63s %63s", key, value) != 2)
-			continue;
-		if (strcmp(key, "gpu_isolation_test") == 0)
-			on = strcmp(value, "true") == 0 || strcmp(value, "1") == 0;
-	}
-	fclose(file);
+	bool on = get_driver_boolean_parameter(handle, "gpu_isolation_test",
+		false, false);
+	unload_driver_settings(handle);
 	return on;
 }
 

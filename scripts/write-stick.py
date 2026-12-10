@@ -7,6 +7,14 @@ The one tool for writing a stick on Windows. Run it from Windows Python:
 
     py scripts\\write-stick.py generated\\r5-os-m5b-stick.img
     py scripts\\write-stick.py IMAGE --expect "gfx9_ring true" --expect "gpu_render true"
+    py scripts\\write-stick.py Downloads\\r5-os-anyboot-x86_64.iso.xz
+
+A release download (.xz) is written as it is: it is decompressed while it
+is written, and the stick is checked against the SHA-256 of the
+decompressed image. That hash must be published: --sha256 HEX, or a
+SHA256SUMS file next to the .xz (as on the GitHub Release) that lists the
+decompressed image. The pre-stick check needs a built image in WSL, so it
+is skipped for a .xz; the published hash takes its place.
 
 It asks for elevation itself (UAC) when it is not elevated, waits, and
 prints the log. The log is also written next to the image
@@ -19,11 +27,13 @@ Safety:
   with BusType USB, and only when exactly one such disk exists. Disk 0 is refused everywhere, also by path.
 - The image must fit on the stick. Its size is read from the file.
 - After writing, it reads the whole image size back from the stick and
-  compares the SHA-256 with the image. A mismatch is an error.
+  compares the SHA-256 with the image (for a .xz: the decompressed image).
+  A mismatch is an error. --sha256 also checks the image against a
+  published hash before anything is written.
 
 After a write that matched, it removes older stick copies, so they do not
-pile up (9 Nov 2026: 75 GB of old sticks). That is every .iso, .img or
-.image whose name contains "stick", in the image's own directory and in
+pile up (9 Nov 2026: 75 GB of old sticks). That is every .iso, .img,
+.image or .xz whose name contains "stick", in the image's own directory and in
 the WSL folder \\\\wsl.localhost\\Ubuntu\\home\\nickr\\r5os. The image just
 written stays, and so does every .write.log. The build outputs
 (r5-os-anyboot.iso, r5-os.img, r5-os.image, r5-os.vdi) have no "stick" in
@@ -38,6 +48,7 @@ import ctypes
 import glob
 import hashlib
 import json
+import lzma
 import os
 import subprocess
 import sys
@@ -293,11 +304,45 @@ def write_block(handle, block):
 	return ok and got.value == len(block), ctypes.get_last_error()
 
 
+def is_xz(image_path):
+	return image_path.lower().endswith(".xz")
+
+
+def open_image(image_path):
+	"""The image as a stream of its bytes; a .xz is decompressed on the fly."""
+	if is_xz(image_path):
+		return lzma.open(image_path, "rb")
+	return open(image_path, "rb")
+
+
+def published_sha256(image_path, given):
+	"""The published SHA-256 of the (decompressed) image: --sha256, else the
+	line for it in a SHA256SUMS file next to the image, else None."""
+	if given:
+		value = given.strip().lower()
+		if len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
+			die("--sha256 needs 64 hex digits")
+		return value
+	folder = os.path.dirname(image_path)
+	name = os.path.basename(image_path)
+	if is_xz(name):
+		name = name[:-3]
+	sums = os.path.join(folder, "SHA256SUMS")
+	if not os.path.isfile(sums):
+		return None
+	with open(sums, encoding="utf-8") as listing:
+		for line in listing:
+			parts = line.split()
+			if len(parts) == 2 and parts[1].lstrip("*") == name:
+				return parts[0].lower()
+	return None
+
+
 def check_bootable(image_path):
 	"""A stick must boot by EFI: an MBR with an EFI partition (type 0xef), or
 	a protective MBR (0xee) for GPT. The raw VM image (@r5-raw) has neither:
 	it starts with a BFS boot sector, and the 5625U does not boot from it."""
-	with open(image_path, "rb") as image:
+	with open_image(image_path) as image:
 		sector = image.read(512)
 	if len(sector) < 512 or sector[510:512] != b"\x55\xaa":
 		die("the image has no boot signature; build it with jam -q @r5-anyboot")
@@ -310,17 +355,20 @@ def check_bootable(image_path):
 
 
 def hash_image(image_path, expects):
+	"""SHA-256 and size of the image (for a .xz: of the decompressed image)."""
 	digest = hashlib.sha256()
+	size = 0
 	wanted = [e.encode() for e in expects]
 	found = set()
 	keep = max((len(w) for w in wanted), default=0)
 	tail = b""
-	with open(image_path, "rb") as image:
+	with open_image(image_path) as image:
 		while True:
 			block = image.read(CHUNK)
 			if not block:
 				break
 			digest.update(block)
+			size += len(block)
 			if wanted:
 				window = tail + block
 				for w in wanted:
@@ -330,7 +378,7 @@ def hash_image(image_path, expects):
 	missing = [w.decode() for w in wanted if w not in found]
 	if missing:
 		die("not in the image: " + ", ".join(missing))
-	return digest.hexdigest()
+	return digest.hexdigest(), size
 
 
 def clear_partition_table(handle):
@@ -352,20 +400,27 @@ def clear_partition_table(handle):
 
 
 def write_and_check(drive, image_path, size, expected):
-	samples = {}
-	with open(image_path, "rb") as image:
-		for mark in sorted({0, min(6 * CHUNK, size - SAMPLE), size - SAMPLE}):
-			image.seek(mark)
-			samples[mark] = image.read(SAMPLE)
+	# The samples are taken from the blocks as they are written, so a .xz
+	# is read only once more (a seek in a .xz decompresses from the start).
+	marks = sorted({0, min(6 * CHUNK, size - SAMPLE), size - SAMPLE})
+	samples = {mark: bytearray() for mark in marks}
+	boot_sector = None
 	handle = open_path(drive, True)
 	cleared = False
 	try:
 		written = 0
-		with open(image_path, "rb") as image:
+		with open_image(image_path) as image:
 			while True:
 				block = image.read(CHUNK)
 				if not block:
 					break
+				if boot_sector is None:
+					boot_sector = block[:512]
+				for mark in marks:
+					start = max(mark, written)
+					end = min(mark + SAMPLE, written + len(block))
+					if start < end:
+						samples[mark] += block[start - written:end - written]
 				ok, err = write_block(handle, block)
 				if not ok and err == ERROR_ACCESS_DENIED and written > 0 and not cleared:
 					clear_partition_table(handle)
@@ -378,9 +433,8 @@ def write_and_check(drive, image_path, size, expected):
 				if written % (256 * CHUNK) == 0 or written == size:
 					print(f"wrote {written} of {size} at {datetime.now():%H:%M:%S}")
 			if cleared:
-				image.seek(0)
 				seek(handle, 0)
-				ok, err = write_block(handle, image.read(512))
+				ok, err = write_block(handle, boot_sector)
 				if not ok:
 					die(f"restore boot sector failed {err}")
 				print("boot sector restored")
@@ -389,7 +443,7 @@ def write_and_check(drive, image_path, size, expected):
 		kernel32.FlushFileBuffers(handle)
 		for mark, sample in samples.items():
 			seek(handle, mark)
-			if read_exact(handle, len(sample)) != sample:
+			if read_exact(handle, len(sample)) != bytes(sample):
 				die(f"read-back differs at {mark}")
 		seek(handle, 0)
 		check = hashlib.sha256()
@@ -406,13 +460,13 @@ def write_and_check(drive, image_path, size, expected):
 		kernel32.CloseHandle(handle)
 
 
-STICK_SUFFIXES = (".iso", ".img", ".image")
+STICK_SUFFIXES = (".iso", ".img", ".image", ".xz")
 WSL_STICK_DIR = r"\\wsl.localhost\Ubuntu\home\nickr\r5os"
 
 
 def remove_old_sticks(written_path):
 	"""Remove older stick copies after a write that matched. Only files whose
-	name contains "stick" and ends in .iso, .img or .image are removed; the
+	name contains "stick" and ends in .iso, .img, .image or .xz are removed; the
 	image just written is kept."""
 	written = os.path.normcase(os.path.abspath(written_path))
 	folders = [os.path.dirname(os.path.abspath(written_path))]
@@ -450,17 +504,27 @@ def main():
 		help="do not remove older stick images after the write")
 	parser.add_argument("--no-source-check", action="store_true",
 		help="write even when the image was not built from this branch")
+	parser.add_argument("--sha256",
+		help="the published SHA-256 of the (decompressed) image; checked "
+			"before writing. A .xz needs it or a SHA256SUMS next to it")
 	args = parser.parse_args()
 	image_path = os.path.abspath(args.image)
 	if not os.path.isfile(image_path):
 		die(f"no image at {image_path}")
 	log_path = image_path + ".write.log"
+	published = published_sha256(image_path, args.sha256)
+	if is_xz(image_path) and published is None:
+		die("a .xz needs its published SHA-256: --sha256 HEX, or SHA256SUMS "
+			"next to it with a line for " + os.path.basename(image_path)[:-3])
 	if not args.no_efi_check:
 		check_bootable(image_path)
 	if not is_admin():
 		relaunch_elevated(log_path)
 
-	if not args.no_source_check:
+	if is_xz(image_path):
+		print("a .xz: the pre-stick check is skipped; the published SHA-256 "
+			"is checked instead")
+	elif not args.no_source_check:
 		checker = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 			"check-pre-stick.py")
 		checked = subprocess.run([sys.executable, checker, image_path])
@@ -471,11 +535,15 @@ def main():
 	sys.stdout = sys.stderr = log
 	try:
 		print("start", datetime.now().isoformat(timespec="seconds"))
-		size = os.path.getsize(image_path)
-		print(f"image {image_path}, {size} bytes")
+		print(f"image {image_path}, {os.path.getsize(image_path)} bytes on disk")
+		expected, size = hash_image(image_path, args.expect)
+		print(f"image sha256 {expected}, {size} bytes")
+		if published is not None:
+			if expected != published:
+				die(f"the image is not the published one: sha256 {expected}, "
+					f"published {published}")
+			print("image matches the published sha256")
 		number, drive = find_stick((args.name,) if args.name else STICK_NAMES, size)
-		expected = hash_image(image_path, args.expect)
-		print("image sha256", expected)
 		held = lock_stick_volumes(number)
 		try:
 			write_and_check(drive, image_path, size, expected)

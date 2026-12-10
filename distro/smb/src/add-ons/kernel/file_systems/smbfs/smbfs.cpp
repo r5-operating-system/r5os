@@ -111,6 +111,32 @@ static StatCache sStatCache;
 static pthread_mutex_t sHandlesLock = PTHREAD_MUTEX_INITIALIZER;
 static std::set<FileHandle*> sHandles;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The person the mount server mounted the share for ("owner=<uid>:<gid>",
+// root services audit R11). The files are theirs, and nobody else gets in:
+// userlandfs runs this as uid 0, and its FUSE layer leaves checking who asks
+// to the file system.
+static bool sHasOwner = false;
+static uid_t sOwner = 0;
+static gid_t sOwnerGroup = 0;
+
+
+/*!	Whether the thread that asked may use the volume: the owner and uid 0,
+	or everyone on a volume without an owner. The kernel names the caller in
+	every request; the FUSE layer has it in the fuse_context.
+*/
+static bool
+caller_allowed()
+{
+	if (!sHasOwner)
+		return true;
+	struct fuse_context* context = fuse_get_context();
+	return context != NULL && (context->uid == 0 || context->uid == sOwner);
+}
+// SPDX-SnippetEnd
+
 
 //	#pragma mark - helpers
 
@@ -136,6 +162,74 @@ server_path(const char* path)
 
 	return result;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether a name from the server's directory list is one name here (N7 of
+	the network audit, Dec 2026): not empty, no '/' or '\\' (a server that
+	sends "a/b" made a path of it), no control character. "." and ".." are
+	the directory entries themselves.
+*/
+static bool
+entry_name_ok(const char* name)
+{
+	if (name == NULL || name[0] == '\0')
+		return false;
+	for (const char* c = name; *c != '\0'; c++) {
+		if (*c == '/' || *c == '\\' || (unsigned char)*c < 0x20
+			|| *c == 0x7f)
+			return false;
+	}
+	return true;
+}
+
+
+/*!	Whether the link at \a linkPath (a path in this volume, from its root)
+	with the target \a target (slashes already '/') ends inside the volume.
+	An absolute target never does; a relative one may go up only as far as
+	the link has folders above it.
+*/
+static bool
+link_stays_inside(const char* linkPath, const char* target)
+{
+	if (target[0] == '\0' || target[0] == '/')
+		return false;
+
+	// The folders above the link: every component of its path but the last.
+	int depth = -1;
+	for (const char* p = linkPath; *p != '\0';) {
+		while (*p == '/')
+			p++;
+		if (*p == '\0')
+			break;
+		const char* end = strchr(p, '/');
+		size_t length = end != NULL ? (size_t)(end - p) : strlen(p);
+		if (!(length == 1 && p[0] == '.'))
+			depth++;
+		p += length;
+	}
+	if (depth < 0)
+		depth = 0;
+
+	for (const char* p = target; *p != '\0';) {
+		while (*p == '/')
+			p++;
+		if (*p == '\0')
+			break;
+		const char* end = strchr(p, '/');
+		size_t length = end != NULL ? (size_t)(end - p) : strlen(p);
+		if (length == 2 && p[0] == '.' && p[1] == '.') {
+			if (--depth < 0)
+				return false;
+		} else if (!(length == 1 && p[0] == '.'))
+			depth++;
+		p += length;
+	}
+	return true;
+}
+// SPDX-SnippetEnd
 
 
 static std::string
@@ -170,14 +264,25 @@ to_stat(const smb2_stat_64& info, struct stat& st)
 			permissions = 0644;
 			break;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A person's share is theirs alone (root services audit R11).
+	if (sHasOwner && !S_ISLNK(st.st_mode))
+		permissions &= 0700;
+	// SPDX-SnippetEnd
 	if (sOptions.readOnly)
 		permissions &= ~0222;
 	st.st_mode |= permissions;
 
 	st.st_ino = info.smb2_ino;
 	st.st_nlink = info.smb2_nlink > 0 ? info.smb2_nlink : 1;
-	st.st_uid = geteuid();
-	st.st_gid = getegid();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	st.st_uid = sHasOwner ? sOwner : geteuid();
+	st.st_gid = sHasOwner ? sOwnerGroup : getegid();
+	// SPDX-SnippetEnd
 	st.st_size = info.smb2_size;
 	st.st_blksize = 64 * 1024;
 	st.st_blocks = (info.smb2_size + 511) / 512;
@@ -527,6 +632,12 @@ remove_entry(const std::string& path, bool directory)
 static int
 smbfs_getattr(const char* path, struct stat* st)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!caller_allowed())
+		return B_PERMISSION_DENIED;
+	// SPDX-SnippetEnd
 	return stat_path(server_path(path), st);
 }
 
@@ -534,6 +645,12 @@ smbfs_getattr(const char* path, struct stat* st)
 static int
 smbfs_readlink(const char* path, char* buffer, size_t size)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!caller_allowed())
+		return B_PERMISSION_DENIED;
+	// SPDX-SnippetEnd
 	if (size == 0)
 		return B_BAD_VALUE;
 
@@ -548,12 +665,34 @@ smbfs_readlink(const char* path, char* buffer, size_t size)
 		if (status != 0)
 			return status;
 
-		strlcpy(buffer, request.data != NULL ? (const char*)request.data : "",
-			size);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The server chooses the target. A cut-off target means something
+		// else, so a target that does not fit is an error, not a shorter
+		// link.
+		const char* target = request.data != NULL
+			? (const char*)request.data : "";
+		if (strlcpy(buffer, target, size) >= size)
+			return B_NAME_TOO_LONG;
+		// SPDX-SnippetEnd
 		for (char* c = buffer; *c != '\0'; c++) {
 			if (*c == '\\')
 				*c = '/';
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Only a link that stays inside the share: an absolute target, or
+		// one with more ".." than the link has folders above it, pointed a
+		// program on this computer at its own files (/boot/home/...), N7 of
+		// the network audit, Dec 2026.
+		if (!link_stays_inside(path, buffer)) {
+			syslog(LOG_NOTICE, "smbfs: a link that leaves the share is not "
+				"followed");
+			return B_NOT_ALLOWED;
+		}
+		// SPDX-SnippetEnd
 		return 0;
 	});
 }
@@ -562,6 +701,12 @@ smbfs_readlink(const char* path, char* buffer, size_t size)
 static int
 smbfs_mkdir(const char* path, mode_t mode)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!caller_allowed())
+		return B_PERMISSION_DENIED;
+	// SPDX-SnippetEnd
 	if (sOptions.readOnly)
 		return B_READ_ONLY_DEVICE;
 
@@ -583,6 +728,12 @@ smbfs_mkdir(const char* path, mode_t mode)
 static int
 smbfs_unlink(const char* path)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!caller_allowed())
+		return B_PERMISSION_DENIED;
+	// SPDX-SnippetEnd
 	return remove_entry(server_path(path), false);
 }
 
@@ -590,6 +741,12 @@ smbfs_unlink(const char* path)
 static int
 smbfs_rmdir(const char* path)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!caller_allowed())
+		return B_PERMISSION_DENIED;
+	// SPDX-SnippetEnd
 	return remove_entry(server_path(path), true);
 }
 
@@ -597,6 +754,12 @@ smbfs_rmdir(const char* path)
 static int
 smbfs_rename(const char* from, const char* to)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!caller_allowed())
+		return B_PERMISSION_DENIED;
+	// SPDX-SnippetEnd
 	if (sOptions.readOnly)
 		return B_READ_ONLY_DEVICE;
 
@@ -642,6 +805,12 @@ smbfs_rename(const char* from, const char* to)
 static int
 smbfs_chmod(const char* path, mode_t mode)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!caller_allowed())
+		return B_PERMISSION_DENIED;
+	// SPDX-SnippetEnd
 	// The server has no such thing. Saying so would fail every copy that
 	// means to keep the permissions.
 	return 0;
@@ -651,6 +820,12 @@ smbfs_chmod(const char* path, mode_t mode)
 static int
 smbfs_chown(const char* path, uid_t user, gid_t group)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!caller_allowed())
+		return B_PERMISSION_DENIED;
+	// SPDX-SnippetEnd
 	return 0;
 }
 
@@ -658,6 +833,12 @@ smbfs_chown(const char* path, uid_t user, gid_t group)
 static int
 smbfs_truncate(const char* path, off_t size)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!caller_allowed())
+		return B_PERMISSION_DENIED;
+	// SPDX-SnippetEnd
 	if (sOptions.readOnly)
 		return B_READ_ONLY_DEVICE;
 
@@ -679,6 +860,12 @@ smbfs_truncate(const char* path, off_t size)
 static int
 smbfs_ftruncate(const char* path, off_t size, struct fuse_file_info* info)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!caller_allowed())
+		return B_PERMISSION_DENIED;
+	// SPDX-SnippetEnd
 	FileHandle* handle = (FileHandle*)(addr_t)info->fh;
 	if (handle == NULL)
 		return smbfs_truncate(path, size);
@@ -709,6 +896,12 @@ smbfs_ftruncate(const char* path, off_t size, struct fuse_file_info* info)
 static int
 smbfs_utimens(const char* path, const struct timespec times[2])
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!caller_allowed())
+		return B_PERMISSION_DENIED;
+	// SPDX-SnippetEnd
 	if (sOptions.readOnly)
 		return B_READ_ONLY_DEVICE;
 
@@ -743,6 +936,12 @@ smbfs_utimens(const char* path, const struct timespec times[2])
 static int
 smbfs_open(const char* path, struct fuse_file_info* info)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!caller_allowed())
+		return B_PERMISSION_DENIED;
+	// SPDX-SnippetEnd
 	const std::string serverPath = server_path(path);
 	const int openMode = info->flags & O_ACCMODE;
 
@@ -770,6 +969,12 @@ smbfs_open(const char* path, struct fuse_file_info* info)
 static int
 smbfs_create(const char* path, mode_t mode, struct fuse_file_info* info)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!caller_allowed())
+		return B_PERMISSION_DENIED;
+	// SPDX-SnippetEnd
 	if (sOptions.readOnly)
 		return B_READ_ONLY_DEVICE;
 
@@ -787,6 +992,12 @@ static int
 smbfs_read(const char* path, char* buffer, size_t size, off_t offset,
 	struct fuse_file_info* info)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!caller_allowed())
+		return B_PERMISSION_DENIED;
+	// SPDX-SnippetEnd
 	FileHandle* handle = (FileHandle*)(addr_t)info->fh;
 	if (handle == NULL)
 		return B_IS_A_DIRECTORY;
@@ -848,6 +1059,12 @@ static int
 smbfs_write(const char* path, const char* buffer, size_t size, off_t offset,
 	struct fuse_file_info* info)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!caller_allowed())
+		return B_PERMISSION_DENIED;
+	// SPDX-SnippetEnd
 	FileHandle* handle = (FileHandle*)(addr_t)info->fh;
 	if (handle == NULL)
 		return B_IS_A_DIRECTORY;
@@ -1083,6 +1300,12 @@ mime_type_for(const char* path)
 static int
 smbfs_getxattr(const char* path, const char* name, char* value, size_t size)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!caller_allowed())
+		return B_PERMISSION_DENIED;
+	// SPDX-SnippetEnd
 	// The only attribute is the MIME type, from the file's name.
 	if (strcmp(name, "BEOS:TYPE") != 0)
 		return B_ENTRY_NOT_FOUND;
@@ -1105,6 +1328,12 @@ smbfs_getxattr(const char* path, const char* name, char* value, size_t size)
 static int
 smbfs_listxattr(const char* path, char* list, size_t size)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!caller_allowed())
+		return B_PERMISSION_DENIED;
+	// SPDX-SnippetEnd
 	static const char kTypeAttribute[] = "BEOS:TYPE";
 	if (mime_type_for(path).empty())
 		return 0;
@@ -1122,6 +1351,12 @@ static int
 smbfs_readdir(const char* path, void* buffer, fuse_fill_dir_t filler,
 	off_t offset, struct fuse_file_info* info)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!caller_allowed())
+		return B_PERMISSION_DENIED;
+	// SPDX-SnippetEnd
 	const std::string serverPath = server_path(path);
 
 	return with_connection([&](Connection* connection) -> int {
@@ -1141,6 +1376,14 @@ smbfs_readdir(const char* path, void* buffer, fuse_fill_dir_t filler,
 			return B_IO_ERROR;
 
 		while (struct smb2dirent* entry = smb2_readdir(context, directory)) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The server chooses the names: one that is no single name here
+			// (empty, with a slash or a control character) is left out.
+			if (!entry_name_ok(entry->name))
+				continue;
+			// SPDX-SnippetEnd
 			struct stat st;
 			to_stat(entry->st, st);
 
@@ -1182,6 +1425,12 @@ static int
 smbfs_ioctl(const char* path, int command, void* argument,
 	struct fuse_file_info* fileInfo, unsigned int flags, void* data)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (!caller_allowed())
+		return B_PERMISSION_DENIED;
+	// SPDX-SnippetEnd
 	if ((uint32)command != FUSE_HAIKU_GET_DRIVE_INFO)
 		return B_BAD_VALUE;
 
@@ -1251,6 +1500,11 @@ static status_t
 parse_options(int argc, const char* const* argv)
 {
 	sOptions = Options();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sHasOwner = false;
+	// SPDX-SnippetEnd
 
 	for (int i = 1; i < argc; i++) {
 		const char* argument = argv[i];
@@ -1274,6 +1528,23 @@ parse_options(int argc, const char* const* argv)
 			// The value is not logged. The product path does not send it.
 			syslog(LOG_ERR, "smbfs: the password is read from the keystore\n");
 			return B_BAD_VALUE;
+		}
+		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		else if (key == "owner") {
+			unsigned int user;
+			unsigned int group;
+			char end;
+			if (sscanf(value.c_str(), "%u:%u%c", &user, &group, &end) != 2
+				|| user == 0) {
+				syslog(LOG_ERR, "smbfs: owner is <uid>:<gid>\n");
+				return B_BAD_VALUE;
+			}
+			sHasOwner = true;
+			sOwner = (uid_t)user;
+			sOwnerGroup = (gid_t)group;
 		}
 		// SPDX-SnippetEnd
 		else if (key == "domain")
@@ -1323,6 +1594,9 @@ parse_options(int argc, const char* const* argv)
 		BString identifier;
 		identifier.SetToFormat("smb://%s/%s", sOptions.server.c_str(),
 			sOptions.share.c_str());
+		// each person's own password (NetworkShares::_KeyIdentifier())
+		if (sHasOwner)
+			identifier << "#uid=" << (uint32)sOwner;
 		BKeyStore keyStore;
 		BPasswordKey key;
 		if (keyStore.GetKey(B_KEY_TYPE_PASSWORD, identifier.String(),

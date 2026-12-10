@@ -224,8 +224,8 @@ def main():
             "radeon_hd": "gpu_draw true\ngpu_debug true\n"
                          "gpu_compositor_lavapipe true\n",
             "kernel": "syslog_time_stamps true\nsyslog_max_size 4M\n",
-            "UserBootscript": "#!/bin/sh\n/bin/sh /boot/home/m13-measure "
-                              "/boot/home/m13/qemu > /boot/home/m13-run.txt "
+            "UserBootscript": "#!/bin/sh\n/bin/sh /boot/home/users/user/m13-measure "
+                              "/boot/home/users/user/m13/qemu > /boot/home/users/user/m13-run.txt "
                               "2>&1 &\n",
         }
         for name, text in files.items():
@@ -235,17 +235,17 @@ def main():
             text = f.read().replace("\r\n", "\n")
         with open(os.path.join(stage, "m13-measure"), "w", newline="\n") as f:
             f.write(text)
-        drivers = "myfs/home/config/settings/kernel/drivers"
-        boot = "myfs/home/config/settings/boot"
+        drivers = "myfs/system/settings/kernel/drivers"
+        boot = "myfs/home/users/user/config/settings/boot"
         planted = {
             drivers + "/radeon_hd": "radeon_hd",
             drivers + "/kernel": "kernel",
             boot + "/UserBootscript": "UserBootscript",
-            "myfs/home/m13-measure": "m13-measure",
+            "myfs/home/users/user/m13-measure": "m13-measure",
         }
         # rm of a missing file only prints an error; the image's own
         # UserBootscript is replaced
-        commands = ["mkdir myfs/home/config/settings/kernel", "mkdir " + drivers]
+        commands = ["mkdir myfs/system/settings/kernel", "mkdir " + drivers]
         for target, name in planted.items():
             commands += ["rm " + target, "cp :%s/%s %s" % (stage, name, target)]
         # Try R5, as the test signs in (installer audit H1).
@@ -328,9 +328,9 @@ def main():
                       "ls myfs/system/cache/app_server/mesa/mesa_shader_cache"]
               )[-1500:])
     print(bfs(image, [
-        "cp myfs/home/m13/qemu/%s :%s/%s" % (name, out, name)
+        "cp myfs/home/users/user/m13/qemu/%s :%s/%s" % (name, out, name)
         for name in ("numbers.txt", "scenario.txt", "syslog.txt")
-    ] + ["cp myfs/home/m13-run.txt :%s/m13-run.txt" % out])[-400:])
+    ] + ["cp myfs/home/users/user/m13-run.txt :%s/m13-run.txt" % out])[-400:])
     with open(os.path.join(out, "numbers.txt"), errors="replace") as f:
         print(f.read())
     return 0

@@ -88,6 +88,11 @@ class InputServerStream : public EventStream {
 		area_id	fCursorArea;
 		shared_cursor* fCursorBuffer;
 		BMessage* fLatestMouseMoved;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		port_id	fAdminPort;
+// SPDX-SnippetEnd
 };
 
 #endif	/* EVENT_STREAM_H */

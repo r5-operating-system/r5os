@@ -8,6 +8,8 @@
  *		Salvatore Benedetto <salvatore.benedetto@gmail.com>
  */
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 rainygirl
+// SPDX-SnippetCopyrightText: 2026 David Beckman
 // SPDX-License-Identifier: MIT
 // RenkuOS group B on this copy: halt recovery and isochronous scheduling.
 // Authors and commits: THIRD_PARTY_NOTICES.md. The Haiku header stays.

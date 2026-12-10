@@ -30,6 +30,9 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			InstalledTypes.cpp
 			MimeEntryProcessor.cpp
 			MimeInfoUpdater.cpp
+			# R5 (root services audit R9): MIME requests in the person's own
+			# program; MIT.
+			MimeRequest.cpp
 			MimeSniffer.cpp
 			MimeSnifferAddon.cpp
 			MimeSnifferAddonManager.cpp

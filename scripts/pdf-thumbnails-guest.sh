@@ -14,8 +14,8 @@
 T=application/x-vnd.Be-TRAK
 QP=application/x-vnd.R5-QuickPreview
 SI=application/x-vnd.Haiku-ShowImage
-out=/boot/home/trtest-out
-d=/boot/home/pdf
+out=/boot/home/users/user/trtest-out
+d=/boot/home/users/user/pdf
 mkdir -p "$out"
 say() { echo "trtest: $*" > /dev/dprintf 2> /dev/null; }
 shot() { sleep 3; say "shot $1"; sleep 3; }
@@ -50,7 +50,7 @@ done
 sleep 15
 note "start $(date)"
 
-cd /boot/home && tar xf /boot/home/pdftest.tar
+cd /boot/home/users/user && tar xf /boot/home/users/user/pdftest.tar
 mimeset -f $d
 for f in $d/*; do note "file: $(basename $f) $(catattr -d BEOS:TYPE $f 2> /dev/null)"; done
 note "translator: $(ls -l /boot/system/add-ons/Translators/PDFTranslator 2>&1)"
@@ -106,7 +106,7 @@ stop $p $SI "showimage, cut"
 
 note "tracker: $(alive $T)"
 r=0
-for f in /boot/home/Desktop/*.report; do
+for f in /boot/home/users/user/Desktop/*.report; do
 	[ -f "$f" ] || continue
 	r=$((r + 1))
 	cp "$f" "$out/report-$r.txt"

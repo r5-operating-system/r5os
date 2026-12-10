@@ -3,12 +3,16 @@
  * This file may be used under the terms of the MIT License.
  */
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * The R5 change in this file is the SPDX snippet. It is haiku-pi
  * 44cc183c0c (star row 57), copyright 2026 Witold Bołt. The Haiku copyright
  * and the license above still cover the original work. The snippet is
  * MIT.
  */
+// SPDX-SnippetEnd
 
 
 //!	file system interface to Haiku's vnode layer
@@ -34,6 +38,11 @@
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 Witold Bołt
 #	include <vfs.h>
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+#	include <fs/r5_ref_access.h>
 	// SPDX-SnippetEnd
 #endif
 
@@ -681,6 +690,24 @@ bfs_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 
 	switch (cmd) {
 #ifndef FS_SHELL
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case R5_BFS_IOCTL_GET_PARENT:
+		{
+			// R5: the VFS asks for the directory of a file (folders by
+			// reference, docs/MULTIUSER.md). Kernel only: a file
+			// descriptor always has a cookie, the VFS passes none.
+			if (_cookie != NULL || buffer == NULL || IS_USER_ADDRESS(buffer)
+				|| bufferLength != sizeof(ino_t))
+				return B_NOT_ALLOWED;
+
+			Inode* inode = (Inode*)_node->private_node;
+			*(ino_t*)buffer = inode->ParentID();
+			return B_OK;
+		}
+		// SPDX-SnippetEnd
+
 		case B_TRIM_DEVICE:
 		{
 			fs_trim_data* trimData;
@@ -1228,9 +1255,9 @@ bfs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 	if (vnode.Get(&inode) != B_OK)
 		return B_IO_ERROR;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	// POSIX sticky bit (S_ISVTX) on the source directory: only root, the
 	// directory owner, or the entry owner may rename or move an entry out.
 	if ((oldDirectory->Mode() & S_ISVTX) != 0) {
@@ -1240,7 +1267,7 @@ bfs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 			return B_PERMISSION_DENIED;
 		}
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	// Don't move a directory into one of its children - we soar up
 	// from the newDirectory to either the root node or the old

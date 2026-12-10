@@ -10,8 +10,7 @@
 // the GPU mode (toolbar, side panel, status line), the ruler and the
 // status line.
 
-#include <GroupView.h>
-#include <MenuBar.h>
+#include <ChromeView.h>
 #include <View.h>
 
 #include <vector>
@@ -31,69 +30,10 @@ namespace Writan {
 class PageView;
 
 
-// True while the compositor shows frosted glass. Asked when a window is
-// shown and when the effects change (B_WINDOW_EFFECTS_CHANGED).
-bool writan_glass();
-void writan_update_glass();
-
-// Fills the panel behind chrome: nothing in glass (the blur shows), the
-// theme's panel colour without it.
-void writan_fill_chrome(BView* view, BRect frame);
-
-// Makes every view under a chrome view glass too, as the Wi-Fi window
-// does: app_server fills each with its colour at alpha 0 while the glass
-// is on, so a button or label shows the blur around it and every Draw
-// starts clear; without the glass each is filled with the panel colour.
-// A transparent view gets the panel colour for that fill. Text views draw
-// their text over the background (B_OP_OVER), as menu items do. The window
-// must be locked.
-void writan_chrome_glass(BView* root);
-
-
-// The menu bar over the toolbar. On glass it draws only its titles and a
-// hairline under them, so the blur runs from the tab down to the page as in
-// the mockup; without glass it is Haiku's menu bar.
-class ChromeMenuBar : public BMenuBar {
-public:
-								ChromeMenuBar(const char* name);
-
-	virtual	void				AttachedToWindow();
-	virtual	void				Draw(BRect updateRect);
-};
-
-
-// A thin upright line between groups of the toolbar (the mockup's
-// separator: 1 wide, 20 high, the hairline colour).
-class ToolbarSeparator : public BView {
-public:
-								ToolbarSeparator();
-
-	virtual	void				AttachedToWindow();
-	virtual	void				Draw(BRect updateRect);
-	virtual	BSize				MinSize();
-	virtual	BSize				MaxSize();
-	virtual	BSize				PreferredSize();
-};
-
-
-// A panel of the window's chrome, laid out as a BGroupView. A hairline on
-// the edge that faces the page.
-class ChromeView : public BGroupView {
-public:
-	enum edge { kEdgeNone, kEdgeBottom, kEdgeTop, kEdgeLeft };
-
-								ChromeView(const char* name,
-									orientation direction, float spacing,
-									edge line);
-
-	virtual	void				AttachedToWindow();
-	virtual	void				Draw(BRect updateRect);
-	virtual	void				FrameResized(float width, float height);
-	virtual	void				MessageReceived(BMessage* message);
-
-private:
-			edge				fEdge;
-};
+// The thin upright line between groups of the toolbar and the find bar:
+// libr5ui's BToolSeparator at Writan's size, 8 wide (the line in the
+// middle) with a line 20 high at font size 12.
+BAppearanceKit::BToolSeparator* writan_tool_separator();
 
 
 // The ruler over the page: the margins, the first-line, left and right
@@ -143,7 +83,7 @@ private:
 
 // Page, words, language, and the zoom: minus, the slider, plus and the
 // percentage, all in the second text colour as in the mockup.
-class StatusLine : public ChromeView {
+class StatusLine : public BAppearanceKit::BChromeView {
 public:
 								StatusLine();
 
@@ -169,7 +109,7 @@ private:
 	count, previous and next, replace, Replace and Replace all, Match case,
 	Whole words, and close. It sends MSG_FIND_* to the window.
 */
-class FindBar : public ChromeView {
+class FindBar : public BAppearanceKit::BChromeView {
 public:
 								FindBar();
 

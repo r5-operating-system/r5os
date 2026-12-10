@@ -111,7 +111,8 @@ private:
 									copy_kind kind = kCopyInstall);
 			status_t			_CreateAccount(const BPath& targetDirectory,
 									const BMessage& choices);
-			status_t			_CarrySettings(const BPath& targetDirectory);
+			status_t			_CarrySettings(const BPath& targetDirectory,
+									const char* login);
 			status_t			_WriteFallbackLoader(partition_id efiID);
 			status_t			_AddBootEntry(partition_id efiID,
 									int32& number);

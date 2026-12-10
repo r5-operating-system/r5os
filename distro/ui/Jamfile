@@ -64,7 +64,10 @@ SharedLibrary [ MultiArchDefaultGristFiles libr5ui.so ] :
 	SourceListView.cpp
 	SummaryListView.cpp
 	ChromeView.cpp
-	: be libr5icons.so libr5admin.so libr5security.so localestub
+	RichTextView.cpp
+	FormatBar.cpp
+	: be libr5icons.so libr5admin.so libr5security.so libr5spell.so
+	localestub
 	[ TargetLibstdc++ ]
 	;
 
@@ -90,4 +93,5 @@ DoCatalogs libr5ui.so :
 	ColorPicker.cpp
 	SettingsWindow.cpp
 	AboutPanel.cpp
+	FormatBar.cpp
 	;

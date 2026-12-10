@@ -84,7 +84,7 @@ BottomlineWindow::HandleInputMethodEvent(BMessage* event, EventList& newEvents)
 
 /*!	The key presses for the confirmed text of \a event, without a window.
 	input_server (uid 0) types them; the window that shows the text runs as
-	the person on screen (input_method_line, docs/MULTIUSER.md).
+	the person on screen (input_agent, docs/MULTIUSER.md).
 */
 /*static*/ void
 BottomlineWindow::ConfirmedKeyEvents(BMessage* event, EventList& newEvents)

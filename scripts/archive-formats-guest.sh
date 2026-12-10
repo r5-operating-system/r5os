@@ -14,9 +14,9 @@
 #   scripts/qemu-tracker-cleanup.py IMAGE OUT
 
 T=application/x-vnd.Be-TRAK
-out=/boot/home/trtest-out
-tc=/boot/home/trcopy
-z=/boot/home/af
+out=/boot/home/users/user/trtest-out
+tc=/boot/home/users/user/trcopy
+z=/boot/home/users/user/af
 base=/boot/system/var/r5-archives
 mkdir -p "$out"
 chmod +x $tc
@@ -57,7 +57,7 @@ ln $z/src/readme.txt $z/src/hard-readme.txt 2> /dev/null
 	&& bsdtar -cJf $z/t.tar.xz . && bsdtar --zstd -cf $z/t.tar.zst . \
 	&& bsdtar --format 7zip -cf $z/t.7z .)
 cp $z/t.tar $z/noext && echo "plain gzip" | gzip > $z/plain.gz
-for f in /boot/home/test.rar /boot/home/test.cab; do
+for f in /boot/home/users/user/test.rar /boot/home/users/user/test.cab; do
 	[ -f "$f" ] && cp "$f" $z/
 done
 mimeset -f $z

@@ -126,3 +126,27 @@ r5_is_external_disk(const BDiskDevice* device)
 		|| directory.StartsWith("/dev/disk/usb/")
 		|| directory.StartsWith("/dev/disk/mmc/");
 }
+
+
+bool
+r5_update_old_home_path(BString& path)
+{
+	static const char* kOldHome = "/boot/home";
+	const int32 oldLength = (int32)strlen(kOldHome);
+	if (!path.StartsWith(kOldHome)
+		|| (path.Length() > oldLength && path.ByteAt(oldLength) != '/'))
+		return false;
+	BString rest(path.String() + oldLength);
+	if (rest == "/users" || rest.StartsWith("/users/") || rest == "/Shared"
+		|| rest.StartsWith("/Shared/"))
+		return false;
+
+	BPath home;
+	if (find_directory(B_USER_DIRECTORY, &home) != B_OK
+		|| strcmp(home.Path(), kOldHome) == 0)
+		return false;
+	BString updated(home.Path());
+	updated << rest;
+	path = updated;
+	return true;
+}

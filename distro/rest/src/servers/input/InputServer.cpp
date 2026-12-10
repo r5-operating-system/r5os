@@ -52,6 +52,19 @@
 // SPDX-License-Identifier: MIT
 #include <syslog.h>
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <errno.h>
+#include <fcntl.h>
+#include <fs_attr.h>
+#include <image.h>
+#include <pwd.h>
+#include <unistd.h>
+
+#include <DataIO.h>
+#include <touchpad_settings.h>
+// SPDX-SnippetEnd
 
 #include "SystemKeymap.h"
 	// this is an automatically generated file
@@ -79,9 +92,6 @@ KeymapMethod InputServer::gKeymapMethod;
 static BLocker sEventStateLocker("is_event_state");
 static BLocker sInputStateLocker("is_input_state");
 static thread_id sEventLoopThread = -1;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 // Display step 4 (docs/DISPLAY-CORE.md): fFrame is the whole desktop, which
 // may be more than one screen. A device with absolute coordinates (touch
 // screen, tablet) maps onto the main screen.
@@ -96,7 +106,28 @@ static const int32 kMaxScreens = 16;
 static BRect sScreenFrames[kMaxScreens];
 static int32 sScreenIds[kMaxScreens];
 static int32 sScreenCount = 0;
+// The buttons of the last mouse event, for a shortcut that clicks
+// (input_agent). Under sInputStateLocker.
+static int32 sMouseButtons = 0;
+// BKeymap's limit for the characters of a keymap (audit R19).
+static const uint32 kMaxKeymapCharsSize = 16 * 1024;
+// The sender of an admin request, as the kernel named it, stamped by
+// _AdminRequest() for MessageReceived() (with this start's secret).
+static const char* kStampUidField = "_r5_is_sender_uid";
+static const char* kStampGidField = "_r5_is_sender_gid";
+static const char* kStampTeamField = "_r5_is_sender_team";
+static const char* kStampSecretField = "_r5_is_sender_secret";
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The keymap and the touchpad settings, under a home (home layout, 9 Dec
+// 2026: the person on screen, else uid 0's own).
+static const char* kKeymapRelative = "config/settings/Key_map";
+static const char* kTouchpadRelative = "config/settings/" TOUCHPAD_SETTINGS_FILE;
+static const size_t kMaxTouchpadSettingsSize = 64 * 1024;
+// Posted by _AdminRequest() to the looper: the person on screen changed.
+static const uint32 kMsgSettingsUid = 'Irsu';
 // SPDX-SnippetEnd
 
 
@@ -211,9 +242,39 @@ InputServer::InputServer()
 // SPDX-License-Identifier: MIT
 	fInputMethodLineLock("input method line"),
 	fInputMethodUid(0),
-	fInputMethodLineShown(false)
+	fInputMethodLineShown(false),
+	fGuardKnown(0),
+	fStampReady(false),
+	fInjectedButtons(false),
+	fRealEventLock("input server real events"),
+	fNextRealEvent(0),
+	fRandomFD(-1),
+	fRandomUsed(sizeof(fRandomPool)),
+	fSettingsUid(0)
 // SPDX-SnippetEnd
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Without a secret no stamped request is trusted: every request then
+	// counts as nobody's (fails closed).
+	{
+		int fd = open("/dev/urandom", O_RDONLY);
+		if (fd >= 0) {
+			fStampReady = read(fd, fStampSecret, sizeof(fStampSecret))
+				== (ssize_t)sizeof(fStampSecret);
+			close(fd);
+		}
+		if (!fStampReady)
+			syslog(LOG_ERR, "input_server: no random secret, requests are "
+				"refused\n");
+	}
+	// The ids of real events (_MarkRealEvent()). Without them a uid 0
+	// window takes no key and no click (fails closed).
+	for (int32 i = 0; i < kMaxRealEvents; i++)
+		fRealEvents[i].sent = 0;
+	fRandomFD = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
@@ -292,7 +353,20 @@ InputServer::ArgvReceived(int32 argc, char** argv)
 
 	if (argc == 2 && strcmp(argv[1], "-q") == 0) {
 		PRINT(("InputServer::ArgvReceived - Restarting ...\n"));
-		PostMessage(B_QUIT_REQUESTED);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// "input_server -q" from anybody restarted it, and a restarted
+		// input_server forgot the pointer guard of the administrator
+		// prompt. Only uid 0 may restart it.
+		if (!_SenderIsSystem(CurrentMessage())) {
+			syslog(LOG_WARNING, "input_server: refused -q from a program "
+				"that is not uid 0\n");
+			return;
+		}
+		BMessage quit(B_QUIT_REQUESTED);
+		_PostLocal(&quit);
+// SPDX-SnippetEnd
 	}
 }
 
@@ -337,43 +411,148 @@ InputServer::_InitKeyboardMouseStates()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	True when \a offset is a string of \a chars: its length byte and that
+	many bytes after it lie within \a charsSize.
+*/
+static bool
+keymap_offset_is_sane(int32 offset, const char* chars, uint32 charsSize)
+{
+	if (offset < 0 || (uint32)offset >= charsSize)
+		return false;
+	return (uint32)offset + 1 + (uint8)chars[offset] <= charsSize;
+}
+
+
+/*!	True when the keymap \a keys (host byte order) with \a chars can be used
+	as it is: version 3 (BKeymap's), the modifier keys real key codes, and
+	every offset in the nine maps and the five dead key tables a string
+	within \a charsSize (keymap_offset_is_sane()). Offset 0, which most keys
+	without a character use, is checked too: the readers read chars[0].
+*/
+static bool
+keymap_is_sane(const key_map& keys, const char* chars, uint32 charsSize)
+{
+	if (keys.version != 3 || chars == NULL || charsSize == 0
+		|| charsSize > kMaxKeymapCharsSize) {
+		return false;
+	}
+
+	const uint32 modifierKeys[] = {
+		keys.caps_key, keys.scroll_key, keys.num_key, keys.left_shift_key,
+		keys.right_shift_key, keys.left_command_key, keys.right_command_key,
+		keys.left_control_key, keys.right_control_key, keys.left_option_key,
+		keys.right_option_key, keys.menu_key
+	};
+	for (size_t i = 0; i < sizeof(modifierKeys) / sizeof(modifierKeys[0]);
+			i++) {
+		if (modifierKeys[i] >= 128)
+			return false;
+	}
+
+	const int32* maps[] = {
+		keys.control_map, keys.option_caps_shift_map, keys.option_caps_map,
+		keys.option_shift_map, keys.option_map, keys.caps_shift_map,
+		keys.caps_map, keys.shift_map, keys.normal_map
+	};
+	for (size_t map = 0; map < sizeof(maps) / sizeof(maps[0]); map++) {
+		for (int32 key = 0; key < 128; key++) {
+			if (!keymap_offset_is_sane(maps[map][key], chars, charsSize))
+				return false;
+		}
+	}
+
+	const int32* deadKeys[] = {
+		keys.acute_dead_key, keys.grave_dead_key, keys.circumflex_dead_key,
+		keys.dieresis_dead_key, keys.tilde_dead_key
+	};
+	for (size_t table = 0; table < sizeof(deadKeys) / sizeof(deadKeys[0]);
+			table++) {
+		for (int32 i = 0; i < 32; i++) {
+			if (!keymap_offset_is_sane(deadKeys[table][i], chars, charsSize))
+				return false;
+		}
+	}
+	return true;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 InputServer::_LoadKeymap()
 {
-	BPath path;
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK)
-		return B_BAD_VALUE;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// input_server runs as uid 0, and its settings folder may belong to a
+	// person: the file is opened without following a symbolic link (audit
+	// R10; a link to a secret file would come back from get_key_map()), and
+	// its size is checked before it is used (audit R19).
+	// Since the home layout of 9 Dec 2026 it is the Key_map of the person
+	// on screen (_SettingsHome()), which the Keymap preference wrote; before
+	// the first Sign in uid 0's own. r5_admin_read_home_file() follows
+	// no link anywhere from the home down and takes only a regular file of
+	// the owner of the home (or of root).
+	BString home;
+	bool person = _SettingsHome(home);
+	BMallocIO file;
+	const size_t maxSize
+		= sizeof(key_map) + sizeof(uint32) + kMaxKeymapCharsSize;
+	status_t status = r5_admin_read_home_file(person ? home.String() : NULL,
+		kKeymapRelative, file, maxSize);
+	if (person && status == B_ENTRY_NOT_FOUND) {
+		// No keymap chosen yet: the one of Sign in, as before the layout,
+		// when everyone used the same file.
+		status = r5_admin_read_home_file(NULL, kKeymapRelative, file,
+			maxSize);
+	}
+	if (status != B_OK)
+		return status;
 
-	path.Append("Key_map");
+	key_map keys;
+	uint32 charsSize;
+	char* chars = NULL;
+	status = B_BAD_VALUE;
+	if (file.Read(&keys, sizeof(keys)) == (ssize_t)sizeof(keys)
+		&& file.Read(&charsSize, sizeof(charsSize))
+			== (ssize_t)sizeof(charsSize)) {
+		charsSize = B_BENDIAN_TO_HOST_INT32(charsSize);
+		// Haiku's keymaps are a few KiB (BKeymap allows 16 KiB).
+		if (charsSize > 0 && charsSize <= kMaxKeymapCharsSize) {
+			chars = new(std::nothrow) char[charsSize];
+			if (chars == NULL)
+				status = B_NO_MEMORY;
+			else if (file.Read(chars, charsSize) == (ssize_t)charsSize)
+				status = B_OK;
+		}
+	}
+	if (status != B_OK) {
+		delete[] chars;
+		return status;
+	}
 
-	status_t err;
+	for (uint32 i = 0; i < sizeof(keys) / 4; i++)
+		((uint32*)&keys)[i] = B_BENDIAN_TO_HOST_INT32(((uint32*)&keys)[i]);
 
-	BFile file(path.Path(), B_READ_ONLY);
-	if ((err = file.InitCheck()) != B_OK)
-		return err;
+	// The file may be a person's (review C follow-up): get_key_map(),
+	// BKeymap and the keyboard add-on index the characters by these
+	// offsets without a check, so a bad one would crash input_server or
+	// type its memory. The caller falls back to the system keymap.
+	if (!keymap_is_sane(keys, chars, charsSize)) {
+		syslog(LOG_WARNING, "input_server: refused a damaged keymap, using "
+			"the system keymap\n");
+		delete[] chars;
+		return B_BAD_DATA;
+	}
 
-	if (file.Read(&fKeys, sizeof(fKeys)) < (ssize_t)sizeof(fKeys))
-		return B_BAD_VALUE;
-
-	for (uint32 i = 0; i < sizeof(fKeys) / 4; i++)
-		((uint32*)&fKeys)[i] = B_BENDIAN_TO_HOST_INT32(((uint32*)&fKeys)[i]);
-
-	if (file.Read(&fCharsSize, sizeof(uint32)) < (ssize_t)sizeof(uint32))
-		return B_BAD_VALUE;
-
-	fCharsSize = B_BENDIAN_TO_HOST_INT32(fCharsSize);
-	if (fCharsSize <= 0)
-		return B_BAD_VALUE;
-
+	fKeys = keys;
 	delete[] fChars;
-	fChars = new (nothrow) char[fCharsSize];
-	if (fChars == NULL)
-		return B_NO_MEMORY;
-
-	if (file.Read(fChars, fCharsSize) != (signed)fCharsSize)
-		return B_BAD_VALUE;
-
+	fChars = chars;
+	fCharsSize = charsSize;
 	return B_OK;
+// SPDX-SnippetEnd
 }
 
 
@@ -397,48 +576,82 @@ InputServer::_LoadSystemKeymap()
 status_t
 InputServer::_SaveKeymap(bool isDefault)
 {
-	// we save this keymap to file
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Written without following a symbolic link (audit R10): a link in a
+	// settings folder a person owns must not make uid 0 write elsewhere.
+	key_map keys = fKeys;
+	for (uint32 i = 0; i < sizeof(keys) / sizeof(uint32); i++)
+		((uint32*)&keys)[i] = B_HOST_TO_BENDIAN_INT32(((uint32*)&keys)[i]);
+	uint32 size = B_HOST_TO_BENDIAN_INT32(fCharsSize);
+
+	BMallocIO data;
+	if (data.Write(&keys, sizeof(keys)) != (ssize_t)sizeof(keys)
+		|| data.Write(&size, sizeof(size)) != (ssize_t)sizeof(size)
+		|| data.Write(fChars, fCharsSize) != (ssize_t)fCharsSize)
+		return B_NO_MEMORY;
+
+	BString home;
+	if (_SettingsHome(home)) {
+		// The person on screen (home layout, 9 Dec 2026): a new file that
+		// belongs to them, written by r5_admin_replace_home_file(). The
+		// system keymap that _LoadSystemKeymap() falls back to is not
+		// written into their home. The name the Keymap preference gave
+		// the keymap is kept.
+		if (isDefault)
+			return B_OK;
+		char name[B_FILE_NAME_LENGTH];
+		ssize_t nameSize = -1;
+		int old = r5_admin_open_nofollow(home.String(), kKeymapRelative,
+			O_RDONLY);
+		if (old >= 0) {
+			nameSize = fs_read_attr(old, "keymap:name", B_STRING_TYPE, 0,
+				name, sizeof(name) - 1);
+			close(old);
+		}
+		status_t status = r5_admin_replace_home_file(home.String(),
+			kKeymapRelative, data.Buffer(), data.BufferLength(), 0644);
+		if (status == B_OK && nameSize > 0) {
+			name[nameSize] = '\0';
+			int fd = r5_admin_open_nofollow(home.String(), kKeymapRelative,
+				O_WRONLY);
+			if (fd >= 0) {
+				fs_write_attr(fd, "keymap:name", B_STRING_TYPE, 0, name,
+					strlen(name) + 1);
+				close(fd);
+			}
+		}
+		return status;
+	}
+
 	BPath path;
 	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK)
 		return B_BAD_VALUE;
 
-	path.Append("Key_map");
-
-	BFile file;
-	status_t err = file.SetTo(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-	if (err != B_OK) {
-		PRINTERR(("error %s\n", strerror(err)));
-		return err;
+	int fd = r5_admin_open_nofollow(path.Path(), "Key_map",
+		O_WRONLY | O_CREAT | O_TRUNC, 0, 0644);
+	if (fd < 0) {
+		status_t error = errno;
+		PRINTERR(("error %s\n", strerror(error)));
+		return error;
 	}
 
-	for (uint32 i = 0; i < sizeof(fKeys) / sizeof(uint32); i++) {
-		((uint32*)&fKeys)[i] = B_HOST_TO_BENDIAN_INT32(((uint32*)&fKeys)[i]);
-	}
-
-	if ((err = file.Write(&fKeys, sizeof(fKeys))) < (ssize_t)sizeof(fKeys))
-		return err;
-
-	for (uint32 i = 0; i < sizeof(fKeys) / sizeof(uint32); i++) {
-		((uint32*)&fKeys)[i] = B_BENDIAN_TO_HOST_INT32(((uint32*)&fKeys)[i]);
-	}
-
-	uint32 size = B_HOST_TO_BENDIAN_INT32(fCharsSize);
-
-	if ((err = file.Write(&size, sizeof(uint32))) < (ssize_t)sizeof(uint32))
-		return B_BAD_VALUE;
-
-	if ((err = file.Write(fChars, fCharsSize)) < (ssize_t)fCharsSize)
-		return err;
+	status_t status = B_OK;
+	if (write(fd, data.Buffer(), data.BufferLength())
+			!= (ssize_t)data.BufferLength())
+		status = B_IO_ERROR;
 
 	// don't bother reporting an error if this fails, since this isn't fatal
-	// the keymap will still be functional, and will just be identified as (Current) in prefs instead of its
-	// actual name
-	if (isDefault) {
-		const BString systemKeymapName(kSystemKeymapName);
-		file.WriteAttrString("keymap:name", &systemKeymapName);
+	// the keymap will still be functional, and will just be identified as
+	// (Current) in prefs instead of its actual name
+	if (status == B_OK && isDefault) {
+		fs_write_attr(fd, "keymap:name", B_STRING_TYPE, 0, kSystemKeymapName,
+			strlen(kSystemKeymapName) + 1);
 	}
-
-	return B_OK;
+	close(fd);
+	return status;
+// SPDX-SnippetEnd
 }
 
 
@@ -446,10 +659,29 @@ bool
 InputServer::QuitRequested()
 {
 	CALLED();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Anybody could send B_QUIT_REQUESTED (audit, quit hole). The
+	// registrar's shutdown and input_server's own -q are uid 0.
+	BMessage* current = CurrentMessage();
+	if (current != NULL && !_SenderIsSystem(current)) {
+		syslog(LOG_WARNING, "input_server: refused a quit from a program "
+			"that is not uid 0\n");
+		return false;
+	}
+// SPDX-SnippetEnd
 	if (!BApplication::QuitRequested())
 		return false;
 
-	PostMessage(SYSTEM_SHUTTING_DOWN);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	{
+		BMessage shuttingDown(SYSTEM_SHUTTING_DOWN);
+		_PostLocal(&shuttingDown);
+	}
+// SPDX-SnippetEnd
 
 	bool shutdown = false;
 	CurrentMessage()->FindBool("_shutdown_", &shutdown);
@@ -495,6 +727,9 @@ InputServer::ReadyToRun()
 	// ready after first boot. Retry Start() a few times.
 	BMessage retry(IS_RETRY_UNSTARTED_DEVICES);
 	retry.AddInt32("attempt", 0);
+	// A BMessageRunner's message reaches the looper without a sender:
+	// input_server's own mark says it is ours (r5_admin_mark_local()).
+	r5_admin_mark_local(&retry);
 	BMessageRunner::StartSending(this, &retry, 2000000, 1);
 // SPDX-SnippetEnd
 }
@@ -587,6 +822,146 @@ InputServer::MessageReceived(BMessage* message)
 // SPDX-License-Identifier: MIT
 	if (r5_admin_port_reply(message, fAdminPort))
 		return;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Who may ask what (docs/MULTIUSER.md; audit R7 and R15). The sender is
+	// the one the kernel named on the admin port (_Sender()), never the
+	// reply address. What comes straight to the public port has no sender:
+	// key info is zeros there, and every change is refused.
+	{
+		status_t refused = B_OK;
+		switch (message->what) {
+			case IS_GET_MOUSE_TYPE:
+			case IS_GET_MOUSE_ACCELERATION:
+			case IS_GET_KEY_REPEAT_DELAY:
+			case IS_GET_MODIFIER_KEY:
+			case IS_GET_MOUSE_SPEED:
+			case IS_GET_MOUSE_MAP:
+			case IS_GET_KEYBOARD_ID:
+			case IS_GET_CLICK_SPEED:
+			case IS_GET_KEY_REPEAT_RATE:
+			case IS_GET_KEY_MAP:
+			{
+				// The Handle*() calls change a setting when its field is
+				// there, also for a question: a question keeps only the
+				// fields a question has.
+				BStringList names;
+				char* name;
+				type_code type;
+				for (int32 i = 0; message->GetInfo(B_ANY_TYPE, i, &name,
+						&type) == B_OK; i++) {
+					if (strcmp(name, "mouse_name") != 0
+						&& strcmp(name, "modifier") != 0)
+						names.Add(name);
+				}
+				for (int32 i = 0; i < names.CountStrings(); i++)
+					message->RemoveName(names.StringAt(i).String());
+				break;
+			}
+
+			case IS_GET_KEY_INFO:
+			case IS_GET_MODIFIERS:
+			case IS_FIND_DEVICES:
+			case IS_IS_DEVICE_RUNNING:
+			case IS_SET_KEYBOARD_ID:
+				// HandleGetKeyInfo() and HandleGetModifiers() decide who
+				// sees the keys. The keyboard ID comes from the keyboard
+				// add-on and changes nothing else.
+				break;
+
+			case IS_SET_MOUSE_TYPE:
+			case IS_SET_MOUSE_ACCELERATION:
+			case IS_SET_KEY_REPEAT_DELAY:
+			case IS_SET_MODIFIER_KEY:
+			case IS_SET_KEYBOARD_LOCKS:
+			case IS_SET_MOUSE_SPEED:
+			case IS_SET_MOUSE_MAP:
+			case IS_SET_CLICK_SPEED:
+			case IS_SET_KEY_REPEAT_RATE:
+			case IS_RESTORE_KEY_MAP:
+			case IS_SET_METHOD:
+			case IS_FOCUS_IM_AWARE_VIEW:
+			case IS_UNFOCUS_IM_AWARE_VIEW:
+			case IS_CONTROL_DEVICES:
+			case IS_METHOD_REGISTER:
+				if (!_MayChangeSettings(message))
+					refused = B_NOT_ALLOWED;
+				break;
+
+			case IS_SET_MOUSE_POSITION:
+				// The person on screen, once Login said whether the
+				// administrator prompt guards the pointer.
+				if (!_SenderIsSystem(message)
+					&& (!_MayChangeSettings(message)
+						|| atomic_get(&fGuardKnown) == 0)) {
+					refused = B_NOT_ALLOWED;
+				}
+				break;
+
+			case IS_WATCH_DEVICES:
+			{
+				// Only a messenger of the sender's own team.
+				r5_admin_sender sender;
+				BMessenger target;
+				if (!_Sender(message, sender)
+					|| message->FindMessenger("target", &target) != B_OK
+					|| target.Team() != sender.team) {
+					refused = B_NOT_ALLOWED;
+				}
+				break;
+			}
+
+			case IS_START_DEVICE:
+			case IS_STOP_DEVICE:
+			{
+				r5_admin_sender sender;
+				if (!_Sender(message, sender)
+					|| (sender.uid != 0 && !r5_admin_sender_elevated(sender)))
+					refused = B_NOT_ALLOWED;
+				break;
+			}
+
+			case SYSTEM_SHUTTING_DOWN:
+			case IS_RETRY_UNSTARTED_DEVICES:
+			case IS_SAVE_SETTINGS:
+			case IS_SAVE_KEYMAP:
+			case kMsgSettingsUid:
+				// The saves come only from input_server itself
+				// (_SaveLater()), after a change that was allowed; the
+				// person on screen only from its admin port (Login).
+				if (!_SenderIsSystem(message))
+					refused = B_NOT_ALLOWED;
+				break;
+
+			case IS_ACQUIRE_INPUT:
+			case IS_RELEASE_INPUT:
+			case IS_SCREEN_BOUNDS_UPDATED:
+			{
+				// Only app_server takes the input stream and the cursor,
+				// and says where the screens are.
+				r5_admin_sender sender;
+				if (!_Sender(message, sender) || sender.uid != 0
+					|| !_TeamRuns(sender.team,
+						"/boot/system/servers/app_server")) {
+					refused = B_NOT_ALLOWED;
+				} else if (message->what == IS_ACQUIRE_INPUT) {
+					message->RemoveName("remote team");
+					message->AddInt32("remote team", sender.team);
+				}
+				break;
+			}
+		}
+		if (refused != B_OK) {
+			syslog(LOG_WARNING, "input_server: refused %.4s\n",
+				(char*)&message->what);
+			BMessage refusal;
+			refusal.AddInt32("status", refused);
+			message->SendReply(&refusal);
+			return;
+		}
+	}
 // SPDX-SnippetEnd
 
 	BMessage reply;
@@ -709,6 +1084,7 @@ InputServer::MessageReceived(BMessage* message)
 			if (pending > 0 && attempt < 10) {
 				BMessage retry(IS_RETRY_UNSTARTED_DEVICES);
 				retry.AddInt32("attempt", attempt + 1);
+				r5_admin_mark_local(&retry);
 				BMessageRunner::StartSending(this, &retry, 2000000, 1);
 			}
 			break;
@@ -869,6 +1245,14 @@ InputServer::MessageReceived(BMessage* message)
 		case IS_CONTROL_DEVICES:
 		case SYSTEM_SHUTTING_DOWN:
 		case IS_METHOD_REGISTER:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Checked above; AddOnManager takes it because input_server
+			// marks it (AddOnManager::PostMessage()), and the secret stays
+			// in this looper.
+			_RemoveStamp(message);
+// SPDX-SnippetEnd
 			fAddOnManager->PostMessage(message);
 			return;
 
@@ -880,6 +1264,14 @@ InputServer::MessageReceived(BMessage* message)
 		case IS_SAVE_KEYMAP:
 			_SaveKeymap();
 			return;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kMsgSettingsUid:
+			_SetSettingsUid((uid_t)message->GetInt32("uid", 0));
+			return;
+// SPDX-SnippetEnd
 
 		case B_SOME_APP_LAUNCHED:
 		{
@@ -938,7 +1330,11 @@ InputServer::HandleGetSetKeyRepeatDelay(BMessage* message, BMessage* reply)
 	bigtime_t delay;
 	if (message->FindInt64("delay", &delay) == B_OK) {
 		fKeyboardSettings.SetKeyboardRepeatDelay(delay);
-		be_app_messenger.SendMessage(IS_SAVE_SETTINGS);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_SaveLater(IS_SAVE_SETTINGS);
+// SPDX-SnippetEnd
 
 		BMessage msg(IS_CONTROL_DEVICES);
 		msg.AddInt32("type", B_KEYBOARD_DEVICE);
@@ -958,6 +1354,18 @@ InputServer::HandleGetKeyInfo(BMessage* message, BMessage* reply)
 // SPDX-License-Identifier: MIT
 	BAutolock _(sInputStateLocker);
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Which keys are down: only for the person on screen, and never on
+	// Sign in, the lock or the administrator prompt (audit R7).
+	if (!_MaySeeKeys(message)) {
+		key_info none;
+		memset(&none, 0, sizeof(none));
+		return reply->AddData("key_info", B_ANY_TYPE, &none, sizeof(none));
+	}
+// SPDX-SnippetEnd
+
 	return reply->AddData("key_info", B_ANY_TYPE, &fKeyInfo, sizeof(fKeyInfo));
 }
 
@@ -970,6 +1378,13 @@ InputServer::HandleGetModifiers(BMessage* message, BMessage* reply)
 // SPDX-License-Identifier: MIT
 	BAutolock _(sInputStateLocker);
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (!_MaySeeKeys(message))
+		return reply->AddInt32("modifiers", 0);
+// SPDX-SnippetEnd
+
 	return reply->AddInt32("modifiers", fKeyInfo.modifiers);
 }
 
@@ -1060,7 +1475,11 @@ InputServer::HandleSetModifierKey(BMessage* message, BMessage* reply)
 
 		// TODO: unmap the key ?
 
-		be_app_messenger.SendMessage(IS_SAVE_KEYMAP);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_SaveLater(IS_SAVE_KEYMAP);
+// SPDX-SnippetEnd
 
 		BMessage msg(IS_CONTROL_DEVICES);
 		msg.AddInt32("type", B_KEYBOARD_DEVICE);
@@ -1076,7 +1495,11 @@ status_t
 InputServer::HandleSetKeyboardLocks(BMessage* message, BMessage* reply)
 {
 	if (message->FindInt32("locks", (int32*)&fKeys.lock_settings) == B_OK) {
-		be_app_messenger.SendMessage(IS_SAVE_KEYMAP);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_SaveLater(IS_SAVE_KEYMAP);
+// SPDX-SnippetEnd
 
 		BMessage msg(IS_CONTROL_DEVICES);
 		msg.AddInt32("type", B_KEYBOARD_DEVICE);
@@ -1179,7 +1602,11 @@ InputServer::HandleGetSetMouseType(BMessage* message, BMessage* reply)
 			settings->SetMouseType(type);
 		}
 
-		be_app_messenger.SendMessage(IS_SAVE_SETTINGS);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_SaveLater(IS_SAVE_SETTINGS);
+// SPDX-SnippetEnd
 
 		return _PostMouseControlMessage(B_MOUSE_TYPE_CHANGED, mouseName);
 	}
@@ -1210,7 +1637,11 @@ InputServer::HandleGetSetMouseAcceleration(BMessage* message, BMessage* reply)
 			settings->SetAccelerationFactor(factor);
 		}
 
-		be_app_messenger.SendMessage(IS_SAVE_SETTINGS);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_SaveLater(IS_SAVE_SETTINGS);
+// SPDX-SnippetEnd
 
 		return _PostMouseControlMessage(B_MOUSE_ACCELERATION_CHANGED, mouseName);
 	}
@@ -1241,7 +1672,11 @@ InputServer::HandleGetSetMouseSpeed(BMessage* message, BMessage* reply)
 			settings->SetMouseSpeed(speed);
 		}
 
-		be_app_messenger.SendMessage(IS_SAVE_SETTINGS);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_SaveLater(IS_SAVE_SETTINGS);
+// SPDX-SnippetEnd
 
 		return _PostMouseControlMessage(B_MOUSE_SPEED_CHANGED, mouseName);
 	}
@@ -1279,7 +1714,11 @@ InputServer::HandleGetSetMouseMap(BMessage* message, BMessage* reply)
 			settings->SetMapping(*map);
 		}
 
-		be_app_messenger.SendMessage(IS_SAVE_SETTINGS);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_SaveLater(IS_SAVE_SETTINGS);
+// SPDX-SnippetEnd
 
 		return _PostMouseControlMessage(B_MOUSE_MAP_CHANGED, mouseName);
 	}
@@ -1312,7 +1751,11 @@ InputServer::HandleGetSetClickSpeed(BMessage* message, BMessage* reply)
 			settings->SetClickSpeed(clickSpeed);
 		}
 
-		be_app_messenger.SendMessage(IS_SAVE_SETTINGS);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_SaveLater(IS_SAVE_SETTINGS);
+// SPDX-SnippetEnd
 
 		return _PostMouseControlMessage(B_CLICK_SPEED_CHANGED, mouseName);
 	}
@@ -1341,7 +1784,33 @@ InputServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 			return;
 		}
 		bool locked = request->GetBool("locked", false);
-		atomic_set(&self->fPointerGuarded, locked ? 1 : 0);
+		// Under the lock _UpdateMouseAndKeys() decides with: an injected
+		// event is either taken before the guard, and its button is let go
+		// here, or dropped after it (review A, finding 1).
+		bool releaseButtons = false;
+		BPoint where;
+		{
+			BAutolock _(sInputStateLocker);
+			atomic_set(&self->fPointerGuarded, locked ? 1 : 0);
+			if (locked && self->fInjectedButtons) {
+				self->fInjectedButtons = false;
+				releaseButtons = true;
+				where = self->fMousePos;
+			}
+		}
+		atomic_set(&self->fGuardKnown, 1);
+		if (releaseButtons) {
+			// A button an agent pressed is not held over the secure
+			// screen: the app_server's last mouse state is what
+			// r5_admin_new_input_filter() takes for a real click.
+			BMessage* up = new(std::nothrow) BMessage(B_MOUSE_UP);
+			if (up != NULL) {
+				up->AddPoint("where", where);
+				up->AddInt32("buttons", 0);
+				if (self->EnqueueDeviceMessage(up) != B_OK)
+					delete up;
+			}
+		}
 		reply->AddInt32("status", B_OK);
 		return;
 	}
@@ -1357,23 +1826,51 @@ InputServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 		}
 		int32 uid = request->GetInt32("uid", 0);
 		self->_SetInputMethodUid(uid > 0 ? (uid_t)uid : 0);
+		// The keymap and the touchpad follow the same person (home
+		// layout, 9 Dec 2026), changed on the looper, like every other
+		// use of the keymap. Login names whose keymap applies in
+		// "keymap_uid": the person on screen, the locked person on the
+		// lock, 0 on Sign in and while switching (review C follow-up).
+		// Without it (an older Login) the person on screen.
+		int32 keymapUid = request->GetInt32("keymap_uid", uid);
+		BMessage settingsUid(kMsgSettingsUid);
+		settingsUid.AddInt32("uid", keymapUid > 0 ? keymapUid : 0);
+		self->_PostLocal(&settingsUid);
 		reply->AddInt32("status", B_OK);
 		return;
 	}
-	if (request->what == IS_R5_REGISTER_INPUT_METHOD_LINE) {
-		// A person registers the line of their own session: the uid is the
-		// one the kernel names, and the messenger must be the sender's own
-		// team, so nobody can take another person's composition text.
-		BMessenger messenger;
-		if (sender.uid == 0
-			|| request->FindMessenger("messenger", &messenger) != B_OK
-			|| messenger.Team() != sender.team) {
-			reply->AddInt32("status", B_NOT_ALLOWED);
+	if (request->what == IS_R5_REGISTER_INPUT_AGENT) {
+		reply->AddInt32("status", self->_RegisterInputAgent(request, sender));
+		return;
+	}
+	if (request->what == IS_R5_INJECT_INPUT_EVENTS) {
+		reply->AddInt32("status", self->_InjectEvents(request, sender));
+		return;
+	}
+	if (request->what == IS_R5_CHECK_INPUT_EVENT) {
+		// Any sender: the answer only says whether an event the sender
+		// already holds is real, and the ids cannot be guessed.
+		BMessage event;
+		bool real = request->FindMessage("event", &event) == B_OK
+			&& self->_IsRealEvent(&event);
+		reply->AddInt32("status", real ? B_OK : B_NAME_NOT_FOUND);
+		return;
+	}
+	if (_IsClientRequest(request->what)) {
+		// libbe (_control_input_server_()) and app_server: the request
+		// goes to the looper with the sender the kernel named, and runs
+		// through the same checks as before (MessageReceived()).
+		BMessage forward(*request);
+		self->_StampSender(&forward, sender);
+		BMessage answer;
+		status_t status = BMessenger(self).SendMessage(&forward, &answer,
+			5000000, 5000000);
+		_RemoveStamp(&forward);
+		if (status != B_OK) {
+			reply->AddInt32("status", status);
 			return;
 		}
-		BAutolock _(self->fInputMethodLineLock);
-		self->fInputMethodLines[sender.uid] = messenger;
-		reply->AddInt32("status", B_OK);
+		*reply = answer;
 		return;
 	}
 // SPDX-SnippetEnd
@@ -1397,11 +1894,13 @@ InputServer::_SetInputMethodUid(uid_t uid)
 	// The composition of the person who leaves the screen ends there; the
 	// next one never sees it.
 	if (fInputMethodLineShown) {
-		BMessenger* line = _InputMethodLineLocked();
-		if (line != NULL) {
+		InputAgent* agent = _InputAgentLocked();
+		if (agent != NULL) {
 			BMessage stopped(B_INPUT_METHOD_EVENT);
 			stopped.AddInt32("be:opcode", B_INPUT_METHOD_STOPPED);
-			line->SendMessage(&stopped, (BHandler*)NULL, 0);
+			stopped.AddData(kAgentTokenField, B_RAW_TYPE, agent->token,
+				kAgentTokenSize);
+			agent->messenger.SendMessage(&stopped, (BHandler*)NULL, 0);
 		}
 		fInputMethodLineShown = false;
 	}
@@ -1409,16 +1908,113 @@ InputServer::_SetInputMethodUid(uid_t uid)
 }
 
 
+/*!	The home whose keymap and touchpad settings apply: that of the last
+	person on screen, as Login said (home layout, 9 Dec 2026). False until
+	someone signs in, and when the account has no home: then uid 0's own
+	settings apply.
+*/
+bool
+InputServer::_SettingsHome(BString& home)
+{
+	if (fSettingsUid == 0)
+		return false;
+
+	struct passwd pwd;
+	struct passwd* result = NULL;
+	char buffer[1024];
+	if (getpwuid_r(fSettingsUid, &pwd, buffer, sizeof(buffer), &result) != 0
+		|| result == NULL || pwd.pw_dir == NULL || pwd.pw_dir[0] != '/') {
+		return false;
+	}
+	home = pwd.pw_dir;
+	return true;
+}
+
+
+/*!	Login says whose keymap applies (IS_R5_SET_INPUT_METHOD_UID,
+	"keymap_uid"). A person gets their own keymap and touchpad settings,
+	which their preferences wrote in their home: the person on screen, and
+	on the lock the locked person, who types their password with their own
+	keyboard layout. 0 (Sign in, switching people, before the first Sign in)
+	is uid 0's own: the last person's layout never stays for the next one
+	(review C follow-up).
+*/
+void
+InputServer::_SetSettingsUid(uid_t uid)
+{
+	if (uid == fSettingsUid)
+		return;
+	fSettingsUid = uid;
+	_RestoreKeymap();
+	_ApplyTouchpadSettings();
+}
+
+
+/*!	Loads the keymap of _SettingsHome() (else the system keymap) and tells
+	the keyboards and every program. IS_RESTORE_KEY_MAP does the same.
+*/
+status_t
+InputServer::_RestoreKeymap()
+{
+	status_t status = _LoadKeymap();
+	if (status != B_OK) {
+		status = _LoadSystemKeymap();
+		if (status != B_OK)
+			return status;
+	}
+
+	BMessage msg(IS_CONTROL_DEVICES);
+	msg.AddInt32("type", B_KEYBOARD_DEVICE);
+	msg.AddInt32("code", B_KEY_MAP_CHANGED);
+	status = fAddOnManager->PostMessage(&msg);
+
+	if (status == B_OK) {
+		BMessage appMsg(B_KEY_MAP_LOADED);
+		be_roster->Broadcast(&appMsg);
+	}
+
+	return status;
+}
+
+
+/*!	Hands the touchpad settings of _SettingsHome() (the Input preference
+	writes Touchpad_settings there) to the touchpads, the way the preference
+	does (B_SET_TOUCHPAD_SETTINGS). Without a file, or with one that cannot
+	be read, the defaults apply: the fields missing from the message keep
+	kDefaultTouchpadSettings. A touchpad that starts later reads uid 0's
+	file (MouseInputDevice) until the next change of person.
+*/
+void
+InputServer::_ApplyTouchpadSettings()
+{
+	BString home;
+	bool person = _SettingsHome(home);
+	BMallocIO file;
+	BMessage settings;
+	if (r5_admin_read_home_file(person ? home.String() : NULL,
+			kTouchpadRelative, file, kMaxTouchpadSettingsSize) == B_OK
+		&& settings.Unflatten(&file) != B_OK) {
+		settings.MakeEmpty();
+	}
+
+	BMessage msg(IS_CONTROL_DEVICES);
+	msg.AddInt32("type", B_POINTING_DEVICE);
+	msg.AddInt32("code", B_SET_TOUCHPAD_SETTINGS);
+	msg.AddMessage("message", &settings);
+	fAddOnManager->PostMessage(&msg);
+}
+
+
 //! fInputMethodLineLock must be held. NULL on Sign in, the lock, or when
-//! the person on screen has no line (then there is no bottom line).
-BMessenger*
-InputServer::_InputMethodLineLocked()
+//! the person on screen has no agent.
+InputServer::InputAgent*
+InputServer::_InputAgentLocked()
 {
 	if (fInputMethodUid == 0)
 		return NULL;
-	std::map<uid_t, BMessenger>::iterator found
-		= fInputMethodLines.find(fInputMethodUid);
-	if (found == fInputMethodLines.end() || !found->second.IsValid())
+	std::map<uid_t, InputAgent>::iterator found
+		= fInputAgents.find(fInputMethodUid);
+	if (found == fInputAgents.end() || !found->second.messenger.IsValid())
 		return NULL;
 	return &found->second;
 }
@@ -1431,12 +2027,16 @@ InputServer::_SendToInputMethodLine(BMessage* event, bool starting)
 	BAutolock _(fInputMethodLineLock);
 	if (!starting && !fInputMethodLineShown)
 		return;
-	BMessenger* line = _InputMethodLineLocked();
-	if (line == NULL)
+	InputAgent* agent = _InputAgentLocked();
+	if (agent == NULL || _SecureScreen())
 		return;
 	BMessage copy(*event);
-	if (line->SendMessage(&copy, (BHandler*)NULL, 0) == B_OK && starting)
+	copy.AddData(kAgentTokenField, B_RAW_TYPE, agent->token,
+		kAgentTokenSize);
+	if (agent->messenger.SendMessage(&copy, (BHandler*)NULL, 0) == B_OK
+		&& starting) {
 		fInputMethodLineShown = true;
+	}
 }
 
 
@@ -1446,13 +2046,524 @@ InputServer::_StopInputMethodLine()
 	BAutolock _(fInputMethodLineLock);
 	if (!fInputMethodLineShown)
 		return;
-	BMessenger* line = _InputMethodLineLocked();
-	if (line != NULL) {
+	InputAgent* agent = _InputAgentLocked();
+	if (agent != NULL) {
 		BMessage stopped(B_INPUT_METHOD_EVENT);
 		stopped.AddInt32("be:opcode", B_INPUT_METHOD_STOPPED);
-		line->SendMessage(&stopped, (BHandler*)NULL, 0);
+		stopped.AddData(kAgentTokenField, B_RAW_TYPE, agent->token,
+			kAgentTokenSize);
+		agent->messenger.SendMessage(&stopped, (BHandler*)NULL, 0);
 	}
 	fInputMethodLineShown = false;
+}
+
+
+/*!	A person registers the agent of their own session (input_agent): the
+	uid is the one the kernel names, the messenger must be the sender's own
+	team, and that team must run /boot/system/servers/input_agent, so
+	nobody takes another person's composition text or shortcuts, and no
+	other program of the person takes the agent's place. The shortcuts are
+	plain data (InputServerTypes.h): input_server never makes an object
+	from what a person sends (audit R3).
+*/
+status_t
+InputServer::_RegisterInputAgent(BMessage* request,
+	const r5_admin_sender& sender)
+{
+	BMessenger messenger;
+	const void* token;
+	ssize_t tokenSize;
+	if (sender.uid == 0
+		|| request->FindMessenger("messenger", &messenger) != B_OK
+		|| messenger.Team() != sender.team
+		|| !_TeamRuns(sender.team, "/boot/system/servers/input_agent")
+		|| request->FindData(kAgentTokenField, B_RAW_TYPE, &token,
+			&tokenSize) != B_OK
+		|| tokenSize != kAgentTokenSize) {
+		return B_NOT_ALLOWED;
+	}
+
+	InputAgent agent;
+	agent.messenger = messenger;
+	agent.team = sender.team;
+	agent.serial = request->GetInt32("serial", 0);
+	memcpy(agent.token, token, kAgentTokenSize);
+	agent.saverFlags = request->GetInt32("saver_flags", 0);
+	agent.saverBlankTime = request->GetInt64("saver_blank_time", 0);
+	agent.saverBlankCorner = request->GetInt32("saver_blank_corner", -1);
+	agent.saverNeverCorner = request->GetInt32("saver_never_corner", -1);
+
+	int32 count = 0;
+	type_code type;
+	if (request->GetInfo("key", &type, &count) != B_OK)
+		count = 0;
+	if (count > kMaxShortcuts)
+		return B_BAD_VALUE;
+	agent.keys.reserve(count);
+	agent.tables.reserve(count * kShortcutModifierTableSize);
+	for (int32 i = 0; i < count; i++) {
+		int32 key;
+		const void* table;
+		ssize_t tableSize;
+		if (request->FindInt32("key", i, &key) != B_OK
+			|| request->FindData("modifiers", B_RAW_TYPE, i, &table,
+				&tableSize) != B_OK
+			|| tableSize != kShortcutModifierTableSize) {
+			return B_BAD_VALUE;
+		}
+		agent.keys.push_back(key);
+		agent.tables.insert(agent.tables.end(), (const uint8*)table,
+			(const uint8*)table + kShortcutModifierTableSize);
+	}
+
+	BAutolock _(fInputMethodLineLock);
+	fInputAgents[sender.uid] = agent;
+	return B_OK;
+}
+
+
+/*!	The events a shortcut made (typed keys, mouse moves), from the agent of
+	the person on screen. They go through the whole event path like device
+	events, but are not matched against the shortcuts again.
+*/
+status_t
+InputServer::_InjectEvents(BMessage* request, const r5_admin_sender& sender)
+{
+	{
+		BAutolock _(fInputMethodLineLock);
+		InputAgent* agent = _InputAgentLocked();
+		if (sender.uid == 0 || sender.uid != fInputMethodUid
+			|| agent == NULL || agent->team != sender.team || _SecureScreen())
+			return B_NOT_ALLOWED;
+	}
+
+	BMessage event;
+	for (int32 i = 0; i < kMaxInjectedEvents
+			&& request->FindMessage("event", i, &event) == B_OK; i++) {
+		switch (event.what) {
+			case B_KEY_DOWN:
+			case B_KEY_UP:
+			case B_UNMAPPED_KEY_DOWN:
+			case B_UNMAPPED_KEY_UP:
+			case B_MOUSE_DOWN:
+			case B_MOUSE_UP:
+			case B_MOUSE_MOVED:
+				break;
+			default:
+				continue;
+		}
+		BMessage* copy = new(std::nothrow) BMessage(event);
+		if (copy == NULL)
+			return B_NO_MEMORY;
+		copy->RemoveName(kShortcutInjectedField);
+		copy->AddBool(kShortcutInjectedField, true);
+		// The key states are input_server's own (_SanitizeEvents() adds
+		// them): a program must not say which keys are held down.
+		copy->RemoveName("states");
+		if (EnqueueDeviceMessage(copy) != B_OK) {
+			delete copy;
+			return B_NO_MEMORY;
+		}
+	}
+	return B_OK;
+}
+
+
+/*!	Key events that match a shortcut of the person on screen go to that
+	person's agent, which runs the shortcut as the person (input_agent).
+	Haiku did this in the shortcut_catcher filter, inside input_server.
+	Nothing is matched on Sign in, the lock or the administrator prompt.
+*/
+void
+InputServer::_MatchShortcuts(EventList& events)
+{
+	BAutolock _(fInputMethodLineLock);
+	InputAgent* agent = _SecureScreen() ? NULL : _InputAgentLocked();
+
+	for (int32 index = 0; index < events.CountItems(); index++) {
+		BMessage* event = events.ItemAt(index);
+		switch (event->what) {
+			case B_KEY_DOWN:
+			case B_KEY_UP:
+			case B_UNMAPPED_KEY_DOWN:
+			case B_UNMAPPED_KEY_UP:
+				break;
+			default:
+				continue;
+		}
+		// The mark stays until _DispatchEvent(): an injected event never
+		// sets the key states (_UpdateMouseAndKeys()).
+		if (event->HasBool(kShortcutInjectedField))
+			continue;
+		if (agent == NULL || agent->keys.empty())
+			continue;
+
+		int32 key;
+		int32 modifiers;
+		if (event->FindInt32("key", &key) != B_OK
+			|| event->FindInt32("modifiers", &modifiers) != B_OK)
+			continue;
+		uint32 state = r5_shortcut_modifier_index((uint32)modifiers);
+
+		for (size_t i = 0; i < agent->keys.size(); i++) {
+			const uint8* table = &agent->tables[i * kShortcutModifierTableSize];
+			if (agent->keys[i] != key
+				|| (table[state / 8] & (1 << (state % 8))) == 0)
+				continue;
+
+			BMessage shortcut(*event);
+			shortcut.AddInt32(kShortcutIndexField, (int32)i);
+			shortcut.AddInt32(kShortcutSerialField, agent->serial);
+			{
+				BAutolock stateLock(sInputStateLocker);
+				shortcut.AddPoint(kShortcutWhereField, fMousePos);
+				shortcut.AddInt32(kShortcutButtonsField, sMouseButtons);
+			}
+			shortcut.AddData(kAgentTokenField, B_RAW_TYPE, agent->token,
+				kAgentTokenSize);
+			agent->messenger.SendMessage(&shortcut, (BHandler*)NULL, 0);
+
+			// This is the real key, and what the agent gives back is not
+			// trusted with the key states: they are taken from here.
+			{
+				BAutolock stateLock(sInputStateLocker);
+				fKeyInfo.modifiers = (uint32)modifiers;
+				const void* states;
+				ssize_t size;
+				if (event->FindData("states", B_UINT8_TYPE, &states, &size)
+						== B_OK && size == sizeof(fKeyInfo.key_states)) {
+					memcpy(fKeyInfo.key_states, states, size);
+				}
+			}
+
+			// The agent gives back what the shortcut keeps or makes.
+			events.RemoveItemAt(index--);
+			delete event;
+			break;
+		}
+	}
+}
+
+
+bool
+InputServer::ShownScreenSaver(int32* flags, bigtime_t* blankTime,
+	int32* blankCorner, int32* neverBlankCorner)
+{
+	BAutolock _(fInputMethodLineLock);
+	InputAgent* agent = _SecureScreen() ? NULL : _InputAgentLocked();
+	if (agent == NULL)
+		return false;
+	*flags = agent->saverFlags;
+	*blankTime = agent->saverBlankTime;
+	*blankCorner = agent->saverBlankCorner;
+	*neverBlankCorner = agent->saverNeverCorner;
+	return true;
+}
+
+
+//! Never waits, and never starts a program itself (audit R8).
+status_t
+InputServer::StartScreenSaver()
+{
+	BAutolock _(fInputMethodLineLock);
+	InputAgent* agent = _SecureScreen() ? NULL : _InputAgentLocked();
+	if (agent == NULL)
+		return B_NOT_ALLOWED;
+	BMessage start(IS_R5_START_SCREEN_SAVER);
+	start.AddData(kAgentTokenField, B_RAW_TYPE, agent->token,
+		kAgentTokenSize);
+	return agent->messenger.SendMessage(&start, (BHandler*)NULL, 0);
+}
+
+
+extern "C" _EXPORT bool
+_r5_input_server_screen_saver(int32* flags, bigtime_t* blankTime,
+	int32* blankCorner, int32* neverBlankCorner)
+{
+	return gInputServer != NULL && gInputServer->ShownScreenSaver(flags,
+		blankTime, blankCorner, neverBlankCorner);
+}
+
+
+extern "C" _EXPORT status_t
+_r5_input_server_start_screen_saver()
+{
+	if (gInputServer == NULL)
+		return B_NO_INIT;
+	return gInputServer->StartScreenSaver();
+}
+
+
+//! Sign in, the lock (nobody on screen), or the administrator prompt.
+bool
+InputServer::_SecureScreen()
+{
+	return atomic_get(&fPointerGuarded) != 0 || fInputMethodUid == 0;
+}
+
+
+/*!	Who sent \a message: the sender the kernel named on the admin port,
+	stamped by _AdminRequest() with this start's secret. A message
+	input_server posted to itself carries its own mark
+	(r5_admin_mark_local()) and counts as uid 0. Anything else, everything
+	that came straight to the public port, is nobody.
+*/
+bool
+InputServer::_Sender(const BMessage* message, r5_admin_sender& sender)
+{
+	if (message == NULL)
+		return false;
+	const void* secret;
+	ssize_t size;
+	if (fStampReady && message->FindData(kStampSecretField, B_RAW_TYPE,
+			&secret, &size) == B_OK && size == (ssize_t)sizeof(fStampSecret)) {
+		uint8 difference = 0;
+		for (size_t i = 0; i < sizeof(fStampSecret); i++)
+			difference |= ((const uint8*)secret)[i] ^ fStampSecret[i];
+		int32 uid;
+		int32 gid;
+		int32 team;
+		if (difference == 0
+			&& message->FindInt32(kStampUidField, &uid) == B_OK
+			&& message->FindInt32(kStampGidField, &gid) == B_OK
+			&& message->FindInt32(kStampTeamField, &team) == B_OK) {
+			sender.uid = (uid_t)uid;
+			sender.gid = (gid_t)gid;
+			sender.team = team;
+			return true;
+		}
+		return false;
+	}
+	if (r5_admin_is_local(message)) {
+		sender.uid = 0;
+		sender.gid = 0;
+		sender.team = Team();
+		return true;
+	}
+	return false;
+}
+
+
+bool
+InputServer::_SenderIsSystem(const BMessage* message)
+{
+	r5_admin_sender sender;
+	return _Sender(message, sender) && sender.uid == 0;
+}
+
+
+//! The keys and modifiers: uid 0, or the person on screen when it is not
+//! the secure screen.
+bool
+InputServer::_MaySeeKeys(const BMessage* message)
+{
+	r5_admin_sender sender;
+	if (!_Sender(message, sender))
+		return false;
+	if (sender.uid == 0)
+		return true;
+	return sender.uid == fInputMethodUid && !_SecureScreen();
+}
+
+
+//! The same rule for the settings of the keyboard and the mouse.
+bool
+InputServer::_MayChangeSettings(const BMessage* message)
+{
+	return _MaySeeKeys(message);
+}
+
+
+//! True when the program image of \a team is \a path.
+/*static*/ bool
+InputServer::_TeamRuns(team_id team, const char* path)
+{
+	image_info info;
+	int32 cookie = 0;
+	while (get_next_image_info(team, &cookie, &info) == B_OK) {
+		if (info.type == B_APP_IMAGE)
+			return strcmp(info.name, path) == 0;
+	}
+	return false;
+}
+
+
+//! The requests of libbe and app_server that the admin port takes.
+/*static*/ bool
+InputServer::_IsClientRequest(uint32 what)
+{
+	switch (what) {
+		case IS_GET_MOUSE_TYPE:
+		case IS_SET_MOUSE_TYPE:
+		case IS_GET_MOUSE_ACCELERATION:
+		case IS_SET_MOUSE_ACCELERATION:
+		case IS_GET_KEY_REPEAT_DELAY:
+		case IS_SET_KEY_REPEAT_DELAY:
+		case IS_GET_KEY_INFO:
+		case IS_GET_MODIFIERS:
+		case IS_GET_MODIFIER_KEY:
+		case IS_SET_MODIFIER_KEY:
+		case IS_SET_KEYBOARD_LOCKS:
+		case IS_GET_MOUSE_SPEED:
+		case IS_SET_MOUSE_SPEED:
+		case IS_SET_MOUSE_POSITION:
+		case IS_GET_MOUSE_MAP:
+		case IS_SET_MOUSE_MAP:
+		case IS_GET_KEYBOARD_ID:
+		case IS_GET_CLICK_SPEED:
+		case IS_SET_CLICK_SPEED:
+		case IS_GET_KEY_REPEAT_RATE:
+		case IS_SET_KEY_REPEAT_RATE:
+		case IS_GET_KEY_MAP:
+		case IS_RESTORE_KEY_MAP:
+		case IS_FOCUS_IM_AWARE_VIEW:
+		case IS_UNFOCUS_IM_AWARE_VIEW:
+		case IS_SET_METHOD:
+		case IS_METHOD_REGISTER:
+		case IS_FIND_DEVICES:
+		case IS_WATCH_DEVICES:
+		case IS_IS_DEVICE_RUNNING:
+		case IS_START_DEVICE:
+		case IS_STOP_DEVICE:
+		case IS_CONTROL_DEVICES:
+		case IS_ACQUIRE_INPUT:
+		case IS_RELEASE_INPUT:
+		case IS_SCREEN_BOUNDS_UPDATED:
+			return true;
+	}
+	return false;
+}
+
+
+void
+InputServer::_StampSender(BMessage* message, const r5_admin_sender& sender)
+{
+	_RemoveStamp(message);
+	if (!fStampReady)
+		return;
+	message->AddInt32(kStampUidField, (int32)sender.uid);
+	message->AddInt32(kStampGidField, (int32)sender.gid);
+	message->AddInt32(kStampTeamField, sender.team);
+	message->AddData(kStampSecretField, B_RAW_TYPE, fStampSecret,
+		sizeof(fStampSecret));
+}
+
+
+//! Before a request goes on (AddOnManager) or away: the secret stays here.
+/*static*/ void
+InputServer::_RemoveStamp(BMessage* message)
+{
+	message->RemoveName(kStampUidField);
+	message->RemoveName(kStampGidField);
+	message->RemoveName(kStampTeamField);
+	message->RemoveName(kStampSecretField);
+}
+
+
+/*!	Fills \a buffer from /dev/urandom, read in blocks. Called with
+	fRealEventLock held.
+*/
+bool
+InputServer::_RandomBytes(uint8* buffer, size_t size)
+{
+	if (fRandomFD < 0 || size > sizeof(fRandomPool))
+		return false;
+	if (sizeof(fRandomPool) - fRandomUsed < size) {
+		size_t done = 0;
+		while (done < sizeof(fRandomPool)) {
+			ssize_t bytes = read(fRandomFD, fRandomPool + done,
+				sizeof(fRandomPool) - done);
+			if (bytes <= 0)
+				return false;
+			done += bytes;
+		}
+		fRandomUsed = 0;
+	}
+	memcpy(buffer, fRandomPool + fRandomUsed, size);
+	// A used id is not kept in the pool.
+	memset(fRandomPool + fRandomUsed, 0, size);
+	fRandomUsed += size;
+	return true;
+}
+
+
+/*!	Gives a key or click event that a device made a new random id and keeps
+	its fields (review A follow-up). A window of a uid 0 program takes a key
+	or a click only when input_server says it is one of these
+	(r5_admin_event_is_real()): another program can write any message to
+	that window's port, but cannot know the id of an event it was not sent.
+	Without randomness the event gets no id, and such windows refuse it.
+*/
+void
+InputServer::_MarkRealEvent(BMessage* event)
+{
+	if (!event->HasInt64("when"))
+		event->AddInt64("when", system_time());
+
+	BAutolock _(fRealEventLock);
+	uint8 id[kRealEventIdSize];
+	if (!_RandomBytes(id, sizeof(id)))
+		return;
+	if (event->AddData(kRealEventField, B_RAW_TYPE, id, sizeof(id)) != B_OK)
+		return;
+
+	RealEvent& slot = fRealEvents[fNextRealEvent];
+	fNextRealEvent = (fNextRealEvent + 1) % kMaxRealEvents;
+	r5_real_event_copy_fields(*event, slot.fields);
+	slot.sent = system_time();
+}
+
+
+/*!	True when \a event (fields copied with r5_real_event_copy_fields()) is
+	one of the last real events, sent at most kRealEventMaxAge ago, with all
+	its fields the same. A key that was let go before the window read it
+	still counts.
+*/
+bool
+InputServer::_IsRealEvent(const BMessage* event)
+{
+	const void* id = NULL;
+	ssize_t size = 0;
+	if (event->FindData(kRealEventField, B_RAW_TYPE, 0, &id, &size) != B_OK
+		|| id == NULL || size != kRealEventIdSize) {
+		return false;
+	}
+	BMessage fields;
+	r5_real_event_copy_fields(*event, fields);
+
+	BAutolock _(fRealEventLock);
+	bigtime_t now = system_time();
+	for (int32 i = 0; i < kMaxRealEvents; i++) {
+		const RealEvent& slot = fRealEvents[i];
+		if (slot.sent == 0 || now - slot.sent > kRealEventMaxAge)
+			continue;
+		const void* slotId = NULL;
+		ssize_t slotSize = 0;
+		if (slot.fields.FindData(kRealEventField, B_RAW_TYPE, 0, &slotId,
+				&slotSize) != B_OK || slotSize != kRealEventIdSize
+			|| memcmp(slotId, id, kRealEventIdSize) != 0) {
+			continue;
+		}
+		return r5_real_event_fields_equal(slot.fields, fields);
+	}
+	return false;
+}
+
+
+void
+InputServer::_PostLocal(BMessage* message)
+{
+	if (r5_admin_mark_local(message) == B_OK)
+		PostMessage(message);
+}
+
+
+//! Saves the settings or the keymap in the looper, marked as our own.
+void
+InputServer::_SaveLater(uint32 what)
+{
+	BMessage message(what);
+	_PostLocal(&message);
 }
 // SPDX-SnippetEnd
 
@@ -1529,7 +2640,11 @@ InputServer::HandleGetSetKeyRepeatRate(BMessage* message, BMessage* reply)
 	int32 keyRepeatRate;
 	if (message->FindInt32("rate", &keyRepeatRate) == B_OK) {
 		fKeyboardSettings.SetKeyboardRepeatRate(keyRepeatRate);
-		be_app_messenger.SendMessage(IS_SAVE_SETTINGS);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_SaveLater(IS_SAVE_SETTINGS);
+// SPDX-SnippetEnd
 
 		BMessage msg(IS_CONTROL_DEVICES);
 		msg.AddInt32("type", B_KEYBOARD_DEVICE);
@@ -1555,24 +2670,13 @@ InputServer::HandleGetSetKeyMap(BMessage* message, BMessage* reply)
 		return status;
 	}
 
-	status = _LoadKeymap();
-	if (status != B_OK) {
-		status = _LoadSystemKeymap();
-		if (status != B_OK)
-			return status;
-	}
-
-	BMessage msg(IS_CONTROL_DEVICES);
-	msg.AddInt32("type", B_KEYBOARD_DEVICE);
-	msg.AddInt32("code", B_KEY_MAP_CHANGED);
-	status = fAddOnManager->PostMessage(&msg);
-
-	if (status == B_OK) {
-		BMessage appMsg(B_KEY_MAP_LOADED);
-		be_roster->Broadcast(&appMsg);
-	}
-
-	return status;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The keymap of the person on screen (_RestoreKeymap(), also used when
+	// that person changes).
+	return _RestoreKeymap();
+// SPDX-SnippetEnd
 }
 
 
@@ -2073,6 +3177,22 @@ InputServer::_EventLoop()
 			fEventQueueLock.Unlock();
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Every team may write to this port, and input_server only writes
+		// empty wake-ups to it (EnqueueDeviceMessage(),
+		// EnqueueMethodMessage()). An event in the message itself came
+		// from another program: it would reach the focused window as a
+		// real key or click and set the key states that the administrator
+		// prompt trusts (review A, finding 1). It is dropped.
+		if (length > 0) {
+			PRINTERR(("InputServer: dropped an event written to the event "
+				"port by another team\n"));
+			length = 0;
+		}
+// SPDX-SnippetEnd
+
 		if (length > 0) {
 			BMessage* event = new BMessage;
 
@@ -2111,6 +3231,21 @@ InputServer::_UpdateMouseAndKeys(EventList& events)
 {
 	for (int32 index = 0;BMessage* event = (BMessage*)events.ItemAt(index);
 			index++) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Events an input agent gave back (_InjectEvents()) never set the
+		// key states, which get_key_info() reports as the keys really held
+		// down, and are dropped once Sign in, the lock or the administrator
+		// prompt is on screen, also when they were queued before
+		// (review A, finding 1).
+		bool injected = event->HasBool(kShortcutInjectedField);
+		if (injected && _SecureScreen()) {
+			events.RemoveItemAt(index--);
+			delete event;
+			continue;
+		}
+// SPDX-SnippetEnd
 		switch (event->what) {
 			case B_MOUSE_DOWN:
 			case B_MOUSE_UP:
@@ -2120,7 +3255,17 @@ InputServer::_UpdateMouseAndKeys(EventList& events)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 				BAutolock _(sInputStateLocker);
+				if (injected && _SecureScreen()) {
+					// The guard came on since the check above.
+					events.RemoveItemAt(index--);
+					delete event;
+					continue;
+				}
 				event->FindPoint("where", &fMousePos);
+				if (event->FindInt32("buttons", &sMouseButtons) != B_OK
+					&& event->what == B_MOUSE_UP)
+					sMouseButtons = 0;
+				fInjectedButtons = injected && sMouseButtons != 0;
 // SPDX-SnippetEnd
 				break;
 			}
@@ -2136,13 +3281,14 @@ InputServer::_UpdateMouseAndKeys(EventList& events)
 					BAutolock _(sInputStateLocker);
 					// update modifiers
 					uint32 modifiers;
-					if (event->FindInt32("modifiers", (int32*)&modifiers) == B_OK)
+					if (!injected && event->FindInt32("modifiers",
+							(int32*)&modifiers) == B_OK)
 						fKeyInfo.modifiers = modifiers;
 
 					// update key states
 					const uint8 *data;
 					ssize_t size;
-					if (event->FindData("states", B_UINT8_TYPE,
+					if (!injected && event->FindData("states", B_UINT8_TYPE,
 							(const void**)&data, &size) == B_OK) {
 						PRINT(("updated keyinfo\n"));
 						if (size == sizeof(fKeyInfo.key_states))
@@ -2359,8 +3505,8 @@ InputServer::_MethodizeEvents(EventList& events)
 // SPDX-License-Identifier: MIT
 					// input_server is uid 0 and stays on its own desktop, so
 					// a BottomlineWindow here was never seen after Sign in.
-					// The line of the person on screen (input_method_line)
-					// shows the text; the confirmed text is typed from here,
+					// The agent of the person on screen (input_agent) shows
+					// the text; the confirmed text is typed from here,
 					// also when there is no line.
 					if (opcode != B_INPUT_METHOD_STOPPED) {
 						_SendToInputMethodLine(event,
@@ -2417,6 +3563,15 @@ InputServer::_FilterEvents(EventList& events)
 			_FilterEvent(filter, events, eventIndex, eventCount);
 		}
 	}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The person's shortcuts, after the filters, where Haiku's
+	// shortcut_catcher filter was.
+	_MatchShortcuts(events);
+	eventCount = events.CountItems();
+// SPDX-SnippetEnd
 
 	return eventCount != 0;
 }
@@ -2482,6 +3637,14 @@ InputServer::_DispatchEvent(BMessage* event)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+	// An injected event (_InjectEvents()) gets the key states but never
+	// sets them; the mark is input_server's own and is not sent on.
+	bool injected = event->HasBool(kShortcutInjectedField);
+	event->RemoveName(kShortcutInjectedField);
+	// Only input_server gives an event its real-event id, and only to one
+	// a device made: an agent may have copied one into what it gave back.
+	event->RemoveName(kRealEventField);
+
 	switch (event->what) {
 		case B_MOUSE_MOVED:
 		case B_MOUSE_DOWN:
@@ -2516,9 +3679,10 @@ InputServer::_DispatchEvent(BMessage* event)
 			BAutolock _(sInputStateLocker);
 			// update or add modifiers
 			uint32 modifiers;
-			if (event->FindInt32("modifiers", (int32*)&modifiers) == B_OK)
-				fKeyInfo.modifiers = modifiers;
-			else
+			if (event->FindInt32("modifiers", (int32*)&modifiers) == B_OK) {
+				if (!injected)
+					fKeyInfo.modifiers = modifiers;
+			} else
 				event->AddInt32("modifiers", fKeyInfo.modifiers);
 
 			// update or add key states
@@ -2527,7 +3691,7 @@ InputServer::_DispatchEvent(BMessage* event)
 			if (event->FindData("states", B_UINT8_TYPE,
 					(const void**)&data, &size) == B_OK) {
 				PRINT(("updated keyinfo\n"));
-				if (size == sizeof(fKeyInfo.key_states))
+				if (!injected && size == sizeof(fKeyInfo.key_states))
 					memcpy(fKeyInfo.key_states, data, size);
 			} else {
 				event->AddData("states", B_UINT8_TYPE, fKeyInfo.key_states,
@@ -2539,6 +3703,12 @@ InputServer::_DispatchEvent(BMessage* event)
 
 		default:
 			break;
+	}
+
+	if (!injected && (event->what == B_KEY_DOWN
+			|| event->what == B_UNMAPPED_KEY_DOWN
+			|| event->what == B_MOUSE_DOWN)) {
+		_MarkRealEvent(event);
 	}
 
 	port_id appServerPort;

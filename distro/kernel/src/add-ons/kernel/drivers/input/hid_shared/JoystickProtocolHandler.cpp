@@ -35,18 +35,22 @@ JoystickProtocolHandler::JoystickProtocolHandler(HIDReport &report)
 	fMaxButton(0),
 	fButtons(NULL),
 	fOpenCount(0),
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 atomozero
+	// SPDX-License-Identifier: MIT
 	fUpdateThread(-1),
+	// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 atomozero (RenkuOS)
 // SPDX-License-Identifier: MIT
 	fLastUpdateThread(-1),
 // SPDX-SnippetEnd
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	fBatteryItem(NULL),
 	fBattery(-1)
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 {
 	mutex_init(&fUpdateLock, "joystick update lock");
 	memset(&fJoystickModuleInfo, 0, sizeof(joystick_module_info));
@@ -236,14 +240,22 @@ JoystickProtocolHandler::Open(uint32 flags, uint32 *cookie)
 
 		if (fUpdateThread < 0)
 			result = fUpdateThread;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 atomozero
+		// SPDX-License-Identifier: MIT
 		else {
+		// SPDX-SnippetEnd
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 atomozero (RenkuOS)
 			// SPDX-License-Identifier: MIT
 			fLastUpdateThread = fUpdateThread;
 			// SPDX-SnippetEnd
 			resume_thread(fUpdateThread);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 atomozero
+		// SPDX-License-Identifier: MIT
 		}
+		// SPDX-SnippetEnd
 	}
 
 	if (result == B_OK)
@@ -374,11 +386,7 @@ JoystickProtocolHandler::Control(uint32 *cookie, uint32 op, void *buffer,
 		// SPDX-License-Identifier: MIT
 		case R5_JOYSTICK_GET_INFO:
 			return _GetInfo(buffer, length);
-		// SPDX-SnippetEnd
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-		// SPDX-License-Identifier: MIT
 		case R5_JOYSTICK_SEND_REPORT:
 			return _SendReport(buffer, length);
 		case R5_JOYSTICK_GET_REPORT:
@@ -476,6 +484,10 @@ JoystickProtocolHandler::_Update()
 	if (fBatteryItem != NULL && fBatteryItem->Extract() == B_OK
 		&& fBatteryItem->Valid()) {
 		fBattery = (int16)fBatteryItem->ScaledRangeData(0, 100);
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 atomozero
+	// SPDX-License-Identifier: MIT
 	}
 	// SPDX-SnippetEnd
 
@@ -543,6 +555,10 @@ JoystickProtocolHandler::_GetInfo(void* buffer, size_t length)
 	if (user_memcpy(buffer, &info, size) != B_OK)
 		return B_BAD_ADDRESS;
 	return B_OK;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 atomozero
+// SPDX-License-Identifier: MIT
 }
 // SPDX-SnippetEnd
 

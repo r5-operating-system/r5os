@@ -14,6 +14,9 @@
 
 #include <fs_attr.h>
 #include <Catalog.h>
+#include <DataIO.h>
+#include <File.h>
+#include <FindDirectory.h>
 #include <Message.h>
 #include <Node.h>
 #include <OS.h>
@@ -70,11 +73,35 @@ static const char* kGuestUidPath = "/boot/system/settings/r5-guest-uid";
 static const char* kSystemRootName = "root";
 
 
+// Groups are read with getgrnam_r(): getgrnam() returns one shared buffer
+// that another thread of Login may overwrite (reuse audit B6).
+static bool
+find_group(const char* groupName, gid_t* gid = NULL)
+{
+	struct group entry;
+	struct group* group = NULL;
+	char buffer[4096];
+	if (groupName == NULL || getgrnam_r(groupName, &entry, buffer,
+			sizeof(buffer), &group) != 0 || group == NULL)
+		return false;
+	if (gid != NULL)
+		*gid = group->gr_gid;
+	return true;
+}
+
+
 static bool
 group_has_member(const char* groupName, const char* user)
 {
-	struct group* group = getgrnam(groupName);
-	if (group == NULL || group->gr_mem == NULL || user == NULL)
+	if (groupName == NULL || user == NULL)
+		return false;
+	if (strcmp(groupName, kAdminGroupName) == 0)
+		return r5_admin_in_admin_group(user);
+	struct group entry;
+	struct group* group = NULL;
+	char buffer[4096];
+	if (getgrnam_r(groupName, &entry, buffer, sizeof(buffer), &group) != 0
+		|| group == NULL || group->gr_mem == NULL)
 		return false;
 	for (int32 i = 0; group->gr_mem[i] != NULL; i++) {
 		if (strcmp(group->gr_mem[i], user) == 0)
@@ -177,11 +204,19 @@ is_listed_account(const struct passwd* pwd)
 	const char* home = pwd->pw_dir;
 	if (home == NULL || home[0] == '\0')
 		return false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Home layout (9 Dec 2026): every person has /boot/home/users/<name>.
+	// An account whose home is still /boot/home is the administrator of a
+	// disk from before; it signs in once, and that sign-in moves its files
+	// (move_first_home()).
 	if (strcmp(home, kHome) == 0)
 		return true;
-	if (strncmp(home, "/boot/home/", 11) == 0)
+	if (strncmp(home, "/boot/home/users/", 17) == 0)
 		return true;
 	return false;
+	// SPDX-SnippetEnd
 }
 
 
@@ -194,10 +229,7 @@ is_admin_user(const struct passwd* pwd)
 	uid_t uid = pwd->pw_uid;
 	gid_t gid = pwd->pw_gid;
 	BString name(pwd->pw_name);
-	BString home(pwd->pw_dir != NULL ? pwd->pw_dir : "");
 	if (uid == 0 || gid == 0)
-		return true;
-	if (home == kHome)
 		return true;
 	return group_has_member("wheel", name.String())
 		|| group_has_member(kAdminGroupName, name.String());
@@ -239,14 +271,6 @@ make_password_hash(const char* password, BString& outHash)
 		return B_BAD_VALUE;
 	return BSecurityKit::BPasswordHash::Hash(password, outHash,
 		BSecurityKit::BPasswordHash::DefaultParameters());
-}
-
-
-bool
-is_first_home_admin(const struct passwd* pwd)
-{
-	return pwd != NULL && pwd->pw_dir != NULL
-		&& strcmp(pwd->pw_dir, kHome) == 0;
 }
 
 
@@ -478,7 +502,7 @@ set_first_password(const char* login, const char* realName,
 static status_t
 ensure_admin_group(BString& errorText)
 {
-	if (getgrnam(kAdminGroupName) != NULL)
+	if (find_group(kAdminGroupName))
 		return B_OK;
 	char* argv[] = {
 		const_cast<char*>("/bin/groupadd"),
@@ -494,7 +518,7 @@ add_to_group(const char* groupName, const char* user, BString& errorText)
 {
 	if (groupName == NULL || user == NULL)
 		return B_BAD_VALUE;
-	if (getgrnam(groupName) == NULL)
+	if (!find_group(groupName))
 		return B_NAME_NOT_FOUND;
 	if (group_has_member(groupName, user))
 		return B_OK;
@@ -514,7 +538,7 @@ remove_from_group(const char* groupName, const char* user, BString& errorText)
 {
 	if (groupName == NULL || user == NULL)
 		return B_BAD_VALUE;
-	if (getgrnam(groupName) == NULL || !group_has_member(groupName, user))
+	if (!find_group(groupName) || !group_has_member(groupName, user))
 		return B_OK;
 	char* argv[] = {
 		const_cast<char*>("/bin/groupmod"),
@@ -615,12 +639,23 @@ own_home_dir(const char* home, const char* relative, uid_t uid, gid_t gid,
 }
 
 
+static void own_root_home(const char* home, uid_t uid, gid_t gid);
+static void seed_sign_in_settings(const char* home, uid_t uid, gid_t gid);
+
+
 static status_t
 create_home(const char* home, uid_t uid, gid_t gid)
 {
 	mkdir(kUsersRoot, 0755);
 	if (mkdir(home, 0700) != 0 && errno != EEXIST)
 		return errno;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The image's own home folder still belongs to root (home layout,
+	// 9 Dec 2026): it is given to the person once, all of it.
+	own_root_home(home, uid, gid);
+	// SPDX-SnippetEnd
 	// Also the home itself: an old home that was kept can be a link.
 	status_t status = own_home_dir(home, NULL, uid, gid, 0700);
 	if (status != B_OK)
@@ -628,10 +663,17 @@ create_home(const char* home, uid_t uid, gid_t gid)
 
 	static const char* kFolders[] = {
 		"Desktop", "Documents", "Pictures", "Videos", "Downloads", "Music",
-		"config", "config/settings", NULL
+		"mail", "config", "config/settings", NULL
 	};
 	for (int32 i = 0; kFolders[i] != NULL; i++)
 		own_home_dir(home, kFolders[i], uid, gid, 0700);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A new home starts with the language and keyboard of the Sign in
+	// screen (root's own copy).
+	seed_sign_in_settings(home, uid, gid);
+	// SPDX-SnippetEnd
 
 	int existing = r5_admin_open_nofollow(home, "config/settings/deskbar",
 		O_RDONLY | O_DIRECTORY);
@@ -755,9 +797,9 @@ first_free_person_uid()
 static gid_t
 users_gid()
 {
-	struct group* group = getgrnam("users");
-	if (group != NULL)
-		return group->gr_gid;
+	gid_t gid;
+	if (find_group("users", &gid))
+		return gid;
 	return 100;
 }
 
@@ -837,11 +879,11 @@ ensure_system_root()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-// Issue #4644: the walk that gives the first administrator /boot/home runs
-// once, on its own thread (LoginApp), and Sign in shows how far it is.
-// /boot/home/users stays uid 0: the other homes are in it, and whoever owns
-// it can rename them. The walk does not call getpwnam() (one static
-// buffer, also used by Login's own thread).
+// Issue #4644: the walk that gives a home to its person runs once, on its
+// own thread (LoginApp), and Sign in shows how far it is. Since the home
+// layout of 9 Dec 2026 it is part of move_first_home(). The walk does not
+// call getpwnam() (one static buffer, also used by Login's own thread).
+// The marker of the old walk; move_first_home() removes it.
 static const char* kHomeOwnerPath = "/boot/system/settings/r5-home-owner";
 
 
@@ -912,48 +954,34 @@ own_tree(const char* path, home_walk& walk)
 		}
 	}
 }
-
-
-static bool
-read_home_owner(uid_t& uid)
-{
-	struct stat st;
-	if (lstat(kHomeOwnerPath, &st) != 0 || !S_ISREG(st.st_mode)
-		|| st.st_uid != 0 || (st.st_mode & (S_IWGRP | S_IWOTH)) != 0)
-		return false;
-	FILE* file = fopen(kHomeOwnerPath, "r");
-	if (file == NULL)
-		return false;
-	long value = -1;
-	bool ok = fscanf(file, "%ld", &value) == 1;
-	fclose(file);
-	if (!ok || value < 0)
-		return false;
-	uid = (uid_t)value;
-	return true;
-}
-
-
-static status_t
-write_home_owner(uid_t uid)
-{
-	char line[32];
-	int length = snprintf(line, sizeof(line), "%ld\n", (long)uid);
-	return r5_admin_replace_file(kHomeOwnerPath, line, (size_t)length, 0644,
-		0, 0);
-}
 // SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Accounts and privilege audit P17 (9 Dec 2026): Login is uid 0 and the
+// home belongs to the person. The links are made in the opened folder
+// (symlinkat()), so a Desktop or home that is itself a link is not
+// followed.
+static void
+ensure_link_in(const char* home, const char* folder, const char* name,
+	const char* target)
+{
+	int dirFd = r5_admin_open_nofollow(home, folder, O_RDONLY | O_DIRECTORY);
+	if (dirFd < 0)
+		return;
+	struct stat st;
+	if (fstatat(dirFd, name, &st, AT_SYMLINK_NOFOLLOW) != 0)
+		symlinkat(target, dirFd, name);
+	close(dirFd);
+}
 
 
 static void
 ensure_desktop_link(const char* home, const char* name, const char* target)
 {
-	BString path;
-	path.SetToFormat("%s/Desktop/%s", home, name);
-	struct stat st;
-	if (lstat(path.String(), &st) == 0)
-		return;
-	symlink(target, path.String());
+	ensure_link_in(home, "Desktop", name, target);
 }
 
 
@@ -964,14 +992,11 @@ ensure_desktop_links(const char* home)
 		return;
 	ensure_desktop_link(home, "Home", home);
 	ensure_desktop_link(home, "Shared", kSharedFolderPath);
-	if (strcmp(home, kHome) != 0) {
-		BString homeShared;
-		homeShared.SetToFormat("%s/Shared", home);
-		struct stat st;
-		if (lstat(homeShared.String(), &st) != 0)
-			symlink(kSharedFolderPath, homeShared.String());
-	}
+	if (strcmp(home, kHome) != 0)
+		ensure_link_in(home, NULL, "Shared", kSharedFolderPath);
 }
+// SPDX-SnippetEnd
+
 
 
 // Trash follows the account home ($h/trash). The image only had /boot/trash,
@@ -985,14 +1010,8 @@ ensure_private_trash(const char* home, uid_t uid, gid_t gid)
 	BString dest;
 	dest.SetToFormat("%s/trash", home);
 	struct stat st;
-	if (lstat(dest.String(), &st) != 0) {
-		if (strcmp(home, kHome) == 0 && lstat("/boot/trash", &st) == 0
-			&& S_ISDIR(st.st_mode)) {
-			if (rename("/boot/trash", dest.String()) != 0)
-				mkdir(dest.String(), 0700);
-		} else
-			mkdir(dest.String(), 0700);
-	}
+	if (lstat(dest.String(), &st) != 0)
+		mkdir(dest.String(), 0700);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
@@ -1163,48 +1182,25 @@ ensure_user_mime_db(const char* home, uid_t uid, gid_t gid)
 // SPDX-SnippetEnd
 
 
-static void
-adopt_trash(uid_t uid, gid_t gid)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The administrator of a disk from before the home layout of 9 Dec 2026,
+// whose home is still /boot/home itself.
+static bool
+is_old_layout_home(const struct passwd* pwd)
 {
-	struct stat st;
-	if (lstat("/boot/trash", &st) != 0 || !S_ISDIR(st.st_mode))
-		return;
-	lchown("/boot/trash", uid, gid);
-	chmod("/boot/trash", 0700);
+	return pwd != NULL && pwd->pw_dir != NULL
+		&& strcmp(pwd->pw_dir, kHome) == 0;
 }
-
-
-static void
-ensure_person_dirs(uid_t uid, gid_t gid)
-{
-	static const char* kRelative[] = {
-		"Desktop",
-		"Documents",
-		"Downloads",
-		"Music",
-		"Pictures",
-		"Videos",
-		"mail",
-		"config",
-		"config/settings",
-		"config/settings/deskbar",
-		NULL
-	};
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
-	// Issue #4643: no part of the path is followed.
-	for (int32 i = 0; kRelative[i] != NULL; i++)
-		own_home_dir(kHome, kRelative[i], uid, gid, 0700);
-	// SPDX-SnippetEnd
-}
+// SPDX-SnippetEnd
 
 
 static status_t
 find_first_home_admin(BString& name, uid_t& uid, gid_t& gid)
 {
 	struct passwd* named = getpwnam("user");
-	if (named != NULL && is_first_home_admin(named)) {
+	if (named != NULL && is_old_layout_home(named)) {
 		name = named->pw_name;
 		uid = named->pw_uid;
 		gid = named->pw_gid;
@@ -1216,7 +1212,7 @@ find_first_home_admin(BString& name, uid_t& uid, gid_t& gid)
 		struct passwd* pwd = getpwent();
 		if (pwd == NULL)
 			break;
-		if (!is_first_home_admin(pwd) || !is_listed_account(pwd))
+		if (!is_old_layout_home(pwd) || !is_listed_account(pwd))
 			continue;
 		name = pwd->pw_name;
 		uid = pwd->pw_uid;
@@ -1267,7 +1263,7 @@ set_first_admin_groups(const char* name, BStringList& added)
 	}
 	static const char* kGroups[] = { kAdminGroupName, "users", "wheel", NULL };
 	for (int32 i = 0; kGroups[i] != NULL; i++) {
-		if (getgrnam(kGroups[i]) == NULL) {
+		if (!find_group(kGroups[i])) {
 			syslog(LOG_WARNING, "Login: there is no group %s", kGroups[i]);
 			continue;
 		}
@@ -1311,6 +1307,21 @@ migrate_admin_off_root()
 	uid_t uid = 0;
 	gid_t gid = 0;
 	status_t status = find_first_home_admin(name, uid, gid);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Home layout (owner, 9 Dec 2026): no account has /boot/home any more
+	// on the image and on a disk the Installer wrote (the administrator is
+	// already a person, uid 1001, in /boot/home/users/<name>). Then there is
+	// nothing to move off uid 0, and the sign-in goes on; returning the
+	// error stopped every sign-in with "Could not start the desktop."
+	// (w41 install test, 9 Dec 2026).
+	if (status == B_NAME_NOT_FOUND) {
+		if (ensure_system_root() != B_OK)
+			syslog(LOG_WARNING, "Login: the locked root account is missing");
+		return B_OK;
+	}
+	// SPDX-SnippetEnd
 	if (status != B_OK)
 		return status;
 	if (uid != 0) {
@@ -1322,10 +1333,8 @@ migrate_admin_off_root()
 			BStringList added;
 			set_first_admin_groups(name.String(), added);
 		}
-		// /boot/home itself is given by own_first_home() (LoginApp, off
-		// the message loop, first_home_walk_needed()).
-		ensure_person_dirs(uid, gid);
-		adopt_trash(uid, gid);
+		// The files move to /boot/home/users/<name> in move_first_home()
+		// (LoginApp, off the message loop, home_layout_move_needed()).
 		return B_OK;
 	}
 
@@ -1367,87 +1376,10 @@ migrate_admin_off_root()
 			strerror(status));
 	}
 
-	ensure_person_dirs(newUid, newGid);
-	adopt_trash(newUid, newGid);
 	lock_private_homes();
 	ensure_shared_folder();
 	return B_OK;
 }
-
-
-bool
-first_home_walk_needed(uid_t& uid, gid_t& gid)
-{
-	if (geteuid() != 0)
-		return false;
-	BString name;
-	if (find_first_home_admin(name, uid, gid) != B_OK || uid == 0)
-		return false;
-	uid_t owner = (uid_t)-1;
-	if (read_home_owner(owner) && owner == uid)
-		return false;
-	// A disk from before the marker: the old walk gave /boot/home itself
-	// first, and only when it still had uid 0.
-	struct stat homeStat;
-	if (!read_home_owner(owner) && lstat(kHome, &homeStat) == 0
-		&& S_ISDIR(homeStat.st_mode) && homeStat.st_uid == uid) {
-		write_home_owner(uid);
-		return false;
-	}
-	return true;
-}
-
-
-status_t
-own_first_home(uid_t uid, gid_t gid, home_walk_progress progress,
-	void* cookie)
-{
-	if (geteuid() != 0)
-		return B_PERMISSION_DENIED;
-	if (uid == 0)
-		return B_BAD_VALUE;
-	struct stat homeStat;
-	if (lstat(kHome, &homeStat) != 0 || !S_ISDIR(homeStat.st_mode))
-		return B_NOT_A_DIRECTORY;
-
-	home_walk walk;
-	walk.uid = uid;
-	walk.gid = gid;
-	walk.device = homeStat.st_dev;
-	walk.count = 0;
-	walk.lastReport = system_time();
-	walk.progress = progress;
-	walk.cookie = cookie;
-	own_tree(kHome, walk);
-	// /boot/home/config is a packagefs mountpoint (st_dev != homeStat.st_dev),
-	// so own_tree(kHome) stops before entering it. Walk its writable settings
-	// and cache subdirectories explicitly so FirstBootPrompt's Locale settings
-	// and Key_map (plus radeon_hd_display_core_marker) are handed over to the
-	// administrator.
-	static const char* const kConfigSubdirs[] = {
-		"/boot/home/config/settings",
-		"/boot/home/config/cache",
-		NULL
-	};
-	for (int i = 0; kConfigSubdirs[i] != NULL; i++) {
-		struct stat subStat;
-		if (lstat(kConfigSubdirs[i], &subStat) == 0
-			&& S_ISDIR(subStat.st_mode)) {
-			walk.device = subStat.st_dev;
-			own_tree(kConfigSubdirs[i], walk);
-		}
-	}
-	if (progress != NULL)
-		progress(walk.count, cookie);
-
-	if (lstat(kHome, &homeStat) != 0 || homeStat.st_uid != uid)
-		return B_PERMISSION_DENIED;
-	status_t status = write_home_owner(uid);
-	if (status != B_OK)
-		syslog(LOG_WARNING, "Login: home owner marker not written");
-	return B_OK;
-}
-// SPDX-SnippetEnd
 
 
 static bool
@@ -1455,8 +1387,6 @@ is_session_home(const struct passwd* pwd)
 {
 	if (pwd == NULL || pwd->pw_dir == NULL || pwd->pw_name == NULL)
 		return false;
-	if (strcmp(pwd->pw_dir, kHome) == 0)
-		return true;
 
 	BString expected;
 	expected.SetToFormat("%s/%s", kUsersRoot, pwd->pw_name);
@@ -1496,17 +1426,12 @@ write_desktop_session(const char* login)
 	uid_t uid = pwd->pw_uid;
 	gid_t gid = pwd->pw_gid;
 	BString home(pwd->pw_dir);
-	bool firstHome = home == kHome;
 
-	// Do not run ensure_person_dirs() here: that always rewrites /boot/home
-	// and would give a standard account the administrator's folders.
-	if (firstHome)
-		ensure_person_dirs(uid, gid);
-	else {
-		status_t status = create_home(home.String(), uid, gid);
-		if (status != B_OK)
-			return status;
-	}
+	// Every person, the administrators too, has /boot/home/users/<name>
+	// (home layout, 9 Dec 2026).
+	status_t homeStatus = create_home(home.String(), uid, gid);
+	if (homeStatus != B_OK)
+		return homeStatus;
 	ensure_desktop_links(home.String());
 	ensure_private_trash(home.String(), uid, gid);
 	ensure_user_mime_db(home.String(), uid, gid);
@@ -1605,31 +1530,21 @@ ensure_shared_folder()
 		return B_NOT_A_DIRECTORY;
 	}
 
-	uid_t ownerUid = 0;
-	gid_t ownerGid = 0;
-	setpwent();
-	for (;;) {
-		struct passwd* pwd = getpwent();
-		if (pwd == NULL)
-			break;
-		if (is_first_home_admin(pwd) && pwd->pw_uid >= kMinPersonUid) {
-			ownerUid = pwd->pw_uid;
-			ownerGid = pwd->pw_gid;
-			break;
-		}
-	}
-	endpwent();
-
-	fchown(fd, ownerUid, ownerGid);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The owner is root or the administrator who signed in last
+	// (own_shared_folder()). Every administrator is equal (home layout,
+	// 9 Dec 2026): an owner that is no longer an enabled administrator
+	// gives Shared back to root.
+	struct passwd* owner = getpwuid(fstatBuf.st_uid);
+	if (fstatBuf.st_uid != 0 && (owner == NULL || !is_listed_account(owner)
+			|| !is_admin_user(owner) || is_disabled_user(owner->pw_name)))
+		fchown(fd, 0, 0);
 	fchmod(fd, 01777);
 	close(fd);
-
-	struct stat desktopStat;
-	if (lstat("/boot/home/Desktop", &desktopStat) == 0
-		&& S_ISDIR(desktopStat.st_mode)) {
-		ensure_desktop_link(kHome, "Shared", kSharedFolderPath);
-	}
 	return B_OK;
+	// SPDX-SnippetEnd
 }
 
 
@@ -2135,10 +2050,6 @@ set_disabled(const char* name, bool disable, BString& error)
 		error = B_TRANSLATE("That account was not found.");
 		return ENOENT;
 	}
-	if (is_first_home_admin(pwd)) {
-		error = B_TRANSLATE("The original administrator account cannot be disabled.");
-		return B_NOT_ALLOWED;
-	}
 
 	if (!disable) {
 		struct spwd* shadow = getspnam(name);
@@ -2200,12 +2111,15 @@ delete_account(const char* name, bool deleteFiles, BString& error)
 		error = B_TRANSLATE("That account was not found.");
 		return ENOENT;
 	}
-	if (is_first_home_admin(pwd)) {
-		error = B_TRANSLATE("The original administrator account cannot be deleted.");
-		return B_NOT_ALLOWED;
-	}
 	// Login is uid 0. The person at the screen is the session file, not getuid().
-	if (is_signed_in_name(name)) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Audit P17: also a person signed in on a hidden desktop (fast user
+	// switching), not only the one at the screen.
+	if (is_signed_in_name(name) || is_user_signed_in(name)) {
+// SPDX-SnippetEnd
+
 		error = B_TRANSLATE("You cannot delete the account that is signed in.");
 		return B_NOT_ALLOWED;
 	}
@@ -2243,6 +2157,28 @@ delete_account(const char* name, bool deleteFiles, BString& error)
 }
 
 
+// The hostname file as sethostname() writes it: the name and one newline.
+// The name is letters, digits and '-', at most 63, not starting or ending
+// with '-', the rule of Settings' Rename window.
+static bool
+valid_host_name_file(const char* data, ssize_t size)
+{
+	if (data == NULL || size < 2 || size > 64 || data[size - 1] != '\n')
+		return false;
+	ssize_t length = size - 1;
+	if (data[0] == '-' || data[length - 1] == '-')
+		return false;
+	for (ssize_t i = 0; i < length; i++) {
+		char c = data[i];
+		bool letter = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+		bool digit = c >= '0' && c <= '9';
+		if (!letter && !digit && c != '-')
+			return false;
+	}
+	return true;
+}
+
+
 struct admin_grant {
 	team_id	team;
 	time_t	until;
@@ -2253,14 +2189,9 @@ static admin_grant sGrants[kMaxAdminGrants];
 static const char* kGrantPath = "/boot/system/settings/r5-machine-unlock";
 static const char* kNetworkSettings = "/boot/system/settings/network";
 static const char* kMachinePrinters = "/boot/system/settings/printers";
-static const char* kUserPrinters = "/boot/home/config/settings/printers";
 static const char* kSwapSettings =
 	"/boot/system/settings/kernel/drivers/virtual_memory";
-static const char* kUserSwapSettings =
-	"/boot/home/config/settings/kernel/drivers/virtual_memory";
 static const char* kRepoSettings = "/boot/system/settings/Repositories_settings";
-static const char* kUserRepoSettings =
-	"/boot/home/config/settings/Repositories_settings";
 static const char* kPackageRepos = "/boot/system/settings/package-repositories";
 
 // SPDX-SnippetBegin
@@ -2268,9 +2199,14 @@ static const char* kPackageRepos = "/boot/system/settings/package-repositories";
 // SPDX-License-Identifier: MIT
 // The administrator prompt (2 Dec 2026): a Yes lasts until the program
 // quits. A grant ends when its team is gone, at the lock screen, when the
-// person switches or logs out (clear_admin_grants()), or on relock. The
-// "until" in the grant file is far away; readers still check it.
-static const time_t kGrantLifetime = 10 * 365 * 24 * 3600;
+// person switches or logs out (clear_admin_grants()), or on relock.
+// Accounts and privilege audit P11 (9 Dec 2026, R5 Operating System
+// Contributors): the "until" in the grant file was ten years away, so a
+// grant outlived a Login that stopped. It is now 15 minutes, and Login's
+// elevation tick renews it while the program runs (renew_grants());
+// readers check it.
+static const time_t kGrantLifetime = 15 * 60;
+static const time_t kGrantRenewBelow = 10 * 60;
 
 
 static bool
@@ -2327,6 +2263,27 @@ remember_grant(team_id team)
 		}
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//! Audit P11: push "until" forward for the grants of programs still running.
+static bool
+renew_grants()
+{
+	time_t now = time(NULL);
+	bool changed = false;
+	for (int32 i = 0; i < kMaxAdminGrants; i++) {
+		if (sGrants[i].team > 0
+			&& sGrants[i].until - now < kGrantRenewBelow) {
+			sGrants[i].until = now + kGrantLifetime;
+			changed = true;
+		}
+	}
+	return changed;
+}
+// SPDX-SnippetEnd
 
 
 static void
@@ -2389,8 +2346,15 @@ chmod_settings_tree_fd(int dirFd, mode_t dirMode, mode_t fileMode,
 			if (S_ISDIR(st.st_mode)) {
 				chmod_settings_tree_fd(fd, dirMode, fileMode, uid, gid,
 					depth + 1);
-			} else if (S_ISREG(st.st_mode))
-				r5_admin_set_owner(fd, uid, gid, fileMode);
+			} else if (S_ISREG(st.st_mode)) {
+				// A file its writer made owner-only stays that way: the
+				// IPv6 privacy key is a secret (net_server, 0600), and 0644
+				// here let every account read it (network audit, Dec 2026).
+				mode_t mode = fileMode;
+				if ((st.st_mode & 0077) == 0)
+					mode = st.st_mode & 0700;
+				r5_admin_set_owner(fd, uid, gid, mode);
+			}
 		}
 		close(fd);
 	}
@@ -2416,18 +2380,27 @@ chmod_settings_tree(const char* dir, mode_t dirMode, mode_t fileMode,
 static void
 write_grant_file()
 {
-	FILE* file = fopen(kGrantPath, "w");
-	if (file == NULL)
-		return;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Accounts and privilege audit P17: written beside the file and renamed
+	// over it, so a reader never sees half a file, and never through a
+	// link.
 	forget_expired_grants();
+	BString text;
 	for (int32 i = 0; i < kMaxAdminGrants; i++) {
 		if (sGrants[i].team <= 0)
 			continue;
-		fprintf(file, "team %ld until %lld\n", (long)sGrants[i].team,
-			(long long)sGrants[i].until);
+		text << "team " << (int32)sGrants[i].team << " until "
+			<< (int64)sGrants[i].until << "\n";
 	}
-	fclose(file);
-	chmod(kGrantPath, 0644);
+	status_t status = r5_admin_replace_file(kGrantPath, text.String(),
+		text.Length(), 0644, 0, 0);
+	if (status != B_OK) {
+		syslog(LOG_ERR, "Login: cannot write the administrator grants: %s",
+			strerror(status));
+	}
+	// SPDX-SnippetEnd
 }
 
 
@@ -2443,76 +2416,79 @@ clear_admin_grants()
 }
 
 
-static bool
-directory_has_entries(const char* path)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Accounts and privilege audit P17 (9 Dec 2026): these copy files out of a
+// person's home as uid 0. "cp -R" and fopen() followed links, so a link
+// there copied any file of the system (/etc/shadow) into a folder everybody
+// reads. Now only plain files are copied, opened without following a link,
+// with their attributes. (#5165 removed the copies of the old home's
+// printers, swap and repository settings into the machine settings.)
+static void
+copy_attributes(int fromFd, int toFd)
 {
-	DIR* folder = opendir(path);
-	if (folder == NULL)
-		return false;
-	bool any = false;
-	while (struct dirent* entry = readdir(folder)) {
-		if (strcmp(entry->d_name, ".") != 0
-			&& strcmp(entry->d_name, "..") != 0) {
-			any = true;
-			break;
+	DIR* attributes = fs_fopen_attr_dir(fromFd);
+	if (attributes == NULL)
+		return;
+	while (struct dirent* entry = fs_read_attr_dir(attributes)) {
+		attr_info info;
+		if (fs_stat_attr(fromFd, entry->d_name, &info) != 0
+			|| info.size < 0 || info.size > 1024 * 1024)
+			continue;
+		void* data = malloc(info.size > 0 ? (size_t)info.size : 1);
+		if (data == NULL)
+			continue;
+		ssize_t got = fs_read_attr(fromFd, entry->d_name, info.type, 0, data,
+			(size_t)info.size);
+		if (got == info.size) {
+			fs_write_attr(toFd, entry->d_name, info.type, 0, data,
+				(size_t)info.size);
 		}
+		free(data);
 	}
-	closedir(folder);
-	return any;
+	fs_close_attr_dir(attributes);
 }
 
 
 static void
-copy_tree_if_empty(const char* from, const char* to)
+copy_regular_file_fd(int fromFd, int toFd)
 {
-	if (directory_has_entries(to) || !directory_has_entries(from))
-		return;
-	DIR* folder = opendir(from);
-	if (folder == NULL)
-		return;
-	while (struct dirent* entry = readdir(folder)) {
-		if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
-			continue;
-		BString source;
-		BString dest;
-		source.SetToFormat("%s/%s", from, entry->d_name);
-		dest.SetToFormat("%s/%s", to, entry->d_name);
-		BString ignored;
-		char* argv[] = {
-			const_cast<char*>("/bin/cp"),
-			const_cast<char*>("-R"),
-			const_cast<char*>(source.String()),
-			const_cast<char*>(dest.String()),
-			NULL
-		};
-		run_argv(argv, ignored);
+	char buffer[4096];
+	ssize_t got;
+	while ((got = read(fromFd, buffer, sizeof(buffer))) > 0) {
+		if (write(toFd, buffer, (size_t)got) != got)
+			break;
 	}
-	closedir(folder);
+	copy_attributes(fromFd, toFd);
 }
 
 
 static void
 copy_file_if_missing(const char* from, const char* to)
 {
-	if (access(to, F_OK) == 0 || access(from, F_OK) != 0)
+	if (from == NULL || to == NULL)
 		return;
-	FILE* in = fopen(from, "r");
-	if (in == NULL)
+	int fromFd = r5_admin_open_nofollow(from, NULL, O_RDONLY);
+	if (fromFd < 0)
 		return;
-	FILE* out = fopen(to, "w");
-	if (out == NULL) {
-		fclose(in);
+	struct stat st;
+	if (fstat(fromFd, &st) != 0 || !S_ISREG(st.st_mode)) {
+		close(fromFd);
 		return;
 	}
-	char buffer[4096];
-	size_t got = 0;
-	while ((got = fread(buffer, 1, sizeof(buffer), in)) > 0) {
-		if (fwrite(buffer, 1, got, out) != got)
-			break;
+	// The machine file is in a folder of root's; O_EXCL keeps one that is
+	// there.
+	int toFd = open(to, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+		0644);
+	if (toFd >= 0) {
+		copy_regular_file_fd(fromFd, toFd);
+		close(toFd);
 	}
-	fclose(out);
-	fclose(in);
+	close(fromFd);
 }
+// SPDX-SnippetEnd
+
 
 
 static void
@@ -2536,8 +2512,9 @@ refresh_machine_settings_access()
 {
 	BString error;
 	ensure_admin_group(error);
-	struct group* admin = getgrnam(kAdminGroupName);
-	gid_t gid = admin != NULL ? admin->gr_gid : 0;
+	gid_t gid = 0;
+	if (!find_group(kAdminGroupName, &gid))
+		gid = 0;
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
@@ -2552,9 +2529,21 @@ refresh_machine_settings_access()
 
 	mkdir(kNetworkSettings, 0755);
 	chmod_settings_tree(kNetworkSettings, dirMode, fileMode, owner, gid);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Accounts and privilege audit P10 (9 Dec 2026): the saved Wi-Fi
+	// passwords are root's alone. net_server reads them; the Wi-Fi pages ask
+	// net_server, which gives them to an administrator only.
+	int networksFd = r5_admin_open_nofollow(kNetworkSettings,
+		"wireless_networks", O_RDONLY);
+	if (networksFd >= 0) {
+		r5_admin_set_owner(networksFd, 0, 0, 0600);
+		close(networksFd);
+	}
+	// SPDX-SnippetEnd
 
 	mkdir(kMachinePrinters, 0755);
-	copy_tree_if_empty(kUserPrinters, kMachinePrinters);
 	chmod_settings_tree(kMachinePrinters, dirMode, fileMode, owner, gid);
 
 	mkdir("/boot/system/settings/kernel", 0755);
@@ -2563,7 +2552,6 @@ refresh_machine_settings_access()
 	chown("/boot/system/settings/kernel/drivers", 0, gid);
 	chmod("/boot/system/settings/kernel", 0755);
 	chmod("/boot/system/settings/kernel/drivers", 0755);
-	copy_file_if_missing(kUserSwapSettings, kSwapSettings);
 	if (access(kSwapSettings, F_OK) != 0) {
 		FILE* created = fopen(kSwapSettings, "w");
 		if (created != NULL)
@@ -2571,7 +2559,6 @@ refresh_machine_settings_access()
 	}
 	share_file(kSwapSettings, fileMode, owner, gid);
 
-	copy_file_if_missing(kUserRepoSettings, kRepoSettings);
 	share_file(kRepoSettings, fileMode, owner, gid);
 
 	mkdir(kPackageRepos, 0755);
@@ -2619,40 +2606,60 @@ sender_may_edit(BMessage* request, const struct passwd* pwd)
 }
 
 
-static BString
-account_settings_dir(const char* home)
+// Accounts and privilege audit P3 (9 Dec 2026). Login is uid 0 and the
+// account folder is in the person's home, which the person can change: a
+// link at any part of the path took root to another file (read the shadow
+// file, overwrite and chown a system file). Every part is opened without
+// following a link, files are made new with O_EXCL after the old name is
+// removed, and owner and mode are set on the open descriptor.
+static int
+open_account_dir(const struct passwd* pwd, bool create)
 {
-	BString path;
-	if (home != NULL)
-		path.SetToFormat("%s/config/settings/r5-account", home);
-	return path;
+	if (pwd == NULL || pwd->pw_dir == NULL || pwd->pw_dir[0] == '\0') {
+		errno = B_BAD_VALUE;
+		return -1;
+	}
+	static const char* const kParts[] = {
+		"config",
+		"config/settings",
+		"config/settings/r5-account"
+	};
+	int fd = -1;
+	for (size_t i = 0; i < sizeof(kParts) / sizeof(kParts[0]); i++) {
+		if (fd >= 0)
+			close(fd);
+		fd = r5_admin_open_nofollow(pwd->pw_dir, kParts[i],
+			O_RDONLY | O_DIRECTORY, create ? 0700 : 0);
+		if (fd < 0)
+			return -1;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Review B (9 Dec 2026): also "config", which uid 0 makes when it is
+		// missing.
+		if (create) {
+		// SPDX-SnippetEnd
+			status_t status = r5_admin_set_owner(fd, pwd->pw_uid,
+				pwd->pw_gid, i == 2 ? 0700 : (mode_t)-1);
+			if (status != B_OK) {
+				close(fd);
+				errno = status;
+				return -1;
+			}
+		}
+	}
+	return fd;
 }
 
 
 static status_t
-ensure_account_dir(const struct passwd* pwd, BString& dir)
-{
-	if (pwd == NULL || pwd->pw_dir == NULL)
-		return B_BAD_VALUE;
-	BString settings;
-	settings.SetToFormat("%s/config/settings", pwd->pw_dir);
-	mkdir(settings.String(), 0700);
-	chown(settings.String(), pwd->pw_uid, pwd->pw_gid);
-	dir = account_settings_dir(pwd->pw_dir);
-	if (mkdir(dir.String(), 0700) != 0 && errno != EEXIST)
-		return errno;
-	chmod(dir.String(), 0700);
-	if (chown(dir.String(), pwd->pw_uid, pwd->pw_gid) != 0)
-		return errno;
-	return B_OK;
-}
-
-
-static status_t
-write_owned_file(const char* path, const void* data, size_t size,
+write_owned_file(int dirFd, const char* name, const void* data, size_t size,
 	uid_t uid, gid_t gid)
 {
-	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	if (unlinkat(dirFd, name, 0) != 0 && errno != ENOENT)
+		return errno;
+	int fd = openat(dirFd, name,
+		O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
 	if (fd < 0)
 		return errno;
 	const char* bytes = (const char*)data;
@@ -2666,10 +2673,27 @@ write_owned_file(const char* path, const void* data, size_t size,
 		}
 		done += wrote;
 	}
+	status_t status = r5_admin_set_owner(fd, uid, gid, 0600);
 	close(fd);
-	chmod(path, 0600);
-	chown(path, uid, gid);
-	return B_OK;
+	return status;
+}
+
+
+//! Opens \a name in the account folder for reading: a regular file of the
+//! person with one name only (a hard link to a system file is refused).
+static int
+open_profile_file(int dirFd, const char* name, uid_t uid, struct stat& st)
+{
+	int fd = openat(dirFd, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK
+		| O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_nlink != 1
+		|| st.st_uid != uid) {
+		close(fd);
+		return -1;
+	}
+	return fd;
 }
 
 
@@ -2678,29 +2702,29 @@ read_profile_files(const struct passwd* pwd, BMessage& reply)
 {
 	if (pwd == NULL || pwd->pw_dir == NULL)
 		return;
-	BString dir = account_settings_dir(pwd->pw_dir);
-	BString emailPath;
-	emailPath.SetToFormat("%s/email", dir.String());
-	FILE* file = fopen(emailPath.String(), "r");
-	if (file != NULL) {
+	int dirFd = open_account_dir(pwd, false);
+	if (dirFd < 0)
+		return;
+
+	struct stat st;
+	int fd = open_profile_file(dirFd, "email", pwd->pw_uid, st);
+	if (fd >= 0) {
 		char buffer[256];
-		if (fgets(buffer, sizeof(buffer), file) != NULL) {
-			size_t length = strlen(buffer);
-			while (length > 0 && (buffer[length - 1] == '\n'
-				|| buffer[length - 1] == '\r'))
-				buffer[--length] = '\0';
+		ssize_t got = read(fd, buffer, sizeof(buffer) - 1);
+		close(fd);
+		if (got > 0) {
+			buffer[got] = '\0';
+			size_t length = strcspn(buffer, "\r\n");
+			buffer[length] = '\0';
 			reply.AddString("email", buffer);
 		}
-		fclose(file);
 	}
 
-	BString picturePath;
-	picturePath.SetToFormat("%s/picture", dir.String());
-	int fd = open(picturePath.String(), O_RDONLY);
+	fd = open_profile_file(dirFd, "picture", pwd->pw_uid, st);
+	close(dirFd);
 	if (fd < 0)
 		return;
-	struct stat st;
-	if (fstat(fd, &st) != 0 || st.st_size < 12 || st.st_size > 512 * 1024) {
+	if (st.st_size < 12 || st.st_size > 512 * 1024) {
 		close(fd);
 		return;
 	}
@@ -2926,44 +2950,45 @@ update_profile(BMessage* request, BString& error)
 	if (!hasEmail && !hasPicture && !clearPicture)
 		return B_OK;
 
-	BString dir;
-	status_t status = ensure_account_dir(pwd, dir);
-	if (status != B_OK) {
+	int dirFd = open_account_dir(pwd, true);
+	if (dirFd < 0) {
 		error = B_TRANSLATE("The account folder could not be updated.");
-		return status;
+		return errno;
 	}
+	status_t status = B_OK;
 	if (hasEmail) {
 		if (email == NULL)
 			email = "";
 		if (strlen(email) > 200 || strchr(email, '\n') != NULL) {
+			close(dirFd);
 			error = B_TRANSLATE("That email address cannot be saved.");
 			return B_BAD_VALUE;
 		}
-		BString path;
-		path.SetToFormat("%s/email", dir.String());
-		status = write_owned_file(path.String(), email, strlen(email),
+		status = write_owned_file(dirFd, "email", email, strlen(email),
 			uid, gid);
 		if (status != B_OK) {
+			close(dirFd);
 			error = B_TRANSLATE("The email address could not be saved.");
 			return status;
 		}
 	}
-	BString picturePath;
-	picturePath.SetToFormat("%s/picture", dir.String());
 	if (clearPicture)
-		unlink(picturePath.String());
+		unlinkat(dirFd, "picture", 0);
 	else if (hasPicture) {
 		if (pictureSize < 12 || pictureSize > 512 * 1024) {
+			close(dirFd);
 			error = B_TRANSLATE("That picture is too large.");
 			return B_BAD_VALUE;
 		}
-		status = write_owned_file(picturePath.String(), picture, pictureSize,
+		status = write_owned_file(dirFd, "picture", picture, pictureSize,
 			uid, gid);
 		if (status != B_OK) {
+			close(dirFd);
 			error = B_TRANSLATE("The picture could not be saved.");
 			return status;
 		}
 	}
+	close(dirFd);
 	return B_OK;
 }
 
@@ -2992,7 +3017,6 @@ list_accounts(BMessage* request, BMessage& reply)
 		reply.AddInt32("uid", (int32)pwd->pw_uid);
 		reply.AddBool("admin", is_admin_user(pwd));
 		reply.AddBool("disabled", is_disabled_user(pwd->pw_name));
-		reply.AddBool("first", is_first_home_admin(pwd));
 	}
 	endpwent();
 	if (all)
@@ -3028,10 +3052,6 @@ set_account_type(const char* name, bool admin, BString& error)
 
 	if (!wasAdmin)
 		return B_OK;
-	if (is_first_home_admin(pwd)) {
-		error = B_TRANSLATE("The first administrator stays an administrator.");
-		return B_NOT_ALLOWED;
-	}
 	if (pwd->pw_uid == 0 || pwd->pw_gid == 0) {
 		error = B_TRANSLATE("This account is an administrator through its system group.");
 		return B_NOT_ALLOWED;
@@ -3059,6 +3079,57 @@ deny_locked(BMessage& reply)
 {
 	reply.AddString("text", B_TRANSLATE("Unlock this with an administrator password."));
 	reply.AddInt32("error", B_PERMISSION_DENIED);
+}
+
+
+/*!	The clock belongs to the computer. At start, launch_daemon's
+	InitRealTimeClockJob sets the time zone and whether the hardware clock
+	keeps GMT from "Time settings" and "RTC_time_settings" in uid 0's own
+	settings, root's home since the home layout of 9 Dec 2026. The Time
+	preference writes those files in the home of whoever changed them, so
+	Login, which makes the change, keeps uid 0's copy too. Called after the
+	kernel took the new value.
+*/
+static void
+save_machine_clock(const BMessage* request)
+{
+	BPath path;
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path, true) != B_OK)
+		return;
+
+	status_t status;
+	if (request->what == kMsgAdminSetTimezone) {
+		const char* name = NULL;
+		if (request->FindString("name", &name) != B_OK || name == NULL
+			|| name[0] == '\0' || path.Append("Time settings") != B_OK) {
+			return;
+		}
+		// The other fields of uid 0's file stay.
+		BMessage settings;
+		BFile old(path.Path(), B_READ_ONLY);
+		if (old.InitCheck() != B_OK || settings.Unflatten(&old) != B_OK)
+			settings.MakeEmpty();
+		settings.RemoveName("timezone");
+		settings.AddString("timezone", name);
+		BMallocIO data;
+		status = settings.Flatten(&data);
+		if (status == B_OK) {
+			status = r5_admin_replace_file(path.Path(), data.Buffer(),
+				data.BufferLength(), 0644);
+		}
+	} else if (request->what == kMsgAdminSetClockGmt) {
+		if (path.Append("RTC_time_settings") != B_OK)
+			return;
+		const char* text = request->GetBool("gmt", false) ? "gmt" : "local";
+		status = r5_admin_replace_file(path.Path(), text, strlen(text),
+			0644);
+	} else
+		return;
+
+	if (status != B_OK) {
+		syslog(LOG_WARNING, "Login: could not keep the clock setting for "
+			"the next start: %s", strerror(status));
+	}
 }
 
 
@@ -3106,10 +3177,62 @@ handle_admin_message(BMessage* request, BMessage& reply)
 		}
 		case kMsgAdminUnlock:
 		{
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Accounts and privilege audit P16 (9 Dec 2026): this takes an
+			// administrator's password without a window, so any program
+			// could try passwords in the background. Only a program of the
+			// person whose desktop is shown may ask (not the guest, not a
+			// hidden desktop, not behind the lock), and after wrong
+			// passwords it waits: 1, 2, 4 ... up to 300 seconds.
+			uid_t uid = (uid_t)-1;
+			BString shown;
+			struct passwd* shownPwd = NULL;
+			if (!sender_is_root(request)) {
+				if (!sender_uid(request, uid) || signed_in_name(shown) != B_OK
+					|| (shownPwd = getpwnam(shown.String())) == NULL
+					|| shownPwd->pw_uid != uid
+					|| r5_admin_is_system_guest(uid)) {
+					status = B_NOT_ALLOWED;
+					error = B_TRANSLATE("That account cannot unlock settings.");
+					break;
+				}
+			}
+			static int32 sUnlockFailures = 0;
+			static bigtime_t sUnlockNotBefore = 0;
+			if (system_time() < sUnlockNotBefore) {
+				status = B_BUSY;
+				error = B_TRANSLATE("Too many wrong passwords. Wait a moment "
+					"and try again.");
+				syslog(LOG_AUTH | LOG_WARNING, "Login: unlock refused for "
+					"uid %d, waiting after wrong passwords", (int)uid);
+				break;
+			}
+			// SPDX-SnippetEnd
 			const char* name = NULL;
 			request->FindString("name", &name);
 			const char* password = request->GetString("password", "");
 			status = admin_check_password(name, password, error);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (status == B_PERMISSION_DENIED) {
+				if (sUnlockFailures < 30)
+					sUnlockFailures++;
+				bigtime_t wait = (bigtime_t)1000000 << min_c(sUnlockFailures - 1,
+					9);
+				if (wait > 300000000LL)
+					wait = 300000000LL;
+				sUnlockNotBefore = system_time() + wait;
+				syslog(LOG_AUTH | LOG_WARNING, "Login: wrong administrator "
+					"password from uid %d (%" B_PRId32 " in a row)", (int)uid,
+					sUnlockFailures);
+			} else if (status == B_OK) {
+				sUnlockFailures = 0;
+				sUnlockNotBefore = 0;
+			}
+			// SPDX-SnippetEnd
 			if (status == B_OK) {
 				remember_grant(sender);
 				refresh_machine_settings_access();
@@ -3188,6 +3311,8 @@ handle_admin_message(BMessage* request, BMessage& reply)
 			}
 			if (status != B_OK)
 				error = B_TRANSLATE("The clock could not be changed.");
+			else
+				save_machine_clock(request);
 			break;
 
 		default:
@@ -3268,15 +3393,26 @@ handle_admin_message(BMessage* request, BMessage& reply)
 			}
 			BString fullPath;
 			bool allowRemove = false;
+			bool hostName = false;
 			if (strcmp(target, "network/interfaces") == 0
 				|| strcmp(target, "network/wireless_networks") == 0
 				|| strcmp(target, "network/services") == 0
 				// DNS of Settings, Connections (4 Dec 2026)
-				|| strcmp(target, "network/resolv.conf") == 0) {
+				|| strcmp(target, "network/resolv.conf") == 0
+				// Let other devices find this computer (Settings,
+				// Discovery; reuse audit A4, 9 Dec 2026)
+				|| strcmp(target, "network/discovery") == 0) {
 				mkdir(kNetworkSettings, 0755);
 				fullPath.SetToFormat("/boot/system/settings/%s", target);
 			} else if (strcmp(target, "Repositories_settings") == 0) {
 				fullPath.SetTo(kRepoSettings);
+			} else if (strcmp(target, "network/hostname") == 0) {
+				// The computer's name (Settings, Information and Discovery,
+				// 9 Dec 2026): sethostname() writes this file, which is
+				// root's since #4786. Only a valid name is written.
+				mkdir(kNetworkSettings, 0755);
+				fullPath.SetTo("/boot/system/settings/network/hostname");
+				hostName = true;
 			} else if (strncmp(target, "package-repositories/", 21) == 0) {
 				const char* leaf = target + 21;
 				if (leaf[0] == '\0' || strlen(leaf) >= B_FILE_NAME_LENGTH
@@ -3288,6 +3424,33 @@ handle_admin_message(BMessage* request, BMessage& reply)
 				mkdir(kPackageRepos, 0755);
 				fullPath.SetToFormat("%s/%s", kPackageRepos, leaf);
 				allowRemove = true;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			} else if (strncmp(target, "kernel/drivers/", 15) == 0) {
+				// Home layout (9 Dec 2026): driver settings are the
+				// computer's. The stick tools of the test rounds
+				// (boot-next, iommu-next, wifi-next through r5-machine-file)
+				// write whole files, only these.
+				static const char* const kStickFiles[] = {
+					"radeon_hd", "radeon_hd_display_core_once", "kernel",
+					"mt7922wifi", "cs35l41", NULL
+				};
+				const char* leaf = target + 15;
+				bool known = false;
+				for (int32 i = 0; kStickFiles[i] != NULL; i++) {
+					if (strcmp(leaf, kStickFiles[i]) == 0)
+						known = true;
+				}
+				if (!known) {
+					status = B_NOT_ALLOWED;
+					break;
+				}
+				mkdir("/boot/system/settings/kernel", 0755);
+				mkdir("/boot/system/settings/kernel/drivers", 0755);
+				fullPath.SetToFormat("/boot/system/settings/%s", target);
+				allowRemove = true;
+			// SPDX-SnippetEnd
 			} else {
 				status = B_NOT_ALLOWED;
 				break;
@@ -3313,10 +3476,21 @@ handle_admin_message(BMessage* request, BMessage& reply)
 				status = B_BAD_VALUE;
 				break;
 			}
+			if (hostName && !valid_host_name_file((const char*)data, size)) {
+				status = B_BAD_VALUE;
+				break;
+			}
 
 			// root's own file, 0644, written beside it and renamed
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The saved Wi-Fi passwords: 0600 (audit P10).
+			mode_t mode = strcmp(target, "network/wireless_networks") == 0
+				? 0600 : 0644;
+			// SPDX-SnippetEnd
 			status = r5_admin_replace_file(fullPath.String(), data,
-				(size_t)size, 0644, 0, 0);
+				(size_t)size, mode, 0, 0);
 			break;
 		}
 		default:
@@ -3394,5 +3568,874 @@ admin_forget_ended_grants()
 {
 	if (forget_expired_grants())
 		refresh_machine_settings_access();
+	else if (renew_grants())
+		write_grant_file();
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*	Home layout (owner, 9 Dec 2026). /boot/home is a system folder owned by
+	root, like /home on other systems. Every person, the administrators too,
+	has /boot/home/users/<name>, and root has /boot/system/var/root. A disk
+	from before has its administrator in /boot/home itself; the first
+	sign-in on the new build moves those files (move_first_home()).
+
+	Every step can be cut off by a power loss and is safe to repeat. The
+	files go into users/.<name>.r5-moving one entry at a time with
+	renameat(): one BFS transaction each, so an entry is either still in
+	/boot/home or already moved, never both or neither; attributes, links
+	and node references (Tracker, queries) stay as they were. The marker
+	/boot/system/settings/r5-home-layout says how far it got: "moving",
+	"moved" (the folder is users/<name>, the account still says /boot/home)
+	or "done".
+*/
+static const char* kHomeLayoutMarkerPath
+	= "/boot/system/settings/r5-home-layout";
+static const char* kRootHomePath = "/boot/system/var/root";
+static const char* kOldConfigSettings = "/boot/home/config/settings";
+static const char* kOldHomePackages = "/boot/home/config/packages";
+static const char* kSystemPackagesPath = "/boot/system/packages";
+
+// What the Sign in screen uses before anyone signs in: root's own copy.
+static const char* const kSignInSettings[] = {
+	"Locale settings", "Key_map", "Keyboard_settings", "Mouse_settings",
+	NULL
+};
+// The clock's time zone and whether the hardware clock keeps GMT, which
+// launch_daemon's InitRealTimeClockJob reads from root's settings at start
+// (review B follow-up): without them a moved disk started in GMT with a UTC
+// hardware clock. Root gets its own copy and the person keeps theirs, like
+// kSignInSettings, but a new home is not seeded with them.
+static const char* const kClockSettings[] = {
+	"Time settings", "RTC_time_settings",
+	NULL
+};
+
+
+enum home_layout_phase {
+	kHomeLayoutUnknown,
+	kHomeLayoutMoving,
+	kHomeLayoutMoved,
+	kHomeLayoutDone
+};
+
+
+static bool
+valid_home_name(const char* name)
+{
+	if (name == NULL || name[0] == '\0' || name[0] == '.')
+		return false;
+	size_t length = strlen(name);
+	if (length >= 64)
+		return false;
+	for (size_t i = 0; i < length; i++) {
+		char c = name[i];
+		if (c == '/' || c == ':' || c == ' ' || (unsigned char)c < 0x20)
+			return false;
+	}
+	return true;
+}
+
+
+static home_layout_phase
+read_home_layout_marker(BString& name, uid_t& uid, gid_t& gid)
+{
+	int fd = open(kHomeLayoutMarkerPath, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	if (fd < 0)
+		return kHomeLayoutUnknown;
+	char line[160];
+	ssize_t length = -1;
+	struct stat st;
+	if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == 0
+		&& (st.st_mode & (S_IWGRP | S_IWOTH)) == 0)
+		length = read(fd, line, sizeof(line) - 1);
+	close(fd);
+	if (length <= 0)
+		return kHomeLayoutUnknown;
+	line[length] = '\0';
+	if (strncmp(line, "done", 4) == 0)
+		return kHomeLayoutDone;
+
+	char state[16];
+	char who[64];
+	long userID = -1;
+	long groupID = -1;
+	if (sscanf(line, "%15s %63s %ld %ld", state, who, &userID, &groupID) != 4
+		|| userID < (long)kMinPersonUid || groupID < 0
+		|| !valid_home_name(who))
+		return kHomeLayoutUnknown;
+	name = who;
+	uid = (uid_t)userID;
+	gid = (gid_t)groupID;
+	if (strcmp(state, "moving") == 0)
+		return kHomeLayoutMoving;
+	if (strcmp(state, "moved") == 0)
+		return kHomeLayoutMoved;
+	return kHomeLayoutUnknown;
+}
+
+
+static status_t
+write_home_layout_marker(const char* state, const char* name, uid_t uid,
+	gid_t gid)
+{
+	BString line(state);
+	if (name != NULL)
+		line << ' ' << name << ' ' << (int32)uid << ' ' << (int32)gid;
+	line << '\n';
+	return r5_admin_replace_file(kHomeLayoutMarkerPath, line.String(),
+		(size_t)line.Length(), 0644, 0, 0);
+}
+
+
+/*!	Root gets its own copy of what the Sign in screen uses. Only plain
+	files, opened without following a link. The old home's driver settings
+	are not copied (#5165): R5 was not released with the old layout, so no
+	disk that is updated still has them.
+*/
+static void
+copy_old_home_settings()
+{
+	mkdir("/boot/system/var", 0755);
+	mkdir(kRootHomePath, 0700);
+	BString rootSettings(kRootHomePath);
+	rootSettings << "/config";
+	mkdir(rootSettings.String(), 0755);
+	rootSettings << "/settings";
+	mkdir(rootSettings.String(), 0755);
+	for (int32 i = 0; kSignInSettings[i] != NULL; i++) {
+		BString from(kOldConfigSettings);
+		from << '/' << kSignInSettings[i];
+		BString to(rootSettings);
+		to << '/' << kSignInSettings[i];
+		copy_file_if_missing(from.String(), to.String());
+	}
+	// The clock, when root has none (review B follow-up).
+	for (int32 i = 0; kClockSettings[i] != NULL; i++) {
+		BString from(kOldConfigSettings);
+		from << '/' << kClockSettings[i];
+		BString to(rootSettings);
+		to << '/' << kClockSettings[i];
+		copy_file_if_missing(from.String(), to.String());
+	}
+}
+
+
+/*!	No home packages any more (owner, 9 Dec 2026). A valid package file in
+	the old home packages folder is moved to /boot/system/packages, so it is
+	installed for the whole computer; package_daemon sees it there. A file
+	with the same name in the system is left where it is. Each one is
+	logged by name.
+*/
+static void
+move_old_home_packages()
+{
+	int dirFd = r5_admin_open_nofollow(kOldHomePackages, NULL,
+		O_RDONLY | O_DIRECTORY);
+	if (dirFd < 0)
+		return;
+	int listFd = dup(dirFd);
+	DIR* dir = listFd >= 0 ? fdopendir(listFd) : NULL;
+	if (dir == NULL && listFd >= 0)
+		close(listFd);
+	while (dir != NULL) {
+		struct dirent* entry = readdir(dir);
+		if (entry == NULL)
+			break;
+		const char* name = entry->d_name;
+		size_t length = strlen(name);
+		if (name[0] == '.' || length <= 5
+			|| strcmp(name + length - 5, ".hpkg") != 0)
+			continue;
+
+		int fromFd = openat(dirFd, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK
+			| O_CLOEXEC);
+		if (fromFd < 0)
+			continue;
+		struct stat st;
+		char magic[4];
+		if (fstat(fromFd, &st) != 0 || !S_ISREG(st.st_mode)
+			|| read(fromFd, magic, sizeof(magic)) != (ssize_t)sizeof(magic)
+			|| memcmp(magic, "hpkg", 4) != 0
+			|| lseek(fromFd, 0, SEEK_SET) != 0) {
+			syslog(LOG_WARNING, "Login: home package %s is not a package "
+				"file; left in the home", name);
+			close(fromFd);
+			continue;
+		}
+
+		BString target(kSystemPackagesPath);
+		target << '/' << name;
+		if (access(target.String(), F_OK) == 0) {
+			syslog(LOG_WARNING, "Login: home package %s is also in %s; left "
+				"in the home", name, kSystemPackagesPath);
+			close(fromFd);
+			continue;
+		}
+		BString temporary(kSystemPackagesPath);
+		temporary << "/." << name << ".r5-move";
+		unlink(temporary.String());
+		int toFd = open(temporary.String(), O_WRONLY | O_CREAT | O_EXCL
+			| O_NOFOLLOW | O_CLOEXEC, 0644);
+		if (toFd < 0) {
+			syslog(LOG_ERR, "Login: home package %s not moved: %s", name,
+				strerror(errno));
+			close(fromFd);
+			continue;
+		}
+		copy_regular_file_fd(fromFd, toFd);
+		struct stat written;
+		bool complete = fstat(toFd, &written) == 0
+			&& written.st_size == st.st_size && fsync(toFd) == 0;
+		close(toFd);
+		close(fromFd);
+		if (!complete || rename(temporary.String(), target.String()) != 0) {
+			syslog(LOG_ERR, "Login: home package %s not moved", name);
+			unlink(temporary.String());
+			continue;
+		}
+		unlinkat(dirFd, name, 0);
+		syslog(LOG_NOTICE, "Login: home package %s moved to %s; it is now "
+			"installed for everyone", name, kSystemPackagesPath);
+	}
+	if (dir != NULL)
+		closedir(dir);
+	close(dirFd);
+}
+
+
+static bool
+is_old_home_link(const char* target)
+{
+	if (strcmp(target, kHome) == 0)
+		return true;
+	if (strncmp(target, "/boot/home/", 11) != 0)
+		return false;
+	const char* rest = target + 11;
+	if (strcmp(rest, "users") == 0 || strncmp(rest, "users/", 6) == 0
+		|| strcmp(rest, "Shared") == 0 || strncmp(rest, "Shared/", 7) == 0)
+		return false;
+	return true;
+}
+
+
+/*!	An absolute link that pointed into /boot/home (the Desktop's Home link,
+	Deskbar menu entries, the person's own links) points into the new home.
+	Nothing is followed; only links on the home's volume are changed.
+*/
+static void
+relink_old_home_links(int dirFd, const char* newHome, dev_t device,
+	int32 depth)
+{
+	int listFd = dup(dirFd);
+	DIR* dir = listFd >= 0 ? fdopendir(listFd) : NULL;
+	if (dir == NULL) {
+		if (listFd >= 0)
+			close(listFd);
+		return;
+	}
+	while (struct dirent* entry = readdir(dir)) {
+		if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
+			continue;
+		struct stat st;
+		if (fstatat(dirFd, entry->d_name, &st, AT_SYMLINK_NOFOLLOW) != 0
+			|| st.st_dev != device)
+			continue;
+		if (S_ISLNK(st.st_mode)) {
+			char target[PATH_MAX];
+			ssize_t length = readlinkat(dirFd, entry->d_name, target,
+				sizeof(target) - 1);
+			if (length <= 0)
+				continue;
+			target[length] = '\0';
+			if (!is_old_home_link(target))
+				continue;
+			BString newTarget(newHome);
+			newTarget << (target + strlen(kHome));
+			if (unlinkat(dirFd, entry->d_name, 0) == 0)
+				symlinkat(newTarget.String(), dirFd, entry->d_name);
+		} else if (S_ISDIR(st.st_mode) && depth < 64) {
+			int childFd = openat(dirFd, entry->d_name, O_RDONLY | O_DIRECTORY
+				| O_NOFOLLOW | O_CLOEXEC);
+			if (childFd >= 0) {
+				relink_old_home_links(childFd, newHome, device, depth + 1);
+				close(childFd);
+			}
+		}
+	}
+	closedir(dir);
+}
+
+
+// What only root uses, even when the old walk gave it to the person:
+// mount_server's list of everyone's network shares.
+static const char* const kRootOnlySettings[] = {
+	"network_shares",
+	NULL
+};
+
+
+static bool
+is_listed_name(const char* name, const char* const* list)
+{
+	for (int32 i = 0; list[i] != NULL; i++) {
+		if (strcmp(name, list[i]) == 0)
+			return true;
+	}
+	return false;
+}
+
+
+//!	Renames \a name to root's folder; a name already there is kept, and
+//!	this one gets ".old-<n>".
+static bool
+move_to_root_settings(int fromFd, const char* name, int toFd,
+	BString& target)
+{
+	target = name;
+	struct stat st;
+	for (int32 i = 1; fstatat(toFd, target.String(), &st,
+			AT_SYMLINK_NOFOLLOW) == 0; i++) {
+		if (i >= 100)
+			return false;
+		target.SetToFormat("%s.old-%" B_PRId32, name, i);
+	}
+	if (renameat(fromFd, name, toFd, target.String()) != 0) {
+		syslog(LOG_ERR, "Login: root's settings %s not moved: %s", name,
+			strerror(errno));
+		return false;
+	}
+	syslog(LOG_NOTICE, "Login: settings %s are root's; now %s/config/"
+		"settings/%s", name, kRootHomePath, target.String());
+	return true;
+}
+
+
+/*!	Review B (9 Dec 2026). Before the layout change uid 0 services kept
+	their settings in /boot/home/config/settings, mount_server the shares
+	of every person. What uid 0 wrote there goes to the same place in
+	root's settings before own_tree() gives the home to its person, so the
+	person never gets a file of root's. The Sign in files and the clock
+	files stay with the person: root already has its own copy
+	(copy_old_home_settings()).
+	Only when the old walk gave the home to the person (\a walkDone) does
+	uid 0 tell root's files apart; otherwise every file has uid 0, and
+	only kRootOnlySettings move. Nothing is followed and no other volume
+	is entered.
+*/
+static void
+move_root_settings(int fromFd, int toFd, dev_t device, bool walkDone,
+	int32 depth)
+{
+	int listFd = dup(fromFd);
+	DIR* dir = listFd >= 0 ? fdopendir(listFd) : NULL;
+	if (dir == NULL) {
+		if (listFd >= 0)
+			close(listFd);
+		return;
+	}
+	while (struct dirent* entry = readdir(dir)) {
+		const char* name = entry->d_name;
+		if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0
+			|| (depth == 0 && (is_listed_name(name, kSignInSettings)
+				|| is_listed_name(name, kClockSettings))))
+			continue;
+		struct stat st;
+		if (fstatat(fromFd, name, &st, AT_SYMLINK_NOFOLLOW) != 0
+			|| st.st_dev != device)
+			continue;
+		if (depth == 0 && is_listed_name(name, kRootOnlySettings)) {
+			BString target;
+			if (S_ISREG(st.st_mode) && move_to_root_settings(fromFd, name,
+					toFd, target)) {
+				int fd = openat(toFd, target.String(), O_RDONLY | O_NOFOLLOW
+					| O_NONBLOCK | O_CLOEXEC);
+				if (fd >= 0) {
+					r5_admin_set_owner(fd, 0, 0, 0600);
+					close(fd);
+				}
+			}
+			continue;
+		}
+		if (!walkDone)
+			continue;
+		if (st.st_uid == 0) {
+			BString target;
+			move_to_root_settings(fromFd, name, toFd, target);
+			continue;
+		}
+		if (!S_ISDIR(st.st_mode) || depth >= 16)
+			continue;
+
+		// A folder of the person can hold a file of root's.
+		int childFd = openat(fromFd, name, O_RDONLY | O_DIRECTORY
+			| O_NOFOLLOW | O_CLOEXEC);
+		if (childFd < 0)
+			continue;
+		bool made = mkdirat(toFd, name, 0755) == 0;
+		int childToFd = openat(toFd, name, O_RDONLY | O_DIRECTORY
+			| O_NOFOLLOW | O_CLOEXEC);
+		if (childToFd >= 0) {
+			move_root_settings(childFd, childToFd, device, walkDone,
+				depth + 1);
+			close(childToFd);
+		}
+		if (made)
+			unlinkat(toFd, name, AT_REMOVEDIR);
+				// only when nothing was moved into it
+		close(childFd);
+	}
+	closedir(dir);
+}
+
+
+static bool
+is_moved_home_entry(const char* name)
+{
+	return strcmp(name, ".") != 0 && strcmp(name, "..") != 0
+		&& strcmp(name, "users") != 0 && strcmp(name, "Shared") != 0;
+}
+
+
+/*!	A name "<name>.old-<n>" that is in neither \a dirFd nor \a otherFd, the
+	way move_to_root_settings() sets a second entry aside (review B
+	follow-up). False only when a thousand are taken.
+*/
+static bool
+free_old_home_name(int dirFd, int otherFd, const char* name, BString& target)
+{
+	BString base(name);
+	// Room for ".old-<n>" in B_FILE_NAME_LENGTH.
+	if (base.Length() > B_FILE_NAME_LENGTH - 16)
+		base.Truncate(B_FILE_NAME_LENGTH - 16);
+	struct stat st;
+	for (int32 i = 1; i <= 1000; i++) {
+		target.SetToFormat("%s.old-%" B_PRId32, base.String(), i);
+		if (fstatat(dirFd, target.String(), &st, AT_SYMLINK_NOFOLLOW) != 0
+			&& (otherFd < 0 || fstatat(otherFd, target.String(), &st,
+				AT_SYMLINK_NOFOLLOW) != 0)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+
+/*!	Review B (9 Dec 2026): a move that stops half way puts everything in
+	"moving" back into /boot/home, so the old layout stays whole (one
+	renameat() each). Review B follow-up: a name that is in both places was
+	made again in /boot/home after the first was moved, so the one in
+	/boot/home is the newer one: it is set aside as "<name>.old-<n>" and the
+	moved one goes back under its name. Nothing stays in "moving", so a
+	leftover never blocks the next attempt.
+*/
+static void
+put_back_old_home_entries(int homeFd, int movingFd)
+{
+	int listFd = dup(movingFd);
+	DIR* dir = listFd >= 0 ? fdopendir(listFd) : NULL;
+	if (dir == NULL) {
+		if (listFd >= 0)
+			close(listFd);
+		return;
+	}
+	while (struct dirent* entry = readdir(dir)) {
+		const char* name = entry->d_name;
+		if (!is_moved_home_entry(name))
+			continue;
+		struct stat st;
+		if (fstatat(homeFd, name, &st, AT_SYMLINK_NOFOLLOW) == 0) {
+			BString aside;
+			if (!free_old_home_name(homeFd, movingFd, name, aside)
+				|| renameat(homeFd, name, homeFd, aside.String()) != 0) {
+				syslog(LOG_ERR, "Login: %s could not be put back in "
+					"/boot/home", name);
+				continue;
+			}
+			syslog(LOG_NOTICE, "Login: the newer /boot/home/%s is now "
+				"/boot/home/%s", name, aside.String());
+		}
+		if (renameat(movingFd, name, homeFd, name) != 0) {
+			syslog(LOG_ERR, "Login: %s could not be put back in /boot/home",
+				name);
+		}
+	}
+	closedir(dir);
+}
+
+
+/*!	Moves what is in /boot/home (but users and Shared) into "moving".
+	Every entry is checked first: on the same volume (B_BUSY when one is a
+	mount point, such as /boot/home/config under a kernel from before that
+	mounted the home packages there). A name already in "moving" is not
+	replaced: the entry from /boot/home goes there as "<name>.old-<n>"
+	(review B follow-up). When a rename still fails, what was moved goes
+	back (put_back_old_home_entries()).
+*/
+static status_t
+move_old_home_entries(const char* moving, home_walk& walk)
+{
+	int homeFd = open(kHome, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (homeFd < 0)
+		return errno;
+	int movingFd = open(moving, O_RDONLY | O_DIRECTORY | O_NOFOLLOW
+		| O_CLOEXEC);
+	if (movingFd < 0) {
+		status_t status = errno;
+		close(homeFd);
+		return status;
+	}
+	struct stat homeStat;
+	struct stat movingStat;
+	if (fstat(homeFd, &homeStat) != 0 || fstat(movingFd, &movingStat) != 0
+		|| movingStat.st_dev != homeStat.st_dev || movingStat.st_uid != 0) {
+		close(movingFd);
+		close(homeFd);
+		return B_NOT_ALLOWED;
+	}
+
+	status_t status = B_OK;
+	int listFd = dup(homeFd);
+	DIR* dir = listFd >= 0 ? fdopendir(listFd) : NULL;
+	if (dir == NULL) {
+		if (listFd >= 0)
+			close(listFd);
+		close(movingFd);
+		close(homeFd);
+		return B_NO_MEMORY;
+	}
+
+	// First check them all, so a move does not stop half way.
+	while (struct dirent* entry = readdir(dir)) {
+		const char* name = entry->d_name;
+		if (!is_moved_home_entry(name))
+			continue;
+		struct stat st;
+		if (fstatat(homeFd, name, &st, AT_SYMLINK_NOFOLLOW) != 0)
+			continue;
+		if (st.st_dev != homeStat.st_dev) {
+			// readdir() gives the covered entry; a different device here
+			// is a volume mounted on it.
+			syslog(LOG_ERR, "Login: /boot/home/%s is a mount point; the "
+				"home is not moved", name);
+			status = B_BUSY;
+			break;
+		}
+	}
+
+	if (status == B_OK) {
+		rewinddir(dir);
+		while (struct dirent* entry = readdir(dir)) {
+			const char* name = entry->d_name;
+			if (!is_moved_home_entry(name))
+				continue;
+			// Review B follow-up: a name already in "moving" (an earlier
+			// attempt was cut off, and the name was made again in
+			// /boot/home) refused the move on every try, and the only
+			// administrator could not sign in. As in move_to_root_settings(),
+			// the newer one, the one in /boot/home, gets "<name>.old-<n>";
+			// renameat() would replace the one in "moving".
+			const char* targetName = name;
+			BString aside;
+			struct stat st;
+			if (fstatat(movingFd, name, &st, AT_SYMLINK_NOFOLLOW) == 0) {
+				if (!free_old_home_name(movingFd, homeFd, name, aside)) {
+					status = B_FILE_EXISTS;
+					syslog(LOG_ERR, "Login: /boot/home/%s is also in %s; no "
+						"free name to set it aside", name, moving);
+					break;
+				}
+				targetName = aside.String();
+				syslog(LOG_NOTICE, "Login: /boot/home/%s is also in %s; the "
+					"newer one is moved as %s", name, moving, targetName);
+			}
+			if (renameat(homeFd, name, movingFd, targetName) != 0) {
+				status = errno;
+				syslog(LOG_ERR, "Login: /boot/home/%s not moved: %s", name,
+					strerror(status));
+				break;
+			}
+			walk.count++;
+			if (walk.progress != NULL)
+				walk.progress(walk.count, walk.cookie);
+		}
+	}
+	closedir(dir);
+
+	if (status != B_OK) {
+		// Also what an earlier, cut off attempt moved.
+		put_back_old_home_entries(homeFd, movingFd);
+		syslog(LOG_ERR, "Login: the home stays in /boot/home");
+	}
+	close(movingFd);
+	close(homeFd);
+	if (status != B_OK)
+		rmdir(moving);
+	return status;
+}
+
+
+static status_t
+set_account_home(uid_t uid, const char* home)
+{
+	BPrivate::KMessage message(BPrivate::B_REG_UPDATE_USER);
+	if (message.AddInt32("uid", (int32)uid) != B_OK
+		|| message.AddString("home", home) != B_OK)
+		return B_NO_MEMORY;
+	BPrivate::KMessage reply;
+	status_t status = BPrivate::send_authentication_request_to_registrar(
+		message, reply);
+	if (status == B_OK)
+		status = reply.What();
+	return status;
+}
+
+
+bool
+home_layout_move_needed(BString& name, uid_t& uid, gid_t& gid)
+{
+	if (geteuid() != 0)
+		return false;
+	home_layout_phase phase = read_home_layout_marker(name, uid, gid);
+	if (phase == kHomeLayoutMoving || phase == kHomeLayoutMoved)
+		return true;
+	BString found;
+	uid_t foundUid = 0;
+	gid_t foundGid = 0;
+	if (find_first_home_admin(found, foundUid, foundGid) != B_OK
+		|| foundUid < kMinPersonUid || !valid_home_name(found.String()))
+		return false;
+	name = found;
+	uid = foundUid;
+	gid = foundGid;
+	return true;
+}
+
+
+status_t
+move_first_home(const char* name, uid_t uid, gid_t gid,
+	home_walk_progress progress, void* cookie)
+{
+	if (geteuid() != 0)
+		return B_PERMISSION_DENIED;
+	if (uid < kMinPersonUid || !valid_home_name(name))
+		return B_BAD_VALUE;
+
+	BString target(kUsersRoot);
+	target << '/' << name;
+	BString moving(kUsersRoot);
+	moving << "/." << name << ".r5-moving";
+
+	home_walk walk;
+	walk.uid = uid;
+	walk.gid = gid;
+	walk.device = -1;
+	walk.count = 0;
+	walk.lastReport = system_time();
+	walk.progress = progress;
+	walk.cookie = cookie;
+
+	BString markedName;
+	uid_t markedUid = 0;
+	gid_t markedGid = 0;
+	home_layout_phase phase = read_home_layout_marker(markedName, markedUid,
+		markedGid);
+	if ((phase == kHomeLayoutMoving || phase == kHomeLayoutMoved)
+		&& (markedName != name || markedUid != uid))
+		return B_BAD_VALUE;
+
+	if (phase != kHomeLayoutMoved) {
+		status_t status = write_home_layout_marker("moving", name, uid, gid);
+		if (status != B_OK)
+			return status;
+		syslog(LOG_NOTICE, "Login: moving the home of %s to %s", name,
+			target.String());
+		mkdir(kUsersRoot, 0755);
+		copy_old_home_settings();
+		move_old_home_packages();
+
+		struct stat st;
+		bool movingExists = lstat(moving.String(), &st) == 0;
+		bool targetExists = lstat(target.String(), &st) == 0;
+		if (phase == kHomeLayoutMoving && !movingExists && targetExists) {
+			// Cut off after the folder got its name.
+		} else {
+			if (targetExists) {
+				// A folder of an account deleted with "Keep files": set
+				// aside, never deleted.
+				status = B_FILE_EXISTS;
+				for (int32 i = 1; i < 100 && status != B_OK; i++) {
+					BString aside(kUsersRoot);
+					aside << "/." << name << ".old-" << i;
+					if (lstat(aside.String(), &st) != 0
+						&& rename(target.String(), aside.String()) == 0) {
+						syslog(LOG_NOTICE, "Login: the old folder %s is now "
+							"%s", target.String(), aside.String());
+						status = B_OK;
+					}
+				}
+				if (status != B_OK)
+					return status;
+			}
+			if (!movingExists && mkdir(moving.String(), 0700) != 0)
+				return errno;
+
+			status = move_old_home_entries(moving.String(), walk);
+			if (status != B_OK)
+				return status;
+
+			int movingFd = r5_admin_open_nofollow(moving.String(), NULL,
+				O_RDONLY | O_DIRECTORY);
+			if (movingFd < 0)
+				return errno;
+			struct stat movingStat;
+			if (fstat(movingFd, &movingStat) != 0) {
+				status = errno;
+				close(movingFd);
+				return status;
+			}
+
+			// Root's own settings go to root before own_tree() below. The
+			// old walk gave /boot/home itself to the person last.
+			struct stat homeStat;
+			bool walkDone = lstat(kHome, &homeStat) == 0
+				&& homeStat.st_uid == uid;
+			BString rootSettings(kRootHomePath);
+			rootSettings << "/config/settings";
+			int fromFd = r5_admin_open_nofollow(moving.String(),
+				"config/settings", O_RDONLY | O_DIRECTORY);
+			int toFd = r5_admin_open_nofollow(rootSettings.String(), NULL,
+				O_RDONLY | O_DIRECTORY);
+			if (fromFd >= 0 && toFd >= 0) {
+				move_root_settings(fromFd, toFd, movingStat.st_dev, walkDone,
+					0);
+			}
+			if (fromFd >= 0)
+				close(fromFd);
+			if (toFd >= 0)
+				close(toFd);
+			relink_old_home_links(movingFd, target.String(),
+				movingStat.st_dev, 0);
+			// The Home folder's own window and icon attributes.
+			copy_attributes_to(kHome, movingFd);
+			close(movingFd);
+
+			walk.device = movingStat.st_dev;
+			own_tree(moving.String(), walk);
+			int ownFd = r5_admin_open_nofollow(moving.String(), NULL,
+				O_RDONLY | O_DIRECTORY);
+			if (ownFd >= 0) {
+				r5_admin_set_owner(ownFd, uid, gid, 0700);
+				close(ownFd);
+			}
+			if (rename(moving.String(), target.String()) != 0)
+				return errno;
+		}
+		status = write_home_layout_marker("moved", name, uid, gid);
+		if (status != B_OK)
+			return status;
+	}
+
+	status_t status = set_account_home(uid, target.String());
+	// Not getpwuid(): its one static buffer is also Login's (issue #4644).
+	struct passwd entry;
+	struct passwd* pwd = NULL;
+	char buffer[1024];
+	if (status == B_OK
+		&& getpwuid_r(uid, &entry, buffer, sizeof(buffer), &pwd) != 0)
+		pwd = NULL;
+	if (status != B_OK || pwd == NULL || pwd->pw_dir == NULL
+		|| target != pwd->pw_dir) {
+		syslog(LOG_ERR, "Login: the account of %s still has the old home",
+			name);
+		return status != B_OK ? status : B_ERROR;
+	}
+
+	status = create_home(target.String(), uid, gid);
+	if (status != B_OK)
+		return status;
+
+	int homeFd = open(kHome, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (homeFd >= 0) {
+		fchown(homeFd, 0, 0);
+		fchmod(homeFd, 0755);
+		close(homeFd);
+	}
+	unlink(kHomeOwnerPath);
+	status = write_home_layout_marker("done", NULL, 0, 0);
+	syslog(LOG_NOTICE, "Login: the home of %s is now %s", name,
+		target.String());
+	if (progress != NULL)
+		progress(walk.count, cookie);
+	return status;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A home folder that still belongs to root (the image's account, a folder
+	made by the installer) is given to its person with everything in it.
+	Nothing is followed and no other volume is entered. A home the person
+	already owns is left alone: they may have put links in it.
+*/
+static void
+own_root_home(const char* home, uid_t uid, gid_t gid)
+{
+	if (uid == 0)
+		return;
+	struct stat st;
+	if (lstat(home, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != 0)
+		return;
+	home_walk walk;
+	walk.uid = uid;
+	walk.gid = gid;
+	walk.device = st.st_dev;
+	walk.count = 0;
+	walk.lastReport = system_time();
+	walk.progress = NULL;
+	walk.cookie = NULL;
+	own_tree(home, walk);
+}
+
+
+/*!	The language and keyboard files of the Sign in screen, copied into a
+	home that has none. Made new (O_EXCL) in the person's own settings
+	folder, opened without following a link, and given to the person.
+*/
+static void
+seed_sign_in_settings(const char* home, uid_t uid, gid_t gid)
+{
+	BString rootSettings(kRootHomePath);
+	rootSettings << "/config/settings";
+	int dirFd = r5_admin_open_nofollow(home, "config/settings",
+		O_RDONLY | O_DIRECTORY);
+	if (dirFd < 0)
+		return;
+	for (int32 i = 0; kSignInSettings[i] != NULL; i++) {
+		struct stat st;
+		if (fstatat(dirFd, kSignInSettings[i], &st, AT_SYMLINK_NOFOLLOW) == 0)
+			continue;
+		int fromFd = r5_admin_open_nofollow(rootSettings.String(),
+			kSignInSettings[i], O_RDONLY);
+		if (fromFd < 0)
+			continue;
+		if (fstat(fromFd, &st) == 0 && S_ISREG(st.st_mode)
+			&& st.st_size <= 1024 * 1024) {
+			int toFd = openat(dirFd, kSignInSettings[i], O_WRONLY | O_CREAT
+				| O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
+			if (toFd >= 0) {
+				copy_regular_file_fd(fromFd, toFd);
+				r5_admin_set_owner(toFd, uid, gid, 0644);
+				close(toFd);
+			}
+		}
+		close(fromFd);
+	}
+	close(dirFd);
 }
 // SPDX-SnippetEnd

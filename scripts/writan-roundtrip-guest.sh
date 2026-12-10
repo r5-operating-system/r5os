@@ -1,8 +1,8 @@
 #!/bin/sh
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
-# Planted as /boot/home/writantest by writan-roundtrip-qemu.py. Opens every
-# Word and ODT sample in /boot/home/rt in Writan, saves it with File > Save as as
+# Planted as /boot/home/users/user/writantest by writan-roundtrip-qemu.py. Opens every
+# Word and ODT sample in /boot/home/users/user/rt in Writan, saves it with File > Save as as
 # q-<name>.docx and q-<name>.odt next to it, and opens both again. The
 # host watches /dev/dprintf for "writan:" and takes the screenshots, presses
 # the keys and types the names.
@@ -12,7 +12,7 @@ echo "writan: start" > /dev/dprintf
 # seconds the first Save as sometimes went nowhere.
 sleep 45
 screenmode 1280 800 32 >/dev/null 2>&1
-RT=/boot/home/rt
+RT=/boot/home/users/user/rt
 WRITAN=application/x-vnd.R5-Writan
 
 quit_writan() {

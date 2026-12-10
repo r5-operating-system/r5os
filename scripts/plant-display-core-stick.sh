@@ -18,7 +18,7 @@ bash "$ROOT/scripts/plant-m10-stick.sh"
 
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
-D=myfs/home/config/settings/kernel/drivers
+D=myfs/system/settings/kernel/drivers
 
 # Options:
 #   --multi-screen  "multi_screen true" is added to the radeon_hd settings

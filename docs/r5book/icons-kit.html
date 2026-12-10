@@ -176,6 +176,13 @@ item-&gt;SetPicture(picture);</pre>
 				<p>Added 7 Dec 2026. Scales any bitmap to a square <code class="inline">B_RGBA32</code> bitmap of
 				<code class="inline">side</code> pixels, in proportion and centred, the same way the store does. It
 				runs on the CPU and needs no window. You own the bitmap.</p></div>
+			<div class="member"><div class="sig">bool r5_bitmap_has_visible_pixel(const BBitmap* bitmap);</div>
+				<p>Added 7 Dec 2026. <code class="inline">false</code> for a <code class="inline">B_RGBA32</code>
+				bitmap whose alpha is 0 everywhere, a picture that would draw as nothing, and for a
+				<code class="inline">NULL</code> or invalid bitmap. Show the file's icon then, and do not store the
+				picture as a thumbnail. Any other color space gives <code class="inline">true</code>.
+				<code class="inline">r5_file_thumbnail_bitmap()</code> already skips a stored thumbnail that draws
+				as nothing.</p></div>
 			<div class="member"><div class="sig">#define R5_TRANSLATOR_EXT_MAX_SIDE "r5:max_side"</div>
 				<p>Added 7 Dec 2026. An <code class="inline">int32</code> in the <code class="inline">ioExtension</code>
 				message of <code class="inline">BTranslatorRoster::Translate()</code>: you want a picture no larger than

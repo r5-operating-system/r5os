@@ -14,7 +14,6 @@ Application NetworkStatus :
 	NetworkStatus.cpp
 	RadioView.cpp
 	WirelessNetworkMenuItem.cpp
-	WiFiWindow.cpp
 
 	: be shared localestub libr5icons.so libr5wifi.so libr5ui.so
 		$(TARGET_NETWORK_LIBS)

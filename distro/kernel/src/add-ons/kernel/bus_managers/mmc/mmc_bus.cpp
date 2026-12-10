@@ -24,11 +24,11 @@ MMCBus::MMCBus(device_node* node)
 {
 	CALLED();
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	fCardNode = NULL;
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	// Get the parent info, it includes the API to send commands to the hardware
 	device_node* parent = gDeviceManager->get_parent_node(node);
@@ -241,9 +241,9 @@ MMCBus::_WorkerThread(void* cookie)
 		bus->SetClock(400);
 		bus->SetBusWidth(1);
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		// A card put in after the first scan gets its own CMD0 (the one
 		// above only ran for the card present at the start).
 		bus->_RemoveCard();
@@ -262,7 +262,7 @@ MMCBus::_WorkerThread(void* cookie)
 		// was gone).
 		static const int kMaxReadyTries = 20;
 		bool scanFailed = false;
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 
 		// Probe the voltage range
 		enum {
@@ -280,13 +280,13 @@ MMCBus::_WorkerThread(void* cookie)
 		// If ACMD41 also does not work, it may be an SDIO card, too
 		uint32_t probe = (HOST_27_36V << 8) | kVoltageCheckPattern;
 		uint32_t hcs = 1 << 30;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		// Was read uninitialized when CMD1 or ACMD41 failed.
 		uint32_t ocr = 0;
 		int tries = 0;
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 		status_t status = bus->ExecuteCommand(0, SD_SEND_IF_COND, probe, &response);
 		if (status != B_OK) {
 			TRACE("Card does not implement CMD8, may be a V1 SD or MMC card\n");
@@ -303,15 +303,15 @@ MMCBus::_WorkerThread(void* cookie)
 				}
 				if ((ocr & (1 << 31)) == 0) {
 					TRACE("MMC card is busy\n");
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+					// SPDX-License-Identifier: MIT
 					if (++tries >= kMaxReadyTries) {
 						ERROR("MMC card did not get ready\n");
 						status = B_TIMED_OUT;
 						break;
 					}
-// SPDX-SnippetEnd
+					// SPDX-SnippetEnd
 					snooze(100000);
 				}
 			} while ((ocr & (1 << 31)) == 0);
@@ -326,45 +326,61 @@ MMCBus::_WorkerThread(void* cookie)
 		} else if (response != probe) {
 			ERROR("Card does not support voltage range (expected %x, "
 				"reply %x)\n", probe, response);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			// Wait for another card; ending the thread left the slot dead
 			// until the next start.
 			bus->_AcquireScanSemaphore();
 			continue;
-// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 		}
 
 		// Probe OCR, waiting for card to become ready
 		// We keep repeating ACMD41 until the card replies that it is
 		// initialized. For MMC we already probed using CMD1 above.
 		if ((cardType != CARD_TYPE_MMC) && (cardType != CARD_TYPE_MMC_EXTENDED_CAPACITY)) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			// A failed CMD55 or ACMD41 (no card, no answer) ends this scan;
 			// until now it was ignored and the loop went on with an old OCR.
 			tries = 0;
+			// SPDX-SnippetEnd
 			do {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-License-Identifier: MIT
 				uint32_t cardStatus = 0;
 				while ((status = bus->ExecuteCommand(0, SD_APP_CMD, 0,
 						&cardStatus)) == B_BUSY) {
+				// SPDX-SnippetEnd
 					ERROR("Card locked after CMD8...\n");
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+					// SPDX-License-Identifier: MIT
 					if (++tries >= kMaxReadyTries)
 						break;
+					// SPDX-SnippetEnd
 					snooze(1000000);
 				}
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-License-Identifier: MIT
 				if (status != B_OK) {
 					ERROR("CMD55 failed: %s\n", strerror(status));
 					scanFailed = true;
 					break;
 				}
+				// SPDX-SnippetEnd
 				if ((cardStatus & 0xFFFF8000) != 0)
 					ERROR("SD card reports error %x\n", cardStatus);
 				if ((cardStatus & (1 << 5)) == 0)
 					ERROR("Card did not enter ACMD mode\n");
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-License-Identifier: MIT
 				status = bus->ExecuteCommand(0, SD_SEND_OP_COND,
 					hcs | 0xFF8000, &ocr);
 				if (status != B_OK) {
@@ -372,24 +388,32 @@ MMCBus::_WorkerThread(void* cookie)
 					scanFailed = true;
 					break;
 				}
+				// SPDX-SnippetEnd
 
 				if ((ocr & (1 << 31)) == 0) {
 					TRACE("Card is busy\n");
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+					// SPDX-License-Identifier: MIT
 					if (++tries >= kMaxReadyTries) {
 						ERROR("SD card did not get ready\n");
 						scanFailed = true;
 						break;
 					}
+					// SPDX-SnippetEnd
 					snooze(100000);
 				}
 			} while ((ocr & (1 << 31)) == 0);
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		if (scanFailed) {
 			bus->_AcquireScanSemaphore();
 			continue;
 		}
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 
 		// FIXME this should be asked to each card, when there are multiple
 		// ones. So ACMD41 should be moved inside the probing loop below?
@@ -457,15 +481,15 @@ MMCBus::_WorkerThread(void* cookie)
 
 			if ((response & 0xFF00) != 0x500) {
 				TRACE("Card did not enter data state\n");
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-License-Identifier: MIT
 				// Wait for the next card. "break" ended the scan thread, so
 				// no card in this slot was seen again until the next start.
 				ERROR("Card did not enter data state\n");
 				bus->_AcquireScanSemaphore();
 				continue;
-// SPDX-SnippetEnd
+				// SPDX-SnippetEnd
 			}
 
 			// The card now has an RCA and it entered the data phase, which
@@ -498,14 +522,14 @@ MMCBus::_WorkerThread(void* cookie)
 			};
 
 			// publish child device for the card
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			// Kept, so that the next scan can remove it (_RemoveCard).
 			if (gDeviceManager->register_node(bus->fNode, MMC_BUS_MODULE_NAME,
 					attrs, NULL, &bus->fCardNode) != B_OK)
 				bus->fCardNode = NULL;
-// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 		}
 
 		// TODO if there is a single card active, check if it supports CMD6

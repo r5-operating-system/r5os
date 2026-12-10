@@ -35,7 +35,11 @@ ThreadData::_InitBase()
 	fBaseQuantum = sQuantumLengths[GetEffectivePriority()];
 
 	fTimeUsed = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	fKeepFasterUntil = 0;
+	// SPDX-SnippetEnd
 
 	fMeasureAvailableActiveTime = 0;
 	fLastMeasureAvailableTime = 0;

@@ -73,7 +73,11 @@ acpi_ac_update_status(acpi_ac_device_info* device)
 		bool changed = !device->known || status != device->last_status;
 		device->known = true;
 		device->last_status = status;
+		// SPDX-SnippetEnd
 		device->updated = true;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		if (changed)
 			TRACE("status %d\n", device->last_status);
 		// SPDX-SnippetEnd

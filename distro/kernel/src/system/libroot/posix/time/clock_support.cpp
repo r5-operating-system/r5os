@@ -14,7 +14,11 @@
 #include <OS.h>
 
 #include <errno_private.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <libroot_private.h>
+// SPDX-SnippetEnd
 #include <pthread_private.h>
 #include <syscall_clock_info.h>
 #include <syscall_utils.h>
@@ -47,13 +51,17 @@ clock_getres(clockid_t clockID, struct timespec* resolution)
 
 	if (resolution != NULL) {
 		resolution->tv_sec = 0;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		// R5: on x86_64 the monotonic and real-time clocks are read in
 		// nanoseconds from the TSC. The CPU-time clocks, and every other
 		// architecture, still have microseconds.
+		// SPDX-SnippetEnd
 		resolution->tv_nsec = 1000;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 #if defined(__x86_64__)
 		if (clockID == CLOCK_MONOTONIC || clockID == CLOCK_REALTIME)
 			resolution->tv_nsec = 1;
@@ -107,12 +115,16 @@ clock_gettime(clockid_t clockID, struct timespec* time)
 				+ system_time_nsecs(), *time);
 			return 0;
 #else
+// SPDX-SnippetEnd
 		case CLOCK_MONOTONIC:
 			microSeconds = system_time();
 			break;
 		case CLOCK_REALTIME:
 			microSeconds = real_time_clock_usecs();
 			break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 #endif
 // SPDX-SnippetEnd
 		case CLOCK_PROCESS_CPUTIME_ID:

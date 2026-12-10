@@ -974,7 +974,11 @@ get_continue_booting_menu_item()
 	// R5: "R5 Operating System" is the first item of the main menu now, not
 	// the last one
 	if (sMainMenu == NULL)
+	// SPDX-SnippetEnd
 		return NULL;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	return sContinueBootingItem;
 	// SPDX-SnippetEnd
 }
@@ -1582,15 +1586,15 @@ add_safe_mode_menu()
 	item->SetHelpText("Disables IDE DMA, increasing IDE compatibility "
 		"at the expense of performance.");
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	safeMenu->AddItem(item = new(nothrow) MenuItem("Disable IOMMU"));
 	item->SetData(B_SAFEMODE_DISABLE_IOMMU);
 	item->SetType(MENU_ITEM_MARKABLE);
 	item->SetHelpText("Leaves the IOMMU off, overriding the iommu line in "
 		"the kernel settings file.");
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 #if B_HAIKU_PHYSICAL_BITS > 32
 	// check whether we have memory beyond 4 GB
@@ -1856,8 +1860,12 @@ apply_safe_mode_path_blocklist()
 // 'r' key still restarts the computer.
 static void
 user_menu_reboot(char key)
+// SPDX-SnippetEnd
 {
 	platform_exit();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 }
 
 
@@ -1882,10 +1890,10 @@ user_menu_safe_mode(Menu* menu, MenuItem* _item)
 	// stay in the menu instead, with safe mode turned on.
 	if (sBootVolume != NULL && sBootVolume->IsValid())
 		platform_generic_leave_text_menus();
+// SPDX-SnippetEnd
 
 	return true;
 }
-// SPDX-SnippetEnd
 
 
 status_t
@@ -1962,12 +1970,16 @@ user_menu(BootVolume& _bootVolume, PathBlocklist& _pathBlocklist)
 
 	// When R5 cannot start, the advanced options hold the volume choice;
 	// a default the platform chose (another system) stays.
+	// SPDX-SnippetEnd
 	if (!_bootVolume.IsValid()) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		MenuItem* selected = menu->FindSelected();
 		if (selected == NULL || selected == sContinueBootingItem)
 			advancedItem->Select(true);
 	}
-	// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 
 	menu->Run();
 

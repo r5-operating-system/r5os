@@ -4,15 +4,15 @@
 #
 # Runs in the signed-in session. Planted by scripts/speed2-measure.py.
 # Lines for the host start with "speed2:" and are written to /dev/dprintf
-# by this script and by /boot/home/speed2/speed2.
+# by this script and by /boot/home/users/user/speed2/speed2.
 
 say() {
 	printf 'speed2: %s\n' "$*" > /dev/dprintf 2>/dev/null
 	printf 'speed2: %s\n' "$*"
 }
 
-BIN=/boot/home/speed2/speed2
-HOME_TEST=/boot/home/speed2
+BIN=/boot/home/users/user/speed2/speed2
+HOME_TEST=/boot/home/users/user/speed2
 mkdir -p "$HOME_TEST"
 printf '<html><body><p>speed2</p></body></html>\n' > "$HOME_TEST/page.html"
 
@@ -190,7 +190,7 @@ grep -iE "app_server|debug_server|segment violation|crash" /var/log/syslog \
 done
 ps 2>/dev/null | grep -q "servers/app_server" && say "app_server alive" || say "app_server gone"
 check_as end
-ls /boot/home/Desktop 2>/dev/null | grep -i report | while IFS= read -r line; do
+ls /boot/home/users/user/Desktop 2>/dev/null | grep -i report | while IFS= read -r line; do
 	say "report $line"
 done
 sync

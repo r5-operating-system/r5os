@@ -123,8 +123,12 @@ struct LocalRWLock {
 	status_t Destroy()
 	{
 		Locker locker(this);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (atomic_get(&reader_count) > 0 || waiters.Head() != NULL
 			|| atomic_get(&writer_count) > 0)
+		// SPDX-SnippetEnd
 			return EBUSY;
 		return B_OK;
 	}
@@ -173,34 +177,46 @@ struct LocalRWLock {
 
 		Locker locker(this);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (atomic_get(&writer_count) == 0) {
 			atomic_add(&reader_count, 1);
+		// SPDX-SnippetEnd
 			return B_OK;
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		return _Wait(false, flags, timeout, true);
+		// SPDX-SnippetEnd
 	}
 
 	status_t WriteLock(uint32 flags, bigtime_t timeout)
 	{
 		Locker locker(this);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		if (atomic_get(&writer_count) == 0) {
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-			// SPDX-License-Identifier: MIT
 			// Publish this writer before reading the readers, so a reader that
 			// arrives or unlocks concurrently cannot miss writer_count > 0.
 			atomic_add(&writer_count, 1);
 			if (atomic_get(&reader_count) == 0) {
 				__atomic_store_n(&owner, find_thread(NULL), __ATOMIC_RELEASE);
+		// SPDX-SnippetEnd
 				return B_OK;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			}
 			return _Wait(true, flags, timeout, false);
-			// SPDX-SnippetEnd
 		}
 
 		return _Wait(true, flags, timeout, true);
+			// SPDX-SnippetEnd
 	}
 
 	status_t Unlock()
@@ -220,8 +236,12 @@ struct LocalRWLock {
 
 		Locker locker(this);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		atomic_add(&writer_count, -1);
 		__atomic_store_n(&owner, -1, __ATOMIC_RELEASE);
+		// SPDX-SnippetEnd
 
 		_Unblock();
 
@@ -229,6 +249,9 @@ struct LocalRWLock {
 	}
 
 private:
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	status_t _Wait(bool writer, uint32 flags, bigtime_t timeout, bool countWriter)
 	{
 		if (timeout == 0) {
@@ -236,22 +259,35 @@ private:
 				atomic_add(&writer_count, -1);
 				_Unblock();
 			}
+	// SPDX-SnippetEnd
 			return B_TIMED_OUT;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		}
 
 		if (writer_count == 1 && owner == find_thread(NULL)) {
 			if (writer && !countWriter)
 				atomic_add(&writer_count, -1);
+		// SPDX-SnippetEnd
 			return EDEADLK;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		}
+		// SPDX-SnippetEnd
 
 		Waiter waiter(writer);
 		waiters.Add(&waiter);
 		waiter.queued = true;
 		waiter.userThread->wait_status = 1;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (writer && countWriter)
 			atomic_add(&writer_count, 1);
+		// SPDX-SnippetEnd
 
 		status_t status;
 		do {
@@ -268,7 +304,11 @@ private:
 		waiters.Remove(&waiter);
 
 		if (writer)
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			atomic_add(&writer_count, -1);
+			// SPDX-SnippetEnd
 
 		_Unblock();
 
@@ -285,11 +325,19 @@ private:
 
 		// writer at head of queue?
 		if (waiter->writer) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			if (atomic_get(&reader_count) == 0) {
+			// SPDX-SnippetEnd
 				waiter->status = B_OK;
 				waiter->queued = false;
 				waiters.Remove(waiter);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				__atomic_store_n(&owner, waiter->thread, __ATOMIC_RELEASE);
+				// SPDX-SnippetEnd
 
 				if (waiter->userThread->wait_status > 0)
 					_kern_unblock_thread(waiter->thread, B_OK);
@@ -313,7 +361,11 @@ private:
 
 				if (waiter->userThread->wait_status > 0) {
 					readers[readerCount++] = waiter->thread;
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
 					atomic_add(&reader_count, 1);
+					// SPDX-SnippetEnd
 				}
 			}
 

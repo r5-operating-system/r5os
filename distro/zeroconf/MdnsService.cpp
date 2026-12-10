@@ -29,6 +29,7 @@
 #include <OS.h>
 #include <Path.h>
 #include <SupportDefs.h>
+#include <driver_settings.h>
 
 
 using BNetworkKit::BNetworkServiceSettings;
@@ -921,20 +922,12 @@ read_discoverable()
 	if (find_directory(B_SYSTEM_SETTINGS_DIRECTORY, &path) != B_OK
 		|| path.Append(kDiscoverySettings) != B_OK)
 		return true;
-	FILE* file = fopen(path.Path(), "r");
-	if (file == NULL)
+	void* settings = load_driver_settings(path.Path());
+	if (settings == NULL)
 		return true;
-	bool discoverable = true;
-	char line[128];
-	while (fgets(line, sizeof(line), file) != NULL) {
-		char key[64];
-		char value[32];
-		if (line[0] == '#' || sscanf(line, "%63s %31s", key, value) != 2)
-			continue;
-		if (strcmp(key, "discoverable") == 0)
-			discoverable = strcmp(value, "false") != 0;
-	}
-	fclose(file);
+	bool discoverable = get_driver_boolean_parameter(settings, "discoverable",
+		true, true);
+	unload_driver_settings(settings);
 	return discoverable;
 }
 

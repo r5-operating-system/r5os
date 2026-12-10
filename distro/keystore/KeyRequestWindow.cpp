@@ -1,6 +1,9 @@
 /*
  * Copyright 2012, Michael Lotz, mmlr@mlotz.ch. All Rights Reserved.
  * Distributed under the terms of the MIT License.
+ *
+ * R5 Operating System changes (2026) are MIT, wrapped in SPDX-Snippet
+ * markers. The notice above still applies to the rest of the file.
  */
 
 
@@ -78,6 +81,12 @@ public:
 		fPassword = new(std::nothrow) BTextControl(B_TRANSLATE("Password:"), "", NULL);
 		if (fPassword == NULL)
 			return;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Accounts and privilege audit P13: the password is not shown.
+		fPassword->TextView()->HideTyping(true);
+// SPDX-SnippetEnd
 
 		BLayoutItem* layoutItem = fPassword->CreateTextViewLayoutItem();
 		layoutItem->SetExplicitMinSize(BSize(fPassword->StringWidth(

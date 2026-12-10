@@ -8,7 +8,7 @@ compare, and a third-party tray item, on Lavapipe without the owner.
 Run in WSL. It works on its own copy of the image (never the shared one):
 
   1. copies IMAGE to OUT/ds.image and plants, with bfs_shell,
-     scripts/deskbar-styles-guest.sh as /boot/home/dstest, a UserBootscript
+     scripts/deskbar-styles-guest.sh as /boot/home/users/user/dstest, a UserBootscript
      that starts it after Sign in, the radeon_hd settings (gpu_debug true,
      for the compare) and the kernel settings (time stamps);
   2. boots QEMU (KVM, usb-tablet, serial to OUT/serial.log, QMP), presses
@@ -203,8 +203,8 @@ def main():
     files = {
         "radeon_hd": "gpu_debug true\n",
         "kernel": "syslog_time_stamps true\nsyslog_max_size 4M\n",
-        "UserBootscript": "#!/bin/sh\n/bin/sh /boot/home/dstest %s"
-                          " > /boot/home/dstest.txt 2>&1 &\n"
+        "UserBootscript": "#!/bin/sh\n/bin/sh /boot/home/users/user/dstest %s"
+                          " > /boot/home/users/user/dstest.txt 2>&1 &\n"
                           % ("safe" if safe else "count" if count
                              else "quick" if quick else ""),
         "dstest": guest,
@@ -212,15 +212,15 @@ def main():
     for name, text in files.items():
         with open(os.path.join(stage, name), "w", newline="\n") as f:
             f.write(text)
-    drivers = "myfs/home/config/settings/kernel/drivers"
-    boot = "myfs/home/config/settings/boot"
+    drivers = "myfs/system/settings/kernel/drivers"
+    boot = "myfs/home/users/user/config/settings/boot"
     planted = {
         drivers + "/radeon_hd": "radeon_hd",
         drivers + "/kernel": "kernel",
         boot + "/UserBootscript": "UserBootscript",
-        "myfs/home/dstest": "dstest",
+        "myfs/home/users/user/dstest": "dstest",
     }
-    commands = ["mkdir myfs/home/config/settings/kernel", "mkdir " + drivers,
+    commands = ["mkdir myfs/system/settings/kernel", "mkdir " + drivers,
                 "mkdir " + boot]
     for target, name in planted.items():
         commands += ["rm " + target, "cp :%s/%s %s" % (stage, name, target)]
@@ -320,7 +320,7 @@ def main():
             qemu.kill()
 
     text = bfs(image, ["cp myfs/system/var/log/syslog :%s/syslog.txt" % out,
-                       "cp myfs/home/dstest.txt :%s/dstest.txt" % out])
+                       "cp myfs/home/users/user/dstest.txt :%s/dstest.txt" % out])
     try:
         with open(os.path.join(out, "syslog.txt"), errors="replace") as f:
             syslog = f.read()

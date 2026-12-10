@@ -17,7 +17,11 @@
 #include <bus/PCI.h>
 #include <USB3.h>
 #include <KernelExport.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <ACPI.h>
+// SPDX-SnippetEnd
 
 #include <ByteOrder.h>
 #include <util/AutoLock.h>
@@ -349,9 +353,17 @@ XHCI::XHCI(pci_info* info, pci_device_module_info* pci, pci_device* device,
 	fStack(stack),
 	fIRQ(0),
 	fUseMSI(false),
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	fTrbPad(info != NULL && info->vendor_id == PCI_VENDOR_VIA
 		&& info->device_id == PCI_DEVICE_VIA_VL805 ? XHCI_TRB_OVERFETCH : 0),
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Bryan Irvine
+	// SPDX-License-Identifier: MIT
 	fRingStride(XHCI_ENDPOINT_RING_SIZE + fTrbPad),
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
@@ -379,10 +391,14 @@ XHCI::XHCI(pci_info* info, pci_device_module_info* pci, pci_device* device,
 	fEventIdx(0),
 	fCmdIdx(0),
 	fEventCcs(1),
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Beckman
+	// SPDX-License-Identifier: MIT
 	fCmdCcs(1),
 	fLastTransferErrorLog(0),
 	fSuppressedTransferErrors(0),
 	fLastTransferErrorCode(COMP_INVALID)
+	// SPDX-SnippetEnd
 {
 	B_INITIALIZE_SPINLOCK(&fSpinlock);
 	mutex_init(&fFinishedLock, "XHCI finished transfers");
@@ -515,12 +531,16 @@ XHCI::XHCI(pci_info* info, pci_device_module_info* pci, pci_device* device,
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Witold Bołt
+	// SPDX-License-Identifier: MIT
 	if (fPCIInfo->vendor_id == PCI_VENDOR_VIA
 		&& fPCIInfo->device_id == PCI_DEVICE_VIA_VL805) {
 		uint32 firmware = fPci->read_pci_config(fDevice,
 			XHCI_VL805_FIRMWARE_VERSION, 4);
 		TRACE_ALWAYS("VL805 firmware version 0x%08" B_PRIx32 "\n", firmware);
 	}
+	// SPDX-SnippetEnd
 
 	// halt the host controller
 	if (ControllerHalt() < B_OK) {
@@ -588,7 +608,11 @@ XHCI::XHCI(pci_info* info, pci_device_module_info* pci, pci_device* device,
 	install_io_interrupt_handler(fIRQ, InterruptHandler, (void*)this, 0);
 
 	memset(fPortSpeeds, 0, sizeof(fPortSpeeds));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	memset(fStuckWarmResetChange, 0, sizeof(fStuckWarmResetChange));
+	// SPDX-SnippetEnd
 	memset((void*)fDevices, 0, sizeof(fDevices));
 
 	fInitOK = true;
@@ -979,15 +1003,23 @@ XHCI::Start()
 	status_t dmaStatus = _StartDMA();
 	if (dmaStatus != B_OK)
 		return dmaStatus;
+	// SPDX-SnippetEnd
 
 	// allocate Device Context Base Address array
 	phys_addr_t dmaAddress;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	fDcbaArea = _AllocateDMAArea((void**)&fDcba, &dmaAddress,
+	// SPDX-SnippetEnd
 		sizeof(*fDcba), "DCBA Area");
 	if (fDcbaArea < B_OK) {
 		TRACE_ERROR("unable to create the DCBA area\n");
 		return B_ERROR;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	fDcbaDMAAddress = dmaAddress;
 	// SPDX-SnippetEnd
 	memset(fDcba, 0, sizeof(*fDcba));
@@ -1005,8 +1037,8 @@ XHCI::Start()
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		fScratchpadArea[i] = _AllocateDMAArea((void**)&fScratchpad[i],
-			&scratchDmaAddress, B_PAGE_SIZE, "Scratchpad Area");
 		// SPDX-SnippetEnd
+			&scratchDmaAddress, B_PAGE_SIZE, "Scratchpad Area");
 		if (fScratchpadArea[i] < B_OK) {
 			TRACE_ERROR("unable to create the scratchpad area\n");
 			return B_ERROR;
@@ -1024,16 +1056,24 @@ XHCI::Start()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fErstArea = _AllocateDMAArea((void**)&addr, &dmaAddress,
+	// SPDX-SnippetEnd
 		(XHCI_MAX_COMMANDS + XHCI_MAX_EVENTS) * sizeof(xhci_trb)
 			+ sizeof(xhci_erst_element),
 		"USB XHCI ERST CMD_RING and EVENT_RING Area");
 
 	if (fErstArea < B_OK) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		// The destructor gives back the DCBA and the scratchpads (this
 		// path used to delete the DCBA, and the destructor a second time).
+		// SPDX-SnippetEnd
 		TRACE_ERROR("unable to create the ERST AND RING area\n");
 		return B_ERROR;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	fErstDMAAddress = dmaAddress;
 	// SPDX-SnippetEnd
 	fErst = (xhci_erst_element*)addr;
@@ -1353,21 +1393,41 @@ XHCI::SubmitNormalRequest(Transfer* transfer)
 	// SPDX-SnippetEnd
 
 	// Normal Stage
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	const size_t maxPacketSize = endpoint->max_packet_size;
+	// SPDX-SnippetEnd
 	size_t remaining = transfer->FragmentLength();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Beckman
+	// SPDX-License-Identifier: MIT
 	size_t isochronousOffset = 0;
+	// SPDX-SnippetEnd
 	for (int32 i = 0; i < trbCount; i++) {
 		phys_addr_t address;
 		generic_size_t trbLength;
 		if (!transfer->IsPhysical()) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 David Beckman
+			// SPDX-License-Identifier: MIT
 			if (isochronousData != NULL) {
 				address = td->buffer_addrs[0] + isochronousOffset;
+			// SPDX-SnippetEnd
 				trbLength = isochronousData->packet_descriptors[i].request_length;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 David Beckman
+				// SPDX-License-Identifier: MIT
 				isochronousOffset += trbLength;
 			} else {
 				address = td->buffer_addrs[i];
+				// SPDX-SnippetEnd
 				trbLength = (remaining < trbSize) ? remaining : trbSize;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 David Beckman
+			// SPDX-License-Identifier: MIT
 			}
+			// SPDX-SnippetEnd
 		} else {
 			address = transferVec->base + transferVecOffset;
 			trbLength = transferVec->length - transferVecOffset;
@@ -1539,17 +1599,21 @@ XHCI::CancelQueuedTransfers(Pipe* pipe, bool force)
 		return B_NO_INIT;
 	}
 
-	MutexLocker endpointLocker(endpoint->lock);
-
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
+	MutexLocker endpointLocker(endpoint->lock);
+
 	// An empty endpoint has nothing to cancel. CodyCam's quit hits this
 	// after the stream's transfers have already completed.
-#ifndef TRACE_USB
-	if (force && endpoint->used > 0)
-#endif
 	// SPDX-SnippetEnd
+#ifndef TRACE_USB
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	if (force && endpoint->used > 0)
+	// SPDX-SnippetEnd
+#endif
 	{
 		TRACE_ALWAYS("cancel queued transfers (%" B_PRId8 ") for pipe %p (%d)\n",
 			endpoint->used, pipe, pipe->EndpointAddress());
@@ -1720,6 +1784,9 @@ XHCI::CancelDebugTransfer(Transfer* transfer)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 #if defined(__i386__) || defined(__x86_64__)
 
 
@@ -1826,7 +1893,11 @@ acpi_find_pci_function(acpi_module_info* acpi, const pci_info& target)
 			acpi_handle rootBridge;
 			if (acpi->get_handle(NULL, path, &rootBridge) != B_OK)
 				continue;
+// SPDX-SnippetEnd
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			// A root bridge on another firmware segment numbers its buses
 			// in that segment. Those buses are not the bus numbers the
 			// driver sees, so a match there would reset the wrong port.
@@ -1835,7 +1906,11 @@ acpi_find_pci_function(acpi_module_info* acpi, const pci_info& target)
 					&& segment != 0) {
 				continue;
 			}
+			// SPDX-SnippetEnd
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
 			uint64 bus = 0;
 			acpi_integer(acpi, rootBridge, "_BBN", bus);
 			found = acpi_find_pci_function(acpi, pci, rootBridge, bus, target,
@@ -1891,7 +1966,15 @@ acpi_port_reset_resource(acpi_module_info* acpi, const pci_info& controller,
 /*!	A device built into the machine (the Bluetooth part of a Wi-Fi card) can
 	have a reset line the firmware describes as the _PRR power resource of
 	its port in ACPI. That resource's _RST holds the device in reset a moment
+			// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	and lets it go.
+	// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 */
 status_t
 XHCI::PlatformResetPort(uint8 index)
@@ -1899,7 +1982,11 @@ XHCI::PlatformResetPort(uint8 index)
 #if defined(__i386__) || defined(__x86_64__)
 	if (fPCIInfo == NULL || index >= fPortCount)
 		return B_NOT_SUPPORTED;
+// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// Only a controller on firmware segment 0. Another segment is given
 	// its own bus numbers, which are not the numbers ACPI uses.
 	uint8 domain = 0;
@@ -1915,7 +2002,11 @@ XHCI::PlatformResetPort(uint8 index)
 	}
 	if (domain != 0)
 		return B_NOT_SUPPORTED;
+	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	acpi_module_info* acpi;
 	if (get_module(B_ACPI_MODULE_NAME, (module_info**)&acpi) != B_OK)
 		return B_NOT_SUPPORTED;
@@ -1942,6 +2033,7 @@ XHCI::PlatformResetPort(uint8 index)
 	return B_NOT_SUPPORTED;
 #endif
 }
+	// SPDX-SnippetEnd
 
 
 
@@ -1990,25 +2082,37 @@ XHCI::CreateDescriptor(uint32 trbCount, uint32 bufferCount, size_t bufferSize)
 	// We always allocate 1 more TRB than requested, so that
 	// _LinkDescriptorForPipe() has room to insert a link TRB.
 	trbCount++;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Witold Bołt
+	// SPDX-License-Identifier: MIT
 	// Leave empty slots after the link. A VL805 reads past the doorbell.
-	uint32 padded = trbCount + fTrbPad;
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	uint32 padded = trbCount + fTrbPad;
 	result->dma_vecs = NULL;
 	result->dma_vec_count = 0;
 	if (_AllocateChunk((void**)&result->trbs, &result->trb_addr,
-			(padded * sizeof(xhci_trb))) < B_OK) {
 	// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Witold Bołt
+			// SPDX-License-Identifier: MIT
+			(padded * sizeof(xhci_trb))) < B_OK) {
+			// SPDX-SnippetEnd
 		TRACE_ERROR("failed to allocate TRBs\n");
 		FreeDescriptor(result);
 		return NULL;
 	}
 	result->trb_count = trbCount;
 	result->trb_used = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Witold Bołt
+	// SPDX-License-Identifier: MIT
 	result->ring_link = 0;
 	result->ring_event_data = 0;
 	memset(result->trbs, 0, padded * sizeof(xhci_trb));
+	// SPDX-SnippetEnd
 
 	if (bufferSize > 0) {
 		// Due to how the USB stack allocates physical memory, we can't just
@@ -2042,8 +2146,8 @@ XHCI::CreateDescriptor(uint32 trbCount, uint32 bufferCount, size_t bufferSize)
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			if (_AllocateChunk(&result->buffers[0],
-					&result->buffer_addrs[0], totalSize) < B_OK) {
 			// SPDX-SnippetEnd
+					&result->buffer_addrs[0], totalSize) < B_OK) {
 				TRACE_ERROR("unable to allocate space for large buffer (size %ld)\n",
 					totalSize);
 				FreeDescriptor(result);
@@ -2062,8 +2166,8 @@ XHCI::CreateDescriptor(uint32 trbCount, uint32 bufferCount, size_t bufferSize)
 				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 				// SPDX-License-Identifier: MIT
 				if (_AllocateChunk(&result->buffers[i],
-						&result->buffer_addrs[i], bufferSize) < B_OK) {
 				// SPDX-SnippetEnd
+						&result->buffer_addrs[i], bufferSize) < B_OK) {
 					TRACE_ERROR("unable to allocate space for a buffer (size "
 						"%" B_PRIuSIZE ", count %" B_PRIu32 ")\n",
 						bufferSize, bufferCount);
@@ -2103,26 +2207,38 @@ XHCI::FreeDescriptor(xhci_td* descriptor)
 	// The chunks are given back by their kernel address: *_addr hold the
 	// controller's addresses, which are not physical when it is translated.
 	_UnmapPhysicalVecs(descriptor);
+	// SPDX-SnippetEnd
 
 	if (descriptor->trbs != NULL) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		fStack->FreeChunk(descriptor->trbs, 0,
 			((descriptor->trb_count + fTrbPad) * sizeof(xhci_trb)));
+		// SPDX-SnippetEnd
 	}
 	if (descriptor->buffers != NULL) {
 		size_t totalSize = descriptor->buffer_size * descriptor->buffer_count;
 		if (totalSize < (32 * B_PAGE_SIZE)) {
 			// This was allocated as one contiguous buffer.
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			if (descriptor->buffers[0] != NULL)
 				fStack->FreeChunk(descriptor->buffers[0], 0, totalSize);
+			// SPDX-SnippetEnd
 		} else {
 			for (uint32 i = 0; i < descriptor->buffer_count; i++) {
 				if (descriptor->buffers[i] == NULL)
 					continue;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				fStack->FreeChunk(descriptor->buffers[i], 0,
+				// SPDX-SnippetEnd
 					descriptor->buffer_size);
 			}
 		}
-	// SPDX-SnippetEnd
 
 		if (!inKDL) {
 			free(descriptor->buffers);
@@ -2234,9 +2350,9 @@ XHCI::AllocateDevice(Hub* parent, int8 hubAddress, uint8 hubPort, usb_speed spee
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	device->input_ctx_area = _AllocateDMAArea((void**)&device->input_ctx,
+	// SPDX-SnippetEnd
 		&device->input_ctx_addr, sizeof(*device->input_ctx) << fContextSizeShift,
 		"XHCI input context");
-	// SPDX-SnippetEnd
 	if (device->input_ctx_area < B_OK) {
 		TRACE_ERROR("unable to create a input context area\n");
 		CleanupDevice(device);
@@ -2252,11 +2368,19 @@ XHCI::AllocateDevice(Hub* parent, int8 hubAddress, uint8 hubPort, usb_speed spee
 	_WriteContext(&device->input_ctx->input.dropFlags, 0);
 	_WriteContext(&device->input_ctx->input.addFlags, 3);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// The route string is the downstream port of every hub below the root.
 	// hubPort and HubPort() name the transaction translator, which below a
 	// full-speed hub is a port further up, not the device's own port.
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	uint8 rhPort = parent->EnumeratingPort() != 0
 		? parent->EnumeratingPort() : hubPort;
+	// SPDX-SnippetEnd
 	uint32 route = 0;
 	for (Device* hubDevice = parent; hubDevice != RootObject();
 			hubDevice = (Device*)hubDevice->Parent()) {
@@ -2268,11 +2392,15 @@ XHCI::AllocateDevice(Hub* parent, int8 hubAddress, uint8 hubPort, usb_speed spee
 		route = route << 4;
 		route |= rhPort;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		Object* upper = hubDevice->Parent();
 		uint8 port = 0;
 		if ((upper->Type() & USB_OBJECT_HUB) != 0)
 			port = static_cast<Hub*>(upper)->PortOf(hubDevice);
 		rhPort = port != 0 ? port : hubDevice->HubPort();
+		// SPDX-SnippetEnd
 	}
 
 	uint32 dwslot0 = SLOT_0_NUM_ENTRIES(1) | SLOT_0_ROUTE(route);
@@ -2360,9 +2488,9 @@ XHCI::AllocateDevice(Hub* parent, int8 hubAddress, uint8 hubPort, usb_speed spee
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	device->device_ctx_area = _AllocateDMAArea((void**)&device->device_ctx,
+	// SPDX-SnippetEnd
 		&device->device_ctx_addr, sizeof(*device->device_ctx) << fContextSizeShift,
 		"XHCI device context");
-	// SPDX-SnippetEnd
 	if (device->device_ctx_area < B_OK) {
 		TRACE_ERROR("unable to create a device context area\n");
 		CleanupDevice(device);
@@ -2374,16 +2502,28 @@ XHCI::AllocateDevice(Hub* parent, int8 hubAddress, uint8 hubPort, usb_speed spee
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	device->trb_area = _AllocateDMAArea((void**)&device->trbs,
-		&device->trb_addr, sizeof(xhci_trb) * (XHCI_MAX_ENDPOINTS - 1)
-			* fRingStride, "XHCI endpoint trbs");
 	// SPDX-SnippetEnd
+		&device->trb_addr, sizeof(xhci_trb) * (XHCI_MAX_ENDPOINTS - 1)
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Bryan Irvine
+			// SPDX-License-Identifier: MIT
+			* fRingStride, "XHCI endpoint trbs");
+			// SPDX-SnippetEnd
 	if (device->trb_area < B_OK) {
 		TRACE_ERROR("unable to create a device trbs area\n");
 		CleanupDevice(device);
 		return NULL;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Witold Bołt
+	// SPDX-License-Identifier: MIT
 	memset(device->trbs, 0, sizeof(xhci_trb) * (XHCI_MAX_ENDPOINTS - 1)
+	// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		* fRingStride);
+		// SPDX-SnippetEnd
 
 	// set up slot pointer to device context
 	fDcba->baseAddress[slot] = device->device_ctx_addr;
@@ -2410,7 +2550,11 @@ XHCI::AllocateDevice(Hub* parent, int8 hubAddress, uint8 hubPort, usb_speed spee
 	ASSERT(endpoint0->td_list.IsEmpty());
 	endpoint0->used = 0;
 	endpoint0->next = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	endpoint0->recovering = false;
+	// SPDX-SnippetEnd
 	endpoint0->trbs = device->trbs;
 	endpoint0->trb_addr = device->trb_addr;
 
@@ -2585,13 +2729,25 @@ XHCI::CleanupDevice(xhci_device* device)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// After Disable Slot the controller no longer uses the contexts.
-	if (device->trb_addr != 0)
-		_FreeDMAArea(device->trb_area, device->trb_addr);
-	if (device->input_ctx_addr != 0)
-		_FreeDMAArea(device->input_ctx_area, device->input_ctx_addr);
-	if (device->device_ctx_addr != 0)
-		_FreeDMAArea(device->device_ctx_area, device->device_ctx_addr);
 	// SPDX-SnippetEnd
+	if (device->trb_addr != 0)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		_FreeDMAArea(device->trb_area, device->trb_addr);
+		// SPDX-SnippetEnd
+	if (device->input_ctx_addr != 0)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		_FreeDMAArea(device->input_ctx_area, device->input_ctx_addr);
+		// SPDX-SnippetEnd
+	if (device->device_ctx_addr != 0)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		_FreeDMAArea(device->device_ctx_area, device->device_ctx_addr);
+		// SPDX-SnippetEnd
 
 	memset((void*)device, 0, sizeof(xhci_device));
 }
@@ -2606,6 +2762,9 @@ XHCI::_GetEndpointState(xhci_endpoint* endpoint)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Witold Bołt
+// SPDX-License-Identifier: MIT
 void
 XHCI::_ClearRingEntries(xhci_endpoint* endpoint, uint8 start, uint8 count)
 {
@@ -2619,6 +2778,7 @@ XHCI::_ClearRingEntries(xhci_endpoint* endpoint, uint8 start, uint8 count)
 		endpoint->trbs[index].flags = 0;
 	}
 }
+// SPDX-SnippetEnd
 
 
 status_t
@@ -2668,12 +2828,28 @@ XHCI::_InsertEndpointForPipe(Pipe* pipe)
 		ASSERT(endpoint->td_list.IsEmpty());
 		endpoint->used = 0;
 		endpoint->next = 0;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		endpoint->recovering = false;
+		// SPDX-SnippetEnd
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Bryan Irvine
+		// SPDX-License-Identifier: MIT
 		endpoint->trbs = device->trbs + id * fRingStride;
+		// SPDX-SnippetEnd
 		endpoint->trb_addr = device->trb_addr
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Bryan Irvine
+			// SPDX-License-Identifier: MIT
 			+ id * fRingStride * sizeof(xhci_trb);
+			// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		memset(endpoint->trbs, 0, sizeof(xhci_trb) * fRingStride);
+		// SPDX-SnippetEnd
 
 		TRACE("insert endpoint for pipe: trbs, device %p endpoint %p\n",
 			device->trbs, endpoint->trbs);
@@ -2694,8 +2870,8 @@ XHCI::_InsertEndpointForPipe(Pipe* pipe)
 			// wMaxPacketSize 0. It is not configured until an alternate
 			// with bandwidth is selected.
 			if (status != B_BAD_VALUE || pipe->MaxPacketSize() != 0)
-			// SPDX-SnippetEnd
 				TRACE_ERROR("unable to configure endpoint: %s\n", strerror(status));
+			// SPDX-SnippetEnd
 			return status;
 		}
 
@@ -2859,8 +3035,12 @@ XHCI::_LinkDescriptorForPipe(xhci_td* descriptor, xhci_endpoint* endpoint)
 
 	// Everything is ready, so write the cycle bit.
 	endpoint->trbs[link].flags |= B_HOST_TO_LENDIAN_INT32(TRB_3_CYCLE_BIT);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Witold Bołt
+	// SPDX-License-Identifier: MIT
 	descriptor->ring_link = (uint8)link;
 	descriptor->ring_event_data = (uint8)eventdata;
+	// SPDX-SnippetEnd
 
 	TRACE("_LinkDescriptorForPipe pLink %p phys 0x%" B_PRIxPHYSADDR
 		" 0x%" B_PRIxPHYSADDR " 0x%08" B_PRIx32 "\n", &endpoint->trbs[link],
@@ -2869,7 +3049,11 @@ XHCI::_LinkDescriptorForPipe(xhci_td* descriptor, xhci_endpoint* endpoint)
 		B_LENDIAN_TO_HOST_INT32(endpoint->trbs[link].flags));
 
 	endpoint->next = next;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	const bool ring = !endpoint->recovering;
+	// SPDX-SnippetEnd
 	endpointLocker.Unlock();
 
 	TRACE("Endpoint status 0x%08" B_PRIx32 " 0x%08" B_PRIx32 " 0x%016" B_PRIx64 "\n",
@@ -2877,8 +3061,12 @@ XHCI::_LinkDescriptorForPipe(xhci_td* descriptor, xhci_endpoint* endpoint)
 		_ReadContext(&endpoint->device->device_ctx->endpoints[endpoint->id].dwendpoint1),
 		_ReadContext(&endpoint->device->device_ctx->endpoints[endpoint->id].qwendpoint2));
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	if (ring)
 		Ring(endpoint->device->slot, endpoint->id + 1);
+	// SPDX-SnippetEnd
 
 	TRACE("Endpoint status 0x%08" B_PRIx32 " 0x%08" B_PRIx32 " 0x%016" B_PRIx64 "\n",
 		_ReadContext(&endpoint->device->device_ctx->endpoints[endpoint->id].dwendpoint0),
@@ -3134,9 +3322,13 @@ XHCI::GetPortStatus(uint8 index, usb_port_status* status)
 	if (fPortSpeeds[index] >= USB_SPEED_SUPERSPEED) {
 		if (portStatus & PS_PLC)
 			status->change |= PORT_CHANGE_LINK_STATE;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		if ((portStatus & PS_WRC) == 0)
 			fStuckWarmResetChange[index] = false;
 		else if (!fStuckWarmResetChange[index])
+		// SPDX-SnippetEnd
 			status->change |= PORT_CHANGE_BH_PORT_RESET;
 	}
 
@@ -3167,6 +3359,9 @@ XHCI::SetPortFeature(uint8 index, uint16 feature)
 		case PORT_RESET:
 			WriteOpReg(portRegister, portStatus | PS_PR);
 			break;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		case PORT_BH_PORT_RESET:
 			// a warm reset, SuperSpeed ports only
 			if (fPortSpeeds[index] < USB_SPEED_SUPERSPEED
@@ -3189,6 +3384,7 @@ XHCI::SetPortFeature(uint8 index, uint16 feature)
 				(after & PS_CCS) != 0);
 			break;
 		}
+		// SPDX-SnippetEnd
 		case PORT_POWER:
 			WriteOpReg(portRegister, portStatus | PS_PP);
 			break;
@@ -3242,12 +3438,16 @@ XHCI::ClearPortFeature(uint8 index, uint16 feature)
 			break;
 		case C_PORT_BH_PORT_RESET:
 			WriteOpReg(portRegister, portStatus | PS_WRC);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
 			if ((ReadOpReg(portRegister) & PS_WRC) != 0
 				&& !fStuckWarmResetChange[index]) {
 				TRACE_ALWAYS("port %u: its warm reset change does not clear, "
 					"not reporting it\n", index);
 				fStuckWarmResetChange[index] = true;
 			}
+			// SPDX-SnippetEnd
 			break;
 		case C_PORT_LINK_STATE:
 			WriteOpReg(portRegister, portStatus | PS_PLC);
@@ -3474,10 +3674,17 @@ XHCI::HandleTransferComplete(xhci_trb* trb)
 
 	if (completionCode != COMP_SUCCESS && completionCode != COMP_SHORT_PACKET
 			&& completionCode != COMP_STOPPED && completionCode != COMP_STOPPED_LENGTH_INVALID) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		// Once per transfer event. An isochronous endpoint raises one event
 		// per packet, so an unplug can print thousands of identical lines
 		// and stall the machine on the serial port. Log one code at most
 		// once per 100 ms. ProcessEvents() holds fEventLock around this.
+		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 David Beckman
+		// SPDX-License-Identifier: MIT
 		const bigtime_t now = system_time();
 		if (completionCode != fLastTransferErrorCode
 				|| now - fLastTransferErrorLog >= 100000) {
@@ -3486,12 +3693,21 @@ XHCI::HandleTransferComplete(xhci_trb* trb)
 					"suppressed)\n", fSuppressedTransferErrors);
 				fSuppressedTransferErrors = 0;
 			}
+		// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			TRACE_ALWAYS("transfer error on slot %" B_PRId8 " endpoint %" B_PRId8
 				": %s\n", slot, endpointNumber, xhci_error_string(completionCode));
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 David Beckman
+			// SPDX-License-Identifier: MIT
 			fLastTransferErrorLog = now;
 			fLastTransferErrorCode = completionCode;
 		} else
 			fSuppressedTransferErrors++;
+			// SPDX-SnippetEnd
 	}
 
 	phys_addr_t source = B_LENDIAN_TO_HOST_INT64(trb->address);
@@ -3564,8 +3780,12 @@ XHCI::HandleTransferComplete(xhci_trb* trb)
 		// likely failed midway; so just accept it anyway.
 		if (offset == (td->trb_used - 1) || completionCode != COMP_SUCCESS) {
 			_UnlinkDescriptorForPipe(td, endpoint);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Witold Bołt
+			// SPDX-License-Identifier: MIT
 			_ClearRingEntries(endpoint, td->ring_link, 1);
 			_ClearRingEntries(endpoint, td->ring_event_data, 1);
+			// SPDX-SnippetEnd
 			endpointLocker.Unlock();
 
 			td->trb_completion_code = completionCode;
@@ -3937,25 +4157,52 @@ XHCI::FinishThread(void* data)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 void
 XHCI::_RecoverHaltedEndpoint(xhci_endpoint* endpoint, xhci_td* td)
 {
+// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (endpoint == NULL || endpoint->trbs == NULL || endpoint->device == NULL
 		|| td == NULL || td->trbs == NULL
 		|| td->trb_used >= td->trb_count
+	// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		|| _GetEndpointState(endpoint) != ENDPOINT_STATE_HALTED) {
 		return;
 	}
+		// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// The link at the end of the descriptor returns to its Event Data TRB
 	// on the endpoint ring. The ring continues at the TRB after that one.
 	// On this CPU the descriptor buffer is host endian, which is little
 	// endian, so the swap is a no-op.
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	const phys_addr_t resume = B_LENDIAN_TO_HOST_INT64(
 		td->trbs[td->trb_used].address) + sizeof(xhci_trb);
 
 	MutexLocker endpointLocker(endpoint->lock);
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (endpoint->recovering)
+	// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		return;
 	endpoint->recovering = true;
 	endpointLocker.Unlock();
@@ -3971,7 +4218,15 @@ XHCI::_RecoverHaltedEndpoint(xhci_endpoint* endpoint, xhci_td* td)
 		endpoint->next = 0;
 		status = SetTRDequeue(endpoint->trb_addr, 0, endpoint->id + 1,
 			endpoint->device->slot);
+		// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	} else if (status == B_OK) {
+	// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		status = SetTRDequeue(resume, 0, endpoint->id + 1,
 			endpoint->device->slot);
 	}
@@ -3981,14 +4236,26 @@ XHCI::_RecoverHaltedEndpoint(xhci_endpoint* endpoint, xhci_td* td)
 			strerror(status));
 	}
 	endpoint->recovering = false;
+		// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	const bool ring = !endpoint->td_list.IsEmpty();
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	endpointLocker.Unlock();
 
 	if (ring)
 		Ring(endpoint->device->slot, endpoint->id + 1);
 }
+	// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 XHCI::RecoverHaltedEndpoint(xhci_endpoint* endpoint)
 {
@@ -4038,6 +4305,7 @@ XHCI::RecoverHaltedEndpoint(xhci_endpoint* endpoint)
 	while ((leftover = tdList.RemoveHead()) != NULL)
 		FreeDescriptor(leftover);
 }
+// SPDX-SnippetEnd
 
 
 void
@@ -4094,6 +4362,9 @@ XHCI::FinishTransfers()
 				}
 			}
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			// A control endpoint that halted is reset before the callback.
 			// A device refuses a request it does not support with a stall,
 			// and the next request needs the endpoint running.
@@ -4103,6 +4374,10 @@ XHCI::FinishTransfers()
 			// would never run. Only a stall: an unplug raises transaction
 			// errors in bursts, and each command to a slot that is gone
 			// costs a timeout on this thread.
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
 			xhci_endpoint* endpoint
 				= (xhci_endpoint*)transfer->TransferPipe()->ControllerCookie();
 			if (endpoint != NULL && completionCode != COMP_SUCCESS
@@ -4111,6 +4386,7 @@ XHCI::FinishTransfers()
 					&& transfer->IsochronousData() == NULL))) {
 				_RecoverHaltedEndpoint(endpoint, td);
 			}
+			// SPDX-SnippetEnd
 
 			FreeDescriptor(td);
 
@@ -4125,6 +4401,9 @@ XHCI::FinishTransfers()
 				finished = (callbackStatus != B_OK);
 			}
 			if (finished) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
 				// Babble, stall, and a transaction error halt the endpoint.
 				// Leave it halted and every later transfer on this controller
 				// stops (Haiku #20149). Reset the ring before the callback
@@ -4141,6 +4420,7 @@ XHCI::FinishTransfers()
 						? (xhci_endpoint*)pipe->ControllerCookie() : NULL;
 					RecoverHaltedEndpoint(endpoint);
 				}
+				// SPDX-SnippetEnd
 
 				// The actualLength was already handled in AdvanceByFragment.
 				transfer->Finished(callbackStatus, 0);

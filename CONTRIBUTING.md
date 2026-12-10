@@ -9,6 +9,13 @@ up, mostly about licences.
 The full rulebook is [`AGENTS.md`](AGENTS.md). It is written for AI agents and
 people alike, and it wins when this page is shorter than it.
 
+## Be kind
+
+Everyone who takes part in R5, in issues, pull requests, reviews, translations
+or anywhere else the project meets, follows our
+[code of conduct](CODE_OF_CONDUCT.md). It is the Contributor Covenant 2.1. If
+someone crosses the line, the code of conduct says how to tell us.
+
 ## Where we'd love help most: GPU drivers
 
 If you want to write GPU drivers, you are the person we're looking for. R5 draws

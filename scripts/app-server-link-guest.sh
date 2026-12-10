@@ -3,7 +3,7 @@
 # Copyright 2026 R5 Operating System Contributors
 #
 # MEASUREMENT ONLY (docs/design/APP-SERVER-LINK.md, point 1). Planted as
-# /boot/home/stabtest by scripts/qemu-app-server-link.py. Runs in the
+# /boot/home/users/user/stabtest by scripts/qemu-app-server-link.py. Runs in the
 # signed-in session and drives the scenarios of the app_server link
 # measurement. Every line for the host starts with "stab:" and goes to
 # /dev/dprintf; the host does the mouse and keyboard work for the lines
@@ -12,7 +12,7 @@
 # "r5code" lines that the measurement build writes to the serial line.
 mkdir /tmp/stabtest.lock 2>/dev/null || exit 0
 say() { echo "stab: $*" > /dev/dprintf 2> /dev/null; }
-T=/boot/home/stabtests
+T=/boot/home/users/user/stabtests
 SYSLOG=/var/log/syslog
 say start
 sleep 5
@@ -40,19 +40,19 @@ frame() {
 }
 
 # test data: a folder with 5000 files, a long text, a long page
-mkdir -p /boot/home/many
-cd /boot/home/many || exit 1
+mkdir -p /boot/home/users/user/many
+cd /boot/home/users/user/many || exit 1
 i=0
 while [ "$i" -lt 5000 ]; do
 	: > "file-$i.txt"
 	i=$((i + 1))
 done
-cd /boot/home || exit 1
+cd /boot/home/users/user || exit 1
 i=0
 while [ "$i" -lt 4000 ]; do
 	echo "Line $i: the quick brown fox jumps over the lazy dog, again and again."
 	i=$((i + 1))
-done > /boot/home/long.txt
+done > /boot/home/users/user/long.txt
 {
 	echo "<html><head><title>long page</title></head><body>"
 	i=0
@@ -65,8 +65,8 @@ done > /boot/home/long.txt
 		i=$((i + 1))
 	done
 	echo "</body></html>"
-} > /boot/home/long.html
-say "data ready $(ls /boot/home/many | wc -l) files"
+} > /boot/home/users/user/long.html
+say "data ready $(ls /boot/home/users/user/many | wc -l) files"
 
 # PART=edit (second run): only the StyledEdit scenarios
 PART=${1:-all}
@@ -77,7 +77,7 @@ sleep 20
 end idle
 
 # 1. Tracker, a folder with 5000 files, scrolled with the wheel
-open /boot/home/many
+open /boot/home/users/user/many
 sleep 10
 frame Tracker many 100 60 900 700
 sleep 3
@@ -92,7 +92,7 @@ sleep 3
 
 fi
 # 2. StyledEdit: typing, then scrolling, then resizing the window
-/boot/system/apps/StyledEdit /boot/home/long.txt >/dev/null 2>&1 &
+/boot/system/apps/StyledEdit /boot/home/users/user/long.txt >/dev/null 2>&1 &
 SE_PID=$!
 sleep 8
 frame StyledEdit long.txt 100 60 900 700
@@ -120,9 +120,9 @@ sleep 3
 if [ "$PART" != edit ]; then
 # 3. Aomi, a long local page, scrolled with the wheel. Without a title
 # after 120 s the scenario still runs and the log says so.
-export AOMI_LOG=/boot/home/aomi-events.log
+export AOMI_LOG=/boot/home/users/user/aomi-events.log
 rm -f "$AOMI_LOG"
-/boot/system/apps/Aomi "file:///boot/home/long.html" >/boot/home/aomi.txt 2>&1 &
+/boot/system/apps/Aomi "file:///boot/home/users/user/long.html" >/boot/home/users/user/aomi.txt 2>&1 &
 AOMI_PID=$!
 i=0
 while [ "$i" -lt 120 ]; do

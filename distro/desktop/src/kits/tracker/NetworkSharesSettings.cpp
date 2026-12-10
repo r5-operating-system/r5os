@@ -28,6 +28,11 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include "MountServerRequest.h"
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <PasswordControl.h>
 // SPDX-SnippetEnd
 
@@ -385,7 +390,14 @@ NetworkSharesSettingsView::_Refresh()
 		return;
 
 	BMessage request(kGetNetworkShares);
-	fTarget.SendMessage(&request, this);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// On the mount server's admin port, which answers with the person's own
+	// shares (root services audit R11).
+	BMessenger replyTo(this);
+	send_mount_server_request_async(request, NULL, &replyTo);
+	// SPDX-SnippetEnd
 }
 
 
@@ -395,7 +407,13 @@ NetworkSharesSettingsView::_Send(uint32 what, int32 id)
 	BMessage request(what);
 	request.AddInt32("id", id);
 
-	if (fTarget.SendMessage(&request, this) != B_OK) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// on the mount server's admin port (root services audit R11)
+	BMessenger replyTo(this);
+	if (send_mount_server_request_async(request, NULL, &replyTo) != B_OK) {
+	// SPDX-SnippetEnd
 		fStatusView->SetText(
 			B_TRANSLATE("The mount server could not be contacted."));
 		return;
@@ -806,8 +824,13 @@ NetworkShareWindow::_Save()
 	if (fID < 0)
 		request.AddBool("mount", true);
 
-	BMessenger mountServer(kMountServerSignature);
-	if (mountServer.SendMessage(&request, fTarget) != B_OK) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// on the mount server's admin port (root services audit R11); the
+	// answer goes to the list
+	if (send_mount_server_request_async(request, NULL, &fTarget) != B_OK) {
+	// SPDX-SnippetEnd
 		BAlert* alert = new BAlert(B_TRANSLATE("Network shares"),
 			B_TRANSLATE("The mount server could not be contacted."),
 			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);

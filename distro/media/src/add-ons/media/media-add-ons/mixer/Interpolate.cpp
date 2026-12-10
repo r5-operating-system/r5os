@@ -1,5 +1,5 @@
 /*
- * Copyright 2010-2026 Haiku, inc.
+ * Copyright 2010-2014 Haiku, inc.
  * Distributed under the terms of the MIT Licence.
  *
  * Author: Adrien Destugues <pulkomandy@pulkomandy.tk>
@@ -20,6 +20,9 @@
 */
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static float
 hermite(float p0, float p1, float p2, float p3, float t)
 {
@@ -65,6 +68,7 @@ remember_tail(Interpolate* self, const char* src, int32 srcSampleOffset,
 	self->fHist[1] = tail[1];
 	self->fHist[2] = tail[2];
 }
+// SPDX-SnippetEnd
 
 
 template<typename inType, typename outType, int gnum, int gden,
@@ -73,18 +77,30 @@ kernel(Resampler* object, const void *_src, int32 srcSampleOffset,
 	int32 srcSampleCount, void *_dest, int32 destSampleOffset,
 	int32 destSampleCount, float _gain)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// Keep the start. The copy below walks its own pointer, and the tail
 	// is indexed from this base. Indexing from the walked pointer reads
 	// past the buffer (48 kHz into a 48 kHz mixer hits that path).
 	const char* srcBase = (const char*)_src;
+	// SPDX-SnippetEnd
 	char * dest = (char *)_dest;
 	int32 count = destSampleCount;
 	float gain = _gain * gnum / gden;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	Interpolate* self = static_cast<Interpolate*>(object);
+	// SPDX-SnippetEnd
 
 	if (srcSampleCount == destSampleCount) {
 		// optimized case for no resampling
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		const char* src = srcBase;
+		// SPDX-SnippetEnd
 		while (count--) {
 			float tmp = ((*(const inType*)src) - inMiddle) * gain + outMiddle;
 			if (tmp <= min)
@@ -96,6 +112,9 @@ kernel(Resampler* object, const void *_src, int32 srcSampleOffset,
 			src += srcSampleOffset;
 			dest += destSampleOffset;
 		}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	} else if (srcSampleCount > 0 && destSampleCount > 0) {
 		const char* src = srcBase;
 		double step = (double)srcSampleCount / (double)destSampleCount;
@@ -122,12 +141,17 @@ kernel(Resampler* object, const void *_src, int32 srcSampleOffset,
 			else
 				*(outType *)dest = (outType)tmp;
 
+	// SPDX-SnippetEnd
 			dest += destSampleOffset;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			pos += step;
 		}
 	}
 
 	remember_tail<inType>(self, srcBase, srcSampleOffset, srcSampleCount);
+			// SPDX-SnippetEnd
 }
 
 
@@ -135,10 +159,14 @@ Interpolate::Interpolate(uint32 src_format, uint32 dst_format)
 	:
 	Resampler()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	float middle = 0.0f;
 	if (src_format == media_raw_audio_format::B_AUDIO_UCHAR)
 		middle = 128.0f;
 	fHist[0] = fHist[1] = fHist[2] = middle;
+	// SPDX-SnippetEnd
 
 	if (dst_format == media_raw_audio_format::B_AUDIO_FLOAT) {
 		switch (src_format) {

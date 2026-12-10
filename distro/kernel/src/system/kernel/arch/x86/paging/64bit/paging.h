@@ -3,11 +3,15 @@
  * Distributed under the terms of the MIT License.
  */
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * R5OS modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above still
  * cover the original work.
  */
+// SPDX-SnippetEnd
 #ifndef KERNEL_ARCH_X86_PAGING_64BIT_PAGING_H
 #define KERNEL_ARCH_X86_PAGING_64BIT_PAGING_H
 

@@ -18,7 +18,11 @@
 #include "DeviceList.h"
 #include "Driver.h"
 #include "ELANDevice.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+// SPDX-License-Identifier: MIT
 #include "InputReadyLine.h"
+// SPDX-SnippetEnd
 
 #include <lock.h>
 #include <util/AutoLock.h>
@@ -96,7 +100,11 @@ static const char* elan_iic_devs[] = {
 };
 
 static device_manager_info *sDeviceManager;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 idumych
+// SPDX-License-Identifier: MIT
 static acpi_module_info *sACPI;
+// SPDX-SnippetEnd
 
 DeviceList *gDeviceList = NULL;
 static mutex sDriverLock;
@@ -298,26 +306,54 @@ i2c_elan_init_driver(device_node *node, void **driverCookie)
 	sDeviceManager->get_driver(parent, (driver_module_info **)&i2c,
 		(void **)&i2c_cookie);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+	// SPDX-License-Identifier: MIT
 	// The input ready line is optional: without it, the driver reads the
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 idumych
+	// SPDX-License-Identifier: MIT
 	// touchpad at a fixed rate.
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+	// SPDX-License-Identifier: MIT
 	InputReadyLine* inputReady = NULL;
 	uint64 handlePointer;
 	if (sDeviceManager->get_attr_uint64(parent, ACPI_DEVICE_HANDLE_ITEM,
 			&handlePointer, false) == B_OK) {
 		inputReady = new(std::nothrow) InputReadyLine;
 		if (inputReady != NULL
+	// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 idumych
+			// SPDX-License-Identifier: MIT
 			&& inputReady->Init(sACPI, (acpi_handle)handlePointer) != B_OK) {
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+			// SPDX-License-Identifier: MIT
 			delete inputReady;
 			inputReady = NULL;
 		}
 	}
+			// SPDX-SnippetEnd
 	sDeviceManager->put_node(parent);
 
 	mutex_lock(&sDriverLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 idumych
+	// SPDX-License-Identifier: MIT
 	ELANDevice *elanDevice = new(std::nothrow) ELANDevice(node, i2c, i2c_cookie,
 		inputReady);
 	if (elanDevice == NULL)
+	// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+		// SPDX-License-Identifier: MIT
 		delete inputReady;
+		// SPDX-SnippetEnd
 
 	if (elanDevice != NULL && elanDevice->InitCheck() == B_OK) {
 		device->elanDevice = elanDevice;
@@ -447,7 +483,11 @@ struct device_module_info i2c_elan_device_module = {
 
 module_dependency module_dependencies[] = {
 	{ B_DEVICE_MANAGER_MODULE_NAME, (module_info **)&sDeviceManager },
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 idumych
+	// SPDX-License-Identifier: MIT
 	{ B_ACPI_MODULE_NAME, (module_info **)&sACPI },
+	// SPDX-SnippetEnd
 	{}
 };
 

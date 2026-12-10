@@ -5,7 +5,7 @@
 crash checks #1873 and #3481), on a private copy of r5-os.image.
 
   1. copies IMAGE to OUT/tracker.image and plants, with bfs_shell,
-     scripts/tracker-cleanup-guest.sh as /boot/home/trtest, a
+     scripts/tracker-cleanup-guest.sh as /boot/home/users/user/trtest, a
      UserBootscript that starts it after Sign in, and a debug_server
      setting that saves a crash report on the Desktop;
   2. boots QEMU (KVM, usb-tablet, serial to OUT/serial.log, QMP), presses
@@ -163,31 +163,31 @@ def main():
         guest = f.read().replace("\r\n", "\n")
     files = {
         "kernel": "syslog_time_stamps true\nsyslog_max_size 4M\n",
-        "UserBootscript": "#!/bin/sh\n/bin/sh /boot/home/trtest"
-                          " > /boot/home/trtest.txt 2>&1 &\n",
+        "UserBootscript": "#!/bin/sh\n/bin/sh /boot/home/users/user/trtest"
+                          " > /boot/home/users/user/trtest.txt 2>&1 &\n",
         "debug_server": "default_action report\n",
         "trtest": guest,
     }
     for name, text in files.items():
         with open(os.path.join(stage, name), "w", newline="\n") as f:
             f.write(text)
-    drivers = "myfs/home/config/settings/kernel/drivers"
-    boot = "myfs/home/config/settings/boot"
-    debug = "myfs/home/config/settings/system/debug_server"
+    drivers = "myfs/system/settings/kernel/drivers"
+    boot = "myfs/home/users/user/config/settings/boot"
+    debug = "myfs/home/users/user/config/settings/system/debug_server"
     planted = {
         drivers + "/kernel": "kernel",
         boot + "/UserBootscript": "UserBootscript",
         debug + "/settings": "debug_server",
-        "myfs/home/trtest": "trtest",
+        "myfs/home/users/user/trtest": "trtest",
     }
     # TRTEST_EXTRA: more files for the guest, separated by ":", each
-    # planted as /boot/home/<name>
+    # planted as /boot/home/users/user/<name>
     for extra in filter(None, os.environ.get("TRTEST_EXTRA", "").split(":")):
         name = os.path.basename(extra)
         shutil.copyfile(extra, os.path.join(stage, name))
-        planted["myfs/home/" + name] = name
-    commands = ["mkdir myfs/home/config/settings/kernel", "mkdir " + drivers,
-                "mkdir " + boot, "mkdir myfs/home/config/settings/system",
+        planted["myfs/home/users/user/" + name] = name
+    commands = ["mkdir myfs/system/settings/kernel", "mkdir " + drivers,
+                "mkdir " + boot, "mkdir myfs/home/users/user/config/settings/system",
                 "mkdir " + debug]
     # TRTEST_ROOT: a script that runs as root once the disks are mounted,
     # before Sign in, from a system launch job: what the signed-in account
@@ -202,10 +202,10 @@ def main():
         with open(os.path.join(stage, "trtest-root-job"), "w",
                   newline="\n") as f:
             f.write("job x-vnd.R5OS-trtest-root {\n"
-                    "\tlaunch /bin/sh /boot/home/trtest-root\n"
+                    "\tlaunch /bin/sh /boot/home/users/user/trtest-root\n"
                     "\ton initial_volumes_mounted\n"
                     "}\n")
-        planted["myfs/home/trtest-root"] = "trtest-root"
+        planted["myfs/home/users/user/trtest-root"] = "trtest-root"
         planted["myfs/system/settings/launch/trtest-root"] = "trtest-root-job"
         commands.append("mkdir myfs/system/settings/launch")
     for target, name in planted.items():
@@ -304,10 +304,10 @@ def main():
             qemu.kill()
 
     bfs(image, ["cp myfs/system/var/log/syslog :%s/syslog.txt" % out,
-                "cp myfs/home/trtest.txt :%s/trtest.txt" % out,
-                "cp myfs/home/trtest-out/notes.txt :%s/notes.txt" % out])
+                "cp myfs/home/users/user/trtest.txt :%s/trtest.txt" % out,
+                "cp myfs/home/users/user/trtest-out/notes.txt :%s/notes.txt" % out])
     for n in range(1, 6):
-        bfs(image, ["cp myfs/home/trtest-out/report-%d.txt :%s/report-%d.txt"
+        bfs(image, ["cp myfs/home/users/user/trtest-out/report-%d.txt :%s/report-%d.txt"
                     % (n, out, n)])
         if os.path.exists(os.path.join(out, "report-%d.txt" % n)):
             print("crash report: report-%d.txt" % n)

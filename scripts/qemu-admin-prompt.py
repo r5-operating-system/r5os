@@ -7,7 +7,7 @@ copy of r5-os.image, without the owner.
 Run in WSL:
 
   1. copies IMAGE to OUT/prompt.image and plants, with bfs_shell,
-     scripts/admin-prompt-guest.sh as /boot/home/aptest and a UserBootscript
+     scripts/admin-prompt-guest.sh as /boot/home/users/user/aptest and a UserBootscript
      that starts it after Sign in;
   2. boots QEMU (KVM, usb-tablet, serial to OUT/serial.log, QMP), presses
      Enter at Sign in, and follows the guest's "aptest:" lines: "shot NAME"
@@ -119,21 +119,21 @@ def main():
         guest = f.read().replace("\r\n", "\n")
     files = {
         "kernel": "syslog_time_stamps true\nsyslog_max_size 4M\n",
-        "UserBootscript": "#!/bin/sh\n/bin/sh /boot/home/aptest"
-                          " > /boot/home/aptest.txt 2>&1 &\n",
+        "UserBootscript": "#!/bin/sh\n/bin/sh /boot/home/users/user/aptest"
+                          " > /boot/home/users/user/aptest.txt 2>&1 &\n",
         "aptest": guest,
     }
     for name, text in files.items():
         with open(os.path.join(stage, name), "w", newline="\n") as f:
             f.write(text)
-    drivers = "myfs/home/config/settings/kernel/drivers"
-    boot = "myfs/home/config/settings/boot"
+    drivers = "myfs/system/settings/kernel/drivers"
+    boot = "myfs/home/users/user/config/settings/boot"
     planted = {
         drivers + "/kernel": "kernel",
         boot + "/UserBootscript": "UserBootscript",
-        "myfs/home/aptest": "aptest",
+        "myfs/home/users/user/aptest": "aptest",
     }
-    commands = ["mkdir myfs/home/config/settings/kernel", "mkdir " + drivers,
+    commands = ["mkdir myfs/system/settings/kernel", "mkdir " + drivers,
                 "mkdir " + boot]
     for target, name in planted.items():
         commands += ["rm " + target, "cp :%s/%s %s" % (stage, name, target)]
@@ -210,8 +210,8 @@ def main():
             qemu.kill()
 
     bfs(image, ["cp myfs/system/var/log/syslog :%s/syslog.txt" % out,
-                "cp myfs/home/aptest-out/notes.txt :%s/notes.txt" % out,
-                "cp myfs/home/aptest.txt :%s/aptest.txt" % out])
+                "cp myfs/home/users/user/aptest-out/notes.txt :%s/notes.txt" % out,
+                "cp myfs/home/users/user/aptest.txt :%s/aptest.txt" % out])
     os.remove(image)
     shutil.rmtree(stage, ignore_errors=True)
     try:

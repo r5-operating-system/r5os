@@ -1728,12 +1728,16 @@ control_hook(void *_data, uint32 msg, void *buf, size_t len)
 			return B_OK;
 
 		case ETHER_ADDMULTI:
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		{
+			char address[6];
+		// SPDX-SnippetEnd
+			ETHER_DEBUG(FUNCTION, data->debug, kDevName ": control: DO_MULTI\n");
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
-		{
-			char address[6];
-			ETHER_DEBUG(FUNCTION, data->debug, kDevName ": control: DO_MULTI\n");
 			if (len < sizeof(address))
 				return B_BAD_VALUE;
 			if (user_memcpy(address, buf, sizeof(address)) != B_OK)

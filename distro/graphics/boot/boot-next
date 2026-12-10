@@ -57,9 +57,28 @@ fd() {
 	finddir "$1" 2>/dev/null || echo "$2"
 }
 
+# The computer's driver settings (home layout, 9 Dec 2026): only root may
+# write /boot/system/settings/kernel/drivers. An administrator's write goes
+# through Login with r5-machine-file, which asks the administrator prompt.
+drv_put() {
+	if [ -w "$(dirname "$1")" ]; then
+		cat > "$1"
+	else
+		r5-machine-file "kernel/drivers/$(basename "$1")" -
+	fi
+}
+drv_rm() {
+	[ -e "$1" ] || return 0
+	if [ -w "$(dirname "$1")" ]; then
+		rm -f "$1"
+	else
+		r5-machine-file --remove "kernel/drivers/$(basename "$1")"
+	fi
+}
+
 home=${R5_HOME:-$(fd B_USER_DIRECTORY /boot/home)}
 m10=$home/m10
-file=${R5_USER_SETTINGS:-$(fd B_USER_SETTINGS_DIRECTORY "$home/config/settings")}/kernel/drivers/radeon_hd
+file=${R5_USER_SETTINGS:-$(fd B_SYSTEM_SETTINGS_DIRECTORY /boot/system/settings)}/kernel/drivers/radeon_hd
 sysfile=${R5_SYSTEM_SETTINGS:-$(fd B_SYSTEM_SETTINGS_DIRECTORY /boot/system/settings)/kernel/drivers/radeon_hd}
 mkdir -p "$m10"
 
@@ -87,10 +106,10 @@ if [ "$1" = cs35l41 ] || { [ -z "$1" ] && [ -f "$ampfile" ] \
 			;;
 		esac
 	fi
-	rm -f "$ampfile"
 	case $next in
-	1) printf 'cs35l41_firmware false\ncs35l41_boot 1\n' > "$ampfile" ;;
-	2) printf 'cs35l41_firmware true\ncs35l41_boot 2\n' > "$ampfile" ;;
+	1) printf 'cs35l41_firmware false\ncs35l41_boot 1\n' | drv_put "$ampfile" ;;
+	2) printf 'cs35l41_firmware true\ncs35l41_boot 2\n' | drv_put "$ampfile" ;;
+	*) drv_rm "$ampfile" ;;
 	esac
 	# Read the file back: a typo here is a lost boot.
 	case $next in
@@ -145,8 +164,7 @@ if [ "$1" = round3 ] || { [ -z "$1" ] && [ -f "$file" ] \
 	r3=$home/round3
 	mkdir -p "$r3" "$(dirname "$file")"
 	if [ "$1" = round3 ]; then
-		rm -f "$file"
-		printf 'r5_round3_boot 1\n' > "$file"
+		printf 'r5_round3_boot 1\n' | drv_put "$file"
 		if ! grep -q '^r5_round3_boot 1$' "$file"; then
 			echo "FAIL round3: $file does not say r5_round3_boot 1"
 			exit 1
@@ -519,25 +537,25 @@ gpu_app_server_fail true"
 esac
 fi
 
-echo "boot-next: remove the settings file"
-rm -f "$file"
-if [ -f "$file" ]; then
-	echo FAIL
-	exit 1
-fi
-if [ -f "$sysfile" ]; then
+if [ "$sysfile" != "$file" ] && [ -f "$sysfile" ]; then
 	echo "boot-next: note, $sysfile exists and is read too"
 fi
 if [ -n "$lines" ]; then
 	echo "boot-next: write the settings for boot $next"
-	mkdir -p "$(dirname "$file")"
-	printf '%s\n' "$lines" > "$file"
+	mkdir -p "$(dirname "$file")" 2>/dev/null
+	printf '%s\n' "$lines" | drv_put "$file"
 	if [ ! -s "$file" ]; then
 		echo FAIL
 		exit 1
 	fi
 	cat "$file"
 else
+	echo "boot-next: remove the settings file"
+	drv_rm "$file"
+	if [ -f "$file" ]; then
+		echo FAIL
+		exit 1
+	fi
 	echo "boot-next: boot $next uses no settings file"
 fi
 echo "$next" > "$m10/next"

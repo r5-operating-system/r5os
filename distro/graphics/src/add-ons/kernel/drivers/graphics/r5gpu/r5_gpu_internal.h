@@ -28,6 +28,13 @@ static const uint32 kMaxRange = 8;
 static const uint32 kMaxJob = 64;
 static const uint32 kMaxList = 8;
 static const uint32 kMaxPrt = 32;
+/* Kernel audit K10: every open file costs kernel memory and page-table
+ * pages in VRAM. A program of an account other than root opens at most
+ * kMaxTeamFiles, and all programs of one account at most kMaxUserFiles
+ * (owner's choice, 9 Dec 2026). A Vulkan or OpenGL program uses one or
+ * two. Root (app_server, Sign in) has no limit. */
+static const uint32 kMaxTeamFiles = 16;
+static const uint32 kMaxUserFiles = 64;
 // The same as R5_SHARE_MAX_IMAGE_BYTES (r5_share.h), app_server's cap.
 static const uint64 kMaxBoBytes = R5_SHARE_MAX_IMAGE_BYTES;
 static const uint64 kRoomWaitUs = 100000;
@@ -149,6 +156,13 @@ struct gpu_client {
 	void*			info;
 	uint32			handles[kMaxClientBo];
 	uint32			handleCount;
+	/* Kernel audit K2: BO_CREATE drops the GPU lock while it clears VRAM.
+	 * A handle it will add is counted here until then, so a second
+	 * thread of the same file cannot pass the per-file limit as well. */
+	uint32			handlesPending;
+	/* Kernel audit K10: who opened this file, for the open limits. */
+	team_id			team;
+	uid_t			uid;
 	int32			contexts;
 	uint64			lastSequence;
 	/* Linux amdgpu_ctx.preamble_presented, for this client's one context. */

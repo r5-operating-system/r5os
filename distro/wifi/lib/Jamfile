@@ -21,7 +21,8 @@ SharedLibrary [ MultiArchDefaultGristFiles libr5wifi.so ] :
 	JoinOtherWindow.cpp
 	WiFiView.cpp
 	WiFiConnectWindow.cpp
-	: be bnetapi shared localestub libr5icons.so libr5ui.so [ TargetLibstdc++ ]
+	: be bnetapi shared localestub libr5icons.so libr5ui.so
+	libr5admin.so [ TargetLibstdc++ ]
 	;
 
 DoCatalogs libr5wifi.so :

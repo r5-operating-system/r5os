@@ -7,6 +7,12 @@
 #include "AuthenticationManager.h"
 
 #include <errno.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <fcntl.h>
+#include <unistd.h>
+// SPDX-SnippetEnd
 #include <stdlib.h>
 #include <stdio.h>
 #include <sys/param.h>
@@ -575,7 +581,19 @@ public:
 				"writing: %s\n", kPasswdFile, strerror(errno));
 		}
 
-		FileCloser shadowFile(fopen(kShadowPwdFile, "w"));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Accounts and privilege audit P17 (9 Dec 2026): fopen() made the
+		// file with the umask (0644) and fchmod() came after, so a program
+		// that opened it in between read the hashes written later. The file
+		// is 0600 from the start now, and a link is not followed.
+		int shadowFd = open(kShadowPwdFile, O_WRONLY | O_CREAT | O_TRUNC
+			| O_NOFOLLOW | O_CLOEXEC, 0600);
+		FileCloser shadowFile(shadowFd >= 0 ? fdopen(shadowFd, "w") : NULL);
+		if (shadowFd >= 0 && !shadowFile.IsSet())
+			close(shadowFd);
+// SPDX-SnippetEnd
 		if (!shadowFile.IsSet()) {
 			debug_printf("REG: Failed to open shadow passwd file \"%s\" for "
 				"writing: %s\n", kShadowPwdFile, strerror(errno));

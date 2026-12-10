@@ -51,8 +51,8 @@ static inline void
 x86_monitor(void* address, uint32 ecx, uint32 edx)
 {
 	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	// "memory": the load of the monitored word must stay after MONITOR.
 	// MONITOR itself is ordered as a load (Intel SDM Vol. 2, MONITOR).
 	asm volatile("monitor" : : "a" (address), "c" (ecx), "d"(edx) : "memory");
@@ -64,8 +64,8 @@ static inline void
 x86_mwait(uint32 eax, uint32 ecx)
 {
 	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	// "memory": clearing mwait_polling must stay after MWAIT.
 	asm volatile("mwait" : : "a" (eax), "c" (ecx) : "memory");
 	// SPDX-SnippetEnd
@@ -109,10 +109,14 @@ cstates_idle(void)
 
 	InterruptsLocker locker;
 	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	cpu_ent* cpuEnt = &gCPU[cpu];
+	// SPDX-SnippetEnd
 	bigtime_t start = system_time();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	__atomic_store_n(&cpuEnt->mwait_polling, 1, __ATOMIC_SEQ_CST);
 	x86_monitor((void*)&cpuEnt->invoke_scheduler, 0, 0);
 	if (__atomic_load_n(&cpuEnt->invoke_scheduler, __ATOMIC_SEQ_CST) == 0)
@@ -204,8 +208,8 @@ init_cstates()
 		}
 
 		// SPDX-SnippetBegin
-		// SPDX-License-Identifier: MIT
 		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		// EAX[7:4] is the C-state minus 1 (Intel SDM, MWAIT: 0 is C1).
 		// i is the CPUID nibble (1 = C1). Haiku's original uses the packed
 		// table index, sCStateCount * 0x10; that is the same class of bug.

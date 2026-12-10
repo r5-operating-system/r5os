@@ -27,6 +27,8 @@ SubDir HAIKU_TOP src add-ons translators odt ;
 # scripts/apply-writan.py copies this folder to src/add-ons/translators/odt.
 
 SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) r5document ] ;
+# timegm() for DocumentTime.h
+UseHeaders [ FDirName $(HAIKU_TOP) headers compatibility bsd ] : true ;
 SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) shared ] ;
 SubDirHdrs [ FDirName $(HAIKU_TOP) src libs pugixml ] ;
 SubDirHdrs [ FDirName $(HAIKU_TOP) src libs miniz ] ;

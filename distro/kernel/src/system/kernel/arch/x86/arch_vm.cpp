@@ -31,11 +31,11 @@
 #include <arch/cpu.h>
 
 #include <arch/x86/bios.h>
-#include <arch/x86/arch_kernel.h>
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+#include <arch/x86/arch_kernel.h>
+
 #include <driver_settings.h>
 #include <vm/VMCache.h>
 #ifdef __x86_64__
@@ -341,9 +341,10 @@ ensure_temporary_ranges_space(int32 count)
 }
 
 
-/* SPDX-SnippetBegin
- * SPDX-License-Identifier: MIT
- * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+/*
  * clflush after the page tables change. The address is physical.
  * The flush walks the kernel physical map, never the area's own
  * address, so SMAP does not fault on a user clone. The line size is
@@ -414,7 +415,7 @@ arch_vm_flush_memory_type_range(addr_t address, size_t bytes)
 	}
 	asm volatile("sfence" ::: "memory");
 }
-/* SPDX-SnippetEnd */
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -429,9 +430,10 @@ update_mtrrs(update_mtrr_info& updateInfo)
 	int32 pointCount = 0;
 	for (MemoryTypeRangeList::Iterator it = sMemoryTypeRanges.GetIterator();
 			memory_type_range* range = it.Next();) {
-		/* SPDX-SnippetBegin
-		 * SPDX-License-Identifier: MIT
-		 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
+		/*
 		 * A write-combining RAM range overlaps the boot write-back MTRR.
 		 * Leaving it in this list would replace that range. With PAT the
 		 * page type is the PTE, so the range stays recorded and is not an
@@ -439,7 +441,7 @@ update_mtrrs(update_mtrr_info& updateInfo)
 		 */
 		if (x86_use_pat() && range->type == B_WRITE_COMBINING_MEMORY)
 			continue;
-		/* SPDX-SnippetEnd */
+		// SPDX-SnippetEnd
 
 		if (range->type == B_UNCACHED_MEMORY) {
 			// Ignore uncacheable ranges below a certain size, if requested.
@@ -601,16 +603,17 @@ update_mtrrs(update_mtrr_info& updateInfo)
 			if (ranges[i].size == 0 || ranges[i].type != type)
 				continue;
 
-			/* SPDX-SnippetBegin
-			 * SPDX-License-Identifier: MIT
-			 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
+			/*
 			 * Write-combining RAM sits inside the write-back MTRR. With PAT
 			 * the PTE selects write-combining, so this range is recorded and
 			 * not programmed as another MTRR.
 			 */
 			if (x86_use_pat() && type == B_WRITE_COMBINING_MEMORY)
 				continue;
-			/* SPDX-SnippetEnd */
+			// SPDX-SnippetEnd
 
 			if (!add_mtrrs_for_range(ranges[i].base, ranges[i].size, type))
 				return B_BUSY;
@@ -685,18 +688,19 @@ add_memory_type_range(area_id areaID, uint64 base, uint64 size, uint32 type,
 			continue;
 		}
 
-		/* SPDX-SnippetBegin
-		 * SPDX-License-Identifier: MIT
-		 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
+		/*
 		 * A write-combining RAM area overlaps the boot write-back MTRR.
 		 * With PAT that overlap is the page type, not a second MTRR.
 		 */
 		if (range->area == -1
 			&& (!x86_use_pat() || type == B_WRITE_COMBINING_MEMORY)) {
+		// SPDX-SnippetEnd
 			// Physical memory range in MTRRs; permit overlapping.
 			continue;
 		}
-		/* SPDX-SnippetEnd */
 
 		if (effectiveType != NULL) {
 			type = *effectiveType = range->type;
@@ -778,11 +782,11 @@ remove_memory_type_range(area_id areaID, bool quiet)
 		delete range;
 
 		update_mtrrs();
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	} else if (!quiet) {
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 		dprintf("remove_memory_type_range(): no range known for area %" B_PRId32
 			"\n", areaID);
 	}
@@ -1255,9 +1259,9 @@ arch_vm_unset_memory_type(struct VMArea *area)
 	if (area->MemoryType() == 0)
 		return;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// A RAM area typed by vm_set_area_page_memory_type(), or a clone of
 	// one, changed page tables and the physical map, not an MTRR, so it has
 	// no range and its delete stays quiet. A RAM area that a driver typed
@@ -1265,7 +1269,7 @@ arch_vm_unset_memory_type(struct VMArea *area)
 	// area without a range is still reported.
 	remove_memory_type_range(area->id,
 		area->cache_type != CACHE_TYPE_DEVICE);
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 }
 
 

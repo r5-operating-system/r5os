@@ -157,6 +157,13 @@ struct LEManager::Link {
 	uint8		keySize;
 	uint8		keysExpected;	// from the device, kKey* bits
 	uint8		keysReceived;
+	// Key distribution PDUs read before Encryption Change: kept here until
+	// the controller reports the link encrypted, dropped if it does not
+	// (N8 of the network audit, Dec 2026). At most one of each kind.
+	enum { kMaxEarlyKeys = 5 };
+	uint8		earlyKeys[kMaxEarlyKeys][17];
+	uint8		earlyKeyLength[kMaxEarlyKeys];
+	uint8		earlyKeyCount;
 	LEBond		bond;
 
 	// ATT and GATT

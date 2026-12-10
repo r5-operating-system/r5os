@@ -13,9 +13,9 @@
 
 say() { echo "reuse: $*" > /dev/dprintf 2> /dev/null; }
 S=application/x-vnd.R5OS-Settings
-phase=/boot/home/reuse-phase
-log=/boot/home/reuse-log.txt
-files=/boot/home/reuse-files.txt
+phase=/boot/home/users/user/reuse-phase
+log=/boot/home/users/user/reuse-log.txt
+files=/boot/home/users/user/reuse-files.txt
 
 n=0
 while [ $n -lt 40 ]; do
@@ -36,8 +36,8 @@ if [ ! -f "$phase" ]; then
 			say users-gone
 		fi
 		echo "--- deskbar/tracker links matching Users ---"
-		find /boot/system/data/deskbar /boot/home/config/settings/deskbar \
-			/boot/home/config/settings/Tracker /boot/system/preferences \
+		find /boot/system/data/deskbar /boot/home/users/user/config/settings/deskbar \
+			/boot/home/users/user/config/settings/Tracker /boot/system/preferences \
 			-iname "*user*" 2>/dev/null || true
 		echo "--- virtual_memory before ---"
 		ls -ld /boot/system/settings/kernel/drivers 2>&1 || true
@@ -134,7 +134,7 @@ if [ ! -f "$phase" ]; then
 	{
 		echo "=== after-write (boot 1) ==="
 		echo "--- notifications ---"
-		cat /boot/home/config/settings/system/notifications 2>&1 || true
+		cat /boot/home/users/user/config/settings/system/notifications 2>&1 || true
 		echo "--- virtual_memory ---"
 		cat /boot/system/settings/kernel/drivers/virtual_memory 2>&1 || true
 		echo "--- guest-enabled ---"
@@ -151,7 +151,7 @@ else
 	{
 		echo "=== after-restart (boot 2) ==="
 		echo "--- notifications ---"
-		cat /boot/home/config/settings/system/notifications 2>&1 || true
+		cat /boot/home/users/user/config/settings/system/notifications 2>&1 || true
 		echo "--- virtual_memory ---"
 		cat /boot/system/settings/kernel/drivers/virtual_memory 2>&1 || true
 	} >> "$files"

@@ -105,8 +105,12 @@ allocate_ring_buffer(void)
 	bool fixed = platform_allocate_region_at(&buffer, size,
 		63 * 1024 * 1024) == B_OK;
 	if (!fixed && platform_allocate_region(&buffer, size, 0) != B_OK)
+	// SPDX-SnippetEnd
 		return;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	sDebugSyslogBase = buffer;
 
 	size_t signatureLength = strlen(kDebugSyslogSignature);
@@ -151,18 +155,22 @@ debug_cleanup(void)
 		}
 
 		size_t signatureLength = strlen(kDebugSyslogSignature);
+		// SPDX-SnippetEnd
 		if (gKernelArgs.keep_debug_output_buffer) {
 			// copy the output gathered so far into the ring buffer
 			ring_buffer_clear(sDebugSyslogBuffer);
 			ring_buffer_write(sDebugSyslogBuffer, (uint8*)sBuffer,
 				sBufferPosition);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			if (sDebugSyslogBase != NULL)
 				memcpy(sDebugSyslogBase, kDebugSyslogSignature,
 					signatureLength);
 		} else if (sDebugSyslogBase != NULL) {
 			memset(sDebugSyslogBase, 0, signatureLength);
+			// SPDX-SnippetEnd
 		}
-		// SPDX-SnippetEnd
 	} else {
 		gKernelArgs.keep_debug_output_buffer = false;
 	}

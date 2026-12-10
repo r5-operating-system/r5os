@@ -14,6 +14,10 @@ The image installs them from source, like the rest of R5:
 
 A new tool gets a line in the `r5BootTools` list in `distro/UserBuildConfig` and in `SCRIPTS` in `scripts/check-pre-stick.py`.
 
+## Writing the driver settings
+
+Since the home layout of 9 Dec 2026 the driver settings are the computer's: `/boot/system/settings/kernel/drivers`, which only root writes. `boot-next`, `boot2.sh`, `m8-boot2`, `iommu-next` and `wifi-next` (`distro/wifi/stick/`) write a file there with `drv_put` and remove one with `drv_rm`. As root they write it themselves. As an administrator they call `r5-machine-file` (`distro/login/MachineFileTool.cpp`), which asks the administrator prompt on Sign in's screen and sends the whole file to Login (`kMsgAdminWriteMachineFile`). Login takes only `kernel/drivers/` with `radeon_hd`, `radeon_hd_display_core_once`, `kernel`, `mt7922wifi` and `cs35l41`. `check` changes `radeon_hd` halfway a measurement for the copy-path run; a prompt then would switch to Sign in, so that run needs `sudo check` and is skipped otherwise.
+
 ## The old copies in mesa_radv
 
 Until 2 Dec 2026 the tools reached the image only inside the pinned `mesa_radv-25.3.6-14` package, packed by `distro/mesa/pack-radv.py`. A change on `main` stayed out of the stick until Mesa was packed again. That package still carries those old copies in `/boot/system/bin`. They do no harm: Haiku's `PATH` (`SetupEnvironment`) puts `/boot/system/non-packaged/bin` before `/bin`, so typing `check` or `boot-next` runs the image copy. Call the tools by name, not as `/boot/system/bin/<tool>`. `pack-radv.py` no longer packs them, so the next Mesa package drops the old copies.

@@ -2,8 +2,8 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * The update channel: the channel file, the pinned HTTPS client and the
- * signed list (docs/design/X1-TEST-UPDATER.md, "Transport and trust" and
+ * The update channel: the channel file, the HTTPS client and the signed
+ * list (docs/design/X1-TEST-UPDATER.md, "Transport and trust" and
  * "What travels and how it is applied").
  */
 #ifndef CHANNEL_H
@@ -25,9 +25,16 @@ static const off_t kMaxSignatureSize = 64;
 
 struct ChannelSettings {
 			BString				url;
-				// "https://host:port", without a slash at the end
+				// "https://host[:port][/path]", without a slash at the end
+			bool				pinned;
+				// true: the server must show exactly certificate (the test
+				// channel's self-signed one). false ("trust": "ca", the
+				// product channel on GitHub Pages): the server's certificate
+				// must pass the normal checks against the system's CA
+				// certificates. Either way the list is trusted only through
+				// its Ed25519 signature.
 			BString				certificate;
-				// the server's certificate, PEM
+				// the server's certificate, PEM; empty when !pinned
 			uint8				publicKey[32];
 				// signs channel.json
 			bool				test;
@@ -51,6 +58,10 @@ struct ChannelList {
 			int32				build;
 			BString				buildId;
 			BString				version;
+			BString				packagesPath;
+				// where the packages are, below the channel URL: "packages"
+				// (the default), or "builds/<build>/packages" when one site
+				// holds several builds
 			bool				loaderChanged;
 			bool				hasLoader;
 			uint8				loaderSha256[kSHA256Size];
@@ -66,14 +77,16 @@ struct ChannelList {
 status_t	load_channel_settings(ChannelSettings& settings, BString& error);
 
 
-// HTTPS to the channel server. A response counts only when the server showed
-// exactly the pinned certificate: the pinned certificate is self-signed, so
-// OpenSSL always reports it to the listener, which compares it; a
-// certificate that passes the normal checks is not the pinned one and is
-// refused as well.
-class PinnedClient {
+// HTTPS to the channel server. In a pinned channel a response counts only
+// when the server showed exactly the pinned certificate: the pinned
+// certificate is self-signed, so OpenSSL always reports it to the listener,
+// which compares it; a certificate that passes the normal checks is not the
+// pinned one and is refused as well. In a CA channel a response counts only
+// when the certificate passed the normal checks (chain to a system CA
+// certificate, host name); the listener refuses every failure.
+class ChannelClient {
 public:
-								PinnedClient(const ChannelSettings& settings);
+								ChannelClient(const ChannelSettings& settings);
 
 			status_t			InitCheck() const;
 
@@ -92,6 +105,7 @@ private:
 
 			status_t			fInitStatus;
 			BString				fBaseUrl;
+			bool				fPinned;
 			BString				fPinnedText;
 };
 
@@ -99,7 +113,7 @@ private:
 // Fetches channel.json and channel.sig, checks the signature with the
 // channel's public key and reads the list. Nothing in the list is used when
 // the signature does not match (B_NOT_ALLOWED).
-status_t	fetch_channel_list(PinnedClient& client,
+status_t	fetch_channel_list(ChannelClient& client,
 				const ChannelSettings& settings, ChannelList& list,
 				BString& error);
 

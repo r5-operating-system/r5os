@@ -6,12 +6,16 @@
  */
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*
  * The R5 change in this file is the SPDX snippet. Copyright 2026 R5OS
  * Contributors. The Haiku copyright and the license above still cover the
  * original work. The snippet is MIT. Segment 0 still uses
  * virtual bus numbers equal to the firmware bus numbers.
  */
+// SPDX-SnippetEnd
 
 
 #include <debug.h>
@@ -639,15 +643,15 @@ PCI::_CreateVirtualBus(uint8 domain, uint8 bus, uint8 *virtualBus)
 {
 #if defined(__i386__) || defined(__x86_64__)
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	// Segment 0 keeps the bus number the firmware gave it.
 	if (domain == 0) {
 		*virtualBus = bus;
 		return B_OK;
 	}
 
-	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	bool used[256] = {};
 	struct Marker {
 		static void Mark(PCIBus* bus, bool* usedNumbers)
@@ -716,8 +720,8 @@ PCI::ResolveVirtualBus(uint8 virtualBus, uint8 *domain, uint8 *bus)
 #if defined(__i386__) || defined(__x86_64__)
 
 	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	VirtualBusMap::Iterator found = fVirtualBusMap.Find(virtualBus);
 	if (found != fVirtualBusMap.End()) {
 		uint16 value = found->Value();
@@ -725,9 +729,9 @@ PCI::ResolveVirtualBus(uint8 virtualBus, uint8 *domain, uint8 *bus)
 		*bus = value & 0xff;
 		return B_OK;
 	}
-	// SPDX-SnippetEnd
 
 	// A number segment 0 owns is still that bus on domain 0.
+	// SPDX-SnippetEnd
 	*bus = virtualBus;
 	*domain = 0;
 	return B_OK;
@@ -2587,18 +2591,22 @@ PCI::ConfigureMSIX(PCIDev *device, uint32 count, uint32 *startVector)
 	uint32 data_value = info->data_value;
 	for (uint32 index = 0; index < count; index++) {
 		volatile uint32 *entry = (uint32*)(info->table_address + 16 * index);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		// R5: each vector its own address (D1), as it is now.
 		uint64 vectorAddress = info->address_value;
 #if defined(__i386__) || defined(__x86_64__)
 		vectorAddress = msi_vector_address(info->start_vector + index);
 #endif
+		// SPDX-SnippetEnd
 		*(entry + 3) |= PCI_msix_vctrl_mask;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		*entry++ = vectorAddress & 0xffffffff;
 		*entry++ = vectorAddress >> 32;
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 		*entry++ = data_value++;
 		*entry &= ~PCI_msix_vctrl_mask;
 	}

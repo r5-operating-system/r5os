@@ -4,9 +4,13 @@
  *
  * Authors:
  *		Augustin Cavalier <waddlesplash>
+ // SPDX-SnippetBegin
+ // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ // SPDX-License-Identifier: MIT
  *
  * R5 changes (DMA memory through the DMA layer, DMA.h) are marked with
  * SPDX-Snippet tags, copyright 2026 R5 Operating System Contributors, MIT.
+ // SPDX-SnippetEnd
  */
 
 #include <debug.h>
@@ -70,15 +74,15 @@ static bool sDMATranslated = false;
 int
 nvme_mem_init()
 {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// Without the DMA layer every address stays physical, as before.
 	if (sDMA == NULL
 		&& get_module(B_DMA_MODULE_NAME, (module_info**)&sDMA) != B_OK) {
 		sDMA = NULL;
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	return 0;
 }
 
@@ -117,10 +121,15 @@ nvme_dma_end(void)
 	sDMAWindowThread = -1;
 	mutex_unlock(&sDMAWindowLock);
 }
+// SPDX-SnippetEnd
 
 
 void*
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 nvme_mem_alloc_dma(dma_device device, size_t size, size_t align,
+// SPDX-SnippetEnd
 	phys_addr_t* paddr)
 {
 	size = ROUNDUP(size, B_PAGE_SIZE);
@@ -130,14 +139,21 @@ nvme_mem_alloc_dma(dma_device device, size_t size, size_t align,
 	physical_address_restrictions physicalRestrictions = {};
 	physicalRestrictions.alignment = align;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	nvme_dma_area* dmaArea = new(std::nothrow) nvme_dma_area;
 	if (dmaArea == NULL)
 		return NULL;
+	// SPDX-SnippetEnd
 
 	void* address;
 	area_id area = create_area_etc(B_SYSTEM_TEAM, "nvme physical buffer",
 		size, B_CONTIGUOUS, B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA,
 		0, 0, &virtualRestrictions, &physicalRestrictions, &address);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (area < 0) {
 		delete dmaArea;
 		return NULL;
@@ -157,7 +173,11 @@ nvme_mem_alloc_dma(dma_device device, size_t size, size_t align,
 			size, strerror(status));
 		delete_area(area);
 		delete dmaArea;
+	// SPDX-SnippetEnd
 		return NULL;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	}
 
 	dmaArea->area = area;
@@ -170,12 +190,16 @@ nvme_mem_alloc_dma(dma_device device, size_t size, size_t align,
 	dmaArea->next = sDMAAreas;
 	sDMAAreas = dmaArea;
 	locker.Unlock();
+	// SPDX-SnippetEnd
 
 	if (paddr != NULL)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		*paddr = deviceAddress;
+		// SPDX-SnippetEnd
 	return address;
 }
-// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -208,9 +232,9 @@ nvme_malloc_node(size_t size, size_t align, unsigned int node_id)
 void
 nvme_free(void* addr)
 {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// Unmapped before the area goes: the controller is done with it.
 	area_id area = area_for(addr);
 
@@ -234,16 +258,16 @@ nvme_free(void* addr)
 		delete dmaArea;
 	}
 	delete_area(area);
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 }
 
 
 phys_addr_t
 nvme_mem_vtophys(void* vaddr)
 {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// DMA memory: the device address of the controller it is mapped for.
 	MutexLocker locker(sDMAAreasLock);
 	for (nvme_dma_area* dmaArea = sDMAAreas; dmaArea != NULL;
@@ -260,7 +284,7 @@ nvme_mem_vtophys(void* vaddr)
 		dprintf("nvme: %p is not DMA memory; refused\n", vaddr);
 		return NVME_VTOPHYS_ERROR;
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	physical_entry entry;
 	status_t status = get_memory_map((void*)vaddr, 1, &entry, 1);

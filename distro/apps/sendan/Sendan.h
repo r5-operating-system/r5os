@@ -68,8 +68,37 @@ enum {
 	// internal
 	kMsgMarkReadLater		= 'Smrl',
 	kMsgLoaded				= 'Sldd',
-	kMsgSavedQueries		= 'Ssvq'
+	kMsgSavedQueries		= 'Ssvq',
+
+	// writing (ComposeWindow)
+	kMsgSettings			= 'Sset',
+	kMsgSend				= 'Ssnd',
+	kMsgSendNow				= 'Ssnn',
+	kMsgUndoSend			= 'Susn',
+	kMsgSaveDraft			= 'Ssdr',
+	kMsgDiscard				= 'Sdsc',
+	kMsgSignatureMenu		= 'Ssgm',
+	kMsgInsertSignature		= 'Ssig',
+	kMsgAddAttachment		= 'Saat',
+	kMsgAttachmentsChosen	= 'Sach',
+	kMsgRemoveAttachment	= 'Srat',
+	kMsgShowMoreFields		= 'Smor',
+	kMsgReadReceipt			= 'Srcp',
+	kMsgPrefsChanged		= 'Spch'
 };
+
+
+class GroupList;
+class PersonList;
+class QueryList;
+
+
+// The people with an e-mail address, for the address fields
+// (AddressTextControl, from Haiku Mail), kept by the application as Haiku
+// Mail's TMailApp keeps them.
+PersonList&	sendan_people();
+GroupList&	sendan_people_groups();
+QueryList&	sendan_people_query();
 
 
 // The vector icon `id` of Haiku Mail's pictures (MailIcons.rdef) at

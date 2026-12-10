@@ -43,6 +43,8 @@ SOURCES = (
     "PrintersPage.h",
     "PrintersWindows.cpp",
     "PrintersWindows.h",
+    "HostName.cpp",
+    "HostName.h",
     "RenameWindow.cpp",
     "RenameWindow.h",
     "settings_wallpaper.rdef",

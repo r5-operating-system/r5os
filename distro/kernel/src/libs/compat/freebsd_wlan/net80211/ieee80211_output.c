@@ -50,7 +50,12 @@
 #include <net/if_vlan_var.h>
 
 #include <net80211/ieee80211_var.h>
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
 #include <net80211/ieee80211_he.h>
+/* SPDX-SnippetEnd */
 #include <net80211/ieee80211_regdomain.h>
 #ifdef IEEE80211_SUPPORT_SUPERG
 #include <net80211/ieee80211_superg.h>
@@ -2295,14 +2300,24 @@ ieee80211_add_powercapability(uint8_t *frm, const struct ieee80211_channel *c)
 {
 	frm[0] = IEEE80211_ELEMID_PWRCAP;
 	frm[1] = 2;
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+ * SPDX-License-Identifier: MIT
+ */
 #if defined(__HAIKU__)
 	/* The element is in dBm, ic_{min,max}power are in .5 dBm. */
 	frm[2] = c->ic_minpower / 2;
 	frm[3] = c->ic_maxpower / 2;
 #else
+/* SPDX-SnippetEnd */
 	frm[2] = c->ic_minpower;
 	frm[3] = c->ic_maxpower;
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+ * SPDX-License-Identifier: MIT
+ */
 #endif
+/* SPDX-SnippetEnd */
 	return frm + 4;
 }
 
@@ -2312,6 +2327,10 @@ ieee80211_add_powercapability(uint8_t *frm, const struct ieee80211_channel *c)
 static uint8_t *
 ieee80211_add_supportedchannels(uint8_t *frm, struct ieee80211com *ic)
 {
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+ * SPDX-License-Identifier: MIT
+ */
 #if defined(__HAIKU__)
 	/*
 	 * 802.11-2020 9.4.2.17: (first channel, number of channels) tuples
@@ -2341,7 +2360,17 @@ ieee80211_add_supportedchannels(uint8_t *frm, struct ieee80211com *ic)
 		memmove(&chans[j + 1], &chans[j], nchans - j);
 		chans[j] = c->ic_ieee;
 		nchans++;
+/* SPDX-SnippetEnd */
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 jmgasper
+	 * SPDX-License-Identifier: MIT
+	 */
 	}
+	/* SPDX-SnippetEnd */
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+	 * SPDX-License-Identifier: MIT
+	 */
 	for (i = 0; i < nchans && ntuples < maxtuples; ntuples++) {
 		for (j = i + 1; j < nchans && chans[j] == chans[j - 1] + step;
 		    j++)
@@ -2349,11 +2378,22 @@ ieee80211_add_supportedchannels(uint8_t *frm, struct ieee80211com *ic)
 		*p++ = chans[i];
 		*p++ = j - i;
 		i = j;
+	/* SPDX-SnippetEnd */
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 jmgasper
+	 * SPDX-License-Identifier: MIT
+	 */
 	}
+	/* SPDX-SnippetEnd */
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+	 * SPDX-License-Identifier: MIT
+	 */
 	frm[0] = IEEE80211_ELEMID_SUPPCHAN;
 	frm[1] = 2 * ntuples;
 	return frm + 2 + 2 * ntuples;
 #else
+	/* SPDX-SnippetEnd */
 	static const int ielen = 26;
 
 	frm[0] = IEEE80211_ELEMID_SUPPCHAN;
@@ -2361,7 +2401,12 @@ ieee80211_add_supportedchannels(uint8_t *frm, struct ieee80211com *ic)
 	/* XXX not correct */
 	memcpy(frm+2, ic->ic_chan_avail, ielen);
 	return frm + 2 + ielen;
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+ * SPDX-License-Identifier: MIT
+ */
 #endif
+/* SPDX-SnippetEnd */
 }
 
 /*
@@ -2456,11 +2501,13 @@ ieee80211_add_wpa(uint8_t *frm, const struct ieee80211vap *vap)
 uint8_t *
 ieee80211_add_rsn(uint8_t *frm, const struct ieee80211vap *vap)
 {
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	 * SPDX-License-Identifier: MIT
+	 */
 	if (vap->iv_flags & IEEE80211_F_WPA2 && vap->iv_rsn_ie != NULL) {
 		frm = add_ie(frm, vap->iv_rsn_ie);
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
- * SPDX-License-Identifier: MIT
+/*
  * wpa_supplicant appends the RSN Extension element (RSNXE, element ID 244,
  * 0xf4, e.g. SAE H2E) after the RSN IE in IEEE80211_APPIE_WPA. setwparsnie()
  * only extracts the RSN and vendor WPA IEs, so without emitting RSNXE here
@@ -2481,9 +2528,9 @@ ieee80211_add_rsn(uint8_t *frm, const struct ieee80211vap *vap)
 				off += ielen;
 			}
 		}
-/* SPDX-SnippetEnd */
 		return (frm);
 	} else {
+	/* SPDX-SnippetEnd */
 		/* XXX else complain? */
 		return (frm);
 	}
@@ -2907,7 +2954,12 @@ ieee80211_send_mgmt(struct ieee80211_node *ni, int type, int arg)
 		       + sizeof(struct ieee80211_ie_htcap)
 		       + 2 + sizeof(struct ieee80211_vht_cap)
 		       + 4 + sizeof(struct ieee80211_ie_htcap)
+		       /* SPDX-SnippetBegin
+		        * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		        * SPDX-License-Identifier: MIT
+		        */
 		       + 32 /* HE Capabilities */
+		       /* SPDX-SnippetEnd */
 #ifdef IEEE80211_SUPPORT_SUPERG
 		       + sizeof(struct ieee80211_ath_ie)
 #endif
@@ -2978,14 +3030,14 @@ ieee80211_send_mgmt(struct ieee80211_node *ni, int type, int arg)
 		    ni->ni_ies.vhtcap_ie[0] == IEEE80211_ELEMID_VHT_CAP) {
 			frm = ieee80211_add_vhtcap(frm, ni);
 		}
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
- * SPDX-License-Identifier: MIT
- */
+		/* SPDX-SnippetBegin
+		 * SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		 * SPDX-License-Identifier: MIT
+		 */
 		if (ieee80211_he_is_on(ic) &&
 		    (ni->ni_flags & IEEE80211_NODE_HE) != 0)
 			frm = ieee80211_add_hecap(frm, ni);
-/* SPDX-SnippetEnd */
+		/* SPDX-SnippetEnd */
 
 		frm = ieee80211_add_wpa(frm, vap);
 		if ((vap->iv_flags & IEEE80211_F_WME) &&

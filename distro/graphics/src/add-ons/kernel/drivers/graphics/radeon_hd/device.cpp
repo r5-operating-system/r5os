@@ -6,6 +6,12 @@
  *		Axel Dörfler, axeld@pinc-software.de
  */
 
+/*
+ * R5 Operating System modifications in this file are MIT, like the original
+ * work. They are wrapped in SPDX-Snippet markers. The copyright and license
+ * notice above still cover the original work.
+ */
+
 
 #include "driver.h"
 #include "device.h"
@@ -19,6 +25,11 @@
 #include <SupportDefs.h>
 #include <graphic_driver.h>
 #include <image.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <kernel.h>
+// SPDX-SnippetEnd
 
 #include <stdlib.h>
 #include <string.h>
@@ -185,6 +196,15 @@ device_ioctl(void* data, uint32 op, void* buffer, size_t bufferLength)
 	switch (op) {
 		case B_GET_ACCELERANT_SIGNATURE:
 			TRACE("%s: accelerant: %s\n", __func__, RADEON_ACCELERANT_NAME);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// R5 (kernel audit K6): the device belongs to the person at the
+			// screen. user_strlcpy() and user_memcpy() do not check where
+			// they write; the whole buffer must be that program's.
+			if (buffer == NULL || !is_user_address_range(buffer, bufferLength))
+				return B_BAD_ADDRESS;
+			// SPDX-SnippetEnd
 			if (user_strlcpy((char*)buffer, RADEON_ACCELERANT_NAME,
 					bufferLength) < B_OK)
 				return B_BAD_ADDRESS;
@@ -194,6 +214,14 @@ device_ioctl(void* data, uint32 op, void* buffer, size_t bufferLength)
 		case RADEON_GET_PRIVATE_DATA:
 		{
 			radeon_get_private_data data;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (buffer == NULL || bufferLength < sizeof(radeon_get_private_data)
+				|| !is_user_address_range(buffer,
+					sizeof(radeon_get_private_data)))
+				return B_BAD_ADDRESS;
+			// SPDX-SnippetEnd
 			if (user_memcpy(&data, buffer, sizeof(radeon_get_private_data)) < B_OK)
 				return B_BAD_ADDRESS;
 
@@ -207,6 +235,12 @@ device_ioctl(void* data, uint32 op, void* buffer, size_t bufferLength)
 
 		// needed for cloning
 		case RADEON_GET_DEVICE_NAME:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (buffer == NULL || !is_user_address_range(buffer, bufferLength))
+				return B_BAD_ADDRESS;
+			// SPDX-SnippetEnd
 			if (user_strlcpy((char*)buffer, gDeviceNames[info->id],
 					bufferLength) < B_OK)
 				return B_BAD_ADDRESS;

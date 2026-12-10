@@ -12,7 +12,11 @@
 #include "ps2_service.h"
 
 #include "packet_buffer.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+// SPDX-License-Identifier: MIT
 #include "ps2_synaptics.h"
+// SPDX-SnippetEnd
 
 
 #define DEBUG_PUBLISHING
@@ -39,7 +43,11 @@ enum {
 	PS2_SERVICE_NOTIFY_DEVICE_ADDED = 1,
 	PS2_SERVICE_NOTIFY_DEVICE_REPUBLISH,
 	PS2_SERVICE_NOTIFY_DEVICE_REMOVED,
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+	// SPDX-License-Identifier: MIT
 	PS2_SERVICE_STALL_PROBE,
+	// SPDX-SnippetEnd
 };
 
 
@@ -100,6 +108,9 @@ ps2_service_notify_device_removed(ps2_dev *dev)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+// SPDX-License-Identifier: MIT
 // called from the interrupt handler when the touchpad stalls
 void
 ps2_service_notify_stall_probe(ps2_dev *dev)
@@ -112,6 +123,7 @@ ps2_service_notify_stall_probe(ps2_dev *dev)
 	packet_buffer_write(sServiceCmdBuffer, (const uint8 *)&cmd, sizeof(cmd));
 	release_sem_etc(sServiceSem, 1, B_DO_NOT_RESCHEDULE);
 }
+// SPDX-SnippetEnd
 
 
 static int32
@@ -147,9 +159,13 @@ ps2_service_thread(void *arg)
 					ps2_dev_unpublish(cmd.dev);
 					break;
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+				// SPDX-License-Identifier: MIT
 				case PS2_SERVICE_STALL_PROBE:
 					synaptics_stall_probe(cmd.dev);
 					break;
+				// SPDX-SnippetEnd
 
 				default:
 					TRACE("ps2: PS2_SERVICE: unknown id %" B_PRIu32 "\n", cmd.id);

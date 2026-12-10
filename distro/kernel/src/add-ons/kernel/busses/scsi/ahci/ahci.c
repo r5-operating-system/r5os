@@ -308,7 +308,11 @@ ahci_register_device(device_node *parent)
 		{ B_DMA_MAX_SEGMENT_BLOCKS, B_UINT32_TYPE, { .ui32 = 0x10000 }},
 		{ B_DMA_MAX_SEGMENT_COUNT, B_UINT32_TYPE,
 			{ .ui32 = 32 /* whatever... */ }},
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		{ B_DMA_HIGH_ADDRESS, B_UINT64_TYPE, { .ui64 = dmaHighAddress }},
+		// SPDX-SnippetEnd
 		{ NULL }
 	};
 
