@@ -28,7 +28,7 @@ Includes [ FGristFiles $(sources) ] : [ BuildFeatureAttribute icu : headers ] ;
 
 Application Time
 	: $(sources)
-	: be libr5ui.so bnetapi network shared [ TargetLibstdc++ ] localestub
+	: be libr5ui.so libr5admin.so bnetapi network shared [ TargetLibstdc++ ] localestub
 	: Time.rdef
 	;
 

@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# The time sync at boot (issue #5196, 10 Dec 2026). It sets the clock of the
+# computer, which only root may do, so it is a job of the system
+# launch_daemon (uid 0), not a startup program of the person who signs in.
+# Its setting is the computer's too: the Network time tab of Time writes
+# /boot/system/settings/networktime settings, through Sign in for a person
+# (kMsgAdminWriteMachineFile). Without that file Time shows "Synchronize at
+# boot" on, its default, and so this job runs then too. Haiku's job
+# update-time of the target "desktop" (data/launch/user) read the setting
+# in a home and never ran in R5.
+
+job update-time {
+	launch /system/preferences/Time --update
+	if {
+		or {
+			not file_exists /boot/system/settings/networktime\ settings
+			setting /boot/system/settings/networktime\ settings "synchronize at boot"
+		}
+	}
+	on network_available
+}
