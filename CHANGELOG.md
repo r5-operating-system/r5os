@@ -9,6 +9,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+
 ## 2026-12-10 - Policy checks: an upstream merge passes Haiku's own new lines
 
 Problem: the Haiku merge up to hrev60600 failed spdx-snippet in 51 places. Every flagged line was Haiku's own new code (323 lines, all word for word in the new Haiku). The check only compared a distro/ copy with the haiku/ file at the merge base, which is the old Haiku, or with upstream/master, which CI does not fetch. Some copies, such as distro/app_server/ServerBitmap.cpp, were not matched to their haiku/ file at all.
@@ -16,7 +17,6 @@ Problem: the Haiku merge up to hrev60600 failed spdx-snippet in 51 places. Every
 Change (owner's OK, 10 Dec 2026): with the label upstream-merge, a line also passes when git diff keeps it byte-identical to the haiku/ file at the pull request's HEAD, the new Haiku that the same pull request brings in. The copy may match that new file instead of the old one, and a copy whose path does not point at a haiku/ file is matched to the only haiku/ file with the same name. In every case the copy must share most of its lines with that file. Without the label nothing changes.
 
 Tested: scripts/test-check-pr-policy.py has three new cases (the label passes the new Haiku lines; without the label they fail; with the label an R5 line outside a snippet still fails), and all 6 tests pass. Run on the hrev60600 merge, the check reports 0 problems with the label and the same 51 without it.
-
 ## 2026-12-10 - Tracker: the standard folders stay put and get their own icons
 
 - **Problem:** the owner asked (10 Dec 2026) that the standard folders of an account (Documents, Pictures, Videos, Downloads, Music) cannot be deleted, and that each gets its own icon like Home. Tracker let them be renamed, moved and put in the Trash. They had a plain folder icon; Downloads too, because Tracker looked for Haiku's `downloads` in lower case and R5 makes `Downloads`. Shift+Delete deleted even the Desktop folder: the delete task had no check, only the Trash path did.
