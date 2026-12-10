@@ -130,7 +130,9 @@ if want desktop; then
 	quit $ST
 
 	page theme
-	deskbar 0 0 0 0; deskbar_at 3; both deskbar-standard
+	# Standard floats away from the edges like every R5 Deskbar, with square
+	# corners; Round adds the rounded corners.
+	deskbar 0 0 0 1; deskbar_at 3; both deskbar-standard
 	deskbar 0 0 1 1; deskbar_at 3; both deskbar-round
 	deskbar 0 1 1 1; deskbar_at 3; both deskbar-pill
 	deskbar 0 2 1 1; deskbar_at 0; both deskbar-bar
