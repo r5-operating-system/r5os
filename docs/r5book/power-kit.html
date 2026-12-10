@@ -40,7 +40,7 @@
 				<li><a href="#example">Example</a> &mdash; A program that follows the battery and the profile.</li>
 				<li><a href="#brightness">Brightness</a> &mdash; Haiku's BScreen call.</li>
 				<li><a href="#cases">Without a battery, in Safe mode, and sleep</a> &mdash; What a program gets.</li>
-				<li><a href="#settings">Where people see it</a> &mdash; The Power page in Settings.</li>
+				<li><a href="#settings">Where users see it</a> &mdash; The Power page in Settings.</li>
 			</ul>
 		</nav>
 
@@ -54,7 +54,7 @@
 		<div class="note">The kernel sets the processor's speed by writing a profile to the processor's own
 		registers (AMD CPPC, Intel HWP). The power service, Haiku's <code class="inline">power_daemon</code>,
 		picks the profile that goes with the power source. It also turns the display off after the time the
-		person chose, and handles the lid and the power button. A program only reads and watches. Every value
+		user chose, and handles the lid and the power button. A program only reads and watches. Every value
 		comes from the processor and the firmware (ACPI), never from a list of models.</div>
 
 		<section class="entry" id="roster">
@@ -93,7 +93,7 @@
 				<p>These are the machine's power settings, the ones on the Power page, and most programs never
 				need them. Anyone may read them. <code class="inline">SetSettings()</code> is an
 				<a href="admin-kit.html">admin request</a>. The power service accepts it only from uid 0, or from a
-				program the person said Yes to in the administrator prompt or opened the lock for, and then writes
+				program the user said Yes to in the administrator prompt or opened the lock for, and then writes
 				the file itself. Both calls return <code class="inline">B_NO_INIT</code> when the service is not
 				running, as in Safe mode.</p></div>
 		</section>
@@ -190,7 +190,7 @@ private:
 		</section>
 
 		<section class="entry" id="settings">
-			<div class="entry-header"><h2 class="plain">Where people see it</h2></div>
+			<div class="entry-header"><h2 class="plain">Where users see it</h2></div>
 			<p>The Power page sits under System in Settings, with Battery and Sleep on the left and
 			Performance and Wake on the right. The battery and brightness can be used by anyone. The profiles for
 			battery and for plugged in, "Turn off the display after", and what the lid and the power button do

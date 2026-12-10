@@ -87,6 +87,12 @@ extern	rgb_color			gFrameColorSelected;
 extern	rgb_color			gMenuBackColor;
 extern	rgb_color			gMenuBackColorSelected;
 extern	rgb_color			gWhiteSelected;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+extern	rgb_color			gBarBackColor;
+extern	rgb_color			gBarBackColorSelected;
+// SPDX-SnippetEnd
 extern	ThreadBarMenu*		gCurrentThreadBarMenu;
 extern	thread_id			gPopupThreadID;
 extern	const char*			kDeskbarItemName;
