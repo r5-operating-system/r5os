@@ -322,30 +322,61 @@ root_installer() {
 	HEY -s "$INSTALLER" $MSG_ERASE_CONSENT of Window $alert > /dev/null 2>&1
 	sleep 1
 	HEY -s "$INSTALLER" $MSG_ERASE of Window $alert > /dev/null 2>&1
-	sleep 25
-	light installer-progress
-	# Done: Next becomes "Restart now", and ten seconds later the computer
-	# restarts by itself (InstallWindow::_InstallFinished()): the shot is
-	# taken at once, without the usual pause.
+	# The whole install can be shorter than half a minute (a small recovery
+	# partition), and ten seconds after Done the computer restarts by itself
+	# (InstallWindow::_InstallFinished()). So nothing waits a fixed time:
+	# the progress shot is taken as soon as Stop shows (only while
+	# installing, _UpdateFooter()), and Done is looked for five times a
+	# second.
 	n=0
 	label=""
-	while [ $n -lt 3600 ]; do
+	while [ $n -lt 300 ]; do
+		[ "$(HEY -o "$INSTALLER" get Hidden of View stop of Window \
+			"$PANEL" 2> /dev/null)" = false ] && break
 		label=$(HEY -o "$INSTALLER" get Label of View next of Window \
 			"$PANEL" 2> /dev/null)
 		case "$label" in "Restart now"|"Try again") break;; esac
-		sleep 1; n=$((n + 1))
+		sleep 0.2; n=$((n + 1))
+	done
+	case "$label" in
+		"Restart now"|"Try again")
+			note "installer: no progress shot, done after $n polls";
+			say "missing installer progress (the install was too quick)";;
+		*)
+			# No window check here: it takes seconds, and Done may come.
+			sleep 1
+			say "expect installer-progress-light $EXPECT (not checked: racing)"
+			say "shot installer-progress-light"
+			sleep 1;;
+	esac
+	n=0
+	while [ $n -lt 18000 ]; do
+		label=$(HEY -o "$INSTALLER" get Label of View next of Window \
+			"$PANEL" 2> /dev/null)
+		case "$label" in "Restart now"|"Try again") break;; esac
+		sleep 0.2; n=$((n + 1))
 	done
 	if [ "$label" != "Restart now" ]; then
-		note "installer: ended with \"$label\" after $n s"
+		note "installer: ended with \"$label\" after $n polls"
 		shot installer-failed
 		say "missing installer finished"
 		return 1
 	fi
+	# The installer has no setting that holds the restart. Its team is
+	# paused (SIGSTOP) while the host takes the Done shot, so the countdown
+	# waits; then it goes on (SIGCONT) and the installer restarts, after its
+	# own sync(), which ends this boot. hey is not used while it is paused:
+	# a paused program does not answer.
+	team=$(roster -t 2> /dev/null | sed -n -E \
+		"s|^ *([0-9]+) .*\($INSTALLER\)\$|\1|p" | head -n 1)
+	sleep 0.5
+	[ -n "$team" ] && kill -STOP "$team" 2> /dev/null
+	note "installer: done after $n polls, team $team paused"
 	say installed
-	sleep 1
+	say "expect installer-done-light $EXPECT (not checked: paused)"
 	say "shot installer-done-light"
-	sleep 1
-	check installer-done-light
+	sleep 4
+	[ -n "$team" ] && kill -CONT "$team" 2> /dev/null
 	return 0
 }
 
