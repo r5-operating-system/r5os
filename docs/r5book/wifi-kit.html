@@ -40,7 +40,7 @@
 				<li><a href="#list">Scan results</a> &mdash; Network list and signal views.</li>
 				<li><a href="#roster">BNetworkRoster</a> &mdash; R5 additions on Haiku's roster.</li>
 				<li><a href="#link">The link</a> &mdash; Wi-Fi standard, channel width, streams, and rates.</li>
-				<li><a href="#settings">Where people see it</a> &mdash; Settings page and WiFi program.</li>
+				<li><a href="#settings">Where users see it</a> &mdash; Settings page and WiFi program.</li>
 			</ul>
 		</nav>
 
@@ -119,7 +119,7 @@ BLayoutBuilder::Group&lt;&gt;(this, B_VERTICAL, 0)
 			<p>The target receives these:</p>
 			<table class="facts">
 				<tr><th>kMsgWiFiStateChanged</th><td>A <code class="inline">WiFiState</code>; read it with <code class="inline">state.Unarchive(*message)</code>.</td></tr>
-				<tr><th>kMsgWiFiJoinResult</th><td><code class="inline">"name"</code>, <code class="inline">"status"</code> (int32), and <code class="inline">"error"</code> (text for the person) when it failed.</td></tr>
+				<tr><th>kMsgWiFiJoinResult</th><td><code class="inline">"name"</code>, <code class="inline">"status"</code> (int32), and <code class="inline">"error"</code> (text for the user) when it failed.</td></tr>
 			</table>
 		</section>
 
@@ -198,7 +198,7 @@ BLayoutBuilder::Group&lt;&gt;(this, B_VERTICAL, 0)
 		</section>
 
 		<section class="entry" id="settings">
-			<div class="entry-header"><h2 class="plain">Where people see it</h2></div>
+			<div class="entry-header"><h2 class="plain">Where users see it</h2></div>
 			<p>In Settings the panel is the Wi-Fi page under Network, with its own icon and the preferences
 			wrench. When the driver reports a standard or a rate, the joined network gets a line such as
 			<code class="inline">Wi-Fi 6 · 600 Mbit/s</code> under its name. Its tool tip adds

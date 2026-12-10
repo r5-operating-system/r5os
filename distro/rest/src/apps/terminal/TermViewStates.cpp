@@ -808,6 +808,16 @@ TermView::HyperLinkState::VisibleTextBufferChanged()
 rgb_color
 TermView::HyperLinkState::ForegroundColor()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Pure blue cannot be read on the dark page: in dark mode a link on a
+	// dark page takes the system's link color, which is made for dark.
+	if (fView->fTextBackColor.IsDark()
+		&& ui_color(B_PANEL_BACKGROUND_COLOR).IsDark()) {
+		return ui_color(B_LINK_TEXT_COLOR);
+	}
+	// SPDX-SnippetEnd
 	return make_color(0, 0, 255);
 }
 

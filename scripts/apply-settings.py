@@ -68,6 +68,7 @@ SOURCES = (
     "settings_keyboard.rdef",
     "settings_mouse.rdef",
     "settings_printers.rdef",
+    "settings_online.rdef",
     "settings_bluetooth.rdef",
     "settings_gamecontrollers.rdef",
     "settings_fonts.rdef",
@@ -116,6 +117,11 @@ SOURCES = (
     "AccountsModule.cpp",
     "AccountDialogs.cpp",
     "AccountDialogs.h",
+    "OnlineModule.cpp",
+    "OnlinePage.cpp",
+    "OnlinePage.h",
+    "ServerLookup.cpp",
+    "ServerLookup.h",
 )
 
 

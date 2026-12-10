@@ -19,6 +19,8 @@ One picture of every screen to build, 1190 by 720, made from `installer.html` (M
 | `n2b` | Choose a partition (myself) |
 | `n2c` | Choose a default operating system |
 | `n3` | Create your account |
+| `n3t` | Choose your location and keyboard (owner, 10 Dec 2026, issue #5222) |
+| `n3s` | The same, while searching for a city or country |
 | `n4` | Check and install |
 | `n4a` | The erase alert |
 | `n5` | Installing R5 Operating System (the pebble pulses; the picture shows it at full strength) |

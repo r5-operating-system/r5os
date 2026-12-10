@@ -74,6 +74,22 @@ status_t GetCurrentKeymapRef(entry_ref& ref);
 // server use it.
 status_t UseKeymap(const entry_ref& ref);
 
+struct KeymapChoice {
+	entry_ref	ref;
+	BString		name;
+};
+
+typedef BObjectList<KeymapChoice, true> KeymapChoiceList;
+
+// The keymaps in the system's Keymaps folder, each with its translated
+// name, sorted by that name. Returns how many were added to the list. The
+// installer's pill and the installer's location step use this one list.
+int32	GetKeymaps(KeymapChoiceList& list);
+
+// The name of the keymap in use (its "keymap:name"), or US-International
+// when Key_map has none.
+BString	CurrentKeymapName();
+
 
 }	// namespace BPrivate
 // SPDX-SnippetEnd
