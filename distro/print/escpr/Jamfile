@@ -40,5 +40,5 @@ Addon Epson\ Inkjet :
 	epson-net-snmp.c
 	epson-protocol.c
 	epson-usb.c
-	: be libprint.a shared [ TargetLibstdc++ ]
+	: be libprint.a shared localestub [ TargetLibstdc++ ]
 ;
