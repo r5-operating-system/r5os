@@ -56,7 +56,7 @@
 				<tr><th>Folder</th><th>Owner and mode</th><th>What it is</th></tr>
 				<tr><td><code>/boot/home</code></td><td>root, 0755</td><td>A system folder. It holds only <code>users</code> and <code>Shared</code>.</td></tr>
 				<tr><td><code>/boot/home/users/&lt;name&gt;</code></td><td>the account, 0700</td><td>The home of one account, an administrator too: Desktop, Documents, Pictures, Videos, Downloads, Music, mail and <code>config</code>.</td></tr>
-				<tr><td><code>/boot/home/Shared</code></td><td>root or the administrator on screen, 01777</td><td>For files that several accounts use.</td></tr>
+				<tr><td><code>/boot/home/users/Shared</code></td><td>root or the administrator on screen, 01777</td><td>For files that several accounts use.</td></tr>
 				<tr><td><code>/boot/system/var/root</code></td><td>root, 0700</td><td>Root's home. System services find their user folders here.</td></tr>
 				<tr><td><code>/boot/system/settings</code></td><td>root</td><td>Settings of the computer, such as the network, the printers and the kernel driver settings.</td></tr>
 			</table>
@@ -72,10 +72,13 @@
 	&amp;&amp; path.Append(<span class="s">"MyApp settings"</span>) == B_OK) {
 	<span class="c">// /boot/home/users/anna/config/settings/MyApp settings for Anna</span>
 }</pre>
-			<p>The Documents folder has no <code class="inline">find_directory()</code> constant, so the Storage Kit
-			offers <a href="storage-kit.html#documents"><code class="inline">r5_find_documents_directory()</code></a>
-			for it. The shared folder has no constant either, which makes <code class="inline">/boot/home/Shared</code>
-			the one path in this table that a program may write out in full.</p>
+			<p><a href="storage-kit.html#documents"><code class="inline">r5_find_documents_directory()</code></a> in the Storage Kit
+			gives the account's Documents folder. The shared folder is <code class="inline">R5_SHARED_FOLDER_PATH</code>
+			in <a href="admin-kit.html"><code class="inline">&lt;R5Admin.h&gt;</code></a>
+			(<code class="inline">/boot/home/users/Shared</code>); it is the one fixed path in this table that a program
+			may write. Until 10 Dec 2026 it was <code class="inline">/boot/home/Shared</code>, which is gone, not a link.
+			A folder in <code class="inline">/boot/home/users</code> is someone's home only when
+			<code class="inline">r5_admin_is_account_home()</code> says so.</p>
 		</section>
 
 		<section class="entry" id="standard">
@@ -266,7 +269,7 @@
 					<td>Try the operation and handle <code>B_PERMISSION_DENIED</code>, or ask the service.</td></tr>
 				<tr><td>Shares files between accounts through the home folder</td>
 					<td>Nobody else can open a home.</td>
-					<td>Use <code>/boot/home/Shared</code>. Anyone can add a file; only its owner, the administrator on screen and root can delete it. A folder made in Shared belongs to its maker.</td></tr>
+					<td>Use <code>R5_SHARED_FOLDER_PATH</code> (<code>/boot/home/users/Shared</code>). Anyone can add a file; only its owner, the administrator on screen and root can delete it. A folder made in Shared belongs to its maker.</td></tr>
 				<tr><td>Expects one running instance for everyone, or sends a message by signature to another account's instance</td>
 					<td>Every account runs its own instance of the program. A messenger by signature reaches only the caller's own instance and the system services.</td>
 					<td>Keep shared state in a service, or in a file in Shared.</td></tr>
@@ -300,7 +303,7 @@
 		<section class="entry" id="checklist">
 			<div class="entry-header"><h2 class="plain">Checklist</h2></div>
 			<ul class="plain">
-				<li>No literal <code class="inline">/boot/home</code> in the source, except <code class="inline">/boot/home/Shared</code>.</li>
+				<li>No literal <code class="inline">/boot/home</code> in the source, except the shared folder, <code class="inline">R5_SHARED_FOLDER_PATH</code>.</li>
 				<li>Every user folder comes from <code class="inline">find_directory()</code> or <code class="inline">BPathFinder</code>.</li>
 				<li>Stored paths from an older version pass through <code class="inline">r5_update_old_home_path()</code>.</li>
 				<li>Nothing is written outside the home, Shared and the temporary folder.</li>

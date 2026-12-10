@@ -233,9 +233,15 @@ ntp_update_time(const char* hostname, const char** errorString,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	// The clock is set through Login (the Time page is not uid 0), in
-	// whole seconds.
-	r5_admin_set_clock((real_time_clock_usecs() + offset + 500000) / 1000000);
+	// Whole seconds, rounded, from Haiku's offset computation.
+	time_t now = (real_time_clock_usecs() + offset + 500000) / 1000000;
+	// The time sync at boot runs as uid 0 (data/launch/r5-time, issue
+	// #5196), maybe before Sign in runs: it sets the clock itself. A
+	// person's Time asks Sign in.
+	if (geteuid() == 0)
+		set_real_time_clock(now);
+	else
+		r5_admin_set_clock(now);
 // SPDX-SnippetEnd
 	return B_OK;
 }

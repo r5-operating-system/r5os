@@ -29,11 +29,11 @@ The devel package lists every library from `HaikuImageGetSystemLibs` and every h
 
 These calls do not open Tracker, and they do not read `libtracker.so`. Tracker’s resource ids are not a public interface. A program that needs an arrow or a home picture calls the function below and passes one of the names.
 
-None of these pictures gets the preferences wrench. That overlay belongs to the Settings application and its own page icons and home cards (except the About R5 pages and sidebar row, which get no wrench).
+None of these pictures gets the preferences wrench. That overlay belongs to the Settings application and its own page icons and home cards (except the About R5 pages and sidebar row, and the Online accounts icon, the Locale globe with People at the lower left, which get no wrench; owner, 30 Nov and 10 Dec 2026).
 
 ## Overlays
 
-`status_t r5_icon_apply_overlay(BBitmap* icon, const uint8* data, size_t size, float fraction)` (added 30 Nov 2026, issue #4725) lays an overlay icon over the lower right of a `B_RGBA32` icon, as Haiku lays the preferences wrench over a preferences icon: the HVIF `data` is rendered at `fraction` of the icon's side and blended with its alpha. Use 1.0 for an overlay drawn for the whole icon (Haiku's `Overlay_prefs`, the Settings wrench, `r5_settings_apply_prefs_overlay()` uses it), a smaller fraction for a whole icon used as a badge. The overlay is a real Haiku icon, unmodified: the Printers page lays `HaikuDepot_StarBlue` (`distro/settings/default_star.inc`, MIT, `distro/icons/HAIKU_ICON_NOTICE.txt`) at 0.5 over the default printer's picture. Overlay the bitmap before handing it on (`BCardStripItem::SetPicture()` copies it).
+`status_t r5_icon_apply_overlay(BBitmap* icon, const uint8* data, size_t size, float fraction)` (added 30 Nov 2026, issue #4725) lays an overlay icon over the lower right of a `B_RGBA32` icon, as Haiku lays the preferences wrench over a preferences icon: the HVIF `data` is rendered at `fraction` of the icon's side and blended with its alpha. Use 1.0 for an overlay drawn for the whole icon (Haiku's `Overlay_prefs`, the Settings wrench, `r5_settings_apply_prefs_overlay()` uses it), a smaller fraction for a whole icon used as a badge. The overlay is a real Haiku icon, unmodified: the Printers page lays `HaikuDepot_StarBlue` (`distro/settings/default_star.inc`, MIT, `distro/icons/HAIKU_ICON_NOTICE.txt`) at 0.5 over the default printer's picture. Overlay the bitmap before handing it on (`BCardStripItem::SetPicture()` copies it). `r5_icon_apply_overlay_at(icon, data, size, fraction, corner)` (added 10 Dec 2026) is the same in a chosen corner, `R5_ICON_CORNER_TOP_LEFT`, `_TOP_RIGHT`, `_BOTTOM_LEFT` or `_BOTTOM_RIGHT`: the Settings page Online accounts lays Haiku's People icon (`application/x-vnd.Be-PEPL`) at 0.5 over the lower left of the Locale globe (`application/x-vnd.Haiku-Locale`), with no wrench (owner, 9 Dec 2026).
 
 ## Thumbnails
 
@@ -76,6 +76,10 @@ Added 4 Dec 2026 (Tracker 2027, `docs/design/TRACKER-2027.md`, section 4). One s
 | `R5_ICON_MAIL_FOLDER` | 7 | The folder with a letter Tracker draws on the mail folder (`R_MailDirIcon`). Added 9 Dec 2026 for Sendan |
 | `R5_ICON_QUERY_FOLDER` | 8 | The folder with a magnifier Tracker draws on the queries folder (`R_QueryDirIcon`). Added 9 Dec 2026 for Sendan |
 | `R5_ICON_TRASH` | 9 | Tracker's empty Trash (`R_TrashIcon`). Added 9 Dec 2026 for Sendan |
+| `R5_ICON_DOCUMENTS_FOLDER` | 10 | The Documents folder of a home. Added 10 Dec 2026, see "Standard folder icons" |
+| `R5_ICON_PICTURES_FOLDER` | 11 | The Pictures folder. Added 10 Dec 2026 |
+| `R5_ICON_VIDEOS_FOLDER` | 12 | The Videos folder. Added 10 Dec 2026 |
+| `R5_ICON_MUSIC_FOLDER` | 13 | The Music folder. Added 10 Dec 2026 |
 
 The numbers are part of the contract. Do not change a number that already shipped. A new predefined icon is added at the end of `enum r5_icon`, with the next number, the unmodified picture, and a row in this table.
 
@@ -292,6 +296,24 @@ To change the pebble, change the generator or the SVG, run `python3 scripts/gene
 ## The Settings application icon
 
 The Settings application icon is the R5 wave pebble (`distro/artwork/r5-symbol.hvif`), with the preferences wrench (the last two shapes of Tracker's preferences-folder icon) drawn on it. `scripts/join-settings-icon.py` builds that HVIF into `Settings.rdef`. The Home row in the list uses the pebble alone. The wrench on a page icon is still drawn by Settings when the page is shown.
+
+## Standard folder icons
+
+Added 10 Dec 2026 (owner). The standard folders of a home (Documents, Pictures, Videos, Downloads, Music; `docs/MULTIUSER.md`, "Standard folders") each have their own icon, the way Home has the house: Haiku's folder with a badge at the lower left.
+
+| Folder | Badge | Source of the badge |
+|---|---|---|
+| Documents | The R5 document sheet without a label | Haiku's PDF document icon without its flag, as under "Document icons" |
+| Pictures | A picture on two slides | Haiku's `File_Image_3` artwork |
+| Videos | A video tape | Haiku's `File_Video` artwork |
+| Downloads | The floppy with the green arrow | Tracker's own `R_DownloadDirIcon`, unchanged |
+| Music | A note on two sheets | Haiku's `File_Audio` artwork |
+
+- The folder is the first eight shapes of Tracker's `R_HomeDirIcon`, the same folder as Home, Downloads and Mail.
+- The badge is the whole Haiku icon, unmodified, scaled by a shape transform to 0.60 of the icon, its lower left corner where the floppy of Downloads sits. At 0.60 a badge covers as much of the icon as that floppy and arrow (owner's choice of three sizes, 10 Dec 2026).
+- The icons are generated, not drawn: `scripts/generate-user-folder-icons.py` writes `distro/icons/user_folder_icons.inc` (`--check` compares). The `File_*` artwork is in `distro/icons/haiku-file-icons/`, unmodified HVIF exports from the haiku-icons collection (commit `e67ecc1ac7`), the same source as the locks.
+- Programs draw them with `r5_icon_bitmap()` and `R5_ICON_DOCUMENTS_FOLDER` to `R5_ICON_MUSIC_FOLDER`. Tracker does that for those four folders in its list of well-known folders (`WellKnowEntryList`, `IconCache.cpp`); Downloads stays `R_DownloadDirIcon`. Until 10 Dec 2026 Tracker looked for Haiku's `downloads` in lower case, so R5's `Downloads` showed a plain folder.
+- The bytes of `user_folder_icons.inc` are Tracker's folder (Open Tracker license, `TRACKER_ICON_NOTICE.txt`) with Haiku icons (MIT, `HAIKU_ICON_NOTICE.txt`). Do not put a license header on that file.
 
 ## Document icons
 

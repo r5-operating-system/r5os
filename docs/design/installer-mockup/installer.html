@@ -98,6 +98,11 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
 .list li{display:flex;gap:12px;align-items:center;padding:9px 2px;border-bottom:1px solid #e4e9f0;font-size:13px}
 .list li:last-child{border-bottom:none}
 .list .k{width:110px;color:#64748b;font-size:12px;font-weight:700}
+.tz{height:186px;overflow:hidden;padding:3px 0;font-size:13px}
+.tz .r{height:22px;line-height:22px;padding:0 10px}
+.tz .g{font-weight:700;color:#334155}
+.tz .c{padding-left:28px}
+.tz .sel{background:#0084ff;color:#fff}
 .list .chg{margin-left:auto;color:#0070da;font-size:12px;font-weight:700}
 .tick{display:flex;gap:9px;align-items:center;font-size:13px;font-weight:700}
 .tick i{width:15px;height:15px;box-sizing:border-box;border:1px solid #8c96a5;border-radius:3px;background:#fff;display:inline-flex;align-items:center;justify-content:center}
@@ -218,7 +223,9 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
   <button type="button" data-s="n2b">2 Disk (myself)</button>
   <button type="button" data-s="n2c">2b Default</button>
   <button type="button" data-s="n3">3 Account</button>
-  <button type="button" data-s="n4">4 Check</button>
+  <button type="button" data-s="n3t">4 Location and keyboard</button>
+  <button type="button" data-s="n3s">4 Location: search</button>
+  <button type="button" data-s="n4">5 Check</button>
   <button type="button" data-s="n4a">Erase alert</button>
   <button type="button" data-s="n5">Installing</button>
   <button type="button" data-s="n5r">Installing: recovery</button>
@@ -390,6 +397,51 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
       <div class="small" style="margin-top:auto">This account is an administrator. You can add more accounts later in Settings.</div>
     </div>
 
+    <!-- 4 Location and keyboard (issue #5222, owner 10 Dec 2026) -->
+    <div class="body screen" id="b-n3t">
+      <div class="form" style="margin-top:6px;max-width:600px;align-items:start">
+        <label style="line-height:30px">Location</label>
+        <div>
+          <span class="field"><span class="ph">Search for a city or country</span></span>
+          <div class="card tz" style="margin-top:8px">
+            <div class="r g">▸ Atlantic</div>
+            <div class="r g">▸ Australia</div>
+            <div class="r g">▸ Europe</div>
+            <div class="r g">▸ Indian</div>
+            <div class="r g">▸ Pacific</div>
+            <div class="r g">▾ &lt;Other&gt;</div>
+            <div class="r c">GMT-01:00</div>
+            <div class="r c sel">GMT</div>
+            <div class="r c">GMT+01:00</div>
+          </div>
+          <div class="small" style="margin-top:6px">GMT</div>
+        </div>
+        <label></label><span class="tick"><i class="on"></i>Set the time automatically</span>
+        <label style="line-height:30px">Keyboard</label><span class="field" style="width:260px">US-International<svg style="margin-left:auto" width="10" height="6" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" fill="none" stroke="#475569" stroke-width="1.5"/></svg></span>
+      </div>
+    </div>
+
+    <!-- 4 Time and keyboard, while searching -->
+    <div class="body screen" id="b-n3s">
+      <div class="form" style="margin-top:6px;max-width:600px;align-items:start">
+        <label style="line-height:30px">Location</label>
+        <div>
+          <span class="field focus">new</span>
+          <div class="card tz" style="margin-top:8px">
+            <div class="r g">▾ America</div>
+            <div class="r c">▾ United States</div>
+            <div class="r c" style="padding-left:46px">New York</div>
+            <div class="r g">▾ Pacific</div>
+            <div class="r c">New Zealand</div>
+            <div class="r c">Papua New Guinea</div>
+          </div>
+          <div class="small" style="margin-top:6px">GMT</div>
+        </div>
+        <label></label><span class="tick"><i class="on"></i>Set the time automatically</span>
+        <label style="line-height:30px">Keyboard</label><span class="field" style="width:260px">US-International<svg style="margin-left:auto" width="10" height="6" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" fill="none" stroke="#475569" stroke-width="1.5"/></svg></span>
+      </div>
+    </div>
+
     <!-- 4 Overview -->
     <div class="body screen" id="b-n4">
       <div class="card" style="padding:2px 16px">
@@ -397,7 +449,9 @@ body{margin:0;font-family:'Manrope',system-ui,sans-serif;background:#0f172a}
           <li><span class="k">How</span>Erase disk and install R5<span class="chg">Change</span></li>
           <li><span class="k">Disk</span>Internal disk · 512 GB · Windows<span class="chg">Change</span></li>
           <li><span class="k">Account</span>Nick (nick), administrator<span class="chg">Change</span></li>
-          <li><span class="k">Settings</span>English · US keyboard · Wi-Fi “Home”</li>
+          <li><span class="k">Location</span>Netherlands (Amsterdam) · set automatically<span class="chg">Change</span></li>
+          <li><span class="k">Keyboard</span>US-International<span class="chg">Change</span></li>
+          <li><span class="k">Settings</span>English · Wi-Fi “Home”</li>
         </ul>
       </div>
       <div class="card" style="padding:12px 16px;display:flex;flex-direction:column;gap:6px">
@@ -576,12 +630,14 @@ const S={
  n2b:{b:"n2b",h:"Choose a partition",p:"Install R5 Operating System",st:1,f:["Back","Cancel","Next"],n:"<b>Choose a partition (answer 24).</b> A card per partition. Partitions in use are gray. \"Change partitions…\" opens DriveSetup; the cards are read again when it closes."},
  n2c:{b:"n2c",h:"Choose a default operating system",p:"Install R5 Operating System",st:1,f:["Back","Cancel","Next"],n:"<b>Default system (B6-B8, 7 Dec).</b> Only next to another system (first version: gray). A card per system found in the firmware entries, names tidied. What started until now is chosen."},
  n3:{b:"n3",h:"Create your account",p:"Install R5 Operating System",st:2,f:["Back","Cancel","Next"],n:"<b>Create your account (T14).</b> Your name, Username (suggested, editable), Password with the show button and the strength bar, Confirm password."},
- n4:{b:"n4",h:"Check and install",p:"Install R5 Operating System",st:3,f:["Back","Cancel*","Install"],n:"<b>Check and install (T5, T10, T13).</b> All choices, each with Change. The backup tick turns Install on. Cancel is the default button."},
- n4a:{b:"n4",alert:1,h:"Check and install",p:"Install R5 Operating System",st:3,f:["Back","Cancel","Install"],n:"<b>Erase alert (T9, T13).</b> A consent as Windows does: the red \"Erase and install\" works only when \"I understand…\" is ticked. Cancel is the default button."},
- n5:{b:"n5",h:"Installing R5 Operating System",p:"Install R5 Operating System",st:4,f:["","","Stop~"],n:"<b>Installing (T7, T15, 7 Dec).</b> The wave pebble in the middle pulses as the start splash does: 100 % to 55 % and back every 1.6 s, no scaling (CompositorAnimations.cpp). In Safe mode it stands still. The bar and the time left at the bottom. Stop asks first."},
- n5r:{b:"n5r",h:"Installing R5 Operating System",p:"Install R5 Operating System",st:4,f:["","","Stop~"],n:"<b>Installing, recovery step (owner, 8 Dec 2026).</b> After the files are copied to the R5 partition, the installer copies the same build to the recovery partition (INSTALLER.md section 16). The line above the bar names the step: Copying files, then Setting up recovery. One bar for the whole install."},
- n5e:{b:"n5e",h:"R5 couldn't be installed",p:"Install R5 Operating System",st:4,f:["Save log","Restart","Try again"],n:"<b>Failed (answer 16, T12).</b> Calm and honest: what happened, what it means for the disk and the stick, what to do; the technical line small below."},
- n6:{b:"n6",h:"R5 Operating System is installed",p:"Install R5 Operating System",st:5,f:["","","Restart now"],n:"<b>Done (T7, T11, answer 27).</b> Until BootNext exists (step 3) it waits for the stick to be taken out, then restarts at once. The 10-second countdown comes with step 3."},
+ n3t:{b:"n3t",h:"Choose your location and keyboard",p:"Install R5 Operating System",st:3,f:["Back","Cancel","Next"],n:"<b>Time zone and keyboard (issue #5222, owner 10 Dec 2026).</b> The last question before the check. Called Location (owner, 10 Dec 2026). The location is the time zone list of Time (regions, countries, and the zones of a country with more than one; the names come from ICU); the search field finds a city or a country. UTC (GMT) is chosen at first (owner, 10 Dec 2026). Under the list: the chosen zone, such as \"Netherlands (Amsterdam)\"; no clock, because the computer's clock may not be right before the installation. The hardware clock keeps UTC; local time only when R5 is installed next to Windows. Set the time automatically is on. The keyboard is the one in use (the language's, else US-International), the same list as the pill; a choice is used at once, as in the pill, and goes to Sign in and new accounts."},
+ n3s:{b:"n3s",h:"Choose your location and keyboard",p:"Install R5 Operating System",st:3,f:["Back","Cancel","Next"],n:"<b>Searching.</b> The list shows only what matches the city, country or region typed, with its region and country open. The chosen zone stays chosen while the search hides it."},
+ n4:{b:"n4",h:"Check and install",p:"Install R5 Operating System",st:4,f:["Back","Cancel*","Install"],n:"<b>Check and install (T5, T10, T13).</b> All choices, each with Change. The backup tick turns Install on. Cancel is the default button."},
+ n4a:{b:"n4",alert:1,h:"Check and install",p:"Install R5 Operating System",st:4,f:["Back","Cancel","Install"],n:"<b>Erase alert (T9, T13).</b> A consent as Windows does: the red \"Erase and install\" works only when \"I understand…\" is ticked. Cancel is the default button."},
+ n5:{b:"n5",h:"Installing R5 Operating System",p:"Install R5 Operating System",st:5,f:["","","Stop~"],n:"<b>Installing (T7, T15, 7 Dec).</b> The wave pebble in the middle pulses as the start splash does: 100 % to 55 % and back every 1.6 s, no scaling (CompositorAnimations.cpp). In Safe mode it stands still. The bar and the time left at the bottom. Stop asks first."},
+ n5r:{b:"n5r",h:"Installing R5 Operating System",p:"Install R5 Operating System",st:5,f:["","","Stop~"],n:"<b>Installing, recovery step (owner, 8 Dec 2026).</b> After the files are copied to the R5 partition, the installer copies the same build to the recovery partition (INSTALLER.md section 16). The line above the bar names the step: Copying files, then Setting up recovery. One bar for the whole install."},
+ n5e:{b:"n5e",h:"R5 couldn't be installed",p:"Install R5 Operating System",st:5,f:["Save log","Restart","Try again"],n:"<b>Failed (answer 16, T12).</b> Calm and honest: what happened, what it means for the disk and the stick, what to do; the technical line small below."},
+ n6:{b:"n6",h:"R5 Operating System is installed",p:"Install R5 Operating System",st:6,f:["","","Restart now"],n:"<b>Done (T7, T11, answer 27).</b> Until BootNext exists (step 3) it waits for the stick to be taken out, then restarts at once. The 10-second countdown comes with step 3."},
  n7:{boot:1,n:"<b>Boot menu (answer 22, B1-B5).</b> Advanced options… holds: previous state…, Safe mode, Safe mode options…, Debug options…, Back. With Windows on the disk: shown for 5 seconds. With only R5: not shown; hold Space or Esc, and then it has no Windows line and no countdown. Dark text, works without a graphics driver."},
  w1:{b:"w1",h:"Try or install R5",p:"R5 Operating System",st:-1,f:["","","Next"],n:"<b>Welcome screen of the installation media (W1-W8, 7 Dec 2026).</b> The only way into the installer. The same panel as the installer: Next on Install R5 turns it into \"Choose how to install\". Two choice cards with a title only; Try R5 is chosen. Language and keyboard are only in the pill. No step line, no Cancel: restart and shut down are in the pill's power item."},
  w1l:{b:"w1",lang:1,h:"Try or install R5",p:"R5 Operating System",st:-1,f:["","","Next"],n:"<b>Language list (W3, W7).</b> The pill's language item opens the languages that have a translation, each in its own name. A choice changes the texts at once and picks the matching keyboard, as the welcome screen does today."},
@@ -595,7 +651,7 @@ const S={
  r6:{b:"r1",rec:1,lock:1,ralert:1,h:"Sign in as an administrator",p:"Recovery mode",st:-1,f:["","","Sign in"],n:"<b>Forgot your password (owner, 8 Dec 2026).</b> Erase everything works without a password, like erasing a Mac: the red button works only when the line is ticked, Cancel is the default. It reinstalls the build that recovery holds."},
  w1m:{b:"w1",wmenu:1,h:"Try or install R5",p:"R5 Operating System",st:-1,f:["","","Next"],n:"<b>Pebble menu on the welcome screen (W4).</b> Terminal and DriveSetup. No \"Try R5 without installing\": Try R5 is a card on this screen. In the installer the menu keeps its three items (answer 15)."}
 };
-const steps=["How","Disk","Account","Check","Install"];
+const steps=["How","Disk","Account","Location","Check","Install"];
 const desk=document.getElementById('desk');
 const newParts=['pill','panel'];
 function show(id){

@@ -16,7 +16,10 @@ Addon POP3 :
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 # libr5storage.so: r5_update_old_home_path() (home layout, 9 Dec 2026).
-	be libbnetapi.so libmail.so libr5storage.so localestub shared
+# libr5online.so, libr5security.so: the password of an account added in
+# Settings > Online accounts, from the key store (10 Dec 2026).
+	be libbnetapi.so libmail.so libr5storage.so libr5online.so
+	libr5security.so localestub shared
 # SPDX-SnippetEnd
 	[ TargetLibstdc++ ] [ TargetLibsupc++ ]
 	$(TARGET_NETWORK_LIBS)

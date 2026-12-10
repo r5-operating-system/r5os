@@ -18,7 +18,18 @@
 #include <Path.h>
 
 
-static const char* kDocuments = "Documents";
+// The standard folders, by r5_user_folder (R5Storage.h). Index 0 is not a
+// folder.
+static const char* const kUserFolders[] = {
+	NULL,
+	"Documents",
+	"Pictures",
+	"Videos",
+	"Downloads",
+	"Music"
+};
+static const int32 kUserFolderCount
+	= sizeof(kUserFolders) / sizeof(kUserFolders[0]);
 
 
 /*!	A folder that is opened and belongs to the account: never one that
@@ -33,10 +44,13 @@ owned_by(const BDirectory& folder, uid_t owner)
 }
 
 
-status_t
-r5_find_documents_directory(BPath* path, bool create, uid_t user)
+/*!	The folder "name" in a person's home: r5_find_documents_directory() and
+	r5_find_user_folder().
+*/
+static status_t
+find_home_folder(const char* name, BPath* path, bool create, uid_t user)
 {
-	if (path == NULL)
+	if (name == NULL || path == NULL)
 		return B_BAD_VALUE;
 
 	// The home: find_directory() for the person this program runs as, the
@@ -57,7 +71,7 @@ r5_find_documents_directory(BPath* path, bool create, uid_t user)
 	if (status != B_OK)
 		return status;
 
-	// The home, then Documents in it, each checked to belong to the account
+	// The home, then the folder in it, each checked to belong to the account
 	// once it is open.
 	BDirectory home(homePath.Path());
 	status = home.InitCheck();
@@ -66,32 +80,40 @@ r5_find_documents_directory(BPath* path, bool create, uid_t user)
 	if (forAccount && !owned_by(home, user))
 		return B_PERMISSION_DENIED;
 
-	BDirectory documents;
-	status = documents.SetTo(&home, kDocuments);
+	BDirectory folder;
+	status = folder.SetTo(&home, name);
 	if (status == B_ENTRY_NOT_FOUND && create) {
-		status = home.CreateDirectory(kDocuments, &documents);
+		status = home.CreateDirectory(name, &folder);
 		if (status == B_OK) {
 			if (forAccount) {
-				documents.SetOwner(user);
-				documents.SetGroup(group);
+				folder.SetOwner(user);
+				folder.SetGroup(group);
 			}
-			documents.SetPermissions(S_IRWXU);
+			folder.SetPermissions(S_IRWXU);
 		} else if (status == B_FILE_EXISTS) {
 			// Made by someone else in the meantime.
-			status = documents.SetTo(&home, kDocuments);
+			status = folder.SetTo(&home, name);
 		}
 	}
 	if (status != B_OK)
 		return status;
-	if (forAccount && !owned_by(documents, user))
+	if (forAccount && !owned_by(folder, user))
 		return B_PERMISSION_DENIED;
 
-	// The folder that was opened, also when Documents is a link.
+	// The folder that was opened, also when it is a link.
 	BEntry entry;
-	status = documents.GetEntry(&entry);
+	status = folder.GetEntry(&entry);
 	if (status != B_OK)
 		return status;
 	return path->SetTo(&entry);
+}
+
+
+status_t
+r5_find_documents_directory(BPath* path, bool create, uid_t user)
+{
+	return find_home_folder(r5_user_folder_name(R5_USER_DOCUMENTS_FOLDER),
+		path, create, user);
 }
 
 
@@ -137,8 +159,16 @@ r5_update_old_home_path(BString& path)
 		|| (path.Length() > oldLength && path.ByteAt(oldLength) != '/'))
 		return false;
 	BString rest(path.String() + oldLength);
-	if (rest == "/users" || rest.StartsWith("/users/") || rest == "/Shared"
-		|| rest.StartsWith("/Shared/"))
+	// Extended 10 Dec 2026, before the first release (owner): the shared
+	// folder moved from /boot/home/Shared to /boot/home/users/Shared, and
+	// the old place is no link.
+	if (rest == "/Shared" || rest.StartsWith("/Shared/")) {
+		BString updated("/boot/home/users");
+		updated << rest;
+		path = updated;
+		return true;
+	}
+	if (rest == "/users" || rest.StartsWith("/users/"))
 		return false;
 
 	BPath home;
@@ -149,4 +179,24 @@ r5_update_old_home_path(BString& path)
 	updated << rest;
 	path = updated;
 	return true;
+}
+
+
+const char*
+r5_user_folder_name(r5_user_folder folder)
+{
+	if ((int32)folder < 1 || (int32)folder >= kUserFolderCount)
+		return NULL;
+	return kUserFolders[folder];
+}
+
+
+status_t
+r5_find_user_folder(r5_user_folder folder, BPath* path, bool create,
+	uid_t user)
+{
+	const char* name = r5_user_folder_name(folder);
+	if (name == NULL)
+		return B_BAD_VALUE;
+	return find_home_folder(name, path, create, user);
 }

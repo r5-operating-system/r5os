@@ -68,7 +68,15 @@ enum r5_icon {
 	// the empty Trash. Unmodified Tracker HVIF.
 	R5_ICON_MAIL_FOLDER = 7,
 	R5_ICON_QUERY_FOLDER = 8,
-	R5_ICON_TRASH = 9
+	R5_ICON_TRASH = 9,
+	// Added 10 Dec 2026: the standard folders of a person's home
+	// (docs/ICONS.md, "Standard folder icons"). Haiku's folder with a Haiku
+	// icon as the badge, made by scripts/generate-user-folder-icons.py.
+	// Downloads keeps Tracker's own folder icon.
+	R5_ICON_DOCUMENTS_FOLDER = 10,
+	R5_ICON_PICTURES_FOLDER = 11,
+	R5_ICON_VIDEOS_FOLDER = 12,
+	R5_ICON_MUSIC_FOLDER = 13
 };
 
 
@@ -300,6 +308,22 @@ const char* r5_media_length_string(bigtime_t length, char* buffer,
 // running the program: ~/config/cache/thumbnails. With `create` the folder
 // is made, mode 0700, when it is not there. B_OK with the folder in `path`.
 status_t r5_thumbnail_cache_directory(BPath& path, bool create);
+
+
+// Added 10 Dec 2026 (Settings, Online accounts). As
+// r5_icon_apply_overlay(), in the chosen corner: the Online accounts page
+// lays People over the lower left of the Locale globe, where the wrench
+// would be on the right. r5_icon_apply_overlay() is this call with
+// R5_ICON_CORNER_BOTTOM_RIGHT.
+enum r5_icon_corner {
+	R5_ICON_CORNER_TOP_LEFT		= 0,
+	R5_ICON_CORNER_TOP_RIGHT	= 1,
+	R5_ICON_CORNER_BOTTOM_LEFT	= 2,
+	R5_ICON_CORNER_BOTTOM_RIGHT	= 3
+};
+
+status_t r5_icon_apply_overlay_at(BBitmap* icon, const uint8* data,
+	size_t size, float fraction, r5_icon_corner corner);
 
 
 #endif

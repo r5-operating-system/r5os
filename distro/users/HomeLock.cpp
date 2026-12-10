@@ -4,7 +4,7 @@
  * R5OS home modes. Other accounts must not read private files.
  *
  * /boot/home is 0755 because extra homes live in /boot/home/users/<name>
- * and every account's Shared is /boot/home/Shared. 0711 was not enough:
+ * and every account's Shared was /boot/home/Shared. 0711 was not enough:
  * BEntry opens the parent folder for reading, and BFS refuses that without
  * the read bit, so Tracker showed Shared as a broken link for every other
  * account (5625U, stick 81, 25 Nov 2026). Other accounts can list the names
@@ -16,6 +16,11 @@
  * on other systems, and every person has /boot/home/users/<name>. Once the
  * old administrator home has moved (marker "done", AccountAdmin.cpp), root
  * takes /boot/home back whenever this runs.
+ *
+ * The shared folder is /boot/home/users/Shared since 10 Dec 2026, mode
+ * 01777 (ensure_shared_folder() in AccountAdmin.cpp moves the old
+ * /boot/home/Shared there). The walk of users/ leaves it out: only an
+ * account home (r5_admin_is_account_home()) is made 0700.
  */
 
 
@@ -30,6 +35,9 @@
 #include <unistd.h>
 
 #include <dirent.h>
+
+#include <R5Admin.h>
+#include <String.h>
 
 
 static const char* kHome = "/boot/home";
@@ -137,6 +145,7 @@ lock_private_homes()
 	}
 	closedir(dir);
 
+	// The old place of Shared, a folder until Login moves it.
 	int sharedFd = openat(homeFd, "Shared", O_RDONLY | O_DIRECTORY
 		| O_NOFOLLOW | O_CLOEXEC);
 	if (sharedFd >= 0) {
@@ -171,6 +180,27 @@ lock_private_homes()
 		while (struct dirent* entry = readdir(dir)) {
 			if (entry->d_name[0] == '.')
 				continue;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// 10 Dec 2026: the shared folder is here too, and stays 01777.
+			BString home(R5_ACCOUNT_HOMES_PATH "/");
+			home << entry->d_name;
+			if (!r5_admin_is_account_home(home.String())) {
+				if (strcmp(entry->d_name, "Shared") == 0) {
+					int fd = openat(usersFd, "Shared", O_RDONLY | O_DIRECTORY
+						| O_NOFOLLOW | O_CLOEXEC);
+					struct stat st;
+					if (fd >= 0 && fstat(fd, &st) == 0
+						&& st.st_dev == homeStat.st_dev
+						&& (st.st_mode & 07777) != 01777)
+						fchmod(fd, 01777);
+					if (fd >= 0)
+						close(fd);
+				}
+				continue;
+			}
+			// SPDX-SnippetEnd
 			lock_entry_at(usersFd, entry->d_name, 0700, 0700,
 				homeStat.st_dev);
 		}
