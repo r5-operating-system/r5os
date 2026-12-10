@@ -140,20 +140,20 @@ MessageAdapter::Flatten(uint32 format, const BMessage *from, BDataIO *stream,
 			if (!buffer)
 				return B_NO_MEMORY;
 
-			status_t result = _FlattenR5Message(format, from, buffer,
+			status_t status = _FlattenR5Message(format, from, buffer,
 				&flattenedSize);
-			if (result < B_OK) {
+			if (status < B_OK) {
 				free(buffer);
-				return result;
+				return status;
 			}
 
-			ssize_t written = stream->Write(buffer, flattenedSize);
-			if (written != flattenedSize) {
+			status = stream->WriteExactly(buffer, flattenedSize);
+			if (status != B_OK) {
 				free(buffer);
-				return (written >= 0 ? B_ERROR : written);
+				return status;
 			}
 
-			if (size)
+			if (size != NULL)
 				*size = flattenedSize;
 
 			free(buffer);
@@ -166,12 +166,13 @@ MessageAdapter::Flatten(uint32 format, const BMessage *from, BDataIO *stream,
 
 
 /*static*/ status_t
-MessageAdapter::Unflatten(uint32 format, BMessage *into, const char *buffer)
+MessageAdapter::Unflatten(uint32 format, BMessage *into, const void *buffer, ssize_t size)
 {
 	if (format == KMessage::kMessageHeaderMagic) {
+		if (size < 0)
+			size = ((KMessage::Header *)buffer)->size;
 		KMessage message;
-		status_t result = message.SetTo(buffer,
-			((KMessage::Header *)buffer)->size);
+		status_t result = message.SetTo(buffer, size);
 		if (result != B_OK)
 			return result;
 
@@ -183,16 +184,18 @@ MessageAdapter::Unflatten(uint32 format, BMessage *into, const char *buffer)
 			case MESSAGE_FORMAT_R5:
 			{
 				r5_message_header *header = (r5_message_header *)buffer;
-				BMemoryIO stream(buffer + sizeof(uint32),
-					header->flattened_size - sizeof(uint32));
+				if (size < 0)
+					size = header->flattened_size;
+				BMemoryIO stream((uint8*)buffer + sizeof(uint32), size - sizeof(uint32));
 				return _UnflattenR5Message(format, into, &stream);
 			}
 
 			case MESSAGE_FORMAT_R5_SWAPPED:
 			{
 				r5_message_header *header = (r5_message_header *)buffer;
-				BMemoryIO stream(buffer + sizeof(uint32),
-					__swap_int32(header->flattened_size) - sizeof(uint32));
+				if (size < 0)
+					size = B_SWAP_INT32(header->flattened_size);
+				BMemoryIO stream((uint8*)buffer + sizeof(uint32), size - sizeof(uint32));
 				return _UnflattenR5Message(format, into, &stream);
 			}
 
@@ -200,11 +203,13 @@ MessageAdapter::Unflatten(uint32 format, BMessage *into, const char *buffer)
 			case MESSAGE_FORMAT_DANO_SWAPPED:
 			{
 				dano_section_header *header = (dano_section_header *)buffer;
-				ssize_t size = header->size;
-				if (header->code == MESSAGE_FORMAT_DANO_SWAPPED)
-					size = __swap_int32(size);
+				if (size < 0) {
+					size = header->size;
+					if (header->code == MESSAGE_FORMAT_DANO_SWAPPED)
+						size = B_SWAP_INT32(size);
+				}
 
-				BMemoryIO stream(buffer + sizeof(uint32), size - sizeof(uint32));
+				BMemoryIO stream((uint8*)buffer + sizeof(uint32), size - sizeof(uint32));
 				return _UnflattenDanoMessage(format, into, &stream);
 			}
 		}
@@ -245,6 +250,10 @@ MessageAdapter::ConvertToKMessage(const BMessage* from, KMessage& to)
 	if (from == NULL)
 		return B_BAD_VALUE;
 
+	// make empty and init what of the target message
+	to.Unset();
+	to.SetWhat(from->what);
+
 	BMessage::Private fromPrivate(const_cast<BMessage*>(from));
 	BMessage::message_header* header = fromPrivate.GetMessageHeader();
 	uint8* data = fromPrivate.GetMessageData();
@@ -273,6 +282,7 @@ MessageAdapter::ConvertToKMessage(const BMessage* from, KMessage& to)
 			}
 		}
 	}
+
 	return B_OK;
 }
 
@@ -377,7 +387,7 @@ MessageAdapter::_R5FlattenedSize(const BMessage *from)
 			flattenedSize += (miniData ? sizeof(uint8) : sizeof(uint32));
 
 		// data size
-		flattenedSize += (miniData ? sizeof(uint8) : sizeof(size_t));
+		flattenedSize += (miniData ? sizeof(uint8) : sizeof(uint32));
 
 		// name length and name
 		flattenedSize += 1 + min_c(field->name_length - 1, 255);
@@ -389,7 +399,7 @@ MessageAdapter::_R5FlattenedSize(const BMessage *from)
 			uint8 *source = data + field->offset + field->name_length;
 
 			for (uint32 i = 0; i < field->count; i++) {
-				ssize_t itemSize = *(ssize_t *)source + sizeof(ssize_t);
+				int32 itemSize = *(int32 *)source + sizeof(int32);
 				flattenedSize += pad_to_8(itemSize);
 				source += itemSize;
 			}
@@ -455,7 +465,7 @@ MessageAdapter::_FlattenR5Message(uint32 format, const BMessage *from,
 	r5header->flags = flags;
 
 	// store the header size - used for the checksum later
-	ssize_t headerSize = (addr_t)pointer - (addr_t)buffer;
+	int32 headerSize = (addr_t)pointer - (addr_t)buffer;
 
 	// collect and add the data
 	BMessage::field_header *field = messagePrivate.GetMessageFields();
@@ -492,8 +502,8 @@ MessageAdapter::_FlattenR5Message(uint32 format, const BMessage *from,
 			*pointer = (uint8)field->data_size;
 			pointer++;
 		} else {
-			*(ssize_t *)pointer = field->data_size;
-			pointer += sizeof(ssize_t);
+			*(int32 *)pointer = field->data_size;
+			pointer += sizeof(int32);
 		}
 
 		// name
@@ -512,9 +522,9 @@ MessageAdapter::_FlattenR5Message(uint32 format, const BMessage *from,
 		} else {
 			uint8 *previous = pointer;
 			for (uint32 i = 0; i < field->count; i++) {
-				ssize_t itemSize = *(ssize_t *)source + sizeof(ssize_t);
+				int32 itemSize = *(int32 *)source + sizeof(int32);
 				memcpy(pointer, source, itemSize);
-				ssize_t paddedSize = pad_to_8(itemSize);
+				int32 paddedSize = pad_to_8(itemSize);
 				memset(pointer + itemSize, 0, paddedSize - itemSize);
 				pointer += paddedSize;
 				source += itemSize;
@@ -524,7 +534,7 @@ MessageAdapter::_FlattenR5Message(uint32 format, const BMessage *from,
 			if (flags & R5_FIELD_FLAG_MINI_DATA)
 				*fieldSize = (uint8)(pointer - previous);
 			else
-				*(ssize_t *)fieldSize = (pointer - previous);
+				*(int32 *)fieldSize = (pointer - previous);
 		}
 	}
 
@@ -668,7 +678,7 @@ MessageAdapter::_UnflattenR5Message(uint32 format, BMessage *into,
 		} else {
 			for (int32 i = 0; i < itemCount; i++) {
 				if (!fixedSize) {
-					itemSize = __swap_int32(*(int32 *)pointer);
+					itemSize = B_SWAP_INT32(*(int32 *)pointer);
 					pointer += sizeof(int32);
 				}
 
@@ -831,8 +841,8 @@ MessageAdapter::_UnflattenDanoMessage(uint32 format, BMessage *into,
 				dataOffset = pad_to_8(dataOffset);
 				int32 count = *(int32 *)(fieldBuffer + dataOffset);
 				dataOffset += sizeof(int32);
-				ssize_t totalSize = *(ssize_t *)(fieldBuffer + dataOffset);
-				dataOffset += sizeof(ssize_t);
+				int32 totalSize = *(int32 *)(fieldBuffer + dataOffset);
+				dataOffset += sizeof(int32);
 
 				int32 *endPoints = (int32 *)(fieldBuffer + dataOffset
 					+ totalSize);

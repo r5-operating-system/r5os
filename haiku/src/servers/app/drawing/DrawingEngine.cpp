@@ -265,13 +265,19 @@ DrawingEngine::SetHWInterface(HWInterface* interface)
 	if (fGraphicsCard == interface)
 		return;
 
-	if (fGraphicsCard)
+	if (fGraphicsCard != NULL) {
+		fGraphicsCard->LockExclusiveAccess();
 		fGraphicsCard->RemoveListener(this);
+		fGraphicsCard->UnlockExclusiveAccess();
+	}
 
 	fGraphicsCard = interface;
 
-	if (fGraphicsCard)
+	if (fGraphicsCard != NULL) {
+		fGraphicsCard->LockExclusiveAccess();
 		fGraphicsCard->AddListener(this);
+		fGraphicsCard->UnlockExclusiveAccess();
+	}
 
 	FrameBufferChanged();
 }
@@ -1488,7 +1494,7 @@ DrawingEngine::_CopyRect(uint8* src, uint32 width, uint32 height,
 {
 	// TODO: assumes drawing buffer is 32 bits (which it currently always is)
 	int32 yIncrement;
-	const bool needMemmove = (yOffset == 0 && xOffset > 0 && uint32(xOffset) <= width);
+	const bool needMemmove = (yOffset == 0 && (uint32)abs((int)xOffset) <= width);
 
 	if (yOffset > 0) {
 		// copy from bottom to top

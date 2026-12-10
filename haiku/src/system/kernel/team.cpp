@@ -1028,8 +1028,8 @@ ProcessGroup::Get(pid_t id)
 {
 	InterruptsSpinLocker groupHashLocker(sGroupHashLock);
 	ProcessGroup* group = sGroupHash.Lookup(id);
-	if (group != NULL)
-		group->AcquireReference();
+	if (group == NULL || !group->TryAcquireReference())
+		return NULL;
 	return group;
 }
 
@@ -1721,6 +1721,12 @@ load_image_internal(char**& _flatArgs, size_t flatArgsSize, int32 argCount,
 	else
 		threadName = path;
 
+	// get the parent team
+	Team* parent = Team::Get(parentID);
+	if (parent == NULL)
+		return B_BAD_TEAM_ID;
+	BReference<Team> parentReference(parent, true);
+
 	// create the main thread object
 	Thread* mainThread;
 	status = Thread::Create(threadName, mainThread);
@@ -1742,12 +1748,6 @@ load_image_internal(char**& _flatArgs, size_t flatArgsSize, int32 argCount,
 		team->loading_info = &loadingInfo;
 		teamLoadingReference = teamReference;
 	}
-
-	// get the parent team
-	Team* parent = Team::Get(parentID);
-	if (parent == NULL)
-		return B_BAD_TEAM_ID;
-	BReference<Team> parentReference(parent, true);
 
 	parent->LockTeamAndProcessGroup();
 	team->Lock();
@@ -1906,12 +1906,15 @@ err6:
 
 	delete_team_user_data(team);
 err4:
-	team->address_space->Put();
+	team->address_space->RemoveAndPut();
+	team->address_space = NULL;
 err2:
 	free_team_arg(teamArgs);
 err1:
 	if (parentIOContext != NULL)
 		vfs_put_io_context(parentIOContext);
+
+	team->DeleteUserTimers(false);
 
 	return status;
 }
@@ -2312,11 +2315,13 @@ err5:
 	remove_images(team);
 err4:
 	team->address_space->RemoveAndPut();
+	team->address_space = NULL;
 err3:
 	delete_realtime_sem_context(team->realtime_sem_context);
 err2:
 	free(forkArgs);
 err1:
+	team->DeleteUserTimers(false);
 	team->ReleaseReference();
 
 	return status;
@@ -2772,7 +2777,10 @@ orphaned_process_group_check()
 			return;
 
 		group->UnsetOrphanedCheck();
-		BReference<ProcessGroup> groupReference(group);
+
+		if (!group->TryAcquireReference())
+			continue;
+		BReference<ProcessGroup> groupReference(group, true);
 
 		orphanedCheckLocker.Unlock();
 
@@ -4218,7 +4226,7 @@ _user_setpgid(pid_t processID, pid_t groupID)
 		// If we created a new process group, publish it now.
 		if (newGroup) {
 			InterruptsSpinLocker groupHashLocker(sGroupHashLock);
-			if (sGroupHash.Lookup(groupID)) {
+			if (sGroupHash.Lookup(groupID) != NULL) {
 				// A group with the group ID appeared since we first checked.
 				// Back to square one.
 				continue;
@@ -4271,6 +4279,13 @@ _user_setsid(void)
 	// the team must not already be a process group leader
 	if (is_process_group_leader(team))
 		return B_NOT_ALLOWED;
+
+	// if the team created a process group before, it could still exist
+	{
+		InterruptsSpinLocker groupHashLocker(sGroupHashLock);
+		if (sGroupHash.Lookup(team->id) != NULL)
+			return B_NOT_ALLOWED;
+	}
 
 	// remove the team from the old and add it to the new process group
 	remove_team_from_group(team);
