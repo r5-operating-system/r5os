@@ -40,7 +40,10 @@ $mkdir -p "${tPrefix}home/users"
 $r5Mv "${tPrefix}r5-home-skeleton" "${tPrefix}home/users/user"
 # Haiku's "Home" link on the Desktop points at /boot/home. It now points
 # one folder up from the Desktop, so it stays right when the Installer
-# renames users/user to the person's login name.
+# renames users/user to the person's login name. The image makes it as
+# root; Login gives the whole home, its links too, to the account at the
+# first Sign in (own_root_home()), and at every Sign in a Home or Shared
+# link with the expected target (ensure_desktop_links()).
 $rm -f "${tPrefix}home/users/user/Desktop/Home"
 $ln -s .. "${tPrefix}home/users/user/Desktop/Home"
 # Haiku's kernel settings file belongs to the computer:

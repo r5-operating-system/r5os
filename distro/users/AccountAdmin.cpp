@@ -904,8 +904,14 @@ own_tree(const char* path, home_walk& walk)
 		return;
 	if (st.st_dev != walk.device)
 		return;
-	if (S_ISLNK(st.st_mode))
+	if (S_ISLNK(st.st_mode)) {
+		// Lead QEMU check of #5219 (10 Dec 2026): the image's links (the
+		// Desktop's Home link) stayed root's. lchown() changes the link
+		// itself and never follows it.
+		if (st.st_uid != walk.uid || st.st_gid != walk.gid)
+			lchown(path, walk.uid, walk.gid);
 		return;
+	}
 	if (strcmp(path, kUsersRoot) == 0)
 		return;
 	if (strcmp(path, kSharedFolderPath) == 0
@@ -966,27 +972,42 @@ own_tree(const char* path, home_walk& walk)
 // home belongs to the person. The links are made in the opened folder
 // (symlinkat()), so a Desktop or home that is itself a link is not
 // followed. Lead review of #5219 (10 Dec 2026): a link Login makes belongs
-// to the person (fchownat() on the link itself), not to root.
+// to the person (fchownat() on the link itself), not to root. An existing
+// link with the expected target ("target", or "otherTarget" when not NULL)
+// that someone else owns, such as the image's Desktop Home link, is given
+// to the person too; any other entry of that name is left alone.
 static void
 ensure_link_in(const char* home, const char* folder, const char* name,
-	const char* target, uid_t uid, gid_t gid)
+	const char* target, const char* otherTarget, uid_t uid, gid_t gid)
 {
 	int dirFd = r5_admin_open_nofollow(home, folder, O_RDONLY | O_DIRECTORY);
 	if (dirFd < 0)
 		return;
 	struct stat st;
-	if (fstatat(dirFd, name, &st, AT_SYMLINK_NOFOLLOW) != 0
-		&& symlinkat(target, dirFd, name) == 0)
-		fchownat(dirFd, name, uid, gid, AT_SYMLINK_NOFOLLOW);
+	if (fstatat(dirFd, name, &st, AT_SYMLINK_NOFOLLOW) != 0) {
+		if (symlinkat(target, dirFd, name) == 0)
+			fchownat(dirFd, name, uid, gid, AT_SYMLINK_NOFOLLOW);
+	} else if (S_ISLNK(st.st_mode)
+		&& (st.st_uid != uid || st.st_gid != gid)) {
+		char current[PATH_MAX];
+		ssize_t length = readlinkat(dirFd, name, current,
+			sizeof(current) - 1);
+		if (length > 0) {
+			current[length] = '\0';
+			if (strcmp(current, target) == 0 || (otherTarget != NULL
+					&& strcmp(current, otherTarget) == 0))
+				fchownat(dirFd, name, uid, gid, AT_SYMLINK_NOFOLLOW);
+		}
+	}
 	close(dirFd);
 }
 
 
 static void
 ensure_desktop_link(const char* home, const char* name, const char* target,
-	uid_t uid, gid_t gid)
+	const char* otherTarget, uid_t uid, gid_t gid)
 {
-	ensure_link_in(home, "Desktop", name, target, uid, gid);
+	ensure_link_in(home, "Desktop", name, target, otherTarget, uid, gid);
 }
 
 
@@ -1023,12 +1044,15 @@ ensure_desktop_links(const char* home, uid_t uid, gid_t gid)
 {
 	if (home == NULL)
 		return;
-	ensure_desktop_link(home, "Home", home, uid, gid);
+	// The image's Home link is ".." (distro/image/r5_late_image), so it
+	// stays right when the installer renames the home.
+	ensure_desktop_link(home, "Home", home, "..", uid, gid);
 	update_old_shared_link(home, "Desktop", uid, gid);
-	ensure_desktop_link(home, "Shared", kSharedFolderPath, uid, gid);
+	ensure_desktop_link(home, "Shared", kSharedFolderPath, NULL, uid, gid);
 	if (strcmp(home, kHome) != 0) {
 		update_old_shared_link(home, NULL, uid, gid);
-		ensure_link_in(home, NULL, "Shared", kSharedFolderPath, uid, gid);
+		ensure_link_in(home, NULL, "Shared", kSharedFolderPath, NULL, uid,
+			gid);
 	}
 }
 // SPDX-SnippetEnd
@@ -4049,8 +4073,8 @@ relink_old_home_links(int dirFd, const char* newHome, dev_t device,
 				newTarget = newHome;
 				newTarget << (target + strlen(kHome));
 			}
-			// own_tree() does not touch links: the new link gets the
-			// person as its owner here (lead review of #5219).
+			// The new link gets the person as its owner here (lead review
+			// of #5219), also when no own_tree() walk follows.
 			if (unlinkat(dirFd, entry->d_name, 0) == 0
 				&& symlinkat(newTarget.String(), dirFd, entry->d_name) == 0)
 				fchownat(dirFd, entry->d_name, uid, gid, AT_SYMLINK_NOFOLLOW);
