@@ -47,7 +47,7 @@
 				<li><a href="#actions">Buttons</a> &mdash; One <code class="inline">BAccentButton</code> per window, the rest plain.</li>
 				<li><a href="#icons">Icons</a> &mdash; Keeping icons sharp, and where the wrench belongs.</li>
 				<li><a href="#settings">Settings pages</a> &mdash; How a page saves, reverts and locks.</li>
-				<li><a href="#people">People and accounts</a> &mdash; Lists of people, and what the lock covers.</li>
+				<li><a href="#people">Accounts</a> &mdash; Lists of accounts, and what the lock covers.</li>
 				<li><a href="#words">Words</a> &mdash; The product name and how messages read.</li>
 			</ul>
 		</nav>
@@ -140,17 +140,17 @@
 				<li>A page that needs an administrator is gray and writes nothing until the lock is open. The lock opens
 				the administrator prompt on Sign in's screen, where an administrator answers Yes or No and a standard
 				account types an administrator's password. One Yes covers every such page until Settings quits.</li>
-				<li>A setting a person changes for themselves is written in their own home, never by a system service.</li>
+				<li>A setting users change for themselves is written in their own home, never by a system service.</li>
 			</ul>
 		</section>
 
 		<section class="entry" id="people">
-			<div class="entry-header"><h2 class="plain">People and accounts</h2></div>
+			<div class="entry-header"><h2 class="plain">Accounts</h2></div>
 			<ul class="plain">
-				<li>Each person in a list takes two lines, with the name in bold and then the username and the role.
+				<li>Each account in a list takes two lines, with the name in bold and then the username and the role.
 				<a href="appearance-settings.html#BUserListItem">BUserListItem</a> draws it that way.</li>
-				<li>The signed-in person can edit their own name, email, picture and password while the lock is closed.
-				The lock guards the computer's settings and other people's accounts.</li>
+				<li>The signed-in user can edit their own name, email, picture and password while the lock is closed.
+				The lock guards the computer's settings and other accounts.</li>
 				<li>Do not hardcode a home folder. Use <code class="inline">find_directory()</code> or
 				<code class="inline">getpwuid()</code>.</li>
 			</ul>
@@ -159,7 +159,7 @@
 		<section class="entry" id="words">
 			<div class="entry-header"><h2 class="plain">Words</h2></div>
 			<ul class="plain">
-				<li>The product is called R5 Operating System, or R5 for short. Text that people read never calls it
+				<li>The product is called R5 Operating System, or R5 for short. Text that users read never calls it
 				Haiku, BeOS or R5OS.</li>
 				<li>Say what the user gets, in plain language. A message tells what happened and what to do next. Write
 				"That password is not right." rather than showing an error code.</li>

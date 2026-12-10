@@ -43,7 +43,7 @@
 				<li><a href="#le">Low Energy devices</a> &mdash; BLE scanning and GATT/HOGP.</li>
 				<li><a href="#le-l2cap">sockaddr_l2cap_le</a> &mdash; Socket address for BLE L2CAP.</li>
 				<li><a href="#audio">Headphones and speakers</a> &mdash; A2DP / HFP audio routing.</li>
-				<li><a href="#settings">Where people see it</a> &mdash; Settings page and Deskbar item.</li>
+				<li><a href="#settings">Where users see it</a> &mdash; Settings page and Deskbar item.</li>
 			</ul>
 		</nav>
 
@@ -70,7 +70,7 @@
 			(<code class="inline">BAppearanceKit::BCard</code>) beside the list: what kind of device it is, its
 			status and address, whether it is Classic or Low Energy, and its battery level if the device reports
 			one. The card has Disconnect and Forget buttons. For a headset it also has <em>Use for sound</em>,
-			which makes the headset this person's sound output in one click. For a game controller it has
+			which makes the headset this user's sound output in one click. For a game controller it has
 			<em>Test buttons&hellip;</em>, which opens Settings at Game controllers (the
 			<a href="game-kit.html">Game Kit</a>) with a live picture of the controller.</p>
 			<p>Below that is the list of devices nearby, with Pair and Scan. Paired devices are not repeated
@@ -250,7 +250,7 @@ BLayoutBuilder::Group&lt;&gt;(this, B_VERTICAL, 0)
 			latency the node reports includes the delay the headset reports, so a video player can keep picture
 			and sound together. After 5 seconds of silence the stream pauses so the headset can sleep, and the
 			next sound starts it again.</p>
-			<p>Each person picks their own headset. The choice is stored in
+			<p>Each user picks their own headset. The choice is stored in
 			<code class="inline">~/config/settings/Media/bluetooth_audio</code>, which a program finds with
 			<code class="inline">find_directory(B_USER_SETTINGS_DIRECTORY)</code>. <em>Use for sound</em> on the
 			Bluetooth page sets it and makes "Bluetooth audio" the Media output; the command
@@ -261,7 +261,7 @@ BLayoutBuilder::Group&lt;&gt;(this, B_VERTICAL, 0)
 		</section>
 
 		<section class="entry" id="settings">
-			<div class="entry-header"><h2 class="plain">Where people see it</h2></div>
+			<div class="entry-header"><h2 class="plain">Where users see it</h2></div>
 			<p>In Settings the panel is the Bluetooth page, the first page under Devices, with its own icon and
 			the preferences wrench. Only the switch waits for the administrator lock. The Bluetooth program shows
 			the same panel in a window of its own, and the Bluetooth item in Deskbar opens it. That program takes

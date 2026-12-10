@@ -377,7 +377,7 @@
 				stands for whole paragraphs. On the text it is one U+FFFC run with
 				<code class="inline">B_FIELD_KEPT</code>, which shows the kept text, or a
 				<code class="inline">B_FIELD_KEPT_START</code> and a <code class="inline">B_FIELD_KEPT_END</code>
-				run, which show nothing, around text the person can edit. <code class="inline">field_target</code>
+				run, which show nothing, around text the user can edit. <code class="inline">field_target</code>
 				is the ID. <code class="inline">AddKept()</code> returns 0 past
 				<code class="inline">kMaxKeptBytes</code>.</p></div>
 			<div class="member"><div class="sig">status_t SetKeptMarkup(int32 id, const char* format, const char* markup, const char* links = NULL);<br>bool GetKeptMarkup(int32 id, const char* format, BString* markup, BString* links = NULL) const;<br>int32 CopyKept(const BDocument&amp; other, int32 id);</div>
@@ -473,7 +473,7 @@
 			<div class="member"><div class="sig">bool WasCut() const;</div>
 				<p>True when the text given to <code class="inline">SetTo()</code> held more than an equation
 				keeps: a matrix past 1000 rows or 64 columns, nesting past the limit, or more elements than
-				are read. The rest was left out, and a reader tells the person so.</p></div>
+				are read. The rest was left out, and a reader tells the user so.</p></div>
 		</section>
 
 		<section class="entry" id="BEditHistory">
