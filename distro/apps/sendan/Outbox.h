@@ -25,10 +25,15 @@
 
 
 #include <Entry.h>
+#include <ObjectList.h>
+#include <String.h>
 #include <SupportDefs.h>
 
 
 class BDirectory;
+class BEmailMessage;
+class BFile;
+class BMailAttachment;
 class BMailAccountSettings;
 
 
@@ -45,6 +50,25 @@ status_t	sendan_outbox_directory(const BMailAccountSettings* account,
 // waits in the outbox when the mail daemon is not running.
 status_t	sendan_send_read_receipt(const entry_ref& original,
 				bool automatic);
+
+// Makes the new file `name` in `directory`, mode 0600 from the start,
+// never through a link (O_CREAT | O_EXCL | O_NOFOLLOW), and opens it
+// read-write in `file`. B_FILE_EXISTS when the name is taken.
+status_t	sendan_create_private_file(const BDirectory& directory,
+				const char* name, BFile* file);
+
+// `text` with each of the `count` codes replaced by its value, in one pass
+// from left to right: a value is not searched for codes again.
+BString		sendan_fill_codes(const char* text, int32 count,
+				const char* const codes[], const char* const values[]);
+
+
+// The attachments of `mail`: every part that is not its text, also inside
+// multipart parts, not decoded yet (BMailAttachment::GetDecodedData()
+// decodes one). At most 8 levels deep and 256 parts. The parts belong to
+// `mail`.
+void		sendan_get_attachments(BEmailMessage& mail,
+				BObjectList<BMailAttachment>& list);
 
 
 #endif	// SENDAN_OUTBOX_H

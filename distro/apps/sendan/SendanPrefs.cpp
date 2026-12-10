@@ -36,6 +36,8 @@
 #include <ObjectList.h>
 #include <Path.h>
 #include <Window.h>
+#include <DataIO.h>
+#include <R5UI.h>
 
 #include <mail_encoding.h>
 
@@ -171,10 +173,13 @@ sendan_save_prefs()
 	status_t status = prefs_path(&path);
 	if (status != B_OK)
 		return status;
-	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-	if ((status = file.InitCheck()) != B_OK)
+	// Written beside it and renamed over it: a crash or a full disk keeps
+	// the old settings (code review L12, R2).
+	BMallocIO flat;
+	status = settings.Flatten(&flat);
+	if (status != B_OK)
 		return status;
-	return settings.Flatten(&file);
+	return r5_replace_file(path.Path(), flat.Buffer(), flat.BufferLength());
 }
 
 
@@ -265,39 +270,67 @@ sendan_find_signature(const char* name, BString* text)
 status_t
 sendan_save_signature(entry_ref* ref, const char* name, const char* text)
 {
-	BFile file;
+	// The signature is written to a new file beside it, synced, and
+	// renamed over it: a crash or a full disk keeps the old one (code
+	// review L12, Dec 2026).
+	BDirectory directory;
+	BString fileName;
+	bool reserved = false;
 	status_t status;
 	if (ref->name != NULL && ref->name[0] != '\0') {
-		status = file.SetTo(ref, B_WRITE_ONLY | B_ERASE_FILE);
+		node_ref folder;
+		folder.device = ref->device;
+		folder.node = ref->directory;
+		status = directory.SetTo(&folder);
+		if (status != B_OK)
+			return status;
+		fileName = ref->name;
 	} else {
 		// A new file, named as Haiku Mail names them.
-		BDirectory directory;
 		status = signature_directory(&directory, true);
 		if (status != B_OK)
 			return status;
 		for (int32 index = 0; ; index++) {
-			char fileName[B_FILE_NAME_LENGTH];
-			snprintf(fileName, sizeof(fileName), "signature_%" B_PRId32,
+			char candidate[B_FILE_NAME_LENGTH];
+			snprintf(candidate, sizeof(candidate), "signature_%" B_PRId32,
 				index);
-			status = directory.CreateFile(fileName, &file, true);
+			BFile placeholder;
+			status = directory.CreateFile(candidate, &placeholder, true);
 			if (status == B_OK) {
-				BEntry entry(&directory, fileName);
-				entry.GetRef(ref);
+				fileName = candidate;
+				reserved = true;
 				break;
 			}
 			if (status != B_FILE_EXISTS)
 				return status;
 		}
-		BNodeInfo(&file).SetType("text/plain");
 	}
-	if (status != B_OK)
-		return status;
-	ssize_t written = file.Write(text, strlen(text));
-	if (written < 0)
-		return (status_t)written;
+
+	BString temporaryName;
+	temporaryName << ".signature-" << system_time();
+	BFile file;
+	status = directory.CreateFile(temporaryName.String(), &file, true);
+	size_t length = strlen(text);
 	BString signatureName(name);
-	status = file.WriteAttrString(kSignatureAttribute, &signatureName);
-	return status;
+	if (status == B_OK && file.Write(text, length) != (ssize_t)length)
+		status = B_IO_ERROR;
+	if (status == B_OK)
+		status = file.WriteAttrString(kSignatureAttribute, &signatureName);
+	if (status == B_OK)
+		status = BNodeInfo(&file).SetType("text/plain");
+	if (status == B_OK)
+		status = file.Sync();
+	file.Unset();
+	BEntry entry(&directory, temporaryName.String());
+	if (status == B_OK)
+		status = entry.Rename(fileName.String(), true);
+	if (status != B_OK) {
+		entry.Remove();
+		if (reserved)
+			BEntry(&directory, fileName.String()).Remove();
+		return status;
+	}
+	return entry.GetRef(ref);
 }
 
 

@@ -67,6 +67,8 @@ public:
 	virtual	void				MenusBeginning();
 	virtual	void				Show();
 	virtual	bool				QuitRequested();
+			// Sendan's other windows have closed: this one may too.
+			void				AllowQuit();
 
 			void				QueryUpdate(int32 relay, BMessage* message);
 
@@ -145,6 +147,7 @@ private:
 
 			BObjectList<MailSource, true> fSourceList;
 			MailSource*			fSource;
+			bool				fQuitAllowed;
 			MailLoader*			fLoader;
 			UnreadCounter*		fCounter;
 			QueryRelay*			fListRelay;
@@ -159,6 +162,7 @@ private:
 			BBitmap*			fClipMark;
 			BBitmap*			fFlagMark;
 			BMessageRunner*		fReadRunner;
+			BMessageRunner*		fSearchRunner;
 			int32				fSortColumn;
 			bool				fSortAscending;
 			bool				fConversations;

@@ -65,6 +65,7 @@
 #include <R5Icons.h>
 #include <R5Storage.h>
 #include <R5UI.h>
+#include <UnicodeChar.h>
 #include <Roster.h>
 #include <ScrollView.h>
 #include <SpaceLayoutItem.h>
@@ -107,6 +108,7 @@ static const char* kSettingsName = "Sendan";
 static const char* kUnreadId = "builtin:unread";
 static const char* kAttachmentsId = "builtin:attachments";
 static const bigtime_t kMarkReadDelay = 2000000;
+static const bigtime_t kSearchDelay = 300000;
 
 enum {
 	kRelayList		= 0,
@@ -239,6 +241,15 @@ thread_key(const MailRecord* record)
 {
 	BString key(record->thread.Length() > 0 ? record->thread
 		: record->subject);
+	// Messages without a subject are not one conversation: libmail's
+	// filter gives each of them the thread "No Subject" (code review W5).
+	BString bare(key);
+	bare.Trim();
+	if (bare.IsEmpty() || bare == "No Subject") {
+		BString own("\x01");
+		own << record->node.device << ":" << record->node.node;
+		return own;
+	}
 	for (bool again = true; again;) {
 		again = false;
 		key.Trim();
@@ -327,18 +338,58 @@ static BString
 query_pattern(const BString& text)
 {
 	BString pattern("*");
-	for (int32 i = 0; i < text.Length(); i++) {
-		unsigned char c = text.ByteAt(i);
+	const char* next = text.String();
+	while (*next != '\0') {
+		const char* start = next;
+		uint32 c = BUnicodeChar::FromUTF8(&next);
+		if (next == start)
+			break;
 		if (c < 128 && isalpha(c)) {
 			pattern << '[' << (char)tolower(c) << (char)toupper(c) << ']';
 			continue;
 		}
-		if (strchr("*?[]\\\"'", c) != NULL)
+		// A letter outside ASCII as both its cases too, é as [éÉ] (code
+		// review W14).
+		uint32 lower = BUnicodeChar::ToLower(c);
+		uint32 upper = BUnicodeChar::ToUpper(c);
+		if (c >= 128 && lower != upper) {
+			char buffer[8];
+			char* end = buffer;
+			pattern << '[';
+			BUnicodeChar::ToUTF8(lower, &end);
+			pattern.Append(buffer, end - buffer);
+			end = buffer;
+			BUnicodeChar::ToUTF8(upper, &end);
+			pattern.Append(buffer, end - buffer);
+			pattern << ']';
+			continue;
+		}
+		if (c < 128 && strchr("*?[]\\\"'", c) != NULL)
 			pattern << '\\';
-		pattern << (char)c;
+		pattern.Append(start, next - start);
 	}
 	pattern << "*";
 	return pattern;
+}
+
+
+// `text` in lower case, also outside ASCII, for "This folder".
+static BString
+fold_case(const BString& text)
+{
+	BString folded;
+	const char* next = text.String();
+	while (*next != '\0') {
+		const char* start = next;
+		uint32 c = BUnicodeChar::FromUTF8(&next);
+		if (next == start)
+			break;
+		char buffer[8];
+		char* end = buffer;
+		BUnicodeChar::ToUTF8(BUnicodeChar::ToLower(c), &end);
+		folded.Append(buffer, end - buffer);
+	}
+	return folded;
 }
 
 
@@ -524,6 +575,7 @@ MainWindow::MainWindow(const BMessage& settings)
 		B_DOCUMENT_WINDOW, B_AUTO_UPDATE_SIZE_LIMITS
 			| B_ASYNCHRONOUS_CONTROLS),
 	fSource(NULL),
+	fQuitAllowed(false),
 	fLoader(NULL),
 	fCounter(NULL),
 	fGeneration(0),
@@ -531,7 +583,8 @@ MainWindow::MainWindow(const BMessage& settings)
 	fMailIcon(NULL),
 	fClipMark(NULL),
 	fFlagMark(NULL),
-	fReadRunner(NULL)
+	fReadRunner(NULL),
+	fSearchRunner(NULL)
 {
 	float u = unit();
 	fSortColumn = settings.GetInt32("sort column", kColumnWhen);
@@ -683,6 +736,7 @@ MainWindow::MainWindow(const BMessage& settings)
 MainWindow::~MainWindow()
 {
 	delete fReadRunner;
+	delete fSearchRunner;
 	fLoader->Stop();
 	delete fLoader;
 	delete fCounter;
@@ -1049,6 +1103,22 @@ MainWindow::_BuildSources()
 	if (fWatchedFolder.node >= 0)
 		watch_node(&fWatchedFolder, B_WATCH_DIRECTORY, this);
 
+	// Unread mail in Junk, in Trash and in the Tracker's Trash is not
+	// counted as waiting (code review W3).
+	std::set<node_ref> leftOut;
+	for (int32 i = 0; i < fSourceList.CountItems(); i++) {
+		MailSource* source = fSourceList.ItemAt(i);
+		if (source->kind == kSourceFolder
+			&& (source->rank == 3 || source->rank == 4))
+			leftOut.insert(source->folderNode);
+	}
+	BPath trash;
+	node_ref trashNode;
+	if (find_directory(B_TRASH_DIRECTORY, &trash) == B_OK
+		&& BNode(trash.Path()).GetNodeRef(&trashNode) == B_OK)
+		leftOut.insert(trashNode);
+	fCounter->SetLeftOut(leftOut);
+
 	for (int32 i = 0; i < fSourceList.CountItems(); i++) {
 		if (fSourceList.ItemAt(i)->id == currentId)
 			fSource = fSourceList.ItemAt(i);
@@ -1246,6 +1316,9 @@ MainWindow::_FillList()
 				if (rest[j] == selected)
 					selectedItem = child;
 			}
+			// The number of messages on a folded conversation (code review
+			// W5).
+			head->SetCount(group.size());
 			// A conversation with something new is bold as a whole.
 			head->SetEmphasized(unread > 0);
 			if (expanded.find(order[i]) == expanded.end()
@@ -1353,6 +1426,11 @@ MainWindow::_RemoveRecord(const node_ref& node)
 		return;
 	MailRecord* record = found->second;
 	bool shown = fReading->HasMessage() && fReading->Ref() == record->ref;
+	// A message that left "Unread mail" because it was read here: the next
+	// one is not opened by itself, or it would be marked read too, and
+	// the next, until the list is empty (code review W2).
+	bool readHere = fSource != NULL && fSource->id == kUnreadId
+		&& !record->IsUnread();
 	int32 index = fList->CurrentSelection();
 	fRecords.erase(found);
 	// The list points at the record: take the items away first.
@@ -1362,7 +1440,12 @@ MainWindow::_RemoveRecord(const node_ref& node)
 		// The next message takes the place of the one that went, as in
 		// Haiku Mail after Move to Trash.
 		int32 count = fList->CountItems();
-		if (count > 0) {
+		if (readHere) {
+			delete fReadRunner;
+			fReadRunner = NULL;
+			fList->DeselectAll();
+			fReading->ShowEmpty(B_TRANSLATE("No message selected"));
+		} else if (count > 0) {
 			fList->Select(std::min(index, count - 1));
 			fList->ScrollToSelection();
 		} else
@@ -1434,6 +1517,10 @@ MainWindow::_FolderChanged(BMessage* message)
 		to.node = message->GetInt64("to directory", -1);
 	} else
 		from.node = to.node = message->GetInt64("directory", -1);
+	// A move inside the disk does not reach the unread query (code review
+	// W3).
+	if (opcode == B_ENTRY_MOVED && from != to && fCounter->Moved(node, to))
+		_UpdateCounts();
 
 	if (from == fQueriesFolder || to == fQueriesFolder
 		|| fAccountRoots.find(from) != fAccountRoots.end()
@@ -1642,6 +1729,9 @@ MainWindow::_MarkRead(MailRecord* record, read_flags flag)
 		return;
 	write_read_attr(node, flag);
 	BMailDaemon().MarkAsRead(record->account, record->ref, flag);
+	// A read receipt set to "Always send" goes now (code review P5).
+	if (flag == B_READ)
+		fReading->MessageRead(record->ref);
 	record->Load(record->ref);
 	_UpdateItem(record);
 }
@@ -1773,10 +1863,11 @@ MainWindow::_MatchesFilter(const MailRecord* record) const
 	// The query of "All mail" found them already.
 	if (fFilter.IsEmpty() || fSource == &fSearchSource)
 		return true;
-	return record->subject.IFindFirst(fFilter) >= 0
-		|| record->from.IFindFirst(fFilter) >= 0
-		|| record->address.IFindFirst(fFilter) >= 0
-		|| record->to.IFindFirst(fFilter) >= 0;
+	BString filter = fold_case(fFilter);
+	return fold_case(record->subject).FindFirst(filter) >= 0
+		|| fold_case(record->from).FindFirst(filter) >= 0
+		|| fold_case(record->address).FindFirst(filter) >= 0
+		|| fold_case(record->to).FindFirst(filter) >= 0;
 }
 
 
@@ -1886,6 +1977,10 @@ MainWindow::_MoveTo(const entry_ref& ref, const MailSource* folder)
 		name << " " << number;
 		status = entry.MoveTo(&target, name.String());
 	}
+	node_ref moved;
+	if (status == B_OK && entry.GetNodeRef(&moved) == B_OK
+		&& fCounter->Moved(moved, folder->folderNode))
+		_UpdateCounts();
 	if (status != B_OK) {
 		BString text(B_TRANSLATE("The message could not be moved to %folder%."));
 		BSourceListItem* row = fSources->ItemForId(folder->id);
@@ -1938,15 +2033,24 @@ MainWindow::_WhenText(time_t when) const
 	localtime_r(&now, &today);
 	localtime_r(&when, &then);
 	today.tm_hour = today.tm_min = today.tm_sec = 0;
+	today.tm_isdst = -1;
 	time_t midnight = mktime(&today);
 	if (when >= midnight) {
 		BTimeFormat().Format(text, when, B_SHORT_TIME_FORMAT);
 		return text;
 	}
-	if (when >= midnight - 24 * 60 * 60)
+	// Days by the calendar, not by 24 hours: a day with a clock change
+	// has 23 or 25 (code review W15).
+	struct tm day = today;
+	day.tm_mday -= 1;
+	day.tm_isdst = -1;
+	if (when >= mktime(&day))
 		return B_TRANSLATE("Yesterday");
+	day = today;
+	day.tm_mday -= 6;
+	day.tm_isdst = -1;
 	BDateFormat format;
-	if (when >= midnight - 6 * 24 * 60 * 60) {
+	if (when >= mktime(&day)) {
 		format.SetDateFormat(B_SHORT_DATE_FORMAT, "EEE");
 		format.Format(text, when, B_SHORT_DATE_FORMAT);
 		return text;
@@ -1977,22 +2081,24 @@ MainWindow::_SaveSettings()
 	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK
 		|| path.Append(kSettingsName) != B_OK)
 		return;
-	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-	if (file.InitCheck() == B_OK)
-		settings.Flatten(&file);
+	// Written beside it and renamed over it: a crash or a full disk keeps
+	// the old file (code review L12, R2).
+	BMallocIO flat;
+	if (settings.Flatten(&flat) == B_OK)
+		r5_replace_file(path.Path(), flat.Buffer(), flat.BufferLength());
 }
 
 
 void
 MainWindow::_UpdateGlass()
 {
-	// Glass behind the menu bar, the toolbar and the folder column, as the
-	// mockup's frame, while the frosted effect is on; the list and the
-	// reading pane stay opaque. Without the effect each is the panel.
+	// Glass behind the menu bar and the toolbar, while the frosted effect
+	// is on; the folder column, the list and the reading pane stay opaque
+	// (docs/design/MAIL.md, decision 16; code review W9). Without the
+	// effect each is the panel.
 	BAppearanceKit::set_window_glass(this, true);
 	BAppearanceKit::set_chrome_glass(fMenuBar, true);
 	BAppearanceKit::set_chrome_glass(fToolBar, true);
-	BAppearanceKit::set_view_glass(fSources, true);
 }
 
 
@@ -2010,9 +2116,22 @@ MainWindow::Show()
 bool
 MainWindow::QuitRequested()
 {
+	// Sendan asks its other windows first: a message with unsaved text may
+	// say Cancel, and Sendan then stays as it is, this window too (code
+	// review W15, SendanApp::QuitRequested()).
+	if (!fQuitAllowed) {
+		be_app->PostMessage(B_QUIT_REQUESTED);
+		return false;
+	}
 	_SaveSettings();
-	be_app->PostMessage(B_QUIT_REQUESTED);
 	return true;
+}
+
+
+void
+MainWindow::AllowQuit()
+{
+	fQuitAllowed = true;
 }
 
 
@@ -2036,7 +2155,28 @@ MainWindow::MessageReceived(BMessage* message)
 			break;
 		}
 		case kMsgSearch:
+		{
+			// "All mail" starts a query of the whole disk: it waits until
+			// the typing pauses (code review W14).
+			delete fSearchRunner;
+			fSearchRunner = NULL;
+			BString text(fSearch->Text());
+			text.Trim();
+			if (fSearchAllItem->IsMarked() && !text.IsEmpty()) {
+				BMessage later(kMsgSearchScope);
+				fSearchRunner = new BMessageRunner(BMessenger(this), &later,
+					kSearchDelay, 1);
+				if (fSearchRunner->InitCheck() == B_OK)
+					break;
+				delete fSearchRunner;
+				fSearchRunner = NULL;
+			}
+			_Search();
+			break;
+		}
 		case kMsgSearchScope:
+			delete fSearchRunner;
+			fSearchRunner = NULL;
 			_Search();
 			break;
 		case kMsgSearchClear:
@@ -2179,7 +2319,8 @@ MainWindow::MessageReceived(BMessage* message)
 			break;
 
 		case kMsgPrint:
-			fReading->Print();
+			// With the page setup (code review W12).
+			fReading->Print(&fPrintSettings);
 			break;
 		case kMsgPageSetup:
 		{
@@ -2224,10 +2365,9 @@ MainWindow::MessageReceived(BMessage* message)
 			break;
 
 		case BAppearanceKit::B_WINDOW_EFFECTS_CHANGED:
-			// The chrome and the column redraw as glass or as the panel.
+			// The chrome redraws as glass or as the panel.
 			PostMessage(message, fMenuBar);
 			PostMessage(message, fToolBar);
-			PostMessage(message, fSources);
 			break;
 
 		default:
