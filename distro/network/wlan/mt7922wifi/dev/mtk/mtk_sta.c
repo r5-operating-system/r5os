@@ -476,7 +476,10 @@ mtk_bss_update(struct mtk_softc* sc, struct ieee80211_node* ni, int enable)
 		sc->sc_bss_valid = 0;
 		sc->sc_bss_he = 0;
 		sc->sc_bss_chan = NULL;
-		device_printf(sc->sc_dev, "leave: network record off: %d\n", error);
+		if (error != 0) {
+			device_printf(sc->sc_dev, "leave: network record off failed:"
+				" %d\n", error);
+		}
 		return error;
 	}
 
@@ -592,9 +595,9 @@ mtk_sta_ba(struct mtk_softc* sc, uint16_t wcid, int tid, int winsize,
  * the station, and mt7921_ampdu_action RX_STOP tells the firmware
  * (STA_REC_BA, enable false). The old leave removed the record with the
  * sessions still on. On stick 52 the next join of the same access point
- * heard its multicast and the handshake but got no DHCP answer; a session
- * left on in the firmware is the difference from Linux that fits that best,
- * not a proven cause.
+ * heard its multicast and the handshake but got no DHCP answer. That was
+ * not this (stick 55: DHCPClient removed the interface's IPv4 entry), but
+ * the leave now matches Linux.
  */
 void
 mtk_sta_ba_all_off(struct mtk_softc* sc)
@@ -607,7 +610,6 @@ mtk_sta_ba_all_off(struct mtk_softc* sc)
 			continue;
 		mtk_sta_ba(sc, MTK_WCID_AP, tid, 0, 0, 0, 0);
 	}
-	device_printf(sc->sc_dev, "leave: block ack off for tids %#x\n", was);
 	sc->sc_ba_on = 0;
 }
 
