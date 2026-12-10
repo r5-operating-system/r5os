@@ -21,7 +21,7 @@ Haiku started them as jobs of the launch target `desktop` (`data/launch/user`). 
 
 `r5-desktop --if-setting <file> <field>` tests the setting after it became the person, so root never reads a file in a person's home; the test is the one of launch_daemon's `if setting` without a value (a `BMessage` bool or non-empty string, or a driver settings line). A setting that is off ends r5-desktop without starting anything.
 
-The network time settings (the servers, "Try all servers", "Synchronize at boot") are the computer's now: Time's Network time tab reads `/boot/system/settings/networktime settings` and writes it through Sign in (`r5_admin_write_machine_file()`, libr5ui), so a change needs the window's lock open. An older per-person `~/config/settings/networktime settings` is no longer read.
+The network time settings (the servers, "Try all servers", "Synchronize at boot") are the computer's now: Time's Network time tab reads `/boot/system/settings/networktime settings` and writes it through Sign in (`r5_admin_write_machine_file()`, libr5admin), so a change needs the window's lock open. An older per-person `~/config/settings/networktime settings` is no longer read.
 
 Fast user switching and Log out: a second person who signs in goes through the same first sign-in and gets their own LaunchBox, mail_daemon and `UserBootscript`, with their own settings. Switching back to a person who is still signed in starts nothing again. At log out they stop with the person's other teams (`stop_teams_of_uid()`); the time sync is not a person's and is not touched.
 

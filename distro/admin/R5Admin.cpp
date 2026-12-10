@@ -525,6 +525,7 @@ r5_admin_set_owner(int fd, uid_t uid, gid_t gid, mode_t mode)
 // AccountAdmin.h. A value that shipped does not change.
 static const uint32 kMsgAdminElevate = 'r5ev';
 static const uint32 kMsgAdminElevateStatus = 'r5es';
+static const uint32 kMsgAdminWriteMachineFile = 'r5mw';
 static const char* kGrantFile = "/boot/system/settings/r5-machine-unlock";
 static const char* kLoginSignature = "application/x-vnd.Haiku-Login";
 static const bigtime_t kElevatePoll = 250000;
@@ -2325,4 +2326,34 @@ r5_admin_event_is_real(const BMessage* message)
 	pthread_mutex_unlock(&sInputServerAdminLock);
 
 	return status == B_OK && reply.GetInt32("status", B_ERROR) == B_OK;
+}
+
+
+// Added 10 Dec 2026 (issue #5196).
+status_t
+r5_admin_write_machine_file(const char* target, const void* data, size_t size,
+	BString& error)
+{
+	error.Truncate(0);
+	if (target == NULL || target[0] == '\0' || (data == NULL && size > 0))
+		return B_BAD_VALUE;
+
+	BMessenger login(kLoginSignature);
+	if (!login.IsValid())
+		return B_NAME_NOT_FOUND;
+
+	BMessage request(kMsgAdminWriteMachineFile);
+	request.AddString("target", target);
+	request.AddData("data", B_RAW_TYPE, data, size);
+	BMessage reply;
+	status_t status = r5_admin_send(login, &request, &reply);
+	if (status != B_OK)
+		return status;
+	status = reply.GetInt32("error", B_ERROR);
+	if (status != B_OK) {
+		const char* text = NULL;
+		if (reply.FindString("text", &text) == B_OK && text != NULL)
+			error = text;
+	}
+	return status;
 }
