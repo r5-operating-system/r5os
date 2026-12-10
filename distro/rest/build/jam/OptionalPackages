@@ -186,7 +186,12 @@ if [ IsOptionalHaikuImagePackageAdded Welcome ] {
 		haiku_userguide_tr
 		haiku_userguide_uk
 		haiku_userguide_zh_cn
-		haiku_welcome
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# R5 (owner, 10 Dec 2026): no haiku_welcome; it points to Haiku's site and bug
+# tracker. The "welcome" command opens the R5 website (data/bin/welcome).
+# SPDX-SnippetEnd
 		;
 
 # SPDX-SnippetBegin

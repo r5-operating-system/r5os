@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-10 - The welcome guide points to R5, not Haiku
+
+- **Problem:** the image carried Haiku's welcome guide (the `haiku_welcome` package in every language, plus R5's copy of `welcome_en.html`). It sends people to haiku-os.org, the Haiku community and the Haiku bug tracker, so Alpha 1 testers could report R5 bugs to Haiku (found by the Gemini pre-release check).
+- **What changed (owner, 10 Dec 2026):** `haiku_welcome` is out of `OptionalPackages`, and `distro/welcome` and its package line are removed. The `welcome` command (`distro/rest/data/bin/welcome`) opens https://r5-operating-system.github.io/. `scripts/apply-welcome.py` now copies only the R5Book.
+- **Limits:** Haiku's user guide (`haiku_userguide_*`) and the `userguide` and `quicktour` commands stay; they describe Haiku.
+- **Tested:** in the Alpha 1 stick build; see the stick entry.
+
 ## 2026-12-10 - R5 2026.1 Alpha 1 (build 10101)
 
 - **What changed:** `distro/VERSION` is `2026.1-alpha1` and `distro/BUILD` is 10101, as `docs/design/INSTALL-UPDATE.md` names the first release. What's new has its own section for it. About R5, What's new and the package versions (`r1~beta6_r5_10101_2026.1-alpha1-1`) follow from those two files.
