@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Notifications is a launcher that opens the Notifications page of Settings
+# (issue #4615, docs/design/SETTINGS-LAUNCHERS.md). This Jamfile replaces
+# Haiku's; Notifications.rdef there (signature and icon) is kept. Haiku's
+# window sources stay in the tree and are not built.
+
+SubDir HAIKU_TOP src preferences notifications ;
+
+Application Notifications :
+	NotificationsLauncher.cpp
+	: be libr5ui.so localestub [ TargetLibstdc++ ]
+	: Notifications.rdef
+	;
+
+DoCatalogs Notifications :
+	x-vnd.Haiku-Notifications
+	:
+	NotificationsLauncher.cpp
+	;

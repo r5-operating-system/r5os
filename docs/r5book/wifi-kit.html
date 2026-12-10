@@ -25,7 +25,7 @@
 			<span class="kit-label">libr5wifi.so</span>
 			<h1>The Wi-Fi Kit</h1>
 			<p><code class="inline">libr5wifi.so</code> holds the Wi-Fi panel and the state machine that runs it.
-			The WiFi program puts that panel in a window, and the Wi-Fi page in Settings is the same panel. Your
+			The Wi-Fi page in Settings is that panel (the WiFi program only opens that page). Your
 			program can show it as well, or drive Wi-Fi through the state machine and draw nothing. The code
 			comes from air/OS and is MIT.</p>
 		</section>
@@ -40,14 +40,14 @@
 				<li><a href="#list">Scan results</a> &mdash; Network list and signal views.</li>
 				<li><a href="#roster">BNetworkRoster</a> &mdash; R5 additions on Haiku's roster.</li>
 				<li><a href="#link">The link</a> &mdash; Wi-Fi standard, channel width, streams, and rates.</li>
-				<li><a href="#settings">Where users see it</a> &mdash; Settings page and WiFi program.</li>
+				<li><a href="#settings">Where users see it</a> &mdash; the Settings page.</li>
 			</ul>
 		</nav>
 
 		<table class="facts">
 			<tr><th>Declared in</th><td>&lt;R5WiFi.h&gt;, &lt;R5WiFiView.h&gt;, &lt;R5WiFiListView.h&gt;, &lt;R5WiFiJoinOther.h&gt;, &lt;R5WiFiGlyphs.h&gt;, &lt;R5WiFiNetworkList.h&gt;</td></tr>
 			<tr><th>Library</th><td>libr5wifi.so (link be, bnetapi and libr5wifi.so)</td></tr>
-			<tr><th>Source</th><td>distro/wifi/lib; the WiFi program in distro/wifi/app</td></tr>
+			<tr><th>Source</th><td>distro/wifi/lib; the WiFi launcher in distro/wifi/app</td></tr>
 			<tr><th>Contract</th><td>docs/LIBR5.md</td></tr>
 		</table>
 
@@ -82,7 +82,7 @@
 				<figcaption><span>The Wi-Fi page in Settings, on a computer without a Wi-Fi adapter</span><span class="badge-shot">Screenshot</span></figcaption>
 			</figure>
 			<div class="member"><div class="sig">WiFiView(bool settingsPage = false);</div>
-				<p>With <code class="inline">false</code> the view looks like the WiFi program, with the large icon,
+				<p>With <code class="inline">false</code> the view looks like a program window, with the large icon,
 				window insets and Join as the window's default button. A Settings page passes
 				<code class="inline">true</code> and gets neither the icon nor the insets. The connect window always
 				has its own Connect button.</p></div>
