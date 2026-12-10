@@ -239,8 +239,31 @@ IMAPProtocol::SyncMessages()
 status_t
 IMAPProtocol::MarkMessageAsRead(const entry_ref& ref, read_flags flags)
 {
-	printf("IMAP: mark as read %s: %d\n", ref.name, flags);
-	return B_ERROR;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Read or unread goes to the server at once, as \Seen, on the worker
+	// that checks the folder; not only at the next full check (code
+	// review W1, Dec 2026).
+	MutexLocker locker(fWorkerLock);
+	IMAPFolder* folder = _FolderFor(ref.directory);
+	if (folder == NULL || folder->Ref().device != ref.device)
+		return B_ENTRY_NOT_FOUND;
+
+	uint32 uid;
+	status_t status = folder->GetMessageUID(ref, uid);
+	if (status != B_OK)
+		return status;
+
+	uint32 newFlags;
+	if (!folder->SetMessageSeen(uid, flags != B_UNREAD, newFlags))
+		return B_OK;
+
+	WorkerMap::const_iterator found = fWorkerMap.find(folder);
+	if (found == fWorkerMap.end())
+		return B_ERROR;
+	return found->second->EnqueueUpdateFlags(*folder, uid, newFlags);
+// SPDX-SnippetEnd
 }
 
 
@@ -257,6 +280,24 @@ IMAPProtocol::MessageReceived(BMessage* message)
 		case B_NODE_MONITOR:
 			_HandleNodeMonitor(message);
 			break;
+
+		case kMsgCheckMailbox:
+		{
+			// A message was moved into this mailbox: its worker fetches
+			// it now (code review W11).
+			const char* name;
+			if (message->FindString("mailbox", &name) != B_OK)
+				break;
+			MutexLocker locker(fWorkerLock);
+			FolderMap::const_iterator folder = fFolders.find(BString(name));
+			WorkerMap::const_iterator worker = folder != fFolders.end()
+				? fWorkerMap.find(folder->second) : fWorkerMap.end();
+			if (worker != fWorkerMap.end())
+				worker->second->EnqueueCheckMailboxes();
+			else
+				_EnqueueCheckMailboxes();
+			break;
+		}
 // SPDX-SnippetEnd
 
 		default:
@@ -303,10 +344,55 @@ IMAPProtocol::ReadyToRun()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A folder name from the server is safe when it is relative and none of
+	its parts is empty, "." or "..": then the path stays in the account's
+	folder (code review S1, Dec 2026).
+*/
+static bool
+is_safe_folder_name(const BString& name)
+{
+	if (name.IsEmpty() || name.ByteAt(0) == '/')
+		return false;
+
+	int32 start = 0;
+	while (start <= name.Length()) {
+		int32 end = name.FindFirst('/', start);
+		if (end < 0)
+			end = name.Length();
+		BString part;
+		name.CopyInto(part, start, end - start);
+		if (part.IsEmpty() || part == "." || part == "..")
+			return false;
+		for (int32 i = 0; i < part.Length(); i++) {
+			if ((uint8)part.ByteAt(i) < 0x20)
+				return false;
+		}
+		start = end + 1;
+	}
+	return true;
+}
+// SPDX-SnippetEnd
+
+
 IMAPFolder*
 IMAPProtocol::_CreateFolder(const BString& mailbox, const BString& separator)
 {
 	BString name = MailboxToFolderName(mailbox, separator);
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The server chooses the mailbox name: it must stay a path inside the
+	// account's folder (code review S1, Dec 2026).
+	if (!is_safe_folder_name(name)) {
+		fprintf(stderr, "IMAP: refusing mailbox name \"%s\"\n",
+			mailbox.String());
+		return NULL;
+	}
+// SPDX-SnippetEnd
 
 	BPath path(fSettings.Destination());
 	if (path.Append(name.String()) != B_OK) {
@@ -474,16 +560,21 @@ IMAPProtocol::_HandleNodeMonitor(BMessage* message)
 		return;
 	}
 
-	bool trash = toTrash && fSettings.DeleteRemoteWhenLocal();
-	if (source->DetachMessage(oldRef, uid, trash) != B_OK)
-		return;
-
 	if (target != NULL) {
+		// The move is kept on disk until the server did it (code review
+		// L6, Dec 2026).
 		entry_ref movedRef(device, to, name);
+		if (source->DetachMessageForMove(oldRef, uid, target->MailboxName(),
+				movedRef) != B_OK)
+			return;
 		if (_EnqueueMove(*source, uid, &movedRef, target) != B_OK)
 			source->RestoreMessage(uid, movedRef);
 		return;
 	}
+
+	bool trash = toTrash && fSettings.DeleteRemoteWhenLocal();
+	if (source->DetachMessage(oldRef, uid, trash) != B_OK)
+		return;
 
 	if (!trash)
 		return;

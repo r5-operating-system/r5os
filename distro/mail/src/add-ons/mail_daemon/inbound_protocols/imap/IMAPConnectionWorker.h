@@ -60,6 +60,10 @@ public:
 			status_t			EnqueueMoveMessage(IMAPFolder& folder,
 									uint32 uid, const entry_ref* movedRef,
 									IMAPFolder* target);
+			// As above, the target by its mailbox name; empty: the Trash.
+			status_t			EnqueueMoveMessageTo(IMAPFolder& folder,
+									uint32 uid, const entry_ref* movedRef,
+									const BString& target);
 // SPDX-SnippetEnd
 
 	// Handler listener

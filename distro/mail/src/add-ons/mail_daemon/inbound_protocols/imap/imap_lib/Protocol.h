@@ -68,6 +68,11 @@ public:
 
 			status_t			InitCheck() const;
 			size_t				BytesBuffered() const { return fSize; }
+			// A read from the socket waits at most this long, then fails
+			// with B_TIMED_OUT (code review S5). B_INFINITE_TIMEOUT: as
+			// long as it takes.
+			void				SetTimeout(bigtime_t timeout)
+									{ fTimeout = timeout; }
 
 	virtual	ssize_t				Read(void* buffer, size_t size);
 	virtual	ssize_t				Write(const void* buffer, size_t size);
@@ -78,6 +83,7 @@ private:
 			size_t				fBufferSize;
 			size_t				fPosition;
 			size_t				fSize;
+			bigtime_t			fTimeout;
 };
 // SPDX-SnippetEnd
 

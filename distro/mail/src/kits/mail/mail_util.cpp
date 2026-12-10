@@ -119,7 +119,12 @@ handle_non_rfc2047_encoding(char **buffer, size_t *bufferLength,
 	{
 		if (string[i] & 0x80)
 		{
-			if ((string[i + 1] & 0x80) == 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The last byte has no byte after it (code review S4, Dec 2026).
+			if (i + 1 >= length || (string[i + 1] & 0x80) == 0)
+// SPDX-SnippetEnd
 				singletons++;
 			else doubles++;
 			i++;
@@ -138,6 +143,13 @@ handle_non_rfc2047_encoding(char **buffer, size_t *bufferLength,
 
 		if (convert_to_utf8(B_ISO1_CONVERSION, string, &length,dest,
 			&destLength, &state) == B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The buffer is the caller's malloc() buffer (see
+			// rfc2047_to_utf8()); the converted text replaces it.
+			free(*buffer);
+// SPDX-SnippetEnd
 			*buffer = dest;
 			*bufferLength = destBufferLength;
 			*sourceLength = destLength;
@@ -438,10 +450,20 @@ rfc2047_to_utf8(char **bufp, size_t *bufLen, size_t strLen)
 		bool base64encoded = toupper(*encoding) == 'B';
 
 		uint32 convertID = B_MAIL_NULL_CONVERSION;
-		char charsetName[cLen + 1];
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The mail chooses the length of the name: a fixed buffer, and a
+		// longer name is an unknown character set (code review S4, Dec 2026).
+		char charsetName[65];
+		if (cLen >= sizeof(charsetName))
+			cLen = 0;
 		memcpy(charsetName, charset, cLen);
 		charsetName[cLen] = '\0';
-		if (strcasecmp(charsetName, "us-ascii") == 0) {
+		if (cLen == 0) {
+			// unidentified, below
+		} else if (strcasecmp(charsetName, "us-ascii") == 0) {
+// SPDX-SnippetEnd
 			convertID = B_MAIL_US_ASCII_CONVERSION;
 		} else if (strcasecmp(charsetName, "utf-8") == 0) {
 			convertID = B_MAIL_UTF8_CONVERSION;
@@ -471,9 +493,21 @@ rfc2047_to_utf8(char **bufp, size_t *bufLen, size_t strLen)
 		srcLen = !base64encoded ? decode_qp(src, src, srcLen, 1)
 			: decode_base64(src, src, srcLen);
 
-		// allocate space for the converted text
-		int32 dstLen = end-string + *bufLen-strLen;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Room for the converted text at its largest (four bytes of UTF-8
+		// for each byte); the buffer grows below when the text is longer
+		// than the encoded word was (code review S4, Dec 2026).
+		if (srcLen < 0)
+			srcLen = 0;
+		int32 dstLen = srcLen * 4 + 4;
 		char *dst = (char*)malloc(dstLen);
+		if (dst == NULL) {
+			ret = B_NO_MEMORY;
+			break;
+		}
+// SPDX-SnippetEnd
 		int32 cvLen = srcLen;
 		int32 convState = 0;
 
@@ -525,12 +559,33 @@ rfc2047_to_utf8(char **bufp, size_t *bufLen, size_t strLen)
 		}
 		*/
 		else {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			if (dstLen > end-string) {
-				// copy the string forward...
+				// copy the string forward, into a larger buffer when it
+				// does not fit (code review S4, Dec 2026)
+				size_t newLength = strLen + (string + dstLen - end);
+				if (newLength + 1 > *bufLen) {
+					size_t stringOffset = string - head;
+					size_t endOffset = end - head;
+					char* larger = (char*)realloc(*bufp, newLength + 1);
+					if (larger == NULL) {
+						free(dst);
+						ret = B_NO_MEMORY;
+						break;
+					}
+					*bufp = larger;
+					*bufLen = newLength + 1;
+					head = larger;
+					string = head + stringOffset;
+					end = head + endOffset;
+				}
 				memmove(string+dstLen, end, strLen - (end-head) + 1);
-				strLen += string+dstLen - end;
+				strLen = newLength;
 				end = string + dstLen;
 			}
+// SPDX-SnippetEnd
 
 			memcpy(string, dst, dstLen);
 			string += dstLen;
@@ -1468,10 +1523,22 @@ extract_from_header(const BString& header, const BString& field,
 		crPos++;
 	}
 
-	size_t bufferSize = target.Length();
-	char* buffer = target.LockBuffer(bufferSize);
-	size_t length = rfc2047_to_utf8(&buffer, &bufferSize, bufferSize);
-	target.UnlockBuffer(length);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// rfc2047_to_utf8() may replace or grow the buffer with malloc() and
+	// realloc(): give it one of its own, not the BString's (code review S4,
+	// Dec 2026).
+	size_t bufferSize = target.Length() + 1;
+	char* buffer = (char*)malloc(bufferSize);
+	if (buffer == NULL)
+		return B_NO_MEMORY;
+	memcpy(buffer, target.String(), bufferSize);
+	ssize_t length = rfc2047_to_utf8(&buffer, &bufferSize, target.Length());
+	if (length >= 0)
+		target.SetTo(buffer, length);
+	free(buffer);
+// SPDX-SnippetEnd
 
 	trim_white_space(target);
 

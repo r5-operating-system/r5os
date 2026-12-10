@@ -143,6 +143,15 @@ public:
 		return true;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	//! The command will not run: whoever waits for it is told (C7).
+	virtual void Abort(status_t error)
+	{
+	}
+// SPDX-SnippetEnd
+
 	bool IsContinuation() const
 	{
 		return fContinuation;
@@ -240,6 +249,20 @@ public:
 	{
 		return fEntries.empty();
 	}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	virtual void Abort(status_t error)
+	{
+		// A message that waits for its body does not wait forever (code
+		// review C7, Dec 2026).
+		MessageUIDList::const_iterator iterator = fEntries.begin();
+		for (; iterator != fEntries.end(); iterator++)
+			fFolder.StoringBodyFailed(entry_ref(), *iterator, error);
+		fEntries.clear();
+	}
+// SPDX-SnippetEnd
 
 	virtual bool FetchData(uint32 fetchFlags, BDataIO& stream, size_t& length)
 	{
@@ -346,9 +369,26 @@ public:
 		fFolders(5),
 		fState(INIT),
 		fFolder(NULL),
-		fMailbox(NULL)
+		fMailbox(NULL),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		fTotalEntries(0),
+		fTotalBytes(0)
 	{
 	}
+
+	~CheckMailboxesCommand()
+	{
+		// The fetches that were not queued yet are this command's (C7).
+		if (fState != DONE) {
+			for (int32 i = 0; i < fFetchCommands.CountItems(); i++) {
+				fFetchCommands.ItemAt(i)->Abort(B_CANCELED);
+				delete fFetchCommands.ItemAt(i);
+			}
+		}
+	}
+// SPDX-SnippetEnd
 
 	virtual status_t Process(IMAPConnectionWorker& worker)
 	{
@@ -483,6 +523,16 @@ private:
 		IMAPFolder::UIDFlagsList flagUpdates;
 		fFolder->TakeServerChanges(trashUIDs, flagUpdates);
 
+		// Moves to another folder that were queued when mail_daemon quit
+		// (code review L6, Dec 2026).
+		IMAPFolder::PendingMoveList moves;
+		fFolder->TakeMoveReplays(moves);
+		for (size_t i = 0; i < moves.size(); i++) {
+			if (worker.EnqueueMoveMessageTo(*fFolder, moves[i].uid,
+					&moves[i].movedRef, moves[i].target) != B_OK)
+				fFolder->RestoreMessage(moves[i].uid, moves[i].movedRef);
+		}
+
 		for (size_t i = 0; i < flagUpdates.size(); i++) {
 			worker.EnqueueUpdateFlags(*fFolder, flagUpdates[i].first,
 				flagUpdates[i].second);
@@ -573,12 +623,14 @@ private:
 class MoveMessageCommand : public WorkerCommand {
 public:
 	MoveMessageCommand(IMAPFolder& folder, uint32 uid,
-		const entry_ref* movedRef, IMAPFolder* target)
+		const entry_ref* movedRef, const BString& target)
 		:
 		fFolder(folder),
 		fTarget(target),
 		fUID(uid)
 	{
+		// The target by its name, not by its folder object: a move kept
+		// from before a restart is sent the same way (code review L6).
 		if (movedRef != NULL)
 			fMovedRef = *movedRef;
 	}
@@ -591,8 +643,8 @@ public:
 		BString destination;
 		status_t status = workerPrivate.SelectMailbox(fFolder);
 		if (status == B_OK) {
-			if (fTarget != NULL)
-				destination = fTarget->MailboxName();
+			if (!fTarget.IsEmpty())
+				destination = fTarget;
 			else
 				status = workerPrivate.TrashMailbox(destination);
 		}
@@ -600,7 +652,7 @@ public:
 		if (status == B_OK) {
 			IMAP::MessageUIDList uids;
 			uids.push_back(fUID);
-			if (fTarget == NULL && destination == fFolder.MailboxName()) {
+			if (fTarget.IsEmpty() && destination == fFolder.MailboxName()) {
 				status = protocol.ExpungeMessages(uids);
 				if (status == B_NOT_SUPPORTED) {
 					// No UIDPLUS: marked deleted, as before.
@@ -616,18 +668,24 @@ public:
 
 		if (status == B_OK) {
 			fFolder.MoveDone(fUID);
-			if (fTarget != NULL) {
+			if (!fTarget.IsEmpty()) {
 				// Only the person's own file; it may have changed since.
 				if (IMAPFolder::IsOwn(fMovedRef))
 					BEntry(&fMovedRef).Remove();
-				worker.EnqueueCheckMailboxes();
+				// The worker that checks the target fetches the message
+				// there; it may be another one (code review W11, Dec
+				// 2026). Through the protocol's looper: a worker never
+				// takes its worker lock.
+				BMessage check(kMsgCheckMailbox);
+				check.AddString("mailbox", fTarget);
+				worker.Owner().PostMessage(&check);
 			}
 			return B_OK;
 		}
 
 		fprintf(stderr, "IMAP: moving message %" B_PRIu32 " of %s failed: "
 			"%s\n", fUID, fFolder.MailboxName().String(), strerror(status));
-		if (fTarget != NULL)
+		if (!fTarget.IsEmpty())
 			fFolder.RestoreMessage(fUID, fMovedRef);
 		else
 			fFolder.MoveFailed(fUID);
@@ -641,7 +699,7 @@ public:
 
 private:
 	IMAPFolder&				fFolder;
-	IMAPFolder*				fTarget;
+	BString					fTarget;
 	entry_ref				fMovedRef;
 	uint32					fUID;
 };
@@ -813,8 +871,15 @@ IMAPConnectionWorker::Quit()
 {
 	printf("IMAP: worker %p: enqueue quit\n", this);
 	BAutolock qlocker(fQueueLocker);
-	while (!fPendingCommands.IsEmpty())
-		delete(fPendingCommands.RemoveItemAt(0));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	while (!fPendingCommands.IsEmpty()) {
+		WorkerCommand* command = fPendingCommands.RemoveItemAt(0);
+		command->Abort(B_CANCELED);
+		delete command;
+	}
+// SPDX-SnippetEnd
 	_EnqueueCommand(new QuitCommand());
 }
 
@@ -881,6 +946,21 @@ IMAPConnectionWorker::EnqueueMoveMessage(IMAPFolder& folder, uint32 uid,
 {
 	// Called on the looper thread: only looks, creates no mailbox, and
 	// never takes fLocker, which a command holds while on the network.
+	{
+		BAutolock locker(fMailboxesLocker);
+		if (fMailboxes.find(&folder) == fMailboxes.end())
+			return B_ENTRY_NOT_FOUND;
+	}
+
+	return _EnqueueCommand(new MoveMessageCommand(folder, uid, movedRef,
+		target != NULL ? target->MailboxName() : BString()));
+}
+
+
+status_t
+IMAPConnectionWorker::EnqueueMoveMessageTo(IMAPFolder& folder, uint32 uid,
+	const entry_ref* movedRef, const BString& target)
+{
 	{
 		BAutolock locker(fMailboxesLocker);
 		if (fMailboxes.find(&folder) == fMailboxes.end())
@@ -978,8 +1058,14 @@ IMAPConnectionWorker::_Worker()
 		}
 
 		status = command->Process(*this);
-		if (status != B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (status != B_OK) {
+			command->Abort(status);
 			break;
+		}
+// SPDX-SnippetEnd
 
 		if (!command->IsDone()) {
 			deleter.Detach();
@@ -988,6 +1074,21 @@ IMAPConnectionWorker::_Worker()
 			_EnqueueCommand(command);
 		}
 	}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The worker ends: what is still queued will not run, and was leaked
+	// (code review C7, Dec 2026).
+	{
+		BAutolock qlocker(fQueueLocker);
+		while (!fPendingCommands.IsEmpty()) {
+			WorkerCommand* command = fPendingCommands.RemoveItemAt(0);
+			command->Abort(status != B_OK ? status : B_CANCELED);
+			delete command;
+		}
+	}
+// SPDX-SnippetEnd
 
 	fOwner.WorkerQuit(this);
 	return status;
@@ -1228,9 +1329,12 @@ IMAPConnectionWorker::_Connect()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+		// The password is wiped once the login is done (code review P1).
+		BString password = fSettings.Password();
 		status = fProtocol.Connect(fSettings.ServerAddress(),
-			fSettings.Username(), fSettings.Password(), fSettings.UseSSL(),
+			fSettings.Username(), password, fSettings.UseSSL(),
 			fSettings.UseStartTLS());
+		IMAP::wipe_string(password);
 // SPDX-SnippetEnd
 		if (status == B_OK)
 			break;

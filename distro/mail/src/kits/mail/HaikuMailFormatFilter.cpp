@@ -114,6 +114,16 @@ HaikuMailFormatFilter::HeaderFetched(entry_ref& ref, BFile& file,
 	BString header;
 	off_t size;
 	if (file.GetSize(&size) == B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Only the header, not the whole message: a message of a gigabyte
+		// is not read into memory to find its subject (code review S10,
+		// Dec 2026). 256 KiB holds any real header.
+		static const off_t kMaxHeaderSize = 256 * 1024;
+		if (size > kMaxHeaderSize)
+			size = kMaxHeaderSize;
+// SPDX-SnippetEnd
 		char* buffer = header.LockBuffer(size);
 		if (buffer == NULL)
 			return B_NO_MEMORY;
@@ -125,6 +135,17 @@ HaikuMailFormatFilter::HeaderFetched(entry_ref& ref, BFile& file,
 			return B_IO_ERROR;
 
 		header.UnlockBuffer(size);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The header ends at the first empty line (RFC 5322, 2.1).
+		int32 end = header.FindFirst("\r\n\r\n");
+		int32 bareEnd = header.FindFirst("\n\n");
+		if (end < 0 || (bareEnd >= 0 && bareEnd < end))
+			end = bareEnd;
+		if (end >= 0)
+			header.Truncate(end + 1);
+// SPDX-SnippetEnd
 	}
 
 	for (int i = 0; gDefaultFields[i].rfc_name; ++i) {
@@ -160,9 +181,17 @@ HaikuMailFormatFilter::HeaderFetched(entry_ref& ref, BFile& file,
 	// Message::RenderTo which does a similar thing for outgoing messages.
 	BString name = attributes.FindString(B_MAIL_ATTR_SUBJECT);
 	SubjectToThread(name); // Extract the core subject words.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Messages without a subject are not one thread: they get no
+	// MAIL:thread, and "No Subject" only in the file name (code review W5,
+	// Dec 2026).
 	if (name.Length() <= 0)
 		name = "No Subject";
-	attributes.AddString(B_MAIL_ATTR_THREAD, name);
+	else
+		attributes.AddString(B_MAIL_ATTR_THREAD, name);
+// SPDX-SnippetEnd
 
 	// Convert the date into a year-month-day fixed digit width format, so that
 	// sorting by file name will give all the messages with the same subject in

@@ -10,6 +10,11 @@
 #include <stdlib.h>
 
 #include <AutoDeleter.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Security.h>
+// SPDX-SnippetEnd
 
 
 #define DEBUG_IMAP_HANDLER
@@ -163,11 +168,65 @@ LoginCommand::LoginCommand(const char* user, const char* password)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Appends \a text as an IMAP quoted string (RFC 3501, 4.3): '\\' and '"'
+	escaped. A line break or a NUL byte cannot be in one and would end the
+	command: false, and the command is not sent (code review S7, Dec 2026).
+*/
+bool
+append_quoted(BString& command, const char* text)
+{
+	if (text == NULL)
+		text = "";
+	command << '"';
+	for (const char* c = text; *c != '\0'; c++) {
+		if (*c == '\r' || *c == '\n')
+			return false;
+		if (*c == '\\' || *c == '"')
+			command << '\\';
+		command << *c;
+	}
+	command << '"';
+	return true;
+}
+
+
+void
+wipe_string(BString& string)
+{
+	int32 length = string.Length();
+	if (length > 0) {
+		char* buffer = string.LockBuffer(length);
+		if (buffer != NULL)
+			BSecurityKit::BSecureBuffer::WipeMemory(buffer, length);
+		string.UnlockBuffer(0);
+	}
+	string.Truncate(0);
+}
+// SPDX-SnippetEnd
+
+
 BString
 LoginCommand::CommandString()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A password with '"' or '\\' logs in; one with a line break does not
+	// become a second command (code review S7).
 	BString command = "LOGIN ";
-	command << "\"" << fUser << "\" " << "\"" << fPassword << "\"";
+	if (!append_quoted(command, fUser)) {
+		wipe_string(command);
+		return "";
+	}
+	command << ' ';
+	if (!append_quoted(command, fPassword)) {
+		wipe_string(command);
+		return "";
+	}
+// SPDX-SnippetEnd
 
 	return command;
 }
@@ -231,7 +290,13 @@ IDCommand::CommandString()
 {
 	BString command = "ID";
 	// Don't be shy, share some info about this IMAP client:
-	command << " (\"name\" \"IMAP mail_daemon add-on\" \"os\" \"Haiku\")";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The product's name (AGENTS.md, code review R6, Dec 2026).
+	command << " (\"name\" \"IMAP mail_daemon add-on\" \"os\" "
+		"\"R5 Operating System\")";
+// SPDX-SnippetEnd
 	return command;
 }
 
@@ -242,7 +307,12 @@ IDCommand::HandleUntagged(Response& response)
 	if (response.IsCommand("ID") && response.IsListAt(1)) {
 		puts("IMAP server info:");
 		ArgumentList& list = response.ListAt(1);
-		for (int32 i = 0; i < list.CountItems(); i += 2) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Pairs only: an odd last item has no value (code review S6).
+		for (int32 i = 0; i + 1 < list.CountItems(); i += 2) {
+// SPDX-SnippetEnd
 			printf("  %s: %s\n",
 				list.ItemAt(i)->ToString().String(),
 				list.ItemAt(i + 1)->ToString().String());
@@ -280,9 +350,14 @@ SelectCommand::CommandString()
 	if (fMailboxName == "")
 		return "";
 
-	BString command = "SELECT \"";
-	command += fMailboxName;
-	command += "\"";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The server named the mailbox: quoted properly (code review S7).
+	BString command = "SELECT ";
+	if (!append_quoted(command, fMailboxName))
+		return "";
+// SPDX-SnippetEnd
 	return command;
 }
 
@@ -730,12 +805,17 @@ BString
 ListCommand::CommandString()
 {
 	BString command = _Command();
-	command += " \"\" \"";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The prefix quoted like every mailbox name (code review S7).
+	BString pattern = "*";
 	if (fPrefix != NULL)
-		command << fEncoding.Encode(fPrefix) << "%";
-	else
-		command += "*";
-	command += "\"";
+		pattern = fEncoding.Encode(fPrefix) << "%";
+	command += " \"\" ";
+	if (!append_quoted(command, pattern))
+		return "";
+// SPDX-SnippetEnd
 
 	return command;
 }
@@ -806,9 +886,13 @@ SubscribeCommand::SubscribeCommand(const char* mailboxName)
 BString
 SubscribeCommand::CommandString()
 {
-	BString command = "SUBSCRIBE \"";
-	command += fMailboxName;
-	command += "\"";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BString command = "SUBSCRIBE ";
+	if (!append_quoted(command, fMailboxName))
+		return "";
+// SPDX-SnippetEnd
 	return command;
 }
 
@@ -826,9 +910,13 @@ UnsubscribeCommand::UnsubscribeCommand(const char* mailboxName)
 BString
 UnsubscribeCommand::CommandString()
 {
-	BString command = "UNSUBSCRIBE \"";
-	command += fMailboxName;
-	command += "\"";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BString command = "UNSUBSCRIBE ";
+	if (!append_quoted(command, fMailboxName))
+		return "";
+// SPDX-SnippetEnd
 	return command;
 }
 
@@ -848,9 +936,13 @@ GetQuotaCommand::GetQuotaCommand(const char* mailboxName)
 BString
 GetQuotaCommand::CommandString()
 {
-	BString command = "GETQUOTAROOT \"";
-	command += fMailboxName;
-	command += "\"";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BString command = "GETQUOTAROOT ";
+	if (!append_quoted(command, fMailboxName))
+		return "";
+// SPDX-SnippetEnd
 	return command;
 }
 
@@ -864,6 +956,13 @@ GetQuotaCommand::HandleUntagged(Response& response)
 	const ArgumentList& arguments = response.ListAt(2);
 	if (!arguments.EqualsAt(0, "STORAGE"))
 		return false;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Used and total are both there, as numbers (code review S6).
+	if (!arguments.IsNumberAt(1) || !arguments.IsNumberAt(2))
+		return false;
+// SPDX-SnippetEnd
 
 	fUsedStorage = (uint64)arguments.NumberAt(1) * 1024;
 	fTotalStorage = (uint64)arguments.NumberAt(2) * 1024;
@@ -933,7 +1032,9 @@ BString
 MoveCommand::CommandString()
 {
 	BString command = "UID MOVE ";
-	command << fUIDSet << " \"" << fMailboxName << "\"";
+	command << fUIDSet << ' ';
+	if (!append_quoted(command, fMailboxName))
+		return "";
 	return command;
 }
 
@@ -951,7 +1052,9 @@ BString
 CopyCommand::CommandString()
 {
 	BString command = "UID COPY ";
-	command << fUIDSet << " \"" << fMailboxName << "\"";
+	command << fUIDSet << ' ';
+	if (!append_quoted(command, fMailboxName))
+		return "";
 	return command;
 }
 
@@ -1041,8 +1144,9 @@ CreateCommand::CreateCommand(const char* mailboxName)
 BString
 CreateCommand::CommandString()
 {
-	BString command = "CREATE \"";
-	command << fMailboxName << "\"";
+	BString command = "CREATE ";
+	if (!append_quoted(command, fMailboxName))
+		return "";
 	return command;
 }
 // SPDX-SnippetEnd
