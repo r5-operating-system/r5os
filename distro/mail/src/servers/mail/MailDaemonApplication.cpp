@@ -15,7 +15,9 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <algorithm>
+#include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 // SPDX-SnippetEnd
 
 #include <Beep.h>
@@ -56,6 +58,21 @@ static const uint32 kMsgStartAutoCheck = 'stAC';
 // B_TIME_TYPE); it stays pending until then (docs/design/MAIL.md, decision
 // 28).
 static const char* kSendAtAttribute = "MAIL:send_at";
+// Sendan, the default program for mail (docs/design/MAIL.md, decision 11).
+static const char* kMailProgramSignature = "application/x-vnd.R5-Sendan";
+
+
+/*!	A query of all volumes finds the mail of every account on the
+	computer: only this account's own files count (code review P4, Dec
+	2026), as Sendan's is_own_mail() and IMAPFolder::IsOwn().
+*/
+static bool
+is_own_mail(BNode& node)
+{
+	struct stat st;
+	return node.GetStat(&st) == B_OK && S_ISREG(st.st_mode)
+		&& st.st_uid == geteuid();
+}
 // SPDX-SnippetEnd
 static const uint32 kMsgAutoCheck = 'moto';
 
@@ -313,6 +330,17 @@ MailDaemonApplication::MessageReceived(BMessage* msg)
 			break;
 
 		case kMsgSendMessages:	// send messages
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The wake-up for a message to send later has fired: a runner
+			// that sends once is gone after it (code review L4, Dec 2026).
+			if (msg->GetBool("send later wake-up", false)) {
+				delete fSendLaterRunner;
+				fSendLaterRunner = NULL;
+				fSendLaterAt = 0;
+			}
+// SPDX-SnippetEnd
 			SendPendingMessages(msg);
 			break;
 
@@ -424,6 +452,29 @@ MailDaemonApplication::MessageReceived(BMessage* msg)
 					entry_ref ref;
 					msg->FindInt32("device", &ref.device);
 					msg->FindInt64("directory", &ref.directory);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					// Only this account's own mail counts (code review P4).
+					// A removed file cannot be asked: its folder can.
+					const char* name;
+					if (opcode == B_ENTRY_CREATED
+						&& msg->FindString("name", &name) == B_OK) {
+						ref.set_name(name);
+						BNode node(&ref);
+						if (!is_own_mail(node))
+							return;
+					} else if (opcode == B_ENTRY_REMOVED) {
+						node_ref folderRef;
+						folderRef.device = ref.device;
+						folderRef.node = ref.directory;
+						BDirectory folder(&folderRef);
+						struct stat st;
+						if (folder.GetStat(&st) != B_OK
+							|| st.st_uid != geteuid())
+							return;
+					}
+// SPDX-SnippetEnd
 					BEntry entry(&ref);
 
 					if (!_IsEntryInTrash(entry)) {
@@ -577,6 +628,12 @@ MailDaemonApplication::SendPendingMessages(BMessage* msg)
 					snooze(1000);
 				if (!_IsPending(node))
 					continue;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				if (!is_own_mail(node))
+					continue;
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -612,6 +669,8 @@ MailDaemonApplication::SendPendingMessages(BMessage* msg)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 		BNode node(&entry);
+		if (!is_own_mail(node))
+			return;
 		time_t sendAt = 0;
 		if (_SendAt(node, &sendAt) && sendAt > now) {
 			_ScheduleSendLater(sendAt, false);
@@ -623,8 +682,10 @@ MailDaemonApplication::SendPendingMessages(BMessage* msg)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	// A look at all accounts sees every message that waits, also one that
+	// only looks at those (code review L4, Dec 2026).
 	if (!msg->HasString("message_path"))
-		_ScheduleSendLater(next, allAccounts && !laterOnly);
+		_ScheduleSendLater(next, allAccounts);
 // SPDX-SnippetEnd
 
 	std::map<int32, send_mails_info>::iterator iterator = messages.begin();
@@ -685,15 +746,21 @@ MailDaemonApplication::MakeMimeTypes(bool remakeMIMETypes)
 				true, false, 70);
 			mime.SetAttrInfo(&info);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Sendan opens mail, also before it was ever started (code
+			// review W10, Dec 2026); Haiku Mail stays in "Open with".
 			if (i == 0) {
 				mime.SetShortDescription("E-mail");
 				mime.SetLongDescription("Electronic Mail Message");
-				mime.SetPreferredApp("application/x-vnd.Be-MAIL");
+				mime.SetPreferredApp(kMailProgramSignature);
 			} else {
 				mime.SetShortDescription("Partial E-mail");
 				mime.SetLongDescription("A Partially Downloaded E-mail");
-				mime.SetPreferredApp("application/x-vnd.Be-MAIL");
+				mime.SetPreferredApp(kMailProgramSignature);
 			}
+// SPDX-SnippetEnd
 		}
 	}
 }
@@ -887,6 +954,13 @@ MailDaemonApplication::_InitNewMessagesCount()
 
 		BEntry entry;
 		while (query->GetNextEntry(&entry) == B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			BNode node(&entry);
+			if (!is_own_mail(node))
+				continue;
+// SPDX-SnippetEnd
 			if (!_IsEntryInTrash(entry))
 				fNewMessages++;
 		}
@@ -992,6 +1066,7 @@ MailDaemonApplication::_ScheduleSendLater(time_t when, bool replace)
 		return;
 	BMessage sendLater(kMsgSendMessages);
 	sendLater.AddBool("send later only", true);
+	sendLater.AddBool("send later wake-up", true);
 	bigtime_t delay = (bigtime_t)std::max((time_t)1, when - now) * 1000000;
 	fSendLaterRunner = new BMessageRunner(be_app_messenger, &sendLater, delay,
 		1);

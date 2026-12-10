@@ -77,7 +77,8 @@ SocketReader::SocketReader(BDataIO& stream, size_t bufferSize)
 	fBuffer(new(std::nothrow) uint8[bufferSize]),
 	fBufferSize(bufferSize),
 	fPosition(0),
-	fSize(0)
+	fSize(0),
+	fTimeout(B_INFINITE_TIMEOUT)
 {
 }
 
@@ -107,6 +108,14 @@ SocketReader::Read(void* buffer, size_t size)
 		return 0;
 
 	if (fSize == 0) {
+		// A server that stops in the middle of a response does not hang
+		// the worker (code review S5).
+		BAbstractSocket* socket = dynamic_cast<BAbstractSocket*>(&fStream);
+		if (socket != NULL && fTimeout != B_INFINITE_TIMEOUT) {
+			status_t status = socket->WaitForReadable(fTimeout);
+			if (status != B_OK)
+				return status;
+		}
 		if (size >= fBufferSize)
 			return fStream.Read(buffer, size);
 
@@ -513,6 +522,14 @@ Protocol::SendCommand(int32 id, const char* command)
 // SPDX-SnippetEnd
 
 	ssize_t bytesWritten = fSocket->Write(buffer, length);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The line held the password (code review P1, Dec 2026).
+	if (strncasecmp(command, "LOGIN ", 6) == 0
+		|| strncasecmp(command, "AUTHENTICATE ", 13) == 0)
+		wipe_string(line);
+// SPDX-SnippetEnd
 	if (bytesWritten < 0)
 		return bytesWritten;
 
@@ -540,6 +557,13 @@ Protocol::ProcessCommand(Command& command, bigtime_t timeout)
 
 	int32 commandID = NextCommandID();
 	status_t status = SendCommand(commandID, commandString.String());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A login's command holds the password (code review P1).
+	if (dynamic_cast<LoginCommand*>(&command) != NULL)
+		wipe_string(commandString);
+// SPDX-SnippetEnd
 	if (status == B_OK) {
 		fOngoingCommands[commandID] = &command;
 		status = HandleResponse(&command, timeout);
@@ -597,6 +621,11 @@ Protocol::_HandleNextResponse(ResponseParser& parser, Response& response,
 // SPDX-SnippetEnd
 		try {
 			TRACE("S: ");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			fBufferedSocket->SetTimeout(timeout);
+// SPDX-SnippetEnd
 			status_t status = parser.NextResponse(response, timeout);
 			if (status != B_OK) {
 				// we might have lost the connection, clear the connection state
@@ -630,9 +659,21 @@ Protocol::_HandleNextResponse(ResponseParser& parser, Response& response,
 			}
 		} catch (ParseException& exception) {
 			printf("Error during parsing: %s\n", exception.Message());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The rest of the stream cannot be read in step anymore; a
+			// server that sends nonsense forever is not read forever (code
+			// review S5, Dec 2026).
+			_Disconnect();
+			return B_BAD_DATA;
 		} catch (StreamException& exception) {
+			// Also a timeout in the middle of a response: what follows
+			// would be read as a new one.
+			_Disconnect();
 			return exception.Status();
 		}
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT

@@ -18,6 +18,17 @@
 namespace IMAP {
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// \a text as an IMAP quoted string at the end of \a command; false when it
+// holds a line break (code review S7).
+bool append_quoted(BString& command, const char* text);
+// Wipes a string that held a password (code review P1).
+void wipe_string(BString& string);
+// SPDX-SnippetEnd
+
+
 struct MessageEntry {
 	MessageEntry()
 		:
