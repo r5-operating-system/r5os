@@ -32,7 +32,8 @@ scripts/qemu-screenshots.py <copy of r5-os.image> generated/shots-<build> [welco
 | `recovery` | The recovery screen, started from the loader's menu on the disk the installer made |
 | `hero` | The first picture of the website: Settings on Home and the Documents folder side by side, with the floating Deskbar free on the screen (no cut-out of the Deskbar any more) |
 | `settings` | Settings on Home |
-| `deskbar-standard`, `-round`, `-pill`, `-bar` | The four Deskbar styles beside the Theme page; every one floats |
+| `deskbar-standard`, `-round` | The Deskbar of the theme R5 (square) and of R5 Modern (round), beside the Theme page, each theme as it is: no card reads "(changed)" |
+| `deskbar-pill`, `-bar` | The compact and horizontal layouts, beside the Desktop and Deskbar page where they are chosen |
 | `theme`, `windows-r5`, `-modern`, `-classic` | The Theme page under each window look |
 | `glassy` | Writan's glass menu bar, toolbar and side panel over a photo in ShowImage, strength Glassy |
 | `terminal` | Terminal |
