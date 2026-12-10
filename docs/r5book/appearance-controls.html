@@ -46,7 +46,7 @@
 				<li><a href="#BAccentButton">BAccentButton</a> &mdash; The button for the one main action of a window.</li>
 				<li><a href="#BAxisBar">BAxisBar</a> &mdash; A bar that fills from the middle, for a value from -1 to 1.</li>
 				<li><a href="#BColorDots">BColorDots</a> &mdash; A row of colour dots, one chosen.</li>
-				<li><a href="#BColorPicker">BColorPicker</a> &mdash; Lets the person pick any colour, or type it as Hex.</li>
+				<li><a href="#BColorPicker">BColorPicker</a> &mdash; Lets the user pick any colour, or type it as Hex.</li>
 				<li><a href="#BIconView">BIconView</a> &mdash; Shows an icon at its exact pixel size.</li>
 				<li><a href="#BNote">BNote</a> &mdash; A short remark in a rounded box under a form.</li>
 				<li><a href="#BPasswordControl">BPasswordControl</a> &mdash; A password field with an eye that shows or hides it.</li>
@@ -154,7 +154,7 @@ pitch-&gt;SetValue(motion.rotation[0] / 360);</pre>
 				<tr><th>First user</th><td>Theme (accent); Wallpaper (Solid color) is the second</td></tr>
 			</table>
 			<p><code class="inline">BColorDots</code> is a row of round colour dots, and a ring marks the one that is chosen. You hand in the colours. <code class="inline">Value()</code> is the index of the chosen dot, or -1 when there is none.</p>
-			<p>The person chooses a dot with a click or with the left and right arrow keys, and the message goes out once per change. The sizes follow the plain font. A white dot gets a thin edge so that it shows on a light panel.</p>
+			<p>The user chooses a dot with a click or with the left and right arrow keys, and the message goes out once per change. The sizes follow the plain font. A white dot gets a thin edge so that it shows on a light panel.</p>
 
 			<figure class="stage">
 				<div class="shot sys" style="gap:8px"><span style="width:20px;height:20px;border-radius:50%;background:#1b1b1b;display:inline-block;"></span><span style="width:20px;height:20px;border-radius:50%;background:#7a7a7a;display:inline-block;"></span><span style="width:20px;height:20px;border-radius:50%;background:#ffffff;display:inline-block;border:1px solid #bbb;box-sizing:border-box;"></span><span style="width:20px;height:20px;border-radius:50%;background:#8e44ad;display:inline-block;"></span><span style="width:20px;height:20px;border-radius:50%;background:#c0392b;display:inline-block;"></span><span style="width:20px;height:20px;border-radius:50%;background:#e67e22;display:inline-block;"></span><span style="width:20px;height:20px;border-radius:50%;background:#f1c40f;display:inline-block;"></span><span style="width:20px;height:20px;border-radius:50%;background:#27ae60;display:inline-block;"></span><span style="width:20px;height:20px;border-radius:50%;background:#16a085;display:inline-block;"></span><span style="width:20px;height:20px;border-radius:50%;background:#2e86c1;display:inline-block;"></span><span style="width:20px;height:20px;border-radius:50%;background:#336698;display:inline-block;box-shadow:0 0 0 2px var(--panel,#e8e8e8),0 0 0 4px #336698;"></span><span style="width:20px;height:20px;border-radius:50%;background:#283593;display:inline-block;"></span></div>
@@ -163,7 +163,7 @@ pitch-&gt;SetValue(motion.rotation[0] / 360);</pre>
 
 			<div class="use-grid">
 				<div class="use-box yes"><h4>Use it for</h4><p>A choice among a few colours, such as the accent or a solid desktop colour.</p></div>
-				<div class="use-box no"><h4>Not for</h4><p>A colour the person mixes themselves. Use <a href="#BColorPicker">BColorPicker</a> for that.</p></div>
+				<div class="use-box no"><h4>Not for</h4><p>A colour the user mixes themselves. Use <a href="#BColorPicker">BColorPicker</a> for that.</p></div>
 			</div>
 
 			<div class="member"><div class="sig">BColorDots(const char* name, BMessage* message);</div></div>
@@ -193,7 +193,7 @@ dots-&gt;SelectColor(BScreen().DesktopColor());</pre>
 				<tr><th>Derived from</th><td>BControl</td></tr>
 				<tr><th>First user</th><td>Wallpaper, &ldquo;Custom color&hellip;&rdquo;</td></tr>
 			</table>
-			<p><code class="inline">BColorPicker</code> lets the person pick any colour. A field shows saturation and brightness for one hue, with the hue bar beside it. Next to them are a preview and a Hex field.</p>
+			<p><code class="inline">BColorPicker</code> lets the user pick any colour. A field shows saturation and brightness for one hue, with the hue bar beside it. Next to them are a preview and a Hex field.</p>
 			<p>The message goes out at once on a click or drag in the field or the bar, and when a Hex value is entered, as with <code class="inline">BColorControl</code>. There is no OK button, because Settings applies a change at once. <code class="inline">Value()</code> is packed the way <code class="inline">BColorControl</code> packs it.</p>
 
 			<figure class="stage">
@@ -607,7 +607,7 @@ level-&gt;SetValue(motion.acceleration[0], motion.acceleration[2]);</pre>
 				<tr><th>Derived from</th><td>BTextView</td></tr>
 				<tr><th>First user</th><td>Sendan (the compose window). A chat program is the next user</td></tr>
 			</table>
-			<p><code class="inline">BRichTextView</code> is a <code class="inline">BTextView</code> for text a person writes to send: a mail, a chat message. Bold, italic, underline, font, size and colour are the text view's own runs; on top of them come a highlight behind the text, links, bulleted and numbered lists, and the wavy line of the <a href="spelling-kit.html">Spelling Kit</a> under misspelt words. When it is time to send, <code class="inline">GetHTML()</code> and <code class="inline">GetPlainText()</code> give the two parts of a <code class="inline">multipart/alternative</code> message.</p>
+			<p><code class="inline">BRichTextView</code> is a <code class="inline">BTextView</code> for text a user writes to send: a mail, a chat message. Bold, italic, underline, font, size and colour are the text view's own runs; on top of them come a highlight behind the text, links, bulleted and numbered lists, and the wavy line of the <a href="spelling-kit.html">Spelling Kit</a> under misspelt words. When it is time to send, <code class="inline">GetHTML()</code> and <code class="inline">GetPlainText()</code> give the two parts of a <code class="inline">multipart/alternative</code> message.</p>
 			<p>A list item is a paragraph that starts with its label and a tab, so a list survives undo, cut and paste. Return goes on with the list; Return in an empty item ends it. A picture sits in the text as characters of its own: it moves and wraps with the text, and Backspace takes it like a character. Copied or dragged to another program, a picture is its name in brackets; between rich text views it stays a picture (<code class="inline">application/x-vnd.R5-rich-text</code>). The alignment is that of the whole text, because <code class="inline">BTextView</code> lays out every line with one alignment; the HTML repeats it on every paragraph.</p>
 
 			<div class="use-grid">
