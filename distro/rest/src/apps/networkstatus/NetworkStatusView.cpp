@@ -62,6 +62,7 @@
 // SPDX-License-Identifier: MIT
 #include <new>
 #include <OS.h>
+#include <syslog.h>
 #include <R5WiFi.h>
 #include <R5Icons.h>
 #include <R5UI.h>
@@ -182,7 +183,9 @@ deskbar_scan(void* arg)
 {
 	DeskbarWifiRequest* scan = static_cast<DeskbarWifiRequest*>(arg);
 	BNetworkDevice device(scan->device.String());
-	device.Scan(false, false);
+	status_t status = device.Scan(false, false);
+	syslog(LOG_INFO, "deskbar: scan on %s: %s", scan->device.String(),
+		strerror(status));
 	delete scan;
 	return B_OK;
 }
@@ -199,6 +202,8 @@ deskbar_request_scan(const BString& deviceName, bool listEmpty)
 	BNetworkInterface interface(deviceName.String());
 	if ((interface.Flags() & IFF_UP) == 0) {
 		// Scanning would bring the radio back up
+		syslog(LOG_INFO, "deskbar: scan on %s: not asked, the interface is"
+			" down", deviceName.String());
 		return false;
 	}
 	bigtime_t now = system_time();
