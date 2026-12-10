@@ -140,8 +140,7 @@ if want desktop; then
 	both windows-r5
 	$T theme "R5 Modern" light >> /boot/home/users/user/shots-notes.txt 2>&1; sleep 3
 	both windows-modern
-	$T theme "Classic" light >> /boot/home/users/user/shots-notes.txt 2>&1 \
-		|| $T theme "Haiku" light >> /boot/home/users/user/shots-notes.txt 2>&1
+	$T theme "Classic (Haiku)" light >> /boot/home/users/user/shots-notes.txt 2>&1
 	deskbar 1 0 1 1; deskbar_at 3; sleep 3
 	both windows-classic
 	$T theme "R5 Modern" light >> /boot/home/users/user/shots-notes.txt 2>&1

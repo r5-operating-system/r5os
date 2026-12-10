@@ -263,13 +263,20 @@ def main():
                 "/bin/sh /boot/home/users/user/shots-run %s > /boot/home/users/user/shots-run.txt"
                 " 2>&1 &\n" % groups)
 
+    # power_daemon turns the screen off after 10 minutes without input,
+    # and the list takes longer: "never" (docs/POWER.md).
+    with open(os.path.join(stage, "power"), "w", newline="\n") as f:
+        f.write("display_off_on_ac 0\ndisplay_off_on_battery 0\n")
+
     boot = "myfs/home/users/user/config/settings/boot"
     commands = ["mkdir " + boot, "rm " + boot + "/UserBootscript",
                 "cp :%s/UserBootscript %s/UserBootscript" % (stage, boot),
                 "rm myfs/home/users/user/shots-run",
                 "cp :%s/shots-run myfs/home/users/user/shots-run" % stage,
                 "mkdir myfs/home/users/user/shots-demo",
-                "mkdir myfs/home/users/user/shots-demo/Documents"]
+                "mkdir myfs/home/users/user/shots-demo/Documents",
+                "rm myfs/system/settings/power",
+                "cp :%s/power myfs/system/settings/power" % stage]
     for name in sorted(os.listdir(os.path.join(stage, "shots-demo",
                                                "Documents"))):
         commands.append("cp :%s/shots-demo/Documents/%s "
