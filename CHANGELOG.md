@@ -16,6 +16,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Owner's choice (10 Dec 2026):** no link at the old place: "no compatibility links in `/boot/home`" holds for Shared too. The `Shared` links R5 made on the Desktop and in a home are pointed at the new place at every sign-in, and a home that moves out of `/boot/home` gets its links into the old folder changed. A link a person made elsewhere, or a path stored in a program's settings, keeps `/boot/home/Shared` and no longer works; `r5_update_old_home_path()` shipped on 9 Dec and leaves that path as it is.
 - **The kernel:** the rules of #5188 (folders reached by reference) check permission bits, not names; nothing changes there.
 - **Limits:** Recovery still does not offer the shared folder as something to copy (it did not before either, except inside an old administrator home).
+- **Lead review fix:** Login runs as root, so the links it makes in a person's Desktop or home (`Home`, `Shared`, the repointed `Shared` links, and the links `relink_old_home_links()` changes in a home that moves) belonged to root. They now get the person's uid and gid with `fchownat(..., AT_SYMLINK_NOFOLLOW)` right after `symlinkat()`; `own_tree()` does not touch links, so it could not fix them. `ensure_link_in()` had the same problem before this change.
 - **Tested:** not built, not run (child session; the lead builds and runs the QEMU checks).
 
 ## 2026-12-10 - Night round of 9 Dec: built and checked in QEMU before the merge
