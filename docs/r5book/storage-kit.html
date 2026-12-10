@@ -86,7 +86,10 @@ status_t r5_find_documents_directory(BPath* path, bool create = false,
 				not under <code class="inline">/boot/home/users</code> or <code class="inline">/boot/home/Shared</code>,
 				it becomes the same place in the home of the person the program runs as
 				(<code class="inline">find_directory(B_USER_DIRECTORY)</code>), and the result is
-				<code class="inline">true</code>. Any other path stays as it is, and the result is
+				<code class="inline">true</code>. Since 10 Dec 2026 it also maps the old shared folder:
+				<code class="inline">/boot/home/Shared</code>, or a path in it, becomes the same place in
+				<code class="inline">/boot/home/users/Shared</code>, and the result is <code class="inline">true</code>.
+				Any other path stays as it is, and the result is
 				<code class="inline">false</code>. It reads nothing on disk but the home's location.</p></div>
 <pre class="code">BString folder;
 <span class="k">if</span> (settings.FindString(<span class="s">"download path"</span>, &amp;folder) == B_OK
