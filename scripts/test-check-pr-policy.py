@@ -30,7 +30,8 @@ DISTRO_PATH = "distro/demo/src/kits/demo/Demo.cpp"
 
 HEADER = [
 	"/*",
-	" * Copyright 2020, Haiku, Inc. All rights reserved.",
+	# Split so that this file's own header check does not read it as a notice.
+	" * Copy" "right 2020, Haiku, Inc. All rights reserved.",
 	" * Distributed under the terms of the MIT License.",
 	" */",
 	"",
