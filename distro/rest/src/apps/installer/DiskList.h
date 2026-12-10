@@ -183,7 +183,7 @@ BString install_size_string(off_t bytes);
 // "Samsung SSD 980 · " before \a rest, or \a rest alone when the disk gives
 // no model name (owner, 7 Dec 2026).
 BString install_with_model(const InstallDisk* disk, const BString& rest);
-// "Samsung SSD 980, 476.9 GiB", or the size alone: the parenthesis of the
+// "Samsung SSD 980, 476.9 GB", or the size alone: the parenthesis of the
 // erase alert.
 BString install_disk_detail(const InstallDisk* disk);
 
