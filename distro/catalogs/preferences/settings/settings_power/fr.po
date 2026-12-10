@@ -1,11 +1,25 @@
 msgid ""
-msgstr "Project-Id-Version: x-vnd.R5OS-settings_power\nLanguage: fr\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+msgstr ""
+"Project-Id-Version: x-vnd.R5OS-settings_power\n"
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"PO-Revision-Date: 2026-12-10 14:43+0000\n"
+"Last-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\n"
+"Language-Team: French <https://hosted.weblate.org/projects/r5/"
+"preferencessettingssettings_power/fr/>\n"
+"Plural-Forms: nplurals=2; plural=n > 1;\n"
+"X-Generator: Weblate 2026.12.2.dev0\n"
 
 #. Search words, separated by spaces. Keep the English words and add words in your language.
 #, fuzzy
 msgctxt "Settings: Power"
 msgid "battery power sleep performance profile brightness lid display energy cpu"
-msgstr "battery power sleep performance profile brightness lid display energy cpu batterie alimentation veille performances profil luminosité capot écran énergie processeur"
+msgstr ""
+"battery power sleep performance profile brightness lid display energy cpu "
+"batterie alimentation veille performances profil luminosité capot écran "
+"énergie processeur"
 
 #, fuzzy
 msgctxt "Settings: Power"
@@ -67,12 +81,17 @@ msgstr "chargée dans environ %time%"
 #, fuzzy
 msgctxt "Settings: Power"
 msgid "Balanced: fast when you work, slower when the computer waits. Power saver keeps the processor below its boost. Performance always allows the boost."
-msgstr "Équilibré : rapide quand vous travaillez, plus lent quand l'ordinateur attend. Économie d'énergie maintient le processeur sous son boost. Performances autorise toujours le boost."
+msgstr ""
+"Équilibré : rapide quand vous travaillez, plus lent quand l'ordinateur "
+"attend. Économie d'énergie maintient le processeur sous son boost. "
+"Performances autorise toujours le boost."
 
 #, fuzzy
 msgctxt "Settings: Power"
 msgid "Performance: the processor always allows its boost and leans toward speed. Power saver keeps it below its boost."
-msgstr "Performances : le processeur autorise toujours son boost et privilégie la vitesse. Économie d'énergie le maintient sous son boost."
+msgstr ""
+"Performances : le processeur autorise toujours son boost et privilégie la "
+"vitesse. Économie d'énergie le maintient sous son boost."
 
 #, fuzzy
 msgctxt "Settings: Power"
@@ -212,7 +231,9 @@ msgstr "1 heure"
 #, fuzzy
 msgctxt "Settings: Power"
 msgid "Power saver: the processor stays below its boost and leans toward saving energy. Balanced and Performance allow the boost."
-msgstr "Économie d'énergie : le processeur reste sous son boost et privilégie les économies d'énergie. Équilibré et Performances autorisent le boost."
+msgstr ""
+"Économie d'énergie : le processeur reste sous son boost et privilégie les "
+"économies d'énergie. Équilibré et Performances autorisent le boost."
 
 #, fuzzy
 msgctxt "Settings: Power"
