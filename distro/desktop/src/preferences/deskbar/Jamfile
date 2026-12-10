@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# The Deskbar preferences are a launcher that opens the Desktop and Deskbar
+# page of Settings (issue #4615, docs/design/SETTINGS-LAUNCHERS.md). Haiku's
+# DeskbarPreferences.cpp asked the running Deskbar to show its own window
+# (kConfigShow); Deskbar answers that with the same page. This Jamfile
+# replaces Haiku's; DeskbarPreferences.rdef (signature and icon) is kept.
+
+SubDir HAIKU_TOP src preferences deskbar ;
+
+Application <preference>Deskbar
+	:
+	DeskbarLauncher.cpp
+	:
+	be libr5ui.so localestub [ TargetLibstdc++ ]
+	:
+	DeskbarPreferences.rdef
+;
+
+DoCatalogs <preference>Deskbar
+	:
+	x-vnd.Haiku-DeskbarPreferences
+	:
+	DeskbarLauncher.cpp
+;

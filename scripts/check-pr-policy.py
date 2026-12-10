@@ -38,6 +38,12 @@ Checks:
 	                program icon and the Settings program icon must hold
 	                those bytes exactly. Every file of distro/ is read, not
 	                only the changed ones.
+	license-info    Settings > About R5 > License info lists what R5 ships
+	                (owner, 10 Dec 2026): every "###" section of
+	                THIRD_PARTY_NOTICES.md has an entry in
+	                distro/about/licenses.txt or is listed as build-only, and
+	                every licence on that page has its text on the image.
+	                The rules are scripts/check-license-info.py, run on HEAD.
 
 The label third-party-import turns spdx-new-file and spdx-snippet into
 warnings, for a pull request that brings in or updates someone else's code
@@ -50,7 +56,9 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import importlib.util
 import os
+import pathlib
 import re
 import subprocess
 import sys
@@ -785,6 +793,26 @@ def check_pebble(report: Report, blobs: Blobs, head: str) -> None:
 			report.add("FAIL", name, path, 0, f"is missing; {exact[path]}")
 
 
+def check_license_info(report: Report, blobs: Blobs, head: str) -> None:
+	name = "license-info"
+	spec = importlib.util.spec_from_file_location("check_license_info",
+		pathlib.Path(__file__).resolve().parent / "check-license-info.py")
+	module = importlib.util.module_from_spec(spec)
+	spec.loader.exec_module(module)
+
+	def read(path: str) -> str | None:
+		data = blobs.get(head, path)
+		return None if data is None else decode(data)
+
+	report.count(name)
+	try:
+		errors, _ = module.find_problems(read)
+	except SystemExit as error:
+		errors = [str(error)]
+	for error in errors:
+		report.add("FAIL", name, "distro/about/licenses.txt", 0, error)
+
+
 def check(base: str, head: str, labels: set[str]) -> Report:
 	report = Report()
 	merge_base = decode(git("merge-base", base, head)).strip()
@@ -901,6 +929,7 @@ def check(base: str, head: str, labels: set[str]) -> Report:
 			report.add(license_level, "line-endings", path, number, message)
 
 	check_pebble(report, blobs, head)
+	check_license_info(report, blobs, head)
 	blobs.close()
 	return report
 
@@ -952,7 +981,7 @@ def main() -> int:
 
 	failed = False
 	for name in ("spdx-new-file", "spdx-snippet", "haiku-tree", "line-endings",
-			"pebble-one-source"):
+			"pebble-one-source", "license-info"):
 		fails = sum(1 for f in report.findings
 			if f.check == name and f.level == "FAIL")
 		warns = sum(1 for f in report.findings

@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Backgrounds is a launcher that opens the Wallpaper page of Settings
+# (issue #4615, docs/design/SETTINGS-LAUNCHERS.md). This Jamfile replaces
+# Haiku's; Backgrounds.rdef there (signature and icon) is kept. Screen's
+# "Set background" button and Tracker's "Background" add-on start it by
+# signature or path, and land on that page.
+
+SubDir HAIKU_TOP src preferences backgrounds ;
+
+Application Backgrounds :
+	BackgroundsLauncher.cpp
+	: be libr5ui.so localestub [ TargetLibstdc++ ]
+	: Backgrounds.rdef
+	;
+
+DoCatalogs Backgrounds :
+	x-vnd.Haiku-Backgrounds
+	:
+	BackgroundsLauncher.cpp
+	;

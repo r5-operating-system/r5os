@@ -273,7 +273,9 @@ public:
 			}
 
 			case kMsgOpen:
-				be_roster->Launch(BLUETOOTH_APP_SIGNATURE);
+				// The Bluetooth program is only a launcher for this page
+				// (issue #4615); open it directly.
+				r5_settings_open_page("bluetooth");
 				break;
 
 			case B_NO_REPLY:
