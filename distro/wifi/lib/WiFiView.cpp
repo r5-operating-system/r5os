@@ -25,6 +25,7 @@
 #include <StringView.h>
 #include <TextControl.h>
 
+#include <R5UI.h>
 #include <R5WiFiJoinOther.h>
 #include <R5WiFiListView.h>
 
@@ -337,7 +338,8 @@ WiFiView::MessageReceived(BMessage* message)
 		}
 
 		case kMsgAdvanced:
-			be_roster->Launch("application/x-vnd.Haiku-Network");
+			// The Network program is a launcher for this page (#4615).
+			r5_settings_open_page("connections");
 			break;
 
 		case kMsgWiFiJoinOther:

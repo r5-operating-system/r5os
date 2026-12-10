@@ -192,18 +192,8 @@ def patch_machine_paths() -> None:
         "\t\t}\n",
         "virtual memory system file",
     )
-    replace_once(
-        HAIKU / "src/preferences/virtualmemory/Settings.cpp",
-        "Settings::WriteSwapSettings()\n"
-        "{\n"
-        "\tBPath path;\n"
-        "\tif (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK)\n",
-        "Settings::WriteSwapSettings()\n"
-        "{\n"
-        "\tBPath path;\n"
-        "\tif (find_directory(B_SYSTEM_SETTINGS_DIRECTORY, &path) != B_OK)\n",
-        "virtual memory write path",
-    )
+    # The VirtualMemory program is a launcher for the Settings page (issue
+    # #4615); its old Settings.cpp is not built, so it needs no patch.
     replace_once(
         HAIKU / "src/preferences/repositories/RepositoriesSettings.cpp",
         "\tstatus_t status = find_directory(B_USER_SETTINGS_DIRECTORY, &fFilePath);\n",
@@ -352,51 +342,9 @@ def patch_locks() -> None:
         "screen apply lock",
     )
 
-    network = HAIKU / "src/preferences/network/NetworkWindow.cpp"
-    text = network.read_text(encoding="utf-8")
-    if '#include "AdminLock.h"' not in text:
-        network.write_text(text.replace(
-            '#include "NetworkWindow.h"\n',
-            '#include "NetworkWindow.h"\n\n#include "AdminLock.h"\n',
-            1,
-        ), encoding="utf-8")
-        print("patched NetworkWindow.cpp (include AdminLock)")
-    else:
-        print("already NetworkWindow.cpp (include AdminLock)")
-    network_current = (
-        "	BLayoutBuilder::Group<>(this, B_VERTICAL)\n"
-        "		.SetInsets(B_USE_WINDOW_SPACING)\n"
-        "		.Add(new AdminLockBar())\n"
-        "\n"
-        "#if ENABLE_PROFILES\n"
-        "		.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)\n"
-        "			.Add(profilesMenuField)\n"
-        "			.AddGlue()\n"
-        "		.End()\n"
-        "#endif\n"
-        "		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)\n"
-        "			.Add(scrollView)\n"
-        "			.Add(fAddOnShellView)\n"
-        "		.End()\n"
-        "\n"
-        "		.Add(showReplicantCheckBox)\n"
-        "		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)\n"
-        "			.Add(fRevertButton)\n"
-        "			.AddGlue()\n"
-        "		.End();\n"
-    )
-    network_desired = network_current.replace(
-        "\t\t.Add(new AdminLockBar())\n", "", 1
-    ).replace(
-        "\t\t\t.Add(fRevertButton)\n\t\t\t.AddGlue()\n\t\t.End();\n",
-        "\t\t\t.Add(fRevertButton)\n\t\t\t.AddGlue()\n"
-        "\t\t\t.Add(new AdminLockBar())\n\t\t.End();\n",
-        1,
-    )
-    network_original = network_current.replace("\t\t.Add(new AdminLockBar())\n", "", 1)
-    retarget_lock(
-        network, network_current, network_desired, network_original, "network lock bar"
-    )
+    # The Network program is a launcher for the Connections page (issue
+    # #4615); its window (NetworkWindow.cpp) is not built, so it needs no
+    # lock bar.
 
     settings = HAIKU / "src/kits/network/libnetapi/NetworkSettings.cpp"
     replace_once(
@@ -513,22 +461,8 @@ r5_screen_change_allowed(team_id team)
         "screen mode lock",
     )
 
-    replace_once(
-        HAIKU / "src/preferences/printers/PrintersWindow.cpp",
-        '#include "PrintersWindow.h"\n',
-        '#include "PrintersWindow.h"\n\n#include "AdminLock.h"\n',
-        "printers include",
-    )
-    replace_once(
-        HAIKU / "src/preferences/printers/PrintersWindow.cpp",
-        "\t\t.Add(fJobsBox);\n",
-        "\t\t.Add(fJobsBox)\n"
-        "\t\t.AddGroup(B_HORIZONTAL)\n"
-        "\t\t\t.AddGlue()\n"
-        "\t\t\t.Add(new AdminLockBar())\n"
-        "\t\t.End();\n",
-        "printers lock bar",
-    )
+    # The Printers window got a lock bar here. Printers is a launcher for
+    # the Settings page since 10 Dec 2026 (#4615); its window is not built.
 
     replace_once(
         HAIKU / "src/preferences/repositories/RepositoriesWindow.cpp",
@@ -549,24 +483,6 @@ r5_screen_change_allowed(team_id team)
         "\t\t.End()\n"
         "\t.End();\n",
         "repositories lock bar",
-    )
-
-    replace_once(
-        HAIKU / "src/preferences/virtualmemory/SettingsWindow.cpp",
-        '#include "SettingsWindow.h"\n',
-        '#include "SettingsWindow.h"\n\n#include "AdminLock.h"\n',
-        "virtualmemory include",
-    )
-    replace_once(
-        HAIKU / "src/preferences/virtualmemory/SettingsWindow.cpp",
-        "\t\t\t.Add(fRevertButton)\n"
-        "\t\t\t.AddGlue()\n"
-        "\t\t.End();\n",
-        "\t\t\t.Add(fRevertButton)\n"
-        "\t\t\t.AddGlue()\n"
-        "\t\t\t.Add(new AdminLockBar())\n"
-        "\t\t.End();\n",
-        "virtualmemory lock bar",
     )
 
 

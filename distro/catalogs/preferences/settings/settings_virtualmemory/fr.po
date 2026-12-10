@@ -1,5 +1,16 @@
 msgid ""
-msgstr "Project-Id-Version: x-vnd.R5OS-settings_virtualmemory\nLanguage: fr\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+msgstr ""
+"Project-Id-Version: x-vnd.R5OS-settings_virtualmemory\n"
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"PO-Revision-Date: 2026-12-10 14:42+0000\n"
+"Last-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\n"
+"Language-Team: French <https://hosted.weblate.org/projects/r5/"
+"preferencessettingssettings_virtualmemory/fr/>\n"
+"Plural-Forms: nplurals=2; plural=n > 1;\n"
+"X-Generator: Weblate 2026.12.2.dev0\n"
 
 #, fuzzy
 msgctxt "Settings: Virtual memory"
@@ -9,7 +20,9 @@ msgstr "Taille demandée du fichier d'échange :"
 #, fuzzy
 msgctxt "Settings: Virtual memory"
 msgid "The settings file could not be read. The defaults are shown; a change writes them."
-msgstr "Le fichier de paramètres n'a pas pu être lu. Les valeurs par défaut sont affichées ; une modification les enregistre."
+msgstr ""
+"Le fichier de paramètres n'a pas pu être lu. Les valeurs par défaut sont "
+"affichées ; une modification les enregistre."
 
 #. Fixed text (AGENTS.md): translate the meaning, keep it short
 #, fuzzy
@@ -36,7 +49,9 @@ msgstr "swap virtual memory disk échange mémoire virtuelle disque"
 #, fuzzy
 msgctxt "Settings: Virtual memory"
 msgid "The volume in the settings file was not found. The boot volume is shown; a change writes it."
-msgstr "Le volume indiqué dans le fichier de paramètres est introuvable. Le volume de démarrage est affiché ; une modification l'enregistre."
+msgstr ""
+"Le volume indiqué dans le fichier de paramètres est introuvable. Le volume "
+"de démarrage est affiché ; une modification l'enregistre."
 
 #, fuzzy
 msgctxt "Settings: Virtual memory"
@@ -61,7 +76,13 @@ msgstr "Désactiver"
 #, fuzzy
 msgctxt "Settings: Virtual memory"
 msgid "Disabling virtual memory will have unwanted effects on system stability once the memory is used up.\nVirtual memory does not affect system performance until this point is reached.\n\nAre you really sure you want to turn it off?"
-msgstr "Désactiver la mémoire virtuelle aura des effets indésirables sur la stabilité du système une fois la mémoire épuisée.\nLa mémoire virtuelle n'affecte pas les performances du système tant que ce seuil n'est pas atteint.\n\nVoulez-vous vraiment la désactiver ?"
+msgstr ""
+"Désactiver la mémoire virtuelle aura des effets indésirables sur la "
+"stabilité du système une fois la mémoire épuisée.\n"
+"La mémoire virtuelle n'affecte pas les performances du système tant que ce "
+"seuil n'est pas atteint.\n"
+"\n"
+"Voulez-vous vraiment la désactiver ?"
 
 #, fuzzy
 msgctxt "Settings: Virtual memory"

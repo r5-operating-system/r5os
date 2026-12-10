@@ -371,11 +371,8 @@ InsertCopyrightEntries(HyperTextView* view, const TextColors& colors)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
-	AddCopyrightEntry(view, colors, "VirtualBox Guest Additions",
-		B_TRANSLATE("Guest software included with this build.\n"),
-		StringVector(kGPLv3, NULL),
-		StringVector(),
-		"https://www.virtualbox.org/");
+	// VirtualBox and AirPlay are entries of distro/about/licenses.txt, with
+	// everything else R5 adds (FillLicenses()).
 	// SPDX-SnippetEnd
 
 	AddCopyrightEntry(view, colors, "The GNU Project",
@@ -412,22 +409,6 @@ InsertCopyrightEntries(HyperTextView* view, const TextColors& colors)
 		StringVector("ISC", kBSDTwoClause, kBSDThreeClause, NULL),
 		StringVector(),
 		"https://www.netbsd.org");
-
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
-#ifndef HAIKU_DISTRO_COMPATIBILITY_OFFICIAL
-	AddCopyrightEntry(view, colors, "R5 AirPlay",
-		B_TRANSLATE("AirPlay 1 RAOP audio receiver. Protocol flow and AirPort Express RSA key from Shairport (James Laird) and Shairport Sync (Mike Brady). ALAC decoder by David Hammerton. AES-128-CBC from tiny-AES-c (kokke). RSA via OpenSSL 3. AirPlay 2 is advertised (_airplay._tcp, /info); HomeKit pairing and PTP are not included.\n"
-		COPYRIGHT_STRING "2011-2013 James Laird, "
-		COPYRIGHT_STRING "2014-2025 Mike Brady, "
-		COPYRIGHT_STRING "2005 David Hammerton, "
-		COPYRIGHT_STRING "tiny-AES-c authors. All rights reserved."),
-		StringVector("MIT", "Unlicense", NULL),
-		StringVector(),
-		"https://github.com/mikebrady/shairport-sync");
-#endif
-	// SPDX-SnippetEnd
 
 	PackageCreditMap packageCredits;
 
@@ -772,6 +753,41 @@ FillWhatsNew(HyperTextView* view, const TextColors& colors)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static void
+InsertR5Contributors(HyperTextView* view, const TextColors& colors)
+{
+	// Same label style as "Current maintainers:" in the Haiku part below.
+	BFont labelFont(be_bold_font);
+	labelFont.SetFace(B_BOLD_FACE | B_ITALIC_FACE);
+
+	// The R5 team made R5; the people below contributed from outside it.
+	view->SetFontAndColor(be_plain_font, B_FONT_ALL, &colors.text);
+	view->Insert(B_TRANSLATE(
+		"Made by the R5 Operating System Contributors.\n\n"));
+
+	view->SetFontAndColor(&labelFont, B_FONT_ALL, &colors.orange);
+	view->Insert(B_TRANSLATE("Outside contributors:\n"));
+	view->SetFontAndColor(be_plain_font, B_FONT_ALL, &colors.text);
+	view->Insert("Janos Szenfner, jesse\n\n");
+
+	// The authors credited in THIRD_PARTY_NOTICES.md for code R5 took
+	// from these systems.
+	view->SetFontAndColor(&labelFont, B_FONT_ALL, &colors.orange);
+	view->Insert(B_TRANSLATE("Code from other Haiku-based systems:\n"));
+	view->SetFontAndColor(be_plain_font, B_FONT_ALL, &colors.text);
+	view->Insert(
+		"RenkuOS: rainygirl, David Beckman, rations, atomozero, "
+			"Mas Ahmad Muhammad, Bryan Irvine, duncanmcqueen, idumych, "
+			"Felipe De Bene\n"
+		"air/OS: jmgasper, Felipe De Bene, Ian\n"
+		"haiku-pi: Witold Bołt\n\n");
+}
+// SPDX-SnippetEnd
+
+
 void
 FillCredits(HyperTextView* view, const TextColors& colors, bool settingsIntro,
 	bool includeCopyrights)
@@ -791,6 +807,9 @@ FillCredits(HyperTextView* view, const TextColors& colors, bool settingsIntro,
 			"R5 is built on Haiku. Thanks to the Haiku project and everyone "
 			"who contributes to it.\n\n"));
 		view->SetFontAndColor(&font, B_FONT_ALL, &colors.green);
+		view->Insert("R5 Operating System\n");
+		InsertR5Contributors(view, colors);
+		view->SetFontAndColor(&font, B_FONT_ALL, &colors.green);
 	} else {
 #ifndef HAIKU_DISTRO_COMPATIBILITY_OFFICIAL
 		view->SetFontAndColor(&font, B_FONT_ALL, &colors.green);
@@ -800,6 +819,7 @@ FillCredits(HyperTextView* view, const TextColors& colors, bool settingsIntro,
 			"R5 is based on Haiku, but it is not the official distribution "
 			"from the Haiku Project. R5 is not associated with the Haiku "
 			"Project.\n\n"));
+		InsertR5Contributors(view, colors);
 		view->SetFontAndColor(&font, B_FONT_ALL, &colors.green);
 #else
 		view->SetFontAndColor(&font, B_FONT_ALL, &colors.green);
@@ -1000,44 +1020,103 @@ FillCredits(HyperTextView* view, const TextColors& colors, bool settingsIntro,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+//
+// licenses.txt names a licence by its SPDX name. Haiku's data/licenses
+// folder names the same texts in its own way; these are the ones that
+// differ. Any other name is the file name itself (distro/about/
+// license-texts.tsv puts those files in data/licenses).
+static const struct {
+	const char* spdx;
+	const char* file;
+} kLicenseFiles[] = {
+	{ "Apache-2.0", "Apache v2" },
+	{ "BSD-2-Clause", "BSD (2-clause)" },
+	{ "BSD-3-Clause", "BSD (3-clause)" },
+	{ "GPL-2.0-or-later", "GNU GPL v2" },
+	{ "GPL-3.0-only", "GNU GPL v3" },
+	{ "GPL-3.0-or-later", "GNU GPL v3" },
+	{ "LGPL-2.1-or-later", "GNU LGPL v2.1" },
+	{ "MPL-2.0", "MPL v2.0" },
+	{ "OFL-1.1", "SIL Open Font License v1.1" },
+};
+
+
+static void
+AddLicenseLine(const BString& line, BString& body, BMessage& licenses,
+	BMessage& sources, BString& url)
+{
+	if (line.StartsWith("License: ")) {
+		BStringList names;
+		BString(line.String() + 9).Split(", ", true, names);
+		for (int32 i = 0; i < names.CountStrings(); i++) {
+			BString license = names.StringAt(i).Trim();
+			const char* file = license.String();
+			for (size_t j = 0; j < B_COUNT_OF(kLicenseFiles); j++) {
+				if (license == kLicenseFiles[j].spdx)
+					file = kLicenseFiles[j].file;
+			}
+			// AddCopyrightEntry() shows the name and opens the file.
+			BString named;
+			named << license << " <" << file << ">";
+			licenses.AddString("license", named);
+		}
+	} else if (line.StartsWith("Source code: "))
+		sources.AddString("source", line.String() + 13);
+	else if (line.StartsWith("Source: "))
+		url = line.String() + 8;
+	else if (line.Length() > 0) {
+		if (body.Length() > 0)
+			body << "\n";
+		body << line;
+	}
+}
+
+
 void
 FillLicenses(HyperTextView* view, const TextColors& colors)
 {
 	if (view == NULL)
 		return;
 
+	// Every entry of distro/about/licenses.txt is drawn by
+	// AddCopyrightEntry(), like Haiku's own entries below it, so the whole
+	// page has one layout: the name, the text, the licences (each a link to
+	// its text in data/licenses), the source code and the web site.
 	BString text = LoadAboutResourceText("r5_licenses");
-	BFont headingFont(be_bold_font);
-	headingFont.SetSize(headingFont.Size() + 2);
+	BString name;
+	BString body;
+	BMessage licenses;
+	BMessage sources;
+	BString url;
 
 	int32 start = 0;
-	while (start < text.Length()) {
+	while (start <= text.Length()) {
 		int32 end = text.FindFirst('\n', start);
 		if (end < 0)
 			end = text.Length();
 		BString line;
 		text.CopyInto(line, start, end - start);
-		if (line.StartsWith("# ")) {
-			line.Remove(0, 2);
-			view->SetFontAndColor(&headingFont, B_FONT_ALL, &colors.green);
-			view->Insert(line);
-		} else if (line.StartsWith("Source: http://")
-			|| line.StartsWith("Source: https://")) {
-			BString url(line);
-			url.Remove(0, 8);
-			view->SetFontAndColor(be_plain_font, B_FONT_ALL, &colors.text);
-			view->Insert("Source: ");
-			view->SetFontAndColor(be_plain_font, B_FONT_ALL, &colors.link);
-			view->InsertHyperText(url.String(), new URLAction(url.String()));
-		} else if (line.StartsWith("http://") || line.StartsWith("https://")) {
-			view->SetFontAndColor(be_plain_font, B_FONT_ALL, &colors.link);
-			view->InsertHyperText(line, new URLAction(line.String()));
-		} else {
-			view->SetFontAndColor(be_plain_font, B_FONT_ALL, &colors.text);
-			view->Insert(line);
-		}
-		view->Insert("\n");
-		if (end >= text.Length())
+		line.RemoveAll("\r");
+
+		bool last = end >= text.Length();
+		if (line.StartsWith("# ") || last) {
+			if (!line.StartsWith("# "))
+				AddLicenseLine(line, body, licenses, sources, url);
+			if (name.Length() > 0) {
+				AddCopyrightEntry(view, colors, name.String(), body.String(),
+					StringVector(licenses, "license"),
+					StringVector(sources, "source"),
+					url.Length() > 0 ? url.String() : NULL);
+			}
+			name = line.StartsWith("# ") ? line.String() + 2 : "";
+			body = "";
+			licenses.MakeEmpty();
+			sources.MakeEmpty();
+			url = "";
+		} else
+			AddLicenseLine(line, body, licenses, sources, url);
+
+		if (last)
 			break;
 		start = end + 1;
 	}

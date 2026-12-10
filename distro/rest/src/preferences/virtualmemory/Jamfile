@@ -1,25 +1,21 @@
 SubDir HAIKU_TOP src preferences virtualmemory ;
 
-UsePrivateHeaders shared system ;
-
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# VirtualMemory is a launcher that opens the Virtual memory page of Settings
+# (issue #4615, docs/design/SETTINGS-LAUNCHERS.md). VirtualMemory.rdef
+# (signature and icon) is kept. Haiku's window sources stay in the tree and
+# are not built.
 Application VirtualMemory :
-	VirtualMemory.cpp
-	SettingsWindow.cpp
-	Settings.cpp
-	$(DRIVER_SETTINGS)
-
-	: be libr5ui.so shared [ TargetLibstdc++ ] localestub
+	VirtualMemoryLauncher.cpp
+	: be libr5ui.so localestub [ TargetLibstdc++ ]
 	: VirtualMemory.rdef
-;
-
-if ! $(TARGET_PLATFORM_HAIKU_COMPATIBLE) {
-	SEARCH on [ FGristFiles driver_settings.c ] +=
-		[ FDirName $(HAIKU_TOP) src system libroot os ] ;
-}
+	;
 
 DoCatalogs VirtualMemory :
-    x-vnd.Haiku-VirtualMemory
-    :
-    VirtualMemory.cpp
-    SettingsWindow.cpp
-;
+	x-vnd.Haiku-VirtualMemory
+	:
+	VirtualMemoryLauncher.cpp
+	;
+# SPDX-SnippetEnd

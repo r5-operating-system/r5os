@@ -1,5 +1,16 @@
 msgid ""
-msgstr "Project-Id-Version: x-vnd.R5OS-settings_display\nLanguage: fr\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+msgstr ""
+"Project-Id-Version: x-vnd.R5OS-settings_display\n"
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"PO-Revision-Date: 2026-12-10 14:42+0000\n"
+"Last-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\n"
+"Language-Team: French <https://hosted.weblate.org/projects/r5/"
+"preferencessettingssettings_display/fr/>\n"
+"Plural-Forms: nplurals=2; plural=n > 1;\n"
+"X-Generator: Weblate 2026.12.2.dev0\n"
 
 #, fuzzy
 msgctxt "Settings: Display"
@@ -19,7 +30,9 @@ msgstr "La Deskbar est sur l'écran %number%."
 #, fuzzy
 msgctxt "Settings: Display"
 msgid "Do you wish to keep these settings?\nThe previous picture returns after 12 seconds."
-msgstr "Voulez-vous conserver ces paramètres ?\nL'affichage précédent revient après 12 secondes."
+msgstr ""
+"Voulez-vous conserver ces paramètres ?\n"
+"L'affichage précédent revient après 12 secondes."
 
 #, fuzzy
 msgctxt "Settings: Display"
@@ -39,7 +52,10 @@ msgstr "Conserver"
 #, fuzzy
 msgctxt "Settings: Display"
 msgid "{0, plural, one{# workspace. Changes right away. Every screen follows the same workspace.} other{# workspaces. Changes right away. Every screen follows the same workspace.}}"
-msgstr "{0, plural, one{# espace de travail. Modification immédiate. Tous les écrans suivent le même espace de travail.} other{# espaces de travail. Modification immédiate. Tous les écrans suivent le même espace de travail.}}"
+msgstr ""
+"{0, plural, one{# espace de travail. Modification immédiate. Tous les écrans "
+"suivent le même espace de travail.} other{# espaces de travail. Modification "
+"immédiate. Tous les écrans suivent le même espace de travail.}}"
 
 #, fuzzy
 msgctxt "Settings: Display"
@@ -65,7 +81,9 @@ msgstr "%resolution% (recommandée)"
 #, fuzzy
 msgctxt "Settings: Display"
 msgid "screen display resolution refresh colors workspaces"
-msgstr "screen display resolution refresh colors workspaces écran affichage résolution fréquence rafraîchissement couleurs espaces travail"
+msgstr ""
+"screen display resolution refresh colors workspaces écran affichage "
+"résolution fréquence rafraîchissement couleurs espaces travail"
 
 #, fuzzy
 msgctxt "Settings: Display"
@@ -115,7 +133,9 @@ msgstr "OK"
 #, fuzzy
 msgctxt "Settings: Display"
 msgid "Drag the screens to match your desk. Click one to change it."
-msgstr "Faites glisser les écrans pour reproduire leur disposition sur votre bureau. Cliquez sur l'un d'eux pour le modifier."
+msgstr ""
+"Faites glisser les écrans pour reproduire leur disposition sur votre bureau. "
+"Cliquez sur l'un d'eux pour le modifier."
 
 #, fuzzy
 msgctxt "Settings: Display"

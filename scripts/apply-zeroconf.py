@@ -269,24 +269,6 @@ list_transport_ports(BMessage* msg)
     )
 
 
-def patch_add_printer_dialog() -> None:
-    path = HAIKU / "src" / "preferences" / "printers" / "AddPrinterDialog.cpp"
-    replace_once(
-        path,
-        """	if (msg->FindString("path", &path) == B_OK) {
-		// transport path selected
-		fTransportPathText = path;
-""",
-        """	if (msg->FindString("path", &path) == B_OK) {
-		// transport path selected
-		fTransportPathText = path;
-		if (path.FindFirst("ipp://") == 0 || path.FindFirst("ipps://") == 0)
-			fPrinterText = "AirPrint";
-""",
-        "Haiku #16318 default AirPrint driver",
-    )
-
-
 def main() -> int:
     if not SRC.is_dir() or not AIRPRINT.is_dir():
         raise SystemExit(f"missing {SRC} or {AIRPRINT}")
@@ -296,7 +278,9 @@ def main() -> int:
     patch_getaddrinfo()
     patch_net_server()
     patch_ipp()
-    patch_add_printer_dialog()
+    # The AddPrinterDialog patch is gone: the Printers window is not built since
+    # 10 Dec 2026 (#4615). The Printers page picks the AirPrint driver for
+    # an IPP printer itself (PrintersWindows.cpp).
     return 0
 
 

@@ -68,6 +68,11 @@
 
 
 static const uint32 kMsgReadyToRun = 'rdyr';
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const uint32 kMsgRestartFamily = 'rsfm';
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -318,6 +323,52 @@ AutoconfigLooper::_ConfigureIPv4Failed()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+AutoconfigLooper::IsAutoConfigure(int family) const
+{
+	return family == AF_INET6 ? fAutoIPv6 : fAutoIPv4;
+}
+
+
+void
+AutoconfigLooper::SetAutoConfigure(int family, bool on)
+{
+	if (family == AF_INET6)
+		fAutoIPv6 = on;
+	else
+		fAutoIPv4 = on;
+
+	BMessage restart(kMsgRestartFamily);
+	restart.AddInt32("family", family);
+	PostMessage(&restart);
+}
+
+
+// A request for one family (BNetworkInterface::AutoConfigure(), as
+// `ifconfig <card> auto-config`) restarts only that family's clients: DHCP
+// for IPv4, SLAAC and DHCPv6 for IPv6. With the link down, the link-up
+// notification starts them later.
+void
+AutoconfigLooper::_RestartFamily(int family)
+{
+	BNetworkInterface interface(fDevice.String());
+	if (family == AF_INET6) {
+		_RemoveDHCPv6();
+		_RemoveSLAAC();
+		if (fAutoIPv6 && interface.HasLink())
+			_ConfigureIPv6();
+	} else {
+		_RemoveClient();
+		if (fAutoIPv4 && interface.HasLink())
+			_ConfigureIPv4();
+	}
+}
+// SPDX-SnippetEnd
+
+
 void
 AutoconfigLooper::_ReadyToRun()
 {
@@ -439,6 +490,14 @@ AutoconfigLooper::MessageReceived(BMessage* message)
 		case kMsgAutoConfigureFailed:
 			_ConfigureIPv4Failed();
 			break;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kMsgRestartFamily:
+			_RestartFamily(message->GetInt32("family", AF_INET));
+			break;
+// SPDX-SnippetEnd
 
 		case B_NETWORK_MONITOR:
 			_NetworkMonitorNotification(message);
