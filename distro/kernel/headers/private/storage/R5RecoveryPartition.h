@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  *
  * The recovery partition (docs/design/INSTALLER.md, section 16): one BFS
- * partition of 14 GB at the end of the disk, with its own GPT partition type.
+ * partition of 6 GB at the end of the disk, with its own GPT partition type.
  * The installer makes it, the loader starts it ("R5 Operating System,
  * recovery..." under Advanced options), and the normal R5 never mounts it.
  *
@@ -31,8 +31,14 @@
 /* The volume name the installer gives it. */
 #define R5_RECOVERY_VOLUME_NAME			"R5 Recovery"
 
-/* The size the installer makes it: 14 GiB. */
-#define R5_RECOVERY_PARTITION_SIZE		(14LL * 1024 * 1024 * 1024)
+/* The size the installer makes it: 6 GiB (owner, 10 Dec 2026; it was 14 GiB
+ * until then, and such a partition is still used again). It holds the
+ * recovery system, at most the medium's BFS volume (HAIKU_IMAGE_SIZE, 2 GiB in
+ * distro/UserBuildConfig), plus one update of the system packages, which
+ * keeps the replaced ones in a state folder until it is done: at most twice
+ * that volume. A larger HAIKU_IMAGE_SIZE must be checked against this size
+ * (docs/design/INSTALLER.md, section 16). */
+#define R5_RECOVERY_PARTITION_SIZE		(6LL * 1024 * 1024 * 1024)
 
 /* The partition map may take a few blocks off the end of the disk: a
  * recovery partition up to this much smaller still counts. */

@@ -998,7 +998,7 @@ WorkerThread::_UnmountAll(BDiskDevice& device)
 
 
 /*!	Erase a disk: a GUID partition map, an EFI partition (FAT32, 256 MiB),
-	BFS for R5, and the recovery partition of 14 GB at the end of the disk
+	BFS for R5, and the recovery partition of 6 GB at the end of the disk
 	(docs/design/INSTALLER.md, sections 5 and 16). The recovery partition
 	gets its file system in _SetUpRecovery().
 */
@@ -1165,7 +1165,7 @@ WorkerThread::_PrepareWholeDisk(partition_id deviceID, off_t minimum,
 }
 
 
-/*!	R5's BFS partition from \a offset, and the recovery partition of 14 GB
+/*!	R5's BFS partition from \a offset, and the recovery partition of 6 GB
 	after it, at the end of the space of \a size bytes (docs/design/
 	INSTALLER.md, section 16). R5 gets at least \a minimum bytes, or nothing
 	is made. Both start and end on a 1 MiB boundary. R5's file system is
@@ -1214,7 +1214,7 @@ WorkerThread::_CreateR5AndRecovery(BDiskDevice& device, const char* step,
 /*!	"Choose a partition myself": BFS on an existing BFS or empty partition,
 	or a new BFS partition in free space. The recovery partition of an
 	earlier R5 on this disk is used again; without one, the chosen
-	partition or free space must be 14 GB larger, and the recovery
+	partition or free space must be 6 GB larger, and the recovery
 	partition takes its end (owner, 8 Dec 2026, docs/design/INSTALLER.md,
 	section 16).
 */
@@ -1285,9 +1285,12 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 	partition_id existingRecovery = install_find_recovery(device);
 	off_t needed = existingRecovery >= 0
 		? minimum : minimum + R5_RECOVERY_PARTITION_SIZE;
-	install_log("Partition: %s", existingRecovery >= 0
-		? "the disk's recovery partition is used again"
-		: "the recovery partition takes 14 GB of the choice");
+	if (existingRecovery >= 0)
+		install_log("Partition: the disk's recovery partition is used again");
+	else {
+		install_log("Partition: the recovery partition takes %" B_PRIdOFF
+			" bytes of the choice", (off_t)R5_RECOVERY_PARTITION_SIZE);
+	}
 
 	if (mode == R5_INSTALL_PARTITION) {
 		partition_id id = choices.GetInt32("partition", -1);
