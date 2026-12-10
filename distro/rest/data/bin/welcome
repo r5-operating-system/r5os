@@ -4,5 +4,12 @@
 #
 # Replaces Haiku's data/bin/welcome (owner, 10 Dec 2026). Haiku's welcome
 # guide (haiku_welcome) is not in the image, because it sends people to
-# Haiku's site, community and bug tracker. "welcome" opens the R5 website.
-open https://r5-operating-system.github.io/
+# Haiku's site, community and bug tracker. "welcome" opens the R5 website in Aomi, R5's browser
+# (owner, 10 Dec 2026), or with "open" when Aomi is not installed.
+url=https://r5-operating-system.github.io/
+aomi=/boot/system/apps/Aomi
+if [ -x "$aomi" ]; then
+	nohup "$aomi" "$url" >/dev/null 2>&1 &
+else
+	open "$url"
+fi

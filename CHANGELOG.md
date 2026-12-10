@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-10 - Scheduler: no deadlock when two CPUs move their threads at once (Alpha 1 stick, KDL)
+
+- **Problem:** the first Alpha 1 stick (build 10101), booted as Try R5 On Selected Hardware, stopped in KDL while Aomi loaded a page. The message was `acquire_spinlock(): Failed to acquire spinlock ... for a long time`, in `reschedule()` from `_user_thread_yield()`, on a Servo rayon worker (`GlobalPool#3`, `wait_until_cold`).
+- **Cause:** the Haiku fixes up to hrev60600 in the R5 copy (060287814f, today) took Haiku 06c79598b2. That commit queues a thread that moves to another core *before* the CPU chooses its next thread; before, it was queued after. Haiku moves a running thread only when its CPU mask changes. R5's low latency and power saving modes (110b185145) move busy threads often. With the new order, CPU A can queue its thread X on B's core while B queues Y on A's core. A then chooses Y and spins on Y's `scheduler_lock`, which B holds until it switches. B chooses X and spins on X's lock, which A holds. Queued after the choice, a CPU can only choose a thread another CPU queued before that CPU's own choice, so no such cycle can form.
+- **What changed:** `reschedule()` in `distro/kernel/src/system/kernel/scheduler/scheduler.cpp` queues the moving thread after `ChooseNextThread()` again, with the idle-thread guard from before. This covers both reasons to move (CPU mask and R5's modes). The rest of the hrev60600 scheduler changes stay.
+- **Also:** `welcome`, `userguide` and `quicktour` open the R5 website in Aomi (owner, 10 Dec 2026), or with `open` when Aomi is not installed.
+- **Limits:** the deadlock depends on timing and was seen once on hardware. The fix rests on the ordering argument above, not on a repeated failure. It still needs a new stick that loads the same page in Aomi.
+
 ## 2026-12-10 - The welcome guide and the user guide point to R5, not Haiku
 
 - **Problem:** the image carried Haiku's welcome guide (the `haiku_welcome` package in every language, plus R5's copy of `welcome_en.html`). It sends people to haiku-os.org, the Haiku community and the Haiku bug tracker, so Alpha 1 testers could report R5 bugs to Haiku (found by the Gemini pre-release check).
