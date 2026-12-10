@@ -1,5 +1,16 @@
 msgid ""
-msgstr "Project-Id-Version: x-vnd.R5OS-settings_virtualmemory\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+msgstr ""
+"Project-Id-Version: x-vnd.R5OS-settings_virtualmemory\n"
+"Language: nl\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"PO-Revision-Date: 2026-12-10 14:42+0000\n"
+"Last-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\n"
+"Language-Team: Dutch <https://hosted.weblate.org/projects/r5/"
+"preferencessettingssettings_virtualmemory/nl/>\n"
+"Plural-Forms: nplurals=2; plural=n != 1;\n"
+"X-Generator: Weblate 2026.12.2.dev0\n"
 
 #, fuzzy
 msgctxt "Settings: Virtual memory"
@@ -9,7 +20,9 @@ msgstr "Gevraagde grootte van het wisselbestand:"
 #, fuzzy
 msgctxt "Settings: Virtual memory"
 msgid "The settings file could not be read. The defaults are shown; a change writes them."
-msgstr "Het instellingenbestand kon niet worden gelezen. De standaardwaarden worden getoond; een wijziging schrijft ze weg."
+msgstr ""
+"Het instellingenbestand kon niet worden gelezen. De standaardwaarden worden "
+"getoond; een wijziging schrijft ze weg."
 
 #. Fixed text (AGENTS.md): translate the meaning, keep it short
 #, fuzzy
@@ -31,12 +44,16 @@ msgstr "Virtueel geheugen"
 #, fuzzy
 msgctxt "Settings: Virtual memory"
 msgid "swap virtual memory disk"
-msgstr "swap virtual memory disk wisselbestand wisselgeheugen virtueel geheugen schijf"
+msgstr ""
+"swap virtual memory disk wisselbestand wisselgeheugen virtueel geheugen "
+"schijf"
 
 #, fuzzy
 msgctxt "Settings: Virtual memory"
 msgid "The volume in the settings file was not found. The boot volume is shown; a change writes it."
-msgstr "Het volume uit het instellingenbestand is niet gevonden. Het opstartvolume wordt getoond; een wijziging schrijft het weg."
+msgstr ""
+"Het volume uit het instellingenbestand is niet gevonden. Het opstartvolume "
+"wordt getoond; een wijziging schrijft het weg."
 
 #, fuzzy
 msgctxt "Settings: Virtual memory"
@@ -61,7 +78,13 @@ msgstr "Uitschakelen"
 #, fuzzy
 msgctxt "Settings: Virtual memory"
 msgid "Disabling virtual memory will have unwanted effects on system stability once the memory is used up.\nVirtual memory does not affect system performance until this point is reached.\n\nAre you really sure you want to turn it off?"
-msgstr "Virtueel geheugen uitschakelen heeft ongewenste gevolgen voor de stabiliteit van het systeem zodra het geheugen vol is.\nTot dat moment heeft virtueel geheugen geen invloed op de prestaties van het systeem.\n\nWeet je zeker dat je het wilt uitschakelen?"
+msgstr ""
+"Virtueel geheugen uitschakelen heeft ongewenste gevolgen voor de stabiliteit "
+"van het systeem zodra het geheugen vol is.\n"
+"Tot dat moment heeft virtueel geheugen geen invloed op de prestaties van het "
+"systeem.\n"
+"\n"
+"Weet je zeker dat je het wilt uitschakelen?"
 
 #, fuzzy
 msgctxt "Settings: Virtual memory"

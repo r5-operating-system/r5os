@@ -31,6 +31,28 @@ def copy_texts() -> None:
     print(f"copied licenses -> {ABOUT / 'r5_licenses.txt'}")
 
 
+def copy_license_texts() -> None:
+    """The licence texts License info links to that Haiku's data/licenses
+    does not have (distro/about/license-texts.tsv). The haiku package
+    installs that folder in /boot/system/data/licenses."""
+    dest = HAIKU / "data" / "system" / "data" / "licenses"
+    if not dest.is_dir():
+        raise SystemExit(f"missing {dest}")
+    table = ROOT / "distro" / "about" / "license-texts.tsv"
+    count = 0
+    for line in table.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        name, source = line.split("\t")
+        data = (ROOT / source).read_bytes()
+        target = dest / name
+        if target.is_file() and target.read_bytes() == data:
+            continue
+        target.write_bytes(data)
+        count += 1
+    print(f"copied {count} licence texts -> {dest}")
+
+
 def patch_jam() -> None:
     jam = ABOUT / "Jamfile"
     text = jam.read_text(encoding="utf-8")
@@ -82,6 +104,7 @@ def patch_jam() -> None:
 
 def main() -> int:
     copy_texts()
+    copy_license_texts()
     patch_jam()
     return 0
 
