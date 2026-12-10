@@ -549,7 +549,7 @@ remove_from_group(const char* groupName, const char* user, BString& errorText)
 }
 
 
-static void ensure_desktop_links(const char* home);
+static void ensure_desktop_links(const char* home, uid_t uid, gid_t gid);
 static void ensure_private_trash(const char* home, uid_t uid, gid_t gid);
 static void ensure_user_mime_db(const char* home, uid_t uid, gid_t gid);
 
@@ -687,7 +687,7 @@ create_home(const char* home, uid_t uid, gid_t gid)
 		ensure_first_login_marker(home, uid, gid);
 	ensure_default_wallpaper(home);
 
-	ensure_desktop_links(home);
+	ensure_desktop_links(home, uid, gid);
 	ensure_private_trash(home, uid, gid);
 	ensure_user_mime_db(home, uid, gid);
 	lock_private_homes();
@@ -965,25 +965,28 @@ own_tree(const char* path, home_walk& walk)
 // Accounts and privilege audit P17 (9 Dec 2026): Login is uid 0 and the
 // home belongs to the person. The links are made in the opened folder
 // (symlinkat()), so a Desktop or home that is itself a link is not
-// followed.
+// followed. Lead review of #5219 (10 Dec 2026): a link Login makes belongs
+// to the person (fchownat() on the link itself), not to root.
 static void
 ensure_link_in(const char* home, const char* folder, const char* name,
-	const char* target)
+	const char* target, uid_t uid, gid_t gid)
 {
 	int dirFd = r5_admin_open_nofollow(home, folder, O_RDONLY | O_DIRECTORY);
 	if (dirFd < 0)
 		return;
 	struct stat st;
-	if (fstatat(dirFd, name, &st, AT_SYMLINK_NOFOLLOW) != 0)
-		symlinkat(target, dirFd, name);
+	if (fstatat(dirFd, name, &st, AT_SYMLINK_NOFOLLOW) != 0
+		&& symlinkat(target, dirFd, name) == 0)
+		fchownat(dirFd, name, uid, gid, AT_SYMLINK_NOFOLLOW);
 	close(dirFd);
 }
 
 
 static void
-ensure_desktop_link(const char* home, const char* name, const char* target)
+ensure_desktop_link(const char* home, const char* name, const char* target,
+	uid_t uid, gid_t gid)
 {
-	ensure_link_in(home, "Desktop", name, target);
+	ensure_link_in(home, "Desktop", name, target, uid, gid);
 }
 
 
@@ -995,7 +998,8 @@ static bool new_shared_link_target(const char* target, BString& newTarget);
 // /boot/home). At every sign-in a "Shared" link into the old folder is
 // pointed at the same place in the new one.
 static void
-update_old_shared_link(const char* home, const char* folder)
+update_old_shared_link(const char* home, const char* folder, uid_t uid,
+	gid_t gid)
 {
 	int dirFd = r5_admin_open_nofollow(home, folder, O_RDONLY | O_DIRECTORY);
 	if (dirFd < 0)
@@ -1006,24 +1010,25 @@ update_old_shared_link(const char* home, const char* folder)
 	if (length > 0) {
 		target[length] = '\0';
 		if (new_shared_link_target(target, newTarget)
-			&& unlinkat(dirFd, "Shared", 0) == 0)
-			symlinkat(newTarget.String(), dirFd, "Shared");
+			&& unlinkat(dirFd, "Shared", 0) == 0
+			&& symlinkat(newTarget.String(), dirFd, "Shared") == 0)
+			fchownat(dirFd, "Shared", uid, gid, AT_SYMLINK_NOFOLLOW);
 	}
 	close(dirFd);
 }
 
 
 static void
-ensure_desktop_links(const char* home)
+ensure_desktop_links(const char* home, uid_t uid, gid_t gid)
 {
 	if (home == NULL)
 		return;
-	ensure_desktop_link(home, "Home", home);
-	update_old_shared_link(home, "Desktop");
-	ensure_desktop_link(home, "Shared", kSharedFolderPath);
+	ensure_desktop_link(home, "Home", home, uid, gid);
+	update_old_shared_link(home, "Desktop", uid, gid);
+	ensure_desktop_link(home, "Shared", kSharedFolderPath, uid, gid);
 	if (strcmp(home, kHome) != 0) {
-		update_old_shared_link(home, NULL);
-		ensure_link_in(home, NULL, "Shared", kSharedFolderPath);
+		update_old_shared_link(home, NULL, uid, gid);
+		ensure_link_in(home, NULL, "Shared", kSharedFolderPath, uid, gid);
 	}
 }
 // SPDX-SnippetEnd
@@ -1463,7 +1468,7 @@ write_desktop_session(const char* login)
 	status_t homeStatus = create_home(home.String(), uid, gid);
 	if (homeStatus != B_OK)
 		return homeStatus;
-	ensure_desktop_links(home.String());
+	ensure_desktop_links(home.String(), uid, gid);
 	ensure_private_trash(home.String(), uid, gid);
 	ensure_user_mime_db(home.String(), uid, gid);
 
@@ -4014,7 +4019,7 @@ new_shared_link_target(const char* target, BString& newTarget)
 */
 static void
 relink_old_home_links(int dirFd, const char* newHome, dev_t device,
-	int32 depth)
+	uid_t uid, gid_t gid, int32 depth)
 {
 	int listFd = dup(dirFd);
 	DIR* dir = listFd >= 0 ? fdopendir(listFd) : NULL;
@@ -4044,13 +4049,17 @@ relink_old_home_links(int dirFd, const char* newHome, dev_t device,
 				newTarget = newHome;
 				newTarget << (target + strlen(kHome));
 			}
-			if (unlinkat(dirFd, entry->d_name, 0) == 0)
-				symlinkat(newTarget.String(), dirFd, entry->d_name);
+			// own_tree() does not touch links: the new link gets the
+			// person as its owner here (lead review of #5219).
+			if (unlinkat(dirFd, entry->d_name, 0) == 0
+				&& symlinkat(newTarget.String(), dirFd, entry->d_name) == 0)
+				fchownat(dirFd, entry->d_name, uid, gid, AT_SYMLINK_NOFOLLOW);
 		} else if (S_ISDIR(st.st_mode) && depth < 64) {
 			int childFd = openat(dirFd, entry->d_name, O_RDONLY | O_DIRECTORY
 				| O_NOFOLLOW | O_CLOEXEC);
 			if (childFd >= 0) {
-				relink_old_home_links(childFd, newHome, device, depth + 1);
+				relink_old_home_links(childFd, newHome, device, uid, gid,
+					depth + 1);
 				close(childFd);
 			}
 		}
@@ -4507,7 +4516,7 @@ move_first_home(const char* name, uid_t uid, gid_t gid,
 			if (toFd >= 0)
 				close(toFd);
 			relink_old_home_links(movingFd, target.String(),
-				movingStat.st_dev, 0);
+				movingStat.st_dev, uid, gid, 0);
 			// The Home folder's own window and icon attributes.
 			copy_attributes_to(kHome, movingFd);
 			close(movingFd);
