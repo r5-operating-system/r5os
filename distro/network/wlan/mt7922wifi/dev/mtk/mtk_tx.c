@@ -96,6 +96,47 @@ mtk_tx_wcid(struct mtk_softc* sc, const struct ieee80211_frame* frame)
  * - a fixed rate for all but data to the access point, whose rate the
  *   firmware chooses from the rates in the station record it was given.
  */
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ * Stick 54: after a join that followed a Disconnect, the access point
+ * acknowledged every frame and DHCP still got no answer. One line per frame
+ * for the first few large data frames each way: addresses, sequence number,
+ * whether it is protected, and the CCMP key id and packet number from its
+ * header. No payload.
+ */
+static void
+mtk_log_frame(struct mtk_softc* sc, const char* way, const uint8_t* wh,
+	size_t length, uint32_t wcid, uint32_t txd2, uint32_t pid)
+{
+	size_t header = ieee80211_anyhdrsize(__DECONST(void*, wh));
+	int protect = (wh[1] & IEEE80211_FC1_PROTECTED) != 0;
+	const uint8_t* iv = wh + header;
+	uint16_t seq = (uint16_t)((wh[22] | (wh[23] << 8)) >> 4);
+	unsigned long long pn = 0;
+
+	if (protect && length >= header + 8) {
+		pn = (unsigned long long)iv[0] | ((unsigned long long)iv[1] << 8)
+			| ((unsigned long long)iv[4] << 16)
+			| ((unsigned long long)iv[5] << 24)
+			| ((unsigned long long)iv[6] << 32)
+			| ((unsigned long long)iv[7] << 40);
+	}
+	device_printf(sc->sc_dev, "%s frame: fc %02x%02x, %zu bytes, seq %u,"
+		" addr1 %02x:%02x:%02x:%02x:%02x:%02x"
+		" addr2 %02x:%02x:%02x:%02x:%02x:%02x"
+		" addr3 %02x:%02x:%02x:%02x:%02x:%02x, %s key id %d pn %llu,"
+		" station %u, txd2 %#x, pid %#x\n", way, wh[0], wh[1], length, seq,
+		wh[4], wh[5], wh[6], wh[7], wh[8], wh[9],
+		wh[10], wh[11], wh[12], wh[13], wh[14], wh[15],
+		wh[16], wh[17], wh[18], wh[19], wh[20], wh[21],
+		protect ? "protected," : "open,",
+		protect && length >= header + 4 ? iv[3] >> 6 : -1, pn,
+		(unsigned)wcid, (unsigned)txd2, (unsigned)pid);
+}
+/* SPDX-SnippetEnd */
+
+
 static void
 mtk_write_txd(struct mtk_softc* sc, uint8_t* txd,
 	const struct ieee80211_frame* frame, size_t length, int ac)
@@ -162,8 +203,20 @@ mtk_write_txd(struct mtk_softc* sc, uint8_t* txd,
 	 * mt76 asks for frames it tracks, so the log can say whether the
 	 * access point acknowledged them (mtk_note_txs).
 	 */
-	if (data && !multicast && mtk_tx_wcid(sc, frame) == MTK_WCID_AP)
-		mtk_wr32(txd + 20, MTK_TXD5_TX_STATUS_HOST | MTK_TXS_PID_AP);
+	if (data && !multicast && mtk_tx_wcid(sc, frame) == MTK_WCID_AP) {
+		uint32_t pid = MTK_TXS_PID_AP;
+
+		/* The first three frames the size of a DHCP message after a
+		 * join get a pid of their own, so their status is logged too.
+		 */
+		if (length >= 300 && sc->sc_txlog_left > 0) {
+			pid += (uint32_t)(4 - sc->sc_txlog_left);
+			sc->sc_txlog_left--;
+			mtk_log_frame(sc, "tx", (const uint8_t*)frame, length,
+				mtk_tx_wcid(sc, frame), mtk_rd32(txd + 8), pid);
+		}
+		mtk_wr32(txd + 20, MTK_TXD5_TX_STATUS_HOST | pid);
+	}
 	mtk_wr32(txd + 28, ((uint32_t)(type & 0x3) << 20)
 		| ((uint32_t)(subtype & 0xf) << 16));
 }
@@ -416,8 +469,18 @@ mtk_note_txs(struct mtk_softc* sc, const uint8_t* data, size_t got)
 		/* R5 (MIT): acknowledged or not, for the frames to the access
 		 * point (MT_TXS2_WCID, MT_TXS3_PID).
 		 */
+		uint32_t pid = mtk_rd32(data + at + 12) >> 24;
+
 		if (((mtk_rd32(data + at + 8) >> 16) & 0x3ff) == MTK_WCID_AP
-			&& (mtk_rd32(data + at + 12) >> 24) == MTK_TXS_PID_AP) {
+			&& (pid & ~3u) == MTK_TXS_PID_AP) {
+			if (pid != MTK_TXS_PID_AP) {
+				device_printf(sc->sc_dev, "tx status of pid %#x: %s,"
+					" rate %#x, sequence %u\n", (unsigned)pid,
+					(word & (7u << 16)) == 0 ? "acked"
+						: (word & MTK_TXS0_ACK_TIMEOUT) != 0 ? "no ack"
+						: "not sent", (unsigned)(word & 0x3fff),
+					(unsigned)(mtk_rd32(data + at + 4) >> 20));
+			}
 			sc->sc_txs_rate = word & ((1u << 14) - 1);
 			if ((word & MTK_TXS0_ACK_TIMEOUT) != 0)
 				sc->sc_txs_noack++;
@@ -712,6 +775,33 @@ mtk_receive_frame(struct mtk_softc* sc, const uint8_t* data, size_t got,
 				sc->sc_data_ucast++;
 			if ((wh[1] & 0x40) != 0)
 				sc->sc_data_prot++;
+			/* R5 (MIT): unicast data to us, and group data the size of
+			 * a DHCP answer, after a join; with the node the stack will
+			 * hand it to (ieee80211_find_rxnode, as input_mimo_all
+			 * does), whether that is the network's node, and its key.
+			 */
+			if (sc->sc_rxlog_left > 0 && length >= 24
+				&& ((wh[4] & 0x01) == 0 || length >= 300)) {
+				struct ieee80211vap* vap
+					= TAILQ_FIRST(&sc->sc_ic.ic_vaps);
+				struct ieee80211_node* rxni = ieee80211_find_rxnode(
+					&sc->sc_ic, (const struct ieee80211_frame_min*)wh);
+
+				sc->sc_rxlog_left--;
+				mtk_log_frame(sc, "rx", wh, length, 0, 0, 0);
+				device_printf(sc->sc_dev, "rx frame node: %s, %s, the"
+					" network's node: %s, its own key: %s\n",
+					rxni == NULL ? "none" : "found",
+					rxni != NULL && ieee80211_node_is_authorized(rxni)
+						? "authorized" : "not authorized",
+					rxni != NULL && vap != NULL && rxni == vap->iv_bss
+						? "yes" : "no",
+					rxni != NULL
+						&& !IEEE80211_KEY_UNDEFINED(&rxni->ni_ucastkey)
+						? "set" : "none");
+				if (rxni != NULL)
+					ieee80211_free_node(rxni);
+			}
 		} else
 			sc->sc_ctrl++;
 
