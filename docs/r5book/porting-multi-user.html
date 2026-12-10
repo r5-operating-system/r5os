@@ -27,7 +27,7 @@
 		<section class="page-hero">
 			<span class="kit-label">Porting</span>
 			<h1>Porting to multi-user R5</h1>
-			<p>BeOS and Haiku have one account, and its programs run as root. R5 has several accounts. Each
+			<p>BeOS and Haiku have a single user account, and its programs run as root. R5 has several accounts. Each
 			account signs in to a desktop of its own, has a private home folder and runs at its own uid. Root
 			runs only the system services. Most programs that ask the system where things are need no change. A
 			program that writes literal paths, expects to be root or shares files through the home folder does.
@@ -91,12 +91,12 @@
 			</table>
 			<p>A program cannot read another account's home, read a disk below the file system, open input or sound
 			devices directly (their servers do), or write in <code class="inline">/boot/system</code>.</p>
-			<p>To make a machine change, ask at the screen with
+			<p>To make a machine change, ask the user with
 			<a href="admin-kit.html#BAdminRequest">BAdminKit::BAdminRequest</a>, then send the request to the
 			service that carries it out with <a href="admin-kit.html#client"><code class="inline">r5_admin_send()</code></a>.
 			The service checks who sent it. A standard account picks an administrator and types that password; an
 			administrator answers Yes or No. The yes lasts until the program quits, or until the screen is locked,
-			the account switches or logs out.</p>
+			the user switches or logs out.</p>
 <pre class="code">BAdminKit::BAdminRequest request(<span class="s">"Change the network settings"</span>);
 <span class="k">if</span> (request.Go() == B_OK) {
 	BMessage change(kMsgMyServiceChange), reply;
@@ -111,8 +111,8 @@
 			<p>A home is mode 0700, so nobody else can open what is in it, whatever the mode of a single file. A
 			program's settings, caches, logs and documents in the home are that account's alone. Root's services
 			read an account's files only in the narrow way described under <a href="#services">Servers and daemons</a>.</p>
-			<p>It also means that one account's copy of a program never sees the settings of another account's
-			copy, so a program cannot keep one list for everyone in a home. A value that is the same for the
+			<p>It also means that a program run by one account never sees the settings the same program keeps for
+			another account, so a program cannot keep one list for everyone in a home. A value that is the same for the
 			whole computer belongs in <code class="inline">B_SYSTEM_SETTINGS_DIRECTORY</code>, which only root
 			writes, through a service that checks the sender.</p>
 			<p>A new file gets the effective group of the program that makes it. Only a folder with the
@@ -135,7 +135,7 @@
 			<p>The registrar keeps other lists by uid too. A lookup by signature, <code class="inline">GetAppList()</code>,
 			<code class="inline">Broadcast()</code>, the active application and the clipboard see the caller's own
 			programs and the system services. <code class="inline">B_SINGLE_LAUNCH</code> and
-			<code class="inline">B_EXCLUSIVE_LAUNCH</code> count per account: Anna and Ben can each run one copy.</p>
+			<code class="inline">B_EXCLUSIVE_LAUNCH</code> count per account: Anna and Ben can each have the program running at the same time.</p>
 		</section>
 
 		<section class="entry" id="refs">
@@ -249,18 +249,18 @@
 					<td>Keep the account's data in the home. A setting for the whole computer goes to a service that checks the sender, after <code>BAdminRequest</code>.</td></tr>
 				<tr><td>Assumes it runs as uid 0</td>
 					<td>It runs as the account that started it. Raw disks, input and sound devices and other accounts' files cannot be opened; <code>chown()</code> to someone else fails.</td>
-					<td>Do the account's work with the account's rights. Ask for the rest with <code>BAdminRequest</code> and a service. Test with a standard account.</td></tr>
+					<td>Do the work with the rights of the account that runs the program. Ask for the rest with <code>BAdminRequest</code> and a service. Test with a standard account.</td></tr>
 				<tr><td>Checks <code>getuid() == 0</code> to decide whether it may do something</td>
 					<td>No account that signs in is uid 0, so the feature is off for everyone.</td>
 					<td>Try the operation and handle <code>B_PERMISSION_DENIED</code>, or ask the service.</td></tr>
 				<tr><td>Shares files between accounts through the home folder</td>
 					<td>Nobody else can open a home.</td>
 					<td>Use <code>/boot/home/Shared</code>. Anyone can add a file; only its owner, the administrator on screen and root can delete it. A folder made in Shared belongs to its maker.</td></tr>
-				<tr><td>Expects one copy for everyone, or sends a message by signature to another account's copy</td>
-					<td>Each account has its own copy. A messenger by signature reaches only the caller's own copy and the system services.</td>
+				<tr><td>Expects one running instance for everyone, or sends a message by signature to another account's instance</td>
+					<td>Every account runs its own instance of the program. A messenger by signature reaches only the caller's own instance and the system services.</td>
 					<td>Keep shared state in a service, or in a file in Shared.</td></tr>
 				<tr><td>Ships a Deskbar replicant</td>
-					<td>Deskbar runs as the account, so the replicant loads in that account's Deskbar only. A replicant installed in a home does not appear for others.</td>
+					<td>Deskbar runs as the signed-in account, so the replicant loads in that account's Deskbar only. A replicant installed in a home does not appear for others.</td>
 					<td>Add it with <code>BDeskbar::AddItem()</code> from a program the account runs, and install it for the whole computer if every account should have it. Export <code>instantiate_deskbar_item()</code> and keep the replicant small.</td></tr>
 				<tr><td>Ships an input_server add-on (device, filter or method)</td>
 					<td>input_server runs as root and loads nothing from a home. Once installed for the computer, the add-on sees the keys of whoever is on screen, and must not keep one account's data for the next.</td>
@@ -281,7 +281,7 @@
 					<td>The file has no effect. The kernel reads only <code>/boot/system/settings/kernel/drivers</code>, which belongs to the computer.</td>
 					<td><code>r5_driver_settings_read()</code> and <code>r5_admin_set_driver_setting()</code>.</td></tr>
 				<tr><td>Asks "Save changes?" in <code>QuitRequested()</code> at log out</td>
-					<td>Nobody answers; the account has already logged out.</td>
+					<td>Nobody answers; the user has already logged out.</td>
 					<td>Save quietly and return <code>true</code> (<a href="accounts.html#session">Accounts and sessions</a>).</td></tr>
 			</table>
 		</section>
