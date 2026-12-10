@@ -3,7 +3,14 @@
 Step 1 of the 25 Nov 2026 decision (option C, issue #4615): a preference
 program that a Settings page fully covers becomes a small launcher with the
 same name and signature. It opens Settings on that page and quits. This file
-is the inventory only. Nothing is changed yet.
+is the inventory and the status per program.
+
+Status (10 Dec 2026, Alpha 1): the seven programs marked "Launcher" below
+are launchers. Each keeps its name, signature and icon, calls
+`r5_settings_open_page("<id>")` and quits, also when it is started with
+arguments or files, like AboutSystem (`AboutStub.cpp`). Its old window
+sources are no longer built. Screen is not one yet (#5236, "Settings -
+Display page covers the rest of Screen").
 
 Sources compared: the program as built in the shared WSL tree
 (`haiku/src/preferences/…`, with the R5 copies from `distro/`) and the pages
@@ -40,19 +47,19 @@ What a launcher still needs:
 
 ## Summary
 
-| Program | Signature | Page id | Verdict |
-|---|---|---|---|
-| Deskbar (preferences) | `application/x-vnd.Haiku-DeskbarPreferences` | `deskbar` | Fully covered → launcher, plus a Deskbar change |
-| Notifications | `application/x-vnd.Haiku-Notifications` | `notifications` | Fully covered → launcher |
-| VirtualMemory | `application/x-vnd.Haiku-VirtualMemory` | `virtualmemory` | Fully covered → launcher |
-| Appearance | `application/x-vnd.Haiku-Appearance` | `fonts` (or `look`) | Fully covered → launcher |
-| Backgrounds | `application/x-vnd.Haiku-Backgrounds` | `wallpaper` | Fully covered → launcher |
-| Bluetooth (R5) | `application/x-vnd.Haiku-BluetoothPrefs` | `bluetooth` | Fully covered → launcher (regular image only) |
-| WiFi (R5) | `application/x-vnd.Haiku-WiFi` | `wifi` | Fully covered → launcher |
-| Screen | `application/x-vnd.Haiku-Screen` | `display` | Not yet |
-| Network | `application/x-vnd.Haiku-Network` | `connections` | Not yet |
-| Users and Accounts | (the program is gone, 30 Nov 2026) | `accounts` | The page is the only place. Its icon is Sign in (`application/x-vnd.Haiku-Login`) |
-| Sounds, Keymap, Input, Printers | see below | `sound`, `keyboard`, `mouse`, `printers` | Not yet: the page is only an "Open" button |
+| Program | Signature | Page id | Verdict | Status |
+|---|---|---|---|---|
+| Deskbar (preferences) | `application/x-vnd.Haiku-DeskbarPreferences` | `deskbar` | Fully covered → launcher, plus a Deskbar change | Launcher (10 Dec 2026) |
+| Notifications | `application/x-vnd.Haiku-Notifications` | `notifications` | Fully covered → launcher | Launcher (10 Dec 2026) |
+| VirtualMemory | `application/x-vnd.Haiku-VirtualMemory` | `virtualmemory` | Fully covered → launcher | Launcher (10 Dec 2026) |
+| Appearance | `application/x-vnd.Haiku-Appearance` | `fonts` (or `look`) | Fully covered → launcher | Launcher, opens `fonts` (10 Dec 2026) |
+| Backgrounds | `application/x-vnd.Haiku-Backgrounds` | `wallpaper` | Fully covered → launcher | Launcher (10 Dec 2026) |
+| Bluetooth (R5) | `application/x-vnd.Haiku-BluetoothPrefs` | `bluetooth` | Fully covered → launcher (regular image only) | Launcher (10 Dec 2026) |
+| WiFi (R5) | `application/x-vnd.Haiku-WiFi` | `wifi` | Fully covered → launcher | Launcher (10 Dec 2026) |
+| Screen | `application/x-vnd.Haiku-Screen` | `display` | Not yet | Open |
+| Network | `application/x-vnd.Haiku-Network` | `connections` | Not yet | Open |
+| Users and Accounts | (the program is gone, 30 Nov 2026) | `accounts` | The page is the only place. Its icon is Sign in (`application/x-vnd.Haiku-Login`) | Program removed |
+| Sounds, Keymap, Input, Printers | see below | `sound`, `keyboard`, `mouse`, `printers` | Not yet: the page is only an "Open" button | Open |
 
 Not a preference program, so no launcher: Theme (no separate program),
 Information (About, `application/x-vnd.Haiku-About`; About R5 stays its own
@@ -92,6 +99,9 @@ launcher (`DeskbarPreferences.cpp` opens Settings instead of sending
 `kConfigShow`) and Deskbar's `kConfigShow` handler, which must open Settings
 too, or the menu item still shows the old window.
 
+Done (10 Dec 2026): `DeskbarLauncher.cpp` (in `distro/desktop/src/preferences/deskbar`)
+opens the page itself; Deskbar's `kConfigShow` handler already did.
+
 ### Notifications → `notifications`
 
 `/boot/system/preferences/Notifications`.
@@ -109,6 +119,10 @@ too, or the menu item still shows the old window.
 Who starts it: the Preferences menu by name. No code in R5 starts it by
 signature. Verdict: fully covered → launcher.
 
+Done (10 Dec 2026): `NotificationsLauncher.cpp` in
+`distro/desktop/src/preferences/notifications`. The R5 copies of the old
+window (`PrefletWin.cpp`, `NotificationsView.cpp`) are gone.
+
 ### VirtualMemory → `virtualmemory`
 
 `/boot/system/preferences/VirtualMemory`.
@@ -124,6 +138,9 @@ signature. Verdict: fully covered → launcher.
 
 Who starts it: the Preferences menu by name; the Information page uses only
 its icon. Verdict: fully covered → launcher.
+
+Done (10 Dec 2026): `VirtualMemoryLauncher.cpp`. The R5 copies of the
+old window and its string patches in `apply-users.py` are gone.
 
 ### Appearance → `fonts`
 
@@ -141,6 +158,10 @@ The page has more (R5 Modern, window effects). Who starts it: the Preferences
 menu by name. Verdict: fully covered → launcher. Which page the launcher opens
 (`fonts` is the Appearance page; `look` and `theme` share the icon) is the
 owner's choice; `fonts` matches the program's first tab.
+
+Done (10 Dec 2026): `AppearanceLauncher.cpp` opens `fonts`. The R5 copies
+of `AppearanceWindow` and `LookAndFeelSettingsView` in `distro/desktop` are
+gone; the Settings pages keep their own in `distro/settings`.
 
 ### Backgrounds → `wallpaper`
 
@@ -162,6 +183,11 @@ Backgrounds to Screen (`UPDATE_DESKTOP_COLOR_MSG`). Those only reach a running
 program. Since 25 Nov 2026 Tracker also sends the dropped colour to Settings,
 where the Wallpaper and Display pages take it. Verdict: fully covered → launcher.
 
+Done (10 Dec 2026): `BackgroundsLauncher.cpp`. Screen's "Set background"
+and Tracker's Background add-on (a link to the program, started with the
+folder as a ref) land on the Wallpaper page. The R5 copy of
+`BackgroundsView` is gone.
+
 ### Bluetooth (R5) → `bluetooth`
 
 `/boot/system/preferences/Bluetooth`, `distro/bluetooth/app`. The program and
@@ -178,12 +204,24 @@ Who starts it: the Bluetooth Deskbar item (`BluetoothDeskbar.cpp`,
 `be_roster->Launch(BLUETOOTH_APP_SIGNATURE)`). Verdict: fully covered →
 launcher, regular image only (the page is an add-on that only that image has).
 
+Done (10 Dec 2026): `BluetoothApp.cpp` is the launcher. The Deskbar
+item's "Bluetooth settings…" calls `r5_settings_open_page("bluetooth")`
+directly. `bluetooth_server`'s old `DeskbarReplicant` still launches the
+program by signature; it is no longer put in Deskbar, and the launcher
+would open the same page.
+
 ### WiFi (R5) → `wifi`
 
 `/boot/system/preferences/WiFi`, `distro/wifi/app`. Program and page show the
 same `WiFiView` from `libr5wifi.so`. Who starts it: the Preferences menu by
 name; NetworkStatus already opens `Settings --page wifi`. Verdict: fully
 covered → launcher.
+
+Done (10 Dec 2026): `WiFiLauncher.cpp`; `WiFiWindow` is gone. The old
+program also took `kMsgWiFiSelectNetwork` and `kMsgWiFiJoinOther` by
+signature ("requests from the WiFiStatus applet", air/OS). Nothing in R5
+sends them: NetworkStatus opens the page, and the `WiFiView` on the page
+handles both itself.
 
 ### Screen → `display`: not yet
 

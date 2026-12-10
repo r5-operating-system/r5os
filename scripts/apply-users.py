@@ -192,18 +192,8 @@ def patch_machine_paths() -> None:
         "\t\t}\n",
         "virtual memory system file",
     )
-    replace_once(
-        HAIKU / "src/preferences/virtualmemory/Settings.cpp",
-        "Settings::WriteSwapSettings()\n"
-        "{\n"
-        "\tBPath path;\n"
-        "\tif (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK)\n",
-        "Settings::WriteSwapSettings()\n"
-        "{\n"
-        "\tBPath path;\n"
-        "\tif (find_directory(B_SYSTEM_SETTINGS_DIRECTORY, &path) != B_OK)\n",
-        "virtual memory write path",
-    )
+    # The VirtualMemory program is a launcher for the Settings page (issue
+    # #4615); its old Settings.cpp is not built, so it needs no patch.
     replace_once(
         HAIKU / "src/preferences/repositories/RepositoriesSettings.cpp",
         "\tstatus_t status = find_directory(B_USER_SETTINGS_DIRECTORY, &fFilePath);\n",
@@ -549,24 +539,6 @@ r5_screen_change_allowed(team_id team)
         "\t\t.End()\n"
         "\t.End();\n",
         "repositories lock bar",
-    )
-
-    replace_once(
-        HAIKU / "src/preferences/virtualmemory/SettingsWindow.cpp",
-        '#include "SettingsWindow.h"\n',
-        '#include "SettingsWindow.h"\n\n#include "AdminLock.h"\n',
-        "virtualmemory include",
-    )
-    replace_once(
-        HAIKU / "src/preferences/virtualmemory/SettingsWindow.cpp",
-        "\t\t\t.Add(fRevertButton)\n"
-        "\t\t\t.AddGlue()\n"
-        "\t\t.End();\n",
-        "\t\t\t.Add(fRevertButton)\n"
-        "\t\t\t.AddGlue()\n"
-        "\t\t\t.Add(new AdminLockBar())\n"
-        "\t\t.End();\n",
-        "virtualmemory lock bar",
     )
 
 

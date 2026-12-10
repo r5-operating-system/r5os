@@ -4,7 +4,8 @@
 # The Bluetooth program (docs/BLUETOOTH.md, step 3b). It replaces Haiku's
 # Bluetooth preferences: this Jamfile is copied over theirs in
 # src/preferences/bluetooth, and Bluetooth.rdef there (signature and icon)
-# is kept.
+# is kept. Since 10 Dec 2026 it is a launcher that opens the Bluetooth page
+# of Settings (issue #4615, docs/design/SETTINGS-LAUNCHERS.md).
 
 SubDir HAIKU_TOP src preferences bluetooth ;
 
@@ -12,7 +13,7 @@ UsePrivateHeaders bluetooth ;
 
 Application Bluetooth :
 	BluetoothApp.cpp
-	: be libr5bt.so libr5ui.so libr5icons.so localestub [ TargetLibstdc++ ]
+	: be libr5ui.so localestub [ TargetLibstdc++ ]
 	: Bluetooth.rdef
 	;
 
