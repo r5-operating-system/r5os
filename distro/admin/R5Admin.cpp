@@ -65,15 +65,6 @@ static const ssize_t kMaxRequest = kR5AdminMaxRequest;
 namespace {
 
 
-static void
-wipe_memory(void* data, size_t size)
-{
-	volatile uint8* p = static_cast<volatile uint8*>(data);
-	for (size_t i = 0; i < size; i++)
-		p[i] = 0;
-}
-
-
 // Every value of a request where the message keeps it: a request may hold
 // a password or a derived key, and a BMessage frees its data without
 // wiping it.
@@ -143,7 +134,7 @@ answer(port_id replyPort, team_id senderTeam, BMessage& reply)
 	}
 	// Accounts and privilege audit P21 (9 Dec 2026): an answer may carry a
 	// secret (a key handed to Login); wiped before it is freed.
-	wipe_memory(buffer, size);
+	BSecurityKit::BSecureBuffer::WipeMemory(buffer, size);
 	free(buffer);
 }
 
@@ -186,7 +177,7 @@ read_requests(void* data)
 		if (buffer == NULL || read != (ssize_t)info.size
 			|| code != kRequestCode) {
 			if (buffer != NULL) {
-				wipe_memory(buffer, info.size);
+				BSecurityKit::BSecureBuffer::WipeMemory(buffer, info.size);
 				free(buffer);
 			}
 			continue;
@@ -195,7 +186,7 @@ read_requests(void* data)
 		BMessage request;
 		status = request.Unflatten(buffer);
 		// Requests may hold a password or derived key: wipe before freeing.
-		wipe_memory(buffer, info.size);
+		BSecurityKit::BSecureBuffer::WipeMemory(buffer, info.size);
 		free(buffer);
 		if (status != B_OK)
 			continue;
@@ -2174,7 +2165,7 @@ r5_admin_proxy_start(port_id publicPort, port_id innerPort,
 	}
 
 	if (pthread_mutex_init(&proxy->lock, NULL) != 0) {
-		wipe_memory(proxy->secret, kProxySecretSize);
+		BSecurityKit::BSecureBuffer::WipeMemory(proxy->secret, kProxySecretSize);
 		delete proxy;
 		return B_NO_MEMORY;
 	}
@@ -2184,7 +2175,7 @@ r5_admin_proxy_start(port_id publicPort, port_id innerPort,
 	if (proxy->thread < 0) {
 		status = proxy->thread;
 		pthread_mutex_destroy(&proxy->lock);
-		wipe_memory(proxy->secret, kProxySecretSize);
+		BSecurityKit::BSecureBuffer::WipeMemory(proxy->secret, kProxySecretSize);
 		delete proxy;
 		return status;
 	}
@@ -2259,7 +2250,7 @@ r5_admin_proxy_stop(r5_admin_proxy* proxy)
 	status_t result;
 	wait_for_thread(proxy->thread, &result);
 	pthread_mutex_destroy(&proxy->lock);
-	wipe_memory(proxy->secret, kProxySecretSize);
+	BSecurityKit::BSecureBuffer::WipeMemory(proxy->secret, kProxySecretSize);
 	delete proxy;
 }
 

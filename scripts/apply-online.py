@@ -68,6 +68,13 @@ def patch_jams() -> None:
     for profile in ("regular", "minimum"):
         insert_after(definitions / profile, "\t\t\tlibr5storage.so\n",
             "\t\t\tlibr5online.so\n", "libr5online.so on " + profile)
+    # The Settings page Online accounts (distro/settings, settings_online):
+    # regular image only, the minimum image has no libmail.so and no
+    # mail_daemon. After apply-settings.py, which adds settings_fonts.
+    insert_after(definitions / "regular",
+        "SYSTEM_ADD_ONS_SETTINGS += settings_fonts ;\n",
+        "SYSTEM_ADD_ONS_SETTINGS += settings_online ;\n",
+        "settings_online on regular")
 
 
 def main() -> int:
