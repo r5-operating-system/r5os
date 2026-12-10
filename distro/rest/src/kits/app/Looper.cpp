@@ -26,11 +26,7 @@
 #include <MessageQueue.h>
 #include <Messenger.h>
 #include <PropertyInfo.h>
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
-#include <TLS.h>
-// SPDX-SnippetEnd
+#include <StackOrHeapArray.h>
 
 #include <AppMisc.h>
 #include <AutoLocker.h>
@@ -60,18 +56,6 @@ enum {
 	BLOOPER_PROCESS_INTERNALLY = 0,
 	BLOOPER_HANDLER_BY_INDEX
 };
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
-// The buffer ReadMessageFromPort() hands to ConvertToMessage(), and its size,
-// in a TLS slot (ConvertToMessage() only gets the buffer).
-struct raw_message {
-	const void*	buffer;
-	ssize_t		size;
-};
-static int32 sRawMessageSlot = tls_allocate();
-// SPDX-SnippetEnd
 
 static property_info sLooperPropInfo[] = {
 	{
@@ -153,7 +137,7 @@ BLooper::~BLooper()
 
 	if (fOwnsPort) {
 		do {
-			delete ReadMessageFromPort(0);
+			delete _ReadMessageFromPort(0);
 				// msg will automagically post generic reply
 		} while (IsMessageWaiting());
 
@@ -875,7 +859,7 @@ BLooper::Perform(perform_code d, void* arg)
 BMessage*
 BLooper::MessageFromPort(bigtime_t timeout)
 {
-	return ReadMessageFromPort(timeout);
+	return _ReadMessageFromPort(timeout);
 }
 
 
@@ -1099,90 +1083,47 @@ BLooper::_task0_(void* arg)
 }
 
 
-void*
-BLooper::ReadRawFromPort(int32* msgCode, bigtime_t timeout)
+BMessage*
+BLooper::_ReadMessageFromPort(bigtime_t timeout)
 {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
+	PRINT(("BLooper::_ReadMessageFromPort()\n"));
+
 	ssize_t bufferSize;
-	return _ReadRawFromPort(msgCode, &bufferSize, timeout);
-}
-
-
-void*
-BLooper::_ReadRawFromPort(int32* msgCode, ssize_t* _bufferSize,
-	bigtime_t timeout)
-{
-	PRINT(("BLooper::ReadRawFromPort()\n"));
-	*_bufferSize = 0;
-// SPDX-SnippetEnd
-	uint8* buffer = NULL;
-	ssize_t bufferSize;
-
 	do {
 		bufferSize = port_buffer_size_etc(fMsgPort, B_RELATIVE_TIMEOUT, timeout);
 	} while (bufferSize == B_INTERRUPTED);
 
 	if (bufferSize < B_OK) {
-		PRINT(("BLooper::ReadRawFromPort(): failed: %ld\n", bufferSize));
+		PRINT(("BLooper::_ReadMessageFromPort() failed: %ld\n", bufferSize));
 		return NULL;
 	}
 
-	if (bufferSize > 0)
-		buffer = (uint8*)malloc(bufferSize);
+	BStackOrHeapArray<uint8, 4096> buffer(bufferSize);
+	if (!buffer.IsValid())
+		return NULL;
 
 	// we don't want to wait again here, since that can only mean
 	// that someone else has read our message and our bufferSize
 	// is now probably wrong
 	PRINT(("read_port()...\n"));
-	bufferSize = read_port_etc(fMsgPort, msgCode, buffer, bufferSize,
+	int32 msgCode;
+	bufferSize = read_port_etc(fMsgPort, &msgCode, buffer, bufferSize,
 		B_RELATIVE_TIMEOUT, 0);
 
-	if (bufferSize < B_OK) {
-		free(buffer);
+	if (bufferSize < B_OK)
 		return NULL;
-	}
 
-	PRINT(("BLooper::ReadRawFromPort() read: %.4s, %p (%d bytes)\n",
+	PRINT(("BLooper::_ReadMessageFromPort() read: %.4s, %p (%d bytes)\n",
 		(char*)msgCode, buffer, bufferSize));
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
-	*_bufferSize = bufferSize;
-// SPDX-SnippetEnd
-	return buffer;
-}
+	BMessage* message = new BMessage();
+	if (message->Unflatten(buffer, bufferSize) != B_OK) {
+		PRINT(("BLooper::_ReadMessageFromPort(): unflattening message failed\n"));
+		delete message;
+		message = NULL;
+	}
 
-
-BMessage*
-BLooper::ReadMessageFromPort(bigtime_t timeout)
-{
-	PRINT(("BLooper::ReadMessageFromPort()\n"));
-	int32 msgCode;
-	BMessage* message = NULL;
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
-	ssize_t bufferSize;
-	void* buffer = _ReadRawFromPort(&msgCode, &bufferSize, timeout);
-	if (buffer == NULL)
-		return NULL;
-
-	// ConvertToMessage() only gets the buffer, but must not read past it:
-	// the data comes from whoever wrote to our port.
-	raw_message rawMessage = { buffer, bufferSize };
-	if (sRawMessageSlot >= 0)
-		tls_set(sRawMessageSlot, &rawMessage);
-	message = ConvertToMessage(buffer, msgCode);
-	if (sRawMessageSlot >= 0)
-		tls_set(sRawMessageSlot, NULL);
-// SPDX-SnippetEnd
-	free(buffer);
-
-	PRINT(("BLooper::ReadMessageFromPort() done: %p\n", message));
+	PRINT(("BLooper::_ReadMessageFromPort() done: %p\n", message));
 	return message;
 }
 
@@ -1190,31 +1131,8 @@ BLooper::ReadMessageFromPort(bigtime_t timeout)
 BMessage*
 BLooper::ConvertToMessage(void* buffer, int32 code)
 {
-	PRINT(("BLooper::ConvertToMessage()\n"));
-	if (buffer == NULL)
-		return NULL;
-
-	BMessage* message = new BMessage();
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
-	status_t status;
-	const raw_message* rawMessage = NULL;
-	if (sRawMessageSlot >= 0)
-		rawMessage = (const raw_message*)tls_get(sRawMessageSlot);
-	if (rawMessage != NULL && buffer == rawMessage->buffer)
-		status = message->Unflatten(buffer, rawMessage->size);
-	else
-		status = message->Unflatten((const char*)buffer);
-	if (status != B_OK) {
-// SPDX-SnippetEnd
-		PRINT(("BLooper::ConvertToMessage(): unflattening message failed\n"));
-		delete message;
-		message = NULL;
-	}
-
-	PRINT(("BLooper::ConvertToMessage(): %p\n", message));
-	return message;
+	debugger(NULL);
+	return NULL;
 }
 
 

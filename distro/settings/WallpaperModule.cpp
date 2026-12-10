@@ -569,7 +569,7 @@ read_records(BNode& node, std::vector<BgRecord>& records)
 	ssize_t bytes = node.ReadAttr(kBgInfo, B_MESSAGE_TYPE, 0, buffer,
 		info.size);
 	BMessage stored;
-	status_t status = bytes == info.size ? stored.Unflatten(buffer) : B_ERROR;
+	status_t status = bytes == info.size ? stored.Unflatten(buffer, bytes) : B_ERROR;
 	delete[] buffer;
 	if (status != B_OK)
 		return status;

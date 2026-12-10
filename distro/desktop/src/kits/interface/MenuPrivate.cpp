@@ -22,6 +22,7 @@
 #include <ControlLook.h>
 #include <Font.h>
 #include <MenuItem.h>
+#include <UnicodeChar.h>
 #include <Window.h>
 
 #include <BMCPrivate.h>
@@ -517,7 +518,7 @@ r5_key_name(uint32 key, const char* name)
 */
 /* static */
 void
-MenuPrivate::R5ShortcutLabel(char shortcut, uint32 modifiers, char* buffer,
+MenuPrivate::R5ShortcutLabel(uint32 shortcut, uint32 modifiers, char* buffer,
 	size_t size)
 {
 	if (buffer == NULL || size == 0)
@@ -545,17 +546,22 @@ MenuPrivate::R5ShortcutLabel(char shortcut, uint32 modifiers, char* buffer,
 		length = std::min(size - 1, length + static_cast<size_t>(written));
 	}
 
-	// the key, as BMenuItem draws it: a symbol for the control keys
+	// the key, as BMenuItem draws it: a symbol for the control keys. Since
+	// Haiku 80d8d0505e1 a shortcut is a Unicode code point.
 	char key[8] = { 0 };
 	const char* symbol = key;
-	uint8 character = static_cast<uint8>(shortcut);
-	if (character == B_DELETE)
+	if (shortcut == B_DELETE)
 		symbol = "Del";
 			// Haiku's symbol (U+2326) is not in every font
-	else if (character <= B_SPACE && kUTF8ControlMap[character] != NULL)
-		symbol = kUTF8ControlMap[character];
-	else
-		key[0] = static_cast<char>(toupper(character));
+	else if (shortcut <= B_SPACE && kUTF8ControlMap[shortcut] != NULL)
+		symbol = kUTF8ControlMap[shortcut];
+	else if (shortcut < 0x80)
+		key[0] = static_cast<char>(toupper(static_cast<int>(shortcut)));
+	else {
+		char* end = key;
+		BUnicodeChar::ToUTF8(BUnicodeChar::ToUpper(shortcut), &end);
+		*end = '\0';
+	}
 	if (length < size)
 		snprintf(buffer + length, size - length, "%s", symbol);
 }

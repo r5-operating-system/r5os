@@ -101,7 +101,7 @@ AirPrintCap::AirPrintCap(const PrinterData* printerData)
 			if (buffer != NULL
 				&& node.ReadAttr(R5_PSRV_PRINTER_ATTR_IPP, B_MESSAGE_TYPE, 0,
 					buffer, info.size) == info.size) {
-				ipp.Unflatten(buffer);
+				ipp.Unflatten(buffer, info.size);
 			}
 			delete[] buffer;
 		}

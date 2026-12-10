@@ -360,11 +360,7 @@ BAppFileInfo::GetSupportedTypes(BMessage* types) const
 	}
 	// unflatten the buffer
 	if (error == B_OK)
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
-		error = types->Unflatten((const char*)buffer, read);
-// SPDX-SnippetEnd
+		error = types->Unflatten(buffer, read);
 	// clean up
 	free(buffer);
 	return error;

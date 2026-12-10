@@ -49,6 +49,7 @@
 #include <NodeMonitor.h>
 #include <Path.h>
 #include <PropertyInfo.h>
+#include <StackOrHeapArray.h>
 #include <String.h>
 #include <VolumeRoster.h>
 

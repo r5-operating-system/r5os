@@ -66,6 +66,8 @@ const char* B_SPECIFIER_ENTRY = "specifiers";
 const char* B_PROPERTY_ENTRY = "property";
 const char* B_PROPERTY_NAME_ENTRY = "name";
 
+static const char* kMessageDataAreaName = "BMessage data";
+
 
 static status_t handle_reply(port_id replyPort, int32* pCode,
 	bigtime_t timeout, BMessage* reply);
@@ -406,8 +408,7 @@ BMessage::_Clear()
 		if (IsSourceWaiting())
 			SendReply(B_NO_REPLY);
 
-		if (fHeader->message_area >= 0)
-			_Dereference();
+		_Dereference();
 
 		free(fHeader);
 		fHeader = NULL;
@@ -1062,7 +1063,7 @@ BMessage::Flatten(char* buffer, ssize_t size) const
 
 
 status_t
-BMessage::Flatten(BDataIO* stream, ssize_t* size) const
+BMessage::Flatten(BDataIO* stream, ssize_t* _size) const
 {
 	DEBUG_FUNCTION_ENTER;
 	if (stream == NULL)
@@ -1074,27 +1075,28 @@ BMessage::Flatten(BDataIO* stream, ssize_t* size) const
 	/* we have to sync the what code as it is a public member */
 	fHeader->what = what;
 
-	ssize_t result1 = stream->Write(fHeader, sizeof(message_header));
-	if (result1 != sizeof(message_header))
-		return result1 < 0 ? result1 : B_ERROR;
+	status_t status = stream->WriteExactly(fHeader, sizeof(message_header));
+	if (status != B_OK)
+		return status;
 
-	ssize_t result2 = 0;
+	size_t size = sizeof(message_header);
 	if (fHeader->field_count > 0) {
-		ssize_t fieldsSize = fHeader->field_count * sizeof(field_header);
-		result2 = stream->Write(fFields, fieldsSize);
-		if (result2 != fieldsSize)
-			return result2 < 0 ? result2 : B_ERROR;
+		const ssize_t fieldsSize = fHeader->field_count * sizeof(field_header);
+		status = stream->WriteExactly(fFields, fieldsSize);
+		if (status != B_OK)
+			return status;
+		size += fieldsSize;
 	}
 
-	ssize_t result3 = 0;
 	if (fHeader->data_size > 0) {
-		result3 = stream->Write(fData, fHeader->data_size);
-		if (result3 != (ssize_t)fHeader->data_size)
-			return result3 < 0 ? result3 : B_ERROR;
+		status = stream->WriteExactly(fData, fHeader->data_size);
+		if (status != B_OK)
+			return status;
+		size += fHeader->data_size;
 	}
 
-	if (size)
-		*size = result1 + result2 + result3;
+	if (_size != NULL)
+		*_size = size;
 
 	return B_OK;
 }
@@ -1153,7 +1155,7 @@ BMessage::_FlattenToArea(message_header** _header) const
 	size_t fieldsSize = header->field_count * sizeof(field_header);
 	size_t size = fieldsSize + header->data_size;
 	size = (size + B_PAGE_SIZE) & ~(B_PAGE_SIZE - 1);
-	area_id area = create_area("BMessage data", (void**)&address,
+	area_id area = create_area(kMessageDataAreaName, (void**)&address,
 		B_ANY_ADDRESS, size, B_NO_LOCK, B_READ_AREA | B_WRITE_AREA);
 
 	if (area < 0) {
@@ -1206,7 +1208,7 @@ BMessage::_Reference()
 	uint64 neededSize = (uint64)fHeader->field_count * sizeof(field_header)
 		+ fHeader->data_size;
 	if (areaInfo.team != BPrivate::current_team()
-		|| strcmp(areaInfo.name, "BMessage data") != 0
+		|| strcmp(areaInfo.name, kMessageDataAreaName) != 0
 		|| (areaInfo.protection & B_WRITE_AREA) == 0
 		|| areaInfo.size < neededSize) {
 		return B_BAD_VALUE;
@@ -1229,6 +1231,8 @@ BMessage::_Dereference()
 	DEBUG_FUNCTION_ENTER;
 	if (fHeader == NULL)
 		return B_NO_INIT;
+	if (fHeader->message_area < 0)
+		return B_OK;
 
 	delete_area(fHeader->message_area);
 	fHeader->message_area = -1;
@@ -1432,7 +1436,9 @@ BMessage::Unflatten(BDataIO* stream)
 		return B_BAD_VALUE;
 
 	uint32 format = 0;
-	stream->Read(&format, sizeof(uint32));
+	status_t status = stream->ReadExactly(&format, sizeof(uint32));
+	if (status != B_OK)
+		return status == B_PARTIAL_READ ? B_BAD_VALUE : status;
 	if (format != MESSAGE_FORMAT_HAIKU)
 		return BPrivate::MessageAdapter::Unflatten(format, this, stream);
 
@@ -1446,13 +1452,22 @@ BMessage::Unflatten(BDataIO* stream)
 
 	fHeader->format = format;
 	uint8* header = (uint8*)fHeader;
-	ssize_t result = stream->Read(header + sizeof(uint32),
+	status = stream->ReadExactly(header + sizeof(uint32),
 		sizeof(message_header) - sizeof(uint32));
-	if (result != sizeof(message_header) - sizeof(uint32)
-		|| (fHeader->flags & MESSAGE_FLAG_VALID) == 0) {
+	if (status != B_OK) {
 		_InitHeader();
-		return result < 0 ? result : B_BAD_VALUE;
+		return status == B_PARTIAL_READ ? B_BAD_VALUE : status;
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Haiku 2224b65dc84 dropped this check with the move to ReadExactly();
+	// R5 keeps it.
+	if ((fHeader->flags & MESSAGE_FLAG_VALID) == 0) {
+		_InitHeader();
+		return B_BAD_VALUE;
+	}
+// SPDX-SnippetEnd
 
 	what = fHeader->what;
 
@@ -1482,11 +1497,11 @@ BMessage::Unflatten(BDataIO* stream)
 				return B_NO_MEMORY;
 			}
 
-			result = stream->Read(fFields, fieldsSize);
-			if (result != fieldsSize) {
+			status = stream->ReadExactly(fFields, fieldsSize);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+			if (status != B_OK) {
 				// A file cut short (a power-off after a save) left the
 				// header's field_count with a half-read field table, and the
 				// next Add*() crashed in _AddField (Deskbar, media_server on
@@ -1494,9 +1509,9 @@ BMessage::Unflatten(BDataIO* stream)
 				free(fFields);
 				fFields = NULL;
 				_InitHeader();
-// SPDX-SnippetEnd
-				return result < 0 ? result : B_BAD_VALUE;
+				return status == B_PARTIAL_READ ? B_BAD_VALUE : status;
 			}
+// SPDX-SnippetEnd
 		}
 
 		if (fHeader->data_size > 0) {
@@ -1508,14 +1523,14 @@ BMessage::Unflatten(BDataIO* stream)
 				return B_NO_MEMORY;
 			}
 
-			result = stream->Read(fData, fHeader->data_size);
-			if (result != (ssize_t)fHeader->data_size) {
+			status = stream->ReadExactly(fData, fHeader->data_size);
+			if (status != B_OK) {
 				free(fData);
 				fData = NULL;
 				free(fFields);
 				fFields = NULL;
 				_InitHeader();
-				return result < 0 ? result : B_BAD_VALUE;
+				return status == B_PARTIAL_READ ? B_BAD_VALUE : status;
 			}
 		}
 	}
@@ -2558,11 +2573,7 @@ BMessage::_SendFlattenedMessage(void* data, int32 size, port_id port,
 	} else if (magic == MESSAGE_FORMAT_R5) {
 		uint8* header = (uint8*)data;
 		header += sizeof(uint32) /* magic */ + sizeof(uint32) /* checksum */
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
 			+ sizeof(int32) /* flattenedSize */ + sizeof(int32) /* what */
-// SPDX-SnippetEnd
 			+ sizeof(uint8) /* flags */;
 		*(int32*)header = token;
 	} else if (((KMessage::Header*)data)->magic
