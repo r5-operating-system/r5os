@@ -8,7 +8,7 @@
 
 #include <stdint.h>
 
-#include <x86intrin.h>
+#include <x86gprintrin.h>
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors

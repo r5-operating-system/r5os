@@ -2426,16 +2426,10 @@ debug_nub_thread(void *)
 				area_info areaInfo;
 				if (result == B_OK)
 					result = get_area_info(sampleArea, &areaInfo);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
-				// The samples are written from the timer interrupt: only take
-				// an area of the debugger team, as the profiler makes it.
-				if (result == B_OK && areaInfo.team
-						!= nubThread->team->debug_info.debugger_team) {
-					result = B_BAD_VALUE;
+				if (result == B_OK) {
+					if (areaInfo.team != nubThread->team->debug_info.debugger_team)
+						result = B_BAD_VALUE;
 				}
-// SPDX-SnippetEnd
 
 				area_id clonedSampleArea = -1;
 				void* samples = NULL;
@@ -2708,6 +2702,7 @@ install_team_debugger(team_id teamID, port_id debuggerPort,
 		return error;
 	}
 	team_id debuggerTeam = debuggerPortInfo.team;
+	uid_t debuggerTeamUID = team_geteuid(debuggerTeam);
 
 	// Check the debugger team: It must neither be the kernel team nor the
 	// debugged team.
@@ -2727,6 +2722,14 @@ install_team_debugger(team_id teamID, port_id debuggerPort,
 	error = prepare_debugger_change(teamID, debugChangeCondition, team);
 	if (error != B_OK)
 		return error;
+	TeamLocker teamLocker(team);
+
+	// permissions check
+	if (debuggerTeamUID != 0 && team->effective_uid != debuggerTeamUID) {
+		teamLocker.Unlock();
+		finish_debugger_change(team);
+		return B_PERMISSION_DENIED;
+	}
 
 	// check, if a debugger is already installed
 
@@ -2736,7 +2739,6 @@ install_team_debugger(team_id teamID, port_id debuggerPort,
 	port_id oldDebuggerPort = -1;
 	port_id nubPort = -1;
 
-	TeamLocker teamLocker(team);
 	cpu_status state = disable_interrupts();
 	GRAB_TEAM_DEBUG_INFO_LOCK(team->debug_info);
 
@@ -3035,9 +3037,6 @@ _user_install_default_debugger(port_id debuggerPort)
 port_id
 _user_install_team_debugger(team_id teamID, port_id debuggerPort)
 {
-	if (geteuid() != 0 && team_geteuid(teamID) != geteuid())
-		return B_PERMISSION_DENIED;
-
 	return install_team_debugger(teamID, debuggerPort, -1, false, false);
 }
 
