@@ -10,6 +10,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <strings.h>
+// SPDX-SnippetEnd
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -137,6 +142,15 @@ main(int argc, const char* const* argv)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	// The shared folder is /boot/home/users/Shared (10 Dec 2026): no
+	// account may have its name, in any capitalisation. The same rule as
+	// r5_admin_check_login_name() in libr5admin, which useradd does not
+	// link.
+	if (strcasecmp(user, "shared") == 0) {
+		fprintf(stderr, "Error: \"%s\" is reserved for the shared folder.\n",
+			user);
+		exit(1);
+	}
 	char defaultHome[B_PATH_NAME_LENGTH];
 	if (home == NULL) {
 		if (strchr(user, '/') != NULL || strcmp(user, ".") == 0
@@ -148,6 +162,11 @@ main(int argc, const char* const* argv)
 			exit(1);
 		}
 		home = defaultHome;
+	}
+	if (strcasecmp(home, "/boot/home/users/Shared") == 0
+		|| strcasecmp(home, "/boot/home/Shared") == 0) {
+		fprintf(stderr, "Error: The shared folder cannot be a home folder.\n");
+		exit(1);
 	}
 // SPDX-SnippetEnd
 

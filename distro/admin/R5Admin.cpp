@@ -48,6 +48,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -1183,6 +1184,11 @@ r5_admin_check_login_name(const char* name)
 {
 	if (name == NULL || name[0] == '\0' || strlen(name) > 31)
 		return B_BAD_VALUE;
+	// The shared folder is R5_ACCOUNT_HOMES_PATH/Shared, next to the homes
+	// (10 Dec 2026): "Shared", "SHARED" and the like are reserved for it
+	// before the format is looked at, so the reason shown is the right one.
+	if (strcasecmp(name, "shared") == 0)
+		return B_NAME_IN_USE;
 	if (!islower((unsigned char)name[0]) && name[0] != '_')
 		return B_BAD_VALUE;
 	for (const char* c = name; *c != '\0'; c++) {
@@ -2347,4 +2353,30 @@ r5_admin_write_machine_file(const char* target, const void* data, size_t size,
 			error = text;
 	}
 	return status;
+}
+
+
+// #pragma mark - account homes (10 Dec 2026)
+
+
+bool
+r5_admin_is_account_home(const char* home)
+{
+	if (home == NULL)
+		return false;
+	if (strcmp(home, "/boot/home") == 0)
+		return true;
+
+	static const char kPrefix[] = R5_ACCOUNT_HOMES_PATH "/";
+	if (strncmp(home, kPrefix, sizeof(kPrefix) - 1) != 0)
+		return false;
+	const char* name = home + sizeof(kPrefix) - 1;
+	// One path part, not hidden: a folder that Login sets aside while it
+	// moves a home is ".<name>.r5-moving", and "." and ".." are no names.
+	if (name[0] == '\0' || name[0] == '.' || strchr(name, '/') != NULL)
+		return false;
+	// The shared folder is no one's home. BFS names are case-sensitive,
+	// and "Shared" in any capitalisation is refused, so that a folder
+	// "shared" next to it is never taken for an account either.
+	return strcasecmp(name, "Shared") != 0;
 }

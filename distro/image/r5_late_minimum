@@ -20,7 +20,8 @@ else
 fi
 $r5Mv "${tPrefix}home" "${tPrefix}r5-home-skeleton"
 $mkdir -p "${tPrefix}home/users"
-$mkdir -p "${tPrefix}home/Shared"
+# The shared folder is next to the homes (10 Dec 2026).
+$mkdir -p "${tPrefix}home/users/Shared"
 $mkdir -p "${tPrefix}system/var"
 # common-tail makes an empty system/var/root; the skeleton takes its place.
 $rm -rf "${tPrefix}system/var/root"
