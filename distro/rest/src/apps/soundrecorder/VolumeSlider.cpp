@@ -10,34 +10,14 @@
 
 #include "VolumeSlider.h"
 #include "icon_button.h"
-
-#define VOLUME_CHANGED 'vlcg'
-#define RATIO 2.0f
-
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-// The groove of the slider: the original values in the light colours, tints
-// of the panel colour in the dark mode, so no white line stays.
-static void
-groove_colors(rgb_color& shadow, rgb_color& darkShadow, rgb_color& light,
-	rgb_color& lightShadow)
-{
-	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
-	if (panel.IsLight()) {
-		shadow = make_color(189, 186, 189);
-		darkShadow = make_color(0, 0, 0);
-		light = make_color(255, 255, 255);
-		lightShadow = make_color(231, 227, 231);
-	} else {
-		shadow = tint_color(panel, B_DARKEN_1_TINT);
-		darkShadow = tint_color(panel, B_DARKEN_4_TINT);
-		light = tint_color(panel, B_LIGHTEN_1_TINT);
-		lightShadow = tint_color(panel, (B_NO_TINT + B_LIGHTEN_1_TINT) / 2);
-	}
-}
+#include "DrawingTidbits.h"
 // SPDX-SnippetEnd
+
+#define VOLUME_CHANGED 'vlcg'
+#define RATIO 2.0f
 
 VolumeSlider::VolumeSlider(BRect rect, const char *title, uint32 resizeFlags)
 	: BControl(rect, "slider", NULL, new BMessage(VOLUME_CHANGED),
@@ -72,7 +52,7 @@ VolumeSlider::Draw(BRect updateRect)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	rgb_color shadow, darkShadow, light, lightShadow;
-	groove_colors(shadow, darkShadow, light, lightShadow);
+	GrooveColors(shadow, darkShadow, light, lightShadow);
 	SetHighColor(shadow);
 	StrokeLine(BPoint(11, 1), BPoint(fRight, 1));
 	SetHighColor(darkShadow);

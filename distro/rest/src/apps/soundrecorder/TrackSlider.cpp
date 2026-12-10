@@ -12,30 +12,10 @@
 
 #include "TrackSlider.h"
 #include "icon_button.h"
-
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-// The groove of the slider: the original values in the light colours, tints
-// of the panel colour in the dark mode, so no white line stays.
-static void
-groove_colors(rgb_color& shadow, rgb_color& darkShadow, rgb_color& light,
-	rgb_color& lightShadow)
-{
-	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
-	if (panel.IsLight()) {
-		shadow = make_color(189, 186, 189);
-		darkShadow = make_color(0, 0, 0);
-		light = make_color(255, 255, 255);
-		lightShadow = make_color(231, 227, 231);
-	} else {
-		shadow = tint_color(panel, B_DARKEN_1_TINT);
-		darkShadow = tint_color(panel, B_DARKEN_4_TINT);
-		light = tint_color(panel, B_LIGHTEN_1_TINT);
-		lightShadow = tint_color(panel, (B_NO_TINT + B_LIGHTEN_1_TINT) / 2);
-	}
-}
+#include "DrawingTidbits.h"
 // SPDX-SnippetEnd
 
 TrackSlider::TrackSlider(BRect rect, const char *title, BMessage *msg, 
@@ -167,7 +147,7 @@ TrackSlider::_DrawCounter(bigtime_t timestamp, float position, bool isTracking)
 	if (!panel.IsLight()) {
 		// the counter is a part of the panel in the dark mode
 		rgb_color shadow, darkShadow, lightShadow;
-		groove_colors(shadow, darkShadow, white, lightShadow);
+		GrooveColors(shadow, darkShadow, white, lightShadow);
 		gray = tint_color(panel, B_DARKEN_2_TINT);
 		face = panel;
 		text = ui_color(B_PANEL_TEXT_COLOR);
@@ -246,7 +226,7 @@ TrackSlider::_DrawMarker(float position)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	rgb_color white, shadow, darkShadow, lightShadow;
-	groove_colors(shadow, darkShadow, white, lightShadow);
+	GrooveColors(shadow, darkShadow, white, lightShadow);
 // SPDX-SnippetEnd
 		
 	BeginLineArray(30);
@@ -567,7 +547,7 @@ SliderOffscreenView::DrawX()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	rgb_color shadow, darkShadow, light, lightShadow;
-	groove_colors(shadow, darkShadow, light, lightShadow);
+	GrooveColors(shadow, darkShadow, light, lightShadow);
 	SetHighColor(shadow);
 	StrokeLine(BPoint(11, SLIDER_BASE + 1), BPoint(fRight, SLIDER_BASE + 1));
 	SetHighColor(darkShadow);
