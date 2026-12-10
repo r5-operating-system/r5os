@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-10 - Pe is no longer on the image
+
+- **Problem:** On the Alpha 1 stick the owner found the Pe text editor broken. It came in as a HaikuPorts package through the `r5-*` build profile.
+- **Changed:** `pe` is removed from `AddHaikuImageSystemPackages` in `distro/UserBuildConfig`, so it is no longer installed and no longer in the Applications menu. StyledEdit stays the text editor.
+- **Limits:** Pe can still be installed from the package repository. Why it fails on R5 isn't investigated yet (issue to follow).
+- **Tested:** not built yet; goes into the next Alpha 1 stick build.
+
 ## 2026-12-10 - Scheduler: no deadlock when two CPUs move their threads at once (Alpha 1 stick, KDL)
 
 - **Problem:** the first Alpha 1 stick (build 10101), booted as Try R5 On Selected Hardware, stopped in KDL while Aomi loaded a page. The message was `acquire_spinlock(): Failed to acquire spinlock ... for a long time`, in `reschedule()` from `_user_thread_yield()`, on a Servo rayon worker (`GlobalPool#3`, `wait_until_cold`).
