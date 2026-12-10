@@ -26,8 +26,8 @@
 
 		<section class="page-hero">
 			<span class="kit-label">Accounts and sessions</span>
-			<h1>More than one person</h1>
-			<p>R5 has one administrator and, if they want, standard accounts for other people. Someone signs in,
+			<h1>More than one account</h1>
+			<p>R5 has one administrator and, if needed, standard accounts for others. Someone signs in,
 			works for a while, then locks the screen or logs out. Your program never draws those screens, but it
 			runs inside that session, and that changes a few things about how it should behave.</p>
 		</section>
@@ -37,7 +37,7 @@
 			<ul>
 				<li><a href="#who">Who your program runs as</a> &mdash; The uid it gets, and what stays at uid 0.</li>
 				<li><a href="#paths">Folders and settings</a> &mdash; Ask <code class="inline">find_directory()</code> where things go.</li>
-				<li><a href="#admin">Changes that need an administrator</a> &mdash; How the person says yes before a machine change.</li>
+				<li><a href="#admin">Changes that need an administrator</a> &mdash; How the user says yes before a machine change.</li>
 				<li><a href="#session">Lock, switch user and log out</a> &mdash; What your program should do when the session changes.</li>
 				<li><a href="#first">Try R5 and the first password</a> &mdash; How the live medium differs from an installed R5.</li>
 				<li><a href="#guest">The guest and Shared</a> &mdash; What a guest session means for your program.</li>
@@ -48,7 +48,7 @@
 		<section class="entry" id="who">
 			<div class="entry-header"><h2 class="plain">Who your program runs as</h2></div>
 			<ul class="plain">
-				<li>Your program runs as the person who signed in, never as root. A new R5 image ships the
+				<li>Your program runs as the account that signed in, never as root. A new R5 image ships the
 				administrator, login name <code class="inline">user</code>, at <strong>uid 1001</strong> (home
 				<code class="inline">/boot/home/users/user</code>, groups <code class="inline">users</code> and
 				<code class="inline">admin</code>), and keeps <code class="inline">root</code> at uid 0 locked from
@@ -61,7 +61,7 @@
 				(<code class="inline">sudo &lt;command&gt;</code>, <code class="inline">sudo -i</code>). It checks the
 				password through <code class="inline">libr5admin</code> and is not setuid. Standard accounts and the
 				guest are refused.</li>
-				<li>Several people can be signed in at once. Each of them gets an <code class="inline">app_server</code>
+				<li>Several accounts can be signed in at once. Each of them gets an <code class="inline">app_server</code>
 				desktop of their own, and with it their own workspaces, clipboard, key store, notification server,
 				Deskbar and Tracker. While someone else's desktop is shown, your apps keep running. Their sound is
 				muted, and their notifications wait until you come back.</li>
@@ -75,11 +75,11 @@
 
 		<section class="entry" id="paths">
 			<div class="entry-header"><h2 class="plain">Folders and settings</h2></div>
-			<p>Each person has their own home, Desktop and <code class="inline">config/settings</code>. Ask the system
+			<p>Each account has its own home, Desktop and <code class="inline">config/settings</code>. Ask the system
 			where they are; never write <code class="inline">/boot/home</code> into your program.</p>
 			<div class="use-grid">
 				<div class="use-box yes"><h4>Do</h4><p><code class="inline">find_directory(B_USER_SETTINGS_DIRECTORY, &amp;path)</code> for your settings, and
-				<code class="inline">getpwuid(getuid())</code> when you need the person's name or home.</p></div>
+				<code class="inline">getpwuid(getuid())</code> when you need the account's name or home.</p></div>
 				<div class="use-box no"><h4>Don't</h4><p>Hardcode <code class="inline">/boot/home/config/settings</code>. <code class="inline">/boot/home</code> is a
 				system folder that belongs to root, and your program cannot write there.</p></div>
 			</div>
@@ -97,7 +97,7 @@
 		<section class="entry" id="admin">
 			<div class="entry-header"><h2 class="plain">Changes that need an administrator</h2></div>
 			<p>Some changes affect the whole computer, such as the screen mode or the clock. Do not run your program as
-			root for them. In R5's own windows such a page stays gray until the person opens the lock. The lock asks
+			root for them. In R5's own windows such a page stays gray until the user opens the lock. The lock asks
 			Sign in, which puts the question on its own screen. An administrator answers Yes or No; a standard account
 			picks an administrator and types that password. The window never runs as root: accounts are changed by a
 			small checked helper. A Yes covers every such page until the program quits. Locking the screen, switching
@@ -108,7 +108,7 @@
 			<h3>If the administrator forgets their password</h3>
 			<p>While there is only one administrator, the Users and Accounts page in Settings suggests adding a
 			second one. An administrator who has forgotten their password can start R5 in <strong>Safe mode</strong>,
-			where Sign in offers <strong>Forgot password…</strong>. The person picks an administrator and sets a new
+			where Sign in offers <strong>Forgot password…</strong>. The user picks an administrator and sets a new
 			password. The old key store was locked with the old password, so it is moved aside as
 			<code class="inline">.old</code> instead of deleted, and an empty key store takes its place. Outside
 			Safe mode the option is not shown, and <code class="inline">root</code> stays locked.</p>
@@ -116,14 +116,14 @@
 
 		<section class="entry" id="session">
 			<div class="entry-header"><h2 class="plain">Lock, switch user and log out</h2></div>
-			<p>When the person locks the screen, switches user or logs out, Deskbar sends the request to Login with
+			<p>When the user locks the screen, switches user or logs out, Deskbar sends the request to Login with
 			<a href="admin-kit.html#client"><code class="inline">r5_admin_send()</code></a>. The kernel names the
-			sender, so nobody can act on another person's session.</p>
+			sender, so nobody can act on another account's session.</p>
 			<table class="spec">
 				<tr><th>Message</th><th>To (admin port)</th><th>What happens</th></tr>
-				<tr><td><code>'lokc'</code></td><td><code>application/x-vnd.Haiku-Login</code></td><td>Switches to Login's desktop and shows the lock screen. Programs keep running. Their sound is muted and their notifications wait until the person comes back.</td></tr>
+				<tr><td><code>'lokc'</code></td><td><code>application/x-vnd.Haiku-Login</code></td><td>Switches to Login's desktop and shows the lock screen. Programs keep running. Their sound is muted and their notifications wait until the account comes back.</td></tr>
 				<tr><td><code>'swtu'</code></td><td><code>application/x-vnd.Haiku-Login</code></td><td>Locks the current session and shows Sign in with a green dot on signed-in accounts.</td></tr>
-				<tr><td><code>'lout'</code></td><td><code>application/x-vnd.Haiku-Login</code></td><td>Ends only this person's session and destroys their desktop. Other signed-in people keep running.</td></tr>
+				<tr><td><code>'lout'</code></td><td><code>application/x-vnd.Haiku-Login</code></td><td>Ends only this account's session and destroys its desktop. Other signed-in accounts keep running.</td></tr>
 			</table>
 <pre class="code">BMessenger login(<span class="s">"application/x-vnd.Haiku-Login"</span>);
 <span class="k">if</span> (login.IsValid()) {
@@ -131,10 +131,10 @@
 	r5_admin_send(login, &amp;req, &amp;reply);	<span class="c">// lock the screen</span>
 }</pre>
 
-			<h3>When the person logs out</h3>
-			<p>Every program running under that person's uid gets <code class="inline">B_QUIT_REQUESTED</code>. Save what
+			<h3>When the account logs out</h3>
+			<p>Every program running under that account's uid gets <code class="inline">B_QUIT_REQUESTED</code>. Save what
 			you need in <code class="inline">QuitRequested()</code> and quit. Do not open a dialog that waits for an
-			answer. The person has already chosen to leave, and Login does not wait. Other signed-in people are not
+			answer. The user has already chosen to leave, and Login does not wait. Other signed-in accounts are not
 			affected.</p>
 			<div class="use-grid">
 				<div class="use-box yes"><h4>Do</h4><p>Save quietly, for example a draft next to the document, and return <code class="inline">true</code>.</p></div>
@@ -165,7 +165,7 @@
 				<li><code class="inline">/boot/home/Shared</code> (mode 01777) is open to everyone. Anyone can put a file
 				there, but only its owner, the administrator whose desktop is shown and the system can delete it.</li>
 				<li>That rule covers Shared itself, as it does for <code class="inline">/tmp</code>. A folder made inside
-				Shared belongs to whoever made it, and that person can delete what others put in it.</li>
+				Shared belongs to whoever made it, and that account can delete what others put in it.</li>
 			</ul>
 			<div class="use-grid">
 				<div class="use-box yes"><h4>Do</h4><p>Offer Shared, or a removable disk, when a guest saves something to keep.</p></div>
