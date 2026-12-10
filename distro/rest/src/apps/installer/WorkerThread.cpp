@@ -177,19 +177,21 @@ public:
 			for (int i = 0; kEmptyFolders[i] != NULL; i++)
 				fEmptyFolders.insert(kEmptyFolders[i]);
 
-			// /boot/home: Shared, and the home of the image's account
-			// (home/users/user, home layout of 9 Dec 2026) with the image's
-			// folders, and of the files only the person's language and
-			// keyboard (_CarrySettings() takes them too). sudo_server gives
-			// that folder the new name. Everything else the live session
-			// wrote (browser, mail, shell history, ~/.ssh, Desktop files)
-			// and the homes of the people made on the medium (their account
-			// lines are left out by sudo_server, kMsgSudoInstallAccount)
-			// stay on the medium. Folders under these come along empty.
-			// The kernel driver settings are in system/settings now.
+			// /boot/home: Shared (home/users/Shared since 10 Dec 2026; Login
+			// moves an old home/Shared there), and the home of the
+			// image's account (home/users/user, home layout of 9 Dec 2026)
+			// with the image's folders, and of the files only the person's
+			// language and keyboard (_CarrySettings() takes them too).
+			// sudo_server gives that folder the new name. Everything else
+			// the live session wrote (browser, mail, shell history, ~/.ssh,
+			// Desktop files) and the homes of the people made on the
+			// medium (their account lines are left out by sudo_server,
+			// kMsgSudoInstallAccount) stay on the medium. Folders under
+			// these come along empty. The kernel driver settings are in
+			// system/settings now.
 			static const char* const kHomeKept[] = {
-				"home/Shared",
 				"home/users",
+				"home/users/Shared",
 				"home/users/user",
 				"home/users/user/Desktop",
 				"home/users/user/mail",
@@ -515,6 +517,11 @@ WorkerThread::_LaunchFinishScript(BPath &path)
 	BDirectory users(BPath(path.Path(), "home/users").Path());
 	BEntry home;
 	while (users.InitCheck() == B_OK && users.GetNextEntry(&home) == B_OK) {
+		// Only the homes, not the shared folder next to them (10 Dec 2026).
+		BString name(R5_ACCOUNT_HOMES_PATH "/");
+		name << home.Name();
+		if (!r5_admin_is_account_home(name.String()))
+			continue;
 		BPath homePath;
 		if (home.GetPath(&homePath) != B_OK)
 			continue;

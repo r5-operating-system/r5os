@@ -1242,7 +1242,7 @@ TBarApp::MessageReceived(BMessage* message)
 		case kOpenSharedFolder:
 		{
 			entry_ref ref;
-			if (get_ref_for_path("/boot/home/Shared", &ref) == B_OK) {
+			if (get_ref_for_path(R5_SHARED_FOLDER_PATH, &ref) == B_OK) {
 				BMessage open(B_REFS_RECEIVED);
 				open.AddRef("refs", &ref);
 				BMessenger(kTrackerSignature).SendMessage(&open);
