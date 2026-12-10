@@ -1106,8 +1106,10 @@ InstallWindow::_ApplySystemNames()
 			// "Choose a partition myself" stays gray on a disk with another
 			// system (owner, 7 Dec 2026), as DiskList::Scan() decides.
 			disk->otherSystem = true;
-			for (int32 j = 0; j < disk->partitions.CountItems(); j++)
+			for (int32 j = 0; j < disk->partitions.CountItems(); j++) {
 				disk->partitions.ItemAt(j)->selectable = false;
+				disk->partitions.ItemAt(j)->tooSmall = false;
+			}
 		}
 	}
 }
@@ -1346,6 +1348,19 @@ disk_has_choice(const InstallDisk* disk)
 }
 
 
+/*!	"Too small: R5 needs at least 9.73 GiB" behind the line of a gray card,
+	with the number of the same fit check (#5199; owner, 10 Dec 2026).
+*/
+static void
+append_too_small(BString& summary, off_t needed)
+{
+	BString reason;
+	reason.SetToFormat(B_TRANSLATE("Too small: R5 needs at least %s"),
+		install_size_string(needed).String());
+	summary << " \xc2\xb7 " << reason;
+}
+
+
 void
 InstallWindow::_FillDiskCards()
 {
@@ -1379,6 +1394,18 @@ InstallWindow::_FillDiskCards()
 			install_size_string(disk->size).String(),
 			disk->contents.String());
 		summary = install_with_model(disk, summary);
+		// A gray disk says why (#5199). Erasing: only its size. "Choose a
+		// partition myself": no partition or free space is large enough;
+		// another system or no EFI partition is in the note below.
+		if (!usable && erase)
+			append_too_small(summary, disk->neededSize);
+		else if (!usable && !disk->otherSystem && disk->hasESP) {
+			BString reason;
+			reason.SetToFormat(B_TRANSLATE("No room: R5 needs a partition or "
+				"free space of at least %s"),
+				install_size_string(disk->partitionNeeded).String());
+			summary << " \xc2\xb7 " << reason;
+		}
 		BMessage* message = new BMessage(kMsgDiskChosen);
 		message->AddInt32("id", disk->id);
 		BChoiceCard* card = new BChoiceCard(NULL, disk->name.String(),
@@ -1475,9 +1502,13 @@ InstallWindow::_FillPartitionCards()
 		InstallPartition* partition = disk->partitions.ItemAt(i);
 		BMessage* message = new BMessage(kMsgPartitionChosen);
 		message->AddInt32("index", i);
-		// P9: the plain name as title, the size under it.
+		// P9: the plain name as title, the size under it; a card that is
+		// gray for its size says so (#5199).
+		BString summary = install_size_string(partition->size);
+		if (!partition->selectable && partition->tooSmall)
+			append_too_small(summary, partition->neededSize);
 		BChoiceCard* card = new BChoiceCard(NULL, partition->title.String(),
-			install_size_string(partition->size).String(), message);
+			summary.String(), message);
 		card->SetEnabled(partition->selectable);
 		grid->AddView(card, i % 2, i / 2);
 
