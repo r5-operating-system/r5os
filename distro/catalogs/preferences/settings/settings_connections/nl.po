@@ -1,5 +1,16 @@
 msgid ""
-msgstr "Project-Id-Version: x-vnd.R5OS-settings_connections\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+msgstr ""
+"Project-Id-Version: x-vnd.R5OS-settings_connections\n"
+"Language: nl\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"PO-Revision-Date: 2026-12-10 14:44+0000\n"
+"Last-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\n"
+"Language-Team: Dutch <https://hosted.weblate.org/projects/r5/"
+"preferencessettingssettings_connections/nl/>\n"
+"Plural-Forms: nplurals=2; plural=n != 1;\n"
+"X-Generator: Weblate 2026.12.2.dev0\n"
 
 #, fuzzy
 msgctxt "Settings: Connections"
@@ -110,7 +121,9 @@ msgstr "Kabel losgekoppeld"
 #, fuzzy
 msgctxt "Settings: Connections"
 msgid "network ethernet ip ipv4 ipv6 dhcp dns address router"
-msgstr "network ethernet ip ipv4 ipv6 dhcp dns address router netwerk adres kabel verbinding"
+msgstr ""
+"network ethernet ip ipv4 ipv6 dhcp dns address router netwerk adres kabel "
+"verbinding"
 
 #, fuzzy
 msgctxt "Settings: Connections"

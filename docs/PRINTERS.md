@@ -127,7 +127,7 @@ the network printers sooner.
 
 The old ways to add or remove a printer (`PSRV_MAKE_PRINTER`, scripting
 `B_CREATE_PROPERTY` and `B_DELETE_PROPERTY` "Printer") are refused: they do
-not say who sent them. Haiku's Printers program uses the requests above.
+not say who sent them. The Printers page uses the requests above (the Printers program only opens that page since 10 Dec 2026).
 Setting "ActivePrinter" by scripting, or `PSRV_MAKE_PRINTER_ACTIVE`, changes
 nothing: print_server does not write in a person's home. Each person chooses
 on the Printers page.
