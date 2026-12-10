@@ -249,24 +249,6 @@ r5_admin_set_driver_setting(const char* fileName, const char* const* keys,
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-status_t
-r5_admin_write_machine_file(const char* target, const void* data,
-	size_t size, BString& error)
-{
-	if (target == NULL || target[0] == '\0' || (data == NULL && size > 0))
-		return B_BAD_VALUE;
-	BMessage request(kMsgAdminWriteMachineFile);
-	request.AddString("target", target);
-	request.AddData("data", B_RAW_TYPE, data, size);
-	BMessage reply;
-	return ask_login(request, reply, error);
-}
-// SPDX-SnippetEnd
-
-
 // The administrator prompt (2 Dec 2026). The lock no longer asks for a
 // name and password in this program's own window, which any program could
 // copy: it asks Sign in (Login), which shows the question on its own
