@@ -772,6 +772,36 @@ FillWhatsNew(HyperTextView* view, const TextColors& colors)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static void
+InsertR5Contributors(HyperTextView* view, const TextColors& colors)
+{
+	// Same label style as "Current maintainers:" in the Haiku part below.
+	BFont labelFont(be_bold_font);
+	labelFont.SetFace(B_BOLD_FACE | B_ITALIC_FACE);
+
+	view->SetFontAndColor(&labelFont, B_FONT_ALL, &colors.orange);
+	view->Insert(B_TRANSLATE("Contributors:\n"));
+	view->SetFontAndColor(be_plain_font, B_FONT_ALL, &colors.text);
+	view->Insert("Janos Szenfner, jesse\n\n");
+
+	// The authors credited in THIRD_PARTY_NOTICES.md for code R5 took
+	// from these systems.
+	view->SetFontAndColor(&labelFont, B_FONT_ALL, &colors.orange);
+	view->Insert(B_TRANSLATE("Code from other Haiku-based systems:\n"));
+	view->SetFontAndColor(be_plain_font, B_FONT_ALL, &colors.text);
+	view->Insert(
+		"RenkuOS: rainygirl, David Beckman, rations, atomozero, "
+			"Mas Ahmad Muhammad, Bryan Irvine, duncanmcqueen, idumych, "
+			"Felipe De Bene\n"
+		"air/OS: jmgasper, Felipe De Bene, Ian\n"
+		"haiku-pi: Witold Bołt\n\n");
+}
+// SPDX-SnippetEnd
+
+
 void
 FillCredits(HyperTextView* view, const TextColors& colors, bool settingsIntro,
 	bool includeCopyrights)
@@ -790,6 +820,13 @@ FillCredits(HyperTextView* view, const TextColors& colors, bool settingsIntro,
 		view->Insert(B_TRANSLATE(
 			"R5 is built on Haiku. Thanks to the Haiku project and everyone "
 			"who contributes to it.\n\n"));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		view->SetFontAndColor(&font, B_FONT_ALL, &colors.green);
+		view->Insert("R5 Operating System\n");
+		InsertR5Contributors(view, colors);
+		// SPDX-SnippetEnd
 		view->SetFontAndColor(&font, B_FONT_ALL, &colors.green);
 	} else {
 #ifndef HAIKU_DISTRO_COMPATIBILITY_OFFICIAL
@@ -800,6 +837,11 @@ FillCredits(HyperTextView* view, const TextColors& colors, bool settingsIntro,
 			"R5 is based on Haiku, but it is not the official distribution "
 			"from the Haiku Project. R5 is not associated with the Haiku "
 			"Project.\n\n"));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		InsertR5Contributors(view, colors);
+		// SPDX-SnippetEnd
 		view->SetFontAndColor(&font, B_FONT_ALL, &colors.green);
 #else
 		view->SetFontAndColor(&font, B_FONT_ALL, &colors.green);
