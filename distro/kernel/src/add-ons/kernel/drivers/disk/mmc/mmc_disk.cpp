@@ -26,6 +26,11 @@
 #include <util/fs_trim_support.h>
 
 #include <AutoDeleter.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <kernel.h>
+// SPDX-SnippetEnd
 
 
 #define TRACE_MMC_DISK
@@ -148,14 +153,14 @@ mmc_disk_execute_iorequest(void* data, IOOperation* operation)
 	mmc_disk_driver_info* info = (mmc_disk_driver_info*)data;
 	status_t error;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
 	if (card_removed(info)) {
 		info->scheduler->OperationCompleted(operation, B_DEV_NO_MEDIA, 0);
 		return B_DEV_NO_MEDIA;
 	}
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	uint8_t command;
 	if (operation->IsWrite())
@@ -611,31 +616,35 @@ mmc_block_trim(mmc_disk_driver_info* info, fs_trim_data* trimData)
 			break;
 		}
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		if (card_removed(info)) {
 			result = B_DEV_NO_MEDIA;
 			break;
 		}
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 
 		uint32_t response;
 		result = info->mmc->execute_command(info->parent, info->parentCookie,
 			info->rca, SD_ERASE_WR_BLK_START, offset, &response);
 		if (result != B_OK)
 			break;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		// CMD33 takes the address of the last block to erase, not the
 		// first one after the range (SD physical layer, CMD33). offset +
 		// length also erased the block after the range, which can hold data.
 		uint32_t last = offset + length
 			- ((info->flags & kIoCommandOffsetAsSectors) != 0 ? 1 : kBlockSize);
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 		result = info->mmc->execute_command(info->parent, info->parentCookie,
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			info->rca, SD_ERASE_WR_BLK_END, last, &response);
+			// SPDX-SnippetEnd
 		if (result != B_OK)
 			break;
 		result = info->mmc->execute_command(info->parent, info->parentCookie,
@@ -666,12 +675,12 @@ mmc_block_ioctl(void* cookie, uint32 op, void* buffer, size_t length)
 				return B_BAD_VALUE;
 
 			status_t status = B_OK;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			if (card_removed(info))
 				status = B_DEV_NO_MEDIA;
-// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 			return user_memcpy(buffer, &status, sizeof(status_t));
 		}
 
@@ -708,6 +717,15 @@ mmc_block_ioctl(void* cookie, uint32 op, void* buffer, size_t length)
 				return B_BAD_ADDRESS;
 
 			if (iconData.icon_size >= (int32)sizeof(kDriveIcon)) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// R5 (kernel audit, same as K1): icon_data is a pointer
+				// inside the request; user_memcpy() does not check it.
+				if (!is_user_address_range(iconData.icon_data,
+						sizeof(kDriveIcon)))
+					return B_BAD_ADDRESS;
+				// SPDX-SnippetEnd
 				if (user_memcpy(iconData.icon_data, kDriveIcon,
 						sizeof(kDriveIcon)) != B_OK)
 					return B_BAD_ADDRESS;
@@ -781,7 +799,11 @@ struct driver_module_info sMMCDiskDriver = {
 	mmc_disk_uninit_driver,
 	mmc_disk_register_child_devices,
 	NULL, // mmc_disk_rescan_child_devices,
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	mmc_disk_device_removed,	// R5 (MIT): was NULL
+	// SPDX-SnippetEnd
 };
 
 

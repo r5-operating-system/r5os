@@ -39,6 +39,12 @@
 #include "pr_server.h"
 #include "Transport.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Admin.h>
+// SPDX-SnippetEnd
+
 
 #undef B_TRANSLATION_CONTEXT
 #define B_TRANSLATION_CONTEXT "PrintServerApp"
@@ -301,7 +307,13 @@ PrintServerApp::SetupPrinterList()
 		return status;
 
 	// Directory has to exist in order to watch it
-	mode_t mode = 0777;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Only print_server writes here; every account may read the printers
+	// (root services audit R17: was 0777).
+	mode_t mode = 0755;
+// SPDX-SnippetEnd
 	create_directory(path.Path(), mode);
 
 	BDirectory dir(path.Path());
@@ -433,6 +445,16 @@ PrintServerApp::CreatePrinter(const char* printerName, const char* driverName,
 			BAlert *alert = new BAlert("Info", info.String(),
 				B_TRANSLATE("Cancel"), B_TRANSLATE("OK"));
 			alert->SetShortcut(0, B_ESCAPE);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Only the person at the screen answers (issue #5155).
+			if (r5_admin_guard_alert(alert) != B_OK) {
+				alert->Lock();
+				alert->Quit();
+				return status;
+			}
+			// SPDX-SnippetEnd
 			if (alert->Go() == 0)
 				return status;
 		}

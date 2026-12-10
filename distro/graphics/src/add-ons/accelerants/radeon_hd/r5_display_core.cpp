@@ -136,16 +136,15 @@ write_flag(int fd, const char* text, off_t size)
 }
 
 
+/*!	The computer's driver settings (home layout, 9 Dec 2026):
+	/boot/system/settings/kernel/drivers. app_server is uid 0, and root's
+	own settings are not these.
+*/
 static bool
 settings_path(const char* name, char* path, size_t size)
 {
-	// Room for "/kernel/drivers/" and the file name.
-	char directory[B_PATH_NAME_LENGTH - 64];
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, -1, false, directory,
-			sizeof(directory)) != B_OK)
-		return false;
-	return snprintf(path, size, "%s/kernel/drivers/%s", directory, name)
-		< (int)size;
+	return snprintf(path, size, "/boot/system/settings/kernel/drivers/%s",
+		name) < (int)size;
 }
 
 

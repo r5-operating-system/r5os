@@ -20,6 +20,11 @@
 #include <Locker.h>
 #include <Message.h>
 #include <OS.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <image.h>
+// SPDX-SnippetEnd
 #include <Path.h>
 #include <R5Admin.h>
 #include <R5Security.h>
@@ -56,6 +61,8 @@ static const char* const kCleanPath
 	= "/boot/system/non-packaged/bin:/bin:/boot/system/apps:/boot/system/preferences";
 static const bigtime_t kSessionExpiry = 15 * 1000000LL;
 static const int32 kMaxPendingSessions = 32;
+// Audit P15: how long a client of the socket has to send its token.
+static const int kSudoTokenWaitMs = 2000;
 static const char* const kNotAdminMessage = "Only an administrator can do this.";
 
 
@@ -370,6 +377,97 @@ static const char* const kDriveSetupSignature
 	= "application/x-vnd.Haiku-DriveSetup";
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Accounts and privilege audit P11 (9 Dec 2026): a Yes is given to one
+	program for what it asked, but any program with a Yes could have
+	DriveSetup started as root. Only DriveSetup itself, the system's copy,
+	may ask: the program image of the sender team, as the kernel lists it.
+*/
+static bool
+sender_is_drivesetup(team_id team)
+{
+	BPath path;
+	if (find_directory(B_SYSTEM_APPS_DIRECTORY, &path) != B_OK
+		|| path.Append("DriveSetup") != B_OK)
+		return false;
+	image_info info;
+	int32 cookie = 0;
+	while (get_next_image_info(team, &cookie, &info) == B_OK) {
+		if (info.type == B_APP_IMAGE)
+			return strcmp(info.name, path.Path()) == 0;
+	}
+	return false;
+}
+// SPDX-SnippetEnd
+
+
+/*!	Accounts and privilege audit P16 (9 Dec 2026): after a wrong password
+	the same uid waits 1, 2, 4 ... up to 300 seconds before sudo checks
+	another, so a program cannot try passwords one after the other. The
+	admin port has one thread, so no lock.
+*/
+struct password_failures {
+	uid_t		uid;
+	int32		count;
+	bigtime_t	notBefore;
+};
+static password_failures sPasswordFailures[16];
+
+
+static password_failures*
+password_failures_for(uid_t uid, bool create)
+{
+	password_failures* oldest = NULL;
+	for (size_t i = 0; i < B_COUNT_OF(sPasswordFailures); i++) {
+		password_failures& entry = sPasswordFailures[i];
+		if (entry.count > 0 && entry.uid == uid)
+			return &entry;
+		if (oldest == NULL || entry.notBefore < oldest->notBefore)
+			oldest = &entry;
+	}
+	if (!create)
+		return NULL;
+	oldest->uid = uid;
+	oldest->count = 0;
+	oldest->notBefore = 0;
+	return oldest;
+}
+
+
+static void
+password_failed(uid_t uid)
+{
+	password_failures* entry = password_failures_for(uid, true);
+	if (entry->count < 30)
+		entry->count++;
+	bigtime_t wait = (bigtime_t)1000000 << min_c(entry->count - 1, 9);
+	if (wait > 300000000LL)
+		wait = 300000000LL;
+	entry->notBefore = system_time() + wait;
+}
+
+
+static void
+password_matched(uid_t uid)
+{
+	password_failures* entry = password_failures_for(uid, false);
+	if (entry != NULL) {
+		entry->count = 0;
+		entry->notBefore = 0;
+	}
+}
+
+
+static bool
+password_must_wait(uid_t uid)
+{
+	password_failures* entry = password_failures_for(uid, false);
+	return entry != NULL && system_time() < entry->notBefore;
+}
+
+
 static status_t
 start_drivesetup_as_root()
 {
@@ -424,6 +522,16 @@ start_drivesetup_as_root()
 static const char* const kInstallHome = "/boot/home";
 static const char* const kInstallUsers = "/boot/home/users";
 static const char* const kInstallUsersPrefix = "/boot/home/users/";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Home layout (owner, 9 Dec 2026): the image's account "user" has its home
+// in /boot/home/users like every person. A disk from before keeps its
+// administrator at /boot/home (kInstallHome) when its account files are
+// kept; Login moves those files at the first sign-in.
+static const char* const kInstallImageAccount = "user";
+static const char* const kInstallImageHome = "/boot/home/users/user";
+// SPDX-SnippetEnd
 
 
 // The files are opened in the etc folder of the new disk by name, through
@@ -505,7 +613,50 @@ write_lines(int dirFd, const char* name, const BStringList& lines,
 
 static status_t
 install_account_in(int etcFd, const char* login, const char* realName,
-	const char* password, BString& error);
+	const char* password, BString& error, bool& imageHome);
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t
+rename_image_home(const char* targetRoot, dev_t device, const char* login,
+	BString& error)
+{
+	int usersFd = r5_admin_open_nofollow(targetRoot, "home/users",
+		O_RDONLY | O_DIRECTORY, 0, 0);
+	if (usersFd < 0) {
+		error = "The home folder of the new disk could not be found.";
+		return errno;
+	}
+	struct stat usersStat;
+	if (fstat(usersFd, &usersStat) != 0 || usersStat.st_dev != device) {
+		close(usersFd);
+		return B_NOT_ALLOWED;
+	}
+	struct stat st;
+	status_t status = B_OK;
+	if (fstatat(usersFd, login, &st, AT_SYMLINK_NOFOLLOW) == 0) {
+		status = B_FILE_EXISTS;
+		for (int32 i = 1; i < 100 && status != B_OK; i++) {
+			BString aside;
+			aside.SetToFormat(".%s.old-%" B_PRId32, login, i);
+			if (fstatat(usersFd, aside.String(), &st, AT_SYMLINK_NOFOLLOW) != 0
+				&& renameat(usersFd, login, usersFd, aside.String()) == 0)
+				status = B_OK;
+		}
+	}
+	if (status == B_OK
+		&& renameat(usersFd, kInstallImageAccount, usersFd, login) != 0)
+		status = errno;
+	close(usersFd);
+	if (status != B_OK)
+		error = "The home folder could not be given the new name.";
+	syslog(LOG_INFO, "sudo_server: home folder %s on the new disk: %s", login,
+		strerror(status));
+	return status;
+}
+// SPDX-SnippetEnd
 
 
 // The password inside the request: its bytes are wiped where the message
@@ -564,18 +715,29 @@ handle_install_account(const char* targetRoot, const char* login,
 		close(etcFd);
 		return B_NOT_ALLOWED;
 	}
+	bool imageHome = false;
 	status_t status = install_account_in(etcFd, login, realName, password,
-		error);
+		error, imageHome);
 	close(etcFd);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The image's home folder gets the new name (home layout, 9 Dec 2026).
+	// A folder with that name left on the disk is set aside, never deleted.
+	if (status == B_OK && imageHome && strcmp(login, kInstallImageAccount) != 0)
+		status = rename_image_home(targetRoot, targetStat.st_dev, login, error);
+	// SPDX-SnippetEnd
 	return status;
 }
 
 
 static status_t
 install_account_in(int etcFd, const char* login, const char* realName,
-	const char* password, BString& error)
+	const char* password, BString& error, bool& imageHome)
 {
-	// passwd: the account whose home is /boot/home (is_first_home_admin()).
+	// passwd: the image's account (kInstallImageHome), or on a disk whose
+	// account files were kept the administrator whose home is /boot/home.
+	imageHome = false;
 	BStringList passwd;
 	status_t status = read_lines(etcFd, "passwd", passwd);
 	if (status != B_OK) {
@@ -591,6 +753,8 @@ install_account_in(int etcFd, const char* login, const char* realName,
 		BStringList fields;
 		passwd.StringAt(i).Split(":", false, fields);
 		if (fields.CountStrings() >= 7
+			&& !(fields.StringAt(0) == kInstallImageAccount
+				&& fields.StringAt(5) == kInstallImageHome)
 			&& (fields.StringAt(5) == kInstallUsers
 				|| fields.StringAt(5).StartsWith(kInstallUsersPrefix))) {
 			dropped.Add(fields.StringAt(0));
@@ -599,14 +763,23 @@ install_account_in(int etcFd, const char* login, const char* realName,
 	}
 	BString oldLogin;
 	int32 adminLine = -1;
-	for (int32 i = 0; i < passwd.CountStrings(); i++) {
+	for (int32 i = 0; i < passwd.CountStrings() && adminLine < 0; i++) {
+		BStringList fields;
+		passwd.StringAt(i).Split(":", false, fields);
+		if (fields.CountStrings() >= 7
+			&& fields.StringAt(5) == kInstallImageHome) {
+			adminLine = i;
+			oldLogin = fields.StringAt(0);
+			imageHome = true;
+		}
+	}
+	for (int32 i = 0; i < passwd.CountStrings() && adminLine < 0; i++) {
 		BStringList fields;
 		passwd.StringAt(i).Split(":", false, fields);
 		if (fields.CountStrings() >= 7
 			&& fields.StringAt(5) == kInstallHome) {
 			adminLine = i;
 			oldLogin = fields.StringAt(0);
-			break;
 		}
 	}
 	if (adminLine < 0) {
@@ -625,9 +798,12 @@ install_account_in(int etcFd, const char* login, const char* realName,
 	{
 		BStringList fields;
 		passwd.StringAt(adminLine).Split(":", false, fields);
+		BString home(kInstallHome);
+		if (imageHome)
+			home.SetToFormat("%s%s", kInstallUsersPrefix, login);
 		BString line;
 		line << login << ":x:" << fields.StringAt(2) << ':'
-			<< fields.StringAt(3) << ':' << realName << ':' << kInstallHome
+			<< fields.StringAt(3) << ':' << realName << ':' << home
 			<< ':' << fields.StringAt(6);
 		passwd.Replace(adminLine, line);
 	}
@@ -924,7 +1100,8 @@ private:
 			// may have DriveSetup started again as root. Only this one
 			// program, from the system's own apps folder, so the Yes cannot
 			// start anything else as root.
-			if (!r5_admin_sender_elevated(sender)) {
+			if (!r5_admin_sender_elevated(sender)
+				|| (sender.uid != 0 && !sender_is_drivesetup(sender.team))) {
 				syslog(LOG_AUTH | LOG_WARNING,
 					"sudo_server: DriveSetup as root refused for uid %d",
 					(int)sender.uid);
@@ -1003,11 +1180,28 @@ private:
 		}
 
 		if (needsPassword) {
+			if (password_must_wait(sender.uid)) {
+				BSecurityKit::BSecureBuffer::WipeMemory(
+					passwordCopy.LockBuffer(0),
+					(size_t)passwordCopy.Length());
+				passwordCopy.UnlockBuffer(0);
+				syslog(LOG_AUTH | LOG_WARNING,
+					"sudo: uid %d waits after wrong passwords",
+					(int)sender.uid);
+				reply->AddInt32("status", B_BUSY);
+				reply->AddString("error",
+					"Too many wrong passwords. Wait a moment and try again.");
+				return;
+			}
 			bool matched = r5_admin_verify_password(callerName.String(),
 				passwordCopy.String());
 			BSecurityKit::BSecureBuffer::WipeMemory(
 				passwordCopy.LockBuffer(0), (size_t)passwordCopy.Length());
 			passwordCopy.UnlockBuffer(0);
+			if (matched)
+				password_matched(sender.uid);
+			else
+				password_failed(sender.uid);
 			if (!matched) {
 				syslog(LOG_AUTH | LOG_WARNING,
 					"sudo: authentication failed for uid %d (%s)",
@@ -1237,7 +1431,25 @@ private:
 			msg.msg_control = control.buf;
 			msg.msg_controllen = sizeof(control.buf);
 
-			ssize_t received = recvmsg(clientFd, &msg, 0);
+			// Accounts and privilege audit P15 (9 Dec 2026): this loop takes
+			// one connection at a time, and the socket is open to everybody.
+			// A client that connected and sent nothing held every sudo of
+			// the machine. It has two seconds to send its token now; a
+			// stream socket that polls readable returns at once.
+			struct pollfd pfd;
+			pfd.fd = clientFd;
+			pfd.events = POLLIN;
+			pfd.revents = 0;
+			int ready;
+			do {
+				ready = poll(&pfd, 1, kSudoTokenWaitMs);
+			} while (ready < 0 && errno == EINTR);
+			if (ready <= 0 || (pfd.revents & POLLIN) == 0) {
+				close(clientFd);
+				continue;
+			}
+
+			ssize_t received = recvmsg(clientFd, &msg, MSG_DONTWAIT);
 			int fds[3] = { -1, -1, -1 };
 			int fdCount = 0;
 			for (struct cmsghdr* cmsg = CMSG_FIRSTHDR(&msg); cmsg != NULL;

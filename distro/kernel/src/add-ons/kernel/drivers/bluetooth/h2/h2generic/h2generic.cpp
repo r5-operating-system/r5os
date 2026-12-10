@@ -28,7 +28,11 @@
 #include "h2voice.h"
 // SPDX-SnippetEnd
 #include "h2debug.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 #include "h2mediatek.h"
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
@@ -228,6 +232,9 @@ usb_support_descriptor supported_devices[] = {
 	// Generic Bluetooth USB device
 	// Class, SubClass, and Protocol codes that describe a Bluetooth device
 	{ UDCLASS_WIRELESS, UDSUBCLASS_RF, UDPROTO_BLUETOOTH, 0, 0 },
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	// Intel combo cards (Linux btusb BTUSB_INTEL_COMBINED). They report
 	// the Bluetooth class, but are listed explicitly like in btusb. Their
 	// firmware is loaded by bt_firmware before bluetooth_server runs.
@@ -246,6 +253,7 @@ usb_support_descriptor supported_devices[] = {
 	{ 0, 0, 0, 0x8087, 0x0037 },
 	{ 0, 0, 0, 0x8087, 0x0038 },
 	{ 0, 0, 0, 0x8087, 0x0039 },
+	// SPDX-SnippetEnd
 
 	// Broadcom BCM2035
 	{ 0, 0, 0, 0x0a5c, 0x200a },
@@ -541,18 +549,26 @@ device_added(usb_device dev, void** cookie)
 	for (size_t i = 0; i < config->interface_count; i++) {
 		uif = config->interface[i].active;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		// Events and ACL data use the first interface only. MediaTek radios
 		// have a third interface whose bulk and interrupt endpoints look
 		// just like the HCI ones (from the x399-workstation branch).
 		bool primary = uif->descr->interface_number == 0;
+		// SPDX-SnippetEnd
 
 		for (e = 0; e < uif->descr->num_endpoints; e++) {
 
 			ep = &uif->endpoint[e];
 			switch (ep->descr->attributes & USB_ENDPOINT_ATTR_MASK) {
 				case USB_ENDPOINT_ATTR_INTERRUPT:
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 jmgasper
+					// SPDX-License-Identifier: MIT
 					if (!primary)
 						break;
+					// SPDX-SnippetEnd
 					if (ep->descr->endpoint_address & USB_ENDPOINT_ADDR_DIR_IN) {
 						new_bt_dev->intr_in_ep = ep;
 						new_bt_dev->max_packet_size_intr_in = ep->descr->max_packet_size;
@@ -563,8 +579,12 @@ device_added(usb_device dev, void** cookie)
 					break;
 
 				case USB_ENDPOINT_ATTR_BULK:
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 jmgasper
+					// SPDX-License-Identifier: MIT
 					if (!primary)
 						break;
+					// SPDX-SnippetEnd
 					if (ep->descr->endpoint_address & USB_ENDPOINT_ADDR_DIR_IN) {
 						new_bt_dev->bulk_in_ep = ep;
 						new_bt_dev->max_packet_size_bulk_in = ep->descr->max_packet_size;
@@ -728,11 +748,15 @@ submit_nbuffer(hci_id hid, net_buffer* nbuf)
 			// SPDX-License-Identifier: MIT
 			// A packet type this driver does not send is an error for the
 			// caller, not a reason to stop the machine.
+			// SPDX-SnippetEnd
 			default:
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-License-Identifier: MIT
 				ERROR("%s: no protocol %" B_PRIu32 "\n", __func__,
 					(uint32)nbuf->protocol);
 				return B_BAD_VALUE;
-			// SPDX-SnippetEnd
+				// SPDX-SnippetEnd
 
 		}
 	}
@@ -774,6 +798,9 @@ device_open(const char* name, uint32 flags, void **cookie)
 		return B_ERROR;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	// MediaTek radios answer no HCI command until they have their firmware.
 	// This runs at open rather than attach because it reads the firmware
 	// from disk. Other radios return at once.
@@ -784,6 +811,7 @@ device_open(const char* name, uint32 flags, void **cookie)
 		TEST_AND_CLEAR(&bdev->state, RUNNING);
 		return setupStatus;
 	}
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -872,8 +900,12 @@ device_close(void* cookie)
 
 	if (bdev == NULL)
 		panic("bad cookie");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	// Completion callbacks must stop submitting receives before cancellation.
 	const bool wasRunning = TEST_AND_CLEAR(&bdev->state, RUNNING);
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -930,7 +962,11 @@ device_close(void* cookie)
 		btDevices->UnregisterDriver(bdev->hdev);
 
 	// unSet RUNNING
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	if (!wasRunning) {
+	// SPDX-SnippetEnd
 		ERROR("%s: %s not running?\n", __func__, bdev->name);
 		return B_ERROR;
 	}
@@ -993,20 +1029,28 @@ device_control(void* cookie, uint32 msg, void* params, size_t size)
 			uint16 opcode;
 			uint8 command[kMaxCommandSize];
 			if (size < 3 || size > kMaxCommandSize) {
+			// SPDX-SnippetEnd
 				TRACE("%s: Invalid size control\n", __func__);
 				err = B_BAD_VALUE;
 				break;
 			}
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			if (user_memcpy(command, params, size) != B_OK) {
 				err = B_BAD_ADDRESS;
 				break;
 			}
 			h2_command_opcode(command, size, &opcode);
+			// SPDX-SnippetEnd
 
 			// TODO: Reuse from some TXcompleted queue
 			// snbuf = snb_create(size);
 			snbuf = snb_fetch(&bdev->snetBufferRecycleTrash, size);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			if (snbuf == NULL) {
 				err = B_NO_MEMORY;
 				break;
@@ -1032,10 +1076,18 @@ device_control(void* cookie, uint32 msg, void* params, size_t size)
 				btDevices->PostTransportPacket(bdev->hdev, BT_EVENT, event,
 					sizeof(event));
 			}
+			// SPDX-SnippetEnd
 
 			err = submit_tx_command(bdev, snbuf);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			if (err != B_OK) {
+			// SPDX-SnippetEnd
 				ERROR("%s: Queing failed at submit_tx_command()\n", __func__);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-License-Identifier: MIT
 				snb_park(&bdev->snetBufferRecycleTrash, snbuf);
 				// Only this command's slot: freeing by opcode took the
 				// oldest one of that opcode, which may still be in flight.
@@ -1043,11 +1095,15 @@ device_control(void* cookie, uint32 msg, void* params, size_t size)
 				h2_command_unsent(&sCommands[bdev->num], slot, opcode);
 				command_unlock(state);
 			} else {
+				// SPDX-SnippetEnd
 				TRACE("%s: command launched\n", __func__);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+				// SPDX-License-Identifier: MIT
 				if (sCommandWake >= 0)
 					release_sem_etc(sCommandWake, 1, B_DO_NOT_RESCHEDULE);
 			}
-			// SPDX-SnippetEnd
+				// SPDX-SnippetEnd
 			break;
 		}
 
@@ -1073,6 +1129,9 @@ device_control(void* cookie, uint32 msg, void* params, size_t size)
 			}
 			#endif
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
 			// SCO carries voice, and nothing here asks for voice until a
 			// connection wants it. Listening for it anyway means standing
 			// isochronous transfers on an endpoint whose alternate setting
@@ -1080,6 +1139,7 @@ device_control(void* cookie, uint32 msg, void* params, size_t size)
 			// or not anything is said - and on the MediaTek MT7922 that is
 			// enough to keep the events we do need from getting through. Wait
 			// until a SCO connection exists, as the note here has long asked.
+			// SPDX-SnippetEnd
 
 			bdev->state |= RUNNING;
 
@@ -1234,8 +1294,12 @@ init_driver(void)
 	// SPDX-SnippetEnd
 
 	// Note: After here device_added and publish devices hooks are called
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	usb->register_driver(BLUETOOTH_DEVICE_DEVFS_NAME, supported_devices,
 		B_COUNT_OF(supported_devices), NULL);
+	// SPDX-SnippetEnd
 	usb->install_notify(BLUETOOTH_DEVICE_DEVFS_NAME, &notify_hooks);
 
 	add_debugger_command("bth2generic", &dump_driver,
@@ -1275,9 +1339,9 @@ uninit_driver(void)
 		free(publish_names[j]);
 		publish_names[j] = NULL;
 	}
-	// SPDX-SnippetEnd
 
 	for (j = 0; j < MAX_BT_GENERIC_USB_DEVICES; j++) {
+	// SPDX-SnippetEnd
 
 		if (bt_usb_devices[j] != NULL) {
 			//	if (connected_dev != NULL) {
@@ -1333,8 +1397,8 @@ publish_devices(void)
 	for (j = 0; j < MAX_PUBLISHED_NAMES; j++) {
 		free(publish_names[j]);
 		publish_names[j] = NULL;
-	}
 	// SPDX-SnippetEnd
+	}
 
 	acquire_sem(dev_table_sem);
 	for (j = 0; j < MAX_BT_GENERIC_USB_DEVICES; j++) {

@@ -59,6 +59,8 @@ public:
 			bool				HasMessage() const { return fHasMessage; }
 			const entry_ref&	Ref() const { return fRef; }
 			status_t			Print();
+			// Shows the message again with the settings as they are now.
+			void				PrefsChanged();
 
 	virtual	void				AttachedToWindow();
 	virtual	void				MessageReceived(BMessage* message);

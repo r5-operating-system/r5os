@@ -48,8 +48,27 @@ char __dont_remove_copyright_from_binary[] = "Copyright (c) 2002, 2003 "
 #include <Notification.h>
 // SPDX-SnippetEnd
 #include <Server.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Admin.h>
+#include <R5VSTPlugins.h>
+#include <String.h>
+#include <StringList.h>
+
+#include <pwd.h>
+#include <stddef.h>
+// SPDX-SnippetEnd
 
 #include <syscalls.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Entry.h>
+#include <Path.h>
+#include <r5_trusted_add_on.h>
+#include <syslog.h>
+// SPDX-SnippetEnd
 
 #include "AppManager.h"
 #include "BufferManager.h"
@@ -99,10 +118,25 @@ private:
 			port_id				_ControlPort() const { return fControlPort; }
 
 			static	int32		_ControlThread(void* arg);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bool				_SenderMayChangeDefaults() const;
+
+			// the request being handled, as the kernel saw it
+			port_message_info	fSender;
+// SPDX-SnippetEnd
 
 			BLocker				fLocker;
 			port_id				fControlPort;
 			thread_id			fControlThread;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			uid_t				fRequestSender;
+				// uid of the team that sent the request being handled,
+				// filled in by the kernel (port_message_info)
+// SPDX-SnippetEnd
 };
 
 
@@ -110,6 +144,11 @@ ServerApp::ServerApp(status_t& error)
  	:
 	BServer(B_MEDIA_SERVER_SIGNATURE, true, &error),
 	fLocker("media server locker")
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	, fRequestSender((uid_t)-1)
+// SPDX-SnippetEnd
 {
  	gNotificationManager = new NotificationManager;
  	gBufferManager = new BufferManager;
@@ -323,8 +362,15 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 			status_t status = B_BAD_VALUE;
 
 			if (request->delta == 1) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// the uid the kernel named sees its own VST plug-ins
+				// (issue #5157)
 				status = gNodeManager->IncrementFlavorInstancesCount(
-					request->add_on_id, request->flavor_id, request->team);
+					request->add_on_id, request->flavor_id, request->team,
+					fSender.sender);
+				// SPDX-SnippetEnd
 			} else if (request->delta == -1) {
 				status = gNodeManager->DecrementFlavorInstancesCount(
 					request->add_on_id, request->flavor_id, request->team);
@@ -335,6 +381,12 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 
 		case SERVER_RESCAN_DEFAULTS:
 		{
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!_SenderMayChangeDefaults())
+				break;
+			// SPDX-SnippetEnd
 			gNodeManager->RescanDefaultNodes();
 			break;
 		}
@@ -629,6 +681,14 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 				break;
 			server_set_node_reply reply;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!_SenderMayChangeDefaults()) {
+				request->SendReply(B_NOT_ALLOWED, &reply, sizeof(reply));
+				break;
+			}
+			// SPDX-SnippetEnd
 			status_t status = gNodeManager->SetDefaultNode(request->type,
 				request->use_node ? &request->node : NULL,
 				request->use_dni ? &request->dni : NULL,
@@ -689,6 +749,27 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 				break;
 			server_register_add_on_reply reply;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// media_addon_server (uid 0) loads every registered add-on
+			// (audit R8). Only a uid 0 team may register one, and only from
+			// the system add-on folders.
+			entry_ref addOnRef = request->ref;
+			BPath addOnPath(&addOnRef);
+			if (fRequestSender != 0 || addOnPath.InitCheck() != B_OK
+				|| r5_check_trusted_code(addOnPath.Path(), -1, false)
+					!= B_OK) {
+				syslog(LOG_WARNING, "media_server: add-on %s from uid %"
+					B_PRId32 " refused\n", addOnPath.InitCheck() == B_OK
+						? addOnPath.Path()
+						: (addOnRef.name != NULL ? addOnRef.name : "?"),
+					(int32)fRequestSender);
+				reply.add_on_id = -1;
+				request->SendReply(B_NOT_ALLOWED, &reply, sizeof(reply));
+				break;
+			}
+			// SPDX-SnippetEnd
 			gNodeManager->RegisterAddOn(request->ref, &reply.add_on_id);
 			request->SendReply(B_OK, &reply, sizeof(reply));
 			break;
@@ -762,7 +843,8 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 					request->has_input ? &request->input_format : NULL,
 					request->has_output ? &request->output_format : NULL,
 					request->has_name ? request->name : NULL,
-					request->require_kinds, request->deny_kinds);
+					request->require_kinds, request->deny_kinds,
+					fSender.sender);
 			} else
 				reply.result = B_NO_MEMORY;
 
@@ -779,6 +861,51 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 			break;
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case SERVER_SET_OWN_VST_PLUGINS:
+		{
+			// A person's own VST plug-ins, by file name, from that person's
+			// program (issue #5157). media_server reads no folder and loads
+			// nothing; the uid is the one the kernel named.
+			const server_set_own_vst_plugins_request* request
+				= static_cast<const server_set_own_vst_plugins_request*>(data);
+			// The struct is not standard layout (request_data), so offsetof()
+			// is not allowed: the offset of the names, from the struct itself.
+			size_t header = (size_t)(request->names - (const char*)request);
+			if (size < header)
+				break;
+			server_set_own_vst_plugins_reply reply;
+			status_t status = B_OK;
+			BStringList names;
+			const char* name = request->names;
+			const char* end = (const char*)data + size;
+			for (int32 i = 0; i < request->count && i < kR5VSTMaxPlugins
+					&& name < end; i++) {
+				size_t length = strnlen(name, end - name);
+				if (length == (size_t)(end - name)) {
+					status = B_BAD_VALUE;
+					break;
+				}
+				if (r5_vst_valid_plugin_name(name) && !names.HasString(name))
+					names.Add(name);
+				name += length + 1;
+			}
+			media_addon_id addOnID = -1;
+			if (status == B_OK) {
+				status = gNodeManager->FindSystemAddOn(kR5VSTAddOnName,
+					&addOnID);
+			}
+			if (status == B_OK) {
+				status = gNodeManager->SetOwnVSTPlugins(addOnID,
+					fSender.sender, names);
+			}
+			request->SendReply(status, &reply, sizeof(reply));
+			break;
+		}
+
+		// SPDX-SnippetEnd
 		case SERVER_GET_DORMANT_FLAVOR_INFO:
 		{
 			const server_get_dormant_flavor_info_request* request;
@@ -786,8 +913,13 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 				break;
 			dormant_flavor_info dormantFlavorInfo;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			status_t status = gNodeManager->GetDormantFlavorInfoFor(
-				request->add_on_id, request->flavor_id, &dormantFlavorInfo);
+				request->add_on_id, request->flavor_id, &dormantFlavorInfo,
+				fSender.sender);
+			// SPDX-SnippetEnd
 			if (status != B_OK) {
 				server_get_dormant_flavor_info_reply reply;
 				reply.result = status;
@@ -964,6 +1096,14 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 			server_set_ref_for_reply reply;
 			entry_ref ref = request->ref;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!_SenderMayChangeDefaults()) {
+				request->SendReply(B_NOT_ALLOWED, &reply, sizeof(reply));
+				break;
+			}
+			// SPDX-SnippetEnd
 			status_t status = gMediaFilesManager->SetRefFor(request->type,
 				request->item, ref);
 			request->SendReply(status, &reply, sizeof(reply));
@@ -977,6 +1117,14 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 				break;
 			server_invalidate_item_reply reply;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!_SenderMayChangeDefaults()) {
+				request->SendReply(B_NOT_ALLOWED, &reply, sizeof(reply));
+				break;
+			}
+			// SPDX-SnippetEnd
 			status_t status = gMediaFilesManager->InvalidateItem(request->type,
 				request->item);
 			request->SendReply(status, &reply, sizeof(reply));
@@ -990,6 +1138,14 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 				break;
 			server_remove_media_item_reply reply;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!_SenderMayChangeDefaults()) {
+				request->SendReply(B_NOT_ALLOWED, &reply, sizeof(reply));
+				break;
+			}
+			// SPDX-SnippetEnd
 			status_t status = gMediaFilesManager->RemoveItem(request->type,
 				request->item);
 			request->SendReply(status, &reply, sizeof(reply));
@@ -1016,6 +1172,14 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 				break;
 			server_set_ref_for_reply reply;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (!_SenderMayChangeDefaults()) {
+				request->SendReply(B_NOT_ALLOWED, &reply, sizeof(reply));
+				break;
+			}
+			// SPDX-SnippetEnd
 			status_t status = gMediaFilesManager->SetAudioGainFor(request->type,
 				request->item, request->gain);
 			request->SendReply(status, &reply, sizeof(reply));
@@ -1030,6 +1194,41 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The defaults, the system sounds and their volume are the same for
+	everyone: only uid 0, the person whose desktop is shown, or a program
+	with an administrator's Yes changes them. A hidden desktop keeps its own
+	connections (root services audit R16).
+*/
+bool
+ServerApp::_SenderMayChangeDefaults() const
+{
+	if (fSender.sender == 0)
+		return true;
+
+	BString login;
+	if (r5_admin_active_session(login) == B_OK) {
+		struct passwd entry;
+		struct passwd* account = NULL;
+		char buffer[1024];
+		if (getpwnam_r(login.String(), &entry, buffer, sizeof(buffer),
+				&account) == 0
+			&& account != NULL && account->pw_uid == fSender.sender) {
+			return true;
+		}
+	}
+
+	r5_admin_sender sender;
+	sender.uid = fSender.sender;
+	sender.gid = fSender.sender_group;
+	sender.team = fSender.sender_team;
+	return r5_admin_sender_elevated(sender);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 ServerApp::_ControlThread(void* _server)
 {
@@ -1042,13 +1241,34 @@ ServerApp::_ControlThread(void* _server)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
+	// The kernel names the sender of each request, read in the same step
+	// as the request (docs/KERNEL.md, "Ports"); the requests that change
+	// the defaults for everyone check it (root services audit R16).
 	while (true) {
-		size = read_port_etc(server->_ControlPort(), &code, data,
-			sizeof(data), 0, 0);
-		if (size == B_INTERRUPTED)
+		port_message_info info;
+		status_t status = get_port_message_info_etc(server->_ControlPort(),
+			&info, 0, 0);
+		if (status == B_INTERRUPTED)
 			continue;
-		if (size <= 0)
+		if (status != B_OK)
 			break;
+		if (info.size > sizeof(data)) {
+			// no request is this large: read it away
+			size = read_port_etc(server->_ControlPort(), &code, data,
+				sizeof(data), B_RELATIVE_TIMEOUT, 0);
+			if (size == B_BAD_PORT_ID)
+				break;
+			continue;
+		}
+		size = _kern_r5_read_port_with_info_etc(server->_ControlPort(), &code,
+			data, sizeof(data), &info, sizeof(info), B_RELATIVE_TIMEOUT, 0);
+		if (size == B_BAD_PORT_ID)
+			break;
+		if (size < 0)
+			continue;
+		server->fSender = info;
+		// the sender for the add-on path check (audit R8c)
+		server->fRequestSender = info.sender;
 		server->_HandleMessage(code, data, size);
 	}
 	// SPDX-SnippetEnd

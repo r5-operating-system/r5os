@@ -60,6 +60,7 @@ def copy_sources() -> None:
         "LoginView.h",
         "LoginWindow.cpp",
         "LoginWindow.h",
+        "MachineFileTool.cpp",
         "R5Desktop.cpp",
         "SessionLog.h",
         "SignInBackground.cpp",
@@ -321,29 +322,26 @@ def patch_image() -> None:
         "SYSTEM_APPS += r5-tray ;\n",
         "r5-tray SYSTEM_APPS",
     )
-    # The input method line, which Login starts for each person.
+    # The input agent, which Login starts for each person. Trees applied
+    # before the rename still list the old server name; drop it.
+    text = regular.read_text(encoding="utf-8")
+    stale = "SYSTEM_SERVERS += input_method_line ;\n"
+    if stale in text:
+        regular.write_text(text.replace(stale, ""), encoding="utf-8")
+        print("removed regular (stale input_method_line)")
     replace_once(
         regular,
         "SYSTEM_SERVERS += [ FFilterByBuildFeatures\n",
-        "SYSTEM_SERVERS += input_method_line ;\n"
+        "SYSTEM_SERVERS += input_agent ;\n"
         "SYSTEM_SERVERS += [ FFilterByBuildFeatures\n",
-        "input_method_line SYSTEM_SERVERS",
-        marker="SYSTEM_SERVERS += input_method_line ;",
+        "input_agent SYSTEM_SERVERS",
+        marker="SYSTEM_SERVERS += input_agent ;",
     )
 
 
 def patch_session_paths() -> None:
-    # Shells source this and would otherwise force every account onto
-    # /boot/home, then fail to read that account's profile.
-    replace_once(
-        HAIKU / "data" / "system" / "boot" / "SetupEnvironment",
-        "export HOME=/boot/home\n",
-        "export HOME=`finddir B_USER_DIRECTORY`\n"
-        "if [ -z \"$HOME\" ]; then\n"
-        "\texport HOME=/boot/home\n"
-        "fi\n",
-        "HOME follows the signed-in account",
-    )
+    # SetupEnvironment is the distro copy (distro/rest/data/system/boot);
+    # HOME follows the signed-in account there, so it is not patched here.
     replace_once(
         HAIKU / "src" / "system" / "libroot" / "os" / "find_directory.cpp",
         '\t\t\t\ttemplatePath = "trash"; '

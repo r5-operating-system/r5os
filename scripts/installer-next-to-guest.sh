@@ -5,7 +5,7 @@
 # "Install next to Windows" checks in QEMU (docs/design/INSTALLER.md,
 # section 6 step 4). Runs installer-check on every disk and compares with
 # the disks of scripts/make-next-to-disks.sh, attached beside the R5 image.
-# Writes /boot/home/trtest-out/next-to.txt and a PASS/FAIL line per
+# Writes /boot/home/users/user/trtest-out/next-to.txt and a PASS/FAIL line per
 # expectation in notes.txt. Only root may mount in R5, and the check
 # mounts NTFS and EFI partitions read-only, so it runs as the root script
 # of the harness (before Sign in); the copy started in the session exits:
@@ -23,7 +23,7 @@
 #                     real resize
 # Use a fresh copy of the image for each boot (the planted files stay).
 
-out=/boot/home/trtest-out
+out=/boot/home/users/user/trtest-out
 mkdir -p "$out"
 say() { echo "trtest: $*" > /dev/dprintf 2> /dev/null; }
 note() { echo "$*" >> "$out/notes.txt"; }
@@ -76,7 +76,7 @@ disk_size_awk='function is_size(line) {
 # make-next-to-disks.sh made: one disk of each size, a GPT with the
 # expected number of partitions, and each target partition of type
 # "Microsoft basic data" with the expected name.
-if [ -e /boot/home/next-to-prepare ]; then
+if [ -e /boot/home/users/user/next-to-prepare ]; then
 	"$check" --no-mount > "$out/prepare-disks.txt" 2>&1
 	stop() {
 		note "FAIL prepare: $*; nothing written"
@@ -236,7 +236,7 @@ if grep -q "Windows\|Data\|EFI" "$out/df-after.txt"; then
 	note "WARN a test volume is mounted after the check (Tracker may have mounted it at start)"
 fi
 
-if [ -e /boot/home/next-to-resize ]; then
+if [ -e /boot/home/users/user/next-to-resize ]; then
 	note "ntfsresize: $(/boot/system/bin/ntfsresize --version 2>&1 | head -1)"
 	"$check" --resize-dry-run > "$out/next-to-resize.txt" 2>&1
 	note "dry run exit $?"

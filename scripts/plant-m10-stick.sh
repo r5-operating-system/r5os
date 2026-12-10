@@ -32,21 +32,19 @@ syslog_max_size 4M
 syslog_buffer_size 262144
 ' > "$STAGE/kernel"
 "$BFS" --start-offset 6291456 "$IMG" <<EOT
-mkdir myfs/home/config
-mkdir myfs/home/config/settings
-mkdir myfs/home/config/settings/kernel
-mkdir myfs/home/config/settings/kernel/drivers
-rm myfs/home/config/settings/kernel/drivers/radeon_hd
-rm myfs/home/config/settings/kernel/drivers/kernel
-cp :$STAGE/radeon_hd myfs/home/config/settings/kernel/drivers/radeon_hd
-cp :$STAGE/kernel myfs/home/config/settings/kernel/drivers/kernel
+mkdir myfs/system/settings/kernel
+mkdir myfs/system/settings/kernel/drivers
+rm myfs/system/settings/kernel/drivers/radeon_hd
+rm myfs/system/settings/kernel/drivers/kernel
+cp :$STAGE/radeon_hd myfs/system/settings/kernel/drivers/radeon_hd
+cp :$STAGE/kernel myfs/system/settings/kernel/drivers/kernel
 quit
 EOT
 # bfs_shell has no "put" (the old lines failed and still printed planted):
 # read both files back and stop when they differ.
 for name in radeon_hd kernel; do
 	got=$("$BFS" --start-offset 6291456 "$IMG" <<EOT 2>/dev/null
-cat myfs/home/config/settings/kernel/drivers/$name
+cat myfs/system/settings/kernel/drivers/$name
 quit
 EOT
 )

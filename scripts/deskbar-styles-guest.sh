@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 #
 # Deskbar styles in QEMU (docs/design/DESKBAR-STYLES.md), the guest side.
-# scripts/qemu-deskbar-styles.py plants this as /boot/home/dstest and starts
+# scripts/qemu-deskbar-styles.py plants this as /boot/home/users/user/dstest and starts
 # it from the UserBootscript. It sets each style through Deskbar's own
 # message (the one the Settings page sends), says on the serial port what
 # is on screen, and the host takes the screendump. "act" lines ask the host

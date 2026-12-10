@@ -3,7 +3,7 @@
 # Copyright 2026 R5 Operating System Contributors
 #
 # GitHub #3933: apps that quit while app_server still closes their windows.
-# Planted as /boot/home/stabtest by scripts/qemu-stability-tests.py:
+# Planted as /boot/home/users/user/stabtest by scripts/qemu-stability-tests.py:
 #   STAB_GUEST=scripts/app-quit-stress-guest.sh \
 #   STAB_FILES="app_quit_stress window_stress" \
 #   qemu-stability-tests.py IMAGE OUT TESTS [window_stress-seconds]
@@ -12,7 +12,7 @@
 mkdir /tmp/stabtest.lock 2>/dev/null || exit 0
 say() { echo "stab: $*" > /dev/dprintf 2> /dev/null; }
 SECONDS_STRESS="${1:-120}"
-T=/boot/home/stabtests
+T=/boot/home/users/user/stabtests
 say start
 sleep 5
 screenmode 1280 800 32 >/dev/null 2>&1

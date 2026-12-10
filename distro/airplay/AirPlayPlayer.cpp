@@ -5,6 +5,8 @@
 #include "AirPlayPlayer.h"
 #include "AirPlayCrypto.h"
 
+#include <Autolock.h>
+
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -12,6 +14,10 @@
 
 
 static const int kRingFrames = 44100 * 2;
+// One RTP packet decodes into a stack buffer of this many stereo frames.
+// The frame size comes from the sender's SDP (352 for AirPlay 1); a larger
+// one is refused instead of trusted.
+static const int kMaxFrameSamples = 2048;
 
 
 AirPlayPlayer::AirPlayPlayer()
@@ -57,37 +63,58 @@ AirPlayPlayer::Configure(const int32* fmtp, const uint8_t* aesKey,
 
 	Stop();
 
+	// The fmtp values come from the network (RTSP ANNOUNCE): a frame larger
+	// than the decode buffer, or a rate the sound player cannot use, is
+	// refused (N2 of the network audit, Dec 2026).
+	if (frameSize > kMaxFrameSamples || rate > 192000)
+		return B_BAD_VALUE;
+
+	const bool pcm = (fmtp == NULL || fmtp[0] == 0);
+	alac_file* alac = NULL;
+	if (!pcm) {
+		if (fmtp[6] < 0 || fmtp[6] > 30)
+			return B_BAD_VALUE;
+		alac = alac_create(sampleSize, 2);
+		if (alac == NULL)
+			return B_NO_MEMORY;
+		alac->setinfo_max_samples_per_frame = (uint32_t)frameSize;
+		alac->setinfo_7a = (uint8_t)fmtp[2];
+		alac->setinfo_sample_size = (uint8_t)sampleSize;
+		alac->setinfo_rice_historymult = (uint8_t)fmtp[4];
+		alac->setinfo_rice_initialhistory = (uint8_t)fmtp[5];
+		alac->setinfo_rice_kmodifier = (uint8_t)fmtp[6];
+		alac->setinfo_7f = (uint8_t)fmtp[7];
+		alac->setinfo_80 = (uint16_t)fmtp[8];
+		alac->setinfo_82 = (uint32_t)fmtp[9];
+		alac->setinfo_86 = (uint32_t)fmtp[10];
+		alac->setinfo_8a_rate = (uint32_t)rate;
+		if (alac_allocate_buffers(alac) != 0) {
+			alac_free(alac);
+			return B_NO_MEMORY;
+		}
+	}
+
+	uint8_t* ring = (uint8_t*)malloc((size_t)kRingFrames * 4);
+	if (ring == NULL) {
+		if (alac != NULL)
+			alac_free(alac);
+		return B_NO_MEMORY;
+	}
+
+	// The RTP thread reads these under fLock (PushRtpPayload()).
+	fLock.Lock();
 	fEncrypted = encrypted;
-	fPcm = (fmtp == NULL || fmtp[0] == 0);
+	fPcm = pcm;
 	fFrameBytes = frameSize * 2 * (sampleSize / 8);
 	if (aesKey != NULL)
 		memcpy(fAesKey, aesKey, 16);
 	if (aesIv != NULL)
 		memcpy(fAesIv, aesIv, 16);
-
-	if (!fPcm) {
-		fAlac = alac_create(sampleSize, 2);
-		if (fAlac == NULL)
-			return B_NO_MEMORY;
-		fAlac->setinfo_max_samples_per_frame = (uint32_t)frameSize;
-		fAlac->setinfo_7a = (uint8_t)fmtp[2];
-		fAlac->setinfo_sample_size = (uint8_t)sampleSize;
-		fAlac->setinfo_rice_historymult = (uint8_t)fmtp[4];
-		fAlac->setinfo_rice_initialhistory = (uint8_t)fmtp[5];
-		fAlac->setinfo_rice_kmodifier = (uint8_t)fmtp[6];
-		fAlac->setinfo_7f = (uint8_t)fmtp[7];
-		fAlac->setinfo_80 = (uint16_t)fmtp[8];
-		fAlac->setinfo_82 = (uint32_t)fmtp[9];
-		fAlac->setinfo_86 = (uint32_t)fmtp[10];
-		fAlac->setinfo_8a_rate = (uint32_t)rate;
-		alac_allocate_buffers(fAlac);
-	}
-
+	fAlac = alac;
+	fRing = ring;
 	fRingBytes = kRingFrames * 4;
-	fRing = (uint8_t*)malloc((size_t)fRingBytes);
-	if (fRing == NULL)
-		return B_NO_MEMORY;
 	fRead = fWrite = fAvail = 0;
+	fLock.Unlock();
 
 	media_raw_audio_format format = media_raw_audio_format::wildcard;
 	format.frame_rate = (float)rate;
@@ -120,19 +147,28 @@ AirPlayPlayer::Start()
 void
 AirPlayPlayer::Stop()
 {
+	// The sound player first, outside fLock: its Stop() waits for _Fill(),
+	// which takes fLock.
 	if (fPlayer != NULL) {
 		fPlayer->Stop();
 		delete fPlayer;
 		fPlayer = NULL;
 	}
-	if (fAlac != NULL) {
-		alac_free(fAlac);
-		fAlac = NULL;
-	}
-	free(fRing);
+
+	// Under fLock, so an RTP packet that is being decoded finishes before
+	// its decoder and ring go (N3 of the network audit, Dec 2026).
+	fLock.Lock();
+	alac_file* alac = fAlac;
+	uint8_t* ring = fRing;
+	fAlac = NULL;
 	fRing = NULL;
 	fRingBytes = 0;
 	fRead = fWrite = fAvail = 0;
+	fLock.Unlock();
+
+	if (alac != NULL)
+		alac_free(alac);
+	free(ring);
 }
 
 
@@ -153,12 +189,12 @@ void
 AirPlayPlayer::PushRtpPayload(const uint8_t* data, int len)
 {
 	uint8_t packet[2048];
-	int16_t pcm[4096];
+	int16_t pcm[kMaxFrameSamples * 2];
 	const uint8_t* payload;
 	int payloadLen;
 	int outBytes;
 
-	if (len <= 12 || fRing == NULL)
+	if (len <= 12)
 		return;
 
 	payload = data + 12;
@@ -166,6 +202,12 @@ AirPlayPlayer::PushRtpPayload(const uint8_t* data, int len)
 	if (payloadLen > (int)sizeof(packet))
 		payloadLen = (int)sizeof(packet);
 	memcpy(packet, payload, (size_t)payloadLen);
+
+	// fLock from here: Stop() and Configure() may not free the decoder or
+	// the ring while this packet uses them.
+	BAutolock locker(fLock);
+	if (fRing == NULL)
+		return;
 
 	if (fEncrypted)
 		r5_aes_cbc_decrypt(fAesKey, fAesIv, packet, payloadLen);
@@ -176,12 +218,15 @@ AirPlayPlayer::PushRtpPayload(const uint8_t* data, int len)
 			outBytes = (int)sizeof(pcm);
 		memcpy(pcm, packet, (size_t)outBytes);
 	} else {
+		// The capacity goes in, the bytes written come out; a frame that
+		// does not fit or is malformed gives 0 (N2).
 		int outsize = (int)sizeof(pcm);
-		alac_decode_frame(fAlac, packet, pcm, &outsize);
+		alac_decode_frame(fAlac, packet, payloadLen, pcm, &outsize);
 		outBytes = outsize;
+		if (outBytes < 0 || outBytes > (int)sizeof(pcm))
+			outBytes = 0;
 	}
 
-	fLock.Lock();
 	int off = 0;
 	while (off < outBytes && fAvail < fRingBytes) {
 		int chunk = outBytes - off;
@@ -198,7 +243,6 @@ AirPlayPlayer::PushRtpPayload(const uint8_t* data, int len)
 		fAvail += chunk;
 		off += chunk;
 	}
-	fLock.Unlock();
 }
 
 

@@ -34,6 +34,9 @@ def install_kernel_sources() -> None:
         "src/system/kernel/arch/x86/64/arch.S",
         "src/system/kernel/arch/x86/64/stubs.S",
         "src/system/kernel/arch/x86/64/thread.cpp",
+        # R5: a #GP under user_memcpy()'s fault handler (a non-canonical
+        # address) returns B_BAD_ADDRESS instead of a panic (kernel audit)
+        "src/system/kernel/arch/x86/64/descriptors.cpp",
         # R5: port messages are wiped when freed (issue #5043); only the
         # team that owns or made a port, or uid 0, reads, closes, deletes
         # or gives it away, and _kern_r5_read_port_with_info_etc() (accounts
@@ -53,6 +56,10 @@ def install_kernel_sources() -> None:
         "headers/private/kernel/arch/vm.h",
         "src/system/runtime_loader/arch/x86_64/arch_relocate.cpp",
         "src/system/runtime_loader/export.cpp",
+        # R5: a uid 0 team loads add-ons only from the system folders
+        # (audit R1, R4, R8; the TLS snippet was in the copy before, but the
+        # file was not in this list)
+        "src/system/runtime_loader/elf_load_image.cpp",
         "headers/private/runtime_loader/runtime_loader.h",
         "src/system/libroot/os/thread.c",
         "src/system/libroot/posix/pthread/pthread.cpp",
@@ -92,6 +99,11 @@ def install_kernel_sources() -> None:
         "headers/private/kernel/r5_speed_stats.h",
         # R5: forced unmount ignores fs_sync() errors when media is gone
         "src/system/kernel/fs/vfs.cpp",
+        # R5: folders by reference: entry_refs, node_refs, queries, live
+        # queries and node monitors follow the path walk's search
+        # permission (docs/MULTIUSER.md, "Folders by reference")
+        "headers/private/kernel/fs/r5_ref_access.h",
+        "src/system/kernel/fs/node_monitor.cpp",
         "src/system/kernel/device_manager/IORequest.cpp",
         "src/system/kernel/device_manager/IORequest.h",
         "src/system/kernel/debug/user_debugger.cpp",
@@ -596,6 +608,9 @@ def install_boot_menu() -> None:
         "src/system/boot/platform/efi/devices.cpp",
         "src/system/boot/platform/bios_ia32/menu.cpp",
         "src/system/boot/platform/bios_ia32/keyboard.cpp",
+        # the driver settings from /boot/system/settings/kernel/drivers
+        # (home layout, 9 Dec 2026)
+        "src/system/boot/loader/load_driver_settings.cpp",
     ):
         install_file(root / "distro/kernel" / relative, HAIKU / relative,
             "boot menu")

@@ -704,8 +704,8 @@ def extract(iso_wsl: str, out: str) -> None:
         + "".join(
             f"cp myfs/system/non-packaged/bin/{name} :{out}/bin/{name}\n"
             for name in SCRIPTS)
-        + f"cp myfs/home/config/settings/kernel/drivers/radeon_hd :{out}/home/radeon_hd\n"
-        + f"cp myfs/home/config/settings/kernel/drivers/kernel :{out}/home/kernel\n"
+        + f"cp myfs/system/settings/kernel/drivers/radeon_hd :{out}/home/radeon_hd\n"
+        + f"cp myfs/system/settings/kernel/drivers/kernel :{out}/home/kernel\n"
         "quit\nEOF\n"
         + "".join(f"test -s {out}/bin/{name}\n" for name in SCRIPTS),
         encoding="utf-8", newline="\n")

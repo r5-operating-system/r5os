@@ -1,0 +1,20 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+resource app_signature "application/x-vnd.R5OS-input_agent";
+
+// One for each signed-in person, each as that person.
+resource app_flags B_MULTIPLE_LAUNCH | B_BACKGROUND_APP;
+
+resource app_version {
+	major  = 1,
+	middle = 0,
+	minor  = 0,
+
+	variety = B_APPV_FINAL,
+	internal = 0,
+
+	short_info = "Input agent",
+	long_info = "Runs the keyboard shortcuts and shows the input method line of the person on screen."
+};

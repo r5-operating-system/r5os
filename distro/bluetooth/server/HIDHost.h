@@ -30,6 +30,21 @@ public:
 			void				DeviceReady(const bdaddr_t& address,
 									const uint8* descriptor, size_t length);
 
+	// Whether a Classic device is paired (has a link key). The server's
+	// check takes its device lock, so HIDHost calls it without fLock.
+	// Without a check every incoming channel is refused.
+	typedef	bool				(*PairedCheck)(const bdaddr_t& address,
+									void* cookie);
+			void				SetPairedCheck(PairedCheck check,
+									void* cookie);
+
+	// The ACL link of a device went down, or its encryption went off: its
+	// channels close and its report descriptor goes. Only the next
+	// encrypted link brings it back, through DeviceReady(); a device that
+	// takes the address of a paired keyboard after it left gets nothing
+	// (N4 of the network audit, Dec 2026).
+			void				LinkDown(const bdaddr_t& address);
+
 	// From SDPClient, before DeviceReady(): the vendor and product ID of
 	// the SDP Device ID record and the device's name, handed to the driver
 	// for R5_JOYSTICK_GET_INFO (docs/GAME-CONTROLLERS.md, step 8).
@@ -95,6 +110,8 @@ private:
 	volatile bool				fQuitting;
 			LEOutputHook		fLEOutputHook;
 			void*				fLEOutputCookie;
+			PairedCheck			fPairedCheck;
+			void*				fPairedCookie;
 };
 
 

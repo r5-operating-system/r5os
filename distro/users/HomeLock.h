@@ -11,6 +11,9 @@
 
 
 status_t lock_private_homes();
+// Accounts and privilege audit P7 (9 Dec 2026): /tmp keeps its sticky bit,
+// so nobody removes or replaces another account's file there.
+status_t ensure_temp_sticky();
 
 
 #endif

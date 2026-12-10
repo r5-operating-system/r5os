@@ -25,7 +25,11 @@ void		ps2_service_exit(void);
 void		ps2_service_notify_device_added(ps2_dev *dev);
 void		ps2_service_notify_device_republish(ps2_dev *dev);
 void		ps2_service_notify_device_removed(ps2_dev *dev);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+// SPDX-License-Identifier: MIT
 void		ps2_service_notify_stall_probe(ps2_dev *dev);
+// SPDX-SnippetEnd
 
 #ifdef __cplusplus
 }

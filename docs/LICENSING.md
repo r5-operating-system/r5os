@@ -207,6 +207,7 @@ New R5 files and other files we deliberately cover follow the [REUSE specificati
 - `LICENSES/MIT.txt` — MIT, used by R5's own code, by Haiku, and by components already in this tree.
 - `LICENSES/GPL-3.0-or-later.txt` — GNU GPL version 3. Used by the R5 artwork, and by the VirtualBox Guest Additions under their GPL-3.0-only terms.
 - `LICENSES/OFL-1.1.txt` — SIL Open Font License 1.1, used by Manrope. The font directory also keeps the upstream `OFL.txt`, which adds the copyright line.
+- `LICENSES/CC-BY-4.0.txt` — Creative Commons Attribution 4.0, used by `CODE_OF_CONDUCT.md`. That file is the Contributor Covenant 2.1, unmodified apart from the contact for reports; its own last section gives the attribution. It is a project document, not part of the image.
 
 Add a text when a covered file needs it. Do not edit the official wording. A root `LICENSE` file, if one is added later, explains this policy. It does not override per-file notices.
 
@@ -389,7 +390,7 @@ Checked file by file on 2026-10-31. A header was added only where the file is on
 | `distro/rest/` except `getaddrinfo.c`, `ping6.c`, `elf_tls.cpp`, and `r5_tpoff.h` |
 | `distro/rest/src/system/runtime_loader/elf_tls.cpp` | MIT, with MIT snippets | Copy of Haiku's runtime-loader TLS. Copyright 2014 Paweł Dziepak. The new-thread generation line is haiku-pi `5db923abc6`, copyright 2026 Witold Bołt, in an MIT `SPDX-Snippet`. The initial-exec placement of startup TLS templates is copyright 2026 R5OS Contributors, MIT. `scripts/apply-rest-native.py` copies it. This row is the exception to the `distro/rest/` row | MIT, or MIT and NewOS, with MIT snippets | Copies of the remaining Haiku sources: network stack, net server, package volume, input, DriveSetup, accounts, locked preferences, LaunchDaemon, Installer, boot prompt, About, Deskbar `icons.rdef`, the home desktop resource, `ServerApp.cpp`, `runtime_loader.cpp`, and the interface and locale headers. Original copyright and MIT/NewOS headers stay. `runtime_loader.cpp` also keeps the NewOS notice. R5 edits are `SPDX-Snippet` blocks, copyright 2026 R5OS Contributors, MIT. `scripts/apply-rest-native.py` copies them. The IPP sources had no license header; the Takagi date line stays |
 | `distro/rest/src/system/libnetwork/netresolv/net/getaddrinfo.c` and `src/bin/network/ping/ping6.c` | BSD-3-Clause, with MIT snippets | WIDE Project copyright, and for `ping6.c` also the Regents of the University of California. Those license texts stay. R5 edits are `SPDX-Snippet` blocks, copyright 2026 R5OS Contributors, MIT. |
-| `distro/package/.../CommitTransactionHandler.cpp` | MIT, with MIT snippets | Haiku package daemon, copyright Haiku, Inc. The two script-start and script-finish log lines are R5 snippets |
+| `distro/rest/src/servers/package/CommitTransactionHandler.cpp` | MIT, with MIT snippets | Haiku package daemon, copyright Haiku, Inc. The two script-start and script-finish log lines are R5 snippets |
 
 `scripts/` is R5 build tooling and still has no SPDX headers. This was not a pass over the Haiku tree, the packages, or the image.
 

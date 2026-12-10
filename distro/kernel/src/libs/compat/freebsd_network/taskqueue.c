@@ -11,7 +11,11 @@
 #include <compat/sys/taskqueue.h>
 #include <compat/sys/haiku-module.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+// SPDX-License-Identifier: MIT
 #include <interrupts.h>
+// SPDX-SnippetEnd
 
 
 static int _taskqueue_start_threads(struct taskqueue **taskQueue,
@@ -167,6 +171,9 @@ void
 taskqueue_thread_enqueue(void *context)
 {
 	struct taskqueue **tqp = context;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Felipe De Bene
+	// SPDX-License-Identifier: MIT
 	/* When enqueuing from thread context, let the scheduler dispatch the
 	 * worker right away. With B_DO_NOT_RESCHEDULE the woken worker only
 	 * runs at the next scheduling event, which on an idle system is the
@@ -175,6 +182,7 @@ taskqueue_thread_enqueue(void *context)
 	 * interrupt exit path takes care of it. */
 	release_sem_etc((*tqp)->tq_sem, 1,
 		are_interrupts_enabled() ? 0 : B_DO_NOT_RESCHEDULE);
+	// SPDX-SnippetEnd
 }
 
 

@@ -197,7 +197,8 @@ rtsp_reply(int sock, int code, const char* cseq, const char* extra,
 {
 	char buf[2048];
 	const char* text = code == 200 ? "OK" : (code == 404 ? "Not Found"
-		: (code == 403 ? "Forbidden" : "Error"));
+		: (code == 403 ? "Forbidden" : (code == 400 ? "Bad Request"
+		: "Error")));
 	int bodyLen = body != NULL ? (int)strlen(body) : 0;
 
 	snprintf(buf, sizeof(buf),
@@ -262,9 +263,10 @@ handle_info(int sock)
 static void
 apple_challenge(int sock, const char* challenge, char* extra, size_t cap)
 {
-	uint8_t chal[64];
+	uint8_t chal[16];
 	uint8_t signedBuf[256];
-	uint8_t payload[64];
+	// The challenge (16 bytes), the local address (4 or 16) and the MAC (6).
+	uint8_t payload[16 + 16 + 6];
 	uint8_t mac[6];
 	char b64[400];
 	struct sockaddr_storage local;
@@ -273,8 +275,12 @@ apple_challenge(int sock, const char* challenge, char* extra, size_t cap)
 	int nsign;
 	int poff = 0;
 
+	// An AirPlay 1 challenge is 16 bytes (Shairport refuses more). A longer
+	// one decoded to 64 bytes, and the address and MAC were written past
+	// payload (N1 of the network audit, Dec 2026). r5_b64_decode() returns
+	// -1 when the input does not fit chal.
 	nchal = r5_b64_decode(challenge, chal, (int)sizeof(chal));
-	if (nchal <= 0)
+	if (nchal <= 0 || nchal > (int)sizeof(chal))
 		return;
 	memcpy(payload, chal, (size_t)nchal);
 	poff = nchal;
@@ -292,14 +298,33 @@ apple_challenge(int sock, const char* challenge, char* extra, size_t cap)
 	first_mac(mac);
 	memcpy(payload + poff, mac, 6);
 	poff += 6;
+	// Signed: all of it, at least 32 bytes (as Shairport); over IPv6 that
+	// is 38, which a fixed 32 cut short.
 	while (poff < 32)
 		payload[poff++] = 0;
-	nsign = r5_rsa_pkcs1_sign(payload, 32, signedBuf, (int)sizeof(signedBuf));
+	nsign = r5_rsa_pkcs1_sign(payload, poff, signedBuf,
+		(int)sizeof(signedBuf));
 	if (nsign <= 0)
 		return;
 	if (r5_b64_encode(signedBuf, nsign, b64, (int)sizeof(b64)) < 0)
 		return;
 	snprintf(extra, cap, "Apple-Response: %s\r\n", b64);
+}
+
+
+// gSessionLock held. Ends the RTP thread before its socket or the player
+// changes: a second RECORD, a SETUP or a TEARDOWN from any connection used
+// to free the decoder while the old thread still decoded into it (N3 of
+// the network audit, Dec 2026). The thread polls every 250 ms and never
+// takes gSessionLock, so the wait is short and cannot deadlock.
+static void
+stop_rtp_locked()
+{
+	gSession.running = false;
+	if (gSession.rtpThread >= 0) {
+		wait_for_thread(gSession.rtpThread, NULL);
+		gSession.rtpThread = -1;
+	}
 }
 
 
@@ -353,8 +378,11 @@ static void
 handle_setup(int sock, const char* cseq, char* extra)
 {
 	char more[256];
+	uint16 rtpPort;
+	uint16 ctlPort;
 
 	gSessionLock.Lock();
+	stop_rtp_locked();
 	if (gSession.rtpSock >= 0)
 		close(gSession.rtpSock);
 	if (gSession.ctlSock >= 0)
@@ -363,13 +391,15 @@ handle_setup(int sock, const char* cseq, char* extra)
 	gSession.ctlSock = bind_udp();
 	gSession.rtpPort = udp_port(gSession.rtpSock);
 	gSession.ctlPort = udp_port(gSession.ctlSock);
+	rtpPort = gSession.rtpPort;
+	ctlPort = gSession.ctlPort;
 	gSessionLock.Unlock();
 
 	snprintf(more, sizeof(more),
 		"%sTransport: RTP/AVP/UDP;unicast;mode=record;server_port=%u;"
 		"control_port=%u;timing_port=%u\r\n",
 		extra != NULL ? extra : "",
-		gSession.rtpPort, gSession.ctlPort, gSession.ctlPort);
+		rtpPort, ctlPort, ctlPort);
 	rtsp_reply(sock, 200, cseq, more, NULL);
 }
 
@@ -380,14 +410,22 @@ handle_record(int sock, const char* cseq, char* extra)
 	char more[128];
 
 	gSessionLock.Lock();
-	gSession.player.Configure(gSession.fmtp, gSession.aesKey, gSession.aesIv,
-		gSession.haveKey);
+	stop_rtp_locked();
+	status_t status = gSession.player.Configure(gSession.fmtp,
+		gSession.aesKey, gSession.aesIv, gSession.haveKey);
+	if (status != B_OK || gSession.rtpSock < 0) {
+		gSessionLock.Unlock();
+		rtsp_reply(sock, 400, cseq, extra, NULL);
+		return;
+	}
 	gSession.player.Start();
 	gSession.running = true;
 	gSession.rtpThread = spawn_thread(rtp_thread, "airplay-rtp",
 		B_NORMAL_PRIORITY, &gSession);
 	if (gSession.rtpThread >= 0)
 		resume_thread(gSession.rtpThread);
+	else
+		gSession.running = false;
 	gSessionLock.Unlock();
 
 	snprintf(more, sizeof(more), "%sAudio-Latency: 11025\r\n",
@@ -400,11 +438,7 @@ static void
 handle_teardown(int sock, const char* cseq, char* extra)
 {
 	gSessionLock.Lock();
-	gSession.running = false;
-	if (gSession.rtpThread >= 0) {
-		wait_for_thread(gSession.rtpThread, NULL);
-		gSession.rtpThread = -1;
-	}
+	stop_rtp_locked();
 	gSession.player.Stop();
 	if (gSession.rtpSock >= 0) {
 		close(gSession.rtpSock);
@@ -424,7 +458,10 @@ handle_set_parameter(int sock, const char* cseq, const char* body, char* extra)
 {
 	if (body != NULL && strncmp(body, "volume:", 7) == 0) {
 		float db = (float)atof(body + 7);
+		// Under the lock: RECORD and TEARDOWN delete the sound player.
+		gSessionLock.Lock();
 		gSession.player.SetVolumeDb(db);
+		gSessionLock.Unlock();
 	}
 	rtsp_reply(sock, 200, cseq, extra, NULL);
 }
@@ -448,7 +485,12 @@ read_request(int sock, char* buf, int cap, char** bodyOut)
 	int content = 0;
 	if (header_value(buf, "Content-Length", clen, sizeof(clen)) == 0)
 		content = atoi(clen);
-	if (content > 0 && n + content < cap) {
+	// A body that does not fit ends the connection: "n + content < cap"
+	// overflowed for a length near INT_MAX, and a body left unread was
+	// taken as the next request.
+	if (content < 0 || content > cap - 1 - n)
+		return -1;
+	if (content > 0) {
 		int have = 0;
 		while (have < content) {
 			ssize_t got = recv(sock, buf + n + have, content - have, 0);
