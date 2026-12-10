@@ -529,6 +529,21 @@ struct mtk_softc {
 	int			sc_dev_added;
 	int			sc_ap_added;
 	uint8_t			sc_ap_bssid[6];
+	/* R5 (MIT): what leaving has to repeat, as mt76 does
+	 * (mt7921_mac_sta_remove, mt76_connac_mcu_uni_add_bss with enable
+	 * false): the access point's association id and QoS, the network
+	 * record as it was sent when joining, its channel and HE, and the
+	 * receive block-ack sessions the firmware was told about (one bit
+	 * per traffic id).
+	 */
+	uint16_t		sc_ap_aid;
+	uint8_t			sc_ap_qos;
+	uint8_t			sc_ba_on;
+	int			sc_bss_valid;
+	uint8_t			sc_bss_record[44];
+	struct ieee80211_channel* sc_bss_chan;
+	int			sc_bss_he;
+	uint8_t			sc_bss_he_record[28];
 
 	/* Remain-on-channel while joining: our token, and what the part's
 	 * grant event said.
@@ -625,6 +640,10 @@ int		mtk_sta_update(struct mtk_softc*, struct ieee80211_node*,
 int		mtk_sta_ba(struct mtk_softc*, uint16_t wcid, int tid,
 			int winsize, int ssn, int enable, int tx);
 int		mtk_sta_igtk(struct mtk_softc*);
+/* R5 (MIT): every receive block-ack session off, before the access point's
+ * record goes (mt7921_ampdu_action RX_STOP, which mac80211 runs first).
+ */
+void		mtk_sta_ba_all_off(struct mtk_softc*);
 int		mtk_roc(struct mtk_softc*, struct ieee80211_channel*,
 			uint32_t milliseconds);
 int		mtk_roc_abort(struct mtk_softc*);

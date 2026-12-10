@@ -1454,6 +1454,13 @@ WiFiController::_Leave()
 		status = reply.GetInt32("status", B_ERROR);
 	WiFiDebugLog(fComponent, "leaving \"%s\": %s", fState.current.String(),
 		strerror(status));
+
+	// Nothing else scans once the supplicant has let go of the adapter: look
+	// for networks again soon, so the list does not run empty.
+	if (status == B_OK) {
+		fLastScan = 0;
+		fScanRequested = 0;
+	}
 	_Update(false);
 }
 
@@ -1470,7 +1477,16 @@ WiFiController::_Forget(const char* name)
 	WiFiDebugLog(fComponent, "forgetting \"%s\": %s", name, strerror(status));
 
 	_UpdateSaved(true);
-	_Update(false);
+
+	// Forgetting the network we are on, or are joining, also leaves it, as on
+	// other systems. Only when it was forgotten: a refused forget (no
+	// administrator) leaves the connection alone.
+	if (status == B_OK && ((!fState.current.IsEmpty()
+				&& fState.current == name)
+			|| (fJoinPending && fJoinName == name))) {
+		_Leave();
+	} else
+		_Update(false);
 
 	if (status != B_OK) {
 		BMessage result(kMsgWiFiJoinResult);
