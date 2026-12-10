@@ -43,7 +43,7 @@ scripts/qemu-screenshots.py <copy of r5-os.image> generated/shots-<build> [welco
 | `about` | About R5 |
 | `settings-<page>` | Information, Display, Power, Game controllers, Notifications, Network, Wi-Fi, Bluetooth, Accounts, Wallpaper, Desktop and Deskbar, What's new |
 | `writan`, `writan-review` | Writan with the letter, and with the newsletter's tracked changes and comment |
-| `tracker`, `tracker-archive` | The Documents folder, and the photo archive opened as a folder |
+| `tracker`, `tracker-archive` | The Documents folder, and the photo archive "Holiday photos.tar" browsed in Tracker as a read-only folder |
 | `aomi`, `devicemanager`, `midimonitor` | Aomi with the R5 website, Device Manager, MIDI Monitor |
 
 The installer's steps are driven with its own messages (Next, the backup tick, the erase alert's consent and Erase), sent with `hey` as a click on the button would; the account is typed with QEMU's keyboard. Only if `hey` cannot choose Install R5 does the guest click its card, at a place worked out from the layout code (`WELCOME_INSTALL_CARD_X`, `_Y` in the guest script). Sign in needs no click: its button has the focus for Try R5's account, so Enter signs in.
@@ -60,7 +60,7 @@ QEMU's screendump is the frame buffer itself: every pixel exactly as R5 drew it,
 
 ## Demo files
 
-The script makes its own demo files, so nothing personal is in view and every run looks the same: a letter and a club newsletter with tracked changes and a comment (OpenDocument, for Writan), a one-page PDF, a text file, and an archive of R5's own wallpapers. The text is written for these screenshots. The installer's account (Alex Morgan) only exists on the second disk, which is deleted after the run.
+The script makes its own demo files, so nothing personal is in view and every run looks the same: a letter and a club newsletter with tracked changes and a comment (OpenDocument, for Writan), a one-page PDF, a text file, and an archive of R5's own wallpapers (the seven of the brand kit, `docs/website/brand-kit/wallpapers`, and the image's own). The text is written for these screenshots. The installer's account (Alex Morgan) only exists on the second disk, which is deleted after the run.
 
 ## Limits
 
