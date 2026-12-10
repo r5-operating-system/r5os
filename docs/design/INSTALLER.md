@@ -462,3 +462,24 @@ The answers to the open technical questions:
 - **The installer's partitions.** Erasing a disk makes EFI, R5, and the recovery partition of 14 GiB at the end (`WorkerThread::_CreateR5AndRecovery()`). "Choose a partition myself" uses the recovery partition of an earlier R5 on that disk again (`install_find_recovery()`); without one, the chosen free space or partition must be 14 GiB larger than R5 needs, and the recovery partition takes its end. A chosen partition is then deleted and the two are made in its place. The disk and partition cards follow the same rule, and the recovery partition shows as a gray "R5 recovery" card.
 - **Setting up recovery.** After R5's copy, `WorkerThread::_SetUpRecovery()` formats the recovery partition, copies the same system with the same filter, puts the accounts back as the image ships them (the accounts made on the medium leave passwd, group and shadow, as sudo_server leaves them off a new disk, and the image account `user` has no password again), replaces net_server's `system/settings/network/services` with one that starts nothing (the installed file is kept as `services.r5-installed`), and writes the marker. sshd comes from that services file, not from a launch job. The installer's bar covers both copies; its text reads "Setting up recovery" for the second.
 - **Erase.** Recovery runs the installer's own worker (`WorkerThread::StartR5Erase()`): it formats R5's partition, copies the recovery system onto it without the marker, puts the installed services file back, makes it bootable, and asks for the first-start package processing. The EFI partition and the recovery partition stay. R5 then starts with the image's accounts and asks for a first password.
+
+## 17. Location and keyboard (owner, 10 Dec 2026, issue #5222)
+
+The last question before "Check and install": screen `n3t` of the mockup ("Choose your location and keyboard", step "4 Location"; the owner chose the word Location over Time), and `n3s` while searching. The step line has six steps: How, Disk, Account, Location, Check, Install.
+
+| Topic | Decision |
+|---|---|
+| Location | The time zone list of the Time preference (regions, countries, and the zones of a country with more than one), with a search field: a city, country or region typed keeps only what matches. The chosen zone's name stands under the list ("Netherlands (Amsterdam)"), without a clock: the computer's clock may not be right before the installation |
+| First choice | UTC (`Etc/GMT`, under `<Other>`); no guess from the language |
+| Set the time automatically | A tick, on. Off writes `system/settings/networktime settings` with "synchronize at boot" off; on leaves the file away (the system job `update-time`, `data/launch/r5-time`, runs when it is missing) or turns it on in a file the copy brought along |
+| Hardware clock | Local time only when R5 is installed next to Windows (that way is still gray, so for now always UTC); `RTC_time_settings` says `gmt` or `local` |
+| Keyboard | The pill's keymap list, with the keymap in use chosen (the language's, else US-International). A choice is used at once, as in the pill; the pill and the step follow each other (`B_KEY_MAP_LOADED`). The installation copies it to Sign in, and new accounts start with Sign in's |
+| Check and install | Two rows with Change: Location ("Netherlands (Amsterdam) · set automatically") and Keyboard. The Settings row keeps the language and Wi-Fi |
+| Try R5 | Unchanged: it asks nothing and keeps GMT |
+| No bottom line | The owner removed "The keyboard is also used at Sign in and for new accounts." |
+
+How it is built:
+
+- `TimeZoneList.cpp` in R5's copy of the Time preference holds the list that `TimeZoneView::_BuildZoneMenu()` built, moved as it was, plus the filter (`BPrivate::FillTimeZoneList()`). Time and the installer both call it; the installer compiles it with `TimeZoneListItem.cpp` and `TimeZoneListView.cpp`, as the pill compiles the Keymap preference's `Keymap.cpp`.
+- The keymap list moved from Deskbar's `InstallerItems.cpp` into `LanguageKeymap.cpp` (`GetKeymaps()`, `CurrentKeymapName()`), so the pill and the step show one list.
+- The zone is not set on the running system: it is written to the new disk by `WorkerThread::_SetClock()` in the settings stage: `Time settings` (the Locale Kit's file, `"timezone"`) and `RTC_time_settings` in root's settings, which launch_daemon's `InitRealTimeClockJob` reads at start, and the same two files in the person's settings, which Time reads. Recovery's "install again" sends no zone and writes none of these.
