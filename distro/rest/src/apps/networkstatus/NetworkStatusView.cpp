@@ -62,6 +62,7 @@
 // SPDX-License-Identifier: MIT
 #include <new>
 #include <OS.h>
+#include <syslog.h>
 #include <R5WiFi.h>
 #include <R5Icons.h>
 #include <R5UI.h>
@@ -131,9 +132,310 @@ deskbar_join(void* arg)
 }
 // SPDX-SnippetEnd
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+const uint32 kMsgDisconnectWifi = 'wfdc';
+
+// A list older than this is looked for again when the menu opens.
+static const bigtime_t kMenuScanMaxAge = 30000000;
+static bigtime_t sMenuScanRequested = 0;
+
+struct DeskbarWifiRequest {
+	BString			device;
+	BString			name;
+};
+
+
+/*!	Leaves the network on its own thread: net_server and the supplicant
+	answer slowly, and the Deskbar must not wait for them. The same leave
+	request as Disconnect on the Wi-Fi page in Settings (kMsgLeaveNetwork).
+*/
+static status_t
+deskbar_leave(void* arg)
+{
+	DeskbarWifiRequest* leave = static_cast<DeskbarWifiRequest*>(arg);
+	static int32 sLeaving = 0;
+	if (atomic_add(&sLeaving, 1) != 0) {
+		atomic_add(&sLeaving, -1);
+		delete leave;
+		return B_OK;
+	}
+	BNetworkDevice device(leave->device.String());
+	status_t status = device.LeaveNetwork(leave->name.String());
+	atomic_add(&sLeaving, -1);
+	if (status != B_OK) {
+		BString text = B_TRANSLATE(
+			"Could not disconnect from the wireless network:\n");
+		text << strerror(status);
+		BAlert* alert = new BAlert(leave->name.String(), text.String(),
+			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
+		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+		alert->Go(NULL);
+	}
+	delete leave;
+	return B_OK;
+}
+
+
+//!	Asks the adapter for a new scan without waiting for it.
+static status_t
+deskbar_scan(void* arg)
+{
+	DeskbarWifiRequest* scan = static_cast<DeskbarWifiRequest*>(arg);
+	BNetworkDevice device(scan->device.String());
+	status_t status = device.Scan(false, false);
+	syslog(LOG_INFO, "deskbar: scan on %s: %s", scan->device.String(),
+		strerror(status));
+	delete scan;
+	return B_OK;
+}
+
+
+/*!	Requests a scan when the adapter is on, as the Wi-Fi page in Settings
+	does while it is open (WiFiController). Nothing else scans after a
+	disconnect, so without this the menu stayed empty. Returns true when a
+	scan was requested.
+*/
+static bool
+deskbar_request_scan(const BString& deviceName, bool listEmpty)
+{
+	BNetworkInterface interface(deviceName.String());
+	if ((interface.Flags() & IFF_UP) == 0) {
+		// Scanning would bring the radio back up
+		syslog(LOG_INFO, "deskbar: scan on %s: not asked, the interface is"
+			" down", deviceName.String());
+		return false;
+	}
+	bigtime_t now = system_time();
+	if (!listEmpty && sMenuScanRequested != 0
+		&& now - sMenuScanRequested < kMenuScanMaxAge) {
+		return false;
+	}
+	if (listEmpty && sMenuScanRequested != 0
+		&& now - sMenuScanRequested < kMenuScanMaxAge / 10) {
+		// Requested a moment ago and still running
+		return true;
+	}
+
+	DeskbarWifiRequest* scan = new(std::nothrow) DeskbarWifiRequest;
+	if (scan == NULL)
+		return false;
+	scan->device = deviceName;
+	thread_id thread = spawn_thread(deskbar_scan, "wifi scan",
+		B_NORMAL_PRIORITY, scan);
+	if (thread < 0) {
+		delete scan;
+		return false;
+	}
+	sMenuScanRequested = now;
+	resume_thread(thread);
+	return true;
+}
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 const uint32 kMsgOpenWifi = 'wifi';
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+
+/*!	Adds the networks of \a deviceName to \a menu at \a index, one row per
+	name, strongest first, and returns the items it added. With none it adds
+	one disabled line: "Searching…" when \a mayScan asked the adapter for a
+	scan, otherwise "no wireless networks found".
+*/
+static std::vector<BMenuItem*>
+add_wireless_networks(BMenu* menu, int32 index, const BString& deviceName,
+	bool mayScan)
+{
+	BNetworkDevice device(deviceName.String());
+	std::set<BNetworkAddress> associated;
+	BNetworkAddress address;
+	uint32 cookie = 0;
+	while (device.GetNextAssociatedNetwork(cookie, address) == B_OK)
+		associated.insert(address);
+
+	uint32 networksCount = 0;
+	wireless_network* networks = NULL;
+	device.GetNetworks(networks, networksCount);
+
+	// Sort only the networks: the menu also holds the Wi-Fi settings
+	// item and the current network, and CompareSignalStrength() reads
+	// every item it is given as a WirelessNetworkMenuItem.
+	// A scan returns one entry per access point, so a mesh or a router
+	// on 2.4 and 5 GHz showed up several times. Group by name, as the
+	// Wi-Fi page in Settings does (<R5WiFiNetworkList.h>): one row per
+	// network, its strongest access point, hidden names left out.
+	const char* connectedName = NULL;
+	for (uint32 i = 0; i < networksCount; i++) {
+		if (associated.find(networks[i].address) != associated.end()) {
+			connectedName = networks[i].name;
+			break;
+		}
+	}
+	std::vector<WirelessNetworkGroup> groups
+		= GroupWirelessNetworks(networks, networksCount, connectedName);
+
+	std::vector<BMenuItem*> networkItems;
+	for (size_t i = 0; i < groups.size(); i++) {
+		const wireless_network& network = groups[i].network;
+		BMessage* message = new BMessage(kMsgJoinNetwork);
+		message->AddString("device", deviceName);
+		message->AddString("name", network.name);
+		message->AddFlat("address", &network.address);
+
+		BMenuItem* item = new WirelessNetworkMenuItem(network, message);
+		if (groups[i].connected)
+			item->SetMarked(true);
+		networkItems.push_back(item);
+	}
+	delete[] networks;
+
+	std::stable_sort(networkItems.begin(), networkItems.end(),
+		[](const BMenuItem* a, const BMenuItem* b) {
+			return WirelessNetworkMenuItem::CompareSignalStrength(a, b) < 0;
+		});
+
+	// The menu only reads the adapter's list. Ask for a new one when it
+	// is empty or old; WirelessMenu fills it in when the scan is done.
+	bool searching = mayScan
+		&& deskbar_request_scan(deviceName, networkItems.empty());
+
+	if (networkItems.empty()) {
+		BMenuItem* item = new BMenuItem(searching
+			? B_TRANSLATE("Searching for networks" B_UTF8_ELLIPSIS)
+			: B_TRANSLATE("<no wireless networks found>"), NULL);
+		item->SetEnabled(false);
+		networkItems.push_back(item);
+	}
+
+	for (size_t i = 0; i < networkItems.size(); i++)
+		menu->AddItem(networkItems[i], index + (int32)i);
+	return networkItems;
+}
+
+
+/*!	The Deskbar's network menu. While it is open it watches the wireless
+	adapter, as the Wi-Fi page's WiFiController does, and when a scan is
+	done (B_NETWORK_WLAN_SCANNED) it replaces its network rows with the new
+	list. A BMenu may add and remove items while it is shown: it lays itself
+	out again under its window's lock, which MessageReceived() holds.
+*/
+class WirelessMenu : public BPopUpMenu {
+public:
+								WirelessMenu(const BMessenger& target);
+
+			void				SetNetworks(const BString& device,
+									const std::vector<BMenuItem*>& items);
+
+	virtual	void				AttachedToWindow();
+	virtual	void				DetachedFromWindow();
+	virtual	void				MessageReceived(BMessage* message);
+
+private:
+			bool				_IsOurs(const char* interface) const;
+			void				_Refill();
+
+			BMessenger			fTarget;
+			BString				fDevice;
+			std::vector<BMenuItem*> fItems;
+			bool				fWatching;
+};
+
+
+WirelessMenu::WirelessMenu(const BMessenger& target)
+	:
+	BPopUpMenu(B_EMPTY_STRING, false, false),
+	fTarget(target),
+	fWatching(false)
+{
+}
+
+
+void
+WirelessMenu::SetNetworks(const BString& device,
+	const std::vector<BMenuItem*>& items)
+{
+	fDevice = device;
+	fItems = items;
+}
+
+
+void
+WirelessMenu::AttachedToWindow()
+{
+	BPopUpMenu::AttachedToWindow();
+	if (!fDevice.IsEmpty() && !fWatching) {
+		fWatching = start_watching_network(B_WATCH_NETWORK_WLAN_CHANGES,
+			this) == B_OK;
+	}
+}
+
+
+void
+WirelessMenu::DetachedFromWindow()
+{
+	if (fWatching) {
+		stop_watching_network(this);
+		fWatching = false;
+	}
+	BPopUpMenu::DetachedFromWindow();
+}
+
+
+void
+WirelessMenu::MessageReceived(BMessage* message)
+{
+	if (message->what == B_NETWORK_MONITOR) {
+		if (message->GetInt32("opcode", 0) == B_NETWORK_WLAN_SCANNED
+			&& _IsOurs(message->GetString("interface", ""))) {
+			_Refill();
+		}
+		return;
+	}
+	BPopUpMenu::MessageReceived(message);
+}
+
+
+/*!	The kernel names the adapter without "/dev/" (WiFiController::
+	MessageReceived() matches it the same way).
+*/
+bool
+WirelessMenu::_IsOurs(const char* interface) const
+{
+	int32 length = (int32)strlen(interface);
+	if (length == 0 || fDevice.IsEmpty())
+		return false;
+	int32 at = fDevice.FindLast(interface);
+	return at >= 0 && at + length == fDevice.Length()
+		&& (at == 0 || fDevice.ByteAt(at - 1) == '/');
+}
+
+
+void
+WirelessMenu::_Refill()
+{
+	if (fItems.empty())
+		return;
+	int32 index = IndexOf(fItems[0]);
+	if (index < 0)
+		return;
+
+	for (size_t i = 0; i < fItems.size(); i++) {
+		if (RemoveItem(fItems[i]))
+			delete fItems[i];
+	}
+
+	// No new scan from here: this is the answer to one.
+	fItems = add_wireless_networks(this, index, fDevice, false);
+	for (size_t i = 0; i < fItems.size(); i++)
+		fItems[i]->SetTarget(fTarget);
+	syslog(LOG_INFO, "deskbar: scan on %s done, %zu rows in the open menu",
+		fDevice.String(), fItems.size());
+}
 // SPDX-SnippetEnd
 
 const uint32 kMinIconWidth = 16;
@@ -379,6 +681,33 @@ NetworkStatusView::MessageReceived(BMessage* message)
 			break;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kMsgDisconnectWifi:
+		{
+			const char* deviceName;
+			const char* name;
+			if (message->FindString("device", &deviceName) != B_OK
+				|| message->FindString("name", &name) != B_OK) {
+				break;
+			}
+			DeskbarWifiRequest* leave = new(std::nothrow) DeskbarWifiRequest;
+			if (leave == NULL)
+				break;
+			leave->device = deviceName;
+			leave->name = name;
+			thread_id thread = spawn_thread(deskbar_leave, "wifi leave",
+				B_NORMAL_PRIORITY, leave);
+			if (thread < 0) {
+				delete leave;
+				break;
+			}
+			resume_thread(thread);
+			break;
+		}
+
+// SPDX-SnippetEnd
 		case B_ABOUT_REQUESTED:
 			_AboutRequested();
 			break;
@@ -543,7 +872,12 @@ NetworkStatusView::_ShowConfiguration(BMessage* message)
 void
 NetworkStatusView::MouseDown(BPoint point)
 {
-	BPopUpMenu* menu = new BPopUpMenu(B_EMPTY_STRING, false, false);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Fills in its networks when a scan is done (WirelessMenu).
+	WirelessMenu* menu = new WirelessMenu(BMessenger(this));
+// SPDX-SnippetEnd
 	menu->SetAsyncAutoDestruct(true);
 	menu->SetFont(be_plain_font);
 	BString wifiInterface;
@@ -598,6 +932,13 @@ NetworkStatusView::MouseDown(BPoint point)
 			rate->SetEnabled(false);
 			menu->AddItem(rate);
 		}
+		if (associatedDevice.Length() > 0) {
+			BMessage* disconnect = new BMessage(kMsgDisconnectWifi);
+			disconnect->AddString("device", associatedDevice);
+			disconnect->AddString("name", currentSsid);
+			menu->AddItem(new BMenuItem(B_TRANSLATE("Disconnect"),
+				disconnect));
+		}
 	} else {
 		BMenuItem* none = new BMenuItem(B_TRANSLATE("No network"), NULL);
 		none->SetEnabled(false);
@@ -607,63 +948,11 @@ NetworkStatusView::MouseDown(BPoint point)
 // SPDX-SnippetEnd
 
 	if (!wifiInterface.IsEmpty()) {
-		std::set<BNetworkAddress> associated;
-		BNetworkAddress address;
-		uint32 cookie = 0;
-		while (device.GetNextAssociatedNetwork(cookie, address) == B_OK)
-			associated.insert(address);
-
-		uint32 networksCount = 0;
-		wireless_network* networks = NULL;
-		device.GetNetworks(networks, networksCount);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-		// Sort only the networks: the menu also holds the Wi-Fi settings
-		// item and the current network, and CompareSignalStrength() reads
-		// every item it is given as a WirelessNetworkMenuItem.
-		// A scan returns one entry per access point, so a mesh or a router
-		// on 2.4 and 5 GHz showed up several times. Group by name, as the
-		// Wi-Fi page in Settings does (<R5WiFiNetworkList.h>): one row per
-		// network, its strongest access point, hidden names left out.
-		const char* connectedName = NULL;
-		for (uint32 i = 0; i < networksCount; i++) {
-			if (associated.find(networks[i].address) != associated.end()) {
-				connectedName = networks[i].name;
-				break;
-			}
-		}
-		std::vector<WirelessNetworkGroup> groups
-			= GroupWirelessNetworks(networks, networksCount, connectedName);
-
-		std::vector<BMenuItem*> networkItems;
-		for (size_t i = 0; i < groups.size(); i++) {
-			const wireless_network& network = groups[i].network;
-			BMessage* message = new BMessage(kMsgJoinNetwork);
-			message->AddString("device", wifiInterface);
-			message->AddString("name", network.name);
-			message->AddFlat("address", &network.address);
-
-			BMenuItem* item = new WirelessNetworkMenuItem(network, message);
-			if (groups[i].connected)
-				item->SetMarked(true);
-			networkItems.push_back(item);
-		}
-		delete[] networks;
-
-		std::stable_sort(networkItems.begin(), networkItems.end(),
-			[](const BMenuItem* a, const BMenuItem* b) {
-				return WirelessNetworkMenuItem::CompareSignalStrength(a, b) < 0;
-			});
-		for (size_t i = 0; i < networkItems.size(); i++)
-			menu->AddItem(networkItems[i]);
-
-		if (networkItems.empty()) {
-			BMenuItem* item = new BMenuItem(
-				B_TRANSLATE("<no wireless networks found>"), NULL);
-			item->SetEnabled(false);
-			menu->AddItem(item);
-		}
+		menu->SetNetworks(wifiInterface, add_wireless_networks(menu,
+			menu->CountItems(), wifiInterface, true));
 // SPDX-SnippetEnd
 
 		menu->AddSeparatorItem();

@@ -537,11 +537,29 @@ mtk_join_teardown(struct mtk_softc* sc)
 {
 	mtk_roc_abort(sc);
 
+	/* R5 (MIT): a block-ack change still queued for the old access point
+	 * must not reach the firmware after the next join.
+	 */
+	mtx_lock(&sc->sc_bamtx);
+	memset(sc->sc_ba, 0, sizeof(sc->sc_ba));
+	mtx_unlock(&sc->sc_bamtx);
+
 	if (sc->sc_ap_added) {
+		/* R5 (MIT): the order of mt76 on a disconnect - receive block
+		 * ack off (RX_STOP), the station record off, its counters
+		 * cleared, the network record off (mt7921_mac_sta_remove), then
+		 * our own entry with no access point (bss_info_changed ASSOC).
+		 */
+		mtk_sta_ba_all_off(sc);
 		sc->sc_ap_added = 0;
 		mtk_sta_remove(sc, MTK_WCID_AP, sc->sc_ap_bssid);
-		mtk_bss_update(sc, NULL, 0);
 		mtk_wtbl_clear(sc, MTK_WCID_AP);
+		mtk_bss_update(sc, NULL, 0);
+		mtk_sta_update(sc, NULL, MTK_WCID_OWN, MTK_STA_STATE_ASSOC, 1, 1);
+		device_printf(sc->sc_dev, "leave: station %u removed, own entry"
+			" %u reset\n", MTK_WCID_AP, MTK_WCID_OWN);
+		sc->sc_ap_aid = 0;
+		sc->sc_ap_qos = 0;
 	}
 	memset(sc->sc_ccmp, 0, sizeof(sc->sc_ccmp));
 	sc->sc_ccmp_len = 0;
@@ -645,6 +663,11 @@ mtk_join_finish(struct mtk_softc* sc, struct ieee80211_node* ni)
 			1);
 
 	mtk_roc_abort(sc);
+
+	/* R5 (MIT): one line per join, beside the one per leave. */
+	device_printf(sc->sc_dev, "join: station %u associated (aid %u, qos %u),"
+		" own entry %u: %d\n", MTK_WCID_AP, sc->sc_ap_aid, sc->sc_ap_qos,
+		MTK_WCID_OWN, error);
 	return error;
 }
 
