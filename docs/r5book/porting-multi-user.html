@@ -27,11 +27,12 @@
 		<section class="page-hero">
 			<span class="kit-label">Porting</span>
 			<h1>Porting to multi-user R5</h1>
-			<p>BeOS and Haiku have a single user account, and its programs run as root. R5 has several accounts. Each
-			account signs in to a desktop of its own, has a private home folder and runs at its own uid. Root
-			runs only the system services. Most programs that ask the system where things are need no change. A
-			program that writes literal paths, expects to be root or shares files through the home folder does.
-			This page says what changes and how to fix it.</p>
+			<p>The BeOS and Haiku versions of our system support one account whose programs run with root
+			permissions. The R5 version supports multiple accounts where each one signs into their own desktop and
+			runs at a unique UID with a separate home folder. Only root executes the system services. Programs that
+			rely on asking the system for the path of something do not require any modification. However, those
+			that use hard-coded paths, expect to run as root or share files using the home folder do. This page
+			says what changes and how to fix it.</p>
 		</section>
 
 		<nav class="on-this-page" aria-label="On this page">
