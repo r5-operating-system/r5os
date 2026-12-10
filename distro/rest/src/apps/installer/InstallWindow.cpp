@@ -1348,7 +1348,7 @@ disk_has_choice(const InstallDisk* disk)
 }
 
 
-/*!	"Too small: R5 needs at least 9.73 GiB" behind the line of a gray card,
+/*!	"Too small: R5 needs at least 9.73 GB" behind the line of a gray card,
 	with the number of the same fit check (#5199; owner, 10 Dec 2026).
 */
 static void
