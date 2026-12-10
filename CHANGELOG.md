@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-10 - Accounts: startup programs run as the person who signs in (#5196)
+
+- **Problem:** LaunchBox autostart, the mail check at start, the time sync at boot and `UserBootscript` were jobs of the launch target `desktop`, which in R5 lives in launch_daemon's uid 0 session. Sign in never starts that target, so these jobs never ran, and their `~` settings were root's. Login already ran `UserBootscript`, `dstcheck` and the first login script for the person.
+- **What changed (owner's decision, 10 Dec 2026):** Login starts LaunchBox and mail_daemon for every person who signs in, as that person, when that person's own setting is on (`r5-desktop --if-setting <file> <field>`, tested after the uid drop, so root never reads the file; not in Safe mode). The dead jobs are gone from `data/launch/user`. The time sync at boot sets the computer's clock, so it is a system job (`data/launch/r5-time`, `on network_available`) that reads the computer's setting `/boot/system/settings/networktime settings`; it runs when that file says "synchronize at boot" or does not exist (Time's default). Time's Network time tab now reads and writes that file, through Sign in for a person with the lock open (new libr5ui call `r5_admin_write_machine_file()`; Login accepts `networktime settings` as a flattened message). `Time --update` as uid 0 sets the clock itself. Table and reasons: docs/MULTIUSER.md, "Startup programs".
+- **Fast user switching and Log out:** a second person gets their own startup programs at their first sign-in; switching back starts nothing again; they stop at log out with the person's other teams.
+- **Limits:** an older per-person `networktime settings` is no longer read. A person's own launch files (`~/config/settings/launch`) are still not read. Settings' Connections, Discovery and computer name still build the machine-file request themselves.
+- **Tested:** not built, not run (child session; the lead builds and runs QEMU with two accounts).
+
 ## 2026-12-10 - Night round of 9 Dec: built and checked in QEMU before the merge
 
 - **What:** the round's pull requests (#5130, #5133, #5173, #5176-#5178, #5180-#5190, #5193, #5194, #5198) were reviewed twice by fresh sessions, the findings fixed in the same pull requests, and all of them built together as one image (lead build w42e, `@r5-anyboot`, whole build, jam exit 0). #5134 stays open: it needs the libdrm and Mesa package rebuild.

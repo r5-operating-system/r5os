@@ -23,6 +23,11 @@ static const uint32 kMsgAdminSetTimezone = 'r5az';
 static const uint32 kMsgAdminSetClockGmt = 'r5ag';
 static const uint32 kMsgAdminSetDriverBlocked = 'r5dv';
 static const uint32 kMsgAdminSetDriverSetting = 'r5ds';
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const uint32 kMsgAdminWriteMachineFile = 'r5mw';
+// SPDX-SnippetEnd
 
 
 #endif

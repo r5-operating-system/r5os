@@ -71,6 +71,16 @@ status_t r5_driver_settings_write(const char* fileName,
 status_t r5_admin_set_driver_setting(const char* fileName,
 	const char* const* keys, int32 keyCount, const char* lines,
 	bool replaceFile, BString& error);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Replaces one settings file of the computer under /boot/system/settings
+// through Login (kMsgAdminWriteMachineFile), which checks the grant and only
+// accepts the files it knows; target is the path under that folder, such
+// as "networktime settings". Added 10 Dec 2026, at the end.
+status_t r5_admin_write_machine_file(const char* target, const void* data,
+	size_t size, BString& error);
+// SPDX-SnippetEnd
 
 
 namespace BAppearanceKit {
