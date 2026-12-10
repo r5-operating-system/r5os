@@ -28,6 +28,7 @@
 #include <MenuItem.h>
 #include <Shape.h>
 #include <String.h>
+#include <UnicodeChar.h>
 #include <Window.h>
 
 #include <MenuPrivate.h>
@@ -38,6 +39,8 @@
 
 #include <math.h>
 // SPDX-SnippetEnd
+
+#include <binary_compatibility/Support.h>
 
 #include "utf8_functions.h"
 
@@ -84,7 +87,7 @@ using BPrivate::MenuPrivate;
 */
 static void
 r5_draw_item_symbols(BMenu* menu, BRect frame, const BRect& padding,
-	bool marked, char shortcut, uint32 modifiers, bool submenu,
+	bool marked, uint32 shortcut, uint32 modifiers, bool submenu,
 	rgb_color text, rgb_color background, bool selected)
 {
 	const float scale = MenuPrivate::R5Scale();
@@ -155,7 +158,7 @@ r5_draw_item_symbols(BMenu* menu, BRect frame, const BRect& padding,
 // SPDX-SnippetEnd
 
 
-BMenuItem::BMenuItem(const char* label, BMessage* message, char shortcut, uint32 modifiers)
+BMenuItem::BMenuItem(const char* label, BMessage* message, uint32 shortcut, uint32 modifiers)
 {
 	_InitData();
 	if (label != NULL)
@@ -163,8 +166,8 @@ BMenuItem::BMenuItem(const char* label, BMessage* message, char shortcut, uint32
 
 	SetMessage(message);
 
-	fShortcutChar = shortcut;
-	fModifiers = (fShortcutChar != 0 ? modifiers : 0);
+	fShortcut = shortcut;
+	fModifiers = (fShortcut != 0 ? modifiers : 0);
 }
 
 
@@ -200,9 +203,9 @@ BMenuItem::BMenuItem(BMessage* data)
 		SetTrigger(userTrigger);
 
 	if (data->HasInt32("_shortcut")) {
-		int32 shortcut, mods;
-
-		data->FindInt32("_shortcut", &shortcut);
+		uint32 shortcut;
+		int32 mods;
+		data->FindInt32("_shortcut", (int32*)&shortcut);
 		data->FindInt32("_mods", &mods);
 
 		SetShortcut(shortcut, mods);
@@ -253,8 +256,8 @@ BMenuItem::Archive(BMessage* data, bool deep) const
 	if (status == B_OK && fUserTrigger)
 		status = data->AddInt32("_user_trig", fUserTrigger);
 
-	if (status == B_OK && fShortcutChar != 0) {
-		status = data->AddInt32("_shortcut", fShortcutChar);
+	if (status == B_OK && fShortcut != 0) {
+		status = data->AddInt32("_shortcut", fShortcut);
 		if (status == B_OK)
 			status = data->AddInt32("_mods", fModifiers);
 	}
@@ -382,18 +385,16 @@ BMenuItem::SetTrigger(char trigger)
 
 
 void
-BMenuItem::SetShortcut(char shortcut, uint32 modifiers)
+BMenuItem::SetShortcut(uint32 shortcut, uint32 modifiers)
 {
-	if (fShortcutChar != 0 && fWindow != NULL)
-		fWindow->RemoveShortcut(fShortcutChar, fModifiers);
+	if (fShortcut != 0 && fWindow != NULL)
+		fWindow->RemoveShortcut(fShortcut, fModifiers);
 
-	uint32 key = (uint32)shortcut;
+	if (shortcut != 0 && fWindow != NULL)
+		fWindow->_AddShortcut(&shortcut, &modifiers, this);
 
-	if (key != 0 && fWindow != NULL)
-		fWindow->_AddShortcut(&key, &modifiers, this);
-
-	fShortcutChar = (char)key;
-	fModifiers = (fShortcutChar != 0 ? modifiers : 0);
+	fShortcut = shortcut;
+	fModifiers = (fShortcut != 0 ? modifiers : 0);
 
 	if (fSuper != NULL) {
 		fSuper->InvalidateLayout();
@@ -440,13 +441,13 @@ BMenuItem::Trigger() const
 }
 
 
-char
+uint32
 BMenuItem::Shortcut(uint32* modifiers) const
 {
-	if (modifiers)
+	if (modifiers != NULL)
 		*modifiers = fModifiers;
 
-	return fShortcutChar;
+	return fShortcut;
 }
 
 
@@ -533,9 +534,9 @@ BMenuItem::DrawContent()
 		float end = fBounds.right - r5Padding.right;
 		if (fSubmenu != NULL)
 			end -= roundf(10 * scale) + roundf(6 * scale);
-		if (fShortcutChar != 0) {
+		if (fShortcut != 0) {
 			char label[64];
-			MenuPrivate::R5ShortcutLabel(fShortcutChar, fModifiers, label,
+			MenuPrivate::R5ShortcutLabel(fShortcut, fModifiers, label,
 				sizeof(label));
 			BFont font;
 			fSuper->GetFont(&font);
@@ -613,7 +614,7 @@ BMenuItem::Draw()
 	BRect r5Padding;
 	if (privateAccessor.R5Style(&r5Padding)) {
 		uint32 modifiers = 0;
-		char shortcut = Shortcut(&modifiers);
+		uint32 shortcut = Shortcut(&modifiers);
 		r5_draw_item_symbols(fSuper, Frame(), r5Padding, IsMarked(),
 			shortcut, modifiers, Submenu() != NULL, _HighColor(),
 			_LowColor(), _IsActivated());
@@ -635,7 +636,7 @@ BMenuItem::Draw()
 	}
 
 	if (layout == B_ITEMS_IN_COLUMN) {
-		if (fShortcutChar != 0)
+		if (fShortcut != 0)
 			_DrawShortcutSymbol(privateAccessor.HasSubmenus());
 
 		if (Submenu() != NULL)
@@ -735,7 +736,7 @@ BMenuItem::_InitData()
 	fTriggerIndex = -1;
 	fUserTrigger = 0;
 	fTrigger = 0;
-	fShortcutChar = 0;
+	fShortcut = 0;
 	fMark = false;
 	fEnabled = true;
 	fSelected = false;
@@ -766,14 +767,14 @@ BMenuItem::Install(BWindow* window)
 
 	fWindow = window;
 
-	uint32 key = (uint32)fShortcutChar;
+	uint32 shortcut = fShortcut;
 	uint32 modifiers = fModifiers;
 
-	if (fShortcutChar != 0 && fWindow != NULL)
-		fWindow->_AddShortcut(&key, &modifiers, this);
+	if (shortcut != 0 && fWindow != NULL)
+		fWindow->_AddShortcut(&shortcut, &modifiers, this);
 
-	fShortcutChar = (char)key;
-	fModifiers = (fShortcutChar != 0 ? modifiers : 0);
+	fShortcut = shortcut;
+	fModifiers = (fShortcut != 0 ? modifiers : 0);
 
 	if (!Messenger().IsValid())
 		SetTarget(fWindow);
@@ -828,8 +829,8 @@ BMenuItem::Uninstall()
 	if (Target() == fWindow)
 		SetTarget(BMessenger());
 
-	if (fShortcutChar != 0 && fWindow != NULL)
-		fWindow->RemoveShortcut(fShortcutChar, fModifiers);
+	if (fShortcut != 0 && fWindow != NULL)
+		fWindow->RemoveShortcut(fShortcut, fModifiers);
 
 	fWindow = NULL;
 }
@@ -974,11 +975,19 @@ BMenuItem::_DrawShortcutSymbol(bool submenus)
 		where.x -= fBounds.Height() / 2;
 
 	const float ascent = MenuPrivate(fSuper).Ascent();
-	if ((fShortcutChar <= B_SPACE && kUTF8ControlMap[(int)fShortcutChar])
-		|| fShortcutChar == B_DELETE) {
-		_DrawControlChar(fShortcutChar, where + BPoint(0, ascent));
-	} else
-		fSuper->DrawChar(fShortcutChar, where + BPoint(0, ascent));
+	if ((fShortcut <= B_SPACE && kUTF8ControlMap[fShortcut]) || fShortcut == B_DELETE) {
+		// ASCII control character
+		_DrawControlChar((char)fShortcut, where + BPoint(0, ascent));
+	} else if (fShortcut >= B_SPACE && fShortcut < B_DELETE) {
+		// ASCII printable character
+		fSuper->DrawChar((char)fShortcut, where + BPoint(0, ascent));
+	} else {
+		// convert Unicode code point to UTF-8 character string
+		char string[4];
+		char* stringPtr = string;
+		BUnicodeChar::ToUTF8(fShortcut, &stringPtr);
+		fSuper->DrawString(string, where + BPoint(0, ascent));
+	}
 
 	where.y += (fBounds.Height() - 11) / 2 - 1;
 	where.x -= 4;
@@ -1038,15 +1047,15 @@ BMenuItem::_DrawSubmenuSymbol()
 
 
 void
-BMenuItem::_DrawControlChar(char shortcut, BPoint where)
+BMenuItem::_DrawControlChar(int32 shortcut, BPoint where)
 {
 	// TODO: If needed, take another font for the control characters
 	//	(or have font overlays in the app_server!)
 	const char* symbol = " ";
 	if (shortcut == B_DELETE)
 		symbol = kDeleteShortcutUTF8;
-	else if (kUTF8ControlMap[(int)fShortcutChar])
-		symbol = kUTF8ControlMap[(int)fShortcutChar];
+	else if (kUTF8ControlMap[fShortcut])
+		symbol = kUTF8ControlMap[fShortcut];
 
 	fSuper->DrawString(symbol, where);
 }
@@ -1058,3 +1067,75 @@ BMenuItem::SetAutomaticTrigger(int32 index, uint32 trigger)
 	fTriggerIndex = index;
 	fTrigger = trigger;
 }
+
+
+//	#pragma mark - ABI compatibility
+
+
+void
+BMenuItem::_OldSetShortcut(char shortcut, uint32 modifiers)
+{
+	SetShortcut(shortcut, modifiers);
+}
+
+
+extern "C" void
+#if defined(__HAIKU_BEOS_COMPATIBLE_TYPES)
+B_IF_GCC_2(SetShortcut__9BMenuItemcUl, _ZN9BMenuItem11SetShortcutEcm)
+#else
+_ZN9BMenuItem11SetShortcutEcj
+#endif
+	(BMenuItem* menuItem, char shortcut, uint32 modifiers)
+{
+	menuItem->SetShortcut(shortcut, modifiers);
+}
+
+
+#if __GNUC__ == 2
+extern "C" void
+__9BMenuItemPCcP8BMessagecUl
+	(void* memory, const char* label, BMessage* message, char shortcut, uint32 modifiers)
+{
+	new(memory) BMenuItem(label, message, shortcut, modifiers);
+}
+#elif defined(__HAIKU_BEOS_COMPATIBLE_TYPES)
+extern "C" void _ZN9BMenuItemC1EPKcP8BMessagemm
+	(void* memory, const char* label, BMessage* message, uint32 shortcut, uint32 modifiers);
+
+extern "C" void
+_ZN9BMenuItemC1EPKcP8BMessagecm
+	(void* memory, const char* label, BMessage* message, char shortcut, uint32 modifiers)
+{
+	_ZN9BMenuItemC1EPKcP8BMessagemm(memory, label, message, shortcut, modifiers);
+}
+
+extern "C" void _ZN9BMenuItemC2EPKcP8BMessagemm
+	(void* memory, const char* label, BMessage* message, uint32 shortcut, uint32 modifiers);
+
+extern "C" void
+_ZN9BMenuItemC2EPKcP8BMessagecm
+	(void* memory, const char* label, BMessage* message, char shortcut, uint32 modifiers)
+{
+	_ZN9BMenuItemC2EPKcP8BMessagemm(memory, label, message, shortcut, modifiers);
+}
+#else
+extern "C" void _ZN9BMenuItemC1EPKcP8BMessagejj
+	(void* memory, const char* label, BMessage* message, uint32 shortcut, uint32 modifiers);
+
+extern "C" void
+_ZN9BMenuItemC1EPKcP8BMessagecj
+	(void* memory, const char* label, BMessage* message, char shortcut, uint32 modifiers)
+{
+	_ZN9BMenuItemC1EPKcP8BMessagejj(memory, label, message, shortcut, modifiers);
+}
+
+extern "C" void _ZN9BMenuItemC2EPKcP8BMessagejj
+	(void* memory, const char* label, BMessage* message, uint32 shortcut, uint32 modifiers);
+
+extern "C" void
+_ZN9BMenuItemC2EPKcP8BMessagecj
+	(void* memory, const char* label, BMessage* message, char shortcut, uint32 modifiers)
+{
+	_ZN9BMenuItemC2EPKcP8BMessagejj(memory, label, message, shortcut, modifiers);
+}
+#endif

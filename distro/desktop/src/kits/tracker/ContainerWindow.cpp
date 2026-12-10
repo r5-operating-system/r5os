@@ -66,11 +66,7 @@ All rights reserved.
 #include <PopUpMenu.h>
 #include <Roster.h>
 #include <Screen.h>
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
 #include <StackOrHeapArray.h>
-// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
@@ -1074,11 +1070,11 @@ BContainerWindow::SwitchDirectory(const entry_ref* ref)
 	WindowStateNodeOpener opener(this, false);
 	opener.SetTo(&entry, false);
 
-	// Redraw the background image or erase it
-	UpdateBackgroundImage();
-
 	// Update pose view and set directory type
 	PoseView()->SwitchDir(ref, opener.StreamNode());
+
+	// Redraw the background image or erase it
+	UpdateBackgroundImage();
 
 	if (wasInTrash ^ (TargetModel()->IsTrash() || TargetModel()->InTrash())
 		|| wasRoot != TargetModel()->IsRoot() || wasVolume != TargetModel()->IsVolume()) {
@@ -1165,6 +1161,10 @@ BContainerWindow::UpdateBackgroundImage()
 		// The default image will still work though.
 		fBackgroundImage = BackgroundImage::Refresh(fBackgroundImage, opener.Node(),
 			isDesktop, PoseView());
+	} else if (fBackgroundImage != NULL) {
+		fBackgroundImage->Remove();
+		delete fBackgroundImage;
+		fBackgroundImage = NULL;
 	}
 
 	// look for default background image info
@@ -4305,17 +4305,11 @@ BContainerWindow::RestoreWindowState(AttributeStreamNode* node)
 	// restore window decor settings
 	int32 size = node->Contains(kAttrWindowDecor, B_RAW_TYPE);
 	if (size > 0) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
-		// the size comes from the attribute: not on the stack
-		BStackOrHeapArray<char, 1024> buffer(size);
+		BStackOrHeapArray<char, 512> buffer(size);
 		if (buffer.IsValid() && ((fOpenFlags & kRestoreDecor) != 0)
-			&& node->Read(kAttrWindowDecor, 0, B_RAW_TYPE, size, buffer)
-				== size) {
+			&& node->Read(kAttrWindowDecor, 0, B_RAW_TYPE, size, buffer) == size) {
 			BMessage decorSettings;
 			if (decorSettings.Unflatten(buffer, size) == B_OK)
-// SPDX-SnippetEnd
 				SetDecoratorSettings(decorSettings);
 		}
 	}

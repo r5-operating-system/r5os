@@ -142,17 +142,9 @@ private:
 			void			_AddMessagePriv(BMessage* msg);
 	static	status_t		_task0_(void* arg);
 
-			void*			ReadRawFromPort(int32* code,
+			BMessage*		_ReadMessageFromPort(
 								bigtime_t timeout = B_INFINITE_TIMEOUT);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
-			void*			_ReadRawFromPort(int32* code, ssize_t* _size,
-								bigtime_t timeout);
-// SPDX-SnippetEnd
-			BMessage*		ReadMessageFromPort(
-								bigtime_t timeout = B_INFINITE_TIMEOUT);
-	virtual	BMessage*		ConvertToMessage(void* raw, int32 code);
+	virtual	BMessage*		ConvertToMessage(void* raw, int32 code) _DEPRECATED;
 	virtual	void			task_looper();
 			void			_QuitRequested(BMessage* msg);
 			bool			AssertLocked() const;

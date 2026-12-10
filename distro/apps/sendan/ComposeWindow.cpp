@@ -725,7 +725,7 @@ ComposeWindow::_LoadDraft(const entry_ref& ref)
 		if (buffer != NULL
 			&& file.ReadAttr(kContentAttribute, B_MESSAGE_TYPE, 0, buffer,
 				info.size) == info.size
-			&& content.Unflatten(buffer) == B_OK
+			&& content.Unflatten(buffer, info.size) == B_OK
 			&& fText->SetContent(&content) == B_OK
 			&& fText->GetPlainText(&saved) == B_OK && saved == plain) {
 			loaded = true;
@@ -740,7 +740,7 @@ ComposeWindow::_LoadDraft(const entry_ref& ref)
 		if (buffer != NULL
 			&& file.ReadAttr(kInlineAttribute, B_MESSAGE_TYPE, 0, buffer,
 				info.size) == info.size
-			&& fInline.Unflatten(buffer) == B_OK) {
+			&& fInline.Unflatten(buffer, info.size) == B_OK) {
 			const char* cid;
 			for (int32 i = 0; fInline.FindString("cid", i, &cid) == B_OK;
 					i++) {

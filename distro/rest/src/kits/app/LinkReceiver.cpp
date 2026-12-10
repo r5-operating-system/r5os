@@ -19,11 +19,7 @@
 #include <string.h>
 #include <new>
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
 #include <AppMisc.h>
-// SPDX-SnippetEnd
 #include <ServerProtocol.h>
 #include <String.h>
 #include <Region.h>
@@ -323,6 +319,11 @@ LinkReceiver::Read(void *data, ssize_t passedSize)
 		}
 // SPDX-SnippetEnd
 
+		if (areaInfo.team != BPrivate::current_team()
+				|| areaInfo.size < (size_t)passedSize
+				|| strcmp(areaInfo.name, kLinkSenderAreaName) != 0)
+			fReadError = B_BAD_VALUE;
+
 		if (fReadError >= B_OK) {
 			void* areaAddress = areaInfo.address;
 
@@ -488,9 +489,9 @@ LinkReceiver::ReadRegion(BRegion* region)
 			status = Read(region->fData,
 				region->fCount * sizeof(clipping_rect));
 		}
-		if (status < B_OK)
-			region->MakeEmpty();
 	}
+	if (status < B_OK)
+		region->MakeEmpty();
 	return status;
 }
 
@@ -498,7 +499,7 @@ LinkReceiver::ReadRegion(BRegion* region)
 status_t
 LinkReceiver::ReadShape(BShape* shape)
 {
-	int32 opCount, ptCount;
+	int32 opCount = 0, ptCount = 0;
 	Read(&opCount, sizeof(int32));
 	Read(&ptCount, sizeof(int32));
 
@@ -509,6 +510,9 @@ LinkReceiver::ReadShape(BShape* shape)
 	BStackOrHeapArray<BPoint, 64> ptList(ptCount);
 	if (ptCount > 0)
 		Read(ptList, ptCount * sizeof(BPoint));
+
+	if (fReadError != 0)
+		return fReadError;
 
 	BShape::Private(*shape).SetData(opCount, ptCount, opList, ptList);
 	return B_OK;

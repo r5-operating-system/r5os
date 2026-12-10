@@ -20,7 +20,7 @@
 #include <keyboard_mouse_driver.h>
 #include <R5Admin.h>
 #include <safemode_defs.h>
-#include <syscalls.h>
+#include <drivers/safemode_settings.h>
 
 #include <AppServerLink.h>
 #include <MessagePrivate.h>
@@ -1698,12 +1698,9 @@ InputServer::HandleGetSetMouseMap(BMessage* message, BMessage* reply)
 	mouse_map *map;
 	ssize_t size;
 	if (message->FindData("mousemap", B_RAW_TYPE, (const void**)&map, &size) == B_OK) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-		if (size < (ssize_t)sizeof(mouse_map))
+		if (size != sizeof(mouse_map))
 			return B_BAD_VALUE;
-// SPDX-SnippetEnd
+
 		if (settings == NULL) {
 			BList allSettings;
 			_RunningMiceSettings(allSettings);
@@ -2759,11 +2756,7 @@ InputServer::EnqueueMethodMessage(BMessage* message)
 status_t
 InputServer::SetNextMethod(bool direction)
 {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 	BAutolock _(gInputMethodListLocker);
-// SPDX-SnippetEnd
 
 	int32 index = gInputMethodList.IndexOf(fActiveMethod);
 	int32 oldIndex = index;
@@ -2784,7 +2777,6 @@ InputServer::SetNextMethod(bool direction)
 		method = (BInputServerMethod *)gInputMethodList.ItemAt(index);
 
 	SetActiveMethod(method);
-
 	return B_OK;
 }
 
@@ -3076,28 +3068,8 @@ InputServer::ControlDevices(const char* name, input_device_type type,
 bool
 InputServer::SafeMode()
 {
-	char parameter[32];
-	size_t parameterLength = sizeof(parameter);
-
-	if (_kern_get_safemode_option(B_SAFEMODE_SAFE_MODE, parameter,
-			&parameterLength) == B_OK) {
-		if (!strcasecmp(parameter, "enabled") || !strcasecmp(parameter, "on")
-			|| !strcasecmp(parameter, "true") || !strcasecmp(parameter, "yes")
-			|| !strcasecmp(parameter, "enable") || !strcmp(parameter, "1")) {
-			return true;
-		}
-	}
-
-	if (_kern_get_safemode_option(B_SAFEMODE_DISABLE_USER_ADD_ONS, parameter,
-			&parameterLength) == B_OK) {
-		if (!strcasecmp(parameter, "enabled") || !strcasecmp(parameter, "on")
-			|| !strcasecmp(parameter, "true") || !strcasecmp(parameter, "yes")
-			|| !strcasecmp(parameter, "enable") || !strcmp(parameter, "1")) {
-			return true;
-		}
-	}
-
-	return false;
+	return __get_safemode_boolean(B_SAFEMODE_SAFE_MODE, false)
+		|| __get_safemode_boolean(B_SAFEMODE_DISABLE_USER_ADD_ONS, false);
 }
 
 
@@ -3196,7 +3168,7 @@ InputServer::_EventLoop()
 		if (length > 0) {
 			BMessage* event = new BMessage;
 
-			if ((err = event->Unflatten(buffer)) < 0) {
+			if ((err = event->Unflatten(buffer, length)) < 0) {
 				PRINTERR(("[InputServer] Unflatten() error: (0x%" B_PRIx32
 					") %s\n", err, strerror(err)));
 				delete event;
@@ -3229,7 +3201,7 @@ InputServer::_EventLoop()
 void
 InputServer::_UpdateMouseAndKeys(EventList& events)
 {
-	for (int32 index = 0;BMessage* event = (BMessage*)events.ItemAt(index);
+	for (int32 index = 0; BMessage* event = (BMessage*)events.ItemAt(index);
 			index++) {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -3330,6 +3302,7 @@ InputServer::_UpdateMouseAndKeys(EventList& events)
 					index--;
 // SPDX-SnippetEnd
 					delete event;
+					index--;
 					continue;
 				}
 				break;
