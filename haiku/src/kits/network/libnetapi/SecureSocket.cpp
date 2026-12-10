@@ -172,15 +172,13 @@ BSecureSocket::Private::ErrorCode(int returnValue)
 				fprintf(stderr, "SSL ERR %s\n", ERR_error_string(error2, NULL));
 			}
 
-			if (returnValue == 0)
-			{
+			if (returnValue == 0) {
 				// unexpected EOF, the remote host closed the socket without
 				// telling us why.
 				return ECONNREFUSED;
 			}
 
-			if (returnValue == -1)
-			{
+			if (returnValue == -1) {
 				fprintf(stderr, "SSL rv -1 %s\n", ERR_error_string(error, NULL));
 				return errno;
 			}
@@ -557,11 +555,14 @@ BSecureSocket::Write(const void* buffer, size_t size)
 status_t
 BSecureSocket::_SetupCommon(const char* host)
 {
-	// Do this only after BSocket::Connect has checked wether we're already
+	// Do this only after BSocket::Connect has checked whether we're already
 	// connected. We don't want to kill an existing SSL session, as that would
 	// likely crash the protocol loop for it.
 	if (fPrivate->fSSL != NULL) {
-		SSL_free(fPrivate->fSSL);
+		fPrivate->~Private();
+		new(fPrivate) BSecureSocket::Private();
+		if (fPrivate->InitCheck() != B_OK)
+			return fPrivate->InitCheck();
 	}
 
 	fPrivate->fSSL = SSL_new(BSecureSocket::Private::Context());
@@ -572,6 +573,8 @@ BSecureSocket::_SetupCommon(const char* host)
 
 	BIO_set_fd(fPrivate->fBIO, fSocket, BIO_NOCLOSE);
 	SSL_set_bio(fPrivate->fSSL, fPrivate->fBIO, fPrivate->fBIO);
+	BIO_set_nbio(fPrivate->fBIO, 0);
+
 	SSL_set_ex_data(fPrivate->fSSL, Private::sDataIndex, this);
 	if (host != NULL && host[0] != '\0') {
 		SSL_set_tlsext_host_name(fPrivate->fSSL, host);
@@ -589,11 +592,20 @@ BSecureSocket::_SetupConnect(const char* host)
 	if (error != B_OK)
 		return error;
 
-	int returnValue = SSL_connect(fPrivate->fSSL);
-	if (returnValue <= 0) {
+	int result;
+	int retry;
+	do {
+		result = SSL_connect(fPrivate->fSSL);
+		if (result >= 0)
+			break;
+
+		retry = BIO_should_retry(SSL_get_rbio(fPrivate->fSSL));
+	} while (retry != 0);
+
+	if (result <= 0) {
 		TRACE("SSLConnection can't connect\n");
 		BSocket::Disconnect();
-		return fPrivate->ErrorCode(returnValue);
+		return fPrivate->ErrorCode(result);
 	}
 
 #ifdef TRACE_SESSION_KEY

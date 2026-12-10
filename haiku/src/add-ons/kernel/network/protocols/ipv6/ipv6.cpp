@@ -295,13 +295,12 @@ FragmentPacket::FragmentPacket(const ipv6_packet_key &key)
 FragmentPacket::~FragmentPacket()
 {
 	// cancel the kill timer
-	gStackModule->set_timer(&fTimer, -1);
+	gStackModule->cancel_timer(&fTimer);
 
 	// delete all fragments
 	net_buffer* buffer;
-	while ((buffer = fFragments.RemoveHead()) != NULL) {
+	while ((buffer = fFragments.RemoveHead()) != NULL)
 		gBufferModule->free(buffer);
-	}
 }
 
 
@@ -484,7 +483,8 @@ FragmentPacket::StaleTimer(struct net_timer* timer, void* data)
 	TRACE("Assembling FragmentPacket %p timed out!", packet);
 
 	MutexLocker locker(&sFragmentLock);
-	sFragmentHash.Remove(packet);
+	if (!sFragmentHash.Remove(packet))
+		return;
 	locker.Unlock();
 
 	if (!packet->fFragments.IsEmpty()) {
@@ -561,6 +561,9 @@ reassemble_fragments(const IPv6Header &header, net_buffer** _buffer,
 
 	FragmentPacket* packet = sFragmentHash.Lookup(key);
 	if (packet == NULL) {
+		if (sFragmentHash.CountElements() >= MAX_HASH_FRAGMENTS)
+			return ENOBUFS;
+
 		// New fragment packet
 		packet = new (std::nothrow) FragmentPacket(key);
 		if (packet == NULL)
@@ -1033,10 +1036,9 @@ ipv6_close(net_protocol* _protocol)
 }
 
 
-status_t
+void
 ipv6_free(net_protocol* protocol)
 {
-	return B_OK;
 }
 
 
@@ -1272,6 +1274,9 @@ ipv6_send_routed_data(net_protocol* _protocol, struct net_route* route,
 	if (route == NULL)
 		return B_BAD_VALUE;
 
+	if (buffer->size > IPV6_MAXPACKET)
+		return EMSGSIZE;
+
 	ipv6_protocol* protocol = (ipv6_protocol*)_protocol;
 	net_interface* interface = route->interface_address->interface;
 	uint8 protocolNumber;
@@ -1301,9 +1306,6 @@ ipv6_send_routed_data(net_protocol* _protocol, struct net_route* route,
 	NetBufferPrepend<ip6_hdr> header(buffer);
 	if (header.Status() != B_OK)
 		return header.Status();
-
-	if (buffer->size > 0xffff)
-		return EMSGSIZE;
 
 	uint32 flowinfo = 0;
 		// TODO: fill in the flow id from somewhere
@@ -1467,7 +1469,7 @@ ipv6_receive_data(net_buffer* buffer)
 	if (header.ProtocolVersion() != IPV6_VERSION)
 		return B_BAD_TYPE;
 
-	uint16 packetLength = header.PayloadLength() + sizeof(ip6_hdr);
+	uint32 packetLength = header.PayloadLength() + sizeof(ip6_hdr);
 	if (packetLength > buffer->size)
 		return B_BAD_DATA;
 
@@ -1639,7 +1641,12 @@ status_t
 ipv6_error_reply(net_protocol* protocol, net_buffer* cause, net_error error,
 	net_error_data* errorData)
 {
-	return B_ERROR;
+	// Directly obtain the ICMPV6 protocol module
+	net_protocol_module_info* icmpv6 = receiving_protocol(IPPROTO_ICMPV6);
+	if (icmpv6 == NULL)
+		return B_ERROR;
+
+	return icmpv6->error_reply(protocol, cause, error, errorData);
 }
 
 

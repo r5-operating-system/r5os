@@ -35,7 +35,7 @@ public:
 			status_t	Open();
 			status_t	Shutdown();
 			status_t	Close();
-			status_t	Free();
+			void		Free();
 
 			status_t	Bind(const struct sockaddr* _address);
 			status_t	Unbind();

@@ -108,7 +108,7 @@ public:
 
 			status_t			Open();
 			status_t			Close();
-			status_t			Free();
+			void				Free();
 
 			status_t			SendRoutedData(net_buffer* buffer,
 									net_route* route);
@@ -211,7 +211,7 @@ public:
 	void Ref() { fEndpointCount++; }
 	bool Put() { fEndpointCount--; return fEndpointCount == 0; }
 
-	status_t DemuxIncomingBuffer(net_buffer* buffer);
+	status_t DemuxIncomingBuffer(net_buffer*& buffer);
 	status_t DeliverError(status_t error, net_buffer* buffer);
 
 	status_t BindEndpoint(UdpEndpoint *endpoint, const sockaddr *address);
@@ -228,8 +228,8 @@ private:
 
 	UdpEndpoint *_FindActiveEndpoint(const sockaddr *ourAddress,
 		const sockaddr *peerAddress, uint32 index = 0);
-	status_t _DemuxBroadcast(net_buffer *buffer);
-	status_t _DemuxUnicast(net_buffer *buffer);
+	status_t _DemuxBroadcast(net_buffer* buffer);
+	status_t _DemuxUnicast(net_buffer*& buffer);
 
 	uint16 _GetNextEphemeral();
 	UdpEndpoint *_EndpointWithPort(uint16 port) const;
@@ -250,6 +250,8 @@ private:
 	static const uint32		kNumHashBuckets = 0x800;
 							// if you change this, adjust the shifting in
 							// Hash() accordingly!
+
+	static const uint16		kLastReservedPort = 1023;
 };
 
 
@@ -269,7 +271,7 @@ public:
 			status_t			Deframe(net_buffer* buffer);
 
 			UdpDomainSupport*	OpenEndpoint(UdpEndpoint* endpoint);
-			status_t			FreeEndpoint(UdpDomainSupport* domain);
+			void				FreeEndpoint(UdpDomainSupport* domain);
 
 	static	int					DumpEndpoints(int argc, char *argv[]);
 
@@ -322,7 +324,7 @@ UdpDomainSupport::Init()
 
 
 status_t
-UdpDomainSupport::DemuxIncomingBuffer(net_buffer *buffer)
+UdpDomainSupport::DemuxIncomingBuffer(net_buffer*& buffer)
 {
 	// NOTE: multicast is delivered directly to the endpoint
 	MutexLocker _(fLock);
@@ -538,7 +540,12 @@ UdpDomainSupport::_BindEndpoint(UdpEndpoint *endpoint,
 status_t
 UdpDomainSupport::_Bind(UdpEndpoint *endpoint, const sockaddr *address)
 {
-	int socketOptions = endpoint->Socket()->options;
+	// TODO: this check follows very typical UNIX semantics
+	// and generally should be improved.
+	if (ntohs(AddressModule()->get_port(address)) <= kLastReservedPort && geteuid() != 0)
+		return B_PERMISSION_DENIED;
+
+	const int socketOptions = endpoint->Socket()->options;
 
 	EndpointTable::Iterator it = fActiveEndpoints.GetIterator();
 
@@ -688,7 +695,7 @@ UdpDomainSupport::_DemuxBroadcast(net_buffer* buffer)
 
 
 status_t
-UdpDomainSupport::_DemuxUnicast(net_buffer* buffer)
+UdpDomainSupport::_DemuxUnicast(net_buffer*& buffer)
 {
 	TRACE_DOMAIN("_DemuxUnicast(%p)", buffer);
 
@@ -719,7 +726,9 @@ UdpDomainSupport::_DemuxUnicast(net_buffer* buffer)
 		return B_NAME_NOT_FOUND;
 	}
 
-	endpoint->StoreData(buffer);
+	if (endpoint->Enqueue(buffer) == B_OK)
+		buffer = NULL;
+
 	return B_OK;
 }
 
@@ -842,9 +851,8 @@ UdpEndpointManager::ReceiveData(net_buffer *buffer)
 	DomainSupportDeleter deleter(domainSupport);
 
 	status_t status = Deframe(buffer);
-	if (status != B_OK) {
+	if (status != B_OK)
 		return status;
-	}
 
 	status = domainSupport->DemuxIncomingBuffer(buffer);
 	if (status != B_OK) {
@@ -855,7 +863,9 @@ UdpEndpointManager::ReceiveData(net_buffer *buffer)
 		return B_ERROR;
 	}
 
-	gBufferModule->free(buffer);
+	if (buffer != NULL)
+		gBufferModule->free(buffer);
+
 	return B_OK;
 }
 
@@ -965,7 +975,7 @@ UdpEndpointManager::OpenEndpoint(UdpEndpoint *endpoint)
 }
 
 
-status_t
+void
 UdpEndpointManager::FreeEndpoint(UdpDomainSupport *domain)
 {
 	MutexLocker _(fLock);
@@ -974,8 +984,6 @@ UdpEndpointManager::FreeEndpoint(UdpDomainSupport *domain)
 		fDomains.Remove(domain);
 		delete domain;
 	}
-
-	return B_OK;
 }
 
 
@@ -1137,12 +1145,12 @@ UdpEndpoint::Close()
 }
 
 
-status_t
+void
 UdpEndpoint::Free()
 {
 	TRACE_EP("Free()");
 	fManager->UnbindEndpoint(this);
-	return sUdpEndpointManager->FreeEndpoint(fManager);
+	sUdpEndpointManager->FreeEndpoint(fManager);
 }
 
 
@@ -1420,10 +1428,10 @@ udp_close(net_protocol *protocol)
 }
 
 
-status_t
+void
 udp_free(net_protocol *protocol)
 {
-	return ((UdpEndpoint *)protocol)->Free();
+	((UdpEndpoint *)protocol)->Free();
 }
 
 
@@ -1593,6 +1601,7 @@ udp_error_received(net_error error, net_error_data* errorData, net_buffer* buffe
 			notifyError = EMSGSIZE;
 			break;
 		case B_NET_ERROR_PARAMETER_PROBLEM:
+		case B_NET_ERROR_UNREACH_BEYONDSCOPE:
 			notifyError = ENOPROTOOPT;
 			break;
 
@@ -1622,7 +1631,7 @@ udp_process_ancillary_data_no_container(net_protocol *protocol,
 	net_buffer* buffer, void *data, size_t dataSize)
 {
 	return protocol->next->module->process_ancillary_data_no_container(
-		protocol, buffer, data, dataSize);
+		protocol->next, buffer, data, dataSize);
 }
 
 

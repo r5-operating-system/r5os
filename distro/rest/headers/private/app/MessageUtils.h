@@ -34,104 +34,77 @@ byte_swap(T &/*data*/)
 }
 
 
-inline void
-write_helper(BDataIO *stream, const void *data, size_t size)
-{
-	status_t error = stream->Write(data, size);
-	if (error < B_OK)
-		throw error;
-}
-
-
 class TReadHelper {
 public:
-							TReadHelper(BDataIO *stream)
-								:	fStream(stream),
-									fError(B_OK),
-									fSwap(false)
-							{
-							}
+	TReadHelper(BDataIO *stream)
+		:	fStream(stream),
+			fError(B_OK),
+			fSwap(false)
+	{
+	}
 
-							TReadHelper(BDataIO *stream, bool swap)
-								:	fStream(stream),
-									fError(B_OK),
-									fSwap(swap)
-							{
-							}
+	TReadHelper(BDataIO *stream, bool swap)
+		:	fStream(stream),
+			fError(B_OK),
+			fSwap(swap)
+	{
+	}
 
-		template<class T>
-		inline void			operator()(T &data)
-							{
-								fError = fStream->Read((void *)&data, sizeof(T));
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-								// A short read used to count as success, so a
-								// truncated DANO message became an empty one.
-								if (fError == (ssize_t)sizeof(T)) {
-// SPDX-SnippetEnd
-									if (IsSwapping())
-										byte_swap(data);
-									return;
-								}
+	template<class T>
+	inline void operator()(T &data)
+	{
+		fError = fStream->ReadExactly((void *)&data, sizeof(T));
+		if (fError == B_OK) {
+			if (IsSwapping())
+				byte_swap(data);
+			return;
+		}
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-								if (fError >= B_OK)
-									fError = B_BAD_DATA;
-// SPDX-SnippetEnd
-								throw fError;
-							}
+		throw fError;
+	}
 
-		template<class T>
-		inline void			operator()(T data, size_t len)
-							{
-								fError = fStream->Read((void *)data, len);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-								if (fError == (ssize_t)len)
-									return;
+	template<class T>
+	inline void operator()(T data, size_t len)
+	{
+		fError = fStream->ReadExactly((void *)data, len);
+		if (fError == B_OK)
+			return;
 
-								if (fError >= B_OK)
-									fError = B_BAD_DATA;
-// SPDX-SnippetEnd
-								throw fError;
-							}
+		throw fError;
+	}
 
-		status_t			Status() const { return fError >= B_OK ? B_OK : fError; }
+	status_t			Status() const { return fError; }
 
-		void				SetSwap(bool yesNo) { fSwap = yesNo; }
-		bool				IsSwapping() const { return fSwap; }
+	void				SetSwap(bool yesNo) { fSwap = yesNo; }
+	bool				IsSwapping() const { return fSwap; }
 
 private:
-		BDataIO				*fStream;
-		status_t			fError;
-		bool				fSwap;
+	BDataIO				*fStream;
+	status_t			fError;
+	bool				fSwap;
 };
 
 
 class TChecksumHelper {
 public:
-							TChecksumHelper(uchar* buffer)
-								:	fBuffer(buffer),
-									fBufPtr(buffer)
-							{
-							}
+	TChecksumHelper(uchar* buffer)
+		:	fBuffer(buffer),
+			fBufPtr(buffer)
+	{
+	}
 
-		template<class T>
-		inline void			Cache(const T &data)
-							{
-								*((T*)fBufPtr) = data;
-								fBufPtr += sizeof (T);
-							}
+	template<class T>
+	inline void Cache(const T &data)
+	{
+		*((T*)fBufPtr) = data;
+		fBufPtr += sizeof (T);
+	}
 
-		int32    			CheckSum();
+	int32    			CheckSum();
 
 private:
-		uchar				*fBuffer;
-		uchar				*fBufPtr;
+	uchar				*fBuffer;
+	uchar				*fBufPtr;
 };
 
 
@@ -139,7 +112,7 @@ template<>
 inline void
 byte_swap(double &data)
 {
-	data = __swap_double(data);
+	data = B_SWAP_DOUBLE(data);
 }
 
 
@@ -147,7 +120,7 @@ template<>
 inline void
 byte_swap(float &data)
 {
-	data = __swap_float(data);
+	data = B_SWAP_FLOAT(data);
 }
 
 
@@ -155,7 +128,7 @@ template<>
 inline void
 byte_swap(int64 &data)
 {
-	data = __swap_int64(data);
+	data = B_SWAP_INT64(data);
 }
 
 
@@ -163,7 +136,7 @@ template<>
 inline void
 byte_swap(uint64 &data)
 {
-	data = __swap_int64(data);
+	data = B_SWAP_INT64(data);
 }
 
 
@@ -171,7 +144,7 @@ template<>
 inline void
 byte_swap(int32 &data)
 {
-	data = __swap_int32(data);
+	data = B_SWAP_INT32(data);
 }
 
 
@@ -179,7 +152,7 @@ template<>
 inline void
 byte_swap(uint32 &data)
 {
-	data = __swap_int32(data);
+	data = B_SWAP_INT32(data);
 }
 
 
@@ -187,7 +160,7 @@ template<>
 inline void
 byte_swap(int16 &data)
 {
-	data = __swap_int16(data);
+	data = B_SWAP_INT16(data);
 }
 
 
@@ -195,7 +168,7 @@ template<>
 inline void
 byte_swap(uint16 &data)
 {
-	data = __swap_int16(data);
+	data = B_SWAP_INT16(data);
 }
 
 
@@ -206,5 +179,6 @@ byte_swap(entry_ref &data)
 	byte_swap(data.device);
 	byte_swap(data.directory);
 }
+
 
 #endif	// _MESSAGE_UTILS_H_

@@ -591,7 +591,7 @@ read_raw_notices(port_id port, BList& messages)
 			B_RELATIVE_TIMEOUT, 0);
 		if (read >= 0) {
 			BMessage* message = new BMessage;
-			if (message->Unflatten(buffer) == B_OK)
+			if (message->Unflatten(buffer, read) == B_OK)
 				messages.AddItem(message);
 			else
 				delete message;

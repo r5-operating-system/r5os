@@ -563,7 +563,7 @@ Registrar::_PortProxyLoop()
 				sizeof(discard), B_RELATIVE_TIMEOUT, 0);
 			if (dropped > 0 && dropped <= (ssize_t)sizeof(discard)) {
 				BMessage droppedMsg;
-				if (droppedMsg.Unflatten(discard) == B_OK
+				if (droppedMsg.Unflatten(discard, dropped) == B_OK
 					&& droppedMsg.IsSourceWaiting()) {
 					proxy_reply_error(droppedMsg);
 				}
@@ -595,7 +595,7 @@ Registrar::_PortProxyLoop()
 
 		if (bytesRead > 0 && buffer != NULL) {
 			BMessage msg;
-			if (msg.Unflatten(buffer) == B_OK) {
+			if (msg.Unflatten(buffer, bytesRead) == B_OK) {
 				free(buffer);
 				buffer = NULL;
 

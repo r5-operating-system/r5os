@@ -36,69 +36,110 @@
 
 static efi_guid BlockIoGUID = EFI_BLOCK_IO_PROTOCOL_GUID;
 
+static uint8* sBounceBuffer;
+static uint32 sBounceBufferSize;
 
-class EfiDevice : public Node
+
+class EFIDevice : public Node
 {
-	public:
-		EfiDevice(efi_block_io_protocol *blockIo);
-		virtual ~EfiDevice();
+public:
+	EFIDevice(efi_block_io_protocol *blockIo);
+	virtual ~EFIDevice();
 
-		virtual ssize_t ReadAt(void *cookie, off_t pos, void *buffer,
-			size_t bufferSize);
-		virtual ssize_t WriteAt(void *cookie, off_t pos, const void *buffer,
-			size_t bufferSize) { return B_UNSUPPORTED; }
-		virtual off_t Size() const {
-			return (fBlockIo->Media->LastBlock + 1) * BlockSize(); }
+	virtual ssize_t ReadAt(void *cookie, off_t pos, void *buffer,
+		size_t bufferSize);
+	virtual ssize_t WriteAt(void *cookie, off_t pos, const void *buffer,
+		size_t bufferSize) { return B_UNSUPPORTED; }
+	virtual off_t Size() const
+	{
+		return (fBlockIo->Media->LastBlock + 1) * BlockSize();
+	}
 
-		uint32 BlockSize() const { return fBlockIo->Media->BlockSize; }
-	private:
-		efi_block_io_protocol*		fBlockIo;
+	uint32 BlockSize() const { return fBlockIo->Media->BlockSize; }
+private:
+	efi_block_io_protocol*		fBlockIo;
 };
 
 
-EfiDevice::EfiDevice(efi_block_io_protocol *blockIo)
+EFIDevice::EFIDevice(efi_block_io_protocol *blockIo)
 	:
 	fBlockIo(blockIo)
 {
 }
 
 
-EfiDevice::~EfiDevice()
+EFIDevice::~EFIDevice()
 {
 }
 
 
 ssize_t
-EfiDevice::ReadAt(void *cookie, off_t pos, void *buffer, size_t bufferSize)
+EFIDevice::ReadAt(void *cookie, off_t pos, void *_buffer, size_t bufferSize)
 {
 	TRACE("%s called. pos: %" B_PRIdOFF ", %p, %" B_PRIuSIZE "\n", __func__,
-		pos, buffer, bufferSize);
+		pos, _buffer, bufferSize);
 
 	off_t offset = pos % BlockSize();
-	pos /= BlockSize();
+	uint64 lba = pos / BlockSize();
 
-	uint32 numBlocks = (offset + bufferSize + BlockSize() - 1) / BlockSize();
+	if (offset == 0 && (bufferSize % BlockSize()) == 0
+			&& (fBlockIo->Media->IoAlign <= 1
+				|| ((addr_t)_buffer % fBlockIo->Media->IoAlign) == 0)) {
+		// No bounce buffer needed.
+		efi_status status = fBlockIo->ReadBlocks(fBlockIo,
+			fBlockIo->Media->MediaId, lba, bufferSize, _buffer);
+		if (status != EFI_SUCCESS) {
+			dprintf("%s: BlockIo error reading (unbounced) from device!\n", __func__);
+			return B_ERROR;
+		}
+		return bufferSize;
+	}
 
-	// TODO: We really should implement memalign and align all requests to
-	// fBlockIo->Media->IoAlign. This static alignment is large enough though
-	// to catch most required alignments.
-	char readBuffer[numBlocks * BlockSize()]
-		__attribute__((aligned(2048)));
-
-	if (fBlockIo->ReadBlocks(fBlockIo, fBlockIo->Media->MediaId,
-		pos, sizeof(readBuffer), readBuffer) != EFI_SUCCESS) {
-		dprintf("%s: blockIo error reading from device!\n", __func__);
+	if (fBlockIo->Media->IoAlign > PAGESIZE) {
+		panic("IoAlign > PAGESIZE unsupported!");
 		return B_ERROR;
 	}
 
-	memcpy(buffer, readBuffer + offset, bufferSize);
+	if (sBounceBuffer != NULL && sBounceBufferSize < BlockSize()) {
+		platform_free_heap_region(sBounceBuffer, sBounceBufferSize);
+		sBounceBuffer = NULL;
+	}
+	if (sBounceBuffer == NULL) {
+		sBounceBufferSize = platform_allocate_heap_region(max_c(PAGESIZE, BlockSize()),
+			(void**)&sBounceBuffer);
+	}
+
+	uint32 numBlocks = (offset + bufferSize + BlockSize() - 1) / BlockSize();
+	uint8* buffer = (uint8*)_buffer;
+	off_t remaining = bufferSize;
+	const size_t blocksPerBuffer = sBounceBufferSize / BlockSize();
+
+	while (remaining > 0) {
+		size_t readBlocks = min_c(numBlocks, blocksPerBuffer);
+		efi_status status = fBlockIo->ReadBlocks(fBlockIo, fBlockIo->Media->MediaId,
+			lba, readBlocks * BlockSize(), sBounceBuffer);
+		if (status != EFI_SUCCESS) {
+			dprintf("%s: BlockIo error reading (bounced) from device!\n", __func__);
+			return B_ERROR;
+		}
+
+		size_t toCopy = min_c(sBounceBufferSize - offset, remaining);
+		memcpy(buffer, sBounceBuffer + offset, toCopy);
+
+		offset = 0;
+		buffer += toCopy;
+		remaining -= toCopy;
+
+		lba += readBlocks;
+		numBlocks -= readBlocks;
+	}
 
 	return bufferSize;
 }
 
 
 static bool
-device_contains_partition(EfiDevice *device, boot::Partition *partition)
+device_contains_partition(EFIDevice *device, boot::Partition *partition)
 {
 	EFI::Header *header = (EFI::Header*)partition->content_cookie;
 	if (header != NULL && header->InitCheck() == B_OK) {
@@ -161,9 +202,8 @@ platform_add_boot_device(struct stage2_args *args, NodeList *devicesList)
 	} else {
 		TRACE("Network is initialized! Search for remote disk...\n");
 		RemoteDisk *remoteDisk = RemoteDisk::FindAnyRemoteDisk();
-		if (remoteDisk != NULL) {
+		if (remoteDisk != NULL)
 			devicesList->Add(remoteDisk);
-		}
 	}
 
 	// Read to zero sized buffer to get memory needed for handles
@@ -207,7 +247,7 @@ platform_add_boot_device(struct stage2_args *args, NodeList *devicesList)
 		if (blockIo->Media->BlockSize > 8192)
 			continue;
 
-		EfiDevice *device = new(std::nothrow)EfiDevice(blockIo);
+		EFIDevice *device = new(std::nothrow)EFIDevice(blockIo);
 		if (device == NULL)
 			panic("Can't allocate memory for block devices!");
 // SPDX-SnippetBegin
@@ -248,7 +288,7 @@ platform_get_boot_partitions(struct stage2_args *args, Node *bootDevice,
 	NodeIterator iterator = partitions->GetIterator();
 	boot::Partition *partition = NULL;
 	while ((partition = (boot::Partition*)iterator.Next()) != NULL) {
-		if (device_contains_partition((EfiDevice*)bootDevice, partition)) {
+		if (device_contains_partition((EFIDevice*)bootDevice, partition)) {
 			bootPartitions->Insert(partition);
 		}
 	}

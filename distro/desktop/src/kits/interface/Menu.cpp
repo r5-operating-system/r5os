@@ -2893,9 +2893,9 @@ BMenu::_ComputeColumnLayout(int32 index, bool bestFit, bool moveItems,
 				itemWidth = std::min(itemWidth, fMaxContentWidth);
 			float rowWidth = itemWidth + r5Padding.left + markColumn
 				+ r5Padding.right;
-			if (item->fShortcutChar != 0) {
+			if (item->fShortcut != 0) {
 				char label[64];
-				BPrivate::MenuPrivate::R5ShortcutLabel(item->fShortcutChar,
+				BPrivate::MenuPrivate::R5ShortcutLabel(item->fShortcut,
 					item->fModifiers, label, sizeof(label));
 				rowWidth += gap + ceilf(shortcutFont.StringWidth(label));
 			}
@@ -2951,7 +2951,7 @@ BMenu::_ComputeColumnLayout(int32 index, bool bestFit, bool moveItems,
 		float height;
 		item->GetContentSize(&width, &height);
 
-		if (item->fModifiers && item->fShortcutChar) {
+		if (item->fModifiers != 0 && item->fShortcut != 0) {
 			width += font.Size();
 			if ((item->fModifiers & B_COMMAND_KEY) != 0)
 				command = true;
