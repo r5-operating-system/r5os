@@ -172,7 +172,7 @@ virtual status_t WriteSettings(const char* moduleId, const BMessage&amp; setting
 				<code class="inline">ReadSettings()</code> returns <code class="inline">B_ENTRY_NOT_FOUND</code> and the
 				page uses its defaults.</p></div>
 			<div class="member"><div class="sig">virtual void NotifyChanged(const char* moduleId) = 0;</div>
-				<p>Call it after the person changes a value. The window then calls
+				<p>Call it after the user changes a value. The window then calls
 				<code class="inline">SaveSettings()</code>.</p></div>
 			<div class="member"><div class="sig">virtual bool AdminChangeAllowed() const = 0;</div>
 				<p>True while the lock is open. This is <a href="appearance-settings.html#BAdminLockBar">r5_admin_change_allowed()</a>.</p></div>
