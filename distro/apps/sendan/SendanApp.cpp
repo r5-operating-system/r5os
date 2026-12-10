@@ -45,6 +45,7 @@
 #include <Path.h>
 #include <Resources.h>
 #include <Roster.h>
+#include <Url.h>
 #include <Volume.h>
 #include <VolumeRoster.h>
 
@@ -92,37 +93,6 @@ sendan_mail_icon(int32 id, float side)
 // #pragma mark - mailto:
 
 
-static int
-hex_value(char c)
-{
-	if (c >= '0' && c <= '9')
-		return c - '0';
-	if (c >= 'a' && c <= 'f')
-		return c - 'a' + 10;
-	if (c >= 'A' && c <= 'F')
-		return c - 'A' + 10;
-	return -1;
-}
-
-
-//! The %xx escapes of a mailto: URL (RFC 6068) undone.
-static BString
-url_decode(const char* text, int32 length)
-{
-	BString decoded;
-	for (int32 i = 0; i < length; i++) {
-		if (text[i] == '%' && i + 2 < length
-			&& hex_value(text[i + 1]) >= 0 && hex_value(text[i + 2]) >= 0) {
-			decoded << (char)(hex_value(text[i + 1]) * 16
-				+ hex_value(text[i + 2]));
-			i += 2;
-		} else
-			decoded << text[i];
-	}
-	return decoded;
-}
-
-
 static void
 append_address(BString& list, const BString& address)
 {
@@ -143,14 +113,16 @@ struct MailtoFields {
 };
 
 
-//! mailto:a@b,c@d?subject=..&cc=..&bcc=..&body=.. (RFC 6068).
+//! mailto:a@b,c@d?subject=..&cc=..&bcc=..&body=.. (RFC 6068). The %xx escapes
+// are undone by BUrl::UrlDecode(), strict: a "+" stays a "+" (RFC 6068).
 static void
 parse_mailto(const char* url, MailtoFields& fields)
 {
 	const char* start = url + 7;
 	const char* query = strchr(start, '?');
 	int32 length = query != NULL ? query - start : (int32)strlen(start);
-	append_address(fields.to, url_decode(start, length));
+	append_address(fields.to,
+		BUrl::UrlDecode(BString(start, length), true));
 	if (query == NULL)
 		return;
 
@@ -161,8 +133,8 @@ parse_mailto(const char* url, MailtoFields& fields)
 		const char* equals = (const char*)memchr(part, '=', partLength);
 		if (equals != NULL) {
 			BString name(part, equals - part);
-			BString value = url_decode(equals + 1,
-				partLength - (equals + 1 - part));
+			BString value = BUrl::UrlDecode(BString(equals + 1,
+				partLength - (equals + 1 - part)), true);
 			if (name.ICompare("to") == 0)
 				append_address(fields.to, value);
 			else if (name.ICompare("cc") == 0)

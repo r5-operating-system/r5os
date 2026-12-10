@@ -100,7 +100,7 @@ about-&gt;Show();</pre>
 				<tr><th>Derived from</th><td>BGroupView</td></tr>
 				<tr><th>First user</th><td>Time, Screen, Network, Printers, Repositories, VirtualMemory, Settings; Device Manager; Media (the calls, not the bar)</td></tr>
 			</table>
-			<p><code class="inline">BAdminLockBar</code> is the lock for settings that belong to the whole machine. A program runs as the signed-in person, so it cannot make such a change itself. It sends the change to Sign in (Login), which checks the grant and carries it out.</p>
+			<p><code class="inline">BAdminLockBar</code> is the lock for settings that belong to the whole machine. A program runs as the signed-in account, so it cannot make such a change itself. It sends the change to Sign in (Login), which checks the grant and carries it out.</p>
 			<p>The bar shows a label and an Unlock button. While it is locked, the views in its window are gray. Unlock opens the administrator prompt on Sign in's own screen (<a href="admin-kit.html#BAdminRequest">BAdminRequest</a>). An administrator starts locked as well, and a Yes keeps the program open until it quits. <code class="inline">AdminLockBar</code> is a typedef for this class, under the name the preferences have always used.</p>
 			<p>The class is part of <code class="inline">libr5ui.so</code> and is MIT, so any program can link it. It reaches Login, the side that checks the password, only by messages.</p>
 
@@ -118,13 +118,13 @@ about-&gt;Show();</pre>
 
 			<div class="use-grid">
 				<div class="use-box yes"><h4>Use it for</h4><p>A window that changes the whole computer, such as the clock, the screen mode or a driver.</p></div>
-				<div class="use-box no"><h4>Not for</h4><p>The person's own settings. They need no administrator and stay unlocked.</p></div>
+				<div class="use-box no"><h4>Not for</h4><p>The account's own settings. They need no administrator and stay unlocked.</p></div>
 			</div>
 
 			<div class="member"><div class="sig">BAdminLockBar();</div>
 				<p>Put it in the window's bottom row. It asks Login when it is attached and watches the grant.</p></div>
 			<div class="member"><div class="sig">void SetExempt(BView* view, bool exempt);</div>
-				<p>Keeps one view usable while the lock is closed. The person's own account card is an example, since they may change it without an administrator.</p></div>
+				<p>Keeps one view usable while the lock is closed. The signed-in account's own card is an example: it can be changed without an administrator.</p></div>
 			<div class="member"><div class="sig">bool AcceptsInput(BHandler* target) const;</div>
 				<p>Returns true when a click or key for <code class="inline">target</code> would go through now.</p></div>
 			<div class="member"><div class="sig">status_t r5_admin_query(bool&amp; administrator, bool&amp; unlocked);
@@ -139,7 +139,7 @@ status_t r5_admin_relock();</div>
 				<code class="inline">target</code>. <code class="inline">r5_admin_unlock()</code> is the older unlock with a
 				name and password and no window, and <code class="inline">r5_admin_relock()</code> ends the grant. The
 				password is not logged. Since 9 Dec 2026 Login takes <code class="inline">r5_admin_unlock()</code> only from a
-				program of the person whose desktop is shown, not from the guest or a hidden desktop. After a wrong
+				program of the account whose desktop is shown, not from the guest or a hidden desktop. After a wrong
 				password it answers <code class="inline">B_BUSY</code> for 1, 2, 4 and more seconds, up to five minutes.
 				The grant lasts until the program quits.</p></div>
 			<div class="member"><div class="sig">status_t r5_admin_set_clock(unsigned long seconds);
@@ -155,7 +155,7 @@ status_t r5_driver_settings_write(const char* fileName, const char* const* keys,
 	const char* lines, bool replaceFile);</div>
 				<p>These calls handle driver settings, the files a driver reads with
 				<code class="inline">load_driver_settings()</code>. The kernel reads them from <code class="inline">/boot/system/settings/kernel/drivers</code>,
-				not from the signed-in person's home, so these calls always use that folder. <code class="inline">writable</code>
+				not from the signed-in account's home, so these calls always use that folder. <code class="inline">writable</code>
 				says whether this program may write there itself. <code class="inline">read</code> gives the text after
 				<code class="inline">key</code> on its line, or <code class="inline">B_NAME_NOT_FOUND</code>.
 				<code class="inline">write</code> replaces the lines that start with one of <code class="inline">keys</code>
@@ -172,10 +172,10 @@ status_t r5_driver_settings_write(const char* fileName, const char* const* keys,
 
 			<div class="member"><div class="sig">void r5_show_shutdown_warning(bool reboot, const BMessage&amp; sessions,
 	BMessenger target, uint32 proceedWhat, bool requireUnlock = false);</div>
-				<p>Shows the warning before a shut down or a restart while other people are signed in. It lists
+				<p>Shows the warning before a shut down or a restart while other accounts are signed in. It lists
 				them, with the number of programs each one has open. <code class="inline">sessions</code> holds one
 				<code class="inline">"login"</code>, <code class="inline">"display"</code> and
-				<code class="inline">"apps"</code> per person. When the person goes on, <code class="inline">target</code>
+				<code class="inline">"apps"</code> per account. When the user goes on, <code class="inline">target</code>
 				gets <code class="inline">proceedWhat</code>, marked with
 				<a href="admin-kit.html#local"><code class="inline">r5_admin_mark_local()</code></a>. With
 				<code class="inline">requireUnlock</code>, as on Sign in and the lock screen, that button stays gray until
@@ -381,7 +381,7 @@ home-&gt;SetEmphasized(<span class="k">true</span>);</pre>
 				<tr><th>Derived from</th><td>BControl</td></tr>
 				<tr><th>First user</th><td>Sign in, for two to four accounts</td></tr>
 			</table>
-			<p><code class="inline">BUserCard</code> is a small card with an account's picture, display name and role. It sends its message on a click, or when the person presses Space or Enter.</p>
+			<p><code class="inline">BUserCard</code> is a small card with an account's picture, display name and role. It sends its message on a click, or when the user presses Space or Enter.</p>
 			<p>The selected card has a blue border. An administrator's role is bold and blue, while everyone else gets a gray picture.</p>
 
 			<figure class="stage">
@@ -457,7 +457,7 @@ bool IsSignedIn() const;</div><p>The same green dot and &ldquo;Signed in&rdquo; 
 				<strong>See also</strong>
 				<a href="#BUserCard">BUserCard</a>
 				<a href="appearance-effects.html#functions">r5_avatar_draw()</a>
-				<a href="guidelines.html#people">Interface guidelines: People and accounts</a>
+				<a href="guidelines.html#people">Interface guidelines: Accounts</a>
 			</div>
 		</section>
 	</main>

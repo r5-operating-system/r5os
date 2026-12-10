@@ -12,6 +12,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <FindDirectory.h>
+#include <OnlineAccounts.h>
 #include <R5Storage.h>
 // SPDX-SnippetEnd
 
@@ -82,6 +83,20 @@ Settings::Username() const
 BString
 Settings::Password() const
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// An account added in Settings > Online accounts keeps its password in
+	// the key store, not here (docs/design/MAIL.md).
+	const char* onlineAccount = fMessage.GetString("online account", NULL);
+	if (onlineAccount != NULL) {
+		BString password;
+		r5_online_get_password(onlineAccount, B_ONLINE_SERVICE_MAIL,
+			&password);
+		return password;
+	}
+// SPDX-SnippetEnd
+
 	BString password;
 	char* passwd = get_passwd(&fMessage, "cpasswd");
 	if (passwd != NULL) {

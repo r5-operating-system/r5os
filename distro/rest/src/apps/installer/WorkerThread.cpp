@@ -42,6 +42,11 @@
 #include <List.h>
 // SPDX-SnippetEnd
 #include <Locale.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <DataIO.h>
+// SPDX-SnippetEnd
 #include <Message.h>
 #include <Messenger.h>
 #include <Path.h>
@@ -700,6 +705,9 @@ static const char* kR5KeptServicesPath
 // 9 Dec 2026: every person under /boot/home/users).
 static const char* kR5AdminHome = "/boot/home/users/user";
 static const char* kR5PeopleHomes = "/boot/home/users";
+// The what of Time's network time settings (NetworkTimeView.h,
+// kMsgNetworkTimeSettings).
+static const uint32 kNetworkTimeSettings = 'ntst';
 
 
 /*!	Cancels the modifications of a disk unless they were committed, as
@@ -1860,6 +1868,122 @@ WorkerThread::_CarrySettings(const BPath& targetDirectory, const char* login)
 }
 
 
+// Writes one settings file in \a folder; it belongs to the owner of the
+// folder, as the files _CarrySettings() copies.
+static status_t
+write_settings_file(const BPath& folder, const char* name, const void* data,
+	size_t size)
+{
+	struct stat folderStat;
+	bool haveFolder = lstat(folder.Path(), &folderStat) == 0;
+	BPath path(folder.Path(), name);
+	BFile file(path.Path(), B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY);
+	status_t status = file.InitCheck();
+	if (status != B_OK)
+		return status;
+	ssize_t written = file.Write(data, size);
+	if (written < 0)
+		return written;
+	if ((size_t)written != size)
+		return B_IO_ERROR;
+	file.Unset();
+	chmod(path.Path(), 0644);
+	if (haveFolder)
+		lchown(path.Path(), folderStat.st_uid, folderStat.st_gid);
+	return B_OK;
+}
+
+
+/*!	The location step (issue #5222): the time zone, whether the hardware
+	clock keeps local time or UTC, and whether the time is set automatically.
+	At start, launch_daemon's InitRealTimeClockJob reads "Time settings" and
+	"RTC_time_settings" from root's settings, the copy of Sign in; Time
+	reads the person's own copy. The system job update-time (data/launch/
+	r5-time) reads system/settings/networktime settings and runs when it
+	says "synchronize at boot" or does not exist. Without a "timezone" in
+	\a choices (Recovery's install again) nothing is written.
+*/
+status_t
+WorkerThread::_SetClock(const BPath& targetDirectory, const BMessage& choices)
+{
+	const char* zone = choices.GetString("timezone", NULL);
+	if (zone == NULL || zone[0] == '\0')
+		return B_OK;
+
+	// The file the Locale Kit writes (LocaleRosterData::_SaveTimeSettings()).
+	BMessage timeSettings;
+	timeSettings.AddString("timezone", zone);
+	BMallocIO zoneData;
+	status_t status = timeSettings.Flatten(&zoneData);
+	if (status != B_OK)
+		return status;
+	// Local time only next to Windows (owner, 10 Dec 2026), UTC otherwise.
+	const char* clock = choices.GetBool("hardware clock local", false)
+		? "local" : "gmt";
+
+	BString personSettings("home/users/");
+	personSettings << choices.GetString("login", "") << "/config/settings";
+	const char* const kTargets[] = {
+		personSettings.String(),
+		"system/var/root/config/settings",
+	};
+	for (size_t i = 0; i < sizeof(kTargets) / sizeof(kTargets[0]); i++) {
+		BPath folder(targetDirectory.Path(), kTargets[i]);
+		create_directory(folder.Path(), 0755);
+		status = write_settings_file(folder, "Time settings",
+			zoneData.Buffer(), zoneData.BufferLength());
+		if (status == B_OK) {
+			status = write_settings_file(folder, "RTC_time_settings", clock,
+				strlen(clock));
+		}
+		install_log("Clock: %s, hardware clock %s, to %s: %s", zone, clock,
+			kTargets[i], strerror(status));
+		if (status != B_OK)
+			return status;
+	}
+
+	// Set the time automatically. The file is the computer's; one that
+	// came along with the copy keeps its servers.
+	bool automatic = choices.GetBool("time automatically", true);
+	BPath networkTime(targetDirectory.Path(), "system/settings");
+	BMessage settings;
+	BFile old(BPath(networkTime.Path(), "networktime settings").Path(),
+		B_READ_ONLY);
+	bool haveFile = old.InitCheck() == B_OK && settings.Unflatten(&old) == B_OK
+		&& settings.what == kNetworkTimeSettings;
+	old.Unset();
+	if (!haveFile && automatic) {
+		// No file: update-time runs, Time's default.
+		install_log("Clock: set the time automatically");
+		return B_OK;
+	}
+	if (!haveFile) {
+		// Time's defaults (Settings::ResetToDefaults() in the Time
+		// preference's NetworkTimeView.cpp), so its Network time tab shows
+		// the usual servers.
+		settings.MakeEmpty();
+		settings.what = kNetworkTimeSettings;
+		settings.AddString("server", "pool.ntp.org");
+		settings.AddString("server", "de.pool.ntp.org");
+		settings.AddString("server", "time.nist.gov");
+		settings.AddInt32("default server", 0);
+		settings.AddBool("try all servers", true);
+	}
+	settings.RemoveName("synchronize at boot");
+	settings.AddBool("synchronize at boot", automatic);
+	BMallocIO data;
+	status = settings.Flatten(&data);
+	if (status == B_OK) {
+		create_directory(networkTime.Path(), 0755);
+		status = write_settings_file(networkTime, "networktime settings",
+			data.Buffer(), data.BufferLength());
+	}
+	install_log("Clock: set the time automatically %s: %s",
+		automatic ? "on" : "off", strerror(status));
+	return status;
+}
+
+
 /*!	The fallback loader EFI/BOOT/BOOTX64.EFI on the disk's EFI partition
 	(docs/design/INSTALLER.md, section 5), the installer's one EFI loader
 	path. It asks nothing, and nothing that was there is lost: a loader of
@@ -2146,10 +2270,12 @@ WorkerThread::_InstallOnto(const BMessage& choices, const BPath& srcDirectory,
 		return _R5Error(err, R5_STAGE_ACCOUNT, true);
 	}
 
-	// 4. Language, keyboard and Wi-Fi.
+	// 4. Language, keyboard, Wi-Fi, and the clock of the location step.
 	if (_R5Canceled())
 		return _R5Error(B_CANCELED, R5_STAGE_SETTINGS, true);
 	err = _CarrySettings(targetDirectory, choices.GetString("login", ""));
+	if (err == B_OK)
+		err = _SetClock(targetDirectory, choices);
 	if (err != B_OK)
 		return _R5Error(err, R5_STAGE_SETTINGS, true);
 

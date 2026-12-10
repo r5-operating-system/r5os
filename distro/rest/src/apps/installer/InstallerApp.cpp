@@ -111,6 +111,14 @@ InstallerApp::MessageReceived(BMessage* message)
 			}
 			break;
 		}
+		case B_KEY_MAP_LOADED:
+			// A keymap from the pill: the location step marks it (issue
+			// #5222).
+			for (int32 i = 0; BWindow* window = WindowAt(i); i++) {
+				if (dynamic_cast<InstallWindow*>(window) != NULL)
+					window->PostMessage(message);
+			}
+			break;
 		case R5_INSTALLER_TRY_R5:
 			// "Try R5 without installing" in the pill's menu.
 			for (int32 i = 0; BWindow* window = WindowAt(i); i++) {
