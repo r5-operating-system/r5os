@@ -1,31 +1,16 @@
 SubDir HAIKU_TOP src preferences printers ;
 
-UsePrivateHeaders shared print ;
-
-Application Printers :
-	AddPrinterDialog.cpp
-	Printers.cpp
-	PrintersWindow.cpp
-	PrinterListView.cpp
-	JobListView.cpp
-	ScreenSettings.cpp
-	SpoolFolder.cpp
-	TestPageView.cpp
-	TransportMenu.cpp
-	Globals.cpp
-	:
-	be libr5ui.so
 # SPDX-SnippetBegin
-# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
-	libr5admin.so
-	# string_for_size() in JobListView (reuse audit A9)
-	shared
-# SPDX-SnippetEnd
-	translation
-	libprintutils.a
-	[ TargetLibsupc++ ]
-	localestub
+# Printers is a launcher for the Settings page "printers" (issue #4615,
+# docs/design/SETTINGS-LAUNCHERS.md). Its window is no longer built. The
+# Printers page builds JobListView.cpp, TestPageView.cpp and Globals.cpp
+# from this folder itself (distro/settings/Jamfile).
+Application Printers :
+	PrintersLauncher.cpp
+	:
+	be libr5ui.so localestub [ TargetLibstdc++ ]
 	:
 	Printers.rdef
 	;
@@ -33,11 +18,6 @@ Application Printers :
 DoCatalogs Printers :
 	x-vnd.Be-PRNT
 	:
-	AddPrinterDialog.cpp
-	JobListView.cpp
-	PrinterListView.cpp
-	PrintersWindow.cpp
-	TestPageView.cpp
-	TransportMenu.cpp
+	PrintersLauncher.cpp
 ;
-
+# SPDX-SnippetEnd

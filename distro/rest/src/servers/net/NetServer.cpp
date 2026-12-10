@@ -118,7 +118,14 @@ private:
 			status_t			_RemoveInterface(const char* name);
 			status_t			_DisableInterface(const char* name);
 			bool				_TestForInterface(const char* name);
-			status_t			_ConfigureInterface(BMessage& interface);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status_t			_ConfigureInterface(BMessage& interface,
+									bool request = false);
+			bool				_StoredAutoConfigure(const char* name,
+									int family);
+// SPDX-SnippetEnd
 			status_t			_ConfigureResolver(
 									BMessage& resolverConfiguration);
 			bool				_QuitLooperForDevice(const char* device);
@@ -452,7 +459,13 @@ NetServer::MessageReceived(BMessage* message)
 
 		case kMsgConfigureInterface:
 		{
-			status_t status = _ConfigureInterface(*message);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// A request (admin port, or a client's own result): a family it
+			// does not name keeps its configuration.
+			status_t status = _ConfigureInterface(*message, true);
+// SPDX-SnippetEnd
 
 			BMessage reply(B_REPLY);
 			reply.AddInt32("status", status);
@@ -737,7 +750,11 @@ NetServer::_DisableInterface(const char* name)
 
 
 status_t
-NetServer::_ConfigureInterface(BMessage& message)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+NetServer::_ConfigureInterface(BMessage& message, bool request)
+// SPDX-SnippetEnd
 {
 	const char* name;
 	if (message.FindString("device", &name) != B_OK)
@@ -757,12 +774,42 @@ NetServer::_ConfigureInterface(BMessage& message)
 		flags = IFF_UP;
 
 	bool autoConfigured = false;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A request that names only one family (BNetworkInterface::
+	// AutoConfigure(), `ifconfig <card> auto-config`) changes only that
+	// family: the card's auto configuration keeps running for the other one,
+	// and IPv4 never starts SLAAC or DHCPv6 on a card whose IPv6 is manual or
+	// off. The settings file, the boot and a client's own result (marked
+	// auto_configured) go on as before.
+	int onlyFamily = AF_UNSPEC;
+	AutoconfigLooper* keptLooper = NULL;
 	if (message.FindBool("auto_configured", &autoConfigured) == B_OK
 			&& autoConfigured) {
 		flags |= IFF_AUTO_CONFIGURED;
 	} else {
-		_QuitLooperForDevice(name);
+		if (request) {
+			bool namesIPv4 = false;
+			bool namesIPv6 = false;
+			BMessage scan;
+			for (int32 index = 0; message.FindMessage("address", index,
+					&scan) == B_OK; index++) {
+				if (BNetworkInterfaceAddressSettings(scan).Family()
+						== AF_INET6)
+					namesIPv6 = true;
+				else
+					namesIPv4 = true;
+			}
+			if (namesIPv4 != namesIPv6)
+				onlyFamily = namesIPv6 ? AF_INET6 : AF_INET;
+		}
+		if (onlyFamily != AF_UNSPEC)
+			keptLooper = _LooperForDevice(name);
+		if (keptLooper == NULL)
+			_QuitLooperForDevice(name);
 	}
+// SPDX-SnippetEnd
 
 	int32 mtu;
 	if (message.FindInt32("mtu", &mtu) != B_OK)
@@ -905,8 +952,25 @@ NetServer::_ConfigureInterface(BMessage& message)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	if (!sawIPv6)
+	if (keptLooper != NULL) {
+		// Only the named family restarts or stops.
+		bool on = onlyFamily == AF_INET6 ? autoIPv6 : autoIPv4;
+		if (keptLooper->Lock()) {
+			keptLooper->SetAutoConfigure(onlyFamily, on);
+			keptLooper->Unlock();
+		}
+		if (onlyFamily == AF_INET6 && !on)
+			_ConfigureIPv6LinkLocal(name);
+		return B_OK;
+	}
+	if (onlyFamily == AF_INET)
+		autoIPv6 = _StoredAutoConfigure(name, AF_INET6);
+	else if (onlyFamily == AF_INET6)
+		autoIPv4 = _StoredAutoConfigure(name, AF_INET);
+	else if (!sawIPv6)
 		autoIPv6 = true;
+	if (autoIPv4)
+		startAutoConfig = true;
 	// For automatic IPv6, SLAACClient adds the link-local address as tentative,
 	// runs RFC 4862 DAD, and promotes it only if unique. Static/disabled IPv6
 	// keeps immediate link-local assignment.
@@ -929,6 +993,29 @@ NetServer::_ConfigureInterface(BMessage& message)
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The family's mode in the settings file, for a request that does not name
+// it while the card has no auto configuration running (it was off or just
+// added). No entry means automatic, as a card without settings gets
+// (_ConfigureDevice()).
+bool
+NetServer::_StoredAutoConfigure(const char* name, int family)
+{
+	BMessage stored;
+	if (fSettings.GetInterface(name, stored) != B_OK)
+		return true;
+
+	BNetworkInterfaceSettings settings(stored);
+	int32 index = settings.FindFirstAddress(family);
+	if (index < 0)
+		return true;
+	return settings.AddressAt(index).IsAutoConfigure();
+}
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
