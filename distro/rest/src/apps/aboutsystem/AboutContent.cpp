@@ -820,13 +820,9 @@ FillCredits(HyperTextView* view, const TextColors& colors, bool settingsIntro,
 		view->Insert(B_TRANSLATE(
 			"R5 is built on Haiku. Thanks to the Haiku project and everyone "
 			"who contributes to it.\n\n"));
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		view->SetFontAndColor(&font, B_FONT_ALL, &colors.green);
 		view->Insert("R5 Operating System\n");
 		InsertR5Contributors(view, colors);
-		// SPDX-SnippetEnd
 		view->SetFontAndColor(&font, B_FONT_ALL, &colors.green);
 	} else {
 #ifndef HAIKU_DISTRO_COMPATIBILITY_OFFICIAL
@@ -837,11 +833,7 @@ FillCredits(HyperTextView* view, const TextColors& colors, bool settingsIntro,
 			"R5 is based on Haiku, but it is not the official distribution "
 			"from the Haiku Project. R5 is not associated with the Haiku "
 			"Project.\n\n"));
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		InsertR5Contributors(view, colors);
-		// SPDX-SnippetEnd
 		view->SetFontAndColor(&font, B_FONT_ALL, &colors.green);
 #else
 		view->SetFontAndColor(&font, B_FONT_ALL, &colors.green);
