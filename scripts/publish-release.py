@@ -463,13 +463,20 @@ stat -c %s {xz}
     say(f"signed with the release key {raw_key.hex()[:16]}…")
 
     sections = release_sections(build, commit)
-    make_update(copy, out, version, build, tag, sections)
+    if args.no_update:
+        # Without the update channel: only the image, its sums and the
+        # signature (Alpha 1, 10 Dec 2026: the update service refused a
+        # package name with a dot, issue in CHANGELOG).
+        say("no update channel for this release (--no-update)")
+    else:
+        make_update(copy, out, version, build, tag, sections)
     copy.unlink()
 
     notes = release_notes(version, build, sections, xz_size, sums)
     (out / "notes.md").write_text(notes, encoding="utf-8", newline="\n")
     meta = {"tag": tag, "title": f"R5 {label(version)} (Build {build})",
-        "commit": commit, "version": version, "build": build}
+        "commit": commit, "version": version, "build": build,
+        "update": not args.no_update}
     (out / "release.json").write_text(json.dumps(meta, indent=2) + "\n",
         encoding="utf-8", newline="\n")
     say(f"prepared {out}; read notes.md, then: py scripts\\publish-release.py"
@@ -482,8 +489,9 @@ def draft(args: argparse.Namespace) -> None:
     if not meta_path.is_file():
         die(f"{args.tag} is not prepared ({meta_path})")
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    assets = (XZ_NAME, "SHA256SUMS", "SHA256SUMS.sig", "channel.json",
-        "channel.sig", PACKAGE_TAR)
+    assets = (XZ_NAME, "SHA256SUMS", "SHA256SUMS.sig")
+    if meta.get("update", True):
+        assets += ("channel.json", "channel.sig", PACKAGE_TAR)
     for name in assets + ("notes.md",):
         if not (out / name).is_file():
             die(f"{out / name} is missing")
@@ -516,6 +524,8 @@ def main() -> int:
         help="the commit the build was cut from")
     command.add_argument("--stick-log",
         help="the .write.log of the stick that passed")
+    command.add_argument("--no-update", action="store_true",
+        help="leave the update channel out of this release")
     command.add_argument("--sha256",
         help="without --stick-log: the SHA-256 of --iso when it was checked")
     command.add_argument("--iso",
