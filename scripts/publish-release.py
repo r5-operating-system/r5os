@@ -8,6 +8,7 @@ Windows Python, standard library only; xz, sha256sum and OpenSSL run in WSL
 
     py scripts\\publish-release.py keygen
     py scripts\\publish-release.py prepare --commit SHA --stick-log LOG
+    py scripts\\publish-release.py prepare --commit SHA --iso ISO --sha256 HASH
     py scripts\\publish-release.py draft TAG
 
 keygen makes the R5 release key (Ed25519) in %USERPROFILE%\\.r5-release\\,
@@ -17,7 +18,9 @@ later release or update can be signed with the same key.
 
 prepare takes the image that was written to a stick that passed: LOG is
 that stick's .write.log (scripts/write-stick.py), which names the image and
-its SHA-256. prepare copies the image once into the output folder and
+its SHA-256. Without a stick, --iso names the image and --sha256 the hash
+it had when it was checked (in QEMU, say), with the same check after the
+copy (owner, 10 Dec 2026). prepare copies the image once into the output folder and
 makes everything from that copy, which must still have that hash, so a
 build that replaces the image meanwhile cannot change the release. Version
 and build come from distro/VERSION and distro/BUILD at COMMIT, the commit
@@ -407,9 +410,14 @@ def prepare(args: argparse.Namespace) -> None:
     tag = tag_for(version, build)
     say(f"R5 {label(version)}, build {build}, commit {commit}, tag {tag}")
 
-    image, stick_sha = read_stick_log(Path(args.stick_log))
-    if args.iso:
-        image = Path(args.iso)
+    if args.stick_log:
+        image, stick_sha = read_stick_log(Path(args.stick_log))
+        if args.iso:
+            image = Path(args.iso)
+    else:
+        if not args.iso or not args.sha256 or not HEX64.match(args.sha256):
+            die("give --stick-log, or --iso with --sha256 (64 hex digits)")
+        image, stick_sha = Path(args.iso), args.sha256
     if not image.is_file():
         die(f"no image at {image}; give --iso with the image that was "
             "written to the stick")
@@ -441,8 +449,8 @@ stat -c %s {xz}
     iso_sha, round_trip, xz_sha = lines[:3]
     xz_size = int(lines[3])
     if iso_sha != stick_sha:
-        die(f"the image is not the one on the stick: sha256 {iso_sha}, "
-            f"the stick log says {stick_sha}")
+        die(f"the image is not the one that was checked: sha256 {iso_sha}, "
+            f"expected {stick_sha}")
     if round_trip != iso_sha:
         die("the .xz does not decompress to the image")
     if xz_size >= GITHUB_LIMIT:
@@ -506,8 +514,10 @@ def main() -> int:
         help="compress, sum, sign and write the notes")
     command.add_argument("--commit", required=True,
         help="the commit the build was cut from")
-    command.add_argument("--stick-log", required=True,
+    command.add_argument("--stick-log",
         help="the .write.log of the stick that passed")
+    command.add_argument("--sha256",
+        help="without --stick-log: the SHA-256 of --iso when it was checked")
     command.add_argument("--iso",
         help="the image, when it moved after the stick was written")
     command = commands.add_parser("draft", help="make a draft release")
