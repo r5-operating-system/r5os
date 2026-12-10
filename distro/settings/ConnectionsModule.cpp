@@ -1847,11 +1847,10 @@ ConnectionsView::_UpdateEnabled()
 	fRouter6->SetEnabled(manual6);
 	fApply6->SetEnabled(manual6);
 
-	// Only for a card that is on and gets both addresses automatically:
-	// net_server's auto configuration starts IPv6 as well when it is asked
-	// for IPv4 alone, which would add addresses to a manual or Off IPv6.
-	fRenegotiate->SetEnabled(setup->up && setup->ipv4.mode == kModeAuto
-		&& setup->ipv6.mode == kModeAuto);
+	// For a card that is on and gets its IPv4 address automatically: with a
+	// manual or Off IPv4 there is nothing to renegotiate. net_server restarts
+	// only IPv4 (DHCP); IPv6 stays as it is.
+	fRenegotiate->SetEnabled(setup->up && setup->ipv4.mode == kModeAuto);
 }
 
 
@@ -2249,8 +2248,8 @@ ConnectionsModule::UserEditedDeskbar(bool show)
 }
 
 
-// net_server stops the card's auto configuration and starts it again (DHCP,
-// and SLAAC and DHCPv6), as `ifconfig <card> auto-config`.
+// net_server restarts the card's IPv4 auto configuration (DHCP), as
+// `ifconfig <card> auto-config`; IPv6 keeps running as it is.
 void
 ConnectionsModule::Renegotiate(const char* name)
 {
