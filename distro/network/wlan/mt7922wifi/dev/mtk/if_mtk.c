@@ -562,6 +562,34 @@ mtk_tx_counters(struct mtk_softc* sc, const char* when)
 		vap->iv_stats.is_rx_ccmpmic, vap->iv_stats.is_rx_unencrypted,
 		vap->iv_stats.is_rx_wrongbss, vap->iv_stats.is_ampdu_rx_oor,
 		vap->iv_stats.is_ampdu_rx_drop);
+	device_printf(sc->sc_dev, "%s: more drops: bad key id %u, unauthorized"
+		" %u, no privacy %u, not associated %u, wrong direction %u, too short"
+		" %u, demic %u, management %u, no node %u\n", when,
+		vap->iv_stats.is_rx_badkeyid, vap->iv_stats.is_rx_unauth,
+		vap->iv_stats.is_rx_noprivacy, vap->iv_stats.is_rx_notassoc,
+		vap->iv_stats.is_rx_wrongdir, vap->iv_stats.is_rx_tooshort,
+		vap->iv_stats.is_rx_demicfail, vap->iv_stats.is_rx_mgtdiscard,
+		vap->iv_stats.is_rx_nodealloc);
+}
+
+
+/* R5 (MIT): how many nodes in the station table carry the access point's
+ * address. More than one, and a frame from it can reach a node without the
+ * new key.
+ */
+struct mtk_node_count {
+	const uint8_t*	address;
+	int		count;
+};
+
+
+static void
+mtk_count_node(void* arg, struct ieee80211_node* ni)
+{
+	struct mtk_node_count* counter = arg;
+
+	if (IEEE80211_ADDR_EQ(ni->ni_macaddr, counter->address))
+		counter->count++;
 }
 /* SPDX-SnippetEnd */
 
@@ -727,6 +755,17 @@ mtk_join_finish(struct mtk_softc* sc, struct ieee80211_node* ni)
 	sc->sc_watch_base[8] = sc->sc_txs_queue;
 	sc->sc_watch_next = ticks + 5 * hz;
 	sc->sc_watch_until = ticks + 30 * hz;
+	sc->sc_txlog_left = 3;
+	sc->sc_rxlog_left = 10;
+	{
+		struct ieee80211vap* vap = TAILQ_FIRST(&sc->sc_ic.ic_vaps);
+		struct mtk_node_count counter = { ni->ni_macaddr, 0 };
+
+		ieee80211_iterate_nodes(&sc->sc_ic.ic_sta, mtk_count_node, &counter);
+		device_printf(sc->sc_dev, "join: %d node(s) for the access point,"
+			" the network's node %s\n", counter.count,
+			vap != NULL && vap->iv_bss == ni ? "is this one" : "is another");
+	}
 	return error;
 }
 

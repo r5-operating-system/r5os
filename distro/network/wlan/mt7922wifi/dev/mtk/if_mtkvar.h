@@ -569,6 +569,11 @@ struct mtk_softc {
 	uint32_t		sc_txs_rts;
 	uint32_t		sc_txs_queue;
 	uint32_t		sc_txs_rate;
+	/* R5 (MIT): how many large data frames each way are still logged
+	 * one by one after a join (mtk_tx.c).
+	 */
+	int			sc_txlog_left;
+	int			sc_rxlog_left;
 
 	/* Remain-on-channel while joining: our token, and what the part's
 	 * grant event said.
