@@ -16,6 +16,7 @@ FILES = (
     "R5Icons.h",
     "standard_icons.inc",
     "lock_icons.inc",
+    "user_folder_icons.inc",
     "TRACKER_ICON_NOTICE.txt",
     "HAIKU_ICON_NOTICE.txt",
 )

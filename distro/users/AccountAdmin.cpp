@@ -23,6 +23,7 @@
 #include <Path.h>
 #include <R5Admin.h>
 #include <R5Security.h>
+#include <R5Storage.h>
 #include <R5Wallpaper.h>
 #include <Roster.h>
 #include <String.h>
@@ -660,11 +661,18 @@ create_home(const char* home, uid_t uid, gid_t gid)
 		return status;
 
 	static const char* kFolders[] = {
-		"Desktop", "Documents", "Pictures", "Videos", "Downloads", "Music",
-		"mail", "config", "config/settings", NULL
+		"Desktop", "mail", "config", "config/settings", NULL
 	};
 	for (int32 i = 0; kFolders[i] != NULL; i++)
 		own_home_dir(home, kFolders[i], uid, gid, 0700);
+	// The standard folders (Documents, Pictures, Videos, Downloads, Music),
+	// from libr5storage's one list. This runs at every sign-in, so a
+	// standard folder that was removed in Terminal comes back, empty
+	// (owner, 10 Dec 2026; docs/MULTIUSER.md, "Standard folders").
+	const char* folder;
+	for (int32 i = 1;
+			(folder = r5_user_folder_name((r5_user_folder)i)) != NULL; i++)
+		own_home_dir(home, folder, uid, gid, 0700);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
