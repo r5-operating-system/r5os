@@ -28,6 +28,11 @@
 #include "Colors.h"
 #include "TermConst.h"
 #include "PrefHandler.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "TermApp.h"
+// SPDX-SnippetEnd
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -369,6 +374,12 @@ ThemeView::MessageReceived(BMessage* message)
 
 	if (modified) {
 		_UpdateStyle();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A reset of an ANSI color (OSC 104) returns the scheme's color.
+		TermApp::UpdateDefaultPalette();
+		// SPDX-SnippetEnd
 		fTerminalMessenger.SendMessage(message);
 
 		BMessenger messenger(this);
@@ -399,6 +410,12 @@ ThemeView::SetDefaults()
 	}
 
 	_UpdateStyle();
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	TermApp::UpdateDefaultPalette();
+	// SPDX-SnippetEnd
 
 	BMessage message(MSG_COLOR_SCHEME_CHANGED);
 	fTerminalMessenger.SendMessage(&message);

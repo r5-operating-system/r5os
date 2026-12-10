@@ -61,6 +61,12 @@
 #include "TerminalBuffer.h"
 #include "TerminalCharClassifier.h"
 #include "TermViewStates.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "TermWindow.h"
+#include "ThemeView.h"
+// SPDX-SnippetEnd
 #include "VTkeymap.h"
 
 
@@ -1697,6 +1703,21 @@ TermView::MessageReceived(BMessage *message)
 				BView::MessageReceived(message);
 			break;
 		}
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case B_COLORS_UPDATED:
+			// The light or dark mode changed: Terminal's Default scheme
+			// follows it (PrefHandler::getRGB()). The palette an ANSI color
+			// reset returns to is read again, and the Terminal window sets
+			// the colors of every tab again, also in a window already open.
+			TermApp::UpdateDefaultPalette();
+			if (dynamic_cast<TermWindow*>(Window()) != NULL)
+				Window()->PostMessage(MSG_COLOR_SCHEME_CHANGED);
+			BView::MessageReceived(message);
+			break;
+		// SPDX-SnippetEnd
 
 		case B_COPY:
 			Copy(be_clipboard);
