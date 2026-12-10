@@ -158,6 +158,12 @@ mtk_write_txd(struct mtk_softc* sc, uint8_t* txd,
 	mtk_wr32(txd + 12, MTK_TXD3_BA_DISABLE | ((uint32_t)15 << 11));
 	if (fixed)
 		mtk_wr32(txd + 24, MTK_TXD6_FIXED_BW | (mtk_fixed_rate(sc) << 16));
+	/* R5 (MIT): a status for every data frame to the access point, as
+	 * mt76 asks for frames it tracks, so the log can say whether the
+	 * access point acknowledged them (mtk_note_txs).
+	 */
+	if (data && !multicast && mtk_tx_wcid(sc, frame) == MTK_WCID_AP)
+		mtk_wr32(txd + 20, MTK_TXD5_TX_STATUS_HOST | MTK_TXS_PID_AP);
 	mtk_wr32(txd + 28, ((uint32_t)(type & 0x3) << 20)
 		| ((uint32_t)(subtype & 0xf) << 16));
 }
@@ -406,6 +412,22 @@ mtk_note_txs(struct mtk_softc* sc, const uint8_t* data, size_t got)
 		uint32_t word = mtk_rd32(data + at);
 		uint32_t rate, mode, index, nss, kbps;
 		int width, kit;
+
+		/* R5 (MIT): acknowledged or not, for the frames to the access
+		 * point (MT_TXS2_WCID, MT_TXS3_PID).
+		 */
+		if (((mtk_rd32(data + at + 8) >> 16) & 0x3ff) == MTK_WCID_AP
+			&& (mtk_rd32(data + at + 12) >> 24) == MTK_TXS_PID_AP) {
+			sc->sc_txs_rate = word & ((1u << 14) - 1);
+			if ((word & MTK_TXS0_ACK_TIMEOUT) != 0)
+				sc->sc_txs_noack++;
+			else if ((word & MTK_TXS0_RTS_TIMEOUT) != 0)
+				sc->sc_txs_rts++;
+			else if ((word & MTK_TXS0_QUEUE_TIMEOUT) != 0)
+				sc->sc_txs_queue++;
+			else
+				sc->sc_txs_ok++;
+		}
 
 		if (((word >> 23) & 0x3) > 1)
 			continue;

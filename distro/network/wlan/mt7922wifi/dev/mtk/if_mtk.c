@@ -546,6 +546,12 @@ mtk_tx_counters(struct mtk_softc* sc, const char* when)
 		sc->sc_mgmt - sc->sc_watch_base[4],
 		sc->sc_sent - sc->sc_watch_base[3],
 		sc->sc_txdone, sc->sc_txstale, sc->sc_txfull, sc->sc_dropped);
+	device_printf(sc->sc_dev, "%s: to the access point since the join: acked"
+		" %u, no ack %u, rts failed %u, queue timeout %u; last rate %#x\n",
+		when, sc->sc_txs_ok - sc->sc_watch_base[5],
+		sc->sc_txs_noack - sc->sc_watch_base[6],
+		sc->sc_txs_rts - sc->sc_watch_base[7],
+		sc->sc_txs_queue - sc->sc_watch_base[8], sc->sc_txs_rate);
 	if (vap == NULL)
 		return;
 	device_printf(sc->sc_dev, "%s: stack drops: wepfail %u, decap %u, dup %u,"
@@ -715,6 +721,10 @@ mtk_join_finish(struct mtk_softc* sc, struct ieee80211_node* ni)
 	sc->sc_watch_base[2] = sc->sc_data_prot;
 	sc->sc_watch_base[3] = sc->sc_sent;
 	sc->sc_watch_base[4] = sc->sc_mgmt;
+	sc->sc_watch_base[5] = sc->sc_txs_ok;
+	sc->sc_watch_base[6] = sc->sc_txs_noack;
+	sc->sc_watch_base[7] = sc->sc_txs_rts;
+	sc->sc_watch_base[8] = sc->sc_txs_queue;
 	sc->sc_watch_next = ticks + 5 * hz;
 	sc->sc_watch_until = ticks + 30 * hz;
 	return error;
