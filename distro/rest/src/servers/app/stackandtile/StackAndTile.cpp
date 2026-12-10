@@ -11,11 +11,7 @@
 #include "StackAndTile.h"
 
 #include <Debug.h>
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
 #include <StackOrHeapArray.h>
-// SPDX-SnippetEnd
 
 #include "StackAndTilePrivate.h"
 

@@ -1908,6 +1908,8 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			}
 
 			status_t status = get_area_info(fontAreaCloneID, &fontAreaInfo);
+			if (status == B_OK && offset >= fontAreaInfo.size)
+				status = B_BAD_VALUE;
 			if (status != B_OK) {
 				fLink.StartMessage(status);
 				fLink.Flush();
@@ -2364,11 +2366,7 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			}
 
 			BStackOrHeapArray<float, 64> widthArray(numStrings);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
 			BStackOrHeapArray<size_t, 64> lengthArray(numStrings);
-// SPDX-SnippetEnd
 			BStackOrHeapArray<char*, 64> stringArray(numStrings);
 			if (!widthArray.IsValid() || !lengthArray.IsValid()
 				|| !stringArray.IsValid()) {
@@ -2708,18 +2706,15 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			BStackOrHeapArray<char, 256> charArray(numBytes + 1);
 // SPDX-SnippetEnd
 			BStackOrHeapArray<BShape*, 64> shapes(numChars);
-			if (!charArray.IsValid() || !shapes.IsValid()) {
+			if (numChars <= 0 || numBytes <= 0
+					|| !charArray.IsValid() || !shapes.IsValid()) {
 				fLink.StartMessage(B_NO_MEMORY);
 				fLink.Flush();
 				break;
 			}
 
 			link.Read(charArray, numBytes);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
 			charArray[numBytes] = '\0';
-// SPDX-SnippetEnd
 
 			ServerFont font;
 			status_t status = font.SetFamilyAndStyle(familyID, styleID,
@@ -2782,18 +2777,15 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			BStackOrHeapArray<char, 256> charArray(numBytes + 1);
 // SPDX-SnippetEnd
 			BStackOrHeapArray<bool, 256> hasArray(numChars);
-			if (!charArray.IsValid() || !hasArray.IsValid()) {
+			if (numChars <= 0 || numBytes <= 0
+					|| !charArray.IsValid() || !hasArray.IsValid()) {
 				fLink.StartMessage(B_NO_MEMORY);
 				fLink.Flush();
 				break;
 			}
 
 			link.Read(charArray, numBytes);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
 			charArray[numBytes] = '\0';
-// SPDX-SnippetEnd
 
 			bool useFallbacks;
 			link.Read<bool>(&useFallbacks);
@@ -2850,18 +2842,15 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			BStackOrHeapArray<char, 256> charArray(numBytes + 1);
 // SPDX-SnippetEnd
 			BStackOrHeapArray<edge_info, 64> edgeArray(numChars);
-			if (!charArray.IsValid() || !edgeArray.IsValid()) {
+			if (numChars <= 0 || numBytes <= 0
+					|| !charArray.IsValid() || !edgeArray.IsValid()) {
 				fLink.StartMessage(B_NO_MEMORY);
 				fLink.Flush();
 				break;
 			}
 
 			link.Read(charArray, numBytes);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
 			charArray[numBytes] = '\0';
-// SPDX-SnippetEnd
 
 			ServerFont font;
 			status_t status = font.SetFamilyAndStyle(familyID, styleID,
@@ -2943,8 +2932,9 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			if (wantsOffsets)
 				offsets = new(std::nothrow) BPoint[numChars];
 
-			if (!charArray.IsValid() || !escapements.IsValid()
-				|| (offsets == NULL && wantsOffsets)) {
+			if (numChars <= 0 || numBytes <= 0
+					|| !charArray.IsValid() || !escapements.IsValid()
+					|| (offsets == NULL && wantsOffsets)) {
 				delete[] offsets;
 				fLink.StartMessage(B_NO_MEMORY);
 				fLink.Flush();
@@ -2952,11 +2942,7 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			}
 
 			link.Read(charArray, numBytes);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
 			charArray[numBytes] = '\0';
-// SPDX-SnippetEnd
 
 			ServerFont font;
 			status_t status = font.SetFamilyAndStyle(familyID, styleID,
@@ -3045,18 +3031,15 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			BStackOrHeapArray<char, 256> charArray(numBytes + 1);
 // SPDX-SnippetEnd
 			BStackOrHeapArray<float, 64> escapements(numChars);
-			if (!charArray.IsValid() || !escapements.IsValid()) {
+			if (numChars <= 0 || numBytes <= 0
+					|| !charArray.IsValid() || !escapements.IsValid()) {
 				fLink.StartMessage(B_NO_MEMORY);
 				fLink.Flush();
 				break;
 			}
 
 			link.Read(charArray, numBytes);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
 			charArray[numBytes] = '\0';
-// SPDX-SnippetEnd
 
 			// figure out escapements
 
@@ -3149,18 +3132,15 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			BStackOrHeapArray<char, 256> charArray(numBytes + 1);
 // SPDX-SnippetEnd
 			BStackOrHeapArray<BRect, 64> rectArray(numChars);
-			if (!charArray.IsValid() || !rectArray.IsValid()) {
+			if (numChars <= 0 || numBytes <= 0
+					|| !charArray.IsValid() || !rectArray.IsValid()) {
 				fLink.StartMessage(B_NO_MEMORY);
 				fLink.Flush();
 				break;
 			}
 
 			link.Read(charArray, numBytes);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
 			charArray[numBytes] = '\0';
-// SPDX-SnippetEnd
 
 			// figure out escapements
 

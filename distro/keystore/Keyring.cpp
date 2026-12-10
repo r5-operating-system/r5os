@@ -692,7 +692,7 @@ Keyring::_DecryptFromFlatBuffer()
 				fSealKey.Clear();
 				return B_NOT_ALLOWED;
 			}
-			result = container.Unflatten((const char*)plain.Data());
+			result = container.Unflatten(plain.Data(), plain.Size());
 		} else {
 			// Saved before the keyring was sealed: read it as it is, and
 			// seal it with this password when it is saved.

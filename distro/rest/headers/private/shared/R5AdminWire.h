@@ -154,7 +154,7 @@ r5_admin_wire_call(port_id port, team_id serviceTeam, BMessage* request,
 		free(replyBuffer);
 		return bytesRead;
 	}
-	status = code == kR5AdminReplyCode ? reply->Unflatten(replyBuffer)
+	status = code == kR5AdminReplyCode ? reply->Unflatten(replyBuffer, bytesRead)
 		: B_ERROR;
 	// Audit P21: the reply may carry a secret; wiped before it is freed.
 	r5_admin_wire_wipe(replyBuffer, replySize);

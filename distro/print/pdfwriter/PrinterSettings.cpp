@@ -91,10 +91,16 @@ PrinterSettings::ReadSettings(BMessage *msg)
 		data = (char *)malloc(info.size);
 		if (data != NULL) { 
 			err = fNode.ReadAttr(GetAttrName(), B_MESSAGE_TYPE, 0, data, info.size); 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Only the bytes read (Haiku 287a6d7459e, the sized Unflatten()).
 			if (err >= 0) {
+				size_t bytesRead = (size_t)err;
 				err = B_OK;
-				msg->Unflatten(data);	 
+				msg->Unflatten(data, bytesRead);
 			}
+// SPDX-SnippetEnd
 			free(data);
 		}
 	} else { // no attributes found, then we create them

@@ -23,6 +23,8 @@ Checks:
 	                Haiku file (haiku/ at the merge base, then
 	                upstream/master when that ref exists) is Haiku's and
 	                passes, so a Haiku line can move out of a snippet.
+	                With the label upstream-merge the haiku/ file at HEAD
+	                counts too, so Haiku's own new lines pass.
 	haiku-tree      nothing under haiku/ changes. The label upstream-merge
 	                allows it.
 	line-endings    no file is mostly a CRLF/LF rewrite, and
@@ -510,14 +512,35 @@ def unchanged_lines(origin_spec: str, head_spec: str, total: int) -> set[int]:
 
 
 def haiku_identical(haiku: "HaikuTree", path: str, data: bytes,
-		head_spec: str, total: int) -> set[int]:
+		head_spec: str, total: int, head: str = "",
+		upstream_merge: bool = False) -> set[int]:
 	"""Line numbers at HEAD that are Haiku's, unchanged.
 
 	The origin is the haiku/ file at the merge base that the check finds
 	for a new copy, then the same file on upstream/master when that ref
 	exists.
+
+	With the label upstream-merge (owner, 10 Dec 2026) the haiku/ file at
+	HEAD counts too, since that pull request brings the new Haiku into
+	haiku/ itself. The copy may then match the new Haiku file rather than
+	the old one, and when the path does not point at one haiku/ file, the
+	only haiku/ file with the same name is taken; either way the copy must
+	share most of its lines with it. A line still passes only when git diff keeps it
+	byte-identical.
 	"""
 	origin = haiku.origin(path, data)
+	if origin is None and upstream_merge:
+		names = haiku.by_name.get(path.rsplit("/", 1)[-1], [])
+		tries = [haiku.candidate(path)] + (names if len(names) == 1 else [])
+		for name in tries:
+			if name is None:
+				continue
+			original = haiku.blobs.get(head, name) if head else None
+			if original is None:
+				original = haiku.blobs.get(haiku.merge_base, name)
+			if original is not None and similarity(original, data) >= SIMILAR:
+				origin = name
+				break
 	if origin is None:
 		return set()
 	same = unchanged_lines(f"{haiku.merge_base}:{origin}", head_spec, total)
@@ -525,6 +548,10 @@ def haiku_identical(haiku: "HaikuTree", path: str, data: bytes,
 	if subprocess.run(["git", "cat-file", "-e", upstream],
 			stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
 		same |= unchanged_lines(upstream, head_spec, total)
+	if upstream_merge and head and subprocess.run(
+			["git", "cat-file", "-e", f"{head}:{origin}"],
+			stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+		same |= unchanged_lines(f"{head}:{origin}", head_spec, total)
 	return same
 
 
@@ -846,7 +873,7 @@ def check(base: str, head: str, labels: set[str]) -> Report:
 					if n <= len(lines) and code[n - 1] and not covered[n - 1]]
 				if missing:
 					same = haiku_identical(haiku, path, data, head_spec,
-						len(lines))
+						len(lines), head, LABEL_UPSTREAM in labels)
 					missing = [n for n in missing if n not in same]
 				for start, end in ranges(missing):
 					where = f"line {start}" if start == end else f"lines {start}-{end}"

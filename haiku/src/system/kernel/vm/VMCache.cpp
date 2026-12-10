@@ -685,7 +685,8 @@ VMCache::Delete()
 
 	// free all of the pages in the cache
 	vm_page_reservation reservation = {};
-	while (vm_page* page = pages.Root()) {
+	vm_page* page = pages.Clear();
+	while (page != NULL) {
 		if (!page->mappings.IsEmpty() || page->WiredCount() != 0) {
 			panic("remove page %p from cache %p: page still has mappings!\n"
 				"@!page %p; cache %p", page, this, page, this);
@@ -699,19 +700,20 @@ VMCache::Delete()
 			vm_page_set_state(page, PAGE_STATE_CACHED);
 		}
 
-		// remove it
-		pages.Remove(page);
+		vm_page* next = page->cache_next;
 		page->SetCacheRef(NULL);
 		page_count--;
 
 		TRACE(("vm_cache_release_ref: freeing page 0x%lx\n",
 			page->physical_page_number));
 		vm_page_free_etc(this, page, &reservation);
+
+		page = next;
 	}
 	vm_page_unreserve_pages(&reservation);
 
 	// remove the ref to the source
-	if (source)
+	if (source != NULL)
 		source->_RemoveConsumer(this);
 
 	// We lock and unlock the sCacheListLock, even if the DEBUG_CACHE_LIST is
@@ -856,6 +858,13 @@ VMCache::RemovePage(vm_page* page)
 	}
 
 	T2(RemovePage(this, page));
+
+	if (page->State() == PAGE_STATE_MODIFIED) {
+		// pages can't be in MODIFIED state unless inside a cache
+		// (assume callers don't care about remaining data)
+		page->modified = false;
+		vm_page_set_state(page, PAGE_STATE_CACHED);
+	}
 
 	pages.Remove(page);
 	page_count--;
@@ -1145,12 +1154,6 @@ VMCache::_FreePageRange(VMCachePagesTree::Iterator it,
 		// remove the page and put it into the free queue
 		DEBUG_PAGE_ACCESS_START(page);
 		vm_remove_all_page_mappings(page);
-
-		if (page->State() == PAGE_STATE_MODIFIED) {
-			// pages can't be freed in MODIFIED state
-			page->modified = false;
-			vm_page_set_state(page, PAGE_STATE_CACHED);
-		}
 
 		RemovePage(page);
 			// Note: When iterating through a IteratableSplayTree

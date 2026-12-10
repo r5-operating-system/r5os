@@ -645,7 +645,7 @@ PrintersPage::_ReadPrinters()
 			char* buffer = new char[attrInfo.size];
 			if (node.ReadAttr(R5_PSRV_PRINTER_ATTR_IPP, B_MESSAGE_TYPE, 0,
 					buffer, attrInfo.size) == attrInfo.size) {
-				info->ipp.Unflatten(buffer);
+				info->ipp.Unflatten(buffer, attrInfo.size);
 			}
 			delete[] buffer;
 		}

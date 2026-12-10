@@ -72,11 +72,6 @@ extern "C" void x86_64_thread_entry();
 // Initial thread saved state.
 arch_thread gInitialState _ALIGNED(64);
 extern uint64 gFPUSaveLength;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-extern uint64 gXsaveMask;
-// SPDX-SnippetEnd
 extern bool gHasXsave;
 extern bool gHasXsavec;
 
@@ -108,41 +103,6 @@ copy_fpu_to_signal_frame(savefpu* dest, const void* src)
 
 	if ((xcompBv & IA32_XCR0_AVX) != 0 && (xstateBv & IA32_XCR0_AVX) != 0)
 		memcpy(dest->fp_ymm, srcBytes + 576, sizeof(dest->fp_ymm));
-}
-
-
-static void
-copy_fpu_from_signal_frame(void* dest, const savefpu* src)
-{
-	const savefpu* initialState
-		= reinterpret_cast<const savefpu*>(&gInitialState.user_fpu_state);
-	uint32 mxcsrMask = initialState->fp_fxsave.mxcsr_mask;
-	if (mxcsrMask == 0)
-		mxcsrMask = 0x0000ffbf;
-
-	uint8* destBytes = static_cast<uint8*>(dest);
-	size_t maxLen = min_c(gFPUSaveLength,
-		sizeof(((arch_thread*)0)->user_fpu_state));
-	memset(destBytes, 0, maxLen);
-	memcpy(destBytes, &src->fp_fxsave, sizeof(src->fp_fxsave));
-	reinterpret_cast<savefpu*>(destBytes)->fp_fxsave.mxcsr &= mxcsrMask;
-
-	if (!gHasXsave)
-		return;
-
-	uint64 supported = gXsaveMask
-		& (IA32_XCR0_X87 | IA32_XCR0_SSE | IA32_XCR0_AVX);
-	uint64 xstateBv = src->fp_xstate.bv & supported;
-	if (maxLen >= 576) {
-		memcpy(destBytes + 512, &xstateBv, sizeof(xstateBv));
-		if (gHasXsavec) {
-			uint64 xcompBv = (1ULL << 63) | supported;
-			memcpy(destBytes + 520, &xcompBv, sizeof(xcompBv));
-		}
-	}
-
-	if ((supported & IA32_XCR0_AVX) != 0 && maxLen >= 832)
-		memcpy(destBytes + 576, src->fp_ymm, sizeof(src->fp_ymm));
 }
 // SPDX-SnippetEnd
 
@@ -224,6 +184,8 @@ arch_thread_control(const char* subsystem, uint32 function, void* buffer,
 				|| user_memcpy(&base, buffer, sizeof(base)) < B_OK) {
 				return B_BAD_ADDRESS;
 			}
+			if (base > USER_TOP)
+				return B_BAD_VALUE;
 
 			Thread* thread = thread_get_current_thread();
 			thread->arch_info.user_gs_base = base;
@@ -428,6 +390,8 @@ arch_setup_signal_frame(Thread* thread, struct sigaction* action,
 		panic("arch_setup_signal_frame(): No user iframe!");
 		return B_BAD_VALUE;
 	}
+	if (!IS_USER_ADDRESS(frame->user_sp))
+		return B_BAD_ADDRESS;
 
 	// Store the register state.
 	signalFrameData->context.uc_mcontext.rax = frame->ax;
@@ -475,10 +439,19 @@ arch_setup_signal_frame(Thread* thread, struct sigaction* action,
 
 	// Get the stack to use and copy the frame data to it.
 	uint8* userStack = get_signal_stack(thread, frame, action,
-		sizeof(*signalFrameData) + sizeof(frame->ip));
+		sizeof(*signalFrameData) + sizeof(frame->ip) + 63);
 
 	signal_frame_data* userSignalFrameData
 		= (signal_frame_data*)(userStack + sizeof(frame->ip));
+
+	// XRSTOR needs the FPU data to be 64-byte-aligned, so make sure it is.
+	// (This is what the extra space we requested from get_signal_stack is for.)
+	addr_t misalignment = ((addr_t)&userSignalFrameData->context.uc_mcontext.fpu) % 64;
+	if (misalignment != 0) {
+		userSignalFrameData = (signal_frame_data*)
+			((uint8*)userSignalFrameData + (64 - misalignment));
+		userStack = ((uint8*)userSignalFrameData) - sizeof(frame->ip);
+	}
 
 	if (user_memcpy(userSignalFrameData, signalFrameData,
 			sizeof(*signalFrameData)) != B_OK) {
@@ -496,6 +469,8 @@ arch_setup_signal_frame(Thread* thread, struct sigaction* action,
 	// Set up the iframe to execute the signal handler wrapper on our prepared
 	// stack. First argument points to the frame data.
 	addr_t* commPageAddress = (addr_t*)thread->team->commpage_address;
+	frame->cs = USER_CODE_SELECTOR;
+	frame->ss = USER_DATA_SELECTOR;
 	frame->user_sp = (addr_t)userStack;
 	arch_cpu_enable_user_access();
 	frame->ip = commPageAddress[COMMPAGE_ENTRY_X86_SIGNAL_HANDLER]
@@ -512,47 +487,9 @@ int64
 arch_restore_signal_frame(struct signal_frame_data* signalFrameData)
 {
 	iframe* frame = x86_get_current_iframe();
-
 	frame->orig_rax = signalFrameData->syscall_restart_return_value;
-	frame->ax = signalFrameData->context.uc_mcontext.rax;
-	frame->bx = signalFrameData->context.uc_mcontext.rbx;
-	frame->cx = signalFrameData->context.uc_mcontext.rcx;
-	frame->dx = signalFrameData->context.uc_mcontext.rdx;
-	frame->di = signalFrameData->context.uc_mcontext.rdi;
-	frame->si = signalFrameData->context.uc_mcontext.rsi;
-	frame->bp = signalFrameData->context.uc_mcontext.rbp;
-	frame->r8 = signalFrameData->context.uc_mcontext.r8;
-	frame->r9 = signalFrameData->context.uc_mcontext.r9;
-	frame->r10 = signalFrameData->context.uc_mcontext.r10;
-	frame->r11 = signalFrameData->context.uc_mcontext.r11;
-	frame->r12 = signalFrameData->context.uc_mcontext.r12;
-	frame->r13 = signalFrameData->context.uc_mcontext.r13;
-	frame->r14 = signalFrameData->context.uc_mcontext.r14;
-	frame->r15 = signalFrameData->context.uc_mcontext.r15;
-	frame->user_sp = signalFrameData->context.uc_mcontext.rsp;
-	frame->ip = signalFrameData->context.uc_mcontext.rip;
-	frame->flags = (frame->flags & ~(uint64)X86_EFLAGS_USER_FLAGS)
-		| (signalFrameData->context.uc_mcontext.rflags & X86_EFLAGS_USER_FLAGS);
 
-	// Note: the error_code and vector fields are not restored. These are provided to the signal
-	// handler for information purposes only, and are not used after the signal handling is
-	// complete.
-
-	frame->cs = signalFrameData->context.uc_mcontext.fpu.fp_fxsave.cs;
-	frame->ss = signalFrameData->context.uc_mcontext.fpu.fp_fxsave.ss;
-
-	Thread* thread = thread_get_current_thread();
-
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
-	copy_fpu_from_signal_frame(thread->arch_info.user_fpu_state,
-		&signalFrameData->context.uc_mcontext.fpu);
-	// SPDX-SnippetEnd
-	frame->fpu = &thread->arch_info.user_fpu_state;
-
-	// The syscall return code overwrites frame->ax with the return value of
-	// the syscall, need to return it here to ensure the correct value is
-	// restored.
-	return frame->ax;
+	// We don't actually restore any registers here, as the handler
+	// in userspace will do that.
+	return 0;
 }

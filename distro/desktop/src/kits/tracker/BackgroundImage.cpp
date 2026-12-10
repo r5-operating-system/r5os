@@ -38,6 +38,7 @@ All rights reserved.
 #include <Bitmap.h>
 #include <ControlLook.h>
 #include <Node.h>
+#include <StackOrHeapArray.h>
 #include <TranslationKit.h>
 #include <View.h>
 #include <Window.h>
@@ -87,24 +88,14 @@ BackgroundImage::GetBackgroundImage(const BNode* node, bool isDesktop)
 		return NULL;
 
 	BMessage container;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
-	char* buffer = new(std::nothrow) char[info.size];
-	if (buffer == NULL)
+	BStackOrHeapArray<char, 512> buffer(info.size);
+	if (!buffer.IsValid())
 		return NULL;
-// SPDX-SnippetEnd
 
 	status_t error = node->ReadAttr(kBackgroundImageInfo, info.type, 0,
 		buffer, (size_t)info.size);
 	if (error == info.size)
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
-		error = container.Unflatten(buffer, (size_t)info.size);
-// SPDX-SnippetEnd
-
-	delete[] buffer;
+		error = container.Unflatten(buffer, info.size);
 
 	if (error != B_OK)
 		return NULL;

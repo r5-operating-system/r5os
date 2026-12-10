@@ -412,8 +412,8 @@ Thread::Get(thread_id id)
 
 	InterruptsReadSpinLocker threadHashLocker(sThreadHashLock);
 	Thread* thread = sThreadHash.Lookup(id);
-	if (thread != NULL)
-		thread->AcquireReference();
+	if (thread == NULL || !thread->TryAcquireReference())
+		return NULL;
 	return thread;
 }
 
@@ -431,25 +431,12 @@ Thread::GetAndLock(thread_id id)
 	// look it up and acquire a reference
 	InterruptsReadSpinLocker threadHashLocker(sThreadHashLock);
 	Thread* thread = sThreadHash.Lookup(id);
-	if (thread == NULL)
+	if (thread == NULL || !thread->TryAcquireReference())
 		return NULL;
 
-	thread->AcquireReference();
 	threadHashLocker.Unlock();
-
-	// lock and check, if it is still in the hash table
 	thread->Lock();
-	threadHashLocker.Lock();
-
-	if (sThreadHash.Lookup(id) == thread)
-		return thread;
-
-	threadHashLocker.Unlock();
-
-	// nope, the thread is no longer in the hash table
-	thread->UnlockAndReleaseReference();
-
-	return NULL;
+	return thread;
 }
 
 
@@ -501,16 +488,6 @@ Thread::Init(bool idleThread)
 	exit.sem = create_sem(0, temp);
 	if (exit.sem < 0)
 		return exit.sem;
-
-	snprintf(temp, sizeof(temp), "%s send", name);
-	msg.write_sem = create_sem(1, temp);
-	if (msg.write_sem < 0)
-		return msg.write_sem;
-
-	snprintf(temp, sizeof(temp), "%s receive", name);
-	msg.read_sem = create_sem(0, temp);
-	if (msg.read_sem < 0)
-		return msg.read_sem;
 
 	error = arch_thread_init_thread_struct(this);
 	if (error != B_OK)
@@ -699,7 +676,9 @@ ThreadCreationAttributes::InitFromUserAttributes(
 	}
 
 	if (entry == NULL || !IS_USER_ADDRESS(entry)
-		|| (stack_address != NULL && !IS_USER_ADDRESS(stack_address))
+		|| (stack_address != NULL && (!IS_USER_ADDRESS(stack_address)
+			|| ((addr_t)stack_address + stack_size - 1) <= (addr_t)stack_address
+			|| !IS_USER_ADDRESS((addr_t)stack_address + stack_size - 1)))
 		|| (name != NULL && (!IS_USER_ADDRESS(name)
 			|| user_strlcpy(nameBuffer, name, B_OS_NAME_LENGTH) < 0))) {
 		return B_BAD_ADDRESS;
@@ -758,12 +737,12 @@ remove_thread_from_team(Team *team, Thread *thread)
 static status_t
 enter_userspace(Thread* thread, UserThreadEntryArguments* args)
 {
-	status_t error = arch_thread_init_tls(thread);
-	if (error != B_OK) {
+	status_t status = arch_thread_init_tls(thread);
+	if (status != B_OK) {
 		dprintf("Failed to init TLS for new userland thread \"%s\" (%" B_PRId32
 			")\n", thread->name, thread->id);
 		free(args->forkArgs);
-		return error;
+		return status;
 	}
 
 	user_debug_update_new_thread_flags(thread);
@@ -792,13 +771,19 @@ enter_userspace(Thread* thread, UserThreadEntryArguments* args)
 	} else {
 		// This is a fork()ed thread.
 
+		addr_t* userTls = (addr_t*)thread->user_local_storage;
+		status = lock_memory(userTls, sizeof(tls), B_READ_DEVICE);
+		if (status != B_OK)
+			return status;
+
 		// Update select TLS values, do not clear the whole array.
 		arch_cpu_enable_user_access();
-		addr_t* userTls = (addr_t*)thread->user_local_storage;
 		ASSERT(userTls[TLS_BASE_ADDRESS_SLOT] == thread->user_local_storage);
 		userTls[TLS_THREAD_ID_SLOT] = tls[TLS_THREAD_ID_SLOT];
 		userTls[TLS_USER_THREAD_SLOT] = tls[TLS_USER_THREAD_SLOT];
 		arch_cpu_disable_user_access();
+
+		unlock_memory(userTls, sizeof(tls), B_READ_DEVICE);
 
 		// Copy the fork args onto the stack and free them.
 		arch_fork_arg archArgs = *args->forkArgs;
@@ -929,6 +914,7 @@ create_thread_user_stack(Team* team, Thread* thread, void* _stackBase,
 			return B_BAD_VALUE;
 
 		stackSize -= TLS_SIZE;
+		guardSize = 0;
 	} else {
 		// No user-defined stack -- allocate one. For non-main threads the stack
 		// will be between USER_STACK_REGION and the main thread stack area. For
@@ -1271,83 +1257,31 @@ undertaker(void* /*args*/)
 }
 
 
-/*!	Returns the semaphore the thread is currently waiting on.
-
-	The return value is purely informative.
-	The caller must hold the scheduler lock.
-
-	\param thread The thread.
-	\return The ID of the semaphore the thread is currently waiting on or \c -1,
-		if it isn't waiting on a semaphore.
-*/
-static sem_id
-get_thread_wait_sem(Thread* thread)
+status_t
+Thread::InitMsg()
 {
-	if (thread->state == B_THREAD_WAITING
-		&& thread->wait.type == THREAD_BLOCK_TYPE_SEMAPHORE) {
-		return (sem_id)(addr_t)thread->wait.object;
+	ASSERT_LOCKED_MUTEX(&fLock);
+	if (msg.write_sem >= 0)
+		return B_OK;
+	if (msg.write_sem == -2)
+		return B_BAD_THREAD_ID;
+
+	char temp[64];
+
+	snprintf(temp, sizeof(temp), "%s send", name);
+	msg.write_sem = create_sem(1, temp);
+	if (msg.write_sem < 0)
+		return msg.write_sem;
+
+	snprintf(temp, sizeof(temp), "%s receive", name);
+	msg.read_sem = create_sem(0, temp);
+	if (msg.read_sem < 0) {
+		delete_sem(msg.read_sem);
+		msg.read_sem = -1;
+		return msg.read_sem;
 	}
-	return -1;
-}
 
-
-/*!	Fills the thread_info structure with information from the specified thread.
-	The caller must hold the thread's lock and the scheduler lock.
-*/
-static void
-fill_thread_info(Thread *thread, thread_info *info, size_t size)
-{
-	info->thread = thread->id;
-	info->team = thread->team->id;
-
-	strlcpy(info->name, thread->name, B_OS_NAME_LENGTH);
-
-	info->sem = -1;
-
-	if (thread->state == B_THREAD_WAITING) {
-		info->state = B_THREAD_WAITING;
-
-		switch (thread->wait.type) {
-			case THREAD_BLOCK_TYPE_SNOOZE:
-				info->state = B_THREAD_ASLEEP;
-				break;
-
-			case THREAD_BLOCK_TYPE_SEMAPHORE:
-			{
-				sem_id sem = (sem_id)(addr_t)thread->wait.object;
-				if (sem == thread->msg.read_sem)
-					info->state = B_THREAD_RECEIVING;
-				else
-					info->sem = sem;
-				break;
-			}
-
-			case THREAD_BLOCK_TYPE_CONDITION_VARIABLE:
-			default:
-				break;
-		}
-	} else
-		info->state = (thread_state)thread->state;
-
-	info->priority = thread->priority;
-	info->stack_base = (void *)thread->user_stack_base;
-	info->stack_end = (void *)(thread->user_stack_base
-		+ thread->user_stack_size);
-
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
-	bigtime_t lastTime;
-	bool inKernel;
-	thread->ReadTimes(info->user_time, info->kernel_time, lastTime, inKernel);
-	if (lastTime != 0) {
-		const bigtime_t current = system_time() - lastTime;
-		if (inKernel)
-	// SPDX-SnippetEnd
-			info->kernel_time += current;
-		else
-			info->user_time += current;
-	}
+	return B_OK;
 }
 
 
@@ -1363,13 +1297,16 @@ send_data_etc(thread_id id, int32 code, const void *buffer, size_t bufferSize,
 
 	// get the write semaphore
 	ThreadLocker targetLocker(target);
+	status_t status = target->InitMsg();
+	if (status != B_OK)
+		return status;
 	sem_id cachedSem = target->msg.write_sem;
 	targetLocker.Unlock();
 
 	if (bufferSize > THREAD_MAX_MESSAGE_SIZE)
 		return B_NO_MEMORY;
 
-	status_t status = acquire_sem_etc(cachedSem, 1, flags, 0);
+	status = acquire_sem_etc(cachedSem, 1, flags, 0);
 	if (status == B_INTERRUPTED) {
 		// we got interrupted by a signal
 		return status;
@@ -1382,10 +1319,13 @@ send_data_etc(thread_id id, int32 code, const void *buffer, size_t bufferSize,
 	void* data;
 	if (bufferSize > 0) {
 		data = malloc(bufferSize);
-		if (data == NULL)
+		if (data == NULL) {
+			release_sem(cachedSem);
 			return B_NO_MEMORY;
+		}
 		if (user_memcpy(data, buffer, bufferSize) != B_OK) {
 			free(data);
+			release_sem(cachedSem);
 			return B_BAD_DATA;
 		}
 	} else
@@ -1419,32 +1359,34 @@ receive_data_etc(thread_id *_sender, void *buffer, size_t bufferSize,
 	int32 flags)
 {
 	Thread *thread = thread_get_current_thread();
-	size_t size;
-	int32 code;
-
-	status_t status = acquire_sem_etc(thread->msg.read_sem, 1, flags, 0);
-	if (status != B_OK) {
-		// Actually, we're not supposed to return error codes
-		// but since the only reason this can fail is that we
-		// were killed, it's probably okay to do so (but also
-		// meaningless).
-		return status;
+	if (thread->msg.read_sem < 0) {
+		thread->Lock();
+		status_t status = thread->InitMsg();
+		thread->Unlock();
+		if (status != B_OK)
+			return status;
 	}
 
+	status_t status = acquire_sem_etc(thread->msg.read_sem, 1, flags, 0);
+	if (status != B_OK)
+		return status;
+
 	if (buffer != NULL && bufferSize != 0 && thread->msg.buffer != NULL) {
-		size = min_c(bufferSize, thread->msg.size);
+		size_t size = min_c(bufferSize, thread->msg.size);
 		status = user_memcpy(buffer, thread->msg.buffer, size);
 		if (status != B_OK) {
 			free(thread->msg.buffer);
+			thread->msg.buffer = NULL;
 			release_sem(thread->msg.write_sem);
 			return status;
 		}
 	}
 
 	*_sender = thread->msg.sender;
-	code = thread->msg.code;
+	int32 code = thread->msg.code;
 
 	free(thread->msg.buffer);
+	thread->msg.buffer = NULL;
 	release_sem(thread->msg.write_sem);
 
 	return code;
@@ -1504,6 +1446,11 @@ common_setrlimit(int resource, const struct rlimit * rlp)
 		return EINVAL;
 
 	switch (resource) {
+		case RLIMIT_CORE:
+			if (rlp->rlim_cur == 0 && rlp->rlim_max == 0)
+				return B_OK;
+			return EINVAL;
+
 		case RLIMIT_NOFILE:
 		case RLIMIT_NOVMON:
 			return vfs_setrlimit(resource, rlp);
@@ -2038,6 +1985,26 @@ dump_thread_info(int argc, char **argv)
 }
 
 
+/*!	Returns the semaphore the thread is currently waiting on.
+
+	The return value is purely informative.
+	The caller must hold the scheduler lock.
+
+	\param thread The thread.
+	\return The ID of the semaphore the thread is currently waiting on or \c -1,
+		if it isn't waiting on a semaphore.
+*/
+static sem_id
+get_thread_wait_sem(Thread* thread)
+{
+	if (thread->state == B_THREAD_WAITING
+		&& thread->wait.type == THREAD_BLOCK_TYPE_SEMAPHORE) {
+		return (sem_id)(addr_t)thread->wait.object;
+	}
+	return -1;
+}
+
+
 struct CallingMatchArgs {
 	Thread* thread;
 	const char* pattern;
@@ -2446,28 +2413,30 @@ thread_exit(void)
 	sNotificationService.Notify(THREAD_REMOVED, thread);
 
 	// shutdown the thread messaging
+	threadLocker.Lock();
+	if (thread->msg.write_sem >= 0) {
+		status = acquire_sem_etc(thread->msg.write_sem, 1, B_RELATIVE_TIMEOUT, 0);
+		if (status == B_WOULD_BLOCK) {
+			// there is data waiting for us, so let us eat it
+			thread_id sender;
 
-	status = acquire_sem_etc(thread->msg.write_sem, 1, B_RELATIVE_TIMEOUT, 0);
-	if (status == B_WOULD_BLOCK) {
-		// there is data waiting for us, so let us eat it
-		thread_id sender;
-
-		delete_sem(thread->msg.write_sem);
-			// first, let's remove all possibly waiting writers
-		receive_data_etc(&sender, NULL, 0, B_RELATIVE_TIMEOUT);
-	} else {
-		// we probably own the semaphore here, and we're the last to do so
-		delete_sem(thread->msg.write_sem);
+			delete_sem(thread->msg.write_sem);
+				// first, let's remove all possibly waiting writers
+			receive_data_etc(&sender, NULL, 0, B_RELATIVE_TIMEOUT);
+		} else {
+			// we probably own the semaphore here, and we're the last to do so
+			delete_sem(thread->msg.write_sem);
+		}
+		// now we can safely remove the msg.read_sem
+		delete_sem(thread->msg.read_sem);
 	}
-	// now we can safely remove the msg.read_sem
-	delete_sem(thread->msg.read_sem);
+	thread->msg.write_sem = -2;
+	thread->msg.read_sem = -2;
 
 	// fill all death entries and delete the sem that others will use to wait
 	// for us
 	{
 		sem_id cachedExitSem = thread->exit.sem;
-
-		ThreadLocker threadLocker(thread);
 
 		// make sure no one will grab this semaphore again
 		thread->exit.sem = -1;
@@ -3265,16 +3234,9 @@ user_unblock_thread(thread_id threadID, status_t status)
 	BReference<Thread> threadReference(thread, true);
 	ThreadLocker threadLocker(thread, true);
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
-	// The thread's user_thread is only accessible in its own team's address
-	// space, so only threads of the caller's team can be unblocked.
-	if (thread->user_thread == NULL
-		|| thread->team != thread_get_current_thread()->team) {
+	if (thread->team != thread_get_current_thread()->team
+			|| thread->user_thread == NULL)
 		return B_NOT_ALLOWED;
-	}
-// SPDX-SnippetEnd
 	if (status > 0)
 		return B_BAD_VALUE;
 
@@ -3427,6 +3389,14 @@ thread_has_data(thread_id id, bool kernel)
 	if (!kernel && thread->team != currentThread->team)
 		return false;
 
+	if (thread->msg.read_sem < 0) {
+		thread->Lock();
+		status_t status = thread->InitMsg();
+		thread->Unlock();
+		if (status != B_OK)
+			return false;
+	}
+
 	int32 count;
 	if (get_sem_count(thread->msg.read_sem, &count) != B_OK)
 		return false;
@@ -3439,6 +3409,66 @@ bool
 has_data(thread_id thread)
 {
 	return thread_has_data(thread, true);
+}
+
+
+/*!	Fills the thread_info structure with information from the specified thread.
+	The caller must hold the thread's lock and the scheduler lock.
+*/
+static void
+fill_thread_info(Thread *thread, thread_info *info, size_t size)
+{
+	info->thread = thread->id;
+	info->team = thread->team->id;
+
+	strlcpy(info->name, thread->name, B_OS_NAME_LENGTH);
+
+	info->sem = -1;
+
+	if (thread->state == B_THREAD_WAITING) {
+		info->state = B_THREAD_WAITING;
+
+		switch (thread->wait.type) {
+			case THREAD_BLOCK_TYPE_SNOOZE:
+				info->state = B_THREAD_ASLEEP;
+				break;
+
+			case THREAD_BLOCK_TYPE_SEMAPHORE:
+			{
+				sem_id sem = (sem_id)(addr_t)thread->wait.object;
+				if (sem == thread->msg.read_sem)
+					info->state = B_THREAD_RECEIVING;
+				else
+					info->sem = sem;
+				break;
+			}
+
+			case THREAD_BLOCK_TYPE_CONDITION_VARIABLE:
+			default:
+				break;
+		}
+	} else
+		info->state = (thread_state)thread->state;
+
+	info->priority = thread->priority;
+	info->stack_base = (void *)thread->user_stack_base;
+	info->stack_end = (void *)(thread->user_stack_base
+		+ thread->user_stack_size);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-License-Identifier: MIT
+	bigtime_t lastTime;
+	bool inKernel;
+	thread->ReadTimes(info->user_time, info->kernel_time, lastTime, inKernel);
+	if (lastTime != 0) {
+		const bigtime_t current = system_time() - lastTime;
+		if (inKernel)
+	// SPDX-SnippetEnd
+			info->kernel_time += current;
+		else
+			info->user_time += current;
+	}
 }
 
 
@@ -4185,17 +4215,17 @@ _user_get_thread_affinity(thread_id id, void* userMask, size_t userMaskSize)
 	{
 		if (id == 0)
 			id = thread_get_current_thread_id();
-		Thread* thread = Thread::GetAndLock(id);
+		Thread* thread = Thread::Get(id);
 		if (thread == NULL)
 			return B_BAD_THREAD_ID;
 		BReference<Thread> threadReference(thread, true);
-		ThreadLocker threadLocker(thread, true);
 
 		if (thread->team == team_get_kernel_team())
 			return B_NOT_ALLOWED;
 		if (thread->team != thread_get_current_thread()->team && geteuid() != 0)
 			return B_NOT_ALLOWED;
 
+		InterruptsSpinLocker schedulerLocker(thread->scheduler_lock);
 		mask = thread->cpumask;
 	}
 
@@ -4236,23 +4266,16 @@ _user_set_thread_affinity(thread_id id, const void* userMask, size_t size)
 	if (id == 0)
 		id = thread_get_current_thread_id();
 
-	Thread* thread = Thread::GetAndLock(id);
+	Thread* thread = Thread::Get(id);
 	if (thread == NULL)
 		return B_BAD_THREAD_ID;
 	BReference<Thread> threadReference(thread, true);
-	ThreadLocker threadLocker(thread, true);
 
 	if (thread->team == team_get_kernel_team())
 		return B_NOT_ALLOWED;
 	if (thread->team != thread_get_current_thread()->team && geteuid() != 0)
 		return B_NOT_ALLOWED;
 
-	thread->cpumask = mask;
-	threadLocker.Unlock();
-
-	// check if running on masked CPU
-	if (!mask.IsEmpty() && !mask.GetBit(thread->cpu->cpu_num))
-		thread_yield();
-
+	scheduler_set_thread_affinity(thread, mask);
 	return B_OK;
 }

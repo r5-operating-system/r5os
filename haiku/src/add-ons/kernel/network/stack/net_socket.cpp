@@ -122,17 +122,16 @@ net_socket_private::~net_socket_private()
 	if (is_in_socket_list) {
 		MutexLocker _(sSocketLock);
 		sSocketList.Remove(this);
+		is_in_socket_list = false;
 	}
 
 	mutex_lock(&lock);
 
 	// also delete all children of this socket
-	while (net_socket_private* child = pending_children.RemoveHead()) {
+	while (net_socket_private* child = pending_children.RemoveHead())
 		child->RemoveFromParent();
-	}
-	while (net_socket_private* child = connected_children.RemoveHead()) {
+	while (net_socket_private* child = connected_children.RemoveHead())
 		child->RemoveFromParent();
-	}
 
 	mutex_unlock(&lock);
 
@@ -211,7 +210,9 @@ add_ancillary_data(net_socket* socket, ancillary_data_container* container,
 		return B_NOT_SUPPORTED;
 
 	while (true) {
-		if (header->cmsg_len < CMSG_LEN(0) || header->cmsg_len > dataLen)
+		if (dataLen < sizeof(cmsghdr)
+				|| header->cmsg_len < CMSG_LEN(0)
+				|| header->cmsg_len > dataLen)
 			return B_BAD_VALUE;
 
 		status_t status = socket->first_info->add_ancillary_data(
@@ -240,6 +241,7 @@ process_ancillary_data(net_socket* socket, ancillary_data_container* container,
 
 	if (container == NULL || dataBuffer == NULL) {
 		messageHeader->msg_controllen = 0;
+		messageHeader->msg_flags |= MSG_CTRUNC;
 		return B_OK;
 	}
 
@@ -247,7 +249,8 @@ process_ancillary_data(net_socket* socket, ancillary_data_container* container,
 		return B_NOT_SUPPORTED;
 
 	ssize_t bytesWritten = socket->first_info->process_ancillary_data(
-		socket->first_protocol, container, dataBuffer, dataBufferLen, flags);
+		socket->first_protocol, container, dataBuffer, dataBufferLen, flags,
+		&messageHeader->msg_flags);
 	if (bytesWritten < 0)
 		return bytesWritten;
 
@@ -323,18 +326,17 @@ socket_receive_no_buffer(net_socket* socket, msghdr* header, void* data,
 
 	// process ancillary data
 	if (header != NULL) {
+		header->msg_flags = 0;
 		status_t status = process_ancillary_data(socket, ancillaryData, header,
 			flags & (MSG_CMSG_CLOEXEC | MSG_CMSG_CLOFORK));
 		if (status != B_OK)
 			return status;
-
-		header->msg_flags = 0;
 	}
 
 	size_t totalLength = calculate_total_length(header, data, length);
 	if (totalLength < (size_t)bytesRead) {
 		if (header != NULL)
-			header->msg_flags = MSG_TRUNC;
+			header->msg_flags |= MSG_TRUNC;
 		if ((flags & MSG_TRUNC) == 0)
 			return totalLength;
 	}
@@ -560,7 +562,7 @@ socket_get_next_stat(uint32* _cookie, int family, struct net_stat* stat)
 
 	net_socket_private* socket = NULL;
 	SocketList::Iterator iterator = sSocketList.GetIterator();
-	uint32 cookie = *_cookie;
+	const uint32 cookie = *_cookie;
 	uint32 count = 0;
 
 	while (true) {
@@ -568,13 +570,21 @@ socket_get_next_stat(uint32* _cookie, int family, struct net_stat* stat)
 		if (socket == NULL)
 			return B_ENTRY_NOT_FOUND;
 
-		// TODO: also traverse the pending connections
-		if (count == cookie)
-			break;
+		if (family != -1 && family != socket->family)
+			continue;
 
-		if (family == -1 || family == socket->family)
+		// TODO: also traverse the pending connections
+		if (count != cookie) {
 			count++;
+			continue;
+		}
+
+		// If the socket is being deleted, skip it.
+		if (socket->GetWeakPointer()->Get() == NULL)
+			continue;
+		break;
 	}
+	locker.Unlock();
 
 	*_cookie = count + 1;
 
@@ -593,6 +603,7 @@ socket_get_next_stat(uint32* _cookie, int family, struct net_stat* stat)
 	socket->first_info->control(socket->first_protocol, socket->protocol,
 		NET_STAT_SOCKET, stat, &length);
 
+	socket->ReleaseReference();
 	return B_OK;
 }
 
@@ -752,6 +763,7 @@ socket_connected(net_socket* _socket)
 	net_socket_private* socket = (net_socket_private*)_socket;
 
 	TRACE("socket_connected(%p)\n", socket);
+	ASSERT(!socket->is_connected);
 
 	if (socket->parent == NULL) {
 		socket->is_connected = true;
@@ -1197,6 +1209,7 @@ socket_receive(net_socket* socket, msghdr* header, void* data, size_t length,
 
 	// process ancillary data
 	if (header != NULL) {
+		header->msg_flags = 0;
 		if (buffer != NULL && header->msg_control != NULL) {
 			ancillary_data_container* container
 				= gNetBufferModule.get_ancillary_data(buffer);
@@ -1220,7 +1233,6 @@ socket_receive(net_socket* socket, msghdr* header, void* data, size_t length,
 		// TODO: - consider the control buffer options
 		nameLen = header->msg_namelen;
 		header->msg_namelen = 0;
-		header->msg_flags = 0;
 	}
 
 	if (buffer == NULL)
@@ -1265,7 +1277,7 @@ socket_receive(net_socket* socket, msghdr* header, void* data, size_t length,
 
 	if (bytesCopied < bytesReceived) {
 		if (header != NULL)
-			header->msg_flags = MSG_TRUNC;
+			header->msg_flags |= MSG_TRUNC;
 
 		if ((originalFlags & MSG_TRUNC) != 0)
 			return bytesReceived;

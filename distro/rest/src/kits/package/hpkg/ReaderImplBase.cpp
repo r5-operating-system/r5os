@@ -1300,11 +1300,7 @@ ReaderImplBase::ReadAttributeValue(uint8 type, uint8 encoding,
 				if (error != B_OK)
 					return error;
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
 				if (index >= fCurrentSection->stringsCount) {
-// SPDX-SnippetEnd
 					fErrorOutput->PrintError("Error: Invalid %s section: "
 						"string reference (%lld) out of bounds (%lld)\n",
 						fCurrentSection->name, index,
