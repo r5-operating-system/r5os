@@ -80,6 +80,11 @@ respective holders. All rights reserved.
 // SPDX-License-Identifier: MIT
 #include <DateTimeFormat.h>
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Storage.h>
+// SPDX-SnippetEnd
 #include <Locale.h>
 #include <LocaleRoster.h>
 #include <NodeInfo.h>
@@ -977,6 +982,24 @@ enum {
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The one message for a standard folder that Tracker keeps where it is.
+static void
+ShowFixedFolderAlert(const char* name)
+{
+	BString text(B_TRANSLATE("\"%folder%\" is one of the standard folders "
+		"of your account. It cannot be moved, renamed or deleted."));
+	text.ReplaceFirst("%folder%", name);
+	BAlert* alert = new BAlert("", text.String(), B_TRANSLATE("OK"), NULL,
+		NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+	alert->Go();
+}
+
+
+// SPDX-SnippetEnd
 bool
 ConfirmChangeIfWellKnownDirectory(const BEntry* entry, DestructiveAction action,
 	bool dontAsk, int32* confirmedAlready)
@@ -991,6 +1014,13 @@ ConfirmChangeIfWellKnownDirectory(const BEntry* entry, DestructiveAction action,
 
 	if (FSIsDeskDir(entry) || FSIsPrintersDir(entry) || FSIsRootDir(entry) || FSIsTrashDir(entry))
 		return false;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The standard folders are fixed, like the Desktop (owner, 10 Dec 2026).
+	if (FSIsStandardUserFolder(entry))
+		return false;
+// SPDX-SnippetEnd
 
 	if ((!DirectoryMatchesOrContains(entry, B_SYSTEM_DIRECTORY)
 		&& !DirectoryMatchesOrContains(entry, B_USER_DIRECTORY))
@@ -1337,6 +1367,18 @@ InitCopy(CopyLoopControl* loopControl, uint32 moveMode,
 			return B_ERROR;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// A standard folder stays where it is: not moved, not to the Trash.
+		// Copying it and linking to it still work.
+		if (moveMode == kMoveSelectionTo && FSIsStandardUserFolder(&entry)) {
+			char name[B_FILE_NAME_LENGTH] = "";
+			entry.GetName(name);
+			ShowFixedFolderAlert(name);
+			return B_ERROR;
+		}
+// SPDX-SnippetEnd
 		if (moveMode == kMoveSelectionTo
 			&& !ConfirmChangeIfWellKnownDirectory(&entry, kMove, false, &askOnceOnly)) {
 			return B_ERROR;
@@ -4127,6 +4169,44 @@ FSIsHomeDir(const BEntry* entry)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+FSIsStandardUserFolder(const BEntry* entry)
+{
+	if (entry == NULL || entry->InitCheck() != B_OK || !entry->IsDirectory())
+		return false;
+
+	char name[B_FILE_NAME_LENGTH] = "";
+	if (entry->GetName(name) != B_OK)
+		return false;
+	bool standard = false;
+	const char* folder;
+	for (int32 i = 1;
+			(folder = r5_user_folder_name((r5_user_folder)i)) != NULL; i++) {
+		if (strcmp(name, folder) == 0) {
+			standard = true;
+			break;
+		}
+	}
+	if (!standard)
+		return false;
+
+	// Only the folder in the home itself, not one of that name elsewhere.
+	BEntry parent;
+	BPath home;
+	node_ref parentNode;
+	node_ref homeNode;
+	return entry->GetParent(&parent) == B_OK
+		&& parent.GetNodeRef(&parentNode) == B_OK
+		&& find_directory(B_USER_DIRECTORY, &home) == B_OK
+		&& BEntry(home.Path(), true).GetNodeRef(&homeNode) == B_OK
+		&& parentNode == homeNode;
+}
+
+
+// SPDX-SnippetEnd
 bool
 FSIsQueriesDir(const entry_ref* ref)
 {
@@ -4373,6 +4453,22 @@ empty_trash(void*)
 status_t
 _DeleteTask(BObjectList<entry_ref, true>* list, bool confirm)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Shift+Delete deletes without the Trash, so MoveTask()'s check does not
+	// run: a standard folder and the Desktop are never deleted here either.
+	for (int32 index = 0; index < list->CountItems(); index++) {
+		BEntry entry(list->ItemAt(index));
+		if (FSIsStandardUserFolder(&entry) || FSIsDeskDir(&entry)) {
+			char name[B_FILE_NAME_LENGTH] = "";
+			entry.GetName(name);
+			ShowFixedFolderAlert(name);
+			delete list;
+			return B_NOT_ALLOWED;
+		}
+	}
+// SPDX-SnippetEnd
 	if (confirm) {
 		BAlert* alert = new BAlert("",
 			B_TRANSLATE_NOCOLLECT(kDeleteConfirmationStr),
@@ -5592,8 +5688,22 @@ WellKnowEntryList::WellKnowEntryList()
 	AddOne((directory_which)B_USER_PEOPLE_DIRECTORY, B_USER_DIRECTORY,
 		"people", "people");
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// R5's standard folders (R5Storage.h). Downloads is "Downloads" there;
+	// Haiku's "downloads" never matched it, so it had no icon.
 	AddOne((directory_which)B_USER_DOWNLOADS_DIRECTORY, B_USER_DIRECTORY,
-		"downloads", "downloads");
+		r5_user_folder_name(R5_USER_DOWNLOADS_FOLDER), "downloads");
+	AddOne((directory_which)R5_USER_DOCUMENTS_DIRECTORY, B_USER_DIRECTORY,
+		r5_user_folder_name(R5_USER_DOCUMENTS_FOLDER), "documents");
+	AddOne((directory_which)R5_USER_PICTURES_DIRECTORY, B_USER_DIRECTORY,
+		r5_user_folder_name(R5_USER_PICTURES_FOLDER), "pictures");
+	AddOne((directory_which)R5_USER_VIDEOS_DIRECTORY, B_USER_DIRECTORY,
+		r5_user_folder_name(R5_USER_VIDEOS_FOLDER), "videos");
+	AddOne((directory_which)R5_USER_MUSIC_DIRECTORY, B_USER_DIRECTORY,
+		r5_user_folder_name(R5_USER_MUSIC_FOLDER), "music");
+// SPDX-SnippetEnd
 }
 
 WellKnowEntryList* WellKnowEntryList::self = NULL;

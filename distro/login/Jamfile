@@ -36,7 +36,7 @@ Application Login :
 	SignInBackground.cpp
 	main.cpp
 	: be tracker translation libr5ui.so libr5icons.so libr5admin.so
-		libr5security.so libr5update.so shared package
+		libr5security.so libr5update.so libr5storage.so shared package
 		[ TargetLibstdc++ ] localestub
 	: Login.rdef
 ;

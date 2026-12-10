@@ -23,6 +23,8 @@
  * The pictures in standard_icons.inc are unmodified Tracker HVIF.
  * Their license is distro/icons/TRACKER_ICON_NOTICE.txt, not this header.
  * The pictures in lock_icons.inc stay under distro/icons/HAIKU_ICON_NOTICE.txt.
+ * The pictures in user_folder_icons.inc are Tracker's folder with Haiku icons
+ * as the badge: both notices apply to those bytes.
  */
 
 
@@ -47,6 +49,7 @@
 
 #include "standard_icons.inc"
 #include "lock_icons.inc"
+#include "user_folder_icons.inc"
 
 
 static int32
@@ -151,6 +154,22 @@ r5_icon_bitmap(r5_icon which, float side)
 		case R5_ICON_TRASH:
 			data = kTrashIcon;
 			size = kTrashIconSize;
+			break;
+		case R5_ICON_DOCUMENTS_FOLDER:
+			data = kDocumentsFolderIcon;
+			size = kDocumentsFolderIconSize;
+			break;
+		case R5_ICON_PICTURES_FOLDER:
+			data = kPicturesFolderIcon;
+			size = kPicturesFolderIconSize;
+			break;
+		case R5_ICON_VIDEOS_FOLDER:
+			data = kVideosFolderIcon;
+			size = kVideosFolderIconSize;
+			break;
+		case R5_ICON_MUSIC_FOLDER:
+			data = kMusicFolderIcon;
+			size = kMusicFolderIconSize;
 			break;
 		default:
 			return NULL;

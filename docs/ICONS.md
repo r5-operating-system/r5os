@@ -76,6 +76,10 @@ Added 4 Dec 2026 (Tracker 2027, `docs/design/TRACKER-2027.md`, section 4). One s
 | `R5_ICON_MAIL_FOLDER` | 7 | The folder with a letter Tracker draws on the mail folder (`R_MailDirIcon`). Added 9 Dec 2026 for Sendan |
 | `R5_ICON_QUERY_FOLDER` | 8 | The folder with a magnifier Tracker draws on the queries folder (`R_QueryDirIcon`). Added 9 Dec 2026 for Sendan |
 | `R5_ICON_TRASH` | 9 | Tracker's empty Trash (`R_TrashIcon`). Added 9 Dec 2026 for Sendan |
+| `R5_ICON_DOCUMENTS_FOLDER` | 10 | The Documents folder of a home. Added 10 Dec 2026, see "Standard folder icons" |
+| `R5_ICON_PICTURES_FOLDER` | 11 | The Pictures folder. Added 10 Dec 2026 |
+| `R5_ICON_VIDEOS_FOLDER` | 12 | The Videos folder. Added 10 Dec 2026 |
+| `R5_ICON_MUSIC_FOLDER` | 13 | The Music folder. Added 10 Dec 2026 |
 
 The numbers are part of the contract. Do not change a number that already shipped. A new predefined icon is added at the end of `enum r5_icon`, with the next number, the unmodified picture, and a row in this table.
 
@@ -292,6 +296,24 @@ To change the pebble, change the generator or the SVG, run `python3 scripts/gene
 ## The Settings application icon
 
 The Settings application icon is the R5 wave pebble (`distro/artwork/r5-symbol.hvif`), with the preferences wrench (the last two shapes of Tracker's preferences-folder icon) drawn on it. `scripts/join-settings-icon.py` builds that HVIF into `Settings.rdef`. The Home row in the list uses the pebble alone. The wrench on a page icon is still drawn by Settings when the page is shown.
+
+## Standard folder icons
+
+Added 10 Dec 2026 (owner). The standard folders of a home (Documents, Pictures, Videos, Downloads, Music; `docs/MULTIUSER.md`, "Standard folders") each have their own icon, the way Home has the house: Haiku's folder with a badge at the lower left.
+
+| Folder | Badge | Source of the badge |
+|---|---|---|
+| Documents | The R5 document sheet without a label | Haiku's PDF document icon without its flag, as under "Document icons" |
+| Pictures | A picture on two slides | Haiku's `File_Image_3` artwork |
+| Videos | A video tape | Haiku's `File_Video` artwork |
+| Downloads | The floppy with the green arrow | Tracker's own `R_DownloadDirIcon`, unchanged |
+| Music | A note on two sheets | Haiku's `File_Audio` artwork |
+
+- The folder is the first eight shapes of Tracker's `R_HomeDirIcon`, the same folder as Home, Downloads and Mail.
+- The badge is the whole Haiku icon, unmodified, scaled by a shape transform to 0.60 of the icon, its lower left corner where the floppy of Downloads sits. At 0.60 a badge covers as much of the icon as that floppy and arrow (owner's choice of three sizes, 10 Dec 2026).
+- The icons are generated, not drawn: `scripts/generate-user-folder-icons.py` writes `distro/icons/user_folder_icons.inc` (`--check` compares). The `File_*` artwork is in `distro/icons/haiku-file-icons/`, unmodified HVIF exports from the haiku-icons collection (commit `e67ecc1ac7`), the same source as the locks.
+- Programs draw them with `r5_icon_bitmap()` and `R5_ICON_DOCUMENTS_FOLDER` to `R5_ICON_MUSIC_FOLDER`. Tracker does that for those four folders in its list of well-known folders (`WellKnowEntryList`, `IconCache.cpp`); Downloads stays `R_DownloadDirIcon`. Until 10 Dec 2026 Tracker looked for Haiku's `downloads` in lower case, so R5's `Downloads` showed a plain folder.
+- The bytes of `user_folder_icons.inc` are Tracker's folder (Open Tracker license, `TRACKER_ICON_NOTICE.txt`) with Haiku icons (MIT, `HAIKU_ICON_NOTICE.txt`). Do not put a license header on that file.
 
 ## Document icons
 
