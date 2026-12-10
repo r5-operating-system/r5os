@@ -322,6 +322,7 @@ def main():
         seen = 0
         started = False
         next_enter = time.time()
+        next_nudge = 0
         deadline = time.time() + 600
         while time.time() < deadline:
             time.sleep(0.3)
@@ -333,6 +334,12 @@ def main():
             if not started and time.time() >= next_enter:
                 qmp.keys(["ret"])
                 next_enter = time.time() + 15
+            # The screen saver starts after 10 minutes without input and
+            # covers the screen; the list takes longer. Shift alone does
+            # nothing in the scenes and counts as input.
+            if started and time.time() >= next_nudge:
+                qmp.keys(["shift"])
+                next_nudge = time.time() + 120
             for line in lines[seen:]:
                 seen += 1
                 words = line[line.index(TAG) + len(TAG):].split()
