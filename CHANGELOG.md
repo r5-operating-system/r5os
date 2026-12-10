@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-10 - Boot menu: sizes in MB, GB and TB
+
+- **Problem:** since 7 Dec R5 shows sizes as KB, MB, GB and TB (`string_for_size()`), but the boot menu still said MiB and GiB for the size of a boot volume, "Ignore memory beyond 4 GiB" and "Ignore memory beyond 256 TiB", with the same units in their help texts.
+- **What changed:** those labels and help texts now say MB, GB and TB. The sizes are still counted in 1024s, as Windows does; the number shown does not change. Two code comments with a GiB example (Settings' Information page, the installer's disk list) were updated to match.
+- **Tested:** not built, not booted (the lead builds).
+
 ## 2026-12-10 - Night round of 9 Dec: built and checked in QEMU before the merge
 
 - **What:** the round's pull requests (#5130, #5133, #5173, #5176-#5178, #5180-#5190, #5193, #5194, #5198) were reviewed twice by fresh sessions, the findings fixed in the same pull requests, and all of them built together as one image (lead build w42e, `@r5-anyboot`, whole build, jam exit 0). #5134 stays open: it needs the libdrm and Mesa package rebuild.

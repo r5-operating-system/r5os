@@ -160,7 +160,7 @@ extra_bold(BFont* font)
 
 
 // Haiku's size text (StringForSize.h), as Tracker and Quick preview
-// show it ("15.37 GiB"), in the person's language.
+// show it ("15.37 GB"), in the person's language.
 static BString
 format_bytes(uint64 bytes)
 {
