@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-10 - Boot menu: sizes in MB, GB and TB
+
+- **Problem:** since 7 Dec R5 shows sizes as KB, MB, GB and TB (`string_for_size()`), but the boot menu still said MiB and GiB for the size of a boot volume, "Ignore memory beyond 4 GiB" and "Ignore memory beyond 256 TiB", with the same units in their help texts.
+- **What changed:** those labels and help texts now say MB, GB and TB. The sizes are still counted in 1024s, as Windows does; the number shown does not change. Two code comments with a GiB example (Settings' Information page, the installer's disk list) were updated to match.
+- **Tested:** not built, not booted (the lead builds).
+
 ## 2026-12-10 - Dark mode: Haiku programs that kept light parts follow the mode (#5208)
 
 - **Problem:** in dark mode some Haiku programs kept white or light parts, or black text on a dark surface, because they drew with fixed colours instead of the system colours. Audit of the list in #5208 plus a search of `haiku/src/apps`, `haiku/src/preferences` and the R5 copies under `distro/`.

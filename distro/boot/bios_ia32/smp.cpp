@@ -602,11 +602,15 @@ smp_add_safemode_menus(Menu *menu)
 
 			if (get_current_cpuid(&info, 7, 0) == B_OK
 					&& (info.regs.ecx & IA32_FEATURE_LA57) != 0) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 				menu->AddItem(item = new(nothrow) MenuItem(
-					"Ignore memory beyond 256 TiB"));
+					"Ignore memory beyond 256 TB"));
 				item->SetType(MENU_ITEM_MARKABLE);
 				item->SetData(B_SAFEMODE_256_TB_MEMORY_LIMIT);
-				item->SetHelpText("Ignores all memory beyond the 256 TiB "
+				item->SetHelpText("Ignores all memory beyond the 256 TB "
+// SPDX-SnippetEnd
 					"address limit, overriding the setting in the kernel "
 					"settings file.");
 			}
