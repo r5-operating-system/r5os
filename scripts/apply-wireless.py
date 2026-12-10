@@ -26,8 +26,7 @@ LIB_SOURCES = ("Jamfile", "libr5wifi.rdef", "WiFiController.cpp", "NetworkListVi
 LIB_HEADERS = ("R5WiFi.h", "R5WiFiNetworkList.h", "R5WiFiGlyphs.h",
     "R5WiFiIconPaths.h", "R5WiFiListView.h", "R5WiFiJoinOther.h",
     "R5WiFiView.h")
-APP_SOURCES = ("Jamfile", "WiFi.cpp", "WiFiWindow.cpp", "WiFiWindow.h",
-    "WiFi.rdef")
+APP_SOURCES = ("Jamfile", "WiFiLauncher.cpp", "WiFi.rdef")
 WIFI_FIRMWARE = ("WIFI_MT7961_patch_mcu_1_2_hdr.bin",
     "WIFI_RAM_CODE_MT7961_1.bin")
 BT_FIRMWARE = ("BT_RAM_CODE_MT7961_1_2_hdr.bin",)

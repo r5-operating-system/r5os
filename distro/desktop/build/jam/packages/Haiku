@@ -643,6 +643,28 @@ for linkTarget in $(DESKBAR_DESKTOP_APPLETS) {
 AddDirectoryToPackage data deskbar menu Preferences
 	: deskbar-preferences.rdef ;
 DESKBAR_PREFERENCES = $(SYSTEM_PREFERENCES:B) ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# Programs that only open their Settings page (issue #4615,
+# docs/design/SETTINGS-LAUNCHERS.md) stay in /boot/system/preferences, so a
+# launch by name or signature still works, but get no link in the Deskbar
+# Preferences menu: Settings is there. Names as SYSTEM_PREFERENCES:B gives
+# them (<preference>Deskbar is Deskbar).
+R5_SETTINGS_LAUNCHERS =
+	Appearance
+	Backgrounds
+	Bluetooth
+	Deskbar
+	Network
+	Notifications
+	Printers
+	VirtualMemory
+	WiFi
+	;
+DESKBAR_PREFERENCES = [ FFilter $(DESKBAR_PREFERENCES)
+	: $(R5_SETTINGS_LAUNCHERS) ] ;
+# SPDX-SnippetEnd
 for linkTarget in $(DESKBAR_PREFERENCES) {
 	AddSymlinkToPackage data deskbar menu Preferences
 		: ../../../../preferences/$(linkTarget)

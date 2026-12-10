@@ -1,5 +1,16 @@
 msgid ""
-msgstr "Project-Id-Version: x-vnd.R5OS-settings_information\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+msgstr ""
+"Project-Id-Version: x-vnd.R5OS-settings_information\n"
+"Language: nl\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"PO-Revision-Date: 2026-12-10 14:42+0000\n"
+"Last-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\n"
+"Language-Team: Dutch <https://hosted.weblate.org/projects/r5/"
+"preferencessettingssettings_information/nl/>\n"
+"Plural-Forms: nplurals=2; plural=n != 1;\n"
+"X-Generator: Weblate 2026.12.2.dev0\n"
 
 #, fuzzy
 msgctxt "Settings: Information"
@@ -20,7 +31,9 @@ msgstr "Informatie"
 #, fuzzy
 msgctxt "Settings: Information"
 msgid "information device processor memory version build kernel"
-msgstr "information device processor memory version build kernel informatie apparaat processor geheugen versie kernel"
+msgstr ""
+"information device processor memory version build kernel informatie apparaat "
+"processor geheugen versie kernel"
 
 #, fuzzy
 msgctxt "Settings: Information"
@@ -125,7 +138,9 @@ msgstr "Hardwareversneld"
 #, fuzzy
 msgctxt "Settings: Information"
 msgid "Use letters, digits and -, up to 63, not starting or ending with -."
-msgstr "Gebruik letters, cijfers en -, maximaal 63, niet beginnend of eindigend met -."
+msgstr ""
+"Gebruik letters, cijfers en -, maximaal 63, niet beginnend of eindigend met -"
+"."
 
 #, fuzzy
 msgctxt "Settings: Information"

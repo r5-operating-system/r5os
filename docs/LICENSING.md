@@ -217,17 +217,18 @@ Add a text when a covered file needs it. Do not edit the official wording. A roo
 
 For a public image, check what the image actually contains. Where the license requires it, ship the license text, copyright notices, and the corresponding source for that exact build, including scripts needed to build it. GPL-3.0 also has installation-information duties for user products. Publishing this git repository is not automatically enough. The source offer has to match the binaries people received.
 
-About has a Licenses tab beside Credits and What's new. The words on that tab are `distro/about/licenses.txt`. Each part is one block, and a new part uses the same block:
+Settings › About R5 › License info is the only third-party notice on the image. The R5 part of that page is `distro/about/licenses.txt`; Haiku's own list follows it. Each part is one block, and a new part uses the same block:
 
 ```
 # Name
-One short sentence.
+One short sentence with the copyright holders, as in THIRD_PARTY_NOTICES.md.
 
-License: SPDX-ID
+License: SPDX-ID, SPDX-ID
 Source: https://example.com
+Source code: https://example.com (only where the licence asks for a source offer)
 ```
 
-A line that starts with `# ` is the heading. `Source: ` is followed by one URL. This is the list for that tab, not a second copy of every package, and it is not the file-by-file audit. Credits still names people and projects. System information stays on the logo page. The window title is About R5. The tab has not been checked on a booted screen.
+A line that starts with `# ` is the heading. The order is R5 Operating System, R5 artwork, Haiku, then alphabetical. `FillLicenses()` draws every block with Haiku's `AddCopyrightEntry()`, so the whole page has one layout. Each licence name links to its text in `/boot/system/data/licenses`: Haiku's texts under their own names (the SPDX names that differ are in `kLicenseFiles` in `AboutContent.cpp`), and the texts Haiku does not have from `distro/about/license-texts.tsv`, which `scripts/apply-about.py` copies into the haiku package. `python3 scripts/check-license-info.py` fails when a `###` section of `THIRD_PARTY_NOTICES.md` has no entry on the page (build-only sections are listed in the script with the reason), when an entry has no licence or source, or when a licence has no text on the image. `scripts/check-pr-policy.py` runs it on every pull request (check `license-info`). Credits still names people and projects.
 
 ## Checks we have not wired up
 
