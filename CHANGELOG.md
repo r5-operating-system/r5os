@@ -9,6 +9,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-10 - Installer security: the runtime checks of #5051 (M1, M2)
+
+- **Problem:** after the installer audit's fixes (#5039), the runtime checks for M1 (the firmware's start menu) and M2 (a service's signature) had not been run. `efi_boot_test` was not built for them, and there was no QEMU script.
+- **What changed:** a test program, `distro/tests/kernel/admin_trust_test.cpp`, built by `scripts/build-stability-tests.sh` and not shipped in the image. There are also `scripts/admin-trust-guest.sh` (session) and `scripts/admin-trust-root.sh` (root), run through `scripts/qemu-tracker-cleanup.py` on Try R5, plus `scripts/make-windows-fat-disk.sh`, a small GPT test disk with an EFI partition holding `EFI/Microsoft` and a FAT data partition.
+- **Tested (lead, QEMU, main at b78986d257, build 10100, 10 Dec 2026):**
+  - M1: a program of the signed-in administrator (uid 1001), named in the grant file, gets `B_NOT_ALLOWED` from `r5_efi_add_boot_entry()`, `r5_efi_add_extra_boot_entry()` and `r5_efi_set_boot_next()`. `SudoServer.cpp` allows these three requests only from uid 0, whatever the grant says.
+  - M2: `r5_admin_send()` to a team of uid 1001 that took a service signature and answered `R5_ADMIN_PORT_REQUEST` is refused with `B_NOT_ALLOWED`, and no request reaches that team.
+  - The registrar does let a second program register the signature of the running `sudo_server`. No admin request reached that program during the test.
+- **Limits:**
+  - Not tested: DriveSetup's Mount and Mount all on the medium with the Windows test disk. DriveSetup asks the administrator prompt when it starts, and neither QEMU's Enter key nor a tablet click answered it in this harness (the separate `scripts/qemu-admin-prompt.py` did on 8 Dec), so the volumes were never mounted.
+  - Not tested: real firmware and a real Windows disk.
+  - Login keeps its own list of Yes answers, so the grant that the test writes into the grant file is not a real Yes: `BAdminRequest::Go()` still asked, and Login refused the control write of a machine file. The M1 result rests on the uid 0 check in `SudoServer.cpp`, which does not look at grants. A run with a real Yes is still open.
+  - #5051 stays open for DriveSetup and real hardware.
+
 ## 2026-12-10 - Haiku: merge up to hrev60600, ported into the R5 copies
 
 - **What:** `haiku/` is merged from upstream `4aae8640c9b` (about hrev60378, the merge of #4119) up to `91410713bc3` (hrev60600): 412 upstream commits, 152 from 7 to 24 Nov that nobody had reviewed and 260 from 25 Nov to 9 Dec. The review table is in the lead's notes (`UPSTREAM-REVIEW-2026-11-25-TO-12-09.md`). The upstream fixes in files R5 keeps a copy of in `distro/` are ported into those copies, in four commits: P1 kernel, P2 network, P3 app layer, P4 the rest. Without that port a fix would never reach R5, because the copy replaces Haiku's file at build time.
