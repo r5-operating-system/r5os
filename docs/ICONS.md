@@ -29,7 +29,7 @@ The devel package lists every library from `HaikuImageGetSystemLibs` and every h
 
 These calls do not open Tracker, and they do not read `libtracker.so`. Tracker’s resource ids are not a public interface. A program that needs an arrow or a home picture calls the function below and passes one of the names.
 
-None of these pictures gets the preferences wrench. That overlay belongs to the Settings application and its own page icons and home cards (except the About R5 pages and sidebar row, which get no wrench).
+None of these pictures gets the preferences wrench. That overlay belongs to the Settings application and its own page icons and home cards (except the About R5 pages and sidebar row, and the Online accounts icon, the Locale globe with People at the lower left, which get no wrench; owner, 30 Nov and 10 Dec 2026).
 
 ## Overlays
 
