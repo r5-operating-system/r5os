@@ -78,11 +78,11 @@ class SnippetCheck(unittest.TestCase):
 	def tearDown(self):
 		self.tmp.cleanup()
 
-	def snippet_failures(self):
+	def snippet_failures(self, labels=()):
 		old = os.getcwd()
 		os.chdir(self.root)
 		try:
-			report = policy.check("HEAD~1", "HEAD", set())
+			report = policy.check("HEAD~1", "HEAD", set(labels))
 		finally:
 			os.chdir(old)
 		return [finding for finding in report.findings
@@ -112,6 +112,28 @@ class SnippetCheck(unittest.TestCase):
 			+ [R5_LINE] + END + BODY[10:])
 		commit(self.root, "move a changed line out of the snippet")
 		self.assertEqual(len(self.snippet_failures()), 1)
+
+	def upstream_update(self, extra=()):
+		# Haiku rewrites most of the file; the pull request brings the new
+		# Haiku into haiku/ and into the copy, keeping the R5 snippet.
+		new = [f"int haiku_new_{n} = {n};" for n in range(1, 21)]
+		write(self.root, HAIKU_PATH, HEADER + new)
+		write(self.root, DISTRO_PATH,
+			HEADER + new[:9] + BEGIN + [R5_LINE] + END + list(extra)
+			+ new[9:])
+		commit(self.root, "Haiku update")
+
+	def test_upstream_merge_passes_new_haiku_lines(self):
+		self.upstream_update()
+		self.assertEqual(self.snippet_failures({"upstream-merge"}), [])
+
+	def test_new_haiku_lines_fail_without_the_label(self):
+		self.upstream_update()
+		self.assertTrue(self.snippet_failures())
+
+	def test_upstream_merge_still_fails_an_r5_line(self):
+		self.upstream_update(["int r5_outside = 7;"])
+		self.assertEqual(len(self.snippet_failures({"upstream-merge"})), 1)
 
 
 if __name__ == "__main__":
