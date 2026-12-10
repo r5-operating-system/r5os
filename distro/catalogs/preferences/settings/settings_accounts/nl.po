@@ -1,5 +1,16 @@
 msgid ""
-msgstr "Project-Id-Version: x-vnd.R5OS-settings_accounts\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+msgstr ""
+"Project-Id-Version: x-vnd.R5OS-settings_accounts\n"
+"Language: nl\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"PO-Revision-Date: 2026-12-10 14:42+0000\n"
+"Last-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\n"
+"Language-Team: Dutch <https://hosted.weblate.org/projects/r5/"
+"preferencessettingssettings_accounts/nl/>\n"
+"Plural-Forms: nplurals=2; plural=n != 1;\n"
+"X-Generator: Weblate 2026.12.2.dev0\n"
 
 #, fuzzy
 msgctxt "Settings: Users and Accounts"
@@ -99,7 +110,11 @@ msgstr "OK"
 #, fuzzy
 msgctxt "Settings: Users and Accounts"
 msgid "Delete the account of %name%?\n\nKeep files leaves the home folder %home% on the disk. Delete files removes it, with everything in it."
-msgstr "Het account van %name% verwijderen?\n\nBestanden bewaren laat de thuismap %home% op de schijf staan. Bestanden verwijderen wist die map, met alles erin."
+msgstr ""
+"Het account van %name% verwijderen?\n"
+"\n"
+"Bestanden bewaren laat de thuismap %home% op de schijf staan. Bestanden "
+"verwijderen wist die map, met alles erin."
 
 #, fuzzy
 msgctxt "Settings: Users and Accounts"
@@ -114,12 +129,17 @@ msgstr "Een account toevoegen"
 #, fuzzy
 msgctxt "Settings: Users and Accounts"
 msgid "Changes are saved as you make them. The last administrator cannot become a standard account."
-msgstr "Wijzigingen worden meteen opgeslagen. De laatste beheerder kan geen standaardaccount worden."
+msgstr ""
+"Wijzigingen worden meteen opgeslagen. De laatste beheerder kan geen "
+"standaardaccount worden."
 
 #, fuzzy
 msgctxt "Settings: Users and Accounts"
 msgid "A standard account sees only its own card (name, email, picture, password). The account list, account types and the guest wait for an administrator's unlock."
-msgstr "Een standaardaccount ziet alleen de eigen kaart (naam, e-mail, afbeelding, wachtwoord). De accountlijst, de accounttypen en de gast wachten tot een beheerder ontgrendelt."
+msgstr ""
+"Een standaardaccount ziet alleen de eigen kaart (naam, e-mail, afbeelding, "
+"wachtwoord). De accountlijst, de accounttypen en de gast wachten tot een "
+"beheerder ontgrendelt."
 
 #, fuzzy
 msgctxt "Settings: Account dialogs"
@@ -184,7 +204,9 @@ msgstr "Beheerder"
 #, fuzzy
 msgctxt "Settings: Account dialogs"
 msgid "The account was added, but its picture was not saved.\n%error%"
-msgstr "Het account is toegevoegd, maar de afbeelding is niet opgeslagen.\n%error%"
+msgstr ""
+"Het account is toegevoegd, maar de afbeelding is niet opgeslagen.\n"
+"%error%"
 
 #, fuzzy
 msgctxt "Settings: Users and Accounts"
@@ -264,7 +286,10 @@ msgstr ""
 #, fuzzy
 msgctxt "Settings: Users and Accounts"
 msgid "user users account accounts password administrator standard picture email sign in guest shared"
-msgstr "user users account accounts password administrator standard picture email sign in guest shared gebruiker gebruikers wachtwoord beheerder standaard afbeelding foto e-mail aanmelden inloggen gast gedeeld"
+msgstr ""
+"user users account accounts password administrator standard picture email "
+"sign in guest shared gebruiker gebruikers wachtwoord beheerder standaard "
+"afbeelding foto e-mail aanmelden inloggen gast gedeeld"
 
 #, fuzzy
 msgctxt "Settings: Account dialogs"
@@ -324,7 +349,11 @@ msgstr "E-mail"
 #, fuzzy
 msgctxt "Settings: Account dialogs"
 msgid "%name%'s old password is not needed. Tell %name% the new one; it works from the next sign in. Their saved passwords stay locked until they enter their old password once; otherwise they start with an empty key store."
-msgstr "Het oude wachtwoord van %name% is niet nodig. Geef %name% het nieuwe; het werkt vanaf de volgende keer aanmelden. Opgeslagen wachtwoorden blijven vergrendeld tot het oude wachtwoord één keer is ingevoerd; anders begint %name% met een lege sleutelopslag."
+msgstr ""
+"Het oude wachtwoord van %name% is niet nodig. Geef %name% het nieuwe; het "
+"werkt vanaf de volgende keer aanmelden. Opgeslagen wachtwoorden blijven "
+"vergrendeld tot het oude wachtwoord één keer is ingevoerd; anders begint "
+"%name% met een lege sleutelopslag."
 
 #, fuzzy
 msgctxt "Settings: Users and Accounts"
