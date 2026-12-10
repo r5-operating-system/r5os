@@ -15,7 +15,7 @@ resource app_version {
 	internal = 0,
 
 	short_info = "Settings",
-	long_info = "R5OS settings host. Existing preference programs stay separate."
+	long_info = "R5 Settings. Existing preference programs stay separate."
 };
 
 // Unmodified Haiku MIT icon (data/artwork/icons/Overlay_prefs).

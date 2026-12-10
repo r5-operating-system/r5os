@@ -15,5 +15,5 @@ resource app_version {
 	internal = 0,
 
 	short_info = "AirPrint",
-	long_info = "IPP Everywhere / AirPrint PWG-raster driver for R5OS."
+	long_info = "IPP Everywhere / AirPrint PWG-raster driver for R5."
 };

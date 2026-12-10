@@ -436,7 +436,8 @@ status_t	r5_admin_proxy_start(port_id publicPort, port_id innerPort,
 // Messages for the handler with token "handlerToken" (a BMessenger made
 // for that handler, BMessage::Private::GetTarget()) go to "port" instead
 // of "innerPort": for a second looper behind the same public port. At most
-// eight routes.
+// eight routes. No program in R5 itself calls this yet (10 Dec 2026); it
+// stays, because a call that shipped in libr5admin does not go away.
 status_t	r5_admin_proxy_add_route(r5_admin_proxy* proxy,
 				int32 handlerToken, port_id port);
 // True when "message" came through this proxy; "sender" then gets the uid,
