@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-10 - About R5: Credits thank R5 contributors and other Haiku-based systems
+
+- **Problem:** the Credits page under About R5 thanked only Haiku. R5's two outside contributors and the authors of the code R5 took from RenkuOS, air/OS and haiku-pi were credited only in `THIRD_PARTY_NOTICES.md`.
+- **What changed:** `R5About::FillCredits()` (`distro/rest/src/apps/aboutsystem/AboutContent.cpp`) inserts an "R5 Operating System" block after the "R5 is built on Haiku" intro and before the Haiku heading. The heading uses the green bold +4 style of the Haiku heading. Under it, a plain line "Made by the R5 Operating System Contributors." makes clear that the names that follow did not make R5 (the owner's choice, 10 Dec 2026). "Outside contributors:" and "Code from other Haiku-based systems:" use the style of "Current maintainers:". Outside contributors: Janos Szenfner, jesse. RenkuOS: rainygirl, David Beckman, rations, atomozero, Mas Ahmad Muhammad, Bryan Irvine, duncanmcqueen, idumych, Felipe De Bene. air/OS: jmgasper, Felipe De Bene, Ian. haiku-pi: Witold Bołt. The old AboutSystem layout (`settingsIntro=false`) gets the same block after its disclaimer. Nothing calls that path now, because `AboutSystem` is a stub that opens the Settings page. The owner approved the content on 10 Dec 2026 and asked for the complete list.
+- **Names:** checked against `THIRD_PARTY_NOTICES.md`, `docs/LICENSING.md` and the git authors and Signed-off-by lines on `main`. Media-OS is named once (`usb_audio`) only as the same idea, written by R5, with no code and no author, so it is not listed. Upstream Haiku authors stay in the Haiku part. Third-party projects that are not Haiku-based systems (fonts, SDL data, the gamepad art) stay on the License info page and in the notices.
+- **Limits:** the team line and the two labels are `B_TRANSLATE` in the `AboutWindow` context. That catalog is not in `distro/catalogs`, so no catkeys were added, and the labels stay English until it is exported. Names and project names are not translated.
+- **Tested:** not built and not run (child session; the lead builds). Desk-checked only.
+
 ## 2026-12-10 - Installer security: the runtime checks of #5051 (M1, M2)
 
 - **Problem:** after the installer audit's fixes (#5039), the runtime checks for M1 (the firmware's start menu) and M2 (a service's signature) had not been run. `efi_boot_test` was not built for them, and there was no QEMU script.
