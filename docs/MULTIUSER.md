@@ -4,6 +4,29 @@ Architecture and order of work. R5 is a multi-user system: every account, the ad
 
 What this means for a program, and how to fix an older Haiku or BeOS program: R5Book, "Porting to multi-user R5" (`docs/r5book/porting-multi-user.html`).
 
+## Startup programs (issue #5196, 10 Dec 2026)
+
+Owner's decision (10 Dec 2026): the startup programs run as the person who signs in, with that person's own settings, like startup programs on Windows and macOS. What really belongs to the computer stays a system job.
+
+Haiku started them as jobs of the launch target `desktop` (`data/launch/user`). In R5 that target lives in launch_daemon's uid 0 session, and Sign in never starts it (Login starts Tracker, Deskbar and the rest through `r5-desktop`), so these jobs never ran, and their `~` was root's home. Login now starts them in `_LaunchSessionHooks()`, after Tracker and Deskbar, for every person who signs in:
+
+| Job | Before | After |
+|---|---|---|
+| LaunchBox autostart | job `x-vnd.Haiku-LaunchBox` of target `desktop`, `if setting ~/config/settings/LaunchBox/main_settings autostart`; never started | Login: `r5-desktop --user <name> --if-setting LaunchBox/main_settings autostart /system/apps/LaunchBox`, as the person, the person's setting; not in Safe mode |
+| Mail check at start | service `x-vnd.Be-POST` of target `desktop`, `if setting ~/config/settings/Mail/new_mail_daemon DaemonAutoStarts`; never started at sign-in (a person's Mail still started it on demand, as that person) | Login: `r5-desktop ... --if-setting Mail/new_mail_daemon DaemonAutoStarts /system/servers/mail_daemon`, as the person; not in Safe mode |
+| `UserBootscript` (and the `boot/launch` folder it runs) | job `user-bootscript` of target `desktop`; never started. Login already ran the person's own script | Login, as before: `/bin/sh ~/config/settings/boot/UserBootscript` as the person; the job is gone |
+| Daylight saving check | job `check-daylight-saving-time`; never started. Login already ran `dstcheck` | Login, as before; the job is gone |
+| First login script | job `first-login`; never started. Login already ran it | Login, as before; the job is gone |
+| Time sync at boot | job `update-time` of target `desktop`, `if setting ~/config/settings/networktime settings "synchronize at boot"`; never started | System job `update-time` in `data/launch/r5-time` (system launch_daemon, uid 0), `on network_available`, when `/boot/system/settings/networktime settings` says "synchronize at boot" or does not exist (Time's default is on). It sets the clock itself (`set_real_time_clock()`), because setting the clock needs root and Sign in may not run yet |
+
+`r5-desktop --if-setting <file> <field>` tests the setting after it became the person, so root never reads a file in a person's home; the test is the one of launch_daemon's `if setting` without a value (a `BMessage` bool or non-empty string, or a driver settings line). A setting that is off ends r5-desktop without starting anything.
+
+The network time settings (the servers, "Try all servers", "Synchronize at boot") are the computer's now: Time's Network time tab reads `/boot/system/settings/networktime settings` and writes it through Sign in (`r5_admin_write_machine_file()`, libr5admin), so a change needs the window's lock open. An older per-person `~/config/settings/networktime settings` is no longer read.
+
+Fast user switching and Log out: a second person who signs in goes through the same first sign-in and gets their own LaunchBox, mail_daemon and `UserBootscript`, with their own settings. Switching back to a person who is still signed in starts nothing again. At log out they stop with the person's other teams (`stop_teams_of_uid()`); the time sync is not a person's and is not touched.
+
+Not done: a person's own launch files (`~/config/settings/launch`, `~/config/non-packaged/data/launch`) are still not read, because a person has no launch_daemon session of their own (root services audit R2 keeps the uid 0 session from reading a home).
+
 ## Fast user switching (build 10074, 25 Nov 2026)
 
 More than one account can now be signed in at the same time, each on its own `app_server` desktop with its own workspaces, apps, Deskbar, Tracker, clipboard, key store, and notification server.
@@ -111,7 +134,7 @@ Everything else that names a node by (device, inode) works on a file descriptor 
 - app_server: the pointer size (`r5_cursor_scale`, the Input preference) comes from the home of each desktop's account, like the desktop settings and the decorator; a desktop of uid 0 reads root's.
 - The clock: Login, which sets the time zone and whether the hardware clock keeps GMT for the Time preference, also writes root's `Time settings` (`timezone`) and `RTC_time_settings`, which launch_daemon's `InitRealTimeClockJob` reads at start. The clock belongs to the computer.
 
-Not affected: the notification server of an account runs as that account (Login starts one per session through `r5-desktop`), so it reads `~/config/settings/system/notifications` of that account; the uid 0 copy only serves Sign in. Printers belong to the computer: `B_USER_PRINTERS_DIRECTORY` is `/boot/system/settings/printers` for every account, also uid 0 (`docs/PRINTERS.md`), the spool file is taken from its owner's `~/config/cache/print-spool` by the owner's passwd entry, and each account's own printer choice is put in the request by `BPrintJob` in the account's program. media_server, media_addon_server, mount_server, bluetooth_server and print_server keep their own settings in root's home: only they write them (the preferences send them messages), and they are the same for everyone. keystore_server runs per account. The desktop jobs that launch_daemon's uid 0 session starts itself (`LaunchBox` autostart, `mail_daemon` autostart, `update-time` with the network time setting, `UserBootscript`) test root's settings since root services audit R2; they are not changed here.
+Not affected: the notification server of an account runs as that account (Login starts one per session through `r5-desktop`), so it reads `~/config/settings/system/notifications` of that account; the uid 0 copy only serves Sign in. Printers belong to the computer: `B_USER_PRINTERS_DIRECTORY` is `/boot/system/settings/printers` for every account, also uid 0 (`docs/PRINTERS.md`), the spool file is taken from its owner's `~/config/cache/print-spool` by the owner's passwd entry, and each account's own printer choice is put in the request by `BPrintJob` in the account's program. media_server, media_addon_server, mount_server, bluetooth_server and print_server keep their own settings in root's home: only they write them (the preferences send them messages), and they are the same for everyone. keystore_server runs per account. The startup programs (`LaunchBox` autostart, `mail_daemon` autostart, `UserBootscript`) run as the account that signs in, and the time sync at boot is a system job with the computer's setting: see "Startup programs" below (issue #5196).
 
 ## Current system (audit, 2026-10-29)
 

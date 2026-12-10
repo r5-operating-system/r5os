@@ -471,4 +471,15 @@ bool		r5_add_on_path_is_trusted(const char* path);
 // closed). Any caller, any uid.
 bool		r5_admin_event_is_real(const BMessage* message);
 
+// Added 10 Dec 2026 (issue #5196), at the end. Replaces one settings file of
+// the computer under /boot/system/settings through Login's admin port
+// (kMsgAdminWriteMachineFile), where the kernel names the sender: Login
+// writes it for uid 0 or a team with a grant (a Yes in the administrator
+// prompt), and only the files it knows. "target" is the path under that
+// folder, such as "networktime settings"; "data" and "size" are the whole
+// new file. Login's text, when it gives one, goes to "error". B_NAME_NOT_FOUND
+// when Sign in does not run. Any caller, any uid.
+status_t	r5_admin_write_machine_file(const char* target, const void* data,
+				size_t size, BString& error);
+
 #endif	// R5_ADMIN_H

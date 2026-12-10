@@ -304,6 +304,15 @@ local r5InstallerLaunch = <data!launch>r5-installer ;
 SEARCH on $(r5InstallerLaunch) = [ FDirName $(HAIKU_TOP) data launch ] ;
 AddFilesToPackage data user_launch : $(r5InstallerLaunch) ;
 # SPDX-SnippetEnd
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The time sync at boot is a system job with the computer's setting
+# (issue #5196, distro/rest/data/launch/r5-time).
+local r5TimeLaunch = <data!launch>r5-time ;
+SEARCH on $(r5TimeLaunch) = [ FDirName $(HAIKU_TOP) data launch ] ;
+AddFilesToPackage data launch : $(r5TimeLaunch) ;
+# SPDX-SnippetEnd
 
 # first login scripts
 local firstLoginFiles = default_deskbar_items.sh ;
