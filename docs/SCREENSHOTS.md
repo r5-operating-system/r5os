@@ -28,7 +28,8 @@ scripts/qemu-screenshots.py <copy of r5-os.image> generated/shots-<build> [welco
 | `installer-account` | "Create your account": a name, the suggested username, the password as dots |
 | `installer-progress` | "Installing R5 Operating System" with the progress bar |
 | `installer-done` | "R5 Operating System is installed", with the restart countdown |
-| `hero`, `settings` | Settings on Home |
+| `hero` | The first picture of the website: Settings on Home and the Documents folder side by side, with the floating Deskbar free on the screen (no cut-out of the Deskbar any more) |
+| `settings` | Settings on Home |
 | `deskbar-standard`, `-round`, `-pill`, `-bar` | The four Deskbar styles beside the Theme page; every one floats |
 | `theme`, `windows-r5`, `-modern`, `-classic` | The Theme page under each window look |
 | `glassy` | Writan's glass menu bar, toolbar and side panel over a photo in ShowImage, strength Glassy |
