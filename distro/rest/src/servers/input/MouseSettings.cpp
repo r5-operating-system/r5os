@@ -324,7 +324,7 @@ MultipleMouseSettings::RetrieveSettings()
 	BMessage message;
 	status_t unflattened = B_ERROR;
 	if (buffer != NULL && bytesRead == st.st_size)
-		unflattened = message.Unflatten(buffer);
+		unflattened = message.Unflatten(buffer, bytesRead);
 	delete[] buffer;
 
 	if (unflattened == B_OK) {

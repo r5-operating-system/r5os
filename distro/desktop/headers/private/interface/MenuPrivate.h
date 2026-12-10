@@ -89,7 +89,7 @@ public:
 			float				R5MarkColumn() const;
 			bool				R5BarExtra(float* top, float* bottom) const;
 			float				R5ShortcutFontSize() const;
-	static	void				R5ShortcutLabel(char shortcut,
+	static	void				R5ShortcutLabel(uint32 shortcut,
 									uint32 modifiers, char* buffer,
 									size_t size);
 	static	rgb_color			R5Blend(const rgb_color& from,

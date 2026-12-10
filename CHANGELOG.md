@@ -9,6 +9,59 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-10 - Haiku: merge up to hrev60600, ported into the R5 copies
+
+- **What:** `haiku/` is merged from upstream `4aae8640c9b` (about hrev60378, the merge of #4119) up to `91410713bc3` (hrev60600): 412 upstream commits, 152 from 7 to 24 Nov that nobody had reviewed and 260 from 25 Nov to 9 Dec. The review table is in the lead's notes (`UPSTREAM-REVIEW-2026-11-25-TO-12-09.md`). The upstream fixes in files R5 keeps a copy of in `distro/` are ported into those copies, in four commits: P1 kernel, P2 network, P3 app layer, P4 the rest. Without that port a fix would never reach R5, because the copy replaces Haiku's file at build time.
+- **Kernel (P1):**
+  - The x86_64 signal frame now follows upstream `4dc8b546909`. The signal return runs in userland, in the commpage, which restores the FPU state and returns with `iretq`. The kernel checks the frame (`IS_USER_ADDRESS`, a 64-byte aligned FPU area, CS and SS reset), and the syscall exit uses SYSRET. R5 keeps three things: `GUARD_USER_RETURN_IP`, the IRETQ return for a non-canonical user RIP, and `copy_fpu_to_signal_frame()`, which turns compacted XSAVEC state into the standard layout. `copy_fpu_from_signal_frame()` and R5's `send_fault_signal()` are gone; upstream's `send_signal_to_thread_forced()` replaces the latter.
+  - CR4 bits are set with upstream's `add_to_cr4` on every CPU. That covers SMEP, SMAP and OSXSAVE, and now also PGE (global pages, `85ba417566b`). The 64-bit kernel never set PGE itself: it depended on the firmware. So kernel pages marked global now stay in the TLB across address space switches on every machine. R5's safe mode setting and the SMAP code patching are unchanged.
+  - `clone_area()` also maps a `B_CONTIGUOUS` area at once (`75cc08f4ee1`), on the GPU path too.
+  - `thread.cpp` and `scheduler.cpp` are rebuilt from upstream, plus the R5 changes: the time sequence lock, the stack area `goingDown` check, and the low-latency and power-saving migration. The R5 unblock fix by wainohito is dropped, because upstream has the same fix.
+  - The ACPI driver also publishes devices that are not "present" but "functioning" (`3b61c902e80`), and always publishes battery devices.
+  - FAT label check: upstream's version.
+  - Disk icon ioctls: R5's `is_user_address_range()` check plus upstream's check.
+  - Port messages that are too big for the buffer.
+  - `close_range()` and the debugger.
+  - The `memcpy()` change of `c93a6531c38` (REP MOVSB is slow on AMD with a "false overlap"): R5's own copy selection widens its alias window from 32 to 64 bytes.
+  - Dynamic TLS blocks follow the segment's alignment (`e492cc1f3eb`). R5's static TLS placement keeps its own 16-byte alignment.
+- **Network (P2):** the IPv4, IPv6, TCP, ARP and FreeBSD compat fixes are ported:
+  - fragment limits, the stale-timer race and header length checks;
+  - the SACK length check, kept together with R5's own block-size check;
+  - ARP is root only;
+  - net80211 privilege checks, through upstream's `priv_check()`, which tests the same effective uid 0 as R5's;
+  - a closed device drops a send.
+  - wainohito's own fragment limit (512) gives way to upstream's (64, `ENOBUFS`).
+- **App layer (P3):**
+  - `BMessage::Unflatten(const void*, size_t)` is upstream's. Every R5 copy that unflattens a buffer now passes its size. That covers all 18 copies upstream's callers commit touched, plus the R5-only callers: the port drains of app_server, registrar and keystore_server, R5Admin and its wire header, Keyring, Sendan, the AirPrint capabilities, the Printers and Wallpaper pages, MouseSettings, PDF Writer's printer settings, and the secret test.
+  - R5 keeps its stricter message checks: wainohito's `_ValidateMessage()` (hash chains, field names, field data), the area checks, the R5 and DANO bounds in `MessageAdapter`, and the cleanup after a short field table. R5 also keeps the `MESSAGE_FLAG_VALID` check, which upstream's switch to `ReadExactly()` (`2224b65dc84`) dropped.
+  - `BLooper` reads a port message with upstream's `_ReadMessageFromPort()`, which replaces wainohito's TLS workaround.
+  - `BMenuItem` shortcuts are Unicode code points (`80d8d0505e1`, `1a0edf8ca9f`). R5's menu style draws such a shortcut as UTF-8, and the Deskbar's icon column keeps the full code point.
+  - The shape readers in the app_server Painter keep R5's whole-curve loops. Upstream's `while (count)` reads past the points when a count is not a multiple of 3.
+  - HWInterface listeners: upstream asserts the exclusive lock, and R5 keeps its own listener lock.
+  - The ServerApp string and character reads keep R5's failed-read and negative-count checks.
+  - The Tracker, input_server, registrar and StackAndTile reads are bounded.
+- **Rest (P4):**
+  - NTP uses upstream's offset calculation (`ufixed64::Usecs()`). R5 still sets the clock through Login, rounded to the second.
+  - POP3 and SMTP use the Shared Kit MD5.
+  - Find in files keeps a long file name inside its buffer.
+  - The mixer reads its settings through `r5_admin_read_home_file()` as before.
+  - libprint has the Preview feature.
+  - i2c_hid stays R5's: it keeps the input-ready line and keeps the device powered. Upstream's interrupt mode (`fed59b052fb`) is not taken, and the new `intr_establish` hook in `i2c.h` is unused by R5.
+  - Not taken: the Deskbar mini-mode preferences (owner's decision).
+- **Compatibility:**
+  - **`brk()`** follows Haiku (`5d236a8ecad`, `6f4f427cda6`).
+    - Why: the old implementation changed arbitrary areas past the data segment and failed stress tests. POSIX removed `brk()` in 2001, and BeOS never had it.
+    - What it hits: `brk()` is no longer declared in `<unistd.h>`, so source that calls it no longer compiles. Binaries keep linking, because the symbol stays in libroot, but it now always fails with `ENOMEM`. `sbrk()` still works; its area is no longer at the end of the data segment.
+    - Migration: use `malloc()` or `mmap()`, or `sbrk()` if a program only needs more memory. R5's own code does not use `brk()` (grep of `distro/`).
+  - **`BLooper::ReadRawFromPort()`** and **`ReadMessageFromPort()`** (private) are gone, and `ConvertToMessage()` is deprecated, as in Haiku.
+  - **`BMenuItem::Shortcut()`** returns `uint32`. The old `char` constructor and setter stay for binaries.
+  - **`BMessage::Unflatten(const char*)`** is deprecated. It still works, but it trusts the size written inside the message.
+- **Licence:** cppunit 1.15.1 (LGPL-2.1, test library only, in Haiku's tree) is added to `docs/LICENSING.md`. No image ships it.
+- **Limits:** the four commits are on one branch. The lead builds them; nothing here was built, jammed or run.
+  - Needs a stick: the signal frame (FPU and AVX state across a signal, a non-canonical return address), CR4 with SMAP, SMEP and now PGE on every CPU (with the GPU, the IOMMU and the GART on), and ACPI devices that are not present.
+  - Needs QEMU: Unflatten callers, menus with shortcuts, NTP sync, TLS in `dlopen()`ed libraries, and the network checks. Not tested on hardware or a real LAN.
+- **Tested:** no build and no run (lead builds). Before the push: no conflict markers, no control bytes, every SPDX snippet closed, and no string literal broken across lines, in all 145 changed files.
+
 
 ## 2026-12-10 - Policy checks: an upstream merge passes Haiku's own new lines
 

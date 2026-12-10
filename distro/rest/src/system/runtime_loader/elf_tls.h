@@ -20,12 +20,17 @@ class TLSBlock;
 
 class TLSBlockTemplate {
 public:
+						// SPDX-SnippetBegin
+						// SPDX-License-Identifier: MIT
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 						TLSBlockTemplate()
 							: fGeneration(0), fAddress(NULL), fFileSize(0),
-								fMemorySize(0), fAlignment(16), fStaticOffset(0),
+								fMemorySize(0), fMemoryAlignment(16), fAlignment(16),
+								fStaticOffset(0),
 								fHasStaticOffset(false), fRelocated(false) { }
+						// SPDX-SnippetEnd
 	inline				TLSBlockTemplate(void* address, size_t fileSize,
-							size_t memorySize);
+							size_t memorySize, size_t memoryAlignment);
 
 			void		SetGeneration(unsigned generation)
 							{ fGeneration = generation; }
@@ -58,6 +63,7 @@ private:
 			void*		fAddress;
 			size_t		fFileSize;
 			size_t		fMemorySize;
+			size_t		fMemoryAlignment;
 			// SPDX-SnippetBegin
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -122,16 +128,21 @@ private:
 
 
 TLSBlockTemplate::TLSBlockTemplate(void* address, size_t fileSize,
-	size_t memorySize)
+	size_t memorySize, size_t memoryAlignment)
 	:
 	fGeneration(0),
 	fAddress(address),
 	fFileSize(fileSize),
 	fMemorySize(memorySize),
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	fMemoryAlignment(memoryAlignment),
 	fAlignment(16),
 	fStaticOffset(0),
 	fHasStaticOffset(false),
 	fRelocated(false)
+	// SPDX-SnippetEnd
 {
 }
 

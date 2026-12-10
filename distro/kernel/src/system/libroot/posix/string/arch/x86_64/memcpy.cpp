@@ -352,7 +352,9 @@ memcpy(void* destination, const void* source, size_t length)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
-	static const uintptr_t kAliasWindow = 32;
+	// REP MOVSB on AMD is ten times slower with a "false overlap" below
+	// 64 bytes (Haiku c93a6531c38, measured there).
+	static const uintptr_t kAliasWindow = 64;
 	bool aliased = distance != 0
 		&& (distance < kAliasWindow || distance > kPageSize - 16);
 

@@ -1888,14 +1888,12 @@ writev_port_etc(port_id id, int32 msgCode, const iovec* msgVecs,
 
 			offset += bytes;
 		}
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
 
-		// do not hand uninitialized memory to the reader
-		if (bufferSize > 0)
-			memset(message->buffer + offset, 0, bufferSize);
-// SPDX-SnippetEnd
+		if (bufferSize != 0) {
+			status = B_BAD_VALUE;
+			put_port_message(message);
+			goto error;
+		}
 	}
 
 	portRef->messages.Add(message);

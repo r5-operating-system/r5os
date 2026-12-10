@@ -185,7 +185,7 @@ read_requests(void* data)
 		}
 
 		BMessage request;
-		status = request.Unflatten(buffer);
+		status = request.Unflatten(buffer, info.size);
 		// Requests may hold a password or derived key: wipe before freeing.
 		BSecurityKit::BSecureBuffer::WipeMemory(buffer, info.size);
 		free(buffer);
@@ -2126,7 +2126,7 @@ proxy_thread(void* data)
 		}
 
 		BMessage message;
-		status = message.Unflatten(buffer);
+		status = message.Unflatten(buffer, bytesRead);
 		free(buffer);
 		if (status == B_OK)
 			proxy_forward(proxy, message, info);

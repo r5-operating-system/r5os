@@ -32,6 +32,8 @@ LinkAgainst print_addon_server :
 # SPDX-License-Identifier: MIT
 	translation
 	libprint.a
+	# The preview uses BToolBar from libshared.a (shared) since hrev60600.
+	shared
 # SPDX-SnippetEnd
 	libprintutils.a
 	localestub

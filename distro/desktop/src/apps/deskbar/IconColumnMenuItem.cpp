@@ -145,7 +145,7 @@ TIconColumnMenuItem::AlignPlainItems(BMenu* menu, float column)
 		TIconColumnMenuItem* aligned = new TIconColumnMenuItem(item->Label(),
 			message, column);
 		uint32 modifiers = 0;
-		char shortcut = item->Shortcut(&modifiers);
+		uint32 shortcut = item->Shortcut(&modifiers);
 		if (shortcut != 0)
 			aligned->SetShortcut(shortcut, modifiers);
 		aligned->SetEnabled(item->IsEnabled());
