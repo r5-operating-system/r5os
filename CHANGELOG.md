@@ -9,6 +9,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-10 - R5 2026.1 Alpha 1 (build 10101)
+
+- **What changed:** `distro/VERSION` is `2026.1-alpha1` and `distro/BUILD` is 10101, as `docs/design/INSTALL-UPDATE.md` names the first release. What's new has its own section for it. About R5, What's new and the package versions (`r1~beta6_r5_10101_2026.1-alpha1-1`) follow from those two files.
+- **What went in (main at b78986d257):** the Haiku merge up to hrev60600 (#5225) and the work merged before it.
+- **Tested (lead, QEMU, build 10100 on that main, 10 Dec 2026):** no sshd and port 22 closed on Try R5 (#5050); the installer audit's M1 and M2 (#5051, PR #5234). The stick boot of build 10101 follows.
+- **Limits:**
+  - The installer has not run on real hardware yet.
+  - "Install next to Windows" stays gray ("Not available yet").
+  - Sendan is in the image without a Deskbar link.
+  - DriveSetup's read-only mount of a Windows disk on the medium was not tested at runtime (#5051).
+
 ## 2026-12-10 - Haiku: merge up to hrev60600, ported into the R5 copies
 
 - **What:** `haiku/` is merged from upstream `4aae8640c9b` (about hrev60378, the merge of #4119) up to `91410713bc3` (hrev60600): 412 upstream commits, 152 from 7 to 24 Nov that nobody had reviewed and 260 from 25 Nov to 9 Dec. The review table is in the lead's notes (`UPSTREAM-REVIEW-2026-11-25-TO-12-09.md`). The upstream fixes in files R5 keeps a copy of in `distro/` are ported into those copies, in four commits: P1 kernel, P2 network, P3 app layer, P4 the rest. Without that port a fix would never reach R5, because the copy replaces Haiku's file at build time.
