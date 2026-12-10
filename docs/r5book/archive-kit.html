@@ -37,7 +37,7 @@
 				<li><a href="#BArchive">BArchive</a> &mdash; Opens an archive and walks its entries.</li>
 				<li><a href="#BArchiveEntry">BArchiveEntry</a> &mdash; One file, folder or link in it.</li>
 				<li><a href="#BArchiveWriter">BArchiveWriter</a> &mdash; Makes an archive.</li>
-				<li><a href="#BArchiveRoster">BArchiveRoster</a> &mdash; The installed formats and the person's choices.</li>
+				<li><a href="#BArchiveRoster">BArchiveRoster</a> &mdash; The installed formats and the user's choices.</li>
 				<li><a href="#functions">Functions</a> &mdash; Open an archive as a folder.</li>
 				<li><a href="#addons">Format add-ons</a> &mdash; How to add a format.</li>
 				<li><a href="#example">Example</a> &mdash; Unpack a zip, then pack a folder.</li>
@@ -140,7 +140,7 @@ status_t Identify(const entry_ref* ref, archive_format_info* info);</div>
 archive_level Level(const char* format);
 bool Solid(const char* format);
 status_t GetDefaultOptions(const char* format, BMessage* options);</div>
-				<p>The person's choices from Settings, Archives, with a setter for each. They are stored in
+				<p>The user's choices from Settings, Archives, with a setter for each. They are stored in
 				<code class="inline">~/config/settings/r5/archives</code>.</p></div>
 		</section>
 
@@ -165,7 +165,7 @@ status_t r5_archive_volume_source(dev_t volume, entry_ref* _archive);</div>
 			write, <code class="inline">BArchiveWriterAddOn</code>. <code class="inline">Identify()</code> returns a
 			score from 0 to 1, like a translator. Put a test add-on in
 			<code class="inline">~/config/non-packaged/add-ons/ArchiveReaders</code>. Once installed, the format
-			appears in Settings, Archives, and Tracker opens it as a folder when the person turns that on.</p>
+			appears in Settings, Archives, and Tracker opens it as a folder when the user turns that on.</p>
 			<p>An add-on may use any library whose license fits; R5's own tar, 7z, rar and cab add-ons use
 			libarchive, linked as a shared library with <code class="inline">UseBuildFeatureHeaders libarchive ;</code>
 			and <code class="inline">[ BuildFeatureAttribute libarchive : library ]</code> in their Jamfile.
@@ -186,7 +186,7 @@ status_t r5_archive_entry_data(off_t size, BPositionIO** _data);</div>
 
 using namespace BArchiveKit;
 
-// The person's home and Desktop, never a literal /boot/home path.
+// The account's home and Desktop, never a literal /boot/home path.
 BPath home, desktop;
 find_directory(B_USER_DIRECTORY, &amp;home);
 find_directory(B_DESKTOP_DIRECTORY, &amp;desktop);
@@ -211,7 +211,7 @@ if (writer.AddEntry(BEntry(folder.Path())) == B_OK)
 			<p>Tracker's Compress (ZipOMatic) uses the writer entry by entry, so it can count, pause and
 			stop between two files. It passes no options, so the level and Solid are the choices of
 			Settings, Archives. The format comes from its Format menu.</p>
-<pre><code>// Compress a selection in the format the person picked ("zip", "tar.gz", "7z", ...).
+<pre><code>// Compress a selection in the format the user picked ("zip", "tar.gz", "7z", ...).
 BArchiveWriter* writer = new BArchiveWriter(&amp;folderRef, "Archive.7z", "7z");
 if (writer-&gt;InitCheck() != B_OK)
 	return writer-&gt;InitCheck();

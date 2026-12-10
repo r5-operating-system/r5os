@@ -40,7 +40,7 @@
 				<li><a href="#picture-bitmap">PictureBitmap()</a> &mdash; Rendering a controller outline bitmap.</li>
 				<li><a href="#feel">Rumble, triggers &amp; motion</a> &mdash; Force feedback, adaptive triggers, and gyro/accel.</li>
 				<li><a href="#motion-view">BGameControllerMotionView</a> &mdash; Live tilt and turn-rate bars.</li>
-				<li><a href="#settings">Where people see it</a> &mdash; Game controllers page in Settings.</li>
+				<li><a href="#settings">Where users see it</a> &mdash; Game controllers page in Settings.</li>
 			</ul>
 		</nav>
 
@@ -84,7 +84,7 @@
 				<code class="inline">BatteryLevel()</code> is a percentage, or -1 when the controller does not
 				report one.</p></div>
 			<div class="member"><div class="sig">game_controller_labels LabelStyle() const;<br>static game_controller_labels LabelStyleFor(uint16 vendorID, uint16 productID);<br>static status_t SetLabelStyle(uint16 vendorID, uint16 productID, game_controller_labels labels);<br>static status_t ResetLabelStyles();</div>
-				<p>The person chooses in Settings whether a controller shows Xbox letters or PlayStation
+				<p>The user chooses in Settings whether a controller shows Xbox letters or PlayStation
 				symbols. A game calls <code class="inline">LabelStyle()</code> so its prompts show the same
 				labels. Only Settings calls the setters.</p></div>
 			<div class="member"><div class="sig">static status_t StartWatching(BMessenger target);<br>static status_t StopWatching(BMessenger target);</div>
@@ -93,12 +93,12 @@
 				unplugged or turned off. Both carry the device name in the string
 				<code class="inline">"device"</code>, so a program never has to poll for controllers.</p></div>
 			<div class="member"><div class="sig">static game_controller_family LayoutFor(uint16 vendorID, uint16 productID);<br>static status_t SetLayout(uint16 vendorID, uint16 productID, game_controller_family layout);</div>
-				<p>In Settings the person can pick a layout for a controller model. That sets the family, and a
+				<p>In Settings the user can pick a layout for a controller model. That sets the family, and a
 				fixed mapping in the order in which that family's own controllers report their buttons.
 				<code class="inline">B_GAME_CONTROLLER_FAMILY_UNKNOWN</code> means automatic, which uses the
 				mapping database. Only Settings calls the setter.</p></div>
 			<div class="member"><div class="sig">static status_t GetSavedMapping(uint16 vendorID, uint16 productID, char* mapping, size_t size);<br>static status_t SetSavedMapping(uint16 vendorID, uint16 productID, const char* mapping);<br>bool HasSavedMapping() const;</div>
-				<p>The person can also map a controller button by button with <em>Set up buttons&hellip;</em> in
+				<p>The user can also map a controller button by button with <em>Set up buttons&hellip;</em> in
 				Settings. The result is saved as text in SDL's mapping keys, for example
 				<code class="inline">"a:b0,b:b1,dpup:h0.1,leftx:a0,"</code>. Buttons and hats are numbered as the
 				raw calls number them, and axes follow the order of <code class="inline">RawAxisValue()</code>.
@@ -255,12 +255,12 @@ game_controller_motion motion;
 		</section>
 
 		<section class="entry" id="settings">
-			<div class="entry-header"><h2 class="plain">Where people see it</h2></div>
+			<div class="entry-header"><h2 class="plain">Where users see it</h2></div>
 			<p>The Game controllers page in Settings, under Devices, lists the controllers in a
 			<a href="appearance-cards.html#BCardStrip">BCardStrip</a> along the bottom. Each has a card with a
 			small picture from <code class="inline">PictureBitmap()</code>. Above the strip is a live test of the
 			chosen controller, with its layout, the choice of button labels and <em>Set up buttons&hellip;</em>,
-			a window that asks the person to press each control in turn. Rumble, Motion and Trigger feedback sit
+			a window that asks the user to press each control in turn. Rumble, Motion and Trigger feedback sit
 			beside the picture, and only appear for a controller that has them. An Xbox controller also gets a
 			<em>Triggers</em> button under Rumble for the motors in its triggers.</p>
 			<p>The battery level shows when the controller puts it in its input report, either as the HID

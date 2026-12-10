@@ -68,8 +68,8 @@
 				<tr><td><code>~/config/add-ons/Settings</code></td><td>One account only (<code>B_USER_ADDONS_DIRECTORY</code>)</td></tr>
 				<tr><td><code>~/config/non-packaged/add-ons/Settings</code></td><td>One account only (<code>B_USER_NONPACKAGED_ADDONS_DIRECTORY</code>)</td></tr>
 			</table>
-			<p><code class="inline">~</code> is the home of the person who runs Settings,
-			<code class="inline">/boot/home/users/&lt;name&gt;</code>. A page there shows only in that person's
+			<p><code class="inline">~</code> is the home of the account that runs Settings,
+			<code class="inline">/boot/home/users/&lt;name&gt;</code>. A page there shows only in that account's
 			Settings. There are no packages in a home, so a page for every account goes in a system folder.</p>
 			<p>A module that fails to load does not stop the others. If two modules have the same identifier,
 			only one is loaded.</p>
@@ -172,7 +172,7 @@ virtual status_t WriteSettings(const char* moduleId, const BMessage&amp; setting
 				<code class="inline">ReadSettings()</code> returns <code class="inline">B_ENTRY_NOT_FOUND</code> and the
 				page uses its defaults.</p></div>
 			<div class="member"><div class="sig">virtual void NotifyChanged(const char* moduleId) = 0;</div>
-				<p>Call it after the person changes a value. The window then calls
+				<p>Call it after the user changes a value. The window then calls
 				<code class="inline">SaveSettings()</code>.</p></div>
 			<div class="member"><div class="sig">virtual bool AdminChangeAllowed() const = 0;</div>
 				<p>True while the lock is open. This is <a href="appearance-settings.html#BAdminLockBar">r5_admin_change_allowed()</a>.</p></div>
