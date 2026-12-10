@@ -27,7 +27,10 @@ Addon IMAP :
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 # libr5storage.so: r5_update_old_home_path() (home layout, 9 Dec 2026).
-	be libmail.so libr5storage.so localestub $(TARGET_NETWORK_LIBS) libbnetapi.so
+# libr5online.so: the password of an account added in Settings > Online
+# accounts, from the key store (10 Dec 2026).
+	be libmail.so libr5storage.so libr5online.so localestub
+		$(TARGET_NETWORK_LIBS) libbnetapi.so
 # SPDX-SnippetEnd
 	shared [ TargetLibsupc++ ] [ TargetLibstdc++ ]
 ;

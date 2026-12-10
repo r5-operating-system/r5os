@@ -24,7 +24,9 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <Catalog.h>
 #include <Collator.h>
+#include <Directory.h>
 #include <FindDirectory.h>
 #include <Font.h>
 #include <FormattingConventions.h>
@@ -32,6 +34,7 @@
 #include <LocaleRoster.h>
 #include <Message.h>
 #include <MutableLocaleRoster.h>
+#include <Node.h>
 #include <Path.h>
 
 #include "Keymap.h"
@@ -259,6 +262,56 @@ UseKeymap(const entry_ref& ref)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	return B_OK;
+}
+
+
+static int
+compare_keymaps(const KeymapChoice* a, const KeymapChoice* b)
+{
+	static BCollator collator;
+	return collator.Compare(a->name.String(), b->name.String());
+}
+
+
+int32
+GetKeymaps(KeymapChoiceList& list)
+{
+	// Moved from the installer's pill (Deskbar's InstallerItems.cpp), so
+	// the pill and the installer's location step show one list (issue
+	// #5222).
+	BPath path;
+	if (find_directory(B_SYSTEM_DATA_DIRECTORY, &path) != B_OK
+		|| path.Append("Keymaps") != B_OK) {
+		return 0;
+	}
+	BDirectory directory(path.Path());
+	int32 added = 0;
+	entry_ref ref;
+	while (directory.GetNextRef(&ref) == B_OK) {
+		KeymapChoice* choice = new KeymapChoice;
+		choice->ref = ref;
+		choice->name = B_TRANSLATE_NOCOLLECT_ALL(ref.name, "KeymapNames",
+			NULL);
+		list.AddItem(choice);
+		added++;
+	}
+	list.SortItems(compare_keymaps);
+	return added;
+}
+
+
+BString
+CurrentKeymapName()
+{
+	BString name;
+	entry_ref ref;
+	if (GetCurrentKeymapRef(ref) == B_OK) {
+		BNode node(&ref);
+		node.ReadAttrString("keymap:name", &name);
+	}
+	if (name.IsEmpty())
+		name = "US-International";
+	return name;
 }
 
 

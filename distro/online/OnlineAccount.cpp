@@ -601,6 +601,27 @@ BOnlineAccountRoster::AddAccount(BOnlineAccount* account,
 
 
 status_t
+BOnlineAccountRoster::SetPassword(const char* id, const char* password)
+{
+	if (id == NULL || password == NULL || password[0] == '\0')
+		return B_BAD_VALUE;
+
+	BOnlineAccount account;
+	status_t status = GetAccount(id, &account);
+	if (status != B_OK)
+		return status;
+	if (account.SignIn() != B_ONLINE_SIGN_IN_PASSWORD)
+		return B_NOT_SUPPORTED;
+
+	status = store_secret(id, "password", password);
+	if (status != B_OK)
+		return status;
+	account.fSignedInSince = real_time_clock_usecs();
+	return _Store(account, false);
+}
+
+
+status_t
 BOnlineAccountRoster::UpdateAccount(const BOnlineAccount& account)
 {
 	if (account.InitCheck() != B_OK || account.fID.IsEmpty())
@@ -842,4 +863,27 @@ r5_online_get_access_token(const char* accountID, const char* service,
 	*token = accessToken;
 	wipe(accessToken);
 	return B_OK;
+}
+
+
+// #pragma mark - r5_online_get_password()
+
+
+status_t
+r5_online_get_password(const char* accountID, const char* service,
+	BString* password)
+{
+	if (accountID == NULL || service == NULL || password == NULL)
+		return B_BAD_VALUE;
+
+	BOnlineAccount account;
+	status_t status = BOnlineAccountRoster::Default()->GetAccount(accountID,
+		&account);
+	if (status != B_OK)
+		return status;
+	if (!account.UsesService(service))
+		return B_NOT_ALLOWED;
+	if (account.SignIn() != B_ONLINE_SIGN_IN_PASSWORD)
+		return B_NOT_SUPPORTED;
+	return load_secret(accountID, "password", *password);
 }

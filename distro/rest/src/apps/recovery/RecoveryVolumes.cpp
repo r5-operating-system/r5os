@@ -426,11 +426,11 @@ recovery_home_owners(const char* root, HomeOwnerList& owners)
 		if (home == "/boot/home")
 			relative = "home";
 		else if (home.StartsWith("/boot/home/users/")) {
-			BString name(home.String() + strlen("/boot/home/users/"));
-			if (name.IsEmpty() || name == "." || name == ".."
-				|| name.FindFirst('/') >= 0) {
+			// One name, not hidden, and never the shared folder
+			// (r5_admin_is_account_home(), 10 Dec 2026).
+			if (!r5_admin_is_account_home(home.String()))
 				continue;
-			}
+			BString name(home.String() + strlen("/boot/home/users/"));
 			relative << "home/users/" << name;
 		} else
 			continue;
