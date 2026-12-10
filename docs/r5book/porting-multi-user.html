@@ -227,8 +227,8 @@
 				filter from <code class="inline">r5_admin_new_input_filter()</code>, which takes only real clicks and
 				keys, mark the messages of its own controls with <code class="inline">r5_admin_mark_local()</code>, and
 				act on a message only when <code class="inline">r5_admin_is_local()</code> is true. In a window that takes
-				no typing, act on a key only when <code class="inline">r5_admin_key_is_down()</code> says it is held down
-				now.</li>
+				no typing, act on a key only when <code class="inline">r5_admin_event_is_real()</code> says input_server
+				sent it from a device.</li>
 			</ul>
 			<p>A program that only needs the person's own rights should not be a root service at all. Run it as the
 			person instead (see the launch_daemon entry below).</p>

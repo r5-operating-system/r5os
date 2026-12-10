@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-10 - Cleanup since the reuse audit: shared calls instead of own copies, R5 names, R5Book catch-up
+
+- **Problem:** a second reuse check, over everything merged after the distro/ reuse audit (2f17bd10c8, 9 Dec), found own copies of calls that already exist, "R5OS" as the product name in six program info texts, and R5Book pages that missed or misnamed calls. Findings table: lead's notes, `cleanup-since-9dec-findings.md`.
+- **What changed:** libr5admin's own `wipe_memory()` is gone; `R5Admin.cpp` calls `BSecurityKit::BSecureBuffer::WipeMemory()`, which it already links. Sendan's own `hex_value()`/`url_decode()` for mailto: links are gone; it calls Haiku's `BUrl::UrlDecode(…, true)` (strict, so a `+` stays a `+`, as RFC 6068 wants; the same result for broken `%` escapes). The `short_info`/`long_info` of Login, AirPlay, the AirPlay tray, VBoxClip, the AirPrint driver and Settings say "R5", not "R5OS" (signatures and copyright lines unchanged). `R5Admin.h` notes that `r5_admin_proxy_add_route()` has no caller in R5 yet and stays, as a shipped call. R5Book: `r5_admin_key_is_down()` (never merged) is now `r5_admin_event_is_real()` in "Porting to multi-user"; `r5_fill_round_rect()`/`r5_fill_ellipse()` are on the Appearance effects page and `r5_deskbar_tray_look()`/`r5_tray_look_update()` on the Icons Kit page.
+- **Checked, nothing to do:** none of the 289 changed Haiku copies in `distro/` (plus 11 in `distro/user-paths`) is equal to Haiku's file once SPDX lines are left out, and no two `distro/` trees write the same Haiku file.
+- **Left for after the open pull requests (#5209-#5213):** the computer-file request that 8 places build by hand (to use `r5_admin_write_machine_file()`, which moves to libr5admin), the account-home rule written about 10 times (new `r5_admin_is_account_home()`), the account dialogs' own wipe (to `BSecureBuffer`), the private mail-folder step written 4 times, leftover "14 GB" texts, and an R5Book page for the Online Kit.
+- **Tested:** not built, not run (the lead builds).
 ## 2026-12-10 - Night round of 9 Dec: built and checked in QEMU before the merge
 
 - **What:** the round's pull requests (#5130, #5133, #5173, #5176-#5178, #5180-#5190, #5193, #5194, #5198) were reviewed twice by fresh sessions, the findings fixed in the same pull requests, and all of them built together as one image (lead build w42e, `@r5-anyboot`, whole build, jam exit 0). #5134 stays open: it needs the libdrm and Mesa package rebuild.

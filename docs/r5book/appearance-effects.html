@@ -35,7 +35,7 @@
 		<nav class="on-this-page" aria-label="On this page">
 			<h3>What is in this page</h3>
 			<ul>
-				<li><a href="#functions">Functions</a> &mdash; <code class="inline">r5_screen_draw()</code>, <code class="inline">r5_screen_caption()</code>, and <code class="inline">r5_avatar_draw()</code>.</li>
+				<li><a href="#functions">Functions</a> &mdash; <code class="inline">r5_screen_draw()</code>, <code class="inline">r5_screen_caption()</code>, <code class="inline">r5_avatar_draw()</code>, and <code class="inline">r5_fill_round_rect()</code>.</li>
 				<li><a href="#window-effects">Window effects</a> &mdash; Desktop shadows, animations, and frosted glass hints.</li>
 			</ul>
 		</nav>
@@ -78,6 +78,16 @@ float r5_avatar_icon_side(float circleSide);</div>
 				with <code class="inline">B_PIXEL_ALPHA</code> and <code class="inline">B_ALPHA_OVERLAY</code>. To keep
 				icons sharp, render them at <code class="inline">roundf()</code> of the size you show them at, and
 				render them again when <code class="inline">B_FONTS_UPDATED</code> arrives.</p></div>
+			<div class="member"><div class="sig">void r5_fill_round_rect(BView* view, BRect rect, float xRadius, float yRadius);
+void r5_fill_ellipse(BView* view, BRect rect);
+void r5_fill_ellipse(BView* view, BPoint center, float xRadius, float yRadius);</div>
+				<p>Fill a round rect or an ellipse in the view's high color with a smooth edge, on a panel and on
+				glass alike. They draw with <code class="inline">B_OP_ALPHA</code>, so the edge is blended with what
+				is already in the view; in the default <code class="inline">B_OP_COPY</code> it would be blended with
+				the low color and leave light or dark corners. The drawing and blending modes are put back afterwards.
+				A radius of 0 fills a square rect. Draw a line round a round shape the same way, not with a 1 pixel
+				<code class="inline">StrokeRoundRect()</code>: fill the shape in the line colour, then fill it again
+				inset by the line width (radius minus the width) in the face colour.</p></div>
 
 			<div class="member"><div class="sig">status_t r5_replace_file(const char* path, const void* data, size_t size);</div>
 				<p>Added 30 Nov 2026. Replaces a whole file in a way that a crash or a power cut cannot leave
