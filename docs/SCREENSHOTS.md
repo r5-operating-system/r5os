@@ -40,6 +40,7 @@ scripts/qemu-screenshots.py <copy of r5-os.image> generated/shots-<build> [welco
 | `glassy` | Writan's glass menu bar, toolbar and side panel over a photo in ShowImage, strength Glassy |
 | `terminal` | Terminal |
 | `vulkan` | VulkanTeapot in front of About R5, overlapping its left edge |
+| `vkquake2-first-start` | vkQuake II's first start, which offers the demo |
 | `vkquake2` | vkQuake II in the game, on the demo's first map (demo1), with the official Quake II demo data. Website caption: "Quake II © 1997–2001 id Software, Inc. Quake is a trademark of id Software / ZeniMax Media. R5 is not affiliated with them." |
 | `about` | About R5 |
 | `settings-<page>` | Information, Display, Power, Game controllers, Notifications, Network, Wi-Fi, Bluetooth, Accounts, Wallpaper, Desktop and Deskbar, What's new |

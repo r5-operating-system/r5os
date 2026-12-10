@@ -638,13 +638,25 @@ if want graphics; then
 	quit $ST
 	tidy
 
+	# vkQuake II's first start, which offers the demo: taken while the game
+	# has no data yet, then closed.
+	if start /boot/system/apps/vkQuake2/vkQuake2; then
+		expect "$Q2"
+		both vkquake2-first-start
+		quit $Q2
+	fi
+	tidy
+
 	# vkQuake II in the game. The host downloaded the official Quake II demo
 	# (the one the first start offers), checked its SHA-256, and planted its
 	# pak0.pak in shots-demo/q2 with the map to open. It goes where the
-	# first start puts it (<settings>/vkQuake2/baseq2), so the game starts
-	# at once; an autoexec.cfg there opens the map, and the console closes
-	# by itself when the level is loaded. Without the demo there is no
-	# shot: a console is no picture of the game.
+	# first start puts it: r5_get_settings_dir() is B_USER_SETTINGS_DIRECTORY
+	# plus "vkQuake2" (vkQuake2 fork, r5/r5_app.cpp, at the commit in
+	# distro/vkquake2/vkquake2.ref), and r5_find_existing_game_data() looks
+	# for pak0.pak in its baseq2. The game then starts at once with that
+	# folder as basedir; an autoexec.cfg there opens the map, and the
+	# console closes by itself when the level is loaded. Without the demo
+	# there is no shot: a console is no picture of the game.
 	q2=/boot/home/users/user/shots-demo/q2
 	if [ -f "$q2/pak0.pak" ] && [ -f "$q2/map" ]; then
 		level=$(cat "$q2/map")
