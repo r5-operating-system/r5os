@@ -66,15 +66,6 @@ static const ssize_t kMaxRequest = kR5AdminMaxRequest;
 namespace {
 
 
-static void
-wipe_memory(void* data, size_t size)
-{
-	volatile uint8* p = static_cast<volatile uint8*>(data);
-	for (size_t i = 0; i < size; i++)
-		p[i] = 0;
-}
-
-
 // Every value of a request where the message keeps it: a request may hold
 // a password or a derived key, and a BMessage frees its data without
 // wiping it.
@@ -144,7 +135,7 @@ answer(port_id replyPort, team_id senderTeam, BMessage& reply)
 	}
 	// Accounts and privilege audit P21 (9 Dec 2026): an answer may carry a
 	// secret (a key handed to Login); wiped before it is freed.
-	wipe_memory(buffer, size);
+	BSecurityKit::BSecureBuffer::WipeMemory(buffer, size);
 	free(buffer);
 }
 
@@ -187,7 +178,7 @@ read_requests(void* data)
 		if (buffer == NULL || read != (ssize_t)info.size
 			|| code != kRequestCode) {
 			if (buffer != NULL) {
-				wipe_memory(buffer, info.size);
+				BSecurityKit::BSecureBuffer::WipeMemory(buffer, info.size);
 				free(buffer);
 			}
 			continue;
@@ -196,7 +187,7 @@ read_requests(void* data)
 		BMessage request;
 		status = request.Unflatten(buffer);
 		// Requests may hold a password or derived key: wipe before freeing.
-		wipe_memory(buffer, info.size);
+		BSecurityKit::BSecureBuffer::WipeMemory(buffer, info.size);
 		free(buffer);
 		if (status != B_OK)
 			continue;
@@ -526,6 +517,7 @@ r5_admin_set_owner(int fd, uid_t uid, gid_t gid, mode_t mode)
 // AccountAdmin.h. A value that shipped does not change.
 static const uint32 kMsgAdminElevate = 'r5ev';
 static const uint32 kMsgAdminElevateStatus = 'r5es';
+static const uint32 kMsgAdminWriteMachineFile = 'r5mw';
 static const char* kGrantFile = "/boot/system/settings/r5-machine-unlock";
 static const char* kLoginSignature = "application/x-vnd.Haiku-Login";
 static const bigtime_t kElevatePoll = 250000;
@@ -2179,7 +2171,7 @@ r5_admin_proxy_start(port_id publicPort, port_id innerPort,
 	}
 
 	if (pthread_mutex_init(&proxy->lock, NULL) != 0) {
-		wipe_memory(proxy->secret, kProxySecretSize);
+		BSecurityKit::BSecureBuffer::WipeMemory(proxy->secret, kProxySecretSize);
 		delete proxy;
 		return B_NO_MEMORY;
 	}
@@ -2189,7 +2181,7 @@ r5_admin_proxy_start(port_id publicPort, port_id innerPort,
 	if (proxy->thread < 0) {
 		status = proxy->thread;
 		pthread_mutex_destroy(&proxy->lock);
-		wipe_memory(proxy->secret, kProxySecretSize);
+		BSecurityKit::BSecureBuffer::WipeMemory(proxy->secret, kProxySecretSize);
 		delete proxy;
 		return status;
 	}
@@ -2264,7 +2256,7 @@ r5_admin_proxy_stop(r5_admin_proxy* proxy)
 	status_t result;
 	wait_for_thread(proxy->thread, &result);
 	pthread_mutex_destroy(&proxy->lock);
-	wipe_memory(proxy->secret, kProxySecretSize);
+	BSecurityKit::BSecureBuffer::WipeMemory(proxy->secret, kProxySecretSize);
 	delete proxy;
 }
 
@@ -2331,6 +2323,36 @@ r5_admin_event_is_real(const BMessage* message)
 	pthread_mutex_unlock(&sInputServerAdminLock);
 
 	return status == B_OK && reply.GetInt32("status", B_ERROR) == B_OK;
+}
+
+
+// Added 10 Dec 2026 (issue #5196).
+status_t
+r5_admin_write_machine_file(const char* target, const void* data, size_t size,
+	BString& error)
+{
+	error.Truncate(0);
+	if (target == NULL || target[0] == '\0' || (data == NULL && size > 0))
+		return B_BAD_VALUE;
+
+	BMessenger login(kLoginSignature);
+	if (!login.IsValid())
+		return B_NAME_NOT_FOUND;
+
+	BMessage request(kMsgAdminWriteMachineFile);
+	request.AddString("target", target);
+	request.AddData("data", B_RAW_TYPE, data, size);
+	BMessage reply;
+	status_t status = r5_admin_send(login, &request, &reply);
+	if (status != B_OK)
+		return status;
+	status = reply.GetInt32("error", B_ERROR);
+	if (status != B_OK) {
+		const char* text = NULL;
+		if (reply.FindString("text", &text) == B_OK && text != NULL)
+			error = text;
+	}
+	return status;
 }
 
 
