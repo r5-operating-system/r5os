@@ -390,6 +390,15 @@ r5_button_set_glyph(restart, R5_GLYPH_RESTART);</pre>
 				is always classic. These calls are in <code class="inline">libr5ui.so</code>.</p>
 			</div>
 
+			<div class="member">
+				<div class="sig">struct r5_tray_look { r5_tray_style style; rgb_color color; };<br>r5_tray_look r5_deskbar_tray_look();<br>bool r5_tray_look_update(r5_tray_look* look, const BMessage* message);</div>
+				<p>The style and the colour together, as one item keeps them. Take
+				<code class="inline">r5_deskbar_tray_look()</code> in <code class="inline">AttachedToWindow()</code>,
+				pass each <code class="inline">R5_DESKBAR_TRAY_STYLE_CHANGED</code> to
+				<code class="inline">r5_tray_look_update()</code>, which returns true when the message changed your
+				copy, and draw from that copy. Then the style and the colour always belong to each other.</p>
+			</div>
+
 <pre class="code"><span class="k">void</span>
 MyTrayView::Draw(BRect)
 {

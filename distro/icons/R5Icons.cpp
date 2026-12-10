@@ -1328,6 +1328,15 @@ status_t
 r5_icon_apply_overlay(BBitmap* icon, const uint8* data, size_t size,
 	float fraction)
 {
+	return r5_icon_apply_overlay_at(icon, data, size, fraction,
+		R5_ICON_CORNER_BOTTOM_RIGHT);
+}
+
+
+status_t
+r5_icon_apply_overlay_at(BBitmap* icon, const uint8* data, size_t size,
+	float fraction, r5_icon_corner corner)
+{
 	if (icon == NULL || icon->ColorSpace() != B_RGBA32 || data == NULL
 		|| size == 0 || fraction <= 0 || fraction > 1) {
 		return B_BAD_VALUE;
@@ -1344,9 +1353,13 @@ r5_icon_apply_overlay(BBitmap* icon, const uint8* data, size_t size,
 	if (status != B_OK)
 		return status;
 
-	// Blended over the lower right corner.
-	int32 left = width - side;
-	int32 top = height - side;
+	// Blended over the chosen corner.
+	bool right = corner == R5_ICON_CORNER_TOP_RIGHT
+		|| corner == R5_ICON_CORNER_BOTTOM_RIGHT;
+	bool bottom = corner == R5_ICON_CORNER_BOTTOM_LEFT
+		|| corner == R5_ICON_CORNER_BOTTOM_RIGHT;
+	int32 left = right ? width - side : 0;
+	int32 top = bottom ? height - side : 0;
 	uint8* dstRow = (uint8*)icon->Bits() + top * icon->BytesPerRow()
 		+ left * 4;
 	const uint8* srcRow = (const uint8*)overlay.Bits();

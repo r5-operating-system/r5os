@@ -91,7 +91,7 @@ static const int32 kMaxFlattenedRuns = 1000000;
 	The same checks as BDocumentKit::unflatten_run_array(), which this
 	library does not link. NULL when the data are not runs.
 */
-text_run_array*
+static text_run_array*
 checked_run_array(const void* data, ssize_t size)
 {
 	if (data == NULL || size < (ssize_t)kFlattenedRunsHeader)
@@ -126,7 +126,7 @@ checked_run_array(const void* data, ssize_t size)
 
 
 //! BMessage::Unflatten(const char*) believes the size in the data.
-status_t
+static status_t
 unflatten_bounded(BMessage* message, const void* data, ssize_t size)
 {
 	BMemoryIO io(data, size);

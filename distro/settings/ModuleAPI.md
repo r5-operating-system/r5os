@@ -15,7 +15,7 @@ Put the module in its own directory and build it with the `Addon` rule. Install 
 - `~/config/add-ons/Settings`
 - `~/config/non-packaged/add-ons/Settings`
 
-`~` is the home of the person who runs Settings (`find_directory(B_USER_ADDONS_DIRECTORY)` and `B_USER_NONPACKAGED_ADDONS_DIRECTORY` in `SettingsManager.cpp`), `/boot/home/users/<name>` since 9 Dec 2026. A page there shows only in that person's Settings.
+`~` is the home of the account that runs Settings (`find_directory(B_USER_ADDONS_DIRECTORY)` and `B_USER_NONPACKAGED_ADDONS_DIRECTORY` in `SettingsManager.cpp`), `/boot/home/users/<name>` since 9 Dec 2026. A page there shows only in that account's Settings.
 
 The pages of the image are in `/boot/system/add-ons/Settings`, in the regular and the minimum image alike:
 
@@ -34,6 +34,7 @@ The pages of the image are in `/boot/system/add-ons/Settings`, in the regular an
 | `settings_keyboard` | Keyboard (opens Keymap) | `LegacyKeyboard.cpp`, `LegacyPages.cpp` |
 | `settings_mouse` | Mouse (opens Input) | `LegacyMouse.cpp`, `LegacyPages.cpp` |
 | `settings_notifications` | Notifications | `NotificationsModule.cpp` |
+| `settings_online` | Online accounts (`docs/design/MAIL.md`; regular image only) | `OnlineModule.cpp`, `OnlinePage.cpp`, `ServerLookup.cpp` |
 | `settings_power` | Power | `PowerModule.cpp` |
 | `settings_printers` | Printers (docs/PRINTERS.md) | `PrintersModule.cpp`, `PrintersPage.cpp`, `PrintersWindows.cpp` |
 | `settings_sound` | Sound (opens Sounds) | `LegacySound.cpp`, `LegacyPages.cpp` |

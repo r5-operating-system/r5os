@@ -320,9 +320,12 @@ bool		r5_is_external_disk(const BDiskDevice* device);
 // path in it that is not under /boot/home/users or /boot/home/Shared.
 // Then "path" becomes the same place in the home of the person this
 // program runs as (find_directory(B_USER_DIRECTORY)), where the move to
-// /boot/home/users/<name> put it, and the result is true. Any other path
-// stays as it is, and the result is false. Reads nothing on disk but the
-// home's location.
+// /boot/home/users/<name> put it, and the result is true. Extended 10 Dec
+// 2026, before the first release (owner): also maps the old shared folder;
+// /boot/home/Shared, or a path in it, becomes the same place in
+// /boot/home/users/Shared, and the result is true. Any other path stays as
+// it is, and the result is false. Reads nothing on disk but the home's
+// location.
 bool		r5_update_old_home_path(BString& path);
 
 

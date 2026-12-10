@@ -159,8 +159,16 @@ r5_update_old_home_path(BString& path)
 		|| (path.Length() > oldLength && path.ByteAt(oldLength) != '/'))
 		return false;
 	BString rest(path.String() + oldLength);
-	if (rest == "/users" || rest.StartsWith("/users/") || rest == "/Shared"
-		|| rest.StartsWith("/Shared/"))
+	// Extended 10 Dec 2026, before the first release (owner): the shared
+	// folder moved from /boot/home/Shared to /boot/home/users/Shared, and
+	// the old place is no link.
+	if (rest == "/Shared" || rest.StartsWith("/Shared/")) {
+		BString updated("/boot/home/users");
+		updated << rest;
+		path = updated;
+		return true;
+	}
+	if (rest == "/users" || rest.StartsWith("/users/"))
 		return false;
 
 	BPath home;

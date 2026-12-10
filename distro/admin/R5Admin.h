@@ -262,9 +262,10 @@ bool		r5_admin_valid_real_name(const char* realName);
 // Added 7 Dec 2026 (the R5 installer). The same rule as
 // r5_admin_valid_login_name(), with the reason: B_OK for a valid name,
 // B_NAME_IN_USE for a name kept for the system (root, sshd, ftp, nobody,
-// guest, shared, admin, user, and since 9 Dec 2026 users, wheel, party),
-// B_BAD_VALUE for a name that breaks the
-// format, and for NULL. It does not look whether the name is taken.
+// guest, shared, admin, user, and since 9 Dec 2026 users, wheel, party;
+// since 10 Dec 2026 "shared" in any capitalisation, the name of the
+// shared folder in R5_ACCOUNT_HOMES_PATH), B_BAD_VALUE for a name that
+// breaks the format, and for NULL. It does not look whether the name is taken.
 // r5_admin_valid_login_name() is true exactly when this gives B_OK.
 status_t	r5_admin_check_login_name(const char* name);
 
@@ -436,7 +437,8 @@ status_t	r5_admin_proxy_start(port_id publicPort, port_id innerPort,
 // Messages for the handler with token "handlerToken" (a BMessenger made
 // for that handler, BMessage::Private::GetTarget()) go to "port" instead
 // of "innerPort": for a second looper behind the same public port. At most
-// eight routes.
+// eight routes. No program in R5 itself calls this yet (10 Dec 2026); it
+// stays, because a call that shipped in libr5admin does not go away.
 status_t	r5_admin_proxy_add_route(r5_admin_proxy* proxy,
 				int32 handlerToken, port_id port);
 // True when "message" came through this proxy; "sender" then gets the uid,
@@ -469,5 +471,36 @@ bool		r5_add_on_path_is_trusted(const char* path);
 // agent gave back has no id. False when input_server cannot be asked (fails
 // closed). Any caller, any uid.
 bool		r5_admin_event_is_real(const BMessage* message);
+
+// Added 10 Dec 2026 (issue #5196), at the end. Replaces one settings file of
+// the computer under /boot/system/settings through Login's admin port
+// (kMsgAdminWriteMachineFile), where the kernel names the sender: Login
+// writes it for uid 0 or a team with a grant (a Yes in the administrator
+// prompt), and only the files it knows. "target" is the path under that
+// folder, such as "networktime settings"; "data" and "size" are the whole
+// new file. Login's text, when it gives one, goes to "error". B_NAME_NOT_FOUND
+// when Sign in does not run. Any caller, any uid.
+status_t	r5_admin_write_machine_file(const char* target, const void* data,
+				size_t size, BString& error);
+
+// Added 10 Dec 2026 (the shared folder, docs/MULTIUSER.md). Where the
+// people live: every account has R5_ACCOUNT_HOMES_PATH/<name>, and the
+// folder for everyone, the guest included, is R5_SHARED_FOLDER_PATH (mode
+// 01777), next to the homes like /Users/Shared on a Mac. Login moves the
+// old /boot/home/Shared there; the old place is no link. "shared" is no
+// login name (r5_admin_check_login_name()).
+#define R5_ACCOUNT_HOMES_PATH	"/boot/home/users"
+#define R5_SHARED_FOLDER_PATH	"/boot/home/users/Shared"
+
+// Added 10 Dec 2026, at the end. True when "home" is where an account
+// lives: R5_ACCOUNT_HOMES_PATH/<name>, with <name> one path part that does
+// not start with a dot, or /boot/home itself (the administrator of a disk
+// from before the home layout of 9 Dec 2026, until its first sign-in moves
+// it). False for the shared folder (its name in any capitalisation), for
+// R5_ACCOUNT_HOMES_PATH itself, a path with a further folder or a trailing
+// slash, and NULL. Only the text is looked at, not the disk or the passwd
+// file: code that walks R5_ACCOUNT_HOMES_PATH or reads a passwd line asks
+// this before it treats a folder as somebody's home. Any caller, any uid.
+bool		r5_admin_is_account_home(const char* home);
 
 #endif	// R5_ADMIN_H

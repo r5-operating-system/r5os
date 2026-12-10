@@ -2095,6 +2095,31 @@ LoginApp::_LaunchSessionHooks(const char* login)
 	}
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Startup programs (issue #5196, owner, 10 Dec 2026): they run as the
+	// person who signs in, with that person's own settings, like startup
+	// programs on Windows and macOS. They were the jobs LaunchBox and
+	// x-vnd.Be-POST of the launch target "desktop", which Sign in never
+	// starts. r5-desktop tests the setting after it became the person
+	// (--if-setting), so root never reads it. Every person who signs in,
+	// also a second one with fast user switching, gets their own; they stop
+	// with the person's other teams at log out (stop_teams_of_uid()).
+	// Not in Safe mode, like the jobs' no_safemode.
+	if (!is_safe_mode()) {
+		status = _LaunchSessionAppFor(login, "--if-setting",
+			"LaunchBox/main_settings", "autostart", "/system/apps/LaunchBox");
+		if (status != B_OK)
+			r5_session_log("LaunchBox: %s", strerror(status));
+		status = _LaunchSessionAppFor(login, "--if-setting",
+			"Mail/new_mail_daemon", "DaemonAutoStarts",
+			"/system/servers/mail_daemon");
+		if (status != B_OK)
+			r5_session_log("mail_daemon: %s", strerror(status));
+	}
+// SPDX-SnippetEnd
+
 	BPath home;
 	if (_SessionHomeFor(login, home) != B_OK)
 		return;

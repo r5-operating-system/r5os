@@ -40,7 +40,10 @@ $mkdir -p "${tPrefix}home/users"
 $r5Mv "${tPrefix}r5-home-skeleton" "${tPrefix}home/users/user"
 # Haiku's "Home" link on the Desktop points at /boot/home. It now points
 # one folder up from the Desktop, so it stays right when the Installer
-# renames users/user to the person's login name.
+# renames users/user to the person's login name. The image makes it as
+# root; Login gives the whole home, its links too, to the account at the
+# first Sign in (own_root_home()), and at every Sign in a Home or Shared
+# link with the expected target (ensure_desktop_links()).
 $rm -f "${tPrefix}home/users/user/Desktop/Home"
 $ln -s .. "${tPrefix}home/users/user/Desktop/Home"
 # Haiku's kernel settings file belongs to the computer:
@@ -85,8 +88,11 @@ if [ -n "$r5ProductChannel" ]; then
 	rm -f "$r5ChannelFile"
 fi
 
-echo "R5: creating /boot/home/Shared"
-$mkdir -p "${tPrefix}home/Shared"
+# The shared folder is next to the homes (10 Dec 2026), like /Users/Shared
+# on a Mac. /boot/home holds no compatibility links. Login sets mode 01777
+# at every start (ensure_shared_folder()).
+echo "R5: creating /boot/home/users/Shared"
+$mkdir -p "${tPrefix}home/users/Shared"
 
 # The live-medium marker (Try R5) is not written here: only the stick image
 # gets it, from r5_late_live_medium (installer audit H1).

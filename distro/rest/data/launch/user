@@ -47,38 +47,21 @@ target desktop {
 	}
 # SPDX-SnippetEnd
 
-	job x-vnd.Haiku-LaunchBox {
-		launch /system/apps/LaunchBox
-		if setting ~/config/settings/LaunchBox/main_settings autostart
-		legacy
-		no_safemode
-	}
-
-	service x-vnd.Be-POST {
-		launch /system/servers/mail_daemon
-		if setting ~/config/settings/Mail/new_mail_daemon DaemonAutoStarts
-		no_safemode
-	}
-
-	job user-bootscript {
-		launch /bin/sh ~/config/settings/boot/UserBootscript
-	}
-
-	job check-daylight-saving-time {
-		launch /system/bin/dstcheck
-	}
-
-	job update-time {
-		launch /system/preferences/Time --update
-		if setting ~/config/settings/networktime\ settings "synchronize at boot"
-		on network_available
-	}
-
-	job first-login {
-		launch /bin/sh /system/boot/PostInstallScript "first login" ~/config/settings/first_login /boot/system/boot/first-login
-		if file_exists ~/config/settings/first_login
-		requires x-vnd.Be-TSKB
-	}
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	# Startup programs (issue #5196, owner, 10 Dec 2026). Haiku's jobs
+	# LaunchBox, x-vnd.Be-POST (mail_daemon), user-bootscript,
+	# check-daylight-saving-time, update-time and first-login were here.
+	# This target runs in launch_daemon's uid 0 session, and Sign in never
+	# starts it, so they never ran, and their "~" was root's home. Login
+	# now starts them for every person who signs in, as that person, with
+	# that person's settings (_LaunchSessionHooks()): LaunchBox and
+	# mail_daemon when the person turned them on, UserBootscript, dstcheck
+	# and the first login script. The time sync at boot sets the clock of
+	# the computer: it is a system job with the computer's setting
+	# (data/launch/r5-time).
+# SPDX-SnippetEnd
 
 	job create-installer-link {
 		# When run from a read-only medium a.k.a. live desktop

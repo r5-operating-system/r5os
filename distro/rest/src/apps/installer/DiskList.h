@@ -37,6 +37,12 @@ struct InstallPartition {
 			bool				hasFiles;
 				// something that will be erased: a file system, or contents
 				// that cannot be read (encrypted, or not known to R5)
+			bool				tooSmall;
+				// gray only because it is smaller than neededSize
+			off_t				neededSize;
+				// the smallest size that fits at this place
+				// (install_partition_needed()); the card says it when
+				// tooSmall
 };
 
 
@@ -68,6 +74,14 @@ struct InstallDisk {
 			bool				hasESP;
 				// a GUID partition map with an EFI system partition
 			bool				selectable;
+				// erasing it fits (install_erased_disk_fits())
+			off_t				neededSize;
+				// the smallest disk that erasing takes
+				// (install_erased_disk_needed()); a gray card says it
+			off_t				partitionNeeded;
+				// the smallest partition or free space that "Choose a
+				// partition myself" takes on this disk
+				// (install_partition_needed())
 			float				systemFraction;
 			float				usedFraction;
 			BBitmap*			icon;
@@ -128,7 +142,7 @@ bool install_partition_usable(BPartition* partition);
 off_t install_minimum_floor();
 // The R5 recovery partition already on the disk (an earlier R5's, of the
 // size the installer makes), or -1. "Choose a partition myself" uses it
-// again; without one the choice must hold 14 GB more for a new one
+// again; without one the choice must hold 6 GB more for a new one
 // (docs/design/INSTALLER.md, section 16).
 partition_id install_find_recovery(BDiskDevice& device);
 // Up to the next 1 MiB boundary, as Windows and Linux align partitions.
@@ -136,7 +150,7 @@ off_t install_align_up(off_t offset);
 // Down to the 1 MiB boundary before it.
 off_t install_align_down(off_t offset);
 // The bytes R5's partition gets in the space of "size" bytes at "offset"
-// when a new recovery partition of 14 GB takes the end of it, both on
+// when a new recovery partition of 6 GB takes the end of it, both on
 // 1 MiB boundaries, exactly as WorkerThread::_CreateR5AndRecovery() places
 // them. 0 or less when they do not fit (installer and recovery audit A2).
 off_t install_room_next_to_recovery(off_t offset, off_t size);
@@ -147,6 +161,16 @@ off_t install_room_next_to_recovery(off_t offset, off_t size);
 // WorkerThread::_PrepareWholeDisk() lays the disk out. The window and the
 // worker use the same rule, and the worker checks it before it erases.
 bool install_erased_disk_fits(off_t diskSize, off_t minimum);
+// The smallest disk that install_erased_disk_fits() takes for "minimum":
+// the number a gray disk card shows (#5199).
+off_t install_erased_disk_needed(off_t minimum);
+// The smallest partition or free space at "offset" that "Choose a partition
+// myself" takes: "minimum" when the disk has a recovery partition to use
+// again, else room for R5 and a new recovery partition, with the 1 MiB
+// boundaries of install_room_next_to_recovery(). The number a gray
+// partition card shows (#5199).
+off_t install_partition_needed(off_t offset, off_t minimum,
+	bool hasRecovery);
 // R5's partition as the installer lays it out: the partition of R5's
 // partition type right before "recovery", the recovery partition, in the
 // same partition map, with nothing between them. Its file system may be
@@ -159,7 +183,7 @@ BString install_size_string(off_t bytes);
 // "Samsung SSD 980 · " before \a rest, or \a rest alone when the disk gives
 // no model name (owner, 7 Dec 2026).
 BString install_with_model(const InstallDisk* disk, const BString& rest);
-// "Samsung SSD 980, 476.9 GiB", or the size alone: the parenthesis of the
+// "Samsung SSD 980, 476.9 GB", or the size alone: the parenthesis of the
 // erase alert.
 BString install_disk_detail(const InstallDisk* disk);
 

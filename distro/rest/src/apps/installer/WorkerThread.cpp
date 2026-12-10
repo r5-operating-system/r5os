@@ -42,6 +42,11 @@
 #include <List.h>
 // SPDX-SnippetEnd
 #include <Locale.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <DataIO.h>
+// SPDX-SnippetEnd
 #include <Message.h>
 #include <Messenger.h>
 #include <Path.h>
@@ -177,19 +182,21 @@ public:
 			for (int i = 0; kEmptyFolders[i] != NULL; i++)
 				fEmptyFolders.insert(kEmptyFolders[i]);
 
-			// /boot/home: Shared, and the home of the image's account
-			// (home/users/user, home layout of 9 Dec 2026) with the image's
-			// folders, and of the files only the person's language and
-			// keyboard (_CarrySettings() takes them too). sudo_server gives
-			// that folder the new name. Everything else the live session
-			// wrote (browser, mail, shell history, ~/.ssh, Desktop files)
-			// and the homes of the people made on the medium (their account
-			// lines are left out by sudo_server, kMsgSudoInstallAccount)
-			// stay on the medium. Folders under these come along empty.
-			// The kernel driver settings are in system/settings now.
+			// /boot/home: Shared (home/users/Shared since 10 Dec 2026; Login
+			// moves an old home/Shared there), and the home of the
+			// image's account (home/users/user, home layout of 9 Dec 2026)
+			// with the image's folders, and of the files only the person's
+			// language and keyboard (_CarrySettings() takes them too).
+			// sudo_server gives that folder the new name. Everything else
+			// the live session wrote (browser, mail, shell history, ~/.ssh,
+			// Desktop files) and the homes of the people made on the
+			// medium (their account lines are left out by sudo_server,
+			// kMsgSudoInstallAccount) stay on the medium. Folders under
+			// these come along empty. The kernel driver settings are in
+			// system/settings now.
 			static const char* const kHomeKept[] = {
-				"home/Shared",
 				"home/users",
+				"home/users/Shared",
 				"home/users/user",
 				"home/users/user/Desktop",
 				"home/users/user/mail",
@@ -515,6 +522,11 @@ WorkerThread::_LaunchFinishScript(BPath &path)
 	BDirectory users(BPath(path.Path(), "home/users").Path());
 	BEntry home;
 	while (users.InitCheck() == B_OK && users.GetNextEntry(&home) == B_OK) {
+		// Only the homes, not the shared folder next to them (10 Dec 2026).
+		BString name(R5_ACCOUNT_HOMES_PATH "/");
+		name << home.Name();
+		if (!r5_admin_is_account_home(name.String()))
+			continue;
 		BPath homePath;
 		if (home.GetPath(&homePath) != B_OK)
 			continue;
@@ -700,6 +712,9 @@ static const char* kR5KeptServicesPath
 // 9 Dec 2026: every person under /boot/home/users).
 static const char* kR5AdminHome = "/boot/home/users/user";
 static const char* kR5PeopleHomes = "/boot/home/users";
+// The what of Time's network time settings (NetworkTimeView.h,
+// kMsgNetworkTimeSettings).
+static const uint32 kNetworkTimeSettings = 'ntst';
 
 
 /*!	Cancels the modifications of a disk unless they were committed, as
@@ -998,7 +1013,7 @@ WorkerThread::_UnmountAll(BDiskDevice& device)
 
 
 /*!	Erase a disk: a GUID partition map, an EFI partition (FAT32, 256 MiB),
-	BFS for R5, and the recovery partition of 14 GB at the end of the disk
+	BFS for R5, and the recovery partition of 6 GB at the end of the disk
 	(docs/design/INSTALLER.md, sections 5 and 16). The recovery partition
 	gets its file system in _SetUpRecovery().
 */
@@ -1165,7 +1180,7 @@ WorkerThread::_PrepareWholeDisk(partition_id deviceID, off_t minimum,
 }
 
 
-/*!	R5's BFS partition from \a offset, and the recovery partition of 14 GB
+/*!	R5's BFS partition from \a offset, and the recovery partition of 6 GB
 	after it, at the end of the space of \a size bytes (docs/design/
 	INSTALLER.md, section 16). R5 gets at least \a minimum bytes, or nothing
 	is made. Both start and end on a 1 MiB boundary. R5's file system is
@@ -1214,7 +1229,7 @@ WorkerThread::_CreateR5AndRecovery(BDiskDevice& device, const char* step,
 /*!	"Choose a partition myself": BFS on an existing BFS or empty partition,
 	or a new BFS partition in free space. The recovery partition of an
 	earlier R5 on this disk is used again; without one, the chosen
-	partition or free space must be 14 GB larger, and the recovery
+	partition or free space must be 6 GB larger, and the recovery
 	partition takes its end (owner, 8 Dec 2026, docs/design/INSTALLER.md,
 	section 16).
 */
@@ -1285,9 +1300,12 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 	partition_id existingRecovery = install_find_recovery(device);
 	off_t needed = existingRecovery >= 0
 		? minimum : minimum + R5_RECOVERY_PARTITION_SIZE;
-	install_log("Partition: %s", existingRecovery >= 0
-		? "the disk's recovery partition is used again"
-		: "the recovery partition takes 14 GB of the choice");
+	if (existingRecovery >= 0)
+		install_log("Partition: the disk's recovery partition is used again");
+	else {
+		install_log("Partition: the recovery partition takes %" B_PRIdOFF
+			" bytes of the choice", (off_t)R5_RECOVERY_PARTITION_SIZE);
+	}
 
 	if (mode == R5_INSTALL_PARTITION) {
 		partition_id id = choices.GetInt32("partition", -1);
@@ -1857,6 +1875,122 @@ WorkerThread::_CarrySettings(const BPath& targetDirectory, const char* login)
 }
 
 
+// Writes one settings file in \a folder; it belongs to the owner of the
+// folder, as the files _CarrySettings() copies.
+static status_t
+write_settings_file(const BPath& folder, const char* name, const void* data,
+	size_t size)
+{
+	struct stat folderStat;
+	bool haveFolder = lstat(folder.Path(), &folderStat) == 0;
+	BPath path(folder.Path(), name);
+	BFile file(path.Path(), B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY);
+	status_t status = file.InitCheck();
+	if (status != B_OK)
+		return status;
+	ssize_t written = file.Write(data, size);
+	if (written < 0)
+		return written;
+	if ((size_t)written != size)
+		return B_IO_ERROR;
+	file.Unset();
+	chmod(path.Path(), 0644);
+	if (haveFolder)
+		lchown(path.Path(), folderStat.st_uid, folderStat.st_gid);
+	return B_OK;
+}
+
+
+/*!	The location step (issue #5222): the time zone, whether the hardware
+	clock keeps local time or UTC, and whether the time is set automatically.
+	At start, launch_daemon's InitRealTimeClockJob reads "Time settings" and
+	"RTC_time_settings" from root's settings, the copy of Sign in; Time
+	reads the person's own copy. The system job update-time (data/launch/
+	r5-time) reads system/settings/networktime settings and runs when it
+	says "synchronize at boot" or does not exist. Without a "timezone" in
+	\a choices (Recovery's install again) nothing is written.
+*/
+status_t
+WorkerThread::_SetClock(const BPath& targetDirectory, const BMessage& choices)
+{
+	const char* zone = choices.GetString("timezone", NULL);
+	if (zone == NULL || zone[0] == '\0')
+		return B_OK;
+
+	// The file the Locale Kit writes (LocaleRosterData::_SaveTimeSettings()).
+	BMessage timeSettings;
+	timeSettings.AddString("timezone", zone);
+	BMallocIO zoneData;
+	status_t status = timeSettings.Flatten(&zoneData);
+	if (status != B_OK)
+		return status;
+	// Local time only next to Windows (owner, 10 Dec 2026), UTC otherwise.
+	const char* clock = choices.GetBool("hardware clock local", false)
+		? "local" : "gmt";
+
+	BString personSettings("home/users/");
+	personSettings << choices.GetString("login", "") << "/config/settings";
+	const char* const kTargets[] = {
+		personSettings.String(),
+		"system/var/root/config/settings",
+	};
+	for (size_t i = 0; i < sizeof(kTargets) / sizeof(kTargets[0]); i++) {
+		BPath folder(targetDirectory.Path(), kTargets[i]);
+		create_directory(folder.Path(), 0755);
+		status = write_settings_file(folder, "Time settings",
+			zoneData.Buffer(), zoneData.BufferLength());
+		if (status == B_OK) {
+			status = write_settings_file(folder, "RTC_time_settings", clock,
+				strlen(clock));
+		}
+		install_log("Clock: %s, hardware clock %s, to %s: %s", zone, clock,
+			kTargets[i], strerror(status));
+		if (status != B_OK)
+			return status;
+	}
+
+	// Set the time automatically. The file is the computer's; one that
+	// came along with the copy keeps its servers.
+	bool automatic = choices.GetBool("time automatically", true);
+	BPath networkTime(targetDirectory.Path(), "system/settings");
+	BMessage settings;
+	BFile old(BPath(networkTime.Path(), "networktime settings").Path(),
+		B_READ_ONLY);
+	bool haveFile = old.InitCheck() == B_OK && settings.Unflatten(&old) == B_OK
+		&& settings.what == kNetworkTimeSettings;
+	old.Unset();
+	if (!haveFile && automatic) {
+		// No file: update-time runs, Time's default.
+		install_log("Clock: set the time automatically");
+		return B_OK;
+	}
+	if (!haveFile) {
+		// Time's defaults (Settings::ResetToDefaults() in the Time
+		// preference's NetworkTimeView.cpp), so its Network time tab shows
+		// the usual servers.
+		settings.MakeEmpty();
+		settings.what = kNetworkTimeSettings;
+		settings.AddString("server", "pool.ntp.org");
+		settings.AddString("server", "de.pool.ntp.org");
+		settings.AddString("server", "time.nist.gov");
+		settings.AddInt32("default server", 0);
+		settings.AddBool("try all servers", true);
+	}
+	settings.RemoveName("synchronize at boot");
+	settings.AddBool("synchronize at boot", automatic);
+	BMallocIO data;
+	status = settings.Flatten(&data);
+	if (status == B_OK) {
+		create_directory(networkTime.Path(), 0755);
+		status = write_settings_file(networkTime, "networktime settings",
+			data.Buffer(), data.BufferLength());
+	}
+	install_log("Clock: set the time automatically %s: %s",
+		automatic ? "on" : "off", strerror(status));
+	return status;
+}
+
+
 /*!	The fallback loader EFI/BOOT/BOOTX64.EFI on the disk's EFI partition
 	(docs/design/INSTALLER.md, section 5), the installer's one EFI loader
 	path. It asks nothing, and nothing that was there is lost: a loader of
@@ -2143,10 +2277,12 @@ WorkerThread::_InstallOnto(const BMessage& choices, const BPath& srcDirectory,
 		return _R5Error(err, R5_STAGE_ACCOUNT, true);
 	}
 
-	// 4. Language, keyboard and Wi-Fi.
+	// 4. Language, keyboard, Wi-Fi, and the clock of the location step.
 	if (_R5Canceled())
 		return _R5Error(B_CANCELED, R5_STAGE_SETTINGS, true);
 	err = _CarrySettings(targetDirectory, choices.GetString("login", ""));
+	if (err == B_OK)
+		err = _SetClock(targetDirectory, choices);
 	if (err != B_OK)
 		return _R5Error(err, R5_STAGE_SETTINGS, true);
 

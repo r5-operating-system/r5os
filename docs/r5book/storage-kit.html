@@ -25,7 +25,7 @@
 			<span class="kit-label">libr5storage.so</span>
 			<h1>Storage Kit additions</h1>
 			<p><code class="inline">libr5storage.so</code> adds what Haiku's Storage Kit does not have: a
-			person's Documents folder, and the disk checks that tell whether another operating system lives on a
+			account's Documents folder, and the disk checks that tell whether another operating system lives on a
 			disk and whether R5 may go next to it. The calls have the shape of
 			<code class="inline">find_directory()</code>; the class lives in
 			<code class="inline">namespace BStorageKit</code>.</p>
@@ -34,7 +34,7 @@
 		<nav class="on-this-page" aria-label="On this page">
 			<h3>What is in this page</h3>
 			<ul>
-				<li><a href="#documents">r5_find_documents_directory</a> &mdash; The Documents folder in a person's home.</li>
+				<li><a href="#documents">r5_find_documents_directory</a> &mdash; The Documents folder in an account's home.</li>
 				<li><a href="#BSystemCheck">BSystemCheck</a> &mdash; The other systems on a disk, and whether R5 fits next to them.</li>
 				<li><a href="#structs">What a check returns</a> &mdash; Partitions, systems, places for R5 and the disk's health.</li>
 				<li><a href="#verdicts">Verdicts and flags</a> &mdash; Why R5 may or may not go next to another system.</li>
@@ -60,13 +60,13 @@
 
 status_t r5_find_documents_directory(BPath* path, bool create = false,
 	uid_t user = R5_CURRENT_USER);</div>
-				<p><code class="inline">path</code> gets <code class="inline">Documents</code> in a person's home.
-				Without <code class="inline">user</code> that is the home of the person your program runs as, the
+				<p><code class="inline">path</code> gets <code class="inline">Documents</code> in an account's home.
+				Without <code class="inline">user</code> that is the home of the account your program runs as, the
 				same home <code class="inline">find_directory(B_USER_DIRECTORY)</code> gives. With
 				<code class="inline">create</code> a missing folder is made, mode <code class="inline">0700</code>
 				like the one Users &amp; Accounts makes; without it a missing folder gives
 				<code class="inline">B_ENTRY_NOT_FOUND</code>.</p>
-				<p>A service that works for someone else, such as the PDF printer, passes that person's uid. The
+				<p>A service that works for someone else, such as the PDF printer, passes that account's uid. The
 				home then comes from the passwd entry, and both the home and Documents must belong to that uid,
 				otherwise the call returns <code class="inline">B_PERMISSION_DENIED</code>. A folder made this way
 				gets that uid and its group.</p></div>
@@ -84,9 +84,12 @@ status_t r5_find_documents_directory(BPath* path, bool create = false,
 			<div class="member"><div class="sig">bool r5_update_old_home_path(BString&amp; path);</div>
 				<p>When <code class="inline">path</code> is <code class="inline">/boot/home</code> or a path in it that is
 				not under <code class="inline">/boot/home/users</code> or <code class="inline">/boot/home/Shared</code>,
-				it becomes the same place in the home of the person the program runs as
+				it becomes the same place in the home of the account the program runs as
 				(<code class="inline">find_directory(B_USER_DIRECTORY)</code>), and the result is
-				<code class="inline">true</code>. Any other path stays as it is, and the result is
+				<code class="inline">true</code>. Since 10 Dec 2026 it also maps the old shared folder:
+				<code class="inline">/boot/home/Shared</code>, or a path in it, becomes the same place in
+				<code class="inline">/boot/home/users/Shared</code>, and the result is <code class="inline">true</code>.
+				Any other path stays as it is, and the result is
 				<code class="inline">false</code>. It reads nothing on disk but the home's location.</p></div>
 <pre class="code">BString folder;
 <span class="k">if</span> (settings.FindString(<span class="s">"download path"</span>, &amp;folder) == B_OK
@@ -170,7 +173,7 @@ status_t Archive(BMessage* into) const;</div>
 	partition_id  partition;     // -1 when only its start files were seen
 	uint32        flags;
 };</div>
-				<p>One other operating system, named the way people know it.</p></div>
+				<p>One other operating system, named the way users know it.</p></div>
 			<div class="member"><div class="sig">struct system_check_room {
 	partition_id  source;        // the partition to shrink, -1 for free space
 	BString       system_name;   // whose room it is, empty for free space
