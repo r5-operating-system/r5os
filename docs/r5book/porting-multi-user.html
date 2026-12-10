@@ -60,28 +60,29 @@
 				<tr><td><code>/boot/system/var/root</code></td><td>root, 0700</td><td>Root's home. System services find their user folders here.</td></tr>
 				<tr><td><code>/boot/system/settings</code></td><td>root</td><td>Settings of the computer, such as the network, the printers and the kernel driver settings.</td></tr>
 			</table>
-			<p>The path of a home depends on who runs the program, so a program never writes it. It asks
-			<code class="inline">find_directory()</code>, or <code class="inline">BPathFinder</code> for a list of
-			folders. For an account, every <code class="inline">B_USER_*</code> constant names a folder in that
-			account's home. For a program that runs as uid 0, every <code class="inline">B_USER_*</code> constant
-			names a folder in root's home, never in an account's. <code class="inline">getpwuid(getuid())</code>
-			gives the name and the home when a program needs them; <code class="inline">HOME</code> in the
-			environment is the same folder.</p>
+			<p>Because the path of a home depends on which account runs the program, a program never writes it out. It
+			asks <code class="inline">find_directory()</code> for the folder it needs, or <code
+			class="inline">BPathFinder</code> when it wants a list of folders. When an account runs the program, every
+			<code class="inline">B_USER_*</code> constant points to a folder in that account's home. When the program
+			runs as uid 0, the same constants point to root's own home instead, never to the home of an account. If a
+			program needs the account name or the home itself, <code class="inline">getpwuid(getuid())</code> gives
+			both, and <code class="inline">HOME</code> in the environment names the same folder.</p>
 <pre class="code">BPath path;
 <span class="k">if</span> (find_directory(B_USER_SETTINGS_DIRECTORY, &amp;path) == B_OK
 	&amp;&amp; path.Append(<span class="s">"MyApp settings"</span>) == B_OK) {
 	<span class="c">// /boot/home/users/anna/config/settings/MyApp settings for Anna</span>
 }</pre>
-			<p><a href="storage-kit.html#documents"><code class="inline">r5_find_documents_directory()</code></a> in the Storage Kit
-			gives the account's Documents folder. <code class="inline">/boot/home/Shared</code> has no constant; it is
-			the one fixed path in this table that a program may write.</p>
+			<p>The Documents folder has no <code class="inline">find_directory()</code> constant, so the Storage Kit
+			offers <a href="storage-kit.html#documents"><code class="inline">r5_find_documents_directory()</code></a>
+			for it. The shared folder has no constant either, which makes <code class="inline">/boot/home/Shared</code>
+			the one path in this table that a program may write out in full.</p>
 		</section>
 
 		<section class="entry" id="standard">
 			<div class="entry-header"><h2 class="plain">What a standard account can do</h2><span class="kind">rights</span></div>
-			<p>A program runs as the account that started it. An administrator's programs do not run as root either:
-			group <code class="inline">admin</code> lets an account say yes to a machine change, it does not
-			make its programs privileged.</p>
+			<p>A program always runs as the account that started it, and that is also true for an administrator.
+			Membership of the group <code class="inline">admin</code> allows an account to approve a change to the
+			machine, but it does not give its programs any extra rights.</p>
 			<table class="spec">
 				<tr><th>Any account's program can</th><th>Only after the administrator says yes</th></tr>
 				<tr><td>Read and write everything in its own home, and in Shared</td><td>Install, update or remove a package (all packages are for the whole computer)</td></tr>
@@ -90,62 +91,66 @@
 				<tr><td>Use the joystick, serial ports and CD or DVD drive while its desktop is shown</td><td>Partition, initialize or check a disk</td></tr>
 				<tr><td>Mount a USB stick, which then belongs to that account</td><td>Add, change or remove an account</td></tr>
 			</table>
-			<p>A program cannot read another account's home, read a disk below the file system, open input or sound
-			devices directly (their servers do), or write in <code class="inline">/boot/system</code>.</p>
-			<p>To make a machine change, ask the user with
-			<a href="admin-kit.html#BAdminRequest">BAdminKit::BAdminRequest</a>, then send the request to the
-			service that carries it out with <a href="admin-kit.html#client"><code class="inline">r5_admin_send()</code></a>.
-			The service checks who sent it. A standard account picks an administrator and types that password; an
-			administrator answers Yes or No. The yes lasts until the program quits, or until the screen is locked,
-			the user switches or logs out.</p>
+			<p>So a program cannot read the home of another account, read a disk below the file system or write in <code
+			class="inline">/boot/system</code>. It cannot open input or sound devices directly either; their servers do
+			that on its behalf.</p>
+			<p>When a program needs to change something about the machine, it first asks the user with <a
+			href="admin-kit.html#BAdminRequest">BAdminKit::BAdminRequest</a> and then sends the request with <a
+			href="admin-kit.html#client"><code class="inline">r5_admin_send()</code></a> to the service that carries it
+			out. That service checks for itself who sent the request. On a standard account the user picks an
+			administrator and types that password, while an administrator simply answers Yes or No. The yes stays valid
+			until the program quits, the screen is locked, or the user switches or logs out.</p>
 <pre class="code">BAdminKit::BAdminRequest request(<span class="s">"Change the network settings"</span>);
 <span class="k">if</span> (request.Go() == B_OK) {
 	BMessage change(kMsgMyServiceChange), reply;
 	r5_admin_send(BMessenger(kMyServiceSignature), &amp;change, &amp;reply);
 }</pre>
-			<p>Call <code class="inline">Go()</code> from a thread of its own, never from a window's thread. In
-			Terminal an administrator uses <code class="inline">sudo</code>.</p>
+			<p><code class="inline">Go()</code> waits for the answer, so call it from a thread of its own and never from
+			a window's thread. In Terminal, an administrator uses <code class="inline">sudo</code> instead.</p>
 		</section>
 
 		<section class="entry" id="private">
 			<div class="entry-header"><h2 class="plain">Settings are private</h2><span class="kind">mode 0700</span></div>
-			<p>A home is mode 0700, so nobody else can open what is in it, whatever the mode of a single file. A
-			program's settings, caches, logs and documents in the home are that account's alone. Root's services
-			read an account's files only in the narrow way described under <a href="#services">Servers and daemons</a>.</p>
-			<p>It also means that a program run by one account never sees the settings the same program keeps for
-			another account, so a program cannot keep one list for everyone in a home. A value that is the same for the
-			whole computer belongs in <code class="inline">B_SYSTEM_SETTINGS_DIRECTORY</code>, which only root
-			writes, through a service that checks the sender.</p>
-			<p>A new file gets the effective group of the program that makes it. Only a folder with the
-			set-group-ID bit hands its own group on.</p>
+			<p>Since a home is mode 0700, no other account can open anything in it, whatever the mode of the single
+			files may be. The settings, caches, logs and documents a program keeps in the home therefore belong to that
+			account alone. Root's services only read files in a home in the narrow way described under <a
+			href="#services">Servers and daemons</a>.</p>
+			<p>This also means that a program run by one account never sees the settings the same program keeps for
+			another account, so a list that should be the same for everyone cannot live in a home. A value that applies
+			to the whole computer belongs in <code class="inline">B_SYSTEM_SETTINGS_DIRECTORY</code> instead. Only root
+			writes there, so the program hands the value to a service that checks the sender.</p>
+			<p>A new file gets the effective group of the program that creates it. The one exception is a folder with
+			the set-group-ID bit, which passes its own group on to the files made in it.</p>
 		</section>
 
 		<section class="entry" id="types">
 			<div class="entry-header"><h2 class="plain">File types and recent documents</h2><span class="kind">per account</span></div>
-			<p>Each account has its own file type database, in <code class="inline">~/config/settings/mime_db</code>,
-			above the system types. <code class="inline">BMimeType::Install()</code>,
-			<code class="inline">SetPreferredApp()</code>, <code class="inline">SetIcon()</code> and the other calls
-			that change a type are carried out in the calling program, with the account's own rights, and change only
-			that account's database. The registrar then tells that account's programs that watch the type. A preferred
-			application chosen by one account never applies to another, and never to a system service: uid 0 has a
-			database of its own in root's home.</p>
-			<p>The registrar keeps the recent documents, folders and applications for each uid, in
-			<code class="inline">~/config/settings/system/registrar/RosterSettings</code>.
-			<code class="inline">be_roster-&gt;GetRecentDocuments()</code> gives only the caller's own list. The
-			guest's lists are not saved.</p>
-			<p>The registrar keeps other lists by uid too. A lookup by signature, <code class="inline">GetAppList()</code>,
-			<code class="inline">Broadcast()</code>, the active application and the clipboard see the caller's own
-			programs and the system services. <code class="inline">B_SINGLE_LAUNCH</code> and
-			<code class="inline">B_EXCLUSIVE_LAUNCH</code> count per account: Anna and Ben can each have the program running at the same time.</p>
+			<p>Each account has its own file type database in <code class="inline">~/config/settings/mime_db</code>, on
+			top of the system types. When a program calls <code class="inline">BMimeType::Install()</code>, <code
+			class="inline">SetPreferredApp()</code>, <code class="inline">SetIcon()</code> or another call that changes
+			a type, the change is carried out inside that program with the account's own rights, and it only touches
+			that account's database. The registrar then tells the programs of that account that watch the type. A
+			preferred application chosen on one account never applies to another account, nor to a system
+			service, because uid 0 has a database of its own in root's home.</p>
+			<p>The registrar also keeps the recent documents, folders and applications per uid, in <code
+			class="inline">~/config/settings/system/registrar/RosterSettings</code>. <code
+			class="inline">be_roster-&gt;GetRecentDocuments()</code> only returns the caller's own list. For
+			the guest these lists are not saved at all.</p>
+			<p>Other lists in the registrar are kept per uid as well. A lookup by signature, <code
+			class="inline">GetAppList()</code>, <code class="inline">Broadcast()</code>, the active application and the
+			clipboard only see the caller's own programs and the system services. <code
+			class="inline">B_SINGLE_LAUNCH</code> and <code class="inline">B_EXCLUSIVE_LAUNCH</code> also count per
+			account, so Anna and Ben can each have the program running at the same time.</p>
 		</section>
 
 		<section class="entry" id="refs">
 			<div class="entry-header"><h2 class="plain">References, queries and node monitoring</h2><span class="kind">entry_ref, node_ref</span></div>
-			<p>Haiku reaches a file by path, and also by <code class="inline">entry_ref</code> or
-			<code class="inline">node_ref</code>, which name a folder by its inode. A program that does not run as
-			uid 0 reaches a file or folder by reference only when it could reach it by path: it needs search
-			permission on the folder and on every folder above it, up to the root. A file in another account's home
-			is therefore closed by every route, also to an administrator's programs. Root is not affected.</p>
+			<p>Besides a path, Haiku can reach a file through an <code class="inline">entry_ref</code> or a <code
+			class="inline">node_ref</code>, which name a folder by its inode. On R5, a program that does not run as uid
+			0 can only reach a file or folder by reference when it could also reach it by path. It needs search
+			permission on the folder and on every folder above it, all the way up to the root. A file in the home of
+			another account is therefore closed by every route, also to the programs of an administrator. Root is not
+			affected.</p>
 			<table class="spec">
 				<tr><th>Call</th><th>For a file the program cannot reach</th></tr>
 				<tr><td><code>BFile</code>, <code>BNode</code>, <code>BEntry</code> by <code>entry_ref</code>, and creating a file by <code>entry_ref</code></td><td><code>B_PERMISSION_DENIED</code></td></tr>
@@ -156,82 +161,87 @@
 				<tr><td><code>watch_node()</code></td><td><code>B_PERMISSION_DENIED</code></td></tr>
 				<tr><td><code>watch_volume()</code></td><td><code>B_PERMISSION_DENIED</code> for every program that is not uid 0</td></tr>
 			</table>
-			<p>A program that opens a reference handles <code class="inline">B_PERMISSION_DENIED</code> like any other
-			error, and says which file it could not open. This matters for a reference that comes from outside the
-			program: a message, a saved setting, a recent list or a document that links to another file. A query
-			counts and finds only the files the account may reach, so a program never takes the result of a query
-			for everything on the disk. A program that watched a whole volume watches its own folders with
-			<code class="inline">watch_node()</code> instead, or uses a live query.</p>
+			<p>A program should treat <code class="inline">B_PERMISSION_DENIED</code> on a reference like any other
+			error, and tell the user which file it could not open. This matters most for references that come from
+			outside the program, such as a message, a saved setting, a recent list or a document that links to another
+			file. Keep in mind as well that a query only counts and finds the files the account may reach, so its result
+			never stands for everything on the disk. A program that used to watch a whole volume should watch its own
+			folders with <code class="inline">watch_node()</code> instead, or use a live query.</p>
 		</section>
 
 		<section class="entry" id="add-ons">
 			<div class="entry-header"><h2 class="plain">Add-ons and translators</h2><span class="kind">code in a home</span></div>
-			<p>An account can install add-ons, translators, libraries and programs in its own
-			<code class="inline">~/config/non-packaged</code> folders. They load in that account's programs: Tracker,
-			Deskbar, Settings, a program's own <code class="inline">BTranslatorRoster</code> and media plugins.
-			They never load in another account's programs, and never in a program that runs as uid 0.</p>
+			<p>An account can install add-ons, translators, libraries and programs in its own <code
+			class="inline">~/config/non-packaged</code> folders. These load in that account's programs, such as Tracker,
+			Deskbar, Settings, a program's own <code class="inline">BTranslatorRoster</code> and the media plugins. They
+			never load in the programs of another account, and never in a program that runs as uid 0.</p>
 			<p>For uid 0, <code class="inline">find_directory()</code> and <code class="inline">find_paths()</code>
-			leave the homes out, and the runtime_loader refuses a <code class="inline">load_add_on()</code> or a
-			<code class="inline">dlopen()</code> of any file outside the system's <code class="inline">add-ons</code>,
-			<code class="inline">lib</code>, <code class="inline">apps</code>, <code class="inline">preferences</code>,
-			<code class="inline">servers</code> and <code class="inline">bin</code> folders, also when the path comes
-			from a message or a settings file (<a href="admin-kit.html">Admin Kit</a>,
-			<code class="inline">r5_add_on_path_is_trusted()</code>). The kernel reads no drivers or modules from a
-			home.</p>
-			<p>So an add-on for a server that runs as root works only when it is installed for the whole computer,
-			by an administrator. That covers input_server devices, filters and methods; media_addon_server nodes;
-			app_server decorators and control looks; print drivers and transports; kernel drivers. Put it in a
-			package, or in <code class="inline">/boot/system/non-packaged/add-ons</code> with
-			<code class="inline">sudo</code>. It then runs for everyone who signs in, so it must not assume one
+			leave the homes out. On top of that, the runtime_loader refuses a <code class="inline">load_add_on()</code>
+			or <code class="inline">dlopen()</code> of any file outside the system's <code
+			class="inline">add-ons</code>, <code class="inline">lib</code>, <code class="inline">apps</code>, <code
+			class="inline">preferences</code>, <code class="inline">servers</code> and <code class="inline">bin</code>
+			folders, even when the path comes from a message or a settings file (<a href="admin-kit.html">Admin Kit</a>,
+			<code class="inline">r5_add_on_path_is_trusted()</code>). The kernel does not read drivers or modules from a
+			home either.</p>
+			<p>As a result, an add-on for a server that runs as root only works when an administrator installs it for
+			the whole computer. That applies to input_server devices, filters and methods, media_addon_server nodes,
+			app_server decorators and control looks, print drivers and transports, and kernel drivers. Put such an
+			add-on in a package, or in <code class="inline">/boot/system/non-packaged/add-ons</code> with <code
+			class="inline">sudo</code>. Since it then runs for everyone who signs in, it must not assume a single
 			account (see <a href="#breaks">What breaks</a>).</p>
 		</section>
 
 		<section class="entry" id="services">
 			<div class="entry-header"><h2 class="plain">Servers and daemons</h2><span class="kind">uid 0</span></div>
-			<p>A server that runs as root serves every account at once, and any program of any account can send it
-			a message. It decides by who sent a request, and that is only known from the kernel.</p>
+			<p>A server that runs as root serves every account at the same time, and any program of any account can send
+			it a message. So it has to decide based on who sent a request, and only the kernel can tell it
+			that.</p>
 			<ul class="plain">
-				<li><strong>Check the sender.</strong> Take requests on an admin port
-				(<a href="admin-kit.html#service"><code class="inline">r5_admin_port_start()</code></a>); the kernel names
-				the uid, group and team of each message. Decide with <code class="inline">r5_admin_sender_elevated()</code>
-				(uid 0 or a yes from the administrator prompt) or by comparing the sender's uid with the account the request
-				is about. A server that must keep taking ordinary <code class="inline">BMessage</code>s from an older API
-				uses the port proxy, <code class="inline">r5_admin_proxy_start()</code>. Never decide by
-				<code class="inline">BMessage::ReturnAddress()</code> or <code class="inline">IsSourceRemote()</code>:
-				the sender chooses those.</li>
-				<li><strong>Refuse what crosses accounts.</strong> A request from one account about another account's
-				files, programs, desktop or devices is refused, unless the sender is uid 0.</li>
-				<li><strong>Follow the account on screen.</strong> A root service that needs an account's own choice, such
-				as the keymap, the touchpad settings or the pointer size, reads it from the home of the account whose
-				desktop is shown, with <code class="inline">r5_admin_read_home_file()</code>, and reads it again when
-				someone else signs in or switches. It never asks <code class="inline">find_directory(B_USER_*)</code> for
-				it: for uid 0 that is root's own home, and the account's choice would be ignored. input_server does this
-				for the keymap and the touchpad, app_server for the pointer size of each desktop.</li>
-				<li><strong>Read and write an account's files without following links.</strong> The account owns its
-				home and can put a link or a FIFO there. Find the home from the passwd entry of the account (for example
-				<code class="inline">r5_admin_active_session()</code> and <code class="inline">getpwnam()</code>), then use
-				<a href="admin-kit.html#home-files"><code class="inline">r5_admin_read_home_file()</code></a> and
-				<code class="inline">r5_admin_replace_home_file()</code>. For uid 0,
-				<code class="inline">find_directory()</code> gives root's home, not the account's.</li>
-				<li><strong>Load code only from the system.</strong> Check a path that comes from an account with
-				<code class="inline">r5_add_on_path_is_trusted()</code> before the loader refuses it. A name that is
-				appended to a system folder may not hold <code class="inline">/</code> and may not be
-				<code class="inline">.</code> or <code class="inline">..</code>.</li>
-				<li><strong>Give up root for outside data.</strong> A helper that parses data from the network or a
-				medium for an account calls <code class="inline">r5_admin_become()</code> with that account's uid first.</li>
-				<li><strong>Talk to the account on screen.</strong> A message that needs no answer is a notification; the
-				registrar sends it to the account whose desktop is shown.</li>
-				<li><strong>Take answers only from real input.</strong> Any program can send a message
-				to a window's port, so a root service's window must not act on a click or a key that another program
-				posted. Call <code class="inline">r5_admin_guard_alert()</code> before <code class="inline">Go()</code> on
-				a <code class="inline">BAlert</code> whose answer the service acts on. In a window of its own, add the
-				filter from <code class="inline">r5_admin_new_input_filter()</code>, which takes only real clicks and
-				keys, mark the messages of its own controls with <code class="inline">r5_admin_mark_local()</code>, and
-				act on a message only when <code class="inline">r5_admin_is_local()</code> is true. In a window that takes
-				no typing, act on a key only when <code class="inline">r5_admin_key_is_down()</code> says it is held down
-				now.</li>
+				<li><strong>Check the sender.</strong> Take requests on an admin port (<a
+				href="admin-kit.html#service"><code class="inline">r5_admin_port_start()</code></a>), where the kernel names
+				the uid, group and team of each message. Decide with <code class="inline">r5_admin_sender_elevated()</code>,
+				which is true for uid 0 or after a yes in the administrator prompt, or by comparing the sender's uid with
+				the account the request is about. A server that must keep accepting ordinary <code
+				class="inline">BMessage</code>s from an older API can use the port proxy, <code
+				class="inline">r5_admin_proxy_start()</code>. Never decide by <code
+				class="inline">BMessage::ReturnAddress()</code> or <code class="inline">IsSourceRemote()</code>, because the
+				sender chooses those values itself.</li>
+				<li><strong>Refuse what crosses accounts.</strong> A request from one account about the files, programs,
+				desktop or devices of another account is refused, unless the sender is uid 0.</li>
+				<li><strong>Follow the account on screen.</strong> When a root service needs an account's own choice, such
+				as the keymap, the touchpad settings or the pointer size, it reads that choice with <code
+				class="inline">r5_admin_read_home_file()</code> from the home of the account whose desktop is shown, and
+				reads it again whenever someone else signs in or switches. It never asks <code
+				class="inline">find_directory(B_USER_*)</code> for it, because for uid 0 that is root's own home and the
+				account's choice would be ignored. input_server works this way for the keymap and the touchpad, and
+				app_server for the pointer size of each desktop.</li>
+				<li><strong>Read and write an account's files without following links.</strong> The account owns its home,
+				so it can put a link or a FIFO there. That is why a root service finds the home through the account's passwd
+				entry, for example with <code class="inline">r5_admin_active_session()</code> and <code
+				class="inline">getpwnam()</code>, and then uses <a href="admin-kit.html#home-files"><code
+				class="inline">r5_admin_read_home_file()</code></a> and <code
+				class="inline">r5_admin_replace_home_file()</code>. For uid 0, <code class="inline">find_directory()</code>
+				gives root's home and not the account's.</li>
+				<li><strong>Load code only from the system.</strong> When a path comes from an account, check it with <code
+				class="inline">r5_add_on_path_is_trusted()</code> before the loader refuses it. A name that is appended to a
+				system folder may not contain <code class="inline">/</code> and may not be <code class="inline">.</code> or
+				<code class="inline">..</code>.</li>
+				<li><strong>Give up root for outside data.</strong> A helper that parses data from the network or from a
+				medium on behalf of an account first calls <code class="inline">r5_admin_become()</code> with that account's
+				uid.</li>
+				<li><strong>Talk to the account on screen.</strong> A message that needs no answer is sent as a
+				notification, and the registrar delivers it to the account whose desktop is shown.</li>
+				<li><strong>Take answers only from real input.</strong> Any program can send a message to a window's port,
+				so the window of a root service must not act on a click or key that another program posted. Call <code
+				class="inline">r5_admin_guard_alert()</code> before <code class="inline">Go()</code> on a <code
+				class="inline">BAlert</code> whose answer the service acts on. In a window of its own, the service adds the
+				filter from <code class="inline">r5_admin_new_input_filter()</code>, which only lets real clicks and keys
+				through, marks the messages of its own controls with <code class="inline">r5_admin_mark_local()</code>, and
+				acts on a message only when <code class="inline">r5_admin_is_local()</code> is true. In a window that takes
+				no typing, it acts on a key only when <code class="inline">r5_admin_key_is_down()</code> reports that the
+				key is held down at that moment.</li>
 			</ul>
-			<p>A program that only needs an account's own rights should not be a root service at all. Run it as the
+			<p>A program that only needs the rights of an account should not be a root service at all. Run it as that
 			account instead (see the launch_daemon entry below).</p>
 		</section>
 
