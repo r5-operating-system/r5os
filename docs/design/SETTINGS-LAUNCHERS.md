@@ -280,9 +280,10 @@ Done (10 Dec 2026, owner's go): Network is a launcher (`NetworkLauncher.cpp`)
 that opens `connections`. The Connections card shows Sent and Received
 (`BNetworkInterface::GetStats()`, as `InterfaceView`) and has Renegotiate:
 `BNetworkInterface::AutoConfigure(AF_INET)` to net_server's admin port, as
-`ifconfig <card> auto-config`, so it follows the lock. It is enabled only
-when IPv4 and IPv6 are both Automatic, because net_server then also starts
-IPv6 auto configuration. The Wi-Fi view's Advanced… opens the page
+`ifconfig <card> auto-config`, so it follows the lock. It is enabled when
+the card is on and IPv4 is Automatic. net_server restarts only the family a
+request names (DHCP for IPv4); before, a request for IPv4 also started SLAAC
+and DHCPv6, even on a card whose IPv6 was manual or Off (#5240). The Wi-Fi view's Advanced… opens the page
 directly; NetworkStatus still launches the program by signature and lands
 on the page. The program still links `NetworkSettingsAddOn`,
 `IPAddressControl`, `InterfaceAddressView`, `ServiceListItem` and
