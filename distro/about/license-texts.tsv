@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Licence texts that Settings > About R5 > License info links to and that
+# Haiku's data/licenses folder does not have. scripts/apply-about.py copies
+# each file, unmodified, to data/system/data/licenses/<name> in the Haiku
+# tree, so the haiku package installs it in /boot/system/data/licenses on
+# the regular and the minimum image. <name> is the name a "License:" line of
+# distro/about/licenses.txt uses. scripts/check-license-info.py checks that
+# every name on that page has a text, here or in Haiku's folder.
+#
+# name	file in this repository
+0BSD	LICENSES/xz-0BSD.txt
+AGG-2.3	LICENSES/AGG-2.3.txt
+Apache-2.0 WITH LLVM-exception	LICENSES/Apache-2.0-with-LLVM-exception.txt
+BSL-1.0	LICENSES/BSL-1.0.txt
+bzip2-1.0.6	LICENSES/bzip2-1.0.6.txt
+CC0-1.0	LICENSES/CC0-1.0.txt
+CDLA-Permissive-2.0	LICENSES/CDLA-Permissive-2.0.txt
+FTL	LICENSES/FTL.txt
+hyph-en-us	distro/spelling/data/hyphenation/licenses/hyph-en-us.lic.txt
+libyuv PATENTS	LICENSES/libyuv-PATENTS.txt
+LICENCE.mediatek	distro/firmware/mediatek/LICENCE.mediatek
+LICENCE.rtlwifi_firmware.txt	distro/firmware/realtek/LICENCE.rtlwifi_firmware.txt
+LICENSE.amd-ucode	distro/firmware/amd-ucode/LICENSE.amd-ucode
+LICENSE.amdgpu	distro/firmware/amdgpu/LICENSE.amdgpu
+LICENSE.cirrus	distro/firmware/cirrus/LICENSE.cirrus
+LICENSE.intel-ucode	distro/firmware/intel-ucode/LICENSE.intel-ucode
+MIT-Modern-Variant	distro/third_party/harfbuzz/COPYING
+Open Tracker License	distro/icons/TRACKER_ICON_NOTICE.txt
+OpenSSL	LICENSES/aws-lc-OpenSSL-ISC.txt
+SCOWL	distro/spelling/data/spelling/licenses/README_en_US.txt
+Unicode-3.0	LICENSES/Unicode-3.0.txt
+Unlicense	LICENSES/Unlicense.txt
