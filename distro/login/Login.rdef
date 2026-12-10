@@ -9,7 +9,11 @@ resource app_version {
 	minor      = 0,
 	variety    = B_APPV_ALPHA,
 	internal   = 0,
-	short_info = "R5OS Login",
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	short_info = "R5 Sign in",
+	// SPDX-SnippetEnd
 	long_info  = "Sign in before the desktop. Haiku Login, ©2008-2015 Haiku, Inc."
 };
 
