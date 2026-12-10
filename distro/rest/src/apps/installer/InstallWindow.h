@@ -22,6 +22,8 @@ class BButton;
 class BMessageRunner;
 class BCardLayout;
 class BCheckBox;
+class BMenuField;
+class BOutlineListView;
 class BStatusBar;
 class BStringView;
 class BTextView;
@@ -31,6 +33,7 @@ class InstallLink;
 class InstallPulse;
 class InstallStepLine;
 class InstallText;
+class TimeZoneListItem;
 class WorkerThread;
 struct install_system_names;
 
@@ -65,6 +68,7 @@ private:
 				kScreenDisk,
 				kScreenPartition,
 				kScreenAccount,
+				kScreenLocation,
 				kScreenOverview,
 				kScreenInstalling,
 				kScreenFailed,
@@ -77,6 +81,7 @@ private:
 			BView*				_BuildDisk();
 			BView*				_BuildPartition();
 			BView*				_BuildAccount();
+			BView*				_BuildLocation();
 			BView*				_BuildOverview();
 			BView*				_BuildInstalling();
 			BView*				_BuildFailed();
@@ -108,6 +113,14 @@ private:
 			void				_UpdateUsernameHint();
 			void				_PasswordChanged();
 			bool				_AccountIsValid() const;
+
+			// Location: the time zone and the keyboard (issue #5222).
+			void				_FillZoneList();
+			void				_ZoneChosen();
+			void				_SetZoneLabel(TimeZoneListItem* item);
+			void				_FillKeymapMenu();
+			void				_KeymapChosen(BMessage* message);
+			BString				_LocationLine() const;
 
 			void				_FillOverview();
 			BString				_SettingsLine() const;
@@ -168,11 +181,23 @@ private:
 			InstallText*		fUsernameHint;
 			bool				fUsernameEdited;
 
+			// Location (issue #5222): the zone list as in Time with a search
+			// field, the chosen zone's name under it, automatic time and the
+			// keyboard. The zone is only written to the new disk; the
+			// keyboard is used at once, as the pill's.
+			BAppearanceKit::BTextField* fZoneSearch;
+			BOutlineListView*	fZoneList;
+			BStringView*		fZoneLine;
+			BCheckBox*			fAutoTime;
+			BMenuField*			fKeymapField;
+			BString				fZoneID;
+			BString				fZoneLabel;
+
 			// Overview
-			// "Check and install": How, Disk, Account and Settings with a
-			// Change button for the first three.
-			BStringView*		fOverviewValue[4];
-			InstallLink*		fOverviewChange[3];
+			// "Check and install": How, Disk, Account, Location, Keyboard
+			// and Settings with a Change button for the first five.
+			BStringView*		fOverviewValue[6];
+			InstallLink*		fOverviewChange[5];
 			BCheckBox*			fBackupTick;
 			BStringView*		fOpenPrograms;
 

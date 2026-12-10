@@ -10,8 +10,8 @@
  * Usage:
  *   secret-test setup
  *       Person A. Makes ~/private (0755 inside the 0700 home) with the file
- *       "secret" and the folder "drop" (0777), and /boot/home/Shared/
- *       secret-test with "visible", "moving", "gone/doomed" and "marker".
+ *       "secret" and the folder "drop" (0777), and /boot/home/users/
+ *       Shared/secret-test with "visible", "moving", "gone/doomed" and "marker".
  *       Prints the probe line for person B.
  *   secret-test probe <device> <home> <private> <drop> <secret node>
  *       Person B (a standard account), or root. Runs the checks, then
@@ -63,7 +63,7 @@ static const char* kTypeAttribute = "META:nickname";
 static const char* kSecretAttribute = "R5:secret";
 static const char* kSecretText = "only for person A";
 static const char* kTouchAttribute = "R5:touch-count";
-static const char* kSharedFolder = "/boot/home/Shared/secret-test";
+static const char* kSharedFolder = "/boot/home/users/Shared/secret-test";
 static const bigtime_t kTouchWait = 60000000LL;
 static const bigtime_t kNoticeWait = 3000000LL;
 

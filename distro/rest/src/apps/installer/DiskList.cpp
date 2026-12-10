@@ -67,7 +67,9 @@ InstallPartition::InstallPartition()
 	size(0),
 	freeSpace(false),
 	selectable(false),
-	hasFiles(false)
+	hasFiles(false),
+	tooSmall(false),
+	neededSize(0)
 {
 }
 
@@ -80,6 +82,8 @@ InstallDisk::InstallDisk()
 	otherSystem(false),
 	hasESP(false),
 	selectable(false),
+	neededSize(0),
+	partitionNeeded(0),
 	systemFraction(0),
 	usedFraction(0),
 	icon(NULL)
@@ -400,6 +404,33 @@ install_erased_disk_fits(off_t diskSize, off_t minimum)
 }
 
 
+off_t
+install_erased_disk_needed(off_t minimum)
+{
+	// install_erased_disk_fits() turned around: R5's partition right after
+	// the EFI partition, the recovery partition after it on a 1 MiB
+	// boundary, and the 64 KiB kept for the partition map at the end.
+	const off_t kMapReserve = 64LL * 1024;
+	off_t efiOffset = install_align_up(kMapReserve);
+	off_t r5Offset = install_align_up(efiOffset + kEFISize);
+	off_t r5Size = std::max(minimum - kEFISize, (off_t)1);
+	return install_align_up(r5Offset + r5Size) + R5_RECOVERY_PARTITION_SIZE
+		+ kMapReserve;
+}
+
+
+off_t
+install_partition_needed(off_t offset, off_t minimum, bool hasRecovery)
+{
+	if (hasRecovery)
+		return minimum;
+	// install_room_next_to_recovery() turned around: R5 starts on the next
+	// 1 MiB boundary and ends on one, and the recovery partition follows.
+	return install_align_up(offset) - offset + install_align_up(minimum)
+		+ R5_RECOVERY_PARTITION_SIZE;
+}
+
+
 BPartition*
 install_r5_partition_before(BPartition* recovery)
 {
@@ -530,6 +561,13 @@ DiskList::Scan(float iconSide)
 			// the EFI partition.
 			off_t needed = used + used / 5 + kEFISize;
 			fMinimumSize = std::max(install_minimum_floor(), needed);
+			// The recovery partition gets the same copy and must keep room
+			// for one update of it (R5RecoveryPartition.h, #5199).
+			install_log("Scan: the medium uses %" B_PRIdOFF " bytes; the "
+				"recovery partition is %" B_PRIdOFF " bytes%s", used,
+				(off_t)R5_RECOVERY_PARTITION_SIZE,
+				2 * used > R5_RECOVERY_PARTITION_SIZE
+					? ", too small for the system and one update" : "");
 		}
 	} else {
 		// Without knowing the medium no disk is listed, as the worker
@@ -664,7 +702,7 @@ DiskList::Scan(float iconSide)
 			disk->contents = B_TRANSLATE("Empty");
 		disk->systemFraction = (float)((double)systemBytes / disk->size);
 		disk->usedFraction = (float)((double)usedBytes / disk->size);
-		// Every install makes the recovery partition of 14 GB too
+		// Every install makes the recovery partition of 6 GB too
 		// (docs/design/INSTALLER.md, section 16). Erasing makes a new one;
 		// a partition or free space next to an earlier R5's recovery
 		// partition uses that one again, and needs no more room.
@@ -673,7 +711,10 @@ DiskList::Scan(float iconSide)
 		// a disk at the edge is gray here instead of failing after the
 		// erase (installer and recovery audit A2).
 		disk->selectable = install_erased_disk_fits(disk->size, fMinimumSize);
+		disk->neededSize = install_erased_disk_needed(fMinimumSize);
 		bool hasRecovery = install_find_recovery(device) >= 0;
+		disk->partitionNeeded = install_partition_needed(0, fMinimumSize,
+			hasRecovery);
 		disk->layout = disk_layout(&device);
 
 		// The partition cards (answer 24, P9). Only the top level: an
@@ -714,11 +755,15 @@ DiskList::Scan(float iconSide)
 				// tell an empty partition from one it cannot read.
 				card->hasFiles = true;
 				// The same rule the worker checks again before it writes.
-				card->selectable = partitionable
-					&& (hasRecovery ? child->Size() >= fMinimumSize
-						: install_room_next_to_recovery(child->Offset(),
-							child->Size()) >= fMinimumSize)
+				bool fits = hasRecovery ? child->Size() >= fMinimumSize
+					: install_room_next_to_recovery(child->Offset(),
+						child->Size()) >= fMinimumSize;
+				bool usable = partitionable
 					&& install_partition_usable(child);
+				card->selectable = usable && fits;
+				card->tooSmall = usable && !fits;
+				card->neededSize = install_partition_needed(child->Offset(),
+					fMinimumSize, hasRecovery);
 			}
 			// The free spaces are only known while the disk is prepared for
 			// changes (BPartition::GetPartitioningInfo() is B_NO_INIT
@@ -759,10 +804,13 @@ DiskList::Scan(float iconSide)
 					card->size = end - aligned;
 					card->freeSpace = true;
 					card->title = B_TRANSLATE("Free space");
-					card->selectable = partitionable
-						&& (hasRecovery ? card->size >= fMinimumSize
-							: install_room_next_to_recovery(card->offset,
-								card->size) >= fMinimumSize);
+					bool fits = hasRecovery ? card->size >= fMinimumSize
+						: install_room_next_to_recovery(card->offset,
+							card->size) >= fMinimumSize;
+					card->selectable = partitionable && fits;
+					card->tooSmall = partitionable && !fits;
+					card->neededSize = install_partition_needed(card->offset,
+						fMinimumSize, hasRecovery);
 				}
 			}
 			disk->partitions.SortItems(compare_partitions);
@@ -783,9 +831,10 @@ DiskList::Scan(float iconSide)
 		}
 
 		install_log("Scan: %s \"%s\", %" B_PRIdOFF " bytes, %s, %" B_PRId32
-			" partition cards%s", path.Path(), disk->name.String(), disk->size,
+			" partition cards%s, erasing needs %" B_PRIdOFF " bytes",
+			path.Path(), disk->name.String(), disk->size,
 			disk->contents.String(), disk->partitions.CountItems(),
-			disk->selectable ? "" : ", too small");
+			disk->selectable ? "" : ", too small", disk->neededSize);
 	}
 	return B_OK;
 }

@@ -46,6 +46,8 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <OnlineAccounts.h>
+#include <R5Security.h>
 #include <StartTLSSocket.h>
 // SPDX-SnippetEnd
 
@@ -333,9 +335,37 @@ SMTPProtocol::Connect()
 		return status;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// An account added in Settings > Online accounts keeps its password in
+	// the key store, not in these settings (docs/design/MAIL.md).
+	const char* onlineAccount
+		= fSettingsMessage.GetString("online account", NULL);
+	if (onlineAccount != NULL) {
+		BString password;
+		status = r5_online_get_password(onlineAccount, B_ONLINE_SERVICE_MAIL,
+			&password);
+		if (status == B_OK) {
+			status = Login(fSettingsMessage.FindString("username"),
+				password.String());
+		}
+		int32 length = password.Length();
+		if (length > 0) {
+			BSecurityKit::BSecureBuffer::WipeMemory(
+				password.LockBuffer(length), length);
+			password.UnlockBuffer(0);
+		}
+	} else {
+// SPDX-SnippetEnd
 	const char* password = get_passwd(&fSettingsMessage, "cpasswd");
 	status = Login(fSettingsMessage.FindString("username"), password);
 	delete[] password;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	}
+// SPDX-SnippetEnd
 
 	if (status != B_OK) {
 		errorMessage << B_TRANSLATE("Error while logging in to %serv")

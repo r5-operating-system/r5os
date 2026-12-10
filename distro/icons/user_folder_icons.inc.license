@@ -1,0 +1,4 @@
+SPDX-FileCopyrightText: 1991-2001 Be Incorporated
+SPDX-FileCopyrightText: 2007-2026 Haiku, Inc.
+SPDX-License-Identifier: LicenseRef-OpenTracker AND MIT
+Written by scripts/generate-user-folder-icons.py: Tracker's folder from R_HomeDirIcon (Open Tracker license, TRACKER_ICON_NOTICE.txt) with an unmodified Haiku icon as the badge (MIT, HAIKU_ICON_NOTICE.txt).

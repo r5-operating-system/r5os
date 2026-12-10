@@ -37,6 +37,8 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <sys/stat.h>
+#include <Entry.h>
+#include <Node.h>
 // SPDX-SnippetEnd
 #include <fs_attr.h>
 #include <Path.h>
@@ -51,6 +53,8 @@
 // SPDX-License-Identifier: MIT
 #include <FindDirectory.h>
 #include <R5Storage.h>
+#include <OnlineAccounts.h>
+#include <R5Security.h>
 #include <StartTLSSocket.h>
 // SPDX-SnippetEnd
 
@@ -133,6 +137,20 @@ POP3Protocol::POP3Protocol(const BMailAccountSettings& settings)
 	// a query finds them (code review, 9 Dec 2026).
 	if (create_directory(fDestinationDir, 0700) == B_OK)
 		chmod(fDestinationDir, 0700);
+
+	// Messages stored before were 0644: only the owner reads them now, as
+	// IMAPFolder::_ReadFolderState() does for IMAP. Only the person's own
+	// files, and no link is followed.
+	BDirectory destination(fDestinationDir.String());
+	BEntry entry;
+	while (destination.GetNextEntry(&entry, false) == B_OK) {
+		struct stat info;
+		if (entry.GetStat(&info) != B_OK || !S_ISREG(info.st_mode)
+			|| info.st_uid != geteuid() || (info.st_mode & 077) == 0) {
+			continue;
+		}
+		BNode(&entry).SetPermissions(info.st_mode & 0700);
+	}
 // SPDX-SnippetEnd
 
 	fFetchBodyLimit = -1;
@@ -155,11 +173,38 @@ POP3Protocol::Connect()
 	if (error != B_OK)
 		return error;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// An account added in Settings > Online accounts keeps its password in
+	// the key store, not in these settings (docs/design/MAIL.md).
+	const char* onlineAccount = fSettings.GetString("online account", NULL);
+	if (onlineAccount != NULL) {
+		BString password;
+		error = r5_online_get_password(onlineAccount, B_ONLINE_SERVICE_MAIL,
+			&password);
+		if (error == B_OK) {
+			error = Login(fSettings.FindString("username"), password.String(),
+				fSettings.FindInt32("auth_method"));
+		}
+		int32 length = password.Length();
+		if (length > 0) {
+			BSecurityKit::BSecureBuffer::WipeMemory(
+				password.LockBuffer(length), length);
+			password.UnlockBuffer(0);
+		}
+	} else {
+// SPDX-SnippetEnd
 	char* password = get_passwd(&fSettings, "cpasswd");
 
 	error = Login(fSettings.FindString("username"), password,
 		fSettings.FindInt32("auth_method"));
 	delete[] password;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	}
+// SPDX-SnippetEnd
 
 	if (error != B_OK)
 		fServerConnection->Disconnect();

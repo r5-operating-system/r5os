@@ -140,6 +140,8 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			libr5ui.so
 			# r5_admin_send(), to the mount server (MountServerRequest.cpp)
 			libr5admin.so
+			# the standard folders of the home (R5Storage.h, FSUtils.cpp)
+			libr5storage.so
 # SPDX-SnippetEnd
 			[ TargetLibstdc++ ] [ TargetLibsupc++ ]
 			[ MultiArchDefaultGristFiles libcolumnlistview.a ]

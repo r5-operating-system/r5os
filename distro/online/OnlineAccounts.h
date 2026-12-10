@@ -116,6 +116,11 @@ public:
 			status_t			StartWatching(BMessenger target);
 			status_t			StopWatching(BMessenger target);
 
+			// Added 10 Dec 2026: a new password for an account that signs
+			// in with one (the Settings page's "Sign in again").
+			status_t			SetPassword(const char* id,
+									const char* password);
+
 private:
 								BOnlineAccountRoster();
 								~BOnlineAccountRoster();
@@ -194,6 +199,17 @@ private:
 */
 status_t	r5_online_get_access_token(const char* accountID,
 				const char* service, BString* token);
+
+
+/*!	Added 10 Dec 2026. The password of the account \a accountID, which
+	signs in with one, for \a service. For the IMAP, POP3 and SMTP add-ons,
+	right before they sign in, instead of a password in the mail account's
+	settings. B_NOT_ALLOWED when the account is not used for the service,
+	B_NOT_SUPPORTED when it signs in through the browser. The caller wipes
+	the password after use (BSecureBuffer::WipeMemory()).
+*/
+status_t	r5_online_get_password(const char* accountID,
+				const char* service, BString* password);
 
 
 #endif	// _R5_ONLINE_ACCOUNTS_H
