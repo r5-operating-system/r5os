@@ -186,7 +186,7 @@ status_t r5_archive_entry_data(off_t size, BPositionIO** _data);</div>
 
 using namespace BArchiveKit;
 
-// The person's home and Desktop, never a literal /boot/home path.
+// The account's home and Desktop, never a literal /boot/home path.
 BPath home, desktop;
 find_directory(B_USER_DIRECTORY, &amp;home);
 find_directory(B_DESKTOP_DIRECTORY, &amp;desktop);

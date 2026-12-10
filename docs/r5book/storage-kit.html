@@ -84,7 +84,7 @@ status_t r5_find_documents_directory(BPath* path, bool create = false,
 			<div class="member"><div class="sig">bool r5_update_old_home_path(BString&amp; path);</div>
 				<p>When <code class="inline">path</code> is <code class="inline">/boot/home</code> or a path in it that is
 				not under <code class="inline">/boot/home/users</code> or <code class="inline">/boot/home/Shared</code>,
-				it becomes the same place in the home of the person the program runs as
+				it becomes the same place in the home of the account the program runs as
 				(<code class="inline">find_directory(B_USER_DIRECTORY)</code>), and the result is
 				<code class="inline">true</code>. Any other path stays as it is, and the result is
 				<code class="inline">false</code>. It reads nothing on disk but the home's location.</p></div>
