@@ -774,6 +774,8 @@ Interface::Control(net_domain* domain, int32 option, ifreq& request,
 	switch (option) {
 		case SIOCSIFFLAGS:
 		{
+			if (geteuid() != 0)
+				return B_NOT_ALLOWED;
 			if (length != sizeof(ifreq))
 				return B_BAD_VALUE;
 
@@ -808,6 +810,8 @@ Interface::Control(net_domain* domain, int32 option, ifreq& request,
 
 		case B_SOCKET_SET_ALIAS:
 		{
+			if (geteuid() != 0)
+				return B_NOT_ALLOWED;
 			if (length != sizeof(ifaliasreq))
 				return B_BAD_VALUE;
 
@@ -929,6 +933,8 @@ Interface::Control(net_domain* domain, int32 option, ifreq& request,
 		case SIOCSIFDSTADDR:
 		case SIOCDIFADDR:
 		{
+			if (geteuid() != 0)
+				return B_NOT_ALLOWED;
 			if (length != sizeof(ifreq))
 				return B_BAD_VALUE;
 

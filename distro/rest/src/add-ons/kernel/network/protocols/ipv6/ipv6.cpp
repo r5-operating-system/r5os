@@ -64,12 +64,6 @@
 	// slots in the fragment packet's hash
 #define FRAGMENT_TIMEOUT		60000000LL
 	// discard fragment after 60 seconds [RFC 2460]
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
-#define MAX_FRAGMENT_PACKETS	512
-	// packets being reassembled at the same time
-// SPDX-SnippetEnd
 
 
 struct IPv6Header {
@@ -346,13 +340,12 @@ FragmentPacket::FragmentPacket(const ipv6_packet_key &key)
 FragmentPacket::~FragmentPacket()
 {
 	// cancel the kill timer
-	gStackModule->set_timer(&fTimer, -1);
+	gStackModule->cancel_timer(&fTimer);
 
 	// delete all fragments
 	net_buffer* buffer;
-	while ((buffer = fFragments.RemoveHead()) != NULL) {
+	while ((buffer = fFragments.RemoveHead()) != NULL)
 		gBufferModule->free(buffer);
-	}
 }
 
 
@@ -535,7 +528,8 @@ FragmentPacket::StaleTimer(struct net_timer* timer, void* data)
 	TRACE("Assembling FragmentPacket %p timed out!", packet);
 
 	MutexLocker locker(&sFragmentLock);
-	sFragmentHash.Remove(packet);
+	if (!sFragmentHash.Remove(packet))
+		return;
 	locker.Unlock();
 
 	if (!packet->fFragments.IsEmpty()) {
@@ -631,12 +625,8 @@ reassemble_fragments(const IPv6Header &header, net_buffer** _buffer,
 
 	FragmentPacket* packet = sFragmentHash.Lookup(key);
 	if (packet == NULL) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 wainohito
-// SPDX-License-Identifier: MIT
-		if (sFragmentHash.CountElements() >= MAX_FRAGMENT_PACKETS)
-			return B_NO_MEMORY;
-// SPDX-SnippetEnd
+		if (sFragmentHash.CountElements() >= MAX_HASH_FRAGMENTS)
+			return ENOBUFS;
 
 		// New fragment packet
 		packet = new (std::nothrow) FragmentPacket(key);
@@ -1120,10 +1110,9 @@ ipv6_close(net_protocol* _protocol)
 }
 
 
-status_t
+void
 ipv6_free(net_protocol* protocol)
 {
-	return B_OK;
 }
 
 
@@ -1466,6 +1455,9 @@ ipv6_send_routed_data(net_protocol* _protocol, struct net_route* route,
 	if (route == NULL)
 		return B_BAD_VALUE;
 
+	if (buffer->size > IPV6_MAXPACKET)
+		return EMSGSIZE;
+
 	ipv6_protocol* protocol = (ipv6_protocol*)_protocol;
 	net_interface* interface = route->interface_address->interface;
 	uint8 protocolNumber;
@@ -1697,12 +1689,7 @@ ipv6_receive_data(net_buffer* buffer)
 	if (header.ProtocolVersion() != IPV6_VERSION)
 		return B_BAD_TYPE;
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
-	// Ported from RenkuOS 203ec155d9.
-	uint32 packetLength = (uint32)header.PayloadLength() + sizeof(ip6_hdr);
-	// SPDX-SnippetEnd
+	uint32 packetLength = header.PayloadLength() + sizeof(ip6_hdr);
 	if (packetLength > buffer->size)
 		return B_BAD_DATA;
 
@@ -1889,7 +1876,12 @@ status_t
 ipv6_error_reply(net_protocol* protocol, net_buffer* cause, net_error error,
 	net_error_data* errorData)
 {
-	return B_ERROR;
+	// Directly obtain the ICMPV6 protocol module
+	net_protocol_module_info* icmpv6 = receiving_protocol(IPPROTO_ICMPV6);
+	if (icmpv6 == NULL)
+		return B_ERROR;
+
+	return icmpv6->error_reply(protocol, cause, error, errorData);
 }
 
 
