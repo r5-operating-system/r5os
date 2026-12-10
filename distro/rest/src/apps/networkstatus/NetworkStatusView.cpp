@@ -131,6 +131,103 @@ deskbar_join(void* arg)
 }
 // SPDX-SnippetEnd
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+const uint32 kMsgDisconnectWifi = 'wfdc';
+
+// A list older than this is looked for again when the menu opens.
+static const bigtime_t kMenuScanMaxAge = 30000000;
+static bigtime_t sMenuScanRequested = 0;
+
+struct DeskbarWifiRequest {
+	BString			device;
+	BString			name;
+};
+
+
+/*!	Leaves the network on its own thread: net_server and the supplicant
+	answer slowly, and the Deskbar must not wait for them. The same leave
+	request as Disconnect on the Wi-Fi page in Settings (kMsgLeaveNetwork).
+*/
+static status_t
+deskbar_leave(void* arg)
+{
+	DeskbarWifiRequest* leave = static_cast<DeskbarWifiRequest*>(arg);
+	static int32 sLeaving = 0;
+	if (atomic_add(&sLeaving, 1) != 0) {
+		atomic_add(&sLeaving, -1);
+		delete leave;
+		return B_OK;
+	}
+	BNetworkDevice device(leave->device.String());
+	status_t status = device.LeaveNetwork(leave->name.String());
+	atomic_add(&sLeaving, -1);
+	if (status != B_OK) {
+		BString text = B_TRANSLATE(
+			"Could not disconnect from the wireless network:\n");
+		text << strerror(status);
+		BAlert* alert = new BAlert(leave->name.String(), text.String(),
+			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
+		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+		alert->Go(NULL);
+	}
+	delete leave;
+	return B_OK;
+}
+
+
+//!	Asks the adapter for a new scan without waiting for it.
+static status_t
+deskbar_scan(void* arg)
+{
+	DeskbarWifiRequest* scan = static_cast<DeskbarWifiRequest*>(arg);
+	BNetworkDevice device(scan->device.String());
+	device.Scan(false, false);
+	delete scan;
+	return B_OK;
+}
+
+
+/*!	Requests a scan when the adapter is on, as the Wi-Fi page in Settings
+	does while it is open (WiFiController). Nothing else scans after a
+	disconnect, so without this the menu stayed empty. Returns true when a
+	scan was requested.
+*/
+static bool
+deskbar_request_scan(const BString& deviceName, bool listEmpty)
+{
+	BNetworkInterface interface(deviceName.String());
+	if ((interface.Flags() & IFF_UP) == 0) {
+		// Scanning would bring the radio back up
+		return false;
+	}
+	bigtime_t now = system_time();
+	if (!listEmpty && sMenuScanRequested != 0
+		&& now - sMenuScanRequested < kMenuScanMaxAge) {
+		return false;
+	}
+	if (listEmpty && sMenuScanRequested != 0
+		&& now - sMenuScanRequested < kMenuScanMaxAge / 10) {
+		// Requested a moment ago and still running
+		return true;
+	}
+
+	DeskbarWifiRequest* scan = new(std::nothrow) DeskbarWifiRequest;
+	if (scan == NULL)
+		return false;
+	scan->device = deviceName;
+	thread_id thread = spawn_thread(deskbar_scan, "wifi scan",
+		B_NORMAL_PRIORITY, scan);
+	if (thread < 0) {
+		delete scan;
+		return false;
+	}
+	sMenuScanRequested = now;
+	resume_thread(thread);
+	return true;
+}
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 const uint32 kMsgOpenWifi = 'wifi';
@@ -379,6 +476,33 @@ NetworkStatusView::MessageReceived(BMessage* message)
 			break;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kMsgDisconnectWifi:
+		{
+			const char* deviceName;
+			const char* name;
+			if (message->FindString("device", &deviceName) != B_OK
+				|| message->FindString("name", &name) != B_OK) {
+				break;
+			}
+			DeskbarWifiRequest* leave = new(std::nothrow) DeskbarWifiRequest;
+			if (leave == NULL)
+				break;
+			leave->device = deviceName;
+			leave->name = name;
+			thread_id thread = spawn_thread(deskbar_leave, "wifi leave",
+				B_NORMAL_PRIORITY, leave);
+			if (thread < 0) {
+				delete leave;
+				break;
+			}
+			resume_thread(thread);
+			break;
+		}
+
+// SPDX-SnippetEnd
 		case B_ABOUT_REQUESTED:
 			_AboutRequested();
 			break;
@@ -598,6 +722,13 @@ NetworkStatusView::MouseDown(BPoint point)
 			rate->SetEnabled(false);
 			menu->AddItem(rate);
 		}
+		if (associatedDevice.Length() > 0) {
+			BMessage* disconnect = new BMessage(kMsgDisconnectWifi);
+			disconnect->AddString("device", associatedDevice);
+			disconnect->AddString("name", currentSsid);
+			menu->AddItem(new BMenuItem(B_TRANSLATE("Disconnect"),
+				disconnect));
+		}
 	} else {
 		BMenuItem* none = new BMenuItem(B_TRANSLATE("No network"), NULL);
 		none->SetEnabled(false);
@@ -658,9 +789,15 @@ NetworkStatusView::MouseDown(BPoint point)
 		for (size_t i = 0; i < networkItems.size(); i++)
 			menu->AddItem(networkItems[i]);
 
+		// The menu only reads the adapter's list. Ask for a new one when it
+		// is empty or old; it shows the next time the menu opens.
+		bool searching = deskbar_request_scan(wifiInterface,
+			networkItems.empty());
+
 		if (networkItems.empty()) {
-			BMenuItem* item = new BMenuItem(
-				B_TRANSLATE("<no wireless networks found>"), NULL);
+			BMenuItem* item = new BMenuItem(searching
+				? B_TRANSLATE("Searching for networks" B_UTF8_ELLIPSIS)
+				: B_TRANSLATE("<no wireless networks found>"), NULL);
 			item->SetEnabled(false);
 			menu->AddItem(item);
 		}

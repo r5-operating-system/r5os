@@ -9,6 +9,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-10 - Wi-Fi: Forget disconnects, Disconnect in the Deskbar menu, and the list fills again
+
+- **Problem (stick boot of Alpha 1, 10 Dec 2026, `generated/boot-5625u-54`):** Forget on the Wi-Fi page in Settings removed the saved network but stayed connected to it. The Deskbar Wi-Fi menu had no way to disconnect. After the disconnect (`CTRL-EVENT-DISCONNECTED … reason=3 locally_generated=1`) no scan was logged anymore, and the Deskbar menu said "<no wireless networks found>" for good.
+- **Causes:**
+  - `WiFiController::_Forget()` only sent `kMsgRemovePersistentNetwork` to net_server.
+  - net_server's leave hands the adapter back from wpa_supplicant (`wpa_supplicant_remove_iface()`). After that nothing scans: the supplicant no longer manages the adapter, net_server never scans on its own, and the Deskbar menu only reads the adapter's list (`BNetworkDevice::GetNetworks()`). Only an open Wi-Fi page in Settings kept scanning. The leave does not take the interface down: the R5 supplicant's `wpa_driver_bsd_deinit()` does not clear `IFF_UP`, and net_server's `_LeaveNetwork()` does not touch the flags, so `_StartScan()` was not refused for that reason.
+  - Found on the way: any scan after a disconnect by hand made `AutoconfigLooper` send `kMsgAutoJoinNetwork`, so a saved network was joined again behind the person's back (the Settings page's periodic scan did this already; the Deskbar scan below would have done it at once).
+- **What changed:**
+  - `_Forget()`: when the forget succeeds and the network is the current one or is being joined, it also leaves it (`_Leave()`), as other systems do. A refused forget (no administrator) leaves the connection alone. The only caller is Forget on the Wi-Fi page (`WiFiView.cpp`); the list updates through the controller's state as before.
+  - `_Leave()`: after a successful leave the controller scans again on its next tick (2 s), so the Settings list does not run empty.
+  - Deskbar (`NetworkStatusView.cpp`): "Disconnect" under "Connected to …". It sends the same `kMsgLeaveNetwork` as the Settings page, through the kit's `BNetworkDevice::LeaveNetwork()`, on its own thread (like the join), with one leave at a time; a failure shows an alert.
+  - Deskbar: when the menu opens with an empty list, or the last request is older than 30 s, it asks for a scan on a thread (`BNetworkDevice::Scan(false, false)`, no wait, no flush), unless the adapter is off. An empty list then reads "Searching for networks…"; the networks show the next time the menu opens.
+  - net_server: a leave by a person holds auto join on that adapter until the next join (`kMsgJoinNetwork`) or a restart of net_server.
+- **Limits:** not built, not run in QEMU, not tested on hardware. The open menu does not refresh when the scan ends; it has to be opened again. The new texts ("Disconnect", "Searching for networks…", the leave error) are `B_TRANSLATE`; NetworkStatus has no folder in `distro/catalogs`, so they stay English until it gets one.
+
 ## 2026-12-10 - Installer security: the runtime checks of #5051 (M1, M2)
 
 - **Problem:** after the installer audit's fixes (#5039), the runtime checks for M1 (the firmware's start menu) and M2 (a service's signature) had not been run. `efi_boot_test` was not built for them, and there was no QEMU script.

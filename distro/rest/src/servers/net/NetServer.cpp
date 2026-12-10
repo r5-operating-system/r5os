@@ -161,6 +161,14 @@ private:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
+			// The adapter a person disconnected. Auto join leaves it alone
+			// until the next join, so the next scan does not undo the
+			// disconnect (Deskbar, Settings).
+			char				fUserLeaveDevice[IF_NAMESIZE];
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			port_id				fAdminPort;
 			// SPDX-SnippetEnd
 };
@@ -207,6 +215,7 @@ NetServer::NetServer(status_t& error)
 	fUserJoinName[0] = '\0';
 	fUserJoinTime = 0;
 	fAdminPort = -1;
+	fUserLeaveDevice[0] = '\0';
 
 // SPDX-SnippetEnd
 }
@@ -470,6 +479,19 @@ NetServer::MessageReceived(BMessage* message)
 			const char* joinName = NULL;
 			message->FindString("device", &joinDevice);
 			message->FindString("name", &joinName);
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// A join by hand ends the hold of a disconnect by hand.
+			if (joinDevice != NULL
+				&& strcmp(joinDevice, fUserLeaveDevice) == 0) {
+				fUserLeaveDevice[0] = '\0';
+			}
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+			// SPDX-License-Identifier: MIT
 			if (joinDevice != NULL && joinName != NULL && joinName[0] != '\0') {
 				strlcpy(fUserJoinDevice, joinDevice, sizeof(fUserJoinDevice));
 				strlcpy(fUserJoinName, joinName, sizeof(fUserJoinName));
@@ -495,6 +517,18 @@ NetServer::MessageReceived(BMessage* message)
 		case kMsgLeaveNetwork:
 		{
 			status_t status = _LeaveNetwork(*message);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			const char* leaveDevice = NULL;
+			if (status == B_OK
+				&& message->FindString("device", &leaveDevice) == B_OK) {
+				strlcpy(fUserLeaveDevice, leaveDevice,
+					sizeof(fUserLeaveDevice));
+				syslog(LOG_INFO, "net_server: left the network on %s, auto"
+					" join waits for the next join\n", fUserLeaveDevice);
+			}
+			// SPDX-SnippetEnd
 
 			BMessage reply(B_REPLY);
 			reply.AddInt32("status", status);
@@ -1467,6 +1501,17 @@ NetServer::_AutoJoinNetwork(const BMessage& message)
 		&& strcmp(name, fUserJoinDevice) == 0) {
 		syslog(LOG_INFO, "net_server: auto join skipped; user join of \"%s\""
 			" still pending\n", fUserJoinName);
+		return B_OK;
+	}
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The person disconnected: a scan (the Deskbar menu, Settings) must not
+	// join the same network again behind their back.
+	if (strcmp(name, fUserLeaveDevice) == 0) {
+		syslog(LOG_INFO, "net_server: auto join skipped on %s; the network"
+			" was left by hand\n", name);
 		return B_OK;
 	}
 	// SPDX-SnippetEnd
