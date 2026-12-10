@@ -132,15 +132,6 @@
 #define MTK_TXD2_HTC_VLD		(1 << 13)
 #define MTK_TXD3_BA_DISABLE		(1 << 28)
 #define MTK_TXD6_FIXED_BW		(1 << 2)
-/* R5 (MIT): ask for a transmit status of a frame (MT_TXD5_TX_STATUS_HOST,
- * MT_TXD5_PID in mt76_connac2_mac.h), and the status bits that say it was
- * not acknowledged (MT_TXS0_ACK_TIMEOUT, RTS_TIMEOUT, QUEUE_TIMEOUT).
- */
-#define MTK_TXD5_TX_STATUS_HOST		(1 << 10)
-#define MTK_TXS_PID_AP			0x40
-#define MTK_TXS0_ACK_TIMEOUT		(1u << 16)
-#define MTK_TXS0_RTS_TIMEOUT		(1u << 17)
-#define MTK_TXS0_QUEUE_TIMEOUT		(1u << 18)
 
 /* Reading a frame off the air. */
 #define MTK_RXD_FIXED			24
@@ -553,27 +544,6 @@ struct mtk_softc {
 	struct ieee80211_channel* sc_bss_chan;
 	int			sc_bss_he;
 	uint8_t			sc_bss_he_record[28];
-	/* R5 (MIT): frames heard since the last join, to tell a dead receive
-	 * path from a dead transmit path in the syslog.
-	 */
-	uint32_t		sc_data_ucast;
-	uint32_t		sc_data_prot;
-	int			sc_watch_until;
-	int			sc_watch_next;
-	uint32_t		sc_watch_base[9];
-	/* R5 (MIT): transmit status of the frames to the access point: acked,
-	 * and not acked by kind, and the rate of the last one.
-	 */
-	uint32_t		sc_txs_ok;
-	uint32_t		sc_txs_noack;
-	uint32_t		sc_txs_rts;
-	uint32_t		sc_txs_queue;
-	uint32_t		sc_txs_rate;
-	/* R5 (MIT): how many large data frames each way are still logged
-	 * one by one after a join (mtk_tx.c).
-	 */
-	int			sc_txlog_left;
-	int			sc_rxlog_left;
 
 	/* Remain-on-channel while joining: our token, and what the part's
 	 * grant event said.
