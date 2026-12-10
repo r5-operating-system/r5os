@@ -342,51 +342,9 @@ def patch_locks() -> None:
         "screen apply lock",
     )
 
-    network = HAIKU / "src/preferences/network/NetworkWindow.cpp"
-    text = network.read_text(encoding="utf-8")
-    if '#include "AdminLock.h"' not in text:
-        network.write_text(text.replace(
-            '#include "NetworkWindow.h"\n',
-            '#include "NetworkWindow.h"\n\n#include "AdminLock.h"\n',
-            1,
-        ), encoding="utf-8")
-        print("patched NetworkWindow.cpp (include AdminLock)")
-    else:
-        print("already NetworkWindow.cpp (include AdminLock)")
-    network_current = (
-        "	BLayoutBuilder::Group<>(this, B_VERTICAL)\n"
-        "		.SetInsets(B_USE_WINDOW_SPACING)\n"
-        "		.Add(new AdminLockBar())\n"
-        "\n"
-        "#if ENABLE_PROFILES\n"
-        "		.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)\n"
-        "			.Add(profilesMenuField)\n"
-        "			.AddGlue()\n"
-        "		.End()\n"
-        "#endif\n"
-        "		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)\n"
-        "			.Add(scrollView)\n"
-        "			.Add(fAddOnShellView)\n"
-        "		.End()\n"
-        "\n"
-        "		.Add(showReplicantCheckBox)\n"
-        "		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)\n"
-        "			.Add(fRevertButton)\n"
-        "			.AddGlue()\n"
-        "		.End();\n"
-    )
-    network_desired = network_current.replace(
-        "\t\t.Add(new AdminLockBar())\n", "", 1
-    ).replace(
-        "\t\t\t.Add(fRevertButton)\n\t\t\t.AddGlue()\n\t\t.End();\n",
-        "\t\t\t.Add(fRevertButton)\n\t\t\t.AddGlue()\n"
-        "\t\t\t.Add(new AdminLockBar())\n\t\t.End();\n",
-        1,
-    )
-    network_original = network_current.replace("\t\t.Add(new AdminLockBar())\n", "", 1)
-    retarget_lock(
-        network, network_current, network_desired, network_original, "network lock bar"
-    )
+    # The Network program is a launcher for the Connections page (issue
+    # #4615); its window (NetworkWindow.cpp) is not built, so it needs no
+    # lock bar.
 
     settings = HAIKU / "src/kits/network/libnetapi/NetworkSettings.cpp"
     replace_once(

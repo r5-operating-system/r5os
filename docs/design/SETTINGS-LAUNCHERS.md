@@ -5,12 +5,18 @@ program that a Settings page fully covers becomes a small launcher with the
 same name and signature. It opens Settings on that page and quits. This file
 is the inventory and the status per program.
 
-Status (10 Dec 2026, Alpha 1): the seven programs marked "Launcher" below
+Status (10 Dec 2026, Alpha 1): the eight programs marked "Launcher" below
 are launchers. Each keeps its name, signature and icon, calls
 `r5_settings_open_page("<id>")` and quits, also when it is started with
 arguments or files, like AboutSystem (`AboutStub.cpp`). Its old window
 sources are no longer built. Screen is not one yet (#5236, "Settings -
 Display page covers the rest of Screen").
+
+The launchers stay in `/boot/system/preferences`, but have no link in the
+Deskbar Preferences menu (owner's go, 10 Dec 2026): `R5_SETTINGS_LAUNCHERS`
+in `build/jam/packages/Haiku` (distro/desktop) filters them out of
+`DESKBAR_PREFERENCES`. A program that becomes a launcher later is added to
+that list. Screen and the programs without a page stay in the menu.
 
 Sources compared: the program as built in the shared WSL tree
 (`haiku/src/preferences/…`, with the R5 copies from `distro/`) and the pages
@@ -57,7 +63,7 @@ What a launcher still needs:
 | Bluetooth (R5) | `application/x-vnd.Haiku-BluetoothPrefs` | `bluetooth` | Fully covered → launcher (regular image only) | Launcher (10 Dec 2026) |
 | WiFi (R5) | `application/x-vnd.Haiku-WiFi` | `wifi` | Fully covered → launcher | Launcher (10 Dec 2026) |
 | Screen | `application/x-vnd.Haiku-Screen` | `display` | Not yet | Open |
-| Network | `application/x-vnd.Haiku-Network` | `connections` | Not yet | Open |
+| Network | `application/x-vnd.Haiku-Network` | `connections` | Covered since the counters and Renegotiate (10 Dec 2026) | Launcher (10 Dec 2026) |
 | Users and Accounts | (the program is gone, 30 Nov 2026) | `accounts` | The page is the only place. Its icon is Sign in (`application/x-vnd.Haiku-Login`) | Program removed |
 | Sounds, Keymap, Input, Printers | see below | `sound`, `keyboard`, `mouse`, `printers` | Not yet: the page is only an "Open" button | Open |
 
@@ -247,7 +253,7 @@ refresh rate, the driver options (combine, swap, laptop panel, TV), monitor
 details, a link to Wallpaper, VESA settings, brightness on this page or a
 pointer to Power.
 
-### Network → `connections`: not yet
+### Network → `connections`
 
 `/boot/system/preferences/Network`, R5 copy in `distro/rest/src/preferences/network`.
 Settings splits it over Connections, Wi-Fi and Discovery.
@@ -261,14 +267,28 @@ Settings splits it over Connections, Wi-Fi and Discovery.
 | Wi-Fi networks | yes (Wi-Fi page) |
 | Hostname | yes (Discovery, Information) |
 | Services: FTP, SSH, Telnet | yes (Discovery) |
-| Sent / received counters, MAC address, Renegotiate | partly (no counters, no Renegotiate) |
-| Profiles | no |
-| VPN | no |
-| Dial-up (PPP) | no |
+| Sent / received counters, MAC address | yes (since 10 Dec 2026, the card on Connections) |
+| Renegotiate | yes (since 10 Dec 2026); Haiku's button was a TODO and always gray |
+| Profiles | not in R5's program: `ENABLE_PROFILES 0` in `NetworkWindow.cpp` |
+| VPN, Dial-up (PPP) | not in R5's image: the `vpn` and `dialup` add-ons are not packaged (`add-ons Network\ Settings` in `build/jam/packages/Haiku` has IPv4, IPv6, DNS, Hostname, FTP, SSH and Telnet) |
 
 Who starts it: NetworkStatus (`NetworkStatusView.cpp`, "Open network
-preferences"), the Wi-Fi view (`WiFiView.cpp`), Device Manager. Missing:
-profiles, VPN, dial-up, traffic counters, Renegotiate.
+preferences"), the Wi-Fi view (`WiFiView.cpp`, Advanced…), Device Manager
+(only its icon, for the network group).
+
+Done (10 Dec 2026, owner's go): Network is a launcher (`NetworkLauncher.cpp`)
+that opens `connections`. The Connections card shows Sent and Received
+(`BNetworkInterface::GetStats()`, as `InterfaceView`) and has Renegotiate:
+`BNetworkInterface::AutoConfigure(AF_INET)` to net_server's admin port, as
+`ifconfig <card> auto-config`, so it follows the lock. It is enabled only
+when IPv4 and IPv6 are both Automatic, because net_server then also starts
+IPv6 auto configuration. The Wi-Fi view's Advanced… opens the page
+directly; NetworkStatus still launches the program by signature and lands
+on the page. The program still links `NetworkSettingsAddOn`,
+`IPAddressControl`, `InterfaceAddressView`, `ServiceListItem` and
+`ServiceView`, because the network_settings add-ons link against it
+(`<nogrist>Network`). The window (`NetworkWindow.cpp` and the rest) and
+its lock-bar patch in `apply-users.py` are gone.
 
 ### Users and Accounts → `accounts`
 
