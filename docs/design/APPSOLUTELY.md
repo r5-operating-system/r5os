@@ -28,7 +28,7 @@ Rejected: F (pebble rising out of the box, looked like a loose ring), G (box bad
 - Haiku's server only knows Haiku and HaikuPorts packages. R5's own apps need their description, screenshots and category from the R5 package repository; ratings for them have no source yet.
 - How cleanly the engine is separated from `ui` is not checked in the code yet; only the folder layout was read.
 - The automatic front page needs a rule for "popular" and "best rated" from the server's data; which fields exist is to be checked.
-- Removing HaikuDepot touches the Welcome page (`distro/welcome/welcome_en.html` tells users to use HaikuDepot) and any menu or link that opens it.
+- Removing HaikuDepot touches any menu or link that opens it. (Haiku's Welcome page, which told users to use HaikuDepot, left the image on 10 Dec 2026.)
 - Updates: R5's own system updates stay on the Software update page (`docs/design/INSTALL-UPDATE.md`). Where app updates appear (Appsolutely's "Updates" in the mockup) must match that design.
 - Ratings and accounts on Haiku's server have their own usage conditions (`ui/UserUsageConditionsWindow.*`); check what that means for R5 users before relying on them.
 - "Room for paid apps later": a price field and a buy flow are not designed yet; a payment provider, taxes and support are a separate decision.
