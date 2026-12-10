@@ -782,8 +782,13 @@ InsertR5Contributors(HyperTextView* view, const TextColors& colors)
 	BFont labelFont(be_bold_font);
 	labelFont.SetFace(B_BOLD_FACE | B_ITALIC_FACE);
 
+	// The R5 team made R5; the people below contributed from outside it.
+	view->SetFontAndColor(be_plain_font, B_FONT_ALL, &colors.text);
+	view->Insert(B_TRANSLATE(
+		"Made by the R5 Operating System Contributors.\n\n"));
+
 	view->SetFontAndColor(&labelFont, B_FONT_ALL, &colors.orange);
-	view->Insert(B_TRANSLATE("Contributors:\n"));
+	view->Insert(B_TRANSLATE("Outside contributors:\n"));
 	view->SetFontAndColor(be_plain_font, B_FONT_ALL, &colors.text);
 	view->Insert("Janos Szenfner, jesse\n\n");
 
