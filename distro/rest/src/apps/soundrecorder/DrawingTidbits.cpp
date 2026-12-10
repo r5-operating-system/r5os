@@ -1,0 +1,108 @@
+/*
+ * Copyright 2005, Jérôme Duval. All rights reserved.
+ * Distributed under the terms of the MIT License.
+ *
+ * Inspired by SoundCapture from Be newsletter (Media Kit Basics: Consumers 
+ * and Producers)
+ */
+
+#include <Bitmap.h>
+#include <Debug.h>
+#include <Screen.h>
+
+#include "DrawingTidbits.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <InterfaceDefs.h>
+// SPDX-SnippetEnd
+
+rgb_color
+ShiftColor(rgb_color color, float percent)
+{
+	rgb_color result = {
+		ShiftComponent(color.red, percent),
+		ShiftComponent(color.green, percent),
+		ShiftComponent(color.blue, percent),
+		0
+	};
+	
+	return result;
+}
+
+static bool
+CompareColors(const rgb_color a, const rgb_color b)
+{
+	return a.red == b.red
+		&& a.green == b.green
+		&& a.blue == b.blue
+		&& a.alpha == b.alpha;
+}
+
+bool 
+operator==(const rgb_color &a, const rgb_color &b)
+{
+	return CompareColors(a, b);
+}
+
+bool 
+operator!=(const rgb_color &a, const rgb_color &b)
+{
+	return !CompareColors(a, b);
+}
+
+void
+ReplaceColor(BBitmap *bitmap, rgb_color from, rgb_color to)
+{
+	ASSERT(bitmap->ColorSpace() == B_CMAP8);
+	// other color spaces not implemented yet
+	
+	BScreen screen(B_MAIN_SCREEN_ID);
+	uint32 fromIndex = screen.IndexForColor(from);
+	uint32 toIndex = screen.IndexForColor(to); 
+	
+	uchar *bits = (uchar *)bitmap->Bits();
+	int32 bitsLength = bitmap->BitsLength();	
+	for (int32 index = 0; index < bitsLength; index++) 
+		if (bits[index] == fromIndex)
+			bits[index] = toIndex;
+}
+
+void 
+ReplaceTransparentColor(BBitmap *bitmap, rgb_color with)
+{
+	ASSERT(bitmap->ColorSpace() == B_CMAP8);
+	// other color spaces not implemented yet
+	
+	BScreen screen(B_MAIN_SCREEN_ID);
+	uint8 withIndex = screen.IndexForColor(with); 
+	
+	uchar *bits = (uchar *)bitmap->Bits();
+	int32 bitsLength = bitmap->BitsLength();	
+	for (int32 index = 0; index < bitsLength; index++) 
+		if (bits[index] == B_TRANSPARENT_8_BIT)
+			bits[index] = withIndex;
+}
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+GrooveColors(rgb_color& shadow, rgb_color& darkShadow, rgb_color& light,
+	rgb_color& lightShadow)
+{
+	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
+	if (panel.IsLight()) {
+		shadow = Color(189, 186, 189);
+		darkShadow = Color(0, 0, 0);
+		light = Color(255, 255, 255);
+		lightShadow = Color(231, 227, 231);
+	} else {
+		shadow = tint_color(panel, B_DARKEN_1_TINT);
+		darkShadow = tint_color(panel, B_DARKEN_4_TINT);
+		light = tint_color(panel, B_LIGHTEN_1_TINT);
+		lightShadow = tint_color(panel, (B_NO_TINT + B_LIGHTEN_1_TINT) / 2);
+	}
+}
+// SPDX-SnippetEnd
