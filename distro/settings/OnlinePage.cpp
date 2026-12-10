@@ -53,6 +53,7 @@
 #include <MailPrivate.h>
 
 #include <math.h>
+#include <new>
 #include <pwd.h>
 #include <stdlib.h>
 #include <string.h>
@@ -261,6 +262,21 @@ marked_security(BMenuField* field)
 }
 
 
+static void
+mark_security(BMenuField* field, int32 security)
+{
+	BMenu* menu = field->Menu();
+	for (int32 i = 0; i < menu->CountItems(); i++) {
+		BMenuItem* item = menu->ItemAt(i);
+		if (item->Message() != NULL
+			&& item->Message()->GetInt32("security", -1) == security) {
+			item->SetMarked(true);
+			return;
+		}
+	}
+}
+
+
 // #pragma mark - OnlinePage
 
 
@@ -269,6 +285,8 @@ OnlinePage::OnlinePage(SettingsContext* context)
 	BGroupView("online page", B_VERTICAL, 0),
 	fContext(context),
 	fSignIn(NULL),
+	fLookup(NULL),
+	fGuessed(false),
 	fHaveRevert(false)
 {
 	fDeck = new BCardLayout();
@@ -291,6 +309,9 @@ OnlinePage::~OnlinePage()
 {
 	// Stops a sign-in that still waits; no message comes after this.
 	delete fSignIn;
+	// The lookup thread runs code of this add-on: it has to end before
+	// the add-on can be unloaded (code review, 10 Dec 2026).
+	_EndLookup();
 }
 
 
@@ -666,6 +687,9 @@ OnlinePage::_ShowList()
 {
 	fAgainID.Truncate(0);
 	fLookupAddress.Truncate(0);
+	fGuessed = false;
+	if (fLookup != NULL)
+		fLookup->Cancel();
 	BString password(fPassword->Text());
 	fPassword->SetText("");
 	wipe_text(password);
@@ -680,6 +704,7 @@ OnlinePage::_ShowAdd(const char* againID)
 	fAgainID = againID;
 	fAddress->SetText("");
 	fPassword->SetText("");
+	fGuessed = false;
 	if (!fServerForm->IsHidden())
 		fServerForm->Hide();
 	if (!fAgainID.IsEmpty()) {
@@ -745,6 +770,10 @@ OnlinePage::_UpdateAdd()
 	} else if (browser) {
 		fNote->SetText(B_TRANSLATE("Google's sign-in page opens in your "
 			"browser. When you are done there, the account shows up here."));
+	} else if (fGuessed) {
+		fNote->SetText(B_TRANSLATE("These servers were guessed from the "
+			"address. Check them under Server settings before your password "
+			"is sent, then choose Add account."));
 	} else {
 		fNote->SetText(B_TRANSLATE("Use the password of your mail account. "
 			"Gmail, iCloud, Yahoo and other providers with two-step "
@@ -845,10 +874,14 @@ OnlinePage::_StartAdd()
 		return;
 	}
 
+	_EndLookup();
 	fLookupAddress = address;
 	_SetBusy(B_TRANSLATE("Looking up the servers…"));
-	status_t status = start_server_lookup(address.String(), BMessenger(this));
+	fLookup = new(std::nothrow) ServerLookup(address.String(),
+		BMessenger(this));
+	status_t status = fLookup != NULL ? fLookup->Start() : B_NO_MEMORY;
 	if (status != B_OK) {
+		_EndLookup();
 		fLookupAddress.Truncate(0);
 		_SetBusy(NULL);
 		_Error(B_TRANSLATE("The servers could not be looked up."), status);
@@ -864,7 +897,22 @@ OnlinePage::_ServersFound(BMessage* servers)
 		// An answer nobody waits for any more.
 		return;
 	}
+	if (servers->what == kMsgServersFound && fLookup != NULL) {
+		// The thread has sent its last message and is ending.
+		_EndLookup();
+	}
 	status_t status = servers->GetInt32("status", B_ERROR);
+	BString source = servers->GetString("source", "");
+	if (status == B_OK && (source == "mx" || source == "guess")) {
+		// Nobody the person trusts named these servers; a spoofed DNS
+		// answer could. They are shown to be checked, and the password
+		// goes only after Add account again (code review, 10 Dec 2026),
+		// as Thunderbird does with a guessed setup.
+		fLookupAddress.Truncate(0);
+		_SetBusy(NULL);
+		_ShowGuessedServers(*servers);
+		return;
+	}
 	if (status != B_OK) {
 		fLookupAddress.Truncate(0);
 		_SetBusy(NULL);
@@ -876,6 +924,39 @@ OnlinePage::_ServersFound(BMessage* servers)
 		return;
 	}
 	_AddPasswordAccount(*servers);
+}
+
+
+void
+OnlinePage::_ShowGuessedServers(const BMessage& servers)
+{
+	fInKind->Menu()->ItemAt(0)->SetMarked(true);
+	fInHost->SetText(servers.GetString("imap host", ""));
+	BString port;
+	port << servers.GetInt32("imap port", 0);
+	fInPort->SetText(port);
+	mark_security(fInSecurity, servers.GetInt32("imap security",
+		kSecuritySSL));
+	fOutHost->SetText(servers.GetString("smtp host", ""));
+	port.Truncate(0);
+	port << servers.GetInt32("smtp port", 0);
+	fOutPort->SetText(port);
+	mark_security(fOutSecurity, servers.GetInt32("smtp security",
+		kSecuritySSL));
+	fUsername->SetText(servers.GetString("username", ""));
+	if (fServerForm->IsHidden())
+		fServerForm->Show();
+	fGuessed = true;
+	_UpdateAdd();
+}
+
+
+void
+OnlinePage::_EndLookup()
+{
+	// Stops the lookup and waits until its thread has ended.
+	delete fLookup;
+	fLookup = NULL;
 }
 
 

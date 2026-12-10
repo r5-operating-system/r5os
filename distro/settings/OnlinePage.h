@@ -43,6 +43,9 @@ namespace BOnlineKit {
 }
 
 
+class ServerLookup;
+
+
 class OnlinePage : public BGroupView {
 public:
 								OnlinePage(SettingsContext* context);
@@ -70,6 +73,8 @@ private:
 
 			void				_StartAdd();
 			void				_ServersFound(BMessage* servers);
+			void				_ShowGuessedServers(const BMessage& servers);
+			void				_EndLookup();
 			void				_AddPasswordAccount(const BMessage& servers);
 			void				_SavePasswordAgain();
 			void				_StartBrowserSignIn(const char* provider,
@@ -123,6 +128,8 @@ private:
 			BString				fSelected;
 			BString				fAgainID;
 			BString				fLookupAddress;
+			ServerLookup*		fLookup;
+			bool				fGuessed;
 			BOnlineKit::BSignInRequest* fSignIn;
 			BMessage			fRevertAccounts;
 			bool				fHaveRevert;
