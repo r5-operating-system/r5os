@@ -24,7 +24,12 @@
 #include <syslog.h>
 #include <unistd.h>
 
+#include <driver_settings.h>
+#include <File.h>
+#include <FindDirectory.h>
+#include <Message.h>
 #include <OS.h>
+#include <Path.h>
 #include <R5Admin.h>
 #include <String.h>
 
@@ -41,6 +46,58 @@ read_session_name(char* name, size_t nameSize)
 	if (r5_admin_active_session(login) != B_OK)
 		return false;
 	return strlcpy(name, login.String(), nameSize) < nameSize;
+}
+
+
+// Startup programs (issue #5196, owner, 10 Dec 2026): "--if-setting <file>
+// <field>" starts the program only when that setting of the person is on,
+// the test of launch_daemon's "if setting" (Haiku's SettingCondition::Test(),
+// Copyright 2015 Axel Dörfler, MIT; without a value). <file> is relative to
+// the person's own settings folder. Called after the uid drop, so the file
+// is read as the person and never as root.
+static bool
+setting_is_on(const char* relative, const char* field)
+{
+	if (relative == NULL || relative[0] == '\0' || relative[0] == '/'
+		|| field == NULL || field[0] == '\0') {
+		return false;
+	}
+
+	BPath path;
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK
+		|| path.Append(relative) != B_OK) {
+		return false;
+	}
+
+	BFile file(path.Path(), B_READ_ONLY);
+	if (file.InitCheck() != B_OK)
+		return false;
+
+	BMessage settings;
+	if (settings.Unflatten(&file) == B_OK) {
+		type_code type;
+		int32 count;
+		if (settings.GetInfo(field, &type, &count) != B_OK)
+			return false;
+		if (type == B_BOOL_TYPE)
+			return settings.GetBool(field);
+		if (type == B_STRING_TYPE)
+			return settings.GetString(field)[0] != '\0';
+		return false;
+	}
+
+	bool on = false;
+	void* handle = load_driver_settings(path.Path());
+	if (handle != NULL) {
+		char buffer[512];
+		size_t bufferSize = sizeof(buffer);
+		if (get_driver_settings_string(handle, buffer, &bufferSize, true)
+				== B_OK) {
+			on = strstr(buffer, field) != NULL;
+		}
+		unload_driver_settings(handle);
+	}
+	return on;
 }
 
 
@@ -234,6 +291,13 @@ main(int argc, char** argv)
 		strlcpy(name, argv[2], sizeof(name));
 		cmdIndex = 3;
 	}
+	const char* settingFile = NULL;
+	const char* settingField = NULL;
+	if (argc >= cmdIndex + 4 && strcmp(argv[cmdIndex], "--if-setting") == 0) {
+		settingFile = argv[cmdIndex + 1];
+		settingField = argv[cmdIndex + 2];
+		cmdIndex += 3;
+	}
 
 	if (argc <= cmdIndex || argv[cmdIndex] == NULL
 		|| argv[cmdIndex][0] == '\0') {
@@ -303,6 +367,12 @@ main(int argc, char** argv)
 			r5_session_log("chdir /: %s", strerror(errno));
 			syslog(LOG_ERR, "r5-desktop: chdir /: %s", strerror(errno));
 		}
+	}
+
+	if (settingFile != NULL && !setting_is_on(settingFile, settingField)) {
+		r5_session_log("%s: %s %s is off, not started", argv[cmdIndex],
+			settingFile, settingField);
+		return 0;
 	}
 
 	int reportTeamFd = -1;
