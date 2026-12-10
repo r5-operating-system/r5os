@@ -12,6 +12,7 @@
 
 #include "ServerLookup.h"
 
+#include <Autolock.h>
 #include <DataIO.h>
 #include <OS.h>
 #include <Url.h>
@@ -173,9 +174,40 @@ find_server(const BString& xml, const char* element, const char* kind,
 }
 
 
-static status_t
-thunderbird_lookup(const char* address, BMessage& servers)
+/*!	Takes at most kMaxAnswer bytes; a longer answer makes the write fail,
+	so the request ends there instead of filling memory (code review).
+*/
+class LimitedMallocIO : public BMallocIO {
+public:
+	LimitedMallocIO()
+		:
+		fTooLong(false)
+	{
+	}
+
+	virtual ssize_t WriteAt(off_t position, const void* buffer, size_t size)
+	{
+		if (position < 0 || position + (off_t)size > kMaxAnswer) {
+			fTooLong = true;
+			return B_NO_MEMORY;
+		}
+		return BMallocIO::WriteAt(position, buffer, size);
+	}
+
+	bool TooLong() const
+	{
+		return fTooLong;
+	}
+
+private:
+	bool fTooLong;
+};
+
+
+status_t
+ServerLookup::_Thunderbird(BMessage& servers)
 {
+	const char* address = fAddress.String();
 	BString local;
 	BString domain;
 	split_address(address, local, domain);
@@ -188,7 +220,7 @@ thunderbird_lookup(const char* address, BMessage& servers)
 	if (!url.IsValid())
 		return B_BAD_VALUE;
 
-	BMallocIO answer;
+	LimitedMallocIO answer;
 	BUrlRequest* request = BUrlProtocolRoster::MakeRequest(url, &answer,
 		NULL, NULL);
 	BHttpRequest* http = dynamic_cast<BHttpRequest*>(request);
@@ -196,29 +228,45 @@ thunderbird_lookup(const char* address, BMessage& servers)
 		delete request;
 		return B_NOT_SUPPORTED;
 	}
-	http->SetFollowLocation(true);
-	http->SetMaxRedirections(3);
+	// No redirects: the answer comes from autoconfig.thunderbird.net over
+	// HTTPS or not at all (code review, 10 Dec 2026). A redirect is a 3xx,
+	// which counts as not found.
+	http->SetFollowLocation(false);
 
+	fLock.Lock();
+	if (fCancelled) {
+		fLock.Unlock();
+		delete http;
+		return B_CANCELED;
+	}
+	fRequest = http;
 	thread_id thread = http->Run();
+	fLock.Unlock();
 	if (thread < 0) {
+		fLock.Lock();
+		fRequest = NULL;
+		fLock.Unlock();
 		delete http;
 		return thread;
 	}
+
 	status_t threadStatus;
 	if (wait_for_thread_etc(thread, B_RELATIVE_TIMEOUT, kLookupTimeout,
 			&threadStatus) != B_OK) {
 		http->Stop();
 		wait_for_thread(thread, &threadStatus);
-		delete http;
-		return B_TIMED_OUT;
 	}
+	fLock.Lock();
+	fRequest = NULL;
+	fLock.Unlock();
+
 	int32 statusCode = dynamic_cast<const BHttpResult&>(http->Result())
 		.StatusCode();
 	delete http;
-	if (statusCode != 200 || answer.BufferLength() == 0
-		|| (off_t)answer.BufferLength() > kMaxAnswer) {
+	if (_Cancelled())
+		return B_CANCELED;
+	if (statusCode != 200 || answer.TooLong() || answer.BufferLength() == 0)
 		return B_ENTRY_NOT_FOUND;
-	}
 
 	BString xml(static_cast<const char*>(answer.Buffer()),
 		answer.BufferLength());
@@ -277,32 +325,85 @@ add_provider_info(const provider_info& info, const char* source,
 }
 
 
-// #pragma mark - the thread
+// #pragma mark - ServerLookup
 
 
-struct lookup_data {
-	BString		address;
-	BMessenger	target;
-};
-
-
-static status_t
-lookup_thread(void* _data)
+ServerLookup::ServerLookup(const char* address, BMessenger target)
+	:
+	fAddress(address),
+	fTarget(target),
+	fLock("mail server lookup"),
+	fRequest(NULL),
+	fCancelled(false),
+	fThread(-1)
 {
-	lookup_data* data = static_cast<lookup_data*>(_data);
-	const char* address = data->address.String();
+}
 
+
+ServerLookup::~ServerLookup()
+{
+	Cancel();
+	if (fThread >= 0) {
+		status_t result;
+		wait_for_thread(fThread, &result);
+	}
+}
+
+
+status_t
+ServerLookup::Start()
+{
+	if (fThread >= 0)
+		return B_BUSY;
+	fThread = spawn_thread(&_Thread, "mail server lookup", B_NORMAL_PRIORITY,
+		this);
+	if (fThread < 0)
+		return fThread;
+	return resume_thread(fThread);
+}
+
+
+void
+ServerLookup::Cancel()
+{
+	BAutolock locker(fLock);
+	fCancelled = true;
+	if (fRequest != NULL)
+		fRequest->Stop();
+}
+
+
+bool
+ServerLookup::_Cancelled()
+{
+	BAutolock locker(fLock);
+	return fCancelled;
+}
+
+
+/*static*/ status_t
+ServerLookup::_Thread(void* self)
+{
+	static_cast<ServerLookup*>(self)->_Run();
+	return B_OK;
+}
+
+
+void
+ServerLookup::_Run()
+{
+	const char* address = fAddress.String();
 	BMessage servers(kMsgServersFound);
 	AutoConfig config;
 	provider_info info = provider_info();
-	status_t status;
+	status_t status = B_ENTRY_NOT_FOUND;
 	if (config.GetBuiltInInfo(address, &info) == B_OK
 		&& valid_host(info.imap_server) && valid_host(info.smtp_server)) {
 		add_provider_info(info, "list", address, servers);
 		status = B_OK;
-	} else if (thunderbird_lookup(address, servers) == B_OK) {
+	} else if (!_Cancelled() && _Thunderbird(servers) == B_OK) {
 		status = B_OK;
-	} else {
+	} else if (!_Cancelled()) {
 		servers.MakeEmpty();
 		info = provider_info();
 		if (config.GetMXInfo(address, &info) == B_OK
@@ -312,35 +413,16 @@ lookup_thread(void* _data)
 			add_provider_info(info, "mx", address, servers);
 		} else {
 			info = provider_info();
-			status = config.GetGuessedInfo(address, &info);
-			if (status == B_OK)
+			if (config.GetGuessedInfo(address, &info) == B_OK)
 				add_provider_info(info, "guess", address, servers);
 		}
 		status = servers.HasString("imap host") ? B_OK : B_ENTRY_NOT_FOUND;
 	}
 
+	if (_Cancelled())
+		return;
 	servers.what = kMsgServersFound;
 	servers.AddString("address", address);
 	servers.AddInt32("status", status);
-	data->target.SendMessage(&servers);
-	delete data;
-	return B_OK;
-}
-
-
-status_t
-start_server_lookup(const char* address, BMessenger target)
-{
-	lookup_data* data = new(std::nothrow) lookup_data;
-	if (data == NULL)
-		return B_NO_MEMORY;
-	data->address = address;
-	data->target = target;
-	thread_id thread = spawn_thread(&lookup_thread, "mail server lookup",
-		B_NORMAL_PRIORITY, data);
-	if (thread < 0) {
-		delete data;
-		return thread;
-	}
-	return resume_thread(thread);
+	fTarget.SendMessage(&servers);
 }
