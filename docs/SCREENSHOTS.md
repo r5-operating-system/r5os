@@ -15,7 +15,7 @@ scripts/qemu-screenshots.py <copy of r5-os.image> generated/shots-<build> [welco
 - `scripts/qemu-screenshots.py` (host) boots twice, each time on its own copy of the image, and takes a screendump whenever the guest asks. It deletes its image copies and the second disk at the end.
   1. **installer**: with an empty second disk of 24 GB (a sparse file; it takes the room the installer writes). The run's own disk is the installation medium, which the installer never shows, so it is never erased. The boot ends with the installer's own restart (QEMU `-no-reboot`).
   2. **session**: the welcome screen and Sign in, then Try R5 signs in and the desktop scenes run.
-- `scripts/screenshots-guest.sh` (guest) is the shot list. Before Sign in it runs as root from a launch job (`--root installer` or `--root session`): the welcome screen, Sign in and the installer are on Login's own desktop, which only a uid 0 program can change. After Sign in the UserBootscript runs the desktop scenes as the person. Each scene is set up with the calls the Settings pages make (`r5-effects-test`, Deskbar's `R5ds` and `sloc`, `hey`), at 1920 x 1080 (`screenmode`). Every scene is taken twice, as `NAME-light.png` and `NAME-dark.png`, for the light and dark switch on the website (owner, 9 Dec 2026). Every shot is the whole desktop, never a cut-out window.
+- `scripts/screenshots-guest.sh` (guest) is the shot list. Before Sign in it runs as root from a launch job (`--root installer` or `--root session`): the welcome screen, Sign in and the installer are on Login's own desktop, which only a uid 0 program can change. After Sign in the UserBootscript runs the desktop scenes as the person. Each scene is set up with the calls the Settings pages make (`r5-effects-test`, Deskbar's `R5ds` and `sloc`, `hey`), at 1920 x 1080 (`screenmode`). Every scene is taken twice, as `NAME-light.png` and `NAME-dark.png`, for the light and dark switch on the website (owner, 9 Dec 2026). The welcome screen and the installer are taken in light only, as `NAME-light.png`: they, Try R5 and Recovery have no dark look (owner, 10 Dec 2026). Sign in is taken in both. Every shot is the whole desktop, never a cut-out window.
 - The PNGs in `generated/shots-<build>/png/` go into the website's `screenshots/` folder as they are.
 
 ## The scenes
@@ -64,6 +64,6 @@ The script makes its own demo files, so nothing personal is in view and every ru
 - QEMU has no supported graphics chip: the desktop is drawn by the processor. Glass, shadows and animations look the same.
 - Wi-Fi, Bluetooth and game controllers show their empty state.
 - Sign in is taken for Try R5's account, which has no password field. Sign in of an installed R5 would need a boot of the installed disk; that is not in the list.
-- The installer restarts ten seconds after Done, so its two Done shots are taken at once, without the usual pause.
+- The installer restarts ten seconds after Done, so its Done shot is taken at once, without the usual pause.
 - The vkQuake II demo is downloaded in every run (about 40 MB); without internet the game shot is listed as missing.
 - Switching people and the administrator prompt are not in the list yet.
