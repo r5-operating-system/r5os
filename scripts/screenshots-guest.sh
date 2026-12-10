@@ -487,9 +487,23 @@ tidy
 
 # --- The desktop: hero, Deskbar styles, window styles, glass ---------------
 if want desktop; then
-	expect "$ST"
+	# The website's first picture: Settings on Home and the Documents folder
+	# side by side, with the Deskbar (R5, floating, top right) free on the
+	# screen itself, so no cut-out of it is needed.
+	folder=$(basename "$docs")
+	expect "$ST" "$TR=$folder"
 	page home
+	place $ST 100 150 1130 760
+	/boot/system/Tracker "$docs" > /dev/null 2>&1 &
+	sleep 6
+	hey -s $TR set Frame of Window "$folder" \
+		to "BRect(1080,260,1640,860)" > /dev/null 2>&1
+	hey -s $TR set Active of Window "$folder" to true > /dev/null 2>&1
 	both hero
+	hey -s $TR quit Window "$folder" > /dev/null 2>&1
+	sleep 2
+	expect "$ST"
+	place $ST 360 160 1390 770
 	both settings
 	quit $ST
 
