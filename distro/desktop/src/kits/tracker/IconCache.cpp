@@ -88,6 +88,11 @@ All rights reserved.
 // SPDX-License-Identifier: MIT
 #include "r5_drive_icon.h"
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Icons.h>
+// SPDX-SnippetEnd
 #include "FSUtils.h"
 #include "IconCache.h"
 #include "MimeTypes.h"
@@ -783,6 +788,12 @@ IconCache::GetWellKnownIcon(AutoLock<SimpleIconCache>*,
 		// match up well known entries in the file system with specialized
 		// icons stored in Tracker's resources
 		int32 resourceId = -1;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		int32 r5Icon = 0;
+			// an r5_icon instead of a Tracker resource
+// SPDX-SnippetEnd
 		switch ((uint32)wellKnownEntry->which) {
 			case B_BOOT_DISK:
 // SPDX-SnippetBegin
@@ -848,6 +859,28 @@ IconCache::GetWellKnownIcon(AutoLock<SimpleIconCache>*,
 				resourceId = R_DownloadDirIcon;
 				break;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The standard folders of the home: their icons are in
+			// libr5icons.so (docs/ICONS.md, "Standard folder icons").
+			case R5_USER_DOCUMENTS_DIRECTORY:
+				r5Icon = R5_ICON_DOCUMENTS_FOLDER;
+				break;
+
+			case R5_USER_PICTURES_DIRECTORY:
+				r5Icon = R5_ICON_PICTURES_FOLDER;
+				break;
+
+			case R5_USER_VIDEOS_DIRECTORY:
+				r5Icon = R5_ICON_VIDEOS_FOLDER;
+				break;
+
+			case R5_USER_MUSIC_DIRECTORY:
+				r5Icon = R5_ICON_MUSIC_FOLDER;
+				break;
+
+// SPDX-SnippetEnd
 			default:
 				return NULL;
 		}
@@ -858,7 +891,13 @@ IconCache::GetWellKnownIcon(AutoLock<SimpleIconCache>*,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-		if (resourceId != R_BootVolumeIcon
+		BBitmap* r5Bitmap = r5Icon != 0
+			? r5_icon_bitmap((r5_icon)r5Icon, bitmap->Bounds().IntegerWidth() + 1)
+			: NULL;
+		if (r5Bitmap != NULL) {
+			bitmap->ImportBits(r5Bitmap);
+			delete r5Bitmap;
+		} else if (resourceId != R_BootVolumeIcon
 			|| BIconUtils::GetVectorIcon(kR5DriveIcon, kR5DriveIconSize, bitmap)
 				!= B_OK) {
 			GetTrackerResources()->GetIconResource(resourceId,

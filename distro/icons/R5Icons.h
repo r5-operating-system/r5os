@@ -68,7 +68,15 @@ enum r5_icon {
 	// the empty Trash. Unmodified Tracker HVIF.
 	R5_ICON_MAIL_FOLDER = 7,
 	R5_ICON_QUERY_FOLDER = 8,
-	R5_ICON_TRASH = 9
+	R5_ICON_TRASH = 9,
+	// Added 10 Dec 2026: the standard folders of a person's home
+	// (docs/ICONS.md, "Standard folder icons"). Haiku's folder with a Haiku
+	// icon as the badge, made by scripts/generate-user-folder-icons.py.
+	// Downloads keeps Tracker's own folder icon.
+	R5_ICON_DOCUMENTS_FOLDER = 10,
+	R5_ICON_PICTURES_FOLDER = 11,
+	R5_ICON_VIDEOS_FOLDER = 12,
+	R5_ICON_MUSIC_FOLDER = 13
 };
 
 

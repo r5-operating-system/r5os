@@ -11218,6 +11218,16 @@ BPoseView::CanEditName() const
 		return false;
 
 	Model* selected = fSelectionList->FirstItem()->TargetModel();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A standard folder of the home keeps its name (owner, 10 Dec 2026).
+	if (selected != NULL) {
+		BEntry entry(selected->EntryRef());
+		if (FSIsStandardUserFolder(&entry))
+			return false;
+	}
+// SPDX-SnippetEnd
 	return !ActivePose() && selected != NULL && !selected->IsDesktop()
 		&& !selected->IsRoot() && !selected->IsTrash();
 }
@@ -11243,6 +11253,14 @@ BPoseView::CanMoveToTrashOrDuplicate() const
 
 		if (selected->IsDesktop() || selected->IsRoot() || selected->IsTrash())
 			return false;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// A standard folder of the home does not go to the Trash.
+		BEntry entry(selected->EntryRef());
+		if (FSIsStandardUserFolder(&entry))
+			return false;
+// SPDX-SnippetEnd
 	}
 
 	return true;

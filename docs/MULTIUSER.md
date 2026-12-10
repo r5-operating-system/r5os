@@ -113,6 +113,15 @@ Everything else that names a node by (device, inode) works on a file descriptor 
 
 Not affected: the notification server of a person runs as that person (Login starts one per session through `r5-desktop`), so it reads `~/config/settings/system/notifications` of that person; the uid 0 copy only serves Sign in. Printers belong to the computer: `B_USER_PRINTERS_DIRECTORY` is `/boot/system/settings/printers` for every account, also uid 0 (`docs/PRINTERS.md`), the spool file is taken from its owner's `~/config/cache/print-spool` by the owner's passwd entry, and each person's own printer choice is put in the request by `BPrintJob` in the person's program. media_server, media_addon_server, mount_server, bluetooth_server and print_server keep their own settings in root's home: only they write them (the preferences send them messages), and they are the same for everyone. keystore_server runs per person. The desktop jobs that launch_daemon's uid 0 session starts itself (`LaunchBox` autostart, `mail_daemon` autostart, `update-time` with the network time setting, `UserBootscript`) test root's settings since root services audit R2; they are not changed here.
 
+## Standard folders (10 Dec 2026)
+
+Every home has the standard folders Desktop, Documents, Pictures, Videos, Downloads and Music, mode 0700. The owner's wish (10 Dec 2026): they are fixed folders, and each has its own icon (`docs/ICONS.md`, "Standard folder icons").
+
+- One list: `r5_user_folder_name()` in `libr5storage.so` (`docs/LIBR5.md`) names Documents to Music; the Desktop is Haiku's `B_DESKTOP_DIRECTORY`.
+- Made at every sign-in: `create_home()` in `distro/users/AccountAdmin.cpp` makes a missing folder, owned by the person. A folder removed in Terminal (`rm -r ~/Music`) comes back, empty, at the next sign-in (owner's choice). Its files are gone; Terminal is not stopped.
+- Tracker keeps them where they are, as it keeps the Desktop (owner's choice: always no, no Shift override): "Move to Trash" and the rename are not offered, and a drag to another folder or to the Trash, or Shift+Delete, shows "… is one of the standard folders of your account. It cannot be moved, renamed or deleted." Copying the folder and making a link to it still work. The check is `FSIsStandardUserFolder()` in Tracker's `FSUtils.cpp`, next to `FSIsDeskDir()`, at the places that check the Desktop (`ConfirmChangeIfWellKnownDirectory()`, `MoveTask()`, `BPoseView::CanEditName()`, `CanMoveToTrashOrDuplicate()`) and in the delete task. Since then Shift+Delete does not delete the Desktop folder either; before, that path had no check.
+- Only Tracker and the file panel (both `libtracker.so`) keep them. The file system does not: BFS has no flag for that, and the person owns the folder. Making them undeletable on disk would be kernel work.
+
 ## Current system (audit, 2026-10-29)
 
 ### Accounts and desktop
