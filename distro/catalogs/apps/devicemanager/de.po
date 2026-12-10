@@ -1,5 +1,17 @@
 msgid ""
-msgstr "Project-Id-Version: x-vnd.R5-DeviceManager\nLanguage: de\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+msgstr ""
+"Project-Id-Version: x-vnd.R5-DeviceManager\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"PO-Revision-Date: 2026-12-10 14:44+0000\n"
+"Last-Translator: Component discovery add-on <noreply-addon-"
+"discovery@weblate.org>\n"
+"Language-Team: German <https://hosted.weblate.org/projects/r5/"
+"appsdevicemanager/de/>\n"
+"Plural-Forms: nplurals=2; plural=n != 1;\n"
+"X-Generator: Weblate 2026.12.2.dev0\n"
 
 #, fuzzy
 msgctxt "MainWindow"
@@ -79,7 +91,11 @@ msgstr "Treiber einschalten"
 #, fuzzy
 msgctxt "MainWindow"
 msgid "The driver is turned off. It stops after a restart.\n\nThe device may then no longer appear in the list. To turn the driver on again, choose Action ▸ Turned-off drivers."
-msgstr "Der Treiber ist ausgeschaltet. Er wird nach einem Neustart beendet.\n\nDas Gerät erscheint dann möglicherweise nicht mehr in der Liste. Um den Treiber wieder einzuschalten, wählen Sie Aktion ▸ Ausgeschaltete Treiber."
+msgstr ""
+"Der Treiber ist ausgeschaltet. Er wird nach einem Neustart beendet.\n"
+"\n"
+"Das Gerät erscheint dann möglicherweise nicht mehr in der Liste. Um den "
+"Treiber wieder einzuschalten, wählen Sie Aktion ▸ Ausgeschaltete Treiber."
 
 #, fuzzy
 msgctxt "PropertiesWindow"
@@ -185,7 +201,9 @@ msgstr "Eigenschaften"
 #| msgid "No driver is installed for this device. If you turned its driver off, Action â¸ Turned-off drivers turns it on again."
 msgctxt "DeviceModel"
 msgid "No driver is installed for this device. If you turned its driver off, Action ▸ Turned-off drivers turns it on again."
-msgstr "Für dieses Gerät ist kein Treiber installiert. Wenn Sie seinen Treiber ausgeschaltet haben, schaltet Aktion ▸ Ausgeschaltete Treiber ihn wieder ein."
+msgstr ""
+"Für dieses Gerät ist kein Treiber installiert. Wenn Sie seinen Treiber "
+"ausgeschaltet haben, schaltet Aktion ▸ Ausgeschaltete Treiber ihn wieder ein."
 
 #, fuzzy
 msgctxt "PropertiesWindow"
@@ -350,7 +368,9 @@ msgstr "Die Änderung wurde nicht gespeichert."
 #, fuzzy
 msgctxt "DeviceModel"
 msgid "The system does not report which driver serves this device. It may still work."
-msgstr "Das System meldet nicht, welcher Treiber dieses Gerät bedient. Es funktioniert möglicherweise trotzdem."
+msgstr ""
+"Das System meldet nicht, welcher Treiber dieses Gerät bedient. Es "
+"funktioniert möglicherweise trotzdem."
 
 #, fuzzy
 msgctxt "DeviceModel"
@@ -410,7 +430,9 @@ msgstr "Anordnung: alle Details"
 #, fuzzy
 msgctxt "MainWindow"
 msgid "Turning off this driver turns off all devices that use it. The change takes effect after a restart."
-msgstr "Das Ausschalten dieses Treibers schaltet alle Geräte aus, die ihn verwenden. Die Änderung wird nach einem Neustart wirksam."
+msgstr ""
+"Das Ausschalten dieses Treibers schaltet alle Geräte aus, die ihn verwenden. "
+"Die Änderung wird nach einem Neustart wirksam."
 
 #, fuzzy
 msgctxt "PropertiesWindow"
@@ -450,7 +472,9 @@ msgstr "Details"
 #, fuzzy
 msgctxt "DeviceModel"
 msgid "The driver for this device is turned off. It stops after a restart."
-msgstr "Der Treiber für dieses Gerät ist ausgeschaltet. Er wird nach einem Neustart beendet."
+msgstr ""
+"Der Treiber für dieses Gerät ist ausgeschaltet. Er wird nach einem Neustart "
+"beendet."
 
 #, fuzzy
 msgctxt "DeviceModel"

@@ -1,5 +1,16 @@
 msgid ""
-msgstr "Project-Id-Version: x-vnd.Haiku-notification_server\nLanguage: de\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+msgstr ""
+"Project-Id-Version: x-vnd.Haiku-notification_server\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"PO-Revision-Date: 2026-12-10 14:45+0000\n"
+"Last-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\n"
+"Language-Team: German <https://hosted.weblate.org/projects/r5/"
+"serversnotification/de/>\n"
+"Plural-Forms: nplurals=2; plural=n != 1;\n"
+"X-Generator: Weblate 2026.12.2.dev0\n"
 
 #, fuzzy
 msgctxt "NotificationServer"
@@ -23,7 +34,8 @@ msgstr "jetzt"
 #, fuzzy
 msgctxt "NotificationServer"
 msgid "%app% was closed because the computer ran out of memory."
-msgstr "%app% wurde geschlossen, weil der Arbeitsspeicher des Computers voll war."
+msgstr ""
+"%app% wurde geschlossen, weil der Arbeitsspeicher des Computers voll war."
 
 #, fuzzy
 msgctxt "NotificationServer"
@@ -50,4 +62,7 @@ msgstr "Notification"
 
 msgctxt "NotificationWindow"
 msgid "Couldn't start general settings monitor.\nLive filter changes disabled."
-msgstr "Die Überwachung der allgemeinen Einstellungen konnte nicht gestartet werden.\nEchtzeit-Filteränderungen wurden deaktiviert."
+msgstr ""
+"Die Überwachung der allgemeinen Einstellungen konnte nicht gestartet "
+"werden.\n"
+"Echtzeit-Filteränderungen wurden deaktiviert."
