@@ -11,6 +11,9 @@
 #define TIME_ZONE_LIST_H
 
 
+#include <SupportDefs.h>
+
+
 class BOutlineListView;
 class TimeZoneListItem;
 
