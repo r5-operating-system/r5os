@@ -36,8 +36,7 @@ SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences printers ] ;
 # lookup (ServerLookup.cpp).
 UsePrivateHeaders mail netservices ;
 SubDirHdrs $(HAIKU_TOP) src preferences mail ;
-SEARCH on [ FGristFiles AutoConfig.cpp DNSQuery.cpp ]
-	= [ FDirName $(HAIKU_TOP) src preferences mail ] ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences mail ] ;
 
 # Settings itself is the window, Home, the list, search, the lock and the
 # loader. Every page is an add-on of its own in add-ons/Settings, one page
