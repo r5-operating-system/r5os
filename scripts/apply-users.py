@@ -461,22 +461,8 @@ r5_screen_change_allowed(team_id team)
         "screen mode lock",
     )
 
-    replace_once(
-        HAIKU / "src/preferences/printers/PrintersWindow.cpp",
-        '#include "PrintersWindow.h"\n',
-        '#include "PrintersWindow.h"\n\n#include "AdminLock.h"\n',
-        "printers include",
-    )
-    replace_once(
-        HAIKU / "src/preferences/printers/PrintersWindow.cpp",
-        "\t\t.Add(fJobsBox);\n",
-        "\t\t.Add(fJobsBox)\n"
-        "\t\t.AddGroup(B_HORIZONTAL)\n"
-        "\t\t\t.AddGlue()\n"
-        "\t\t\t.Add(new AdminLockBar())\n"
-        "\t\t.End();\n",
-        "printers lock bar",
-    )
+    # The Printers window got a lock bar here. Printers is a launcher for
+    # the Settings page since 10 Dec 2026 (#4615); its window is not built.
 
     replace_once(
         HAIKU / "src/preferences/repositories/RepositoriesWindow.cpp",

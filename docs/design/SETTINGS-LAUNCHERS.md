@@ -5,7 +5,7 @@ program that a Settings page fully covers becomes a small launcher with the
 same name and signature. It opens Settings on that page and quits. This file
 is the inventory and the status per program.
 
-Status (10 Dec 2026, Alpha 1): the eight programs marked "Launcher" below
+Status (10 Dec 2026, Alpha 1): the nine programs marked "Launcher" below
 are launchers. Each keeps its name, signature and icon, calls
 `r5_settings_open_page("<id>")` and quits, also when it is started with
 arguments or files, like AboutSystem (`AboutStub.cpp`). Its old window
@@ -65,7 +65,8 @@ What a launcher still needs:
 | Screen | `application/x-vnd.Haiku-Screen` | `display` | Not yet | Open |
 | Network | `application/x-vnd.Haiku-Network` | `connections` | Covered since the counters and Renegotiate (10 Dec 2026) | Launcher (10 Dec 2026) |
 | Users and Accounts | (the program is gone, 30 Nov 2026) | `accounts` | The page is the only place. Its icon is Sign in (`application/x-vnd.Haiku-Login`) | Program removed |
-| Sounds, Keymap, Input, Printers | see below | `sound`, `keyboard`, `mouse`, `printers` | Not yet: the page is only an "Open" button | Open |
+| Printers | `application/x-vnd.Be-PRNT` | `printers` | Covered since #4725 (30 Nov 2026), except adding a Print To File or serial printer (#5245) | Launcher (10 Dec 2026, regular image only) |
+| Sounds, Keymap, Input | see below | `sound`, `keyboard`, `mouse` | Not yet: the page is only an "Open" button | Open |
 
 Not a preference program, so no launcher: Theme (no separate program),
 Information (About, `application/x-vnd.Haiku-About`; About R5 stays its own
@@ -306,14 +307,42 @@ The program `/boot/system/preferences/Users` was removed on 30 Nov 2026. `distro
 Who starts it: the Preferences menu by name. With Remove picture added on 25
 Nov 2026 it can become a launcher.
 
-### Sounds, Keymap, Input, Printers: not yet
+### Printers → `printers`
+
+`/boot/system/preferences/Printers` (regular image), R5 copy in
+`distro/rest/src/preferences/printers`. The page (`PrintersPage.cpp`,
+`PrintersWindows.cpp`, #4725) is a real page since 30 Nov 2026, not an Open
+button.
+
+| Setting or action | Page |
+|---|---|
+| Printer list, status | yes (cards, with ink and status) |
+| Add a printer: found on the network or USB, or a network address by hand | yes |
+| Add a Print To File or Serial Port printer (Haiku's transport menu) | no (#5245) |
+| Remove, make default | yes (default per account) |
+| Print test page | yes |
+| Print jobs: cancel, restart | yes, plus Cancel all and Pause |
+| Rename, change driver, details, printer web page | yes (not in Haiku's program) |
+
+Who starts it: `run_select_printer_panel()` and `run_add_printer_panel()` in
+libbe (Tracker's Add printer, print_addon_server's "no printer" question),
+the print notifications and Discovery's Open Printers all open Settings with
+`--page printers` themselves; the page never starts the program.
+
+Done (10 Dec 2026, owner's go, option b): Printers is a launcher
+(`PrintersLauncher.cpp`) that opens `printers`. Its window
+(`PrintersWindow`, `AddPrinterDialog`, `PrinterListView`) is not built, and
+the R5 copies of those files, the lock-bar patch in `apply-users.py` and the
+AirPrint patch of `AddPrinterDialog.cpp` in `apply-zeroconf.py` are gone.
+`JobListView` and `TestPageView` stay in that folder: the page builds them.
+
+### Sounds, Keymap, Input: not yet
 
 | Program | Signature | Page id |
 |---|---|---|
 | Sounds | `application/x-vnd.Haiku-Sounds` | `sound` |
 | Keymap | `application/x-vnd.Haiku-Keymap` | `keyboard` |
 | Input (mouse, keyboard repeat, touchpad) | `application/x-vnd.Haiku-Input` | `mouse` |
-| Printers | `application/x-vnd.Be-PRNT` | `printers` |
 
 These pages are `LegacyPages.cpp`: a line of text and an "Open" button that
 starts the program. They have none of the program's settings. A launcher here

@@ -1091,7 +1091,7 @@ idle_time()
 // SPDX-License-Identifier: MIT
 // R5: printers are a page of Settings (docs/PRINTERS.md). Settings gets
 // "--page printers" (and "--add" to open Add a printer), also when it is
-// already running. Haiku's Printers program stays installed.
+// already running. The Printers program is a launcher for that page.
 static const char* kR5SettingsSignature = "application/x-vnd.R5OS-Settings";
 
 
