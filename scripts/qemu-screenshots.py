@@ -9,8 +9,8 @@ Run in WSL, by the lead, on a finished build:
 
 IMAGE is the raw r5-os.image of the build (copy it right after the build;
 the shared one is overwritten by the next build). GROUPS is a comma list of
-welcome, installer, desktop, graphics, settings, programs (default: all).
-It boots twice, each time on its own copy of IMAGE:
+welcome, installer, recovery, desktop, graphics, settings, programs (default:
+all). It boots up to three times:
 
   1. installer: OUT/shots-installer.image with an empty 24 GB second disk
      (OUT/install-target.img, sparse). A launch job runs the shot list as
@@ -19,11 +19,16 @@ It boots twice, each time on its own copy of IMAGE:
      done steps. The installer's own restart ends this boot (-no-reboot).
      The run's own disk is the installation medium, which the installer
      does not show;
-  2. session: OUT/shots.image. The launch job takes the welcome screen and
+  2. recovery: the disk the installer made, through UEFI (OVMF, q35, a USB
+     keyboard: the loader only gets keys from one). Esc opens the loader's
+     menu, Advanced options, recovery; the recovery screen is taken after
+     RECOVERY_WAIT seconds. Needs the installer group in the same run;
+     SHOTS_OVMF names the OVMF code file if it is not in /usr/share/OVMF;
+  3. session: OUT/shots.image. The launch job takes the welcome screen and
      Sign in, then signs in (Try R5); the UserBootscript runs the desktop
      scenes as the person.
 
-For each it plants, with bfs_shell, the shot list scripts/screenshots-guest.sh
+For the installer and session boots it plants, with bfs_shell, the shot list scripts/screenshots-guest.sh
 as /boot/home/users/user/shots-run, the launch job, the demo files (made
 here: a letter and a review document for Writan, a PDF, a text file) in
 /boot/home/users/user/shots-demo, the UserBootscript, and the Try R5 marker
@@ -245,8 +250,8 @@ def make_demo(folder):
 
 # --- the run ------------------------------------------------------------
 
-GROUPS = ("welcome", "installer", "desktop", "graphics", "settings",
-          "programs")
+GROUPS = ("welcome", "installer", "recovery", "desktop", "graphics",
+          "settings", "programs")
 SESSION_GROUPS = ("welcome", "desktop", "graphics", "settings", "programs")
 # The installer's target: an empty disk, never the run's own. Erasing it
 # makes the EFI partition, R5's partition (at least 4 GB) and the recovery
@@ -256,6 +261,28 @@ SESSION_GROUPS = ("welcome", "desktop", "graphics", "settings", "programs")
 TARGET_SIZE = 24 * 1024 ** 3
 HOME = "myfs/home/users/user"
 GUEST_HOME = "/boot/home/users/user"
+
+# Recovery starts from the boot menu of an installed disk, which only UEFI
+# starts (the installer writes EFI/BOOT/BOOTX64.EFI on the target's EFI
+# partition, WorkerThread::_WriteFallbackLoader()). OVMF from WSL's ovmf
+# package, or SHOTS_OVMF (the code file; the variables file beside it).
+OVMF_CODE = os.environ.get("SHOTS_OVMF", "/usr/share/OVMF/OVMF_CODE_4M.fd")
+# The loader opens its menu on Space or Esc, read three times 100 ms apart
+# right after it starts (console_check_boot_keys(), efi/console.cpp). Esc,
+# not Space: Space in the open menu starts the chosen item, and a Space
+# pressed while the loader mounts its volumes waits in the firmware's key
+# buffer. Esc is pressed only after OVMF hands over ("BdsDxe: starting"),
+# because OVMF itself opens its setup on Esc. The keys only arrive from a
+# USB keyboard in QEMU (owner, 10 Dec 2026).
+LOADER_STARTED = "BdsDxe: starting"
+LOADER_WELCOME = "Welcome to the Haiku boot loader"
+# The menu (user_menu(), loader/menu.cpp): "R5 Operating System", then
+# "Advanced options..." (no other system on this disk); under it "Use a
+# previous state...", then "R5 Operating System, recovery...".
+RECOVERY_KEYS = [["down"], ["ret"], ["down"], ["ret"]]
+# Recovery runs read-only from its partition and has no shot list of its
+# own: the screen is taken after this long.
+RECOVERY_WAIT = 180
 
 # QEMU key names (qcodes) for "type": the letters, digits and a few signs
 # the guest types (a name, a password, a Quake II console command).
@@ -504,6 +531,90 @@ def run_boot(image, out, png_dir, report, mode, extra_drives=()):
     return finished
 
 
+def run_recovery(target, out, png_dir, report):
+    """Starts the disk the installer made, through UEFI with a USB
+    keyboard, opens the loader's menu and chooses recovery, then takes the
+    recovery screen (light only, as the installer). True when the shot was
+    taken."""
+    template = os.path.join(os.path.dirname(OVMF_CODE), "OVMF_VARS_4M.fd")
+    if not (os.path.exists(OVMF_CODE) and os.path.exists(template)):
+        print("FAIL no OVMF (%s); set SHOTS_OVMF" % OVMF_CODE)
+        report.missing.append("recovery: no OVMF in WSL")
+        return False
+    vars_copy = os.path.join(out, "recovery-vars.fd")
+    shutil.copyfile(template, vars_copy)
+    serial = os.path.join(out, "serial-recovery.log")
+    qmp_path = os.path.join(out, "qmp.sock")
+    for name in (serial, qmp_path):
+        if os.path.exists(name):
+            os.remove(name)
+    qemu = subprocess.Popen([
+        "qemu-system-x86_64", "-name", "R5-screenshots-recovery",
+        "-machine", "q35,accel=kvm", "-cpu", "host", "-m", "4096",
+        "-smp", "4", "-display", "none",
+        "-drive", "if=pflash,format=raw,readonly=on,file=" + OVMF_CODE,
+        "-drive", "if=pflash,format=raw,file=" + vars_copy,
+        "-drive", "file=%s,format=raw,if=ide,index=0,media=disk" % target,
+        "-vga", "none", "-device",
+        "VGA,vgamem_mb=64,edid=on,xres=%d,yres=%d" % (WIDTH, HEIGHT),
+        "-usb", "-device", "usb-tablet", "-device", "usb-kbd",
+        "-serial", "file:" + serial,
+        "-qmp", "unix:%s,server,nowait" % qmp_path, "-no-reboot"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def serial_has(text):
+        try:
+            with open(serial, errors="replace") as f:
+                return text in f.read()
+        except OSError:
+            return False
+
+    taken = False
+    try:
+        time.sleep(1)
+        qmp = Qmp(qmp_path)
+        start = time.time()
+        while (not serial_has(LOADER_STARTED) and time.time() - start < 60
+               and qemu.poll() is None):
+            time.sleep(0.1)
+        if not serial_has(LOADER_STARTED):
+            print("WARNING no \"%s\" on the serial port; Esc anyway"
+                  % LOADER_STARTED)
+        start = time.time()
+        while (not serial_has(LOADER_WELCOME) and time.time() - start < 30
+               and qemu.poll() is None):
+            qmp.keys(["esc"])
+            time.sleep(0.1)
+        time.sleep(5)
+        qmp.dump(os.path.join(out, "recovery-menu.png"))
+        for keys in RECOVERY_KEYS:
+            qmp.keys(keys)
+            time.sleep(1.5)
+        qmp.dump(os.path.join(out, "recovery-menu-chosen.png"))
+        time.sleep(RECOVERY_WAIT)
+        if qemu.poll() is None:
+            report.shot("recovery-light", qmp.dump(
+                os.path.join(png_dir, "recovery-light.png")))
+            report.expects["recovery-light"] = ["Recovery (not checked: "
+                                                "no shot list in recovery)"]
+            taken = True
+            print("recovery: shot recovery-light")
+        if qemu.poll() is None:
+            qmp.call("quit")
+    finally:
+        try:
+            qemu.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            qemu.kill()
+    for name in (qmp_path, vars_copy):
+        if os.path.exists(name):
+            os.remove(name)
+    if not taken:
+        print("FAIL the recovery boot stopped before its shot")
+        report.missing.append("recovery screen")
+    return taken
+
+
 def write_list(out, report):
     """OUT/shots.txt: every shot with the windows it should show, and what
     the check found. Returns the number of warnings."""
@@ -549,12 +660,12 @@ def main():
     stage = os.path.join(out, "stage")
     report = Report()
     result = 0
+    target = os.path.join(out, "install-target.img")
 
     # 1. The installer, on its own copy of the image and its own boot,
     # onto an empty second disk. It ends with the installer's restart.
     if "installer" in chosen:
         image = os.path.join(out, "shots-installer.image")
-        target = os.path.join(out, "install-target.img")
         if plant(source, image, stage, "installer", groups):
             with open(target, "wb") as handle:
                 handle.truncate(TARGET_SIZE)
@@ -568,11 +679,24 @@ def main():
                         ":%s/installer-syslog.txt" % out])
         else:
             result = 1
-        for name in (image, target):
-            if os.path.exists(name):
-                os.remove(name)
+        if os.path.exists(image):
+            os.remove(image)
 
-    # 2. The welcome screen, Sign in and the desktop scenes.
+    # 2. Recovery, from the disk the installer just made.
+    if "recovery" in chosen:
+        if os.path.exists(target) and report.sizes.get(
+                "installer-done-light"):
+            if not run_recovery(target, out, png_dir, report):
+                result = 1
+        else:
+            print("FAIL recovery needs the installer's disk; run the "
+                  "installer group too")
+            report.missing.append("recovery (no installed disk)")
+            result = 1
+    if os.path.exists(target):
+        os.remove(target)
+
+    # 3. The welcome screen, Sign in and the desktop scenes.
     if any(g in chosen for g in SESSION_GROUPS):
         image = os.path.join(out, "shots.image")
         if plant(source, image, stage, "session", groups):
@@ -590,7 +714,7 @@ def main():
             os.remove(image)
     shutil.rmtree(stage, ignore_errors=True)
 
-    # 3. The list of shots, with the windows each should show.
+    # 4. The list of shots, with the windows each should show.
     wrong = {name: size for name, size in report.sizes.items()
              if size != (WIDTH, HEIGHT)}
     warnings = write_list(out, report)

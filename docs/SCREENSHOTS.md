@@ -12,10 +12,11 @@ In WSL, on a copy of the build's raw image:
 scripts/qemu-screenshots.py <copy of r5-os.image> generated/shots-<build> [welcome,installer,desktop,graphics,settings,programs]
 ```
 
-- `scripts/qemu-screenshots.py` (host) boots twice, each time on its own copy of the image, and takes a screendump whenever the guest asks. It deletes its image copies and the second disk at the end.
+- `scripts/qemu-screenshots.py` (host) boots up to three times, and takes a screendump whenever the guest asks. It deletes its image copies and the second disk at the end.
   1. **installer**: with an empty second disk of 24 GB (a sparse file; it takes the room the installer writes). The run's own disk is the installation medium, which the installer never shows, so it is never erased. The boot ends with the installer's own restart (QEMU `-no-reboot`).
-  2. **session**: the welcome screen and Sign in, then Try R5 signs in and the desktop scenes run.
-- `scripts/screenshots-guest.sh` (guest) is the shot list. Before Sign in it runs as root from a launch job (`--root installer` or `--root session`): the welcome screen, Sign in and the installer are on Login's own desktop, which only a uid 0 program can change. After Sign in the UserBootscript runs the desktop scenes as the person. Each scene is set up with the calls the Settings pages make (`r5-effects-test`, Deskbar's `R5ds` and `sloc`, `hey`), at 1920 x 1080 (`screenmode`). Every scene is taken twice, as `NAME-light.png` and `NAME-dark.png`, for the light and dark switch on the website (owner, 9 Dec 2026). The welcome screen and the installer are taken in light only, as `NAME-light.png`: they, Try R5 and Recovery have no dark look (owner, 10 Dec 2026). Sign in is taken in both. Every shot is the whole desktop, never a cut-out window.
+  2. **recovery**: the disk the installer made, started through UEFI (OVMF, q35) with a USB keyboard, because the loader only gets keys from one in QEMU. The host presses Esc once OVMF hands over (not before: OVMF opens its own setup on Esc), then chooses Advanced options and "R5 Operating System, recovery…", and takes the recovery screen after `RECOVERY_WAIT` seconds. Recovery has no shot list of its own, so its windows are not checked. It needs the installer in the same run; `SHOTS_OVMF` names the OVMF code file when it is not in `/usr/share/OVMF`.
+  3. **session**: the welcome screen and Sign in, then Try R5 signs in and the desktop scenes run.
+- `scripts/screenshots-guest.sh` (guest) is the shot list. Before Sign in it runs as root from a launch job (`--root installer` or `--root session`): the welcome screen, Sign in and the installer are on Login's own desktop, which only a uid 0 program can change. After Sign in the UserBootscript runs the desktop scenes as the person. Each scene is set up with the calls the Settings pages make (`r5-effects-test`, Deskbar's `R5ds` and `sloc`, `hey`), at 1920 x 1080 (`screenmode`). Every scene is taken twice, as `NAME-light.png` and `NAME-dark.png`, for the light and dark switch on the website (owner, 9 Dec 2026). The welcome screen, the installer and recovery are taken in light only, as `NAME-light.png`: they and Try R5 have no dark look (owner, 10 Dec 2026). Sign in is taken in both. Every shot is the whole desktop, never a cut-out window.
 - The PNGs in `generated/shots-<build>/png/` go into the website's `screenshots/` folder as they are.
 
 ## The scenes
@@ -28,6 +29,7 @@ scripts/qemu-screenshots.py <copy of r5-os.image> generated/shots-<build> [welco
 | `installer-account` | "Create your account": a name, the suggested username, the password as dots |
 | `installer-progress` | "Installing R5 Operating System" with the progress bar |
 | `installer-done` | "R5 Operating System is installed", with the restart countdown |
+| `recovery` | The recovery screen, started from the loader's menu on the disk the installer made |
 | `hero` | The first picture of the website: Settings on Home and the Documents folder side by side, with the floating Deskbar free on the screen (no cut-out of the Deskbar any more) |
 | `settings` | Settings on Home |
 | `deskbar-standard`, `-round`, `-pill`, `-bar` | The four Deskbar styles beside the Theme page; every one floats |
