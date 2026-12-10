@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-10 - Installer: the recovery partition is 6 GB, and a gray disk says why (#5199)
+
+- **Problem:** in the lead's QEMU run of 9 Dec a 16 GB disk was gray in "Choose a disk" without a word, because "Erase this disk" needed R5 plus a 14 GB recovery partition. 14 GB is far more than recovery holds.
+- **What changed:** `R5_RECOVERY_PARTITION_SIZE` is 6 GB (owner, 10 Dec 2026). The installer's fit check, the worker's check before it erases, the partition mode and its log follow the one constant. A 14 GB recovery partition of an earlier R5 is still found and used again (`install_find_recovery()` asks for at least the new size). A gray card now says why, behind its line, with the number of the same rule: "Too small: R5 needs at least 9.73 GB" on a disk (`install_erased_disk_needed()`, the rule of `install_erased_disk_fits()` turned around) and on a partition or free space (`install_partition_needed()`, the rule of `install_room_next_to_recovery()` turned around); in "Choose a partition myself" a disk without a large enough partition or free space says "No room: R5 needs a partition or free space of at least …". Another system or a missing EFI partition stays in the note under the disks (owner's choice). The scan log writes what the medium uses next to the recovery size, and the bytes erasing needs per disk.
+- **Does it fit:** the recovery copy is at most the medium's BFS volume, `HAIKU_IMAGE_SIZE = 2048` (2 GB) in `distro/UserBuildConfig`. One update keeps the replaced packages in a state folder until it is done, at most another 2 GB, so 4 GB of 6 GB worst case. A larger `HAIKU_IMAGE_SIZE` must be checked against this size (`R5RecoveryPartition.h`); the scan log warns when the medium uses more than half of it. With today's medium (at most 2 GB used, so R5's minimum is the 4 GB floor) the smallest disk for "Erase this disk" is 9.73 GB, was 17.73 GB; a 16 GB disk fits. Computed from the code's rule, checked in Python at the edge (a disk 1 byte smaller does not fit); not measured on a built medium.
+- **Limits:** the update service does not write into recovery yet (`docs/design/INSTALLER.md`, section 16, point 5); the 4 GB worst case is for when it does.
+- **Tested:** not built, not run.
+
 ## 2026-12-10 - Online accounts: the Settings page (settings_online, Sendan round 4, part 2)
 
 - **Why:** the owner approved the page on 9 Dec 2026 (`docs/design/MAIL.md`, "Settings: Online accounts", mockup `docs/design/mail-mockup`) and answered the four open points of its inventory on 10 Dec: Thunderbird's lookup now, a corner overlay call for the icon, Microsoft and Google as "Coming soon", and a waiting text with Cancel.
