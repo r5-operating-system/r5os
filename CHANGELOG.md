@@ -9,6 +9,46 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-10 - HaikuDepot and SoftwareUpdater are not in the Applications menu of Alpha 1
+
+- **Problem:** On an Alpha 1 test stick the owner found HaikuDepot not working. The syslog has no HaikuDepot line, so the cause is unknown (issue #5249).
+- **Changed:** `distro/desktop/build/jam/packages/Haiku` skips HaikuDepot and SoftwareUpdater in the Deskbar Applications links, next to the Installer. SoftwareUpdater goes too: it uses the same package path, was never tested on R5, and R5 has no update server of its own yet, so it could only offer HaikuPorts updates. Both programs stay installed in `/boot/system/apps`.
+- **Limits:** both still open from Tracker or by their signature. Not investigated yet.
+- **Tested:** not built yet; goes into the next Alpha 1 stick build.
+
+## 2026-12-10 - Pe is no longer on the image
+
+- **Problem:** On the Alpha 1 stick the owner found the Pe text editor broken. It came in as a HaikuPorts package through the `r5-*` build profile.
+- **Changed:** `pe` is removed from `AddHaikuImageSystemPackages` in `distro/UserBuildConfig`, so it is no longer installed and no longer in the Applications menu. StyledEdit stays the text editor.
+- **Limits:** Pe can still be installed from the package repository. Why it fails on R5 isn't investigated yet (issue to follow).
+- **Tested:** not built yet; goes into the next Alpha 1 stick build.
+
+## 2026-12-10 - Scheduler: no deadlock when two CPUs move their threads at once (Alpha 1 stick, KDL)
+
+- **Problem:** the first Alpha 1 stick (build 10101), booted as Try R5 On Selected Hardware, stopped in KDL while Aomi loaded a page. The message was `acquire_spinlock(): Failed to acquire spinlock ... for a long time`, in `reschedule()` from `_user_thread_yield()`, on a Servo rayon worker (`GlobalPool#3`, `wait_until_cold`).
+- **Cause:** the Haiku fixes up to hrev60600 in the R5 copy (060287814f, today) took Haiku 06c79598b2. That commit queues a thread that moves to another core *before* the CPU chooses its next thread; before, it was queued after. Haiku moves a running thread only when its CPU mask changes. R5's low latency and power saving modes (110b185145) move busy threads often. With the new order, CPU A can queue its thread X on B's core while B queues Y on A's core. A then chooses Y and spins on Y's `scheduler_lock`, which B holds until it switches. B chooses X and spins on X's lock, which A holds. Queued after the choice, a CPU can only choose a thread another CPU queued before that CPU's own choice, so no such cycle can form.
+- **What changed:** `reschedule()` in `distro/kernel/src/system/kernel/scheduler/scheduler.cpp` queues the moving thread after `ChooseNextThread()` again, with the idle-thread guard from before. This covers both reasons to move (CPU mask and R5's modes). The rest of the hrev60600 scheduler changes stay.
+- **Also:** `welcome`, `userguide` and `quicktour` open the R5 website in Aomi (owner, 10 Dec 2026), or with `open` when Aomi is not installed.
+- **Limits:** the deadlock depends on timing and was seen once on hardware. The fix rests on the ordering argument above, not on a repeated failure. It still needs a new stick that loads the same page in Aomi.
+
+## 2026-12-10 - The welcome guide and the user guide point to R5, not Haiku
+
+- **Problem:** the image carried Haiku's welcome guide (the `haiku_welcome` package in every language, plus R5's copy of `welcome_en.html`). It sends people to haiku-os.org, the Haiku community and the Haiku bug tracker, so Alpha 1 testers could report R5 bugs to Haiku (found by the Gemini pre-release check).
+- **What changed (owner, 10 Dec 2026):** `haiku_welcome` is out of `OptionalPackages`, and `distro/welcome` and its package line are removed. The `welcome` command (`distro/rest/data/bin/welcome`) opens https://r5-operating-system.github.io/. `scripts/apply-welcome.py` now copies only the R5Book.
+- **Also (owner, 10 Dec 2026):** Haiku's user guide (`haiku_userguide_*`, every language) is out too. The `userguide` and `quicktour` commands (`distro/rest/src/data/bin`) open the R5 website as well. The Alpha 1 release notes gained the line that R5 can't update itself online yet.
+- **MIDI check before the release (`docs/ROADMAP.md`):** no R5 program presents itself as a MIDI 2.0 device. Only the `midi2test` command sets an identity, in memory, for its own unit test, and never sends it. R5 needs no Manufacturer SysEx ID of its own for Alpha 1.
+- **Tested:** in the Alpha 1 stick build; see the stick entry.
+
+## 2026-12-10 - R5 2026.1 Alpha 1 (build 10101)
+
+- **What changed:** `distro/VERSION` is `2026.1-alpha1` and `distro/BUILD` is 10101, as `docs/design/INSTALL-UPDATE.md` names the first release. What's new has its own section for it. About R5, What's new and the package versions (`r1~beta6_r5_10101_2026.1-alpha1-1`) follow from those two files.
+- **What went in (main at b78986d257):** the Haiku merge up to hrev60600 (#5225) and the work merged before it.
+- **Tested (lead, QEMU, build 10100 on that main, 10 Dec 2026):** no sshd and port 22 closed on Try R5 (#5050); the installer audit's M1 and M2 (#5051, PR #5234). The stick boot of build 10101 follows.
+- **Limits:**
+  - The installer has not run on real hardware yet.
+  - "Install next to Windows" stays gray ("Not available yet").
+  - Sendan is in the image without a Deskbar link.
+  - DriveSetup's read-only mount of a Windows disk on the medium was not tested at runtime (#5051).
 ## 2026-12-10 - Wi-Fi: Forget disconnects, Disconnect in the Deskbar menu, the list fills again, and a rejoin gets an address
 
 - **Problem (stick boots of Alpha 1, 10 Dec 2026):** Forget on the Wi-Fi page in Settings removed the saved network but stayed connected to it. The Deskbar Wi-Fi menu had no way to disconnect. After a disconnect nothing scanned anymore, so the Deskbar menu said "<no wireless networks found>" for good, and an open menu did not fill in when a scan ended. Once that worked, every join after a Disconnect got its keys but no address; only the first join of a boot did.

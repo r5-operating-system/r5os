@@ -46,7 +46,7 @@ switch $(HAIKU_BUILD_PROFILE) {
 		AddHaikuImageSystemPackages
 			openssh
 			openssl3
-			pe
+			# Pe left out (owner, 10 Dec 2026): it does not work on R5 yet.
 			vision
 			wpa_supplicant
 			# wpa_supplicant-2.11.r5.6-1, from distro/wpa_supplicant.
