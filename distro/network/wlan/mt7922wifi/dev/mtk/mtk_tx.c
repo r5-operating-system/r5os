@@ -790,15 +790,37 @@ mtk_receive_frame(struct mtk_softc* sc, const uint8_t* data, size_t got,
 				sc->sc_rxlog_left--;
 				mtk_log_frame(sc, "rx", wh, length, 0, 0, 0);
 				device_printf(sc->sc_dev, "rx frame node: %s, %s, the"
-					" network's node: %s, its own key: %s\n",
+					" network's node: %s\n",
 					rxni == NULL ? "none" : "found",
 					rxni != NULL && ieee80211_node_is_authorized(rxni)
 						? "authorized" : "not authorized",
 					rxni != NULL && vap != NULL && rxni == vap->iv_bss
-						? "yes" : "no",
-					rxni != NULL
-						&& !IEEE80211_KEY_UNDEFINED(&rxni->ni_ucastkey)
-						? "set" : "none");
+						? "yes" : "no");
+				/* R5 (MIT): the key ieee80211_crypto_decap() picks for
+				 * this frame, by its own test: a group frame, or a node
+				 * whose own key has the "none" cipher, uses the network
+				 * key named by the key id; any other uses the node's own.
+				 * Its index, flags and cipher (3 is CCMP, 6 is none).
+				 */
+				if (rxni != NULL && vap != NULL
+					&& (wh[1] & IEEE80211_FC1_PROTECTED) != 0) {
+					size_t header = ieee80211_anyhdrsize(
+						__DECONST(void*, wh));
+					int keyid = length >= header + 4
+						? wh[header + 3] >> 6 : 0;
+					int group = (wh[4] & 0x01) != 0
+						|| IEEE80211_KEY_UNDEFINED(&rxni->ni_ucastkey);
+					const struct ieee80211_key* k = group
+						? &vap->iv_nw_keys[keyid] : &rxni->ni_ucastkey;
+
+					device_printf(sc->sc_dev, "rx frame key: decap uses"
+						" %s key %d: index %u, rx index %u, flags %#x,"
+						" cipher %d\n", group ? "network" : "own",
+						group ? keyid : 0, (unsigned)k->wk_keyix,
+						(unsigned)k->wk_rxkeyix, (unsigned)k->wk_flags,
+						k->wk_cipher != NULL
+							? (int)k->wk_cipher->ic_cipher : -1);
+				}
 				if (rxni != NULL)
 					ieee80211_free_node(rxni);
 			}
