@@ -15,8 +15,12 @@
 // SPDX-SnippetEnd
 
 #include <ByteOrder.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <DataIO.h>
 #include <Entry.h>
+// SPDX-SnippetEnd
 #include <Debug.h>
 #include <Directory.h>
 #include <File.h>

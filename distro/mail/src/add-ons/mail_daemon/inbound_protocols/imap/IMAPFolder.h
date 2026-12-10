@@ -8,8 +8,12 @@
 
 #include <hash_map>
 #include <hash_set>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <map>
 #include <vector>
+// SPDX-SnippetEnd
 
 #include <sys/stat.h>
 
@@ -72,8 +76,12 @@ public:
 			status_t			GetMessageUID(const entry_ref& ref,
 									uint32& uid) const;
 			uint32				MessageFlags(uint32 uid);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			bool				SetMessageSeen(uint32 uid, bool read,
 									uint32& flags);
+// SPDX-SnippetEnd
 
 			void				SyncMessageFlags(uint32 uid,
 									uint32 mailboxFlags);
