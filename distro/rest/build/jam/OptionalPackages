@@ -165,39 +165,17 @@ if [ IsOptionalHaikuImagePackageAdded WebPositive ] {
 
 # Welcome
 if [ IsOptionalHaikuImagePackageAdded Welcome ] {
-	AddHaikuImageSystemPackages
-		haiku_userguide_ca
-		haiku_userguide_de
-		haiku_userguide_en
-		haiku_userguide_es
-		haiku_userguide_fi
-		haiku_userguide_fur
-		haiku_userguide_fr
-		haiku_userguide_hu
-		haiku_userguide_id
-		haiku_userguide_jp
-		haiku_userguide_pl
-		haiku_userguide_pt_br
-		haiku_userguide_pt_pt
-		haiku_userguide_ro
-		haiku_userguide_ru
-		haiku_userguide_sk
-		haiku_userguide_sv_se
-		haiku_userguide_tr
-		haiku_userguide_uk
-		haiku_userguide_zh_cn
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
-# R5 (owner, 10 Dec 2026): no haiku_welcome; it points to Haiku's site and bug
-# tracker. The "welcome" command opens the R5 website (data/bin/welcome).
+	# R5 (owner, 10 Dec 2026): no haiku_userguide_* and no haiku_welcome. They
+	# describe Haiku and send people to Haiku's site and bug tracker. The
+	# welcome, userguide and quicktour commands open the R5 website.
 # SPDX-SnippetEnd
-		;
 
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT
-	# R5: no Quick Tour and User Guide links on the desktop. The programs and
-	# the documentation stay installed (quicktour, userguide in Terminal).
+	# R5: no Quick Tour and User Guide links on the desktop.
 # SPDX-SnippetEnd
 }

@@ -221,6 +221,7 @@ Alpha 1 is an early release, and some things are still being built.
 - Aomi on Servo is experimental.
 - Sleep, screen brightness and HiDPI are limited on some hardware.
 - Only one person's desktop is on the screen at a time.
+- R5 can't update itself online yet. For a newer version, download the next release.
 - Not every website works yet.
 - Some programs and parts of the system are still being built.
 
