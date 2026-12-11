@@ -1,5 +1,4 @@
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 // GMX's own server data (hilfe.gmx.net, "Serverdaten fuer IMAP und SMTP",
 // read 11 Dec 2026): IMAP imap.gmx.net 993 SSL, SMTP mail.gmx.net 587
@@ -13,4 +12,3 @@ resource(6, "POP SSL") 1;
 resource(7, "IMAP SSL") 1;
 resource(8, "SMTP SSL") 2;
 resource(9, "Username Pattern") 0;
-// SPDX-SnippetEnd
