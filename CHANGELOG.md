@@ -9,6 +9,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - Accounts: a login name cannot be the name of a group (#5046)
+
+- **Problem:** a login with the name of an existing group (one that is not reserved) was accepted, so a name could be both an account and a group, and tools that look a name up pick one (installer security audit, L5). The reserved names `wheel`, `users` and `party` were already added on 9 Dec 2026; the check against the group file was still missing.
+- **What changed:** sudo_server's `install_account_in()` refuses a login that is the name of another group in the new disk's `group` file ("That username is already the name of a group."); the group of the old login, which is renamed, does not count. Login's `create_account()` (Users & Accounts) refuses it with `find_group()` before `useradd` runs. Users & Accounts' Add account dialog shows that line and keeps Add off, and its suggestion skips group names. The installer's account screen shows the same line and keeps Next off. `r5_admin_check_login_name()` stays as it shipped: it does not look at what is taken.
+- **Tested:** not compiled, no QEMU run (lead's build). To check: Users & Accounts, Add account, after `sudo groupadd testgroup`, username `testgroup`: the line shows and Add stays off; in the installer the same on the account screen.
 ## 2026-12-11 - Installer: the disk check reads NTFS fields safely (#5044)
 
 - **Problem:** installer security audit L3 (#5044). The shifts in `system_check_ntfs_journal()` were bounded on 9 Dec. Still open: every little-endian field was read through a cast (`*(uint16*)(record + offset)`) at an offset that comes from the disk and need not be aligned, also in `apply_fixups()` and the ext superblock. Looking over the other parsers of the file as the issue asks found one more: the MFT attribute walk checked `offset + length > recordSize` in 32 bits, so a length near 4 GiB from the disk wrapped the sum, passed, and let the walk read outside the record and loop.
