@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Copy the mail date fix, the POP3 flush fix, the home-layout folders
 (POP3, IMAP), STARTTLS (IMAP, SMTP, POP3) and the R5 parts for Settings >
-Online accounts into the Haiku tree, and put the mail provider list in the
-system data folder of the regular image too."""
+Online accounts into the Haiku tree. The mail provider list goes into the
+haiku package (distro/desktop/build/jam/packages/Haiku, #5175)."""
 from __future__ import annotations
 
 import pathlib
@@ -81,26 +81,6 @@ def main() -> None:
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, destination)
         print(f"copied {relative}")
-    add_provider_infos_to_system(haiku)
-
-
-def add_provider_infos_to_system(haiku: pathlib.Path) -> None:
-    """Haiku puts the mail provider list only in the image account's home.
-    Settings > Online accounts reads it for every account from the system
-    data folder too (AutoConfig.cpp, R5 snippet). Idempotent image hook."""
-    path = haiku / "build" / "jam" / "images" / "definitions" / "regular"
-    text = path.read_text(encoding="utf-8")
-    anchor = ("AddFilesToHaikuImage home config settings Mail ProviderInfo :\n"
-        "\t$(HAIKU_PROVIDER_INFOS) ;\n")
-    line = ("AddFilesToHaikuImage system data Mail ProviderInfo :\n"
-        "\t$(HAIKU_PROVIDER_INFOS) ;\n")
-    if text.count(line) == 1:
-        print("already regular (ProviderInfo in system data)")
-        return
-    if text.count(line) > 1 or text.count(anchor) != 1:
-        raise SystemExit(f"pattern not found once in {path} (ProviderInfo)")
-    path.write_text(text.replace(anchor, anchor + line, 1), encoding="utf-8")
-    print("patched regular (ProviderInfo in system data)")
 
 
 if __name__ == "__main__":
