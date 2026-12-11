@@ -30,8 +30,32 @@ struct intel_info {
 	area_id			registers_area;
 	struct intel_shared_info* shared_info;
 	area_id			shared_area;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Kevin Adams (RenkuOS)
+// SPDX-License-Identifier: MIT
+	sem_id			vblank_sem;
+		// kept here as userland can write to shared_info
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	uint32			register_blocks[REGISTER_BLOCK_COUNT];
+		// the kernel's own copy: read32() and write32() add these offsets
+		// to the register mapping, so they must not come from shared_info
+	bool			legacy_ring;
+		// false when the intel_ring setting keeps the render engine for the
+		// R5 GPU backend: no legacy ring, no 2D or overlay commands
+// SPDX-SnippetEnd
 
 	struct overlay_registers* overlay_registers;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Kevin Adams (RenkuOS)
+// SPDX-License-Identifier: MIT
+	addr_t			ring_buffer_base;
+	addr_t			cursor_memory_base;
+		// aperture memory the driver allocated for itself, with the overlay
+		// registers; INTEL_FREE_GRAPHICS_MEMORY must not free these
+// SPDX-SnippetEnd
 
 	bool			fake_interrupts;
 	uint8			irq;

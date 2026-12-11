@@ -106,6 +106,11 @@ extern void set_display_power_mode(uint32 mode);
 // engine.cpp
 extern void uninit_ring_buffer(ring_buffer &ringBuffer);
 extern void setup_ring_buffer(ring_buffer &ringBuffer, const char* name);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+extern bool intel_has_legacy_ring(void);
+// SPDX-SnippetEnd
 
 // modes.cpp
 extern void wait_for_vblank(void);

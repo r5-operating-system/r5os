@@ -11,9 +11,48 @@
 #include "accelerant.h"
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The hooks that queue commands in the legacy ring: the 2D acceleration
+	and the overlay. Without that ring (intel_ring on, see engine.cpp) they
+	are not offered; app_server and BWindowScreen then draw in software and
+	show video without an overlay.
+*/
+static bool
+needs_legacy_ring(uint32 feature)
+{
+	switch (feature) {
+		case B_SCREEN_TO_SCREEN_BLIT:
+		case B_FILL_RECTANGLE:
+		case B_INVERT_RECTANGLE:
+		case B_FILL_SPAN:
+		case B_OVERLAY_COUNT:
+		case B_OVERLAY_SUPPORTED_SPACES:
+		case B_OVERLAY_SUPPORTED_FEATURES:
+		case B_ALLOCATE_OVERLAY_BUFFER:
+		case B_RELEASE_OVERLAY_BUFFER:
+		case B_GET_OVERLAY_CONSTRAINTS:
+		case B_ALLOCATE_OVERLAY:
+		case B_RELEASE_OVERLAY:
+		case B_CONFIGURE_OVERLAY:
+			return true;
+	}
+	return false;
+}
+// SPDX-SnippetEnd
+
+
 extern "C" void*
 get_accelerant_hook(uint32 feature, void* data)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (needs_legacy_ring(feature) && !intel_has_legacy_ring())
+		return NULL;
+// SPDX-SnippetEnd
+
 	switch (feature) {
 		/* general */
 		case B_INIT_ACCELERANT:
