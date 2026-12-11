@@ -301,7 +301,7 @@ The work, after M4 on AMD:
 | # | Step | Proof | Status |
 |---|---|---|---|
 | I0 | Boot R5 on the X1 Carbon | The PCI IDs of GPU, Wi-Fi and audio are recorded; what `intel_extreme` and the Wi-Fi driver do is recorded | done (11 Dec 2026, stick 1) |
-| T, K | The Linux reference trace on the X1; Mesa 26 checked and ANV's calls mapped | The trace folder; the mapping table in the plan | K done on paper (Mesa 26.3.2 still takes `9b41` in ANV); T open |
+| T, K | The Linux reference trace on the X1; Mesa 26 checked and ANV's calls mapped | The trace folder; the mapping table in the plan | K done on paper (Mesa 26.3.2 still takes `9b41` in ANV). T recorded on 11 Dec 2026 (`generated/trace-x1-gpu-1`: mmiotrace of i915, `enable_guc=0`, ANV `CML GT2` with `vkcube` on the display); decoding open |
 | I1 | Intel ring and fence in `intel_extreme` (I1a: the driver copied into `distro/`, the legacy ring off, #5280) | A batch buffer writes a known value and a fence lands, opt-in like `gfx9_ring` | open |
 | I2 | The R5 GPU interface on Intel (I2a: the common core made vendor-neutral, proven unchanged on the 5625U) | The common calls work unchanged; an Intel vendor block in `GET_INFO` | open |
 | I3 | The i915 front end in the R5 DRM library, and ANV | `vulkaninfo` names the Intel GPU; VulkanTeapot draws through ANV | open (#5262) |
