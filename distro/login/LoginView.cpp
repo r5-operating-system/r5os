@@ -13,13 +13,9 @@
 // SPDX-License-Identifier: MIT
 #include "AccountAdmin.h"
 #include "SignInLook.h"
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 #include "SignInClock.h"
 #include <FindDirectory.h>
 #include <Path.h>
-// SPDX-SnippetEnd
 #include <R5Pebble.h>
 
 #include <AccentButton.h>
