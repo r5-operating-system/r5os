@@ -75,6 +75,11 @@ def install_kernel_sources() -> None:
         "headers/private/system/arch/x86_64/arch_real_time_data.h",
         "src/system/kernel/arch/x86/arch_real_time_clock.cpp",
         "src/add-ons/kernel/bus_managers/pci/pci.cpp",
+        # R5: a bridge the firmware left unassigned is not walked again
+        # (#5261, Thunderbolt in "BIOS Assist" mode: the IRQ routing walk
+        # overflowed the kernel stack)
+        "headers/private/kernel/r5_pci_bus_walk.h",
+        "src/system/kernel/arch/generic/acpi_irq_routing_table.cpp",
         # R5: moving an MSI or MSI-X vector reaches the device, every vector
         # of an allocation on its own (docs/KERNEL.md, "MSI moves")
         "headers/private/kernel/arch/x86/msi.h",
