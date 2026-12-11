@@ -151,7 +151,18 @@ Most of these i915 files carry `SPDX-License-Identifier: MIT`. That makes facts 
 
 ANV's ioctls (strace of `vulkaninfo` and `vkcube --wsi display`): every call in the table under "What ANV needs" was seen. Extra, and their answers on Linux: `GET_CAP` `SYNCOBJ_TIMELINE` = 1 (R5 answers 1); `I915_PERF_REMOVE_CONFIG` as a probe, answered `EINVAL` (R5 answers the same, so ANV leaves out performance queries); `I915_GEM_USERPTR` probe `EINVAL`, as read in K; `REG_READ` of `0x2358 | 1` (the render timestamp, 8-byte read); `GET_RESET_STATS` 242 times in 120 frames, so it must stay cheap. `SET_MASTER`, `DROP_MASTER`, `AUTH_MAGIC`, `SET_CLIENT_CAP` and the `MODE_*` calls come from Linux's `VK_KHR_display` path only; R5's WSI is its own and does not need them.
 
-Not recorded: the engine reset itself. Writing `i915_wedged` produced an error capture (`GPU HANG: ecode 9:0:00000000`) but no "Resetting rcs0" line, and mmiotrace was no longer running. The full GT reset at load (above) shows the `RING_RESET_CTL` and `GDRST` handshake; an engine-only reset for I4 needs a second trace or the source (`gt/intel_reset.c`). Not decoded yet: the `INTEL_DEBUG=bat` batches (they serve I3c).
+Not recorded: the engine reset itself. Writing `i915_wedged` produced an error capture (`GPU HANG: ecode 9:0:00000000`) but no "Resetting rcs0" line, and mmiotrace was no longer running. The full GT reset at load (above) shows the `RING_RESET_CTL` and `GDRST` handshake; an engine-only reset for I4 needs a second trace or the source (`gt/intel_reset.c`).
+
+**The `vkcube` batches (`INTEL_DEBUG=bat`, three frames, decoded by Mesa itself).** Seven batches: one setup batch, one with the state base addresses, one per frame (three frames), and two empty batches (`MI_BATCH_BUFFER_END` only) that ANV submits only to signal a sync object. Each frame's batch has three `3DPRIMITIVE`s; the third one is predicated. What this asks of R5's Intel side:
+
+| What the batches do | What R5 must do |
+|---|---|
+| Addresses: general state at 0, surface state `0xc0000000`, bindless surface state `0x140000000`, instructions `0x300000000`, dynamic state `0x3c0000000`, batches near `0x73fbf0000`, and buffers and images high in the 48-bit space, written in canonical form (`0xffffeffe...`, bit 47 set and sign-extended). | A full 48-bit, four-level PPGTT per address space; the front end turns the canonical form back into a 48-bit address before `VA_MAP`. |
+| MOCS fields: index 2 (cached, field value 4) on the state base addresses and most surfaces, index 1 (page table, field value 2) on some, 0 on null surfaces. | The kernel programs the MOCS table exactly as the trace shows (above), before the first batch. |
+| `MI_LOAD_REGISTER_IMM` from the user batch to `CACHE_MODE_1` `0x7004`, `GT_MODE` `0x7008` (12 times), `COMMON_SLICE_CHICKEN2` `0x7014`, `L3CNTLREG` `0x7034`, `CS_DEBUG_MODE2` `0x20d8`, `CS_CHICKEN1` `0x2580`; `MI_PREDICATE_SRC0/1` `0x2400` to `0x240c` and the command streamer's general registers `0x2600` to `0x260c` with `MI_LOAD_REGISTER_REG`/`MEM`, `MI_STORE_REGISTER_MEM`, `MI_MATH`. | Batches run unprivileged from the PPGTT, as on Linux. Of these registers, `0x2580` and `0x7014` are on Linux's whitelist (above); the others Linux does not whitelist. R5 programs the same whitelist as Linux, no more and no less. |
+| `PIPE_CONTROL` with a post-sync immediate write (19 times), `MI_STORE_DATA_IMM`, `MI_COPY_MEM_MEM`. | Nothing extra: these write into ANV's own buffers. |
+| Empty batches to signal a sync object. | `CS_SUBMIT` accepts a batch of one `MI_BATCH_BUFFER_END`, and its fence signals as for any other batch. |
+| The first batch sets `PIPELINE_SELECT` 3D and the defaults of every 3D state, so each context starts from the kernel's default context image. | The default context image is made the way Linux makes it (the null render state run once, step T table). |
 
 ### K. Check Mesa 26 and design the front end (desk work)
 
