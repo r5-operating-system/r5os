@@ -104,7 +104,7 @@ OpenGL is Zink on ANV. iris is not built unless the owner asks. Lavapipe and llv
 | Timestamp (for `REG_READ`) | `RING_TIMESTAMP` `base + 0x358` | `gt/intel_engine_regs.h` |
 | Register whitelist | `RING_FORCE_TO_NONPRIV(base, i)` at `base + 0x4d0 + 4i`; the Comet Lake list is `cfl_whitelist_build()` on top of `gen9_whitelist_build()` | `gt/intel_workarounds.c` |
 | Workarounds | GT: `cfl_gt_workarounds_init()` (Comet Lake shares it); context: `gen9_ctx_workarounds_init()` and `cfl_ctx_workarounds_init()`; engine: the `IS_COMETLAKE` lines of the render engine list | `gt/intel_workarounds.c` |
-| MOCS | `skl_mocs_table` (every Gen 9 big core, `IS_GEN9_BC`): three defined entries (uncached, as the page table, cached), the other places of the 64 (`GEN9_NUM_MOCS_ENTRIES`) filled with the unused entry, at `GEN9_GFX_MOCS(i)` `0xc800 + 4i` for the render engine; L3 table `GEN9_LNCFCMOCS(i)` `0xb020 + 4i` | `gt/intel_mocs.c`, `gt/intel_gt_regs.h` |
+| MOCS | `skl_mocs_table` (every Gen 9 big core, `IS_GEN9_BC`): four defined entries (0 uncached, 1 as the page table, 2 cached, 63 for L3 evictions), the other places of the 64 (`GEN9_NUM_MOCS_ENTRIES`) filled with entry 1 (`unused_entries_index = I915_MOCS_PTE`; corrected from the trace), at `GEN9_GFX_MOCS(i)` `0xc800 + 4i` for the render engine; L3 table `GEN9_LNCFCMOCS(i)` `0xb020 + 4i` | `gt/intel_mocs.c`, `gt/intel_gt_regs.h` |
 | Interrupts | master `GEN8_MASTER_IRQ` `0x44200` (bit 31 enables); GT bank 0 `IMR`/`IIR`/`IER` `0x44304`/`0x44308`/`0x4430c`; render user interrupt bit 0, context switch bit 8 | `i915_reg.h`, `gt/intel_gt_irq.c` |
 | Reset | `GEN6_GDRST` `0x941c`: full GT bit 0, render bit 1; before an engine reset, `RING_RESET_CTL` `base + 0xd0` bit 0 asks the engine to get ready and bit 1 says it is | `gt/intel_gt_regs.h`, `gt/intel_reset.c` |
 | Null render state | `gen9_null_state`, run once on the first context | `gt/gen9_renderstate.c` (MIT, generated data) |
@@ -129,6 +129,29 @@ Most of these i915 files carry `SPDX-License-Identifier: MIT`. That makes facts 
 **Done-check:** one folder with the mmiotrace, the decoded write list from forcewake up to the first context switch, the workaround list, the MOCS table, the topology, the ANV ioctl sequence with its answers, and the decoded `vkcube` batches. Each of the "to be confirmed" lines in the table above is marked confirmed or corrected.
 
 **Test:** one X1 boot of the Linux stick (two if something is missing).
+
+**What the trace showed (11 Dec 2026, `generated/trace-x1-gpu-1/`, local).** Arch 2026.12.01, Linux 7.3.6, Mesa 26.3.1. Decoded with `scripts/hw-trace/intel-regs.py` (a name table from the i915 headers) and `mmio-decode.py --names`. Of 7,016 register writes while i915 loaded, 821 are GT writes; the rest is display (DMC firmware upload, pipes, display interrupts) and belongs to #5263. In the order Linux does it:
+
+| Step | What the trace shows |
+|---|---|
+| Forcewake | All three domains released, then taken: `0xa278`, `0xa188`, `0xa270` with `0x00010001`; acks read at `0xd84`, `0x130044`, `0xd88`. Confirms the table above. |
+| Fences | All 32 `FENCE_REG_GEN6` pairs at `0x100000` cleared. |
+| GT interrupts off | `GEN8_GT_IMR(0..3)` `0xffffffff`, `IER` 0, `IIR` cleared twice. |
+| PAT | `GEN8_PRIVATE_PAT_LO` `0x40e0` = `0x00030907`, `PAT_HI` `0x40e4` = `0x3b2b1b0b`. |
+| Full GT reset at load (sanitize) | **New for the plan:** before any engine is started, i915 resets the whole GT: `RING_RESET_CTL` of all four engines `0x00010001` (ask), `GDRST` `0x941c` = 1, `RING_RESET_CTL` `0x00010000` (release); then a GuC domain reset (`GDRST` = `0x20`, done even with GuC off), then the full reset once more. I1b does the same sanitize before its first fence. |
+| Clock gating and GT workarounds | `GAM_ECOCHK` `0x023f0000`, `GEN9_GAMT_ECO_REG_RW_IA` `0x0004ab1b`, `MMCD_MISC_CTRL` `0x8800003c`, `GEN7_UCGCTL4` `0x02004001`, `GEN8_L3_LRA_1_GPGPU` `0x67f1427f`, `HSW_GTT_CACHE_EN` `0xf0007fff`; render engine: `GEN9_CSFE_CHICKEN1_RCS` `0x00040004`, `GEN7_FF_SLICE_CS_CHICKEN1` `0x40004000`, `GEN8_GARBCNTL` `0x29124180`, `0xb118` `0x205`. |
+| L3 MOCS | `GEN9_LNCFCMOCS(0..31)` at `0xb020`: entry 0 `0x00300010`, entries 1 to 30 `0x00300030`, entry 31 `0x00100030`; written twice. |
+| MOCS | 64 entries each for render `0xc800`, video `0xc900`, video enhancement `0xcb00` and blitter `0xcc00` (no second video engine on this GT2): 0 `0x09`, 1 `0x30`, 2 `0x3b`, 63 `0x37`, all others `0x30`. Written by MMIO at load, not only in the context. |
+| Whitelist | Render: `0x2248`, `0x2580`, `0x7014`, `0x7304`, `0x2348` read-only with a 16-byte range (`0x10002349`), the other seven places `0x2094` (`RING_NOPID`). Blitter, video, video enhancement: `base + 0x3a8` read-only, the rest `base + 0x94`. |
+| Engine start (each engine) | `RING_IMR` all masked except context switch, `RING_HWSTAM` `0xffffffff`, `RING_MODE_GEN7` `0x80008000` (run list enable, masked), `RING_MI_MODE` `0x01000000` (stop ring off, masked), `RING_HWS_PGA` = the status page's GGTT address, `RING_EMR`/`EIR`, then four `ELSP` writes (two ports, upper and lower half) to run the kernel context. |
+| Interrupts on | `GEN8_GT_IER(0)` and `(1)` `0x09090909`, `IMR` `0xf6f6f6f6`; bank 2 (power) off; bank 3 `0x909`. The user interrupt is unmasked in `RING_IMR` only while someone waits (`0xfffff6f6` and back to `0xfffff6f7`). |
+| Power | RC6 and RPS values (`GEN6_RC6_THRESHOLD` `0x927c`, `GEN6_RC_EVALUATION_INTERVAL` `0x1e848`, `RING_MAX_IDLE` `0xa` per engine, `GEN9_PG_ENABLE` 3, `GEN6_RC_CONTROL` `0x40000`), 17 PCODE mailbox calls. For I6. |
+| GGTT | 8-byte entries in BAR0's upper half, value = physical address `| 1` (present, PAT 0). The first entries map the stolen memory the firmware's picture sits in. |
+| Context workarounds | Ten registers set through the context image, not MMIO (debugfs `i915_wa_registers`): `0x2580`, `0x7004`, `0x7014`, `0x7300`, `0xe100`, `0xe180`, `0xe184`, `0xe188`, `0xe194`, `0xe4f0` with their masked values. |
+
+ANV's ioctls (strace of `vulkaninfo` and `vkcube --wsi display`): every call in the table under "What ANV needs" was seen. Extra, and their answers on Linux: `GET_CAP` `SYNCOBJ_TIMELINE` = 1 (R5 answers 1); `I915_PERF_REMOVE_CONFIG` as a probe, answered `EINVAL` (R5 answers the same, so ANV leaves out performance queries); `I915_GEM_USERPTR` probe `EINVAL`, as read in K; `REG_READ` of `0x2358 | 1` (the render timestamp, 8-byte read); `GET_RESET_STATS` 242 times in 120 frames, so it must stay cheap. `SET_MASTER`, `DROP_MASTER`, `AUTH_MAGIC`, `SET_CLIENT_CAP` and the `MODE_*` calls come from Linux's `VK_KHR_display` path only; R5's WSI is its own and does not need them.
+
+Not recorded: the engine reset itself. Writing `i915_wedged` produced an error capture (`GPU HANG: ecode 9:0:00000000`) but no "Resetting rcs0" line, and mmiotrace was no longer running. The full GT reset at load (above) shows the `RING_RESET_CTL` and `GDRST` handshake; an engine-only reset for I4 needs a second trace or the source (`gt/intel_reset.c`). Not decoded yet: the `INTEL_DEBUG=bat` batches (they serve I3c).
 
 ### K. Check Mesa 26 and design the front end (desk work)
 
@@ -174,7 +197,8 @@ ANV refuses a device unless `GETPARAM` reports: `HAS_WAIT_TIMEOUT`, `HAS_EXECBUF
 | `GEM_EXECBUFFER2` with `NO_RELOC`, `HANDLE_LUT`, softpinned objects, `FENCE_ARRAY` / timeline fences | Each object at ANV's own address is bound once with `VA_MAP` (the library remembers what is bound); one `CS_SUBMIT` with the batch address and the render ring; the fences as `CS_SUBMIT` dependencies and syncobj signals | No (`ring` selects the engine) |
 | `GEM_WAIT`, `GEM_BUSY`, `GEM_MADVISE`, `GEM_SET_DOMAIN` | Not called by ANV in 26.3.2 (only tests and virtio). If a later Mesa calls them: the library knows the last sequence that used each buffer (it sees every exec object list) and asks `FENCE_WAIT` | No |
 | `REG_READ` (the render engine's `TIMESTAMP`) | `READ_REG` with that register on the Intel allow-list | Allow-list entry |
-| `GET_RESET_STATS` | The lost and reset state the core already keeps (as `AMDGPU_CTX_OP_QUERY_STATE2` does today) | No |
+| `GET_RESET_STATS` | The lost and reset state the core already keeps (as `AMDGPU_CTX_OP_QUERY_STATE2` does today); ANV calls it about twice per frame | No |
+| `GET_CAP` (`SYNCOBJ_TIMELINE`), `I915_PERF_REMOVE_CONFIG` probe | 1; `EINVAL` (no performance queries), as Linux answers on this GPU (trace) | No |
 | `SYNCOBJ_*` | The common sync-object calls, unchanged | No |
 | `PRIME_HANDLE_TO_FD` and the dma-buf sync-file ioctls | The M11 sharing path (`BO_EXPORT`, the local fd) and a sync file that stands for a syncobj point, in the library | Library |
 | `GEM_USERPTR` (`VK_EXT_external_memory_host`) | Not in phase 1: the probe call gets `ENOTTY`, not `EINVAL`, and ANV leaves the extension out (checked on paper, see K). Later: a new call at the end, wired pages as air/OS does | Later, new call |
