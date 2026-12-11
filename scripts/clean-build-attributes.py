@@ -17,17 +17,22 @@
 # directory stays behind for ever.
 #
 # This script reads the id of every file, directory and symlink in the tree
-# (the attribute store and .git left out) and removes an entry only when
+# and in the work folders of the builds that run the tree's host tools
+# (xres, mimeset, rc, package create, ...) on their own files: every folder
+# next to the tree (~/r5os/mesa-build, servo-build, haiku-cross-x86_64,
+# lead-jx, x1-channel, ...), ~/r5-wpa-build, ~/r5-wpa-src and
+# /tmp/r5-gpu-pkg, those that exist. --extra-root replaces that list.
+# The attribute store and every .git are left out. An entry is removed only
+# when
 #   - its name is such an id or symlink id,
-#   - no file, directory or symlink in the tree carries it, and
-#   - it was last changed more than --grace-minutes ago (default 120), so a
-#     script outside the tree that just ran xres or mimeset on its own files
-#     (build-vkcube.sh, build-vbox-additions.sh) keeps their attributes until
-#     it has packed them.
+#   - no file, directory or symlink in those places carries it, and
+#   - it was last changed more than --grace-minutes ago (default 120), a
+#     second guard for a build that tags files somewhere else.
 # Any other name (for example "_no_attributes_") is kept. It stops without
 # removing anything if the tree uses another attribute mode, if a directory
-# cannot be read, or if it finds no id at all. Run it only while holding the
-# build lock (build-lock.sh), after a successful build.
+# of the tree or of a work folder cannot be read, or if it finds no id. Run
+# it only while holding the build lock (build-lock.sh), after a successful
+# build.
 
 import argparse
 import errno
@@ -77,7 +82,7 @@ def collect_ids(root, skip, ids, symlink_inodes, counts):
 			raise ReadError("cannot read %s: %s" % (directory, error))
 		for entry in entries:
 			path = entry.path
-			if path in skip:
+			if path in skip or entry.name == ".git":
 				continue
 			try:
 				if entry.is_symlink():
@@ -103,11 +108,36 @@ def collect_ids(root, skip, ids, symlink_inodes, counts):
 				stack.append(path)
 
 
+def extra_roots(tree, given):
+	"""The work folders to read besides the tree, without the tree itself."""
+	if given is not None:
+		candidates = given
+	else:
+		parent = os.path.dirname(tree)
+		candidates = [entry.path for entry in os.scandir(parent)
+			if entry.is_dir(follow_symlinks=False)]
+		home = os.path.expanduser("~")
+		candidates += [os.path.join(home, "r5-wpa-build"),
+			os.path.join(home, "r5-wpa-src"), "/tmp/r5-gpu-pkg"]
+	roots = []
+	for candidate in sorted(candidates):
+		path = os.path.realpath(candidate)
+		if given is None and not os.path.isdir(path):
+			continue
+		if path == tree or path.startswith(tree + os.sep) or path in roots:
+			continue
+		roots.append(path)
+	return roots
+
+
 def main():
 	parser = argparse.ArgumentParser()
 	parser.add_argument("tree", help="the Haiku tree, e.g. ~/r5os/haiku")
 	parser.add_argument("--generated", default="generated.x86_64",
 		help="output directory inside the tree (default generated.x86_64)")
+	parser.add_argument("--extra-root", action="append", metavar="DIR",
+		help="a work folder to read ids from as well; may be repeated; "
+		"replaces the default list")
 	parser.add_argument("--grace-minutes", type=float, default=120)
 	parser.add_argument("--dry-run", action="store_true",
 		help="count only, remove nothing")
@@ -137,10 +167,16 @@ def main():
 	ids = set()
 	symlink_inodes = set()
 	counts = {"files": 0, "symlinks": 0}
-	skip = {store, os.path.join(tree, ".git")}
+	skip = {store}
+	roots = [tree] + extra_roots(tree, args.extra_root)
 	try:
-		collect_ids(tree, skip, ids, symlink_inodes, counts)
-	except ReadError as error:
+		for root in roots:
+			root_started = time.monotonic()
+			before = len(ids)
+			collect_ids(root, skip, ids, symlink_inodes, counts)
+			log("read %s: %d ids (%.1f s)" % (root, len(ids) - before,
+				time.monotonic() - root_started))
+	except (ReadError, OSError) as error:
 		log("%s; nothing removed" % error)
 		return 1
 	if not ids:
