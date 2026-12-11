@@ -194,7 +194,7 @@ The library also no longer prints a syncobj wait that timed out (`ETIME`) unless
   - **Intel (later):** ANV and iris do not use a libdrm library for Intel. They send the i915 ioctls directly through `drmIoctl`. That front end translates those ioctls (GEM create and mmap, execbuffer2, context and VM create, query) into R5 GPU interface calls.
 - Both front ends sit on the same R5 GPU interface. A new vendor adds a front end and a vendor block in `GET_INFO`. It does not change the common calls.
 - Only implements what Mesa (RADV, Zink and the winsys) actually calls. Everything else returns `-ENOSYS` and logs once.
-- **Symbol check.** A script lists which libdrm symbols the Mesa build imports (`nm -D` / `readelf --dyn-syms` on the RADV ICD and libgallium). It checks that the library exports them all. That runs at every Mesa update.
+- **Symbol check.** A script lists which libdrm symbols the Mesa build imports (`nm -D` / `readelf --dyn-syms` on the RADV ICD, the ANV ICD and Lavapipe; `scripts/check-libdrm-symbols.py`). It checks that the library exports them all, and that no ICD calls `ioctl` directly except the allowed sync-file merge. For ANV it also checks that `drmIoctl` and `r5_bo_cpu_map` are imported, which proves that the two ANV patches reached the build. That runs at every Mesa update.
 - Talks only to the R5 GPU interface. It does not touch the hardware.
 - **Sharing (M11 step 3a, design):** `PRIME_HANDLE_TO_FD` / `PRIME_FD_TO_HANDLE` map to the export and import calls through a local fd that stands for an export number, so RADV keeps its ordinary `VK_KHR_external_memory_fd` path without a patch. Two new library calls, `r5_drm_fd_to_token` and `r5_drm_token_to_fd`, give the WSI and app_server the number. A fifth R5 libdrm patch makes `amdgpu_bo_import` take the size from the library instead of `lseek`. `GEM_OP` (real size and domain) and `GEM_METADATA` (neutral values for a linear image) are added, because RADV fails an import when they return `ENOSYS`.
 - **Sharing as built (M11 step 3b):** the calls are, all additive and MIT (`r5_translate.h`): `r5_drm_fd_to_token(fd, token, &export_id)` (the program: the number behind an fd of `PRIME_HANDLE_TO_FD`, and an id of that export), `r5_drm_mark_set(export_id)` (`BO_PRESENT_MARK` `SET` on RADV's fd and handle), `r5_drm_token_to_fd(device_fd, token, client_team, &fd, &import_id)` (app_server: a local fd for `VkImportMemoryFdInfoKHR`; `device_fd` is unused in version 1, pass -1), `r5_drm_mark_get(import_id, &sequence)`, `r5_drm_import_size(import_id, &bytes)` (the size from `BO_IMPORT`, for app_server's check), and `r5_drm_import_bytes(fd)` (libdrm's fifth patch). An id is kept by the library with RADV's device fd and handle, not by the fd number, and `GEM_CLOSE` of that handle ends it. The patch is `distro/graphics/libdrm-r5/patches/haiku-import-size.patch`.
@@ -220,12 +220,12 @@ A **compatibility table** in this document (or a separate `distro/gpu/COMPAT` fi
 - The target is **Mesa without R5 patches**. The R5 support sits in the library, not in Mesa.
 - Patches that turn out to be needed anyway go in a directory of their own. Each has a reason, the upstream status, and the Mesa version it applies to. Each patch is removed as soon as upstream no longer needs it.
 - The Haiku WSI (presenting to a window) is checked first against what the HaikuPorts Mesa recipe carries for Lavapipe on Haiku. Reuse it before writing something new.
-- Building Mesa with RADV (`-Dvulkan-drivers=amd,swrast` and Zink) uses **a recipe of R5's own, in this repository** (decided by the user, 5 Nov 2026), next to the current HaikuPorts packages. The recipe pins the Mesa version and sha256, lists the meson options, and builds the hpkg that `distro/packages` ships.
+- Building Mesa with RADV and ANV (`-Dvulkan-drivers=amd,intel,swrast` and Zink; ANV since step I3b, 11 Dec 2026) uses **a recipe of R5's own, in this repository** (decided by the user, 5 Nov 2026), next to the current HaikuPorts packages. The recipe pins the Mesa version and sha256, lists the meson options, and builds the hpkg that `distro/packages` ships.
 
 ### Updating Mesa, step by step
 
 1. Move the pin to the new version and sha256.
-2. Build it. Any patches must still apply.
+2. Build it. Any patches must still apply. ANV's shaders need `mesa_clc` and `vtn_bindgen2` for Linux from the same tarball: run `distro/mesa/build-mesa-clc.sh` first (its pins move with Mesa).
 3. Run the symbol check against the R5 DRM library. A missing symbol means: add it to the library first.
 4. Tests on the reference machine:
    - `vulkaninfo` names the GPU as RADV;

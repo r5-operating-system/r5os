@@ -11,6 +11,9 @@
 # sudo apt is not available here. mako 1.3.10 is unpacked into
 # ~/.local/lib/python3.14/site-packages from the Ubuntu python3-mako deb.
 # Lavapipe is built with VK_USE_PLATFORM_VIEW_RFIVE against R5's vk_icd.h.
+# ANV (Intel, #5262, step I3b of docs/design/INTEL-GPU-PLAN.md) is built
+# next to RADV. Its OpenCL C shaders need mesa_clc and vtn_bindgen2 for
+# Linux: run distro/mesa/build-mesa-clc.sh once first (-Dmesa-clc=system).
 set -e
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 MESA_VERSION=26.3.2
@@ -31,6 +34,12 @@ if [ ! -d "$MESA" ]; then
 fi
 if [ "$(/home/nickr/r5os/mesa-build/bin/llvm-config --version)" != 23.1.6 ]; then
 	echo "llvm-config is not LLVM 23.1.6: run distro/mesa/setup-llvm.sh" >&2
+	exit 1
+fi
+
+CLC=/home/nickr/r5os/mesa-build/clc-$MESA_VERSION
+if [ ! -x "$CLC/bin/mesa_clc" ] || [ ! -x "$CLC/bin/vtn_bindgen2" ]; then
+	echo "no mesa_clc $MESA_VERSION for Linux: run distro/mesa/build-mesa-clc.sh" >&2
 	exit 1
 fi
 
@@ -57,6 +66,25 @@ if ! grep -q 'r5_bo_cpu_map' "$MESA/src/amd/common/ac_linux_drm.c"; then
 fi
 if ! grep -q 'ac_sqtt_init already ran' "$MESA/src/amd/vulkan/tools/radv_sqtt.c"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-sqtt-mutex.patch"
+fi
+# ANV (step I3b). The libdrm one needs haiku-libdrm-dep.patch first.
+if ! grep -q 'or with_amd_vk or with_intel_vk' "$MESA/meson.build"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-libdrm-dep.patch"
+fi
+if ! grep -q 'libdrm translates the Linux i915 request' "$MESA/src/intel/common/intel_gem.h"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-intel-ioctl.patch"
+fi
+if ! grep -q 'which is positive on Haiku' "$MESA/src/intel/common/i915/intel_gem.h"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-errno-nonzero.patch"
+fi
+if ! grep -q 'r5_bo_cpu_map' "$MESA/src/intel/vulkan/i915/anv_kmd_backend.c"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-bo-cpu-map.patch"
+fi
+if ! grep -q 'BFS has no sparse files' "$MESA/src/intel/vulkan/anv_allocator.c"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-state-table.patch"
+fi
+if ! grep -q 'Haiku has no sys/syscall.h' "$MESA/src/intel/vulkan/anv_gem_stubs.c"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-no-syscall-h.patch"
 fi
 
 if ! grep -q 'VK_ICD_WSI_PLATFORM_VIEW_RFIVE + 1' "$MESA/src/vulkan/wsi/wsi_common.h"; then
@@ -100,7 +128,7 @@ $setup \
 	--native-file="$ROOT/distro/mesa/native.ini" \
 	-Degl=enabled -Dglvnd=enabled -Dglx=disabled -Dplatforms=haiku \
 	-Dgallium-rusticl=false -Dgallium-drivers=llvmpipe,zink \
-	-Dvulkan-drivers=amd,swrast -Dllvm=enabled \
+	-Dvulkan-drivers=amd,intel,swrast -Dmesa-clc=system -Dllvm=enabled \
 	-Dprefix=/home/nickr/r5os/mesa-build/sysroot -Dlibdir=lib \
 	-Dbuildtype=release -Db_ndebug=true
 # An existing build directory keeps its old c_args. Put the platform
@@ -111,11 +139,12 @@ python3 /home/nickr/r5os/mesa-build/meson-1.7.0/meson.py setup --reconfigure bui
 	--native-file="$ROOT/distro/mesa/native.ini" \
 	-Degl=enabled -Dglvnd=enabled -Dglx=disabled -Dplatforms=haiku \
 	-Dgallium-rusticl=false -Dgallium-drivers=llvmpipe,zink \
-	-Dvulkan-drivers=amd,swrast -Dllvm=enabled \
+	-Dvulkan-drivers=amd,intel,swrast -Dmesa-clc=system -Dllvm=enabled \
 	-Dprefix=/home/nickr/r5os/mesa-build/sysroot -Dlibdir=lib \
 	-Dbuildtype=release -Db_ndebug=true
 ninja -C build-radv src/gallium/targets/lavapipe/libvulkan_lvp.so \
-	src/amd/vulkan/libvulkan_radeon.so src/egl/libEGL_mesa.so.0.0.0
+	src/amd/vulkan/libvulkan_radeon.so src/intel/vulkan/libvulkan_intel.so \
+	src/egl/libEGL_mesa.so.0.0.0
 # Mesa 26: every Mesa package is made new from this build (no repack of
 # an older package, which kept the LLVM 21 requirement).
 python3 "$ROOT/scripts/build-gpu-packages.py" mesa

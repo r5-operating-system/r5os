@@ -36,3 +36,20 @@ this section has been compiled yet.
 | `lvp_CreateInstance` puts the instance on `instance_list` before `vk_instance_init` | `haiku-view-surface.patch` filters the R5 extension before that, so its early return leaves no list entry |
 | Every patch | applies to the 26.3.2 tarball with no offset and no fuzz; `build-radv.sh` now also applies the five RADV and libdrm build patches that were applied by hand before |
 | `pack-radv.py` and `pack-lavapipe.py` repacked older packages, which kept `lib:libllvm_21` | removed; `scripts/build-gpu-packages.py mesa` packs RADV, Lavapipe and the EGL vendor new |
+
+## ANV, step I3b (#5262)
+
+`-Dvulkan-drivers=amd,intel,swrast -Dmesa-clc=system`. Written by reading
+the 26.3.2 tarball; the six patches apply after the RADV ones with no offset
+and no fuzz. Nothing in this section has been compiled yet.
+
+| Needed for ANV | What R5 does |
+|---|---|
+| `intel_shaders` runs `mesa_clc` and `vtn_bindgen2` at build time; in a cross build they must run on the build machine | `build-mesa-clc.sh` builds both for Linux from the same tarball (Ubuntu LLVM and Clang 21, SPIRV-LLVM-Translator 21.1.5, SPIRV-Tools 2026.1, unpacked without root); `native.ini` points at them |
+| `dep_libdrm` for ANV (Haiku is not a KMS platform) | `patches/haiku-anv-libdrm-dep.patch` |
+| `intel_ioctl()` calls `ioctl()` directly | `patches/haiku-anv-intel-ioctl.patch`: `drmIoctl` on Haiku |
+| `i915_gem_mmap()` maps through the render node | `patches/haiku-anv-bo-cpu-map.patch`: `r5_bo_cpu_map`; no `munmap` of the kernel's area; no `VK_EXT_map_memory_placed` |
+| `intel_i915_query()` and `anv_gem_handle_to_fd()` return `-errno` to `< 0` tests | `patches/haiku-anv-errno-nonzero.patch` |
+| The state table's 1 GiB anonymous file (no memfd on Haiku, no sparse files on BFS) | `patches/haiku-anv-state-table.patch`: one anonymous `MAP_NORESERVE` reservation |
+| `anv_gem_stubs.c` includes `sys/syscall.h` | `patches/haiku-anv-no-syscall-h.patch` |
+| No R5 window surface in ANV | Not in I3b; presenting is step I3c |
