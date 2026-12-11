@@ -27,6 +27,7 @@
 #include <Button.h>
 #include <InputServerTypes.h>
 #include <LayoutBuilder.h>
+#include <LocaleRoster.h>
 #include <ServerProtocol.h>
 #include <StringFormat.h>
 #include <TextView.h>
@@ -979,6 +980,15 @@ LoginApp::MessageReceived(BMessage* message)
 			BApplication::MessageReceived(message);
 			break;
 		}
+		case B_LOCALE_CHANGED:
+			// The welcome screen, the installer or Recovery (uid 0; the
+			// registrar sends a person's broadcast only to that person's
+			// programs) saved root's "Locale settings" before broadcasting.
+			// Read that file again so the Sign in clock follows the 12- or
+			// 24-hour setting (issue #5221). Anybody can send this message,
+			// so its fields are not applied, only root's own file is read.
+			BLocaleRoster::Default()->Refresh();
+			break;
 // SPDX-SnippetEnd
 		default:
 			BApplication::MessageReceived(message);

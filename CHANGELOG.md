@@ -9,6 +9,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - Sign in and lock screen: the clock follows the 12- or 24-hour setting (#5221)
+
+- **Problem:** the clock on the Sign in screen and on the lock screen was always 24-hour. `LoginView::Pulse()` and `LockView::Pulse()` called `strftime("%H:%M")` and ignored the time format chosen in Locale, while the Deskbar clock follows it.
+- **What changed:**
+  - Both clocks use `BTimeFormat::Format(..., B_SHORT_TIME_FORMAT)`, the call the Deskbar clock (`TimeView.cpp`) uses, so 12- or 24-hour, AM/PM and the pattern come from Locale.
+  - Sign in shows the computer's own setting: Login is uid 0, so its default locale is root's `Locale settings`. `LoginApp` now handles `B_LOCALE_CHANGED` with `BLocaleRoster::Refresh()`, which reads that file again. The fields of the message are not applied, because any program can send it. The registrar delivers a person's broadcast only to that person's programs, so only uid 0 writers (welcome screen, installer, Recovery) reach Login; they save the file before they broadcast.
+  - The lock screen shows the locked account's own setting. `account_time_format()` in `LockWindow.cpp` finds the home with `getpwnam()`, opens `config/settings/Locale settings` with `r5_admin_open_nofollow()` (no link followed), reads it only when it is a regular file up to 64 KiB, and builds `BTimeFormat(language, conventions)` from it. Without a readable file it uses en_US, as the Locale Kit does for that person's Deskbar (owner's choice).
+  - No other fixed `%H:%M` clock in `distro/login`.
+- **Limits:** the lock screen reads the setting when the screen locks (the window is made new for every lock); the locked person cannot change it until unlocked. Both clocks use Login's time zone (root's `Time settings`), not the locked account's own. A person's Locale change does not change the Sign in clock; that is the computer's setting. Fixed `%H:%M` times outside Login (Settings > Information, Sendan's outbox, Device Manager) are not changed here.
+- **Tested:** not built, not run. The lead builds and runs QEMU.
+
 ## 2026-12-11 - Build 10102: Alpha 1 again, with the Intel and Thunderbolt fixes
 
 - **Problem:** Alpha 1 (build 10101) was pulled after a #GP at boot on a tester's 12th-gen Intel laptop (#5259).
