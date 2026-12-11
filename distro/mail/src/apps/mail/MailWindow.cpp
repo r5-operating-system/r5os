@@ -35,6 +35,7 @@ of their respective holders. All rights reserved.
 
 #include "MailWindow.h"
 
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1989,7 +1990,14 @@ TMailWindow::QuitRequested()
 				case 1:	// Don't Save
 					break;
 				case 2:	// Save
-					Send(false);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					// A draft that could not be saved keeps the window
+					// open, so the text is not lost (issue #5247).
+					if (Send(false) != B_OK)
+						return false;
+// SPDX-SnippetEnd
 					break;
 			}
 		}
@@ -2735,12 +2743,30 @@ TMailWindow::SaveAsDraft()
 	BDirectory dir;
 	BFile draft;
 	uint32 flags = 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The draft is written to a new file beside it, synced, and renamed
+	// over it: a full disk or a failed write leaves the old draft as it
+	// was (issue #5247, as Sendan does since code review L3).
+	BString draftName;
+	bool placeholder = false;
+	BNode oldDraft;
+// SPDX-SnippetEnd
 
 	if (fDraft) {
-		status_t status = draft.SetTo(fRef,
-				B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		BEntry oldEntry(fRef);
+		status_t status = oldEntry.GetParent(&dir);
 		if (status != B_OK)
 			return status;
+		draftName = fRef->name;
+		// The old draft's attributes (its label, where Tracker shows it)
+		// go to the new file, as they stayed when it was overwritten.
+		oldDraft.SetTo(fRef);
+// SPDX-SnippetEnd
 	} else {
 		// Get the user home directory
 		status_t status = find_directory(B_USER_DIRECTORY, &draftPath);
@@ -2808,11 +2834,16 @@ TMailWindow::SaveAsDraft()
 				if (status != B_OK)
 					return status;
 
-				// Cache the ref
-				if (fRef == NULL)
-					fRef = new entry_ref;
-				BEntry entry(&dir, fileName);
-				entry.GetRef(fRef);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// The empty file only takes the name; the new draft is
+				// renamed over it below. The ref is cached once that
+				// worked.
+				draft.Unset();
+				draftName = fileName;
+				placeholder = true;
+// SPDX-SnippetEnd
 				break;
 			}
 			default:
@@ -2823,40 +2854,83 @@ TMailWindow::SaveAsDraft()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// Only the owner reads a draft, also one saved before as 0644.
-	draft.SetPermissions(0600);
-// SPDX-SnippetEnd
+	// The new draft: made 0600 at once, only when it is new, and never
+	// through a link. Only the owner reads a draft.
+	BString temporaryName;
+	temporaryName << ".mail-draft-" << (int32)getpid() << "-"
+		<< system_time();
+	BPath temporaryPath;
+	status_t status = temporaryPath.SetTo(&dir, temporaryName.String());
+	if (status == B_OK) {
+		int fd = open(temporaryPath.Path(),
+			O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+		if (fd < 0)
+			status = errno;
+		else
+			close(fd);
+	}
+	if (status != B_OK) {
+		if (placeholder)
+			BEntry(&dir, draftName.String()).Remove();
+		return status;
+	}
+	BEntry temporaryEntry(temporaryPath.Path());
+	status = draft.SetTo(temporaryPath.Path(), B_READ_WRITE);
+	if (status == B_OK && oldDraft.InitCheck() == B_OK)
+		status = CopyAttributes(oldDraft, draft);
 
 	// Write the content of the message
-	draft.Write(fContentView->TextView()->Text(),
-		fContentView->TextView()->TextLength());
+	if (status == B_OK) {
+		ssize_t length = fContentView->TextView()->TextLength();
+		ssize_t written = draft.Write(fContentView->TextView()->Text(),
+			length);
+		if (written < 0)
+			status = written;
+		else if (written != length)
+			status = B_DEVICE_FULL;
+	}
 
 	// Add the header stuff as attributes
-	WriteAttrString(&draft, B_MAIL_ATTR_NAME, fHeaderView->To());
-	WriteAttrString(&draft, B_MAIL_ATTR_TO, fHeaderView->To());
-	WriteAttrString(&draft, B_MAIL_ATTR_SUBJECT, fHeaderView->Subject());
-	if (!fHeaderView->IsCcEmpty())
-		WriteAttrString(&draft, B_MAIL_ATTR_CC, fHeaderView->Cc());
-	if (!fHeaderView->IsBccEmpty())
-		WriteAttrString(&draft, B_MAIL_ATTR_BCC, fHeaderView->Bcc());
+	if (status == B_OK)
+		status = WriteAttrString(&draft, B_MAIL_ATTR_NAME, fHeaderView->To());
+	if (status == B_OK)
+		status = WriteAttrString(&draft, B_MAIL_ATTR_TO, fHeaderView->To());
+	if (status == B_OK) {
+		status = WriteAttrString(&draft, B_MAIL_ATTR_SUBJECT,
+			fHeaderView->Subject());
+	}
+	// A field that is empty now loses the value a copied attribute had.
+	if (status == B_OK && !fHeaderView->IsCcEmpty())
+		status = WriteAttrString(&draft, B_MAIL_ATTR_CC, fHeaderView->Cc());
+	else if (status == B_OK)
+		draft.RemoveAttr(B_MAIL_ATTR_CC);
+	if (status == B_OK && !fHeaderView->IsBccEmpty())
+		status = WriteAttrString(&draft, B_MAIL_ATTR_BCC, fHeaderView->Bcc());
+	else if (status == B_OK)
+		draft.RemoveAttr(B_MAIL_ATTR_BCC);
 
 	// Add account
-	if (fHeaderView->AccountName() != NULL) {
-		WriteAttrString(&draft, B_MAIL_ATTR_ACCOUNT,
+	if (status == B_OK && fHeaderView->AccountName() != NULL) {
+		status = WriteAttrString(&draft, B_MAIL_ATTR_ACCOUNT,
 			fHeaderView->AccountName());
 	}
 
 	// Add encoding
 	BMenuItem* menuItem = fEncodingMenu->FindMarked();
-	if (menuItem != NULL)
-		WriteAttrString(&draft, "MAIL:encoding", menuItem->Label());
+	if (status == B_OK && menuItem != NULL)
+		status = WriteAttrString(&draft, "MAIL:encoding", menuItem->Label());
 
 	// Add the draft attribute for indexing
-	uint32 draftAttr = true;
-	draft.WriteAttr("MAIL:draft", B_INT32_TYPE, 0, &draftAttr, sizeof(uint32));
+	if (status == B_OK) {
+		uint32 draftAttr = true;
+		ssize_t written = draft.WriteAttr("MAIL:draft", B_INT32_TYPE, 0,
+			&draftAttr, sizeof(uint32));
+		if (written < 0)
+			status = written;
+	}
 
 	// Add Attachment paths in attribute
-	if (fEnclosuresView != NULL) {
+	if (status == B_OK && fEnclosuresView != NULL) {
 		TListItem* item;
 		BString pathStr;
 
@@ -2873,13 +2947,39 @@ TMailWindow::SaveAsDraft()
 			entry.GetPath(&path);
 			pathStr.Append(path.Path());
 		}
-		if (pathStr.Length())
-			draft.WriteAttrString("MAIL:attachments", &pathStr);
+		if (pathStr.Length()) {
+			ssize_t written = draft.WriteAttrString("MAIL:attachments",
+				&pathStr);
+			if (written < 0)
+				status = written;
+		} else
+			draft.RemoveAttr("MAIL:attachments");
 	}
 
 	// Set the MIME Type of the file
-	BNodeInfo info(&draft);
-	info.SetType(kDraftType);
+	if (status == B_OK) {
+		BNodeInfo info(&draft);
+		status = info.SetType(kDraftType);
+	}
+
+	if (status == B_OK)
+		status = draft.Sync();
+	draft.Unset();
+	if (status == B_OK)
+		status = temporaryEntry.Rename(draftName.String(), true);
+	if (status != B_OK) {
+		// The old draft is as it was; the window stays changed.
+		temporaryEntry.Remove();
+		if (placeholder)
+			BEntry(&dir, draftName.String()).Remove();
+		return status;
+	}
+
+	// Cache the ref
+	if (fRef == NULL)
+		fRef = new entry_ref;
+	temporaryEntry.GetRef(fRef);
+// SPDX-SnippetEnd
 
 	fDraft = true;
 	fChanged = false;
@@ -3416,14 +3516,22 @@ TMailWindow::_LaunchQuery(const char* title, const char* attribute,
 	queryPath.Append("Mail");
 	if ((create_directory(queryPath.Path(), 0777)) != B_OK)
 		return;
-	queryPath.Append(title);
-	BFile query(queryPath.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-	if (query.InitCheck() != B_OK)
-		return;
-
-	BNode queryNode(queryPath.Path());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The query is made in a new file beside the old one and renamed over
+	// it once it is complete and synced (issue #5247).
+	BPath finalPath(queryPath);
+	finalPath.Append(title);
+	BString temporaryName(".");
+	temporaryName << title << ".tmp";
+	queryPath.Append(temporaryName.String());
+	BEntry(queryPath.Path()).Remove();
+	BFile queryNode(queryPath.Path(),
+		B_WRITE_ONLY | B_CREATE_FILE | B_FAIL_IF_EXISTS);
 	if (queryNode.InitCheck() != B_OK)
 		return;
+// SPDX-SnippetEnd
 
 	// Copy layout from DefaultQueryTemplates
 	BPath templatePath;
@@ -3438,12 +3546,26 @@ TMailWindow::_LaunchQuery(const char* title, const char* attribute,
 		}
 	}
 
-	queryNode.WriteAttrString("_trk/qrystr", term);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status_t status = queryNode.WriteAttrString("_trk/qrystr", term);
 	BNodeInfo nodeInfo(&queryNode);
-	nodeInfo.SetType("application/x-vnd.Be-query");
+	if (status == B_OK)
+		status = nodeInfo.SetType("application/x-vnd.Be-query");
+	if (status == B_OK)
+		status = queryNode.Sync();
+	queryNode.Unset();
+	BEntry entry(queryPath.Path());
+	if (status == B_OK)
+		status = entry.Rename(finalPath.Leaf(), true);
+	if (status != B_OK) {
+		entry.Remove();
+		return;
+	}
+// SPDX-SnippetEnd
 
 	// Launch query
-	BEntry entry(queryPath.Path());
 	entry_ref ref;
 	if (entry.GetRef(&ref) == B_OK)
 		be_roster->Launch(&ref);
