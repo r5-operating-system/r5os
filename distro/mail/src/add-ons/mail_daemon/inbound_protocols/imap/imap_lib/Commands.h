@@ -21,10 +21,13 @@ namespace IMAP {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+// True when \a text can be a quoted string: 7-bit, no CR or LF (F2).
+bool is_quotable(const char* text);
 // \a text as an IMAP quoted string at the end of \a command; false when it
-// holds a line break (code review S7).
+// cannot be one (code review S7, lead review F2).
 bool append_quoted(BString& command, const char* text);
-// Wipes a string that held a password (code review P1).
+// Wipes a string that alone holds its buffer and was never grown, see
+// Commands.cpp (code review P1, lead review F3).
 void wipe_string(BString& string);
 // SPDX-SnippetEnd
 
@@ -97,10 +100,25 @@ public:
 
 			const ArgumentList&	Capabilities() const { return fCapabilities; }
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Protocol::_Login() sends the command (lead review F2, F3).
+			const char*			User() const { return fUser; }
+			const char*			Password() const { return fPassword; }
+			// True once after the server asked for a literal ("+").
+			bool				TakeContinuation();
+// SPDX-SnippetEnd
+
 private:
 			const char*			fUser;
 			const char*			fPassword;
 			ArgumentList		fCapabilities;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bool				fContinued;
+// SPDX-SnippetEnd
 };
 
 

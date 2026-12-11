@@ -163,6 +163,14 @@ private:
 									bool disconnectOnTimeout,
 									status_t& commandStatus);
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status_t			_Login(LoginCommand& login);
+			status_t			_WaitForContinuation(LoginCommand& login,
+									int32 id);
+			status_t			_WriteAll(const uint8* data, size_t size);
+// SPDX-SnippetEnd
 			status_t			_Disconnect();
 			status_t			_GetAllFolders(BStringList& folders);
 			void				_ParseCapabilities(

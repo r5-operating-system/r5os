@@ -103,19 +103,6 @@ loggable_command(const char* command)
 }
 
 
-//! Wipes a string that held a password before it is freed or reused.
-static void
-wipe_string(BString& string)
-{
-	int32 length = string.Length();
-	if (length > 0) {
-		char* buffer = string.LockBuffer(length);
-		if (buffer != NULL)
-			BSecurityKit::BSecureBuffer::WipeMemory(buffer, length);
-		string.UnlockBuffer(0);
-	}
-	string.Truncate(0);
-}
 // SPDX-SnippetEnd
 
 
@@ -605,11 +592,23 @@ POP3Protocol::Login(const char* uid, const char* password, int method)
 // SPDX-SnippetEnd
 			ReportProgress(0, 0, B_TRANSLATE("Sending APOP authentication"
 				B_UTF8_ELLIPSIS));
-			BString timestamp("");
-			fLog.CopyInto(timestamp, index, end - index + 1);
-			timestamp += password;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The timestamp and the password in one buffer of their exact
+			// size, wiped (lead review F3).
+			size_t stampLength = end - index + 1;
+			size_t passwordLength = strlen(password);
+			BSecurityKit::BSecureBuffer timestamp;
+			if (timestamp.Allocate(stampLength + passwordLength + 1) != B_OK)
+				return B_NO_MEMORY;
+			uint8* stamp = timestamp.Data();
+			memcpy(stamp, fLog.String() + index, stampLength);
+			memcpy(stamp + stampLength, password, passwordLength);
+			stamp[stampLength + passwordLength] = '\0';
 			char md5sum[33];
-			MD5Digest((unsigned char*)timestamp.String(), md5sum);
+			MD5Digest(stamp, md5sum);
+// SPDX-SnippetEnd
 			BString cmd = "APOP ";
 			cmd += uid;
 			cmd += " ";
@@ -620,8 +619,7 @@ POP3Protocol::Login(const char* uid, const char* password, int method)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			wipe_string(timestamp);
-			wipe_string(cmd);
+			timestamp.Wipe();
 			BSecurityKit::BSecureBuffer::WipeMemory(md5sum, sizeof(md5sum));
 // SPDX-SnippetEnd
 			if (err != B_OK) {
@@ -651,16 +649,24 @@ POP3Protocol::Login(const char* uid, const char* password, int method)
 	}
 
 	ReportProgress(0, 0, B_TRANSLATE("Sending password" B_UTF8_ELLIPSIS));
-	cmd = "PASS ";
-	cmd += password;
-	cmd += CRLF;
-
-	err = SendCommand(cmd.String());
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// The command holds the password (code review P2).
-	wipe_string(cmd);
+	// The command holds the password: one buffer of its exact size, wiped
+	// (code review P2, lead review F3). A BString grown with += freed its
+	// earlier buffers with the password in them.
+	{
+		size_t passwordLength = strlen(password);
+		BSecurityKit::BSecureBuffer pass;
+		if (pass.Allocate(5 + passwordLength + 3) != B_OK)
+			return B_NO_MEMORY;
+		char* passData = (char*)pass.Data();
+		memcpy(passData, "PASS ", 5);
+		memcpy(passData + 5, password, passwordLength);
+		memcpy(passData + 5 + passwordLength, CRLF, 3);
+		err = SendCommand(passData);
+		pass.Wipe();
+	}
 // SPDX-SnippetEnd
 	if (err != B_OK) {
 		errorMessage << B_TRANSLATE(". The server said:\n") << fLog;

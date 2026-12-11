@@ -15,6 +15,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <algorithm>
+#include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -58,8 +59,12 @@ static const uint32 kMsgStartAutoCheck = 'stAC';
 // B_TIME_TYPE); it stays pending until then (docs/design/MAIL.md, decision
 // 28).
 static const char* kSendAtAttribute = "MAIL:send_at";
+// The longest wait between two looks at a message to send later, seconds.
+static const time_t kSendLaterCheck = 60;
 // Sendan, the default program for mail (docs/design/MAIL.md, decision 11).
 static const char* kMailProgramSignature = "application/x-vnd.R5-Sendan";
+// Haiku Mail, Haiku's program for mail.
+static const char* kHaikuMailSignature = "application/x-vnd.Be-MAIL";
 
 
 /*!	A query of all volumes finds the mail of every account on the
@@ -721,6 +726,15 @@ MailDaemonApplication::MakeMimeTypes(bool remakeMIMETypes)
 			return;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The program the person chose stays through a rebuild (lead
+		// review F7, 11 Dec 2026).
+		char preferred[B_MIME_TYPE_LENGTH] = "";
+		if (mime.IsInstalled() && mime.GetPreferredApp(preferred) != B_OK)
+			preferred[0] = '\0';
+// SPDX-SnippetEnd
 		if (!mime.IsInstalled() || remakeMIMETypes) {
 			// install the full mime type
 			mime.Delete();
@@ -750,16 +764,26 @@ MailDaemonApplication::MakeMimeTypes(bool remakeMIMETypes)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 			// Sendan opens mail, also before it was ever started (code
-			// review W10, Dec 2026); Haiku Mail stays in "Open with".
+			// review W10, Dec 2026), when it is installed: the minimum
+			// image has only Haiku Mail. A program the person chose stays;
+			// only Haiku's default, Haiku Mail, or none is replaced (lead
+			// review F7, 11 Dec 2026). Haiku Mail stays in "Open with".
+			const char* program = kHaikuMailSignature;
+			entry_ref sendan;
+			if (preferred[0] != '\0'
+				&& strcasecmp(preferred, kHaikuMailSignature) != 0)
+				program = preferred;
+			else if (be_roster->FindApp(kMailProgramSignature, &sendan)
+					== B_OK)
+				program = kMailProgramSignature;
 			if (i == 0) {
 				mime.SetShortDescription("E-mail");
 				mime.SetLongDescription("Electronic Mail Message");
-				mime.SetPreferredApp(kMailProgramSignature);
 			} else {
 				mime.SetShortDescription("Partial E-mail");
 				mime.SetLongDescription("A Partially Downloaded E-mail");
-				mime.SetPreferredApp(kMailProgramSignature);
 			}
+			mime.SetPreferredApp(program);
 // SPDX-SnippetEnd
 		}
 	}
@@ -1067,7 +1091,12 @@ MailDaemonApplication::_ScheduleSendLater(time_t when, bool replace)
 	BMessage sendLater(kMsgSendMessages);
 	sendLater.AddBool("send later only", true);
 	sendLater.AddBool("send later wake-up", true);
-	bigtime_t delay = (bigtime_t)std::max((time_t)1, when - now) * 1000000;
+	// At most a minute, then the wake-up looks at time() again: a runner
+	// counts system_time(), which stops while the computer sleeps, and a
+	// change of the clock moves the time a message is due (lead review F6,
+	// 11 Dec 2026). The wake-up sends what is due and schedules the next.
+	time_t wait = std::min(kSendLaterCheck, std::max((time_t)1, when - now));
+	bigtime_t delay = (bigtime_t)wait * 1000000;
 	fSendLaterRunner = new BMessageRunner(be_app_messenger, &sendLater, delay,
 		1);
 }

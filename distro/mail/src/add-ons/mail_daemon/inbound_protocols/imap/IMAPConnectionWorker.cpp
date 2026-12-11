@@ -1330,6 +1330,9 @@ IMAPConnectionWorker::_Connect()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 		// The password is wiped once the login is done (code review P1).
+		// The string alone holds its buffer: Settings::Password() fills it
+		// with one assignment and returns it, it is not copied (lead
+		// review F3).
 		BString password = fSettings.Password();
 		status = fProtocol.Connect(fSettings.ServerAddress(),
 			fSettings.Username(), password, fSettings.UseSSL(),
