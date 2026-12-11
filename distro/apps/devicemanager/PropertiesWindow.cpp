@@ -13,6 +13,7 @@
 #include <Button.h>
 #include <Catalog.h>
 #include <Clipboard.h>
+#include <DateTimeFormat.h>
 #include <Entry.h>
 #include <File.h>
 #include <FindDirectory.h>
@@ -439,9 +440,13 @@ PropertiesWindow::_FillDriver()
 			size = size_text(bytes);
 		time_t modified = 0;
 		if (entry.GetModificationTime(&modified) == B_OK) {
-			char text[64];
-			strftime(text, sizeof(text), "%Y-%m-%d %H:%M", localtime(&modified));
-			date = text;
+			// As Locale shows a date and a time, 12- or 24-hour (#5221).
+			BString text;
+			BDateTimeFormat format;
+			if (format.Format(text, modified, B_SHORT_DATE_FORMAT,
+					B_SHORT_TIME_FORMAT) == B_OK && text.Length() > 0) {
+				date = text;
+			}
 		}
 		char packagePath[B_PATH_NAME_LENGTH];
 		if (find_path_for_path(path.String(), B_FIND_PATH_PACKAGE_PATH, NULL,
