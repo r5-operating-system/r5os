@@ -275,9 +275,9 @@ The bottleneck is the boots, not the code. With the X1 updater (`docs/design/X1-
 10. **Open: user pointers** (`VK_EXT_external_memory_host`) wait until after phase 1, with their own issue.
 11. **Open: the video and blitter engines** (video decode, a transfer queue) are not in this plan. ANV on Gen 9 needs only the render engine for graphics and compute.
 
-## Follow-up issues (opened only after the owner's yes)
+## Follow-up issues (opened 11 Dec 2026, after the owner's yes)
 
-- The template backend of the GPU Driver Kit (decision 2).
-- User pointers on Intel (`GEM_USERPTR`, a new call at the end).
-- The porting guide, filled in during I1 to I3.
-- The RenkuOS `intel_extreme` security fix (`dd4c1fd9c7`), if it should land before I1a: it applies to every Intel machine with Haiku's display driver, not only the X1.
+- #5280: the RenkuOS `intel_extreme` security fix (`dd4c1fd9c7`). It applies to every Intel machine with Haiku's display driver, not only the X1, and may land before I1a.
+- #5281: user pointers on Intel (`GEM_USERPTR`, a new vendor-neutral call at the end).
+- #5282: the blitter and video engines.
+- #4597 (comment): the template backend and the porting guide of the GPU Driver Kit (decision 2), and the core work of I2a.
