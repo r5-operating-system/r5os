@@ -9,6 +9,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - Mesa 26.3.2 packages published, build 10103
+
+- **What changed:** the six Mesa 26 packages (mesa, mesa_devel, mesa_lavapipe, mesa_radv 26.3.2-1, libdrm 2.4.134-1, llvm23_runtime 23.1.6-1) are release assets (`pkg-*` releases) and pinned in `distro/packages/packages.sha256`; the llvm21_runtime line is gone. `distro/BUILD` 10103 with a What's new section.
+- **Tested:** the same six packages (identical pin) on a stick from main + #5255, 11 Dec. Boot 58 On Selected Hardware (AMD): fence 0xDEADBEEF, compositor and Skia on RADV (RENOIR), no panic. Boot on the Intel test laptop (no GPU driver): desktop on llvmpipe, LLVM 23.1.6 with AVX2, no panic, 0x771 not read. Not tested: SQTT, the VA timeline signal. Logs: generated/boot-5625u-58, generated/boot-x1-2 in the build tree.
+
 ## 2026-12-11 - Mesa 26.3.2, libdrm 2.4.134 and LLVM 23 for RADV, Lavapipe and Zink
 
 - **Problem:** R5 shipped Mesa 25.3.6 with libdrm 2.4.124 and LLVM 21. Mesa 26 has the newer RADV and Lavapipe fixes and Vulkan extensions, but needs libdrm 2.4.133, LLVM 22 or newer code paths, and a DRM version of at least 3.59 (issue #5248).
