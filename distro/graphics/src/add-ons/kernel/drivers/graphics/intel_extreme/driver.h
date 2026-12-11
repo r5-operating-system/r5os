@@ -44,7 +44,12 @@ static inline uint16
 read16(intel_info &info, uint32 encodedRegister)
 {
 	return *(volatile uint16*)(info.registers
-		+ info.shared_info->register_blocks[REGISTER_BLOCK(encodedRegister)]
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// the kernel's own copy, not shared_info's, which userland can write
+		+ info.register_blocks[REGISTER_BLOCK(encodedRegister)]
+// SPDX-SnippetEnd
 		+ REGISTER_REGISTER(encodedRegister));
 }
 
@@ -53,7 +58,12 @@ static inline uint32
 read32(intel_info &info, uint32 encodedRegister)
 {
 	return *(volatile uint32*)(info.registers
-		+ info.shared_info->register_blocks[REGISTER_BLOCK(encodedRegister)]
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// the kernel's own copy, not shared_info's, which userland can write
+		+ info.register_blocks[REGISTER_BLOCK(encodedRegister)]
+// SPDX-SnippetEnd
 		+ REGISTER_REGISTER(encodedRegister));
 }
 
@@ -62,7 +72,12 @@ static inline void
 write16(intel_info &info, uint32 encodedRegister, uint16 value)
 {
 	*(volatile uint16*)(info.registers
-		+ info.shared_info->register_blocks[REGISTER_BLOCK(encodedRegister)]
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// the kernel's own copy, not shared_info's, which userland can write
+		+ info.register_blocks[REGISTER_BLOCK(encodedRegister)]
+// SPDX-SnippetEnd
 		+ REGISTER_REGISTER(encodedRegister)) = value;
 }
 
@@ -71,7 +86,12 @@ static inline void
 write32(intel_info &info, uint32 encodedRegister, uint32 value)
 {
 	*(volatile uint32*)(info.registers
-		+ info.shared_info->register_blocks[REGISTER_BLOCK(encodedRegister)]
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// the kernel's own copy, not shared_info's, which userland can write
+		+ info.register_blocks[REGISTER_BLOCK(encodedRegister)]
+// SPDX-SnippetEnd
 		+ REGISTER_REGISTER(encodedRegister)) = value;
 }
 

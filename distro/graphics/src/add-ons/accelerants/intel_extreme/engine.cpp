@@ -154,9 +154,35 @@ QueueCommands::Write(uint32 data)
 //	#pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The kernel driver leaves the legacy ring out (size 0) when the intel_ring
+	setting keeps the render engine for the R5 GPU backend, or when it could
+	not reserve the ring. Then nothing may touch the ring registers, and the
+	2D and overlay hooks, which queue commands there, are not offered.
+	Before B_INIT_ACCELERANT there is no shared info yet; Haiku's answer
+	stands then.
+*/
+bool
+intel_has_legacy_ring(void)
+{
+	if (gInfo == NULL || gInfo->shared_info == NULL)
+		return true;
+	return gInfo->shared_info->primary_ring_buffer.size != 0;
+}
+// SPDX-SnippetEnd
+
+
 void
 uninit_ring_buffer(ring_buffer &ringBuffer)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (ringBuffer.size == 0)
+		return;
+// SPDX-SnippetEnd
 	uninit_lock(&ringBuffer.lock);
 	write32(ringBuffer.register_base + RING_BUFFER_CONTROL, 0);
 }
@@ -167,6 +193,16 @@ setup_ring_buffer(ring_buffer &ringBuffer, const char* name)
 {
 	TRACE("Setup ring buffer %s, offset %lx, size %lx\n", name,
 		ringBuffer.offset, ringBuffer.size);
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (ringBuffer.size == 0) {
+		// no legacy ring from the kernel driver: leave its registers alone
+		ERROR("no legacy ring, 2D and overlay hooks off\n");
+		return;
+	}
+// SPDX-SnippetEnd
 
 	if (init_lock(&ringBuffer.lock, name) < B_OK) {
 		// disable ring buffer
@@ -231,6 +267,13 @@ void
 intel_wait_engine_idle(void)
 {
 	CALLED();
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (!intel_has_legacy_ring())
+		return;
+// SPDX-SnippetEnd
 
 	// Skylake acc engine not yet functional (stalls)
 	if (gInfo->shared_info->device_type.InFamily(INTEL_FAMILY_LAKE)

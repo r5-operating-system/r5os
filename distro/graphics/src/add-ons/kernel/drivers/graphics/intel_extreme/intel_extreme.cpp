@@ -55,14 +55,24 @@ init_overlay_registers(overlay_registers* _registers)
 
 
 static void
-read_settings(bool &hardwareCursor)
+read_settings(bool &hardwareCursor, bool &renderRing)
 {
 	hardwareCursor = false;
+	renderRing = false;
 
 	void* settings = load_driver_settings("intel_extreme");
 	if (settings != NULL) {
 		hardwareCursor = get_driver_boolean_parameter(settings,
 			"hardware_cursor", true, true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// intel_ring true keeps the render engine for the R5 GPU backend
+		// (docs/design/INTEL-GPU-PLAN.md, I1a): no legacy ring, so the
+		// accelerant offers no 2D and no overlay hooks. Off by default.
+		renderRing = get_driver_boolean_parameter(settings,
+			"intel_ring", false, true);
+// SPDX-SnippetEnd
 
 		unload_driver_settings(settings);
 	}
@@ -73,10 +83,14 @@ static int32
 release_vblank_sem(intel_info &info)
 {
 	int32 count;
-	if (get_sem_count(info.shared_info->vblank_sem, &count) == B_OK
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Kevin Adams (RenkuOS)
+// SPDX-License-Identifier: MIT
+	if (get_sem_count(info.vblank_sem, &count) == B_OK
 		&& count < 0) {
-		release_sem_etc(info.shared_info->vblank_sem, -count,
+		release_sem_etc(info.vblank_sem, -count,
 			B_DO_NOT_RESCHEDULE);
+// SPDX-SnippetEnd
 		return B_INVOKE_SCHEDULER;
 	}
 
@@ -182,7 +196,11 @@ gen8_handle_interrupts(intel_info& info, uint32 interrupt)
 		if (iir != 0) {
 			dprintf("gen8_handle_interrupts PCH_IIR %" B_PRIx32 "\n", iir);
 			write32(info, SDEIIR, iir);
-			if (info.shared_info->pch_info >= INTEL_PCH_ICP) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (info.pch_info >= INTEL_PCH_ICP) {
+// SPDX-SnippetEnd
 				uint32 ddiHotplug = read32(info, SHOTPLUG_CTL_DDI);
 				write32(info, SHOTPLUG_CTL_DDI, ddiHotplug);
 				dprintf("gen8_handle_interrupts PCH_IIR ddiHotplug %" B_PRIx32 "\n", ddiHotplug);
@@ -426,9 +444,14 @@ intel_interrupt_handler(void* data)
 static void
 init_interrupt_handler(intel_info &info)
 {
-	info.shared_info->vblank_sem = create_sem(0, "intel extreme vblank");
-	if (info.shared_info->vblank_sem < B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Kevin Adams (RenkuOS)
+// SPDX-License-Identifier: MIT
+	info.vblank_sem = create_sem(0, "intel extreme vblank");
+	info.shared_info->vblank_sem = info.vblank_sem;
+	if (info.vblank_sem < B_OK)
 		return;
+// SPDX-SnippetEnd
 
 	status_t status = B_OK;
 
@@ -437,8 +460,12 @@ init_interrupt_handler(intel_info &info)
 	thread_id thread = find_thread(NULL);
 	thread_info threadInfo;
 	if (get_thread_info(thread, &threadInfo) != B_OK
-		|| set_sem_owner(info.shared_info->vblank_sem, threadInfo.team)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Kevin Adams (RenkuOS)
+// SPDX-License-Identifier: MIT
+		|| set_sem_owner(info.vblank_sem, threadInfo.team)
 			!= B_OK) {
+// SPDX-SnippetEnd
 		status = B_ERROR;
 	}
 
@@ -483,7 +510,11 @@ init_interrupt_handler(intel_info &info)
 				gen8_enable_global_interrupts(info, true);
 
 				if (info.device_type.Generation() >= 11) {
-					if (info.shared_info->pch_info >= INTEL_PCH_ICP) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					if (info.pch_info >= INTEL_PCH_ICP) {
+// SPDX-SnippetEnd
 						read32(info, SDEIIR);
 						write32(info, SDEIER, 0xffffffff);
 						write32(info, SDEIMR, ~SDE_GMBUS_ICP);
@@ -518,8 +549,16 @@ init_interrupt_handler(intel_info &info)
 					write32(info, GEN11_TC_HOTPLUG_CTL, 0);
 					write32(info, GEN11_TBT_HOTPLUG_CTL, 0);
 
-					if (info.shared_info->pch_info >= INTEL_PCH_ICP) {
-						if (info.shared_info->pch_info <= INTEL_PCH_ADP)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					if (info.pch_info >= INTEL_PCH_ICP) {
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+						if (info.pch_info <= INTEL_PCH_ADP)
+// SPDX-SnippetEnd
 							write32(info, SHPD_FILTER_CNT, SHPD_FILTER_CNT_500_ADJ);
 						read32(info, SDEIMR);
 						write32(info, SDEIMR, 0x3f023f07);
@@ -572,7 +611,12 @@ init_interrupt_handler(intel_info &info)
 	}
 
 	if (status < B_OK) {
-		delete_sem(info.shared_info->vblank_sem);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Kevin Adams (RenkuOS)
+// SPDX-License-Identifier: MIT
+		delete_sem(info.vblank_sem);
+		info.vblank_sem = B_ERROR;
+// SPDX-SnippetEnd
 		info.shared_info->vblank_sem = B_ERROR;
 	}
 }
@@ -584,6 +628,16 @@ init_interrupt_handler(intel_info &info)
 status_t
 intel_free_memory(intel_info &info, addr_t base)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Kevin Adams (RenkuOS)
+// SPDX-License-Identifier: MIT
+	// Userland may only free what it allocated, not the driver's own memory.
+	if (base == 0 || base == info.ring_buffer_base
+		|| base == info.cursor_memory_base
+		|| base == (addr_t)info.overlay_registers)
+		return B_NOT_ALLOWED;
+// SPDX-SnippetEnd
+
 	return gGART->free_memory(info.aperture, base);
 }
 
@@ -626,6 +680,11 @@ intel_extreme_init(intel_info &info)
 		PCI_pm_state_d0);
 
 	memset((void*)info.shared_info, 0, sizeof(intel_shared_info));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Kevin Adams (RenkuOS)
+// SPDX-License-Identifier: MIT
+	info.vblank_sem = B_ERROR;
+// SPDX-SnippetEnd
 
 	int mmioIndex = 1;
 	if (info.device_type.Generation() >= 3) {
@@ -637,7 +696,13 @@ intel_extreme_init(intel_info &info)
 	// evaluate driver settings, if any
 
 	bool hardwareCursor;
-	read_settings(hardwareCursor);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	bool renderRing;
+	read_settings(hardwareCursor, renderRing);
+	info.legacy_ring = !renderRing;
+// SPDX-SnippetEnd
 
 	// memory mapped I/O
 
@@ -666,7 +731,13 @@ intel_extreme_init(intel_info &info)
 	ERROR("Init Intel generation %d GPU %s PCH split.\n",
 		info.device_type.Generation(), hasPCH ? "with" : "without");
 
-	uint32* blocks = info.shared_info->register_blocks;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The kernel's own copy; shared_info gets a copy for the accelerant
+	// below, and the kernel never reads that one back.
+	uint32* blocks = info.register_blocks;
+// SPDX-SnippetEnd
 	blocks[REGISTER_BLOCK(REGS_FLAT)] = 0;
 
 	// setup the register blocks for the different architectures
@@ -713,6 +784,12 @@ intel_extreme_init(intel_info &info)
 		blocks[REGISTER_BLOCK(REGS_SOUTH_SHARED)]);
 	TRACE("REGS_SOUTH_TRANSCODER_PORT: 0x%" B_PRIx32 "\n",
 		blocks[REGISTER_BLOCK(REGS_SOUTH_TRANSCODER_PORT)]);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	memcpy(info.shared_info->register_blocks, info.register_blocks,
+		sizeof(info.register_blocks));
+// SPDX-SnippetEnd
 
 	// make sure bus master, memory-mapped I/O, and frame buffer is enabled
 	set_pci_config(info.pci, PCI_command, 2, get_pci_config(info.pci,
@@ -724,8 +801,29 @@ intel_extreme_init(intel_info &info)
 	// write combining...
 
 	ring_buffer &primary = info.shared_info->primary_ring_buffer;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Kevin Adams (RenkuOS)
+// SPDX-License-Identifier: MIT
+	info.ring_buffer_base = 0;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// With intel_ring on, the render engine belongs to the R5 GPU backend:
+	// no legacy ring is reserved, and primary.size stays 0, which tells the
+	// accelerant to leave the ring registers alone.
+	if (!info.legacy_ring) {
+		ERROR("intel_ring: legacy ring off, render engine kept for the "
+			"R5 GPU backend\n");
+	} else
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Kevin Adams (RenkuOS)
+// SPDX-License-Identifier: MIT
 	if (intel_allocate_memory(info, 16 * B_PAGE_SIZE, 0, 0,
-			(addr_t*)&primary.base) == B_OK) {
+			&info.ring_buffer_base) == B_OK) {
+		primary.base = (uint8*)info.ring_buffer_base;
+// SPDX-SnippetEnd
 		primary.register_base = INTEL_PRIMARY_RING_BUFFER;
 		primary.size = 16 * B_PAGE_SIZE;
 		primary.offset = (addr_t)primary.base - info.aperture_base;
@@ -822,6 +920,11 @@ intel_extreme_init(intel_info &info)
 
 	// setup overlay registers
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Kevin Adams (RenkuOS)
+// SPDX-License-Identifier: MIT
+	info.overlay_registers = NULL;
+// SPDX-SnippetEnd
 	status_t status = intel_allocate_memory(info, B_PAGE_SIZE, 0,
 		intel_uses_physical_overlay(*info.shared_info)
 				? B_APERTURE_NEED_PHYSICAL : 0,
@@ -848,11 +951,18 @@ intel_extreme_init(intel_info &info)
 			&info.shared_info->physical_status_page) == B_OK) {
 		// TODO: set status page
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Kevin Adams (RenkuOS)
+// SPDX-License-Identifier: MIT
+	info.cursor_memory_base = 0;
 	if (hardwareCursor) {
-		intel_allocate_memory(info, B_PAGE_SIZE, 0, B_APERTURE_NEED_PHYSICAL,
-			(addr_t*)&info.shared_info->cursor_memory,
-			&info.shared_info->physical_cursor_memory);
+		if (intel_allocate_memory(info, B_PAGE_SIZE, 0,
+				B_APERTURE_NEED_PHYSICAL, &info.cursor_memory_base,
+				&info.shared_info->physical_cursor_memory) == B_OK) {
+			info.shared_info->cursor_memory = (uint8*)info.cursor_memory_base;
+		}
 	}
+// SPDX-SnippetEnd
 
 	edid1_info* edidInfo = (edid1_info*)get_boot_item(VESA_EDID_BOOT_INFO,
 		NULL);
@@ -929,7 +1039,11 @@ intel_extreme_uninit(intel_info &info)
 {
 	CALLED();
 
-	if (!info.fake_interrupts && info.shared_info->vblank_sem > 0) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Kevin Adams (RenkuOS)
+// SPDX-License-Identifier: MIT
+	if (!info.fake_interrupts && info.vblank_sem > 0) {
+// SPDX-SnippetEnd
 		// disable interrupt generation
 		if (info.device_type.Generation() >= 8) {
 			if (info.device_type.Generation() >= 11) {
