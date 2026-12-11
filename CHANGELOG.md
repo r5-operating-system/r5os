@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - Installer: the disk check reads NTFS fields safely (#5044)
+
+- **Problem:** installer security audit L3 (#5044). The shifts in `system_check_ntfs_journal()` were bounded on 9 Dec. Still open: every little-endian field was read through a cast (`*(uint16*)(record + offset)`) at an offset that comes from the disk and need not be aligned, also in `apply_fixups()` and the ext superblock. Looking over the other parsers of the file as the issue asks found one more: the MFT attribute walk checked `offset + length > recordSize` in 32 bits, so a length near 4 GiB from the disk wrapped the sum, passed, and let the walk read outside the record and loop.
+- **What changed:** `distro/storage/SystemCheck.cpp` reads every field with new `read_le16()`, `read_le32()` and `read_le64()` (`memcpy()`, then `B_LENDIAN_TO_HOST_*`); `apply_fixups()` compares and copies the update sequence bytes with `memcmp()` and `memcpy()`; the attribute walk checks `length > recordSize - offset`. No change in what is accepted for a sound disk.
+- **Tested:** not built and not run (night round of 11 Dec; the lead builds). Checks for the lead's QEMU run: install onto an empty second disk and boot it to Sign in; with a second disk that holds an NTFS partition (made with `mkntfs` in WSL) the installer's disk list shows it as Windows' data with the same verdict as before.
+
 ## 2026-12-11 - Updates and Archive Kit: a log that grows while it is packed is no longer left out
 
 - **Problem:** the lead's second QEMU run of #5289 (head 71ed12761f, logs boot-x1-10 to boot-x1-13) passed the same build, the update with the EFI loader copy ("firmware entry 0008 ... previous loader", "EFI loader replaced on /EFI, the old one is BOOTX64_prev.EFI"; the ESP's loader was made different with one zero byte), no "shutting down" lines, the forced failed start (B running, A "installed last", 2 failed starts before the confirmation and 0 after) and the logs with the server off and on. But the upload of the fall-back start had no `syslog`, and nothing said so. The zip held no trace of it.
