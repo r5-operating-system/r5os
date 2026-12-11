@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - Build: a build without changes no longer remakes the system packages (#4968)
+
+- **Problem:** after #4966 a second `build-locked.sh` of the same worktree still ran 1,289 jam targets (146 s): `apply-overlay.sh` and `jam-r5-raw.sh` rewrote `generated.x86_64/build/haiku-revision` on every build, and that file is an input of every package's `-package-info`, so all 10 system packages and the image were made again. Writing it only on a change failed before, because jam then took `DetermineHaikuRevision1`, which depends on the tree's `.git/index` and runs `determine_haiku_revision`, which fails in the R5 tree. `jam-r5-raw.sh` also rewrote `r5_whatsnew.txt` and touched `AboutSystem.rdef` every time. `package_repo` and `package` left `reserved1` of their file headers uninitialized, so two writes of the same repository or package differed in four bytes.
+- **What changed:** `jam-r5-raw.sh` passes `-sHAIKU_REVISION="$rev"` to jam, as `build-image.sh` does, so jam uses `DetermineHaikuRevision2`, which has no dependencies; the value is the same `r5-<BUILD>-<VERSION>` as before. Both scripts write `haiku-revision` only when its content differs. `r5_whatsnew.txt` is written, and `AboutSystem.rdef` touched, only when What's new changed. R5 copies of `RepositoryWriterImpl.cpp` and `PackageWriterImpl.cpp` (`distro/rest/src/kits/package/hpkg`) clear the header before they fill it. The four-byte skip in `pin-mesa-packages.sh` stays while a worktree without this fix can still build the old `package_repo` in the shared tree.
+- **Not changed (owner's choice):** `r5_os_version.h` still gets the build minute ("Image built …" on Settings › Information), so `haiku.hpkg` and the image are still made again when the minute differs. The other nine system packages are not.
+- **Tested:** `bash -n` of the three scripts. No jam, no build (night round of 11 Dec; the lead builds). Check: two `build-locked.sh` runs of the same worktree, the second must show no `UpdatePackageInfoRequires` and no `PreprocessPackageOrRepositoryInfo1`, and `BuildHaikuPackage1` only for `haiku.hpkg`.
+
 ## 2026-12-11 - Sign in: the clock follows the 12/24-hour setting from Locale (#5221)
 
 - **Problem:** the clock on Sign in and on the lock screen was always 24-hour (`strftime("%H:%M")`), so it could show 21:15 while the Deskbar clock showed 9:15 PM.

@@ -18,7 +18,24 @@ stamp="$(TZ=Europe/Amsterdam date '+%-d %b %Y, %H:%M')"
 rev="r5-${build}-${ver}"  # as scripts/r5-version.sh --revision
 tr -d '\r' < "$WIN/distro/UserBuildConfig" | sed "s/^HAIKU_REVISION = .*/HAIKU_REVISION = ${rev} ;/" > "$HAIKU/build/jam/UserBuildConfig"
 mkdir -p "$HAIKU/generated.x86_64/build" "$HAIKU/headers/private/system"
-printf '%s\n' "$rev" > "$HAIKU/generated.x86_64/build/haiku-revision"
+# Write a file only when its content differs, so jam does not see a new
+# time (#4968). haiku-revision is an input of every package's
+# -package-info: rewriting it remade all 10 system packages and the image
+# on every build. jam gets HAIKU_REVISION below, so it takes
+# DetermineHaikuRevision2, which does not depend on the tree's .git/index.
+r5_write_if_changed() {
+	local tmp
+	tmp="$(mktemp)"
+	cat > "$tmp"
+	if cmp -s "$tmp" "$1" 2>/dev/null; then
+		rm -f "$tmp"
+		return 1
+	fi
+	mv -f "$tmp" "$1"
+	chmod 644 "$1"
+	return 0
+}
+printf '%s\n' "$rev" | r5_write_if_changed "$HAIKU/generated.x86_64/build/haiku-revision" || true
 printf '%s\n' \
 	'#ifndef R5_OS_VERSION_H' \
 	'#define R5_OS_VERSION_H' \
@@ -29,9 +46,12 @@ printf '%s\n' \
 rm -f "$HAIKU/generated.x86_64/build/last-built-revision"
 
 # About bakes What's new into a resource. The resource rule follows
-# AboutSystem.rdef, not the text file, so touch the rdef after the copy.
-sed 's/\r$//' "$WIN/distro/WHATSNEW" > "$HAIKU/src/apps/aboutsystem/r5_whatsnew.txt"
-touch "$HAIKU/src/apps/aboutsystem/AboutSystem.rdef"
+# AboutSystem.rdef, not the text file, so touch the rdef after a copy that
+# changed the text, and only then (#4968).
+if sed 's/\r$//' "$WIN/distro/WHATSNEW" \
+		| r5_write_if_changed "$HAIKU/src/apps/aboutsystem/r5_whatsnew.txt"; then
+	touch "$HAIKU/src/apps/aboutsystem/AboutSystem.rdef"
+fi
 
 cd "$HAIKU/generated.x86_64"
 # One job per core; R5_JAM_JOBS overrides it (for example 1 to read an error).
@@ -68,7 +88,7 @@ fi
 # apply checks the tree against this record (tree-owner.sh begin).
 bash "$WIN/scripts/tree-owner.sh" seal "$WIN" || exit 1
 echo "jam jobs=$jobs profile=$profile kdebug_level=$kdebug_level extra=${extra[*]:-}"
-jam -q -j"$jobs" "$profile" "${extra[@]}"
+jam -q -j"$jobs" -sHAIKU_REVISION="$rev" "$profile" "${extra[@]}"
 jam_exit=$?
 echo jam_exit=$jam_exit
 if [[ "$jam_exit" -eq 0 ]]; then
