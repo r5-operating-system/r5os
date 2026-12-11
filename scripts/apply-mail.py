@@ -48,6 +48,15 @@ FILES = (
     "src/add-ons/mail_daemon/outbound_protocols/smtp/Jamfile",
     "src/preferences/mail/AutoConfig.cpp",
     "src/preferences/mail/AutoConfig.h",
+    # The provider list knows STARTTLS ("SSL" 2) and iCloud (#5175).
+    "src/preferences/mail/ProviderInfo/Jamfile",
+    "src/preferences/mail/ProviderInfo/ReadMe",
+    "src/preferences/mail/ProviderInfo/gmx.de.rdef",
+    "src/preferences/mail/ProviderInfo/gmx.net.rdef",
+    "src/preferences/mail/ProviderInfo/icloud.com.rdef",
+    "src/preferences/mail/ProviderInfo/mac.com.rdef",
+    "src/preferences/mail/ProviderInfo/me.com.rdef",
+    "src/preferences/mail/ProviderInfo/web.de.rdef",
     # Haiku Mail's drafts are 0600 in a 0700 folder (code review).
     "src/apps/mail/MailWindow.cpp",
     # Sendan's send later: mail_daemon waits for MAIL:send_at.
