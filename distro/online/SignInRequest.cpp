@@ -12,6 +12,7 @@
 #include "OnlineAccounts.h"
 #include "OnlinePrivate.h"
 
+#include <Catalog.h>
 #include <Invoker.h>
 #include <Message.h>
 #include <OS.h>
@@ -29,6 +30,10 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
+
+
+#undef B_TRANSLATION_CONTEXT
+#define B_TRANSLATION_CONTEXT "libr5online: Sign in"
 
 
 using namespace BOnlineKit;
@@ -491,7 +496,7 @@ BSignInRequest::_Run(BMessage& answer)
 		error = query_value(answerQuery, "error");
 		wipe(answerQuery);
 		// The page says only this (docs/design/MAIL.md, "Secrets").
-		send_page(connection, 200, "You can close this tab.");
+		send_page(connection, 200, B_TRANSLATE("You can close this tab."));
 		close(connection);
 	}
 	close(listener);
@@ -544,8 +549,15 @@ BSignInRequest::_Run(BMessage& answer)
 	BOnlineAccountRoster* roster = BOnlineAccountRoster::Default();
 	BOnlineAccount account(provider->id, mailAddress.String());
 	bool add = true;
+	// Signing in again for an account that was removed meanwhile adds no
+	// new account (code review W15, Dec 2026).
 	if (!fAccountID.IsEmpty()
-		&& roster->GetAccount(fAccountID.String(), &account) == B_OK) {
+		&& roster->GetAccount(fAccountID.String(), &account) != B_OK) {
+		wipe(accessToken);
+		wipe(refreshToken);
+		return B_ENTRY_NOT_FOUND;
+	}
+	if (!fAccountID.IsEmpty()) {
 		// The provider let the person choose an address; tokens of
 		// another address must never be stored under this account.
 		if (mailAddress.ICompare(account.Address()) != 0) {

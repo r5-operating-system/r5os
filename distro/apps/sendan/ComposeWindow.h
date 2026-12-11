@@ -35,8 +35,10 @@
 
 class AddressTextControl;
 class BEmailMessage;
+class BFile;
 class BFilePanel;
 class BGroupView;
+class BMenu;
 class BMenuField;
 class BMenuItem;
 class BMessageRunner;
@@ -121,11 +123,17 @@ private:
 			BString				_InlinePath(const char* cid);
 			BSimpleMailAttachment*	_PictureAttachment(int32 index,
 									BString* name);
-			void				_Send();
+			// At `sendAt` (a time_t), or now when it is 0.
+			void				_Send(time_t sendAt = 0);
+			void				_ShowSendMenu();
+			void				_AddSendLaterItems(BMenu* menu);
+			status_t			_Queue(time_t sendAt);
+			bool				_QueuedIsWaiting() const;
 			status_t			_SendNow(bool quit = true);
 			void				_UndoSend();
 			void				_SetEditable(bool editable);
 			status_t			_SaveDraft();
+			status_t			_WriteDraft(BFile& draft);
 			void				_Discard();
 			status_t			_Print();
 			bool				_IsEmpty() const;
@@ -153,6 +161,9 @@ private:
 			BAppearanceKit::BCardStrip* fAttachments;
 			BObjectList<entry_ref, true> fAttachmentRefs;
 			BGroupView*			fUndoBar;
+			BAppearanceKit::BNote* fUndoNote;
+			time_t				fSendAt;
+			BMenu*				fSendLaterMenu;
 
 			BFilePanel*			fFilePanel;
 			BFilePanel*			fImagePanel;
@@ -160,6 +171,10 @@ private:
 			BMessage			fInline;
 			BMessageRunner*		fSendRunner;
 			BEmailMessage*		fPending;
+			// The message in the outbox while Undo is offered.
+			entry_ref			fQueuedRef;
+			bool				fQueued;
+			int32				fQueuedAccount;
 
 			int32				fAccount;
 			entry_ref			fDraftRef;

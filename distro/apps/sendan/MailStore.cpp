@@ -113,9 +113,13 @@ MailRecord::Load(const entry_ref& entryRef)
 	if (!is_mail_type(type))
 		return B_BAD_TYPE;
 	partial = strcmp(type, B_MAIL_TYPE) != 0;
+	address = "";
+	to = "";
+	file.ReadAttrString(B_MAIL_ATTR_FROM, &address);
+	file.ReadAttrString(B_MAIL_ATTR_TO, &to);
 	file.ReadAttrString(B_MAIL_ATTR_NAME, &from);
 	if (from.Length() == 0)
-		file.ReadAttrString(B_MAIL_ATTR_FROM, &from);
+		from = address;
 	file.ReadAttrString(B_MAIL_ATTR_SUBJECT, &subject);
 	file.ReadAttrString(B_MAIL_ATTR_THREAD, &thread);
 	file.ReadAttrString(B_MAIL_ATTR_STATUS, &status);
@@ -148,6 +152,10 @@ MailRecord::AddTo(BMessage* message) const
 	if (result == B_OK)
 		result = message->AddString("from", from);
 	if (result == B_OK)
+		result = message->AddString("address", address);
+	if (result == B_OK)
+		result = message->AddString("to", to);
+	if (result == B_OK)
 		result = message->AddString("subject", subject);
 	if (result == B_OK)
 		result = message->AddString("thread", thread);
@@ -176,6 +184,8 @@ MailRecord::ReadFrom(const BMessage* message, int32 index)
 	node.device = message->GetInt32("device", index, -1);
 	node.node = message->GetInt64("node", index, -1);
 	from = message->GetString("from", index, "");
+	address = message->GetString("address", index, "");
+	to = message->GetString("to", index, "");
 	subject = message->GetString("subject", index, "");
 	thread = message->GetString("thread", index, "");
 	status = message->GetString("status", index, "");
@@ -273,9 +283,14 @@ MailLoader::_Send(BMessage* batch, bool done)
 	batch->AddInt32("generation", fGeneration);
 	if (done)
 		batch->AddBool("done", true);
-	bool sent = fTarget.SendMessage(batch) == B_OK;
+	// Not forever: the window may be waiting in Stop() for this thread
+	// while its port is full (code review C4, Dec 2026).
+	status_t status;
+	do {
+		status = fTarget.SendMessage(batch, (BHandler*)NULL, 500000);
+	} while (status == B_TIMED_OUT && !fCancel);
 	batch->MakeEmpty();
-	return sent;
+	return status == B_OK;
 }
 
 
@@ -347,13 +362,47 @@ MailLoader::HasAttachments(const entry_ref& ref)
 	if (header == NULL)
 		return false;
 	ssize_t length = file.ReadAt(0, header, headerLength);
-	bool mixed = false;
+	bool attached = false;
 	if (length > 0) {
-		header[length] = '\0';
-		mixed = strcasestr(header, "multipart/mixed") != NULL;
+		// Only the message's own Content-Type field, with its folded
+		// lines; not the subject or another field that says the words, and
+		// a NUL byte does not end the search (code review W13, Dec 2026).
+		BString type;
+		bool inType = false;
+		ssize_t start = 0;
+		while (start < length) {
+			const char* line = header + start;
+			const char* newline = (const char*)memchr(line, '\n',
+				length - start);
+			ssize_t lineLength = newline != NULL ? newline - line
+				: length - start;
+			start += lineLength + 1;
+			if (lineLength > 0 && line[lineLength - 1] == '\r')
+				lineLength--;
+			if (lineLength == 0)
+				break;
+			if (line[0] == ' ' || line[0] == '\t') {
+				if (inType)
+					type.Append(line, lineLength);
+				continue;
+			}
+			if (inType)
+				break;
+			if (lineLength >= 13
+				&& strncasecmp(line, "Content-Type:", 13) == 0) {
+				type.SetTo(line + 13, lineLength - 13);
+				inType = true;
+			}
+		}
+		type.Trim();
+		// multipart/mixed holds attachments (RFC 2046); a message that is
+		// one part that is not text is an attachment itself.
+		attached = type.IStartsWith("multipart/mixed")
+			|| (!type.IsEmpty() && !type.IStartsWith("text/")
+				&& !type.IStartsWith("multipart/"));
 	}
 	delete[] header;
-	return mixed;
+	return attached;
 }
 
 
@@ -465,7 +514,36 @@ UnreadCounter::CountIn(const node_ref& folder) const
 int32
 UnreadCounter::Total() const
 {
-	return (int32)fMessages.size();
+	// Unread mail in Junk and Trash is not waiting to be read (code review
+	// W3, Dec 2026).
+	int32 total = 0;
+	for (std::map<node_ref, int32>::const_iterator it = fCounts.begin();
+			it != fCounts.end(); it++) {
+		if (fLeftOut.find(it->first) == fLeftOut.end())
+			total += it->second;
+	}
+	return total;
+}
+
+
+void
+UnreadCounter::SetLeftOut(const std::set<node_ref>& folders)
+{
+	fLeftOut = folders;
+}
+
+
+bool
+UnreadCounter::Moved(const node_ref& message, const node_ref& folder)
+{
+	std::map<node_ref, node_ref>::iterator found = fFolderOf.find(message);
+	if (found == fFolderOf.end() || found->second == folder)
+		return false;
+	if (--fCounts[found->second] <= 0)
+		fCounts.erase(found->second);
+	found->second = folder;
+	fCounts[folder]++;
+	return true;
 }
 
 

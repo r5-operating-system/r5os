@@ -28,6 +28,7 @@
 
 
 class BBitmap;
+class BView;
 
 
 extern const char* kSendanSignature;
@@ -55,6 +56,9 @@ enum {
 	kMsgConversations		= 'Scnv',
 	kMsgOpenMessage			= 'Sopn',
 	kMsgShowHeader			= 'Shdr',
+	kMsgMoveTo				= 'Smvt',
+	kMsgJunk				= 'Sjnk',
+	kMsgFocusSearch			= 'Sfsr',
 
 	// views
 	kMsgSourceSelected		= 'Ssrc',
@@ -64,6 +68,11 @@ enum {
 	kMsgHoverReply			= 'Shrp',
 	kMsgHoverTrash			= 'Shtr',
 	kMsgOpenAttachment		= 'Satt',
+	kMsgSearch				= 'Ssch',
+	kMsgSearchScope			= 'Sscp',
+	kMsgSearchClear			= 'Sscl',
+	kMsgReceiptSend			= 'Srcs',
+	kMsgReceiptDecline		= 'Srcd',
 
 	// internal
 	kMsgMarkReadLater		= 'Smrl',
@@ -84,6 +93,9 @@ enum {
 	kMsgRemoveAttachment	= 'Srat',
 	kMsgShowMoreFields		= 'Smor',
 	kMsgReadReceipt			= 'Srcp',
+	kMsgSendLater			= 'Sslt',
+	kMsgSendLaterMenu		= 'Sslm',
+	kMsgChooseSendTime		= 'Ssct',
 	kMsgPrefsChanged		= 'Spch'
 };
 
@@ -104,6 +116,29 @@ QueryList&	sendan_people_query();
 // The vector icon `id` of Haiku Mail's pictures (MailIcons.rdef) at
 // `side` pixels, or NULL. The caller owns it.
 BBitmap*	sendan_mail_icon(int32 id, float side);
+
+
+// Shows the toolbar's buttons with their labels, as icons only, or hides
+// the toolbar, as the Reading settings say (SendanPrefs::toolbar). The
+// window is locked.
+void		sendan_apply_toolbar(BView* toolBar);
+
+// Removes the copies of attachments that were opened from the cache
+// (ReadingView.cpp); Sendan calls it when it quits.
+void		sendan_clean_attachment_cache();
+
+// The rank of a folder by its name (MainWindow.cpp): 0 Inbox, 1 Drafts,
+// 2 Sent, 3 Junk, 4 Trash, 5 any other.
+int32		sendan_folder_rank(const char* name);
+
+
+// The attribute that holds when a message waits to be sent (a time_t,
+// B_TIME_TYPE): mail_daemon sends a pending message that has it only from
+// that time on (docs/design/MAIL.md, "Send later").
+#define SENDAN_ATTR_SEND_AT		"MAIL:send_at"
+// What was done with a message's request for a read receipt: "sent" or
+// "declined" (a string), so Sendan asks only once.
+#define SENDAN_ATTR_RECEIPT		"MAIL:receipt"
 
 
 // The ids in MailIcons.rdef, as Haiku Mail numbers them.

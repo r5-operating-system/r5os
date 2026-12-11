@@ -18,9 +18,11 @@
 #include <Key.h>
 #include <KeyStore.h>
 #include <Locker.h>
+#include <Looper.h>
 #include <NodeMonitor.h>
 #include <OS.h>
 #include <Path.h>
+#include <R5Admin.h>
 #include <R5Security.h>
 #include <Url.h>
 
@@ -33,6 +35,7 @@
 #include <new>
 #include <stdlib.h>
 #include <string.h>
+#include <vector>
 
 
 using namespace BOnlineKit;
@@ -135,16 +138,24 @@ BOnlineKit::Private::store_secret(const char* accountID, const char* kind,
 	keyStore.AddKeyring(kKeyring);
 		// B_NAME_IN_USE when it is there already
 
+	// The key store has no replace: the old key goes, the new one comes,
+	// and when the new one cannot be added the old one is put back, so a
+	// locked or full key store does not lose the secret (code review P3,
+	// Dec 2026).
 	BPasswordKey existing;
-	if (keyStore.GetKey(kKeyring, B_KEY_TYPE_PASSWORD, accountID, kind,
-			existing) == B_OK) {
-		keyStore.RemoveKey(kKeyring, existing);
+	bool hadKey = keyStore.GetKey(kKeyring, B_KEY_TYPE_PASSWORD, accountID,
+		kind, existing) == B_OK;
+	if (hadKey && keyStore.RemoveKey(kKeyring, existing) != B_OK) {
+		wipe_key(existing);
+		return B_NOT_ALLOWED;
 	}
-	wipe_key(existing);
 
 	BPasswordKey key(secret, B_KEY_PURPOSE_WEB, accountID, kind);
 	status_t status = keyStore.AddKey(kKeyring, key);
 	wipe_key(key);
+	if (status != B_OK && hadKey)
+		keyStore.AddKey(kKeyring, existing);
+	wipe_key(existing);
 	return status;
 }
 
@@ -198,8 +209,55 @@ BOnlineKit::Private::add_form_field(BString& form, const char* name,
 {
 	if (!form.IsEmpty())
 		form << '&';
-	form << name << '=' << BUrl::UrlEncode(BString(value), true);
+	// The value is a code, a verifier or a refresh token: the copies made
+	// on the way are wiped too (code review P3).
+	BString plain(value);
+	BString encoded = BUrl::UrlEncode(plain, true);
+	form << name << '=' << encoded;
+	wipe(plain);
+	wipe(encoded);
 }
+
+
+namespace {
+
+// A token answer is small. More than this is not one, and is not kept
+// (code review S13, Dec 2026). One block, so no grown copy of a token is
+// left behind.
+static const size_t kMaxTokenAnswer = 65536;
+static const bigtime_t kTokenTimeout = 30000000LL;
+
+
+class TokenAnswerIO : public BMallocIO {
+public:
+	TokenAnswerIO()
+		:
+		fTooLong(false)
+	{
+		SetBlockSize(kMaxTokenAnswer);
+	}
+
+	virtual ssize_t WriteAt(off_t position, const void* buffer, size_t size)
+	{
+		// One byte is kept for the NUL the parser needs.
+		if (position < 0
+			|| position + (off_t)size >= (off_t)kMaxTokenAnswer) {
+			fTooLong = true;
+			return B_NO_MEMORY;
+		}
+		return BMallocIO::WriteAt(position, buffer, size);
+	}
+
+	bool TooLong() const
+	{
+		return fTooLong;
+	}
+
+private:
+	bool fTooLong;
+};
+
+}	// namespace
 
 
 status_t
@@ -210,9 +268,7 @@ BOnlineKit::Private::post_token_request(const char* url, const BString& form,
 	if (!address.IsValid())
 		return B_BAD_VALUE;
 
-	BMallocIO answer;
-	answer.SetBlockSize(65536);
-		// One block for any token answer, so no grown copy is left behind.
+	TokenAnswerIO answer;
 	BUrlRequest* request = BUrlProtocolRoster::MakeRequest(address, &answer,
 		NULL, NULL);
 	BHttpRequest* http = dynamic_cast<BHttpRequest*>(request);
@@ -220,6 +276,10 @@ BOnlineKit::Private::post_token_request(const char* url, const BString& form,
 		delete request;
 		return B_NOT_SUPPORTED;
 	}
+	// The form holds a code or a refresh token: it goes to the provider's
+	// token address and nowhere else, so a redirect is not followed (code
+	// review S13).
+	http->SetFollowLocation(false);
 
 	// The form holds a refresh token or a code. The request adopts only a
 	// BMemoryIO over this buffer; the buffer stays here and is wiped once
@@ -252,7 +312,15 @@ BOnlineKit::Private::post_token_request(const char* url, const BString& form,
 		body.Wipe();
 		return thread;
 	}
-	wait_for_thread(thread, NULL);
+	// Not forever: the mail add-ons wait for a token while they hold the
+	// refresh lock (code review S13).
+	bool timedOut = false;
+	if (wait_for_thread_etc(thread, B_RELATIVE_TIMEOUT, kTokenTimeout, NULL)
+			!= B_OK) {
+		timedOut = true;
+		http->Stop();
+		wait_for_thread(thread, NULL);
+	}
 
 	const BHttpResult& result
 		= dynamic_cast<const BHttpResult&>(http->Result());
@@ -261,6 +329,13 @@ BOnlineKit::Private::post_token_request(const char* url, const BString& form,
 	body.Wipe();
 
 	// The answer holds tokens: parse it, then wipe the buffer.
+	if (timedOut || answer.TooLong()) {
+		if (answer.Buffer() != NULL) {
+			BSecureBuffer::WipeMemory(const_cast<void*>(answer.Buffer()),
+				answer.BufferLength());
+		}
+		return timedOut ? B_TIMED_OUT : B_ERROR;
+	}
 	answer.Write("", 1);
 	status = BPrivate::BJson::Parse(
 		static_cast<const char*>(answer.Buffer()), reply);
@@ -658,6 +733,135 @@ BOnlineAccountRoster::RemoveAccount(const char* id)
 }
 
 
+namespace {
+
+
+/*!	Every save replaces the list with a new file (r5_admin_replace_file()),
+	which a watch on the file would not follow. One looper per team watches
+	the list's folder and sends each target the message StartWatching()
+	promised when it shipped: B_NODE_MONITOR with B_STAT_CHANGED for the
+	list (lead review F1, 11 Dec 2026).
+*/
+class ListWatcher : public BLooper {
+public:
+	ListWatcher(const BPath& list)
+		:
+		BLooper("online accounts watcher"),
+		fList(list)
+	{
+	}
+
+	status_t Watch()
+	{
+		BPath folder;
+		status_t status = fList.GetParent(&folder);
+		if (status == B_OK)
+			status = BNode(folder.Path()).GetNodeRef(&fFolder);
+		if (status == B_OK)
+			status = watch_node(&fFolder, B_WATCH_DIRECTORY, this);
+		return status;
+	}
+
+	void Unwatch()
+	{
+		stop_watching(this);
+	}
+
+	// Called with the looper locked.
+	void AddTarget(const BMessenger& target)
+	{
+		fTargets.push_back(target);
+	}
+
+	// Called with the looper locked; returns how many targets are left.
+	size_t RemoveTarget(const BMessenger& target)
+	{
+		for (size_t i = 0; i < fTargets.size(); i++) {
+			if (fTargets[i] == target) {
+				fTargets.erase(fTargets.begin() + i);
+				break;
+			}
+		}
+		return fTargets.size();
+	}
+
+	virtual void MessageReceived(BMessage* message)
+	{
+		if (message->what != B_NODE_MONITOR) {
+			BLooper::MessageReceived(message);
+			return;
+		}
+
+		// Only the list itself: the temporary file of a save is created
+		// and renamed in the same folder.
+		int32 opcode = message->GetInt32("opcode", 0);
+		if (opcode != B_ENTRY_CREATED && opcode != B_ENTRY_REMOVED
+			&& opcode != B_ENTRY_MOVED)
+			return;
+		const char* name = message->GetString("name", "");
+		const char* fromName = message->GetString("from name", "");
+		if (strcmp(name, fList.Leaf()) != 0
+			&& strcmp(fromName, fList.Leaf()) != 0)
+			return;
+
+		BMessage notice(B_NODE_MONITOR);
+		notice.AddInt32("opcode", B_STAT_CHANGED);
+		node_ref node;
+		if (BNode(fList.Path()).GetNodeRef(&node) == B_OK) {
+			notice.AddInt32("device", node.device);
+			notice.AddInt64("node", node.node);
+		}
+		notice.AddInt32("fields", B_STAT_SIZE | B_STAT_MODIFICATION_TIME);
+
+		for (size_t i = 0; i < fTargets.size();) {
+			if (fTargets[i].SendMessage(&notice, (BHandler*)NULL, 0)
+					== B_BAD_PORT_ID)
+				fTargets.erase(fTargets.begin() + i);
+			else
+				i++;
+		}
+	}
+
+private:
+	BPath						fList;
+	node_ref					fFolder;
+	std::vector<BMessenger>		fTargets;
+};
+
+
+// Guarded by sListLock.
+ListWatcher* sWatcher = NULL;
+
+
+//!	Quits the watcher; call with sListLock held.
+void
+quit_watcher()
+{
+	if (sWatcher == NULL)
+		return;
+	sWatcher->Unwatch();
+	if (sWatcher->Lock())
+		sWatcher->Quit();
+	sWatcher = NULL;
+}
+
+
+/*!	A looper whose code is unloaded crashes the application when it quits
+	(docs/LIBR5.md, the game controller watcher): the watcher goes when the
+	library is unloaded or the team exits.
+*/
+struct WatcherCleanup {
+	~WatcherCleanup()
+	{
+		BAutolock locker(sListLock);
+		quit_watcher();
+	}
+} sWatcherCleanup;
+
+
+}	// namespace
+
+
 status_t
 BOnlineAccountRoster::StartWatching(BMessenger target)
 {
@@ -676,26 +880,40 @@ BOnlineAccountRoster::StartWatching(BMessenger target)
 			return status;
 	}
 
-	node_ref node;
-	status = BNode(path.Path()).GetNodeRef(&node);
-	if (status != B_OK)
-		return status;
-	return watch_node(&node, B_WATCH_STAT, target);
+	if (sWatcher == NULL) {
+		ListWatcher* watcher = new(std::nothrow) ListWatcher(path);
+		if (watcher == NULL)
+			return B_NO_MEMORY;
+		watcher->Run();
+		status = watcher->Watch();
+		if (status != B_OK) {
+			watcher->Unwatch();
+			if (watcher->Lock())
+				watcher->Quit();
+			return status;
+		}
+		sWatcher = watcher;
+	}
+
+	if (!sWatcher->Lock())
+		return B_ERROR;
+	sWatcher->AddTarget(target);
+	sWatcher->Unlock();
+	return B_OK;
 }
 
 
 status_t
 BOnlineAccountRoster::StopWatching(BMessenger target)
 {
-	BPath path;
-	status_t status = list_path(path, false);
-	if (status != B_OK)
-		return status;
-	node_ref node;
-	status = BNode(path.Path()).GetNodeRef(&node);
-	if (status != B_OK)
-		return status;
-	return watch_node(&node, B_STOP_WATCHING, target);
+	BAutolock locker(sListLock);
+	if (sWatcher == NULL || !sWatcher->Lock())
+		return B_BAD_VALUE;
+	size_t left = sWatcher->RemoveTarget(target);
+	sWatcher->Unlock();
+	if (left == 0)
+		quit_watcher();
+	return B_OK;
 }
 
 
@@ -732,13 +950,15 @@ BOnlineAccountRoster::_Save(const BMessage& list)
 	copy.RemoveName("version");
 	copy.AddInt32("version", kListVersion);
 
-	// Written in place, so watchers keep their node.
-	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-	status = file.InitCheck();
+	// Written beside it, synced and renamed over it, 0600: a crash or a
+	// full disk keeps the old list. Watchers watch the folder, so they
+	// see the new file (code review L12, R2, Dec 2026).
+	BMallocIO flat;
+	status = copy.Flatten(&flat);
 	if (status != B_OK)
 		return status;
-	file.SetPermissions(0600);
-	return copy.Flatten(&file);
+	return r5_admin_replace_file(path.Path(), flat.Buffer(),
+		flat.BufferLength(), 0600);
 }
 
 

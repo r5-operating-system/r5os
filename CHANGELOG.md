@@ -9,6 +9,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - Sendan and the mail stack: the lead's review of #5230 (F1 to F8)
+
+- **Problem:** the lead's review of #5230 (`generated/REVIEW-5230-SENDAN.md`) found eight problems in the review fixes of 10 Dec.
+- **What changed:**
+  - F1: `BOnlineAccountRoster::StartWatching()` sends again what it promised when it shipped in Alpha 1: `B_NODE_MONITOR` with `B_STAT_CHANGED` for the list. Because a save replaces the list, one looper per team watches the list's folder and turns a change of the list into that message for every target. The last `StopWatching()` quits it, and so does unloading the library. The header and `docs/LIBR5.md` say the old promise again. The only caller is Settings › Online accounts, which reloads on any `B_NODE_MONITOR`.
+  - F2: IMAP LOGIN sends a user name or password with 8-bit characters as a synchronizing literal (RFC 3501, 4.3) and waits for the server's "+"; a quoted string is 7-bit only. `append_quoted()` refuses 8-bit bytes. SUBSCRIBE, UNSUBSCRIBE and GETQUOTAROOT now encode the mailbox name in modified UTF-7, like SELECT did; Haiku sent a non-ASCII name raw.
+  - F3: a password that is put together goes in a `BSecureBuffer` of its exact size, wiped after use: the IMAP LOGIN command (`Protocol::_Login()`), the SMTP DIGEST-MD5 `user:realm:password` and the AUTH PLAIN command, and the POP3 PASS command and APOP timestamp. A BString that grows frees its earlier buffer unwiped, and a copy-on-write copy keeps the bytes. `wipe_string()` stays only for strings that alone hold their buffer and were never grown, which the comment says: the password from `Settings::Password()` and `r5_online_get_password()`, both filled by one assignment and not copied.
+  - F4: "Always send" sends a read receipt on its own only when the message is not in a Junk or Spam folder, has no `Auto-Submitted` other than `no` (RFC 3834), and its `Return-Path`, when there is one, is the same address as `From` and `Disposition-Notification-To`; otherwise it asks. A report (`multipart/report`) never gets a receipt (RFC 8098, 2.1).
+  - F5: the readable part of a read receipt is quoted-printable, so it needs no 8BITMIME. libmail's `encode_qp()` makes no soft line breaks, so Sendan has its own encoder.
+  - F6: mail_daemon looks at a message to send later at least every 60 seconds and compares with `time()`. One long `BMessageRunner` counted `system_time()`, which stops during sleep, and a clock change moved the time.
+  - F7: mail_daemon sets Sendan as the program for mail only when Sendan is installed, and keeps a program the person chose through a rebuild of the type; only Haiku Mail or no program is replaced. Sendan's own first start follows the same rule (the same mistake, found by the search).
+  - F8: `sendan_outbox_directory()` makes a folder 0700 only when it made the folder, or when it is the default `~/mail/out`. An account's path may name a folder such as the Desktop.
+- **Limits:** move to a folder has no undo. A literal needs the server's "+" for each value with 8-bit characters, one extra round trip each.
+- **Tested:** not built, not run. Checked by reading against the Haiku headers and RFC 3501, 2045, 3834 and 8098. The build and the QEMU checks are with the lead.
+
 ## 2026-12-11 - GPU patches apply to clean libdrm and Mesa sources again
 
 - **Problem:** four patch files had hunk counts that did not match their bodies, left by hand-trimmed context lines (found in the Mesa 26 review, issue #5248). GNU patch rejected them on clean sources: `haiku-drmioctl.patch` of the R5 DRM library ("malformed patch at line 41"), and the Mesa patches `haiku-os-drm-ioctl.patch` ("unexpected end of file"), `haiku-sqtt-mutex.patch` ("malformed patch at line 39") and `haiku-zink-zerocopy.patch` ("malformed patch at line 341"). `haiku.py` stops on the first, so a clean libdrm tree could not be prepared. Builds worked only because the shared WSL tree still held an earlier apply, and `build-radv.sh` applies the zero-copy patch behind a grep guard.
@@ -81,6 +96,85 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Not changed, and why:** the beacon filter (`mt7921_mcu_set_beacon_filter`) and the queue parameters (`mt7921_mcu_set_tx`) that mt76 sends after an association; R5 never sent them, on the first join either, and the first join works. The `CTRL-EVENT-SCAN-FAILED ret=-1 retry=1` at boot is wpa_supplicant counting `EINPROGRESS` as a failure; its retry works. The Settings › Wi-Fi page already refreshes on `B_NETWORK_WLAN_SCANNED` and every 2 seconds; no cause was found for the report that it filled in late, and it is unchanged.
 - **Tested On Selected Hardware (sticks 51 to 56, `generated/boot-5625u-51` … `-56`):** Disconnect, the auto-join hold, the Deskbar scan and the open-menu refresh (52, 53). Stick 56 (86c8f9e090): first join with an offer and ACK, Disconnect with `empty IPv4 entry for the next lease: No error`, a rejoin with the saved network with its offer, ACK and `DHCP status No error`, and no panic. Owner: "werkt!".
 - **Limits:** the stick showed one rejoin after a Disconnect, not several in a row. The NACK and lease-expiry paths through `_RemoveLease()` were not tested. The build without the diagnostics (this merge's head) still needs its own boot. A person can now start scans as often as they like (the radio leaves its channel briefly each time); that was the week 47 decision. The new texts ("Disconnect", "Searching for networks…", the leave error) are `B_TRANSLATE`; NetworkStatus has no folder in `distro/catalogs`, so they stay English until it gets one.
+
+
+## 2026-12-10 - Sendan and the mail stack: the 60 findings of the Sendan review
+
+- **Problem:** The Sendan review (`docs/reviews/SENDAN-2026-12.md`, #5233) found 60 problems in Sendan, Settings > Online accounts and the mail stack under `distro/mail` (SMTP, POP3, IMAP, mail_daemon, libmail): 12 security, 12 data loss, 13 crash or hang, 15 wrong result, 2 slow, 6 minor.
+- **Security:**
+  - S1: an IMAP folder name from the server cannot leave the account's folder (`..`, a leading `/`, a separator other than `/`): `is_safe_folder_name()` in `IMAPProtocol`.
+  - S2: Sendan does not open an attachment that is a program (`#!`, ELF, a program MIME type by name, by content or as sniffed after writing). The name is cleaned; the file is created with `O_EXCL|O_NOFOLLOW`, 0600, in a 0700 cache.
+  - S3: To, Cc, Bcc and Subject from a `mailto:` link or the compose fields go through `header_value()`, so `%0D%0A` cannot add a header.
+  - S4: `mail_util.cpp` has no stack array for the charset name, checks `malloc()`, and bounds the copy.
+  - S5: Haiku's `Response.cpp` is copied into `distro/mail` with limits: lists at most 32 deep, a quoted string or atom at most 64 KiB, a literal at most 1 GiB, a number that does not fit is an error. The socket reader waits at most the command's timeout. A parse error or a stream error disconnects instead of reading on.
+  - S6: `IDCommand` reads pairs only; `GetQuotaCommand` checks both numbers.
+  - S7: one `append_quoted()` for every IMAP quoted string (LOGIN, SELECT, LIST, SUBSCRIBE, UNSUBSCRIBE, GETQUOTAROOT, UID MOVE, UID COPY, CREATE): `\` and `"` are escaped, a CR or LF refuses the command.
+  - S8: SMTP replies are capped, every read waits with a timeout, short lines are not read past their end.
+  - S9: POP3: per-byte timeout, 16 KiB line cap, `B_TIMED_OUT` returned, APOP and the UIDL and LIST indexes bounds-checked, mismatched UIDL and LIST counts refused.
+  - S10: Sendan walks a message at most 8 deep and 256 parts (`sendan_get_attachments()`), and decodes an attachment only when it is opened or saved. libmail's header read is capped at 256 KiB.
+  - S11: `HtmlToText` caps its input at 16 MiB, casts to `unsigned char` for `isalnum()`.
+  - S12: the second half is right and is fixed: a draft or an inline part larger than 32 MiB is not read. The first half is wrong: `BMessage::Unflatten(const char*)` is the call Haiku offers for a flat buffer, and the buffer is read only after `GetAttrInfo()` gave its size and `ReadAttr()` filled it whole, so there is no read past `info.size`.
+  - S13: the token request does not follow redirects, its answer is capped at 64 KiB, and it gives up after 30 s.
+  - P1: IMAP wipes the password after the login: the `Settings::Password()` copy, the LOGIN command string and the sent line.
+  - P2: SMTP and POP3 wipe the base64 login, the PASS and APOP commands and the legacy password.
+  - P3: Online accounts wipes the form temporaries and puts the old key back when storing a new one fails.
+  - P4: the volume queries of mail_daemon and POP3 check their status, and POP3 only deletes regular files of the person's own uid.
+  - P6: mail files, attachments and the cache are created 0600 with `O_EXCL|O_NOFOLLOW`, not chmodded afterwards.
+- **Data loss:**
+  - L1: SMTP 4xx is an error; the message stays in the outbox.
+  - L2: POP3 checks every write and `Sync()`s the file before it sends DELE.
+  - L3: a draft is written to a temporary file, synced and renamed over the old one; a failed write leaves the old draft.
+  - L4: mail_daemon's send-later runner is recreated when it has fired.
+  - L5: mail_daemon does not queue a message twice while SMTP is still sending it.
+  - L6: a move to another IMAP folder is kept on disk (`IMAP:moves` on the folder, state `kDetachedMove` in `IMAP:detached`) until the server did it, and is sent again after a restart. Before, a quit in between left the message on the server's source folder for good.
+  - L7: SMTP stops at the first failed write.
+  - L8: Send writes the message to the outbox at once, with `MAIL:send_at` five seconds ahead; Undo removes it from there. A crash in those five seconds no longer loses it.
+  - L9: draft attachments are kept in `SENDAN:attachments` as a message of paths, not a `:`-joined string.
+  - L10: Send keeps the flags of the original message (Starred) when it marks it Replied or Forwarded.
+  - L11: a new UIDVALIDITY resets the last UID and the UID maps, so the messages are fetched again. Limit: the files of the old validity stay as copies; nothing is lost, but they may show twice.
+  - L12: Sendan's settings, prefs and signature, Online accounts' list (`r5_admin_replace_file()`, 0600) and libmail's `BMailAccountSettings::Save()` (the same pattern, found by the search) write a temporary file and rename it.
+- **Crash or hang:**
+  - C1: the IMAP folder's state thread is waited for only when it was started, and `SetListener(NULL)` only clears.
+  - C2: the folder state lock is unlocked on the early return.
+  - C3: SMTP `Close()` clears the socket and does not send QUIT without one.
+  - C4: Sendan's loader sends with a 500 ms timeout and checks for cancel, so `Stop()` returns.
+  - C5: the file panel's window is locked before its title is set.
+  - C6: the compose window from the command line is reached through a `BMessenger`.
+  - C7: a worker that ends tells everyone waiting for a body (`StoringBodyFailed`) and frees its queue; a check that stops halfway frees its fetches; `CheckMailboxesCommand` starts its totals at 0; `IMAPFolder::Init()` frees its buffer.
+  - C8: Sendan fetches a body only for a partial message, once; a message whose file is gone shows "could not be read".
+- **Wrong result:**
+  - W1: IMAP keeps `MAIL:read` and the status in step with `\Seen` both ways, also when it is cleared; marking read in Sendan sets `\Seen` on the server.
+  - W2: a message read in the Unread view stays shown instead of jumping to the next one.
+  - W3: the unread counts follow moves between folders, and Junk and Trash do not count in the total.
+  - W4: `<header>` is no longer taken for `<head>`; comments and quoted `>` are skipped.
+  - W5: a mail without a subject gets no thread, so subjectless mails are not one conversation.
+  - W6: SMTP takes the address from `MAIL FROM` correctly and splits recipients on commas outside quotes.
+  - W7: encoded words are not inside quotes and are folded at 75 characters; the Date is in English with a correct offset (also in libmail); the reply line uses `sendan_fill_codes()`.
+  - W8: Send later's default time goes to tomorrow past midnight; the time field accepts only a real time.
+  - W9: the folder column is not glass (decision 16).
+  - W10: mail_daemon makes Sendan the preferred app for mail when it is installed, and Sendan's Defaults keep the types version.
+  - W11: after a move the target folder's worker is asked to check, through the protocol's looper.
+  - W12: Print uses the page setup, and Cc is shown when there is one.
+  - W13: the attachment mark reads only the Content-Type field.
+  - W14: search folds case for every script and waits 300 ms after typing.
+  - W15: closing the main window quits Sendan (after the other windows agree); Today and Yesterday follow calendar days across DST; Send without mail_daemon says so; signing in again for an account that was removed fails.
+- **Slow and minor:**
+  - R1: base64 and address parsing use libmail's `encode_base64()` and `extract_address()`.
+  - R2: see L12.
+  - R3: "Send later" is a `BAccentButton`.
+  - R4: the sign-in page text and the SMTP and POP3 errors are translatable; libr5online gets its catalog.
+  - R5: the signature is saved only when it changed.
+  - R6: the IMAP ID says "R5 Operating System" and the Message-ID ends in `-R5Mail@`.
+  - P5: a read receipt is sent when the message is marked read (after the delay, or never), only to the sender's single address.
+- **Other changes:** `BOnlineAccountRoster::StartWatching()` now watches the folder of the list, because the list is replaced by a rename. Follow-up: Haiku Mail still saves drafts and queries with `B_ERASE_FILE` (#5247).
+- **Tested:** not built, not run. Checked by reading against the Haiku headers and the R5 libraries. The build and the QEMU checks are with the lead.
+
+## 2026-12-10 - Sendan: search, move, send later and read receipts
+
+- **Problem:** Sendan's first version lacked the rest of what `docs/design/MAIL.md` lists for it: "Accounts…" still opened Haiku Mail, the toolbar setting was missing, there was no search, no way to move a message or mark it as junk, no send later, no answer to a read receipt, and Haiku Mail stayed the program for mail files and `mailto:`. The owner chose option A of each question in `mail-mockup/sendan-rest.html` (decisions 26 to 29, 10 Dec 2026).
+- **What changed:** "Accounts…" opens Settings on Online accounts (`r5_settings_open_page("online")`). The Reading settings get the toolbar (icons and labels, icons only, hidden) and read receipts (Ask me, Always send, Never send). Search: a field above the list with "This folder" (filters the loaded list) or "All mail" (a live `BQuery` on MAIL:subject, MAIL:name, MAIL:from and MAIL:to, `[aA]` per letter as Tracker's Find window does); Escape or another folder ends it, and the list marks what it found with the new `BSummaryListItem::SetMatch()` in `libr5ui` (kept in the reserved words, `docs/LIBR5.md`). Message > Move to lists the folders of the message's account; Mark as junk (Alt+Shift+J) moves to its Junk folder and reads "Not junk" inside Junk; a message dragged onto a folder in the column moves too. A move is `BEntry::MoveTo()` inside one account, which the IMAP add-on turns into a move on the server; another account's folder is refused. Send later: a clock button beside Send and Message > Send later give tomorrow 08:00, tomorrow 13:00, Monday 08:00 and "Choose a time…" (`SendLaterWindow`, Haiku's `BCalendarView` and a time). The message goes to the outbox with `MAIL:send_at` written before its flags, after the usual seconds of Undo. `mail_daemon` (copied `MailDaemonApplication` into `distro/mail`, R5 snippets) leaves such a message pending until that time, keeps one `BMessageRunner` for the earliest, and looks again 30 seconds after it starts, so a message whose time passed while the computer was off goes then. Read receipts: a note above a message with Disposition-Notification-To, "Don't send" and "Send receipt"; the answer is kept in `MAIL:receipt`, so it asks once. The receipt is an RFC 8098 `multipart/report` written into the outbox of the account the message came to. "Always send" sends on its own only when the receipt goes to the sender's own address, otherwise it asks. Sendan makes itself the program for `text/x-email`, `text/x-partial-email` and `mailto:` once, as Writan does for documents, and lists them in its `file_types`.
+- **Limits:** "New folder…" under Move to is not in this round: a folder made on the disk is not made on the IMAP server, so the IMAP add-on needs a CREATE first ([#5228](https://github.com/r5-operating-system/r5os/issues/5228)). Sendan has no outbox view yet: a message waiting to be sent later is only in `~/mail/out` (Tracker), where moving it to the Trash cancels it ([#5229](https://github.com/r5-operating-system/r5os/issues/5229)). A message replied to with Send later is marked Replied when it is queued. Sendan becomes the program for mail only after its first start. The receipt's text is in the language of the person who sends it.
+- **Tested:** not built, not run. Checked by reading against the Haiku headers (`MailMessage.h`, `MailSettings.h`, `CalendarView.h`, `DateTime.h`), `MailDaemonApplication.cpp` and the SMTP add-on's `_SendMessage()`. The build, a QEMU check and a test with real accounts are with the lead.
 
 ## 2026-12-10 - Settings: nine old preference programs open their Settings page (#4615)
 

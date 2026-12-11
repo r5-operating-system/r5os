@@ -50,6 +50,12 @@ FILES = (
     "src/preferences/mail/AutoConfig.h",
     # Haiku Mail's drafts are 0600 in a 0700 folder (code review).
     "src/apps/mail/MailWindow.cpp",
+    # Sendan's send later: mail_daemon waits for MAIL:send_at.
+    "src/servers/mail/MailDaemonApplication.cpp",
+    "src/servers/mail/MailDaemonApplication.h",
+    # IMAP responses: limits for a hostile server (code review S5).
+    "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/Response.cpp",
+    "src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib/Response.h",
 )
 
 

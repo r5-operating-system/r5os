@@ -49,6 +49,8 @@
 #include <OnlineAccounts.h>
 #include <R5Security.h>
 #include <StartTLSSocket.h>
+#include <E-mail.h>
+#include <mail_util.h>
 // SPDX-SnippetEnd
 
 #include "md5.h"
@@ -60,6 +62,12 @@
 
 #define CRLF "\r\n"
 #define SMTP_RESPONSE_SIZE 8192
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The longest reply taken from a server (code review S8, Dec 2026).
+static const int32 kMaxResponseLength = 64 * 1024;
+// SPDX-SnippetEnd
 
 //#define DEBUG
 #ifdef DEBUG
@@ -224,6 +232,44 @@ has_extension(const BString& reply, const char* name)
 	}
 	return false;
 }
+
+
+/*!	Wipes a string that held a password or a value made from one. Only for
+	a string that alone holds its buffer and was never grown: BString is
+	copy-on-write, and a grown string freed its earlier buffer unwiped
+	(lead review F3, 11 Dec 2026). A secret that is put together goes in a
+	BSecureBuffer.
+*/
+static void
+wipe_string(BString& text)
+{
+	int32 length = text.Length();
+	if (length <= 0)
+		return;
+	BSecurityKit::BSecureBuffer::WipeMemory(text.LockBuffer(length), length);
+	text.UnlockBuffer(0);
+}
+
+
+/*!	The address of \a field ("Name" <address>, or the address alone) for
+	MAIL FROM and RCPT TO: no line break, control character or angle
+	bracket can reach the command (code review S3, W6, Dec 2026).
+*/
+static bool
+smtp_address(const char* field, BString& address)
+{
+	address = field;
+	extract_address(address);
+	address.Trim();
+	if (address.IsEmpty())
+		return false;
+	for (int32 i = 0; i < address.Length(); i++) {
+		uint8 c = (uint8)address.ByteAt(i);
+		if (c < 0x20 || c == 0x7f || c == '<' || c == '>')
+			return false;
+	}
+	return true;
+}
 // SPDX-SnippetEnd
 
 
@@ -360,6 +406,14 @@ SMTPProtocol::Connect()
 // SPDX-SnippetEnd
 	const char* password = get_passwd(&fSettingsMessage, "cpasswd");
 	status = Login(fSettingsMessage.FindString("username"), password);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (password != NULL) {
+		BSecurityKit::BSecureBuffer::WipeMemory((void*)password,
+			strlen(password));
+	}
+// SPDX-SnippetEnd
 	delete[] password;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -412,9 +466,15 @@ SMTPProtocol::HandleSendMessages(const BMessage& message, off_t totalBytes)
 	for (int32 i = 0; message.FindRef("ref", i++, &ref) == B_OK;) {
 		status = _SendMessage(ref);
 		if (status != B_OK) {
-			BString error;
-			error << "An error occurred while sending the message "
-				<< ref.name << " (" << strerror(status) << "):\n" << fLog;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			BString error(B_TRANSLATE("An error occurred while sending the "
+				"message %name (%error):\n"));
+			error.ReplaceFirst("%name", ref.name);
+			error.ReplaceFirst("%error", strerror(status));
+			error << fLog;
+// SPDX-SnippetEnd
 			ShowError(error.String());
 
 			ResetProgress();
@@ -446,9 +506,13 @@ SMTPProtocol::Open(const char *address, int port, bool esmtp)
 
 	BNetworkAddress addr(address);
 	if (addr.InitCheck() != B_OK) {
-		BString str;
-		str.SetToFormat("Invalid network address for SMTP server: %s",
-			strerror(addr.InitCheck()));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		BString str(B_TRANSLATE("Invalid network address for SMTP server: "
+			"%error"));
+		str.ReplaceFirst("%error", strerror(addr.InitCheck()));
+// SPDX-SnippetEnd
 		ShowError(str.String());
 		return addr.InitCheck();
 	}
@@ -472,10 +536,16 @@ SMTPProtocol::Open(const char *address, int port, bool esmtp)
 		return B_NO_MEMORY;
 	
 	if (fSocket->Connect(addr) != B_OK) {
-		BString error;
-		error << "Could not connect to SMTP server "
-			<< fSettingsMessage.FindString("server");
-		error << ":" << addr.Port();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		BString error(B_TRANSLATE("Could not connect to SMTP server "
+			"%server:%port"));
+		error.ReplaceFirst("%server", fSettingsMessage.FindString("server"));
+		BString port;
+		port << addr.Port();
+		error.ReplaceFirst("%port", port);
+// SPDX-SnippetEnd
 		ShowError(error.String());
 		delete fSocket;
 // SPDX-SnippetBegin
@@ -587,8 +657,23 @@ SMTPProtocol::_SendMessage(const entry_ref& ref)
 	// open read write to be able to manipulate in MessageReadyToSend hook
 	BFile file(&ref, B_READ_WRITE);
 	status_t status = file.InitCheck();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A second request for the same message can be queued while it is
+	// sent (a check, or another message to send later): it is sent once.
+	// Once sent it is no longer pending, or no longer in the outbox (code
+	// review L5, Dec 2026).
+	if (status == B_ENTRY_NOT_FOUND)
+		return B_OK;
 	if (status != B_OK)
 		return status;
+	int32 flags = 0;
+	if (file.ReadAttr(B_MAIL_ATTR_FLAGS, B_INT32_TYPE, 0, &flags,
+			sizeof(flags)) != (ssize_t)sizeof(flags)
+		|| (flags & B_MAIL_PENDING) == 0)
+		return B_OK;
+// SPDX-SnippetEnd
 
 	BMessage header;
 	file >> header;
@@ -599,7 +684,11 @@ SMTPProtocol::_SendMessage(const entry_ref& ref)
 		to = header.FindString("MAIL:to");
 
 	if (to == NULL || from == NULL) {
-		fLog = "Invalid message headers";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		fLog = B_TRANSLATE("Invalid message headers");
+// SPDX-SnippetEnd
 		return B_ERROR;
 	}
 
@@ -664,8 +753,13 @@ SMTPProtocol::Login(const char *_login, const char *password)
 		SendCommand("AUTH DIGEST-MD5" CRLF);
 		const char *res = fLog.String();
 
-		if (strncmp(res, "334", 3) != 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// "334 " and the challenge after it (code review S8).
+		if (fLog.Length() < 4 || strncmp(res, "334", 3) != 0)
 			return B_ERROR;
+// SPDX-SnippetEnd
 		int32 baselen = ::strlen(&res[4]);
 		char *base = new char[baselen+1];
 		baselen = ::decode_base64(base, &res[4], baselen);
@@ -683,8 +777,16 @@ SMTPProtocol::Login(const char *_login, const char *password)
 		rawResponse << ",nonce=" << '"' << challengeMap["nonce"] << '"';
 		rawResponse << ",nc=00000001";
 		char temp[33];
-		for( int i=0; i<32; ++i)
-			temp[i] = 1+(rand()%254);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The client nonce from the system's random source, not rand()
+		// (code review P2, Dec 2026); no byte is 0.
+		if (BSecurityKit::BRandom::Fill(temp, 32) != B_OK)
+			return B_ERROR;
+		for (int i = 0; i < 32; ++i)
+			temp[i] = 1 + ((uint8)temp[i] % 254);
+// SPDX-SnippetEnd
 		temp[32] = '\0';
 		BString rawCnonce(temp);
 		BString cnonce;
@@ -698,10 +800,24 @@ SMTPProtocol::Login(const char *_login, const char *password)
 		rawResponse << ",digest-uri=" << '"' << digestUriValue << '"';
 		char sum[17], hex_digest2[33];
 		BString a1,a2,kd;
-		BString t1 = BString(login) << ":"
-				<< challengeMap["realm"] << ":"
-				<< password;
-		MD5Sum(sum, (unsigned char*)t1.String(), t1.Length());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// user:realm:password, put together once in a buffer of its exact
+		// size that is wiped (lead review F3).
+		const BString& realm = challengeMap["realm"];
+		size_t t1Length = loginlen + 1 + realm.Length() + 1 + passlen;
+		BSecurityKit::BSecureBuffer t1;
+		if (t1.Allocate(t1Length) != B_OK)
+			return B_NO_MEMORY;
+		uint8* t1Data = t1.Data();
+		memcpy(t1Data, login, loginlen);
+		t1Data[loginlen] = ':';
+		memcpy(t1Data + loginlen + 1, realm.String(), realm.Length());
+		t1Data[loginlen + 1 + realm.Length()] = ':';
+		memcpy(t1Data + loginlen + 2 + realm.Length(), password, passlen);
+		MD5Sum(sum, t1Data, t1Length);
+// SPDX-SnippetEnd
 		a1 << sum << ":" << challengeMap["nonce"] << ":" << cnonce;
 		MD5Digest(hex_digest, (unsigned char*)a1.String(), a1.Length());
 		a2 << "AUTHENTICATE:" << digestUriValue;
@@ -710,6 +826,12 @@ SMTPProtocol::Login(const char *_login, const char *password)
 		   << ":" << "00000001" << ':' << cnonce << ':' << "auth"
 		   << ':' << hex_digest2;
 		MD5Digest(hex_digest, (unsigned char*)kd.String(), kd.Length());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		t1.Wipe();
+		BSecurityKit::BSecureBuffer::WipeMemory(sum, sizeof(sum));
+// SPDX-SnippetEnd
 
 		rawResponse << ",response=" << hex_digest;
 		BString postResponse;
@@ -720,6 +842,12 @@ SMTPProtocol::Login(const char *_login, const char *password)
 		postResponse.Append(CRLF);
 
 		SendCommand(postResponse.String());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		wipe_string(rawResponse);
+		wipe_string(postResponse);
+// SPDX-SnippetEnd
 
 		res = fLog.String();
 		if (atol(res) >= 500)
@@ -737,8 +865,12 @@ SMTPProtocol::Login(const char *_login, const char *password)
 		SendCommand("AUTH CRAM-MD5" CRLF);
 		const char *res = fLog.String();
 
-		if (strncmp(res, "334", 3) != 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (fLog.Length() < 4 || strncmp(res, "334", 3) != 0)
 			return B_ERROR;
+// SPDX-SnippetEnd
 		int32 baselen = ::strlen(&res[4]);
 		char *base = new char[baselen+1];
 		baselen = ::decode_base64(base, &res[4], baselen);
@@ -763,6 +895,12 @@ SMTPProtocol::Login(const char *_login, const char *password)
 		postResponse.Append(CRLF);
 
 		SendCommand(postResponse.String());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		wipe_string(preResponse);
+		wipe_string(postResponse);
+// SPDX-SnippetEnd
 
 		res = fLog.String();
 		if (atol(res) == 235)
@@ -796,6 +934,11 @@ SMTPProtocol::Login(const char *_login, const char *password)
 		login64[encodedsize] = 0;
 		strcat (login64, CRLF);
 		SendCommand(login64);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		BSecurityKit::BSecureBuffer::WipeMemory(login64, passlen * 3 + 6);
+// SPDX-SnippetEnd
 		delete[] login64;
 
 		res = fLog.String();
@@ -807,25 +950,44 @@ SMTPProtocol::Login(const char *_login, const char *password)
 		// format is:
 		// 	authenticateID + \0 + username + \0 + password
 		// 	(where authenticateID is always empty !?!)
-		BString preResponse, postResponse;
-		char *stringPntr;
-		ssize_t encodedLength;
-		stringPntr = preResponse.LockBuffer(loginlen + passlen + 3);
-			// +3 to make room for the two \0-chars between the tokens and
-			// the final delimiter added by sprintf().
-		sprintf (stringPntr, "%c%s%c%s", 0, login, 0, password);
-		preResponse.UnlockBuffer(loginlen + passlen + 2);
-			// +2 in order to leave out the final delimiter (which is not part
-			// of the string).
-		stringPntr = postResponse.LockBuffer(preResponse.Length() * 3);
-		encodedLength = ::encode_base64(stringPntr, preResponse.String(),
-			preResponse.Length(), true /* headerMode */);
-		stringPntr[encodedLength] = 0;
-		postResponse.UnlockBuffer();
-		postResponse.Prepend("AUTH PLAIN ");
-		postResponse << CRLF;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Both buffers of their exact size, wiped after the send: a BString
+		// that grows (Prepend, <<) freed its earlier buffer with the
+		// encoded password in it (lead review F3, 11 Dec 2026).
+		size_t plainLength = loginlen + passlen + 2;
+		BSecurityKit::BSecureBuffer plain;
+		if (plain.Allocate(plainLength) != B_OK)
+			return B_NO_MEMORY;
+		uint8* plainData = plain.Data();
+		plainData[0] = '\0';
+		memcpy(plainData + 1, login, loginlen);
+		plainData[1 + loginlen] = '\0';
+		memcpy(plainData + 2 + loginlen, password, passlen);
 
-		SendCommand(postResponse.String());
+		static const char kPlainCommand[] = "AUTH PLAIN ";
+		size_t prefixLength = sizeof(kPlainCommand) - 1;
+		// encode_base64() writes at most 4 bytes for 3, plus its own end.
+		size_t commandSize = prefixLength + (plainLength + 2) / 3 * 4 + 8;
+		BSecurityKit::BSecureBuffer command;
+		if (command.Allocate(commandSize) != B_OK)
+			return B_NO_MEMORY;
+		char* commandData = (char*)command.Data();
+		memcpy(commandData, kPlainCommand, prefixLength);
+		ssize_t encodedLength = ::encode_base64(commandData + prefixLength,
+			(const char*)plainData, plainLength, true /* headerMode */);
+		plain.Wipe();
+		if (encodedLength < 0)
+			return B_ERROR;
+		size_t end = prefixLength + encodedLength;
+		commandData[end++] = '\r';
+		commandData[end++] = '\n';
+		commandData[end] = '\0';
+
+		SendCommand(commandData);
+		command.Wipe();
+// SPDX-SnippetEnd
 
 		const char *res = fLog.String();
 		if (atol(res) == 235)
@@ -838,6 +1000,14 @@ SMTPProtocol::Login(const char *_login, const char *password)
 void
 SMTPProtocol::Close()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Connect() closes after an error, and Disconnect() closes again
+	// (code review C3, Dec 2026).
+	if (fSocket == NULL)
+		return;
+// SPDX-SnippetEnd
 
 	BString cmd = "QUIT";
 	cmd += CRLF;
@@ -847,36 +1017,61 @@ SMTPProtocol::Close()
 	}
 
 	delete fSocket;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fSocket = NULL;
+// SPDX-SnippetEnd
 }
 
 
 status_t
 SMTPProtocol::Send(const char* to, const char* from, BPositionIO *message)
 {
-	BString cmd = from;
-	cmd.Remove(0, cmd.FindFirst("\" <") + 2);
-	cmd.Prepend("MAIL FROM: ");
-	cmd += CRLF;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The bare addresses in angle brackets (RFC 5321, 4.1.2): the address
+	// alone, also without a name (Haiku cut its first letter then), and a
+	// name with a comma in quotes stays one recipient (code review W6, S3).
+	BString address;
+	if (!smtp_address(from, address)) {
+		fLog = B_TRANSLATE("The sender's address is not valid.");
+		return B_BAD_VALUE;
+	}
+	BString cmd("MAIL FROM:<");
+	cmd << address << ">" CRLF;
 	if (SendCommand(cmd.String()) != B_OK)
 		return B_ERROR;
 
-	int32 len = strlen(to);
-	BString addr("");
-	for (int32 i = 0;i < len;i++) {
-		char c = to[i];
-		if (c != ',')
-			addr += (char)c;
-		if (c == ','||i == len-1) {
-			if(addr.Length() == 0)
-				continue;
-			cmd = "RCPT TO: ";
-			cmd << addr.String() << CRLF;
-			if (SendCommand(cmd.String()) != B_OK)
-				return B_ERROR;
-
-			addr ="";
+	BList recipients;
+	get_address_list(recipients, to, NULL);
+	status_t status = B_OK;
+	int32 sent = 0;
+	for (int32 i = 0; i < recipients.CountItems(); i++) {
+		char* recipient = (char*)recipients.ItemAt(i);
+		if (status == B_OK && recipient[0] != '\0') {
+			if (!smtp_address(recipient, address)) {
+				fLog = B_TRANSLATE("A recipient's address is not valid.");
+				status = B_BAD_VALUE;
+			} else {
+				cmd = "RCPT TO:<";
+				cmd << address << ">" CRLF;
+				if (SendCommand(cmd.String()) != B_OK)
+					status = B_ERROR;
+				else
+					sent++;
+			}
 		}
+		free(recipient);
 	}
+	if (status == B_OK && sent == 0) {
+		fLog = B_TRANSLATE("The message has no recipient.");
+		status = B_BAD_VALUE;
+	}
+	if (status != B_OK)
+		return status;
+// SPDX-SnippetEnd
 
 	cmd = "DATA";
 	cmd += CRLF;
@@ -911,8 +1106,15 @@ SMTPProtocol::Send(const char* to, const char* from, BPositionIO *message)
 				amountToRead = amountUnread;
 			if (amountToRead > 0) {
 				amountRead = message->Read (data + bufferLen, amountToRead);
-				if (amountRead <= 0 || amountRead > amountToRead)
-					amountUnread = 0; // Just stop reading when an error happens.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// A message that cannot be read is not sent cut short.
+				if (amountRead <= 0 || amountRead > amountToRead) {
+					delete[] data;
+					return amountRead < 0 ? (status_t)amountRead : B_IO_ERROR;
+				}
+// SPDX-SnippetEnd
 				else {
 					amountUnread -= amountRead;
 					bufferLen += amountRead;
@@ -926,11 +1128,16 @@ SMTPProtocol::Send(const char* to, const char* from, BPositionIO *message)
 			if (data[i] == '\r' && data[i+1] == '\n' && data[i+2] == '.') {
 				foundCRLFPeriod = true;
 				// Send data up to the CRLF, and include the period too.
-				if (fSocket->Write(data, i + 3) < 0) {
-					amountUnread = 0; // Stop when an error happens.
-					bufferLen = 0;
-					break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// A failed write ends the message with an error: the
+				// final "." is never sent after it (code review L7).
+				if (fSocket->Write(data, i + 3) != i + 3) {
+					delete[] data;
+					return B_IO_ERROR;
 				}
+// SPDX-SnippetEnd
 				ReportProgress (i + 2 /* Don't include the double period here */,0);
 				// Move the data over in the buffer, but leave the period there
 				// so it gets sent a second time.
@@ -943,7 +1150,14 @@ SMTPProtocol::Send(const char* to, const char* from, BPositionIO *message)
 		if (!foundCRLFPeriod) {
 			if (amountUnread <= 0) { // No more data, all we have is in the buffer.
 				if (bufferLen > 0) {
-					fSocket->Write(data, bufferLen);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					if (fSocket->Write(data, bufferLen) != bufferLen) {
+						delete[] data;
+						return B_IO_ERROR;
+					}
+// SPDX-SnippetEnd
 					ReportProgress(bufferLen, 0);
 					if (bufferLen >= 2)
 						messageEndedWithCRLF = (data[bufferLen-2] == '\r' &&
@@ -955,8 +1169,14 @@ SMTPProtocol::Send(const char* to, const char* from, BPositionIO *message)
 			// Send most of the buffer, except a few characters to overlap with
 			// the next read, in case the CRLFPeriod is split between reads.
 			if (bufferLen > 3) {
-				if (fSocket->Write(data, bufferLen - 3) < 0)
-					break; // Stop when an error happens.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				if (fSocket->Write(data, bufferLen - 3) != bufferLen - 3) {
+					delete[] data;
+					return B_IO_ERROR;
+				}
+// SPDX-SnippetEnd
 
 				ReportProgress(bufferLen - 3, 0);
 				memmove (data, data + bufferLen - 3, 3);
@@ -986,38 +1206,37 @@ SMTPProtocol::ReceiveResponse(BString &out)
 	int32 len = 0,r;
 	char buf[SMTP_RESPONSE_SIZE];
 	bigtime_t timeout = 1000000*180; // timeout 180 secs
-	bool gotCode = false;
-	int32 errCode;
-	BString searchStr = "";
-
-	if (fSocket->WaitForReadable(timeout) == B_OK) {
-		while (1) {
-			r = fSocket->Read(buf, SMTP_RESPONSE_SIZE - 1);
-			if (r <= 0)
-				break;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			// strstr() below reads only what came in now.
-			buf[r] = '\0';
-// SPDX-SnippetEnd
-
-			if (!gotCode) {
-				if (buf[3] == ' ' || buf[3] == '-') {
-					errCode = atol(buf);
-					gotCode = true;
-					searchStr << errCode << ' ';
-				}
-			}
-
-			len += r;
-			out.Append(buf, r);
-
-			if (strstr(buf, CRLF) && (out.FindFirst(searchStr) != B_ERROR))
-				break;
+	// A reply ends with a line whose fourth character is not '-' (RFC
+	// 5321, 4.2.1). Each read waits at most the timeout, and a reply has a
+	// largest size: a server that stalls or never ends a line is dropped
+	// (code review S8, Dec 2026).
+	if (fSocket == NULL)
+		return B_ERROR;
+	while (true) {
+		if (fSocket->WaitForReadable(timeout) != B_OK) {
+			fLog = B_TRANSLATE("SMTP socket timeout.");
+			return B_TIMED_OUT;
 		}
-	} else
-		fLog = "SMTP socket timeout.";
+		r = fSocket->Read(buf, SMTP_RESPONSE_SIZE - 1);
+		if (r <= 0)
+			break;
+		len += r;
+		out.Append(buf, r);
+		if (out.Length() > kMaxResponseLength) {
+			fLog = B_TRANSLATE("The SMTP server sent too long a reply.");
+			return B_BAD_DATA;
+		}
+		if (!out.EndsWith(CRLF))
+			continue;
+		int32 lastLine = out.FindLast(CRLF, out.Length() - 2);
+		lastLine = lastLine < 0 ? 0 : lastLine + 2;
+		if (out.Length() - lastLine < 6 || out[lastLine + 3] != '-')
+			break;
+	}
+// SPDX-SnippetEnd
 
 	D(bug("S:%s\n", out.String()));
 	return len;
@@ -1031,31 +1250,37 @@ SMTPProtocol::SendCommand(const char *cmd)
 {
 	D(bug("C:%s\n", cmd));
 
-	if (fSocket->Write(cmd, ::strlen(cmd)) < 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fSocket == NULL)
+		return B_ERROR;
+	ssize_t cmdLength = ::strlen(cmd);
+	if (fSocket->Write(cmd, cmdLength) != cmdLength)
 		return B_ERROR;
 	fLog = "";
 
-	// Receive
-	while (1) {
-		int32 len = ReceiveResponse(fLog);
-
-		if (len <= 0) {
-			D(bug("SMTP: len == %" B_PRId32 "\n", len));
-			return B_ERROR;
-		}
-
-		if (fLog.Length() > 4 && (fLog[3] == ' ' || fLog[3] == '-'))
-		{
-			int32 num = atol(fLog.String());
-			D(bug("ReplyNumber: %" B_PRId32 "\n", num));
-			if (num >= 500)
-				return B_ERROR;
-
-			break;
-		}
+	int32 len = ReceiveResponse(fLog);
+	if (len <= 0) {
+		D(bug("SMTP: len == %" B_PRId32 "\n", len));
+		return B_ERROR;
 	}
 
+	// Three digits; a reply the server cannot be understood by is an
+	// error, not a reason to wait for another one.
+	if (fLog.Length() < 3 || !isdigit((uint8)fLog.ByteAt(0))
+		|| !isdigit((uint8)fLog.ByteAt(1)) || !isdigit((uint8)fLog.ByteAt(2)))
+		return B_BAD_DATA;
+	int32 num = atol(fLog.String());
+	D(bug("ReplyNumber: %" B_PRId32 "\n", num));
+	// 4xx is a temporary failure, 5xx a permanent one: in both the
+	// message was not taken and stays in the outbox (RFC 5321, 4.2.1; code
+	// review L1, Dec 2026).
+	if (num >= 400)
+		return B_ERROR;
+
 	return B_OK;
+// SPDX-SnippetEnd
 }
 
 

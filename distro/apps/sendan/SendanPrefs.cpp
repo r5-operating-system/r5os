@@ -36,6 +36,8 @@
 #include <ObjectList.h>
 #include <Path.h>
 #include <Window.h>
+#include <DataIO.h>
+#include <R5UI.h>
 
 #include <mail_encoding.h>
 
@@ -72,6 +74,8 @@ sendan_default_prefs(SendanPrefs* prefs)
 	prefs->readingSize = 0;
 	prefs->markRead = kMarkReadAfterDelay;
 	prefs->colorQuotes = true;
+	prefs->readReceipts = kReceiptAsk;
+	prefs->toolbar = kToolbarIconsAndLabels;
 	prefs->sendFrom = -1;
 	prefs->replyFromMail = true;
 	prefs->signature = "";
@@ -79,6 +83,7 @@ sendan_default_prefs(SendanPrefs* prefs)
 	prefs->spellCheck = true;
 	prefs->encoding = B_MAIL_UTF8_CONVERSION;
 	prefs->attachAttributes = false;
+	prefs->typesVersion = 0;
 }
 
 
@@ -113,6 +118,13 @@ sendan_load_prefs()
 	if (prefs.markRead < kMarkReadAtOnce || prefs.markRead > kMarkReadNever)
 		prefs.markRead = kMarkReadAfterDelay;
 	prefs.colorQuotes = settings.GetBool("color quotes", prefs.colorQuotes);
+	prefs.readReceipts = settings.GetInt32("read receipts",
+		prefs.readReceipts);
+	if (prefs.readReceipts < kReceiptAsk || prefs.readReceipts > kReceiptNever)
+		prefs.readReceipts = kReceiptAsk;
+	prefs.toolbar = settings.GetInt32("toolbar", prefs.toolbar);
+	if (prefs.toolbar < kToolbarIconsAndLabels || prefs.toolbar > kToolbarHidden)
+		prefs.toolbar = kToolbarIconsAndLabels;
 	prefs.sendFrom = settings.GetInt32("send from", prefs.sendFrom);
 	prefs.replyFromMail = settings.GetBool("reply from mail",
 		prefs.replyFromMail);
@@ -124,6 +136,8 @@ sendan_load_prefs()
 	prefs.encoding = settings.GetUInt32("encoding", prefs.encoding);
 	prefs.attachAttributes = settings.GetBool("attach attributes",
 		prefs.attachAttributes);
+	prefs.typesVersion = settings.GetInt32("types version",
+		prefs.typesVersion);
 	return B_OK;
 }
 
@@ -137,6 +151,8 @@ sendan_save_prefs()
 	settings.AddFloat("reading size", prefs.readingSize);
 	settings.AddInt32("mark read", prefs.markRead);
 	settings.AddBool("color quotes", prefs.colorQuotes);
+	settings.AddInt32("read receipts", prefs.readReceipts);
+	settings.AddInt32("toolbar", prefs.toolbar);
 	settings.AddInt32("send from", prefs.sendFrom);
 	settings.AddBool("reply from mail", prefs.replyFromMail);
 	settings.AddString("signature", prefs.signature);
@@ -144,6 +160,7 @@ sendan_save_prefs()
 	settings.AddBool("spell check", prefs.spellCheck);
 	settings.AddUInt32("encoding", prefs.encoding);
 	settings.AddBool("attach attributes", prefs.attachAttributes);
+	settings.AddInt32("types version", prefs.typesVersion);
 
 	// Every window shows the change at once.
 	if (be_app != NULL && be_app->Lock()) {
@@ -156,10 +173,13 @@ sendan_save_prefs()
 	status_t status = prefs_path(&path);
 	if (status != B_OK)
 		return status;
-	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-	if ((status = file.InitCheck()) != B_OK)
+	// Written beside it and renamed over it: a crash or a full disk keeps
+	// the old settings (code review L12, R2).
+	BMallocIO flat;
+	status = settings.Flatten(&flat);
+	if (status != B_OK)
 		return status;
-	return settings.Flatten(&file);
+	return r5_replace_file(path.Path(), flat.Buffer(), flat.BufferLength());
 }
 
 
@@ -250,39 +270,67 @@ sendan_find_signature(const char* name, BString* text)
 status_t
 sendan_save_signature(entry_ref* ref, const char* name, const char* text)
 {
-	BFile file;
+	// The signature is written to a new file beside it, synced, and
+	// renamed over it: a crash or a full disk keeps the old one (code
+	// review L12, Dec 2026).
+	BDirectory directory;
+	BString fileName;
+	bool reserved = false;
 	status_t status;
 	if (ref->name != NULL && ref->name[0] != '\0') {
-		status = file.SetTo(ref, B_WRITE_ONLY | B_ERASE_FILE);
+		node_ref folder;
+		folder.device = ref->device;
+		folder.node = ref->directory;
+		status = directory.SetTo(&folder);
+		if (status != B_OK)
+			return status;
+		fileName = ref->name;
 	} else {
 		// A new file, named as Haiku Mail names them.
-		BDirectory directory;
 		status = signature_directory(&directory, true);
 		if (status != B_OK)
 			return status;
 		for (int32 index = 0; ; index++) {
-			char fileName[B_FILE_NAME_LENGTH];
-			snprintf(fileName, sizeof(fileName), "signature_%" B_PRId32,
+			char candidate[B_FILE_NAME_LENGTH];
+			snprintf(candidate, sizeof(candidate), "signature_%" B_PRId32,
 				index);
-			status = directory.CreateFile(fileName, &file, true);
+			BFile placeholder;
+			status = directory.CreateFile(candidate, &placeholder, true);
 			if (status == B_OK) {
-				BEntry entry(&directory, fileName);
-				entry.GetRef(ref);
+				fileName = candidate;
+				reserved = true;
 				break;
 			}
 			if (status != B_FILE_EXISTS)
 				return status;
 		}
-		BNodeInfo(&file).SetType("text/plain");
 	}
-	if (status != B_OK)
-		return status;
-	ssize_t written = file.Write(text, strlen(text));
-	if (written < 0)
-		return (status_t)written;
+
+	BString temporaryName;
+	temporaryName << ".signature-" << system_time();
+	BFile file;
+	status = directory.CreateFile(temporaryName.String(), &file, true);
+	size_t length = strlen(text);
 	BString signatureName(name);
-	status = file.WriteAttrString(kSignatureAttribute, &signatureName);
-	return status;
+	if (status == B_OK && file.Write(text, length) != (ssize_t)length)
+		status = B_IO_ERROR;
+	if (status == B_OK)
+		status = file.WriteAttrString(kSignatureAttribute, &signatureName);
+	if (status == B_OK)
+		status = BNodeInfo(&file).SetType("text/plain");
+	if (status == B_OK)
+		status = file.Sync();
+	file.Unset();
+	BEntry entry(&directory, temporaryName.String());
+	if (status == B_OK)
+		status = entry.Rename(fileName.String(), true);
+	if (status != B_OK) {
+		entry.Remove();
+		if (reserved)
+			BEntry(&directory, fileName.String()).Remove();
+		return status;
+	}
+	return entry.GetRef(ref);
 }
 
 

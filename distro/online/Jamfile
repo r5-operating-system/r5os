@@ -15,11 +15,21 @@ UseBuildFeatureHeaders openssl ;
 Includes [ FGristFiles SignInRequest.cpp ]
 	: [ BuildFeatureAttribute openssl : headers ] ;
 
+# The signature by which the Locale Kit finds this library's catalog: the
+# page the browser shows after signing in is translated (code review R4).
+AddResources [ MultiArchDefaultGristFiles libr5online.so ] : libr5online.rdef ;
+
 SharedLibrary [ MultiArchDefaultGristFiles libr5online.so ] :
 	OnlineAccount.cpp
 	SignInRequest.cpp
 	: be bnetapi network [ MultiArchDefaultGristFiles libnetservices.a ]
-	shared libr5security.so
+	shared libr5security.so libr5admin.so
 	[ BuildFeatureAttribute openssl : libraries ]
-	[ TargetLibstdc++ ] [ TargetLibsupc++ ]
+	localestub [ TargetLibstdc++ ] [ TargetLibsupc++ ]
+	;
+
+DoCatalogs libr5online.so :
+	x-vnd.R5OS-libr5online
+	:
+	SignInRequest.cpp
 	;
