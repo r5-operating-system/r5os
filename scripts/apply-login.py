@@ -65,6 +65,8 @@ def copy_sources() -> None:
         "SessionLog.h",
         "SignInBackground.cpp",
         "SignInBackground.h",
+        "SignInClock.cpp",
+        "SignInClock.h",
         "SignInLook.h",
         "TrayApp.cpp",
         "main.cpp",
