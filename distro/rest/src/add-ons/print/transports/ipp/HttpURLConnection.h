@@ -139,7 +139,10 @@ private:
 	// getInputStream() reads from it instead of from the socket.
 	istream *__body;
 
-	bool isChunked();
+	// Every Transfer-Encoding value of the reply, joined with ", ": the
+	// Field parser keeps only the first word of a value.
+	string __transfer_coding;
+
 	bool readChunkedBody();
 // SPDX-SnippetEnd
 };
