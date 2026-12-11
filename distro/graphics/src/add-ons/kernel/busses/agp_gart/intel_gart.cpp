@@ -710,8 +710,8 @@ set_gtt_entry(intel_info &info, uint32 offset, phys_addr_t physicalAddress)
 			= (uint64)physicalAddress | kGen8PagePresent;
 		return;
 	}
-// SPDX-SnippetEnd
 	if (info.type->Generation() >= 6) {
+// SPDX-SnippetEnd
 		// SandyBridge, IronLake, IvyBridge, Haswell
 		physicalAddress |= (physicalAddress >> 28) & 0x0ff0;
 		physicalAddress |= 0x02; // cache control, l3 cacheable
@@ -799,15 +799,14 @@ intel_map(intel_info &info)
 		}
 	} else if (info.type->InGroup(INTEL_GROUP_91x)) {
 		info.gtt_physical_base = get_pci_config(info.display, i915_GTT_BASE, 4);
-	} else
+	} else {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	if (uses_gen8_gtt(info)) {
-		info.gtt_physical_base = addr + barSize / 2;
-	} else
+		if (uses_gen8_gtt(info))
+			info.gtt_physical_base = addr + barSize / 2;
+		else
 // SPDX-SnippetEnd
-	{
 		// 945+?
 		info.gtt_physical_base = addr + (2UL << 20);
 	}
