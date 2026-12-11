@@ -28,11 +28,13 @@
 #include <File.h>
 #include <Locker.h>
 #include <Message.h>
+#include <Roster.h>
 #include <Server.h>
 
 #include <R5Admin.h>
 #include <R5Update.h>
 
+#include <RosterPrivate.h>
 #include <r5_os_version.h>
 
 #include "Channel.h"
@@ -47,6 +49,7 @@ static const bigtime_t kNoChannelInterval = 60000000;
 static const int32 kConfirmTries = 3;
 static const bigtime_t kConfirmRetryDelay = 2000000;
 static const size_t kMaxStateSize = 64 * 1024;
+static const bigtime_t kShutdownPollInterval = 2000000;
 
 
 namespace {
@@ -848,12 +851,28 @@ main()
 	if (error == B_SHUTTING_DOWN) {
 		// The service quit for the restart it started itself, and was
 		// launched again while the registrar takes no new applications
-		// (139 times in one restart, QEMU 11 Dec 2026). Exiting would only
-		// be launched again: wait for the shutdown to end this team.
+		// (139 times in one restart, QEMU 11 Dec 2026). Exiting at once
+		// would only be launched again. A real shutdown ends this team: its
+		// last phase sends SIGTERM to every team that is not vital and kills
+		// what is left (ShutdownProcess::_QuitNonApps()). When the shutdown
+		// is cancelled (Cancel, or an application that does not quit), this
+		// team exits, and launch_daemon starts the service again, because
+		// no shutdown is in progress then (LaunchDaemon, B_TEAM_DELETED).
 		syslog(LOG_INFO, "update_service: not started, the system is "
-			"shutting down");
-		while (true)
-			snooze(1000000);
+			"shutting down; waiting");
+		BRoster roster;
+		BRoster::Private rosterPrivate(roster);
+		while (true) {
+			snooze(kShutdownPollInterval);
+			bool inProgress = true;
+			if (rosterPrivate.IsShutDownInProgress(&inProgress) == B_OK
+				&& !inProgress) {
+				break;
+			}
+		}
+		syslog(LOG_INFO, "update_service: the shutdown was cancelled; "
+			"exiting so that launch_daemon starts the service again");
+		return 1;
 	}
 	if (error != B_OK) {
 		syslog(LOG_ERR, "update_service: cannot start: %s", strerror(error));
