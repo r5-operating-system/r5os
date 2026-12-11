@@ -71,12 +71,19 @@ void* r5_live_query_detach(void* cookie);
 	after the file system freed the query, so no notice comes in after. */
 void r5_live_query_unregister(void* handle);
 
+/*!	Counts the changes of a mode or an owner of any node (#5197). Read it
+	before a check whose answer is passed to r5_live_query_note_reachable().
+*/
+uint32 r5_permission_generation(void);
+
 /*!	query_read() found that \a reader may reach (device, directory) for a
 	result of the query with \a cookie. When the reader is the opener, the
 	answer is kept, so that a later removal from that directory can still
-	be sent after the directory itself is gone. */
+	be sent after the directory itself is gone. \a generation is
+	r5_permission_generation() from before the check: when a mode or an
+	owner changed since, the answer is not kept. */
 void r5_live_query_note_reachable(void* cookie, team_id reader,
-	dev_t device, ino_t directory);
+	dev_t device, ino_t directory, uint32 generation);
 
 
 #ifdef __cplusplus
