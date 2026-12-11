@@ -362,6 +362,9 @@ main(int argc, char* argv[])
 	sigaction(SIGINT, &sa, NULL);
 	sigaction(SIGTERM, &sa, NULL);
 	sigaction(SIGHUP, &sa, NULL);
+	// The window size: sudo_server passes it on to the command's own
+	// terminal (#5200).
+	sigaction(SIGWINCH, &sa, NULL);
 
 	int32 waitStatus = 1 << 8;
 	ssize_t n = 0;
