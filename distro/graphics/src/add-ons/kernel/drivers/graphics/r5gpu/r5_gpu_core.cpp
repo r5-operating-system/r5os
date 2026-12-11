@@ -1166,27 +1166,32 @@ gpu_bo_fill(gpu_client* client, gpu_bo* bo, r5_gpu_bo* request, uint64 bytes)
 				return gpu_refuse_vram_full(bytes, in.flags);
 			}
 		}
-		if (gR5GpuOps.vram_alloc_raw != NULL) {
-			uint8* cpu = NULL;
-			if (gR5GpuOps.vram_alloc_raw(bytes, &offset, &cpu) != B_OK)
-				return gpu_refuse_vram_full(bytes, in.flags);
-			if (cpu != NULL) {
-				/* Keep bo slot reserved (live=true, owner=NULL) while
-				 * zeroing WC VRAM outside sGpuLock. */
-				bo->live = true;
-				gpu_unlock();
-				memset(cpu, 0, (size_t)bytes);
-				gpu_lock();
-				gpu_wait_reset();
-				bo->live = false;
-			}
-		} else {
-			if (gR5GpuOps.vram_alloc == NULL)
-				return gpu_refuse("BO_CREATE", "vram", B_NOT_SUPPORTED, 0,
-					in.domain, bytes, 0, 0, 0, in.flags);
-			if (gR5GpuOps.vram_alloc(bytes, &offset) != B_OK)
-				return gpu_refuse_vram_full(bytes, in.flags);
+		/* New VRAM is always cleared (#5248). The library reports DRM
+		 * 3.59, and from that version Mesa assumes it and no longer
+		 * clears a new buffer itself; VRAM that is not cleared can hold
+		 * another program's pixels. Only the raw allocation gives a CPU
+		 * address to clear through. Without one the block is given back
+		 * and VRAM is refused like a full VRAM, so the R5 DRM library
+		 * makes a GTT buffer instead; GTT pages are cleared by the kernel.
+		 * The old vram_alloc path, which returns no address, is not used
+		 * for user buffers any more. */
+		if (gR5GpuOps.vram_alloc_raw == NULL)
+			return gpu_refuse_vram_full(bytes, in.flags);
+		uint8* cpu = NULL;
+		if (gR5GpuOps.vram_alloc_raw(bytes, &offset, &cpu) != B_OK)
+			return gpu_refuse_vram_full(bytes, in.flags);
+		if (cpu == NULL) {
+			gpu_hw_vram_free(offset);
+			return gpu_refuse_vram_full(bytes, in.flags);
 		}
+		/* Keep bo slot reserved (live=true, owner=NULL) while
+		 * zeroing WC VRAM outside sGpuLock. */
+		bo->live = true;
+		gpu_unlock();
+		memset(cpu, 0, (size_t)bytes);
+		gpu_lock();
+		gpu_wait_reset();
+		bo->live = false;
 		bo->backing->vramOffset = offset;
 	} else {
 		// Review of the VRAM fallback (16 Nov 2026): GTT is locked RAM

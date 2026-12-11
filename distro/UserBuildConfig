@@ -62,7 +62,7 @@ switch $(HAIKU_BUILD_PROFILE) {
 			mesa_devel
 			mesa_lavapipe
 			mesa_radv
-			llvm21_runtime
+			llvm23_runtime
 			vulkan_loader
 			vulkan_tools
 			vulkanteapot

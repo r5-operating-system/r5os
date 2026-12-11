@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply the Haiku edits to a clean libdrm 2.4.124 tree.
+"""Apply the Haiku edits to a clean libdrm 2.4.134 tree (#5248).
 
 The edits live in patches/haiku-xf86drm.patch. Pass the libdrm source root.
 """
