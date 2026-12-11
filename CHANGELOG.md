@@ -9,6 +9,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - Sendan and the mail stack: the lead's review of #5230 (F1 to F8)
+
+- **Problem:** the lead's review of #5230 (`generated/REVIEW-5230-SENDAN.md`) found eight problems in the review fixes of 10 Dec.
+- **What changed:**
+  - F1: `BOnlineAccountRoster::StartWatching()` sends again what it promised when it shipped in Alpha 1: `B_NODE_MONITOR` with `B_STAT_CHANGED` for the list. Because a save replaces the list, one looper per team watches the list's folder and turns a change of the list into that message for every target. The last `StopWatching()` quits it, and so does unloading the library. The header and `docs/LIBR5.md` say the old promise again. The only caller is Settings › Online accounts, which reloads on any `B_NODE_MONITOR`.
+  - F2: IMAP LOGIN sends a user name or password with 8-bit characters as a synchronizing literal (RFC 3501, 4.3) and waits for the server's "+"; a quoted string is 7-bit only. `append_quoted()` refuses 8-bit bytes. SUBSCRIBE, UNSUBSCRIBE and GETQUOTAROOT now encode the mailbox name in modified UTF-7, like SELECT did; Haiku sent a non-ASCII name raw.
+  - F3: a password that is put together goes in a `BSecureBuffer` of its exact size, wiped after use: the IMAP LOGIN command (`Protocol::_Login()`), the SMTP DIGEST-MD5 `user:realm:password` and the AUTH PLAIN command, and the POP3 PASS command and APOP timestamp. A BString that grows frees its earlier buffer unwiped, and a copy-on-write copy keeps the bytes. `wipe_string()` stays only for strings that alone hold their buffer and were never grown, which the comment says: the password from `Settings::Password()` and `r5_online_get_password()`, both filled by one assignment and not copied.
+  - F4: "Always send" sends a read receipt on its own only when the message is not in a Junk or Spam folder, has no `Auto-Submitted` other than `no` (RFC 3834), and its `Return-Path`, when there is one, is the same address as `From` and `Disposition-Notification-To`; otherwise it asks. A report (`multipart/report`) never gets a receipt (RFC 8098, 2.1).
+  - F5: the readable part of a read receipt is quoted-printable, so it needs no 8BITMIME. libmail's `encode_qp()` makes no soft line breaks, so Sendan has its own encoder.
+  - F6: mail_daemon looks at a message to send later at least every 60 seconds and compares with `time()`. One long `BMessageRunner` counted `system_time()`, which stops during sleep, and a clock change moved the time.
+  - F7: mail_daemon sets Sendan as the program for mail only when Sendan is installed, and keeps a program the person chose through a rebuild of the type; only Haiku Mail or no program is replaced. Sendan's own first start follows the same rule (the same mistake, found by the search).
+  - F8: `sendan_outbox_directory()` makes a folder 0700 only when it made the folder, or when it is the default `~/mail/out`. An account's path may name a folder such as the Desktop.
+- **Limits:** move to a folder has no undo. A literal needs the server's "+" for each value with 8-bit characters, one extra round trip each.
+- **Tested:** not built, not run. Checked by reading against the Haiku headers and RFC 3501, 2045, 3834 and 8098. The build and the QEMU checks are with the lead.
+
 ## 2026-12-11 - GPU patches apply to clean libdrm and Mesa sources again
 
 - **Problem:** four patch files had hunk counts that did not match their bodies, left by hand-trimmed context lines (found in the Mesa 26 review, issue #5248). GNU patch rejected them on clean sources: `haiku-drmioctl.patch` of the R5 DRM library ("malformed patch at line 41"), and the Mesa patches `haiku-os-drm-ioctl.patch` ("unexpected end of file"), `haiku-sqtt-mutex.patch` ("malformed patch at line 39") and `haiku-zink-zerocopy.patch` ("malformed patch at line 341"). `haiku.py` stops on the first, so a clean libdrm tree could not be prepared. Builds worked only because the shared WSL tree still held an earlier apply, and `build-radv.sh` applies the zero-copy patch behind a grep guard.
