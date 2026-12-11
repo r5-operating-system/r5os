@@ -168,7 +168,7 @@ aomi_about_html(bool dark)
 		"<div class='card'><div class='label'>Operating System</div>"
 		"<div class='val'>R5 %s</div><div class='note'>Build %d &middot; x86_64</div></div>"
 		"<div class='card'><div class='label'>Web Engine</div>"
-		"<div class='val'>Servo 0.8.0</div><div class='note'>SpiderMonkey 153 &middot; WebRender 0.70.1</div></div>"
+		"<div class='val'>Servo %s</div><div class='note'>SpiderMonkey %s &middot; WebRender %s</div></div>"
 		"<div class='card'><div class='label'>Graphics</div>"
 		"<div class='val'>Zink on Vulkan</div><div class='note'>%s</div></div>"
 		"</div>"
@@ -198,6 +198,9 @@ aomi_about_html(bool dark)
 		dark ? "#a3abb8" : "#5b6270",
 		R5_OS_VERSION,
 		(int)R5_OS_BUILD,
+		aomi_servo_engine_version(AOMI_ENGINE_SERVO),
+		aomi_servo_engine_version(AOMI_ENGINE_SPIDERMONKEY),
+		aomi_servo_engine_version(AOMI_ENGINE_WEBRENDER),
 		aomi_servo_gl_info()[0] != '\0'
 			? html_escape(aomi_servo_gl_info()).String()
 			: "RADV on AMD GPU &middot; Lavapipe fallback");
@@ -237,9 +240,12 @@ aomi_technical_json()
 		<< "  },\n"
 		<< "  \"engine\": {\n"
 		<< "    \"name\": \"Servo\",\n"
-		<< "    \"version\": \"0.8.0\",\n"
-		<< "    \"js\": \"SpiderMonkey 153.6.0\",\n"
-		<< "    \"compositor\": \"WebRender 0.70.1\",\n"
+		<< "    \"version\": "
+			<< json_escape(aomi_servo_engine_version(AOMI_ENGINE_SERVO)) << ",\n"
+		<< "    \"js\": " << json_escape((BString("SpiderMonkey ")
+			<< aomi_servo_engine_version(AOMI_ENGINE_SPIDERMONKEY)).String()) << ",\n"
+		<< "    \"compositor\": " << json_escape((BString("WebRender ")
+			<< aomi_servo_engine_version(AOMI_ENGINE_WEBRENDER)).String()) << ",\n"
 		<< "    \"library\": \"libr5servo.so\",\n"
 		<< "    \"available\": " << (aomi_servo_available() ? "true" : "false") << ",\n"
 		<< "    \"error\": " << json_escape(aomi_servo_error()) << "\n"
@@ -275,7 +281,7 @@ aomi_technical_text()
 		"\n"
 		"Engine\n"
 		"------\n"
-		"Name: Servo 0.8.0 (SpiderMonkey 153.6.0, WebRender 0.70.1)\n"
+		"Name: Servo %s (SpiderMonkey %s, WebRender %s)\n"
 		"Library: libr5servo.so (%s)\n"
 		"Error: %s\n"
 		"\n"
@@ -296,6 +302,9 @@ aomi_technical_text()
 		"%s",
 		R5_OS_VERSION,
 		(int)R5_OS_BUILD,
+		aomi_servo_engine_version(AOMI_ENGINE_SERVO),
+		aomi_servo_engine_version(AOMI_ENGINE_SPIDERMONKEY),
+		aomi_servo_engine_version(AOMI_ENGINE_WEBRENDER),
 		aomi_servo_available() ? "loaded" : "unavailable",
 		aomi_servo_error()[0] != '\0' ? aomi_servo_error() : "none",
 		aomi_servo_last_protocol()[0] != '\0' ? aomi_servo_last_protocol() : "none yet",
@@ -347,9 +356,9 @@ aomi_technical_html(bool dark)
 		"<tr><td class='k'>R5 Operating System</td><td>%s (Build %d, x86_64)</td></tr>"
 		"</table></div>"
 		"<div class='card'><h2>Engine</h2><table>"
-		"<tr><td class='k'>Web engine</td><td>Servo 0.8.0</td></tr>"
-		"<tr><td class='k'>JavaScript</td><td>SpiderMonkey 153.6.0</td></tr>"
-		"<tr><td class='k'>Compositor</td><td>WebRender 0.70.1</td></tr>"
+		"<tr><td class='k'>Web engine</td><td>Servo %s</td></tr>"
+		"<tr><td class='k'>JavaScript</td><td>SpiderMonkey %s</td></tr>"
+		"<tr><td class='k'>Compositor</td><td>WebRender %s</td></tr>"
 		"<tr><td class='k'>Library</td><td>libr5servo.so (%s)</td></tr>"
 		"</table></div>"
 		"<div class='card'><h2>Network</h2><table>"
@@ -377,6 +386,9 @@ aomi_technical_html(bool dark)
 		dark ? "#111419" : "#f0f3f7",
 		R5_OS_VERSION,
 		(int)R5_OS_BUILD,
+		aomi_servo_engine_version(AOMI_ENGINE_SERVO),
+		aomi_servo_engine_version(AOMI_ENGINE_SPIDERMONKEY),
+		aomi_servo_engine_version(AOMI_ENGINE_WEBRENDER),
 		aomi_servo_available() ? "loaded" : html_escape(aomi_servo_error()).String(),
 		proto.String(),
 		html_escape(driver).String(),
