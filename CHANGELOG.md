@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - Trace stick for Intel graphics on the X1 Carbon (step T of the Intel GPU plan)
+
+- **What changed:** `scripts/hw-trace/capture-intel.sh` (new, MIT): installs offline packages after checking each signature, reads render registers before and after i915 (read-only through `resource0`), records an mmiotrace while i915 loads with DRM debug messages, saves `intel_reg` dumps, i915 debugfs and parameters, then `vulkaninfo`, strace of `vulkaninfo` and `vkcube --wsi display`, `INTEL_DEBUG=bat` of three frames, and last one render engine reset. `make-trace-stick.sh` can now copy a directory.
+- **Stick:** `archlinux-2026.12.01-x86_64.iso` (Linux 7.3.6; SHA-256 matched Arch's list) plus R5TRACE with `intel.sh` and 25 packages from Arch `extra` (vulkan-intel 26.3.1, vulkan-tools, intel-gpu-tools 2.6, strace and their dependencies, 16.7 MB, each with its `.sig`). Image `~/r5os/trace-intel/r5-trace-intel.img` in WSL; the ISO body after the MBR is byte-identical.
+- **Limits:** not run yet. `vkcube --wsi display` may not be built into Arch's vulkan-tools; then the strace of `vulkaninfo` is the only ANV ioctl record. The ISO's GPG signature was not checked, only its SHA-256 from the same mirror.
+- **Tested:** `bash -n` and a Python parse of the script; the image's partitions with `sfdisk` and `mdir`.
+
 ## 2026-12-11 - GPU: plan for Vulkan on Intel graphics (#5262)
 
 - **Problem:** the Intel steps I0 to I3 in `docs/GPU-ARCHITECTURE.md` had no work plan, and the X1 Carbon Gen 8 is now available.
