@@ -21,7 +21,7 @@ Decisions 2 to 4 follow the lead's recommendation until the owner says otherwise
 
 | Piece | State | Where |
 |---|---|---|
-| The X1's GPU | Recorded on the first boot (I0 is done for the GPU): `8086:9b41`, "CometLake-U GT2 [UHD Graphics]", revision 2. Linux's i915 counts Comet Lake as graphics version 9 (Coffee Lake platform, Comet Lake subplatform). PCH `0x0284`. | `generated/boot-x1-1/syslog` (the lead's worktree; it holds the owner's Wi-Fi details and is not published) |
+| The X1's GPU | Recorded on the first boot (I0 is done for the GPU): `8086:9b41`, "CometLake-U GT2 [UHD Graphics]", revision 2. Linux 6.18's i915 has Comet Lake as a platform of its own (`IS_COMETLAKE`), graphics version 9, which shares most workarounds with Coffee Lake; Mesa's table names it `cfl_gt2`, "CML GT2". PCH `0x0284`. | `generated/boot-x1-1/syslog` (the lead's worktree; it holds the owner's Wi-Fi details and is not published) |
 | Display | Haiku's `intel_extreme` drives the panel (BOE `0x07db`, 1920x1080 on DDI A), MSI interrupt, VBT read. No render engine is touched. Haiku's `intel_gart` knows `9b41` and manages the global GTT. | `haiku/src/add-ons/kernel/drivers/graphics/intel_extreme`, `haiku/src/add-ons/kernel/busses/agp_gart/intel_gart.cpp` |
 | R5 GPU interface | Calls `+0` to `+34`, vendor-neutral, with an AMD vendor block. `CS_SUBMIT` has a `ring` field. | `distro/graphics/headers/private/r5gpu/r5_gpu.h` |
 | R5 GPU core and backend table | The core (`r5_gpu_core.cpp`, MIT) and the backend table (`r5_gpu_backend.h`). The table is still shaped by AMD: VMIDs and PASIDs, a VRAM pool for page tables, the SMU mode-2 reset. | `distro/graphics/src/add-ons/kernel/drivers/graphics/r5gpu/` |
@@ -42,7 +42,12 @@ Decisions 2 to 4 follow the lead's recommendation until the owner says otherwise
 
   Their MIT files may be read and, where one fits, taken with their notice. The GPL-2.0 files of `linux/` are not copied (`AGENTS.md`, Licensing).
 - **air/OS `intel_extreme`**: no render work. It steps aside when `i915_drm` is installed.
-- **RenkuOS** (`RenkuOS/Source`): no Intel render code. It has `intel_extreme` fixes R5 does not have yet: a VBT child-device array overflow (`62028aed55`), skipping the block header in the VBT backlight data (`c05023ec8b`), the Alder Lake-N ID `46d4` (`a9c6eea36d`), and "check user pointers and stop trusting shared graphics areas" (`dd4c1fd9c7`), which keeps kernel state out of the area that the accelerant can write. These are MIT. Step I1a checks each against R5's tree (Haiku's own recent fixes, such as the backlight entry size and the Haswell server ID, are already in it) and takes the missing ones into the R5 copy of `intel_extreme`, each with its origin in the commit message.
+- **RenkuOS** (`RenkuOS/Source`): no Intel render code. Its `intel_extreme` fixes, checked against R5's tree on 11 Dec 2026:
+  - Already in R5, through Haiku: the VBT child-device array bound (`62028aed55`) and the VBT block header and backlight entry size (`c05023ec8b`).
+  - Not needed for the X1: the Alder Lake-N ID `46d4` (`a9c6eea36d`).
+  - **Not in R5, and needed:** the `intel_extreme` part of "check user pointers and stop trusting shared graphics areas" (`dd4c1fd9c7`, MIT). Today any program that opens the graphics device can ask `intel_free_memory()` to free the driver's own memory (the ring buffer, the cursor, the overlay registers). The vblank semaphore is also read back from the shared area, which a client can write. With a render backend in the same driver, that memory would include the GPU's own ring and contexts. Step I1a takes this fix, and the render backend keeps all its own GGTT memory out of what a client can name.
+
+  These are MIT; each one taken names its origin in the commit message.
 
 ## How it fits together
 
@@ -89,17 +94,34 @@ OpenGL is Zink on ANV. iris is not built unless the owner asks. Lavapipe and llv
 | Reset | Per engine: ask the engine to get ready for reset (`RING_RESET_CTL`), then the reset domain bit in `GDRST`; the full GT reset if that fails. Hang detection is a heartbeat. | `gt/intel_reset.c`, `gt/intel_engine_heartbeat.c` |
 | Firmware | **None for rendering on Gen 9.** DMC (display power states; for Comet Lake the Kaby Lake DMC) belongs to the display work (#5263). GuC and HuC are not loaded by default on Gen 9. Licence of these blobs: Intel's redistributable binary licence in linux-firmware (`LICENSE.i915`), redistribution without changes allowed. | `display/intel_dmc.c`, `gt/uc/intel_uc.c` |
 
+**The Gen 9 facts on paper** (Linux 6.18.52, `drivers/gpu/drm/i915/`, read 11 Dec 2026; the trace confirms or corrects each). `base` is the engine's MMIO base, `0x2000` for the render engine.
+
+| What | Register or rule | Where |
+|---|---|---|
+| Forcewake on graphics version 9 and 10 | three domains, written as masked bits: render `0xa278` (ack `0xd84`), GT `0xa188` (ack `0x130044`), media `0xa270` (ack `0xd88`); which register needs which domain is `__gen9_fw_ranges` | `intel_uncore.c` (`IS_GRAPHICS_VER(i915, 9, 10)` branch, `__gen9_fw_ranges`), `gt/intel_gt_regs.h` |
+| GuC and HuC | `enable_guc` becomes 0 for every graphics version below 12: execlists, no firmware | `gt/uc/intel_uc.c`, `uc_expand_default_options()` |
+| Execlists | submit port `ELSP` `base + 0x230`, status `base + 0x234`, context status pointer `base + 0x3a0`, `RING_MODE` `base + 0x29c` with `GFX_RUN_LIST_ENABLE` (bit 15), status page `RING_HWS_PGA` `base + 0x80`, PDPs `base + 0x270` | `gt/intel_engine_regs.h`, `gt/intel_execlists_submission.c`, `gt/intel_lrc.c` |
+| Timestamp (for `REG_READ`) | `RING_TIMESTAMP` `base + 0x358` | `gt/intel_engine_regs.h` |
+| Register whitelist | `RING_FORCE_TO_NONPRIV(base, i)` at `base + 0x4d0 + 4i`; the Comet Lake list is `cfl_whitelist_build()` on top of `gen9_whitelist_build()` | `gt/intel_workarounds.c` |
+| Workarounds | GT: `cfl_gt_workarounds_init()` (Comet Lake shares it); context: `gen9_ctx_workarounds_init()` and `cfl_ctx_workarounds_init()`; engine: the `IS_COMETLAKE` lines of the render engine list | `gt/intel_workarounds.c` |
+| MOCS | `skl_mocs_table` (every Gen 9 big core, `IS_GEN9_BC`): three defined entries (uncached, as the page table, cached), the other places of the 64 (`GEN9_NUM_MOCS_ENTRIES`) filled with the unused entry, at `GEN9_GFX_MOCS(i)` `0xc800 + 4i` for the render engine; L3 table `GEN9_LNCFCMOCS(i)` `0xb020 + 4i` | `gt/intel_mocs.c`, `gt/intel_gt_regs.h` |
+| Interrupts | master `GEN8_MASTER_IRQ` `0x44200` (bit 31 enables); GT bank 0 `IMR`/`IIR`/`IER` `0x44304`/`0x44308`/`0x4430c`; render user interrupt bit 0, context switch bit 8 | `i915_reg.h`, `gt/intel_gt_irq.c` |
+| Reset | `GEN6_GDRST` `0x941c`: full GT bit 0, render bit 1; before an engine reset, `RING_RESET_CTL` `base + 0xd0` bit 0 asks the engine to get ready and bit 1 says it is | `gt/intel_gt_regs.h`, `gt/intel_reset.c` |
+| Null render state | `gen9_null_state`, run once on the first context | `gt/gen9_renderstate.c` (MIT, generated data) |
+
+The licences of the files read: `gt/*` and `gt/uc/*` carry `SPDX-License-Identifier: MIT`; `intel_uncore.c` and `i915_reg.h` carry the MIT permission text without an SPDX line.
+
 Most of these i915 files carry `SPDX-License-Identifier: MIT`. That makes facts from them (offsets, values, order) usable, and lets a single MIT file such as the Gen 9 null render state or the MOCS table be taken over with its notice and a row in `THIRD_PARTY_NOTICES.md` (`docs/GPU-ARCHITECTURE.md`, Licensing). Each file is checked for its own SPDX line before anything is taken. Nothing comes from a GPL-2.0-only file.
 
 **The trace, concretely:**
 
-- **Tool:** the existing stick builder `scripts/hw-trace/make-trace-stick.sh` with a current Arch Linux live ISO (the one the AMD traces used; its kernel has mmiotrace), plus a new `scripts/hw-trace/capture-intel.sh` (MIT) on the data partition. The X1 boots the stick with `module_blacklist=i915` on the kernel line (a second boot entry, as the AMD stick did).
+- **Tool:** the existing stick builder `scripts/hw-trace/make-trace-stick.sh` with a current Arch Linux live ISO (the one the AMD traces used). Checked 11 Dec 2026: Arch's kernel 7.3.8 has `CONFIG_MMIOTRACE=y`, `CONFIG_DEBUG_FS=y` and i915 as a module. The trace kernel is newer than the 6.18 source read above; where they differ, the trace wins and the difference is written down. Plus a new `scripts/hw-trace/capture-intel.sh` (MIT) on the data partition. The X1 boots the stick with `module_blacklist=i915` on the kernel line (a second boot entry, as the AMD stick did).
 - **Before i915:** `lspci -vvnn -s 00:02.0`, the PCI config space (BDSM, GMCH_CTRL, MSI), and a read-only dump of the render-side registers through `resource0` (forcewake, ring, GT interrupt, MOCS, GDRST), as `capture-trace.sh` does for AMD.
 - **i915 load under mmiotrace:** `echo mmiotrace > current_tracer`, `modprobe i915 enable_guc=0 drm.debug=0x1e` (the default, made explicit), stop the trace once the console is up. mmiotrace runs with one CPU; the script turns the others off and on again, as on AMD. Saved: the trace, `dmesg`.
 - **After i915:** debugfs `dri/0/`: `i915_capabilities`, `i915_wa_registers` (the applied workarounds), `i915_engine_info`, `i915_forcewake_domains`, `i915_sseu_status` (slices, subslices, EUs), `i915_frequency_info`, `i915_rps_boost_info`, `i915_gem_objects`, `gt/uc/*` (to confirm GuC and HuC are off), and `intel_reg dump` from igt-gpu-tools (the whole register file in readable form).
 - **ANV on Linux:** with the Mesa of the Arch ISO (a 26.x at the time of the trace; the exact version is saved): `vulkaninfo`, `strace -f -e trace=ioctl,mmap` of `vulkaninfo` and of `vkcube --c 60`, and `INTEL_DEBUG=bat` of the same `vkcube` run (the decoded batch buffers). This gives the exact i915 ioctl sequence ANV makes on this GPU, the answers the kernel gives it, and a reference command stream.
 - **Reset:** one forced hang through debugfs (`i915_wedged`), with the register writes of the reset in the mmiotrace.
-- **Packages:** `igt-gpu-tools`, `vulkan-intel`, `vulkan-tools` and `strace` are downloaded with their signatures onto the data partition before the stick is written, and installed on the live system with `pacman -U` (signatures checked). The live system then needs no network, and nobody types a Wi-Fi password into it.
+- **Packages:** `intel-gpu-tools` (2.6, has `intel_reg`; the upstream name `igt-gpu-tools` is not Arch's), `vulkan-intel` (26.3.1, one patch release from R5's 26.3.2), `vulkan-tools` and `strace`, all in Arch's `extra` repository on 11 Dec 2026, are downloaded with their signatures onto the data partition before the stick is written, and installed on the live system with `pacman -U` (signatures checked). The live system then needs no network, and nobody types a Wi-Fi password into it.
 - **Saved:** everything to the stick's `out/` folder, copied by the lead into `generated/trace-x1-gpu-<n>/`. Before anything from it is quoted or published, the lead removes the Wi-Fi and Bluetooth MAC addresses and any network names (the live system may see the owner's network).
 - **Decode:** `mmio-decode.py` and `reg-fields.py` get an Intel register table (names and fields from the PRMs and the MIT i915 headers), so the trace reads as named writes in order.
 
@@ -118,7 +140,16 @@ Most of these i915 files carry `SPDX-License-Identifier: MIT`. That makes facts 
 - **The kernel features ANV demands are unchanged** from 25.3.6 (`src/intel/vulkan/i915/anv_device.c`, the list above the table).
 - **The ioctl list** of the i915 files of ANV and `src/intel/common` and `src/intel/dev` has 75 names in both 25.3.6 and 26.3.2. Two differences: 26.3.2 adds `I915_PARAM_HUC_STATUS` (video, answered as "no HuC"), and `DRM_IOCTL_I915_GEM_WAIT` is no longer in those files (where it went is checked when the front end is written). The table below is from 25.3.6 with those two changes.
 - **New in 26:** a virtio-gpu native-context path (`intel_virtio_init_fd()`); on a real render node it returns 0 and changes nothing.
-- **Still open for step K:** the strace of step T on the same Mesa version, to confirm the order and the answers; whether ANV calls `GEM_VM_CREATE` for a second address space in one file.
+- **Found in the 26.3.2 source** (`src/intel`, paths below relative to it):
+  - The i915 calls ANV makes at run time, outside tests and the virtio path, are 30 names: `GEM_CLOSE`, `I915_GEM_CONTEXT_CREATE(_EXT)`, `CONTEXT_DESTROY`, `CONTEXT_GETPARAM`/`SETPARAM`, `I915_GEM_CREATE(_EXT)`, `EXECBUFFER2`, `GET_APERTURE`, `GET_TILING`/`SET_TILING`, `GEM_MMAP`/`MMAP_OFFSET`, `SET_CACHING`, `USERPTR`, `VM_CREATE`/`VM_DESTROY`, `GETPARAM`, `GET_RESET_STATS`, `I915_QUERY`, `REG_READ`, `PRIME_FD_TO_HANDLE`/`HANDLE_TO_FD`, `SYNCOBJ_CREATE`/`DESTROY`/`WAIT`/`TIMELINE_WAIT`. The other sync-object calls come from Mesa's common Vulkan runtime and go through libdrm, as for RADV. `GEM_WAIT`, `GEM_BUSY`, `GEM_MADVISE` and `GEM_SET_DOMAIN` appear only in tests and in the virtio path: ANV does not need them.
+  - **One address space per file fits.** Every `VkDevice` opens its own file (`vulkan/anv_device.c:932`) and makes one VM in it (`anv_i915_device_setup_vm()`, `vulkan/i915/anv_device.c`). `VM_CREATE` answers the file's address space; a second one in the same file does not happen.
+  - **The sync-file check** (`i915_gem_supports_dma_buf_sync_file()`, `common/i915/intel_gem.c`): a small `GEM_CREATE`, `PRIME_HANDLE_TO_FD`, then `DMA_BUF_IOCTL_EXPORT_SYNC_FILE` on that dma-buf fd. The library answers it on the local fd of the M11 sharing path.
+  - **User pointers:** `has_userptr()` (`dev/i915/intel_device_info.c`) makes a `USERPTR` call with a bad pointer and expects `EINVAL`. Any other answer, such as `ENOTTY`, turns `VK_EXT_external_memory_host` off (`has_userptr_uapi`). So phase 1 needs no user-pointer support.
+  - **The CPU map:** `MMAP_GTT_VERSION` 4 or more selects `MMAP_OFFSET`; ANV then calls `mmap()` on the device file (`vulkan/i915/anv_kmd_backend.c:192`). That line gets the R5 map patch, as RADV's `haiku-bo-cpu-map.patch` does.
+  - **Every ioctl** goes through `intel_ioctl()` (`common/intel_gem.h:82`), which calls `ioctl()` directly: the second patch point, as `haiku-os-drm-ioctl.patch` is for RADV.
+  - **Tiling** is only asked for imported and exported buffers (`anv_device_get_bo_tiling()`, `vulkan/anv_allocator.c`); the library keeps the value per buffer.
+  - **Context isolation** must be reported (`vulkan/anv_physical_device.c:3075`), or ANV refuses the device.
+- **Still open for step K:** the strace of step T, to confirm the order and the answers on the hardware.
 
 **Done-check:** the mapping table below, every row confirmed or corrected, in this document. Desk work only.
 
@@ -140,12 +171,12 @@ ANV refuses a device unless `GETPARAM` reports: `HAS_WAIT_TIMEOUT`, `HAS_EXECBUF
 | `GEM_MMAP_OFFSET` (`WB`, `WC`, `FIXED`), then `mmap` | `BO_MAP`, with a Mesa patch like RADV's `haiku-bo-cpu-map.patch` | Mesa patch |
 | `GEM_CLOSE` | `VA_UNMAP` (if bound), `BO_FREE` | No |
 | `GEM_EXECBUFFER2` with `NO_RELOC`, `HANDLE_LUT`, softpinned objects, `FENCE_ARRAY` / timeline fences | Each object at ANV's own address is bound once with `VA_MAP` (the library remembers what is bound); one `CS_SUBMIT` with the batch address and the render ring; the fences as `CS_SUBMIT` dependencies and syncobj signals | No (`ring` selects the engine) |
-| `GEM_WAIT`, `GEM_BUSY` | The library records the last sequence that used each buffer (it sees every exec object list) and asks `FENCE_WAIT` or the fence page | No |
+| `GEM_WAIT`, `GEM_BUSY`, `GEM_MADVISE`, `GEM_SET_DOMAIN` | Not called by ANV in 26.3.2 (only tests and virtio). If a later Mesa calls them: the library knows the last sequence that used each buffer (it sees every exec object list) and asks `FENCE_WAIT` | No |
 | `REG_READ` (the render engine's `TIMESTAMP`) | `READ_REG` with that register on the Intel allow-list | Allow-list entry |
 | `GET_RESET_STATS` | The lost and reset state the core already keeps (as `AMDGPU_CTX_OP_QUERY_STATE2` does today) | No |
 | `SYNCOBJ_*` | The common sync-object calls, unchanged | No |
 | `PRIME_HANDLE_TO_FD` and the dma-buf sync-file ioctls | The M11 sharing path (`BO_EXPORT`, the local fd) and a sync file that stands for a syncobj point, in the library | Library |
-| `GEM_USERPTR` (`VK_EXT_external_memory_host`) | Not in phase 1: `HAS_USERPTR_PROBE` 0, and ANV leaves the extension out (checked in K). Later: a new call at the end, wired pages as air/OS does | Later, new call |
+| `GEM_USERPTR` (`VK_EXT_external_memory_host`) | Not in phase 1: the probe call gets `ENOTTY`, not `EINVAL`, and ANV leaves the extension out (checked on paper, see K). Later: a new call at the end, wired pages as air/OS does | Later, new call |
 | `GEM_SET_TILING` / `GET_TILING`, `GET_APERTURE` | The answers for a linear, softpin-only client; the WSI is R5's own | No |
 
 Mesa patches for ANV, in `distro/mesa/patches`: route `intel_ioctl()` through `drmIoctl` on Haiku (the same reason as `haiku-os-drm-ioctl.patch`), and the CPU map. The symbol check of the libdrm update steps runs on the ANV ICD too.
@@ -182,9 +213,10 @@ The switches live in the `intel_extreme` driver settings file. The common switch
 
 | Step | In plain words | Done-check | Switch | Test |
 |---|---|---|---|---|
-| **I1a** `intel_extreme` into `distro/` | Our own copy of the display driver, with the fixes from RenkuOS and Haiku. Nothing new happens on screen. | The X1 boots to the desktop as on stick 1; the syslog shows the same display lines; the RenkuOS and Haiku fixes are in, each named in its commit | — | Build and QEMU (Intel display is not in QEMU: only that nothing else broke); on the X1 together with I1b |
+| **I1a** `intel_extreme` into `distro/` | Our own copy of the display driver, with the fixes from RenkuOS and Haiku. Nothing new happens on screen. | The X1 boots to the desktop as on stick 1; the syslog shows the same display lines; the RenkuOS fix `dd4c1fd9c7` is in (a client cannot free the driver's own memory); with the render backend on, no legacy ring and no 2D or overlay hooks (risk 2) | — | Build and QEMU (Intel display is not in QEMU: only that nothing else broke); on the X1 together with I1b |
 | **I1b** Wake the GPU, first fence | The kernel wakes the render engine, writes a tiny batch that puts a known number in memory, and receives the "done" signal. The same proof as M0 on AMD. | Forcewake acks; the workarounds and MOCS written as the trace shows (read back); the default context made; one batch writes `0xDEADBEEF` into a GGTT page; the breadcrumb lands by MSI interrupt; every register write matches the trace's list, or the difference is explained | `intel_ring true` | X1, 1 to 2 boots |
-| **I2** The R5 GPU interface on Intel | `/dev/gpu/intel_extreme/0` exists. Programs can make buffers and send work, each program in its own address space. | `GET_INFO` with the Intel block; the vendor-neutral self-test stages (buffers, packet stage, isolation, kill test, two programs at once) pass; a fault in one address space stops only that one; the render node is only published with the switches on | `intel_kernel true`, `gpu_render true` | X1, 1 to 2 boots |
+| **I2a** The common core made vendor-neutral | Nothing changes for anyone; the core no longer assumes AMD (risk 3). | The core builds without any `radeon_hd` header; the 5625U's self-test, VulkanTeapot and Skia drawing pass as before; the log lines are the same apart from the prefix that now comes from the driver | — | 5625U, 1 boot (with the next AMD stick) |
+| **I2b** The R5 GPU interface on Intel | `/dev/gpu/intel_extreme/0` exists. Programs can make buffers and send work, each program in its own address space. | `GET_INFO` with the Intel block; the vendor-neutral self-test stages (buffers, packet stage, isolation, kill test, two programs at once) pass; a fault in one address space stops only that one; the render node is only published with the switches on | `intel_kernel true`, `gpu_render true` | X1, 1 to 2 boots |
 | **I3a** The Intel front end | The library translates ANV's calls. | Host tests of the translation (as `R5_HOST_TEST` does for AMD), with the strace sequence from step T replayed against a recording R5 interface | — | Host only |
 | **I3b** ANV in the recipe | Mesa is built with ANV, next to RADV and Lavapipe. | The symbol check passes; the ANV ICD is in the image; on the 5625U and in QEMU nothing changes (ANV finds no device, as RADV does without AMD) | — | Build and QEMU |
 | **I3c** Vulkan on the X1 | `vulkaninfo` names the Intel GPU, and VulkanTeapot draws through ANV. | `vulkaninfo` lists "Intel(R) UHD Graphics (CML GT2)" next to llvmpipe; VulkanTeapot's pixels pass; Zink on ANV runs GLTeapot; with the switches off, Lavapipe as before | all phase 1 switches | X1, 2 to 3 boots |
@@ -214,9 +246,9 @@ QEMU cannot test any of this: it has no Intel GPU. QEMU and the 5625U only show 
 | T trace kit and trace | 1 to 2 | 1 to 2 (Linux stick) |
 | K Mesa 26 check and front-end table | 1 | 0 |
 | I1 | 3 to 4 | 1 to 2 |
-| I2 | 2 to 3 | 1 to 2 |
+| I2 (a and b) | 4 to 6 | 1 to 2, plus 1 on the 5625U |
 | I3 | 4 to 6 | 2 to 3 |
-| **Phase 1** | **11 to 16** | **5 to 9** |
+| **Phase 1** | **13 to 19** | **5 to 9**, plus 1 on the 5625U |
 | I4 to I7 | 5 to 8 | 4 to 6 |
 | I8 | 1 | 4 (one round) |
 | **Phase 2** | **6 to 9** | **8 to 10** |
@@ -226,8 +258,14 @@ The bottleneck is the boots, not the code. With the X1 updater (`docs/design/X1-
 ## Risks and open questions
 
 1. **ANV and Gen 9 in later Mesa versions.** Checked: Mesa 26.3.2 and `main` (11 Dec 2026) still take Gen 9 in ANV (step K). Intel calls Gen 9 "legacy" in its own drivers, so a later Mesa may move it out, as Gen 7 and 8 went to `hasvk`. Each Mesa update checks `anv_physical_device_try_create()` and the PCI ID list again.
-2. **Two drivers on one GPU.** The accelerant in app_server and the kernel's render backend share the GGTT and the MMIO. The accelerant must not touch the render ring. Haiku's old ring buffer setup in `intel_extreme_init()` (`primary_ring_buffer`) has to be checked and, on Gen 9, left out. air/OS shows the opposite case: two drivers on one Intel GPU stop the machine.
-3. **The backend table is AMD-shaped.** A GPU without VRAM, page tables in system memory, and no VMIDs touch the common core. That is core work in I2, done vendor-neutrally, with the AMD self-test run on the 5625U afterwards so that nothing changes there.
+2. **The accelerant drives the render engine's old ring.** Checked: the `intel_extreme` kernel driver reserves a 16-page ring in the aperture (`intel_extreme.cpp`, `primary_ring_buffer`). On every Intel generation the accelerant programs the render engine's legacy ring registers (`INTEL_PRIMARY_RING_BUFFER` `0x2030`) in `intel_init_accelerant()` (`accelerant.cpp:524`, `setup_ring_buffer()` in `engine.cpp`). Its 2D hooks (`B_SCREEN_TO_SCREEN_BLIT`, `B_FILL_RECTANGLE`, `B_INVERT_RECTANGLE`, `hooks.cpp`) and the overlay write commands into that ring. With execlists on (`RING_MODE` run-list bit), that ring is not used by the GPU, so a blit would wait forever, and the writes to `0x2030`… could disturb the engine. Fix in I1a: with the render backend on, the kernel driver does not reserve that ring, the accelerant does not set it up, and the 2D hooks and the overlay return `NULL` (app_server then draws in software, as it already does on a composed R5 desktop). Before that change: check whether R5's app_server still calls those hooks. air/OS shows the opposite case: two drivers on one Intel GPU stop the machine.
+3. **The common core still leans on AMD.** Checked: `r5_gpu_core.cpp` includes `r5_cs.h` (AMD PM4 and amdgpu job rules), `r5_vmid.h` and `r5_defer.h` from `src/add-ons/accelerants/radeon_hd/common`. Its 35 log lines start with `radeon_hd:`. It runs the VMID allocator itself. It takes the file's 1024 table pages from the VRAM reserve. Intel has no VMIDs and no VRAM, and needs its own log prefix (its node name, `gpu/intel_extreme/0`, is set by its own driver, as `radeon_hd/driver.cpp` sets AMD's). So I2 starts with **I2a, the core made vendor-neutral**:
+   - move the AMD parts behind the backend table (new entries at the end);
+   - move the shared headers to `headers/private/r5gpu`;
+   - take the log prefix and the node name from the backend;
+   - take page-table pages from the backend.
+
+   AMD's fixed sequences in `docs/GRAPHICS.md` do not change. The proof is the 5625U's self-test and VulkanTeapot unchanged, on one boot.
 4. **Workarounds.** Gen 9 has many required register settings, and some only show up as rare hangs. The trace's `i915_wa_registers` is the list; a missed one is a hang in I3c or I7, not a build error.
 5. **MOCS mismatch.** If the kernel programs another cache table than ANV assumes, images are wrong or slow without an error. The table comes from the trace and is checked by readback.
 6. **Sync files.** ANV wants dma-buf sync-file export and import, and Haiku has no dma-buf. The library imitates them on syncobjs. If ANV uses them in a way that does not fit, it is a new library call, not a kernel change.
@@ -242,4 +280,4 @@ The bottleneck is the boots, not the code. With the X1 updater (`docs/design/X1-
 - The template backend of the GPU Driver Kit (decision 2).
 - User pointers on Intel (`GEM_USERPTR`, a new call at the end).
 - The porting guide, filled in during I1 to I3.
-- The RenkuOS `intel_extreme` fixes, if they should land before I1a for the display work (#5263).
+- The RenkuOS `intel_extreme` security fix (`dd4c1fd9c7`), if it should land before I1a: it applies to every Intel machine with Haiku's display driver, not only the X1.
