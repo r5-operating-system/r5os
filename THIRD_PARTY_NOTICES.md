@@ -601,6 +601,12 @@ Location: `distro/print/escpr`, copied to `src/add-ons/print/drivers/epson_inkje
 
 Epson Inkjet Printer Driver (ESC/P-R) for Linux 1.8.10 (`epson-inkjet-printer-escpr`), Copyright (C) Seiko Epson Corporation 2000-2016, (C) AVASYS Corporation 2000-2009. License: GPL-2.0-or-later (`distro/print/escpr/COPYING`, `LICENSES/GPL-2.0-or-later.txt`). The library in `lib/` is unmodified except for one marked change in `epson-escpr-api.c`; `EscprJob.c` is the package's `src/filter.c` rewritten for the driver. R5's driver files around it are MIT; the `Epson Inkjet` add-on as a whole is GPL-2.0-or-later. Details and the archive's SHA-256: `distro/print/escpr/README.R5.md`.
 
+### IPP Everywhere (printer fixes and capabilities)
+
+Location: `distro/rest/src/libs/print/libprint/JobSetupDlg.cpp`; later steps of issue #5254 add the AirPrint driver, the IPP transport and print_server.
+
+Parts of R5's printing code come from IPP Everywhere by Il Felice, https://github.com/ilfelice/IPPEverywhere, commit [`2033b94381daa5d5661f8fcd27211408b083bb9a`](https://github.com/ilfelice/IPPEverywhere/commit/2033b94381daa5d5661f8fcd27211408b083bb9a). Used with the author's agreement of 11 December 2026. License: MIT (`LICENSES/MIT.txt`). Copyright 2026 Il Felice. Taken over so far: two fixes to libprint's print dialog ("all pages" stored as `INT32_MAX`, and "Pages per sheet" read from the menu). The file is Haiku's, MIT, copyright Y. Takagi; the fixes are SPDX snippets with copyright 2026 Il Felice, and the file header names the source.
+
 ### PDF Writer (Save as PDF)
 
 Location: `distro/print/pdfwriter`, copied to `src/add-ons/print/drivers/pdf_writer`.

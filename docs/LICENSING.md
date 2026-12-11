@@ -184,6 +184,20 @@ For Epson inkjets without IPP, such as the Expression Home XP-2200 series, which
 8. **What a binary release must ship.** The GPL v2 text and the corresponding source. The full source is in this repository (`distro/print/escpr`), with the archive's checksum in `README.R5.md`.
 9. **Lawyer.** Not needed as far as this report can tell; this is not a legal review.
 
+### IPP Everywhere (printing), report of 11 Dec 2026
+
+Issue #5254: R5 takes ideas and small pieces of code from the IPP Everywhere printer driver for Haiku, not the driver itself. The author agreed on 11 Dec 2026 and asked to be credited as "Il Felice".
+
+1. **Project and source.** IPP Everywhere, https://github.com/ilfelice/IPPEverywhere, commit `2033b94381daa5d5661f8fcd27211408b083bb9a` (11 Dec 2026).
+2. **Licence.** MIT. Their own files say "Distributed under the terms of the MIT License"; their package file says `licenses { "MIT" }`. Their libprint copy is Haiku's (MIT).
+3. **Copyright holders.** Their own files name no holder ("Copyright 2026."). R5 credits "Il Felice", as the author asked, and names no one else from that project. The libprint parts are Y. Takagi and Michael Pfeiffer, as in Haiku.
+4. **Dependencies.** None added.
+5. **Integration.** Source copied into R5 files. A Haiku file R5 copies into `distro/` keeps its header; their code goes in SPDX snippets with `2026 Il Felice`, and the file header names their file and the commit. A new R5 file mostly from theirs carries `SPDX-FileCopyrightText: 2026 Il Felice` and `2026 R5 Operating System Contributors`. So far: two fixes in `distro/rest/src/libs/print/libprint/JobSetupDlg.cpp`.
+6. **Compatibility.** MIT into MIT; no combination question.
+7. **Patents, trademarks.** None known. "IPP Everywhere" is also the name of a PWG standard; it is used here only to name the project.
+8. **What a binary release must ship.** The MIT notice: `THIRD_PARTY_NOTICES.md` and Settings › About R5 › License info. No source offer.
+9. **Lawyer.** Not needed as far as this report can tell; this is not a legal review.
+
 Firmware and other blobs are a separate question. An open driver does not license its firmware. Leave unclear redistribution rights out of official images.
 
 ## AI-assisted code
@@ -306,6 +320,7 @@ Checked file by file on 2026-10-31. A header was added only where the file is on
 | `distro/users/` | MIT | Account changes for Login (`AccountAdmin`, `HomeLock`). The separate Users program was removed on 30 Nov 2026; Users and Accounts is the Settings page |
 | `distro/network/` | MIT | New IPv6 and Wi-Fi code. Four headers had said “Copyright 2026, R5OS” and MIT. That was R5’s own grant; the whole directory is MIT since 12 Nov 2026. They are compiled into `net_server`. Haiku’s `net_server` files stay MIT. The linked server is one combined work |
 | `distro/print/airprint/` | MIT | New print add-on, loaded by the print server |
+| `distro/rest/src/libs/print/libprint/JobSetupDlg.cpp` | MIT | Haiku's libprint print dialog, header kept (Y. Takagi); two fixes from IPP Everywhere are MIT snippets, copyright 2026 Il Felice (commit `2033b94`). Later steps of #5254 add MIT parts by Il Felice to the AirPrint driver, the IPP transport and print_server |
 | `distro/print/escpr/` | GPL-2.0-or-later (Epson's library, `EscprJob.c`) and MIT (R5's driver files) | Epson Inkjet print add-on; the add-on as a whole is GPL-2.0-or-later (`README.R5.md`) |
 | `distro/vboxclip/` | MIT | Separate COM1 clipboard program |
 | `distro/zeroconf/` | MIT | New mDNS code |

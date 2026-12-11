@@ -783,7 +783,8 @@ InsertR5Contributors(HyperTextView* view, const TextColors& colors)
 			"Mas Ahmad Muhammad, Bryan Irvine, duncanmcqueen, idumych, "
 			"Felipe De Bene\n"
 		"air/OS: jmgasper, Felipe De Bene, Ian\n"
-		"haiku-pi: Witold Bołt\n\n");
+		"haiku-pi: Witold Bołt\n"
+		"IPP Everywhere: Il Felice\n\n");
 }
 // SPDX-SnippetEnd
 
