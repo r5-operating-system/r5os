@@ -91,6 +91,70 @@ typedef struct r5_gpu_backend_ops {
 				uint8_t** cpuOut);
 	/* Interrupt counters (MSI and EOP) for timeout diagnostics. */
 	void		(*irq_counts)(uint32_t* msi, uint32_t* eop);
+
+	/* Intel GPU plan, step I2a: what the core used to take from AMD
+	 * headers. The core is vendor-neutral from here on; the driver that
+	 * fills this table decides these. Each entry may be null unless the
+	 * line says otherwise. The core no longer calls file_vm_init,
+	 * file_vm_free, set_file_root, set_shared_root or touch_root; the
+	 * AMD backend uses them inside the entries below. The vendor driver
+	 * also defines gpu_cache_log_settings() (r5_gpu_internal.h), which
+	 * reads its own settings file. */
+
+	/* The start of every line the core prints, without the colon:
+	 * "radeon_hd" on AMD, so the AMD log stays the same. Null prints
+	 * "r5gpu". */
+	const char*	(*log_prefix)(void);
+	/* 1 when [va, va + bytes) is a page-aligned range the address space
+	 * may map (the vendor's VA layout and its reserved ranges). Null
+	 * refuses every range. */
+	int			(*va_fits)(uint64_t va, uint64_t bytes);
+	/* The pages a job buffer of dwords at va covers, first and last
+	 * page, under the vendor's job-buffer rules. 0 refuses the buffer. */
+	int			(*ib_span)(uint64_t va, uint32_t dwords, uint64_t* first,
+				uint64_t* last);
+	/* Walks one job buffer the CPU wrote and calls follow once for
+	 * each job buffer it chains to, until follow has returned 1 as
+	 * often as the vendor allows. Only for the CPU cache flush before
+	 * the submit; null flushes no chained buffer. */
+	void		(*ib_children)(const uint32_t* words, uint32_t dwords,
+				int (*follow)(void* cookie, uint64_t childVa,
+					uint32_t childDwords),
+				void* cookie);
+	/* A per-file address space: the vendor allocates its page table
+	 * and where those pages come from (on AMD 1024 pages, from the VRAM
+	 * reserve). *pages is the number counted against the file. NULL is
+	 * out of memory. destroy frees all of it. With the GPU lock. */
+	void*		(*file_vm_create)(uint32_t* pages);
+	void		(*file_vm_destroy)(void* vm);
+	/* Page-table pages an address space uses now (GET_COUNTERS and the
+	 * file's VRAM limit). */
+	uint32_t	(*vm_pages)(void* vm);
+	/* The hardware ID of the shared address space, for every job that
+	 * does not run in a file's own address space (VMID 1 on AMD). */
+	uint32_t	(*as_shared_id)(void);
+	/* Makes a file's address space the one the next submit uses, and
+	 * returns its hardware ID (a VMID on AMD), 0 when none is free.
+	 * owner is the core's number of that file tree, retired the last
+	 * sequence seen, tlbSeq the tree's count of page-table changes.
+	 * After the submit, as_unbind with submitted 1 and its sequence,
+	 * or with submitted 0 when the submit failed. With the GPU lock. */
+	uint32_t	(*as_bind)(void* vm, uint32_t owner, uint64_t retired,
+				uint64_t tlbSeq);
+	void		(*as_unbind)(int submitted, uint64_t sequence);
+	/* The owner's tree is gone: its IDs whose jobs retired by retired
+	 * are free again. */
+	void		(*as_release)(uint32_t owner, uint64_t retired);
+	/* The highest sequence a job of owner still holds an ID for, 0 when
+	 * none. A tree is not freed before that job retires. */
+	uint64_t	(*as_busy_until)(uint32_t owner);
+	/* After a GPU reset: every ID flushes on its next use. */
+	void		(*as_after_reset)(void);
+	/* The ring had no room for longer than the wait allows, and
+	 * gpu_debug is on: the vendor logs what it sees. */
+	void		(*room_debug)(void);
+	/* The interrupt counters for R5_GPU_IH_COUNTS. */
+	void		(*ih_counts)(uint32_t* msi, uint32_t* early, uint32_t* eop);
 } r5_gpu_backend_ops;
 
 extern r5_gpu_backend_ops gR5GpuOps;
