@@ -43,6 +43,7 @@
 #include <StringView.h>
 
 #include <TextControl.h>
+#include <TimeFormat.h>
 #include <UserCard.h>
 #include <UserListItem.h>
 #include <Window.h>
@@ -863,13 +864,22 @@ LoginView::PrepareForSignIn()
 void
 LoginView::Pulse()
 {
-	time_t now = time(NULL);
-	struct tm local;
-	localtime_r(&now, &local);
-	char buffer[64];
-	strftime(buffer, sizeof(buffer), "%H:%M", &local);
-	if (strcmp(fClockView->Text(), buffer) != 0)
-		fClockView->SetText(buffer);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The short time of the computer's own Locale setting, 12- or 24-hour,
+	// like the Deskbar clock (issue #5221). Login is uid 0, so the default
+	// locale is root's "Locale settings"; LoginApp refreshes it on
+	// B_LOCALE_CHANGED. A new BTimeFormat each time picks that up.
+	BTimeFormat format;
+	BString text;
+	if (format.Format(text, time(NULL), B_SHORT_TIME_FORMAT) != B_OK
+		|| text.Length() == 0) {
+		return;
+	}
+	if (text != fClockView->Text())
+		fClockView->SetText(text.String());
+// SPDX-SnippetEnd
 }
 
 
