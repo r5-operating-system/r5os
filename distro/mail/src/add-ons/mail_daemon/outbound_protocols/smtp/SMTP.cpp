@@ -234,7 +234,12 @@ has_extension(const BString& reply, const char* name)
 }
 
 
-//! Wipes a string that held a password or a value made from one.
+/*!	Wipes a string that held a password or a value made from one. Only for
+	a string that alone holds its buffer and was never grown: BString is
+	copy-on-write, and a grown string freed its earlier buffer unwiped
+	(lead review F3, 11 Dec 2026). A secret that is put together goes in a
+	BSecureBuffer.
+*/
 static void
 wipe_string(BString& text)
 {
@@ -795,10 +800,24 @@ SMTPProtocol::Login(const char *_login, const char *password)
 		rawResponse << ",digest-uri=" << '"' << digestUriValue << '"';
 		char sum[17], hex_digest2[33];
 		BString a1,a2,kd;
-		BString t1 = BString(login) << ":"
-				<< challengeMap["realm"] << ":"
-				<< password;
-		MD5Sum(sum, (unsigned char*)t1.String(), t1.Length());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// user:realm:password, put together once in a buffer of its exact
+		// size that is wiped (lead review F3).
+		const BString& realm = challengeMap["realm"];
+		size_t t1Length = loginlen + 1 + realm.Length() + 1 + passlen;
+		BSecurityKit::BSecureBuffer t1;
+		if (t1.Allocate(t1Length) != B_OK)
+			return B_NO_MEMORY;
+		uint8* t1Data = t1.Data();
+		memcpy(t1Data, login, loginlen);
+		t1Data[loginlen] = ':';
+		memcpy(t1Data + loginlen + 1, realm.String(), realm.Length());
+		t1Data[loginlen + 1 + realm.Length()] = ':';
+		memcpy(t1Data + loginlen + 2 + realm.Length(), password, passlen);
+		MD5Sum(sum, t1Data, t1Length);
+// SPDX-SnippetEnd
 		a1 << sum << ":" << challengeMap["nonce"] << ":" << cnonce;
 		MD5Digest(hex_digest, (unsigned char*)a1.String(), a1.Length());
 		a2 << "AUTHENTICATE:" << digestUriValue;
@@ -810,7 +829,7 @@ SMTPProtocol::Login(const char *_login, const char *password)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		wipe_string(t1);
+		t1.Wipe();
 		BSecurityKit::BSecureBuffer::WipeMemory(sum, sizeof(sum));
 // SPDX-SnippetEnd
 
@@ -931,34 +950,43 @@ SMTPProtocol::Login(const char *_login, const char *password)
 		// format is:
 		// 	authenticateID + \0 + username + \0 + password
 		// 	(where authenticateID is always empty !?!)
-		BString preResponse, postResponse;
-		char *stringPntr;
-		ssize_t encodedLength;
-		stringPntr = preResponse.LockBuffer(loginlen + passlen + 3);
-			// +3 to make room for the two \0-chars between the tokens and
-			// the final delimiter added by sprintf().
-		sprintf (stringPntr, "%c%s%c%s", 0, login, 0, password);
-		preResponse.UnlockBuffer(loginlen + passlen + 2);
-			// +2 in order to leave out the final delimiter (which is not part
-			// of the string).
-		stringPntr = postResponse.LockBuffer(preResponse.Length() * 3);
-		encodedLength = ::encode_base64(stringPntr, preResponse.String(),
-			preResponse.Length(), true /* headerMode */);
-		stringPntr[encodedLength] = 0;
-		postResponse.UnlockBuffer();
-		postResponse.Prepend("AUTH PLAIN ");
-		postResponse << CRLF;
-
-		SendCommand(postResponse.String());
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		// The NUL bytes in the middle: wipe the whole buffer.
-		int32 plainLength = loginlen + passlen + 2;
-		BSecurityKit::BSecureBuffer::WipeMemory(
-			preResponse.LockBuffer(plainLength), plainLength);
-		preResponse.UnlockBuffer(0);
-		wipe_string(postResponse);
+		// Both buffers of their exact size, wiped after the send: a BString
+		// that grows (Prepend, <<) freed its earlier buffer with the
+		// encoded password in it (lead review F3, 11 Dec 2026).
+		size_t plainLength = loginlen + passlen + 2;
+		BSecurityKit::BSecureBuffer plain;
+		if (plain.Allocate(plainLength) != B_OK)
+			return B_NO_MEMORY;
+		uint8* plainData = plain.Data();
+		plainData[0] = '\0';
+		memcpy(plainData + 1, login, loginlen);
+		plainData[1 + loginlen] = '\0';
+		memcpy(plainData + 2 + loginlen, password, passlen);
+
+		static const char kPlainCommand[] = "AUTH PLAIN ";
+		size_t prefixLength = sizeof(kPlainCommand) - 1;
+		// encode_base64() writes at most 4 bytes for 3, plus its own end.
+		size_t commandSize = prefixLength + (plainLength + 2) / 3 * 4 + 8;
+		BSecurityKit::BSecureBuffer command;
+		if (command.Allocate(commandSize) != B_OK)
+			return B_NO_MEMORY;
+		char* commandData = (char*)command.Data();
+		memcpy(commandData, kPlainCommand, prefixLength);
+		ssize_t encodedLength = ::encode_base64(commandData + prefixLength,
+			(const char*)plainData, plainLength, true /* headerMode */);
+		plain.Wipe();
+		if (encodedLength < 0)
+			return B_ERROR;
+		size_t end = prefixLength + encodedLength;
+		commandData[end++] = '\r';
+		commandData[end++] = '\n';
+		commandData[end] = '\0';
+
+		SendCommand(commandData);
+		command.Wipe();
 // SPDX-SnippetEnd
 
 		const char *res = fLog.String();

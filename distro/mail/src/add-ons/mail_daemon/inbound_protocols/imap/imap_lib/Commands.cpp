@@ -165,25 +165,62 @@ LoginCommand::LoginCommand(const char* user, const char* password)
 	fUser(user),
 	fPassword(password)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fContinued = false;
+// SPDX-SnippetEnd
 }
 
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+bool
+LoginCommand::TakeContinuation()
+{
+	bool continued = fContinued;
+	fContinued = false;
+	return continued;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	True when \a text can be an IMAP quoted string (RFC 3501, 9:
+	QUOTED-CHAR is a 7-bit character other than CR and LF).
+*/
+bool
+is_quotable(const char* text)
+{
+	if (text == NULL)
+		return true;
+	for (const uint8* c = (const uint8*)text; *c != '\0'; c++) {
+		if (*c >= 0x80 || *c == '\r' || *c == '\n')
+			return false;
+	}
+	return true;
+}
+
+
 /*!	Appends \a text as an IMAP quoted string (RFC 3501, 4.3): '\\' and '"'
 	escaped. A line break or a NUL byte cannot be in one and would end the
 	command: false, and the command is not sent (code review S7, Dec 2026).
+	Nor can an 8-bit byte (lead review F2, 11 Dec 2026): a mailbox name is
+	modified UTF-7 here (RFC3501Encoding), so one means a name that was not
+	encoded, and the command is not sent either.
 */
 bool
 append_quoted(BString& command, const char* text)
 {
 	if (text == NULL)
 		text = "";
+	if (!is_quotable(text))
+		return false;
 	command << '"';
 	for (const char* c = text; *c != '\0'; c++) {
-		if (*c == '\r' || *c == '\n')
-			return false;
 		if (*c == '\\' || *c == '"')
 			command << '\\';
 		command << *c;
@@ -193,6 +230,12 @@ append_quoted(BString& command, const char* text)
 }
 
 
+/*!	Wipes \a string. Only for a string that alone holds its buffer: one
+	filled by a single assignment and never copied, so LockBuffer() makes no
+	private copy, and never grown, so no earlier buffer with the secret was
+	freed (lead review F3, 11 Dec 2026). A secret that is put together goes
+	in a BSecureBuffer instead.
+*/
 void
 wipe_string(BString& string)
 {
@@ -214,27 +257,26 @@ LoginCommand::CommandString()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// A password with '"' or '\\' logs in; one with a line break does not
-	// become a second command (code review S7).
-	BString command = "LOGIN ";
-	if (!append_quoted(command, fUser)) {
-		wipe_string(command);
-		return "";
-	}
-	command << ' ';
-	if (!append_quoted(command, fPassword)) {
-		wipe_string(command);
-		return "";
-	}
+	// Protocol::_Login() sends the login: a user name or password with
+	// 8-bit characters as a literal, the whole command in a BSecureBuffer
+	// (lead review F2, F3). A BString would leave copies of the password.
+	return "";
 // SPDX-SnippetEnd
-
-	return command;
 }
 
 
 bool
 LoginCommand::HandleUntagged(Response& response)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// "+": the server waits for the literal (lead review F2).
+	if (response.IsContinuation()) {
+		fContinued = true;
+		return true;
+	}
+// SPDX-SnippetEnd
 	if (!response.EqualsAt(0, "OK") || !response.IsListAt(1, '['))
 		return false;
 
@@ -877,9 +919,15 @@ ListCommand::_Command() const
 
 
 SubscribeCommand::SubscribeCommand(const char* mailboxName)
-	:
-	fMailboxName(mailboxName)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The name as the person sees it, encoded like SELECT's (a raw UTF-8
+	// name is not a quoted string, lead review F2).
+	RFC3501Encoding encoding;
+	fMailboxName = encoding.Encode(mailboxName);
+// SPDX-SnippetEnd
 }
 
 
@@ -901,9 +949,13 @@ SubscribeCommand::CommandString()
 
 
 UnsubscribeCommand::UnsubscribeCommand(const char* mailboxName)
-	:
-	fMailboxName(mailboxName)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	RFC3501Encoding encoding;
+	fMailboxName = encoding.Encode(mailboxName);
+// SPDX-SnippetEnd
 }
 
 
@@ -926,10 +978,15 @@ UnsubscribeCommand::CommandString()
 
 GetQuotaCommand::GetQuotaCommand(const char* mailboxName)
 	:
-	fMailboxName(mailboxName),
 	fUsedStorage(0),
 	fTotalStorage(0)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	RFC3501Encoding encoding;
+	fMailboxName = encoding.Encode(mailboxName);
+// SPDX-SnippetEnd
 }
 
 
