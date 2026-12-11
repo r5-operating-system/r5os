@@ -204,6 +204,11 @@ air/OS (airos-works/haiku), copyright jmgasper:
 Location: `distro/kernel/src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.cpp`.
 
 The file is Haiku's USB disk driver. Copyright the Haiku authors named in the file. License: MIT. One block is haiku-pi `d3cc8e3fd1` (star row 54): the I/O schedulers are deleted before the device lock is taken, and a removed disk's queued transfer returns at once. Copyright 2026 Witold Bołt. The snippet is MIT, like the file. The Haiku header stays.
+### Intel display driver (intel_extreme)
+
+Location: `distro/graphics/src/add-ons/kernel/drivers/graphics/intel_extreme/intel_extreme.cpp` and `intel_extreme_private.h`.
+
+The files are Haiku's Intel display driver. Copyright the Haiku authors named in the files. License: MIT. The blocks marked with Kevin Adams (RenkuOS) are the `intel_extreme` part of RenkuOS `dd4c1fd9c7` ("check user pointers and stop trusting shared graphics areas", co-authored by wainohito): a program cannot free the driver's own ring, cursor and overlay memory, and the vblank semaphore is not read back from the shared area. Copyright 2026 Kevin Adams. The snippets are MIT, like the files. The Haiku headers stay. `scripts/apply-intel-extreme.py` copies these files.
 ### BFS mount cleanup
 
 Location: `distro/kernel/src/add-ons/kernel/file_systems/bfs/Volume.cpp`.
