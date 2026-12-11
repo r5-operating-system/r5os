@@ -1,0 +1,46 @@
+intel_i915_query() and anv_gem_handle_to_fd() return -errno, which is
+positive on Haiku, and their callers test < 0. A failed query would then pass
+as an empty answer, and a failed export as a file descriptor. Same fault as
+haiku-errno-nonzero.patch for RADV. ANV's other -errno results
+(anv_gem_set_context_param) are tested against 0 and are unchanged.
+
+diff --git a/src/intel/common/i915/intel_gem.h b/src/intel/common/i915/intel_gem.h
+--- a/src/intel/common/i915/intel_gem.h
++++ b/src/intel/common/i915/intel_gem.h
+@@ -107,7 +107,8 @@ intel_i915_query_alloc(int fd, uint64_t query_id, int32_t *query_length)
+ 
+    int32_t length = 0;
+    int ret = intel_i915_query(fd, query_id, NULL, &length);
+-   if (ret < 0)
++   /* intel_i915_query returns -errno, which is positive on Haiku. */
++   if (ret != 0)
+       return NULL;
+ 
+    void *data = calloc(1, length);
+@@ -117,7 +118,7 @@ intel_i915_query_alloc(int fd, uint64_t query_id, int32_t *query_length)
+ 
+    ret = intel_i915_query(fd, query_id, data, &length);
+    assert(ret == 0); /* We should have caught the error above */
+-   if (ret < 0) {
++   if (ret != 0) {
+       free(data);
+       return NULL;
+    }
+diff --git a/src/intel/vulkan/anv_gem.c b/src/intel/vulkan/anv_gem.c
+--- a/src/intel/vulkan/anv_gem.c
++++ b/src/intel/vulkan/anv_gem.c
+@@ -74,7 +74,14 @@ anv_gem_handle_to_fd(struct anv_device *device, uint32_t gem_handle)
+ 
+    int ret = intel_ioctl(device->fd, DRM_IOCTL_PRIME_HANDLE_TO_FD, &args);
+    if (ret == -1)
++#if defined(__HAIKU__)
++      /* -errno is positive on Haiku and the callers test < 0. errno stays
++       * set for their %m.
++       */
++      return -1;
++#else
+       return -errno;
++#endif
+ 
+    return args.fd;
+ }

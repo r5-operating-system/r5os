@@ -13,6 +13,9 @@ LIBS = [
 BINARIES = [
     ROOT / "mesa-build/mesa-26.3.2/build-radv/src/amd/vulkan/libvulkan_radeon.so",
     ROOT / "mesa-build/mesa-26.3.2/build-radv/src/gallium/targets/lavapipe/libvulkan_lvp.so",
+    # ANV (Intel, step I3b of docs/design/INTEL-GPU-PLAN.md). It has no
+    # libdrm library of its own: every i915 request goes through drmIoctl.
+    ROOT / "mesa-build/mesa-26.3.2/build-radv/src/intel/vulkan/libvulkan_intel.so",
 ]
 
 
@@ -147,6 +150,19 @@ def main():
         if "0xc0086441" in text:
             print("gem mmap 0xc0086441 still in libvulkan_radeon.so")
             return 1
+    # ANV: haiku-anv-intel-ioctl.patch makes intel_ioctl() call drmIoctl,
+    # and haiku-anv-bo-cpu-map.patch maps buffers with r5_bo_cpu_map. If
+    # either import is absent, a patch did not reach the build. A direct
+    # ioctl would already have failed above.
+    anv = BINARIES[2]
+    if anv.exists():
+        names = set(undefined(anv))
+        for sym in ("drmIoctl", "r5_bo_cpu_map"):
+            if sym not in names:
+                print(f"{anv.name} does not import {sym}: an ANV patch is missing")
+                return 1
+        if "r5_bo_cpu_map" not in exports:
+            missing.append(f"{anv.name} r5_bo_cpu_map")
     if missing:
         print("missing")
         print("\n".join(missing))
