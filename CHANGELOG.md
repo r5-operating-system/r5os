@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - Updates: package names with a dot (libavif1.0) are taken (#5251)
+
+- **Problem:** the update service refused a whole `channel.json` when one package name had a dot, and `publish-release.py prepare` stopped on "libavif1.0-1.4.2-1-x86_64.hpkg has no valid package name". Both allowed only `[a-z0-9_]`. Alpha 1 went out with `--no-update` because of it.
+- **What changed:** Haiku's own rule (`BPackageInfo::Parser::_IsValidResolvableName()`, `PackageInfoParser.cpp`) refuses only `-`, `/`, `<`, `>`, `=`, `!` and white space. A channel's package name must also be the start of its file name, whose check stays as strict as it was. So `valid_package_name()` in `Channel.cpp`, `PACKAGE_NAME` in `publish-release.py` and in `x1-channel.py` now take letters (both cases), digits, `_`, `.`, `~` and `+`, not starting with `.`. That is a subset of Haiku's rule. The rest of the path uses the name only to match the active package (`BPackageInfo::Name()`) and to make `<name>-<build id>.hpkg`, which the file-name characters already cover. `docs/LIBR5.md` says so.
+- **Limits:** Alpha 1 installs keep the old service and will refuse a channel that lists `libavif1.0`. Whether the next channel leaves such packages out for them, or they get the fix another way first, is the owner's choice (open on #5251).
+- **Tested:** `py_compile` of both scripts and the regex against `libavif1.0`, `gcc_syslibs`, `.x`, `a-b`, `a/b`, `..`. The C++ is not compiled, no QEMU run, no channel published.
 ## 2026-12-11 - System: the safe video mode shortcut starts screenmode without a shell (#5048)
 
 - **Problem:** installer security audit L7 (#5048): no `system()` in root programs. The installer's finish steps were fixed on 9 Dec: `makebootable` runs with `load_image()` by its full path, and `create_directory()`, `r5_admin_replace_file()` and `unlink()` replace `mkdir -p`, `echo >` and `rm -f`; `WorkerThread.cpp` has no `system()` left. The search of the other R5 root programs found one more call: app_server (uid 0) ran `system("screenmode --fall-back &")` for Shift+Command+Control+Escape, through `/bin/sh` and a `PATH` lookup.
