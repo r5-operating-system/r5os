@@ -155,6 +155,9 @@ typedef struct r5_gpu_backend_ops {
 	void		(*room_debug)(void);
 	/* The interrupt counters for R5_GPU_IH_COUNTS. */
 	void		(*ih_counts)(uint32_t* msi, uint32_t* early, uint32_t* eop);
+	/* Page-table pages an address space can hold at most, for the
+	 * "page table pool full" line next to vm_pages. */
+	uint32_t	(*vm_capacity)(void* vm);
 } r5_gpu_backend_ops;
 
 extern r5_gpu_backend_ops gR5GpuOps;

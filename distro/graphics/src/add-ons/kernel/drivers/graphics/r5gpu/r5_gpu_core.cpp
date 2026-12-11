@@ -228,6 +228,15 @@ gpu_hw_vm_pages(r5_gpu_space* vm)
 }
 
 
+static uint32
+gpu_hw_vm_capacity(r5_gpu_space* vm)
+{
+	if (vm == NULL || gR5GpuOps.vm_capacity == NULL)
+		return 0;
+	return gR5GpuOps.vm_capacity(vm->vm);
+}
+
+
 static bool
 gpu_hw_flush()
 {
@@ -1934,7 +1943,8 @@ gpu_va_map_copied(gpu_client* client, const r5_gpu_va* copied)
 			}
 			if (!gpu_hw_map(gpu_vm(client), in.gpu_va + page, pte)) {
 				gpu_dprintf("page table pool full used %" B_PRIu32 " of %"
-					B_PRIu32 "\n", gpu_vm(client)->used, gpu_vm(client)->capacity);
+					B_PRIu32 "\n", gpu_hw_vm_pages(gpu_vm(client)),
+					gpu_hw_vm_capacity(gpu_vm(client)));
 				gpu_va_clear(gpu_vm(client), in.gpu_va, page);
 				return gpu_refuse("VA_MAP", "pte", B_NO_MEMORY, in.handle,
 					bo->backing->domain, bo->backing->bytes, in.gpu_va + page, in.bo_offset,
@@ -1987,8 +1997,9 @@ gpu_va_map_copied(gpu_client* client, const r5_gpu_va* copied)
 					uint64 pte = gR5GpuOps.encode_pte(address, flags, 1);
 					if (!gpu_hw_map(gpu_vm(client), in.gpu_va + filled, pte)) {
 						gpu_dprintf("page table pool full used %" B_PRIu32
-							" of %" B_PRIu32 "\n", gpu_vm(client)->used,
-							gpu_vm(client)->capacity);
+							" of %" B_PRIu32 "\n",
+							gpu_hw_vm_pages(gpu_vm(client)),
+							gpu_hw_vm_capacity(gpu_vm(client)));
 						gpu_va_clear(gpu_vm(client), in.gpu_va, filled);
 						return gpu_refuse("VA_MAP", "pte", B_NO_MEMORY,
 							in.handle, bo->backing->domain, bo->backing->bytes,

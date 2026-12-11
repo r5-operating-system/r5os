@@ -2127,6 +2127,13 @@ amd_vm_pages(void* vm)
 
 
 static uint32
+amd_vm_capacity(void* vm)
+{
+	return vm != NULL ? ((r5_vm*)vm)->capacity : 0;
+}
+
+
+static uint32
 amd_as_shared_id(void)
 {
 	return 1;
@@ -2507,7 +2514,8 @@ r5_gpu_backend_ops gR5GpuOps = {
 	amd_as_busy_until,
 	amd_as_after_reset,
 	amd_room_debug,
-	amd_ih_counts
+	amd_ih_counts,
+	amd_vm_capacity
 };
 
 
