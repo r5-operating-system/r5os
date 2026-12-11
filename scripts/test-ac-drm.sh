@@ -4,7 +4,7 @@ ROOT=/home/nickr/r5os
 LIBDRM=$ROOT/src-third/libdrm-2.4.134
 MESA=$ROOT/mesa-build/mesa-26.3.2
 MESON=$ROOT/mesa-build/meson-1.7.0/meson.py
-WIN=/mnt/c/Users/nickr/Projects/R5OS
+WIN="$(cd "$(dirname "$0")/.." && pwd)"
 export PATH="$ROOT/mesa-build:$PATH"
 if [[ ! -f $LIBDRM/build-host/build.ninja ]]; then
 	rm -rf "$LIBDRM/build-host"
@@ -42,6 +42,6 @@ gcc -std=c11 -O2 -DR5_HOST_TEST -D_GNU_SOURCE \
 gcc -o /tmp/test-ac-drm \
 	/tmp/ac_linux_drm.o /tmp/test-ac-drm.o /tmp/test-r5-libdrm.o \
 	/tmp/r5_translate.o \
-	"$LIBDRM"/build-host/amdgpu/libdrm_amdgpu.so.1.124.0.p/*.o \
+	"$LIBDRM"/build-host/amdgpu/libdrm_amdgpu.so.1.134.0.p/*.o \
 	-lpthread -lm
 /tmp/test-ac-drm
