@@ -150,7 +150,7 @@ License: BSD-2-Clause, BSD-3-Clause, CC0-1.0, Zlib, bzip2-1.0.6, 0BSD
 Source: https://www.libarchive.org
 
 # libdrm
-The GPU access library for Mesa: libdrm 2.4.124. Copyright 1999 Precision Insight, Inc., 2000 VA Linux Systems, Inc., 2014 Advanced Micro Devices, Inc.
+The GPU access library for Mesa: libdrm 2.4.134. Copyright 1999 Precision Insight, Inc., 2000 VA Linux Systems, Inc., 2014 Advanced Micro Devices, Inc.
 
 License: MIT
 Source: https://gitlab.freedesktop.org/mesa/drm
@@ -168,7 +168,7 @@ License: Zlib
 Source: https://github.com/libharu/libharu
 
 # LLVM
-The shader compiler library of Mesa (libLLVM.so.21.1). Copyright 2003-2025 University of Illinois at Urbana-Champaign.
+The shader compiler library of Mesa (libLLVM.so.23.1). Copyright 2003-2026 University of Illinois at Urbana-Champaign.
 
 License: Apache-2.0 WITH LLVM-exception
 Source: https://llvm.org
@@ -186,7 +186,7 @@ License: LICENCE.mediatek
 Source: https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git
 
 # Mesa
-OpenGL and Vulkan: Mesa 25.3.6 with llvmpipe, Lavapipe, RADV and Zink. Copyright Brian Paul and others; RADV 2016 Red Hat and Bas Nieuwenhuizen, based in part on 2015 Intel Corporation; Lavapipe 2019 Red Hat; Zink 2018 Collabora Ltd.
+OpenGL and Vulkan: Mesa 26.3.2 with llvmpipe, Lavapipe, RADV and Zink. Copyright Brian Paul and others; RADV 2016 Red Hat and Bas Nieuwenhuizen, based in part on 2015 Intel Corporation; Lavapipe 2019 Red Hat; Zink 2018 Collabora Ltd.
 
 License: MIT
 Source: https://www.mesa3d.org

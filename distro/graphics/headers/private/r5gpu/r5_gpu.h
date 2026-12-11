@@ -191,7 +191,9 @@ typedef struct {
 #define R5_AMDGPU_HW_IP_COUNT 10u
 #define R5_AMDGPU_FW_COUNT 32u
 
-/* Layout matches struct drm_amdgpu_info_device in libdrm 2.4.124. */
+/* Layout matches struct drm_amdgpu_info_device in libdrm 2.4.124, up to
+ * csa_alignment. libdrm 2.4.134 adds userq_ip_mask after it, which the
+ * library leaves 0 (no user queues). */
 typedef struct {
 	uint32_t	device_id;
 	uint32_t	chip_rev;

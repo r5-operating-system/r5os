@@ -16,3 +16,12 @@ done
 . "$HERE/build-lock.sh"
 "$HERE/apply-overlay.sh" || exit 1
 "$HERE/jam-r5-raw.sh" "$@"
+build_exit=$?
+# After a good build, still under the lock: remove attribute directories
+# of files that no longer exist (#5286). A failure here only warns.
+if [[ "$build_exit" -eq 0 ]]; then
+	nice -n 19 ionice -c 3 python3 "$HERE/clean-build-attributes.py" \
+		"$HERE/../haiku" ||
+		echo "build-locked: attribute cleanup failed, the build is fine" >&2
+fi
+exit "$build_exit"

@@ -210,7 +210,7 @@ The goal: a new Mesa is a small change and not a project, and a mismatch shows u
 | R5 GPU interface | `R5_GPU_API_MAJOR.MINOR` in the kernel header | Additive. A breaking change raises `MAJOR` |
 | R5 DRM library | Its own version, plus the lowest supported `R5_GPU_API` | Supports at least the current and the previous `MINOR` |
 | Mesa (RADV, Zink, llvmpipe, Lavapipe) | Pin with version and sha256 of the source tarball | One pin per R5 release |
-| Vulkan loader, libglvnd, LLVM | Pins in `distro/packages/packages.sha256`, packages as GitHub Release assets (now Mesa 25.3.6, loader 1.4.367, libglvnd 1.7.0, LLVM 21.1.8) | Update together with Mesa when Mesa asks for it |
+| Vulkan loader, libglvnd, LLVM | Pins in `distro/packages/packages.sha256`, packages as GitHub Release assets (now Mesa 26.3.2, libdrm 2.4.134, loader 1.4.367, libglvnd 1.7.0, LLVM 23.1.6 from HaikuPorts via `distro/mesa/setup-llvm.sh`) | Update together with Mesa when Mesa asks for it |
 | Skia | Commit hash and date in `distro/skia/pins.sh` (now `chrome/m158`, `707e33875f`, 13 Nov 2026) | One pin per R5 release; static, only in app_server; update with the steps below |
 
 A **compatibility table** in this document (or a separate `distro/gpu/COMPAT` file) records per R5 release which Mesa pin, which library version and which `R5_GPU_API` belong together, and on which machine that was tested.
@@ -286,7 +286,9 @@ M4 in more detail, in the order of the work: the vendor-neutral R5 GPU interface
 
 ## Intel (second vendor)
 
-The second reference machine is a **Lenovo X1 Carbon Gen 8** (10th-generation Core, Comet Lake). Its GPU is most likely Intel UHD Graphics, Gen 9.5; that is confirmed only by the PCI ID on the first boot. The Wi-Fi is most likely an Intel AX201.
+The second reference machine is a **Lenovo X1 Carbon Gen 8** (10th-generation Core, Comet Lake). The first boot (11 Dec 2026) recorded the GPU as `8086:9b41`, Comet Lake-U GT2, Intel UHD Graphics (graphics version 9), and the Wi-Fi as an Intel AX201 (`02f0`).
+
+The work plan, with the Linux reference, the mapping of ANV's i915 calls onto the R5 GPU interface, the steps and their tests, is `docs/design/INTEL-GPU-PLAN.md` (11 Dec 2026). The route is R5's own interface layer, as on AMD: no port of Linux's i915 (owner, 11 Dec 2026).
 
 Why it fits the plan:
 
@@ -296,12 +298,14 @@ Why it fits the plan:
 
 The work, after M4 on AMD:
 
-| # | Step | Proof |
-|---|---|---|
-| I0 | Boot R5 on the X1 Carbon | The PCI IDs of GPU, Wi-Fi and audio are recorded; what `intel_extreme` and the Wi-Fi driver do is recorded |
-| I1 | Intel ring and fence in `intel_extreme` | A batch buffer writes a known value and a fence lands, opt-in like `gfx9_ring` |
-| I2 | The R5 GPU interface on Intel | The common calls work unchanged; an Intel vendor block in `GET_INFO` |
-| I3 | The i915 front end in the R5 DRM library, and ANV | `vulkaninfo` names the Intel GPU; VulkanTeapot draws through ANV |
+| # | Step | Proof | Status |
+|---|---|---|---|
+| I0 | Boot R5 on the X1 Carbon | The PCI IDs of GPU, Wi-Fi and audio are recorded; what `intel_extreme` and the Wi-Fi driver do is recorded | done (11 Dec 2026, stick 1) |
+| T, K | The Linux reference trace on the X1; Mesa 26 checked and ANV's calls mapped | The trace folder; the mapping table in the plan | K done on paper (Mesa 26.3.2 still takes `9b41` in ANV). T recorded on 11 Dec 2026 (`generated/trace-x1-gpu-1`: mmiotrace of i915, `enable_guc=0`, ANV `CML GT2` with `vkcube` on the display), decoded into the plan's step T |
+| I1 | Intel ring and fence in `intel_extreme` (I1a: the driver copied into `distro/`, the legacy ring off, #5280) | A batch buffer writes a known value and a fence lands, opt-in like `gfx9_ring` | open |
+| I2 | The R5 GPU interface on Intel (I2a: the common core made vendor-neutral, proven unchanged on the 5625U) | The common calls work unchanged; an Intel vendor block in `GET_INFO` | open |
+| I3 | The i915 front end in the R5 DRM library, and ANV | `vulkaninfo` names the Intel GPU; VulkanTeapot draws through ANV | open (#5262) |
+| I4–I8 | Reset, stop at shutdown, power, the desktop on ANV, default | "From opt-in to default" for `9b41` | not in the plan's scope until the owner decides (the plan's decision 3, 11 Dec 2026) |
 
 Do not add Intel code before I0, and do not change shipped interface calls for Intel. A new need is a new call or a new field at the end.
 
@@ -331,7 +335,7 @@ R5 provides everything around that.
 
 **Phases:**
 1. **Within M5 and M6** (partly done): write the op contracts (required and optional), make the self-test stages vendor-neutral, and finish the diagnostic standard.
-2. **Before Intel step I0:** the template backend, the porting guide, and the Linux reference kit as a tool.
+2. **Before Intel step I0:** the template backend, the porting guide, and the Linux reference kit as a tool. Not done before I0. The Intel plan (11 Dec 2026, its decision 2, the lead's recommendation until the owner chooses): the reference kit is made fit for Intel as its step T, the porting guide is written during I1 to I3, and the template backend follows after Intel phase 1 (#4597).
 3. **Intel is built with the kit.** Intel is the proof that the kit works. Whatever is hard there is fixed in the kit, not only in the Intel driver.
 
 The same path serves a new AMD generation (for example GC 11 in the Ryzen 7640U, which needs its own backend with MES), and the ARM GPUs that other Haiku forks support (V3D, Mali, Adreno). Their drivers are a reference, not code to copy, as described in `docs/ROADMAP.md`. A new backend starts only when there is hardware to test it on.

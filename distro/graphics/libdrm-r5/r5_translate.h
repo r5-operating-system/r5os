@@ -9,6 +9,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <sys/types.h>
 
 struct _drmDevice;
 
@@ -19,6 +20,8 @@ struct _drmDevice;
 int r5_drm_ioctl(int fd, unsigned long request, void *arg, size_t size);
 int r5_drm_get_devices2(uint32_t flags, struct _drmDevice *devices[], int max_devices);
 int r5_drm_get_device2(int fd, uint32_t flags, struct _drmDevice **device);
+/* Mesa 26: the render node whose st_rdev is devid (drmGetDeviceFromDevId). */
+int r5_drm_get_device_from_devid(dev_t devid, uint32_t flags, struct _drmDevice **device);
 int r5_bo_cpu_map(int fd, unsigned int handle, void **cpu, int *area);
 int r5_bo_cpu_unmap(int fd, int area);
 
