@@ -5,6 +5,10 @@
  * Read-only snapshot of AMD hardware P-states and Intel HWP.
  * This file is linked into the kernel, so it stays MIT.
  * It does not write an MSR.
+ *
+ * Every MSR read here goes through x86_read_msr_safe() (issue #5259): a
+ * report that only exists for diagnosis must never stop a boot. A CPU that
+ * refuses a register shows "not readable" for it.
  */
 
 
@@ -23,9 +27,11 @@
 #include <smp.h>
 
 #include <fs/devfs.h>
+#include <util/AutoLock.h>
 
 #include <arch/x86/apic.h>
 #include <arch/x86/arch_cpu.h>
+#include <arch/x86/r5_msr.h>
 #include <arch/x86/timer.h>
 #include <r5_pstate_info.h>
 #include <arch/vm.h>
@@ -58,6 +64,21 @@ append(char* buffer, size_t capacity, size_t* used, const char* format, ...)
 }
 
 
+// Reads one MSR for the report. Returns false, and adds a "not readable"
+// line, when the CPU refused it.
+static bool
+read_msr(char* buffer, size_t capacity, size_t* used, const char* name,
+	uint32 msr, uint64* value)
+{
+	if (x86_read_msr_safe(msr, value) == B_OK)
+		return true;
+
+	append(buffer, capacity, used, "R5 CPU: %s (msr 0x%" B_PRIx32
+		") not readable\n", name, msr);
+	return false;
+}
+
+
 static bool
 zen_pstate_mhz(uint64 value, uint32* mhz)
 {
@@ -86,9 +107,13 @@ append_amd(char* buffer, size_t capacity, size_t* used, uint32 family)
 	if (!hardware && !cppc)
 		return;
 
-	if (hardware) {
-		uint64 limit = x86_read_msr(kAmdPStateLimit);
-		uint64 status = x86_read_msr(kAmdPStateStatus);
+	uint64 limit = 0;
+	uint64 status = 0;
+	if (hardware
+		&& read_msr(buffer, capacity, used, "pstate_limit", kAmdPStateLimit,
+			&limit)
+		&& read_msr(buffer, capacity, used, "pstate_status",
+			kAmdPStateStatus, &status)) {
 		uint32 current = uint32(status & 0x7);
 		append(buffer, capacity, used,
 			"R5 CPU: pstate_limit 0x%" B_PRIx64
@@ -97,7 +122,11 @@ append_amd(char* buffer, size_t capacity, size_t* used, uint32 family)
 
 		bool zen = family == 0x17 || family == 0x19;
 		for (uint32 index = 0; index < 8; index++) {
-			uint64 defined = x86_read_msr(MSR_F10H_PSTATEDEF(index));
+			uint64 defined = 0;
+			if (!read_msr(buffer, capacity, used, "pstate_def",
+					MSR_F10H_PSTATEDEF(index), &defined)) {
+				break;
+			}
 			if ((defined & PSTATEDEF_EN) == 0) {
 				append(buffer, capacity, used,
 					"R5 CPU: pstate %" B_PRIu32 " disabled raw 0x%"
@@ -124,11 +153,19 @@ append_amd(char* buffer, size_t capacity, size_t* used, uint32 family)
 		}
 	}
 
-	if (cppc) {
-		uint64 cap = x86_read_msr(MSR_AMD_CPPC_CAP1);
-		uint64 enable = x86_read_msr(MSR_AMD_CPPC_ENABLE);
-		uint64 request = x86_read_msr(MSR_AMD_CPPC_REQ);
-		uint64 cppcStatus = x86_read_msr(MSR_AMD_CPPC_STATUS);
+	uint64 cap = 0;
+	uint64 enable = 0;
+	uint64 request = 0;
+	uint64 cppcStatus = 0;
+	if (cppc
+		&& read_msr(buffer, capacity, used, "cppc_cap", MSR_AMD_CPPC_CAP1,
+			&cap)
+		&& read_msr(buffer, capacity, used, "cppc_enable",
+			MSR_AMD_CPPC_ENABLE, &enable)
+		&& read_msr(buffer, capacity, used, "cppc_request", MSR_AMD_CPPC_REQ,
+			&request)
+		&& read_msr(buffer, capacity, used, "cppc_status",
+			MSR_AMD_CPPC_STATUS, &cppcStatus)) {
 		append(buffer, capacity, used,
 			"R5 CPU: cppc_cap 0x%" B_PRIx64 " lowest %u low_nonlinear %u"
 			" nominal %u highest %u\n",
@@ -159,24 +196,47 @@ append_intel(char* buffer, size_t capacity, size_t* used)
 	if (!hwp)
 		return;
 
-	uint64 caps = x86_read_msr(IA32_MSR_HWP_CAPABILITIES);
-	uint64 enable = x86_read_msr(IA32_MSR_PM_ENABLE);
-	append(buffer, capacity, used,
-		"R5 CPU: hwp_caps 0x%" B_PRIx64 " highest %u guaranteed %u"
-		" efficient %u lowest %u\n",
-		caps,
-		unsigned(IA32_HWP_CAPS_HIGHEST_PERFORMANCE(caps)),
-		unsigned(IA32_HWP_CAPS_GUARANTEED_PERFORMANCE(caps)),
-		unsigned(IA32_HWP_CAPS_EFFICIENT_PERFORMANCE(caps)),
-		unsigned(IA32_HWP_CAPS_LOWEST_PERFORMANCE(caps)));
+	// IA32_PM_ENABLE first, as Linux does (intel_pstate.c,
+	// intel_pstate_hwp_is_enabled()). The Intel SDM (vol. 3B, "Enabling
+	// HWP") allows the other HWP registers only after HWP is enabled, so
+	// IA32_HWP_CAPABILITIES and IA32_HWP_REQUEST give a #GP before that.
+	// Linux reads them only after it wrote IA32_PM_ENABLE itself
+	// (intel_pstate_hwp_enable()) or found it set. Until the intel_pstates
+	// module enables HWP, this report only says so. Issue #5259: reading
+	// IA32_HWP_CAPABILITIES first stopped the boot on a 12th-gen Intel
+	// laptop, most likely one whose firmware leaves HWP off.
+	uint64 enable = 0;
+	if (!read_msr(buffer, capacity, used, "hwp_enable", IA32_MSR_PM_ENABLE,
+			&enable)) {
+		return;
+	}
 	append(buffer, capacity, used,
 		"R5 CPU: hwp_enable 0x%" B_PRIx64 "\n", enable);
-	if ((enable & 1) == 0)
+	if ((enable & 1) == 0) {
+		append(buffer, capacity, used,
+			"R5 CPU: hwp off, hwp_caps and hwp_request not read\n");
 		return;
+	}
 
-	uint64 request = x86_read_msr(IA32_MSR_HWP_REQUEST);
-	append(buffer, capacity, used,
-		"R5 CPU: hwp_request 0x%" B_PRIx64 "\n", request);
+	uint64 caps = 0;
+	if (read_msr(buffer, capacity, used, "hwp_caps",
+			IA32_MSR_HWP_CAPABILITIES, &caps)) {
+		append(buffer, capacity, used,
+			"R5 CPU: hwp_caps 0x%" B_PRIx64 " highest %u guaranteed %u"
+			" efficient %u lowest %u\n",
+			caps,
+			unsigned(IA32_HWP_CAPS_HIGHEST_PERFORMANCE(caps)),
+			unsigned(IA32_HWP_CAPS_GUARANTEED_PERFORMANCE(caps)),
+			unsigned(IA32_HWP_CAPS_EFFICIENT_PERFORMANCE(caps)),
+			unsigned(IA32_HWP_CAPS_LOWEST_PERFORMANCE(caps)));
+	}
+
+	uint64 request = 0;
+	if (read_msr(buffer, capacity, used, "hwp_request", IA32_MSR_HWP_REQUEST,
+			&request)) {
+		append(buffer, capacity, used,
+			"R5 CPU: hwp_request 0x%" B_PRIx64 "\n", request);
+	}
 }
 
 
@@ -223,11 +283,16 @@ format_report(char* buffer, size_t capacity)
 	}
 
 	if (x86_check_feature(IA32_FEATURE_APERFMPERF, FEATURE_6_ECX)) {
-		uint64 mperf = x86_read_msr(IA32_MSR_MPERF);
-		uint64 aperf = x86_read_msr(IA32_MSR_APERF);
-		append(buffer, capacity, &used,
-			"R5 CPU: mperf 0x%" B_PRIx64 " aperf 0x%" B_PRIx64 "\n",
-			mperf, aperf);
+		uint64 mperf = 0;
+		uint64 aperf = 0;
+		if (read_msr(buffer, capacity, &used, "mperf", IA32_MSR_MPERF,
+				&mperf)
+			&& read_msr(buffer, capacity, &used, "aperf", IA32_MSR_APERF,
+				&aperf)) {
+			append(buffer, capacity, &used,
+				"R5 CPU: mperf 0x%" B_PRIx64 " aperf 0x%" B_PRIx64 "\n",
+				mperf, aperf);
+		}
 	}
 
 	append(buffer, capacity, &used, "R5 CPU: no msr write\n");
@@ -330,6 +395,34 @@ r5_pstate_control(void* cookie, uint32 op, void* data, size_t length)
 		if (geteuid() != 0)
 			return B_NOT_ALLOWED;
 		return r5_wc_direct_map_selftest(48);
+	}
+	if (op == R5_PSTATE_MSR_FAULT_TEST) {
+		// Issue #5259: shows that a refused MSR comes back as an error.
+		// An AMD CPU refuses 0x771, so does an Intel CPU with HWP off, and
+		// QEMU with KVM should too (KVM has no HWP). QEMU without KVM may
+		// read 0 for an MSR it does not know.
+		if (geteuid() != 0)
+			return B_NOT_ALLOWED;
+		if (data == NULL || length < sizeof(r5_pstate_msr_probe)
+			|| !IS_USER_ADDRESS(data)) {
+			return B_BAD_ADDRESS;
+		}
+		r5_pstate_msr_probe probe = {};
+		probe.size = sizeof(probe);
+		probe.msr = IA32_MSR_HWP_CAPABILITIES;
+		uint64 value = 0;
+		{
+			// one CPU from the read to the CPU number
+			InterruptsLocker locker;
+			probe.status = x86_read_msr_safe(probe.msr, &value);
+			probe.cpu = uint32(smp_get_current_cpu());
+		}
+		probe.value = value;
+		dprintf("R5 CPU: msr fault test cpu %" B_PRIu32 " msr 0x%" B_PRIx32
+			" %s value 0x%" B_PRIx64 "\n", probe.cpu, probe.msr,
+			probe.status == B_OK ? "readable" : "refused, no panic",
+			probe.value);
+		return user_memcpy(data, &probe, sizeof(probe));
 	}
 	if (op != R5_PSTATE_GET_KERNEL_INFO)
 		return B_BAD_VALUE;
