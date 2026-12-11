@@ -82,6 +82,7 @@
 #include <ToolButton.h>
 #include <WindowEffects.h>
 
+#include <BMCPrivate.h>
 #include <MenuPrivate.h>
 #include <mail_util.h>
 
@@ -667,14 +668,19 @@ MainWindow::MainWindow(const BMessage& settings)
 	fSearchScope = new BMenuField("search scope", NULL, scopeMenu);
 	// One height for the field and the menu, both centred in the row (lead
 	// review of the search row, 11 Dec 2026). The compact BTextField is the
-	// height libr5ui gives a field beside a menu on a Settings page; the
-	// menu's item margins grow it to the same box. BTextField keeps a focus
-	// ring of floorf(2 * u + 0.5) inside its frame, BMenuField a margin of
-	// 2 (kVMargin), so the visible boxes are the frames less those.
+	// height libr5ui gives a field beside a menu on a Settings page.
+	// Both boxes are drawn by the control look's _DrawField() with the same
+	// inset: the field's from its bounds less its focus ring
+	// (floorf(2 * u + 0.5), TextField.cpp), the menu's from its menu bar's
+	// frame plus kVMargin (BMenuField::_DrawMenuBar()). So the bar is as
+	// tall as the field less both. The bar's height is the font's plus its
+	// item margins (BMenu::_ComputeRowLayout()); the extra goes half above
+	// and half below the label, so the label stays in the middle.
 	fSearch->SetCompact(true);
 	BMenuBar* scopeBar = fSearchScope->MenuBar();
-	float fieldBox = fSearch->MinSize().height - 2 * floorf(2 * u + 0.5f);
-	float extra = fieldBox - scopeBar->MinSize().height;
+	float ring = floorf(2 * u + 0.5f);
+	float barHeight = fSearch->MinSize().height - 2 * ring - 2 * kVMargin;
+	float extra = barHeight - scopeBar->MinSize().height;
 	if (extra > 0) {
 		// BMenu's item margins are protected; Tracker (IconMenuItem.cpp)
 		// and Deskbar (ExpandoMenuBar.cpp) reach them through MenuPrivate.
@@ -683,6 +689,11 @@ MainWindow::MainWindow(const BMessage& settings)
 		scopePrivate.GetItemMargins(&left, &top, &right, &bottom);
 		scopePrivate.SetItemMargins(left, top + floorf(extra / 2), right,
 			bottom + ceilf(extra / 2));
+		// SetItemMargins() only sets the pad; the bar keeps the preferred
+		// size MinSize() cached above until its layout is invalidated
+		// (BMenu::LayoutInvalidated()). Without this the bar stayed at its
+		// old height and the label moved down inside it.
+		scopeBar->InvalidateLayout();
 	}
 	BAlignment centred(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_VERTICAL_CENTER);
 	fSearch->SetExplicitAlignment(centred);
@@ -2216,6 +2227,14 @@ MainWindow::MessageReceived(BMessage* message)
 			Activate();
 			fSearch->MakeFocus(true);
 			fSearch->TextView()->SelectAll();
+			if (message->IsSourceWaiting()) {
+				// The answer hey prints, as for a scripting request: the
+				// window got the request and the field has the focus.
+				BMessage reply(B_REPLY);
+				reply.AddBool("result", fSearch->TextView()->IsFocus());
+				reply.AddInt32("error", B_OK);
+				message->SendReply(&reply);
+			}
 			break;
 		case kMsgMoveTo:
 		{
