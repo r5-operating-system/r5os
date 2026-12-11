@@ -120,6 +120,7 @@ SECTIONS = {
     "Epson ESC/P-R (Epson Inkjet printer driver)": [
         "Epson Inkjet printer driver"],
     "PDF Writer (Save as PDF)": ["PDF Writer"],
+    "IPP Everywhere (printer fixes and capabilities)": ["IPP Everywhere"],
 }
 
 # Sections that do not ship on the image, with the reason.

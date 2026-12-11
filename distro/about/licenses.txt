@@ -143,6 +143,12 @@ Processor updates for Intel family 6, unmodified. Copyright 2018-2021 Intel Corp
 License: LICENSE.intel-ucode
 Source: https://github.com/intel/Intel-Linux-Processor-Microcode-Data-Files
 
+# IPP Everywhere
+Two fixes to the print dialog of the printer drivers ("all pages" and "Pages per sheet"), from IPP Everywhere by Il Felice. Copyright 2026 Il Felice.
+
+License: MIT
+Source: https://github.com/ilfelice/IPPEverywhere/tree/2033b94381daa5d5661f8fcd27211408b083bb9a
+
 # libarchive
 Opens tar, 7z, cab and rar archives and packs tar and 7z, for the Archive Kit and for bsdtar and its sister programs. libarchive 3.8.11, copyright Tim Kientzle and the authors named in its files, with parts by the Regents of the University of California, 2012 Samuel Neves (BLAKE2s), and public-domain code by Igor Pavlov and Dmitry Shkarin. Built in: lz4, copyright 2011-2020 Yann Collet. It uses zlib (1995-2026 Jean-loup Gailly and Mark Adler), bzip2 (1996-2019 Julian R Seward), liblzma (XZ Utils) and Zstandard (Meta Platforms, Inc. and affiliates). No unRAR code. Every notice is in /boot/system/documentation/packages/libarchive/NOTICES.txt.
 

@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - Printing: "All pages" and "Pages per sheet" work in the print dialog of the printer drivers (#5254, step 2)
+
+- **Problem:** two bugs in Haiku's libprint print dialog (`JobSetupDlg.cpp`), found by Il Felice in IPP Everywhere and present in R5 too. "Print all Pages" stored the last page as -1; applications expect `INT32_MAX` (`BPrintJob::LastPage()`, as Haiku's Preview driver and R5's PDF Writer use), and some printed no page at all. `JobSetupView::GetID()` never moved to the next menu entry, so only the first entry was ever compared: "Pages per sheet" and the dot pattern always gave the default. Every driver built on libprint (AirPrint, Epson Inkjet, PCL, PS and the others) shows this dialog.
+- **What changed:** `JobSetupDlg.cpp` is copied from Haiku into `distro/rest/src/libs/print/libprint/` with its header kept. Their two fixes are taken as they are, as SPDX snippets with copyright 2026 Il Felice: "all pages" is written as `INT32_MAX` and `INT32_MAX` (or -1 from older settings) is read back as "all pages"; `GetID()` steps through the list. Their translation of the dialog's labels is not taken. The first code R5 takes from IPP Everywhere, so the credits land here: `THIRD_PARTY_NOTICES.md` ("IPP Everywhere"), `docs/LICENSING.md` (report and file row), Settings › About R5 › License info (`distro/about/licenses.txt`, entry in `scripts/check-license-info.py`) and the Credits page ("IPP Everywhere: Il Felice" under code from other Haiku-based systems).
+- **Limits:** R5's test page on the Printers page still sets `last_page` to -1 itself; it prints one page and does not use the dialog. Not checked on an R5 screen.
+- **Tested:** not built, not run (the lead builds). The three changed spots were compared line by line with their file at commit `2033b94`; `scripts/check-pr-policy.py` on the commit.
 ## 2026-12-11 - Sendan and the mail stack: the lead's review of #5230 (F1 to F8)
 
 - **Problem:** the lead's review of #5230 (`generated/REVIEW-5230-SENDAN.md`) found eight problems in the review fixes of 10 Dec.
