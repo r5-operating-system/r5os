@@ -20,6 +20,12 @@
 // SPDX-License-Identifier: MIT
 #include "IppTls.h"
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <new>
+#include <sstream>
+// SPDX-SnippetEnd
 
 using namespace std;
 
@@ -65,11 +71,22 @@ HttpURLConnection::HttpURLConnection(const BUrl &Url)
 	__request  = NULL;
 	__response = NULL;
 	__response_code = HTTP_UNKNOWN;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	__body     = NULL;
+// SPDX-SnippetEnd
 }
 
 HttpURLConnection::~HttpURLConnection()
 {
 	disconnect();
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	delete __body;
+// SPDX-SnippetEnd
 
 	if (__sock) {
 		delete __sock;
@@ -112,6 +129,12 @@ void HttpURLConnection::setRequestProperty(const char *key, const char *value)
 
 istream &HttpURLConnection::getInputStream()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (__body != NULL)
+		return *__body;
+// SPDX-SnippetEnd
 	if (!connected) {
 		connect();
 		setRequest();
@@ -326,6 +349,10 @@ void HttpURLConnection::getResponse()
 {
 	for (int round = 0; connected && __response == NULL; round++) {
 		__response = new Fields;
+		// A body decoded in an earlier round is done with; this round
+		// reads from the socket again.
+		delete __body;
+		__body = NULL;
 		if (round >= kMaxResponseRounds) {
 			__error_msg = "too many interim responses or redirects";
 			__response_code = HTTP_UNKNOWN;
@@ -362,8 +389,19 @@ void HttpURLConnection::getResponse()
 			__response->push_back(Field(buffer));
 		}
 
-		int size = getContentLength();
-		if (size > 0) {
+		// A chunked reply has no Content-Length, and the chunk sizes sit
+		// between the pieces of the body. It was not read at all, so the
+		// printer's answer was lost. It is decoded first, and getContent()
+		// then reads the plain body.
+		if (isChunked()) {
+			if (!readChunkedBody()) {
+				__error_msg = "the printer's chunked reply is damaged";
+				__response_code = HTTP_UNKNOWN;
+				disconnect();
+				return;
+			}
+			getContent();
+		} else if (getContentLength() > 0) {
 			getContent();
 		}
 
@@ -433,5 +471,102 @@ void HttpURLConnection::getContent()
 			}
 		}
 	}
+}
+
+
+// A chunked body (RFC 9112, section 7.1): each piece is its size in hex on
+// a line of its own, the bytes, and a line end; a piece of size 0 ends it,
+// followed by optional trailer lines and an empty line. The printer writes
+// the sizes, so each one is checked: hex digits only, no sign, and the
+// whole body no larger than kMaxChunkedBody (a Get-Printer-Attributes
+// answer is tens of KB).
+
+static const size_t kMaxChunkedBody = 8 * 1024 * 1024;
+
+
+static bool
+parse_chunk_size(const char *line, size_t &size)
+{
+	size = 0;
+	int digits = 0;
+	const char *p = line;
+	for (; *p != '\0' && *p != ';' && *p != ' ' && *p != '\t'; p++) {
+		size_t value;
+		if (*p >= '0' && *p <= '9')
+			value = *p - '0';
+		else if (*p >= 'a' && *p <= 'f')
+			value = *p - 'a' + 10;
+		else if (*p >= 'A' && *p <= 'F')
+			value = *p - 'A' + 10;
+		else
+			return false;
+		if (size > (kMaxChunkedBody >> 4))
+			return false;
+		size = (size << 4) | value;
+		digits++;
+	}
+	// After the digits only white space and a chunk extension may follow.
+	for (; *p == ' ' || *p == '\t'; p++)
+		;
+	return digits > 0 && (*p == '\0' || *p == ';');
+}
+
+
+bool HttpURLConnection::isChunked()
+{
+	for (Fields::iterator it = __response->begin(); it != __response->end();
+			it++) {
+		if (!stricmp((*it).key.c_str(), "Transfer-Encoding")
+			&& !stricmp((*it).value.c_str(), "chunked")) {
+			return true;
+		}
+	}
+	return false;
+}
+
+
+bool HttpURLConnection::readChunkedBody()
+{
+	istream &is = getInputStream();
+	string body;
+	char line[1024];
+
+	while (true) {
+		if (!is.getline(line, sizeof(line)))
+			return false;
+		strip_cr(line);
+		size_t size;
+		if (!parse_chunk_size(line, size)
+			|| size > kMaxChunkedBody - body.size()) {
+			return false;
+		}
+		if (size == 0)
+			break;
+
+		size_t start = body.size();
+		body.resize(start + size);
+		if (!is.read(&body[start], size))
+			return false;
+
+		// The line end after the bytes.
+		if (!is.getline(line, sizeof(line)))
+			return false;
+		strip_cr(line);
+		if (line[0] != '\0')
+			return false;
+	}
+
+	// Trailer lines, up to the empty line. The body is complete already,
+	// so a printer that ends the connection here still gives its answer.
+	for (int lines = 0; is.getline(line, sizeof(line)); lines++) {
+		strip_cr(line);
+		if (line[0] == '\0')
+			break;
+		if (lines >= kMaxHeaderLines)
+			return false;
+	}
+
+	__body = new(std::nothrow) istringstream(body);
+	return __body != NULL;
 }
 // SPDX-SnippetEnd

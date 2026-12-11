@@ -33,6 +33,16 @@ public:
 };
 
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// How long one read waits for the printer, in seconds. A printer that stops
+// answering fails the job or the status check, instead of holding the queue
+// for ever. Writes have no limit: a printer without paper stops reading
+// until someone fills the tray.
+static const int kSocketReadTimeout = 60;
+
+// SPDX-SnippetEnd
 class Socket {
 public:
 	Socket(const char *host, int port);
