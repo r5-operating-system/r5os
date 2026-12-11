@@ -82,6 +82,10 @@ The files stay Haiku's, MIT, copyright the authors named in each file. The added
 
 The x86 PCI host files are Haiku's. Copyright 2022 Haiku, Inc., and the earlier authors named in `pci.cpp`. License: MIT. The code that keeps a firmware segment other than segment 0 is copyright 2026 R5OS Contributors. Those snippets are MIT. The Haiku headers stay.
 
+### PCI bridges the firmware left without bus numbers
+
+The windows and BARs below a bridge that R5 gives bus numbers (`pci.cpp`, issue #5274) are sized and assigned with code from air/OS (airos-works/haiku), copyright jmgasper, MIT: `_HotplugSizeBus()`, `program_bridge_window()` and `_HotplugAssignBus()` of `pci_hotplug.cpp`, commits `e029b90633` and `c12e6f6975`. R5 made them plain functions and added the second try without hot plug room and the 32-bit prefetchable window; those changes are copyright 2026 R5 Operating System Contributors, MIT. The bus numbering itself (`r5_pci_bus_number.h`) is R5's, MIT, written after Linux's `pci_scan_bridge_extend()`; no Linux code is in it.
+
 ### Fault signal
 
 Location: `distro/kernel/src/system/kernel/signal.cpp`, `distro/kernel/headers/private/kernel/ksignal.h`, and the page-fault call in `distro/kernel/src/system/kernel/vm/vm.cpp`.
