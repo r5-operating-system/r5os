@@ -10,7 +10,8 @@ from pathlib import Path
 root = Path(sys.argv[1])
 here = Path(__file__).resolve().parent
 header = here.parents[0] / "headers" / "private" / "r5gpu" / "r5_gpu.h"
-for name in ("r5_translate.c", "r5_translate.h"):
+for name in ("r5_translate.c", "r5_translate.h", "r5_translate_private.h",
+        "r5_translate_i915.c"):
     target = root / name
     target.write_bytes((here / name).read_bytes())
     print(f"copied {target}")
