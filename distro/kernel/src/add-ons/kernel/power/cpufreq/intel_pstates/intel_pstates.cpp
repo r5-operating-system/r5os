@@ -27,6 +27,12 @@
 #include <smp.h>
 #include <util/AutoLock.h>
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// MSR access that survives a #GP (issue #5259)
+#include <arch/x86/r5_msr.h>
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <r5_power_profile.h>
@@ -72,6 +78,20 @@ static uint8 sHWPGuaranteed;
 static uint8 sHWPEfficient;
 static uint8 sHWPHighest;
 static bool sHWPPackage;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Set by set_normal_pstate() when a CPU refused one of the P-state MSRs.
+static int32 sMSRRefused;
+// IA32_MISC_PWR_MGMT and IA32_POWER_CTL, as Linux names them
+// (arch/x86/include/asm/msr-index.h)
+static const uint32 kMSRMiscPowerManagement = 0x1aa;
+static const uint32 kMSRPowerControl = 0x1fc;
+static const uint64 kPowerControlDECEnable = 1ULL << 27;
+// Bits 8 and 18 of IA32_MISC_PWR_MGMT: the firmware controls the P-states
+// out of band (intel_pstate.c, BITMASK_OOB)
+static const uint64 kMiscPowerOutOfBand = (1ULL << 8) | (1ULL << 18);
+// SPDX-SnippetEnd
 
 static bool sAvoidBoost;
 
@@ -122,8 +142,17 @@ measure_pstate(CPUEntry* entry)
 {
 	InterruptsLocker locker;
 
-	uint64 mperf = x86_read_msr(IA32_MSR_MPERF);
-	uint64 aperf = x86_read_msr(IA32_MSR_APERF);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	uint64 mperf;
+	uint64 aperf;
+	if (x86_read_msr_safe(IA32_MSR_MPERF, &mperf) != B_OK
+		|| x86_read_msr_safe(IA32_MSR_APERF, &aperf) != B_OK) {
+		atomic_set(&sMSRRefused, 1);
+		return sMinPState;
+	}
+	// SPDX-SnippetEnd
 
 	locker.Unlock();
 
@@ -150,7 +179,12 @@ set_pstate(uint16 pstate)
 		entry->fLastUpdate = system_time();
 		entry->fCurrentPState = pstate;
 
-		x86_write_msr(IA32_MSR_PERF_CTL, pstate << 8);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (x86_write_msr_safe(IA32_MSR_PERF_CTL, pstate << 8) != B_OK)
+			atomic_set(&sMSRRefused, 1);
+		// SPDX-SnippetEnd
 	}
 }
 
@@ -233,11 +267,28 @@ static void
 set_normal_pstate(void* /* dummy */, int cpu)
 {
 	if (sHWPActive) {
-		if (x86_check_feature(IA32_FEATURE_HWP_NOTIFY, FEATURE_6_EAX))
-			x86_write_msr(IA32_MSR_HWP_INTERRUPT, 0);
-		x86_write_msr(IA32_MSR_PM_ENABLE, 1);
-		uint64 hwpRequest = x86_read_msr(IA32_MSR_HWP_REQUEST);
-		uint64 caps = x86_read_msr(IA32_MSR_HWP_CAPABILITIES);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The order of intel_pstate_hwp_enable() in Linux: the notification
+		// interrupt off, then HWP on, and only then the other HWP registers
+		// (the Intel SDM allows those only after HWP is enabled). A CPU that
+		// refuses one of them leaves this CPU as it is; init_pstates() then
+		// does not load the module.
+		if (x86_check_feature(IA32_FEATURE_HWP_NOTIFY, FEATURE_6_EAX)
+			&& x86_write_msr_safe(IA32_MSR_HWP_INTERRUPT, 0) != B_OK) {
+			atomic_set(&sMSRRefused, 1);
+			return;
+		}
+		uint64 hwpRequest;
+		uint64 caps;
+		if (x86_write_msr_safe(IA32_MSR_PM_ENABLE, 1) != B_OK
+			|| x86_read_msr_safe(IA32_MSR_HWP_REQUEST, &hwpRequest) != B_OK
+			|| x86_read_msr_safe(IA32_MSR_HWP_CAPABILITIES, &caps) != B_OK) {
+			atomic_set(&sMSRRefused, 1);
+			return;
+		}
+		// SPDX-SnippetEnd
 		sHWPLowest = IA32_HWP_CAPS_LOWEST_PERFORMANCE(caps);
 		sHWPEfficient = IA32_HWP_CAPS_EFFICIENT_PERFORMANCE(caps);
 		sHWPGuaranteed = IA32_HWP_CAPS_GUARANTEED_PERFORMANCE(caps);
@@ -278,26 +329,43 @@ set_normal_pstate(void* /* dummy */, int cpu)
 			hwpRequest |= (uint64)kHWPEPP[profile] << 24;
 			// SPDX-SnippetEnd
 		} else if (x86_check_feature(IA32_FEATURE_EPB, FEATURE_6_ECX)) {
-			uint64 perfBias = x86_read_msr(IA32_MSR_ENERGY_PERF_BIAS);
-			perfBias &= ~(0xfULL << 0);
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			// SPDX-License-Identifier: MIT
-			perfBias |= (uint64)kEPB[profile] << 0;
+			// The bias is a hint: a CPU that refuses it keeps its own.
+			uint64 perfBias;
+			if (x86_read_msr_safe(IA32_MSR_ENERGY_PERF_BIAS, &perfBias)
+					== B_OK) {
+				perfBias &= ~(0xfULL << 0);
+				perfBias |= (uint64)kEPB[profile] << 0;
+				x86_write_msr_safe(IA32_MSR_ENERGY_PERF_BIAS, perfBias);
+			}
 			// SPDX-SnippetEnd
-			x86_write_msr(IA32_MSR_ENERGY_PERF_BIAS, perfBias);
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status_t written;
 		if (sHWPPackage) {
-			x86_write_msr(IA32_MSR_HWP_REQUEST, hwpRequest
+			written = x86_write_msr_safe(IA32_MSR_HWP_REQUEST, hwpRequest
 				| IA32_HWP_REQUEST_PACKAGE_CONTROL);
-			x86_write_msr(IA32_MSR_HWP_REQUEST_PKG, hwpRequest);
+			if (written == B_OK) {
+				written = x86_write_msr_safe(IA32_MSR_HWP_REQUEST_PKG,
+					hwpRequest);
+			}
 		} else
-			x86_write_msr(IA32_MSR_HWP_REQUEST, hwpRequest);
+			written = x86_write_msr_safe(IA32_MSR_HWP_REQUEST, hwpRequest);
+		if (written != B_OK) {
+			atomic_set(&sMSRRefused, 1);
+			return;
+		}
+		// SPDX-SnippetEnd
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 		// SPDX-License-Identifier: MIT
-		uint64 actual = x86_read_msr(IA32_MSR_HWP_REQUEST);
+		uint64 actual = 0;
+		x86_read_msr_safe(IA32_MSR_HWP_REQUEST, &actual);
 		dprintf("R5 HWP: cpu %d profile %" B_PRId32 " caps 0x%08" B_PRIx64
 			" request 0x%08" B_PRIx64 " epp %" B_PRIu64 " min %" B_PRIu64
 			" max %" B_PRIu64 "\n", cpu, profile, caps & 0xffffffff,
@@ -326,14 +394,61 @@ init_pstates()
 			return B_ERROR;
 	}
 
-	uint64 platformInfo = x86_read_msr(IA32_MSR_PLATFORM_INFO);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Issue #5259: the decision follows intel_pstate_init() in Linux
+	// (drivers/cpufreq/intel_pstate.c). A register this CPU refuses means
+	// no module, never a panic.
+	uint64 platformInfo;
+	if (x86_read_msr_safe(IA32_MSR_PLATFORM_INFO, &platformInfo) != B_OK) {
+		dprintf("intel_pstates: MSR_PLATFORM_INFO not readable\n");
+		return B_ERROR;
+	}
 	sHWPEPP = x86_check_feature(IA32_FEATURE_HWP_EPP, FEATURE_6_EAX);
-	sHWPActive = (x86_check_feature(IA32_FEATURE_HWP, FEATURE_6_EAX)
-		&& sHWPEPP);
+	sHWPActive = false;
+	if (x86_check_feature(IA32_FEATURE_HWP, FEATURE_6_EAX)) {
+		// intel_pstate_platform_pwr_mgmt_exists(): on these server models
+		// the firmware may control the P-states out of band.
+		static const uint8 kOutOfBandModels[] = {
+			0x4f, 0x55, 0x56, 0x6a, 0x8f, 0xad, 0xae, 0xaf, 0xb6, 0xcf, 0xdd
+		};
+		cpu_ent* cpu = &gCPU[0];
+		uint8 model = cpu->arch.model + (cpu->arch.extended_model << 4);
+		for (size_t i = 0; i < B_COUNT_OF(kOutOfBandModels); i++) {
+			uint64 misc = 0;
+			if (model == kOutOfBandModels[i]
+				&& x86_read_msr_safe(kMSRMiscPowerManagement, &misc) == B_OK
+				&& (misc & kMiscPowerOutOfBand) != 0) {
+				dprintf("intel_pstates: P-states controlled by the "
+					"platform\n");
+				return B_ERROR;
+			}
+		}
+
+		// intel_pstate_hwp_is_enabled(): HWP that the firmware already
+		// enabled cannot be turned off, so it is used even without EPP.
+		// Otherwise HWP needs EPP, or Dynamic Efficiency Control
+		// (hwp_check_dec()); without them Linux leaves HWP off.
+		uint64 pmEnable;
+		if (x86_read_msr_safe(IA32_MSR_PM_ENABLE, &pmEnable) != B_OK) {
+			dprintf("intel_pstates: IA32_PM_ENABLE not readable\n");
+			return B_ERROR;
+		}
+		uint64 powerControl = 0;
+		x86_read_msr_safe(kMSRPowerControl, &powerControl);
+		bool forced = (pmEnable & 1) != 0;
+		bool dec = (powerControl & kPowerControlDECEnable) != 0;
+		sHWPActive = forced || sHWPEPP || dec;
+		if (forced)
+			dprintf("intel_pstates: HWP enabled by the firmware\n");
+	}
 	sMinPState = (platformInfo >> 40) & 0xff;
 	sMaxPState = (platformInfo >> 8) & 0xff;
-	sBoostPState
-		= max_c(x86_read_msr(IA32_MSR_TURBO_RATIO_LIMIT) & 0xff, sMaxPState);
+	uint64 turboRatio = 0;
+	x86_read_msr_safe(IA32_MSR_TURBO_RATIO_LIMIT, &turboRatio);
+	sBoostPState = max_c(turboRatio & 0xff, sMaxPState);
+	// SPDX-SnippetEnd
 	/* x86_check_feature(IA32_FEATURE_HWP_PLR, FEATURE_6_EAX)) */
 	sHWPPackage = false;
 
@@ -353,6 +468,16 @@ init_pstates()
 	pstates_set_scheduler_mode(SCHEDULER_MODE_LOW_LATENCY);
 
 	call_all_cpus_sync(set_normal_pstate, NULL);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (atomic_get(&sMSRRefused) != 0) {
+		dprintf("intel_pstates: a CPU refused a P-state MSR, not used\n");
+		delete[] sCPUEntries;
+		sCPUEntries = NULL;
+		return B_ERROR;
+	}
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
