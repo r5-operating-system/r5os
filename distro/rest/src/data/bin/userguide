@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Replaces Haiku's src/data/bin/userguide (owner, 10 Dec 2026). Haiku's user guide
+# (haiku_userguide_*) is not in the image, because it describes Haiku and
+# sends people to Haiku's site. "userguide" opens the R5 website in Aomi, R5's browser
+# (owner, 10 Dec 2026), or with "open" when Aomi is not installed.
+url=https://r5-operating-system.github.io/
+aomi=/boot/system/apps/Aomi
+if [ -x "$aomi" ]; then
+	nohup "$aomi" "$url" >/dev/null 2>&1 &
+else
+	open "$url"
+fi

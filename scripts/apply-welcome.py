@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT
-"""Copy the R5Book and the welcome page with its link into the Haiku tree.
+"""Copy the R5Book into the Haiku tree.
 
-distro/welcome -> data/r5/welcome (documentation/welcome)
-docs/r5book    -> data/r5/r5book  (documentation/r5book)
+docs/r5book -> data/r5/r5book (documentation/r5book)
 
 The haiku package (distro/desktop/build/jam/packages/Haiku) takes them from
-there. distro/welcome holds only Haiku's welcome_en.html with an R5Book
-link; the rest of the welcome guide stays in the haiku_welcome package. The
+there. Haiku's welcome guide is not in the image (owner, 10 Dec 2026): the
+"welcome" command opens the R5 website (distro/rest/data/bin/welcome). The
 R5Book is copied on every apply, so a change in docs/r5book is in the next
 build without a second copy in distro/. The image copy differs from
 docs/r5book in three ways, all for reading it offline in WebPositive:
@@ -102,16 +101,13 @@ def main() -> int:
     if not (HAIKU / "build" / "jam").is_dir():
         raise SystemExit(f"haiku tree not found: {HAIKU}")
     data = HAIKU / "data" / "r5"
-    welcome = ROOT / "distro" / "welcome"
     r5book = collect(ROOT / "docs" / "r5book", r5book_page)
     for _, (source, published) in R5BOOK_EXTERNAL.items():
         path = ROOT / source
         if not path.is_file():
             raise SystemExit(f"missing {path}")
         r5book[published] = text(path.read_bytes())
-    for name, files in (
-            ("welcome", collect(welcome)),
-            ("r5book", r5book)):
+    for name, files in (("r5book", r5book),):
         changed = mirror(files, data / name)
         print(f"{'copied' if changed else 'already'} data/r5/{name}"
             f" ({len(files)} files, {changed} changed)")

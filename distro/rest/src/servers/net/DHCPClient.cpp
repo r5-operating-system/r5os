@@ -22,6 +22,11 @@
 #include <MessageRunner.h>
 #include <NetworkDevice.h>
 #include <NetworkInterface.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <NetworkRoster.h>
+// SPDX-SnippetEnd
 
 #include <algorithm>
 #include <arpa/inet.h>
@@ -831,6 +836,26 @@ DHCPClient::_RemoveLease()
 	}
 	fAssignedAddress = 0;
 	fLeaseInstalled = false;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Removing the address removes the interface's only IPv4 entry. A
+	// unicast DHCP offer is then not for this interface: ipv4_receive_data()
+	// asks is_local_link_address() for an unconfigured IPv4 entry, finds
+	// none and drops the offer, so the next join never gets an address.
+	// Put back the empty entry the interface had when it was added.
+	if (removed == B_OK && interface.Exists()
+		&& interface.FindFirstAddress(AF_INET) < 0) {
+		status_t restored = BNetworkRoster::Default().AddInterface(interface);
+		syslog(restored == B_OK ? LOG_INFO : LOG_ERR,
+			"%s: empty IPv4 entry for the next lease: %s\n", Device(),
+			strerror(restored));
+	}
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+// SPDX-License-Identifier: MIT
 }
 
 

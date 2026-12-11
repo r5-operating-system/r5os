@@ -38,6 +38,7 @@
      struct stat sbuf;
  
      if (fd == -1)
+         return -EINVAL;
 @@ -4792,6 +4808,9 @@
                                int max_devices)
  {
@@ -47,3 +48,4 @@
      drmDevicePtr local_devices[MAX_DRM_NODES];
      drmDevicePtr device;
      DIR *sysdir;
+     struct dirent *dent;

@@ -4099,6 +4099,20 @@ ieee80211_ioctl(struct ifnet *ifp, u_long cmd, caddr_t data)
 		break;
 	case SIOCS80211:
 		error = ieee80211_priv_check_vap_manage(cmd, vap, ifp);
+		/* SPDX-SnippetBegin
+		 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		 * SPDX-License-Identifier: MIT
+		 */
+		/*
+		 * A scan request is the one set a program that is not root may
+		 * make (ieee80211_ioctl_set80211() checks the type again). This
+		 * check refused it first, so the Deskbar and the Wi-Fi page in
+		 * Settings never scanned: after a disconnect the list stayed empty.
+		 */
+		if (error != 0 && ((struct ieee80211req *)data)->i_type
+		    == IEEE80211_IOC_SCAN_REQ)
+			error = 0;
+		/* SPDX-SnippetEnd */
 		if (error == 0)
 			error = ieee80211_ioctl_set80211(vap, cmd,
 					(struct ieee80211req *) data);

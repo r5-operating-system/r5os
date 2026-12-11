@@ -608,7 +608,11 @@ for linkTarget in $(DESKBAR_APPLICATIONS) {
 	# One route to install (owner, 7 Dec 2026): the installer starts only
 	# from "Install R5" on the welcome screen, so it has no Deskbar link,
 	# in Try R5 nor on an installed system. DriveSetup keeps its link.
-	if $(linkTarget) != Installer {
+	# HaikuDepot and SoftwareUpdater have no link in Alpha 1 (owner, 10 Dec
+	# 2026): HaikuDepot does not work on R5 yet, and R5 has no update server
+	# of its own. Both programs stay installed.
+	if $(linkTarget) != Installer && $(linkTarget) != HaikuDepot
+		&& $(linkTarget) != SoftwareUpdater {
 # SPDX-SnippetEnd
 	AddSymlinkToPackage data deskbar menu Applications
 		: ../../../../apps/$(linkTarget) : $(linkTarget) ;
@@ -700,14 +704,9 @@ CopyDirectoryToPackage documentation
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT
-# R5: the R5Book from docs/r5book, and Haiku's welcome_en.html with a link
-# to it. The haiku package is a system package, so its welcome_en.html takes
-# precedence over the one in haiku_welcome; the rest of that package stays.
-# scripts/apply-welcome.py copies both to data/r5 on every apply, so an
-# R5Book change is in the next build.
-CopyDirectoryToPackage documentation
-	: [ FDirName $(HAIKU_TOP) data r5 welcome ]
-	: welcome ;
+# R5: the R5Book from docs/r5book. scripts/apply-welcome.py copies it to
+# data/r5 on every apply, so an R5Book change is in the next build. Haiku's
+# welcome guide is not in the image (owner, 10 Dec 2026).
 CopyDirectoryToPackage documentation
 	: [ FDirName $(HAIKU_TOP) data r5 r5book ]
 	: r5book ;
