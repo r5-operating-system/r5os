@@ -14,6 +14,10 @@ stick, and it refuses disk 0. The files land in generated/boot-5625u-<n>/.
 
 --image PATH reads a raw image instead of the stick. That is for checking
 the reader. It does not need elevation.
+
+--trace FILE copies the R5TRACE partition of a Linux trace stick
+(scripts/hw-trace/make-trace-stick.sh) to FILE as a raw FAT32 image, for
+mcopy in WSL. Windows gives that partition no drive letter.
 """
 import argparse
 import os
@@ -430,7 +434,35 @@ def main_image(path, boot, list_root):
     return copy_logs(bfs, dest, list_root)
 
 
-def main_stick(boot, list_root):
+def copy_trace(raw, dest):
+    """Copy the FAT32 partition labelled R5TRACE (MBR type 0Ch) to dest."""
+    mbr = raw.read(0, 512)
+    if mbr[510:512] != b"\x55\xaa":
+        die("no MBR on the stick")
+    for i in range(4):
+        entry = mbr[446 + 16 * i:462 + 16 * i]
+        if entry[4] != 0x0C:
+            continue
+        lba = int.from_bytes(entry[8:12], "little")
+        count = int.from_bytes(entry[12:16], "little")
+        boot = raw.read(lba * 512, 512)
+        if boot[71:82].rstrip(b" ") != b"R5TRACE":
+            continue
+        total = count * 512
+        chunk = 8 * 1024 * 1024
+        with open(dest, "wb") as out:
+            done = 0
+            while done < total:
+                size = min(chunk, total - done)
+                out.write(raw.read(lba * 512 + done, size))
+                done += size
+        print("R5TRACE: partition %u, LBA %u, %u bytes -> %s" % (i + 1, lba,
+            total, dest))
+        return 0
+    die("no FAT32 partition labelled R5TRACE on the stick")
+
+
+def main_stick(boot, list_root, trace=None):
     if sys.platform != "win32":
         die("the stick is read from Windows Python; use --image elsewhere")
     import ctypes
@@ -540,6 +572,11 @@ def main_stick(boot, list_root):
     if bus != 7:
         die("the chosen disk is not on USB")
     raw = StickRaw()
+    if trace:
+        try:
+            return copy_trace(raw, trace)
+        finally:
+            kernel32.CloseHandle(handle)
     size = next(int(disk["Size"]) for disk in disks if int(disk["Number"]) == number)
     found = find_super(raw, min(size, 64 * 1024 * 1024))
     if found is None:
@@ -558,6 +595,7 @@ def main():
     parser.add_argument("--boot", type=int, help="write generated/boot-5625u-N")
     parser.add_argument("--list-root", action="store_true",
                         help="print the volume root and copy nothing")
+    parser.add_argument("--trace", help="copy the R5TRACE partition to this file")
     parser.add_argument("--log", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.log:
@@ -565,7 +603,9 @@ def main():
         sys.stdout = sys.stderr = log
     if args.image:
         return main_image(args.image, args.boot, args.list_root)
-    return main_stick(args.boot, args.list_root)
+    if args.trace:
+        args.trace = os.path.abspath(args.trace)
+    return main_stick(args.boot, args.list_root, args.trace)
 
 
 if __name__ == "__main__":
