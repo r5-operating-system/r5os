@@ -35,7 +35,11 @@ of their respective holders. All rights reserved.
 
 #include "MailWindow.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <errno.h>
+// SPDX-SnippetEnd
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
