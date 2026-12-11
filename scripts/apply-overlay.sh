@@ -117,6 +117,8 @@ python3 "$ROOT/scripts/apply-amdgpu-fw.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-cirrus-fw.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-display.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-radeon.py" "$ROOT/haiku"
+# R5's own Intel display driver (docs/design/INTEL-GPU-PLAN.md, I1a).
+python3 "$ROOT/scripts/apply-intel-extreme.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-media.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-netservices.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-mail.py" "$ROOT/haiku"
