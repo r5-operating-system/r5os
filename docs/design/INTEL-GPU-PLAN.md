@@ -11,11 +11,11 @@ Each section starts in plain words. The technical detail is below that.
 | # | Question | Decision | By |
 |---|---|---|---|
 | 1 | Kernel route | **R5's own interface layer.** A small MIT Intel backend in the R5 GPU core, behind the same R5 GPU interface that RADV uses on AMD. No Linux driver port. air/OS's `i915_drm` (Linux 6.18 i915 built as a Haiku add-on, GPL-2.0) is read as a reference only. | Owner, 11 Dec 2026 |
-| 2 | Driver Kit pieces that were to come "before I0" | Only what Intel needs now: the Linux reference kit made fit for Intel (step T), and the porting guide written along the way. The template backend gets its own issue. | Lead's recommendation; the owner did not choose yet |
-| 3 | How far the plan goes | Two phases. Phase 1 is the opt-in proof (VulkanTeapot through ANV). Phase 2 makes Intel the default on the X1's GPU family, as M10 did for the 5625U. | Lead's recommendation; the owner did not choose yet |
-| 4 | How the X1 is tested | One Linux trace from a live stick. After that R5 is installed on the X1's disk, and builds arrive over the network (`docs/design/X1-TEST-UPDATER.md`). Until that updater works, sticks. | Lead's recommendation; the owner did not choose yet |
+| 2 | Driver Kit pieces that were to come "before I0" | Only what Intel needs now: the Linux reference kit made fit for Intel (step T), and the porting guide written along the way. The template backend comes later, in its own issue. | Owner, 11 Dec 2026 |
+| 3 | How far the plan goes | **Phase 1 only:** the opt-in proof (VulkanTeapot through ANV), and the plan stops there. Phase 2 (Intel by default on the X1's GPU family, as M10 did for the 5625U) is described below for context, but is not in this plan's scope until the owner decides on it separately. | Owner, 11 Dec 2026 |
+| 4 | How the X1 is tested | One Linux trace from a live stick. After that R5 is installed on the X1's disk, and builds arrive over the network (`docs/design/X1-TEST-UPDATER.md`). Until that updater works, sticks. The updater is built in parallel with I1a. | Owner, 11 Dec 2026 |
 
-Decisions 2 to 4 follow the lead's recommendation until the owner says otherwise.
+All four decisions are the owner's (11 Dec 2026).
 
 ## What exists (inventory, 11 Dec 2026)
 
@@ -245,7 +245,7 @@ Linux's i915 and air/OS's `i915_drm` are read, never pasted. The global GTT goes
 
 ## Phase 1: the opt-in proof
 
-The switches live in the `intel_extreme` driver settings file. The common switches mean the same as on AMD (`gpu false`: no GPU use at all; `gpu_render`; `gpu_selftest`). Each Intel stage has its own switch, off by default on every Intel GPU until phase 2.
+The switches live in the `intel_extreme` driver settings file. The common switches mean the same as on AMD (`gpu false`: no GPU use at all; `gpu_render`; `gpu_selftest`). Each Intel stage has its own switch, off by default on every Intel GPU; turning one on by default is phase 2, which waits for the owner's decision.
 
 | Step | In plain words | Done-check | Switch | Test |
 |---|---|---|---|---|
@@ -260,6 +260,8 @@ The switches live in the `intel_extreme` driver settings file. The common switch
 Lavapipe stays the fallback the same way as on AMD: no render node (switches off) means ANV reports no device, and the Vulkan loader uses Lavapipe; a node that answers only `GET_INFO` makes ANV fail device creation, and Lavapipe is used.
 
 ## Phase 2: Intel by default on this family
+
+**Not in this plan's scope until the owner decides (decision 3).** The steps below record what default-on would take; none of them is started under this plan.
 
 **In plain words:** what M10 did for the 5625U: the GPU recovers from a hang, stops cleanly at shutdown, draws the desktop, and is the default. Until then it stays a switch.
 
@@ -287,9 +289,9 @@ QEMU cannot test any of this: it has no Intel GPU. QEMU and the 5625U only show 
 | **Phase 1** | **13 to 19** | **5 to 9**, plus 1 on the 5625U |
 | I4 to I7 | 5 to 8 | 4 to 6 |
 | I8 | 1 | 4 (one round) |
-| **Phase 2** | **6 to 9** | **8 to 10** |
+| **Phase 2** (not in scope until the owner decides) | **6 to 9** | **8 to 10** |
 
-The bottleneck is the boots, not the code. With the X1 updater (`docs/design/X1-TEST-UPDATER.md`) a boot costs a restart instead of a stick write and read; it is worth finishing before I1b.
+The bottleneck is the boots, not the code. With the X1 updater (`docs/design/X1-TEST-UPDATER.md`) a boot costs a restart instead of a stick write and read; it is built in parallel with I1a (decision 4), so that it is ready before I1b. This plan's own estimate is phase 1: 13 to 19 sessions and 5 to 9 X1 boots, plus 1 on the 5625U.
 
 ## Risks and open questions
 
