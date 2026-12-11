@@ -1,10 +1,10 @@
 #!/bin/bash
 set -eu
 ROOT=/home/nickr/r5os
-LIBDRM=$ROOT/src-third/libdrm-2.4.124
-MESA=$ROOT/mesa-build/mesa-25.3.6
+LIBDRM=$ROOT/src-third/libdrm-2.4.134
+MESA=$ROOT/mesa-build/mesa-26.3.2
 MESON=$ROOT/mesa-build/meson-1.7.0/meson.py
-WIN=/mnt/c/Users/nickr/Projects/R5OS
+WIN="$(cd "$(dirname "$0")/.." && pwd)"
 export PATH="$ROOT/mesa-build:$PATH"
 if [[ ! -f $LIBDRM/build-host/build.ninja ]]; then
 	rm -rf "$LIBDRM/build-host"
@@ -23,6 +23,9 @@ INC=(
 	-I"$MESA/src" -I"$MESA/src/amd/common" -I"$MESA/include"
 	-I"$LIBDRM" -I"$LIBDRM/amdgpu" -I"$LIBDRM/include" -I"$LIBDRM/include/drm"
 	-I"$LIBDRM/build-host"
+	# Mesa 26: ac_gpu_info.h reaches util/format/u_format_gen.h, which
+	# build-radv.sh generates. Run that first.
+	-I"$MESA/build-radv/src"
 )
 gcc -std=c11 -O2 -DHAVE_ENDIAN_H -D_GNU_SOURCE -DR5_HOST_TEST "${INC[@]}" \
 	-c -o /tmp/ac_linux_drm.o "$MESA/src/amd/common/ac_linux_drm.c"
@@ -42,6 +45,6 @@ gcc -std=c11 -O2 -DR5_HOST_TEST -D_GNU_SOURCE \
 gcc -o /tmp/test-ac-drm \
 	/tmp/ac_linux_drm.o /tmp/test-ac-drm.o /tmp/test-r5-libdrm.o \
 	/tmp/r5_translate.o \
-	"$LIBDRM"/build-host/amdgpu/libdrm_amdgpu.so.1.124.0.p/*.o \
+	"$LIBDRM"/build-host/amdgpu/libdrm_amdgpu.so.1.134.0.p/*.o \
 	-lpthread -lm
 /tmp/test-ac-drm

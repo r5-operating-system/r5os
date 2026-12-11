@@ -261,8 +261,12 @@ r5_version(void *arg)
 	const char *name = "amdgpu";
 	const char *date = "20260101";
 	const char *desc = "R5 AMDGPU";
+	/* 3.59 is the oldest version Mesa 26 accepts (AC_AMDGPU_DRM_MINOR).
+	 * Mesa then assumes VRAM is cleared, VM_ALWAYS_VALID works and the
+	 * VGPR count is reported; R5 does all three. 3.65 would offer user
+	 * queues, which R5 does not have. */
 	version->version_major = 3;
-	version->version_minor = 42;
+	version->version_minor = 59;
 	version->version_patchlevel = 0;
 	{
 		size_t len = version->name_len;
@@ -1023,6 +1027,16 @@ r5_ctx(int fd, union drm_amdgpu_ctx *ctx)
 		}
 		return 0;
 	}
+	/* Mesa 26 sets a stable power state before SQTT capture and the
+	 * performance query. R5 has no call for that, so the request is
+	 * accepted, nothing changes, and the reported state is "none". */
+	if (ctx->in.op == AMDGPU_CTX_OP_SET_STABLE_PSTATE
+		|| ctx->in.op == AMDGPU_CTX_OP_GET_STABLE_PSTATE) {
+		if (ctx->in.ctx_id == 0)
+			return r5_fail(EINVAL);
+		ctx->out.pstate.flags = AMDGPU_CTX_STABLE_PSTATE_NONE;
+		return 0;
+	}
 	return r5_fail(ENOSYS);
 }
 
@@ -1046,6 +1060,19 @@ r5_va_flags(uint32_t flags)
 }
 
 
+/* Input fences of one GEM_VA call, like the 8 waits of one submit. */
+#define R5_VA_INPUT_FENCES 8
+/* The longest GEM_VA waits for its input syncobjs: five seconds, the same
+ * as a submit dependency. Linux never blocks in this ioctl, so a fence
+ * that never signals must not hang the caller; the call returns ETIME. */
+#define R5_VA_INPUT_WAIT_NS 5000000000ll
+
+static int r5_sync_one(int fd, unsigned long op, uint32_t handle, uint64_t point,
+	uint32_t flags, uint64_t timeout_us);
+static int r5_sync_wait(int fd, uint32_t *handles, uint64_t *points, uint32_t count,
+	uint32_t drmFlags, int binary, int64_t timeout_nsec, uint32_t *first);
+
+
 static int
 r5_gem_va(int fd, struct drm_amdgpu_gem_va *va)
 {
@@ -1053,7 +1080,7 @@ r5_gem_va(int fd, struct drm_amdgpu_gem_va *va)
 	memset(&call, 0, sizeof(call));
 	call.size = (uint32_t)sizeof(call);
 	call.version = 1;
-	/* libdrm 2.4.124 drm_amdgpu_gem_va has no context field. */
+	/* drm_amdgpu_gem_va has no context field. */
 	call.context = 1;
 	call.handle = va->handle;
 	call.gpu_va = va->va_address;
@@ -1078,7 +1105,37 @@ r5_gem_va(int fd, struct drm_amdgpu_gem_va *va)
 	if (va->operation == AMDGPU_VA_OP_MAP && va->handle == 0
 		&& (va->flags & AMDGPU_VM_PAGE_PRT) == 0)
 		return r5_fail(EINVAL);
-	return r5_call(fd, op, &call, sizeof(call));
+	/* Linux starts the page-table update after these syncobjs signal.
+	 * The R5 update is done when the call returns, so wait first.
+	 * RADV 26 passes none. */
+	if (va->num_syncobj_handles != 0) {
+		uint32_t *handles = (uint32_t *)(uintptr_t)va->input_fence_syncobj_handles;
+		uint64_t points[R5_VA_INPUT_FENCES];
+		if (handles == NULL || va->num_syncobj_handles > R5_VA_INPUT_FENCES)
+			return r5_fail(EINVAL);
+		struct timespec now;
+		int64_t deadline = R5_VA_INPUT_WAIT_NS;
+		memset(points, 0, sizeof(points));
+		/* r5_sync_wait takes an absolute CLOCK_MONOTONIC time; without
+		 * the clock it reads the value as the time left. */
+		if (clock_gettime(CLOCK_MONOTONIC, &now) == 0)
+			deadline += (int64_t)now.tv_sec * 1000000000ll + now.tv_nsec;
+		if (r5_sync_wait(fd, handles, points, va->num_syncobj_handles,
+				DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL
+					| DRM_SYNCOBJ_WAIT_FLAGS_WAIT_FOR_SUBMIT,
+				1, deadline, NULL) != 0)
+			return -1;
+	}
+	if (r5_call(fd, op, &call, sizeof(call)) != 0)
+		return -1;
+	/* Linux puts the page-table update fence in this timeline at this
+	 * point. The R5 update is already done, so signal the point now.
+	 * RADV 26 waits on it for drirc radv_wait_for_vm_map_updates. */
+	if (va->vm_timeline_syncobj_out != 0
+		&& r5_sync_one(fd, R5_GPU_SYNCOBJ_SIGNAL, va->vm_timeline_syncobj_out,
+			va->vm_timeline_point, 0, 0) != 0)
+		return -1;
+	return 0;
 }
 
 
@@ -1725,6 +1782,51 @@ r5_drm_get_device2(int fd, uint32_t flags, drmDevicePtr *device)
 		if (stat(path, &other) != 0)
 			continue;
 		if (other.st_dev != mine.st_dev || other.st_ino != mine.st_ino)
+			continue;
+		node = open(path, O_RDWR);
+		if (node < 0)
+			continue;
+		*device = r5_device_from_fd(node, path);
+		close(node);
+		closedir(dir);
+		return *device == NULL ? r5_neg(errno) : 0;
+	}
+	closedir(dir);
+	return r5_neg(ENODEV);
+}
+
+
+/* Mesa 26 RADV keeps st_rdev of the render node and later asks libdrm
+ * for the device again by that number, once per VkDevice and for the
+ * memory budget. libdrm's own lookup needs the Linux DRM major number,
+ * so on Haiku it would return -EINVAL. This walks the R5 render nodes
+ * and returns the one whose st_rdev matches. */
+int
+r5_drm_get_device_from_devid(dev_t devid, uint32_t flags, drmDevicePtr *device)
+{
+	DIR *dir;
+	struct dirent *dent;
+	(void)flags;
+	if (device == NULL)
+		return r5_neg(EINVAL);
+	dir = opendir(r5_dev_dir());
+	if (dir == NULL)
+		return r5_neg(errno);
+	while ((dent = readdir(dir)) != NULL) {
+		char path[512];
+		const char *directory = r5_dev_dir();
+		size_t dirLen = strlen(directory);
+		size_t nameLen = strlen(dent->d_name);
+		struct stat other;
+		int node;
+		if (dent->d_name[0] == '.')
+			continue;
+		if (dirLen + 1 + nameLen + 1 > sizeof(path))
+			continue;
+		memcpy(path, directory, dirLen);
+		path[dirLen] = '/';
+		memcpy(path + dirLen + 1, dent->d_name, nameLen + 1);
+		if (stat(path, &other) != 0 || other.st_rdev != devid)
 			continue;
 		node = open(path, O_RDWR);
 		if (node < 0)
