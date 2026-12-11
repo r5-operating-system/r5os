@@ -603,6 +603,11 @@ class ChannelHandler(http.server.BaseHTTPRequestHandler):
                 f"{fields.get('start', '?')} start"
         say(f"{client} started ({summary}); logs in "
             f"{folder.relative_to(ROOT)}")
+        if info.is_file():
+            # The X1 names a log file it could not collect (LogUpload.cpp).
+            for line in info.read_text(errors="replace").splitlines():
+                if line.startswith("not collected: "):
+                    say(f"  {line}")
         self._send(200, b"saved\n", "text/plain")
 
 
