@@ -209,7 +209,7 @@ open_session_pty(BString& slavePath)
 */
 static int
 open_session_terminal(const char* slavePath, const struct termios& settings,
-	const struct winsize& size)
+	struct winsize size)
 {
 	if (setsid() < 0)
 		return -1;
