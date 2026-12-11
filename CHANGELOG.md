@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - Aomi: a tab with a data: page shows its address instead of "New tab" (#5290)
+
+- **Problem:** a tab that showed a `data:` page without a `<title>` was called "New tab", while the address bar showed the `data:` address. Seen in QEMU on Servo 0.9.0.
+- **Cause:** in Aomi, not in Servo. Aomi's own pages (About, Technical info) are loaded as HTML, which Servo reports as a `data:` address, so `AomiWindow` ignored every `data:` address in the load started and committed events and kept the tab's title. A `data:` page the person opened therefore never got its address as the title. `_LoadOn()` also left the title of the page before until Servo reported an address that differed from the one typed.
+- **What changed:** `_IsInternalPage()` ignores a `data:` address only while the tab shows one of Aomi's own `aomi:` pages. A `data:` page the person opened is handled like any other page: the tab shows its address until the page names itself, and its `<title>` when it has one. `_LoadOn()` puts the new address in the tab's title when it loads another address. Reloading the same address keeps the title.
+- **Tested:** not compiled, no QEMU run (the lead builds). Checklist for the lead: type `data:text/html,<p>hello</p>` in a new tab (the tab shows the address, cut off); `data:text/html,<title>Hi</title><p>x</p>` (the tab says "Hi"); open About Aomi from the menu (the tab says "About Aomi", the address bar `aomi:about`).
+
 ## 2026-12-11 - Updates and Archive Kit: a log that grows while it is packed is no longer left out
 
 - **Problem:** the lead's second QEMU run of #5289 (head 71ed12761f, logs boot-x1-10 to boot-x1-13) passed the same build, the update with the EFI loader copy ("firmware entry 0008 ... previous loader", "EFI loader replaced on /EFI, the old one is BOOTX64_prev.EFI"; the ESP's loader was made different with one zero byte), no "shutting down" lines, the forced failed start (B running, A "installed last", 2 failed starts before the confirmation and 0 after) and the logs with the server off and on. But the upload of the fall-back start had no `syslog`, and nothing said so. The zip held no trace of it.
