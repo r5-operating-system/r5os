@@ -378,6 +378,7 @@ class InputServer : public BApplication {
 		void			_SetSettingsUid(uid_t uid);
 		status_t		_RestoreKeymap();
 		void			_ApplyTouchpadSettings();
+		void			_ApplyKeyboardMouseSettings();
 
 		uid_t			fSettingsUid;
 // SPDX-SnippetEnd
