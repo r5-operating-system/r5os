@@ -1161,6 +1161,26 @@ XHCI::Start()
 
 	fRootHub->RegisterNode(Node());
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Every port once, after the root hub has powered them, so a boot
+	// log shows why a port reports no device (issue #5261).
+	TRACE_ALWAYS("PCI %02x:%02x.%x [%04x:%04x], %u ports, port power "
+		"control %u\n", fPCIInfo->bus, fPCIInfo->device, fPCIInfo->function,
+		fPCIInfo->vendor_id, fPCIInfo->device_id, fPortCount,
+		(unsigned)HCC_PPC(cparams));
+	for (uint32 i = 0; i < fPortCount; i++) {
+		uint32 portStatus = ReadOpReg(XHCI_PORTSC(i));
+		TRACE_ALWAYS("port %" B_PRIu32 " (USB %u): PORTSC %#010" B_PRIx32
+			" connected %d, power %d, link state %" B_PRIu32
+			", cold attach %d\n", i,
+			fPortSpeeds[i] >= USB_SPEED_SUPERSPEED ? 3 : 2, portStatus,
+			(portStatus & PS_CCS) != 0, (portStatus & PS_PP) != 0,
+			(portStatus & PS_PLS_MASK) >> 5, (portStatus & PS_CAS) != 0);
+	}
+	// SPDX-SnippetEnd
+
 	TRACE_ALWAYS("successfully started the controller\n");
 
 #ifdef TRACE_USB
@@ -3312,8 +3332,25 @@ XHCI::GetPortStatus(uint8 index, usb_port_status* status)
 		else
 			status->status |= PORT_STATUS_POWER;
 	}
-	if (fPortSpeeds[index] >= USB_SPEED_SUPERSPEED)
-		status->status |= portStatus & PS_PLS_MASK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Cold Attach Status (xHCI 1.2, 5.4.8 and 4.19.8): the port sees a
+	// USB 3 device but could not train the link, often because the device
+	// was attached across the controller reset at start. CCS stays 0 until
+	// software gives the port a warm reset. Like Linux
+	// (xhci_hub_report_usb3_link_state), report such a port as Compliance
+	// mode, so Hub::Explore warm-resets it. Connection is not reported: a
+	// hot reset (PR) does not leave this state.
+	if (fPortSpeeds[index] >= USB_SPEED_SUPERSPEED) {
+		uint32 linkState = portStatus & PS_PLS_MASK;
+		if ((portStatus & PS_CAS) != 0 && linkState != PS_XDEV_COMP_MODE
+			&& linkState != PS_XDEV_INACTIVE) {
+			linkState = PS_XDEV_COMP_MODE;
+		}
+		status->status |= linkState;
+	}
+	// SPDX-SnippetEnd
 
 	// build the change
 	if (portStatus & PS_CSC)
@@ -3488,6 +3525,16 @@ XHCI::ControllerReset()
 	TRACE("ControllerReset() cmd: 0x%" B_PRIx32 " sts: 0x%" B_PRIx32 "\n",
 		ReadOpReg(XHCI_CMD), ReadOpReg(XHCI_STS));
 	WriteOpReg(XHCI_CMD, ReadOpReg(XHCI_CMD) | CMD_HCRST);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Intel controllers need 1 ms after HCRST before any register is
+	// read; an early read can hang the machine (Linux xhci_reset,
+	// XHCI_INTEL_HOST). This covers the PCH and the Thunderbolt xHCI.
+	if (fPCIInfo->vendor_id == PCI_VENDOR_INTEL)
+		snooze(1000);
+	// SPDX-SnippetEnd
 
 	if (WaitOpBits(XHCI_CMD, CMD_HCRST, 0) != B_OK) {
 		TRACE_ERROR("ControllerReset() failed CMD_HCRST\n");

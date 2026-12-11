@@ -98,6 +98,7 @@ MessageWindow::MessageWindow(const entry_ref& ref)
 			sizeof(account));
 		write_read_attr(node, B_READ);
 		BMailDaemon().MarkAsRead(account, fRef, B_READ);
+		fReading->MessageRead(fRef);
 	}
 	BString subject;
 	if (node.ReadAttrString(B_MAIL_ATTR_SUBJECT, &subject) == B_OK

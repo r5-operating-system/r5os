@@ -62,6 +62,8 @@ enum {
 	kMsgSize			= 'pSiz',
 	kMsgPrefMarkRead		= 'pMrd',
 	kMsgColorQuotes		= 'pCqt',
+	kMsgPrefReceipts		= 'pRcp',
+	kMsgPrefToolbar		= 'pTlb',
 	kMsgSendFrom		= 'pSfr',
 	kMsgReplyFrom		= 'pRfr',
 	kMsgSignature		= 'pSig',
@@ -217,7 +219,31 @@ SendanSettingsWindow::_ReadingPage()
 	fColorQuotes = new BCheckBox("color quotes",
 		B_TRANSLATE("Colour quoted text"), new BMessage(kMsgColorQuotes));
 
-	BMenuField* fields[] = { fFont, fSize, fMarkRead };
+	// Read receipts and the toolbar (docs/design/MAIL.md, decisions of
+	// 10 Dec 2026, mail-mockup/sendan-rest.html).
+	BPopUpMenu* receiptMenu = new BPopUpMenu("read receipts");
+	const char* receipts[] = { B_TRANSLATE("Ask me"),
+		B_TRANSLATE("Always send"), B_TRANSLATE("Never send") };
+	for (int32 i = 0; i < 3; i++) {
+		message = new BMessage(kMsgPrefReceipts);
+		message->AddInt32("read receipts", i);
+		receiptMenu->AddItem(new BMenuItem(receipts[i], message));
+	}
+	fReceipts = new BMenuField("read receipts",
+		B_TRANSLATE("When a sender asks:"), receiptMenu);
+
+	BPopUpMenu* toolbarMenu = new BPopUpMenu("toolbar");
+	const char* toolbars[] = { B_TRANSLATE("Show icons & labels"),
+		B_TRANSLATE("Show icons only"), B_TRANSLATE("Hide the toolbar") };
+	for (int32 i = 0; i < 3; i++) {
+		message = new BMessage(kMsgPrefToolbar);
+		message->AddInt32("toolbar", i);
+		toolbarMenu->AddItem(new BMenuItem(toolbars[i], message));
+	}
+	fToolbar = new BMenuField("toolbar", B_TRANSLATE("Toolbar:"),
+		toolbarMenu);
+
+	BMenuField* fields[] = { fFont, fSize, fMarkRead, fReceipts, fToolbar };
 	for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
 		fields[i]->CreateMenuBarLayoutItem()->SetExplicitMaxSize(
 			BSize(field_width(), B_SIZE_UNSET));
@@ -230,8 +256,12 @@ SendanSettingsWindow::_ReadingPage()
 		.AddMenuField(fSize, 0, 2, B_ALIGN_RIGHT)
 		.AddMenuField(fMarkRead, 0, 3, B_ALIGN_RIGHT)
 		.Add(fColorQuotes, 1, 4, 2)
-		.AddGlue(2, 0, 1, 5)
-		.AddGlue(0, 5, 3);
+		.Add(group_heading(B_TRANSLATE("Read receipts")), 0, 5, 3)
+		.AddMenuField(fReceipts, 0, 6, B_ALIGN_RIGHT)
+		.Add(group_heading(B_TRANSLATE("Window")), 0, 7, 3)
+		.AddMenuField(fToolbar, 0, 8, B_ALIGN_RIGHT)
+		.AddGlue(2, 0, 1, 9)
+		.AddGlue(0, 9, 3);
 	return page;
 }
 
@@ -380,6 +410,8 @@ SendanSettingsWindow::_Show(const SendanPrefs& prefs)
 	mark_item(fSize->Menu(), "tenths", (int32)(prefs.readingSize * 10));
 	mark_item(fMarkRead->Menu(), "mark read", prefs.markRead);
 	fColorQuotes->SetValue(prefs.colorQuotes);
+	mark_item(fReceipts->Menu(), "read receipts", prefs.readReceipts);
+	mark_item(fToolbar->Menu(), "toolbar", prefs.toolbar);
 	mark_item(fSendFrom->Menu(), "account", prefs.sendFrom);
 	mark_item(fReplyFrom->Menu(), "from mail", prefs.replyFromMail ? 1 : 0);
 	mark_item(fSignature->Menu(), "name", prefs.signature.String());
@@ -460,6 +492,8 @@ SendanSettingsWindow::_ShowSignature()
 	fSignatureName->SetEnabled(item != NULL);
 	fSignatureText->MakeEditable(item != NULL);
 	fDeleteSignature->SetEnabled(item != NULL);
+	fSavedName = fSignatureName->Text();
+	fSavedText = fSignatureText->Text();
 	fShowing = false;
 }
 
@@ -471,12 +505,19 @@ SendanSettingsWindow::_SaveSignature()
 		fSignatureList->ItemAt(fSignatureList->CurrentSelection()));
 	if (item == NULL)
 		return;
+	// An arrow key or a modifier changes nothing: the file is written only
+	// when the text or the name did change (code review R5, Dec 2026).
+	if (fSavedName == fSignatureName->Text()
+		&& fSavedText == fSignatureText->Text())
+		return;
 	entry_ref ref = item->Ref();
 	BString oldName(item->Text());
 	if (sendan_save_signature(&ref, fSignatureName->Text(),
 			fSignatureText->Text()) != B_OK) {
 		return;
 	}
+	fSavedName = fSignatureName->Text();
+	fSavedText = fSignatureText->Text();
 	if (oldName != fSignatureName->Text()) {
 		item->SetText(fSignatureName->Text());
 		fSignatureList->InvalidateItem(fSignatureList->IndexOf(item));
@@ -529,6 +570,16 @@ SendanSettingsWindow::MessageReceived(BMessage* message)
 			break;
 		case kMsgColorQuotes:
 			prefs.colorQuotes = fColorQuotes->Value() == B_CONTROL_ON;
+			_Changed();
+			break;
+		case kMsgPrefReceipts:
+			prefs.readReceipts = message->GetInt32("read receipts",
+				kReceiptAsk);
+			_Changed();
+			break;
+		case kMsgPrefToolbar:
+			prefs.toolbar = message->GetInt32("toolbar",
+				kToolbarIconsAndLabels);
 			_Changed();
 			break;
 		case kMsgSendFrom:
@@ -630,7 +681,12 @@ SendanSettingsWindow::Revert()
 void
 SendanSettingsWindow::Defaults()
 {
+	// Which file types are installed is not a setting: Defaults keeps it,
+	// or the next start would install them again over the person's choice
+	// (code review W10).
+	int32 typesVersion = sendan_prefs().typesVersion;
 	sendan_default_prefs(&sendan_prefs());
+	sendan_prefs().typesVersion = typesVersion;
 	_Show(sendan_prefs());
 	_Changed();
 }

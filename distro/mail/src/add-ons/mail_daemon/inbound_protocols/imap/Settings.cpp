@@ -7,12 +7,18 @@
 #include "Settings.h"
 
 #include <crypt.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <string.h>
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <FindDirectory.h>
 #include <OnlineAccounts.h>
+#include <R5Security.h>
 #include <R5Storage.h>
 // SPDX-SnippetEnd
 
@@ -101,6 +107,12 @@ Settings::Password() const
 	char* passwd = get_passwd(&fMessage, "cpasswd");
 	if (passwd != NULL) {
 		password = passwd;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The caller wipes the copy it gets (code review P1, Dec 2026).
+		BSecurityKit::BSecureBuffer::WipeMemory(passwd, strlen(passwd));
+// SPDX-SnippetEnd
 		delete[] passwd;
 		return password;
 	}

@@ -6,7 +6,8 @@ accounts"; docs/design/MAIL.md). Idempotent copy of distro/online into the
 Haiku tree, its Jam SubInclude and the image lists. Copy only, no string
 patch of Haiku C++.
 
-- distro/online (Jamfile, *.cpp, OnlinePrivate.h, OnlineAccounts.h) ->
+- distro/online (Jamfile, *.cpp, OnlinePrivate.h, OnlineAccounts.h,
+  libr5online.rdef) ->
   src/libs/r5online, and
   OnlineAccounts.h in headers/os/net: libr5online.so, both images
 
@@ -21,7 +22,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "haiku")
 SRC = ROOT / "distro" / "online"
 FILES = ("Jamfile", "OnlineAccount.cpp", "OnlineAccounts.h",
-    "OnlinePrivate.h", "SignInRequest.cpp")
+    "OnlinePrivate.h", "SignInRequest.cpp", "libr5online.rdef")
 
 
 def copy_file(source: pathlib.Path, target: pathlib.Path) -> bool:

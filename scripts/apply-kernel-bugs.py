@@ -32,6 +32,8 @@ def install_kernel_sources() -> None:
         "src/system/kernel/arch/x86/asm_offsets.cpp",
         "src/system/kernel/arch/x86/64/interrupts.S",
         "src/system/kernel/arch/x86/64/arch.S",
+        # R5: MSR reads and writes that survive a #GP (issue #5259)
+        "headers/private/kernel/arch/x86/r5_msr.h",
         "src/system/kernel/arch/x86/64/stubs.S",
         "src/system/kernel/arch/x86/64/thread.cpp",
         # R5: a #GP under user_memcpy()'s fault handler (a non-canonical
@@ -73,6 +75,11 @@ def install_kernel_sources() -> None:
         "headers/private/system/arch/x86_64/arch_real_time_data.h",
         "src/system/kernel/arch/x86/arch_real_time_clock.cpp",
         "src/add-ons/kernel/bus_managers/pci/pci.cpp",
+        # R5: a bridge the firmware left unassigned is not walked again
+        # (#5261, Thunderbolt in "BIOS Assist" mode: the IRQ routing walk
+        # overflowed the kernel stack)
+        "headers/private/kernel/r5_pci_bus_walk.h",
+        "src/system/kernel/arch/generic/acpi_irq_routing_table.cpp",
         # R5: moving an MSI or MSI-X vector reaches the device, every vector
         # of an allocation on its own (docs/KERNEL.md, "MSI moves")
         "headers/private/kernel/arch/x86/msi.h",
@@ -381,7 +388,7 @@ def install_pstate() -> None:
         "string fuzz",
     )
     for test in ("r5_fpu_test", "r5_timer_test", "r5_usercopy_test", "r5_wc_gtt",
-            "r5_sysret_test"):
+            "r5_sysret_test", "r5_msr_fault_test"):
         install_file(
             root / f"distro/cpu/{test}.cpp",
             HAIKU / f"src/bin/{test}.cpp",
@@ -498,6 +505,15 @@ def install_pstate() -> None:
         "\t\tr5_fpu_test\n\t\tr5_wc_gtt\n",
         "\tr5_wc_gtt\n",
         "image bins wc gtt",
+    )
+    # R5: the fault-safe MSR read, issue #5259 (AMD64 only; the bin Jamfile
+    # is the copy in distro/kernel/src/bin)
+    insert_once(
+        HAIKU / "build/jam/images/definitions/minimum",
+        "\t\tr5_wc_gtt\n",
+        "\t\tr5_wc_gtt\n\t\tr5_msr_fault_test\n",
+        "\tr5_msr_fault_test\n",
+        "image bins msr fault test",
     )
     insert_once(
         HAIKU / "data/launch/system",
