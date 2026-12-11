@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - Sign in: the clock follows the 12/24-hour setting from Locale (#5221)
+
+- **Problem:** the clock on Sign in and on the lock screen was always 24-hour (`strftime("%H:%M")`), so it could show 21:15 while the Deskbar clock showed 9:15 PM.
+- **What changed:** a small `SignInClock` in `distro/login` formats the time with `BTimeFormat` and `B_SHORT_TIME_FORMAT`, as the Deskbar clock does, built from a `Locale settings` file (`BFormattingConventions` from the file, with its 12/24-hour choice, and its first language). Sign in reads the computer's own file, the one in uid 0's settings folder (Login is uid 0; FirstBootPrompt and the installer write it). The lock screen reads the locked account's `<home>/config/settings/Locale settings`. Because Login is uid 0 and the file is in a person's home, it is opened with `r5_admin_open_nofollow()` (no link), only as a regular file of at most 64 KiB, and unflattened from memory with its size. The file is read again when its time, size or node changes, so a Locale change shows within a second, without a restart. Without a usable file it takes en_US, as Haiku's locale roster does; if formatting fails it falls back to `%H:%M`.
+- **Tested:** not compiled, no QEMU run (lead's build). To check: Locale, Formatting, 12-hour on; lock the screen: the clock shows AM/PM like the Deskbar; unlock, switch back to 24-hour, lock again: 24-hour without a restart. Sign in follows uid 0's own Locale settings.
+
 ## 2026-12-11 - Updates and Archive Kit: a log that grows while it is packed is no longer left out
 
 - **Problem:** the lead's second QEMU run of #5289 (head 71ed12761f, logs boot-x1-10 to boot-x1-13) passed the same build, the update with the EFI loader copy ("firmware entry 0008 ... previous loader", "EFI loader replaced on /EFI, the old one is BOOTX64_prev.EFI"; the ESP's loader was made different with one zero byte), no "shutting down" lines, the forced failed start (B running, A "installed last", 2 failed starts before the confirmation and 0 after) and the logs with the server off and on. But the upload of the fall-back start had no `syslog`, and nothing said so. The zip held no trace of it.

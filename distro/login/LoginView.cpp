@@ -13,6 +13,13 @@
 // SPDX-License-Identifier: MIT
 #include "AccountAdmin.h"
 #include "SignInLook.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "SignInClock.h"
+#include <FindDirectory.h>
+#include <Path.h>
+// SPDX-SnippetEnd
 #include <R5Pebble.h>
 
 #include <AccentButton.h>
@@ -860,17 +867,27 @@ LoginView::PrepareForSignIn()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 LoginView::Pulse()
 {
-	time_t now = time(NULL);
-	struct tm local;
-	localtime_r(&now, &local);
-	char buffer[64];
-	strftime(buffer, sizeof(buffer), "%H:%M", &local);
-	if (strcmp(fClockView->Text(), buffer) != 0)
-		fClockView->SetText(buffer);
+	// The computer's own Locale setting (#5221): Login is uid 0, whose
+	// settings folder holds the language and formats FirstBootPrompt or
+	// the installer wrote for the computer.
+	static SignInClock* sClock = NULL;
+	if (sClock == NULL) {
+		BPath settings;
+		find_directory(B_USER_SETTINGS_DIRECTORY, &settings);
+		sClock = new SignInClock(settings.Path());
+	}
+	BString text;
+	sClock->Format(text, time(NULL));
+	if (text != fClockView->Text())
+		fClockView->SetText(text.String());
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
