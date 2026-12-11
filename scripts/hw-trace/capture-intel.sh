@@ -46,17 +46,24 @@ echo "GPU: $(cat $DEV/vendor) $(cat $DEV/device) revision $(cat $DEV/revision)"
 # 1. Offline packages.
 echo "== packages"
 if [ -d /mnt/pkgs ]; then
-	systemctl is-active --quiet pacman-init.service \
-		|| systemctl start pacman-init.service
+	# archiso's pacman-init waits for time-sync.target, which never comes
+	# without a network (X1, 11 Dec 2026: the script hung here). Make the
+	# keyring directly instead of waiting for that service.
+	if ! systemctl is-active --quiet pacman-init.service; then
+		echo "making the pacman keyring (about a minute)"
+		timeout 300 pacman-key --init > "$OUT/pacman-key.txt" 2>&1
+		timeout 300 pacman-key --populate archlinux >> "$OUT/pacman-key.txt" 2>&1
+	fi
 	bad=0
 	for p in /mnt/pkgs/*.pkg.tar.zst; do
-		if ! pacman-key --verify "$p.sig" "$p" >/dev/null 2>&1; then
+		if ! timeout 60 pacman-key --verify "$p.sig" "$p" >/dev/null 2>&1; then
 			echo "BAD SIGNATURE: $p"
 			bad=1
 		fi
 	done
 	if [ $bad = 0 ]; then
-		pacman -U --noconfirm --needed /mnt/pkgs/*.pkg.tar.zst \
+		echo "signatures ok, installing"
+		timeout 600 pacman -U --noconfirm --needed /mnt/pkgs/*.pkg.tar.zst \
 			> "$OUT/pacman.txt" 2>&1 || echo "pacman -U failed: see pacman.txt"
 	else
 		echo "packages not installed: a signature did not check"
