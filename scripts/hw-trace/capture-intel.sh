@@ -7,7 +7,7 @@
 # First written for the ThinkPad X1 Carbon Gen 8 (8086:9b41, Comet Lake GT2).
 #
 # Boot the trace stick (make-trace-stick.sh, Arch Linux ISO) and add to the
-# kernel line:  module_blacklist=i915,iwlwifi,btusb log_buf_len=16M
+# kernel line:  modprobe.blacklist=i915,iwlwifi,btusb log_buf_len=16M
 # (i915 is loaded later under the trace; no Wi-Fi or Bluetooth, so no MAC
 # address or network name reaches the logs). Then:
 #   mount -L R5TRACE /mnt && bash /mnt/intel.sh
@@ -37,7 +37,7 @@ echo "R5 Intel GPU capture $(date -u), kernel $(uname -r)"
 cat /proc/cmdline
 if lsmod | grep -q '^i915 '; then
 	echo "STOP: i915 is already loaded. Reboot and add"
-	echo "  module_blacklist=i915,iwlwifi,btusb log_buf_len=16M"
+	echo "  modprobe.blacklist=i915,iwlwifi,btusb log_buf_len=16M"
 	echo "to the kernel line."
 	exit 1
 fi
