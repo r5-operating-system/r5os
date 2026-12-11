@@ -207,6 +207,17 @@ AirPrint printers:
   `%PDF`, `%!PS`) in `document-format`;
 - `ipps://` (IPP over TLS) works: `IppTls.cpp`, `BSecureSocket`. A printer's
   own certificate is accepted, as CUPS does on the local network.
+- a chunked reply (`Transfer-Encoding: chunked`) is decoded
+  (`HttpURLConnection.cpp`), for print jobs and for print_server's status
+  check. Each chunk size is checked; a reply larger than 8 MB is refused.
+  Any other transfer coding (`gzip, chunked`) is refused with a clear
+  error.
+- one read from the printer waits at most 60 seconds
+  (`kSocketReadTimeout`, `transports/shared/Socket.h`), over a plain
+  connection and over TLS. A printer that stops answering fails the job
+  instead of holding the queue. A write has no limit: a printer without
+  paper stops reading until the tray is filled. The LPR transport uses the
+  same socket code and gets the same read limit.
 
 ## Printers that do not speak IPP
 
