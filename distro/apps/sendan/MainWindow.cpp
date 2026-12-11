@@ -670,16 +670,18 @@ MainWindow::MainWindow(const BMessage& settings)
 	// review of the search row, 11 Dec 2026). The compact BTextField is the
 	// height libr5ui gives a field beside a menu on a Settings page.
 	// Both boxes are drawn by the control look's _DrawField() with the same
-	// inset: the field's from its bounds less its focus ring
-	// (floorf(2 * u + 0.5), TextField.cpp), the menu's from its menu bar's
-	// frame plus kVMargin (BMenuField::_DrawMenuBar()). So the bar is as
-	// tall as the field less both. The bar's height is the font's plus its
+	// inset: the field's from its bounds less its focus ring minus one,
+	// ring being floorf(2 * u + 0.5) (draw_field_frame(), FieldFrame.cpp),
+	// the menu's from its menu bar's frame plus kVMargin
+	// (BMenuField::_DrawMenuBar()). So the bar is as tall as the field less
+	// both. The bar's height is the font's plus its
 	// item margins (BMenu::_ComputeRowLayout()); the extra goes half above
 	// and half below the label, so the label stays in the middle.
 	fSearch->SetCompact(true);
 	BMenuBar* scopeBar = fSearchScope->MenuBar();
 	float ring = floorf(2 * u + 0.5f);
-	float barHeight = fSearch->MinSize().height - 2 * ring - 2 * kVMargin;
+	float barHeight = fSearch->MinSize().height - 2 * (ring - 1)
+		- 2 * kVMargin;
 	float extra = barHeight - scopeBar->MinSize().height;
 	if (extra > 0) {
 		// BMenu's item margins are protected; Tracker (IconMenuItem.cpp)
