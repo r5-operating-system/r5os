@@ -11,9 +11,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 <!-- changelog-archive: end -->
 ## 2026-12-11 - Accounts: a login name cannot be the name of a group (#5046)
 
-- **Problem:** a login such as `staff` or any other existing group name was accepted, so a name could be both an account and a group, and tools that look a name up pick one (installer security audit, L5). The reserved names `wheel`, `users` and `party` were already added on 9 Dec 2026; the check against the group file was still missing.
+- **Problem:** a login with the name of an existing group (one that is not reserved) was accepted, so a name could be both an account and a group, and tools that look a name up pick one (installer security audit, L5). The reserved names `wheel`, `users` and `party` were already added on 9 Dec 2026; the check against the group file was still missing.
 - **What changed:** sudo_server's `install_account_in()` refuses a login that is the name of another group in the new disk's `group` file ("That username is already the name of a group."); the group of the old login, which is renamed, does not count. Login's `create_account()` (Users & Accounts) refuses it with `find_group()` before `useradd` runs. Users & Accounts' Add account dialog shows that line and keeps Add off, and its suggestion skips group names. The installer's account screen shows the same line and keeps Next off. `r5_admin_check_login_name()` stays as it shipped: it does not look at what is taken.
-- **Tested:** not compiled, no QEMU run (lead's build). To check: Users & Accounts, Add account, username `staff` or another group from `/etc/group` that is not reserved: the line shows and Add stays off; in the installer the same on the account screen.
+- **Tested:** not compiled, no QEMU run (lead's build). To check: Users & Accounts, Add account, after `sudo groupadd testgroup`, username `testgroup`: the line shows and Add stays off; in the installer the same on the account screen.
 
 ## 2026-12-11 - Updates and Archive Kit: a log that grows while it is packed is no longer left out
 
