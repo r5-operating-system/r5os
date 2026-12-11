@@ -210,7 +210,7 @@ The goal: a new Mesa is a small change and not a project, and a mismatch shows u
 | R5 GPU interface | `R5_GPU_API_MAJOR.MINOR` in the kernel header | Additive. A breaking change raises `MAJOR` |
 | R5 DRM library | Its own version, plus the lowest supported `R5_GPU_API` | Supports at least the current and the previous `MINOR` |
 | Mesa (RADV, Zink, llvmpipe, Lavapipe) | Pin with version and sha256 of the source tarball | One pin per R5 release |
-| Vulkan loader, libglvnd, LLVM | Pins in `distro/packages/packages.sha256`, packages as GitHub Release assets (now Mesa 25.3.6, loader 1.4.367, libglvnd 1.7.0, LLVM 21.1.8) | Update together with Mesa when Mesa asks for it |
+| Vulkan loader, libglvnd, LLVM | Pins in `distro/packages/packages.sha256`, packages as GitHub Release assets (now Mesa 26.3.2, libdrm 2.4.134, loader 1.4.367, libglvnd 1.7.0, LLVM 23.1.6 from HaikuPorts via `distro/mesa/setup-llvm.sh`) | Update together with Mesa when Mesa asks for it |
 | Skia | Commit hash and date in `distro/skia/pins.sh` (now `chrome/m158`, `707e33875f`, 13 Nov 2026) | One pin per R5 release; static, only in app_server; update with the steps below |
 
 A **compatibility table** in this document (or a separate `distro/gpu/COMPAT` file) records per R5 release which Mesa pin, which library version and which `R5_GPU_API` belong together, and on which machine that was tested.
