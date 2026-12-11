@@ -1596,6 +1596,11 @@ WorkerThread::_UnmountPartition(partition_id id)
 }
 
 
+static const char* const kR5ShadowPath = "system/settings/etc/shadow";
+static status_t r5_write_locked_shadow(const BPath& source,
+	const BPath& target);
+
+
 /*!	The one copy of the medium: the indices, the files and the zip
 	packages. Haiku's _PerformInstall() with its questions and its optional
 	packages is gone (lead review, 7 Dec 2026); the R5 window asks first.
@@ -1671,6 +1676,26 @@ WorkerThread::_CopySystem(const BPath& srcDirectory,
 	install_log("Copy: %s, volume %" B_PRIdDEV ", %" B_PRIdOFF
 		" bytes free", targetDirectory.Path(), targetNode.device,
 		targetVolume.FreeBytes());
+
+	// An install writes the new disk's shadow file first, with every
+	// account that has no password locked, and the copy leaves it alone.
+	// So at no moment of the copy, nor after a crash or a power cut in it
+	// or before the account step, does the disk hold an administrator
+	// without a password, whom the first person at Sign in could give one
+	// (installer security audit L6). The account step sets the password.
+	if (kind == kCopyInstall) {
+		err = r5_write_locked_shadow(srcDirectory, targetDirectory);
+		install_log("Copy: shadow with empty passwords locked: %s",
+			strerror(err));
+		if (err != B_OK) {
+			for (int32 i = 0; i < unzipEngines.CountItems(); i++) {
+				delete reinterpret_cast<UnzipEngine*>(
+					unzipEngines.ItemAtFast(i));
+			}
+			return err;
+		}
+		entryFilter.Ignore(kR5ShadowPath);
+	}
 
 	reporter.StartTimer();
 	err = engine.Copy(srcDirectory.Path(), targetDirectory.Path(),
@@ -2375,21 +2400,12 @@ r5_read_lines(const BPath& root, const char* path, BStringList& lines)
 }
 
 
-/*!	Every account in the shadow file under \a root with an empty password
-	gets "!", a locked password that nothing matches. For a disk whose
-	account step failed (installer security audit L6). B_OK when there is
-	no shadow file.
+/*!	Every line of \a shadow with an empty password gets "!", a locked
+	password that nothing matches. True when a line changed.
 */
-static status_t
-r5_lock_empty_passwords(const BPath& root)
+static bool
+r5_lock_empty_lines(BStringList& shadow)
 {
-	static const char* kShadow = "system/settings/etc/shadow";
-	BStringList shadow;
-	status_t status = r5_read_lines(root, kShadow, shadow);
-	if (status == ENOENT)
-		return B_OK;
-	if (status != B_OK)
-		return status;
 	bool changed = false;
 	for (int32 i = 0; i < shadow.CountStrings(); i++) {
 		BStringList fields;
@@ -2400,11 +2416,77 @@ r5_lock_empty_passwords(const BPath& root)
 		shadow.Replace(i, fields.Join(":"));
 		changed = true;
 	}
-	if (!changed)
+	return changed;
+}
+
+
+/*!	Every account in the shadow file under \a root with an empty password
+	gets "!", a locked password that nothing matches. For a disk whose
+	account step failed (installer security audit L6). B_OK when there is
+	no shadow file.
+*/
+static status_t
+r5_lock_empty_passwords(const BPath& root)
+{
+	BStringList shadow;
+	status_t status = r5_read_lines(root, kR5ShadowPath, shadow);
+	if (status == ENOENT)
+		return B_OK;
+	if (status != B_OK)
+		return status;
+	if (!r5_lock_empty_lines(shadow))
 		return B_OK;
 	BString text = shadow.Join("\n");
 	text << '\n';
-	return r5_write_text_file(root, kShadow, text.String(), 0600);
+	return r5_write_text_file(root, kR5ShadowPath, text.String(), 0600);
+}
+
+
+/*!	The shadow file of \a source, written under \a target with every
+	account without a password locked, before the copy of an install
+	(installer security audit L6). B_OK when the source has none, and when
+	the target already has one: EntryFilter keeps an existing account file
+	(issue #68); an install formats the partition first, so it has none.
+*/
+static status_t
+r5_write_locked_shadow(const BPath& source, const BPath& target)
+{
+	BPath existing(target.Path(), kR5ShadowPath);
+	struct stat st;
+	if (existing.InitCheck() == B_OK && lstat(existing.Path(), &st) == 0)
+		return B_OK;
+	BStringList shadow;
+	status_t status = r5_read_lines(source, kR5ShadowPath, shadow);
+	if (status == ENOENT)
+		return B_OK;
+	if (status != B_OK)
+		return status;
+	r5_lock_empty_lines(shadow);
+
+	// The folders on the way are made as the copy would make them, with
+	// the source's attributes, owner and mode (BCopyEngine without
+	// COPY_RECURSIVELY copies the folder, not what is in it); the copy
+	// keeps a folder that is there.
+	static const char* const kFolders[] = {
+		"system", "system/settings", "system/settings/etc"
+	};
+	for (size_t i = 0; i < sizeof(kFolders) / sizeof(kFolders[0]); i++) {
+		BPath sourceFolder(source.Path(), kFolders[i]);
+		BPath targetFolder(target.Path(), kFolders[i]);
+		if ((status = sourceFolder.InitCheck()) != B_OK
+			|| (status = targetFolder.InitCheck()) != B_OK) {
+			return status;
+		}
+		if (lstat(targetFolder.Path(), &st) == 0)
+			continue;
+		status = BPrivate::BCopyEngine(0).CopyEntry(sourceFolder.Path(),
+			targetFolder.Path());
+		if (status != B_OK)
+			return status;
+	}
+	BString text = shadow.Join("\n");
+	text << '\n';
+	return r5_write_text_file(target, kR5ShadowPath, text.String(), 0600);
 }
 
 
