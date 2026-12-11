@@ -9,6 +9,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - USB: a stick on a Thunderbolt 3 port, and the last two ports of an 18-port root hub (#5261)
+
+- **Problem:** on a ThinkPad X1 Carbon Gen 8 the boot loader loads from a stick in a USB-C (Thunderbolt 3, Alpine Ridge) port, then the kernel panics "did not find any boot partitions!". The Thunderbolt xHCI (8086:15d4) starts but never reports a device. Separately, `Hub.cpp` cut every SuperSpeed hub descriptor to 16 ports, also the root hub of the Comet Lake PCH xHCI, which has 18.
+- **What changed (compared with Linux v6.12 `xhci-hub.c`, `xhci.c`, `usb/core/hub.c`, `thunderbolt/icm.c`):**
+  - `xhci.cpp` `GetPortStatus()`: a USB 3 port with Cold Attach Status (PORTSC bit 24) is reported in Compliance mode, as Linux does, so `Hub::Explore()` gives it the warm reset it needs. CAS means the port sees a device but could not train the link, which happens when the device was attached across the controller reset at start. R5 ignored the bit, so such a port never showed a connection. This is the leading candidate for #5261, not yet proven on the hardware.
+  - `xhci.cpp` `ControllerReset()`: 1 ms wait after HCRST on Intel controllers before the next register read, as Linux (`XHCI_INTEL_HOST`).
+  - `xhci.cpp` `Start()`: one log line per port after the ports are powered: PORTSC, connection, power, link state, Cold Attach Status. The next boot log says why a port shows no device.
+  - `Hub.cpp`: the 16-port limit is only for a real hub (depth > 0, USB 3 allows 15); the root hub keeps all its ports. Taken from air/OS (jmgasper, in air/OS commit 39515d87e1), which found the same on a 22-port AMD X399 root hub.
+  - `scripts/hw-trace/capture-usb-tb.sh`: the Linux reference capture for this laptop (lspci, lsusb, ACPI tables, xHCI registers and PORTSC from debugfs, and a rebind of the Thunderbolt xHCI with the stick attached, with xHCI debug messages and an mmiotrace).
+- **Found, not changed:** Linux's Thunderbolt driver does nothing for USB on a non-Apple Alpine Ridge: `icm_reset_phy_port()` only runs with `start_icm` on Apple machines and `intel_wmi_thunderbolt` force power is only used from user space. So no Thunderbolt driver is needed for USB, unless the capture shows otherwise. Linux also powers a port through its ACPI power resources (`usb_acpi_set_power_state()`) and puts PCI devices in D0 through ACPI; R5 does neither. Whether this laptop needs that is in the ACPI tables of the capture.
+- **Other forks:** air/OS has a USB4 driver with a software connection manager (`busses/usb/usb4`) and PCIe hot plug (`pci_hotplug.cpp`). The USB4 driver only takes USB4 host interfaces (class 0x0c0340) and leaves Intel controllers with a firmware connection manager alone, so it does not cover Alpine Ridge; the hot plug is for Thunderbolt devices plugged in later, not for this stick. RenkuOS has nothing on this path.
+- **Tested:** not built, not run. Checked by reading against the Linux sources and the xHCI 1.2 specification. The build, QEMU and the stick are with the lead.
+
 ## 2026-12-11 - Sendan and the mail stack: the lead's review of #5230 (F1 to F8)
 
 - **Problem:** the lead's review of #5230 (`generated/REVIEW-5230-SENDAN.md`) found eight problems in the review fixes of 10 Dec.
