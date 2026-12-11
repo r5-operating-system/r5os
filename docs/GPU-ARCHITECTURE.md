@@ -339,7 +339,7 @@ R5 provides everything around that.
 - the VA layout (`va_fits`) and the job-buffer rules (`ib_span`, and `ib_children` for the chained buffers the CPU cache flush follows: PM4 `INDIRECT_BUFFER` on AMD);
 - a file's own page table and where its pages come from (`file_vm_create`, `file_vm_destroy`, `vm_pages`; on AMD 1024 pages from the VRAM reserve);
 - the hardware IDs of address spaces (`as_shared_id`, `as_bind`, `as_unbind`, `as_release`, `as_busy_until`, `as_after_reset`; VMID 1 and the VMID 2–15 allocator on AMD);
-- what is logged when the ring has no room (`room_debug`) and the interrupt counters (`ih_counts`).
+- what is logged when the ring has no room (`room_debug`), the interrupt counters (`ih_counts`), and how many page-table pages an address space can hold (`vm_capacity`, for the "page table pool full" line).
 
 The core holds a page table only as an opaque pointer. The vendor driver also supplies `gpu_cache_log_settings()`, which reads its own settings file, publishes the render node (`gpu/radeon_hd/0`), and fills the table. The GPU lock is Haiku's graphics benaphore (`headers/private/graphics/common/benaphore.h`), the same lock as the `lock.h` of each driver.
 
