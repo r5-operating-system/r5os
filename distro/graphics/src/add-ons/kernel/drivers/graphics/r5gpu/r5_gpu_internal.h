@@ -2,21 +2,29 @@
  * SPDX-FileCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
  *
- * State shared by the GPU core and a vendor backend. No AMD register type.
+ * State shared by the GPU core and a vendor backend. No AMD register type,
+ * and no radeon_hd header (Intel GPU plan, step I2a): a page table is the
+ * vendor's, and the core holds it as an opaque pointer.
  */
 
 #ifndef R5_GPU_INTERNAL_H
 #define R5_GPU_INTERNAL_H
 
+#include "r5_gpu.h"
 #include "r5_gpu_backend.h"
+#include "r5_gpu_book.h"
 #include "r5_pasid.h"
 #include "r5_share.h"
-#include "r5_vm.h"
 
 #include <condition_variable.h>
-#include <lock.h>
 
+#include <OS.h>
 #include <SupportDefs.h>
+
+/* The GPU lock is Haiku's graphics benaphore (headers/private/graphics/
+ * common), the same counter and semaphore as the lock.h of radeon_hd and
+ * intel_extreme, so the core needs neither driver's header. */
+#include <benaphore.h>
 
 /* M11 step 3b (docs/APP-SERVER-COMPOSITOR.md, "Limits on buffer slots"):
  * starting values. The last R5_SHARE_RESERVE slots are only for
@@ -48,6 +56,16 @@ static const bigtime_t kWatchdogUs = 10000000;
 
 
 struct gpu_client;
+struct r5_file_tree;
+
+
+/* One address space as the core sees it. vm is the vendor's page table,
+ * passed back to the backend and never read here. tree is the file tree
+ * that holds this space, NULL for the shared one. */
+struct r5_gpu_space {
+	void*			vm;
+	r5_file_tree*	tree;
+};
 
 struct gpu_sync {
 	bool			live;
@@ -63,15 +81,16 @@ struct gpu_range {
 	uint64		offset;
 	uint64		bytes;
 	/* The tree this range was mapped in. Unmap uses this, not a global. */
-	r5_vm*		vm;
+	r5_gpu_space*	vm;
 };
 
 
 /* The page table outlives the client while a parked buffer still
  * points at it. refs is the client plus each parked buffer. */
 struct r5_file_tree {
-	r5_vm			vm;
-	r5_vm_page*		pages;
+	r5_gpu_space	space;
+	/* The page-table pages counted against the file (the backend's
+	 * file_vm_create). */
 	uint32			pagesN;
 	uint32			owner;
 	uint64			seen;
@@ -132,7 +151,7 @@ struct gpu_prt {
 	bool			live;
 	uint64			va;
 	uint64			bytes;
-	r5_vm*			vm;
+	r5_gpu_space*	vm;
 };
 
 
@@ -215,7 +234,7 @@ extern uint64 sLastIbList[8];
 extern uint32 sLastIbDw[8];
 extern uint32 sLastIbN;
 extern void* sInfo;
-extern lock sGpuLock;
+extern benaphore sGpuLock;
 extern ConditionVariable sEop;
 extern bool sReady;
 extern bool sLost;
