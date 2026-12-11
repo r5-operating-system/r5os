@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - Wi-Fi: the debug switch of wpa_supplicant moves to the system settings folder (#5179)
+
+- **Problem:** since the home layout of 9 Dec (#5159) `/boot/home` is a system folder only root writes, yet wpa_supplicant still turned on debug logging when `/boot/home/config/settings/WiFi_debug` existed, a path nobody creates any more.
+- **What changed:** the "syslog debug" replacement in `distro/wpa_supplicant/patch-src.py` checks `/boot/system/settings/WiFi_debug`, the settings folder of the computer, since wpa_supplicant is a computer-wide service. The R5 Wi-Fi library keeps reading the person's own `~/config/settings/WiFi_debug`. `docs/r5book/debug-flags.html` lists both files. `WIFI_DEBUG` works as before.
+- **Not done:** the package rebuild. The image uses the prebuilt `wpa_supplicant-2.11.r5.8-1` hpkg, so this change has no effect until `distro/wpa_supplicant/build-wpa.sh` is run in WSL (with `WPA_VERSION` raised to `2.11.r5.9-1`, the pin and `distro/packages/packages.sha256` updated, and the package uploaded); that is a build, left to the lead.
+- **Tested:** nothing built or run. After the rebuild: `touch /boot/system/settings/WiFi_debug` as root, restart the network, and the syslog shows wpa_supplicant's debug lines.
+
 ## 2026-12-11 - Installer: the installer log is kept where only the system writes (#5042)
 
 - **Problem:** installer security audit L1 (#5042). Since 9 Dec the log is opened with `O_NOFOLLOW`, mode 0600, only as a regular file of its own account, and control characters in names are replaced. Two points were still open: root's log stayed in the system temporary folder (`/boot/system/cache/tmp`), where every account may create a file, so another account could put a file at `r5-installer.log` first and the log was then lost; and "Save log" copied the log with `BCopyEngine`, which follows a link at either end.
