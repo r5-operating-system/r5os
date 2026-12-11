@@ -13,7 +13,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 - **Problem:** the Intel steps I0 to I3 in `docs/GPU-ARCHITECTURE.md` had no work plan, and the X1 Carbon Gen 8 is now available.
 - **What changed:** `docs/design/INTEL-GPU-PLAN.md` (new, MIT): inventory (X1 GPU `8086:9b41` Comet Lake GT2, graphics version 9), the Linux reference trace for the X1, the i915 calls ANV makes mapped onto the R5 GPU interface (the first proof needs only an Intel vendor block, to be confirmed), where the code goes, phase 1 (opt-in proof) and phase 2 (default), risks. Route chosen by the owner: R5's own interface layer; air/OS's `i915_drm` (Linux i915 port, GPL-2.0) is a reference only. RenkuOS `intel_extreme` fixes listed for the R5 copy.
-- **Limits:** a plan only; no code. Decisions 2 to 4 in the plan are the lead's recommendations until the owner chooses. ANV's Gen 9 support in Mesa 26 is still to be checked (step K).
+- **Limits:** a plan only; no code. Decisions 2 to 4 in the plan are the lead's recommendations until the owner chooses. ANV's Gen 9 support was checked on paper: Mesa 26.3.2 and Mesa main (11 Dec 2026) still take `9b41` ("CML GT2") in ANV, with the same kernel feature list as 25.3.6.
 - **Tested:** nothing to test; facts from the first X1 boot log, Mesa 25.3.6 source (air/OS fork) and the air/OS and RenkuOS repositories.
 
 ## 2026-12-11 - Build 10102: Alpha 1 again, with the Intel and Thunderbolt fixes
