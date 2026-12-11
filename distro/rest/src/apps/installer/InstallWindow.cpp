@@ -7,6 +7,7 @@
 #include "InstallWindow.h"
 
 #include <ctype.h>
+#include <grp.h>
 #include <math.h>
 #include <new>
 #include <stdio.h>
@@ -1740,6 +1741,12 @@ InstallWindow::_UpdateUsernameHint()
 	if (fUsernameField->Text()[0] != '\0') {
 		switch (r5_admin_check_login_name(fUsernameField->Text())) {
 			case B_OK:
+				// Nor the name of a group (#5046); sudo_server checks the
+				// new disk's group file again when the account is made.
+				if (getgrnam(fUsernameField->Text()) != NULL) {
+					text = B_TRANSLATE("That username is already the name "
+						"of a group.");
+				}
 				break;
 			case B_NAME_IN_USE:
 				text = B_TRANSLATE("This name is reserved for the system.");
@@ -1775,6 +1782,7 @@ InstallWindow::_AccountIsValid() const
 	// writes the account: nothing is refused after the disk is erased.
 	return name.Length() > 0 && r5_admin_valid_real_name(name.String())
 		&& r5_admin_valid_login_name(fUsernameField->Text())
+		&& getgrnam(fUsernameField->Text()) == NULL
 		&& fPasswordField->Text()[0] != '\0'
 		&& strcmp(fPasswordField->Text(), fConfirmField->Text()) == 0;
 }
