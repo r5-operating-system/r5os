@@ -9,6 +9,80 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - GPU patches apply to clean libdrm and Mesa sources again
+
+- **Problem:** four patch files had hunk counts that did not match their bodies, left by hand-trimmed context lines (found in the Mesa 26 review, issue #5248). GNU patch rejected them on clean sources: `haiku-drmioctl.patch` of the R5 DRM library ("malformed patch at line 41"), and the Mesa patches `haiku-os-drm-ioctl.patch` ("unexpected end of file"), `haiku-sqtt-mutex.patch` ("malformed patch at line 39") and `haiku-zink-zerocopy.patch` ("malformed patch at line 341"). `haiku.py` stops on the first, so a clean libdrm tree could not be prepared. Builds worked only because the shared WSL tree still held an earlier apply, and `build-radv.sh` applies the zero-copy patch behind a grep guard.
+- **Changed:** `haiku-drmioctl.patch` gets back `return -EINVAL;` in the `drmGetDevice2` hunk and `struct dirent *dent;` at the end of the `drmGetDevices2` hunk. `haiku-os-drm-ioctl.patch` gets back the last four context lines of `drm_ioctl()`. `haiku-sqtt-mutex.patch`: the first `radv_sqtt.c` hunk keeps the blank line after the `}` as context instead of removing it, gets back a blank context line at the end, and both `radv_sqtt.c` headers are recounted. `haiku-zink-zerocopy.patch`: the big `egl_haiku.cpp` hunk says 302 new lines, as its body has. No patch changes what it does; the other patches are untouched.
+- **Tested:** no build. Tarballs from dri.freedesktop.org and archive.mesa3d.org into a WSL scratch folder: `libdrm-2.4.124.tar.xz` matches the sha256 in `build-radv.sh`; `mesa-25.3.6.tar.xz` (`59217efe…f206`) matches Mesa's own release notes, as the recipe pins no Mesa hash. All five libdrm patches (`haiku.py` order) and all eleven Mesa patches apply with `patch -p1 --dry-run` to the clean trees, each after the ones before it, with no fuzz in the four repaired files. `os_drm.h`, `radv_device.c` and `radv_sqtt.c` are byte-identical to the shared WSL Mesa tree. `egl_haiku.cpp` differs there only in the order of the two radeon_hd settings paths, which comes from the 9 Dec change to `haiku-zink-present.patch`, newer than the shared tree's apply. No libdrm source is left in WSL to compare, so `xf86drm.c` was checked against the original patch with only its hunk counts corrected: byte-identical.
+- **Limits:** the order of the first five Mesa patches is the one in the Mesa 26 review; `build-radv.sh` applies only the last six.
+
+## 2026-12-10 - HaikuDepot and SoftwareUpdater are not in the Applications menu of Alpha 1
+
+- **Problem:** On an Alpha 1 test stick the owner found HaikuDepot not working. The syslog has no HaikuDepot line, so the cause is unknown (issue #5249).
+- **Changed:** `distro/desktop/build/jam/packages/Haiku` skips HaikuDepot and SoftwareUpdater in the Deskbar Applications links, next to the Installer. SoftwareUpdater goes too: it uses the same package path, was never tested on R5, and R5 has no update server of its own yet, so it could only offer HaikuPorts updates. Both programs stay installed in `/boot/system/apps`.
+- **Limits:** both still open from Tracker or by their signature. Not investigated yet.
+- **Tested:** not built yet; goes into the next Alpha 1 stick build.
+
+## 2026-12-10 - Pe is no longer on the image
+
+- **Problem:** On the Alpha 1 stick the owner found the Pe text editor broken. It came in as a HaikuPorts package through the `r5-*` build profile.
+- **Changed:** `pe` is removed from `AddHaikuImageSystemPackages` in `distro/UserBuildConfig`, so it is no longer installed and no longer in the Applications menu. StyledEdit stays the text editor.
+- **Limits:** Pe can still be installed from the package repository. Why it fails on R5 isn't investigated yet (issue to follow).
+- **Tested:** not built yet; goes into the next Alpha 1 stick build.
+
+## 2026-12-10 - Scheduler: no deadlock when two CPUs move their threads at once (Alpha 1 stick, KDL)
+
+- **Problem:** the first Alpha 1 stick (build 10101), booted as Try R5 On Selected Hardware, stopped in KDL while Aomi loaded a page. The message was `acquire_spinlock(): Failed to acquire spinlock ... for a long time`, in `reschedule()` from `_user_thread_yield()`, on a Servo rayon worker (`GlobalPool#3`, `wait_until_cold`).
+- **Cause:** the Haiku fixes up to hrev60600 in the R5 copy (060287814f, today) took Haiku 06c79598b2. That commit queues a thread that moves to another core *before* the CPU chooses its next thread; before, it was queued after. Haiku moves a running thread only when its CPU mask changes. R5's low latency and power saving modes (110b185145) move busy threads often. With the new order, CPU A can queue its thread X on B's core while B queues Y on A's core. A then chooses Y and spins on Y's `scheduler_lock`, which B holds until it switches. B chooses X and spins on X's lock, which A holds. Queued after the choice, a CPU can only choose a thread another CPU queued before that CPU's own choice, so no such cycle can form.
+- **What changed:** `reschedule()` in `distro/kernel/src/system/kernel/scheduler/scheduler.cpp` queues the moving thread after `ChooseNextThread()` again, with the idle-thread guard from before. This covers both reasons to move (CPU mask and R5's modes). The rest of the hrev60600 scheduler changes stay.
+- **Also:** `welcome`, `userguide` and `quicktour` open the R5 website in Aomi (owner, 10 Dec 2026), or with `open` when Aomi is not installed.
+- **Limits:** the deadlock depends on timing and was seen once on hardware. The fix rests on the ordering argument above, not on a repeated failure. It still needs a new stick that loads the same page in Aomi.
+
+## 2026-12-10 - The welcome guide and the user guide point to R5, not Haiku
+
+- **Problem:** the image carried Haiku's welcome guide (the `haiku_welcome` package in every language, plus R5's copy of `welcome_en.html`). It sends people to haiku-os.org, the Haiku community and the Haiku bug tracker, so Alpha 1 testers could report R5 bugs to Haiku (found by the Gemini pre-release check).
+- **What changed (owner, 10 Dec 2026):** `haiku_welcome` is out of `OptionalPackages`, and `distro/welcome` and its package line are removed. The `welcome` command (`distro/rest/data/bin/welcome`) opens https://r5-operating-system.github.io/. `scripts/apply-welcome.py` now copies only the R5Book.
+- **Also (owner, 10 Dec 2026):** Haiku's user guide (`haiku_userguide_*`, every language) is out too. The `userguide` and `quicktour` commands (`distro/rest/src/data/bin`) open the R5 website as well. The Alpha 1 release notes gained the line that R5 can't update itself online yet.
+- **MIDI check before the release (`docs/ROADMAP.md`):** no R5 program presents itself as a MIDI 2.0 device. Only the `midi2test` command sets an identity, in memory, for its own unit test, and never sends it. R5 needs no Manufacturer SysEx ID of its own for Alpha 1.
+- **Tested:** in the Alpha 1 stick build; see the stick entry.
+
+## 2026-12-10 - R5 2026.1 Alpha 1 (build 10101)
+
+- **What changed:** `distro/VERSION` is `2026.1-alpha1` and `distro/BUILD` is 10101, as `docs/design/INSTALL-UPDATE.md` names the first release. What's new has its own section for it. About R5, What's new and the package versions (`r1~beta6_r5_10101_2026.1-alpha1-1`) follow from those two files.
+- **What went in (main at b78986d257):** the Haiku merge up to hrev60600 (#5225) and the work merged before it.
+- **Tested (lead, QEMU, build 10100 on that main, 10 Dec 2026):** no sshd and port 22 closed on Try R5 (#5050); the installer audit's M1 and M2 (#5051, PR #5234). The stick boot of build 10101 follows.
+- **Limits:**
+  - The installer has not run on real hardware yet.
+  - "Install next to Windows" stays gray ("Not available yet").
+  - Sendan is in the image without a Deskbar link.
+  - DriveSetup's read-only mount of a Windows disk on the medium was not tested at runtime (#5051).
+## 2026-12-10 - Wi-Fi: Forget disconnects, Disconnect in the Deskbar menu, the list fills again, and a rejoin gets an address
+
+- **Problem (stick boots of Alpha 1, 10 Dec 2026):** Forget on the Wi-Fi page in Settings removed the saved network but stayed connected to it. The Deskbar Wi-Fi menu had no way to disconnect. After a disconnect nothing scanned anymore, so the Deskbar menu said "<no wireless networks found>" for good, and an open menu did not fill in when a scan ended. Once that worked, every join after a Disconnect got its keys but no address; only the first join of a boot did.
+- **Causes:**
+  - `WiFiController::_Forget()` only sent `kMsgRemovePersistentNetwork` to net_server.
+  - net_server's leave hands the adapter back from wpa_supplicant (`wpa_supplicant_remove_iface()`), and nothing else scans. The Deskbar and the Settings page run as the signed-in person, and `ieee80211_ioctl()` checked `SIOCS80211` with `ieee80211_priv_check_vap_manage()` (uid 0) *before* `ieee80211_ioctl_set80211()`, so the week 47 exception that lets a person start a scan was never reached: every `IEEE80211_IOC_SCAN_REQ` from a person failed with `EPERM`.
+  - Any scan after a disconnect by hand made `AutoconfigLooper` send `kMsgAutoJoinNetwork`, so a saved network was joined again behind the person's back.
+  - The Deskbar menu was built once, when it opened, from the adapter's list at that moment.
+  - The rejoin without an address: at a leave, `DHCPClient::_RemoveLease()` calls `BNetworkInterface::RemoveAddress()` (`SIOCDIFADDR`), and `update_interface_address()` removes the interface's IPv4 entry itself, not only its address. The next join's DHCP offer is unicast to the address on offer, which is not on the interface yet. `ipv4_receive_data()` then only takes it when `is_local_link_address()` finds an unconfigured IPv4 entry (`FirstUnconfiguredForFamily()`). There was none, so every offer was "not for us" and dropped without a counter. The first join of a boot works because `BNetworkRoster::AddInterface()` adds an empty entry at start-up and the first lease is written into it. A DHCP server that broadcasts its offer would not have hit this.
+- **What changed:**
+  - `_Forget()` also leaves the network when it is the current one or being joined; a refused forget (no administrator) leaves the connection alone. After a leave the Settings page scans again on its next tick.
+  - Deskbar (`NetworkStatusView.cpp`): "Disconnect" under "Connected to …", through `BNetworkDevice::LeaveNetwork()` on its own thread, with an alert on failure. When the menu opens with an empty or old list (30 s) it asks for a scan (`BNetworkDevice::Scan(false, false)`) unless the adapter is off, and an empty list reads "Searching for networks…". The menu is a `BPopUpMenu` subclass that watches the adapter while it is shown (`B_WATCH_NETWORK_WLAN_CHANGES`) and puts in the new list on `B_NETWORK_WLAN_SCANNED`. Syslog: `deskbar: scan on <dev>: <status>` and `deskbar: scan on <dev> done, <n> rows in the open menu`.
+  - net80211: `SIOCS80211` lets `IEEE80211_IOC_SCAN_REQ` past the manage check. Every other set from a program that is not root is still refused, and `WLAN_UP` stays root-only.
+  - net_server: a leave by a person holds auto join on that adapter until the next join or a restart of net_server.
+  - DHCP: after the lease is removed, `_RemoveLease()` puts back the empty IPv4 entry with `BNetworkRoster::AddInterface()`, the call that made it at start-up, when the interface has no IPv4 address left. The next lease is written into it. Syslog: `empty IPv4 entry for the next lease: <status>`. This covers every path through `_RemoveLease()`: a leave, a NACK and a lease that runs out.
+  - mt7922 driver (`mtk_sta.c`, `if_mtk.c`): the leave now follows Linux mt76 v6.12 (`mt7921_main.c`, `mt7921_mcu.c`, `mt7921_mac.c`, `mt76_connac_mcu.c`), compared command by command because there is no trace of this card: every receive block-ack session off first (`STA_REC_BA`, as `ampdu_action` RX_STOP), and block-ack changes still queued for the old access point dropped; the station removed with its association id and QoS, then its table entry cleared, then the network record; the network record on a leave is the join record with only the connection state changed; HE joins send the BSS colour, and a leave turns it off and resends the channel; our own entry is sent again with an empty peer. One syslog line per join (`join: station 1 associated (aid, qos), own entry`) and one per leave (`leave: station 1 removed, own entry reset`).
+- **Wrong turns, recorded:** this took six rounds (sticks 51 to 56), and four of them chased the wrong layer.
+  - Stick 52 showed the rejoin without an address. The driver's leave was compared with mt76 and six differences were fixed. The block-ack sessions left on in the firmware looked like the best fit. Stick 53 showed it was not the cause, but the fixes stay because they match Linux.
+  - Stick 53: "wrong bss" rose, but only between sessions (beacons from neighbours). The first failed join of that boot was a typed password, not the driver.
+  - Stick 54 (transmit status for every data frame): the access point acknowledged everything we sent. A second node for the access point, without the new key, was suspected.
+  - Stick 55 (per-frame receive log, node count, more drop counters): the offer did arrive, unicast, decrypted with the right key, on the only node. The bad key id counter rose too and was first read as the offer being dropped. In fact those steps fall between a leave and the next join, and on one rejoin the offer arrived with no counter moving at all. That pointed above Wi-Fi, to IPv4.
+  - The diagnostics of rounds 3 to 5 (per-frame receive and transmit lines, transmit status requests, counts every five seconds after a join, the extra drop counters, the node count, the key line and the wrong-bss line) are removed again before the merge.
+- **Not changed, and why:** the beacon filter (`mt7921_mcu_set_beacon_filter`) and the queue parameters (`mt7921_mcu_set_tx`) that mt76 sends after an association; R5 never sent them, on the first join either, and the first join works. The `CTRL-EVENT-SCAN-FAILED ret=-1 retry=1` at boot is wpa_supplicant counting `EINPROGRESS` as a failure; its retry works. The Settings › Wi-Fi page already refreshes on `B_NETWORK_WLAN_SCANNED` and every 2 seconds; no cause was found for the report that it filled in late, and it is unchanged.
+- **Tested On Selected Hardware (sticks 51 to 56, `generated/boot-5625u-51` … `-56`):** Disconnect, the auto-join hold, the Deskbar scan and the open-menu refresh (52, 53). Stick 56 (86c8f9e090): first join with an offer and ACK, Disconnect with `empty IPv4 entry for the next lease: No error`, a rejoin with the saved network with its offer, ACK and `DHCP status No error`, and no panic. Owner: "werkt!".
+- **Limits:** the stick showed one rejoin after a Disconnect, not several in a row. The NACK and lease-expiry paths through `_RemoveLease()` were not tested. The build without the diagnostics (this merge's head) still needs its own boot. A person can now start scans as often as they like (the radio leaves its channel briefly each time); that was the week 47 decision. The new texts ("Disconnect", "Searching for networks…", the leave error) are `B_TRANSLATE`; NetworkStatus has no folder in `distro/catalogs`, so they stay English until it gets one.
+
+
 ## 2026-12-10 - Sendan and the mail stack: the 60 findings of the Sendan review
 
 - **Problem:** The Sendan review (`docs/reviews/SENDAN-2026-12.md`, #5233) found 60 problems in Sendan, Settings > Online accounts and the mail stack under `distro/mail` (SMTP, POP3, IMAP, mail_daemon, libmail): 12 security, 12 data loss, 13 crash or hang, 15 wrong result, 2 slow, 6 minor.

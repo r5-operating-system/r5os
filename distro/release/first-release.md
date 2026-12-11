@@ -11,7 +11,7 @@ R5 is built on Haiku. We want the simple, quick desktop that classic personal co
 
 What started as a few improvements to a familiar desktop has grown into much more: a new graphics architecture, a redesigned desktop, accounts for everyone who uses the computer, better networking, new programs, system tools and support for more hardware. There's still plenty to do, but we're excited to show you how far R5 has come.
 
-## 🎨 A completely new graphics architecture
+## A completely new graphics architecture
 
 This is one of the biggest changes in R5. The desktop and every window are now drawn by Skia, the graphics engine Google uses in Chrome and Android.
 
@@ -47,7 +47,7 @@ AMD is where we started, not where we stop. R5's graphics interface is made so o
 
 The aim is GPU-accelerated graphics on chips from more than one vendor, without a Linux kernel. Together with Skia, that gives R5 a graphics stack of its own. We're not adapting a Linux graphics environment; we're building graphics into R5 itself.
 
-## 🖥️ A refreshed desktop
+## A refreshed desktop
 
 The desktop keeps the simplicity you know and gets a more modern look.
 
@@ -62,7 +62,7 @@ The desktop keeps the simplicity you know and gets a more modern look.
 
 We want R5 to feel like one operating system, not a set of separate tools.
 
-## 👥 Accounts and user management
+## Accounts and user management
 
 R5 is now multi-user.
 
@@ -77,7 +77,7 @@ R5 is now multi-user.
 
 That makes R5 a lot safer on a computer that more than one person uses.
 
-## 📝 Writan, your documents your way
+## Writan, your documents your way
 
 Meet Writan, R5's own word processor. It has grown from a simple editor into one that handles everyday letters as well as long, complex documents.
 
@@ -95,7 +95,7 @@ Meet Writan, R5's own word processor. It has grown from a simple editor into one
 
 Writing should feel at home on R5, in the formats people already use.
 
-## 🌐 Networking
+## Networking
 
 Networking got a lot of attention while we built R5.
 
@@ -111,7 +111,7 @@ Networking got a lot of attention while we built R5.
 
 The network parts underneath got work too, so programs get their data more reliably.
 
-## 🔊 Sound and music
+## Sound and music
 
 Sound got better in quality and in what you can set.
 
@@ -126,7 +126,7 @@ Sound got better in quality and in what you can set.
 
 If you make music or work with sound, R5 is a better place for it now.
 
-## 📁 Tracker and files
+## Tracker and files
 
 Tracker, R5's file manager, got its biggest update in a long time.
 
@@ -142,13 +142,13 @@ Tracker, R5's file manager, got its biggest update in a long time.
 - Better support for USB sticks and cards.
 - A long list of crashes fixed.
 
-## 🌍 Aomi, a new way to browse
+## Aomi, a new way to browse
 
 Aomi is a new web browser made for R5. It has a clean, compact window and fits right in on the R5 desktop.
 
 The experimental version runs on the Servo web engine, a base for better support of modern websites. WebPositive stays the default browser while Aomi grows up.
 
-## ⚙️ Speed and reliability
+## Speed and reliability
 
 A lot happened under the desktop.
 
@@ -164,7 +164,7 @@ A lot happened under the desktop.
 
 R5 should be more dependable now, and just as quick as you'd want it to be.
 
-## 🔐 Security
+## Security
 
 Security keeps getting attention in R5. For Alpha 1 we worked on keeping accounts apart, on permissions, on network handling and on protection inside the system:
 
@@ -176,7 +176,7 @@ Security keeps getting attention in R5. For Alpha 1 we worked on keeping account
 - The installer and recovery guard against unsafe steps.
 - Files and system services with extra rights are handled more safely.
 
-## 📦 Installing and recovery
+## Installing and recovery
 
 R5 is much easier to install and look after now.
 
@@ -188,10 +188,8 @@ R5 is much easier to install and look after now.
 - Create your account while R5 installs.
 - R5 recognises systems that are already on a disk.
 - Better start-up settings on supported computers.
-<!-- check: the lead has not tested Recovery yet (9 Dec 2026). Remove the next line before the draft if the Alpha 1 stick does not confirm it. -->
-- A separate recovery system.
 
-## 📬 More programs on the way
+## More programs on the way
 
 There's more coming. One of the next programs is Sendan, a new mail app. The first version will have:
 
@@ -204,7 +202,7 @@ There's more coming. One of the next programs is Sendan, a new mail app. The fir
 
 Sendan is just getting started, and more will follow.
 
-## 🛠️ Under the hood
+## Under the hood
 
 Besides everything you can see, a lot happened inside: shared libraries, desktop parts, programming interfaces, system services, drivers, the build tools and the documentation. We're also working on updates, version numbers, packages and how releases reach you, so the next releases are easier to build and get to you.
 
@@ -220,7 +218,7 @@ Alpha 1 is an early release, and some things are still being built.
 - Hardware support differs from computer to computer.
 - Aomi on Servo is experimental.
 - Sleep, screen brightness and HiDPI are limited on some hardware.
-- Only one person's desktop is on the screen at a time.
+- R5 can't update itself online yet. For a newer version, download the next release.
 - Not every website works yet.
 - Some programs and parts of the system are still being built.
 
