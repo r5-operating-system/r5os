@@ -215,7 +215,14 @@ FilterHTMLTag(int32 &first, char **t, char *end)
 	bool newline = false;
 	for (int i = 0; newlineTags[i]; i++) {
 		int length = strlen(newlineTags[i]);
-		if (!strncasecmp(a, (char *)newlineTags[i], length) && !isalnum(a[length])) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// isalnum() of a byte >= 0x80 through a signed char is undefined
+		// (code review S11, Dec 2026).
+		if (!strncasecmp(a, (char *)newlineTags[i], length)
+			&& !isalnum((unsigned char)a[length])) {
+		// SPDX-SnippetEnd
 			newline = true;
 			break;
 		}
@@ -223,7 +230,20 @@ FilterHTMLTag(int32 &first, char **t, char *end)
 
 	// oh, it's not, so skip it!
 
-	if (!strncasecmp(a, "head", 4)) {	// skip "head" completely
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A comment is skipped to "-->", a ">" inside it too.
+	if (!strncmp(a, "!--", 3)) {
+		const char *close = strstr(a + 3, "-->");
+		a = close != NULL && close + 2 < end ? (char *)close + 2 : end - 1;
+		t[0] = a;
+		return true;
+	}
+	// "head", not "header" of HTML5, which is text: only the whole word
+	// (code review W4, Dec 2026).
+	if (!strncasecmp(a, "head", 4) && !isalnum((unsigned char)a[4])) {
+	// SPDX-SnippetEnd
 		for (; a[0] && a < end; a++) {
 			// Find the end of the HEAD section, or the start of the BODY,
 			// which happens for some malformed spam.
@@ -241,7 +261,8 @@ FilterHTMLTag(int32 &first, char **t, char *end)
 	const char *skipped[] = {"style", "script", NULL};
 	for (int i = 0; skipped[i]; i++) {
 		int length = strlen(skipped[i]);
-		if (strncasecmp(a, skipped[i], length) || isalnum(a[length]))
+		if (strncasecmp(a, skipped[i], length)
+			|| isalnum((unsigned char)a[length]))
 			continue;
 		for (; a[0] && a < end; a++) {
 			if (a[0] == '<' && a[1] == '/'
@@ -253,8 +274,21 @@ FilterHTMLTag(int32 &first, char **t, char *end)
 	// SPDX-SnippetEnd
 
 	// skip until tag end
-	while (a[0] && a[0] != '>' && a < end)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A ">" inside a quoted attribute value does not end the tag (code
+	// review W4).
+	char quote = 0;
+	while (a < end && a[0] && (quote != 0 || a[0] != '>')) {
+		if (quote != 0) {
+			if (a[0] == quote)
+				quote = 0;
+		} else if (a[0] == '"' || a[0] == '\'')
+			quote = a[0];
 		a++;
+	}
+	// SPDX-SnippetEnd
 
 	t[0] = a;
 
@@ -276,7 +310,10 @@ sendan_html_to_text(const char* html)
 	BString result;
 	if (html == NULL)
 		return result;
-	int32 length = strlen(html);
+	// A body larger than this is shown up to there: four times it must
+	// still fit in an int32 (code review S11, Dec 2026).
+	static const size_t kMaxLength = 16 * 1024 * 1024;
+	int32 length = (int32)strnlen(html, kMaxLength);
 	// One character can become four bytes of UTF-8 (an entity is longer
 	// than what it turns into, so this is the most it can take).
 	char* text = result.LockBuffer(length * 4 + 1);

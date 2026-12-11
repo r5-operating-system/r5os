@@ -112,7 +112,8 @@ public:
 
 			// The target gets a B_NODE_MONITOR message (B_STAT_CHANGED)
 			// when the list changes, in this program or in another one,
-			// like watch_node() on the list.
+			// like watch_node() on the list. Every save replaces the list
+			// as a whole; a looper of the library watches its folder.
 			status_t			StartWatching(BMessenger target);
 			status_t			StopWatching(BMessenger target);
 

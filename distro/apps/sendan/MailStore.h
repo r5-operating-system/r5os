@@ -45,6 +45,8 @@ struct MailRecord {
 	entry_ref		ref;
 	node_ref		node;
 	BString			from;
+	BString			address;		// MAIL:from, for the search
+	BString			to;				// MAIL:to, for the search
 	BString			subject;
 	BString			thread;
 	BString			status;
@@ -75,6 +77,15 @@ enum source_kind {
 
 
 struct MailSource {
+					MailSource()
+						:
+						kind(kSourceQuery),
+						attachmentsOnly(false),
+						account(-1),
+						rank(5)
+					{
+					}
+
 	source_kind		kind;
 	BString			id;
 	BString			label;
@@ -82,6 +93,8 @@ struct MailSource {
 	node_ref		folderNode;		// kSourceFolder, for the unread count
 	BString			predicate;		// kSourceQuery
 	bool			attachmentsOnly;	// the built-in "With attachments"
+	int32			account;		// kSourceFolder: the account's ID
+	int32			rank;			// kSourceFolder: 0 Inbox, 3 Junk, 5 other
 };
 
 
@@ -130,10 +143,18 @@ public:
 			// True when the message changed a count.
 			bool				Update(const BMessage* message);
 			int32				CountIn(const node_ref& folder) const;
+			// Unread mail outside Junk and Trash.
 			int32				Total() const;
+			// The folders Total() leaves out: Junk, Trash.
+			void				SetLeftOut(const std::set<node_ref>& folders);
+			// A message went to another folder on the same disk, which the
+			// query does not tell; true when a count changed.
+			bool				Moved(const node_ref& message,
+									const node_ref& folder);
 
 private:
 			BQuery*				fQuery;
+			std::set<node_ref>	fLeftOut;
 			BMessenger			fTarget;
 			std::map<node_ref, int32> fCounts;
 			std::set<node_ref>	fMessages;

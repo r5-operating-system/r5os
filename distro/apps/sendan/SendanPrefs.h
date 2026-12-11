@@ -38,6 +38,22 @@ enum {
 };
 
 
+// What Sendan does when a message asks for a read receipt (RFC 8098).
+enum {
+	kReceiptAsk				= 0,
+	kReceiptAlways			= 1,
+	kReceiptNever			= 2
+};
+
+
+// How the toolbars show their buttons, as in Haiku Mail's settings.
+enum {
+	kToolbarIconsAndLabels	= 0,
+	kToolbarIconsOnly		= 1,
+	kToolbarHidden			= 2
+};
+
+
 // Sendan's settings (docs/design/MAIL.md, decision 22): Haiku Mail's
 // settings (Prefs.cpp) that Sendan uses, in ~/config/settings/Sendan
 // preferences. The window's own place and columns stay in "Sendan".
@@ -47,6 +63,8 @@ struct SendanPrefs {
 	float		readingSize;		// 0 for the plain font's size
 	int32		markRead;			// kMarkRead*
 	bool		colorQuotes;
+	int32		readReceipts;		// kReceipt*
+	int32		toolbar;			// kToolbar*
 
 	// Writing
 	int32		sendFrom;			// account ID; -1 for the default account
@@ -56,6 +74,9 @@ struct SendanPrefs {
 	bool		spellCheck;
 	uint32		encoding;			// a B_*_CONVERSION of <mail_encoding.h>
 	bool		attachAttributes;
+	// Sendan has made itself the program for mail files and mailto: links
+	// up to this version (decision 11); a later choice is kept.
+	int32		typesVersion;
 };
 
 

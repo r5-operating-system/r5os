@@ -14,6 +14,15 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <DataIO.h>
+// SPDX-SnippetEnd
 
 #include <Directory.h>
 #include <Entry.h>
@@ -905,16 +914,49 @@ BMailAccountSettings::Save()
 	if (status != B_OK)
 		return status;
 
-	BFile file(&fAccountFile, B_READ_WRITE | B_CREATE_FILE | B_ERASE_FILE);
-	status = file.InitCheck();
-	if (status != B_OK)
-		return status;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	file.SetPermissions(0600);
+	// The account is written to a new file beside it, 0600 from the start
+	// and never through a link, synced, and renamed over it: a crash or a
+	// full disk keeps the old account (code review L12, Dec 2026).
+	BMallocIO flat;
+	status = settings.Flatten(&flat);
+	if (status != B_OK)
+		return status;
+	BPath path;
+	status = fAccountFile.GetPath(&path);
+	if (status != B_OK)
+		return status;
+	BString temporary(path.Path());
+	temporary << ".tmp-" << (int32)getpid();
+	unlink(temporary.String());
+	int fd = open(temporary.String(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW,
+		0600);
+	if (fd < 0)
+		return errno;
+	const char* data = (const char*)flat.Buffer();
+	size_t length = flat.BufferLength();
+	size_t written = 0;
+	while (written < length) {
+		ssize_t result = write(fd, data + written, length - written);
+		if (result <= 0)
+			break;
+		written += result;
+	}
+	status = written == length ? B_OK : B_IO_ERROR;
+	if (status == B_OK && fsync(fd) != 0)
+		status = errno;
+	if (close(fd) != 0 && status == B_OK)
+		status = errno;
+	if (status == B_OK && rename(temporary.String(), path.Path()) != 0)
+		status = errno;
+	if (status != B_OK)
+		unlink(temporary.String());
+	else
+		fAccountFile.SetTo(path.Path());
+	return status;
 // SPDX-SnippetEnd
-	return settings.Flatten(&file);
 }
 
 

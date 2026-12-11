@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- Sendan, the rest of the first version (10 Dec 2026): search, move and junk, send later,
+     read receipts. The look and the styles are those of sendan.html (design round 2). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sendan - rest of the first version - mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* light: distro/ui/Themes.cpp kModernLightColors, DesktopSettings.cpp kR5LightDefaults;
+   dark: Themes.cpp kDarkColors; accents: Themes.cpp kAccents */
+body.light {
+	--panel:#eef1f5; --text:#141414; --doc:#ffffff; --list:#ffffff; --control:#f7f8fa;
+	--border:#b4bcc8; --menu:#f7f8fa; --thumb:#b6bec9; --accent:#0084ff; --muted:#6b7380;
+	--tab:#ffcb00; --tabtext:#000000; --tabtop:#ffdb45; --tabbot:#ffcf1f; --tabflat:#ffd21f;
+	--line:#e6e9ee; --hot:#f1f5fb;
+	--glass: rgba(238,241,245,.72); --edge-fx: rgba(255,255,255,.75); --edge-flat:#9fb0c8;
+	--r5frame:#8f97a3;
+}
+body.dark {
+	--panel:#2c323e; --text:#eaf0f7; --doc:#222732; --list:#272c37; --control:#3d4556;
+	--border:#535c70; --menu:#333a48; --thumb:#5f697d; --accent:#287fda; --muted:#a3abb8;
+	--tab:#e8b923; --tabtext:#1a1a1a; --tabtop:#efc94e; --tabbot:#e8b923; --tabflat:#e8b923;
+	--line:#323947; --hot:#303746;
+	--glass: rgba(22,26,34,.80); --edge-fx: rgba(255,255,255,.10); --edge-flat:#4a515e;
+	--r5frame:#565f73;
+}
+* { box-sizing:border-box; }
+html,body { margin:0; height:100%; }
+body { font:12px/1.35 'Manrope',system-ui,sans-serif; color:var(--text); background:#0e1116; overflow:hidden; }
+
+/* control bar of the mockup itself (not part of R5) */
+#ctl { position:fixed; top:0; left:0; right:0; z-index:50; display:flex; flex-wrap:wrap; gap:14px; align-items:center;
+	padding:7px 14px; background:#1f232b; color:#e6e9ef; font-size:12px; }
+#ctl b { margin-right:6px; }
+.seg { display:inline-flex; border:1px solid #454c59; border-radius:6px; overflow:hidden; }
+.seg button { font:inherit; color:inherit; background:none; border:0; padding:3px 10px; cursor:pointer; }
+.seg button.on { background:#0084ff; color:#fff; }
+
+/* the screen, 1280 by 800, scaled to the browser */
+#stage { position:absolute; top:40px; left:0; right:0; bottom:0; display:flex; align-items:center; justify-content:center; }
+#screen { width:1280px; height:800px; position:relative; overflow:hidden; flex:none; transform-origin:center;
+	background:url(../../../distro/artwork/r5-wallpaper.jpg) center/cover, #9cc0ee; }
+body.dark #screen { background:linear-gradient(rgba(5,10,20,.45),rgba(5,10,20,.45)), url(../../../distro/artwork/r5-wallpaper.jpg) center/cover, #1b2a44; }
+
+/* ---- Deskbar (Default (R5), vertical, floating; R5 square, R5 Modern rounded: Themes.cpp built_in_theme) ---- */
+#deskbar { position:absolute; top:14px; right:14px; width:212px; background:var(--glass); color:var(--text);
+	border:1px solid var(--edge-flat); }
+body.gpu #deskbar { backdrop-filter:blur(18px) saturate(1.2); border-color:var(--edge-fx); box-shadow:0 8px 24px rgba(0,0,0,.25); }
+body:not(.gpu).light #deskbar { background:#e3e8ef; }
+body:not(.gpu).dark #deskbar { background:#1c2029; }
+body.modern #deskbar { border-radius:16px; }
+#deskbar .leaf { height:42px; display:flex; align-items:center; justify-content:center; border-bottom:1px solid var(--line); }
+#deskbar .leaf img { width:26px; height:26px; }
+#deskbar .tray { display:flex; gap:5px; align-items:center; padding:8px; border-bottom:1px solid var(--line); font-weight:600; }
+#deskbar .tray svg { width:16px; height:16px; stroke:var(--text); fill:none; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+#deskbar .tray .clock { margin-left:auto; }
+#deskbar .tray .mailcount { font-size:11px; margin-left:-3px; }
+#deskbar .app { display:flex; align-items:center; gap:10px; padding:7px 12px; position:relative; }
+#deskbar .app img { width:20px; height:20px; }
+#deskbar .app.front { font-weight:700; }
+#deskbar .app.front::before { content:""; position:absolute; left:4px; top:8px; bottom:8px; width:3px; border-radius:2px; background:var(--accent); }
+
+/* ---- the window ---- */
+#win { position:absolute; left:28px; top:52px; width:1000px; height:700px; }
+.tab { position:absolute; left:0; display:flex; align-items:center; font-weight:700; color:var(--tabtext); }
+.frame { position:absolute; left:0; right:0; bottom:0; top:23px; background:var(--panel); display:flex; flex-direction:column; overflow:hidden; }
+
+/* R5: R5Decorator, Haiku's tab and buttons, a 1 px line (R5Decorator.cpp kFrameWidth) */
+body.r5 .tab { top:0; height:24px; width:300px; padding:0 8px 0 6px; gap:8px;
+	background:linear-gradient(var(--tabtop), var(--tab)); border:1px solid var(--r5frame); border-bottom:0; }
+body.r5 .tab .close { width:13px; height:13px; border:1px solid #9a7a00; background:linear-gradient(135deg,#fff6c8,#ffd21f); flex:none; }
+body.r5 .tab .zoom { margin-left:auto; width:15px; height:15px; position:relative; flex:none; }
+body.r5 .tab .zoom::before, body.r5 .tab .zoom::after { content:""; position:absolute; border:1px solid #9a7a00; background:linear-gradient(135deg,#fff6c8,#ffd21f); }
+body.r5 .tab .zoom::before { left:0; top:0; width:9px; height:9px; }
+body.r5 .tab .zoom::after { right:0; bottom:0; width:11px; height:11px; }
+body.r5 .frame { border:1px solid var(--r5frame); }
+body.r5.gpu .frame, body.r5.gpu .tab { box-shadow:0 10px 30px rgba(0,0,0,.28); }
+
+/* R5 Modern: R5ModernDecorator, board 4 "Soft": radius 18, tab card 32 visible + 14 under,
+   min width 250, close 15 left, zoom 16 right, gradient with effects, #ffd21f without */
+body.modern .tab { top:-9px; height:46px; width:300px; padding:0 8px 14px 10px; gap:10px; border-radius:18px 18px 0 0;
+	background:linear-gradient(var(--tabtop), var(--tabbot)); }
+body.modern:not(.gpu) .tab { background:var(--tabflat); }
+body.modern .tab .close { width:15px; height:15px; border:1px solid rgba(0,0,0,.35); background:linear-gradient(rgba(255,255,255,.75),rgba(255,255,255,.2)); flex:none; }
+body.modern .tab .zoom { margin-left:auto; width:16px; height:16px; position:relative; flex:none; }
+body.modern .tab .zoom::before, body.modern .tab .zoom::after { content:""; position:absolute; border:1px solid rgba(0,0,0,.35); background:linear-gradient(rgba(255,255,255,.75),rgba(255,255,255,.2)); }
+body.modern .tab .zoom::before { left:0; top:0; width:9px; height:9px; }
+body.modern .tab .zoom::after { right:0; bottom:0; width:12px; height:12px; }
+body.modern .frame { border-radius:18px; border:1px solid var(--edge-flat); }
+body.modern.gpu .frame { border-color:var(--edge-fx); box-shadow:0 18px 48px rgba(0,0,0,.32); }
+body.modern.gpu .tab { box-shadow:0 6px 18px rgba(0,0,0,.18); }
+
+/* menu bar: R5 Haiku height; R5 Modern 28 and the first title 8 further in (THEMING.md, menu bar) */
+.menubar { display:flex; align-items:center; height:21px; padding-left:2px; background:var(--menu); border-bottom:1px solid var(--border); flex:none; }
+body.modern .menubar { height:28px; padding-left:10px; }
+.menubar span { padding:0 8px; }
+
+/* toolbar: Haiku Mail's BToolBar, flat buttons, 22 px icon left of the label
+   (ToolBar.cpp AddAction, HaikuControlLook::DrawLabel) */
+.toolbar { display:flex; align-items:center; gap:2px; padding:3px 6px; border-bottom:1px solid var(--border); flex:none; background:var(--panel); }
+body.gpu .toolbar, body.gpu .folders { background:transparent; }
+.tb { display:inline-flex; align-items:center; gap:5px; padding:3px 7px 3px 5px; border-radius:0; }
+body.modern .tb { border-radius:7px; }
+.tb img { width:22px; height:22px; }
+.tb.hot { background:var(--control); box-shadow:inset 0 0 0 1px var(--border); }
+.tbsep { width:1px; align-self:stretch; margin:3px 6px; background:var(--border); }
+
+/* glass behind the toolbar and the folder column only (owner, 9 Dec 2026; TRACKER-2027.md:15) */
+.glasswrap { position:absolute; inset:0; pointer-events:none; }
+.body { flex:1; display:flex; min-height:0; }
+.chrome { display:flex; flex-direction:column; }
+body.gpu .frame { background:transparent; }
+body.gpu .frame::before { content:""; position:absolute; inset:0; z-index:-1; background:var(--glass); backdrop-filter:blur(22px) saturate(1.25); }
+body.gpu .frame { isolation:isolate; }
+body.gpu .menubar { background:transparent; }
+
+/* folder column: accounts with their folders, then the saved queries */
+.folders { width:210px; flex:none; border-right:1px solid var(--border); padding:6px 0; overflow:hidden; background:var(--panel); }
+.fhead { display:flex; align-items:center; gap:4px; padding:6px 8px 3px; font-weight:700; }
+.fhead .tri { width:0; height:0; border-left:4px solid transparent; border-right:4px solid transparent; border-top:5px solid var(--text); margin:0 3px; }
+.fhead.small { color:var(--muted); font-weight:700; font-size:11px; padding-top:12px; }
+.frow { display:flex; align-items:center; gap:6px; padding:3px 10px 3px 24px; height:24px; }
+.frow img { width:16px; height:16px; }
+.frow .n { margin-left:auto; color:var(--muted); font-size:11px; }
+.frow.sel { background:var(--accent); color:#fff; }
+.frow.sel .n { color:#fff; }
+body.modern .frow.sel { border-radius:6px; margin:0 6px; padding-left:18px; padding-right:4px; }
+.frow.unread { font-weight:700; }
+.frow.unread .n { font-weight:700; color:var(--text); }
+.frow.sel.unread .n { color:#fff; }
+
+/* message list: option A (owner 9 Dec 2026) */
+.list { width:360px; flex:none; display:flex; flex-direction:column; background:var(--list); border-right:1px solid var(--border); }
+.titles { display:flex; height:18px; flex:none; border-bottom:1px solid var(--border); background:var(--control); font-size:11px; color:var(--muted); }
+.titles span { padding:2px 6px; border-right:1px solid var(--line); white-space:nowrap; }
+.titles .sorted { color:var(--text); }
+.titles .sorted::after { content:" \25BE"; }
+.rowsbox { flex:1; display:flex; min-height:0; }
+.rows { flex:1; overflow:hidden; }
+.sb { width:14px; flex:none; border-left:1px solid var(--border); background:var(--control); position:relative; }
+.sb::before { content:""; position:absolute; left:2px; right:2px; top:4px; height:140px; background:var(--thumb); }
+body.modern .sb::before { border-radius:99px; left:3px; right:3px; }
+.row { position:relative; padding:5px 8px 5px 30px; border-bottom:1px solid var(--line); }
+.row .l1,.row .l2 { display:flex; gap:8px; align-items:baseline; white-space:nowrap; }
+.row .who,.row .subj { overflow:hidden; text-overflow:ellipsis; }
+.row .who { flex:1; }
+.row .when { color:var(--muted); font-size:11px; }
+.row .ic { position:absolute; left:7px; top:7px; width:16px; height:16px; }
+.row.read .ic { opacity:.5; }
+.row.unread .who,.row.unread .subj { font-weight:700; }
+.row.sel { background:var(--accent); color:#fff; }
+.row.sel .when { color:rgba(255,255,255,.85); }
+.row.hot { background:var(--hot); }
+.row .hover { display:none; gap:1px; }
+.row.hot .hover { display:inline-flex; }
+.row.hot .when { display:none; }
+.hb { width:22px; height:20px; display:inline-flex; align-items:center; justify-content:center; }
+body.modern .hb { border-radius:6px; }
+.hb.press { background:var(--control); box-shadow:inset 0 0 0 1px var(--border); }
+.hb img { width:16px; height:16px; }
+body.compact .row { padding:2px 6px 2px 28px; display:grid; grid-template-columns:110px 1fr 58px; gap:6px; }
+body.compact .row .l1,body.compact .row .l2 { display:contents; }
+body.compact .row .ic { top:3px; }
+body.compact .row .when { order:3; text-align:right; }
+body.compact .row .subj { order:2; }
+body.compact .row .hover { order:4; position:absolute; right:4px; top:0; }
+
+/* reading pane: Haiku Mail's header fields, then the message */
+.read { flex:1; display:flex; flex-direction:column; min-width:0; background:var(--panel); }
+.hdr { padding:10px 14px 8px; border-bottom:1px solid var(--border); flex:none; }
+.hdr .subject { font-size:15px; font-weight:700; margin-bottom:6px; }
+.hdr table { border-collapse:collapse; }
+.hdr td { padding:1px 0; }
+.hdr td.k { color:var(--muted); text-align:right; padding-right:8px; }
+.note { margin:8px 14px 0; padding:7px 10px; display:flex; align-items:center; gap:10px; background:rgba(0,132,255,.10); border:1px solid rgba(0,132,255,.35); flex:none; }
+body.modern .note { border-radius:8px; }
+.note .btn { margin-left:auto; padding:3px 10px; background:var(--control); border:1px solid var(--border); }
+body.modern .note .btn, body.modern .btnx { border-radius:7px; }
+.msgarea { flex:1; overflow:hidden; padding:10px 14px 14px; display:flex; }
+.sheet { flex:1; background:#ffffff; color:#141414; border:1px solid var(--border); overflow:hidden; }
+body.modern .sheet { border-radius:3px; }
+.sheet.html .banner { height:92px; display:flex; align-items:center; justify-content:center; gap:10px; background:#eef2f7; color:#7a8594;
+	border-bottom:1px solid #e1e5ea; font-size:11px; }
+.sheet.html .banner .ph { width:34px; height:26px; border:1.5px dashed #a3adbb; border-radius:3px; }
+.sheet .inner { padding:16px 22px; font:13px/1.5 Georgia, 'Times New Roman', serif; }
+.sheet .inner h3 { font:700 18px/1.3 Georgia, serif; margin:0 0 8px; }
+.sheet .inner .cta { display:inline-block; margin-top:10px; padding:6px 14px; background:#1d6fd8; color:#fff; border-radius:4px; font:600 12px 'Manrope',sans-serif; }
+.sheet.plain { background:var(--doc); color:var(--text); }
+.sheet.plain .inner { font:12px/1.5 'Noto Sans Mono','Consolas',monospace; white-space:pre-wrap; }
+.attach { display:flex; gap:8px; padding:0 14px 12px; flex:none; }
+.att { display:flex; align-items:center; gap:6px; padding:4px 8px; background:var(--control); border:1px solid var(--border); }
+body.modern .att { border-radius:7px; }
+.att img { width:20px; height:20px; }
+
+/* state line at the bottom, like Tracker's count view */
+.status { height:20px; flex:none; display:flex; align-items:center; padding:0 10px; font-size:11px; color:var(--muted); border-top:1px solid var(--border); background:var(--panel); }
+
+#notes { position:fixed; right:10px; bottom:10px; z-index:40; width:340px; max-height:46vh; overflow:auto; background:rgba(20,24,31,.92); color:#dfe4ec;
+	padding:10px 12px; border-radius:8px; font-size:11px; line-height:1.45; }
+#notes h4 { margin:0 0 4px; font-size:12px; }
+#notes ol { margin:0; padding-left:16px; }
+body.clean #notes { display:none; }
+/* ---- New message: Haiku Mail's compose window (MailWindow.cpp: menu bar, toolbar, header with
+   window insets, content; Header.cpp labels; Enclosures.cpp "Attachments:") ---- */
+#win2 { position:absolute; left:230px; top:118px; width:770px; height:560px; display:none; }
+body.composing #win2 { display:block; }
+body.composing #win .tab { background:#e8e8e8; color:#505050; }
+body.composing.dark #win .tab { background:#39404f; color:#b3bccb; }
+body.composing #win .tab .close, body.composing #win .tab .zoom { opacity:.45; }
+#win2 .frame { background:var(--panel); }
+body.gpu #win2 .frame { background:transparent; }
+.chead { padding:10px 14px 8px; display:grid; grid-template-columns:auto 1fr; gap:6px 8px; align-items:center; flex:none; border-bottom:1px solid var(--border); }
+.chead .k { text-align:right; }
+.field { height:24px; display:flex; align-items:center; padding:0 7px; background:var(--doc); border:1px solid var(--border); white-space:nowrap; overflow:hidden; }
+body.modern .field { border-radius:7px; }
+.field.menu { background:var(--control); }
+.field.menu::after { content:""; margin-left:auto; width:6px; height:6px; border-right:1.6px solid var(--text); border-bottom:1.6px solid var(--text); transform:rotate(45deg) translate(-2px,-2px); }
+.field.focus { border-color:var(--accent); box-shadow:0 0 0 2px rgba(0,132,255,.25); }
+.field .caret { display:inline-block; width:1px; height:14px; background:var(--text); margin-left:1px; }
+.ctext { flex:1; margin:0; background:var(--doc); color:var(--text); padding:12px 16px; white-space:pre-wrap; overflow:hidden; border-bottom:1px solid var(--border); }
+.ctext .sp { text-decoration:underline wavy #e5484d; text-decoration-thickness:1px; text-underline-offset:3px; }
+.encl { flex:none; padding:6px 14px 8px; display:flex; align-items:center; gap:8px; background:var(--panel); }
+body.gpu #win2 .encl { background:transparent; }
+.encl .lst { flex:1; display:flex; gap:8px; padding:3px; background:var(--list); border:1px solid var(--border); }
+body.modern .encl .lst { border-radius:3px; }
+.tb.off { opacity:.45; }
+.chead .more-row { display:none; }
+body.more .chead .more-row { display:flex; }
+.chead .k.more-row { display:none; }
+body.more .chead .k.more-row { display:block; }
+.field.to { padding-right:4px; }
+.more { margin-left:auto; display:inline-flex; align-items:center; gap:4px; padding:1px 6px; color:var(--muted); cursor:pointer; font-size:11px; }
+body.modern .more { border-radius:5px; }
+.more:hover { background:var(--control); color:var(--text); }
+.more .chev { width:6px; height:6px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(45deg) translate(-1px,-1px); }
+body.more .more .chev { transform:rotate(225deg) translate(-1px,-1px); }
+.fmtbar { flex:none; display:flex; align-items:center; gap:2px; padding:4px 10px; border-bottom:1px solid var(--border); }
+.tbtn { width:26px; height:24px; display:inline-flex; align-items:center; justify-content:center; position:relative; font-size:13px; }
+body.modern .tbtn { border-radius:6px; }
+.tbtn svg { width:16px; height:16px; fill:none; stroke:var(--text); stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.tbtn.on { background:rgba(0,132,255,.16); }
+.tbtn.missing { outline:1px dashed #e0a100; outline-offset:-2px; }
+.tbtn .cbar { position:absolute; left:7px; right:7px; bottom:3px; height:3px; background:#e5484d; border-radius:1px; }
+.fsep { width:1px; height:18px; background:var(--border); margin:0 5px; }
+.mfield { height:24px; display:inline-flex; align-items:center; padding:0 7px; margin:0 2px; background:var(--control); border:1px solid var(--border); }
+.mfield::after { content:""; margin-left:auto; width:6px; height:6px; border-right:1.6px solid var(--text); border-bottom:1.6px solid var(--text); transform:rotate(45deg) translate(-2px,-2px); }
+body.modern .mfield { border-radius:7px; }
+.segc { display:inline-flex; border:1px solid var(--border); background:var(--control); }
+body.modern .segc { border-radius:7px; overflow:hidden; }
+.segc span { width:30px; height:22px; display:inline-flex; align-items:center; justify-content:center; border-right:1px solid var(--border); }
+.segc span:last-child { border-right:0; }
+.segc span.on { background:var(--accent); }
+.segc span.on svg { stroke:#fff; }
+.segc svg { width:16px; height:16px; fill:none; stroke:var(--text); stroke-width:1.8; stroke-linecap:round; }
+/* BCardStrip (CardStrip.cpp): card 182 wide, picture 56 x 38, gap 8, corner font size x 0.25, end action dashed */
+.strip { flex:none; display:flex; gap:8px; padding:8px 14px 10px; overflow:hidden; }
+.scard { width:182px; flex:none; display:flex; align-items:center; gap:8px; padding:5px; background:var(--doc); border:1px solid var(--border); border-radius:3px; }
+.scard .pic { width:56px; height:38px; flex:none; display:flex; align-items:center; justify-content:center; }
+.scard .pic img { width:32px; height:32px; }
+.scard .pic.photo { background:linear-gradient(#a9cdf5 0 55%, #7fb069 55%); border-radius:2px; }
+.scard .tx { display:flex; flex-direction:column; min-width:0; }
+.scard .tx b { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.scard .tx small { font-size:10.5px; color:var(--muted); }
+body.modern .scard { border-radius:8px; }
+/* R5 Modern: 8, like BChoiceCard (ChoiceCard.cpp:533; owner 9 Dec 2026). BCardStrip draws about 3 in every look today (CardStrip.cpp:850): a libr5ui change */
+.scard.add { background:transparent; border:1.5px dashed var(--border); justify-content:center; color:var(--muted); }
+.scard.add .ring { width:22px; height:22px; border:2px solid var(--border); border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-weight:700; }
+/* ---- Settings > Accounts > Online accounts (AGENTS.md "Settings window": 1030 by 610, list and
+   Search 200 wide, title and subtitle beside the list, icon with the wrench at the right, bottom row
+   lock, Revert, Defaults). Page built like Printers (PrintersPage.cpp: BCardStrip + end action,
+   details below). ---- */
+#win3 { position:absolute; left:120px; top:96px; width:1030px; height:610px; display:none; }
+body.settings #win3, body.addacct #win3 { display:block; }
+body.settings #win .tab, body.addacct #win .tab { background:#e8e8e8; color:#505050; }
+body.settings.dark #win .tab, body.addacct.dark #win .tab { background:#39404f; color:#b3bccb; }
+#win3 .frame { flex-direction:row; padding:12px; gap:12px; background:var(--panel); }
+body.gpu #win3 .frame { background:var(--panel); }
+body.gpu #win3 .frame::before { display:none; }
+/* Settings asks for no glass: no set_window_glass() in distro/settings */
+.slist { width:200px; flex:none; display:flex; flex-direction:column; gap:8px; }
+.slist .box { flex:1; background:var(--list); border:1px solid var(--border); padding:4px 0; overflow:hidden; }
+body.modern .slist .box { border-radius:8px; }
+.si { display:flex; align-items:center; gap:8px; height:32px; padding:0 10px; }
+.si img { width:24px; height:24px; }
+.si .c { margin-left:auto; color:var(--muted); font-size:11px; }
+.si.cat { font-weight:700; }
+.si.sub { padding-left:42px; height:30px; font-weight:400; }
+.si.sel { background:var(--accent); color:#fff; }
+body.modern .si.sel { border-radius:6px; margin:0 4px; padding-left:38px; }
+.openblock { background:rgba(0,132,255,.08); }
+body.modern .openblock { margin:0 6px; border-radius:8px; }
+.ssep { height:1px; background:var(--line); margin:4px 10px; }
+.search { height:26px; display:flex; align-items:center; gap:6px; padding:0 8px; background:var(--doc); border:1px solid var(--border); color:var(--muted); }
+body.modern .search { border-radius:7px; }
+.spage { flex:1; display:flex; flex-direction:column; gap:10px; min-width:0; }
+.phead { display:flex; align-items:center; padding:12px 14px; background:var(--doc); border:1px solid var(--border); }
+body.modern .phead { border-radius:8px; }
+.phead .t small { color:var(--muted); font-size:11px; }
+.phead .t h2 { margin:1px 0 2px; font-size:20px; }
+.phead .t div { color:var(--muted); }
+.phead .icon { margin-left:auto; width:48px; height:48px; position:relative; }
+.phead .icon img { position:absolute; inset:0; width:48px; height:48px; }
+.phead .icon img.ppl { inset:auto; left:-4px; bottom:-3px; width:28px; height:28px; }
+.pcontent { flex:1; flex-direction:column; gap:10px; overflow:hidden; }
+.btitle { font-weight:700; }
+.dstrip { display:flex; gap:8px; }
+.scard.sel { background:rgba(0,132,255,.10); border:2px solid var(--accent); padding:4px; }
+.scard .gp { width:44px; height:30px; display:flex; align-items:center; justify-content:center; }
+.scard .gp svg, .ccard .gp svg { width:30px; height:24px; fill:none; stroke:var(--muted); stroke-width:1.6; }
+.scard .dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:#2fa84f; margin-right:5px; vertical-align:1px; }
+.fbox { border:1px solid var(--border); padding:12px 14px; display:grid; grid-template-columns:max-content 1fr; gap:8px 12px; align-items:center; }
+body.modern .fbox { border-radius:8px; }
+.fbox .k { text-align:right; }
+.chk { display:inline-flex; align-items:center; gap:7px; }
+.chk i { width:14px; height:14px; border:1px solid var(--border); background:var(--doc); display:inline-flex; align-items:center; justify-content:center; }
+body.modern .chk i { border-radius:4px; }
+.chk.on i { background:var(--accent); border-color:var(--accent); }
+.chk.on i::after { content:""; width:7px; height:4px; border-left:2px solid #fff; border-bottom:2px solid #fff; transform:rotate(-45deg) translate(1px,-1px); }
+.btn { display:inline-flex; align-items:center; height:24px; padding:0 12px; background:var(--control); border:1px solid var(--border); }
+body.modern .btn { border-radius:7px; }
+.btn.off { opacity:.45; }
+.brow { display:flex; gap:8px; }
+.sbottom { display:flex; align-items:center; gap:8px; }
+.lockb { width:30px; height:26px; display:inline-flex; align-items:center; justify-content:center; background:var(--control); border:1px solid var(--border); }
+body.modern .lockb { border-radius:7px; }
+.lockb img { width:20px; height:20px; }
+.choices { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; }
+.ccard { display:flex; align-items:center; gap:10px; padding:12px; background:var(--doc); border:1px solid var(--border); min-height:64px; }
+body.modern .ccard { border-radius:8px; }
+.ccard.sel { border:2px solid var(--accent); padding:11px; background:rgba(0,132,255,.08); }
+.ccard .mk { width:14px; height:14px; border-radius:50%; border:1px solid var(--border); flex:none; background:var(--doc); }
+.ccard.sel .mk { border:4px solid var(--accent); }
+.ccard .gp { width:36px; height:28px; flex:none; display:flex; align-items:center; justify-content:center; }
+.ccard small { display:block; color:var(--muted); font-size:11px; }
+.notebox { padding:8px 12px; background:rgba(0,132,255,.10); border:1px solid rgba(0,132,255,.35); }
+body.modern .notebox { border-radius:8px; }
+.abtn { display:inline-flex; align-items:center; height:26px; padding:0 14px; background:var(--accent); color:#fff; font-weight:600; }
+body.modern .abtn { border-radius:7px; }
+#win3 .pageonly { display:flex; }
+#win3 .addonly { display:none; }
+body.addacct #win3 .addonly { display:flex; }
+body.addacct #win3 .pageonly { display:none; }
+/* ---- Sendan settings: BSettingsWindow, like Writan's (APPEARANCE-KIT.md; writan-mockup); the pages
+   hold Haiku Mail's settings (haiku/src/apps/mail/Prefs.cpp 158-256) ---- */
+#win4 { position:absolute; left:200px; top:130px; width:760px; height:500px; display:none; }
+body.prefsread #win4, body.prefswrite #win4 { display:block; }
+body.prefsread #win .tab, body.prefswrite #win .tab { background:#e8e8e8; color:#505050; }
+body.prefsread.dark #win .tab, body.prefswrite.dark #win .tab { background:#39404f; color:#b3bccb; }
+#win4 .frame { flex-direction:row; padding:12px; gap:12px; background:var(--panel); }
+body.gpu #win4 .frame { background:var(--panel); }
+body.gpu #win4 .frame::before { display:none; }
+#win4 .si { font-weight:400; height:30px; }
+body.prefsread #win4 .p-read, body.prefswrite #win4 .p-write { background:var(--accent); color:#fff; }
+body.modern.prefsread #win4 .p-read, body.modern.prefswrite #win4 .p-write { border-radius:6px; margin:0 4px; }
+#win4 .phead .icon img { width:40px; height:40px; }
+#win4 .pcontent { display:none; }
+body.prefsread #win4 .pr-read, body.prefswrite #win4 .pr-write { display:flex; }
+.form { display:grid; grid-template-columns:150px max-content; gap:8px 10px; align-items:center; }
+.form .k { text-align:right; }
+.mf { height:24px; display:inline-flex; align-items:center; padding:0 7px; background:var(--control); border:1px solid var(--border); }
+.mf::after { content:""; margin-left:auto; width:6px; height:6px; border-right:1.6px solid var(--text); border-bottom:1.6px solid var(--text); transform:rotate(45deg) translate(-2px,-2px); }
+body.modern .mf { border-radius:7px; }
+/* ---- additions for the rest of the first version (10 Dec 2026) ---- */
+/* menus: BMenu look, like the menu bar colours */
+.pmenu { position:absolute; z-index:20; min-width:190px; background:var(--menu); border:1px solid var(--border); padding:3px 0; box-shadow:0 6px 18px rgba(0,0,0,.22); }
+body.modern .pmenu { border-radius:8px; padding:5px 0; }
+.mi { display:flex; align-items:center; gap:8px; height:22px; padding:0 22px 0 12px; white-space:nowrap; position:relative; }
+.mi img { width:16px; height:16px; }
+.mi .sc { margin-left:auto; padding-left:24px; color:var(--muted); }
+.mi.sub::after { content:""; position:absolute; right:9px; top:8px; width:5px; height:5px; border-right:1.5px solid var(--text); border-bottom:1.5px solid var(--text); transform:rotate(-45deg); }
+.mi.hi { background:var(--accent); color:#fff; }
+.mi.hi .sc { color:rgba(255,255,255,.85); }
+.mi.hi.sub::after { border-color:#fff; }
+.mi.off { color:var(--muted); }
+.mi.head { color:var(--muted); font-size:11px; font-weight:700; height:20px; }
+body.modern .mi.hi { border-radius:5px; margin:0 4px; padding-left:8px; }
+.msep { height:1px; background:var(--line); margin:3px 0; }
+.menubar span.open { background:var(--accent); color:#fff; }
+/* search field above the list (option A) and in the toolbar (option B) */
+.lsearch { display:none; flex:none; padding:5px 6px; border-bottom:1px solid var(--border); background:var(--panel); gap:6px; align-items:center; }
+body.searchA .lsearch { display:flex; }
+.sfield { flex:1; height:24px; display:flex; align-items:center; gap:6px; padding:0 7px; background:var(--doc); border:1px solid var(--accent); box-shadow:0 0 0 2px rgba(0,132,255,.25); }
+body.modern .sfield { border-radius:7px; }
+.sfield svg { width:14px; height:14px; fill:none; stroke:var(--muted); stroke-width:2; flex:none; }
+.sfield .x { margin-left:auto; width:14px; height:14px; border-radius:50%; background:var(--thumb); color:#fff; font-size:10px; line-height:14px; text-align:center; }
+.tsearch { display:none; margin-left:auto; width:230px; }
+body.searchB .tsearch { display:flex; }
+.scope { display:inline-flex; height:24px; align-items:center; padding:0 8px; background:var(--control); border:1px solid var(--border); white-space:nowrap; }
+.scope::after { content:""; margin-left:8px; width:5px; height:5px; border-right:1.5px solid var(--text); border-bottom:1.5px solid var(--text); transform:rotate(45deg) translate(-2px,-2px); }
+body.modern .scope { border-radius:7px; }
+mark { background:rgba(255,203,0,.55); color:inherit; padding:0 1px; }
+.row.sel mark { background:rgba(255,255,255,.35); }
+.note .btn { white-space:nowrap; }
+.sresult { padding:6px 10px; font-size:11px; color:var(--muted); border-bottom:1px solid var(--line); }
+/* drag a message to a folder */
+.frow.drop { outline:2px solid var(--accent); outline-offset:-2px; background:rgba(0,132,255,.14); }
+body.modern .frow.drop { border-radius:6px; margin:0 6px; padding-left:18px; }
+.dragghost { position:absolute; z-index:25; display:flex; align-items:center; gap:6px; padding:4px 9px; background:var(--doc); border:1px solid var(--border); opacity:.88; box-shadow:0 6px 16px rgba(0,0,0,.25); }
+body.modern .dragghost { border-radius:7px; }
+.dragghost img { width:16px; height:16px; }
+.dragghost .badge { background:var(--accent); color:#fff; border-radius:9px; padding:0 6px; font-size:11px; font-weight:700; }
+/* send later */
+.tb.split { padding-right:3px; }
+.tb.split .dd { width:16px; align-self:stretch; display:inline-flex; align-items:center; justify-content:center; border-left:1px solid var(--border); margin-left:4px; }
+.tb.split .dd::after { content:""; width:5px; height:5px; border-right:1.5px solid var(--text); border-bottom:1.5px solid var(--text); transform:rotate(45deg) translate(-1px,-1px); }
+.dlg { position:absolute; z-index:30; background:var(--panel); border:1px solid var(--r5frame); box-shadow:0 14px 40px rgba(0,0,0,.3); }
+body.modern .dlg { border-radius:14px; }
+.dlg .dtab { height:22px; display:inline-flex; align-items:center; padding:0 10px; font-weight:700; background:linear-gradient(var(--tabtop), var(--tab)); color:var(--tabtext); position:absolute; top:-22px; left:-1px; border:1px solid var(--r5frame); border-bottom:0; }
+body.modern .dlg .dtab { border-radius:10px 10px 0 0; background:var(--tabflat); }
+.dlg .dbody { padding:16px 18px 14px; display:flex; flex-direction:column; gap:12px; }
+.cal { display:grid; grid-template-columns:repeat(7, 26px); gap:2px; text-align:center; font-size:11px; }
+.cal b { color:var(--muted); font-weight:600; }
+.cal span { height:22px; line-height:22px; }
+.cal span.dim { color:var(--muted); opacity:.5; }
+.cal span.sel { background:var(--accent); color:#fff; border-radius:4px; }
+.cal span.today { box-shadow:inset 0 0 0 1px var(--accent); border-radius:4px; }
+.qbadge { margin-left:6px; font-size:10.5px; color:var(--muted); }
+.row .clock { display:inline-flex; align-items:center; gap:3px; color:var(--accent); font-size:11px; }
+/* scenes */
+#ovl > * { display:none; }
+body.s-move #ovl .o-move, body.s-drag #ovl .o-drag, body.s-later #ovl .o-later, body.s-pick #ovl .o-pick, body.s-pick #ovl .o-later-win, body.s-later #ovl .o-later-win { display:block; }
+body.s-later #win .tab, body.s-pick #win .tab, body.s-rset #win .tab { background:#e8e8e8; color:#505050; }
+body.s-rset #win4 { display:block; }
+body.s-rset #win4 .pr-read { display:flex; }
+body.s-rset #win4 .p-read { background:var(--accent); color:#fff; }
+</style>
+</head>
+<body class="r5 light gpu searchA">
+<div id="ctl">
+	<b>Sendan, rest of the first version</b>
+	Scene <span class="seg" id="s-scene"><button class="on" data-v="searchA">1A Search above the list</button><button data-v="searchB">1B Search in the toolbar</button><button data-v="move">2 Move to</button><button data-v="drag">2 Drag</button><button data-v="later">3 Send later</button><button data-v="pick">3 Choose a time</button><button data-v="receipt">4 Read receipt</button><button data-v="rset">4 Setting</button></span>
+	Theme <span class="seg" id="s-theme"><button class="on" data-v="r5">R5</button><button data-v="modern">R5 Modern</button></span>
+	Mode <span class="seg" id="s-mode"><button class="on" data-v="light">Light</button><button data-v="dark">Dark</button></span>
+	GPU <span class="seg" id="s-gpu"><button class="on" data-v="gpu">Glass (GPU)</button><button data-v="flat">No GPU</button></span>
+	<span class="seg" id="s-notes"><button class="on" data-v="notes">Notes</button><button data-v="clean">Clean</button></span>
+</div>
+
+<div id="stage"><div id="screen">
+	<div id="deskbar">
+		<div class="leaf"><img src="../../../distro/artwork/r5-symbol.svg" alt=""></div>
+		<div class="tray">
+			<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg>
+			<svg viewBox="0 0 24 24"><path d="M3 9a13 13 0 0 1 18 0M6 12.5a8.5 8.5 0 0 1 12 0M9 16a4 4 0 0 1 6 0"/><circle cx="12" cy="19" r=".8"/></svg>
+			<svg viewBox="0 0 24 24"><rect x="3" y="6" width="15" height="12" rx="1"/><path d="M3 7l7.5 6L18 7"/><circle cx="19" cy="6" r="2.4" fill="var(--text)" stroke="none"/></svg>
+			<span class="mailcount">3</span>
+			<span class="clock">10:42 AM</span>
+		</div>
+		<div class="app"><img src="haiku-icons/folder.svg" alt="">Tracker</div>
+		<div class="app front"><img src="sendan-icon.svg" alt="">Sendan</div>
+	</div>
+
+	<div id="win">
+		<div class="tab"><span class="close"></span><span class="ttl">Sendan - Inbox</span><span class="zoom"></span></div>
+		<div class="frame">
+			<div class="menubar"><span>File</span><span>Edit</span><span>View</span><span id="mMessage">Message</span><span>Queries</span></div>
+			<div class="toolbar">
+				<span class="tb"><img src="haiku-icons/tb-new.svg" alt="">New</span>
+				<span class="tbsep"></span>
+				<span class="tb"><img src="haiku-icons/tb-reply.svg" alt="">Reply</span>
+				<span class="tb"><img src="haiku-icons/tb-forward.svg" alt="">Forward</span>
+				<span class="tb"><img src="haiku-icons/tb-print.svg" alt="">Print</span>
+				<span class="tb"><img src="haiku-icons/tb-trash.svg" alt="">Trash</span>
+				<span class="tbsep"></span>
+				<span class="tb"><img src="haiku-icons/tb-down.svg" alt="">Next</span>
+				<span class="tb"><img src="haiku-icons/tb-unread.svg" alt="">Unread</span>
+				<span class="tb"><img src="haiku-icons/tb-up.svg" alt="">Previous</span>
+				<span class="sfield tsearch"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="M15 15l5 5"/></svg>dinner<span class="x">×</span></span>
+			</div>
+			<div class="body">
+				<div class="folders" id="folders"></div>
+				<div class="list">
+					<div class="lsearch"><span class="sfield"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="M15 15l5 5"/></svg>dinner<span class="x">×</span></span><span class="scope">This folder</span></div>
+					<div class="titles"><span style="width:156px;padding-left:30px">From</span><span style="flex:1">Subject</span><span class="sorted" style="width:72px">When</span></div>
+					<div class="rowsbox"><div class="rows" id="rows"></div><div class="sb"></div></div>
+				</div>
+				<div class="read" id="read"></div>
+			</div>
+			<div class="status" id="status">10 messages, 3 unread</div>
+		</div>
+	</div>
+
+	<div id="ovl">
+		<!-- 2: Message menu with Move to -->
+		<div class="o-move">
+			<div class="pmenu" style="left:213px;top:98px">
+				<div class="mi">Reply<span class="sc">Alt+R</span></div>
+				<div class="mi">Reply to all</div>
+				<div class="mi">Forward<span class="sc">Alt+J</span></div>
+				<div class="msep"></div>
+				<div class="mi">Mark as unread</div>
+				<div class="mi">Flag</div>
+				<div class="mi hi sub">Move to</div>
+				<div class="mi">Mark as junk<span class="sc">Alt+Shift+J</span></div>
+				<div class="mi">Move to Trash<span class="sc">Alt+T</span></div>
+				<div class="msep"></div>
+				<div class="mi">Next message</div>
+				<div class="mi">Previous message</div>
+				<div class="mi">Open in a new window</div>
+			</div>
+			<div class="pmenu" style="left:404px;top:228px">
+				<div class="mi head">Outlook.com</div>
+				<div class="mi"><img src="haiku-icons/folder-mail.svg">Inbox</div>
+				<div class="mi hi"><img src="haiku-icons/folder.svg">Family</div>
+				<div class="mi"><img src="haiku-icons/folder.svg">Receipts</div>
+				<div class="mi"><img src="haiku-icons/folder.svg">Sent</div>
+				<div class="mi"><img src="haiku-icons/tb-junk.svg">Junk</div>
+				<div class="msep"></div>
+				<div class="mi">New folder…</div>
+			</div>
+		</div>
+		<!-- 2: dragging a message onto a folder -->
+		<div class="o-drag">
+			<div class="dragghost" style="left:182px;top:262px"><img src="haiku-icons/email-file.svg">Re: Dinner on Friday</div>
+		</div>
+		<!-- 3: compose window with the Send menu -->
+		<div class="o-later-win" id="laterwin" style="position:absolute;left:230px;top:118px;width:770px;height:560px">
+			<div class="tab"><span class="close"></span><span class="ttl">Re: Dinner on Friday</span><span class="zoom"></span></div>
+			<div class="frame">
+				<div class="menubar"><span>File</span><span>Edit</span><span>Message</span><span>Queries</span></div>
+				<div class="toolbar">
+					<span class="tb"><img src="haiku-icons/tb-new.svg" alt="">New</span>
+					<span class="tbsep"></span>
+					<span class="tb split hot"><img src="haiku-icons/tb-send.svg" alt="">Send<span class="dd"></span></span>
+					<span class="tb"><img src="haiku-icons/tb-signature.svg" alt="">Signature</span>
+					<span class="tb"><img src="haiku-icons/tb-save.svg" alt="">Save</span>
+					<span class="tb"><img src="haiku-icons/tb-print.svg" alt="">Print</span>
+					<span class="tb"><img src="haiku-icons/tb-trash.svg" alt="">Trash</span>
+				</div>
+				<div class="chead">
+					<span class="k">To:</span><span class="field">Tom Bakker &lt;tom.bakker@example.com&gt;</span>
+					<span class="k">Subject:</span><span class="field">Re: Dinner on Friday</span>
+				</div>
+				<div class="ctext">Great, dessert is very welcome. We will bring the wine and something for the kids.
+
+See you Friday!
+
+&gt; Seven works for us. Shall I bring dessert?</div>
+			</div>
+		</div>
+		<div class="o-later">
+			<div class="pmenu" style="left:290px;top:198px;min-width:250px">
+				<div class="mi">Send now<span class="sc">Alt+M</span></div>
+				<div class="msep"></div>
+				<div class="mi head">Send later</div>
+				<div class="mi hi">Tomorrow morning<span class="sc">Fri 08:00</span></div>
+				<div class="mi">Tomorrow afternoon<span class="sc">Fri 13:00</span></div>
+				<div class="mi">Monday morning<span class="sc">Mon 08:00</span></div>
+				<div class="mi">Choose a time…</div>
+			</div>
+		</div>
+		<div class="o-pick">
+			<div class="dlg" style="left:420px;top:250px;width:370px">
+				<span class="dtab">Send later</span>
+				<div class="dbody">
+					<b>When should this message go?</b>
+					<div style="display:flex;gap:16px;align-items:flex-start">
+						<div class="cal">
+							<b>M</b><b>T</b><b>W</b><b>T</b><b>F</b><b>S</b><b>S</b>
+							<span class="dim">30</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span>
+							<span>7</span><span>8</span><span>9</span><span class="today">10</span><span>11</span><span class="sel">12</span><span>13</span>
+							<span>14</span><span>15</span><span>16</span><span>17</span><span>18</span><span>19</span><span>20</span>
+							<span>21</span><span>22</span><span>23</span><span>24</span><span>25</span><span>26</span><span>27</span>
+						</div>
+						<div style="display:flex;flex-direction:column;gap:6px">
+							<span style="color:var(--muted)">December 2026</span>
+							<span>Time:</span><span class="field" style="width:80px">19:30</span>
+						</div>
+					</div>
+					<div class="notebox" style="font-size:11px">Sendan sends it at that time while the computer is on. If it is off then, the message goes as soon as it starts again.</div>
+					<div class="brow" style="justify-content:flex-end"><span class="btn">Cancel</span><span class="abtn">Send later</span></div>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<div id="win4">
+		<div class="tab"><span class="close"></span><span class="ttl">Sendan settings</span><span class="zoom"></span></div>
+		<div class="frame">
+			<div class="slist" style="width:200px">
+				<div class="box">
+					<div class="si p-read"><img src="haiku-icons/email-file.svg" alt="" style="width:16px;height:16px">Reading</div>
+					<div class="si p-write"><img src="haiku-icons/tb-new.svg" alt="" style="width:16px;height:16px">Writing</div>
+					<div class="si"><img src="haiku-icons/tb-signature.svg" alt="" style="width:16px;height:16px">Signatures</div>
+				</div>
+			</div>
+			<div class="spage">
+				<div class="phead"><div class="t"><small>SENDAN</small><h2>Reading</h2><div>How messages look and when they count as read</div></div>
+					<div class="icon"><img src="haiku-icons/mail-app.svg" alt=""></div></div>
+				<div class="pcontent pr-read">
+					<span class="btitle">Messages</span>
+					<div class="form">
+						<span class="k">Font:</span><span class="mf" style="width:200px">Manrope</span>
+						<span class="k">Size:</span><span class="mf" style="width:90px">12</span>
+						<span class="k">Mark as read:</span><span class="mf" style="width:200px">After 2 seconds</span>
+						<span></span><span class="chk on"><i></i>Colour quoted text</span>
+					</div>
+					<span class="btitle">Read receipts</span>
+					<div class="form">
+						<span class="k">When a sender asks:</span><span class="mf" style="width:200px;outline:2px solid var(--accent);outline-offset:1px">Ask me</span>
+					</div>
+					<span class="btitle">Pictures from the internet</span>
+					<div class="form">
+						<span class="k">Show them:</span><span class="mf" style="width:200px">When I click Show pictures</span>
+					</div>
+					<span class="btitle">Window</span>
+					<div class="form">
+						<span class="k">Toolbar:</span><span class="mf" style="width:200px">Show icons &amp; labels</span>
+					</div>
+				</div>
+				<div class="sbottom"><span style="flex:1"></span><span class="btn">Revert</span><span class="btn">Defaults</span></div>
+			</div>
+		</div>
+	</div>
+</div></div>
+
+<div id="notes">
+	<h4>Notes (rest of the first version, 10 Dec 2026)</h4>
+	<ol>
+		<li>The look is that of sendan.html (design round 2); only what is new is drawn here. The recommended option of each question is the first scene.</li>
+		<li>1A Search: a field above the message list, live while you type, with "This folder" or "All mail". A BQuery on the indexed MAIL: attributes (subject, from, to); matches are marked. Escape or × goes back to the folder.</li>
+		<li>1B Search: the same field at the right of the toolbar, as in Windows Mail. Further from the list it filters.</li>
+		<li>2 Move: "Move to" in the Message menu lists the folders of the message's account (the engine moves on the server since round 3). "Mark as junk" moves to the account's Junk folder; in Junk the item reads "Not junk" and moves back to the Inbox. Dragging a message onto a folder in the column does the same move.</li>
+		<li>3 Send later: Send gets a menu (the arrow beside it). Ready-made times plus "Choose a time…". The message waits in the outbox with a send time; mail_daemon sends it then, only while the computer is on (MAIL.md).</li>
+		<li>4 Read receipt: when a message asks for one (Disposition-Notification-To), a note above the message asks; Send sends an RFC 8098 receipt, Don't send never asks again for that message. Reading settings: Ask me (default), Always send, Never send.</li>
+		<li>Not here: "Accounts…" opening Settings › Online accounts, and the default app for mail files and mailto: (no new look).</li>
+		<li>Haiku icons converted from HVIF for the mockups only; people and messages are made up.</li>
+	</ol>
+</div>
+
+<script>
+const MAIL = [
+	{ who:"Sanne de Vries", subj:"Photos from Saturday", when:"10:42", unread:true },
+	{ who:"R5 Hub", subj:"Build 10142 is ready", when:"09:15", unread:true },
+	{ who:"Tom Bakker", subj:"Re: Dinner on Friday", when:"08:03", sel:true },
+	{ who:"Mila Jansen", subj:"Invoice December", when:"Yesterday" },
+	{ who:"Library", subj:"Your books are due on 12 December", when:"Yesterday", unread:true },
+	{ who:"Pieter Smit", subj:"Bike club: route for Sunday", when:"Mon" },
+	{ who:"Anna Visser", subj:"Re: Recipe", when:"Sun" },
+	{ who:"Train tickets", subj:"Your trip to Utrecht", when:"Sat" },
+	{ who:"Jesse Mulder", subj:"Band practice moved", when:"5 Dec" },
+	{ who:"Noor Hendriks", subj:"Book club", when:"4 Dec" }
+];
+const FOUND = [
+	{ who:"Tom Bakker", subj:"Re: <mark>Dinner</mark> on Friday", when:"08:03", sel:true },
+	{ who:"Tom Bakker", subj:"<mark>Dinner</mark> on Friday?", when:"8 Dec" },
+	{ who:"Anna Visser", subj:"Re: Recipe for the <mark>dinner</mark>", when:"Sun" },
+	{ who:"Restaurant De Hoek", subj:"Your table for six: <mark>dinner</mark> 12 Dec", when:"2 Dec" }
+];
+const FOLDERS = drop => `
+	<div class="fhead"><span class="tri"></span>Outlook.com</div>
+	<div class="frow sel unread"><img src="haiku-icons/folder-mail.svg">Inbox<span class="n">3</span></div>
+	<div class="frow"><img src="haiku-icons/mail-draft.svg">Drafts</div>
+	<div class="frow${drop ? ' drop' : ''}"><img src="haiku-icons/folder.svg">Family</div>
+	<div class="frow"><img src="haiku-icons/folder.svg">Receipts</div>
+	<div class="frow"><img src="haiku-icons/folder.svg">Sent</div>
+	<div class="frow"><img src="haiku-icons/tb-junk.svg">Junk</div>
+	<div class="frow"><img src="haiku-icons/trash.svg">Trash</div>
+	<div class="fhead"><span class="tri"></span>Gmail</div>
+	<div class="frow unread"><img src="haiku-icons/folder-mail.svg">Inbox<span class="n">1</span></div>
+	<div class="frow"><img src="haiku-icons/folder.svg">Sent</div>
+	<div class="fhead small">QUERIES</div>
+	<div class="frow"><img src="haiku-icons/folder-query.svg">Unread mail</div>
+	<div class="frow"><img src="haiku-icons/folder-query.svg">With attachments</div>`;
+function rows(list) {
+	return list.map(m => `<div class="row ${m.unread ? 'unread' : 'read'}${m.sel ? ' sel' : ''}">
+		<img class="ic" src="haiku-icons/email-file.svg">
+		<div class="l1"><span class="who">${m.who}</span><span class="when">${m.when}</span></div>
+		<div class="l2"><span class="subj">${m.subj}</span></div></div>`).join('');
+}
+const HDR = `<div class="hdr"><div class="subject">Re: Dinner on Friday</div>
+	<table><tr><td class="k">From:</td><td><b>Tom Bakker</b> &lt;tom.bakker@example.com&gt;</td></tr>
+	<tr><td class="k">To:</td><td>me@outlook.example</td></tr>
+	<tr><td class="k">Date:</td><td>Tue, 9 Dec 2026, 08:03</td></tr></table></div>`;
+const BODY = `<div class="msgarea"><div class="sheet plain"><div class="inner">Seven works for us. Shall I bring dessert?
+
+I found the menu of the new place on the corner; they
+have a table for six on the terrace if the weather holds.
+
+See you Friday,
+Tom</div></div></div>`;
+const RECEIPT = `<div class="note">Tom Bakker asks for a read receipt.<span class="btn" style="margin-left:auto">Don't send</span><span class="btn" style="margin-left:6px">Send receipt</span></div>`;
+let scene = 'searchA';
+function render() {
+	const search = scene === 'searchA' || scene === 'searchB';
+	document.getElementById('folders').innerHTML = FOLDERS(scene === 'drag');
+	document.getElementById('rows').innerHTML = search
+		? `<div class="sresult">4 messages found in Inbox</div>` + rows(FOUND) : rows(MAIL);
+	document.getElementById('status').textContent = search ? '4 of 10 messages' : '10 messages, 3 unread';
+	document.getElementById('read').innerHTML = HDR + (scene === 'receipt' ? RECEIPT : '') + BODY;
+	document.getElementById('mMessage').classList.toggle('open', scene === 'move');
+}
+function seg(id, fn) {
+	document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
+		document.querySelectorAll(`#${id} button`).forEach(x => x.classList.toggle('on', x === b));
+		fn(b.dataset.v); render(); fit();
+	});
+}
+const B = document.body.classList;
+const SC = ['searchA','searchB','move','drag','later','pick','receipt','rset'];
+seg('s-scene', v => { scene = v; B.toggle('searchA', v === 'searchA'); B.toggle('searchB', v === 'searchB'); SC.forEach(s => B.toggle('s-' + s, s === v)); });
+seg('s-theme', v => { B.toggle('r5', v === 'r5'); B.toggle('modern', v === 'modern'); });
+seg('s-mode', v => { B.toggle('light', v === 'light'); B.toggle('dark', v === 'dark'); });
+seg('s-gpu', v => B.toggle('gpu', v === 'gpu'));
+seg('s-notes', v => B.toggle('clean', v === 'clean'));
+function fit() {
+	const st = document.getElementById('stage');
+	const s = Math.min(st.clientWidth / 1280, st.clientHeight / 800, 1);
+	document.getElementById('screen').style.transform = `scale(${s})`;
+}
+window.addEventListener('resize', fit);
+render(); fit();
+// a hash opens a state directly, for example sendan-rest.html#later-modern-dark
+location.hash.slice(1).split('-').forEach(v => {
+	const b = document.querySelector(`#ctl button[data-v="${v}"]`);
+	if (b) b.click();
+});
+</script>
+</body>
+</html>
