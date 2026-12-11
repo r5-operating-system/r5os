@@ -821,6 +821,12 @@ install_account_in(int etcFd, const char* login, const char* realName,
 		if (fields.CountStrings() < 3)
 			continue;
 		BString name = fields.StringAt(0);
+		// A login is never the name of another group (#5046): tools that
+		// look a name up would find one of the two.
+		if (name == login && name != oldLogin) {
+			error = "That username is already the name of a group.";
+			return B_FILE_EXISTS;
+		}
 		if (name == oldLogin)
 			name = login;
 		BString members;

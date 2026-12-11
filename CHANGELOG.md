@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - Accounts: a login name cannot be the name of a group (#5046)
+
+- **Problem:** a login such as `staff` or any other existing group name was accepted, so a name could be both an account and a group, and tools that look a name up pick one (installer security audit, L5). The reserved names `wheel`, `users` and `party` were already added on 9 Dec 2026; the check against the group file was still missing.
+- **What changed:** sudo_server's `install_account_in()` refuses a login that is the name of another group in the new disk's `group` file ("That username is already the name of a group."); the group of the old login, which is renamed, does not count. Login's `create_account()` (Users & Accounts) refuses it with `find_group()` before `useradd` runs. Users & Accounts' Add account dialog shows that line and keeps Add off, and its suggestion skips group names. The installer's account screen shows the same line and keeps Next off. `r5_admin_check_login_name()` stays as it shipped: it does not look at what is taken.
+- **Tested:** not compiled, no QEMU run (lead's build). To check: Users & Accounts, Add account, username `staff` or another group from `/etc/group` that is not reserved: the line shows and Add stays off; in the installer the same on the account screen.
+
 ## 2026-12-11 - Updates and Archive Kit: a log that grows while it is packed is no longer left out
 
 - **Problem:** the lead's second QEMU run of #5289 (head 71ed12761f, logs boot-x1-10 to boot-x1-13) passed the same build, the update with the EFI loader copy ("firmware entry 0008 ... previous loader", "EFI loader replaced on /EFI, the old one is BOOTX64_prev.EFI"; the ESP's loader was made different with one zero byte), no "shutting down" lines, the forced failed start (B running, A "installed last", 2 failed starts before the confirmation and 0 after) and the logs with the server off and on. But the upload of the fall-back start had no `syslog`, and nothing said so. The zip held no trace of it.
