@@ -12,6 +12,14 @@
 
 #define R5_PSTATE_GET_KERNEL_INFO	(B_DEVICE_OP_CODES_END + 0x5235)
 #define R5_PSTATE_WC_DIRECT_MAP		(B_DEVICE_OP_CODES_END + 0x5236)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Reads IA32_HWP_CAPABILITIES (0x771) on the calling CPU through the
+// fault-safe MSR read (issue #5259) and returns r5_pstate_msr_probe. Root
+// only. A CPU that refuses the MSR gives status B_ERROR and no panic.
+#define R5_PSTATE_MSR_FAULT_TEST	(B_DEVICE_OP_CODES_END + 0x5237)
+// SPDX-SnippetEnd
 
 
 enum {
@@ -44,6 +52,18 @@ typedef struct r5_pstate_kernel_info {
 	uint32_t	reserved;
 	uint64_t	xcr0;
 } r5_pstate_kernel_info;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+typedef struct r5_pstate_msr_probe {
+	uint32_t	size;
+	uint32_t	msr;
+	int32_t		status;
+	uint32_t	cpu;
+	uint64_t	value;
+} r5_pstate_msr_probe;
+// SPDX-SnippetEnd
 
 
 #endif	/* _R5_PSTATE_INFO_H */
