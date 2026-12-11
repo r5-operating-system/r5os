@@ -644,6 +644,21 @@ Hub::Explore(change_item **changeList)
 						newDevice->Changed(changeList, true);
 						fChildren[i] = newDevice;
 						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+						// SPDX-License-Identifier: MIT
+						// A device that comes up prints nothing else; this
+						// tells a set-up device from a silent failure, and
+						// when it happened (#5274).
+						const usb_device_descriptor* descriptor
+							= newDevice->DeviceDescriptor();
+						TRACE_ALWAYS("port %" B_PRId32 ": device %04x:%04x, "
+							"class %02x, speed %d, address %d, at %"
+							B_PRIdBIGTIME " us\n", i,
+							descriptor->vendor_id, descriptor->product_id,
+							descriptor->device_class, (int)speed,
+							newDevice->DeviceAddress(), system_time());
+						// SPDX-SnippetEnd
+						// SPDX-SnippetBegin
 						// SPDX-SnippetCopyrightText: 2026 jmgasper
 						// SPDX-License-Identifier: MIT
 						fPlatformResets[i] = 0;

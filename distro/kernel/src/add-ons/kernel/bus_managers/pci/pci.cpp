@@ -49,6 +49,619 @@ static r5_pci_bus_set sFixupBuses;
 static r5_pci_bus_set sDiscoverBuses;
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#if defined(__i386__) || defined(__x86_64__)
+#include <stdarg.h>
+
+#include <r5_pci_bus_number.h>
+
+
+// Bus numbers for the bridges the firmware left unassigned (#5274,
+// <r5_pci_bus_number.h>), and windows for the bridges in front of them
+// (r5_assign_new_windows() below). sNewBuses holds the secondary buses that
+// got numbers on this start, for one domain at a time.
+static r5_pci_bus_set sNewBuses;
+static uint32 sNewBridges;
+
+
+struct r5_bus_number_cookie {
+	PCI*	pci;
+	uint8	domain;
+};
+
+
+static uint32
+r5_bus_number_read(void* _cookie, uint8 bus, uint8 device, uint8 function,
+	uint16 offset, uint8 size)
+{
+	r5_bus_number_cookie* cookie = (r5_bus_number_cookie*)_cookie;
+	uint32 value = cookie->pci->ReadConfig(cookie->domain, bus, device,
+		function, offset, size);
+	if (size == 1)
+		return value & 0xff;
+	if (size == 2)
+		return value & 0xffff;
+	return value;
+}
+
+
+static void
+r5_bus_number_write(void* _cookie, uint8 bus, uint8 device, uint8 function,
+	uint16 offset, uint8 size, uint32 value)
+{
+	r5_bus_number_cookie* cookie = (r5_bus_number_cookie*)_cookie;
+	cookie->pci->WriteConfig(cookie->domain, bus, device, function, offset,
+		size, value);
+}
+
+
+/*!	A PCIe root port, downstream port or PCIe-to-PCI bridge with a slot
+	that can hot plug (Linux set_pcie_hotplug_bridge() and
+	pcie_cap_has_sltctl()).
+*/
+static bool
+r5_is_hotplug_bridge(PCI* pci, uint8 domain, uint8 bus, uint8 device,
+	uint8 function)
+{
+	uint8 capability;
+	if (pci->FindCapability(domain, bus, device, function, PCI_cap_id_pcie,
+			&capability) != B_OK) {
+		return false;
+	}
+	uint16 flags = pci->ReadConfig(domain, bus, device, function,
+		capability + 0x02, 2);
+	uint8 type = (flags >> 4) & 0xf;
+	if (type != 0x4 && type != 0x6 && type != 0x8)
+		return false;
+	if ((flags & (1 << 8)) == 0)
+		return false;
+	uint32 slot = pci->ReadConfig(domain, bus, device, function,
+		capability + 0x14, 4);
+	return (slot & (1 << 6)) != 0;
+}
+
+
+static bool
+r5_bus_number_is_hotplug(void* _cookie, uint8 bus, uint8 device,
+	uint8 function)
+{
+	r5_bus_number_cookie* cookie = (r5_bus_number_cookie*)_cookie;
+	return r5_is_hotplug_bridge(cookie->pci, cookie->domain, bus, device,
+		function);
+}
+
+
+static void
+r5_bus_number_log(void* /*cookie*/, const char* format, ...)
+{
+	va_list args;
+	va_start(args, format);
+	dvprintf(format, args);
+	va_end(args);
+}
+
+
+//!	Runs before the first walk of the domain's tree.
+static void
+r5_number_bridges(PCI* pci, uint8 domain)
+{
+	r5_pci_bus_set_clear(&sNewBuses);
+	sNewBridges = 0;
+
+	domain_data* data = pci->_GetDomainData(domain);
+	if (data == NULL || data->max_bus_devices <= 0)
+		return;
+
+	r5_bus_number_cookie cookie = { pci, domain };
+	r5_pci_bus_number_ops ops = {};
+	ops.cookie = &cookie;
+	ops.max_devices = data->max_bus_devices;
+	ops.hotplug_bus_size = 1;
+		// Linux's default (pci=hpbussize=); see the #5274 notes
+	ops.read = r5_bus_number_read;
+	ops.write = r5_bus_number_write;
+	ops.is_hotplug_bridge = r5_bus_number_is_hotplug;
+	ops.log = r5_bus_number_log;
+
+	sNewBridges = r5_pci_number_buses(&ops, 0);
+	sNewBuses = ops.assigned;
+	if (sNewBridges > 0 || ops.left > 0) {
+		dprintf("PCI: dom %u: %" B_PRIu32 " bridges got bus numbers, %"
+			B_PRIu32 " are left without\n", domain, sNewBridges, ops.left);
+	}
+}
+#endif	// x86
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#if defined(__i386__) || defined(__x86_64__)
+/*
+ * Windows and BARs below the bridges that got bus numbers above. The
+ * firmware never reached those buses, so it set up nothing there. Taken from
+ * air/OS pci_hotplug.cpp by jmgasper (e029b90633 and c12e6f6975):
+ * _HotplugSizeBus(), program_bridge_window() and _HotplugAssignBus(). Every
+ * bridge window is a power of two, so allocated largest first, the items
+ * of a bus pack without gaps.
+ *
+ * R5 changes: plain functions instead of PCI members, so pci.h stays
+ * Haiku's, and the window sizes are worked out again where they are needed
+ * instead of kept in PCIDev. The topmost new bridge takes its windows from
+ * its parent's (the firmware-numbered root port); when they do not fit with
+ * the room kept for hot plug, they are tried once more without it, as Linux
+ * leaves out the optional hot plug sizes when they do not fit. The room is
+ * Linux's default (pci_hotplug_mmio_size and pci_hotplug_mmio_pref_size, 2
+ * MB, air/OS's HOTPLUG_MEMORY_SLACK; pci_hotplug_io_size, 256 bytes). A
+ * prefetchable window is 64-bit only when the bridge says it can be.
+ */
+
+#define R5_WINDOW_MB				((uint64)1024 * 1024)
+#define R5_HOTPLUG_MEMORY_SLACK		(2 * R5_WINDOW_MB)
+#define R5_HOTPLUG_IO_SLACK			((uint64)256)
+
+
+struct r5_bus_needs {
+	uint64	memory;
+	uint64	prefetchable;
+	uint64	io;
+};
+
+
+static uint64
+r5_round_up_power_of_two(uint64 value)
+{
+	if (value == 0)
+		return 0;
+	uint64 result = 1;
+	while (result < value)
+		result <<= 1;
+	return result;
+}
+
+
+static uint64
+r5_round_up(uint64 value, uint64 alignment)
+{
+	return (value + alignment - 1) / alignment * alignment;
+}
+
+
+static bool
+r5_is_pci_bridge(PCIDev* dev)
+{
+	return dev->info.class_base == PCI_bridge
+		&& dev->info.class_sub == PCI_pci
+		&& (dev->info.header_type & PCI_header_type_mask)
+			== PCI_header_type_PCI_to_PCI_bridge;
+}
+
+
+static void r5_size_bus(PCI* pci, PCIBus* bus, r5_bus_needs& needs,
+	bool slack);
+
+
+//!	The three windows (memory, prefetchable, I/O) \a bridge needs.
+static void
+r5_bridge_window_sizes(PCI* pci, PCIDev* bridge, bool slack, uint64 sizes[3])
+{
+	r5_bus_needs child;
+	r5_size_bus(pci, bridge->child, child, slack);
+	if (slack && r5_is_hotplug_bridge(pci, bridge->domain, bridge->bus,
+			bridge->device, bridge->function)) {
+		child.memory = max_c(child.memory, R5_HOTPLUG_MEMORY_SLACK);
+		child.prefetchable = max_c(child.prefetchable,
+			R5_HOTPLUG_MEMORY_SLACK);
+		child.io = max_c(child.io, R5_HOTPLUG_IO_SLACK);
+	}
+	sizes[0] = child.memory != 0
+		? r5_round_up_power_of_two(r5_round_up(child.memory, R5_WINDOW_MB))
+		: 0;
+	sizes[1] = child.prefetchable != 0
+		? r5_round_up_power_of_two(
+			r5_round_up(child.prefetchable, R5_WINDOW_MB))
+		: 0;
+	sizes[2] = child.io != 0
+		? r5_round_up_power_of_two(r5_round_up(child.io, 4096)) : 0;
+}
+
+
+//!	What the devices on \a bus need of each kind of address space.
+static void
+r5_size_bus(PCI* pci, PCIBus* bus, r5_bus_needs& needs, bool slack)
+{
+	needs.memory = needs.prefetchable = needs.io = 0;
+
+	for (PCIDev* dev = bus->child; dev != NULL; dev = dev->next) {
+		if (dev->child != NULL) {
+			uint64 sizes[3];
+			r5_bridge_window_sizes(pci, dev, slack, sizes);
+			needs.memory += sizes[0];
+			needs.prefetchable += sizes[1];
+			needs.io += sizes[2];
+			continue;
+		}
+
+		for (int i = 0, next = 1; i < 6; i = next, next++) {
+			uint32 flags = dev->info.u.h0.base_register_flags[i];
+			uint64 size = dev->info.u.h0.base_register_sizes[i];
+			if ((flags & PCI_address_type) == PCI_address_type_64) {
+				size |= (uint64)dev->info.u.h0.base_register_sizes[i + 1] << 32;
+				next++;
+			}
+			if (size == 0)
+				continue;
+			if ((flags & PCI_address_space) != 0)
+				needs.io += size;
+			else if ((flags & PCI_address_prefetchable) != 0)
+				needs.prefetchable += size;
+			else
+				needs.memory += size;
+		}
+	}
+}
+
+
+//!	The flags to allocate window \a index of \a bridge with.
+static uint8
+r5_window_flags(PCI* pci, PCIDev* bridge, int index)
+{
+	switch (index) {
+		case 0:
+			return 0;
+		case 1:
+		{
+			// the low four bits of the base: 1 means 64-bit addresses
+			uint16 base = pci->ReadConfig(bridge,
+				PCI_prefetchable_memory_base, 2);
+			return PCI_address_prefetchable
+				| ((base & 0xf) == 1 ? PCI_address_type_64 : 0);
+		}
+		default:
+			return PCI_address_space;
+	}
+}
+
+
+static void
+r5_program_bridge_window(PCI* pci, PCIDev* dev, int index,
+	const pci_resource_range* range)
+{
+	switch (index) {
+		case 0:
+			if (range == NULL) {
+				pci->WriteConfig(dev, PCI_memory_base, 2, 0xfff0);
+				pci->WriteConfig(dev, PCI_memory_limit, 2, 0);
+			} else {
+				uint64 end = range->pci_address + range->size - 1;
+				pci->WriteConfig(dev, PCI_memory_base, 2,
+					(range->pci_address >> 16) & 0xfff0);
+				pci->WriteConfig(dev, PCI_memory_limit, 2,
+					(end >> 16) & 0xfff0);
+			}
+			break;
+		case 1:
+			if (range == NULL) {
+				pci->WriteConfig(dev, PCI_prefetchable_memory_base, 2, 0xfff0);
+				pci->WriteConfig(dev, PCI_prefetchable_memory_limit, 2, 0);
+				pci->WriteConfig(dev, PCI_prefetchable_memory_base_upper32, 4,
+					0);
+				pci->WriteConfig(dev, PCI_prefetchable_memory_limit_upper32, 4,
+					0);
+			} else {
+				uint64 end = range->pci_address + range->size - 1;
+				pci->WriteConfig(dev, PCI_prefetchable_memory_base_upper32, 4,
+					range->pci_address >> 32);
+				pci->WriteConfig(dev, PCI_prefetchable_memory_limit_upper32, 4,
+					end >> 32);
+				pci->WriteConfig(dev, PCI_prefetchable_memory_base, 2,
+					(range->pci_address >> 16) & 0xfff0);
+				pci->WriteConfig(dev, PCI_prefetchable_memory_limit, 2,
+					(end >> 16) & 0xfff0);
+			}
+			break;
+		case 2:
+			if (range == NULL) {
+				pci->WriteConfig(dev, PCI_io_base, 1, 0xf0);
+				pci->WriteConfig(dev, PCI_io_limit, 1, 0);
+				pci->WriteConfig(dev, PCI_io_base_upper16, 2, 0);
+				pci->WriteConfig(dev, PCI_io_limit_upper16, 2, 0);
+			} else {
+				uint64 end = range->pci_address + range->size - 1;
+				pci->WriteConfig(dev, PCI_io_base_upper16, 2,
+					range->pci_address >> 16);
+				pci->WriteConfig(dev, PCI_io_limit_upper16, 2, end >> 16);
+				pci->WriteConfig(dev, PCI_io_base, 1,
+					(range->pci_address >> 8) & 0xf0);
+				pci->WriteConfig(dev, PCI_io_limit, 1, (end >> 8) & 0xf0);
+			}
+			break;
+	}
+}
+
+
+/*!	Window \a index of \a dev is \a range from now on: program it and hand
+	the range to the bus behind it.
+*/
+static void
+r5_use_bridge_window(PCI* pci, PCIDev* dev, int index,
+	const pci_resource_range& range)
+{
+	r5_program_bridge_window(pci, dev, index, &range);
+	PCIResourceWindow& childWindow = index == 2 ? dev->child->io_window
+		: dev->child->memory_window;
+	// keep the prefetchable window apart from the other one, so that the
+	// devices below get the kind of memory they asked for
+	pci_resource_range childRange = range;
+	if (index == 1) {
+		childRange.address_type
+			|= PCI_address_prefetchable | PCI_address_type_64;
+	} else if (index == 0)
+		childRange.address_type &= ~PCI_address_prefetchable;
+	childWindow.FreeResource(childRange);
+	dprintf("PCI: new bridge %02x:%02x.%x: window %d at %#" B_PRIx64 ", %#"
+		B_PRIx64 " bytes\n", dev->bus, dev->device, dev->function, index,
+		(uint64)range.pci_address, (uint64)range.size);
+}
+
+
+struct r5_window_item {
+	PCIDev*	dev;
+	int		index;
+		// BAR, or for bridges 0 memory, 1 prefetchable, 2 I/O window
+	bool	window;
+	uint64	size;
+	uint8	flags;
+};
+
+
+//!	Windows of the bridges and BARs of the devices on \a bus, and below.
+static status_t
+r5_assign_bus(PCI* pci, PCIBus* bus, bool slack)
+{
+	r5_window_item items[64];
+	int count = 0;
+	status_t result = B_OK;
+
+	for (PCIDev* dev = bus->child; dev != NULL; dev = dev->next) {
+		if (dev->child != NULL) {
+			uint64 sizes[3];
+			r5_bridge_window_sizes(pci, dev, slack, sizes);
+			for (int i = 0; i < 3; i++) {
+				r5_program_bridge_window(pci, dev, i, NULL);
+				if (sizes[i] == 0)
+					continue;
+				if (count == 64) {
+					result = B_NO_MEMORY;
+					break;
+				}
+				items[count++] = { dev, i, true, sizes[i],
+					r5_window_flags(pci, dev, i) };
+			}
+			continue;
+		}
+
+		for (int i = 0, next = 1; i < 6; i = next, next++) {
+			uint32 flags = dev->info.u.h0.base_register_flags[i];
+			uint64 size = dev->info.u.h0.base_register_sizes[i];
+			if ((flags & PCI_address_type) == PCI_address_type_64) {
+				size |= (uint64)dev->info.u.h0.base_register_sizes[i + 1] << 32;
+				next++;
+			}
+			if (size == 0 || dev->bar[i].type != 0)
+				continue;
+			if (count == 64) {
+				result = B_NO_MEMORY;
+				break;
+			}
+			items[count++] = { dev, i, false, size, (uint8)(flags
+				& (PCI_address_prefetchable | PCI_address_type_64
+					| PCI_address_space)) };
+		}
+	}
+
+	// largest first
+	for (int i = 1; i < count; i++) {
+		r5_window_item item = items[i];
+		int j = i - 1;
+		while (j >= 0 && items[j].size < item.size) {
+			items[j + 1] = items[j];
+			j--;
+		}
+		items[j + 1] = item;
+	}
+
+	for (int i = 0; i < count; i++) {
+		r5_window_item& item = items[i];
+		bool io = (item.flags & PCI_address_space) != 0;
+		PCIResourceWindow& window = io ? bus->io_window : bus->memory_window;
+		uint64 alignment = item.window ? (io ? (uint64)4096 : R5_WINDOW_MB)
+			: item.size;
+		alignment = max_c(alignment, item.size);
+
+		pci_resource_range range = {};
+		if (window.AllocateResource(item.size, alignment, range, item.flags)
+				!= B_OK) {
+			dprintf("PCI: new bridge: no room for %s %d of %02x:%02x.%x (%#"
+				B_PRIx64 " bytes)\n", item.window ? "window" : "BAR",
+				item.index, item.dev->bus, item.dev->device,
+				item.dev->function, item.size);
+			result = B_NO_MEMORY;
+			continue;
+		}
+
+		PCIDev* dev = item.dev;
+		if (item.window) {
+			r5_use_bridge_window(pci, dev, item.index, range);
+		} else {
+			dev->bar[item.index] = range;
+			pci->WriteConfig(dev, PCI_base_registers + item.index * 4, 4,
+				(uint32)range.pci_address);
+			if ((item.flags & PCI_address_type) == PCI_address_type_64) {
+				pci->WriteConfig(dev, PCI_base_registers
+					+ (item.index + 1) * 4, 4,
+					(uint32)((uint64)range.pci_address >> 32));
+			}
+			dprintf("PCI: Assigned BAR %d of %02x:%02x.%u address %#"
+				B_PRIx64 ", %#" B_PRIx64 " bytes\n", item.index, dev->bus,
+				dev->device, dev->function, (uint64)range.pci_address,
+				item.size);
+		}
+	}
+
+	// the bridges decode their windows; the devices below wait for their
+	// drivers
+	for (PCIDev* dev = bus->child; dev != NULL; dev = dev->next) {
+		if (dev->child == NULL)
+			continue;
+		uint16 command = pci->ReadConfig(dev, PCI_command, 2);
+		command |= PCI_command_memory | PCI_command_master;
+		uint64 sizes[3];
+		r5_bridge_window_sizes(pci, dev, slack, sizes);
+		if (sizes[2] != 0)
+			command |= PCI_command_io;
+		pci->WriteConfig(dev, PCI_command, 2, command);
+		if (r5_assign_bus(pci, dev->child, slack) != B_OK)
+			result = B_NO_MEMORY;
+	}
+
+	return result;
+}
+
+
+/*!	Whether window \a index of \a bridge was left by the firmware. A base
+	of 0 is the value after reset, never a real window.
+*/
+static bool
+r5_firmware_window(PCIDev* bridge, int index)
+{
+	pci_info& info = bridge->info;
+	switch (index) {
+		case 0:
+			return (info.u.h1.memory_base & 0xfff0) != 0
+				&& (info.u.h1.memory_limit & 0xfff0)
+					>= (info.u.h1.memory_base & 0xfff0);
+		case 1:
+		{
+			uint64 base = ((uint64)info.u.h1.prefetchable_memory_base & 0xfff0)
+				<< 16
+				| (uint64)info.u.h1.prefetchable_memory_base_upper32 << 32;
+			uint64 limit = ((uint64)info.u.h1.prefetchable_memory_limit
+					& 0xfff0) << 16
+				| (uint64)info.u.h1.prefetchable_memory_limit_upper32 << 32;
+			return base != 0 && limit >= base;
+		}
+		default:
+		{
+			uint32 base = ((uint32)info.u.h1.io_base & 0xf0) << 8
+				| (uint32)info.u.h1.io_base_upper16 << 16;
+			uint32 limit = ((uint32)info.u.h1.io_limit & 0xf0) << 8
+				| (uint32)info.u.h1.io_limit_upper16 << 16;
+			return base != 0 && limit >= base;
+		}
+	}
+}
+
+
+/*!	\a bridge is the topmost bridge that got new bus numbers: its windows
+	come from its parent's, then everything below gets its share.
+*/
+static void
+r5_assign_new_bridge(PCI* pci, PCIDev* bridge)
+{
+	PCIBus* parent = bridge->parent;
+	for (int attempt = 0; attempt < 2; attempt++) {
+		bool slack = attempt == 0;
+		uint64 sizes[3];
+		r5_bridge_window_sizes(pci, bridge, slack, sizes);
+
+		pci_resource_range ranges[3] = {};
+		bool fits = true;
+		for (int i = 0; i < 3; i++) {
+			if (sizes[i] == 0 || r5_firmware_window(bridge, i))
+				continue;
+			PCIResourceWindow& window = i == 2 ? parent->io_window
+				: parent->memory_window;
+			uint64 alignment = max_c(i == 2 ? (uint64)4096 : R5_WINDOW_MB,
+				sizes[i]);
+			if (window.AllocateResource(sizes[i], alignment, ranges[i],
+					r5_window_flags(pci, bridge, i)) != B_OK) {
+				dprintf("PCI: new bridge %02x:%02x.%x: no room for window %d "
+					"(%#" B_PRIx64 " bytes%s) in the windows of the bridge "
+					"in front of it\n", bridge->bus, bridge->device,
+					bridge->function, i, sizes[i],
+					slack ? ", with room for hot plug" : "");
+				fits = false;
+			}
+		}
+
+		if (!fits && slack) {
+			// give back what fit, and try again without the room
+			for (int i = 0; i < 3; i++) {
+				if (ranges[i].size == 0)
+					continue;
+				PCIResourceWindow& window = i == 2 ? parent->io_window
+					: parent->memory_window;
+				window.FreeResource(ranges[i]);
+			}
+			continue;
+		}
+
+		for (int i = 0; i < 3; i++) {
+			if (r5_firmware_window(bridge, i)) {
+				dprintf("PCI: new bridge %02x:%02x.%x: window %d as the "
+					"firmware left it\n", bridge->bus, bridge->device,
+					bridge->function, i);
+				continue;
+			}
+			if (ranges[i].size == 0)
+				r5_program_bridge_window(pci, bridge, i, NULL);
+			else
+				r5_use_bridge_window(pci, bridge, i, ranges[i]);
+		}
+
+		uint16 command = pci->ReadConfig(bridge, PCI_command, 2);
+		command |= PCI_command_memory | PCI_command_master;
+		if (sizes[2] != 0)
+			command |= PCI_command_io;
+		pci->WriteConfig(bridge, PCI_command, 2, command);
+
+		if (r5_assign_bus(pci, bridge->child, slack) != B_OK) {
+			dprintf("PCI: new bridge %02x:%02x.%x: some devices behind it got "
+				"no address space\n", bridge->bus, bridge->device,
+				bridge->function);
+		}
+		return;
+	}
+}
+
+
+//!	Runs after _ReserveBARs(), before _AssignBARs().
+static void
+r5_assign_new_windows(PCI* pci, PCIBus* bus)
+{
+	if (sNewBridges == 0)
+		return;
+
+	for (PCIDev* dev = bus->child; dev != NULL; dev = dev->next) {
+		if (dev->child == NULL)
+			continue;
+		if (r5_is_pci_bridge(dev)
+			&& r5_pci_bus_set_contains(&sNewBuses, dev->child->bus)) {
+			// dev->child->bus is the number this start gave it; the
+			// bridges below are handled with it
+			r5_assign_new_bridge(pci, dev);
+			continue;
+		}
+		r5_assign_new_windows(pci, dev->child);
+	}
+}
+#endif	// x86
+// SPDX-SnippetEnd
+
 
 #define TRACE_CAP(x...) dprintf(x)
 #define FLOW(x...)
@@ -631,6 +1244,17 @@ PCI::InitBus(PCIBus *bus)
 		_EnumerateBus(bus->domain, 0);
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Before the first walk, so the walks, the BARs and the IRQ routing
+	// (the controller's finalize, after this) see the new buses (#5274).
+#if defined(__i386__) || defined(__x86_64__)
+	if (!fBusEnumeration)
+		r5_number_bridges(this, bus->domain);
+#endif
+	// SPDX-SnippetEnd
+
 	if (1) {
 		_FixupDevices(bus->domain, 0);
 	}
@@ -640,6 +1264,13 @@ PCI::InitBus(PCIBus *bus)
 	ClearDeviceStatus(bus, false);
 	_RefreshDeviceInfo(bus);
 	_ReserveBARs(bus);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+#if defined(__i386__) || defined(__x86_64__)
+	r5_assign_new_windows(this, bus);
+#endif
+	// SPDX-SnippetEnd
 	_AssignBARs(bus);
 	_RefreshDeviceInfo(bus);
 }
