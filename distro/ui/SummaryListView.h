@@ -90,9 +90,19 @@ public:
 			// the message or chat). The item does not own it.
 			void				SetData(void* data);
 			void*				Data() const;
+			// Text found by a search: each place it occurs in the title and
+			// the summary gets a marker plate behind it, upper and lower
+			// case alike. NULL or "" removes it. Added 10 Dec 2026.
+			void				SetMatch(const char* text);
+			const char*			Match() const;
 
 private:
 			void				_Changed();
+			BString*			_MatchText() const;
+			void				_DrawMatches(BView* owner, const BFont& font,
+									const BString& drawn, BPoint start,
+									float top, float bottom,
+									bool selected);
 
 	virtual	void				_ReservedSummaryListItem1();
 	virtual	void				_ReservedSummaryListItem2();
@@ -114,6 +124,7 @@ private:
 			BView*				fOwner;
 			bool				fDimmed;
 			bool				fEmphasized;
+			// _reserved[0] and [1] hold the BString* of SetMatch().
 			uint32				_reserved[4];
 
 			friend class BSummaryListView;

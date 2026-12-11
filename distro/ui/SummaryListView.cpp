@@ -165,6 +165,7 @@ BSummaryListItem::BSummaryListItem(const char* title, const char* summary,
 
 BSummaryListItem::~BSummaryListItem()
 {
+	delete _MatchText();
 	delete fIcon;
 	delete fFaded;
 	for (int32 index = 0; index < fMarkCount; index++)
@@ -323,6 +324,10 @@ BSummaryListItem::DrawItem(BView* owner, BRect frame, bool complete)
 	strong.TruncateString(&title, B_TRUNCATE_END, std::max(0.0f, titleWidth));
 	owner->SetFont(&strong);
 	owner->SetHighColor(text);
+	_DrawMatches(owner, strong, title, BPoint(first.left,
+		baseline(strong, first.top, first.bottom)), first.top, first.bottom,
+		IsSelected());
+	owner->SetHighColor(text);
 	owner->DrawString(title.String(),
 		BPoint(first.left, baseline(strong, first.top, first.bottom)));
 
@@ -332,6 +337,10 @@ BSummaryListItem::DrawItem(BView* owner, BRect frame, bool complete)
 	summary.ReplaceAll('\n', ' ');
 	strong.TruncateString(&summary, B_TRUNCATE_END,
 		std::max(0.0f, summaryRight - summaryLeft));
+	_DrawMatches(owner, strong, summary, BPoint(summaryLeft,
+		baseline(strong, second.top, second.bottom)), second.top,
+		second.bottom, IsSelected());
+	owner->SetHighColor(text);
 	owner->DrawString(summary.String(),
 		BPoint(summaryLeft, baseline(strong, second.top, second.bottom)));
 	owner->PopState();
@@ -488,6 +497,80 @@ void*
 BSummaryListItem::Data() const
 {
 	return fData;
+}
+
+
+void
+BSummaryListItem::SetMatch(const char* text)
+{
+	BString* match = _MatchText();
+	if (text == NULL || text[0] == '\0') {
+		if (match == NULL)
+			return;
+		delete match;
+		match = NULL;
+	} else if (match == NULL) {
+		match = new(std::nothrow) BString(text);
+	} else if (*match == text)
+		return;
+	else
+		*match = text;
+	// The pointer lives in the reserved words, so the class keeps its size.
+	memcpy(_reserved, &match, sizeof(match));
+	_Changed();
+}
+
+
+const char*
+BSummaryListItem::Match() const
+{
+	BString* match = _MatchText();
+	return match != NULL ? match->String() : NULL;
+}
+
+
+BString*
+BSummaryListItem::_MatchText() const
+{
+	BString* match;
+	memcpy(&match, _reserved, sizeof(match));
+	return match;
+}
+
+
+void
+BSummaryListItem::_DrawMatches(BView* owner, const BFont& font,
+	const BString& drawn, BPoint start, float top, float bottom,
+	bool selected)
+{
+	BString* match = _MatchText();
+	if (match == NULL || match->Length() == 0)
+		return;
+	// A yellow marker on an ordinary row, a light plate on the selected
+	// one, mixed into the row's own colour so it follows dark mode.
+	rgb_color row = owner->LowColor();
+	rgb_color plate = selected ? mix_color(row, make_color(255, 255, 255), 90)
+		: mix_color(row, make_color(255, 203, 0), 140);
+	owner->SetHighColor(plate);
+	font_height height;
+	font.GetHeight(&height);
+	float plateTop = std::max(top, start.y - ceilf(height.ascent) - 1);
+	float plateBottom = std::min(bottom, start.y + ceilf(height.descent));
+	int32 from = 0;
+	int32 found;
+	while ((found = drawn.IFindFirst(*match, from)) >= 0) {
+		BString before;
+		drawn.CopyInto(before, 0, found);
+		BString part;
+		drawn.CopyInto(part, found, match->Length());
+		float left = start.x + font.StringWidth(before.String());
+		float right = left + font.StringWidth(part.String());
+		owner->FillRoundRect(BRect(left - 1, plateTop, right, plateBottom),
+			2, 2);
+		from = found + match->Length();
+	}
+	// The text goes over the plates.
+	owner->SetDrawingMode(B_OP_OVER);
 }
 
 

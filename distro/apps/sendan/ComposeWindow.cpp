@@ -24,6 +24,8 @@
 
 #include "AddressTextControl.h"
 #include "HtmlToText.h"
+#include "Outbox.h"
+#include "SendLaterWindow.h"
 #include "Sendan.h"
 #include "SendanPrefs.h"
 
@@ -40,6 +42,8 @@
 #include <ChromeView.h>
 #include <ControlLook.h>
 #include <DataIO.h>
+#include <DateFormat.h>
+#include <DateTimeFormat.h>
 #include <Directory.h>
 #include <Entry.h>
 #include <fs_attr.h>
@@ -77,15 +81,18 @@
 #include <StringList.h>
 #include <StringView.h>
 #include <TextControl.h>
+#include <TimeFormat.h>
 #include <ToolButton.h>
 #include <TranslationUtils.h>
 #include <TranslatorFormats.h>
 #include <TranslatorRoster.h>
 
+#include <MailPrivate.h>
 #include <StringForSize.h>
 
 #include <algorithm>
 #include <math.h>
+#include <time.h>
 #include <new>
 #include <stdio.h>
 #include <string.h>
@@ -112,6 +119,12 @@ static const char* kDraftType = "text/x-vnd.Be-MailDraft";
 static const char* kContentAttribute = "SENDAN:content";
 // The files of the pictures in a draft's text.
 static const char* kInlineAttribute = "SENDAN:inline";
+// The attachments of a draft: a flattened BMessage with a "path" each. A
+// path may hold a ':', which breaks Haiku Mail's MAIL:attachments, which
+// is still written for Haiku Mail (code review L9, Dec 2026).
+static const char* kAttachmentsAttribute = "SENDAN:attachments";
+// The largest draft text that is opened (code review S12, Dec 2026).
+static const off_t kMaxDraftSize = 32 * 1024 * 1024;
 
 // How long Undo is offered after Send.
 static const bigtime_t kUndoTime = 5000000;
@@ -310,6 +323,10 @@ ComposeWindow::_Init()
 {
 	fSendRunner = NULL;
 	fPending = NULL;
+	fSendAt = 0;
+	fQueued = false;
+	fQueuedAccount = -1;
+	fSendLaterMenu = NULL;
 	fFilePanel = NULL;
 	fImagePanel = NULL;
 	fSaveItem = NULL;
@@ -339,14 +356,14 @@ ComposeWindow::_Init()
 		attachment_key_filter));
 
 	// Shown while the message waits to be sent.
-	BNote* note = new BNote(B_TRANSLATE(
+	fUndoNote = new BNote(B_TRANSLATE(
 		"Your message is sent in a few seconds."));
 	BButton* undo = new BButton("undo", B_TRANSLATE("Undo"),
 		new BMessage(kMsgUndoSend));
 	fUndoBar = new BGroupView("undo bar", B_HORIZONTAL, roundf(8 * u));
 	BLayoutBuilder::Group<>(fUndoBar)
 		.SetInsets(roundf(14 * u), roundf(8 * u))
-		.Add(note, 1)
+		.Add(fUndoNote, 1)
 		.Add(undo);
 	fUndoBar->Hide();
 
@@ -420,8 +437,12 @@ ComposeWindow::_BuildMenu()
 	menuBar->AddItem(menu);
 
 	menu = new BMenu(B_TRANSLATE("Message"));
-	menu->AddItem(new BMenuItem(B_TRANSLATE("Send"),
+	menu->AddItem(new BMenuItem(B_TRANSLATE("Send now"),
 		new BMessage(kMsgSend), 'M'));
+	// Send later (docs/design/MAIL.md, decision 28).
+	fSendLaterMenu = new BMenu(B_TRANSLATE("Send later"));
+	_AddSendLaterItems(fSendLaterMenu);
+	menu->AddItem(fSendLaterMenu);
 	menu->AddSeparatorItem();
 	menu->AddItem(new BMenuItem(B_TRANSLATE("Add attachment" B_UTF8_ELLIPSIS),
 		new BMessage(kMsgAddAttachment), 'E'));
@@ -454,6 +475,12 @@ ComposeWindow::_BuildToolBar()
 	fToolBar->AddChild(new BAppearanceKit::BToolSeparator);
 	_AddToolButton(kMsgSend, kIconSend, B_TRANSLATE("Send"),
 		B_TRANSLATE("Send the message"), side);
+	// The menu beside Send: Send now, or later (decision 28).
+	BToolButton* later = new BToolButton("send later", R5_GLYPH_CLOCK,
+		new BMessage(kMsgSendLaterMenu));
+	later->SetToolTip(B_TRANSLATE("Send later"));
+	fToolBar->AddChild(later);
+	fToolButtons[kMsgSendLaterMenu] = later;
 	_AddToolButton(kMsgSignatureMenu, kIconSignature, B_TRANSLATE("Signature"),
 		B_TRANSLATE("Insert a signature"), side);
 	_AddToolButton(kMsgSaveDraft, kIconSave, B_TRANSLATE("Save"),
@@ -609,6 +636,7 @@ void
 ComposeWindow::_ApplyPrefs()
 {
 	fText->SetSpellChecking(sendan_prefs().spellCheck);
+	sendan_apply_toolbar(fToolBar);
 }
 
 
@@ -659,6 +687,17 @@ ComposeWindow::_LoadDraft(const entry_ref& ref)
 	BFile file(&ref, B_READ_ONLY);
 	if (file.InitCheck() != B_OK)
 		return;
+	// A file too large for a draft is not opened as one: saving would
+	// replace it with a part of it.
+	off_t size = 0;
+	if (file.GetSize(&size) != B_OK || size > kMaxDraftSize) {
+		BAlert* alert = new BAlert(B_TRANSLATE("Open draft"),
+			B_TRANSLATE("This draft is too large to open."),
+			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
+		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+		alert->Go(NULL);
+		return;
+	}
 	fDraftRef = ref;
 	fHasDraft = true;
 
@@ -687,8 +726,6 @@ ComposeWindow::_LoadDraft(const entry_ref& ref)
 	// The formatted text when Sendan saved it and Haiku Mail has not
 	// changed the draft since; otherwise the text of the file, as Haiku
 	// Mail keeps it.
-	off_t size = 0;
-	file.GetSize(&size);
 	BString plain;
 	if (size > 0) {
 		char* text = plain.LockBuffer(size);
@@ -730,15 +767,29 @@ ComposeWindow::_LoadDraft(const entry_ref& ref)
 		delete[] buffer;
 	}
 
-	if (file.ReadAttrString("MAIL:attachments", &string) == B_OK) {
-		BStringList paths;
-		string.Split(":", false, paths);
-		for (int32 i = 0; i < paths.CountStrings(); i++) {
-			BEntry entry(paths.StringAt(i).String(), true);
-			entry_ref attachment;
-			if (entry.Exists() && entry.GetRef(&attachment) == B_OK)
-				_AddAttachment(attachment);
+	BStringList paths;
+	BMessage attachments;
+	if (file.GetAttrInfo(kAttachmentsAttribute, &info) == B_OK
+		&& info.size > 0 && info.size < 1024 * 1024) {
+		char* buffer = new(std::nothrow) char[info.size];
+		if (buffer != NULL
+			&& file.ReadAttr(kAttachmentsAttribute, B_MESSAGE_TYPE, 0, buffer,
+				info.size) == info.size
+			&& attachments.Unflatten(buffer, info.size) == B_OK) {
+			const char* path;
+			for (int32 i = 0; attachments.FindString("path", i, &path) == B_OK;
+					i++) {
+				paths.Add(path);
+			}
 		}
+		delete[] buffer;
+	} else if (file.ReadAttrString("MAIL:attachments", &string) == B_OK)
+		string.Split(":", false, paths);
+	for (int32 i = 0; i < paths.CountStrings(); i++) {
+		BEntry entry(paths.StringAt(i).String(), true);
+		entry_ref attachment;
+		if (entry.Exists() && entry.GetRef(&attachment) == B_OK)
+			_AddAttachment(attachment);
 	}
 	fText->Select(0, 0);
 	_UpdateTitle();
@@ -793,41 +844,26 @@ ComposeWindow::_LoadOriginal(const entry_ref& ref, uint32 what)
 			<< "\n\n" << text;
 
 		// The attachments of the original go with it, as files of their
-		// own so each can be removed.
-		BObjectList<BMailContainer> containers(4);
-		containers.AddItem(&original);
-		while (BMailContainer* container = containers.RemoveItemAt(0)) {
-			for (int32 index = 0; index < container->CountComponents();
-					index++) {
-				BMailComponent* component
-					= container->GetComponent(index, true);
-				if (component == NULL || component == body)
-					continue;
-				BMailContainer* inner
-					= dynamic_cast<BMailContainer*>(component);
-				if (inner != NULL) {
-					containers.AddItem(inner);
-					continue;
+		// own so each can be removed. One part is decoded at a time, and
+		// the walk has a depth and a number of parts (code review S10).
+		BObjectList<BMailAttachment> parts(8);
+		sendan_get_attachments(original, parts);
+		for (int32 index = 0; index < parts.CountItems(); index++) {
+			BMailAttachment* attachment = parts.ItemAt(index);
+			char name[B_FILE_NAME_LENGTH] = "";
+			if (attachment->FileName(name) != B_OK || name[0] == '\0')
+				strlcpy(name, B_TRANSLATE("Attachment"), sizeof(name));
+			BMallocIO data;
+			if (attachment->GetDecodedData(&data) != B_OK)
+				continue;
+			entry_ref kept;
+			if (_KeepAttachment(name, &data, &kept) == B_OK) {
+				BMimeType type;
+				if (attachment->MIMEType(&type) == B_OK) {
+					BNode node(&kept);
+					BNodeInfo(&node).SetType(type.Type());
 				}
-				BMailAttachment* attachment
-					= dynamic_cast<BMailAttachment*>(component);
-				if (attachment == NULL)
-					continue;
-				char name[B_FILE_NAME_LENGTH] = "";
-				if (attachment->FileName(name) != B_OK || name[0] == '\0')
-					strlcpy(name, B_TRANSLATE("Attachment"), sizeof(name));
-				BMallocIO data;
-				if (attachment->GetDecodedData(&data) != B_OK)
-					continue;
-				entry_ref kept;
-				if (_KeepAttachment(name, &data, &kept) == B_OK) {
-					BMimeType type;
-					if (attachment->MIMEType(&type) == B_OK) {
-						BNode node(&kept);
-						BNodeInfo(&node).SetType(type.Type());
-					}
-					_AddAttachment(kept);
-				}
+				_AddAttachment(kept);
 			}
 		}
 	} else {
@@ -856,16 +892,17 @@ ComposeWindow::_LoadOriginal(const entry_ref& ref, uint32 what)
 			fReferences << messageID;
 		}
 
-		// The reply line, with Haiku Mail's codes.
-		BString line(prefs.replyLine);
+		// The reply line, with Haiku Mail's codes, filled in one pass: a
+		// name with "%d" or "\n" in it stays as it is (code review W7).
 		BString name;
 		if (original.GetName(&name) != B_OK || name.Length() == 0)
 			name = safe(original.From());
 		BString date(safe(original.HeaderField("Date")));
-		line.ReplaceAll("%n", name.String());
-		line.ReplaceAll("%e", safe(original.From()));
-		line.ReplaceAll("%d", date.String());
-		line.ReplaceAll("\\n", "\n");
+		const char* codes[] = { "%n", "%e", "%d", "\\n" };
+		const char* values[] = { name.String(), safe(original.From()),
+			date.String(), "\n" };
+		BString line = sendan_fill_codes(prefs.replyLine.String(), 4, codes,
+			values);
 
 		content << "\n" << signature << "\n\n" << line << "\n";
 		int32 start = 0;
@@ -924,8 +961,7 @@ ComposeWindow::_KeepAttachment(const char* name, BPositionIO* data,
 	BFile file;
 	BString fileName(baseName);
 	for (int32 i = 2; ; i++) {
-		status = file.SetTo(&folder, fileName.String(),
-			B_WRITE_ONLY | B_CREATE_FILE | B_FAIL_IF_EXISTS);
+		status = sendan_create_private_file(folder, fileName.String(), &file);
 		if (status != B_FILE_EXISTS)
 			break;
 		fileName = baseName;
@@ -933,7 +969,6 @@ ComposeWindow::_KeepAttachment(const char* name, BPositionIO* data,
 	}
 	if (status != B_OK)
 		return status;
-	file.SetPermissions(0600);
 
 	BEntry entry(&folder, fileName.String());
 	data->Seek(0, SEEK_SET);
@@ -1052,6 +1087,8 @@ ComposeWindow::_ShowAttachmentPanel()
 		BMessenger target(this);
 		fFilePanel = new BFilePanel(B_OPEN_PANEL, &target, NULL,
 			B_FILE_NODE, true, new BMessage(kMsgAttachmentsChosen));
+		// The panel's window is a looper of its own (code review C5).
+		BAutolock lock(fFilePanel->Window());
 		fFilePanel->Window()->SetTitle(B_TRANSLATE("Add attachment"));
 		fFilePanel->SetButtonLabel(B_DEFAULT_BUTTON, B_TRANSLATE("Add"));
 	}
@@ -1068,6 +1105,7 @@ ComposeWindow::_ShowImagePanel()
 			B_FILE_NODE, true, new BMessage(kMsgImagesChosen), NULL, false,
 			true);
 		fImagePanel->SetRefFilter(new ImageFilter);
+		BAutolock lock(fImagePanel->Window());
 		fImagePanel->Window()->SetTitle(B_TRANSLATE("Insert image"));
 		fImagePanel->SetButtonLabel(B_DEFAULT_BUTTON, B_TRANSLATE("Insert"));
 	}
@@ -1203,10 +1241,20 @@ ComposeWindow::_BuildMail(BEmailMessage* mail)
 {
 	const SendanPrefs& prefs = sendan_prefs();
 	uint32 charset = prefs.encoding;
-	mail->SetTo(fTo->Text(), charset, quoted_printable);
-	mail->SetCC(fCc->Text(), charset, quoted_printable);
-	mail->SetBCC(fBcc->Text());
-	mail->SetSubject(fSubject->Text(), charset, quoted_printable);
+	// Each field is one header line: a line break pasted or brought by a
+	// mailto: link would start a header of its own (code review S3).
+	BString to(fTo->Text());
+	BString cc(fCc->Text());
+	BString bcc(fBcc->Text());
+	BString subject(fSubject->Text());
+	header_value(to);
+	header_value(cc);
+	header_value(bcc);
+	header_value(subject);
+	mail->SetTo(to.String(), charset, quoted_printable);
+	mail->SetCC(cc.String(), charset, quoted_printable);
+	mail->SetBCC(bcc.String());
+	mail->SetSubject(subject.String(), charset, quoted_printable);
 	if (fAccount >= 0)
 		mail->SendViaAccount(fAccount);
 	if (fInReplyTo.Length() > 0) {
@@ -1401,10 +1449,164 @@ ComposeWindow::_PictureAttachment(int32 index, BString* name)
 
 
 void
-ComposeWindow::_Send()
+ComposeWindow::_ShowSendMenu()
+{
+	BToolButton* button = fToolButtons[kMsgSendLaterMenu];
+	BPopUpMenu* menu = new BPopUpMenu("send", false, false);
+	menu->AddItem(new BMenuItem(B_TRANSLATE("Send now"),
+		new BMessage(kMsgSend), 'M'));
+	menu->AddSeparatorItem();
+	BMenuItem* heading = new BMenuItem(B_TRANSLATE("Send later"), NULL);
+	heading->SetEnabled(false);
+	menu->AddItem(heading);
+	_AddSendLaterItems(menu);
+	menu->SetTargetForItems(this);
+	menu->SetAsyncAutoDestruct(true);
+	BPoint where = button->ConvertToScreen(button->Bounds().LeftBottom());
+	menu->Go(where + BPoint(0, 1), true, false, true);
+}
+
+
+void
+ComposeWindow::_AddSendLaterItems(BMenu* menu)
+{
+	// Tomorrow morning and afternoon, Monday morning, and a time of your
+	// own (mail-mockup/sendan-rest.html, scene 3).
+	time_t now = time(NULL);
+	struct tm today;
+	localtime_r(&now, &today);
+	int daysToMonday = (8 - today.tm_wday) % 7;
+	if (daysToMonday == 0)
+		daysToMonday = 7;
+	struct {
+		const char*	label;
+		int			days;
+		int			hour;
+	} times[] = {
+		{ B_TRANSLATE("Tomorrow morning"), 1, 8 },
+		{ B_TRANSLATE("Tomorrow afternoon"), 1, 13 },
+		{ B_TRANSLATE("Monday morning"), daysToMonday, 8 }
+	};
+	BDateFormat dayFormat;
+	dayFormat.SetDateFormat(B_SHORT_DATE_FORMAT, "EEE");
+	for (size_t i = 0; i < sizeof(times) / sizeof(times[0]); i++) {
+		struct tm then = today;
+		then.tm_mday += times[i].days;
+		then.tm_hour = times[i].hour;
+		then.tm_min = then.tm_sec = 0;
+		then.tm_isdst = -1;
+		time_t when = mktime(&then);
+		BString day, clock;
+		dayFormat.Format(day, when, B_SHORT_DATE_FORMAT);
+		BTimeFormat().Format(clock, when, B_SHORT_TIME_FORMAT);
+		BString label(times[i].label);
+		label << "  (" << day << " " << clock << ")";
+		BMessage* message = new BMessage(kMsgSendLater);
+		message->AddInt64("when", (int64)when);
+		menu->AddItem(new BMenuItem(label.String(), message));
+	}
+	menu->AddItem(new BMenuItem(B_TRANSLATE("Choose a time" B_UTF8_ELLIPSIS),
+		new BMessage(kMsgChooseSendTime)));
+}
+
+
+status_t
+ComposeWindow::_Queue(time_t sendAt)
+{
+	// As BEmailMessage::Send(false), into the account's outbox, at once,
+	// with MAIL:send_at: the mail daemon leaves the message until then,
+	// Undo takes it out again, and a crash or a power cut during Undo does
+	// not lose it (code review L8, Dec 2026). The time is written before
+	// the message: the mail daemon finds a pending message as soon as its
+	// flags are there, and must see the time with them
+	// (MailDaemonApplication::SendPendingMessages()).
+	BMailAccounts accounts;
+	BMailAccountSettings* account = accounts.AccountByID(fPending->Account());
+	if (account == NULL || !account->HasOutbound()) {
+		account = accounts.AccountByID(
+			BMailSettings().DefaultOutboundAccount());
+		if (account == NULL)
+			return B_ERROR;
+		fPending->SendViaAccount(account->AccountID());
+	}
+	BDirectory directory;
+	status_t status = sendan_outbox_directory(account, &directory);
+	if (status != B_OK)
+		return status;
+
+	BString base(fPending->Subject());
+	base.ReplaceAll('/', '-');
+	base.Trim();
+	if (base.IsEmpty())
+		base = "Mail";
+	base.Truncate(200);
+	BFile file;
+	BEntry entry;
+	for (int32 number = 1; number < 1000; number++) {
+		BString name(base);
+		if (number > 1)
+			name << " " << number;
+		status = sendan_create_private_file(directory, name.String(), &file);
+		if (status == B_OK) {
+			directory.FindEntry(name.String(), &entry);
+			break;
+		}
+		if (status != B_FILE_EXISTS)
+			return status;
+	}
+	if (status != B_OK)
+		return status;
+	if (file.WriteAttr(SENDAN_ATTR_SEND_AT, B_TIME_TYPE, 0, &sendAt,
+			sizeof(sendAt)) != (ssize_t)sizeof(sendAt)) {
+		entry.Remove();
+		return B_ERROR;
+	}
+	status = fPending->RenderToRFC822(&file);
+	if (status == B_OK)
+		status = file.Sync();
+	if (status != B_OK) {
+		entry.Remove();
+		return status;
+	}
+	file.Unset();
+	entry.GetRef(&fQueuedRef);
+	fQueued = true;
+	fQueuedAccount = account->AccountID();
+
+	// The mail daemon looks again, and keeps a wake-up for the earliest
+	// message that waits. Without it running, it finds the message when it
+	// starts.
+	BMessenger daemon(B_MAIL_DAEMON_SIGNATURE);
+	if (daemon.IsValid()) {
+		BMessage look(BPrivate::kMsgSendMessages);
+		look.AddBool("send later only", true);
+		daemon.SendMessage(&look);
+	}
+	return B_OK;
+}
+
+
+//! Whether the queued message still waits in the outbox, not sent yet.
+bool
+ComposeWindow::_QueuedIsWaiting() const
+{
+	if (!fQueued)
+		return false;
+	BNode node(&fQueuedRef);
+	int32 flags = 0;
+	return node.InitCheck() == B_OK
+		&& node.ReadAttr(B_MAIL_ATTR_FLAGS, B_INT32_TYPE, 0, &flags,
+			sizeof(flags)) == (ssize_t)sizeof(flags)
+		&& (flags & B_MAIL_PENDING) != 0;
+}
+
+
+void
+ComposeWindow::_Send(time_t sendAt)
 {
 	if (fPending != NULL)
 		return;
+	fSendAt = sendAt;
 	if (fTo->TextLength() == 0 && fCc->TextLength() == 0
 		&& fBcc->TextLength() == 0) {
 		BAlert* alert = new BAlert(B_TRANSLATE("Send"),
@@ -1433,8 +1635,8 @@ ComposeWindow::_Send()
 		return;
 	}
 
-	// The message waits here, not on the disk: the mail daemon sends every
-	// queued message it finds, also during the seconds of Undo.
+	// The message goes to the outbox at once, with the time the mail
+	// daemon may send it: the end of Undo, or the time chosen.
 	fPending = new(std::nothrow) BEmailMessage;
 	if (fPending == NULL || _BuildMail(fPending) != B_OK) {
 		delete fPending;
@@ -1442,12 +1644,41 @@ ComposeWindow::_Send()
 		beep();
 		return;
 	}
+	time_t queueAt = fSendAt > 0 ? fSendAt
+		: time(NULL) + kUndoTime / 1000000 + 2;
+	status_t status = _Queue(queueAt);
+	if (status != B_OK) {
+		delete fPending;
+		fPending = NULL;
+		BString text(B_TRANSLATE("The message could not be sent: %error%"));
+		text.ReplaceFirst("%error%", strerror(status));
+		BAlert* alert = new BAlert(B_TRANSLATE("Send"), text.String(),
+			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
+		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+		alert->Go(NULL);
+		return;
+	}
 	_SetEditable(false);
+	if (fSendAt > 0) {
+		BString text(B_TRANSLATE("Your message is sent on %date%."));
+		BString date;
+		BDateTimeFormat().Format(date, fSendAt, B_LONG_DATE_FORMAT,
+			B_SHORT_TIME_FORMAT);
+		text.ReplaceFirst("%date%", date);
+		fUndoNote->SetText(text.String());
+	} else {
+		fUndoNote->SetText(B_TRANSLATE(
+			"Your message is sent in a few seconds."));
+	}
 	fUndoBar->Show();
 	BMessage sendNow(kMsgSendNow);
 	fSendRunner = new BMessageRunner(BMessenger(this), &sendNow, kUndoTime,
 		1);
 	_UpdateActions();
+	// Without the timer, Undo would never end: send at once (code review
+	// L8).
+	if (fSendRunner->InitCheck() != B_OK)
+		_SendNow();
 }
 
 
@@ -1456,6 +1687,20 @@ ComposeWindow::_UndoSend()
 {
 	delete fSendRunner;
 	fSendRunner = NULL;
+	if (fQueued) {
+		// Taken out of the outbox, unless the mail daemon has sent it.
+		if (!_QueuedIsWaiting() || BEntry(&fQueuedRef).Remove() != B_OK) {
+			BAlert* alert = new BAlert(B_TRANSLATE("Undo"),
+				B_TRANSLATE("The message was sent already."),
+				B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL,
+				B_INFO_ALERT);
+			alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+			alert->Go(NULL);
+			_SendNow();
+			return;
+		}
+		fQueued = false;
+	}
 	delete fPending;
 	fPending = NULL;
 	if (!fUndoBar->IsHidden(fUndoBar))
@@ -1474,41 +1719,49 @@ ComposeWindow::_SendNow(bool quit)
 	delete fSendRunner;
 	fSendRunner = NULL;
 
-	status_t status = fPending->Send(true);
-	if (status == B_MAIL_NO_DAEMON) {
-		// Send() put it in the outbox; the daemon sends it when it runs.
+	// The message is in the outbox already (_Queue()). Now: it may go at
+	// once, unless it waits for a time chosen.
+	BMessenger daemon(B_MAIL_DAEMON_SIGNATURE);
+	if (fSendAt == 0 && fQueued) {
+		BNode node(&fQueuedRef);
+		node.RemoveAttr(SENDAN_ATTR_SEND_AT);
+		if (daemon.IsValid()) {
+			BPath path(&fQueuedRef);
+			BMessage send(BPrivate::kMsgSendMessages);
+			send.AddInt32("account", fQueuedAccount);
+			send.AddString("message_path", path.Path());
+			daemon.SendMessage(&send);
+		}
+	}
+	if (!daemon.IsValid()) {
+		// Also for a time chosen: without the mail daemon the message is
+		// not sent then (code review W15).
 		BAlert* alert = new BAlert(B_TRANSLATE("Send"),
 			B_TRANSLATE("The mail daemon is not running. The message waits "
 				"in the outbox and is sent when the mail daemon starts."),
 			B_TRANSLATE("Start now"), B_TRANSLATE("OK"));
 		alert->SetShortcut(1, B_ESCAPE);
 		if (alert->Go() == 0) {
-			BMailDaemon daemon;
-			if (daemon.Launch() == B_OK)
-				daemon.SendQueuedMail();
+			BMailDaemon mailDaemon;
+			if (mailDaemon.Launch() == B_OK)
+				mailDaemon.SendQueuedMail();
 		}
-		status = B_OK;
-	}
-	if (status != B_OK) {
-		BString text(B_TRANSLATE("The message could not be sent: %error%"));
-		text.ReplaceFirst("%error%", strerror(status));
-		BAlert* alert = new BAlert(B_TRANSLATE("Send"), text.String(),
-			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
-		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-		alert->Go(NULL);
-		_UndoSend();
-		return status;
 	}
 
-	// The original says it was answered, as Haiku Mail marks it.
+	// The original says it was answered, as Haiku Mail marks it; a flag
+	// stays (docs/design/MAIL.md, code review L10).
 	if (fOriginalWhat != 0) {
 		BNode node(&fOriginalRef);
-		if (node.InitCheck() == B_OK) {
+		BString status;
+		if (node.InitCheck() == B_OK
+			&& (node.ReadAttrString(B_MAIL_ATTR_STATUS, &status) != B_OK
+				|| status != "Starred")) {
 			BString answered(fOriginalWhat == kMsgForward ? "Forwarded"
 				: "Replied");
 			node.WriteAttrString(B_MAIL_ATTR_STATUS, &answered);
 		}
 	}
+	fQueued = false;
 	if (fHasDraft) {
 		BEntry(&fDraftRef).Remove();
 		fHasDraft = false;
@@ -1552,24 +1805,35 @@ ComposeWindow::_SetEditable(bool editable)
 status_t
 ComposeWindow::_SaveDraft()
 {
-	BFile draft;
+	// The draft is written to a new file beside it, synced, and renamed
+	// over it: a full disk or a crash leaves the old draft as it was, and
+	// a failed save keeps the window changed (code review L3, Dec 2026).
+	BDirectory folder;
+	BString fileName;
+	bool placeholder = false;
 	status_t status;
-	if (fHasDraft)
-		status = draft.SetTo(&fDraftRef, B_WRITE_ONLY | B_ERASE_FILE);
-	else {
+	if (fHasDraft) {
+		node_ref folderRef;
+		folderRef.device = fDraftRef.device;
+		folderRef.node = fDraftRef.directory;
+		status = folder.SetTo(&folderRef);
+		if (status != B_OK)
+			return status;
+		fileName = fDraftRef.name;
+	} else {
 		BPath path;
 		status = find_directory(B_USER_DIRECTORY, &path);
 		if (status == B_OK)
 			status = path.Append(kDraftPath);
 		if (status == B_OK)
 			status = create_directory(path.Path(), 0700);
-		BDirectory folder(path.Path());
 		if (status == B_OK)
-			status = folder.InitCheck();
+			status = folder.SetTo(path.Path());
 		if (status != B_OK)
 			return status;
 
-		// Named after the subject, as Haiku Mail names them.
+		// Named after the subject, as Haiku Mail names them. The name is
+		// taken with an empty file, which the new draft replaces.
 		BString name(fSubject->Text());
 		if (name.Length() == 0)
 			name = B_TRANSLATE("Untitled");
@@ -1577,10 +1841,13 @@ ComposeWindow::_SaveDraft()
 		name.ReplaceAll('\\', '-');
 		name.ReplaceAll(':', '-');
 		name.Truncate(B_FILE_NAME_LENGTH - 16);
-		BString fileName(name);
+		if (name.StartsWith("."))
+			name.Prepend("_");
+		fileName = name;
+		BFile reserved;
 		for (int32 i = 1; ; i++) {
-			status = draft.SetTo(&folder, fileName.String(),
-				B_WRITE_ONLY | B_CREATE_FILE | B_FAIL_IF_EXISTS);
+			status = sendan_create_private_file(folder, fileName.String(),
+				&reserved);
 			if (status != B_FILE_EXISTS)
 				break;
 			fileName = name;
@@ -1588,27 +1855,59 @@ ComposeWindow::_SaveDraft()
 		}
 		if (status != B_OK)
 			return status;
-		BEntry entry(&folder, fileName.String());
-		entry.GetRef(&fDraftRef);
-		fHasDraft = true;
+		placeholder = true;
 	}
-	if (status != B_OK)
-		return status;
-	// A draft is mail: only its owner reads it, an older one too.
-	draft.SetPermissions(0600);
 
+	BString temporaryName;
+	temporaryName << ".sendan-draft-" << (int32)getpid() << "-"
+		<< system_time();
+	BFile draft;
+	status = sendan_create_private_file(folder, temporaryName.String(),
+		&draft);
+	if (status == B_OK)
+		status = _WriteDraft(draft);
+	if (status == B_OK)
+		status = draft.Sync();
+	draft.Unset();
+	BEntry entry(&folder, temporaryName.String());
+	if (status == B_OK)
+		status = entry.Rename(fileName.String(), true);
+	if (status != B_OK) {
+		entry.Remove();
+		if (placeholder)
+			BEntry(&folder, fileName.String()).Remove();
+		return status;
+	}
+	entry.GetRef(&fDraftRef);
+	fHasDraft = true;
+
+	// A draft keeps the forwarded attachments it refers to.
+	fTemporaryFolder.Unset();
+	_SetChanged(false);
+	return B_OK;
+}
+
+
+//! The draft into \a draft, every write checked.
+status_t
+ComposeWindow::_WriteDraft(BFile& draft)
+{
 	// The plain text, which Haiku Mail opens, and Sendan's formatted text
 	// in an attribute.
 	BString plain;
 	fText->GetPlainText(&plain);
-	draft.Write(plain.String(), plain.Length());
+	if (draft.Write(plain.String(), plain.Length()) != plain.Length())
+		return B_IO_ERROR;
 	BMessage content;
 	if (fText->GetContent(&content) == B_OK) {
 		BMallocIO flat;
-		if (content.Flatten(&flat) == B_OK) {
-			draft.WriteAttr(kContentAttribute, B_MESSAGE_TYPE, 0,
-				flat.Buffer(), flat.BufferLength());
-		}
+		status_t status = content.Flatten(&flat);
+		if (status != B_OK)
+			return status;
+		if (draft.WriteAttr(kContentAttribute, B_MESSAGE_TYPE, 0,
+				flat.Buffer(), flat.BufferLength())
+				!= (ssize_t)flat.BufferLength())
+			return B_IO_ERROR;
 	}
 	// A picture copied from another window: its file, for this draft.
 	BString image;
@@ -1617,50 +1916,62 @@ ComposeWindow::_SaveDraft()
 			_InlinePath(image.String() + 4);
 	}
 	BMallocIO inlineFlat;
-	if (!fInline.IsEmpty() && fInline.Flatten(&inlineFlat) == B_OK) {
-		draft.WriteAttr(kInlineAttribute, B_MESSAGE_TYPE, 0,
-			inlineFlat.Buffer(), inlineFlat.BufferLength());
-	} else
-		draft.RemoveAttr(kInlineAttribute);
+	if (!fInline.IsEmpty()) {
+		status_t status = fInline.Flatten(&inlineFlat);
+		if (status != B_OK)
+			return status;
+		if (draft.WriteAttr(kInlineAttribute, B_MESSAGE_TYPE, 0,
+				inlineFlat.Buffer(), inlineFlat.BufferLength())
+				!= (ssize_t)inlineFlat.BufferLength())
+			return B_IO_ERROR;
+	}
 
-	BString value(fTo->Text());
-	draft.WriteAttrString(B_MAIL_ATTR_NAME, &value);
-	draft.WriteAttrString(B_MAIL_ATTR_TO, &value);
-	value = fSubject->Text();
-	draft.WriteAttrString(B_MAIL_ATTR_SUBJECT, &value);
-	value = fCc->Text();
-	draft.WriteAttrString(B_MAIL_ATTR_CC, &value);
-	value = fBcc->Text();
-	draft.WriteAttrString(B_MAIL_ATTR_BCC, &value);
+	BString to(fTo->Text());
+	BString subject(fSubject->Text());
+	BString cc(fCc->Text());
+	BString bcc(fBcc->Text());
+	if (draft.WriteAttrString(B_MAIL_ATTR_NAME, &to) != B_OK
+		|| draft.WriteAttrString(B_MAIL_ATTR_TO, &to) != B_OK
+		|| draft.WriteAttrString(B_MAIL_ATTR_SUBJECT, &subject) != B_OK
+		|| draft.WriteAttrString(B_MAIL_ATTR_CC, &cc) != B_OK
+		|| draft.WriteAttrString(B_MAIL_ATTR_BCC, &bcc) != B_OK)
+		return B_IO_ERROR;
 	if (fAccount >= 0) {
 		BMailAccounts accounts;
 		BMailAccountSettings* account = accounts.AccountByID(fAccount);
 		if (account != NULL) {
-			value = account->Name();
-			draft.WriteAttrString(B_MAIL_ATTR_ACCOUNT, &value);
+			BString name(account->Name());
+			if (draft.WriteAttrString(B_MAIL_ATTR_ACCOUNT, &name) != B_OK)
+				return B_IO_ERROR;
 		}
 	}
 	BString paths;
+	BMessage attachments;
 	for (int32 i = 0; i < fAttachmentRefs.CountItems(); i++) {
 		BPath path(fAttachmentRefs.ItemAt(i));
 		if (path.InitCheck() != B_OK)
 			continue;
+		attachments.AddString("path", path.Path());
 		if (paths.Length() > 0)
 			paths << ':';
 		paths << path.Path();
 	}
-	if (paths.Length() > 0)
-		draft.WriteAttrString("MAIL:attachments", &paths);
-	else
-		draft.RemoveAttr("MAIL:attachments");
+	if (!attachments.IsEmpty()) {
+		BMallocIO flat;
+		status_t status = attachments.Flatten(&flat);
+		if (status != B_OK)
+			return status;
+		if (draft.WriteAttr(kAttachmentsAttribute, B_MESSAGE_TYPE, 0,
+				flat.Buffer(), flat.BufferLength())
+				!= (ssize_t)flat.BufferLength()
+			|| draft.WriteAttrString("MAIL:attachments", &paths) != B_OK)
+			return B_IO_ERROR;
+	}
 	int32 isDraft = 1;
-	draft.WriteAttr("MAIL:draft", B_INT32_TYPE, 0, &isDraft, sizeof(isDraft));
-	BNodeInfo(&draft).SetType(kDraftType);
-
-	// A draft keeps the forwarded attachments it refers to.
-	fTemporaryFolder.Unset();
-	_SetChanged(false);
-	return B_OK;
+	if (draft.WriteAttr("MAIL:draft", B_INT32_TYPE, 0, &isDraft,
+			sizeof(isDraft)) != (ssize_t)sizeof(isDraft))
+		return B_IO_ERROR;
+	return BNodeInfo(&draft).SetType(kDraftType);
 }
 
 
@@ -1720,6 +2031,13 @@ void
 ComposeWindow::MenusBeginning()
 {
 	_UpdateActions();
+	// The times of Send later count from now.
+	if (fSendLaterMenu != NULL) {
+		while (BMenuItem* item = fSendLaterMenu->RemoveItem((int32)0))
+			delete item;
+		_AddSendLaterItems(fSendLaterMenu);
+		fSendLaterMenu->SetEnabled(fPending == NULL);
+	}
 	BWindow::MenusBeginning();
 }
 
@@ -1739,6 +2057,21 @@ ComposeWindow::MessageReceived(BMessage* message)
 			break;
 		case kMsgSend:
 			_Send();
+			break;
+		case kMsgSendLater:
+		{
+			int64 when = message->GetInt64("when", 0);
+			if (when > time(NULL))
+				_Send((time_t)when);
+			break;
+		}
+		case kMsgSendLaterMenu:
+			if (fPending == NULL)
+				_ShowSendMenu();
+			break;
+		case kMsgChooseSendTime:
+			if (fPending == NULL)
+				(new SendLaterWindow(this, BMessenger(this)))->Show();
 			break;
 		case kMsgSendNow:
 			_SendNow();

@@ -29,7 +29,8 @@ Addon IMAP :
 # libr5storage.so: r5_update_old_home_path() (home layout, 9 Dec 2026).
 # libr5online.so: the password of an account added in Settings > Online
 # accounts, from the key store (10 Dec 2026).
-	be libmail.so libr5storage.so libr5online.so localestub
+# libr5security.so: the password is wiped after the login (code review P1).
+	be libmail.so libr5storage.so libr5online.so libr5security.so localestub
 		$(TARGET_NETWORK_LIBS) libbnetapi.so
 # SPDX-SnippetEnd
 	shared [ TargetLibsupc++ ] [ TargetLibstdc++ ]

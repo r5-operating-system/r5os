@@ -31,7 +31,11 @@
 #include <View.h>
 
 
+class BButton;
+class BEmailMessage;
+class BMailAttachment;
 class BGroupLayout;
+class BNode;
 class BGroupView;
 class BMallocIO;
 class BScrollView;
@@ -58,9 +62,14 @@ public:
 			void				ShowEmpty(const char* text);
 			bool				HasMessage() const { return fHasMessage; }
 			const entry_ref&	Ref() const { return fRef; }
-			status_t			Print();
+			// With the page setup in `settings`, when not NULL, which gets
+			// the settings of the print dialog back.
+			status_t			Print(BMessage* settings = NULL);
 			// Shows the message again with the settings as they are now.
 			void				PrefsChanged();
+			// The message at `ref` was marked read: "Always send" sends
+			// its read receipt now.
+			void				MessageRead(const entry_ref& ref);
 
 	virtual	void				AttachedToWindow();
 	virtual	void				MessageReceived(BMessage* message);
@@ -71,25 +80,43 @@ private:
 			void				_Load();
 			void				_SetHeader(const char* subject,
 									const char* from, const char* to,
-									time_t when);
+									const char* cc, time_t when);
 			void				_SetText(const char* text, bool html);
 			void				_ColorQuotes();
 			void				_SetVisible(BView* view, bool visible);
 			void				_ClearAttachments();
 			void				_AddAttachment(const char* name,
-									BMallocIO* data, const char* type);
+									BMailAttachment* part, const char* type);
 			void				_OpenAttachment(int32 index);
+			void				_AttachmentError(status_t status);
+			// Read receipts (docs/design/MAIL.md, decision 29).
+			void				_ShowReceipt(BNode& node,
+									BEmailMessage& mail);
+			void				_AnswerReceipt(bool send);
+			bool				_InJunk() const;
+			bool				_MayReceiptOnItsOwn(BEmailMessage& mail)
+									const;
+			bool				_ReceiptGoesToSender(BEmailMessage& mail)
+									const;
 
 			entry_ref			fRef;
 			bool				fHasMessage;
+			bool				fFetchAsked;
+			BEmailMessage*		fMail;
 			BStringView*		fSubject;
 			BStringView*		fFromName;
 			BStringView*		fFromAddress;
 			BStringView*		fTo;
+			BStringView*		fCc;
+			BStringView*		fCcLabel;
 			BStringView*		fDate;
 			BView*				fHeader;
 			BAppearanceKit::BNote* fNote;
 			BGroupView*			fNoteBox;
+			BAppearanceKit::BNote* fReceiptNote;
+			BButton*			fReceiptDecline;
+			BButton*			fReceiptSend;
+			BGroupView*			fReceiptBox;
 			BGroupView*			fSheetBox;
 			BStringView*		fEmpty;
 			BGroupView*			fEmptyBox;

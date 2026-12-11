@@ -764,12 +764,26 @@ BEmailMessage::RenderToRFC822(BPositionIO* file)
 		struct tm tm;
 		localtime_r(&creationTime, &tm);
 
-		size_t length = strftime(date, sizeof(date),
-			"%a, %d %b %Y %H:%M:%S", &tm);
-
-		// GMT offsets are full hours, yes, but you never know :-)
-		snprintf(date + length, sizeof(date) - length, " %+03d%02d",
-			tm.tm_gmtoff / 3600, (tm.tm_gmtoff / 60) % 60);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// RFC 5322, 3.3: English names whatever the locale (strftime()
+		// writes the locale's), and the sign before hours and minutes
+		// together (code review W7, Dec 2026).
+		static const char* kDays[] = { "Sun", "Mon", "Tue", "Wed", "Thu",
+			"Fri", "Sat" };
+		static const char* kMonths[] = { "Jan", "Feb", "Mar", "Apr", "May",
+			"Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+		long offset = tm.tm_gmtoff / 60;
+		char sign = offset < 0 ? '-' : '+';
+		if (offset < 0)
+			offset = -offset;
+		snprintf(date, sizeof(date),
+			"%s, %02d %s %04d %02d:%02d:%02d %c%02ld%02ld",
+			kDays[tm.tm_wday % 7], tm.tm_mday, kMonths[tm.tm_mon % 12],
+			tm.tm_year + 1900, tm.tm_hour, tm.tm_min, tm.tm_sec, sign,
+			offset / 60, offset % 60);
+// SPDX-SnippetEnd
 
 		SetHeaderField("Date", date);
 	}
@@ -781,7 +795,12 @@ BEmailMessage::RenderToRFC822(BPositionIO* file)
 	BString messageID;
 	messageID << "<";
 	messageID << system_time();
-	messageID << "-BeMail@";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// R5's name, not BeOS Mail's (code review R6, Dec 2026).
+	messageID << "-R5Mail@";
+// SPDX-SnippetEnd
 
 	char host[255];
 	if (gethostname(host, sizeof(host)) < 0 || !host[0])

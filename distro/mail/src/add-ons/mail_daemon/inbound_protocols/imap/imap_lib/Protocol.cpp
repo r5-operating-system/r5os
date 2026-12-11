@@ -13,8 +13,10 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <R5Security.h>
 #include <StartTLSSocket.h>
 #include <string.h>
+#include <stdio.h>
 #include <strings.h>
 
 #include <algorithm>
@@ -77,7 +79,8 @@ SocketReader::SocketReader(BDataIO& stream, size_t bufferSize)
 	fBuffer(new(std::nothrow) uint8[bufferSize]),
 	fBufferSize(bufferSize),
 	fPosition(0),
-	fSize(0)
+	fSize(0),
+	fTimeout(B_INFINITE_TIMEOUT)
 {
 }
 
@@ -107,6 +110,14 @@ SocketReader::Read(void* buffer, size_t size)
 		return 0;
 
 	if (fSize == 0) {
+		// A server that stops in the middle of a response does not hang
+		// the worker (code review S5).
+		BAbstractSocket* socket = dynamic_cast<BAbstractSocket*>(&fStream);
+		if (socket != NULL && fTimeout != B_INFINITE_TIMEOUT) {
+			status_t status = socket->WaitForReadable(fTimeout);
+			if (status != B_OK)
+				return status;
+		}
 		if (size >= fBufferSize)
 			return fStream.Read(buffer, size);
 
@@ -223,7 +234,11 @@ Protocol::Connect(const BNetworkAddress& address, const char* username,
 // SPDX-SnippetEnd
 
 	LoginCommand login(username, password);
-	status = ProcessCommand(login);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status = _Login(login);
+// SPDX-SnippetEnd
 	if (status != B_OK) {
 		_Disconnect();
 		return status;
@@ -552,6 +567,166 @@ Protocol::ProcessCommand(Command& command, bigtime_t timeout)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// #pragma mark - login
+
+
+/*!	The size of \a text as a LOGIN argument: a quoted string, or a
+	synchronizing literal when it has 8-bit characters (RFC 3501, 4.3);
+	\a header gets the literal's "{n}" and CRLF, empty for a quoted string.
+*/
+static size_t
+login_argument_size(const char* text, char* header, size_t headerSize)
+{
+	size_t length = strlen(text);
+	if (is_quotable(text)) {
+		header[0] = '\0';
+		size_t size = 2;
+		for (size_t i = 0; i < length; i++)
+			size += text[i] == '\\' || text[i] == '"' ? 2 : 1;
+		return size;
+	}
+	int headerLength = snprintf(header, headerSize, "{%" B_PRIuSIZE "}\r\n",
+		length);
+	return (size_t)headerLength + length;
+}
+
+
+/*!	Writes \a text at \a offset as login_argument_size() measured it, and
+	returns the new offset; \a cut gets the offset after a literal's header,
+	where the server's "+" must come first, or 0.
+*/
+static size_t
+login_argument_write(uint8* data, size_t offset, const char* text,
+	const char* header, size_t& cut)
+{
+	size_t length = strlen(text);
+	cut = 0;
+	if (header[0] == '\0') {
+		data[offset++] = '"';
+		for (size_t i = 0; i < length; i++) {
+			if (text[i] == '\\' || text[i] == '"')
+				data[offset++] = '\\';
+			data[offset++] = text[i];
+		}
+		data[offset++] = '"';
+		return offset;
+	}
+	size_t headerLength = strlen(header);
+	memcpy(data + offset, header, headerLength);
+	offset += headerLength;
+	cut = offset;
+	memcpy(data + offset, text, length);
+	return offset + length;
+}
+
+
+/*!	LOGIN with the user name and the password from \a login. The command is
+	put together once, in a BSecureBuffer of its exact size that is wiped
+	after it is sent: a BString would keep copies of the password in freed
+	memory when it grows or is copied (lead review F3, 11 Dec 2026). A
+	value with 8-bit characters is a literal, sent after the server's "+":
+	a quoted string is 7-bit only (lead review F2).
+*/
+status_t
+Protocol::_Login(LoginCommand& login)
+{
+	const char* user = login.User() != NULL ? login.User() : "";
+	const char* password = login.Password() != NULL ? login.Password() : "";
+	int32 id = NextCommandID();
+	char tag[32];
+	int tagLength = snprintf(tag, sizeof(tag), "A%.7" B_PRId32 " LOGIN ", id);
+	char userHeader[32];
+	char passwordHeader[32];
+	size_t size = (size_t)tagLength
+		+ login_argument_size(user, userHeader, sizeof(userHeader)) + 1
+		+ login_argument_size(password, passwordHeader,
+			sizeof(passwordHeader))
+		+ 2;
+
+	BSecurityKit::BSecureBuffer wire;
+	status_t status = wire.Allocate(size);
+	if (status != B_OK)
+		return status;
+	uint8* data = wire.Data();
+	size_t cuts[2];
+	int32 cutCount = 0;
+	memcpy(data, tag, tagLength);
+	size_t offset = tagLength;
+	size_t cut;
+	offset = login_argument_write(data, offset, user, userHeader, cut);
+	if (cut != 0)
+		cuts[cutCount++] = cut;
+	data[offset++] = ' ';
+	offset = login_argument_write(data, offset, password, passwordHeader, cut);
+	if (cut != 0)
+		cuts[cutCount++] = cut;
+	data[offset++] = '\r';
+	data[offset++] = '\n';
+
+	if (!AddHandler(login))
+		return B_NO_MEMORY;
+	fOngoingCommands[id] = &login;
+	TRACE("C: A%.7" B_PRId32 " LOGIN <hidden>\n", id);
+
+	size_t start = 0;
+	for (int32 i = 0; i <= cutCount && status == B_OK; i++) {
+		size_t end = i < cutCount ? cuts[i] : offset;
+		status = _WriteAll(data + start, end - start);
+		start = end;
+		if (status == B_OK && i < cutCount)
+			status = _WaitForContinuation(login, id);
+	}
+	wire.Wipe();
+
+	if (status == B_OK)
+		status = HandleResponse(&login);
+	else
+		fOngoingCommands.erase(id);
+	RemoveHandler(login);
+	return status;
+}
+
+
+//!	Reads responses until the server sends "+" for the login's literal.
+status_t
+Protocol::_WaitForContinuation(LoginCommand& login, int32 id)
+{
+	IMAP::ResponseParser parser(*fBufferedSocket);
+	IMAP::Response response;
+	status_t commandStatus = B_OK;
+	while (!login.TakeContinuation()) {
+		// A tagged answer instead of "+": the server refused the login.
+		if (fOngoingCommands.find(id) == fOngoingCommands.end())
+			return commandStatus != B_OK ? commandStatus : B_NOT_ALLOWED;
+		status_t status = _HandleNextResponse(parser, response,
+			kIMAP4ClientTimeout, true, commandStatus);
+		if (status != B_OK)
+			return status;
+	}
+	return B_OK;
+}
+
+
+status_t
+Protocol::_WriteAll(const uint8* data, size_t size)
+{
+	while (size > 0) {
+		ssize_t written = fSocket->Write(data, size);
+		if (written < 0)
+			return written;
+		if (written == 0)
+			return B_IO_ERROR;
+		data += written;
+		size -= written;
+	}
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 // #pragma mark - protected
 
 
@@ -597,6 +772,11 @@ Protocol::_HandleNextResponse(ResponseParser& parser, Response& response,
 // SPDX-SnippetEnd
 		try {
 			TRACE("S: ");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			fBufferedSocket->SetTimeout(timeout);
+// SPDX-SnippetEnd
 			status_t status = parser.NextResponse(response, timeout);
 			if (status != B_OK) {
 				// we might have lost the connection, clear the connection state
@@ -630,9 +810,21 @@ Protocol::_HandleNextResponse(ResponseParser& parser, Response& response,
 			}
 		} catch (ParseException& exception) {
 			printf("Error during parsing: %s\n", exception.Message());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The rest of the stream cannot be read in step anymore; a
+			// server that sends nonsense forever is not read forever (code
+			// review S5, Dec 2026).
+			_Disconnect();
+			return B_BAD_DATA;
 		} catch (StreamException& exception) {
+			// Also a timeout in the middle of a response: what follows
+			// would be read as a new one.
+			_Disconnect();
 			return exception.Status();
 		}
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT

@@ -13,6 +13,11 @@
 #include "POP3.h"
 
 #include <errno.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <fcntl.h>
+// SPDX-SnippetEnd
 #include <netdb.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -96,6 +101,8 @@ loggable_command(const char* command)
 		return "APOP <hidden>";
 	return command;
 }
+
+
 // SPDX-SnippetEnd
 
 
@@ -199,6 +206,15 @@ POP3Protocol::Connect()
 
 	error = Login(fSettings.FindString("username"), password,
 		fSettings.FindInt32("auth_method"));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The password is wiped before its memory goes back (code review P2,
+	// Dec 2026).
+	if (password != NULL) {
+		BSecurityKit::BSecureBuffer::WipeMemory(password, strlen(password));
+	}
+// SPDX-SnippetEnd
 	delete[] password;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -298,17 +314,23 @@ POP3Protocol::SyncMessages()
 		fileName.ReplaceAll("/", "_SLASH_");
 		path.Append(fileName);
 		BEntry entry(path.Path());
-		BFile file(&entry, B_READ_WRITE | B_CREATE_FILE | B_ERASE_FILE);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// A new file, 0600 from the start and never written through a link
+		// (code review P6, Dec 2026).
+		unlink(path.Path());
+		int fd = open(path.Path(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW,
+			0600);
+		if (fd >= 0)
+			close(fd);
+		BFile file(&entry, B_READ_WRITE);
+// SPDX-SnippetEnd
 		error = file.InitCheck();
 		if (error != B_OK) {
 			printf("POP3: Can't create file %s\n ", path.Path());
 			break;
 		}
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-		file.SetPermissions(0600);
-// SPDX-SnippetEnd
 		BMailMessageIO mailIO(this, &file, toRetrieve);
 		BMessage attributes;
 
@@ -322,6 +344,18 @@ POP3Protocol::SyncMessages()
 				printf("POP3: Failed to download body %s\n ", uid);
 				break;
 			}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The message is on the disk before the server may delete it:
+			// a full disk or a failed write leaves it on the server (code
+			// review L2, Dec 2026).
+			error = file.Sync();
+			if (error != B_OK) {
+				printf("POP3: Failed to write %s\n ", uid);
+				break;
+			}
+// SPDX-SnippetEnd
 			ProcessMessageFetched(ref, file, attributes);
 
 			if (!leaveOnServer)
@@ -548,15 +582,33 @@ POP3Protocol::Login(const char* uid, const char* password, int method)
 
 	if (method == 1) {	//APOP
 		int32 index = fLog.FindFirst("<");
-		if(index != B_ERROR) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// A greeting with "<" but no ">" after it has no timestamp (code
+		// review S9, Dec 2026).
+		int32 end = index >= 0 ? fLog.FindFirst(">", index) : -1;
+		if (index >= 0 && end > index) {
+// SPDX-SnippetEnd
 			ReportProgress(0, 0, B_TRANSLATE("Sending APOP authentication"
 				B_UTF8_ELLIPSIS));
-			int32 end = fLog.FindFirst(">", index);
-			BString timestamp("");
-			fLog.CopyInto(timestamp, index, end - index + 1);
-			timestamp += password;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The timestamp and the password in one buffer of their exact
+			// size, wiped (lead review F3).
+			size_t stampLength = end - index + 1;
+			size_t passwordLength = strlen(password);
+			BSecurityKit::BSecureBuffer timestamp;
+			if (timestamp.Allocate(stampLength + passwordLength + 1) != B_OK)
+				return B_NO_MEMORY;
+			uint8* stamp = timestamp.Data();
+			memcpy(stamp, fLog.String() + index, stampLength);
+			memcpy(stamp + stampLength, password, passwordLength);
+			stamp[stampLength + passwordLength] = '\0';
 			char md5sum[33];
-			MD5Digest((unsigned char*)timestamp.String(), md5sum);
+			MD5Digest(stamp, md5sum);
+// SPDX-SnippetEnd
 			BString cmd = "APOP ";
 			cmd += uid;
 			cmd += " ";
@@ -564,6 +616,12 @@ POP3Protocol::Login(const char* uid, const char* password, int method)
 			cmd += CRLF;
 
 			err = SendCommand(cmd.String());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			timestamp.Wipe();
+			BSecurityKit::BSecureBuffer::WipeMemory(md5sum, sizeof(md5sum));
+// SPDX-SnippetEnd
 			if (err != B_OK) {
 				errorMessage << B_TRANSLATE(". The server said:\n") << fLog;
 				ShowError(errorMessage.String());
@@ -591,11 +649,25 @@ POP3Protocol::Login(const char* uid, const char* password, int method)
 	}
 
 	ReportProgress(0, 0, B_TRANSLATE("Sending password" B_UTF8_ELLIPSIS));
-	cmd = "PASS ";
-	cmd += password;
-	cmd += CRLF;
-
-	err = SendCommand(cmd.String());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The command holds the password: one buffer of its exact size, wiped
+	// (code review P2, lead review F3). A BString grown with += freed its
+	// earlier buffers with the password in them.
+	{
+		size_t passwordLength = strlen(password);
+		BSecurityKit::BSecureBuffer pass;
+		if (pass.Allocate(5 + passwordLength + 3) != B_OK)
+			return B_NO_MEMORY;
+		char* passData = (char*)pass.Data();
+		memcpy(passData, "PASS ", 5);
+		memcpy(passData + 5, password, passwordLength);
+		memcpy(passData + 5 + passwordLength, CRLF, 3);
+		err = SendCommand(passData);
+		pass.Wipe();
+	}
+// SPDX-SnippetEnd
 	if (err != B_OK) {
 		errorMessage << B_TRANSLATE(". The server said:\n") << fLog;
 		ShowError(errorMessage.String());
@@ -680,7 +752,18 @@ POP3Protocol::CheckForDeletedMessages()
 
 		BString uid;
 		while (fido.GetNextRef(&entry) == B_OK) {
-			BNode(&entry).ReadAttrString("MAIL:unique_id", &uid);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Only this person's own mail: another person's copy does not
+			// keep a message here (code review P4, Dec 2026).
+			BNode node(&entry);
+			struct stat info;
+			if (node.GetStat(&info) != B_OK || !S_ISREG(info.st_mode)
+				|| info.st_uid != geteuid())
+				continue;
+			node.ReadAttrString("MAIL:unique_id", &uid);
+// SPDX-SnippetEnd
 			queryContents.Add(uid);
 		}
 	}
@@ -767,7 +850,11 @@ POP3Protocol::RetrieveInternal(const char* command, int32 message,
 			POP3_RETRIEVAL_TIMEOUT);
 		if (result == B_TIMED_OUT) {
 			// No data available, even after waiting a minute.
-			fLog = "POP3 timeout - no data received after a long wait.";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			fLog = B_TRANSLATE("The server sent nothing for a minute.");
+// SPDX-SnippetEnd
 			return B_TIMED_OUT;
 		}
 		if (amountToReceive > bufSize - 1 - amountInBuffer)
@@ -781,7 +868,11 @@ POP3Protocol::RetrieveInternal(const char* command, int32 message,
 			return amountReceived;
 		}
 		if (amountReceived == 0) {
-			fLog = "POP3 data supposedly ready to receive but not received!";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			fLog = B_TRANSLATE("The server closed the connection.");
+// SPDX-SnippetEnd
 			return B_ERROR;
 		}
 
@@ -842,7 +933,17 @@ POP3Protocol::RetrieveInternal(const char* command, int32 message,
 			// comparison continuity, in case the line starting with a period
 			// crosses a buffer boundary.
 			if (amountInBuffer > 4) {
-				to->Write(buf, amountInBuffer - 4);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// A full disk ends the download with an error, so the
+				// message is not deleted on the server (code review L2).
+				ssize_t written = to->Write(buf, amountInBuffer - 4);
+				if (written != amountInBuffer - 4) {
+					fLog = strerror(written < 0 ? written : B_IO_ERROR);
+					return written < 0 ? (status_t)written : B_IO_ERROR;
+				}
+// SPDX-SnippetEnd
 				if (postProgress)
 					ReportProgress(0, amountInBuffer - 4);
 				memmove(buf, buf + amountInBuffer - 4, 4);
@@ -850,7 +951,15 @@ POP3Protocol::RetrieveInternal(const char* command, int32 message,
 			}
 		} else {
 			// Dump everything - end of message or flushing the whole buffer.
-			to->Write(buf, amountInBuffer);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			ssize_t written = to->Write(buf, amountInBuffer);
+			if (written != amountInBuffer) {
+				fLog = strerror(written < 0 ? written : B_IO_ERROR);
+				return written < 0 ? (status_t)written : B_IO_ERROR;
+			}
+// SPDX-SnippetEnd
 			if (postProgress)
 				ReportProgress(0, amountInBuffer);
 			amountInBuffer = 0;
@@ -863,6 +972,13 @@ POP3Protocol::RetrieveInternal(const char* command, int32 message,
 void
 POP3Protocol::Delete(int32 index)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// An id that is not in the list is not "DELE 0" (code review S9).
+	if (index < 0 || index >= fUniqueIDs.CountStrings())
+		return;
+// SPDX-SnippetEnd
 	BString cmd = "DELE ";
 	cmd << (index + 1) << CRLF;
 	if (SendCommand(cmd.String()) != B_OK) {
@@ -880,6 +996,13 @@ POP3Protocol::Delete(int32 index)
 size_t
 POP3Protocol::MessageSize(int32 index)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The server's lists may disagree (code review S9, Dec 2026).
+	if (index < 0 || (size_t)index >= fSizes.size())
+		return 0;
+// SPDX-SnippetEnd
 	return fSizes[index];
 }
 
@@ -892,13 +1015,22 @@ POP3Protocol::ReceiveLine(BString& line)
 
 	line = "";
 
-	status_t result = fServerConnection->WaitForReadable(
-		POP3_RETRIEVAL_TIMEOUT);
-	if (result == B_TIMED_OUT)
-		return errno;
-
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A server that stops in the middle of a line, or sends a line without
+	// an end, does not hang the mail daemon or fill its memory: every read
+	// waits at most the timeout, and a line has at most 16 KiB (code
+	// review S9, Dec 2026). RFC 1939 allows 512 bytes.
+	static const int32 kMaxLine = 16 * 1024;
 	while (true) {
-		// Hope there's an end of line out there else this gets stuck.
+		status_t result = fServerConnection->WaitForReadable(
+			POP3_RETRIEVAL_TIMEOUT);
+		if (result != B_OK)
+			return result == B_TIMED_OUT ? B_TIMED_OUT : result;
+		if (length >= kMaxLine)
+			return B_BAD_DATA;
+// SPDX-SnippetEnd
 		int32 bytesReceived;
 		uint8 c = 0;
 
@@ -961,8 +1093,15 @@ POP3Protocol::SendCommand(const char* cmd)
 
 	fLog = "";
 	int32 length = ReceiveLine(fLog);
-	if (length <= 0 || fLog.ICompare("+OK", 3) == 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// No answer is not "+OK" (code review S9).
+	if (length < 0)
+		return length;
+	if (length > 0 && fLog.ICompare("+OK", 3) == 0)
 		return B_OK;
+// SPDX-SnippetEnd
 
 	if (fLog.ICompare("-ERR", 4) == 0) {
 		printf("POP3Protocol::SendCommand \"%s\" got error message "
@@ -1045,6 +1184,18 @@ POP3Protocol::_RetrieveUniqueIDs()
 		fSizes.push_back(size);
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// UIDL and LIST name the same messages, in the same order (RFC 1939);
+	// a server whose lists differ is not trusted (code review S9).
+	if (fSizes.size() != (size_t)fUniqueIDs.CountStrings()) {
+		fUniqueIDs.MakeEmpty();
+		fSizes.clear();
+		fTotalSize = 0;
+		return B_BAD_DATA;
+	}
+// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -1085,8 +1236,12 @@ POP3Protocol::_WriteManifest()
 		// In case someone puts multiple accounts in the same directory
 	BNode node(fDestinationDir);
 	if (node.InitCheck() != B_OK) {
-		ShowError("Error while saving account manifest: cannot use "
-			"destination directory.");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		ShowError(B_TRANSLATE("Error while saving account manifest: cannot "
+			"use destination directory."));
+// SPDX-SnippetEnd
 		return;
 	}
 
@@ -1097,9 +1252,13 @@ POP3Protocol::_WriteManifest()
 	status_t err = node.WriteAttr(attribute.String(),
 		fManifest.TypeCode(), 0, flatmanifest, manifestsize);
 	if (err < 0) {
-		BString error = "Error while saving account manifest: ";
-		error << strerror(err);
-			printf("moep error\n");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		BString error(B_TRANSLATE("Error while saving account manifest: "
+			"%error%"));
+		error.ReplaceFirst("%error%", strerror(err));
+// SPDX-SnippetEnd
 		ShowError(error.String());
 	}
 

@@ -8,6 +8,12 @@
 
 #include <hash_map>
 #include <hash_set>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <map>
+#include <vector>
+// SPDX-SnippetEnd
 
 #include <sys/stat.h>
 
@@ -70,6 +76,12 @@ public:
 			status_t			GetMessageUID(const entry_ref& ref,
 									uint32& uid) const;
 			uint32				MessageFlags(uint32 uid);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bool				SetMessageSeen(uint32 uid, bool read,
+									uint32& flags);
+// SPDX-SnippetEnd
 
 			void				SyncMessageFlags(uint32 uid,
 									uint32 mailboxFlags);
@@ -108,6 +120,20 @@ public:
 			// pending move to the Trash.
 			status_t			DetachMessage(const entry_ref& ref, uint32& uid,
 									bool trash);
+			// A message file went to another folder of the account: as
+			// DetachMessage(), and the move is kept on disk, so it is sent
+			// again after a restart (code review L6).
+			status_t			DetachMessageForMove(const entry_ref& ref,
+									uint32& uid, const BString& target,
+									const entry_ref& movedRef);
+	struct PendingMove {
+		uint32		uid;
+		BString		target;
+		entry_ref	movedRef;
+	};
+	typedef std::vector<PendingMove> PendingMoveList;
+			// The moves that were kept from before the last quit, once.
+			void				TakeMoveReplays(PendingMoveList& moves);
 			void				DetachMissingMessages(IMAP::MessageUIDList& uids,
 									bool trash);
 			void				MoveDone(uint32 uid);
@@ -205,10 +231,18 @@ private:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			// UID -> kDetachedKeep or kDetachedTrash, see DetachMessage().
+			// UID -> kDetachedKeep, kDetachedTrash or kDetachedMove, see
+			// DetachMessage().
 			UIDToFlagsMap		fDetachedUIDs;
 			IMAP::MessageUIDList fTrashUIDs;
 			UIDFlagsList		fFlagUpdates;
+			// The moves to another folder not done on the server yet, and
+			// those read at the start that still have to be sent.
+			std::map<uint32, PendingMove> fPendingMoves;
+			PendingMoveList		fMoveReplays;
+
+			void				_ReadMoves(BNode& node);
+			void				_WriteMoves();
 // SPDX-SnippetEnd
 };
 

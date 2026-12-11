@@ -40,14 +40,18 @@
 #include <FindDirectory.h>
 #include <IconUtils.h>
 #include <Messenger.h>
+#include <MimeType.h>
 #include <Node.h>
 #include <NodeInfo.h>
 #include <Path.h>
 #include <Resources.h>
 #include <Roster.h>
 #include <Url.h>
+#include <View.h>
 #include <Volume.h>
 #include <VolumeRoster.h>
+
+#include <ToolButton.h>
 
 #include <fs_index.h>
 
@@ -90,6 +94,36 @@ sendan_mail_icon(int32 id, float side)
 }
 
 
+void
+sendan_apply_toolbar(BView* toolBar)
+{
+	// Haiku Mail's "Show icons & labels", icons only, or no toolbar. A
+	// button's name is its label (MainWindow::_AddToolButton(),
+	// ComposeWindow::_AddToolButton()); without a label BToolButton draws
+	// only the icon.
+	if (toolBar == NULL)
+		return;
+	int32 mode = sendan_prefs().toolbar;
+	for (int32 i = 0; BView* child = toolBar->ChildAt(i); i++) {
+		BAppearanceKit::BToolButton* button
+			= dynamic_cast<BAppearanceKit::BToolButton*>(child);
+		// A glyph button (Send later's clock) has no label to show.
+		if (button == NULL || button->Name() == NULL || button->Glyph() != 0)
+			continue;
+		const char* label = mode == kToolbarIconsOnly ? NULL : button->Name();
+		if ((label == NULL) == (button->Label() == NULL))
+			continue;
+		button->SetLabel(label);
+		button->InvalidateLayout();
+	}
+	bool hidden = toolBar->IsHidden(toolBar);
+	if (mode == kToolbarHidden && !hidden)
+		toolBar->Hide();
+	else if (mode != kToolbarHidden && hidden)
+		toolBar->Show();
+}
+
+
 // #pragma mark - mailto:
 
 
@@ -101,6 +135,21 @@ append_address(BString& list, const BString& address)
 	if (list.Length() > 0)
 		list << ", ";
 	list << address;
+}
+
+
+// A header field from a link or the command line is one line: a line break
+// or a NUL in it would start a header or an SMTP command of its own (code
+// review S3, Dec 2026).
+static BString
+one_line(const BString& text)
+{
+	BString line;
+	for (int32 i = 0; i < text.Length(); i++) {
+		char c = text.ByteAt(i);
+		line.Append(c == '\r' || c == '\n' || c == '\0' ? ' ' : c, 1);
+	}
+	return line;
 }
 
 
@@ -122,7 +171,7 @@ parse_mailto(const char* url, MailtoFields& fields)
 	const char* query = strchr(start, '?');
 	int32 length = query != NULL ? query - start : (int32)strlen(start);
 	append_address(fields.to,
-		BUrl::UrlDecode(BString(start, length), true));
+		one_line(BUrl::UrlDecode(BString(start, length), true)));
 	if (query == NULL)
 		return;
 
@@ -136,13 +185,13 @@ parse_mailto(const char* url, MailtoFields& fields)
 			BString value = BUrl::UrlDecode(BString(equals + 1,
 				partLength - (equals + 1 - part)), true);
 			if (name.ICompare("to") == 0)
-				append_address(fields.to, value);
+				append_address(fields.to, one_line(value));
 			else if (name.ICompare("cc") == 0)
-				append_address(fields.cc, value);
+				append_address(fields.cc, one_line(value));
 			else if (name.ICompare("bcc") == 0)
-				append_address(fields.bcc, value);
+				append_address(fields.bcc, one_line(value));
 			else if (name.ICompare("subject") == 0)
-				fields.subject = value;
+				fields.subject = one_line(value);
 			else if (name.ICompare("body") == 0) {
 				value.ReplaceAll("\r\n", "\n");
 				fields.body = value;
@@ -165,10 +214,73 @@ public:
 		BApplication(kSendanSignature),
 		fWindow(NULL),
 		fPeople(fPeopleQuery),
-		fPeopleGroups(fPeopleQuery),
-		fComposeFromArgs(NULL)
+		fPeopleGroups(fPeopleQuery)
 	{
 		sendan_load_prefs();
+	}
+
+	virtual ~SendanApp()
+	{
+		// The copies of attachments that were opened (code review S2).
+		sendan_clean_attachment_cache();
+	}
+
+	void _InstallTypes()
+	{
+		// Once: Sendan opens mail files and mailto: links (docs/design/
+		// MAIL.md, decision 11), as WritanApp::_InstallTypes() does for
+		// documents. Haiku Mail stays in "Open with"; a choice the person
+		// makes later is kept.
+		static const int32 kTypesVersion = 1;
+		if (sendan_prefs().typesVersion >= kTypesVersion)
+			return;
+		const char* types[] = { "text/x-email", "text/x-partial-email",
+			"application/x-vnd.Be.URL.mailto" };
+		// Done only when every type took it; else the next start tries
+		// again (code review W10, Dec 2026).
+		bool done = true;
+		for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
+			BMimeType mime(types[i]);
+			if (!mime.IsInstalled())
+				mime.Install();
+			// A program the person chose stays: only Haiku's default,
+			// Haiku Mail, or none is replaced (lead review F7, 11 Dec
+			// 2026).
+			char preferred[B_MIME_TYPE_LENGTH] = "";
+			if (mime.GetPreferredApp(preferred) == B_OK
+				&& preferred[0] != '\0'
+				&& strcasecmp(preferred, "application/x-vnd.Be-MAIL") != 0)
+				continue;
+			if (mime.SetPreferredApp(kSendanSignature) != B_OK)
+				done = false;
+		}
+		if (!done)
+			return;
+		sendan_prefs().typesVersion = kTypesVersion;
+		sendan_save_prefs();
+	}
+
+	virtual bool QuitRequested()
+	{
+		// The other windows are asked first, the main window last: Cancel
+		// on a message with unsaved text keeps all of Sendan open (code
+		// review W15).
+		for (int32 i = CountWindows(); i-- > 0;) {
+			BWindow* window = WindowAt(i);
+			if (window == NULL || window == fWindow || !window->Lock())
+				continue;
+			if (window->QuitRequested())
+				window->Quit();
+			else {
+				window->Unlock();
+				return false;
+			}
+		}
+		if (fWindow != NULL && fWindow->Lock()) {
+			fWindow->AllowQuit();
+			fWindow->Unlock();
+		}
+		return BApplication::QuitRequested();
 	}
 
 	virtual void ReadyToRun()
@@ -181,6 +293,7 @@ public:
 		fs_create_index(volume.Device(), "META:email", B_STRING_TYPE, 0);
 		fs_create_index(volume.Device(), "MAIL:draft", B_INT32_TYPE, 0);
 		fPeopleQuery.Init("META:email=**");
+		_InstallTypes();
 
 		BMessage settings;
 		BPath path;
@@ -192,11 +305,17 @@ public:
 		}
 		fWindow = new MainWindow(settings);
 		fWindow->Show();
-		// A message asked for on the command line stays in front.
-		if (fComposeFromArgs != NULL) {
-			fComposeFromArgs->Activate();
-			fComposeFromArgs = NULL;
+		// A message asked for on the command line stays in front, if it is
+		// still open (code review C6, Dec 2026).
+		BLooper* looper = NULL;
+		if (fComposeFromArgs.LockTarget()) {
+			fComposeFromArgs.Target(&looper);
+			BWindow* window = dynamic_cast<BWindow*>(looper);
+			if (window != NULL)
+				window->Activate();
+			looper->Unlock();
 		}
+		fComposeFromArgs = BMessenger();
 	}
 
 	virtual void ArgvReceived(int32 argc, char** argv)
@@ -212,13 +331,13 @@ public:
 				parse_mailto(argument, fields);
 				compose = true;
 			} else if (strncmp(argument, "ccto:", 5) == 0) {
-				append_address(fields.cc, argument + 5);
+				append_address(fields.cc, one_line(argument + 5));
 				compose = true;
 			} else if (strncmp(argument, "bccto:", 6) == 0) {
-				append_address(fields.bcc, argument + 6);
+				append_address(fields.bcc, one_line(argument + 6));
 				compose = true;
 			} else if (strcmp(argument, "-subject") == 0 && i + 1 < argc) {
-				fields.subject = argv[++i];
+				fields.subject = one_line(argv[++i]);
 				compose = true;
 			} else if (strcmp(argument, "-body") == 0 && i + 1 < argc) {
 				fields.body = argv[++i];
@@ -251,7 +370,7 @@ public:
 		window->Unlock();
 		window->Show();
 		if (fWindow == NULL)
-			fComposeFromArgs = window;
+			fComposeFromArgs = BMessenger(window);
 	}
 
 	virtual void RefsReceived(BMessage* message)
@@ -348,7 +467,7 @@ private:
 	QueryList		fPeopleQuery;
 	PersonList		fPeople;
 	GroupList		fPeopleGroups;
-	ComposeWindow*	fComposeFromArgs;
+	BMessenger		fComposeFromArgs;
 	BMessenger		fSettings;
 };
 

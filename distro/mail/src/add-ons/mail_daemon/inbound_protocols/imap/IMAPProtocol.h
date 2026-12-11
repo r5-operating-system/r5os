@@ -26,6 +26,13 @@ namespace IMAP {
 
 typedef std::map<BString, IMAPFolder*> FolderMap;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Posted by a worker: a message was moved into the mailbox "mailbox".
+static const uint32 kMsgCheckMailbox = 'Imck';
+// SPDX-SnippetEnd
+
 
 class IMAPProtocol : public BInboundMailProtocol {
 public:
