@@ -3650,7 +3650,7 @@ handle_admin_message(BMessage* request, BMessage& reply)
 				// write whole files, only these.
 				static const char* const kStickFiles[] = {
 					"radeon_hd", "radeon_hd_display_core_once", "kernel",
-					"mt7922wifi", "cs35l41", NULL
+					"mt7922wifi", "cs35l41", "intel_extreme", NULL
 				};
 				const char* leaf = target + 15;
 				bool known = false;
