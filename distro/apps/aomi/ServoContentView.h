@@ -26,6 +26,14 @@ bool							aomi_servo_available();
 const char*						aomi_servo_error();
 const char*						aomi_servo_gl_info();
 const char*						aomi_servo_last_protocol();
+// The versions libr5servo.so was built with; "unknown" for a library older
+// than r5servo 0.9.0-1, or before aomi_servo_start().
+enum {
+	AOMI_ENGINE_SERVO			= 0,
+	AOMI_ENGINE_SPIDERMONKEY	= 1,
+	AOMI_ENGINE_WEBRENDER		= 2
+};
+const char*						aomi_servo_engine_version(int32 part);
 void							aomi_log_add(const char* line);
 BString							aomi_log_dump_text();
 void							aomi_log_dump_json(BString* out);
