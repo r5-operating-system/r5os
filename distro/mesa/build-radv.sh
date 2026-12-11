@@ -1,17 +1,38 @@
 #!/bin/sh
-# Cross build of Mesa 25.3.6 with RADV and Zink.
-# libdrm 2.4.124 is installed in /home/nickr/r5os/r5-sysroot first
-# (sha256 ac36293f61ca4aafaf4b16a2a7afff312aa4f5c37c9fbd797de9e3c0863ca379).
+# Cross build of Mesa 26.3.2 with RADV and Zink (#5248).
+# Mesa 26.3.2: https://archive.mesa3d.org/mesa-26.3.2.tar.xz, sha256
+# a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d.
+# libdrm 2.4.134 (Mesa 26 needs 2.4.133 or newer) is built with
+# distro/graphics/libdrm-r5/haiku.py and installed in
+# /home/nickr/r5os/r5-sysroot first (sha256
+# ac5e74d157830eb8bee44c6a6bf3ad49774ef0dd2a72bdad74a8f20308b52a95).
+# LLVM 23 comes from distro/mesa/setup-llvm.sh, which also installs the
+# llvm-config wrapper. Mesa 25.3.6 does not build against LLVM 22 or newer.
 # sudo apt is not available here. mako 1.3.10 is unpacked into
 # ~/.local/lib/python3.14/site-packages from the Ubuntu python3-mako deb.
-# The llvm-config wrapper must list the bitreader component. Mesa asks fo
-# it when the amd Vulkan driver is enabled. The shared libLLVM.so already
-# contains that component.
 # Lavapipe is built with VK_USE_PLATFORM_VIEW_RFIVE against R5's vk_icd.h.
 set -e
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
-MESA=/home/nickr/r5os/mesa-build/mesa-25.3.6
+MESA_VERSION=26.3.2
+MESA_SHA256=a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d
+MESA=/home/nickr/r5os/mesa-build/mesa-$MESA_VERSION
 export PATH=/home/nickr/r5os/mesa-build:/home/nickr/r5os/mesa-build/bin:/usr/bin:/bin
+
+# The pinned source. A wrong hash stops here.
+if [ ! -d "$MESA" ]; then
+	tarball=/home/nickr/r5os/mesa-build/mesa-$MESA_VERSION.tar.xz
+	if [ ! -f "$tarball" ]; then
+		curl -fsSL --retry 3 -o "$tarball.tmp" \
+			"https://archive.mesa3d.org/mesa-$MESA_VERSION.tar.xz"
+		mv "$tarball.tmp" "$tarball"
+	fi
+	echo "$MESA_SHA256  $tarball" | sha256sum -c -
+	tar -xf "$tarball" -C /home/nickr/r5os/mesa-build
+fi
+if [ "$(/home/nickr/r5os/mesa-build/bin/llvm-config --version)" != 23.1.6 ]; then
+	echo "llvm-config is not LLVM 23.1.6: run distro/mesa/setup-llvm.sh" >&2
+	exit 1
+fi
 
 # Mesa's own include/vulkan/vk_icd.h is the header the compiler finds first.
 cp -f "$ROOT/distro/vulkan/include/vulkan/vk_icd.h" "$MESA/include/vulkan/vk_icd.h"
@@ -20,6 +41,23 @@ cp -f "$ROOT/distro/mesa/wsi/wsi_common_haiku.cpp" "$MESA/src/vulkan/wsi/wsi_com
 sed -i 's/\r$//' "$MESA/include/vulkan/vk_icd.h" \
 	"$MESA/include/vulkan/vulkan_r5.h" \
 	"$MESA/src/vulkan/wsi/wsi_common_haiku.cpp"
+
+# The RADV and libdrm build patches. Each guard is a line the patch adds.
+if ! grep -q 'system_has_kms_drm or with_amd_vk' "$MESA/meson.build"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-libdrm-dep.patch"
+fi
+if ! grep -q 'libdrm translates the Linux request' "$MESA/src/util/os_drm.h"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-os-drm-ioctl.patch"
+fi
+if ! grep -q 'On Haiku that value is positive' "$MESA/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_winsys.c"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-errno-nonzero.patch"
+fi
+if ! grep -q 'r5_bo_cpu_map' "$MESA/src/amd/common/ac_linux_drm.c"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-bo-cpu-map.patch"
+fi
+if ! grep -q 'ac_sqtt_init already ran' "$MESA/src/amd/vulkan/tools/radv_sqtt.c"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-sqtt-mutex.patch"
+fi
 
 if ! grep -q 'VK_ICD_WSI_PLATFORM_VIEW_RFIVE + 1' "$MESA/src/vulkan/wsi/wsi_common.h"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-view-surface.patch"
@@ -78,6 +116,6 @@ python3 /home/nickr/r5os/mesa-build/meson-1.7.0/meson.py setup --reconfigure bui
 	-Dbuildtype=release -Db_ndebug=true
 ninja -C build-radv src/gallium/targets/lavapipe/libvulkan_lvp.so \
 	src/amd/vulkan/libvulkan_radeon.so src/egl/libEGL_mesa.so.0.0.0
-python3 "$ROOT/distro/mesa/pack-lavapipe.py" "$ROOT"
-python3 "$ROOT/distro/mesa/pack-radv.py" "$ROOT"
+# Mesa 26: every Mesa package is made new from this build (no repack of
+# an older package, which kept the LLVM 21 requirement).
 python3 "$ROOT/scripts/build-gpu-packages.py" mesa

@@ -1,6 +1,6 @@
---- a/meson.build	2024-12-04 19:30:30.000000000 +0100
-+++ b/meson.build	2026-11-05 18:21:39.512782101 +0100
-@@ -257,7 +257,7 @@
+--- a/meson.build
++++ b/meson.build
+@@ -258,7 +258,7 @@
  inc_drm = include_directories('include/drm')
  
  libdrm_files = [files(
