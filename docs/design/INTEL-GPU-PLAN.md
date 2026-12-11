@@ -26,7 +26,7 @@ All four decisions are the owner's (11 Dec 2026).
 | R5 GPU interface | Calls `+0` to `+34`, vendor-neutral, with an AMD vendor block. `CS_SUBMIT` has a `ring` field. | `distro/graphics/headers/private/r5gpu/r5_gpu.h` |
 | R5 GPU core and backend table | The core (`r5_gpu_core.cpp`, MIT) and the backend table (`r5_gpu_backend.h`). The table is still shaped by AMD: VMIDs and PASIDs, a VRAM pool for page tables, the SMU mode-2 reset. | `distro/graphics/src/add-ons/kernel/drivers/graphics/r5gpu/` |
 | R5 DRM library | The common part and the AMD front end. No Intel front end. | `distro/graphics/libdrm-r5/` |
-| Mesa recipe | `-Dvulkan-drivers=amd,swrast`, `-Dgallium-drivers=llvmpipe,zink`. No ANV. | `distro/mesa/build-radv.sh` |
+| Mesa recipe | `-Dvulkan-drivers=amd,swrast`, `-Dgallium-drivers=llvmpipe,zink`. No ANV. (I3b, after this inventory, adds `intel`.) | `distro/mesa/build-radv.sh` |
 | Linux reference kit | AMD capture scripts and decoders, the trace stick builder (Arch live ISO plus a data partition), and a Thunderbolt/USB capture for the X1. Nothing for Intel graphics. | `scripts/hw-trace/` |
 | Driver Kit "before I0" | Only part 1 (the backend table) exists. The template backend and the porting guide do not. | `docs/GPU-ARCHITECTURE.md`, "GPU Driver Kit" |
 | X1 updater (test builds without sticks) | Designed, steps 1 to 3 written, not built or tested. | `docs/design/X1-TEST-UPDATER.md` |
@@ -216,6 +216,21 @@ ANV refuses a device unless `GETPARAM` reports: `HAS_WAIT_TIMEOUT`, `HAS_EXECBUF
 | `GEM_SET_TILING` / `GET_TILING`, `GET_APERTURE` | The answers for a linear, softpin-only client; the WSI is R5's own | No |
 
 Mesa patches for ANV, in `distro/mesa/patches`: route `intel_ioctl()` through `drmIoctl` on Haiku (the same reason as `haiku-os-drm-ioctl.patch`), and the CPU map. The symbol check of the libdrm update steps runs on the ANV ICD too.
+
+**As written in step I3b (11 Dec 2026, not compiled yet).** Reading ANV in 26.3.2 for the two patches found four more things a Haiku build needs, so there are six patches, all applied by `build-radv.sh` with a grep guard, in this order after the RADV ones:
+
+| Patch | What it does |
+|---|---|
+| `haiku-anv-libdrm-dep.patch` | Looks libdrm up when ANV is enabled, as `haiku-libdrm-dep.patch` does for RADV; without it `drmIoctl` and the syncobj helpers are not linked |
+| `haiku-anv-intel-ioctl.patch` | `intel_ioctl()` (`src/intel/common/intel_gem.h`) calls `drmIoctl` on Haiku. Every i915 request of ANV goes through it, including the sync-file probe `DMA_BUF_IOCTL_EXPORT_SYNC_FILE` / `IMPORT_SYNC_FILE` on the fd of an exported buffer (`i915_gem_supports_dma_buf_sync_file()`), so the front end (I3a) sees that fd too, not only the render node |
+| `haiku-anv-bo-cpu-map.patch` | `i915_gem_mmap()` maps with `r5_bo_cpu_map` for both the `MMAP_OFFSET` and the legacy path, so the front end does not have to answer `MMAP_GTT_VERSION` in a particular way. `anv_device_unmap_bo()` does not `munmap` the kernel's area: slab buffers share their parent's handle and so the same area, and the kernel deletes it with the buffer (the same contract as `r5_bo_cpu_unmap`). `VK_EXT_map_memory_placed` is not offered on Haiku |
+| `haiku-anv-errno-nonzero.patch` | `intel_i915_query()` and `anv_gem_handle_to_fd()` return `-errno`, positive on Haiku, and their callers test `< 0`; the same fault as RADV's `haiku-errno-nonzero.patch` |
+| `haiku-anv-state-table.patch` | ANV's state table asked for a 1 GiB anonymous file. Haiku has no memfd, so Mesa falls back to a file in a temporary folder, and BFS has no sparse files. On Haiku the table reserves the range once with anonymous `MAP_NORESERVE` memory |
+| `haiku-anv-no-syscall-h.patch` | `anv_gem_stubs.c` includes `sys/syscall.h`, which Haiku does not have, and does not use it |
+
+For the front end (I3a): `I915_QUERY` items with an error must have a negative `length` as Linux writes it (`-EINVAL` as Linux's value, not Haiku's negative `EINVAL` negated), because `intel_i915_query_flags()` returns `item.length` when it is `< 0`.
+
+ANV needs one build dependency RADV did not: its internal shaders are OpenCL C, compiled during the build by Mesa's `mesa_clc` and `vtn_bindgen2`. In a cross build they must run on the build machine, so `distro/mesa/build-mesa-clc.sh` builds them for Linux from the same tarball, against Ubuntu's LLVM and Clang 21, SPIRV-LLVM-Translator and SPIRV-Tools (unpacked from the packages, no root), and the cross build uses them with `-Dmesa-clc=system`. No new Python module: ANV's generators need only mako, which the RADV build already has. Licences: `docs/LICENSING.md`. ANV has no R5 window surface yet (no `wsi_common_haiku.cpp` in its build, as RADV has through `haiku-radv-view-surface.patch`): presenting to a window is I3c.
 
 **The Intel vendor block** (`r5_gpu_intel_info`, version 1, its own size field): PCI device and revision, graphics version (`90`), platform; slice, subslice and EU masks (from the fuse registers, as i915 reads them); EU total; CS timestamp frequency; GTT size (48-bit); engines present; LLC present; the MOCS table version the kernel programmed. Only values read from the hardware or a cited source; a new Gen 9 device is one row in the device table.
 

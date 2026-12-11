@@ -1,0 +1,34 @@
+Every i915 request of ANV and src/intel/common goes through intel_ioctl(),
+which called ioctl() directly. On Haiku the request must reach libdrm's
+drmIoctl, where the R5 DRM library translates it, as haiku-os-drm-ioctl.patch
+does for RADV's drm_ioctl(). The virtio path is not built on Haiku.
+
+diff --git a/src/intel/common/intel_gem.h b/src/intel/common/intel_gem.h
+--- a/src/intel/common/intel_gem.h
++++ b/src/intel/common/intel_gem.h
+@@ -75,6 +75,13 @@ intel_48b_address(uint64_t v)
+ extern int intel_virtio_ioctl(int fd, unsigned long request, void *arg);
+ #endif
+ 
++#if defined(__HAIKU__) || defined(R5_HOST_TEST)
++/* libdrm's drmIoctl, as declared in xf86drm.h. Not every user of this
++ * header has libdrm's include path, so the declaration is repeated here.
++ */
++extern int drmIoctl(int fd, unsigned long request, void *arg);
++#endif
++
+ /**
+  * Call ioctl, restarting if it is interrupted
+  */
+@@ -84,7 +91,10 @@ intel_ioctl(int fd, unsigned long request, void *arg)
+     int ret;
+ 
+     do {
+-#ifdef HAVE_INTEL_VIRTIO
++#if defined(__HAIKU__) || defined(R5_HOST_TEST)
++      /* libdrm translates the Linux i915 request. A direct ioctl does not. */
++      ret = drmIoctl(fd, request, arg);
++#elif defined(HAVE_INTEL_VIRTIO)
+       ret = intel_virtio_ioctl(fd, request, arg);
+ #else
+       ret = ioctl(fd, request, arg);
