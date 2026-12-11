@@ -17,7 +17,7 @@ License: MIT, NewOS, Be Sample Code License, Open Tracker License
 Source: https://www.haiku-os.org
 
 # air/OS
-Code from the air/OS fork of Haiku: the USB controller fixes, the USB webcam, the precision touchpad, the CPU topology and scheduler, deep idle, the power service, the MediaTek Wi-Fi driver, the Wi-Fi panel and Kit, the MediaTek Bluetooth loader, the Wi-Fi fixes in the FreeBSD network layers, memcpy, and the SMB file system. Copyright 2026 Haiku, Inc. and jmgasper; Wi-Fi fixes by Felipe De Bene and Ian.
+Code from the air/OS fork of Haiku: the USB controller fixes, the windows of PCI bridges R5 gives bus numbers, the USB webcam, the precision touchpad, the CPU topology and scheduler, deep idle, the power service, the MediaTek Wi-Fi driver, the Wi-Fi panel and Kit, the MediaTek Bluetooth loader, the Wi-Fi fixes in the FreeBSD network layers, memcpy, and the SMB file system. Copyright 2026 Haiku, Inc. and jmgasper; Wi-Fi fixes by Felipe De Bene and Ian.
 
 License: MIT
 Source: https://github.com/airos-works/haiku
