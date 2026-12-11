@@ -1062,6 +1062,10 @@ r5_va_flags(uint32_t flags)
 
 /* Input fences of one GEM_VA call, like the 8 waits of one submit. */
 #define R5_VA_INPUT_FENCES 8
+/* The longest GEM_VA waits for its input syncobjs: five seconds, the same
+ * as a submit dependency. Linux never blocks in this ioctl, so a fence
+ * that never signals must not hang the caller; the call returns ETIME. */
+#define R5_VA_INPUT_WAIT_NS 5000000000ll
 
 static int r5_sync_one(int fd, unsigned long op, uint32_t handle, uint64_t point,
 	uint32_t flags, uint64_t timeout_us);
@@ -1109,11 +1113,17 @@ r5_gem_va(int fd, struct drm_amdgpu_gem_va *va)
 		uint64_t points[R5_VA_INPUT_FENCES];
 		if (handles == NULL || va->num_syncobj_handles > R5_VA_INPUT_FENCES)
 			return r5_fail(EINVAL);
+		struct timespec now;
+		int64_t deadline = R5_VA_INPUT_WAIT_NS;
 		memset(points, 0, sizeof(points));
+		/* r5_sync_wait takes an absolute CLOCK_MONOTONIC time; without
+		 * the clock it reads the value as the time left. */
+		if (clock_gettime(CLOCK_MONOTONIC, &now) == 0)
+			deadline += (int64_t)now.tv_sec * 1000000000ll + now.tv_nsec;
 		if (r5_sync_wait(fd, handles, points, va->num_syncobj_handles,
 				DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL
 					| DRM_SYNCOBJ_WAIT_FLAGS_WAIT_FOR_SUBMIT,
-				1, INT64_MAX, NULL) != 0)
+				1, deadline, NULL) != 0)
 			return -1;
 	}
 	if (r5_call(fd, op, &call, sizeof(call)) != 0)
