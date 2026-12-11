@@ -9,6 +9,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - PCI: a Thunderbolt bridge left unassigned no longer overflows the kernel stack (#5261)
+
+- **Problem:** on the ThinkPad X1 Carbon Gen 8 with "Thunderbolt BIOS Assist Mode" enabled, the start stopped with "Double Fault!" in main2. The stack: `X86PCIController::Finalize` -> `ioapic_routing_init` -> `prepare_irq_routing` -> `read_irq_routing_table` -> about 75 nested `ensure_all_functions_matched()` frames, innermost `pci_read_config()`. That walk follows every bridge's secondary bus and only skipped 0xff. A hot plug bridge the firmware left unassigned reads secondary bus 0 (most likely), so the walk started over at bus 0, came back to the same bridge, and recursed until the stack overflowed. Haiku, air/OS and RenkuOS have the same code.
+- **What changed:**
+  - `<r5_pci_bus_walk.h>` (new, MIT): one rule for every walk down a bridge. Do not follow a secondary bus that is 0, not above the bridge's own bus, or already walked; a 256-bit set holds the walked buses.
+  - `acpi_irq_routing_table.cpp` (now an R5 copy): `ensure_all_functions_matched()` walks each bus once and names every bridge it does not follow. The ACPI `_PRT` walk skips such a bridge with B_OK, where Haiku failed the whole routing for "secondary bus == own bus" and took the bridge's `_PRT` for bus 0 when it read 0 (Haiku's TODO there proposed B_OK).
+  - `pci.cpp`: `_FixupDevices()` and `_DiscoverBus()` use the same rule. They stopped at 10 levels, but would have walked bus 0 again below the Thunderbolt bridge, and `_DiscoverBus()` would have listed the devices of buses 0 to 6 more than once. A skipped bridge keeps an empty bus, so its bus number registers are not taken for BARs.
+  - `distro/tests/kernel/pci_bus_walk_test.cpp`: host test of the rule on the X1 tree with Assist off and on, and on broken trees.
+- **Limits:** the devices behind an unassigned bridge are not numbered (Linux gives such a bridge bus numbers; R5 does not enumerate buses on x86). A Thunderbolt device plugged into such a port is not seen.
+- **Tested:** host test only: `g++ -DR5_PCI_BUS_WALK_HOST_TEST` in WSL, ALL PASS (the Assist-on tree walks 8 buses and skips 2 bridges). The kernel files are not built; the build, QEMU and the X1 stick are with the lead.
+
 ## 2026-12-11 - USB: a stick on a Thunderbolt 3 port, and the last two ports of an 18-port root hub (#5261)
 
 - **Problem:** on a ThinkPad X1 Carbon Gen 8 the boot loader loads from a stick in a USB-C (Thunderbolt 3, Alpine Ridge) port, then the kernel panics "did not find any boot partitions!". The Thunderbolt xHCI (8086:15d4) starts but never reports a device. Separately, `Hub.cpp` cut every SuperSpeed hub descriptor to 16 ports, also the root hub of the Comet Lake PCH xHCI, which has 18.
