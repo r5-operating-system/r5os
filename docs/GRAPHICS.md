@@ -15,7 +15,7 @@ Build 10018. OpenGL on that disk is libglvnd 1.7.0 plus Mesa 25.3.6. Jam compile
 | `virtio` / `virtio_gpu` | QEMU display. Not the 5625U. |
 | `radeon` | Old Radeon, not HD / GCN / Vega. |
 | `radeon_hd` | Modesetting for many later AMD IDs, including Vega and some Navi. Not a Vulkan driver. |
-| `intel_extreme` | Intel display, with a Tiger Lake PLL in tree. Not Arc, and not proof of 3D. |
+| `intel_extreme` | Intel display, with a Tiger Lake PLL in tree. Not Arc, and not proof of 3D. R5's own copy is in `distro/graphics` (step I1a). `intel_ring true` in its driver settings (off by default) keeps the render engine free for the R5 GPU backend: no legacy ring, no 2D or overlay hooks. |
 | `nvidia` | Legacy kernel driver (`driver.c`). Not NVK, not Turing-and-newer. |
 | Accelerants | Userspace mode and blit hooks beside those drivers. |
 | `app_server` `drawing/BitmapDrawingEngine` | CPU bitmaps. Windows are not GPU surfaces. |
