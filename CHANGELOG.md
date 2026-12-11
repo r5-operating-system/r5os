@@ -16,6 +16,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Tested:** `plant` against a 64 MiB BFS image of its own in WSL, made with `bfs_shell --initialize`: both files there, modes 644 and 600, owner 0, the log key 64 bytes ending in the trusted public key. Ran with a scratch `USERPROFILE`, so the real keys in `%USERPROFILE%\.r5-x1\` were not touched. `offer` against a test folder (an unknown id refused). Test folders removed. `py_compile` passes.
 - **Not tested:** no build, no QEMU, no X1. The QEMU round trip is the lead's next step (the test in the design doc). `.local` from the X1 is not tried; if it does not resolve, `serve --host <address>` and copy the channel file again.
 
+
 ## 2026-12-11 - Trace stick for Intel graphics on the X1 Carbon (step T of the Intel GPU plan)
 
 - **What changed:** `scripts/hw-trace/capture-intel.sh` (new, MIT): installs offline packages after checking each signature, reads render registers before and after i915 (read-only through `resource0`), records an mmiotrace while i915 loads with DRM debug messages, saves `intel_reg` dumps, i915 debugfs and parameters, then `vulkaninfo`, strace of `vulkaninfo` and `vkcube --wsi display`, `INTEL_DEBUG=bat` of three frames, and last one render engine reset. `make-trace-stick.sh` can now copy a directory.
