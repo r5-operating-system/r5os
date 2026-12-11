@@ -9,6 +9,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - Aomi on Servo 0.9.0, with page tooltips
+
+- **Problem:** Servo 0.9.0 was released on 11 Dec 2026 (popovers and modal dialogs, form pseudo-classes, `align-content` on blocks, faster and lighter: Servo reports a quarter of the time per Speedometer run and a third of the memory since 0.6.0). Aomi shipped 0.8.0. Aomi also wrote "Servo 0.8.0" and "SpiderMonkey 153.6.0" as fixed text in four places, and dropped the tooltips Servo 0.9.0 now reports.
+- **What changed:**
+  - servo-haiku (branch `r5/servo-0.9.0`, r5servo 0.9.0-1): Servo 0.9.0 with `mozjs_sys` 153.8.0-0; Rust stays 1.99.1. Since 0.9.0 the embedder picks the TLS crypto provider and the text shaper: the build keeps aws-lc-rs (without a provider the first HTTPS connection panics) and takes HarfRust, Servo's default shaper (owner's choice), so the C library HarfBuzz leaves the package. The mozjs_sys, servo-fonts-traits, servo-script and servo-net patches apply unchanged; two context lines of the servo-fonts patch were redone; surfman, ipc-channel and gaol keep their versions. Its build script now unpacks a patched crate again when its version or patch changes, can update `engine/Cargo.lock` once for a new Servo (`R5_SERVO_UPDATE_LOCK=1`), and takes the zlib header of the `libz-sys` that `Cargo.lock` names.
+  - libr5servo, additive: `R5_EV_TOOLTIP` (21), an element's `title` while the pointer rests on it, shown by BServoView with `BView::SetToolTip()`; `r5_servo_engine_version()`, the Servo, SpiderMonkey and WebRender versions, read from `Cargo.lock` at build time.
+  - Aomi: About, Technical (page, text and JSON) and the log line take the versions from `r5_servo_engine_version()` ("unknown" with an older library); page tooltips show on the page view.
+  - `distro/servo/servo-haiku.ref`, `docs/AOMI.md`, R5Book `servo-view.html`, `THIRD_PARTY_NOTICES.md`, `docs/LICENSING.md`, `distro/about/licenses.txt`: Servo 0.9.0, mozjs_sys 153.8.0-0, Stylo 0.25.0, HarfRust instead of HarfBuzz; the package is named by its pin instead of a fixed file name (the texts still said 0.8.0-6).
+- **Limits:** not built yet. `engine/Cargo.lock` in servo-haiku is still the 0.8.0 one until the first build writes it (`R5_SERVO_UPDATE_LOCK=1`); the ref is moved to the commit with that lock. The crate counts in `docs/LICENSING.md` (646 crates, 84 MPL-2.0) are from 0.8.0 and are measured again from the 0.9.0 build. `r5servo.sha256` and the package pin are the lead's step after the build.
+- **Tested:** `patch --dry-run` of every servo-haiku patch against the unpacked 0.9.0 crates from crates.io; no compile, no QEMU yet.
+
 ## 2026-12-11 - Build 10102: Alpha 1 again, with the Intel and Thunderbolt fixes
 
 - **Problem:** Alpha 1 (build 10101) was pulled after a #GP at boot on a tester's 12th-gen Intel laptop (#5259).
