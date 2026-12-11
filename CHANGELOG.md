@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - System: the safe video mode shortcut starts screenmode without a shell (#5048)
+
+- **Problem:** installer security audit L7 (#5048): no `system()` in root programs. The installer's finish steps were fixed on 9 Dec: `makebootable` runs with `load_image()` by its full path, and `create_directory()`, `r5_admin_replace_file()` and `unlink()` replace `mkdir -p`, `echo >` and `rm -f`; `WorkerThread.cpp` has no `system()` left. The search of the other R5 root programs found one more call: app_server (uid 0) ran `system("screenmode --fall-back &")` for Shift+Command+Control+Escape, through `/bin/sh` and a `PATH` lookup.
+- **What changed:** `KeyboardFilter::Filter()` in `distro/desktop/src/servers/app/Desktop.cpp` starts `screenmode --fall-back` with `load_image()` by its full path (`B_SYSTEM_BIN_DIRECTORY`) and does not wait for it, as the `&` did.
+- **Searched, left as they are:** `Volume::_RunQueuedScripts()` in package_daemon still calls `system()` on a queued post-install script, but nothing calls that function (Haiku's own TODO in `Volume.h`); the live path, `_RunPostOrPreScript()`, already uses `run_program()` without a shell (root services audit R6). The update service's log upload (`LogUpload.cpp`) and the `r5_pstate_log` boot tool use `popen()` with fixed absolute commands and no outside input.
+- **Tested:** not built and not run (night round of 11 Dec; the lead builds). Checks for the lead's QEMU run: install onto an empty second disk and boot it to Sign in; after sign-in, Shift+Command+Control+Escape (Shift+Alt+Ctrl+Esc on a PC keyboard) switches to the fall-back video mode as before, and `ps` shows no `sh` started by app_server.
+
 ## 2026-12-11 - Updates and Archive Kit: a log that grows while it is packed is no longer left out
 
 - **Problem:** the lead's second QEMU run of #5289 (head 71ed12761f, logs boot-x1-10 to boot-x1-13) passed the same build, the update with the EFI loader copy ("firmware entry 0008 ... previous loader", "EFI loader replaced on /EFI, the old one is BOOTX64_prev.EFI"; the ESP's loader was made different with one zero byte), no "shutting down" lines, the forced failed start (B running, A "installed last", 2 failed starts before the confirmation and 0 after) and the logs with the server off and on. But the upload of the fall-back start had no `syslog`, and nothing said so. The zip held no trace of it.
