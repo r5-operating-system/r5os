@@ -401,6 +401,12 @@ public:
 					(new ComposeWindow(ref, message->what))->Show();
 				break;
 			}
+			case kMsgFocusSearch:
+				// Sent to the application (hey Sendan 'Sfsr'): the search
+				// field is the main window's.
+				if (fWindow != NULL)
+					BMessenger(fWindow).SendMessage(message);
+				break;
 			case kMsgSettings:
 			{
 				const char* page = message->GetString("page", NULL);
