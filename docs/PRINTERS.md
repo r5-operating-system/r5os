@@ -118,7 +118,7 @@ address. The codes and fields are in `<R5PrintServer.h>`
 
 | Request | Who |
 |---|---|
-| `R5_PSRV_ADD_PRINTER`, `R5_PSRV_REMOVE_PRINTER`, `R5_PSRV_RENAME_PRINTER`, `R5_PSRV_SET_DRIVER`, `R5_PSRV_SET_SYSTEM_DEFAULT` | An administrator (`r5_admin_sender_allowed()`) |
+| `R5_PSRV_ADD_PRINTER`, `R5_PSRV_REMOVE_PRINTER`, `R5_PSRV_RENAME_PRINTER`, `R5_PSRV_SET_DRIVER`, `R5_PSRV_SET_SYSTEM_DEFAULT`, `R5_PSRV_TRUST_CERTIFICATE` | An administrator (`r5_admin_sender_allowed()`) |
 | `R5_PSRV_CANCEL_JOB` | The job's owner, or an administrator |
 | `R5_PSRV_LIST_USB` | Every account (a program cannot read USB printers itself) |
 
@@ -205,8 +205,43 @@ AirPrint printers:
   the PWG media name;
 - the IPP transport names the format from the data (`RaS2`, `UNIRAST`,
   `%PDF`, `%!PS`) in `document-format`;
-- `ipps://` (IPP over TLS) works: `IppTls.cpp`, `BSecureSocket`. A printer's
-  own certificate is accepted, as CUPS does on the local network.
+- `ipps://` (IPP over TLS): `IppTls.cpp`, `BSecureSocket`. See "Printer
+  certificates" below.
+
+## Printer certificates
+
+An `ipps://` printer almost always signs its own certificate, so no
+certificate authority vouches for it. R5 trusts it on first use, as CUPS
+does (issue #5272):
+
+- The first time print_server connects to the printer (a job or a status
+  check), it keeps the certificate's fingerprint on the printer's folder as
+  `r5:cert`.
+- Later it compares. The same certificate: the connection goes on. Another
+  one: nothing is sent, the fingerprint is kept as `r5:cert-new`, the job
+  fails with a message that points to Settings › Printers, and syslog says
+  so.
+- Settings › Printers shows "Certificate changed" on the card and a line with
+  "Trust new certificate…" (gray until the lock is open). That asks with the
+  old and the new fingerprint, then sends `R5_PSRV_TRUST_CERTIFICATE`:
+  `r5:cert-new` becomes `r5:cert`. Details shows both fingerprints.
+- When the printer shows its old certificate again, `r5:cert-new` goes away
+  by itself.
+- A certificate that a certificate authority does vouch for is accepted
+  without this check, as before.
+- While a printer is being added it has no folder yet, so its certificate is
+  accepted and kept at the first job or status check after that.
+
+The fingerprint is SHA-256, in groups of two hex digits, of the certificate
+as `BCertificate::String()` prints it (version, serial, issuer, subject,
+dates, public key and signature). `BCertificate` gives no access to the
+encoded certificate, so it is not the number a browser or the printer's own
+web page shows. It does change whenever the certificate changes.
+
+Before 11 Dec 2026, `PrinterSecureSocket` connected in its constructor,
+before its own `CertificateVerificationFailed()` was in place, so
+BSecureSocket's default refused every self-signed printer. It now connects
+after it is made.
 
 ## Printers that do not speak IPP
 
@@ -262,8 +297,9 @@ under a low mark of 15 % is noted once.
 
 ## Limits
 
-- Printing itself, a real printer's status, USB and TLS are not tested:
-  they need a real printer (QEMU usernet is not a LAN).
+- Printing itself, a real printer's status, USB and TLS (with the
+  certificate check) are not tested: they need a real printer (QEMU usernet
+  is not a LAN).
 - Apple raster follows CUPS's writer; no AirPrint-only printer was tried.
 - Landscape pages are not checked against a printer.
 - A job already at the printer cannot be cancelled from R5.
