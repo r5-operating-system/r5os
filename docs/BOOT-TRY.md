@@ -1,6 +1,6 @@
 # Boot counter (R5BootTry)
 
-Contract for the boot counter of the update service (`docs/design/X1-TEST-UPDATER.md`, "Boot counter"; owner's answers 8 Dec 2026). Written 8 Dec 2026. Built, not yet compiled or run.
+Contract for the boot counter of the update service (`docs/design/X1-TEST-UPDATER.md`, "Boot counter"; owner's answers 8 Dec 2026). Written 8 Dec 2026. Compiled in every whole build since 8 Dec 2026; not yet run in QEMU with OVMF or on hardware (the run: `docs/design/X1-TEST-UPDATER.md`, "QEMU test of the round trip").
 
 When the update service has installed a new build it restarts into it. If that build does not reach Sign in, the next start goes back to the package state that ran before, without a menu and without a person. This is loader code on the path of every start: change it only with a test of every case below in QEMU with OVMF, then once on real hardware, and record that in `CHANGELOG.md`.
 

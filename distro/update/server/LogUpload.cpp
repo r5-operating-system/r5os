@@ -203,8 +203,10 @@ upload_logs(ChannelClient& client, const LogKey& key, const BString& info,
 	uint8 signature[R5_ED25519_SIGNATURE_SIZE];
 	status = r5_security_ed25519_sign(key.secretKey, archive.Buffer(),
 		archive.BufferLength(), signature);
-	if (status != B_OK)
+	if (status != B_OK) {
+		error.SetToFormat("Cannot sign the logs: %s", strerror(status));
 		return status;
+	}
 
 	BString keyHex = hex_string(key.publicKey, sizeof(key.publicKey));
 	BString signatureHex = hex_string(signature, sizeof(signature));
