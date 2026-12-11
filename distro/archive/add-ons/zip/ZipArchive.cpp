@@ -256,6 +256,11 @@ public:
 private:
 	static	size_t				_Write(void* cookie, mz_uint64 offset,
 									const void* buffer, size_t size);
+	struct ReadSource {
+		BDataIO*	data;
+		mz_uint64	size;
+	};
+
 	static	size_t				_ReadData(void* cookie, mz_uint64 offset,
 									void* buffer, size_t size);
 
@@ -308,11 +313,19 @@ size_t
 ZipWriter::_ReadData(void* cookie, mz_uint64 offset, void* buffer,
 	size_t size)
 {
-	(void)offset;
-	BDataIO* data = (BDataIO*)cookie;
+	// Never past the size the entry was added with: miniz refuses the
+	// whole entry when it gets more (MZ_ZIP_FILE_READ_FAILED), which a file
+	// that grows while it is read (a syslog) caused (QEMU, 11 Dec 2026).
+	// The entry is the file as it was at that size.
+	ReadSource* source = (ReadSource*)cookie;
+	if (offset >= source->size)
+		return 0;
+	if ((mz_uint64)size > source->size - offset)
+		size = (size_t)(source->size - offset);
 	size_t total = 0;
 	while (total < size) {
-		ssize_t done = data->Read((uint8*)buffer + total, size - total);
+		ssize_t done = source->data->Read((uint8*)buffer + total,
+			size - total);
 		if (done <= 0)
 			break;
 		total += done;
@@ -356,12 +369,11 @@ ZipWriter::Add(const archive_entry_info& info, BDataIO* data)
 	// size, which miniz needs.
 	if (data == NULL || info.size < 0)
 		return B_BAD_VALUE;
-	BDataIO* source = data;
-	off_t size = info.size;
+	ReadSource source = { data, (mz_uint64)info.size };
 
 	mz_uint level = S_ISLNK(info.mode) ? 0 : fLevel;
 	if (!mz_zip_writer_add_read_buf_callback(&fZip, path.String(), &_ReadData,
-			source, (mz_uint64)size, &modified, NULL, 0, level, NULL, 0,
+			&source, source.size, &modified, NULL, 0, level, NULL, 0,
 			NULL, 0))
 		return B_ERROR;
 	mode_t type = S_ISLNK(info.mode) ? S_IFLNK : S_IFREG;
