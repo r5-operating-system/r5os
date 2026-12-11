@@ -55,10 +55,18 @@ init_overlay_registers(overlay_registers* _registers)
 
 
 static void
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 read_settings(bool &hardwareCursor, bool &renderRing)
+// SPDX-SnippetEnd
 {
 	hardwareCursor = false;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	renderRing = false;
+// SPDX-SnippetEnd
 
 	void* settings = load_driver_settings("intel_extreme");
 	if (settings != NULL) {
