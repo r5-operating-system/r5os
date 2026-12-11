@@ -192,6 +192,11 @@ class InputServer : public BApplication {
 		bool ShownScreenSaver(int32* flags, bigtime_t* blankTime,
 					int32* blankCorner, int32* neverBlankCorner);
 		status_t StartScreenSaver();
+		// For a touchpad that starts and the padblocker filter (#5195): the
+		// touchpad settings of the person on screen (else uid 0's), as the
+		// touchpads got them last, and their pad blocker threshold in ms.
+		status_t TouchpadSettings(BMessage* settings);
+		int32 PadBlockerThreshold();
 // SPDX-SnippetEnd
 
 		static BList gInputFilterList;
@@ -380,6 +385,13 @@ class InputServer : public BApplication {
 		void			_ApplyTouchpadSettings();
 
 		uid_t			fSettingsUid;
+		// The touchpad settings the touchpads got last (#5195), for the
+		// device and filter threads.
+		void			_ReadTouchpadSettings(BMessage& settings);
+		void			_SetTouchpadSettings(const BMessage& settings);
+		BLocker			fTouchpadLock;
+		BMessage		fTouchpadSettings;
+		int32			fPadBlockerThreshold;
 // SPDX-SnippetEnd
 };
 

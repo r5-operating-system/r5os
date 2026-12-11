@@ -250,7 +250,9 @@ InputServer::InputServer()
 	fNextRealEvent(0),
 	fRandomFD(-1),
 	fRandomUsed(sizeof(fRandomPool)),
-	fSettingsUid(0)
+	fSettingsUid(0),
+	fTouchpadLock("input server touchpad settings"),
+	fPadBlockerThreshold(kDefaultTouchpadSettings.padblocker_threshold)
 // SPDX-SnippetEnd
 {
 // SPDX-SnippetBegin
@@ -286,6 +288,17 @@ InputServer::InputServer()
 // SPDX-SnippetEnd
 	CALLED();
 	gInputServer = this;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// uid 0's touchpad settings until Login names a person (#5195); the
+	// touchpads and the padblocker filter ask for them.
+	{
+		BMessage touchpad;
+		_ReadTouchpadSettings(touchpad);
+		_SetTouchpadSettings(touchpad);
+	}
+// SPDX-SnippetEnd
 
 	set_thread_priority(find_thread(NULL), B_URGENT_DISPLAY_PRIORITY);
 		// elevate priority for client interaction
@@ -1252,6 +1265,15 @@ InputServer::MessageReceived(BMessage* message)
 			// marks it (AddOnManager::PostMessage()), and the secret stays
 			// in this looper.
 			_RemoveStamp(message);
+			// The Input preference changed the touchpad settings: a
+			// touchpad that starts later and the padblocker filter get
+			// them too (#5195).
+			if (message->what == IS_CONTROL_DEVICES
+				&& message->GetInt32("code", 0) == B_SET_TOUCHPAD_SETTINGS) {
+				BMessage settings;
+				if (message->FindMessage("message", &settings) == B_OK)
+					_SetTouchpadSettings(settings);
+			}
 // SPDX-SnippetEnd
 			fAddOnManager->PostMessage(message);
 			return;
@@ -1984,15 +2006,9 @@ InputServer::_RestoreKeymap()
 void
 InputServer::_ApplyTouchpadSettings()
 {
-	BString home;
-	bool person = _SettingsHome(home);
-	BMallocIO file;
 	BMessage settings;
-	if (r5_admin_read_home_file(person ? home.String() : NULL,
-			kTouchpadRelative, file, kMaxTouchpadSettingsSize) == B_OK
-		&& settings.Unflatten(&file) != B_OK) {
-		settings.MakeEmpty();
-	}
+	_ReadTouchpadSettings(settings);
+	_SetTouchpadSettings(settings);
 
 	BMessage msg(IS_CONTROL_DEVICES);
 	msg.AddInt32("type", B_POINTING_DEVICE);
@@ -2288,6 +2304,80 @@ _r5_input_server_start_screen_saver()
 	if (gInputServer == NULL)
 		return B_NO_INIT;
 	return gInputServer->StartScreenSaver();
+}
+
+
+/*!	For the mouse add-on (#5195): the touchpad settings of the person on
+	screen, else uid 0's, for a touchpad that starts after the person
+	changed. Private to input_server and its add-ons, like the two above.
+*/
+extern "C" _EXPORT status_t
+_r5_input_server_touchpad_settings(BMessage* settings)
+{
+	if (gInputServer == NULL || settings == NULL)
+		return B_NO_INIT;
+	return gInputServer->TouchpadSettings(settings);
+}
+
+
+/*!	For the padblocker filter (#5195): how long after a key a touchpad
+	click is skipped, in milliseconds, for the person on screen; 0 is off.
+*/
+extern "C" _EXPORT int32
+_r5_input_server_padblocker_threshold()
+{
+	if (gInputServer == NULL)
+		return kDefaultTouchpadSettings.padblocker_threshold;
+	return gInputServer->PadBlockerThreshold();
+}
+
+
+status_t
+InputServer::TouchpadSettings(BMessage* settings)
+{
+	BAutolock _(fTouchpadLock);
+	*settings = fTouchpadSettings;
+	return B_OK;
+}
+
+
+int32
+InputServer::PadBlockerThreshold()
+{
+	return atomic_get(&fPadBlockerThreshold);
+}
+
+
+//! The Touchpad_settings of _SettingsHome(), else empty (the defaults).
+void
+InputServer::_ReadTouchpadSettings(BMessage& settings)
+{
+	BString home;
+	bool person = _SettingsHome(home);
+	BMallocIO file;
+	settings.MakeEmpty();
+	if (r5_admin_read_home_file(person ? home.String() : NULL,
+			kTouchpadRelative, file, kMaxTouchpadSettingsSize) == B_OK
+		&& settings.Unflatten(&file) != B_OK) {
+		settings.MakeEmpty();
+	}
+}
+
+
+/*!	Keeps \a settings (a B_SET_TOUCHPAD_SETTINGS message) as the touchpad
+	settings in use: those of _SettingsHome() when the person changes, and
+	those the Input preference sends when it changes them.
+*/
+void
+InputServer::_SetTouchpadSettings(const BMessage& settings)
+{
+	int16 threshold;
+	if (settings.FindInt16("padblocker_threshold", &threshold) != B_OK)
+		threshold = kDefaultTouchpadSettings.padblocker_threshold;
+	atomic_set(&fPadBlockerThreshold, threshold < 0 ? 0 : threshold);
+
+	BAutolock _(fTouchpadLock);
+	fTouchpadSettings = settings;
 }
 
 
