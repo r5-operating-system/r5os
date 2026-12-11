@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 # X1 Carbon: test builds without USB sticks
 
-Plan, 8 Dec 2026; steps 1 to 3 are written but not built yet ("Built", at the end). Nothing here was tested on the X1 Carbon: the laptop arrives on Friday 11 Dec 2026. Every fact carries a file of `origin/main` at `c1e3aef83b`. "Not found" means a search of that tree found nothing. The owner's choices of 8 Dec 2026 are at the end ("Owner's answers") and are worked into every section.
+Plan, 8 Dec 2026; steps 1 to 3 are on `main` and in every whole build since 8 Dec 2026, but the whole round trip has not yet passed in one run ("Built", at the end; the QEMU test is "QEMU test of the round trip"). The X1 Carbon has started R5 from a stick (11 Dec 2026); the updater has not run on it. Every fact carries a file of `origin/main` at `c1e3aef83b`. "Not found" means a search of that tree found nothing. The owner's choices of 8 Dec 2026 are at the end ("Owner's answers") and are worked into every section.
 
 ## Goal
 
@@ -66,7 +66,7 @@ What follows from that choice:
 **Chosen: the X1 fetches over HTTPS; nothing on the X1 listens** (owner, 8 Dec 2026).
 
 - **Channel address.** One settings file on the X1, `/boot/system/settings/r5-update/channel`, holds the channel URL, the pinned certificate of our server and the public key that signs the list. No file: the service uses the product channel (later), and today does nothing. The Software update page will show the channel; only an administrator changes it.
-- **How the X1 finds our machine.** The channel URL names our machine. A `.local` name of the Windows machine or its address both work, because the X1 resolves names, not WSL. The server runs on Windows (below), so WSL's NAT network does not matter.
+- **How the X1 finds our machine.** The channel URL names our machine. A `.local` name of the Windows machine or its address both work, because the X1 resolves names, not WSL. The server runs on Windows (below), so WSL's NAT network does not matter. Chosen (owner, 11 Dec 2026): the `.local` name (`<computer name>.local`, `x1-channel.py`'s default since then), so a new address from the router changes nothing on the X1. R5 resolves `.local` names through mDNS in `getaddrinfo()` (`distro/rest/src/system/libnetwork/netresolv/net/getaddrinfo.c`), which `BUrlRequest` uses; Windows answers mDNS on the private and the public profile. Not yet tried from the X1. If it does not resolve: `serve --host <address>` and copy the channel file again. The certificate is pinned whole, so its name never has to match.
 - **Trust.** Two separate checks, so neither alone is enough:
   1. TLS to our server with a pinned self-signed certificate (no public CA for a LAN machine).
   2. The package list is signed with an Ed25519 key that stays on our machine (`%USERPROFILE%\.r5-x1\`, never in git). The X1 has only the public key. Every package is checked against its sha256 in the signed list before it is used.
@@ -123,7 +123,13 @@ One program, Windows Python like the stick scripts, standard library only (`http
 py scripts\x1-channel.py publish     # take the last build into a new channel version
 py scripts\x1-channel.py serve       # serve the channel, receive the logs
 py scripts\x1-channel.py pause       # the X1 keeps its build
+py scripts\x1-channel.py offer ID    # offer an earlier published build again
+py scripts\x1-channel.py plant IMG   # QEMU only: the channel and a log key in an image copy
 ```
+
+- **offer** (11 Dec 2026): makes an earlier published build the current one again. The X1 installs it as a new build when its packages differ from what runs. For a forced failed start in QEMU, and for finding the build that broke something. The product channel never goes back (`UpdateService::_Check()`); the test channel does not check the build number.
+
+- **plant** (QEMU only, 11 Dec 2026): writes the test channel file and a log key into a QEMU test's own copy of the raw image with `bfs_shell` in WSL (the way `scripts/r5_try_image.py` plants its marker), mode 644 and 600, owner 0, and trusts that key. The key is one for every QEMU guest (`%USERPROFILE%\.r5-x1\qemu-log-key.pem`), so a QEMU round trip needs no typing in the guest. The URL names this machine by its address, because QEMU usernet has no mDNS. It refuses the shared `r5-os.image`.
 
 - **publish:** in WSL, under the build lock (`scripts/build-lock.sh`), copies the built packages out of the shared tree into its own folder (`~/r5os/x1-channel/<build id>/`), then releases the lock. The shared tree's output is overwritten by the next build of any session; the stick is written under one held lock for the same reason. Then it writes and signs `channel.json`. A package's name is the part of the file name before the first `-` (Haiku package names hold none): the jam build leaves most packages without a version (`haiku.hpkg`, `archive_formats.hpkg`). Two files for one package name, or one file name in two folders, stop `publish`.
 - **Recipe packages** (`mesa`, `r5servo`, `wpa_supplicant`, …) are not in the channel by default: the jam build does not make them, they change only when their recipe changes, and the X1 has them from its image. When a recipe changed, give its folder too: `publish --packages <jam folder> --packages <recipe folder>` (WSL paths; the first `--packages` replaces the default, so name the jam folder again). The X1 updates only packages it already has, matched by name.
@@ -153,24 +159,62 @@ Step 5 can start with steps 1 to 3 only; until step 4 lands, a network failure o
 **BIOS (F1 at the Lenovo logo):**
 
 - Security → Secure Boot → Off.
+- Thunderbolt BIOS Assist Mode → Disabled. With it on, the Thunderbolt USB-C ports do not see the stick (#5274, CHANGELOG 11 Dec 2026).
 - Boot order: leave it; use F12 for a one-time start from the stick.
 - Leave Kernel DMA Protection on at first. If a USB device is not seen at all, turn it off as a test and write down the result.
 
-**Install:**
+**Install (the stick of 11 Dec 2026 already showed the desktop and Wi-Fi on the second try):**
 
 1. Write one stick from the current `main` with `scripts/write-stick.py` (the normal anyboot ISO).
-2. F12, start the stick, Try R5. Check that the internal NVMe disk shows in DriveSetup and that Wi-Fi joins the home network and gets an address. Write it down: those are already I0 results.
-3. Installer, "Erase disk and install R5". Once the installer makes the recovery partition (`INSTALLER.md`, section 16), it is there by itself; until then the whole disk goes to R5 and a network failure means the stick.
+2. F12, start the stick, Try R5. Check that the internal NVMe disk shows in DriveSetup and that Wi-Fi joins the home network and gets an address.
+3. Installer, "Erase this disk". **This erases the whole internal disk**: Windows, Lenovo's recovery partition and every file on it. The installer then makes R5 plus its 6 GB recovery partition (`INSTALLER.md`, section 16; recovery holds the installed build, the update service does not refresh it yet, step 4). Installing next to Windows is not finished (the partition shrink is open), so it is not the path here. Windows' licence stays in the firmware.
 4. Start from the internal disk, sign in, set the administrator password, join Wi-Fi.
 
-**Turn on the test channel (main volume, and recovery once it exists):**
+**Turn on the test channel (main volume):**
 
-1. On our machine: `py scripts\x1-channel.py serve` makes the server certificate and the signing key the first time and prints the channel file.
-2. Put that channel file on the X1 (`/boot/system/settings/r5-update/channel`, root only). A small FAT USB drive is fine; it is not a boot stick.
-3. The service makes the X1's own log key and shows its fingerprint on screen; confirm it on our machine once.
+1. On our machine: `py scripts\x1-channel.py serve --host <computer name>.local` once (the keys of 8 Dec 2026 stay; this rewrites the channel file with the `.local` name) and leave it running.
+2. Copy `%USERPROFILE%\.r5-x1\channel` to a small FAT USB drive (not a boot stick). On the X1, in Terminal: `sudo cp /<drive>/channel /boot/system/settings/r5-update/channel` and `sudo chmod 644 /boot/system/settings/r5-update/channel`. This replaces the product channel file the image brings (`distro/update/product-channel.json`).
+3. Within 30 seconds after the next Sign in the X1 sends its logs; the server refuses them once and prints `py scripts\x1-channel.py trust <key>`. Run that line; the logs arrive at the next interval in `generated/boot-x1-<n>/`. `r5update status` on the X1 shows the same key.
 4. Check that nothing listens on the X1: from Windows, `Test-NetConnection <x1> -Port 22` fails, and Discovery shows SSH off.
 
 **First round trip:** publish the same build (the X1 must report "nothing to do"), then one real change: fetched, applied, restarted, logs in `generated/boot-x1-1/`. Then one forced failed start (a test build that stops before Sign in): the loader must fall back by itself, and the fall-back start must send the logs.
+
+## QEMU test of the round trip (11 Dec 2026)
+
+The lead's test before step 5. One run covers steps 1 to 3: publish, fetch, install, the loader copy, the boot counter, restart, confirm, logs, then a forced failed start. It needs two whole builds, A and B; B is the next whole build of any round. QEMU starts an installed disk through OVMF, made from A's raw image the way `scripts/qemu-stability-tests.py` does with `STAB_GPT` (that harness plants the Try R5 marker, which turns updates off, so it is not used itself). `scripts/run-qemu-r5.sh` is not used: it stops every QEMU.
+
+**Build A** (this change, whole build), at once after it, in WSL:
+
+```
+mkdir -p ~/x1-qemu && cp ~/r5os/haiku/generated.x86_64/r5-os.image ~/x1-qemu/a.img
+cp ~/r5os/haiku/generated.x86_64/objects/haiku/x86_64/release/system/boot/efi/haiku_loader.efi ~/x1-qemu/a-loader.efi
+cp /usr/share/OVMF/OVMF_VARS_4M.fd ~/x1-qemu/vars.fd
+```
+
+On Windows, from the worktree, while the tree still holds A:
+
+```
+py scripts\x1-channel.py publish
+py scripts\x1-channel.py plant /home/nickr/x1-qemu/a.img
+py scripts\x1-channel.py serve
+```
+
+`serve` stays open in its own terminal. In WSL, from the worktree's `scripts` folder, the installed disk and the start:
+
+```
+python3 -c "import importlib.util as u; s=u.spec_from_file_location('st','qemu-stability-tests.py'); m=u.module_from_spec(s); s.loader.exec_module(m); m.make_gpt_disk('$HOME/x1-qemu/a.img','$HOME/x1-qemu/a-loader.efi','$HOME/x1-qemu/gpt.img')"
+qemu-system-x86_64 -name R5-x1-update -machine q35,accel=kvm -cpu host -m 4096 -smp 4 -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=$HOME/x1-qemu/vars.fd -drive file=$HOME/x1-qemu/gpt.img,format=raw,if=ide,index=0,media=disk -vga std -usb -device usb-tablet -netdev user,id=n0 -device virtio-net-pci,netdev=n0 -monitor unix:$HOME/x1-qemu/mon.sock,server,nowait
+```
+
+| Step | Do | Look for (syslog lines arrive in `generated/boot-x1-<n>/syslog`) |
+|---|---|---|
+| 1. Same build | Language screen, Sign in, first password for `user` | `serve`: "fetched the list of <A>", then "started (build none, same start); logs in generated/boot-x1-<n>". Syslog: "start reached Sign in: same, package state newest, boot counter none", "logs sent (same start)", "build <A>: nothing to do" |
+| 2. New build | Build B (any round). `py scripts\x1-channel.py publish` | `serve`: "downloads …hpkg" per changed package. Syslog of the next start (the guest restarts by itself): "installed build <B>: n package(s), old state state_…", then "firmware entry … previous loader" before "EFI loader replaced on …, the old one kept" (only when B's `haiku_loader.efi` differs from A's; otherwise "EFI loader already current" and the copy is not tested in this run), "boot counter armed, fall back to state_…", "restarting"; after the restart "R5BootTry: trying the newest state, 0 start(s) left", "start reached Sign in: new, package state newest", "new start confirmed", "logs sent (new start)" |
+| 3. Leftovers | Terminal in the guest: `ls /boot/system/packages/administrative`, `r5update status`, `sudo r5update counter` | One new `state_<date>`, no `transaction-*` folder, no `r5-update` downloads left; status "confirmed"; counter "none" |
+| 4. Failed start | `py scripts\x1-channel.py offer <A's build id>` (the id `publish` printed in step 1): the guest installs A's packages as a new build and restarts. As soon as the boot screen shows, before Sign in: `echo system_reset \| socat - UNIX-CONNECT:$HOME/x1-qemu/mon.sock` | Syslog of the start after the reset: "R5BootTry: falling back to \"state_…\"" (the state that holds B), "start reached Sign in: fallback", "fallback start confirmed", the logs arrive with "fallback start"; `sudo r5update counter` shows mode fell back, 0 failed starts. B keeps starting; A's id is not tried again |
+| 5. Server off | Stop `serve`, restart the guest, start `serve` again after Sign in | "logs not sent, trying again", then the logs arrive at the next interval; the start was confirmed before that |
+
+Fails to watch for: "The channel file is not owned by the system" (plant), "logs not sent" with a 403 (the planted key is not trusted: run `plant` again), "EFI loader not updated" (the GPT disk has no EFI system partition), "no boot counter on this computer" (the start was not through OVMF). When the run is done: delete `~/x1-qemu` and keep only `generated/boot-x1-<n>/`.
 
 ## Found on the way
 
@@ -212,15 +256,23 @@ Step 5 can start with steps 1 to 3 only; until step 4 lands, a network failure o
 | Failed start | Back by itself after failed starts; recovery environment after two | The previous snapshot starts | Boot counter: one try, then the old state; recovery after two failed starts |
 | Going back by hand | "Go back" for 10 days | No downgrade, Time Machine only | "R5 Operating System, previous state…"; 3 states kept (10 in the test channel) |
 
+## Owner's answers (11 Dec 2026)
+
+22. **How the X1 finds our machine:** by its `.local` name, not a fixed address in the router (recommended was the fixed address; the `.local` path is untested from the X1).
+
 ## Built
 
-**Step 1, the update service and the channel server (8 Dec 2026, not built or run yet).** `distro/update/lib` (`libr5update.so`), `distro/update/server` (`update_service`, `r5update`, the shared log list `log-files.inc`), `scripts/apply-update.py`, `scripts/x1-channel.py`, the Ed25519 calls in `distro/security`, one call in Login. The contract is `docs/LIBR5.md`, "Update service". `x1-channel.py` was tried on Windows against a test folder in WSL (publish, the signature, the list, the packages, a refused unlisted file, the log POST with an unknown key, a wrong signature and a right one); the R5 side has not been compiled.
+**Where it stands (11 Dec 2026).** Steps 1 to 3 are on `main` and compiled in every whole build since 8 Dec 2026 (the lead's QEMU builds w19 and w20, the Alpha 1 builds). What ran: the lead's w19 QEMU run (the transaction failed with "Name in use", fixed) and w20 (a real update of 7 packages, the old ones in `state_<date>`, the restart and "new start confirmed"; then `update_service` crashed while sending the logs, and the EFI loader step failed with "the disk of /boot is not known"; both fixed on 8 Dec 2026, CHANGELOG "fixes from the w20 QEMU run"). Not run since those fixes: the log upload, the loader copy, the boot counter in OVMF, a forced failed start. Nothing of the updater has run on the X1. The test that closes this is "QEMU test of the round trip" above; then step 5.
 
-**Step 2, the boot counter (8 Dec 2026, not built or run yet).** Contract: `docs/BOOT-TRY.md`. The variable `R5BootTry` (80 bytes, R5's own vendor GUID `83004fc5-24e6-4807-a24b-1f64ea99fee0`, header `r5_boot_try.h`); the loader's `main.cpp` copied into `distro/kernel` with the count, the EFI read and write in `r5_efi_runtime.cpp`; `R5BootTry` added to `/dev/misc/efi_vars`; sudo_server's `BootTry.cpp`; the calls `r5_update_get_boot_try()`, `r5_update_arm_boot_try()`, `r5_update_confirm_boot_try()` in `<R5Update.h>`; the update service arms before the restart and confirms after Sign in (also in the test channel, owner 8 Dec 2026; the logs follow); `sudo r5update counter`; the test program `distro/tests/kernel/boot_try_test.cpp`. The rules (`boot_try_test logic`) passed on a Linux host; the rest has not been compiled.
+**11 Dec 2026:** `x1-channel.py plant` and `offer`, the `.local` default, the setup steps above brought up to date (Thunderbolt Assist Mode off, the product channel file replaced, the 6 GB recovery partition), and an error text when signing the logs fails (`LogUpload.cpp`). `plant` was tried against a small BFS image of its own in WSL (both files there, modes 644 and 600, owner 0, the key's public half equal to the trusted key) and `offer` against a test folder.
 
-**Step 3, the loader copy (8 Dec 2026, not built or run yet).** `distro/update/server/Loader.cpp`; `r5_efi_add_extra_boot_entry()` in libr5admin with `kMsgSudoEfiAddExtraBootEntry` in sudo_server; the list gets `loader_sha256`. Contract: `docs/LIBR5.md`, "Update service", point 7, and "Firmware boot entry". Two step 1 faults were found and fixed on the way: `loader_changed` compared the `haiku_loader` package, which on x86_64 holds the BIOS loader (the EFI loader is in `haiku.hpkg`); and `publish` sourced `build-lock.sh` from `~/r5os/scripts`, which does not exist. `publish` was run again against a test folder: the list carries the hash of the built `haiku_loader.efi`, and a second publish reports no loader change. Limit: after a fall-back the new build's loader is not active, so it is not copied; it is copied at the next install while the newest state runs. Order (lead's review, 8 Dec 2026): `BOOTX64_prev.EFI` and its firmware entry first, and `BOOTX64.EFI` is not touched if either fails; then `BOOTX64.EFI`; if its rename fails after FAT made us remove the old name, `BOOTX64_prev.EFI` is copied back. Limit: a power loss between that removal and the rename leaves no `BOOTX64.EFI`; the "previous loader" entry then starts the computer (F12 / the firmware's boot menu). Test: in the syslog, "firmware entry … previous loader" comes before "EFI loader replaced"; making the rename fail is not tried in QEMU.
+**Step 1, the update service and the channel server (8 Dec 2026).** `distro/update/lib` (`libr5update.so`), `distro/update/server` (`update_service`, `r5update`, the shared log list `log-files.inc`), `scripts/apply-update.py`, `scripts/x1-channel.py`, the Ed25519 calls in `distro/security`, one call in Login. The contract is `docs/LIBR5.md`, "Update service". `x1-channel.py` was tried on Windows against a test folder in WSL (publish, the signature, the list, the packages, a refused unlisted file, the log POST with an unknown key, a wrong signature and a right one); the R5 side has not been compiled.
 
-**Step 1 faults found by the lead's first QEMU run (8 Dec 2026, fixed, not built yet).** (1) `publish` took the package name from the file name up to the first `-`, which gave `archive_formats.hpkg` for the jam build's unversioned files, and the service required `<name>-` at the start of every file name: the list was refused. `publish` now strips `.hpkg` first and checks the name; the service accepts `<name>.hpkg` and `<name>-….hpkg`; the new file gets a name of its own (`docs/LIBR5.md`, "Update service", point 5; the first try, the installed file name, was refused by packagefs with "Name in use" in the lead's w19 QEMU run). A build whose transaction failed was downloaded again every 30 seconds; it is now skipped until the channel has another build id. (2) The build-lock path (fixed in step 3). (3) `publish` signed `~/r5os/x1-channel/…` inside single quotes, so `~` was not expanded; it now passes the full WSL path. Also: the server Jamfile linked `libshared.a` with grist (it is the `shared` target), and the security host test had no `Message.h` since `BSecureBuffer::WipeMessageField()`.
+**Step 2, the boot counter (8 Dec 2026; compiled since, not run in OVMF yet).** Contract: `docs/BOOT-TRY.md`. The variable `R5BootTry` (80 bytes, R5's own vendor GUID `83004fc5-24e6-4807-a24b-1f64ea99fee0`, header `r5_boot_try.h`); the loader's `main.cpp` copied into `distro/kernel` with the count, the EFI read and write in `r5_efi_runtime.cpp`; `R5BootTry` added to `/dev/misc/efi_vars`; sudo_server's `BootTry.cpp`; the calls `r5_update_get_boot_try()`, `r5_update_arm_boot_try()`, `r5_update_confirm_boot_try()` in `<R5Update.h>`; the update service arms before the restart and confirms after Sign in (also in the test channel, owner 8 Dec 2026; the logs follow); `sudo r5update counter`; the test program `distro/tests/kernel/boot_try_test.cpp`. The rules (`boot_try_test logic`) passed on a Linux host; the rest has not been compiled.
+
+**Step 3, the loader copy (8 Dec 2026; compiled since, never run with a changed loader).** `distro/update/server/Loader.cpp`; `r5_efi_add_extra_boot_entry()` in libr5admin with `kMsgSudoEfiAddExtraBootEntry` in sudo_server; the list gets `loader_sha256`. Contract: `docs/LIBR5.md`, "Update service", point 7, and "Firmware boot entry". Two step 1 faults were found and fixed on the way: `loader_changed` compared the `haiku_loader` package, which on x86_64 holds the BIOS loader (the EFI loader is in `haiku.hpkg`); and `publish` sourced `build-lock.sh` from `~/r5os/scripts`, which does not exist. `publish` was run again against a test folder: the list carries the hash of the built `haiku_loader.efi`, and a second publish reports no loader change. Limit: after a fall-back the new build's loader is not active, so it is not copied; it is copied at the next install while the newest state runs. Order (lead's review, 8 Dec 2026): `BOOTX64_prev.EFI` and its firmware entry first, and `BOOTX64.EFI` is not touched if either fails; then `BOOTX64.EFI`; if its rename fails after FAT made us remove the old name, `BOOTX64_prev.EFI` is copied back. Limit: a power loss between that removal and the rename leaves no `BOOTX64.EFI`; the "previous loader" entry then starts the computer (F12 / the firmware's boot menu). Test: in the syslog, "firmware entry … previous loader" comes before "EFI loader replaced"; making the rename fail is not tried in QEMU.
+
+**Step 1 faults found by the lead's first QEMU run (8 Dec 2026, fixed; in every build since, rerun in w20).** (1) `publish` took the package name from the file name up to the first `-`, which gave `archive_formats.hpkg` for the jam build's unversioned files, and the service required `<name>-` at the start of every file name: the list was refused. `publish` now strips `.hpkg` first and checks the name; the service accepts `<name>.hpkg` and `<name>-….hpkg`; the new file gets a name of its own (`docs/LIBR5.md`, "Update service", point 5; the first try, the installed file name, was refused by packagefs with "Name in use" in the lead's w19 QEMU run). A build whose transaction failed was downloaded again every 30 seconds; it is now skipped until the channel has another build id. (2) The build-lock path (fixed in step 3). (3) `publish` signed `~/r5os/x1-channel/…` inside single quotes, so `~` was not expanded; it now passes the full WSL path. Also: the server Jamfile linked `libshared.a` with grist (it is the `shared` target), and the security host test had no `Message.h` since `BSecureBuffer::WipeMessageField()`.
 
 ## For the recovery partition (`INSTALLER.md`, section 16)
 
