@@ -27,3 +27,7 @@ number and never reached the R5 translation.
        ret = ioctl(fd, request, arg);
 +#endif
     } while (ret == -1 && (errno == EINTR || errno == EAGAIN));
+ 
+    return ret ? -errno : 0;
+ }
+ 
