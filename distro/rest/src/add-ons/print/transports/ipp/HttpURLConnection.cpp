@@ -323,6 +323,48 @@ strip_cr(char *line)
 }
 
 
+enum {
+	kTransferIdentity,
+	kTransferChunked,
+	kTransferUnsupported
+};
+
+
+// The Transfer-Encoding list (RFC 9112, section 6.1): codings separated by
+// commas, chunked always the last one. R5 decodes only chunked, so chunked
+// alone is read, no list is the plain body, and anything else (gzip before
+// chunked, a coding without chunked) cannot be read and is refused. Case and
+// white space do not count; empty list elements are skipped. "identity"
+// (older HTTP/1.1, no coding) is skipped when it comes before the rest.
+static int
+transfer_coding(const string &list)
+{
+	int codings = 0;
+	bool lastIsChunked = false;
+	size_t start = 0;
+	while (start <= list.length()) {
+		size_t end = list.find(',', start);
+		if (end == string::npos)
+			end = list.length();
+		size_t first = list.find_first_not_of(" \t", start);
+		if (first != string::npos && first < end) {
+			size_t last = list.find_last_not_of(" \t", end - 1);
+			string coding = list.substr(first, last - first + 1);
+			if (codings > 0 || stricmp(coding.c_str(), "identity")) {
+				codings++;
+				lastIsChunked = !stricmp(coding.c_str(), "chunked");
+			}
+		}
+		start = end + 1;
+	}
+	if (codings == 0)
+		return kTransferIdentity;
+	if (codings == 1 && lastIsChunked)
+		return kTransferChunked;
+	return kTransferUnsupported;
+}
+
+
 static bool
 is_tls_scheme(const char *scheme)
 {
@@ -353,6 +395,7 @@ void HttpURLConnection::getResponse()
 		// reads from the socket again.
 		delete __body;
 		__body = NULL;
+		__transfer_coding = "";
 		if (round >= kMaxResponseRounds) {
 			__error_msg = "too many interim responses or redirects";
 			__response_code = HTTP_UNKNOWN;
@@ -386,6 +429,11 @@ void HttpURLConnection::getResponse()
 				disconnect();
 				return;
 			}
+			if (!strncasecmp(buffer, "Transfer-Encoding:", 18)) {
+				if (__transfer_coding.length() > 0)
+					__transfer_coding += ", ";
+				__transfer_coding += buffer + 18;
+			}
 			__response->push_back(Field(buffer));
 		}
 
@@ -393,7 +441,15 @@ void HttpURLConnection::getResponse()
 		// between the pieces of the body. It was not read at all, so the
 		// printer's answer was lost. It is decoded first, and getContent()
 		// then reads the plain body.
-		if (isChunked()) {
+		int coding = transfer_coding(__transfer_coding);
+		if (coding == kTransferUnsupported) {
+			__error_msg = "the printer's reply uses a transfer coding R5 "
+				"cannot read: " + __transfer_coding;
+			__response_code = HTTP_UNKNOWN;
+			disconnect();
+			return;
+		}
+		if (coding == kTransferChunked) {
 			if (!readChunkedBody()) {
 				__error_msg = "the printer's chunked reply is damaged";
 				__response_code = HTTP_UNKNOWN;
@@ -509,19 +565,6 @@ parse_chunk_size(const char *line, size_t &size)
 	for (; *p == ' ' || *p == '\t'; p++)
 		;
 	return digits > 0 && (*p == '\0' || *p == ';');
-}
-
-
-bool HttpURLConnection::isChunked()
-{
-	for (Fields::iterator it = __response->begin(); it != __response->end();
-			it++) {
-		if (!stricmp((*it).key.c_str(), "Transfer-Encoding")
-			&& !stricmp((*it).value.c_str(), "chunked")) {
-			return true;
-		}
-	}
-	return false;
 }
 
 
