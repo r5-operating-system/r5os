@@ -9,15 +9,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
-## 2026-12-11 - Sign in and lock screen: the clock follows the 12- or 24-hour setting (#5221)
+## 2026-12-11 - Clock and times: Sign in, lock screen, Information, Sendan and Device Manager follow the 12- or 24-hour setting (#5221)
 
-- **Problem:** the clock on the Sign in screen and on the lock screen was always 24-hour. `LoginView::Pulse()` and `LockView::Pulse()` called `strftime("%H:%M")` and ignored the time format chosen in Locale, while the Deskbar clock follows it.
+- **Problem:** the clock on the Sign in screen and on the lock screen was always 24-hour. `LoginView::Pulse()` and `LockView::Pulse()` called `strftime("%H:%M")` and ignored the time format chosen in Locale, while the Deskbar clock follows it. The same fixed `strftime()` was in Settings > Information ("Since 14:05 today", and an English "%d %b %Y" date), Sendan's read receipt text, and the modified time in Device Manager's properties. Sendan's Send later field showed 24-hour and read only 24-hour times.
 - **What changed:**
   - Both clocks use `BTimeFormat::Format(..., B_SHORT_TIME_FORMAT)`, the call the Deskbar clock (`TimeView.cpp`) uses, so 12- or 24-hour, AM/PM and the pattern come from Locale.
   - Sign in shows the computer's own setting: Login is uid 0, so its default locale is root's `Locale settings`. `LoginApp` now handles `B_LOCALE_CHANGED` with `BLocaleRoster::Refresh()`, which reads that file again. The fields of the message are not applied, because any program can send it. The registrar delivers a person's broadcast only to that person's programs, so only uid 0 writers (welcome screen, installer, Recovery) reach Login; they save the file before they broadcast.
   - The lock screen shows the locked account's own setting. `account_time_format()` in `LockWindow.cpp` finds the home with `getpwnam()`, opens `config/settings/Locale settings` with `r5_admin_open_nofollow()` (no link followed), reads it only when it is a regular file up to 64 KiB, and builds `BTimeFormat(language, conventions)` from it. Without a readable file it uses en_US, as the Locale Kit does for that person's Deskbar (owner's choice).
   - No other fixed `%H:%M` clock in `distro/login`.
-- **Limits:** the lock screen reads the setting when the screen locks (the window is made new for every lock); the locked person cannot change it until unlocked. Both clocks use Login's time zone (root's `Time settings`), not the locked account's own. A person's Locale change does not change the Sign in clock; that is the computer's setting. Fixed `%H:%M` times outside Login (Settings > Information, Sendan's outbox, Device Manager) are not changed here.
+  - Settings > Information, "running since": `BTimeFormat` short time and `BDateFormat` medium date.
+  - Device Manager properties, modified: `BDateTimeFormat` short date and time.
+  - Sendan read receipt, "that you sent on %date%": `BDateTimeFormat` short date and time, in the sender's Locale like the rest of that text.
+  - Sendan Send later: the field and its placeholder show the time in the Locale format. The parser still reads "8", "8:30", "08:30" and "8.30" as 24-hour, and now also takes Locale's word for before or after noon, in front or behind ("8:30 PM", "8pm", the language's own words), with the hour 1 to 12 (owner's choice). The words come from `BTimeFormat` with the pattern "a". `BTimeFormat::Parse()` is not used: Haiku's returns B_OK and 00:00 for text that is not a time.
+  - Left fixed on purpose: Device Manager's saved report, Writan's and the ODT/DOCX writers' field and file-format dates, installer and update service logs, Aomi's log stamps, mail `Date:` headers. Tracker names a saved search "<name> - Dec 11, 08:30:15 PM" (12-hour, English month, Haiku's default); it is a file name, where a Locale date could contain '/', so it stays (owner's choice).
+- **Limits:** the lock screen reads the setting when the screen locks (the window is made new for every lock); the locked person cannot change it until unlocked. Both clocks use Login's time zone (root's `Time settings`), not the locked account's own. A person's Locale change does not change the Sign in clock; that is the computer's setting. A typed Send later time with a day period word of another language than Locale's (other than English am/pm) is not read.
 - **Tested:** not built, not run. The lead builds and runs QEMU.
 
 ## 2026-12-11 - Build 10102: Alpha 1 again, with the Intel and Thunderbolt fixes

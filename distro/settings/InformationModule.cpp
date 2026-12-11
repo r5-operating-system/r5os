@@ -20,6 +20,7 @@
 #include <Catalog.h>
 #include <Clipboard.h>
 #include <ControlLook.h>
+#include <DateFormat.h>
 #include <DurationFormat.h>
 #include <Font.h>
 #include <GridView.h>
@@ -36,6 +37,7 @@
 #include <StringFormat.h>
 #include <StringView.h>
 #include <TextControl.h>
+#include <TimeFormat.h>
 #include <Volume.h>
 #include <VolumeRoster.h>
 #include <Window.h>
@@ -430,14 +432,20 @@ running_since()
 	struct tm today;
 	localtime_r(&boot, &localTime);
 	localtime_r(&now, &today);
-	char clock[16];
-	strftime(clock, sizeof(clock), "%H:%M", &localTime);
+	// The time and date as Locale shows them, 12- or 24-hour, like the
+	// Deskbar clock (issue #5221).
+	BString clock;
+	BTimeFormat timeFormat;
+	if (timeFormat.Format(clock, boot, B_SHORT_TIME_FORMAT) != B_OK)
+		clock.Truncate(0);
 	BString text;
 	if (localTime.tm_year == today.tm_year && localTime.tm_yday == today.tm_yday)
 		text = B_TRANSLATE("Since %time% today");
 	else {
-		char day[40];
-		strftime(day, sizeof(day), "%d %b %Y", &localTime);
+		BString day;
+		BDateFormat dateFormat;
+		if (dateFormat.Format(day, boot, B_MEDIUM_DATE_FORMAT) != B_OK)
+			day.Truncate(0);
 		text = B_TRANSLATE("Since %time%, %date%");
 		text.ReplaceFirst("%date%", day);
 	}
