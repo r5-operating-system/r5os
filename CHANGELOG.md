@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - Sendan: the search row lines up, and focus search works from outside
+
+- **Problem:** at font 12 the search field above the message list was 38 px high and the "This folder" menu 24 px, so their tops and bottoms differed. The row had a 6 px inset at the sides, so the menu ended 8 px before the list's right edge. `hey Sendan 'Sfsr'` reached the application, which did not pass it on, so the field never got the keyboard.
+- **What changed:** the field is libr5ui's compact `BTextField`, the height it has beside a menu on a Settings page. The menu's item margins grow its bar to the same visible box, and both are centred in the row. The row has no inset at the sides. The application passes `kMsgFocusSearch` to the main window. The window activates itself, because typed text only goes to the active window, then focuses the field and selects its text. The Edit menu item and Command+F already reached the window.
+- **Limits:** the visible frames sit 2 px inside the list's edges at font 12. That is the focus ring of the field and the margin of the menu, which stay inside each control's frame. If the menu is ever taller than the field (another menu font), it keeps its own height.
+- **Tested:** not built, not run. The build and a QEMU screenshot are with the lead.
+
 ## 2026-12-11 - Sendan and the mail stack: the lead's review of #5230 (F1 to F8)
 
 - **Problem:** the lead's review of #5230 (`generated/REVIEW-5230-SENDAN.md`) found eight problems in the review fixes of 10 Dec.
