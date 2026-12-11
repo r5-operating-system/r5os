@@ -383,12 +383,12 @@ class InputServer : public BApplication {
 		void			_SetSettingsUid(uid_t uid);
 		status_t		_RestoreKeymap();
 		void			_ApplyTouchpadSettings();
-		void			_ReadTouchpadSettings(BMessage& settings);
-		void			_SetTouchpadSettings(const BMessage& settings);
 
 		uid_t			fSettingsUid;
 		// The touchpad settings the touchpads got last (#5195), for the
 		// device and filter threads.
+		void			_ReadTouchpadSettings(BMessage& settings);
+		void			_SetTouchpadSettings(const BMessage& settings);
 		BLocker			fTouchpadLock;
 		BMessage		fTouchpadSettings;
 		int32			fPadBlockerThreshold;
