@@ -111,15 +111,22 @@ Most of these i915 files carry `SPDX-License-Identifier: MIT`. That makes facts 
 
 **In plain words:** we check in the Mesa 26 source that ANV still supports this GPU, and write down, call by call, how each Linux call that ANV makes becomes one of our calls.
 
-- ANV covers Gen 9 and later; Gen 7 and 8 went to `hasvk` in Mesa 22.3. No later removal of Gen 9 was found in the news. The check is in the Mesa 26 tree itself: the device table (`src/intel/dev`), `anv_physical_device_try_create()`, and the release notes since 25.3.
-- The call list below comes from Mesa 25.3.6 (air/OS's fork, the same version as R5's RADV build). It is checked against Mesa 26 and against the strace of step T.
-- **Done-check:** the mapping table below, every row confirmed or corrected, in this document. Desk work only.
+**Checked on paper, 11 Dec 2026, against Mesa 26.3.2** (the version of R5's Mesa 26 round, branch `claude/mesa-26`) and Mesa's `main` of that day:
+
+- **ANV still takes this GPU.** `anv_physical_device_try_create()` (`src/intel/vulkan/anv_physical_device.c`) refuses only `devinfo.ver < 9` (left to `hasvk`) and `ver > 30`. `include/pci_ids/iris_pci_ids.h` lists `CHIPSET(0x9b41, cfl_gt2, "CML GT2", "Intel(R) UHD Graphics")`. `meson.options` still offers `intel` and `intel_hasvk` as separate Vulkan drivers. No `INTEL_FORCE_PROBE` is needed. Intel's "legacy" status for Gen 9 is about its own Windows driver, not Mesa.
+- **The probe also needs:** a render node in `drmGetDevices2` (`available_nodes` with `DRM_NODE_RENDER`), bus type PCI, vendor `0x8086`, and `I915_PARAM_HAS_CONTEXT_ISOLATION` (`src/intel/dev/i915/intel_device_info.c`). The R5 library already reports the first three for RADV; isolation comes from M5's address space per file.
+- **The kernel features ANV demands are unchanged** from 25.3.6 (`src/intel/vulkan/i915/anv_device.c`, the list above the table).
+- **The ioctl list** of the i915 files of ANV and `src/intel/common` and `src/intel/dev` has 75 names in both 25.3.6 and 26.3.2. Two differences: 26.3.2 adds `I915_PARAM_HUC_STATUS` (video, answered as "no HuC"), and `DRM_IOCTL_I915_GEM_WAIT` is no longer in those files (where it went is checked when the front end is written). The table below is from 25.3.6 with those two changes.
+- **New in 26:** a virtio-gpu native-context path (`intel_virtio_init_fd()`); on a real render node it returns 0 and changes nothing.
+- **Still open for step K:** the strace of step T on the same Mesa version, to confirm the order and the answers; whether ANV calls `GEM_VM_CREATE` for a second address space in one file.
+
+**Done-check:** the mapping table below, every row confirmed or corrected, in this document. Desk work only.
 
 ## What ANV needs from the kernel, and how R5 answers
 
 **In plain words:** ANV speaks Linux's i915 language. Our library translates each sentence into a call of the R5 GPU interface. Most map onto calls we already have. What is Intel-only goes into an Intel information block at the end of `GET_INFO`. The first proof needs no new kernel call. That is still to be confirmed in step K.
 
-ANV refuses a device unless `GETPARAM` reports: `HAS_WAIT_TIMEOUT`, `HAS_EXECBUF2`, `MMAP_VERSION ≥ 1`, `HAS_EXEC_SOFTPIN`, `HAS_EXEC_FENCE_ARRAY`, `HAS_EXEC_ASYNC`, `HAS_EXEC_CAPTURE`, `HAS_EXEC_TIMELINE_FENCES`, and the dma-buf sync-file import and export (`anv_i915_physical_device_check_kernel_features()`, `src/intel/vulkan/i915/anv_device.c`, Mesa 25.3.6).
+ANV refuses a device unless `GETPARAM` reports: `HAS_WAIT_TIMEOUT`, `HAS_EXECBUF2`, `MMAP_VERSION ≥ 1`, `HAS_EXEC_SOFTPIN`, `HAS_EXEC_FENCE_ARRAY`, `HAS_EXEC_ASYNC`, `HAS_EXEC_CAPTURE`, `HAS_EXEC_TIMELINE_FENCES`, and the dma-buf sync-file import and export (`anv_i915_physical_device_check_kernel_features()`, `src/intel/vulkan/i915/anv_device.c`, the same in Mesa 25.3.6 and 26.3.2).
 
 | ANV calls (i915) | R5 answer | New? |
 |---|---|---|
@@ -218,7 +225,7 @@ The bottleneck is the boots, not the code. With the X1 updater (`docs/design/X1-
 
 ## Risks and open questions
 
-1. **ANV and Gen 9 in Mesa 26.** Intel moved Gen 9 to "legacy" support in its own drivers. If Mesa 26 has moved Gen 9 out of ANV, the plan needs another Mesa driver or an older Mesa for Intel. Checked first, in step K.
+1. **ANV and Gen 9 in later Mesa versions.** Checked: Mesa 26.3.2 and `main` (11 Dec 2026) still take Gen 9 in ANV (step K). Intel calls Gen 9 "legacy" in its own drivers, so a later Mesa may move it out, as Gen 7 and 8 went to `hasvk`. Each Mesa update checks `anv_physical_device_try_create()` and the PCI ID list again.
 2. **Two drivers on one GPU.** The accelerant in app_server and the kernel's render backend share the GGTT and the MMIO. The accelerant must not touch the render ring. Haiku's old ring buffer setup in `intel_extreme_init()` (`primary_ring_buffer`) has to be checked and, on Gen 9, left out. air/OS shows the opposite case: two drivers on one Intel GPU stop the machine.
 3. **The backend table is AMD-shaped.** A GPU without VRAM, page tables in system memory, and no VMIDs touch the common core. That is core work in I2, done vendor-neutrally, with the AMD self-test run on the 5625U afterwards so that nothing changes there.
 4. **Workarounds.** Gen 9 has many required register settings, and some only show up as rare hangs. The trace's `i915_wa_registers` is the list; a missed one is a hang in I3c or I7, not a build error.
