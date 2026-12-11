@@ -93,6 +93,9 @@ private:
 			void				_ShowReceipt(BNode& node,
 									BEmailMessage& mail);
 			void				_AnswerReceipt(bool send);
+			bool				_InJunk() const;
+			bool				_MayReceiptOnItsOwn(BEmailMessage& mail)
+									const;
 			bool				_ReceiptGoesToSender(BEmailMessage& mail)
 									const;
 

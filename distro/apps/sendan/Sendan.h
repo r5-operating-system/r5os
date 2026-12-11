@@ -127,6 +127,10 @@ void		sendan_apply_toolbar(BView* toolBar);
 // (ReadingView.cpp); Sendan calls it when it quits.
 void		sendan_clean_attachment_cache();
 
+// The rank of a folder by its name (MainWindow.cpp): 0 Inbox, 1 Drafts,
+// 2 Sent, 3 Junk, 4 Trash, 5 any other.
+int32		sendan_folder_rank(const char* name);
+
 
 // The attribute that holds when a message waits to be sent (a time_t,
 // B_TIME_TYPE): mail_daemon sends a pending message that has it only from

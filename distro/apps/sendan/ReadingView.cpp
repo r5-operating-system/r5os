@@ -464,6 +464,52 @@ address_of(const char* text)
 }
 
 
+//! RFC 8098, 2.1: an MDN never answers an MDN, or another report.
+static bool
+is_report(BEmailMessage& mail)
+{
+	BString type(mail.HeaderField("Content-Type"));
+	type.Trim();
+	return type.IFindFirst("multipart/report") == 0;
+}
+
+
+//! Sent by a program, not a person (RFC 3834, 5: Auto-Submitted not "no").
+static bool
+is_automatic(BEmailMessage& mail)
+{
+	BString value(mail.HeaderField("Auto-Submitted"));
+	int32 parameters = value.FindFirst(';');
+	if (parameters >= 0)
+		value.Truncate(parameters);
+	value.Trim();
+	return !value.IsEmpty() && value.ICompare("no") != 0;
+}
+
+
+//! The message is in a Junk or Spam folder (lead review F4).
+bool
+ReadingView::_InJunk() const
+{
+	BEntry entry(&fRef);
+	BEntry parent;
+	char name[B_FILE_NAME_LENGTH];
+	return entry.GetParent(&parent) == B_OK && parent.GetName(name) == B_OK
+		&& sendan_folder_rank(name) == 3;
+}
+
+
+/*!	"Always send" sends on its own only for a message a person sent to
+	this person: not for junk, where a receipt tells a spammer the address
+	works, and not for mail a program sent (lead review F4, 11 Dec 2026).
+*/
+bool
+ReadingView::_MayReceiptOnItsOwn(BEmailMessage& mail) const
+{
+	return _ReceiptGoesToSender(mail) && !is_automatic(mail) && !_InJunk();
+}
+
+
 void
 ReadingView::_ShowReceipt(BNode& node, BEmailMessage& mail)
 {
@@ -473,7 +519,7 @@ ReadingView::_ShowReceipt(BNode& node, BEmailMessage& mail)
 	_SetVisible(fReceiptBox, false);
 	BString notifyTo(mail.HeaderField("Disposition-Notification-To"));
 	notifyTo.Trim();
-	if (notifyTo.IsEmpty())
+	if (notifyTo.IsEmpty() || is_report(mail))
 		return;
 	BString answered;
 	if (node.ReadAttrString(SENDAN_ATTR_RECEIPT, &answered) == B_OK
@@ -495,7 +541,7 @@ ReadingView::_ShowReceipt(BNode& node, BEmailMessage& mail)
 	// that is read already, or that is never marked read, asks (code
 	// review P5, Dec 2026).
 	read_flags flag = B_UNREAD;
-	if (mode == kReceiptAlways && _ReceiptGoesToSender(mail)
+	if (mode == kReceiptAlways && _MayReceiptOnItsOwn(mail)
 		&& sendan_prefs().markRead != kMarkReadNever
 		&& read_read_attr(node, flag) == B_OK && flag != B_READ)
 		return;
@@ -509,7 +555,10 @@ ReadingView::_ShowReceipt(BNode& node, BEmailMessage& mail)
 }
 
 
-//! The receipt goes to one address, the sender's (RFC 8098, 2.1).
+/*!	The receipt goes to one address, the sender's (RFC 8098, 2.1): From,
+	and Return-Path when there is one. An empty Return-Path ("<>") is a
+	bounce or other automatic mail (lead review F4).
+*/
 bool
 ReadingView::_ReceiptGoesToSender(BEmailMessage& mail) const
 {
@@ -524,7 +573,17 @@ ReadingView::_ReceiptGoesToSender(BEmailMessage& mail) const
 		free(addresses.ItemAt(i));
 	notifyTo.Trim();
 	notifyTo.ToLower();
-	return one && !notifyTo.IsEmpty() && notifyTo == address_of(mail.From());
+	if (!one || notifyTo.IsEmpty() || notifyTo != address_of(mail.From()))
+		return false;
+
+	const char* returnPath = mail.HeaderField("Return-Path");
+	if (returnPath != NULL) {
+		BString path(returnPath);
+		path.Trim();
+		if (!path.IsEmpty() && address_of(returnPath) != notifyTo)
+			return false;
+	}
+	return true;
 }
 
 
@@ -543,7 +602,8 @@ ReadingView::MessageRead(const entry_ref& ref)
 		return;
 	BString notifyTo(fMail->HeaderField("Disposition-Notification-To"));
 	notifyTo.Trim();
-	if (notifyTo.IsEmpty() || !_ReceiptGoesToSender(*fMail))
+	if (notifyTo.IsEmpty() || is_report(*fMail)
+		|| !_MayReceiptOnItsOwn(*fMail))
 		return;
 	BString sender = address_of(fMail->From());
 	BMailAccounts accounts;

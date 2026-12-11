@@ -243,6 +243,14 @@ public:
 			BMimeType mime(types[i]);
 			if (!mime.IsInstalled())
 				mime.Install();
+			// A program the person chose stays: only Haiku's default,
+			// Haiku Mail, or none is replaced (lead review F7, 11 Dec
+			// 2026).
+			char preferred[B_MIME_TYPE_LENGTH] = "";
+			if (mime.GetPreferredApp(preferred) == B_OK
+				&& preferred[0] != '\0'
+				&& strcasecmp(preferred, "application/x-vnd.Be-MAIL") != 0)
+				continue;
 			if (mime.SetPreferredApp(kSendanSignature) != B_OK)
 				done = false;
 		}

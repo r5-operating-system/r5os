@@ -268,8 +268,8 @@ thread_key(const MailRecord* record)
 
 // The rank of a folder in the column: Inbox, Drafts, Sent, Junk and Trash
 // first, as the mockup shows them, then the rest by name.
-static int32
-folder_rank(const char* name)
+int32
+sendan_folder_rank(const char* name)
 {
 	const struct { const char* name; int32 rank; } known[] = {
 		{"inbox", 0}, {"in", 0},
@@ -319,7 +319,8 @@ collect_folders(const BPath& root, const BString& prefix,
 		folder.leaf = folder.path.Leaf();
 		folder.label = prefix;
 		folder.label << folder.leaf;
-		folder.rank = prefix.Length() == 0 ? folder_rank(folder.leaf) : 5;
+		folder.rank = prefix.Length() == 0
+			? sendan_folder_rank(folder.leaf) : 5;
 		folders.push_back(folder);
 		BString inner(folder.label);
 		inner << "/";
