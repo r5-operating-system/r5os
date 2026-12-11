@@ -185,8 +185,8 @@ Hub::Hub(Object *parent, int8 hubAddress, uint8 hubPort,
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		// From air/OS (commit 39515d87e1 and earlier). The Intel Comet Lake
-		// PCH xHCI has 18 ports; its last two were ignored (issue #5261).
+		// From jmgasper's fork (air/OS), commit f05c40b74d. The Intel Comet
+		// Lake PCH xHCI has 18 ports; its last two were ignored (#5261).
 		// SPDX-SnippetEnd
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 jmgasper
