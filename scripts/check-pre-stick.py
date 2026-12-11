@@ -87,6 +87,8 @@ LOGIN_SOURCES = (
     ("src/apps/login/LoginWindow.h", "distro/login/LoginWindow.h"),
     ("src/apps/login/R5Desktop.cpp", "distro/login/R5Desktop.cpp"),
     ("src/apps/login/SessionLog.h", "distro/login/SessionLog.h"),
+    ("src/apps/login/SignInClock.cpp", "distro/login/SignInClock.cpp"),
+    ("src/apps/login/SignInClock.h", "distro/login/SignInClock.h"),
     ("src/apps/login/TrayApp.cpp", "distro/login/TrayApp.cpp"),
     ("src/apps/login/main.cpp", "distro/login/main.cpp"),
     ("src/apps/login/AccountAdmin.cpp", "distro/users/AccountAdmin.cpp"),
