@@ -12,8 +12,8 @@
 #   image  copied to the download folder and put in r5-opengl.repo
 #   skia   build-only; unpacked to the Skia staging tree when that is missing
 #   pdfium build-only; unpacked to the PDFium staging tree when that is missing
-#   base   input of a packing script (pack-radv.py, pack-lavapipe.py,
-#          build-vkcube.sh); fetched only when that script runs
+#   base   input of a packing script (build-vkcube.sh; pack-radv.py and
+#          pack-lavapipe.py until Mesa 26); fetched only when that script runs
 #
 # file	sha256	role
 libglvnd-1.7.0-1-x86_64.hpkg	c875fca92691ccf860a8eff57db71526b724c17a0be7882aa8d4d641119182d0	image
@@ -33,8 +33,6 @@ libsdl2-2.32.74-1-x86_64.hpkg	5cf0bf705d931ef18bb85142223eea36f53edec5082b67ca87
 libsdl2_devel-2.32.74-1-x86_64.hpkg	6ee2d56710ce7a6954727c9828c103549a8526096e54d0c36c5d993cf7dc70d7	image
 wpa_supplicant-2.11.r5.8-1-x86_64.hpkg	7506f66ecf445c79896a591262991f7922a42fd6964d8a418fd31259534faacc	image
 skia_devel-158.0-1-x86_64.hpkg	08168e4e8f33695ca4db4baa19a049ad22a6301c33c284815bcf8846e410e0a7	skia
-mesa_radv-25.3.6-10-x86_64.hpkg	818201b7edfd50dcf84b64d60bca819cdc8156066390f9c0d2ddd3b27ada1778	base
-mesa_lavapipe-25.3.6-1-x86_64.hpkg	e7d2a6d2bdb06e956ad6ac0c544a90600c5973bff895b5ee20d1b7436cb08d3f	base
 vulkan_tools-1.4.367-1-x86_64.hpkg	7abe2fa899c79ab59f97ed15897fd2a100b4ae2fa4c76e80714b8db5bf008749	base
 vulkanteapot-1.0.0-1-x86_64.hpkg	edd1b7e05275738700588cb67b7047253d511f976299a1aaeb660af0ab37c99e	base
 vbox_additions-7.2.22-2-x86_64.tar.xz	5490eda11b31b9fe128b72ab2054ee516ff188892911bb069133c133fdf2efb7	vbox

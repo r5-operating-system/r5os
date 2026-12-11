@@ -128,6 +128,8 @@ rm -f "$DL/mesa-25.3.6-1-x86_64.hpkg" "$DL/mesa-25.3.6-2-x86_64.hpkg" "$DL/mesa-
 	"$DL/mesa_radv-25.3.6-3-x86_64.hpkg" "$DL/mesa_radv-25.3.6-4-x86_64.hpkg" "$DL/mesa_radv-25.3.6-5-x86_64.hpkg" "$DL/mesa_radv-25.3.6-6-x86_64.hpkg" "$DL/mesa_radv-25.3.6-7-x86_64.hpkg" "$DL/mesa_radv-25.3.6-8-x86_64.hpkg" "$DL/mesa_radv-25.3.6-9-x86_64.hpkg" "$DL/mesa_radv-25.3.6-10-x86_64.hpkg" "$DL/mesa_radv-25.3.6-11-x86_64.hpkg" "$DL/mesa_radv-25.3.6-12-x86_64.hpkg" "$DL/mesa_radv-25.3.6-13-x86_64.hpkg" \
 	"$DL/mesa_lavapipe-25.3.6-2-x86_64.hpkg" "$DL/mesa_lavapipe-25.3.6-3-x86_64.hpkg" "$DL/mesa_lavapipe-25.3.6-4-x86_64.hpkg" "$DL/mesa_lavapipe-25.3.6-5-x86_64.hpkg" "$DL/mesa_lavapipe-25.3.6-6-x86_64.hpkg" \
 	"$DL/libdrm-2.4.124-1-x86_64.hpkg" "$DL/libdrm-2.4.124-2-x86_64.hpkg" "$DL/libdrm-2.4.124-3-x86_64.hpkg" "$DL/libdrm-2.4.124-4-x86_64.hpkg" \
+	"$DL/libdrm-2.4.124-5-x86_64.hpkg" "$DL/libdrm-2.4.124-6-x86_64.hpkg" "$DL/libdrm-2.4.124-7-x86_64.hpkg" \
+	"$DL/mesa-25.3.6-7-x86_64.hpkg" "$DL/mesa_devel-25.3.6-1-x86_64.hpkg" "$DL/mesa_lavapipe-25.3.6-7-x86_64.hpkg" "$DL/mesa_radv-25.3.6-14-x86_64.hpkg" \
 	"$DL/vulkan_loader-1.4.367-2-x86_64.hpkg" "$DL/vulkan_loader-1.4.367-3-x86_64.hpkg" "$DL/vulkan_loader-1.4.367-4-x86_64.hpkg" \
 	"$DL/vulkan_tools-1.4.367-1-x86_64.hpkg" \
 	"$DL/vulkanteapot-1.0.0-1-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-2-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-3-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-4-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-5-x86_64.hpkg"
@@ -143,12 +145,12 @@ old = (
 )
 new = (
     "\tlibglvnd-1.7.0-1\n"
-    "\tllvm21_runtime-21.1.8-1\n"
-    "\tlibdrm-2.4.124-7\n"
-    "\tmesa-25.3.6-7\n"
-    "\tmesa_devel-25.3.6-1\n"
-    "\tmesa_lavapipe-25.3.6-7\n"
-    "\tmesa_radv-25.3.6-14\n"
+    "\tllvm23_runtime-23.1.6-1\n"
+    "\tlibdrm-2.4.134-1\n"
+    "\tmesa-26.3.2-1\n"
+    "\tmesa_devel-26.3.2-1\n"
+    "\tmesa_lavapipe-26.3.2-1\n"
+    "\tmesa_radv-26.3.2-1\n"
     "\tvulkan_loader-1.4.367-5\n"
     "\tvulkan_tools-1.4.367-2\n"
     "\tvulkanteapot-1.0.0-6\n"
@@ -183,7 +185,7 @@ text = re.sub(r"\tmesa_lavapipe-25\.3\.6-[0-9]+\n", "\tmesa_lavapipe-25.3.6-7\n"
 text = re.sub(r"\tmesa_radv-25\.3\.6-[0-9]+\n", "\tmesa_radv-25.3.6-14\n", text)
 text = re.sub(r"\tvulkan_loader-1\.4\.367-[0-9]+\n", "\tvulkan_loader-1.4.367-5\n",
     text)
-if "\tmesa-25.3.6-7\n" not in text:
+if "\tmesa-25.3.6-7\n" not in text and "\tmesa-26.3.2-1\n" not in text:
     sys.exit("mesa 25.3.6-7 missing from the pin")
 if "\tvulkanteapot-1.0.0-6\n" not in text and "\tvulkanteapot-1.0.0-5\n" not in text and "\tvulkanteapot-1.0.0-4\n" not in text and "\tvulkan_tools-1.4.367-2\n" in text:
     text = text.replace(
@@ -214,8 +216,22 @@ text = text.replace("\tmesa_radv-25.3.6-12\n", "\tmesa_radv-25.3.6-14\n")
 text = text.replace("\tmesa_radv-25.3.6-13\n", "\tmesa_radv-25.3.6-14\n")
 # Any libdrm revision becomes this branch's (2.4.124-7: the fence page).
 text = re.sub(r"\tlibdrm-2\.4\.124-[0-9]+\n", "\tlibdrm-2.4.124-7\n", text)
-if "\tmesa_radv-25.3.6-14\n" not in text:
+if "\tmesa_radv-25.3.6-14\n" not in text and "\tmesa_radv-26.3.2-1\n" not in text:
     sys.exit("mesa_radv 25.3.6-14 missing from the pin")
+# Mesa 26.3.2, libdrm 2.4.134 and LLVM 23 (#5248) replace the 25.3.6 set.
+# The lines above still bring an older pin to 25.3.6 first.
+text = re.sub(r"\tmesa-25\.3\.6-[0-9]+\n", "\tmesa-26.3.2-1\n", text)
+text = re.sub(r"\tmesa_devel-25\.3\.6-[0-9]+\n", "\tmesa_devel-26.3.2-1\n", text)
+text = re.sub(r"\tmesa_lavapipe-25\.3\.6-[0-9]+\n", "\tmesa_lavapipe-26.3.2-1\n",
+    text)
+text = re.sub(r"\tmesa_radv-25\.3\.6-[0-9]+\n", "\tmesa_radv-26.3.2-1\n", text)
+text = re.sub(r"\tlibdrm-2\.4\.124-[0-9]+\n", "\tlibdrm-2.4.134-1\n", text)
+text = re.sub(r"\tllvm21_runtime-21\.1\.8-[0-9]+\n", "\tllvm23_runtime-23.1.6-1\n",
+    text)
+for pinned in ("mesa-26.3.2-1", "mesa_devel-26.3.2-1", "mesa_lavapipe-26.3.2-1",
+        "mesa_radv-26.3.2-1", "libdrm-2.4.134-1", "llvm23_runtime-23.1.6-1"):
+    if "\t%s\n" % pinned not in text:
+        sys.exit("%s missing from the pin" % pinned)
 text = text.replace("\tvulkan_loader-1.4.367-1\n", "\tvulkan_loader-1.4.367-5\n")
 text = text.replace("\tvulkan_loader-1.4.367-2\n", "\tvulkan_loader-1.4.367-5\n")
 text = text.replace("\tvulkan_loader-1.4.367-3\n", "\tvulkan_loader-1.4.367-5\n")
@@ -415,5 +431,5 @@ done
 r5_replace_if_changed "$DL/repo" "$DL/r5-opengl.repo"
 echo "repo $OUT"
 echo "repo $DL/r5-opengl.repo"
-"$REPO_TOOL" list -f "$OUT" | grep -E 'mesa|libglvnd|llvm21' || echo "no mesa 22 in haikuports cache"
+"$REPO_TOOL" list -f "$OUT" | grep -E 'mesa|libglvnd|llvm2[0-9]' || echo "no mesa 22 in haikuports cache"
 "$REPO_TOOL" list -f "$DL/r5-opengl.repo" | sed -n 's/^[[:space:]]*\(.*\.hpkg\)$/\1/p'

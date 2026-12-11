@@ -6,26 +6,33 @@ Vulkan device there.
 
 | Package | What it is |
 |---|---|
-| libdrm 2.4.124 | `libdrm.so.2` and `libdrm_amdgpu.so.1`. AMDGPU ioctls become R5 GPU calls, version `2.4.124-7` (`-5` gated successful ioctl logging behind `gpu_trace`; `-6` is the first package with the phase 2 library changes of 26 Nov, `SYNCOBJ_BATCH` and the cached static info, and adds the fence page; `-7` asks for the fence block again only after `DRM_IOCTL_VERSION`). A decided syncobj wait, a query and a finished `WAIT_CS` are answered from the file's fence page without an ioctl (`R5_GPU_FENCE_PAGE`, `docs/GPU-ARCHITECTURE.md`, "Fence page"); with an older kernel every answer comes from the ioctl as before. A syncobj wait that timed out is printed only with `gpu_trace`. A buffer that asks for VRAM and no longer fits is made in system memory (GTT), as Linux does, within the GTT limit of a quarter of system memory per program |
-| mesa_zink 25.3.6 | EGL vendor. Zink when the GPU's availability bit is set, llvmpipe otherwise; `gpu_opengl false` in the radeon_hd settings turns Zink off (`docs/GPU-OPENGL.md`). `GALLIUM_DRIVER=zink` selects Zink. Provides `mesa` |
-| mesa_lavapipe 25.3.6 | Vulkan software driver |
-| mesa_radv 25.3.6 | `libvulkan_radeon.so` and `add-ons/vulkan/icd.d/radeon_icd.json`, version `25.3.6-14` (rebuilt with `-march=x86-64-v2`, WSI single-lock async Flush/MAILBOX/IMMEDIATE/32-slot fixes, and locked per-handle CPU-map table; carries current stick scripts). RADV presents to a window when the availability bit is set (`gpu_present false` turns it off). Also carries the stick scripts (`check`, `boot-next`, `check-user`) |
+| libdrm 2.4.134 | `libdrm.so.2` and `libdrm_amdgpu.so.1`. AMDGPU ioctls become R5 GPU calls, version `2.4.134-1` (Mesa 26, #5248: `drmGetDeviceFromDevId` finds the render node by `st_rdev`, DRM version 3.59, `GEM_VA` signals its timeline point, stable power state accepted). Before that `2.4.124-7` (`-5` gated successful ioctl logging behind `gpu_trace`; `-6` is the first package with the phase 2 library changes of 26 Nov, `SYNCOBJ_BATCH` and the cached static info, and adds the fence page; `-7` asks for the fence block again only after `DRM_IOCTL_VERSION`). A decided syncobj wait, a query and a finished `WAIT_CS` are answered from the file's fence page without an ioctl (`R5_GPU_FENCE_PAGE`, `docs/GPU-ARCHITECTURE.md`, "Fence page"); with an older kernel every answer comes from the ioctl as before. A syncobj wait that timed out is printed only with `gpu_trace`. A buffer that asks for VRAM and no longer fits is made in system memory (GTT), as Linux does, within the GTT limit of a quarter of system memory per program |
+| mesa_zink 26.3.2 | EGL vendor. Zink when the GPU's availability bit is set, llvmpipe otherwise; `gpu_opengl false` in the radeon_hd settings turns Zink off (`docs/GPU-OPENGL.md`). `GALLIUM_DRIVER=zink` selects Zink. Provides `mesa` |
+| mesa_lavapipe 26.3.2 | Vulkan software driver, version `26.3.2-1`, packed new by `scripts/build-gpu-packages.py` |
+| mesa_radv 26.3.2 | `libvulkan_radeon.so` and `add-ons/vulkan/icd.d/radeon_icd.json`, version `26.3.2-1`, packed new by `scripts/build-gpu-packages.py` with LLVM 23. Before that `25.3.6-14` (rebuilt with `-march=x86-64-v2`, WSI single-lock async Flush/MAILBOX/IMMEDIATE/32-slot fixes, and locked per-handle CPU-map table; carries current stick scripts). RADV presents to a window when the availability bit is set (`gpu_present false` turns it off). Also carries the stick scripts (`check`, `boot-next`, `check-user`) |
 | vulkan_loader 1.4.367 | Khronos loader, built by R5 (`1.4.367-5`, stripped `libvulkan.so`). The loader's device sort is on, so a GPU comes before Lavapipe |
 | VulkanTeapot | Offscreen Newell teapot. `--selftest` prints the device and sample pixels |
 
 RADV is not the default for GC 9.3. The ring, the workload, and compute stay
 off until the radeon_hd driver settings say so.
 
-The package is named `mesa`, version `25.3.6-7`. It provides `mesa`,
+The package is named `mesa`, version `26.3.2-1`. It provides `mesa`,
 `mesa_zink` and `mesa_eglvnd`. `haiku/build/jam/BuildFeatures` fetches
 `file: base mesa`. `mesa-25.3.6-1` to `mesa-25.3.6-5` are not in the pin and
 not in the download directory: they own the same EGL file. `mesa_devel` and `mesa_lavapipe` require
-`mesa == 25.3.6`.
+`mesa == 26.3.2`. The 25.3.6 packages are removed from the download
+directory by `scripts/pin-mesa-packages.sh`.
 
-DRM version reported to RADV is 3.42.0. That is the oldest version
-`ac_gpu_info.c` accepts. Every `drm_minor >= 45` gate in that file stays off,
-including gang submit, GPUVM faults and conformant trunc. Sparse binding
-stays advertised. It is not turned off by lowering this version.
+DRM version reported to RADV is 3.59.0 (#5248). Mesa 26 refuses anything
+older (`AC_AMDGPU_DRM_MINOR` 59 in `amd_family.h`). From 3.59 Mesa assumes
+that new VRAM is cleared, that `VM_ALWAYS_VALID` works and that DEV_INFO
+reports the VGPR count; R5 does all three (the raw VRAM path clears with
+`memset`, Haiku clears GTT pages, R5 never needs a buffer list). Gang submit,
+the GPUVM fault query and the stable power state are no longer gated: gang
+submit is only used with task shaders (GFX10.3 and newer), the fault query
+answers ENOSYS and RADV reports no fault, and the stable power state is
+accepted without a change. 3.65 would turn on user queues; the library stays
+below it. Sparse binding stays advertised.
 
 `GEM_VA` `MAP` with handle 0 is valid only with `AMDGPU_VM_PAGE_PRT`. The
 kernel writes a PRT page-table entry: Linux `AMDGPU_PTE_PRT` is bit 51 on
@@ -71,8 +78,11 @@ named once on stderr. `GEM_MMAP` is one of those: CPU mapping uses `BO_MAP`.
 
 Compute is reported with `available_rings` 0. A command submission whose
 `ip_type` is not GFX, or whose IB flags are not 0, returns EINVAL. VMID 1 is
-one shared address space. `CS` passes `ctx_id`. `GEM_VA` in libdrm 2.4.124
-has no context field, so that call uses context 1. A dependency chunk waits
+one shared address space. `CS` passes `ctx_id`. `GEM_VA` has no context
+field, so that call uses context 1. Its input syncobjs (at most 8) are
+waited for before the call; its `vm_timeline_syncobj_out` is signalled at
+`vm_timeline_point` after it, because the R5 update is done when the call
+returns (Mesa 26 waits on it for drirc `radv_wait_for_vm_map_updates`). A dependency chunk waits
 on that sequence for five seconds and is not dropped. `WAIT_CS` uses the same
 fence wait. The submit wait is five seconds and returns a timeout.
 
@@ -133,9 +143,9 @@ Four log keys, read from the radeon_hd settings file. Errors are always on, and 
 
 `R5_GPU_SELFTEST` (`R5_GPU_OP_BASE + 23`) runs the VMID 1 steps when `gpu_selftest` is true. Otherwise it is `B_NOT_ALLOWED`. The first open of the render node does not run them. Stage U prints the variable MTRRs before the steps and after them. U-self stores eight words on one cached GTT page and one VRAM page, reads them through that pointer and through a second mapping of the same physical page, and stops the series if they differ. A new leaf table is `0x10`. A new directory page is `AMDGPU_PDE_PTE`. An unmap writes `0x10`, and a PRT entry stays. Then U2a-n (VRAM indirect buffer, fresh cached GTT, CPU read without `clflush`), U2a-f (the same read with `clflush`), U2b-n (cached GTT indirect buffer, CPU write without `clflush`, VRAM destination), U4b-pair (VRAM at `0xffff800000001000` and the next page), then VRAM at `0xffffffffffbfd000`, `0xffff800100000000`, `0xffff808000000000`, `0xffff800040000000`, `0xffff800000200000`, low `0x100000`, and U4b. Before each of those submits the four table words are read through a fresh mapping of the table page. There is no write-combined step and no `-lx` step. Each step has its own virtual address. A miss continues. A busy command processor at 5 seconds stops the series. The `clflush` on `CS_SUBMIT` stays. The line before the submit prints the first eight dwords and the physical address of the indirect-buffer page.
 
-These `AMDGPU_INFO` queries stay ENOSYS on purpose. RADV 25.3.6 does not need them to create a device:
+These `AMDGPU_INFO` queries stay ENOSYS on purpose. RADV 26.3.2 does not need them to create a device:
 
-| Query | RADV 25.3.6 |
+| Query | RADV 26.3.2 |
 |---|---|
 | `0x05` `TIMESTAMP` | `query_value` returns 0 |
 | `0x0f` `NUM_BYTES_MOVED` | `query_value` returns 0 |
@@ -157,6 +167,7 @@ POSIX codes are negative. `return -errno` becomes positive. `r == -ETIME`, `-ECA
 |---|---|---|---|
 | `r5_drm_get_devices2` missing directory returns 0 | `vk_instance.c:418` | `< 1` | no. A negated errno was a device count |
 | `r5_drm_get_device2` | device match | `!= 0` and `< 0` in the host test | yes. No `== -E` in Mesa |
+| `r5_drm_get_device_from_devid` | `radv_device.c` `radv_create_winsys`, `radv_physical_device.c` `radv_create_drm_device_locked` | `!= 0` | yes. No `== -E` in Mesa |
 | `r5_bo_cpu_map` / `unmap` | `amdgpu_bo_cpu_map` returns that value. `radv_amdgpu_bo.c:730` tests it with `if (ac_drm_bo_cpu_map(...))` | any non-zero | yes |
 | `drmSyncobjWait` / `TimelineWait` `xf86drm.c:5042` and `:5109` | `vk_drm_syncobj.c` | `== -ETIME` and `errno == ETIME` | no. libdrm keeps `-errno` |
 | `amdgpu_cs.c` submit `== -ENOMEM`, `-ECANCELED`, `-ETIME` | `radv_amdgpu_cs.c:1966`–`:1984` | exact code | no |

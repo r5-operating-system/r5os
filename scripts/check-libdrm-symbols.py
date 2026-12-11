@@ -11,8 +11,8 @@ LIBS = [
     ROOT / "r5-sysroot/lib/libdrm_amdgpu.so.1",
 ]
 BINARIES = [
-    ROOT / "mesa-build/mesa-25.3.6/build-radv/src/amd/vulkan/libvulkan_radeon.so",
-    ROOT / "mesa-build/mesa-25.3.6/build-radv/src/gallium/targets/lavapipe/libvulkan_lvp.so",
+    ROOT / "mesa-build/mesa-26.3.2/build-radv/src/amd/vulkan/libvulkan_radeon.so",
+    ROOT / "mesa-build/mesa-26.3.2/build-radv/src/gallium/targets/lavapipe/libvulkan_lvp.so",
 ]
 
 

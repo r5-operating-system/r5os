@@ -3,9 +3,10 @@ On Haiku that value is positive, so a < 0 test misses the fault query.
 The syncobj helpers return drmIoctl's -1 and are not in this patch.
 libdrm's own return -errno stays, so Mesa's == -ETIME still matches.
 
+diff --git a/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_winsys.c b/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_winsys.c
 --- a/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_winsys.c
 +++ b/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_winsys.c
-@@ -103,7 +103,8 @@ radv_amdgpu_winsys_query_gpuvm_fault(struct radeon_winsys *rws, struct radv_win
+@@ -89,7 +89,8 @@ radv_amdgpu_winsys_query_gpuvm_fault(struct radeon_winsys *rws, struct radv_wins
     int r;
  
     r = ac_drm_query_info(ws->dev, AMDGPU_INFO_GPUVM_FAULT, sizeof(gpuvm_fault), &gpuvm_fault);
