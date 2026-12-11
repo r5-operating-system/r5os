@@ -86,6 +86,8 @@ static const uint32 kMsgWebPage = 'prWP';
 static const uint32 kMsgCancelAll = 'prCA';
 static const uint32 kMsgPause = 'prPs';
 static const uint32 kMsgReload = 'prRL';
+static const uint32 kMsgTrust = 'prTC';
+static const uint32 kMsgTrustConfirmed = 'prTD';
 
 static const char* kPdfDriver = "PDF Writer";
 
@@ -223,6 +225,8 @@ PrinterInfo::StatusLevel() const
 {
 	if (IsPdf())
 		return 0;
+	if (newCertificate.Length() > 0)
+		return 2;
 	if (paused)
 		return 1;
 	if (transport != "IPP" || !checked)
@@ -243,6 +247,8 @@ PrinterInfo::StatusLevel() const
 BString
 PrinterInfo::StatusText() const
 {
+	if (newCertificate.Length() > 0)
+		return B_TRANSLATE("Certificate changed");
 	if (paused)
 		return B_TRANSLATE("Paused");
 	if (IsPdf())
@@ -364,6 +370,20 @@ PrintersPage::PrintersPage(SettingsContext* context)
 	fPause = new BButton("pause", B_TRANSLATE("Pause printing"),
 		new BMessage(kMsgPause));
 	fInk = new BGroupView("ink", B_HORIZONTAL, unit * 14);
+	// An ipps:// printer that shows another certificate than the first
+	// time gets nothing until an administrator trusts the new one.
+	BStringView* certificateText = new BStringView("certificate text",
+		B_TRANSLATE("The printer's security certificate has changed. Nothing "
+			"is sent to it until you trust the new one."));
+	certificateText->SetHighUIColor(B_FAILURE_COLOR);
+	fTrust = new BButton("trust", B_TRANSLATE("Trust new certificate…"),
+		new BMessage(kMsgTrust));
+	fCertificateRow = new BGroupView("certificate", B_HORIZONTAL, unit * 6);
+	fCertificateRow->SetViewColor(fill);
+	BLayoutBuilder::Group<>(fCertificateRow)
+		.Add(certificateText)
+		.AddGlue()
+		.Add(fTrust);
 	fJobs = new JobListView("jobs");
 	fJobs->SetRowButtons(true);
 	fJobsHolder = new BGroupView("jobs holder", B_VERTICAL, 0);
@@ -394,6 +414,7 @@ PrintersPage::PrintersPage(SettingsContext* context)
 			.Add(fWebPage)
 			.Add(fDetailsButton)
 			.End()
+		.Add(fCertificateRow)
 		.Add(fInk)
 		.AddGroup(B_VERTICAL, unit * 4)
 			.AddGroup(B_HORIZONTAL)
@@ -470,7 +491,8 @@ PrintersPage::AttachedToWindow()
 	rgb_color fill = network_box_fill();
 	BView* onFill[] = { fName, fStar, FindView("default star"),
 		FindView("default text"), fModel, fInk, fAlwaysUse, fLastUsed,
-		fDefaultField, FindView("jobs title"), FindView("default title") };
+		fDefaultField, FindView("jobs title"), FindView("default title"),
+		FindView("certificate text") };
 	for (size_t i = 0; i < sizeof(onFill) / sizeof(onFill[0]); i++) {
 		if (onFill[i] == NULL)
 			continue;
@@ -496,6 +518,7 @@ PrintersPage::AllAttached()
 	fRename->SetTarget(this);
 	fDriver->SetTarget(this);
 	fRemove->SetTarget(this);
+	fTrust->SetTarget(this);
 	fAlwaysUse->SetTarget(this);
 	fLastUsed->SetTarget(this);
 	fDefaultMenu->SetTargetForItems(this);
@@ -639,6 +662,9 @@ PrintersPage::_ReadPrinters()
 		info->paused = node.ReadAttr(R5_PSRV_PRINTER_ATTR_PAUSED, B_INT32_TYPE,
 			0, &paused, sizeof(paused)) == sizeof(paused) && paused != 0;
 		node.ReadAttrString(R5_PSRV_PRINTER_ATTR_REASONS, &info->reasons);
+		node.ReadAttrString(R5_PSRV_PRINTER_ATTR_CERT, &info->certificate);
+		node.ReadAttrString(R5_PSRV_PRINTER_ATTR_CERT_NEW,
+			&info->newCertificate);
 		attr_info attrInfo;
 		if (node.GetAttrInfo(R5_PSRV_PRINTER_ATTR_IPP, &attrInfo) == B_OK
 			&& attrInfo.size > 0 && attrInfo.size < 1024 * 1024) {
@@ -797,6 +823,7 @@ PrintersPage::_ShowSelected()
 	fName->SetText(have ? info->name.String() : B_TRANSLATE("No printer"));
 	fModel->SetText(have ? info->Model().String() : "");
 	set_hidden(fStar, !have || !info->isDefault);
+	set_hidden(fCertificateRow, !have || info->newCertificate.Length() == 0);
 	_ShowInk(info);
 	fDetailsButton->SetEnabled(have);
 	fTestPage->SetEnabled(have);
@@ -887,6 +914,8 @@ PrintersPage::_SyncLock()
 	fDriver->SetEnabled(admin && info != NULL && !info->IsPdf());
 	fRemove->SetEnabled(admin && info != NULL && !info->IsPdf());
 	fPause->SetEnabled(admin && info != NULL && !info->IsPdf());
+	fTrust->SetEnabled(admin && info != NULL
+		&& info->newCertificate.Length() > 0);
 }
 
 
@@ -954,6 +983,14 @@ PrintersPage::_Details()
 	BString location = info->ipp.GetString("printer-location", "");
 	if (location.Length() > 0)
 		text << B_TRANSLATE("Location:") << " " << location << "\n";
+	if (info->certificate.Length() > 0) {
+		text << B_TRANSLATE("Certificate:") << " " << info->certificate
+			<< "\n";
+	}
+	if (info->newCertificate.Length() > 0) {
+		text << B_TRANSLATE("New certificate, not trusted:") << " "
+			<< info->newCertificate << "\n";
+	}
 	BAlert* alert = new BAlert(B_TRANSLATE("Details"), text.String(),
 		B_TRANSLATE("OK"));
 	alert->Go(NULL);
@@ -981,6 +1018,32 @@ PrintersPage::_Remove(bool confirmed)
 		message->AddString("name", info->name);
 		alert->Go(new BInvoker(message, this));
 	}
+}
+
+
+/*!	Asks before an administrator trusts a changed certificate: the old and
+	the new fingerprint, so it can be compared with the printer's own page.
+*/
+void
+PrintersPage::_TrustCertificate()
+{
+	PrinterInfo* info = _Selected();
+	if (info == NULL || !_Admin() || info->newCertificate.Length() == 0)
+		return;
+	BString text;
+	text.SetToFormat(B_TRANSLATE("%s shows another security certificate "
+		"than before. This happens after a firmware update or a reset, but "
+		"it can also mean that someone on the network is in between. Only "
+		"trust it if you expect the change."), info->name.String());
+	text << "\n\n" << B_TRANSLATE("Before:") << " " << info->certificate
+		<< "\n" << B_TRANSLATE("Now:") << " " << info->newCertificate;
+	BAlert* alert = new BAlert(B_TRANSLATE("Trust new certificate"),
+		text.String(), B_TRANSLATE("Cancel"), B_TRANSLATE("Trust"), NULL,
+		B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+	alert->SetShortcut(0, B_ESCAPE);
+	BMessage* message = new BMessage(kMsgTrustConfirmed);
+	message->AddString("name", info->name);
+	alert->Go(new BInvoker(message, this));
 }
 
 
@@ -1090,6 +1153,25 @@ PrintersPage::MessageReceived(BMessage* message)
 		case kMsgRemove:
 			_Remove(false);
 			return;
+
+		case kMsgTrust:
+			_TrustCertificate();
+			return;
+
+		case kMsgTrustConfirmed:
+		{
+			if (message->GetInt32("which", 0) != 1)
+				return;
+			BMessage request(R5_PSRV_TRUST_CERTIFICATE);
+			request.AddString("name", message->GetString("name", ""));
+			status_t status = _Send(request);
+			if (status != B_OK) {
+				_Error(B_TRANSLATE("The new certificate could not be trusted."),
+					status);
+			}
+			_Reload();
+			return;
+		}
 
 		case kMsgRemoveConfirmed:
 		{

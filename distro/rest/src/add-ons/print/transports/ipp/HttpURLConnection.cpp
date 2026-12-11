@@ -166,8 +166,9 @@ void HttpURLConnection::connect()
 		const char *scheme = url.Protocol();
 		if (!stricmp(scheme, "ipps") || !stricmp(scheme, "https")) {
 			char error[256];
-			SocketLayer *layer = ipp_tls_connect(url.Host(), port, error,
-				sizeof(error));
+			SocketLayer *layer = ipp_tls_connect(url.Host(), port,
+				__printer_folder.empty() ? NULL : __printer_folder.c_str(),
+				error, sizeof(error));
 			__sock = new Socket(layer);
 			if (layer == NULL) {
 				__error_msg = error;
@@ -183,6 +184,15 @@ void HttpURLConnection::connect()
 		}
 	}
 }
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void HttpURLConnection::setPrinterFolder(const char *folder)
+{
+	__printer_folder = folder != NULL ? folder : "";
+}
+// SPDX-SnippetEnd
 
 const char *HttpURLConnection::getContentType()
 {

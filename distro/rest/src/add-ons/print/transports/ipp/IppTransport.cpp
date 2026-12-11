@@ -11,6 +11,11 @@
 #include <DataIO.h>
 #include <Directory.h>
 #include <Message.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Path.h>
+// SPDX-SnippetEnd
 #include <Url.h>
 
 #include <pwd.h>
@@ -142,6 +147,15 @@ IppTransport::~IppTransport()
 
 		BUrl url(__url, true);
 		IppURLConnection conn(url);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The spool file lies in the printer's folder, where an ipps://
+		// printer's certificate is kept (ipp_tls_connect()).
+		BPath folder;
+		if (BPath(__file).GetParent(&folder) == B_OK)
+			conn.setPrinterFolder(folder.Path());
+// SPDX-SnippetEnd
 		conn.setIppRequest(request);
 		conn.setRequestProperty("Connection", "close");
 
@@ -165,7 +179,14 @@ IppTransport::~IppTransport()
 			error_msg = conn.getResponseMessage();
 		} else {
 			__error = true;
-			error_msg = "cannot connect to the IPP server.";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The reason, when the connection gave one (a changed
+			// certificate, for example).
+			error_msg = conn.getLastError()[0] != '\0' ? conn.getLastError()
+				: "cannot connect to the IPP server.";
+// SPDX-SnippetEnd
 		}
 	}
 

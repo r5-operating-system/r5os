@@ -240,7 +240,8 @@ R5PrinterStatus::_Check()
 
 
 /*static*/ status_t
-R5PrinterStatus::ReadAttributes(const char* url, BMessage& ipp)
+R5PrinterStatus::ReadAttributes(const char* url, BMessage& ipp,
+	const char* folder)
 {
 	BUrl address(url, true);
 	if (!address.IsValid() || !address.HasHost())
@@ -263,6 +264,7 @@ R5PrinterStatus::ReadAttributes(const char* url, BMessage& ipp)
 	request->setDelimiter(IPP_END_OF_ATTRIBUTES_TAG);
 
 	IppURLConnection connection(address);
+	connection.setPrinterFolder(folder);
 	connection.setIppRequest(request);
 	connection.setRequestProperty("Connection", "close");
 	if (connection.getResponseCode() != HTTP_OK)
@@ -281,7 +283,8 @@ R5PrinterStatus::_Poll(const BString& name, const BString& folder,
 	const BString& url)
 {
 	BMessage ipp;
-	bool reachable = ReadAttributes(url.String(), ipp) == B_OK;
+	bool reachable = ReadAttributes(url.String(), ipp, folder.String())
+		== B_OK;
 
 	BNode node(folder.String());
 	if (node.InitCheck() != B_OK)
