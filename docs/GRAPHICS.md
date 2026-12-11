@@ -290,6 +290,62 @@ The GDS switch, the PASID mapping and the SPM VMID update are the VMID-switch pa
 
 `FENCE_WAIT` waits on the sequence `CS_SUBMIT` returned. The K1 interrupt in `GFX9 kernel on GC 9.3 (fixed)` is a different fence and stays as it is. Stick 19 has no source 184. The SAM teapot's wait returned. The wait after the U2d hang did not: `seen` stayed 37 and the watchdog fired.
 
+## Intel fence on Gen 9 (draft)
+
+Step I1b of `docs/design/INTEL-GPU-PLAN.md`. The X1's Comet Lake GT2 (`8086:9b41`, graphics version 9) wakes its render engine and lands one fence. It is off unless `/boot/system/settings/kernel/drivers/intel_extreme` says `intel_fence true`; that switch turns `intel_ring` on with it (no legacy ring, no 2D or overlay hooks, I1a). `boot-next intel` writes it for the next boot. Only GPUs in the table in `intel_gpu_device.cpp` get it, and only graphics version 9. Nothing here is booted yet: this section is the contract the first X1 boot checks.
+
+The code is `intel_gpu_*.cpp` in the `intel_extreme` kernel driver. The values come from the X1 trace of 11 Dec 2026 (`generated/trace-x1-gpu-1`, local) and from Linux 6.18 i915 (MIT); each file names the i915 functions it follows. It runs once, when `intel_extreme` opens the device, after the display interrupt and its MSI vector are installed.
+
+1. One aperture allocation of 37 pages, physically contiguous, bound in the global GTT by R5's `intel_gart` (fixed for Gen 8 and later in the same change: 8-byte entries at the middle of BAR 0). Pages: engine status page, 22 context pages, a 16 KiB ring, the indirect context batch, a GT scratch page, the null render state, R5's batch, the target page, and a 4-level PPGTT scratch chain.
+2. Forcewake: reset `0xffff0000` to render `0xa278`, GT `0xa188` and media `0xa270`; then GT, render, media each wait for a clear ack, write `0x00010001` and wait for the ack (`0x130044`, `0xd84`, `0xd88`, 50 ms). Held until the end.
+3. Reset as at Linux probe: `HWSTAM` ~0 on the four engines, the error registers cleared, `RING_RESET_CTL` request and ready on the four engines, `GDRST` `0x941c` = 1 twice, release. GT interrupts off (IMR ~0, IER 0, IIR twice, banks 0 to 3). `0x101008` = 1. PAT `0x40e0` = `0x00030907`, `0x40e4` = `0x3b2b1b0b`. The second reset also stops the four engines (`MI_MODE` stop, wait for idle), resets the GuC domain (`GDRST` = `0x20`) and writes the CSB pointers `0xffff0505`.
+4. GT workarounds, then read back: MCR steering from the fuses, `GAM_ECOCHK` bit 25, `0x4ab0` bit 18, `MMCD_MISC_CTRL` bits 31 and 27, `UCGCTL4` bit 14; `0x4dd4` = `0x67f1427f`, `0x4080` |= `0xf`, `0x4024` = `0xf0007fff`.
+5. Render engine workarounds and whitelist, then read back: `0x20d4` = `0x00040004`, `0x20e0` = `0x40004000`, `0xb004` bit 7, `0xb008` bit 0 cleared, `0xb118` bit 21 set and bit 22 cleared, `0xb11c` bit 2 set and bit 8 cleared; `RING_FORCE_TO_NONPRIV` `0x24d0`… = `0x2248`, `0x2580`, `0x7014`, `0x7304`, `0x10002349`, then `0x2094` in the other seven slots.
+6. MOCS and L3CC, then read back: 64 entries for each of render `0xc800`, video `0xc900`, video enhancement `0xcb00` and blitter `0xcc00` (entry 0 `0x09`, entry 2 `0x3b`, entry 63 `0x37`, the rest `0x30`); 32 L3CC words at `0xb020` (`0x00300010`, then `0x00300030`, last `0x00100030`), written before and after the MOCS tables.
+7. The context: the register state page laid out as `gen9_rcs_offsets`, restore inhibited, the PML4 in PDP0, the indirect context batch (`gen9_init_indirectctx_bb()`, 64 bytes) and its offset `0x980`, `STOP_RING` cleared, `R_PWR_CLK_STATE` from the fuses (`0x80000088` with 8 EUs per subslice).
+8. The ring, one request: invalidate (null PIPE_CONTROL, then the invalidate PIPE_CONTROL), the initial breadcrumb, the ten context workarounds in one LRI between two barriers, the null render state batch (Intel's `gen9_renderstate.c`, relocated), R5's batch (`MI_STORE_DWORD_IMM` of `0xDEADBEEF` into the target page), the final breadcrumb (PIPE_CONTROL write of seqno 1 into status page byte `0x100`), `MI_USER_INTERRUPT`, the preemption busywait. Tail `0x180`.
+9. Engine start in the trace's order: `RING_IMR` `0xfffff6f7`, `HWSTAM` ~0, `RING_MODE` `0x80008000`, `MI_MODE` `0x01000000`, `HWS_PGA`, then `EMR` ~0, `EIR` ~0, `ESR` read, `EMR` ~1. GT interrupts on: IER `0x09090909` and IMR `0xf6f6f6f6` on banks 0 and 1, bank 2 off, bank 3 `0x909` / `0xfffff6f6`. The user interrupt is unmasked in `RING_IMR` (`0xfffff6f6`).
+10. ELSP `0x2230`: 0, 0, `0x20`, then the descriptor (context GGTT address | `0x31d`: valid, 64-bit, privileged, force restore, normal priority).
+11. Wait up to 500 ms for seqno 1 in the status page; the MSI handler counts the user interrupt and wakes the waiter. Then up to 50 ms for the context to go idle. `RING_IMR` back to `0xfffff6f7`, GT interrupts off, forcewake released.
+
+The syslog lines, all starting `intel_fence:`:
+
+| Line | PASS means |
+|---|---|
+| `forcewake: PASS` | GT, render and media acked |
+| `reset: PASS` | every `GDRST` cleared in time |
+| `workarounds: PASS` | the GT, GTT and render workarounds and the twelve whitelist slots read back as written |
+| `mocs: PASS` | 256 MOCS entries and 32 L3CC words read back |
+| `context: PASS` | the seqno landed, the CSB shows idle-to-active and active-to-idle, and the saved ring head equals the tail |
+| `scratch 0xDEADBEEF: PASS` | the target page holds `0xDEADBEEF` |
+| `MSI breadcrumb: PASS` | the seqno landed, the interrupt is MSI and at least one render user interrupt arrived |
+| `result PASS` | all of the above |
+
+When the seqno does not land, the engine registers go into the syslog (`rcs0 state (fence timeout)`), the GT is reset as in step 3 and its interrupts masked, and the line `timeout: GT reset, display untouched` follows. The display engine is not in those reset domains, so the desktop goes on. At the last close of the device the driver resets the GT again and frees the pages.
+
+### Compared with the Linux trace
+
+Every GT register write Linux makes from probe to its first fence, against R5's path.
+
+| Linux (trace order) | R5 | Why different |
+|---|---|---|
+| Forcewake reset twice, GT, then render and media | Same, reset once | One reset write per domain is the documented step; the second is Linux's own re-init path |
+| Forcewake released and taken again between stages | Held for the whole stage | One short stage; nothing else runs on the GT |
+| `CTC_MODE` read, `PCODE` mailbox, `PMINTRMSK`, RC6 and RPS writes | Not done | Power management is step I6 (risk 7); the GPU runs at its boot clock |
+| `0x9044` (FBC) | Not done | Display, not render |
+| Fence registers `0x100000`… cleared | Not done | R5 uses no tiled aperture fences |
+| Sanitize reset, then the reset with stop, GuC and CSB | Same, in that order | — |
+| GT IRQ off, `0x101008`, PAT | Same values | — |
+| GT and GTT workarounds, verify | Same values, R5 also verifies the GTT ones | Readback is the done-check |
+| L3CC at GT init and at engine init | Same | — |
+| MOCS for all four engines | Same | The other engines are not started, but their tables are written as Linux does |
+| Render whitelist | Same; the other engines' whitelists not written | Those engines are not started (#5282) |
+| Kernel context submitted first (`0xfffe651d`, high priority), then the record-defaults context (`0xfffc231d`) | One context, made like the record-defaults one, normal priority | The first fence needs one context; a kernel context comes with the render node (I2b) |
+| Context objects at the top of the GGTT | In the aperture range, where `intel_gart` hands them out | Global GTT through `intel_gart` (plan, decision on the GTT) |
+| Breadcrumb into a timeline page | Into the engine status page's seqno slot (`0x100`) | No timelines yet |
+| Other engines started (`bcs0`, `vcs0`, `vecs0`) | Not started | Not needed for the fence |
+| Driver keeps GT interrupts on | GT interrupts off after the test | No waiter after the test; I2b turns them on with the render node |
+
 ## Known GFX9 differences
 
 `MC_VM_MX_L1_TLB_CNTL` keeps `ECO_BITS`. Linux writes 0 in those bits. The boot that landed the fence left the register at `0x3d59`, so those bits stay.

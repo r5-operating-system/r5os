@@ -12,6 +12,14 @@ KernelAddon intel_extreme :
 	device.cpp
 	intel_extreme.cpp
 	power.cpp
+	intel_gpu_device.cpp
+	intel_gpu_execlists.cpp
+	intel_gpu_fence.cpp
+	intel_gpu_forcewake.cpp
+	intel_gpu_irq.cpp
+	intel_gpu_ppgtt.cpp
+	intel_gpu_reset.cpp
+	intel_gpu_workarounds.cpp
 
 	kernel_cpp.cpp
 	: libgraphicscommon.a
