@@ -82,6 +82,7 @@
 #include <ToolButton.h>
 #include <WindowEffects.h>
 
+#include <MenuPrivate.h>
 #include <mail_util.h>
 
 #include <algorithm>
@@ -675,9 +676,12 @@ MainWindow::MainWindow(const BMessage& settings)
 	float fieldBox = fSearch->MinSize().height - 2 * floorf(2 * u + 0.5f);
 	float extra = fieldBox - scopeBar->MinSize().height;
 	if (extra > 0) {
+		// BMenu's item margins are protected; Tracker (IconMenuItem.cpp)
+		// and Deskbar (ExpandoMenuBar.cpp) reach them through MenuPrivate.
+		BPrivate::MenuPrivate scopePrivate(scopeBar);
 		float left, top, right, bottom;
-		scopeBar->GetItemMargins(&left, &top, &right, &bottom);
-		scopeBar->SetItemMargins(left, top + floorf(extra / 2), right,
+		scopePrivate.GetItemMargins(&left, &top, &right, &bottom);
+		scopePrivate.SetItemMargins(left, top + floorf(extra / 2), right,
 			bottom + ceilf(extra / 2));
 	}
 	BAlignment centred(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_VERTICAL_CENTER);
