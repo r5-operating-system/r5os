@@ -13,6 +13,8 @@ SubDirHdrs $(ippDir) ;
 SubDirHdrs $(sharedDir) ;
 SEARCH_SOURCE += $(ippDir) $(sharedDir) ;
 SubDirC++Flags -Wno-format-overflow ;
+# libroot: <SHA256.h> for an ipps:// printer's certificate (IppTls.cpp).
+UsePrivateHeaders libroot ;
 # SPDX-SnippetEnd
 
 AddResources print_server :

@@ -9,6 +9,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - Printing: trust an ipps:// printer's certificate on first use
+
+- **Problem:** R5's IPP transport accepted every certificate from an `ipps://` printer (issue #5272). The connection was encrypted but not authenticated: someone who could get in between could read or change a job. The lead's review of the IPPEverywhere port (#5270) found it. The same code also connected inside the `BSecureSocket` constructor, before `PrinterSecureSocket::CertificateVerificationFailed()` was in place, so BSecureSocket's default refused every self-signed printer: `ipps://` could not have worked with such a printer.
+- **What changed:**
+  - `ipp_tls_connect()` takes the printer's folder and connects after the socket is made. The first certificate a printer shows is kept as `r5:cert` on its folder. A different one later is refused and kept as `r5:cert-new`; the job fails with a message that points to Settings › Printers, and syslog says so. A certificate that a certificate authority vouches for is accepted as before. Without a folder (a printer being added) the certificate is accepted and nothing is kept.
+  - `HttpURLConnection` gets `setPrinterFolder()` (the header is now in `distro`). The transport takes the folder from its spool file, the status poller from the printer it polls. The transport's message shows the connection's own reason instead of "cannot connect to the IPP server." when there is one.
+  - New request `R5_PSRV_TRUST_CERTIFICATE` (administrator): `r5:cert-new` becomes `r5:cert`, and waiting jobs are looked at again.
+  - Settings › Printers: "Certificate changed" on the card, a line with "Trust new certificate…" (gray until the lock is open) that asks with the old and the new fingerprint, and both fingerprints in Details.
+  - `docs/PRINTERS.md`, "Printer certificates".
+- **Limits:** the fingerprint is SHA-256 of the certificate as `BCertificate::String()` prints it, because `BCertificate` gives no access to the encoded certificate; it is not the number a browser or the printer's web page shows. The transport's error text is not translated, like its other messages. The new strings of the page are not in the catalogs yet.
+- **Tested:** not built with jam, not run. Each changed file compiles with the Haiku x86_64 cross compiler against the shared tree's headers, with the overlay laid over a copy (`-Wall`, no warnings from these files). No printer with TLS was tried; QEMU usernet has none.
+
 ## 2026-12-11 - Sendan and the mail stack: the lead's review of #5230 (F1 to F8)
 
 - **Problem:** the lead's review of #5230 (`generated/REVIEW-5230-SENDAN.md`) found eight problems in the review fixes of 10 Dec.

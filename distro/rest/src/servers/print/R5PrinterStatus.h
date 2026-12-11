@@ -35,9 +35,12 @@ public:
 	virtual	void				MessageReceived(BMessage* message);
 
 	// Asks one printer for its attributes (Get-Printer-Attributes). B_OK
-	// with "ipp" filled when the printer answered.
+	// with "ipp" filled when the printer answered. "folder" is the printer's
+	// folder, where an ipps:// printer's certificate is kept; NULL for a
+	// printer that is not added yet.
 	static	status_t			ReadAttributes(const char* url,
-									BMessage& ipp);
+									BMessage& ipp,
+									const char* folder = NULL);
 
 private:
 			void				_Check();
