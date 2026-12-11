@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - Input: the pad blocker and a newly plugged touchpad follow the person on screen (#5195)
+
+- **Problem:** after #5194 the touchpads got the touchpad settings of the person on screen when that person changed, but two things still read root's `Touchpad_settings`: the pad blocker filter (`padblocker`), which read its threshold once when input_server started, and a touchpad that started later (plugged in, or woken), which read the file itself in `MouseDevice::_ControlThread()` until the next change of person.
+- **What changed:** input_server keeps the touchpad settings it gave the touchpads last (`_SetTouchpadSettings()`): uid 0's from its start, the person's at every change (`_ApplyTouchpadSettings()`), and the ones the Input preference sends with `B_SET_TOUCHPAD_SETTINGS`. Two private exports, next to the screen saver's, hand them out: `_r5_input_server_touchpad_settings()` (a copy, under a lock) for the mouse add-on, which uses it in place of the file for a touchpad that starts, and `_r5_input_server_padblocker_threshold()` (an atomic) for the filter. The filter is copied into `distro/rest/src/add-ons/input_server/filters/padblocker`. It reads the threshold at every touchpad click, so it follows the person and the Input preference without a restart. Without a value the default of the Input preference applies (`kDefaultTouchpadSettings`). `docs/MULTIUSER.md` says so.
+- **Limits:** the pad blocker no longer reads the old 28-byte settings format; such a file already gives the defaults to the touchpads since #5194.
+- **Tested:** not compiled, no QEMU run (lead's build).
+
 ## 2026-12-11 - Sign in: the clock follows the 12/24-hour setting from Locale (#5221)
 
 - **Problem:** the clock on Sign in and on the lock screen was always 24-hour (`strftime("%H:%M")`), so it could show 21:15 while the Deskbar clock showed 9:15 PM.

@@ -61,6 +61,16 @@
 #endif
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// input_server's (InputServer.cpp, #5195): the touchpad settings of the
+// person on screen, else uid 0's. input_server runs as uid 0, so its own
+// settings folder is not the person's.
+extern "C" status_t _r5_input_server_touchpad_settings(BMessage* settings);
+// SPDX-SnippetEnd
+
+
 const static uint32 kMouseThreadPriority = B_FIRST_REAL_TIME_PRIORITY + 4;
 const static char* kMouseDevicesDirectory = "/dev/input/mouse";
 const static char* kTouchpadDevicesDirectory = "/dev/input/touchpad";
@@ -360,26 +370,17 @@ MouseDevice::_ControlThread()
 		TRACE("is touchpad %s\n", fPath.String());
 		fIsTouchpad = true;
 
-		touchpad_settings settings;
-		settings = kDefaultTouchpadSettings;
-
-		BPath path;
-		status_t status = _GetTouchpadSettingsPath(path);
-		BFile settingsFile(path.Path(), B_READ_ONLY);
-
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The settings input_server gave the touchpads last: those of the
+		// person on screen (#5195). Missing fields keep the defaults.
 		BMessage settingsMsg;
-		status = settingsMsg.Unflatten(&settingsFile);
-		if (status != B_OK) {
-			off_t size;
-			settingsFile.Seek(0, SEEK_SET);
-			if (settingsFile.GetSize(&size) == B_OK && size == 28) {
-				if (settingsFile.Read(&settings, 20) != 20)
-					TRACE("failed to load old settings\n");
-			} else
-				TRACE("failed to load settings\n");
-			fTouchpadMovementMaker.SetSettings(settings);
-		} else
+		if (_r5_input_server_touchpad_settings(&settingsMsg) == B_OK)
 			_UpdateTouchpadSettings(&settingsMsg);
+		else
+			fTouchpadMovementMaker.SetSettings(kDefaultTouchpadSettings);
+// SPDX-SnippetEnd
 
 		fTouchpadMovementMaker.SetSpecs(touchpadSpecs);
 	}
