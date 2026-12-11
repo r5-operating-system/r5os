@@ -78,6 +78,7 @@
 #include <SourceListView.h>
 #include <SummaryListView.h>
 #include <TextField.h>
+#include <TextView.h>
 #include <ToolButton.h>
 #include <WindowEffects.h>
 
@@ -663,9 +664,30 @@ MainWindow::MainWindow(const BMessage& settings)
 	scopeMenu->AddItem(fSearchAllItem = new BMenuItem(B_TRANSLATE("All mail"),
 		new BMessage(kMsgSearchScope)));
 	fSearchScope = new BMenuField("search scope", NULL, scopeMenu);
+	// One height for the field and the menu, both centred in the row (lead
+	// review of the search row, 11 Dec 2026). The compact BTextField is the
+	// height libr5ui gives a field beside a menu on a Settings page; the
+	// menu's item margins grow it to the same box. BTextField keeps a focus
+	// ring of floorf(2 * u + 0.5) inside its frame, BMenuField a margin of
+	// 2 (kVMargin), so the visible boxes are the frames less those.
+	fSearch->SetCompact(true);
+	BMenuBar* scopeBar = fSearchScope->MenuBar();
+	float fieldBox = fSearch->MinSize().height - 2 * floorf(2 * u + 0.5f);
+	float extra = fieldBox - scopeBar->MinSize().height;
+	if (extra > 0) {
+		float left, top, right, bottom;
+		scopeBar->GetItemMargins(&left, &top, &right, &bottom);
+		scopeBar->SetItemMargins(left, top + floorf(extra / 2), right,
+			bottom + ceilf(extra / 2));
+	}
+	BAlignment centred(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_VERTICAL_CENTER);
+	fSearch->SetExplicitAlignment(centred);
+	fSearchScope->SetExplicitAlignment(
+		BAlignment(B_ALIGN_RIGHT, B_ALIGN_VERTICAL_CENTER));
+	// No inset at the sides: the field starts where the list starts and the
+	// menu ends where the list ends.
 	BGroupView* searchRow = new BGroupView(B_HORIZONTAL, roundf(6 * u));
-	searchRow->GroupLayout()->SetInsets(roundf(6 * u), roundf(5 * u),
-		roundf(6 * u), roundf(5 * u));
+	searchRow->GroupLayout()->SetInsets(0, roundf(5 * u), 0, roundf(5 * u));
 	searchRow->AddChild(fSearch);
 	searchRow->AddChild(fSearchScope);
 	fSearchSource.kind = kSourceQuery;
@@ -2185,7 +2207,11 @@ MainWindow::MessageReceived(BMessage* message)
 			_Search();
 			break;
 		case kMsgFocusSearch:
+			// From the menu, the shortcut, or the application (hey Sendan
+			// 'Sfsr'): typed text goes only to the active window.
+			Activate();
 			fSearch->MakeFocus(true);
+			fSearch->TextView()->SelectAll();
 			break;
 		case kMsgMoveTo:
 		{
