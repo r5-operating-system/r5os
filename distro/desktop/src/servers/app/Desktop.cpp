@@ -102,8 +102,10 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <pwd.h>
+#include <stdlib.h>
 
 #include <DataIO.h>
+#include <image.h>
 #include <R5Admin.h>
 #include <String.h>
 // SPDX-SnippetEnd
@@ -483,7 +485,23 @@ KeyboardFilter::Filter(BMessage* message, EventTarget** _target,
 		if (key == 0x01 && (modifiers & B_COMMAND_KEY) != 0
 			&& (modifiers & B_CONTROL_KEY) != 0
 			&& (modifiers & B_SHIFT_KEY) != 0) {
-			system("screenmode --fall-back &");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// app_server is uid 0: screenmode by its full path, without a
+			// shell or a PATH lookup, and not waited for, as "&" did
+			// (installer security audit L7, no system() in root programs).
+			BPath screenmode;
+			if (find_directory(B_SYSTEM_BIN_DIRECTORY, &screenmode) == B_OK
+				&& screenmode.Append("screenmode") == B_OK) {
+				const char* args[] = { screenmode.Path(), "--fall-back",
+					NULL };
+				thread_id thread = load_image(2, args,
+					(const char**)environ);
+				if (thread >= 0)
+					resume_thread(thread);
+			}
+// SPDX-SnippetEnd
 			return B_SKIP_MESSAGE;
 		}
 
