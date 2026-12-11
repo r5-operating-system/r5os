@@ -18,6 +18,7 @@
 #include <Key.h>
 #include <KeyStore.h>
 #include <Locker.h>
+#include <Looper.h>
 #include <NodeMonitor.h>
 #include <OS.h>
 #include <Path.h>
@@ -34,6 +35,7 @@
 #include <new>
 #include <stdlib.h>
 #include <string.h>
+#include <vector>
 
 
 using namespace BOnlineKit;
@@ -731,6 +733,135 @@ BOnlineAccountRoster::RemoveAccount(const char* id)
 }
 
 
+namespace {
+
+
+/*!	Every save replaces the list with a new file (r5_admin_replace_file()),
+	which a watch on the file would not follow. One looper per team watches
+	the list's folder and sends each target the message StartWatching()
+	promised when it shipped: B_NODE_MONITOR with B_STAT_CHANGED for the
+	list (lead review F1, 11 Dec 2026).
+*/
+class ListWatcher : public BLooper {
+public:
+	ListWatcher(const BPath& list)
+		:
+		BLooper("online accounts watcher"),
+		fList(list)
+	{
+	}
+
+	status_t Watch()
+	{
+		BPath folder;
+		status_t status = fList.GetParent(&folder);
+		if (status == B_OK)
+			status = BNode(folder.Path()).GetNodeRef(&fFolder);
+		if (status == B_OK)
+			status = watch_node(&fFolder, B_WATCH_DIRECTORY, this);
+		return status;
+	}
+
+	void Unwatch()
+	{
+		stop_watching(this);
+	}
+
+	// Called with the looper locked.
+	void AddTarget(const BMessenger& target)
+	{
+		fTargets.push_back(target);
+	}
+
+	// Called with the looper locked; returns how many targets are left.
+	size_t RemoveTarget(const BMessenger& target)
+	{
+		for (size_t i = 0; i < fTargets.size(); i++) {
+			if (fTargets[i] == target) {
+				fTargets.erase(fTargets.begin() + i);
+				break;
+			}
+		}
+		return fTargets.size();
+	}
+
+	virtual void MessageReceived(BMessage* message)
+	{
+		if (message->what != B_NODE_MONITOR) {
+			BLooper::MessageReceived(message);
+			return;
+		}
+
+		// Only the list itself: the temporary file of a save is created
+		// and renamed in the same folder.
+		int32 opcode = message->GetInt32("opcode", 0);
+		if (opcode != B_ENTRY_CREATED && opcode != B_ENTRY_REMOVED
+			&& opcode != B_ENTRY_MOVED)
+			return;
+		const char* name = message->GetString("name", "");
+		const char* fromName = message->GetString("from name", "");
+		if (strcmp(name, fList.Leaf()) != 0
+			&& strcmp(fromName, fList.Leaf()) != 0)
+			return;
+
+		BMessage notice(B_NODE_MONITOR);
+		notice.AddInt32("opcode", B_STAT_CHANGED);
+		node_ref node;
+		if (BNode(fList.Path()).GetNodeRef(&node) == B_OK) {
+			notice.AddInt32("device", node.device);
+			notice.AddInt64("node", node.node);
+		}
+		notice.AddInt32("fields", B_STAT_SIZE | B_STAT_MODIFICATION_TIME);
+
+		for (size_t i = 0; i < fTargets.size();) {
+			if (fTargets[i].SendMessage(&notice, (BHandler*)NULL, 0)
+					== B_BAD_PORT_ID)
+				fTargets.erase(fTargets.begin() + i);
+			else
+				i++;
+		}
+	}
+
+private:
+	BPath						fList;
+	node_ref					fFolder;
+	std::vector<BMessenger>		fTargets;
+};
+
+
+// Guarded by sListLock.
+ListWatcher* sWatcher = NULL;
+
+
+//!	Quits the watcher; call with sListLock held.
+void
+quit_watcher()
+{
+	if (sWatcher == NULL)
+		return;
+	sWatcher->Unwatch();
+	if (sWatcher->Lock())
+		sWatcher->Quit();
+	sWatcher = NULL;
+}
+
+
+/*!	A looper whose code is unloaded crashes the application when it quits
+	(docs/LIBR5.md, the game controller watcher): the watcher goes when the
+	library is unloaded or the team exits.
+*/
+struct WatcherCleanup {
+	~WatcherCleanup()
+	{
+		BAutolock locker(sListLock);
+		quit_watcher();
+	}
+} sWatcherCleanup;
+
+
+}	// namespace
+
+
 status_t
 BOnlineAccountRoster::StartWatching(BMessenger target)
 {
@@ -749,33 +880,40 @@ BOnlineAccountRoster::StartWatching(BMessenger target)
 			return status;
 	}
 
-	// The list's folder: the list is replaced by a new file on every save,
-	// which a watch on the file itself would not follow.
-	BPath folder;
-	status = path.GetParent(&folder);
-	node_ref node;
-	if (status == B_OK)
-		status = BNode(folder.Path()).GetNodeRef(&node);
-	if (status != B_OK)
-		return status;
-	return watch_node(&node, B_WATCH_DIRECTORY, target);
+	if (sWatcher == NULL) {
+		ListWatcher* watcher = new(std::nothrow) ListWatcher(path);
+		if (watcher == NULL)
+			return B_NO_MEMORY;
+		watcher->Run();
+		status = watcher->Watch();
+		if (status != B_OK) {
+			watcher->Unwatch();
+			if (watcher->Lock())
+				watcher->Quit();
+			return status;
+		}
+		sWatcher = watcher;
+	}
+
+	if (!sWatcher->Lock())
+		return B_ERROR;
+	sWatcher->AddTarget(target);
+	sWatcher->Unlock();
+	return B_OK;
 }
 
 
 status_t
 BOnlineAccountRoster::StopWatching(BMessenger target)
 {
-	BPath path;
-	status_t status = list_path(path, false);
-	BPath folder;
-	if (status == B_OK)
-		status = path.GetParent(&folder);
-	node_ref node;
-	if (status == B_OK)
-		status = BNode(folder.Path()).GetNodeRef(&node);
-	if (status != B_OK)
-		return status;
-	return watch_node(&node, B_STOP_WATCHING, target);
+	BAutolock locker(sListLock);
+	if (sWatcher == NULL || !sWatcher->Lock())
+		return B_BAD_VALUE;
+	size_t left = sWatcher->RemoveTarget(target);
+	sWatcher->Unlock();
+	if (left == 0)
+		quit_watcher();
+	return B_OK;
 }
 
 
