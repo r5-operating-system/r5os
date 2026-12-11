@@ -135,9 +135,26 @@ rm -f "$DL/mesa-25.3.6-1-x86_64.hpkg" "$DL/mesa-25.3.6-2-x86_64.hpkg" "$DL/mesa-
 	"$DL/vulkanteapot-1.0.0-1-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-2-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-3-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-4-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-5-x86_64.hpkg"
 
 python3 - "$PIN" <<'PY'
-import pathlib, sys
+import pathlib, re, sys
 path = pathlib.Path(sys.argv[1])
 text = path.read_text(encoding="utf-8")
+# The pin is shared build state. Another worktree may have left any Mesa,
+# libdrm or LLVM runtime: an older one (25.3.6, llvm21) or a later one.
+# Every revision becomes this branch's, up or down (#5248), before the
+# older 25.3.6 steps below look at it. Mesa 22 is handled below.
+MESA26 = (
+    (r"\tmesa-(?!22\.)[0-9][0-9.]*-[0-9]+\n", "mesa-26.3.2-1"),
+    (r"\tmesa_devel-(?!22\.)[0-9][0-9.]*-[0-9]+\n", "mesa_devel-26.3.2-1"),
+    (r"\tmesa_lavapipe-[0-9][0-9.]*-[0-9]+\n", "mesa_lavapipe-26.3.2-1"),
+    (r"\tmesa_radv-[0-9][0-9.]*-[0-9]+\n", "mesa_radv-26.3.2-1"),
+    (r"\tlibdrm-[0-9][0-9.]*-[0-9]+\n", "libdrm-2.4.134-1"),
+    (r"\tllvm[0-9]+_runtime-[0-9][0-9.]*-[0-9]+\n", "llvm23_runtime-23.1.6-1"),
+)
+def pin_mesa26(text):
+    for pattern, pinned in MESA26:
+        text = re.sub(pattern, "\t%s\n" % pinned, text)
+    return text
+text = pin_mesa26(text)
 old = (
     "\tmesa-22.0.5-3\n"
     "\tmesa_devel-22.0.5-3\n"
@@ -218,16 +235,9 @@ text = text.replace("\tmesa_radv-25.3.6-13\n", "\tmesa_radv-25.3.6-14\n")
 text = re.sub(r"\tlibdrm-2\.4\.124-[0-9]+\n", "\tlibdrm-2.4.124-7\n", text)
 if "\tmesa_radv-25.3.6-14\n" not in text and "\tmesa_radv-26.3.2-1\n" not in text:
     sys.exit("mesa_radv 25.3.6-14 missing from the pin")
-# Mesa 26.3.2, libdrm 2.4.134 and LLVM 23 (#5248) replace the 25.3.6 set.
-# The lines above still bring an older pin to 25.3.6 first.
-text = re.sub(r"\tmesa-25\.3\.6-[0-9]+\n", "\tmesa-26.3.2-1\n", text)
-text = re.sub(r"\tmesa_devel-25\.3\.6-[0-9]+\n", "\tmesa_devel-26.3.2-1\n", text)
-text = re.sub(r"\tmesa_lavapipe-25\.3\.6-[0-9]+\n", "\tmesa_lavapipe-26.3.2-1\n",
-    text)
-text = re.sub(r"\tmesa_radv-25\.3\.6-[0-9]+\n", "\tmesa_radv-26.3.2-1\n", text)
-text = re.sub(r"\tlibdrm-2\.4\.124-[0-9]+\n", "\tlibdrm-2.4.134-1\n", text)
-text = re.sub(r"\tllvm21_runtime-21\.1\.8-[0-9]+\n", "\tllvm23_runtime-23.1.6-1\n",
-    text)
+# Mesa 26.3.2, libdrm 2.4.134 and LLVM 23 (#5248) replace the 25.3.6 set
+# that the Mesa 22 replacement and the older steps above may have written.
+text = pin_mesa26(text)
 for pinned in ("mesa-26.3.2-1", "mesa_devel-26.3.2-1", "mesa_lavapipe-26.3.2-1",
         "mesa_radv-26.3.2-1", "libdrm-2.4.134-1", "llvm23_runtime-23.1.6-1"):
     if "\t%s\n" % pinned not in text:
