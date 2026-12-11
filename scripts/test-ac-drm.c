@@ -12,6 +12,7 @@
 #include <errno.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -19,6 +20,15 @@
 int r5_drm_fd_to_token(int fd, uint8_t token[16], uint32_t *id);
 int r5_drm_token_to_fd(int device_fd, const uint8_t token[16],
 	int32_t client_team, int *fd, uint32_t *id);
+
+
+/* Mesa 26 ac_linux_drm.c reads AMD_PRIORITY with os_get_option()
+ * (src/util/os_misc.c). On the host that is the environment. */
+const char *
+os_get_option(const char *name)
+{
+	return getenv(name);
+}
 
 
 int
