@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - Build 10102: Alpha 1 again, with the Intel and Thunderbolt fixes
+
+- **Problem:** Alpha 1 (build 10101) was pulled after a #GP at boot on a tester's 12th-gen Intel laptop (#5259).
+- **What changed:** `distro/BUILD` 10101 -> 10102 and a What's new section. The image carries #5260 (fault-safe MSR reads) and #5271 (Thunderbolt USB boot, PCI bus walk guard). `distro/VERSION` stays 2026.1-alpha1.
+- **Limits:** the tester's machine is not tried yet. #5271 is proven only with Thunderbolt Assist off; Assist on is #5274.
+- **Tested:** see the release check entry once the build and QEMU run are done.
+
 ## 2026-12-11 - PCI: a Thunderbolt bridge left unassigned no longer overflows the kernel stack (#5261)
 
 - **Problem:** on the ThinkPad X1 Carbon Gen 8 with "Thunderbolt BIOS Assist Mode" enabled, the start stopped with "Double Fault!" in main2. The stack: `X86PCIController::Finalize` -> `ioapic_routing_init` -> `prepare_irq_routing` -> `read_irq_routing_table` -> about 75 nested `ensure_all_functions_matched()` frames, innermost `pci_read_config()`. That walk follows every bridge's secondary bus and only skipped 0xff. A hot plug bridge the firmware left unassigned reads secondary bus 0 (most likely), so the walk started over at bus 0, came back to the same bridge, and recursed until the stack overflowed. Haiku, air/OS and RenkuOS have the same code.
