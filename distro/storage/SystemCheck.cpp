@@ -108,6 +108,37 @@ read_raw(const char* path, off_t offset, void* buffer, size_t length)
 }
 
 
+/*!	Little-endian fields of an on-disk structure. memcpy() rather than a
+	cast: the offsets come from the disk and need not be aligned
+	(installer security audit L3).
+*/
+static uint16
+read_le16(const uint8* data)
+{
+	uint16 value;
+	memcpy(&value, data, sizeof(value));
+	return B_LENDIAN_TO_HOST_INT16(value);
+}
+
+
+static uint32
+read_le32(const uint8* data)
+{
+	uint32 value;
+	memcpy(&value, data, sizeof(value));
+	return B_LENDIAN_TO_HOST_INT32(value);
+}
+
+
+static uint64
+read_le64(const uint8* data)
+{
+	uint64 value;
+	memcpy(&value, data, sizeof(value));
+	return B_LENDIAN_TO_HOST_INT64(value);
+}
+
+
 // #pragma mark - single checks
 
 
@@ -119,18 +150,20 @@ read_raw(const char* path, off_t offset, void* buffer, size_t length)
 static bool
 apply_fixups(uint8* record, size_t size)
 {
-	uint16 arrayOffset = B_LENDIAN_TO_HOST_INT16(*(uint16*)(record + 4));
-	uint16 arrayCount = B_LENDIAN_TO_HOST_INT16(*(uint16*)(record + 6));
+	uint16 arrayOffset = read_le16(record + 4);
+	uint16 arrayCount = read_le16(record + 6);
 	if (arrayCount < 2 || (size_t)(arrayCount - 1) * 512 > size
 		|| arrayOffset + (size_t)arrayCount * 2 > size) {
 		return false;
 	}
-	uint16* array = (uint16*)(record + arrayOffset);
+	// Bytes, not uint16 pointers: the offset comes from the disk and need
+	// not be even (installer security audit L3).
+	const uint8* array = record + arrayOffset;
 	for (uint16 i = 1; i < arrayCount; i++) {
-		uint16* end = (uint16*)(record + i * 512 - 2);
-		if (*end != array[0])
+		uint8* end = record + i * 512 - 2;
+		if (memcmp(end, array, 2) != 0)
 			return false;
-		*end = array[i];
+		memcpy(end, array + 2 * i, 2);
 	}
 	return true;
 }
@@ -155,7 +188,7 @@ system_check_ntfs_journal(const char* path, bool* cachedMetadata,
 	// The disk is not trusted: every shift and product is bounded before it
 	// is made (installer security audit L3). NTFS clusters are at most
 	// 2 MiB (a shift of 21), MFT records at most 4 KiB.
-	uint32 sectorSize = B_LENDIAN_TO_HOST_INT16(*(uint16*)(boot + 0x0b));
+	uint32 sectorSize = read_le16(boot + 0x0b);
 	if (sectorSize < 512 || sectorSize > 4096)
 		return B_BAD_DATA;
 	uint8 sectorsByte = boot[0x0d];
@@ -184,7 +217,7 @@ system_check_ntfs_journal(const char* path, bool* cachedMetadata,
 	if (recordSize64 < 1024 || recordSize64 > 4096)
 		return B_BAD_DATA;
 	uint32 recordSize = (uint32)recordSize64;
-	uint64 mftCluster = B_LENDIAN_TO_HOST_INT64(*(uint64*)(boot + 0x30));
+	uint64 mftCluster = read_le64(boot + 0x30);
 	// The offset below must fit in an off_t.
 	if (mftCluster > ((uint64)INT64_MAX - 2 * recordSize) / clusterSize)
 		return B_BAD_DATA;
@@ -205,19 +238,21 @@ system_check_ntfs_journal(const char* path, bool* cachedMetadata,
 	// gives the journal's first cluster.
 	off_t journalOffset = -1;
 	if (status == B_OK) {
-		uint32 offset = B_LENDIAN_TO_HOST_INT16(*(uint16*)(record + 0x14));
+		uint32 offset = read_le16(record + 0x14);
 		while (offset + 16 <= recordSize) {
 			uint8* attribute = record + offset;
-			uint32 type = B_LENDIAN_TO_HOST_INT32(*(uint32*)attribute);
-			uint32 length = B_LENDIAN_TO_HOST_INT32(*(uint32*)(attribute + 4));
+			uint32 type = read_le32(attribute);
+			uint32 length = read_le32(attribute + 4);
+			// "length > recordSize - offset", not "offset + length >
+			// recordSize": a length near 4 GiB from the disk would wrap
+			// the sum, pass, and lead the walk outside the record.
 			if (type == 0xffffffff || length < 16
-				|| offset + length > recordSize) {
+				|| length > recordSize - offset) {
 				break;
 			}
 			if (type == 0x80 && attribute[8] != 0 && attribute[9] == 0
 				&& length >= 0x42) {
-				uint16 pairs = B_LENDIAN_TO_HOST_INT16(
-					*(uint16*)(attribute + 0x20));
+				uint16 pairs = read_le16(attribute + 0x20);
 				if (pairs >= length)
 					break;
 				uint8 header = attribute[pairs];
@@ -261,18 +296,16 @@ system_check_ntfs_journal(const char* path, bool* cachedMetadata,
 		return status;
 	if (memcmp(page, "RSTR", 4) != 0 && memcmp(page, "CHKD", 4) != 0)
 		return B_BAD_DATA;
-	int16 minor = B_LENDIAN_TO_HOST_INT16(*(int16*)(page + 0x1a));
-	int16 major = B_LENDIAN_TO_HOST_INT16(*(int16*)(page + 0x1c));
+	int16 minor = (int16)read_le16(page + 0x1a);
+	int16 major = (int16)read_le16(page + 0x1c);
 	if (major == 2 && minor == 0)
 		*cachedMetadata = true;
-	uint16 areaOffset = B_LENDIAN_TO_HOST_INT16(*(uint16*)(page + 0x18));
+	uint16 areaOffset = read_le16(page + 0x18);
 	if (memcmp(page, "CHKD", 4) == 0) {
 		*notClean = true;
 	} else if (areaOffset + 0x10 <= 510) {
-		uint16 inUse = B_LENDIAN_TO_HOST_INT16(
-			*(uint16*)(page + areaOffset + 0x0c));
-		uint16 flags = B_LENDIAN_TO_HOST_INT16(
-			*(uint16*)(page + areaOffset + 0x0e));
+		uint16 inUse = read_le16(page + areaOffset + 0x0c);
+		uint16 flags = read_le16(page + areaOffset + 0x0e);
 		if (inUse != 0xffff && (flags & 0x0002) == 0)
 			*notClean = true;
 	}
@@ -323,9 +356,9 @@ system_check_raw_content(const char* path, BString* contentType,
 	// (compat 0x4) is ext3; extents (incompat 0x40), 64bit (0x80) or
 	// flex_bg (0x200) is ext4.
 	const uint8* super = block + 1024;
-	if (B_LENDIAN_TO_HOST_INT16(*(uint16*)(super + 0x38)) == 0xef53) {
-		uint32 compat = B_LENDIAN_TO_HOST_INT32(*(uint32*)(super + 0x5c));
-		uint32 incompat = B_LENDIAN_TO_HOST_INT32(*(uint32*)(super + 0x60));
+	if (read_le16(super + 0x38) == 0xef53) {
+		uint32 compat = read_le32(super + 0x5c);
+		uint32 incompat = read_le32(super + 0x60);
 		if ((incompat & (0x40 | 0x80 | 0x200)) != 0)
 			contentType->SetTo("ext4");
 		else if ((compat & 0x4) != 0)
