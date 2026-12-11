@@ -70,18 +70,26 @@ status_t
 sendan_outbox_directory(const BMailAccountSettings* account,
 	BDirectory* directory)
 {
+	BPath out;
+	if (find_directory(B_USER_DIRECTORY, &out) != B_OK
+		|| out.Append("mail/out") != B_OK)
+		return B_ERROR;
 	BString path;
 	if (account == NULL
 		|| account->OutboundSettings().FindString("path", &path) != B_OK
-		|| path.IsEmpty()) {
-		BPath out;
-		if (find_directory(B_USER_DIRECTORY, &out) != B_OK
-			|| out.Append("mail/out") != B_OK)
-			return B_ERROR;
+		|| path.IsEmpty())
 		path = out.Path();
-	}
-	// The outbox holds mail: only its owner reads it.
-	if (create_directory(path.String(), 0700) == B_OK)
+
+	// The outbox holds mail: only its owner reads it. Only a folder made
+	// here, or the default ~/mail/out, is made 0700: an account's path may
+	// name a folder of the person's own, such as the Desktop, whose mode
+	// is theirs (lead review F8, 11 Dec 2026). create_directory() returns
+	// B_OK for a folder that exists, so that is looked at first.
+	bool existed = BEntry(path.String()).Exists();
+	status_t status = create_directory(path.String(), 0700);
+	if (status != B_OK)
+		return status;
+	if (!existed || BPath(path.String()) == out)
 		chmod(path.String(), 0700);
 	return directory->SetTo(path.String());
 }
@@ -190,6 +198,55 @@ header_text(const BString& text)
 	else
 		encoded = text;
 	free(buffer);
+	return encoded;
+}
+
+
+/*!	\a text, whose lines end in CRLF, as a quoted-printable body (RFC 2045,
+	6.7): 8-bit bytes, '=' and a space or tab at the end of a line are
+	encoded, and a line longer than 76 characters gets a soft line break.
+	libmail's encode_qp() makes no soft line breaks. A body in 7 bits needs
+	no 8BITMIME from the server (lead review F5, 11 Dec 2026).
+*/
+static BString
+quoted_printable(const BString& text)
+{
+	static const char kHex[] = "0123456789ABCDEF";
+	BString encoded;
+	int32 column = 0;
+	const uint8* bytes = (const uint8*)text.String();
+	int32 length = text.Length();
+	for (int32 i = 0; i < length; i++) {
+		if (bytes[i] == '\r' && i + 1 < length && bytes[i + 1] == '\n') {
+			encoded << "\r\n";
+			column = 0;
+			i++;
+			continue;
+		}
+		bool lineEnd = i + 1 == length
+			|| (bytes[i + 1] == '\r' && i + 2 < length
+				&& bytes[i + 2] == '\n');
+		char piece[4];
+		bool encode = bytes[i] >= 127 || bytes[i] == '='
+			|| (bytes[i] < 32 && bytes[i] != '\t')
+			|| ((bytes[i] == ' ' || bytes[i] == '\t') && lineEnd);
+		int32 pieceLength = 1;
+		if (encode) {
+			piece[0] = '=';
+			piece[1] = kHex[bytes[i] >> 4];
+			piece[2] = kHex[bytes[i] & 0x0f];
+			pieceLength = 3;
+		} else
+			piece[0] = (char)bytes[i];
+		piece[pieceLength] = '\0';
+		// 75 characters and the "=" of the soft line break.
+		if (column + pieceLength > 75) {
+			encoded << "=\r\n";
+			column = 0;
+		}
+		encoded << piece;
+		column += pieceLength;
+	}
 	return encoded;
 }
 
@@ -328,9 +385,9 @@ sendan_send_read_receipt(const entry_ref& original, bool automatic)
 		<< kLineEnd
 		<< "--" << boundary << kLineEnd
 		<< "Content-Type: text/plain; charset=UTF-8" << kLineEnd
-		<< "Content-Transfer-Encoding: 8bit" << kLineEnd
+		<< "Content-Transfer-Encoding: quoted-printable" << kLineEnd
 		<< kLineEnd
-		<< human << kLineEnd
+		<< quoted_printable(human) << kLineEnd
 		<< kLineEnd
 		<< "--" << boundary << kLineEnd
 		<< "Content-Type: message/disposition-notification" << kLineEnd
