@@ -209,7 +209,7 @@ header_text(const BString& text)
 	no 8BITMIME from the server (lead review F5, 11 Dec 2026).
 */
 static BString
-quoted_printable(const BString& text)
+encode_quoted_printable_lines(const BString& text)
 {
 	static const char kHex[] = "0123456789ABCDEF";
 	BString encoded;
@@ -387,7 +387,7 @@ sendan_send_read_receipt(const entry_ref& original, bool automatic)
 		<< "Content-Type: text/plain; charset=UTF-8" << kLineEnd
 		<< "Content-Transfer-Encoding: quoted-printable" << kLineEnd
 		<< kLineEnd
-		<< quoted_printable(human) << kLineEnd
+		<< encode_quoted_printable_lines(human) << kLineEnd
 		<< kLineEnd
 		<< "--" << boundary << kLineEnd
 		<< "Content-Type: message/disposition-notification" << kLineEnd
