@@ -4,7 +4,9 @@
 """Copy R5's own intel_extreme sources into the Haiku tree.
 
 The kernel driver, the accelerant and their private header live in
-distro/graphics/ (docs/design/INTEL-GPU-PLAN.md, step I1a). The Haiku files
+distro/graphics/ (docs/design/INTEL-GPU-PLAN.md, step I1a). Step I1b adds
+R5's copy of the Intel GART module (busses/agp_gart/intel_gart.cpp), which
+binds Gen 8 and later GTT pages where the GPU reads them. The Haiku files
 keep their MIT header; R5 changes are marked with SPDX-Snippet and are MIT.
 Each directory replaces the same directory in the Haiku tree, file by file.
 Only copies: no string patches. A missing directory or file fails the apply.
@@ -19,6 +21,7 @@ DIRECTORIES = (
     "src/add-ons/kernel/drivers/graphics/intel_extreme",
     "src/add-ons/accelerants/intel_extreme",
     "headers/private/graphics/intel_extreme",
+    "src/add-ons/kernel/busses/agp_gart",
 )
 
 # Files that must be there; the build breaks without them.
@@ -30,6 +33,7 @@ REQUIRED = (
     "src/add-ons/accelerants/intel_extreme/engine.cpp",
     "src/add-ons/accelerants/intel_extreme/hooks.cpp",
     "headers/private/graphics/intel_extreme/intel_extreme.h",
+    "src/add-ons/kernel/busses/agp_gart/intel_gart.cpp",
 )
 
 
