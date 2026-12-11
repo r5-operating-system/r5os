@@ -24,11 +24,10 @@ for every device.
  
 --- a/src/amd/vulkan/radv_sqtt.c
 +++ b/src/amd/vulkan/radv_sqtt.c
-@@ -286,9 +286,8 @@ radv_sqtt_init_queue_event(struct radv_device *device)
- 
+@@ -286,11 +286,8 @@ radv_sqtt_init_queue_event(struct radv_device *device)
        device->sqtt_command_pool[1] = vk_command_pool_from_handle(cmd_pool);
     }
--
+ 
 -   simple_mtx_init(&device->sqtt_command_pool_mtx, mtx_plain);
 -
 -   simple_mtx_init(&device->sqtt_timestamp_mtx, mtx_plain);
@@ -38,7 +37,8 @@ for every device.
 +    * radv_device_init_rgp, before this function runs. */
     return true;
  }
-@@ -447,8 +446,8 @@ radv_sqtt_init(struct radv_device *device)
+ 
+@@ -447,8 +444,8 @@ radv_sqtt_init(struct radv_device *device)
     if (!radv_device_acquire_performance_counters(device))
        return false;
  

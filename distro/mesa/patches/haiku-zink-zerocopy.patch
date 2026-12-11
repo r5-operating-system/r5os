@@ -35,7 +35,7 @@
  #include "util/u_inlines.h"
  #include "util/format/u_format.h"
  // SPDX-SnippetEnd
-@@ -158,17 +169,303 @@
+@@ -158,17 +169,302 @@
  #define R5_PRESENT_SPARES 2
  #define R5_PRESENT_SAMPLES 4096
  #define R5_PRESENT_REPORT 10000000
