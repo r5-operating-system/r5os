@@ -33,6 +33,7 @@
 #include <DateTime.h>
 #include <LayoutBuilder.h>
 #include <StringView.h>
+#include <TimeFormat.h>
 
 #include <CalendarView.h>
 
@@ -46,6 +47,7 @@
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 
 
@@ -60,6 +62,90 @@ static const uint32 kMsgDay = 'sldy';
 static const uint32 kMsgEarlier = 'slpm';
 static const uint32 kMsgLater = 'slnm';
 static const uint32 kMsgChosen = 'slok';
+
+
+/*!	A time of today as Locale shows it, 12- or 24-hour, like the Deskbar
+	clock (issue #5221).
+*/
+static BString
+locale_time_text(int32 hour, int32 minute)
+{
+	BDateTime dateTime(BDate::CurrentDate(B_LOCAL_TIME),
+		BTime(hour, minute, 0));
+	BString text;
+	BTimeFormat format;
+	if (format.Format(text, dateTime.Time_t(), B_SHORT_TIME_FORMAT) != B_OK
+		|| text.Length() == 0) {
+		text.SetToFormat("%02" B_PRId32 ":%02" B_PRId32, hour, minute);
+	}
+	return text;
+}
+
+
+/*!	The words Locale uses for before and after noon ("AM", "PM", "vorm.",
+	...): BTimeFormat with only the day period ("a") in the pattern.
+	BTimeFormat::Parse() cannot read a typed time: it returns B_OK and
+	00:00 for text that is not a time.
+*/
+static void
+locale_day_periods(BString& am, BString& pm)
+{
+	BTimeFormat format;
+	format.SetTimeFormat(B_SHORT_TIME_FORMAT, "a");
+	BDate today = BDate::CurrentDate(B_LOCAL_TIME);
+	if (format.Format(am, BDateTime(today, BTime(9, 0, 0)).Time_t(),
+			B_SHORT_TIME_FORMAT) != B_OK) {
+		am.Truncate(0);
+	}
+	if (format.Format(pm, BDateTime(today, BTime(21, 0, 0)).Time_t(),
+			B_SHORT_TIME_FORMAT) != B_OK) {
+		pm.Truncate(0);
+	}
+}
+
+
+//!	Spaces, and the no-break spaces ICU puts before "AM" and "PM".
+static void
+skip_blanks(const char*& text)
+{
+	for (;;) {
+		if (*text == ' ' || *text == '\t')
+			text++;
+		else if (strncmp(text, "\xc2\xa0", 2) == 0)
+			text += 2;
+		else if (strncmp(text, "\xe2\x80\xaf", 3) == 0)
+			text += 3;
+		else
+			return;
+	}
+}
+
+
+static bool
+skip_word(const char*& text, const char* word)
+{
+	size_t length = strlen(word);
+	if (length == 0 || strncasecmp(text, word, length) != 0)
+		return false;
+	text += length;
+	return true;
+}
+
+
+//!	0 for none, 1 for before noon, 2 for after noon.
+static int
+skip_day_period(const char*& text, const BString& am, const BString& pm)
+{
+	if (skip_word(text, pm.String()))
+		return 2;
+	if (skip_word(text, am.String()))
+		return 1;
+	if (skip_word(text, "p.m.") || skip_word(text, "pm"))
+		return 2;
+	if (skip_word(text, "a.m.") || skip_word(text, "am"))
+		return 1;
+	return 0;
+}
 
 
 SendLaterWindow::SendLaterWindow(BWindow* parent, BMessenger target)
@@ -109,10 +195,8 @@ SendLaterWindow::SendLaterWindow(BWindow* parent, BMessenger target)
 	later->SetToolTip(B_TRANSLATE("Next month"));
 
 	fTime = new BAppearanceKit::BTextField("time");
-	char text[16];
-	snprintf(text, sizeof(text), "%02d:%02d", then.tm_hour, then.tm_min);
-	fTime->SetText(text);
-	fTime->SetPlaceholder("08:00");
+	fTime->SetText(locale_time_text(then.tm_hour, then.tm_min).String());
+	fTime->SetPlaceholder(locale_time_text(8, 0).String());
 
 	BAppearanceKit::BNote* note = new BAppearanceKit::BNote(B_TRANSLATE(
 		"Sendan sends it at that time while the computer is on. If it is off "
@@ -178,17 +262,26 @@ bool
 SendLaterWindow::_ChosenTime(time_t* when)
 {
 	// "8", "8:30", "08:30" and "8.30" are all a time, on the 24-hour
-	// clock. Anything after it ("8:30pm"), or a separator without minutes
-	// ("08:"), is not: it would be another time than meant (code review
-	// W8).
+	// clock. With Locale's word for before or after noon, in front or
+	// behind ("8:30 PM", "8pm", or that language's own words), the hour is
+	// on the 12-hour clock, 1 to 12 (issue #5221). Anything else after it,
+	// or a separator without minutes ("08:"), is not a time: it would be
+	// another time than meant (code review W8).
+	BString am;
+	BString pm;
+	locale_day_periods(am, pm);
 	int hour = -1;
 	int minute = 0;
 	int count = 1;
 	int used = 0;
-	const char* text = fTime->Text();
-	if (sscanf(text, " %2d%n", &hour, &used) != 1)
+	const char* rest = fTime->Text();
+	skip_blanks(rest);
+	int period = skip_day_period(rest, am, pm);
+	skip_blanks(rest);
+	if (!isdigit((unsigned char)rest[0])
+		|| sscanf(rest, "%2d%n", &hour, &used) != 1)
 		return false;
-	const char* rest = text + used;
+	rest += used;
 	if (*rest == ':' || *rest == '.') {
 		rest++;
 		used = 0;
@@ -198,9 +291,18 @@ SendLaterWindow::_ChosenTime(time_t* when)
 		rest += used;
 		count = 3;
 	}
-	while (*rest == ' ')
-		rest++;
-	if (*rest != '\0' || hour < 0 || hour > 23 || minute < 0 || minute > 59)
+	skip_blanks(rest);
+	if (period == 0) {
+		period = skip_day_period(rest, am, pm);
+		skip_blanks(rest);
+	}
+	if (*rest != '\0' || minute < 0 || minute > 59)
+		return false;
+	if (period != 0) {
+		if (hour < 1 || hour > 12)
+			return false;
+		hour = hour % 12 + (period == 2 ? 12 : 0);
+	} else if (hour < 0 || hour > 23)
 		return false;
 	struct tm then = {};
 	then.tm_year = fCalendar->Year() - 1900;
