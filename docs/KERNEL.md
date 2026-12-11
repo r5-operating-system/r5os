@@ -209,7 +209,9 @@ AMD and Hygon, only when the matching CPUID bit is set:
 - Hardware P-state: current index from MSR `0xC0010063`, and definitions `0xC0010064`–`0xC001006B`. Family `0x17` and `0x19` report MHz as `200 * fid / did`, with the same divisor limits as `init_tsc_with_msr()` in `arch_timer.cpp`. Other families print the raw register and `mhz n/a`.
 - CPPC: capability `0xC00102B0`, enable `0xC00102B1`, request `0xC00102B3`, and status `0xC00102B4`.
 
-Intel, only when HWP is enumerated: capabilities `0x771` and enable `0x770`. The request register `0x774` is read only when the enable bit is already 1.
+Intel, only when HWP is enumerated: enable `0x770` first. Capabilities `0x771` and request `0x774` are read only when the enable bit is already 1, as Linux does (`intel_pstate_hwp_is_enabled()`): the Intel SDM allows the other HWP registers only after HWP is enabled. Until 11 Dec 2026 the report read `0x771` first, and that stopped the boot of a 12th-gen Intel laptop (issue #5259).
+
+Every MSR read in the report goes through `x86_read_msr_safe()` (`<arch/x86/r5_msr.h>`). A register the CPU refuses shows as `not readable` instead of stopping the machine. The same call and `x86_write_msr_safe()` are used by `intel_pstates` and `amd_pstates`, which leave themselves out when a CPU refuses one of their registers. They work from `main2()` on, through the thread's fault handler; not in early per-CPU init. `/system/bin/r5_msr_fault_test` (root, AMD64) reads `0x771` through that path and prints `refused` or `readable` (`R5_PSTATE_MSR_FAULT_TEST`).
 
 If CPUID says the machine is a hypervisor, none of those MSRs are read. QEMU sets that bit. A guest that is handed the feature bit without the register would otherwise take a general-protection fault on `rdmsr`.
 
