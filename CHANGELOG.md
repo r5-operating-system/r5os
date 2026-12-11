@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - Updates: package names with a dot (libavif1.0) are taken (#5251)
+
+- **Problem:** the update service refused a whole `channel.json` when one package name had a dot, and `publish-release.py prepare` stopped on "libavif1.0-1.4.2-1-x86_64.hpkg has no valid package name". Both allowed only `[a-z0-9_]`. Alpha 1 went out with `--no-update` because of it.
+- **What changed:** Haiku's own rule (`BPackageInfo::Parser::_IsValidResolvableName()`, `PackageInfoParser.cpp`) refuses only `-`, `/`, `<`, `>`, `=`, `!` and white space. A channel's package name must also be the start of its file name, whose check stays as strict as it was. So `valid_package_name()` in `Channel.cpp`, `PACKAGE_NAME` in `publish-release.py` and in `x1-channel.py` now take letters (both cases), digits, `_`, `.`, `~` and `+`, not starting with `.`. That is a subset of Haiku's rule. The rest of the path uses the name only to match the active package (`BPackageInfo::Name()`) and to make `<name>-<build id>.hpkg`, which the file-name characters already cover. `docs/LIBR5.md` says so.
+- **Limits:** Alpha 1 installs keep the old service and will refuse a channel that lists `libavif1.0`. Whether the next channel leaves such packages out for them, or they get the fix another way first, is the owner's choice (open on #5251).
+- **Tested:** `py_compile` of both scripts and the regex against `libavif1.0`, `gcc_syslibs`, `.x`, `a-b`, `a/b`, `..`. The C++ is not compiled, no QEMU run, no channel published.
+
 ## 2026-12-11 - Updates and Archive Kit: a log that grows while it is packed is no longer left out
 
 - **Problem:** the lead's second QEMU run of #5289 (head 71ed12761f, logs boot-x1-10 to boot-x1-13) passed the same build, the update with the EFI loader copy ("firmware entry 0008 ... previous loader", "EFI loader replaced on /EFI, the old one is BOOTX64_prev.EFI"; the ESP's loader was made different with one zero byte), no "shutting down" lines, the forced failed start (B running, A "installed last", 2 failed starts before the confirmation and 0 after) and the logs with the server off and on. But the upload of the fall-back start had no `syslog`, and nothing said so. The zip held no trace of it.
