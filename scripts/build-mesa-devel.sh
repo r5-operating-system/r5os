@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build mesa_devel-25.3.6-1: libglvnd link libraries plus Mesa 25 headers.
+# Build mesa_devel-26.3.2-1: libglvnd link libraries plus Mesa 26 headers.
 # The Haiku build feature reads develop/lib/libGL.so and develop/headers/os/opengl.
 set -eu
 HAIKU=/home/nickr/r5os/haiku
@@ -7,12 +7,12 @@ PKG="$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/package/package"
 SRC=/home/nickr/r5os/mesa-build
 OLD="$HAIKU/generated.x86_64/build_packages/mesa-22.0.5-3-x86_64/develop/headers"
 ROOT=/tmp/mesa-devel-root
-OUT="$(cd "$(dirname "$0")/.." && pwd)/distro/packages/x86_64/mesa_devel-25.3.6-1-x86_64.hpkg"
+OUT="$(cd "$(dirname "$0")/.." && pwd)/distro/packages/x86_64/mesa_devel-26.3.2-1-x86_64.hpkg"
 
 rm -rf "$ROOT"
 mkdir -p "$ROOT/develop/lib" "$ROOT/develop/headers/os/opengl"
 
-# Khronos / Mesa 25 headers. The compiler -I path is os/opengl.
+# Khronos / Mesa 26 headers. The compiler -I path is os/opengl.
 for dir in GL EGL GLES GLES2 GLES3 KHR; do
 	cp -a "$SRC/sysroot/include/$dir" "$ROOT/develop/headers/os/opengl/$dir"
 done
@@ -30,10 +30,10 @@ cp -a /tmp/glvnd-extract/lib/. "$ROOT/develop/lib/"
 
 cat > "$ROOT/.PackageInfo" <<'EOF'
 name			mesa_devel
-version			25.3.6-1
+version			26.3.2-1
 architecture		x86_64
-summary			"Mesa 25 and libglvnd development files"
-description		"Headers and libGL.so for compiling OpenGL apps. libGL.so.1 is libglvnd. Mesa 25 is loaded at run time."
+summary			"Mesa 26 and libglvnd development files"
+description		"Headers and libGL.so for compiling OpenGL apps. libGL.so.1 is libglvnd. Mesa 26 is loaded at run time."
 packager		"R5OS <r5os@localhost>"
 vendor			"R5OS"
 licenses {
@@ -46,7 +46,7 @@ copyrights {
 	"2006 Philippe Houdoin"
 }
 provides {
-	mesa_devel = 25.3.6
+	mesa_devel = 26.3.2
 	devel:libgl = 1.0.0 compat >= 1
 	devel:libegl = 1.1.0 compat >= 1
 	devel:libglesv1_cm = 1.2.0 compat >= 1
@@ -54,7 +54,7 @@ provides {
 	devel:libgldispatch = 0.0.0 compat >= 0
 }
 requires {
-	mesa == 25.3.6
+	mesa == 26.3.2
 	haiku >= r1~beta5_hrev57937_5-1
 }
 EOF
