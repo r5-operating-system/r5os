@@ -23,6 +23,9 @@ INC=(
 	-I"$MESA/src" -I"$MESA/src/amd/common" -I"$MESA/include"
 	-I"$LIBDRM" -I"$LIBDRM/amdgpu" -I"$LIBDRM/include" -I"$LIBDRM/include/drm"
 	-I"$LIBDRM/build-host"
+	# Mesa 26: ac_gpu_info.h reaches util/format/u_format_gen.h, which
+	# build-radv.sh generates. Run that first.
+	-I"$MESA/build-radv/src"
 )
 gcc -std=c11 -O2 -DHAVE_ENDIAN_H -D_GNU_SOURCE -DR5_HOST_TEST "${INC[@]}" \
 	-c -o /tmp/ac_linux_drm.o "$MESA/src/amd/common/ac_linux_drm.c"
