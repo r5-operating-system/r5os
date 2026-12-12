@@ -147,15 +147,23 @@ valid_package_file_name(const BString& name)
 }
 
 
+/*!	A Haiku package name (BPackageInfo::Parser::_IsValidResolvableName():
+	no "-", "/", "<", ">", "=", "!" or white space), as far as it can be the
+	start of a package file name above: letters, digits, "_", ".", "~" and
+	"+", not starting with "." (HaikuPorts has "libavif1.0").
+*/
 static bool
 valid_package_name(const BString& name)
 {
-	if (name.IsEmpty() || name.Length() > 200)
+	if (name.IsEmpty() || name.Length() > 200 || name.ByteAt(0) == '.')
 		return false;
 	for (int32 i = 0; i < name.Length(); i++) {
 		char c = name.ByteAt(i);
-		if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'))
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+				|| (c >= '0' && c <= '9') || c == '_' || c == '.'
+				|| c == '~' || c == '+')) {
 			return false;
+		}
 	}
 	return true;
 }

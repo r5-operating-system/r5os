@@ -1,0 +1,19 @@
+// SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//
+// Yahoo's own pages "IMAP server settings for Yahoo Mail"
+// (help.yahoo.com/kb/SLN4075.html) and "POP access settings and instructions
+// for Yahoo Mail" (SLN4724), read 12 Dec 2026, one set of servers for every
+// Yahoo address: IMAP imap.mail.yahoo.com 993 SSL (the old entry had no IMAP
+// server), POP pop.mail.yahoo.com 995 SSL, SMTP smtp.mail.yahoo.com 465 SSL.
+// The user name is the full address; Yahoo asks for an app password. The old
+// entry had *.mail.yahoo.de unencrypted.
+resource(1, "POP Server") "pop.mail.yahoo.com";
+resource(2, "IMAP Server") "imap.mail.yahoo.com";
+resource(3, "SMTP Server") "smtp.mail.yahoo.com";
+resource(4, "POP Authentication") 0;
+resource(5, "SMTP Authentication") 1;
+resource(6, "POP SSL") 1;
+resource(7, "IMAP SSL") 1;
+resource(8, "SMTP SSL") 1;
+resource(9, "Username Pattern") 0;

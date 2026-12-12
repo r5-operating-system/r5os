@@ -59,6 +59,7 @@ Not every part of the kit is a class. These are free functions in `BAppearanceKi
 | Header | Use it for | Do not use it for | First user |
 |---|---|---|---|
 | `<WindowEffects.h>` | The user's window effects (`window_effects()` / `set_window_effects()` with `B_WINDOW_SHADOW`, `B_WINDOW_FROSTED_GLASS`, `B_WINDOW_ANIMATIONS`; `window_effect_strength()` / `set_window_effect_strength()` with Quiet, Balanced, Glassy), a glass background behind a program's own window or view (`set_window_glass()`, `set_view_glass()`), and round corners for a program's own window without a title tab (`set_window_corner_radius()`). The calls and an example are in `docs/LIBR5.md`, "Window effects" | `B_TRANSPARENT_COLOR`, which keeps meaning "do not erase". A program setting the user's choice: only Settings and the Appearance program call the two setters | The "Window effects" box on Look and feel, in Settings and in the Appearance program |
+| `<R5UI.h>` menu field height | `r5_menu_field_set_frame_height()` (12 Dec 2026, #5321, `docs/LIBR5.md`, "Menu field height"): a `BMenuField` beside a `BTextField` or `BPasswordControl` with the same box, the height taken from the field's `GetFrameInsets()` | Setting the menu field's explicit height: that moves the view, not the box the look draws. Working out the focus ring by hand | Sendan's search row. Recovery's sign in |
 | `<R5UI.h>` round fills | `r5_fill_round_rect()` and `r5_fill_ellipse()` (9 Dec 2026, `docs/LIBR5.md`, "Round fills"): a round shape in the high color whose antialiased edge blends with what is under it, on a panel and on glass | A shape with a pattern or a gradient (use `BView`). A control's own frame: that is `be_control_look` | The libr5ui cards, notes and sidebar, the Settings pages, Login, Recovery, Writan, Aomi |
 | `<Themes.h>` | Themes (23 Nov 2026, `docs/design/THEMING.md`): a `theme_info` with the parts (decorator, control look, scroll bars, Deskbar style, mode and accent, effects) and `get_theme()`, `set_theme()`, `find_theme()`, `save_theme()`, `remove_theme()`, `get_theme_colors()`. `set_theme()` switches every running program live. A theme is a saved combination of parts, not a drawing engine. The calls are in `docs/LIBR5.md`, "Themes" | A program's own look: a program follows every theme by drawing with `be_control_look` and naming colours with `ui_color()` (R5Book, Theming). Only Settings and test tools choose a theme | The Theme page in Settings |
 
@@ -71,6 +72,16 @@ MyWindow::MyWindow()
 	BAppearanceKit::set_window_glass(this, true);
 }
 ```
+
+## System fonts follow live
+
+Since 12 Dec 2026 (#5284) a change of the plain, bold or fixed system font in Settings › Appearance › Fonts reaches every running program without a restart. This is `libbe` behaviour, not a new call:
+
+- app_server sends `B_FONTS_UPDATED` to every program, once for a row of changes (Defaults and Revert set three fonts; the message goes 100 ms after the first).
+- `BApplication` reads the system fonts again. `be_plain_font`, `be_bold_font` and `be_fixed_font` then point to new `BFont` objects; the old objects stay valid for the life of the team, so a copy or a pointer a thread still holds keeps working.
+- Each window walks its views before they get the message. A view whose font has the old family, style and size of one of the three system fonts takes the new family, style and size; its face, flags and spacing stay, and its layout is asked again (`InvalidateLayout()`). The text of a `BTextView` follows the same rule, run by run. Menus follow the menu font (`B_MENU_INFO_UPDATED`) and are left alone.
+- A font a program chose stays, with one exception: a program that chose exactly the system font (the same family, style and size) is treated as using it and follows. That is accepted.
+- What does not follow: sizes a program computed from `be_plain_font->Size()` and kept (a fixed frame, an icon size), and windows laid out with fixed frames instead of the layout API. Such a program handles `B_FONTS_UPDATED` itself, as the Appearance Kit classes do (`docs/LIBR5.md`), or needs a restart.
 
 ## Adding a class
 

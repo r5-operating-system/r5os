@@ -41,10 +41,18 @@ print_status()
 	printf("state:      %s\n", status.GetString("state", "?"));
 	printf("channel:    %s%s\n", status.GetString("channel", "none"),
 		status.GetBool("test", false) ? " (test channel)" : "");
+	int32 running = status.GetInt32("running build", 0);
+	if (running > 0) {
+		printf("running:    %" B_PRId32 " (%s)\n", running,
+			status.GetString("running build id", ""));
+	}
 	int32 build = status.GetInt32("build", 0);
 	if (build > 0) {
-		printf("build:      %" B_PRId32 " (%s)\n", build,
-			status.GetString("build id", ""));
+		printf("installed:  %" B_PRId32 " (%s)%s\n", build,
+			status.GetString("build id", ""),
+			strcmp(status.GetString("build id", ""),
+				status.GetString("running build id", "")) != 0
+				? ", not running" : "");
 	}
 	time_t lastCheck = (time_t)status.GetInt64("last check", 0);
 	if (lastCheck > 0) {

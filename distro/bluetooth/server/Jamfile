@@ -18,6 +18,11 @@ AddResources bluetooth_server : bluetooth_server.rdef ;
 Application bluetooth_server
  	:
 	BluetoothServer.cpp
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	ControllerFirmware.cpp
+# SPDX-SnippetEnd
 	DeskbarReplicant.cpp
 	DeviceManager.cpp
 	HCIControllerAccessor.cpp
