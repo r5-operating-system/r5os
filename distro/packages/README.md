@@ -13,7 +13,7 @@ R5-built hpkg packages are not stored in git (since 26 Nov 2026, #4681). Each ve
 | `image` | `scripts/pin-mesa-packages.sh` copies it to the download folder of the Haiku tree and puts it in `r5-opengl.repo` |
 | `skia` | build-only; unpacked to `~/r5os/skia-build/pkg-root` when that staging tree is missing (app_server links it) |
 | `pdfium` | build-only; unpacked to `~/r5os/pdfium-build/pkg-root` when that staging tree is missing (the PDF translator links it; `distro/pdfium`) |
-| `base` | input of a packing script (`distro/mesa/pack-radv.py`, `distro/mesa/pack-lavapipe.py`, `scripts/build-vkcube.sh`); fetched only when that script runs |
+| `base` | input of a packing script (`scripts/build-vkcube.sh`; until Mesa 26 also `distro/mesa/pack-radv.py` and `pack-lavapipe.py`, removed with #5248); fetched only when that script runs |
 
 ## Where a package comes from
 

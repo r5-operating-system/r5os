@@ -1,6 +1,8 @@
-# Mesa 25.3.6 host build notes
+# Mesa host build notes
 
-Each row is a compile or configure error and the fix. Compat headers live in
+Mesa 26.3.2 since #5248; the rows below were written for 25.3.6 and still
+apply unless the last section says otherwise. Each row is a compile or
+configure error and the fix. Compat headers live in
 `distro/mesa/compat/include` and are copied to `/home/nickr/r5os/r5-sysroot/include`.
 
 | Error | Fix |
@@ -17,3 +19,20 @@ Each row is a compile or configure error and the fix. Compat headers live in
 | Zink frames never reached a window: `haiku_swap_buffers()` presents with `flush_frontbuffer()`, and `zink_flush_frontbuffer()` returns at once without a kopper swapchain. GLTeapot with Zink on Lavapipe showed a white window | `patches/haiku-zink-present.patch` (M9, package `mesa-25.3.6-3`): the colour buffers of a Zink screen have no `PIPE_BIND_DISPLAY_TARGET`, and `hgl_buffer.present` reads the back buffer into a `BBitmap` for `BitmapHook::SetBitmap()`. The same patch adds the driver choice (`gpu_opengl true`). `build-radv.sh` applies it with a grep guard. `docs/GPU-OPENGL.md` |
 | `vulkaninfo` `mutex->owner == -1` in `radv_unregister_queue` | A zeroed `pthread_mutex_t` is not initialised on Haiku. `patches/haiku-sqtt-mutex.patch` initialises the SQTT mutexes for every device, because teardown locks them when RGP is off |
 | Zink only with `gpu_opengl true`, RADV presenting only with `gpu_present true`, even on a GPU that passed its checks | M10: `patches/haiku-zink-available.patch` (package `mesa-25.3.6-4`) and `wsi/wsi_common_haiku.cpp` (`mesa_radv-25.3.6-6`) read `R5_GPU_CAP_AVAILABLE` from the first 32 bytes of `GET_INFO`. With the settings silent the bit decides; `false` still turns each off. `docs/GPU-OPENGL.md` |
+
+## Mesa 26.3.2 (#5248)
+
+Checked by reading the 26.3.2 tarball and applying the patches; nothing in
+this section has been compiled yet.
+
+| Change in 26.3.2 | What R5 does |
+|---|---|
+| `meson.build` asks for `libdrm` and `libdrm_amdgpu` 2.4.133 or newer | libdrm 2.4.134 with the five R5 patches, regenerated against 2.4.134 |
+| LLVM 22 and 23 code (`gallivm`, `amd/llvm`) | LLVM 23.1.6 from HaikuPorts, unpacked and wrapped by `setup-llvm.sh` (`llvm-config.py`). The LLVM 21 files in `mesa-build/sysroot` are moved to `mesa-build/llvm-from-sysroot`; moving them back is the rollback |
+| `ac_query_gpu_info` refuses DRM below 3.59 | the R5 DRM library reports 3.59 |
+| RADV opens the render node again with `drmGetDeviceFromDevId` | `r5_drm_get_device_from_devid` in the R5 DRM library, redirected in `haiku-drmioctl.patch` |
+| `radv_amdgpu_winsys_bo` is one flat struct (no union) | `haiku-bo-cpu-map.patch` puts `r5_area` after `cpu_map` |
+| `radv_sqtt.c` moved to `src/amd/vulkan/tools/` | `haiku-sqtt-mutex.patch` follows it |
+| `lvp_CreateInstance` puts the instance on `instance_list` before `vk_instance_init` | `haiku-view-surface.patch` filters the R5 extension before that, so its early return leaves no list entry |
+| Every patch | applies to the 26.3.2 tarball with no offset and no fuzz; `build-radv.sh` now also applies the five RADV and libdrm build patches that were applied by hand before |
+| `pack-radv.py` and `pack-lavapipe.py` repacked older packages, which kept `lib:libllvm_21` | removed; `scripts/build-gpu-packages.py mesa` packs RADV, Lavapipe and the EGL vendor new |

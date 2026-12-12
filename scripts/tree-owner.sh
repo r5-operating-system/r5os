@@ -9,7 +9,8 @@
 #
 # apply-overlay.sh calls "tree-owner.sh begin" before it copies and
 # "tree-owner.sh end" after. end records which paths of the tree the apply
-# wrote (changed or new, by change time), with their content hash, and
+# wrote (by change time, also a copy equal to the Haiku HEAD), with their
+# content hash, and
 # keeps the old time of a path whose content did not change (see end).
 # begin, when the last apply came
 # from another worktree, puts those paths back as they are in the Haiku
@@ -94,6 +95,16 @@ end)
 		printf '%s\0' "${e:3}"
 	done | xargs -0 -r sh -c 'find "$@" -prune -cnewer "$0" -print 2>/dev/null' \
 		"$STATE/marker" > "$STATE/new" || true
+	# 11 Dec 2026 (#4968): also every other file this apply wrote. git
+	# status does not list a copy whose content is the Haiku HEAD's (31 of
+	# the 37 intel_extreme files, most of usb_webcam) or an ignored file,
+	# so those kept the time of now and were compiled again on every
+	# build (62 objects, intel_extreme.h also in agp_gart). The build
+	# output (generated*) and .git are not part of the tree.
+	find . \( -path ./.git -o -path './generated*' \) -prune -o \
+		-type f -cnewer "$STATE/marker" -print 2>/dev/null \
+		| sed 's#^\./##' >> "$STATE/new" || true
+	LC_ALL=C sort -u -o "$STATE/new" "$STATE/new"
 	# The same worktree may skip a file that is already equal, so keep the
 	# paths of its earlier applies that are still changed.
 	prev="$(cat "$STATE/owner" 2>/dev/null || true)"
