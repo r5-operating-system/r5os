@@ -34,6 +34,12 @@
 #include <Resources.h>
 #include <Roster.h>
 #include <Window.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Font.h>
+#include <String.h>
+// SPDX-SnippetEnd
 
 #include <AppMisc.h>
 #include <AppServerLink.h>
@@ -1126,6 +1132,42 @@ BApplication::DispatchMessage(BMessage* message, BHandler* handler)
 		case B_COLORS_UPDATED:
 			_MessageAllWindows(message);
 			break;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case B_FONTS_UPDATED:
+		{
+			// A system font changed (#5284): the fonts are read again, and
+			// every window gets the old ones, so that a view that still
+			// uses one of them takes the new one (BView::_R5FontsUpdated()).
+			BMessage update(*message);
+			const struct {
+				const char*		name;
+				const BFont*	font;
+			} oldFonts[] = {
+				{ "plain", be_plain_font },
+				{ "bold", be_bold_font },
+				{ "fixed", be_fixed_font }
+			};
+			for (size_t i = 0; i < B_COUNT_OF(oldFonts); i++) {
+				font_family family;
+				font_style style;
+				oldFonts[i].font->GetFamilyAndStyle(&family, &style);
+				BString field("r5:old ");
+				field << oldFonts[i].name;
+				update.AddString(BString(field).Append(" family").String(),
+					family);
+				update.AddString(BString(field).Append(" style").String(),
+					style);
+				update.AddFloat(BString(field).Append(" size").String(),
+					oldFonts[i].font->Size());
+			}
+			_init_global_fonts_();
+			_MessageAllWindows(&update);
+			break;
+		}
+// SPDX-SnippetEnd
 
 		case _SHOW_DRAG_HANDLES_:
 		{

@@ -9,11 +9,12 @@
 #
 # apply-overlay.sh calls "tree-owner.sh begin" before it copies and
 # "tree-owner.sh end" after. end records which paths of the tree the apply
-# wrote (changed or new, by change time), with their content hash, and
+# wrote (by change time, also a copy equal to the Haiku HEAD), with their
+# content hash, and
 # keeps the old time of a path whose content did not change (see end).
-# begin, when the last apply came
-# from another worktree, puts those paths back as they are in the Haiku
-# git HEAD of the tree (a tracked file) or removes them (a new file).
+# begin puts those paths back as they are in the Haiku git HEAD of the
+# tree (a tracked file) or removes them (a new file), also when the last
+# apply came from the same worktree, which may be on another branch now.
 # Only paths that an apply wrote are touched; nothing else in the tree is.
 #
 # Run it only under build-lock.sh. The record lives next to the lock file.
@@ -68,9 +69,13 @@ begin)
 	elif [ -z "$prev" ]; then
 		echo "tree-owner: no record of an earlier apply; nothing to put back" >&2
 		exit 0
-	elif [ "$prev" = "$OWNER" ]; then
-		exit 0
 	fi
+	# 12 Dec 2026 (#4968): also when the last apply came from this same
+	# worktree. A worktree changes branch between builds; a file that only
+	# the earlier branch's distro/ had stayed in the tree (PadBlocker.cpp
+	# of #5311, and padblocker failed to link on a branch without it).
+	# Putting back costs no rebuild: end gives a path whose content is the
+	# recorded one its recorded time again.
 	echo "tree-owner: putting back $(wc -l < "$STATE/files") paths of" \
 		"${prev:-an unknown owner}" >&2
 	# Tracked paths: back to HEAD. The rest: remove.
@@ -94,9 +99,19 @@ end)
 		printf '%s\0' "${e:3}"
 	done | xargs -0 -r sh -c 'find "$@" -prune -cnewer "$0" -print 2>/dev/null' \
 		"$STATE/marker" > "$STATE/new" || true
-	# The same worktree may skip a file that is already equal, so keep the
-	# paths of its earlier applies that are still changed.
-	prev="$(cat "$STATE/owner" 2>/dev/null || true)"
+	# 11 Dec 2026 (#4968): also every other file this apply wrote. git
+	# status does not list a copy whose content is the Haiku HEAD's (31 of
+	# the 37 intel_extreme files, most of usb_webcam) or an ignored file,
+	# so those kept the time of now and were compiled again on every
+	# build (62 objects, intel_extreme.h also in agp_gart). The build
+	# output (generated*) and .git are not part of the tree.
+	find . \( -path ./.git -o -path './generated*' \) -prune -o \
+		-type f -cnewer "$STATE/marker" -print 2>/dev/null \
+		| sed 's#^\./##' >> "$STATE/new" || true
+	LC_ALL=C sort -u -o "$STATE/new" "$STATE/new"
+	# begin put every recorded path back, so the record is what this apply
+	# wrote (12 Dec 2026; before, a later apply of the same worktree kept
+	# the paths of its earlier ones).
 	# 16 Nov 2026: the applies copy with shutil.copy2, which keeps the
 	# source's modification time. When another worktree built here in
 	# between, its objects are newer than this worktree's older files, and
@@ -150,13 +165,21 @@ except FileNotFoundError:
 
 now = time.time_ns()
 kept = touched = 0
+changed = []
 with open(os.path.join(state, "new"), encoding="utf-8") as f:
 	written = [line.rstrip("\n") for line in f if line.strip()]
 for path in written:
-	if os.path.islink(path) or not os.path.isfile(path):
+	# A symlink is left alone: os.utime follows it and gave its target,
+	# often a file this apply did not change, the time of now (#4968).
+	# jam sees the target's time, and the target is in the list itself
+	# when the apply wrote it.
+	if os.path.islink(path):
+		continue
+	if not os.path.isfile(path):
 		if os.path.exists(path):
 			os.utime(path)
 			touched += 1
+			changed.append(path)
 		continue
 	st = os.stat(path)
 	old = recorded.get(path)
@@ -167,12 +190,14 @@ for path in written:
 	else:
 		os.utime(path, ns=(st.st_atime_ns, now))
 		touched += 1
+		changed.append(path)
 print(f"tree-owner: {touched} paths changed (time now), "
 	f"{kept} unchanged (time of the last build)", file=sys.stderr)
+# The first ones by name, so a build without changes shows what still
+# differs from the last build (#4968).
+for path in changed[:20]:
+	print(f"tree-owner:   changed {path}", file=sys.stderr)
 PY
-	if [ "$prev" = "$OWNER" ] && [ -f "$STATE/files" ]; then
-		cat "$STATE/files" >> "$STATE/new"
-	fi
 	LC_ALL=C sort -u "$STATE/new" > "$STATE/files"
 	rm -f "$STATE/new"
 	# The content and time jam will see (sealed again by jam-r5-raw.sh right

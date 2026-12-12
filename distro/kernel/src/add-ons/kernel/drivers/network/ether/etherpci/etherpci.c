@@ -1198,9 +1198,17 @@ enable_addressing(etherpci_private_t *data)
 
 	dprintf(kDevName ": PCI base=%x size=%x offset=%x\n", base, size, offset);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Only the driver uses these registers: no user access. With it, a
+	// kernel access through reg_base faults under SMAP (docs/GRAPHICS.md,
+	// "Kernel access to mapped VRAM and the aperture (SMAP)";
+	// scripts/check-smap.py).
 	if ((data->ioarea = map_physical_memory(kDevName "_regs", base, size,
-			B_ANY_KERNEL_ADDRESS, B_READ_AREA | B_WRITE_AREA,
+			B_ANY_KERNEL_ADDRESS, B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA,
 			(void **)&data->reg_base)) < 0) {
+// SPDX-SnippetEnd
 		return B_ERROR;
 	}
 

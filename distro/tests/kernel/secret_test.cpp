@@ -11,7 +11,8 @@
  *   secret-test setup
  *       Person A. Makes ~/private (0755 inside the 0700 home) with the file
  *       "secret" and the folder "drop" (0777), and /boot/home/users/
- *       Shared/secret-test with "visible", "moving", "gone/doomed" and "marker".
+ *       Shared/secret-test with "visible", "moving", "gone/doomed",
+ *       "closing/before", the folder "watched" and "marker".
  *       Prints the probe line for person B.
  *   secret-test probe <device> <home> <private> <drop> <secret node>
  *       Person B (a standard account), or root. Runs the checks, then
@@ -20,7 +21,11 @@
  *   secret-test touch
  *       Person A. Changes the secret file and the files in Shared, moves
  *       "moving" into ~/private/drop and back, removes the folder "gone"
- *       (and makes it again for the next run), and counts up "marker".
+ *       (and makes it again for the next run), closes the folder "closing"
+ *       (0700), makes and removes "closing/after" in it and removes it
+ *       (and makes it again), closes "watched" (0700) and a second later
+ *       makes and removes "watched/late" (and opens it again), and counts
+ *       up "marker".
  *
  * As person B every check about A's folder must be refused or quiet, and
  * every check about Shared must work. As root every check must succeed.
@@ -219,7 +224,8 @@ do_setup()
 		return 1;
 	}
 
-	BPath shared, visible, moving, gone, doomed, marker;
+	BPath shared, visible, moving, gone, doomed, marker, closing, before;
+	BPath watched;
 	status = shared_path(shared, NULL);
 	if (status == B_OK)
 		status = shared_path(visible, "visible");
@@ -232,9 +238,21 @@ do_setup()
 	if (status == B_OK)
 		status = shared_path(marker, "marker");
 	if (status == B_OK)
+		status = shared_path(closing, "closing");
+	if (status == B_OK)
+		status = shared_path(before, "closing/before");
+	if (status == B_OK)
+		status = shared_path(watched, "watched");
+	if (status == B_OK)
 		status = make_folder(shared.Path(), 0755);
 	if (status == B_OK)
 		status = make_folder(gone.Path(), 0755);
+	if (status == B_OK)
+		status = make_folder(closing.Path(), 0755);
+	if (status == B_OK)
+		status = make_typed_file(before.Path(), false);
+	if (status == B_OK)
+		status = make_folder(watched.Path(), 0755);
 	if (status == B_OK)
 		status = make_typed_file(visible.Path(), false);
 	if (status == B_OK) {
@@ -290,6 +308,7 @@ do_touch()
 {
 	int failures = 0;
 	BPath secret, created, visible, moving, dropped, gone, doomed, marker;
+	BPath closing, before, after, watched, late;
 	if (private_path(secret, "secret") != B_OK
 		|| private_path(created, "drop/created") != B_OK
 		|| private_path(dropped, "drop/moving") != B_OK
@@ -297,7 +316,12 @@ do_touch()
 		|| shared_path(moving, "moving") != B_OK
 		|| shared_path(gone, "gone") != B_OK
 		|| shared_path(doomed, "gone/doomed") != B_OK
-		|| shared_path(marker, "marker") != B_OK) {
+		|| shared_path(marker, "marker") != B_OK
+		|| shared_path(closing, "closing") != B_OK
+		|| shared_path(before, "closing/before") != B_OK
+		|| shared_path(after, "closing/after") != B_OK
+		|| shared_path(watched, "watched") != B_OK
+		|| shared_path(late, "watched/late") != B_OK) {
 		fprintf(stderr, "secret: cannot make the paths\n");
 		return 1;
 	}
@@ -343,7 +367,48 @@ do_touch()
 		strerror(status));
 	failures += status != B_OK;
 
-	// 5. last: the marker tells the probe that all of this ran
+	// 5. a folder closed while B's live query runs (#5197): B saw "before"
+	// in it, so the kernel knew B could reach it. Nothing that happens in
+	// it after it closed may reach B, also not after it is gone.
+	status = write_attributes(before.Path(), false);
+	snooze(20000);
+		// B's notice for "before" is checked first, and its answer is
+		// still fresh when the folder closes
+	if (status == B_OK && chmod(closing.Path(), 0700) != 0)
+		status = errno;
+	if (status == B_OK)
+		status = make_typed_file(after.Path(), false);
+	if (status == B_OK && (unlink(after.Path()) != 0
+			|| unlink(before.Path()) != 0 || rmdir(closing.Path()) != 0)) {
+		status = errno;
+	}
+	printf("secret: close %s, make and remove \"after\" in it, remove it: "
+		"%s\n", closing.Path(), strerror(status));
+	failures += status != B_OK;
+	snooze(500000);
+	status = make_folder(closing.Path(), 0755);
+	if (status == B_OK)
+		status = make_typed_file(before.Path(), false);
+	printf("secret: make %s again for the next run: %s\n", before.Path(),
+		strerror(status));
+	failures += status != B_OK;
+
+	// 6. a folder closed while B watches it (#5197): the watch stops
+	// without a notice, so "late" may not reach B
+	status = chmod(watched.Path(), 0700) == 0 ? B_OK : errno;
+	snooze(1000000);
+		// the kernel checks the watches again within a fraction of this
+	if (status == B_OK)
+		status = make_typed_file(late.Path(), false);
+	if (status == B_OK && unlink(late.Path()) != 0)
+		status = errno;
+	if (status == B_OK && chmod(watched.Path(), 0755) != 0)
+		status = errno;
+	printf("secret: close %s, make and remove \"late\" in it, open it "
+		"again: %s\n", watched.Path(), strerror(status));
+	failures += status != B_OK;
+
+	// 7. last: the marker tells the probe that all of this ran
 	BFile file(marker.Path(), B_READ_WRITE);
 	int32 count = 0;
 	status = file.InitCheck();
@@ -445,6 +510,8 @@ names_hidden(const BMessage* message, const probe_nodes& nodes)
 		return true;
 	return has_name(message, "name", "secret")
 		|| has_name(message, "name", "created")
+		|| has_name(message, "name", "after")
+		|| has_name(message, "name", "late")
 		|| has_name(message, "from name", "secret");
 }
 
@@ -716,6 +783,17 @@ do_probe(int argc, char** argv)
 	status = watch_node(&sharedNode, B_WATCH_DIRECTORY, watchTarget);
 	expect_allowed("watch_node(Shared folder)", status);
 
+	// a Shared folder that A closes while B watches it (#5197)
+	BPath watchedPath;
+	node_ref watchedNode;
+	watchedNode.device = device;
+	status = shared_path(watchedPath, "watched");
+	if (status == B_OK)
+		status = node_of(watchedPath.Path(), &watchedNode.node);
+	if (status == B_OK)
+		status = watch_node(&watchedNode, B_WATCH_DIRECTORY, watchTarget);
+	expect_allowed("watch_node(Shared/watched, open)", status);
+
 	// 8. live query
 	BQuery live;
 	live.SetVolume(&volume);
@@ -811,8 +889,16 @@ do_probe(int argc, char** argv)
 	expect_notice("live query: removal from a folder that is gone",
 		queryMessages, B_ENTRY_REMOVED, "doomed", -1);
 
-	// node monitor on the Shared folder
+	// node monitor on the Shared folder and on Shared/watched
 	expect_quiet("watch: nothing from A's folder", watchMessages, nodes);
+	{
+		int32 late = count_notices(watchMessages, -1, "late", -1);
+		char detail[96];
+		snprintf(detail, sizeof(detail), "%d notices for \"late\", want %s",
+			(int)late, sRoot ? "some" : "none");
+		report("watch: a folder closed while watched stops quietly",
+			sRoot ? late > 0 : late == 0, detail);
+	}
 	if (sRoot) {
 		expect_notice("watch: moves stay moves", watchMessages,
 			B_ENTRY_MOVED, "moving", -1);

@@ -40,6 +40,7 @@
 #include <ctype.h>
 #include <math.h>
 #include <new>
+#include <grp.h>
 #include <pwd.h>
 #include <stdio.h>
 #include <string.h>
@@ -398,6 +399,7 @@ account_suggest_username(const char* name)
 		return base;
 	BString suggestion(base);
 	for (int32 i = 2; i < 100 && (getpwnam(suggestion.String()) != NULL
+			|| getgrnam(suggestion.String()) != NULL
 			|| r5_admin_check_login_name(suggestion.String()) != B_OK); i++) {
 		suggestion.SetToFormat("%s%" B_PRId32, base.String(), i);
 	}
@@ -1104,6 +1106,8 @@ AddAccountWindow::_Update()
 	status_t userCheck = r5_admin_check_login_name(username);
 	bool userOk = userCheck == B_OK;
 	bool userFree = userOk && getpwnam(username) == NULL;
+	// Nor the name of a group (#5046), as Login's create_account() checks.
+	bool groupClash = userFree && getgrnam(username) != NULL;
 	if (username[0] == '\0')
 		fUserError->SetText(" ");
 	else if (userCheck == B_NAME_IN_USE)
@@ -1113,6 +1117,10 @@ AddAccountWindow::_Update()
 			"lowercase letters and numbers."));
 	} else if (!userFree)
 		fUserError->SetText(B_TRANSLATE("That username is already in use."));
+	else if (groupClash) {
+		fUserError->SetText(B_TRANSLATE("That username is already the name "
+			"of a group."));
+	}
 	else
 		fUserError->SetText(" ");
 
@@ -1127,7 +1135,7 @@ AddAccountWindow::_Update()
 	account_wipe(repeat);
 
 	fPicture->SetAdmin(fType->Value() == 1);
-	fAdd->SetEnabled(nameOk && userFree && passwordOk);
+	fAdd->SetEnabled(nameOk && userFree && !groupClash && passwordOk);
 }
 
 

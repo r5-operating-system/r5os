@@ -2,9 +2,10 @@ Haiku is not a KMS platform, so Mesa skips dep_libdrm. RADV still calls
 drmGetVersion and the drm syncobj helpers. Look the dependency up when
 the amd driver is enabled. This does not add Haiku to the KMS list.
 
+diff --git a/meson.build b/meson.build
 --- a/meson.build
 +++ b/meson.build
-@@ -1693,10 +1693,10 @@ endif
+@@ -800,10 +800,10 @@ endif
  allow_fallback_for_libdrm = get_option('allow-fallback-for').contains('libdrm')
  
  with_gallium_drisw_kms = false
@@ -15,5 +16,5 @@ the amd driver is enabled. This does not add Haiku to the KMS list.
 -    required : with_dri2 or with_dri or with_gbm,
 +    required : with_dri2 or with_dri or with_gbm or with_amd_vk,
      allow_fallback: allow_fallback_for_libdrm,
-   )
- else
+     default_options : {
+       'auto_features' : 'disabled',

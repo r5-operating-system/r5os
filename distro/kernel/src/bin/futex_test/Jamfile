@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The futex checks (docs/KERNEL.md, "Futex").
+SubDir HAIKU_TOP src bin futex_test ;
+
+Application futex_test :
+	futex_test.cpp
+	: [ TargetLibsupc++ ]
+	;

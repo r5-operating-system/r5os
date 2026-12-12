@@ -1,9 +1,9 @@
 // Sun, 18 Jun 2000
 // Y.Takagi
 /*
- * R5 Operating System changes in this file are MIT, like the original work.
- * They are wrapped in SPDX-Snippet markers. The copyright and license notice
- * above still cover the original work.
+ * R5 modifications in this file are MIT, like the original work. They are
+ * wrapped in SPDX-Snippet markers. The copyright and license notice above still
+ * cover the original work.
  */
 
 #ifndef __HttpURLConnection_H
@@ -144,6 +144,16 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	string __printer_folder;
+
+	// The body of a chunked reply, decoded. While it is set,
+	// getInputStream() reads from it instead of from the socket.
+	istream *__body;
+
+	// Every Transfer-Encoding value of the reply, joined with ", ": the
+	// Field parser keeps only the first word of a value.
+	string __transfer_coding;
+
+	bool readChunkedBody();
 // SPDX-SnippetEnd
 };
 
