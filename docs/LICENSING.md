@@ -136,7 +136,7 @@ For the Archive Kit's formats after zip: the tar family (#4973), 7z (#4974), rar
    - lz4: `lib/` is BSD-2-Clause (Yann Collet, 2011-2020). The rest of the lz4 repository (program, tests, examples) is GPL-2.0-or-later and is **not built**; only `lib/lz4.c` and `lib/lz4hc.c` are compiled.
    - No file in the built directories is GPL, LGPL or MPL.
 3. **Copyright holders**, as the project states them: "The libarchive distribution as a whole is Copyright by Tim Kientzle" (`COPYING`); each file names its own authors, among them Tim Kientzle, Michihiro NAKAJIMA, Andres Mejia, Grzegorz Antoniak, Joerg Sonnenberger, Martin Matuska, Mike Kazantsev, Tobias Stoeckmann, The NetBSD Foundation and the Regents of the University of California. lz4: Yann Collet.
-4. **Dependencies**, all linked shared, all from HaikuPorts packages the image already resolves from Haiku's build-packages pin (zstd from the R5 pin in `scripts/pin-mesa-packages.sh`):
+4. **Dependencies**, all linked shared, all from HaikuPorts packages the image already resolves from Haiku's build-packages pin (zstd from the R5 pin in `scripts/pin-haikuports-list.sh`):
 
    | Library | Version | SPDX | Copyright as stated |
    |---|---|---|---|
