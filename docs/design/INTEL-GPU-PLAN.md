@@ -217,7 +217,7 @@ ANV refuses a device unless `GETPARAM` reports: `HAS_WAIT_TIMEOUT`, `HAS_EXECBUF
 
 Mesa patches for ANV, in `distro/mesa/patches`: route `intel_ioctl()` through `drmIoctl` on Haiku (the same reason as `haiku-os-drm-ioctl.patch`), and the CPU map. The symbol check of the libdrm update steps runs on the ANV ICD too.
 
-**As written in step I3b (11 Dec 2026, not compiled yet).** Reading ANV in 26.3.2 for the two patches found four more things a Haiku build needs, so there are six patches, all applied by `build-radv.sh` with a grep guard, in this order after the RADV ones:
+**As written in step I3b (11 Dec 2026, not compiled yet).** Reading ANV in 26.3.2 for the two patches found four more things a Haiku build needs, so there were six patches; the first compile (12 Dec) needed two more, so there are eight, all applied by `build-radv.sh` with a grep guard, in this order after the RADV ones:
 
 | Patch | What it does |
 |---|---|
@@ -227,6 +227,8 @@ Mesa patches for ANV, in `distro/mesa/patches`: route `intel_ioctl()` through `d
 | `haiku-anv-errno-nonzero.patch` | `intel_i915_query()` and `anv_gem_handle_to_fd()` return `-errno`, positive on Haiku, and their callers test `< 0`; the same fault as RADV's `haiku-errno-nonzero.patch` |
 | `haiku-anv-state-table.patch` | ANV's state table asked for a 1 GiB anonymous file. Haiku has no memfd, so Mesa falls back to a file in a temporary folder, and BFS has no sparse files. On Haiku the table reserves the range once with anonymous `MAP_NORESERVE` memory |
 | `haiku-anv-no-syscall-h.patch` | `anv_gem_stubs.c` includes `sys/syscall.h`, which Haiku does not have, and does not use it |
+| `haiku-vk-image-drm-modifier.patch` | The common `vk_image` keeps `drm_format_mod` only on Linux and the BSDs; ANV reads it without a guard. Haiku gets the field and the common `GetImageDrmFormatModifierPropertiesEXT`; RADV and Lavapipe only gain an unused field |
+| `haiku-anv-futex.patch` | `util/futex.h` has no futex on Haiku. Where a pool grows, `anv_allocator.c` waits with `futex_wait`; without a futex it gives up the CPU once and reads the pool state again, as after a spurious wake-up |
 
 For the front end (I3a): `I915_QUERY` items with an error must have a negative `length` as Linux writes it (`-EINVAL` as Linux's value, not Haiku's negative `EINVAL` negated), because `intel_i915_query_flags()` returns `item.length` when it is `< 0`.
 
