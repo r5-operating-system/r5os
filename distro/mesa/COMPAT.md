@@ -53,5 +53,5 @@ and no fuzz. The first compile (12 Dec 2026) needed the last two rows.
 | The state table's 1 GiB anonymous file (no memfd on Haiku, no sparse files on BFS) | `patches/haiku-anv-state-table.patch`: one anonymous `MAP_NORESERVE` reservation |
 | `anv_gem_stubs.c` includes `sys/syscall.h` | `patches/haiku-anv-no-syscall-h.patch` |
 | ANV reads `vk_image.drm_format_mod`, which the common runtime has only on Linux and the BSDs | `patches/haiku-vk-image-drm-modifier.patch`: the field on Haiku too |
-| `anv_allocator.c` calls `futex_wait` and `futex_wake`; no futex on Haiku | `patches/haiku-anv-futex.patch`: give up the CPU and read again |
+| `util/futex.h` has no futex on Haiku: `simple_mtx`, the `util_queue` fences and ANV's pools fall back | `patches/haiku-futex.patch`: R5's `r5_futex_wait()` and `r5_futex_wake()` (`docs/KERNEL.md`, "Futex"); replaced `haiku-anv-futex.patch` on 12 Dec 2026 |
 | No R5 window surface in ANV | Not in I3b; presenting is step I3c |
