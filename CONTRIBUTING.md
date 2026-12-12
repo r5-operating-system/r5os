@@ -180,6 +180,11 @@ pull request page). They take seconds and catch what is easy to miss by hand:
 - **Line endings stay as they were.** A file rewritten from CRLF to LF (or back)
   fails, and so do trailing spaces and other `git diff --check` errors in your
   lines.
+- **Kernel code does not touch user memory directly.** A driver that reads or
+  writes through an area it mapped with user access, an ioctl buffer or a
+  system call's pointer, instead of `user_memcpy()` and friends, crashes under
+  SMAP. `scripts/check-smap.py` finds that; a reviewed exception gets a line
+  with its reason in `scripts/check-smap-allow.tsv`.
 
 Each problem is shown on its file and line. Run the same script before you push:
 
