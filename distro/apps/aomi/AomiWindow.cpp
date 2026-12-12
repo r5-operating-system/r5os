@@ -1573,6 +1573,7 @@ AomiWindow::_LoadOn(int32 index, const char* url)
 		PostMessage(MSG_COPY_TECHNICAL);
 		return;
 	}
+	BString previous(fTabs[index].url);
 	fTabs[index].url = url;
 	fTabs[index].protocol = "";
 	if (strcmp(url, "aomi:newtab") == 0) {
@@ -1635,6 +1636,10 @@ AomiWindow::_LoadOn(int32 index, const char* url)
 		fChrome->Invalidate();
 		return;
 	}
+	// Another page: until it names itself, the tab shows its address, also
+	// for a data: page, whose address Servo may report unchanged (#5290).
+	if (previous != url)
+		fTabs[index].title = url;
 	fTabs[index].loading = true;
 	aomi_log_add(BString("load ").Append(url).String());
 	fTabs[index].view->LoadURL(url);
@@ -1727,6 +1732,16 @@ AomiWindow::_Close(int32 index)
 	if (fActive >= (int32)fTabs.size())
 		fActive = (int32)fTabs.size() - 1;
 	_Select(fActive);
+}
+
+
+bool
+AomiWindow::_IsInternalPage(int32 index, const BString& url) const
+{
+	// Aomi's own pages (About, Technical info) are loaded as HTML, which
+	// Servo reports as a data: address; the tab keeps its aomi: address.
+	// A data: address the person opened is a page like any other (#5290).
+	return url.StartsWith("data:") && fTabs[index].url.StartsWith("aomi:");
 }
 
 
@@ -1824,7 +1839,7 @@ AomiWindow::MessageReceived(BMessage* message)
 				fTabs[tab].progress = 0.1f;
 				BString url;
 				if (message->FindString("url", &url) == B_OK && url.Length() > 0
-					&& !url.StartsWith("data:")) {
+					&& !_IsInternalPage(tab, url)) {
 					fTabs[tab].url = url;
 				}
 			}
@@ -1837,13 +1852,14 @@ AomiWindow::MessageReceived(BMessage* message)
 			if (validTab && message->FindString("url", &url) == B_OK) {
 				// Another page: until it names itself, the tab shows its
 				// address, not the title of the page before.
-				if (url != fTabs[tab].url && !url.StartsWith("data:")
+				bool internal = _IsInternalPage(tab, url);
+				if (url != fTabs[tab].url && !internal
 					&& !fTabs[tab].url.StartsWith("aomi:")) {
 					fTabs[tab].title = url;
 					if (tab == fActive)
 						_Title();
 				}
-				if (!url.StartsWith("data:"))
+				if (!internal)
 					fTabs[tab].url = url;
 				fTabs[tab].bookmarked = aomi_bookmark_has(url.String());
 				if (!fPrivate)

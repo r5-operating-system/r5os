@@ -16,6 +16,7 @@
 
 #include <DataIO.h>
 #include <Entry.h>
+#include <OS.h>
 #include <StringList.h>
 
 #include <R5Admin.h>
@@ -137,6 +138,31 @@ add_command(BArchiveWriter& writer, const char* command, const char* name)
 }
 
 
+static const int32 kFileTries = 3;
+static const bigtime_t kFileRetryDelay = 1000000;
+
+
+/*!	Adds one file of the list, tried again when it is there but cannot be
+	added. Returns B_ENTRY_NOT_FOUND when it is not there (most lines are
+	places an older disk may use), else the last error.
+*/
+static status_t
+add_listed_file(BArchiveWriter& writer, const char* source, const char* name)
+{
+	status_t status = B_ERROR;
+	for (int32 i = 0; i < kFileTries; i++) {
+		if (i > 0)
+			snooze(kFileRetryDelay);
+		status = add_file(writer, source, name);
+		if (status == B_OK || status == B_ENTRY_NOT_FOUND
+			|| status == B_FILE_TOO_LARGE) {
+			break;
+		}
+	}
+	return status;
+}
+
+
 static status_t
 collect_logs(BMallocIO& archive, const BString& info)
 {
@@ -145,13 +171,10 @@ collect_logs(BMallocIO& archive, const BString& info)
 	if (status != B_OK)
 		return status;
 
-	BMallocIO infoData;
-	infoData.Write(info.String(), info.Length());
-	infoData.Seek(0, SEEK_SET);
-	status = writer.AddData(&infoData, "r5-update.txt", info.Length(),
-		time(NULL));
-	if (status != B_OK)
-		return status;
+	// A file that is there and was not added is named in r5-update.txt,
+	// which is added last for that (QEMU, 11 Dec 2026: the syslog of a
+	// fall-back start was left out without a word).
+	BString missing;
 
 	BStringList names;
 	BString list(kLogFiles);
@@ -171,12 +194,30 @@ collect_logs(BMallocIO& archive, const BString& info)
 			|| source.FindFirst("..") >= 0 || names.HasString(name)) {
 			continue;
 		}
-		if (add_file(writer, source.String(), name.String()) == B_OK)
+		status_t added = add_listed_file(writer, source.String(),
+			name.String());
+		if (added == B_OK)
 			names.Add(name);
+		else if (added != B_ENTRY_NOT_FOUND) {
+			missing << "not collected: " << name << " (/boot/" << source
+				<< "): " << strerror(added) << "\n";
+		}
 	}
+	if (!names.HasString("syslog"))
+		missing << "not collected: syslog: no syslog was found\n";
 
 	for (size_t i = 0; i < sizeof(kCommands) / sizeof(kCommands[0]); i++)
 		add_command(writer, kCommands[i][0], kCommands[i][1]);
+
+	BString text(info);
+	text << missing;
+	BMallocIO infoData;
+	infoData.Write(text.String(), text.Length());
+	infoData.Seek(0, SEEK_SET);
+	status = writer.AddData(&infoData, "r5-update.txt", text.Length(),
+		time(NULL));
+	if (status != B_OK)
+		return status;
 
 	return writer.Finish();
 }
@@ -203,8 +244,10 @@ upload_logs(ChannelClient& client, const LogKey& key, const BString& info,
 	uint8 signature[R5_ED25519_SIGNATURE_SIZE];
 	status = r5_security_ed25519_sign(key.secretKey, archive.Buffer(),
 		archive.BufferLength(), signature);
-	if (status != B_OK)
+	if (status != B_OK) {
+		error.SetToFormat("Cannot sign the logs: %s", strerror(status));
 		return status;
+	}
 
 	BString keyHex = hex_string(key.publicKey, sizeof(key.publicKey));
 	BString signatureHex = hex_string(signature, sizeof(signature));

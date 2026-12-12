@@ -1,6 +1,6 @@
 # Boot counter (R5BootTry)
 
-Contract for the boot counter of the update service (`docs/design/X1-TEST-UPDATER.md`, "Boot counter"; owner's answers 8 Dec 2026). Written 8 Dec 2026. Built, not yet compiled or run.
+Contract for the boot counter of the update service (`docs/design/X1-TEST-UPDATER.md`, "Boot counter"; owner's answers 8 Dec 2026). Written 8 Dec 2026. Compiled in every whole build since 8 Dec 2026; not yet run in QEMU with OVMF or on hardware (the run: `docs/design/X1-TEST-UPDATER.md`, "QEMU test of the round trip").
 
 When the update service has installed a new build it restarts into it. If that build does not reach Sign in, the next start goes back to the package state that ran before, without a menu and without a person. This is loader code on the path of every start: change it only with a test of every case below in QEMU with OVMF, then once on real hardware, and record that in `CHANGELOG.md`.
 
@@ -52,7 +52,7 @@ With one try (owner, 8 Dec 2026): start 1 is the new build. If it does not reach
 - **Arm** (`r5_update_arm_boot_try()`), after the package_daemon transaction and before the restart: mode try, 1 try, 0 failed starts, fallback state = the state that runs now. That is the old state the loader or a person started, or, when the newest runs, the state folder the transaction just made. After a fall-back, a newer build is armed with the same good state, never with the failed build's folder.
 - **Confirm** (`r5_update_confirm_boot_try()`), when a start reached Sign in (Login, `r5_update_report_started()`), in the test channel too (owner, 8 Dec 2026). The test channel's logs are sent after that, tried again at every interval; confirming does not wait for them. The service asks package_daemon which state runs (`BInstallationLocationInfo::ActiveStateName()`):
   - the newest state runs: the variable is removed;
-  - an old state runs and the mode is fell back: failed starts go to 0, the rest stays, so the loader keeps starting that state ("keep starting the old state", owner, 8 Dec 2026);
+  - an old state runs and the mode is fell back: failed starts go to 0, the rest stays, so the loader keeps starting that state ("keep starting the old state", owner, 8 Dec 2026). The variable stays in fell-back mode until a newer build is armed: without it the loader would start the newest state, which is the build that failed. So every later start logs "R5BootTry: falling back" and counts one failed start, which its confirmation sets to 0 again; the service logs the counter before the confirmation ("start reached Sign in": 2 failed starts on the first fall-back start, the trial and the fall-back; 1 on each later one) and after it ("boot counter after the confirmation: … 0 failed start(s)", QEMU 11 Dec 2026);
   - an old state runs and the mode is try (the person chose a state in the menu, or the loader could not write): the variable stays as it is.
 - A build id is never installed twice, so the build that failed stays out until the channel has a newer one. While an old state runs, or while a start is not confirmed, no state folder is removed and nothing new is installed.
 - No variables (a BIOS start, safe mode, QEMU without OVMF): arming answers `B_NOT_SUPPORTED`, the service says so in syslog and restarts without a fall-back.

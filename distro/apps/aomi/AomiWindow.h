@@ -95,6 +95,8 @@ private:
 			void				_Close(int32 index);
 			void				_Load(const char* url);
 			void				_ApplyChrome();
+			bool				_IsInternalPage(int32 index,
+									const BString& url) const;
 			void				_Title();
 			void				_OpenLock();
 			void				_Log(const char* text);

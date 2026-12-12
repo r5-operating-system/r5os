@@ -164,7 +164,11 @@ public:
 		}
 	}
 
-	status_t Mount(BPath& mountPoint, BString& error)
+	/*!	Makes the partition's volume available at "mountPoint". Read-only
+		is enough to compare the loader; "writable" mounts it read-write,
+		also when the mount_server (or this object) has it read-only.
+	*/
+	status_t Mount(BPath& mountPoint, bool writable, BString& error)
 	{
 		BDiskDeviceRoster roster;
 		BDiskDevice device;
@@ -174,7 +178,8 @@ public:
 			return status;
 
 		BVolume current;
-		if (partition->IsMounted() && partition->GetVolume(&current) == B_OK
+		if (writable && partition->IsMounted()
+			&& partition->GetVolume(&current) == B_OK
 			&& current.IsReadOnly()) {
 			status = partition->Unmount();
 			if (status != B_OK) {
@@ -182,18 +187,20 @@ public:
 					"and cannot be unmounted: %s", strerror(status));
 				return status;
 			}
-			fWasReadOnly = true;
+			if (!fMountedHere)
+				fWasReadOnly = true;
+					// the mount_server's: the destructor puts it back
 			fMountedHere = true;
-				// from here on the destructor puts it back
 			status = roster.GetPartitionWithID(fID, &device, &partition);
 			if (status != B_OK)
 				return status;
 		}
 		if (!partition->IsMounted()) {
-			status = partition->Mount(NULL, 0);
+			status = partition->Mount(NULL,
+				writable ? 0 : B_MOUNT_READ_ONLY);
 			if (status != B_OK) {
-				error.SetToFormat("the EFI partition cannot be mounted: %s",
-					strerror(status));
+				error.SetToFormat("the EFI partition cannot be mounted%s: %s",
+					writable ? " read-write" : "", strerror(status));
 				return status;
 			}
 			fMountedHere = true;
@@ -354,27 +361,37 @@ update_efi_loader(const uint8* expectedSha256, bool* _changed, BString& error)
 	if (status != B_OK)
 		return status;
 
+	// Compared at every install, read-only: the list's loader_changed only
+	// says what changed since the previous publish, and this computer may
+	// have skipped builds. Read-write only when it differs.
 	MountedESP esp(espID);
 	BPath mountPoint;
-	status = esp.Mount(mountPoint, error);
+	status = esp.Mount(mountPoint, false, error);
+	if (status != B_OK)
+		return status;
+
+	// Only a loader that is there is replaced: this computer starts R5
+	// through it (the installer wrote it).
+	uint8 currentDigest[kSHA256Size];
+	{
+		BPath current(mountPoint.Path(), "EFI/BOOT/" LOADER_PREFIX ".EFI");
+		status = sha256_file(current.Path(), currentDigest);
+		if (status != B_OK) {
+			error.SetToFormat("%s cannot be read: %s", current.Path(),
+				strerror(status));
+			return status;
+		}
+	}
+	if (memcmp(currentDigest, expectedSha256, sizeof(currentDigest)) == 0)
+		return B_OK;
+
+	status = esp.Mount(mountPoint, true, error);
 	if (status != B_OK)
 		return status;
 
 	BPath bootDirectory(mountPoint.Path(), "EFI/BOOT");
 	BPath current(bootDirectory.Path(), LOADER_PREFIX ".EFI");
 	BPath previous(bootDirectory.Path(), LOADER_PREFIX "_prev.EFI");
-
-	// Only a loader that is there is replaced: this computer starts R5
-	// through it (the installer wrote it).
-	uint8 currentDigest[kSHA256Size];
-	status = sha256_file(current.Path(), currentDigest);
-	if (status != B_OK) {
-		error.SetToFormat("%s cannot be read: %s", current.Path(),
-			strerror(status));
-		return status;
-	}
-	if (memcmp(currentDigest, expectedSha256, sizeof(currentDigest)) == 0)
-		return B_OK;
 
 	// The loader that started this build is the one that works. It is
 	// kept, with its firmware entry, before the loader is touched: if

@@ -269,7 +269,8 @@ public:
 			status_t			InitCheck() const;
 
 			// A file, link or folder (with what is in it). "pathInArchive"
-			// NULL means the entry's name.
+			// NULL means the entry's name. A file that grows while it is
+			// added is stored as it was at its size when it was added.
 			status_t			AddEntry(const BEntry& entry,
 									const char* pathInArchive = NULL);
 			status_t			AddData(BDataIO* data, const char* pathInArchive,
