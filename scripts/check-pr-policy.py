@@ -50,6 +50,12 @@ Checks:
 	                includes, includes a header whose name is a file of a
 	                vendor driver (radeon_hd, intel_extreme); the vendor
 	                driver fills r5_gpu_backend_ops instead.
+	smap            kernel code in distro/ does not read or write user
+	                memory directly: not through an area with user access
+	                (the #5293 crash), not through an ioctl buffer or a
+	                system call's user pointer. The rules and the reviewed
+	                exceptions are scripts/check-smap.py and
+	                scripts/check-smap-allow.tsv, run on HEAD.
 
 The label third-party-import turns spdx-new-file and spdx-snippet into
 warnings, for a pull request that brings in or updates someone else's code
@@ -863,6 +869,30 @@ def check_license_info(report: Report, blobs: Blobs, head: str) -> None:
 		report.add("FAIL", name, "distro/about/licenses.txt", 0, error)
 
 
+def check_smap(report: Report, blobs: Blobs, head: str) -> None:
+	name = "smap"
+	spec = importlib.util.spec_from_file_location("check_smap",
+		pathlib.Path(__file__).resolve().parent / "check-smap.py")
+	module = importlib.util.module_from_spec(spec)
+	# its dataclasses look the module up in sys.modules while it loads
+	sys.modules[spec.name] = module
+	spec.loader.exec_module(module)
+
+	def read(path: str) -> str | None:
+		data = blobs.get(head, path)
+		return None if data is None else decode(data)
+
+	paths = decode(git("ls-tree", "-r", "--name-only", head, "--",
+		"distro")).splitlines()
+	findings, errors, count = module.find_problems(read, paths)
+	report.checked[name] = count
+	for finding in findings:
+		report.add("FAIL", name, finding.path, finding.line,
+			f"{finding.kind}: {finding.message}")
+	for error in errors:
+		report.add("FAIL", name, module.ALLOW, 0, error)
+
+
 def check(base: str, head: str, labels: set[str]) -> Report:
 	report = Report()
 	merge_base = decode(git("merge-base", base, head)).strip()
@@ -981,6 +1011,7 @@ def check(base: str, head: str, labels: set[str]) -> Report:
 	check_pebble(report, blobs, head)
 	check_license_info(report, blobs, head)
 	check_gpu_core(report, blobs, head)
+	check_smap(report, blobs, head)
 	blobs.close()
 	return report
 
@@ -1032,7 +1063,7 @@ def main() -> int:
 
 	failed = False
 	for name in ("spdx-new-file", "spdx-snippet", "haiku-tree", "line-endings",
-			"pebble-one-source", "license-info", "gpu-core-neutral"):
+			"pebble-one-source", "license-info", "gpu-core-neutral", "smap"):
 		fails = sum(1 for f in report.findings
 			if f.check == name and f.level == "FAIL")
 		warns = sum(1 for f in report.findings

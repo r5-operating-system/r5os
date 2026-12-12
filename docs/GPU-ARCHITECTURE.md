@@ -32,7 +32,7 @@ Applications (unchanged)
                \               |                   /
                 \              |                  /
           R5 DRM library: libdrm.so.2 + one front end per vendor
-          (AMD: libdrm_amdgpu.so.1 subset; Intel later: i915 ioctls)
+          (AMD: libdrm_amdgpu.so.1 subset; Intel: i915 ioctls)
                                |
           R5 GPU interface: ioctls on /dev/gpu/<driver>/<n>
                                |
@@ -118,7 +118,7 @@ Skia drawing is the default as of 19 Nov 2026 (M13 step 5): RADV when the GPU pa
 
 | Call | Purpose | Corresponds to (libdrm_amdgpu) |
 |---|---|---|
-| `GET_INFO` | Common part: version, capabilities, vendor, PCI ID, VRAM and GART sizes, the GPU address-space layout, clock frequency of the timestamps. Then a **vendor block** with its own size and version: for AMD the fields RADV needs (family, GC version, shader engines and CUs, `GB_ADDR_CONFIG`, firmware versions); later for Intel what ANV and iris need | `amdgpu_query_info`, `amdgpu_query_gpu_info`, `amdgpu_query_firmware_version` |
+| `GET_INFO` | Common part: version, capabilities, vendor, PCI ID, VRAM and GART sizes, the GPU address-space layout, clock frequency of the timestamps. Then a **vendor block** with its own size and version: for AMD the fields RADV needs (family, GC version, shader engines and CUs, `GB_ADDR_CONFIG`, firmware versions); for Intel `r5_gpu_intel_info` (I3a, 11 Dec 2026): PCI device and revision, graphics version, platform, LLC, the MOCS table the kernel programmed, the slice, subslice and EU fuse masks with their maxima, the PPGTT and global GTT sizes, and the engines with the `CS_SUBMIT` ring of each. The timestamp clock and the memory stay in the common part | `amdgpu_query_info`, `amdgpu_query_gpu_info`, `amdgpu_query_firmware_version` |
 | `READ_REG` | Read a register from a fixed allow-list (for example `GB_ADDR_CONFIG`). Anything outside the list is refused | `amdgpu_read_mm_registers` |
 | `CTX_CREATE` / `CTX_DESTROY` | Context with its own GPU address space (VMID) | `amdgpu_cs_ctx_create`, `amdgpu_device_initialize` |
 | `BO_CREATE` / `BO_FREE` | Buffer in VRAM or GTT, flags for CPU access. Returns a handle and, for CPU access, an area | `amdgpu_bo_alloc`, `amdgpu_bo_free` |
@@ -191,10 +191,10 @@ The library also no longer prints a syncobj wait that timed out (`ETIME`) unless
 
 - Provides **`libdrm.so.2`** (the common part: device enumeration, versions, sync objects, `drmIoctl`) and **one front end per vendor**, with the same names and function signatures as the **upstream libdrm headers**. That way Mesa builds against the ordinary headers and runs unchanged.
   - **AMD:** `libdrm_amdgpu.so.1`, the functions RADV and Zink call. Includes the VA manager.
-  - **Intel (later):** ANV and iris do not use a libdrm library for Intel. They send the i915 ioctls directly through `drmIoctl`. That front end translates those ioctls (GEM create and mmap, execbuffer2, context and VM create, query) into R5 GPU interface calls.
+  - **Intel (I3a, host-tested 11 Dec 2026):** ANV and iris do not use a libdrm library for Intel. They send the i915 ioctls directly, which the R5 Mesa patch routes through `drmIoctl`. The front end, `r5_translate_i915.c`, translates those ioctls (GEM create and mmap, execbuffer2, context and VM create, query, reset stats, register read) into R5 GPU interface calls. Which front end answers is decided per open file from `GET_INFO`'s vendor, because AMDGPU's and i915's private numbers overlap; the driver range is `0x40` to `0x9f`, and the core numbers above it (`SYNCOBJ_*`) stay with the common part. The mapping, row by row, and what the kernel (I2b) and Mesa (I3b) must match: `docs/design/INTEL-GPU-PLAN.md`, "What ANV needs from the kernel, and how R5 answers". Host test: `scripts/test-r5-i915.sh`.
 - Both front ends sit on the same R5 GPU interface. A new vendor adds a front end and a vendor block in `GET_INFO`. It does not change the common calls.
 - Only implements what Mesa (RADV, Zink and the winsys) actually calls. Everything else returns `-ENOSYS` and logs once.
-- **Symbol check.** A script lists which libdrm symbols the Mesa build imports (`nm -D` / `readelf --dyn-syms` on the RADV ICD and libgallium). It checks that the library exports them all. That runs at every Mesa update.
+- **Symbol check.** A script lists which libdrm symbols the Mesa build imports (`nm -D` / `readelf --dyn-syms` on the RADV ICD, the ANV ICD and Lavapipe; `scripts/check-libdrm-symbols.py`). It checks that the library exports them all, and that no ICD calls `ioctl` directly except the allowed sync-file merge. For ANV it also checks that `drmIoctl` and `r5_bo_cpu_map` are imported, which proves that the two ANV patches reached the build. That runs at every Mesa update.
 - Talks only to the R5 GPU interface. It does not touch the hardware.
 - **Sharing (M11 step 3a, design):** `PRIME_HANDLE_TO_FD` / `PRIME_FD_TO_HANDLE` map to the export and import calls through a local fd that stands for an export number, so RADV keeps its ordinary `VK_KHR_external_memory_fd` path without a patch. Two new library calls, `r5_drm_fd_to_token` and `r5_drm_token_to_fd`, give the WSI and app_server the number. A fifth R5 libdrm patch makes `amdgpu_bo_import` take the size from the library instead of `lseek`. `GEM_OP` (real size and domain) and `GEM_METADATA` (neutral values for a linear image) are added, because RADV fails an import when they return `ENOSYS`.
 - **Sharing as built (M11 step 3b):** the calls are, all additive and MIT (`r5_translate.h`): `r5_drm_fd_to_token(fd, token, &export_id)` (the program: the number behind an fd of `PRIME_HANDLE_TO_FD`, and an id of that export), `r5_drm_mark_set(export_id)` (`BO_PRESENT_MARK` `SET` on RADV's fd and handle), `r5_drm_token_to_fd(device_fd, token, client_team, &fd, &import_id)` (app_server: a local fd for `VkImportMemoryFdInfoKHR`; `device_fd` is unused in version 1, pass -1), `r5_drm_mark_get(import_id, &sequence)`, `r5_drm_import_size(import_id, &bytes)` (the size from `BO_IMPORT`, for app_server's check), and `r5_drm_import_bytes(fd)` (libdrm's fifth patch). An id is kept by the library with RADV's device fd and handle, not by the fd number, and `GEM_CLOSE` of that handle ends it. The patch is `distro/graphics/libdrm-r5/patches/haiku-import-size.patch`.
@@ -220,12 +220,12 @@ A **compatibility table** in this document (or a separate `distro/gpu/COMPAT` fi
 - The target is **Mesa without R5 patches**. The R5 support sits in the library, not in Mesa.
 - Patches that turn out to be needed anyway go in a directory of their own. Each has a reason, the upstream status, and the Mesa version it applies to. Each patch is removed as soon as upstream no longer needs it.
 - The Haiku WSI (presenting to a window) is checked first against what the HaikuPorts Mesa recipe carries for Lavapipe on Haiku. Reuse it before writing something new.
-- Building Mesa with RADV (`-Dvulkan-drivers=amd,swrast` and Zink) uses **a recipe of R5's own, in this repository** (decided by the user, 5 Nov 2026), next to the current HaikuPorts packages. The recipe pins the Mesa version and sha256, lists the meson options, and builds the hpkg that `distro/packages` ships.
+- Building Mesa with RADV and ANV (`-Dvulkan-drivers=amd,intel,swrast` and Zink; ANV since step I3b, 11 Dec 2026) uses **a recipe of R5's own, in this repository** (decided by the user, 5 Nov 2026), next to the current HaikuPorts packages. The recipe pins the Mesa version and sha256, lists the meson options, and builds the hpkg that `distro/packages` ships.
 
 ### Updating Mesa, step by step
 
 1. Move the pin to the new version and sha256.
-2. Build it. Any patches must still apply.
+2. Build it. Any patches must still apply. ANV's shaders need `mesa_clc` and `vtn_bindgen2` for Linux from the same tarball: run `distro/mesa/build-mesa-clc.sh` first (its pins move with Mesa).
 3. Run the symbol check against the R5 DRM library. A missing symbol means: add it to the library first.
 4. Tests on the reference machine:
    - `vulkaninfo` names the GPU as RADV;
@@ -304,7 +304,7 @@ The work, after M4 on AMD:
 | T, K | The Linux reference trace on the X1; Mesa 26 checked and ANV's calls mapped | The trace folder; the mapping table in the plan | K done on paper (Mesa 26.3.2 still takes `9b41` in ANV). T recorded on 11 Dec 2026 (`generated/trace-x1-gpu-1`: mmiotrace of i915, `enable_guc=0`, ANV `CML GT2` with `vkcube` on the display), decoded into the plan's step T |
 | I1 | Intel ring and fence in `intel_extreme` (I1a: the driver copied into `distro/`, the legacy ring off, #5280) | A batch buffer writes a known value and a fence lands, opt-in like `gfx9_ring` | open |
 | I2 | The R5 GPU interface on Intel (I2a: the common core made vendor-neutral, proven unchanged on the 5625U) | The common calls work unchanged; an Intel vendor block in `GET_INFO` | open. I2a written (11 Dec 2026, see "The common core and the vendor" below), not booted yet |
-| I3 | The i915 front end in the R5 DRM library, and ANV | `vulkaninfo` names the Intel GPU; VulkanTeapot draws through ANV | open (#5262) |
+| I3 | The i915 front end in the R5 DRM library, and ANV (I3a: the front end, host-tested 11 Dec 2026) | `vulkaninfo` names the Intel GPU; VulkanTeapot draws through ANV | open (#5262) |
 | I4–I8 | Reset, stop at shutdown, power, the desktop on ANV, default | "From opt-in to default" for `9b41` | not in the plan's scope until the owner decides (the plan's decision 3, 11 Dec 2026) |
 
 Do not add Intel code before I0, and do not change shipped interface calls for Intel. A new need is a new call or a new field at the end.
