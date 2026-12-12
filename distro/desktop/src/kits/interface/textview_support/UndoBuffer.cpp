@@ -135,7 +135,12 @@ BTextView::PasteUndoBuffer::PasteUndoBuffer(BTextView* textView,
 	memcpy(fPasteText, text, fPasteTextLength);
 
 	if (runArray)
-		fPasteRunArray = BTextView::CopyRunArray(runArray);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian (idumych)
+// SPDX-License-Identifier: MIT
+		fPasteRunArray = BTextView::CopyRunArray(runArray,
+			runArray->count);
+// SPDX-SnippetEnd
 }
 
 
@@ -206,7 +211,11 @@ BTextView::DropUndoBuffer::DropUndoBuffer(BTextView* textView,
 	memcpy(fDropText, text, fDropTextLength);
 
 	if (runArray)
-		fDropRunArray = BTextView::CopyRunArray(runArray);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian (idumych)
+// SPDX-License-Identifier: MIT
+		fDropRunArray = BTextView::CopyRunArray(runArray, runArray->count);
+// SPDX-SnippetEnd
 
 	if (fInternalDrop && fDropLocation >= fEnd)
 		fDropLocation -= fDropTextLength;
