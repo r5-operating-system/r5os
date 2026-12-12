@@ -10,6 +10,7 @@
 #include "AccountAdmin.h"
 #include "LoginApp.h"
 #include "SignInBackground.h"
+#include "SignInClock.h"
 #include "SignInLook.h"
 #include <R5Pebble.h>
 
@@ -17,26 +18,18 @@
 #include <Button.h>
 #include <Catalog.h>
 #include <Card.h>
-#include <FormattingConventions.h>
 #include <GroupView.h>
-#include <Language.h>
 #include <LayoutBuilder.h>
 #include <PasswordControl.h>
-#include <R5Admin.h>
 #include <R5IconView.h>
 #include <R5Security.h>
 #include <Screen.h>
 #include <String.h>
-#include <TimeFormat.h>
 #include <Window.h>
 
-#include <fcntl.h>
-#include <new>
 #include <pwd.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <time.h>
-#include <unistd.h>
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -47,59 +40,6 @@ using BAppearanceKit::BAccentButton;
 using BAppearanceKit::BCard;
 using BAppearanceKit::BIconView;
 using BAppearanceKit::BPasswordControl;
-
-
-// A "Locale settings" file is a few hundred bytes.
-static const off_t kMaxLocaleSettingsSize = 64 * 1024;
-
-
-/*!	The time format of the locked account's own Locale setting, so the
-	clock is 12- or 24-hour like that person's Deskbar clock (issue #5221).
-	Login is uid 0 and the file is in the person's home: it is opened
-	without following a link (r5_admin_open_nofollow()) and read only when
-	it is a regular file of a sane size. Without a readable file the Locale
-	Kit uses en_US (LocaleRosterData::_LoadLocaleSettings()), and so does
-	this clock.
-*/
-static BTimeFormat*
-account_time_format(const char* login)
-{
-	BMessage settings;
-	status_t status = B_ENTRY_NOT_FOUND;
-	struct passwd* pwd = login != NULL ? getpwnam(login) : NULL;
-	if (pwd != NULL && pwd->pw_dir != NULL && pwd->pw_dir[0] == '/') {
-		int fd = r5_admin_open_nofollow(pwd->pw_dir,
-			"config/settings/Locale settings", O_RDONLY);
-		if (fd >= 0) {
-			struct stat st;
-			if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0
-				&& st.st_size <= kMaxLocaleSettingsSize) {
-				size_t size = (size_t)st.st_size;
-				char* buffer = new(std::nothrow) char[size];
-				if (buffer != NULL) {
-					ssize_t bytes = read(fd, buffer, size);
-					if (bytes > 0)
-						status = settings.Unflatten(buffer, (size_t)bytes);
-					delete[] buffer;
-				}
-			}
-			close(fd);
-		}
-	}
-
-	if (status != B_OK) {
-		return new(std::nothrow) BTimeFormat(BLanguage("en_US"),
-			BFormattingConventions("en_US"));
-	}
-
-	BFormattingConventions conventions(&settings);
-	const char* language = NULL;
-	if (settings.FindString("language", &language) != B_OK
-		|| language == NULL || language[0] == '\0') {
-		language = "en";
-	}
-	return new(std::nothrow) BTimeFormat(BLanguage(language), conventions);
-}
 
 
 // The lock screen has the Sign in look (docs/design/login-mockup), with
@@ -134,11 +74,11 @@ private:
 			bool			fInfoIsError;
 			BIconView*		fClockIcon;
 			BStringView*	fClockView;
+			SignInClock*	fClock;
 			BButton*		fLogoutButton;
 			BButton*		fRebootButton;
 			BButton*		fHaltButton;
 			BBitmap*		fAvatarIcon;
-			BTimeFormat*	fClockFormat;
 };
 
 
@@ -158,11 +98,11 @@ LockView::LockView(const char* name)
 	fInfoIsError(false),
 	fClockIcon(NULL),
 	fClockView(NULL),
+	fClock(NULL),
 	fLogoutButton(NULL),
 	fRebootButton(NULL),
 	fHaltButton(NULL),
-	fAvatarIcon(NULL),
-	fClockFormat(NULL)
+	fAvatarIcon(NULL)
 {
 	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 
@@ -174,13 +114,16 @@ LockView::LockView(const char* name)
 	const char* login = name != NULL ? name : "";
 	BString display(login);
 	struct passwd* pwd = getpwnam(login);
+	// The clock follows the locked account's own Locale setting (#5221).
+	BString settingsFolder;
+	if (pwd != NULL && pwd->pw_dir != NULL && pwd->pw_dir[0] == '/')
+		settingsFolder.SetToFormat("%s/config/settings", pwd->pw_dir);
+	fClock = new SignInClock(settingsFolder.String());
 	if (pwd != NULL) {
 		if (pwd->pw_gecos != NULL && pwd->pw_gecos[0] != '\0')
 			display = pwd->pw_gecos;
 		fAdmin = is_admin_user(pwd);
 	}
-	// After the last use of pwd: account_time_format() calls getpwnam().
-	fClockFormat = account_time_format(login);
 
 	const color_which document = B_DOCUMENT_BACKGROUND_COLOR;
 	const color_which panel = B_PANEL_BACKGROUND_COLOR;
@@ -313,8 +256,8 @@ LockView::LockView(const char* name)
 
 LockView::~LockView()
 {
+	delete fClock;
 	delete fAvatarIcon;
-	delete fClockFormat;
 }
 
 
@@ -380,15 +323,8 @@ LockView::MessageReceived(BMessage* message)
 void
 LockView::Pulse()
 {
-	// The locked account's setting, read when the screen locks: the
-	// window is made new for every lock, and nobody changes the setting
-	// while the account is locked.
 	BString text;
-	if (fClockFormat == NULL
-		|| fClockFormat->Format(text, time(NULL), B_SHORT_TIME_FORMAT) != B_OK
-		|| text.Length() == 0) {
-		return;
-	}
+	fClock->Format(text, time(NULL));
 	if (text != fClockView->Text())
 		fClockView->SetText(text.String());
 }

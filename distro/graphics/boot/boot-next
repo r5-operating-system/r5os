@@ -46,6 +46,9 @@
 # gpu_m13_boot is only the marker; nothing reads it but check and this
 # script.
 #
+# Intel I1a stick: "boot-next intel" writes intel_ring true for boot 2, and
+# a plain boot-next after it removes the intel_extreme file (see below).
+#
 # "boot-next done" (or a plain boot-next after boot 4) removes the settings
 # file, so the boot after it runs with every GPU switch at its default.
 #
@@ -133,6 +136,68 @@ if [ "$1" = cs35l41 ] || { [ -z "$1" ] && [ -f "$ampfile" ] \
 	done) echo "boot-next: cs35l41 stick done, settings file removed" ;;
 	esac
 	echo "boot-next: settings file $ampfile"
+	if [ "${BOOT_NEXT_YES:-1}" = 0 ]; then
+		echo PASS
+		exit 0
+	fi
+	printf 'boot-next: restart? [y] '
+	read ans
+	if [ "$ans" != y ]; then
+		echo "FAIL not restarted (the settings are written)"
+		exit 1
+	fi
+	echo PASS
+	sync
+	if ! shutdown -r; then
+		echo "FAIL shutdown -r did not start"
+		exit 1
+	fi
+	exit 0
+fi
+
+# Intel I1a stick (docs/design/INTEL-GPU-PLAN.md, #5288): boot 1 runs with
+# no intel_extreme settings file, so intel_ring is off and hardware_cursor
+# keeps its default (true). "boot-next intel" writes intel_ring true for
+# boot 2; intel_ring_boot is only the marker that this script and check
+# read. After boot 2 a plain "boot-next" removes the file. The radeon_hd
+# settings are not touched. The note is ~/intel/next.
+intelfile=$(dirname "$file")/intel_extreme
+if [ "$1" = intel ] || { [ -z "$1" ] && [ -f "$intelfile" ] \
+		&& grep -q '^intel_ring_boot' "$intelfile"; }; then
+	mkdir -p "$home/intel" "$(dirname "$intelfile")"
+	if [ "$1" = intel ]; then
+		next=2
+	else
+		cur=$(sed -n 's/^intel_ring_boot[[:space:]]*\([2]\).*/\1/p' \
+			"$intelfile" | head -n 1)
+		case $cur in
+		2) next=done ;;
+		*)
+			echo "FAIL intel: unknown boot '$cur' in $intelfile"
+			exit 1
+			;;
+		esac
+	fi
+	case $next in
+	2) printf 'intel_ring true\nintel_ring_boot 2\n' | drv_put "$intelfile" ;;
+	*) drv_rm "$intelfile" ;;
+	esac
+	# Read the file back: a typo here is a lost boot.
+	if [ "$next" = 2 ]; then
+		if ! grep -q '^intel_ring true$' "$intelfile"; then
+			echo "FAIL intel: $intelfile does not say intel_ring true"
+			exit 1
+		fi
+	elif [ -f "$intelfile" ]; then
+		echo "FAIL intel: $intelfile is still there"
+		exit 1
+	fi
+	echo "$next" > "$home/intel/next"
+	case $next in
+	2) echo "boot-next: next boot is intel boot 2 (intel_ring true, no legacy ring)" ;;
+	done) echo "boot-next: intel stick done, settings file removed" ;;
+	esac
+	echo "boot-next: settings file $intelfile"
 	if [ "${BOOT_NEXT_YES:-1}" = 0 ]; then
 		echo PASS
 		exit 0

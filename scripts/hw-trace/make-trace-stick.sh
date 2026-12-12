@@ -10,6 +10,7 @@
 #
 # Usage: make-trace-stick.sh <live.iso> <out.img> <file>...
 #   A file is copied under its own name; NAME=path copies it as NAME.
+#   A directory is copied with its files (NAME=dir names it).
 #   Shell scripts and .py files get LF line endings.
 set -eu
 [ $# -ge 3 ] || { echo "usage: $0 <live.iso> <out.img> <file>..."; exit 1; }
@@ -34,6 +35,12 @@ for f in "$@"; do
 		*=*) name=${f%%=*}; src=${f#*=} ;;
 		*) name=$(basename "$f"); src=$f ;;
 	esac
+	if [ -d "$src" ]; then
+		# A directory is copied as it is, with its files.
+		mcopy -s -i "$work/fat.img" "$src" "::$name"
+		echo "added $name/ ($(ls "$src" | wc -l) files)"
+		continue
+	fi
 	case $name in
 		*.sh|*.py) tr -d '\r' < "$src" > "$work/$name" ;;
 		*) cp "$src" "$work/$name" ;;

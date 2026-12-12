@@ -1924,6 +1924,20 @@ radv_replay(int fd)
 	CHECK(strcmp(one->nodes[DRM_NODE_RENDER], path) == 0);
 	drmFreeDevice(&listed[0]);
 	drmFreeDevice(&one);
+	/* Mesa 26 RADV: drmGetDeviceFromDevId with st_rdev of the node. */
+	{
+		struct stat st;
+		drmDevicePtr byId = NULL;
+		CHECK(stat(path, &st) == 0);
+		ret = r5_drm_get_device_from_devid(st.st_rdev, 0, &byId);
+		CHECK(ret == 0);
+		CHECK(byId != NULL);
+		CHECK(strcmp(byId->nodes[DRM_NODE_RENDER], path) == 0);
+		CHECK(byId->deviceinfo.pci->device_id == 0x15e7);
+		drmFreeDevice(&byId);
+		ret = r5_drm_get_device_from_devid(st.st_rdev + 1, 0, &byId);
+		CHECK(ret != 0);
+	}
 
 	memset(name, 0xa5, sizeof(name));
 	memset(&raw, 0, sizeof(raw));
@@ -1935,14 +1949,14 @@ radv_replay(int fd)
 	raw.desc_len = sizeof(desc);
 	CHECK(drmIoctl(node, DRM_IOCTL_VERSION, &raw) == 0);
 	CHECK(raw.version_major == 3);
-	CHECK(raw.version_minor == 42);
+	CHECK(raw.version_minor == 59);
 	CHECK(raw.name_len == strlen("amdgpu"));
 	CHECK(memcmp(name, "amdgpu", 6) == 0);
 	CHECK((unsigned char)name[6] == 0xa5);
 
 	version = drmGetVersion(node);
 	CHECK(version != NULL);
-	CHECK(version->version_minor >= 42);
+	CHECK(version->version_minor >= 59);
 	CHECK(strcmp(version->name, "amdgpu") == 0);
 	drmFreeVersion(version);
 
@@ -2063,7 +2077,7 @@ radv_replay(int fd)
 	}
 	ret = amdgpu_device_initialize(node, &major, &minor, &dev);
 	CHECK(ret == 0);
-	CHECK(minor >= 42);
+	CHECK(minor >= 59);
 	amdgpu_context_handle context = NULL;
 	CHECK(amdgpu_cs_ctx_create(dev, &context) == 0);
 	memset(&ib, 0, sizeof(ib));
@@ -2174,6 +2188,35 @@ radv_replay(int fd)
 		CHECK(drmCommandWriteRead(node, DRM_AMDGPU_GEM_VA, &va,
 			sizeof(va)) == 0);
 		CHECK(gPagePte == (1ull << 51));
+		/* Mesa 26 radv_wait_for_vm_map_updates: the map signals
+		 * vm_timeline_syncobj_out at vm_timeline_point. */
+		{
+			struct drm_syncobj_create timeline;
+			struct drm_syncobj_timeline_array asked;
+			uint64_t point = 0;
+			memset(&timeline, 0, sizeof(timeline));
+			CHECK(drmIoctl(node, DRM_IOCTL_SYNCOBJ_CREATE, &timeline) == 0);
+			va.vm_timeline_syncobj_out = timeline.handle;
+			va.vm_timeline_point = 7;
+			CHECK(drmCommandWriteRead(node, DRM_AMDGPU_GEM_VA, &va,
+				sizeof(va)) == 0);
+			memset(&asked, 0, sizeof(asked));
+			asked.handles = (uint64_t)(uintptr_t)&timeline.handle;
+			asked.points = (uint64_t)(uintptr_t)&point;
+			asked.count_handles = 1;
+			CHECK(drmIoctl(node, DRM_IOCTL_SYNCOBJ_QUERY, &asked) == 0);
+			CHECK(point == 7);
+			va.vm_timeline_syncobj_out = 0;
+			va.vm_timeline_point = 0;
+			/* More input fences than R5_VA_INPUT_FENCES (8). */
+			va.num_syncobj_handles = 9;
+			va.input_fence_syncobj_handles = (uint64_t)(uintptr_t)&timeline.handle;
+			CHECK(drmCommandWriteRead(node, DRM_AMDGPU_GEM_VA, &va,
+				sizeof(va)) != 0);
+			CHECK(errno == EINVAL);
+			va.num_syncobj_handles = 0;
+			va.input_fence_syncobj_handles = 0;
+		}
 		memset(&gem, 0, sizeof(gem));
 		gem.in.bo_size = 4096;
 		gem.in.alignment = 4096;
@@ -2324,6 +2367,20 @@ main(void)
 		CHECK(drmIoctl(fd, DRM_IOCTL_AMDGPU_CTX, &query) == 0);
 		CHECK(query.out.state.flags == 0);
 		gGuilty = 0;
+		/* Mesa 26 SQTT: SET_STABLE_PSTATE is accepted and changes nothing. */
+		memset(&query, 0, sizeof(query));
+		query.in.op = AMDGPU_CTX_OP_SET_STABLE_PSTATE;
+		query.in.ctx_id = 1;
+		query.in.flags = AMDGPU_CTX_STABLE_PSTATE_PEAK;
+		CHECK(drmIoctl(fd, DRM_IOCTL_AMDGPU_CTX, &query) == 0);
+		memset(&query, 0, sizeof(query));
+		query.in.op = AMDGPU_CTX_OP_GET_STABLE_PSTATE;
+		query.in.ctx_id = 1;
+		CHECK(drmIoctl(fd, DRM_IOCTL_AMDGPU_CTX, &query) == 0);
+		CHECK(query.out.pstate.flags == AMDGPU_CTX_STABLE_PSTATE_NONE);
+		query.in.op = AMDGPU_CTX_OP_SET_STABLE_PSTATE;
+		query.in.ctx_id = 0;
+		CHECK(drmIoctl(fd, DRM_IOCTL_AMDGPU_CTX, &query) != 0);
 	}
 
 	uint32_t fwVer = 0;

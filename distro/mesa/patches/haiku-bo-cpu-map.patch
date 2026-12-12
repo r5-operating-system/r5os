@@ -2,9 +2,10 @@ Haiku cannot map a buffer with DRM_AMDGPU_GEM_MMAP and mmap() on the
 render node. ac_drm_bo_cpu_map and RADV's winsys map call libdrm's
 r5_bo_cpu_map. The shader-cache mmap of a file stays.
 
+diff --git a/src/amd/common/ac_linux_drm.c b/src/amd/common/ac_linux_drm.c
 --- a/src/amd/common/ac_linux_drm.c
 +++ b/src/amd/common/ac_linux_drm.c
-@@ -962,6 +962,100 @@ int ac_drm_bo_free(ac_drm_device *dev, ac_drm_bo bo)
+@@ -968,6 +968,100 @@ int ac_drm_bo_free(ac_drm_device *dev, ac_drm_bo bo)
     return amdgpu_bo_free(bo.abo);
  }
  
@@ -105,7 +106,7 @@ r5_bo_cpu_map. The shader-cache mmap of a file stays.
  int ac_drm_bo_cpu_map(ac_drm_device *dev, ac_drm_bo bo,
                        void **cpu)
  {
-@@ -969,7 +1063,33 @@ int ac_drm_bo_cpu_map(ac_drm_device *dev, ac_drm_bo bo,
+@@ -975,7 +1069,33 @@ int ac_drm_bo_cpu_map(ac_drm_device *dev, ac_drm_bo bo,
     if (dev->is_virtio)
        return amdvgpu_bo_cpu_map(dev->vdev, bo.vbo, cpu);
  #endif
@@ -139,7 +140,7 @@ r5_bo_cpu_map. The shader-cache mmap of a file stays.
  }
  
  int ac_drm_bo_cpu_unmap(ac_drm_device *dev, ac_drm_bo bo)
-@@ -978,7 +1098,19 @@ int ac_drm_bo_cpu_unmap(ac_drm_device *dev, ac_drm_bo bo)
+@@ -984,7 +1104,19 @@ int ac_drm_bo_cpu_unmap(ac_drm_device *dev, ac_drm_bo bo)
     if (dev->is_virtio)
        return amdvgpu_bo_cpu_unmap(dev->vdev, bo.vbo);
  #endif
@@ -159,19 +160,7 @@ r5_bo_cpu_map. The shader-cache mmap of a file stays.
  }
  
  int ac_drm_va_range_alloc(ac_drm_device *dev, enum amdgpu_gpu_va_range va_range_type,
---- a/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.h
-+++ b/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.h
-@@ -44,6 +44,10 @@ struct radv_amdgpu_winsys_bo {
-          uint32_t bo_handle;
- 
-          void *cpu_map;
-+#if defined(__HAIKU__)
-+         /* Area id from r5_bo_cpu_map. munmap does not release it. */
-+         int r5_area;
-+#endif
-       };
-       /* virtual bo */
-       struct {
+diff --git a/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.c b/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.c
 --- a/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.c
 +++ b/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.c
 @@ -28,6 +28,11 @@
@@ -186,7 +175,7 @@ r5_bo_cpu_map. The shader-cache mmap of a file stays.
  static void radv_amdgpu_winsys_bo_destroy(struct radeon_winsys *_ws, struct radeon_winsys_bo *_bo);
  
  static int
-@@ -717,6 +722,16 @@ radv_amdgpu_winsys_bo_map(struct radeon_winsys *_ws, struct radeon_winsys_bo *_b
+@@ -720,6 +725,16 @@ radv_amdgpu_winsys_bo_map(struct radeon_winsys *_ws, struct radeon_winsys_bo *_b
  
     assert(!bo->cpu_map);
  
@@ -203,7 +192,8 @@ r5_bo_cpu_map. The shader-cache mmap of a file stays.
  #if HAVE_AMDGPU_VIRTIO
     struct radv_amdgpu_winsys *ws = radv_amdgpu_winsys(_ws);
     if (ws->info.is_virtio) {
-@@ -760,6 +775,13 @@ radv_amdgpu_winsys_bo_unmap(struct radeon_winsys *_ws, struct radeon_winsys_bo *
+@@ -763,6 +778,13 @@ radv_amdgpu_winsys_bo_unmap(struct radeon_winsys *_ws, struct radeon_winsys_bo *
+       return;
  
     assert(bo->cpu_map);
 +#if defined(__HAIKU__)
@@ -216,4 +206,17 @@ r5_bo_cpu_map. The shader-cache mmap of a file stays.
     if (replace) {
        (void)mmap(bo->cpu_map, bo->base.size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
     } else {
- #if HAVE_AMDGPU_VIRTIO
+diff --git a/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.h b/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.h
+--- a/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.h
++++ b/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.h
+@@ -35,6 +35,10 @@ struct radv_amdgpu_winsys_bo {
+    uint32_t bo_handle;
+ 
+    void *cpu_map;
++#if defined(__HAIKU__)
++   /* Area id from r5_bo_cpu_map. munmap does not release it. */
++   int r5_area;
++#endif
+ 
+    bool emulate_sparse_residency;
+ };
