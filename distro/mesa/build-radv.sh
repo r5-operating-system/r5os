@@ -58,6 +58,9 @@ fi
 if ! grep -q 'ac_sqtt_init already ran' "$MESA/src/amd/vulkan/tools/radv_sqtt.c"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-sqtt-mutex.patch"
 fi
+if ! grep -q 'os_drm_neg_errno' "$MESA/src/util/os_drm.h"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-errno-sign.patch"
+fi
 
 if ! grep -q 'VK_ICD_WSI_PLATFORM_VIEW_RFIVE + 1' "$MESA/src/vulkan/wsi/wsi_common.h"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-view-surface.patch"
