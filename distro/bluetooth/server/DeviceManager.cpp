@@ -13,6 +13,13 @@
 #include <stdio.h>
 #include <string.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <new>
+
+#include "ControllerFirmware.h"
+// SPDX-SnippetEnd
 #include "DeviceManager.h"
 #include "LocalDeviceImpl.h"
 
@@ -169,20 +176,45 @@ DeviceManager::AddDevice(entry_ref* ref)
 	BPath path(ref);
 
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// SendMessage() copies the message; nothing here needs the heap.
-	BMessage msg(BT_MSG_ADD_DEVICE);
-	msg.AddInt32("opcode", B_ENTRY_CREATED);
-	msg.AddInt32("device", ref->device);
-	msg.AddInt64("directory", ref->directory);
+	// From air/OS (jmgasper, 224e784bc9): a controller that needs a
+	// firmware download (Intel) gets it from bt_firmware before the server
+	// opens it, on a thread of its own, so a slow download does not hold up
+	// the device manager. Issue #5265.
+	BMessage* message = new(std::nothrow) BMessage(BT_MSG_ADD_DEVICE);
+	if (message == NULL)
+		return B_NO_MEMORY;
+	message->AddInt32("opcode", B_ENTRY_CREATED);
+	message->AddInt32("device", ref->device);
+	message->AddInt64("directory", ref->directory);
+	message->AddString("name", path.Path());
 
-	msg.AddString("name", path.Path());
-
+	thread_id thread = spawn_thread(&_PrepareDevice, "bluetooth device setup",
+		B_NORMAL_PRIORITY, message);
+	if (thread < 0) {
+		delete message;
+		return thread;
+	}
 	TRACE_BT("DeviceManager: Device %s registered\n", path.Path());
-	return be_app_messenger.SendMessage(&msg);
+	return resume_thread(thread);
 	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*static*/ status_t
+DeviceManager::_PrepareDevice(void* data)
+{
+	BMessage* message = (BMessage*)data;
+	ControllerFirmware::PrepareNewControllers();
+	status_t status = be_app_messenger.SendMessage(message);
+	delete message;
+	return status;
+}
+// SPDX-SnippetEnd
 
 
 DeviceManager::DeviceManager() :
