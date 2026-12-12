@@ -874,6 +874,8 @@ def check_smap(report: Report, blobs: Blobs, head: str) -> None:
 	spec = importlib.util.spec_from_file_location("check_smap",
 		pathlib.Path(__file__).resolve().parent / "check-smap.py")
 	module = importlib.util.module_from_spec(spec)
+	# its dataclasses look the module up in sys.modules while it loads
+	sys.modules[spec.name] = module
 	spec.loader.exec_module(module)
 
 	def read(path: str) -> str | None:
