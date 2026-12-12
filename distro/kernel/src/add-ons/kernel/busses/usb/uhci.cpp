@@ -2280,6 +2280,14 @@ UHCI::ControllerReset()
 }
 
 
+status_t
+UHCI::NotifyPipeChange(Pipe *pipe, usb_change change)
+{
+	TRACE("pipe change %d for pipe %p\n", change, pipe);
+	return B_OK;
+}
+
+
 /*!	Called from the finish thread after the interrupt handler observes
 	UHCI_USBSTS_HCHALT. Previously the interrupt handler just masked
 	interrupts and left the controller (and everything attached to it)

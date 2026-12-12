@@ -295,6 +295,18 @@ BusManager::CancelDebugTransfer(Transfer *transfer)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// These three defaults stay. Haiku made them pure virtual after hrev60600,
+// but ~BusManager deletes the default pipes, and ~Pipe calls
+// CancelQueuedTransfers() and NotifyPipeChange() on the bus manager. In the
+// base destructor that would be a pure virtual call and a kernel panic when a
+// controller is removed after a device was found. Every controller still
+// overrides all three.
+// SPDX-SnippetEnd
+
+
 status_t
 BusManager::SubmitTransfer(Transfer *transfer)
 {
