@@ -9,6 +9,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-12 - Graphics: Mesa error codes keep their sign on R5
+
+- **Problem:** Mesa returns kernel errors as `-errno`. On R5 the error numbers are negative already, so `-errno` is positive, and `ENOMEM` is `INT_MIN`, where `-ENOMEM` overflows. gcc warned at three places in `radv_amdgpu_cs.c`. A search of all code the Mesa recipe builds (RADV, `src/amd/common`, ANV, `src/intel/common` and `perf`, `src/util`, `src/vulkan/runtime`, `src/vulkan/wsi`, and the libdrm calls they use) found more of the same fault: a positive error where the caller tests `< 0` or `<= 0`.
+- **What changed:** one Mesa patch, `distro/mesa/patches/haiku-errno-sign.patch`, applied by `build-radv.sh` with a grep guard after `haiku-sqtt-mutex.patch`. `-errno` stays the convention of the DRM helpers, so every `== -E*` test that maps an error to a `VkResult` (`-EBUSY`, `-EACCES`, `-ECANCELED`, `-ENODATA`, `-ETIME`) is unchanged.
+  - `os_drm.h`: `os_drm_neg_errno()` and `OS_DRM_NEG_ENOMEM`, so `ENOMEM` no longer overflows. It keeps the value the overflow gave before. `drm_ioctl()` and `ac_drm_cs_query_fence_status()` use it, and the RADV submit retry compares with `OS_DRM_NEG_ENOMEM` (still `VK_ERROR_OUT_OF_HOST_MEMORY`).
+  - `radv_device.c`: a failed stable-pstate request reported success (`r < 0` on a positive error). Now `VK_ERROR_UNKNOWN`. The `KHR_display` probe in `radv_physical_device.c` had the same test.
+  - `os_file.c` `readN()`: a failed read counted as bytes read. It now tests `errno` itself. `os_file.c` and `os_socket.c` set `errno` to `-ENOMEM` and `-ENOSYS`; now `ENOMEM` and `ENOSYS`.
+  - The Intel perf stream reads (i915 and xe) give a negative error on R5, and their caller compares with `EAGAIN`. Without that, a failed read counted as sample data.
+  - ANV `anv_gem_set_context_param()`: `errno` itself on R5, because `-errno` overflows for `ENOMEM`.
+- **Not changed:** libdrm's own `-errno` (`drmCommand*`, `drmSyncobjWait`, `drmSyncobjTimelineWait`, `drmPrimeFDToHandle`), whose callers here compare with `-E*` or test `!= 0`. The xe queue code, which R5 never opens. The `-ENODEV` and `-EIO` that ANV reports as fault data.
+- **Tested:** in WSL in the lead's `build-radv` (Mesa 26.3.2 with the ANV patches of #5301), under the build lock. `ninja` built `libvulkan_radeon.so`, `libvulkan_lvp.so`, `libvulkan_intel.so` and `libEGL_mesa.so.0.0.0` with no errors, and the `-Woverflow` warnings are gone. `scripts/check-libdrm-symbols.py` passed. The 12 patches of this branch apply in recipe order to a clean 26.3.2 tarball with no offset or fuzz. Not run: RADV or ANV on hardware or in QEMU; no new packages.
+
 ## 2026-12-12 - Graphics: the rule for kernel access to mapped VRAM, written down (#5320)
 
 - **Problem:** `radeon_hd` maps the VRAM window ("radeon hd frame buffer") with user access (`B_READ_AREA | B_WRITE_AREA`). A kernel read or write through it would fault under SMAP, as the Intel aperture did on the X1 (#5293).
