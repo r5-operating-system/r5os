@@ -247,6 +247,26 @@ BTextField::IsCompact() const
 }
 
 
+/*!	Where the rect the control look draws the frame in sits inside the
+	bounds, as BControlLook::GetFrameInsets() gives it for a frame type.
+	Added 12 Dec 2026 (#5321).
+*/
+void
+BTextField::GetFrameInsets(float* _left, float* _top, float* _right,
+	float* _bottom) const
+{
+	float inset = field_frame_inset();
+	if (_left != NULL)
+		*_left = inset;
+	if (_top != NULL)
+		*_top = inset;
+	if (_right != NULL)
+		*_right = inset;
+	if (_bottom != NULL)
+		*_bottom = inset;
+}
+
+
 void
 BTextField::TextChanged()
 {
