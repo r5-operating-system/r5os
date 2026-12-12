@@ -18,6 +18,7 @@
 #include <stdint.h>
 
 #include "gfx9_check.h"
+#include "r5_gpu_book.h"
 
 /* 64-bit sequence on the kernel fence page, past the K0/K2 words.
  * The 32-bit interrupt fence sits 16 bytes later and does not overlap it. */
@@ -60,23 +61,7 @@ struct r5_cs_ring_ctx {
 };
 
 
-struct r5_ctx_counter {
-	uint64_t	next;
-};
-
-
-/* dma_fence_context_alloc. The first handed-out value is 1. */
-static inline uint64_t
-r5_ctx_handout(r5_ctx_counter* counter)
-{
-	if (counter == 0)
-		return 0;
-	if (counter->next == 0)
-		counter->next = 1;
-	uint64_t value = counter->next;
-	counter->next++;
-	return value;
-}
+/* r5_ctx_counter and r5_ctx_handout are in r5_gpu_book.h. */
 
 
 /* amdgpu_ib_schedule: need_ctx_switch = ring->current_ctx != fence_ctx. */
