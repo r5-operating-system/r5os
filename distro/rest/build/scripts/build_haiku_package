@@ -1,0 +1,208 @@
+#!/bin/sh
+set -o errexit
+
+# The first argument is the shell script that initializes the variables:
+# addBuildCompatibilityLibDir
+# mimeDB
+# outputDir
+# sourceDir
+# tmpDir
+# compressionLevel
+# updateOnly
+# cc
+#
+# addattr
+# copyattr
+# mimeset
+# package
+# rc
+# rmAttrs
+# unzip
+#
+
+if [ $# -le 1 ]; then
+	echo "$0: Missing parameters!" >&2
+	exit 1
+fi
+
+packagePath="$1"
+packageInfoPath="$2"
+shift 2
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+r5InitScript="$1"
+# SPDX-SnippetEnd
+if [ $# -gt 0 ]; then
+	. $1
+	shift
+fi
+
+# this adds the build library dir to LD_LIBRARY_PATH
+eval "$addBuildCompatibilityLibDir"
+
+
+# make a clean contents dir
+packageName=`basename "$packagePath"`
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# Leave an unchanged package as it is (#4968). jam marks the package scripts
+# Always, so it calls this script for every package on every build. Before
+# the work starts, the scripts are read with stand-in commands that only
+# list the sources they copy or extract; r5_package_inputs.py hashes those
+# (content and attributes), this script, the package info, the scripts, the
+# tools and the MIME database. When that matches the last build of this
+# package and the package is still there, nothing is done and the file keeps
+# its bytes and its time.
+r5Inputs="$tmpDir/r5-inputs"
+r5InputsNew="$tmpDir/r5-inputs.new"
+r5InputsHelper="$sourceDir/build/scripts/r5_package_inputs.py"
+rm -f "$r5InputsNew"
+if [ ! $updateOnly ] && [ -f "$r5InputsHelper" ] \
+		&& command -v python3 > /dev/null 2>&1; then
+	mkdir -p "$tmpDir"
+	r5InputsList="$tmpDir/r5-inputs.list"
+	if (
+		r5_record()
+		{
+			# The sources of a copy: every argument but options and the
+			# last (the destination). An exclude pattern is listed too and
+			# counts as a missing path, the same on every build.
+			while [ $# -gt 1 ]; do
+				case "$1" in
+					-*) ;;
+					*) printf '%s\n' "$1" ;;
+				esac
+				shift
+			done
+		}
+		extractFile()
+		{
+			printf '%s\n' "$1"
+		}
+		sPrefix=
+		tPrefix="$tmpDir/r5-not-used/"
+		cd=:
+		scd=:
+		cp=r5_record
+		copyAttrs=r5_record
+		ln=:
+		mkdir=:
+		rm=:
+		mkindex=:
+		for r5Script in "$@"; do
+			. "$r5Script"
+		done
+		printf '%s\n' "$mimeDB"
+	) > "$r5InputsList" 2> /dev/null \
+		&& python3 "$r5InputsHelper" "$outputDir/attributes" "$r5InputsList" \
+			"$0" "$packageInfoPath" "$r5InitScript" "$@" "$copyattr" \
+			"$package" "$mimeset" "$rmAttrs" "$unzip" > "$r5InputsNew"; then
+		if [ -f "$packagePath" ] && [ -f "$r5Inputs" ] \
+				&& cmp -s "$r5InputsNew" "$r5Inputs"; then
+			echo "$packageName: Inputs unchanged, package kept"
+			rm -f "$r5InputsNew" "$r5InputsList"
+			exit 0
+		fi
+	else
+		rm -f "$r5InputsNew"
+	fi
+	rm -f "$r5InputsList"
+fi
+# A failed build below must not leave the old record behind.
+rm -f "$r5Inputs"
+# SPDX-SnippetEnd
+echo "$packageName: Removing and re-creating package contents dir ..."
+contentsDir="$tmpDir/contents"
+$rmAttrs -rf "$contentsDir"
+mkdir -p "$contentsDir"
+
+
+# map the shell commands
+sPrefix=
+tPrefix="$contentsDir/"
+cd=cd
+scd=:
+cp="$copyattr -d"
+copyAttrs="$copyattr"
+ln=ln
+mkdir=mkdir
+rm=$rmAttrs
+mkindex=mkindex
+
+
+extractFile()
+{
+	# extractFile <archive> <directory> <extractedSubDir>
+	archiveFile=$1
+	targetExtractedDir=$2
+	extractedSubDir=$3
+
+	extractDir=$tmpDir/extract
+	$rmAttrs -rf "$extractDir"
+	mkdir -p "$extractDir"
+
+	case "$archiveFile" in
+		*.zip)
+			$unzip -q -d "$extractDir" "$archiveFile"
+			;;
+		*.tgz|*.tar.gz)
+			tar -C "$extractDir" -xf "$archiveFile"
+			;;
+		*.hpkg)
+			if [ -n "$extractedSubDir" ]; then
+				$package extract -C "$extractDir" "$archiveFile" \
+					"$extractedSubDir"
+			else
+				$package extract -C "$extractDir" "$archiveFile"
+			fi
+			;;
+		*)
+			echo "Unhandled archive extension in build_haiku_image" \
+				"extractFile()"
+			exit 1
+			;;
+	esac
+
+	$cp -r "${sPrefix}$extractDir/$extractedSubDir/." \
+		"${tPrefix}$targetExtractedDir"
+
+	$rmAttrs -rf "$extractDir"
+}
+
+
+# execute the scripts preparing the package contents
+echo "$packageName: Collecting package contents ..."
+while [ $# -gt 0 ]; do
+	. $1
+	shift
+done
+
+
+# mimeset the whole package content
+echo "$packageName: mimeset'ing package contents ..."
+$mimeset --mimedb "$mimeDB" "$contentsDir"
+
+
+# create the package
+if [ ! $updateOnly ]; then
+	echo "$packageName: Creating the package ..."
+	$rmAttrs -f "$packagePath"
+	$package create -q "-$compressionLevel" -i "$packageInfoPath" \
+		-C "$contentsDir" "$packagePath"
+else
+	echo "$packageName: Updating the package ..."
+	$package add -q -f "-$compressionLevel" -i "$packageInfoPath" \
+		-C "$contentsDir" "$packagePath" .
+fi
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+if [ -f "$r5InputsNew" ]; then
+	mv -f "$r5InputsNew" "$r5Inputs"
+fi
+# SPDX-SnippetEnd
