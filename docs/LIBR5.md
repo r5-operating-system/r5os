@@ -388,9 +388,33 @@ bar->SetStrength(strength);
 hint->SetText(BAppearanceKit::BPasswordStrengthBar::HintFor(strength));
 ```
 
+## Menu field height
+
+Added 12 Dec 2026 (#5321), at the end of `<R5UI.h>`. `void r5_menu_field_set_frame_height(BMenuField* field, float height)` makes the frame of a `BMenuField` as tall as a text field's, so a menu and a field in one row have the same box. The frame is the rect the menu field gives the control look, its menu bar's frame plus `BMenuField`'s 2 pixel margin (`BMenuField::_DrawMenuBar()`). `height` is in `BRect` units: for a `BTextField`, its height less its frame insets. The bar grows by its item margins, the same amount above and below the label, so the label stays in the middle. A menu field already that tall or taller is not changed. Call it once the menu field has its menu and font, before the window is laid out. Putting the two views in one row, both `B_ALIGN_VERTICAL_CENTER`, stays the caller's.
+
+What was checked first: Haiku sizes a `BMenuField` from its font and has no call to make it taller. HaikuDepot's filter row and Mail's header fields put a `BTextControl` beside a `BMenuField` and rely on the look giving both the same height. `BMenu::SetItemMargins()` is protected; libr5ui reaches it through `BPrivate::MenuPrivate`, as Tracker's `IconMenuItem.cpp` does, and then invalidates the bar's layout, because `SetItemMargins()` does not drop the preferred size the bar has cached.
+
+```cpp
+#include <MenuField.h>
+#include <R5UI.h>
+#include <TextField.h>
+
+search->SetCompact(true);
+float top, bottom;
+search->GetFrameInsets(NULL, &top, NULL, &bottom);
+r5_menu_field_set_frame_height(scope, search->MinSize().height - top - bottom);
+search->SetExplicitAlignment(
+	BAlignment(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_VERTICAL_CENTER));
+scope->SetExplicitAlignment(BAlignment(B_ALIGN_RIGHT, B_ALIGN_VERTICAL_CENTER));
+```
+
+Users: Sendan's search row.
+
 ## Text field
 
 `BAppearanceKit::BTextField` (30 Nov 2026) is a one-line plain-text field with the same frame as `BPasswordControl` (the control look's text field frame): the same radius, the same focus ring, and the same height of 38 mockup pixels. The header is `<TextField.h>`. It is not a password field and it has no eye. Around the frame the parent shows, glass too (`B_TRANSPARENT_BACKGROUND`, 7 Dec 2026), as with `BPasswordControl`. `SetPlaceholder()` is the gray text while the field is empty. `SetRightHint()` is the gray text at the right edge, such as a home path. The control's message is sent on Enter and when the focus leaves a field whose text changed. `SetModificationMessage()` is sent on every change. `SetCompact(true)` uses 30 mockup pixels so the field lines up with a menu and a button on a Settings page. It is not archived.
+
+`GetFrameInsets(&left, &top, &right, &bottom)` (added 12 Dec 2026, #5321) says where the frame sits inside the bounds: the rect the field gives the control look, as `BControlLook::GetFrameInsets()` says it for a frame type. Each argument may be `NULL`. It is the focus ring less one pixel, because the look draws the ring's outer pixel inside that rect. Use it to line up another control with the field, such as a menu ("Menu field height").
 
 What was checked first: `BTextControl` has no placeholder, no right-edge hint and not this frame. `BPasswordControl` hides the text and draws an eye.
 
@@ -1379,3 +1403,7 @@ Storage for application secrets stays Haiku's `BKeyStore` (`<KeyStore.h>`, `keys
 | `r5_security_ed25519_sign(secretKey, data, size, signature)` | Added 8 Dec 2026, at the end. Signs the `size` bytes at `data`; `signature` gets 64 bytes. The update service signs the logs of the test channel with this computer's own log key |
 
 Unit tests (`distro/security/tests/security_test.cpp`) verify the RFC 9106 Section 5.3 Argon2id vector, the draft-irtf-cfrg-xchacha-03 Section A.3.1 AEAD vector, single-bit tampering across every byte of a sealed blob and sealed file, wrong key/AAD refusal, malformed PHC rejection, memory wiping, and (since 8 Dec 2026) the RFC 8032 Section 7.1 TEST 2 Ed25519 vector, a flipped bit in every byte of its signature, another message, another key and a round trip with a new key pair.
+
+## Futex
+
+`r5_futex_wait()` and `r5_futex_wake()` (header `<R5Futex.h>`, added 12 Dec 2026) wait on a memory word and wake the threads that wait on it. They are not in a library here: they are system calls, so their wrappers are in libroot next to `acquire_sem_etc()` and `_kern_mutex_lock()`, and every program, Mesa too, has them without linking anything. The calls follow `acquire_sem_etc()`: `status_t`, a `bigtime_t` timeout with `B_RELATIVE_TIMEOUT` or `B_ABSOLUTE_TIMEOUT`. What was checked first: Haiku's address waits (`_kern_mutex_*`) have mutex and semaphore semantics on the word, so they cannot wait for "still this value"; no R5 library had a wait. The contract, the error values and how it works are in `docs/KERNEL.md`, "Futex"; the R5Book has it under Haiku additions.
