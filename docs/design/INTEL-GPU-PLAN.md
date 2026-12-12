@@ -23,9 +23,9 @@ All four decisions are the owner's (11 Dec 2026).
 |---|---|---|
 | The X1's GPU | Recorded on the first boot (I0 is done for the GPU): `8086:9b41`, "CometLake-U GT2 [UHD Graphics]", revision 2. Linux 6.18's i915 has Comet Lake as a platform of its own (`IS_COMETLAKE`), graphics version 9, which shares most workarounds with Coffee Lake; Mesa's table names it `cfl_gt2`, "CML GT2". PCH `0x0284`. | `generated/boot-x1-1/syslog` (the lead's worktree; it holds the owner's Wi-Fi details and is not published) |
 | Display | Haiku's `intel_extreme` drives the panel (BOE `0x07db`, 1920x1080 on DDI A), MSI interrupt, VBT read. No render engine is touched. Haiku's `intel_gart` knows `9b41` and manages the global GTT. | `haiku/src/add-ons/kernel/drivers/graphics/intel_extreme`, `haiku/src/add-ons/kernel/busses/agp_gart/intel_gart.cpp` |
-| R5 GPU interface | Calls `+0` to `+34`, vendor-neutral, with an AMD vendor block. `CS_SUBMIT` has a `ring` field. | `distro/graphics/headers/private/r5gpu/r5_gpu.h` |
+| R5 GPU interface | Calls `+0` to `+34`, vendor-neutral, with an AMD vendor block and (I3a) the Intel vendor block `r5_gpu_intel_info`. `CS_SUBMIT` has a `ring` field. | `distro/graphics/headers/private/r5gpu/r5_gpu.h` |
 | R5 GPU core and backend table | The core (`r5_gpu_core.cpp`, MIT) and the backend table (`r5_gpu_backend.h`). The table is still shaped by AMD: VMIDs and PASIDs, a VRAM pool for page tables, the SMU mode-2 reset. | `distro/graphics/src/add-ons/kernel/drivers/graphics/r5gpu/` |
-| R5 DRM library | The common part and the AMD front end. No Intel front end. | `distro/graphics/libdrm-r5/` |
+| R5 DRM library | The common part and the AMD front end. The Intel front end (I3a, host-tested, 11 Dec 2026). | `distro/graphics/libdrm-r5/` |
 | Mesa recipe | `-Dvulkan-drivers=amd,swrast`, `-Dgallium-drivers=llvmpipe,zink`. No ANV. | `distro/mesa/build-radv.sh` |
 | Linux reference kit | AMD capture scripts and decoders, the trace stick builder (Arch live ISO plus a data partition), and a Thunderbolt/USB capture for the X1. Nothing for Intel graphics. | `scripts/hw-trace/` |
 | Driver Kit "before I0" | Only part 1 (the backend table) exists. The template backend and the porting guide do not. | `docs/GPU-ARCHITECTURE.md`, "GPU Driver Kit" |
@@ -194,26 +194,26 @@ Not recorded: the engine reset itself. Writing `i915_wedged` produced an error c
 
 ANV refuses a device unless `GETPARAM` reports: `HAS_WAIT_TIMEOUT`, `HAS_EXECBUF2`, `MMAP_VERSION ≥ 1`, `HAS_EXEC_SOFTPIN`, `HAS_EXEC_FENCE_ARRAY`, `HAS_EXEC_ASYNC`, `HAS_EXEC_CAPTURE`, `HAS_EXEC_TIMELINE_FENCES`, and the dma-buf sync-file import and export (`anv_i915_physical_device_check_kernel_features()`, `src/intel/vulkan/i915/anv_device.c`, the same in Mesa 25.3.6 and 26.3.2).
 
-| ANV calls (i915) | R5 answer | New? |
-|---|---|---|
-| `drmGetVersion` (driver name `i915`), `drmGetDevices2` | Common library: the render node `/dev/gpu/intel_extreme/<n>`, PCI bus info from `GET_INFO` | Library: name per vendor |
-| `I915_GETPARAM`: `CHIPSET_ID`, `REVISION`, `CS_TIMESTAMP_FREQUENCY`, `EU_TOTAL`, `SLICE_MASK`, `SUBSLICE_MASK`, the `HAS_*` list above | From the Intel vendor block; the `HAS_*` answers are fixed in the front end | Vendor block |
-| `I915_QUERY`: `TOPOLOGY_INFO`, `ENGINE_INFO`, `MEMORY_REGIONS` | Built from the vendor block (fuse masks, the engines present, system memory only) | Vendor block |
-| `I915_QUERY`: `HWCONFIG_BLOB`, `GEOMETRY_SUBSLICES`, `GUC_SUBMISSION_VERSION` | The answer Linux gives on Gen 9 (from the strace) | No |
-| `GEM_CONTEXT_CREATE_EXT` (`ENGINES`, `RECOVERABLE`, `PRIORITY`), `CONTEXT_SETPARAM` / `GETPARAM` (`VM`, `GTT_SIZE`), `CONTEXT_DESTROY` | `CTX_CREATE` / `CTX_DESTROY`; the parameters are kept in the library | No |
-| `GEM_VM_CREATE` / `VM_DESTROY` | The file's one address space (M5: one per open render node). ANV opens one file per `VkDevice`, so one address space per file fits. A second VM in one file is refused the way Linux refuses one too many; checked in K | No |
-| `GEM_CREATE` / `GEM_CREATE_EXT` (`MEMORY_REGIONS`, `NEEDS_CPU_ACCESS`), `GEM_SET_CACHING` | `BO_CREATE` in GTT (no VRAM on this GPU); the caching mode as a flag bit | A flag bit at the end, if `R5_GPU_BO_WC` is not enough |
-| `GEM_MMAP_OFFSET` (`WB`, `WC`, `FIXED`), then `mmap` | `BO_MAP`, with a Mesa patch like RADV's `haiku-bo-cpu-map.patch` | Mesa patch |
-| `GEM_CLOSE` | `VA_UNMAP` (if bound), `BO_FREE` | No |
-| `GEM_EXECBUFFER2` with `NO_RELOC`, `HANDLE_LUT`, softpinned objects, `FENCE_ARRAY` / timeline fences | Each object at ANV's own address is bound once with `VA_MAP` (the library remembers what is bound); one `CS_SUBMIT` with the batch address and the render ring; the fences as `CS_SUBMIT` dependencies and syncobj signals | No (`ring` selects the engine) |
-| `GEM_WAIT`, `GEM_BUSY`, `GEM_MADVISE`, `GEM_SET_DOMAIN` | Not called by ANV in 26.3.2 (only tests and virtio). If a later Mesa calls them: the library knows the last sequence that used each buffer (it sees every exec object list) and asks `FENCE_WAIT` | No |
-| `REG_READ` (the render engine's `TIMESTAMP`) | `READ_REG` with that register on the Intel allow-list | Allow-list entry |
-| `GET_RESET_STATS` | The lost and reset state the core already keeps (as `AMDGPU_CTX_OP_QUERY_STATE2` does today); ANV calls it about twice per frame | No |
-| `GET_CAP` (`SYNCOBJ_TIMELINE`), `I915_PERF_REMOVE_CONFIG` probe | 1; `EINVAL` (no performance queries), as Linux answers on this GPU (trace) | No |
-| `SYNCOBJ_*` | The common sync-object calls, unchanged | No |
-| `PRIME_HANDLE_TO_FD` and the dma-buf sync-file ioctls | The M11 sharing path (`BO_EXPORT`, the local fd) and a sync file that stands for a syncobj point, in the library | Library |
-| `GEM_USERPTR` (`VK_EXT_external_memory_host`) | Not in phase 1: the probe call gets `ENOTTY`, not `EINVAL`, and ANV leaves the extension out (checked on paper, see K). Later: a new call at the end, wired pages as air/OS does | Later, new call |
-| `GEM_SET_TILING` / `GET_TILING`, `GET_APERTURE` | The answers for a linear, softpin-only client; the WSI is R5's own | No |
+| ANV calls (i915) | R5 answer | New? | I3a (`r5_translate_i915.c`) |
+|---|---|---|---|
+| `drmGetVersion` (driver name `i915`), `drmGetDevices2` | Common library: the render node `/dev/gpu/intel_extreme/<n>`, PCI bus info from `GET_INFO` | Library: name per vendor | Answered: `i915` 1.6 on an Intel file (the vendor comes from `GET_INFO`, per fd); `drmGetDevices2` also walks `/dev/gpu/intel_extreme` |
+| `I915_GETPARAM`: `CHIPSET_ID`, `REVISION`, `CS_TIMESTAMP_FREQUENCY`, `EU_TOTAL`, `SLICE_MASK`, `SUBSLICE_MASK`, the `HAS_*` list above | From the Intel vendor block; the `HAS_*` answers are fixed in the front end | Vendor block | Answered. The ANV list is 1; `HAS_ALIASING_PPGTT` 2 (full), `MMAP_GTT_VERSION` 4, `HAS_CONTEXT_ISOLATION` the engine classes, `HAS_USERPTR_PROBE` and `HAS_CONTEXT_FREQ_HINT` 0, `HUC_STATUS` `EOPNOTSUPP` and `PXP_STATUS` `ENODEV` as the trace shows; no scheduler, no sync_file fences on `EXECBUFFER2`, no GPU reset until I4 |
+| `I915_QUERY`: `TOPOLOGY_INFO`, `ENGINE_INFO`, `MEMORY_REGIONS` | Built from the vendor block (fuse masks, the engines present, system memory only) | Vendor block | Answered, in Linux's layout (the topology of the trace: 3 slices of 4 subslices of 8 EUs possible, slice 0 with subslices `0x7`); one system region with `GET_INFO`'s GTT size and usage |
+| `I915_QUERY`: `HWCONFIG_BLOB`, `GEOMETRY_SUBSLICES`, `GUC_SUBMISSION_VERSION` | The answer Linux gives on Gen 9 (from the strace) | No | Answered: `-ENODEV` in the item's length, as on Gen 9 (`PERF_CONFIG` too) |
+| `GEM_CONTEXT_CREATE_EXT` (`ENGINES`, `RECOVERABLE`, `PRIORITY`), `CONTEXT_SETPARAM` / `GETPARAM` (`VM`, `GTT_SIZE`), `CONTEXT_DESTROY` | `CTX_CREATE` / `CTX_DESTROY`; the parameters are kept in the library | No | Answered. Each i915 context holds a `CTX_CREATE` of the kernel's context 1; the default context 0 gets one at its first batch. Engines are checked against the vendor block. A priority above the default is `EPERM` (Linux without `CAP_SYS_NICE`: there are no priorities in R5); `PROTECTED_CONTENT` on is `ENODEV`; `SSEU` can be read, not set |
+| `GEM_VM_CREATE` / `VM_DESTROY` | The file's one address space (M5: one per open render node). ANV opens one file per `VkDevice`, so one address space per file fits. A second VM in one file is refused the way Linux refuses one too many; checked in K | No | Answered: id 1; a second live one is `EBUSY`. A reused fd number (the old file closed with its VM) is found by the fence block's generation and starts clean |
+| `GEM_CREATE` / `GEM_CREATE_EXT` (`MEMORY_REGIONS`, `NEEDS_CPU_ACCESS`), `GEM_SET_CACHING` | `BO_CREATE` in GTT (no VRAM on this GPU); the caching mode as a flag bit | A flag bit at the end, if `R5_GPU_BO_WC` is not enough | Answered with `BO_CREATE` in GTT, size rounded to 4 KiB. No flag bit was needed: the GPU shares the CPU's LLC, so every caching mode is coherent; the mode is kept per buffer for `GET_CACHING`. `NEEDS_CPU_ACCESS` without local memory is `EINVAL` and `SET_PAT` `ENODEV`, as Linux on Gen 9 |
+| `GEM_MMAP_OFFSET` (`WB`, `WC`, `FIXED`), then `mmap` | `BO_MAP`, with a Mesa patch like RADV's `haiku-bo-cpu-map.patch` | Mesa patch | Answered: `WB` and `WC` give a token offset (`handle << 12`); `GTT`, `UC` and `FIXED` `ENODEV`. The map itself is `r5_bo_cpu_map(fd, handle)`: the Mesa patch is I3b's. Legacy `GEM_MMAP` is answered with `r5_bo_cpu_map` too |
+| `GEM_CLOSE` | `VA_UNMAP` (if bound), `BO_FREE` | No | Answered, in that order |
+| `GEM_EXECBUFFER2` with `NO_RELOC`, `HANDLE_LUT`, softpinned objects, `FENCE_ARRAY` / timeline fences | Each object at ANV's own address is bound once with `VA_MAP` (the library remembers what is bound); one `CS_SUBMIT` with the batch address and the render ring; the fences as `CS_SUBMIT` dependencies and syncobj signals | No (`ring` selects the engine) | Answered. The canonical address is turned into 48 bits before `VA_MAP`; a moved object is unmapped and mapped again. Refused as Linux refuses them: relocations, an unpinned or non-canonical object, `NEEDS_GTT`, `NEEDS_FENCE`, `PAD_TO_SIZE`, a duplicate, `SECURE` (`EPERM`). Refused because R5 has no such thing: sync_file in and out fences, `FENCE_SUBMIT` (ANV does not ask, `HAS_EXEC_FENCE` is 0), more than 8 waits or 8 signals (the kernel's list, as on AMD) |
+| `GEM_WAIT`, `GEM_BUSY`, `GEM_MADVISE`, `GEM_SET_DOMAIN` | Not called by ANV in 26.3.2 (only tests and virtio). If a later Mesa calls them: the library knows the last sequence that used each buffer (it sees every exec object list) and asks `FENCE_WAIT` | No | Answered that way already, so a later Mesa needs nothing: the fence block first, then `FENCE_WAIT`; `MADVISE` says retained (R5 never takes pages back) |
+| `REG_READ` (the render engine's `TIMESTAMP`) | `READ_REG` with that register on the Intel allow-list | Allow-list entry | Answered for `0x2358` with or without `I915_REG_READ_8B_WA`: high, low, high from `0x235c` and `0x2358`. The allow-list itself is I2b's |
+| `GET_RESET_STATS` | The lost and reset state the core already keeps (as `AMDGPU_CTX_OP_QUERY_STATE2` does today); ANV calls it about twice per frame | No | Answered from the fence block without an ioctl while the file is not lost; then `GET_INFO`: guilty is `batch_active`, lost alone `batch_pending` |
+| `GET_CAP` (`SYNCOBJ_TIMELINE`), `I915_PERF_REMOVE_CONFIG` probe | 1; `EINVAL` (no performance queries), as Linux answers on this GPU (trace) | No | Answered (`GET_CAP` in the common part); `PERF_OPEN` and `ADD_CONFIG` `ENODEV` |
+| `SYNCOBJ_*` | The common sync-object calls, unchanged | No | Common part, unchanged. Found while writing I3a: the core `SYNCOBJ_*` and `MODE_*` numbers lie above `0x40`; only `0x40` to `0x9f` is a driver's, so the front end passes the rest on |
+| `PRIME_HANDLE_TO_FD` and the dma-buf sync-file ioctls | The M11 sharing path (`BO_EXPORT`, the local fd) and a sync file that stands for a syncobj point, in the library | Library | Answered: the export as for RADV; `DMA_BUF_IOCTL_EXPORT_SYNC_FILE` gives a local fd for the file's last submit, `IMPORT_SYNC_FILE` waits for it. An import (`PRIME_FD_TO_HANDLE`) is put in the address space with `BO_IMPORT`'s size |
+| `GEM_USERPTR` (`VK_EXT_external_memory_host`) | Not in phase 1: the probe call gets `ENOTTY`, not `EINVAL`, and ANV leaves the extension out (checked on paper, see K). Later: a new call at the end, wired pages as air/OS does | Later, new call | Answered `ENOTTY`, so the extension stays off. Not answered in phase 1, for the reason in the second column |
+| `GEM_SET_TILING` / `GET_TILING`, `GET_APERTURE` | The answers for a linear, softpin-only client; the WSI is R5's own | No | Answered: tiling kept per buffer, no bit-6 swizzle; the aperture is the vendor block's global GTT (4 GiB) |
 
 Mesa patches for ANV, in `distro/mesa/patches`: route `intel_ioctl()` through `drmIoctl` on Haiku (the same reason as `haiku-os-drm-ioctl.patch`), and the CPU map. The symbol check of the libdrm update steps runs on the ANV ICD too.
 
@@ -226,6 +226,23 @@ Mesa patches for ANV, in `distro/mesa/patches`: route `intel_ioctl()` through `d
 - an engine reset next to `reset_mode2`.
 
 The core's own changes (a device without VRAM) are made vendor-neutral, so the next vendor gets them too.
+
+### I3a: what the kernel and Mesa must match
+
+The front end (`distro/graphics/libdrm-r5/r5_translate_i915.c`) assumes the following. The host test's fake interface checks each one (`scripts/test-r5-i915.c`).
+
+For I2b (the kernel):
+
+- `GET_INFO` on an Intel file: `vendor` `0x8086`, `timestamp_hz` the command streamer's timestamp (12 MHz on the trace), `gtt_bytes` and `gtt_usage` the memory buffers come from, and the vendor block `r5_gpu_intel_info` (`r5_gpu.h`) after `r5_gpu_info` when the caller's buffer is large enough. The block's topology, engines, `ppgtt_bytes` (`1 << 48`) and `ggtt_bytes` are what `GETPARAM`, `QUERY` and `GET_APERTURE` report.
+- `VA_MAP` and `VA_UNMAP` on Intel: context 1, any 4 KiB-aligned address from 4 KiB up to `1 << 48`, never the canonical form (the library strips bits 48 to 63). The AMD check `r5_vm_va_fits` must become per vendor.
+- `READ_REG` on Intel: an allow-list of `0x2358` and `0x235c` (`R5_GPU_INTEL_REG_TIMESTAMP`, `_HI`).
+- `CS_SUBMIT`: `ring` is the vendor block's `engine[].ring`; render is ring 0 (`R5_GPU_INTEL_RING_RENDER`). One batch per submit, its address and length in dwords; at most 8 waits and 8 signals.
+- `FENCE_PAGE` as on AMD: the library uses it for `GET_RESET_STATS`, `GEM_WAIT` and to tell a reused fd number from the file it knew.
+
+For I3b (Mesa):
+
+- Every `intel_ioctl()` goes through `drmIoctl`, also on a dma-buf fd (the sync-file check), so the library sees it.
+- The `mmap()` after `MMAP_OFFSET` becomes `r5_bo_cpu_map(fd, bo->gem_handle, ...)`; the offset is only a token. `munmap` must not delete the area (`r5_bo_cpu_unmap` does nothing, as for RADV).
 
 ## Where the code goes, and the licences
 
@@ -253,7 +270,7 @@ The switches live in the `intel_extreme` driver settings file. The common switch
 | **I1b** Wake the GPU, first fence | The kernel wakes the render engine, writes a tiny batch that puts a known number in memory, and receives the "done" signal. The same proof as M0 on AMD. | Forcewake acks; the workarounds and MOCS written as the trace shows (read back); the default context made; one batch writes `0xDEADBEEF` into a GGTT page; the breadcrumb lands by MSI interrupt; every register write matches the trace's list, or the difference is explained | `intel_ring true` | X1, 1 to 2 boots |
 | **I2a** The common core made vendor-neutral | Nothing changes for anyone; the core no longer assumes AMD (risk 3). | The core builds without any `radeon_hd` header; the 5625U's self-test, VulkanTeapot and Skia drawing pass as before; the log lines are the same apart from the prefix that now comes from the driver | — | 5625U, 1 boot (with the next AMD stick) |
 | **I2b** The R5 GPU interface on Intel | `/dev/gpu/intel_extreme/0` exists. Programs can make buffers and send work, each program in its own address space. | `GET_INFO` with the Intel block; the vendor-neutral self-test stages (buffers, packet stage, isolation, kill test, two programs at once) pass; a fault in one address space stops only that one; the render node is only published with the switches on | `intel_kernel true`, `gpu_render true` | X1, 1 to 2 boots |
-| **I3a** The Intel front end | The library translates ANV's calls. | Host tests of the translation (as `R5_HOST_TEST` does for AMD), with the strace sequence from step T replayed against a recording R5 interface | — | Host only |
+| **I3a** The Intel front end | The library translates ANV's calls. | Host tests of the translation (as `R5_HOST_TEST` does for AMD), with the strace sequence from step T replayed against a recording R5 interface. **Done 11 Dec 2026** (host only): `scripts/test-r5-i915.sh`; what I2b and I3b must match is under "I3a: what the kernel and Mesa must match" | — | Host only |
 | **I3b** ANV in the recipe | Mesa is built with ANV, next to RADV and Lavapipe. | The symbol check passes; the ANV ICD is in the image; on the 5625U and in QEMU nothing changes (ANV finds no device, as RADV does without AMD) | — | Build and QEMU |
 | **I3c** Vulkan on the X1 | `vulkaninfo` names the Intel GPU, and VulkanTeapot draws through ANV. | `vulkaninfo` lists "Intel(R) UHD Graphics (CML GT2)" next to llvmpipe; VulkanTeapot's pixels pass; Zink on ANV runs GLTeapot; with the switches off, Lavapipe as before | all phase 1 switches | X1, 2 to 3 boots |
 
