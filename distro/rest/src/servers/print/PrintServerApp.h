@@ -136,6 +136,7 @@ private:
 									bool admin, BMessage* reply);
 			status_t			_R5PausePrinter(const BString& name,
 									bool paused);
+			status_t			_R5TrustCertificate(const BString& name);
 
 // SPDX-SnippetEnd
 		// "Classic" BeOS R5 support, see PrintServerApp.R5.cpp

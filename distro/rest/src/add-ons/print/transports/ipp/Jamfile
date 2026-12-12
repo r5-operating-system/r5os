@@ -8,7 +8,8 @@ SubDirHdrs [ FDirName $(HAIKU_TOP) src add-ons print transports shared ] ;
 # SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT
 # net: <r5_mdns.h> for finding printers (scripts/apply-zeroconf.py).
-UsePrivateHeaders shared print net ;
+# libroot: <SHA256.h> for a printer's certificate (IppTls.cpp).
+UsePrivateHeaders shared print net libroot ;
 # SPDX-SnippetEnd
 
 SubDirC++Flags -Wno-format-overflow ;
