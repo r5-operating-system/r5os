@@ -11,9 +11,14 @@ is left as it is.
     r5_package_inputs.py <attributes dir> <inputs list> <file>...
 
 <file>... are hashed whole: build_haiku_package, the package info, the four
-package scripts and the build tools. <inputs list> has one path per line,
-the sources the scripts copy or extract; a folder counts with everything
-under it. A path is hashed with its content and its attributes: with
+package scripts and the build tools. A <file> written as sorted:<path> is
+hashed by its sorted lines: jam -j appends the lines of the make-dirs,
+copy-files and extract-files scripts in an order that changes from build
+to build (the symlinks of haiku_devel's develop/lib, for example), and that
+order alone repacked haiku and haiku_devel on every build. A line that
+copies over another is rare, and jam already runs those in either order.
+<inputs list> has one path per line, the sources the scripts copy or
+extract; a folder counts with everything under it. A path is hashed with its content and its attributes: with
 emulated attributes (HAIKU_HOST_USE_XATTR_REF) those are the files in
 <attributes dir>/<the file's user.haiku.id>, else the user.haiku.*
 extended attributes themselves. A missing path is printed as missing, so
@@ -31,6 +36,12 @@ def file_digest(path):
 		for block in iter(lambda: f.read(1 << 20), b""):
 			h.update(block)
 	return h.hexdigest()
+
+
+def sorted_lines_digest(path):
+	with open(path, "rb") as f:
+		lines = sorted(f.read().splitlines())
+	return hashlib.sha1(b"\n".join(lines)).hexdigest()
 
 
 def attribute_lines(path, attributes_dir):
@@ -95,6 +106,13 @@ def main():
 	attributes_dir, inputs_list = sys.argv[1], sys.argv[2]
 	out = []
 	for path in sys.argv[3:]:
+		if path.startswith("sorted:"):
+			path = path[len("sorted:"):]
+			if os.path.isfile(path):
+				out.append(f"sorted {path} {sorted_lines_digest(path)}")
+			else:
+				out.append(f"missing {path}")
+			continue
 		out += entry_lines(path, attributes_dir)
 	with open(inputs_list, encoding="utf-8", errors="surrogateescape") as f:
 		inputs = sorted(set(line.rstrip("\n") for line in f if line.strip()))

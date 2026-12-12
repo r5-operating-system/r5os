@@ -98,9 +98,16 @@ if [ ! $updateOnly ] && [ -f "$r5InputsHelper" ] \
 		done
 		printf '%s\n' "$mimeDB"
 	) > "$r5InputsList" 2> /dev/null \
+		&& r5SortedScripts= \
+		&& for r5Script in "$@"; do
+			# jam -j writes their lines in a changing order: compared
+			# sorted (r5_package_inputs.py).
+			r5SortedScripts="$r5SortedScripts sorted:$r5Script"
+		done \
 		&& python3 "$r5InputsHelper" "$outputDir/attributes" "$r5InputsList" \
-			"$0" "$packageInfoPath" "$r5InitScript" "$@" "$copyattr" \
-			"$package" "$mimeset" "$rmAttrs" "$unzip" > "$r5InputsNew"; then
+			"$0" "$packageInfoPath" "$r5InitScript" $r5SortedScripts \
+			"$copyattr" "$package" "$mimeset" "$rmAttrs" "$unzip" \
+			> "$r5InputsNew"; then
 		if [ -f "$packagePath" ] && [ -f "$r5Inputs" ] \
 				&& cmp -s "$r5InputsNew" "$r5Inputs"; then
 			echo "$packageName: Inputs unchanged, package kept"
