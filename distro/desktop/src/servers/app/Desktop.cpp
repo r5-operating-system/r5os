@@ -4016,6 +4016,19 @@ Desktop::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			break;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case AS_R5_SYSTEM_FONTS_CHANGED:
+		{
+			// a system font changed (ServerApp, #5284): every program
+			// reads the fonts again and its windows follow
+			BMessage clientMessage(B_FONTS_UPDATED);
+			BroadcastToAllClients(&clientMessage);
+			break;
+		}
+
+// SPDX-SnippetEnd
 		case AS_SET_UI_COLOR:
 		{
 			color_which which;
