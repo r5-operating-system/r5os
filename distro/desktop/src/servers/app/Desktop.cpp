@@ -38,6 +38,12 @@
 // SPDX-SnippetEnd
 #include <syslog.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian (idumych)
+// SPDX-License-Identifier: MIT
+#include <vector>
+// SPDX-SnippetEnd
+
 #include <Debug.h>
 #include <debugger.h>
 #include <DirectWindow.h>
@@ -1320,12 +1326,26 @@ Desktop::BroadcastToAllApps(int32 code)
 void
 Desktop::BroadcastToAllWindows(int32 code)
 {
-	AutoReadLocker _(fWindowLock);
-
-	for (Window* window = fAllWindows.FirstWindow(); window != NULL;
-			window = window->NextWindow(kAllWindowList)) {
-		window->ServerWindow()->PostMessage(code);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian (idumych)
+// SPDX-License-Identifier: MIT
+	// Post without holding the lock: a window thread waiting for it cannot
+	// drain its port, and a full port would block us forever.
+	std::vector<port_id> ports;
+	{
+		AutoReadLocker _(fWindowLock);
+		for (Window* window = fAllWindows.FirstWindow(); window != NULL;
+				window = window->NextWindow(kAllWindowList)) {
+			ports.push_back(window->ServerWindow()->MessagePort());
+		}
 	}
+
+	for (port_id port : ports) {
+		BPrivate::LinkSender link(port);
+		link.StartMessage(code);
+		link.Flush();
+	}
+// SPDX-SnippetEnd
 }
 
 
