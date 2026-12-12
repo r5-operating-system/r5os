@@ -11,12 +11,45 @@
 # sudo apt is not available here. mako 1.3.10 is unpacked into
 # ~/.local/lib/python3.14/site-packages from the Ubuntu python3-mako deb.
 # Lavapipe is built with VK_USE_PLATFORM_VIEW_RFIVE against R5's vk_icd.h.
+# ANV (Intel, #5262, step I3b of docs/design/INTEL-GPU-PLAN.md) is built
+# next to RADV. Its OpenCL C shaders need mesa_clc and vtn_bindgen2 for
+# Linux: run distro/mesa/build-mesa-clc.sh once first (-Dmesa-clc=system).
 set -e
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 MESA_VERSION=26.3.2
 MESA_SHA256=a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d
 MESA=/home/nickr/r5os/mesa-build/mesa-$MESA_VERSION
 export PATH=/home/nickr/r5os/mesa-build:/home/nickr/r5os/mesa-build/bin:/usr/bin:/bin
+
+# The cross compiler's sysroot is links into jam's packaging folder of the
+# shared Haiku tree (hpkg_-haiku_devel.hpkg/contents). A jam that repacks
+# haiku_devel removes and remakes those headers, and a configure test or a
+# compile in that moment finds no limits.h (12 Dec 2026: "library 'dl' not
+# found" in a fresh setup during a stick build). So this build takes the
+# same lock as scripts/build-lock.sh, which needs bash; this is sh.
+if [ "${R5_BUILD_LOCK_HELD:-}" != 1 ]; then
+	R5_BUILD_LOCK_FILE=${R5_BUILD_LOCK_FILE:-/home/nickr/r5os/.r5-build.lock}
+	exec 9>>"$R5_BUILD_LOCK_FILE"
+	if ! flock -n 9; then
+		echo "build-radv: the WSL Haiku tree is busy:" \
+			"$(cat "$R5_BUILD_LOCK_FILE.who" 2>/dev/null || echo unknown)" >&2
+		echo "build-radv: waiting (at most ${R5_BUILD_LOCK_WAIT:-7200} s)" >&2
+		if ! flock -w "${R5_BUILD_LOCK_WAIT:-7200}" 9; then
+			echo "build-radv: still busy, giving up" >&2
+			exit 1
+		fi
+	fi
+	printf '%s pid %s, %s, since %s\n' "build-radv.sh" "$$" "$(pwd)" \
+		"$(date '+%H:%M:%S')" > "$R5_BUILD_LOCK_FILE.who"
+	export R5_BUILD_LOCK_FILE R5_BUILD_LOCK_HELD=1
+	echo "build-lock: taken by build-radv.sh" >&2
+fi
+SYSROOT_HEADERS=/home/nickr/r5os/haiku/generated.x86_64/cross-tools-x86_64/sysroot/boot/system/develop/headers
+if [ ! -f "$SYSROOT_HEADERS/posix/limits.h" ] || [ ! -f "$SYSROOT_HEADERS/posix/dlfcn.h" ]; then
+	echo "build-radv: the Haiku headers are not in the cross sysroot" \
+		"($SYSROOT_HEADERS); build the Haiku tree first" >&2
+	exit 1
+fi
 
 # The pinned source. A wrong hash stops here.
 if [ ! -d "$MESA" ]; then
@@ -31,6 +64,12 @@ if [ ! -d "$MESA" ]; then
 fi
 if [ "$(/home/nickr/r5os/mesa-build/bin/llvm-config --version)" != 23.1.6 ]; then
 	echo "llvm-config is not LLVM 23.1.6: run distro/mesa/setup-llvm.sh" >&2
+	exit 1
+fi
+
+CLC=/home/nickr/r5os/mesa-build/clc-$MESA_VERSION
+if [ ! -x "$CLC/bin/mesa_clc" ] || [ ! -x "$CLC/bin/vtn_bindgen2" ]; then
+	echo "no mesa_clc $MESA_VERSION for Linux: run distro/mesa/build-mesa-clc.sh" >&2
 	exit 1
 fi
 
@@ -57,6 +96,31 @@ if ! grep -q 'r5_bo_cpu_map' "$MESA/src/amd/common/ac_linux_drm.c"; then
 fi
 if ! grep -q 'ac_sqtt_init already ran' "$MESA/src/amd/vulkan/tools/radv_sqtt.c"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-sqtt-mutex.patch"
+fi
+# ANV (step I3b). The libdrm one needs haiku-libdrm-dep.patch first.
+if ! grep -q 'or with_amd_vk or with_intel_vk' "$MESA/meson.build"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-libdrm-dep.patch"
+fi
+if ! grep -q 'libdrm translates the Linux i915 request' "$MESA/src/intel/common/intel_gem.h"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-intel-ioctl.patch"
+fi
+if ! grep -q 'which is positive on Haiku' "$MESA/src/intel/common/i915/intel_gem.h"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-errno-nonzero.patch"
+fi
+if ! grep -q 'r5_bo_cpu_map' "$MESA/src/intel/vulkan/i915/anv_kmd_backend.c"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-bo-cpu-map.patch"
+fi
+if ! grep -q 'BFS has no sparse files' "$MESA/src/intel/vulkan/anv_allocator.c"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-state-table.patch"
+fi
+if ! grep -q 'Haiku has no sys/syscall.h' "$MESA/src/intel/vulkan/anv_gem_stubs.c"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-no-syscall-h.patch"
+fi
+if ! grep -q 'ANV reads drm_format_mod without a guard' "$MESA/src/vulkan/runtime/vk_image.h"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-vk-image-drm-modifier.patch"
+fi
+if ! grep -q 'Haiku has no futex for util/futex.h' "$MESA/src/intel/vulkan/anv_allocator.c"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-futex.patch"
 fi
 
 if ! grep -q 'VK_ICD_WSI_PLATFORM_VIEW_RFIVE + 1' "$MESA/src/vulkan/wsi/wsi_common.h"; then
@@ -91,6 +155,17 @@ if ! grep -q 'r5_zink_share_setup' "$MESA/src/egl/drivers/haiku/egl_haiku.cpp"; 
 fi
 
 cd "$MESA"
+# meson keeps the machine files it read when build-radv was made, and
+# --reconfigure does not read a changed native.ini or haiku-cross.txt again
+# (I3b: mesa_clc was "found: NO"). A hash of both is kept in the build
+# folder; when it differs, or is missing, the folder is made again.
+stamp=build-radv/r5-machine-files.sha256
+want=$(cat "$ROOT/distro/mesa/haiku-cross.txt" "$ROOT/distro/mesa/native.ini" \
+	| tr -d '\r' | sha256sum | cut -d' ' -f1)
+if [ -d build-radv ] && [ "$(cat "$stamp" 2>/dev/null)" != "$want" ]; then
+	echo "haiku-cross.txt or native.ini changed: build-radv is made again"
+	rm -rf build-radv
+fi
 setup="python3 /home/nickr/r5os/mesa-build/meson-1.7.0/meson.py setup build-radv"
 if [ -f build-radv/build.ninja ]; then
 	setup="$setup --reconfigure"
@@ -100,7 +175,7 @@ $setup \
 	--native-file="$ROOT/distro/mesa/native.ini" \
 	-Degl=enabled -Dglvnd=enabled -Dglx=disabled -Dplatforms=haiku \
 	-Dgallium-rusticl=false -Dgallium-drivers=llvmpipe,zink \
-	-Dvulkan-drivers=amd,swrast -Dllvm=enabled \
+	-Dvulkan-drivers=amd,intel,swrast -Dmesa-clc=system -Dllvm=enabled \
 	-Dprefix=/home/nickr/r5os/mesa-build/sysroot -Dlibdir=lib \
 	-Dbuildtype=release -Db_ndebug=true
 # An existing build directory keeps its old c_args. Put the platform
@@ -111,11 +186,13 @@ python3 /home/nickr/r5os/mesa-build/meson-1.7.0/meson.py setup --reconfigure bui
 	--native-file="$ROOT/distro/mesa/native.ini" \
 	-Degl=enabled -Dglvnd=enabled -Dglx=disabled -Dplatforms=haiku \
 	-Dgallium-rusticl=false -Dgallium-drivers=llvmpipe,zink \
-	-Dvulkan-drivers=amd,swrast -Dllvm=enabled \
+	-Dvulkan-drivers=amd,intel,swrast -Dmesa-clc=system -Dllvm=enabled \
 	-Dprefix=/home/nickr/r5os/mesa-build/sysroot -Dlibdir=lib \
 	-Dbuildtype=release -Db_ndebug=true
+echo "$want" > "$stamp"
 ninja -C build-radv src/gallium/targets/lavapipe/libvulkan_lvp.so \
-	src/amd/vulkan/libvulkan_radeon.so src/egl/libEGL_mesa.so.0.0.0
+	src/amd/vulkan/libvulkan_radeon.so src/intel/vulkan/libvulkan_intel.so \
+	src/egl/libEGL_mesa.so.0.0.0
 # Mesa 26: every Mesa package is made new from this build (no repack of
 # an older package, which kept the LLVM 21 requirement).
 python3 "$ROOT/scripts/build-gpu-packages.py" mesa
