@@ -286,8 +286,10 @@ void BluetoothServer::ReadyToRun(void)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
-	// The radios found at start are queued as BT_MSG_ADD_DEVICE before this
-	// message, so the count in the log line includes them.
+	// The radios found at start reach the server as BT_MSG_ADD_DEVICE from
+	// their own setup thread, after bt_firmware has looked at them
+	// (DeviceManager::AddDevice, issue #5265), so this count may be lower
+	// than the radios that come up a moment later; each logs its reset.
 	PostMessage(kMsgReportStarted);
 	// SPDX-SnippetEnd
 }

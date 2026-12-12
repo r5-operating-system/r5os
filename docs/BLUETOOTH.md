@@ -13,7 +13,7 @@ QEMU has no Bluetooth hardware. Before step 0 we check USB passthrough in Virtua
   - **CSR** (for example CSR8510 A10, `0x0a12:0x0001`, generic USB class `0xE0/0x01/0x01`): works in `h2generic` without extra firmware. Cheap CSR8510 clones often do not work, also not on Linux; buy one from a known brand.
   - **Realtek** (`0x0bda`): `h2realtek.cpp` loads the patch for a chip it knows (`docs/BLUETOOTH-2.md`, step B0). Only the RTL8761CU of the ASUS USB-BT600 (`0x0b05:0x1d70`) has its firmware in the image.
   - **Qualcomm** (`0x0cf3`): no firmware loader, so it does not work as a dongle.
-  - **Intel** (`0x8087`): needs `bt_firmware` (see `h2generic.cpp`).
+  - **Intel** (`0x8087`): `bt_firmware` (`distro/bluetooth/bt_firmware`, the Intel half of air/OS's tool) loads the firmware before `bluetooth_server` opens the radio (issue #5265). Only the AX201 (`8087:0026`, `ibt-19-*`) has its firmware in the image; the other Intel cards in its list need their `ibt-*` files in `data/firmware/intel`.
   - **MediaTek MT7922** (`0x13d3:0x3567` in the 5625U): `h2mediatek.cpp` is already in `distro/`. It is the built-in radio of the 5625U, which we also test bare metal from the USB stick. Passing it to VirtualBox takes Bluetooth away from Windows while the VM runs.
 - **5625U bare metal (MT7922):** USB sticks are costly, so hardware tests on the 5625U are bundled into one stick per few steps. The owner writes the stick with `scripts/write-stick.py`, after VirtualBox works first.
 
