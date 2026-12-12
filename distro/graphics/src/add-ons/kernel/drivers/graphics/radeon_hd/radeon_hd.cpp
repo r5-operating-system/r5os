@@ -1084,6 +1084,17 @@ radeon_hd_init(radeon_info &info)
 // SPDX-SnippetEnd
 
 	TRACE("framebuffer paddr: %#" B_PRIxPHYSADDR "\n", mapAddr);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// This area has user access on purpose: the accelerant (in app_server)
+	// draws through shared_info->frame_buffer, this kernel address, and does
+	// not clone the area. So the kernel must never read or write through
+	// it: under SMAP that faults (#5320; the Intel aperture hit it in
+	// #5293). Kernel code that needs VRAM maps the physical range again
+	// with B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA only, or uses
+	// user_memset() / user_memcpy() for a one-off access.
+// SPDX-SnippetEnd
 	AreaKeeper frambufferMapper;
 	info.framebuffer_area = frambufferMapper.Map("radeon hd frame buffer",
 		mapAddr, mapBytes,
