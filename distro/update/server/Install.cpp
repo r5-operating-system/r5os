@@ -328,8 +328,9 @@ commit_update(const UpdatePlan& plan, BString& oldState, BString& error)
 	oldState = result.OldStateDirectory();
 
 	// package_daemon moved the files out; the empty folder is the client's
-	// to remove, as BPackageManager::_CommitPackageChanges() does.
-	if (rmdir(transactionPath.Path()) != 0) {
+	// to remove, as BPackageManager::_CommitPackageChanges() does. It may be
+	// gone already (QEMU, 11 Dec 2026: every install said "No such file").
+	if (rmdir(transactionPath.Path()) != 0 && errno != ENOENT) {
 		syslog(LOG_ERR, "update_service: %s not removed: %s",
 			transactionPath.Path(), strerror(errno));
 	}

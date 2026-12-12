@@ -16,7 +16,11 @@ INC=(-I"$WIN/distro/graphics/headers/private/r5gpu"
 gcc -std=c11 -O2 -Wall -DR5_HOST_TEST -D_GNU_SOURCE "${INC[@]}" \
 	-c -o "$OUT/r5_translate.o" "$WIN/distro/graphics/libdrm-r5/r5_translate.c"
 gcc -std=c11 -O2 -Wall -DR5_HOST_TEST -D_GNU_SOURCE "${INC[@]}" \
+	-c -o "$OUT/r5_translate_i915.o" \
+	"$WIN/distro/graphics/libdrm-r5/r5_translate_i915.c"
+gcc -std=c11 -O2 -Wall -DR5_HOST_TEST -D_GNU_SOURCE "${INC[@]}" \
 	-c -o "$OUT/test.o" "$WIN/scripts/test-r5-fence-page.c"
 gcc -o "$OUT/test-r5-fence-page" "$OUT/test.o" "$OUT/r5_translate.o" \
+	"$OUT/r5_translate_i915.o" \
 	-lpthread -Wl,--unresolved-symbols=ignore-in-object-files
 "$OUT/test-r5-fence-page" 2>/dev/null
