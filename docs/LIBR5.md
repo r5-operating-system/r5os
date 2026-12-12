@@ -388,9 +388,33 @@ bar->SetStrength(strength);
 hint->SetText(BAppearanceKit::BPasswordStrengthBar::HintFor(strength));
 ```
 
+## Menu field height
+
+Added 12 Dec 2026 (#5321), at the end of `<R5UI.h>`. `void r5_menu_field_set_frame_height(BMenuField* field, float height)` makes the frame of a `BMenuField` as tall as a text field's, so a menu and a field in one row have the same box. The frame is the rect the menu field gives the control look, its menu bar's frame plus `BMenuField`'s 2 pixel margin (`BMenuField::_DrawMenuBar()`). `height` is in `BRect` units: for a `BTextField`, its height less its frame insets. The bar grows by its item margins, the same amount above and below the label, so the label stays in the middle. A menu field already that tall or taller is not changed. Call it once the menu field has its menu and font, before the window is laid out. Putting the two views in one row, both `B_ALIGN_VERTICAL_CENTER`, stays the caller's.
+
+What was checked first: Haiku sizes a `BMenuField` from its font and has no call to make it taller. HaikuDepot's filter row and Mail's header fields put a `BTextControl` beside a `BMenuField` and rely on the look giving both the same height. `BMenu::SetItemMargins()` is protected; libr5ui reaches it through `BPrivate::MenuPrivate`, as Tracker's `IconMenuItem.cpp` does, and then invalidates the bar's layout, because `SetItemMargins()` does not drop the preferred size the bar has cached.
+
+```cpp
+#include <MenuField.h>
+#include <R5UI.h>
+#include <TextField.h>
+
+search->SetCompact(true);
+float top, bottom;
+search->GetFrameInsets(NULL, &top, NULL, &bottom);
+r5_menu_field_set_frame_height(scope, search->MinSize().height - top - bottom);
+search->SetExplicitAlignment(
+	BAlignment(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_VERTICAL_CENTER));
+scope->SetExplicitAlignment(BAlignment(B_ALIGN_RIGHT, B_ALIGN_VERTICAL_CENTER));
+```
+
+Users: Sendan's search row.
+
 ## Text field
 
 `BAppearanceKit::BTextField` (30 Nov 2026) is a one-line plain-text field with the same frame as `BPasswordControl` (the control look's text field frame): the same radius, the same focus ring, and the same height of 38 mockup pixels. The header is `<TextField.h>`. It is not a password field and it has no eye. Around the frame the parent shows, glass too (`B_TRANSPARENT_BACKGROUND`, 7 Dec 2026), as with `BPasswordControl`. `SetPlaceholder()` is the gray text while the field is empty. `SetRightHint()` is the gray text at the right edge, such as a home path. The control's message is sent on Enter and when the focus leaves a field whose text changed. `SetModificationMessage()` is sent on every change. `SetCompact(true)` uses 30 mockup pixels so the field lines up with a menu and a button on a Settings page. It is not archived.
+
+`GetFrameInsets(&left, &top, &right, &bottom)` (added 12 Dec 2026, #5321) says where the frame sits inside the bounds: the rect the field gives the control look, as `BControlLook::GetFrameInsets()` says it for a frame type. Each argument may be `NULL`. It is the focus ring less one pixel, because the look draws the ring's outer pixel inside that rect. Use it to line up another control with the field, such as a menu ("Menu field height").
 
 What was checked first: `BTextControl` has no placeholder, no right-edge hint and not this frame. `BPasswordControl` hides the text and draws an eye.
 
