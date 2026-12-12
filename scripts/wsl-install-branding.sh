@@ -28,6 +28,8 @@ printf '%s\n' \
 	"#define R5_OS_BUILD ${build}" \
 	'#endif' > "$HAIKU/headers/private/system/r5_os_version.h"
 printf '%s\n' "$rev" > "$HAIKU/generated.x86_64/build/haiku-revision"
+# The image needs the build date file (distro/UserBuildConfig, #4968).
+TZ=Europe/Amsterdam date '+%-d %b %Y, %H:%M' > "$HAIKU/generated.x86_64/build/r5-build-date"
 rm -f "$HAIKU/generated.x86_64/build/last-built-revision"
 tr -d '\r' < "$WIN/distro/UserBuildConfig" | sed "s/^HAIKU_REVISION = .*/HAIKU_REVISION = ${rev} ;/" > "$HAIKU/build/jam/UserBuildConfig"
 touch "$HAIKU/src/apps/aboutsystem/AboutSystem.cpp" \

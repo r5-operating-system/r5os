@@ -30,12 +30,17 @@
 #include <Bitmap.h>
 #include <Font.h>
 #include <InterfaceDefs.h>
+#include <MenuBar.h>
+#include <MenuField.h>
 #include <Message.h>
 #include <MimeType.h>
 #include <R5Admin.h>
 #include <Roster.h>
 #include <String.h>
 #include <View.h>
+
+#include <BMCPrivate.h>
+#include <MenuPrivate.h>
 
 #include <algorithm>
 #include <math.h>
@@ -415,4 +420,30 @@ r5_fill_ellipse(BView* view, BPoint center, float xRadius, float yRadius)
 		return;
 	CompositeFill fill(view);
 	view->FillEllipse(center, xRadius, yRadius);
+}
+
+
+void
+r5_menu_field_set_frame_height(BMenuField* field, float height)
+{
+	if (field == NULL || field->MenuBar() == NULL)
+		return;
+	// BMenuField::_DrawMenuBar() gives the look the bar's frame plus
+	// kVMargin; the bar's height is the font's plus its item margins
+	// (BMenu::_ComputeRowLayout()).
+	BMenuBar* bar = field->MenuBar();
+	float extra = height - 2 * kVMargin - bar->MinSize().height;
+	if (extra <= 0)
+		return;
+	// The item margins are protected in BMenu; Tracker (IconMenuItem.cpp)
+	// and Deskbar (ExpandoMenuBar.cpp) reach them through MenuPrivate.
+	BPrivate::MenuPrivate menu(bar);
+	float left, top, right, bottom;
+	menu.GetItemMargins(&left, &top, &right, &bottom);
+	menu.SetItemMargins(left, top + floorf(extra / 2), right,
+		bottom + ceilf(extra / 2));
+	// SetItemMargins() only sets the pad: the bar keeps the preferred size
+	// MinSize() cached until its layout is invalidated
+	// (BMenu::LayoutInvalidated()).
+	bar->InvalidateLayout();
 }

@@ -807,4 +807,88 @@ r5_gpu_counters_match(const r5_gpu_counters* before,
 		&& before->tree_pages_space == after->tree_pages_space;
 }
 
+
+/* Intel (docs/design/INTEL-GPU-PLAN.md, step I3a). Added 11 Dec 2026, at
+ * the end, nothing above changes.
+ *
+ * GET_INFO's vendor block when r5_gpu_info.vendor is R5_GPU_VENDOR_INTEL:
+ * r5_gpu_intel_info, vendor_block_version R5_GPU_INTEL_INFO_VERSION. The
+ * kernel fills it from the hardware (the fuse registers, as i915 reads them)
+ * and its device table; the R5 DRM library builds i915's GETPARAM and QUERY
+ * answers from it. The CS timestamp frequency is r5_gpu_info.timestamp_hz,
+ * the system memory r5_gpu_info.gtt_bytes and gtt_usage; they are not
+ * repeated here.
+ *
+ * The engines are those the kernel submits to. An engine's ring is the
+ * CS_SUBMIT ring field for it. In phase 1 that is the render engine only,
+ * ring 0. */
+#define R5_GPU_VENDOR_INTEL 0x8086u
+#define R5_GPU_INTEL_INFO_VERSION 1u
+
+#define R5_GPU_INTEL_MAX_SLICES 8u
+#define R5_GPU_INTEL_MAX_SUBSLICES 8u	/* per slice */
+#define R5_GPU_INTEL_MAX_ENGINES 8u
+
+/* i915's engine classes (enum drm_i915_gem_engine_class). */
+#define R5_GPU_INTEL_ENGINE_RENDER 0u
+#define R5_GPU_INTEL_ENGINE_COPY 1u
+#define R5_GPU_INTEL_ENGINE_VIDEO 2u
+#define R5_GPU_INTEL_ENGINE_VIDEO_ENHANCE 3u
+#define R5_GPU_INTEL_ENGINE_COMPUTE 4u
+
+/* The render engine's ring in CS_SUBMIT. */
+#define R5_GPU_INTEL_RING_RENDER 0u
+
+/* platform: the kernel's device table row. 0 is a device the table does
+ * not name. */
+#define R5_GPU_INTEL_PLATFORM_COMETLAKE 1u
+
+/* flags */
+#define R5_GPU_INTEL_HAS_LLC 1u		/* the GPU shares the CPU's last-level cache */
+
+/* mocs_version: the MOCS table the kernel programmed before the first
+ * batch. 1 is i915's skl_mocs_table for every Gen 9 big core, unused
+ * places filled with entry 1 (step T of the plan). */
+#define R5_GPU_INTEL_MOCS_GEN9 1u
+
+typedef struct {
+	uint16_t	engine_class;		/* R5_GPU_INTEL_ENGINE_* */
+	uint16_t	engine_instance;
+	uint32_t	ring;			/* CS_SUBMIT ring */
+} r5_gpu_intel_engine;
+
+typedef struct {
+	uint32_t	size;
+	uint32_t	version;
+	uint32_t	device_id;		/* PCI device */
+	uint32_t	revision;		/* PCI revision */
+	uint32_t	graphics_ver;		/* times ten: Gen 9 is 90 */
+	uint32_t	platform;		/* R5_GPU_INTEL_PLATFORM_* */
+	uint32_t	flags;			/* R5_GPU_INTEL_HAS_* */
+	uint32_t	mocs_version;		/* R5_GPU_INTEL_MOCS_* */
+	/* Topology, as i915's sseu: the most the platform can have, and what
+	 * the fuses left on. eu_mask is one bit per EU. */
+	uint32_t	max_slices;
+	uint32_t	max_subslices;		/* per slice */
+	uint32_t	max_eus_per_subslice;
+	uint32_t	eu_total;
+	uint32_t	slice_mask;
+	uint32_t	subslice_mask[R5_GPU_INTEL_MAX_SLICES];
+	uint16_t	eu_mask[R5_GPU_INTEL_MAX_SLICES][R5_GPU_INTEL_MAX_SUBSLICES];
+	/* The per-file address space (full 48-bit PPGTT: 1 << 48) and the
+	 * global GTT (i915's GET_APERTURE). */
+	uint64_t	ppgtt_bytes;
+	uint64_t	ggtt_bytes;
+	uint32_t	engine_count;
+	uint32_t	_pad;
+	r5_gpu_intel_engine	engine[R5_GPU_INTEL_MAX_ENGINES];
+} r5_gpu_intel_info;
+
+/* READ_REG on Intel: the render engine's timestamp, low and high half
+ * (i915's RING_TIMESTAMP and RING_TIMESTAMP_UDW of RENDER_RING_BASE). The
+ * kernel's Intel allow-list has these two; the library reads them as i915's
+ * I915_REG_READ_8B_WA does: high, low, high. */
+#define R5_GPU_INTEL_REG_TIMESTAMP 0x2358u
+#define R5_GPU_INTEL_REG_TIMESTAMP_HI 0x235cu
+
 #endif
