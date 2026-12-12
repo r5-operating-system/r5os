@@ -453,7 +453,7 @@ intel_gpu_submit(intel_gpu& gpu)
 	INTEL_GPU_LOG("ELSP: context 0x%08" B_PRIx32 "_%08" B_PRIx32 ", ring tail 0x%"
 		B_PRIx32 "\n", kContextId, descriptor, gpu.ring_tail);
 
-	// every CPU write through the write-combined aperture must have landed
+	// every CPU write to the pages must be visible before the GPU starts
 	__sync_synchronize();
 	intel_gpu_read(gpu, INTEL_RING_HWS_PGA(base));
 

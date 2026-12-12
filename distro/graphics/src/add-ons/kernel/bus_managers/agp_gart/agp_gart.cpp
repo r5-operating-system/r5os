@@ -527,7 +527,15 @@ Aperture::AllocateMemory(aperture_memory *memory, uint32 flags)
 			return B_OK;
 		}
 
-		memset((void *)memory->base, 0, memory->size - size);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// memory->base is in the aperture, which the GART module maps with
+		// user access for the accelerant; a plain memset from the kernel
+		// faults under SMAP. user_memset() is the call for that mapping, as
+		// intel_extreme's init_overlay_registers() does.
+		user_memset((void *)memory->base, 0, memory->size - size);
+// SPDX-SnippetEnd
 	}
 	TRACE("allocate %ld bytes out of %ld\n", size, memory->size);
 

@@ -60,10 +60,17 @@ struct intel_gpu {
 	intel_info*					info;
 	const intel_gpu_device*		device;
 
-	// the aperture allocation: CPU address, GGTT offset, physical address
+	// The aperture allocation: its aperture address (only for the GGTT
+	// offset and for freeing it, never to touch the pages), GGTT offset
+	// and physical address. intel_gart maps the aperture with user access
+	// (the accelerant clones it), so a kernel access through base faults
+	// under SMAP. The kernel uses cpu, its own kernel-only mapping of the
+	// same physical pages.
 	addr_t			base;
 	uint32			ggtt;
 	phys_addr_t		physical;
+	addr_t			cpu;
+	area_id			cpu_area;
 
 	uint32			rpcs;
 	uint32			ring_tail;
@@ -89,11 +96,12 @@ bool intel_gpu_wait(intel_gpu& gpu, uint32 reg, uint32 mask, uint32 value,
 	bigtime_t timeout, uint32* _last = NULL);
 	// polls until (reg & mask) == value or the timeout (microseconds) ends
 
-// CPU view of a page of the backend's allocation, and its GGTT address
+// Kernel view of a page of the backend's allocation (the kernel-only
+// mapping), and its GGTT address
 static inline uint32*
 intel_gpu_page(intel_gpu& gpu, uint32 page)
 {
-	return (uint32*)(gpu.base + page * B_PAGE_SIZE);
+	return (uint32*)(gpu.cpu + page * B_PAGE_SIZE);
 }
 
 static inline uint32
