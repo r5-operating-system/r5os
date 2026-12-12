@@ -228,7 +228,7 @@ Mesa patches for ANV, in `distro/mesa/patches`: route `intel_ioctl()` through `d
 | `haiku-anv-state-table.patch` | ANV's state table asked for a 1 GiB anonymous file. Haiku has no memfd, so Mesa falls back to a file in a temporary folder, and BFS has no sparse files. On Haiku the table reserves the range once with anonymous `MAP_NORESERVE` memory |
 | `haiku-anv-no-syscall-h.patch` | `anv_gem_stubs.c` includes `sys/syscall.h`, which Haiku does not have, and does not use it |
 | `haiku-vk-image-drm-modifier.patch` | The common `vk_image` keeps `drm_format_mod` only on Linux and the BSDs; ANV reads it without a guard. Haiku gets the field and the common `GetImageDrmFormatModifierPropertiesEXT`; RADV and Lavapipe only gain an unused field |
-| `haiku-anv-futex.patch` | `util/futex.h` has no futex on Haiku. Where a pool grows, `anv_allocator.c` waits with `futex_wait`; without a futex it gives up the CPU once and reads the pool state again, as after a spurious wake-up |
+| `haiku-futex.patch` | Replaced `haiku-anv-futex.patch` on 12 Dec 2026. `util/futex.h` had no futex on Haiku, and where a pool grows `anv_allocator.c` waits with `futex_wait`. R5 now has a futex (`r5_futex_wait()`, `r5_futex_wake()`, `docs/KERNEL.md`, "Futex"), and this patch gives `util/futex` a Haiku branch, so ANV, `simple_mtx` and the `util_queue` fences use it |
 
 For the front end (I3a): `I915_QUERY` items with an error must have a negative `length` as Linux writes it (`-EINVAL` as Linux's value, not Haiku's negative `EINVAL` negated), because `intel_i915_query_flags()` returns `item.length` when it is `< 0`.
 
