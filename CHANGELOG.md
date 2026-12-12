@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-12 - sudo: the root shell starts with default signals (#5312)
+
+- **Problem:** `sudo_server` ignores SIGPIPE (`signal(SIGPIPE, SIG_IGN)` in `main()`) and starts the program with `fork()` and `execve()`. `execve()` keeps an ignored signal ignored and keeps the signal mask, so the shell from `sudo -s` and every `sudo` command ran with SIGPIPE ignored: in `yes | head` the writer was not ended by the signal.
+- **What changed:** `reset_signals_for_exec()` in `distro/sudo/SudoServer.cpp`, called in the child just before `execve()`, sets every signal back to `SIG_DFL` and clears the signal mask, like Terminal's shell start in Haiku (`src/apps/terminal/Shell.cpp`). It uses only `sigaction()` and `pthread_sigmask()`, which are safe after `fork()` in a multithreaded server.
+- **Checked, no change needed:** Login, `r5-desktop` and launch_daemon start programs with `load_image()`; the kernel gives such a team default actions and an empty mask (`load_image_internal()` does not inherit them, unlike `fork()`). `AccountAdmin` (in Login), the package daemon, Expander, the Installer's `ntfsresize` start and `r5_first_start` fork from processes that change no signal; the Installer ignores SIGPIPE only around its pipe write, after the child has started. No other R5 service in `distro/` sets `SIG_IGN`.
+- **Limits:** `sudo -s` cannot be tried on the Try R5 media (the account password is locked); it waits for an installed system.
+- **Tested:** not built yet (the lead builds).
+
 ## 2026-12-12 - Graphics: the rule for kernel access to mapped VRAM, written down (#5320)
 
 - **Problem:** `radeon_hd` maps the VRAM window ("radeon hd frame buffer") with user access (`B_READ_AREA | B_WRITE_AREA`). A kernel read or write through it would fault under SMAP, as the Intel aperture did on the X1 (#5293).
