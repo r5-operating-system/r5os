@@ -40,8 +40,8 @@ this section has been compiled yet.
 ## ANV, step I3b (#5262)
 
 `-Dvulkan-drivers=amd,intel,swrast -Dmesa-clc=system`. Written by reading
-the 26.3.2 tarball; the six patches apply after the RADV ones with no offset
-and no fuzz. Nothing in this section has been compiled yet.
+the 26.3.2 tarball; the patches apply after the RADV ones with no offset
+and no fuzz. The first compile (12 Dec 2026) needed the last two rows.
 
 | Needed for ANV | What R5 does |
 |---|---|
@@ -52,4 +52,6 @@ and no fuzz. Nothing in this section has been compiled yet.
 | `intel_i915_query()` and `anv_gem_handle_to_fd()` return `-errno` to `< 0` tests | `patches/haiku-anv-errno-nonzero.patch` |
 | The state table's 1 GiB anonymous file (no memfd on Haiku, no sparse files on BFS) | `patches/haiku-anv-state-table.patch`: one anonymous `MAP_NORESERVE` reservation |
 | `anv_gem_stubs.c` includes `sys/syscall.h` | `patches/haiku-anv-no-syscall-h.patch` |
+| ANV reads `vk_image.drm_format_mod`, which the common runtime has only on Linux and the BSDs | `patches/haiku-vk-image-drm-modifier.patch`: the field on Haiku too |
+| `anv_allocator.c` calls `futex_wait` and `futex_wake`; no futex on Haiku | `patches/haiku-anv-futex.patch`: give up the CPU and read again |
 | No R5 window surface in ANV | Not in I3b; presenting is step I3c |

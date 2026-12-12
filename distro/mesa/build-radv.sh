@@ -116,6 +116,12 @@ fi
 if ! grep -q 'Haiku has no sys/syscall.h' "$MESA/src/intel/vulkan/anv_gem_stubs.c"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-no-syscall-h.patch"
 fi
+if ! grep -q 'ANV reads drm_format_mod without a guard' "$MESA/src/vulkan/runtime/vk_image.h"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-vk-image-drm-modifier.patch"
+fi
+if ! grep -q 'Haiku has no futex for util/futex.h' "$MESA/src/intel/vulkan/anv_allocator.c"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-futex.patch"
+fi
 
 if ! grep -q 'VK_ICD_WSI_PLATFORM_VIEW_RFIVE + 1' "$MESA/src/vulkan/wsi/wsi_common.h"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-view-surface.patch"
