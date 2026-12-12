@@ -70,16 +70,46 @@ if [ ! -x "$DEPS/usr/lib/llvm-$LLVM_MAJOR/bin/llvm-config" ]; then
 		/*) ln -sfn "$DEPS$target" "$link" ;;
 		esac
 	done
-	# The .pc files say prefix /usr.
-	mkdir -p "$DEPS/pkgconfig"
-	for pc in "$DEPS"/usr/lib/x86_64-linux-gnu/pkgconfig/*.pc \
-		"$DEPS"/usr/lib/llvm-$LLVM_MAJOR/lib/pkgconfig/*.pc \
-		"$DEPS"/usr/share/pkgconfig/*.pc; do
-		[ -f "$pc" ] || continue
-		sed "s|/usr/|$DEPS/usr/|g; s|=/usr\$|=$DEPS/usr|" "$pc" \
-			> "$DEPS/pkgconfig/$(basename "$pc")"
-	done
 fi
+
+# The .pc files say prefix /usr. Rewritten at every run, so a fix here also
+# reaches deps that are already unpacked. Ubuntu's LLVMSPIRVLib.pc says
+# libdir=${prefix}/lib while the library is in usr/lib/x86_64-linux-gnu; on
+# Ubuntu itself the linker's default path hides that. So every -l of a .pc
+# must be found in its libdir, or in one of the deps' library folders, which
+# is then added with -L. A library that is in neither is reported.
+rm -rf "$DEPS/pkgconfig"
+mkdir -p "$DEPS/pkgconfig"
+for pc in "$DEPS"/usr/lib/x86_64-linux-gnu/pkgconfig/*.pc \
+	"$DEPS"/usr/lib/llvm-$LLVM_MAJOR/lib/pkgconfig/*.pc \
+	"$DEPS"/usr/share/pkgconfig/*.pc; do
+	[ -f "$pc" ] || continue
+	sed "s|/usr/|$DEPS/usr/|g; s|=/usr\$|=$DEPS/usr|" "$pc" \
+		> "$DEPS/pkgconfig/$(basename "$pc")"
+done
+for pc in "$DEPS"/pkgconfig/*.pc; do
+	name=$(basename "$pc" .pc)
+	libdir=$(PKG_CONFIG_PATH="$DEPS/pkgconfig" pkg-config --variable=libdir "$name")
+	for flag in $(PKG_CONFIG_PATH="$DEPS/pkgconfig" pkg-config --libs-only-l "$name"); do
+		lib=${flag#-l}
+		found=
+		for dir in "$libdir" "$DEPS/usr/lib/x86_64-linux-gnu" \
+			"$DEPS/usr/lib/llvm-$LLVM_MAJOR/lib"; do
+			if [ -e "$dir/lib$lib.so" ] || [ -e "$dir/lib$lib.a" ]; then
+				found=$dir
+				break
+			fi
+		done
+		if [ -z "$found" ]; then
+			echo "$name.pc: lib$lib is not in $libdir or the deps" >&2
+			exit 1
+		fi
+		if [ "$found" != "$libdir" ] && ! grep -q "^Libs:.* -L$found " "$pc"; then
+			sed -i "s|^Libs:|Libs: -L$found|" "$pc"
+			echo "$name.pc: -L$found for lib$lib"
+		fi
+	done
+done
 for pc in LLVMSPIRVLib SPIRV-Tools; do
 	if [ ! -f "$DEPS/pkgconfig/$pc.pc" ]; then
 		echo "$pc.pc is not in $DEPS/pkgconfig" >&2
