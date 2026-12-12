@@ -24,8 +24,16 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			: true
 		;
 
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+		# Only the first headers folder: tiff 4.7 has no develop/headers/tiff,
+		# and a missing include made jam compile these two objects again on
+		# every build (#4968).
+		local tiffHeaders = [ BuildFeatureAttribute tiff : headers ] ;
 		Includes [ FGristFiles TIFFTranslator.cpp TIFFView.cpp ]
-			: [ BuildFeatureAttribute tiff : headers ] ;
+			: $(tiffHeaders[1]) ;
+# SPDX-SnippetEnd
 	}
 }
 
