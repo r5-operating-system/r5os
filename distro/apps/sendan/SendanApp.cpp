@@ -213,6 +213,7 @@ public:
 		:
 		BApplication(kSendanSignature),
 		fWindow(NULL),
+		fFocusSearch(NULL),
 		fPeople(fPeopleQuery),
 		fPeopleGroups(fPeopleQuery)
 	{
@@ -223,6 +224,7 @@ public:
 	{
 		// The copies of attachments that were opened (code review S2).
 		sendan_clean_attachment_cache();
+		delete fFocusSearch;
 	}
 
 	void _InstallTypes()
@@ -305,6 +307,12 @@ public:
 		}
 		fWindow = new MainWindow(settings);
 		fWindow->Show();
+		if (fFocusSearch != NULL) {
+			// Asked for before the window was made.
+			fWindow->PostMessage(fFocusSearch);
+			delete fFocusSearch;
+			fFocusSearch = NULL;
+		}
 		// A message asked for on the command line stays in front, if it is
 		// still open (code review C6, Dec 2026).
 		BLooper* looper = NULL;
@@ -401,6 +409,18 @@ public:
 					(new ComposeWindow(ref, message->what))->Show();
 				break;
 			}
+			case kMsgFocusSearch:
+				// Sent to the application (hey Sendan 'Sfsr'): the search
+				// field is the main window's. The window answers the sender.
+				// A request that comes before ReadyToRun() made the window
+				// waits for it; it was dropped before (lead review, 11 Dec).
+				if (fWindow != NULL)
+					fWindow->PostMessage(message);
+				else {
+					delete fFocusSearch;
+					fFocusSearch = DetachCurrentMessage();
+				}
+				break;
 			case kMsgSettings:
 			{
 				const char* page = message->GetString("page", NULL);
@@ -463,6 +483,7 @@ private:
 
 private:
 	MainWindow*		fWindow;
+	BMessage*		fFocusSearch;
 	// Address completion, as in Haiku Mail.
 	QueryList		fPeopleQuery;
 	PersonList		fPeople;
