@@ -41,6 +41,14 @@ status_t r5_vfs_check_node_reachable(dev_t device, ino_t node);
 status_t r5_vfs_check_dir_reachable_for(dev_t device, ino_t directory,
 	team_id team, uid_t uid, bool canWait);
 
+/*!	As r5_vfs_check_node_reachable(), for the person \a uid in \a team
+	(the team that started a watch): a directory is checked itself, a BFS
+	file through its directory, another file through the root of its
+	volume. Waits for busy directories. Must be called without file system
+	locks held; the notice worker in node_monitor.cpp does (#5197). */
+status_t r5_vfs_check_node_reachable_for(dev_t device, ino_t node,
+	team_id team, uid_t uid);
+
 /*!	port.cpp: B_OK when the calling team may read \a port (it owns it, made
 	it, or is uid 0), B_NOT_ALLOWED when not, B_BAD_PORT_ID when it is
 	gone. A live query is only opened on such a port. */
@@ -71,12 +79,19 @@ void* r5_live_query_detach(void* cookie);
 	after the file system freed the query, so no notice comes in after. */
 void r5_live_query_unregister(void* handle);
 
+/*!	Counts the changes of a mode or an owner of any node (#5197). Read it
+	before a check whose answer is passed to r5_live_query_note_reachable().
+*/
+uint32 r5_permission_generation(void);
+
 /*!	query_read() found that \a reader may reach (device, directory) for a
 	result of the query with \a cookie. When the reader is the opener, the
 	answer is kept, so that a later removal from that directory can still
-	be sent after the directory itself is gone. */
+	be sent after the directory itself is gone. \a generation is
+	r5_permission_generation() from before the check: when a mode or an
+	owner changed since, the answer is not kept. */
 void r5_live_query_note_reachable(void* cookie, team_id reader,
-	dev_t device, ino_t directory);
+	dev_t device, ino_t directory, uint32 generation);
 
 
 #ifdef __cplusplus

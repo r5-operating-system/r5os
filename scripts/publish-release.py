@@ -66,7 +66,10 @@ DRAFT_MARK = "<!-- draft"
 HEADING = re.compile(r"^R5 (\S+) Build (\d+) - (.+)$")
 TAG = re.compile(r"^r5-[0-9a-z.\-]+-build([0-9]+)$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
-PACKAGE_NAME = re.compile(r"^[a-z0-9_]{1,200}$")
+# A Haiku package name (no "-", "/", "<", ">", "=", "!" or white space,
+# BPackageInfo) that can start a package file name, as the update service
+# checks it: "libavif1.0" is one.
+PACKAGE_NAME = re.compile(r"^[A-Za-z0-9_~+][A-Za-z0-9_.~+]{0,199}$")
 PACKAGE_FILE = re.compile(r"^[A-Za-z0-9_.~+\-]{1,250}\.hpkg$")
 PACKAGE_TAR = "r5-update-packages.tar"
 # The host tools of the shared WSL tree, as scripts/check-pre-stick.py uses

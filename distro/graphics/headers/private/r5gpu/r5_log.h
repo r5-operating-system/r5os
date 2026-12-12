@@ -2,7 +2,7 @@
  * SPDX-FileCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
  *
- * Which radeon_hd lines are printed. Errors are always on, and at most
+ * Which lines of the GPU driver are printed. Errors are always on, and at most
  * 32 events per boot. A dump is one event and then at most 64 lines.
  * Debug lines need gpu_debug. Test lines need gpu_selftest. Each
  * once-line has its own id and is printed on the first call only.
