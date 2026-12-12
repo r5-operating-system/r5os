@@ -1,0 +1,75 @@
+util/futex.h has no futex on Haiku, so simple_mtx, the util_queue fences
+and ANV's pools fall back to slower paths. R5 has one: r5_futex_wait() and
+r5_futex_wake() in libroot (<R5Futex.h>). This adds Haiku to
+UTIL_FUTEX_SUPPORTED and a Haiku branch in futex.c, in the shape of the
+FreeBSD and OpenBSD ones. R5.
+
+diff --git a/src/util/futex.h b/src/util/futex.h
+--- a/src/util/futex.h
++++ b/src/util/futex.h
+@@ -33,6 +33,8 @@
+ #define UTIL_FUTEX_SUPPORTED 1
+ #elif defined(__OpenBSD__)
+ #define UTIL_FUTEX_SUPPORTED 1
++#elif defined(__HAIKU__)
++#define UTIL_FUTEX_SUPPORTED 1
+ #elif defined(_WIN32) && !defined(WINDOWS_NO_FUTEX)
+ #define UTIL_FUTEX_SUPPORTED 1
+ #else
+diff --git a/src/util/futex.c b/src/util/futex.c
+--- a/src/util/futex.c
++++ b/src/util/futex.c
+@@ -114,6 +114,53 @@
+    return futex(addr, FUTEX_WAIT, value, &tsrel, NULL);
+ }
+ 
++#elif defined(__HAIKU__)
++
++/* R5's futex: r5_futex_wait() and r5_futex_wake() in libroot. Haiku status
++ * codes are its errno values, so a timeout is errno ETIMEDOUT as on Linux.
++ */
++#include <errno.h>
++#include <R5Futex.h>
++
++int futex_wake(uint32_t *addr, int32_t count)
++{
++   int32 woken;
++
++   if (count <= 0)
++      return 0;
++
++   woken = r5_futex_wake((int32 *)addr, count, 0);
++   if (woken < 0) {
++      errno = woken;
++      return -1;
++   }
++   return woken;
++}
++
++int futex_wait(uint32_t *addr, int32_t value, const struct timespec *timeout)
++{
++   uint32 flags = 0;
++   bigtime_t when = 0;
++   status_t status;
++
++   /* The timeout is absolute on CLOCK_MONOTONIC, which is system_time() on
++    * Haiku. Round up, so the wait never ends early; a time too far away to
++    * fit in microseconds is no timeout.
++    */
++   if (timeout != NULL && timeout->tv_sec < B_INFINITE_TIMEOUT / 1000000 - 1) {
++      flags = B_ABSOLUTE_TIMEOUT;
++      when = (bigtime_t)timeout->tv_sec * 1000000
++         + (timeout->tv_nsec + 999) / 1000;
++   }
++
++   status = r5_futex_wait((int32 *)addr, value, flags, when);
++   if (status != B_OK) {
++      errno = status;
++      return -1;
++   }
++   return 0;
++}
++
+ #elif defined(_WIN32) && !defined(WINDOWS_NO_FUTEX)
+ 
+ #include <windows.h>
