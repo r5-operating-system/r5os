@@ -1,0 +1,1425 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ *
+ * Step I2b of docs/design/INTEL-GPU-PLAN.md: the R5 GPU interface on the
+ * Intel render engine. This file fills r5_gpu_backend_ops for the shared GPU
+ * core (r5gpu/r5_gpu_core.cpp), as radeon_hd/r5_gpu.cpp does on AMD; the
+ * render node is /dev/gpu/intel_extreme/<n> (driver.cpp). Opt-in on every
+ * Intel GPU: "intel_kernel true" and "gpu_render true" in the intel_extreme
+ * driver settings. docs/GRAPHICS.md, "Intel GPU interface on Gen 9", is the
+ * contract.
+ *
+ * How the core's model maps onto execlists:
+ *
+ *  - An address space (the core's file tree) is one 4-level PPGTT and one
+ *    logical ring context with its own ring, as Linux gives each GEM
+ *    context of ANV (intel_gpu_ppgtt.cpp, intel_gpu_execlists.cpp). Its
+ *    hardware ID (the core's "VMID") is its slot + 1; the slot also names
+ *    its 64-bit breadcrumb in the backend's fence page.
+ *  - CS_SUBMIT writes one request into the context's ring: invalidate, the
+ *    batches through the PPGTT, unprivileged, then the breadcrumb with the
+ *    job's sequence and a user interrupt. Sequences are global and handed
+ *    out in submit order.
+ *  - Only one context is in the engine at a time (ELSP port 0; port 1
+ *    stays empty, so nothing is ever preempted). When the CSB says the
+ *    engine went idle, the context of the oldest unfinished request goes
+ *    in next, with every request it has queued. A context can so finish a
+ *    later sequence before another context's earlier one; user_seen is the
+ *    highest sequence below which every request has finished, so the core
+ *    never retires a job that did not run.
+ *  - The ring of a context holds INTEL_GPU_CTX_RING_PAGES; the core never
+ *    has more than kMaxJob jobs in flight, which fits (static_assert below),
+ *    so a ring never overruns work the engine has not read yet.
+ *  - Unmapped addresses point at the address space's own scratch page
+ *    (read-only, zeros), as on Linux; Gen 9 has no recoverable page faults.
+ *  - A hang (the core's watchdog, 10 s) resets the GT (the display is not
+ *    in its reset domains), runs the I1b start again, rebuilds every
+ *    context image with its PPGTT kept, and lands the I1b fence as the
+ *    self-test. The core's hang policy (r5_hang.h) decides who is lost.
+ *
+ * SMAP: the kernel writes GPU memory only through kernel-only mappings
+ * (gpu.cpu, a context's ctx_cpu, the page-table chunks), never through the
+ * aperture, which intel_gart maps with user access for the accelerant.
+ */
+
+
+#include "intel_gpu.h"
+#include "intel_gpu_regs.h"
+
+#include "driver.h"
+#include "r5_gpu_internal.h"
+#include "r5_gpu_checks.h"
+
+#include <driver_settings.h>
+#include <kernel.h>
+#include <new>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+
+extern "C" void r5_gpu_retire_wake();
+
+
+static const uint32 kMaxPending = 128;
+// Most batches in one request (the core's kMaxList)
+static const uint32 kMaxBatches = 8;
+static const uint64 kVaStart = 0x1000;			// page 0 stays unmapped
+static const uint64 kVaEnd = 1ull << 48;		// 4-level PPGTT
+static const uint32 kVmCapacity = INTEL_GPU_VM_CHUNKS
+	* INTEL_GPU_VM_CHUNK_PAGES;
+static const bigtime_t kStageWait = 500000;
+
+static_assert(kMaxList <= kMaxBatches, "batches per request");
+static_assert((uint64)(kMaxJob + 1) * 4 * (12 + 6 * kMaxBatches + 22)
+	< (uint64)INTEL_GPU_CTX_RING_PAGES * B_PAGE_SIZE,
+	"a context ring holds every job the core can have in flight");
+static_assert(INTEL_GPU_MAX_VMS * 8 <= B_PAGE_SIZE, "fence slots");
+
+
+struct pending_request {
+	uint64			sequence;
+	intel_gpu_vm*	vm;
+};
+
+
+static intel_info* sIntelInfo = NULL;
+static intel_gpu* sIntelGpu = NULL;
+	// set while the R5 GPU interface runs (intel_gpu_kernel_start)
+static intel_gpu_vm* sVms[INTEL_GPU_MAX_VMS];
+static intel_gpu_vm* sActive = NULL;
+	// the context in ELSP port 0; NULL when the engine is idle
+static uint32 sHwTail[INTEL_GPU_MAX_VMS];
+	// per slot: the tail of the last ELSP submit
+static pending_request sPending[kMaxPending];
+static uint32 sPendingHead = 0;
+static uint32 sPendingCount = 0;
+static uint64 sSequence = 0;
+static uint32 sJobPasid = 0;
+static int sSubmitDebug = 0;
+static uint64 sTimestampHz = 0;
+static uint64 sGgttBytes = 0;
+static r5_gpu_intel_info sIntelBlock;
+
+
+// #pragma mark - settings
+
+
+void
+gpu_cache_log_settings()
+{
+	bool debugOn = false;
+	bool selftestOn = false;
+	bool submitLogOn = false;
+	bool traceOn = false;
+	bool renderOn = false;
+	uint32 hangTest = 0;
+	void* settings = load_driver_settings("intel_extreme");
+	if (settings != NULL) {
+		const char* hang = get_driver_parameter(settings, "gpu_hang_test",
+			"0", "0");
+		if (hang != NULL)
+			hangTest = (uint32)strtoul(hang, NULL, 10);
+		debugOn = get_driver_boolean_parameter(settings, "gpu_debug",
+			false, true);
+		traceOn = get_driver_boolean_parameter(settings, "gpu_trace",
+			false, true);
+		selftestOn = get_driver_boolean_parameter(settings, "gpu_selftest",
+			false, true);
+		submitLogOn = get_driver_boolean_parameter(settings, "gpu_submit_log",
+			false, true);
+		renderOn = r5_gpu_switch_named(settings, "gpu_render") != 0;
+		unload_driver_settings(settings);
+	} else
+		renderOn = r5_gpu_switch_named(NULL, "gpu_render") != 0;
+	sDebugOn = debugOn ? 1 : 0;
+	sTraceOn = traceOn ? 1 : 0;
+	sSelftestOn = selftestOn ? 1 : 0;
+	sSubmitLogOn = submitLogOn ? 1 : 0;
+	sRenderOn = renderOn ? 1 : 0;
+	sDeferred = 0;
+	// No hang job on Intel yet (hang_job is null): the test switch is
+	// reported and stays off.
+	if (hangTest != 0)
+		dprintf("intel_extreme: gpu_hang_test is not supported on Intel\n");
+	sHangTest = 0;
+}
+
+
+// #pragma mark - scheduling
+
+
+static uint64
+vm_fence(const intel_gpu_vm* vm)
+{
+	volatile uint64* fences
+		= (volatile uint64*)intel_gpu_page(*sIntelGpu, INTEL_GPU_PAGE_FENCES);
+	return fences[vm->slot];
+}
+
+
+static void
+vm_fence_set(const intel_gpu_vm* vm, uint64 value)
+{
+	volatile uint64* fences
+		= (volatile uint64*)intel_gpu_page(*sIntelGpu, INTEL_GPU_PAGE_FENCES);
+	fences[vm->slot] = value;
+}
+
+
+static void
+vm_free(intel_gpu_vm* vm)
+{
+	if (vm->slot < INTEL_GPU_MAX_VMS && sVms[vm->slot] == vm)
+		sVms[vm->slot] = NULL;
+	if (vm->ctx_area >= B_OK)
+		delete_area(vm->ctx_area);
+	if (vm->ctx_base != 0 && sIntelInfo != NULL)
+		intel_free_memory(*sIntelInfo, vm->ctx_base);
+	intel_gpu_vm_tables_free(*vm);
+	free(vm);
+}
+
+
+// Reads the CSB, retires finished requests from the head of the queue and
+// puts the next context into the engine when it is idle. With the GPU lock.
+static void
+intel_progress()
+{
+	intel_gpu* gpu = sIntelGpu;
+	if (gpu == NULL || !gpu->kernel_on)
+		return;
+
+	if (sActive != NULL) {
+		uint32 last = 0;
+		uint32 entries = 0;
+		intel_gpu_csb_events(*gpu, &entries, sSubmitDebug != 0, &last);
+		if (entries != 0 && (last & INTEL_CTX_STATUS_ACTIVE_IDLE) != 0)
+			sActive = NULL;
+	}
+
+	// a destroyed address space goes once the engine has let go of it
+	for (uint32 i = 0; i < INTEL_GPU_MAX_VMS; i++) {
+		intel_gpu_vm* vm = sVms[i];
+		if (vm != NULL && vm->dead && vm != sActive)
+			vm_free(vm);
+	}
+
+	while (sPendingCount > 0) {
+		const pending_request& head = sPending[sPendingHead];
+		if (head.vm != NULL && vm_fence(head.vm) < head.sequence)
+			break;
+		sPendingHead = (sPendingHead + 1) % kMaxPending;
+		sPendingCount--;
+	}
+
+	if (sActive != NULL || sPendingCount == 0)
+		return;
+	// The oldest unfinished request whose context has work the engine has
+	// not been given yet. A context whose last submit is done but whose
+	// breadcrumb is not visible yet is waited for, not submitted again.
+	for (uint32 n = 0; n < sPendingCount; n++) {
+		intel_gpu_vm* vm = sPending[(sPendingHead + n) % kMaxPending].vm;
+		if (vm == NULL || vm->dead || vm->ctx_cpu == 0)
+			continue;
+		if (vm_fence(vm) >= vm->last_seq || sHwTail[vm->slot] == vm->tail)
+			continue;
+		intel_gpu_vm_submit(*gpu, *vm);
+		sHwTail[vm->slot] = vm->tail;
+		sActive = vm;
+		return;
+	}
+}
+
+
+static uint64
+intel_seen()
+{
+	intel_progress();
+	if (sPendingCount > 0)
+		return sPending[sPendingHead].sequence - 1;
+	return sSequence;
+}
+
+
+// With the GPU lock; drops it while it sleeps, as AMD's stage P does.
+static bool
+intel_wait_sequence(uint64 sequence, bigtime_t timeout)
+{
+	bigtime_t deadline = system_time() + timeout;
+	while (intel_seen() < sequence) {
+		if (sLost || system_time() > deadline)
+			return false;
+		gpu_unlock();
+		snooze(500);
+		gpu_lock();
+	}
+	return true;
+}
+
+
+static intel_gpu_vm*
+vm_by_id(uint32 id)
+{
+	if (id == 0 || id > INTEL_GPU_MAX_VMS)
+		return NULL;
+	intel_gpu_vm* vm = sVms[id - 1];
+	if (vm == NULL || vm->dead)
+		return NULL;
+	return vm;
+}
+
+
+static bool
+intel_queue(intel_gpu_vm* vm, const uint64* batches, uint32 count,
+	uint64* _sequence)
+{
+	if (sIntelGpu == NULL || !sIntelGpu->kernel_on || vm == NULL
+		|| vm->ctx_cpu == 0 || count == 0 || count > kMaxBatches
+		|| sPendingCount >= kMaxPending)
+		return false;
+	uint64 sequence = ++sSequence;
+	intel_gpu_vm_request(*sIntelGpu, *vm, batches, count, sequence);
+	vm->pasid = sJobPasid;
+	pending_request& request
+		= sPending[(sPendingHead + sPendingCount) % kMaxPending];
+	request.sequence = sequence;
+	request.vm = vm;
+	sPendingCount++;
+	if (sSubmitDebug) {
+		INTEL_KERNEL_LOG("submit seq %" B_PRIu64 " slot %" B_PRIu32 " %"
+			B_PRIu32 " batches, first 0x%016" B_PRIx64 ", tail 0x%" B_PRIx32
+			"\n", sequence, vm->slot, count, batches[0], vm->tail);
+	}
+	intel_progress();
+	*_sequence = sequence;
+	return true;
+}
+
+
+// #pragma mark - address spaces
+
+
+static intel_gpu_vm*
+vm_create()
+{
+	if (sIntelGpu == NULL || !sIntelGpu->kernel_on || sIntelInfo == NULL)
+		return NULL;
+	uint32 slot = INTEL_GPU_MAX_VMS;
+	for (uint32 i = 0; i < INTEL_GPU_MAX_VMS; i++) {
+		if (sVms[i] == NULL) {
+			slot = i;
+			break;
+		}
+	}
+	if (slot == INTEL_GPU_MAX_VMS) {
+		INTEL_KERNEL_LOG("no free address space (%d in use)\n",
+			(int)INTEL_GPU_MAX_VMS);
+		return NULL;
+	}
+	intel_gpu_vm* vm = (intel_gpu_vm*)calloc(1, sizeof(intel_gpu_vm));
+	if (vm == NULL)
+		return NULL;
+	vm->slot = slot;
+	vm->ctx_area = -1;
+	for (uint32 i = 0; i < INTEL_GPU_VM_CHUNKS; i++)
+		vm->chunks[i].area = -1;
+	if (intel_gpu_vm_tables_init(*vm) != B_OK) {
+		free(vm);
+		return NULL;
+	}
+
+	// The context image and its ring: GGTT memory, as Linux pins
+	// ce->state and ce->ring in the GGTT; written through a kernel-only
+	// write-back mapping (SMAP), as the I1b backend does.
+	phys_addr_t physical = 0;
+	status_t status = intel_allocate_memory(*sIntelInfo,
+		INTEL_GPU_CTX_PAGES * B_PAGE_SIZE, 0, B_APERTURE_NEED_PHYSICAL,
+		&vm->ctx_base, &physical);
+	if (status != B_OK) {
+		INTEL_KERNEL_LOG("no GGTT memory for a context (%s)\n",
+			strerror(status));
+		vm->ctx_base = 0;
+		vm_free(vm);
+		return NULL;
+	}
+	vm->ctx_physical = physical;
+	vm->ctx_ggtt = vm->ctx_base - sIntelInfo->aperture_base;
+	void* cpu = NULL;
+	vm->ctx_area = map_physical_memory("intel gpu context", physical,
+		INTEL_GPU_CTX_PAGES * B_PAGE_SIZE,
+		B_ANY_KERNEL_ADDRESS | B_WRITE_BACK_MEMORY,
+		B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA, &cpu);
+	if (vm->ctx_area < B_OK) {
+		INTEL_KERNEL_LOG("no kernel mapping of a context (%s)\n",
+			strerror(vm->ctx_area));
+		vm_free(vm);
+		return NULL;
+	}
+	vm->ctx_cpu = (addr_t)cpu;
+
+	sVms[slot] = vm;
+	vm_fence_set(vm, 0);
+	sHwTail[slot] = 0;
+	intel_gpu_vm_context(*sIntelGpu, *vm);
+	if (gpu_debug_enabled()) {
+		INTEL_KERNEL_LOG("address space %" B_PRIu32 ": PML4 0x%" B_PRIxPHYSADDR
+			", context GGTT 0x%08" B_PRIx32 "\n", slot, vm->pml4, vm->ctx_ggtt);
+	}
+	return vm;
+}
+
+
+static intel_gpu_vm*
+vm_by_owner(uint32 owner)
+{
+	if (owner == 0)
+		return NULL;
+	for (uint32 i = 0; i < INTEL_GPU_MAX_VMS; i++) {
+		if (sVms[i] != NULL && sVms[i]->owner == owner)
+			return sVms[i];
+	}
+	return NULL;
+}
+
+
+// #pragma mark - GET_INFO
+
+
+static void
+intel_read_topology(intel_gpu& gpu, r5_gpu_intel_info& block)
+{
+	// gen9_sseu_info_init() for a non-LP part: 3 slices, 4 subslices,
+	// 8 EUs at most; the fuses say which are on
+	block.max_slices = INTEL_GEN9_MAX_SLICES;
+	block.max_subslices = INTEL_GEN9_MAX_SUBSLICES;
+	block.max_eus_per_subslice = INTEL_GEN9_MAX_EUS_PER_SUBSLICE;
+	uint32 fuse2 = intel_gpu_read(gpu, INTEL_GEN8_FUSE2);
+	block.slice_mask = (fuse2 & INTEL_GEN8_F2_S_ENA_MASK)
+		>> INTEL_GEN8_F2_S_ENA_SHIFT;
+	uint32 subsliceDisable = (fuse2 & INTEL_GEN9_F2_SS_DIS_MASK)
+		>> INTEL_GEN9_F2_SS_DIS_SHIFT;
+	block.eu_total = 0;
+	for (uint32 s = 0; s < INTEL_GEN9_MAX_SLICES; s++) {
+		if ((block.slice_mask & (1u << s)) == 0)
+			continue;
+		block.subslice_mask[s] = ~subsliceDisable
+			& ((1u << INTEL_GEN9_MAX_SUBSLICES) - 1);
+		uint32 euDisable = intel_gpu_read(gpu, INTEL_GEN9_EU_DISABLE(s));
+		for (uint32 ss = 0; ss < INTEL_GEN9_MAX_SUBSLICES; ss++) {
+			if ((block.subslice_mask[s] & (1u << ss)) == 0)
+				continue;
+			uint32 eus = ~(euDisable >> (ss * 8)) & 0xff;
+			block.eu_mask[s][ss] = (uint16)eus;
+			block.eu_total += __builtin_popcount(eus);
+		}
+	}
+	INTEL_KERNEL_LOG("topology: FUSE2 0x%08" B_PRIx32 ", slices 0x%" B_PRIx32
+		", subslices 0x%" B_PRIx32 ", %" B_PRIu32 " EUs\n", fuse2,
+		block.slice_mask, block.subslice_mask[0], block.eu_total);
+}
+
+
+static uint64
+intel_read_timestamp_hz(intel_gpu& gpu)
+{
+	// gt/intel_gt_clock_utils.c gen9_read_clock_frequency()
+	uint32 ctc = intel_gpu_read(gpu, INTEL_CTC_MODE);
+	uint64 hz;
+	if ((ctc & INTEL_CTC_SOURCE_PARAMETER_MASK)
+			== INTEL_CTC_SOURCE_DIVIDE_LOGIC) {
+		// read_reference_ts_freq()
+		uint32 override = intel_gpu_read(gpu, INTEL_GEN9_TIMESTAMP_OVERRIDE);
+		uint64 base = ((override & INTEL_GEN9_TS_US_COUNTER_DIVIDER_MASK) + 1)
+			* 1000000ull;
+		uint32 denominator
+			= (override & INTEL_GEN9_TS_US_COUNTER_DENOMINATOR_MASK)
+				>> INTEL_GEN9_TS_US_COUNTER_DENOMINATOR_SHIFT;
+		hz = base + 1000000ull / (denominator + 1);
+	} else {
+		uint32 shift = (ctc & INTEL_CTC_SHIFT_PARAMETER_MASK)
+			>> INTEL_CTC_SHIFT_PARAMETER_SHIFT;
+		hz = (uint64)gpu.device->crystal_hz >> (3 - shift);
+	}
+	INTEL_KERNEL_LOG("CS timestamp %" B_PRIu64 " Hz (CTC_MODE 0x%08" B_PRIx32
+		")\n", hz, ctc);
+	return hz;
+}
+
+
+static status_t
+intel_get_info(void* clientCookie, void* buffer, size_t length)
+{
+	gpu_client* client = (gpu_client*)clientCookie;
+	intel_info* info = client != NULL ? (intel_info*)client->info : NULL;
+	if (info == NULL || info->pci == NULL || buffer == NULL || length < 8)
+		return B_BAD_VALUE;
+	if (!is_user_address_range(buffer, length))
+		return B_BAD_ADDRESS;
+	uint32 claimed = 0;
+	if (user_memcpy(&claimed, buffer, sizeof(claimed)) != B_OK)
+		return B_BAD_ADDRESS;
+	if (claimed > length)
+		return B_BAD_VALUE;
+
+	r5_gpu_info out;
+	memset(&out, 0, sizeof(out));
+	out.size = (uint32)sizeof(out);
+	out.version = 1;
+	out.api_major = R5_GPU_API_MAJOR;
+	out.api_minor = R5_GPU_API_MINOR;
+	out.vendor = R5_GPU_VENDOR_INTEL;
+	out.device = info->pci->device_id;
+	out.revision = info->pci->revision;
+	bool render = gpu_render_enabled();
+	gpu_lock();
+	if (render && !sGpuOff)
+		out.capabilities = R5_GPU_CAP_RENDER;
+	if (gpu_gone(client))
+		out.capabilities |= R5_GPU_CAP_LOST;
+	if (gpu_gone(client) && client != NULL
+		&& (client == sGuilty || client->guilty || client->faulted))
+		out.capabilities |= R5_GPU_CAP_GUILTY;
+	if (sAvailable && !sGpuOff)
+		out.capabilities |= R5_GPU_CAP_AVAILABLE;
+	// No VRAM; the whole per-file PPGTT, page 0 left out (I3a's VA_MAP
+	// range, ANV's heaps start at 4 KiB)
+	out.va_offset = kVaStart;
+	out.va_max = kVaEnd;
+	out.timestamp_hz = sTimestampHz;
+	out.vendor_block_size = (uint32)sizeof(r5_gpu_intel_info);
+	out.vendor_block_version = R5_GPU_INTEL_INFO_VERSION;
+	out.bus = info->pci->bus;
+	out.dev = info->pci->device;
+	out.func = info->pci->function;
+	out.subsystem_vendor = info->pci->u.h0.subsystem_vendor_id;
+	out.subsystem_device = info->pci->u.h0.subsystem_id;
+	out.gtt_bytes = gpu_gtt_limit();
+	for (uint32 i = 0; i < kMaxBo; i++) {
+		if (sBacking[i].live && sBacking[i].domain == R5_GPU_DOMAIN_GTT)
+			out.gtt_usage += sBacking[i].bytes;
+	}
+	r5_gpu_intel_info block = sIntelBlock;
+	gpu_unlock();
+
+	size_t copy = sizeof(out);
+	if (length < copy)
+		copy = length;
+	if (user_memcpy(buffer, &out, copy) != B_OK)
+		return B_BAD_ADDRESS;
+	if (length < sizeof(out) + sizeof(block))
+		return B_OK;
+	if (user_memcpy((uint8*)buffer + sizeof(out), &block, sizeof(block))
+			!= B_OK)
+		return B_BAD_ADDRESS;
+	return B_OK;
+}
+
+
+// #pragma mark - stage P on Intel
+
+
+/* R5_GPU_STAGE_P on Intel (gpu_selftest true): the packet stage of the
+ * self-test, through the same path as a program's CS_SUBMIT, on two
+ * address spaces of the kernel's own. Each step is one request of
+ * unprivileged MI commands (gt/intel_gpu_commands.h, Mesa's genxml gen9):
+ * a store through the PPGTT, a copy between two mapped pages, a read of an
+ * unmapped address (the scratch page gives zeros), the same address in a
+ * second space, and both spaces queued at once. */
+
+static const uint64 kStageBatchVa = 0x100000;
+static const uint64 kStageDataVa = 0x101000;
+static const uint64 kStageUnmappedVa = 0x40000000;
+// MI_STORE_DWORD_IMM_GEN4 through the PPGTT (no MI_USE_GGTT)
+static const uint32 kMiStoreDword = INTEL_MI_STORE_DWORD_IMM_GEN4;
+// MI_COPY_MEM_MEM, opcode 0x2e, 5 dwords: destination, then source
+static const uint32 kMiCopyMemMem = INTEL_MI_INSTR(0x2e, 3);
+
+struct stage_space {
+	intel_gpu_vm*	vm;
+	area_id			area;
+	uint32*			batch;
+	uint32*			data;
+	phys_addr_t		physical;
+};
+
+
+static bool
+stage_space_open(stage_space& space)
+{
+	memset(&space, 0, sizeof(space));
+	space.area = -1;
+	space.vm = vm_create();
+	if (space.vm == NULL)
+		return false;
+	void* cpu = NULL;
+	space.area = create_area("intel gpu stage p", &cpu, B_ANY_KERNEL_ADDRESS,
+		2 * B_PAGE_SIZE, B_CONTIGUOUS,
+		B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA);
+	if (space.area < B_OK)
+		return false;
+	physical_entry entry;
+	if (get_memory_map(cpu, B_PAGE_SIZE, &entry, 1) != B_OK)
+		return false;
+	space.physical = entry.address;
+	space.batch = (uint32*)cpu;
+	space.data = (uint32*)((addr_t)cpu + B_PAGE_SIZE);
+	memset(cpu, 0, 2 * B_PAGE_SIZE);
+	return intel_gpu_vm_set(*space.vm, kStageBatchVa,
+			intel_gpu_pte(space.physical, false))
+		&& intel_gpu_vm_set(*space.vm, kStageDataVa,
+			intel_gpu_pte(space.physical + B_PAGE_SIZE, true));
+}
+
+
+static void
+stage_space_close(stage_space& space)
+{
+	if (space.vm != NULL) {
+		if (space.vm == sActive)
+			space.vm->dead = true;
+		else
+			vm_free(space.vm);
+	}
+	// The engine is idle or past these pages: every request was waited for
+	// or the GT was reset.
+	if (space.area >= B_OK)
+		delete_area(space.area);
+	space.vm = NULL;
+	space.area = -1;
+}
+
+
+static uint32*
+stage_store(uint32* cs, uint64 va, uint32 value)
+{
+	*cs++ = kMiStoreDword;
+	*cs++ = (uint32)va;
+	*cs++ = (uint32)(va >> 32);
+	*cs++ = value;
+	return cs;
+}
+
+
+static uint32*
+stage_copy(uint32* cs, uint64 destination, uint64 source)
+{
+	*cs++ = kMiCopyMemMem;
+	*cs++ = (uint32)destination;
+	*cs++ = (uint32)(destination >> 32);
+	*cs++ = (uint32)source;
+	*cs++ = (uint32)(source >> 32);
+	return cs;
+}
+
+
+static uint32*
+stage_end(uint32* cs)
+{
+	*cs++ = INTEL_MI_BATCH_BUFFER_END;
+	*cs++ = INTEL_MI_NOOP;
+	return cs;
+}
+
+
+static bool
+stage_run(stage_space& space, uint64* _sequence)
+{
+	__sync_synchronize();
+	uint64 batch = kStageBatchVa;
+	return intel_queue(space.vm, &batch, 1, _sequence);
+}
+
+
+static void
+stage_result(r5_gpu_stage_p* out, const char* name, uint32 status)
+{
+	if (out->count >= R5_GPU_P_STEPS)
+		return;
+	strlcpy(out->name[out->count], name, sizeof(out->name[0]));
+	out->status[out->count] = status;
+	out->count++;
+	if (status != R5_GPU_P_OK && out->first_fail == 0)
+		out->first_fail = out->count;
+	INTEL_KERNEL_LOG("p%" B_PRIu32 " %s %s\n", out->count, name,
+		status == R5_GPU_P_OK ? "ok"
+			: status == R5_GPU_P_TIMEOUT ? "timeout" : "skipped");
+}
+
+
+// One step: run the batch of space, then check. A timeout ends the stage.
+static bool
+stage_step(r5_gpu_stage_p* out, const char* name, stage_space& space,
+	bool (*check)(stage_space& a, stage_space& b), stage_space& other)
+{
+	uint64 sequence = 0;
+	if (!stage_run(space, &sequence)) {
+		stage_result(out, name, R5_GPU_P_ROOM);
+		return false;
+	}
+	if (!intel_wait_sequence(sequence, kStageWait)) {
+		stage_result(out, name, R5_GPU_P_TIMEOUT);
+		return false;
+	}
+	bool ok = check(space, other);
+	stage_result(out, name, ok ? R5_GPU_P_OK : R5_GPU_P_SKIP);
+	return ok;
+}
+
+
+static bool
+check_store(stage_space& a, stage_space&)
+{
+	return a.data[0] == 0xdeadbeef;
+}
+
+
+static bool
+check_copy(stage_space& a, stage_space&)
+{
+	return a.data[1] == 0xdeadbeef;
+}
+
+
+static bool
+check_scratch(stage_space& a, stage_space&)
+{
+	// the store before the copy put 0x5a5a5a5a there; the copy from an
+	// unmapped address replaced it with the scratch page's zero
+	return a.data[2] == 0;
+}
+
+
+static bool
+check_second(stage_space& b, stage_space& a)
+{
+	return b.data[0] == 0xb0b0b0b0 && a.data[0] == 0xdeadbeef;
+}
+
+
+static status_t
+intel_stage_p(void* info, void* result)
+{
+	(void)info;
+	r5_gpu_stage_p* out = (r5_gpu_stage_p*)result;
+	out->count = 0;
+	out->first_fail = 0;
+	if (!gpu_selftest_enabled())
+		return B_NOT_ALLOWED;
+	if (sIntelGpu == NULL || !sIntelGpu->kernel_on || gpu_gone(NULL))
+		return ECANCELED;
+
+	stage_space a;
+	stage_space b;
+	memset(&b, 0, sizeof(b));
+	b.area = -1;
+	if (!stage_space_open(a)) {
+		stage_space_close(a);
+		stage_result(out, "spaces", R5_GPU_P_SKIP);
+		return B_NO_MEMORY;
+	}
+
+	// p1: a store through the PPGTT
+	uint32* cs = stage_end(stage_store(a.batch, kStageDataVa, 0xdeadbeef));
+	bool ok = stage_step(out, "ppgtt store", a, check_store, b);
+
+	// p2: a copy between two places of the same page
+	if (ok) {
+		cs = stage_end(stage_copy(a.batch, kStageDataVa + 4, kStageDataVa));
+		ok = stage_step(out, "ppgtt copy", a, check_copy, b);
+	}
+
+	// p3: an unmapped address reads the space's scratch page (zeros)
+	if (ok) {
+		cs = stage_store(a.batch, kStageDataVa + 8, 0x5a5a5a5a);
+		cs = stage_copy(cs, kStageDataVa + 8, kStageUnmappedVa);
+		cs = stage_end(cs);
+		ok = stage_step(out, "scratch read", a, check_scratch, b);
+	}
+
+	// p4: the same addresses in a second space reach other pages
+	if (ok) {
+		if (!stage_space_open(b)) {
+			stage_result(out, "second space", R5_GPU_P_SKIP);
+			ok = false;
+		} else {
+			cs = stage_end(stage_store(b.batch, kStageDataVa, 0xb0b0b0b0));
+			ok = stage_step(out, "second space", b, check_second, a);
+		}
+	}
+
+	// p5: both spaces queued at once, each in its own context
+	if (ok) {
+		a.data[3] = 0;
+		b.data[3] = 0;
+		stage_end(stage_store(a.batch, kStageDataVa + 12, 0xa1a1a1a1));
+		stage_end(stage_store(b.batch, kStageDataVa + 12, 0xb1b1b1b1));
+		uint64 first = 0;
+		uint64 second = 0;
+		if (!stage_run(a, &first) || !stage_run(b, &second))
+			stage_result(out, "two spaces", R5_GPU_P_ROOM);
+		else if (!intel_wait_sequence(second, kStageWait))
+			stage_result(out, "two spaces", R5_GPU_P_TIMEOUT);
+		else {
+			stage_result(out, "two spaces", a.data[3] == 0xa1a1a1a1
+				&& b.data[3] == 0xb1b1b1b1 ? R5_GPU_P_OK : R5_GPU_P_SKIP);
+		}
+	}
+	(void)cs;
+
+	// A step that timed out leaves its context in the engine; the core's
+	// watchdog does not see kernel requests, so reset here, as a hang.
+	bool timedOut = false;
+	for (uint32 i = 0; i < out->count; i++) {
+		if (out->status[i] == R5_GPU_P_TIMEOUT)
+			timedOut = true;
+	}
+	if (timedOut) {
+		intel_gpu_dump_engine(*sIntelGpu, "stage p timeout");
+		gpu_lost(sIntelInfo, "stage p timeout");
+	}
+	if (!timedOut) {
+		stage_space_close(b);
+		stage_space_close(a);
+	}
+	// After a timeout the pages stay: the engine may still reach them
+	// until the reset of the hang policy.
+	return out->first_fail == 0 ? B_OK : B_ERROR;
+}
+
+
+static status_t
+intel_stage_u(void* info)
+{
+	r5_gpu_stage_p result;
+	memset(&result, 0, sizeof(result));
+	return intel_stage_p(info, &result);
+}
+
+
+// #pragma mark - reset
+
+
+static void
+intel_clear_queue(uint64 value)
+{
+	for (uint32 i = 0; i < INTEL_GPU_MAX_VMS; i++) {
+		if (sVms[i] != NULL)
+			vm_fence_set(sVms[i], value);
+		sHwTail[i] = 0;
+	}
+	sPendingHead = 0;
+	sPendingCount = 0;
+	sActive = NULL;
+}
+
+
+static status_t
+intel_reset(void* info)
+{
+	(void)info;
+	intel_gpu* gpu = sIntelGpu;
+	if (gpu == NULL)
+		return B_ERROR;
+	intel_gpu_dump_engine(*gpu, "hang");
+	// The GT reset with the engine stop, as I1b's timeout path; the display
+	// is not in GDRST's render domains.
+	status_t status = intel_gpu_reset(*gpu, true);
+	sActive = NULL;
+	INTEL_KERNEL_LOG("GT reset %s\n", status == B_OK ? "ok" : "failed");
+	return status == B_OK ? B_OK : B_ERROR;
+}
+
+
+static status_t
+intel_restart(void* info)
+{
+	(void)info;
+	intel_gpu* gpu = sIntelGpu;
+	if (gpu == NULL)
+		return B_ERROR;
+	bool allPassed = true;
+	intel_gpu_bring_up(*gpu, allPassed);
+	// Every context gets a fresh image with its PPGTT kept; what was in
+	// flight is gone, so every breadcrumb reads the last sequence.
+	intel_clear_queue(sSequence);
+	for (uint32 i = 0; i < INTEL_GPU_MAX_VMS; i++) {
+		intel_gpu_vm* vm = sVms[i];
+		if (vm == NULL)
+			continue;
+		if (vm->dead)
+			vm_free(vm);
+		else if (vm->ctx_cpu != 0)
+			intel_gpu_vm_context(*gpu, *vm);
+	}
+	INTEL_KERNEL_LOG("restart %s\n", allPassed ? "ok" : "failed");
+	return allPassed ? B_OK : B_ERROR;
+}
+
+
+static status_t
+intel_selftest(void* info)
+{
+	(void)info;
+	intel_gpu* gpu = sIntelGpu;
+	if (gpu == NULL)
+		return B_ERROR;
+	bool allPassed = true;
+	bool landed = intel_gpu_fence_run(*gpu, allPassed);
+	intel_gpu_arm_user_interrupt(*gpu, true);
+	INTEL_KERNEL_LOG("fence after reset %s\n",
+		landed && allPassed ? "PASS" : "FAIL");
+	return landed && allPassed ? B_OK : B_ERROR;
+}
+
+
+// #pragma mark - backend table
+
+
+static void*
+intel_device(void)
+{
+	if (sIntelGpu == NULL || !sIntelGpu->kernel_on)
+		return NULL;
+	return sIntelInfo;
+}
+
+
+static int
+intel_read_reg(void* info, uint32_t offset, uint32_t* value)
+{
+	(void)info;
+	// The render engine's timestamp, low and high (R5_GPU_INTEL_REG_*);
+	// nothing else.
+	if (sIntelGpu == NULL || value == NULL
+		|| (offset != R5_GPU_INTEL_REG_TIMESTAMP
+			&& offset != R5_GPU_INTEL_REG_TIMESTAMP_HI))
+		return B_NOT_ALLOWED;
+	*value = intel_gpu_read(*sIntelGpu, offset);
+	return B_OK;
+}
+
+
+static uint64_t
+intel_encode_pte(uint64_t physical, uint32_t flags, int system)
+{
+	(void)system;
+	return intel_gpu_pte(physical, (flags & R5_GPU_VA_WRITE) != 0);
+}
+
+
+static int
+intel_vm_map(void* vm, uint64_t va, uint64_t pte)
+{
+	if (vm == NULL)
+		return 0;
+	return intel_gpu_vm_set(*(intel_gpu_vm*)vm, va, pte) ? 1 : 0;
+}
+
+
+static int
+intel_vm_lookup(void* vm, uint64_t va)
+{
+	if (vm == NULL)
+		return 0;
+	return intel_gpu_vm_mapped(*(intel_gpu_vm*)vm, va) ? 1 : 0;
+}
+
+
+static int
+intel_vm_flush(void)
+{
+	// Every request starts with the PIPE_CONTROL that invalidates the TLB
+	// (emit_flush_rcs(EMIT_INVALIDATE)), as on Linux; nothing else to do.
+	return 1;
+}
+
+
+static int
+intel_vmid_prepare(void)
+{
+	return sIntelGpu != NULL && sIntelGpu->kernel_on ? 1 : 0;
+}
+
+
+static int
+intel_vmid_per_file(void)
+{
+	return 1;
+}
+
+
+static void*
+intel_shared_vm(void)
+{
+	return NULL;
+}
+
+
+static uint32_t
+intel_commit_dwords(uint32_t count, int fileTree, uint32_t pasid)
+{
+	(void)fileTree;
+	(void)pasid;
+	return intel_gpu_request_dwords(count);
+}
+
+
+static int
+intel_user_room(uint32_t dwords)
+{
+	return sIntelGpu != NULL && sPendingCount < kMaxPending
+		&& dwords <= intel_gpu_request_dwords(kMaxBatches) ? 1 : 0;
+}
+
+
+static uint64_t
+intel_user_seen(void)
+{
+	if (sIntelGpu == NULL)
+		return sSequence;
+	return intel_seen();
+}
+
+
+static void
+intel_set_debug(int on)
+{
+	sSubmitDebug = on;
+}
+
+
+static void
+intel_set_job_pasid(uint32_t pasid, uint64_t client)
+{
+	(void)client;
+	sJobPasid = pasid;
+}
+
+
+static int
+intel_user_submit(const uint64_t* va, const uint32_t* dwords,
+	const uint32_t* vmid, const uint32_t* flags, uint32_t count,
+	uint64_t fenceCtx, int32_t* preamble, uint64_t* sequence)
+{
+	(void)dwords;
+	(void)flags;
+	(void)fenceCtx;
+	(void)preamble;
+	if (count == 0 || count > kMaxBatches)
+		return 0;
+	for (uint32 i = 1; i < count; i++) {
+		if (vmid[i] != vmid[0])
+			return 0;
+	}
+	uint64 batches[kMaxBatches];
+	for (uint32 i = 0; i < count; i++)
+		batches[i] = va[i];
+	uint64 assigned = 0;
+	if (!intel_queue(vm_by_id(vmid[0]), batches, count, &assigned))
+		return 0;
+	*sequence = assigned;
+	return 1;
+}
+
+
+static int
+intel_log_state(const char* why, char* line, uint32_t bytes)
+{
+	intel_gpu* gpu = sIntelGpu;
+	if (gpu == NULL || line == NULL || bytes == 0)
+		return B_ERROR;
+	const uint32 base = INTEL_RENDER_RING_BASE;
+	snprintf(line, bytes, "intel %s: ACTHD 0x%08" B_PRIx32 " HEAD 0x%08"
+		B_PRIx32 " TAIL 0x%08" B_PRIx32 " EXECLIST 0x%08" B_PRIx32 "_%08"
+		B_PRIx32 " pending %" B_PRIu32 " seq %" B_PRIu64 "\n", why,
+		intel_gpu_read(*gpu, INTEL_RING_ACTHD(base)),
+		intel_gpu_read(*gpu, INTEL_RING_HEAD(base)),
+		intel_gpu_read(*gpu, INTEL_RING_TAIL(base)),
+		intel_gpu_read(*gpu, INTEL_RING_EXECLIST_STATUS_HI(base)),
+		intel_gpu_read(*gpu, INTEL_RING_EXECLIST_STATUS_LO(base)),
+		sPendingCount, sSequence);
+	return B_OK;
+}
+
+
+static int
+intel_dump(const char* why)
+{
+	// The core calls this with NULL from every retire pass; only a reason
+	// is a request to dump.
+	if (why == NULL || sIntelGpu == NULL)
+		return B_OK;
+	intel_gpu_dump_engine(*sIntelGpu, why);
+	INTEL_KERNEL_LOG("%s: %" B_PRIu32 " requests pending, active slot %d, "
+		"last sequence %" B_PRIu64 "\n", why, sPendingCount,
+		sActive != NULL ? (int)sActive->slot : -1, sSequence);
+	return B_OK;
+}
+
+
+static int
+intel_gtt_wc(void)
+{
+	// The GPU shares the LLC: GTT buffers stay cached, as i915 maps
+	// them with I915_MAP_WB on such a part.
+	return 0;
+}
+
+
+static int
+intel_fault_take(uint32_t* pasid, uint32_t* vmid, uint64_t* addr)
+{
+	// gen8_check_faults(): a valid fault in RING_FAULT_REG, the address in
+	// the TLB data registers. With scratch pages a PPGTT access does not
+	// fault; this catches what does. It is the engine's context that
+	// faulted, and only one is in the engine at a time.
+	intel_gpu* gpu = sIntelGpu;
+	if (gpu == NULL || !gpu->kernel_on)
+		return 0;
+	uint32 fault = intel_gpu_read(*gpu, INTEL_GEN8_RING_FAULT_REG);
+	if ((fault & INTEL_RING_FAULT_VALID) == 0)
+		return 0;
+	uint32 data0 = intel_gpu_read(*gpu, INTEL_GEN8_FAULT_TLB_DATA0);
+	uint32 data1 = intel_gpu_read(*gpu, INTEL_GEN8_FAULT_TLB_DATA1);
+	intel_gpu_write(*gpu, INTEL_GEN8_RING_FAULT_REG,
+		fault & ~INTEL_RING_FAULT_VALID);
+	*addr = ((uint64)(data1 & 0xf) << 44) | ((uint64)data0 << 12);
+	*vmid = sActive != NULL ? sActive->slot + 1 : 0;
+	*pasid = sActive != NULL ? sActive->pasid : 0;
+	INTEL_KERNEL_LOG("fault 0x%08" B_PRIx32 " at 0x%016" B_PRIx64 "\n", fault,
+		*addr);
+	return 1;
+}
+
+
+static int
+intel_fault_status(uint32_t* status)
+{
+	*status = sIntelGpu != NULL
+		? intel_gpu_read(*sIntelGpu, INTEL_GEN8_RING_FAULT_REG) : 0;
+	return B_OK;
+}
+
+
+static void
+intel_irq_counts(uint32_t* msi, uint32_t* eop)
+{
+	*msi = sIntelGpu != NULL ? (uint32)sIntelGpu->gt_interrupts : 0;
+	*eop = sIntelGpu != NULL ? (uint32)sIntelGpu->user_interrupts : 0;
+}
+
+
+static void
+intel_ih_counts(uint32_t* msi, uint32_t* early, uint32_t* eop)
+{
+	*early = 0;
+	intel_irq_counts(msi, eop);
+}
+
+
+static const char*
+intel_log_prefix(void)
+{
+	return "intel_extreme";
+}
+
+
+static int
+intel_va_fits(uint64_t va, uint64_t bytes)
+{
+	if (bytes == 0 || (va & (B_PAGE_SIZE - 1)) != 0
+		|| (bytes & (B_PAGE_SIZE - 1)) != 0)
+		return 0;
+	return va >= kVaStart && va < kVaEnd && bytes <= kVaEnd - va ? 1 : 0;
+}
+
+
+static int
+intel_ib_span(uint64_t va, uint32_t dwords, uint64_t* first, uint64_t* last)
+{
+	// A batch starts on a dword (MI_BATCH_BUFFER_START_GEN8 takes bits
+	// 47:2) and lies inside the address space.
+	if (dwords == 0 || (va & 3) != 0 || va < kVaStart || va >= kVaEnd
+		|| (uint64)dwords * 4 > kVaEnd - va)
+		return 0;
+	*first = va & ~(uint64)(B_PAGE_SIZE - 1);
+	*last = (va + (uint64)dwords * 4 - 1) & ~(uint64)(B_PAGE_SIZE - 1);
+	return 1;
+}
+
+
+static void*
+intel_file_vm_create(uint32_t* pages)
+{
+	intel_gpu_vm* vm = vm_create();
+	if (vm == NULL)
+		return NULL;
+	*pages = vm->chunk_count * INTEL_GPU_VM_CHUNK_PAGES;
+	return vm;
+}
+
+
+static void
+intel_file_vm_destroy(void* cookie)
+{
+	intel_gpu_vm* vm = (intel_gpu_vm*)cookie;
+	if (vm == NULL)
+		return;
+	intel_progress();
+	if (vm == sActive) {
+		// The engine still holds its context image; it goes at the next
+		// progress after the switch out (intel_progress).
+		vm->dead = true;
+		return;
+	}
+	vm_free(vm);
+}
+
+
+static uint32_t
+intel_vm_pages(void* vm)
+{
+	return vm != NULL ? ((intel_gpu_vm*)vm)->used : 0;
+}
+
+
+static uint32_t
+intel_vm_capacity(void* vm)
+{
+	return vm != NULL ? kVmCapacity : 0;
+}
+
+
+static uint32_t
+intel_as_shared_id(void)
+{
+	return 0;
+}
+
+
+static uint32_t
+intel_as_bind(void* cookie, uint32_t owner, uint64_t retired, uint64_t tlbSeq)
+{
+	(void)retired;
+	(void)tlbSeq;
+	intel_gpu_vm* vm = (intel_gpu_vm*)cookie;
+	if (vm == NULL || vm->dead || vm->ctx_cpu == 0)
+		return 0;
+	vm->owner = owner;
+	return vm->slot + 1;
+}
+
+
+static void
+intel_as_unbind(int submitted, uint64_t sequence)
+{
+	(void)submitted;
+	(void)sequence;
+}
+
+
+static void
+intel_as_release(uint32_t owner, uint64_t retired)
+{
+	// The slot belongs to the address space and goes with file_vm_destroy.
+	(void)owner;
+	(void)retired;
+}
+
+
+static uint64_t
+intel_as_busy_until(uint32_t owner)
+{
+	intel_gpu_vm* vm = vm_by_owner(owner);
+	if (vm == NULL || sIntelGpu == NULL)
+		return 0;
+	return vm->last_seq > intel_seen() ? vm->last_seq : 0;
+}
+
+
+static void
+intel_as_after_reset(void)
+{
+}
+
+
+static void
+intel_room_debug(void)
+{
+	INTEL_KERNEL_LOG("room: %" B_PRIu32 " of %" B_PRIu32 " requests pending, "
+		"active slot %d\n", sPendingCount, kMaxPending,
+		sActive != NULL ? (int)sActive->slot : -1);
+}
+
+
+r5_gpu_backend_ops gR5GpuOps = {
+	intel_device,			// device
+	intel_read_reg,			// read_reg
+	NULL,					// vram_bytes: no VRAM
+	NULL,					// vram_phys
+	NULL,					// vram_alloc
+	NULL,					// vram_free
+	intel_encode_pte,		// encode_pte
+	intel_vm_map,			// vm_map
+	intel_vm_lookup,		// vm_lookup
+	NULL,					// map_prt: no sparse binding in phase 1
+	intel_vm_flush,			// vm_flush
+	intel_vmid_prepare,		// vmid_prepare
+	intel_vmid_per_file,	// vmid_per_file
+	intel_shared_vm,		// shared_vm
+	NULL,					// file_vm_init
+	intel_commit_dwords,	// commit_dwords
+	intel_user_room,		// user_room
+	intel_user_seen,		// user_seen
+	intel_set_debug,		// set_debug
+	intel_set_job_pasid,	// set_job_pasid
+	NULL,					// set_file_root
+	NULL,					// set_shared_root
+	NULL,					// touch_root
+	intel_user_submit,		// user_submit
+	intel_get_info,			// get_info
+	NULL,					// debug_switch
+	intel_stage_p,			// stage_p
+	intel_stage_u,			// stage_u
+	NULL,					// stage_r1: AMD's
+	intel_log_state,		// log_state
+	intel_dump,				// dump
+	intel_gtt_wc,			// gtt_wc
+	intel_fault_take,		// fault_take
+	NULL,					// map_vram
+	NULL,					// ring_waited
+	NULL,					// ring_fill
+	NULL,					// scanout
+	intel_reset,			// reset_mode2: the GT reset on Intel
+	intel_restart,			// restart
+	intel_selftest,			// selftest
+	NULL,					// hang_job
+	intel_fault_status,		// fault_status
+	NULL,					// hang_release
+	NULL,					// drop_copies: VRAM only
+	NULL,					// file_vm_free
+	NULL,					// vram_alloc_raw
+	intel_irq_counts,		// irq_counts
+	intel_log_prefix,		// log_prefix
+	intel_va_fits,			// va_fits
+	intel_ib_span,			// ib_span
+	NULL,					// ib_children: the LLC keeps batches coherent
+	intel_file_vm_create,	// file_vm_create
+	intel_file_vm_destroy,	// file_vm_destroy
+	intel_vm_pages,			// vm_pages
+	intel_as_shared_id,		// as_shared_id
+	intel_as_bind,			// as_bind
+	intel_as_unbind,		// as_unbind
+	intel_as_release,		// as_release
+	intel_as_busy_until,	// as_busy_until
+	intel_as_after_reset,	// as_after_reset
+	intel_room_debug,		// room_debug
+	intel_ih_counts,		// ih_counts
+	intel_vm_capacity,		// vm_capacity
+};
+
+
+// #pragma mark - start and stop
+
+
+status_t
+intel_gpu_kernel_start(intel_info& info)
+{
+	intel_gpu* gpu = info.render_gpu;
+	if (gpu == NULL || !gpu->engine_started) {
+		INTEL_KERNEL_LOG("off: the fence did not pass\n");
+		return B_ERROR;
+	}
+	if (!gIntelGpuNode || info.id != 0) {
+		INTEL_KERNEL_LOG("off: no render node (intel_kernel and gpu_render "
+			"are read when the driver loads)\n");
+		return B_NOT_ALLOWED;
+	}
+
+	memset(&sIntelBlock, 0, sizeof(sIntelBlock));
+	sIntelBlock.size = (uint32)sizeof(sIntelBlock);
+	sIntelBlock.version = R5_GPU_INTEL_INFO_VERSION;
+	sIntelBlock.device_id = info.pci->device_id;
+	sIntelBlock.revision = info.pci->revision;
+	sIntelBlock.graphics_ver = gpu->device->graphics_version * 10;
+	sIntelBlock.platform = gpu->device->platform;
+	sIntelBlock.flags = gpu->device->has_llc ? R5_GPU_INTEL_HAS_LLC : 0;
+	sIntelBlock.mocs_version = R5_GPU_INTEL_MOCS_GEN9;
+	intel_read_topology(*gpu, sIntelBlock);
+	sIntelBlock.ppgtt_bytes = kVaEnd;
+	// What intel_gart maps of the GGTT (intel_extreme_init() hands the
+	// same number to the accelerant)
+	sGgttBytes = info.shared_info->graphics_memory_size;
+	sIntelBlock.ggtt_bytes = sGgttBytes;
+	sIntelBlock.engine_count = 1;
+	sIntelBlock.engine[0].engine_class = R5_GPU_INTEL_ENGINE_RENDER;
+	sIntelBlock.engine[0].engine_instance = 0;
+	sIntelBlock.engine[0].ring = R5_GPU_INTEL_RING_RENDER;
+	sTimestampHz = intel_read_timestamp_hz(*gpu);
+
+	gpu_lock();
+	sIntelInfo = &info;
+	memset(sVms, 0, sizeof(sVms));
+	intel_clear_queue(0);
+	sSequence = 0;
+	sIntelGpu = gpu;
+	gpu->kernel_on = true;
+	gpu_unlock();
+	intel_gpu_arm_user_interrupt(*gpu, true);
+
+	INTEL_KERNEL_LOG("R5 GPU interface on: /dev/gpu/intel_extreme/0, "
+		"%" B_PRIu32 " address spaces, GGTT %" B_PRIu64 " MiB\n",
+		(uint32)INTEL_GPU_MAX_VMS, sGgttBytes >> 20);
+	// Not release-supported: "gpu not available: not release-supported",
+	// and every switch stays opt-in.
+	r5_gpu_report_checks(0, 1, 1);
+	return B_OK;
+}
+
+
+void
+intel_gpu_kernel_stop(intel_info& info)
+{
+	intel_gpu* gpu = info.render_gpu;
+	if (gpu == NULL || sIntelGpu != gpu)
+		return;
+	gpu_lock();
+	gpu->kernel_on = false;
+	// Every file is lost; the engine stops before the context memory goes,
+	// as the GGTT is unmapped next (intel_extreme_uninit()).
+	gpu_lost(sIntelInfo, "intel_extreme uninit");
+	intel_gpu_arm_user_interrupt(*gpu, false);
+	intel_gpu_reset(*gpu, true);
+	sActive = NULL;
+	for (uint32 i = 0; i < INTEL_GPU_MAX_VMS; i++) {
+		intel_gpu_vm* vm = sVms[i];
+		if (vm == NULL)
+			continue;
+		if (vm->dead) {
+			vm_free(vm);
+			continue;
+		}
+		// The file still holds its tables; its context goes now.
+		if (vm->ctx_area >= B_OK)
+			delete_area(vm->ctx_area);
+		if (vm->ctx_base != 0)
+			intel_free_memory(info, vm->ctx_base);
+		vm->ctx_area = -1;
+		vm->ctx_base = 0;
+		vm->ctx_cpu = 0;
+	}
+	sIntelGpu = NULL;
+	gpu_unlock();
+	INTEL_KERNEL_LOG("R5 GPU interface off\n");
+}
+
+
+void
+intel_gpu_kernel_interrupt()
+{
+	intel_gpu* gpu = sIntelGpu;
+	if (gpu != NULL && gpu->kernel_on)
+		r5_gpu_retire_wake();
+}

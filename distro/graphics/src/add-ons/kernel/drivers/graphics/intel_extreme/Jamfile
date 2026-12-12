@@ -1,9 +1,15 @@
 SubDir HAIKU_TOP src add-ons kernel drivers graphics intel_extreme ;
 
+# R5 (I2b): the vendor-neutral R5 GPU core, shared with radeon_hd
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src add-ons kernel drivers graphics
+	r5gpu ] ;
+
 UsePrivateHeaders [ FDirName graphics intel_extreme ] ;
 UsePrivateHeaders [ FDirName graphics vesa ] ;
 UsePrivateHeaders [ FDirName graphics common ] ;
-UsePrivateHeaders graphics ;
+UsePrivateHeaders graphics kernel ;
+UsePrivateHeaders r5gpu ;
+UsePrivateHeaders shared ;
 UsePrivateKernelHeaders ;
 
 KernelAddon intel_extreme :
@@ -18,8 +24,10 @@ KernelAddon intel_extreme :
 	intel_gpu_forcewake.cpp
 	intel_gpu_irq.cpp
 	intel_gpu_ppgtt.cpp
+	intel_gpu_r5.cpp
 	intel_gpu_reset.cpp
 	intel_gpu_workarounds.cpp
+	r5_gpu_core.cpp
 
 	kernel_cpp.cpp
 	: libgraphicscommon.a

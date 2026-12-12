@@ -9,6 +9,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-12 - Intel GPU gets the R5 GPU interface, opt-in (I2b)
+
+- **Problem:** step I2b of `docs/design/INTEL-GPU-PLAN.md`. After the first fence (I1b) and the vendor-neutral core (I2a), programs still had no way to use an Intel GPU: no render node, no buffers, no own address space.
+- **What changed:**
+  - New `intel_extreme/intel_gpu_r5.cpp` (MIT) fills `r5_gpu_backend_ops` for the shared core, which `intel_extreme` now links (`r5_gpu_core.cpp` from `r5gpu`). Per file: a 4-level PPGTT with its own scratch chain and its own logical ring context and ring; requests are invalidate + batches (PPGTT, unprivileged) + a 64-bit breadcrumb; one context in ELSP port 0 at a time; `user_seen` is the finished prefix of the global sequence. GET_INFO carries the Intel block (same `r5_gpu.h` text as I3a, #5305), the CS timestamp from `CTC_MODE`, and the EU topology from the fuses. Stage P on Intel: PPGTT store, copy, scratch read, second space, two spaces at once.
+  - `driver.cpp` publishes `gpu/intel_extreme/0` only for a device in the GPU table with `intel_kernel true` and `gpu_render true`; `intel_kernel` turns `intel_fence` and `intel_ring` on with it. The fence start was split (`intel_gpu_bring_up`, `intel_gpu_fence_run`) so the hang path can run it again; with `intel_kernel` the engine keeps running after the fence. The GT interrupt wakes the core's retire thread while the interface runs.
+  - Per-file PPGTT and context code in `intel_gpu_ppgtt.cpp` and `intel_gpu_execlists.cpp`; the CSB read position is kept between reads.
+  - `r5-gpu-isolation` finds the Intel node when there is no radeon_hd node, with an Intel batch (MI_COPY_MEM_MEM, MI_STORE_DWORD_IMM), and has two new modes: `store` (one program) and `pair` (two at once). `r5-gpu-selftest` runs the Intel stages (render node, bo, P, and with `gpu_isolation_test` isolation, kill and pair) when only the Intel node is there; the AMD path is unchanged apart from the node name being a variable.
+  - `docs/GRAPHICS.md`, "Intel GPU interface on Gen 9 (draft)".
+- **Limits:** off by default everywhere; not release-supported. No Vulkan driver yet (ANV is I3), so Vulkan and OpenGL still run on Lavapipe. A hang resets the whole GT and loses every file with a context, as on AMD; there is no per-context reset. Gen 9 has no recoverable page fault: a stray address reads the space's scratch page, so "a fault stops only that space" is shown as "the other space is untouched". Forcewake stays held while the interface runs (RC6 off). One context in the engine at a time, no preemption. Only the first Intel device, only graphics version 9 (the device table has the X1's 0x9b41). Closing the display device stops the interface and the core stays lost until the driver loads again. Based on I1b (#5293), not yet merged.
+- **Tested:** desk only: not compiled, no QEMU, no X1 boot (the lead builds and boots). SMAP grep of the diff: kernel writes to GPU memory go through kernel-only mappings only.
+
 ## 2026-12-12 - Accounts: a watch stops when its folder is closed (#5197)
 
 - **Problem:** a `watch_node()` that a standard account started while it could reach a folder kept working after another person closed that folder or one above it: the folder's creations, removals and renames, and the stat and attribute notices of a watched file, still arrived. The last open point of #5197 after #5310.

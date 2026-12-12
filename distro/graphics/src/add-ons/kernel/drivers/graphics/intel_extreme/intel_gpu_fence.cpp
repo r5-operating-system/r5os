@@ -54,8 +54,116 @@ context_idle(intel_gpu& gpu)
 }
 
 
+// Steps 1 to 5 up to the submit: forcewake, the probe resets, workarounds,
+// MOCS, the kernel context and its ring, the engine and the GT interrupts.
+// I2b runs it again as the restart after a reset.
+void
+intel_gpu_bring_up(intel_gpu& gpu, bool& allPassed)
+{
+	// 1. Forcewake, held for the whole stage
+	status_t status = intel_gpu_forcewake_get(gpu);
+	check("forcewake", status == B_OK, allPassed);
+
+	// 2. Take over the GT the way Linux does at probe: reset, interrupts
+	//    off, flush the GGTT, private PAT, and the second reset that also
+	//    stops the engines, resets the GuC domain and the CSB pointers.
+	status_t resetStatus = intel_gpu_reset(gpu, false);
+	intel_gpu_irq_off(gpu);
+	intel_gpu_write(gpu, kGfxFlushControl, 1);
+	intel_gpu_write_pat(gpu);
+	if (intel_gpu_reset(gpu, true) != B_OK)
+		resetStatus = B_TIMED_OUT;
+	check("reset", resetStatus == B_OK, allPassed);
+
+	// 3. Workarounds and MOCS, read back
+	status_t gtStatus = intel_gpu_gt_workarounds(gpu);
+	status_t rcsStatus = intel_gpu_rcs_workarounds(gpu);
+	check("workarounds", gtStatus == B_OK && rcsStatus == B_OK, allPassed);
+	check("mocs", intel_gpu_mocs(gpu) == B_OK, allPassed);
+
+	// 4. Context, ring and batches
+	gpu.rpcs = intel_gpu_rpcs(gpu);
+	INTEL_GPU_LOG("R_PWR_CLK_STATE 0x%08" B_PRIx32 "\n", gpu.rpcs);
+	intel_gpu_build_ppgtt(gpu);
+	intel_gpu_build_context(gpu);
+	intel_gpu_build_ring(gpu);
+	volatile uint32* target = intel_gpu_page(gpu, INTEL_GPU_PAGE_TARGET);
+	target[0] = 0;
+
+	// 5. Start the engine, turn the GT interrupts on
+	intel_gpu_engine_start(gpu);
+	intel_gpu_irq_on(gpu);
+}
+
+
+// Steps 5 to 8: submit the kernel context, wait for its breadcrumb, check.
+bool
+intel_gpu_fence_run(intel_gpu& gpu, bool& allPassed)
+{
+	int32 userBefore = gpu.user_interrupts;
+	intel_gpu_submit(gpu);
+
+	// 6. Wait for the breadcrumb: the interrupt releases the semaphore; the
+	//    status page is polled too, so a missing interrupt shows as such
+	//    and not as a hang.
+	volatile uint32* hwsp = intel_gpu_page(gpu, INTEL_GPU_PAGE_HWSP);
+	bigtime_t start = system_time();
+	bigtime_t deadline = start + kFenceTimeout;
+	bool landed = false;
+	while (system_time() < deadline) {
+		acquire_sem_etc(gpu.fence_sem, 1, B_RELATIVE_TIMEOUT, 1000);
+		if (hwsp[INTEL_GEM_HWS_SEQNO] == gpu.seqno) {
+			landed = true;
+			break;
+		}
+	}
+	bigtime_t elapsed = system_time() - start;
+	if (landed) {
+		bigtime_t idleDeadline = system_time() + kIdleTimeout;
+		while (!context_idle(gpu) && system_time() < idleDeadline)
+			snooze(1000);
+	}
+	intel_gpu_arm_user_interrupt(gpu, false);
+
+	INTEL_GPU_LOG("seqno slot 0x%08" B_PRIx32 " after %" B_PRIdBIGTIME
+		" us, %" B_PRId32 " user and %" B_PRId32 " GT interrupts\n",
+		hwsp[INTEL_GEM_HWS_SEQNO], elapsed, gpu.user_interrupts,
+		gpu.gt_interrupts);
+
+	// 7. The checks
+	uint32 entries;
+	uint32 events = intel_gpu_csb_events(gpu, &entries);
+	volatile uint32* regs = intel_gpu_page(gpu, INTEL_GPU_PAGE_CONTEXT + 1);
+	uint32 savedHead = regs[INTEL_CTX_RING_HEAD] & kHeadAddressMask;
+	INTEL_GPU_LOG("context: %" B_PRIu32 " CSB entries, events 0x%" B_PRIx32
+		", saved ring head 0x%" B_PRIx32 ", tail 0x%" B_PRIx32 "\n", entries,
+		events, savedHead, gpu.ring_tail);
+	check("context", landed
+		&& (events & INTEL_CTX_STATUS_IDLE_ACTIVE) != 0
+		&& (events & INTEL_CTX_STATUS_ACTIVE_IDLE) != 0
+		&& savedHead == gpu.ring_tail, allPassed);
+
+	volatile uint32* target = intel_gpu_page(gpu, INTEL_GPU_PAGE_TARGET);
+	uint32 scratch = target[0];
+	INTEL_GPU_LOG("scratch 0x%08" B_PRIx32 "\n", scratch);
+	check("scratch 0xDEADBEEF", scratch == 0xdeadbeef, allPassed);
+
+	check("MSI breadcrumb", landed && gpu.info->use_msi
+		&& gpu.user_interrupts > userBefore, allPassed);
+
+	// 8. Timeout path: state into the syslog, reset, interrupts off
+	if (!landed) {
+		intel_gpu_dump_engine(gpu, "fence timeout");
+		intel_gpu_reset(gpu, true);
+		gpu.engine_started = false;
+		INTEL_GPU_LOG("timeout: GT reset, display untouched\n");
+	}
+	return landed;
+}
+
+
 status_t
-intel_gpu_fence_start(intel_info& info)
+intel_gpu_fence_start(intel_info& info, bool keepRunning)
 {
 	const uint16 deviceID = info.pci->device_id;
 	const intel_gpu_device* device = intel_gpu_find_device(deviceID);
@@ -110,6 +218,8 @@ intel_gpu_fence_start(intel_info& info)
 		return status;
 	}
 	gpu->cpu = (addr_t)cpu;
+	// I2b: the breadcrumb slots of the address spaces start at 0
+	memset(intel_gpu_page(*gpu, INTEL_GPU_PAGE_FENCES), 0, B_PAGE_SIZE);
 	info.render_gpu = gpu;
 
 	INTEL_GPU_LOG("%s (0x%04x, graphics version %u): %d pages at GGTT 0x%08"
@@ -118,101 +228,17 @@ intel_gpu_fence_start(intel_info& info)
 		gpu->ggtt, gpu->physical, info.use_msi ? "MSI" : "legacy", info.irq);
 
 	bool allPassed = true;
+	intel_gpu_bring_up(*gpu, allPassed);
+	intel_gpu_fence_run(*gpu, allPassed);
 
-	// 1. Forcewake, held for the whole stage
-	status = intel_gpu_forcewake_get(*gpu);
-	check("forcewake", status == B_OK, allPassed);
-
-	// 2. Take over the GT the way Linux does at probe: reset, interrupts
-	//    off, flush the GGTT, private PAT, and the second reset that also
-	//    stops the engines, resets the GuC domain and the CSB pointers.
-	status_t resetStatus = intel_gpu_reset(*gpu, false);
-	intel_gpu_irq_off(*gpu);
-	intel_gpu_write(*gpu, kGfxFlushControl, 1);
-	intel_gpu_write_pat(*gpu);
-	if (intel_gpu_reset(*gpu, true) != B_OK)
-		resetStatus = B_TIMED_OUT;
-	check("reset", resetStatus == B_OK, allPassed);
-
-	// 3. Workarounds and MOCS, read back
-	status_t gtStatus = intel_gpu_gt_workarounds(*gpu);
-	status_t rcsStatus = intel_gpu_rcs_workarounds(*gpu);
-	check("workarounds", gtStatus == B_OK && rcsStatus == B_OK, allPassed);
-	check("mocs", intel_gpu_mocs(*gpu) == B_OK, allPassed);
-
-	// 4. Context, ring and batches
-	gpu->rpcs = intel_gpu_rpcs(*gpu);
-	INTEL_GPU_LOG("R_PWR_CLK_STATE 0x%08" B_PRIx32 "\n", gpu->rpcs);
-	intel_gpu_build_ppgtt(*gpu);
-	intel_gpu_build_context(*gpu);
-	intel_gpu_build_ring(*gpu);
-	volatile uint32* target = intel_gpu_page(*gpu, INTEL_GPU_PAGE_TARGET);
-	target[0] = 0;
-
-	// 5. Start the engine, turn the GT interrupts on, submit
-	intel_gpu_engine_start(*gpu);
-	intel_gpu_irq_on(*gpu);
-	intel_gpu_submit(*gpu);
-
-	// 6. Wait for the breadcrumb: the interrupt releases the semaphore; the
-	//    status page is polled too, so a missing interrupt shows as such
-	//    and not as a hang.
-	volatile uint32* hwsp = intel_gpu_page(*gpu, INTEL_GPU_PAGE_HWSP);
-	bigtime_t start = system_time();
-	bigtime_t deadline = start + kFenceTimeout;
-	bool landed = false;
-	while (system_time() < deadline) {
-		acquire_sem_etc(gpu->fence_sem, 1, B_RELATIVE_TIMEOUT, 1000);
-		if (hwsp[INTEL_GEM_HWS_SEQNO] == gpu->seqno) {
-			landed = true;
-			break;
-		}
+	if (!keepRunning || !allPassed) {
+		// The engine stays idle on its context; GT interrupts go off until
+		// a later step needs them, forcewake is released.
+		intel_gpu_irq_off(*gpu);
+		intel_gpu_forcewake_put(*gpu);
 	}
-	bigtime_t elapsed = system_time() - start;
-	if (landed) {
-		bigtime_t idleDeadline = system_time() + kIdleTimeout;
-		while (!context_idle(*gpu) && system_time() < idleDeadline)
-			snooze(1000);
-	}
-	intel_gpu_arm_user_interrupt(*gpu, false);
-
-	INTEL_GPU_LOG("seqno slot 0x%08" B_PRIx32 " after %" B_PRIdBIGTIME
-		" us, %" B_PRId32 " user and %" B_PRId32 " GT interrupts\n",
-		hwsp[INTEL_GEM_HWS_SEQNO], elapsed, gpu->user_interrupts,
-		gpu->gt_interrupts);
-
-	// 7. The checks
-	uint32 entries;
-	uint32 events = intel_gpu_csb_events(*gpu, &entries);
-	volatile uint32* regs = intel_gpu_page(*gpu, INTEL_GPU_PAGE_CONTEXT + 1);
-	uint32 savedHead = regs[INTEL_CTX_RING_HEAD] & kHeadAddressMask;
-	INTEL_GPU_LOG("context: %" B_PRIu32 " CSB entries, events 0x%" B_PRIx32
-		", saved ring head 0x%" B_PRIx32 ", tail 0x%" B_PRIx32 "\n", entries,
-		events, savedHead, gpu->ring_tail);
-	check("context", landed
-		&& (events & INTEL_CTX_STATUS_IDLE_ACTIVE) != 0
-		&& (events & INTEL_CTX_STATUS_ACTIVE_IDLE) != 0
-		&& savedHead == gpu->ring_tail, allPassed);
-
-	uint32 scratch = target[0];
-	INTEL_GPU_LOG("scratch 0x%08" B_PRIx32 "\n", scratch);
-	check("scratch 0xDEADBEEF", scratch == 0xdeadbeef, allPassed);
-
-	check("MSI breadcrumb", landed && info.use_msi && gpu->user_interrupts > 0,
-		allPassed);
-
-	// 8. Timeout path: state into the syslog, reset, interrupts off
-	if (!landed) {
-		intel_gpu_dump_engine(*gpu, "fence timeout");
-		intel_gpu_reset(*gpu, true);
-		gpu->engine_started = false;
-		INTEL_GPU_LOG("timeout: GT reset, display untouched\n");
-	}
-
-	// The engine stays idle on its context; GT interrupts go off until a
-	// later step needs them, forcewake is released.
-	intel_gpu_irq_off(*gpu);
-	intel_gpu_forcewake_put(*gpu);
+	// I2b keeps the engine, the GT interrupts and forcewake on; the R5 GPU
+	// interface (intel_gpu_r5.cpp) arms the user interrupt.
 
 	INTEL_GPU_LOG("result %s\n", allPassed ? "PASS" : "FAIL");
 	return allPassed ? B_OK : B_ERROR;
