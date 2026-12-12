@@ -174,6 +174,32 @@ close_extra_fds(int keepMax)
 }
 
 
+/*!	Gives the child of fork() the signal state of a program started fresh,
+	like Terminal's shell (src/apps/terminal/Shell.cpp). execve() keeps an
+	ignored signal ignored and keeps the signal mask, so without this the
+	program inherits the server's SIG_IGN for SIGPIPE (#5312). Only call
+	this in the child, between fork() and execve(): it uses only
+	async-signal-safe calls.
+*/
+static void
+reset_signals_for_exec()
+{
+	struct sigaction defaultAction;
+	memset(&defaultAction, 0, sizeof(defaultAction));
+	defaultAction.sa_handler = SIG_DFL;
+	sigemptyset(&defaultAction.sa_mask);
+
+	// SIGKILL and SIGSTOP cannot be changed; sigaction() fails for them
+	// and leaves them at their default.
+	for (int sig = 1; sig < NSIG; sig++)
+		sigaction(sig, &defaultAction, NULL);
+
+	sigset_t blockedSignals;
+	sigemptyset(&blockedSignals);
+	pthread_sigmask(SIG_SETMASK, &blockedSignals, NULL);
+}
+
+
 static status_t
 run_session_worker(void* cookie)
 {
@@ -318,6 +344,7 @@ run_session_worker(void* cookie)
 		if (chdir(targetCwd.String()) != 0)
 			chdir(kRootHome);
 
+		reset_signals_for_exec();
 		execve(execPath.String(), argv, envp);
 		_exit(126);
 	}
@@ -821,6 +848,12 @@ install_account_in(int etcFd, const char* login, const char* realName,
 		if (fields.CountStrings() < 3)
 			continue;
 		BString name = fields.StringAt(0);
+		// A login is never the name of another group (#5046): tools that
+		// look a name up would find one of the two.
+		if (name == login && name != oldLogin) {
+			error = "That username is already the name of a group.";
+			return B_FILE_EXISTS;
+		}
 		if (name == oldLogin)
 			name = login;
 		BString members;

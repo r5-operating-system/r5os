@@ -13,6 +13,9 @@
 // SPDX-License-Identifier: MIT
 #include "AccountAdmin.h"
 #include "SignInLook.h"
+#include "SignInClock.h"
+#include <FindDirectory.h>
+#include <Path.h>
 #include <R5Pebble.h>
 
 #include <AccentButton.h>
@@ -591,8 +594,12 @@ LoginView::LoginView()
 	fInfoView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 
 	// The password field keeps room for its focus ring around the field.
-	// The button is inset by the same ring so both line up.
-	float ring = floorf(px(2) + 0.5f);
+	// The button is inset by the same ring so both line up. The ring is
+	// the frame inset plus the ring's outer pixel, which the control look
+	// draws inside the frame rect (libr5ui, #5321).
+	float ring;
+	fPasswordControl->GetFrameInsets(NULL, &ring, NULL, NULL);
+	ring += 1;
 	fPasswordGroup = new BGroupView(B_VERTICAL, px(5) - ring);
 	fPasswordGroup->SetViewUIColor(document);
 	BLayoutBuilder::Group<>(fPasswordGroup)
@@ -860,17 +867,27 @@ LoginView::PrepareForSignIn()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 LoginView::Pulse()
 {
-	time_t now = time(NULL);
-	struct tm local;
-	localtime_r(&now, &local);
-	char buffer[64];
-	strftime(buffer, sizeof(buffer), "%H:%M", &local);
-	if (strcmp(fClockView->Text(), buffer) != 0)
-		fClockView->SetText(buffer);
+	// The computer's own Locale setting (#5221): Login is uid 0, whose
+	// settings folder holds the language and formats FirstBootPrompt or
+	// the installer wrote for the computer.
+	static SignInClock* sClock = NULL;
+	if (sClock == NULL) {
+		BPath settings;
+		find_directory(B_USER_SETTINGS_DIRECTORY, &settings);
+		sClock = new SignInClock(settings.Path());
+	}
+	BString text;
+	sClock->Format(text, time(NULL));
+	if (text != fClockView->Text())
+		fClockView->SetText(text.String());
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin

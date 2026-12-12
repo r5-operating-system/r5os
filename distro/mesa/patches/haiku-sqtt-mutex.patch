@@ -4,9 +4,10 @@ SQTT queue list even when RGP is off, which is the vulkaninfo
 mutex->owner == -1 in radv_unregister_queue. Initialise those mutexes
 for every device.
 
+diff --git a/src/amd/vulkan/radv_device.c b/src/amd/vulkan/radv_device.c
 --- a/src/amd/vulkan/radv_device.c
 +++ b/src/amd/vulkan/radv_device.c
-@@ -580,6 +580,15 @@ radv_device_init_rgp(struct radv_device *device)
+@@ -549,6 +549,15 @@ radv_device_init_rgp(struct radv_device *device)
     const struct radv_physical_device *pdev = radv_device_physical(device);
     const struct radv_instance *instance = radv_physical_device_instance(pdev);
  
@@ -22,9 +23,10 @@ for every device.
     if (!(instance->vk.trace_mode & RADV_TRACE_MODE_RGP))
        return VK_SUCCESS;
  
---- a/src/amd/vulkan/radv_sqtt.c
-+++ b/src/amd/vulkan/radv_sqtt.c
-@@ -286,11 +286,8 @@ radv_sqtt_init_queue_event(struct radv_device *device)
+diff --git a/src/amd/vulkan/tools/radv_sqtt.c b/src/amd/vulkan/tools/radv_sqtt.c
+--- a/src/amd/vulkan/tools/radv_sqtt.c
++++ b/src/amd/vulkan/tools/radv_sqtt.c
+@@ -256,11 +256,8 @@ radv_sqtt_init_queue_event(struct radv_device *device)
        device->sqtt_command_pool[1] = vk_command_pool_from_handle(cmd_pool);
     }
  
@@ -38,8 +40,8 @@ for every device.
     return true;
  }
  
-@@ -447,8 +444,8 @@ radv_sqtt_init(struct radv_device *device)
-    if (!radv_device_acquire_performance_counters(device))
+@@ -419,8 +416,8 @@ radv_sqtt_init(struct radv_device *device)
+    if (radv_device_acquire_performance_counters(device, 1000000000ull /* 1s */) != VK_SUCCESS)
        return false;
  
 -   ac_sqtt_init(sqtt);

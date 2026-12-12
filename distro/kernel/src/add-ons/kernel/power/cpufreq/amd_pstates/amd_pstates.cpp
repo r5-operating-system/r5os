@@ -33,6 +33,15 @@
 // SPDX-SnippetEnd
 #include <smp.h>
 #include <util/AutoLock.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// MSR access that survives a #GP (issue #5259)
+#include <arch/x86/r5_msr.h>
+
+// Set by set_normal_pstate() when a CPU refused a CPPC MSR.
+static int32 sMSRRefused;
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -117,7 +126,18 @@ is_cpu_model_supported(cpu_ent* cpu)
 static void
 set_normal_pstate(void* /* dummy */, int cpu)
 {
-	x86_write_msr(MSR_AMD_CPPC_ENABLE, 1);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Linux reaches these registers with the _safe calls
+	// (drivers/cpufreq/amd-pstate.c, msr_cppc_enable() and
+	// msr_init_perf()): a CPU that reports CPPC in CPUID and refuses the
+	// MSR leaves the module out instead of stopping the machine.
+	if (x86_write_msr_safe(MSR_AMD_CPPC_ENABLE, 1) != B_OK) {
+		atomic_set(&sMSRRefused, 1);
+		return;
+	}
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -126,7 +146,15 @@ set_normal_pstate(void* /* dummy */, int cpu)
 	// cores do not all report the same values: keep them local, so no CPU
 	// takes another one's highest or guaranteed level.
 	// SPDX-SnippetEnd
-	uint64 cap1 = x86_read_msr(MSR_AMD_CPPC_CAP1);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	uint64 cap1;
+	if (x86_read_msr_safe(MSR_AMD_CPPC_CAP1, &cap1) != B_OK) {
+		atomic_set(&sMSRRefused, 1);
+		return;
+	}
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
@@ -145,14 +173,22 @@ set_normal_pstate(void* /* dummy */, int cpu)
 		profile == R5_POWER_PROFILE_SAVER ? guaranteed : highest);
 	request |= AMD_CPPC_EPP_PERF(kProfileEPP[profile]);
 	// SPDX-SnippetEnd
-	x86_write_msr(MSR_AMD_CPPC_REQ, request & 0xffffffff);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (x86_write_msr_safe(MSR_AMD_CPPC_REQ, request & 0xffffffff) != B_OK) {
+		atomic_set(&sMSRRefused, 1);
+		return;
+	}
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	// The request holds max in bits 0-7, min in 8-15 and EPP in 24-31.
 	// (Until 22 Nov 2026 this line printed min and max the wrong way round.)
-	uint64 actualReq = x86_read_msr(MSR_AMD_CPPC_REQ);
+	uint64 actualReq = 0;
+	x86_read_msr_safe(MSR_AMD_CPPC_REQ, &actualReq);
 	dprintf("R5 CPPC: cpu %d profile %" B_PRId32 " cap1 0x%08" B_PRIx64
 		" request 0x%08" B_PRIx64 " epp %" B_PRIu64 " min %" B_PRIu64
 		" max %" B_PRIu64 "\n",
@@ -216,10 +252,22 @@ init_pstates()
 	}
 	// SPDX-SnippetEnd
 
-	dprintf("using AMD P-States (capabilities: 0x%08" B_PRIx64 ")\n",
-		x86_read_msr(MSR_AMD_CPPC_CAP1));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	uint64 cap1;
+	if (x86_read_msr_safe(MSR_AMD_CPPC_CAP1, &cap1) != B_OK) {
+		dprintf("amd_pstates: MSR_AMD_CPPC_CAP1 not readable\n");
+		return B_ERROR;
+	}
+	dprintf("using AMD P-States (capabilities: 0x%08" B_PRIx64 ")\n", cap1);
 
 	call_all_cpus_sync(set_normal_pstate, NULL);
+	if (atomic_get(&sMSRRefused) != 0) {
+		dprintf("amd_pstates: a CPU refused a CPPC MSR, not used\n");
+		return B_ERROR;
+	}
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
