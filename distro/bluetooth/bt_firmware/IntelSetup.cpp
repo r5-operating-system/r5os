@@ -465,5 +465,3 @@ SetupIntel(Controller& controller, const UsbDevice* device, bool infoOnly)
 			return false;
 	}
 }
-
-
