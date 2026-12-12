@@ -1,0 +1,20 @@
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Shaw mail is run by Rogers. Rogers' own page "POP and IMAP email server
+// settings" (rogers.com/support/internet/shaw-email, read 12 Dec 2026): POP3
+// pop.shaw.ca 995 SSL/TLS, IMAP imap.shaw.ca 993 SSL/TLS, SMTP mail.shaw.ca
+// 587 with authentication ("SSL: on, StartTLS: on"; port 587 is STARTTLS).
+// The user name is the address without @shaw.ca. The old entry wrote the
+// port into the SMTP server name ("mail.shaw.ca:587"); STARTTLS uses 587.
+// "SSL" 2 is STARTTLS (ReadMe).
+resource(1, "POP Server") "pop.shaw.ca";
+resource(2, "IMAP Server") "imap.shaw.ca";
+resource(3, "SMTP Server") "mail.shaw.ca";
+resource(4, "POP Authentication") 0;
+resource(5, "SMTP Authentication") 1;
+resource(6, "POP SSL") 1;
+resource(7, "IMAP SSL") 1;
+resource(8, "SMTP SSL") 2;
+resource(9, "Username Pattern") 1;
+// SPDX-SnippetEnd

@@ -44,6 +44,9 @@ namespace BAppearanceKit {
 // whose text changed. SetModificationMessage() is sent on every change.
 // SetCompact(true) uses the lower height (30 mockup pixels instead of 38)
 // so the field lines up with a menu and a button on a Settings page.
+// GetFrameInsets() says where the frame sits inside the bounds, to line up
+// another control with it, such as a menu (r5_menu_field_set_frame_height()
+// in R5UI.h; added 12 Dec 2026).
 // Not archived.
 class BTextField : public BControl {
 public:
@@ -64,6 +67,9 @@ public:
 			void				SetModificationMessage(BMessage* message);
 			void				SetCompact(bool compact);
 			bool				IsCompact() const;
+
+			void				GetFrameInsets(float* _left, float* _top,
+									float* _right, float* _bottom) const;
 
 			void				TextChanged();
 			void				EditingDone();

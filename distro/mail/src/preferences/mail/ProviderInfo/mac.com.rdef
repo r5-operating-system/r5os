@@ -1,0 +1,18 @@
+// SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//
+// iCloud Mail, from Apple's own page "iCloud Mail server settings for other
+// email client apps" (support.apple.com/en-us/102525, read 11 Dec 2026):
+// no POP; IMAP imap.mail.me.com 993 SSL; SMTP smtp.mail.me.com 587
+// STARTTLS. The SMTP username is the full address; for IMAP Apple says the
+// full address works when the name alone does not. "SSL" 2 is STARTTLS
+// (ReadMe). The same file is installed for me.com and mac.com.
+resource(1, "POP Server") "";
+resource(2, "IMAP Server") "imap.mail.me.com";
+resource(3, "SMTP Server") "smtp.mail.me.com";
+resource(4, "POP Authentication") 0;
+resource(5, "SMTP Authentication") 1;
+resource(6, "POP SSL") 1;
+resource(7, "IMAP SSL") 1;
+resource(8, "SMTP SSL") 2;
+resource(9, "Username Pattern") 0;
