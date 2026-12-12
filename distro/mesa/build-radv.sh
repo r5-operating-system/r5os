@@ -45,7 +45,8 @@ if [ "${R5_BUILD_LOCK_HELD:-}" != 1 ]; then
 	echo "build-lock: taken by build-radv.sh" >&2
 fi
 SYSROOT_HEADERS=/home/nickr/r5os/haiku/generated.x86_64/cross-tools-x86_64/sysroot/boot/system/develop/headers
-if [ ! -f "$SYSROOT_HEADERS/posix/limits.h" ] || [ ! -f "$SYSROOT_HEADERS/posix/dlfcn.h" ]; then
+if [ ! -f "$SYSROOT_HEADERS/posix/limits.h" ] || [ ! -f "$SYSROOT_HEADERS/posix/dlfcn.h" ] \
+	|| [ ! -f "$SYSROOT_HEADERS/os/kernel/R5Futex.h" ]; then
 	echo "build-radv: the Haiku headers are not in the cross sysroot" \
 		"($SYSROOT_HEADERS); build the Haiku tree first" >&2
 	exit 1
@@ -119,8 +120,10 @@ fi
 if ! grep -q 'ANV reads drm_format_mod without a guard' "$MESA/src/vulkan/runtime/vk_image.h"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-vk-image-drm-modifier.patch"
 fi
-if ! grep -q 'Haiku has no futex for util/futex.h' "$MESA/src/intel/vulkan/anv_allocator.c"; then
-	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-futex.patch"
+# R5's futex (<R5Futex.h>) for util/futex: simple_mtx, the util_queue fences
+# and ANV's pools wait on it. Needs a Haiku tree built with r5_futex_wait().
+if ! grep -q 'r5_futex_wait() and r5_futex_wake() in libroot' "$MESA/src/util/futex.c"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-futex.patch"
 fi
 
 if ! grep -q 'VK_ICD_WSI_PLATFORM_VIEW_RFIVE + 1' "$MESA/src/vulkan/wsi/wsi_common.h"; then
