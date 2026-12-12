@@ -1161,6 +1161,18 @@ test_refused(int fd)
 		CHECK(execbuf(fd, 0, objects, 2, 8, I915_EXEC_RENDER | I915_EXEC_NO_RELOC,
 			NULL, 0) == 0);
 		FAILS_WITH(execbuf(fd, 0, objects, 2, 8, I915_EXEC_BLT, NULL, 0), EINVAL);
+		/* DR4 0xffffffff is what old userspace sent; accepted and left as
+		 * it came in. DR1 is refused. */
+		{
+			struct drm_i915_gem_execbuffer2 exec = {
+				.buffers_ptr = (uintptr_t)objects, .buffer_count = 2,
+				.batch_len = 8, .flags = I915_EXEC_RENDER, .DR4 = 0xffffffffu,
+			};
+			CHECK(IOCTL(fd, DRM_IOCTL_I915_GEM_EXECBUFFER2_WR, &exec) == 0);
+			CHECK(exec.DR4 == 0xffffffffu);
+			exec.DR1 = 1;
+			FAILS_WITH(IOCTL(fd, DRM_IOCTL_I915_GEM_EXECBUFFER2_WR, &exec), EINVAL);
+		}
 	}
 	{
 		struct drm_i915_query_item item = { .query_id = DRM_I915_QUERY_TOPOLOGY_INFO };
@@ -1213,6 +1225,7 @@ test_reuse(int fd)
 	/* The file of test_refused still holds its VM and a context; it is
 	 * closed and the number comes back for a new file. */
 	fake_open(fd, R5_GPU_VENDOR_INTEL);
+	vm.vm_id = 7;	/* only an answer: Linux does not look at it */
 	CHECK(IOCTL(fd, DRM_IOCTL_I915_GEM_VM_CREATE, &vm) == 0 && vm.vm_id == 1);
 	CHECK(context_create(fd, vm.vm_id, I915_ENGINE_CLASS_RENDER, 0, &ctx) == 0);
 	CHECK(ctx == 1);
