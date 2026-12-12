@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-12 - libr5ui: one call for a field's frame, also in Recovery, Sign in and the installer (#5321)
+
+- **Problem:** #5256 added `BTextField::GetFrameInsets()` and `r5_menu_field_set_frame_height()` for Sendan's search row. A search of `distro/` for the same focus-ring formula found three more places that work it out by hand, all beside a `BPasswordControl`, which has the same frame but no getter: Sign in (`floorf(px(2) + 0.5f)` for the gap between the label and the field, `LoginView.cpp`), the installer (`install_px(2)` to inset the strength bar under the password, `InstallWindow.cpp`), and Recovery's sign in, which gave its Administrator menu the compact field's height with `SetExplicitSize()`. That moves the menu field's view, not its box: `BMenuField::DoLayout()` centres the bar at its own height, so the menu's box stayed shorter than the password field's below it.
+- **What changed:** `BPasswordControl::GetFrameInsets()`, added at the end, non-virtual, the same as `BTextField`'s (both read `field_frame_inset()`). Recovery calls `r5_menu_field_set_frame_height()` with the password field's height less its insets. Sign in and the installer take the ring from the getter: the inset plus the ring's outer pixel, which is the value they computed before, so neither moves. `docs/LIBR5.md` ("Password control", "Menu field height") and `docs/APPEARANCE-KIT.md` (Functions) describe it.
+- **Checked and left:** the installer's Keyboard menu and Users and Accounts' Type menu sit in rows of their own, not beside a field; Haiku has no call that sets a `BMenuField`'s box height (`BMenuField`, `_BMCMenuBar_`, `BPrivate::MenuPrivate`).
+- **Tested:** not built, not run (the lead builds). QEMU at font 12: Sendan's "This folder" box covers the search field's y range (111-140) with the label centred; Recovery's Administrator box is as tall as the password box under it, label centred; Sign in and the installer's account screen look as before (label gap, strength bar ends).
+
 ## 2026-12-12 - Accounts: a watch stops when its folder is closed (#5197)
 
 - **Problem:** a `watch_node()` that a standard account started while it could reach a folder kept working after another person closed that folder or one above it: the folder's creations, removals and renames, and the stat and attribute notices of a watched file, still arrived. The last open point of #5197 after #5310.
