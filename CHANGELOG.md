@@ -9,6 +9,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-12 - Build: the HaikuPorts package list keeps its time (#4968, part)
+- **Problem:** after #5315 and #5316 a build without changes still reported `build/jam/repositories/HaikuPorts/x86_64` as changed. `tree-owner.sh begin` puts that list back to the Haiku HEAD before every apply, the apply did not write it, and only `pin-mesa-packages.sh` (from `jam-r5-raw.sh`, after `tree-owner.sh end`) pinned it again. So `end` saw the HEAD content, which differs from its record, and gave the list the time of now on every build.
+- **What changed:** the three steps that edit the list (Mesa, libdrm, LLVM, Vulkan, SDL; wpa_supplicant; the network security packages) moved unchanged into `scripts/pin-haikuports-list.sh`, which runs them on a copy and writes the list only when it differs. `apply-overlay.sh` runs it before `tree-owner.sh end`, so `end` sees the pinned list and keeps its time; `pin-mesa-packages.sh` runs it at the same place as before and finds nothing to change. The docs that named `pin-mesa-packages.sh` for those pins name the new script.
+- **Tested:** nothing built. Dry run on a temporary copy of the Haiku HEAD list in WSL: the first run writes it, the second keeps it with its time, and the result is byte for byte the pinned list in the shared tree. The moved Python is the old text (compared with `cmp`). Check for the lead: in a build without changes the apply prints "Wrote the HaikuPorts pin" (begin put the HEAD list back), `pin-mesa-packages.sh` then prints "Kept the HaikuPorts pin", and tree-owner says "0 paths changed".
+
 ## 2026-12-12 - Kernel: programs can wait on a memory word (futex), Mesa uses it
 
 - **Problem:** Haiku has no futex. Mesa's `util/futex` then falls back: `simple_mtx` takes a pthread mutex and a condition, the `util_queue` fences do the same, and the ANV build (#5301) needed a stand-in (`haiku-anv-futex.patch`) where `futex_wait` only gave up the CPU once. Haiku's kernel already waits by address for its pthread mutexes (`user_mutex.cpp`), but with mutex and semaphore semantics on the word.
