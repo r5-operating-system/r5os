@@ -9,6 +9,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-12 - Clock and times: Information, Sendan and Device Manager follow the 12- or 24-hour setting (#5221)
+
+- **Problem:** Settings > Information ("Since 14:05 today", and an English "%d %b %Y" date), Sendan's read receipt text and the modified time in Device Manager's properties used a fixed `strftime()` and ignored the time format chosen in Locale, while the Deskbar clock follows it. Sendan's Send later field showed 24-hour and read only 24-hour times.
+- **What changed:**
+  - Settings > Information, "running since": `BTimeFormat` short time and `BDateFormat` medium date.
+  - Device Manager properties, modified: `BDateTimeFormat` short date and time.
+  - Sendan read receipt, "that you sent on %date%": `BDateTimeFormat` short date and time, in the sender's Locale like the rest of that text.
+  - Sendan Send later: the field and its placeholder show the time in the Locale format. The parser still reads "8", "8:30", "08:30" and "8.30" as 24-hour, and now also takes Locale's word for before or after noon, in front or behind ("8:30 PM", "8pm", the language's own words), with the hour 1 to 12 (owner's choice). The words come from `BTimeFormat` with the pattern "a". `BTimeFormat::Parse()` is not used: Haiku's returns B_OK and 00:00 for text that is not a time.
+  - The Sign in and lock screen clocks are not in this change: `SignInClock` (#5300, already on main) does them, with the computer's setting on Sign in and the locked account's own on the lock screen, read again when the file changes. This branch's own versions of those clocks and its `B_LOCALE_CHANGED` handler in `LoginApp` were dropped when main was merged in.
+  - Left fixed on purpose: Device Manager's saved report, Writan's and the ODT/DOCX writers' field and file-format dates, installer and update service logs, Aomi's log stamps, mail `Date:` headers. Tracker names a saved search "<name> - Dec 11, 08:30:15 PM" (12-hour, English month, Haiku's default); it is a file name, where a Locale date could contain '/', so it stays (owner's choice).
+- **Limits:** a typed Send later time with a day period word of another language than Locale's (other than English am/pm) is not read.
+- **Tested:** not built, not run. The lead builds and runs QEMU.
+
 ## 2026-12-11 - Printing: trust an ipps:// printer's certificate on first use
 
 - **Problem:** R5's IPP transport accepted every certificate from an `ipps://` printer (issue #5272). The connection was encrypted but not authenticated: someone who could get in between could read or change a job. The lead's review of the IPPEverywhere port (#5270) found it. The same code also connected inside the `BSecureSocket` constructor, before `PrinterSecureSocket::CertificateVerificationFailed()` was in place, so BSecureSocket's default refused every self-signed printer: `ipps://` could not have worked with such a printer.
