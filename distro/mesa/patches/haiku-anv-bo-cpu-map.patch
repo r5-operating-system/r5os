@@ -1,0 +1,86 @@
+Haiku cannot map a buffer with DRM_I915_GEM_MMAP_OFFSET and mmap() on the
+render node. i915_gem_mmap() calls libdrm's r5_bo_cpu_map instead, for both
+the MMAP_OFFSET and the legacy path, as haiku-bo-cpu-map.patch does for RADV.
+The area belongs to the kernel and is shared by every map of the buffer (slab
+buffers use their parent's handle), so anv_device_unmap_bo() does not munmap
+it; the kernel deletes it with the buffer. VK_EXT_map_memory_placed is not
+offered, because that area cannot be placed at the application's address.
+
+diff --git a/src/intel/vulkan/anv_allocator.c b/src/intel/vulkan/anv_allocator.c
+--- a/src/intel/vulkan/anv_allocator.c
++++ b/src/intel/vulkan/anv_allocator.c
+@@ -1880,6 +1880,17 @@ anv_device_unmap_bo(struct anv_device *device,
+ {
+    assert(!bo->from_host_ptr);
+ 
++#if defined(__HAIKU__)
++   /* The map is the kernel's area from BO_MAP, shared by every map of the
++    * same buffer (slab buffers share their parent's handle). munmap() would
++    * cut it for all of them; the kernel deletes it with the buffer.
++    */
++   (void)map;
++   (void)map_size;
++   (void)replace;
++   return VK_SUCCESS;
++#endif
++
+    struct anv_bo *real = anv_bo_get_real(bo);
+    if (real != bo) {
+       const uint64_t page_size = device->physical->page_size;
+diff --git a/src/intel/vulkan/anv_physical_device.c b/src/intel/vulkan/anv_physical_device.c
+--- a/src/intel/vulkan/anv_physical_device.c
++++ b/src/intel/vulkan/anv_physical_device.c
+@@ -581,7 +581,12 @@ get_device_extensions(const struct anv_physical_device *device,
+       .EXT_legacy_vertex_attributes          = true,
+       .EXT_line_rasterization                = true,
+       .EXT_load_store_op_none                = true,
++#if defined(__HAIKU__)
++      /* A BO_MAP area cannot be placed at the application's address. */
++      .EXT_map_memory_placed                 = false,
++#else
+       .EXT_map_memory_placed                 = device->info.has_mmap_offset,
++#endif
+       /* Enable the extension only if we have support on both the local &
+        * system memory
+        */
+diff --git a/src/intel/vulkan/i915/anv_kmd_backend.c b/src/intel/vulkan/i915/anv_kmd_backend.c
+--- a/src/intel/vulkan/i915/anv_kmd_backend.c
++++ b/src/intel/vulkan/i915/anv_kmd_backend.c
+@@ -30,6 +30,14 @@
+ #include "drm-uapi/i915_drm.h"
+ #include "intel/common/i915/intel_gem.h"
+ 
++#if defined(__HAIKU__)
++/* The R5 DRM library maps a buffer through the R5 GPU interface (BO_MAP).
++ * The area is the kernel's, one per buffer and team, and the kernel deletes
++ * it when the buffer is released, so r5_bo_cpu_unmap() is not needed here.
++ */
++extern int r5_bo_cpu_map(int fd, unsigned int handle, void **cpu, int *area);
++#endif
++
+ static int
+ i915_gem_set_caching(struct anv_device *device,
+                      uint32_t gem_handle, uint32_t caching)
+@@ -282,6 +290,22 @@ i915_gem_mmap(struct anv_device *device, struct anv_bo *bo, uint64_t offset,
+ {
+    const uint32_t flags = mmap_calc_flags(device, bo);
+ 
++#if defined(__HAIKU__)
++   /* Haiku cannot mmap() a buffer through the render node. BO_MAP maps the
++    * whole buffer; the caching mode is the kernel's choice, so flags are
++    * not used. A placed map cannot be honoured: VK_EXT_map_memory_placed
++    * is not offered on Haiku.
++    */
++   (void)flags;
++   if (placed_addr != NULL)
++      return MAP_FAILED;
++   void *cpu = NULL;
++   int area = -1;
++   if (r5_bo_cpu_map(device->fd, bo->gem_handle, &cpu, &area) != 0)
++      return MAP_FAILED;
++   return (char *)cpu + offset;
++#endif
++
+    if (likely(device->physical->info.has_mmap_offset))
+       return i915_gem_mmap_offset(device, bo, offset, size, flags, placed_addr);
+    assert(placed_addr == NULL);

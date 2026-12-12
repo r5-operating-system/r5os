@@ -24,6 +24,10 @@ namespace BAppearanceKit {
 // (B_FOCUSED, B_DISABLED, B_INVALID).
 void draw_field_frame(BView* view, BRect bounds, uint32 flags);
 
+// How far inside the bounds draw_field_frame() puts the rect it gives the
+// control look, on every side (BTextField::GetFrameInsets()).
+float field_frame_inset();
+
 
 }	// namespace BAppearanceKit
 

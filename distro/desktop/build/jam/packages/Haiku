@@ -378,6 +378,16 @@ AddFilesToPackage data KeyboardLayouts ThinkPad
 local terminalThemes = [ Glob $(HAIKU_TOP)/data/system/data/terminal_themes : "[a-zA-Z0-9 ]*" ] ;
 AddFilesToPackage data Terminal Themes : $(terminalThemes) ;
 
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The mail provider list (#5175), in /boot/system/data/Mail/ProviderInfo
+# for every account: E-mail preferences and Settings > Online accounts
+# read it there through AutoConfig (B_SYSTEM_DATA_DIRECTORY). Files the
+# image adds to "system data" are hidden under packagefs.
+AddFilesToPackage data Mail ProviderInfo : $(HAIKU_PROVIDER_INFOS) ;
+# SPDX-SnippetEnd
+
 # boot module links
 AddBootModuleSymlinksToPackage
 	acpi@x86,x86_64,arm64

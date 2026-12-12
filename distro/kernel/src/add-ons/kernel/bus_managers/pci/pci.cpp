@@ -36,6 +36,18 @@
 #include "pci_info.h"
 #include "pci_private.h"
 #include "pci.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_pci_bus_walk.h>
+
+
+// The buses one walk of _FixupDevices() and of _DiscoverBus() has been on,
+// so an unassigned bridge cannot start the walk over (#5261,
+// <r5_pci_bus_walk.h>). The walks run one at a time, at start.
+static r5_pci_bus_set sFixupBuses;
+static r5_pci_bus_set sDiscoverBuses;
+// SPDX-SnippetEnd
 
 
 #define TRACE_CAP(x...) dprintf(x)
@@ -1104,6 +1116,14 @@ PCI::_FixupDevices(uint8 domain, uint8 bus)
 		return;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (recursed == 1)
+		r5_pci_bus_set_clear(&sFixupBuses);
+	r5_pci_bus_set_add(&sFixupBuses, bus);
+	// SPDX-SnippetEnd
+
 	for (int dev = 0; dev < maxBusDevices; dev++) {
 		uint32 vendorId = 0xffff;
 		_ReadConfig(info, bus, dev, 0, PCI_vendor_id, 2, &vendorId);
@@ -1140,6 +1160,19 @@ PCI::_FixupDevices(uint8 domain, uint8 bus)
 
 			uint32 busBehindBridge = 0;
 			_ReadConfig(info, bus, dev, function, PCI_secondary_bus, 1, &busBehindBridge);
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			const char* problem = r5_pci_secondary_bus_problem(bus,
+				(uint8)busBehindBridge, &sFixupBuses);
+			if (problem != NULL) {
+				dprintf("PCI: dom %u, bus %u, dev %2u, func %u: not fixing up "
+					"below this bridge: %s (%" B_PRIu32 ")\n", domain, bus,
+					dev, function, problem, busBehindBridge);
+				continue;
+			}
+			// SPDX-SnippetEnd
 
 			TRACE(("PCI: FixupDevices: checking bus %d behind %04x:%04x\n",
 				busBehindBridge, vendorId, deviceID));
@@ -1436,6 +1469,14 @@ PCI::_DiscoverBus(PCIBus *bus)
 		return;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (recursed == 1)
+		r5_pci_bus_set_clear(&sDiscoverBuses);
+	r5_pci_bus_set_add(&sDiscoverBuses, bus->bus);
+	// SPDX-SnippetEnd
+
 	for (int dev = 0; dev < maxBusDevices; dev++) {
 		uint32 vendorID = 0xffff;
 		_ReadConfig(info, bus->bus, dev, 0, PCI_vendor_id, 2, &vendorID);
@@ -1474,6 +1515,21 @@ PCI::_DiscoverDevice(PCIBus *bus, uint8 dev, uint8 function)
 		uint8 secondaryBus = ReadConfig(bus->domain, bus->bus, dev, function,
 			PCI_secondary_bus, 1);
 		PCIBus *newBus = _CreateBus(newDev, bus->domain, secondaryBus);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The bridge keeps its (empty) bus, so it is still handled as a
+		// bridge: without one, its bus number registers would be taken for
+		// BARs. What it reads as its secondary bus is not walked again.
+		const char* problem = r5_pci_secondary_bus_problem(bus->bus,
+			secondaryBus, &sDiscoverBuses);
+		if (problem != NULL) {
+			dprintf("PCI: dom %u, bus %u, dev %2u, func %u: not walking "
+				"below this bridge: %s (%u)\n", bus->domain, bus->bus, dev,
+				function, problem, secondaryBus);
+			return;
+		}
+		// SPDX-SnippetEnd
 		_DiscoverBus(newBus);
 	}
 }
