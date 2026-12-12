@@ -1,0 +1,43 @@
+util/futex.h has no futex on Haiku (UTIL_FUTEX_SUPPORTED is 0), and
+anv_allocator.c calls futex_wait and futex_wake to let other threads wait
+while a pool grows. Without a futex, futex_wake does nothing and futex_wait
+gives up the CPU once; every caller loops and reads the pool state again,
+as it does after a spurious wake-up. Only used when futex is missing.
+Step I3b, R5.
+
+--- a/src/intel/vulkan/anv_allocator.c
++++ b/src/intel/vulkan/anv_allocator.c
+@@ -33,6 +33,33 @@
+ #include "common/intel_aux_map.h"
+ #include "util/anon_file.h"
+ #include "util/futex.h"
++
++#if !UTIL_FUTEX_SUPPORTED
++/* Haiku has no futex for util/futex.h. Every waiter below loops and reads
++ * the pool state again, as after a spurious futex wake-up, so giving up the
++ * CPU is enough; there is nothing to wake (R5).
++ */
++#include <sched.h>
++#include <time.h>
++
++static inline int
++futex_wake(uint32_t *addr, int32_t count)
++{
++   (void)addr;
++   (void)count;
++   return 0;
++}
++
++static inline int
++futex_wait(uint32_t *addr, int32_t value, const struct timespec *timeout)
++{
++   (void)value;
++   (void)timeout;
++   if (p_atomic_read(addr) == (uint32_t)value)
++      sched_yield();
++   return 0;
++}
++#endif
+ #include "util/os_mman.h"
+ 
+ #ifdef HAVE_VALGRIND
