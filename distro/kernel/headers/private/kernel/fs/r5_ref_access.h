@@ -41,6 +41,14 @@ status_t r5_vfs_check_node_reachable(dev_t device, ino_t node);
 status_t r5_vfs_check_dir_reachable_for(dev_t device, ino_t directory,
 	team_id team, uid_t uid, bool canWait);
 
+/*!	As r5_vfs_check_node_reachable(), for the person \a uid in \a team
+	(the team that started a watch): a directory is checked itself, a BFS
+	file through its directory, another file through the root of its
+	volume. Waits for busy directories. Must be called without file system
+	locks held; the notice worker in node_monitor.cpp does (#5197). */
+status_t r5_vfs_check_node_reachable_for(dev_t device, ino_t node,
+	team_id team, uid_t uid);
+
 /*!	port.cpp: B_OK when the calling team may read \a port (it owns it, made
 	it, or is uid 0), B_NOT_ALLOWED when not, B_BAD_PORT_ID when it is
 	gone. A live query is only opened on such a port. */

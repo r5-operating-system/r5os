@@ -3013,6 +3013,38 @@ r5_vfs_check_dir_reachable_for(dev_t device, ino_t directory, team_id teamID,
 	return status;
 }
 
+
+status_t
+r5_vfs_check_node_reachable_for(dev_t device, ino_t node, team_id team,
+	uid_t uid)
+{
+	if (uid == 0)
+		return B_OK;
+
+	struct vnode* vnode;
+	status_t status = get_vnode(device, node, &vnode, true, false);
+	if (status != B_OK)
+		return status;
+
+	// the folder that r5_vfs_check_node_reachable() checks for the node: a
+	// folder itself, the folder of a BFS file, else the volume's root
+	ino_t directory = node;
+	if (!S_ISDIR(vnode->Type())) {
+		ino_t parentID;
+		const char* fileSystem = vnode->mount->volume->file_system_name;
+		if (fileSystem != NULL && strcmp(fileSystem, "bfs") == 0
+			&& HAS_FS_CALL(vnode, ioctl)
+			&& FS_CALL(vnode, ioctl, NULL, R5_BFS_IOCTL_GET_PARENT, &parentID,
+				sizeof(parentID)) == B_OK) {
+			directory = parentID;
+		} else
+			directory = vnode->mount->root_vnode->id;
+	}
+	put_vnode(vnode);
+
+	return r5_vfs_check_dir_reachable_for(device, directory, team, uid, true);
+}
+
 // SPDX-SnippetEnd
 
 
