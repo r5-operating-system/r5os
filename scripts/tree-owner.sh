@@ -161,13 +161,21 @@ except FileNotFoundError:
 
 now = time.time_ns()
 kept = touched = 0
+changed = []
 with open(os.path.join(state, "new"), encoding="utf-8") as f:
 	written = [line.rstrip("\n") for line in f if line.strip()]
 for path in written:
-	if os.path.islink(path) or not os.path.isfile(path):
+	# A symlink is left alone: os.utime follows it and gave its target,
+	# often a file this apply did not change, the time of now (#4968).
+	# jam sees the target's time, and the target is in the list itself
+	# when the apply wrote it.
+	if os.path.islink(path):
+		continue
+	if not os.path.isfile(path):
 		if os.path.exists(path):
 			os.utime(path)
 			touched += 1
+			changed.append(path)
 		continue
 	st = os.stat(path)
 	old = recorded.get(path)
@@ -178,8 +186,13 @@ for path in written:
 	else:
 		os.utime(path, ns=(st.st_atime_ns, now))
 		touched += 1
+		changed.append(path)
 print(f"tree-owner: {touched} paths changed (time now), "
 	f"{kept} unchanged (time of the last build)", file=sys.stderr)
+# The first ones by name, so a build without changes shows what still
+# differs from the last build (#4968).
+for path in changed[:20]:
+	print(f"tree-owner:   changed {path}", file=sys.stderr)
 PY
 	if [ "$prev" = "$OWNER" ] && [ -f "$STATE/files" ]; then
 		cat "$STATE/files" >> "$STATE/new"
