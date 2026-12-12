@@ -130,6 +130,7 @@ r5_screen_change_allowed(team_id team, bool makeDefault)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include "Compositor.h"
+#include "DelayedMessage.h"
 #include "DrawCompare.h"
 #include "SkiaGpu.h"
 #include "View.h"
@@ -2035,6 +2036,19 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 						settings.SetDefaultBoldFont(font);
 					else if (strcmp(type, "fixed") == 0)
 						settings.SetDefaultFixedFont(font);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					// Every program follows (#5284), as for the colors: the
+					// Desktop tells them once, 100 ms after the first of a
+					// row of changes (Defaults sets three fonts).
+					DelayedMessage delayed(AS_R5_SYSTEM_FONTS_CHANGED,
+						DM_LONG_DELAY);
+					delayed.AddTarget(fDesktop->MessagePort());
+					delayed.SetMerge(DM_MERGE_CANCEL);
+					delayed.Attach<bool>(true);
+					delayed.Flush();
+// SPDX-SnippetEnd
 				} else
 					gFontManager->Unlock();
 			}

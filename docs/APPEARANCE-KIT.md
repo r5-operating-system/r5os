@@ -72,6 +72,16 @@ MyWindow::MyWindow()
 }
 ```
 
+## System fonts follow live
+
+Since 12 Dec 2026 (#5284) a change of the plain, bold or fixed system font in Settings › Appearance › Fonts reaches every running program without a restart. This is `libbe` behaviour, not a new call:
+
+- app_server sends `B_FONTS_UPDATED` to every program, once for a row of changes (Defaults and Revert set three fonts; the message goes 100 ms after the first).
+- `BApplication` reads the system fonts again. `be_plain_font`, `be_bold_font` and `be_fixed_font` then point to new `BFont` objects; the old objects stay valid for the life of the team, so a copy or a pointer a thread still holds keeps working.
+- Each window walks its views before they get the message. A view whose font has the old family, style and size of one of the three system fonts takes the new family, style and size; its face, flags and spacing stay, and its layout is asked again (`InvalidateLayout()`). The text of a `BTextView` follows the same rule, run by run. Menus follow the menu font (`B_MENU_INFO_UPDATED`) and are left alone.
+- A font a program chose stays, with one exception: a program that chose exactly the system font (the same family, style and size) is treated as using it and follows. That is accepted.
+- What does not follow: sizes a program computed from `be_plain_font->Size()` and kept (a fixed frame, an icon size), and windows laid out with fixed frames instead of the layout API. Such a program handles `B_FONTS_UPDATED` itself, as the Appearance Kit classes do (`docs/LIBR5.md`), or needs a restart.
+
 ## Adding a class
 
 - Add it only when a program needs it and a second program will use it (`AGENTS.md`, LibR5). Do not add a class that only renames a `libbe` class.

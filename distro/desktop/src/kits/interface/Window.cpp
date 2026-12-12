@@ -1487,7 +1487,20 @@ FrameMoved(origin);
 			break;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		case B_FONTS_UPDATED:
+		{
+			// views that still use an old system font take the new one
+			// (#5284), before they hear of it
+			fTopView->_R5FontsUpdated(message);
+			fTopView->_PropagateMessage(message);
+			target->MessageReceived(message);
+			break;
+		}
+
+// SPDX-SnippetEnd
 		case B_MENU_INFO_UPDATED:
 		{
 			fTopView->_PropagateMessage(message);

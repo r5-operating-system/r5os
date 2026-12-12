@@ -35,6 +35,11 @@
 #include <LayoutContext.h>
 #include <LayoutUtils.h>
 #include <MenuBar.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <TextView.h>
+// SPDX-SnippetEnd
 #include <Message.h>
 #include <MessageQueue.h>
 #include <ObjectList.h>
@@ -6963,6 +6968,138 @@ BView::_Attach()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+namespace {
+
+
+/*!	The system font \a name had this family, style and size before the
+	change, and \a font has them too (#5284). A font that did not change
+	does not count. */
+bool
+r5_is_old_system_font(const BMessage* message, const char* name,
+	const BFont* newFont, const BFont& font)
+{
+	BString field("r5:old ");
+	field << name;
+	const char* family;
+	const char* style;
+	float size;
+	if (message->FindString(BString(field).Append(" family").String(),
+			&family) != B_OK
+		|| message->FindString(BString(field).Append(" style").String(),
+			&style) != B_OK
+		|| message->FindFloat(BString(field).Append(" size").String(),
+			&size) != B_OK) {
+		return false;
+	}
+
+	font_family newFamily;
+	font_style newStyle;
+	newFont->GetFamilyAndStyle(&newFamily, &newStyle);
+	if (strcmp(family, newFamily) == 0 && strcmp(style, newStyle) == 0
+		&& size == newFont->Size()) {
+		return false;
+	}
+
+	font_family fontFamily;
+	font_style fontStyle;
+	font.GetFamilyAndStyle(&fontFamily, &fontStyle);
+	return strcmp(family, fontFamily) == 0 && strcmp(style, fontStyle) == 0
+		&& size == font.Size();
+}
+
+
+//!	The new system font for \a font, or NULL when it is none of the old ones.
+const BFont*
+r5_new_system_font(const BMessage* message, const BFont& font)
+{
+	if (r5_is_old_system_font(message, "plain", be_plain_font, font))
+		return be_plain_font;
+	if (r5_is_old_system_font(message, "bold", be_bold_font, font))
+		return be_bold_font;
+	if (r5_is_old_system_font(message, "fixed", be_fixed_font, font))
+		return be_fixed_font;
+	return NULL;
+}
+
+
+/*!	The text runs of a text view that use an old system font take the new
+	one; the view's own font is not used for its text. */
+void
+r5_update_text_fonts(BTextView* textView, const BMessage* message)
+{
+	const uint32 mask = B_FONT_FAMILY_AND_STYLE | B_FONT_SIZE;
+	const int32 length = textView->TextLength();
+
+	if (!textView->IsStylable() || length == 0) {
+		// one style for all of the text
+		BFont font;
+		textView->GetFontAndColor(0, &font, NULL);
+		const BFont* newFont = r5_new_system_font(message, font);
+		if (newFont != NULL)
+			textView->SetFontAndColor(0, length, newFont, mask, NULL);
+		return;
+	}
+
+	text_run_array* runs = textView->RunArray(0, length);
+	if (runs == NULL)
+		return;
+	bool changed = false;
+	for (int32 i = 0; i < runs->count; i++) {
+		BFont& font = runs->runs[i].font;
+		const BFont* newFont = r5_new_system_font(message, font);
+		if (newFont == NULL)
+			continue;
+		font_family family;
+		font_style style;
+		newFont->GetFamilyAndStyle(&family, &style);
+		font.SetFamilyAndStyle(family, style);
+		font.SetSize(newFont->Size());
+		changed = true;
+	}
+	if (changed)
+		textView->SetRunArray(0, length, runs);
+	BTextView::FreeRunArray(runs);
+}
+
+
+}	// namespace
+
+
+/*!	A system font changed (#5284, docs/APPEARANCE-KIT.md): this view and
+	its children take the new font where they still use the old one, with
+	the same face, flags and spacing. A font the program chose stays,
+	unless it is exactly the old system font. Menus follow the menu font
+	(B_MENU_INFO_UPDATED) and are left alone. */
+void
+BView::_R5FontsUpdated(BMessage* message)
+{
+	if (dynamic_cast<BMenu*>(this) == NULL) {
+		BFont font;
+		GetFont(&font);
+		const BFont* newFont = r5_new_system_font(message, font);
+		if (newFont != NULL) {
+			// virtual: BListView and the others measure again
+			SetFont(newFont, B_FONT_FAMILY_AND_STYLE | B_FONT_SIZE);
+			InvalidateLayout();
+			Invalidate();
+		}
+
+		BTextView* textView = dynamic_cast<BTextView*>(this);
+		if (textView != NULL)
+			r5_update_text_fonts(textView, message);
+	}
+
+	for (BView* child = fFirstChild; child != NULL;
+			child = child->fNextSibling) {
+		child->_R5FontsUpdated(message);
+	}
+}
+
+
+// SPDX-SnippetEnd
 void
 BView::_ColorsUpdated(BMessage* message)
 {
