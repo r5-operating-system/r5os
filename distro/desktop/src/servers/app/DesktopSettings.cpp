@@ -60,6 +60,15 @@ uint32 gWindowEffects = kWindowEffectsAll;
 DesktopSettingsPrivate::DesktopSettingsPrivate(server_read_only_memory* shared,
 	uid_t userID)
 	:
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian (idumych)
+// SPDX-License-Identifier: MIT
+	fFontSettingsLoadStatus(B_NO_INIT),
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 	fUserID(userID),
 // SPDX-SnippetEnd
 // SPDX-SnippetBegin
@@ -395,6 +404,11 @@ DesktopSettingsPrivate::_Load()
 				gDefaultHintingMode = hinting;
 
 			gFontManager->Unlock();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian (idumych)
+// SPDX-License-Identifier: MIT
+			fFontSettingsLoadStatus = B_OK;
+// SPDX-SnippetEnd
 		} else
 			fFontSettingsLoadStatus = EWOULDBLOCK;
 	} else
@@ -1368,7 +1382,12 @@ DesktopSettings::WindowEffectStrength() const
 LockedDesktopSettings::LockedDesktopSettings(Desktop* desktop)
 	:
 	DesktopSettings(desktop),
-	fDesktop(desktop)
+	fDesktop(desktop),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian (idumych)
+// SPDX-License-Identifier: MIT
+	fFontsChanged(false)
+// SPDX-SnippetEnd
 {
 #if DEBUG
 	if (desktop->fWindowLock.IsReadLocked())
@@ -1382,6 +1401,15 @@ LockedDesktopSettings::LockedDesktopSettings(Desktop* desktop)
 LockedDesktopSettings::~LockedDesktopSettings()
 {
 	fDesktop->UnlockAllWindows();
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian (idumych)
+// SPDX-License-Identifier: MIT
+	// Not while holding the lock: a window whose port is full can only drain
+	// it once it gets the lock itself.
+	if (fFontsChanged)
+		fDesktop->BroadcastToAllWindows(AS_SYSTEM_FONT_CHANGED);
+// SPDX-SnippetEnd
 }
 
 
@@ -1396,7 +1424,11 @@ void
 LockedDesktopSettings::SetDefaultBoldFont(const ServerFont &font)
 {
 	fSettings->SetDefaultBoldFont(font);
-	fDesktop->BroadcastToAllWindows(AS_SYSTEM_FONT_CHANGED);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian (idumych)
+// SPDX-License-Identifier: MIT
+	fFontsChanged = true;
+// SPDX-SnippetEnd
 }
 
 

@@ -129,6 +129,11 @@ public:
 
 private:
 			Desktop*			fDesktop;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian (idumych)
+// SPDX-License-Identifier: MIT
+			bool				fFontsChanged;
+// SPDX-SnippetEnd
 };
 
 
