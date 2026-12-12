@@ -1,0 +1,20 @@
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Arcor mail is run by Vodafone. Vodafone's own page "Hilfe zu Vodafone
+// E-Mail & Cloud", tab "Server-Daten" (vodafone.de/hilfe/vodafone-e-mail-
+// cloud.html, read 12 Dec 2026), for all Vodafone, Arcor, Kabel Deutschland
+// and Unitymedia accounts: IMAP imap.vodafonemail.de 993 SSL, POP3
+// pop3.vodafonemail.de 995 SSL, SMTP smtp.vodafonemail.de 465 SSL. The user
+// name is the full address. The old entry had pop3.arcor.de, imap.arcor.de
+// and mail.arcor.de unencrypted.
+resource(1, "POP Server") "pop3.vodafonemail.de";
+resource(2, "IMAP Server") "imap.vodafonemail.de";
+resource(3, "SMTP Server") "smtp.vodafonemail.de";
+resource(4, "POP Authentication") 0;
+resource(5, "SMTP Authentication") 1;
+resource(6, "POP SSL") 1;
+resource(7, "IMAP SSL") 1;
+resource(8, "SMTP SSL") 1;
+resource(9, "Username Pattern") 0;
+// SPDX-SnippetEnd

@@ -1,0 +1,19 @@
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// NetCologne's own FAQ "Wo finde ich in NetMail die Einstellungen fuer POP3,
+// IMAP und SMTP?" (netcologne.de/privatkunden/faq/netmail, read 12 Dec
+// 2026): POP3 pop3.netcologne.de 995 SSL/TLS, IMAP imap.netcologne.de 993
+// SSL/TLS (the old entry had no IMAP server), SMTP smtp.netcologne.de 587
+// STARTTLS. The old entry also misspelled "SMTP Authentication", so that
+// value was never read. "SSL" 2 is STARTTLS (ReadMe).
+resource(1, "POP Server") "pop3.netcologne.de";
+resource(2, "IMAP Server") "imap.netcologne.de";
+resource(3, "SMTP Server") "smtp.netcologne.de";
+resource(4, "POP Authentication") 0;
+resource(5, "SMTP Authentication") 1;
+resource(6, "POP SSL") 1;
+resource(7, "IMAP SSL") 1;
+resource(8, "SMTP SSL") 2;
+resource(9, "Username Pattern") 2;
+// SPDX-SnippetEnd

@@ -1,0 +1,16 @@
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Not checked: no page of the provider with its server settings was found on
+// 12 Dec 2026, only other providers' pages. The values are Haiku's,
+// unencrypted.
+// SPDX-SnippetEnd
+resource(1, "POP Server") "mail.mymail.ch";
+resource(2, "IMAP Server") "mail.mymail.ch";
+resource(3, "SMTP Server") "mail.mymail.ch";
+resource(4, "POP Authentication") 0;
+resource(5, "SMTP Authentication") 1;
+resource(6, "POP SSL") 0;
+resource(7, "IMAP SSL") 0;
+resource(8, "SMTP SSL") 0;
+resource(9, "Username Pattern") 1;
