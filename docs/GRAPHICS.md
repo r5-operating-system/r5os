@@ -358,6 +358,10 @@ Step I2b of `docs/design/INTEL-GPU-PLAN.md`: the R5 GPU interface on the Intel r
 - **Hang.** The core's watchdog (10 s) and hang policy: `reset_mode2` is the GT reset of I1b, `restart` the I1b start again with every context image rebuilt (page tables kept), `selftest` the I1b fence. Every file with a context at that moment is lost, as on AMD.
 - **Stop.** `intel_extreme_uninit()` stops the interface before the fence backend: the files are lost, the engine is reset, then the context memory is freed. The core stays lost until the next start of the driver.
 
+## Kernel access to mapped VRAM and the aperture (SMAP)
+
+Some areas that a graphics driver maps in the kernel have user access, so that the accelerant can draw through the same kernel address: the `radeon_hd` frame buffer (`shared_info->frame_buffer`) and the Intel GTT aperture (`graphics_memory`, every `intel_allocate_memory()` address). The accelerant does not clone them. Those flags stay. The kernel never reads or writes through these addresses, because under SMAP the CPU faults (#5320; the Intel render backend hit it on the X1 in #5293). Kernel code that needs these pages maps the physical range again with `B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA` only, as the Intel backend does, or uses `user_memset()` / `user_memcpy()` for a one-off access, as `intel_extreme` does for its overlay page. A new area that only the kernel uses, or that the accelerant clones, is `B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA | B_CLONEABLE_AREA`, like the other `radeon_hd` areas. Checked on 12 Dec 2026: no kernel code on `main` reads or writes through these addresses.
+
 ## Known GFX9 differences
 
 `MC_VM_MX_L1_TLB_CNTL` keeps `ECO_BITS`. Linux writes 0 in those bits. The boot that landed the fence left the register at `0x3d59`, so those bits stay.
