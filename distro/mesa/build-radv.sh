@@ -119,6 +119,17 @@ if ! grep -q 'r5_zink_share_setup' "$MESA/src/egl/drivers/haiku/egl_haiku.cpp"; 
 fi
 
 cd "$MESA"
+# meson keeps the machine files it read when build-radv was made, and
+# --reconfigure does not read a changed native.ini or haiku-cross.txt again
+# (I3b: mesa_clc was "found: NO"). A hash of both is kept in the build
+# folder; when it differs, or is missing, the folder is made again.
+stamp=build-radv/r5-machine-files.sha256
+want=$(cat "$ROOT/distro/mesa/haiku-cross.txt" "$ROOT/distro/mesa/native.ini" \
+	| tr -d '\r' | sha256sum | cut -d' ' -f1)
+if [ -d build-radv ] && [ "$(cat "$stamp" 2>/dev/null)" != "$want" ]; then
+	echo "haiku-cross.txt or native.ini changed: build-radv is made again"
+	rm -rf build-radv
+fi
 setup="python3 /home/nickr/r5os/mesa-build/meson-1.7.0/meson.py setup build-radv"
 if [ -f build-radv/build.ninja ]; then
 	setup="$setup --reconfigure"
@@ -142,6 +153,7 @@ python3 /home/nickr/r5os/mesa-build/meson-1.7.0/meson.py setup --reconfigure bui
 	-Dvulkan-drivers=amd,intel,swrast -Dmesa-clc=system -Dllvm=enabled \
 	-Dprefix=/home/nickr/r5os/mesa-build/sysroot -Dlibdir=lib \
 	-Dbuildtype=release -Db_ndebug=true
+echo "$want" > "$stamp"
 ninja -C build-radv src/gallium/targets/lavapipe/libvulkan_lvp.so \
 	src/amd/vulkan/libvulkan_radeon.so src/intel/vulkan/libvulkan_intel.so \
 	src/egl/libEGL_mesa.so.0.0.0
