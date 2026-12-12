@@ -26,7 +26,10 @@ MESA=$BUILD/mesa-$MESA_VERSION
 CLC=$BUILD/clc-$MESA_VERSION
 DEPS=$BUILD/clc-deps
 LLVM_MAJOR=21
-export PATH=$BUILD:$BUILD/bin:/usr/bin:/bin
+# $BUILD/bin holds the cross build's pkg-config and llvm-config wrappers for
+# Haiku; this native build must not find them. $BUILD has the native ninja.
+export PATH=$BUILD:/usr/bin:/bin
+PKGCONF=/usr/bin/pkg-config
 
 # The same pinned source as build-radv.sh.
 if [ ! -d "$MESA" ]; then
@@ -89,8 +92,12 @@ for pc in "$DEPS"/usr/lib/x86_64-linux-gnu/pkgconfig/*.pc \
 done
 for pc in "$DEPS"/pkgconfig/*.pc; do
 	name=$(basename "$pc" .pc)
-	libdir=$(PKG_CONFIG_PATH="$DEPS/pkgconfig" pkg-config --variable=libdir "$name")
-	for flag in $(PKG_CONFIG_PATH="$DEPS/pkgconfig" pkg-config --libs-only-l "$name"); do
+	libdir=$(PKG_CONFIG_PATH="$DEPS/pkgconfig" "$PKGCONF" --variable=libdir "$name")
+	if [ -z "$libdir" ]; then
+		echo "$name.pc: $PKGCONF gives no libdir" >&2
+		exit 1
+	fi
+	for flag in $(PKG_CONFIG_PATH="$DEPS/pkgconfig" "$PKGCONF" --libs-only-l "$name"); do
 		lib=${flag#-l}
 		found=
 		for dir in "$libdir" "$DEPS/usr/lib/x86_64-linux-gnu" \
@@ -121,7 +128,7 @@ cat > "$BUILD/clc-native.ini" <<EOF
 [binaries]
 c = '/usr/bin/gcc'
 cpp = '/usr/bin/g++'
-pkg-config = '/usr/bin/pkg-config'
+pkg-config = '$PKGCONF'
 llvm-config = '$DEPS/usr/lib/llvm-$LLVM_MAJOR/bin/llvm-config'
 EOF
 
