@@ -674,9 +674,9 @@ MainWindow::MainWindow(const BMessage& settings)
 	// ring being floorf(2 * u + 0.5) (draw_field_frame(), FieldFrame.cpp),
 	// the menu's from its menu bar's frame plus kVMargin
 	// (BMenuField::_DrawMenuBar()). So the bar is as tall as the field less
-	// both. The bar's height is the font's plus its
-	// item margins (BMenu::_ComputeRowLayout()); the extra goes half above
-	// and half below the label, so the label stays in the middle.
+	// both. The bar's height is the font's plus its item margins
+	// (BMenu::_ComputeRowLayout()); the extra goes half above and half below
+	// the label, so the label stays in the middle.
 	fSearch->SetCompact(true);
 	BMenuBar* scopeBar = fSearchScope->MenuBar();
 	float ring = floorf(2 * u + 0.5f);

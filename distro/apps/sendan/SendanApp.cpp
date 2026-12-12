@@ -309,7 +309,7 @@ public:
 		fWindow->Show();
 		if (fFocusSearch != NULL) {
 			// Asked for before the window was made.
-			BMessenger(fWindow).SendMessage(fFocusSearch);
+			fWindow->PostMessage(fFocusSearch);
 			delete fFocusSearch;
 			fFocusSearch = NULL;
 		}
@@ -415,7 +415,7 @@ public:
 				// A request that comes before ReadyToRun() made the window
 				// waits for it; it was dropped before (lead review, 11 Dec).
 				if (fWindow != NULL)
-					BMessenger(fWindow).SendMessage(message);
+					fWindow->PostMessage(message);
 				else {
 					delete fFocusSearch;
 					fFocusSearch = DetachCurrentMessage();
