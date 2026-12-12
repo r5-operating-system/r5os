@@ -1,6 +1,6 @@
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+//
 // An institute address of RWTH Aachen. The RWTH IT Center's own page
 // "Thunderbird (RWTH-E-Mail)" (help.itc.rwth-aachen.de, read 12 Dec 2026)
 // uses the same servers for institute addresses: IMAP mail.rwth-aachen.de
@@ -17,4 +17,3 @@ resource(6, "POP SSL") 1;
 resource(7, "IMAP SSL") 1;
 resource(8, "SMTP SSL") 2;
 resource(9, "Username Pattern") 2;
-// SPDX-SnippetEnd

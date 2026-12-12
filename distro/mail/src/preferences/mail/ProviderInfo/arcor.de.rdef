@@ -1,6 +1,6 @@
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+//
 // Arcor mail is run by Vodafone. Vodafone's own page "Hilfe zu Vodafone
 // E-Mail & Cloud", tab "Server-Daten" (vodafone.de/hilfe/vodafone-e-mail-
 // cloud.html, read 12 Dec 2026), for all Vodafone, Arcor, Kabel Deutschland
@@ -17,4 +17,3 @@ resource(6, "POP SSL") 1;
 resource(7, "IMAP SSL") 1;
 resource(8, "SMTP SSL") 1;
 resource(9, "Username Pattern") 0;
-// SPDX-SnippetEnd
