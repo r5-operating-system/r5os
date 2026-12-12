@@ -1,0 +1,19 @@
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// La Poste's own page "Comment parametrer un logiciel de messagerie pour
+// envoyer et recevoir mes courriers electroniques ?" (aide.laposte.net, read
+// 12 Dec 2026): IMAP imap.laposte.net 993 SSL/TLS, POP pop.laposte.net 995
+// SSL/TLS, SMTP smtp.laposte.net 587, encryption required. The page calls
+// the 587 security "SSL/TLS"; port 587 is STARTTLS, which is what the add-
+// ons use there. "SSL" 2 is STARTTLS (ReadMe).
+resource(1, "POP Server") "pop.laposte.net";
+resource(2, "IMAP Server") "imap.laposte.net";
+resource(3, "SMTP Server") "smtp.laposte.net";
+resource(4, "POP Authentication") 0;
+resource(5, "SMTP Authentication") 1;
+resource(6, "POP SSL") 1;
+resource(7, "IMAP SSL") 1;
+resource(8, "SMTP SSL") 2;
+resource(9, "Username Pattern") 1;
+// SPDX-SnippetEnd
