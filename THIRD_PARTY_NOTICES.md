@@ -52,9 +52,9 @@ Application icon (`distro/vkquake2/vkQuake2.rdef`, `vector_icon` resource): copi
 
 ### Servo (libr5servo.so)
 
-Location: the repository [servo-haiku](https://github.com/r5-operating-system/servo-haiku) (MIT wrapper, `Cargo.toml`, `Cargo.lock`, the patches and the build scripts), at the commit in `distro/servo/servo-haiku.ref`; `distro/servo/BUILD.md` here says how R5 builds it. The full upstream source is not stored in git; the packaged shared library `r5servo-0.8.0-6-x86_64.hpkg` is fetched by sha256 from a GitHub Release asset of servo-haiku. The package carries `documentation/packages/r5servo/THIRD_PARTY_NOTICES.txt` with the SPDX expression and every licence, copyright and NOTICE file of each crate and bundled C/C++ library, written by servo-haiku's `collect-servo-notices.py`, and `SOURCE_OFFER.txt`. License texts in this repository (servo-haiku has the same in its `LICENSES/`): `LICENSES/MPL-2.0.txt`, `LICENSES/FTL.txt`, `LICENSES/MIT.txt`, `LICENSES/Apache-2.0.txt`, `LICENSES/Apache-2.0-with-LLVM-exception.txt`, `LICENSES/ISC.txt`, `LICENSES/Unicode-3.0.txt`, `LICENSES/BSL-1.0.txt`, `LICENSES/CC0-1.0.txt`, `LICENSES/CDLA-Permissive-2.0.txt`, `LICENSES/Unlicense.txt`, `LICENSES/BSD-3-Clause.txt` and `LICENSES/Zlib.txt` (the generic texts, as Haiku ships them in `data/system/data/licenses`), and, as shipped by those crates, `LICENSES/adler2-0BSD.txt`, `LICENSES/bytemuck-Zlib.txt`, `LICENSES/arrayref-BSD-2-Clause.txt`, `LICENSES/alloc-no-stdlib-BSD-3-Clause.txt` and `LICENSES/aws-lc-OpenSSL-ISC.txt`.
+Location: the repository [servo-haiku](https://github.com/r5-operating-system/servo-haiku) (MIT wrapper, `Cargo.toml`, `Cargo.lock`, the patches and the build scripts), at the commit in `distro/servo/servo-haiku.ref`; `distro/servo/BUILD.md` here says how R5 builds it. The full upstream source is not stored in git; the packaged shared library (the `r5servo` package named in `distro/servo/r5servo.sha256`) is fetched by sha256 from a GitHub Release asset of servo-haiku. The package carries `documentation/packages/r5servo/THIRD_PARTY_NOTICES.txt` with the SPDX expression and every licence, copyright and NOTICE file of each crate and bundled C/C++ library, written by servo-haiku's `collect-servo-notices.py`, and `SOURCE_OFFER.txt`. License texts in this repository (servo-haiku has the same in its `LICENSES/`): `LICENSES/MPL-2.0.txt`, `LICENSES/FTL.txt`, `LICENSES/MIT.txt`, `LICENSES/Apache-2.0.txt`, `LICENSES/Apache-2.0-with-LLVM-exception.txt`, `LICENSES/ISC.txt`, `LICENSES/Unicode-3.0.txt`, `LICENSES/BSL-1.0.txt`, `LICENSES/CC0-1.0.txt`, `LICENSES/CDLA-Permissive-2.0.txt`, `LICENSES/Unlicense.txt`, `LICENSES/BSD-3-Clause.txt` and `LICENSES/Zlib.txt` (the generic texts, as Haiku ships them in `data/system/data/licenses`), and, as shipped by those crates, `LICENSES/adler2-0BSD.txt`, `LICENSES/bytemuck-Zlib.txt`, `LICENSES/arrayref-BSD-2-Clause.txt`, `LICENSES/alloc-no-stdlib-BSD-3-Clause.txt` and `LICENSES/aws-lc-OpenSSL-ISC.txt`.
 
-Servo 0.8.0, SpiderMonkey 153 (`mozjs_sys` 153.6.0-1), WebRender 0.70.1, Stylo 0.23.0, and related Mozilla/Servo crates (84 crates): Mozilla Public License 2.0 (MPL-2.0). Copyright Servo Project Developers, Mozilla Foundation, and contributors. Source offer: pinned crate versions (`engine/Cargo.lock`) and all R5 modifications (`patches/`) are published in servo-haiku; its `scripts/build-r5servo.sh` reproduces the patched trees from crates.io.
+Servo 0.9.0, SpiderMonkey 153 (`mozjs_sys` 153.8.0-0), WebRender 0.70.1, Stylo 0.25.0, and related Mozilla/Servo crates (83 crates): Mozilla Public License 2.0 (MPL-2.0). Copyright Servo Project Developers, Mozilla Foundation, and contributors. Source offer: pinned crate versions (`engine/Cargo.lock`) and all R5 modifications (`patches/`) are published in servo-haiku; its `scripts/build-r5servo.sh` reproduces the patched trees from crates.io.
 
 The other Rust crates are under permissive licences (MIT, Apache-2.0, BSD-3-Clause, BSD-2-Clause, ISC, Zlib, Unlicense, CC0-1.0, 0BSD, BSL-1.0, Unicode-3.0, CDLA-Permissive-2.0, Apache-2.0 WITH LLVM-exception). Where a crate offers a choice, R5 takes the permissive one: one crate is `MIT OR Apache-2.0 OR LGPL-2.1-or-later`, used under MIT. No crate is used under GPL, LGPL or AGPL.
 
@@ -77,6 +77,12 @@ wpa_supplicant 2.11, from haiku/wpa_supplicant commit `bdf3144`. Copyright 2002-
 Location: `distro/media/` `usb_midi`, `multi_audio`, `usb_audio`, the media server, and the media kit.
 
 The files stay Haiku's, MIT, copyright the authors named in each file. The added behavior is ported from RenkuOS commits `fe2de4aa60`, `cb61494f02`, `7405980fad`, `303b85eae5`, `bd571637d2`, `cf885a005b`, `8db4b0d1b4`, `8d3c445d68`, `428e08cd07`, `4b157fb134`, `bc165f5613`, `d1028141c2`, `cf12459a32`, `917e0e9e30`, `2aee4b6c3c`, `e95a210256`, `a842555ed6`, and `b3dc1212e4`. Authors: David Beckman, rations, and atomozero. The Roland cable table is facts about the hardware. No ALSA code is included. The product-name read and the playback pacing from an explicit feedback endpoint are the same ideas as the Media-OS `usb_audio` driver and are written on our file. The Haiku MIT headers stay. The R5 snippets in these files are MIT.
+
+### Desktop font and text fixes from RenkuOS
+
+Location: `distro/desktop/src/servers/app` (`Desktop.cpp`, `DesktopSettings.cpp`, `DesktopSettings.h`), `distro/app_server/font/FontCacheEntry.cpp`, and `distro/desktop/src/kits/interface` (`Window.cpp`, `TextView.cpp`, `textview_support/UndoBuffer.cpp`).
+
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commits `4147bce250` (#1229), `f39dfec79d` (#1231), `faebac4fc1` (#1232), `5b780e6053` (#1233), `5a1b4470b8` (#1255) and `9e006dea62` (#1230), copyright Ian (GitHub `idumych`). Those lines are in SPDX snippets with that copyright, MIT.
 
 ### PCI segments
 
@@ -117,6 +123,7 @@ air/OS (airos-works/haiku), copyright jmgasper, unless another author is named:
 - `e04ebcb285d3c54d8d7db73a34423c8bcb7173bd` fails control requests of a device that is going away, and a USB Ethernet adapter only clears a halt after a stall.
 - `fa1ebc8a74050bba0c373d95f6307b8b46784e67` resets a built-in device that takes no address, through ACPI, on x86.
 - `6d877da0572106eb647c47bd3ef568aa939c9251` lets a high-bandwidth isochronous endpoint send more than one packet per microframe. Co-Authored-By: Claude Fable 5.1.
+- `f05c40b74d08cb761f605a314da8a72f5142fdb8` does not clamp an xHCI root hub to 16 ports (`Hub.cpp`, issue #5261).
 
 `df92a69cdb633ebf70dcdd08d68ca8bed9f6a37c` and `c707b89ff80be4fdfa780637da5cf1d38167a46f` are copyright David Beckman. The first waits half a second for a USB object to go idle and panics only when it is still busy. The second writes a repeated transfer error at most once every tenth of a second. The two-second wait in the original note was not taken.
 
@@ -203,6 +210,11 @@ air/OS (airos-works/haiku), copyright jmgasper:
 Location: `distro/kernel/src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.cpp`.
 
 The file is Haiku's USB disk driver. Copyright the Haiku authors named in the file. License: MIT. One block is haiku-pi `d3cc8e3fd1` (star row 54): the I/O schedulers are deleted before the device lock is taken, and a removed disk's queued transfer returns at once. Copyright 2026 Witold Bołt. The snippet is MIT, like the file. The Haiku header stays.
+### Intel display driver (intel_extreme)
+
+Location: `distro/graphics/src/add-ons/kernel/drivers/graphics/intel_extreme/intel_extreme.cpp` and `intel_extreme_private.h`.
+
+The files are Haiku's Intel display driver. Copyright the Haiku authors named in the files. License: MIT. The blocks marked with Kevin Adams (RenkuOS) are the `intel_extreme` part of RenkuOS `dd4c1fd9c7` ("check user pointers and stop trusting shared graphics areas", co-authored by wainohito): a program cannot free the driver's own ring, cursor and overlay memory, and the vblank semaphore is not read back from the shared area. Copyright 2026 Kevin Adams. The snippets are MIT, like the files. The Haiku headers stay. `scripts/apply-intel-extreme.py` copies these files.
 ### BFS mount cleanup
 
 Location: `distro/kernel/src/add-ons/kernel/file_systems/bfs/Volume.cpp`.
@@ -460,16 +472,16 @@ Location: GitHub Release assets of this repository (tag `pkg-<name>-<version>`),
 | Piece | Project | License |
 |---|---|---|
 | `libglvnd` 1.7.0 (`libGL.so.1`) | NVIDIA, 2013 | MIT |
-| Mesa 25.3.6 llvmpipe (`libEGL_mesa.so.0`) and Lavapipe | Brian Paul and others | MIT |
+| Mesa 26.3.2 llvmpipe (`libEGL_mesa.so.0`) and Lavapipe | Brian Paul and others | MIT |
 | `libLLVM.so.21.1` only | University of Illinois at Urbana-Champaign, 2003-2025 | Apache-2.0 with LLVM exception |
 | Vulkan loader 1.4.367 | The Khronos Group Inc. R5 builds revision 2 and adds the view-surface lines. | Apache-2.0. `vulkan_r5.h` in the same package is MIT (R5OS Contributors, 2026). |
 | vulkaninfo 1.4.367 (`vulkan_tools`) | The Khronos Group Inc., Valve Corporation, LunarG, Inc., RasterGrid Kft. | Apache-2.0 |
 
 The LLVM license text shipped inside the runtime package is `LICENSES/Apache-2.0-with-LLVM-exception.txt`. These packages were not audited file by file. This is CPU drawing, not the graphics chip.
 
-The view-surface file in Lavapipe, `wsi_common_haiku.cpp`, is R5's own code, MIT, copyright 2026 R5OS Contributors. The same Mesa 25.3.6 build also ships RADV (`libvulkan_radeon.so`), Lavapipe and Zink. `src/amd/vulkan/radv_device.c` is SPDX MIT, copyright 2016 Red Hat and Bas Nieuwenhuizen, and says it is based in part on ANV, copyright 2015 Intel Corporation. `src/gallium/frontends/lavapipe/lvp_device.c` is MIT, copyright 2019 Red Hat. `src/gallium/drivers/zink/zink_context.c` is MIT, copyright 2018 Collabora Ltd. Mesa's `docs/license.rst` says the core is MIT and that individual files can differ. These three files were read. The packages were not audited file by file.
+The view-surface file in Lavapipe, `wsi_common_haiku.cpp`, is R5's own code, MIT, copyright 2026 R5OS Contributors. The same Mesa 26.3.2 build also ships RADV (`libvulkan_radeon.so`), Lavapipe and Zink. `src/amd/vulkan/radv_device.c` is SPDX MIT, copyright 2016 Red Hat and Bas Nieuwenhuizen, and says it is based in part on ANV, copyright 2015 Intel Corporation. `src/gallium/frontends/lavapipe/lvp_device.c` is MIT, copyright 2019 Red Hat. `src/gallium/drivers/zink/zink_context.c` is MIT, copyright 2018 Collabora Ltd. Mesa's `docs/license.rst` says the core is MIT and that individual files can differ. These three files were read. The same build also makes ANV, the Intel Vulkan driver (`libvulkan_intel.so`, package `mesa_anv`); `src/intel/vulkan/anv_device.c` is MIT, copyright 2015 Intel Corporation. The packages were not audited file by file.
 
-libdrm 2.4.124 is built in this tree and installed as `libdrm.so.2` and `libdrm_amdgpu.so.1`. `xf86drm.c` is MIT, copyright 1999 Precision Insight, Inc. and 2000 VA Linux Systems, Inc. `amdgpu/amdgpu.h` is MIT, copyright 2014 Advanced Micro Devices, Inc. `data/amdgpu.ids` ships unmodified. Its first lines are a syntax comment and `1.0.0`. They name no copyright holder. The libdrm tree was not audited file by file.
+libdrm 2.4.134 is built in this tree and installed as `libdrm.so.2` and `libdrm_amdgpu.so.1`. `xf86drm.c` is MIT, copyright 1999 Precision Insight, Inc. and 2000 VA Linux Systems, Inc. `amdgpu/amdgpu.h` is MIT, copyright 2014 Advanced Micro Devices, Inc. `data/amdgpu.ids` ships unmodified. Its first lines are a syntax comment and `1.0.0`. They name no copyright holder. The libdrm tree was not audited file by file.
 
 ### Manrope
 
@@ -501,6 +513,20 @@ Location: `distro/firmware/cirrus`, installed unmodified in `system/non-packaged
 | `halo_cspl_RAM_revB2_29.63.1.wmfw` (playback 6.61.1, release 29.63.1), four `cs35l41-dsp1-spk-prot-103c8a29-spkid*.bin`, four `cs35l41-dsp1-spk-cali-103c8a29-spkid*.bin` | Cirrus Logic, via linux-firmware (`gitlab.com/kernel-firmware/linux-firmware`). The wmfw and the prot bins are on that tree's main. The cali bins are from commit `9f47713653` (HP consumer laptops) and are not separate files on that main. | Cirrus Logic firmware agreement (`LICENSE.cirrus`) |
 
 The blobs are unmodified. On this ENVY (ACPI `CSC3551`, subsystem `103C8A31`, Windows config `CONF_0252`) they are the same bytes as the Windows driver `csaudioext`: the wmfw is `halo_cspl_RAM_revB2_29.63.1.wmfw`, and the `103C8A29_211103` tunings match spkid 0 or 1, left (`A0`) or right (`A1`), with `_cal` for the calibration bin. sha256: wmfw `c11cb3e25825c673a955a3519370ad77fbcd8bcf68808e8e34140a70caefcec4`, prot spkid0 l0 `119725a44103865c9f83283b6d7f82d7979db5a2ea943fe95b3efa58d7adec0b`, r0 `59c2e439ff12c78b355da6bfe91ce36ce4be9d5144e2e06af7e0108ac5a8796b`, spkid1 l0 `f99008ec0a9c50470e7fedcf31786a31664171b4ccc1a3e2bdd7bb0d6bf56e2d`, r0 `18636548a651ddf39e74c65bba738b9cd0c71c19c9fce6468c6cf094b286f934`, cali spkid0 l0 `5b927b28e587f42774f5949582b53f5f2399af3899ddc0fbf059ebeba62b9c91`, r0 `37a472da1dbcece7c9938cc09a2e8c186e2ae8080c7d31d394682b0586f701c5`, spkid1 l0 `0af356009cf503159e34ecbcfba28ce305afb040068c7ca5741cb53993148e9a`, r0 `a17badce983bfdce7f4773ddb14471224342452a22ef3ab64f9ef826ecfbdd5a`. Cirrus allows redistribution only complete and unmodified, only for use with Cirrus Logic semiconductor devices, and only with this agreement beside the files. This is not an open-source license. There is no source offer. The text is `distro/firmware/cirrus/LICENSE.cirrus`. The Windows diagnostic wmfw and `103C8A29_211103_diag.bin` are not in that publication and are not included. Cirrus Logic does not endorse R5.
+
+### Intel Bluetooth loader and firmware
+
+The Intel Bluetooth loader `bt_firmware` (`distro/bluetooth/bt_firmware`) and its hook in `bluetooth_server` (`distro/bluetooth/server/ControllerFirmware.cpp` and `.h`, and the setup thread in `DeviceManager::AddDevice()`) are from air/OS (`github.com/airos-works/haiku`), copyright 2026 Haiku, Inc., written by jmgasper. License: MIT. They are not relicensed. Commits: `4ba582512b3ab95535530ceaa08c8e4291993dc6` (the loader), `1c765e2802` (an Intel Reset and one more try after a failed download) and `224e784bc9` (the server runs `bt_firmware` before it opens a new controller), at air/OS `4236e95d9f52d9414368112a37276b124132160a`. The air/OS files say they follow the behaviour of Linux `btintel.c` (GPL-2.0-only): command numbers, file names and the order of the steps. air/OS does not say whether code was translated; R5 takes them on the same terms as `h2mediatek` and did not review them line by line against Linux.
+
+R5 changes, all MIT, in SPDX snippets: only the Intel half is taken (the Realtek parts of `bt_firmware` and its host test are left out, because `h2realtek` loads Realtek radios), the server logs to the syslog, and the Jamfile builds the Intel files only.
+
+Firmware: `distro/firmware/intel-bt`. Installed at `system/non-packaged/data/firmware/intel/` with `LICENCE.ibt-firmware`, on the regular and the minimum image.
+
+| Piece | Project | License |
+|---|---|---|
+| `ibt-19-0-4.sfi` (801412 bytes) and `ibt-19-0-4.ddc` (9 bytes), version `BT_Quasar_REL53843_22.180.2607.53843`, for the Intel AX201 (variant 19). The image adds linux-firmware's WHENCE links `ibt-19-0-0`, `-0-1`, `-0-3`, `-16-4`, `-32-0`, `-32-1`, `-32-4`, `-240-1` and `-240-4` (`.sfi` and `.ddc`) to these two files | Intel Corporation, via linux-firmware (gitlab.com/kernel-firmware/linux-firmware, commit `7d1d3d659ed51dc821c846aefa2fff66e988dca2`, fetched 12 Dec 2026) | `LICENCE.ibt-firmware` (`LicenseRef-LICENCE.ibt-firmware`) |
+
+The blobs are unmodified. sha256: `ibt-19-0-4.sfi` `2e6a2027b9eeb3aa94255f10752bb828077739104b8be6769c7500322edddfd6`, `ibt-19-0-4.ddc` `fe272982577efdc289cfe3e8bedafca607c0b7d6c9df1aab1880e22ef930d077`. Copyright 2014 Intel Corporation. Intel allows redistribution and use in binary form without modification, if the copyright notice and the disclaimer are reproduced in the documentation, and forbids using its name to endorse a product and any reverse engineering, decompilation or disassembly. `bt_firmware` reads the file headers and sends the file as it is. The licence also grants a limited patent licence for use with an operating system under an OSI-approved licence. This is not an open-source licence. The text is `LICENSES/LICENCE.ibt-firmware`. Intel does not endorse R5.
 
 ### Realtek RTL8761CU Bluetooth firmware
 

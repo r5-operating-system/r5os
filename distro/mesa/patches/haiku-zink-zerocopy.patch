@@ -1,3 +1,4 @@
+diff --git a/src/egl/drivers/haiku/egl_haiku.cpp b/src/egl/drivers/haiku/egl_haiku.cpp
 --- a/src/egl/drivers/haiku/egl_haiku.cpp
 +++ b/src/egl/drivers/haiku/egl_haiku.cpp
 @@ -33,6 +33,8 @@
@@ -9,7 +10,7 @@
  #include <fcntl.h>
  #include <sys/ioctl.h>
  #include <unistd.h>
-@@ -42,9 +43,17 @@
+@@ -42,9 +44,17 @@
  #include <string.h>
  #include <syslog.h>
  #include <sys/stat.h>
@@ -27,7 +28,7 @@
  // SPDX-SnippetEnd
  
  #include "eglconfig.h"
-@@ -65,6 +74,7 @@
+@@ -65,6 +75,7 @@
  // SPDX-SnippetBegin
  // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
  // SPDX-License-Identifier: MIT
@@ -35,7 +36,7 @@
  #include "util/u_inlines.h"
  #include "util/format/u_format.h"
  // SPDX-SnippetEnd
-@@ -158,17 +169,302 @@
+@@ -158,17 +169,302 @@ r5_gl_log(bool toSyslog, const char *format, ...)
  #define R5_PRESENT_SPARES 2
  #define R5_PRESENT_SAMPLES 4096
  #define R5_PRESENT_REPORT 10000000
@@ -338,7 +339,7 @@
  static bool
  r5_present_fail(struct r5_present *present, const char *why)
  {
-@@ -299,6 +596,27 @@
+@@ -299,6 +595,27 @@ r5_present_frame(struct hgl_buffer *buffer, struct pipe_context *pipe,
     bigtime_t start = system_time();
     uint32_t width = resource->width0;
     uint32_t height = resource->height0;
@@ -366,7 +367,7 @@
     struct pipe_transfer *transfer = NULL;
     const uint8_t *map = (const uint8_t *)pipe_texture_map(pipe, resource, 0,
        0, PIPE_MAP_READ, 0, 0, width, height, &transfer);
-@@ -336,6 +654,9 @@
+@@ -336,6 +653,9 @@ r5_present_attach(struct hgl_buffer *buffer, BitmapHook *hook)
     if (present == NULL)
        return false;
     present->hook = hook;
@@ -376,7 +377,7 @@
     buffer->present = r5_present_frame;
     buffer->present_data = present;
     return true;
-@@ -348,6 +664,7 @@
+@@ -348,6 +668,7 @@ r5_present_detach(struct hgl_buffer *buffer)
     struct r5_present *present = (struct r5_present *)buffer->present_data;
     if (present == NULL)
        return;

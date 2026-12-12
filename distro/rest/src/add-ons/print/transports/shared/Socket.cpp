@@ -7,6 +7,11 @@
  */
 
 #include <sys/socket.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <sys/time.h>
+// SPDX-SnippetEnd
 #include <netdb.h>
 #include <arpa/inet.h>
 
@@ -139,6 +144,19 @@ void Socket::open()
 				__error = true;
 			}
 		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// recv() waited for ever: a printer that took the connection and
+		// then stopped answering hung the job and the queue behind it.
+		if (__sock != -1) {
+			timeval timeout;
+			timeout.tv_sec = kSocketReadTimeout;
+			timeout.tv_usec = 0;
+			setsockopt(__sock, SOL_SOCKET, SO_RCVTIMEO, &timeout,
+				sizeof(timeout));
+		}
+// SPDX-SnippetEnd
 	}
 }
 
@@ -195,6 +213,18 @@ int Socket::read(char *buffer, int size, int flags)
 		else
 // SPDX-SnippetEnd
 		size = ::recv(__sock, buffer, size, flags);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (size < 0 && __layer == NULL
+			&& (errno == EAGAIN || errno == EWOULDBLOCK || errno == ETIMEDOUT)) {
+			snprintf(__error_msg, sizeof(__error_msg),
+				"the printer did not answer within %d seconds",
+				kSocketReadTimeout);
+			__error = true;
+			close();
+		} else
+// SPDX-SnippetEnd
 		if (size <= 0) {
 			sprintf(__error_msg, "recv failed. errno = %d", errno);
 			__error = true;

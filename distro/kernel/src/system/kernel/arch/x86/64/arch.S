@@ -340,3 +340,70 @@ FUNCTION(_arch_cpu_user_strlcpy):
 FUNCTION_END(_arch_cpu_user_strlcpy)
 
 // SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
+ * An MSR read or write that survives a #GP (issue #5259). The caller passes
+ * the current thread's fault_handler, as for _arch_cpu_user_memcpy():
+ * x86_64_general_protection_fault() moves the instruction pointer of a
+ * kernel #GP to that handler, so a refused MSR returns B_ERROR here instead
+ * of a panic. rdmsr and wrmsr change no register when they fault, and these
+ * functions keep no stack frame, so the error label returns to the caller.
+ * Use them through x86_read_msr_safe() and x86_write_msr_safe() in
+ * <arch/x86/r5_msr.h>.
+ */
+
+/* status_t _x86_read_msr_safe(uint32 msr, uint64* value,
+	void (**faultHandler)(void)) */
+FUNCTION(_x86_read_msr_safe):
+	movq	(%rdx), %r8
+	leaq	.L_read_msr_error(%rip), %rax
+	movq	%rax, (%rdx)
+	movq	%rdx, %r9
+
+	movl	%edi, %ecx
+	rdmsr
+	shlq	$32, %rdx
+	movl	%eax, %eax
+	orq		%rdx, %rax
+	movq	%rax, (%rsi)
+
+	movq	%r8, (%r9)
+	xorl	%eax, %eax
+	ret
+
+.L_read_msr_error:
+	movq	%r8, (%r9)
+	movq	$0, (%rsi)
+	movq	$-1, %rax	/* B_ERROR */
+	ret
+FUNCTION_END(_x86_read_msr_safe)
+
+
+/* status_t _x86_write_msr_safe(uint32 msr, uint64 value,
+	void (**faultHandler)(void)) */
+FUNCTION(_x86_write_msr_safe):
+	movq	(%rdx), %r8
+	leaq	.L_write_msr_error(%rip), %rax
+	movq	%rax, (%rdx)
+	movq	%rdx, %r9
+
+	movl	%edi, %ecx
+	movl	%esi, %eax
+	movq	%rsi, %rdx
+	shrq	$32, %rdx
+	wrmsr
+
+	movq	%r8, (%r9)
+	xorl	%eax, %eax
+	ret
+
+.L_write_msr_error:
+	movq	%r8, (%r9)
+	movq	$-1, %rax	/* B_ERROR */
+	ret
+FUNCTION_END(_x86_write_msr_safe)
+// SPDX-SnippetEnd
