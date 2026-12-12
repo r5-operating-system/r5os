@@ -24,9 +24,11 @@ mkdir -p "$DL"
 # packages, so a rewrite with the same bytes remade all 10 system packages
 # and the image on every build (7 Dec 2026). A real change still gets a new
 # time and is built again.
-# package_repo leaves hpkg_repo_header.reserved1 (bytes 45 to 48)
-# uninitialized, so two writes of the same repository differ only there;
-# those four bytes are not compared.
+# package_repo left hpkg_repo_header.reserved1 (bytes 45 to 48)
+# uninitialized, so two writes of the same repository differed only there;
+# those four bytes are not compared. R5's RepositoryWriterImpl.cpp sets
+# them to 0 since #4968; the skip stays while a worktree without that fix
+# can still build the old package_repo in the shared tree.
 r5_replace_if_changed() {
 	if [[ -f "$2" ]] && [[ "$(stat -c %s "$1")" == "$(stat -c %s "$2")" ]] \
 			&& cmp -l "$1" "$2" | awk '$1 < 45 || $1 > 48 { d = 1 } END { exit d }'; then

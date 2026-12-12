@@ -76,7 +76,10 @@ BUILD_ID = re.compile(r"^[0-9]+-[0-9]{8}T[0-9]{6}$")
 KEY_HEX = re.compile(r"^[0-9a-f]{64}$")
 # Haiku package names hold no "-": a file is "<name>.hpkg" (as the jam
 # build leaves it) or "<name>-<version>-<revision>-<arch>.hpkg".
-PACKAGE_NAME = re.compile(r"^[a-z0-9_]{1,200}$")
+# A Haiku package name (no "-", "/", "<", ">", "=", "!" or white space,
+# BPackageInfo) that can start a package file name, as the update service
+# checks it: "libavif1.0" is one.
+PACKAGE_NAME = re.compile(r"^[A-Za-z0-9_~+][A-Za-z0-9_.~+]{0,199}$")
 
 
 def die(message: str) -> None:

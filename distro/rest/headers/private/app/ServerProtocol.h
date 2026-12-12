@@ -440,6 +440,14 @@ enum {
 	AS_R5_SET_WINDOW_TRANSITION,
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A system font changed (#5284): the Desktop tells every program
+	// B_FONTS_UPDATED, once for a row of changes.
+	AS_R5_SYSTEM_FONTS_CHANGED,
+// SPDX-SnippetEnd
+
 	AS_LAST_CODE
 };
 
