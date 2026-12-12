@@ -15,6 +15,16 @@
 #include <stdio.h>
 #include <string.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "intel_gpu.h"
+#include "r5_gpu_backend.h"
+#include "r5_gpu_checks.h"
+
+#include <driver_settings.h>
+// SPDX-SnippetEnd
+
 #include <AGP.h>
 #include <KernelExport.h>
 #include <OS.h>
@@ -226,6 +236,19 @@ const struct supported_device {
 int32 api_version = B_CUR_DRIVER_API_VERSION;
 
 char* gDeviceNames[MAX_CARDS + 1];
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// I2b: the R5 GPU interface of the first device, /dev/gpu/intel_extreme/0
+// (docs/design/INTEL-GPU-PLAN.md, intel_gpu_r5.cpp)
+extern "C" void r5_gpu_init();
+extern "C" void r5_gpu_uninit();
+extern device_hooks gR5GpuHooks;
+static const char* sR5Published[MAX_CARDS + 2];
+static char* sR5GpuName = NULL;
+bool gIntelGpuNode = false;
+// SPDX-SnippetEnd
+
 intel_info* gDeviceInfo[MAX_CARDS];
 pci_module_info* gPCI;
 agp_gart_module_info* gGART;
@@ -354,6 +377,12 @@ extern "C" const char**
 publish_devices(void)
 {
 	CALLED();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (sR5Published[0] != NULL)
+		return sR5Published;
+// SPDX-SnippetEnd
 	return (const char**)gDeviceNames;
 }
 
@@ -454,6 +483,48 @@ init_driver(void)
 
 	gDeviceNames[found] = NULL;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// No render node unless the first device is in the GPU table and the
+	// settings say intel_kernel true and gpu_render true; "gpu false" is the
+	// opt-out, as on radeon_hd. Every Intel row is below release-supported,
+	// so both switches stay opt-in.
+	if (found > 0) {
+		const intel_gpu_device* device
+			= intel_gpu_find_device(gDeviceInfo[0]->pci->device_id);
+		void* settings = load_driver_settings("intel_extreme");
+		int optOut = settings != NULL
+			&& !get_driver_boolean_parameter(settings, "gpu", true, true);
+		bool kernel = settings != NULL
+			&& get_driver_boolean_parameter(settings, "intel_kernel", false,
+				true);
+		if (device != NULL) {
+			r5_gpu_set_level(device->r5_level, optOut);
+			int render = r5_gpu_switch_named(settings, "gpu_render");
+			if (kernel && render && !optOut) {
+				sR5GpuName = strdup("gpu/intel_extreme/0");
+				if (sR5GpuName != NULL) {
+					r5_gpu_init();
+					int32 n = 0;
+					for (; gDeviceNames[n] != NULL; n++)
+						sR5Published[n] = gDeviceNames[n];
+					sR5Published[n] = sR5GpuName;
+					sR5Published[n + 1] = NULL;
+					gIntelGpuNode = true;
+				}
+			}
+		}
+		if (settings != NULL)
+			unload_driver_settings(settings);
+		if (kernel && !gIntelGpuNode) {
+			dprintf("intel_kernel: no render node (%s)\n", device == NULL
+				? "device not in the GPU table" : optOut ? "gpu false"
+				: "gpu_render is not true");
+		}
+	}
+// SPDX-SnippetEnd
+
 	if (found == 0) {
 		mutex_destroy(&gLock);
 		put_module(B_AGP_GART_MODULE_NAME);
@@ -469,6 +540,17 @@ extern "C" void
 uninit_driver(void)
 {
 	CALLED();
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (gIntelGpuNode)
+		r5_gpu_uninit();
+	gIntelGpuNode = false;
+	free(sR5GpuName);
+	sR5GpuName = NULL;
+	sR5Published[0] = NULL;
+// SPDX-SnippetEnd
 
 	mutex_destroy(&gLock);
 
@@ -494,6 +576,13 @@ find_device(const char* name)
 		if (!strcmp(name, gDeviceNames[index]))
 			return &gDeviceHooks;
 	}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (sR5GpuName != NULL && !strcmp(name, sR5GpuName))
+		return &gR5GpuHooks;
+// SPDX-SnippetEnd
 
 	return NULL;
 }

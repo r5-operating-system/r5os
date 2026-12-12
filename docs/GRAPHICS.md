@@ -346,6 +346,18 @@ Every GT register write Linux makes from probe to its first fence, against R5's 
 | Other engines started (`bcs0`, `vcs0`, `vecs0`) | Not started | Not needed for the fence |
 | Driver keeps GT interrupts on | GT interrupts off after the test | No waiter after the test; I2b turns them on with the render node |
 
+## Intel GPU interface on Gen 9 (draft)
+
+Step I2b of `docs/design/INTEL-GPU-PLAN.md`: the R5 GPU interface on the Intel render engine, `intel_extreme/intel_gpu_r5.cpp`, built on the I1b fence and the vendor-neutral core of I2a. Opt-in on every Intel GPU: the node `/dev/gpu/intel_extreme/0` is published only when `/boot/system/settings/kernel/drivers/intel_extreme` says `intel_kernel true` and `gpu_render true` (and not `gpu false`), and only for a device in `intel_gpu_device.cpp`'s table. `intel_kernel` turns `intel_fence` and `intel_ring` on with it. Every Intel row is below release-supported, so the log says `gpu not available: not release-supported` and every switch stays opt-in. Not tested on hardware yet.
+
+- **Address spaces.** Each file gets its own 4-level PPGTT (scratch chain per space, as Linux `gen8_ppgtt`; unmapped addresses read 0 and writes go nowhere, because Gen 9 has no recoverable page fault) and its own logical ring context with an 8-page ring in the GGTT. Up to 64 spaces; the hardware ID the core sees is the slot + 1. Context and ring are written through a kernel-only write-back mapping, never the aperture (SMAP).
+- **Submission.** CS_SUBMIT writes one request into the file's ring: a TLB-invalidating PIPE_CONTROL, each batch with `MI_BATCH_BUFFER_START_GEN8 | BIT(8)` (PPGTT, unprivileged), then a PIPE_CONTROL that writes the 64-bit global sequence to the space's slot in the backend's fence page, and a user interrupt. Only ELSP port 0 is used; a context goes in when the CSB says the engine is idle. `user_seen` is the highest sequence below which every request finished, so completion can be out of order between spaces without a job retiring early.
+- **Interrupts.** With the interface on, the user interrupt and the context-switch interrupt wake the core's retire thread; forcewake stays held (RC6 stays off).
+- **GET_INFO.** vendor 0x8086, no VRAM, VA 0x1000 to 2^48, `timestamp_hz` from `CTC_MODE` (i915 `gen9_read_clock_frequency`: 12 MHz on the X1), and the Intel block (`r5_gpu_intel_info`, the same header as I3a): graphics 90, LLC, MOCS gen9, slices, subslices and EUs from `FUSE2` and `EU_DISABLE`, one render engine.
+- **Stage P on Intel.** With `gpu_selftest true`: p1 a store through the PPGTT, p2 a copy, p3 an unmapped read (0 from the scratch page), p4 the same address in a second space, p5 two spaces at once. `r5-gpu-selftest` uses the Intel node when there is no radeon_hd node: render node, bo (`r5-gpu-isolation store`), P, and with `gpu_isolation_test true` isolation, kill and pair.
+- **Hang.** The core's watchdog (10 s) and hang policy: `reset_mode2` is the GT reset of I1b, `restart` the I1b start again with every context image rebuilt (page tables kept), `selftest` the I1b fence. Every file with a context at that moment is lost, as on AMD.
+- **Stop.** `intel_extreme_uninit()` stops the interface before the fence backend: the files are lost, the engine is reset, then the context memory is freed. The core stays lost until the next start of the driver.
+
 ## Known GFX9 differences
 
 `MC_VM_MX_L1_TLB_CNTL` keeps `ECO_BITS`. Linux writes 0 in those bits. The boot that landed the fence left the register at `0x3d59`, so those bits stay.
