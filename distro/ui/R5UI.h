@@ -29,6 +29,7 @@
 
 
 class BBitmap;
+class BMenuField;
 class BMessage;
 class BView;
 
@@ -152,5 +153,17 @@ void r5_fill_round_rect(BView* view, BRect rect, float xRadius,
 void r5_fill_ellipse(BView* view, BRect rect);
 void r5_fill_ellipse(BView* view, BPoint center, float xRadius,
 	float yRadius);
+
+// Added 12 Dec 2026 (#5321). Makes the rect a BMenuField gives the control
+// look for its frame (its menu bar's frame plus BMenuField's margin) height
+// tall, in BRect units, so the menu lines up with a text field beside it:
+// pass the field's height less its frame insets
+// (BAppearanceKit::BTextField::GetFrameInsets()). The menu bar's item
+// margins grow by the same amount above and below the label, so the label
+// stays in the middle. A menu field already that tall or taller is left as
+// it is. Call it after the menu field has its menu and font, before it is
+// laid out; placing both views in the same row (B_ALIGN_VERTICAL_CENTER)
+// stays the caller's.
+void r5_menu_field_set_frame_height(BMenuField* field, float height);
 
 #endif
