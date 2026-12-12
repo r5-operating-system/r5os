@@ -452,6 +452,9 @@ PrintServerApp::_R5HandleAdmin(BMessage* request,
 			return _R5PausePrinter(request->GetString("name", ""),
 				request->GetBool("paused", true));
 
+		case R5_PSRV_TRUST_CERTIFICATE:
+			return _R5TrustCertificate(request->GetString("name", ""));
+
 		case R5_PSRV_SET_DRIVER:
 		{
 			BString name = request->GetString("name", "");
@@ -741,6 +744,34 @@ PrintServerApp::_R5PausePrinter(const BString& name, bool paused)
 			: (written < 0 ? (status_t)written : B_ERROR);
 	}
 	folder.RemoveAttr(R5_PSRV_PRINTER_ATTR_PAUSED);
+	HandleSpooledJobs();
+	return B_OK;
+}
+
+
+/*!	An ipps:// printer showed another certificate than the first time
+	(ipp_tls_connect()), and an administrator trusts the new one.
+*/
+status_t
+PrintServerApp::_R5TrustCertificate(const BString& name)
+{
+	if (!valid_printer_name(name) || !printer_exists(name.String()))
+		return B_BAD_VALUE;
+	BNode folder(BPath(printers_path().String(), name.String()).Path());
+	status_t status = folder.InitCheck();
+	if (status != B_OK)
+		return status;
+	BString fingerprint;
+	if (folder.ReadAttrString(R5_PSRV_PRINTER_ATTR_CERT_NEW, &fingerprint)
+			!= B_OK || fingerprint.IsEmpty()) {
+		return B_ENTRY_NOT_FOUND;
+	}
+	status = folder.WriteAttrString(R5_PSRV_PRINTER_ATTR_CERT, &fingerprint);
+	if (status != B_OK)
+		return status;
+	folder.RemoveAttr(R5_PSRV_PRINTER_ATTR_CERT_NEW);
+	syslog(LOG_NOTICE, "print_server: new TLS certificate of %s trusted\n",
+		name.String());
 	HandleSpooledJobs();
 	return B_OK;
 }

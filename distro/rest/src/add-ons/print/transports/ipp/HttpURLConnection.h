@@ -111,6 +111,14 @@ public:
 
 	const char *getLastError() const;
 	void setLastError(const char *);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The printer's folder, for ipps://: the certificate the printer showed
+	// the first time is kept there, and a changed one is refused
+	// (ipp_tls_connect()). Without a folder nothing is kept or compared.
+	void setPrinterFolder(const char *folder);
+// SPDX-SnippetEnd
 
 protected:
 	bool connected;
@@ -135,6 +143,8 @@ private:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	string __printer_folder;
+
 	// The body of a chunked reply, decoded. While it is set,
 	// getInputStream() reads from it instead of from the socket.
 	istream *__body;
