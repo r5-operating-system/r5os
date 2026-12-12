@@ -67,6 +67,7 @@ SECTIONS = {
                               "FreeType (bundled in Servo)"],
     "wpa_supplicant": ["wpa_supplicant"],
     "USB audio and MIDI behavior from RenkuOS": ["RenkuOS", "Haiku"],
+    "Desktop font and text fixes from RenkuOS": ["RenkuOS", "Haiku"],
     "PCI segments": ["Haiku", "R5 Operating System"],
     "Fault signal": ["haiku-pi", "Haiku"],
     "Exited thread stack": ["haiku-pi", "Haiku"],
@@ -109,6 +110,8 @@ SECTIONS = {
     "Manrope": ["Manrope"],
     "MediaTek MT7921 firmware": ["MediaTek MT7921 firmware"],
     "Cirrus CS35L41 speaker firmware": ["Cirrus CS35L41 speaker firmware"],
+    "Intel Bluetooth loader and firmware": ["air/OS",
+        "Intel Bluetooth firmware"],
     "Realtek RTL8761CU Bluetooth firmware": [
         "Realtek RTL8761CU Bluetooth firmware"],
     "FreeBSD rtlbtfw": ["Realtek Bluetooth loader tables"],

@@ -482,14 +482,17 @@ InstallWindow::_BuildAccount()
 	fStrengthHint = hint_text("hint", BPasswordStrengthBar::HintFor(0));
 
 	BView* passwordColumn = new BView("passwordColumn", 0);
-	// The field's frame sits inside its focus ring, 2 mockup pixels in on
-	// each side (draw_field_frame() in libr5ui); the bar is inset the same,
-	// so it starts and ends with the frame.
+	// The field's frame sits inside its focus ring: the frame inset plus
+	// the ring's outer pixel, which the control look draws inside the
+	// frame rect (libr5ui, #5321). The bar is inset the same, so it starts
+	// and ends with the frame.
+	float frameLeft, frameRight;
+	fPasswordField->GetFrameInsets(&frameLeft, NULL, &frameRight, NULL);
 	BLayoutBuilder::Group<>(passwordColumn, B_VERTICAL, 0)
 		.Add(fPasswordField)
 		.AddStrut(install_px(6))
 		.AddGroup(B_HORIZONTAL, 0)
-			.SetInsets(install_px(2), 0, install_px(2), 0)
+			.SetInsets(frameLeft + 1, 0, frameRight + 1, 0)
 			.Add(fStrength)
 		.End()
 		.AddStrut(install_px(4))

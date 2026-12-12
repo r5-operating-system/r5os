@@ -40,6 +40,7 @@
 				<li><a href="#usb-speed">B_USB_IOCTL_GET_DEVICE_SPEED</a> &mdash; Asks at which speed a USB device runs.</li>
 				<li><a href="#efi">EFI variables for drivers</a> &mdash; Lets a kernel driver read UEFI variables.</li>
 				<li><a href="#ports">Ports</a> &mdash; Only the owner, the maker or uid 0 may read, close or delete a port.</li>
+				<li><a href="#futex">r5_futex_wait() and r5_futex_wake()</a> &mdash; Waits on a memory word and wakes the threads waiting on it.</li>
 			</ul>
 		</nav>
 
@@ -512,6 +513,47 @@ efi_module_info* efi;
 			underneath is private. A message written from fewer bytes than its size no longer hands the reader
 			leftover kernel memory either.</p>
 			<p>Added 9 Dec 2026. The design is in <code class="inline">docs/KERNEL.md</code>, "Ports".</p>
+		</section>
+
+		<!-- futex -->
+		<section class="entry" id="futex">
+			<div class="entry-header"><h2>r5_futex_wait() and r5_futex_wake()</h2><span class="kind">Kernel Kit</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;R5Futex.h&gt;</td></tr>
+				<tr><th>Library</th><td>libroot.so</td></tr>
+				<tr><th>For</th><td>Applications and libraries</td></tr>
+			</table>
+
+			<p>A futex: a thread sleeps while an <code class="inline">int32</code> still holds the value it saw, and
+			another thread changes the word and wakes it. It is the building block for your own locks, fences and
+			one-shot events when a semaphore per object is too heavy. The word is yours; the kernel only compares
+			it. Always read the word again after the wait returns.</p>
+
+			<div class="member"><div class="sig">status_t r5_futex_wait(int32* address, int32 value, uint32 flags, bigtime_t timeout);</div>
+				<p>Sleeps while <code class="inline">*address == value</code>. Returns <code class="inline">B_OK</code>
+				after a wake, <code class="inline">B_WOULD_BLOCK</code> at once when the word holds another value,
+				<code class="inline">B_TIMED_OUT</code>, <code class="inline">B_INTERRUPTED</code>,
+				<code class="inline">B_BAD_ADDRESS</code> or <code class="inline">B_BAD_VALUE</code>. The flags are those of
+				<code class="inline">acquire_sem_etc()</code>: 0, <code class="inline">B_RELATIVE_TIMEOUT</code> or
+				<code class="inline">B_ABSOLUTE_TIMEOUT</code>, plus <code class="inline">R5_FUTEX_SHARED</code> for a word
+				in an area that more teams map.</p></div>
+
+			<div class="member"><div class="sig">int32 r5_futex_wake(int32* address, int32 count, uint32 flags);</div>
+				<p>Wakes up to <code class="inline">count</code> waiters (<code class="inline">INT32_MAX</code> for all)
+				and returns how many it woke. Change the word first, then wake.</p></div>
+
+<pre class="code"><span class="c">// a one-shot event: 0 is not set, 1 is set</span>
+<span class="k">void</span> wait_event(int32* event)
+{
+	<span class="k">while</span> (atomic_get(event) == 0)
+		r5_futex_wait(event, 0, 0, 0);
+}
+
+<span class="k">void</span> set_event(int32* event)
+{
+	atomic_set(event, 1);
+	r5_futex_wake(event, INT32_MAX, 0);
+}</pre>
 		</section>
 	</main>
 </div>
