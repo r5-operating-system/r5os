@@ -72,6 +72,7 @@ intel_gpu_fence_start(intel_info& info)
 	gpu->info = &info;
 	gpu->device = device;
 	gpu->fence_sem = create_sem(0, "intel fence");
+	gpu->cpu_area = -1;
 
 	status_t status = intel_allocate_memory(info,
 		INTEL_GPU_PAGE_COUNT * B_PAGE_SIZE, 0, B_APERTURE_NEED_PHYSICAL,
@@ -84,6 +85,31 @@ intel_gpu_fence_start(intel_info& info)
 		return status;
 	}
 	gpu->ggtt = gpu->base - info.aperture_base;
+
+	// The kernel's own view of these pages. intel_gart maps the aperture
+	// with user access for the accelerant, so writing through gpu->base
+	// faults under SMAP (X1 stick, 12 Dec 2026). Write-back, as Linux maps
+	// rings and contexts on a GPU with a last-level cache
+	// (i915_coherent_map_type() -> I915_MAP_WB); the GGTT entries use PAT
+	// index 0 (write-back, LLC), so the GPU snoops the CPU caches. It is
+	// also the type of the kernel's own map of this RAM, so no alias of
+	// another memory type exists.
+	void* cpu = NULL;
+	gpu->cpu_area = map_physical_memory("intel gpu backend",
+		gpu->physical, INTEL_GPU_PAGE_COUNT * B_PAGE_SIZE,
+		B_ANY_KERNEL_ADDRESS | B_WRITE_BACK_MEMORY,
+		B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA, &cpu);
+	if (gpu->cpu_area < B_OK) {
+		status = gpu->cpu_area;
+		INTEL_GPU_LOG("no kernel mapping of the pages (%s)\n",
+			strerror(status));
+		INTEL_GPU_LOG("result FAIL\n");
+		intel_free_memory(info, gpu->base);
+		delete_sem(gpu->fence_sem);
+		delete gpu;
+		return status;
+	}
+	gpu->cpu = (addr_t)cpu;
 	info.render_gpu = gpu;
 
 	INTEL_GPU_LOG("%s (0x%04x, graphics version %u): %d pages at GGTT 0x%08"
@@ -208,6 +234,7 @@ intel_gpu_fence_stop(intel_info& info)
 	intel_gpu_forcewake_put(*gpu);
 
 	info.render_gpu = NULL;
+	delete_area(gpu->cpu_area);
 	intel_free_memory(info, gpu->base);
 	delete_sem(gpu->fence_sem);
 	delete gpu;
