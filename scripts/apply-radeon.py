@@ -38,16 +38,13 @@ FILES = (
     "src/add-ons/accelerants/radeon_hd/common/r5_gfx9_firmware.h",
     "src/add-ons/accelerants/radeon_hd/common/r5_vm.h",
     "src/add-ons/accelerants/radeon_hd/common/r5_cs.h",
-    "src/add-ons/accelerants/radeon_hd/common/r5_log.h",
     "src/add-ons/accelerants/radeon_hd/common/r5_stage_p.h",
     "src/add-ons/accelerants/radeon_hd/common/r5_hang_ib.h",
     "src/add-ons/accelerants/radeon_hd/common/r5_stage_r1.h",
     "src/add-ons/accelerants/radeon_hd/common/r5_gc9_regs.h",
     "src/add-ons/accelerants/radeon_hd/common/r5_inv_range.h",
     "src/add-ons/accelerants/radeon_hd/common/r5_vm_size.h",
-    "src/add-ons/accelerants/radeon_hd/common/r5_pasid.h",
     "src/add-ons/accelerants/radeon_hd/common/r5_vmid.h",
-    "src/add-ons/accelerants/radeon_hd/common/r5_defer.h",
     "src/add-ons/accelerants/radeon_hd/common/r5_agp.h",
     "src/add-ons/accelerants/radeon_hd/Jamfile",
     "src/add-ons/accelerants/radeon_hd/clearstate_defs.h",
@@ -78,6 +75,11 @@ FILES = (
     "headers/private/r5gpu/r5_vram_pool.h",
     # M11 step 3b: the sharing logic (r5_share.h), host-tested.
     "headers/private/r5gpu/r5_share.h",
+    # Intel GPU plan, step I2a: the vendor-neutral headers of the GPU core.
+    "headers/private/r5gpu/r5_gpu_book.h",
+    "headers/private/r5gpu/r5_log.h",
+    "headers/private/r5gpu/r5_pasid.h",
+    "headers/private/r5gpu/r5_defer.h",
     "src/add-ons/kernel/drivers/graphics/radeon_hd/Jamfile",
     "src/add-ons/kernel/drivers/graphics/radeon_hd/radeon_hd_private.h",
     "headers/private/graphics/radeon_hd/radeon_hd.h",
@@ -107,6 +109,17 @@ FILES = (
     # M12 step 5: offscreen BBitmap views and Sync().
     "src/bin/r5-offscreen-test/Jamfile",
     "src/bin/r5-offscreen-test/r5-offscreen-test.cpp",
+)
+
+
+# Step I2a moved these to headers/private/r5gpu. A copy left at the old
+# path by an earlier apply would still be found first by the radeon_hd
+# Jamfile's SEARCH_SOURCE, so the GPU core would not be built from the
+# moved header. The apply removes that copy; removing it twice is a no-op.
+RETIRED = (
+    "src/add-ons/accelerants/radeon_hd/common/r5_log.h",
+    "src/add-ons/accelerants/radeon_hd/common/r5_pasid.h",
+    "src/add-ons/accelerants/radeon_hd/common/r5_defer.h",
 )
 
 
@@ -328,6 +341,11 @@ def main() -> None:
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, destination)
         print(f"copied {relative}")
+    for relative in RETIRED:
+        old = haiku / relative
+        if old.is_file():
+            old.unlink()
+            print(f"removed {relative}")
     hook_gfxinfo(haiku)
 
 

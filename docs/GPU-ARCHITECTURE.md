@@ -303,7 +303,7 @@ The work, after M4 on AMD:
 | I0 | Boot R5 on the X1 Carbon | The PCI IDs of GPU, Wi-Fi and audio are recorded; what `intel_extreme` and the Wi-Fi driver do is recorded | done (11 Dec 2026, stick 1) |
 | T, K | The Linux reference trace on the X1; Mesa 26 checked and ANV's calls mapped | The trace folder; the mapping table in the plan | K done on paper (Mesa 26.3.2 still takes `9b41` in ANV). T recorded on 11 Dec 2026 (`generated/trace-x1-gpu-1`: mmiotrace of i915, `enable_guc=0`, ANV `CML GT2` with `vkcube` on the display), decoded into the plan's step T |
 | I1 | Intel ring and fence in `intel_extreme` (I1a: the driver copied into `distro/`, the legacy ring off, #5280) | A batch buffer writes a known value and a fence lands, opt-in like `gfx9_ring` | open |
-| I2 | The R5 GPU interface on Intel (I2a: the common core made vendor-neutral, proven unchanged on the 5625U) | The common calls work unchanged; an Intel vendor block in `GET_INFO` | open |
+| I2 | The R5 GPU interface on Intel (I2a: the common core made vendor-neutral, proven unchanged on the 5625U) | The common calls work unchanged; an Intel vendor block in `GET_INFO` | open. I2a written (11 Dec 2026, see "The common core and the vendor" below), not booted yet |
 | I3 | The i915 front end in the R5 DRM library, and ANV (I3a: the front end, host-tested 11 Dec 2026) | `vulkaninfo` names the Intel GPU; VulkanTeapot draws through ANV | open (#5262) |
 | I4–I8 | Reset, stop at shutdown, power, the desktop on ANV, default | "From opt-in to default" for `9b41` | not in the plan's scope until the owner decides (the plan's decision 3, 11 Dec 2026) |
 
@@ -323,7 +323,7 @@ R5 provides everything around that.
 | # | Part | What it does |
 |---|---|---|
 | 1 | **The backend interface** | The table of vendor ops (`r5_gpu_backend.h`). Each op has a written contract: what it must do, what it may do, its error codes, and whether it is required or optional. Required ops are checked once at attach. The interface is additive, like the R5 GPU interface. |
-| 2 | **The common core** | Everything that is not hardware: clients, buffers, sync objects, jobs, the VMID allocator, limits, user-memory copies under SMAP, faults, the watchdog. A backend never touches user memory itself. |
+| 2 | **The common core** | Everything that is not hardware: clients, buffers, sync objects, jobs, which file owns which address space, limits, user-memory copies under SMAP, faults, the watchdog. A backend never touches user memory itself. |
 | 3 | **The device passport from data** | Values come from the hardware or a handover (IP discovery, firmware headers, ATOM), not from code. A new chip of a known generation is one row in the device table. |
 | 4 | **A template backend** | A backend that emulates a GPU on the CPU and implements every op. It is the starting point for a new driver, and it lets the core and the conformance tests run without hardware, also in QEMU. |
 | 5 | **Conformance tests** | The self-test stages (buffers, the packet stage, the memory stage, isolation, the kill test, two programs at once), made vendor-neutral so that they run on any backend. Later a subset of the Vulkan conformance tests. A backend is "conformant" when these pass. |
@@ -332,6 +332,16 @@ R5 provides everything around that.
 | 8 | **One front end per vendor in the R5 DRM library** | The translation from a Mesa driver's Linux calls (RADV, ANV, NVK, Turnip, Panfrost and others) to the R5 GPU interface, with a table that documents each mapping. Mesa stays unchanged. |
 | 9 | **The porting guide** | The steps R5 took on the 5625U, as a checklist with the test that proves each step: start the GPU, first fence, interrupt, GART, address space, user submit, the Mesa driver, presentation. |
 | 10 | **Clear licences** | The interface header, the R5 DRM library, the common core and the backend interface are MIT. A backend is MIT (see "Licensing"). |
+
+**The common core and the vendor** (Intel plan step I2a, 11 Dec 2026). The core (`r5gpu/`) includes no header of a vendor driver; `scripts/check-pr-policy.py` check `gpu-core-neutral` fails a pull request that adds one. What is vendor-neutral and used by the core lives in `headers/private/r5gpu` (`r5_gpu_book.h`: the per-file memory limits, the file-tree count and the fence-context counter; `r5_log.h`, `r5_pasid.h`, `r5_defer.h`). The vendor decides, through entries at the end of `r5_gpu_backend_ops`:
+
+- the log prefix (`log_prefix`; `radeon_hd` on AMD, so the AMD log is unchanged);
+- the VA layout (`va_fits`) and the job-buffer rules (`ib_span`, and `ib_children` for the chained buffers the CPU cache flush follows: PM4 `INDIRECT_BUFFER` on AMD);
+- a file's own page table and where its pages come from (`file_vm_create`, `file_vm_destroy`, `vm_pages`; on AMD 1024 pages from the VRAM reserve);
+- the hardware IDs of address spaces (`as_shared_id`, `as_bind`, `as_unbind`, `as_release`, `as_busy_until`, `as_after_reset`; VMID 1 and the VMID 2–15 allocator on AMD);
+- what is logged when the ring has no room (`room_debug`), the interrupt counters (`ih_counts`), and how many page-table pages an address space can hold (`vm_capacity`, for the "page table pool full" line).
+
+The core holds a page table only as an opaque pointer. The vendor driver also supplies `gpu_cache_log_settings()`, which reads its own settings file, publishes the render node (`gpu/radeon_hd/0`), and fills the table. The GPU lock is Haiku's graphics benaphore (`headers/private/graphics/common/benaphore.h`), the same lock as the `lock.h` of each driver.
 
 **Phases:**
 1. **Within M5 and M6** (partly done): write the op contracts (required and optional), make the self-test stages vendor-neutral, and finish the diagnostic standard.
