@@ -1,0 +1,18 @@
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Free's own page "Email Free : comment ajouter mon compte email Free dans
+// mon application de messagerie ?" (assistance.free.fr/articles/609, read 12
+// Dec 2026): IMAP imap.free.fr 993 SSL, POP pop.free.fr 995 (POP3 SSL), SMTP
+// smtp.free.fr 587 STARTTLS with authentication. The user name is the full
+// address. "SSL" 2 is STARTTLS (ReadMe).
+resource(1, "POP Server") "pop.free.fr";
+resource(2, "IMAP Server") "imap.free.fr";
+resource(3, "SMTP Server") "smtp.free.fr";
+resource(4, "POP Authentication") 1;
+resource(5, "SMTP Authentication") 1;
+resource(6, "POP SSL") 1;
+resource(7, "IMAP SSL") 1;
+resource(8, "SMTP SSL") 2;
+resource(9, "Username Pattern") 0;
+// SPDX-SnippetEnd

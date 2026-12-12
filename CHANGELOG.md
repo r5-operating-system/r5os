@@ -9,6 +9,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-12 - Mail: the rest of the provider list is encrypted (#5313)
+
+- **Problem:** after #5307 the provider list (`ProviderInfo`, `/boot/system/data/Mail/ProviderInfo`) still set up AOL, Arcor, freenet, T-Online, Yahoo.de and others without encryption ("SSL" 0), several with servers the providers no longer publish.
+- **What changed:** R5 copies of 17 Haiku provider files in `distro/mail/src/preferences/mail/ProviderInfo`, copied by `scripts/apply-mail.py`; each holds the source and the date read, in an R5 snippet, or under a file-level R5 header where none of Haiku's lines is left (as `gmx.net` in #5307). From each provider's own help page, read 12 Dec 2026: AOL (POP3, IMAP, SMTP SSL), Arcor (now Vodafone: `*.vodafonemail.de`, SSL), free.fr (IMAP and POP3 SSL, SMTP STARTTLS), freenet (`mx.freenet.de`, STARTTLS for all three, SMTP authentication on), googlemail.com (POP `pop.gmail.com` SSL; IMAP and SMTP were already SSL), laposte.net (IMAP and POP3 SSL, SMTP 587 STARTTLS), NetCologne (SSL, SMTP STARTTLS, the IMAP server added, the misspelled "SMTP Authentications" fixed), o2online.de (`pop.`, `mail.`, `smtp.o2online.de` SSL), rwth-aachen.de and physik.rwth-aachen.de (`mail.rwth-aachen.de` IMAP SSL, SMTP STARTTLS, no POP server, because the IT Center documents only IMAP), shaw.ca (now Rogers: SSL, SMTP STARTTLS, the `:587` taken out of the server name), T-Online (`secure*.t-online.de` SSL, the IMAP server added), yahoo.de (Yahoo's one set of servers, `*.mail.yahoo.com` SSL, the IMAP server added). Where the page says the user name is the full address, "Username Pattern" is 0.
+- **Not checked, values left with a comment:** lycos.de (Lycos Mail in Germany was shut down; no provider page), mymail.ch (no provider page found), rediffmail.com (only third-party guides), telus.net (TELUS's page answered with a bot check). They stay unencrypted until someone reads their own page.
+- **Not changed:** providers that were already encrypted (cern.ch, disroot.org, gmail.com, hotmail.com, mail.ru, mailbox.org, mycosmos.gr, riseup.net, uoc.gr, yahoo.com, yandex, zoho.com) and their server names; `mycosmos.gr` and `uoc.gr` have "POP SSL" 0 only for an empty POP server.
+- **Limits:** no sign-in tried; the values are what the providers publish. The add-ons use 587, 143 and 110 for STARTTLS and 465, 993 and 995 for SSL, which matches every page used.
+- **Tested:** not built yet (the lead builds).
+
 ## 2026-12-12 - sudo: the root shell starts with default signals (#5312)
 
 - **Problem:** `sudo_server` ignores SIGPIPE (`signal(SIGPIPE, SIG_IGN)` in `main()`) and starts the program with `fork()` and `execve()`. `execve()` keeps an ignored signal ignored and keeps the signal mask, so the shell from `sudo -s` and every `sudo` command ran with SIGPIPE ignored: in `yes | head` the writer was not ended by the signal.
