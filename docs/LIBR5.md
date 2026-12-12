@@ -1407,4 +1407,3 @@ Unit tests (`distro/security/tests/security_test.cpp`) verify the RFC 9106 Secti
 ## Futex
 
 `r5_futex_wait()` and `r5_futex_wake()` (header `<R5Futex.h>`, added 12 Dec 2026) wait on a memory word and wake the threads that wait on it. They are not in a library here: they are system calls, so their wrappers are in libroot next to `acquire_sem_etc()` and `_kern_mutex_lock()`, and every program, Mesa too, has them without linking anything. The calls follow `acquire_sem_etc()`: `status_t`, a `bigtime_t` timeout with `B_RELATIVE_TIMEOUT` or `B_ABSOLUTE_TIMEOUT`. What was checked first: Haiku's address waits (`_kern_mutex_*`) have mutex and semaphore semantics on the word, so they cannot wait for "still this value"; no R5 library had a wait. The contract, the error values and how it works are in `docs/KERNEL.md`, "Futex"; the R5Book has it under Haiku additions.
-
