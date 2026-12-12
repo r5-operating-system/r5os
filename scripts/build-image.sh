@@ -25,3 +25,8 @@ REV="$("$ROOT/scripts/r5-version.sh" --revision)"
 cd "$GEN"
 jam -sHAIKU_REVISION="$REV" -q "@$PROFILE"
 echo "Build finished for @$PROFILE in $GEN ($REV)"
+# Still under the lock: remove attribute directories of files that no
+# longer exist (#5286). A failure here only warns.
+nice -n 19 ionice -c 3 python3 "$ROOT/scripts/clean-build-attributes.py" \
+	"$ROOT/haiku" ||
+	echo "build-image: attribute cleanup failed, the build is fine" >&2

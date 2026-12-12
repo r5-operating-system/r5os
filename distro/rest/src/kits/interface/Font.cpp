@@ -597,6 +597,30 @@ FontList::_InitSingleton()
 void
 _init_global_fonts_()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// R5: BApplication calls this again on B_FONTS_UPDATED (#5284). Then
+	// the fonts are read into new objects, which replace the old ones in
+	// one pointer store each, so another thread never sees a font that is
+	// half written. The old objects stay: a thread may still use them.
+	static bool sR5Initialized = false;
+	BFont* plainFont = &sPlainFont;
+	BFont* boldFont = &sBoldFont;
+	BFont* fixedFont = &sFixedFont;
+	if (sR5Initialized) {
+		plainFont = new(std::nothrow) BFont(*be_plain_font);
+		boldFont = new(std::nothrow) BFont(*be_bold_font);
+		fixedFont = new(std::nothrow) BFont(*be_fixed_font);
+		if (plainFont == NULL || boldFont == NULL || fixedFont == NULL) {
+			delete plainFont;
+			delete boldFont;
+			delete fixedFont;
+			return;
+		}
+	}
+// SPDX-SnippetEnd
+
 	BPrivate::AppServerLink link;
 	link.StartMessage(AS_GET_SYSTEM_FONTS);
 
@@ -604,6 +628,15 @@ _init_global_fonts_()
 	if (link.FlushWithReply(code) != B_OK
 		|| code != B_OK) {
 		printf("DEBUG: Couldn't initialize global fonts!\n");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (sR5Initialized) {
+			delete plainFont;
+			delete boldFont;
+			delete fixedFont;
+		}
+// SPDX-SnippetEnd
 		return;
 	}
 
@@ -613,12 +646,16 @@ _init_global_fonts_()
 		BFont dummy;
 		BFont* font = &dummy;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		if (!strcmp(type, "plain"))
-			font = &sPlainFont;
+			font = plainFont;
 		else if (!strcmp(type, "bold"))
-			font = &sBoldFont;
+			font = boldFont;
 		else if (!strcmp(type, "fixed"))
-			font = &sFixedFont;
+			font = fixedFont;
+// SPDX-SnippetEnd
 
 		link.Read<uint16>(&font->fFamilyID);
 		link.Read<uint16>(&font->fStyleID);
@@ -629,6 +666,20 @@ _init_global_fonts_()
 		font->fHeight.ascent = kUninitializedAscent;
 		font->fExtraFlags = kUninitializedExtraFlags;
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+	if (!sR5Initialized) {
+		sR5Initialized = true;
+		return;
+	}
+
+	// each new font is complete before its pointer is stored
+	__atomic_store_n(&be_plain_font, plainFont, __ATOMIC_RELEASE);
+	__atomic_store_n(&be_bold_font, boldFont, __ATOMIC_RELEASE);
+	__atomic_store_n(&be_fixed_font, fixedFont, __ATOMIC_RELEASE);
+// SPDX-SnippetEnd
 }
 
 
@@ -1861,10 +1912,15 @@ BFont::UnloadFont()
 	}
 
 	// reset to plain font
-	fFamilyID = sPlainFont.fFamilyID;
-	fStyleID = sPlainFont.fStyleID;
-	fFace = sPlainFont.fFace;
-	fExtraFlags = sPlainFont.fExtraFlags;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the current one, also after a font change (#5284)
+	fFamilyID = be_plain_font->fFamilyID;
+	fStyleID = be_plain_font->fStyleID;
+	fFace = be_plain_font->fFace;
+	fExtraFlags = be_plain_font->fExtraFlags;
+// SPDX-SnippetEnd
 
 	fHeight.ascent = kUninitializedAscent;
 

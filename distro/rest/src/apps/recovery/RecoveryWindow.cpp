@@ -524,6 +524,12 @@ RecoveryWindow::_BuildSignIn()
 	BSize field(install_px(300), compact.MinSize().height);
 	fAdminField->SetExplicitSize(field);
 	fPassword->SetExplicitSize(field);
+	// The view's height alone leaves the menu's box at the menu's own
+	// height; libr5ui makes the box as tall as the password field's (#5321).
+	float frameTop, frameBottom;
+	fPassword->GetFrameInsets(NULL, &frameTop, NULL, &frameBottom);
+	r5_menu_field_set_frame_height(fAdminField,
+		field.height - frameTop - frameBottom);
 
 	InstallLabel* adminLabel = new InstallLabel(NULL,
 		B_TRANSLATE("Administrator"), 13, false, 219);

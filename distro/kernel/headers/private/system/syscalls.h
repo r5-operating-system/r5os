@@ -687,6 +687,17 @@ extern status_t		_kern_start_watching_disks(uint32 eventMask, port_id port,
 						int32 token);
 extern status_t		_kern_stop_watching_disks(port_id port, int32 token);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5: the futex (<R5Futex.h>, docs/KERNEL.md, "Futex"). At the end of the
+// table, so the syscall numbers already in use do not move.
+extern status_t		_kern_r5_futex_wait(int32* address, int32 value,
+						uint32 flags, bigtime_t timeout);
+extern int32		_kern_r5_futex_wake(int32* address, int32 count,
+						uint32 flags);
+// SPDX-SnippetEnd
+
 
 // The end mark for gensyscallinfos.
 #ifdef GEN_SYSCALL_INFOS_PROCESSING

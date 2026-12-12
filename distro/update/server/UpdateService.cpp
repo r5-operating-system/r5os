@@ -28,11 +28,13 @@
 #include <File.h>
 #include <Locker.h>
 #include <Message.h>
+#include <Roster.h>
 #include <Server.h>
 
 #include <R5Admin.h>
 #include <R5Update.h>
 
+#include <RosterPrivate.h>
 #include <r5_os_version.h>
 
 #include "Channel.h"
@@ -47,6 +49,7 @@ static const bigtime_t kNoChannelInterval = 60000000;
 static const int32 kConfirmTries = 3;
 static const bigtime_t kConfirmRetryDelay = 2000000;
 static const size_t kMaxStateSize = 64 * 1024;
+static const bigtime_t kShutdownPollInterval = 2000000;
 
 
 namespace {
@@ -57,7 +60,9 @@ struct UpdateState {
 	UpdateState()
 		:
 		build(0),
-		pending(false)
+		pending(false),
+		runningBuild(0),
+		fallbackBuild(0)
 	{
 	}
 
@@ -80,6 +85,13 @@ struct UpdateState {
 		build = archive.GetInt32("build", 0);
 		pending = archive.GetBool("pending", false);
 		oldState = archive.GetString("old state", "");
+		// Since 11 Dec 2026; a file from before has only the installed build,
+		// which ran when no start was pending.
+		runningBuildId = archive.GetString("running build id",
+			pending ? "" : buildId.String());
+		runningBuild = archive.GetInt32("running build", pending ? 0 : build);
+		fallbackBuildId = archive.GetString("fallback build id", "");
+		fallbackBuild = archive.GetInt32("fallback build", 0);
 		return B_OK;
 	}
 
@@ -90,6 +102,10 @@ struct UpdateState {
 		archive.AddInt32("build", build);
 		archive.AddBool("pending", pending);
 		archive.AddString("old state", oldState);
+		archive.AddString("running build id", runningBuildId);
+		archive.AddInt32("running build", runningBuild);
+		archive.AddString("fallback build id", fallbackBuildId);
+		archive.AddInt32("fallback build", fallbackBuild);
 		BMallocIO data;
 		status_t status = archive.Flatten(&data);
 		if (status != B_OK)
@@ -101,10 +117,40 @@ struct UpdateState {
 
 	BString		buildId;
 	int32		build;
+		// the build installed last; never installed again
 	bool		pending;
 		// installed, the restart has not reached Sign in yet
 	BString		oldState;
+	BString		runningBuildId;
+	int32		runningBuild;
+		// the build whose packages run (after a fall-back not the one
+		// installed last); empty when not known
+	BString		fallbackBuildId;
+	int32		fallbackBuild;
+		// the build that ran when the last one was installed: the one the
+		// loader falls back to
 };
+
+
+BString
+boot_try_text(status_t status, const r5_boot_try_info& info)
+{
+	BString text;
+	if (status == B_OK) {
+		if (info.mode == R5_UPDATE_BOOT_FELL_BACK) {
+			text.SetToFormat("fell back to %s, %" B_PRId32 " failed start(s)",
+				info.fallback_state, info.failed_starts);
+		} else {
+			text.SetToFormat("trying the newest state, %" B_PRId32
+				" start(s) left, fall back to %s", info.tries_left,
+				info.fallback_state);
+		}
+	} else if (status == B_ENTRY_NOT_FOUND)
+		text = "none";
+	else
+		text.SetToFormat("unknown (%s)", strerror(status));
+	return text;
+}
 
 
 }	// namespace
@@ -137,9 +183,7 @@ private:
 
 			void				_SetState(const char* state,
 									const char* error = NULL);
-			status_t			_SaveUpdateState(const BString& buildId,
-									int32 build, bool pending,
-									const BString& oldState);
+			status_t			_SaveUpdateState(const UpdateState& state);
 
 private:
 			BLocker				fLock;
@@ -239,7 +283,9 @@ UpdateService::Init()
 		return fWorker;
 	resume_thread(fWorker);
 
-	syslog(LOG_INFO, "update_service: ready (build id %s%s)",
+	syslog(LOG_INFO, "update_service: ready (build id %s, installed last %s%s)",
+		fUpdateState.runningBuildId.IsEmpty()
+			? "none" : fUpdateState.runningBuildId.String(),
 		fUpdateState.buildId.IsEmpty() ? "none" : fUpdateState.buildId.String(),
 		fUpdateState.pending ? ", waiting for Sign in" : "");
 	return B_OK;
@@ -297,6 +343,9 @@ UpdateService::_HandleAdmin(BMessage* request, const r5_admin_sender& sender,
 			reply->AddBool("test", fStatusTest);
 			reply->AddInt32("build", fUpdateState.build);
 			reply->AddString("build id", fUpdateState.buildId);
+			// Since 11 Dec 2026: the build whose packages run.
+			reply->AddInt32("running build", fUpdateState.runningBuild);
+			reply->AddString("running build id", fUpdateState.runningBuildId);
 			if (!fStatusError.IsEmpty())
 				reply->AddString("error", fStatusError);
 			reply->AddInt64("last check", fStatusLastCheck);
@@ -420,17 +469,11 @@ UpdateService::_SetState(const char* state, const char* error)
 	request reads it whole.
 */
 status_t
-UpdateService::_SaveUpdateState(const BString& buildId, int32 build,
-	bool pending, const BString& oldState)
+UpdateService::_SaveUpdateState(const UpdateState& state)
 {
-	UpdateState state;
 	{
 		BAutolock _(fLock);
-		fUpdateState.buildId = buildId;
-		fUpdateState.build = build;
-		fUpdateState.pending = pending;
-		fUpdateState.oldState = oldState;
-		state = fUpdateState;
+		fUpdateState = state;
 	}
 	return state.Save();
 }
@@ -461,21 +504,7 @@ UpdateService::_Started(const ChannelSettings* settings)
 
 	r5_boot_try_info bootTry;
 	status_t bootTryStatus = r5_update_get_boot_try(&bootTry);
-	BString bootTryText;
-	if (bootTryStatus == B_OK) {
-		if (bootTry.mode == R5_UPDATE_BOOT_FELL_BACK) {
-			bootTryText.SetToFormat("fell back to %s, %" B_PRId32
-				" failed start(s)", bootTry.fallback_state,
-				bootTry.failed_starts);
-		} else {
-			bootTryText.SetToFormat("trying the newest state, %" B_PRId32
-				" start(s) left, fall back to %s", bootTry.tries_left,
-				bootTry.fallback_state);
-		}
-	} else if (bootTryStatus == B_ENTRY_NOT_FOUND)
-		bootTryText = "none";
-	else
-		bootTryText.SetToFormat("unknown (%s)", strerror(bootTryStatus));
+	BString bootTryText = boot_try_text(bootTryStatus, bootTry);
 
 	const char* kind;
 	if (!newestStarted) {
@@ -499,6 +528,21 @@ UpdateService::_Started(const ChannelSettings* settings)
 	}
 
 	_ConfirmStart(settings);
+
+	// The loader counts every start it handles; the confirmation sets the
+	// failed starts to 0 (docs/BOOT-TRY.md). The text above is from before
+	// it, so the logs carry both.
+	if (bootTryStatus == B_OK) {
+		r5_boot_try_info after;
+		status_t afterStatus = r5_update_get_boot_try(&after);
+		BString afterText = boot_try_text(afterStatus, after);
+		if (afterText != bootTryText) {
+			syslog(LOG_INFO, "update_service: boot counter after the "
+				"confirmation: %s", afterText.String());
+			BAutolock _(fLock);
+			fBootTryText << "; after the confirmation: " << afterText;
+		}
+	}
 
 	if (settings != NULL && settings->test) {
 		fLogsPending = true;
@@ -528,10 +572,16 @@ UpdateService::_SendLogs(const ChannelSettings& settings)
 	time_t now = time(NULL);
 	char date[64];
 	strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S", localtime(&now));
-	info.SetToFormat("build id: %s\nbuild: %" B_PRId32 "\nstart: %s\n"
+	// "build id" is the build that runs (after a fall-back the one before
+	// the build installed last); x1-channel.py names the start by it.
+	info.SetToFormat("build id: %s\nbuild: %" B_PRId32 "\n"
+		"installed last: %s\nstart: %s\n"
 		"package state: %s\nboot counter: %s\ntime: %s\nlog key: %s\n",
+		fUpdateState.runningBuildId.IsEmpty()
+			? "none" : fUpdateState.runningBuildId.String(),
+		fUpdateState.runningBuild,
 		fUpdateState.buildId.IsEmpty() ? "none" : fUpdateState.buildId.String(),
-		fUpdateState.build, fStartKind.String(),
+		fStartKind.String(),
 		fRunningState.IsEmpty() ? "newest" : fRunningState.String(),
 		fBootTryText.String(), date, fStatusLogKey.String());
 
@@ -586,8 +636,19 @@ UpdateService::_ConfirmStart(const ChannelSettings* settings)
 	if (!fUpdateState.pending)
 		return;
 
-	status = _SaveUpdateState(fUpdateState.buildId, fUpdateState.build, false,
-		fUpdateState.oldState);
+	// After a fall-back the packages of the build that ran before the
+	// install run, not those of the build installed last (which stays
+	// remembered, so it is not installed again).
+	UpdateState state = fUpdateState;
+	state.pending = false;
+	if (fNewestStarted) {
+		state.runningBuildId = state.buildId;
+		state.runningBuild = state.build;
+	} else {
+		state.runningBuildId = state.fallbackBuildId;
+		state.runningBuild = state.fallbackBuild;
+	}
+	status = _SaveUpdateState(state);
 	syslog(LOG_INFO, "update_service: build %s: %s start (%s)",
 		fUpdateState.buildId.String(), fStartKind.String(), strerror(status));
 	clean_update_cache();
@@ -676,7 +737,16 @@ UpdateService::_Check(const ChannelSettings& settings)
 		syslog(LOG_INFO, "update_service: build %s: nothing to do "
 			"(%" B_PRId32 " same, %" B_PRId32 " not installed here)",
 			list.buildId.String(), plan.unchanged, plan.notInstalled);
-		_SaveUpdateState(list.buildId, list.build, false, BString());
+		UpdateState state = fUpdateState;
+		state.buildId = list.buildId;
+		state.build = list.build;
+		state.pending = false;
+		state.oldState.Truncate(0);
+		state.runningBuildId = list.buildId;
+		state.runningBuild = list.build;
+		state.fallbackBuildId.Truncate(0);
+		state.fallbackBuild = 0;
+		_SaveUpdateState(state);
 		_SetState(R5_UPDATE_STATE_IDLE);
 		return;
 	}
@@ -716,7 +786,15 @@ UpdateService::_Check(const ChannelSettings& settings)
 		" package(s), old state %s", list.buildId.String(),
 		plan.packages.CountItems(), oldState.String());
 
-	status = _SaveUpdateState(list.buildId, list.build, true, oldState);
+	UpdateState state = fUpdateState;
+	state.buildId = list.buildId;
+	state.build = list.build;
+	state.pending = true;
+	state.oldState = oldState;
+	// The loader falls back to what runs now.
+	state.fallbackBuildId = state.runningBuildId;
+	state.fallbackBuild = state.runningBuild;
+	status = _SaveUpdateState(state);
 	if (status != B_OK) {
 		syslog(LOG_ERR, "update_service: cannot save the state: %s",
 			strerror(status));
@@ -770,6 +848,32 @@ main()
 {
 	status_t error = B_OK;
 	UpdateService service(&error);
+	if (error == B_SHUTTING_DOWN) {
+		// The service quit for the restart it started itself, and was
+		// launched again while the registrar takes no new applications
+		// (139 times in one restart, QEMU 11 Dec 2026). Exiting at once
+		// would only be launched again. A real shutdown ends this team: its
+		// last phase sends SIGTERM to every team that is not vital and kills
+		// what is left (ShutdownProcess::_QuitNonApps()). When the shutdown
+		// is cancelled (Cancel, or an application that does not quit), this
+		// team exits, and launch_daemon starts the service again, because
+		// no shutdown is in progress then (LaunchDaemon, B_TEAM_DELETED).
+		syslog(LOG_INFO, "update_service: not started, the system is "
+			"shutting down; waiting");
+		BRoster roster;
+		BRoster::Private rosterPrivate(roster);
+		while (true) {
+			snooze(kShutdownPollInterval);
+			bool inProgress = true;
+			if (rosterPrivate.IsShutDownInProgress(&inProgress) == B_OK
+				&& !inProgress) {
+				break;
+			}
+		}
+		syslog(LOG_INFO, "update_service: the shutdown was cancelled; "
+			"exiting so that launch_daemon starts the service again");
+		return 1;
+	}
 	if (error != B_OK) {
 		syslog(LOG_ERR, "update_service: cannot start: %s", strerror(error));
 		return 1;
