@@ -5,7 +5,7 @@
  
  libdrm_files = [files(
 -   'xf86drm.c', 'xf86drmHash.c', 'xf86drmRandom.c', 'xf86drmSL.c',
-+   'xf86drm.c', 'r5_translate.c', 'xf86drmHash.c', 'xf86drmRandom.c', 'xf86drmSL.c',
++   'xf86drm.c', 'r5_translate.c', 'r5_translate_i915.c', 'xf86drmHash.c', 'xf86drmRandom.c', 'xf86drmSL.c',
     'xf86drmMode.c'
    ),
    config_file, format_mod_static_table

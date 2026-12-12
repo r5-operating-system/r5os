@@ -1,0 +1,61 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * Inside the R5 DRM library: what the common part (r5_translate.c) and a
+ * vendor front end (r5_translate_i915.c) give each other. Not exported:
+ * libdrm builds with hidden visibility, and none of these is drm_public.
+ */
+#ifndef R5_TRANSLATE_PRIVATE_H
+#define R5_TRANSLATE_PRIVATE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+/* One R5 GPU interface call: 0, or -1 with errno set. */
+int r5_drm_call(int fd, unsigned long op, void *buf, size_t bytes);
+
+/* errno, return -1. */
+int r5_drm_fail(int err);
+
+/* The name the error and trace lines print for the call in progress. */
+void r5_drm_ioctl_named(const char *name);
+
+/* The calls every vendor shares: VERSION, GET_CAP, GEM_CLOSE, SYNCOBJ_*,
+ * PRIME_*. A front end passes those here after its own part. */
+int r5_drm_ioctl_common(int fd, unsigned long request, void *arg, size_t size);
+
+/* The fence block of fd (docs/GPU-ARCHITECTURE.md, "Fence page"): 0 when
+ * it says this file is not lost (no ioctl), -1 when it says GONE, there is
+ * no block, or it cannot be read now: then ask the kernel. */
+int r5_drm_fence_gone(int fd);
+
+/* 1 when this file's retired jobs passed sequence (no ioctl), else 0. */
+int r5_drm_fence_done(int fd, uint64_t sequence);
+
+/* The last sequence CS_SUBMIT returned on fd, for the sync files of
+ * DMA_BUF_IOCTL_EXPORT_SYNC_FILE. Recorded by every front end. */
+void r5_drm_note_submit(int fd, uint64_t sequence);
+
+/* The real size of a buffer that PRIME_FD_TO_HANDLE imported on fd as
+ * handle (BO_IMPORT's bytes). 0, or -1 when that handle is no import. */
+int r5_drm_import_handle_bytes(int fd, uint32_t handle, uint64_t *bytes);
+
+/* Which open file fd names now (its fence block and generation), so a
+ * front end can tell a reused fd number from the file it knew. 0 when the
+ * kernel has no fence page. One ioctl. */
+uint64_t r5_drm_file_key(int fd);
+
+/* The Intel front end (r5_translate_i915.c). R5_DRM_PASS for a call it
+ * leaves to r5_drm_ioctl_common. Every driver-private number
+ * (DRM_COMMAND_BASE to DRM_COMMAND_END, 0x40 to 0x9f) is answered here, so
+ * no AMDGPU translation ever sees an Intel file. */
+int r5_i915_ioctl(int fd, unsigned long request, void *arg, size_t size);
+
+/* The name DRM_IOCTL_VERSION gives for an Intel file, and the version. */
+#define R5_I915_DRIVER_NAME "i915"
+#define R5_I915_DRIVER_DESC "R5 Intel"
+#define R5_I915_VERSION_MAJOR 1
+#define R5_I915_VERSION_MINOR 6
+
+#endif
