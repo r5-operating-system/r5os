@@ -895,7 +895,7 @@ main()
 		if (!r5_vm_lookup(&spaceB, va, &gotBook) || gotBook != leaf)
 			return fail("space other");
 		const char* book[] = {
-			"gpu_prt_release_tree(&tree->vm)",
+			"gpu_prt_release_tree(&tree->space)",
 			"gpu_same_vm(range->vm, vm)",
 			"gpu_same_vm(sPrt[i].vm, vm)",
 			"sPrt[i].vm = vm"

@@ -117,6 +117,8 @@ python3 "$ROOT/scripts/apply-amdgpu-fw.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-cirrus-fw.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-display.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-radeon.py" "$ROOT/haiku"
+# R5's own Intel display driver (docs/design/INTEL-GPU-PLAN.md, I1a).
+python3 "$ROOT/scripts/apply-intel-extreme.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-media.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-netservices.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-mail.py" "$ROOT/haiku"
@@ -159,9 +161,20 @@ if [[ -f "$ROOT/distro/artwork/r5-os-splash.bgr" && -f "$sans" ]]; then
 	python3 "$ROOT/scripts/generate_images_sans_tm.py" "$sans"
 fi
 
+# The HaikuPorts package list (#4968): pinned here, inside the apply, so
+# tree-owner.sh end compares the pinned list with its record and keeps its
+# time. pin-mesa-packages.sh (jam-r5-raw.sh) runs it again and keeps it.
+bash "$ROOT/scripts/pin-haikuports-list.sh" "$ROOT/haiku"
+
 gen="$ROOT/haiku/generated.x86_64/build"
 if [[ -d "$gen" ]]; then
-	printf '%s\n' "$REV" > "$gen/haiku-revision"
+	# Only when it differs (#4968): every package's -package-info depends
+	# on it. jam-r5-raw.sh gives jam the same HAIKU_REVISION.
+	if [[ "$(cat "$gen/haiku-revision" 2>/dev/null)" != "$REV" ]]; then
+		printf '%s\n' "$REV" > "$gen/haiku-revision"
+		echo "Wrote $gen/haiku-revision"
+	else
+		echo "Kept $gen/haiku-revision ($REV)"
+	fi
 	rm -f "$gen/last-built-revision"
-	echo "Wrote $gen/haiku-revision"
 fi

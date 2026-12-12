@@ -24,7 +24,7 @@ ARGS = [
 
 
 def main() -> None:
-    path = Path("/home/nickr/r5os/mesa-build/mesa-25.3.6/build-radv/meson-private/coredata.dat")
+    path = Path("/home/nickr/r5os/mesa-build/mesa-26.3.2/build-radv/meson-private/coredata.dat")
     data = pickle.loads(path.read_bytes())
     data.set_option(OptionKey("c_args"), ARGS)
     # M11 step 3b: the view-surface WSI (C++) uses AppServerLink and

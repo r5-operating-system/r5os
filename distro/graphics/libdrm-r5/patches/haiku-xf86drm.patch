@@ -1,11 +1,11 @@
 --- a/xf86drm.c
 +++ b/xf86drm.c
-@@ -57,6 +57,21 @@
+@@ -58,6 +58,21 @@
  #ifdef MAJOR_IN_SYSMACROS
  #include <sys/sysmacros.h>
  #endif
-+#if defined(__HAIKU__)
-+/* Haiku has no makedev. libdrm only uses these to name a device node. */
++#if defined(__HAIKU__) && !defined(MAJOR_IN_SYSMACROS)
++/* Haiku has no makedev; the R5 sysroot sys/sysmacros.h has the same ones. */
 +static inline unsigned int major(unsigned long dev)
 +{
 +    return (unsigned int)((dev >> 8) & 0xffu);
@@ -22,7 +22,7 @@
  #if HAVE_SYS_SYSCTL_H
  #include <sys/sysctl.h>
  #endif
-@@ -853,6 +868,12 @@
+@@ -857,6 +872,12 @@
      if (!dev_name)
          return -EINVAL;
  
@@ -34,3 +34,4 @@
 +#endif
      sprintf(buf, dev_name, DRM_DIR_NAME, minor);
      drmMsg("drmOpenDevice: node name is %s\n", buf);
+ 

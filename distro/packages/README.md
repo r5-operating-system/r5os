@@ -13,7 +13,7 @@ R5-built hpkg packages are not stored in git (since 26 Nov 2026, #4681). Each ve
 | `image` | `scripts/pin-mesa-packages.sh` copies it to the download folder of the Haiku tree and puts it in `r5-opengl.repo` |
 | `skia` | build-only; unpacked to `~/r5os/skia-build/pkg-root` when that staging tree is missing (app_server links it) |
 | `pdfium` | build-only; unpacked to `~/r5os/pdfium-build/pkg-root` when that staging tree is missing (the PDF translator links it; `distro/pdfium`) |
-| `base` | input of a packing script (`distro/mesa/pack-radv.py`, `distro/mesa/pack-lavapipe.py`, `scripts/build-vkcube.sh`); fetched only when that script runs |
+| `base` | input of a packing script (`scripts/build-vkcube.sh`; until Mesa 26 also `distro/mesa/pack-radv.py` and `pack-lavapipe.py`, removed with #5248); fetched only when that script runs |
 
 ## Where a package comes from
 
@@ -30,7 +30,7 @@ A wrong hash stops the build. Once a package is in the cache, the build needs no
 1. Build it with its recipe; the output lands in `distro/packages/x86_64`.
 2. Ask the owner before publishing.
 3. From Windows (Git Bash, `gh` signed in): `scripts/publish-package.sh distro/packages/x86_64/<file> <role>`. It creates the release as a pre-release (so no package shows as the Latest release of r5os), downloads the asset again, checks the sha256, and replaces the pin line of that package and role.
-4. Change the version where a script names it (the HaikuPorts pin block in `scripts/pin-mesa-packages.sh`, `scripts/install-mesa-packages.sh`, the packing script), and commit `packages.sha256` with it.
+4. Change the version where a script names it (the HaikuPorts pin block in `scripts/pin-haikuports-list.sh`, `scripts/install-mesa-packages.sh`, the packing script), and commit `packages.sha256` with it.
 
 ## Source
 

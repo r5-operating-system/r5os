@@ -2169,6 +2169,12 @@ create_account(const char* name, const char* real, const char* password,
 		error = B_TRANSLATE("That username already exists.");
 		return B_NAME_IN_USE;
 	}
+	// Nor the name of a group (#5046): tools that look a name up would
+	// find one of the two.
+	if (find_group(name)) {
+		error = B_TRANSLATE("That username is already the name of a group.");
+		return B_NAME_IN_USE;
+	}
 
 	BString home;
 	home.SetToFormat("%s/%s", kUsersRoot, name);
@@ -3650,7 +3656,7 @@ handle_admin_message(BMessage* request, BMessage& reply)
 				// write whole files, only these.
 				static const char* const kStickFiles[] = {
 					"radeon_hd", "radeon_hd_display_core_once", "kernel",
-					"mt7922wifi", "cs35l41", NULL
+					"mt7922wifi", "cs35l41", "intel_extreme", NULL
 				};
 				const char* leaf = target + 15;
 				bool known = false;
