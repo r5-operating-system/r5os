@@ -211,7 +211,9 @@ text = text.replace("\twpa_supplicant-2.11.r5.6-1\n",
     "\twpa_supplicant-2.11.r5.7-1\n")
 text = text.replace("\twpa_supplicant-2.11.r5.7-1\n",
     "\twpa_supplicant-2.11.r5.8-1\n")
-if "\twpa_supplicant-2.11.r5.8-1\n" not in text:
+text = text.replace("\twpa_supplicant-2.11.r5.8-1\n",
+    "\twpa_supplicant-2.11.r5.9-1\n")
+if "\twpa_supplicant-2.11.r5.9-1\n" not in text:
     sys.exit("wpa_supplicant pin missing")
 path.write_text(text, encoding="utf-8")
 print("wpa_supplicant pin")
