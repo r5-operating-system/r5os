@@ -1,0 +1,17 @@
+// SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//
+// Telekom's own page "Welchen Posteingangsserver und Postausgangsserver
+// brauche ich fuer meine Telekom E-Mail?" (telekom.de/hilfe, read 12 Dec
+// 2026): IMAP secureimap.t-online.de 993 SSL (the old entry had no IMAP
+// server), POP3 securepop.t-online.de 995 SSL, SMTP securesmtp.t-online.de
+// 465 SSL. Mail programs need the separate password for e-mail programs.
+resource(1, "POP Server") "securepop.t-online.de";
+resource(2, "IMAP Server") "secureimap.t-online.de";
+resource(3, "SMTP Server") "securesmtp.t-online.de";
+resource(4, "POP Authentication") 0;
+resource(5, "SMTP Authentication") 1;
+resource(6, "POP SSL") 1;
+resource(7, "IMAP SSL") 1;
+resource(8, "SMTP SSL") 1;
+resource(9, "Username Pattern") 0;
