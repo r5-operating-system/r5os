@@ -41,8 +41,13 @@ printf '%s\n' \
 	'#define R5_OS_VERSION_H' \
 	"#define R5_OS_VERSION \"${ver}\"" \
 	"#define R5_OS_BUILD ${build}" \
-	"#define R5_OS_BUILD_DATE \"${stamp}\"" \
-	'#endif' > "$HAIKU/headers/private/system/r5_os_version.h"
+	'#endif' | r5_write_if_changed "$HAIKU/headers/private/system/r5_os_version.h" || true
+# The build date is a data file the image puts in
+# /boot/system/non-packaged/data/r5/build-date (distro/UserBuildConfig);
+# Settings > Information reads it. In the header it changed every minute
+# and compiled five programs again on every build (#4968, owner 12 Dec
+# 2026). Only the image takes the new file.
+printf '%s\n' "$stamp" > "$HAIKU/generated.x86_64/build/r5-build-date"
 rm -f "$HAIKU/generated.x86_64/build/last-built-revision"
 
 # About bakes What's new into a resource. The resource rule follows
