@@ -52,6 +52,10 @@ struct PrinterInfo {
 			bool				isDefault;
 			int32				jobs;
 			node_ref			node;
+			// ipps:// only: the certificate print_server trusts, and a
+			// changed one it refused (R5_PSRV_PRINTER_ATTR_CERT, _CERT_NEW).
+			BString				certificate;
+			BString				newCertificate;
 
 			bool				IsPdf() const;
 			BString				StatusText() const;
@@ -113,6 +117,7 @@ private:
 			void				_SetMyDefault(const char* mode,
 									const char* printer);
 			void				_Remove(bool confirmed);
+			void				_TrustCertificate();
 			void				_Details();
 			void				_Error(const char* what, status_t status);
 
@@ -136,6 +141,8 @@ private:
 			BButton*			fCancelAll;
 			BButton*			fPause;
 			BGroupView*			fInk;
+			BGroupView*			fCertificateRow;
+			BButton*			fTrust;
 			JobListView*		fJobs;
 			BGroupView*			fJobsHolder;
 			PageSpoolFolder*	fSpool;
