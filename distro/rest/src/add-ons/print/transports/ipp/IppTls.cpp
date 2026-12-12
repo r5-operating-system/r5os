@@ -8,6 +8,8 @@
 
 #include <new>
 #include <stdio.h>
+#include <sys/socket.h>
+#include <sys/time.h>
 
 #include <Certificate.h>
 #include <NetworkAddress.h>
@@ -89,6 +91,20 @@ ipp_tls_connect(const char* host, int port, char* error, int errorSize)
 		delete socket;
 		return NULL;
 	}
+
+	// BSecureSocket gave reads and writes the 10 second connect time. Reads
+	// get the same limit as a plain connection (Socket.h). Writes get none:
+	// a printer without paper stops reading, and the job must wait for it.
+	timeval readTimeout;
+	readTimeout.tv_sec = kSocketReadTimeout;
+	readTimeout.tv_usec = 0;
+	timeval noTimeout;
+	noTimeout.tv_sec = 0;
+	noTimeout.tv_usec = 0;
+	setsockopt(socket->Socket(), SOL_SOCKET, SO_RCVTIMEO, &readTimeout,
+		sizeof(readTimeout));
+	setsockopt(socket->Socket(), SOL_SOCKET, SO_SNDTIMEO, &noTimeout,
+		sizeof(noTimeout));
 
 	SocketLayer* layer = new(std::nothrow) TlsLayer(socket);
 	if (layer == NULL)
