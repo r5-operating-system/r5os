@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-12 - Graphics: the rule for kernel access to mapped VRAM, written down (#5320)
+
+- **Problem:** `radeon_hd` maps the VRAM window ("radeon hd frame buffer") with user access (`B_READ_AREA | B_WRITE_AREA`). A kernel read or write through it would fault under SMAP, as the Intel aperture did on the X1 (#5293).
+- **Checked:** the accelerant draws through `shared_info->frame_buffer`, the kernel address itself (`mode.cpp`, `gpu.cpp` of the accelerant), and does not clone the area, so the flags have to stay; `B_CLONEABLE_AREA` without user access would take the desktop away. Searched the whole `distro/` kernel side for kernel access through an area with user access: `radeon_hd` and `r5gpu` only store and pass the pointer (the `r5gpu` user mappings are `vm_clone_area()` into the team, which is correct); `intel_extreme` uses `user_memset()`/`user_memcpy()` for its overlay page; the large-page self-test in `arch_vm.cpp` switches user access on around its read; `etherpci` maps BAR 0 with user access but only uses port I/O on x86_64, no memory access. No kernel access to fix on `main`. The Intel cases (render backend, `agp_gart.cpp` clear of a partly reserved allocation) are fixed in #5293.
+- **What changed:** a comment at the `radeon_hd` map call and a section in `docs/GRAPHICS.md` ("Kernel access to mapped VRAM and the aperture (SMAP)"): the kernel never touches these addresses, and maps the range again kernel-only, or uses `user_memset()`/`user_memcpy()`, when it needs the pages. No functional change.
+- **Limits:** no mechanical check; `scripts/check-smap.py` does not exist yet.
+- **Tested:** not built (comment and documentation only).
+
 ## 2026-12-12 - Accounts: a watch stops when its folder is closed (#5197)
 
 - **Problem:** a `watch_node()` that a standard account started while it could reach a folder kept working after another person closed that folder or one above it: the folder's creations, removals and renames, and the stat and attribute notices of a watched file, still arrived. The last open point of #5197 after #5310.
