@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-11 - Wi-Fi: the debug switch of wpa_supplicant moves to the system settings folder (#5179)
+
+- **Problem:** since the home layout of 9 Dec (#5159) `/boot/home` is a system folder only root writes, yet wpa_supplicant still turned on debug logging when `/boot/home/config/settings/WiFi_debug` existed, a path nobody creates any more.
+- **What changed:** the "syslog debug" replacement in `distro/wpa_supplicant/patch-src.py` checks `/boot/system/settings/WiFi_debug`, the settings folder of the computer, since wpa_supplicant is a computer-wide service. The R5 Wi-Fi library keeps reading the person's own `~/config/settings/WiFi_debug`. `docs/r5book/debug-flags.html` lists both files. `WIFI_DEBUG` works as before.
+- **Not done:** the package rebuild. The image uses the prebuilt `wpa_supplicant-2.11.r5.8-1` hpkg, so this change has no effect until `distro/wpa_supplicant/build-wpa.sh` is run in WSL (with `WPA_VERSION` raised to `2.11.r5.9-1`, the pin and `distro/packages/packages.sha256` updated, and the package uploaded); that is a build, left to the lead.
+- **Tested:** nothing built or run. After the rebuild: `touch /boot/system/settings/WiFi_debug` as root, restart the network, and the syslog shows wpa_supplicant's debug lines.
+
 ## 2026-12-12 - USB: mice, keyboards and the QEMU tablet work again on UHCI controllers
 
 - **Problem:** in QEMU (`-machine pc`, `-usb -device usb-tablet`) the pointer did not move, and the serial log showed `usb_hid: didn't find a suitable interrupt pipe`. Since the hrev60600 merge (Haiku `5ddb291568`), `Pipe::InitCommon()` returns the controller's `NotifyPipeChange()` and `Device::InitEndpoints()` drops a pipe when that fails. UHCI never had its own `NotifyPipeChange()`, so it got the `BusManager` default `B_ERROR`, and every endpoint other than the control pipe was dropped. That hits every device on a UHCI controller: the QEMU tablet, USB mice and keyboards on older Intel chipsets (where low and full speed devices go to the UHCI companions), USB disks there too. OHCI, EHCI and XHCI have their own `NotifyPipeChange()` and were not hit.
