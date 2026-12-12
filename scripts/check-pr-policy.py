@@ -44,6 +44,12 @@ Checks:
 	                distro/about/licenses.txt or is listed as build-only, and
 	                every licence on that page has its text on the image.
 	                The rules are scripts/check-license-info.py, run on HEAD.
+	gpu-core-neutral
+	                the GPU core (r5gpu) is vendor-neutral (Intel GPU plan,
+	                step I2a): no file of the core, and no r5gpu header it
+	                includes, includes a header whose name is a file of a
+	                vendor driver (radeon_hd, intel_extreme); the vendor
+	                driver fills r5_gpu_backend_ops instead.
 
 The label third-party-import turns spdx-new-file and spdx-snippet into
 warnings, for a pull request that brings in or updates someone else's code
@@ -793,6 +799,50 @@ def check_pebble(report: Report, blobs: Blobs, head: str) -> None:
 			report.add("FAIL", name, path, 0, f"is missing; {exact[path]}")
 
 
+GPU_CORE_DIR = "distro/graphics/src/add-ons/kernel/drivers/graphics/r5gpu/"
+GPU_CORE_HEADERS = "distro/graphics/headers/private/r5gpu/"
+GPU_VENDORS = ("radeon_hd", "intel_extreme")
+GPU_INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.MULTILINE)
+
+
+def check_gpu_core(report: Report, blobs: Blobs, head: str) -> None:
+	name = "gpu-core-neutral"
+	vendor_names: dict[str, str] = {}
+	core: list[str] = []
+	shared: set[str] = set()
+	for line in decode(git("ls-tree", "-r", "--name-only", head, "--",
+			"distro", "haiku/headers", "haiku/src/add-ons")).splitlines():
+		parts = line.split("/")
+		if line.startswith(GPU_CORE_DIR):
+			core.append(line)
+		elif line.startswith(GPU_CORE_HEADERS):
+			shared.add(line[len(GPU_CORE_HEADERS):])
+		elif line.endswith(".h") and any(v in parts[:-1] for v in GPU_VENDORS):
+			vendor_names.setdefault(parts[-1], line)
+	todo = [p for p in core if extension(p) in (".cpp", ".h")]
+	seen = set(todo)
+	while todo:
+		path = todo.pop()
+		data = blobs.get(head, path)
+		if data is None:
+			continue
+		report.count(name)
+		text = decode(data)
+		for match in GPU_INCLUDE.finditer(text):
+			included = match.group(1)
+			base = included.rsplit("/", 1)[-1]
+			line = text.count("\n", 0, match.start()) + 1
+			if base in vendor_names:
+				report.add("FAIL", name, path, line, f"includes {included}, "
+					f"which is the vendor driver file {vendor_names[base]}; "
+					"put the vendor part behind r5_gpu_backend_ops")
+			elif included in shared:
+				header = GPU_CORE_HEADERS + included
+				if header not in seen:
+					seen.add(header)
+					todo.append(header)
+
+
 def check_license_info(report: Report, blobs: Blobs, head: str) -> None:
 	name = "license-info"
 	spec = importlib.util.spec_from_file_location("check_license_info",
@@ -930,6 +980,7 @@ def check(base: str, head: str, labels: set[str]) -> Report:
 
 	check_pebble(report, blobs, head)
 	check_license_info(report, blobs, head)
+	check_gpu_core(report, blobs, head)
 	blobs.close()
 	return report
 
@@ -981,7 +1032,7 @@ def main() -> int:
 
 	failed = False
 	for name in ("spdx-new-file", "spdx-snippet", "haiku-tree", "line-endings",
-			"pebble-one-source", "license-info"):
+			"pebble-one-source", "license-info", "gpu-core-neutral"):
 		fails = sum(1 for f in report.findings
 			if f.check == name and f.level == "FAIL")
 		warns = sum(1 for f in report.findings
