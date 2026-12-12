@@ -2928,11 +2928,12 @@ r5_filter_query_entries(void* cookie, struct dirent* buffer, uint32 count)
 		if (entry->d_pdev != lastDevice || entry->d_pino != lastDirectory) {
 			lastDevice = entry->d_pdev;
 			lastDirectory = entry->d_pino;
+			const uint32 generation = r5_permission_generation();
 			lastAllowed = r5_check_dir_ref_reachable(lastDevice,
 				lastDirectory) == B_OK;
 			if (lastAllowed) {
 				r5_live_query_note_reachable(cookie, reader, lastDevice,
-					lastDirectory);
+					lastDirectory, generation);
 			}
 		}
 
@@ -2966,16 +2967,23 @@ r5_vfs_check_node_reachable(dev_t device, ino_t node)
 		return status;
 	}
 
-	// A file: only BFS knows its directory. On other file systems the file
-	// is let through (docs/MULTIUSER.md, "Limits"); homes are on BFS.
+	// A file: only BFS knows its directory. On other file systems the
+	// volume's root folder and the folders above its mount point must be
+	// reachable, as for any path to the file (#5197); the folders between
+	// the root and the file are not checked (docs/MULTIUSER.md, "Limits").
+	// Homes are on BFS.
 	ino_t parentID;
 	const char* fileSystem = vnode->mount->volume->file_system_name;
 	if (fileSystem == NULL || strcmp(fileSystem, "bfs") != 0
 		|| !HAS_FS_CALL(vnode, ioctl)
 		|| FS_CALL(vnode, ioctl, NULL, R5_BFS_IOCTL_GET_PARENT, &parentID,
 			sizeof(parentID)) != B_OK) {
+		struct vnode* root = vnode->mount->root_vnode;
+		inc_vnode_ref_count(root);
 		put_vnode(vnode);
-		return B_OK;
+		status = r5_check_dir_reachable(root, NULL);
+		put_vnode(root);
+		return status;
 	}
 	put_vnode(vnode);
 

@@ -104,6 +104,7 @@ enum {
 static void r5_queue_watch_move(r5_notice_subject* subject, uint32 known,
 	dev_t device, ino_t fromDirectory, const char* fromName,
 	ino_t toDirectory, const char* toName, dev_t nodeDevice, ino_t node);
+static void r5_permissions_changed();
 // SPDX-SnippetEnd
 
 class UserNodeListener : public UserMessagingListener {
@@ -945,6 +946,15 @@ inline status_t
 NodeMonitorService::NotifyStatChanged(dev_t device, ino_t directory, ino_t node,
 	uint32 statFields)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// R5: a new mode or owner may close a folder to someone whose live
+	// query or watch could reach it (#5197)
+	if ((statFields & (B_STAT_MODE | B_STAT_UID | B_STAT_GID)) != 0)
+		r5_permissions_changed();
+	// SPDX-SnippetEnd
+
 	RecursiveLocker locker(fRecursiveLock);
 
 	// get the lists of all interested listeners depending on whether its an
@@ -1384,6 +1394,9 @@ notify_query_entry_moved(int32 opcode, port_id port, int32 token,
 	  again after kR5BusyRetryDelay, at most kR5BusyRetries times.
 	- The worker keeps its answers for kR5WalkCacheLifetime while it has
 	  work, so a burst of notices for one folder walks once.
+	- A new mode or owner of any node forgets every answer: the worker's,
+	  and every subject's list below (#5197). An answer that was found
+	  while the mode changed is found again.
 	- Every answer "may reach" is kept per subject (the last
 	  kR5ReachableDirectories folders, also from query_read()). A removal,
 	  or the source of a move, whose folder is already gone is sent when
@@ -1530,6 +1543,8 @@ struct r5_walk_cache {
 	r5_walk_answer	answers[kR5WalkCacheSize];
 	int32			count;
 	int32			next;
+	uint32			generation;
+		// sR5PermissionGeneration the answers were found in
 };
 
 
@@ -1539,6 +1554,8 @@ static R5SubjectList sR5Subjects;
 static R5ReadyList sR5ReadySubjects;
 static R5RegistrationList sR5Registrations;
 static int32 sR5QueuedTotal = 0;
+static uint32 sR5PermissionGeneration = 0;
+	// counts the changes of a mode or an owner (#5197)
 static thread_id sR5NoticeThread = -1;
 
 
@@ -1702,6 +1719,31 @@ r5_find_query_subject_locked(port_id port, int32 token, dev_t device)
 		}
 	}
 	return NULL;
+}
+
+
+/*!	A mode or an owner changed (#5197): a folder, or one above it, may be
+	closed now to a subject that could reach it. Every subject forgets the
+	folders it could reach, and the worker its answers. Called from
+	notify_stat_changed(), with the file system's locks held. */
+static void
+r5_permissions_changed()
+{
+	MutexLocker locker(sR5NoticeLock);
+	sR5PermissionGeneration++;
+	R5SubjectList::Iterator iterator = sR5Subjects.GetIterator();
+	while (r5_notice_subject* subject = iterator.Next()) {
+		subject->reachableCount = 0;
+		subject->reachableNext = 0;
+	}
+}
+
+
+uint32
+r5_permission_generation()
+{
+	MutexLocker locker(sR5NoticeLock);
+	return sR5PermissionGeneration;
 }
 
 
@@ -1885,14 +1927,38 @@ r5_check_side(r5_walk_cache& cache, r5_notice_subject* subject, dev_t device,
 	ino_t directory, bool removal, bool lastTry)
 {
 	status_t status;
-	if (!r5_walk_cache_lookup(cache, subject, device, directory, status)) {
-		status = r5_vfs_check_dir_reachable_for(device, directory,
-			subject->team, subject->uid, false);
-		if (status == B_OK || r5_is_denial(status))
-			r5_walk_cache_store(cache, subject, device, directory, status);
-	}
-
 	MutexLocker locker(sR5NoticeLock);
+	for (int32 attempt = 0; ; attempt++) {
+		// An answer found before a mode or owner changed may be wrong now
+		// (#5197): it is found again, and kept only when nothing changed
+		// meanwhile.
+		const uint32 generation = sR5PermissionGeneration;
+		locker.Unlock();
+
+		if (cache.generation != generation) {
+			cache.count = 0;
+			cache.next = 0;
+			cache.generation = generation;
+		}
+		if (!r5_walk_cache_lookup(cache, subject, device, directory,
+				status)) {
+			status = r5_vfs_check_dir_reachable_for(device, directory,
+				subject->team, subject->uid, false);
+			if (status == B_OK || r5_is_denial(status))
+				r5_walk_cache_store(cache, subject, device, directory, status);
+		}
+
+		locker.Lock();
+		if (generation == sR5PermissionGeneration)
+			break;
+		if (attempt >= 2) {
+			// still changing: undecided, as for a busy folder on its last
+			// try; the list was just forgotten, so nothing is sent
+			status = B_BUSY;
+			lastTry = true;
+			break;
+		}
+	}
 
 	if (status == B_OK) {
 		r5_reachable_add_locked(subject, device, directory);
@@ -2090,6 +2156,7 @@ r5_notice_worker(void*)
 	r5_walk_cache cache;
 	cache.count = 0;
 	cache.next = 0;
+	cache.generation = 0;
 
 	while (true) {
 		MutexLocker locker(sR5NoticeLock);
@@ -2287,9 +2354,12 @@ r5_live_query_unregister(void* handle)
 
 void
 r5_live_query_note_reachable(void* cookie, team_id reader, dev_t device,
-	ino_t directory)
+	ino_t directory, uint32 generation)
 {
 	MutexLocker locker(sR5NoticeLock);
+	// found before a mode or an owner changed: it may be wrong now (#5197)
+	if (generation != sR5PermissionGeneration)
+		return;
 	r5_live_query_registration* registration
 		= r5_find_registration_locked(cookie);
 	if (registration != NULL && registration->subject->team == reader)
