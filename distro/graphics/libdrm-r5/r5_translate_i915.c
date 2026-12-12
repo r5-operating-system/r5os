@@ -1032,10 +1032,9 @@ r5_i915_vm(int fd, struct drm_i915_gem_vm_control *vm, int create)
 		return r5_drm_fail(ENOMEM);
 	}
 	if (create) {
+		/* vm_id is only an answer; Linux does not look at what came in. */
 		r5_i915_file_check(fd, file);
-		if (vm->vm_id != 0)
-			ret = EINVAL;
-		else if (file->vm_live)
+		if (file->vm_live)
 			ret = EBUSY;
 		else {
 			file->vm_live = 1;
@@ -1237,15 +1236,19 @@ r5_i915_prime_import(int fd, struct drm_prime_handle *prime)
 		return -1;
 	pthread_mutex_lock(&sI915Lock);
 	file = r5_i915_file_of(fd);
-	/* A buffer this file exported comes back as its own handle. */
-	if (file != NULL && r5_i915_bo_of(file, prime->handle) == NULL) {
-		if (r5_drm_import_handle_bytes(fd, prime->handle, &bytes) != 0
-			|| r5_i915_bo_add(file, prime->handle, bytes) == NULL) {
-			pthread_mutex_unlock(&sI915Lock);
-			return r5_drm_fail(ENOMEM);
-		}
-	}
+	/* A handle the front end already knows stays as it is. */
+	if (file != NULL && r5_i915_bo_of(file, prime->handle) == NULL
+		&& (r5_drm_import_handle_bytes(fd, prime->handle, &bytes) != 0
+			|| r5_i915_bo_add(file, prime->handle, bytes) == NULL))
+		file = NULL;
 	pthread_mutex_unlock(&sI915Lock);
+	if (file == NULL) {
+		/* Not kept: give the kernel's handle back, as a failed
+		 * PRIME_FD_TO_HANDLE leaves none on Linux. */
+		struct drm_gem_close close = { .handle = prime->handle };
+		r5_drm_ioctl_common(fd, DRM_IOCTL_GEM_CLOSE, &close, sizeof(close));
+		return r5_drm_fail(ENOMEM);
+	}
 	return 0;
 }
 
@@ -1410,9 +1413,7 @@ r5_i915_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *exec)
 		return r5_drm_fail(EFAULT);
 	/* As Linux's i915_gem_check_execbuffer; rsvd2 only carries sync_file
 	 * fences, which are refused above. */
-	if (exec->DR4 == 0xffffffffu)
-		exec->DR4 = 0;
-	if (exec->DR1 != 0 || exec->DR4 != 0)
+	if (exec->DR1 != 0 || (exec->DR4 != 0 && exec->DR4 != 0xffffffffu))
 		return r5_drm_fail(EINVAL);
 	if (((exec->batch_start_offset | exec->batch_len) & 7u) != 0)
 		return r5_drm_fail(EINVAL);
@@ -1681,31 +1682,44 @@ r5_i915_caching(int fd, struct drm_i915_gem_caching *caching, int set)
 }
 
 
+/* Tiling is only kept for GET_TILING: the WSI is R5's own and the GPU
+ * gets its tiling from the surface state, so there is nothing to set up. */
 static int
-r5_i915_tiling(int fd, void *arg, int set)
+r5_i915_set_tiling(int fd, struct drm_i915_gem_set_tiling *tiling)
 {
 	r5_i915_file *file;
 	r5_i915_bo *bo;
-	uint32_t handle = set ? ((struct drm_i915_gem_set_tiling *)arg)->handle
-		: ((struct drm_i915_gem_get_tiling *)arg)->handle;
+	int ret = 0;
+	if (tiling->tiling_mode > I915_TILING_Y)
+		return r5_drm_fail(EINVAL);
+	pthread_mutex_lock(&sI915Lock);
+	file = r5_i915_file_of(fd);
+	bo = file != NULL ? r5_i915_bo_of(file, tiling->handle) : NULL;
+	if (bo == NULL)
+		ret = ENOENT;
+	else {
+		bo->tiling = (uint8_t)tiling->tiling_mode;
+		bo->stride = tiling->tiling_mode == I915_TILING_NONE ? 0 : tiling->stride;
+		tiling->stride = bo->stride;
+		tiling->swizzle_mode = I915_BIT_6_SWIZZLE_NONE;
+	}
+	pthread_mutex_unlock(&sI915Lock);
+	return ret != 0 ? r5_drm_fail(ret) : 0;
+}
+
+
+static int
+r5_i915_get_tiling(int fd, struct drm_i915_gem_get_tiling *tiling)
+{
+	r5_i915_file *file;
+	r5_i915_bo *bo;
 	int ret = 0;
 	pthread_mutex_lock(&sI915Lock);
 	file = r5_i915_file_of(fd);
-	bo = file != NULL ? r5_i915_bo_of(file, handle) : NULL;
+	bo = file != NULL ? r5_i915_bo_of(file, tiling->handle) : NULL;
 	if (bo == NULL)
 		ret = ENOENT;
-	else if (set) {
-		struct drm_i915_gem_set_tiling *tiling = arg;
-		if (tiling->tiling_mode > I915_TILING_Y)
-			ret = EINVAL;
-		else {
-			bo->tiling = (uint8_t)tiling->tiling_mode;
-			bo->stride = tiling->tiling_mode == I915_TILING_NONE ? 0 : tiling->stride;
-			tiling->stride = bo->stride;
-			tiling->swizzle_mode = I915_BIT_6_SWIZZLE_NONE;
-		}
-	} else {
-		struct drm_i915_gem_get_tiling *tiling = arg;
+	else {
 		tiling->tiling_mode = bo->tiling;
 		tiling->swizzle_mode = I915_BIT_6_SWIZZLE_NONE;
 		tiling->phys_swizzle_mode = I915_BIT_6_SWIZZLE_NONE;
@@ -1835,13 +1849,6 @@ r5_i915_unknown(unsigned nr)
 }
 
 
-#define R5_I915_ARG(type) \
-	do { \
-		if (size < sizeof(type)) \
-			return r5_drm_fail(EINVAL); \
-	} while (0)
-
-
 int
 r5_i915_ioctl(int fd, unsigned long request, void *arg, size_t size)
 {
@@ -1858,12 +1865,14 @@ r5_i915_ioctl(int fd, unsigned long request, void *arg, size_t size)
 		return R5_DRM_PASS;
 	}
 	if (nr == R5_I915_NR(DRM_IOCTL_GEM_CLOSE)) {
-		R5_I915_ARG(struct drm_gem_close);
+		if (size < sizeof(struct drm_gem_close))
+			return r5_drm_fail(EINVAL);
 		r5_drm_ioctl_named("DRM_IOCTL_GEM_CLOSE");
 		return r5_i915_gem_close(fd, arg);
 	}
 	if (nr == R5_I915_NR(DRM_IOCTL_PRIME_FD_TO_HANDLE)) {
-		R5_I915_ARG(struct drm_prime_handle);
+		if (size < sizeof(struct drm_prime_handle))
+			return r5_drm_fail(EINVAL);
 		r5_drm_ioctl_named("DRM_IOCTL_PRIME_FD_TO_HANDLE");
 		return r5_i915_prime_import(fd, arg);
 	}
@@ -1873,22 +1882,26 @@ r5_i915_ioctl(int fd, unsigned long request, void *arg, size_t size)
 
 	if (R5_I915_IS(nr, DRM_I915_GETPARAM)) {
 		r5_drm_ioctl_named("DRM_IOCTL_I915_GETPARAM");
-		R5_I915_ARG(struct drm_i915_getparam);
+		if (size < sizeof(struct drm_i915_getparam))
+			return r5_drm_fail(EINVAL);
 		return r5_i915_getparam(fd, arg);
 	}
 	if (R5_I915_IS(nr, DRM_I915_QUERY)) {
 		r5_drm_ioctl_named("DRM_IOCTL_I915_QUERY");
-		R5_I915_ARG(struct drm_i915_query);
+		if (size < sizeof(struct drm_i915_query))
+			return r5_drm_fail(EINVAL);
 		return r5_i915_query(fd, arg);
 	}
 	if (R5_I915_IS(nr, DRM_I915_GEM_CONTEXT_CREATE)) {
 		r5_drm_ioctl_named("DRM_IOCTL_I915_GEM_CONTEXT_CREATE");
-		R5_I915_ARG(struct drm_i915_gem_context_create);
+		if (size < sizeof(struct drm_i915_gem_context_create))
+			return r5_drm_fail(EINVAL);
 		return r5_i915_ctx_create(fd, arg, size);
 	}
 	if (R5_I915_IS(nr, DRM_I915_GEM_CONTEXT_DESTROY)) {
 		r5_drm_ioctl_named("DRM_IOCTL_I915_GEM_CONTEXT_DESTROY");
-		R5_I915_ARG(struct drm_i915_gem_context_destroy);
+		if (size < sizeof(struct drm_i915_gem_context_destroy))
+			return r5_drm_fail(EINVAL);
 		return r5_i915_ctx_destroy(fd, arg);
 	}
 	if (R5_I915_IS(nr, DRM_I915_GEM_CONTEXT_GETPARAM)
@@ -1896,24 +1909,28 @@ r5_i915_ioctl(int fd, unsigned long request, void *arg, size_t size)
 		int set = R5_I915_IS(nr, DRM_I915_GEM_CONTEXT_SETPARAM);
 		r5_drm_ioctl_named(set ? "DRM_IOCTL_I915_GEM_CONTEXT_SETPARAM"
 			: "DRM_IOCTL_I915_GEM_CONTEXT_GETPARAM");
-		R5_I915_ARG(struct drm_i915_gem_context_param);
+		if (size < sizeof(struct drm_i915_gem_context_param))
+			return r5_drm_fail(EINVAL);
 		return r5_i915_ctx_param(fd, arg, set);
 	}
 	if (R5_I915_IS(nr, DRM_I915_GEM_VM_CREATE) || R5_I915_IS(nr, DRM_I915_GEM_VM_DESTROY)) {
 		int create = R5_I915_IS(nr, DRM_I915_GEM_VM_CREATE);
 		r5_drm_ioctl_named(create ? "DRM_IOCTL_I915_GEM_VM_CREATE"
 			: "DRM_IOCTL_I915_GEM_VM_DESTROY");
-		R5_I915_ARG(struct drm_i915_gem_vm_control);
+		if (size < sizeof(struct drm_i915_gem_vm_control))
+			return r5_drm_fail(EINVAL);
 		return r5_i915_vm(fd, arg, create);
 	}
 	if (R5_I915_IS(nr, DRM_I915_GEM_CREATE_EXT)) {
 		r5_drm_ioctl_named("DRM_IOCTL_I915_GEM_CREATE_EXT");
-		R5_I915_ARG(struct drm_i915_gem_create_ext);
+		if (size < sizeof(struct drm_i915_gem_create_ext))
+			return r5_drm_fail(EINVAL);
 		return r5_i915_gem_create_ext(fd, arg);
 	}
 	if (R5_I915_IS(nr, DRM_I915_GEM_CREATE)) {
 		r5_drm_ioctl_named("DRM_IOCTL_I915_GEM_CREATE");
-		R5_I915_ARG(struct drm_i915_gem_create);
+		if (size < sizeof(struct drm_i915_gem_create))
+			return r5_drm_fail(EINVAL);
 		{
 			struct drm_i915_gem_create *create = arg;
 			return r5_i915_bo_create(fd, &create->size, &create->handle);
@@ -1930,64 +1947,76 @@ r5_i915_ioctl(int fd, unsigned long request, void *arg, size_t size)
 	}
 	if (R5_I915_IS(nr, DRM_I915_GEM_MMAP)) {
 		r5_drm_ioctl_named("DRM_IOCTL_I915_GEM_MMAP");
-		R5_I915_ARG(struct drm_i915_gem_mmap);
+		if (size < sizeof(struct drm_i915_gem_mmap))
+			return r5_drm_fail(EINVAL);
 		return r5_i915_gem_mmap(fd, arg);
 	}
 	if (R5_I915_IS(nr, DRM_I915_GEM_EXECBUFFER2)) {
 		r5_drm_ioctl_named("DRM_IOCTL_I915_GEM_EXECBUFFER2");
-		R5_I915_ARG(struct drm_i915_gem_execbuffer2);
+		if (size < sizeof(struct drm_i915_gem_execbuffer2))
+			return r5_drm_fail(EINVAL);
 		return r5_i915_execbuffer2(fd, arg);
 	}
 	if (R5_I915_IS(nr, DRM_I915_GEM_WAIT)) {
 		r5_drm_ioctl_named("DRM_IOCTL_I915_GEM_WAIT");
-		R5_I915_ARG(struct drm_i915_gem_wait);
+		if (size < sizeof(struct drm_i915_gem_wait))
+			return r5_drm_fail(EINVAL);
 		return r5_i915_gem_wait(fd, arg);
 	}
 	if (R5_I915_IS(nr, DRM_I915_GEM_BUSY)) {
 		r5_drm_ioctl_named("DRM_IOCTL_I915_GEM_BUSY");
-		R5_I915_ARG(struct drm_i915_gem_busy);
+		if (size < sizeof(struct drm_i915_gem_busy))
+			return r5_drm_fail(EINVAL);
 		return r5_i915_gem_busy(fd, arg);
 	}
 	if (R5_I915_IS(nr, DRM_I915_GEM_SET_DOMAIN)) {
 		r5_drm_ioctl_named("DRM_IOCTL_I915_GEM_SET_DOMAIN");
-		R5_I915_ARG(struct drm_i915_gem_set_domain);
+		if (size < sizeof(struct drm_i915_gem_set_domain))
+			return r5_drm_fail(EINVAL);
 		return r5_i915_set_domain(fd, arg);
 	}
 	if (R5_I915_IS(nr, DRM_I915_GEM_SET_CACHING) || R5_I915_IS(nr, DRM_I915_GEM_GET_CACHING)) {
 		int set = R5_I915_IS(nr, DRM_I915_GEM_SET_CACHING);
 		r5_drm_ioctl_named(set ? "DRM_IOCTL_I915_GEM_SET_CACHING"
 			: "DRM_IOCTL_I915_GEM_GET_CACHING");
-		R5_I915_ARG(struct drm_i915_gem_caching);
+		if (size < sizeof(struct drm_i915_gem_caching))
+			return r5_drm_fail(EINVAL);
 		return r5_i915_caching(fd, arg, set);
 	}
 	if (R5_I915_IS(nr, DRM_I915_GEM_SET_TILING)) {
 		r5_drm_ioctl_named("DRM_IOCTL_I915_GEM_SET_TILING");
-		R5_I915_ARG(struct drm_i915_gem_set_tiling);
-		return r5_i915_tiling(fd, arg, 1);
+		if (size < sizeof(struct drm_i915_gem_set_tiling))
+			return r5_drm_fail(EINVAL);
+		return r5_i915_set_tiling(fd, arg);
 	}
 	if (R5_I915_IS(nr, DRM_I915_GEM_GET_TILING)) {
 		r5_drm_ioctl_named("DRM_IOCTL_I915_GEM_GET_TILING");
-		R5_I915_ARG(struct drm_i915_gem_get_tiling);
-		return r5_i915_tiling(fd, arg, 0);
+		if (size < sizeof(struct drm_i915_gem_get_tiling))
+			return r5_drm_fail(EINVAL);
+		return r5_i915_get_tiling(fd, arg);
 	}
 	if (R5_I915_IS(nr, DRM_I915_GEM_MADVISE)) {
 		r5_drm_ioctl_named("DRM_IOCTL_I915_GEM_MADVISE");
-		R5_I915_ARG(struct drm_i915_gem_madvise);
+		if (size < sizeof(struct drm_i915_gem_madvise))
+			return r5_drm_fail(EINVAL);
 		return r5_i915_madvise(fd, arg);
 	}
 	if (R5_I915_IS(nr, DRM_I915_REG_READ)) {
 		r5_drm_ioctl_named("DRM_IOCTL_I915_REG_READ");
-		R5_I915_ARG(struct drm_i915_reg_read);
+		if (size < sizeof(struct drm_i915_reg_read))
+			return r5_drm_fail(EINVAL);
 		return r5_i915_reg_read(fd, arg);
 	}
 	if (R5_I915_IS(nr, DRM_I915_GET_RESET_STATS)) {
 		r5_drm_ioctl_named("DRM_IOCTL_I915_GET_RESET_STATS");
-		R5_I915_ARG(struct drm_i915_reset_stats);
+		if (size < sizeof(struct drm_i915_reset_stats))
+			return r5_drm_fail(EINVAL);
 		return r5_i915_reset_stats(fd, arg);
 	}
 	if (R5_I915_IS(nr, DRM_I915_GEM_GET_APERTURE)) {
 		r5_drm_ioctl_named("DRM_IOCTL_I915_GEM_GET_APERTURE");
-		R5_I915_ARG(struct drm_i915_gem_get_aperture);
+		if (size < sizeof(struct drm_i915_gem_get_aperture))
+			return r5_drm_fail(EINVAL);
 		return r5_i915_aperture(fd, arg);
 	}
 	if (R5_I915_IS(nr, DRM_I915_GEM_USERPTR)) {
