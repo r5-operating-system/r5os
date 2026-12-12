@@ -109,6 +109,8 @@ SECTIONS = {
     "Manrope": ["Manrope"],
     "MediaTek MT7921 firmware": ["MediaTek MT7921 firmware"],
     "Cirrus CS35L41 speaker firmware": ["Cirrus CS35L41 speaker firmware"],
+    "Intel Bluetooth loader and firmware": ["air/OS",
+        "Intel Bluetooth firmware"],
     "Realtek RTL8761CU Bluetooth firmware": [
         "Realtek RTL8761CU Bluetooth firmware"],
     "FreeBSD rtlbtfw": ["Realtek Bluetooth loader tables"],

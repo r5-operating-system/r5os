@@ -22,19 +22,26 @@
 - bt_voice_test (distro/bluetooth/tests), regular image only (step 7c),
 - the Realtek RTL8761CU firmware and its licence (distro/firmware/realtek),
   unmodified, into system/non-packaged/data/firmware/h2generic, regular
-  image only (docs/BLUETOOTH-2.md, step B0).
+  image only (docs/BLUETOOTH-2.md, step B0),
+- bt_firmware (distro/bluetooth/bt_firmware, the Intel half of air/OS's
+  tool) into src/bin, and the Intel Bluetooth firmware with its licence
+  (distro/firmware/intel-bt), unmodified, into
+  system/non-packaged/data/firmware/intel with linux-firmware's link names,
+  in both images (issue #5265).
 
 Since 25 Nov 2026 (issue #4615) the minimum image has Bluetooth too: the
 stack, h2generic and bluetooth_hid, bluetooth_server with its launch job,
 bluetooth_deskbar, libbluetooth.so, libr5bt.so with libmedia.so (the library
 only, no media_server), the Bluetooth program, the Settings page, and the
-Realtek and MediaTek Bluetooth firmware. Audio and the tests stay in the
+Realtek and MediaTek Bluetooth firmware, and bt_firmware with the Intel
+firmware. Audio and the tests stay in the
 regular image. The minimum block only counts for a minimum build, because
 the regular image reads the minimum definitions first and adds its own.
 
 docs/BLUETOOTH.md is the plan."""
 from __future__ import annotations
 
+import hashlib
 import pathlib
 import sys
 
@@ -77,11 +84,56 @@ if $(HAIKU_BUILD_TYPE) = minimum {
 	AddDirectoryToHaikuImage system non-packaged data firmware h2generic ;
 	AddFilesToHaikuImage system non-packaged data firmware h2generic
 		: $(r5RtkBt) $(r5MtkBt) ;
+
+	SYSTEM_BIN += bt_firmware ;
+INTEL_JAM
 }
 """
 MINIMUM_LIBS = ("libbluetooth.so", "libr5bt.so", "libmedia.so")
 REALTEK_FIRMWARE = ("rtl8761cu_fw.bin", "rtl8761cu_config.bin",
     "LICENCE.rtlwifi_firmware.txt")
+
+# Intel Bluetooth firmware (issue #5265), from linux-firmware commit
+# 7d1d3d659ed51dc821c846aefa2fff66e988dca2, unmodified. bt_firmware reads
+# <data>/firmware/intel/<name>. The links are linux-firmware's WHENCE links:
+# every AX201 (variant 19) revision loads the same file.
+INTEL_FIRMWARE = {
+    "ibt-19-0-4.sfi":
+        "2e6a2027b9eeb3aa94255f10752bb828077739104b8be6769c7500322edddfd6",
+    "ibt-19-0-4.ddc":
+        "fe272982577efdc289cfe3e8bedafca607c0b7d6c9df1aab1880e22ef930d077",
+    "LICENCE.ibt-firmware":
+        "5181b0b51efc79d5acb2c9bb92042878fdbad97a92114d4ab5e32e2b5b52fce4",
+}
+INTEL_LINKS = {
+    "ibt-19-0-4": ("ibt-19-0-0", "ibt-19-0-1", "ibt-19-0-3", "ibt-19-16-4",
+        "ibt-19-32-0", "ibt-19-32-1", "ibt-19-32-4", "ibt-19-240-1",
+        "ibt-19-240-4"),
+}
+
+
+def intel_jam(indent: str) -> str:
+    lines = [
+        "# R5 Intel Bluetooth firmware (issue #5265), from linux-firmware,",
+        "# unmodified. bt_firmware reads data/firmware/intel.",
+        "local r5IbtFiles = " + " ".join(f"<r5ibt>{n}" for n in INTEL_FIRMWARE)
+            + " ;",
+        "SEARCH on $(r5IbtFiles) = [ FDirName $(HAIKU_TOP) data firmware "
+            "intel-bt ] ;",
+        "AddDirectoryToHaikuImage system non-packaged data firmware intel ;",
+        "AddFilesToHaikuImage system non-packaged data firmware intel",
+        "\t: $(r5IbtFiles) ;",
+    ]
+    for target, names in INTEL_LINKS.items():
+        for name in names:
+            for suffix in ("sfi", "ddc"):
+                lines.append("AddSymlinkToHaikuImage system non-packaged data "
+                    f"firmware intel : {target}.{suffix} : {name}.{suffix} ;")
+    return "".join(indent + line + "\n" for line in lines)
+
+
+MINIMUM_BLOCK = MINIMUM_BLOCK.replace("INTEL_JAM\n", intel_jam("\t"))
+INTEL_BLOCK = "\n" + intel_jam("")
 
 REALTEK_BLOCK = """
 # R5 Realtek RTL8761CU Bluetooth firmware (ASUS USB-BT600), from
@@ -146,6 +198,28 @@ def insert_once(path: pathlib.Path, anchor: str, line: str, tag: str) -> None:
     print(f"patched {path.name} ({tag})")
 
 
+def replace_old_block(path: pathlib.Path, block: str, header: str,
+        tag: str) -> None:
+    """Removes an older version of \a block (same \a header line, other
+    content) that an earlier apply left, so insert_once adds the current one
+    once and never a second copy."""
+    text = path.read_text(encoding="utf-8")
+    if block in text or header not in text:
+        return
+    if text.count(header) != 1:
+        raise SystemExit(f"{tag}: header is in {path} more than once")
+    start = text.index(header)
+    end = text.find("\n}\n", start)
+    if end < 0:
+        raise SystemExit(f"{tag}: end of the old block not found in {path}")
+    # The block starts with the blank line before its header.
+    if start > 0 and text[start - 1] == "\n":
+        start -= 1
+    path.write_text(text[:start] + text[end + 3:], encoding="utf-8",
+        newline="\n")
+    print(f"removed the old {tag} from {path.name}")
+
+
 def main() -> int:
     if not HAIKU.is_dir():
         raise SystemExit(f"missing {HAIKU}")
@@ -159,6 +233,18 @@ def main() -> int:
         HAIKU / "headers" / "os" / "bluetooth", "bluetooth headers")
     copy_dir(SRC / "headers" / "private" / "bluetooth",
         HAIKU / "headers" / "private" / "bluetooth", "bluetooth private headers")
+    # bt_firmware loads Intel controllers before the server opens them
+    # (issue #5265). Both images: the minimum block adds it there.
+    copy_dir(SRC / "bt_firmware", HAIKU / "src" / "bin" / "bt_firmware",
+        "bt_firmware")
+    insert_once(HAIKU / "src" / "bin" / "Jamfile",
+        "SubInclude HAIKU_TOP src bin writembr ;\n",
+        "SubInclude HAIKU_TOP src bin bt_firmware ;\n",
+        "bt_firmware jam")
+    insert_once(HAIKU / "build" / "jam" / "images" / "definitions" / "regular",
+        "SYSTEM_BIN += userguide quicktour welcome ;\n",
+        "SYSTEM_BIN += bt_firmware ;\n",
+        "bt_firmware image")
     copy_dir(SRC / "tests" / "bt_server_smoke_test",
         HAIKU / "src" / "bin" / "bt_server_smoke_test", "bt_server_smoke_test")
     insert_once(HAIKU / "src" / "bin" / "Jamfile",
@@ -362,6 +448,24 @@ def main() -> int:
     insert_once(HAIKU / "build" / "jam" / "images" / "definitions" / "regular",
         "AddFilesToHaikuImage home config settings : $(shortcutsSettingsFile) ;\n",
         REALTEK_BLOCK, "Realtek firmware image")
+    # The Intel firmware (issue #5265), byte for byte, checked first.
+    intel = ROOT / "distro" / "firmware" / "intel-bt"
+    intelDest = HAIKU / "data" / "firmware" / "intel-bt"
+    intelDest.mkdir(parents=True, exist_ok=True)
+    for name, expected in INTEL_FIRMWARE.items():
+        source = intel / name
+        if not source.is_file():
+            raise SystemExit(f"missing {source}")
+        data = source.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        if digest != expected:
+            raise SystemExit(f"{name} sha256 {digest}, expected {expected}")
+        target = intelDest / name
+        if not target.is_file() or target.read_bytes() != data:
+            target.write_bytes(data)
+    print("copied Intel Bluetooth firmware")
+    insert_once(HAIKU / "build" / "jam" / "images" / "definitions" / "regular",
+        REALTEK_BLOCK, INTEL_BLOCK, "Intel Bluetooth firmware image")
 
     # The minimum image (issue #4615). Its library list is its own rule,
     # which the regular image replaces, so these lines need no guard.
@@ -369,6 +473,9 @@ def main() -> int:
     for lib in MINIMUM_LIBS:
         insert_once(minimum, "\t\t\tlibr5ui.so\n", "\t\t\t" + lib + "\n",
             lib + " minimum image")
+    replace_old_block(minimum, MINIMUM_BLOCK,
+        "# R5 Bluetooth in the minimum image (scripts/apply-bluetooth.py, "
+        "issue #4615).\n", "Bluetooth minimum block")
     insert_once(minimum, "SYSTEM_ADD_ONS_SETTINGS += settings_fonts ;\n",
         MINIMUM_BLOCK, "Bluetooth minimum image")
     return 0

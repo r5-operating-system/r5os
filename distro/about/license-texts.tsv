@@ -20,6 +20,7 @@ CDLA-Permissive-2.0	LICENSES/CDLA-Permissive-2.0.txt
 FTL	LICENSES/FTL.txt
 hyph-en-us	distro/spelling/data/hyphenation/licenses/hyph-en-us.lic.txt
 libyuv PATENTS	LICENSES/libyuv-PATENTS.txt
+LICENCE.ibt-firmware	distro/firmware/intel-bt/LICENCE.ibt-firmware
 LICENCE.mediatek	distro/firmware/mediatek/LICENCE.mediatek
 LICENCE.rtlwifi_firmware.txt	distro/firmware/realtek/LICENCE.rtlwifi_firmware.txt
 LICENSE.amd-ucode	distro/firmware/amd-ucode/LICENSE.amd-ucode
