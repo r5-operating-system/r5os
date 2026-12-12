@@ -1,0 +1,16 @@
+SubDir HAIKU_TOP src bin bt_firmware ;
+
+UseHeaders [ FDirName $(HAIKU_TOP) src add-ons kernel drivers bus usb ] : true ;
+
+# host_test.cpp checks the firmware logic on the build host; see its header.
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# R5 builds the Intel half only (issue #5265); h2realtek loads Realtek.
+Application bt_firmware :
+	bt_firmware.cpp
+	Controller.cpp
+	IntelBluetoothFirmware.cpp
+	IntelSetup.cpp
+	: [ TargetLibstdc++ ] ;
+# SPDX-SnippetEnd

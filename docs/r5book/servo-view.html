@@ -86,6 +86,12 @@ page-&gt;LoadURL("https://www.haiku-os.org/");</code></pre>
 			clipboard. The page is drawn at the view&rsquo;s own size and is never stretched. When the
 			view is hidden it tells Servo, and Servo stops the page&rsquo;s animation frames. Servo draws with Zink on the GPU when
 			R5&rsquo;s GPU settings allow it, and with Zink on Lavapipe otherwise.</p>
+			<p>When the pointer rests on an element with a <code class="inline">title</code>, the view
+			shows that text as its tooltip (<code class="inline">BView::SetToolTip()</code>), and hides it
+			when the pointer moves on.</p>
+			<p><code class="inline">r5_servo_engine_version()</code> from
+			<code class="inline">r5_servo_abi.h</code> gives the versions of Servo, SpiderMonkey and
+			WebRender the library was built with, for an About or technical page.</p>
 		</section>
 
 		<section id="questions">

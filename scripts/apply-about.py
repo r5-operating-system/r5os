@@ -17,7 +17,14 @@ ABOUT = HAIKU / "src" / "apps" / "aboutsystem"
 
 def copy_texts() -> None:
     ABOUT.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(ROOT / "distro" / "WHATSNEW", ABOUT / "r5_whatsnew.txt")
+    # The text as scripts/jam-r5-raw.sh writes it (without CR), and only
+    # when it differs: the two used to write it differently in a CRLF
+    # worktree, so every build saw it changed and remade About (#4968).
+    whatsnew = (ROOT / "distro" / "WHATSNEW").read_bytes().replace(b"\r\n", b"\n")
+    target = ABOUT / "r5_whatsnew.txt"
+    changed = not target.is_file() or target.read_bytes() != whatsnew
+    if changed:
+        target.write_bytes(whatsnew)
     shutil.copy2(ROOT / "distro" / "about" / "licenses.txt",
                  ABOUT / "r5_licenses.txt")
     symbol = ROOT / "distro" / "artwork" / "r5-symbol.png"
@@ -25,7 +32,7 @@ def copy_texts() -> None:
     if symbol.is_file() and artwork.is_dir():
         shutil.copy2(symbol, artwork / "r5-symbol.png")
     rdef = ABOUT / "AboutSystem.rdef"
-    if rdef.is_file():
+    if changed and rdef.is_file():
         rdef.touch()
     print(f"copied WHATSNEW -> {ABOUT / 'r5_whatsnew.txt'}")
     print(f"copied licenses -> {ABOUT / 'r5_licenses.txt'}")

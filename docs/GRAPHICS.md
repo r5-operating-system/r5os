@@ -15,7 +15,7 @@ Build 10018. OpenGL on that disk is libglvnd 1.7.0 plus Mesa 25.3.6. Jam compile
 | `virtio` / `virtio_gpu` | QEMU display. Not the 5625U. |
 | `radeon` | Old Radeon, not HD / GCN / Vega. |
 | `radeon_hd` | Modesetting for many later AMD IDs, including Vega and some Navi. Not a Vulkan driver. |
-| `intel_extreme` | Intel display, with a Tiger Lake PLL in tree. Not Arc, and not proof of 3D. |
+| `intel_extreme` | Intel display, with a Tiger Lake PLL in tree. Not Arc, and not proof of 3D. R5's own copy is in `distro/graphics` (step I1a). `intel_ring true` in its driver settings (off by default) keeps the render engine free for the R5 GPU backend: no legacy ring, no 2D or overlay hooks. |
 | `nvidia` | Legacy kernel driver (`driver.c`). Not NVK, not Turing-and-newer. |
 | Accelerants | Userspace mode and blit hooks beside those drivers. |
 | `app_server` `drawing/BitmapDrawingEngine` | CPU bitmaps. Windows are not GPU surfaces. |
@@ -289,6 +289,10 @@ The GDS switch, the PASID mapping and the SPM VMID update are the VMID-switch pa
 ## Fence by interrupt (draft)
 
 `FENCE_WAIT` waits on the sequence `CS_SUBMIT` returned. The K1 interrupt in `GFX9 kernel on GC 9.3 (fixed)` is a different fence and stays as it is. Stick 19 has no source 184. The SAM teapot's wait returned. The wait after the U2d hang did not: `seen` stayed 37 and the watchdog fired.
+
+## Kernel access to mapped VRAM and the aperture (SMAP)
+
+Some areas that a graphics driver maps in the kernel have user access, so that the accelerant can draw through the same kernel address: the `radeon_hd` frame buffer (`shared_info->frame_buffer`) and the Intel GTT aperture (`graphics_memory`, every `intel_allocate_memory()` address). The accelerant does not clone them. Those flags stay. The kernel never reads or writes through these addresses, because under SMAP the CPU faults (#5320; the Intel render backend hit it on the X1 in #5293). Kernel code that needs these pages maps the physical range again with `B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA` only, as the Intel backend does, or uses `user_memset()` / `user_memcpy()` for a one-off access, as `intel_extreme` does for its overlay page. A new area that only the kernel uses, or that the accelerant clones, is `B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA | B_CLONEABLE_AREA`, like the other `radeon_hd` areas. Checked on 12 Dec 2026: no kernel code on `main` reads or writes through these addresses. `scripts/check-smap.py` checks this mechanically before every build (`scripts/build-locked.sh`) and on every pull request (`check-pr-policy.py`, check `smap`): it follows the address of every area with user access, the Intel aperture and every ioctl buffer and system-call pointer through the kernel side of `distro/`, and fails on a direct read or write through one. Every area with user access that kernel code creates, and every reviewed exception, has a line with its reason in `scripts/check-smap-allow.tsv`.
 
 ## Known GFX9 differences
 
