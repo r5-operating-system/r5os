@@ -21,6 +21,36 @@ MESA_SHA256=a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d
 MESA=/home/nickr/r5os/mesa-build/mesa-$MESA_VERSION
 export PATH=/home/nickr/r5os/mesa-build:/home/nickr/r5os/mesa-build/bin:/usr/bin:/bin
 
+# The cross compiler's sysroot is links into jam's packaging folder of the
+# shared Haiku tree (hpkg_-haiku_devel.hpkg/contents). A jam that repacks
+# haiku_devel removes and remakes those headers, and a configure test or a
+# compile in that moment finds no limits.h (12 Dec 2026: "library 'dl' not
+# found" in a fresh setup during a stick build). So this build takes the
+# same lock as scripts/build-lock.sh, which needs bash; this is sh.
+if [ "${R5_BUILD_LOCK_HELD:-}" != 1 ]; then
+	R5_BUILD_LOCK_FILE=${R5_BUILD_LOCK_FILE:-/home/nickr/r5os/.r5-build.lock}
+	exec 9>>"$R5_BUILD_LOCK_FILE"
+	if ! flock -n 9; then
+		echo "build-radv: the WSL Haiku tree is busy:" \
+			"$(cat "$R5_BUILD_LOCK_FILE.who" 2>/dev/null || echo unknown)" >&2
+		echo "build-radv: waiting (at most ${R5_BUILD_LOCK_WAIT:-7200} s)" >&2
+		if ! flock -w "${R5_BUILD_LOCK_WAIT:-7200}" 9; then
+			echo "build-radv: still busy, giving up" >&2
+			exit 1
+		fi
+	fi
+	printf '%s pid %s, %s, since %s\n' "build-radv.sh" "$$" "$(pwd)" \
+		"$(date '+%H:%M:%S')" > "$R5_BUILD_LOCK_FILE.who"
+	export R5_BUILD_LOCK_FILE R5_BUILD_LOCK_HELD=1
+	echo "build-lock: taken by build-radv.sh" >&2
+fi
+SYSROOT_HEADERS=/home/nickr/r5os/haiku/generated.x86_64/cross-tools-x86_64/sysroot/boot/system/develop/headers
+if [ ! -f "$SYSROOT_HEADERS/posix/limits.h" ] || [ ! -f "$SYSROOT_HEADERS/posix/dlfcn.h" ]; then
+	echo "build-radv: the Haiku headers are not in the cross sysroot" \
+		"($SYSROOT_HEADERS); build the Haiku tree first" >&2
+	exit 1
+fi
+
 # The pinned source. A wrong hash stops here.
 if [ ! -d "$MESA" ]; then
 	tarball=/home/nickr/r5os/mesa-build/mesa-$MESA_VERSION.tar.xz
