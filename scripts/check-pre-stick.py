@@ -32,8 +32,8 @@ PKG = f"{GENERATED}/objects/linux/x86_64/release/tools/package/package"
 OFFSET = "6291456"
 
 PACKAGES = (
-    "mesa_lavapipe-25.3.6-7-x86_64.hpkg",
-    "mesa_radv-25.3.6-14-x86_64.hpkg",
+    "mesa_lavapipe-26.3.2-1-x86_64.hpkg",
+    "mesa_radv-26.3.2-1-x86_64.hpkg",
     "vulkan_loader-1.4.367-5-x86_64.hpkg",
     "vulkan_tools-1.4.367-2-x86_64.hpkg",
     "vulkanteapot-1.0.0-6-x86_64.hpkg",
@@ -87,6 +87,8 @@ LOGIN_SOURCES = (
     ("src/apps/login/LoginWindow.h", "distro/login/LoginWindow.h"),
     ("src/apps/login/R5Desktop.cpp", "distro/login/R5Desktop.cpp"),
     ("src/apps/login/SessionLog.h", "distro/login/SessionLog.h"),
+    ("src/apps/login/SignInClock.cpp", "distro/login/SignInClock.cpp"),
+    ("src/apps/login/SignInClock.h", "distro/login/SignInClock.h"),
     ("src/apps/login/TrayApp.cpp", "distro/login/TrayApp.cpp"),
     ("src/apps/login/main.cpp", "distro/login/main.cpp"),
     ("src/apps/login/AccountAdmin.cpp", "distro/users/AccountAdmin.cpp"),
@@ -126,14 +128,19 @@ COMPOSITOR_VULKAN = "distro/app_server/CompositorVulkan.cpp"
 COMPOSITOR_ANIM = "distro/app_server/CompositorAnimations.cpp"
 COMPOSITOR_SHARE = "distro/app_server/CompositorShare.cpp"
 KERNEL = "distro/graphics/src/add-ons/kernel/drivers/graphics/r5gpu/r5_gpu_core.cpp"
+# Since step I2a of the Intel GPU plan the core prints with gpu_dprintf(),
+# which puts the vendor driver's prefix in front; the AMD backend's prefix
+# is "radeon_hd", so the log lines are the same as before.
+AMD_BACKEND = "distro/graphics/src/add-ons/kernel/drivers/graphics/radeon_hd/r5_gpu.cpp"
 SHARE = "distro/graphics/src/bin/r5-share-check/r5-share-check.cpp"
 M11_LINES = (
     ("decorator: r5 loaded", "decorator: r5 loaded",
      "distro/desktop/src/add-ons/decorators/R5Decorator/R5DecoratorAddOn.cpp"),
-    ("radeon_hd: gpu available", "radeon_hd: gpu available", KERNEL),
+    ("radeon_hd: gpu available", 'gpu_dprintf("gpu available', KERNEL),
+    ("radeon_hd: gpu available", 'return "radeon_hd";', AMD_BACKEND),
     ("radeon_hd: bo domain .* snooped 1", "bytes %llu snooped %d", KERNEL),
-    ("radeon_hd: gpu hang ring", "radeon_hd: gpu hang ring", KERNEL),
-    ("radeon_hd: gpu reset mode2 ok", "radeon_hd: gpu reset mode2 %s", KERNEL),
+    ("radeon_hd: gpu hang ring", 'gpu_dprintf("gpu hang ring', KERNEL),
+    ("radeon_hd: gpu reset mode2 ok", 'gpu_dprintf("gpu reset mode2 %s', KERNEL),
     ("radeon_hd: gpu selftest after reset ok", "gpu selftest after reset", KERNEL),
     ("gpu off until reboot", "gpu off until reboot", KERNEL),
     ("gpu lost", "gpu lost", KERNEL),

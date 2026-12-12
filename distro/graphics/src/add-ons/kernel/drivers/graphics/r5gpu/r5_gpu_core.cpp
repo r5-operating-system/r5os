@@ -6,9 +6,14 @@
  * book, limits, user-memory copies, and the watchdog. Hardware goes
  * through r5_gpu_backend_ops. A null operation returns B_NOT_SUPPORTED.
  *
- * Render node /dev/gpu/radeon_hd/<n>. The graphics node is unchanged.
- * Without gpu_render the node only answers GET_INFO. VMID 1 is one
- * shared address space unless gfx9_vmid_per_file is set. A job that
+ * The vendor driver publishes the render node (/dev/gpu/radeon_hd/<n>
+ * on AMD) and fills r5_gpu_backend_ops; this file includes no header of
+ * a vendor driver (Intel GPU plan, step I2a). The vendor decides the
+ * address-space IDs (VMIDs on AMD), the VA layout, the job-buffer rules,
+ * the page-table pages and the log prefix. The graphics node is
+ * unchanged. Without gpu_render the node only answers GET_INFO. One
+ * address space is shared unless the vendor gives each file its own
+ * (gfx9_vmid_per_file on AMD). A job that
  * stays in the ring past the GFX watchdog (10 seconds, the same as
  * amdgpu.lockup_timeout) is a hang. A client wait is not. The hang
  * policy is r5_hang.h: the first hang resets the GPU (mode 2) and runs
@@ -19,12 +24,10 @@
 
 #include "r5_gpu_internal.h"
 #include "r5_gpu_checks.h"
-#include "r5_cs.h"
 #include "r5_defer.h"
 #include "r5_hang.h"
 #include "r5_log.h"
 #include "r5_span.h"
-#include "r5_vmid.h"
 #include "r5_wait.h"
 
 #include <KernelExport.h>
@@ -45,6 +48,23 @@ extern "C" status_t vm_set_area_page_memory_type(area_id id, uint32 type);
 extern "C" team_id team_get_current_team_id(void);
 /* src/system/kernel/util/Random.cpp (headers/private/kernel/util/Random.h). */
 extern "C" unsigned int secure_random_value(void);
+
+
+/* The start of every line, from the vendor driver ("radeon_hd" on AMD,
+ * so the AMD log is unchanged). */
+static const char*
+gpu_log_prefix()
+{
+	if (gR5GpuOps.log_prefix != NULL) {
+		const char* prefix = gR5GpuOps.log_prefix();
+		if (prefix != NULL)
+			return prefix;
+	}
+	return "r5gpu";
+}
+
+#define gpu_dprintf(format, ...) \
+	dprintf("%s: " format, gpu_log_prefix(), ##__VA_ARGS__)
 
 /* R5_GPU_FENCE_PAGE: written when the GPU lock is released. */
 static bool sFenceAllDirty = false;
@@ -84,7 +104,7 @@ struct gpu_defer_overflow {
 static gpu_defer_overflow* sDeferOverflow = NULL;
 static r5_file_tree* sDeferTrees = NULL;
 static bool sVmFlushPending = false;
-static void gpu_va_mark_dirty(r5_vm* vm);
+static void gpu_va_mark_dirty(r5_gpu_space* vm);
 
 struct gpu_fence_waiter {
 	ConditionVariable		cv;
@@ -108,11 +128,11 @@ uint64 sLastIbVa;
 uint64 sLastIbList[8];
 uint32 sLastIbDw[8];
 uint32 sLastIbN;
-static r5_vmid_mgr sFileVmids;
-static bool sFileVmidsReady = false;
+/* The shared address space as the core sees it (gpu_hw_shared). */
+static r5_gpu_space sSharedSpace;
 static uint32 sNextFileOwner = 1;
 static bool sReplacing;
-lock sGpuLock;
+benaphore sGpuLock;
 ConditionVariable sEop;
 bool sReady = false;
 bool sLost = false;
@@ -152,7 +172,7 @@ gpu_cp_stopped_after_loss()
 static void gpu_watchdog();
 static status_t gpu_file_root(gpu_client* client);
 static void gpu_defer_reclaim(uint64 seen);
-static void gpu_prt_release_tree(r5_vm* vm);
+static void gpu_prt_release_tree(r5_gpu_space* vm);
 static void gpu_hang_test_step();
 static void gpu_wait_reset();
 static bool gpu_caller_is_app_server();
@@ -163,30 +183,57 @@ static void gpu_share_purge(bigtime_t now);
 
 
 
+/* The vendor's page table of an address space. NULL stays NULL. */
+static inline void*
+gpu_space_vm(r5_gpu_space* space)
+{
+	return space != NULL ? space->vm : NULL;
+}
+
+
 static bool
-gpu_hw_map(r5_vm* vm, uint64 va, uint64 pte)
+gpu_hw_map(r5_gpu_space* vm, uint64 va, uint64 pte)
 {
 	if (gR5GpuOps.vm_map == NULL)
 		return false;
-	return gR5GpuOps.vm_map(vm, va, pte) != 0;
+	return gR5GpuOps.vm_map(gpu_space_vm(vm), va, pte) != 0;
 }
 
 
 static bool
-gpu_hw_lookup(r5_vm* vm, uint64 va)
+gpu_hw_lookup(r5_gpu_space* vm, uint64 va)
 {
 	if (gR5GpuOps.vm_lookup == NULL)
 		return false;
-	return gR5GpuOps.vm_lookup(vm, va) != 0;
+	return gR5GpuOps.vm_lookup(gpu_space_vm(vm), va) != 0;
 }
 
 
 static bool
-gpu_hw_prt(r5_vm* vm, uint64 va)
+gpu_hw_prt(r5_gpu_space* vm, uint64 va)
 {
 	if (gR5GpuOps.map_prt == NULL)
 		return false;
-	return gR5GpuOps.map_prt(vm, va) != 0;
+	return gR5GpuOps.map_prt(gpu_space_vm(vm), va) != 0;
+}
+
+
+/* Page-table pages the address space uses now. */
+static uint32
+gpu_hw_vm_pages(r5_gpu_space* vm)
+{
+	if (vm == NULL || gR5GpuOps.vm_pages == NULL)
+		return 0;
+	return gR5GpuOps.vm_pages(vm->vm);
+}
+
+
+static uint32
+gpu_hw_vm_capacity(r5_gpu_space* vm)
+{
+	if (vm == NULL || gR5GpuOps.vm_capacity == NULL)
+		return 0;
+	return gR5GpuOps.vm_capacity(vm->vm);
 }
 
 
@@ -217,12 +264,17 @@ gpu_hw_per_file()
 }
 
 
-static r5_vm*
+static r5_gpu_space*
 gpu_hw_shared()
 {
 	if (gR5GpuOps.shared_vm == NULL)
 		return NULL;
-	return (r5_vm*)gR5GpuOps.shared_vm();
+	void* vm = gR5GpuOps.shared_vm();
+	if (vm == NULL)
+		return NULL;
+	sSharedSpace.vm = vm;
+	sSharedSpace.tree = NULL;
+	return &sSharedSpace;
 }
 
 
@@ -384,7 +436,7 @@ gpu_log_summary(bigtime_t now)
 	atomic_add(&sLogFlush, -1);
 	if (submits == 0 && maps == 0 && creates == 0 && cus == 0)
 		return;
-	dprintf("radeon_hd: 10 s submits %lu dw max %lu va maps %lu "
+	gpu_dprintf("10 s submits %lu dw max %lu va maps %lu "
 		"bo creates %lu (gtt %lu vram %lu, wc %lu) cu %lu\n",
 		(unsigned long)submits, (unsigned long)dwMax, (unsigned long)maps,
 		(unsigned long)creates, (unsigned long)gtt, (unsigned long)vram,
@@ -407,7 +459,7 @@ gpu_log_submit(uint64 va, uint32 dwords, uint32 flags)
 		return;
 	bigtime_t now = system_time();
 	if (gpu_log_full(kGpuLogSubmit)) {
-		dprintf("radeon_hd: t %lld submit ib va %016llx dw %lu flags %lu\n",
+		gpu_dprintf("t %lld submit ib va %016llx dw %lu flags %lu\n",
 			(long long)now, (unsigned long long)va,
 			(unsigned long)dwords, (unsigned long)flags);
 	}
@@ -426,7 +478,7 @@ gpu_log_va_map(uint64 va, uint64 bytes, uint32 domain)
 		return;
 	bigtime_t now = system_time();
 	if (gpu_log_full(kGpuLogVa)) {
-		dprintf("radeon_hd: t %lld va map %016llx bytes %llu domain %lu\n",
+		gpu_dprintf("t %lld va map %016llx bytes %llu domain %lu\n",
 			(long long)now, (unsigned long long)va,
 			(unsigned long long)bytes, (unsigned long)domain);
 	}
@@ -443,7 +495,7 @@ gpu_log_bo(uint32 domain, uint32 requested, uint32 used, uint64 bytes,
 	if (!gpu_log_watched(kGpuLogBo))
 		return;
 	if (gpu_log_full(kGpuLogBo)) {
-		dprintf("radeon_hd: bo domain %lu requested %08lx used %08lx "
+		gpu_dprintf("bo domain %lu requested %08lx used %08lx "
 			"bytes %llu snooped %d\n",
 			(unsigned long)domain, (unsigned long)requested,
 			(unsigned long)used, (unsigned long long)bytes, snooped);
@@ -467,7 +519,7 @@ gpu_log_cu(uint32 cc, uint32 user, uint32 active, uint32 bitmap)
 		return;
 	bigtime_t now = system_time();
 	if (gpu_log_full(kGpuLogCu)) {
-		dprintf("radeon_hd: t %lld gfx9 cu cc %08lx user %08lx "
+		gpu_dprintf("t %lld gfx9 cu cc %08lx user %08lx "
 			"active %lu bitmap %08lx\n",
 			(long long)now, (unsigned long)cc, (unsigned long)user,
 			(unsigned long)active, (unsigned long)bitmap);
@@ -486,7 +538,7 @@ gpu_refuse(const char* op, const char* why, status_t status, uint32 handle,
 	uint32 flags)
 {
 	if (gpu_error_line()) {
-		dprintf("radeon_hd: refuse %s %s status %#x handle %lu domain %lu "
+		gpu_dprintf("refuse %s %s status %#x handle %lu domain %lu "
 			"bytes %llu va %#llx offset %llu map %llu flags %#lx\n",
 			op, why, (unsigned)status, (unsigned long)handle,
 			(unsigned long)domain, (unsigned long long)bytes,
@@ -505,7 +557,7 @@ gpu_refuse_vram_full(uint64 bytes, uint32 flags)
 {
 	if (r5_log_allow(0, 0, R5_LOG_ONCE, &sErrorLines, &sOnceBits,
 			R5_ONCE_VRAM_FULL)) {
-		dprintf("radeon_hd: refuse BO_CREATE vram full bytes %llu flags %#lx; "
+		gpu_dprintf("refuse BO_CREATE vram full bytes %llu flags %#lx; "
 			"later ones are not printed\n", (unsigned long long)bytes,
 			(unsigned long)flags);
 	}
@@ -580,16 +632,16 @@ r5_gpu_report_checks(int switchedOff, int firmwareOk, int selftestOk)
 		sGpuOff = true;
 	gpu_unlock();
 	if (reason == NULL)
-		dprintf("radeon_hd: gpu available\n");
+		gpu_dprintf("gpu available\n");
 	else
-		dprintf("radeon_hd: gpu not available: %s\n", reason);
+		gpu_dprintf("gpu not available: %s\n", reason);
 }
 
 
 void
 gpu_lock()
 {
-	acquire_lock(&sGpuLock);
+	ACQUIRE_BEN(sGpuLock);
 }
 
 
@@ -599,7 +651,7 @@ gpu_unlock()
 	/* Every fence block shows the state this release leaves, before any
 	 * other thread can take the lock (R5_GPU_FENCE_PAGE). */
 	gpu_fence_flush();
-	release_lock(&sGpuLock);
+	RELEASE_BEN(sGpuLock);
 }
 
 
@@ -748,7 +800,7 @@ r5_gpu_init()
 	if (sReady)
 		return;
 	gpu_cache_log_settings();
-	init_lock(&sGpuLock, "r5 gpu");
+	(void)INIT_BEN(sGpuLock, r5 gpu);
 	sEop.Init(&sEop, "r5 gpu eop");
 	sRetireSem = create_sem(0, "r5 gpu retire");
 	sReady = true;
@@ -784,33 +836,32 @@ r5_gpu_uninit()
 }
 
 
-static r5_vm*
+static r5_gpu_space*
 gpu_vm(gpu_client* client)
 {
 	if (client != NULL && client->tree != NULL)
-		return &client->tree->vm;
+		return &client->tree->space;
 	return gpu_hw_shared();
 }
 
 
 static r5_file_tree*
-gpu_tree_of(r5_vm* vm)
+gpu_tree_of(r5_gpu_space* vm)
 {
 	if (vm == NULL || vm == gpu_hw_shared())
 		return NULL;
-	return (r5_file_tree*)vm;
+	return vm->tree;
 }
 
 
 static void
 r5_file_tree_destroy(r5_file_tree* tree, uint64 seen)
 {
-	if (tree->owner != 0)
-		r5_vmid_release(&sFileVmids, tree->owner, seen);
-	gpu_prt_release_tree(&tree->vm);
-	if (gR5GpuOps.file_vm_free != NULL)
-		gR5GpuOps.file_vm_free(&tree->vm);
-	free(tree->pages);
+	if (tree->owner != 0 && gR5GpuOps.as_release != NULL)
+		gR5GpuOps.as_release(tree->owner, seen);
+	gpu_prt_release_tree(&tree->space);
+	if (gR5GpuOps.file_vm_destroy != NULL)
+		gR5GpuOps.file_vm_destroy(tree->space.vm);
 	free(tree);
 }
 
@@ -822,7 +873,8 @@ r5_file_tree_free(r5_file_tree* tree)
 	if (seen != ~0ull && tree->seen > seen)
 		seen = tree->seen;
 	if (tree->owner != 0 && seen != ~0ull) {
-		uint64 busyFence = r5_vmid_last_fence(&sFileVmids, tree->owner);
+		uint64 busyFence = gR5GpuOps.as_busy_until != NULL
+			? gR5GpuOps.as_busy_until(tree->owner) : 0;
 		if (busyFence != 0 && busyFence > seen) {
 			tree->deferFence = busyFence;
 			tree->deferNext = sDeferTrees;
@@ -870,7 +922,7 @@ gpu_bo_unmap(gpu_bo* bo)
 		gpu_range* range = &bo->ranges[i];
 		if (!range->live)
 			continue;
-		r5_vm* vm = range->vm != NULL ? range->vm : gpu_hw_shared();
+		r5_gpu_space* vm = range->vm != NULL ? range->vm : gpu_hw_shared();
 		for (uint64 page = 0; page < range->bytes; page += 4096)
 			gpu_hw_map(vm, range->va + page, 0);
 		if (range->bytes != 0) {
@@ -926,7 +978,7 @@ gpu_backing_drop(gpu_backing* backing)
 		static bool sCopiesLogged = false;
 		if (!sCopiesLogged) {
 			sCopiesLogged = true;
-			dprintf("radeon_hd: vram mapping copies left, vram page %llx "
+			gpu_dprintf("vram mapping copies left, vram page %llx "
 				"kept\n", (unsigned long long)backing->vramOffset);
 		}
 	}
@@ -939,7 +991,7 @@ gpu_backing_drop(gpu_backing* backing)
 			// once, the GPU may still point at it. First give back what
 			// is done, then try again; if every row still waits for a VM
 			// flush, the page is kept out of the allocator (only with
-			// gfx9_deferred_free true).
+			// deferred frees on: gfx9_deferred_free true on AMD).
 			gpu_defer_reclaim(gpu_hw_seen());
 			if (!r5_defer_add(sDefer, kMaxBo, backing->vramOffset)) {
 				gpu_defer_overflow* node = (gpu_defer_overflow*)malloc(
@@ -956,7 +1008,7 @@ gpu_backing_drop(gpu_backing* backing)
 					static bool sLogged = false;
 					if (!sLogged) {
 						sLogged = true;
-						dprintf("radeon_hd: deferred free list full and OOM, "
+						gpu_dprintf("deferred free list full and OOM, "
 							"vram page %llx kept\n",
 							(unsigned long long)backing->vramOffset);
 					}
@@ -1034,7 +1086,7 @@ gpu_slot_take(gpu_client* client, int* reason)
 		*reason = R5_SHARE_SYSTEM;
 	if (!client->limitLogged) {
 		client->limitLogged = true;
-		dprintf("radeon_hd: buffer limit %lu reached, team %ld\n",
+		gpu_dprintf("buffer limit %lu reached, team %ld\n",
 			(unsigned long)r5_share_limit_of(*reason),
 			(long)team_get_current_team_id());
 	}
@@ -1162,31 +1214,37 @@ gpu_bo_fill(gpu_client* client, gpu_bo* bo, r5_gpu_bo* request, uint64 bytes)
 					held += sBo[i].backing->bytes;
 			}
 			held += gpu_export_only(client, R5_GPU_DOMAIN_VRAM);
-			if (!r5_vram_fits(limit, held, client->tree->vm.used, bytes))
+			if (!r5_vram_fits(limit, held,
+					gpu_hw_vm_pages(&client->tree->space), bytes))
 				return gpu_refuse_vram_full(bytes, in.flags);
 			}
 		}
-		if (gR5GpuOps.vram_alloc_raw != NULL) {
-			uint8* cpu = NULL;
-			if (gR5GpuOps.vram_alloc_raw(bytes, &offset, &cpu) != B_OK)
-				return gpu_refuse_vram_full(bytes, in.flags);
-			if (cpu != NULL) {
-				/* Keep bo slot reserved (live=true, owner=NULL) while
-				 * zeroing WC VRAM outside sGpuLock. */
-				bo->live = true;
-				gpu_unlock();
-				memset(cpu, 0, (size_t)bytes);
-				gpu_lock();
-				gpu_wait_reset();
-				bo->live = false;
-			}
-		} else {
-			if (gR5GpuOps.vram_alloc == NULL)
-				return gpu_refuse("BO_CREATE", "vram", B_NOT_SUPPORTED, 0,
-					in.domain, bytes, 0, 0, 0, in.flags);
-			if (gR5GpuOps.vram_alloc(bytes, &offset) != B_OK)
-				return gpu_refuse_vram_full(bytes, in.flags);
+		/* New VRAM is always cleared (#5248). The library reports DRM
+		 * 3.59, and from that version Mesa assumes it and no longer
+		 * clears a new buffer itself; VRAM that is not cleared can hold
+		 * another program's pixels. Only the raw allocation gives a CPU
+		 * address to clear through. Without one the block is given back
+		 * and VRAM is refused like a full VRAM, so the R5 DRM library
+		 * makes a GTT buffer instead; GTT pages are cleared by the kernel.
+		 * The old vram_alloc path, which returns no address, is not used
+		 * for user buffers any more. */
+		if (gR5GpuOps.vram_alloc_raw == NULL)
+			return gpu_refuse_vram_full(bytes, in.flags);
+		uint8* cpu = NULL;
+		if (gR5GpuOps.vram_alloc_raw(bytes, &offset, &cpu) != B_OK)
+			return gpu_refuse_vram_full(bytes, in.flags);
+		if (cpu == NULL) {
+			gpu_hw_vram_free(offset);
+			return gpu_refuse_vram_full(bytes, in.flags);
 		}
+		/* Keep bo slot reserved (live=true, owner=NULL) while
+		 * zeroing WC VRAM outside sGpuLock. */
+		bo->live = true;
+		gpu_unlock();
+		memset(cpu, 0, (size_t)bytes);
+		gpu_lock();
+		gpu_wait_reset();
+		bo->live = false;
 		bo->backing->vramOffset = offset;
 	} else {
 		// Review of the VRAM fallback (16 Nov 2026): GTT is locked RAM
@@ -1250,8 +1308,9 @@ gpu_bo_fill(gpu_client* client, gpu_bo* bo, r5_gpu_bo* request, uint64 bytes)
 		bo->backing->kernel = kernel;
 	}
 	/* The reply carries the flags that were used. Write-combined GTT
-	 * follows gfx9_wc_gtt. If that is off, or the direct map cannot be
-	 * changed, the page stays cached and snooped. */
+	 * follows the backend's gtt_wc (gfx9_wc_gtt on AMD). If that is off,
+	 * or the direct map cannot be changed, the page stays cached and
+	 * snooped. */
 	{
 		uint32 used = in.flags;
 		if ((used & R5_GPU_BO_WC) != 0) {
@@ -1298,7 +1357,7 @@ gpu_defer_reclaim(uint64 seen)
 {
 	uint64 page = 0;
 	while (r5_defer_take(sDefer, kMaxBo, seen, &page)) {
-		dprintf("radeon_hd: deferred page %llx reused\n",
+		gpu_dprintf("deferred page %llx reused\n",
 			(unsigned long long)page);
 		gpu_hw_vram_free(page);
 	}
@@ -1308,7 +1367,7 @@ gpu_defer_reclaim(uint64 seen)
 		if (r5_defer_take(&node->entry, 1, seen, &page)) {
 			*link = node->next;
 			free(node);
-			dprintf("radeon_hd: deferred page %llx reused\n",
+			gpu_dprintf("deferred page %llx reused\n",
 				(unsigned long long)page);
 			gpu_hw_vram_free(page);
 		} else {
@@ -1386,7 +1445,7 @@ gpu_hang_run(uint32 actions)
 			bool ok = gR5GpuOps.reset_mode2 != NULL
 				&& gR5GpuOps.reset_mode2(sInfo) == B_OK;
 			gpu_lock();
-			dprintf("radeon_hd: gpu reset mode2 %s\n", ok ? "ok" : "failed");
+			gpu_dprintf("gpu reset mode2 %s\n", ok ? "ok" : "failed");
 			sCpStopped = ok;
 			next = r5_hang_step(&sHang, ok ? R5_HANG_EV_RESET_OK
 				: R5_HANG_EV_RESET_FAILED, &sHang);
@@ -1417,7 +1476,7 @@ gpu_hang_run(uint32 actions)
 			if (!restarted) {
 				next = r5_hang_step(&sHang, R5_HANG_EV_RESET_FAILED, &sHang);
 			} else {
-				dprintf("radeon_hd: gpu selftest after reset %s\n",
+				gpu_dprintf("gpu selftest after reset %s\n",
 					ok ? "ok" : "failed");
 				next = r5_hang_step(&sHang, ok ? R5_HANG_EV_SELFTEST_OK
 					: R5_HANG_EV_SELFTEST_FAILED, &sHang);
@@ -1433,7 +1492,7 @@ gpu_hang_run(uint32 actions)
 			if (gR5GpuOps.hang_release != NULL)
 				gR5GpuOps.hang_release();
 			sResetting = false;
-			dprintf("radeon_hd: gpu off until reboot: %s\n",
+			gpu_dprintf("gpu off until reboot: %s\n",
 				r5_hang_why(sHang.why));
 			gpu_wake_fence_waiters(gpu_hw_seen());
 			sEop.NotifyAll();
@@ -1441,8 +1500,8 @@ gpu_hang_run(uint32 actions)
 			/* Owners stay, so a lost file that frees its tree later
 			 * releases only its own slots; every slot flushes on its
 			 * next use. */
-			if (sFileVmidsReady)
-				r5_vmid_after_reset(&sFileVmids);
+			if (gR5GpuOps.as_after_reset != NULL)
+				gR5GpuOps.as_after_reset();
 			/* The guilty file keeps its own flag while it is lost. */
 			sGuilty = NULL;
 			sLost = false;
@@ -1458,7 +1517,7 @@ gpu_hang_run(uint32 actions)
 static void
 gpu_hang(gpu_job* job, bigtime_t now)
 {
-	dprintf("radeon_hd: gpu hang ring gfx seq %llu after %lld ms\n",
+	gpu_dprintf("gpu hang ring gfx seq %llu after %lld ms\n",
 		(unsigned long long)job->sequence,
 		(long long)((now - job->submitted) / 1000));
 	uint32 actions = r5_hang_step(&sHang, R5_HANG_EV_HANG, &sHang);
@@ -1520,12 +1579,12 @@ gpu_hang_test_step()
 	uint64 sequence = 0;
 	status_t status = gR5GpuOps.hang_job(sInfo, &sequence);
 	if (status != B_OK) {
-		dprintf("radeon_hd: gpu hang test refused %ld\n", (long)status);
+		gpu_dprintf("gpu hang test refused %ld\n", (long)status);
 		sHangTest = 0;
 		return;
 	}
 	sHangTestJobs++;
-	dprintf("radeon_hd: gpu hang test job %lu of %lu seq %llu\n",
+	gpu_dprintf("gpu hang test job %lu of %lu seq %llu\n",
 		(unsigned long)sHangTestJobs, (unsigned long)sHangTest,
 		(unsigned long long)sequence);
 }
@@ -1569,15 +1628,18 @@ gpu_bo_free(gpu_client* client, void* buffer, size_t length)
 }
 
 
+/* The vendor's VA layout. */
 static bool
 gpu_va_fits(uint64 va, uint64 bytes)
 {
-	return r5_vm_va_fits(va, bytes) != 0;
+	if (gR5GpuOps.va_fits == NULL)
+		return false;
+	return gR5GpuOps.va_fits(va, bytes) != 0;
 }
 
 
 static void
-gpu_va_clear(r5_vm* vm, uint64 va, uint64 bytes)
+gpu_va_clear(r5_gpu_space* vm, uint64 va, uint64 bytes)
 {
 	if (vm == NULL)
 		vm = gpu_hw_shared();
@@ -1602,7 +1664,7 @@ gpu_span_inside(uint64 innerVa, uint64 innerBytes, uint64 va, uint64 bytes)
 
 
 static bool
-gpu_same_vm(r5_vm* rangeVm, r5_vm* vm)
+gpu_same_vm(r5_gpu_space* rangeVm, r5_gpu_space* vm)
 {
 	if (rangeVm == NULL)
 		rangeVm = gpu_hw_shared();
@@ -1613,7 +1675,7 @@ gpu_same_vm(r5_vm* rangeVm, r5_vm* vm)
 
 
 static bool
-gpu_bo_partial(r5_vm* vm, uint64 va, uint64 bytes)
+gpu_bo_partial(r5_gpu_space* vm, uint64 va, uint64 bytes)
 {
 	for (uint32 b = 0; b < kMaxBo; b++) {
 		if (!sBo[b].live)
@@ -1633,7 +1695,7 @@ gpu_bo_partial(r5_vm* vm, uint64 va, uint64 bytes)
 
 
 static bool
-gpu_va_bo_overlap(r5_vm* vm, uint64 va, uint64 bytes)
+gpu_va_bo_overlap(r5_gpu_space* vm, uint64 va, uint64 bytes)
 {
 	for (uint32 b = 0; b < kMaxBo; b++) {
 		if (!sBo[b].live)
@@ -1650,7 +1712,7 @@ gpu_va_bo_overlap(r5_vm* vm, uint64 va, uint64 bytes)
 
 
 static bool
-gpu_prt_overlaps(r5_vm* vm, uint64 va, uint64 bytes)
+gpu_prt_overlaps(r5_gpu_space* vm, uint64 va, uint64 bytes)
 {
 	for (uint32 i = 0; i < kMaxPrt; i++) {
 		if (sPrt[i].live && gpu_same_vm(sPrt[i].vm, vm)
@@ -1662,7 +1724,7 @@ gpu_prt_overlaps(r5_vm* vm, uint64 va, uint64 bytes)
 
 
 static bool
-gpu_prt_covers(r5_vm* vm, uint64 va, uint64 bytes)
+gpu_prt_covers(r5_gpu_space* vm, uint64 va, uint64 bytes)
 {
 	for (uint32 i = 0; i < kMaxPrt; i++) {
 		if (!sPrt[i].live || !gpu_same_vm(sPrt[i].vm, vm))
@@ -1675,7 +1737,7 @@ gpu_prt_covers(r5_vm* vm, uint64 va, uint64 bytes)
 
 
 static void
-gpu_ranges_drop_contained(r5_vm* vm, uint64 va, uint64 bytes)
+gpu_ranges_drop_contained(r5_gpu_space* vm, uint64 va, uint64 bytes)
 {
 	for (uint32 b = 0; b < kMaxBo; b++) {
 		for (uint32 i = 0; i < kMaxRange; i++) {
@@ -1689,7 +1751,7 @@ gpu_ranges_drop_contained(r5_vm* vm, uint64 va, uint64 bytes)
 
 
 static void
-gpu_prt_drop_contained(r5_vm* vm, uint64 va, uint64 bytes)
+gpu_prt_drop_contained(r5_gpu_space* vm, uint64 va, uint64 bytes)
 {
 	for (uint32 i = 0; i < kMaxPrt; i++) {
 		if (sPrt[i].live && gpu_same_vm(sPrt[i].vm, vm)
@@ -1700,7 +1762,7 @@ gpu_prt_drop_contained(r5_vm* vm, uint64 va, uint64 bytes)
 
 
 static void
-gpu_prt_release_tree(r5_vm* vm)
+gpu_prt_release_tree(r5_gpu_space* vm)
 {
 	if (vm == NULL || vm == gpu_hw_shared())
 		return;
@@ -1712,7 +1774,7 @@ gpu_prt_release_tree(r5_vm* vm)
 
 
 static status_t
-gpu_prt_add(r5_vm* vm, uint64 va, uint64 bytes)
+gpu_prt_add(r5_gpu_space* vm, uint64 va, uint64 bytes)
 {
 	if (gpu_prt_covers(vm, va, bytes))
 		return B_OK;
@@ -1730,7 +1792,7 @@ gpu_prt_add(r5_vm* vm, uint64 va, uint64 bytes)
 
 
 static void
-gpu_va_mark_dirty(r5_vm* vm)
+gpu_va_mark_dirty(r5_gpu_space* vm)
 {
 	if (vm != NULL && vm != gpu_hw_shared()) {
 		r5_file_tree* tree = gpu_tree_of(vm);
@@ -1755,13 +1817,13 @@ gpu_va_flush_pending()
 
 
 static status_t
-gpu_va_write_prt(r5_vm* vm, uint64 va, uint64 bytes)
+gpu_va_write_prt(r5_gpu_space* vm, uint64 va, uint64 bytes)
 {
 	if (gR5GpuOps.map_prt == NULL)
 		return B_NOT_SUPPORTED;
-	/* The PTE is a value built here: bit 51, VALID clear, no address.
-	 * r5_gfx9_vmid1_map writes that page-table entry. This path does
-	 * not read or write a user address (SMAP).
+	/* The backend builds the PTE of a page that is not resident (on
+	 * AMD bit 51, VALID clear, no address). This path does not read or
+	 * write a user address (SMAP).
 	 */
 	for (uint64 page = 0; page < bytes; page += 4096) {
 		if (!gpu_hw_prt(vm, va + page)) {
@@ -1880,8 +1942,9 @@ gpu_va_map_copied(gpu_client* client, const r5_gpu_va* copied)
 					in.map_bytes, in.flags);
 			}
 			if (!gpu_hw_map(gpu_vm(client), in.gpu_va + page, pte)) {
-				dprintf("radeon_hd: page table pool full used %" B_PRIu32 " of %"
-					B_PRIu32 "\n", gpu_vm(client)->used, gpu_vm(client)->capacity);
+				gpu_dprintf("page table pool full used %" B_PRIu32 " of %"
+					B_PRIu32 "\n", gpu_hw_vm_pages(gpu_vm(client)),
+					gpu_hw_vm_capacity(gpu_vm(client)));
 				gpu_va_clear(gpu_vm(client), in.gpu_va, page);
 				return gpu_refuse("VA_MAP", "pte", B_NO_MEMORY, in.handle,
 					bo->backing->domain, bo->backing->bytes, in.gpu_va + page, in.bo_offset,
@@ -1933,9 +1996,10 @@ gpu_va_map_copied(gpu_client* client, const r5_gpu_va* copied)
 							in.flags);
 					uint64 pte = gR5GpuOps.encode_pte(address, flags, 1);
 					if (!gpu_hw_map(gpu_vm(client), in.gpu_va + filled, pte)) {
-						dprintf("radeon_hd: page table pool full used %" B_PRIu32
-							" of %" B_PRIu32 "\n", gpu_vm(client)->used,
-							gpu_vm(client)->capacity);
+						gpu_dprintf("page table pool full used %" B_PRIu32
+							" of %" B_PRIu32 "\n",
+							gpu_hw_vm_pages(gpu_vm(client)),
+							gpu_hw_vm_capacity(gpu_vm(client)));
 						gpu_va_clear(gpu_vm(client), in.gpu_va, filled);
 						return gpu_refuse("VA_MAP", "pte", B_NO_MEMORY,
 							in.handle, bo->backing->domain, bo->backing->bytes,
@@ -2058,7 +2122,7 @@ gpu_va_unmap(gpu_client* client, void* buffer, size_t length)
 		if (!range->live || range->va != in.gpu_va
 			|| range->offset != in.bo_offset || range->bytes != in.map_bytes)
 			continue;
-		r5_vm* vm = range->vm != NULL ? range->vm : gpu_hw_shared();
+		r5_gpu_space* vm = range->vm != NULL ? range->vm : gpu_hw_shared();
 		for (uint64 page = 0; page < range->bytes; page += 4096) {
 			if (!gpu_hw_map(vm, range->va + page, 0))
 				return gpu_refuse("VA_UNMAP", "pte", B_BAD_ADDRESS, in.handle,
@@ -2084,10 +2148,11 @@ gpu_va_unmap(gpu_client* client, void* buffer, size_t length)
 static bool
 gpu_ib_mapped(gpu_client* client, uint64 va, uint32 dwords)
 {
-	r5_vm* vm = gpu_vm(client);
+	r5_gpu_space* vm = gpu_vm(client);
 	uint64 first = 0;
 	uint64 last = 0;
-	if (!r5_ib_span(va, dwords, &first, &last))
+	if (gR5GpuOps.ib_span == NULL
+		|| !gR5GpuOps.ib_span(va, dwords, &first, &last))
 		return false;
 	for (uint64 page = first; ; page += 4096) {
 		if (!gpu_hw_lookup(vm, page))
@@ -2114,12 +2179,6 @@ gpu_ibs_mapped(gpu_client* client, const r5_gpu_ib* ibs, uint32 count,
 	}
 	return B_OK;
 }
-
-
-void r5_gfx9_debug_room();
-void r5_gfx9_debug_wait(void);
-void r5_gfx9_ih_ptrs(uint32* rptr, uint32* wptr);
-void r5_gfx9_ih_counts(uint32* msi, uint32* early, uint32* eop);
 
 
 static status_t
@@ -2152,22 +2211,9 @@ gpu_wait_room(void* info, uint32 dwords, bool* droppedLock)
 		}
 		if (now >= deadline) {
 			sEopWaiters--;
-			/* The writeback can sit still while the MMIO read pointer
-			 * moves. The room line tells those apart. The wait lines
-			 * are once a boot: the packet the PFP is polling, and the
-			 * dword at that address. */
-			if (gpu_debug_enabled()) {
-				uint32 ihRptr = 0;
-				uint32 ihWptr = 0;
-				uint32 eop = 0;
-				r5_gfx9_debug_wait();
-				r5_gfx9_debug_room();
-				r5_gfx9_ih_ptrs(&ihRptr, &ihWptr);
-				r5_gfx9_ih_counts(NULL, NULL, &eop);
-				dprintf("radeon_hd: wait ih rptr %08lx wptr %08lx eop %lu\n",
-					(unsigned long)ihRptr, (unsigned long)ihWptr,
-					(unsigned long)eop);
-			}
+			/* What the ring is waiting for, from the vendor driver. */
+			if (gpu_debug_enabled() && gR5GpuOps.room_debug != NULL)
+				gR5GpuOps.room_debug();
 			return B_BUSY;
 		}
 		if (droppedLock != NULL)
@@ -2307,41 +2353,36 @@ gpu_ib_pointer(gpu_client* client, uint64 va, uint64 bytes)
 }
 
 
-/* One level. The dword after the header pair is the child size. A
- * buffer that does not start on a packet is walked a dword at a time
- * until a type-3 header is found. At most four children. */
+struct gpu_chain_walk {
+	gpu_client*	client;
+	uint8*		cpu;
+};
+
+
+/* One chained job buffer the vendor found: flush it when this file
+ * maps it and it is not the buffer itself. 1 when it was flushed. */
+static int
+gpu_flush_child(void* cookie, uint64 va, uint32 dwords)
+{
+	gpu_chain_walk* walk = (gpu_chain_walk*)cookie;
+	uint8* childCpu = gpu_ib_pointer(walk->client, va, (uint64)dwords * 4u);
+	if (childCpu == NULL || childCpu == walk->cpu)
+		return 0;
+	gpu_flush_lines(childCpu, (uint64)dwords * 4u);
+	return 1;
+}
+
+
+/* One level: the vendor reads the packets (ib_children), the core finds
+ * and flushes each chained buffer. */
 static void
 gpu_flush_chain(gpu_client* client, uint8* cpu, uint32 dwords)
 {
-	if (cpu == NULL || dwords < 4)
+	if (cpu == NULL || dwords < 4 || gR5GpuOps.ib_children == NULL)
 		return;
-	const uint32* words = (const uint32*)cpu;
-	uint32 i = 0;
-	uint32 followed = 0;
-	while (i + 3 < dwords && followed < 4) {
-		uint32 header = words[i];
-		if ((header >> 30) != 3u) {
-			i++;
-			continue;
-		}
-		uint32 count = (header >> 16) & 0x3fffu;
-		uint32 step = count + 2u;
-		if (step < 2u || i + step > dwords)
-			break;
-		if (((header >> 8) & 0xffu) == 0x3fu && count >= 2u) {
-			uint64 child = r5_cs_ib_va(words[i + 1u], words[i + 2u]);
-			uint32 childDw = words[i + 3u] & 0xfffffu;
-			if (child != 0 && childDw != 0 && childDw <= 65536u) {
-				uint8* childCpu = gpu_ib_pointer(client, child,
-					(uint64)childDw * 4u);
-				if (childCpu != NULL && childCpu != cpu) {
-					gpu_flush_lines(childCpu, (uint64)childDw * 4u);
-					followed++;
-				}
-			}
-		}
-		i += step;
-	}
+	gpu_chain_walk walk = { client, cpu };
+	gR5GpuOps.ib_children((const uint32*)cpu, dwords, gpu_flush_child,
+		&walk);
 }
 
 
@@ -2512,8 +2553,9 @@ gpu_submit(gpu_client* client, void* buffer, size_t length)
 	int fileHeld = 0;
 	if (gR5GpuOps.set_debug == NULL || gR5GpuOps.set_job_pasid == NULL
 		|| gR5GpuOps.user_submit == NULL || gR5GpuOps.user_seen == NULL
-		|| gR5GpuOps.set_file_root == NULL || gR5GpuOps.set_shared_root == NULL
-		|| gR5GpuOps.touch_root == NULL)
+		|| gR5GpuOps.as_shared_id == NULL
+		|| (client->tree != NULL && (gR5GpuOps.as_bind == NULL
+			|| gR5GpuOps.as_unbind == NULL)))
 		return gpu_refuse("CS_SUBMIT", "ring", B_NOT_SUPPORTED, in.context, 0,
 			in.ib_count, ibs[0].gpu_va, 0, in.ring, 0);
 	gR5GpuOps.set_debug(gpu_submit_log_enabled() ? 1 : 0);
@@ -2528,38 +2570,30 @@ gpu_submit(gpu_client* client, void* buffer, size_t length)
 	for (uint32 i = 0; i < in.ib_count; i++) {
 		vas[i] = ibs[i].gpu_va;
 		dws[i] = ibs[i].dwords;
-		vmids[i] = 1;
+		vmids[i] = gR5GpuOps.as_shared_id();
 		ibFlags[i] = ibs[i].flags;
 	}
 	if (client->tree != NULL) {
-		int flush = 0;
-		uint32 fileVmid = r5_vmid_reserve(&sFileVmids, client->tree->owner,
-			gpu_hw_seen(), client->tree->tlbSeq, &flush);
+		/* The vendor picks the ID (a VMID on AMD) and points it at this
+		 * file's page table. */
+		uint32 fileVmid = gR5GpuOps.as_bind(client->tree->space.vm,
+			client->tree->owner, gpu_hw_seen(), client->tree->tlbSeq);
 		if (fileVmid == 0)
 			return gpu_refuse("CS_SUBMIT", "vmid", B_BUSY, in.context, 0,
 				in.ib_count, 0, 0, in.ring, 0);
 		fileHeld = 1;
-		(void)flush;
 		for (uint32 i = 0; i < in.ib_count; i++)
 			vmids[i] = fileVmid;
-		gR5GpuOps.set_file_root(client->tree->vm.pages[0].physical);
-		gR5GpuOps.touch_root();
 	}
 	if (!gR5GpuOps.user_submit(vas, dws, vmids, ibFlags, in.ib_count,
 			client->fenceCtx, &client->preamblePresented, &sequence)) {
-		if (fileHeld) {
-			r5_vmid_cancel(&sFileVmids);
-			gR5GpuOps.set_shared_root();
-			gR5GpuOps.touch_root();
-		}
+		if (fileHeld)
+			gR5GpuOps.as_unbind(0, 0);
 		return gpu_refuse("CS_SUBMIT", "ring", B_ERROR, in.context, 0,
 			in.ib_count, ibs[0].gpu_va, 0, in.ring, 0);
 	}
-	if (fileHeld) {
-		r5_vmid_arm(&sFileVmids, sequence);
-		gR5GpuOps.set_shared_root();
-		gR5GpuOps.touch_root();
-	}
+	if (fileHeld)
+		gR5GpuOps.as_unbind(1, sequence);
 	job->sequence = sequence;
 	job->submitted = system_time();
 	if (in.ib_count > 0)
@@ -2639,7 +2673,7 @@ gpu_sync_create(gpu_client* client, void* buffer, size_t length)
 	}
 	if (slot < 0) {
 		if (gpu_error_line())
-			dprintf("radeon_hd: syncobj limit\n");
+			gpu_dprintf("syncobj limit\n");
 		return B_NO_MEMORY;
 	}
 	client->syncs[slot].live = true;
@@ -2788,7 +2822,7 @@ gpu_log_sync_list_timeout(const uint32* handles, gpu_sync* const* syncs,
 		uint32 eop = 0;
 		if (gR5GpuOps.irq_counts != NULL)
 			gR5GpuOps.irq_counts(&msi, &eop);
-		dprintf("radeon_hd: sync list timeout handle %lu sub %llu pt %llu "
+		gpu_dprintf("sync list timeout handle %lu sub %llu pt %llu "
 			"flags 0x%lx seen %llu hi %llu wakes %lu msi %lu eop %lu "
 			"job %d seq %llu age %lld ms\n",
 			(unsigned long)handles[idx],
@@ -3160,7 +3194,7 @@ gpu_open(const char* name, uint32 flags, void** cookie)
 			sLimitLogged = client->team;
 			gpu_unlock();
 			if (log) {
-				dprintf("radeon_hd: open limit reached, team %ld uid %ld\n",
+				gpu_dprintf("open limit reached, team %ld uid %ld\n",
 					(long)client->team, (long)client->uid);
 			}
 			free(client);
@@ -3204,7 +3238,7 @@ gpu_file_root(gpu_client* client)
 {
 	int perFile = gpu_hw_per_file();
 	if (perFile < 0 || gR5GpuOps.vmid_prepare == NULL
-		|| gR5GpuOps.file_vm_init == NULL)
+		|| gR5GpuOps.file_vm_create == NULL)
 		return B_NOT_SUPPORTED;
 	if (!perFile || client == NULL)
 		return B_OK;
@@ -3216,25 +3250,14 @@ gpu_file_root(gpu_client* client)
 	if (tree == NULL)
 		return B_NO_MEMORY;
 	memset(tree, 0, sizeof(*tree));
-	// 5625U stick of 16 Nov 2026: app_server's Skia drawing needed about
-	// 254 table pages, against 256 here. 1024 is the shared tree's size
-	// (gfx9_k12.cpp sVm). Only pages in use take VRAM, from the reserve
-	// R5_VM_RESERVED_VRAM.
-	tree->pagesN = 1024;
-	tree->pages = (r5_vm_page*)malloc(sizeof(r5_vm_page) * tree->pagesN);
-	if (tree->pages == NULL) {
+	// The vendor decides how many table pages a file gets and where they
+	// come from (on AMD 1024, from the VRAM reserve).
+	tree->space.vm = gR5GpuOps.file_vm_create(&tree->pagesN);
+	if (tree->space.vm == NULL) {
 		free(tree);
 		return B_NO_MEMORY;
 	}
-	if (!gR5GpuOps.file_vm_init(&tree->vm, tree->pages, tree->pagesN)) {
-		free(tree->pages);
-		free(tree);
-		return B_NO_MEMORY;
-	}
-	if (!sFileVmidsReady) {
-		r5_vmid_init_files(&sFileVmids);
-		sFileVmidsReady = true;
-	}
+	tree->space.tree = tree;
 	tree->owner = sNextFileOwner;
 	sNextFileOwner++;
 	if (sNextFileOwner == 0)
@@ -3259,8 +3282,7 @@ gpu_get_counters(gpu_client* client, void* buffer, size_t length)
 	if (gR5GpuOps.shared_vm == NULL)
 		return B_NOT_SUPPORTED;
 	gpu_lock();
-	r5_vm* shared = gpu_hw_shared();
-	uint32 sharedPages = shared != NULL ? shared->used : 0;
+	uint32 sharedPages = gpu_hw_vm_pages(gpu_hw_shared());
 	uint32 trees = 0;
 	uint32 treePages = 0;
 	uint32 treeUsed = 0;
@@ -3269,7 +3291,7 @@ gpu_get_counters(gpu_client* client, void* buffer, size_t length)
 			continue;
 		trees++;
 		treePages += scan->tree->pagesN;
-		treeUsed += scan->tree->vm.used;
+		treeUsed += gpu_hw_vm_pages(&scan->tree->space);
 	}
 	for (uint32 i = 0; i < kMaxBo; i++) {
 		if (!sBo[i].live)
@@ -3283,7 +3305,7 @@ gpu_get_counters(gpu_client* client, void* buffer, size_t length)
 	out.trees = trees;
 	out.tree_pages = treePages;
 	if (client->tree != NULL) {
-		out.pt_pages_space = client->tree->vm.used;
+		out.pt_pages_space = gpu_hw_vm_pages(&client->tree->space);
 		out.vmids_space = 1;
 		out.trees_space = 1;
 		out.tree_pages_space = client->tree->pagesN;
@@ -3315,15 +3337,12 @@ gpu_ring_fill(void* buffer, size_t length)
 		gR5GpuOps.ring_fill(&out.waits, &out.max_fill, &out.dwords);
 	if (!sRingLogged) {
 		sRingLogged = 1;
-		dprintf("radeon_hd: ring waits %lu max %lu of %lu\n",
+		gpu_dprintf("ring waits %lu max %lu of %lu\n",
 			(unsigned long)out.waits, (unsigned long)out.max_fill,
 			(unsigned long)out.dwords);
 	}
 	return gpu_copy_out(buffer, length, &out, sizeof(out));
 }
-
-
-void r5_gfx9_ih_counts(uint32* msi, uint32* early, uint32* eop);
 
 
 static status_t
@@ -3335,7 +3354,11 @@ gpu_ih_counts(void* buffer, size_t length)
 		return status;
 	if (out.version != 1)
 		return B_BAD_VALUE;
-	r5_gfx9_ih_counts(&out.msi, &out.early, &out.eop);
+	out.msi = 0;
+	out.early = 0;
+	out.eop = 0;
+	if (gR5GpuOps.ih_counts != NULL)
+		gR5GpuOps.ih_counts(&out.msi, &out.early, &out.eop);
 	out.wake = r5_gpu_retire_wakes();
 	return gpu_copy_out(buffer, length, &out, sizeof(out));
 }
@@ -3695,7 +3718,7 @@ gpu_control(void* cookie, uint32 op, void* buffer, size_t length)
 		if (sHangTest != 0 && !sHangTestArmed && gpu_caller_is_selftest()) {
 			sHangTestArmed = true;
 			sInfo = client->info;
-			dprintf("radeon_hd: gpu hang test armed %lu\n",
+			gpu_dprintf("gpu hang test armed %lu\n",
 				(unsigned long)sHangTest);
 			r5_gpu_retire_wake();
 		}
@@ -3756,7 +3779,7 @@ gpu_control(void* cookie, uint32 op, void* buffer, size_t length)
 		else {
 			if (sContexts > 0)
 				if (gpu_debug_enabled())
-				dprintf("radeon_hd: t %lld vmid1 reused, clients %ld\n",
+				gpu_dprintf("t %lld vmid1 reused, clients %ld\n",
 					(long long)system_time(), (long)sContexts);
 			sContexts++;
 			if (client->contexts == 0)
@@ -3845,19 +3868,19 @@ gpu_control(void* cookie, uint32 op, void* buffer, size_t length)
 			;
 		else if (in.version != 1
 			|| (in.which != R5_GPU_R1_AB && in.which != R5_GPU_R1_C)
-			|| r5_vm_va_fits(in.x, 4096) == 0
+			|| !gpu_va_fits(in.x, 4096)
 			|| in.y != in.x + 0x1000ull
-			|| r5_vm_va_fits(in.y, 4096) == 0)
+			|| !gpu_va_fits(in.y, 4096))
 			status = B_BAD_VALUE;
 		else if (gpu_gone(client)) {
-			dprintf("radeon_hd: skipped, gpu lost\n");
+			gpu_dprintf("skipped, gpu lost\n");
 			status = ECANCELED;
 		} else if (!gpu_render_enabled() || !gpu_selftest_enabled())
 			status = B_NOT_ALLOWED;
 		else if (gR5GpuOps.vmid_prepare == NULL || gR5GpuOps.stage_r1 == NULL) {
 			status = B_NOT_SUPPORTED;
 		} else if (!gpu_hw_prepare()) {
-			dprintf("radeon_hd: r1 skip vmid\n");
+			gpu_dprintf("r1 skip vmid\n");
 			status = B_NO_INIT;
 		} else {
 			gpu_va_flush_pending();
@@ -3871,7 +3894,7 @@ gpu_control(void* cookie, uint32 op, void* buffer, size_t length)
 	}
 	else if (op == R5_GPU_SELFTEST) {
 		if (gpu_gone(client)) {
-			dprintf("radeon_hd: skipped, gpu lost\n");
+			gpu_dprintf("skipped, gpu lost\n");
 			status = ECANCELED;
 		} else if (!gpu_selftest_enabled())
 			status = B_NOT_ALLOWED;
@@ -3929,7 +3952,8 @@ gpu_control(void* cookie, uint32 op, void* buffer, size_t length)
 
 
 /* vm.h pulls thread types in before the mutex type. These are the calls
- * radeon_hd already resolves from the kernel, same as vm_set_area_memory_type.
+ * the vendor driver already resolves from the kernel, same as
+ * vm_set_area_memory_type.
  */
 extern "C" area_id vm_clone_area(team_id team, const char* name, void** address,
 	uint32 addressSpec, uint32 protection, uint32 mapping, area_id sourceArea,
@@ -4409,19 +4433,19 @@ gpu_fault_retire()
 			if (gR5GpuOps.fault_status != NULL)
 				gR5GpuOps.fault_status(&status);
 			sFaultLineAt = now;
-			dprintf("radeon_hd: vm fault vmid %lu addr %016llx status %08lx\n",
+			gpu_dprintf("vm fault vmid %lu addr %016llx status %08lx\n",
 				(unsigned long)vmid, (unsigned long long)addr,
 				(unsigned long)status);
 		}
 		if (found == NULL) {
-			dprintf("radeon_hd: vm fault pasid %lu unknown addr %016llx\n",
+			gpu_dprintf("vm fault pasid %lu unknown addr %016llx\n",
 				(unsigned long)pasid, (unsigned long long)addr);
 			continue;
 		}
 		found->faulted = true;
 		if (sGuilty == NULL)
 			sGuilty = found;
-		dprintf("radeon_hd: vm fault pasid %lu vmid %lu addr %016llx\n",
+		gpu_dprintf("vm fault pasid %lu vmid %lu addr %016llx\n",
 			(unsigned long)pasid, (unsigned long)vmid,
 			(unsigned long long)addr);
 	}

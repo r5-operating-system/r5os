@@ -68,7 +68,9 @@ enum {
 	// Since r5servo 0.8.0-7.
 	R5_EV_CONSOLE			= 18,
 	R5_EV_EXTERNAL			= 19,
-	R5_EV_DOWNLOAD			= 20
+	R5_EV_DOWNLOAD			= 20,
+	// Since r5servo 0.9.0-1.
+	R5_EV_TOOLTIP			= 21
 };
 
 struct r5_servo;
@@ -139,6 +141,8 @@ struct ServoApi {
 	// Since r5servo 0.8.0-7; optional, an older library leaves them NULL.
 	status_t	(*set_theme)(r5_servo*, int32);
 	status_t	(*set_scale)(r5_servo*, float);
+	// Since r5servo 0.9.0-1; optional.
+	status_t	(*engine_version)(int32, char*, int32);
 };
 
 static ServoApi sApi = {};
@@ -148,6 +152,8 @@ static BString sError;
 static BLocker sInfoLock("aomi info");
 static BString sGlInfo;
 static BString sLastProtocol;
+// Written once by aomi_servo_start(), before any window reads them.
+static BString sEngineVersion[3];
 
 static BLocker sLogLock("aomi log");
 static std::vector<BString> sLogRing;
@@ -855,6 +861,7 @@ aomi_servo_start()
 	AOMI_SYM(create_sharing, "r5_servo_create_sharing");
 	AOMI_SYM(set_theme, "r5_servo_set_theme");
 	AOMI_SYM(set_scale, "r5_servo_set_scale");
+	AOMI_SYM(engine_version, "r5_servo_engine_version");
 #undef AOMI_SYM
 
 	// Every call is needed; an older libr5servo lacks some.
@@ -889,8 +896,18 @@ aomi_servo_start()
 	sApi.set_waker(servo_wake, NULL);
 	sEngine->StartTick();
 
+	for (int32 part = 0; part < 3; part++) {
+		char version[64];
+		if (sApi.engine_version != NULL
+			&& sApi.engine_version(part, version, sizeof(version)) == 0) {
+			sEngineVersion[part] = version;
+		}
+	}
+
 	sAvailable = true;
-	aomi_log_add("Loaded libr5servo.so (Servo 0.8.0)");
+	BString loaded("Loaded libr5servo.so (Servo ");
+	loaded << aomi_servo_engine_version(AOMI_ENGINE_SERVO) << ")";
+	aomi_log_add(loaded.String());
 	return B_OK;
 }
 
@@ -922,6 +939,15 @@ const char*
 aomi_servo_error()
 {
 	return sError.String();
+}
+
+
+const char*
+aomi_servo_engine_version(int32 part)
+{
+	if (part < 0 || part >= 3 || sEngineVersion[part].IsEmpty())
+		return "unknown";
+	return sEngineVersion[part].String();
 }
 
 
@@ -1802,6 +1828,13 @@ BServoContentView::_OnEvent(BMessage* event)
 			break;
 		case R5_EV_FULLSCREEN:
 			_Report(AOMI_FULLSCREEN, NULL, NULL, 0, a, 0, 0);
+			break;
+		case R5_EV_TOOLTIP:
+			// The title of the element under the pointer; empty hides it.
+			// Servo has already waited for the pointer to rest.
+			SetToolTip(text);
+			if (text[0] != '\0')
+				ShowToolTip(ToolTip());
 			break;
 		case R5_EV_NEW_WINDOW:
 		{

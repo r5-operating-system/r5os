@@ -118,6 +118,7 @@ status_t AddData(BDataIO* data, const char* pathInArchive, off_t size = -1,
 status_t AddDirectory(const char* pathInArchive, time_t modified = 0);
 status_t Finish();</div>
 				<p><code class="inline">AddEntry()</code> adds a file, a link, or a folder with everything in it.
+				A file that grows while it is added, such as a log, goes in as it was at the size it had then.
 				Call <code class="inline">Finish()</code> to write the end of the archive. A writer deleted without
 				it removes the file it made, so a cancelled pack leaves nothing behind. Give
 				<code class="inline">AddData()</code> the size when you know it; without it the kit gathers the

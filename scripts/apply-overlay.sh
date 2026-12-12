@@ -117,6 +117,8 @@ python3 "$ROOT/scripts/apply-amdgpu-fw.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-cirrus-fw.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-display.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-radeon.py" "$ROOT/haiku"
+# R5's own Intel display driver (docs/design/INTEL-GPU-PLAN.md, I1a).
+python3 "$ROOT/scripts/apply-intel-extreme.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-media.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-netservices.py" "$ROOT/haiku"
 python3 "$ROOT/scripts/apply-mail.py" "$ROOT/haiku"
@@ -161,7 +163,13 @@ fi
 
 gen="$ROOT/haiku/generated.x86_64/build"
 if [[ -d "$gen" ]]; then
-	printf '%s\n' "$REV" > "$gen/haiku-revision"
+	# Only when it differs (#4968): every package's -package-info depends
+	# on it. jam-r5-raw.sh gives jam the same HAIKU_REVISION.
+	if [[ "$(cat "$gen/haiku-revision" 2>/dev/null)" != "$REV" ]]; then
+		printf '%s\n' "$REV" > "$gen/haiku-revision"
+		echo "Wrote $gen/haiku-revision"
+	else
+		echo "Kept $gen/haiku-revision ($REV)"
+	fi
 	rm -f "$gen/last-built-revision"
-	echo "Wrote $gen/haiku-revision"
 fi

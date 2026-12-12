@@ -1,0 +1,134 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 R5 Operating System Contributors -->
+
+# Scaling (design, 12 Dec 2026)
+
+R5's own design for display scaling (HiDPI, fractional, per monitor). The owner chose it on 12 Dec 2026, in nine questions (V1 to V9 below). It is not a port of RenkuOS/Source #1228. That draft takes the font-size route, and the research on it is in the git-ignored `generated/RENKU-1228-SCALING.md`. This design follows "Scaling later" in `docs/APP-SERVER-GPU-DRAWING.md` (15 Nov 2026), which kept a scale factor open in Skia and the compositor for this work.
+
+This is a design only. It contains no code, and each phase below gets a brief of its own.
+
+Mockup: `docs/design/scaling-mockup/display-scale.html`. It shows the Display page with the Scale menu open in two states: frosted glass with a GPU, and the plain theme panel without one.
+
+## The model in one paragraph
+
+Programs keep thinking in the same units as today. A window of 400 by 300 stays 400 by 300 for the program, `BScreen::Frame()` reports the screen in those units, and a font of 12 is still 12. app_server draws each window at the scale of its screen. The canvas gets one outer matrix (the factor already reserved in `SkiaDrawingEngine::SetScale()` / `SkiaPainter::SetScale()`), and the window image is allocated in real pixels. Text is rasterised by `SkFont` at its real size, and lines, shapes, gradients and the program's vector drawing go through the same matrix. All of that is sharp at any scale, with no change to the program. Only a bitmap that a program made itself at a fixed pixel size is enlarged: exactly (nearest) at 200 % and 300 %, filtered (bilinear) at 125, 150, 175 and 250 %. R5's own libraries render their icons at the real size, so those stay sharp too. This works because Haiku programs send drawing commands to app_server, not finished pictures. As a result, an old Haiku program stays sharper under this model than an old program on Windows or macOS.
+
+## How Windows and macOS do it
+
+| | Windows 10/11 | macOS | R5 (this design) |
+|---|---|---|---|
+| Units a program sees | Pixels. A DPI-aware program reads the DPI (`GetDpiForWindow()`) and scales itself; per-monitor-v2 programs get `WM_DPICHANGED` | Points. The system multiplies by the backing scale (1 or 2, rarely 3); a program reads `backingScaleFactor` only for its own bitmaps | Like macOS: logical units; a program reads the scale (`r5_` call) only for its own bitmaps |
+| Old programs | Not DPI-aware → drawn at 100 % and stretched as a bitmap: blurry text. "System (Enhanced)" GDI scaling sharpens some GDI text | Non-Retina programs drawn at 1× and pixel-doubled: blocky but not blurry | Drawn through app_server at the real size: sharp text and shapes. Only their own fixed-size bitmaps are enlarged (mix filter) |
+| Steps | 100, 125, 150, 175, 200 %, … (custom 100–500 %) | No percentages: "Looks like" resolutions (Larger text ↔ More space), rendered at 2× and downsampled to the panel | 100, 125, 150, 175, 200, 250, 300 %, drawn directly at that factor. No 2×-and-downsample, which would cost Lavapipe far too much |
+| Per monitor | Yes (since 8.1) | Yes | Yes (phase 4). A window takes the scale of the screen that holds most of it, as on both |
+| Where | Settings › System › Display › Scale | System Settings › Displays | Settings › System › Display, Scale row of the selected screen |
+| Default | Recommended value from the panel's size and resolution | Default "Looks like" per panel | Recommended value from the monitor's size (EDID) and mode, set on first start and for a new monitor |
+| Applied | At once (some old programs need a sign-out) | At once | At once; Revert and Defaults as on every page |
+
+## Decisions (owner, 12 Dec 2026)
+
+| # | Question | Choice | Matches |
+|---|---|---|---|
+| V1 | How programs get larger | app_server draws larger (logical units, Skia factor), not the font-size route and not a compositor stretch | macOS model |
+| V2 | One scale or per screen | Per screen, with one scale for everything as the first step | Both |
+| V3 | Page | Display, in the box of the selected screen. **The Scale row is not locked**: it is a personal setting, stored per person and per screen | Windows |
+| V4 | Control | A menu of steps 100, 125, 150, 175, 200, 250, 300 %, the recommended one marked "(recommended)", applied at once | Windows |
+| V5 | Developer call | `r5_` C calls in libr5ui, not in libbe | (`AGENTS.md`) |
+| V6 | Safe mode | Always 100 %. Painter cannot scale sharply; the font size remains the way to get larger text there | – |
+| V7 | Program bitmaps | Mix: nearest at 200 % and 300 %, bilinear at the other steps | macOS at 2×, Windows in between |
+| V8 | Default | The recommended scale, automatically, on first start and for a monitor not seen before; a screen set before keeps its choice | Both |
+| V9 | After the comparison with Windows and macOS | Keep V1 to V8 | – |
+
+## The page (Settings › System › Display)
+
+- In the "Screen N – name" box the rows are Resolution, Refresh rate, **Scale**, Rotation, then Main screen and Apply. Under Scale is one hint line: "Makes text, apps and the desktop larger on this screen. Changes right away."
+- Scale is a `BMenuField` with the seven steps. The step R5 recommends for that screen carries "(recommended)".
+- The lock does not cover Scale. With the lock closed, the other rows and Workspaces are grey and Scale stays active. The page is still marked as locked in the list. `AGENTS.md` ("Display is a page under System. It stays gray until an administrator opens the lock") and `docs/SETTINGS.md` need one added sentence for this exception. That edit goes with phase 2, after the owner's OK on the text.
+- Each screen tile in the arrangement (`BScreenArrangement`) shows its scale under its name, as an additive tile caption.
+- A choice applies at once, without Apply and without the 12-second "keep this?" question. Revert puts back every screen's scale from when the page was opened. Defaults puts back the recommended scale of each screen.
+- In Safe mode the menu is grey and reads "100 %", with the hint "Safe mode always draws at 100 %."
+- With one screen the menu stays. Only the multi-screen rows go away, as today.
+- Glass: the page is part of the Settings window, which follows `set_window_glass()` (`docs/r5book/appearance-effects.html`). Without a GPU it is the plain theme panel. The mockup shows both.
+- The page fits 1030 by 610 at font 12 without a scrollbar (measured in the mockup).
+
+## Developer calls (libr5ui, `R5UI.h`, added at the end, described in `docs/LIBR5.md` in the same change)
+
+Quiet calls, C functions with the `r5_` prefix, like `find_directory()`:
+
+- `status_t r5_screen_scale(screen_id id, float* scale)`: the scale of a screen (1.0 in Safe mode).
+- `status_t r5_window_scale(const BWindow* window, float* scale)`: the scale the window is drawn at now (the screen holding most of it).
+- `status_t r5_screen_recommended_scale(screen_id id, float* scale)`: the recommended step for the screen's size and mode.
+- `status_t r5_set_screen_scale(screen_id id, float scale)`: only Settings calls it (as with `set_window_effects()`); the value is stored for the signed-in person and that monitor key.
+
+A window learns about a change through Haiku's existing `B_SCREEN_CHANGED`, which carries an added `float "r5:scale"` field. This change is additive: the existing fields stay. Most programs never need any of this. A program uses it only when it renders its own bitmaps and wants them sharp: render at `size * scale` and draw the bitmap into the logical rectangle, which is 1:1 in real pixels. `r5_draw_bitmap_1to1()` and `BAppearanceKit::BIconView` do that for R5 code.
+
+The final names and message fields are fixed in the phase 2 brief. They are not in libbe, and `BScreen`/`BWindow` do not change.
+
+## Phases
+
+Each phase ends in its own PR, build, QEMU check and, for phase 1 and phase 4, a stick.
+
+### Phase 1: one scale in app_server (no setting yet; a debug setting turns it on)
+
+- `SkiaDrawingEngine` / `SkiaPainter`: use the reserved factor as the outer matrix. Text at the real `SkFont` size. Alignment helpers round in real pixels. Bitmap filter per V7.
+- Window image and buffer in real pixels (frame × factor). The compositor composes them 1:1 on the screen.
+- Coordinates: input_server delivers real pixels, and app_server converts them to logical units before hit-testing and messages. `BScreen::Frame()`, window frames, `BView::ConvertToScreen()` and the Deskbar position are in logical units. The screen mode on the Display page stays in real pixels.
+- Decorators (`R5Decorator`, `R5ModernDecorator`, Haiku's) draw through the same engine and need no change. Their sizes stay `font size / 12` in logical units.
+- Shadow and frosted glass (`Compositor.cpp`, `CompositorEffects.cpp`): blur radius, shadow size, offset and corner radii × the factor.
+- Cursors (`CursorManager`): the system cursors at the real size. Vector or 2× sources are chosen in the brief. A program's own cursor bitmap is enlarged with the V7 filter.
+- Safe mode (Painter): the factor is always 1.
+- `BWindowScreen` keeps the whole screen in real pixels. `BDirectWindow` gets a factor of 1 and is composed enlarged (V7 filter). Both are checked in the brief.
+- Lavapipe: the same path. The cost of more pixels is measured, not tuned (`docs/APP-SERVER-GPU-DRAWING.md`).
+- The compare set's `--scale <f>` (reserved in M12) checks Skia at 1.25, 1.5 and 2 against Painter under a `BAffineTransform`.
+
+### Phase 2: the setting and the calls
+
+- The `r5_` calls in libr5ui (above), `docs/LIBR5.md` and R5Book (a "Scaling" section under Appearance).
+- Storage: per person and per monitor key (`r5_monitor_key.h`; `screen-<id>` without monitor information). The value is applied at sign-in and on a person switch (Login / `r5-desktop`). It is not a system file and needs no administrator.
+- The recommended scale: from the monitor's physical size (`BScreen::GetMonitorInfo()`, EDID) and the mode. The step nearest to about 96 logical pixels per inch is rounded to the seven steps. A laptop panel gets one step more, because it is viewed from closer. The exact table goes in the brief.
+- First start and a new monitor get the recommended step (V8).
+- Settings › Display: the Scale row, the tile caption, the lock exception, Revert and Defaults. The `AGENTS.md` and `docs/SETTINGS.md` sentences, after the owner's OK.
+
+### Phase 3: sharp pictures in R5's own code
+
+- `libr5icons`, `r5_draw_bitmap_1to1()` and `BIconView` render at `size * scale` and redraw on `B_SCREEN_CHANGED` (`docs/ICONS.md`, rule 4, gets the scale beside the font).
+- Tracker, Deskbar, Settings home cards, libr5ui (`BCard`, `BPageHeader`, `BScreenArrangement`), Sign in, the installer, Writan and Aomi (Servo's device pixel ratio) are each checked at 125, 150 and 200 %. A fixed pixel size in R5 code is a finding: it becomes logical, or is rendered at the real size.
+- The Settings window numbers (1030×610, list 200, card 280) are logical units and grow by themselves. No change to `AGENTS.md`.
+
+### Phase 4: a scale per screen
+
+- One factor per screen. A window takes the factor of the screen that holds most of its area. While it is dragged it keeps its factor, and on release it switches and is redrawn. The part of a window that hangs over a screen with another factor is resampled by the compositor (V7 filter).
+- The arrangement of screens (`multi_screen_place`) is in logical units, so screens of different scales line up by their logical edges.
+- The mouse crossing between screens of different scales: the position is mapped through logical units, so the pointer does not jump.
+
+### Phase 5: checks and documentation
+
+- QEMU at 100, 125, 150, 200 and 300 % for the shipped programs. The results go into `CHANGELOG.md`.
+- A stick boot on the release-supported GPU and on the second AMD64 machine (Intel graphics), plus one boot without a GPU (Lavapipe).
+- What's new (user language), R5Book, `docs/LOOK.md` ("Radius follows UI scale / font size" becomes concrete).
+
+## Inventory: piece → what exists today → what is missing
+
+| Piece | Today | Missing (phase) |
+|---|---|---|
+| Fonts, `be_plain_font`, `ServerFont` | Font size per person (Fonts page); Skia rasterises at any size | Nothing for programs. Text at the real size under the factor (1) |
+| `BControlLook`, `R5ControlLook`, `R5ModernControlLook` | Sizes from `be_plain_font` (size / 12), drawn through app_server | Nothing: scaled by the engine (1) |
+| `R5Decorator`, `R5ModernDecorator` | `Font().Size() / 12` | Nothing: drawn by the engine (1) |
+| Icons, `libr5icons`, `BIconView`, `r5_draw_bitmap_1to1()` | Vector icons rendered at the asked size; redraw on `B_FONTS_UPDATED` | Render at real size, redraw on a scale change (3) |
+| Cursors (`CursorManager`) | Fixed small bitmaps | Cursors at the real size (1) |
+| libr5ui classes | Sizes from the font | Check for fixed pixels; scale caption on screen tiles (2, 3) |
+| Settings window 1030×610, list 200, card 280 | Fixed numbers in `SettingsWindow.cpp` | Nothing: logical units (3, check only) |
+| Shadow and frosted glass | Pixel sizes in `Compositor.cpp`, `CompositorEffects.cpp` | × factor per screen (1) |
+| Compositor | Composes window buffers 1:1 | Buffers in real pixels, frames in logical units, a window over two scales (1, 4) |
+| Skia GPU and CPU raster | `SetScale()` reserved, always 1 | Use the factor, real-pixel alignment, V7 filter (1) |
+| Lavapipe | Same path | Measure only (1, 5) |
+| Safe mode (Painter) | Cannot scale sharply | Factor fixed at 1 (1) |
+| Multi-monitor | Display Core, monitor key, `GetMonitorInfo()` | Factor per screen, mouse and arrangement in logical units (4) |
+| Setting | None. `docs/SETTINGS.md` names an unbuilt "Scale" | Display page Scale row, per person and screen, outside the lock (2) |
+
+## Risks to settle in the briefs
+
+- **Fractional steps and thin lines.** At 125 % a 1-unit line is 1 or 2 real pixels, depending on its position. Windows has the same effect. The alignment helpers round in real pixels, so a line stays crisp but can differ by one pixel. The compare set shows it.
+- **Programs that size by pixels and also scale by the font size.** They grow twice, once by the font and once by the factor. That is correct: a person who set font 18 and 150 % asked for both.
+- **`BDirectWindow`, `BWindowScreen`, OpenGL and Vulkan views.** A Vulkan or GL surface must be created in real pixels, or it will be enlarged. Mesa's swapchain size and `BVulkanView` are checked in phase 1.
+- **Speed without a GPU.** 150 % has 2.25 times as many pixels. On Lavapipe that is CPU time. It is measured and reported, not a reason to change the path.

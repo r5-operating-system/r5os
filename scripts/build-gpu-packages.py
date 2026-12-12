@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pack the R5 libdrm, RADV, and the EGL library that contains Zink."""
+"""Pack the R5 libdrm, RADV, Lavapipe, and the EGL library that contains Zink."""
 import shutil
 import subprocess
 from pathlib import Path
@@ -9,8 +9,17 @@ PKG = HAIKU / "generated.x86_64/objects/linux/x86_64/release/tools/package/packa
 STRIP = HAIKU / "generated.x86_64/cross-tools-x86_64/bin/x86_64-unknown-haiku-strip"
 OUT = Path(__file__).resolve().parents[1] / "distro/packages/x86_64"
 SYS = Path("/home/nickr/r5os/r5-sysroot/lib")
-RADV = Path("/home/nickr/r5os/mesa-build/mesa-25.3.6/build-radv")
-IDS = Path("/home/nickr/r5os/src-third/libdrm-2.4.124/data/amdgpu.ids")
+# Mesa 26.3.2, libdrm 2.4.134, LLVM 23 (#5248). The library version in the
+# file names is libdrm's third version number.
+MESA_VERSION = "26.3.2"
+MESA_REVISION = "1"
+LIBDRM_VERSION = "2.4.134"
+LIBDRM_REVISION = "1"
+LLVM_MAJOR = "23"
+# VK_HEADER_VERSION of Mesa 26.3.2 include/vulkan/vulkan_core.h.
+VULKAN_API = "1.4.363"
+RADV = Path(f"/home/nickr/r5os/mesa-build/mesa-{MESA_VERSION}/build-radv")
+IDS = Path(f"/home/nickr/r5os/src-third/libdrm-{LIBDRM_VERSION}/data/amdgpu.ids")
 STAGE = Path("/tmp/r5-gpu-pkg")
 
 
@@ -58,15 +67,18 @@ def libdrm():
     shutil.rmtree(root, ignore_errors=True)
     lib = root / "lib"
     lib.mkdir(parents=True)
-    for name in ("libdrm.so.2.124.0", "libdrm_amdgpu.so.1.124.0"):
+    minor = LIBDRM_VERSION.split(".")[2]
+    drm = f"libdrm.so.2.{minor}.0"
+    amd = f"libdrm_amdgpu.so.1.{minor}.0"
+    for name in (drm, amd):
         ship(SYS / name, lib / name)
     data = root / "data" / "libdrm"
     data.mkdir(parents=True)
     shutil.copy2(IDS, data / "amdgpu.ids")
-    (lib / "libdrm.so.2").symlink_to("libdrm.so.2.124.0")
-    (lib / "libdrm_amdgpu.so.1").symlink_to("libdrm_amdgpu.so.1.124.0")
-    info(root / ".PackageInfo", """name\t\t\tlibdrm
-version\t\t\t2.4.124-7
+    (lib / "libdrm.so.2").symlink_to(drm)
+    (lib / "libdrm_amdgpu.so.1").symlink_to(amd)
+    info(root / ".PackageInfo", f"""name\t\t\tlibdrm
+version\t\t\t{LIBDRM_VERSION}-{LIBDRM_REVISION}
 architecture\t\tx86_64
 summary\t\t\t"R5 libdrm for the AMD render node"
 description\t\t"Translates AMDGPU ioctls onto the R5 GPU interface."
@@ -74,16 +86,16 @@ packager\t\t"R5OS <r5os@localhost>"
 vendor\t\t\t"R5OS"
 copyrights\t\t"1999 Precision Insight, Inc."
 licenses\t\t"MIT"
-provides {
-\tlibdrm = 2.4.124
-\tlib:libdrm.so.2 = 2.4.124
-\tlib:libdrm_amdgpu.so.1 = 2.4.124
-}
-requires {
+provides {{
+\tlibdrm = {LIBDRM_VERSION}
+\tlib:libdrm.so.2 = {LIBDRM_VERSION}
+\tlib:libdrm_amdgpu.so.1 = {LIBDRM_VERSION}
+}}
+requires {{
 \thaiku >= r1~beta5_hrev57937_5-1
-}
+}}
 """)
-    create(root, OUT / "libdrm-2.4.124-7-x86_64.hpkg")
+    create(root, OUT / f"libdrm-{LIBDRM_VERSION}-{LIBDRM_REVISION}-x86_64.hpkg")
 
 
 def radv():
@@ -99,12 +111,12 @@ def radv():
         '\t"file_format_version": "1.0.0",\n'
         '\t"ICD": {\n'
         '\t\t"library_path": "/boot/system/lib/libvulkan_radeon.so",\n'
-        '\t\t"api_version": "1.4.328"\n'
+        f'\t\t"api_version": "{VULKAN_API}"\n'
         "\t}\n"
         "}\n"
     )
-    info(root / ".PackageInfo", """name\t\t\tmesa_radv
-version\t\t\t25.3.6-1
+    info(root / ".PackageInfo", f"""name\t\t\tmesa_radv
+version\t\t\t{MESA_VERSION}-{MESA_REVISION}
 architecture\t\tx86_64
 summary\t\t\t"Mesa RADV Vulkan driver"
 description\t\t"AMD Vulkan driver. The loader uses it when the render node is present. Lavapipe stays installed."
@@ -112,18 +124,65 @@ packager\t\t"R5OS <r5os@localhost>"
 vendor\t\t\t"R5OS"
 copyrights\t\t"1999-2026 Brian Paul and others"
 licenses\t\t"MIT"
-provides {
-\tmesa_radv = 25.3.6
-}
-requires {
+provides {{
+\tmesa_radv = {MESA_VERSION}
+}}
+requires {{
 \thaiku >= r1~beta5_hrev57937_5-1
 \tlib:libdrm.so.2
 \tlib:libdrm_amdgpu.so.1
-\tlib:libllvm_21 >= 21
+\tlib:libllvm_{LLVM_MAJOR} >= {LLVM_MAJOR}
 \tlib:libz >= 1.3.1
-}
+}}
 """)
-    create(root, OUT / "mesa_radv-25.3.6-1-x86_64.hpkg")
+    create(root, OUT / f"mesa_radv-{MESA_VERSION}-{MESA_REVISION}-x86_64.hpkg")
+
+
+def lavapipe():
+    """Lavapipe, made new from the build (until 25.3.6 a repack of -1)."""
+    root = STAGE / "lavapipe"
+    shutil.rmtree(root, ignore_errors=True)
+    lib = root / "lib"
+    icd = root / "add-ons/vulkan/icd.d"
+    lib.mkdir(parents=True)
+    icd.mkdir(parents=True)
+    ship(RADV / "src/gallium/targets/lavapipe/libvulkan_lvp.so", lib / "libvulkan_lvp.so")
+    (icd / "lvp_icd.json").write_text(
+        "{\n"
+        '    "file_format_version": "1.0.1",\n'
+        '    "ICD": {\n'
+        f'        "api_version": "{VULKAN_API}",\n'
+        '        "library_arch": "64",\n'
+        '        "library_path": "/boot/system/lib/libvulkan_lvp.so"\n'
+        "    }\n"
+        "}\n"
+    )
+    info(root / ".PackageInfo", f"""name\t\t\tmesa_lavapipe
+version\t\t\t{MESA_VERSION}-{MESA_REVISION}
+architecture\t\tx86_64
+summary\t\t\t"Mesa Lavapipe software Vulkan driver"
+description\t\t"Software Vulkan ICD. The Haiku loader reads add-ons/vulkan/icd.d. libvulkan_lvp.so stays in lib."
+packager\t\t"R5OS <r5os@localhost>"
+vendor\t\t\t"R5OS"
+licenses {{
+\t"MIT"
+}}
+copyrights {{
+\t"1999-2026 Brian Paul and others"
+\t"2026 R5OS Contributors"
+}}
+provides {{
+\tmesa_lavapipe = {MESA_VERSION}
+}}
+requires {{
+\thaiku >= r1~beta5_hrev57937_5-1
+\tmesa == {MESA_VERSION}
+\tlib:libllvm_{LLVM_MAJOR} >= {LLVM_MAJOR}
+\tlib:libz >= 1.3.1
+\tlib:libexpat >= 1.9.2
+}}
+""")
+    create(root, OUT / f"mesa_lavapipe-{MESA_VERSION}-{MESA_REVISION}-x86_64.hpkg")
 
 
 def zink():
@@ -143,8 +202,8 @@ def zink():
         "\t}\n"
         "}\n"
     )
-    info(root / ".PackageInfo", """name\t\t\tmesa
-version\t\t\t25.3.6-7
+    info(root / ".PackageInfo", f"""name\t\t\tmesa
+version\t\t\t{MESA_VERSION}-{MESA_REVISION}
 architecture\t\tx86_64
 summary\t\t\t"Mesa EGL with llvmpipe and Zink"
 description\t\t"EGL vendor for libglvnd. Zink when the GPU is available, llvmpipe otherwise. gpu_opengl false in the radeon_hd settings turns Zink off. GALLIUM_DRIVER=zink selects Zink."
@@ -152,28 +211,31 @@ packager\t\t"R5OS <r5os@localhost>"
 vendor\t\t\t"R5OS"
 copyrights\t\t"1999-2026 Brian Paul and others"
 licenses\t\t"MIT"
-provides {
-\tmesa = 25.3.6
-\tmesa_zink = 25.3.6
-\tmesa_eglvnd = 25.3.6
-}
-requires {
+provides {{
+\tmesa = {MESA_VERSION}
+\tmesa_zink = {MESA_VERSION}
+\tmesa_eglvnd = {MESA_VERSION}
+}}
+requires {{
 \thaiku >= r1~beta5_hrev57937_5-1
-\tlib:libllvm_21 >= 21
+\tlib:libllvm_{LLVM_MAJOR} >= {LLVM_MAJOR}
 \tlib:libz >= 1.3.1
 \tlib:libdrm.so.2
 \tlib:libexpat >= 1
 \tlib:libstdc++ >= 6
 \tvulkan_loader >= 1.4.367
-}
+}}
 """)
-    create(root, OUT / "mesa-25.3.6-7-x86_64.hpkg")
+    create(root, OUT / f"mesa-{MESA_VERSION}-{MESA_REVISION}-x86_64.hpkg")
 
 
 if __name__ == "__main__":
     import sys
-    # "mesa" packs only the EGL vendor (build-radv.sh). No argument packs all.
+    # "mesa" packs the three Mesa packages (build-radv.sh). No argument
+    # packs all.
     if sys.argv[1:] == ["mesa"]:
+        radv()
+        lavapipe()
         zink()
     # M11 step 3b: only the R5 libdrm (its sharing calls).
     elif sys.argv[1:] == ["libdrm"]:
@@ -181,4 +243,5 @@ if __name__ == "__main__":
     else:
         libdrm()
         radv()
+        lavapipe()
         zink()

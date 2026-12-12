@@ -81,13 +81,26 @@ def make_gpt_disk(image, loader, disk):
         # Haiku BFS
         "-t", "2:42465331-3BA3-10F1-802A-4861696B7521", "-c", "2:R5",
         disk], check=True, capture_output=True)
-    esp = "%s@@%d" % (disk, esp_start)
-    subprocess.run(["mformat", "-i", esp, "-F", "-v", "EFI", "::"],
-                   check=True, capture_output=True)
-    subprocess.run(["mmd", "-i", esp, "::/EFI", "::/EFI/BOOT"], check=True,
-                   capture_output=True)
-    subprocess.run(["mcopy", "-i", esp, loader, "::/EFI/BOOT/BOOTX64.EFI"],
-                   check=True, capture_output=True)
+    # The FAT is made in a file of the partition's own size: mformat with
+    # "disk@@offset" takes its size from the rest of the disk, and Haiku's
+    # FAT then refuses the partition ("sectors past end of vol", update
+    # service QEMU run, 11 Dec 2026).
+    esp = disk + ".esp"
+    with open(esp, "wb") as handle:
+        handle.truncate(esp_size)
+    try:
+        subprocess.run(["mformat", "-i", esp, "-F", "-v", "EFI", "::"],
+                       check=True, capture_output=True)
+        subprocess.run(["mmd", "-i", esp, "::/EFI", "::/EFI/BOOT"],
+                       check=True, capture_output=True)
+        subprocess.run(["mcopy", "-i", esp, loader,
+                        "::/EFI/BOOT/BOOTX64.EFI"], check=True,
+                       capture_output=True)
+        with open(esp, "rb") as source, open(disk, "r+b") as target:
+            target.seek(esp_start)
+            shutil.copyfileobj(source, target, 16 * mib)
+    finally:
+        os.remove(esp)
     with open(image, "rb") as source, open(disk, "r+b") as target:
         target.seek(bfs_start)
         shutil.copyfileobj(source, target, 16 * mib)
