@@ -134,10 +134,11 @@ EOF
 
 LIBS=$DEPS/usr/lib/x86_64-linux-gnu:$DEPS/usr/lib/llvm-$LLVM_MAJOR/lib
 cd "$MESA"
+# Always a fresh build folder: meson keeps dependency results ("(cached)")
+# across --reconfigure, so a fixed .pc or native file would not be read.
+# This build is small (about 400 steps).
+rm -rf build-clc
 setup="python3 $BUILD/meson-1.7.0/meson.py setup build-clc"
-if [ -f build-clc/build.ninja ]; then
-	setup="$setup --reconfigure"
-fi
 PKG_CONFIG_PATH=$DEPS/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig \
 $setup \
 	--native-file="$BUILD/clc-native.ini" \
