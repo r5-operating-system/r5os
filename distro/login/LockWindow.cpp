@@ -10,6 +10,7 @@
 #include "AccountAdmin.h"
 #include "LoginApp.h"
 #include "SignInBackground.h"
+#include "SignInClock.h"
 #include "SignInLook.h"
 #include <R5Pebble.h>
 
@@ -73,6 +74,7 @@ private:
 			bool			fInfoIsError;
 			BIconView*		fClockIcon;
 			BStringView*	fClockView;
+			SignInClock*	fClock;
 			BButton*		fLogoutButton;
 			BButton*		fRebootButton;
 			BButton*		fHaltButton;
@@ -96,6 +98,7 @@ LockView::LockView(const char* name)
 	fInfoIsError(false),
 	fClockIcon(NULL),
 	fClockView(NULL),
+	fClock(NULL),
 	fLogoutButton(NULL),
 	fRebootButton(NULL),
 	fHaltButton(NULL),
@@ -111,6 +114,11 @@ LockView::LockView(const char* name)
 	const char* login = name != NULL ? name : "";
 	BString display(login);
 	struct passwd* pwd = getpwnam(login);
+	// The clock follows the locked account's own Locale setting (#5221).
+	BString settingsFolder;
+	if (pwd != NULL && pwd->pw_dir != NULL && pwd->pw_dir[0] == '/')
+		settingsFolder.SetToFormat("%s/config/settings", pwd->pw_dir);
+	fClock = new SignInClock(settingsFolder.String());
 	if (pwd != NULL) {
 		if (pwd->pw_gecos != NULL && pwd->pw_gecos[0] != '\0')
 			display = pwd->pw_gecos;
@@ -248,6 +256,7 @@ LockView::LockView(const char* name)
 
 LockView::~LockView()
 {
+	delete fClock;
 	delete fAvatarIcon;
 }
 
@@ -314,13 +323,10 @@ LockView::MessageReceived(BMessage* message)
 void
 LockView::Pulse()
 {
-	time_t now = time(NULL);
-	struct tm local;
-	localtime_r(&now, &local);
-	char buffer[64];
-	strftime(buffer, sizeof(buffer), "%H:%M", &local);
-	if (strcmp(fClockView->Text(), buffer) != 0)
-		fClockView->SetText(buffer);
+	BString text;
+	fClock->Format(text, time(NULL));
+	if (text != fClockView->Text())
+		fClockView->SetText(text.String());
 }
 
 
