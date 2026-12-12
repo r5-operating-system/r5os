@@ -24,6 +24,17 @@ rule R5ImageRepositories
 		= [ FDirName $(r5Download) r5-opengl.repo ] ;
 }
 
+# The build date, for Settings > Information. scripts/jam-r5-raw.sh writes
+# generated/build/r5-build-date on every build; only the image takes it, so
+# a build without changes compiles no program again (#4968).
+rule R5ImageBuildDate
+{
+	local r5BuildDate = <r5-build>r5-build-date ;
+	SEARCH on $(r5BuildDate) = $(HAIKU_BUILD_OUTPUT_DIR) ;
+	AddFilesToHaikuImage system non-packaged data r5 : $(r5BuildDate)
+		: build-date ;
+}
+
 switch $(HAIKU_BUILD_PROFILE) {
 	case "r5-*" : {
 		HAIKU_ROOT_USER_NAME = root ;
@@ -118,6 +129,7 @@ switch $(HAIKU_BUILD_PROFILE) {
 		AddFilesToHaikuImage system non-packaged bin : r5-machine-file ;
 
 		R5ImageRepositories ;
+		R5ImageBuildDate ;
 
 		# No Haiku system repository in the image, so SoftwareUpdater cannot
 		# replace R5's system with Haiku's. HaikuPorts stays.
@@ -141,6 +153,7 @@ switch $(HAIKU_BUILD_PROFILE) {
 		# built in this tree.
 		AddPackageFilesToHaikuImage system packages : archive_formats.hpkg ;
 		R5ImageRepositories ;
+		R5ImageBuildDate ;
 		# Home layout (owner, 9 Dec 2026), as in the regular image: /boot/home
 		# is a system folder and root, the only account, has its home in
 		# /boot/system/var/root. distro/image/r5_late_minimum, copied by
