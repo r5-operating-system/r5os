@@ -255,6 +255,11 @@ class NodeMonitorService : public NotificationService {
 			dev_t device, ino_t fromDirectory, const char* fromName,
 			ino_t toDirectory, const char* toName, dev_t nodeDevice,
 			ino_t node);
+
+	public:
+		void R5RecheckWatches();
+
+	private:
 		// SPDX-SnippetEnd
 
 		struct monitor_hash_key {
@@ -1397,6 +1402,11 @@ notify_query_entry_moved(int32 opcode, port_id port, int32 token,
 	- A new mode or owner of any node forgets every answer: the worker's,
 	  and every subject's list below (#5197). An answer that was found
 	  while the mode changed is found again.
+	- After a new mode or owner the worker also checks every watch of a
+	  person that is not uid 0 again, at most once per
+	  kR5WatchRecheckInterval, and stops the ones whose node that person
+	  can no longer reach, without a notice (the owner's choice, 12 Dec
+	  2026, #5197).
 	- Every answer "may reach" is kept per subject (the last
 	  kR5ReachableDirectories folders, also from query_read()). A removal,
 	  or the source of a move, whose folder is already gone is sent when
@@ -1421,6 +1431,7 @@ static const bigtime_t kR5BusyRetryDelay = 20000;
 static const bigtime_t kR5DropReportInterval = 10000000;
 static const int32 kR5WalkCacheSize = 8;
 static const bigtime_t kR5WalkCacheLifetime = 100000;
+static const bigtime_t kR5WatchRecheckInterval = 200000;
 
 enum {
 	R5_SUBJECT_QUERY	= 1,
@@ -1556,6 +1567,9 @@ static R5RegistrationList sR5Registrations;
 static int32 sR5QueuedTotal = 0;
 static uint32 sR5PermissionGeneration = 0;
 	// counts the changes of a mode or an owner (#5197)
+static bool sR5RecheckWatches = false;
+	// the watches are to be checked again (#5197)
+static bigtime_t sR5LastWatchRecheck = 0;
 static thread_id sR5NoticeThread = -1;
 
 
@@ -1731,10 +1745,20 @@ r5_permissions_changed()
 {
 	MutexLocker locker(sR5NoticeLock);
 	sR5PermissionGeneration++;
+	bool watches = false;
 	R5SubjectList::Iterator iterator = sR5Subjects.GetIterator();
 	while (r5_notice_subject* subject = iterator.Next()) {
 		subject->reachableCount = 0;
 		subject->reachableNext = 0;
+		if (subject->kind == R5_SUBJECT_WATCH)
+			watches = true;
+	}
+
+	// a watch that can no longer reach its node is stopped by the worker
+	// (it exists: it was started with the first subject)
+	if (watches && !sR5RecheckWatches) {
+		sR5RecheckWatches = true;
+		sR5NoticeCondition.NotifyAll();
 	}
 }
 
@@ -2117,6 +2141,125 @@ r5_deliver_notice(r5_walk_cache& cache, r5_notice_subject* subject,
 }
 
 
+/*!	One watch of a person that is not uid 0, to be checked again. */
+struct r5_watch_check {
+	dev_t				device;
+	ino_t				node;
+	port_id				port;
+	int32				token;
+	r5_notice_subject*	subject;
+		// a reference of its own
+};
+
+
+static bool
+r5_is_checked_listener(monitor_listener* listener)
+{
+	UserNodeListener* user
+		= dynamic_cast<UserNodeListener*>(listener->listener);
+	return user != NULL && user->R5Subject() != NULL;
+}
+
+
+/*!	A mode or an owner changed (#5197): every watch of a person that is not
+	uid 0 is checked again, and a watch whose node that person can no longer
+	reach is stopped, without a notice: Haiku has no opcode for it, and the
+	owner chose a quiet stop (12 Dec 2026). Called by the worker, without
+	locks. */
+void
+NodeMonitorService::R5RecheckWatches()
+{
+	RecursiveLocker locker(fRecursiveLock);
+	int32 count = 0;
+	MonitorHash::Iterator hashIterator = fMonitors.GetIterator();
+	while (node_monitor* monitor = hashIterator.Next()) {
+		MonitorListenerList::Iterator iterator
+			= monitor->listeners.GetIterator();
+		while (monitor_listener* listener = iterator.Next()) {
+			if (r5_is_checked_listener(listener))
+				count++;
+		}
+	}
+	locker.Unlock();
+	if (count == 0)
+		return;
+
+	r5_watch_check* checks
+		= (r5_watch_check*)malloc(count * sizeof(r5_watch_check));
+	if (checks == NULL) {
+		dprintf("node_monitor: no memory to check %" B_PRId32 " watches "
+			"again after a permission change\n", count);
+		return;
+	}
+
+	// A watch added since was checked when it started, after the change.
+	locker.Lock();
+	int32 collected = 0;
+	MonitorHash::Iterator collectIterator = fMonitors.GetIterator();
+	while (collected < count) {
+		node_monitor* monitor = collectIterator.Next();
+		if (monitor == NULL)
+			break;
+		MonitorListenerList::Iterator iterator
+			= monitor->listeners.GetIterator();
+		while (collected < count) {
+			monitor_listener* listener = iterator.Next();
+			if (listener == NULL)
+				break;
+			if (!r5_is_checked_listener(listener))
+				continue;
+			UserNodeListener* user
+				= static_cast<UserNodeListener*>(listener->listener);
+			r5_watch_check& check = checks[collected++];
+			check.device = monitor->device;
+			check.node = monitor->node;
+			check.port = user->Port();
+			check.token = user->Token();
+			check.subject = user->R5Subject();
+			r5_subject_acquire(check.subject);
+		}
+	}
+	locker.Unlock();
+
+	for (int32 i = 0; i < collected; i++) {
+		r5_watch_check& check = checks[i];
+		status_t status = r5_vfs_check_node_reachable_for(check.device,
+			check.node, check.subject->team, check.subject->uid);
+		if (r5_is_denial(status)) {
+			// the same listener, if it is still there
+			locker.Lock();
+			node_monitor* monitor = _MonitorFor(check.device, check.node,
+				false);
+			if (monitor != NULL) {
+				MonitorListenerList::Iterator iterator
+					= monitor->listeners.GetIterator();
+				while (monitor_listener* listener = iterator.Next()) {
+					UserNodeListener* user = dynamic_cast<UserNodeListener*>(
+						listener->listener);
+					if (user == NULL || user->Port() != check.port
+						|| user->Token() != check.token
+						|| user->R5Subject() != check.subject) {
+						continue;
+					}
+					io_context* context = listener->context;
+					_RemoveListener(listener);
+					context->num_monitors--;
+					dprintf("node_monitor: watch of team %" B_PRId32 " on %"
+						B_PRIdDEV ":%" B_PRIdINO " stopped, it can no longer "
+						"be reached\n", check.subject->team, check.device,
+						check.node);
+					break;
+				}
+			}
+			locker.Unlock();
+		}
+		r5_subject_release(check.subject);
+	}
+
+	free(checks);
+}
+
+
 /*!	Waits for a subject whose turn it is and takes it off the ready list.
 	sR5NoticeLock is held. */
 static r5_notice_subject*
@@ -2125,6 +2268,16 @@ r5_next_ready_subject_locked(r5_walk_cache& cache)
 	while (true) {
 		const bigtime_t now = system_time();
 		bigtime_t wakeUp = B_INFINITE_TIMEOUT;
+
+		// the watches are checked again first (#5197); NULL tells the
+		// worker so
+		if (sR5RecheckWatches) {
+			const bigtime_t due = sR5LastWatchRecheck
+				+ kR5WatchRecheckInterval;
+			if (due <= now)
+				return NULL;
+			wakeUp = due;
+		}
 
 		R5ReadyList::Iterator iterator = sR5ReadySubjects.GetIterator();
 		while (r5_notice_subject* subject = iterator.Next()) {
@@ -2137,7 +2290,7 @@ r5_next_ready_subject_locked(r5_walk_cache& cache)
 				wakeUp = subject->retryTime;
 		}
 
-		if (sR5ReadySubjects.IsEmpty()) {
+		if (sR5ReadySubjects.IsEmpty() && !sR5RecheckWatches) {
 			// idle: answers may be stale by the next notice
 			cache.count = 0;
 			cache.next = 0;
@@ -2162,6 +2315,14 @@ r5_notice_worker(void*)
 		MutexLocker locker(sR5NoticeLock);
 
 		r5_notice_subject* subject = r5_next_ready_subject_locked(cache);
+		if (subject == NULL) {
+			// a mode or an owner changed: check the watches again (#5197)
+			sR5RecheckWatches = false;
+			sR5LastWatchRecheck = system_time();
+			locker.Unlock();
+			sNodeMonitorService.R5RecheckWatches();
+			continue;
+		}
 		r5_notice* notice = subject->notices.RemoveHead();
 		if (notice == NULL) {
 			// cannot happen: a subject is only ready with notices
