@@ -248,7 +248,8 @@ BTextField::IsCompact() const
 
 
 /*!	Where the rect the control look draws the frame in sits inside the
-	bounds, as BControlLook::GetFrameInsets() gives it for a frame type.
+	bounds. Named after BControlLook::GetFrameInsets(); here it is the
+	frame's place inside the bounds, not the content's inside the frame.
 	Added 12 Dec 2026 (#5321).
 */
 void
