@@ -1,0 +1,20 @@
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// An institute address of RWTH Aachen. The RWTH IT Center's own page
+// "Thunderbird (RWTH-E-Mail)" (help.itc.rwth-aachen.de, read 12 Dec 2026)
+// uses the same servers for institute addresses: IMAP mail.rwth-aachen.de
+// 993 SSL/TLS, SMTP mail.rwth-aachen.de 587 STARTTLS. The user name is the
+// account name, not the address, so none is proposed. The page documents
+// only IMAP and Exchange, so no POP server is proposed (the old entry had
+// mailbox.rwth-aachen.de unencrypted). "SSL" 2 is STARTTLS (ReadMe).
+resource(1, "POP Server") "";
+resource(2, "IMAP Server") "mail.rwth-aachen.de";
+resource(3, "SMTP Server") "mail.rwth-aachen.de";
+resource(4, "POP Authentication") 0;
+resource(5, "SMTP Authentication") 1;
+resource(6, "POP SSL") 1;
+resource(7, "IMAP SSL") 1;
+resource(8, "SMTP SSL") 2;
+resource(9, "Username Pattern") 2;
+// SPDX-SnippetEnd
