@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-12 - USB: mice, keyboards and the QEMU tablet work again on UHCI controllers
+
+- **Problem:** in QEMU (`-machine pc`, `-usb -device usb-tablet`) the pointer did not move, and the serial log showed `usb_hid: didn't find a suitable interrupt pipe`. Since the hrev60600 merge (Haiku `5ddb291568`), `Pipe::InitCommon()` returns the controller's `NotifyPipeChange()` and `Device::InitEndpoints()` drops a pipe when that fails. UHCI never had its own `NotifyPipeChange()`, so it got the `BusManager` default `B_ERROR`, and every endpoint other than the control pipe was dropped. That hits every device on a UHCI controller: the QEMU tablet, USB mice and keyboards on older Intel chipsets (where low and full speed devices go to the UHCI companions), USB disks there too. OHCI, EHCI and XHCI have their own `NotifyPipeChange()` and were not hit.
+- **What changed:** Haiku's fix `6f922c8209` (Augustin Cavalier): `UHCI::NotifyPipeChange()` returns `B_OK`, in the R5 copy of `uhci.cpp`/`uhci.h`. Haiku's follow-up `a37be044f8`, which makes the three `BusManager` defaults pure virtual, is not taken: `~BusManager` deletes the default pipes and `~Pipe` calls `CancelQueuedTransfers()` and `NotifyPipeChange()` on the bus manager, which in the base destructor would be a pure virtual call (kernel panic) when a controller is removed after a device was found. A comment in `BusManager.cpp` says why. No other R5 code checks `InitCommon()`.
+- **Tested:** desk only, nothing built or run (the lead builds). Check in QEMU with `-machine pc -usb -device usb-tablet`: no `didn't find a suitable interrupt pipe` in the serial log, the tablet is published under `/dev/input/mouse/usb/`, and QMP absolute moves and clicks move the pointer and click.
+
 ## 2026-12-12 - Tools: drivers are checked for SMAP mistakes before each build
 
 - **Problem:** on 12 Dec 2026 the Intel render backend wrote its rings through the GTT aperture, which `intel_gart` maps with user access for the accelerant, and the X1 stopped in KDL with an SMAP violation (#5293). The rule was written down in `docs/GRAPHICS.md` (#5320), but nothing checked it.
