@@ -73,6 +73,12 @@ public:
 			void				SetShowsRevealButton(bool shows);
 			bool				ShowsRevealButton() const;
 
+			// Added 12 Dec 2026 (#5321). Where the frame sits inside the
+			// bounds, as BTextField::GetFrameInsets() says it; each
+			// argument may be NULL.
+			void				GetFrameInsets(float* _left, float* _top,
+									float* _right, float* _bottom) const;
+
 	virtual	void				AttachedToWindow();
 	virtual	void				FrameResized(float newWidth, float newHeight);
 	virtual	void				Draw(BRect updateRect);
