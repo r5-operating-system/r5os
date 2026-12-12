@@ -1,3 +1,11 @@
+R5 2026.1-alpha1 Build 10103 - The newest Mesa
+
+The graphics drivers now come from Mesa 26.3, the newest version. Vulkan and OpenGL get all the latest fixes, on the graphics card and on the processor.
+
+R5 2026.1-alpha1 Build 10102 - Alpha 1, take two
+
+The first Alpha 1 stopped right at the start on some newer Intel laptops. That's fixed, so R5 starts on them now.
+
 R5 2026.1-alpha1 Build 10101 - The first Alpha
 
 This is the first R5 you can download and try. Start it from a USB stick to look around, or install it on a computer you can spare. It's an early test version, so expect rough edges, and tell us what you find.

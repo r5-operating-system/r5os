@@ -20,29 +20,31 @@
 #include <FindDirectory.h>
 #include <Locker.h>
 #include <Path.h>
-// Haiku's private BCopyEngine (headers/private/storage), not the
-// installer's own "CopyEngine.h".
-#include <CopyEngine.h>
 
 
 static BLocker sLogLock("installer log");
 
 
-// The log is in the system's temporary folder (B_SYSTEM_TEMP_DIRECTORY).
-// root, the welcome screen's installer, writes r5-installer.log; another
-// account gets a file of its own there, so it never meets root's file
-// (installer review, 7 Dec 2026).
+// root, the welcome screen's installer, writes r5-installer.log in the
+// system's log folder (B_SYSTEM_LOG_DIRECTORY, /boot/system/var/log), which
+// only root writes, so no other account can put a file or a link at that
+// name first (installer security audit L1). The copy leaves that folder
+// empty on the new disk. Another account cannot write there and gets a
+// file of its own in the system's temporary folder, so it never meets
+// root's file (installer review, 7 Dec 2026).
 static const char*
 log_path()
 {
 	static char sPath[B_PATH_NAME_LENGTH];
 	if (sPath[0] == '\0') {
 		BPath path;
-		if (find_directory(B_SYSTEM_TEMP_DIRECTORY, &path, true) != B_OK)
-			path.SetTo("/tmp");
-		if (geteuid() == 0)
+		if (geteuid() == 0) {
+			if (find_directory(B_SYSTEM_LOG_DIRECTORY, &path, true) != B_OK)
+				path.SetTo("/boot/system/var/log");
 			path.Append("r5-installer.log");
-		else {
+		} else {
+			if (find_directory(B_SYSTEM_TEMP_DIRECTORY, &path, true) != B_OK)
+				path.SetTo("/tmp");
 			BString name;
 			name.SetToFormat("r5-installer-%d.log", (int)geteuid());
 			path.Append(name.String());
@@ -141,10 +143,62 @@ install_log_save_copy(BString& savedPath)
 	if (status != B_OK)
 		return status;
 
-	status = BPrivate::BCopyEngine(BPrivate::BCopyEngine::UNLINK_DESTINATION)
-		.CopyEntry(log_path(), path.Path());
-	if (status != B_OK)
+	// Neither end is reached through a link (installer security audit L1):
+	// the log is opened as open_log() opens it, and the copy is a new file.
+	// A copy saved in the same minute is replaced: unlink() removes the
+	// name itself, also a link, and O_EXCL then refuses anything put there
+	// again in between.
+	int source = open(log_path(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	if (source < 0)
+		return errno;
+	struct stat st;
+	if (fstat(source, &st) != 0 || !S_ISREG(st.st_mode)) {
+		close(source);
+		return B_BAD_TYPE;
+	}
+	if (unlink(path.Path()) != 0 && errno != ENOENT) {
+		status = errno;
+		close(source);
 		return status;
+	}
+	int target = open(path.Path(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW
+		| O_CLOEXEC, 0600);
+	if (target < 0) {
+		status = errno;
+		close(source);
+		return status;
+	}
+
+	char buffer[16 * 1024];
+	status = B_OK;
+	while (status == B_OK) {
+		ssize_t bytesRead = read(source, buffer, sizeof(buffer));
+		if (bytesRead < 0) {
+			status = errno;
+			break;
+		}
+		if (bytesRead == 0)
+			break;
+		ssize_t done = 0;
+		while (done < bytesRead) {
+			ssize_t bytesWritten = write(target, buffer + done,
+				bytesRead - done);
+			if (bytesWritten <= 0) {
+				status = bytesWritten < 0 ? errno : B_IO_ERROR;
+				break;
+			}
+			done += bytesWritten;
+		}
+	}
+	if (status == B_OK && fsync(target) != 0)
+		status = errno;
+	close(source);
+	if (close(target) != 0 && status == B_OK)
+		status = errno;
+	if (status != B_OK) {
+		unlink(path.Path());
+		return status;
+	}
 	savedPath = path.Path();
 	return B_OK;
 }

@@ -7,6 +7,7 @@
 #include "InstallWindow.h"
 
 #include <ctype.h>
+#include <grp.h>
 #include <math.h>
 #include <new>
 #include <stdio.h>
@@ -481,14 +482,17 @@ InstallWindow::_BuildAccount()
 	fStrengthHint = hint_text("hint", BPasswordStrengthBar::HintFor(0));
 
 	BView* passwordColumn = new BView("passwordColumn", 0);
-	// The field's frame sits inside its focus ring, 2 mockup pixels in on
-	// each side (draw_field_frame() in libr5ui); the bar is inset the same,
-	// so it starts and ends with the frame.
+	// The field's frame sits inside its focus ring: the frame inset plus
+	// the ring's outer pixel, which the control look draws inside the
+	// frame rect (libr5ui, #5321). The bar is inset the same, so it starts
+	// and ends with the frame.
+	float frameLeft, frameRight;
+	fPasswordField->GetFrameInsets(&frameLeft, NULL, &frameRight, NULL);
 	BLayoutBuilder::Group<>(passwordColumn, B_VERTICAL, 0)
 		.Add(fPasswordField)
 		.AddStrut(install_px(6))
 		.AddGroup(B_HORIZONTAL, 0)
-			.SetInsets(install_px(2), 0, install_px(2), 0)
+			.SetInsets(frameLeft + 1, 0, frameRight + 1, 0)
 			.Add(fStrength)
 		.End()
 		.AddStrut(install_px(4))
@@ -1740,6 +1744,12 @@ InstallWindow::_UpdateUsernameHint()
 	if (fUsernameField->Text()[0] != '\0') {
 		switch (r5_admin_check_login_name(fUsernameField->Text())) {
 			case B_OK:
+				// Nor the name of a group (#5046); sudo_server checks the
+				// new disk's group file again when the account is made.
+				if (getgrnam(fUsernameField->Text()) != NULL) {
+					text = B_TRANSLATE("That username is already the name "
+						"of a group.");
+				}
 				break;
 			case B_NAME_IN_USE:
 				text = B_TRANSLATE("This name is reserved for the system.");
@@ -1775,6 +1785,7 @@ InstallWindow::_AccountIsValid() const
 	// writes the account: nothing is refused after the disk is erased.
 	return name.Length() > 0 && r5_admin_valid_real_name(name.String())
 		&& r5_admin_valid_login_name(fUsernameField->Text())
+		&& getgrnam(fUsernameField->Text()) == NULL
 		&& fPasswordField->Text()[0] != '\0'
 		&& strcmp(fPasswordField->Text(), fConfirmField->Text()) == 0;
 }

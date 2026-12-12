@@ -11,6 +11,8 @@ Windows Python, standard library only. OpenSSL runs in WSL (owner's choice,
     py scripts\\x1-channel.py pause     # the X1 keeps its build
     py scripts\\x1-channel.py resume    # offer the newest published build
     py scripts\\x1-channel.py trust KEY # accept the logs of the X1 with KEY
+    py scripts\\x1-channel.py offer ID  # offer an earlier published build
+    py scripts\\x1-channel.py plant IMG # QEMU: channel + log key in a copy
 
 Keys and the certificate stay in %USERPROFILE%\\.r5-x1\\, never in git. The
 published builds are in WSL, ~/r5os/x1-channel/<build id>/. Logs land in
@@ -47,6 +49,7 @@ SERVER_CERT = CONFIG / "server-cert.pem"
 SETTINGS = CONFIG / "settings.json"
 TRUSTED = CONFIG / "trusted-x1-keys.txt"
 CHANNEL_FILE = CONFIG / "channel"
+QEMU_LOG_KEY = CONFIG / "qemu-log-key.pem"
 TMP = CONFIG / "tmp"
 
 WSL_TREE = "~/r5os"
@@ -60,16 +63,23 @@ WSL_VERSION_HEADER = WSL_TREE + "/haiku/headers/private/system/r5_os_version.h"
 # list; the X1 checks /boot/system/haiku_loader.efi against it.
 WSL_EFI_LOADER = (WSL_TREE + "/haiku/generated.x86_64/objects/haiku/x86_64"
     "/release/system/boot/efi/haiku_loader.efi")
+WSL_SHARED_IMAGE = WSL_TREE + "/haiku/generated.x86_64/r5-os.image"
+WSL_BFS_SHELL = (WSL_TREE + "/haiku/generated.x86_64/objects/linux/x86_64"
+    "/release/tools/bfs_shell/bfs_shell")
 
 DEFAULT_PORT = 8443
 KEEP_BUILDS = 5
 MAX_LOG_SIZE = 64 * 1024 * 1024
 ED25519_DER_PREFIX = bytes.fromhex("302a300506032b6570032100")
+ED25519_PRIVATE_DER_PREFIX = bytes.fromhex("302e020100300506032b657004220420")
 BUILD_ID = re.compile(r"^[0-9]+-[0-9]{8}T[0-9]{6}$")
 KEY_HEX = re.compile(r"^[0-9a-f]{64}$")
 # Haiku package names hold no "-": a file is "<name>.hpkg" (as the jam
 # build leaves it) or "<name>-<version>-<revision>-<arch>.hpkg".
-PACKAGE_NAME = re.compile(r"^[a-z0-9_]{1,200}$")
+# A Haiku package name (no "-", "/", "<", ">", "=", "!" or white space,
+# BPackageInfo) that can start a package file name, as the update service
+# checks it: "libavif1.0" is one.
+PACKAGE_NAME = re.compile(r"^[A-Za-z0-9_~+][A-Za-z0-9_.~+]{0,199}$")
 
 
 def die(message: str) -> None:
@@ -155,6 +165,23 @@ def lan_address() -> str:
         return probe.getsockname()[0]
 
 
+def local_name() -> str:
+    """This machine's mDNS name, which Windows answers on the LAN."""
+    return socket.gethostname().split(".")[0].lower() + ".local"
+
+
+def channel_text(host: str, port: int) -> str:
+    channel = {
+        "url": f"https://{host}:{port}",
+        "certificate": SERVER_CERT.read_text(encoding="ascii"),
+        "public_key": public_key_raw(SIGNING_KEY).hex(),
+        "test": True,
+        "interval": 30,
+        "keep_states": 10,
+    }
+    return json.dumps(channel, indent=2) + "\n"
+
+
 def load_settings() -> dict:
     if SETTINGS.is_file():
         return json.loads(SETTINGS.read_text(encoding="utf-8"))
@@ -166,7 +193,10 @@ def ensure_keys(host: str | None, port: int | None) -> dict:
     settings = load_settings()
     if host:
         settings["host"] = host
-    settings.setdefault("host", lan_address())
+    # Owner, 11 Dec 2026: the X1 finds this machine by its .local name, so
+    # a new address from the router changes nothing on the X1. The
+    # certificate is pinned whole, so its name does not matter.
+    settings.setdefault("host", local_name())
     if port:
         settings["port"] = port
     settings.setdefault("port", DEFAULT_PORT)
@@ -187,15 +217,7 @@ def ensure_keys(host: str | None, port: int | None) -> dict:
             f"subjectAltName={san}", "-keyout", to_wsl(SERVER_KEY),
             "-out", to_wsl(SERVER_CERT))
 
-    channel = {
-        "url": f"https://{settings['host']}:{settings['port']}",
-        "certificate": SERVER_CERT.read_text(encoding="ascii"),
-        "public_key": public_key_raw(SIGNING_KEY).hex(),
-        "test": True,
-        "interval": 30,
-        "keep_states": 10,
-    }
-    text = json.dumps(channel, indent=2) + "\n"
+    text = channel_text(settings["host"], settings["port"])
     if not CHANNEL_FILE.is_file() \
             or CHANNEL_FILE.read_text(encoding="utf-8") != text:
         CHANNEL_FILE.write_text(text, encoding="utf-8", newline="\n")
@@ -351,16 +373,109 @@ def resume(_: argparse.Namespace) -> None:
         say("resumed; nothing is published yet")
 
 
+def offer(args: argparse.Namespace) -> None:
+    """Offers an earlier published build again: the X1 installs it as a new
+    build when it differs from what runs (a forced failed start in QEMU, or
+    looking for the build that broke something). Test channel only; the
+    product channel never goes back (UpdateService::_Check())."""
+    folder = channel_dir()
+    builds = published_builds(folder)
+    if args.build_id not in builds:
+        die(f"{args.build_id} is not published; published: "
+            + (", ".join(builds) or "none"))
+    (folder / "paused").unlink(missing_ok=True)
+    set_current(folder, args.build_id)
+    say(f"the X1 gets {args.build_id} at its next check")
+
+
 def trust(args: argparse.Namespace) -> None:
     key = args.key.strip().lower()
     if not KEY_HEX.match(key):
         die("a log key is 64 hex digits (r5update status shows it on the X1)")
+    add_trusted(key)
+    say(f"the logs of the X1 with key {key[:16]}... are accepted")
+
+
+def add_trusted(key: str) -> None:
     CONFIG.mkdir(parents=True, exist_ok=True)
-    keys = trusted_keys()
-    if key not in keys:
+    if key not in trusted_keys():
         with TRUSTED.open("a", encoding="ascii") as file:
             file.write(key + "\n")
-    say(f"the logs of the X1 with key {key[:16]}... are accepted")
+
+
+# plant (QEMU only)
+
+
+def qemu_log_key() -> tuple[bytes, str]:
+    """The log key of every QEMU guest: 64 bytes (seed, then the public
+    key, as LogUpload.cpp reads them) and the public key in hex. Made once,
+    kept in CONFIG and trusted, so a QEMU round trip needs no typing."""
+    if not QEMU_LOG_KEY.is_file():
+        say(f"making the QEMU guests' log key {QEMU_LOG_KEY}")
+        openssl("genpkey", "-algorithm", "ED25519", "-out",
+            to_wsl(QEMU_LOG_KEY))
+    der = openssl("pkey", "-in", to_wsl(QEMU_LOG_KEY), "-outform", "DER")
+    if len(der) != len(ED25519_PRIVATE_DER_PREFIX) + 32 \
+            or not der.startswith(ED25519_PRIVATE_DER_PREFIX):
+        die(f"{QEMU_LOG_KEY} is not an Ed25519 key")
+    public = public_key_raw(QEMU_LOG_KEY)
+    return der[-32:] + public, public.hex()
+
+
+def bfs_shell(image: str, commands: list[str]) -> str:
+    text = "\n".join(commands + ["quit"]) + "\n"
+    result = subprocess.run(["wsl", "-e", "bash", "-c",
+        f"{WSL_BFS_SHELL} '{image}'"], input=text.encode(),
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)
+    return result.stdout.decode(errors="replace")
+
+
+def plant(args: argparse.Namespace) -> None:
+    """Puts the test channel and a trusted log key into a QEMU test's own
+    copy of the raw image, with bfs_shell in WSL (as scripts/r5_try_image.py
+    plants its marker). QEMU usernet has no mDNS, so the URL names this
+    machine by its address."""
+    image = args.image
+    if not image.startswith("/") or "'" in image:
+        die("give the image copy as a full WSL path")
+    shared = wsl_text(f"realpath -m {WSL_SHARED_IMAGE}")
+    if wsl_text(f"realpath -m '{image}'") == shared:
+        die("never the shared r5-os.image: copy it first")
+    wsl(f"test -f '{image}' && test -x {WSL_BFS_SHELL}")
+
+    settings = ensure_keys(None, None)
+    host = args.host or lan_address()
+    secret, public = qemu_log_key()
+    TMP.mkdir(parents=True, exist_ok=True)
+    token = os.urandom(8).hex()
+    channel = TMP / f"{token}.channel"
+    key = TMP / f"{token}.log-key"
+    try:
+        channel.write_text(channel_text(host, settings["port"]),
+            encoding="utf-8", newline="\n")
+        key.write_bytes(secret)
+        folder = "myfs/system/settings/r5-update"
+        commands = [
+            f"mkdir {folder}",
+            f"rm {folder}/channel",
+            f"cp :{to_wsl(channel)} {folder}/channel",
+            f"chmod 644 {folder}/channel",
+            f"rm {folder}/log-key",
+            f"cp :{to_wsl(key)} {folder}/log-key",
+            f"chmod 600 {folder}/log-key",
+        ]
+        # mkdir and rm fail when there is nothing to do; bfs_shell goes on.
+        output = bfs_shell(image, commands)
+    finally:
+        channel.unlink(missing_ok=True)
+        key.unlink(missing_ok=True)
+    listing = bfs_shell(image, [f"ls {folder}"])
+    if not re.search(r"\bchannel\b", listing) \
+            or not re.search(r"\blog-key\b", listing):
+        die("bfs_shell did not plant both files:\n" + output + listing)
+    add_trusted(public)
+    say(f"planted in {image}: channel https://{host}:{settings['port']},"
+        f" log key {public[:16]}... (trusted)")
 
 
 def trusted_keys() -> set[str]:
@@ -491,6 +606,11 @@ class ChannelHandler(http.server.BaseHTTPRequestHandler):
                 f"{fields.get('start', '?')} start"
         say(f"{client} started ({summary}); logs in "
             f"{folder.relative_to(ROOT)}")
+        if info.is_file():
+            # The X1 names a log file it could not collect (LogUpload.cpp).
+            for line in info.read_text(errors="replace").splitlines():
+                if line.startswith("not collected: "):
+                    say(f"  {line}")
         self._send(200, b"saved\n", "text/plain")
 
 
@@ -539,6 +659,18 @@ def main() -> int:
         .set_defaults(run=pause)
     commands.add_parser("resume", help="offer the newest published build") \
         .set_defaults(run=resume)
+
+    command = commands.add_parser("offer",
+        help="offer an earlier published build again")
+    command.add_argument("build_id")
+    command.set_defaults(run=offer)
+
+    command = commands.add_parser("plant", help="put the test channel and"
+        " a trusted log key into a QEMU test's own image copy")
+    command.add_argument("image", help="the image copy, a full WSL path")
+    command.add_argument("--host", help="this machine's address as the"
+        " guest reaches it (default: its LAN address)")
+    command.set_defaults(run=plant)
 
     command = commands.add_parser("trust", help="accept an X1's logs")
     command.add_argument("key")
