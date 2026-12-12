@@ -173,12 +173,21 @@ vm_free(intel_gpu_vm* vm)
 {
 	if (vm->slot < INTEL_GPU_MAX_VMS && sVms[vm->slot] == vm)
 		sVms[vm->slot] = NULL;
+	// A request of this space that is still queued (a reset dropped it)
+	// counts as done; its pointer must not outlive the space.
+	for (uint32 n = 0; n < sPendingCount; n++) {
+		pending_request& request = sPending[(sPendingHead + n) % kMaxPending];
+		if (request.vm == vm)
+			request.vm = NULL;
+	}
+	if (sActive == vm)
+		sActive = NULL;
 	if (vm->ctx_area >= B_OK)
 		delete_area(vm->ctx_area);
 	if (vm->ctx_base != 0 && sIntelInfo != NULL)
 		intel_free_memory(*sIntelInfo, vm->ctx_base);
 	intel_gpu_vm_tables_free(*vm);
-	free(vm);
+	delete vm;
 }
 
 
@@ -273,7 +282,7 @@ vm_by_id(uint32 id)
 
 static bool
 intel_queue(intel_gpu_vm* vm, const uint64* batches, uint32 count,
-	uint64* _sequence)
+	uint32 pasid, uint64* _sequence)
 {
 	if (sIntelGpu == NULL || !sIntelGpu->kernel_on || vm == NULL
 		|| vm->ctx_cpu == 0 || count == 0 || count > kMaxBatches
@@ -281,13 +290,13 @@ intel_queue(intel_gpu_vm* vm, const uint64* batches, uint32 count,
 		return false;
 	uint64 sequence = ++sSequence;
 	intel_gpu_vm_request(*sIntelGpu, *vm, batches, count, sequence);
-	vm->pasid = sJobPasid;
+	vm->pasid = pasid;
 	pending_request& request
 		= sPending[(sPendingHead + sPendingCount) % kMaxPending];
 	request.sequence = sequence;
 	request.vm = vm;
 	sPendingCount++;
-	if (sSubmitDebug) {
+	if (sSubmitDebug != 0) {
 		INTEL_KERNEL_LOG("submit seq %" B_PRIu64 " slot %" B_PRIu32 " %"
 			B_PRIu32 " batches, first 0x%016" B_PRIx64 ", tail 0x%" B_PRIx32
 			"\n", sequence, vm->slot, count, batches[0], vm->tail);
@@ -318,7 +327,7 @@ vm_create()
 			(int)INTEL_GPU_MAX_VMS);
 		return NULL;
 	}
-	intel_gpu_vm* vm = (intel_gpu_vm*)calloc(1, sizeof(intel_gpu_vm));
+	intel_gpu_vm* vm = new(std::nothrow) intel_gpu_vm();
 	if (vm == NULL)
 		return NULL;
 	vm->slot = slot;
@@ -326,7 +335,7 @@ vm_create()
 	for (uint32 i = 0; i < INTEL_GPU_VM_CHUNKS; i++)
 		vm->chunks[i].area = -1;
 	if (intel_gpu_vm_tables_init(*vm) != B_OK) {
-		free(vm);
+		delete vm;
 		return NULL;
 	}
 
@@ -628,7 +637,7 @@ stage_run(stage_space& space, uint64* _sequence)
 {
 	__sync_synchronize();
 	uint64 batch = kStageBatchVa;
-	return intel_queue(space.vm, &batch, 1, _sequence);
+	return intel_queue(space.vm, &batch, 1, 0, _sequence);
 }
 
 
@@ -699,9 +708,8 @@ check_second(stage_space& b, stage_space& a)
 
 
 static status_t
-intel_stage_p(void* info, void* result)
+intel_stage_p(void* /*info*/, void* result)
 {
-	(void)info;
 	r5_gpu_stage_p* out = (r5_gpu_stage_p*)result;
 	out->count = 0;
 	out->first_fail = 0;
@@ -721,20 +729,20 @@ intel_stage_p(void* info, void* result)
 	}
 
 	// p1: a store through the PPGTT
-	uint32* cs = stage_end(stage_store(a.batch, kStageDataVa, 0xdeadbeef));
+	stage_end(stage_store(a.batch, kStageDataVa, 0xdeadbeef));
 	bool ok = stage_step(out, "ppgtt store", a, check_store, b);
 
 	// p2: a copy between two places of the same page
 	if (ok) {
-		cs = stage_end(stage_copy(a.batch, kStageDataVa + 4, kStageDataVa));
+		stage_end(stage_copy(a.batch, kStageDataVa + 4, kStageDataVa));
 		ok = stage_step(out, "ppgtt copy", a, check_copy, b);
 	}
 
 	// p3: an unmapped address reads the space's scratch page (zeros)
 	if (ok) {
-		cs = stage_store(a.batch, kStageDataVa + 8, 0x5a5a5a5a);
+		uint32* cs = stage_store(a.batch, kStageDataVa + 8, 0x5a5a5a5a);
 		cs = stage_copy(cs, kStageDataVa + 8, kStageUnmappedVa);
-		cs = stage_end(cs);
+		stage_end(cs);
 		ok = stage_step(out, "scratch read", a, check_scratch, b);
 	}
 
@@ -744,7 +752,7 @@ intel_stage_p(void* info, void* result)
 			stage_result(out, "second space", R5_GPU_P_SKIP);
 			ok = false;
 		} else {
-			cs = stage_end(stage_store(b.batch, kStageDataVa, 0xb0b0b0b0));
+			stage_end(stage_store(b.batch, kStageDataVa, 0xb0b0b0b0));
 			ok = stage_step(out, "second space", b, check_second, a);
 		}
 	}
@@ -766,7 +774,6 @@ intel_stage_p(void* info, void* result)
 				&& b.data[3] == 0xb1b1b1b1 ? R5_GPU_P_OK : R5_GPU_P_SKIP);
 		}
 	}
-	(void)cs;
 
 	// A step that timed out leaves its context in the engine; the core's
 	// watchdog does not see kernel requests, so reset here, as a hang.
@@ -816,9 +823,8 @@ intel_clear_queue(uint64 value)
 
 
 static status_t
-intel_reset(void* info)
+intel_reset(void* /*info*/)
 {
-	(void)info;
 	intel_gpu* gpu = sIntelGpu;
 	if (gpu == NULL)
 		return B_ERROR;
@@ -833,9 +839,8 @@ intel_reset(void* info)
 
 
 static status_t
-intel_restart(void* info)
+intel_restart(void* /*info*/)
 {
-	(void)info;
 	intel_gpu* gpu = sIntelGpu;
 	if (gpu == NULL)
 		return B_ERROR;
@@ -859,14 +864,17 @@ intel_restart(void* info)
 
 
 static status_t
-intel_selftest(void* info)
+intel_selftest(void* /*info*/)
 {
-	(void)info;
 	intel_gpu* gpu = sIntelGpu;
 	if (gpu == NULL)
 		return B_ERROR;
 	bool allPassed = true;
 	bool landed = intel_gpu_fence_run(*gpu, allPassed);
+	// The fence context's CSB entries are read here, so that intel_progress
+	// never takes its active-to-idle for a file context's.
+	intel_gpu_csb_events(*gpu, NULL, false);
+	sActive = NULL;
 	intel_gpu_arm_user_interrupt(*gpu, true);
 	INTEL_KERNEL_LOG("fence after reset %s\n",
 		landed && allPassed ? "PASS" : "FAIL");
@@ -878,7 +886,7 @@ intel_selftest(void* info)
 
 
 static void*
-intel_device(void)
+intel_device()
 {
 	if (sIntelGpu == NULL || !sIntelGpu->kernel_on)
 		return NULL;
@@ -887,9 +895,8 @@ intel_device(void)
 
 
 static int
-intel_read_reg(void* info, uint32_t offset, uint32_t* value)
+intel_read_reg(void* /*info*/, uint32_t offset, uint32_t* value)
 {
-	(void)info;
 	// The render engine's timestamp, low and high (R5_GPU_INTEL_REG_*);
 	// nothing else.
 	if (sIntelGpu == NULL || value == NULL
@@ -902,9 +909,8 @@ intel_read_reg(void* info, uint32_t offset, uint32_t* value)
 
 
 static uint64_t
-intel_encode_pte(uint64_t physical, uint32_t flags, int system)
+intel_encode_pte(uint64_t physical, uint32_t flags, int /*system*/)
 {
-	(void)system;
 	return intel_gpu_pte(physical, (flags & R5_GPU_VA_WRITE) != 0);
 }
 
@@ -928,7 +934,7 @@ intel_vm_lookup(void* vm, uint64_t va)
 
 
 static int
-intel_vm_flush(void)
+intel_vm_flush()
 {
 	// Every request starts with the PIPE_CONTROL that invalidates the TLB
 	// (emit_flush_rcs(EMIT_INVALIDATE)), as on Linux; nothing else to do.
@@ -937,31 +943,29 @@ intel_vm_flush(void)
 
 
 static int
-intel_vmid_prepare(void)
+intel_vmid_prepare()
 {
 	return sIntelGpu != NULL && sIntelGpu->kernel_on ? 1 : 0;
 }
 
 
 static int
-intel_vmid_per_file(void)
+intel_vmid_per_file()
 {
 	return 1;
 }
 
 
 static void*
-intel_shared_vm(void)
+intel_shared_vm()
 {
 	return NULL;
 }
 
 
 static uint32_t
-intel_commit_dwords(uint32_t count, int fileTree, uint32_t pasid)
+intel_commit_dwords(uint32_t count, int /*fileTree*/, uint32_t /*pasid*/)
 {
-	(void)fileTree;
-	(void)pasid;
 	return intel_gpu_request_dwords(count);
 }
 
@@ -975,7 +979,7 @@ intel_user_room(uint32_t dwords)
 
 
 static uint64_t
-intel_user_seen(void)
+intel_user_seen()
 {
 	if (sIntelGpu == NULL)
 		return sSequence;
@@ -991,22 +995,17 @@ intel_set_debug(int on)
 
 
 static void
-intel_set_job_pasid(uint32_t pasid, uint64_t client)
+intel_set_job_pasid(uint32_t pasid, uint64_t /*client*/)
 {
-	(void)client;
 	sJobPasid = pasid;
 }
 
 
 static int
-intel_user_submit(const uint64_t* va, const uint32_t* dwords,
-	const uint32_t* vmid, const uint32_t* flags, uint32_t count,
-	uint64_t fenceCtx, int32_t* preamble, uint64_t* sequence)
+intel_user_submit(const uint64_t* va, const uint32_t* /*dwords*/,
+	const uint32_t* vmid, const uint32_t* /*flags*/, uint32_t count,
+	uint64_t /*fenceCtx*/, int32_t* /*preamble*/, uint64_t* sequence)
 {
-	(void)dwords;
-	(void)flags;
-	(void)fenceCtx;
-	(void)preamble;
 	if (count == 0 || count > kMaxBatches)
 		return 0;
 	for (uint32 i = 1; i < count; i++) {
@@ -1017,7 +1016,8 @@ intel_user_submit(const uint64_t* va, const uint32_t* dwords,
 	for (uint32 i = 0; i < count; i++)
 		batches[i] = va[i];
 	uint64 assigned = 0;
-	if (!intel_queue(vm_by_id(vmid[0]), batches, count, &assigned))
+	if (!intel_queue(vm_by_id(vmid[0]), batches, count, sJobPasid,
+			&assigned))
 		return 0;
 	*sequence = assigned;
 	return 1;
@@ -1060,7 +1060,7 @@ intel_dump(const char* why)
 
 
 static int
-intel_gtt_wc(void)
+intel_gtt_wc()
 {
 	// The GPU shares the LLC: GTT buffers stay cached, as i915 maps
 	// them with I915_MAP_WB on such a part.
@@ -1120,7 +1120,7 @@ intel_ih_counts(uint32_t* msi, uint32_t* early, uint32_t* eop)
 
 
 static const char*
-intel_log_prefix(void)
+intel_log_prefix()
 {
 	return "intel_extreme";
 }
@@ -1193,17 +1193,16 @@ intel_vm_capacity(void* vm)
 
 
 static uint32_t
-intel_as_shared_id(void)
+intel_as_shared_id()
 {
 	return 0;
 }
 
 
 static uint32_t
-intel_as_bind(void* cookie, uint32_t owner, uint64_t retired, uint64_t tlbSeq)
+intel_as_bind(void* cookie, uint32_t owner, uint64_t /*retired*/,
+	uint64_t /*tlbSeq*/)
 {
-	(void)retired;
-	(void)tlbSeq;
 	intel_gpu_vm* vm = (intel_gpu_vm*)cookie;
 	if (vm == NULL || vm->dead || vm->ctx_cpu == 0)
 		return 0;
@@ -1213,19 +1212,15 @@ intel_as_bind(void* cookie, uint32_t owner, uint64_t retired, uint64_t tlbSeq)
 
 
 static void
-intel_as_unbind(int submitted, uint64_t sequence)
+intel_as_unbind(int /*submitted*/, uint64_t /*sequence*/)
 {
-	(void)submitted;
-	(void)sequence;
 }
 
 
 static void
-intel_as_release(uint32_t owner, uint64_t retired)
+intel_as_release(uint32_t /*owner*/, uint64_t /*retired*/)
 {
 	// The slot belongs to the address space and goes with file_vm_destroy.
-	(void)owner;
-	(void)retired;
 }
 
 
@@ -1240,13 +1235,13 @@ intel_as_busy_until(uint32_t owner)
 
 
 static void
-intel_as_after_reset(void)
+intel_as_after_reset()
 {
 }
 
 
 static void
-intel_room_debug(void)
+intel_room_debug()
 {
 	INTEL_KERNEL_LOG("room: %" B_PRIu32 " of %" B_PRIu32 " requests pending, "
 		"active slot %d\n", sPendingCount, kMaxPending,
@@ -1360,6 +1355,9 @@ intel_gpu_kernel_start(intel_info& info)
 	sTimestampHz = intel_read_timestamp_hz(*gpu);
 
 	gpu_lock();
+	// The I1b fence context's CSB entries are not a file's (see
+	// intel_progress).
+	intel_gpu_csb_events(*gpu, NULL, false);
 	sIntelInfo = &info;
 	memset(sVms, 0, sizeof(sVms));
 	intel_clear_queue(0);
