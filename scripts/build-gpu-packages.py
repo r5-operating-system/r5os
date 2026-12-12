@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pack the R5 libdrm, RADV, Lavapipe, and the EGL library that contains Zink."""
+"""Pack the R5 libdrm, RADV, ANV, Lavapipe, and the EGL library that contains Zink."""
 import shutil
 import subprocess
 from pathlib import Path
@@ -138,6 +138,49 @@ requires {{
     create(root, OUT / f"mesa_radv-{MESA_VERSION}-{MESA_REVISION}-x86_64.hpkg")
 
 
+def anv():
+    """ANV, the Intel Vulkan driver (step I3b of docs/design/INTEL-GPU-PLAN.md).
+
+    Without an Intel render node it reports no device, as RADV does without
+    AMD, and the loader goes on to the other ICDs.
+    """
+    root = STAGE / "anv"
+    shutil.rmtree(root, ignore_errors=True)
+    lib = root / "lib"
+    icd = root / "add-ons/vulkan/icd.d"
+    lib.mkdir(parents=True)
+    icd.mkdir(parents=True)
+    ship(RADV / "src/intel/vulkan/libvulkan_intel.so", lib / "libvulkan_intel.so")
+    (icd / "intel_icd.json").write_text(
+        "{\n"
+        '\t"file_format_version": "1.0.0",\n'
+        '\t"ICD": {\n'
+        '\t\t"library_path": "/boot/system/lib/libvulkan_intel.so",\n'
+        f'\t\t"api_version": "{VULKAN_API}"\n'
+        "\t}\n"
+        "}\n"
+    )
+    info(root / ".PackageInfo", f"""name\t\t\tmesa_anv
+version\t\t\t{MESA_VERSION}-{MESA_REVISION}
+architecture\t\tx86_64
+summary\t\t\t"Mesa ANV Vulkan driver"
+description\t\t"Intel Vulkan driver. The loader uses it when an Intel render node is present. Lavapipe stays installed."
+packager\t\t"R5OS <r5os@localhost>"
+vendor\t\t\t"R5OS"
+copyrights\t\t"1999-2026 Brian Paul and others"
+licenses\t\t"MIT"
+provides {{
+\tmesa_anv = {MESA_VERSION}
+}}
+requires {{
+\thaiku >= r1~beta5_hrev57937_5-1
+\tlib:libdrm.so.2
+\tlib:libz >= 1.3.1
+}}
+""")
+    create(root, OUT / f"mesa_anv-{MESA_VERSION}-{MESA_REVISION}-x86_64.hpkg")
+
+
 def lavapipe():
     """Lavapipe, made new from the build (until 25.3.6 a repack of -1)."""
     root = STAGE / "lavapipe"
@@ -231,17 +274,23 @@ requires {{
 
 if __name__ == "__main__":
     import sys
-    # "mesa" packs the three Mesa packages (build-radv.sh). No argument
+    # "mesa" packs the four Mesa packages (build-radv.sh). No argument
     # packs all.
     if sys.argv[1:] == ["mesa"]:
         radv()
+        anv()
         lavapipe()
         zink()
+    # I3b: only ANV, so the published RADV, Lavapipe and EGL packages keep
+    # their contents under their names.
+    elif sys.argv[1:] == ["anv"]:
+        anv()
     # M11 step 3b: only the R5 libdrm (its sharing calls).
     elif sys.argv[1:] == ["libdrm"]:
         libdrm()
     else:
         libdrm()
         radv()
+        anv()
         lavapipe()
         zink()

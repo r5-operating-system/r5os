@@ -1,0 +1,17 @@
+Haiku has no sys/syscall.h. anv_gem_stubs.c (the no-kernel stub backend)
+includes it but does not use it.
+
+diff --git a/src/intel/vulkan/anv_gem_stubs.c b/src/intel/vulkan/anv_gem_stubs.c
+--- a/src/intel/vulkan/anv_gem_stubs.c
++++ b/src/intel/vulkan/anv_gem_stubs.c
+@@ -22,7 +22,10 @@
+  */
+ 
+ #include <sys/mman.h>
++#if !defined(__HAIKU__)
++/* Haiku has no sys/syscall.h. Nothing in this file uses it. */
+ #include <sys/syscall.h>
++#endif
+ 
+ #include "util/anon_file.h"
+ #include "anv_private.h"
