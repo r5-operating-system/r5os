@@ -323,6 +323,26 @@ void BluetoothServer::MessageReceived(BMessage* message)
 
 			TRACE_BT("BluetoothServer: Requested LocalDevice %s\n", str.String());
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// A radio is added from its setup thread (DeviceManager), so the
+			// same path can arrive twice, for example after bt_firmware reset
+			// an Intel controller that came back under the same name. Issue
+			// #5265.
+			bool known = false;
+			for (int32 i = 0; i < fLocalDevicesList.CountItems(); i++) {
+				if (fLocalDevicesList.ItemAt(i)->Path() == str) {
+					known = true;
+					break;
+				}
+			}
+			if (known) {
+				TRACE_BT("BluetoothServer: %s is already open\n", str.String());
+				break;
+			}
+			// SPDX-SnippetEnd
+
 			BPath path(str.String());
 
 			LocalDeviceImpl* lDeviceImpl

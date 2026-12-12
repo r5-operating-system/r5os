@@ -208,9 +208,20 @@ DeviceManager::AddDevice(entry_ref* ref)
 /*static*/ status_t
 DeviceManager::_PrepareDevice(void* data)
 {
-	BMessage* message = (BMessage*)data;
+	BMessage* message = static_cast<BMessage*>(data);
 	ControllerFirmware::PrepareNewControllers();
-	status_t status = be_app_messenger.SendMessage(message);
+
+	// The removal of a device is sent at once, its addition only after
+	// this setup. A radio that left (or was reset by bt_firmware and came
+	// back under the same name) while bt_firmware ran must not be added
+	// for the old entry: send the addition only while the entry exists.
+	// The server ignores a second addition of a path it already has.
+	status_t status = B_ENTRY_NOT_FOUND;
+	const char* name;
+	if (message->FindString("name", &name) == B_OK
+		&& BEntry(name).Exists()) {
+		status = be_app_messenger.SendMessage(message);
+	}
 	delete message;
 	return status;
 }
