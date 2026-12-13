@@ -37,10 +37,14 @@ oneline() { tr '\n' ';'; }
 failed=0
 check() {
 	# check NAME GOT WANT
+	# Each result is also a trtest line at once, on the serial log, in case
+	# QEMU stops before notes.txt reaches the disk.
 	if [ "$2" = "$3" ]; then
 		note "ok   $1: $2"
+		say "check ok $1: $2"
 	else
 		note "FAIL $1: got '$2', want '$3'"
+		say "check FAIL $1: got '$2', want '$3'"
 		failed=1
 	fi
 }
@@ -71,8 +75,9 @@ note "start $(date), id: $(id)"
 
 # ---- the disc that was in the drive at start --------------------------------
 diagnose "at start"
-check "drive seen" \
-	"$(find /dev/disk -name raw 2> /dev/null | grep -c -i -E 'atapi|scsi')" 1
+# QEMU has more than one ATAPI device; the one that counts holds the disc.
+check "drive with the disc" "$(mountvolume -l 2>&1 | grep R5ISOTEST \
+	| grep -c -i -E '\((atapi|scsi)/')" 1
 check "disc seen as R5ISOTEST" "$(mountvolume -l 2>&1 | grep -c R5ISOTEST)" 1
 note "mounted at start: $(mounted) (0 expected: not mounted last time)"
 
@@ -123,9 +128,11 @@ check "readme" "$(cat $mp/readme.txt 2>&1)" "hello from the iso"
 note "hand-over lines: $(grep -a 'disc R5ISOTEST' /var/log/syslog \
 	2> /dev/null | oneline)"
 note "end $(date)"
+sync
 if [ "$failed" = 0 ]; then
 	say "$PR PASS"
 else
 	say "$PR FAIL"
 fi
+sleep 2
 say done
