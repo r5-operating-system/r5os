@@ -1,0 +1,334 @@
+Mesa returns kernel errors as -errno, the Linux convention. On Haiku the
+E* values are negative already: -errno is positive, and ENOMEM is INT_MIN,
+where -ENOMEM overflows (gcc: "integer overflow in expression
+'-2147483648'" at radv_amdgpu_cs.c). haiku-errno-nonzero.patch fixed the
+first < 0 test of this kind; this patch fixes the rest found in the code
+the R5 recipe builds. -errno stays the convention for the DRM helpers, so
+the == -E* tests that map an error to a VkResult (-EBUSY, -EACCES,
+-ECANCELED, -ENODATA, -ETIME) are unchanged and still match. R5.
+
+- util/os_drm.h: os_drm_neg_errno() gives -errno without the ENOMEM
+  overflow; on Haiku INT_MIN stays INT_MIN, the value the overflow gave
+  before. OS_DRM_NEG_ENOMEM is that value as a constant. drm_ioctl() uses
+  the helper.
+- ac_linux_drm.c, ac_drm_cs_query_fence_status(): the same helper for its
+  own -errno.
+- radv_amdgpu_cs.c, the submit retry and its VkResult mapping: -ENOMEM
+  becomes OS_DRM_NEG_ENOMEM. VK_ERROR_OUT_OF_HOST_MEMORY stays the result.
+- radv_device.c, radv_set_pstate(): r < 0 on the -errno of ctx_set_pstate
+  reported success on Haiku. Now r != 0, so a failure is VK_ERROR_UNKNOWN.
+- radv_physical_device.c: the AMDGPU_INFO_ACCEL_WORKING probe of the
+  KHR_display master fd tested < 0. Now != 0.
+- util/os_file.c, readN(): ret = -errno made a failed read positive on
+  Haiku, so it counted as bytes read. errno is tested itself, and the
+  error stays negative. os_read_file() set errno = -ENOMEM; now ENOMEM.
+- util/os_socket.c: the stubs, which Haiku uses, set errno = -ENOSYS;
+  now ENOSYS.
+- intel/perf: i915 and xe stream reads return -errno to a caller that
+  tests <= 0 and compares with -EAGAIN. On Haiku they return errno
+  itself, which is negative, and the caller compares with EAGAIN.
+- intel/vulkan/i915/anv_device.c, anv_gem_set_context_param(): err =
+  -errno overflows for ENOMEM; on Haiku err = errno. Callers test != 0.
+
+Not changed: libdrm's own -errno (drmCommand*, drmSyncobjWait,
+drmSyncobjTimelineWait, drmPrimeFDToHandle) and its callers here, which
+compare with -E* or test != 0; the xe queue code, which R5 never opens;
+the -ENODEV and -EIO that anv_debug.c reports as fault data, not as a
+test.
+
+--- a/src/amd/common/ac_linux_drm.c
++++ b/src/amd/common/ac_linux_drm.c
+@@ -408,7 +408,7 @@
+ 
+    r = drm_ioctl(device_fd, DRM_IOCTL_AMDGPU_WAIT_CS, &args);
+    if (r)
+-      return -errno;
++      return os_drm_neg_errno(errno);
+ 
+    *busy = args.out.status;
+    return 0;
+--- a/src/amd/vulkan/radv_device.c
++++ b/src/amd/vulkan/radv_device.c
+@@ -1983,7 +1983,8 @@
+          int r = ws->ctx_set_pstate(device->hw_ctx[i], pstate, timeout);
+          if (r == -EBUSY)
+             return VK_TIMEOUT;
+-         return r < 0 ? VK_ERROR_UNKNOWN : VK_SUCCESS;
++         /* r is -errno, positive on Haiku: test != 0 (R5). */
++         return r != 0 ? VK_ERROR_UNKNOWN : VK_SUCCESS;
+       }
+    }
+ 
+--- a/src/amd/vulkan/radv_physical_device.c
++++ b/src/amd/vulkan/radv_physical_device.c
+@@ -2716,7 +2716,8 @@
+                                            .return_size = sizeof(accel_working),
+                                            .query = AMDGPU_INFO_ACCEL_WORKING};
+ 
+-         if (drm_ioctl_write(pdev->wsi_master_fd, DRM_AMDGPU_INFO, &request, sizeof(struct drm_amdgpu_info)) < 0 ||
++         /* drm_ioctl_write returns -errno, positive on Haiku: test != 0 (R5). */
++         if (drm_ioctl_write(pdev->wsi_master_fd, DRM_AMDGPU_INFO, &request, sizeof(struct drm_amdgpu_info)) != 0 ||
+              !accel_working) {
+             close(pdev->wsi_master_fd);
+             pdev->wsi_master_fd = -1;
+--- a/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_cs.c
++++ b/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_cs.c
+@@ -13,6 +13,7 @@
+ 
+ #include "tools/radv_debug.h"
+ #include "util/detect_os.h"
++#include "util/os_drm.h"
+ #include "util/os_time.h"
+ #include "util/u_memory.h"
+ #include "ac_cmdbuf_cp.h"
+@@ -1866,14 +1867,14 @@
+    r = 0;
+    do {
+       /* Wait 1 ms and try again. */
+-      if (r == -ENOMEM)
++      if (r == OS_DRM_NEG_ENOMEM)
+          os_time_sleep(1000);
+ 
+       r = ac_drm_cs_submit_raw2(ctx->ws->dev, ctx->ctx_handle, 0, num_chunks, chunks, &request->seq_no);
+-   } while (r == -ENOMEM && os_time_get_nano() < abs_timeout_ns);
++   } while (r == OS_DRM_NEG_ENOMEM && os_time_get_nano() < abs_timeout_ns);
+ 
+    if (r) {
+-      if (r == -ENOMEM) {
++      if (r == OS_DRM_NEG_ENOMEM) {
+          fprintf(stderr, "radv/amdgpu: Not enough memory for command submission.\n");
+          result = VK_ERROR_OUT_OF_HOST_MEMORY;
+       } else if (r == -ECANCELED) {
+--- a/src/intel/perf/i915/intel_perf.c
++++ b/src/intel/perf/i915/intel_perf.c
+@@ -166,14 +166,24 @@
+    int len;
+ 
+    if (buffer_len < sample_header_size)
++#if defined(__HAIKU__)
++      /* Haiku's errno values are negative already (R5). */
++      return ENOSPC;
++#else
+       return -ENOSPC;
++#endif
+ 
+    do {
+       len = read(perf_stream_fd, buffer, buffer_len);
+    } while (len < 0 && errno == EINTR);
+ 
+    if (len <= 0)
++#if defined(__HAIKU__)
++      /* The caller tests <= 0; -errno is positive on Haiku (R5). */
++      return len < 0 ? errno : 0;
++#else
+       return len < 0 ? -errno : 0;
++#endif
+ 
+    /* works as long drm_i915_perf_record_header and intel_perf_record_header
+     * definition matches
+--- a/src/intel/perf/intel_perf_query.c
++++ b/src/intel/perf/intel_perf_query.c
+@@ -989,7 +989,12 @@
+             return OA_READ_STATUS_ERROR;
+          }
+ 
++#if defined(__HAIKU__)
++         /* The read gives Haiku's errno itself, which is negative (R5). */
++         if (len != EAGAIN) {
++#else
+          if (len != -EAGAIN) {
++#endif
+             if (sample_read)
+                return OA_READ_STATUS_FINISHED;
+ 
+--- a/src/intel/perf/xe/intel_perf.c
++++ b/src/intel/perf/xe/intel_perf.c
+@@ -412,7 +412,12 @@
+ 
+    ret = intel_ioctl(perf_stream_fd, DRM_XE_OBSERVATION_IOCTL_STATUS, &status);
+    if (ret)
++#if defined(__HAIKU__)
++      /* The caller tests <= 0; -errno is positive on Haiku (R5). */
++      return errno;
++#else
+       return -errno;
++#endif
+ 
+    header = (struct intel_perf_record_header *)buffer;
+    header->pad = 0;
+@@ -446,7 +451,12 @@
+    int len, i;
+ 
+    if (buffer_len < sample_header_size)
++#if defined(__HAIKU__)
++      /* Haiku's errno values are negative already (R5). */
++      return ENOSPC;
++#else
+       return -ENOSPC;
++#endif
+ 
+    do {
+       len = read(perf_stream_fd, buffer, max_bytes_read);
+@@ -456,7 +466,12 @@
+       if (errno == EIO)
+          return xe_perf_stream_read_error(perf_stream_fd, buffer);
+ 
++#if defined(__HAIKU__)
++      /* The caller tests <= 0; -errno is positive on Haiku (R5). */
++      return len < 0 ? errno : 0;
++#else
+       return len < 0 ? -errno : 0;
++#endif
+    }
+ 
+    num_samples = len / sample_size;
+--- a/src/intel/vulkan/i915/anv_device.c
++++ b/src/intel/vulkan/i915/anv_device.c
+@@ -54,7 +54,14 @@
+ 
+    int err = 0;
+    if (!intel_gem_set_context_param(fd, context, param, value))
++#if defined(__HAIKU__)
++      /* Callers test != 0. Haiku's errno is negative, and ENOMEM is
++       * INT_MIN, where -errno overflows (R5).
++       */
++      err = errno;
++#else
+       err = -errno;
++#endif
+    return err;
+ }
+ 
+--- a/src/util/os_drm.h
++++ b/src/util/os_drm.h
+@@ -17,8 +17,31 @@
+ #include <unistd.h>
+ #include <sys/ioctl.h>
+ #include <errno.h>
++#include <limits.h>
+ #include <xf86drm.h>
+ 
++/* -errno, the Linux kernel's error convention, as these helpers return it.
++ * Haiku's errno values are negative already, so this value is positive
++ * there; callers compare it with -E* or test it != 0, never < 0. ENOMEM is
++ * INT_MIN on Haiku and -INT_MIN overflows: it stays INT_MIN, the value the
++ * overflow gave before. OS_DRM_NEG_ENOMEM is that value as a constant (R5).
++ */
++#if defined(__HAIKU__)
++#define OS_DRM_NEG_ENOMEM ENOMEM
++#else
++#define OS_DRM_NEG_ENOMEM (-ENOMEM)
++#endif
++
++static inline int
++os_drm_neg_errno(int err)
++{
++#if defined(__HAIKU__)
++   if (err == INT_MIN)
++      return err;
++#endif
++   return -err;
++}
++
+ static inline int
+ drm_ioctl(int fd, uint32_t request, void *arg)
+ {
+@@ -33,7 +56,7 @@
+ #endif
+    } while (ret == -1 && (errno == EINTR || errno == EAGAIN));
+ 
+-   return ret ? -errno : 0;
++   return ret ? os_drm_neg_errno(errno) : 0;
+ }
+ 
+ static inline int
+--- a/src/util/os_file.c
++++ b/src/util/os_file.c
+@@ -108,14 +108,18 @@
+    do {
+       ssize_t ret = read(fd, buf + total, len - total);
+ 
+-      if (ret < 0)
+-         ret = -errno;
+-
+-      if (ret == -EINTR || ret == -EAGAIN)
+-         continue;
++      /* Test errno itself: -errno is positive on Haiku, and a failed read
++       * would count as bytes read (R5).
++       */
++      if (ret < 0) {
++         if (errno == EINTR || errno == EAGAIN)
++            continue;
++         err = errno < 0 ? errno : -errno;
++         break;
++      }
+ 
+-      if (ret <= 0) {
+-         err = ret;
++      if (ret == 0) {
++         err = 0;
+          break;
+       }
+ 
+@@ -156,7 +160,7 @@
+    char *buf = malloc(len);
+    if (!buf) {
+       close(fd);
+-      errno = -ENOMEM;
++      errno = ENOMEM;
+       return NULL;
+    }
+ 
+@@ -167,7 +171,7 @@
+       if (!newbuf) {
+          free(buf);
+          close(fd);
+-         errno = -ENOMEM;
++         errno = ENOMEM;
+          return NULL;
+       }
+ 
+@@ -187,7 +191,7 @@
+    char *newbuf = realloc(buf, len);
+    if (!newbuf) {
+       free(buf);
+-      errno = -ENOMEM;
++      errno = ENOMEM;
+       return NULL;
+    }
+    buf = newbuf;
+--- a/src/util/os_socket.c
++++ b/src/util/os_socket.c
+@@ -89,28 +89,28 @@
+ int
+ os_socket_listen_abstract(const char *path, int count)
+ {
+-   errno = -ENOSYS;
++   errno = ENOSYS;
+    return -1;
+ }
+ 
+ int
+ os_socket_accept(int s)
+ {
+-   errno = -ENOSYS;
++   errno = ENOSYS;
+    return -1;
+ }
+ 
+ ssize_t
+ os_socket_recv(int socket, void *buffer, size_t length, int flags)
+ {
+-   errno = -ENOSYS;
++   errno = ENOSYS;
+    return -1;
+ }
+ 
+ ssize_t
+ os_socket_send(int socket, const void *buffer, size_t length, int flags)
+ {
+-   errno = -ENOSYS;
++   errno = ENOSYS;
+    return -1;
+ }
+ 
