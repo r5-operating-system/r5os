@@ -1743,6 +1743,7 @@ module_icon(const char* moduleId)
 		{ "look", "application/x-vnd.Haiku-Appearance" },
 		{ "deskbar", "application/x-vnd.Haiku-DeskbarPreferences" },
 		{ "theme", "application/x-vnd.Haiku-Appearance" },
+		{ "tracker", "application/x-vnd.Haiku-TrackerPreferences" },
 		{ "wallpaper", "application/x-vnd.Haiku-Backgrounds" },
 		{ "information", "application/x-vnd.Haiku-About" },
 		{ "notifications", "application/x-vnd.Haiku-Notifications" },
