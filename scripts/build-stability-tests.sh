@@ -52,6 +52,9 @@
 #   utime_ctime_test               utime() and friends mark the status
 #                                  change time (GitHub #3375,
 #                                  scripts/utime-ctime-guest.sh)
+#   sigprof_threads_test           ITIMER_PROF and ITIMER_VIRTUAL signal
+#                                  the busy threads (GitHub #3706,
+#                                  scripts/sigprof-threads-guest.sh)
 #   strtod_l_test                  strtod_l(), strtof_l() and strtold_l()
 #                                  in a given locale (GitHub #3235,
 #                                  scripts/strtod-l-guest.sh)
@@ -62,6 +65,10 @@
 #   roundeven_test                 roundeven() and its float and long
 #                                  double forms (GitHub #3382,
 #                                  scripts/roundeven-guest.sh)
+#   calendar_invoke_test           one BCalendarView; where a day is and
+#                                  whether the button is still down when
+#                                  it is invoked (GitHub #3726,
+#                                  scripts/calendar-invoke-guest.sh)
 #   pread_espipe_test              pread and pwrite on a socket or pipe
 #                                  fail with ESPIPE (GitHub #3293,
 #                                  scripts/pread-espipe-guest.sh)
@@ -164,9 +171,16 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/roundeven_test" \
 	"$WIN/distro/tests/kernel/roundeven_test.cpp" \
 	-L"$LIBS/system/libroot" -lroot
+"$CXX" -O2 -Wall -o "$OUT/calendar_invoke_test" \
+	-I"$HAIKU/headers/private/shared" \
+	"$WIN/distro/tests/interface/calendar_invoke_test.cpp" \
+	"$LIBS/kits/shared/libshared.a" -L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/pread_espipe_test" \
 	"$WIN/distro/tests/kernel/pread_espipe_test.cpp" \
 	-L"$LIBS/system/libnetwork" -lnetwork
+"$CXX" -O2 -Wall -o "$OUT/sigprof_threads_test" \
+	"$WIN/distro/tests/kernel/sigprof_threads_test.cpp" \
+	-L"$LIBS/system/libroot" -lroot
 "$CXX" -O2 -Wall -o "$OUT/ui_probe" \
 	-I"$HAIKU/headers/private/interface" \
 	"$WIN/distro/tests/app_server/ui_probe.cpp" \
