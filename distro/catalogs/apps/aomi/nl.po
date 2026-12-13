@@ -1,20 +1,5 @@
 msgid ""
-msgstr ""
-"Project-Id-Version: application/x-vnd.R5-Aomi\n"
-"Language: nl\n"
-"MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=UTF-8\n"
-"Content-Transfer-Encoding: 8bit\n"
-"PO-Revision-Date: 2026-12-10 14:45+0000\n"
-"Last-Translator: R5 Operating System <r5-operating-"
-"system@users.noreply.hosted.weblate.org>\n"
-"Language-Team: Dutch <https://hosted.weblate.org/projects/r5/appsaomi/nl/>\n"
-"Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.12.2.dev0\n"
-
-msgctxt "Aomi"
-msgid "Bookmarks"
-msgstr "Bladwijzers"
+msgstr "Project-Id-Version: application/x-vnd.R5-Aomi\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPO-Revision-Date: 2026-12-10 14:45+0000\nLast-Translator: R5 Operating System <r5-operating-system@users.noreply.hosted.weblate.org>\nLanguage-Team: Dutch <https://hosted.weblate.org/projects/r5/appsaomi/nl/>\nPlural-Forms: nplurals=2; plural=n != 1;\nX-Generator: Weblate 2026.12.2.dev0\n"
 
 msgctxt "Aomi"
 msgid "Print…"
@@ -24,67 +9,94 @@ msgctxt "Aomi"
 msgid "Settings…"
 msgstr "Instellingen…"
 
+#, fuzzy
+msgctxt "Aomi"
+msgid "Clear finished"
+msgstr "Voltooide wissen"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "The list of pages you visited. Bookmarks stay."
+msgstr "De lijst met pagina's die je hebt bezocht. Bladwijzers blijven bewaard."
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Search address:"
+msgstr "Zoekadres:"
+
 msgctxt "Aomi"
 msgid "Private"
 msgstr "Privé"
 
+#, fuzzy
 msgctxt "Aomi"
-msgid "Downloads and new bookmarks stay."
-msgstr "Downloads en nieuwe bladwijzers worden bewaard."
+msgid "No program on this computer opens \"%s\" links."
+msgstr "Geen programma op deze computer opent \"%s\"-links."
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Like R5 (light or dark)"
+msgstr "Zoals R5 (licht of donker)"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Forget these sites"
+msgstr "Deze sites vergeten"
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "The site took too long to answer."
+msgstr "De site deed er te lang over om te antwoorden."
 
 msgctxt "Aomi"
 msgid "Find:"
 msgstr "Zoeken:"
 
 msgctxt "Aomi"
-msgid "Actual size"
-msgstr "Ware grootte"
-
-msgctxt "Aomi"
 msgid "Zoom"
 msgstr "Zoomen"
 
-msgctxt "Aomi"
-msgid "Show bookmarks bar"
-msgstr "Bladwijzerbalk tonen"
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "History cleared."
+msgstr "Geschiedenis gewist."
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Ads and trackers, your own scripts, and links"
+msgstr "Advertenties en trackers, je eigen scripts en links"
 
 msgctxt "Aomi"
 msgid "Bookmark this page"
 msgstr "Bladwijzer voor deze pagina maken"
 
 msgctxt "Aomi"
+msgid "Show bookmarks bar"
+msgstr "Bladwijzerbalk tonen"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Clear cookies and site data"
+msgstr "Cookies en sitegegevens wissen"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "%s stands for the words you type."
+msgstr "%s staat voor de woorden die je typt."
+
+msgctxt "Aomi"
 msgid "Private window"
 msgstr "Privévenster"
 
+#, fuzzy
 msgctxt "Aomi"
-msgid "Show menu bar"
-msgstr "Menubalk tonen"
+msgid "%d downloads are still running. Closing Aomi stops them."
+msgstr "Er lopen nog %d downloads. Als je Aomi sluit, stoppen ze."
 
-msgctxt "Aomi"
-msgid "Private windows"
-msgstr "Privévensters"
-
-msgctxt "Aomi"
-msgid "Search privately or type an address"
-msgstr "Privé zoeken of een adres typen"
-
-msgctxt "Aomi"
-msgid "New window"
-msgstr "Nieuw venster"
-
-msgctxt "Aomi"
-msgid "Connection: "
-msgstr "Verbinding: "
-
-msgctxt "Aomi"
-msgid "Aomi forgets the history, cookies and site data of this window when you close it."
-msgstr ""
-"Aomi vergeet de geschiedenis, cookies en sitegegevens van dit venster als je "
-"het sluit."
-
-msgctxt "Aomi"
-msgid "Zoom in"
-msgstr "Inzoomen"
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Sites that open links"
+msgstr "Sites die links openen"
 
 msgctxt "Aomi"
 msgid "Window"
@@ -94,74 +106,107 @@ msgctxt "Aomi"
 msgid "User name:"
 msgstr "Gebruikersnaam:"
 
-msgctxt "Aomi"
-msgid "OK"
-msgstr "OKE"
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Save downloads to"
+msgstr "Downloads opslaan in"
 
+#, fuzzy
 msgctxt "Aomi"
-msgid "Quit"
-msgstr "Afsluiten"
+msgid "Open this \"%s\" link with %s?"
+msgstr "Deze \"%s\"-link openen met %s?"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Where the address field looks up what you type"
+msgstr "Waar het adresveld opzoekt wat je typt"
 
 msgctxt "Aomi"
 msgid "Downloads"
 msgstr "Downloads"
 
-msgctxt "Aomi"
-msgid "Files you download are listed here."
-msgstr "Gedownloade bestanden staan hier."
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Your own scripts"
+msgstr "Je eigen scripts"
 
+#, fuzzy
 msgctxt "Aomi"
-msgid "Last session"
-msgstr "Laatste sessie"
+msgid "%s of %s"
+msgstr "%s van %s"
 
+#, fuzzy
 msgctxt "Aomi"
-msgid "protocol not reported"
-msgstr "protocol niet aangegeven"
+msgid "Open"
+msgstr "Openen"
 
-msgctxt "Aomi"
+#, fuzzy
+msgctxt "Aomi settings"
 msgid "Choose…"
 msgstr "Kiezen…"
 
 #, fuzzy
-msgctxt "Aomi"
-msgid "Search address:"
-msgstr "Zoekadres:"
+msgctxt "Aomi settings"
+msgid "Search"
+msgstr "Zoeken"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Page colours:"
+msgstr "Paginakleuren:"
 
 msgctxt "Aomi"
 msgid "HTTP/1.1"
 msgstr "HTTP/1.1"
 
+#, fuzzy
 msgctxt "Aomi"
-msgid ", secure"
-msgstr ", beveiligd"
+msgid "Open location"
+msgstr "Locatie openen"
 
+#, fuzzy
 msgctxt "Aomi"
-msgid "View source"
-msgstr "Broncode bekijken"
-
-msgctxt "Aomi"
-msgid "HTTP/2"
-msgstr "HTTP/2"
-
-msgctxt "Aomi"
-msgid "Home page:"
-msgstr "Startpagina:"
+msgid "Download finished"
+msgstr "Download voltooid"
 
 msgctxt "Aomi"
 msgid ", not secure"
 msgstr ", niet beveiligd"
 
-msgctxt "Aomi"
-msgid "Sign in"
-msgstr "Aanmelden"
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "The new tab page"
+msgstr "De pagina voor een nieuw tabblad"
 
-msgctxt "Aomi"
-msgid "Home page"
-msgstr "Startpagina"
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "No site opens links in Aomi."
+msgstr "Geen enkele site opent links in Aomi."
 
-msgctxt "Aomi"
-msgid "About Aomi"
-msgstr "Over Aomi"
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Appearance"
+msgstr "Uiterlijk"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Pages"
+msgstr "Pagina's"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "When Aomi starts"
+msgstr "Als Aomi start"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Cookies and site data"
+msgstr "Cookies en sitegegevens"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Private windows"
+msgstr "Privévensters"
 
 msgctxt "Aomi"
 msgid "This engine cannot print."
@@ -171,131 +216,168 @@ msgctxt "Aomi"
 msgid ", certificate error"
 msgstr ", certificaatfout"
 
-msgctxt "Aomi"
-msgid "Show home button"
-msgstr "Startknop tonen"
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Block ads and trackers"
+msgstr "Advertenties en trackers blokkeren"
 
+#, fuzzy
 msgctxt "Aomi"
-msgid "Cancel"
-msgstr "Annuleren"
+msgid "The site could not be reached."
+msgstr "De site is niet bereikbaar."
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "Starting…"
+msgstr "Starten…"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Show the menu bar"
+msgstr "Menubalk tonen"
 
 msgctxt "Aomi"
 msgid "Edit"
 msgstr "Bewerken"
 
+#, fuzzy
 msgctxt "Aomi"
-msgid "Close tab"
-msgstr "Tabblad sluiten"
+msgid "Allow"
+msgstr "Toestaan"
 
 msgctxt "Aomi"
 msgid "Reinstall the r5servo package and open Aomi again."
 msgstr "Installeer het pakket r5servo opnieuw en open Aomi weer."
 
-msgctxt "Aomi"
-msgid "Manage bookmarks"
-msgstr "Bladwijzers beheren"
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "General"
+msgstr "Algemeen"
 
-msgctxt "Aomi"
-msgid "View"
-msgstr "Beeld"
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Downloads"
+msgstr "Downloads"
 
-msgctxt "Aomi"
-msgid "Defaults"
-msgstr "Standaard"
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Aomi uses the EasyList and EasyPrivacy lists and downloads them again every few days."
+msgstr "Aomi gebruikt de lijsten EasyList en EasyPrivacy en downloadt ze om de paar dagen opnieuw."
 
-msgctxt "Aomi"
-msgid "Search or type an address"
-msgstr "Zoeken of een adres typen"
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Content"
+msgstr "Inhoud"
 
-msgctxt "Aomi"
-msgid "Sign in to %s"
-msgstr "Aanmelden bij %s"
-
-msgctxt "Aomi"
-msgid "Show all downloads"
-msgstr "Alle downloads tonen"
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "%d sites open links of a kind in Aomi."
+msgstr "%d sites openen een soort links in Aomi."
 
 msgctxt "Aomi"
 msgid "Private – New tab"
 msgstr "Privé – Nieuw tabblad"
 
+#, fuzzy
 msgctxt "Aomi"
-msgid "Aomi settings"
-msgstr "Aomi-instellingen"
-
-msgctxt "Aomi"
-msgid "Reload"
-msgstr "Opnieuw laden"
+msgid "The download stopped."
+msgstr "De download is gestopt."
 
 msgctxt "Aomi"
 msgid "Save page as…"
 msgstr "Pagina opslaan als…"
 
+#, fuzzy
 msgctxt "Aomi"
-msgid "New private window"
-msgstr "Nieuw privévenster"
+msgid "Open links"
+msgstr "Links openen"
 
+#, fuzzy
 msgctxt "Aomi"
-msgid "New tab page"
-msgstr "Nieuw tabblad"
+msgid "Files you save from web pages are listed here."
+msgstr "Bestanden die je van webpagina's opslaat, staan hier."
 
+#, fuzzy
 msgctxt "Aomi"
-msgid "HTTP/3"
-msgstr "HTTP/3"
-
-msgctxt "Aomi"
-msgid "Revert"
-msgstr "Herstellen"
-
-msgctxt "Aomi"
-msgid "Search the web or type an address"
-msgstr "Zoek op het web of typ een adres"
+msgid "Page could not be loaded"
+msgstr "Pagina kon niet worden geladen"
 
 msgctxt "Aomi"
 msgid "WebPositive is still installed and works as usual."
 msgstr "WebPositive is nog geïnstalleerd en blijft beschikbaar."
 
-msgctxt "Aomi"
-msgid "Start with:"
-msgstr "Starten met:"
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "History, private windows and what sites store"
+msgstr "Geschiedenis, privévensters en wat sites opslaan"
 
-msgctxt "Aomi"
-msgid "Zoom out"
-msgstr "Uitzoomen"
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Page zoom:"
+msgstr "Paginazoom:"
 
+#, fuzzy
 msgctxt "Aomi"
-msgid "Servo could not make a drawing surface for this page (EGL)."
-msgstr "Servo kon deze pagina niet opbouwen (EGL)."
+msgid "Try again"
+msgstr "Opnieuw proberen"
 
-msgctxt "Aomi"
-msgid "Save downloads to:"
-msgstr "Downloads opslaan in:"
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Run my own scripts and styles"
+msgstr "Mijn eigen scripts en stijlen uitvoeren"
 
-msgctxt "Aomi"
-msgid "Technical info"
-msgstr "Technische informatie"
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Home page:"
+msgstr "Startpagina:"
 
+#, fuzzy
 msgctxt "Aomi"
-msgid "A private window forgets its history, cookies and site data when you close it."
-msgstr ""
-"Een privévenster vergeet zijn geschiedenis, cookies en sitegegevens als je "
-"het sluit."
+msgid "Open downloads folder"
+msgstr "Downloadmap openen"
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "Screenshot"
+msgstr "Schermafbeelding"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "What Aomi opens with, and what the toolbar shows"
+msgstr "Waarmee Aomi opent en wat de werkbalk toont"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Where the files you save from web pages go"
+msgstr "Waar de bestanden komen die je van webpagina's opslaat"
 
 msgctxt "Aomi"
 msgid "Password:"
 msgstr "Wachtwoord:"
 
+#, fuzzy
 msgctxt "Aomi"
-msgid "The web engine could not be started"
-msgstr "De web-engine kon niet starten"
+msgid "Show in folder"
+msgstr "Tonen in map"
 
 msgctxt "Aomi"
 msgid "Find in page…"
 msgstr "Zoeken op pagina…"
 
+#, fuzzy
 msgctxt "Aomi"
-msgid "Search engine:"
-msgstr "Zoekmachine:"
+msgid "A download is still running. Closing Aomi stops it."
+msgstr "Er loopt nog een download. Als je Aomi sluit, stopt die."
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "The file could not be written. Is the disk full?"
+msgstr "Het bestand kon niet worden geschreven. Is de schijf vol?"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Search with:"
+msgstr "Zoeken met:"
 
 msgctxt "Aomi"
 msgid "New tab"
@@ -309,10 +391,385 @@ msgctxt "Aomi"
 msgid "History"
 msgstr "Geschiedenis"
 
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "The pages from last time"
+msgstr "De pagina's van de vorige keer"
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "Close"
+msgstr "Sluiten"
+
+msgctxt "Aomi"
+msgid "Bookmarks"
+msgstr "Bladwijzers"
+
+msgctxt "Aomi"
+msgid "Downloads and new bookmarks stay."
+msgstr "Downloads en nieuwe bladwijzers worden bewaard."
+
+msgctxt "Aomi"
+msgid "Actual size"
+msgstr "Ware grootte"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Show downloads"
+msgstr "Downloads tonen"
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "Bookmarks in the folder \"Bookmark bar\" are shown here."
+msgstr "Bladwijzers in de map \"Bookmark bar\" worden hier getoond."
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Always light"
+msgstr "Altijd licht"
+
+msgctxt "Aomi"
+msgid "Show menu bar"
+msgstr "Menubalk tonen"
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "Next"
+msgstr "Volgende"
+
+msgctxt "Aomi"
+msgid "Connection: "
+msgstr "Verbinding: "
+
+msgctxt "Aomi"
+msgid "New window"
+msgstr "Nieuw venster"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Ask where to save each file"
+msgstr "Voor elk bestand vragen waar het moet worden opgeslagen"
+
+msgctxt "Aomi"
+msgid "Search privately or type an address"
+msgstr "Privé zoeken of een adres typen"
+
+msgctxt "Aomi"
+msgid "Aomi forgets the history, cookies and site data of this window when you close it."
+msgstr "Aomi vergeet de geschiedenis, cookies en sitegegevens van dit venster als je het sluit."
+
+msgctxt "Aomi"
+msgid "Zoom in"
+msgstr "Inzoomen"
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "Leave this page? Changes you made may not be saved."
+msgstr "Deze pagina verlaten? Wijzigingen die je hebt gemaakt, worden misschien niet opgeslagen."
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "Don't allow"
+msgstr "Niet toestaan"
+
+msgctxt "Aomi"
+msgid "OK"
+msgstr "OKE"
+
+msgctxt "Aomi"
+msgid "Quit"
+msgstr "Afsluiten"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Other"
+msgstr "Overig"
+
+msgctxt "Aomi"
+msgid "protocol not reported"
+msgstr "protocol niet aangegeven"
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "Done, %s"
+msgstr "Klaar, %s"
+
+msgctxt "Aomi"
+msgid ", secure"
+msgstr ", beveiligd"
+
+msgctxt "Aomi"
+msgid "View source"
+msgstr "Broncode bekijken"
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "The site answered with error %d."
+msgstr "De site antwoordde met fout %d."
+
+msgctxt "Aomi"
+msgid "HTTP/2"
+msgstr "HTTP/2"
+
+msgctxt "Aomi"
+msgid "Sign in"
+msgstr "Aanmelden"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Sites that offer a dark look use it in dark mode. Pages also grow with the font size in Appearance."
+msgstr "Sites met een donker uiterlijk gebruiken dat in de donkere modus. Pagina's worden ook groter met de lettergrootte in Uiterlijk."
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Scripts (.js) and styles (.css) in this folder run on the pages their @match lines name."
+msgstr "Scripts (.js) en stijlen (.css) in deze map werken op de pagina's die hun @match-regels noemen."
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Aomi settings"
+msgstr "Aomi-instellingen"
+
+msgctxt "Aomi"
+msgid "About Aomi"
+msgstr "Over Aomi"
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "This page has nothing to save yet."
+msgstr "Deze pagina heeft nog niets om op te slaan."
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "Keep Aomi open"
+msgstr "Aomi open houden"
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "Save screenshot of page…"
+msgstr "Schermafbeelding van pagina opslaan…"
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "Cancelled"
+msgstr "Geannuleerd"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Downloads and new bookmarks stay. Open one with Shift-Command-N."
+msgstr "Downloads en nieuwe bladwijzers blijven bewaard. Open er een met Shift-Command-N."
+
+msgctxt "Aomi"
+msgid "Cancel"
+msgstr "Annuleren"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "History"
+msgstr "Geschiedenis"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "A private window forgets its history, cookies and site data when you close it."
+msgstr "Een privévenster vergeet de geschiedenis, cookies en sitegegevens als je het sluit."
+
+msgctxt "Aomi"
+msgid "Close tab"
+msgstr "Tabblad sluiten"
+
+msgctxt "Aomi"
+msgid "Manage bookmarks"
+msgstr "Bladwijzers beheren"
+
+msgctxt "Aomi"
+msgid "View"
+msgstr "Beeld"
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "Show console"
+msgstr "Console tonen"
+
+msgctxt "Aomi"
+msgid "Search or type an address"
+msgstr "Zoeken of een adres typen"
+
+msgctxt "Aomi"
+msgid "Sign in to %s"
+msgstr "Aanmelden bij %s"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Privacy"
+msgstr "Privacy"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Show the home button"
+msgstr "Startknop tonen"
+
+msgctxt "Aomi"
+msgid "Reload"
+msgstr "Opnieuw laden"
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "Close Aomi"
+msgstr "Aomi sluiten"
+
+msgctxt "Aomi"
+msgid "New private window"
+msgstr "Nieuw privévenster"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Open folder"
+msgstr "Map openen"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Open:"
+msgstr "Openen:"
+
+msgctxt "Aomi"
+msgid "HTTP/3"
+msgstr "HTTP/3"
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "The download program could not be started."
+msgstr "Het downloadprogramma kon niet worden gestart."
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "One site opens links of a kind in Aomi."
+msgstr "Eén site opent een soort links in Aomi."
+
+msgctxt "Aomi"
+msgid "Search the web or type an address"
+msgstr "Zoek op het web of typ een adres"
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "The screenshot could not be saved: %s"
+msgstr "De schermafbeelding kon niet worden opgeslagen: %s"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Toolbar"
+msgstr "Werkbalk"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "The home page"
+msgstr "De startpagina"
+
+msgctxt "Aomi"
+msgid "Zoom out"
+msgstr "Uitzoomen"
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "Download failed"
+msgstr "Download mislukt"
+
+msgctxt "Aomi"
+msgid "Servo could not make a drawing surface for this page (EGL)."
+msgstr "Servo kon deze pagina niet opbouwen (EGL)."
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Light or dark pages, and how large they are"
+msgstr "Lichte of donkere pagina's, en hoe groot ze zijn"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Clear history"
+msgstr "Geschiedenis wissen"
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "Aomi does not open \"%s\" links from a web page."
+msgstr "Aomi opent geen \"%s\"-links vanaf een webpagina."
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "The secure connection failed."
+msgstr "De beveiligde verbinding is mislukt."
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Always dark"
+msgstr "Altijd donker"
+
+msgctxt "Aomi"
+msgid "Technical info"
+msgstr "Technische informatie"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Blocking"
+msgstr "Blokkeren"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Show the bookmarks bar"
+msgstr "Bladwijzerbalk tonen"
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "No downloads yet"
+msgstr "Nog geen downloads"
+
+msgctxt "Aomi"
+msgid "The web engine could not be started"
+msgstr "De web-engine kon niet starten"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Sign-ins and site preferences are lost. Aomi clears them when it starts again."
+msgstr "Aanmeldingen en sitevoorkeuren gaan verloren. Aomi wist ze als het opnieuw start."
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Save files to:"
+msgstr "Bestanden opslaan in:"
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "%s wants to open \"%s\" links in Aomi.\n\nYou can undo this in Aomi's settings, under Content."
+msgstr "%s wil \"%s\"-links openen in Aomi.\n\nJe kunt dit ongedaan maken in de instellingen van Aomi, onder Inhoud."
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Use current page"
+msgstr "Huidige pagina gebruiken"
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "Previous"
+msgstr "Vorige"
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "They are cleared when Aomi starts again."
+msgstr "Ze worden gewist als Aomi opnieuw start."
+
+#, fuzzy
+msgctxt "Aomi"
+msgid "The site could not be found. Check the connection."
+msgstr "De site is niet gevonden. Controleer de verbinding."
+
 msgctxt "Aomi"
 msgid "Private – Aomi"
 msgstr "Privé – Aomi"
 
-msgctxt "Aomi"
-msgid "Open folder"
-msgstr "Map openen"
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "Text that looks like an address opens that site; anything else is searched."
+msgstr "Tekst die op een adres lijkt, opent die site; al het andere wordt gezocht."
+
+#, fuzzy
+msgctxt "Aomi settings"
+msgid "The bookmarks bar shows the folder \"Bookmark bar\" in your bookmarks."
+msgstr "De bladwijzerbalk toont de map \"Bookmark bar\" in je bladwijzers."

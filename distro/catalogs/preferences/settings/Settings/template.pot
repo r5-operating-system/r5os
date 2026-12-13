@@ -42,11 +42,11 @@ msgid "Keyboard, mouse, touchpad, printers, and Bluetooth."
 msgstr ""
 
 msgctxt "Settings window"
-msgid "Administrator"
+msgid "Wired and Wi-Fi connections, and network shares."
 msgstr ""
 
 msgctxt "Settings window"
-msgid "Wired and Wi-Fi connections, and network shares."
+msgid "About R5"
 msgstr ""
 
 msgctxt "Settings window"

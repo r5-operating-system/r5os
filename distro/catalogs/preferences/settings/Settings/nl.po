@@ -53,13 +53,13 @@ msgstr "Toetsenbord, muis, touchpad, printers en Bluetooth."
 
 #, fuzzy
 msgctxt "Settings window"
-msgid "Administrator"
-msgstr "Beheerder"
+msgid "Wired and Wi-Fi connections, and network shares."
+msgstr "Bekabelde en Wi-Fi-verbindingen, en netwerkshares."
 
 #, fuzzy
 msgctxt "Settings window"
-msgid "Wired and Wi-Fi connections, and network shares."
-msgstr "Bekabelde en Wi-Fi-verbindingen, en netwerkshares."
+msgid "About R5"
+msgstr "Over R5"
 
 #, fuzzy
 msgctxt "Settings window"
