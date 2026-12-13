@@ -623,10 +623,17 @@ def pinned_sha(package: str) -> str:
     return pinned
 
 
+# The host tools (package, bfs_shell) need libroot_build.so; jam sets this
+# path itself, a plain WSL shell does not, and an elevated write-stick.py
+# starts with a fresh environment (13 Dec 2026).
+HOST_LIBS = f"export LD_LIBRARY_PATH={GENERATED}/objects/linux/lib; "
+
+
 def wsl(script: str) -> str:
     try:
         out = subprocess.check_output(
-            ["wsl", "-e", "bash", "-lc", script], text=True, stderr=subprocess.STDOUT)
+            ["wsl", "-e", "bash", "-lc", HOST_LIBS + script], text=True,
+            stderr=subprocess.STDOUT)
     except subprocess.CalledProcessError as error:
         die(error.stdout or str(error))
     return out
