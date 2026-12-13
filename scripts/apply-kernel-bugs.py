@@ -50,6 +50,10 @@ def install_kernel_sources() -> None:
         "src/system/kernel/signal.cpp",
         "src/system/kernel/team.cpp",
         "src/system/kernel/thread.cpp",
+        # R5: the CPU-time timers (ITIMER_PROF, ITIMER_VIRTUAL) stay listed
+        # while set, so the scheduler arms them again (issue #3706)
+        "src/system/kernel/UserTimer.cpp",
+        "headers/private/kernel/UserTimer.h",
         "src/system/kernel/vm/vm.cpp",
         "headers/private/kernel/vm/vm.h",
         # R5: out-of-memory handling (docs/KERNEL.md, "Out of memory")
