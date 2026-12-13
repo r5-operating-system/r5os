@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - ShowImage: a replaced or overwritten picture opens as it is now (#2895)
+
+- Problem: Haiku ticket 17803. While one ShowImage window stayed open, opening a picture that had been overwritten, or replaced by another file of the same name, showed the old picture. ShowImage's image cache finds a picture by its folder and name only, so it handed back the bitmap it had read before.
+- Change: `ImageCache.cpp` and `ImageCache.h` copied to `distro/rest/src/apps/showimage/` (Haiku MIT headers kept, R5 lines in MIT SPDX snippets). A cached picture now also remembers the file's device, node, size and modification time. When a picture is asked for again and the file no longer matches, the old entry is dropped and the file is read again. The page count of an older version is no longer used as a hint either. Windows that still show the old bitmap keep their own reference to it.
+- Check: `scripts/showimage-reload-guest.sh` for `scripts/qemu-tracker-cleanup.py` keeps one picture open, opens a 200-pixel-high picture, replaces it with a 320-pixel-high file of the same name, then overwrites it in place with a 260-pixel-high one. Each time it fits the window to the picture with the zoom button and checks the window's height.
+- Limits: a window that is already open does not reload by itself when its file changes; that is a separate wish.
+- Tested: `ImageCache.cpp` passes a syntax-only compile with the Haiku cross compiler. Not built, not run in QEMU (the lead does both).
+
 ## 2026-12-13 - Tests: drive mouse and keys in the QEMU checks
 
 - **Problem:** after `scripts/haiku-fixes-guest.sh` (#5389), seven Haiku ticket fixes were still checked by hand (#5371, #5377, #5380, #5381, #5385, #5386, #5388) because they need a drag, a pointer focus mode or a filled-in field, and the #5383 shot ("line 1, column 79") did not tell the old line count from the new one.
