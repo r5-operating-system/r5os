@@ -45,20 +45,6 @@ ext_attr() {
 	listattr -l "$(finddir B_USER_SETTINGS_DIRECTORY)/mime_db/$WORD" \
 		2> /dev/null | grep -i "extens" | tr -s ' \t' ' '
 }
-SEEN=0
-debug_lines() {
-	# the r5-ext-debug lines of the syslog that are new since the last
-	# call, sent to the serial port too (a copy of the syslog taken from
-	# outside may stop early); never this script's own lines, which the
-	# syslog also holds
-	local total
-	total=$(wc -l < /var/log/syslog 2> /dev/null || echo 0)
-	[ "$total" -lt "$SEEN" ] && SEEN=0
-	tail -n +$((SEEN + 1)) /var/log/syslog 2> /dev/null | head -n $((total - SEEN)) \
-		| grep "r5-ext-debug" | grep -v "trtest:" \
-		| while read -r line; do say "dbg $line"; done
-	SEEN=$total
-}
 window_button() {
 	# the Settings window's Revert ('r5sr') or Defaults ('r5sd')
 	hey -s $S $1 of Window 0 > /dev/null 2>&1
@@ -224,10 +210,7 @@ shot renamed
 # who changes the type matters: an account's own database (MULTIUSER.md)
 MIMEEXT="$(dirname "$0")/mimeext"
 say "cache: this script runs as $(id -u) $(id -un)"
-# what came before, once: the registrar's start, Tracker's watchers
-debug_lines
 say "cache: attribute before: $(ext_attr)"
-debug_lines
 if [ -x "$MIMEEXT" ]; then
 	say "cache: $("$MIMEEXT" $WORD drop docx 2>&1)"
 else
@@ -236,7 +219,6 @@ fi
 sleep 10
 say "cache: attribute after drop: $(ext_attr)"
 shot cache-dropped
-debug_lines
 if [ -x "$MIMEEXT" ]; then
 	say "cache: $("$MIMEEXT" $WORD add docx 2>&1)"
 else
@@ -245,6 +227,5 @@ fi
 sleep 10
 say "cache: attribute after add: $(ext_attr)"
 shot cache-added
-debug_lines
 
 say "done $(date +%T)"
