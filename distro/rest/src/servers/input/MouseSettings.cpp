@@ -27,6 +27,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 
+#include <DataIO.h>
 #include <R5Admin.h>
 
 #include <errno.h>
@@ -41,6 +42,9 @@
 // person: a symbolic link there is not followed (audit R10), and the file
 // is not trusted to be small or well formed.
 static const off_t kMaxMouseSettingsFile = 64 * 1024;
+// Under a home (#5153).
+static const char* const kMouseSettingsRelative
+	= "config/settings/" mouse_settings_file;
 // SPDX-SnippetEnd
 
 
@@ -304,28 +308,23 @@ MultipleMouseSettings::RetrieveSettings()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) < B_OK)
-		return;
-	int fd = r5_admin_open_nofollow(path.Path(), mouse_settings_file,
-		O_RDONLY);
-	if (fd < 0)
-		return;
-	struct stat st;
-	char* buffer = NULL;
-	ssize_t bytesRead = -1;
-	if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0
-		&& st.st_size <= kMaxMouseSettingsFile) {
-		buffer = new(std::nothrow) char[st.st_size];
-		if (buffer != NULL)
-			bytesRead = read(fd, buffer, st.st_size);
+	// The person on screen's own file (#5153), else uid 0's: neither
+	// followed through a link, and only a small regular file.
+	BMallocIO data;
+	status_t status = B_ENTRY_NOT_FOUND;
+	if (!fHome.IsEmpty()) {
+		status = r5_admin_read_home_file(fHome.String(), kMouseSettingsRelative,
+			data, kMaxMouseSettingsFile);
 	}
-	close(fd);
+	if (status == B_ENTRY_NOT_FOUND) {
+		status = r5_admin_read_home_file(NULL, kMouseSettingsRelative, data,
+			kMaxMouseSettingsFile);
+	}
 
 	BMessage message;
 	status_t unflattened = B_ERROR;
-	if (buffer != NULL && bytesRead == st.st_size)
-		unflattened = message.Unflatten(buffer, bytesRead);
-	delete[] buffer;
+	if (status == B_OK)
+		unflattened = message.Unflatten(&data);
 
 	if (unflattened == B_OK) {
 // SPDX-SnippetEnd
@@ -376,9 +375,12 @@ MultipleMouseSettings::SaveSettings()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	status_t status = find_directory(B_USER_SETTINGS_DIRECTORY, &path);
-	if (status < B_OK)
-		return status;
+	status_t status = B_OK;
+	if (fHome.IsEmpty()) {
+		status = find_directory(B_USER_SETTINGS_DIRECTORY, &path);
+		if (status < B_OK)
+			return status;
+	}
 
 	BMessage message;
 	Archive(&message, true);
@@ -387,7 +389,11 @@ MultipleMouseSettings::SaveSettings()
 	if (buffer == NULL)
 		return B_NO_MEMORY;
 	status = message.Flatten(buffer, size);
-	if (status == B_OK) {
+	if (status == B_OK && !fHome.IsEmpty()) {
+		// The person on screen (#5153): a new file that belongs to them.
+		status = r5_admin_replace_home_file(fHome.String(),
+			kMouseSettingsRelative, buffer, size, 0644);
+	} else if (status == B_OK) {
 		int fd = r5_admin_open_nofollow(path.Path(), mouse_settings_file,
 			O_WRONLY | O_CREAT | O_TRUNC, 0, 0644);
 		if (fd < 0)
@@ -402,6 +408,25 @@ MultipleMouseSettings::SaveSettings()
 	return status;
 // SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+MultipleMouseSettings::SetHome(const char* home)
+{
+	std::map<BString, MouseSettings*>::iterator itr;
+	for (itr = fMouseSettingsObject.begin(); itr != fMouseSettingsObject.end();
+			++itr) {
+		delete itr->second;
+	}
+	fMouseSettingsObject.clear();
+
+	fHome = home;
+	RetrieveSettings();
+}
+// SPDX-SnippetEnd
 
 
 void
