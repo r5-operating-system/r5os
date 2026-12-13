@@ -764,6 +764,24 @@ Controller::RestoreState()
 					item->Name().String(), time / 60, time % 60);
 			BAlert *alert = new BAlert(B_TRANSLATE("Resume?"), label,
 					B_TRANSLATE("Resume"), B_TRANSLATE("Reset"));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The question belongs to the player window that opens the file
+			// (this runs in its thread). App-modal, it showed on every
+			// workspace with a MediaPlayer window, so it could come up on
+			// another workspace than the one the file was opened on (#2766,
+			// Haiku #17508). A hidden window has no workspace, so then the
+			// question stays app-modal.
+			BWindow* window = dynamic_cast<BWindow*>(
+				BLooper::LooperForThread(find_thread(NULL)));
+			if (window != NULL && !window->IsHidden()
+				&& window->Feel() == B_NORMAL_WINDOW_FEEL) {
+				alert->SetFeel(B_MODAL_SUBSET_WINDOW_FEEL);
+				if (alert->AddToSubset(window) != B_OK)
+					alert->SetFeel(B_MODAL_APP_WINDOW_FEEL);
+			}
+// SPDX-SnippetEnd
 			resume = alert->Go() == 0;
 		}
 
