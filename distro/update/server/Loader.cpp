@@ -56,18 +56,19 @@ static const char* const kESPType = "EFI system data";
 namespace {
 
 
-/*!	Every EFI system partition below "partition". */
+/*!	Every partition of type "type" below "partition". */
 static void
-collect_esps(BPartition* partition, partition_id* ids, int32& count)
+collect_partitions(BPartition* partition, const char* wanted,
+	partition_id* ids, int32 max, int32& count)
 {
 	const char* type = partition->Type();
-	if (type != NULL && strcmp(type, kESPType) == 0) {
-		if (count < 2)
+	if (type != NULL && strcmp(type, wanted) == 0) {
+		if (count < max)
 			ids[count] = partition->ID();
 		count++;
 	}
 	for (int32 i = 0; i < partition->CountChildren(); i++)
-		collect_esps(partition->ChildAt(i), ids, count);
+		collect_partitions(partition->ChildAt(i), wanted, ids, max, count);
 }
 
 
@@ -99,12 +100,14 @@ private:
 };
 
 
-/*!	The EFI system partition of the disk /boot is on. Exactly one: with two
-	the firmware's choice is not known here, and nothing is written.
-*/
-static status_t
-find_boot_esp(partition_id& _id, BString& error)
+}	// namespace
+
+
+status_t
+find_boot_disk_partitions(const char* type, partition_id* ids, int32 max,
+	int32& count, BString& error)
 {
+	count = 0;
 	dev_t bootVolume = dev_for_path("/boot");
 	if (bootVolume < 0) {
 		error.SetToFormat("/boot is not a volume: %s", strerror(bootVolume));
@@ -120,9 +123,26 @@ find_boot_esp(partition_id& _id, BString& error)
 		return B_ENTRY_NOT_FOUND;
 	}
 
+	collect_partitions(&device, type, ids, max, count);
+	return B_OK;
+}
+
+
+namespace {
+
+
+/*!	The EFI system partition of the disk /boot is on. Exactly one: with two
+	the firmware's choice is not known here, and nothing is written.
+*/
+static status_t
+find_boot_esp(partition_id& _id, BString& error)
+{
 	partition_id ids[2];
 	int32 count = 0;
-	collect_esps(&device, ids, count);
+	status_t status = find_boot_disk_partitions(kESPType, ids, 2, count,
+		error);
+	if (status != B_OK)
+		return status;
 	if (count != 1) {
 		error.SetToFormat("the disk of /boot has %" B_PRId32 " EFI system "
 			"partitions; exactly one is needed", count);
