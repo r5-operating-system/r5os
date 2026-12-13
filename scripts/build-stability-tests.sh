@@ -48,11 +48,22 @@
 #   utime_ctime_test               utime() and friends mark the status
 #                                  change time (GitHub #3375,
 #                                  scripts/utime-ctime-guest.sh)
+#   strtod_l_test                  strtod_l(), strtof_l() and strtold_l()
+#                                  in a given locale (GitHub #3235,
+#                                  scripts/strtod-l-guest.sh)
+#   wcstoimax_test                 wcstoimax() and wcstoumax() (GitHub
+#                                  #3025, scripts/wcstoimax-guest.sh)
 #   sudo_shell_test                sudo -s in a pseudo terminal (#5200;
 #                                  root; scripts/sudo-shell-guest.sh)
+#   roundeven_test                 roundeven() and its float and long
+#                                  double forms (GitHub #3382,
+#                                  scripts/roundeven-guest.sh)
 #   pread_espipe_test              pread and pwrite on a socket or pipe
 #                                  fail with ESPIPE (GitHub #3293,
 #                                  scripts/pread-espipe-guest.sh)
+#   ui_probe                       modifiers() and the windows on screen
+#                                  of an application, menus included
+#                                  (GitHub #3270, #3402, #3801)
 # They link against the libraries of the last jam in the shared tree, so
 # build the image first. The programs are not part of the image; copy them
 # into a private image copy with bfs_shell.
@@ -126,8 +137,14 @@ mkdir -p "$OUT"
 	"$WIN/distro/tests/kernel/boot_try_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/fcntl_lock_test" \
 	"$WIN/distro/tests/kernel/fcntl_lock_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/strtod_l_test" \
+	"$WIN/distro/tests/kernel/strtod_l_test.cpp" \
+	-L"$LIBS/system/libroot" -lroot
 "$CXX" -O2 -Wall -o "$OUT/utime_ctime_test" \
 	"$WIN/distro/tests/kernel/utime_ctime_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/wcstoimax_test" \
+	"$WIN/distro/tests/kernel/wcstoimax_test.cpp" \
+	-L"$LIBS/system/libroot" -lroot
 "$CXX" -O2 -Wall -o "$OUT/secret-test" \
 	"$WIN/distro/tests/kernel/secret_test.cpp" \
 	-L"$LIBS/kits" -lbe
@@ -137,7 +154,14 @@ mkdir -p "$OUT"
 	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5admin.so | head -1)")" \
 	-L"$(dirname "$(find "$LIBS" -name libr5security.so | head -1)")" \
 	-lbe -lr5admin -lr5security
+"$CXX" -O2 -Wall -o "$OUT/roundeven_test" \
+	"$WIN/distro/tests/kernel/roundeven_test.cpp" \
+	-L"$LIBS/system/libroot" -lroot
 "$CXX" -O2 -Wall -o "$OUT/pread_espipe_test" \
 	"$WIN/distro/tests/kernel/pread_espipe_test.cpp" \
 	-L"$LIBS/system/libnetwork" -lnetwork
+"$CXX" -O2 -Wall -o "$OUT/ui_probe" \
+	-I"$HAIKU/headers/private/interface" \
+	"$WIN/distro/tests/app_server/ui_probe.cpp" \
+	-L"$LIBS/kits" -lbe
 ls -l "$OUT"

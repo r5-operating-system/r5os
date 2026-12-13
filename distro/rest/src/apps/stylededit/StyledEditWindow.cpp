@@ -65,6 +65,12 @@ using namespace BPrivate;
 
 const float kLineViewWidth = 30.0;
 const char* kInfoAttributeName = "StyledEdit-info";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// shows a "file changed" alert that waited for a menu to close
+static const uint32 kMsgShowNodeAlert = 'r5na';
+// SPDX-SnippetEnd
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -350,6 +356,17 @@ StyledEditWindow::MessageReceived(BMessage* message)
 		case B_NODE_MONITOR:
 			_HandleNodeMonitorEvent(message);
 			break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kMsgShowNodeAlert:
+			if (fNodeAlertPending && !fMenusOpen) {
+				fNodeAlertPending = false;
+				_ShowNodeChangeAlert(fNodeAlertName.String(),
+					fNodeAlertRemoved);
+			}
+			break;
+// SPDX-SnippetEnd
 
 		// Font menu
 
@@ -700,6 +717,11 @@ StyledEditWindow::MessageReceived(BMessage* message)
 void
 StyledEditWindow::MenusBeginning()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fMenusOpen = true;
+// SPDX-SnippetEnd
 	// update the font menu
 	// unselect the old values
 	if (fCurrentFontItem != NULL) {
@@ -808,6 +830,19 @@ StyledEditWindow::MenusBeginning()
 			item->SetMarked(true);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+StyledEditWindow::MenusEnded()
+{
+	fMenusOpen = false;
+	if (fNodeAlertPending)
+		PostMessage(kMsgShowNodeAlert);
+}
+// SPDX-SnippetEnd
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -2124,6 +2159,19 @@ StyledEditWindow::_ShowNodeChangeAlert(const char* name, bool removed)
 	if (!fNagOnNodeChange)
 		return;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fMenusOpen) {
+		// Shown from MenusEnded(). A later change replaces an earlier one;
+		// a removal wins over a change.
+		fNodeAlertRemoved = removed || (fNodeAlertPending && fNodeAlertRemoved);
+		fNodeAlertName = name;
+		fNodeAlertPending = true;
+		return;
+	}
+
+// SPDX-SnippetEnd
 	BString alertText(removed ? B_TRANSLATE("File \"%file%\" was removed by "
 		"another application, recover it?")
 		: B_TRANSLATE("File \"%file%\" was modified by "
