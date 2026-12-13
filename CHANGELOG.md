@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+
+## 2026-12-13 - DeskCalc keeps its keys the same size when you switch between Basic and Scientific (#2978)
+
+- Problem: Haiku ticket 18072. Switching DeskCalc from Basic (4 rows of keys) to Scientific (8 rows) kept the window height, so the keys became half as tall; switching back made them twice as tall. `SetKeypadMode()` also resized only the calculator view inside the window, not the window, so view and window no longer matched.
+- Change: `CalcView.cpp` copied to `distro/rest/src/apps/deskcalc/` (Haiku MIT header kept, R5 lines in MIT SPDX snippets). On a switch to Basic or Scientific the height of one row of keys is kept: the new height is that row height times the new number of rows plus the display, within the mode's size limits. The window is resized (when the calculator fills it), not only the view. Coming back from Compact uses the size it had before Compact. Compact itself is unchanged.
+- Limits: the size limits stay as they were (Scientific at most 400 high), so a large Basic window does not double fully. The first-start size of DeskCalc, also mentioned in the ticket, is not changed. A DeskCalc replicant on the desktop has no mode menu and is unchanged.
+- Tested: not built (lead builds).
 ## 2026-12-13 - Headers: SSIZE_MAX and the pointer limits have the type of ssize_t on 64 bit (#3830)
 
 - **Problem:** `printf("%zd", SSIZE_MAX)` warned with `gcc -Wall`: "expects argument of type 'signed size_t', but argument 2 has type 'long long int'" (Haiku ticket #20079, found while porting dpkg). On 64-bit Haiku, `ssize_t`, `size_t`, `intptr_t`, `uintptr_t`, `ptrdiff_t` and `rlim_t` are `long`, but `__HAIKU_SADDR_MAX` and `__HAIKU_ADDR_MAX` in `headers/config/types.h` were `long long` (`LL`, `ULL`). C and POSIX want each limit to have its type's type. `SIZE_MAX` already uses gcc's `__SIZE_MAX__`, so the warning only remained for `SSIZE_MAX`, `INTPTR_MAX`/`MIN`, `UINTPTR_MAX`, `PTRDIFF_MAX`/`MIN` and `RLIM_INFINITY`.
