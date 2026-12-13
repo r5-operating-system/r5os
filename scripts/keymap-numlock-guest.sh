@@ -7,12 +7,15 @@
 # Lock at once, so Keymap shows its light on. The guest side, run as the
 # signed-in person from the UserBootscript:
 #
+#   scripts/build-stability-tests.sh BIN
 #   TRTEST_GUEST=scripts/keymap-numlock-guest.sh \
+#   TRTEST_EXTRA=BIN/ui_probe \
 #     scripts/qemu-tracker-cleanup.py IMAGE OUT
 #
 # The keymap is loaded with the keymap tool (as a start with that keymap
-# does), and modifiers() is asked of input_server with hey (IS_GET_MODIFIERS,
-# 'Igmd'), without pressing a key. Every result is one line
+# does), and modifiers() is read with "ui_probe modifiers"
+# (distro/tests/app_server/ui_probe.cpp), without pressing a key; hey gets
+# no reply to input_server's 'Igmd' (round 12). Every result is one line
 # "trtest: 3801 PASS|FAIL|INFO <what>" on the serial port and in
 # OUT/notes.txt.
 
@@ -30,13 +33,14 @@ fail() { result "$1 FAIL $2"; }
 info() { result "$1 INFO $2"; }
 hh() { timeout 5 /bin/hey "$@"; }
 
-IS=application/x-vnd.Be-input_server
 KM=application/x-vnd.Haiku-Keymap
 NUM=32                                # B_NUM_LOCK, 0x20
-# modifiers: input_server's modifiers as a number, empty when not known
+P=/boot/home/users/user/ui_probe
+chmod +x $P 2> /dev/null
+# modifiers: modifiers() as a number, empty when not known
 modifiers() {
-	v=$(hh $IS Igmd 2> /dev/null \
-		| sed -n 's/.*modifiers = int32(0x\([0-9a-fA-F]*\).*/\1/p' | head -1)
+	v=$(timeout 10 $P modifiers 2> /dev/null \
+		| sed -n 's/^modifiers 0x\([0-9a-fA-F]*\)$/\1/p' | head -1)
 	[ -n "$v" ] && echo $((0x$v))
 }
 numlock() { m=$(modifiers); [ -n "$m" ] && echo $((m & NUM)); }
@@ -53,7 +57,7 @@ shot kn-desktop                      # the host learns the screen size
 
 note "3801 modifiers at the start: '$(modifiers)'"
 if [ -z "$(modifiers)" ]; then
-	fail 3801 "hey gets no modifiers from input_server: $(hh $IS Igmd 2>&1 \
+	fail 3801 "ui_probe gives no modifiers: $(timeout 10 $P modifiers 2>&1 \
 		| tr '\n' ' ' | cut -c1-200)"
 	say done
 	exit 0

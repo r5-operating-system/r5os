@@ -13,7 +13,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 - Problem: Haiku ticket 20023. With "LockSettings = NumLock" in the keymap, the keyboard's Num Lock light came on at the start, but Keymap showed its light off until Num Lock was pressed twice. The keyboard device set its own locks from the keymap and the keyboard lights, but did not tell input_server, so `modifiers()` had no Num Lock until the next key.
 - Change: `KeyboardDevice::_UpdateSettings()` in `distro/rest/src/add-ons/input_server/devices/keyboard/KeyboardInputDevice.cpp` (MIT SPDX snippet) sends `B_MODIFIERS_CHANGED` when the keymap's lock settings change its modifiers, as a lock key does; input_server adds the key states.
-- Check: `scripts/keymap-numlock-guest.sh` for `scripts/qemu-tracker-cleanup.py` loads the current keymap with `LockSettings = NumLock` (the keymap tool), asks input_server for the modifiers with hey without pressing a key, takes a screendump of Keymap, and loads the old keymap back.
+- Check: `scripts/keymap-numlock-guest.sh` for `scripts/qemu-tracker-cleanup.py` loads the current keymap with `LockSettings = NumLock` (the keymap tool), reads `modifiers()` with `ui_probe` (`distro/tests/app_server/ui_probe.cpp`, built by `scripts/build-stability-tests.sh`; hey got no reply from input_server) without pressing a key, takes a screendump of Keymap, and loads the old keymap back.
 - Limits: the light on the keyboard itself was already right; QEMU has no keyboard light to look at.
 - Tested: not built (lead builds).
 
