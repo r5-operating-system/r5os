@@ -594,8 +594,12 @@ LoginView::LoginView()
 	fInfoView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 
 	// The password field keeps room for its focus ring around the field.
-	// The button is inset by the same ring so both line up.
-	float ring = floorf(px(2) + 0.5f);
+	// The button is inset by the same ring so both line up. The ring is
+	// the frame inset plus the ring's outer pixel, which the control look
+	// draws inside the frame rect (libr5ui, #5321).
+	float ring;
+	fPasswordControl->GetFrameInsets(NULL, &ring, NULL, NULL);
+	ring += 1;
 	fPasswordGroup = new BGroupView(B_VERTICAL, px(5) - ring);
 	fPasswordGroup->SetViewUIColor(document);
 	BLayoutBuilder::Group<>(fPasswordGroup)
