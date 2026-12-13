@@ -146,6 +146,11 @@ fi
 if ! grep -q 'wsi_view_r5_init_wsi' "$MESA/src/intel/vulkan/anv_wsi.c"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-view-surface.patch"
 fi
+# ANV keeps the render node path in 20 bytes; /dev/gpu/intel_extreme/0 is 24
+# (X1, 13 Dec 2026: vkCreateDevice failed at the second open).
+if ! grep -q 'room for "/dev/gpu/<driver>/<n>"' "$MESA/src/intel/vulkan/anv_private.h"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-device-path.patch"
+fi
 # Haiku EGL links Zink. The M9 patch below needs this one first.
 if ! grep -q 'driver_zink, idep_xmlconfig' "$MESA/src/egl/meson.build"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-zink-link.patch"
