@@ -14,6 +14,11 @@
 
 #include "runtime_loader_private.h"
 #include "utility.h"
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "tls_static_space.h"
+// SPDX-SnippetEnd
 
 
 class TLSBlock;
@@ -92,9 +97,11 @@ public:
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			bool		HasStaticPlacement(unsigned dso) const;
 			uint64		StaticPlacement(unsigned dso) const;
-			// True when this thread's static image covers every template.
-			// _readySnap is the placement snapshot that copy belongs to.
-			bool		Materialize(void** _readySnap);
+			// Copies the images this thread has not copied yet into its
+			// static block, in slot order, up to the first one still being
+			// loaded. *_copied is then how many slots are in the block. False
+			// when the block could not be mapped.
+			bool		Materialize(uint32* _copied);
 			void		SetRelocated(unsigned dso);
 			// SPDX-SnippetEnd
 
@@ -105,7 +112,7 @@ private:
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			void		_AssignStaticOffset(unsigned dso);
-			void		_PublishSnap();
+			void		_PublishSlot(unsigned dso);
 			addr_t		_GapFromThreadPointer() const;
 			bool		_EnsureMapped(addr_t threadPointer, addr_t bytesFromTp);
 			// SPDX-SnippetEnd
@@ -122,7 +129,7 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			bool		fStaticBaseReady;
 			addr_t		fStaticBase;
-			size_t		fStaticNext;
+			r5_tls::StaticSpace	fStaticSpace;
 			// SPDX-SnippetEnd
 };
 
@@ -138,7 +145,14 @@ TLSBlockTemplate::TLSBlockTemplate(void* address, size_t fileSize,
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	fMemoryAlignment(memoryAlignment),
-	fAlignment(16),
+	// The image's own alignment (p_align, a power of two) and at least 16,
+	// in the static block too (#5337; it was always 16). Offsets are
+	// aligned from the start of the block. In a stack the kernel made, the
+	// thread pointer and the block start sit on page boundaries
+	// (arch_thread_init_tls(), create_thread_user_stack()), so an alignment
+	// up to a page holds. A stack the program passes in only has the
+	// alignment of the address it chose.
+	fAlignment(memoryAlignment > 16 ? memoryAlignment : 16),
 	fStaticOffset(0),
 	fHasStaticOffset(false),
 	fRelocated(false)
