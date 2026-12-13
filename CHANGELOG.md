@@ -9,6 +9,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - GPU sensors, first hardware boot: syslog lines per step, no 429496 °C, Mesa thread names (#4716)
+
+- **Problem:** On the first boot with #4716, ActivityMonitor had no GPU temperature and no GPU cards, while ProcessController's GPU bar worked (so the sensor node exists and `GET_CLIENTS` answers). The syslog had no line from the sensor path, so the failing step could not be seen. A second ACPI zone showed "429,496 °C": its `_TMP` fails and the driver prints 0xFFFFFFFF tenths of a kelvin. In ProcessController, VulkanTeapot's Mesa threads were named with stray bytes before ":disk$0".
+- **What changed:**
+  - One syslog line per step and boot, not per read: the SMU table at the kernel start (or why not), why `r5_gfx9_sensor_table()` refuses, each SMU message that fails with its answer, the first SMU values, the first `GET_SENSORS` and `GET_ACTIVITY` with what they returned, and a refused node open or call. ActivityMonitor writes one line per start: graphs from the settings file, or what the roster found on a first start.
+  - `libr5power.so` treats a temperature below -40 °C or above 150 °C as no reading; ActivityMonitor shows such a line as unavailable.
+  - Mesa patch `haiku-process-name.patch`: `__getProgramName()` asked `get_image_info()` for `B_CURRENT_TEAM`, which is no image id, and got an unset struct. It now takes the team's `B_APP_IMAGE`. Thread names and per-program driconf use it. Needs a Mesa rebuild.
+- **Not a bug:** "w>AMD Radeon Graphics (RADV REN" is VulkanTeapot's window thread: Haiku names a window thread "w>" plus its title, cut to 31 characters.
+- **Limits:** The cause of the missing GPU values is not known yet; the next boot's syslog names it. If ActivityMonitor had a settings file from an earlier start, its saved graphs are used and no GPU card is added (Add graph adds one). With VulkanTeapot the CPU reached 99 °C (ACPI 98 °C) and came back to 50 °C: VulkanTeapot draws without a frame limit, so the APU runs at full power. The SMU reports that as thermal throttling (THM_CORE, PROCHOT), and `r5_gpu: throttle` appears once the SMU read works and a program reads the sensors.
+- **Tested:** `check-smap.py` and `check-pr-policy.py`. Not compiled, no QEMU, no boot (lead's build).
 ## 2026-12-13 - Graphics and ActivityMonitor: GPU temperature, GPU activity, one line per sensor (#4716)
 
 - **Problem:** R5 could not read the graphics chip's temperature ("GPU thermal status: unknown" on newer AMD chips), nor how busy the GPU is or which program uses it. ActivityMonitor showed one temperature, from the first ACPI zone, and 0 °C without one. The design is `docs/design/GPU-SENSORS.md`.

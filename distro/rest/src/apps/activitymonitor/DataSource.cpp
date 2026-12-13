@@ -1265,8 +1265,11 @@ int64
 ThermalDataSource::NextValue(SystemInfo& info)
 {
 	r5_sensor_info sensor;
-	if (fSensor < 0 || info.GetSensor(fSensor, &sensor) != B_OK) {
-		// Never 0 °C for "no reading" (F11).
+	if (fSensor < 0 || info.GetSensor(fSensor, &sensor) != B_OK
+		|| sensor.value < -40000 || sensor.value > 150000) {
+		// Never 0 °C, or a number from a zone that has no reading, such
+		// as 429496 °C (F11). The roster already drops those; this keeps
+		// the graph safe from any other source.
 		fAvailable = false;
 		return fMinimum;
 	}

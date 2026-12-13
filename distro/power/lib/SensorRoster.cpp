@@ -63,6 +63,11 @@ static_assert((int)B_GPU_ENGINE_3D == R5_GPU_ENGINE_3D
 
 static const char* kGpuSensorDirectory = "/dev/sensors/gpu";
 static const bigtime_t kServiceTimeout = 2000000;
+// A temperature outside this range is no reading: an ACPI zone whose _TMP
+// fails answers 0xFFFFFFFF tenths of a kelvin, which the driver prints as
+// 429496729 °C. In milli-degrees Celsius.
+static const int64 kMinTemperature = -40000;
+static const int64 kMaxTemperature = 150000;
 
 
 namespace {
@@ -158,7 +163,16 @@ read_thermal_text(int fd, int64* _value)
 		}
 	}
 	*_value = negative ? -milli : milli;
-	return true;
+	return *_value >= kMinTemperature && *_value <= kMaxTemperature;
+}
+
+
+static bool
+is_temperature(uint32 kind)
+{
+	return kind == R5_GPU_SENSOR_TEMP_EDGE
+		|| kind == R5_GPU_SENSOR_TEMP_JUNCTION
+		|| kind == R5_GPU_SENSOR_TEMP_MEMORY;
 }
 
 
@@ -272,6 +286,10 @@ collect_sensors(std::vector<SensorEntry>& list)
 				const char* label = gpu_label(sensors.sensor[i].kind);
 				if (label == NULL)
 					continue;
+				if (is_temperature(sensors.sensor[i].kind)
+					&& (sensors.sensor[i].value < kMinTemperature
+						|| sensors.sensor[i].value > kMaxTemperature))
+					continue;
 				SensorEntry entry;
 				entry.device = nodes[gpu];
 				entry.label = label;
@@ -325,6 +343,10 @@ read_entry(int fd, const SensorEntry& entry, r5_sensor_info* info)
 	for (uint32 i = 0; i < sensors.count; i++) {
 		if (sensors.sensor[i].kind != entry.kind)
 			continue;
+		if (is_temperature(entry.kind)
+			&& (sensors.sensor[i].value < kMinTemperature
+				|| sensors.sensor[i].value > kMaxTemperature))
+			return B_ERROR;
 		info->value = sensors.sensor[i].value;
 		info->throttle = sensors.throttle;
 		info->time = (bigtime_t)sensors.time;
