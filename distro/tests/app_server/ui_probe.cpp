@@ -1,0 +1,82 @@
+/*
+ * Copyright 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * ui_probe: what a QEMU guest script cannot read with hey.
+ *
+ *   ui_probe modifiers         prints "modifiers 0x<hex>", the value of
+ *                              modifiers() (Caps Lock 0x8, Num Lock 0x20)
+ *   ui_probe windows SIGNATURE prints one line per window of that running
+ *                              application that is on screen, and then
+ *                              "visible <n>"; menu windows count too
+ *                              (hey's "count Window" leaves them out)
+ *
+ * Used by scripts/keymap-numlock-guest.sh, scripts/lock-key-repeat-guest.sh
+ * and scripts/deskbar-menu-key-guest.sh.
+ */
+
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <Application.h>
+#include <InterfaceDefs.h>
+#include <Roster.h>
+
+#include <WindowInfo.h>
+
+
+static int
+list_windows(const char* signature)
+{
+	BApplication app("application/x-vnd.R5-ui-probe");
+
+	app_info info;
+	if (be_roster->GetAppInfo(signature, &info) != B_OK) {
+		printf("no running application %s\n", signature);
+		return 2;
+	}
+
+	int32 count = 0;
+	int32* tokens = get_token_list(info.team, &count);
+	if (tokens == NULL) {
+		printf("no window list for team %" B_PRId32 "\n", info.team);
+		return 2;
+	}
+
+	int32 visible = 0;
+	for (int32 i = 0; i < count; i++) {
+		client_window_info* window = get_window_info(tokens[i]);
+		if (window == NULL)
+			continue;
+		if (window->show_hide_level <= 0 && !window->is_mini) {
+			visible++;
+			printf("window %" B_PRId32 " feel %" B_PRIu32 " frame %" B_PRId32
+				",%" B_PRId32 ",%" B_PRId32 ",%" B_PRId32 " %s\n",
+				window->server_token, window->feel, window->window_left,
+				window->window_top, window->window_right,
+				window->window_bottom, window->name);
+		}
+		free(window);
+	}
+	free(tokens);
+
+	printf("visible %" B_PRId32 "\n", visible);
+	return 0;
+}
+
+
+int
+main(int argc, char** argv)
+{
+	if (argc == 2 && strcmp(argv[1], "modifiers") == 0) {
+		printf("modifiers 0x%08" B_PRIx32 "\n", modifiers());
+		return 0;
+	}
+	if (argc == 3 && strcmp(argv[1], "windows") == 0)
+		return list_windows(argv[2]);
+
+	fprintf(stderr, "usage: ui_probe modifiers | windows SIGNATURE\n");
+	return 1;
+}
