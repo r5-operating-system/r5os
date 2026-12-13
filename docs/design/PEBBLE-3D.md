@@ -41,7 +41,7 @@ Then open `http://localhost:8000/docs/design/pebble3d-mockup/`.
 - **Click** on empty space to add a new pebble there; it drifts off. **Click** a pebble to give it a push and a spin.
 - **R** starts over. **Space** adds a pebble (not in the mockup).
 - A hard hit squashes the pebble a little along the direction of the hit, and it wobbles back. Only the picture squashes; the physics shape stays rigid.
-- A small overlay in the top-left corner shows the frame rate: frames shown on the screen per second and the time between them in ms. It is always there (see "Frame rate").
+- An old-school pixel counter in the bottom-right corner shows the frame rate: `60 FPS`, frames shown on the screen per second. It is always there (see "Frame rate").
 
 ## The stone from the one source
 
@@ -109,19 +109,19 @@ The owner asked (13 Dec) whether there are better starting points than VulkanTea
 
 The owner asked for a frame-rate counter (13 Dec 2026), measured honestly: frames that reached the screen, not frames drawn. VulkanTeapot's title counter counts frames drawn, many of which never reach the screen (side note `TEAPOT-FPS.md`, 13 Dec).
 
-What it shows: `60 fps  16.7 ms`. The first number is the frames shown on the screen per second. The second is the average time between two shown frames, over the same half second. Both are updated twice a second.
+What it shows: `60 FPS`, the frames shown on the screen per second, updated twice a second. No frame time in ms (owner, 13 Dec 2026).
 
 How the app knows a frame was shown:
 - **With FIFO, every present is shown**, once and in order: that is what FIFO means. So with FIFO the app counts the presents that returned `VK_SUCCESS` or `VK_SUBOPTIMAL_KHR`, and that count is the shown count.
 - **With MAILBOX it is not.** A newer present replaces one that was not shown yet. R5's WSI sends each present to app_server (`AS_R5_SHARE_PRESENT`), and app_server composes on its own clock (60 Hz now, because radeon_hd has no retrace signal yet). Presents between two compositions are never seen.
 - **So MAILBOX only together with an honest count.** The R5 WSI gets `VK_KHR_present_id` and `VK_KHR_present_wait`: app_server reports which present id each composition took, and `vkWaitForPresentKHR` returns once that id was shown (or replaced). The counter then counts the ids that were shown. This is an additive WSI change and needs its own brief. Until the WSI offers these two extensions, WavePebble 3D uses FIFO. That changes "MAILBOX when offered" under "The window and the frame loop": MAILBOX when offered **and** `present_wait` is offered.
-- Not shown: the time the CPU and GPU spend on one frame. Under FIFO that is much less than 16.7 ms and says little about what you see. It can be a second line later (GPU timestamps), if the owner wants it.
+- Not shown: the time between frames, and the time the CPU and GPU spend on one frame.
 
-How it looks: a small dark pill in the **top-left corner** of the picture, 10 pixels from the edges. White monospace digits (the system's fixed font) on black at 45 % opacity, so the digits do not jump. The pebbles fly under it; it takes no clicks. The app draws it as a small texture made with `BFont` into a `BBitmap` twice a second, so it uses the system font without a font atlas in the shader.
+How it looks (owner, 13 Dec 2026): old school and pixelated, in the **bottom-right corner**, 12 pixels from the edges. A 3 × 5 pixel font of our own (only the digits and F, P, S), each font pixel drawn as 3 × 3 screen pixels, in the yellow of the window tab (`#ffcb00`) with a black pixel shadow one font pixel down and right. No box behind it. The pebbles fly under it; it takes no clicks. The app writes the text into a small `BBitmap` twice a second (the glyphs are a table in the source, MIT) and draws it as a texture with nearest filtering, so the pixels stay square. The mockup's `GLYPHS` table is the reference.
 
 It is always shown; there is no switch (owner, 13 Dec 2026).
 
-The mockup does the same in the browser: it counts the calls of `requestAnimationFrame`, which the browser makes once for each picture it shows, and does not clamp the interval. With the browser pane hidden it shows `1 fps  1000 ms`, because a hidden page gets one picture a second. That is the honest number.
+The mockup does the same in the browser: it counts the calls of `requestAnimationFrame`, which the browser makes once for each picture it shows, and does not clamp the interval. With the browser pane hidden it shows `1 FPS`, because a hidden page gets one picture a second. That is the honest number.
 
 ### Drawing
 
