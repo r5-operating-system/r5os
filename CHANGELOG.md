@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Signals: a test for the profiling timers and busy threads (#3706)
+
+- **Problem:** `setitimer(ITIMER_PROF)` sent every SIGPROF to the main thread instead of the threads that used the CPU, so profilers saw only the main thread (Haiku ticket #19828).
+- **What changed:** nothing in the kernel. Haiku fixed this in hrev60327, with faster signal delivery to running threads (review 11887) and the scheduler change (review 12945). Both are on `main` through the upstream merge, and `distro/kernel/src/system/kernel/signal.cpp` already has `signal_interrupt_thread()`. This adds a check: `distro/tests/kernel/sigprof_threads_test.cpp` with `scripts/sigprof-threads-guest.sh`. Four threads spin while the main thread waits in `pthread_join()`, and each one must receive SIGPROF, then SIGVTALRM from `ITIMER_VIRTUAL`, itself.
+- **Limits:** the test only shows that each busy thread gets signals. It does not measure how fairly they are spread.
+- **Tested:** not compiled or run by this change's author. If the QEMU check passes, #3706 can be closed.
+
 ## 2026-12-13 - Tests: drive mouse and keys in the QEMU checks
 
 - **Problem:** after `scripts/haiku-fixes-guest.sh` (#5389), seven Haiku ticket fixes were still checked by hand (#5371, #5377, #5380, #5381, #5385, #5386, #5388) because they need a drag, a pointer focus mode or a filled-in field, and the #5383 shot ("line 1, column 79") did not tell the old line count from the new one.
