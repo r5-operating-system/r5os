@@ -877,11 +877,8 @@ LoginView::Pulse()
 	// settings folder holds the language and formats FirstBootPrompt or
 	// the installer wrote for the computer.
 	static SignInClock* sClock = NULL;
-	if (sClock == NULL) {
-		BPath settings;
-		find_directory(B_USER_SETTINGS_DIRECTORY, &settings);
-		sClock = new SignInClock(settings.Path());
-	}
+	if (sClock == NULL)
+		sClock = new SignInClock(NULL);
 	BString text;
 	sClock->Format(text, time(NULL));
 	if (text != fClockView->Text())
