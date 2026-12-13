@@ -1711,6 +1711,13 @@ cut_advisory_lock(struct advisory_locking* locking, struct advisory_lock* lock,
 static status_t
 test_advisory_lock(struct vnode* vnode, struct flock* flock)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Remember the asked type: a read lock does not collide with another
+	// read lock, and the reply below overwrites l_type.
+	const bool askShared = flock->l_type == F_RDLCK;
+	// SPDX-SnippetEnd
 	flock->l_type = F_UNLCK;
 
 	struct advisory_locking* locking = get_advisory_locking(vnode);
@@ -1725,7 +1732,7 @@ test_advisory_lock(struct vnode* vnode, struct flock* flock)
 
 		 if (lock->team != team && advisory_lock_intersects(lock, flock)) {
 			// locks do overlap
-			if (flock->l_type != F_RDLCK || !lock->shared) {
+			if (!askShared || !lock->shared) {
 				// collision
 				flock->l_type = lock->shared ? F_RDLCK : F_WRLCK;
 				flock->l_whence = SEEK_SET;
