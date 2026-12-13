@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Calendar: a double-click on a day acts when the button is released (#3726)
+
+- Problem: Haiku ticket 19861. The calendar control (BCalendarView in libshared) sent its "day chosen" message on the second mouse down of a double-click. A program that closes its calendar window at that moment let the mouse up land in the window underneath, where it could click something.
+- Change: `distro/rest/src/kits/shared/CalendarView.cpp` and `distro/rest/headers/private/shared/CalendarView.h` (Haiku copies, MIT SPDX snippets) note the double-click on mouse down and send the message on the mouse up, only when the pointer is still over the calendar. The submitter's own attempt failed because a mouse up message has no `clicks` field, so the view now keeps that in `fInvokeOnMouseUp`. The class gets a `MouseUp()` override and one member; libshared is a static library, so every user is rebuilt with it. Not fixed upstream (Haiku `CalendarView.cpp` log ends at 7f3fee8e94).
+- Limits: no program in the image closes its calendar on a double-click, so the old bug is not visible here; the check is that a double-click still chooses the day (Deskbar clock calendar, Time).
+- Tested: not built (lead builds).
+
 ## 2026-12-13 - Keyboard: holding Caps Lock or Num Lock switches it once (#3402)
 
 - Problem: Haiku ticket 19127. Holding Caps Lock or Num Lock switched it on and off with every key repeat, and the keyboard light and Keymap's picture flickered with it.
