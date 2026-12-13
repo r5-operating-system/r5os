@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+
+## 2026-12-13 - CharacterMap starts a drag also when you pull a character upward out of the list (#3456)
+
+- Problem: Haiku ticket 19265. Pressing on a character in CharacterMap shows it enlarged in a small menu window on top of the list. Dragging from there upward (from the top row, straight to the menu bar or the window border) did nothing, because the list view never saw the mouse move: it went from the enlarged-character window directly out of the view. Sideways or down it worked.
+- Change: `CharacterView.cpp` copied to `distro/rest/src/apps/charactermap/` (Haiku MIT header kept, R5 lines in an MIT SPDX snippet). `MouseDown()` with the primary button now calls `SetMouseEventMask(B_POINTER_EVENTS, B_NO_POINTER_HISTORY)`, so the view gets the moves and the release while the button is down wherever the pointer is. The existing 4-pixel drag check then starts the drag, and `MouseUp()` clears the click point.
+- Limits: not run; the effect of the mask together with the enlarged-character menu needs the QEMU check in the PR.
+- Tested: not built (lead builds).
 ## 2026-12-13 - Installer: a stopped install never leaves an administrator without a password (#5047)
 
 - **Problem:** installer security audit L6 (#5047). Since 9 Dec `_InstallOnto()` locks every account without a password (`!` in shadow) when the copy, the recovery copy or the account step returns an error. A crash of the installer, a power cut or a forced restart during the copy or before the account step runs no error path: the new disk then keeps the image's administrator with an empty password, and in partition mode an older R5 loader on the EFI partition can start it, where the first person at Sign in chooses that password.
