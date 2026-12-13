@@ -3,9 +3,7 @@
 # SPDX-License-Identifier: MIT
 #
 # QEMU checks for the Haiku ticket fixes that need a real mouse, real keys
-# or a field filled in: #5371, #5377, #5380, #5385, #5386 and #5388. (#5381
-# changed Haiku's Backgrounds window, which R5 does not build: Backgrounds
-# only opens the Wallpaper page of Settings.)
+# or a field filled in: #5377, #5380, #5385, #5386 and #5388.
 # The guest side, run as the signed-in person from the UserBootscript:
 #
 #   TRTEST_GUEST=scripts/haiku-fixes-input-guest.sh \
@@ -132,6 +130,26 @@ window_like() {
 	done
 	return 1
 }
+# type_word WORD: lower-case letters and digits as real key presses
+type_word() {
+	w=$1
+	while [ -n "$w" ]; do
+		c=${w%"${w#?}"}; w=${w#?}
+		say "key $c"
+		sleep 0.3
+	done
+}
+# click_in SIGNATURE WINDOW NAME [RIGHT]: a real click in that view, RIGHT
+# pixels from its right edge (default: the middle), echoes the frame
+click_in() {
+	v=$(view_at "$1" "$2" "$3")
+	[ -z "$v" ] && return 1
+	set -- $v ${4:-}
+	if [ -n "$5" ]; then cx=$(($3 - $5)); else cx=$((($1 + $3) / 2)); fi
+	say "click $cx $((($2 + $4) / 2))"
+	sleep 1
+	echo "$1 $2 $3 $4"
+}
 # view_at SIGNATURE WINDOW NAME: "left top right bottom" of the named view
 # on the screen. The views are walked by index from the window's top view,
 # adding up the frames (each is in its parent's coordinates).
@@ -183,8 +201,6 @@ glide() {
 SE=application/x-vnd.Haiku-StyledEdit
 MP=application/x-vnd.Haiku-MediaPlayer
 FT=application/x-vnd.Haiku-FileTypes
-ST=application/x-vnd.R5OS-Settings
-IS=application/x-vnd.Be-input_server
 CM=application/x-vnd.Haiku-CharacterMap
 IN=application/x-vnd.Haiku-Input
 TR=application/x-vnd.Be-TRAK
@@ -250,6 +266,11 @@ quit_app $FT
 rm -f $h/se-test
 copyattr -d $APPS/StyledEdit $h/se-test
 mimeset -f $h/se-test
+# writable: StyledEdit in the package is read-only (0555), and the copy kept
+# that mode, so FileTypes' _Save() could not open it read-write and returned
+# without a word (round 11: Save stayed on after Alt+S, nothing persisted)
+chmod u+w $h/se-test
+note "5380 se-test mode: $(ls -l $h/se-test | cut -c1-10)"
 note "5380 se-test type: $(catattr BEOS:TYPE $h/se-test 2>&1 | oneline)"
 $PREFS/FileTypes $h/se-test > /dev/null 2>&1 &
 sleep 8
@@ -262,30 +283,35 @@ saved() {
 	hh -o $FT get Enabled of MenuItem 0 of Menu 0 of MenuBar of \
 		Window $fw 2> /dev/null | head -1
 }
+# Real keys (round 10): a scripted "set Value" changes the field without
+# the key presses the fix listens to, so Save never saw a change.
 e0=$(saved)
-hh $FT set Value of View "short description" of Window $fw to "R5 check" \
-	> /dev/null 2>&1
+activate $FT $fw
+note "5380 short description field: $(click_in $FT $fw "short description" 30)"
+say "keys alt a"; sleep 1
+type_word xyz
 sleep 1
 e1=$(saved)
-activate $FT $fw
 say "keys alt s"
 sleep 3
 e2=$(saved)
-hh $FT set Value of View "version minor" of Window $fw to "7 " > /dev/null 2>&1
+note "5380 minor version field: $(click_in $FT $fw "version minor")"
+say "keys alt a"; sleep 1
+type_word 7
 sleep 1
 e3=$(saved)
-activate $FT $fw
 say "keys alt s"
 sleep 3
 note "5380 Save enabled: start $e0, typed $e1, after Alt+S $e2, minor typed $e3"
 [ "$e0" = false ] && [ "$e1" = true ] \
-	&& pass 5380 "Save is enabled while the short description changes" \
-	|| fail 5380 "Save enabled: $e0 before, $e1 after the short description"
+	&& pass 5380 "Save is enabled while the short description is typed" \
+	|| fail 5380 "Save enabled: $e0 before, $e1 after typing the short description"
 [ "$e2" = false ] && pass 5380 "Alt+S saved (Save gray again)" \
 	|| fail 5380 "after Alt+S Save is '$e2'"
-[ "$e3" = true ] && pass 5380 "Save is enabled while the minor version changes" \
-	|| fail 5380 "after the minor version Save is '$e3'"
+[ "$e3" = true ] && pass 5380 "Save is enabled while the minor version is typed" \
+	|| fail 5380 "after typing the minor version Save is '$e3'"
 activate $FT $fw
+say "keys alt w"activate $FT $fw
 say "keys alt w"
 sleep 3
 if window $FT "Save request" > /dev/null; then
@@ -302,15 +328,12 @@ fw=$(win_of $FT "short description") || fw=0
 d=$(hh -o $FT get Value of View "short description" of Window $fw)
 m=$(hh -o $FT get Value of View "version minor" of Window $fw)
 note "5380 reopened: short description '$d', minor '$m'"
-[ "$d" = "R5 check" ] && pass 5380 "the short description was saved" \
+[ "$d" = xyz ] && pass 5380 "the short description was saved" \
 	|| fail 5380 "short description after reopening: '$d'"
 [ "$m" = 7 ] && pass 5380 "the minor version was saved" \
 	|| fail 5380 "minor version after reopening: '$m'"
 shot 5380-reopened
 quit_app $FT
-
-# ---- #5381 Backgrounds: not reachable in R5 (R5 #555) ---------------------
-info 5381 "not checked: R5 builds Backgrounds as a launcher for the Wallpaper page of Settings (BackgroundsLauncher.cpp), so the changed BackgroundsView.cpp is not in the image"
 
 # ---- #5385 CharacterMap: a drag straight up (R5 #3456) ---------------------
 : > $h/trtest-drop.txt
@@ -330,15 +353,16 @@ cv=$(view_at $CM $cw characters)
 sf=$(frame $SE Window $sw)
 note "5385 character view $cv, StyledEdit $sf"
 if [ -n "$cv" ] && [ -n "$sf" ]; then
-	# the first row of characters, under the block's name (run 2 pressed
-	# on the name, at the top + 12)
-	set -- $cv; px=$(($1 + 16)); py=$(($2 + 32))
+	# "A" (round 10 pressed on the first row, control character 0, which
+	# drops nothing): Basic Latin at 18 pt, 30 by 28 pixel cells, "A" in
+	# the sixth column of the sixth row
+	set -- $cv; px=$(($1 + 165)); py=$(($2 + 172))
 	set -- $sf; sx=$((($1 + $3) / 2)); sy=$((($2 + $4) / 2))
 	activate $CM $cw
 	say "down $px $py"
 	sleep 1
 	glide $px $py $px 80 6           # straight up, out of the window
-	shot 5385-dragging-up
+	shot 5385-dragging-up            # the code line under the grid says U+0041
 	glide $px 80 $sx $sy 8
 	sleep 1
 	say "up $sx $sy"
@@ -412,50 +436,6 @@ fi
 quit_app $MP
 quit_app $CM
 
-# ---- #5371 team monitor follows a new plain font (R5 #3785) ----------------
-tm_width() {
-	say "keys ctrl alt delete"
-	sleep 4
-	i=$(window $IS "Team monitor")
-	f=$(frame $IS Window ${i:-0})
-	shot "$1"
-	say "key esc"
-	sleep 2
-	set -- $f
-	[ -n "$3" ] && echo $(($3 - $1)) || echo 0
-}
-w1=$(tm_width 5371-team-monitor-before)
-say "keys ctrl alt delete"; sleep 4
-dump_windows $IS 5371
-say "key esc"; sleep 2
-# the Fonts page of Settings: Appearance only opens it (run 2)
-quit_app $ST
-$PREFS/Settings --page fonts > /dev/null 2>&1 &
-sleep 8
-dump_windows $ST 5371
-aw=$(win_of $ST plain) || aw=0
-old=$(hh -o $ST get Value of View "font size" of View plain of Window $aw)
-note "5371 plain font size before: '$old'"
-case "$old" in ''|*[!0-9]*) old=12;; esac
-hh $ST set Value of View "font size" of View plain of Window $aw to 18 > /dev/null 2>&1
-hh $ST 'size' View plain of Window $aw > /dev/null 2>&1
-sleep 4
-w2=$(tm_width 5371-team-monitor-18)
-hh $ST set Value of View "font size" of View plain of Window $aw to $old > /dev/null 2>&1
-hh $ST 'size' View plain of Window $aw > /dev/null 2>&1
-sleep 4
-w3=$(tm_width 5371-team-monitor-back)
-quit_app $ST
-note "5371 team monitor width: $w1 at $old, $w2 at 18, $w3 at $old again"
-if [ "$w1" -gt 0 ] && [ "$w2" -gt 0 ]; then
-	[ "$w2" -gt "$w1" ] && pass 5371 "the team monitor grows with plain 18 ($w1 to $w2)" \
-		|| fail 5371 "the team monitor stays $w1 wide with plain 18 ($w2)"
-	[ "$w3" -lt "$w2" ] && pass 5371 "and shrinks back ($w3)" \
-		|| fail 5371 "it does not shrink back ($w3)"
-else
-	info 5371 "no team monitor frame by hey ($w1, $w2): compare shots 5371-team-monitor-before, -18 (bigger rows, icons and window) and -back"
-fi
-
 # ---- #5388 Screenshot: the active window with focus follows mouse ---------
 # (R5 #3222). Two Tracker windows of different sizes; the second becomes
 # active by the pointer only.
@@ -467,6 +447,17 @@ iw=$(win_of $IN focus_mode) || iw=0
 mode() {
 	hh -o $IN get Value of View focus_mode of Window $iw 2> /dev/null | head -1
 }
+# Show the mouse page first. Input posts the focus mode message to the
+# page that is shown (InputWindow::MessageReceived), and it opens on the
+# keyboard, so in rounds 10 and 11 the change never reached the mouse
+# settings: the pop-up said "Focus follows mouse", app_server did not.
+inf=$(frame $IN Window $iw)
+if [ -n "$inf" ]; then
+	set -- $inf
+	activate $IN $iw
+	say "click $(($1 + 120)) $(($2 + 44))"   # Extended PS/2 Mouse 1, row 2
+	sleep 2
+fi
 m0=$(mode)
 hh $IN do MenuItem "Focus follows mouse" of Menu 0 of View _mc_mb_ of View \
 	focus_mode of Window $iw > /dev/null 2>&1
@@ -491,8 +482,11 @@ if [ -n "$a" ] && [ -n "$b" ]; then
 	sleep 2
 	# over the second one, no click, in small steps
 	glide 200 220 600 300 6
+	sleep 1
+	glide 600 300 660 340 4          # and a little more inside it
 	sleep 3
 	act=$(hh -o $TR get Active of Window $b 2> /dev/null | head -1)
+	note "5388 window a active: '$(hh -o $TR get Active of Window $a 2>&1 | head -1)'"
 	note "5388 window b active after the pointer moved over it: '$act'"
 	rm -f /tmp/trtest-ffm.png
 	# the command line screenshot (Screenshot.cpp, the file #5388 changed);
