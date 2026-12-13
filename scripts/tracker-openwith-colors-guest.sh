@@ -83,9 +83,22 @@ hh $TR set Selection of Poses of Window "$w" to "file=$dir/note.txt" \
 	> /dev/null 2>&1
 s=$(hh -o $TR count Selection of Poses of Window "$w" 2> /dev/null | head -1)
 note "selected in the Tracker window: '$s'"
-# kOpenSelectionWith, as File > Open with... sends it
-hh $TR 'Tosu' Window "$w" > /dev/null 2>&1
-ow=$(wait_like $TR "with:" 15)
+# Open with... is Command+Control+O in a Tracker window (Command is Alt
+# under QEMU). Click the window tab first so the window is in front with
+# its selection; a click on the list would change the selection.
+hh $TR set Active of Window "$w" to true > /dev/null 2>&1
+say "click 60 48"
+sleep 2
+s=$(hh -o $TR count Selection of Poses of Window "$w" 2> /dev/null | head -1)
+note "selected before the keys: '$s'"
+say "keys alt ctrl o"
+ow=$(wait_like $TR "with:" 10)
+if [ -z "$ow" ]; then
+	# kOpenSelectionWith is handled by the pose view, not the window
+	note "no window after the keys, sending 'Tosu' to the pose view"
+	hh $TR 'Tosu' View PoseView of Window "$w" > /dev/null 2>&1
+	ow=$(wait_like $TR "with:" 10)
+fi
 if [ -z "$ow" ]; then
 	fail "the Open with window did not open"
 else
