@@ -11,6 +11,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 <!-- changelog-archive: end -->
 ## 2026-12-13 - MediaPlayer: the playlist's total duration fits its text (#2914)
 
+## 2026-12-13 - Shortcuts: the Command modifier column is called Command, not Alt (#3175)
+
+- Problem: Haiku ticket 18545. The Shortcuts preferences named three modifier columns by what the key does (Shift, Control, Option) and the fourth by a keycap, "Alt", although it is the Command modifier, which can sit on another key.
+- Change: `ShortcutsSpec.cpp` copied to `distro/rest/src/preferences/shortcuts/` (Haiku MIT header kept, R5 lines in an MIT SPDX snippet). The column is now "Command", the name Keymap's modifier keys window uses. Saved shortcut sets store the column number, not its name, so they load as before.
+- Check: `scripts/shortcuts-command-guest.sh` for `scripts/qemu-tracker-cleanup.py` checks that the program has the string "Command" and no longer "Alt", and takes a screendump of the window.
+- Limits: the translations of this one title fall back to English "Command" until the catalogs are exported again.
+- Tested: not built (lead builds).
+
 ## 2026-12-13 - ScreenSaver: unticking "Turn off screen" takes effect at once (#3140)
 
 - Problem: Haiku ticket 18459. In ScreenSaver, unticking "Turn off screen" while the window stayed open was not saved, so the screen still turned off after the old time. The box's message was missing from the list of changes that save the settings; only closing the window saved it.
