@@ -20,7 +20,9 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-// TEMPORARY (#4984, lead run W): remove before merge.
+// TEMPORARY (#4984, lead runs W and Y): remove before merge.
+#include <OS.h>
+#include <string.h>
 #include <syslog.h>
 // SPDX-SnippetEnd
 #include <string>
@@ -237,8 +239,8 @@ MIMEManager::_Refresh(uid_t uid, BMessage* message)
 		type_code noticeType;
 		int32 noticeCount = 0;
 		message->GetInfo("r5:notice", &noticeType, &noticeCount);
-		syslog(LOG_INFO, "r5-ext-debug: registrar applied uid=%d notices=%"
-			B_PRId32 " watchers=%d", (int)uid, noticeCount,
+		debug_printf("r5-ext-debug: registrar applied uid=%d notices=%"
+			B_PRId32 " watchers=%d\n", (int)uid, noticeCount,
 			watchers != fUserWatchers.end() ? (int)watchers->second.size() : -1);
 	}
 	if (watchers != fUserWatchers.end()) {
@@ -249,8 +251,16 @@ MIMEManager::_Refresh(uid_t uid, BMessage* message)
 				continue;
 			for (size_t j = 0; j < watchers->second.size(); j++) {
 				// A port can end and its number go to another team.
-				if (watcher_owned_by(watchers->second[j], uid))
-					Notify(&notice, watchers->second[j]);
+				if (watcher_owned_by(watchers->second[j], uid)) {
+					status_t sent = Notify(&notice, watchers->second[j]);
+					// TEMPORARY (#4984, lead run Y): remove before merge.
+					debug_printf("r5-ext-debug: registrar notice to watcher "
+						"%d: %s\n", (int)j, strerror(sent));
+				} else {
+					// TEMPORARY (#4984, lead run Y): remove before merge.
+					debug_printf("r5-ext-debug: registrar watcher %d not "
+						"owned by uid %d\n", (int)j, (int)uid);
+				}
 			}
 		}
 	}
@@ -304,15 +314,20 @@ MIMEManager::MessageReceived(BMessage *message)
 		case B_REG_MIME_SNIFF:
 		case B_REG_MIME_CREATE_APP_META_MIME:
 		case B_REG_MIME_UPDATE_MIME_INFO:
-			if (!_Sender(message, senderUid))
-				return;
-			// TEMPORARY (#4984, lead run X): remove before merge.
+			// TEMPORARY (#4984, lead run Y): remove before merge. debug_printf goes
+			// to the serial port; the registrar's syslog() needs the launch_daemon.
 			if (BPrivate::Storage::Mime::is_mime_change_request(message->what)
 				|| message->what == B_REG_MIME_START_WATCHING) {
-				syslog(LOG_INFO, "r5-ext-debug: registrar what=0x%08" B_PRIx32 " uid=%d "
-					"applied=%d", message->what, (int)senderUid,
+				uid_t probe = 0;
+				bool verified = Registrar::VerifiedSenderUID(message, &probe);
+				debug_printf("r5-ext-debug: registrar what=0x%08" B_PRIx32
+					" stamped=%d verified=%d uid=%d applied=%d\n",
+					message->what, (int)message->HasInt32("_r5_sender_uid"),
+					(int)verified, (int)probe,
 					(int)message->GetBool("r5:applied"));
 			}
+			if (!_Sender(message, senderUid))
+				return;
 			if (senderUid == 0) {
 				// A change to the system's types (a package, mimeset as
 				// root) also changes what every account sees.

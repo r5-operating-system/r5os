@@ -168,6 +168,10 @@ Registrar::Registrar(status_t* _error)
 				close(retry);
 			}
 		}
+		// TEMPORARY (#4984, lead run Y): remove before merge. debug_printf goes
+		// to the serial port; the registrar's syslog() needs the launch_daemon.
+		debug_printf("r5-ext-debug: registrar secret seeded=%d\n",
+			(int)seeded);
 		if (!seeded) {
 			memset(fProxySecret, 0, sizeof(fProxySecret));
 			syslog(LOG_CRIT, "registrar: no random numbers, verified senders refused");
@@ -289,6 +293,10 @@ Registrar::ReadyToRun()
 		BMessenger::Private mp(mimeMessenger);
 		atomic_set(&fMIMEToken, mp.Token());
 		atomic_set(&fMIMEPort, mp.Port());
+		// TEMPORARY (#4984, lead run Y): remove before merge.
+		debug_printf("r5-ext-debug: registrar mime port=%" B_PRId32
+			" token=%" B_PRId32 " public port=%" B_PRId32 "\n", mp.Port(),
+			mp.Token(), fPublicPort);
 	}
 // SPDX-SnippetEnd
 
@@ -633,6 +641,16 @@ Registrar::_PortProxyLoop()
 					status_t sendErr = msgPriv.SendMessage(targetPort,
 						selfTeam, msgPriv.GetTarget(), kProxySendTimeout,
 						replyRequired, replyTo);
+					// TEMPORARY (#4984, lead run Y): remove before merge.
+					if (msg.what == B_REG_MIME_START_WATCHING
+						|| msg.what == B_REG_MIME_SET_PARAM
+						|| msg.what == B_REG_MIME_INSTALL) {
+						debug_printf("r5-ext-debug: proxy what=0x%08" B_PRIx32
+							" uid=%d target=%" B_PRId32 " mime=%d err=%s\n",
+							msg.what, (int)info.sender, msgPriv.GetTarget(),
+							(int)(targetPort == atomic_get(&fMIMEPort)),
+							strerror(sendErr));
+					}
 					if (sendErr != B_OK && msg.IsSourceWaiting())
 						proxy_reply_error(msg);
 				} else if (msg.IsSourceWaiting()) {
