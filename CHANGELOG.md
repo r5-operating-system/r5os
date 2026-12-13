@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Registrar: MIME requests reach the MIME manager again
+
+- **Problem:** since the root services audit R9 (9 Dec 2026) no MIME request sent through the registrar's public port reached the MIME manager. `B_REG_GET_MIME_MESSENGER` handed out `BMessenger(NULL, fMIMEManager)`, whose token is `B_PREFERRED_TOKEN` (-2), with its port replaced by the public port. The registrar's own messenger has the same token there, so the port proxy (which routes by token) sent every MIME request to the registrar's main looper, which answered `B_NO_REPLY`. Found with serial debug lines in QEMU while testing #4984: `proxy what='rgwb' uid=1001 target=-2 mime=0`, START_WATCHING answered 'NONE', and no request ever reached `MIMEManager::MessageReceived()`. Effects: no program got MIME monitor notices (Tracker did not follow a changed type icon or extension, FileTypes and Open with did not refresh), a change made by an account other than uid 0 was written to its own database but the registrar never refreshed or passed on the notices, and requests from uid 0 programs through the public port (installing a type, `rgin`, setting a parameter, `rgsp`) were not carried out either.
+- **What changed:** the MIME manager's messenger targets the MIME looper as a handler, with its own token (`BMessenger(static_cast<BHandler*>(fMIMEManager), fMIMEManager)`), both where the proxy learns the MIME token (`ReadyToRun()`) and in `B_REG_GET_MIME_MESSENGER`. The proxy's rule is unchanged. The other two messengers it routes were checked: the registrar's own (`be_app_messenger`, preferred token, main looper) and the clipboard handler (own token, a handler of the main looper) were already right.
+- **Limits:** temporary `r5-ext-debug` lines (registrar, proxy, libbe, Tracker) stay in for one confirming QEMU run and are removed before #5346 merges.
+- **Tested:** not built by me; the lead builds and runs QEMU. Expected in the next run: `registrar what=0x72677762 … verified=1`, `registrar applied uid=1001 … watchers=N`, `notice to watcher …: No error`.
+
 ## 2026-12-13 - Tracker: file name extensions setting, and Tracker's preferences as a Settings page (#4984)
 
 - **Problem:** Tracker always showed file name extensions, and with names cut to their cell in icon view (#4983) the extension took much of the room (`Docu…docx`). Tracker's preferences were a window of their own, outside Settings.
