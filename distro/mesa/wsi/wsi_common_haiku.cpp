@@ -1439,6 +1439,17 @@ wsi_view_r5_init_wsi(struct wsi_device *wsi, uint64_t graphics_mask)
 	}
 	pthread_mutex_unlock(&g_slot_mu);
 	wsi->wsi[VK_ICD_WSI_PLATFORM_VIEW_RFIVE] = &r5_interface;
+	/* Step I3d: no dma-buf implicit sync. R5 has none: the copy path and
+	 * the shared path sync on the present mark (r5_drm_mark_set). Since the
+	 * R5 DRM library answers the dma-buf sync-file calls (step I3a, which
+	 * ANV needs to start), Mesa's check would pass and every present would
+	 * export a sync file and import it into the image's dma-buf: a CPU wait
+	 * per frame on the shared path, a failed present on the copy path (its
+	 * images have no dma-buf). Mesa keeps the answer of that check in this
+	 * field as the result minus one; FEATURE_NOT_PRESENT is what it found
+	 * before step I3a, on every vendor. */
+	wsi->cached_sync_file_import_export_result
+		= (uint32_t)(VK_ERROR_FEATURE_NOT_PRESENT - 1);
 }
 
 void

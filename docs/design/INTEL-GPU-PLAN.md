@@ -287,6 +287,47 @@ Still different on purpose:
 
 The stick step: `boot-next i3c` (or a plain `boot-next` after Intel boot 3) writes Intel boot 4: `intel_ring`, `intel_fence`, `intel_kernel`, `gpu_render`, `gpu_selftest`, `gpu_present` and `gpu_opengl` true. `check` then looks for the recorded default context, `vulkaninfo` naming `Intel(R) UHD Graphics (CML GT2)` next to llvmpipe, VulkanTeapot's window and pixels on Intel, and GLTeapot through Zink on Intel. A plain `boot-next` after boot 4 removes the settings file, so the next boot is the switches-off boot: no render node, Lavapipe as before.
 
+### I3d: the library and Mesa against Linux, call by call (13 Dec 2026, not built yet)
+
+**In plain words:** the X1 stick (boot 64) showed VulkanTeapot's window with no frames. The cause was in the shared part of the library, not in the Intel part: a call that hands a sync object to another program as a file was missing, for every vendor. While fixing it, every call ANV and the window code make was put next to what Linux 6.18 answers. This section is the library and Mesa half of that comparison; the kernel half is its own section. It overrides the I3a cells above where they differ (sync-file fences on `EXECBUFFER2`, the dma-buf sync files).
+
+**What went wrong on boot 64.** Step I3a made the library answer the dma-buf sync-file calls, because ANV refuses a device without them. Mesa's window code runs the same check (`wsi_drm_check_dma_buf_sync_file_import_export()`), found it passing, and from then on every present exported a sync file from a semaphore (`DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD` with `EXPORT_SYNC_FILE`, nr `0xc1`, `ENOSYS`: errno -2147454967 in the log) and imported it into the image's dma-buf. Both failed, so no frame was presented. The same would have happened on AMD with libdrm `-2`: Mesa offers the sync-file export on every syncobj driver. "zero-copy off: refused" on that boot is a separate thing: app_server ran on Lavapipe (the X1 is not release-supported and the boot had no I7 settings), so it refuses a GPU buffer; that is the expected answer.
+
+**What changed.**
+
+- Kernel (`r5_gpu.h`, `r5_gpu_core.cpp`, both vendors): a new call at the end, `R5_GPU_SYNCOBJ_FENCE` (`+ 35`). `GET` returns the ring sequence after which a syncobj point is signalled (0: now); `SET` hangs a syncobj point on a ring sequence, as `SYNCOBJ_TRANSFER` hangs it on a job. Ring sequences belong to the device and retire in order, so a sequence is a fence any file of that device can wait for. No shipped call changed.
+- Library, common part (`r5_translate.c`, every vendor): a sync file is a local fd that stands for one ring sequence of one device (vendor, device id and PCI place, so a reused fd number is seen). `SYNCOBJ_HANDLE_TO_FD` and `FD_TO_HANDLE` are implemented, with sync files and with opaque fds; the dma-buf calls make and take the same sync files. On a kernel without the new call the library falls back to a wait and a CPU signal.
+- Mesa (`wsi_common_haiku.cpp`, every vendor): the window code never takes the dma-buf implicit-sync path. R5 has no implicit sync; the copy path and the zero-copy path sync on the present mark. That is what Mesa found before I3a, so AMD presents exactly as before.
+- Intel front end (`r5_translate_i915.c`): the sync-file fences of `EXECBUFFER2`, and the order and values below where R5 differed from Linux.
+- Probe answers that are Linux's answer on this hardware are no longer printed on every start (only with `gpu_trace`): `USERPTR` `ENOTTY`, `CONTEXT_SETPARAM` `PRIORITY` above the default `EPERM`, `GETPARAM` `HUC_STATUS` `EOPNOTSUPP`, `PXP_STATUS` / `OA_TIMESTAMP_FREQUENCY` / `MMAP_GTT_COHERENT` `ENODEV`, `PERF_REVISION` `EINVAL`, and the `PERF_*` calls. An unknown parameter is still printed.
+
+**The table.** Linux: `drivers/gpu/drm/drm_syncobj.c` and `drivers/gpu/drm/i915/gem/*` of 6.18, Mesa 26.3.2. "Before" is the library of #5359.
+
+| Call | Linux 6.18 | R5 before | R5 now |
+|---|---|---|---|
+| `SYNCOBJ_HANDLE_TO_FD`, `EXPORT_SYNC_FILE` (Mesa: every `VkSemaphore` / `VkFence` SYNC_FD export, the WSI, Zink) | `pad` or unknown flags `EINVAL`; `point` only with `TIMELINE`; unknown handle `ENOENT`; no fence at that point `EINVAL`; else a sync file | `ENOSYS`, "not translated" | Same as Linux, through `SYNCOBJ_FENCE GET`; a signalled point gives a sync file that is done |
+| `SYNCOBJ_FD_TO_HANDLE`, `IMPORT_SYNC_FILE` | Same checks; not a sync file `EINVAL`; unknown handle `ENOENT`; point 0 replaces the fence, another point adds a timeline point | `ENOSYS` | Same checks; `SYNCOBJ_FENCE SET`. A sync file of another device is waited for on the CPU first. Binary: the point joins the job, as `SYNCOBJ_TRANSFER` does, so a later job that also lists the syncobj still holds it (Linux replaces the fence) |
+| `SYNCOBJ_HANDLE_TO_FD` / `FD_TO_HANDLE`, opaque | Unknown handle `EINVAL`; the fd holds a reference; import gives a new handle to the same object, in any file that gets the fd | `ENOSYS` | Export checks the handle. Import on the same file gives the same handle again, counted, so `SYNCOBJ_DESTROY` of one keeps the other. Differs on purpose: on another file `EINVAL` (a kernel syncobj belongs to one file, and a local fd never leaves the process); the fd holds no reference, so after the last handle is destroyed an import is `EINVAL` |
+| `SYNCOBJ_DESTROY` | `pad` `EINVAL`; unknown handle `EINVAL` | `pad` not checked | `pad` checked; a counted handle only drops the count |
+| `SYNCOBJ_CREATE`, `WAIT`, `TIMELINE_WAIT`, `RESET`, `SIGNAL`, `TIMELINE_SIGNAL`, `QUERY`, `TRANSFER` | — | Common part since M5 | Unchanged (AMD path) |
+| `DMA_BUF_IOCTL_EXPORT_SYNC_FILE` / `IMPORT_SYNC_FILE` (ANV's start check; WSI) | The dma-buf's implicit fences | A sync file of the exporting file's last submit; import waits on the CPU | Same model, now the shared sync file (sequence and device); import still waits on the CPU, because R5 has no implicit sync. The WSI no longer calls them |
+| `EXECBUFFER2` `FENCE_IN` / `FENCE_SUBMIT` / `FENCE_OUT` (rsvd2) | Both IN and SUBMIT `EINVAL`; an in-fence that is no sync file `EINVAL`; OUT puts a new sync file in the high half of `rsvd2` and keeps the low half | Refused (`EINVAL`); `HAS_EXEC_FENCE` 0 | As Linux. `FENCE_IN` is waited for before the submit, as the kernel waits for a syncobj before it writes the ring; `FENCE_SUBMIT` is true already (a sync file is made after its batch is in a ring). `HAS_EXEC_FENCE` and `HAS_EXEC_SUBMIT_FENCE` 1. ANV 26.3.2 does not use them (iris and old Mesa do) |
+| `EXECBUFFER2` `FENCE_ARRAY` / `TIMELINE_FENCES` | — | Answered (I3a) | Unchanged |
+| `GEM_SET_DOMAIN` | Domain checks first (`EINVAL`), no read domain returns 0, then the handle (`ENOENT`) | Handle first | Linux order |
+| `GEM_SET_CACHING` | The mode first (`EINVAL`), then the handle; `DISPLAY` is write-through only with `HAS_WT` (Haswell GT3e), else `NONE` | Handle first; `DISPLAY` kept | Linux order; `DISPLAY` stored and reported as `NONE` |
+| `GEM_SET_TILING` | Handle, then `i915_tiling_ok()`: Gen 7+ pitch at most 2048 × 128, a whole number of tiles (X 512 bytes, Y 128), not 0; `NONE` clears the stride | Any stride | Linux's check |
+| `GEM_MMAP` (legacy) | Flags other than `WC` `EINVAL`; `pad` not looked at | `pad` ≠ 0 `EINVAL` | `pad` ignored |
+| `GEM_CREATE_EXT` `MEMORY_REGIONS` | An unknown or repeated region `EINVAL` | Repeated system region accepted | `EINVAL` |
+| `GEM_USERPTR` (ANV probe with size 0) | `EINVAL` on CML (`has_userptr`: ANV offers `VK_EXT_external_memory_host`) | `ENOTTY`, printed | `ENOTTY`, not printed. Differs on purpose: user pointers need wired user pages in the shared kernel core; left for a later step, issue to open |
+| `CONTEXT_SETPARAM` `PRIORITY` (ANV probe LOW … REALTIME on context 0) | Above the default without `CAP_SYS_NICE`: `EPERM` (trace) | Same, printed | Same, not printed. `HAS_SCHEDULER` stays 0 (Linux CML: priority scheduling); R5 has one ring in order and ignores priorities |
+| `CONTEXT_SETPARAM` / `GETPARAM`, other parameters | `BANNABLE` 0 without `CAP_SYS_ADMIN` `EPERM`; `RINGSIZE`, `BAN_PERIOD`, `NO_ZEROMAP`, `ENGINES` and `VM` after create `EINVAL`; `LOW_LATENCY` without GuC `EINVAL` | `RINGSIZE` and `SSEU` set `ENODEV` | Unchanged; `RINGSIZE` stays `ENODEV` at create (Linux accepts it there; ANV does not set it) |
+| `GETPARAM` `HUC_STATUS`, `PERF_REVISION` | `EOPNOTSUPP` (trace); a revision (OA perf) | `EOPNOTSUPP`; `EINVAL`, printed | Same answers, not printed. `PERF_REVISION` `EINVAL` is a kernel without OA perf, so ANV offers no performance queries |
+| WSI present (`wsi_common_haiku.cpp`) | dma-buf implicit sync where the compositor has no explicit sync | Mesa took the implicit-sync path after I3a: 0 frames | The implicit-sync check answers "not present", as before I3a; the present mark is the sync |
+
+**Rebuild order** (the lead's step): the kernel drivers (`radeon_hd` and `intel_extreme`, both build `r5_gpu_core.cpp`), then libdrm `2.4.134-2`, then Mesa `-4` against it (the WSI change), then the image. No new libdrm export, so `scripts/check-libdrm-symbols.py` is unchanged. A library on an older kernel still works: the sync files fall back to a CPU wait.
+
+**Tested:** the host test (`scripts/test-r5-i915.sh`, which also runs the fence-page test of the AMD path) covers the new calls against a fake kernel. Not built with jam, not run in QEMU or on a stick.
+
 ## Where the code goes, and the licences
 
 | Part | Where | Licence |
