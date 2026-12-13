@@ -103,7 +103,7 @@ say "aomi windows: $(hey Aomi count Window 2>&1 | tr '\n' ' ' | cut -c1-100)"
 /boot/system/apps/StyledEdit >/dev/null 2>&1 &
 sleep 5
 say shot stylededit
-for demo in /boot/system/demos/GLTeapot /boot/system/demos/VulkanTeapot; do
+for demo in /boot/system/demos/GLTeapot /boot/system/bin/VulkanTeapot; do
 	if [ -x "$demo" ]; then
 		"$demo" >/dev/null 2>&1 &
 		sleep 8
