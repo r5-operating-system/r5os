@@ -12,8 +12,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 ## 2026-12-13 - DiskProbe: the zoom button fits the window to the data (#2706)
 
 - Problem: Haiku ticket 17343. DiskProbe's zoom button made the window as wide as the screen, with empty space to the right of the bytes. The data view sets a maximum height (the height of its data), but no maximum width, so the window's default zoom took the full screen width.
-- Change: `ProbeWindow.cpp` and `ProbeWindow.h` copied to `distro/rest/src/apps/diskprobe/` (Haiku MIT header kept, R5 lines in MIT SPDX snippets). `ProbeWindow::Zoom()` limits the zoomed size to the window layout's preferred size (the width of a row of bytes, and the height of the data), still within the screen. This covers file, device and attribute windows. Dragging the window edges works as before.
+- Change: `ProbeWindow.cpp` and `ProbeWindow.h` copied to `distro/rest/src/apps/diskprobe/` (Haiku MIT header kept, R5 lines in MIT SPDX snippets). `ProbeWindow::Zoom()` limits the zoomed size to the window layout's preferred size in width (a row of bytes) and to the height the data view needs for a whole block, still within the screen. This covers file, device and attribute windows. Dragging the window edges works as before.
 - Check: `scripts/diskprobe-zoom-guest.sh` for `scripts/qemu-tracker-cleanup.py` zooms a 24-byte file and `libbe.so`, and checks that both stay narrower than the screen, that the small file stays low and that the big one fills most of the screen height.
+- First run (lead, round 12): the width passed (548 for both files), but the big file zoomed to only 340 high on an 800 screen. The layout's preferred height does not follow the data view, which sets its own size only while it is resized. Fixed: the height limit is the window's height plus what the data view's preferred height still lacks.
 - Tested: `ProbeWindow.cpp` passes a syntax-only compile with the Haiku cross compiler. Not built, not run in QEMU (the lead does both).
 
 ## 2026-12-13 - Tests: drive mouse and keys in the QEMU checks
