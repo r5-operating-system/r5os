@@ -138,6 +138,12 @@ LocalDeviceImpl::Unregister()
 	BMessage* msg =	new	BMessage(BT_MSG_REMOVE_DEVICE);
 
 	msg->AddInt32("hci_id", fHCIDelegate->Id());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The server takes it only from this team (#5323).
+	r5_admin_mark_local(msg);
+	// SPDX-SnippetEnd
 
 	TRACE_BT("LocalDeviceImpl: Unregistering %" B_PRId32 "\n",
 		fHCIDelegate->Id());
