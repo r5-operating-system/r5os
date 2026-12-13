@@ -353,10 +353,14 @@ def copy_m10(bfs, dest):
     ~/iommu-stick. Since the home layout of 9 Dec 2026 every home,
     the administrator's too, is in /boot/home/users; a stick from before
     has the administrator's in /boot/home. Both land in the same folder:
-    check-user writes in ~/<stick>/user-<account>, so nothing collides."""
+    check-user writes in ~/<stick>/user-<account>, so nothing collides.
+    Desktop (13 Dec 2026): debug_server writes a crashed program's core
+    file or report there (X1 boot 64: vkcube in the window tests); root's
+    own Desktop is in /boot/system/var/root."""
     users = bfs.walk("home/users")
     for stick in ("m10", "m11", "m12", "m13", "m13f", "cs35l41", "round2", "round3",
-                  "draw-compare", "wifi-stick", "iommu-stick", "Documents"):
+                  "draw-compare", "wifi-stick", "iommu-stick", "Documents",
+                  "Desktop"):
         total = copy_tree(bfs, "home/%s" % stick, dest / stick)
         if users is not None and (bfs.mode(users) & 0o170000) == 0o040000:
             for name, _block in bfs.list_dir(users):
@@ -364,6 +368,8 @@ def copy_m10(bfs, dest):
                     continue
                 total += copy_tree(bfs, "home/users/%s/%s" % (name, stick),
                                    dest / stick)
+        if stick == "Desktop":
+            total += copy_tree(bfs, "system/var/root/Desktop", dest / stick)
         if total:
             print("copied %u files from ~/%s into %s"
                   % (total, stick, dest / stick))
