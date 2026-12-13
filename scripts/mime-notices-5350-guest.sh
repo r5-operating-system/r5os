@@ -142,15 +142,21 @@ shot 5430-before
 rm -f "$APP"
 /bin/timeout 30 /bin/copyattr -d /boot/system/apps/StyledEdit "$APP"
 [ -f "$APP" ] || fail "copyattr made no copy of /boot/system/apps/StyledEdit"
+# copyattr keeps StyledEdit's mode, read-only (0555) from the system
+# package, so xres and addattr could not write the copy (rounds 12 and 13).
+chmod u+w "$APP"
+note "copy mode: $(ls -l "$APP" | awk '{print $1, $3}')"
 # The signature lives in the app's resources ('MIMS' 1 "BEOS:APP_SIG");
-# BAppFileInfo reads them first and the attribute is synced from them, so
-# round 12's addattr alone was undone. xres writes StyledEdit's resources
-# into the copy with that one resource replaced; addattr then sets the
-# attribute to the same value.
+# BAppFileInfo reads them first and syncs the attribute from them, so both
+# get the new value: xres writes StyledEdit's resources into the copy with
+# that one resource replaced, addattr then sets the attribute.
 /bin/timeout 30 /bin/xres -o "$APP" /boot/system/apps/StyledEdit \
-	-a MIMS:1:BEOS:APP_SIG -s "$SIG"
+	-a MIMS:1:BEOS:APP_SIG -s "$SIG" > "$out/xres.txt" 2>&1
 note "xres ended with $?: $(/bin/xres -l "$APP" 2> /dev/null | grep -i 'APP_SIG' | tr -s ' ')"
-/bin/timeout 10 /bin/addattr -t mime BEOS:APP_SIG "$SIG" "$APP"
+note "xres said: $(head -3 "$out/xres.txt" | tr '\n' ' ')"
+/bin/timeout 10 /bin/addattr -t mime BEOS:APP_SIG "$SIG" "$APP" \
+	> "$out/addattr.txt" 2>&1
+note "addattr ended with $?: $(head -3 "$out/addattr.txt" | tr '\n' ' ')"
 got=$(/bin/catattr -d BEOS:APP_SIG "$APP" 2> /dev/null)
 note "copy $APP signature '$got'"
 if [ "$got" != "$SIG" ]; then
