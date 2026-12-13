@@ -15,11 +15,11 @@
 #include <alloca.h>
 #include <div_t.h>
 #include <limits.h>
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
 #include <locale_t.h>
-// SPDX-SnippetEnd
+/* SPDX-SnippetEnd */
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <wchar_t.h>
@@ -100,14 +100,14 @@ extern unsigned long	atoul(const char *string);
 extern double			strtod(const char *string, char **end);
 extern long double		strtold(const char *string, char **end);
 extern float			strtof(const char *string, char **end);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
 extern double			strtod_l(const char *string, char **end, locale_t locale);
 extern long double		strtold_l(const char *string, char **end,
 							locale_t locale);
 extern float			strtof_l(const char *string, char **end, locale_t locale);
-// SPDX-SnippetEnd
+/* SPDX-SnippetEnd */
 extern long				strtol(const char *string, char **end, int base);
 extern unsigned long	strtoul(const char *string, char **end, int base);
 extern long long		strtoll(const char *string, char **end, int base);
