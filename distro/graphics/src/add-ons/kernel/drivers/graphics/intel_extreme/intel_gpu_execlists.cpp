@@ -305,16 +305,29 @@ build_batches(intel_gpu& gpu)
 // The register state of one context (lrc_init_state(), I1b), with pml4 in
 // PDP0. context is the kernel-only view of its PPHWSP page; the register
 // state is the page after it. The ring registers are the caller's.
+// I3c: with a default image (Linux's engine->default_state) the context
+// starts as a copy of it and its saved state is restored on the first run;
+// without one (the kernel context that records it) restore is inhibited.
 static void
-init_context_image(intel_gpu& gpu, uint32* context, phys_addr_t pml4Address)
+init_context_image(intel_gpu& gpu, uint32* context, phys_addr_t pml4Address,
+	const uint32* defaultImage)
 {
 	const uint32 base = INTEL_RENDER_RING_BASE;
+	const bool inhibit = defaultImage == NULL;
 
-	// lrc_init_state(): clear the PPHWSP and the register state page
-	memset(context, 0, INTEL_GEN9_LR_CONTEXT_RENDER_PAGES * B_PAGE_SIZE);
+	// lrc_init_state(): the default image, or nothing; then clear the
+	// PPHWSP (__lrc_init_regs() clears the register page when inhibited)
+	if (inhibit)
+		memset(context, 0, INTEL_GEN9_LR_CONTEXT_RENDER_PAGES * B_PAGE_SIZE);
+	else {
+		memcpy(context, defaultImage,
+			INTEL_GEN9_LR_CONTEXT_RENDER_PAGES * B_PAGE_SIZE);
+		memset(context, 0, B_PAGE_SIZE);
+	}
 	uint32* regs = context + B_PAGE_SIZE / 4;
 
-	// set_offsets(..., close = true)
+	// set_offsets(..., close = inhibit): the LRI headers and register
+	// offsets; the values stay those of the default image
 	const uint8* data = kGen9RcsOffsets;
 	uint32* r = regs;
 	while (*data != 0) {
@@ -341,13 +354,14 @@ init_context_image(intel_gpu& gpu, uint32* context, phys_addr_t pml4Address)
 			r += 2;
 		} while (--count != 0);
 	}
-	*r = INTEL_MI_BATCH_BUFFER_END;
+	if (inhibit)
+		*r = INTEL_MI_BATCH_BUFFER_END;
 
-	// init_common_regs(), restore inhibited for the first run
+	// init_common_regs(): restore inhibited only without a default image
 	regs[INTEL_CTX_CONTEXT_CONTROL]
 		= INTEL_MASKED_ENABLE(INTEL_CTX_CTRL_INHIBIT_SYN_CTX_SWITCH)
 		| INTEL_MASKED_DISABLE(INTEL_CTX_CTRL_ENGINE_CTX_RESTORE_INHIBIT)
-		| INTEL_CTX_CTRL_ENGINE_CTX_RESTORE_INHIBIT
+		| (inhibit ? INTEL_CTX_CTRL_ENGINE_CTX_RESTORE_INHIBIT : 0)
 		| INTEL_MASKED_DISABLE(INTEL_CTX_CTRL_ENGINE_CTX_SAVE_INHIBIT
 			| INTEL_CTX_CTRL_RS_CTX_ENABLE);
 	regs[INTEL_CTX_TIMESTAMP] = 0;
@@ -376,9 +390,40 @@ void
 intel_gpu_build_context(intel_gpu& gpu)
 {
 	build_indirect_context(gpu, sIndirectSize);
+	// The kernel context always starts inhibited: it is the one whose image
+	// becomes the default (__engines_record_defaults()).
 	init_context_image(gpu, intel_gpu_page(gpu, INTEL_GPU_PAGE_CONTEXT),
-		intel_gpu_physical(gpu, INTEL_GPU_PAGE_PPGTT));
+		intel_gpu_physical(gpu, INTEL_GPU_PAGE_PPGTT), NULL);
 	build_batches(gpu);
+}
+
+
+void
+intel_gpu_record_default(intel_gpu& gpu)
+{
+	// __engines_record_defaults(): the image the kernel context saved after
+	// the context workarounds and the null render state ran (the engine is
+	// idle, so the save is complete). Recorded once; Linux keeps
+	// engine->default_state across resets too.
+	if (gpu.default_image != NULL)
+		return;
+	const size_t bytes = INTEL_GEN9_LR_CONTEXT_RENDER_PAGES * B_PAGE_SIZE;
+	void* image = NULL;
+	area_id area = create_area("intel gpu default context", &image,
+		B_ANY_KERNEL_ADDRESS, bytes, B_FULL_LOCK,
+		B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA);
+	if (area < B_OK) {
+		INTEL_GPU_LOG("default context: no memory (%s), contexts start "
+			"inhibited\n", strerror(area));
+		return;
+	}
+	memcpy(image, intel_gpu_page(gpu, INTEL_GPU_PAGE_CONTEXT), bytes);
+	gpu.default_area = area;
+	gpu.default_image = (uint32*)image;
+	const uint32* regs = gpu.default_image + B_PAGE_SIZE / 4;
+	INTEL_GPU_LOG("default context: recorded, CONTEXT_CONTROL 0x%08" B_PRIx32
+		", R_PWR_CLK_STATE 0x%08" B_PRIx32 "\n", regs[INTEL_CTX_CONTEXT_CONTROL],
+		regs[INTEL_CTX_R_PWR_CLK_STATE]);
 }
 
 
@@ -580,7 +625,7 @@ void
 intel_gpu_vm_context(intel_gpu& gpu, intel_gpu_vm& vm)
 {
 	uint32* context = (uint32*)vm.ctx_cpu;
-	init_context_image(gpu, context, vm.pml4);
+	init_context_image(gpu, context, vm.pml4, gpu.default_image);
 
 	uint32* ring = context + INTEL_GPU_CTX_IMAGE_PAGES * B_PAGE_SIZE / 4;
 	memset(ring, 0, INTEL_GPU_CTX_RING_PAGES * B_PAGE_SIZE);

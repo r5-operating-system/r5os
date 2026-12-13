@@ -261,6 +261,31 @@ For I3b (Mesa):
 - Every `intel_ioctl()` goes through `drmIoctl`, also on a dma-buf fd (the sync-file check), so the library sees it.
 - The `mmap()` after `MMAP_OFFSET` becomes `r5_bo_cpu_map(fd, bo->gem_handle, ...)`; the offset is only a token. `munmap` must not delete the area (`r5_bo_cpu_unmap` does nothing, as for RADV).
 
+### I3c: the whole ANV path against the trace (13 Dec 2026, not built yet)
+
+**In plain words:** before the X1 boot, the whole path from ANV down to the engine was put next to what Linux does in the trace. Seven things differed. All seven are fixed in one change; what still differs on purpose is listed below with the reason.
+
+Compared: every i915 call in `strace-vulkaninfo.txt` and `strace-vkcube.txt` against the I3a front end (each one is answered, see the table above); the batches of `vkcube-bat.txt` against what the kernel gives a batch (PPGTT, unprivileged, the same whitelist, the same MOCS and PAT); and the context and request of a file against `gt/intel_lrc.c` and `gt/gen8_engine_cs.c` and the trace's engine start.
+
+| # | Difference | Linux | Fixed in I3c |
+|---|---|---|---|
+| 1 | Every file context started with its restore inhibited, so it inherited the 3D and register state of whatever ran before it, from another program too | `lrc_init_state()`: a new context is a copy of `engine->default_state`, the image the record-defaults context saved after the context workarounds and the null render state ran, and its restore is not inhibited (table row "The first batch sets `PIPELINE_SELECT` 3D … from the kernel's default context image") | `intel_gpu_record_default()`: after the first passed fence, the kernel context's saved image is kept (once per boot; a reset keeps it, as Linux keeps it). `intel_gpu_vm_context()` copies it, clears the PPHWSP, rewrites the LRI offsets without closing the list, and does not inhibit the restore. Syslog: `intel_fence: default context: recorded` |
+| 2 | ANV had no R5 window surface, so a window could only use Lavapipe | — | `haiku-anv-view-surface.patch`: the same `VK_RFIVE_view_surface` as RADV (`wsi_common_haiku.cpp` in ANV's build, the extension filtered at instance creation, the graphics queue families handed to the WSI) |
+| 3 | EGL read `gpu`, `gpu_opengl` and `gpu_opengl_fail` only from the `radeon_hd` settings (#5335) | — | `haiku-egl-driver-settings.patch`: the settings of the driver whose render node EGL uses (`/dev/gpu/<driver>/<n>`); `radeon_hd` when there is no node |
+| 4 | The WSI read `gpu_present` only from the `radeon_hd` settings | — | `wsi_common_haiku.cpp`: the settings of the driver of `/dev/gpu/<driver>/0` |
+| 5 | Zink needed `R5_GPU_CAP_AVAILABLE` even with `gpu_opengl true` named, so it could never run on a GPU that is not release-supported; the WSI already accepted a named `gpu_present true` | — | A named `gpu_opengl true` uses a GPU that renders (`R5_GPU_CAP_RENDER`, not lost) without the availability bit. Without the line, only the bit counts, as since M10. This also holds for the AMD GPUs that are not release-supported (`0x1636`, `0x1638`) |
+| 6 | The published `libdrm-2.4.134-1` was built before I3a, so it has no Intel front end; the image has no `mesa_anv` | — | `build-gpu-packages.py`: libdrm `-2`, Mesa `-3` (WSI, EGL, ANV), `mesa_anv` requires libdrm `-2`. Building, publishing and pinning them is the lead's step (checklist in the PR) |
+| 7 | The self-test had no Vulkan stage on Intel, and its window stages wrote to `/boot/home`, which belongs to root since 9 Dec (#5352) | — | On Intel: `vulkaninfo --summary`, `VulkanTeapot --window --seconds 10`, then the VulkanTeapot pixel stages, the GL stages and the window stages as on AMD; every window file goes to the person's `~/config/cache` |
+
+Still different on purpose:
+
+- The blitter, video and video-enhancement engines are not started and get no whitelist (#5282). ANV on Gen 9 uses only the render engine.
+- The user interrupt stays unmasked while the interface runs; Linux unmasks it only while someone waits. The effect is more interrupts, not other results.
+- Only ELSP port 0 is used, so nothing is preempted (I2b).
+- No RC6 or RPS: the GPU runs at the clock the firmware left (step I6).
+
+The stick step: `boot-next i3c` (or a plain `boot-next` after Intel boot 3) writes Intel boot 4: `intel_ring`, `intel_fence`, `intel_kernel`, `gpu_render`, `gpu_selftest`, `gpu_present` and `gpu_opengl` true. `check` then looks for the recorded default context, `vulkaninfo` naming `Intel(R) UHD Graphics (CML GT2)` next to llvmpipe, VulkanTeapot's window and pixels on Intel, and GLTeapot through Zink on Intel. A plain `boot-next` after boot 4 removes the settings file, so the next boot is the switches-off boot: no render node, Lavapipe as before.
+
 ## Where the code goes, and the licences
 
 | Part | Where | Licence |

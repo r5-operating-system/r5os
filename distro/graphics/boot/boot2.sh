@@ -9,10 +9,12 @@ keep_boot1() {
 		cp "$1" "$keep1/$name"
 	fi
 }
-keep_boot1 $HOME/wsi.txt
-keep_boot1 $HOME/win-teapot.txt
-keep_boot1 $HOME/win-vkcube.txt
-keep_boot1 $HOME/config/cache/r5-gpu-selftest.txt
+# The self-test writes its window files to the cache folder (#5352).
+cache=$(finddir B_USER_CACHE_DIRECTORY 2>/dev/null || echo "$HOME/config/cache")
+keep_boot1 "$cache/wsi.txt"
+keep_boot1 "$cache/win-teapot.txt"
+keep_boot1 "$cache/win-vkcube.txt"
+keep_boot1 "$cache/r5-gpu-selftest.txt"
 # The computer's driver settings (home layout, 9 Dec 2026): only root may
 # write /boot/system/settings/kernel/drivers. An administrator's write goes
 # through Login with r5-machine-file, which asks the administrator prompt.

@@ -67,6 +67,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <new>
 #include <pthread.h>
@@ -293,11 +294,38 @@ r5_read_settings(void)
 	if (gSettingsReady)
 		return;
 	gSettingsReady = true;
+	// #5335: the settings of the driver whose render node is
+	// /dev/gpu/<driver>/0 (intel_extreme on Intel), radeon_hd when there
+	// is none.
+	char driver[B_FILE_NAME_LENGTH];
+	strcpy(driver, "radeon_hd");
+	DIR *gpu = opendir("/dev/gpu");
+	if (gpu != NULL) {
+		struct dirent *entry;
+		while ((entry = readdir(gpu)) != NULL) {
+			if (entry->d_name[0] == '.')
+				continue;
+			char node[B_PATH_NAME_LENGTH];
+			struct stat st;
+			snprintf(node, sizeof(node), "/dev/gpu/%s/0", entry->d_name);
+			if (stat(node, &st) == 0) {
+				snprintf(driver, sizeof(driver), "%s", entry->d_name);
+				break;
+			}
+		}
+		closedir(gpu);
+	}
 	// The computer's driver settings (home layout, 9 Dec 2026), the same
 	// file for every person; the old place in /boot/home until R5 2027.1.
-	FILE *file = fopen("/boot/system/settings/kernel/drivers/radeon_hd", "r");
-	if (file == NULL)
-		file = fopen("/boot/home/config/settings/kernel/drivers/radeon_hd", "r");
+	char path[B_PATH_NAME_LENGTH];
+	snprintf(path, sizeof(path), "/boot/system/settings/kernel/drivers/%s",
+		driver);
+	FILE *file = fopen(path, "r");
+	if (file == NULL) {
+		snprintf(path, sizeof(path),
+			"/boot/home/config/settings/kernel/drivers/%s", driver);
+		file = fopen(path, "r");
+	}
 	if (file == NULL)
 		return;
 	char line[256];

@@ -51,7 +51,7 @@ ALLOWED_IOCTL = {0xC0303E03}
 # reads the R5_GPU_CAP_AVAILABLE bit to decide whether RADV may present.
 # That is R5 code reading the R5 GPU interface directly, which is allowed.
 # It is not a Linux DRM request, so drmIoctl has nothing to translate. The
-# Lavapipe build carries the same WSI. The same number in any other
+# Lavapipe and ANV (I3c) builds carry the same WSI. The same number in any other
 # function, and any other request, still fails.
 ALLOWED_IOCTL_IN = {(30479, "_ZL16r5_gpu_availablev")}
 REG_ALIAS = {

@@ -48,7 +48,13 @@ system/settings/kernel/drivers/iaxwifi200	iaxwifi200
 home/config/settings/deskbar/replicants	deskbar-replicants
 home/users/user/config/settings/deskbar/replicants	deskbar-replicants
 system/var/root/config/settings/deskbar/replicants	deskbar-replicants
-# The self-test's window and WSI files, also when check never ran.
+# The self-test's window and WSI files, also when check never ran. Since
+# #5352 they are in the person's cache folder; the old places stay listed.
+home/users/user/config/cache/win-teapot.txt	win-teapot.txt
+home/users/user/config/cache/win-vkcube.txt	win-vkcube.txt
+home/users/user/config/cache/win-glteapot.txt	win-glteapot.txt
+home/users/user/config/cache/win-glteapot-zink-cpu.txt	win-glteapot-zink-cpu.txt
+home/users/user/config/cache/wsi.txt	wsi.txt
 home/win-teapot.txt	win-teapot.txt
 home/users/user/win-teapot.txt	win-teapot.txt
 home/win-vkcube.txt	win-vkcube.txt

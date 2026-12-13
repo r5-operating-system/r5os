@@ -137,6 +137,10 @@ if ! grep -q 'wsi_view_r5_init_wsi' "$MESA/src/amd/vulkan/radv_wsi.c" \
 	|| ! grep -q 'ifndef VK_USE_PLATFORM_VIEW_RFIVE' "$MESA/src/amd/vulkan/radv_wsi.c"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-radv-view-surface.patch"
 fi
+# Step I3c: ANV gets the same view surface. Needs haiku-view-surface.patch.
+if ! grep -q 'wsi_view_r5_init_wsi' "$MESA/src/intel/vulkan/anv_wsi.c"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-view-surface.patch"
+fi
 # Haiku EGL links Zink. The M9 patch below needs this one first.
 if ! grep -q 'driver_zink, idep_xmlconfig' "$MESA/src/egl/meson.build"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-zink-link.patch"
@@ -158,6 +162,12 @@ fi
 # keeping the CPU readback path as fallback and on Lavapipe.
 if ! grep -q 'r5_zink_share_setup' "$MESA/src/egl/drivers/haiku/egl_haiku.cpp"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-zink-zerocopy.patch"
+fi
+# #5335: EGL reads the settings of the driver whose render node it uses
+# (intel_extreme on Intel), and a named "gpu_opengl true" uses a GPU that
+# renders but is not release-supported. Needs the three patches above.
+if ! grep -q '#5335: the settings file of the driver' "$MESA/src/egl/drivers/haiku/egl_haiku.cpp"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-egl-driver-settings.patch"
 fi
 
 cd "$MESA"
