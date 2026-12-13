@@ -734,8 +734,18 @@ DraggableIcon::AttachedToWindow()
 void
 DraggableIcon::MouseDown(BPoint point)
 {
-	if (!DragStarted(&fMessage))
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Every drag gets its own copy of the message. DragMessage() adds the
+	// mouse buttons of this click to it, and on the kept message the
+	// buttons of the first drag stayed for all later ones: after one
+	// drag with the primary button, a drag with the secondary button
+	// never got the drop menu (Find panel: Query or Query template).
+	BMessage dragMessage(fMessage);
+	if (!DragStarted(&dragMessage))
 		return;
+// SPDX-SnippetEnd
 
 	BRect rect(Bounds());
 	BBitmap* dragBitmap = new BBitmap(rect, B_RGBA32, true);
@@ -757,7 +767,12 @@ DraggableIcon::MouseDown(BPoint point)
 	view->DrawBitmap(fBitmap);
 	view->Sync();
 	dragBitmap->Unlock();
-	DragMessage(&fMessage, dragBitmap, B_OP_ALPHA, point, fTarget.Target(0));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	DragMessage(&dragMessage, dragBitmap, B_OP_ALPHA, point,
+		fTarget.Target(0));
+// SPDX-SnippetEnd
 }
 
 
