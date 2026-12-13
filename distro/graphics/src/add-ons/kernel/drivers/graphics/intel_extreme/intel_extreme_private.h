@@ -46,6 +46,12 @@ struct intel_info {
 		// false when the intel_ring setting keeps the render engine for the
 		// R5 GPU backend: no legacy ring, no 2D or overlay commands
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	struct intel_gpu* render_gpu;
+		// the Intel render backend (intel_fence, intel_gpu.h), or NULL
+// SPDX-SnippetEnd
 
 	struct overlay_registers* overlay_registers;
 // SPDX-SnippetBegin

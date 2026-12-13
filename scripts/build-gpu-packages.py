@@ -12,7 +12,7 @@ SYS = Path("/home/nickr/r5os/r5-sysroot/lib")
 # Mesa 26.3.2, libdrm 2.4.134, LLVM 23 (#5248). The library version in the
 # file names is libdrm's third version number.
 MESA_VERSION = "26.3.2"
-MESA_REVISION = "1"
+MESA_REVISION = "2"
 LIBDRM_VERSION = "2.4.134"
 LIBDRM_REVISION = "1"
 LLVM_MAJOR = "23"
