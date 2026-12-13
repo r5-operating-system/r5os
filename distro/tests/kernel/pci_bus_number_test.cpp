@@ -177,6 +177,15 @@ write_config(void* cookie, uint8 bus, uint8 device, uint8 function,
 }
 
 
+//!	What the first try did on the X1 (13 Dec 2026): every write dropped.
+static void
+drop_write(void* cookie, uint8 /*bus*/, uint8 /*device*/,
+	uint8 /*function*/, uint16 /*offset*/, uint8 /*size*/, uint32 /*value*/)
+{
+	((Space*)cookie)->otherWrites++;
+}
+
+
 static bool
 is_hotplug(void* cookie, uint8 bus, uint8 device, uint8 function)
 {
@@ -431,6 +440,48 @@ main()
 		r5_pci_bus_number_ops ops = make_ops(space);
 		check(r5_pci_number_buses(&ops, 0) == 0 && bus_writes(space) == 0,
 			"nothing numbered, nothing written");
+	}
+
+	{
+		printf("X1, Assist on, writes that do not take (the 13 Dec boot)\n");
+		X1 x1;
+		make_x1(x1, true);
+		r5_pci_bus_number_ops ops = make_ops(x1.space);
+		ops.write = drop_write;
+		check(r5_pci_number_buses(&ops, 0) == 0, "no bridge counted as "
+			"numbered");
+		check(ops.left == 1, "5:0:0 reported as left over");
+		check(!r5_pci_bus_set_contains(&ops.assigned, 0x06), "no bus handed out");
+	}
+
+	{
+		printf("Bridge with its subordinate below its secondary (5:0:0 "
+			"10-08): cleared, then numbered\n");
+		X1 x1;
+		make_x1(x1, true);
+		x1.space.nodes[x1.upstream].secondary = 0x10;
+		x1.space.nodes[x1.upstream].subordinate = 0x08;
+		r5_pci_bus_number_ops ops = make_ops(x1.space);
+		r5_pci_number_buses(&ops, 0);
+		check_buses(x1.space, x1.upstream, 0x06, 0x52);
+		check_reachable(x1.space, x1.xhci, 0x2e);
+	}
+
+	{
+		printf("Root port range up to ff: bus ff is never handed out\n");
+		Space space;
+		space.otherWrites = 0;
+		space.verbose = true;
+		int root = add(space, "00:1c.0 root port", -1, 0x1c, true, false,
+			0xfe, 0xff);
+		int up = add(space, "fe:00.0 upstream port", root, 0, true);
+		int down = add(space, "ff:00.0 downstream port", up, 0, true);
+		add(space, "endpoint", down, 0, false);
+		r5_pci_bus_number_ops ops = make_ops(space);
+		r5_pci_number_buses(&ops, 0);
+		check(!r5_pci_bus_set_contains(&ops.assigned, 0xff), "ff not handed "
+			"out");
+		check(ops.left == 1, "fe:00.0 reported as left over");
 	}
 
 	if (sFailures != 0) {

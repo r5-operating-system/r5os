@@ -87,13 +87,28 @@ r5_bus_number_read(void* _cookie, uint8 bus, uint8 device, uint8 function,
 }
 
 
+/*!	Straight to the controller. PCI::WriteConfig(domain, bus, ...) looks the
+	device up in the PCI tree first, and this runs before _DiscoverBus() has
+	built it: every write failed with B_DEVICE_NOT_FOUND, without a word,
+	on the 13 Dec 2026 boot (#5274).
+*/
 static void
 r5_bus_number_write(void* _cookie, uint8 bus, uint8 device, uint8 function,
 	uint16 offset, uint8 size, uint32 value)
 {
 	r5_bus_number_cookie* cookie = (r5_bus_number_cookie*)_cookie;
-	cookie->pci->WriteConfig(cookie->domain, bus, device, function, offset,
-		size, value);
+	domain_data* data = cookie->pci->_GetDomainData(cookie->domain);
+	status_t status = B_ERROR;
+	if (data != NULL && data->controller != NULL
+		&& data->controller->write_pci_config != NULL) {
+		status = data->controller->write_pci_config(data->controller_cookie,
+			bus, device, function, offset, size, value);
+	}
+	if (status != B_OK) {
+		dprintf("PCI: bus numbers: writing %#x (%u bytes) at %#x of "
+			"%02x:%02x.%x failed: %s\n", value, size, offset, bus, device,
+			function, strerror(status));
+	}
 }
 
 
@@ -133,6 +148,69 @@ r5_bus_number_is_hotplug(void* _cookie, uint8 bus, uint8 device,
 }
 
 
+/*!	Linux brings up a hot plug slot's link before it scans behind the port
+	(pciehp_check_link_status(), pcie_wait_for_link_delay(): up to 1 s for
+	Data Link Layer Link Active, then 100 ms, PCIe r6.0 6.6.1). R5 has no hot
+	plug driver that would find the device later, so a downstream or root
+	port that got numbers from R5 gets the same wait here. A slot that says
+	nothing is plugged in, or a port that cannot report its link, is not
+	waited for.
+*/
+static void
+r5_bus_number_wait_for_link(void* _cookie, uint8 bus, uint8 device,
+	uint8 function)
+{
+	r5_bus_number_cookie* cookie = (r5_bus_number_cookie*)_cookie;
+	PCI* pci = cookie->pci;
+	uint8 domain = cookie->domain;
+
+	uint8 capability;
+	if (pci->FindCapability(domain, bus, device, function, PCI_cap_id_pcie,
+			&capability) != B_OK) {
+		return;
+	}
+	uint16 flags = pci->ReadConfig(domain, bus, device, function,
+		capability + 0x02, 2);
+	uint8 type = (flags >> 4) & 0xf;
+	if (type != 0x4 && type != 0x6)
+		return;
+
+	uint32 linkCapabilities = pci->ReadConfig(domain, bus, device, function,
+		capability + 0x0c, 4);
+	uint16 linkStatus = pci->ReadConfig(domain, bus, device, function,
+		capability + 0x12, 2);
+	bool slot = (flags & (1 << 8)) != 0;
+	uint16 slotStatus = slot ? pci->ReadConfig(domain, bus, device, function,
+		capability + 0x1a, 2) : 0;
+	bool reporting = (linkCapabilities & (1 << 20)) != 0;
+	bool active = (linkStatus & (1 << 13)) != 0;
+	bool present = !slot || (slotStatus & (1 << 6)) != 0;
+
+	dprintf("PCI: bus numbers: %02x:%02x.%x: link status %#06x, link "
+		"active reporting %d, slot %d, presence %d\n", bus, device, function,
+		linkStatus, reporting, slot, (slotStatus >> 6) & 1);
+	if (!reporting || active || !present)
+		return;
+
+	bigtime_t start = system_time();
+	while (system_time() - start < 1000000) {
+		snooze(10000);
+		linkStatus = pci->ReadConfig(domain, bus, device, function,
+			capability + 0x12, 2);
+		if ((linkStatus & (1 << 13)) != 0)
+			break;
+	}
+	if ((linkStatus & (1 << 13)) == 0) {
+		dprintf("PCI: bus numbers: %02x:%02x.%x: link not up after 1 s\n",
+			bus, device, function);
+		return;
+	}
+	snooze(100000);
+	dprintf("PCI: bus numbers: %02x:%02x.%x: link up after %" B_PRId64
+		" ms\n", bus, device, function, (system_time() - start) / 1000);
+}
+
+
 static void
 r5_bus_number_log(void* /*cookie*/, const char* format, ...)
 {
@@ -164,6 +242,7 @@ r5_number_bridges(PCI* pci, uint8 domain)
 	ops.write = r5_bus_number_write;
 	ops.is_hotplug_bridge = r5_bus_number_is_hotplug;
 	ops.log = r5_bus_number_log;
+	ops.wait_for_link = r5_bus_number_wait_for_link;
 
 	sNewBridges = r5_pci_number_buses(&ops, 0);
 	sNewBuses = ops.assigned;
@@ -216,6 +295,12 @@ r5_round_up_power_of_two(uint64 value)
 {
 	if (value == 0)
 		return 0;
+	if (value > ((uint64)1 << 63)) {
+		// no power of two holds it; 0 is "no window" to the callers
+		dprintf("PCI: new bridge: %#" B_PRIx64 " bytes is more than any "
+			"window can hold\n", value);
+		return 0;
+	}
 	uint64 result = 1;
 	while (result < value)
 		result <<= 1;
@@ -288,7 +373,9 @@ r5_size_bus(PCI* pci, PCIBus* bus, r5_bus_needs& needs, bool slack)
 		for (int i = 0, next = 1; i < 6; i = next, next++) {
 			uint32 flags = dev->info.u.h0.base_register_flags[i];
 			uint64 size = dev->info.u.h0.base_register_sizes[i];
-			if ((flags & PCI_address_type) == PCI_address_type_64) {
+			// a 64-bit memory BAR uses the next one too; BAR 5 has none
+			if (i < 5 && (flags & PCI_address_space) == 0
+				&& (flags & PCI_address_type) == PCI_address_type_64) {
 				size |= (uint64)dev->info.u.h0.base_register_sizes[i + 1] << 32;
 				next++;
 			}
@@ -447,7 +534,9 @@ r5_assign_bus(PCI* pci, PCIBus* bus, bool slack)
 		for (int i = 0, next = 1; i < 6; i = next, next++) {
 			uint32 flags = dev->info.u.h0.base_register_flags[i];
 			uint64 size = dev->info.u.h0.base_register_sizes[i];
-			if ((flags & PCI_address_type) == PCI_address_type_64) {
+			// a 64-bit memory BAR uses the next one too; BAR 5 has none
+			if (i < 5 && (flags & PCI_address_space) == 0
+				&& (flags & PCI_address_type) == PCI_address_type_64) {
 				size |= (uint64)dev->info.u.h0.base_register_sizes[i + 1] << 32;
 				next++;
 			}
