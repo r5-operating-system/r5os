@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+
+## 2026-12-13 - FileTypes saves an application's version and short description with Alt+S (#437)
+
+- Problem: Haiku ticket 5812. In the FileTypes window for an application (Tracker add-on or "Open" on an app), typing in Short description or a version field did not enable File > Save until the field lost the focus or Enter was pressed. Alt+S therefore did nothing, and Alt+W then asked to save changes that looked saved.
+- Change: `ApplicationTypeWindow.cpp` copied to `distro/rest/src/preferences/filetypes/` (Haiku MIT header kept, R5 lines in an MIT SPDX snippet). The four version fields and Short description now also send their change message on every key (`SetModificationMessage`), like Long description already did, so Save is enabled as soon as something differs from the file.
+- Limits: none known; the saved data and the close question are unchanged.
+- Tested: not built (lead builds).
 ## 2026-12-13 - MediaPlayer: quitting while playing no longer crashes it (#3647)
 
 - Problem: Haiku ticket 19680. Alt+Q while two files played could crash MediaPlayer in `BHandler::Looper()` on the "event queue runner" thread. The audio producer queues a peak meter event for each buffer, to run when the buffer is heard, up to the output latency later. The event held a plain pointer to the window's peak view, and when the window had quit in between, the event used the deleted view.
