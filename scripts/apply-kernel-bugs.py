@@ -142,6 +142,9 @@ def install_kernel_sources() -> None:
         # R5: va_copy in syslog() LOG_CONS fallback (fixes app_server crash at
         # shutdown after syslog_daemon exits) and EFI previous_syslog recovery
         "src/system/libroot/posix/syslog.cpp",
+        # R5: strtod("NaN(123)") ends after the closing parenthesis
+        # (Haiku ticket #20092, GitHub #3835)
+        "src/system/libroot/posix/glibc/stdlib/strtod.c",
         "src/system/boot/platform/efi/efi_platform.h",
         "src/system/boot/platform/efi/mmu.cpp",
         "src/system/boot/platform/efi/debug.cpp",
@@ -200,6 +203,9 @@ def install_kernel_sources() -> None:
         "src/system/libroot/posix/malloc/openbsd/wrapper.c",
         # R5: TSC-bounded pause before a mutex syscall, rwlock reader fast path
         "src/system/libroot/posix/pthread/pthread_mutex.cpp",
+        # R5: setlocale(LC_ALL, ...) takes the "LC_COLLATE=...;..." string it
+        # returns (Haiku ticket #18980, GitHub #3345)
+        "src/system/libroot/posix/locale/setlocale.cpp",
         "src/system/libroot/posix/pthread/pthread_rwlock.cpp",
         "src/system/libroot/os/locks/mutex.cpp",
         # R5: one CPUID/XCR0 read for user-space dispatch
