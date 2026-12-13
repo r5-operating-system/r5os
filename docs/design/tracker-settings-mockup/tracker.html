@@ -1,0 +1,146 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>R5 Settings – Tracker (mockup)</title>
+<style>
+body{margin:0;font-family:'Manrope',system-ui,sans-serif}
+.desk{--panel:#ededed;--glass:rgba(237,237,237,.70);--box:#e4e4e4;--card:#fff;--line:#c4c4c4;--text:#141414;--sub:#475569;--muted:#64748b;--field:#fff;--tabbg:#dcdcdc;
+ width:1190px;height:770px;position:relative;overflow:hidden;background:#c9dbf6;color:var(--text)}
+.desk.dark{--panel:#1f232b;--glass:rgba(31,35,43,.70);--box:#2a2f38;--card:#262b33;--line:#3a404b;--text:#e6e9ef;--sub:#a3abb8;--muted:#8b93a1;--field:#1b1f26;--tabbg:#2f3540;background:#20324f}
+.waves path:nth-child(1){fill:#a9c4f0}.waves path:nth-child(2){fill:#86a8e6}
+.dark .waves path:nth-child(1){fill:#2b4670}.dark .waves path:nth-child(2){fill:#36598f}
+.win{position:absolute;left:80px;top:96px;width:1030px}
+.wtab{display:inline-flex;align-items:center;gap:8px;height:26px;box-sizing:border-box;padding:0 18px 0 8px;background:#f8cc26;border:1px solid #a88200;border-bottom:none;font-size:13px;font-weight:700;color:#141414}
+.wbody{width:1030px;height:584px;box-sizing:border-box;background:var(--panel);border:1px solid #8c8c8c;padding:12px;display:flex;gap:14px;box-shadow:0 24px 48px rgba(15,23,42,.18)}
+.glass .wbody{background:var(--glass);backdrop-filter:blur(22px) saturate(1.25)}
+nav{flex:1;background:var(--card);border:1px solid var(--line);padding:8px 6px;display:flex;flex-direction:column;gap:2px}
+.glass nav,.glass .head,.glass .tabpage{background:color-mix(in srgb,var(--card) 82%,transparent)}
+.cat{display:flex;align-items:center;gap:9px;height:36px;padding:0 8px;font-size:13px;font-weight:600}
+.cat img{width:24px;height:24px}.cat .n{margin-left:auto;font-size:11px;color:var(--muted)}
+.open{background:color-mix(in srgb,#0084ff 8%,transparent);border-radius:6px;padding-bottom:4px}
+.pg{display:flex;align-items:center;height:27px;margin:0 4px 0 32px;padding:0 8px;border-radius:4px;font-size:12.5px;color:var(--sub)}
+.pg.sel{background:#0084ff;color:#fff;font-weight:700}
+.search{height:34px;box-sizing:border-box;padding:0 10px;background:var(--field);border:1px solid #aaa;display:flex;align-items:center;font-size:13px;color:var(--muted)}
+.head{background:var(--card);border:1px solid var(--line);padding:12px 16px;display:flex;align-items:center;gap:14px}
+.eyebrow{font-size:12px;font-weight:600;color:var(--muted)}.title{font-size:22px;font-weight:800;line-height:1.2}.desc{font-size:12.5px;color:var(--sub);margin-top:2px}
+.tabs{display:flex;gap:2px;margin-bottom:-1px;position:relative;z-index:1}
+.tabs span{padding:5px 14px;font-size:12.5px;border:1px solid var(--line);border-bottom:none;background:var(--tabbg);color:var(--sub)}
+.tabs span.on{background:var(--card);color:var(--text);font-weight:700}
+.tabpage{flex:1;background:var(--card);border:1px solid var(--line);padding:12px;display:flex;gap:12px;min-height:0}
+fieldset{flex:1;margin:0;background:var(--box);border:1px solid var(--line);padding:8px 14px 12px;display:flex;flex-direction:column;gap:7px;font-size:12.5px}
+legend{padding:0 4px;font-weight:700}
+label{display:flex;align-items:center;gap:7px}label.in{margin-left:22px}
+input{margin:0;accent-color:#0084ff}
+.new{outline:2px dashed #0084ff;outline-offset:3px;border-radius:2px}
+.btns{height:34px;display:flex;align-items:center;gap:6px}
+.btns button{height:34px;padding:0 16px;background:#f4f4f4;border:1px solid #8c8c8c;font-family:inherit;font-size:13px}
+.dark .btns button{background:#353b46;color:#e6e9ef;border-color:#555}
+.note{position:absolute;left:80px;top:700px;width:1030px;font-size:12px;color:#1e293b}
+.dark .note{color:#cbd5e1}
+.ctl{position:absolute;left:12px;top:10px;font-size:12px;display:flex;gap:6px;align-items:center}
+.ctl button{font:inherit;padding:3px 9px;border:1px solid #8c8c8c;background:#f4f4f4}
+.ctl button.on{background:#0084ff;color:#fff}
+.ic{width:48px;height:48px;position:relative}
+.trk{position:absolute;inset:4px;background:linear-gradient(#ffe27a,#f0b400);border:2px solid #8a6a00;border-radius:4px 10px 4px 4px}
+.trk:after{content:"";position:absolute;left:8px;right:8px;top:12px;height:3px;background:#8a6a00;box-shadow:0 8px 0 #8a6a00}
+</style>
+</head>
+<body>
+<div class="desk glass" id="desk">
+ <svg class="waves" width="1190" height="770" style="position:absolute;left:0;top:0"><path d="M0,250 C220,190 420,250 620,330 C820,410 1000,420 1190,380 L1190,770 L0,770 Z"/><path d="M0,450 C260,400 470,470 700,560 C900,640 1060,640 1190,610 L1190,770 L0,770 Z"/></svg>
+ <div class="ctl"><b>Mode</b><button data-k="dark" data-v="0">Light</button><button data-k="dark" data-v="1">Dark</button><b>Effects</b><button data-k="glass" data-v="1">Glass (GPU)</button><button data-k="glass" data-v="0">No GPU</button><b>Tab</b><button data-k="tab" data-v="0">Windows</button><button data-k="tab" data-v="1">Desktop</button><button data-k="tab" data-v="2">Disks</button></div>
+ <div class="win">
+  <div class="wtab"><span style="width:11px;height:11px;background:#ffe88a;border:1px solid #a88200"></span>Settings<span style="width:120px"></span></div>
+  <div class="wbody">
+   <div style="width:200px;display:flex;flex-direction:column;gap:10px">
+    <nav>
+     <div class="cat" style="font-weight:700"><img src="../settings-mockup/icons/r5-symbol.svg" alt="">Home</div>
+     <div style="height:1px;background:var(--line);margin:6px 4px"></div>
+     <div class="open">
+      <div class="cat" style="font-weight:700"><img src="../settings-mockup/icons/appearance.svg" alt="">Personalization</div>
+      <div class="pg">Appearance</div><div class="pg">Desktop and Deskbar</div><div class="pg">Theme</div>
+      <div class="pg sel">Tracker</div><div class="pg">Wallpaper</div>
+     </div>
+     <div class="cat"><img src="../settings-mockup/icons/screen.svg" alt="">System</div>
+     <div class="cat"><img src="../settings-mockup/icons/devices.svg" alt="">Devices</div>
+     <div class="cat"><img src="../settings-mockup/icons/network.svg" alt="">Network</div>
+     <div class="cat"><img src="../settings-mockup/icons/people.svg" alt="">Accounts</div>
+     <div style="height:1px;background:var(--line);margin:6px 4px"></div>
+     <div class="cat"><img src="../settings-mockup/icons/r5-symbol.svg" alt="">About R5</div>
+    </nav>
+    <div class="search">Search</div>
+   </div>
+   <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:12px">
+    <div class="head">
+     <div style="flex:1"><div class="eyebrow">Personalization</div><div class="title">Tracker</div><div class="desc">Choose how files and folders are shown</div></div>
+     <span class="ic"><span class="trk"></span><img src="../settings-mockup/icons/prefs-wrench.svg" alt="" width="48" height="48" style="position:absolute;left:0;top:0"></span>
+    </div>
+    <div style="flex:1;display:flex;flex-direction:column;min-height:0">
+     <div class="tabs" id="tabs"><span>Windows</span><span>Desktop</span><span>Volume icons</span><span>Disk mount</span><span>Network shares</span></div>
+     <div class="tabpage" id="page"></div>
+    </div>
+    <div class="btns"><button style="width:38px;padding:0">🔓</button><span style="flex:1"></span><button>Revert</button><button>Defaults</button></div>
+   </div>
+  </div>
+ </div>
+ <div class="note" id="note"></div>
+</div>
+<script>
+const pages = [
+`<fieldset><legend>Files</legend>
+ <label class="new"><input type="checkbox">Show file name extensions</label>
+ <label><input type="checkbox" checked>Hide dotfiles</label>
+ <label><input type="checkbox" checked>List folders first</label>
+ <label><input type="checkbox" checked>Show thumbnails</label>
+ <label><input type="checkbox" checked>Show folder sizes</label>
+</fieldset>
+<fieldset><legend>Windows</legend>
+ <label><input type="checkbox">Show folder location in title tab</label>
+ <label><input type="checkbox">Single window navigation</label>
+ <label class="in"><input type="checkbox">Show navigator</label>
+ <label><input type="checkbox">Outline selection rectangle only</label>
+ <label><input type="checkbox" checked>Enable type-ahead filtering</label>
+ <label><input type="checkbox" checked>Align icons to grid</label>
+ <label><input type="checkbox">Arrange icons automatically</label>
+</fieldset>`,
+`<fieldset style="flex:0 0 340px"><legend>Desktop</legend>
+ <label><input type="checkbox" checked>Show Disks icon</label>
+ <label><input type="checkbox" checked>Show volumes on Desktop</label>
+ <label class="in"><input type="checkbox">Show shared volumes on Desktop</label>
+</fieldset><div style="flex:1"></div>`,
+`<fieldset><legend>Volume icons</legend>
+ <label><input type="checkbox" checked>Show space bars on volumes</label>
+ <label>Used space color <span style="width:40px;height:14px;background:#4a86e8;border:1px solid #888"></span></label>
+ <label>Free space color <span style="width:40px;height:14px;background:#e8e8e8;border:1px solid #888"></span></label>
+ <label>Warning space color <span style="width:40px;height:14px;background:#e84a4a;border:1px solid #888"></span></label>
+</fieldset>
+<fieldset><legend>Disk mount</legend>
+ <b style="font-size:12px">Automatic disk mounting</b>
+ <label><input type="radio" name="a">Don't automount</label><label><input type="radio" name="a" checked>All Haiku disks</label><label><input type="radio" name="a">All disks</label>
+ <b style="font-size:12px">Disk mounting during boot</b>
+ <label><input type="radio" name="b">Only the boot disk</label><label><input type="radio" name="b" checked>Previously mounted disks</label>
+ <label><input type="checkbox">Eject when unmounting</label>
+</fieldset>`];
+const notes = [
+ "Windows tab. The new switch (dashed) is first. Unchecked (the default): Document.docx shows as \"Document\", Notes.txt as \"Notes\"; photo.jpg.exe keeps its whole name, because the rest of the name looks like another type.",
+ "Desktop tab: Tracker's own Desktop settings, unchanged.",
+ "Volume icons and Disk mount are two tabs in the page; shown side by side here to save a picture. Network shares is the fifth tab: the same list and buttons as in Tracker's preferences."];
+let st = {dark: 0, glass: 1, tab: 0};
+function draw() {
+ const d = document.getElementById("desk");
+ d.classList.toggle("dark", !!st.dark); d.classList.toggle("glass", !!st.glass);
+ document.getElementById("page").innerHTML = pages[st.tab];
+ document.getElementById("note").textContent = notes[st.tab];
+ const t = st.tab == 2 ? [2, 3] : [st.tab];
+ [...document.querySelectorAll("#tabs span")].forEach((s, i) => s.classList.toggle("on", t.includes(i)));
+ document.querySelectorAll(".ctl button").forEach(b => b.classList.toggle("on", st[b.dataset.k] == +b.dataset.v));
+}
+document.querySelectorAll(".ctl button").forEach(b => b.onclick = () => { st[b.dataset.k] = +b.dataset.v; draw(); });
+const q = new URLSearchParams(location.search); for (const k in st) if (q.has(k)) st[k] = +q.get(k);
+draw();
+</script>
+</body>
+</html>

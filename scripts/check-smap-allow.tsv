@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Reviewed exceptions for scripts/check-smap.py. One line per exception,
+# four fields separated by one tab: kind, path, name, reason.
+#   kind    user-area (kernel code creates an area with user access) or
+#           access (a direct access the check reports that is not one)
+#   name    the name the finding gives in brackets or after "through"/"on"
+#   reason  why it is right; for a user-area: who uses the mapping and why
+#           the kernel never reads or writes through it
+# A line that matches no finding fails the check: remove it with the code.
+#
+# Areas with user access on purpose
+user-area	distro/graphics/src/add-ons/kernel/drivers/graphics/radeon_hd/radeon_hd.cpp	frame_buffer	The frame buffer: the accelerant in app_server draws through shared_info->frame_buffer and does not clone the area. The kernel never touches it (docs/GRAPHICS.md, SMAP section, #5320); the check finds no kernel access through frame_buffer.
+user-area	distro/graphics/src/add-ons/kernel/drivers/graphics/r5gpu/r5_gpu_core.cpp	user	Mappings for the program: the fence page (read-only) and a buffer object, cloned into the calling team. The kernel uses its own kernel area of the same pages (team->kernelArea, bo->backing->kernel).
+user-area	distro/kernel/src/system/kernel/team.cpp	address	Haiku's team user data area (user_thread structures), in the team's address space. The kernel writes it only with user access opened (arch_cpu_enable_user_access() in thread.cpp) or with user_memcpy().
+user-area	distro/kernel/src/system/kernel/thread.cpp	stackBase	Haiku's user stack of a new thread, in the team's address space. The kernel writes it with user_memcpy() (arch_thread_enter_userspace() and the signal frame in arch/x86/64/thread.cpp).
+user-area	distro/kernel/src/system/kernel/debug/user_debugger.cpp	newAddress	Haiku's B_DEBUG_MESSAGE_CLONE_AREA: a read-only clone into the debugger's team, for the debugger. The kernel only returns its address.
+user-area	distro/kernel/src/system/kernel/arch/x86/arch_vm.cpp	userPtr	The amd64 large-page self-test clones its area into a test address space on purpose; it reads it only between arch_cpu_enable_user_access() and arch_cpu_disable_user_access().
+user-area	distro/media/src/add-ons/kernel/drivers/audio/hda/hda_controller.cpp	buffer	Haiku's HDA sample buffers: the media add-on reads and writes them at the address that B_MULTI_GET_BUFFERS gives; the controller moves them by DMA. The kernel never touches the samples (stream->buffers is only handed out).
+user-area	distro/graphics/src/add-ons/kernel/busses/agp_gart/intel_gart.cpp	aperture_base	The GTT aperture: the intel_extreme accelerant draws through it (shared_info->graphics_memory). The kernel uses its own kernel-only mapping of the same pages, and the check follows intel_allocate_memory(), graphics_memory and agp_gart's aperture_memory::base so a kernel access through the aperture fails.
+user-area	distro/media/src/add-ons/kernel/drivers/audio/usb/Stream.cpp	fBuffers	USB audio sample buffers for the media add-on. The kernel uses its own kernel-only clone (fKernelBuffers, B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA) and never fBuffers.
+#
+# Accesses that are not user memory
+access	distro/kernel/src/add-ons/kernel/drivers/disk/mmc/mmc_disk.cpp	trimData	B_TRIM_DEVICE reaches a disk driver only from devfs, which copies the user's ranges into a kernel buffer first (devfs.cpp, get_trim_data_from_user()); Haiku's comment at the case says so, nvme_disk asserts IS_KERNEL_ADDRESS() there.
+access	distro/rest/src/add-ons/kernel/network/protocols/tcp/TCPEndpoint.cpp	stat	tcp_control() passes value to FillStat() only for NET_STAT_SOCKET, which the stack sends itself with a kernel net_stat (net_socket.cpp, socket_get_next_stat()).
+access	distro/rest/src/add-ons/kernel/file_systems/ntfs/libntfs/ioctl.c	range	NTFS-3G's own ioctl (Linux FITRIM): not built, ioctl.c is not in the libntfs Jamfile, and R5's fs_ioctl does not call ntfs_ioctl().
+access	distro/rest/src/add-ons/kernel/file_systems/ntfs/libntfs/win32_io.c	argp	NTFS-3G's Windows device layer: not built, win32_io.c is not in the libntfs Jamfile.
