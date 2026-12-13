@@ -201,6 +201,24 @@ emit_fini_breadcrumb(uint32* cs, uint32 address, uint64 value,
 }
 
 
+// Intel A (13 Dec 2026): gen8_emit_init_breadcrumb(), between the
+// invalidate and the first batch, as Linux emits it for every request of a
+// timeline with an initial breadcrumb (all of them on execlists). The word
+// tells a hang dump whether the engine got into the user payload, and the
+// MI_ARB_CHECK is the arbitration point before it.
+static uint32*
+emit_init_breadcrumb(uint32* cs, uint32 address, uint32 value)
+{
+	*cs++ = INTEL_MI_STORE_DWORD_IMM_GEN4 | INTEL_MI_USE_GGTT;
+	*cs++ = address;
+	*cs++ = 0;
+	*cs++ = value;
+	*cs++ = INTEL_MI_NOOP;
+	*cs++ = INTEL_MI_ARB_CHECK;
+	return cs;
+}
+
+
 static uint32*
 emit_bb_start(uint32* cs, uint32 address)
 {
@@ -558,13 +576,15 @@ intel_gpu_submit(intel_gpu& gpu)
 {
 	const uint32 base = INTEL_RENDER_RING_BASE;
 
-	// lrc_descriptor() | CTX_DESC_FORCE_RESTORE, normal priority
+	// lrc_descriptor() | CTX_DESC_FORCE_RESTORE. Intel A (13 Dec 2026):
+	// high priority, as Linux gives its kernel context (the trace submits
+	// descriptor ..._fffe651d, bit 10); a file context stays normal.
 	uint32 descriptor = intel_gpu_ggtt(gpu, INTEL_GPU_PAGE_CONTEXT)
 		| INTEL_GEN8_CTX_VALID
 		| INTEL_LEGACY_64B_CONTEXT << INTEL_GEN8_CTX_ADDRESSING_MODE_SHIFT
 		| INTEL_GEN8_CTX_PRIVILEGE
 		| INTEL_GEN8_CTX_FORCE_RESTORE
-		| INTEL_GEN12_CTX_PRIORITY_NORMAL;
+		| INTEL_GEN12_CTX_PRIORITY_HIGH;
 	INTEL_GPU_LOG("ELSP: context 0x%08" B_PRIx32 "_%08" B_PRIx32 ", ring tail 0x%"
 		B_PRIx32 "\n", kContextId, descriptor, gpu.ring_tail);
 
@@ -650,8 +670,9 @@ intel_gpu_vm_context(intel_gpu& gpu, intel_gpu_vm& vm)
 uint32
 intel_gpu_request_dwords(uint32 batches)
 {
-	// invalidate (12), batches (6 each), breadcrumb (20), wa tail (2)
-	return 12 + 6 * batches + 20 + 2;
+	// invalidate (12), initial breadcrumb (6), batches (6 each),
+	// breadcrumb (20), wa tail (2)
+	return 12 + 6 + 6 * batches + 20 + 2;
 }
 
 
@@ -675,11 +696,14 @@ intel_gpu_vm_request(intel_gpu& gpu, intel_gpu_vm& vm,
 	uint32* start = ring + vm.emit / 4;
 	uint32* cs = start;
 	cs = emit_flush_rcs(cs, false, true);
+	const uint32 fences = intel_gpu_ggtt(gpu, INTEL_GPU_PAGE_FENCES);
+	cs = emit_init_breadcrumb(cs,
+		fences + INTEL_GPU_STARTED_OFFSET + vm.slot * 8, (uint32)sequence);
 	for (uint32 i = 0; i < count; i++)
 		cs = emit_bb_start_ppgtt(cs, batches[i]);
 	const uint32 hwsp = intel_gpu_ggtt(gpu, INTEL_GPU_PAGE_HWSP);
 	cs = emit_fini_breadcrumb(cs,
-		intel_gpu_ggtt(gpu, INTEL_GPU_PAGE_FENCES) + vm.slot * 8, sequence,
+		fences + vm.slot * 8, sequence,
 		hwsp + INTEL_GEM_HWS_PREEMPT * 4);
 	vm.tail = vm.emit + (cs - start) * 4;
 	// gen8_emit_wa_tail(): past the tail, so a later submit never points
@@ -700,10 +724,17 @@ intel_gpu_vm_submit(intel_gpu& gpu, intel_gpu_vm& vm)
 
 	// execlists_update_context(): the tail into the image
 	uint32* regs = (uint32*)(vm.ctx_cpu + B_PAGE_SIZE);
+	const uint32 previous = regs[INTEL_CTX_RING_TAIL];
 	regs[INTEL_CTX_RING_TAIL] = vm.tail;
+	// Intel A (13 Dec 2026), WaIdleLiteRestore: a tail that does not move
+	// forward (the ring wrapped, or the same tail again) forces a full
+	// restore, as execlists_update_context() does when
+	// intel_ring_direction(ring, tail, prev) <= 0
+	if (vm.tail <= previous)
+		vm.force_restore = true;
 
-	// lrc_descriptor(); CTX_DESC_FORCE_RESTORE only on the first submit
-	// after the image was (re)built
+	// lrc_descriptor(); CTX_DESC_FORCE_RESTORE on the first submit after
+	// the image was (re)built and when the tail did not move forward
 	uint32 descriptor = vm.ctx_ggtt
 		| INTEL_GEN8_CTX_VALID
 		| INTEL_LEGACY_64B_CONTEXT << INTEL_GEN8_CTX_ADDRESSING_MODE_SHIFT

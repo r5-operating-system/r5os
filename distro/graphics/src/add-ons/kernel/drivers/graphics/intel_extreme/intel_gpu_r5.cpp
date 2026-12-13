@@ -72,10 +72,12 @@ static const uint32 kVmCapacity = INTEL_GPU_VM_CHUNKS
 static const bigtime_t kStageWait = 500000;
 
 static_assert(kMaxList <= kMaxBatches, "batches per request");
-static_assert((uint64)(kMaxJob + 1) * 4 * (12 + 6 * kMaxBatches + 22)
+static_assert((uint64)(kMaxJob + 1) * 4 * (12 + 6 + 6 * kMaxBatches + 22)
 	< (uint64)INTEL_GPU_CTX_RING_PAGES * B_PAGE_SIZE,
 	"a context ring holds every job the core can have in flight");
-static_assert(INTEL_GPU_MAX_VMS * 8 <= B_PAGE_SIZE, "fence slots");
+static_assert(INTEL_GPU_MAX_VMS * 8 <= INTEL_GPU_STARTED_OFFSET
+	&& INTEL_GPU_STARTED_OFFSET + INTEL_GPU_MAX_VMS * 8 <= B_PAGE_SIZE,
+	"fence and started slots");
 
 
 struct pending_request {
@@ -1074,7 +1076,28 @@ static int
 intel_vm_flush()
 {
 	// Every request starts with the PIPE_CONTROL that invalidates the TLB
-	// (emit_flush_rcs(EMIT_INVALIDATE)), as on Linux; nothing else to do.
+	// (emit_flush_rcs(EMIT_INVALIDATE)), as on Linux. Intel A (13 Dec
+	// 2026): an unmap also invalidates at once through the MMIO register,
+	// as Linux does when it unbinds (gt/intel_tlb.c mmio_invalidate_full():
+	// GEN8_RTCR = 1, wait for bit 0 to clear, 4 ms), so a page that left an
+	// address space is not read through a stale TLB entry by work that is
+	// already running. A parked GT has no TLB to clear
+	// (with_intel_gt_pm_if_awake()). The trace writes RTCR and BTCR = 1.
+	// With the GPU lock.
+	intel_gpu* gpu = sIntelGpu;
+	if (gpu == NULL || !gpu->kernel_on || !sAwake)
+		return 1;
+	intel_gpu_write(*gpu, INTEL_GEN8_RTCR, INTEL_GEN8_RTCR_INVALIDATE);
+	bigtime_t deadline = system_time() + 4000;
+	while ((intel_gpu_read(*gpu, INTEL_GEN8_RTCR)
+			& INTEL_GEN8_RTCR_INVALIDATE) != 0) {
+		if (system_time() > deadline) {
+			INTEL_GPU_LOG("rcs0 TLB invalidate timed out (RTCR 0x%08"
+				B_PRIx32 ")\n", intel_gpu_read(*gpu, INTEL_GEN8_RTCR));
+			break;
+		}
+		spin(10);
+	}
 	return 1;
 }
 
@@ -1194,6 +1217,60 @@ intel_dump(const char* why)
 	INTEL_KERNEL_LOG("%s: %" B_PRIu32 " requests pending, active slot %d, "
 		"last sequence %" B_PRIu64 "\n", why, sPendingCount,
 		sActive != NULL ? (int)sActive->slot : -1, sSequence);
+
+	// Intel A (13 Dec 2026): which request the engine is in, and what the
+	// GPU reads at the batch and at ACTHD through the context's PPGTT, so
+	// a dump tells a missing mapping (scratch: zeros) from a real batch.
+	intel_gpu_vm* vm = sActive;
+	if (vm == NULL && sPendingCount > 0)
+		vm = sPending[sPendingHead].vm;
+	if (vm == NULL)
+		return B_OK;
+	intel_gpu& gpu = *sIntelGpu;
+	volatile uint32* started = (volatile uint32*)((uint8*)intel_gpu_page(gpu,
+		INTEL_GPU_PAGE_FENCES) + INTEL_GPU_STARTED_OFFSET + vm->slot * 8);
+	INTEL_KERNEL_LOG("%s: slot %" B_PRIu32 " fence %" B_PRIu64 ", started %"
+		B_PRIu32 ", last request %" B_PRIu64 ", ring emit 0x%" B_PRIx32
+		" tail 0x%" B_PRIx32 "\n", why, vm->slot, vm_fence(vm), *started,
+		vm->last_seq, vm->emit, vm->tail);
+	const uint32 base = INTEL_RENDER_RING_BASE;
+	struct { const char* name; uint64 va; } points[] = {
+		{ "BBADDR", (uint64)intel_gpu_read(gpu, INTEL_RING_BBADDR_UDW(base))
+			<< 32 | intel_gpu_read(gpu, INTEL_RING_BBADDR(base)) },
+		{ "ACTHD", (uint64)intel_gpu_read(gpu, INTEL_RING_ACTHD_UDW(base))
+			<< 32 | intel_gpu_read(gpu, INTEL_RING_ACTHD(base)) },
+	};
+	for (size_t i = 0; i < B_COUNT_OF(points); i++) {
+		uint64 va = points[i].va & ~(uint64)3;
+		uint64 entries[4];
+		if (!intel_gpu_vm_walk(*vm, va, entries)) {
+			INTEL_KERNEL_LOG("%s: %s 0x%" B_PRIx64 " not in the tables\n",
+				why, points[i].name, va);
+			continue;
+		}
+		bool scratch = entries[3] == vm->scratch_entry[0];
+		INTEL_KERNEL_LOG("%s: %s 0x%" B_PRIx64 ": PML4E 0x%" B_PRIx64
+			" PDPE 0x%" B_PRIx64 " PDE 0x%" B_PRIx64 " PTE 0x%" B_PRIx64
+			"%s\n", why, points[i].name, va, entries[0], entries[1],
+			entries[2], entries[3], scratch ? " (scratch: reads zeros)" : "");
+		if (scratch || (entries[3] & INTEL_GEN8_PAGE_PRESENT) == 0)
+			continue;
+		void* cpu = NULL;
+		area_id area = map_physical_memory("intel gpu hang dump",
+			entries[3] & INTEL_GEN8_PTE_ADDRESS_MASK, B_PAGE_SIZE,
+			B_ANY_KERNEL_ADDRESS, B_KERNEL_READ_AREA, &cpu);
+		if (area < B_OK)
+			continue;
+		// eight dwords from the address, within the page
+		uint32 offset = (uint32)(va & (B_PAGE_SIZE - 1)) & ~31u;
+		const uint32* words = (const uint32*)((uint8*)cpu + offset);
+		INTEL_KERNEL_LOG("%s: %s +0x%03" B_PRIx32 ": %08" B_PRIx32 " %08"
+			B_PRIx32 " %08" B_PRIx32 " %08" B_PRIx32 " %08" B_PRIx32 " %08"
+			B_PRIx32 " %08" B_PRIx32 " %08" B_PRIx32 "\n", why,
+			points[i].name, offset, words[0], words[1], words[2], words[3],
+			words[4], words[5], words[6], words[7]);
+		delete_area(area);
+	}
 	return B_OK;
 }
 
