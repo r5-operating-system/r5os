@@ -9,6 +9,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Graphics: a picture scaled with smoothing keeps its red (#4787)
+
+- **Problem:** a `B_RGB32` bitmap drawn larger or smaller with `B_FILTER_BITMAP_BILINEAR` lost its red channel when app_server's Painter drew it on x86_64. It was found with the administrator prompt's dimmed desktop picture (#4784), which now blurs on the CPU instead.
+- **Cause:** R5's SSE2 version of the bilinear inner loop (`r5_bilinear_xloop_sse2()` in `distro/app_server/drawing/Painter/bitmap_painter/DrawBitmapBilinear.h`, from the AMD64 user-space step 9). It interleaves the left and right pixel as B0 B1 G0 G1 R0 R1 A0 A1, so a single `_mm_madd_epi16` already gives all four channels. The code also did a second multiply-add on the upper half, which is always zero, and joined the two with `_mm_unpacklo_epi64`. That left blue and green in place and put zeros in the red and alpha lanes. Red came out as 0 in every scaled pixel, for the top row and the bottom row alike.
+- **What changed:** the loop uses the single multiply-add for the top and bottom rows. The arithmetic is otherwise the same as Haiku's `ColorTypeRgb`/`DrawModeCopy` (`>> 16` for two rows, `>> 8` for a bitmap one row high).
+- **Skia (GPU and Skia raster):** checked by reading, no change. The bilinear paths there use Skia's `kLinear` sampling or the R5 shader's `sampleBilinear()` in `SkiaShaders.h`, which work on all four channels.
+- **Test:** `distro/tests/app_server/bilinear_red_test.cpp` (built by `scripts/build-stability-tests.sh`) draws a 4 x 4 red `B_RGB32` bitmap 8 times larger in B_OP_COPY, B_OP_OVER and B_OP_ALPHA, nearest and bilinear, into an offscreen bitmap and into a window (read back with `BScreen::GetBitmap()`). It prints each middle pixel and PASS when all are red.
+- **Limits:** not built, not run (the lead builds). Which path drew the window shows in the syslog (`gpu draw on` = Skia, `gpu draw off` = Painter). Offscreen bitmaps may take Painter or Skia's own offscreen path.
+
 ## 2026-12-13 - Command line: trash puts a symbolic link in the Trash (#3374)
 
 - **Problem:** `trash` on a symbolic link failed with "No such file or directory" when the link pointed into another volume, such as a link in the home folder to `/boot/system/bin/shutdown` (Haiku ticket #19042). `trash` took the volume from `dev_for_path()`, which follows the link, so it looked for a Trash on the read-only package volume.

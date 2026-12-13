@@ -57,9 +57,10 @@ r5_bilinear_xloop_sse2(const uint8* src, uint8* dst, const r5_filter_info* weigh
 		__m128i pixels = _mm_unpacklo_epi8(raw, zero);
 		__m128i right = _mm_srli_si128(pixels, 8);
 		__m128i left = _mm_unpacklo_epi64(pixels, zero);
-		__m128i low = _mm_madd_epi16(_mm_unpacklo_epi16(left, right), scale);
-		__m128i high = _mm_madd_epi16(_mm_unpackhi_epi16(left, right), scale);
-		__m128i sum = _mm_unpacklo_epi64(low, high);
+		// Interleaved as B0 B1 G0 G1 R0 R1 A0 A1, so one multiply-add
+		// gives all four channels, blue to alpha (#4787: the old code took
+		// only the lower two of them and read zero for red).
+		__m128i sum = _mm_madd_epi16(_mm_unpacklo_epi16(left, right), scale);
 
 		__m128i bottomSum = zero;
 		if (sourceHeight > 1) {
@@ -68,11 +69,8 @@ r5_bilinear_xloop_sse2(const uint8* src, uint8* dst, const r5_filter_info* weigh
 			__m128i bottomPixels = _mm_unpacklo_epi8(rawBottom, zero);
 			__m128i bottomRight = _mm_srli_si128(bottomPixels, 8);
 			__m128i bottomLeft = _mm_unpacklo_epi64(bottomPixels, zero);
-			__m128i bottomLow = _mm_madd_epi16(
+			bottomSum = _mm_madd_epi16(
 				_mm_unpacklo_epi16(bottomLeft, bottomRight), scale);
-			__m128i bottomHigh = _mm_madd_epi16(
-				_mm_unpackhi_epi16(bottomLeft, bottomRight), scale);
-			bottomSum = _mm_unpacklo_epi64(bottomLow, bottomHigh);
 		}
 
 		uint32 channel[3];
