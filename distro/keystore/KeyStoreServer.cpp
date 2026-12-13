@@ -15,6 +15,11 @@
 #include "KeyStoreCrypto.h"
 #include "OldKeyStoreWindow.h"
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "KeyStoreFormat.h"
+// SPDX-SnippetEnd
 
 #include <KeyStoreDefs.h>
 
@@ -294,6 +299,8 @@ KeyStoreServer::MessageReceived(BMessage* message)
 			reply.AddInt32("result", B_NOT_ALLOWED);
 			message->SendReply(&reply);
 		}
+		// #4699: a key the request carried.
+		r5_wipe_message_field(*message, "key");
 		return;
 	}
 // SPDX-SnippetEnd
@@ -438,11 +445,19 @@ KeyStoreServer::MessageReceived(BMessage* message)
 				secondaryIdentifierOptional = true;
 			}
 
-			BMessage keyMessage;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// #4699: the key goes into the reply as the application
+			// flattened it, straight from secure memory, as its last field.
+			KeyView key;
 			result = keyring->FindKey(identifier, secondaryIdentifier,
-				secondaryIdentifierOptional, &keyMessage);
-			if (result == B_OK)
-				reply.AddMessage("key", &keyMessage);
+				secondaryIdentifierOptional, &key);
+			if (result == B_OK) {
+				result = reply.AddData("key", B_MESSAGE_TYPE, key.flat,
+					key.flatSize, false);
+			}
+// SPDX-SnippetEnd
 
 			break;
 		}
@@ -459,34 +474,47 @@ KeyStoreServer::MessageReceived(BMessage* message)
 				break;
 			}
 
-			BMessage keyMessage;
-			result = keyring->FindKey(type, purpose, cookie, keyMessage);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			KeyView key;
+			result = keyring->FindKey(type, purpose, cookie, key);
 			if (result == B_OK) {
 				cookie++;
 				reply.AddUInt32("cookie", cookie);
-				reply.AddMessage("key", &keyMessage);
+				// #4699: last, so the reply does not grow after it.
+				result = reply.AddData("key", B_MESSAGE_TYPE, key.flat,
+					key.flatSize, false);
 			}
+// SPDX-SnippetEnd
 
 			break;
 		}
 
 		case KEY_STORE_ADD_KEY:
 		{
-			BMessage keyMessage;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// #4699: the key is kept as the application flattened it; only
+			// its identifiers, type and purpose are read from it.
+			const void* flatKey = NULL;
+			ssize_t flatSize = 0;
 			BString identifier;
-			if (message->FindMessage("key", &keyMessage) != B_OK
-				|| keyMessage.FindString("identifier", &identifier) != B_OK) {
+			BString secondaryIdentifier;
+			uint32 type;
+			uint32 purpose;
+			if (message->FindData("key", B_MESSAGE_TYPE, &flatKey, &flatSize)
+					!= B_OK || flatSize <= 0
+				|| r5_read_key_fields(flatKey, (size_t)flatSize, &identifier,
+					&secondaryIdentifier, type, purpose) != B_OK) {
 				result = B_BAD_VALUE;
 				break;
 			}
 
-			BString secondaryIdentifier;
-			if (keyMessage.FindString("secondaryIdentifier",
-					&secondaryIdentifier) != B_OK) {
-				secondaryIdentifier = "";
-			}
-
-			result = keyring->AddKey(identifier, secondaryIdentifier, keyMessage);
+			result = keyring->AddKey(identifier, secondaryIdentifier, type,
+				purpose, flatKey, (size_t)flatSize);
+// SPDX-SnippetEnd
 			if (result == B_OK)
 				_WriteKeyStoreDatabase();
 
@@ -495,15 +523,24 @@ KeyStoreServer::MessageReceived(BMessage* message)
 
 		case KEY_STORE_REMOVE_KEY:
 		{
-			BMessage keyMessage;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			const void* flatKey = NULL;
+			ssize_t flatSize = 0;
 			BString identifier;
-			if (message->FindMessage("key", &keyMessage) != B_OK
-				|| keyMessage.FindString("identifier", &identifier) != B_OK) {
+			uint32 type;
+			uint32 purpose;
+			if (message->FindData("key", B_MESSAGE_TYPE, &flatKey, &flatSize)
+					!= B_OK || flatSize <= 0
+				|| r5_read_key_fields(flatKey, (size_t)flatSize, &identifier,
+					NULL, type, purpose) != B_OK) {
 				result = B_BAD_VALUE;
 				break;
 			}
 
-			result = keyring->RemoveKey(identifier, keyMessage);
+			result = keyring->RemoveKey(identifier, flatKey, (size_t)flatSize);
+// SPDX-SnippetEnd
 			if (result == B_OK)
 				_WriteKeyStoreDatabase();
 
@@ -576,13 +613,19 @@ KeyStoreServer::MessageReceived(BMessage* message)
 
 		case KEY_STORE_SET_UNLOCK_KEY:
 		{
-			BMessage keyMessage;
-			if (message->FindMessage("key", &keyMessage) != B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			const void* flatKey = NULL;
+			ssize_t flatSize = 0;
+			if (message->FindData("key", B_MESSAGE_TYPE, &flatKey, &flatSize)
+					!= B_OK || flatSize <= 0) {
 				result = B_BAD_VALUE;
 				break;
 			}
 
-			result = keyring->SetUnlockKey(keyMessage);
+			result = keyring->SetUnlockKey(flatKey, (size_t)flatSize);
+// SPDX-SnippetEnd
 			if (result == B_OK)
 				_WriteKeyStoreDatabase();
 
@@ -616,23 +659,37 @@ KeyStoreServer::MessageReceived(BMessage* message)
 				break;
 
 			BString secondaryIdentifier = keyring->Name();
-			BMessage keyMessage = keyring->UnlockKey();
-			keyMessage.RemoveName("identifier");
-			keyMessage.AddString("identifier", kKeyringKeysIdentifier);
-			keyMessage.RemoveName("secondaryIdentifier");
-			keyMessage.AddString("secondaryIdentifier", secondaryIdentifier);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// #4699: the keyring's password key, relabelled in secure
+			// memory, without RemoveName()/AddString() moving the password
+			// around inside a BMessage.
+			BSecureBuffer masterEntry;
+			uint32 type = B_KEY_TYPE_GENERIC;
+			uint32 purpose = B_KEY_PURPOSE_GENERIC;
+			result = r5_retag_key(keyring->UnlockKey(), kKeyringKeysIdentifier,
+				secondaryIdentifier, masterEntry);
+			if (result == B_OK) {
+				result = r5_read_key_fields(masterEntry.Data(),
+					masterEntry.Size(), NULL, NULL, type, purpose);
+			}
+			if (result != B_OK)
+				break;
 
 			switch (message->what) {
 				case KEY_STORE_ADD_KEYRING_TO_MASTER:
 					result = fMasterKeyring->AddKey(kKeyringKeysIdentifier,
-						secondaryIdentifier, keyMessage);
+						secondaryIdentifier, type, purpose, masterEntry.Data(),
+						masterEntry.Size());
 					break;
 
 				case KEY_STORE_REMOVE_KEYRING_FROM_MASTER:
 					result = fMasterKeyring->RemoveKey(kKeyringKeysIdentifier,
-						keyMessage);
+						masterEntry.Data(), masterEntry.Size());
 					break;
 			}
+// SPDX-SnippetEnd
 
 			if (result == B_OK)
 				_WriteKeyStoreDatabase();
@@ -705,6 +762,16 @@ KeyStoreServer::MessageReceived(BMessage* message)
 
 		message->SendReply(&reply);
 	}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// #4699: the key in the reply and the one in the request, wiped where
+	// they lie before the messages are freed. What libbe copied to send the
+	// reply is outside the server's reach; the application has the key now.
+	r5_wipe_message(reply);
+	r5_wipe_message_field(*message, "key");
+// SPDX-SnippetEnd
 }
 
 
@@ -718,20 +785,38 @@ KeyStoreServer::_ReadKeyStoreDatabase()
 		return B_NOT_ALLOWED;
 	if (fMemoryOnly)
 		return B_OK;
+// SPDX-SnippetEnd
 
-	BMessage keystore;
-	status_t result = R5KeyStoreCrypto::ReadEncryptedDatabase(
-		fDatabasePath.String(), fKeyStoreId, fMasterKey, keystore);
-	if (result != B_OK) {
-		BSecureBuffer::WipeMessageField(keystore, "keyrings");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// #4699: the store is opened into secure memory and read as records;
+	// no BMessage holds its secrets.
+	BSecureBuffer payload;
+	uint32 version = 0;
+	status_t result = R5KeyStoreCrypto::ReadEncryptedStore(
+		fDatabasePath.String(), fKeyStoreId, fMasterKey, payload, &version);
+	if (result != B_OK)
 		return result;
-	}
 
-	result = _LoadKeyringsFromMessage(keystore);
-	// #4699: the keyrings without a password of their own are in the
-	// clear in this message.
-	BSecureBuffer::WipeMessageField(keystore, "keyrings");
-	return result;
+	result = _LoadKeyrings(payload);
+	payload.Clear();
+	if (result != B_OK || version == kR5KSStoreFormatVersion)
+		return result;
+
+	// A store from before #4699 (format 2): converted once, now. The new
+	// file is written beside the old one, read back and compared, and only
+	// then renamed over it. When that fails, the old file stays, the keys
+	// are used from memory, and the next save tries again.
+	result = _WriteKeyStoreDatabase();
+	if (result == B_OK) {
+		syslog(LOG_INFO, "keystore_server: key store converted to format %"
+			B_PRIu32, kR5KSStoreFormatVersion);
+	} else {
+		syslog(LOG_ERR, "keystore_server: key store not converted (%s); the "
+			"old file is kept", strerror(result));
+	}
+	return B_OK;
 // SPDX-SnippetEnd
 }
 
@@ -749,41 +834,19 @@ KeyStoreServer::_WriteKeyStoreDatabase()
 		return B_OK;
 // SPDX-SnippetEnd
 
-	BMessage keystore;
-	keystore.AddUInt32("format", kKeyStoreFormatVersion);
-
-	for (int32 i = 0; i < fKeyrings.CountItems(); i++) {
-		Keyring* keyring = fKeyrings.ItemAt(i);
-		if (keyring == NULL)
-			continue;
-
-		BMessage keyringData;
-		status_t result = keyring->WriteToMessage(keyringData);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		if (result != B_OK) {
-			BSecureBuffer::WipeMessageField(keyringData, "data");
-			BSecureBuffer::WipeMessageField(keystore, "keyrings");
-			return result;
-		}
-// SPDX-SnippetEnd
-
-		keystore.AddMessage("keyrings", &keyringData);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-		BSecureBuffer::WipeMessageField(keyringData, "data");
-// SPDX-SnippetEnd
+	// #4699: the keyrings as one R5KD payload in secure memory, sealed as
+	// an R5KS format 3 file that replaces the old one only once it has
+	// been read back.
+	BSecureBuffer payload;
+	status_t result = Keyring::WriteStore(fKeyrings, payload);
+	if (result == B_OK) {
+		result = R5KeyStoreCrypto::WriteEncryptedStore(fDatabasePath.String(),
+			fKeyStoreId, fMasterKey, payload);
 	}
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-	status_t result = R5KeyStoreCrypto::WriteEncryptedDatabase(
-		fDatabasePath.String(), fKeyStoreId, fMasterKey, keystore);
-	// #4699: the plaintext store is wiped after every write.
-	BSecureBuffer::WipeMessageField(keystore, "keyrings");
+	payload.Clear();
 	return result;
 // SPDX-SnippetEnd
 }
@@ -931,6 +994,8 @@ KeyStoreServer::_PortProxyLoop()
 		if (bytesRead > 0 && buffer != NULL) {
 			BMessage msg;
 			if (msg.Unflatten(buffer, bytesRead) == B_OK) {
+				// #4699: a request can carry a key to save.
+				BSecureBuffer::WipeMemory(buffer, (size_t)bytesRead);
 				free(buffer);
 				buffer = NULL;
 
@@ -960,6 +1025,8 @@ KeyStoreServer::_PortProxyLoop()
 				} else if (msg.IsSourceWaiting()) {
 					msg.SendReply(B_NO_REPLY);
 				}
+				// #4699: the proxy's copy, wiped where it lies.
+				r5_wipe_message(msg);
 				continue;
 			}
 		}
@@ -970,6 +1037,9 @@ KeyStoreServer::_PortProxyLoop()
 				B_RELATIVE_TIMEOUT, 5000000);
 		} while (writeErr == B_INTERRUPTED);
 		(void)writeErr;
+		// #4699: wiped like the copy above.
+		if (buffer != NULL && bytesRead > 0)
+			BSecureBuffer::WipeMemory(buffer, (size_t)bytesRead);
 		free(buffer);
 	}
 }
@@ -1265,34 +1335,54 @@ KeyStoreServer::_UnlockKeyring(Keyring& keyring)
 
 	// If we are accessing a keyring that has been added to master access we
 	// get the key from the master keyring and unlock with that.
-	BMessage keyMessage;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// #4699: the key is copied from secure memory to secure memory.
+	BSecureBuffer unlockKey;
 	if (&keyring != fMasterKeyring && fMasterKeyring->IsUnlocked()) {
+		KeyView masterEntry;
 		if (fMasterKeyring->FindKey(kKeyringKeysIdentifier, keyring.Name(),
-				false, &keyMessage) == B_OK) {
+				false, &masterEntry) == B_OK
+			&& unlockKey.SetTo(masterEntry.flat, masterEntry.flatSize)
+				== B_OK) {
 			// We found a key for this keyring, try to unlock with it.
-			if (keyring.Unlock(&keyMessage) == B_OK)
+			if (keyring.Unlock(&unlockKey) == B_OK)
 				return B_OK;
 		}
 	}
 
 	// No key, we need to request one from the user.
-	status_t result = _RequestKey(keyring.Name(), keyMessage);
+	status_t result = _RequestKey(keyring.Name(), unlockKey);
 	if (result != B_OK)
 		return result;
 
-	return keyring.Unlock(&keyMessage);
+	return keyring.Unlock(&unlockKey);
+// SPDX-SnippetEnd
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
-KeyStoreServer::_RequestKey(const BString& keyringName, BMessage& keyMessage)
+KeyStoreServer::_RequestKey(const BString& keyringName,
+	BSecureBuffer& unlockKey)
 {
 	KeyRequestWindow* requestWindow = new(std::nothrow) KeyRequestWindow();
 	if (requestWindow == NULL)
 		return B_NO_MEMORY;
 
-	return requestWindow->RequestKey(keyringName, keyMessage);
+	// #4699: the typed password leaves the window's key message for secure
+	// memory at once, and the message is wiped where it lies.
+	BMessage keyMessage;
+	status_t result = requestWindow->RequestKey(keyringName, keyMessage);
+	if (result == B_OK)
+		result = r5_flatten_secure(keyMessage, unlockKey);
+	r5_wipe_message(keyMessage);
+	return result;
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -1438,33 +1528,26 @@ KeyStoreServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 }
 
 
+/*!	#4699: the keyrings of a store payload, in the key store's own format
+	or (from before #4699) a flattened BMessage, which is converted as it is
+	read.
+*/
 status_t
-KeyStoreServer::_LoadKeyringsFromMessage(const BMessage& keystore)
+KeyStoreServer::_LoadKeyrings(const BSecureBuffer& payload)
 {
 	fKeyrings.MakeEmpty();
 	fMasterKeyring = NULL;
 
-	int32 index = 0;
-	BMessage keyringData;
-	while (keystore.FindMessage("keyrings", index++, &keyringData) == B_OK) {
-		Keyring* keyring = new(std::nothrow) Keyring();
-		if (keyring == NULL)
-			return B_NO_MEMORY;
-
-		status_t result = keyring->ReadFromMessage(keyringData);
-		// #4699: FindMessage() replaces keyringData without wiping it.
-		BSecureBuffer::WipeMessageField(keyringData, "data");
-		if (result != B_OK) {
-			delete keyring;
-			continue;
-		}
-
-		if (strcmp(keyring->Name(), kMasterKeyringName) == 0)
-			fMasterKeyring = keyring;
-
-		fKeyrings.BinaryInsert(keyring, &Keyring::Compare);
+	status_t result = Keyring::ReadStore(payload.Data(), payload.Size(),
+		fKeyrings);
+	if (result != B_OK) {
+		fKeyrings.MakeEmpty();
+		return result;
 	}
 
+	BString masterName(kMasterKeyringName);
+	fMasterKeyring = fKeyrings.BinarySearchByKey(masterName,
+		&Keyring::Compare);
 	if (fMasterKeyring == NULL) {
 		fMasterKeyring = new(std::nothrow) Keyring(kMasterKeyringName);
 		if (fMasterKeyring == NULL)
@@ -1477,23 +1560,11 @@ KeyStoreServer::_LoadKeyringsFromMessage(const BMessage& keystore)
 
 
 status_t
-KeyStoreServer::_MergeKeyringsFromMessage(const BMessage& oldKeystore)
+KeyStoreServer::_MergeKeyrings(KeyringList& oldKeyrings)
 {
-	int32 index = 0;
-	BMessage keyringData;
-	while (oldKeystore.FindMessage("keyrings", index++, &keyringData) == B_OK) {
-		Keyring* oldRing = new(std::nothrow) Keyring();
-		if (oldRing == NULL)
-			return B_NO_MEMORY;
-
-		status_t readStatus = oldRing->ReadFromMessage(keyringData);
-		// #4699: FindMessage() replaces keyringData without wiping it.
-		BSecureBuffer::WipeMessageField(keyringData, "data");
-		if (readStatus != B_OK) {
-			delete oldRing;
-			continue;
-		}
-
+	// #4699: the old store's keyrings are read like the current ones; each
+	// is taken out of oldKeyrings here and either kept or deleted.
+	while (Keyring* oldRing = oldKeyrings.RemoveItemAt(0)) {
 		Keyring* existing = _FindKeyring(oldRing->Name());
 		if (existing == NULL) {
 			fKeyrings.BinaryInsert(oldRing, &Keyring::Compare);
@@ -1507,18 +1578,13 @@ KeyStoreServer::_MergeKeyringsFromMessage(const BMessage& oldKeystore)
 			if (!existing->IsUnlocked())
 				existing->Unlock(NULL);
 			uint32 cookie = 0;
-			BMessage keyMsg;
+			KeyView key;
 			while (oldRing->FindKey(B_KEY_TYPE_ANY, B_KEY_PURPOSE_ANY,
-					cookie, keyMsg) == B_OK) {
+					cookie, key) == B_OK) {
 				cookie++;
-				BString identifier;
-				BString secondary;
-				if (keyMsg.FindString("identifier", &identifier) == B_OK) {
-					keyMsg.FindString("secondaryIdentifier", &secondary);
-					existing->AddKey(identifier, secondary, keyMsg);
-				}
-				// #4699: the key's secret, before keyMsg is reused.
-				BSecureBuffer::WipeMessageField(keyMsg, "data");
+				// #4699: record to record, in secure memory.
+				existing->AddKey(key.identifier, key.secondaryIdentifier,
+					key.type, key.purpose, key.flat, key.flatSize);
 			}
 			uint32 appCookie = 0;
 			BString sig;
@@ -1544,7 +1610,7 @@ KeyStoreServer::_MergeKeyringsFromMessage(const BMessage& oldKeystore)
 		if (oldRing->HasUnlockKey() && !existing->HasUnlockKey()) {
 			if (!existing->IsUnlocked())
 				existing->Unlock(NULL);
-			BMessage probe;
+			KeyView probe;
 			if (existing->FindKey(B_KEY_TYPE_ANY, B_KEY_PURPOSE_ANY, 0, probe)
 					== B_ENTRY_NOT_FOUND) {
 				bool isMaster = (existing == fMasterKeyring);
@@ -1647,21 +1713,26 @@ KeyStoreServer::_UnlockWithKek(const BSecureBuffer& kek,
 				bool needBackup = R5KeyStoreCrypto::IsEncryptedDatabase(
 					legacyData, legacySize);
 				if (!needBackup && legacySize > 0) {
-					BMessage legacyMsg;
-					BMemoryIO legacyIo(legacyData, legacySize);
-					if (legacyMsg.Unflatten(&legacyIo) == B_OK) {
-						status_t loadStatus
-							= _LoadKeyringsFromMessage(legacyMsg);
-						BSecureBuffer::WipeMessageField(legacyMsg,
-							"keyrings");
-						if (loadStatus != B_OK) {
-							BSecureBuffer::WipeMemory(legacyData, legacySize);
-							free(legacyData);
-							_LockStore();
-							return loadStatus;
-						}
-					} else {
+					// #4699: the plaintext store, read as records and
+					// written below in the new format.
+					BSecureBuffer legacyPayload;
+					status_t loadStatus = legacyPayload.SetTo(legacyData,
+						legacySize);
+					if (loadStatus == B_OK
+						&& r5_is_plain_flat_message(legacyData, legacySize))
+						loadStatus = _LoadKeyrings(legacyPayload);
+					else if (loadStatus == B_OK)
+						loadStatus = B_BAD_DATA;
+					legacyPayload.Clear();
+					if (loadStatus == B_BAD_DATA) {
+						fKeyrings.MakeEmpty();
+						fMasterKeyring = NULL;
 						needBackup = true;
+					} else if (loadStatus != B_OK) {
+						BSecureBuffer::WipeMemory(legacyData, legacySize);
+						free(legacyData);
+						_LockStore();
+						return loadStatus;
 					}
 				}
 				BSecureBuffer::WipeMemory(legacyData, legacySize);
@@ -1777,6 +1848,17 @@ KeyStoreServer::_UnlockInMemory()
 }
 
 
+/*!	#4699, a stuck looper: Login asks for this lock (the admin port thread
+	takes the looper lock) before it asks keystore_server to quit. If the
+	looper is stuck, for example in a keyring password window, the request
+	times out and Login stops the team with kill_team(). There is on purpose
+	no second way in that skips the looper lock: it would wipe the buffers
+	while the looper may still read them. A killed team leaves nothing to
+	find either: every secret here lives in BSecureBuffers, locked out of
+	the swap file where mlock() is allowed, and the kernel gives every new
+	mapping of another program cleared pages (vm_soft_fault(),
+	VM_PAGE_ALLOC_CLEAR).
+*/
 void
 KeyStoreServer::_LockStore()
 {
@@ -1901,19 +1983,22 @@ KeyStoreServer::RecoverOldKeyStore(const char* oldPassword)
 			continue;
 		}
 
-		BMessage oldKeystore;
-		status = R5KeyStoreCrypto::ReadEncryptedDatabase(dbPath.String(),
-			oldKeystoreId, oldMasterKey, oldKeystore);
+		// #4699: an old store of format 2 or 3, read into secure memory.
+		BSecureBuffer oldPayload;
+		status = R5KeyStoreCrypto::ReadEncryptedStore(dbPath.String(),
+			oldKeystoreId, oldMasterKey, oldPayload);
 		oldMasterKey.Clear();
 		if (status != B_OK) {
-			BSecureBuffer::WipeMessageField(oldKeystore, "keyrings");
 			lastError = status;
 			continue;
 		}
 
-		status = _MergeKeyringsFromMessage(oldKeystore);
-		// #4699: the old store's plaintext.
-		BSecureBuffer::WipeMessageField(oldKeystore, "keyrings");
+		KeyringList oldKeyrings(20);
+		status = Keyring::ReadStore(oldPayload.Data(), oldPayload.Size(),
+			oldKeyrings);
+		oldPayload.Clear();
+		if (status == B_OK)
+			status = _MergeKeyrings(oldKeyrings);
 		if (status != B_OK) {
 			lastError = status;
 			continue;

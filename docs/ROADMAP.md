@@ -75,7 +75,7 @@ The order is impact, not ticket number. `[x]` is done and tested where it is mea
    - [x] The image has no Haiku system repository, so Software Update cannot replace R5's system with plain Haiku (#4570). Built and checked in the image; not booted.
    - [ ] Step 0: report (Windows from the boot loader, R5 versions above Haiku's, what SoftwareUpdater offers, NTFS hibernation and BitLocker checks).
    - [ ] Step 1: R5's own package repository on GitHub Pages (deployed by GitHub Actions), the last 3 builds; an R5 domain on top later.
-   - [ ] Step 2: the Software update page in Settings (System), per change, Installed list, "Go back to before <date>".
+   - [ ] Step 2: the Software update page in Settings (under About R5 since 13 Dec 2026, owner), per change, Installed list, "Go back to before <date>". A first version (per package, not yet per change in user language) was built on 13 Dec 2026; not run yet.
    - [ ] Step 3: the installer: erase the disk (from air/OS), the read-only live stick, language, keyboard and Wi-Fi carried over.
    - [ ] Step 4: the installer next to Windows: the checks, `ntfsresize` (GPL-2.0-or-later, a separate program), 64 GB suggested, the backup tick.
    - [ ] Step 5: the boot menu with "R5 Operating System", "Windows", the previous state and Safe mode.

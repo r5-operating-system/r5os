@@ -65,7 +65,7 @@ What follows from that choice:
 
 **Chosen: the X1 fetches over HTTPS; nothing on the X1 listens** (owner, 8 Dec 2026).
 
-- **Channel address.** One settings file on the X1, `/boot/system/settings/r5-update/channel`, holds the channel URL, the pinned certificate of our server and the public key that signs the list. No file: the service uses the product channel (later), and today does nothing. The Software update page will show the channel; only an administrator changes it.
+- **Channel address.** One settings file on the X1, `/boot/system/settings/r5-update/channel`, holds the channel URL, the pinned certificate of our server and the public key that signs the list. No file: the service uses the product channel (later), and today does nothing. The Software update page (Settings, About R5, 13 Dec 2026) shows the channel; only an administrator switches it on or off (`channel` ↔ `channel.off`, `r5_update_set_channel()`).
 - **How the X1 finds our machine.** The channel URL names our machine. A `.local` name of the Windows machine or its address both work, because the X1 resolves names, not WSL. The server runs on Windows (below), so WSL's NAT network does not matter. Chosen (owner, 11 Dec 2026): the `.local` name (`<computer name>.local`, `x1-channel.py`'s default since then), so a new address from the router changes nothing on the X1. R5 resolves `.local` names through mDNS in `getaddrinfo()` (`distro/rest/src/system/libnetwork/netresolv/net/getaddrinfo.c`), which `BUrlRequest` uses; Windows answers mDNS on the private and the public profile. Not yet tried from the X1. If it does not resolve: `serve --host <address>` and copy the channel file again. The certificate is pinned whole, so its name never has to match.
 - **Trust.** Two separate checks, so neither alone is enough:
   1. TLS to our server with a pinned self-signed certificate (no public CA for a LAN machine).
@@ -167,7 +167,7 @@ Step 5 can start with steps 1 to 3 only; until step 4 lands, a network failure o
 
 1. Write one stick from the current `main` with `scripts/write-stick.py` (the normal anyboot ISO).
 2. F12, start the stick, Try R5. Check that the internal NVMe disk shows in DriveSetup and that Wi-Fi joins the home network and gets an address.
-3. Installer, "Erase this disk". **This erases the whole internal disk**: Windows, Lenovo's recovery partition and every file on it. The installer then makes R5 plus its 6 GB recovery partition (`INSTALLER.md`, section 16; recovery holds the installed build, the update service does not refresh it yet, step 4). Installing next to Windows is not finished (the partition shrink is open), so it is not the path here. Windows' licence stays in the firmware.
+3. Installer, "Erase this disk". **This erases the whole internal disk**: Windows, Lenovo's recovery partition and every file on it. The installer then makes R5 plus its 6 GB recovery partition (`INSTALLER.md`, section 16; recovery holds the installed build; in the test channel the update service copies a build there only on `sudo r5update recovery`, step 4 of 13 Dec 2026). Installing next to Windows is not finished (the partition shrink is open), so it is not the path here. Windows' licence stays in the firmware.
 4. Start from the internal disk, sign in, set the administrator password, join Wi-Fi.
 
 **Turn on the test channel (main volume):**
@@ -216,6 +216,38 @@ qemu-system-x86_64 -name R5-x1-update -machine q35,accel=kvm -cpu host -m 4096 -
 
 Fails to watch for: "The channel file is not owned by the system" (plant), "logs not sent" with a 403 (the planted key is not trusted: run `plant` again), "EFI loader not updated" (the GPT disk has no or a broken EFI system partition; `make_gpt_disk()` before 11 Dec 2026 made a FAT that claimed the whole disk, which Haiku's FAT refuses with "sectors past end of vol"), "no boot counter on this computer" (the start was not through OVMF). When the run is done: delete `~/x1-qemu` and keep only `generated/boot-x1-<n>/`.
 
+## QEMU test of step 4 and the Software update page (13 Dec 2026)
+
+Not run yet. The lead's test after the round trip above, on the same `~/x1-qemu` set-up, with one more partition: a recovery partition made from a second copy of A.
+
+In WSL, after build A (before `make_gpt_disk()`):
+
+```
+cp ~/x1-qemu/a.img ~/x1-qemu/rec.img
+```
+
+On Windows: `py scripts\x1-channel.py plant /home/nickr/x1-qemu/a.img` (as before) and `py scripts\x1-channel.py plant-recovery /home/nickr/x1-qemu/rec.img`. Then in WSL the disk with three partitions (the same line as above, with `recovery=`):
+
+```
+python3 -c "import importlib.util as u; s=u.spec_from_file_location('st','qemu-stability-tests.py'); m=u.module_from_spec(s); s.loader.exec_module(m); m.make_gpt_disk('$HOME/x1-qemu/a.img','$HOME/x1-qemu/a-loader.efi','$HOME/x1-qemu/gpt.img',recovery='$HOME/x1-qemu/rec.img')"
+```
+
+and the same QEMU line. Then:
+
+| Step | Do | Look for |
+|---|---|---|
+| R1. The page | Sign in, set the first password. Settings, About R5 | Five rows under About R5 with Software update last, its SoftwareUpdater icon without a wrench and a lock badge; search "update" finds it. The page is gray. Installed "R5 … • Build …", Channel "Test channel, https://…" with "Test channel" ticked, Last check moves every 30 s. Nothing scrolls at 1030 by 610 except the two lists |
+| R2. Lock | Open the lock | "Check now" and "Test channel" turn on; "Install and restart" stays off (test channel); "Go back…" stays off until a state is chosen |
+| R3. Install | Build B, `publish` | Available shows "Build …: n changed packages, … MB" with each package and size while it downloads, then the computer restarts (test channel, as before) |
+| R4. Recovery | After the restart, Terminal: `sudo r5update recovery`, then `r5update status` after a minute | Syslog "copying build <B> to the recovery partition", "recovery: build <B>, n package(s) copied"; status "recovery: build <B>, n package(s) copied". `ls /` shows no `/r5-update-recovery` afterwards. A second `sudo r5update recovery`: "build <B>, already there" |
+| R5. Recovery holds B | Restart, Advanced options, "R5 Operating System, recovery…" | Recovery starts (its own screens); in its Terminal `pkgman list -i haiku` or `ls -l /boot/system/packages` shows B's file names (`haiku-<B>.hpkg` or the list's), and no `state_*` folder in `administrative`. Restart into R5 |
+| R6. Installed tab | Settings, Software update, Installed | One row per `state_…` with date, "haiku, …" and size; choose the newest; the button reads "Go back to before <date>…" |
+| R7. Go back | Click it; the alert has Cancel as the default; choose "Go back and restart" | Syslog "went back to state_…: n package(s), old state state_…", "boot counter armed", "restarting"; after the restart "start reached Sign in: new", "new start confirmed"; `r5update status` running "none" (an earlier set), installed <B>; the channel does not install B again (no "downloaded" lines) |
+| R8. Channel switch | Untick "Test channel" | `ls /boot/system/settings/r5-update` shows `channel.off` and no `channel`; Channel reads "Test channel, off", Last check stops; tick it again and the checks resume |
+| R9. Standard account | Lock closed (or a standard account): `r5update install`, `r5update channel off`, `r5update back state_…` without sudo | Each says "only an administrator can do that"; nothing changes |
+
+Fails to watch for: "The recovery partition is mounted" (something mounted it by hand), "has no recovery system" (`plant-recovery` was not run on `rec.img`), "No space left on device" (the copy of A is nearly full: make `rec.img` from a larger image or note it), "recovery not changed: … not installed by the update service" (R4 before an install by the service, which is right). Not covered by QEMU: a product channel (state `ready` and "Install and restart" need a channel that is not the test channel; the product site has no build yet).
+
 ## Found on the way
 
 - **Every R5 image starts the SSH server.** `network/services` from Haiku has `service ssh` on (`haiku/data/settings/network/services:9`, put in the image by `haiku/build/jam/images/definitions/minimum:429`), while the Discovery page's Defaults turn SSH off (`distro/settings/DiscoveryModule.cpp:1046`). Once the first-boot step has made host keys (`docs/changelog/2026-W49.md:682`), port 22 is open on every install and on the live stick, whose account has an empty password. Whether password login is accepted depends on the package's `sshd_config`, which was not read here. This is a product question apart from the X1 plan.
@@ -260,6 +292,12 @@ Fails to watch for: "The channel file is not owned by the system" (plant), "logs
 
 22. **How the X1 finds our machine:** by its `.local` name, not a fixed address in the router (recommended was the fixed address; the `.local` path is untested from the X1).
 
+## Owner's answers (13 Dec 2026, PR #5364)
+
+23. **Recovery in the test channel:** copied only on request (`sudo r5update recovery`), never by itself; outside the test channel after every confirmed new start. A test build can reach Sign in with its network broken, and recovery is the way back then.
+24. **About R5 overview:** no card for Software update; the page is only in the list under About R5.
+25. **Product channel switch:** not on the Software update page yet.
+
 ## Built
 
 **Where it stands (11 Dec 2026).** Steps 1 to 3 are on `main` and compiled in every whole build since 8 Dec 2026 (the lead's QEMU builds w19 and w20, the Alpha 1 builds). What ran: the lead's w19 QEMU run (the transaction failed with "Name in use", fixed) and w20 (a real update of 7 packages, the old ones in `state_<date>`, the restart and "new start confirmed"; then `update_service` crashed while sending the logs, and the EFI loader step failed with "the disk of /boot is not known"; both fixed on 8 Dec 2026, CHANGELOG "fixes from the w20 QEMU run"). The lead's QEMU run of 11 Dec 2026 (below) passed the log upload, the boot counter in OVMF and a forced failed start; the loader copy has still not run. Nothing of the updater has run on the X1. The test that closes this is "QEMU test of the round trip" above; then step 5.
@@ -278,6 +316,8 @@ Fails to watch for: "The channel file is not owned by the system" (plant), "logs
 
 **Step 1 faults found by the lead's first QEMU run (8 Dec 2026, fixed; in every build since, rerun in w20).** (1) `publish` took the package name from the file name up to the first `-`, which gave `archive_formats.hpkg` for the jam build's unversioned files, and the service required `<name>-` at the start of every file name: the list was refused. `publish` now strips `.hpkg` first and checks the name; the service accepts `<name>.hpkg` and `<name>-….hpkg`; the new file gets a name of its own (`docs/LIBR5.md`, "Update service", point 5; the first try, the installed file name, was refused by packagefs with "Name in use" in the lead's w19 QEMU run). A build whose transaction failed was downloaded again every 30 seconds; it is now skipped until the channel has another build id. (2) The build-lock path (fixed in step 3). (3) `publish` signed `~/r5os/x1-channel/…` inside single quotes, so `~` was not expanded; it now passes the full WSL path. Also: the server Jamfile linked `libshared.a` with grist (it is the `shared` target), and the security host test had no `Message.h` since `BSecureBuffer::WipeMessageField()`.
 
+**Step 4 and the Software update page (13 Dec 2026; compiled nowhere, not run).** `r5_update_install_offline()` in libr5update (`distro/update/lib/OfflineInstall.cpp`), the recovery copy in the service (`distro/update/server/Recovery.cpp`; the partition search shared with the loader copy as `find_boot_disk_partitions()`), the signed list of the installed build kept as `installed-list`, the requests `R5_UPDATE_INSTALL`, `R5_UPDATE_GET_HISTORY`, `R5_UPDATE_GO_BACK`, `R5_UPDATE_SET_CHANNEL` and `R5_UPDATE_REFRESH_RECOVERY` with their C calls and `r5update` commands, the state `ready` (outside the test channel a build waits for "Install and restart"), and the Settings page `settings_softwareupdate` under About R5 (`docs/SETTINGS.md`). For QEMU: `make_gpt_disk(recovery=...)` and `x1-channel.py plant-recovery`. The test is "QEMU test of step 4 and the Software update page" above.
+
 ## For the recovery partition (`INSTALLER.md`, section 16)
 
 Three small interfaces, so the recovery child does not reach into the update service:
@@ -285,9 +325,9 @@ Three small interfaces, so the recovery child does not reach into the update ser
 | Need | Interface | Step |
 |---|---|---|
 | Start recovery after two failed starts | The boot counter's EFI variable `R5BootTry` (`docs/BOOT-TRY.md`): `r5_boot_try_next()` in `r5_boot_try.h` answers `R5_BOOT_TRY_START_RECOVERY` after two failed starts; the loader's `r5_apply_boot_try()` (`distro/kernel/src/system/boot/loader/main.cpp`) starts the fall-back state there today and is the one place to start recovery instead. C calls in `<R5Update.h>`: `r5_update_get_boot_try()`, `r5_update_arm_boot_try()`, `r5_update_confirm_boot_try()` | 2 (built) |
-| Refresh the recovery build after a confirmed start | A request on the update service's admin port (`r5_admin_send()`), with a C call in `<R5Update.h>` | 4 |
-| Write a build to another volume | `r5_update_install_offline()` in `<R5Update.h>` | 4 |
+| Refresh the recovery build after a confirmed start | `R5_UPDATE_REFRESH_RECOVERY` on the update service's admin port (`r5_admin_send()`), C call `r5_update_refresh_recovery()` in `<R5Update.h>`; outside the test channel the service does it by itself after every confirmed new start, in the test channel only on request (owner, 13 Dec 2026, answer 23) | 4 (built 13 Dec 2026) |
+| Write a build to another volume | `r5_update_install_offline()` in `<R5Update.h>` | 4 (built 13 Dec 2026) |
 
-Today the service already answers `R5_UPDATE_GET_STATUS` and `R5_UPDATE_STARTED` (`docs/LIBR5.md`, "Update service").
+The service answers `R5_UPDATE_GET_STATUS` and `R5_UPDATE_STARTED`, and since 13 Dec 2026 also `R5_UPDATE_INSTALL`, `R5_UPDATE_GET_HISTORY`, `R5_UPDATE_GO_BACK`, `R5_UPDATE_SET_CHANNEL` and `R5_UPDATE_REFRESH_RECOVERY` (`docs/LIBR5.md`, "Update service"). Recovery's own Restore (`RecoveryActions.cpp`, still a stub) is the next user of `r5_update_install_offline()`; it needs the R5 volume mounted read-write, which the Recovery app does not do yet.
 
 Decided by the owner (8 Dec 2026): a start counts when Sign in appears, in the test channel too, so a fall-back start with our server off is confirmed and does not lead to recovery (`docs/BOOT-TRY.md`, "Limits").

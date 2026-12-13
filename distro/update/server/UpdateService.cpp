@@ -30,6 +30,7 @@
 #include <Message.h>
 #include <Roster.h>
 #include <Server.h>
+#include <StringList.h>
 
 #include <R5Admin.h>
 #include <R5Update.h>
@@ -41,6 +42,7 @@
 #include "Install.h"
 #include "Loader.h"
 #include "LogUpload.h"
+#include "Recovery.h"
 
 
 static const char* const kSettingsDirectory = "/boot/system/settings/r5-update";
@@ -62,7 +64,8 @@ struct UpdateState {
 		build(0),
 		pending(false),
 		runningBuild(0),
-		fallbackBuild(0)
+		fallbackBuild(0),
+		nextBuild(0)
 	{
 	}
 
@@ -92,6 +95,10 @@ struct UpdateState {
 		runningBuild = archive.GetInt32("running build", pending ? 0 : build);
 		fallbackBuildId = archive.GetString("fallback build id", "");
 		fallbackBuild = archive.GetInt32("fallback build", 0);
+		// Since 13 Dec 2026; before, a confirmed new start ran the build
+		// installed last.
+		nextBuildId = archive.GetString("next build id", buildId.String());
+		nextBuild = archive.GetInt32("next build", build);
 		return B_OK;
 	}
 
@@ -106,6 +113,8 @@ struct UpdateState {
 		archive.AddInt32("running build", runningBuild);
 		archive.AddString("fallback build id", fallbackBuildId);
 		archive.AddInt32("fallback build", fallbackBuild);
+		archive.AddString("next build id", nextBuildId);
+		archive.AddInt32("next build", nextBuild);
 		BMallocIO data;
 		status_t status = archive.Flatten(&data);
 		if (status != B_OK)
@@ -129,6 +138,11 @@ struct UpdateState {
 	int32		fallbackBuild;
 		// the build that ran when the last one was installed: the one the
 		// loader falls back to
+	BString		nextBuildId;
+	int32		nextBuild;
+		// what runs when the pending start is confirmed in the newest
+		// state: the build installed last, or none after "Go back to
+		// before <date>" (13 Dec 2026)
 };
 
 
@@ -180,6 +194,11 @@ private:
 			void				_Started(const ChannelSettings* settings);
 			void				_SendLogs(const ChannelSettings& settings);
 			void				_ConfirmStart(const ChannelSettings* settings);
+			void				_GoBack(const BString& stateName);
+			void				_RefreshRecovery();
+			void				_ArmAndRestart(const BString& fallbackState);
+			void				_SetReady(const ChannelList* list,
+									const UpdatePlan* plan);
 
 			void				_SetState(const char* state,
 									const char* error = NULL);
@@ -207,6 +226,11 @@ private:
 
 			UpdateState			fUpdateState;
 
+			// Requests for the worker (13 Dec 2026), under fLock.
+			bool				fInstallRequested;
+			BString				fGoBackState;
+			bool				fRecoveryRequested;
+
 			// The status, under fLock.
 			BString				fStatusState;
 			BString				fStatusError;
@@ -215,6 +239,15 @@ private:
 			bigtime_t			fStatusLastCheck;
 			BString				fStatusLogKey;
 			bool				fStatusConfirmed;
+			BString				fReadyBuildId;
+			int32				fReadyBuild;
+			BMessage			fReadyPackages;
+				// "package" and "package size", as the status sends them
+			bool				fReadyWaits;
+				// a build of a channel that is not the test channel, ready
+				// for "Install and restart"
+			BString				fRecoveryText;
+			bigtime_t			fRecoveryTime;
 };
 
 
@@ -230,10 +263,15 @@ UpdateService::UpdateService(status_t* error)
 	fStartedHandled(false),
 	fLogsPending(false),
 	fNewestStarted(false),
+	fInstallRequested(false),
+	fRecoveryRequested(false),
 	fStatusState(R5_UPDATE_STATE_OFF),
 	fStatusTest(false),
 	fStatusLastCheck(0),
-	fStatusConfirmed(false)
+	fStatusConfirmed(false),
+	fReadyBuild(0),
+	fReadyWaits(false),
+	fRecoveryTime(0)
 {
 }
 
@@ -356,6 +394,125 @@ UpdateService::_HandleAdmin(BMessage* request, const r5_admin_sender& sender,
 			if (!fRunningState.IsEmpty())
 				reply->AddString("package state", fRunningState);
 			reply->AddBool("confirmed", fStatusConfirmed);
+
+			// Since 13 Dec 2026 (the Software update page).
+			bool on = access(R5_UPDATE_CHANNEL_FILE, F_OK) == 0;
+			bool off = access(R5_UPDATE_CHANNEL_OFF_FILE, F_OK) == 0;
+			reply->AddString("channel file", on ? "on" : off ? "off" : "none");
+			if (!on && off) {
+				ChannelSettings offSettings;
+				BString offError;
+				if (load_channel_settings(R5_UPDATE_CHANNEL_OFF_FILE,
+						offSettings, offError) == B_OK) {
+					reply->AddBool("off test", offSettings.test);
+					reply->AddString("off channel", offSettings.url);
+				}
+			}
+			if (!fReadyBuildId.IsEmpty()) {
+				reply->AddInt32("ready build", fReadyBuild);
+				reply->AddString("ready build id", fReadyBuildId);
+				const char* name;
+				for (int32 i = 0; fReadyPackages.FindString("package", i,
+						&name) == B_OK; i++) {
+					reply->AddString("package", name);
+					reply->AddInt64("package size",
+						fReadyPackages.GetInt64("package size", i, 0));
+				}
+			}
+			if (!fRecoveryText.IsEmpty())
+				reply->AddString("recovery", fRecoveryText);
+			reply->AddInt64("recovery time", fRecoveryTime);
+			return;
+		}
+
+		case R5_UPDATE_GET_HISTORY:
+		{
+			BString error;
+			status_t status = get_history(*reply, error);
+			reply->AddInt32("status", status);
+			if (status != B_OK)
+				reply->AddString("error", error);
+			return;
+		}
+
+		case R5_UPDATE_INSTALL:
+		{
+			if (!r5_admin_sender_elevated(sender)) {
+				reply->AddInt32("status", B_NOT_ALLOWED);
+				return;
+			}
+			BAutolock _(fLock);
+			if (!fReadyWaits || fReadyBuildId.IsEmpty()) {
+				reply->AddInt32("status", B_ENTRY_NOT_FOUND);
+				return;
+			}
+			fInstallRequested = true;
+			release_sem(fWakeSem);
+			reply->AddInt32("status", B_OK);
+			return;
+		}
+
+		case R5_UPDATE_GO_BACK:
+		{
+			if (!r5_admin_sender_elevated(sender)) {
+				reply->AddInt32("status", B_NOT_ALLOWED);
+				return;
+			}
+			BString state = request->GetString("state", "");
+			BString path("/boot/system/packages/administrative/");
+			path << state;
+			struct stat st;
+			if (state.FindFirst("state_") != 0 || state.FindFirst('/') >= 0
+				|| stat(path.String(), &st) != 0 || !S_ISDIR(st.st_mode)) {
+				reply->AddInt32("status", B_BAD_VALUE);
+				return;
+			}
+			BAutolock _(fLock);
+			fGoBackState = state;
+			release_sem(fWakeSem);
+			reply->AddInt32("status", B_OK);
+			return;
+		}
+
+		case R5_UPDATE_SET_CHANNEL:
+		{
+			if (!r5_admin_sender_elevated(sender)) {
+				reply->AddInt32("status", B_NOT_ALLOWED);
+				return;
+			}
+			bool on = request->GetBool("on", false);
+			const char* from = on
+				? R5_UPDATE_CHANNEL_OFF_FILE : R5_UPDATE_CHANNEL_FILE;
+			const char* to = on
+				? R5_UPDATE_CHANNEL_FILE : R5_UPDATE_CHANNEL_OFF_FILE;
+			status_t status = B_OK;
+			if (access(to, F_OK) == 0 && access(from, F_OK) != 0)
+				status = B_OK;
+					// already so
+			else if (access(to, F_OK) == 0)
+				status = B_FILE_EXISTS;
+					// both there: which one is meant is not known
+			else if (rename(from, to) != 0)
+				status = errno == ENOENT ? B_ENTRY_NOT_FOUND : errno;
+			if (status == B_OK) {
+				syslog(LOG_INFO, "update_service: the channel is switched "
+					"%s", on ? "on" : "off");
+			}
+			release_sem(fWakeSem);
+			reply->AddInt32("status", status);
+			return;
+		}
+
+		case R5_UPDATE_REFRESH_RECOVERY:
+		{
+			if (!r5_admin_sender_elevated(sender)) {
+				reply->AddInt32("status", B_NOT_ALLOWED);
+				return;
+			}
+			BAutolock _(fLock);
+			fRecoveryRequested = true;
+			release_sem(fWakeSem);
+			reply->AddInt32("status", B_OK);
 			return;
 		}
 
@@ -447,8 +604,27 @@ UpdateService::_Worker()
 			}
 		}
 
+		BString goBack;
+		bool recovery;
+		{
+			BAutolock _(fLock);
+			goBack = fGoBackState;
+			fGoBackState.Truncate(0);
+			recovery = fRecoveryRequested;
+			fRecoveryRequested = false;
+		}
+		if (!goBack.IsEmpty() && !fQuitting) {
+			// Restarts when it worked; nothing else this round.
+			_GoBack(goBack);
+			continue;
+		}
+		if (recovery && !fQuitting)
+			_RefreshRecovery();
+
 		if (haveChannel && !fQuitting)
 			_Check(settings);
+		else
+			_SetReady(NULL, NULL);
 	}
 }
 
@@ -548,6 +724,15 @@ UpdateService::_Started(const ChannelSettings* settings)
 		fLogsPending = true;
 		_SendLogs(*settings);
 	}
+
+	// docs/design/INSTALLER.md, section 16: recovery holds the last build
+	// that started well. Outside the test channel that is every confirmed
+	// new build. In the test channel only on request (R5_UPDATE_REFRESH_
+	// RECOVERY): a test build may reach Sign in with its network broken,
+	// and recovery is the way back then (docs/design/X1-TEST-UPDATER.md,
+	// section 1).
+	if (settings != NULL && !settings->test && strcmp(kind, "new") == 0)
+		_RefreshRecovery();
 }
 
 
@@ -642,8 +827,8 @@ UpdateService::_ConfirmStart(const ChannelSettings* settings)
 	UpdateState state = fUpdateState;
 	state.pending = false;
 	if (fNewestStarted) {
-		state.runningBuildId = state.buildId;
-		state.runningBuild = state.build;
+		state.runningBuildId = state.nextBuildId;
+		state.runningBuild = state.nextBuild;
 	} else {
 		state.runningBuildId = state.fallbackBuildId;
 		state.runningBuild = state.fallbackBuild;
@@ -697,6 +882,7 @@ UpdateService::_Check(const ChannelSettings& settings)
 	// The same build id is never installed twice: after a fall back to the
 	// old state, the broken build stays out until the channel has a new one.
 	if (list.buildId == fUpdateState.buildId) {
+		_SetReady(NULL, NULL);
 		_SetState(R5_UPDATE_STATE_IDLE);
 		return;
 	}
@@ -717,6 +903,7 @@ UpdateService::_Check(const ChannelSettings& settings)
 		syslog(LOG_INFO, "update_service: channel build %" B_PRId32
 			" (%s) is not newer than build %" B_PRId32 "; nothing to do",
 			list.build, list.buildId.String(), installedBuild);
+		_SetReady(NULL, NULL);
 		_SetState(R5_UPDATE_STATE_IDLE);
 		return;
 	}
@@ -746,17 +933,42 @@ UpdateService::_Check(const ChannelSettings& settings)
 		state.runningBuild = list.build;
 		state.fallbackBuildId.Truncate(0);
 		state.fallbackBuild = 0;
+		state.nextBuildId = list.buildId;
+		state.nextBuild = list.build;
 		_SaveUpdateState(state);
+		save_installed_list(list);
+		_SetReady(NULL, NULL);
 		_SetState(R5_UPDATE_STATE_IDLE);
 		return;
 	}
 
+	_SetReady(&list, &plan);
 	_SetState(R5_UPDATE_STATE_DOWNLOADING);
 	status = download_packages(client, list.packagesPath, plan, error);
 	if (status != B_OK) {
 		syslog(LOG_ERR, "update_service: %s", error.String());
 		_SetState(R5_UPDATE_STATE_FAILED, error.String());
 		return;
+	}
+
+	// Outside the test channel the build waits for "Install and restart"
+	// (docs/design/INSTALL-UPDATE.md: downloading in the background, the
+	// install only after a click). The test channel installs at once.
+	if (!settings.test) {
+		bool install;
+		{
+			BAutolock _(fLock);
+			install = fInstallRequested;
+			fInstallRequested = false;
+			fReadyWaits = !install;
+		}
+		if (!install) {
+			syslog(LOG_INFO, "update_service: build %s is ready to install "
+				"(%" B_PRId32 " package(s))", list.buildId.String(),
+				plan.packages.CountItems());
+			_SetState(R5_UPDATE_STATE_READY);
+			return;
+		}
 	}
 
 	// The loader falls back to what runs now: an old state if the loader
@@ -791,12 +1003,20 @@ UpdateService::_Check(const ChannelSettings& settings)
 	state.build = list.build;
 	state.pending = true;
 	state.oldState = oldState;
+	state.nextBuildId = list.buildId;
+	state.nextBuild = list.build;
 	// The loader falls back to what runs now.
 	state.fallbackBuildId = state.runningBuildId;
 	state.fallbackBuild = state.runningBuild;
 	status = _SaveUpdateState(state);
 	if (status != B_OK) {
 		syslog(LOG_ERR, "update_service: cannot save the state: %s",
+			strerror(status));
+	}
+	status = save_installed_list(list);
+	if (status != B_OK) {
+		syslog(LOG_ERR, "update_service: cannot save the list of build %s "
+			"(the recovery copy needs it): %s", list.buildId.String(),
 			strerror(status));
 	}
 
@@ -816,9 +1036,17 @@ UpdateService::_Check(const ChannelSettings& settings)
 		}
 	}
 
-	const BString& fallbackState = runningState.IsEmpty()
-		? oldState : runningState;
-	status = r5_update_arm_boot_try(fallbackState.String());
+	_ArmAndRestart(runningState.IsEmpty() ? oldState : runningState);
+}
+
+
+/*!	Arms the boot counter: one start of the newest state, then
+	"fallbackState". Then restarts.
+*/
+void
+UpdateService::_ArmAndRestart(const BString& fallbackState)
+{
+	status_t status = r5_update_arm_boot_try(fallbackState.String());
 	if (status == B_OK) {
 		syslog(LOG_INFO, "update_service: boot counter armed, fall back to "
 			"%s", fallbackState.String());
@@ -835,11 +1063,153 @@ UpdateService::_Check(const ChannelSettings& settings)
 	sync();
 	status = restart_computer();
 	if (status != B_OK) {
+		BString error;
 		error.SetToFormat("Installed, but the restart failed: %s",
 			strerror(status));
 		syslog(LOG_ERR, "update_service: %s", error.String());
 		_SetState(R5_UPDATE_STATE_FAILED, error.String());
 	}
+}
+
+
+/*!	What the status shows of the build the last check found: its changed
+	packages and their sizes. NULL clears it.
+*/
+void
+UpdateService::_SetReady(const ChannelList* list, const UpdatePlan* plan)
+{
+	BAutolock _(fLock);
+	fReadyPackages.MakeEmpty();
+	if (list == NULL || plan == NULL) {
+		fReadyBuildId.Truncate(0);
+		fReadyBuild = 0;
+		fReadyWaits = false;
+		return;
+	}
+	if (fReadyBuildId != list->buildId)
+		fReadyWaits = false;
+	fReadyBuildId = list->buildId;
+	fReadyBuild = list->build;
+	for (int32 i = 0; i < plan->packages.CountItems(); i++) {
+		const ChannelPackage* package = plan->packages.ItemAt(i);
+		fReadyPackages.AddString("package", package->name);
+		fReadyPackages.AddInt64("package size", package->size);
+	}
+}
+
+
+/*!	"Go back to before <date>" (R5_UPDATE_GO_BACK): the packages of an
+	earlier state become the newest again, in one package_daemon
+	transaction, and the computer restarts into them with the boot counter
+	armed, the same way as an install. The build installed last stays
+	remembered, so the channel does not install it again; a newer build of
+	the channel does.
+*/
+void
+UpdateService::_GoBack(const BString& stateName)
+{
+	bool confirmed;
+	{
+		BAutolock _(fLock);
+		confirmed = fStatusConfirmed;
+	}
+	if (fUpdateState.pending || !confirmed) {
+		_SetState(R5_UPDATE_STATE_FAILED, "This start is not confirmed yet. "
+			"Try again after Sign in.");
+		return;
+	}
+
+	BString runningState;
+	BString error;
+	status_t status = active_state_name(runningState, error);
+	if (status != B_OK) {
+		syslog(LOG_ERR, "update_service: %s", error.String());
+		_SetState(R5_UPDATE_STATE_FAILED, error.String());
+		return;
+	}
+
+	_SetState(R5_UPDATE_STATE_INSTALLING);
+	BString oldState;
+	int32 count = 0;
+	status = commit_go_back(stateName.String(), oldState, &count, error);
+	if (status != B_OK) {
+		syslog(LOG_ERR, "update_service: not gone back to %s: %s",
+			stateName.String(), error.String());
+		_SetState(R5_UPDATE_STATE_FAILED, error.String());
+		return;
+	}
+	if (count == 0) {
+		syslog(LOG_INFO, "update_service: %s: the same packages run already",
+			stateName.String());
+		_SetState(R5_UPDATE_STATE_IDLE);
+		return;
+	}
+
+	syslog(LOG_INFO, "update_service: went back to %s: %" B_PRId32
+		" package(s), old state %s", stateName.String(), count,
+		oldState.String());
+
+	UpdateState state = fUpdateState;
+	state.pending = true;
+	state.oldState = oldState;
+	state.fallbackBuildId = state.runningBuildId;
+	state.fallbackBuild = state.runningBuild;
+	state.nextBuildId.Truncate(0);
+	state.nextBuild = 0;
+	status = _SaveUpdateState(state);
+	if (status != B_OK) {
+		syslog(LOG_ERR, "update_service: cannot save the state: %s",
+			strerror(status));
+	}
+
+	_ArmAndRestart(runningState.IsEmpty() ? oldState : runningState);
+}
+
+
+/*!	Copies the build that runs to the recovery partition (step 4). Only the
+	build the service installed from a signed list, in its newest state,
+	after its start was confirmed.
+*/
+void
+UpdateService::_RefreshRecovery()
+{
+	BString text;
+	BString error;
+	status_t status = B_OK;
+	ChannelList installed;
+	bool confirmed;
+	{
+		BAutolock _(fLock);
+		confirmed = fStatusConfirmed;
+	}
+
+	if (!confirmed || fUpdateState.pending || !fNewestStarted) {
+		error = "Recovery gets a build only after a confirmed start of the "
+			"newest state.";
+		status = B_NOT_ALLOWED;
+	} else if ((status = load_installed_list(installed)) != B_OK) {
+		error = "The build that runs was not installed by the update "
+			"service; recovery keeps its build.";
+	} else if (installed.buildId != fUpdateState.runningBuildId) {
+		error = "The build that runs is not the one of the signed list; "
+			"recovery keeps its build.";
+		status = B_MISMATCHED_VALUES;
+	} else {
+		syslog(LOG_INFO, "update_service: copying build %s to the recovery "
+			"partition", installed.buildId.String());
+		status = refresh_recovery(installed, text, error);
+	}
+
+	if (status == B_OK)
+		syslog(LOG_INFO, "update_service: recovery: %s", text.String());
+	else {
+		syslog(LOG_ERR, "update_service: recovery not changed: %s",
+			error.String());
+		text = error;
+	}
+	BAutolock _(fLock);
+	fRecoveryText = text;
+	fRecoveryTime = real_time_clock();
 }
 
 
