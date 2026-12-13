@@ -66,3 +66,7 @@ The design for four Tracker improvements (4 Dec 2026): quick preview with a prev
 ## `MAIL.md` and `mail-mockup/`
 
 Sendan, R5's mail program, and the Online accounts page in Settings. Design only, decided with the owner on 9 Dec 2026; nothing is built until the owner approves it.
+
+## `PEBBLE-3D.md` and `pebble3d-mockup/`
+
+Pebble 3D, a demo app with the R5 wave pebble as a glass stone on Vulkan that you can throw around (13 Dec 2026): the owner's choices, how the stone comes from the pebble generator, rendering, physics (Jolt) and input, and open questions. The mockup is playable in a browser; serve the repository root to open it. Not built yet.

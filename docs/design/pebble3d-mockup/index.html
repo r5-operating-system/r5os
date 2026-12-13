@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<!--
+  SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+  SPDX-License-Identifier: MIT
+
+  Pebble 3D, playable mockup (docs/design/PEBBLE-3D.md). Not the app: the app
+  is C++ on Vulkan. This page only shows the look and the feel.
+
+  The stone is read from distro/artwork/r5-pebble-3d.json, which
+  scripts/generate-r5-artwork.py writes from the one pebble source. This page
+  holds no pebble coordinates. Serve the repository root and open this page:
+      py -m http.server 8000      (in the repository root)
+      http://localhost:8000/docs/design/pebble3d-mockup/
+  Vendored: three.js r187 (MIT) and cannon-es 0.20.0 (MIT), see vendor/.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pebble 3D - mockup</title>
+<style>
+	:root { color-scheme: dark; }
+	html, body { margin: 0; height: 100%; overflow: hidden; background: #10141c;
+		font: 13px/1.35 "Noto Sans", "Segoe UI", sans-serif; color: #e8ecf2; }
+	body.light { background: #e9edf2; color: #1d2330; }
+	/* The Haiku window, so the mockup reads as an R5 app. */
+	#window { position: absolute; inset: 24px; display: flex; flex-direction: column;
+		border: 1px solid #5a5f68; box-shadow: 0 12px 40px rgba(0,0,0,.45); }
+	#tab { align-self: flex-start; background: #ffcb00; color: #000; font-weight: bold;
+		padding: 3px 14px 3px 10px; border: 1px solid #5a5f68; border-bottom: 0;
+		margin: -24px 0 0 -1px; height: 17px; display: flex; gap: 8px; align-items: center; }
+	#tab .close { width: 11px; height: 11px; border: 1px solid #7a6300; background: #ffe066; }
+	#view { position: relative; flex: 1; touch-action: none; cursor: grab; }
+	#view.grabbing { cursor: grabbing; }
+	canvas { display: block; width: 100%; height: 100%; }
+	#panel { position: absolute; right: 10px; top: 10px; display: flex; gap: 6px;
+		flex-wrap: wrap; justify-content: flex-end; }
+	#panel button { font: inherit; padding: 3px 9px; border-radius: 4px; cursor: pointer;
+		border: 1px solid rgba(255,255,255,.25); background: rgba(20,24,32,.55); color: inherit; }
+	body.light #panel button { border-color: rgba(0,0,0,.2); background: rgba(255,255,255,.6); }
+	#panel button.on { border-color: #3898ff; }
+	#hint { position: absolute; left: 12px; bottom: 10px; opacity: .7; pointer-events: none; }
+	#fps { position: absolute; left: 12px; top: 10px; opacity: .6; pointer-events: none;
+		font-variant-numeric: tabular-nums; }
+	#error { position: absolute; inset: 0; display: none; align-items: center;
+		justify-content: center; text-align: center; padding: 40px; }
+	#error code { background: rgba(127,127,127,.2); padding: 1px 5px; border-radius: 3px; }
+</style>
+<script type="importmap">
+{ "imports": {
+	"three": "./vendor/three/three.module.js",
+	"three/addons/environments/RoomEnvironment.js": "./vendor/three/RoomEnvironment.js",
+	"cannon-es": "./vendor/cannon-es/cannon-es.js"
+} }
+</script>
+</head>
+<body>
+<div id="window">
+	<div id="tab"><span class="close"></span>Pebble 3D</div>
+	<div id="view">
+		<div id="fps"></div>
+		<div id="panel">
+			<button id="bg">Light background</button>
+			<button id="glass">Clear glass</button>
+			<button id="relief">Wave on one face</button>
+			<button id="reset">Start over</button>
+		</div>
+		<div id="hint">Drag a pebble to throw it · click empty space to add one · R starts over</div>
+		<div id="error"></div>
+	</div>
+</div>
+<script type="module">
+import * as THREE from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import * as CANNON from "cannon-es";
+
+const MESH_URL = "../../../distro/artwork/r5-pebble-3d.json";
+const SCALE = 0.015;          // world metres per SVG unit: the pebble is about 1.3 m across
+const MAX_PEBBLES = 30;
+const FIXED_STEP = 1 / 120;   // physics runs at 120 Hz whatever the frame rate is
+const DEPTH = 1.4;            // half depth of the box the pebbles live in
+
+const view = document.getElementById("view");
+const fpsLabel = document.getElementById("fps");
+
+function fail(html) {
+	const box = document.getElementById("error");
+	box.innerHTML = html;
+	box.style.display = "flex";
+}
+
+let mesh;
+try {
+	const response = await fetch(MESH_URL);
+	if (!response.ok)
+		throw new Error(response.status + " " + response.statusText);
+	mesh = await response.json();
+} catch (error) {
+	fail("Could not read the stone from <code>distro/artwork/r5-pebble-3d.json</code> (" +
+		error.message + ").<br><br>Serve the repository root, for example " +
+		"<code>py -m http.server 8000</code>, and open " +
+		"<code>http://localhost:8000/docs/design/pebble3d-mockup/</code>.");
+	throw error;
+}
+
+// --- The stone, from the generator's polar height grid ----------------------
+// Format: docs/design/PEBBLE-3D.md, "The mesh file".
+
+const BRAND = [[0, 0x0084ff], [0.45, 0x3898ff], [0.72, 0x65b891], [1, 0xffb800]];
+
+function brandColor(t, out) {
+	t = Math.min(1, Math.max(0, t));
+	for (let k = 1; k < BRAND.length; k++) {
+		if (t <= BRAND[k][0]) {
+			const [t0, c0] = BRAND[k - 1];
+			const [t1, c1] = BRAND[k];
+			const a = new THREE.Color(c0), b = new THREE.Color(c1);
+			return out.copy(a).lerp(b, (t - t0) / (t1 - t0));
+		}
+	}
+	return out.set(BRAND[BRAND.length - 1][1]);
+}
+
+function buildGeometry(data, reliefBack) {
+	const N = data.angles, s = data.s, M = s.length;
+	const [cx, cy] = data.centre;
+	const positions = [], colors = [], svg = [];
+	const color = new THREE.Color();
+
+	function push(x, y, h) {
+		positions.push((x - cx) * SCALE, -(y - cy) * SCALE, h * SCALE);
+		// The SVG gradient runs from (12, 12) to (88, 88).
+		brandColor(((x - 12) + (y - 12)) / 152, color);
+		colors.push(color.r, color.g, color.b);
+		svg.push(x, y);
+	}
+	function point(i, j) {
+		const theta = 2 * Math.PI * i / N;
+		const r = s[j] * data.rim_radius[i];
+		return [cx + r * Math.cos(theta), cy + r * Math.sin(theta)];
+	}
+	// "Wave on one face": the back takes the plain profile, the highest
+	// front height of each ring, which is the height without the wave.
+	function backHeight(i, j) {
+		return reliefBack ? data.back[i][j] : -plain[j];
+	}
+	const plain = s.map((_, j) => Math.max(...data.front.map(row => row[j])));
+
+	const rings = [];
+	// Front pole, front rings 1 .. M-1 (the last is the outline), back rings
+	// M-2 .. 1, back pole.
+	push(cx, cy, data.front[0][0]);
+	rings.push({ pole: 0 });
+	for (let j = 1; j < M; j++) {
+		const base = positions.length / 3;
+		for (let i = 0; i < N; i++) {
+			const [x, y] = point(i, j);
+			push(x, y, data.front[i][j]);
+		}
+		rings.push({ base });
+	}
+	for (let j = M - 2; j >= 1; j--) {
+		const base = positions.length / 3;
+		for (let i = 0; i < N; i++) {
+			const [x, y] = point(i, j);
+			push(x, y, backHeight(i, j));
+		}
+		rings.push({ base });
+	}
+	const backPole = positions.length / 3;
+	push(cx, cy, backHeight(0, 0));
+	rings.push({ pole: backPole });
+
+	const index = [];
+	for (let k = 0; k + 1 < rings.length; k++) {
+		const a = rings[k], b = rings[k + 1];
+		for (let i = 0; i < N; i++) {
+			const i1 = (i + 1) % N;
+			if (a.pole !== undefined)
+				index.push(a.pole, b.base + i, b.base + i1);
+			else if (b.pole !== undefined)
+				index.push(a.base + i, b.pole, a.base + i1);
+			else {
+				index.push(a.base + i, b.base + i, a.base + i1);
+				index.push(a.base + i1, b.base + i, b.base + i1);
+			}
+		}
+	}
+	const geometry = new THREE.BufferGeometry();
+	geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+	geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+	geometry.setIndex(index);
+	geometry.computeVertexNormals();
+	// The SVG's y points down, so the winding may come out inside-out: the
+	// front pole's normal must point towards +z.
+	if (geometry.getAttribute("normal").getZ(0) < 0) {
+		for (let t = 0; t < index.length; t += 3)
+			[index[t + 1], index[t + 2]] = [index[t + 2], index[t + 1]];
+		geometry.setIndex(index);
+		geometry.computeVertexNormals();
+	}
+	geometry.computeBoundingSphere();
+	return geometry;
+}
+
+// Size of the stone for the physics shape, from the same data.
+const rimAverage = mesh.rim_radius.reduce((a, b) => a + b, 0) / mesh.rim_radius.length;
+const RADIUS = rimAverage * SCALE;
+const HALF_THICK = Math.max(...mesh.front.map(row => row[0])) * SCALE;
+const EDGE_HALF = HALF_THICK * 0.78;
+
+// --- Renderer, scene, light ---------------------------------------------------
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.VSMShadowMap;
+view.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.position.set(-3, 9, 5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.radius = 14;
+sun.shadow.blurSamples = 20;
+sun.shadow.bias = -0.0004;
+scene.add(sun, sun.target);
+
+const floorMaterial = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0,
+	envMapIntensity: 0.35 });
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), floorMaterial);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(60, 30), floorMaterial);
+backdrop.position.set(0, 15, -DEPTH - 0.02);
+backdrop.receiveShadow = true;
+scene.add(backdrop);
+
+const themes = {
+	dark: { background: 0x10141c, floor: 0x0e1219, env: 0.9 },
+	light: { background: 0xe9edf2, floor: 0xc9d0d9, env: 1.0 },
+};
+let theme = "dark";
+function applyTheme() {
+	const t = themes[theme];
+	scene.background = new THREE.Color(t.background);
+	floorMaterial.color.set(t.floor);
+	scene.environmentIntensity = t.env;
+	document.body.classList.toggle("light", theme === "light");
+	document.getElementById("bg").textContent =
+		theme === "dark" ? "Light background" : "Dark background";
+}
+
+const brandGlass = new THREE.MeshPhysicalMaterial({
+	vertexColors: true, metalness: 0, roughness: 0.07,
+	transmission: 0.55, thickness: 0.35, ior: 1.47,
+	clearcoat: 1, clearcoatRoughness: 0.04, specularIntensity: 1,
+	attenuationDistance: 1.2, attenuationColor: new THREE.Color(0xd8ecff),
+});
+const clearGlass = new THREE.MeshPhysicalMaterial({
+	color: 0xbfe0ff, metalness: 0, roughness: 0.05,
+	transmission: 0.9, thickness: 0.4, ior: 1.47,
+	clearcoat: 1, clearcoatRoughness: 0.03,
+	attenuationDistance: 0.8, attenuationColor: new THREE.Color(0x7fb8ff),
+});
+let glass = brandGlass;
+
+let reliefBack = true;
+let geometry = buildGeometry(mesh, reliefBack);
+
+// --- Physics --------------------------------------------------------------------
+
+const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -18, 0) });
+world.broadphase = new CANNON.SAPBroadphase(world);
+world.allowSleep = true;
+const stoneMaterial = new CANNON.Material("stone");
+const wallMaterial = new CANNON.Material("wall");
+world.addContactMaterial(new CANNON.ContactMaterial(stoneMaterial, wallMaterial,
+	{ friction: 0.35, restitution: 0.55 }));
+world.addContactMaterial(new CANNON.ContactMaterial(stoneMaterial, stoneMaterial,
+	{ friction: 0.25, restitution: 0.5 }));
+
+const walls = {};
+function addWall(name, normal) {
+	const body = new CANNON.Body({ mass: 0, material: wallMaterial, shape: new CANNON.Plane() });
+	// A cannon plane faces +z; turn it to face the given normal.
+	body.quaternion.setFromVectors(new CANNON.Vec3(0, 0, 1), normal);
+	world.addBody(body);
+	walls[name] = body;
+}
+addWall("floor", new CANNON.Vec3(0, 1, 0));
+addWall("ceiling", new CANNON.Vec3(0, -1, 0));
+addWall("left", new CANNON.Vec3(1, 0, 0));
+addWall("right", new CANNON.Vec3(-1, 0, 0));
+addWall("back", new CANNON.Vec3(0, 0, 1));
+addWall("front", new CANNON.Vec3(0, 0, -1));
+walls.back.position.set(0, 0, -DEPTH);
+walls.front.position.set(0, 0, DEPTH);
+
+const box = { left: -5, right: 5, top: 6 };
+
+// The window edges are the walls: placed where the camera's view meets the
+// front of the box, so a pebble never leaves the picture.
+function layout() {
+	const w = view.clientWidth, h = view.clientHeight;
+	renderer.setSize(w, h, false);
+	camera.aspect = w / h;
+	const distance = 14;
+	const halfV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+	// Picture height at the front of the box, floor a little above the bottom edge.
+	const atFront = distance - DEPTH;
+	const visibleH = 2 * atFront * halfV;
+	const visibleW = visibleH * camera.aspect;
+	const tilt = 0.22;
+	camera.position.set(0, visibleH / 2 - 0.25 + distance * tilt, distance);
+	camera.lookAt(0, visibleH / 2 - 0.25, 0);
+	camera.updateProjectionMatrix();
+	box.left = -visibleW / 2 + 0.05;
+	box.right = visibleW / 2 - 0.05;
+	box.top = visibleH - 0.35;
+	walls.left.position.set(box.left, 0, 0);
+	walls.right.position.set(box.right, 0, 0);
+	walls.ceiling.position.set(0, box.top, 0);
+	const span = Math.max(visibleW, visibleH);
+	sun.shadow.camera.left = -span; sun.shadow.camera.right = span;
+	sun.shadow.camera.top = span; sun.shadow.camera.bottom = -span;
+	sun.shadow.camera.near = 1; sun.shadow.camera.far = 40;
+	sun.target.position.set(0, 0, 0);
+	sun.shadow.camera.updateProjectionMatrix();
+	for (const p of pebbles) {
+		const pos = p.body.position;
+		pos.x = Math.min(box.right - RADIUS, Math.max(box.left + RADIUS, pos.x));
+		pos.y = Math.min(box.top - RADIUS, pos.y);
+	}
+}
+
+// --- Pebbles --------------------------------------------------------------------
+
+const pebbles = [];
+
+function pebbleShape(body) {
+	// A disc with a rounded edge: a flat cylinder plus a ring of spheres.
+	const core = new CANNON.Cylinder(RADIUS - EDGE_HALF, RADIUS - EDGE_HALF,
+		2 * HALF_THICK, 16);
+	const toZ = new CANNON.Quaternion();
+	toZ.setFromEuler(Math.PI / 2, 0, 0);
+	body.addShape(core, new CANNON.Vec3(), toZ);
+	const count = 14;
+	for (let k = 0; k < count; k++) {
+		const a = 2 * Math.PI * k / count;
+		body.addShape(new CANNON.Sphere(EDGE_HALF), new CANNON.Vec3(
+			Math.cos(a) * (RADIUS - EDGE_HALF), Math.sin(a) * (RADIUS - EDGE_HALF), 0));
+	}
+}
+
+function addPebble(x, y, z) {
+	if (pebbles.length >= MAX_PEBBLES) {
+		const oldest = pebbles.shift();
+		world.removeBody(oldest.body);
+		scene.remove(oldest.mesh);
+	}
+	const body = new CANNON.Body({ mass: 1, material: stoneMaterial,
+		linearDamping: 0.02, angularDamping: 0.08, sleepSpeedLimit: 0.15 });
+	pebbleShape(body);
+	body.position.set(x, y, z);
+	body.quaternion.setFromEuler(Math.random() * 6.28, Math.random() * 6.28, 0);
+	body.angularVelocity.set((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6,
+		(Math.random() - 0.5) * 6);
+	world.addBody(body);
+
+	const object = new THREE.Mesh(geometry, glass);
+	object.castShadow = true;
+	object.matrixAutoUpdate = false;
+	scene.add(object);
+	const pebble = { body, mesh: object, squash: 0, squashAge: 9, normal: new THREE.Vector3(0, 1, 0) };
+	object.userData.pebble = pebble;
+	body.addEventListener("collide", event => {
+		const speed = Math.abs(event.contact.getImpactVelocityAlongNormal());
+		if (speed < 1.5)
+			return;
+		const n = event.contact.ni;
+		pebble.normal.set(n.x, n.y, n.z).normalize();
+		pebble.squash = Math.min(0.22, speed * 0.018);
+		pebble.squashAge = 0;
+	});
+	pebbles.push(pebble);
+	return pebble;
+}
+
+function startOver() {
+	for (const p of pebbles) {
+		world.removeBody(p.body);
+		scene.remove(p.mesh);
+	}
+	pebbles.length = 0;
+	for (let k = 0; k < 3; k++)
+		addPebble(box.left + (box.right - box.left) * (0.3 + 0.2 * k), box.top - 0.8 - k * 0.5, 0);
+}
+
+// Squash and stretch along the contact normal, keeping the volume, then a
+// damped wobble back. Only the picture squashes; the physics shape does not.
+const squashMatrix = new THREE.Matrix4();
+const rotation = new THREE.Matrix4();
+function placePebble(p, dt) {
+	const b = p.body;
+	p.squashAge += dt;
+	const amount = p.squash * Math.exp(-p.squashAge * 10) * Math.cos(p.squashAge * 34);
+	const k = 1 - amount;
+	const a = 1 / Math.sqrt(k);
+	const n = p.normal;
+	const e = squashMatrix.elements;
+	// a*I + (k - a) * n n^T
+	const d = k - a;
+	e[0] = a + d * n.x * n.x; e[4] = d * n.x * n.y; e[8] = d * n.x * n.z;
+	e[1] = d * n.y * n.x; e[5] = a + d * n.y * n.y; e[9] = d * n.y * n.z;
+	e[2] = d * n.z * n.x; e[6] = d * n.z * n.y; e[10] = a + d * n.z * n.z;
+	e[3] = 0; e[7] = 0; e[11] = 0; e[12] = 0; e[13] = 0; e[14] = 0; e[15] = 1;
+	const q = b.interpolatedQuaternion, pos = b.interpolatedPosition;
+	rotation.makeRotationFromQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w));
+	p.mesh.matrix.multiplyMatrices(squashMatrix, rotation);
+	p.mesh.matrix.setPosition(pos.x, pos.y, pos.z);
+	p.mesh.matrixWorldNeedsUpdate = true;
+}
+
+// --- Grab and throw (mouse, pen and touch: one pebble per finger) ----------------
+
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+const drags = new Map();   // pointerId -> drag
+const downs = new Map();   // pointerId -> { x, y, time }
+
+function rayFrom(event) {
+	const r = view.getBoundingClientRect();
+	pointer.set(((event.clientX - r.left) / r.width) * 2 - 1,
+		-((event.clientY - r.top) / r.height) * 2 + 1);
+	raycaster.setFromCamera(pointer, camera);
+	return raycaster.ray;
+}
+
+function clampInside(v) {
+	v.x = Math.min(box.right - RADIUS, Math.max(box.left + RADIUS, v.x));
+	v.y = Math.min(box.top - RADIUS, Math.max(RADIUS, v.y));
+	v.z = Math.min(DEPTH - RADIUS, Math.max(-DEPTH + RADIUS, v.z));
+	return v;
+}
+
+view.addEventListener("pointerdown", event => {
+	if (event.target.closest("#panel"))
+		return;
+	view.setPointerCapture(event.pointerId);
+	downs.set(event.pointerId, { x: event.clientX, y: event.clientY, time: performance.now() });
+	const ray = rayFrom(event);
+	const hits = raycaster.intersectObjects(pebbles.map(p => p.mesh), false);
+	if (!hits.length)
+		return;
+	const pebble = hits[0].object.userData.pebble;
+	const hit = hits[0].point;
+	// Drag on the plane through the grab point that faces the camera.
+	const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(
+		camera.getWorldDirection(new THREE.Vector3()).negate(), hit);
+	const handle = new CANNON.Body({ mass: 0, type: CANNON.Body.KINEMATIC });
+	handle.position.set(hit.x, hit.y, hit.z);
+	world.addBody(handle);
+	const local = pebble.body.pointToLocalFrame(new CANNON.Vec3(hit.x, hit.y, hit.z));
+	const joint = new CANNON.PointToPointConstraint(pebble.body, local, handle,
+		new CANNON.Vec3(), 60);
+	world.addConstraint(joint);
+	pebble.body.wakeUp();
+	drags.set(event.pointerId, { pebble, plane, handle, joint, target: hit.clone() });
+	view.classList.add("grabbing");
+});
+
+view.addEventListener("pointermove", event => {
+	const drag = drags.get(event.pointerId);
+	if (!drag)
+		return;
+	const ray = rayFrom(event);
+	const point = new THREE.Vector3();
+	if (ray.intersectPlane(drag.plane, point))
+		drag.target.copy(clampInside(point));
+});
+
+function release(event) {
+	const drag = drags.get(event.pointerId);
+	const down = downs.get(event.pointerId);
+	downs.delete(event.pointerId);
+	if (drag) {
+		// Let go: the pebble keeps the speed and spin the drag gave it.
+		world.removeConstraint(drag.joint);
+		world.removeBody(drag.handle);
+		drags.delete(event.pointerId);
+		if (!drags.size)
+			view.classList.remove("grabbing");
+		const moved = down && Math.hypot(event.clientX - down.x, event.clientY - down.y);
+		if (down && moved < 5 && performance.now() - down.time < 300) {
+			// A click on a pebble: a little hop with a spin.
+			const b = drag.pebble.body;
+			b.applyImpulse(new CANNON.Vec3(0, 6, 0));
+			b.angularVelocity.set((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, 0);
+		}
+		return;
+	}
+	if (event.type !== "pointerup" || !down)
+		return;
+	const moved = Math.hypot(event.clientX - down.x, event.clientY - down.y);
+	if (moved > 5 || performance.now() - down.time > 400)
+		return;
+	// A click on empty space adds a pebble above that spot.
+	const ray = rayFrom(event);
+	const point = new THREE.Vector3();
+	ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), point);
+	clampInside(point);
+	addPebble(point.x, box.top - RADIUS - 0.05, 0);
+}
+view.addEventListener("pointerup", release);
+view.addEventListener("pointercancel", release);
+
+// --- Buttons and keys -----------------------------------------------------------
+
+document.getElementById("bg").onclick = () => {
+	theme = theme === "dark" ? "light" : "dark";
+	applyTheme();
+};
+document.getElementById("glass").onclick = event => {
+	glass = glass === brandGlass ? clearGlass : brandGlass;
+	for (const p of pebbles)
+		p.mesh.material = glass;
+	event.target.textContent = glass === brandGlass ? "Clear glass" : "Brand colours";
+};
+document.getElementById("relief").onclick = event => {
+	reliefBack = !reliefBack;
+	const old = geometry;
+	geometry = buildGeometry(mesh, reliefBack);
+	for (const p of pebbles)
+		p.mesh.geometry = geometry;
+	old.dispose();
+	event.target.textContent = reliefBack ? "Wave on one face" : "Wave on both faces";
+};
+document.getElementById("reset").onclick = startOver;
+window.addEventListener("keydown", event => {
+	if (event.key === "r" || event.key === "R")
+		startOver();
+});
+window.addEventListener("resize", layout);
+
+// --- The loop: frame time in, fixed physics steps out ------------------------
+
+applyTheme();
+layout();
+startOver();
+
+let last = performance.now();
+let frames = 0, fpsTime = 0;
+function frame(now) {
+	const dt = Math.min(0.1, (now - last) / 1000);
+	last = now;
+	for (const drag of drags.values()) {
+		// Move the handle with a velocity, so the joint sees a real speed.
+		const h = drag.handle;
+		const inv = dt > 0 ? 1 / dt : 0;
+		h.velocity.set((drag.target.x - h.position.x) * inv,
+			(drag.target.y - h.position.y) * inv,
+			(drag.target.z - h.position.z) * inv);
+		drag.pebble.body.wakeUp();
+	}
+	world.step(FIXED_STEP, dt, 12);
+	for (const p of pebbles)
+		placePebble(p, dt);
+	renderer.render(scene, camera);
+	frames++;
+	fpsTime += dt;
+	if (fpsTime >= 0.5) {
+		fpsLabel.textContent = Math.round(frames / fpsTime) + " fps · " + pebbles.length +
+			(pebbles.length === 1 ? " pebble" : " pebbles");
+		frames = 0;
+		fpsTime = 0;
+	}
+	requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
