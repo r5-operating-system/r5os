@@ -11,7 +11,9 @@
 #   mount -L R5TRACE /mnt && cp /mnt/usb-tb.sh /tmp/ && umount /mnt
 #   bash /tmp/usb-tb.sh A
 # The argument names the run (A: normal boot, B: booted with
-# module_blacklist=thunderbolt,intel_wmi_thunderbolt).
+# module_blacklist=thunderbolt,intel_wmi_thunderbolt, C: "Thunderbolt BIOS
+# Assist Mode" Enabled in the firmware, booted with pci=earlydump and
+# dyndbg="file drivers/pci/* +p", issue #5274).
 #
 # 1. Saves lspci, lsusb, dmesg, the ACPI tables, the xHCI registers and
 #    every PORTSC from debugfs, and the Thunderbolt state.
@@ -64,6 +66,16 @@ save_xhci() {
 # 1. The machine as Linux sees it.
 lspci -nnvvv > "$OUT/lspci-vvv.txt" 2>&1
 lspci -tvnn > "$OUT/lspci-tree.txt" 2>&1
+# Bus numbers and windows Linux gave the bridges (#5274). Boot with
+# "pci=earlydump" and 'dyndbg="file drivers/pci/* +p"' on the kernel line:
+# dmesg-boot.txt then has the config space as the firmware left it (the
+# "config space:" dumps, before Linux changed anything) and every
+# "scanning [bus ..] behind bridge, pass" and "bridge window" line.
+lspci -nnxxxx > "$OUT/lspci-xxxx.txt" 2>&1
+cat /proc/iomem > "$OUT/iomem.txt" 2>&1
+cat /proc/ioports > "$OUT/ioports.txt" 2>&1
+dmesg | grep -E 'pci_bus 0000|behind bridge|bridge window|reconfiguring|\
+unusable|extended by|bus numbers|hpbussize' > "$OUT/dmesg-pci.txt" 2>&1
 lsusb -t > "$OUT/lsusb-tree.txt" 2>&1
 lsusb -v > "$OUT/lsusb-v.txt" 2>&1
 lsmod > "$OUT/lsmod.txt"
