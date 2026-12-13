@@ -48,6 +48,11 @@
 #   utime_ctime_test               utime() and friends mark the status
 #                                  change time (GitHub #3375,
 #                                  scripts/utime-ctime-guest.sh)
+#   strtod_l_test                  strtod_l(), strtof_l() and strtold_l()
+#                                  in a given locale (GitHub #3235,
+#                                  scripts/strtod-l-guest.sh)
+#   wcstoimax_test                 wcstoimax() and wcstoumax() (GitHub
+#                                  #3025, scripts/wcstoimax-guest.sh)
 #   sudo_shell_test                sudo -s in a pseudo terminal (#5200;
 #                                  root; scripts/sudo-shell-guest.sh)
 #   roundeven_test                 roundeven() and its float and long
@@ -129,8 +134,14 @@ mkdir -p "$OUT"
 	"$WIN/distro/tests/kernel/boot_try_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/fcntl_lock_test" \
 	"$WIN/distro/tests/kernel/fcntl_lock_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/strtod_l_test" \
+	"$WIN/distro/tests/kernel/strtod_l_test.cpp" \
+	-L"$LIBS/system/libroot" -lroot
 "$CXX" -O2 -Wall -o "$OUT/utime_ctime_test" \
 	"$WIN/distro/tests/kernel/utime_ctime_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/wcstoimax_test" \
+	"$WIN/distro/tests/kernel/wcstoimax_test.cpp" \
+	-L"$LIBS/system/libroot" -lroot
 "$CXX" -O2 -Wall -o "$OUT/secret-test" \
 	"$WIN/distro/tests/kernel/secret_test.cpp" \
 	-L"$LIBS/kits" -lbe
