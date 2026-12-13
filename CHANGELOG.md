@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Tests: drive mouse and keys in the QEMU checks
+
+- **Problem:** after `scripts/haiku-fixes-guest.sh` (#5389), seven Haiku ticket fixes were still checked by hand (#5371, #5377, #5380, #5381, #5385, #5386, #5388) because they need a drag, a pointer focus mode or a filled-in field, and the #5383 shot ("line 1, column 79") did not tell the old line count from the new one.
+- **What changed:** `scripts/qemu-tracker-cleanup.py` takes `trtest: down X Y` and `trtest: up X Y` (the left button held and released), so a guest can drag in any direction with `move` lines in between; `click`, `move`, `drag`, `key` and `keys` were there already. New `scripts/haiku-fixes-input-guest.sh` (MIT) fills fields and invokes menu items with `hey` (`set Value`, `set Text`, `set Mark`, `do MenuItem`), finds a view's screen place by walking the view tree with `InternalName` and `Frame`, and checks: #5377 an empty rule gives no alert and removes `META:sniffer_rule`, an invalid one still alerts; #5380 Save is enabled while the short description and minor version change, Alt+S saves, Alt+W closes without a question, the values stay; #5381 Manual starts at the centered X and Y for a 320 by 240 picture; #5385 a drag straight up from CharacterMap drops a character in StyledEdit; #5386 no tool tip window shows while a drag is over MediaPlayer's seek bar; #5371 the team monitor gets wider with plain 18 and narrower again; #5388 with focus follows mouse, `screenshot -w` takes the window under the pointer, not the clicked one. In `haiku-fixes-guest.sh`, #5383 puts the caret with the text view's `selection` and a real Right arrow, with two shots: "line 1, column 201" inside the wrapped line, "line 3, column 6" at the end.
+- **Limits:** the team monitor belongs to the root input_server; if `hey` cannot reach it from the session, #5371 is INFO with shots. #5386 counts shown MediaPlayer windows, so a tool tip that is not a window would not be seen (the hover step reports whether one is). #5367's conflict case stays by hand.
+- **Tested:** `sh -n` and a Python parse only. Not run in QEMU (the lead runs it).
+
 ## 2026-12-13 - Tests: QEMU checks for the Haiku ticket fixes (#5363 to #5388)
 
 - **Problem:** seventeen small Haiku ticket fixes (#5363, #5365, #5367, #5369, #5371, #5373, #5374, #5375, #5377, #5380, #5381, #5383, #5384, #5385, #5386, #5387, #5388) each had only a manual QEMU check in the PR text, and testing time is the bottleneck.
