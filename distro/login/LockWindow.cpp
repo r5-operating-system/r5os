@@ -115,10 +115,10 @@ LockView::LockView(const char* name)
 	BString display(login);
 	struct passwd* pwd = getpwnam(login);
 	// The clock follows the locked account's own Locale setting (#5221).
-	BString settingsFolder;
+	BString home;
 	if (pwd != NULL && pwd->pw_dir != NULL && pwd->pw_dir[0] == '/')
-		settingsFolder.SetToFormat("%s/config/settings", pwd->pw_dir);
-	fClock = new SignInClock(settingsFolder.String());
+		home = pwd->pw_dir;
+	fClock = new SignInClock(home.String());
 	if (pwd != NULL) {
 		if (pwd->pw_gecos != NULL && pwd->pw_gecos[0] != '\0')
 			display = pwd->pw_gecos;
