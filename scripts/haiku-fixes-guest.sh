@@ -110,6 +110,7 @@ while [ $n -lt 40 ] && ! hh application/x-vnd.Be-TSKB get Frame of \
 done
 sleep 15
 note "start $(date)"
+touch $h/.trtest-ready                # the root part may start pkgman
 note "id: $(id)"
 shot hf-desktop                      # the host learns the screen size
 
