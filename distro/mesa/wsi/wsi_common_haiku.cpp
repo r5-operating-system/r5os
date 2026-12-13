@@ -710,9 +710,12 @@ r5_fifo_wait(struct r5_swapchain *chain, BWindow *window)
 	}
 	if (chain->screen == NULL)
 		chain->screen = new (std::nothrow) BScreen(window);
+	/* Two periods: a retrace that comes a little late is still a retrace.
+	 * Only a screen without one (B_UNSUPPORTED) moves to the clock; a
+	 * timeout does not, as in app_server's Compositor::_WaitRetrace(). */
 	status_t status = chain->screen != NULL
-		? chain->screen->WaitForRetrace(chain->refresh) : B_NO_MEMORY;
-	if (status != B_OK) {
+		? chain->screen->WaitForRetrace(chain->refresh * 2) : B_NO_MEMORY;
+	if (status != B_OK && status != B_TIMED_OUT) {
 		chain->retrace_failed = true;
 		delete chain->screen;
 		chain->screen = NULL;
