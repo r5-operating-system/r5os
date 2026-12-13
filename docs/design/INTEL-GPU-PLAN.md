@@ -374,7 +374,7 @@ Correction (13 Dec 2026, while coding I7): the first version named `gpu_app_serv
 
 - `GPUNode` (app_server): the render node (`/dev/gpu/radeon_hd/0` when it is there, so AMD stays as it was, else the first `/dev/gpu/<driver>/0`) and its driver's settings, read by the compositor, the GPU copy and Skia.
 - A named `gpu_compositor true` in the settings of the render node's driver is the development override, as `gpu_present` and `gpu_opengl` are: the compositor and Skia then use a GPU that renders without `R5_GPU_CAP_AVAILABLE`. **Code in place (13 Dec 2026), not built.**
-- The GPU copy stays AMD only; on another GPU it says so once and the CPU copy stays, and with it the screen copy without scanout. The PLANE_SURF comparison waits for an Intel copy (a blit on the render engine or a Vulkan copy), its own issue.
+- The GPU copy stays AMD only; on another GPU it says so once and the CPU copy stays, and with it the screen copy without scanout. The PLANE_SURF comparison waits for an Intel copy (a blit on the render engine or a Vulkan copy), #5434.
 
 Stick: `boot-next i7` writes Intel boot 8 = boot 7 plus `gpu_compositor true` and `gpu_debug true` (app_server runs the compare set only with it). `check` wants the compositor and Skia on ANV, the compare set within the M12 tolerance and no GPU loss, and asks for a minute on the desktop.
 
