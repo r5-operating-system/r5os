@@ -15,6 +15,7 @@
 #include "r5_translate.h"
 #include "r5_translate_private.h"
 #include "r5_gpu.h"
+#include "r5_gpu_node.h"
 #include "libdrm_macros.h"
 
 #include <drm.h>
@@ -99,17 +100,27 @@ r5_read_log_keys(void)
 		return;
 	sR5Debug = 0;
 	sR5Trace = 0;
-	/* The computer's driver settings first (home layout, 9 Dec 2026); the
-	   old place in /boot/home until R5 2027.1. */
-	file = fopen("/boot/system/settings/kernel/drivers/radeon_hd", "r");
-	if (file == NULL)
-		file = fopen("/boot/home/config/settings/kernel/drivers/radeon_hd", "r");
-	if (file != NULL)
-		r5_read_log_file(file);
-	/* Step I3a: the same two keys in the Intel driver's settings. */
-	file = fopen("/boot/system/settings/kernel/drivers/intel_extreme", "r");
-	if (file != NULL)
-		r5_read_log_file(file);
+	/* The two keys of every GPU driver's settings, in the order of
+	   r5_gpu_node.h (radeon_hd and intel_extreme since step I3a): the
+	   computer's file first (home layout, 9 Dec 2026), the old place in
+	   /boot/home until R5 2027.1. */
+	{
+		char driver[64];
+		int index;
+		for (index = 0; r5_gpu_driver_at(index, driver, sizeof(driver)) == 0;
+				index++) {
+			char path[256];
+			snprintf(path, sizeof(path), R5_GPU_SETTINGS_DIR "/%s", driver);
+			file = fopen(path, "r");
+			if (file == NULL) {
+				snprintf(path, sizeof(path), R5_GPU_OLD_SETTINGS_DIR "/%s",
+					driver);
+				file = fopen(path, "r");
+			}
+			if (file != NULL)
+				r5_read_log_file(file);
+		}
+	}
 }
 static int
 r5_debug_on(void)
@@ -1819,22 +1830,28 @@ r5_wait_cs(int fd, union drm_amdgpu_wait_cs *wait)
 }
 
 
-/* The render nodes: AMD's, then Intel's (step I3a). NULL after the last.
- * Every vendor's driver publishes /dev/gpu/<driver>/<n>. */
+/* The render node folders of every GPU driver, in the order of
+ * r5_gpu_node.h: radeon_hd first, then every other driver with a node 0
+ * (intel_extreme since step I3a). Every vendor's driver publishes
+ * /dev/gpu/<driver>/<n>. NULL after the last. Found again on every call,
+ * so a node that appears later is seen; one buffer per thread and index. */
+#define R5_DEV_DIRS 8
 static const char *
 r5_dev_dir(int index)
 {
+	static __thread char sDir[R5_DEV_DIRS][96];
+	char driver[64];
 #if defined(R5_HOST_TEST)
 	const char *env = getenv(index == 0 ? "R5_GPU_DEV_DIR"
 		: "R5_GPU_DEV_DIR_INTEL");
 	if (env != NULL && env[0] != '\0')
 		return env;
 #endif
-	if (index == 0)
-		return "/dev/gpu/radeon_hd";
-	if (index == 1)
-		return "/dev/gpu/intel_extreme";
-	return NULL;
+	if (index < 0 || index >= R5_DEV_DIRS
+		|| r5_gpu_driver_at(index, driver, sizeof(driver)) != 0)
+		return NULL;
+	snprintf(sDir[index], sizeof(sDir[index]), R5_GPU_NODE_DIR "/%s", driver);
+	return sDir[index];
 }
 
 
@@ -2476,4 +2493,15 @@ r5_bo_cpu_unmap(int fd, int area)
 	 * team return an area id that is already gone.
 	 */
 	return 0;
+}
+
+
+/* The render node programs use, for every vendor (r5_gpu_node.h, docs/
+ * LIBR5.md "The R5 DRM library"): its path and its driver's name. 0, or
+ * ENOENT without a GPU, or EINVAL. */
+drm_public int
+r5_drm_render_node(char *path, size_t path_size, char *driver,
+	size_t driver_size)
+{
+	return r5_gpu_render_node(path, path_size, driver, driver_size);
 }

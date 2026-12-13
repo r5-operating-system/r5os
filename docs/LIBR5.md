@@ -1413,6 +1413,10 @@ Storage for application secrets stays Haiku's `BKeyStore` (`<KeyStore.h>`, `keys
 
 Unit tests (`distro/security/tests/security_test.cpp`) verify the RFC 9106 Section 5.3 Argon2id vector, the draft-irtf-cfrg-xchacha-03 Section A.3.1 AEAD vector, single-bit tampering across every byte of a sealed blob and sealed file, wrong key/AAD refusal, malformed PHC rejection, memory wiping, and (since 8 Dec 2026) the RFC 8032 Section 7.1 TEST 2 Ed25519 vector, a flipped bit in every byte of its signature, another message, another key and a round trip with a new key pair.
 
+## GPU render node
+
+Which GPU a program uses, for every vendor (13 Dec 2026). The rule and the calls are in `docs/GPU-ARCHITECTURE.md`, "Finding the render node": `radeon_hd` first, then the first other driver under `/dev/gpu` with a node 0. R5 code includes the header-only `<r5_gpu_node.h>` (`UsePrivateHeaders r5gpu`; MIT) and calls `r5_gpu_render_node()` or `r5_gpu_settings_driver()`; an application that loads the R5 DRM library calls `r5_drm_render_node()` (`r5_translate.h`, exported by `libdrm.so.2`). The settings file of the GPU switches is the returned driver's. Do not open `/dev/gpu/radeon_hd/0` by name or read `radeon_hd`'s settings for a GPU switch: that is AMD only. What was checked first: no R5 library had a call for it, and Haiku has no render node; each program had its own copy of the rule.
+
 ## Futex
 
 `r5_futex_wait()` and `r5_futex_wake()` (header `<R5Futex.h>`, added 12 Dec 2026) wait on a memory word and wake the threads that wait on it. They are not in a library here: they are system calls, so their wrappers are in libroot next to `acquire_sem_etc()` and `_kern_mutex_lock()`, and every program, Mesa too, has them without linking anything. The calls follow `acquire_sem_etc()`: `status_t`, a `bigtime_t` timeout with `B_RELATIVE_TIMEOUT` or `B_ABSOLUTE_TIMEOUT`. What was checked first: Haiku's address waits (`_kern_mutex_*`) have mutex and semaphore semantics on the word, so they cannot wait for "still this value"; no R5 library had a wait. The contract, the error values and how it works are in `docs/KERNEL.md`, "Futex"; the R5Book has it under Haiku additions.

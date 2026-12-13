@@ -235,7 +235,8 @@ r5_share_sem_ok(int32_t semTeam, int32_t clientTeam)
 }
 
 
-/* The <n> of "radeon_hd: buffer limit <n> reached, team <id>". */
+/* The <n> of "<driver>: buffer limit <n> reached, team <id>" (the vendor
+ * driver's name, radeon_hd on AMD). */
 static inline uint32_t
 r5_share_limit_of(int reason)
 {

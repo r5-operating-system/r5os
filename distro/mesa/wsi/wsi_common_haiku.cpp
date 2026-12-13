@@ -47,6 +47,9 @@
 #include "vk_instance.h"
 #include "vk_queue.h"
 #include "vulkan/vulkan_r5.h"
+// The render node rule for every vendor, installed by the R5 DRM library
+// (MIT; docs/GPU-ARCHITECTURE.md, "Finding the render node").
+#include <r5/r5_gpu_node.h>
 
 #include <Application.h>
 #include <Bitmap.h>
@@ -306,40 +309,19 @@ r5_read_settings(void)
 	if (gSettingsReady)
 		return;
 	gSettingsReady = true;
-	// #5335: the settings of the driver whose render node is
-	// /dev/gpu/<driver>/0 (intel_extreme on Intel), radeon_hd when there
-	// is none. radeon_hd first, then node 0 of the first other driver: the
-	// same rule as app_server's GPUNode and EGL's r5_gl_render_node().
-	char driver[B_FILE_NAME_LENGTH];
-	strcpy(driver, "radeon_hd");
-	struct stat amd;
-	DIR *gpu = stat("/dev/gpu/radeon_hd/0", &amd) == 0 ? NULL
-		: opendir("/dev/gpu");
-	if (gpu != NULL) {
-		struct dirent *entry;
-		while ((entry = readdir(gpu)) != NULL) {
-			if (entry->d_name[0] == '.')
-				continue;
-			char node[B_PATH_NAME_LENGTH];
-			struct stat st;
-			snprintf(node, sizeof(node), "/dev/gpu/%s/0", entry->d_name);
-			if (stat(node, &st) == 0) {
-				snprintf(driver, sizeof(driver), "%s", entry->d_name);
-				break;
-			}
-		}
-		closedir(gpu);
-	}
-	snprintf(gNode, sizeof(gNode), "/dev/gpu/%s/0", driver);
+	// #5335: the settings of the driver whose render node programs use
+	// (intel_extreme on Intel), radeon_hd when there is none. The one rule
+	// of r5_gpu_node.h, shared with app_server, EGL and the R5 DRM library.
+	char driver[64];
+	r5_gpu_settings_driver(driver, sizeof(driver));
+	snprintf(gNode, sizeof(gNode), R5_GPU_NODE_DIR "/%s/0", driver);
 	// The computer's driver settings (home layout, 9 Dec 2026), the same
 	// file for every person; the old place in /boot/home until R5 2027.1.
 	char path[B_PATH_NAME_LENGTH];
-	snprintf(path, sizeof(path), "/boot/system/settings/kernel/drivers/%s",
-		driver);
+	snprintf(path, sizeof(path), R5_GPU_SETTINGS_DIR "/%s", driver);
 	FILE *file = fopen(path, "r");
 	if (file == NULL) {
-		snprintf(path, sizeof(path),
-			"/boot/home/config/settings/kernel/drivers/%s", driver);
+		snprintf(path, sizeof(path), R5_GPU_OLD_SETTINGS_DIR "/%s", driver);
 		file = fopen(path, "r");
 	}
 	if (file == NULL)

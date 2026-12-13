@@ -8,6 +8,7 @@
 
 
 #include "r5_gpu.h"
+#include "r5_gpu_node.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -19,8 +20,12 @@
 int
 main()
 {
-	const char* path = "/dev/gpu/radeon_hd/0";
-	int fd = open(path, O_RDWR);
+	// The render node by the rule every R5 GPU program uses
+	// (r5_gpu_node.h): radeon_hd first, then the first other driver.
+	char path[256];
+	int fd = -1;
+	if (r5_gpu_render_node(path, sizeof(path), NULL, 0) == 0)
+		fd = open(path, O_RDWR);
 	if (fd < 0) {
 		printf("r5gpuinfo: node absent\n");
 		return 1;

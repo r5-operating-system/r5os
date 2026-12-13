@@ -72,4 +72,11 @@ if [ "$count" -eq 0 ]; then
 	echo "build-libdrm: $lib has no i915 strings: no Intel front end" >&2
 	exit 1
 fi
+# The render node rule for every vendor: the call, and the header Mesa's
+# WSI and EGL include (docs/GPU-ARCHITECTURE.md, "Finding the render node").
+if ! strings "$lib" | grep -qx r5_drm_render_node \
+	|| [ ! -f "$SYSROOT/include/r5/r5_gpu_node.h" ]; then
+	echo "build-libdrm: no r5_drm_render_node or r5/r5_gpu_node.h" >&2
+	exit 1
+fi
 echo "build-libdrm: ok, $lib ($count i915 strings)"
