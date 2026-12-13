@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - MediaPlayer: quitting while playing no longer crashes it (#3647)
+
+- Problem: Haiku ticket 19680. Alt+Q while two files played could crash MediaPlayer in `BHandler::Looper()` on the "event queue runner" thread. The audio producer queues a peak meter event for each buffer, to run when the buffer is heard, up to the output latency later. The event held a plain pointer to the window's peak view, and when the window had quit in between, the event used the deleted view.
+- Change: `AudioProducer.cpp` now queues the event with a `BMessenger` to the peak view, which simply fails to deliver when the window is gone. `MessageEvent` gets a constructor for a messenger with a message. Copied to `distro/rest/src/apps/mediaplayer/` (`media_node_framework/audio/AudioProducer.cpp`, `support/MessageEvent.h`, `support/MessageEvent.cpp`), Haiku MIT headers kept, R5 lines in MIT SPDX snippets.
+- Limits: the producer still reads its peak listener without a lock, as before; the gap for a race is now the time to build one messenger instead of the output latency. The crash was rare upstream too, so a clean QEMU run shows absence in that run, not proof.
+- Tested: not built (lead builds). QEMU check: `scripts/mediaplayer-quit-guest.sh` with `scripts/qemu-tracker-cleanup.py` and a sound device (`-device intel-hda -device hda-duplex`): five rounds of two playing WAVs and Alt+Q, then it counts MediaPlayer crash reports on the Desktop.
+
 ## 2026-12-13 - Tests: drive mouse and keys in the QEMU checks
 
 - **Problem:** after `scripts/haiku-fixes-guest.sh` (#5389), seven Haiku ticket fixes were still checked by hand (#5371, #5377, #5380, #5381, #5385, #5386, #5388) because they need a drag, a pointer focus mode or a filled-in field, and the #5383 shot ("line 1, column 79") did not tell the old line count from the new one.
