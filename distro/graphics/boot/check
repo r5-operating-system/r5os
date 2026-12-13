@@ -986,6 +986,8 @@ intel_vulkan_boot() {
 	intel_stage VulkanTeapot 'Intel\(R\) UHD Graphics' \
 		"VulkanTeapot on Intel(R) UHD Graphics"
 	intel_stage VulkanTeapot '^pixels ok max 2' "VulkanTeapot pixels ok max 2"
+	none 'pixels ok lavapipe only' "$keep/stage-VulkanTeapot.txt" \
+		"VulkanTeapot compared ANV, not Lavapipe twice"
 	none 'pixels MISMATCH' "$selftest" "no pixels MISMATCH in the self-test"
 	section gl > "$keep/stage-gl.txt"
 	have 'compared zink.*Intel.* and llvmpipe' "$keep/stage-gl.txt" \

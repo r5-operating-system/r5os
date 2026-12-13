@@ -191,6 +191,9 @@ intel_gpu_physical(intel_gpu& gpu, uint32 page)
 
 // intel_gpu_device.cpp
 const intel_gpu_device* intel_gpu_find_device(uint16 deviceID);
+// One GPU switch: named value, else on only for a release-supported row;
+// "gpu false" turns it off (r5_gpu_checks.h). settings may be NULL.
+int intel_gpu_switch(void* settings, uint16 deviceID, const char* name);
 
 // intel_gpu_forcewake.cpp
 status_t intel_gpu_forcewake_get(intel_gpu& gpu);
