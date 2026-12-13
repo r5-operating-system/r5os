@@ -1040,8 +1040,18 @@ main(int argc, char** argv)
 	check("vkCreateBuffer", vkCreateBuffer(device, &bufferInfo, NULL, &readback));
 	vkGetBufferMemoryRequirements(device, readback, &requirements);
 	alloc.allocationSize = requirements.size;
-	alloc.memoryTypeIndex = memory_type(gpu, requirements.memoryTypeBits,
-		VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+	// The CPU reads every frame from this buffer. Memory without the CPU
+	// cache reads at a few hundred MB/s on a GPU, so ask for cached memory
+	// first, as the Vulkan spec advises for readback.
+	int readType = memory_type_or(gpu, requirements.memoryTypeBits,
+		VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+			| VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+	if (readType < 0) {
+		readType = (int)memory_type(gpu, requirements.memoryTypeBits,
+			VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
+				| VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+	}
+	alloc.memoryTypeIndex = (uint32_t)readType;
 	VkDeviceMemory readMemory = VK_NULL_HANDLE;
 	check("vkAllocateMemory", vkAllocateMemory(device, &alloc, NULL, &readMemory));
 	vkBindBufferMemory(device, readback, readMemory, 0);

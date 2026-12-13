@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - VulkanTeapot: read the frame back from cached memory
+
+Problem: in its normal window (the frame rate in the title) VulkanTeapot showed about 315 fps on RADV and 500 to 600 on Lavapipe on the same machine. Each frame is drawn off screen, waited for, copied into a buffer, and read by the CPU byte by byte into a `BBitmap`. The buffer took the first `HOST_VISIBLE | HOST_COHERENT` memory type. On RADV that memory has no CPU cache, so the CPU reads it at a few hundred MB/s: 384 x 384 x 4 bytes at about 3 ms per frame is about 185 MB/s. On Lavapipe all memory is cached RAM. The GPU itself is not the limit: stick 39 measured 0.1 ms per frame off screen on RADV.
+
+Change: the readback buffer asks for `HOST_VISIBLE | HOST_COHERENT | HOST_CACHED` first and falls back to the old type. `--window` (the swapchain, held at the refresh rate) and the selftest's VRAM copy are unchanged.
+
+Limits: the package is not repacked yet (`vulkanteapot-1.0.0-7` needs `scripts/build-vkcube.sh` with `TEAPOT_ONLY=1` and an upload). Not built, not run in QEMU or on hardware; the new frame rate on RADV is not measured.
+
 ## 2026-12-12 - Clock and times: Information, Sendan and Device Manager follow the 12- or 24-hour setting (#5221)
 
 - **Problem:** Settings > Information ("Since 14:05 today", and an English "%d %b %Y" date), Sendan's read receipt text and the modified time in Device Manager's properties used a fixed `strftime()` and ignored the time format chosen in Locale, while the Deskbar clock follows it. Sendan's Send later field showed 24-hour and read only 24-hour times.
