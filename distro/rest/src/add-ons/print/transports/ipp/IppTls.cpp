@@ -62,8 +62,9 @@ public:
 	PrinterSecureSocket(const char* printerFolder)
 		:
 		fFolder(printerFolder),
-		fDecided(false),
-		fTrusted(false),
+		fLoaded(false),
+		fMatched(false),
+		fRefused(false),
 		fChanged(false)
 	{
 	}
@@ -73,18 +74,48 @@ public:
 		return fChanged;
 	}
 
-	// Called during the handshake for a certificate that no certificate
-	// authority vouches for: the printer's own. OpenSSL may call it more
-	// than once for one connection (one call per problem it finds, or per
-	// certificate of a chain); the first certificate decides.
+	// Called during the handshake for each certificate that no certificate
+	// authority vouches for. OpenSSL calls it once per problem it finds and
+	// not in chain order: problems of the chain as a whole (an unknown or
+	// self-signed issuer) are reported first, for the top certificate, then
+	// the host name for the leaf, then the signatures from the top down to
+	// the leaf (X509_verify_cert()). BSecureSocket does not say at which
+	// depth, so every certificate decides for itself: each one OpenSSL
+	// could not vouch for must be the kept one. For a certificate the
+	// printer made itself, the usual case, that is the leaf, the one whose
+	// key the connection uses. A leaf without a problem of its own is signed
+	// by a certificate that must then be the kept one, so only the holder of
+	// that key can make it. One refusal ends the handshake.
 	virtual bool CertificateVerificationFailed(BCertificate& certificate,
 		const char*)
 	{
-		if (!fDecided) {
-			fDecided = true;
-			fTrusted = _Check(certificate);
+		if (fRefused)
+			return false;
+		if (!_Check(certificate)) {
+			fRefused = true;
+			return false;
 		}
-		return fTrusted;
+		return true;
+	}
+
+	// After a handshake that succeeded: keep the certificate of a first
+	// use, or clear a refused one the printer no longer shows.
+	status_t Finish()
+	{
+		if (fFolder == NULL || (fCandidate.IsEmpty() && !fMatched))
+			return B_OK;
+
+		BNode folder(fFolder);
+		if (folder.InitCheck() != B_OK)
+			return folder.InitCheck();
+		if (!fCandidate.IsEmpty()) {
+			status_t status = folder.WriteAttrString(R5_PSRV_PRINTER_ATTR_CERT,
+				&fCandidate);
+			if (status != B_OK)
+				return status;
+		}
+		folder.RemoveAttr(R5_PSRV_PRINTER_ATTR_CERT_NEW);
+		return B_OK;
 	}
 
 private:
@@ -98,31 +129,44 @@ private:
 		if (fingerprint.IsEmpty())
 			return false;
 
-		BNode folder(fFolder);
-		if (folder.InitCheck() != B_OK)
-			return false;
-
-		BString trusted;
-		if (folder.ReadAttrString(R5_PSRV_PRINTER_ATTR_CERT, &trusted) != B_OK
-			|| trusted.IsEmpty()) {
-			// First use: keep it.
-			if (folder.WriteAttrString(R5_PSRV_PRINTER_ATTR_CERT,
-					&fingerprint) != B_OK) {
+		if (!fLoaded) {
+			BNode folder(fFolder);
+			if (folder.InitCheck() != B_OK)
 				return false;
+			if (folder.ReadAttrString(R5_PSRV_PRINTER_ATTR_CERT, &fTrusted)
+					!= B_OK) {
+				fTrusted.Truncate(0);
 			}
-			folder.RemoveAttr(R5_PSRV_PRINTER_ATTR_CERT_NEW);
-			return true;
+			fLoaded = true;
 		}
 
-		if (trusted == fingerprint) {
-			folder.RemoveAttr(R5_PSRV_PRINTER_ATTR_CERT_NEW);
+		if (fTrusted.IsEmpty()) {
+			// First use: keep it once the handshake succeeds (Finish()).
+			// A second, different certificate in the same handshake cannot
+			// both be kept.
+			if (fCandidate.IsEmpty()) {
+				fCandidate = fingerprint;
+				return true;
+			}
+			if (fCandidate == fingerprint)
+				return true;
+			syslog(LOG_WARNING, "print_server: %s shows more than one TLS "
+				"certificate without an authority on first use; refused\n",
+				fFolder);
+			return false;
+		}
+
+		if (fTrusted == fingerprint) {
+			fMatched = true;
 			return true;
 		}
 
 		// Another certificate than the one this printer showed before: a
 		// new one after a firmware update or a reset, or someone in
 		// between. An administrator decides in Settings > Printers.
-		folder.WriteAttrString(R5_PSRV_PRINTER_ATTR_CERT_NEW, &fingerprint);
+		BNode folder(fFolder);
+		if (folder.InitCheck() == B_OK)
+			folder.WriteAttrString(R5_PSRV_PRINTER_ATTR_CERT_NEW, &fingerprint);
 		syslog(LOG_WARNING, "print_server: the TLS certificate of %s "
 			"changed; refused\n", fFolder);
 		fChanged = true;
@@ -130,8 +174,11 @@ private:
 	}
 
 	const char*	fFolder;
-	bool		fDecided;
-	bool		fTrusted;
+	BString		fTrusted;
+	BString		fCandidate;
+	bool		fLoaded;
+	bool		fMatched;
+	bool		fRefused;
 	bool		fChanged;
 };
 
@@ -191,6 +238,8 @@ ipp_tls_connect(const char* host, int port, const char* printerFolder,
 	status_t status = socket->InitCheck();
 	if (status == B_OK)
 		status = socket->Connect(address, kConnectTimeout);
+	if (status == B_OK)
+		status = socket->Finish();
 	if (status != B_OK) {
 		if (socket->Changed()) {
 			snprintf(error, errorSize, "The printer's security certificate "
