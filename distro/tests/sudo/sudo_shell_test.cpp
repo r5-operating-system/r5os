@@ -477,12 +477,30 @@ main(int argc, char** argv)
 	}
 	wipe(sPassword, sizeof(sPassword));
 
-	BMessage remove(kMsgAdminDelete);
-	remove.AddString("name", kAccount);
-	remove.AddBool("delete_files", true);
-	send_to_login(remove, status, text);
+	// Programs of the account may still be ending (the shell killed above,
+	// and its sudo); Login refuses or userdel fails while they do, so try
+	// a few times, and say why each time.
+	for (int attempt = 1; attempt <= 4; attempt++) {
+		BMessage remove(kMsgAdminDelete);
+		remove.AddString("name", kAccount);
+		remove.AddBool("delete_files", true);
+		text = "";
+		bool answered = send_to_login(remove, status, text);
+		if (status == B_OK)
+			break;
+		printf("note: deleting the test administrator, try %d: %s%s%s\n",
+			attempt, answered ? "" : "no answer from Login: ", strerror(status),
+			text.Length() > 0 ? (BString(" (") << text << ")").String() : "");
+		fflush(stdout);
+		if (getpwnam(kAccount) == NULL) {
+			// userdel went through; only the folder is left
+			status = B_OK;
+			break;
+		}
+		sleep(5);
+	}
 	if (status != B_OK)
-		printf("note: the test administrator stays: %s\n", strerror(status));
+		printf("note: the test administrator stays\n");
 
 	if (sTranscript != NULL)
 		fclose(sTranscript);

@@ -422,6 +422,24 @@ run_session_worker(void* cookie)
 		}
 	}
 
+	// Until the child has opened the slave, the master reports a hang-up
+	// (the tty driver selects B_SELECT_DISCONNECTED while the other side
+	// has no open file), and the relay below would take that for the end
+	// of the command's output. So, as Terminal does with its handshake
+	// (Shell.cpp), the child says when its terminal is ready.
+	int readyPipe[2] = { -1, -1 };
+	if (master >= 0) {
+		if (pipe(readyPipe) == 0) {
+			fcntl(readyPipe[0], F_SETFD, FD_CLOEXEC);
+			fcntl(readyPipe[1], F_SETFD, FD_CLOEXEC);
+		} else {
+			syslog(LOG_WARNING, "sudo_server: no pipe for the terminal: %s",
+				strerror(errno));
+			close(master);
+			master = -1;
+		}
+	}
+
 	pid_t child = fork();
 	if (child == 0) {
 		// Child process: wire stdin/stdout/stderr to the caller's FDs, or
@@ -433,6 +451,7 @@ run_session_worker(void* cookie)
 		close(clientFd);
 		if (master >= 0) {
 			close(master);
+			close(readyPipe[0]);
 			int slave = open_session_terminal(slavePath.String(),
 				callerSettings, callerSize);
 			if (slave < 0)
@@ -443,6 +462,9 @@ run_session_worker(void* cookie)
 			// to the default by reset_signals_for_exec() below.
 			signal(SIGTTOU, SIG_IGN);
 			tcsetpgrp(STDIN_FILENO, getpgrp());
+			// The terminal is ready; close_extra_fds() closes the pipe.
+			char ready = 1;
+			write(readyPipe[1], &ready, 1);
 		} else {
 			dup2(tmp[0], STDIN_FILENO);
 			dup2(tmp[1], STDOUT_FILENO);
@@ -464,6 +486,30 @@ run_session_worker(void* cookie)
 
 	delete[] argv;
 	delete[] envp;
+
+	if (readyPipe[1] >= 0)
+		close(readyPipe[1]);
+	if (readyPipe[0] >= 0) {
+		// Wait for the child's terminal. Without the byte (fork() failed,
+		// or the child could not set up the terminal and exited), there is
+		// nothing to relay: the child's own standard error is the caller's.
+		bool ready = false;
+		if (child > 0) {
+			struct pollfd pfd = { readyPipe[0], POLLIN, 0 };
+			char byte = 0;
+			if (poll(&pfd, 1, 10000) > 0 && read(readyPipe[0], &byte, 1) == 1)
+				ready = true;
+		}
+		close(readyPipe[0]);
+		if (!ready) {
+			if (child > 0) {
+				syslog(LOG_WARNING, "sudo_server: the command's terminal "
+					"did not come up");
+			}
+			close(master);
+			master = -1;
+		}
+	}
 
 	// With the command's own terminal, the caller's terminal is raw while
 	// the command runs: every key, ^C and ^Z too, goes to the command's
