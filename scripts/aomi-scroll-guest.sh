@@ -17,6 +17,19 @@
 # down|up", "wheel X Y N" (N notches, positive is down). Every result is one line
 # "trtest: <pr> PASS|FAIL|INFO <what>" on the serial port and in
 # OUT/notes.txt; "trtest: shot <name>" asks for a screendump.
+#
+# A real site instead of the test page: put its address in a file named
+# aomi-scroll-url and plant it with TRTEST_EXTRA, for example
+#
+#   echo https://www.haiku-os.org/ > generated/aomi-scroll-url
+#   TRTEST_EXTRA=generated/aomi-scroll-url TRTEST_GUEST=scripts/aomi-scroll-guest.sh \
+#     scripts/qemu-tracker-cleanup.py IMAGE OUT
+#
+# The site's title cannot say how far it scrolled, so this reads the engine's
+# "r5-servo scroll" lines (r5servo 0.9.0-5, R5_SERVO_DEBUG): window.scrollX,
+# scrollY, the document's scrollWidth and scrollHeight, innerWidth and
+# innerHeight. A site whose document is no taller than the window scrolls
+# inside an element, which window.scrollY does not show; the shots do.
 
 # Under the harness PATH is a shell variable but not exported, so timeout
 # and every other child that searches PATH found nothing. Exported here;
@@ -79,6 +92,122 @@ settle() {
 
 say start
 sleep 5
+
+# --- A real site (aomi-scroll-url) -------------------------------------
+# lastscroll FIELD: from the last "r5-servo scroll PTR sx sy sw sh iw ih"
+# line, 1 is scrollX ... 6 innerHeight; "none" before the first line
+lastscroll() {
+	v=$(grep 'r5-servo scroll ' "$out/aomi.txt" 2> /dev/null | tail -1 \
+		| awk -v f="$1" '{ print int($(f + 3)) }')
+	echo "${v:-none}"
+}
+# sitesettle: wait for scrollY to stop changing
+sitesettle() {
+	last=x; k=0
+	while [ $k -lt 10 ]; do
+		sleep 1
+		now=$(lastscroll 2)
+		[ "$now" = "$last" ] && break
+		last=$now; k=$((k + 1))
+	done
+	lastscroll 2
+}
+handled() { grep -c 'r5-servo wheel-handled' "$out/aomi.txt" 2> /dev/null; }
+# answers N: what the page did with the wheel events after the first N
+# answers ("3x none, 1x DefaultPrevented")
+answers() {
+	grep 'r5-servo wheel-handled' "$out/aomi.txt" 2> /dev/null \
+		| tail -n +$(($1 + 1)) | awk '{ print $4 }' | sort | uniq -c \
+		| awk '{ printf "%s%dx %s", (NR > 1 ? ", " : ""), $1, $2 }'
+}
+if [ -f "$h/aomi-scroll-url" ]; then
+	url=$(head -1 "$h/aomi-scroll-url" | tr -d '\r')
+	export R5_SERVO_DEBUG=1
+	export AOMI_LOG=$out/aomi-events.log
+	rm -f "$AOMI_LOG"
+	/boot/system/apps/Aomi "$url" > "$out/aomi.txt" 2>&1 &
+	k=0; w=
+	while [ $k -lt 120 ]; do
+		w=$(win_of pages) && [ "$(lastscroll 2)" != none ] && break
+		sleep 1; k=$((k + 1))
+	done
+	if [ -z "$w" ]; then
+		fail "Aomi did not open $url"
+		shot no-site
+		say done
+		exit 0
+	fi
+	# Let the site finish loading (fonts, pictures, its own scripts).
+	sleep 15
+	hh "$sig" set Active of Window "$w" to true > /dev/null 2>&1
+	sleep 2
+	set -- $(frame Window "$w")
+	wl=$1; wt=$2
+	set -- $(frame View pages of Window "$w")
+	pl=$((wl + $1)); pt=$((wt + $2)); pr_=$((wl + $3)); pb=$((wt + $4))
+	cx=$(((pl + pr_) / 2)); cy=$(((pt + pb) / 2))
+	note "site $url; window $w at $wl,$wt; page $pl,$pt to $pr_,$pb"
+	shot site-top
+	if [ "$(lastscroll 2)" = none ]; then
+		info "the engine sends no scroll position (r5servo older than 0.9.0-5): only the shots tell"
+	else
+		info "document $(lastscroll 3)x$(lastscroll 4), window $(lastscroll 5)x$(lastscroll 6)"
+		if [ "$(lastscroll 4)" -le "$(lastscroll 6)" ]; then
+			info "the document is no taller than the window: the site scrolls inside an element (scrollY stays 0; compare the shots)"
+		fi
+	fi
+	y0=$(sitesettle)
+	info "start at y=$y0"
+
+	# The wheel over the middle of the page, no click (a click may follow a
+	# link).
+	n0=$(handled)
+	say "move $cx $cy"
+	sleep 1
+	say "wheel $cx $cy 5"
+	y1=$(sitesettle)
+	shot site-wheel-down
+	a=$(answers "$n0")
+	if [ "$y1" != none ] && [ "$y0" != none ] && [ "$y1" -gt "$y0" ]; then
+		pass "the wheel scrolls $url down ($y0 -> $y1; page answered: ${a:-nothing})"
+	else
+		fail "the wheel does not scroll $url down ($y0 -> $y1; page answered: ${a:-nothing})"
+	fi
+	n0=$(handled)
+	say "wheel $cx $cy -5"
+	y2=$(sitesettle)
+	shot site-wheel-up
+	a=$(answers "$n0")
+	if [ "$y2" != none ] && [ "$y1" != none ] && [ "$y2" -lt "$y1" ]; then
+		pass "the wheel scrolls $url up ($y1 -> $y2; page answered: ${a:-nothing})"
+	else
+		fail "the wheel does not scroll $url up ($y1 -> $y2; page answered: ${a:-nothing})"
+	fi
+
+	# The keys need the page focused: a click 3 pixels inside its left edge,
+	# usually the body's margin.
+	say "click $((pl + 3)) $cy"
+	sleep 2
+	y3=$(sitesettle)
+	say "key pgdn"
+	y4=$(sitesettle)
+	shot site-pgdn
+	if [ "$y4" != none ] && [ "$y3" != none ] && [ "$y4" -gt "$y3" ]; then
+		pass "Page Down scrolls $url ($y3 -> $y4)"
+	else
+		fail "Page Down does not scroll $url ($y3 -> $y4; the click may not have focused the page)"
+	fi
+	say "key home"
+	sitesettle > /dev/null
+
+	note "engine: $(grep -c 'r5-servo wheel ' "$out/aomi.txt") wheel events sent," \
+		"$(handled) answered, $(grep -c 'r5-servo scroll ' "$out/aomi.txt") scroll positions"
+	grep 'r5-servo scroll ' "$out/aomi.txt" | tail -3 >> "$out/notes.txt"
+	hh "$sig" quit > /dev/null 2>&1
+	sleep 2
+	say done
+	exit 0
+fi
 
 page=$h/scroll-test.html
 {
