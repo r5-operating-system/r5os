@@ -189,6 +189,7 @@ mkdir -p "$OUT"
 	"$WIN/distro/tests/app_server/ui_probe.cpp" \
 	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/spinner_click_test" \
+	-I"$HAIKU/headers/private/interface" \
 	"$WIN/distro/tests/interface/spinner_click_test.cpp" \
 	-L"$LIBS/kits" -lbe
 ls -l "$OUT"
