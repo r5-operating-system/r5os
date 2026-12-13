@@ -801,6 +801,33 @@ Controller::RestoreState()
 					item->Name().String(), time / 60, time % 60);
 			BAlert *alert = new BAlert(B_TRANSLATE("Resume?"), label,
 					B_TRANSLATE("Resume"), B_TRANSLATE("Reset"));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The question belongs to the player window that opens the file
+			// (this runs in its thread). App-modal, it showed on every
+			// workspace with a MediaPlayer window, so it could come up on
+			// another workspace than the one the file was opened on (#2766,
+			// Haiku #17508). A new player window is still hidden here (it is
+			// shown once the file is set up) and has no workspace yet, so
+			// then the question is an ordinary window on the current
+			// workspace, the one the file was opened on. The alert was made
+			// app-modal, and app_server keeps a modal window's workspaces
+			// when it turns normal (Desktop::SetWindowFeel()), so the
+			// current workspace is set after the feel.
+			BWindow* window = dynamic_cast<BWindow*>(
+				BLooper::LooperForThread(find_thread(NULL)));
+			if (window != NULL && window->Feel() == B_NORMAL_WINDOW_FEEL) {
+				if (window->IsHidden()) {
+					alert->SetFeel(B_NORMAL_WINDOW_FEEL);
+					alert->SetWorkspaces(B_CURRENT_WORKSPACE);
+				} else {
+					alert->SetFeel(B_MODAL_SUBSET_WINDOW_FEEL);
+					if (alert->AddToSubset(window) != B_OK)
+						alert->SetFeel(B_MODAL_APP_WINDOW_FEEL);
+				}
+			}
+// SPDX-SnippetEnd
 			resume = alert->Go() == 0;
 		}
 
