@@ -1944,6 +1944,34 @@ InputServer::_SetSettingsUid(uid_t uid)
 	fSettingsUid = uid;
 	_RestoreKeymap();
 	_ApplyTouchpadSettings();
+	_ApplyKeyboardMouseSettings();
+}
+
+
+/*!	The key repeat and the mouse settings (speed, acceleration, buttons,
+	double-click speed, type) of _SettingsHome(), else uid 0's own (#5153).
+	A save still waiting for the person before (_SaveLater()) is already
+	done: it was posted to this looper before Login's message. The devices
+	ask input_server for the new values, as after a change in a preference.
+*/
+void
+InputServer::_ApplyKeyboardMouseSettings()
+{
+	BString home;
+	bool person = _SettingsHome(home);
+	fKeyboardSettings.SetHome(person ? home.String() : NULL);
+	fMouseSettings.SetHome(person ? home.String() : NULL);
+
+	BMessage keyboard(IS_CONTROL_DEVICES);
+	keyboard.AddInt32("type", B_KEYBOARD_DEVICE);
+	keyboard.AddInt32("code", B_KEY_REPEAT_DELAY_CHANGED);
+	fAddOnManager->PostMessage(&keyboard);
+	keyboard.ReplaceInt32("code", B_KEY_REPEAT_RATE_CHANGED);
+	fAddOnManager->PostMessage(&keyboard);
+
+	// Every mouse code makes a mouse read all its settings again
+	// (MouseInputDevice::Control()).
+	_PostMouseControlMessage(B_MOUSE_SPEED_CHANGED, BString());
 }
 
 
