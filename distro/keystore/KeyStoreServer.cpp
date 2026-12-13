@@ -722,10 +722,16 @@ KeyStoreServer::_ReadKeyStoreDatabase()
 	BMessage keystore;
 	status_t result = R5KeyStoreCrypto::ReadEncryptedDatabase(
 		fDatabasePath.String(), fKeyStoreId, fMasterKey, keystore);
-	if (result != B_OK)
+	if (result != B_OK) {
+		BSecureBuffer::WipeMessageField(keystore, "keyrings");
 		return result;
+	}
 
-	return _LoadKeyringsFromMessage(keystore);
+	result = _LoadKeyringsFromMessage(keystore);
+	// #4699: the keyrings without a password of their own are in the
+	// clear in this message.
+	BSecureBuffer::WipeMessageField(keystore, "keyrings");
+	return result;
 // SPDX-SnippetEnd
 }
 
@@ -753,17 +759,32 @@ KeyStoreServer::_WriteKeyStoreDatabase()
 
 		BMessage keyringData;
 		status_t result = keyring->WriteToMessage(keyringData);
-		if (result != B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (result != B_OK) {
+			BSecureBuffer::WipeMessageField(keyringData, "data");
+			BSecureBuffer::WipeMessageField(keystore, "keyrings");
 			return result;
+		}
+// SPDX-SnippetEnd
 
 		keystore.AddMessage("keyrings", &keyringData);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		BSecureBuffer::WipeMessageField(keyringData, "data");
+// SPDX-SnippetEnd
 	}
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	return R5KeyStoreCrypto::WriteEncryptedDatabase(fDatabasePath.String(),
-		fKeyStoreId, fMasterKey, keystore);
+	status_t result = R5KeyStoreCrypto::WriteEncryptedDatabase(
+		fDatabasePath.String(), fKeyStoreId, fMasterKey, keystore);
+	// #4699: the plaintext store is wiped after every write.
+	BSecureBuffer::WipeMessageField(keystore, "keyrings");
+	return result;
 // SPDX-SnippetEnd
 }
 
@@ -1431,6 +1452,8 @@ KeyStoreServer::_LoadKeyringsFromMessage(const BMessage& keystore)
 			return B_NO_MEMORY;
 
 		status_t result = keyring->ReadFromMessage(keyringData);
+		// #4699: FindMessage() replaces keyringData without wiping it.
+		BSecureBuffer::WipeMessageField(keyringData, "data");
 		if (result != B_OK) {
 			delete keyring;
 			continue;
@@ -1463,7 +1486,10 @@ KeyStoreServer::_MergeKeyringsFromMessage(const BMessage& oldKeystore)
 		if (oldRing == NULL)
 			return B_NO_MEMORY;
 
-		if (oldRing->ReadFromMessage(keyringData) != B_OK) {
+		status_t readStatus = oldRing->ReadFromMessage(keyringData);
+		// #4699: FindMessage() replaces keyringData without wiping it.
+		BSecureBuffer::WipeMessageField(keyringData, "data");
+		if (readStatus != B_OK) {
 			delete oldRing;
 			continue;
 		}
@@ -1491,6 +1517,8 @@ KeyStoreServer::_MergeKeyringsFromMessage(const BMessage& oldKeystore)
 					keyMsg.FindString("secondaryIdentifier", &secondary);
 					existing->AddKey(identifier, secondary, keyMsg);
 				}
+				// #4699: the key's secret, before keyMsg is reused.
+				BSecureBuffer::WipeMessageField(keyMsg, "data");
 			}
 			uint32 appCookie = 0;
 			BString sig;
@@ -1624,6 +1652,8 @@ KeyStoreServer::_UnlockWithKek(const BSecureBuffer& kek,
 					if (legacyMsg.Unflatten(&legacyIo) == B_OK) {
 						status_t loadStatus
 							= _LoadKeyringsFromMessage(legacyMsg);
+						BSecureBuffer::WipeMessageField(legacyMsg,
+							"keyrings");
 						if (loadStatus != B_OK) {
 							BSecureBuffer::WipeMemory(legacyData, legacySize);
 							free(legacyData);
@@ -1876,11 +1906,14 @@ KeyStoreServer::RecoverOldKeyStore(const char* oldPassword)
 			oldKeystoreId, oldMasterKey, oldKeystore);
 		oldMasterKey.Clear();
 		if (status != B_OK) {
+			BSecureBuffer::WipeMessageField(oldKeystore, "keyrings");
 			lastError = status;
 			continue;
 		}
 
 		status = _MergeKeyringsFromMessage(oldKeystore);
+		// #4699: the old store's plaintext.
+		BSecureBuffer::WipeMessageField(oldKeystore, "keyrings");
 		if (status != B_OK) {
 			lastError = status;
 			continue;
