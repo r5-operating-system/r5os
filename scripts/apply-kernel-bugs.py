@@ -26,6 +26,8 @@ def install_kernel_sources() -> None:
         "src/system/kernel/arch/x86/paging/64bit/X86VMTranslationMap64Bit.cpp",
         "headers/private/kernel/vm/VMTranslationMap.h",
         "headers/private/kernel/ksignal.h",
+        # R5: SSIZE_MAX and the address limits are long on 64 bit (issue #3830)
+        "headers/config/types.h",
         "headers/private/kernel/arch/x86/arch_altcodepatch.h",
         "headers/private/kernel/arch/user_memory.h",
         "headers/private/kernel/thread_types.h",
