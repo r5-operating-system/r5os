@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Kernel: fcntl lock downgrade replaces the old lock, and an unlock in the middle keeps the end (#3898)
+
+- **Problem:** A process that held a POSIX write lock (`fcntl(F_SETLK)`, `F_WRLCK`) and then set a read lock on the same range kept both locks, so other processes stayed blocked as if it still wrote (Haiku ticket #20225). SQLite's WAL mode depends on that downgrade, so a WAL database could not be shared between processes. `acquire_advisory_lock()` only added the new lock; POSIX says it replaces the caller's own lock in that range. A second bug: unlocking the middle of a lock split it in two, but the back part took the end after it was already cut, so it covered nothing and the end of the range was free.
+- **What changed:** In `distro/kernel/src/system/kernel/fs/vfs.cpp` the code that cuts a range out of a POSIX lock is now one helper, `cut_advisory_lock()`, used by `release_advisory_lock()` and by `acquire_advisory_lock()`. A new POSIX lock first cuts its range out of the caller's own locks (a downgrade, an upgrade, or part of a range) and wakes whoever waits, then adds itself. The split keeps the old end for the back part. `flock()` locks are unchanged. New test `distro/tests/kernel/fcntl_lock_test.cpp` (built by `scripts/build-stability-tests.sh`, QEMU guest part `scripts/fcntl-lock-guest.sh`).
+- **Limits:** Not compiled, not run in QEMU in this change. Locks of one process are still not merged when they touch. File systems with their own `acquire_lock` hook are not affected.
+- **Test:** `scripts/build-stability-tests.sh BIN`, then `TRTEST_GUEST=scripts/fcntl-lock-guest.sh TRTEST_EXTRA=BIN/fcntl_lock_test scripts/qemu-tracker-cleanup.py IMAGE OUT`; `OUT/notes.txt` lists every check as PASS (downgrade, upgrade, read lock in the middle, unlock in the middle).
+
 ## 2026-12-13 - Translations: the Deskbar menu in Dutch again (#4044)
 
 - **Problem:** the Deskbar's Dutch catalog was Haiku's (`haiku/data/catalogs/apps/deskbar/nl.catkeys`) and no longer matched R5's Deskbar texts. "Show replicants handle", "Shut down…", "Restart", "About R5", "Settings", "Lock screen", "Log out", "Switch user…", "Show desktop", "%appname% preferences…", "Shared folder" and the installer items stayed English; "Mount" read "Betrek"; "About Haiku" said Haiku.
