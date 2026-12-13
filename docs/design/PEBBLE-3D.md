@@ -20,7 +20,7 @@ Then open `http://localhost:8000/docs/design/pebble3d-mockup/`.
 ## The owner's choices (13 Dec 2026)
 
 1. **Its own demo app** in Demos. Not a screen saver, and not part of the system UI.
-2. **A real pebble.** The outline comes from the one source (`distro/artwork/r5-symbol.hvif`, written by `scripts/generate-r5-artwork.py`). It is made thick and rounded like a smooth stone, and the wave is pressed into it as relief.
+2. **A real pebble.** The outline comes from the one source (`distro/artwork/r5-symbol.hvif`, written by `scripts/generate-r5-artwork.py`). It is made thick and rounded like a smooth stone. The owner first said the wave is relief, then (13 Dec 2026, after the first mockup) that the drop must be open: a hole through the stone, as in the flat pebble.
 3. **Glass and light.** Glossy, a little see-through, lit, with a soft shadow on the floor. This is an exception to "The pebble" in `AGENTS.md` (no gloss, no shadow, only a fade), and it holds for this demo only (see "The exception").
 4. **All four behaviours:** gravity and bouncing off the window edges with some squash; grab with the mouse or a finger and throw, so the pebble flies off at the speed of the drag; spin and roll from how it is hit; click to add more pebbles, which collide with each other.
 
@@ -40,38 +40,32 @@ Then open `http://localhost:8000/docs/design/pebble3d-mockup/`.
 
 How the generator makes the stone (`pebble_3d_json()`):
 
-1. It samples the two rings of `r5-full`: the outline and the wave.
-2. For each of 160 directions from the centre (50, 50) it finds where the ray meets the outline (`rim_radius`). The outline is round enough that every ray meets it once.
-3. On 56 rings from the centre to the outline (spaced as `sin`, so the rounded edge gets the most rings) it computes a height:
-   - a rounded edge: a quarter ellipse, 10 units high, over the outer 14 units;
-   - a slight dome of 3 units towards the middle;
-   - minus the wave: 3 units deep where the point lies inside the wave ring, with a soft wall of 3 units (signed distance to the wave ring through a smoothstep).
-4. The back face is the same with the opposite sign, so the wave is pressed into both faces. The mockup has a "Wave on one face" button to compare (question 6).
+1. It samples the two rings of `r5-full`: the outline and the wave (the drop).
+2. **The drop is a hole through the stone**, as in the flat pebble (owner, 13 Dec 2026). The stone is everything inside the outline and outside the drop.
+3. On a square grid of 1.25 units it computes, for each point, the distance to the nearest edge: the outline or the edge of the hole. The height is a quarter ellipse of that distance: 0 on an edge, rising over 12 units to a half thickness of 8. So both the outer edge and the edge of the hole are rounded, like a worn stone with a hole in it.
+4. The grid is cut along both edges (marching squares; each crossing is found by halving the grid edge 12 times on the real outline). The cut points are the rim: height 0, shared by the front and the back.
+5. The back face is the front face mirrored.
 
-The stone is about 84 units across and 26 thick. That is a smooth beach stone, a bit less than a third as thick as it is wide. The constants are at the top of that block in the generator (`PEBBLE_3D_*`). A different shape is a change there, then `--install` in WSL and `--check`, as for any pebble change.
+The stone is about 84 units across and at most 16 thick, so it reads as a flat beach stone and not as a ring. The constants are at the top of that block in the generator (`PEBBLE_3D_*`). A different shape is a change there, then `--install` in WSL and `--check`, as for any pebble change.
 
 ### The mesh file
 
-`r5-pebble-3d.json`, format 1. All lengths are in SVG units (0 to 100, y points down). Height is towards the viewer.
+`r5-pebble-3d.json`, format 2, 168 KB. All lengths are in SVG units (0 to 100, y points down). Height is towards the viewer.
 
 | Key | Meaning |
 |---|---|
-| `centre` | `[50, 50]` |
-| `angles` | N, the number of directions (160) |
-| `s` | M ring positions from 0 (centre) to 1 (outline) |
-| `rim_radius[i]` | distance from the centre to the outline in direction i, where theta = 2πi/N, measured from +x towards +y |
-| `front[i][j]`, `back[i][j]` | height of the front face and the back face at direction i, ring j. Both are 0 at j = M−1, so the two faces meet on the outline |
-| `outline`, `wave` | the two rings as points, for a flat picture or a check; the mesh does not need them |
+| `rim` | R, the number of rim vertices: they come first in `front_vertices` and have height 0 |
+| `front_vertices` | `[x, y, h]` for each vertex of the front face (3010) |
+| `front_triangles` | three vertex indices per triangle (5578 triangles). Seen from the front with y pointing up, each turns counter-clockwise |
+| `outline`, `wave` | the two edges as points, for a flat picture, a check or the physics hull; the mesh does not need them |
 
-Point (i, j) is `centre + s[j] · rim_radius[i] · (cos θ, sin θ)` at height `front[i][j]` or `back[i][j]`. A consumer builds one closed surface: the front pole, front rings 1 to M−1 (the last is the outline, shared), back rings M−2 to 1, then the back pole. Neighbouring rings are joined with two triangles per direction, and the poles with fans. Normals are the smooth vertex normals of that surface. The mockup's `buildGeometry()` is the reference for this order.
-
-Why a height grid and not a ready triangle list: a full triangle list with normals would be about 900 KB of JSON. The grid is 128 KB, and the triangle order is simple enough to describe in four lines.
+A consumer builds the closed stone in three steps: (1) take the front vertices, with y negated for a y-up world; (2) add a back vertex `[x, y, −h]` for every vertex after the first R, so back vertex of `i` is `i` when `i < R`, otherwise `V + i − R` (V is the number of front vertices); (3) add every front triangle `(a, b, c)` once more as `(back(a), back(c), back(b))`. Normals are the smooth vertex normals. The only open edges of the front face are rim edges, so the result is closed. The mockup's `buildGeometry()` is the reference.
 
 ### In the app
 
-The app does not read the JSON at run time. The generator gets a second output, `distro/desktop/headers/private/interface/R5Pebble3D.h`, next to `R5Pebble.h` and written by the same function: the same grid as `static const float` arrays, plus an inline function that builds the vertex and index arrays in the order above. `--check` compares it. `scripts/check-pr-policy.py` gets that path in its `exact` list, the way `R5Pebble.h` is there, so a header edited by hand fails the pull request. Like `R5Pebble.h`, it holds GPL-3.0-or-later artwork, and the app compiles it in. The app's own source stays MIT.
+The app does not read the JSON at run time. The generator gets a second output, `distro/desktop/headers/private/interface/R5Pebble3D.h`, next to `R5Pebble.h` and written by the same function: the same vertices and triangles as `static const` arrays, plus an inline function that adds the back face as above. `--check` compares it. `scripts/check-pr-policy.py` gets that path in its `exact` list, the way `R5Pebble.h` is there, so a header edited by hand fails the pull request. Like `R5Pebble.h`, it holds GPL-3.0-or-later artwork, and the app compiles it in. The app's own source stays MIT.
 
-`pebble-one-source` keeps passing. The JSON lies in `distro/artwork/`, which the check skips. The header holds heights, not the drop's drawing coordinates or HVIF bytes. And the mockup is outside `distro/`.
+`pebble-one-source` keeps passing. The JSON lies in `distro/artwork/`, which the check skips. The header holds points sampled by the generator, not the SVG's control points (which the check looks for) or HVIF bytes. And the mockup is outside `distro/`.
 
 ## Rendering on Vulkan
 
@@ -122,7 +116,7 @@ On Lavapipe: no MSAA, a smaller blur, and at most 12 pebbles. These are not sepa
 | | Jolt Physics | A small integrator of our own |
 |---|---|---|
 | Licence | MIT. SPDX `MIT`, "Copyright 2021 Jorrit Rouwe" (`LICENSE` in `jrouwe/JoltPhysics`, checked 13 Dec 2026). Latest release v5.7.0 | MIT, ours |
-| Shape | `ConvexHullShape` from the stone's grid points with a convex radius, so the edge is truly round. Or a cylinder with a convex radius | We have to write disc against disc (GJK and EPA, or a special case) and disc against plane |
+| Shape | `ConvexHullShape` from the stone's vertices with a convex radius, so the edge is truly round. The hull fills the hole, which only matters if another pebble could pass through it; at this size none can | We have to write disc against disc (GJK and EPA, or a special case) and disc against plane |
 | Fast throws | `EMotionQuality::LinearCast`: a thrown pebble does not pass through a wall or another pebble | We have to write sweeping or substeps ourselves |
 | Stacking, rest, sleep | Stable stacking, warm starting, sleeping bodies (needed for "do not draw when nothing moves") | Making pebbles lie still without jitter is the hard part of a solver |
 | Size | Large (about 60k lines), C++17, CMake ≥ 3.20 | About 1000 to 1500 lines, but all of it ours to fix |
@@ -176,7 +170,7 @@ Vendored next to it, not loaded from a CDN, each with its licence file:
 
 These two are only for the mockup. They are not in any image, so they need no line in `THIRD_PARTY_NOTICES.md` (like the other files in `docs/design/`).
 
-The mockup uses cannon-es, not Jolt. Its pebble is a flat cylinder with a ring of spheres around it (a disc with a round edge). It feels close to what Jolt with a rounded hull will do. The buttons try out questions 1, 2 and 6.
+The mockup uses cannon-es, not Jolt. Its pebble is a flat cylinder with a ring of spheres around it (a disc with a round edge). It feels close to what Jolt with a rounded hull will do. The buttons try out questions 1 and 2. The hull in the mockup also fills the hole.
 
 Tested on 13 Dec 2026 in the desktop app's own browser (Chromium, WebGL 2, the pane was hidden so it ran at about 20 fps): the stone loads from the generator file, pebbles fall, bounce and come to rest with a soft shadow, dragging carries a pebble and letting go throws it, clicking adds pebbles, and the buttons switch the glass and the background. Not tried: touch on a real touch screen, and a GPU at full speed.
 
@@ -197,7 +191,7 @@ Not in this design: aarch64 and riscv64 builds of the app (Jolt supports both CP
 3. **Window size.** *Recommendation: 800 × 600 at the start, freely resizable, with Zoom filling the screen. The walls follow the window.*
 4. **Sound.** (a) None. (b) A soft "tock" on a hard hit, louder for a harder hit, through the Media Kit, off by default. *Recommendation: (a) for the first version. Sound brings the Media Kit and a sample file, and both are a separate step.*
 5. **Name.** (a) Pebble 3D. (b) Pebbles. (c) Wave Pebble. *Recommendation: (b) "Pebbles". Short, it says what you play with, and it sits fine next to "VulkanTeapot" in Demos. The source folder can stay `pebble3d`.*
-6. **Wave on one face or both.** *Recommendation: both, so the stone shows the wave whichever way it lands.* The mockup button "Wave on one face" shows the other option.
+6. **The hole.** (a) Rounded all the way, as in the mockup. (b) A slightly sharper inner edge, so the drop reads crisper from far away. *Recommendation: (a). It matches a stone worn by water, and the drop stays clear in the mockup.*
 7. **Shadow.** (a) A soft contact shadow only (works the same on Lavapipe). (b) Plus a real sun shadow on RADV. *Recommendation: (a). It is the soft shadow you asked for, and it looks the same with and without a GPU.*
 8. **How many pebbles.** *Recommendation: at most 30 on a GPU and 12 on Lavapipe. The oldest disappears when you add one more.*
 9. **Shake when the window moves.** Moving the window jolts the pebbles, as if you move a box. *Recommendation: yes, it costs little and it is what people try first.*

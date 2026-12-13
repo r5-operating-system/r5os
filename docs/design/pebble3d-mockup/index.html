@@ -62,7 +62,6 @@
 		<div id="panel">
 			<button id="bg">Light background</button>
 			<button id="glass">Clear glass</button>
-			<button id="relief">Wave on one face</button>
 			<button id="reset">Start over</button>
 		</div>
 		<div id="hint">Drag a pebble to throw it · click empty space to add one · R starts over</div>
@@ -103,7 +102,7 @@ try {
 	throw error;
 }
 
-// --- The stone, from the generator's polar height grid ----------------------
+// --- The stone, from the generator's front face (the drop is a hole) --------
 // Format: docs/design/PEBBLE-3D.md, "The mesh file".
 
 const BRAND = [[0, 0x0084ff], [0.45, 0x3898ff], [0.72, 0x65b891], [1, 0xffb800]];
@@ -121,92 +120,42 @@ function brandColor(t, out) {
 	return out.set(BRAND[BRAND.length - 1][1]);
 }
 
-function buildGeometry(data, reliefBack) {
-	const N = data.angles, s = data.s, M = s.length;
-	const [cx, cy] = data.centre;
-	const positions = [], colors = [], svg = [];
+function buildGeometry(data) {
+	// The front face as written, then the back face: every vertex after the
+	// rim mirrored, the triangles turned the other way. The rim (the outline
+	// and the edge of the hole) is shared, so the surface is closed.
+	const front = data.front_vertices, rim = data.rim;
+	const positions = [], colors = [];
 	const color = new THREE.Color();
-
 	function push(x, y, h) {
-		positions.push((x - cx) * SCALE, -(y - cy) * SCALE, h * SCALE);
+		positions.push((x - 50) * SCALE, -(y - 50) * SCALE, h * SCALE);
 		// The SVG gradient runs from (12, 12) to (88, 88).
 		brandColor(((x - 12) + (y - 12)) / 152, color);
 		colors.push(color.r, color.g, color.b);
-		svg.push(x, y);
 	}
-	function point(i, j) {
-		const theta = 2 * Math.PI * i / N;
-		const r = s[j] * data.rim_radius[i];
-		return [cx + r * Math.cos(theta), cy + r * Math.sin(theta)];
-	}
-	// "Wave on one face": the back takes the plain profile, the highest
-	// front height of each ring, which is the height without the wave.
-	function backHeight(i, j) {
-		return reliefBack ? data.back[i][j] : -plain[j];
-	}
-	const plain = s.map((_, j) => Math.max(...data.front.map(row => row[j])));
+	for (const [x, y, h] of front)
+		push(x, y, h);
+	for (let i = rim; i < front.length; i++)
+		push(front[i][0], front[i][1], -front[i][2]);
+	const back = i => (i < rim ? i : front.length + i - rim);
+	const index = data.front_triangles.slice();
+	const t = data.front_triangles;
+	for (let k = 0; k < t.length; k += 3)
+		index.push(back(t[k]), back(t[k + 2]), back(t[k + 1]));
 
-	const rings = [];
-	// Front pole, front rings 1 .. M-1 (the last is the outline), back rings
-	// M-2 .. 1, back pole.
-	push(cx, cy, data.front[0][0]);
-	rings.push({ pole: 0 });
-	for (let j = 1; j < M; j++) {
-		const base = positions.length / 3;
-		for (let i = 0; i < N; i++) {
-			const [x, y] = point(i, j);
-			push(x, y, data.front[i][j]);
-		}
-		rings.push({ base });
-	}
-	for (let j = M - 2; j >= 1; j--) {
-		const base = positions.length / 3;
-		for (let i = 0; i < N; i++) {
-			const [x, y] = point(i, j);
-			push(x, y, backHeight(i, j));
-		}
-		rings.push({ base });
-	}
-	const backPole = positions.length / 3;
-	push(cx, cy, backHeight(0, 0));
-	rings.push({ pole: backPole });
-
-	const index = [];
-	for (let k = 0; k + 1 < rings.length; k++) {
-		const a = rings[k], b = rings[k + 1];
-		for (let i = 0; i < N; i++) {
-			const i1 = (i + 1) % N;
-			if (a.pole !== undefined)
-				index.push(a.pole, b.base + i, b.base + i1);
-			else if (b.pole !== undefined)
-				index.push(a.base + i, b.pole, a.base + i1);
-			else {
-				index.push(a.base + i, b.base + i, a.base + i1);
-				index.push(a.base + i1, b.base + i, b.base + i1);
-			}
-		}
-	}
 	const geometry = new THREE.BufferGeometry();
 	geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
 	geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
 	geometry.setIndex(index);
 	geometry.computeVertexNormals();
-	// The SVG's y points down, so the winding may come out inside-out: the
-	// front pole's normal must point towards +z.
-	if (geometry.getAttribute("normal").getZ(0) < 0) {
-		for (let t = 0; t < index.length; t += 3)
-			[index[t + 1], index[t + 2]] = [index[t + 2], index[t + 1]];
-		geometry.setIndex(index);
-		geometry.computeVertexNormals();
-	}
 	geometry.computeBoundingSphere();
 	return geometry;
 }
 
 // Size of the stone for the physics shape, from the same data.
-const rimAverage = mesh.rim_radius.reduce((a, b) => a + b, 0) / mesh.rim_radius.length;
-const RADIUS = rimAverage * SCALE;
-const HALF_THICK = Math.max(...mesh.front.map(row => row[0])) * SCALE;
+const RADIUS = mesh.outline.reduce((sum, [x, y]) => sum + Math.hypot(x - 50, y - 50), 0) /
+	mesh.outline.length * SCALE;
+const HALF_THICK = Math.max(...mesh.front_vertices.map(v => v[2])) * SCALE;
 const EDGE_HALF = HALF_THICK * 0.78;
 
 // --- Renderer, scene, light ---------------------------------------------------
@@ -274,8 +223,7 @@ const clearGlass = new THREE.MeshPhysicalMaterial({
 });
 let glass = brandGlass;
 
-let reliefBack = true;
-let geometry = buildGeometry(mesh, reliefBack);
+const geometry = buildGeometry(mesh);
 
 // --- Physics --------------------------------------------------------------------
 
@@ -535,15 +483,6 @@ document.getElementById("glass").onclick = event => {
 	for (const p of pebbles)
 		p.mesh.material = glass;
 	event.target.textContent = glass === brandGlass ? "Clear glass" : "Brand colours";
-};
-document.getElementById("relief").onclick = event => {
-	reliefBack = !reliefBack;
-	const old = geometry;
-	geometry = buildGeometry(mesh, reliefBack);
-	for (const p of pebbles)
-		p.mesh.geometry = geometry;
-	old.dispose();
-	event.target.textContent = reliefBack ? "Wave on one face" : "Wave on both faces";
 };
 document.getElementById("reset").onclick = startOver;
 window.addEventListener("keydown", event => {
