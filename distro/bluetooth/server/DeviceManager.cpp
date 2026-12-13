@@ -18,6 +18,8 @@
 // SPDX-License-Identifier: MIT
 #include <new>
 
+#include <R5Admin.h>
+
 #include "ControllerFirmware.h"
 // SPDX-SnippetEnd
 #include "DeviceManager.h"
@@ -91,6 +93,8 @@ DeviceManager::MessageReceived(BMessage* msg)
 
 					BMessage remove(BT_MSG_REMOVE_DEVICE);
 					remove.AddString("name", path.Path());
+					// The server takes it only from this team (#5323).
+					r5_admin_mark_local(&remove);
 					be_app_messenger.SendMessage(&remove);
 					// SPDX-SnippetEnd
 				}
@@ -189,6 +193,13 @@ DeviceManager::AddDevice(entry_ref* ref)
 	message->AddInt32("device", ref->device);
 	message->AddInt64("directory", ref->directory);
 	message->AddString("name", path.Path());
+	// The server opens the path as uid 0, so it takes the message only from
+	// this team, never from another one on its public port (#5323).
+	status_t status = r5_admin_mark_local(message);
+	if (status != B_OK) {
+		delete message;
+		return status;
+	}
 
 	thread_id thread = spawn_thread(&_PrepareDevice, "bluetooth device setup",
 		B_NORMAL_PRIORITY, message);
