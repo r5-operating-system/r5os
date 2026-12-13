@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - MIME: new app types and icons of a standard account reach Tracker and FileTypes at once (#5350)
+
+- **Problem:** since the per-account MIME databases (9 Dec 2026), `run_update()` in `MimeRequest.cpp` (`update_mime_info()` and `create_app_meta_mime()`, which `BApplication` does at start) built its `Database` with a NULL listener and no watcher. The change was written, but the request reached the registrar with `r5:applied` and no notices, so Tracker, FileTypes and Open with kept the old type or icon until they restarted. In the QEMU runs for #5346 all 245 `create_app_meta_mime` requests of uid 1001 arrived with zero notices.
+- **What changed:** `run_update()` uses the same `NoticeCollector` and `StartWatching(registrar)` as the other local requests. Both the synchronous path and the update thread add the notices (`r5:notice`) to the request before it goes to the registrar, which forwards the `B_META_MIME_CHANGED` ones to that account's watchers, as `<mime/MimeRequest.h>` already described.
+- **Limits:** at most 64 notices per request (`kMaxNotices`, the same cap in the registrar); a recursive `update_mime_info` over a large folder can cause more, and the rest are not sent. Not built, not booted. The lead checks it in QEMU.
+- **Tested:** `scripts/check-pr-policy.py` and `scripts/check-smap.py` pass.
+
 ## 2026-12-13 - MediaPlayer: a file you watched to the end starts from the beginning next time (#2877)
 
 - Problem: Haiku ticket 17762. With Resume on (the default is always), a video or song that had played to its end opened at its end again every time, also after Stop or after dragging the slider back. Reaching the end saved position 0, but a later save, such as closing the window, could store the last frame again. A file that already carries an end position (saved by an older MediaPlayer) kept opening at the end.
