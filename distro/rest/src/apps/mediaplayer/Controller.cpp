@@ -771,15 +771,20 @@ Controller::RestoreState()
 			// (this runs in its thread). App-modal, it showed on every
 			// workspace with a MediaPlayer window, so it could come up on
 			// another workspace than the one the file was opened on (#2766,
-			// Haiku #17508). A hidden window has no workspace, so then the
-			// question stays app-modal.
+			// Haiku #17508). A new player window is still hidden here (it is
+			// shown once the file is set up) and has no workspace yet, so
+			// then the question is an ordinary window on the current
+			// workspace, the one the file was opened on.
 			BWindow* window = dynamic_cast<BWindow*>(
 				BLooper::LooperForThread(find_thread(NULL)));
-			if (window != NULL && !window->IsHidden()
-				&& window->Feel() == B_NORMAL_WINDOW_FEEL) {
-				alert->SetFeel(B_MODAL_SUBSET_WINDOW_FEEL);
-				if (alert->AddToSubset(window) != B_OK)
-					alert->SetFeel(B_MODAL_APP_WINDOW_FEEL);
+			if (window != NULL && window->Feel() == B_NORMAL_WINDOW_FEEL) {
+				if (window->IsHidden())
+					alert->SetFeel(B_NORMAL_WINDOW_FEEL);
+				else {
+					alert->SetFeel(B_MODAL_SUBSET_WINDOW_FEEL);
+					if (alert->AddToSubset(window) != B_OK)
+						alert->SetFeel(B_MODAL_APP_WINDOW_FEEL);
+				}
 			}
 // SPDX-SnippetEnd
 			resume = alert->Go() == 0;
