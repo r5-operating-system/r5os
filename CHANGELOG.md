@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+
+## 2026-12-13 - Clicking a notification that opens a video no longer shows "Nothing to Play" first (#3009)
+
+- Problem: Haiku ticket 18178. `notify --onClickFile <video>` and a click on the notification made MediaPlayer show "None of the files you wanted to play appear to be media files"; after OK the video played. The notification server always sent an extra `B_REFS_RECEIVED` with the notification's own "on click" refs, also when there were none, and MediaPlayer opened a player for that empty list.
+- Change: `distro/notifications/NotificationView.cpp` (R5's copy of the notification server view, MIT SPDX snippet) adds that message only when the notification has refs. The clicked file itself still reaches the program through `BRoster::Launch()`, as before; arguments are unchanged.
+- Limits: other programs that ignored the empty message behave the same.
+- Tested: not built (lead builds).
 ## 2026-12-13 - Pebble: the SVG is the same single shape as the HVIF (#5231)
 
 - **Problem:** `distro/artwork/r5-symbol.svg` (and its brand-kit copy) drew two pebbles on top of each other, `r5-full` and `r5-small`, so the hole was where both waves overlap and got corners, and it still had the gloss line that the pebble lost on 9 Dec 2026.
