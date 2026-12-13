@@ -18,7 +18,8 @@ to build (the symlinks of haiku_devel's develop/lib, for example), and that
 order alone repacked haiku and haiku_devel on every build. A line that
 copies over another is rare, and jam already runs those in either order.
 <inputs list> has one path per line, the sources the scripts copy or
-extract; a folder counts with everything under it. A path is hashed with its content and its attributes: with
+extract; a folder counts with everything under it. A path is hashed with its
+content, its permission bits and its attributes: with
 emulated attributes (HAIKU_HOST_USE_XATTR_REF) those are the files in
 <attributes dir>/<the file's user.haiku.id>, else the user.haiku.*
 extended attributes themselves. A missing path is printed as missing, so
@@ -27,6 +28,7 @@ it counts too. The output is only compared with the one of the last build.
 
 import hashlib
 import os
+import stat
 import sys
 
 
@@ -75,15 +77,22 @@ def attribute_lines(path, attributes_dir):
 	return lines
 
 
+def mode_text(path):
+	return "%04o" % stat.S_IMODE(os.lstat(path).st_mode)
+
+
 def entry_lines(path, attributes_dir):
+	# The permission bits count too: the package keeps them, so a change of
+	# mode alone (a script made executable) must build the package again.
 	if os.path.islink(path):
 		lines = [f"link {path} {os.readlink(path)}"]
 	elif os.path.isfile(path):
-		lines = [f"file {path} {os.path.getsize(path)} {file_digest(path)}"]
+		lines = [f"file {path} {mode_text(path)} {os.path.getsize(path)} "
+			f"{file_digest(path)}"]
 	elif os.path.isdir(path):
-		lines = [f"dir {path}"]
+		lines = [f"dir {path} {mode_text(path)}"]
 	elif os.path.exists(path):
-		lines = [f"other {path}"]
+		lines = [f"other {path} {mode_text(path)}"]
 	else:
 		return [f"missing {path}"]
 	return lines + attribute_lines(path, attributes_dir)
