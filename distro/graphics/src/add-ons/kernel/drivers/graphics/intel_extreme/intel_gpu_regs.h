@@ -303,5 +303,10 @@
 #define INTEL_RING_TIMESTAMP(base)		((base) + 0x358)
 #define INTEL_RING_TIMESTAMP_UDW(base)	((base) + 0x35c)
 
+// I5: RC6 and power gating off at shutdown (intel_rc6_disable(),
+// gt/intel_rc6.c); the trace writes both 0 first at load, too.
+#define INTEL_GEN6_RC_CONTROL			0x0a090
+#define INTEL_GEN9_PG_ENABLE			0x0a210
+
 
 #endif	// INTEL_GPU_REGS_H

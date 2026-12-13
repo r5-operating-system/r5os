@@ -1012,6 +1012,9 @@ intel_hang_boot() {
 		"intel_kernel: fence after reset PASS"
 	have 'intel_extreme: gpu selftest after reset ok' "$slog" \
 		"gpu selftest after reset ok"
+	# I5: this boot came after a restart with the shutdown hook
+	none 'intel_fence: forcewake .*(did not clear|no ack)' "$slog" \
+		"every forcewake domain acked after the restart"
 	if [ "$boot" = 5 ]; then
 		exactly 1 'intel_extreme: gpu hang ring' "$slog" "one gpu hang"
 		none 'gpu off until reboot' "$slog" "no gpu off until reboot"
