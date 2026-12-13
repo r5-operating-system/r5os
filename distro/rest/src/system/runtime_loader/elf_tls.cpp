@@ -24,6 +24,7 @@
 #include <util/kernel_cpp.h>
 
 #include "r5_tpoff.h"
+#include "tls_slot_table.h"
 
 
 class TLSBlock {
@@ -126,49 +127,31 @@ TLSBlockTemplate::CreateBlock()
 static recursive_lock sTemplatesLock
 	= RECURSIVE_LOCK_INITIALIZER("runtime loader tls templates");
 
-// Placements for __tls_get_addr. Published once per load or unload and
-// never freed: a thread may still be reading the previous one. Each
-// Register() and each Unregister() leaks one snapshot. A dlopen/dlclose
-// cycle therefore leaks two. A snapshot is one TlsSnap plus one byte and
-// one uint64 per TLS image loaded so far (slots are not reused). A few
-// hundred libraries is a few dozen kilobytes, not a snapshot per call.
+// Placements for __tls_get_addr (tls_slot_table.h). Register() adds a
+// slot, Unregister() clears it in place; nothing is copied or freed, so
+// there is no old snapshot that another thread may still read (#4700).
 //
-// Which snapshot this thread has copied lives in TLS_STATIC_TLS_READY.
-// That index is reserved in the private TLS header. tls_allocate() is
-// not used: runtime_loader links its own tls.o, so its gNextSlot is a
-// different counter from libroot's and would hand out libroot's first
-// free slot (syslog, the heap, pwd).
-struct TlsSnap {
-	uint32		count;
-	uint8*		has;
-	uint64*		placement;
-};
-
-static TlsSnap* sSnap = NULL;
+// How many slots this thread has copied into its static block lives in
+// TLS_STATIC_TLS_READY: every slot below that number is in this thread's
+// block. The kernel starts a thread with that slot 0, and fork() sets it to 0
+// in the child. That index is reserved in the private TLS header.
+// tls_allocate() is not used: runtime_loader links its own tls.o, so its
+// gNextSlot is a different counter from libroot's and would hand out
+// libroot's first free slot (syslog, the heap, pwd).
+static r5_tls::SlotTable sSlots;
 
 
-static TlsSnap*
-load_snap()
+static uint32
+copied_slots()
 {
-	return __atomic_load_n(&sSnap, __ATOMIC_ACQUIRE);
-}
-
-
-static bool
-thread_ready(TlsSnap* snap)
-{
-	if (snap == NULL)
-		return false;
-	return tls_get(TLS_STATIC_TLS_READY) == (void*)snap;
+	return (uint32)(addr_t)tls_get(TLS_STATIC_TLS_READY);
 }
 
 
 static void
-mark_ready(TlsSnap* snap)
+mark_copied(uint32 count)
 {
-	if (snap == NULL)
-		return;
-	tls_set(TLS_STATIC_TLS_READY, snap);
+	tls_set(TLS_STATIC_TLS_READY, (void*)(addr_t)count);
 }
 // SPDX-SnippetEnd
 
@@ -208,7 +191,7 @@ TLSBlockTemplates::Register(const TLSBlockTemplate& block)
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	_AssignStaticOffset(dso);
-	_PublishSnap();
+	_PublishSlot(dso);
 	// SPDX-SnippetEnd
 	return dso;
 }
@@ -234,9 +217,10 @@ TLSBlockTemplates::Unregister(unsigned dso)
 	// offset).
 	fTemplates[dso] = TLSBlockTemplate();
 	fTemplates[dso].SetGeneration(fGeneration);
-	_PublishSnap();
+	sSlots.Withdraw(dso);
+	// Slots are not reused (Register()), so the slot is not put on
+	// fFreeDSOs: nothing read that list, and it grew by one per unload.
 	// SPDX-SnippetEnd
-	fFreeDSOs.push_back(dso);
 }
 
 
@@ -431,38 +415,33 @@ get_tls_address(unsigned dso, addr_t offset)
 	//
 	// Every loaded image is given a static offset, so this is the path for
 	// ordinary general-dynamic TLS (Mesa, LLVM, Skia), not a rare case.
-	// Once this thread has copied the published snapshot, the address is
-	// the thread pointer plus that snapshot. No lock, and no walk of the
-	// team's areas: both of those on every call kept the draw thread from
-	// finishing a frame (26 Nov 2026).
-	TlsSnap* snap = load_snap();
-	if (snap != NULL && dso < snap->count && snap->has[dso]
-			&& thread_ready(snap)) {
+	// Once this thread has copied the image, the address is the thread
+	// pointer plus the slot's placement. No lock, no atomic read-modify-write
+	// and no walk of the team's areas: a lock or the walk on every call kept
+	// the draw thread from finishing a frame (26 Nov 2026).
+	uint64 placement;
+	if (dso < copied_slots() && sSlots.Lookup(dso, &placement)) {
 		addr_t threadPointer = (addr_t)tls_get(TLS_BASE_ADDRESS_SLOT);
-		return (void*)(threadPointer + snap->placement[dso] + offset);
+		return (void*)(threadPointer + placement + offset);
 	}
 
 	TLSBlockTemplates& templates = TLSBlockTemplates::Get();
-	if (snap != NULL && dso < snap->count && snap->has[dso]) {
-		void* ready = NULL;
-		bool full = templates.Materialize(&ready);
-		if (full && ready != NULL)
-			mark_ready((TlsSnap*)ready);
-		TlsSnap* use = (TlsSnap*)ready;
-		if (use == NULL || dso >= use->count || !use->has[dso])
-			use = load_snap();
-		if (use != NULL && dso < use->count && use->has[dso]) {
-			addr_t threadPointer = (addr_t)tls_get(TLS_BASE_ADDRESS_SLOT);
-			return (void*)(threadPointer + use->placement[dso] + offset);
-		}
+	if (dso < sSlots.Count() && sSlots.Lookup(dso, &placement)) {
+		// This thread has not copied the image yet: copy it now. A slot
+		// that is still being loaded is not copied (Materialize()); the
+		// address is the same.
+		uint32 copied;
+		if (templates.Materialize(&copied))
+			mark_copied(copied);
+		addr_t threadPointer = (addr_t)tls_get(TLS_BASE_ADDRESS_SLOT);
+		return (void*)(threadPointer + placement + offset);
 	} else if (templates.HasStaticPlacement(dso)) {
-		// The snapshot could not be published (out of memory). Same
-		// address as before, without the per-call area walk: Materialize
-		// maps once until the copy catches up.
-		void* ready = NULL;
-		templates.Materialize(&ready);
-		if (ready != NULL)
-			mark_ready((TlsSnap*)ready);
+		// Not in the table (out of memory, or past kMaxSlots). Same
+		// address, under the templates lock, without the per-call area
+		// walk: Materialize maps once until the copy catches up.
+		uint32 copied;
+		if (templates.Materialize(&copied))
+			mark_copied(copied);
 		addr_t threadPointer = (addr_t)tls_get(TLS_BASE_ADDRESS_SLOT);
 		return (void*)(threadPointer + templates.StaticPlacement(dso)
 			+ offset);
@@ -510,29 +489,15 @@ TLSBlockTemplates::_AssignStaticOffset(unsigned dso)
 
 
 void
-TLSBlockTemplates::_PublishSnap()
+TLSBlockTemplates::_PublishSlot(unsigned dso)
 {
-	uint32 count = (uint32)fTemplates.size();
-	TlsSnap* snap = (TlsSnap*)malloc(sizeof(TlsSnap));
-	uint8* has = count > 0 ? (uint8*)malloc(count) : NULL;
-	uint64* placement = count > 0
-		? (uint64*)malloc(count * sizeof(uint64)) : NULL;
-	if (snap == NULL || (count > 0 && (has == NULL || placement == NULL))) {
-		free(snap);
-		free(has);
-		free(placement);
-		return;
-	}
-
-	for (uint32 i = 0; i < count; i++) {
-		has[i] = fTemplates[i].HasStaticOffset() ? 1 : 0;
-		placement[i] = has[i]
-			? fStaticBase + fTemplates[i].StaticOffset() : 0;
-	}
-	snap->count = count;
-	snap->has = has;
-	snap->placement = placement;
-	__atomic_store_n(&sSnap, snap, __ATOMIC_RELEASE);
+	// The placement is final: _AssignStaticOffset() ran, and it never moves.
+	// A slot the table cannot hold stays out of it; __tls_get_addr then
+	// finds it through HasStaticPlacement().
+	TLSBlockTemplate& stored = fTemplates[dso];
+	if (stored.HasStaticOffset())
+		sSlots.Publish(dso, fStaticBase + stored.StaticOffset());
+	sSlots.SetCount((uint32)fTemplates.size());
 }
 
 
@@ -598,17 +563,11 @@ TLSBlockTemplates::StaticPlacement(unsigned dso) const
 
 
 bool
-TLSBlockTemplates::Materialize(void** _readySnap)
+TLSBlockTemplates::Materialize(uint32* _copied)
 {
-	if (_readySnap != NULL)
-		*_readySnap = NULL;
-
-	TlsSnap* seen = load_snap();
-	if (seen != NULL && thread_ready(seen)) {
-		if (_readySnap != NULL)
-			*_readySnap = seen;
+	*_copied = copied_slots();
+	if (*_copied >= sSlots.Count())
 		return true;
-	}
 
 	// Resize the stack area without the template lock. resize and the
 	// area walk are syscalls; holding the lock across them made every
@@ -619,8 +578,8 @@ TLSBlockTemplates::Materialize(void** _readySnap)
 		{
 			RecursiveLocker locker(sTemplatesLock);
 			if (!fStaticBaseReady || fStaticNext <= 16) {
-				if (_readySnap != NULL)
-					*_readySnap = load_snap();
+				// No image has bytes to copy.
+				*_copied = fTemplates.size();
 				return true;
 			}
 			threadPointer = (addr_t)tls_get(TLS_BASE_ADDRESS_SLOT);
@@ -632,8 +591,7 @@ TLSBlockTemplates::Materialize(void** _readySnap)
 
 		RecursiveLocker locker(sTemplatesLock);
 		if (!fStaticBaseReady || fStaticNext <= 16) {
-			if (_readySnap != NULL)
-				*_readySnap = load_snap();
+			*_copied = fTemplates.size();
 			return true;
 		}
 		if (fStaticBase + fStaticNext > bytes)
@@ -668,10 +626,10 @@ TLSBlockTemplates::Materialize(void** _readySnap)
 			}
 		}
 		*(uint64*)base = count;
-		bool full = count == fTemplates.size();
-		if (full && _readySnap != NULL)
-			*_readySnap = load_snap();
-		return full;
+		// Every slot below count is in this thread's block, also when a
+		// later one is still being loaded.
+		*_copied = count;
+		return true;
 	}
 	return false;
 }
@@ -693,16 +651,16 @@ tls_reinit_after_fork()
 	// free again. The copied static image is used again after the next
 	// Materialize(), in case the parent forked mid-copy.
 	recursive_lock_init(&sTemplatesLock, "runtime loader tls templates");
-	tls_set(TLS_STATIC_TLS_READY, NULL);
+	mark_copied(0);
 }
 
 
 void
 materialize_initial_exec_tls()
 {
-	void* ready = NULL;
-	if (TLSBlockTemplates::Get().Materialize(&ready))
-		mark_ready((TlsSnap*)ready);
+	uint32 copied;
+	if (TLSBlockTemplates::Get().Materialize(&copied))
+		mark_copied(copied);
 }
 
 
