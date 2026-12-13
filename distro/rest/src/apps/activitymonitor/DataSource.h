@@ -2,6 +2,13 @@
  * Copyright 2008-2009, Axel Dörfler, axeld@pinc-software.de.
  * Distributed under the terms of the MIT License.
  */
+
+/*
+ * R5 changes are MIT, in SPDX-Snippet markers. The instances
+ * (CountInstances(), CopyForInstance(), Instance()) and the per-sensor
+ * ThermalDataSource are from RenkuOS (github.com/RenkuOS/Source, MIT, by
+ * atomozero, commit 2dc8ae6026, 1 Dec 2026). docs/design/GPU-SENSORS.md.
+ */
 #ifndef DATA_SOURCE_H
 #define DATA_SOURCE_H
 
@@ -9,6 +16,12 @@
 #include <InterfaceDefs.h>
 #include <NumberFormat.h>
 #include <String.h>
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <SensorRoster.h>
+// SPDX-SnippetEnd
 
 class SystemInfo;
 
@@ -27,6 +40,11 @@ public:
 
 	virtual DataSource*	Copy() const;
 	virtual DataSource*	CopyForCPU(int32 cpu) const;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	virtual DataSource*	CopyForInstance(int32 instance) const;
+// SPDX-SnippetEnd
 
 			int64		Minimum() const;
 			int64		Maximum() const;
@@ -51,6 +69,25 @@ public:
 	virtual bool		PerCPU() const;
 	virtual bool		MultiCPUOnly() const;
 	virtual bool		Primary() const;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A source can be shown several times: once per CPU, sensor or GPU.
+	// None means the computer does not have it: it is not offered.
+	virtual int32		CountInstances() const;
+	virtual int32		Instance() const;
+	// False when the last NextValue() had no data: the legend says
+	// "unavailable" and no line is drawn, never 0.
+	virtual bool		Available() const;
+	// The title of the card a graph sits in: "Processor", "Memory", or
+	// the GPU's name. The first line of a graph names it.
+	virtual BString		Group() const;
+	// True when the person chose this line's colour; else the first line
+	// of a graph takes the accent (owner's choice 20).
+			bool		ColorChosen() const { return fColorChosen; }
+			void		SetColorChosen(bool chosen)
+							{ fColorChosen = chosen; }
+// SPDX-SnippetEnd
 
 	static int32		CountSources();
 	static const DataSource* SourceAt(int32 index);
@@ -61,6 +98,12 @@ protected:
 	int64				fMinimum;
 	int64				fMaximum;
 	bigtime_t			fInterval;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	bool				fColorChosen;
+// SPDX-SnippetEnd
+
 	rgb_color			fColor;
 
 	mutable BNumberFormat	fNumberFormat;
@@ -295,12 +338,16 @@ private:
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 class ThermalDataSource : public DataSource {
 public:
-						ThermalDataSource();
+						ThermalDataSource(int32 instance = 0);
 	virtual				~ThermalDataSource();
 
 	virtual DataSource*	Copy() const;
+	virtual DataSource*	CopyForInstance(int32 instance) const;
 
 	virtual void		Print(BString& text, int64 value) const;
 	virtual	int64		NextValue(SystemInfo& info);
@@ -310,9 +357,123 @@ public:
 	virtual const char*	Label() const;
 	virtual const char*	ShortLabel() const;
 
+	virtual int32		CountInstances() const;
+	virtual int32		Instance() const;
+	virtual bool		Available() const;
+
 private:
-	BString				fLabel;
+			void		_Resolve() const;
+
+	int32				fInstance;
+	mutable int32		fSensor;
+	mutable BString		fLabel;
+	bool				fAvailable;
 };
+
+
+// Load of one GPU engine, from R5's own busy time (owner's choice 12).
+class GPUEngineDataSource : public DataSource {
+public:
+						GPUEngineDataSource(int32 instance = 0);
+	virtual				~GPUEngineDataSource();
+
+	virtual DataSource*	Copy() const;
+	virtual DataSource*	CopyForInstance(int32 instance) const;
+
+	virtual void		Print(BString& text, int64 value) const;
+	virtual	int64		NextValue(SystemInfo& info);
+
+	virtual const char*	InternalName() const;
+	virtual const char*	Name() const;
+	virtual const char*	Label() const;
+	virtual const char*	ShortLabel() const;
+	virtual bool		Primary() const;
+
+	virtual int32		CountInstances() const;
+	virtual int32		Instance() const;
+	virtual bool		Available() const;
+	virtual BString		Group() const;
+
+private:
+	int32				fInstance;
+	int32				fGPU;
+	uint32				fEngine;
+	BString				fLabel;
+	BString				fGroup;
+	BString				fShortLabel;
+	uint64				fPreviousBusy;
+	bigtime_t			fPreviousTime;
+	bool				fAvailable;
+};
+
+
+// A GPU sensor that is no temperature: the graphics clock, the memory
+// clock, or the firmware's own load figure (owner's choice 10).
+class GPUSensorDataSource : public DataSource {
+public:
+						GPUSensorDataSource(uint32 kind = B_SENSOR_CLOCK,
+							int32 instance = 0);
+	virtual				~GPUSensorDataSource();
+
+	virtual DataSource*	Copy() const;
+	virtual DataSource*	CopyForInstance(int32 instance) const;
+
+	virtual void		Print(BString& text, int64 value) const;
+	virtual	int64		NextValue(SystemInfo& info);
+
+	virtual const char*	InternalName() const;
+	virtual const char*	Name() const;
+	virtual const char*	Label() const;
+	virtual const char*	ShortLabel() const;
+
+	virtual int32		CountInstances() const;
+	virtual int32		Instance() const;
+	virtual bool		Available() const;
+	virtual BString		Group() const;
+
+private:
+	uint32				fKind;
+	int32				fInstance;
+	int32				fSensor;
+	BString				fLabel;
+	BString				fGroup;
+	bool				fAvailable;
+};
+
+
+// Dedicated (VRAM) or shared (GART) memory a GPU uses.
+class GPUMemoryDataSource : public MemoryDataSource {
+public:
+						GPUMemoryDataSource(bool shared,
+							int32 instance = 0);
+	virtual				~GPUMemoryDataSource();
+
+	virtual DataSource*	Copy() const;
+	virtual DataSource*	CopyForInstance(int32 instance) const;
+
+	virtual	int64		NextValue(SystemInfo& info);
+
+	virtual const char*	InternalName() const;
+	virtual const char*	Name() const;
+	virtual const char*	Label() const;
+	virtual const char*	ShortLabel() const;
+	virtual bool		Primary() const;
+
+	virtual int32		CountInstances() const;
+	virtual int32		Instance() const;
+	virtual bool		Available() const;
+	virtual BString		Group() const;
+
+private:
+	bool				fShared;
+	int32				fInstance;
+	int32				fGPU;
+	BString				fLabel;
+	BString				fGroup;
+	bool				fAvailable;
+};
+// SPDX-SnippetEnd
+
 
 
 class PageFaultsDataSource : public DataSource {

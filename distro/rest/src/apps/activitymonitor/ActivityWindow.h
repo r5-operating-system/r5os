@@ -13,6 +13,13 @@ class BFile;
 class BGroupLayout;
 class BMenuItem;
 class ActivityView;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+class BGridLayout;
+class BMenuBar;
+// SPDX-SnippetEnd
+
 
 
 class ActivityWindow : public BWindow {
@@ -22,6 +29,11 @@ public:
 
 	virtual void		MessageReceived(BMessage* message);
 	virtual bool		QuitRequested();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	virtual void		Show();
+// SPDX-SnippetEnd
 
 			int32		ActivityViewCount() const;
 			ActivityView* ActivityViewAt(int32 index) const;
@@ -39,10 +51,26 @@ private:
 			void		_AddDefaultView();
 			void		_MessageDropped(BMessage *message);
 			void		_SetAlwaysOnTop(bool alwaysOnTop);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Every graph sits in a card; the cards fill two equal
+			// columns (owner's choice 19).
+			void		_AddCard(ActivityView* view);
+			void		_PlaceCards();
+			int32		_Rows(int32 cards) const;
+			void		_AddFirstViews();
+// SPDX-SnippetEnd
 
 	BMenuItem*			fAlwaysOnTop;
 #ifdef __HAIKU__
-	BGroupLayout*		fLayout;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BGridLayout*		fLayout;
+	BMenuBar*			fMenuBar;
+	BView*				fTop;
+// SPDX-SnippetEnd
 #endif
 	BMessenger			fSettingsWindow;
 

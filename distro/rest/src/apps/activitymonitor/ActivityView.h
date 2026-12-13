@@ -19,6 +19,7 @@
 
 class BBitmap;
 class BMessageRunner;
+class BStringView;
 class Scale;
 class SystemInfoHandler;
 class ViewHistory;
@@ -78,6 +79,15 @@ public:
 			bigtime_t	RefreshInterval() const
 							{ return atomic_get64((int64*)&fRefreshInterval); }
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The card's title view, which shows the first line's group
+			// ("Processor", "AMD Radeon Graphics: memory").
+			void		SetTitleView(BStringView* view);
+			BString		Title() const;
+// SPDX-SnippetEnd
+
 protected:
 	virtual	void		AttachedToWindow();
 	virtual	void		DetachedFromWindow();
@@ -109,8 +119,16 @@ private:
 			BRect		_LegendFrame() const;
 			BRect		_LegendFrameAt(BRect frame, int32 index) const;
 			BRect		_LegendColorFrameAt(BRect frame, int32 index) const;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			float		_PositionForValue(DataSource* source,
-							DataHistory* values, int64 value);
+							int64 visibleMaximum, int64 value);
+			rgb_color	_LineColor(int32 index) const;
+			void		_UpdateTitle();
+	static	float		_DraggerSize();
+// SPDX-SnippetEnd
+
 			void		_DrawHistory();
 			void		_UpdateResolution(int32 resolution,
 							bool broadcast = true);
@@ -156,6 +174,11 @@ private:
 	int32				fOriginalResolution;
 	SystemInfoHandler*	fSystemInfoHandler;
 	std::map<scale_type, ::Scale*> fScales;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BStringView*		fTitleView;
+// SPDX-SnippetEnd
 };
 
 #endif	// ACTIVITY_VIEW_H
