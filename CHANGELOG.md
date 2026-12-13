@@ -9,6 +9,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - File panel: a rectangle over files enables Open at once (#3597)
+
+- **Problem:** Haiku #19567. In an open panel, files chosen by drawing a rectangle over them left Open gray until the pointer went near the button. In a panel that takes one file, the rectangle still selected several.
+- **Cause:** `BPoseView::_EndSelectionRect()` (`distro/desktop/src/kits/tracker/PoseView.cpp`) rebuilt the selection list but did not call the window's `SelectionChanged()`, as a click does. `TFilePanel` enables Open only from there (`AdjustButton()`). `MouseDragged()` started a rectangle whether or not more than one pose may be selected.
+- **What changed:** at the end of a rectangle the window hears of the new selection when it asked to (`fSelectionChangedHook`, set by the file panel). No rectangle starts when multiple selection is off. This only happens in an open panel created with multiple selection off, where Shift and Command do not extend the selection either. Tracker windows and save panels keep multiple selection and are unchanged.
+- **Test:** `scripts/tracker-filepanel-rect-guest.sh` for `scripts/qemu-tracker-cleanup.py`. It uses `/bin/filepanel -k f` on four files. With multiple selection, a rectangle must enable Open, and Open must hand over at least two paths. With `--single`, a rectangle must leave Open disabled, and a click on a file must enable it.
+- **Limits:** the rectangle is placed from the list's frame and assumes the column titles are about 20 pixels high; if the click on a file misses, that step is INFO.
+- **Tested:** `sh -n` only. Not built or run in QEMU (the lead runs it).
+
 ## 2026-12-13 - Tests: drive mouse and keys in the QEMU checks
 
 - **Problem:** after `scripts/haiku-fixes-guest.sh` (#5389), seven Haiku ticket fixes were still checked by hand (#5371, #5377, #5380, #5381, #5385, #5386, #5388) because they need a drag, a pointer focus mode or a filled-in field, and the #5383 shot ("line 1, column 79") did not tell the old line count from the new one.
