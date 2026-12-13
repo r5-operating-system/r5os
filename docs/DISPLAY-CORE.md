@@ -124,6 +124,13 @@ make -C distro/display/amd/host                    # in WSL
 - The box tests this path too (`BOX_NO_DMUB=1`). Without DMUB there is no PSR, Replay or ABM on the panel; `dm_helpers_init_panel_settings` turns PSR and Replay off only in that case. Otherwise it matches Linux.
 - The box answers the DMUB mailbox at once, so it cannot show a DMCUB that never starts.
 
+**Retrace (13 Dec 2026):** after the boot commit the accelerant publishes `B_ACCELERANT_RETRACE_SEMAPHORE`, so `BScreen::WaitForRetrace()`, the compositor's paced frame (`Compositor::_WaitRetrace()`) and Vulkan's FIFO present follow the panel instead of a free-running clock.
+- R5 has no display interrupt. A thread (`radeon_hd retrace`) reads where the main screen is scanned out with `r5_display_scanout_position()`; the AMD engine answers with Display Core's own `dc_stream_get_scanoutpos()` (`OTG_V_BLANK_START_END` and the OTG position), as `amdgpu_dm_crtc_get_scanoutpos()` does on Linux. Register reads only; nothing is written and no interrupt is turned on.
+- It sleeps until the blank starts, reads the line again, and then wakes only the threads that wait at that moment, as `intel_extreme`'s `release_vblank_sem()` does. One wake per frame; a wake that came too late for the blank still counts after a frame, so no refresh is left out.
+- The main screen is the panel when there is one, else the first screen of the boot commit. Without a position it wakes the waiters once per refresh by the clock and writes `retrace: no scanout position` in the report.
+- `display_retrace false` in the radeon_hd settings turns it off; `WaitForRetrace()` then answers `B_UNSUPPORTED` as before.
+- With further screens on, the compositor still paces by the clock (`R5CountOutputs() > 0`); the semaphore follows the main screen only.
+
 **No GART for scanout:** the frame buffer is in VRAM, reached through the system aperture as the firmware does. So `gpu_vm_support` is off. Linux turns it on and adds host VM to the bandwidth model.
 
 **Safety:**

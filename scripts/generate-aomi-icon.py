@@ -14,6 +14,7 @@ Follows docs/design/AOMI-UI.md ("App icon"):
 """
 from __future__ import annotations
 
+import ast
 import math
 import pathlib
 import re
@@ -21,6 +22,9 @@ import struct
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 R5_SVG = ROOT / "distro" / "artwork" / "brand-kit" / "r5-symbol.svg"
+# r5-small is not in the SVG (the SVG draws only the pebble, #5231); read it
+# from the artwork generator without importing it (that needs Pillow).
+R5_GENERATOR = ROOT / "scripts" / "generate-r5-artwork.py"
 AOMI_HVIF = ROOT / "distro" / "artwork" / "aomi-icon.hvif"
 AOMI_RDEF = ROOT / "distro" / "apps" / "aomi" / "Aomi.rdef"
 
@@ -153,12 +157,20 @@ def stroke_transformer(width_64: float) -> bytes:
 def build_aomi_hvif() -> bytes:
     svg_text = R5_SVG.read_text(encoding="utf-8")
     m_full = re.search(r'id="r5-full"\s+d="([^"]+)"', svg_text)
-    m_small = re.search(r'id="r5-small"\s+d="([^"]+)"', svg_text)
-    if not m_full or not m_small:
-        raise SystemExit("r5-symbol.svg missing r5-full or r5-small")
+    if not m_full:
+        raise SystemExit("r5-symbol.svg missing r5-full")
+    small_d = None
+    tree = ast.parse(R5_GENERATOR.read_text(encoding="utf-8"))
+    for node in tree.body:
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)
+                and node.targets[0].id == "PEBBLE_SMALL_D"):
+            small_d = ast.literal_eval(node.value)
+    if not small_d:
+        raise SystemExit("generate-r5-artwork.py missing PEBBLE_SMALL_D")
 
     full_rings = parse_svg_cubics(m_full.group(1))
-    small_rings = parse_svg_cubics(m_small.group(1))
+    small_rings = parse_svg_cubics(small_d)
     scale = 64.0 / 100.0
 
     # --- Styles (4) ---
