@@ -70,7 +70,7 @@ activate() {
 
 MP=application/x-vnd.Haiku-MediaPlayer
 APPS=/boot/system/apps
-PR=PR17893
+PR=5400
 
 say start
 n=0
