@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Tests: the FileTypes save, font size and focus checks test the fix again
+
+- **Problem:** round 11 of `scripts/haiku-fixes-input-guest.sh` failed three checks for reasons in the test, not in the fixes. #5380: the test copy of StyledEdit kept the package's read-only mode (0555), so FileTypes' `_Save()` could not open it read-write and returned without a message; Save stayed on and nothing was written. #5371: the clicks on the + button hit its top edge (`view_at` gave a frame 14 pixels too high on the Fonts page), so two of six took, and a doubled line broke the width note. #5388: Input opens on the keyboard page and posts the focus mode message to the page that is shown, so "Focus follows mouse" never reached app_server.
+- **What changed:** #5380 makes the copy writable (`chmod u+w`) and notes its mode. #5371 sets the size through the spinner's own Value property (BControl calls `BSpinner::SetValue()`, which invokes the spinner as a click does), reads it back, and points to the plain preview line in the shot. #5388 clicks the mouse in Input's device list before choosing the focus mode.
+- **Limits:** the #5388 click is a place in the Input window (the second row of the device list).
+- **Tested:** `sh -n` and `check-pr-policy.py`. Not run in QEMU here; the lead runs it.
+
 
 ## 2026-12-13 - Screenshot captures the active window also with focus follows mouse (#3222)
 
