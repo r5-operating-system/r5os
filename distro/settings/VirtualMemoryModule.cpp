@@ -679,6 +679,10 @@ VirtualMemoryModule::_LoadFile()
 		return;
 	}
 	ssize_t got = file.Read(buffer, (size_t)length);
+	// UnlockBuffer(0) would measure the buffer with strlen(), and it holds
+	// nothing yet after a failed read.
+	if (got <= 0)
+		buffer[0] = '\0';
 	text.UnlockBuffer(got > 0 ? (int32)got : 0);
 	BString enabled;
 	BString automatic;
