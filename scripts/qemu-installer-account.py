@@ -17,9 +17,11 @@ scripts/installer-account-guest.sh.
   2. boot: the new disk alone, through UEFI (OVMF, q35). The guest checks
      the shadow again, the host presses Enter on an empty password (no
      desktop may start), then types the password (the desktop must start).
-  3. stop: a fresh copy and disk; the guest says "stop" STOP_AFTER seconds
-     after the shadow was written, while the copy runs, and the host
-     stops QEMU at once (QMP quit, like a power cut). The host then reads
+  3. stop: a fresh copy and disk; the guest says "stop" as soon as the
+     copy has put the medium's passwd on the new disk (plus STOP_AFTER
+     seconds), while the copy runs, and the host stops QEMU at once (QMP
+     quit, like a power cut). The whole install takes about 13 s with
+     KVM, so the guest watches the target folder, not the clock. The host then reads
      the half-copied disk: shadow mode 600 and root's, no account without
      a password, the medium's administrator ("user") locked with "!", and
      no "tester" yet.
@@ -28,7 +30,7 @@ Usage: scripts/qemu-installer-account.py IMAGE OUT [install|stop|all]
 
   install runs parts 1 and 2, stop part 3, all (the default) all three.
   INSTALL_OVMF       OVMF code file (default /usr/share/OVMF/OVMF_CODE_4M.fd)
-  INSTALL_STOP_AFTER seconds into the copy before the stop (default 20)
+  INSTALL_STOP_AFTER extra seconds after passwd is copied (default 0)
   INSTALL_KEEP=1     keep the image copies and disks in OUT (they are
                      deleted otherwise; the medium copies held the
                      password file until the Installer removed it)
@@ -61,7 +63,7 @@ BFS = (HAIKU + "/generated.x86_64/objects/linux/x86_64/release/tools/"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUEST = os.path.join(ROOT, "scripts", "installer-account-guest.sh")
 OVMF = os.environ.get("INSTALL_OVMF", "/usr/share/OVMF/OVMF_CODE_4M.fd")
-STOP_AFTER = int(os.environ.get("INSTALL_STOP_AFTER", "20"))
+STOP_AFTER = int(os.environ.get("INSTALL_STOP_AFTER", "0"))
 DISK_BYTES = 32 * 1024 * 1024 * 1024
 LOGIN = "tester"
 NAME = "R5 Tester"
@@ -352,6 +354,10 @@ def check_disk(label, disk, after_stop):
               "locked with \"!\"" % (label, MEDIUM_ADMIN))
         check(LOGIN not in names, "%s: no \"%s\" yet (the account step did "
               "not run)" % (label, LOGIN))
+        etc = ls_modes(disk, offsets, "system/settings/etc")
+        note("%s: passwd on the half-copied disk: %s"
+             % (label, "yes" if "passwd" in etc else "no (lost with the "
+                "unsynced journal; the shadow checks still hold)"))
     else:
         hashed = [field.startswith("$argon2id$") for name, field in fields
                   if name == LOGIN]
