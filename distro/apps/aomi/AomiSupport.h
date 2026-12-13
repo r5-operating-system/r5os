@@ -82,10 +82,12 @@ status_t						aomi_open_external(const char* url);
 // Since 13 Dec 2026. For an address aomi_open_external() does not open by
 // itself: the name of the program that would, to ask the person first.
 // B_NAME_NOT_FOUND when none does, B_NOT_ALLOWED for a scheme that never
-// leaves a web page (file:, sh:, query:, telnet:, ssh:).
+// leaves a web page (file:, sh:, query:, telnet:, ssh:, ...) and for every
+// scheme urlwrapper takes, which turns links into commands.
 status_t						aomi_external_program(const char* url,
 									BString* name);
-// Opens it after the person said yes; the same schemes stay refused.
+// Opens it with that program after the person said yes; the same schemes
+// stay refused.
 status_t						aomi_open_external_confirmed(const char* url);
 
 // Sites that open links of a kind in Aomi (navigator.

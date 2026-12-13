@@ -29,6 +29,7 @@
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -563,6 +564,9 @@ aomi_bookmark_bar(std::vector<BString>* titles, std::vector<BString>* urls)
 }
 
 
+static status_t url_handler(const BString& scheme, entry_ref* ref);
+
+
 status_t
 aomi_open_external(const char* url)
 {
@@ -586,14 +590,12 @@ aomi_open_external(const char* url)
 	}
 	if (!allowed)
 		return B_NOT_ALLOWED;
-	BString signature("application/x-vnd.Be.URL.");
-	signature << scheme;
 	entry_ref ref;
-	if (be_roster->FindApp(signature.String(), &ref) != B_OK)
-		return B_NAME_NOT_FOUND;
+	status_t status = url_handler(scheme, &ref);
+	if (status != B_OK)
+		return status;
 	const char* args[] = { url, NULL };
-	status_t status = be_roster->Launch(signature.String(), 1,
-		const_cast<char**>(args));
+	status = be_roster->Launch(&ref, 1, const_cast<char**>(args));
 	return status == B_ALREADY_RUNNING ? B_OK : status;
 }
 
@@ -634,10 +636,13 @@ aomi_session_load(std::vector<BString>* urls)
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 
-// Schemes a web page never hands to another program, even after a yes:
-// urlwrapper opens files, runs queries and starts shell commands for them.
+// Schemes a web page never hands to another program, even after a yes.
+// Every scheme urlwrapper takes is refused as well, by its handler (see
+// url_handler()): urlwrapper opens files, mounts volumes, runs queries and
+// starts command-line programs for them, which a web page must not do.
 static const char* const kNeverExternal[] = { "file", "sh", "query", "telnet",
-	"ssh", "javascript", "data", "about", "blob", "http", "https", NULL };
+	"ssh", "sftp", "ftp", "finger", "nfs", "javascript", "data", "about",
+	"blob", "http", "https", NULL };
 
 
 static BString
@@ -654,6 +659,26 @@ url_scheme(const char* url)
 }
 
 
+// The program that takes links of scheme: B_NAME_NOT_FOUND when none does,
+// B_NOT_ALLOWED when that is urlwrapper.
+static status_t
+url_handler(const BString& scheme, entry_ref* ref)
+{
+	BString type("application/x-vnd.Be.URL.");
+	type << scheme;
+	if (be_roster->FindApp(type.String(), ref) != B_OK)
+		return B_NAME_NOT_FOUND;
+	BFile file(ref, B_READ_ONLY);
+	BAppFileInfo info(&file);
+	char signature[B_MIME_TYPE_LENGTH];
+	if (info.InitCheck() != B_OK || info.GetSignature(signature) != B_OK)
+		return B_NOT_ALLOWED;
+	if (strcasecmp(signature, "application/x-vnd.Haiku-urlwrapper") == 0)
+		return B_NOT_ALLOWED;
+	return B_OK;
+}
+
+
 status_t
 aomi_external_program(const char* url, BString* name)
 {
@@ -664,11 +689,10 @@ aomi_external_program(const char* url, BString* name)
 		if (scheme == kNeverExternal[i])
 			return B_NOT_ALLOWED;
 	}
-	BString signature("application/x-vnd.Be.URL.");
-	signature << scheme;
 	entry_ref ref;
-	if (be_roster->FindApp(signature.String(), &ref) != B_OK)
-		return B_NAME_NOT_FOUND;
+	status_t status = url_handler(scheme, &ref);
+	if (status != B_OK)
+		return status;
 	if (name != NULL) {
 		BFile file(&ref, B_READ_ONLY);
 		BAppFileInfo info(&file);
@@ -692,11 +716,14 @@ aomi_open_external_confirmed(const char* url)
 	status_t status = aomi_external_program(url, NULL);
 	if (status != B_OK)
 		return status;
-	BString signature("application/x-vnd.Be.URL.");
-	signature << url_scheme(url);
+	// The program that was checked and named, not whatever the type points
+	// at by now.
+	entry_ref ref;
+	status = url_handler(url_scheme(url), &ref);
+	if (status != B_OK)
+		return status;
 	const char* args[] = { url, NULL };
-	status = be_roster->Launch(signature.String(), 1,
-		const_cast<char**>(args));
+	status = be_roster->Launch(&ref, 1, const_cast<char**>(args));
 	return status == B_ALREADY_RUNNING ? B_OK : status;
 }
 
