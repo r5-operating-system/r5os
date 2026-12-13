@@ -10,6 +10,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-13 - StyledEdit shows the right line number when long lines wrap (#3710)
+
+- Problem: Haiku ticket 19831. With "Wrap lines" on, the line number in StyledEdit's status bar counted lines on screen: every wrapped line before the cursor added one, so the number was too high, and the column restarted at each wrap.
+- Change: `StyledEditView.cpp` copied to `distro/rest/src/apps/stylededit/` (Haiku MIT header kept, R5 lines in an MIT SPDX snippet). `_UpdateStatus()` counts a new line only where a screen line starts after a newline, and counts the column from the start of that document line. It walks the screen lines up to the cursor (one offset and one byte each), not the whole text.
+- Limits: Document > Statistics ("Lines:") still counts lines on screen; only the status bar is changed.
+- Tested: not built (lead builds).
 ## 2026-12-13 - FileTypes lets you remove a recognition rule by emptying it (#939)
 
 - Problem: Haiku ticket 9539. In FileTypes (Show recognition rule), emptying the Rule field and pressing Enter showed "Recognition rule is not valid: Sniffer pattern error: unterminated rule", so a rule could not be removed.
