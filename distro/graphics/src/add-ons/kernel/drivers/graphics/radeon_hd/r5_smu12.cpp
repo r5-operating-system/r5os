@@ -72,8 +72,12 @@
 
 #include <KernelExport.h>
 #include <OS.h>
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
 /* radeon_hd has its own lock.h (guard LOCK_H); this is the kernel's. */
 #include <kernel/lock.h>
+/* SPDX-SnippetEnd */
 #include <string.h>
 
 
@@ -87,6 +91,9 @@ static const uint32 kRespNone = 0;
 static const uint32 kRespOk = 1;
 /* adev->usec_timeout (AMDGPU_MAX_USEC_TIMEOUT default 100000) * 20. */
 static const int32 kPollSteps = 100000 * 20;
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
 static const uint32 kMsgSetDriverDramAddrHigh = 0x1A;
 static const uint32 kMsgSetDriverDramAddrLow = 0x1B;
 static const uint32 kMsgTransferTableSmu2Dram = 0x1C;
@@ -100,6 +107,7 @@ static mutex sSmuLock = MUTEX_INITIALIZER("r5 smu12");
  * the SMU's resume). */
 static bool sTableSent = false;
 static uint64 sTableMc = 0;
+/* SPDX-SnippetEnd */
 
 
 static uint32
@@ -162,6 +170,9 @@ smu_poll(radeon_info* info)
  * SMU has answered messages since boot (the ring start sent one), so
  * the first poll is not skipped. A busy SMU (still 0 after the wait)
  * gets no message. Returns true when the SMU answered SMU_RESP_OK. */
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
 static bool smu12_mode2_reset(radeon_info* info, uint32* before,
 	uint32* after);
 
@@ -175,6 +186,7 @@ r5_smu12_mode2_reset(radeon_info* info, uint32* before, uint32* after)
 	mutex_unlock(&sSmuLock);
 	return ok;
 }
+/* SPDX-SnippetEnd */
 
 
 static bool
@@ -203,6 +215,9 @@ smu12_mode2_reset(radeon_info* info, uint32* before, uint32* after)
 }
 
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
 /* smu_cmn_send_smc_msg_with_param for one sensor message: wait for the
  * previous answer, then response 0, parameter, message, and wait. With
  * sSmuLock. */
@@ -265,3 +280,4 @@ r5_smu12_read_metrics(radeon_info* info, uint64 tableMc,
 	mutex_unlock(&sSmuLock);
 	return ok;
 }
+/* SPDX-SnippetEnd */

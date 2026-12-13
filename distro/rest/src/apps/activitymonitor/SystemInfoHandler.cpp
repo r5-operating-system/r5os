@@ -28,7 +28,11 @@
 #include <Messenger.h>
 #include <Roster.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <new>
+// SPDX-SnippetEnd
 
 #undef B_TRANSLATION_CONTEXT
 #define B_TRANSLATION_CONTEXT "SystemInfoHandler"

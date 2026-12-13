@@ -32,14 +32,10 @@ public:
 // SPDX-License-Identifier: MIT
 	double			fGPU;
 		// the team's share of GPU time, -1 without a GPU file open
+	void			DrawGPUBar();
 // SPDX-SnippetEnd
 
 private:
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-			void	_DrawGPUBar();
-// SPDX-SnippetEnd
 
 private:
 	team_id			fTeamID;

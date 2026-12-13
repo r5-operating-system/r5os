@@ -204,56 +204,9 @@ TeamBarMenuItem::DrawBar(bool force)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	_DrawGPUBar();
+	DrawGPUBar();
 // SPDX-SnippetEnd
 }
-
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-void
-TeamBarMenuItem::_DrawGPUBar()
-{
-	if (fGPU < 0)
-		return;
-
-	BMenu* menu = Menu();
-	rgb_color highColor = menu->HighColor();
-	const bool selected = IsSelected();
-
-	BFont font;
-	menu->GetFont(&font);
-	BRect frame = Frame();
-	frame = gpu_bar_rect(bar_rect(frame, &font), font);
-
-	menu->SetHighColor(selected ? gFrameColorSelected : gFrameColor);
-	menu->StrokeRect(frame);
-
-	frame.InsetBy(1, 1);
-	BRect used = frame;
-	used.right = frame.left + (frame.right - frame.left) * fGPU;
-	if (used.right > frame.right)
-		used.right = frame.right;
-
-	if (used.left < used.right) {
-		rgb_color accent = ui_color(B_CONTROL_HIGHLIGHT_COLOR);
-		menu->SetHighColor(selected ? tint_color(accent, B_DARKEN_1_TINT)
-			: accent);
-		menu->FillRect(used);
-	}
-
-	BRect rest = frame;
-	rest.left = used.right;
-	if (rest.left < rest.right) {
-		menu->SetHighColor(selected ? gBarBackColorSelected : gBarBackColor);
-		menu->FillRect(rest);
-	}
-
-	menu->SetHighColor(highColor);
-}
-// SPDX-SnippetEnd
-
 
 
 void
@@ -331,3 +284,49 @@ TeamBarMenuItem::Reset(char* name, team_id team, BBitmap* icon, bool deleteIcon)
 	((ThreadBarMenu*)Submenu())->Reset(team);
 	BarUpdate();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+TeamBarMenuItem::DrawGPUBar()
+{
+	if (fGPU < 0)
+		return;
+
+	BMenu* menu = Menu();
+	rgb_color highColor = menu->HighColor();
+	const bool selected = IsSelected();
+
+	BFont font;
+	menu->GetFont(&font);
+	BRect frame = Frame();
+	frame = gpu_bar_rect(bar_rect(frame, &font), font);
+
+	menu->SetHighColor(selected ? gFrameColorSelected : gFrameColor);
+	menu->StrokeRect(frame);
+
+	frame.InsetBy(1, 1);
+	BRect used = frame;
+	used.right = frame.left + (frame.right - frame.left) * fGPU;
+	if (used.right > frame.right)
+		used.right = frame.right;
+
+	if (used.left < used.right) {
+		rgb_color accent = ui_color(B_CONTROL_HIGHLIGHT_COLOR);
+		menu->SetHighColor(selected ? tint_color(accent, B_DARKEN_1_TINT)
+			: accent);
+		menu->FillRect(used);
+	}
+
+	BRect rest = frame;
+	rest.left = used.right;
+	if (rest.left < rest.right) {
+		menu->SetHighColor(selected ? gBarBackColorSelected : gBarBackColor);
+		menu->FillRect(rest);
+	}
+
+	menu->SetHighColor(highColor);
+}
+// SPDX-SnippetEnd
