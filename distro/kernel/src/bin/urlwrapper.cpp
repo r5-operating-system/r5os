@@ -30,6 +30,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <R5UI.h>
+#include <StringList.h>
 // SPDX-SnippetEnd
 
 #include "urlwrapper.h"
@@ -43,6 +44,50 @@ const char* kIMSig = "application/x-vnd.m_eiman.sample_im_client";
 const char* kVLCSig = "application/x-vnd.videolan-vlc";
 
 const char* kURLHandlerSigBase = "application/x-vnd.Be.URL.";
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The parts of a URL reach a command-line program as arguments of their
+// own, never pasted into a shell command line: a link such as
+// ftp://x/$(command) or a back quote in a user name would otherwise run a
+// command. A part that starts with '-' would be read as an option ("ssh
+// -oProxyCommand=..."), and control characters have no place in one.
+static bool
+safe_argument(const BString& part)
+{
+	if (part.Length() == 0 || part[0] == '-')
+		return false;
+	for (int32 i = 0; i < part.Length(); i++) {
+		uint8 c = (uint8)part[i];
+		if (c < 0x20 || c == 0x7f)
+			return false;
+	}
+	return true;
+}
+
+
+// Runs program with arguments in a Terminal. /bin/sh only adds the pause:
+// its script is a constant, program is its $0 and the arguments its "$@".
+// pause: wait for a key always; otherwise only when program fails.
+static void
+run_in_terminal(const char* program, const BStringList& arguments, bool pause)
+{
+	int32 count = arguments.CountStrings();
+	const char** args = new const char*[count + 5];
+	args[0] = "/bin/sh";
+	args[1] = "-c";
+	args[2] = pause ? "\"$0\" \"$@\" ; read -p 'Press any key'"
+		: "\"$0\" \"$@\" || read -p 'Press any key'";
+	args[3] = program;
+	for (int32 i = 0; i < count; i++)
+		args[4 + i] = arguments.StringAt(i).String();
+	args[4 + count] = NULL;
+	be_roster->Launch(kTerminalSig, 4 + count, const_cast<char**>(args));
+	delete[] args;
+}
+// SPDX-SnippetEnd
 
 
 UrlWrapper::UrlWrapper() : BApplication(kAppSig)
@@ -236,9 +281,9 @@ UrlWrapper::ArgvReceived(int32 argc, char** argv)
 	if (argc <= 1)
 		return;
 
-	const char* failc = " || read -p 'Press any key'";
 	const char* pausec = " ; read -p 'Press any key'";
 	char* args[] = { (char *)"/bin/sh", (char *)"-c", NULL, NULL};
+
 	status_t err;
 
 	BUrl url(argv[1], true);
@@ -287,102 +332,127 @@ UrlWrapper::ArgvReceived(int32 argc, char** argv)
 	}
 
 	if (proto == "telnet") {
-		BString cmd("telnet ");
-		if (url.HasUserInfo())
-			cmd << "-l " << user << " ";
-		cmd << host;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		BString name = url.UserName();
+		if (!safe_argument(host) || (url.HasUserName() && !safe_argument(name)))
+			return;
+		BStringList arguments;
+		if (url.HasUserName()) {
+			arguments.Add("-l");
+			arguments.Add(name);
+		}
+		arguments.Add(host);
 		if (url.HasPort())
-			cmd << " " << port;
-		PRINT(("CMD='%s'\n", cmd.String()));
-		cmd << failc;
-		args[2] = (char*)cmd.String();
-		be_roster->Launch(kTerminalSig, 3, args);
+			arguments.Add(port);
+		run_in_terminal("telnet", arguments, false);
+// SPDX-SnippetEnd
 		return;
 	}
 
 	// see draft:
 	// http://tools.ietf.org/wg/secsh/draft-ietf-secsh-scp-sftp-ssh-uri/
 	if (proto == "ssh") {
-		BString cmd("ssh ");
-
-		if (url.HasUserInfo())
-			cmd << "-l " << user << " ";
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		BString name = url.UserName();
+		if (!safe_argument(host) || (url.HasUserName() && !safe_argument(name)))
+			return;
+		BStringList arguments;
+		if (url.HasUserName()) {
+			arguments.Add("-l");
+			arguments.Add(name);
+		}
 		if (url.HasPort())
-			cmd << "-oPort=" << port << " ";
-		cmd << host;
-		PRINT(("CMD='%s'\n", cmd.String()));
-		cmd << failc;
-		args[2] = (char*)cmd.String();
-		be_roster->Launch(kTerminalSig, 3, args);
+			arguments.Add(BString("-oPort=") << port);
+		arguments.Add("--");
+		arguments.Add(host);
+		run_in_terminal("ssh", arguments, false);
+// SPDX-SnippetEnd
 		// TODO: handle errors
 		return;
 	}
 
 	if (proto == "ftp") {
-		BString cmd("ftp ");
-
-		cmd << proto << "://";
-		/*
-		if (user.Length())
-			cmd << "-l " << user << " ";
-		cmd << host;
-		*/
-		cmd << full;
-		PRINT(("CMD='%s'\n", cmd.String()));
-		cmd << failc;
-		args[2] = (char*)cmd.String();
-		be_roster->Launch(kTerminalSig, 3, args);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The whole address: the ftp program reads ftp:// URLs itself.
+		BString address = url.UrlString();
+		if (!safe_argument(host) || !safe_argument(address))
+			return;
+		BStringList arguments;
+		arguments.Add(address);
+		run_in_terminal("ftp", arguments, false);
+// SPDX-SnippetEnd
 		// TODO: handle errors
 		return;
 	}
 
 	if (proto == "sftp") {
-		BString cmd("sftp ");
-
-		//cmd << url;
-		if (url.HasPort())
-			cmd << "-oPort=" << port << " ";
-		if (url.HasUserInfo())
-			cmd << user << "@";
-		cmd << host;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		BString name = url.UserName();
+		BString destination;
+		if (url.HasUserName())
+			destination << name << "@";
+		destination << host;
 		if (url.HasPath())
-			cmd << ":" << path;
-		PRINT(("CMD='%s'\n", cmd.String()));
-		cmd << failc;
-		args[2] = (char*)cmd.String();
-		be_roster->Launch(kTerminalSig, 3, args);
+			destination << ":" << path;
+		if (!safe_argument(host) || (url.HasUserName() && !safe_argument(name))
+			|| !safe_argument(destination)) {
+			return;
+		}
+		BStringList arguments;
+		if (url.HasPort())
+			arguments.Add(BString("-oPort=") << port);
+		arguments.Add("--");
+		arguments.Add(destination);
+		run_in_terminal("sftp", arguments, false);
+// SPDX-SnippetEnd
 		// TODO: handle errors
 		return;
 	}
 
 	if (proto == "finger") {
-		BString cmd("/bin/finger ");
-
-		if (url.HasUserInfo())
-			cmd << user;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		BString name = url.UserName();
 		if (url.HasHost() == 0)
 			host = "127.0.0.1";
-		cmd << "@" << host;
-		PRINT(("CMD='%s'\n", cmd.String()));
-		cmd << pausec;
-		args[2] = (char*)cmd.String();
-		be_roster->Launch(kTerminalSig, 3, args);
+		BString target;
+		if (url.HasUserName())
+			target << name;
+		target << "@" << host;
+		if (!safe_argument(host) || (url.HasUserName() && !safe_argument(name))
+			|| !safe_argument(target)) {
+			return;
+		}
+		BStringList arguments;
+		arguments.Add(target);
+		run_in_terminal("/bin/finger", arguments, true);
+// SPDX-SnippetEnd
 		// TODO: handle errors
 		return;
 	}
 
 	if (proto == "http" || proto == "https" /*|| proto == "ftp"*/) {
-		BString cmd("/bin/wget ");
-
-		//cmd << url;
-		cmd << proto << "://";
-		if (url.HasUserInfo())
-			cmd << user << "@";
-		cmd << full;
-		PRINT(("CMD='%s'\n", cmd.String()));
-		cmd << pausec;
-		args[2] = (char*)cmd.String();
-		be_roster->Launch(kTerminalSig, 3, args);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The address as BUrl writes it, user name and all.
+		BString address = url.UrlString();
+		if (!safe_argument(host) || !safe_argument(address))
+			return;
+		BStringList arguments;
+		arguments.Add("--");
+		arguments.Add(address);
+		run_in_terminal("/bin/wget", arguments, true);
+// SPDX-SnippetEnd
 		// TODO: handle errors
 		return;
 	}
