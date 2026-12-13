@@ -89,10 +89,22 @@ note "selected in the Tracker window: '$s'"
 hh $TR set Active of Window "$w" to true > /dev/null 2>&1
 say "click 60 48"
 sleep 2
+# The scripting selection above selected nothing in QEMU (round 12), so
+# select the file the way a person does: type the start of its name
+# (Tracker's type-ahead selection, in every view mode).
+for k in n o t e; do say "key $k"; sleep 1; done
+sleep 2
 s=$(hh -o $TR count Selection of Poses of Window "$w" 2> /dev/null | head -1)
 note "selected before the keys: '$s'"
 say "keys alt ctrl o"
 ow=$(wait_like $TR "with:" 10)
+if [ -z "$ow" ]; then
+	# the only file in the folder: Down selects it when nothing is
+	note "no window after type-ahead, trying Down then the keys again"
+	say "key down"; sleep 2
+	say "keys alt ctrl o"
+	ow=$(wait_like $TR "with:" 10)
+fi
 if [ -z "$ow" ]; then
 	# kOpenSelectionWith is handled by the pose view, not the window
 	note "no window after the keys, sending 'Tosu' to the pose view"
