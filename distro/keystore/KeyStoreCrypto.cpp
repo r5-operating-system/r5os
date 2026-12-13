@@ -2,7 +2,8 @@
  * SPDX-FileCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
  *
- * R5 encrypted key store format helpers (R5KS v2 database + R5KP v1 protectors).
+ * R5 encrypted key store format helpers (R5KS v2/v3 database + R5KP v1
+ * protectors).
  */
 
 
@@ -32,6 +33,7 @@ static const uint8 kR5KSMagic[4] = { 'R', '5', 'K', 'S' };
 static const char kR5KPMagic[] = "R5KP";
 static const char kR5KPAadPrefix[] = "R5KP:v1:";
 static const char kR5KSAadPrefix[] = "R5KS:v2:";
+static const char kR5KSAadPrefixV3[] = "R5KS:v3:";
 
 
 static void
@@ -55,9 +57,11 @@ read_le32(const uint8 in[4])
 
 
 static void
-build_db_aad(const uint8 keystoreId[kR5KSIdSize], uint8 out[8 + kR5KSIdSize])
+build_db_aad(const uint8 keystoreId[kR5KSIdSize], uint8 out[8 + kR5KSIdSize],
+	uint32 version = kR5KSEncryptedFormatVersion)
 {
-	memcpy(out, kR5KSAadPrefix, 8);
+	memcpy(out, version == kR5KSStoreFormatVersion ? kR5KSAadPrefixV3
+		: kR5KSAadPrefix, 8);
 	memcpy(out + 8, keystoreId, kR5KSIdSize);
 }
 
@@ -546,6 +550,93 @@ rewrap_password_protector_at(int dirFd, const char* pathOrLeaf,
 }
 
 
+/*!	#4699: seals plain under the master key as an R5KS file of the given
+	format version (2: a flattened BMessage, 3: an R5KD payload).
+*/
+static status_t
+write_sealed_store_at(int dirFd, const char* pathOrLeaf,
+	const uint8 keystoreId[kR5KSIdSize], const BSecureBuffer& masterKey,
+	uint32 version, const void* plain, size_t plainSize, uid_t ownerUid,
+	gid_t ownerGid)
+{
+	if (masterKey.Size() != BSealedData::kKeySize || plain == NULL
+		|| plainSize == 0 || plainSize > 32 * 1024 * 1024)
+		return B_BAD_VALUE;
+
+	uint8 aad[8 + kR5KSIdSize];
+	build_db_aad(keystoreId, aad, version);
+
+	// Only ciphertext goes into this buffer.
+	const size_t totalSize = kR5KSHeaderSize + BSealedData::kOverhead
+		+ plainSize;
+	uint8* out = static_cast<uint8*>(malloc(totalSize));
+	if (out == NULL)
+		return B_NO_MEMORY;
+
+	memcpy(out, kR5KSMagic, sizeof(kR5KSMagic));
+	write_le32(out + 4, version);
+	memcpy(out + 8, keystoreId, kR5KSIdSize);
+
+	size_t sealedSize = 0;
+	status_t status = BSealedData::Seal(masterKey, plain, plainSize,
+		aad, sizeof(aad), out + kR5KSHeaderSize,
+		totalSize - kR5KSHeaderSize, &sealedSize);
+	if (status == B_OK) {
+		status = write_file_atomic_at(dirFd, pathOrLeaf, out,
+			kR5KSHeaderSize + sealedSize, ownerUid, ownerGid);
+	}
+	// #4702: wiped like the plaintext, not only freed.
+	BSecureBuffer::WipeMemory(out, totalSize);
+	free(out);
+	return status;
+}
+
+
+/*!	#4699: opens an R5KS file of format 2 or 3 into secure memory. The
+	format is returned in _version.
+*/
+static status_t
+read_sealed_store_at(int dirFd, const char* pathOrLeaf,
+	const uint8 expectedKeystoreId[kR5KSIdSize],
+	const BSecureBuffer& masterKey, BSecureBuffer& outPlain, uint32* _version)
+{
+	outPlain.Clear();
+	if (masterKey.Size() != BSealedData::kKeySize)
+		return B_BAD_VALUE;
+
+	uint8* data = NULL;
+	size_t size = 0;
+	status_t status = read_file_bounded_at(dirFd, pathOrLeaf, &data, &size,
+		64 * 1024 * 1024);
+	if (status != B_OK)
+		return status;
+
+	if (!R5KeyStoreCrypto::IsEncryptedDatabase(data, size)) {
+		free(data);
+		return B_BAD_DATA;
+	}
+	if (memcmp(data + 8, expectedKeystoreId, kR5KSIdSize) != 0) {
+		free(data);
+		return B_NOT_ALLOWED;
+	}
+
+	uint32 version = read_le32(data + 4);
+	uint8 aad[8 + kR5KSIdSize];
+	build_db_aad(expectedKeystoreId, aad, version);
+
+	status = BSealedData::Open(masterKey, data + kR5KSHeaderSize,
+		size - kR5KSHeaderSize, aad, sizeof(aad), outPlain);
+	free(data);
+	if (status != B_OK) {
+		outPlain.Clear();
+		return status;
+	}
+	if (_version != NULL)
+		*_version = version;
+	return B_OK;
+}
+
+
 static status_t
 write_encrypted_database_at(int dirFd, const char* pathOrLeaf,
 	const uint8 keystoreId[kR5KSIdSize], const BSecureBuffer& masterKey,
@@ -567,31 +658,10 @@ write_encrypted_database_at(int dirFd, const char* pathOrLeaf,
 	if (status != B_OK)
 		return status;
 
-	uint8 aad[8 + kR5KSIdSize];
-	build_db_aad(keystoreId, aad);
-
-	const size_t totalSize = kR5KSHeaderSize + BSealedData::kOverhead
-		+ plain.Size();
-	uint8* out = static_cast<uint8*>(malloc(totalSize));
-	if (out == NULL)
-		return B_NO_MEMORY;
-
-	memcpy(out, kR5KSMagic, sizeof(kR5KSMagic));
-	write_le32(out + 4, kR5KSEncryptedFormatVersion);
-	memcpy(out + 8, keystoreId, kR5KSIdSize);
-
-	size_t sealedSize = 0;
-	status = BSealedData::Seal(masterKey, plain.Data(), plain.Size(),
-		aad, sizeof(aad), out + kR5KSHeaderSize,
-		totalSize - kR5KSHeaderSize, &sealedSize);
+	status = write_sealed_store_at(dirFd, pathOrLeaf, keystoreId, masterKey,
+		kR5KSEncryptedFormatVersion, plain.Data(), plain.Size(), ownerUid,
+		ownerGid);
 	plain.Clear();
-	if (status == B_OK) {
-		status = write_file_atomic_at(dirFd, pathOrLeaf, out,
-			kR5KSHeaderSize + sealedSize, ownerUid, ownerGid);
-	}
-	// #4702: wiped like the plaintext above, not only freed.
-	BSecureBuffer::WipeMemory(out, totalSize);
-	free(out);
 	return status;
 }
 
@@ -694,10 +764,15 @@ create_keystore_in_dirfd(int dirFd, uid_t uid, gid_t gid, const char* password)
 		return status;
 	}
 
-	BMessage emptyStore;
-	emptyStore.AddUInt32("format", 1);
-	status = write_encrypted_database_at(dirFd, kR5KSDatabaseFile, keystoreId,
-		masterKey, emptyStore, uid, gid);
+	// #4699: an empty store in the key store's own format: "R5KD",
+	// version 1, no keyrings (KeyStoreFormat.h).
+	uint8 emptyStore[12];
+	memcpy(emptyStore, "R5KD", 4);
+	write_le32(emptyStore + 4, 1);
+	write_le32(emptyStore + 8, 0);
+	status = write_sealed_store_at(dirFd, kR5KSDatabaseFile, keystoreId,
+		masterKey, kR5KSStoreFormatVersion, emptyStore, sizeof(emptyStore),
+		uid, gid);
 	masterKey.Clear();
 	if (status != B_OK)
 		unlinkat(dirFd, kR5KSProtectorsFile, 0);
@@ -726,8 +801,10 @@ R5KeyStoreCrypto::IsEncryptedDatabase(const void* data, size_t size)
 	if (data == NULL || size < kR5KSHeaderSize)
 		return false;
 	const uint8* bytes = static_cast<const uint8*>(data);
+	uint32 version = read_le32(bytes + 4);
 	return memcmp(bytes, kR5KSMagic, sizeof(kR5KSMagic)) == 0
-		&& read_le32(bytes + 4) == kR5KSEncryptedFormatVersion;
+		&& (version == kR5KSEncryptedFormatVersion
+			|| version == kR5KSStoreFormatVersion);
 }
 
 
@@ -871,38 +948,69 @@ R5KeyStoreCrypto::ReadEncryptedDatabase(const char* databasePath,
 	const BSecureBuffer& masterKey, BMessage& outKeystoreMessage)
 {
 	outKeystoreMessage.MakeEmpty();
-	if (masterKey.Size() != BSealedData::kKeySize)
-		return B_BAD_VALUE;
-
-	uint8* data = NULL;
-	size_t size = 0;
-	status_t status = read_file_bounded_at(AT_FDCWD, databasePath, &data,
-		&size, 64 * 1024 * 1024);
-	if (status != B_OK)
-		return status;
-
-	if (!IsEncryptedDatabase(data, size)) {
-		free(data);
-		return B_BAD_DATA;
-	}
-	if (memcmp(data + 8, expectedKeystoreId, kR5KSIdSize) != 0) {
-		free(data);
-		return B_NOT_ALLOWED;
-	}
-
-	uint8 aad[8 + kR5KSIdSize];
-	build_db_aad(expectedKeystoreId, aad);
-
 	BSecureBuffer plain;
-	status = BSealedData::Open(masterKey, data + kR5KSHeaderSize,
-		size - kR5KSHeaderSize, aad, sizeof(aad), plain);
-	free(data);
+	uint32 version = 0;
+	status_t status = read_sealed_store_at(AT_FDCWD, databasePath,
+		expectedKeystoreId, masterKey, plain, &version);
 	if (status != B_OK)
 		return status;
+	// Only a version 2 store is a BMessage.
+	if (version != kR5KSEncryptedFormatVersion)
+		return B_BAD_DATA;
 
 	BMemoryIO io(plain.Data(), plain.Size());
 	status = outKeystoreMessage.Unflatten(&io);
 	plain.Clear();
+	return status;
+}
+
+
+/* static */ status_t
+R5KeyStoreCrypto::ReadEncryptedStore(const char* databasePath,
+	const uint8 expectedKeystoreId[kR5KSIdSize],
+	const BSecureBuffer& masterKey, BSecureBuffer& outPayload,
+	uint32* _outVersion)
+{
+	return read_sealed_store_at(AT_FDCWD, databasePath, expectedKeystoreId,
+		masterKey, outPayload, _outVersion);
+}
+
+
+/* static */ status_t
+R5KeyStoreCrypto::WriteEncryptedStore(const char* databasePath,
+	const uint8 keystoreId[kR5KSIdSize], const BSecureBuffer& masterKey,
+	const BSecureBuffer& payload, uid_t ownerUid, gid_t ownerGid)
+{
+	if (databasePath == NULL || databasePath[0] == '\0' || payload.IsEmpty())
+		return B_BAD_VALUE;
+
+	// #4699: the new file is written beside the old one, read back and
+	// compared, and only then renamed over it. Until then the old file
+	// stays as it is.
+	BString newPath(databasePath);
+	newPath << kR5KSNewFileSuffix;
+	status_t status = write_sealed_store_at(AT_FDCWD, newPath.String(),
+		keystoreId, masterKey, kR5KSStoreFormatVersion, payload.Data(),
+		payload.Size(), ownerUid, ownerGid);
+	if (status != B_OK) {
+		unlink(newPath.String());
+		return status;
+	}
+
+	BSecureBuffer readBack;
+	uint32 version = 0;
+	status = read_sealed_store_at(AT_FDCWD, newPath.String(), keystoreId,
+		masterKey, readBack, &version);
+	if (status == B_OK && (version != kR5KSStoreFormatVersion
+			|| readBack.Size() != payload.Size()
+			|| memcmp(readBack.Data(), payload.Data(), payload.Size()) != 0))
+		status = B_BAD_DATA;
+	readBack.Clear();
+
+	if (status == B_OK && rename(newPath.String(), databasePath) != 0)
+		status = B_IO_ERROR;
+	if (status != B_OK)
+		unlink(newPath.String());
 	return status;
 }
 
