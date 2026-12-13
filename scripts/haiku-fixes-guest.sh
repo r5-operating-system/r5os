@@ -74,6 +74,17 @@ window() {
 	done
 	return 1
 }
+# win_of SIGNATURE VIEWNAME: the index of the window that has that view
+# ("Window 0" need not be the document window)
+win_of() {
+	c=$(windows "$1"); i=0
+	while [ "$i" -lt "$c" ]; do
+		hh -s "$1" get Frame of View "$2" of Window $i > /dev/null 2>&1 \
+			&& { echo $i; return 0; }
+		i=$((i + 1))
+	done
+	return 1
+}
 # wait_window SIGNATURE TITLE SECONDS
 wait_window() {
 	k=0
@@ -204,18 +215,31 @@ w=$h/trtest-wrap.txt
 	printf '\nsecond\nthird'; } > $w
 $APPS/StyledEdit $w > /dev/null 2>&1 &
 sleep 6
-hh $SE set Frame of Window 0 to "BRect(150,150,450,450)" > /dev/null 2>&1
+sw=$(win_of $SE textview) || sw=0
+note "5383 StyledEdit: $(windows $SE) windows, the text view in window $sw"
+hh $SE set Frame of Window $sw to "BRect(150,150,450,450)" > /dev/null 2>&1
 sleep 1
-# the caret at the end of "third" (offset 400 + 1 + 7 + 5), and Ctrl+End
-# as well, in case the message does not arrive
-hh $SE 'UPls' Window 0 with "be:selection_offset=int32(413)" \
-	and "be:selection_length=int32(0)" > /dev/null 2>&1
-activate $SE
-say "keys ctrl end"
-sleep 2
-activate $SE
-shot 5383-wrapped
-info 5383 "shot 5383-wrapped: the first line wraps; the status bar says line 3 (not more)"
+# The caret: StyledEdit's own UPDATE_LINE_SELECTION ('UPls', what a
+# "file:line" open sends) puts it one character before the place, and a
+# real Right arrow moves it there, so the status bar follows a key, as it
+# does for a person. Run 5: BTextView's "selection" property takes only a
+# direct specifier, and the message went to window 0, which need not be
+# the document window. Run 4 showed "line 1, column 79" for the end of the
+# file, which does not tell the old count from the new.
+caret() {
+	hh $SE 'UPls' Window $sw with "be:selection_offset=int32($(($1 - 1)))" \
+		and "be:selection_length=int32(0)" > /dev/null 2>&1 \
+		|| note "5383 the caret message for $1 was not taken"
+	activate $SE $sw
+	say "key right"
+	sleep 2
+}
+caret 200                            # inside the wrapped first line
+shot 5383-inside-line-1
+info 5383 "shot 5383-inside-line-1: the status bar says \"line 1, column 201\" (before the fix: line 3 or more)"
+caret 413                            # the end of "third"
+shot 5383-end-of-line-3
+info 5383 "shot 5383-end-of-line-3: the status bar says \"line 3, column 6\" (before the fix: a higher line)"
 quit_app $SE
 
 # ---- #5374 MediaPlayer quits after "Nothing to Play" (R5 #812) -------------
