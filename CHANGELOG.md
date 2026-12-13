@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - MediaPlayer: playlist rows stay clean with a large font (#2918)
+
+- Problem: Haiku ticket 17894. With a large plain font, scrolling the playlist left pieces of text behind. A row's text was placed at `(top + bottom + ascent) / 2 - 1`, which leaves out the descent. A row is ascent + descent + leading + 4 pixels high, so from a descent of about 5 pixels (around 18 pt) the bottoms of g, y, p and j were drawn into the next row, and scrolling kept those pixels.
+- Change: `PlaylistListView.cpp` copied to `distro/rest/src/apps/mediaplayer/playlist/` (Haiku MIT header kept, R5 lines in MIT SPDX snippets). The name and the duration are drawn on `BStringItem`'s own baseline (`BaselineOffset()`), which keeps the whole line inside the row. At the 12 pt default the baseline is the same pixel as before.
+- Limits: the play mark is unchanged (it was already centered in the row).
+- Tested: not built (lead builds). QEMU check: `scripts/mediaplayer-playlist-guest.sh` with `scripts/qemu-tracker-cleanup.py` (no sound device needed) sets the plain font to 24, fills a playlist with 30 names with descenders, scrolls it down and up, and takes three screenshots; the font is put back at the end.
+
 ## 2026-12-13 - Tests: drive mouse and keys in the QEMU checks
 
 - **Problem:** after `scripts/haiku-fixes-guest.sh` (#5389), seven Haiku ticket fixes were still checked by hand (#5371, #5377, #5380, #5381, #5385, #5386, #5388) because they need a drag, a pointer focus mode or a filled-in field, and the #5383 shot ("line 1, column 79") did not tell the old line count from the new one.
