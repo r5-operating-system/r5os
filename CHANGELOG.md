@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+
+## 2026-12-13 - Backgrounds keeps the picture in place when you switch to Manual placement (#555)
+
+- Problem: Haiku ticket 6920. In the separate Backgrounds program, switching a desktop picture from Center (or Scale, Tile) to Manual set X and Y to 0, so the picture jumped to the top left corner.
+- Change: `BackgroundsView.cpp` copied to `distro/rest/src/preferences/backgrounds/` (Haiku MIT header kept, R5 lines in an MIT SPDX snippet). When Manual is chosen on the desktop and the X/Y fields are empty, they are filled with the position of the centered picture on the screen, so Manual starts where Center showed it. A picture newly chosen while Manual is already set, and folder backgrounds, still start at 0,0.
+- Limits: the earlier Manual position is not remembered after a switch to another placement; Manual starts centered. The Wallpaper page in Settings keeps its own offset and is unchanged.
+- Tested: not built (lead builds).
 ## 2026-12-13 - Demos: WavePebble 3D, glass R5 pebbles on Vulkan (PR #5356)
 
 - **Problem:** the design and mockup of WavePebble 3D were done (`docs/design/PEBBLE-3D.md`); the owner asked for the program, in the Demos menu.
