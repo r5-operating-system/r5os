@@ -273,6 +273,14 @@ AddFilesToPackage apps
 	: $(SYSTEM_APPS) ;
 AddFilesToPackage preferences
 	: $(SYSTEM_PREFERENCES) ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# WavePebble 3D (package wavepebble3d) takes Haiku3d's place in Deskbar >
+# Demos (owner, 13 Dec 2026). Haiku3d's source stays; it is only left out
+# of the package, so neither the program nor its Demos link is installed.
+SYSTEM_DEMOS = [ FFilter $(SYSTEM_DEMOS) : Haiku3d ] ;
+# SPDX-SnippetEnd
 AddFilesToPackage demos
 	: $(SYSTEM_DEMOS) ;
 
