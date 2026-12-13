@@ -67,7 +67,7 @@ SharedLibrary [ MultiArchDefaultGristFiles libr5ui.so ] :
 	RichTextView.cpp
 	FormatBar.cpp
 	: be libr5icons.so libr5admin.so libr5security.so libr5spell.so
-	localestub
+	libr5doc.so localestub
 	[ TargetLibstdc++ ]
 	;
 
