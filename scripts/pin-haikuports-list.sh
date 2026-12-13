@@ -141,16 +141,15 @@ text = text.replace("\tvulkanteapot-1.0.0-4\n", "\tvulkanteapot-1.0.0-6\n")
 text = text.replace("\tvulkanteapot-1.0.0-5\n", "\tvulkanteapot-1.0.0-6\n")
 if "\tvulkan_loader-1.4.367-5\n" not in text:
     sys.exit("vulkan loader pin missing")
-for old in ("0.8.0-1", "0.8.0-2", "0.8.0-3", "0.8.0-4", "0.8.0-5",
-        "0.8.0-6", "0.8.0-7"):
-    text = text.replace("\tr5servo-%s\n" % old, "\tr5servo-0.9.0-1\n")
-if "\tr5servo-0.9.0-1\n" not in text:
+# Any older r5servo revision becomes the pinned one (distro/servo/r5servo.sha256).
+text = re.sub(r"\tr5servo-[0-9]+\.[0-9]+\.[0-9]+-[0-9]+\n", "\tr5servo-0.9.0-4\n", text)
+if "\tr5servo-0.9.0-4\n" not in text:
     text = text.replace(
         "\tvulkanteapot-1.0.0-6\n",
-        "\tvulkanteapot-1.0.0-6\n\tr5servo-0.9.0-1\n",
+        "\tvulkanteapot-1.0.0-6\n\tr5servo-0.9.0-4\n",
         1,
     )
-if "\tr5servo-0.9.0-1\n" not in text:
+if "\tr5servo-0.9.0-4\n" not in text:
     sys.exit("r5servo pin missing")
 # Any older vkquake2 revision becomes this one (1.5.10-3: error dialog, frame skip, glass status).
 text = re.sub(r"\tvkquake2-1\.5\.10-[0-9]+\n", "\tvkquake2-1.5.10-3\n", text)
