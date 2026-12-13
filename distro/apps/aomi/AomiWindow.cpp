@@ -16,6 +16,7 @@
 
 #include <Alert.h>
 #include <Application.h>
+#include <BitmapStream.h>
 #include <Button.h>
 #include <Catalog.h>
 #include <CheckBox.h>
@@ -32,14 +33,19 @@
 #include <MessageRunner.h>
 #include <NetworkNotifications.h>
 #include <NodeMonitor.h>
+#include <NodeInfo.h>
 #include <Path.h>
 #include <PopUpMenu.h>
 #include <R5UI.h>
 #include <Roster.h>
 #include <Screen.h>
+#include <ScrollView.h>
 #include <StringView.h>
 #include <TextControl.h>
 #include <TextView.h>
+#include <TranslatorFormats.h>
+#include <TranslatorRoster.h>
+#include <Url.h>
 
 #include <R5Icons.h>
 #include <Themes.h>
@@ -1156,7 +1162,11 @@ AomiWindow::AomiWindow(BWebSession* session, bool privat)
 	fSave(NULL),
 	fRetry(NULL),
 	fRetryPoll(NULL),
-	fDownloadPanel(NULL)
+	fDownloadPanel(NULL),
+	fConsoleText(NULL),
+	fConsoleItem(NULL),
+	fShotPanel(NULL),
+	fShot(NULL)
 {
 	fZoom = fPrefs.zoom / 100.0f;
 	BAppearanceKit::set_window_glass(this, true);
@@ -1170,6 +1180,18 @@ AomiWindow::AomiWindow(BWebSession* session, bool privat)
 	GetLayout()->AddView(fChrome);
 	GetLayout()->AddView(fPages);
 	fPages->AddChild(fNewTab);
+	// The console panel under the page, hidden until View > Show console.
+	fConsoleText = new BTextView("console text");
+	fConsoleText->MakeEditable(false);
+	fConsoleText->SetStylable(true);
+	fConsoleText->SetWordWrap(true);
+	BScrollView* console = new BScrollView("console", fConsoleText, 0, false,
+		true, B_NO_BORDER);
+	console->SetExplicitMinSize(BSize(B_SIZE_UNSET, sc(160)));
+	console->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, sc(160)));
+	fConsoleItem = GetLayout()->AddView(console);
+	if (fConsoleItem != NULL)
+		fConsoleItem->SetVisible(false);
 	if (!fPrefs.showMenuBar && GetLayout()->ItemAt(0) != NULL)
 		GetLayout()->ItemAt(0)->SetVisible(false);
 	fFind = new BTextControl("find", B_TRANSLATE("Find:"), "",
@@ -1220,6 +1242,8 @@ AomiWindow::~AomiWindow()
 	delete fRetryPoll;
 	delete fDownloadPanel;
 	delete fSave;
+	delete fShotPanel;
+	delete fShot;
 	delete fSession;
 	for (uint32 i = 0; i < fTabs.size(); i++)
 		delete fTabs[i].icon;
@@ -1375,6 +1399,10 @@ AomiWindow::_BuildMenu()
 		new BMessage(MSG_BOOKMARKS_BAR)));
 	view->AddItem(new BMenuItem(B_TRANSLATE("View source"),
 		new BMessage(MSG_SOURCE), 'U'));
+	view->AddItem(new BMenuItem(B_TRANSLATE("Show console"),
+		new BMessage(MSG_CONSOLE), 'J', B_COMMAND_KEY | B_SHIFT_KEY));
+	view->AddItem(new BMenuItem(B_TRANSLATE("Save screenshot of page…"),
+		new BMessage(MSG_SCREENSHOT)));
 	fMenu->AddItem(view);
 	BMenu* history = new BMenu(B_TRANSLATE("History"));
 	fMenu->AddItem(history);
@@ -1408,6 +1436,8 @@ AomiWindow::MenusBeginning()
 			delete bookmarks->RemoveItem((int32)3);
 		aomi_fill_bookmarks(bookmarks, MSG_OPEN_BOOKMARK);
 	}
+	if (BMenuItem* console = fMenu->FindItem(MSG_CONSOLE))
+		console->SetMarked(fConsoleItem != NULL && fConsoleItem->IsVisible());
 }
 
 
@@ -1522,6 +1552,7 @@ AomiWindow::_AddTab(const char* url, bool select, BWebContentView* adopt)
 	tab.security = AOMI_SECURITY_UNKNOWN;
 	tab.bookmarked = false;
 	tab.failed = false;
+	tab.openedByPage = adopt != NULL;
 	tab.zoomApplied = false;
 	tab.title = fPrivate
 		? B_TRANSLATE("Private – New tab") : B_TRANSLATE("New tab");
@@ -1698,6 +1729,9 @@ AomiWindow::_Select(int32 index)
 	_Title();
 	static_cast<ChromeView*>(fChrome)->ShowAddress(NULL, false);
 	fPages->Invalidate();
+	// The console panel shows the console of the tab in front.
+	if (fConsoleItem != NULL && fConsoleItem->IsVisible())
+		_FillConsole();
 }
 
 
@@ -2265,6 +2299,60 @@ AomiWindow::MessageReceived(BMessage* message)
 				alert->Go(NULL);
 			}
 			break;
+		case AOMI_CONSOLE:
+			if (validTab && tab == fActive && fConsoleItem != NULL
+				&& fConsoleItem->IsVisible()) {
+				if (message->GetBool("clear", false))
+					fConsoleText->SetText("");
+				else {
+					_AddConsoleLine(message->GetInt32("level", 0),
+						message->GetString("text", ""));
+				}
+			}
+			break;
+		case AOMI_PROTOCOL_HANDLER:
+			if (validTab)
+				_AskProtocolHandler(message, tab);
+			break;
+		case MSG_PROTOCOL_ANSWER:
+		{
+			if (!validTab || fTabs[tab].view == NULL)
+				break;
+			bool accept = message->GetInt32("which", 0) == 1;
+			const char* scheme = message->GetString("scheme", "");
+			const char* url = message->GetString("url", "");
+			if (accept && aomi_handler_add(scheme, url) != B_OK)
+				accept = false;
+			BString line;
+			line.SetToFormat("link handler %s: %s", scheme,
+				accept ? "allowed" : "refused");
+			aomi_log_add(line.String());
+			fTabs[tab].view->AnswerControl(message->GetInt64("control", 0),
+				accept);
+			break;
+		}
+		case MSG_EXTERNAL_ANSWER:
+		{
+			const char* url = message->GetString("url", "");
+			if (message->GetInt32("which", 0) == 1
+				&& aomi_open_external_confirmed(url) != B_OK)
+				aomi_log_add(BString("external failed ").Append(url).String());
+			break;
+		}
+		case AOMI_MOVE_WANTED:
+		case AOMI_RESIZE_WANTED:
+			if (validTab)
+				_PageMovesWindow(message, tab);
+			break;
+		case MSG_CONSOLE:
+			_ToggleConsole();
+			break;
+		case MSG_SCREENSHOT:
+			_SaveScreenshot();
+			break;
+		case MSG_SCREENSHOT_SAVE:
+			_WriteScreenshot(message);
+			break;
 		case MSG_SAVE:
 			if (fSave == NULL) {
 				fSave = new BFilePanel(B_SAVE_PANEL, new BMessenger(this),
@@ -2483,6 +2571,13 @@ AomiWindow::_Download(const char* url, const char* shown)
 void
 AomiWindow::_OpenExternal(const char* url)
 {
+	// A site the person allowed opens this kind of link.
+	BString target;
+	if (aomi_handler_target(url, &target) == B_OK) {
+		aomi_log_add("external: link handler");
+		_Load(target.String());
+		return;
+	}
 	// mailto: and tel: belong to another program.
 	status_t status = aomi_open_external(url);
 	if (status == B_OK)
@@ -2491,6 +2586,22 @@ AomiWindow::_OpenExternal(const char* url)
 	int32 colon = scheme.FindFirst(':');
 	if (colon > 0)
 		scheme.Truncate(colon);
+	BString program;
+	if (status == B_NOT_ALLOWED
+		&& aomi_external_program(url, &program) == B_OK) {
+		// Another program takes this kind of link: ask first.
+		BString question;
+		question.SetToFormat(B_TRANSLATE("Open this \"%s\" link with %s?"),
+			scheme.String(), program.String());
+		BAlert* ask = new BAlert("Aomi", question.String(),
+			B_TRANSLATE("Cancel"), B_TRANSLATE("Open"), NULL,
+			B_WIDTH_AS_USUAL, B_IDEA_ALERT);
+		ask->SetShortcut(0, B_ESCAPE);
+		BMessage* answer = new BMessage(MSG_EXTERNAL_ANSWER);
+		answer->AddString("url", url);
+		ask->Go(new BInvoker(answer, this));
+		return;
+	}
 	BString text;
 	if (status == B_NOT_ALLOWED) {
 		text.SetToFormat(B_TRANSLATE("Aomi does not open \"%s\" links from "
@@ -2679,6 +2790,12 @@ AomiWindow::OpenMenu()
 	menu->AddItem(print);
 	menu->AddItem(new BMenuItem(B_TRANSLATE("View source"),
 		new BMessage(MSG_SOURCE), 'U'));
+	menu->AddItem(new BMenuItem(B_TRANSLATE("Save screenshot of page…"),
+		new BMessage(MSG_SCREENSHOT)));
+	BMenuItem* consoleItem = new BMenuItem(B_TRANSLATE("Show console"),
+		new BMessage(MSG_CONSOLE), 'J', B_COMMAND_KEY | B_SHIFT_KEY);
+	consoleItem->SetMarked(fConsoleItem != NULL && fConsoleItem->IsVisible());
+	menu->AddItem(consoleItem);
 	menu->AddSeparatorItem();
 	BMenuItem* menuBar = new BMenuItem(B_TRANSLATE("Show menu bar"),
 		new BMessage(MSG_MENU_BAR));
@@ -2719,3 +2836,226 @@ AomiWindow::_Load(const char* url)
 	if (fActive >= 0)
 		_LoadOn(fActive, url);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+
+void
+AomiWindow::FrameMoved(BPoint position)
+{
+	BWindow::FrameMoved(position);
+	_UpdateScreens();
+}
+
+
+void
+AomiWindow::ScreenChanged(BRect frame, color_space mode)
+{
+	BWindow::ScreenChanged(frame, mode);
+	_UpdateScreens();
+}
+
+
+void
+AomiWindow::_UpdateScreens()
+{
+	for (size_t i = 0; i < fTabs.size(); i++) {
+		if (fTabs[i].view != NULL)
+			fTabs[i].view->UpdateScreen();
+	}
+}
+
+
+// A page asks to open links of one kind in Aomi. Never in a private
+// window; a site that asks to stop is not asked about.
+void
+AomiWindow::_AskProtocolHandler(BMessage* message, int32 tab)
+{
+	BWebContentView* view = fTabs[tab].view;
+	if (view == NULL)
+		return;
+	int64 control = message->GetInt64("control", 0);
+	const char* scheme = message->GetString("scheme", "");
+	const char* url = message->GetString("url", "");
+	if (fPrivate) {
+		aomi_log_add("link handler refused: private window");
+		view->AnswerControl(control, false);
+		return;
+	}
+	if (!message->GetBool("register", true)) {
+		view->AnswerControl(control,
+			aomi_handler_remove(scheme, url) == B_OK);
+		return;
+	}
+	BString site(BUrl(url, true).Host());
+	if (site.IsEmpty())
+		site = url;
+	BString text;
+	text.SetToFormat(B_TRANSLATE("%s wants to open \"%s\" links in Aomi."
+		"\n\nYou can undo this in Aomi's settings, under Content."),
+		site.String(), scheme);
+	BAlert* alert = new BAlert(B_TRANSLATE("Open links"), text.String(),
+		B_TRANSLATE("Don't allow"), B_TRANSLATE("Allow"), NULL,
+		B_WIDTH_AS_USUAL, B_IDEA_ALERT);
+	alert->SetShortcut(0, B_ESCAPE);
+	BMessage* answer = new BMessage(MSG_PROTOCOL_ANSWER);
+	answer->AddPointer("proxy", fTabs[tab].proxy);
+	answer->AddString("scheme", scheme);
+	answer->AddString("url", url);
+	answer->AddInt64("control", control);
+	alert->Go(new BInvoker(answer, this));
+}
+
+
+// window.moveTo() and window.resizeTo(): only for a window whose only tab a
+// page opened, as other browsers allow it only for pop-ups. The window
+// stays on the screen.
+void
+AomiWindow::_PageMovesWindow(BMessage* message, int32 tab)
+{
+	bool move = message->what == AOMI_MOVE_WANTED;
+	if (fTabs.size() != 1 || !fTabs[tab].openedByPage) {
+		aomi_log_add(move ? "page move refused" : "page resize refused");
+		return;
+	}
+	BScreen screen(this);
+	BRect usable = screen.Frame();
+	BRect outer = DecoratorFrame();
+	BRect inner = Frame();
+	float left = inner.left - outer.left;
+	float top = inner.top - outer.top;
+	float right = outer.right - inner.right;
+	float bottom = outer.bottom - inner.bottom;
+	if (!move) {
+		float width = message->GetInt32("width", 0);
+		float height = message->GetInt32("height", 0);
+		width = std::max(sc(320), std::min(width, usable.Width() + 1));
+		height = std::max(sc(240), std::min(height, usable.Height() + 1));
+		ResizeTo(width - 1 - left - right, height - 1 - top - bottom);
+		outer = DecoratorFrame();
+	}
+	float x = move ? message->GetInt32("x", 0) : outer.left;
+	float y = move ? message->GetInt32("y", 0) : outer.top;
+	x = std::max(usable.left, std::min(x, usable.right - outer.Width()));
+	y = std::max(usable.top, std::min(y, usable.bottom - outer.Height()));
+	MoveTo(x + left, y + top);
+}
+
+
+void
+AomiWindow::_ToggleConsole()
+{
+	if (fConsoleItem == NULL)
+		return;
+	bool show = !fConsoleItem->IsVisible();
+	fConsoleItem->SetVisible(show);
+	if (show)
+		_FillConsole();
+}
+
+
+void
+AomiWindow::_FillConsole()
+{
+	fConsoleText->SetText("");
+	if (fActive < 0 || fActive >= (int32)fTabs.size()
+		|| fTabs[fActive].view == NULL)
+		return;
+	BMessage lines;
+	if (fTabs[fActive].view->GetConsole(&lines) != B_OK)
+		return;
+	const char* text = NULL;
+	for (int32 i = 0; lines.FindString("text", i, &text) == B_OK; i++)
+		_AddConsoleLine(lines.GetInt32("level", i, 0), text);
+}
+
+
+void
+AomiWindow::_AddConsoleLine(int32 level, const char* text)
+{
+	BString line(text);
+	line << "\n";
+	int32 start = fConsoleText->TextLength();
+	fConsoleText->Insert(start, line.String(), line.Length());
+	rgb_color color = ui_color(B_DOCUMENT_TEXT_COLOR);
+	if (level == 3)
+		color = ui_color(B_FAILURE_COLOR);
+	else if (level == 2)
+		color = mix_color(ui_color(B_FAILURE_COLOR), color, 128);
+	BFont font(be_fixed_font);
+	fConsoleText->SetFontAndColor(start, start + line.Length(), &font,
+		B_FONT_ALL, &color);
+	// Some 500 lines are kept; the oldest go first.
+	if (fConsoleText->TextLength() > 200000)
+		fConsoleText->Delete(0, fConsoleText->TextLength() - 150000);
+	fConsoleText->ScrollToOffset(fConsoleText->TextLength());
+}
+
+
+// "Save screenshot of page…": what the page shows now, as a PNG file.
+void
+AomiWindow::_SaveScreenshot()
+{
+	if (fActive < 0 || fActive >= (int32)fTabs.size()
+		|| fTabs[fActive].view == NULL)
+		return;
+	BBitmap* shot = NULL;
+	if (fTabs[fActive].view->GetScreenshot(&shot) != B_OK || shot == NULL) {
+		BAlert* alert = new BAlert("Aomi", B_TRANSLATE("This page has "
+			"nothing to save yet."), B_TRANSLATE("OK"));
+		alert->Go(NULL);
+		return;
+	}
+	delete fShot;
+	fShot = shot;
+	if (fShotPanel == NULL) {
+		fShotPanel = new BFilePanel(B_SAVE_PANEL, new BMessenger(this), NULL,
+			0, false, new BMessage(MSG_SCREENSHOT_SAVE));
+	}
+	BString name(fTabs[fActive].title);
+	if (name.IsEmpty() || name.StartsWith("http"))
+		name = B_TRANSLATE("Screenshot");
+	name.ReplaceAll('/', '-');
+	name.Truncate(100);
+	name << ".png";
+	fShotPanel->SetSaveText(name.String());
+	fShotPanel->Show();
+}
+
+
+void
+AomiWindow::_WriteScreenshot(BMessage* message)
+{
+	entry_ref directory;
+	BString name;
+	if (fShot == NULL || message->FindRef("directory", &directory) != B_OK
+		|| message->FindString("name", &name) != B_OK)
+		return;
+	BPath path(&directory);
+	path.Append(name.String());
+	BFile file(path.Path(), B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY);
+	status_t status = file.InitCheck();
+	if (status == B_OK) {
+		// The stream owns the bitmap until it is taken back.
+		BBitmapStream stream(fShot);
+		fShot = NULL;
+		status = BTranslatorRoster::Default()->Translate(&stream, NULL, NULL,
+			&file, B_PNG_FORMAT);
+		BBitmap* back = NULL;
+		stream.DetachBitmap(&back);
+		delete back;
+	}
+	if (status == B_OK)
+		BNodeInfo(&file).SetType("image/png");
+	else {
+		BString text;
+		text.SetToFormat(B_TRANSLATE("The screenshot could not be saved: %s"),
+			strerror(status));
+		BAlert* alert = new BAlert("Aomi", text.String(), B_TRANSLATE("OK"));
+		alert->Go(NULL);
+	}
+}
+
+// SPDX-SnippetEnd

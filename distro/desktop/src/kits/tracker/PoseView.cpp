@@ -70,6 +70,7 @@ All rights reserved.
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+#include <MessageQueue.h>
 #include <MessageRunner.h>
 // SPDX-SnippetEnd
 #include <NodeMonitor.h>
@@ -167,6 +168,9 @@ const uint32 kAddPosesCompleted = 'Tapc';
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 const uint32 kArrangeNow = 'R5ar';
+// the names are read again after the MIME database changed a type's
+// extensions (#4984); one for a burst of notices
+const uint32 kFileExtensionsRefresh = 'R5xr';
 // SPDX-SnippetEnd
 const int32 kMaxAddPosesChunk = 50;
 
@@ -1088,6 +1092,7 @@ BPoseView::DetachedFromWindow()
 		// #4935, G6: the watchers AttachedToWindow() started
 		tracker->StopWatching(this, kAlignToGridChanged);
 		tracker->StopWatching(this, kAutoArrangeChanged);
+		tracker->StopWatching(this, kShowFileExtensionsChanged);
 // SPDX-SnippetEnd
 		tracker->Unlock();
 	}
@@ -1206,6 +1211,7 @@ BPoseView::AttachedToWindow()
 // SPDX-License-Identifier: MIT
 		tracker->StartWatching(this, kAlignToGridChanged);
 		tracker->StartWatching(this, kAutoArrangeChanged);
+		tracker->StartWatching(this, kShowFileExtensionsChanged);
 // SPDX-SnippetEnd
 		tracker->Unlock();
 	}
@@ -2704,6 +2710,15 @@ BPoseView::MessageReceived(BMessage* message)
 			AddPosesCompleted();
 			break;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kFileExtensionsRefresh:
+			if (TargetModel() != NULL)
+				Refresh();
+			break;
+
+// SPDX-SnippetEnd
 		case B_META_MIME_CHANGED:
 			NoticeMetaMimeChanged(message);
 			if (Window() != NULL)
@@ -3256,6 +3271,23 @@ BPoseView::MessageReceived(BMessage* message)
 						if (message->FindBool("AutoArrange", &arrange) == B_OK)
 							TrackerSettings().SetAutoArrange(arrange);
 						_ArrangeSoon();
+						break;
+					}
+
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					case kShowFileExtensionsChanged:
+					{
+						// every name is read again, also in a file panel of
+						// another program, which keeps its own copy (#4984)
+						bool show;
+						if (message->FindBool("ShowFileExtensions", &show)
+								== B_OK) {
+							TrackerSettings().SetShowFileExtensions(show);
+						}
+						Refresh();
 						break;
 					}
 
@@ -6884,6 +6916,37 @@ BPoseView::NoticeMetaMimeChanged(const BMessage* message)
 	if (message->FindInt32("be:which", &change) != B_OK)
 		return true;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A type's extensions decide which names are shortened (#4984). The
+	// kept list of that type is forgotten in this team, so a file panel of
+	// another program follows too, and the names of files of that type are
+	// read again: Refresh() makes new poses, whose names are read anew.
+	if ((change & (B_FILE_EXTENSIONS_CHANGED | B_MIME_TYPE_CREATED
+			| B_MIME_TYPE_DELETED)) != 0) {
+		const char* changedType = NULL;
+		message->FindString("be:type", &changedType);
+		NameAttributeText::FileExtensionsChanged(changedType);
+
+		bool shown = false;
+		if (!TrackerSettings().ShowFileExtensions()) {
+			PoseList* poses = CurrentPoseList();
+			int32 count = poses != NULL ? poses->CountItems() : 0;
+			for (int32 index = 0; index < count && !shown; index++) {
+				Model* model = poses->ItemAt(index)->TargetModel();
+				shown = model != NULL && (changedType == NULL
+					|| strcasecmp(model->MimeType(), changedType) == 0);
+			}
+		}
+		BLooper* looper = Looper();
+		if (shown && looper != NULL && looper->MessageQueue()->FindMessage(
+				kFileExtensionsRefresh, 0) == NULL) {
+			BMessenger(this).SendMessage(kFileExtensionsRefresh);
+		}
+	}
+
+// SPDX-SnippetEnd
 	bool iconChanged = (change & B_ICON_CHANGED) != 0;
 	bool iconForTypeChanged = (change & B_ICON_FOR_TYPE_CHANGED) != 0;
 	bool preferredAppChanged = (change & B_APP_HINT_CHANGED)

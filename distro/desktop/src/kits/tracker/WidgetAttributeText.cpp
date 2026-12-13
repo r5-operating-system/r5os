@@ -80,6 +80,18 @@ All rights reserved.
 #include "SettingsViews.h"
 #include "Utilities.h"
 #include "ViewState.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "TrackerSettings.h"
+
+#include <map>
+
+#include <Autolock.h>
+#include <Locker.h>
+#include <Mime.h>
+#include <StringList.h>
+// SPDX-SnippetEnd
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -769,6 +781,122 @@ KindAttributeText::ReadValue(BString* outString)
 // #pragma mark - NameAttributeText
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// File name extensions (#4984, owner 13 Dec 2026). An extension is hidden
+// only when extensions are hidden, the file is a plain file and not a
+// program, the extension is one of its type's own (BMimeType's
+// "extensions"), and the rest of the name does not end in something that
+// looks like an extension: "photo.jpg.exe" and "archive.tar.gz" stay whole,
+// so a file cannot pass for another type.
+
+
+static BLocker sExtensionLock("tracker type extensions");
+static std::map<BString, BStringList>* sExtensions = NULL;
+
+
+// Asked of the MIME database once per type for this team.
+static bool
+type_has_extension(const char* type, const char* extension)
+{
+	if (type == NULL || type[0] == '\0' || extension == NULL
+		|| extension[0] == '\0') {
+		return false;
+	}
+
+	BAutolock lock(sExtensionLock);
+	if (sExtensions == NULL)
+		sExtensions = new std::map<BString, BStringList>;
+
+	BString key(type);
+	key.ToLower();
+	std::map<BString, BStringList>::iterator found = sExtensions->find(key);
+	if (found == sExtensions->end()) {
+		BStringList list;
+		BMimeType mimeType(type);
+		BMessage message;
+		if (mimeType.InitCheck() == B_OK
+			&& mimeType.GetFileExtensions(&message) == B_OK) {
+			const char* item;
+			for (int32 i = 0; message.FindString("extensions", i, &item)
+					== B_OK; i++) {
+				if (item[0] == '.')
+					item++;
+				list.Add(item);
+			}
+		}
+		found = sExtensions->insert(std::make_pair(key, list)).first;
+	}
+
+	const BStringList& list = found->second;
+	for (int32 i = 0; i < list.CountStrings(); i++) {
+		if (list.StringAt(i).ICompare(extension) == 0)
+			return true;
+	}
+	return false;
+}
+
+
+void
+NameAttributeText::FileExtensionsChanged(const char* type)
+{
+	BAutolock lock(sExtensionLock);
+	if (sExtensions == NULL)
+		return;
+	if (type == NULL || type[0] == '\0') {
+		sExtensions->clear();
+		return;
+	}
+	BString key(type);
+	key.ToLower();
+	sExtensions->erase(key);
+}
+
+
+// The first `length` bytes of `name` end in a dot and one to five ASCII
+// letters or digits, with something before the dot.
+static bool
+looks_like_extension(const char* name, int32 length)
+{
+	int32 count = 0;
+	while (count < length && count <= 5) {
+		unsigned char c = (unsigned char)name[length - 1 - count];
+		if (c >= 0x80 || !isalnum(c))
+			break;
+		count++;
+	}
+	int32 dot = length - 1 - count;
+	return count >= 1 && count <= 5 && dot >= 1 && name[dot] == '.';
+}
+
+
+// The length of the name Tracker shows for `model`.
+static int32
+shown_name_length(const Model* model, const char* name)
+{
+	int32 length = (int32)strlen(name);
+	if (model == NULL || TrackerSettings().ShowFileExtensions())
+		return length;
+	if (!model->IsFile() || model->IsSymLink() || model->IsExecutable())
+		return length;
+
+	const char* dot = strrchr(name, '.');
+	if (dot == NULL || dot == name || dot[1] == '\0')
+		return length;
+	if (!type_has_extension(model->MimeType(), dot + 1))
+		return length;
+
+	int32 rest = (int32)(dot - name);
+	if (looks_like_extension(name, rest))
+		return length;
+	return rest;
+}
+// SPDX-SnippetEnd
+
+
+
+
 NameAttributeText::NameAttributeText(const Model* model,
 	const BColumn* column)
 	:
@@ -798,6 +926,17 @@ void
 NameAttributeText::ReadValue(BString* outString)
 {
 	*outString = fModel->Name();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fHiddenExtension = "";
+	int32 shown = shown_name_length(fModel, outString->String());
+	if (shown < outString->Length()) {
+		outString->CopyInto(fHiddenExtension, shown,
+			outString->Length() - shown);
+		outString->Truncate(shown);
+	}
+// SPDX-SnippetEnd
 
 	fValueDirty = false;
 	fValueIsDefined = true;
@@ -831,7 +970,13 @@ NameAttributeText::SetupEditing(BTextView* textView)
 {
 	DisallowFilenameKeys(textView);
 
-	textView->SetMaxBytes(B_FILE_NAME_LENGTH);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// with the extension hidden, the person edits the shown name and the
+	// extension is added back (#4984)
+	textView->SetMaxBytes(B_FILE_NAME_LENGTH - fHiddenExtension.Length());
+// SPDX-SnippetEnd
 	textView->SetText(fFullValueText.String(), fFullValueText.Length());
 }
 
@@ -844,6 +989,26 @@ NameAttributeText::CommitEditedTextFlavor(BTextView* textView)
 
 	const char* name = textView->Text();
 	size_t length = (size_t)textView->TextLength();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The hidden extension goes back on, unless the typed name already
+	// ends in an extension of the same type (".jpeg" for ".jpg"). Any other
+	// ending stays part of the name: "Report.txt" for a Word file becomes
+	// "Report.txt.docx", which is then shown whole.
+	BString fullName;
+	if (!fHiddenExtension.IsEmpty()) {
+		fullName.SetTo(name, (int32)length);
+		int32 dot = fullName.FindLast('.');
+		bool typed = dot > 0 && dot < fullName.Length() - 1
+			&& type_has_extension(fModel->MimeType(),
+				fullName.String() + dot + 1);
+		if (!typed)
+			fullName << fHiddenExtension;
+		name = fullName.String();
+		length = (size_t)fullName.Length();
+	}
+// SPDX-SnippetEnd
 
 	BEntry entry(fModel->EntryRef());
 	status_t result = entry.InitCheck();

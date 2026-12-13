@@ -1,0 +1,74 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ *
+ * The one table of GPUs the Intel render backend knows, and its register
+ * access. A device joins the table only after a trace of Linux on that
+ * device (docs/design/INTEL-GPU-PLAN.md, step T).
+ */
+
+
+#include "intel_gpu.h"
+
+#include "driver.h"
+
+
+static const intel_gpu_device kIntelGpuDevices[] = {
+	// Comet Lake GT2, graphics version 9 (i915 pciids.h INTEL_CML_GT2_IDS).
+	// Traced under Linux on 11 Dec 2026.
+	{ 0x9b41, 9, "Comet Lake GT2",
+		INTEL_GPU_ENGINE_RCS | INTEL_GPU_ENGINE_BCS | INTEL_GPU_ENGINE_VCS0
+			| INTEL_GPU_ENGINE_VECS0 },
+};
+
+
+const intel_gpu_device*
+intel_gpu_find_device(uint16 deviceID)
+{
+	for (size_t i = 0; i < B_COUNT_OF(kIntelGpuDevices); i++) {
+		if (kIntelGpuDevices[i].device_id == deviceID)
+			return &kIntelGpuDevices[i];
+	}
+	return NULL;
+}
+
+
+uint32
+intel_gpu_read(intel_gpu& gpu, uint32 reg)
+{
+	return read32(*gpu.info, reg);
+}
+
+
+void
+intel_gpu_write(intel_gpu& gpu, uint32 reg, uint32 value)
+{
+	write32(*gpu.info, reg, value);
+}
+
+
+bool
+intel_gpu_wait(intel_gpu& gpu, uint32 reg, uint32 mask, uint32 value,
+	bigtime_t timeout, uint32* _last)
+{
+	bigtime_t end = system_time() + timeout;
+	uint32 current;
+	while (true) {
+		current = intel_gpu_read(gpu, reg);
+		if ((current & mask) == value)
+			break;
+		if (system_time() > end) {
+			// one last read, as Linux's __wait_for() does
+			current = intel_gpu_read(gpu, reg);
+			if ((current & mask) == value)
+				break;
+			if (_last != NULL)
+				*_last = current;
+			return false;
+		}
+		spin(2);
+	}
+	if (_last != NULL)
+		*_last = current;
+	return true;
+}

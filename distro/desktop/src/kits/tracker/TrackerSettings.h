@@ -105,6 +105,8 @@ public:
 	void SetAlignToGrid(bool enabled);
 	bool AutoArrange();
 	void SetAutoArrange(bool enabled);
+	bool ShowFileExtensions();
+	void SetShowFileExtensions(bool enabled);
 // SPDX-SnippetEnd
 
 	bool ShowSelectionWhenInactive();

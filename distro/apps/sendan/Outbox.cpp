@@ -27,6 +27,7 @@
 #include "Sendan.h"
 
 #include <Catalog.h>
+#include <DateTimeFormat.h>
 #include <Directory.h>
 #include <E-mail.h>
 #include <File.h>
@@ -353,11 +354,14 @@ sendan_send_read_receipt(const entry_ref& original, bool automatic)
 	BString when;
 	time_t sent = mail.Date();
 	if (sent > 0) {
-		struct tm then;
-		localtime_r(&sent, &then);
-		char text[64];
-		strftime(text, sizeof(text), "%Y-%m-%d %H:%M", &then);
-		when = text;
+		// As the person's Locale shows a date and a time, 12- or 24-hour,
+		// like the rest of the receipt text, which is in their language
+		// too (issue #5221).
+		BDateTimeFormat format;
+		if (format.Format(when, sent, B_SHORT_DATE_FORMAT,
+				B_SHORT_TIME_FORMAT) != B_OK) {
+			when.Truncate(0);
+		}
 	}
 	const char* codes[] = { "%subject%", "%date%", "%to%" };
 	const char* values[] = { originalSubject.String(), when.String(),
