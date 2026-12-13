@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - DiskProbe: the zoom button fits the window to the data (#2706)
+
+- Problem: Haiku ticket 17343. DiskProbe's zoom button made the window as wide as the screen, with empty space to the right of the bytes. The data view sets a maximum height (the height of its data), but no maximum width, so the window's default zoom took the full screen width.
+- Change: `ProbeWindow.cpp` and `ProbeWindow.h` copied to `distro/rest/src/apps/diskprobe/` (Haiku MIT header kept, R5 lines in MIT SPDX snippets). `ProbeWindow::Zoom()` limits the zoomed size to the window layout's preferred size (the width of a row of bytes, and the height of the data), still within the screen. This covers file, device and attribute windows. Dragging the window edges works as before.
+- Check: `scripts/diskprobe-zoom-guest.sh` for `scripts/qemu-tracker-cleanup.py` zooms a 24-byte file and `libbe.so`, and checks that both stay narrower than the screen, that the small file stays low and that the big one fills most of the screen height.
+- Tested: `ProbeWindow.cpp` passes a syntax-only compile with the Haiku cross compiler. Not built, not run in QEMU (the lead does both).
+
 ## 2026-12-13 - Tests: drive mouse and keys in the QEMU checks
 
 - **Problem:** after `scripts/haiku-fixes-guest.sh` (#5389), seven Haiku ticket fixes were still checked by hand (#5371, #5377, #5380, #5381, #5385, #5386, #5388) because they need a drag, a pointer focus mode or a filled-in field, and the #5383 shot ("line 1, column 79") did not tell the old line count from the new one.
