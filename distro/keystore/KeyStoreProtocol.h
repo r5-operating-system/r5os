@@ -54,6 +54,15 @@ static const uint32 kR5KSEncryptedFormatVersion = 2;
 static const size_t kR5KSHeaderSize = 4 + 4 + 16;	// 24 bytes
 static const size_t kR5KSIdSize = 16;
 
+// R5KS version 3 (#4699, 13 Dec 2026): the same header with format = 3, and
+// AAD = "R5KS:v3:" || keystore_id. The sealed payload is the key store's own
+// record format ("R5KD", distro/keystore/KeyStoreFormat.h), not a BMessage.
+// Version 2 is still read, and converted to version 3 at the first unlock.
+static const uint32 kR5KSStoreFormatVersion = 3;
+// A new store file is first written beside the old one under this suffix,
+// read back and compared, and only then renamed over it.
+static const char* const kR5KSNewFileSuffix = ".new";
+
 // R5KP protector file format (version 1, flattened BMessage):
 //   "magic"       : "R5KP"
 //   "format"      : uint32(1)
