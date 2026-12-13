@@ -56,6 +56,7 @@
 
 #include <StringForSize.h>
 #include <r5_gpu.h>
+#include <r5_gpu_node.h>
 #include <system/r5_os_version.h>
 #if defined(__i386__) || defined(__x86_64__)
 #include <r5_x86_cpu.h>
@@ -353,7 +354,12 @@ graphics_name()
 static const char*
 graphics_detail()
 {
-	int fd = open("/dev/gpu/radeon_hd/0", O_RDWR);
+	// The render node of any vendor, by the rule every R5 GPU program uses
+	// (r5_gpu_node.h): radeon_hd first, then the first other driver.
+	char node[B_PATH_NAME_LENGTH];
+	int fd = -1;
+	if (r5_gpu_render_node(node, sizeof(node), NULL, 0) == 0)
+		fd = open(node, O_RDWR);
 	if (fd < 0)
 		return B_TRANSLATE("Drawn by the processor (software)");
 	r5_gpu_info info;

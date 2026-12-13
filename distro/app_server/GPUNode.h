@@ -6,7 +6,8 @@
  * render node app_server uses and the driver whose settings go with it.
  * Every vendor's driver publishes /dev/gpu/<driver>/<n>; the GPU checks of
  * the compositor, GPUCopy and Skia read the settings of that driver, as
- * EGL and the window system integration do.
+ * EGL and the window system integration do. A thin wrapper over
+ * r5_gpu_node.h, the one rule every R5 GPU program uses.
  */
 
 #ifndef GPU_NODE_H

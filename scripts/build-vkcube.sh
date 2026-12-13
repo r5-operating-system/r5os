@@ -91,7 +91,7 @@ fi
 GLT="$REPO/distro/graphics/src/bin/r5-gl-test"
 "$CXX" -std=c++17 -O2 \
 	-fmacro-prefix-map="$REPO/"= \
-	-I"$SYS/include" -I"$TEA" \
+	-I"$SYS/include" -I"$TEA" -I"$REPO/distro/graphics/headers/private/r5gpu" \
 	-c -o "$STAGE/r5-gl-test.o" "$GLT/r5-gl-test.cpp"
 "$CXX" -o "$STAGE/r5-gl-test" "$STAGE/r5-gl-test.o" "$STAGE/r5_pixels.o" \
 	-L"$SYS/lib" -lEGL -lGL -lbe

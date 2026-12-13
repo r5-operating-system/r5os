@@ -1,39 +1,58 @@
-R5 (#5335): EGL picks its render node by the rule app_server's GPUNode and
-the Vulkan WSI use: /dev/gpu/radeon_hd/0 first, else node 0 of the first
+R5 (#5335): EGL picks its render node by the one rule every R5 GPU program
+shares, r5_gpu_node.h from the R5 DRM library (MIT, installed as
+<r5/r5_gpu_node.h>): /dev/gpu/radeon_hd/0 first, else node 0 of the first
 other driver. Before this it took the first entry of the first driver
 readdir() returned, so on a machine with two GPU drivers OpenGL could read
 another driver's settings than the compositor and Vulkan windows.
-Needs haiku-egl-driver-settings.patch.
+Needs haiku-egl-driver-settings.patch and libdrm-r5 -2 in the sysroot.
 
 --- a/src/egl/drivers/haiku/egl_haiku.cpp
 +++ b/src/egl/drivers/haiku/egl_haiku.cpp
-@@ -730,12 +730,20 @@
+@@ -46,6 +46,10 @@
+ #include <sys/stat.h>
+ #include <typeinfo>
+ 
++// The render node rule for every vendor, installed by the R5 DRM library
++// (MIT; docs/GPU-ARCHITECTURE.md, "Finding the render node").
++#include <r5/r5_gpu_node.h>
++
+ #include <Application.h>
+ #include <OS.h>
+ #include <View.h>
+@@ -685,8 +689,8 @@
+ // (/dev/gpu/<driver>/<n> names it), the computer's file first, then the
+ // old place in /boot/home. radeon_hd when there is no render node.
+ static const char *const kR5SettingsDirs[] = {
+-   "/boot/system/settings/kernel/drivers",
+-   "/boot/home/config/settings/kernel/drivers",
++   R5_GPU_SETTINGS_DIR,
++   R5_GPU_OLD_SETTINGS_DIR,
+ };
+ 
+ struct r5_gl_settings {
+@@ -730,38 +734,15 @@
     unload_driver_settings(handle);
  }
  
 -// Any entry under /dev/gpu/<driver>/. No driver name is assumed. The
 -// path of the first one is written to node, its driver's name to driver.
-+// The render node: /dev/gpu/radeon_hd/0 first, else node 0 of the first
-+// other driver under /dev/gpu, the same rule as app_server's GPUNode and the
-+// Vulkan WSI (#5335). Its path is written to node, its driver's name to
-+// driver.
++// The render node programs use, by the one rule of r5_gpu_node.h that
++// app_server, the Vulkan WSI and the R5 DRM library share (#5335):
++// /dev/gpu/radeon_hd/0 first, else node 0 of the first other driver. Its
++// path is written to node, its driver's name to driver.
  static bool
  r5_gl_render_node(char *node, size_t nodeSize, char *driverName,
                    size_t driverSize)
  {
-+   struct stat st;
-+   if (stat("/dev/gpu/radeon_hd/0", &st) == 0) {
-+      snprintf(node, nodeSize, "/dev/gpu/radeon_hd/0");
-+      snprintf(driverName, driverSize, "radeon_hd");
-+      return true;
-+   }
-    DIR *gpu = opendir("/dev/gpu");
-    if (gpu == NULL)
-       return false;
-@@ -745,20 +753,12 @@
-       if (driver->d_name[0] == '.')
-          continue;
-       char path[B_PATH_NAME_LENGTH];
+-   DIR *gpu = opendir("/dev/gpu");
+-   if (gpu == NULL)
+-      return false;
+-   bool found = false;
+-   struct dirent *driver;
+-   while (!found && (driver = readdir(gpu)) != NULL) {
+-      if (driver->d_name[0] == '.')
+-         continue;
+-      char path[B_PATH_NAME_LENGTH];
 -      snprintf(path, sizeof(path), "/dev/gpu/%s", driver->d_name);
 -      DIR *nodes = opendir(path);
 -      if (nodes == NULL)
@@ -46,13 +65,21 @@ Needs haiku-egl-driver-settings.patch.
 -            found = true;
 -            break;
 -         }
-+      snprintf(path, sizeof(path), "/dev/gpu/%s/0", driver->d_name);
-+      if (stat(path, &st) == 0) {
-+         snprintf(node, nodeSize, "%s", path);
-+         snprintf(driverName, driverSize, "%s", driver->d_name);
-+         found = true;
-       }
+-      }
 -      closedir(nodes);
-    }
-    closedir(gpu);
-    return found;
+-   }
+-   closedir(gpu);
+-   return found;
++   return r5_gpu_render_node(node, nodeSize, driverName, driverSize) == 0;
+ }
+ 
+ // R5 GPU interface (r5_gpu.h, MIT): GET_INFO is the first call. Its first
+@@ -840,7 +821,7 @@
+    bool haveNode = r5_gl_render_node(node, sizeof(node), driver,
+                                      sizeof(driver));
+    struct r5_gl_settings settings;
+-   r5_gl_read_settings(&settings, haveNode ? driver : "radeon_hd");
++   r5_gl_read_settings(&settings, haveNode ? driver : R5_GPU_FIRST_DRIVER);
+    const char *reason = NULL;
+    struct pipe_screen *screen = NULL;
+    if (settings.opengl == 0)

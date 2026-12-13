@@ -68,6 +68,14 @@ if [ "$(/home/nickr/r5os/mesa-build/bin/llvm-config --version)" != 23.1.6 ]; the
 	exit 1
 fi
 
+# The WSI and EGL include <r5/r5_gpu_node.h>, which the R5 DRM library
+# installs (libdrm-r5 -2 and newer).
+if [ ! -f /home/nickr/r5os/r5-sysroot/include/r5/r5_gpu_node.h ]; then
+	echo "build-radv: no r5/r5_gpu_node.h in /home/nickr/r5os/r5-sysroot:" \
+		"run distro/mesa/build-libdrm.sh first" >&2
+	exit 1
+fi
+
 CLC=/home/nickr/r5os/mesa-build/clc-$MESA_VERSION
 if [ ! -x "$CLC/bin/mesa_clc" ] || [ ! -x "$CLC/bin/vtn_bindgen2" ]; then
 	echo "no mesa_clc $MESA_VERSION for Linux: run distro/mesa/build-mesa-clc.sh" >&2
@@ -179,9 +187,10 @@ fi
 if ! grep -q '#5335: the settings file of the driver' "$MESA/src/egl/drivers/haiku/egl_haiku.cpp"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-egl-driver-settings.patch"
 fi
-# #5335 review: EGL picks the render node by the same rule as app_server's
-# GPUNode and the Vulkan WSI (radeon_hd first). Needs the patch above.
-if ! grep -q "the same rule as app_server's GPUNode" "$MESA/src/egl/drivers/haiku/egl_haiku.cpp"; then
+# #5335 review: EGL picks the render node by the one rule of r5_gpu_node.h
+# (radeon_hd first), shared with app_server and the Vulkan WSI. Needs the
+# patch above.
+if ! grep -q "the one rule of r5_gpu_node.h" "$MESA/src/egl/drivers/haiku/egl_haiku.cpp"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-egl-render-node.patch"
 fi
 

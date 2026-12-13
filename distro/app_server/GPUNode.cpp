@@ -5,41 +5,29 @@
 
 #include "GPUNode.h"
 
-#include <dirent.h>
 #include <driver_settings.h>
 #include <pthread.h>
-#include <stdio.h>
 #include <string.h>
-#include <sys/stat.h>
+
+#include <r5_gpu_node.h>
 
 
 static pthread_once_t sOnce = PTHREAD_ONCE_INIT;
-static char sDriver[B_FILE_NAME_LENGTH] = "radeon_hd";
-static char sPath[B_PATH_NAME_LENGTH] = "/dev/gpu/radeon_hd/0";
+static char sDriver[64] = R5_GPU_FIRST_DRIVER;
+static char sPath[B_PATH_NAME_LENGTH] = R5_GPU_NODE_DIR "/" R5_GPU_FIRST_DRIVER "/0";
 
 
+// The one rule of r5_gpu_node.h, shared with Mesa, the R5 DRM library and
+// the tools: radeon_hd first, then the first other driver with a node 0.
 static void
 find_node()
 {
-	struct stat st;
-	if (stat("/dev/gpu/radeon_hd/0", &st) == 0)
+	char path[B_PATH_NAME_LENGTH];
+	char driver[64];
+	if (r5_gpu_render_node(path, sizeof(path), driver, sizeof(driver)) != 0)
 		return;
-	DIR* gpu = opendir("/dev/gpu");
-	if (gpu == NULL)
-		return;
-	struct dirent* entry;
-	while ((entry = readdir(gpu)) != NULL) {
-		if (entry->d_name[0] == '.')
-			continue;
-		char node[B_PATH_NAME_LENGTH];
-		snprintf(node, sizeof(node), "/dev/gpu/%s/0", entry->d_name);
-		if (stat(node, &st) == 0) {
-			strlcpy(sDriver, entry->d_name, sizeof(sDriver));
-			strlcpy(sPath, node, sizeof(sPath));
-			break;
-		}
-	}
-	closedir(gpu);
+	strlcpy(sDriver, driver, sizeof(sDriver));
+	strlcpy(sPath, path, sizeof(sPath));
 }
 
 
@@ -62,7 +50,7 @@ GPUNode::Path()
 /*static*/ bool
 GPUNode::IsAmd()
 {
-	return strcmp(Driver(), "radeon_hd") == 0;
+	return strcmp(Driver(), R5_GPU_FIRST_DRIVER) == 0;
 }
 
 

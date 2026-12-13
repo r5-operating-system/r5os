@@ -14,6 +14,7 @@
 
 
 #include "r5_gpu.h"
+#include "r5_gpu_node.h"
 #include "r5_selftest_ib.h"
 
 #include <FindDirectory.h>
@@ -37,10 +38,11 @@
 #include <sys/wait.h>
 
 
-/* The render node the stages use: radeon_hd, or the Intel one (I2b), and
- * the driver settings file that goes with it. */
-static const char* sNode = "/dev/gpu/radeon_hd/0";
-static const char* sSettings = "radeon_hd";
+/* The render node the stages use and the driver settings file that goes
+ * with it, by the rule every R5 GPU program uses (r5_gpu_node.h):
+ * radeon_hd, or the Intel one (I2b). */
+static char sNode[256] = R5_GPU_NODE_DIR "/" R5_GPU_FIRST_DRIVER "/0";
+static char sSettings[64] = R5_GPU_FIRST_DRIVER;
 
 
 struct r5_bo_alloc {
@@ -838,9 +840,6 @@ run_isolation_stages(FILE* out)
 }
 
 
-static const char* kIntelNode = "/dev/gpu/intel_extreme/0";
-
-
 /* I2b: the stages of an Intel render node. fd is open; this closes it. */
 static void
 run_intel_stages(FILE* out, int fd)
@@ -909,13 +908,21 @@ main()
 	if (out == NULL)
 		return 1;
 
-	int fd = open(sNode, O_RDWR);
-	int intelFd = fd < 0 ? open(kIntelNode, O_RDWR) : -1;
+	/* The AMD stages on radeon_hd's node, the Intel stages on
+	 * intel_extreme's (I2b). Another driver has no stages yet. */
+	char node[256];
+	char driver[64];
+	bool haveNode = r5_gpu_render_node(node, sizeof(node), driver,
+		sizeof(driver)) == 0;
+	int fd = haveNode && strcmp(driver, R5_GPU_FIRST_DRIVER) == 0
+		? open(node, O_RDWR) : -1;
+	int intelFd = fd < 0 && haveNode && strcmp(driver, "intel_extreme") == 0
+		? open(node, O_RDWR) : -1;
 	if (fd < 0) {
 		sNoRenderNode = true;
 		if (intelFd >= 0) {
-			sNode = kIntelNode;
-			sSettings = "intel_extreme";
+			strlcpy(sNode, node, sizeof(sNode));
+			strlcpy(sSettings, driver, sizeof(sSettings));
 			run_intel_stages(out, intelFd);
 			/* I3c: ANV. vulkaninfo names the GPU; VulkanTeapot draws in a
 			 * window for 10 s through ANV (gpu_present true), then the

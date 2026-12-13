@@ -149,10 +149,10 @@ load_settings()
 	// the compositor's scanout). gpu_app_server false turns it off.
 	sWant = release_default();
 	// Haiku's driver settings parser reads the computer's file,
-	// /boot/system/settings/kernel/drivers/radeon_hd (home layout, 9 Dec
-	// 2026), as the radeon_hd driver and the compositor do. app_server is
-	// uid 0, and root's own settings are not the computer's.
-	// I7 (#5335): the settings of the render node's driver.
+	// /boot/system/settings/kernel/drivers/<driver> (home layout, 9 Dec
+	// 2026), as the GPU driver and the compositor do. app_server is uid 0,
+	// and root's own settings are not the computer's.
+	// I7 (#5335): the settings of the render node's driver (r5_gpu_node.h).
 	void* handle = load_driver_settings(GPUNode::Driver());
 	if (handle == NULL)
 		return;

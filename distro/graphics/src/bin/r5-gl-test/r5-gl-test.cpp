@@ -35,6 +35,7 @@
 #include <unistd.h>
 
 // build-vkcube.sh compiles r5_pixels.c as C++, as for VulkanTeapot.
+#include "r5_gpu_node.h"
 #include "r5_pixels.h"
 
 
@@ -64,16 +65,23 @@ gpu_available(const char* node)
 }
 
 
-// True when the radeon_hd settings, the render node and the GPU's
-// availability bit make Mesa's EGL driver choose Zink (M9 decision 3, M10):
-// no gpu_opengl false, no gpu false, no forced failure, an entry under
-// /dev/gpu/<driver>/, and the bit set. The settings file is chosen the way
-// the EGL driver chooses it.
+// True when the settings, the render node and the GPU's availability bit
+// make Mesa's EGL driver choose Zink (M9 decision 3, M10): no gpu_opengl
+// false, no gpu false, no forced failure, a render node, and the bit set.
+// The node and its driver's settings file come from the rule EGL uses
+// (r5_gpu_node.h: radeon_hd first, then the first other driver).
 static bool
 zink_asked()
 {
-	void* handle = load_driver_settings(
-		"/boot/system/settings/kernel/drivers/radeon_hd");
+	char node[B_PATH_NAME_LENGTH];
+	char driver[64];
+	bool haveNode = r5_gpu_render_node(node, sizeof(node), driver,
+		sizeof(driver)) == 0;
+	if (!haveNode)
+		r5_gpu_settings_driver(driver, sizeof(driver));
+	char path[B_PATH_NAME_LENGTH];
+	snprintf(path, sizeof(path), R5_GPU_SETTINGS_DIR "/%s", driver);
+	void* handle = load_driver_settings(path);
 	// No file: nothing turns Zink off; the bit decides.
 	bool asked = true;
 	if (handle != NULL) {
@@ -83,36 +91,7 @@ zink_asked()
 				true);
 		unload_driver_settings(handle);
 	}
-	if (!asked)
-		return false;
-
-	DIR* gpu = opendir("/dev/gpu");
-	if (gpu == NULL)
-		return false;
-	bool node = false;
-	struct dirent* driver;
-	while (!node && (driver = readdir(gpu)) != NULL) {
-		if (driver->d_name[0] == '.')
-			continue;
-		char path[B_PATH_NAME_LENGTH];
-		snprintf(path, sizeof(path), "/dev/gpu/%s", driver->d_name);
-		DIR* nodes = opendir(path);
-		if (nodes == NULL)
-			continue;
-		struct dirent* entry;
-		while ((entry = readdir(nodes)) != NULL) {
-			if (entry->d_name[0] != '.') {
-				char nodePath[B_PATH_NAME_LENGTH];
-				snprintf(nodePath, sizeof(nodePath), "%s/%s", path,
-					entry->d_name);
-				node = gpu_available(nodePath);
-				break;
-			}
-		}
-		closedir(nodes);
-	}
-	closedir(gpu);
-	return node;
+	return asked && haveNode && gpu_available(node);
 }
 
 
