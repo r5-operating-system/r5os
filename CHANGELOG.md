@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Packages: pkgman lists the changes sorted (#3722)
+
+- **Problem:** Haiku ticket 19855. Before it asks to continue, `pkgman` printed the changes in the solver's order: upgrades, new packages and removals mixed, in no order a person can scan. SoftwareUpdater sorts them alphabetically.
+- **What changed:** Haiku's `src/bin/pkgman/PackageManager.cpp` is copied to `distro/rest/src/bin/pkgman/` (Haiku's MIT header kept, the R5 part in an SPDX snippet). `_PrintResult()` prints the upgrades first, then the new packages, then the removals, each group sorted by package name. The texts of the lines are unchanged.
+- **Limits:** only the printed list is sorted; downloads and activation keep the solver's order, so the download progress lines come in another order than the list. Not done from the ticket's comments: grouping per repository, "update" instead of "upgrade", and "needed by".
+- **Tested:** not built (lead builds). QEMU check in the PR.
+
 ## 2026-12-13 - Graphics: VulkanTeapot draws faster, Vulkan windows present without waiting, and the screen's retrace on AMD comes from the panel
 
 - **Problem:** VulkanTeapot showed about 315 fps on RADV on the reference laptop, while GLTeapot through Zink on the same GPU reached about 2200 FPS. Desk research (`generated/TEAPOT-FPS.md` in the research session): the 315 was the title counter of the default mode, which has no swapchain. Each frame it drew off-screen, waited for the queue to go idle, printed a self-test line, copied the picture a second time into a VRAM buffer nobody read, and swapped red and blue with four single-byte reads per pixel from the first host-coherent memory type (GTT write-combined on RADV, uncached for CPU reads). `--window` asked for FIFO only and kept one frame in flight. Separately, radeon_hd never published a retrace semaphore (the hook is commented out in Haiku's accelerant), so the compositor and the WSI's FIFO wait paced themselves by a 60 Hz clock: the 13 Dec boot logged `compose paced by the clock: no retrace (Operation not supported)`.
