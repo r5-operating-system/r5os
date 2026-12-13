@@ -84,6 +84,12 @@ Location: `distro/desktop/src/servers/app` (`Desktop.cpp`, `DesktopSettings.cpp`
 
 The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commits `4147bce250` (#1229), `f39dfec79d` (#1231), `faebac4fc1` (#1232), `5b780e6053` (#1233), `5a1b4470b8` (#1255) and `9e006dea62` (#1230), copyright Ian (GitHub `idumych`). Those lines are in SPDX snippets with that copyright, MIT.
 
+### ActivityMonitor temperatures from RenkuOS
+
+Location: `distro/rest/src/apps/activitymonitor` (`DataSource.cpp`, `DataSource.h`, `ActivityView.cpp`, `SystemInfo.cpp`, `SystemInfoHandler.cpp`).
+
+The files stay Haiku's, MIT, copyright the authors named in each file. The per-instance data sources (`CountInstances()`, `CopyForInstance()`, `Instance()`) and one temperature line per sensor follow RenkuOS (RenkuOS/Source, MIT) commit `2dc8ae6026`; the fixes to the thermal reader follow `99bfc39cd5` and `b62cf03e32`. Copyright atomozero. R5 reads the values through its own `BSensorRoster` instead of the thermal drivers, so the reader itself is not taken. The R5 lines are in SPDX snippets, MIT.
+
 ### PCI segments
 
 The x86 PCI host files are Haiku's. Copyright 2022 Haiku, Inc., and the earlier authors named in `pci.cpp`. License: MIT. The code that keeps a firmware segment other than segment 0 is copyright 2026 R5OS Contributors. Those snippets are MIT. The Haiku headers stay.

@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 # GPU sensors: one way to read GPU temperatures on every card
 
-Design, 13 Dec 2026. Nothing in it is built yet. GitHub: #4716. The owner answered questions 1 to 10 on 13 Dec 2026 (table below). The owner then added GPU activity, ActivityMonitor, its fixes and its look, saw the mockup and answered questions 11 to 22 the same day. Every decision is in the table below.
+Design, 13 Dec 2026. Built the same day in one round (PR #5351, not booted yet); "As built" below lists where the code differs from this text and why. GitHub: #4716. The owner answered questions 1 to 10 on 13 Dec 2026 (table below). The owner then added GPU activity, ActivityMonitor, its fixes and its look, saw the mockup and answered questions 11 to 22 the same day. Every decision is in the table below.
 
 ## In plain words
 
@@ -436,6 +436,26 @@ No piece is drawn by hand. The two pieces without a class are the line palette (
 - `radeon_thermal_query()`'s register path for the older chips.
 - Haiku's thermal drivers and their `drvOpGetThermalType`.
 - `libbe`: nothing is added to it.
+
+## As built (13 Dec 2026)
+
+The round followed this design. Where the code differs, it is here, with the reason. Nothing in it has been built or booted yet; the lead builds, runs QEMU and boots.
+
+| Where | The design said | Built | Why |
+|---|---|---|---|
+| CPU and zone temperatures | `drvOpGetThermalType` on `amd_thermal`, `pch_thermal`, `acpi_thermal` | The text each driver returns on `read()` ("Current Temperature: ") and, for an ACPI zone, its name from `B_GET_DEVICE_NAME` | Haiku's thermal drivers copy their answer to the caller's pointer with `memcpy`, not `user_memcpy`, so a call from a program faults with SMAP on, and the ACPI answer lacks the kelvin fix-up. The text is already correct. The drivers' SMAP bug is a separate issue |
+| The sensor node | Answers `GET_INFO` (common part) and `GET_SENSORS` | Answers `GET_SENSORS`, `GET_ACTIVITY` and `GET_CLIENTS`; `GET_ACTIVITY` carries the capabilities (available, lost) | One call gives a program everything it shows; the Information page reads "accelerated" from it. `GET_INFO` stays a render-node call |
+| `pch_thermal` | The CPU line (decision 7) | Labelled as a zone, "Chipset" | It measures the chipset (PCH), not the processor. On the X1 that is the only reading, so the line is still there |
+| Intel | I2b to land first | I2b is on `main` (#5328): the sensor node is published with the render node and answers `GET_ACTIVITY` (name, memory, the 3D busy time). No temperature (decision 7) | As planned |
+| AMD reference | The Linux mmiotrace first | The Linux v6.18 source and the Linux state capture of round 7 (`pm_info`: 47 °C, SCLK 400 MHz, MCLK 1200 MHz at idle) | No mmiotrace of the SMU table exists. The hardware boot compares the values with that capture |
+| SMU sensors | On AMD APUs | Only on chips with the GFX9 kernel start (`0x15e7`, `0x1636`, `0x1638`) and while it runs: the table lives in VRAM that start allocates | `0x164c` has no kernel start, so no SMU sensors there; with `gpu false` there are none either |
+| ActivityMonitor sources | `GPUVideoMemoryDataSource`, `GPUSharedMemoryDataSource`, `GPUClockDataSource`, "GPU load" | `GPUMemoryDataSource` (dedicated or shared), `GPUSensorDataSource` (clock, memory clock or load) | One class each instead of two or three copies |
+| ActivityMonitor engines | One line per engine the card reports | One line per engine R5 measures (`MEASURED`), on a GPU that draws | Decision 14: engines R5 does not drive stay out. Today that is the 3D engine |
+| F2 (8 CPUs) | Reproduce with `-smp 8` | Read, not reproduced (no QEMU in this round). One real fault found in the drawing loop: an early return left the bitmap locked. Fixed; whether it was the cause is open | The lead's QEMU run checks it |
+| F5 (replicant crash) | Reproduce, then fix | Read, not reproduced. A replicant in Tracker created a Media Kit roster whose looper ran after the add-on image was unloaded. A replicant now uses only a roster its host already has | The lead's run checks it |
+| Extra fix | — | Removing a line from a graph left its view history behind, so the next lines drew the wrong history | Found while adding instances |
+
+Per submit the cost is nothing: the submit path is unchanged. The busy time is counted when jobs retire (`r5_gpu_eop()`): one pass over the 64 job slots and one `system_time()` per interrupt.
 
 ## The implementation round (after the answers)
 

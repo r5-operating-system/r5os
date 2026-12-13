@@ -116,6 +116,8 @@ Skia drawing is the default as of 19 Nov 2026 (M13 step 5): RADV when the GPU pa
 
 ### Calls in version 1
 
+The three sensor calls (`+ 35` to `+ 37`, API minor 1, 13 Dec 2026) are answered on the render node and on the read-only **sensor node** `/dev/sensors/gpu/<driver>/<n>`. The sensor node accepts only `O_RDONLY`, makes no GPU address space and counts against no open limit, so ActivityMonitor, ProcessController and Settings read it as often as they like. radeon_hd publishes it always (unless `gpu_sensors false`), intel_extreme together with its render node. The busy time is counted where a job retires (`r5_gpu_eop()`), so the submit path does not change. Programs read through `libr5power.so` (`<SensorRoster.h>`, `docs/LIBR5.md`), not through these numbers.
+
 | Call | Purpose | Corresponds to (libdrm_amdgpu) |
 |---|---|---|
 | `GET_INFO` | Common part: version, capabilities, vendor, PCI ID, VRAM and GART sizes, the GPU address-space layout, clock frequency of the timestamps. Then a **vendor block** with its own size and version: for AMD the fields RADV needs (family, GC version, shader engines and CUs, `GB_ADDR_CONFIG`, firmware versions); for Intel `r5_gpu_intel_info` (I3a, 11 Dec 2026): PCI device and revision, graphics version, platform, LLC, the MOCS table the kernel programmed, the slice, subslice and EU fuse masks with their maxima, the PPGTT and global GTT sizes, and the engines with the `CS_SUBMIT` ring of each. The timestamp clock and the memory stay in the common part | `amdgpu_query_info`, `amdgpu_query_gpu_info`, `amdgpu_query_firmware_version` |
@@ -129,6 +131,9 @@ Skia drawing is the default as of 19 Nov 2026 (M13 step 5): RADV when the GPU pa
 | `SYNCOBJ_*` | Create, wait, signal, export and import of sync objects | `drmSyncobj*` |
 | `BO_EXPORT` / `BO_IMPORT` | Share a buffer with app_server for presentation | `amdgpu_bo_export` / `import` (dma-buf) |
 | `FENCE_PAGE` (`+ 34`) | Read-only block of the file's syncobj states and retired sequence, so a decided wait needs no call ("Fence page" below) | — (Linux reads its fences through `dma_fence` in the kernel) |
+| `GET_SENSORS` (`+ 35`, 13 Dec 2026) | Temperatures (edge, hot spot, memory, in milli-°C), the graphics and memory clock (kHz), the firmware's load (per mille), and the throttle reasons (thermal, power, current, other). A backend fills only what its card has; a count of 0 is "no sensor". `docs/design/GPU-SENSORS.md` | `amdgpu_query_sensor_info` (`AMDGPU_INFO_SENSOR`) |
+| `GET_ACTIVITY` (`+ 36`) | The capabilities (available, lost), vendor, device, name, dedicated and shared memory in use, and per engine the busy time R5's core measures itself (`MEASURED`) or the firmware's percent (`FIRMWARE`) | — (Linux: `gpu_busy_percent` in sysfs, fdinfo) |
+| `GET_CLIENTS` (`+ 37`) | One team with the GPU open per call: its files, its busy time per engine, the memory of the buffers it made. The cookie is the team to search from | — (Linux: `/proc/<pid>/fdinfo`, `drm-engine-*`) |
 
 ### What the kernel driver does
 
