@@ -17,6 +17,9 @@ scripts/installer-account-guest.sh.
   2. boot: the new disk alone, through UEFI (OVMF, q35). The guest checks
      the shadow again, the host presses Enter on an empty password (no
      desktop may start), then types the password (the desktop must start).
+     Then the host reads that disk's syslog (OUT/boot-syslog.txt): the
+     first boot transaction the Installer asked for ran, with its
+     post-install scripts (#5395).
   3. stop: a fresh copy and disk; the guest says "stop" as soon as the
      copy has put the medium's passwd on the new disk (plus STOP_AFTER
      seconds) and it has run sync, while the copy runs, and the host stops QEMU at once (QMP
@@ -375,6 +378,36 @@ def save_installer_log(medium, out, name):
         handle.write(text)
 
 
+def check_first_boot(disk, out):
+    """#5395: the installed disk's first boot ran the Installer's first
+    boot transaction (FirstBootProcessingNeeded): package_daemon started
+    and finished it, and the post-install scripts ran."""
+    offsets = bfs_partition(disk)
+    if offsets is None:
+        check(False, "first boot: the disk has a BFS partition")
+        return
+    text = ""
+    for name in ("syslog.old", "syslog"):
+        text += bfs(disk, ["cat myfs/system/var/log/" + name], offsets)
+    with open(os.path.join(out, "boot-syslog.txt"), "w") as handle:
+        handle.write(text)
+    check("Requesting delayed first boot processing" in text,
+          "first boot: package_daemon found FirstBootProcessingNeeded")
+    check("Starting First Boot Processing" in text,
+          "first boot: the first boot transaction was committed")
+    check("first boot processing of \"/boot/system\" done" in text
+          and "first boot processing of \"/boot/system\" failed" not in text,
+          "first boot: package_daemon reports it done")
+    finished = re.findall(r"script finished: (.+), package (\S+), result "
+                          r"(-?\d+)", text)
+    check(len(finished) > 0, "first boot: %d post-install scripts finished"
+          % len(finished))
+    for script, package, status in finished:
+        if status != "0":
+            note("note first boot: %s of %s ended with %s"
+                 % (script, package, status))
+
+
 def make_disk(path):
     with open(path, "wb") as handle:
         handle.truncate(DISK_BYTES)
@@ -431,6 +464,7 @@ def main():
                 uefi=True, minutes=20)
             check(result is not None and result.startswith("done"),
                   "boot: the installed disk ran the guest (%s)" % result)
+            check_first_boot(disk, out)
 
     if which in ("stop", "all"):
         result, medium, disk = part("stop", source, out, password,

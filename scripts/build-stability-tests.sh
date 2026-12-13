@@ -45,8 +45,14 @@
 #   fcntl_lock_test                POSIX record locks: downgrade, upgrade
 #                                  and an unlock in the middle (GitHub
 #                                  #3898, scripts/fcntl-lock-guest.sh)
+#   utime_ctime_test               utime() and friends mark the status
+#                                  change time (GitHub #3375,
+#                                  scripts/utime-ctime-guest.sh)
 #   sudo_shell_test                sudo -s in a pseudo terminal (#5200;
 #                                  root; scripts/sudo-shell-guest.sh)
+#   pread_espipe_test              pread and pwrite on a socket or pipe
+#                                  fail with ESPIPE (GitHub #3293,
+#                                  scripts/pread-espipe-guest.sh)
 # They link against the libraries of the last jam in the shared tree, so
 # build the image first. The programs are not part of the image; copy them
 # into a private image copy with bfs_shell.
@@ -120,6 +126,8 @@ mkdir -p "$OUT"
 	"$WIN/distro/tests/kernel/boot_try_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/fcntl_lock_test" \
 	"$WIN/distro/tests/kernel/fcntl_lock_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/utime_ctime_test" \
+	"$WIN/distro/tests/kernel/utime_ctime_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/secret-test" \
 	"$WIN/distro/tests/kernel/secret_test.cpp" \
 	-L"$LIBS/kits" -lbe
@@ -129,4 +137,7 @@ mkdir -p "$OUT"
 	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5admin.so | head -1)")" \
 	-L"$(dirname "$(find "$LIBS" -name libr5security.so | head -1)")" \
 	-lbe -lr5admin -lr5security
+"$CXX" -O2 -Wall -o "$OUT/pread_espipe_test" \
+	"$WIN/distro/tests/kernel/pread_espipe_test.cpp" \
+	-L"$LIBS/system/libnetwork" -lnetwork
 ls -l "$OUT"
