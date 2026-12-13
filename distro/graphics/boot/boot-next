@@ -47,8 +47,9 @@
 # script.
 #
 # Intel stick: "boot-next intel" writes intel_fence true (with intel_ring
-# true) for boot 2, and a plain boot-next after it removes the intel_extreme
-# file (see below).
+# true) for boot 2, a plain boot-next after it writes the R5 GPU interface
+# switches for boot 3, and a plain boot-next after boot 3 removes the
+# intel_extreme file (see below).
 #
 # "boot-next done" (or a plain boot-next after boot 4) removes the settings
 # file, so the boot after it runs with every GPU switch at its default.
@@ -163,9 +164,15 @@ fi
 # one fence, and the syslog has an "intel_fence: <check>: PASS|FAIL" line
 # per check and "intel_fence: result PASS|FAIL" last (docs/GRAPHICS.md,
 # "Intel fence on Gen 9"). intel_ring true is written with it; the driver
-# turns it on with intel_fence anyway. intel_ring_boot is only the marker
-# that this script reads. After boot 2 a plain "boot-next" removes the
-# file. The radeon_hd settings are not touched. The note is ~/intel/next.
+# turns it on with intel_fence anyway. After boot 2 a plain "boot-next"
+# writes boot 3 (I2b): intel_kernel true and gpu_render true publish
+# /dev/gpu/intel_extreme/0 (docs/GRAPHICS.md, "Intel GPU interface on
+# Gen 9"); gpu_selftest true runs the driver's stage P and has Login start
+# r5-gpu-selftest; gpu_isolation_test true adds its isolation, kill and pair
+# stages. The selftest reads that switch from this file on Intel. After
+# boot 3 a plain "boot-next" removes the file. intel_ring_boot is only the
+# marker that this script and check read. The radeon_hd settings are not
+# touched. The note is ~/intel/next.
 intelfile=$(dirname "$file")/intel_extreme
 if [ "$1" = intel ] || { [ -z "$1" ] && [ -f "$intelfile" ] \
 		&& grep -q '^intel_ring_boot' "$intelfile"; }; then
@@ -173,10 +180,11 @@ if [ "$1" = intel ] || { [ -z "$1" ] && [ -f "$intelfile" ] \
 	if [ "$1" = intel ]; then
 		next=2
 	else
-		cur=$(sed -n 's/^intel_ring_boot[[:space:]]*\([2]\).*/\1/p' \
+		cur=$(sed -n 's/^intel_ring_boot[[:space:]]*\([23]\).*/\1/p' \
 			"$intelfile" | head -n 1)
 		case $cur in
-		2) next=done ;;
+		2) next=3 ;;
+		3) next=done ;;
 		*)
 			echo "FAIL intel: unknown boot '$cur' in $intelfile"
 			exit 1
@@ -186,16 +194,25 @@ if [ "$1" = intel ] || { [ -z "$1" ] && [ -f "$intelfile" ] \
 	case $next in
 	2) printf 'intel_ring true\nintel_fence true\nintel_ring_boot 2\n' \
 		| drv_put "$intelfile" ;;
+	3) printf 'intel_ring true\nintel_fence true\nintel_kernel true\ngpu_render true\ngpu_selftest true\ngpu_isolation_test true\nintel_ring_boot 3\n' \
+		| drv_put "$intelfile" ;;
 	*) drv_rm "$intelfile" ;;
 	esac
 	# Read the file back: a typo here is a lost boot.
-	if [ "$next" = 2 ]; then
-		if ! grep -q '^intel_ring true$' "$intelfile"; then
-			echo "FAIL intel: $intelfile does not say intel_ring true"
-			exit 1
-		fi
-		if ! grep -q '^intel_fence true$' "$intelfile"; then
-			echo "FAIL intel: $intelfile does not say intel_fence true"
+	case $next in
+	2) want='intel_ring intel_fence' ;;
+	3) want='intel_ring intel_fence intel_kernel gpu_render gpu_selftest gpu_isolation_test' ;;
+	*) want= ;;
+	esac
+	if [ -n "$want" ]; then
+		for key in $want; do
+			if ! grep -q "^$key true\$" "$intelfile"; then
+				echo "FAIL intel: $intelfile does not say $key true"
+				exit 1
+			fi
+		done
+		if ! grep -q "^intel_ring_boot $next\$" "$intelfile"; then
+			echo "FAIL intel: $intelfile does not say intel_ring_boot $next"
 			exit 1
 		fi
 	elif [ -f "$intelfile" ]; then
@@ -205,6 +222,7 @@ if [ "$1" = intel ] || { [ -z "$1" ] && [ -f "$intelfile" ] \
 	echo "$next" > "$home/intel/next"
 	case $next in
 	2) echo "boot-next: next boot is intel boot 2 (intel_fence true: first fence, no legacy ring)" ;;
+	3) echo "boot-next: next boot is intel boot 3 (intel_kernel and gpu_render true: render node, stage P, isolation, kill, pair)" ;;
 	done) echo "boot-next: intel stick done, settings file removed" ;;
 	esac
 	echo "boot-next: settings file $intelfile"

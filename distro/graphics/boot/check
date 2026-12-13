@@ -28,6 +28,11 @@
 # put theirs. M12 boot 4 is M11's boot 4. "check which" prints the stick,
 # the boot and its directory, for those two scripts.
 #
+# Intel stick (boot-next intel): intel_ring_boot 2 or 3 in the intel_extreme
+# file next to the radeon_hd one is Intel boot 2 (the fence) or 3 (the R5
+# GPU interface: render node, bo, P, isolation, kill, pair). The note and
+# the files are in ~/intel. Boot 2 has no self-test and does not wait.
+#
 # For the host tests: R5_HOME, R5_SYSLOG, R5_SYSTEM_SETTINGS and
 # R5_NODE_DIR, R5_USER_SETTINGS, R5_CACHE and R5_BIN move the paths,
 # CHECK_WAIT=0 does not wait, CHECK_LIVE=0 runs no program.
@@ -68,6 +73,8 @@ m10=$home/m10
 cache=${R5_CACHE:-$(fd B_USER_CACHE_DIRECTORY "$home/config/cache")}
 selftest=$cache/r5-gpu-selftest.txt
 settings=${R5_USER_SETTINGS:-$(fd B_SYSTEM_SETTINGS_DIRECTORY /boot/system/settings)}/kernel/drivers/radeon_hd
+# boot-next writes the Intel file next to that one (before the fallback).
+intelfile=$(dirname "$settings")/intel_extreme
 bad=0
 
 mkdir -p "$m10"
@@ -75,11 +82,21 @@ if [ ! -f "$settings" ]; then
 	settings=$sysset
 fi
 
-# Which boot is this? M12 first: its boots have no gpu_compositor line.
+# Which boot is this? Intel first: boot-next's intel_ring_boot marker in
+# the intel_extreme file (boot 2 the fence, boot 3 the R5 GPU interface).
+# M12 next: its boots have no gpu_compositor line.
 # M11 next: its boot 4 also has gpu_hang_test 1.
 stick=m10
 m12note=$home/m12/next
-if [ -f "$settings" ] && grep -Eq '^gpu_m13_boot[[:space:]]+[1234]' "$settings"; then
+if [ -f "$intelfile" ] && grep -Eq '^intel_ring_boot[[:space:]]+[23]' "$intelfile"; then
+	stick=intel
+	boot=$(sed -n 's/^intel_ring_boot[[:space:]]*\([23]\).*/\1/p' "$intelfile" \
+		| head -n 1)
+	# Boot 2 has no self-test (no gpu_selftest true): nothing to wait for.
+	if [ "$boot" = 2 ]; then
+		wait_s=0
+	fi
+elif [ -f "$settings" ] && grep -Eq '^gpu_m13_boot[[:space:]]+[1234]' "$settings"; then
 	# M13 stick (generated/m13/STICK-PLAN.md): the marker names the boot
 	stick=m13
 	boot=$(sed -n 's/^gpu_m13_boot[[:space:]]*\([1234]\).*/\1/p' "$settings" \
@@ -141,6 +158,10 @@ if [ "$stick" = m12 ]; then
 fi
 if [ "$stick" = m13 ]; then
 	m10=$home/m13
+	mkdir -p "$m10"
+fi
+if [ "$stick" = intel ]; then
+	m10=$home/intel
 	mkdir -p "$m10"
 fi
 if [ "$1" = which ]; then
@@ -339,6 +360,9 @@ if [ -f "$settings" ]; then
 else
 	echo "(no settings file)" > "$keep/radeon_hd"
 fi
+if [ "$stick" = intel ]; then
+	cp "$intelfile" "$keep/intel_extreme"
+fi
 for f in "$selftest" "$cache/r5-gpu-selftest.old.txt" "$home/r5-session.log" \
 		"$home"/wsi.txt "$home"/win-*.txt; do
 	if [ -f "$f" ]; then
@@ -366,6 +390,9 @@ if [ -f "$settings" ]; then
 else
 	emit "settings: none (the default)"
 fi
+if [ "$stick" = intel ]; then
+	emit "intel_extreme: $(tr '\n' ' ' < "$intelfile")"
+fi
 
 # The note from boot-next. No note means boot 1.
 want=1
@@ -379,7 +406,9 @@ else
 fi
 
 have 'Welcome to the Haiku boot loader!' "$slog" "boot marker"
-have '^selftest done' "$selftest" "self-test finished"
+if [ "$stick$boot" != intel2 ]; then
+	have '^selftest done' "$selftest" "self-test finished"
+fi
 
 contract() {
 	atleast "$1" 'GFX9 scratch 0xdeadbeef' "$slog" "GFX9 scratch 0xdeadbeef x$1"
@@ -927,7 +956,47 @@ m13_boot() {
 	fi
 }
 
-if [ "$stick" = m13 ]; then
+# Intel stick (boot-next intel): boot 2 the first fence (I1b), boot 3 the
+# R5 GPU interface (I2b, docs/GRAPHICS.md "Intel GPU interface on Gen 9").
+# intel_stage <stage> <pattern> <text>: the pattern is in that stage.
+intel_stage() {
+	section "$1" > "$keep/stage-$1.txt"
+	have "$2" "$keep/stage-$1.txt" "stage $1: $3"
+}
+intel_boot() {
+	have 'intel_fence: result PASS' "$slog" "intel_fence: result PASS"
+	none 'intel_fence: .*: FAIL' "$slog" "no intel_fence FAIL line"
+	if [ "$boot" != 3 ]; then
+		return
+	fi
+	have 'intel_kernel: R5 GPU interface on: /dev/gpu/intel_extreme/0' \
+		"$slog" "intel_kernel: R5 GPU interface on"
+	none 'intel_kernel: (off:|no render node)' "$slog" \
+		"no intel_kernel off or no render node"
+	have 'intel_kernel: topology: ' "$slog" "intel_kernel: topology"
+	have 'intel_kernel: CS timestamp [1-9][0-9]* Hz' "$slog" \
+		"intel_kernel: CS timestamp"
+	exactly 5 'intel_kernel: p[1-5] .* ok$' "$slog" "intel_kernel: p1 to p5 ok"
+	none 'intel_kernel: (fault 0x|GT reset|restart )' "$slog" \
+		"no intel_kernel fault, GT reset or restart"
+	have '^stage render node t [0-9]+: api [0-9]+\.[0-9]+ vendor 8086 ' \
+		"$selftest" "stage render node: vendor 8086"
+	have '^intel block ' "$selftest" "stage render node: intel block"
+	intel_stage bo '^store 200 rounds ok' "store 200 rounds ok"
+	intel_stage bo '^exit 0$' "exit 0"
+	section P > "$keep/stage-P.txt"
+	exactly 5 '^p[1-5] .* ok$' "$keep/stage-P.txt" "stage P: p1 to p5 ok"
+	intel_stage isolation '^no fault on Intel: scratch page' \
+		"no fault on Intel: scratch page"
+	intel_stage isolation '^owner ok client 0' "owner ok client 0"
+	intel_stage kill '^counters back' "counters back"
+	intel_stage pair '^pair first 0 second 0' "pair first 0 second 0"
+	none 'skipped, gpu lost' "$selftest" "no skipped, gpu lost in the self-test"
+}
+
+if [ "$stick" = intel ]; then
+	intel_boot
+elif [ "$stick" = m13 ]; then
 	m13_boot
 elif [ "$stick" = m12 ]; then
 	m12_boot
