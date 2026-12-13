@@ -873,6 +873,17 @@ BTabView::Select(int32 index)
 			= dynamic_cast<BCardLayout*>(fContainerView->GetLayout());
 		if (layout != NULL)
 			layout->SetVisibleItem(index);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// A view is not laid out while it is hidden, and a card shown at the
+		// frame it already had is not laid out again: a tab other than the
+		// first stayed empty, or kept the size it had before its parent got
+		// its real size (a Settings page in its PageScroller). Lay the shown
+		// tab out again, with everything in it.
+		if (layout != NULL && tab->View() != NULL)
+			tab->View()->InvalidateLayout(true);
+// SPDX-SnippetEnd
 	}
 
 	Invalidate();

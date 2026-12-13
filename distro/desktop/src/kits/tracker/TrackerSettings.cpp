@@ -83,6 +83,7 @@ private:
 	BooleanValueSetting* fShowFolderSizes;
 	BooleanValueSetting* fAlignToGrid;
 	BooleanValueSetting* fAutoArrange;
+	BooleanValueSetting* fShowFileExtensions;
 // SPDX-SnippetEnd
 
 	ScalarValueSetting* fRecentApplicationsCount;
@@ -152,6 +153,7 @@ TTrackerState::TTrackerState()
 	fShowFolderSizes(NULL),
 	fAlignToGrid(NULL),
 	fAutoArrange(NULL),
+	fShowFileExtensions(NULL),
 // SPDX-SnippetEnd
 	fRecentApplicationsCount(NULL),
 	fRecentDocumentsCount(NULL),
@@ -189,6 +191,7 @@ TTrackerState::TTrackerState(const TTrackerState&)
 	fShowFolderSizes(NULL),
 	fAlignToGrid(NULL),
 	fAutoArrange(NULL),
+	fShowFileExtensions(NULL),
 // SPDX-SnippetEnd
 	fRecentApplicationsCount(NULL),
 	fRecentDocumentsCount(NULL),
@@ -264,6 +267,8 @@ TTrackerState::LoadSettingsIfNeeded()
 		= new BooleanValueSetting("AlignToGrid", kDefaultAlignToGrid));
 	Add(fAutoArrange
 		= new BooleanValueSetting("AutoArrange", kDefaultAutoArrange));
+	Add(fShowFileExtensions = new BooleanValueSetting("ShowFileExtensions",
+		kDefaultShowFileExtensions));
 // SPDX-SnippetEnd
 
 	Add(fRecentApplicationsCount
@@ -552,6 +557,20 @@ void
 TrackerSettings::SetAutoArrange(bool enabled)
 {
 	gTrackerState.fAutoArrange->SetValue(enabled);
+}
+
+
+bool
+TrackerSettings::ShowFileExtensions()
+{
+	return gTrackerState.fShowFileExtensions->Value();
+}
+
+
+void
+TrackerSettings::SetShowFileExtensions(bool enabled)
+{
+	gTrackerState.fShowFileExtensions->SetValue(enabled);
 }
 // SPDX-SnippetEnd
 
