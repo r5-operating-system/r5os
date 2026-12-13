@@ -17,6 +17,12 @@
 #include "MIMEManager.h"
 
 #include <stdio.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// TEMPORARY (#4984, lead run W): remove before merge.
+#include <syslog.h>
+// SPDX-SnippetEnd
 #include <string>
 
 #include <Bitmap.h>
@@ -226,6 +232,15 @@ MIMEManager::_Refresh(uid_t uid, BMessage* message)
 
 	std::map<uid_t, std::vector<BMessenger> >::iterator watchers
 		= fUserWatchers.find(uid);
+	// TEMPORARY (#4984, lead run W): remove before merge.
+	{
+		type_code noticeType;
+		int32 noticeCount = 0;
+		message->GetInfo("r5:notice", &noticeType, &noticeCount);
+		syslog(LOG_INFO, "r5-ext-debug: registrar applied uid=%d notices=%"
+			B_PRId32 " watchers=%d", (int)uid, noticeCount,
+			watchers != fUserWatchers.end() ? (int)watchers->second.size() : -1);
+	}
 	if (watchers != fUserWatchers.end()) {
 		BMessage notice;
 		for (int32 i = 0; i < 64
