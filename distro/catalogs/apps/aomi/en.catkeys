@@ -1,76 +1,167 @@
-1	english	application/x-vnd.R5-Aomi	4040928774
-Bookmarks	Aomi		Bookmarks
+1	english	application/x-vnd.R5-Aomi	1883631278
 Print…	Aomi		Print…
 Settings…	Aomi		Settings…
+Clear finished	Aomi		Clear finished
+The list of pages you visited. Bookmarks stay.	Aomi settings		The list of pages you visited. Bookmarks stay.
+Search address:	Aomi settings		Search address:
 Private	Aomi		Private
-Downloads and new bookmarks stay.	Aomi		Downloads and new bookmarks stay.
+No program on this computer opens \"%s\" links.	Aomi		No program on this computer opens \"%s\" links.
+Like R5 (light or dark)	Aomi settings		Like R5 (light or dark)
+Forget these sites	Aomi settings		Forget these sites
+The site took too long to answer.	Aomi		The site took too long to answer.
 Find:	Aomi		Find:
-Actual size	Aomi		Actual size
 Zoom	Aomi		Zoom
-Show bookmarks bar	Aomi		Show bookmarks bar
+History cleared.	Aomi settings		History cleared.
+Ads and trackers, your own scripts, and links	Aomi settings		Ads and trackers, your own scripts, and links
 Bookmark this page	Aomi		Bookmark this page
+Show bookmarks bar	Aomi		Show bookmarks bar
+Clear cookies and site data	Aomi settings		Clear cookies and site data
+%s stands for the words you type.	Aomi settings		%s stands for the words you type.
 Private window	Aomi		Private window
-Show menu bar	Aomi		Show menu bar
-Private windows	Aomi		Private windows
-Search privately or type an address	Aomi		Search privately or type an address
-New window	Aomi		New window
-Connection: 	Aomi		Connection: 
-Aomi forgets the history, cookies and site data of this window when you close it.	Aomi		Aomi forgets the history, cookies and site data of this window when you close it.
-Zoom in	Aomi		Zoom in
+%d downloads are still running. Closing Aomi stops them.	Aomi		%d downloads are still running. Closing Aomi stops them.
+Sites that open links	Aomi settings		Sites that open links
 Window	Aomi		Window
 User name:	Aomi		User name:
-OK	Aomi		OK
-Quit	Aomi		Quit
+Save downloads to	Aomi settings		Save downloads to
+Open this \"%s\" link with %s?	Aomi		Open this \"%s\" link with %s?
+Where the address field looks up what you type	Aomi settings		Where the address field looks up what you type
 Downloads	Aomi		Downloads
-Files you download are listed here.	Aomi		Files you download are listed here.
-Last session	Aomi		Last session
-protocol not reported	Aomi		protocol not reported
-Choose…	Aomi		Choose…
-Search address:	Aomi		Search address:
+Your own scripts	Aomi settings		Your own scripts
+%s of %s	Aomi		%s of %s
+Open	Aomi		Open
+Choose…	Aomi settings		Choose…
+Search	Aomi settings		Search
+Page colours:	Aomi settings		Page colours:
 HTTP/1.1	Aomi		HTTP/1.1
-, secure	Aomi		, secure
-View source	Aomi		View source
-HTTP/2	Aomi		HTTP/2
-Home page:	Aomi		Home page:
+Open location	Aomi		Open location
+Download finished	Aomi		Download finished
 , not secure	Aomi		, not secure
-Sign in	Aomi		Sign in
-Home page	Aomi		Home page
-About Aomi	Aomi		About Aomi
+The new tab page	Aomi settings		The new tab page
+No site opens links in Aomi.	Aomi settings		No site opens links in Aomi.
+Appearance	Aomi settings		Appearance
+Pages	Aomi settings		Pages
+When Aomi starts	Aomi settings		When Aomi starts
+Cookies and site data	Aomi settings		Cookies and site data
+Private windows	Aomi settings		Private windows
 This engine cannot print.	Aomi		This engine cannot print.
 , certificate error	Aomi		, certificate error
-Show home button	Aomi		Show home button
-Cancel	Aomi		Cancel
+Block ads and trackers	Aomi settings		Block ads and trackers
+The site could not be reached.	Aomi		The site could not be reached.
+Starting…	Aomi		Starting…
+Show the menu bar	Aomi settings		Show the menu bar
 Edit	Aomi		Edit
-Close tab	Aomi		Close tab
+Allow	Aomi		Allow
 Reinstall the r5servo package and open Aomi again.	Aomi		Reinstall the r5servo package and open Aomi again.
-Manage bookmarks	Aomi		Manage bookmarks
-View	Aomi		View
-Defaults	Aomi		Defaults
-Search or type an address	Aomi		Search or type an address
-Sign in to %s	Aomi		Sign in to %s
-Show all downloads	Aomi		Show all downloads
+General	Aomi settings		General
+Downloads	Aomi settings		Downloads
+Aomi uses the EasyList and EasyPrivacy lists and downloads them again every few days.	Aomi settings		Aomi uses the EasyList and EasyPrivacy lists and downloads them again every few days.
+Content	Aomi settings		Content
+%d sites open links of a kind in Aomi.	Aomi settings		%d sites open links of a kind in Aomi.
 Private – New tab	Aomi		Private – New tab
-Aomi settings	Aomi		Aomi settings
-Reload	Aomi		Reload
+The download stopped.	Aomi		The download stopped.
 Save page as…	Aomi		Save page as…
-New private window	Aomi		New private window
-New tab page	Aomi		New tab page
-HTTP/3	Aomi		HTTP/3
-Revert	Aomi		Revert
-Search the web or type an address	Aomi		Search the web or type an address
+Open links	Aomi		Open links
+Files you save from web pages are listed here.	Aomi		Files you save from web pages are listed here.
+Page could not be loaded	Aomi		Page could not be loaded
 WebPositive is still installed and works as usual.	Aomi		WebPositive is still installed and works as usual.
-Start with:	Aomi		Start with:
-Zoom out	Aomi		Zoom out
-Servo could not make a drawing surface for this page (EGL).	Aomi		Servo could not make a drawing surface for this page (EGL).
-Save downloads to:	Aomi		Save downloads to:
-Technical info	Aomi		Technical info
-A private window forgets its history, cookies and site data when you close it.	Aomi		A private window forgets its history, cookies and site data when you close it.
+History, private windows and what sites store	Aomi settings		History, private windows and what sites store
+Page zoom:	Aomi settings		Page zoom:
+Try again	Aomi		Try again
+Run my own scripts and styles	Aomi settings		Run my own scripts and styles
+Home page:	Aomi settings		Home page:
+Open downloads folder	Aomi		Open downloads folder
+Screenshot	Aomi		Screenshot
+What Aomi opens with, and what the toolbar shows	Aomi settings		What Aomi opens with, and what the toolbar shows
+Where the files you save from web pages go	Aomi settings		Where the files you save from web pages go
 Password:	Aomi		Password:
-The web engine could not be started	Aomi		The web engine could not be started
+Show in folder	Aomi		Show in folder
 Find in page…	Aomi		Find in page…
-Search engine:	Aomi		Search engine:
+A download is still running. Closing Aomi stops it.	Aomi		A download is still running. Closing Aomi stops it.
+The file could not be written. Is the disk full?	Aomi		The file could not be written. Is the disk full?
+Search with:	Aomi settings		Search with:
 New tab	Aomi		New tab
 Help	Aomi		Help
 History	Aomi		History
+The pages from last time	Aomi settings		The pages from last time
+Close	Aomi		Close
+Bookmarks	Aomi		Bookmarks
+Downloads and new bookmarks stay.	Aomi		Downloads and new bookmarks stay.
+Actual size	Aomi		Actual size
+Show downloads	Aomi settings		Show downloads
+Bookmarks in the folder \"Bookmark bar\" are shown here.	Aomi		Bookmarks in the folder \"Bookmark bar\" are shown here.
+Always light	Aomi settings		Always light
+Show menu bar	Aomi		Show menu bar
+Next	Aomi		Next
+Connection: 	Aomi		Connection: 
+New window	Aomi		New window
+Ask where to save each file	Aomi settings		Ask where to save each file
+Search privately or type an address	Aomi		Search privately or type an address
+Aomi forgets the history, cookies and site data of this window when you close it.	Aomi		Aomi forgets the history, cookies and site data of this window when you close it.
+Zoom in	Aomi		Zoom in
+Leave this page? Changes you made may not be saved.	Aomi		Leave this page? Changes you made may not be saved.
+Don't allow	Aomi		Don't allow
+OK	Aomi		OK
+Quit	Aomi		Quit
+Other	Aomi settings		Other
+protocol not reported	Aomi		protocol not reported
+Done, %s	Aomi		Done, %s
+, secure	Aomi		, secure
+View source	Aomi		View source
+The site answered with error %d.	Aomi		The site answered with error %d.
+HTTP/2	Aomi		HTTP/2
+Sign in	Aomi		Sign in
+Sites that offer a dark look use it in dark mode. Pages also grow with the font size in Appearance.	Aomi settings		Sites that offer a dark look use it in dark mode. Pages also grow with the font size in Appearance.
+Scripts (.js) and styles (.css) in this folder run on the pages their @match lines name.	Aomi settings		Scripts (.js) and styles (.css) in this folder run on the pages their @match lines name.
+Aomi settings	Aomi settings		Aomi settings
+About Aomi	Aomi		About Aomi
+This page has nothing to save yet.	Aomi		This page has nothing to save yet.
+Keep Aomi open	Aomi		Keep Aomi open
+Save screenshot of page…	Aomi		Save screenshot of page…
+Cancelled	Aomi		Cancelled
+Downloads and new bookmarks stay. Open one with Shift-Command-N.	Aomi settings		Downloads and new bookmarks stay. Open one with Shift-Command-N.
+Cancel	Aomi		Cancel
+History	Aomi settings		History
+A private window forgets its history, cookies and site data when you close it.	Aomi settings		A private window forgets its history, cookies and site data when you close it.
+Close tab	Aomi		Close tab
+Manage bookmarks	Aomi		Manage bookmarks
+View	Aomi		View
+Show console	Aomi		Show console
+Search or type an address	Aomi		Search or type an address
+Sign in to %s	Aomi		Sign in to %s
+Privacy	Aomi settings		Privacy
+Show the home button	Aomi settings		Show the home button
+Reload	Aomi		Reload
+Close Aomi	Aomi		Close Aomi
+New private window	Aomi		New private window
+Open folder	Aomi settings		Open folder
+Open:	Aomi settings		Open:
+HTTP/3	Aomi		HTTP/3
+The download program could not be started.	Aomi		The download program could not be started.
+One site opens links of a kind in Aomi.	Aomi settings		One site opens links of a kind in Aomi.
+Search the web or type an address	Aomi		Search the web or type an address
+The screenshot could not be saved: %s	Aomi		The screenshot could not be saved: %s
+Toolbar	Aomi settings		Toolbar
+The home page	Aomi settings		The home page
+Zoom out	Aomi		Zoom out
+Download failed	Aomi		Download failed
+Servo could not make a drawing surface for this page (EGL).	Aomi		Servo could not make a drawing surface for this page (EGL).
+Light or dark pages, and how large they are	Aomi settings		Light or dark pages, and how large they are
+Clear history	Aomi settings		Clear history
+Aomi does not open \"%s\" links from a web page.	Aomi		Aomi does not open \"%s\" links from a web page.
+The secure connection failed.	Aomi		The secure connection failed.
+Always dark	Aomi settings		Always dark
+Technical info	Aomi		Technical info
+Blocking	Aomi settings		Blocking
+Show the bookmarks bar	Aomi settings		Show the bookmarks bar
+No downloads yet	Aomi		No downloads yet
+The web engine could not be started	Aomi		The web engine could not be started
+Sign-ins and site preferences are lost. Aomi clears them when it starts again.	Aomi settings		Sign-ins and site preferences are lost. Aomi clears them when it starts again.
+Save files to:	Aomi settings		Save files to:
+%s wants to open \"%s\" links in Aomi.\n\nYou can undo this in Aomi's settings, under Content.	Aomi		%s wants to open \"%s\" links in Aomi.\n\nYou can undo this in Aomi's settings, under Content.
+Use current page	Aomi settings		Use current page
+Previous	Aomi		Previous
+They are cleared when Aomi starts again.	Aomi settings		They are cleared when Aomi starts again.
+The site could not be found. Check the connection.	Aomi		The site could not be found. Check the connection.
 Private – Aomi	Aomi		Private – Aomi
-Open folder	Aomi		Open folder
+Text that looks like an address opens that site; anything else is searched.	Aomi settings		Text that looks like an address opens that site; anything else is searched.
+The bookmarks bar shows the folder \"Bookmark bar\" in your bookmarks.	Aomi settings		The bookmarks bar shows the folder \"Bookmark bar\" in your bookmarks.

@@ -18,8 +18,8 @@ msgctxt "Settings: Information"
 msgid "information device processor memory version build kernel"
 msgstr ""
 
-msgctxt "Settings: Information"
-msgid "Cancel"
+msgctxt "Settings: Rename"
+msgid "Name:"
 msgstr ""
 
 msgctxt "Settings: Information"
@@ -28,10 +28,6 @@ msgstr ""
 
 msgctxt "Settings: Information"
 msgid "What's new in this build"
-msgstr ""
-
-msgctxt "Settings: Information"
-msgid "{0, plural, one{# minute} other{# minutes}}"
 msgstr ""
 
 msgctxt "Settings: Information"
@@ -131,15 +127,7 @@ msgid "Kernel %name%"
 msgstr ""
 
 msgctxt "Settings: Information"
-msgid "{0, plural, one{# day} other{# days}}"
-msgstr ""
-
-msgctxt "Settings: Information"
 msgid "Since %time%, %date%"
-msgstr ""
-
-msgctxt "Settings: Information"
-msgid "{0, plural, one{# hour} other{# hours}}"
 msgstr ""
 
 #. Keep the product name R5 Operating System
@@ -156,12 +144,8 @@ msgctxt "Settings: Information"
 msgid "View system details"
 msgstr ""
 
-msgctxt "Settings: Information"
-msgid "%days%, %hours%"
-msgstr ""
-
-msgctxt "Settings: Information"
-msgid "Name:"
+msgctxt "Settings: Rename"
+msgid "Cancel"
 msgstr ""
 
 msgctxt "Settings: Information"
@@ -170,10 +154,6 @@ msgstr ""
 
 msgctxt "Settings: Information"
 msgid "Kernel"
-msgstr ""
-
-msgctxt "Settings: Information"
-msgid "%hours%, %minutes%"
 msgstr ""
 
 msgctxt "Settings: Information"
@@ -194,6 +174,10 @@ msgstr ""
 
 msgctxt "Settings: Information"
 msgid "OK"
+msgstr ""
+
+msgctxt "Settings: Rename"
+msgid "Rename"
 msgstr ""
 
 msgctxt "Settings: Information"

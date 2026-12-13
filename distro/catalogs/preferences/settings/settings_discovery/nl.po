@@ -1,40 +1,34 @@
 msgid ""
-msgstr ""
-"Project-Id-Version: x-vnd.R5OS-settings_discovery\n"
-"Language: nl\n"
-"MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=UTF-8\n"
-"Content-Transfer-Encoding: 8bit\n"
-"PO-Revision-Date: 2026-12-10 14:43+0000\n"
-"Last-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\n"
-"Language-Team: Dutch <https://hosted.weblate.org/projects/r5/"
-"preferencessettingssettings_discovery/nl/>\n"
-"Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.12.2.dev0\n"
+msgstr "Project-Id-Version: x-vnd.R5OS-settings_discovery\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPO-Revision-Date: 2026-12-10 14:43+0000\nLast-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\nLanguage-Team: Dutch <https://hosted.weblate.org/projects/r5/preferencessettingssettings_discovery/nl/>\nPlural-Forms: nplurals=2; plural=n != 1;\nX-Generator: Weblate 2026.12.2.dev0\n"
 
 #, fuzzy
 msgctxt "Settings: Discovery"
-msgid "Rename"
-msgstr "Hernoemen"
+msgid "Open Printers"
+msgstr "Printers openen"
 
 #, fuzzy
 msgctxt "Settings: Discovery"
 msgid "AirPlay speaker"
 msgstr "AirPlay-luidspreker"
 
-#, fuzzy
-msgctxt "Settings: Discovery"
-msgid "Cancel"
-msgstr "Annuleren"
-
 msgctxt "ServiceView"
 msgid "Disable"
 msgstr "Uitschakelen"
 
 #, fuzzy
+msgctxt "Settings: Rename"
+msgid "Name:"
+msgstr "Naam:"
+
+#, fuzzy
 msgctxt "Settings: Discovery"
 msgid "Discovery"
 msgstr "Ontdekken"
+
+#, fuzzy
+msgctxt "Settings: Rename"
+msgid "Cancel"
+msgstr "Annuleren"
 
 #, fuzzy
 msgctxt "Settings: Discovery"
@@ -60,9 +54,7 @@ msgstr "De naam kon niet worden opgeslagen."
 #, fuzzy
 msgctxt "Settings: Discovery"
 msgid "network bonjour mdns local name hostname ssh ftp telnet share printer airplay"
-msgstr ""
-"network bonjour mdns local name hostname ssh ftp telnet share printer "
-"airplay netwerk naam computernaam delen luidspreker"
+msgstr "network bonjour mdns local name hostname ssh ftp telnet share printer airplay netwerk naam computernaam delen luidspreker"
 
 #, fuzzy
 msgctxt "Settings: Discovery"
@@ -82,18 +74,21 @@ msgstr "Niets gevonden"
 #, fuzzy
 msgctxt "Settings: Discovery"
 msgid "An item that is on is also announced, so other devices list it."
-msgstr ""
-"Een onderdeel dat aan staat wordt ook aangekondigd, zodat andere apparaten "
-"het tonen."
+msgstr "Een onderdeel dat aan staat wordt ook aangekondigd, zodat andere apparaten het tonen."
+
+msgctxt "ServiceListItem"
+msgid "on"
+msgstr "aan"
 
 #, fuzzy
 msgctxt "Settings: Discovery"
 msgid "OK"
 msgstr "OK"
 
-msgctxt "ServiceListItem"
-msgid "on"
-msgstr "aan"
+#, fuzzy
+msgctxt "Settings: Rename"
+msgid "Rename"
+msgstr "Hernoemen"
 
 #, fuzzy
 msgctxt "Settings: Discovery"
@@ -127,9 +122,7 @@ msgstr "Apparaten zoeken (Bonjour)"
 #, fuzzy
 msgctxt "Settings: Discovery"
 msgid "Programs can reach a .local name. Printers and speakers in this list are also offered by Printers and AirPlay."
-msgstr ""
-"Programma's kunnen een .local-naam bereiken. Printers en luidsprekers in "
-"deze lijst worden ook aangeboden door Printers en AirPlay."
+msgstr "Programma's kunnen een .local-naam bereiken. Printers en luidsprekers in deze lijst worden ook aangeboden door Printers en AirPlay."
 
 #, fuzzy
 msgctxt "Settings: Discovery"
@@ -148,6 +141,4 @@ msgstr "Andere apparaten deze computer laten vinden"
 #, fuzzy
 msgctxt "Settings: Discovery"
 msgid "Use letters, digits and -, up to 63, not starting or ending with -."
-msgstr ""
-"Gebruik letters, cijfers en -, maximaal 63, niet beginnend of eindigend met -"
-"."
+msgstr "Gebruik letters, cijfers en -, maximaal 63, niet beginnend of eindigend met -."

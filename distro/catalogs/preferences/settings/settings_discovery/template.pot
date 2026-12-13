@@ -2,23 +2,27 @@ msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-settings_discovery\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
 msgctxt "Settings: Discovery"
-msgid "Rename"
+msgid "Open Printers"
 msgstr ""
 
 msgctxt "Settings: Discovery"
 msgid "AirPlay speaker"
 msgstr ""
 
-msgctxt "Settings: Discovery"
-msgid "Cancel"
-msgstr ""
-
 msgctxt "ServiceView"
 msgid "Disable"
 msgstr ""
 
+msgctxt "Settings: Rename"
+msgid "Name:"
+msgstr ""
+
 msgctxt "Settings: Discovery"
 msgid "Discovery"
+msgstr ""
+
+msgctxt "Settings: Rename"
+msgid "Cancel"
 msgstr ""
 
 msgctxt "Settings: Discovery"
@@ -58,12 +62,16 @@ msgctxt "Settings: Discovery"
 msgid "An item that is on is also announced, so other devices list it."
 msgstr ""
 
+msgctxt "ServiceListItem"
+msgid "on"
+msgstr ""
+
 msgctxt "Settings: Discovery"
 msgid "OK"
 msgstr ""
 
-msgctxt "ServiceListItem"
-msgid "on"
+msgctxt "Settings: Rename"
+msgid "Rename"
 msgstr ""
 
 msgctxt "Settings: Discovery"

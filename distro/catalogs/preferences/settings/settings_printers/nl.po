@@ -1,10 +1,216 @@
 msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-settings_printers\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
+#. Search words, separated by spaces. Keep the English words and add words in your language.
 #, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "Opens the existing program in its own window."
-msgstr "Opent het bestaande programma in een eigen venster."
+msgctxt "Settings: Printers"
+msgid "print printer pdf queue ink toner paper scanner"
+msgstr "print printer pdf queue ink toner paper scanner afdrukken printen wachtrij inkt papier"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Printer web page"
+msgstr "Webpagina van de printer"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Add a printer manually"
+msgstr "Printer handmatig toevoegen"
+
+#, fuzzy
+msgctxt "TestPageView"
+msgid "Cyan"
+msgstr "Cyaan"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "No printer"
+msgstr "Geen printer"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Change driver…"
+msgstr "Stuurprogramma wijzigen…"
+
+#, fuzzy
+msgctxt "JobListView"
+msgid "Processing"
+msgstr "Bezig"
+
+#, fuzzy
+msgctxt "JobListView"
+msgid "{0, plural, =-1{??? pages}=1{# page}other{# pages}}"
+msgstr "{0, plural, =-1{??? pagina's}=1{# pagina}other{# pagina's}}"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Now:"
+msgstr "Nu:"
+
+#, fuzzy
+msgctxt "TestPageView"
+msgid "Transport: %transport% %transport_address%"
+msgstr "Transport: %transport% %transport_address%"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Low on ink"
+msgstr "Inkt bijna op"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Default printer"
+msgstr "Standaardprinter"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "OK"
+msgstr "OK"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "The print jobs could not be cancelled."
+msgstr "De afdruktaken konden niet worden geannuleerd."
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Remove %s?"
+msgstr "%s verwijderen?"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Change"
+msgstr "Wijzigen"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Remove %s? %d print jobs will be cancelled."
+msgstr "%s verwijderen? %d afdruktaken worden geannuleerd."
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Certificate:"
+msgstr "Certificaat:"
+
+#, fuzzy
+msgctxt "JobListView"
+msgid "Cancel"
+msgstr "Annuleren"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Location:"
+msgstr "Locatie:"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Added"
+msgstr "Toegevoegd"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Paused"
+msgstr "Gepauzeerd"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "The printer could not be paused or resumed."
+msgstr "De printer kon niet worden gepauzeerd of hervat."
+
+#, fuzzy
+msgctxt "TestPageView"
+msgid "Test page"
+msgstr "Testpagina"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Paper jam"
+msgstr "Papierstoring"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Stopped"
+msgstr "Gestopt"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Add a printer"
+msgstr "Een printer toevoegen"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Cancel"
+msgstr "Annuleren"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Change driver"
+msgstr "Stuurprogramma wijzigen"
+
+#, fuzzy
+msgctxt "TestPageView"
+msgid "Blue"
+msgstr "Blauw"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "There is already a printer with that name."
+msgstr "Er is al een printer met die naam."
+
+#, fuzzy
+msgctxt "JobListView"
+msgid "Waiting"
+msgstr "Wachtend"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "New certificate, not trusted:"
+msgstr "Nieuw certificaat, niet vertrouwd:"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Print jobs"
+msgstr "Afdruktaken"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "The test page could not be printed."
+msgstr "De testpagina kon niet worden afgedrukt."
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Driver:"
+msgstr "Stuurprogramma:"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Name:"
+msgstr "Naam:"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "The printer's security certificate has changed. Nothing is sent to it until you trust the new one."
+msgstr "Het beveiligingscertificaat van de printer is gewijzigd. Er wordt niets naartoe gestuurd tot je het nieuwe vertrouwt."
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "%d %% · low"
+msgstr "%d %% · bijna op"
+
+#, fuzzy
+msgctxt "TestPageView"
+msgid "Magenta"
+msgstr "Magenta"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "USB"
+msgstr "USB"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Details…"
+msgstr "Details…"
 
 #, fuzzy
 msgctxt "Settings: Printers"
@@ -12,27 +218,316 @@ msgid "Printers"
 msgstr "Printers"
 
 #, fuzzy
+msgctxt "TestPageView"
+msgid "Yellow"
+msgstr "Geel"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Offline"
+msgstr "Offline"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "A name cannot be empty or hold a /."
+msgstr "Een naam mag niet leeg zijn en geen / bevatten."
+
+#, fuzzy
+msgctxt "TestPageView"
+msgid "Printer: %printer_name%\nDriver:  %driver%\n"
+msgstr "Printer: %printer_name%\nStuurprogramma:  %driver%\n"
+
+#, fuzzy
+msgctxt "TestPageView"
+msgid "Green"
+msgstr "Groen"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Network"
+msgstr "Netwerk"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Printing"
+msgstr "Afdrukken"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Cancel all"
+msgstr "Alles annuleren"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Certificate changed"
+msgstr "Certificaat gewijzigd"
+
+#, fuzzy
 msgctxt "Settings: Printers"
 msgid "Printers and the print queue."
 msgstr "Printers en de afdrukwachtrij."
 
 #, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "OK"
-msgstr "OK"
+msgctxt "Settings: Rename"
+msgid "Name:"
+msgstr "Naam:"
 
-#. Search words, separated by spaces. Keep the English words and add words in your language.
 #, fuzzy
 msgctxt "Settings: Printers"
-msgid "print printer"
-msgstr "print printer afdrukken printen"
+msgid "Remove…"
+msgstr "Verwijderen…"
 
 #, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "Could not open %name%."
-msgstr "Kon %name% niet openen."
+msgctxt "Settings: Printers"
+msgid "Print test page"
+msgstr "Testpagina afdrukken"
 
 #, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "Open"
-msgstr "Openen"
+msgctxt "Settings: Printers"
+msgid "Address:"
+msgstr "Adres:"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Connection:"
+msgstr "Verbinding:"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Searching for available printers…"
+msgstr "Zoeken naar beschikbare printers…"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "The printer could not be removed."
+msgstr "De printer kon niet worden verwijderd."
+
+#, fuzzy
+msgctxt "JobListView"
+msgid "Completed"
+msgstr "Voltooid"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "The default printer could not be set."
+msgstr "De standaardprinter kon niet worden ingesteld."
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Trust new certificate"
+msgstr "Nieuw certificaat vertrouwen"
+
+#, fuzzy
+msgctxt "JobListView"
+msgid "Failed"
+msgstr "Mislukt"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "The driver could not be changed."
+msgstr "Het stuurprogramma kon niet worden gewijzigd."
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "The printer could not be renamed."
+msgstr "De printer kon niet worden hernoemd."
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "The print job could not be restarted."
+msgstr "De afdruktaak kon niet opnieuw worden gestart."
+
+#, fuzzy
+msgctxt "JobListView"
+msgid "Unknown status"
+msgstr "Onbekende status"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "The print job could not be cancelled."
+msgstr "De afdruktaak kon niet worden geannuleerd."
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "This job is already at the printer and cannot be cancelled here."
+msgstr "Deze taak is al bij de printer en kan hier niet worden geannuleerd."
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "%s shows another security certificate than before. This happens after a firmware update or a reset, but it can also mean that someone on the network is in between. Only trust it if you expect the change."
+msgstr "%s toont een ander beveiligingscertificaat dan eerst. Dat gebeurt na een firmware-update of een reset, maar het kan ook betekenen dat iemand op het netwerk ertussen zit. Vertrouw het alleen als je de wijziging verwacht."
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Pause printing"
+msgstr "Afdrukken pauzeren"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Driver"
+msgstr "Stuurprogramma"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Printers found"
+msgstr "Gevonden printers"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Close"
+msgstr "Sluiten"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Test page"
+msgstr "Testpagina"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Choose a driver"
+msgstr "Kies een stuurprogramma"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Rename…"
+msgstr "Hernoemen…"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "this printer needs a driver"
+msgstr "deze printer heeft een stuurprogramma nodig"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Before:"
+msgstr "Eerder:"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Model:"
+msgstr "Model:"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Add"
+msgstr "Toevoegen"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Write the address as ipp://, ipps://, lpr:// or socket://."
+msgstr "Schrijf het adres als ipp://, ipps://, lpr:// of socket://."
+
+#, fuzzy
+msgctxt "TestPageView"
+msgid "Red"
+msgstr "Rood"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "The printer I used last"
+msgstr "De printer die ik het laatst gebruikte"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Resume printing"
+msgstr "Afdrukken hervatten"
+
+#, fuzzy
+msgctxt "Settings: Rename"
+msgid "Cancel"
+msgstr "Annuleren"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "No printer found yet."
+msgstr "Nog geen printer gevonden."
+
+#, fuzzy
+msgctxt "JobListView"
+msgid "Restart"
+msgstr "Opnieuw starten"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "already added"
+msgstr "al toegevoegd"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Trust"
+msgstr "Vertrouwen"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "The printer could not be added."
+msgstr "De printer kon niet worden toegevoegd."
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Remove"
+msgstr "Verwijderen"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Ready"
+msgstr "Gereed"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Trust new certificate…"
+msgstr "Nieuw certificaat vertrouwen…"
+
+#, fuzzy
+msgctxt "Settings: Rename"
+msgid "Rename"
+msgstr "Hernoemen"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Details"
+msgstr "Details"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Out of paper"
+msgstr "Papier op"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Status unknown"
+msgstr "Status onbekend"
+
+#, fuzzy
+msgctxt "TestPageView"
+msgid "Black"
+msgstr "Zwart"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Default"
+msgstr "Standaard"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Remove printer"
+msgstr "Printer verwijderen"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "The new certificate could not be trusted."
+msgstr "Het nieuwe certificaat kon niet worden vertrouwd."
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Printer"
+msgstr "Printer"
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Only the person who printed it, or an administrator, can cancel this job."
+msgstr "Alleen degene die het heeft afgedrukt, of een beheerder, kan deze taak annuleren."
+
+#, fuzzy
+msgctxt "Settings: Printers"
+msgid "Always use"
+msgstr "Altijd gebruiken"

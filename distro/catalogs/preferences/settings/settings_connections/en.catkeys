@@ -1,7 +1,7 @@
-1	english	x-vnd.R5OS-settings_connections	3397351664
+1	english	x-vnd.R5OS-settings_connections	3554457655
 Off	Settings: Connections		Off
-Address:	Settings: Connections		Address:
 Couldn't change the Deskbar icon: %error%.	Settings: Connections		Couldn't change the Deskbar icon: %error%.
+Address:	Settings: Connections		Address:
 Show in Deskbar	Settings: Connections		Show in Deskbar
 Couldn't apply the change: %error%.	Settings: Connections		Couldn't apply the change: %error%.
 “%text%” is not a DNS server address.	Settings: Connections		“%text%” is not a DNS server address.
@@ -20,11 +20,14 @@ Configure:	Settings: Connections		Configure:
 Edit…	Settings: Connections		Edit…
 Use the network's servers	Settings: Connections		Use the network's servers
 Cable unplugged	Settings: Connections		Cable unplugged
+Renegotiate	Settings: Connections		Renegotiate
 network ethernet ip ipv4 ipv6 dhcp dns address router	Settings: Connections	Search words, separated by spaces. Keep the English words and add words in your language.	network ethernet ip ipv4 ipv6 dhcp dns address router
 You can use up to %text% search domains.	Settings: Connections		You can use up to %text% search domains.
 Apply	Settings: Connections		Apply
 Subnet mask:	Settings: Connections		Subnet mask:
+Ask the network for a new automatic address.	Settings: Connections		Ask the network for a new automatic address.
 “%text%” is not a domain name.	Settings: Connections		“%text%” is not a domain name.
+Sent:	Settings: Connections		Sent:
 Cancel	Settings: Connections		Cancel
 Couldn't save the DNS servers: %error%.	Settings: Connections		Couldn't save the DNS servers: %error%.
 Not connected	Settings: Connections		Not connected
@@ -41,6 +44,8 @@ Connections	Settings: Connections		Connections
 “%text%” is not a subnet mask.	Settings: Connections		“%text%” is not a subnet mask.
 Router:	Settings: Connections		Router:
 Wi-Fi	Settings: Connections		Wi-Fi
+Received:	Settings: Connections		Received:
+Couldn't renegotiate: %error%.	Settings: Connections		Couldn't renegotiate: %error%.
 Automatic	Settings: Connections		Automatic
 Connected to “%name%”	Settings: Connections		Connected to “%name%”
 You can use up to %text% DNS servers.	Settings: Connections		You can use up to %text% DNS servers.
