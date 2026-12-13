@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - MediaPlayer: the Resume? question shows on the workspace of its own window (#2766)
+
+- Problem: Haiku ticket 17508. With MediaPlayer open on one workspace and a file with a saved position opened on another (Resume: ask every time), the "Resume?" question could show on the first workspace. It was an app-modal `BAlert`, and app_server shows such a window on every workspace where the app has a window.
+- Change: `Controller::RestoreState()` (`distro/rest/src/apps/mediaplayer/Controller.cpp`, MIT SPDX snippet) makes the question modal to the player window that opens the file (`B_MODAL_SUBSET_WINDOW_FEEL` with that window in its subset). It then shows only where that window is. When the calling window is hidden or not a normal window, the question stays app-modal as before.
+- Limits: if the player window is later moved to another workspace while the question is open, the question follows it, which is the same subset rule.
+- Tested: not built (lead builds). QEMU check: `scripts/mediaplayer-workspace-guest.sh` with `scripts/qemu-tracker-cleanup.py` (no sound device needed) sets Resume to ask every time, switches to workspace 2 with Alt+F2, opens a WAV with a saved position and reads the question's workspaces with hey.
+
 ## 2026-12-13 - Tests: drive mouse and keys in the QEMU checks
 
 - **Problem:** after `scripts/haiku-fixes-guest.sh` (#5389), seven Haiku ticket fixes were still checked by hand (#5371, #5377, #5380, #5381, #5385, #5386, #5388) because they need a drag, a pointer focus mode or a filled-in field, and the #5383 shot ("line 1, column 79") did not tell the old line count from the new one.
