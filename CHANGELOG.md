@@ -10,6 +10,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-13 - MediaPlayer quits after "Nothing to play" when it was started for a file it cannot play (#812)
+
+- Problem: Haiku ticket 8843. `MediaPlayer /var/log/syslog` (or opening any non-media file with MediaPlayer) showed "None of the files you wanted to play appear to be media files", and after OK MediaPlayer kept running in the Deskbar with no window. The player window stays hidden until a file opens, and nothing closed it when the import failed.
+- Change: `MainWin.cpp` copied to `distro/rest/src/apps/mediaplayer/` (Haiku MIT header kept, R5 lines in an MIT SPDX snippet). On `MSG_PLAYLIST_IMPORT_FAILED`, after the alert, a window that was never shown asks itself to quit; when it is the last player, MediaPlayer quits. A player window that is already on screen stays open as before.
+- Limits: a restored last playlist whose files are all gone now also ends with the alert and no MediaPlayer, instead of an invisible MediaPlayer.
+- Tested: not built (lead builds).
 ## 2026-12-13 - StyledEdit keeps a script executable after "Recover" (#3733)
 
 - Problem: Haiku ticket 19884. When the file of an open StyledEdit document is removed by another program, StyledEdit offers "Recover". `Save()` then makes the file again with `B_CREATE_FILE`, so it gets the default mode and an executable script loses its execute bit.
