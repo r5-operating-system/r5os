@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Command line: df prints bold only on a terminal (#3740)
+
+- **Problem:** `watch df` showed `[1m` and `[0m` between the volume names (Haiku ticket #19901). `df` wrote the bold escape codes for the "Volume" heading and every volume name even when its output went to a pipe or a file. `watch` reads the output through a pipe and shows the escape character's printable rest as text, and `df > file` or `df | grep` got the codes too.
+- **What changed:** `src/bin/df.cpp` is copied to `distro/kernel/src/bin/` (Haiku header kept). `df` checks `isatty(STDOUT_FILENO)` once and writes the bold codes only to a terminal; in Terminal it looks as before. `scripts/apply-kernel-bugs.py` copies the file into the tree.
+- **Limits:** Not compiled, not run in QEMU in this change. `watch` itself still does not show colours: a command that writes colour codes into a pipe still shows them as text there.
+- **To check in Terminal:** `df` shows the volume names in bold as before; `df | cat -v` shows no `^[[1m`; `watch -n 1 df` shows the names without `[1m` or `[0m`; `df -P` is unchanged.
+
 ## 2026-12-13 - Demos: WavePebble 3D, glass R5 pebbles on Vulkan (PR #5356)
 
 - **Problem:** the design and mockup of WavePebble 3D were done (`docs/design/PEBBLE-3D.md`); the owner asked for the program, in the Demos menu.
