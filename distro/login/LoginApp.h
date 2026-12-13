@@ -9,6 +9,11 @@
 #include <Application.h>
 #include <List.h>
 #include <Path.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Security.h>
+// SPDX-SnippetEnd
 
 
 const uint32 kAttemptLogin = 'logi';
@@ -176,6 +181,10 @@ private:
 	// open on Login's own desktop (the secure screen), so Login does not
 	// switch back to the person's desktop until it closes.
 	bool			fTeamMonitorOpen;
+	// #4702: the passwords of fPendingLogin while the first walk of
+	// /boot/home runs, in locked memory instead of the message's heap.
+	BSecurityKit::BSecureBuffer fPendingPassword;
+	BSecurityKit::BSecureBuffer fPendingNewPassword;
 // SPDX-SnippetEnd
 };
 
