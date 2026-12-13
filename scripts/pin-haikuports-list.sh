@@ -163,6 +163,16 @@ if "\tvkquake2-1.5.10-3\n" not in text:
     )
 if "\tvkquake2-1.5.10-3\n" not in text:
     sys.exit("vkquake2 pin missing")
+# WavePebble 3D (#5356), in Deskbar > Demos in place of Haiku3d.
+text = re.sub(r"\twavepebble3d-[0-9]+\.[0-9]+\.[0-9]+-[0-9]+\n", "\twavepebble3d-1.0.0-1\n", text)
+if "\twavepebble3d-1.0.0-1\n" not in text:
+    text = text.replace(
+        "\tvulkanteapot-1.0.0-8\n",
+        "\tvulkanteapot-1.0.0-8\n\twavepebble3d-1.0.0-1\n",
+        1,
+    )
+if "\twavepebble3d-1.0.0-1\n" not in text:
+    sys.exit("wavepebble3d pin missing")
 # R5 SDL3 (with VK_RFIVE_view_surface) and sdl2-compat replacing HaikuPorts libsdl2/libsdl3.
 for pkg, ver in (
     ("libsdl3", "3.4.22-1"),

@@ -312,6 +312,11 @@ Screenshot::_GetActiveWindowFrame()
 	int32 token = -1;
 	client_window_info* windowInfo = NULL;
 	bool modalWindow = false;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	bool matchFrame = true;
+// SPDX-SnippetEnd
 	while (true) {
 		message.MakeEmpty();
 		reply.MakeEmpty();
@@ -337,12 +342,47 @@ Screenshot::_GetActiveWindowFrame()
 		} else if (reply.FindBool("result", &foundActiveWindow) != B_OK)
 			foundActiveWindow = false;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The loop below took the first shown window in the team's token
+		// list, whichever window "index" was: with focus follows mouse the
+		// active window is often not that one, and the wrong window was
+		// captured (Haiku ticket 18655, R5 #3222). Match it by its frame.
+		BRect activeFrame;
+		bool haveActiveFrame = false;
+		if (foundActiveWindow && !modalWindow && matchFrame) {
+			BMessage frameMessage(B_GET_PROPERTY);
+			frameMessage.AddSpecifier("Frame");
+			frameMessage.AddSpecifier("Window", index);
+			BMessage frameReply;
+			if (messenger.SendMessage(&frameMessage, &frameReply,
+					B_INFINITE_TIMEOUT, 50000) == B_OK
+				&& frameReply.FindRect("result", &activeFrame) == B_OK) {
+				haveActiveFrame = true;
+			}
+		}
+// SPDX-SnippetEnd
+
 		if (foundActiveWindow) {
 			// Get the client_window_info of the active window
 			foundActiveWindow = false;
 			for (int i = 0; i < tokenCount; i++) {
 				token = tokens[i];
 				windowInfo = get_window_info(token);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				if (windowInfo != NULL && haveActiveFrame
+					&& (windowInfo->window_left != (int32)activeFrame.left
+						|| windowInfo->window_top != (int32)activeFrame.top
+						|| windowInfo->window_right != (int32)activeFrame.right
+						|| windowInfo->window_bottom
+							!= (int32)activeFrame.bottom)) {
+					free(windowInfo);
+					continue;
+				}
+// SPDX-SnippetEnd
 				if (windowInfo != NULL
 					&& windowInfo->feel != kMenuWindowFeel
 					&& !windowInfo->is_mini
@@ -352,6 +392,16 @@ Screenshot::_GetActiveWindowFrame()
 				}
 				free(windowInfo);
 			}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (!foundActiveWindow && haveActiveFrame) {
+				// No window with that frame: ask for this window again and
+				// take the first shown one, as before.
+				matchFrame = false;
+				continue;
+			}
+// SPDX-SnippetEnd
 			if (foundActiveWindow)
 				break;
 		}

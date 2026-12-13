@@ -155,6 +155,12 @@ Two fixes to the print dialog of the printer drivers ("all pages" and "Pages per
 License: MIT
 Source: https://github.com/ilfelice/IPPEverywhere/tree/2033b94381daa5d5661f8fcd27211408b083bb9a
 
+# Jolt Physics
+The physics in the demo WavePebble 3D: Jolt Physics 5.7.0, with one line changed for R5. Copyright 2021 Jorrit Rouwe.
+
+License: MIT
+Source: https://github.com/jrouwe/JoltPhysics
+
 # libarchive
 Opens tar, 7z, cab and rar archives and packs tar and 7z, for the Archive Kit and for bsdtar and its sister programs. libarchive 3.8.11, copyright Tim Kientzle and the authors named in its files, with parts by the Regents of the University of California, 2012 Samuel Neves (BLAKE2s), and public-domain code by Igor Pavlov and Dmitry Shkarin. Built in: lz4, copyright 2011-2020 Yann Collet. It uses zlib (1995-2026 Jean-loup Gailly and Mark Adler), bzip2 (1996-2019 Julian R Seward), liblzma (XZ Utils) and Zstandard (Meta Platforms, Inc. and affiliates). No unRAR code. Every notice is in /boot/system/documentation/packages/libarchive/NOTICES.txt.
 
