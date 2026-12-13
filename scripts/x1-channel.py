@@ -13,6 +13,7 @@ Windows Python, standard library only. OpenSSL runs in WSL (owner's choice,
     py scripts\\x1-channel.py trust KEY # accept the logs of the X1 with KEY
     py scripts\\x1-channel.py offer ID  # offer an earlier published build
     py scripts\\x1-channel.py plant IMG # QEMU: channel + log key in a copy
+    py scripts\\x1-channel.py plant-recovery IMG # QEMU: a recovery copy
 
 Keys and the certificate stay in %USERPROFILE%\\.r5-x1\\, never in git. The
 published builds are in WSL, ~/r5os/x1-channel/<build id>/. Logs land in
@@ -478,6 +479,38 @@ def plant(args: argparse.Namespace) -> None:
         f" log key {public[:16]}... (trusted)")
 
 
+def plant_recovery(args: argparse.Namespace) -> None:
+    """QEMU only (13 Dec 2026): makes a copy of the raw image into a recovery
+    system for make_gpt_disk(recovery=...) of scripts/qemu-stability-tests.py,
+    by planting the recovery marker system/settings/r5-recovery
+    (R5RecoveryPartition.h) with bfs_shell. The update service writes a
+    recovery partition only when that marker is there."""
+    image = args.image
+    if not image.startswith("/") or "'" in image:
+        die("give the image copy as a full WSL path")
+    shared = wsl_text(f"realpath -m {WSL_SHARED_IMAGE}")
+    if wsl_text(f"realpath -m '{image}'") == shared:
+        die("never the shared r5-os.image: copy it first")
+    wsl(f"test -f '{image}' && test -x {WSL_BFS_SHELL}")
+
+    TMP.mkdir(parents=True, exist_ok=True)
+    marker = TMP / f"{os.urandom(8).hex()}.r5-recovery"
+    try:
+        marker.write_bytes(b"")
+        folder = "myfs/system/settings"
+        output = bfs_shell(image, [
+            f"rm {folder}/r5-recovery",
+            f"cp :{to_wsl(marker)} {folder}/r5-recovery",
+            f"chmod 644 {folder}/r5-recovery",
+        ])
+    finally:
+        marker.unlink(missing_ok=True)
+    listing = bfs_shell(image, [f"ls {folder}"])
+    if not re.search(r"\br5-recovery\b", listing):
+        die("bfs_shell did not plant the marker:\n" + output + listing)
+    say(f"planted the recovery marker in {image}")
+
+
 def trusted_keys() -> set[str]:
     if not TRUSTED.is_file():
         return set()
@@ -671,6 +704,11 @@ def main() -> int:
     command.add_argument("--host", help="this machine's address as the"
         " guest reaches it (default: its LAN address)")
     command.set_defaults(run=plant)
+
+    command = commands.add_parser("plant-recovery", help="make a QEMU"
+        " test's own image copy into a recovery system (the marker)")
+    command.add_argument("image", help="the image copy, a full WSL path")
+    command.set_defaults(run=plant_recovery)
 
     command = commands.add_parser("trust", help="accept an X1's logs")
     command.add_argument("key")

@@ -46,11 +46,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <syslog.h>
+#include <termios.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -171,6 +173,87 @@ close_extra_fds(int keepMax)
 		maxFd = 1024;
 	for (int fd = keepMax + 1; fd < (int)maxFd; fd++)
 		close(fd);
+}
+
+
+/*!	The command's own terminal (#5200). The command runs in sudo_server's
+	session, where the caller's terminal is not the controlling terminal and
+	its foreground group is the caller's sudo. A shell that does job control
+	(bash) sees that it is not in the foreground and stops itself with
+	SIGTTIN, and it cannot take the terminal with tcsetpgrp() (ENOTTY). So,
+	when the caller's standard input is a terminal, the command gets a
+	pseudo terminal of its own, set up the way Terminal sets up its shell
+	(Shell.cpp: posix_openpt(), setsid(), open the slave, tcsetpgrp()), and
+	sudo_server passes the bytes between the two terminals.
+*/
+static int
+open_session_pty(BString& slavePath)
+{
+	int master = posix_openpt(O_RDWR | O_NOCTTY);
+	if (master < 0)
+		return -1;
+	// ptsname_r(): several sudo workers may run at the same time, and
+	// ptsname() returns a buffer they would share.
+	char name[B_PATH_NAME_LENGTH];
+	if (grantpt(master) != 0 || unlockpt(master) != 0
+		|| ptsname_r(master, name, sizeof(name)) != 0) {
+		int error = errno;
+		close(master);
+		errno = error;
+		return -1;
+	}
+	slavePath = name;
+	fcntl(master, F_SETFD, FD_CLOEXEC);
+	return master;
+}
+
+
+/*!	In the child: a new session with the pseudo terminal as its controlling
+	terminal, with the caller's terminal settings and window size. Returns
+	the slave above standard error, so that dup2() onto 0, 1 and 2 never
+	overwrites it. Haiku does not make a terminal the controlling one on
+	open(); without TIOCSCTTY the shell would stop again, so that is an
+	error.
+*/
+static int
+open_session_terminal(const char* slavePath, const struct termios& settings,
+	struct winsize size)
+{
+	if (setsid() < 0)
+		return -1;
+	int slave = open(slavePath, O_RDWR);
+	if (slave < 0)
+		return -1;
+	if (slave <= STDERR_FILENO) {
+		int high = fcntl(slave, F_DUPFD, STDERR_FILENO + 1);
+		close(slave);
+		if (high < 0)
+			return -1;
+		slave = high;
+	}
+	if (ioctl(slave, TIOCSCTTY, NULL) != 0) {
+		close(slave);
+		return -1;
+	}
+	tcsetattr(slave, TCSANOW, &settings);
+	ioctl(slave, TIOCSWINSZ, &size, sizeof(size));
+	return slave;
+}
+
+
+static bool
+write_all(int fd, const char* buffer, ssize_t length)
+{
+	while (length > 0) {
+		ssize_t written = write(fd, buffer, length);
+		if (written < 0 && errno == EINTR)
+			continue;
+		if (written <= 0)
+			return false;
+		buffer += written;
+		length -= written;
+	}
+	return true;
 }
 
 
@@ -324,17 +407,69 @@ run_session_worker(void* cookie)
 		envp[i] = const_cast<char*>(cleanEnv.StringAt(i).String());
 	envp[envc] = NULL;
 
+	// The caller's terminal, when standard input is one (#5200).
+	struct termios callerSettings;
+	struct winsize callerSize;
+	memset(&callerSize, 0, sizeof(callerSize));
+	BString slavePath;
+	int master = -1;
+	if (isatty(fds[0]) && tcgetattr(fds[0], &callerSettings) == 0) {
+		ioctl(fds[0], TIOCGWINSZ, &callerSize, sizeof(callerSize));
+		master = open_session_pty(slavePath);
+		if (master < 0) {
+			syslog(LOG_WARNING, "sudo_server: no pseudo terminal: %s",
+				strerror(errno));
+		}
+	}
+
+	// Until the child has opened the slave, the master reports a hang-up
+	// (the tty driver selects B_SELECT_DISCONNECTED while the other side
+	// has no open file), and the relay below would take that for the end
+	// of the command's output. So, as Terminal does with its handshake
+	// (Shell.cpp), the child says when its terminal is ready.
+	int readyPipe[2] = { -1, -1 };
+	if (master >= 0) {
+		if (pipe(readyPipe) == 0) {
+			fcntl(readyPipe[0], F_SETFD, FD_CLOEXEC);
+			fcntl(readyPipe[1], F_SETFD, FD_CLOEXEC);
+		} else {
+			syslog(LOG_WARNING, "sudo_server: no pipe for the terminal: %s",
+				strerror(errno));
+			close(master);
+			master = -1;
+		}
+	}
+
 	pid_t child = fork();
 	if (child == 0) {
-		// Child process: wire stdin/stdout/stderr to the caller's FDs.
+		// Child process: wire stdin/stdout/stderr to the caller's FDs, or
+		// to the command's own terminal where the caller has a terminal.
 		int tmp[3] = { dup(fds[0]), dup(fds[1]), dup(fds[2]) };
 		close(fds[0]);
 		close(fds[1]);
 		close(fds[2]);
 		close(clientFd);
-		dup2(tmp[0], STDIN_FILENO);
-		dup2(tmp[1], STDOUT_FILENO);
-		dup2(tmp[2], STDERR_FILENO);
+		if (master >= 0) {
+			close(master);
+			close(readyPipe[0]);
+			int slave = open_session_terminal(slavePath.String(),
+				callerSettings, callerSize);
+			if (slave < 0)
+				_exit(126);
+			for (int i = 0; i < 3; i++)
+				dup2(i == 0 || isatty(tmp[i]) ? slave : tmp[i], i);
+			// As Terminal does: SIGTTOU ignored for tcsetpgrp(), put back
+			// to the default by reset_signals_for_exec() below.
+			signal(SIGTTOU, SIG_IGN);
+			tcsetpgrp(STDIN_FILENO, getpgrp());
+			// The terminal is ready; close_extra_fds() closes the pipe.
+			char ready = 1;
+			write(readyPipe[1], &ready, 1);
+		} else {
+			dup2(tmp[0], STDIN_FILENO);
+			dup2(tmp[1], STDOUT_FILENO);
+			dup2(tmp[2], STDERR_FILENO);
+		}
 		close_extra_fds(STDERR_FILENO);
 
 		setgid(0);
@@ -351,11 +486,58 @@ run_session_worker(void* cookie)
 
 	delete[] argv;
 	delete[] envp;
-	for (int i = 0; i < 3; i++)
-		close(fds[i]);
+
+	if (readyPipe[1] >= 0)
+		close(readyPipe[1]);
+	if (readyPipe[0] >= 0) {
+		// Wait for the child's terminal. Without the byte (fork() failed,
+		// or the child could not set up the terminal and exited), there is
+		// nothing to relay: the child's own standard error is the caller's.
+		bool ready = false;
+		if (child > 0) {
+			struct pollfd pfd = { readyPipe[0], POLLIN, 0 };
+			char byte = 0;
+			if (poll(&pfd, 1, 10000) > 0 && read(readyPipe[0], &byte, 1) == 1)
+				ready = true;
+		}
+		close(readyPipe[0]);
+		if (!ready) {
+			if (child > 0) {
+				syslog(LOG_WARNING, "sudo_server: the command's terminal "
+					"did not come up");
+			}
+			close(master);
+			master = -1;
+		}
+	}
+
+	// With the command's own terminal, the caller's terminal is raw while
+	// the command runs: every key, ^C and ^Z too, goes to the command's
+	// terminal, whose own settings handle them. Restored at the end.
+	const bool relay = master >= 0 && child > 0;
+	int callerIn = -1;
+	int callerOut = -1;
+	if (relay) {
+		callerIn = fds[0];
+		callerOut = isatty(fds[1]) ? fds[1]
+			: isatty(fds[2]) ? fds[2] : fds[0];
+		struct termios raw = callerSettings;
+		cfmakeraw(&raw);
+		tcsetattr(callerIn, TCSADRAIN, &raw);
+		fcntl(master, F_SETFL, fcntl(master, F_GETFL) | O_NONBLOCK);
+	}
+	for (int i = 0; i < 3; i++) {
+		if (fds[i] != callerIn && fds[i] != callerOut)
+			close(fds[i]);
+	}
 
 	int waitStatus = 1 << 8;
 	if (child > 0) {
+		bool clientGone = false;
+		bool masterOpen = relay;
+		char input[1024];
+		ssize_t inputLength = 0;
+		ssize_t inputOffset = 0;
 		for (;;) {
 			pid_t done = waitpid(child, &waitStatus, WNOHANG);
 			if (done == child)
@@ -365,24 +547,91 @@ run_session_worker(void* cookie)
 				break;
 			}
 
-			struct pollfd pfd;
-			pfd.fd = clientFd;
-			pfd.events = POLLIN;
-			pfd.revents = 0;
-			int ready = poll(&pfd, 1, 50);
-			if (ready > 0) {
+			struct pollfd pfd[3];
+			memset(pfd, 0, sizeof(pfd));
+			pfd[0].fd = clientGone ? -1 : clientFd;
+			pfd[0].events = POLLIN;
+			pfd[1].fd = masterOpen ? master : -1;
+			pfd[1].events = POLLIN | (inputLength > 0 ? POLLOUT : 0);
+			pfd[2].fd = inputLength > 0 ? -1 : callerIn;
+			pfd[2].events = POLLIN;
+			int ready = poll(pfd, 3, 50);
+			if (ready <= 0)
+				continue;
+
+			if ((pfd[0].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
 				uint8 sigByte = 0;
 				ssize_t n = recv(clientFd, &sigByte, 1, 0);
 				if (n <= 0) {
 					// Client disconnected: terminate child cleanly.
 					kill(child, SIGHUP);
+					clientGone = true;
 				} else if (sigByte == SIGINT || sigByte == SIGTERM
 					|| sigByte == SIGHUP) {
 					kill(child, (int)sigByte);
+				} else if (sigByte == SIGWINCH && relay) {
+					// The caller's window changed size: the command's
+					// terminal follows, which signals its foreground group.
+					struct winsize size;
+					if (ioctl(fds[0], TIOCGWINSZ, &size, sizeof(size))
+							== 0) {
+						ioctl(master, TIOCSWINSZ, &size, sizeof(size));
+					}
+				}
+			}
+			if (!masterOpen)
+				continue;
+
+			if ((pfd[1].revents & POLLIN) != 0) {
+				char output[4096];
+				ssize_t n = read(master, output, sizeof(output));
+				if (n > 0)
+					write_all(callerOut, output, n);
+				else if (n == 0 || (errno != EAGAIN && errno != EINTR))
+					masterOpen = false;
+			} else if ((pfd[1].revents & (POLLHUP | POLLERR)) != 0) {
+				// Nothing has the command's terminal open any more; the
+				// command may still run.
+				masterOpen = false;
+			}
+			if (inputLength > 0 && (pfd[1].revents & POLLOUT) != 0) {
+				ssize_t n = write(master, input + inputOffset,
+					inputLength - inputOffset);
+				if (n > 0)
+					inputOffset += n;
+				if (inputOffset >= inputLength || (n < 0 && errno != EAGAIN
+						&& errno != EINTR)) {
+					inputLength = 0;
+					inputOffset = 0;
+				}
+			}
+			if ((pfd[2].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
+				ssize_t n = read(callerIn, input, sizeof(input));
+				if (n > 0) {
+					inputLength = n;
+					inputOffset = 0;
+				} else if (n == 0
+					|| (errno != EINTR && errno != EAGAIN)) {
+					// The caller's terminal is gone.
+					callerIn = -1;
 				}
 			}
 		}
 	}
+
+	if (relay) {
+		// What the command wrote last is still in its terminal.
+		char output[4096];
+		ssize_t n;
+		while ((n = read(master, output, sizeof(output))) > 0)
+			write_all(callerOut, output, n);
+		tcsetattr(fds[0], TCSADRAIN, &callerSettings);
+		close(fds[0]);
+		if (callerOut != fds[0])
+			close(callerOut);
+	}
+	if (master >= 0)
+		close(master);
 
 	int32 resultStatus = (int32)waitStatus;
 	send(clientFd, &resultStatus, sizeof(resultStatus), 0);

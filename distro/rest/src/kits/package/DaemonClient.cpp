@@ -85,6 +85,14 @@ BDaemonClient::GetInstallationLocationInfo(
 		return error;
 	if (reply.what != B_MESSAGE_GET_INSTALLATION_LOCATION_INFO_REPLY)
 		return B_BAD_REPLY;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// package_daemon could not read the installed packages (#5393).
+	int32 replyError;
+	if (reply.FindInt32("error", &replyError) == B_OK)
+		return replyError < 0 ? (status_t)replyError : B_ERROR;
+// SPDX-SnippetEnd
 
 	// extract the location info
 	int32 baseDirectoryDevice;

@@ -137,4 +137,126 @@ status_t	r5_update_confirm_boot_try(bool newestStarted);
 #endif
 
 
+// Added 13 Dec 2026: the Software update page (Settings, About R5), the
+// install to another volume and the recovery build (step 4 of
+// docs/design/X1-TEST-UPDATER.md). Requests on the service's admin port;
+// every reply has int32 "status".
+enum {
+	// Install the build that is ready (state R5_UPDATE_STATE_READY) and
+	// restart. Only a sender that r5_admin_sender_elevated() allows.
+	R5_UPDATE_INSTALL			= 'r5ui',
+	// The earlier package states; anyone may ask. Reply fields: see
+	// r5_update_get_history().
+	R5_UPDATE_GET_HISTORY		= 'r5uh',
+	// Make the packages of string "state" the newest again and restart.
+	// Elevated senders only.
+	R5_UPDATE_GO_BACK			= 'r5ub',
+	// bool "on": the channel file on or off (R5_UPDATE_CHANNEL_FILE and
+	// R5_UPDATE_CHANNEL_OFF_FILE swap names). Elevated senders only.
+	R5_UPDATE_SET_CHANNEL		= 'r5uo',
+	// Copy the build that runs to the recovery partition; the reply comes
+	// when the copy started. Elevated senders only.
+	R5_UPDATE_REFRESH_RECOVERY	= 'r5ur'
+};
+
+// Where a channel file that was switched off waits (same rules as the
+// channel file).
+#define R5_UPDATE_CHANNEL_OFF_FILE "/boot/system/settings/r5-update/channel.off"
+
+// Another value of the status field "state": a build of a channel that is
+// not the test channel is downloaded and checked, and waits for "Install and
+// restart" (R5_UPDATE_INSTALL).
+#define R5_UPDATE_STATE_READY		"ready"
+
+// Status fields added 13 Dec 2026 (r5_update_get_status()):
+//   string "channel file"   "on" (R5_UPDATE_CHANNEL_FILE is there), "off"
+//                           (only R5_UPDATE_CHANNEL_OFF_FILE), "none"
+//   bool   "off test"       the switched-off file is a test channel
+//   string "off channel"    its URL
+//   int32  "ready build"    the build of the last check that differs from
+//   string "ready build id" this computer (downloading, ready, installing);
+//                           absent when it has nothing new
+//   string "package"        one per changed package of that build
+//   int64  "package size"   one per changed package, bytes
+//   string "recovery"       how the last copy to the recovery partition went
+//   int64  "recovery time"  when (real_time_clock()), 0 never
+
+
+// r5_update_install_offline() flags.
+enum {
+	// Keep the packages that are replaced in a state folder on the target
+	// (system/packages/administrative/state_<date>), as package_daemon
+	// does, so the target can start its earlier state. Without the flag
+	// they are removed once the new set is active (the recovery partition,
+	// which holds one build).
+	R5_UPDATE_OFFLINE_KEEP_OLD_STATE	= 0x01
+};
+
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// "Install and restart": the service installs the build that is ready and
+// restarts. B_OK when it started; B_NOT_ALLOWED without an administrator's
+// Yes; B_ENTRY_NOT_FOUND when no build is ready.
+status_t	r5_update_install(void);
+
+// The earlier package states of this computer, newest first, in "history":
+//   string "state"        the state folder, "state_..." (one per state)
+//   int64  "time"         when the change that made it was installed
+//                         (the folder's creation time, seconds since 1970)
+//   string "packages"     one string per state: the package names that
+//                         change put aside, separated by ", "
+//   int64  "size"         one per state: their size in bytes
+//   string "running"      the state that runs, absent for the newest
+status_t	r5_update_get_history(BMessage* history);
+
+// "Go back to before <date>": the service makes the packages of "state"
+// (one of r5_update_get_history()) the newest again in one package_daemon
+// transaction, keeps what runs now as an earlier state, arms the boot
+// counter and restarts. Only packages this computer has now are put back,
+// so programs installed later stay. B_NOT_ALLOWED without an administrator's
+// Yes; B_BAD_VALUE for an unknown state.
+status_t	r5_update_go_back(const char* state);
+
+// The channel file on or off. Off renames it to R5_UPDATE_CHANNEL_OFF_FILE,
+// on renames it back; nothing else is written. B_ENTRY_NOT_FOUND when there
+// is no file to switch; B_NOT_ALLOWED without an administrator's Yes.
+status_t	r5_update_set_channel(bool on);
+
+// Asks the service to copy the build that runs to the recovery partition of
+// the disk /boot is on, through r5_update_install_offline(). Only a build
+// the service installed from a signed list, while its newest state runs and
+// its start is confirmed. B_OK when the copy was started; the status fields
+// "recovery" and "recovery time" say how it went (no recovery partition,
+// mounted, copied, already there). B_NOT_ALLOWED without an administrator's
+// Yes.
+status_t	r5_update_refresh_recovery(void);
+
+// Installs package files on another R5 volume that is not running ("offline",
+// docs/design/X1-TEST-UPDATER.md section 1): "targetRoot" is that volume's
+// mount point, with system/packages on it. Each file of "packages" replaces
+// the active package of the same package name there (read from the
+// package's own info); a package the target does not have is skipped, and
+// one that is already the same file (size and sha256) is left alone. The
+// order is the one package_daemon keeps: the new files go in under names of
+// their own, then the old activation file is kept in a new state folder,
+// then the new activated-packages file replaces the old one in one rename,
+// and only then are the old files moved into the state folder. A failure
+// before that rename removes the new files and leaves the target as it was.
+// Runs as uid 0; the boot volume is refused (that is package_daemon's).
+// "oldState" (may be NULL) gets the state folder's name; empty when nothing
+// changed or without R5_UPDATE_OFFLINE_KEEP_OLD_STATE. "_replaced" (may be
+// NULL) gets the number of packages replaced. B_DEVICE_FULL when the target
+// lacks the room.
+status_t	r5_update_install_offline(const char* targetRoot,
+				const char* const* packages, int32 count, uint32 flags,
+				char* oldState, size_t oldStateSize, int32* _replaced);
+
+#ifdef __cplusplus
+}
+#endif
+
+
 #endif	// _R5_UPDATE_H

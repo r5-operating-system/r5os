@@ -74,8 +74,8 @@ may_access(const struct stat& st, uid_t uid, gid_t gid, const gid_t* groups,
 
 // The person may read the file at "path" (no link in it any more): every
 // folder on the way can be entered and the file read, by the rules of
-// that person's uid and groups.
-static status_t
+// that person's uid and groups. Also used for disk images (DiskImages.cpp).
+status_t
 check_readable(const char* path, uid_t uid, gid_t gid, struct stat& file)
 {
 	gid_t groups[64];
