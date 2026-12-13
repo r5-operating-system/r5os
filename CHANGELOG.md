@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Intel GPU: ANV opens the R5 render node again when it creates a device
+
+- **Problem:** Intel boot 4 on the X1 (`generated/boot-5625u-63`, Mesa -4, libdrm -2): the kernel stages passed, but `vulkaninfo --summary` stopped with `VK_ERROR_INITIALIZATION_FAILED` at `anv_device.c` `open(physical_device->path)`; VulkanTeapot's window, Zink (llvmpipe fallback) and the WSI test failed after it. The syslog shows the physical device's file being made and no file for the device.
+- **Cause:** ANV copies the render node path into `char path[20]` (`anv_private.h`), sized for Linux `/dev/dri/renderD128`. `/dev/gpu/intel_extreme/0` is 24 characters, so it became `/dev/gpu/intel_extr`, which does not exist; the length `assert` is compiled out. RADV keeps no copy of the path, so AMD never met it. The I3c comparison with the trace missed it because it is not an ioctl difference.
+- **What changed:** `distro/mesa/patches/haiku-anv-device-path.patch` makes it `path[64]`; `build-radv.sh` applies it behind a guard. Mesa stays `-4` (not published yet).
+- **The four r5 libdrm lines are expected:** `GEM_USERPTR` `ENOTTY` (R5 has no user pointers; ANV's probe), `CONTEXT_SETPARAM` `EPERM` (ANV asks for a high context priority; Linux refuses a plain user the same way), `GETPARAM` `EOPNOTSUPP` (`HUC_STATUS`, as Linux in the X1 trace) and `GETPARAM` `EINVAL` (a parameter R5 does not answer, most likely `PERF_REVISION` from ANV's perf setup).
+- **Tested:** the patch applies with `patch -p1` to the Mesa 26.3.2 `anv_private.h`. Not built, not booted.
+
 ## 2026-12-13 - Intel GPU: Mesa -4 and libdrm -2 for the X1 stick (I3c to I7)
 
 - **Problem:** `main` published and pinned Mesa 26.3.2-3 (#5355, the faster present) while this branch also called its own Mesa build `-3` (ANV view surface, WSI and EGL settings of the render node, #5335). Two different packages under one name.
