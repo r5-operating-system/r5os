@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - GPU self-test: the window stages write into the person's own home again (#5352)
+
+- **Problem:** since the home layout of 9 Dec 2026 `/boot/home` belongs to root. `r5-gpu-selftest` runs as the signed-in person and sent the WSI and window stages to fixed paths (`/boot/home/wsi.txt`, `win-teapot.txt`, `win-vkcube.txt`, `win-glteapot.txt`, `win-glteapot-zink-cpu.txt`), so each of them ended in `Permission denied` and `exit 1` (X1 stick, Intel boot 3, 13 Dec).
+- **What changed:** `run_window_tests()` takes the folder from `find_directory(B_USER_DIRECTORY)` and writes the five files there; without a home it writes one "not available" line. The readers already used that folder (`boot2.sh` `$HOME`, `check` `fd B_USER_DIRECTORY`, `home/users/user/...` in `log-files.inc`); `log-files.inc` now also lists `system/var/root/` for these files, like the self-test's own result.
+- **Not changed:** app_server's `DrawCompare.cpp` still writes `/boot/home/draw-compare`; app_server runs as root, so that write still works.
+- **Limits:** not built, not booted. The lead checks it in QEMU.
+- **Tested:** `scripts/read-stick-logs.py` still parses `log-files.inc` (53 entries). `scripts/check-pr-policy.py` and `scripts/check-smap.py` pass.
+
 ## 2026-12-13 - PCI: the Thunderbolt bus numbers are really written now (#5274, fix after the X1 boot)
 
 - **Problem:** the first X1 Carbon Gen 8 boot with Assist on (13 Dec 2026, stick on USB-C) still ended in "did not find any boot partitions!". The log said `05:00.0: secondary bus 0 (not assigned), now buses 06-06`, but the later scan still read 05:00.0 as 00/00/00. The numbering wrote through `PCI::WriteConfig(domain, bus, device, function, ...)`, which first looks the device up in the PCI tree. That tree is built by `_DiscoverBus()`, which runs after the numbering, so every write failed with `B_DEVICE_NOT_FOUND` and no message (the panic there is KDEBUG only). Bus 6 then read as empty, which is why the range was 06-06 instead of 06-52. The host test did not catch it because its model writes straight to config space. The same log shows that the root port 00:1d.4 still has buses 05-52 with Assist on, and that the bridge is a Titan Ridge (8086:15d3), not an Alpine Ridge as the first entry said.
