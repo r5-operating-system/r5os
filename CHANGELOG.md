@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Packages: pkgman lists the changes sorted (#3722)
+
+- **Problem:** Haiku ticket 19855. Before it asks to continue, `pkgman` printed the changes in the solver's order: upgrades, new packages and removals mixed, in no order a person can scan. SoftwareUpdater sorts them alphabetically.
+- **What changed:** Haiku's `src/bin/pkgman/PackageManager.cpp` is copied to `distro/rest/src/bin/pkgman/` (Haiku's MIT header kept, the R5 part in an SPDX snippet). `_PrintResult()` prints the upgrades first, then the new packages, then the removals, each group sorted by package name. The texts of the lines are unchanged.
+- **Limits:** only the printed list is sorted; downloads and activation keep the solver's order, so the download progress lines come in another order than the list. Not done from the ticket's comments: grouping per repository, "update" instead of "upgrade", and "needed by".
+- **Tested:** not built (lead builds). QEMU check in the PR.
+
 ## 2026-12-13 - Accounts: passwords don't linger in memory (#4699, #4701, #4702)
 
 - **Problem:** secrets stayed in freed or pageable memory. The keystore wiped its master key but not every copy of the keys: an old keyring password replaced by `SetUnlockKey()`, the password dropped by `RemoveUnlockKey()`, the plaintext container on the error paths of `_EncryptToFlatBuffer()` and `_DecryptFromFlatBuffer()`, the flat form of a keyring without its own password, and the plaintext store message of `_WriteKeyStoreDatabase()` and `_ReadKeyStoreDatabase()` (#4699). The ciphertext buffer of `write_encrypted_database_at()` was freed without a wipe, the `"password"` field of a Login admin request (create, change, unlock) was never wiped, and a sign-in that waited for the first walk of `/boot/home` kept its password in a heap `BMessage` all that time (#4702). Argon2's 64 MiB working block was plain `malloc` memory that could be swapped out (#4701).
