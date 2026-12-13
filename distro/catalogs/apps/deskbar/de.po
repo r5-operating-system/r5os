@@ -1,0 +1,264 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.Be-TSKB\nLanguage: de\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "PreferencesWindow"
+msgid "Menu"
+msgstr "Menü"
+
+msgctxt "PreferencesWindow"
+msgid "Location"
+msgstr "Position"
+
+msgctxt "DeskbarMenu"
+msgid "Show desktop"
+msgstr ""
+
+msgctxt "InstallerItems"
+msgid "DriveSetup"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Recent documents"
+msgstr "Letzte Dokumente"
+
+msgctxt "B_USER_DESKBAR_DIRECTORY/Applications"
+msgid "Applications"
+msgstr "Anwendungen"
+
+msgctxt "PreferencesWindow"
+msgid "%appname% preferences"
+msgstr "%appname%-Einstellungen"
+
+msgctxt "PreferencesWindow"
+msgid "Recent documents:"
+msgstr "Letzte Dokumente:"
+
+msgctxt "PreferencesWindow"
+msgid "Always on top"
+msgstr "Immer im Vordergrund"
+
+msgctxt "InstallerItems"
+msgid "Restart"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "About Haiku"
+msgstr "Über R5"
+
+msgctxt "PreferencesWindow"
+msgid "Icon size"
+msgstr "Icon-Größe"
+
+msgctxt "PreferencesWindow"
+msgid "Small"
+msgstr "Klein"
+
+msgctxt "TimeView"
+msgid "Show calendar…"
+msgstr "Kalender anzeigen …"
+
+msgctxt "InstallerItems"
+msgid "Shut down"
+msgstr ""
+
+msgctxt "WindowMenu"
+msgid "No windows"
+msgstr "Keine Fenster"
+
+msgctxt "DeskbarMenu"
+msgid "Settings"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "About R5"
+msgstr ""
+
+msgctxt "WindowMenu"
+msgid "Quit application"
+msgstr "Anwendung beenden"
+
+msgctxt "System name"
+msgid "Deskbar"
+msgstr "Deskbar"
+
+msgctxt "PreferencesWindow"
+msgid "Applications"
+msgstr "Anwendungen"
+
+msgctxt "PreferencesWindow"
+msgid "Show application expander"
+msgstr "Expander anzeigen"
+
+msgctxt "DeskbarMenu"
+msgid "Shared folder"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Recent applications:"
+msgstr "Letzte Anwendungen:"
+
+msgctxt "PreferencesWindow"
+msgid "Recent folders:"
+msgstr "Letzte Ordner:"
+
+msgctxt "WindowMenu"
+msgid "Hide all"
+msgstr "Alle ausblenden"
+
+msgctxt "PreferencesWindow"
+msgid "Window"
+msgstr "Fenster"
+
+#, fuzzy
+#| msgid "Shutdown…"
+msgctxt "DeskbarMenu"
+msgid "Shut down…"
+msgstr "Herunterfahren …"
+
+#, fuzzy
+#| msgid "Restart system"
+msgctxt "DeskbarMenu"
+msgid "Restart"
+msgstr "Neustarten"
+
+msgctxt "B_USER_DESKBAR_DIRECTORY/Desktop applets"
+msgid "Desktop applets"
+msgstr "Desktop-Apps"
+
+msgctxt "PreferencesWindow"
+msgid "Auto-hide"
+msgstr "Automatisch ausblenden"
+
+msgctxt "WindowMenu"
+msgid "Show all"
+msgstr "Alle einblenden"
+
+msgctxt "PreferencesWindow"
+msgid "Edit in Tracker…"
+msgstr "Im Tracker bearbeiten …"
+
+msgctxt "PreferencesWindow"
+msgid "Tracker always first"
+msgstr "Tracker immer zuerst"
+
+msgctxt "TimeView"
+msgid "Hide clock"
+msgstr "Uhr ausblenden"
+
+msgctxt "PreferencesWindow"
+msgid "Large"
+msgstr "Groß"
+
+msgctxt "DeskbarMenu"
+msgid "<Deskbar folder is empty>"
+msgstr "<Deskbar-Ordner ist leer>"
+
+msgctxt "DeskbarMenu"
+msgid "Log out Guest and delete files…"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Mount"
+msgstr "Einhängen"
+
+msgctxt "PreferencesWindow"
+msgid "Auto-raise"
+msgstr "Automatisch nach vorn holen"
+
+msgctxt "DeskbarMenu"
+msgid "Switch user…"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Find…"
+msgstr "Suchen …"
+
+msgctxt "PreferencesWindow"
+msgid "Defaults"
+msgstr "Standardwerte"
+
+msgctxt "Tray"
+msgid "Show clock"
+msgstr "Uhr anzeigen"
+
+msgctxt "InstallerItems"
+msgid "Try R5 without installing"
+msgstr ""
+
+msgctxt "InstallerItems"
+msgid "Terminal"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Log out"
+msgstr ""
+
+msgctxt "WindowMenu"
+msgid "Close all"
+msgstr "Alle schließen"
+
+msgctxt "DeskbarMenu"
+msgid "About this system"
+msgstr "Über dieses System"
+
+#, fuzzy
+#| msgid "Show replicants"
+msgctxt "DeskbarMenu"
+msgid "Show replicants handle"
+msgstr "Replikanten einblenden"
+
+msgctxt "PreferencesWindow"
+msgid "Hide application names"
+msgstr "Anwendungsnamen ausblenden"
+
+msgctxt "DeskbarMenu"
+msgid "Shut down"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Suspend"
+msgstr "Ruhezustand"
+
+msgctxt "B_USER_DESKBAR_DIRECTORY/Demos"
+msgid "Demos"
+msgstr "Demos"
+
+msgctxt "DeskbarMenu"
+msgid "%appname% preferences…"
+msgstr "%appname%-Einstellungen …"
+
+msgctxt "PreferencesWindow"
+msgid "Expand new applications"
+msgstr "Neue Anwendungen aufklappen"
+
+msgctxt "DeskbarMenu"
+msgid "(empty)"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Recent applications"
+msgstr "Letzte Anwendungen"
+
+msgctxt "DeskbarMenu"
+msgid "Recent folders"
+msgstr "Letzte Ordner"
+
+msgctxt "PreferencesWindow"
+msgid "Sort applications by name"
+msgstr "Laufende Anwendungen sortieren"
+
+msgctxt "PreferencesWindow"
+msgid "Revert"
+msgstr "Anfangswerte"
+
+msgctxt "B_USER_DESKBAR_DIRECTORY/Preferences"
+msgid "Preferences"
+msgstr "Einstellungen"
+
+msgctxt "TimeView"
+msgid "Time preferences…"
+msgstr "Datum & Zeit Einstellungen …"
+
+msgctxt "DeskbarMenu"
+msgid "Lock screen"
+msgstr ""
