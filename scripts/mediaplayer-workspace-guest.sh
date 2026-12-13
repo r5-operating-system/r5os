@@ -143,7 +143,10 @@ else
 	hh $MP quit Window $sw > /dev/null 2>&1
 	sleep 2
 fi
-info $PR "first player window workspaces: $(workspaces $w1)"
+# This empty window stays on workspace 1. The file opens in a second
+# player window (MainApp::RefsReceived always makes a new one), created
+# while workspace 2 is current.
+info $PR "empty player window on workspaces $(workspaces $w1) (1 is expected)"
 
 # 2. Workspace 2, then the file, with a saved position of 3 s (75 frames)
 go_to 1
@@ -182,6 +185,17 @@ else
 	shot workspace-1-no-question
 	go_to 1
 	answer $MP "$aw" 1
+	# answered, the new player window shows itself and answers hey again
+	sleep 3
+	pw=$(window $MP trtest-ws.wav)
+	pws=""
+	[ -n "$pw" ] && pws=$(workspaces "$pw")
+	info $PR "the player window of the file is on workspaces '$pws'"
+	if [ "$pws" = 2 ]; then
+		pass $PR "the file opened in a player window on workspace 2"
+	else
+		fail $PR "the player window of the file is on '$pws', not on 2"
+	fi
 fi
 quit_app $MP
 go_to 0
