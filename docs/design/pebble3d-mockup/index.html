@@ -73,7 +73,7 @@ const fpsLabel = document.getElementById("fps");
 
 // An old-school pixel counter (owner, 13 Dec 2026): a 3 x 5 pixel font, each
 // font pixel 3 x 3 screen pixels, in the R5 tab yellow with a dark pixel
-// shadow. The glyphs are our own; only what "123 FPS" needs.
+// shadow, right-aligned. The glyphs are our own; only what the counter needs.
 const GLYPHS = {
 	"0": ["111", "101", "101", "101", "111"], "1": ["010", "110", "010", "010", "111"],
 	"2": ["111", "001", "111", "100", "111"], "3": ["111", "001", "111", "001", "111"],
@@ -82,12 +82,18 @@ const GLYPHS = {
 	"8": ["111", "101", "111", "101", "111"], "9": ["111", "101", "111", "001", "111"],
 	"F": ["111", "100", "110", "100", "100"], "P": ["111", "101", "111", "100", "100"],
 	"S": ["111", "100", "111", "001", "111"], " ": ["000", "000", "000", "000", "000"],
+	"D": ["110", "101", "101", "101", "110"], "R": ["110", "101", "110", "101", "101"],
+	"A": ["010", "101", "111", "101", "101"], "W": ["101", "101", "101", "111", "101"],
+	"N": ["110", "101", "101", "101", "101"], "H": ["101", "101", "111", "101", "101"],
+	"O": ["010", "101", "101", "101", "010"],
 };
 const PIXEL = 3;
-function drawCounter(text) {
+function drawCounter(lines) {
 	const ctx = fpsLabel.getContext("2d");
-	// 3 columns plus 1 gap per glyph, and 1 extra row and column for the shadow.
-	const cols = text.length * 4, rows = 6;
+	// 3 columns plus 1 gap per glyph, 5 rows plus 1 gap per line; the gaps
+	// leave room for the shadow.
+	const width = Math.max(...lines.map(line => line.length));
+	const cols = width * 4, rows = lines.length * 6;
 	fpsLabel.width = cols;
 	fpsLabel.height = rows;
 	fpsLabel.style.width = cols * PIXEL + "px";
@@ -95,17 +101,20 @@ function drawCounter(text) {
 	ctx.clearRect(0, 0, cols, rows);
 	for (const [dx, dy, color] of [[1, 1, "#000"], [0, 0, "#ffcb00"]]) {
 		ctx.fillStyle = color;
-		[...text].forEach((ch, i) => {
-			GLYPHS[ch].forEach((row, y) => {
-				[...row].forEach((on, x) => {
-					if (on === "1")
-						ctx.fillRect(i * 4 + x + dx, y + dy, 1, 1);
+		lines.forEach((line, l) => {
+			const offset = width - line.length;
+			[...line].forEach((ch, i) => {
+				GLYPHS[ch].forEach((row, y) => {
+					[...row].forEach((on, x) => {
+						if (on === "1")
+							ctx.fillRect((offset + i) * 4 + x + dx, l * 6 + y + dy, 1, 1);
+					});
 				});
 			});
 		});
 	}
 }
-drawCounter("-- FPS".replace(/-/g, " "));
+drawCounter(["DRAWN", "SHOWN"]);
 
 function fail(html) {
 	const box = document.getElementById("error");
@@ -527,15 +536,21 @@ function keepMoving(dt) {
 	}
 }
 
+// No cap on drawing (owner, 13 Dec 2026), and an honest count: within each
+// screen refresh the mockup draws as many frames as fit in about 8 ms, each
+// with its own physics step and finished on the GPU (gl.finish()), and only
+// the last reaches the screen. That is what MAILBOX does in the app. The
+// counter shows both: frames drawn and frames shown. The browser calls
+// frame() once for each picture it shows, so counting those calls counts
+// shown frames.
+const gl = renderer.getContext();
+const BUDGET_MS = 8;
 let last = performance.now();
-// The browser calls frame() once for each picture it puts on the screen, so
-// counting calls counts shown frames (the app counts presents that reached
-// the screen; docs/design/PEBBLE-3D.md, "Frame rate"). The interval is not
-// clamped here, so a hitch shows in the numbers.
-let shown = 0, windowStart = last;
-function frame(now) {
-	const interval = (now - last) / 1000;
-	const dt = Math.min(0.1, interval);
+let drawn = 0, shown = 0, windowStart = last;
+
+function drawOne() {
+	const now = performance.now();
+	const dt = Math.min(0.1, (now - last) / 1000);
 	last = now;
 	for (const drag of drags.values()) {
 		// Move the handle with a velocity, so the joint sees a real speed.
@@ -551,10 +566,21 @@ function frame(now) {
 	for (const p of pebbles)
 		placePebble(p, dt);
 	renderer.render(scene, camera);
+	gl.finish();
+	drawn++;
+}
+
+function frame(now) {
+	const start = performance.now();
+	do
+		drawOne();
+	while (performance.now() - start < BUDGET_MS);
 	shown++;
 	const elapsed = (now - windowStart) / 1000;
 	if (elapsed >= 0.5) {
-		drawCounter(String(Math.round(shown / elapsed)).padStart(3) + " FPS");
+		drawCounter([String(Math.round(drawn / elapsed)) + " DRAWN",
+			String(Math.round(shown / elapsed)) + " SHOWN"]);
+		drawn = 0;
 		shown = 0;
 		windowStart = now;
 	}
