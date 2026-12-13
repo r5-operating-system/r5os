@@ -11,6 +11,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 <!-- changelog-archive: end -->
 ## 2026-12-13 - MediaPlayer: the playlist's total duration fits its text (#2914)
 
+## 2026-12-13 - ScreenSaver: unticking "Turn off screen" takes effect at once (#3140)
+
+- Problem: Haiku ticket 18459. In ScreenSaver, unticking "Turn off screen" while the window stayed open was not saved, so the screen still turned off after the old time. The box's message was missing from the list of changes that save the settings; only closing the window saved it.
+- Change: `ScreenSaverWindow.cpp` copied to `distro/rest/src/preferences/screensaver/` (Haiku MIT header kept, R5 line in an MIT SPDX snippet). The "Turn off screen" box now saves the settings as soon as it changes, like the other boxes.
+- Check: `scripts/screensaver-turnoff-guest.sh` for `scripts/qemu-tracker-cleanup.py` unticks the box (a real click where the box is enabled, otherwise hey and the box's message) and checks that the settings file was written at once.
+- Limits: QEMU's screen may have no DPMS, so the box is greyed out there and the screen is never actually turned off; the check then shows that the save happens, not the screen going dark.
+- Tested: not built (lead builds).
+
 - Problem: Haiku ticket 17893. The total duration line under the playlist was always 14 pixels high, the height of a scroll bar, so its text was cut off at the bottom. That happened already with the 12 pt default font, and more with a larger one.
 - Change: `PlaylistWindow.cpp` copied to `distro/rest/src/apps/mediaplayer/playlist/` (Haiku MIT header kept, R5 lines in an MIT SPDX snippet). The line is now as high as the plain font's text plus 2 pixels, and never lower than the old 14; the list above it gives up that room.
 - Limits: the height is set when the window opens; a font change shows after the playlist window is opened again.
