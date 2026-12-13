@@ -53,6 +53,13 @@ public:
 			// unregistered.
 			void				CleanUp();
 
+			// After a sign-in, a switch or a log out (owner's choice, 13 Dec
+			// 2026): the image of someone who is no longer signed in is
+			// unmounted and unregistered. While its owner is signed in but
+			// hidden it stays theirs, as a USB stick does.
+			void				KeepSignedIn(const uid_t* signedIn,
+									int32 count);
+
 private:
 			struct Image;
 
@@ -63,6 +70,7 @@ private:
 									const char* resolved,
 									const struct stat& file,
 									const r5_admin_sender& sender);
+			status_t			_Unmount(Image* image);
 			Image*				_FindDevice(partition_id device);
 			void				_Forget(Image* image);
 

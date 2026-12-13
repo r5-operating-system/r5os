@@ -14,6 +14,7 @@
 #include <Message.h>
 #include <Partition.h>
 #include <Path.h>
+#include <fs_info.h>
 
 #include <MountServer.h>
 
@@ -392,6 +393,71 @@ DiskImages::CleanUp()
 		syslog(LOG_INFO, "mount_server: disk image %s of uid %d was unmounted "
 			"elsewhere and is unregistered", image->path.String(),
 			(int)image->uid);
+		_Forget(image);
+	}
+}
+
+
+// Unmounts the volume of an image, with fLock held: its owner has logged
+// out, so what is still open in it is closed by force.
+status_t
+DiskImages::_Unmount(Image* image)
+{
+	BDiskDevice device;
+	status_t status = BDiskDeviceRoster().GetDeviceWithID(image->device,
+		&device);
+	if (status != B_OK)
+		return status;
+	ImageVolumeVisitor visitor;
+	device.VisitEachDescendant(&visitor);
+	BPartition* partition = visitor.ID() >= 0
+		? device.FindDescendant(visitor.ID()) : NULL;
+	if (partition == NULL || !partition->IsMounted())
+		return B_OK;
+
+	BPath mountPoint;
+	partition->GetMountPoint(&mountPoint);
+	status = partition->Unmount();
+	if (status != B_OK)
+		status = partition->Unmount(B_FORCE_UNMOUNT);
+	if (status != B_OK)
+		return status;
+	// The mount point the kernel made in the root folder, as
+	// AutoMounter::_UnmountAndEjectVolume() removes it.
+	if (mountPoint.InitCheck() == B_OK
+		&& dev_for_path(mountPoint.Path()) == dev_for_path("/")) {
+		rmdir(mountPoint.Path());
+	}
+	return B_OK;
+}
+
+
+void
+DiskImages::KeepSignedIn(const uid_t* signedIn, int32 count)
+{
+	BAutolock _(fLock);
+	for (int32 i = fImages.CountItems() - 1; i >= 0; i--) {
+		Image* image = fImages.ItemAt(i);
+		// Only people (uid 1000 and up) sign in and out.
+		if (image->mounting || image->uid < 1000)
+			continue;
+		bool present = false;
+		for (int32 j = 0; !present && j < count; j++)
+			present = signedIn[j] == image->uid;
+		if (present)
+			continue;
+
+		status_t status = _Unmount(image);
+		if (status != B_OK) {
+			syslog(LOG_WARNING, "mount_server: disk image %s of uid %d, who "
+				"logged out, did not unmount: %s", image->path.String(),
+				(int)image->uid, strerror(status));
+			continue;
+		}
+		status = BDiskDeviceRoster().UnregisterFileDevice(image->device);
+		syslog(LOG_INFO, "mount_server: disk image %s of uid %d, who logged "
+			"out, unmounted and unregistered: %s", image->path.String(),
+			(int)image->uid, strerror(status));
 		_Forget(image);
 	}
 }
