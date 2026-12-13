@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - libroot: strtod("NaN(123)") ends after the parenthesis (#3835)
+
+- **Problem:** `strtod()`, `strtof()`, `strtold()` and the `wcsto*` versions read `NaN(123)` but set `*endptr` to the closing `)` instead of after it (Haiku ticket #20092). A program that checks that the whole string was a number, such as bash's `printf '%f' 'NaN(123)'`, saw a bad number.
+- **What changed:** `distro/kernel/src/system/libroot/posix/glibc/stdlib/strtod.c`, a copy of Haiku's glibc file (LGPL-2.1-or-later, unchanged apart from an MIT snippet), steps past the `)` once the n-char-sequence is matched, as later glibc does. `scripts/apply-kernel-bugs.py` copies it into the tree. `NaN(` without a closing parenthesis still only takes `NaN`.
+- **Limits:** not compiled, not run.
+- **Tested:** not built, no QEMU (lead's build). To check: `printf '%f\n' 'NaN(123)'` in Terminal prints `nan` without an error; `printf '%f\n' 'NaN(12'` still says it is not a valid number.
+
 ## 2026-12-13 - Graphics: VulkanTeapot draws faster, Vulkan windows present without waiting, and the screen's retrace on AMD comes from the panel
 
 - **Problem:** VulkanTeapot showed about 315 fps on RADV on the reference laptop, while GLTeapot through Zink on the same GPU reached about 2200 FPS. Desk research (`generated/TEAPOT-FPS.md` in the research session): the 315 was the title counter of the default mode, which has no swapchain. Each frame it drew off-screen, waited for the queue to go idle, printed a self-test line, copied the picture a second time into a VRAM buffer nobody read, and swapped red and blue with four single-byte reads per pixel from the first host-coherent memory type (GTT write-combined on RADV, uncached for CPU reads). `--window` asked for FIFO only and kept one frame in flight. Separately, radeon_hd never published a retrace semaphore (the hook is commented out in Haiku's accelerant), so the compositor and the WSI's FIFO wait paced themselves by a 60 Hz clock: the 13 Dec boot logged `compose paced by the clock: no retrace (Operation not supported)`.
