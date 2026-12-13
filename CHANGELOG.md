@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Files: setting a file's times also updates its change time (#3375)
+
+- **Problem:** POSIX says `utime()`, `utimes()`, `utimensat()` and `futimens()` mark a file's status change time (ctime). On BFS they set the modification time but left ctime unchanged, so programs and test suites that watch ctime (gnulib's `test-utime`, build tools) saw no change (Haiku ticket #19045).
+- **What changed** (`distro/kernel/src/add-ons/kernel/file_systems/bfs/kernel_interface.cpp`, `bfs_write_stat()`): a write of the access or modification time, or of the creation time, now sets the status change time to now, as owner, group, mode and size changes already did. This also covers a write of the access time alone (which BFS does not keep). An explicit `B_STAT_CHANGE_TIME` still wins. `UTIME_OMIT` for both times changes nothing, as before.
+- **Limits:** only BFS. Other file systems keep their own rules (FAT has no change time). Copying a file with its times (`cp -p`, Tracker) now gives the copy a current change time, as on other systems.
+- **Tested:** not compiled or run by this change's author. QEMU check: `distro/tests/kernel/utime_ctime_test.cpp` (built by `scripts/build-stability-tests.sh`) with `scripts/utime-ctime-guest.sh`, on /tmp and the home folder.
+
 
 ## 2026-12-13 - MediaPlayer shows no time tooltip while you drag files onto it (#3945)
 
