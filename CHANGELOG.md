@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+
+## 2026-12-13 - StyledEdit shows the right line number when long lines wrap (#3710)
+
+- Problem: Haiku ticket 19831. With "Wrap lines" on, the line number in StyledEdit's status bar counted lines on screen: every wrapped line before the cursor added one, so the number was too high, and the column restarted at each wrap.
+- Change: `StyledEditView.cpp` copied to `distro/rest/src/apps/stylededit/` (Haiku MIT header kept, R5 lines in an MIT SPDX snippet). `_UpdateStatus()` counts a new line only where a screen line starts after a newline, and counts the column from the start of that document line. It walks the screen lines up to the cursor (one offset and one byte each), not the whole text.
+- Limits: Document > Statistics ("Lines:") still counts lines on screen; only the status bar is changed.
+- Tested: not built (lead builds).
 ## 2026-12-13 - Demos: WavePebble 3D, glass R5 pebbles on Vulkan (PR #5356)
 
 - **Problem:** the design and mockup of WavePebble 3D were done (`docs/design/PEBBLE-3D.md`); the owner asked for the program, in the Demos menu.
