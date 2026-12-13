@@ -23,9 +23,9 @@ chmod +x "$T"
 failures=$?
 grep FAIL "$out/notes.txt" | while IFS= read -r line; do say "$line"; done
 if [ $failures -eq 0 ] && grep -q "0 failure" "$out/notes.txt"; then
-	say "PRNUM PASS"
+	say "5422 PASS"
 else
-	say "PRNUM FAIL $failures"
+	say "5422 FAIL $failures"
 fi
 sync; sleep 5
 say done
