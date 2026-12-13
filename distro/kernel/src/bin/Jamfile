@@ -192,10 +192,16 @@ StdBinCommands
 	xres.cpp
 	: be [ TargetLibstdc++ ] : $(haiku-utils_rsrc) ;
 
-# Haiku-specific apps which need libbe.so, libstdc++.so
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# mountvolume asks the mount_server for a disk image that someone other than
+# root opens (#4977): libr5admin.so, MountServer.h, an alert with a catalog.
+UsePrivateHeaders mount ;
 StdBinCommands
 	mountvolume.cpp
-	: be [ TargetLibstdc++ ] : $(haiku-utils_rsrc) ;
+	: be libr5admin.so localestub [ TargetLibstdc++ ] : $(haiku-utils_rsrc) ;
+# SPDX-SnippetEnd
 
 # commands that need libstdc++ only
 StdBinCommands
@@ -274,6 +280,15 @@ DoCatalogs filepanel
 	: x-vnd.mmu_man.filepanel
 	: filepanel.cpp
 ;
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+DoCatalogs mountvolume
+	: x-vnd.haiku-mountvolume
+	: mountvolume.cpp
+;
+# SPDX-SnippetEnd
 
 SubInclude HAIKU_TOP src bin acpi_call ;
 SubInclude HAIKU_TOP src bin addattr ;
