@@ -981,7 +981,8 @@ static bool
 filter_download(const char* url, const BPath& target)
 {
 	BString part(target.Path());
-	part << ".part";
+	// Per process: two Aomi programs may fetch at the same time.
+	part << "." << (int32)getpid() << ".part";
 	const char* args[] = { "/bin/curl", "-fsSL", "--proto", "=https",
 		"--proto-redir", "=https", "--connect-timeout", "30", "--max-time",
 		"300", "-o", part.String(), url, NULL };
