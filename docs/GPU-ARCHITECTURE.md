@@ -144,6 +144,7 @@ What stays with `radeon_hd` on purpose: the `multi_screen` keys (where the Displ
 | `SYNCOBJ_*` | Create, wait, signal, export and import of sync objects | `drmSyncobj*` |
 | `BO_EXPORT` / `BO_IMPORT` | Share a buffer with app_server for presentation | `amdgpu_bo_export` / `import` (dma-buf) |
 | `FENCE_PAGE` (`+ 34`) | Read-only block of the file's syncobj states and retired sequence, so a decided wait needs no call ("Fence page" below) | — (Linux reads its fences through `dma_fence` in the kernel) |
+| `SYNCOBJ_FENCE` (`+ 35`, 13 Dec 2026) | `GET`: the ring sequence after which a syncobj point is signalled (0: now). `SET`: a syncobj point that is signalled when the ring retires a sequence. The library's sync files are ring sequences (`docs/design/INTEL-GPU-PLAN.md`, step I3d); an older kernel answers `B_UNSUPPORTED` and the library waits on the CPU | `drmSyncobjExportSyncFile` / `ImportSyncFile` (`sync_file`) |
 
 ### What the kernel driver does
 

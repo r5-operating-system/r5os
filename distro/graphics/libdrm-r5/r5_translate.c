@@ -52,6 +52,9 @@ static unsigned char sUnknownSeen[32];
 static __thread const char *sIoctlName;
 static __thread unsigned long sIoctlRequest;
 static __thread char sIoctlDetail[192];
+/* Step I3d: set by r5_drm_quiet() for a refusal that is the answer Linux
+ * gives on this hardware (a probe), printed only with gpu_trace. */
+static __thread int sIoctlQuiet;
 
 
 static int
@@ -152,7 +155,7 @@ r5_ioctl_done(int ret)
 	/* A syncobj wait that timed out is an answer, not a failure: RADV
 	 * polls with timeout 0. Printed only with gpu_trace, like a success,
 	 * so a poll costs no write to stderr. */
-	if (ret < 0 && errno == ETIME && !r5_trace_on())
+	if (ret < 0 && (errno == ETIME || sIoctlQuiet) && !r5_trace_on())
 		return ret;
 	if (ret < 0) {
 		fprintf(stderr, "r5 libdrm: %s linux %#lx nr %#x%s%s errno %d\n",
@@ -226,6 +229,13 @@ void
 r5_drm_ioctl_named(const char *name)
 {
 	sIoctlName = name;
+}
+
+
+void
+r5_drm_quiet(void)
+{
+	sIoctlQuiet = 1;
 }
 
 
@@ -652,7 +662,8 @@ enum {
 	R5_FD_EXPORT = 1,		/* from PRIME_HANDLE_TO_FD */
 	R5_FD_IMPORT = 2,		/* from r5_drm_token_to_fd, not imported yet */
 	R5_FD_IMPORTED = 3,		/* PRIME_FD_TO_HANDLE done; bytes for libdrm */
-	R5_FD_SYNC_FILE = 4		/* DMA_BUF_IOCTL_EXPORT_SYNC_FILE (step I3a) */
+	R5_FD_SYNC_FILE = 4,	/* a sync file (steps I3a and I3d) */
+	R5_FD_SYNCOBJ = 5		/* an opaque syncobj fd (step I3d) */
 };
 
 typedef struct {
@@ -666,8 +677,11 @@ typedef struct {
 	 * R5_FD_IMPORTED: the device fd and handle of the import. */
 	int			device_fd;
 	uint32_t	handle;
-	/* R5_FD_SYNC_FILE: done when device_fd's jobs up to sequence are. */
+	/* R5_FD_SYNC_FILE: done when the ring of device_fd's device has
+	 * retired sequence (0: done). R5_FD_SYNCOBJ: device_fd and handle
+	 * (0 once destroyed). device_key: r5_device_key() of device_fd then. */
 	uint64_t	sequence;
+	uint64_t	device_key;
 } r5_share_fd;
 
 /* The program's side: one id per exported (device fd, handle), for
@@ -2075,6 +2089,12 @@ r5_ioctl_name(unsigned nr)
 		return "DRM_IOCTL_GET_CAP";
 	if (nr == R5_IOC_NR(DRM_IOCTL_GEM_CLOSE))
 		return "DRM_IOCTL_GEM_CLOSE";
+	if (nr == R5_IOC_NR(DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD))
+		return "DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD";
+	if (nr == R5_IOC_NR(DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE))
+		return "DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE";
+	if (nr == R5_IOC_NR(DRM_IOCTL_SYNCOBJ_DESTROY))
+		return "DRM_IOCTL_SYNCOBJ_DESTROY";
 	if (nr == R5_IOC_NR(DRM_IOCTL_AMDGPU_INFO))
 		return "DRM_IOCTL_AMDGPU_INFO";
 	if (nr == R5_IOC_NR(DRM_IOCTL_AMDGPU_GEM_CREATE))
@@ -2091,21 +2111,31 @@ r5_ioctl_name(unsigned nr)
 }
 
 
-/* Step I3a: dma-buf sync files (DMA_BUF_IOCTL_EXPORT_SYNC_FILE and
- * IMPORT_SYNC_FILE, Linux uapi dma-buf.h: type 'b', numbers 2 and 3, one
- * u32 flags and one s32 fd). ANV refuses a device without them
- * (i915_gem_supports_dma_buf_sync_file()). Haiku has no dma-buf: the
- * dma-buf fd is the local fd of the M11 sharing path above, and a sync
- * file is another local fd that stands for "the jobs of the exporting
- * device file up to the sequence it had then". R5 has no implicit sync, so
- * an import waits for that sequence before it returns. */
+/* Sync files (step I3a, reworked in step I3d). A sync file is a local fd
+ * (as above) that stands for one ring sequence of one device: done when
+ * the ring has retired it; 0 is done already. Ring sequences belong to
+ * the device, not to one file, and the ring retires in order, so any file
+ * of that device can wait for one (R5_GPU_FENCE_WAIT) or hang a syncobj
+ * point on it (R5_GPU_SYNCOBJ_FENCE). device_key tells devices apart, so a
+ * device fd number that was closed and reused for another device is seen.
+ *
+ * Both DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD and FD_TO_HANDLE (drm_syncobj.c of
+ * Linux 6.18) and the dma-buf calls (Linux uapi dma-buf.h: type 'b',
+ * numbers 2 and 3, one u32 flags and one s32 fd) make and take these.
+ * ANV refuses a device without the dma-buf ones
+ * (i915_gem_supports_dma_buf_sync_file()); Mesa's VkSemaphore SYNC_FD
+ * export and import, on every vendor, uses the syncobj ones
+ * (drmSyncobjExportSyncFile, drmSyncobjImportSyncFile). Haiku has no
+ * dma-buf: the dma-buf fd is the local fd of the M11 sharing path above.
+ * R5 has no implicit sync, so a dma-buf import waits for the sequence
+ * before it returns. */
 #define R5_IOC_TYPE(request) (((unsigned)(request) >> 8) & 0xffu)
 #define R5_DMA_BUF_TYPE 'b'
 #define R5_DMA_BUF_EXPORT_SYNC_FILE 2u
 #define R5_DMA_BUF_IMPORT_SYNC_FILE 3u
 #define R5_DMA_BUF_SYNC_READ 1u
 #define R5_DMA_BUF_SYNC_WRITE 2u
-/* The longest an import waits, as a submit dependency does. */
+/* The longest a CPU wait for a sync file takes, as a submit dependency. */
 #define R5_SYNC_FILE_WAIT_US 5000000ull
 
 typedef struct {
@@ -2115,10 +2145,118 @@ typedef struct {
 
 
 static int
-r5_sync_file_wait(int deviceFd, uint64_t sequence)
+r5_unsupported(int err)
+{
+	return err == ENOSYS
+#if defined(__HAIKU__)
+		|| err == B_UNSUPPORTED
+#endif
+		;
+}
+
+
+/* Which device fd is a file of: its vendor and device id and its PCI
+ * place, never 0. 0 when GET_INFO does not answer. One ioctl. */
+static uint64_t
+r5_device_key(int fd)
+{
+	r5_gpu_info info;
+	int saved = errno;
+	if (fd < 0)
+		return 0;
+	memset(&info, 0, sizeof(info));
+	info.size = (uint32_t)sizeof(info);
+	info.version = 1;
+	if (r5_call(fd, R5_GPU_GET_INFO, &info, sizeof(info)) != 0) {
+		errno = saved;
+		return 0;
+	}
+	errno = saved;
+	return ((uint64_t)(info.bus & 0xffu) << 56)
+		| ((uint64_t)(info.dev & 0x1fu) << 51)
+		| ((uint64_t)(info.func & 0x7u) << 48)
+		| (1ull << 47)
+		| ((uint64_t)(info.vendor & 0xffffu) << 16)
+		| (uint64_t)(info.device & 0xffffu);
+}
+
+
+/* A new sync file for sequence on deviceFd's device. */
+static int
+r5_sync_file_new(int deviceFd, uint64_t sequence, int32_t *out)
+{
+	r5_share_fd *row;
+	uint64_t key = 0;
+	int local;
+	if (sequence == 0)
+		deviceFd = -1;
+	else
+		key = r5_device_key(deviceFd);
+	local = r5_share_local_fd(DRM_CLOEXEC);
+	if (local < 0)
+		return -1;
+	pthread_mutex_lock(&sShareLock);
+	row = r5_share_fd_new(local);
+	if (row != NULL) {
+		row->state = R5_FD_SYNC_FILE;
+		row->device_fd = deviceFd;
+		row->sequence = sequence;
+		row->device_key = key;
+	}
+	pthread_mutex_unlock(&sShareLock);
+	if (row == NULL) {
+		close(local);
+		return r5_fail(ENOMEM);
+	}
+	*out = local;
+	return 0;
+}
+
+
+/* What sync file syncFd stands for. EINVAL when it is none, as Linux's
+ * sync_file_get_fence(). */
+static int
+r5_sync_file_get(int32_t syncFd, int *deviceFd, uint64_t *sequence,
+	uint64_t *key)
+{
+	r5_share_fd *row;
+	pthread_mutex_lock(&sShareLock);
+	row = r5_share_fd_find(syncFd);
+	if (row == NULL || row->state != R5_FD_SYNC_FILE) {
+		pthread_mutex_unlock(&sShareLock);
+		return r5_fail(EINVAL);
+	}
+	*deviceFd = row->device_fd;
+	*sequence = row->sequence;
+	*key = row->device_key;
+	pthread_mutex_unlock(&sShareLock);
+	return 0;
+}
+
+
+/* 1 when the sequence of a sync file made on deviceFd (key) means the
+ * same on fd: both are files of one device. */
+static int
+r5_sync_file_same_device(int fd, int deviceFd, uint64_t key)
+{
+	if (key == 0)
+		return fd == deviceFd;
+	return r5_device_key(fd) == key;
+}
+
+
+/* Waits on the CPU until the sync file is done. */
+static int
+r5_sync_file_wait(int deviceFd, uint64_t sequence, uint64_t key)
 {
 	r5_gpu_fence fence;
-	if (sequence == 0 || deviceFd < 0 || r5_fence_sequence_done(deviceFd, sequence))
+	if (sequence == 0 || deviceFd < 0)
+		return 0;
+	/* The exporting file was closed and the number went to another
+	 * device: as EBADF below. */
+	if (key != 0 && r5_device_key(deviceFd) != key)
+		return 0;
+	if (r5_fence_sequence_done(deviceFd, sequence))
 		return 0;
 	memset(&fence, 0, sizeof(fence));
 	fence.size = (uint32_t)sizeof(fence);
@@ -2142,6 +2280,301 @@ r5_sync_file_wait(int deviceFd, uint64_t sequence)
 }
 
 
+/* For the front ends (r5_translate_private.h): I915_EXEC_FENCE_OUT and
+ * I915_EXEC_FENCE_IN. */
+int
+r5_drm_sync_file_new(int fd, uint64_t sequence, int32_t *out)
+{
+	return r5_sync_file_new(fd, sequence, out);
+}
+
+
+int
+r5_drm_sync_file_check(int32_t syncFd)
+{
+	int deviceFd;
+	uint64_t sequence;
+	uint64_t key;
+	return r5_sync_file_get(syncFd, &deviceFd, &sequence, &key);
+}
+
+
+int
+r5_drm_sync_file_wait(int32_t syncFd)
+{
+	int deviceFd;
+	uint64_t sequence;
+	uint64_t key;
+	if (r5_sync_file_get(syncFd, &deviceFd, &sequence, &key) != 0)
+		return -1;
+	return r5_sync_file_wait(deviceFd, sequence, key);
+}
+
+
+/* DRM_SYNCOBJ_HANDLE_TO_FD_FLAGS_EXPORT_SYNC_FILE: Linux's
+ * drm_syncobj_export_sync_file(). An unknown handle is ENOENT; a point
+ * without a fence (never submitted) is EINVAL. */
+static int
+r5_sync_export_file(int fd, uint32_t handle, uint64_t point, int32_t *out)
+{
+	r5_gpu_syncobj_fence call;
+	uint64_t sequence;
+	memset(&call, 0, sizeof(call));
+	call.size = (uint32_t)sizeof(call);
+	call.version = 1;
+	call.op = R5_GPU_SYNC_FENCE_GET;
+	call.handle = handle;
+	call.point = point;
+	if (r5_call(fd, R5_GPU_SYNCOBJ_FENCE, &call, sizeof(call)) == 0)
+		sequence = call.sequence;
+	else if (r5_unsupported(errno)) {
+		/* A kernel without SYNCOBJ_FENCE: signalled now is 0, still
+		 * pending is this file's last submit, which is not earlier. */
+		uint64_t points[1];
+		points[0] = point;
+		if (r5_sync_wait(fd, &handle, point != 0 ? points : NULL, 1, 0,
+				point == 0, 0, NULL) == 0)
+			sequence = 0;
+		else if (errno == ETIME) {
+			sequence = r5_fd_last_submit(fd);
+			if (sequence == 0)
+				return r5_fail(EINVAL);
+		} else
+			return -1;
+	} else
+		return -1;
+	R5_DETAIL("export sync file handle %u point %llu sequence %llu", handle,
+		(unsigned long long)point, (unsigned long long)sequence);
+	return r5_sync_file_new(fd, sequence, out);
+}
+
+
+/* DRM_SYNCOBJ_FD_TO_HANDLE_FLAGS_IMPORT_SYNC_FILE: Linux's
+ * drm_syncobj_import_sync_file_fence(). A fd that is no sync file is
+ * EINVAL, an unknown handle ENOENT. Point 0 is the binary fence; another
+ * point adds that timeline point. */
+static int
+r5_sync_import_file(int fd, int32_t syncFd, uint32_t handle, uint64_t point)
+{
+	r5_gpu_syncobj_fence call;
+	int deviceFd;
+	uint64_t sequence;
+	uint64_t key;
+	if (r5_sync_file_get(syncFd, &deviceFd, &sequence, &key) != 0)
+		return -1;
+	R5_DETAIL("import sync file %d handle %u point %llu sequence %llu",
+		syncFd, handle, (unsigned long long)point,
+		(unsigned long long)sequence);
+	/* Another device: its ring sequences mean nothing here. */
+	if (sequence != 0 && !r5_sync_file_same_device(fd, deviceFd, key)) {
+		if (r5_sync_file_wait(deviceFd, sequence, key) != 0)
+			return -1;
+		sequence = 0;
+	}
+	memset(&call, 0, sizeof(call));
+	call.size = (uint32_t)sizeof(call);
+	call.version = 1;
+	call.op = R5_GPU_SYNC_FENCE_SET;
+	call.handle = handle;
+	call.point = point;
+	call.sequence = sequence;
+	if (r5_call(fd, R5_GPU_SYNCOBJ_FENCE, &call, sizeof(call)) == 0)
+		return 0;
+	if (!r5_unsupported(errno))
+		return -1;
+	/* A kernel without SYNCOBJ_FENCE: wait here, then signal. */
+	if (r5_sync_file_wait(deviceFd, sequence, key) != 0)
+		return -1;
+	return r5_sync_one(fd, R5_GPU_SYNCOBJ_SIGNAL, handle, point,
+		point == 0 ? R5_GPU_SYNCOBJ_BINARY : 0, 0);
+}
+
+
+/* Opaque syncobj fds (DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD without
+ * EXPORT_SYNC_FILE). A kernel syncobj belongs to one open file, so the fd
+ * can only come back on that file: FD_TO_HANDLE there gives the same
+ * handle again, counted here, so SYNCOBJ_DESTROY of one of the two keeps
+ * the other (Linux gives a second handle to the same object). Unlike
+ * Linux, the fd holds no reference of its own: once every handle is
+ * destroyed, FD_TO_HANDLE of it is EINVAL. On another file, or after the
+ * fd number went to another device, it is EINVAL, as a fd that is no
+ * syncobj is on Linux. */
+#define R5_SYNC_ALIASES 64
+
+typedef struct {
+	int			fd;
+	uint32_t	handle;
+	uint32_t	extra;		/* handles beyond the first; 0 is a free row */
+} r5_sync_alias;
+
+static r5_sync_alias sSyncAliases[R5_SYNC_ALIASES];
+
+
+static int
+r5_sync_export_opaque(int fd, uint32_t handle, int32_t *out)
+{
+	r5_share_fd *row;
+	uint64_t key;
+	uint64_t point;
+	int local;
+	/* Linux: an unknown handle is EINVAL here. */
+	if (r5_sync_call(fd, R5_GPU_SYNCOBJ_QUERY, handle, 0, 0, 0, &point) != 0)
+		return r5_fail(EINVAL);
+	key = r5_device_key(fd);
+	local = r5_share_local_fd(DRM_CLOEXEC);
+	if (local < 0)
+		return -1;
+	pthread_mutex_lock(&sShareLock);
+	row = r5_share_fd_new(local);
+	if (row != NULL) {
+		row->state = R5_FD_SYNCOBJ;
+		row->device_fd = fd;
+		row->handle = handle;
+		row->device_key = key;
+	}
+	pthread_mutex_unlock(&sShareLock);
+	if (row == NULL) {
+		close(local);
+		return r5_fail(ENOMEM);
+	}
+	R5_DETAIL("export syncobj handle %u", handle);
+	*out = local;
+	return 0;
+}
+
+
+static int
+r5_sync_import_opaque(int fd, int32_t syncFd, uint32_t *handle)
+{
+	r5_share_fd *row;
+	r5_sync_alias *alias = NULL;
+	r5_sync_alias *freeRow = NULL;
+	uint64_t key;
+	uint64_t point;
+	uint32_t found;
+	int i;
+	pthread_mutex_lock(&sShareLock);
+	row = r5_share_fd_find(syncFd);
+	if (row == NULL || row->state != R5_FD_SYNCOBJ || row->device_fd != fd) {
+		pthread_mutex_unlock(&sShareLock);
+		return r5_fail(EINVAL);
+	}
+	found = row->handle;
+	key = row->device_key;
+	pthread_mutex_unlock(&sShareLock);
+	if ((key != 0 && r5_device_key(fd) != key)
+		|| r5_sync_call(fd, R5_GPU_SYNCOBJ_QUERY, found, 0, 0, 0, &point) != 0)
+		return r5_fail(EINVAL);
+	pthread_mutex_lock(&sShareLock);
+	for (i = 0; i < R5_SYNC_ALIASES && alias == NULL; i++) {
+		if (sSyncAliases[i].extra != 0 && sSyncAliases[i].fd == fd
+			&& sSyncAliases[i].handle == found)
+			alias = &sSyncAliases[i];
+		else if (sSyncAliases[i].extra == 0 && freeRow == NULL)
+			freeRow = &sSyncAliases[i];
+	}
+	if (alias == NULL && freeRow != NULL) {
+		alias = freeRow;
+		alias->fd = fd;
+		alias->handle = found;
+	}
+	if (alias != NULL)
+		alias->extra++;
+	pthread_mutex_unlock(&sShareLock);
+	if (alias == NULL)
+		return r5_fail(ENOMEM);
+	R5_DETAIL("import syncobj fd %d handle %u", syncFd, found);
+	*handle = found;
+	return 0;
+}
+
+
+/* DRM_IOCTL_SYNCOBJ_DESTROY. A handle that FD_TO_HANDLE gave a second
+ * time only drops that count. */
+static int
+r5_sync_destroy(int fd, uint32_t handle)
+{
+	int i;
+	pthread_mutex_lock(&sShareLock);
+	for (i = 0; i < R5_SYNC_ALIASES; i++) {
+		if (sSyncAliases[i].extra != 0 && sSyncAliases[i].fd == fd
+			&& sSyncAliases[i].handle == handle) {
+			sSyncAliases[i].extra--;
+			pthread_mutex_unlock(&sShareLock);
+			return 0;
+		}
+	}
+	pthread_mutex_unlock(&sShareLock);
+	if (r5_sync_one(fd, R5_GPU_SYNCOBJ_DESTROY, handle, 0, 0, 0) != 0)
+		return -1;
+	/* The kernel may give this handle number to a new syncobj: an opaque
+	 * fd of the old one must not bring that one back. */
+	pthread_mutex_lock(&sShareLock);
+	for (i = 0; i < R5_SHARE_FDS; i++) {
+		if (sShareFds[i].state == R5_FD_SYNCOBJ && sShareFds[i].device_fd == fd
+			&& sShareFds[i].handle == handle)
+			sShareFds[i].handle = 0;
+	}
+	pthread_mutex_unlock(&sShareLock);
+	return 0;
+}
+
+
+/* DRM_IOCTL_VERSION: a new device file on this number. The syncobjs of
+ * the old one are gone. */
+static void
+r5_sync_forget(int fd)
+{
+	int i;
+	pthread_mutex_lock(&sShareLock);
+	for (i = 0; i < R5_SYNC_ALIASES; i++) {
+		if (sSyncAliases[i].fd == fd)
+			sSyncAliases[i].extra = 0;
+	}
+	for (i = 0; i < R5_SHARE_FDS; i++) {
+		if (sShareFds[i].state == R5_FD_SYNCOBJ && sShareFds[i].device_fd == fd)
+			sShareFds[i].handle = 0;
+	}
+	pthread_mutex_unlock(&sShareLock);
+}
+
+
+static int
+r5_sync_handle_to_fd(int fd, struct drm_syncobj_handle *args)
+{
+	uint32_t valid = DRM_SYNCOBJ_HANDLE_TO_FD_FLAGS_EXPORT_SYNC_FILE
+		| DRM_SYNCOBJ_HANDLE_TO_FD_FLAGS_TIMELINE;
+	uint64_t point = 0;
+	if (args->pad != 0 || (args->flags & ~valid) != 0)
+		return r5_fail(EINVAL);
+	if ((args->flags & DRM_SYNCOBJ_HANDLE_TO_FD_FLAGS_TIMELINE) != 0)
+		point = args->point;
+	if ((args->flags & DRM_SYNCOBJ_HANDLE_TO_FD_FLAGS_EXPORT_SYNC_FILE) != 0)
+		return r5_sync_export_file(fd, args->handle, point, &args->fd);
+	if (args->point != 0)
+		return r5_fail(EINVAL);
+	return r5_sync_export_opaque(fd, args->handle, &args->fd);
+}
+
+
+static int
+r5_sync_fd_to_handle(int fd, struct drm_syncobj_handle *args)
+{
+	uint32_t valid = DRM_SYNCOBJ_FD_TO_HANDLE_FLAGS_IMPORT_SYNC_FILE
+		| DRM_SYNCOBJ_FD_TO_HANDLE_FLAGS_TIMELINE;
+	uint64_t point = 0;
+	if (args->pad != 0 || (args->flags & ~valid) != 0)
+		return r5_fail(EINVAL);
+	if ((args->flags & DRM_SYNCOBJ_FD_TO_HANDLE_FLAGS_TIMELINE) != 0)
+		point = args->point;
+	if ((args->flags & DRM_SYNCOBJ_FD_TO_HANDLE_FLAGS_IMPORT_SYNC_FILE) != 0)
+		return r5_sync_import_file(fd, args->fd, args->handle, point);
+	if (args->point != 0)
+		return r5_fail(EINVAL);
+	return r5_sync_import_opaque(fd, args->fd, &args->handle);
+}
+
+
 static int
 r5_dma_buf_ioctl(int fd, unsigned long request, void *arg)
 {
@@ -2155,7 +2588,6 @@ r5_dma_buf_ioctl(int fd, unsigned long request, void *arg)
 		return r5_fail(EINVAL);
 	if (nr == R5_DMA_BUF_EXPORT_SYNC_FILE) {
 		int deviceFd = -1;
-		int local;
 		pthread_mutex_lock(&sShareLock);
 		row = r5_share_fd_find(fd);
 		if (row == NULL || (row->state != R5_FD_EXPORT
@@ -2166,46 +2598,20 @@ r5_dma_buf_ioctl(int fd, unsigned long request, void *arg)
 		if (row->state != R5_FD_IMPORT)
 			deviceFd = row->device_fd;
 		pthread_mutex_unlock(&sShareLock);
-		local = r5_share_local_fd(DRM_CLOEXEC);
-		if (local < 0)
-			return -1;
-		pthread_mutex_lock(&sShareLock);
-		row = r5_share_fd_new(local);
-		if (row != NULL) {
-			row->state = R5_FD_SYNC_FILE;
-			row->device_fd = deviceFd;
-			row->sequence = deviceFd >= 0 ? r5_fd_last_submit(deviceFd) : 0;
-		}
-		pthread_mutex_unlock(&sShareLock);
-		if (row == NULL) {
-			close(local);
-			return r5_fail(ENOMEM);
-		}
 		R5_DETAIL("export sync file of fd %d", fd);
-		sync->fd = local;
-		return 0;
+		return r5_sync_file_new(deviceFd,
+			deviceFd >= 0 ? r5_fd_last_submit(deviceFd) : 0, &sync->fd);
 	}
-	{
-		int deviceFd;
-		uint64_t sequence;
-		pthread_mutex_lock(&sShareLock);
-		row = r5_share_fd_find(fd);
-		if (row == NULL || (row->state != R5_FD_EXPORT
-				&& row->state != R5_FD_IMPORT && row->state != R5_FD_IMPORTED)) {
-			pthread_mutex_unlock(&sShareLock);
-			return r5_fail(ENOTTY);
-		}
-		row = r5_share_fd_find(sync->fd);
-		if (row == NULL || row->state != R5_FD_SYNC_FILE) {
-			pthread_mutex_unlock(&sShareLock);
-			return r5_fail(EINVAL);
-		}
-		deviceFd = row->device_fd;
-		sequence = row->sequence;
+	pthread_mutex_lock(&sShareLock);
+	row = r5_share_fd_find(fd);
+	if (row == NULL || (row->state != R5_FD_EXPORT
+			&& row->state != R5_FD_IMPORT && row->state != R5_FD_IMPORTED)) {
 		pthread_mutex_unlock(&sShareLock);
-		R5_DETAIL("import sync file %d into fd %d", sync->fd, fd);
-		return r5_sync_file_wait(deviceFd, sequence);
+		return r5_fail(ENOTTY);
 	}
+	pthread_mutex_unlock(&sShareLock);
+	R5_DETAIL("import sync file %d into fd %d", sync->fd, fd);
+	return r5_drm_sync_file_wait(sync->fd);
 }
 
 
@@ -2215,6 +2621,7 @@ r5_drm_ioctl(int fd, unsigned long request, void *arg, size_t size)
 	sIoctlRequest = request;
 	sIoctlName = r5_ioctl_name(R5_IOC_NR(request));
 	sIoctlDetail[0] = '\0';
+	sIoctlQuiet = 0;
 	return r5_ioctl_done(r5_drm_ioctl_body(fd, request, arg, size));
 }
 
@@ -2256,6 +2663,7 @@ r5_drm_ioctl_common(int fd, unsigned long request, void *arg, size_t size)
 		/* A new device on this fd number starts here: ask for its
 		 * fence block at the next wait. */
 		r5_fence_recheck(fd);
+		r5_sync_forget(fd);
 		return r5_version(arg, r5_fd_vendor(fd));
 	}
 	if (nr == R5_IOC_NR(DRM_IOCTL_GET_CAP))
@@ -2271,7 +2679,9 @@ r5_drm_ioctl_common(int fd, unsigned long request, void *arg, size_t size)
 		return r5_sync_create(fd, arg);
 	if (nr == R5_IOC_NR(DRM_IOCTL_SYNCOBJ_DESTROY)) {
 		struct drm_syncobj_destroy *destroy = arg;
-		return r5_sync_one(fd, R5_GPU_SYNCOBJ_DESTROY, destroy->handle, 0, 0, 0);
+		if (destroy->pad != 0)
+			return r5_fail(EINVAL);
+		return r5_sync_destroy(fd, destroy->handle);
 	}
 	if (nr == R5_IOC_NR(DRM_IOCTL_SYNCOBJ_RESET) || nr == R5_IOC_NR(DRM_IOCTL_SYNCOBJ_SIGNAL)) {
 		struct drm_syncobj_array *list = arg;
@@ -2410,14 +2820,10 @@ r5_drm_ioctl_common(int fd, unsigned long request, void *arg, size_t size)
 		}
 		return 0;
 	}
-	if (nr == R5_IOC_NR(DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD)) {
-		r5_unknown(nr, "DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD");
-		return r5_fail(ENOSYS);
-	}
-	if (nr == R5_IOC_NR(DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE)) {
-		r5_unknown(nr, "DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE");
-		return r5_fail(ENOSYS);
-	}
+	if (nr == R5_IOC_NR(DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD))
+		return r5_sync_handle_to_fd(fd, arg);
+	if (nr == R5_IOC_NR(DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE))
+		return r5_sync_fd_to_handle(fd, arg);
 	if (nr == R5_IOC_NR(DRM_IOCTL_SYNCOBJ_TRANSFER)) {
 		struct drm_syncobj_transfer *transfer = arg;
 		r5_gpu_syncobj_transfer call;
