@@ -42,6 +42,12 @@
 #include "VTkeymap.h"
 #include "VTKeyTbl.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <vector>
+// SPDX-SnippetEnd
+
 
 #undef B_TRANSLATION_CONTEXT
 #define B_TRANSLATION_CONTEXT "Terminal TermView"
@@ -836,6 +842,108 @@ TermView::HyperLinkState::AdjustTextAttributes(uint32 attributes)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Haiku #18820: a shell escapes the characters it treats specially with a
+// backslash, and query and ls print file names that way: "/foo-\[bar\]/baz".
+// A path word on one row then also takes a backslash and the character after
+// it. With \a prefixOnly the word ends before the first unescaped '/' at or
+// after \a pos, like the component search below. Returns false when the word
+// under \a pos has no backslash: the normal word search, which also follows
+// soft-wrapped lines, stays in charge then.
+static bool
+find_escaped_path_word(BasicTerminalBuffer* buffer,
+	TerminalCharClassifier* classifier, const TermPos& pos, bool prefixOnly,
+	TermPos& _start, TermPos& _end)
+{
+	int32 length = buffer->LineLength(pos.y);
+	if (pos.x < 0 || pos.x >= length || length > 4096)
+		return false;
+
+	const UTF8Char backslash('\\');
+	const UTF8Char slash('/');
+	// word: the cell is part of a path word; escape: the cell is a backslash
+	// that escapes the next one; slash: an unescaped '/'
+	std::vector<char> word(length, 0);
+	std::vector<char> escape(length, 0);
+	std::vector<char> isSlash(length, 0);
+	for (int32 x = 0; x < length; x++) {
+		UTF8Char character;
+		Attributes attributes;
+		int type = buffer->GetChar(pos.y, x, character, attributes);
+		if (type == IN_STRING) {
+			// the second half of a wide character
+			word[x] = x > 0 ? word[x - 1] : 0;
+			continue;
+		}
+		if (type != A_CHAR)
+			continue;
+		if (character == backslash && x + 1 < length) {
+			UTF8Char next;
+			if (buffer->GetChar(pos.y, x + 1, next, attributes) == A_CHAR
+				&& !next.IsSpace()) {
+				word[x] = word[x + 1] = 1;
+				escape[x] = 1;
+				x++;
+				continue;
+			}
+		}
+		if (classifier->Classify(character) == CHAR_TYPE_WORD_CHAR)
+			word[x] = 1;
+		if (character == slash)
+			isSlash[x] = 1;
+	}
+	if (!word[pos.x])
+		return false;
+
+	int32 start = pos.x;
+	int32 end = pos.x + 1;
+	while (start > 0 && word[start - 1])
+		start--;
+	while (end < length && word[end])
+		end++;
+
+	bool escaped = false;
+	for (int32 x = start; x < end; x++) {
+		if (escape[x])
+			escaped = true;
+	}
+	if (!escaped)
+		return false;
+
+	if (prefixOnly) {
+		int32 x = pos.x;
+		while (x < end && !isSlash[x])
+			x++;
+		if (x == pos.x) {
+			// on a '/': up to it, or just "/" at the start
+			end = x == start ? x + 1 : x;
+		} else
+			end = x;
+	}
+
+	_start.SetTo(start, pos.y);
+	_end.SetTo(end, pos.y);
+	return true;
+}
+
+
+//! The text with each backslash escape replaced by the character it escapes.
+static BString
+unescape_path(const BString& text)
+{
+	BString result;
+	for (int32 i = 0; i < text.Length(); i++) {
+		if (text[i] == '\\' && i + 1 < text.Length())
+			i++;
+		result << text[i];
+	}
+	return result;
+}
+// SPDX-SnippetEnd
+
+
 bool
 TermView::HyperLinkState::_GetHyperLinkAt(BPoint where, bool pathPrefixOnly,
 	HyperLink& _link, TermPos& _start, TermPos& _end)
@@ -877,13 +985,25 @@ TermView::HyperLinkState::_GetHyperLinkAt(BPoint where, bool pathPrefixOnly,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	if (!textBuffer->FindWord(pos, &fPathCharClassifier, false, _start, _end))
+	// Haiku #18820 (2026 R5 Operating System Contributors): a word with
+	// backslash escapes first.
+	bool escapedWord = find_escaped_path_word(textBuffer, &fPathCharClassifier,
+		pos, pathPrefixOnly, _start, _end);
+	if (!escapedWord
+		&& !textBuffer->FindWord(pos, &fPathCharClassifier, false, _start,
+			_end)) {
 		return false;
+	}
 // SPDX-SnippetEnd
 
 	// In path-prefix-only mode we determine the end position anew by omitting
 	// the '/' in the allowed word chars.
-	if (pathPrefixOnly) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// An escaped word has its prefix end already (Haiku #18820).
+	if (pathPrefixOnly && !escapedWord) {
+// SPDX-SnippetEnd
 		TermPos componentStart;
 		TermPos componentEnd;
 		if (textBuffer->FindWord(pos, &fPathComponentCharClassifier, false,
@@ -1040,7 +1160,18 @@ TermView::HyperLinkState::_EntryExists(const BString& path,
 	}
 
 	struct stat st;
-	return lstat(_actualPath, &st) == 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (lstat(_actualPath, &st) == 0)
+		return true;
+	// Haiku #18820: a name as a shell prints it, "\[" for "[". The link's
+	// address is the real path; HyperLink::Open() escapes it again.
+	if (path.FindFirst('\\') < 0)
+		return false;
+	BString unescaped = unescape_path(path);
+	return unescaped != path && _EntryExists(unescaped, _actualPath);
+// SPDX-SnippetEnd
 }
 
 

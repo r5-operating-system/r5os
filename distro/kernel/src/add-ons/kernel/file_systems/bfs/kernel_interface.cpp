@@ -1001,7 +1001,22 @@ bfs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 	if ((mask & B_STAT_CREATION_TIME) != 0) {
 		node.create_time
 			= HOST_ENDIAN_TO_BFS_INT64(bfs_inode::ToInode(stat->st_crtim));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		updateChangeTime = true;
+// SPDX-SnippetEnd
 	}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// POSIX: setting a file's times (utime(), utimes(), utimensat(), also
+	// with only the access time, which BFS does not keep) marks its status
+	// change time (#3375).
+	if ((mask & (B_STAT_ACCESS_TIME | B_STAT_MODIFICATION_TIME)) != 0)
+		updateChangeTime = true;
+// SPDX-SnippetEnd
 
 	if ((mask & B_STAT_MODIFICATION_TIME) != 0 || updateModificationTime) {
 		int64 newTime;
