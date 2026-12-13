@@ -14,7 +14,32 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <ObjectList.h>
 #include <R5Security.h>
+#include <String.h>
+
+
+class Keyring;
+typedef BObjectList<Keyring, true> KeyringList;
+
+namespace BPrivate {
+	class R5FormatReader;
+	class R5FormatWriter;
+}
+
+
+/*!	#4699: one stored key, as found by Keyring::FindKey(). The pointers
+	point into the keyring's secure memory and stay valid until the keyring
+	is changed, locked or deleted.
+*/
+struct KeyView {
+	uint32			type;
+	uint32			purpose;
+	BString			identifier;
+	BString			secondaryIdentifier;
+	const uint8*	flat;
+	size_t			flatSize;
+};
 // SPDX-SnippetEnd
 
 
@@ -25,17 +50,40 @@ public:
 									~Keyring();
 
 		const char*					Name() const { return fName; }
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// #4699: the keyring as kept in an R5KD store payload.
+		status_t					ReadFromStore(
+										BPrivate::R5FormatReader& reader);
+		status_t					WriteToStore(
+										BPrivate::R5FormatWriter& writer);
+		// A keyring from a store written before #4699 (a BMessage).
 		status_t					ReadFromMessage(const BMessage& message);
-		status_t					WriteToMessage(BMessage& message);
 
-		status_t					Unlock(const BMessage* keyMessage);
+		// The whole store payload: R5KD, or an older flattened BMessage
+		// store, which is converted as it is read.
+	static	status_t				ReadStore(const void* payload, size_t size,
+										KeyringList& keyrings);
+	static	status_t				WriteStore(const KeyringList& keyrings,
+										BSecurityKit::BSecureBuffer& payload);
+
+		// The unlock key is a key message as an application flattened it.
+		status_t					Unlock(const BSecurityKit::BSecureBuffer*
+										unlockKey);
+// SPDX-SnippetEnd
 		void						Lock();
 		bool						IsUnlocked() const;
 
 		bool						HasUnlockKey() const;
-		const BMessage&				UnlockKey() const;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		const BSecurityKit::BSecureBuffer& UnlockKey() const;
 
-		status_t					SetUnlockKey(const BMessage& keyMessage);
+		status_t					SetUnlockKey(const void* flatKey,
+										size_t size);
+// SPDX-SnippetEnd
 		status_t					RemoveUnlockKey();
 
 		status_t					GetNextApplication(uint32& cookie,
@@ -47,19 +95,25 @@ public:
 		status_t					RemoveApplication(const char* signature,
 										const char* path);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		status_t					FindKey(const BString& identifier,
 										const BString& secondaryIdentifier,
 										bool secondaryIdentifierOptional,
-										BMessage* _foundKeyMessage) const;
+										KeyView* _foundKey) const;
 		status_t					FindKey(BKeyType type, BKeyPurpose purpose,
 										uint32 index,
-										BMessage& _foundKeyMessage) const;
+										KeyView& _foundKey) const;
 
+		// flatKey is the key message as the application flattened it.
 		status_t					AddKey(const BString& identifier,
 										const BString& secondaryIdentifier,
-										const BMessage& keyMessage);
+										uint32 type, uint32 purpose,
+										const void* flatKey, size_t size);
 		status_t					RemoveKey(const BString& identifier,
-										const BMessage& keyMessage);
+										const void* flatKey, size_t size);
+// SPDX-SnippetEnd
 
 static	int							Compare(const Keyring* one,
 										const Keyring* two);
@@ -72,19 +126,39 @@ private:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		status_t					_DeriveSealKey(const BMessage& keyMessage,
+		status_t					_DeriveSealKey(
+										const BSecurityKit::BSecureBuffer&
+											unlockKey,
 										const uint8* salt,
 										const BSecurityKit::BPasswordHash
 											::Parameters& params);
-		status_t					_NewSealKey(const BMessage& keyMessage);
+		status_t					_NewSealKey(
+										const BSecurityKit::BSecureBuffer&
+											unlockKey);
 		void						_WipeSecrets();
+		status_t					_EncodeBody(
+										BSecurityKit::BSecureBuffer& body);
+		status_t					_DecodeBody(const uint8* data,
+										size_t size);
+		status_t					_DecodeLegacyContainer(const uint8* data,
+										size_t size);
+		status_t					_ConvertLegacyBody();
 // SPDX-SnippetEnd
 
 		BString						fName;
-		BMallocIO					fFlatBuffer;
-		BMessage					fData;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// #4699: no secret is kept in a BMessage. The body is the keyring as
+		// stored (R5KB, or R5KR sealed with its own password); fKeys holds
+		// the key records while the keyring is unlocked; fUnlockKey is the
+		// keyring's password key, flattened. fApplications has no secrets.
+		BSecurityKit::BSecureBuffer	fBody;
+		BSecurityKit::BSecureBuffer	fKeys;
+		uint32						fKeyCount;
 		BMessage					fApplications;
-		BMessage					fUnlockKey;
+		BSecurityKit::BSecureBuffer	fUnlockKey;
+// SPDX-SnippetEnd
 		bool						fHasUnlockKey;
 		bool						fUnlocked;
 		bool						fModified;
