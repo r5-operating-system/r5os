@@ -10,6 +10,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-13 - ScreenSaver: unticking "Turn off screen" takes effect at once (#3140)
+
+- Problem: Haiku ticket 18459. In ScreenSaver, unticking "Turn off screen" while the window stayed open was not saved, so the screen still turned off after the old time. The box's message was missing from the list of changes that save the settings; only closing the window saved it.
+- Change: `ScreenSaverWindow.cpp` copied to `distro/rest/src/preferences/screensaver/` (Haiku MIT header kept, R5 line in an MIT SPDX snippet). The "Turn off screen" box now saves the settings as soon as it changes, like the other boxes.
+- Check: `scripts/screensaver-turnoff-guest.sh` for `scripts/qemu-tracker-cleanup.py` unticks the box (a real click where the box is enabled, otherwise hey and the box's message) and checks that the settings file was written at once.
+- Limits: QEMU's screen may have no DPMS, so the box is greyed out there and the screen is never actually turned off; the check then shows that the save happens, not the screen going dark.
+- Tested: not built (lead builds).
+
 ## 2026-12-13 - FileTypes lets you remove a recognition rule by emptying it (#939)
 
 - Problem: Haiku ticket 9539. In FileTypes (Show recognition rule), emptying the Rule field and pressing Enter showed "Recognition rule is not valid: Sniffer pattern error: unterminated rule", so a rule could not be removed.
