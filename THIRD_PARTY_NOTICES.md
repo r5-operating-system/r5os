@@ -264,6 +264,10 @@ Location: `distro/apps/vulkanteapot/fg_teapot_data.h`.
 
 The file is the freeglut 3.8.0 header `src/fg_teapot_data.h`, with the copyright line the permission text requires written above that text. The data are Martin Newell's patches as redistributed by freeglut. Copyright 1999-2000 Pawel W. Olszta. License: MIT (the X11 permission grant in the file). The control points stay under that notice. The Haiku `glut_teapot.c` file that says GPL licensing is not permitted is not used.
 
+### Jolt Physics (WavePebble 3D)
+
+Location: built by `distro/apps/pebble3d/build-wavepebble3d.sh` from the release tarball of [Jolt Physics](https://github.com/jrouwe/JoltPhysics) 5.7.0 (`v5.7.0.tar.gz`, SHA-256 `9a0a405f2375dc4bd9f72486c56e1cbc7794c6a62e42fc48fadea45dfc93dacc`), with one R5 change, `distro/apps/pebble3d/jolt-haiku.patch` (`Jolt/Core/Core.h` takes the BSD branch on R5). The source is not stored in this repository. Jolt is linked statically into the demo WavePebble 3D (`wavepebble3d` package, Deskbar › Demos). Copyright 2021 Jorrit Rouwe. License: MIT. Text: `LICENSES/JoltPhysics-MIT.txt`, and in the package `documentation/packages/wavepebble3d/JoltPhysics-LICENSE`. The patch is MIT like Jolt. No source offer is required.
+
 ### AirPlay receiver
 
 Location: `distro/airplay`.
