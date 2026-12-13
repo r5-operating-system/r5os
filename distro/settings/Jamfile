@@ -119,7 +119,7 @@ Addon settings_information :
 	HostName.cpp
 	RenameWindow.cpp
 	SettingsFont.cpp
-	: $(r5SettingsLibs) libr5admin.so
+	: $(r5SettingsLibs) libr5admin.so libr5power.so
 	;
 
 Addon settings_about :
