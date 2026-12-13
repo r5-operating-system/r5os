@@ -124,14 +124,27 @@ def parse_evenodd(d: str) -> list[list[tuple[tuple[float, float], ...]]]:
     return rings
 
 
-def load_pebble_paths(svg_path: pathlib.Path) -> dict[str, list[list[tuple[tuple[float, float], ...]]]]:
-    text = svg_path.read_text(encoding="utf-8")
-    paths: dict[str, list[list[tuple[tuple[float, float], ...]]]] = {}
-    for name, body in re.findall(r'id="(r5-[a-z]+)" d="([^"]+)"', text):
-        paths[name] = parse_evenodd(body)
-    if "r5-full" not in paths or "r5-small" not in paths:
-        raise SystemExit("r5-symbol.svg is missing r5-full or r5-small")
-    return paths
+# The pebble's outline and wave, in a 0-100 box. r5-full is the pebble: the
+# one shape in r5-symbol.hvif and r5-symbol.svg. r5-small is the thicker wave
+# that only the 22 and 16 pixel brand-kit PNGs use; it is never written into
+# the SVG, so the SVG draws one shape with a round hole (#5231).
+PEBBLE_FULL_D = (
+    "M50,8 C74,8 92,25 92,49 C92,74 73,92 49,92 C25,92 8,75 8,50 C8,24 27,8 50,8 Z "
+    "M54,24 C42,24 37,32 43,42 C49,51 46,62 35,66 C26,69 27,77 41,77 "
+    "C64,77 77,64 77,48 C77,33 66,24 54,24 Z"
+)
+PEBBLE_SMALL_D = (
+    "M50,8 C74,8 92,25 92,49 C92,74 73,92 49,92 C25,92 8,75 8,50 C8,24 27,8 50,8 Z "
+    "M60,30 C46,28 36,40 44,50 C50,58 42,68 32,72 C26,75 32,82 48,80 "
+    "C66,78 78,64 76,48 C74,34 70,30 60,30 Z"
+)
+
+
+def load_pebble_paths() -> dict[str, list[list[tuple[tuple[float, float], ...]]]]:
+    return {
+        "r5-full": parse_evenodd(PEBBLE_FULL_D),
+        "r5-small": parse_evenodd(PEBBLE_SMALL_D),
+    }
 
 
 def lerp_color(
@@ -743,7 +756,9 @@ def render_about_r5_mockup(version: str, build: str) -> Image.Image:
 
 
 def write_svg_files(artwork_dir: pathlib.Path, kit_dir: pathlib.Path) -> None:
-    svg_color = """<!--
+    """The pebble as an SVG: the same single shape and gradient as
+    r5-symbol.hvif, with no gloss line and no shadow (owner, 9 Dec 2026)."""
+    svg_color = f"""<!--
   SPDX-FileCopyrightText: 2026 R5OS Contributors
   SPDX-License-Identifier: GPL-3.0-or-later
 -->
@@ -756,10 +771,7 @@ def write_svg_files(artwork_dir: pathlib.Path, kit_dir: pathlib.Path) -> None:
       <stop offset="100%" stop-color="#ffb800"/>
     </linearGradient>
   </defs>
-  <path id="r5-full" d="M50,8 C74,8 92,25 92,49 C92,74 73,92 49,92 C25,92 8,75 8,50 C8,24 27,8 50,8 Z M54,24 C42,24 37,32 43,42 C49,51 46,62 35,66 C26,69 27,77 41,77 C64,77 77,64 77,48 C77,33 66,24 54,24 Z" fill="url(#r5-wave)" fill-rule="evenodd"/>
-  <path id="r5-small" d="M50,8 C74,8 92,25 92,49 C92,74 73,92 49,92 C25,92 8,75 8,50 C8,24 27,8 50,8 Z M60,30 C46,28 36,40 44,50 C50,58 42,68 32,72 C26,75 32,82 48,80 C66,78 78,64 76,48 C74,34 70,30 60,30 Z" fill="url(#r5-wave)" fill-rule="evenodd"/>
-  <path d="M22,29 C30,17 44,12 58,14"
-        fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" opacity="0.38"/>
+  <path id="r5-full" d="{PEBBLE_FULL_D}" fill="url(#r5-wave)" fill-rule="evenodd"/>
 </svg>
 """
     kit_dir.mkdir(parents=True, exist_ok=True)
@@ -1424,7 +1436,7 @@ def produce(artwork_dir: pathlib.Path, kit_dir: pathlib.Path, badge_path: pathli
     version, build = read_release()
     write_svg_files(artwork_dir, kit_dir)
     global PEBBLE_PATHS
-    PEBBLE_PATHS = load_pebble_paths(artwork_dir / "r5-symbol.svg")
+    PEBBLE_PATHS = load_pebble_paths()
 
     for sz in (1024, 512, 256, 128, 64, 32, 22, 16):
         img = render_wave_pebble(
