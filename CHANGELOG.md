@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Intel GPU: the GPU stops before a restart or power off (I5)
+
+- **Problem:** step I5 of `docs/design/INTEL-GPU-PLAN.md`. With the Intel engine kept on (I2b and later), Haiku called no driver before a restart, so the render engine, the GT interrupts and forcewake ran on into the firmware's start, as the 5625U's CP did before its stop at shutdown.
+- **What changed:** `intel_gpu_shutdown_hook()` (`intel_gpu_fence.cpp`), registered with `r5_register_shutdown_hook()` when the engine stays on after a passed fence, unregistered at driver stop: forcewake, power gating and RC6 off (`0xa210`, `0xa090` = 0), GT interrupts off, engine stop and full GT reset, forcewake released. Source: Linux 6.18 `i915_driver_shutdown()`, `gt/intel_gt_pm.c`; the shutdown is not in the X1 trace, the reset handshake is. `check` boots 5 and 6 (each after a restart) also want every forcewake domain to ack.
+- **Limits:** opt-in (only with the Intel switches on). The shutdown line reaches only the serial line, which the X1 does not have; the check is the next start. Not built, not booted.
+- **Tested:** `sh -n` of `check`; `scripts/check-smap.py`. Not compiled.
+
 ## 2026-12-13 - Intel GPU: the hang test runs on Intel (I4)
 
 - **Problem:** step I4 of `docs/design/INTEL-GPU-PLAN.md` (phase 2, owner OK 13 Dec 2026). The reset after a hang existed on Intel (full GT reset, I1b start, rebuilt contexts, kernel fence), but `gpu_hang_test` was refused ("not supported on Intel"), so it could not be tested on purpose.

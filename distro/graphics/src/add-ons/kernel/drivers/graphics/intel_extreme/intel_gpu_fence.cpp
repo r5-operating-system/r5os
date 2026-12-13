@@ -18,6 +18,8 @@
 #include "intel_gpu.h"
 #include "intel_gpu_regs.h"
 
+#include <r5_shutdown.h>
+
 #include <new>
 #include <string.h>
 
@@ -166,6 +168,36 @@ intel_gpu_fence_run(intel_gpu& gpu, bool& allPassed)
 }
 
 
+// I5: the stop at shutdown (docs/GRAPHICS.md, "Intel GPU interface on
+// Gen 9"). Haiku calls no driver before a restart, so the render engine,
+// the GT interrupts and forcewake ran on into the firmware's start. Linux
+// stops them in i915_driver_shutdown(): intel_gt_suspend_prepare() and
+// intel_gt_suspend_late() (gt/intel_gt_pm.c) turn RC6 off, the GT
+// interrupts off, and sanitize the GT with a full reset. Not in the trace
+// (it ends while Linux runs); the reset is the same handshake as at load,
+// which is. Nothing is freed: the machine restarts or powers off next.
+// The display engine is not in the reset domains, so the picture stays.
+static bool sShutdownHooked = false;
+
+
+static void
+intel_gpu_shutdown_hook(bool reboot, void* cookie)
+{
+	intel_gpu* gpu = (intel_gpu*)cookie;
+	if (gpu == NULL || !gpu->engine_started)
+		return;
+	intel_gpu_forcewake_get(*gpu);
+	intel_gpu_write(*gpu, INTEL_GEN9_PG_ENABLE, 0);
+	intel_gpu_write(*gpu, INTEL_GEN6_RC_CONTROL, 0);
+	intel_gpu_irq_off(*gpu);
+	status_t status = intel_gpu_reset(*gpu, true);
+	intel_gpu_forcewake_put(*gpu);
+	dprintf("intel_extreme: shutdown gpu stop %s, rc6 off, irq off, GT reset "
+		"%s\n", reboot ? "reboot" : "power off",
+		status == B_OK ? "ok" : "timeout");
+}
+
+
 status_t
 intel_gpu_fence_start(intel_info& info, bool keepRunning)
 {
@@ -243,7 +275,11 @@ intel_gpu_fence_start(intel_info& info, bool keepRunning)
 		intel_gpu_forcewake_put(*gpu);
 	}
 	// I2b keeps the engine, the GT interrupts and forcewake on; the R5 GPU
-	// interface (intel_gpu_r5.cpp) arms the user interrupt.
+	// interface (intel_gpu_r5.cpp) arms the user interrupt. I5: they are
+	// stopped before a restart or power off.
+	if (keepRunning && allPassed && !sShutdownHooked
+		&& r5_register_shutdown_hook(intel_gpu_shutdown_hook, gpu) == B_OK)
+		sShutdownHooked = true;
 
 	INTEL_GPU_LOG("result %s\n", allPassed ? "PASS" : "FAIL");
 	return allPassed ? B_OK : B_ERROR;
@@ -256,6 +292,10 @@ intel_gpu_fence_stop(intel_info& info)
 	intel_gpu* gpu = info.render_gpu;
 	if (gpu == NULL)
 		return;
+	if (sShutdownHooked) {
+		r5_unregister_shutdown_hook(intel_gpu_shutdown_hook, gpu);
+		sShutdownHooked = false;
+	}
 
 	// Linux at driver removal: back to the state of a fresh boot
 	intel_gpu_forcewake_get(*gpu);
