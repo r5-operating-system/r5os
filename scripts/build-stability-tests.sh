@@ -48,6 +48,9 @@
 #   utime_ctime_test               utime() and friends mark the status
 #                                  change time (GitHub #3375,
 #                                  scripts/utime-ctime-guest.sh)
+#   sigprof_threads_test           ITIMER_PROF and ITIMER_VIRTUAL signal
+#                                  the busy threads (GitHub #3706,
+#                                  scripts/sigprof-threads-guest.sh)
 #   sudo_shell_test                sudo -s in a pseudo terminal (#5200;
 #                                  root; scripts/sudo-shell-guest.sh)
 #   pread_espipe_test              pread and pwrite on a socket or pipe
@@ -140,4 +143,7 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/pread_espipe_test" \
 	"$WIN/distro/tests/kernel/pread_espipe_test.cpp" \
 	-L"$LIBS/system/libnetwork" -lnetwork
+"$CXX" -O2 -Wall -o "$OUT/sigprof_threads_test" \
+	"$WIN/distro/tests/kernel/sigprof_threads_test.cpp" \
+	-L"$LIBS/system/libroot" -lroot
 ls -l "$OUT"
