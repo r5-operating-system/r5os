@@ -15,7 +15,9 @@ Problem: in its normal window (the frame rate in the title) VulkanTeapot showed 
 
 Change: the readback buffer asks for `HOST_VISIBLE | HOST_COHERENT | HOST_CACHED` first and falls back to the old type. `--window` (the swapchain, held at the refresh rate) and the selftest's VRAM copy are unchanged.
 
-Limits: the package is not repacked yet (`vulkanteapot-1.0.0-7` needs `scripts/build-vkcube.sh` with `TEAPOT_ONLY=1` and an upload). Not built, not run in QEMU or on hardware; the new frame rate on RADV is not measured.
+Package: `vulkanteapot-1.0.0-7`, repacked with `TEAPOT_ONLY=1 scripts/build-vkcube.sh` under the build lock, published as the release `pkg-vulkanteapot-1.0.0-7` (downloaded again, sha256 ok) and pinned in `packages.sha256`. `build-vkcube.sh`, `pin-haikuports-list.sh` (any older revision becomes -7), `check-pre-stick.py` and `install-mesa-packages.sh` name -7.
+
+Limits: no image built, not run in QEMU or on hardware; the new frame rate on RADV is not measured.
 
 ## 2026-12-12 - Clock and times: Information, Sendan and Device Manager follow the 12- or 24-hour setting (#5221)
 
