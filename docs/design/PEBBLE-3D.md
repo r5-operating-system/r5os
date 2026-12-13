@@ -32,7 +32,7 @@ Then open `http://localhost:8000/docs/design/pebble3d-mockup/`.
 - **Click** on empty space to drop a new pebble above that spot. **Click** a pebble to make it hop and spin.
 - **R** starts over. **Space** adds a pebble (not in the mockup).
 - A hard hit squashes the pebble a little along the direction of the hit, and it wobbles back. Only the picture squashes; the physics shape stays rigid.
-- The title bar shows the frame rate, like VulkanTeapot.
+- A small overlay in the top-left corner shows the frame rate: frames shown on the screen per second and the time between them in ms. F turns it off (see "Frame rate").
 
 ## The stone from the one source
 
@@ -91,10 +91,29 @@ The owner asked (13 Dec) whether there are better starting points than VulkanTea
 ### The window and the frame loop
 
 - The app opens a `BWindow` with one `BView` and creates the R5 surface for that view, like VulkanTeapot `--window`.
-- **Present mode:** MAILBOX when the surface offers it, otherwise FIFO. R5's WSI offers MAILBOX and IMMEDIATE, but VulkanTeapot hardcodes FIFO (`VulkanWindow.cpp:217`; see the side note `TEAPOT-FPS.md` of 13 Dec). On R5, FIFO currently follows a 60 Hz timer, not the screen (radeon_hd has no retrace signal yet). MAILBOX shows the newest picture without waiting for that timer.
+- **Present mode:** MAILBOX when the surface offers it and the WSI offers `VK_KHR_present_wait` (see "Frame rate"), otherwise FIFO. R5's WSI offers MAILBOX and IMMEDIATE, but VulkanTeapot hardcodes FIFO (`VulkanWindow.cpp:217`; see the side note `TEAPOT-FPS.md` of 13 Dec). On R5, FIFO currently follows a 60 Hz timer, not the screen (radeon_hd has no retrace signal yet). MAILBOX shows the newest picture without waiting for that timer.
 - **Do not draw when nothing moves.** When every body sleeps (Jolt puts resting bodies to sleep) and nobody is dragging, the render thread waits on a semaphore until input or a resize comes in. Then a pebble on the floor costs no CPU or GPU, which matters because MAILBOX otherwise draws as fast as it can.
 - **Device:** the teapot's `device_rank()` picks a GPU before a CPU device. Without a GPU the same code runs on Lavapipe.
 - **Physics on frame time:** a fixed step of 1/120 s, fed by `system_time()` between frames, at most 0.1 s per frame. The picture is drawn at the state between the last two steps. A pebble flies at the same speed at 30 fps on Lavapipe and at 1000 fps on RADV.
+
+### Frame rate
+
+The owner asked for a frame-rate counter (13 Dec 2026), measured honestly: frames that reached the screen, not frames drawn. VulkanTeapot's title counter counts frames drawn, many of which never reach the screen (side note `TEAPOT-FPS.md`, 13 Dec).
+
+What it shows: `60 fps  16.7 ms`. The first number is the frames shown on the screen per second. The second is the average time between two shown frames, over the same half second. Both are updated twice a second.
+
+How the app knows a frame was shown:
+- **With FIFO, every present is shown**, once and in order: that is what FIFO means. So with FIFO the app counts the presents that returned `VK_SUCCESS` or `VK_SUBOPTIMAL_KHR`, and that count is the shown count.
+- **With MAILBOX it is not.** A newer present replaces one that was not shown yet. R5's WSI sends each present to app_server (`AS_R5_SHARE_PRESENT`), and app_server composes on its own clock (60 Hz now, because radeon_hd has no retrace signal yet). Presents between two compositions are never seen.
+- **So MAILBOX only together with an honest count.** The R5 WSI gets `VK_KHR_present_id` and `VK_KHR_present_wait`: app_server reports which present id each composition took, and `vkWaitForPresentKHR` returns once that id was shown (or replaced). The counter then counts the ids that were shown. This is an additive WSI change and needs its own brief. Until the WSI offers these two extensions, Pebble 3D uses FIFO. That changes "MAILBOX when offered" under "The window and the frame loop": MAILBOX when offered **and** `present_wait` is offered.
+- **When everything rests**, the app draws nothing (see above), and the overlay says `resting` instead of a number. A frame rate of 0 would look like a fault.
+- Not shown: the time the CPU and GPU spend on one frame. Under FIFO that is much less than 16.7 ms and says little about what you see. It can be a second line later (GPU timestamps), if the owner wants it.
+
+How it looks (question 11): a small dark pill in the **top-left corner** of the picture, 10 pixels from the edges. White monospace digits (the system's fixed font) on black at 45 % opacity, so the digits do not jump and the pill reads on both a light and a dark background. The pebbles fly under it; it takes no clicks. The app draws it as a small texture made with `BFont` into a `BBitmap` twice a second, so it uses the system font without a font atlas in the shader.
+
+Turning it off: the key **F**, and an item "Show frame rate" in the context menu (right click), with a check mark. On by default, because it is a demo. The choice is kept in `~/config/settings/Pebble3D` (`B_USER_SETTINGS_DIRECTORY`).
+
+The mockup does the same in the browser: it counts the calls of `requestAnimationFrame`, which the browser makes once for each picture it shows, and does not clamp the interval. With the browser pane hidden it shows `1 fps  1000 ms`, because a hidden page gets one picture a second. That is the honest number.
 
 ### Drawing
 
@@ -170,7 +189,7 @@ Vendored next to it, not loaded from a CDN, each with its licence file:
 
 These two are only for the mockup. They are not in any image, so they need no line in `THIRD_PARTY_NOTICES.md` (like the other files in `docs/design/`).
 
-The mockup uses cannon-es, not Jolt. Its pebble is a flat cylinder with a ring of spheres around it (a disc with a round edge). It feels close to what Jolt with a rounded hull will do. The buttons try out questions 1 and 2. The hull in the mockup also fills the hole.
+The mockup uses cannon-es, not Jolt. Its pebble is a flat cylinder with a ring of spheres around it (a disc with a round edge). It feels close to what Jolt with a rounded hull will do. The buttons try out questions 1, 2 and 11 (F also hides the frame rate). The hull in the mockup also fills the hole.
 
 Tested on 13 Dec 2026 in the desktop app's own browser (Chromium, WebGL 2, the pane was hidden so it ran at about 20 fps): the stone loads from the generator file, pebbles fall, bounce and come to rest with a soft shadow, dragging carries a pebble and letting go throws it, clicking adds pebbles, and the buttons switch the glass and the background. Not tried: touch on a real touch screen, and a GPU at full speed.
 
@@ -178,7 +197,8 @@ Tested on 13 Dec 2026 in the desktop app's own browser (Chromium, WebGL 2, the p
 
 1. Generator: `R5Pebble3D.h` next to the JSON, plus the `exact` entry in `check-pr-policy.py`. `--check` and the policy check pass.
 2. Recipe `joltphysics` with the Haiku patch, built for x86_64. Notices and License info entries.
-3. The app: window, swapchain (MAILBOX), mesh, plain lighting, Jolt, drag and throw. The lead builds it and tries it in QEMU (Lavapipe).
+3. The app: window, swapchain (FIFO; MAILBOX after the WSI step below), mesh, plain lighting, Jolt, drag and throw, the frame-rate overlay.
+3b. Separate brief: `VK_KHR_present_id` and `VK_KHR_present_wait` in the R5 WSI, with app_server reporting the composed present id. Only then MAILBOX in Pebble 3D. The lead builds it and tries it in QEMU (Lavapipe).
 4. The glass: IBL, clearcoat, transmission, contact shadow, squash.
 5. The lead tries it on the reference machine (RADV) and records the frame rate on Lavapipe and RADV in `CHANGELOG.md`.
 
@@ -196,3 +216,4 @@ Not in this design: aarch64 and riscv64 builds of the app (Jolt supports both CP
 8. **How many pebbles.** *Recommendation: at most 30 on a GPU and 12 on Lavapipe. The oldest disappears when you add one more.*
 9. **Shake when the window moves.** Moving the window jolts the pebbles, as if you move a box. *Recommendation: yes, it costs little and it is what people try first.*
 10. **App icon.** (a) The flat pebble, written by the generator. (b) A 3D-looking pebble with a shadow. *Recommendation: (a). The exception stays inside the app window.*
+11. **The frame-rate overlay.** Where: (a) top left, (b) top right, (c) bottom right. On or off at the start. *Recommendation: (a) top left, on at the start. The top right is busy once a menu or buttons come, and in the top left it sits where people look first in a demo. A small dark pill with white fixed-width digits, `60 fps  16.7 ms`, F or the context menu to hide it, and the choice is remembered.* The mockup shows this.
