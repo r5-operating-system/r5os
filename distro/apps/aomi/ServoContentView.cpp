@@ -9,9 +9,11 @@
 #include "AomiDownloads.h"
 
 #include <Application.h>
+#include <Autolock.h>
 #include <Bitmap.h>
 #include <ByteOrder.h>
 #include <Catalog.h>
+#include <Deskbar.h>
 #include <Handler.h>
 #include <Looper.h>
 #include <OS.h>
@@ -34,6 +36,7 @@
 
 #include <dlfcn.h>
 #include <math.h>
+#include <new>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -70,8 +73,15 @@ enum {
 	R5_EV_EXTERNAL			= 19,
 	R5_EV_DOWNLOAD			= 20,
 	// Since r5servo 0.9.0-1.
-	R5_EV_TOOLTIP			= 21
+	R5_EV_TOOLTIP			= 21,
+	// Since 0.9.0-2. The page asks to move (a, b) or resize (a by b) its
+	// window, in screen pixels.
+	R5_EV_MOVE_TO			= 22,
+	R5_EV_RESIZE_TO			= 23
 };
+
+// R5_EV_DIALOG kind 10 (since 0.9.0-2): registerProtocolHandler().
+static const int32 kDialogProtocol = 10;
 
 struct r5_servo;
 
@@ -143,6 +153,12 @@ struct ServoApi {
 	status_t	(*set_scale)(r5_servo*, float);
 	// Since r5servo 0.9.0-1; optional.
 	status_t	(*engine_version)(int32, char*, int32);
+	// Since r5servo 0.9.0-2; optional.
+	status_t	(*set_screen)(r5_servo*, int32, int32, int32, int32, int32,
+					int32, int32, int32);
+	int32		(*set_content_filter)(const char*);
+	status_t	(*add_user_script)(const char*);
+	void		(*clear_user_scripts)(void);
 };
 
 static ServoApi sApi = {};
@@ -152,6 +168,8 @@ static BString sError;
 static BLocker sInfoLock("aomi info");
 static BString sGlInfo;
 static BString sLastProtocol;
+// The person's own scripts, for the engine thread (sInfoLock).
+static BMessage sUserScripts;
 // Written once by aomi_servo_start(), before any window reads them.
 static BString sEngineVersion[3];
 
@@ -242,6 +260,7 @@ enum {
 	kEngWake		= 'seWk',
 	kEngTick		= 'seTk',
 	kEngLater		= 'seLt',
+	kEngUserScripts	= 'seUs',
 	kEngShutdown	= 'seSd'	// sync
 };
 
@@ -261,7 +280,8 @@ enum {
 	kOpEdit,
 	kOpSelectAll,
 	kOpTheme,
-	kOpScale
+	kOpScale,
+	kOpScreen
 };
 
 // Messages from the engine thread to a view.
@@ -403,6 +423,9 @@ public:
 				_Pump();
 				return;
 			}
+			case kEngUserScripts:
+				_UserScripts();
+				return;
 			case kEngShutdown:
 			{
 				for (size_t i = 0; i < fTabs.size(); i++) {
@@ -585,7 +608,38 @@ private:
 				if (sApi.set_scale != NULL)
 					sApi.set_scale(engine, message->GetFloat("value", 1.0f));
 				break;
+			case kOpScreen:
+			{
+				if (sApi.set_screen == NULL)
+					break;
+				BRect screen = message->GetRect("screen", BRect());
+				BRect usable = message->GetRect("usable", screen);
+				BRect window = message->GetRect("window", BRect());
+				sApi.set_screen(engine, screen.IntegerWidth() + 1,
+					screen.IntegerHeight() + 1, usable.IntegerWidth() + 1,
+					usable.IntegerHeight() + 1, (int32)window.left,
+					(int32)window.top, window.IntegerWidth() + 1,
+					window.IntegerHeight() + 1);
+				break;
+			}
 		}
+	}
+
+	// The person's own scripts: the last list aomi_servo_set_user_scripts()
+	// was given replaces the ones before.
+	void _UserScripts()
+	{
+		if (sApi.add_user_script == NULL || sApi.clear_user_scripts == NULL)
+			return;
+		BMessage sources;
+		sInfoLock.Lock();
+		sources = sUserScripts;
+		sInfoLock.Unlock();
+		sApi.clear_user_scripts();
+		const char* source = NULL;
+		for (int32 i = 0; sources.FindString("source", i, &source) == B_OK;
+				i++)
+			sApi.add_user_script(source);
 	}
 
 	void _History(BMessage* message)
@@ -862,6 +916,10 @@ aomi_servo_start()
 	AOMI_SYM(set_theme, "r5_servo_set_theme");
 	AOMI_SYM(set_scale, "r5_servo_set_scale");
 	AOMI_SYM(engine_version, "r5_servo_engine_version");
+	AOMI_SYM(set_screen, "r5_servo_set_screen");
+	AOMI_SYM(set_content_filter, "r5_servo_set_content_filter");
+	AOMI_SYM(add_user_script, "r5_servo_add_user_script");
+	AOMI_SYM(clear_user_scripts, "r5_servo_clear_user_scripts");
 #undef AOMI_SYM
 
 	// Every call is needed; an older libr5servo lacks some.
@@ -895,6 +953,8 @@ aomi_servo_start()
 	sEngineMessenger = BMessenger(sEngine);
 	sApi.set_waker(servo_wake, NULL);
 	sEngine->StartTick();
+	// Scripts set before the engine ran.
+	sEngineMessenger.SendMessage(kEngUserScripts);
 
 	for (int32 part = 0; part < 3; part++) {
 		char version[64];
@@ -964,6 +1024,26 @@ aomi_servo_gl_info()
 }
 
 
+int32
+aomi_servo_set_content_filter(const char* rules)
+{
+	if (sApi.set_content_filter == NULL)
+		return -1;
+	return sApi.set_content_filter(rules);
+}
+
+
+void
+aomi_servo_set_user_scripts(const BMessage& sources)
+{
+	sInfoLock.Lock();
+	sUserScripts = sources;
+	sInfoLock.Unlock();
+	if (sEngine != NULL)
+		sEngineMessenger.SendMessage(kEngUserScripts);
+}
+
+
 const char*
 aomi_servo_last_protocol()
 {
@@ -1002,7 +1082,8 @@ BServoContentView::BServoContentView(const char* name, BWebSession* session,
 	fHasPending(false),
 	fPendingHTML(false),
 	fDark(false),
-	fScale(1.0f)
+	fScale(1.0f),
+	fConsoleCount(0)
 {
 	if (!sStarted)
 		aomi_servo_start();
@@ -1454,6 +1535,7 @@ BServoContentView::Show()
 	// not count: a tab shown before its window appears is the visible one.
 	if (!hidden_in_window(this))
 		_Call(kOpVisible, NULL, 0, true);
+	UpdateScreen();
 	Invalidate();
 }
 
@@ -1560,6 +1642,7 @@ BServoContentView::FrameResized(float width, float height)
 	int32 w = (int32)width + 1;
 	int32 h = (int32)height + 1;
 	_Call(kOpResize, NULL, 0, false, w < 16 ? 16 : w, h < 16 ? 16 : h);
+	UpdateScreen();
 }
 
 
@@ -1764,10 +1847,18 @@ BServoContentView::_OnEvent(BMessage* event)
 	int32 c = event->GetInt32("c", 0);
 	switch (kind) {
 		case R5_EV_LOAD_STARTED:
+		{
 			fLoading = true;
+			// A new page starts with an empty console.
+			fConsole.MakeEmpty();
+			fConsoleCount = 0;
+			BMessage clear(AOMI_CONSOLE);
+			clear.AddBool("clear", true);
+			Report(&clear);
 			_Report(AOMI_LOAD_STARTED, url, NULL, 0, 0, 0, 0);
 			_Report(AOMI_PROGRESS, NULL, NULL, 0.05f, 0, 0, 0);
 			break;
+		}
 		case R5_EV_LOAD_COMMITTED:
 			_Report(AOMI_LOAD_COMMITTED, url, NULL, 0, 0, 0, 0);
 			break;
@@ -1894,9 +1985,39 @@ BServoContentView::_OnEvent(BMessage* event)
 		case R5_EV_CONSOLE:
 		{
 			static const char* kLevels[] = { "log", "info", "warning", "error" };
+			int32 level = a >= 0 && a <= 3 ? a : 0;
 			BString line("console ");
-			line << kLevels[a >= 0 && a <= 3 ? a : 0] << ": " << text;
+			line << kLevels[level] << ": " << text;
 			aomi_log_add(line.String());
+			// Kept for the console panel: the last 500 lines of this page.
+			if (fConsoleCount >= 500) {
+				fConsole.RemoveData("level", 0);
+				fConsole.RemoveData("text", 0);
+				fConsoleCount--;
+			}
+			fConsole.AddInt32("level", level);
+			fConsole.AddString("text", text);
+			fConsoleCount++;
+			BMessage message(AOMI_CONSOLE);
+			message.AddInt32("level", level);
+			message.AddString("text", text);
+			Report(&message);
+			break;
+		}
+		case R5_EV_MOVE_TO:
+		{
+			BMessage message(AOMI_MOVE_WANTED);
+			message.AddInt32("x", a);
+			message.AddInt32("y", b);
+			Report(&message);
+			break;
+		}
+		case R5_EV_RESIZE_TO:
+		{
+			BMessage message(AOMI_RESIZE_WANTED);
+			message.AddInt32("width", a);
+			message.AddInt32("height", b);
+			Report(&message);
 			break;
 		}
 		case R5_EV_EXTERNAL:
@@ -1915,6 +2036,18 @@ BServoContentView::_OnEvent(BMessage* event)
 			break;
 		}
 		case R5_EV_DIALOG:
+			if (a == kDialogProtocol) {
+				// The window asks (it knows whether it is private) and
+				// answers with AnswerControl().
+				BMessage message(AOMI_PROTOCOL_HANDLER);
+				message.AddString("scheme", text);
+				message.AddString("url", url);
+				message.AddBool("register", b != 0);
+				message.AddInt64("control", event->GetInt64("control", 0));
+				if (Report(&message) != B_OK)
+					AnswerControl(event->GetInt64("control", 0), false);
+				break;
+			}
 			_Report(AOMI_DIALOG, NULL, text, 0, a, b, c);
 			if (a == AOMI_DIALOG_PERMISSION) {
 				// Denied by the engine already: Servo on R5 has no camera,
@@ -1937,3 +2070,113 @@ BServoContentView::_OnEvent(BMessage* event)
 			break;
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+
+status_t
+BServoContentView::AnswerControl(int64 control, bool accept)
+{
+	if (fTab == NULL)
+		return B_NO_INIT;
+	BMessage reply(kEngAnswer);
+	reply.AddPointer("tab", fTab);
+	reply.AddInt64("control", control);
+	reply.AddBool("accept", accept);
+	reply.AddInt32("value", -1);
+	reply.AddPointer("answer", NULL);
+	return sEngineMessenger.SendMessage(&reply);
+}
+
+
+// The part of the screen windows may use: the screen without the Deskbar
+// when it lies along an edge. Asked again at most every two seconds.
+static BRect
+usable_screen(const BRect& screen)
+{
+	static BLocker lock("aomi deskbar");
+	static bigtime_t asked = 0;
+	static BRect bar;
+	static deskbar_location where = B_DESKBAR_BOTTOM;
+	BAutolock locker(lock);
+	if (system_time() - asked > 2000000) {
+		BDeskbar deskbar;
+		bar = deskbar.Frame();
+		where = deskbar.Location();
+		asked = system_time();
+	}
+	BRect usable(screen);
+	if (!bar.IsValid() || !bar.Intersects(screen))
+		return usable;
+	switch (where) {
+		case B_DESKBAR_TOP:
+			usable.top = bar.bottom + 1;
+			break;
+		case B_DESKBAR_BOTTOM:
+			usable.bottom = bar.top - 1;
+			break;
+		case B_DESKBAR_LEFT_TOP:
+		case B_DESKBAR_LEFT_BOTTOM:
+			usable.left = bar.right + 1;
+			break;
+		case B_DESKBAR_RIGHT_TOP:
+		case B_DESKBAR_RIGHT_BOTTOM:
+			usable.right = bar.left - 1;
+			break;
+	}
+	return usable.IsValid() ? usable : screen;
+}
+
+
+status_t
+BServoContentView::UpdateScreen()
+{
+	if (fTab == NULL || Window() == NULL)
+		return B_NO_INIT;
+	if (sApi.set_screen == NULL)
+		return B_NOT_SUPPORTED;
+	BScreen screen(Window());
+	if (!screen.IsValid())
+		return B_ERROR;
+	BRect frame = screen.Frame();
+	BMessage call(kEngCall);
+	call.AddPointer("tab", fTab);
+	call.AddInt32("op", kOpScreen);
+	call.AddRect("screen", frame);
+	call.AddRect("usable", usable_screen(frame));
+	call.AddRect("window", Window()->DecoratorFrame());
+	return sEngineMessenger.SendMessage(&call);
+}
+
+
+status_t
+BServoContentView::GetScreenshot(BBitmap** bitmap)
+{
+	if (bitmap == NULL)
+		return B_BAD_VALUE;
+	*bitmap = NULL;
+	if (fTab == NULL || !fTab->lock.Lock())
+		return B_NO_INIT;
+	if (fTab->frame != NULL)
+		*bitmap = new(std::nothrow) BBitmap(fTab->frame);
+	fTab->lock.Unlock();
+	if (*bitmap != NULL && (*bitmap)->InitCheck() != B_OK) {
+		delete *bitmap;
+		*bitmap = NULL;
+	}
+	return *bitmap != NULL ? B_OK : B_ERROR;
+}
+
+
+status_t
+BServoContentView::GetConsole(BMessage* lines)
+{
+	if (lines == NULL)
+		return B_BAD_VALUE;
+	*lines = fConsole;
+	return B_OK;
+}
+
+// SPDX-SnippetEnd
