@@ -1361,6 +1361,25 @@ The class has a private data pointer and `_reserved[8]`; new calls go at the end
 
 The kernel side is private: `_kern_r5_set_power_profile()` (uid 0 only; the power service) and `_kern_r5_get_power_info()` in `<syscalls.h>`, with `<r5_power_profile.h>`, and version 2 of the cpufreq module interface (`cpufreq_module_info_v2` in `<cpufreq.h>`, a name ending in `/v2`). The existing `cpufreq_module_info` did not change.
 
+### Sensors and GPU activity: `<SensorRoster.h>`
+
+Added 13 Dec 2026 (`docs/design/GPU-SENSORS.md`, #4716), in the same library, header `<SensorRoster.h>` (`headers/os/app`). Every call is at the end; nothing that shipped changed. Reading needs no service and no rights, and works in Safe mode. A program that reads the sensors never opens a GPU render node, so a reading costs no GPU address space and does not count against the open limit.
+
+| Call | What it does |
+|---|---|
+| `r5_get_next_sensor_info(int32* cookie, r5_sensor_info*)` | One sensor per call, as `get_next_team_info()`: GPUs first (`/dev/sensors/gpu/<driver>/<n>`), then the processor (`amd_thermal`, `pch_thermal`), then ACPI zones and `/dev/sensor`. `B_BAD_VALUE` when there are no more. A sensor that does not answer is skipped. Each call lists the sensors again; a program that reads many uses the class |
+| `r5_sensor_info` | `device`, `label` (fixed English: "GPU", "GPU hot spot", "GPU memory", "GPU clock", "GPU memory clock", "GPU load", "CPU", or the ACPI zone's name), `source` (`B_SENSOR_SOURCE_GPU`, `_CPU`, `_ZONE`), `kind` (`B_SENSOR_TEMPERATURE`, `_TEMPERATURE_HOT_SPOT`, `_TEMPERATURE_MEMORY` in milli-°C; `B_SENSOR_CLOCK`, `_MEMORY_CLOCK` in kHz; `B_SENSOR_LOAD` in per mille), `index` (which GPU, CPU or zone), `throttle` (GPU only: `B_SENSOR_THROTTLE_THERMAL`, `_POWER`, `_CURRENT`, `_OTHER`), `value`, `time` |
+| `r5_get_gpu_activity(int32 gpu, r5_gpu_activity_info*)` | One GPU: `flags` (`B_GPU_ACCELERATED` when the GPU passed its checks and draws), PCI `vendor` and `device`, the card's `name`, `node`, dedicated memory (`vram_total`, `vram_used`) and shared memory (`shared_total`, `shared_used`, the GART) in bytes, and up to `B_GPU_MAX_ENGINES` engines: `engine` (`B_GPU_ENGINE_3D`, `_COMPUTE`, `_COPY`, `_VIDEO_DECODE`, `_VIDEO_ENCODE`), `flags` (`B_GPU_ENGINE_MEASURED`: `busy_ns` is R5's own count of its jobs; `B_GPU_ENGINE_FIRMWARE`: `percent_x100` is the firmware's figure), `busy_ns` (rises only; load is its rise between two readings), `percent_x100` (-1 when there is none) |
+| `r5_get_next_gpu_client_info(int32 gpu, int32* cookie, r5_gpu_client_info*)` | One team that has the GPU open per call: `team`, `uid`, `files` (open render-node files), `busy_ns[engine - 1]` (the team's own jobs, rising), `vram_bytes` and `shared_bytes` (buffers the team made; a shared buffer counts for its maker) |
+| `BSensorRoster()`, `InitCheck()` | Takes the list of sensors and GPUs once and keeps their nodes open, so a graph reads each value without searching again |
+| `CountSensors()`, `GetSensorInfo(index, r5_sensor_info*)` | The sensors of that list, read again on every call |
+| `CountGPUs()`, `GetGPUActivity(gpu, r5_gpu_activity_info*)`, `GetNextGPUClient(gpu, int32* cookie, r5_gpu_client_info*)` | The same as the C calls, on the kept nodes |
+| `static StartWatching(BMessenger)`, `static StopWatching(BMessenger)` | `kMsgSensorChanged` (`'r5sn'`) with int32 `"change"`: `B_SENSOR_THROTTLE_CHANGED` (int32 `"index"`, the GPU, and uint32 `"throttle"`) or `B_SENSOR_LIST_CHANGED`. The power service reads once a second while someone watches. There is no message for a new temperature: a graph reads the value. `B_NO_INIT` without the service (Safe mode) |
+
+The C calls take the struct's size (the macros pass `sizeof`), so a struct can grow at the end. The numbers of the kinds, engines and throttle flags are the kernel's (`r5_gpu.h`) and never change. The class has a private data pointer and `_reserved[8]`. Users: ActivityMonitor (one temperature line per sensor and the GPU lines), ProcessController (a GPU bar per team), Settings › Information (the GPU temperature in the graphics line).
+
+The kernel side is private: three calls on the GPU interface (`R5_GPU_GET_SENSORS`, `R5_GPU_GET_ACTIVITY`, `R5_GPU_GET_CLIENTS`, `docs/GPU-ARCHITECTURE.md`), answered by the read-only sensor node `/dev/sensors/gpu/<driver>/<n>`. The processor and ACPI temperatures come from the text Haiku's thermal drivers return on `read()`.
+
 ## Online accounts
 
 Added 9 Dec 2026 (API approved by the owner that day; `docs/design/MAIL.md`, "Online Accounts Kit"). `libr5online.so`, header `<OnlineAccounts.h>` (installed in `headers/os/net`), namespace `BOnlineKit`, source `distro/online`, MIT. Both images. One sign-in per online account for Settings, `mail_daemon` and later the Cloud Kit.
