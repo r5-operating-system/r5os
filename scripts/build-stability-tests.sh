@@ -50,6 +50,9 @@
 #                                  scripts/utime-ctime-guest.sh)
 #   sudo_shell_test                sudo -s in a pseudo terminal (#5200;
 #                                  root; scripts/sudo-shell-guest.sh)
+#   roundeven_test                 roundeven() and its float and long
+#                                  double forms (GitHub #3382,
+#                                  scripts/roundeven-guest.sh)
 #   pread_espipe_test              pread and pwrite on a socket or pipe
 #                                  fail with ESPIPE (GitHub #3293,
 #                                  scripts/pread-espipe-guest.sh)
@@ -137,6 +140,9 @@ mkdir -p "$OUT"
 	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5admin.so | head -1)")" \
 	-L"$(dirname "$(find "$LIBS" -name libr5security.so | head -1)")" \
 	-lbe -lr5admin -lr5security
+"$CXX" -O2 -Wall -o "$OUT/roundeven_test" \
+	"$WIN/distro/tests/kernel/roundeven_test.cpp" \
+	-L"$LIBS/system/libroot" -lroot
 "$CXX" -O2 -Wall -o "$OUT/pread_espipe_test" \
 	"$WIN/distro/tests/kernel/pread_espipe_test.cpp" \
 	-L"$LIBS/system/libnetwork" -lnetwork
