@@ -72,6 +72,15 @@ Addon settings_deskbar :
 	: $(r5SettingsLibs)
 	;
 
+# Tracker's preferences (#4984). Links libtracker for Tracker's own Disk
+# mount and Network shares panels and reads TrackerDefaults.h; the other
+# values go to the running Tracker as a message.
+Addon settings_tracker :
+	TrackerModule.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs) tracker
+	;
+
 Addon settings_theme :
 	ThemeModule.cpp
 	ColorsView.cpp
@@ -296,6 +305,7 @@ rule R5SettingsPageCatalog name : sources
 
 R5SettingsPageCatalog settings_wallpaper : WallpaperModule.cpp ;
 R5SettingsPageCatalog settings_deskbar : DeskbarModule.cpp ;
+R5SettingsPageCatalog settings_tracker : TrackerModule.cpp ;
 R5SettingsPageCatalog settings_theme : ThemeModule.cpp ColorsView.cpp Colors.cpp ;
 R5SettingsPageCatalog settings_notifications : NotificationsModule.cpp ;
 R5SettingsPageCatalog settings_virtualmemory : VirtualMemoryModule.cpp ;

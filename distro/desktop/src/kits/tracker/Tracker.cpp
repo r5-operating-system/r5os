@@ -129,6 +129,11 @@ namespace BPrivate {
 // SPDX-License-Identifier: MIT
 #include "MountServerRequest.h"
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5UI.h>
+// SPDX-SnippetEnd
 #include "VirtualDirectoryWindow.h"
 
 
@@ -139,6 +144,23 @@ namespace BPrivate {
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 static const uint32 kMountErrorAlertClosed = 'Tmec';
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Tracker's preferences are the Settings page Tracker (owner, 13 Dec 2026),
+// as Deskbar's are the page Desktop and Deskbar. `tab` opens one of its
+// tabs ("disk-mount", "network-shares"); NULL opens the page as it was.
+static void
+open_tracker_settings(const char* tab)
+{
+	if (tab == NULL) {
+		r5_settings_open_page("tracker");
+		return;
+	}
+	const char* arguments[] = { "--page", "tracker", "--tab", tab, NULL };
+	be_roster->Launch("application/x-vnd.R5OS-Settings", 4, arguments);
+}
 // SPDX-SnippetEnd
 
 
@@ -544,6 +566,181 @@ TTracker::Quit()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The Settings page Tracker (kTrackerSettingsMessage, TrackerDefaults.h).
+// Each value goes the way Tracker's own preferences window sends it
+// (SettingsViews.cpp), so every window and file panel follows at once.
+
+
+static void
+notify_bool(TTracker* tracker, uint32 what, const char* name, bool value)
+{
+	BMessage notice;
+	notice.AddBool(name, value);
+	tracker->SendNotices(what, &notice);
+}
+
+
+struct tracker_bool_setting {
+	const char*	name;
+	bool		(TrackerSettings::*get)();
+	void		(TrackerSettings::*set)(bool);
+	uint32		notice;
+		// sent with the bool under "name"; 0 for the ones handled apart
+};
+
+
+static const tracker_bool_setting kBoolSettings[] = {
+	{ "ShowDisksIcon", &TrackerSettings::ShowDisksIcon,
+		&TrackerSettings::SetShowDisksIcon, 0 },
+	{ "MountVolumesOntoDesktop", &TrackerSettings::MountVolumesOntoDesktop,
+		&TrackerSettings::SetMountVolumesOntoDesktop, 0 },
+	{ "MountSharedVolumesOntoDesktop",
+		&TrackerSettings::MountSharedVolumesOntoDesktop,
+		&TrackerSettings::SetMountSharedVolumesOntoDesktop, 0 },
+	{ "ShowFullPathInTitleBar", &TrackerSettings::ShowFullPathInTitleBar,
+		&TrackerSettings::SetShowFullPathInTitleBar, 0 },
+	{ "SingleWindowBrowse", &TrackerSettings::SingleWindowBrowse,
+		&TrackerSettings::SetSingleWindowBrowse, 0 },
+	{ "ShowNavigator", &TrackerSettings::ShowNavigator,
+		&TrackerSettings::SetShowNavigator, 0 },
+	{ "TransparentSelection", &TrackerSettings::TransparentSelection,
+		&TrackerSettings::SetTransparentSelection,
+		kTransparentSelectionChanged },
+	{ "SortFolderNamesFirst", &TrackerSettings::SortFolderNamesFirst,
+		&TrackerSettings::SetSortFolderNamesFirst,
+		kSortFolderNamesFirstChanged },
+	{ "HideDotFiles", &TrackerSettings::HideDotFiles,
+		&TrackerSettings::SetHideDotFiles, kHideDotFilesChanged },
+	{ "TypeAheadFiltering", &TrackerSettings::TypeAheadFiltering,
+		&TrackerSettings::SetTypeAheadFiltering, kTypeAheadFilteringChanged },
+	{ "GenerateImageThumbnails", &TrackerSettings::GenerateImageThumbnails,
+		&TrackerSettings::SetGenerateImageThumbnails,
+		kGenerateImageThumbnailsChanged },
+	{ "ShowFolderSizes", &TrackerSettings::ShowFolderSizes,
+		&TrackerSettings::SetShowFolderSizes, kShowFolderSizesChanged },
+	{ "AlignToGrid", &TrackerSettings::AlignToGrid,
+		&TrackerSettings::SetAlignToGrid, kAlignToGridChanged },
+	{ "AutoArrange", &TrackerSettings::AutoArrange,
+		&TrackerSettings::SetAutoArrange, kAutoArrangeChanged },
+	{ "ShowFileExtensions", &TrackerSettings::ShowFileExtensions,
+		&TrackerSettings::SetShowFileExtensions, kShowFileExtensionsChanged },
+	{ "ShowVolumeSpaceBar", &TrackerSettings::ShowVolumeSpaceBar,
+		&TrackerSettings::SetShowVolumeSpaceBar, 0 },
+};
+
+
+struct tracker_color_setting {
+	const char*	name;
+	rgb_color	(TrackerSettings::*get)();
+	void		(TrackerSettings::*set)(rgb_color);
+};
+
+
+static const tracker_color_setting kColorSettings[] = {
+	{ "UsedSpaceColor", &TrackerSettings::UsedSpaceColor,
+		&TrackerSettings::SetUsedSpaceColor },
+	{ "FreeSpaceColor", &TrackerSettings::FreeSpaceColor,
+		&TrackerSettings::SetFreeSpaceColor },
+	{ "WarningSpaceColor", &TrackerSettings::WarningSpaceColor,
+		&TrackerSettings::SetWarningSpaceColor },
+};
+
+
+static void
+apply_tracker_settings(TTracker* tracker, BMessage* message)
+{
+	TrackerSettings settings;
+	const int32 boolCount = (int32)B_COUNT_OF(kBoolSettings);
+	bool changed[B_COUNT_OF(kBoolSettings)];
+	bool anyChange = false;
+
+	for (int32 i = 0; i < boolCount; i++) {
+		bool value;
+		changed[i] = message->FindBool(kBoolSettings[i].name, &value) == B_OK
+			&& value != (settings.*kBoolSettings[i].get)();
+		if (changed[i]) {
+			(settings.*kBoolSettings[i].set)(value);
+			anyChange = true;
+		}
+	}
+
+	// Desktop: the Disks icon or the volumes, not both
+	// (DesktopSettingsView)
+	if (changed[0] && settings.ShowDisksIcon())
+		settings.SetMountVolumesOntoDesktop(false);
+	else if (changed[1] && settings.MountVolumesOntoDesktop())
+		settings.SetShowDisksIcon(false);
+	// the navigator is only there with single window navigation
+	// (WindowsSettingsView)
+	if (changed[4] && !settings.SingleWindowBrowse())
+		settings.SetShowNavigator(false);
+
+	bool colorChange = false;
+	for (int32 i = 0; i < (int32)B_COUNT_OF(kColorSettings); i++) {
+		rgb_color color;
+		if (message->FindColor(kColorSettings[i].name, &color) != B_OK)
+			continue;
+		color.alpha = kDefaultSpaceBarAlpha;
+			// as SpaceBarSettingsView stores it
+		if (color != (settings.*kColorSettings[i].get)()) {
+			(settings.*kColorSettings[i].set)(color);
+			colorChange = true;
+		}
+	}
+
+	if (changed[0] || changed[1] || changed[2]) {
+		BMessage notice;
+		notice.AddBool("ShowDisksIcon", settings.ShowDisksIcon());
+		notice.AddBool("MountVolumesOntoDesktop",
+			settings.MountVolumesOntoDesktop());
+		notice.AddBool("MountSharedVolumesOntoDesktop",
+			settings.MountSharedVolumesOntoDesktop());
+		tracker->SendNotices(kVolumesOnDesktopChanged, &notice);
+		tracker->SendNotices(kDesktopIntegrationChanged, &notice);
+	}
+	if (changed[3])
+		tracker->SendNotices(kWindowsShowFullPathChanged);
+	if (changed[4] || changed[5])
+		tracker->SendNotices(kShowNavigatorChanged);
+	if (changed[4])
+		tracker->SendNotices(kSingleWindowBrowseChanged);
+	for (int32 i = 0; i < boolCount; i++) {
+		if (changed[i] && kBoolSettings[i].notice != 0) {
+			notify_bool(tracker, kBoolSettings[i].notice,
+				kBoolSettings[i].name, (settings.*kBoolSettings[i].get)());
+		}
+	}
+	if (changed[boolCount - 1] || colorChange) {
+		// the space bars, as kShowVolumeSpaceBar and kSpaceBarColorChanged
+		notify_bool(tracker, kShowVolumeSpaceBar, "ShowVolumeSpaceBar",
+			settings.ShowVolumeSpaceBar());
+		if (colorChange)
+			tracker->SendNotices(kSpaceBarColorChanged);
+		gPeriodicUpdatePoses.DoPeriodicUpdate(true);
+	}
+
+	if (anyChange || colorChange)
+		settings.SaveSettings(false);
+
+	if (message->IsSourceWaiting()) {
+		BMessage reply(B_REPLY);
+		for (int32 i = 0; i < boolCount; i++) {
+			reply.AddBool(kBoolSettings[i].name,
+				(settings.*kBoolSettings[i].get)());
+		}
+		for (int32 i = 0; i < (int32)B_COUNT_OF(kColorSettings); i++) {
+			reply.AddColor(kColorSettings[i].name,
+				(settings.*kColorSettings[i].get)());
+		}
+		message->SendReply(&reply);
+	}
+}
+// SPDX-SnippetEnd
+
+
 void
 TTracker::MessageReceived(BMessage* message)
 {
@@ -709,11 +906,8 @@ TTracker::MessageReceived(BMessage* message)
 		}
 
 		case kMountErrorAlertClosed:
-			if (message->GetInt32("which", 1) == 0) {
-				ShowSettingsWindow();
-				fSettingsWindow->ShowPage(
-					TrackerSettingsWindow::kNetworkSharesSettings);
-			}
+			if (message->GetInt32("which", 1) == 0)
+				open_tracker_settings("network-shares");
 			break;
 // SPDX-SnippetEnd
 
@@ -726,9 +920,11 @@ TTracker::MessageReceived(BMessage* message)
 		}
 
 		case kRunAutomounterSettings:
-			ShowSettingsWindow();
-			fSettingsWindow->ShowPage(
-				TrackerSettingsWindow::kAutomountSettings);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			open_tracker_settings("disk-mount");
+// SPDX-SnippetEnd
 			break;
 
 		case kShowSettingsWindow:
@@ -870,6 +1066,14 @@ TTracker::MessageReceived(BMessage* message)
 		default:
 			_inherited::MessageReceived(message);
 			break;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kTrackerSettingsMessage:
+			apply_tracker_settings(this, message);
+			break;
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -1963,19 +2167,13 @@ TTracker::CloseParent(node_ref parent)
 void
 TTracker::ShowSettingsWindow()
 {
-	if (fSettingsWindow == NULL) {
-		fSettingsWindow = new TrackerSettingsWindow();
-		fSettingsWindow->Show();
-	} else {
-		if (fSettingsWindow->Lock()) {
-			if (fSettingsWindow->IsHidden())
-				fSettingsWindow->Show();
-			else
-				fSettingsWindow->Activate();
-
-			fSettingsWindow->Unlock();
-		}
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the Settings page Tracker; TrackerSettingsWindow stays in the
+	// library but is no longer opened
+	open_tracker_settings(NULL);
+// SPDX-SnippetEnd
 }
 
 

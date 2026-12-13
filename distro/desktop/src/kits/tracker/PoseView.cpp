@@ -1088,6 +1088,7 @@ BPoseView::DetachedFromWindow()
 		// #4935, G6: the watchers AttachedToWindow() started
 		tracker->StopWatching(this, kAlignToGridChanged);
 		tracker->StopWatching(this, kAutoArrangeChanged);
+		tracker->StopWatching(this, kShowFileExtensionsChanged);
 // SPDX-SnippetEnd
 		tracker->Unlock();
 	}
@@ -1206,6 +1207,7 @@ BPoseView::AttachedToWindow()
 // SPDX-License-Identifier: MIT
 		tracker->StartWatching(this, kAlignToGridChanged);
 		tracker->StartWatching(this, kAutoArrangeChanged);
+		tracker->StartWatching(this, kShowFileExtensionsChanged);
 // SPDX-SnippetEnd
 		tracker->Unlock();
 	}
@@ -3256,6 +3258,23 @@ BPoseView::MessageReceived(BMessage* message)
 						if (message->FindBool("AutoArrange", &arrange) == B_OK)
 							TrackerSettings().SetAutoArrange(arrange);
 						_ArrangeSoon();
+						break;
+					}
+
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					case kShowFileExtensionsChanged:
+					{
+						// every name is read again, also in a file panel of
+						// another program, which keeps its own copy (#4984)
+						bool show;
+						if (message->FindBool("ShowFileExtensions", &show)
+								== B_OK) {
+							TrackerSettings().SetShowFileExtensions(show);
+						}
+						Refresh();
 						break;
 					}
 
