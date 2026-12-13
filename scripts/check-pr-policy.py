@@ -36,7 +36,10 @@ Checks:
 	                not its HVIF bytes (binary, 0x.. array or rdef hex) and
 	                not its drawing coordinates. R5Pebble.h, the About R5
 	                program icon and the Settings program icon must hold
-	                those bytes exactly. Every file of distro/ is read, not
+	                those bytes exactly. R5Pebble3D.h, the stone of the demo
+	                WavePebble 3D, must hold the hashes of
+	                r5-pebble-3d.json and of its own body that the
+	                generator wrote. Every file of distro/ is read, not
 	                only the changed ones.
 	license-info    Settings > About R5 > License info lists what R5 ships
 	                (owner, 10 Dec 2026): every "###" section of
@@ -68,6 +71,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import hashlib
 import importlib.util
 import os
 import pathlib
@@ -636,6 +640,12 @@ PEBBLE_SOURCE = "distro/artwork/r5-symbol.hvif"
 PEBBLE_HEADER = "distro/desktop/headers/private/interface/R5Pebble.h"
 PEBBLE_ABOUT_RDEF = "distro/rest/src/apps/aboutsystem/AboutSystem.rdef"
 PEBBLE_SETTINGS_RDEF = "distro/settings/Settings.rdef"
+# The stone of the demo WavePebble 3D (docs/design/PEBBLE-3D.md): written by
+# the generator from the same mesh as the JSON. Its comment holds the sha256
+# of that JSON and of its own body, so a header edited by hand fails.
+PEBBLE_3D_HEADER = "distro/desktop/headers/private/interface/R5Pebble3D.h"
+PEBBLE_3D_JSON = "distro/artwork/r5-pebble-3d.json"
+PEBBLE_3D_BODY_START = b"#ifndef _R5_PEBBLE_3D_H\n"
 # The artwork itself: the master SVG, the HVIF, the brand kit, the splash.
 PEBBLE_ARTWORK_DIR = "distro/artwork/"
 PEBBLE_EXTENSIONS = {
@@ -741,6 +751,25 @@ def pebble_hex_forms(data: bytes, path: str) -> list[str]:
 	return forms
 
 
+def pebble_3d_problem(blobs: Blobs, head: str, data: bytes) -> str:
+	"""Why R5Pebble3D.h is not what the generator wrote, or ''."""
+	data = data.replace(b"\r\n", b"\n")
+	start = data.find(PEBBLE_3D_BODY_START)
+	json_hash = re.search(rb"json sha256 ([0-9a-f]{64})", data[:max(start, 0)])
+	body_hash = re.search(rb"body sha256 ([0-9a-f]{64})", data[:max(start, 0)])
+	if start < 0 or json_hash is None or body_hash is None:
+		return "has no generator hashes"
+	if hashlib.sha256(data[start:]).hexdigest() != body_hash.group(1).decode():
+		return "was changed by hand"
+	stone = blobs.get(head, PEBBLE_3D_JSON)
+	if stone is None:
+		return f"has no {PEBBLE_3D_JSON} to come from"
+	stone = stone.replace(b"\r\n", b"\n")
+	if hashlib.sha256(stone).hexdigest() != json_hash.group(1).decode():
+		return f"does not match {PEBBLE_3D_JSON}"
+	return ""
+
+
 def check_pebble(report: Report, blobs: Blobs, head: str) -> None:
 	name = "pebble-one-source"
 	source = blobs.get(head, PEBBLE_SOURCE)
@@ -776,6 +805,12 @@ def check_pebble(report: Report, blobs: Blobs, head: str) -> None:
 		if data is None:
 			continue
 		report.count(name)
+		if path == PEBBLE_3D_HEADER:
+			problem = pebble_3d_problem(blobs, head, data)
+			if problem:
+				report.add("FAIL", name, path, 0, problem + "; it is written by "
+					"scripts/generate-r5-artwork.py --install")
+			continue
 		forms = pebble_hex_forms(data, path)
 		if path in exact:
 			if not any(source_hex == form or (path == PEBBLE_ABOUT_RDEF
