@@ -3344,8 +3344,8 @@ save_machine_clock(const BMessage* request)
 }
 
 
-status_t
-handle_admin_message(BMessage* request, BMessage& reply)
+static status_t
+handle_admin_message_fields(BMessage* request, BMessage& reply)
 {
 	reply.MakeEmpty();
 	if (request == NULL)
@@ -3736,6 +3736,22 @@ handle_admin_message(BMessage* request, BMessage& reply)
 	if (status != B_OK && error.Length() > 0)
 		reply.AddString("text", error.String());
 	reply.AddInt32("error", status == B_OK ? B_OK : status);
+	return status;
+}
+
+
+/*!	#4702: the passwords of an admin request (create, change, unlock) are
+	wiped as soon as it is handled, on every path; the message itself lives
+	on in Login (uid 0) until its sender's reply is sent and it is freed.
+*/
+status_t
+handle_admin_message(BMessage* request, BMessage& reply)
+{
+	status_t status = handle_admin_message_fields(request, reply);
+	if (request != NULL) {
+		BSecurityKit::BSecureBuffer::WipeMessageField(*request, "password");
+		BSecurityKit::BSecureBuffer::WipeMessageField(*request, "current");
+	}
 	return status;
 }
 
