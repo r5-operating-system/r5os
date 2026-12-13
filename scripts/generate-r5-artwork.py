@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import math
 import pathlib
 import struct
 import re
@@ -863,6 +864,160 @@ def render_symbol_hvif() -> bytes:
     return blob
 
 
+# --- The pebble as a stone, for the Pebble 3D demo (docs/design/PEBBLE-3D.md) ---
+#
+# The outline of r5-full, made thick and rounded like a smooth stone, with the
+# wave pressed into both faces. Written as a polar height grid: for angle
+# index i (0 .. angles-1, theta = 2*pi*i/angles, from +x towards +y, SVG y
+# points down) and ring j (s[j], 0 at the centre, 1 on the outline) the point
+# is centre + s[j] * rim_radius[i] * (cos theta, sin theta), at height
+# front[i][j] (towards the viewer) on the front face and back[i][j] on the
+# back. Both faces meet on the outline (s = 1, height 0). The format is
+# described in docs/design/PEBBLE-3D.md, "The mesh file".
+
+PEBBLE_3D_ANGLES = 160
+PEBBLE_3D_RINGS = 56
+PEBBLE_3D_EDGE = 10.0       # half thickness reached by the rounded edge
+PEBBLE_3D_EDGE_WIDTH = 14.0 # how far in from the outline the edge rounds
+PEBBLE_3D_DOME = 3.0        # extra half thickness in the middle
+PEBBLE_3D_WAVE_DEPTH = 3.0  # how deep the wave is pressed into each face
+PEBBLE_3D_WAVE_SOFT = (-0.5, 2.5)  # the wave's wall, as distance from its edge
+
+
+def _sample_ring(segments: list, steps: int) -> list[tuple[float, float]]:
+    points: list[tuple[float, float]] = []
+    for p0, p1, p2, p3 in segments:
+        points.extend(cubic_bezier(p0, p1, p2, p3, steps=steps))
+    return points
+
+
+def _ray_to_ring(centre: tuple[float, float], angle: float,
+        ring: list[tuple[float, float]]) -> float:
+    """Distance from the centre to the ring along a ray (the farthest hit)."""
+    dx, dy = math.cos(angle), math.sin(angle)
+    best = 0.0
+    for index, (ax, ay) in enumerate(ring):
+        bx, by = ring[(index + 1) % len(ring)]
+        ex, ey = bx - ax, by - ay
+        denominator = dx * ey - dy * ex
+        if abs(denominator) < 1e-12:
+            continue
+        wx, wy = ax - centre[0], ay - centre[1]
+        t = (wx * ey - wy * ex) / denominator
+        u = (wx * dy - wy * dx) / denominator
+        if t > 0.0 and 0.0 <= u <= 1.0:
+            best = max(best, t)
+    if best <= 0.0:
+        raise SystemExit("the pebble outline is not round about its centre")
+    return best
+
+
+def _signed_distance(x: float, y: float, ring: list[tuple[float, float]]) -> float:
+    """Distance to the ring's edge, positive inside it."""
+    inside = False
+    nearest = float("inf")
+    for index, (ax, ay) in enumerate(ring):
+        bx, by = ring[(index + 1) % len(ring)]
+        if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
+            inside = not inside
+        ex, ey = bx - ax, by - ay
+        length = ex * ex + ey * ey
+        t = 0.0 if length == 0.0 else max(0.0, min(1.0,
+            ((x - ax) * ex + (y - ay) * ey) / length))
+        px, py = ax + t * ex - x, ay + t * ey - y
+        nearest = min(nearest, px * px + py * py)
+    distance = math.sqrt(nearest)
+    return distance if inside else -distance
+
+
+def _smoothstep(edge0: float, edge1: float, value: float) -> float:
+    t = max(0.0, min(1.0, (value - edge0) / (edge1 - edge0)))
+    return t * t * (3.0 - 2.0 * t)
+
+
+def _fixed(value: float, places: int = 2) -> str:
+    text = f"{value:.{places}f}"
+    if text.startswith("-") and text.strip("-0.") == "":
+        return text[1:]
+    return text
+
+
+def pebble_3d_json() -> str:
+    rings = PEBBLE_PATHS["r5-full"]
+    if len(rings) != 2:
+        raise SystemExit("r5-full must be the pebble and the wave")
+    outline = _sample_ring(rings[0], 64)
+    wave = _sample_ring(rings[1], 32)
+    centre = (50.0, 50.0)
+    low_x = min(x for x, _ in wave) - 3.0
+    high_x = max(x for x, _ in wave) + 3.0
+    low_y = min(y for _, y in wave) - 3.0
+    high_y = max(y for _, y in wave) + 3.0
+    angles = PEBBLE_3D_ANGLES
+    s_values = [math.sin(0.5 * math.pi * j / (PEBBLE_3D_RINGS - 1))
+        for j in range(PEBBLE_3D_RINGS)]
+    rim = []
+    front = []
+    back = []
+    for i in range(angles):
+        theta = 2.0 * math.pi * i / angles
+        radius = _ray_to_ring(centre, theta, outline)
+        rim.append(radius)
+        row_front = []
+        row_back = []
+        for s in s_values:
+            inward = (1.0 - s) * radius
+            edge = min(inward / PEBBLE_3D_EDGE_WIDTH, 1.0)
+            height = PEBBLE_3D_EDGE * math.sqrt(1.0 - (1.0 - edge) ** 2)
+            height += PEBBLE_3D_DOME * (1.0 - s * s)
+            x = centre[0] + s * radius * math.cos(theta)
+            y = centre[1] + s * radius * math.sin(theta)
+            relief = 0.0
+            if low_x <= x <= high_x and low_y <= y <= high_y:
+                relief = PEBBLE_3D_WAVE_DEPTH * _smoothstep(
+                    PEBBLE_3D_WAVE_SOFT[0], PEBBLE_3D_WAVE_SOFT[1],
+                    _signed_distance(x, y, wave))
+            relief = min(relief, 0.4 * height)
+            row_front.append(height - relief)
+            row_back.append(-(height - relief))
+        front.append(row_front)
+        back.append(row_back)
+
+    def numbers(values: list[float], places: int = 2) -> str:
+        return "[" + ", ".join(_fixed(v, places) for v in values) + "]"
+
+    def points(values: list[tuple[float, float]]) -> str:
+        return "[" + ", ".join(f"[{_fixed(x)}, {_fixed(y)}]"
+            for x, y in values) + "]"
+
+    lines = [
+        "{",
+        '  "about": "The R5 wave pebble as a stone, for the Pebble 3D demo. '
+            'Written by scripts/generate-r5-artwork.py from r5-symbol.svg '
+            '(r5-full); do not edit. Format: docs/design/PEBBLE-3D.md, '
+            '\\"The mesh file\\".",',
+        '  "copyright": "2026 R5OS Contributors",',
+        '  "license": "GPL-3.0-or-later",',
+        '  "format": 1,',
+        '  "units": "SVG units, 0 to 100, y down; height towards the viewer",',
+        f'  "centre": [{_fixed(centre[0])}, {_fixed(centre[1])}],',
+        f'  "angles": {angles},',
+        f'  "s": {numbers(s_values, 5)},',
+        f'  "rim_radius": {numbers(rim, 3)},',
+        '  "front": [',
+        ",\n".join("    " + numbers(row) for row in front),
+        "  ],",
+        '  "back": [',
+        ",\n".join("    " + numbers(row) for row in back),
+        "  ],",
+        f'  "outline": {points(outline[::8])},',
+        f'  "wave": {points(wave[::4])}',
+        "}",
+        "",
+    ]
+    return "\n".join(lines)
+
+
 def _hvif_hex(hvif: bytes) -> str:
     lines = []
     for start in range(0, len(hvif), 32):
@@ -998,10 +1153,11 @@ INSTALLED_NAMES = (
     "splash_icons.png",
     "splash_icons.bgr",
     "r5-symbol.hvif",
+    "r5-pebble-3d.json",
 )
 
 
-TEXT_SUFFIXES = {".svg", ".h", ".rdef", ".txt"}
+TEXT_SUFFIXES = {".svg", ".h", ".rdef", ".txt", ".json"}
 
 
 def sha256(path: pathlib.Path) -> str:
@@ -1085,8 +1241,11 @@ def produce(artwork_dir: pathlib.Path, kit_dir: pathlib.Path, badge_path: pathli
     save_png(symbol, kit_dir / "r5-symbol.png")
     write_disk_badge((kit_dir / "r5-symbol.png").read_bytes(), badge_path)
 
+    (artwork_dir / "r5-pebble-3d.json").write_text(
+        pebble_3d_json(), encoding="utf-8", newline="\n")
+
     for name in INSTALLED_NAMES:
-        if name == "r5-symbol.svg":
+        if name in ("r5-symbol.svg", "r5-pebble-3d.json"):
             continue
         shutil.copy2(kit_dir / name, artwork_dir / name)
 
