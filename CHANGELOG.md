@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Demos: WavePebble 3D, glass R5 pebbles on Vulkan (PR #5356)
+
+- **Problem:** the design and mockup of WavePebble 3D were done (`docs/design/PEBBLE-3D.md`); the owner asked for the program, in the Demos menu.
+- **What changed:** `distro/apps/pebble3d`: the program (window, render thread, Jolt Physics 5.7.0 linked statically, Vulkan with MAILBOX, 4x MSAA on a GPU, instanced pebbles, shadows on the back wall, the pixel counter DRAWN over FPS), the shaders and their SPIR-V header, and `build-wavepebble3d.sh`, which fetches Jolt by sha256, applies the one-line `jolt-haiku.patch`, builds and packs `wavepebble3d` with a Demos link. `scripts/generate-r5-artwork.py` writes `R5Pebble3D.h`, the stone as C arrays from the same mesh as `r5-pebble-3d.json`; `check-pr-policy.py` checks its two hashes. Jolt in `THIRD_PARTY_NOTICES.md`, License info and `LICENSES/JoltPhysics-MIT.txt`.
+- **Limits:** not in the image yet: the package must be built, published (owner's OK) and listed in `distro/UserBuildConfig`. FPS reads `--` under MAILBOX until R5 reports shown presents. No program icon yet.
+- **Tested:** each source file compiles with the Haiku cross g++ (`-fsyntax-only -Wall -Wextra`, no warnings); the shaders compile with glslang 16.6.0; Jolt's thread and semaphore files compile for Haiku with the patch. Not linked, not run, no QEMU (lead's build).
 ## 2026-12-11 - Input: the pad blocker and a newly plugged touchpad follow the person on screen (#5195)
 
 - **Problem:** after #5194 the touchpads got the touchpad settings of the person on screen when that person changed, but two things still read root's `Touchpad_settings`: the pad blocker filter (`padblocker`), which read its threshold once when input_server started, and a touchpad that started later (plugged in, or woken), which read the file itself in `MouseDevice::_ControlThread()` until the next change of person.
