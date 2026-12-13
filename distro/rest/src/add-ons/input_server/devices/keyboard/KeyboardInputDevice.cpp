@@ -217,6 +217,21 @@ KeyboardDevice::UpdateSettings(uint32 opcode)
 	if (fThread < 0)
 		return B_ERROR;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A new keymap or new locks take effect now. The control thread only
+	// looks at fUpdateSettings after its next key, so a keymap that switches
+	// Num Lock on (keymap -s, Keymap's "Use") left modifiers() without it
+	// until a key was pressed (Haiku #20023). The keymap part runs under
+	// fKeymapLock, which the control thread holds while it uses the keymap
+	// and fModifiers.
+	if (opcode == B_KEY_MAP_CHANGED || opcode == B_KEY_LOCKS_CHANGED) {
+		_UpdateSettings(opcode);
+		return B_OK;
+	}
+// SPDX-SnippetEnd
+
 	// schedule updating the settings from within the control thread
 	fSettingsCommand = opcode;
 	fUpdateSettings = true;
