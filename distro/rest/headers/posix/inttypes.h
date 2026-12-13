@@ -13,12 +13,12 @@
 
 
 #include <stdint.h>
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
 /* POSIX: wchar_t "shall be defined as described in <stddef.h>". */
 #include <stddef.h>
-// SPDX-SnippetEnd
+/* SPDX-SnippetEnd */
 
 
 typedef struct {
@@ -214,12 +214,12 @@ extern imaxdiv_t	imaxdiv(intmax_t numer, intmax_t denom);
 
 extern intmax_t		strtoimax(const char *string, char **_end, int base);
 extern uintmax_t	strtoumax(const char *string, char **_end, int base);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
 extern intmax_t		wcstoimax(const wchar_t *string, wchar_t **_end, int base);
 extern uintmax_t	wcstoumax(const wchar_t *string, wchar_t **_end, int base);
-// SPDX-SnippetEnd
+/* SPDX-SnippetEnd */
 
 #ifdef __cplusplus
 }
