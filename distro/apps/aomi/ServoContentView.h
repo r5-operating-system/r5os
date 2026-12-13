@@ -18,6 +18,7 @@
 #include <Message.h>
 
 
+class BScrollBar;
 struct ServoTab;
 
 
@@ -109,6 +110,9 @@ private:
 									float value = 0, bool on = false,
 									int32 width = 0, int32 height = 0);
 			void				_Input(const BMessage* event, BPoint where);
+			void				_LayoutPage();
+			void				_OnScroll(const char* text);
+			void				_ScrollBarMoved();
 			void				_OnEvent(BMessage* event);
 			void				_AskControl(int32 kind, const char* text,
 									BPoint where, int64 control);
@@ -139,6 +143,13 @@ private:
 			// The page's console lines (GetConsole()), the newest last.
 			BMessage			fConsole;
 			int32				fConsoleCount;
+			// Servo draws no scrollbars; these follow R5_EV_SCROLL (CSS
+			// pixels) and scroll the page with r5_servo_scroll_to().
+			BScrollBar*			fVScroll;
+			BScrollBar*			fHScroll;
+			bool				fSettingBars;
+
+	friend class PageScrollBar;
 };
 
 

@@ -1,0 +1,214 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# QEMU check that a page scrolls in Aomi, with the keys, the wheel and the
+# scroll bar, and that the scroll bar is there. The guest side, run as the
+# signed-in person from the UserBootscript:
+#
+#   TRTEST_GUEST=scripts/aomi-scroll-guest.sh \
+#     scripts/qemu-tracker-cleanup.py IMAGE OUT
+#
+# The page is made here: 200 numbered lines, and a script that writes
+# window.scrollY into the title every 200 ms ("y=123"), so the window title
+# says how far the page is scrolled. Real input goes to the host as a line
+# on the serial port, which it sends with QEMU's tablet and keyboard:
+# "click X Y", "drag X1 Y1 X2 Y2", "key QCODE", "wheel X Y N" (N notches,
+# positive is down). Every result is one line
+# "trtest: <pr> PASS|FAIL|INFO <what>" on the serial port and in
+# OUT/notes.txt; "trtest: shot <name>" asks for a screendump.
+
+# Under the harness PATH is a shell variable but not exported, so timeout
+# and every other child that searches PATH found nothing. Exported here;
+# commands under timeout also use their full path.
+PATH=/boot/system/bin:/bin:/boot/system/apps:/boot/system/preferences:$PATH
+export PATH
+pr=5428
+out=/boot/home/users/user/trtest-out
+h=/boot/home/users/user
+mkdir -p "$out"
+say() { echo "trtest: $*" > /dev/dprintf 2> /dev/null; }
+note() { echo "$*" >> "$out/notes.txt"; }
+shot() { sleep 2; say "shot $1"; sleep 4; }
+result() { say "$*"; note "$*"; }
+pass() { result "$pr PASS $1"; }
+fail() { result "$pr FAIL $1"; }
+info() { result "$pr INFO $1"; }
+
+hh() { timeout 5 /bin/hey "$@"; }
+sig=application/x-vnd.R5-Aomi
+# frame SPECIFIER...: "left top right bottom" in whole pixels, in the
+# coordinates of the parent (the screen for a window)
+frame() {
+	hh "$sig" get Frame of "$@" 2> /dev/null \
+		| sed -n 's/.*BRect(\([^)]*\)).*/\1/p' | tr -d ',' \
+		| sed 's/[a-z]*://g; s/[.][0-9]*//g' | head -1
+}
+windows() {
+	n=$(hh -o "$sig" count Window 2> /dev/null | head -1)
+	case "$n" in ''|*[!0-9]*) echo 0;; *) echo "$n";; esac
+}
+# win_of VIEWNAME: the index of the window that has that view
+win_of() {
+	c=$(windows); i=0
+	while [ "$i" -lt "$c" ]; do
+		hh -s "$sig" get Frame of View "$1" of Window $i > /dev/null 2>&1 \
+			&& { echo $i; return 0; }
+		i=$((i + 1))
+	done
+	return 1
+}
+# scrolled: the page's scrollY from the window title ("y=123 – Aomi"), or
+# "none" while the title does not say it yet
+scrolled() {
+	t=$(hh -o "$sig" get Title of Window "$w" 2> /dev/null | head -1)
+	y=$(echo "$t" | sed -n 's/^y=\([0-9][0-9]*\).*/\1/p')
+	echo "${y:-none}"
+}
+# settle: wait for the title to stop changing (a smooth scroll ends)
+settle() {
+	last=x; k=0
+	while [ $k -lt 10 ]; do
+		sleep 1
+		now=$(scrolled)
+		[ "$now" = "$last" ] && break
+		last=$now; k=$((k + 1))
+	done
+	scrolled
+}
+
+say start
+sleep 5
+
+page=$h/scroll-test.html
+{
+	echo '<!DOCTYPE html><html><head><meta charset="utf-8"><title>y=0</title>'
+	echo '<style>body{font:16px sans-serif;margin:8px}p{margin:0;height:24px}</style>'
+	echo '</head><body>'
+	n=1
+	while [ $n -le 200 ]; do
+		echo "<p>Line $n</p>"
+		n=$((n + 1))
+	done
+	echo '<script>setInterval(function () {'
+	echo ' document.title = "y=" + Math.round(window.scrollY); }, 200);</script>'
+	echo '</body></html>'
+} > "$page"
+
+export R5_SERVO_DEBUG=1
+export AOMI_LOG=$out/aomi-events.log
+rm -f "$AOMI_LOG"
+/boot/system/apps/Aomi "file://$page" > "$out/aomi.txt" 2>&1 &
+
+k=0
+while [ $k -lt 120 ]; do
+	w=$(win_of pages) && [ "$(scrolled)" != none ] && break
+	sleep 1; k=$((k + 1))
+done
+if [ -z "$w" ] || [ "$(scrolled)" = none ]; then
+	fail "Aomi did not show the test page (title $(hh -o "$sig" get Title of Window 0 2> /dev/null | head -1))"
+	shot no-page
+	say done
+	exit 0
+fi
+hh "$sig" set Active of Window "$w" to true > /dev/null 2>&1
+sleep 3
+
+set -- $(frame Window "$w")
+wl=$1; wt=$2
+set -- $(frame View pages of Window "$w")
+pl=$((wl + $1)); pt=$((wt + $2)); pr_=$((wl + $3)); pb=$((wt + $4))
+cx=$(((pl + pr_) / 2 - 40)); cy=$(((pt + pb) / 2))
+note "window $w at $wl,$wt; page $pl,$pt to $pr_,$pb"
+shot top
+
+# The page gets the keys after a click into it (a line, not a link).
+say "click $cx $cy"
+sleep 2
+y0=$(settle)
+info "start at y=$y0"
+
+# 1. The keys: Page Down twice, then End and Home.
+say "key pgdn"; sleep 1; say "key pgdn"
+y1=$(settle)
+if [ "$y1" != none ] && [ "$y1" -gt "$y0" ]; then
+	pass "Page Down scrolls the page ($y0 -> $y1)"
+else
+	fail "Page Down does not scroll the page ($y0 -> $y1)"
+fi
+shot keys
+say "key end"
+ye=$(settle)
+if [ "$ye" != none ] && [ "$ye" -gt "$y1" ]; then
+	pass "End goes to the end ($ye)"
+else
+	fail "End does not go to the end ($y1 -> $ye)"
+fi
+say "key home"
+yh=$(settle)
+if [ "$yh" = 0 ]; then
+	pass "Home goes back to the top"
+else
+	fail "Home does not go back to the top ($ye -> $yh)"
+fi
+say "key down"
+yd=$(settle)
+if [ "$yd" != none ] && [ "$yd" -gt "$yh" ]; then
+	pass "Down arrow scrolls ($yh -> $yd)"
+else
+	fail "Down arrow does not scroll ($yh -> $yd)"
+fi
+
+# 2. The wheel: five notches down over the page.
+say "wheel $cx $cy 5"
+yw=$(settle)
+if [ "$yw" != none ] && [ "$yw" -gt "$yd" ]; then
+	pass "the wheel scrolls the page ($yd -> $yw)"
+else
+	fail "the wheel does not scroll the page ($yd -> $yw)"
+fi
+shot wheel
+say "wheel $cx $cy -5"
+yu=$(settle)
+if [ "$yu" != none ] && [ "$yu" -lt "$yw" ]; then
+	pass "the wheel scrolls back up ($yw -> $yu)"
+else
+	fail "the wheel does not scroll back up ($yw -> $yu)"
+fi
+
+# 3. The scroll bar: shown, and dragging its knob scrolls the page.
+hidden=$(hh -o "$sig" get Hidden of View "vertical scroll bar" of Window "$w" 2> /dev/null | head -1)
+if [ "$hidden" = false ]; then
+	pass "the page has a vertical scroll bar"
+	set -- $(frame View "vertical scroll bar" of View page of View pages of Window "$w")
+	bx=$((pl + ($1 + $3) / 2)); btop=$((pt + $2)); bbottom=$((pt + $4))
+	ys=$(scrolled)
+	say "drag $bx $((btop + 30)) $bx $((bbottom - 60))"
+	yb=$(settle)
+	if [ "$yb" != none ] && [ "$ys" != none ] && [ "$yb" -gt "$ys" ]; then
+		pass "dragging the scroll bar scrolls the page ($ys -> $yb)"
+	else
+		fail "dragging the scroll bar does not scroll the page ($ys -> $yb)"
+	fi
+	shot bar
+else
+	fail "the page has no vertical scroll bar (Hidden: ${hidden:-no such view})"
+fi
+hh -o "$sig" get Hidden of View "horizontal scroll bar" of Window "$w" 2> /dev/null \
+	| head -1 | grep -q true \
+	&& pass "no horizontal scroll bar on a page that fits the width" \
+	|| fail "a horizontal scroll bar on a page that fits the width"
+
+# What the engine saw (R5_SERVO_DEBUG): wheel events, what the page did
+# with them, and the scroll positions it reported.
+note "engine: $(grep -c 'r5-servo wheel ' "$out/aomi.txt") wheel events," \
+	"$(grep -c 'r5-servo wheel-handled' "$out/aomi.txt") answered," \
+	"$(grep -c 'r5-servo scroll ' "$out/aomi.txt") scroll reports"
+grep 'r5-servo wheel-handled' "$out/aomi.txt" | sort | uniq -c | head -5 \
+	| while read line; do note "  $line"; done
+grep 'r5-servo scroll ' "$out/aomi.txt" | tail -3 \
+	| while read line; do note "  $line"; done
+
+hh "$sig" quit > /dev/null 2>&1
+sleep 2
+say done
