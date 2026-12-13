@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Aomi: Wikipedia's icons draw again; CSS mask-image works (#5291)
+
+- **Problem:** in Aomi on Servo 0.9.0 the small interface icons on Wikipedia (languages, contents, toolbar) were solid black squares. Cause: Servo 0.9.0 has no CSS masking (servo/servo#41579). `layout.css.masking.enabled` is off in `stylo_static_prefs`, so `mask-image` did not parse, and layout had no mask code. Wikipedia's Vector 2022 skin gives `.vector-icon` a dark `background-color` and the per-icon `mask-image` without an `@supports` fallback, so the whole box showed. Not caused by R5's renderer.
+- **What changed:** servo-haiku r5-operating-system/servo-haiku#3 (commit `4aeda2e`, on top of `r5/servo-0.9.0`), pinned in `distro/servo/servo-haiku.ref`. Three crate patches: `stylo_static_prefs` turns masking on; `servo-layout` gives an element with `mask-image` a stacking context and clips that stacking context with a WebRender image mask of the layer (`mask-origin`, `mask-clip`, `mask-size`, `mask-position`, `mask-repeat` with the background rules; the tile size code is shared); `webrender` takes an image mask from the image's alpha instead of its red channel.
+- **Limits:** one image layer (raster or SVG), `mask-mode` alpha or match-source, one tile. Several layers (`mask-composite`), gradient masks, `luminance`, a really tiling layer and an image that cannot load (also `url(#id)` to an SVG `<mask>`) stay unmasked, as before. While the mask image loads, the element is hidden. `r5servo.sha256` still names 0.9.0-1: the lead builds the package, uploads it and moves the hash.
+- **Tested:** not built, not run. The three patches apply with `patch -p1` to the crates.io tarballs. The lead builds r5servo and checks Wikipedia in QEMU.
+
 ## 2026-12-12 - Clock and times: Information, Sendan and Device Manager follow the 12- or 24-hour setting (#5221)
 
 - **Problem:** Settings > Information ("Since 14:05 today", and an English "%d %b %Y" date), Sendan's read receipt text and the modified time in Device Manager's properties used a fixed `strftime()` and ignored the time format chosen in Locale, while the Deskbar clock follows it. Sendan's Send later field showed 24-hour and read only 24-hour times.
