@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Open and Save panels: the panel always fits on the screen (#4012)
+
+- Problem: Haiku ticket 20412. An Open or Save panel (StyledEdit, Pe, every BFilePanel) opened at the size and place it had last time. After a switch to a smaller resolution, the panel could be larger than the screen, with its title bar and its Save and Cancel buttons out of reach, so it could not be moved or closed.
+- Change: `TFilePanel::RestoreWindowState()` in `distro/desktop/src/kits/tracker/FilePanelPriv.cpp` (MIT SPDX snippet) calls `BWindow::MoveOnScreen()` after it restores the saved frame. A panel larger than the screen is made smaller, and a panel partly off the screen is moved onto it, border and title bar included. A panel that already fits keeps its place and size. Not fixed upstream (Haiku `FilePanelPriv.cpp` log ends at 2221fefb84, same restore code).
+- Limits: only the file panel; Tracker folder windows are not changed here.
+- Tested: not built (lead builds).
+
 ## 2026-12-13 - Keyboard: holding Caps Lock or Num Lock switches it once (#3402)
 
 - Problem: Haiku ticket 19127. Holding Caps Lock or Num Lock switched it on and off with every key repeat, and the keyboard light and Keymap's picture flickered with it.
