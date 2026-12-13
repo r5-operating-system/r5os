@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - MIME: new app types and icons of a standard account reach Tracker and FileTypes at once (#5350)
+
+- **Problem:** since the per-account MIME databases (9 Dec 2026), `run_update()` in `MimeRequest.cpp` (`update_mime_info()` and `create_app_meta_mime()`, which `BApplication` does at start) built its `Database` with a NULL listener and no watcher. The change was written, but the request reached the registrar with `r5:applied` and no notices, so Tracker, FileTypes and Open with kept the old type or icon until they restarted. In the QEMU runs for #5346 all 245 `create_app_meta_mime` requests of uid 1001 arrived with zero notices.
+- **What changed:** `run_update()` uses the same `NoticeCollector` and `StartWatching(registrar)` as the other local requests. Both the synchronous path and the update thread add the notices (`r5:notice`) to the request before it goes to the registrar, which forwards the `B_META_MIME_CHANGED` ones to that account's watchers, as `<mime/MimeRequest.h>` already described.
+- **Limits:** at most 64 notices per request (`kMaxNotices`, the same cap in the registrar); a recursive `update_mime_info` over a large folder can cause more, and the rest are not sent. Not built, not booted. The lead checks it in QEMU.
+- **Tested:** `scripts/check-pr-policy.py` and `scripts/check-smap.py` pass.
+
 ## 2026-12-13 - PCI: the Thunderbolt bus numbers are really written now (#5274, fix after the X1 boot)
 
 - **Problem:** the first X1 Carbon Gen 8 boot with Assist on (13 Dec 2026, stick on USB-C) still ended in "did not find any boot partitions!". The log said `05:00.0: secondary bus 0 (not assigned), now buses 06-06`, but the later scan still read 05:00.0 as 00/00/00. The numbering wrote through `PCI::WriteConfig(domain, bus, device, function, ...)`, which first looks the device up in the PCI tree. That tree is built by `_DiscoverBus()`, which runs after the numbering, so every write failed with `B_DEVICE_NOT_FOUND` and no message (the panic there is KDEBUG only). Bus 6 then read as empty, which is why the range was 06-06 instead of 06-52. The host test did not catch it because its model writes straight to config space. The same log shows that the root port 00:1d.4 still has buses 05-52 with Assist on, and that the bridge is a Titan Ridge (8086:15d3), not an Alpine Ridge as the first entry said.
