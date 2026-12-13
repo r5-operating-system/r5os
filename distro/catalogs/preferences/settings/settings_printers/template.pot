@@ -1,31 +1,427 @@
 msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-settings_printers\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
-msgctxt "Settings: Launcher pages"
-msgid "Opens the existing program in its own window."
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+msgctxt "Settings: Printers"
+msgid "print printer pdf queue ink toner paper scanner"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Printer web page"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Add a printer manually"
+msgstr ""
+
+msgctxt "TestPageView"
+msgid "Cyan"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "No printer"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Change driver…"
+msgstr ""
+
+msgctxt "JobListView"
+msgid "Processing"
+msgstr ""
+
+msgctxt "JobListView"
+msgid "{0, plural, =-1{??? pages}=1{# page}other{# pages}}"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Now:"
+msgstr ""
+
+msgctxt "TestPageView"
+msgid "Transport: %transport% %transport_address%"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Low on ink"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Default printer"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "OK"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "The print jobs could not be cancelled."
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Remove %s?"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Change"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Remove %s? %d print jobs will be cancelled."
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Certificate:"
+msgstr ""
+
+msgctxt "JobListView"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Location:"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Added"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Paused"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "The printer could not be paused or resumed."
+msgstr ""
+
+msgctxt "TestPageView"
+msgid "Test page"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Paper jam"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Stopped"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Add a printer"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Change driver"
+msgstr ""
+
+msgctxt "TestPageView"
+msgid "Blue"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "There is already a printer with that name."
+msgstr ""
+
+msgctxt "JobListView"
+msgid "Waiting"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "New certificate, not trusted:"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Print jobs"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "The test page could not be printed."
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Driver:"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Name:"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "The printer's security certificate has changed. Nothing is sent to it until you trust the new one."
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "%d %% · low"
+msgstr ""
+
+msgctxt "TestPageView"
+msgid "Magenta"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "USB"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Details…"
 msgstr ""
 
 msgctxt "Settings: Printers"
 msgid "Printers"
 msgstr ""
 
+msgctxt "TestPageView"
+msgid "Yellow"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Offline"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "A name cannot be empty or hold a /."
+msgstr ""
+
+msgctxt "TestPageView"
+msgid "Printer: %printer_name%\nDriver:  %driver%\n"
+msgstr ""
+
+msgctxt "TestPageView"
+msgid "Green"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Network"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Printing"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Cancel all"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Certificate changed"
+msgstr ""
+
 msgctxt "Settings: Printers"
 msgid "Printers and the print queue."
 msgstr ""
 
-msgctxt "Settings: Launcher pages"
-msgid "OK"
+msgctxt "Settings: Rename"
+msgid "Name:"
 msgstr ""
 
-#. Search words, separated by spaces. Keep the English words and add words in your language.
 msgctxt "Settings: Printers"
-msgid "print printer"
+msgid "Remove…"
 msgstr ""
 
-msgctxt "Settings: Launcher pages"
-msgid "Could not open %name%."
+msgctxt "Settings: Printers"
+msgid "Print test page"
 msgstr ""
 
-msgctxt "Settings: Launcher pages"
-msgid "Open"
+msgctxt "Settings: Printers"
+msgid "Address:"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Connection:"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Searching for available printers…"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "The printer could not be removed."
+msgstr ""
+
+msgctxt "JobListView"
+msgid "Completed"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "The default printer could not be set."
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Trust new certificate"
+msgstr ""
+
+msgctxt "JobListView"
+msgid "Failed"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "The driver could not be changed."
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "The printer could not be renamed."
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "The print job could not be restarted."
+msgstr ""
+
+msgctxt "JobListView"
+msgid "Unknown status"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "The print job could not be cancelled."
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "This job is already at the printer and cannot be cancelled here."
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "%s shows another security certificate than before. This happens after a firmware update or a reset, but it can also mean that someone on the network is in between. Only trust it if you expect the change."
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Pause printing"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Driver"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Printers found"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Close"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Test page"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Choose a driver"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Rename…"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "this printer needs a driver"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Before:"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Model:"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Add"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Write the address as ipp://, ipps://, lpr:// or socket://."
+msgstr ""
+
+msgctxt "TestPageView"
+msgid "Red"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "The printer I used last"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Resume printing"
+msgstr ""
+
+msgctxt "Settings: Rename"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "No printer found yet."
+msgstr ""
+
+msgctxt "JobListView"
+msgid "Restart"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "already added"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Trust"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "The printer could not be added."
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Remove"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Ready"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Trust new certificate…"
+msgstr ""
+
+msgctxt "Settings: Rename"
+msgid "Rename"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Details"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Out of paper"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Status unknown"
+msgstr ""
+
+msgctxt "TestPageView"
+msgid "Black"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Default"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Remove printer"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "The new certificate could not be trusted."
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Printer"
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Only the person who printed it, or an administrator, can cancel this job."
+msgstr ""
+
+msgctxt "Settings: Printers"
+msgid "Always use"
 msgstr ""

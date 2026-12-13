@@ -1,25 +1,28 @@
-1	english	x-vnd.R5OS-settings_deskbar	1209892668
+1	english	x-vnd.R5OS-settings_deskbar	3838787936
 Expand new applications	Settings: Desktop and Deskbar		Expand new applications
 Hide application names	Settings: Desktop and Deskbar		Hide application names
+Arrange icons automatically	Settings: Desktop and Deskbar		Arrange icons automatically
+Icon size	Settings: Desktop and Deskbar		Icon size
+Tracker always first	Settings: Desktop and Deskbar		Tracker always first
+Edit in Tracker…	Settings: Desktop and Deskbar		Edit in Tracker…
+Menu	Settings: Desktop and Deskbar		Menu
+Recent folders:	Settings: Desktop and Deskbar		Recent folders:
+Recent applications:	Settings: Desktop and Deskbar		Recent applications:
+Applications	Settings: Desktop and Deskbar		Applications
+Recent documents:	Settings: Desktop and Deskbar		Recent documents:
+Always on top	Settings: Desktop and Deskbar		Always on top
+Small	Settings: Desktop and Deskbar		Small
+Adjust desktop and Deskbar settings	Settings: Desktop and Deskbar	Fixed text (AGENTS.md): translate the meaning, keep it short	Adjust desktop and Deskbar settings
+Align icons to grid	Settings: Desktop and Deskbar		Align icons to grid
 Sort applications by name	Settings: Desktop and Deskbar		Sort applications by name
 Show application expander	Settings: Desktop and Deskbar		Show application expander
 Auto-raise	Settings: Desktop and Deskbar		Auto-raise
-Icon size	Settings: Desktop and Deskbar		Icon size
 Open Theme…	Settings: Desktop and Deskbar		Open Theme…
-deskbar desktop menu recent applications location	Settings: Desktop and Deskbar	Search words, separated by spaces. Keep the English words and add words in your language.	deskbar desktop menu recent applications location
-Menu	Settings: Desktop and Deskbar		Menu
-Edit in Tracker…	Settings: Desktop and Deskbar		Edit in Tracker…
-Tracker always first	Settings: Desktop and Deskbar		Tracker always first
-Recent applications:	Settings: Desktop and Deskbar		Recent applications:
-Recent folders:	Settings: Desktop and Deskbar		Recent folders:
+deskbar desktop menu recent applications location icons grid arrange	Settings: Desktop and Deskbar	Search words, separated by spaces. Keep the English words and add words in your language.	deskbar desktop menu recent applications location icons grid arrange
 Large	Settings: Desktop and Deskbar		Large
 Deskbar appearance (style, layout, corners, floating) is set in Theme.	Settings: Desktop and Deskbar		Deskbar appearance (style, layout, corners, floating) is set in Theme.
-Applications	Settings: Desktop and Deskbar		Applications
 Window	Settings: Desktop and Deskbar		Window
-Always on top	Settings: Desktop and Deskbar		Always on top
 Desktop and Deskbar	Settings: Desktop and Deskbar		Desktop and Deskbar
-Recent documents:	Settings: Desktop and Deskbar		Recent documents:
 Show applications	Settings: Desktop and Deskbar		Show applications
-Small	Settings: Desktop and Deskbar		Small
-Adjust desktop and Deskbar settings	Settings: Desktop and Deskbar	Fixed text (AGENTS.md): translate the meaning, keep it short	Adjust desktop and Deskbar settings
+Icons	Settings: Desktop and Deskbar		Icons
 Auto-hide	Settings: Desktop and Deskbar		Auto-hide

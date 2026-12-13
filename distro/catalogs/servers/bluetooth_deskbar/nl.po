@@ -1,34 +1,42 @@
 msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-bluetooth-deskbar\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
+#, fuzzy
 msgctxt "BluetoothDeskbar"
 msgid "Bluetooth: On"
-msgstr ""
+msgstr "Bluetooth: aan"
 
+#, fuzzy
 msgctxt "BluetoothDeskbar"
 msgid "No Bluetooth radio"
-msgstr ""
+msgstr "Geen Bluetooth-adapter"
 
+#, fuzzy
 msgctxt "BluetoothDeskbar"
 msgid "Bluetooth settings…"
-msgstr ""
+msgstr "Bluetooth-instellingen…"
 
+#, fuzzy
 msgctxt "BluetoothDeskbar"
 msgid "Turn Bluetooth on"
-msgstr ""
+msgstr "Bluetooth aanzetten"
 
+#, fuzzy
 msgctxt "BluetoothDeskbar"
 msgid "%s: battery %d%%"
-msgstr ""
+msgstr "%s: batterij %d%%"
 
+#, fuzzy
 msgctxt "BluetoothDeskbar"
 msgid "Bluetooth is not available"
-msgstr ""
+msgstr "Bluetooth is niet beschikbaar"
 
+#, fuzzy
 msgctxt "BluetoothDeskbar"
 msgid "Bluetooth: Off"
-msgstr ""
+msgstr "Bluetooth: uit"
 
+#, fuzzy
 msgctxt "BluetoothDeskbar"
 msgid "Turn Bluetooth off"
-msgstr ""
+msgstr "Bluetooth uitzetten"

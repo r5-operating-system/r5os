@@ -36,6 +36,10 @@
 #                                  scripts/admin-trust-guest.sh)
 #   boot_try_test                  the boot counter R5BootTry (root;
 #                                  docs/BOOT-TRY.md, "Test")
+#   file_panel_frame_test          a Save panel with a saved frame larger
+#                                  than the screen; where it opens
+#                                  (GitHub #4012,
+#                                  scripts/file-panel-frame-guest.sh)
 #   secret-test                    folders by reference: another
 #                                  person's folder stays closed through
 #                                  entry_refs, node_refs, queries, live
@@ -48,6 +52,9 @@
 #   utime_ctime_test               utime() and friends mark the status
 #                                  change time (GitHub #3375,
 #                                  scripts/utime-ctime-guest.sh)
+#   sigprof_threads_test           ITIMER_PROF and ITIMER_VIRTUAL signal
+#                                  the busy threads (GitHub #3706,
+#                                  scripts/sigprof-threads-guest.sh)
 #   strtod_l_test                  strtod_l(), strtof_l() and strtold_l()
 #                                  in a given locale (GitHub #3235,
 #                                  scripts/strtod-l-guest.sh)
@@ -58,6 +65,10 @@
 #   roundeven_test                 roundeven() and its float and long
 #                                  double forms (GitHub #3382,
 #                                  scripts/roundeven-guest.sh)
+#   calendar_invoke_test           one BCalendarView; where a day is and
+#                                  whether the button is still down when
+#                                  it is invoked (GitHub #3726,
+#                                  scripts/calendar-invoke-guest.sh)
 #   pread_espipe_test              pread and pwrite on a socket or pipe
 #                                  fail with ESPIPE (GitHub #3293,
 #                                  scripts/pread-espipe-guest.sh)
@@ -151,6 +162,9 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/secret-test" \
 	"$WIN/distro/tests/kernel/secret_test.cpp" \
 	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -o "$OUT/file_panel_frame_test" \
+	"$WIN/distro/tests/interface/file_panel_frame_test.cpp" \
+	-L"$LIBS/kits" -L"$LIBS/kits/tracker" -lbe -ltracker
 "$CXX" -O2 -Wall -o "$OUT/sudo_shell_test" \
 	-I"$WIN/distro/admin" -I"$WIN/distro/security" \
 	"$WIN/distro/tests/sudo/sudo_shell_test.cpp" \
@@ -160,9 +174,16 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/roundeven_test" \
 	"$WIN/distro/tests/kernel/roundeven_test.cpp" \
 	-L"$LIBS/system/libroot" -lroot
+"$CXX" -O2 -Wall -o "$OUT/calendar_invoke_test" \
+	-I"$HAIKU/headers/private/shared" \
+	"$WIN/distro/tests/interface/calendar_invoke_test.cpp" \
+	"$LIBS/kits/shared/libshared.a" -L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/pread_espipe_test" \
 	"$WIN/distro/tests/kernel/pread_espipe_test.cpp" \
 	-L"$LIBS/system/libnetwork" -lnetwork
+"$CXX" -O2 -Wall -o "$OUT/sigprof_threads_test" \
+	"$WIN/distro/tests/kernel/sigprof_threads_test.cpp" \
+	-L"$LIBS/system/libroot" -lroot
 "$CXX" -O2 -Wall -o "$OUT/ui_probe" \
 	-I"$HAIKU/headers/private/interface" \
 	"$WIN/distro/tests/app_server/ui_probe.cpp" \

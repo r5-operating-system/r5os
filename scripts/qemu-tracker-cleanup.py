@@ -136,6 +136,16 @@ class Qmp:
         time.sleep(0.3)
         self.move(x2 + 3, y2 + 3)
 
+    def double_click(self, x, y):
+        # "dclick X Y": two clicks well inside the click speed (0.5 s);
+        # two "click" lines are too far apart for a double-click
+        self.move(x, y)
+        time.sleep(0.4)
+        for down in (True, False, True, False):
+            self.call("input-send-event", events=[
+                {"type": "btn", "data": {"button": "left", "down": down}}])
+            time.sleep(0.08)
+
     def dump(self, path):
         self.call("screendump", filename=path)
         time.sleep(0.3)
@@ -310,6 +320,8 @@ def main():
                     # "hold QCODE down|up": a key held while the guest
                     # sends "move" or "click" lines (Command over a link)
                     qmp.hold(words[1], words[2] == "down")
+                elif kind == "dclick" and len(words) >= 3:
+                    qmp.double_click(float(words[1]), float(words[2]))
                 elif kind == "done":
                     result = 0
                     deadline = 0
