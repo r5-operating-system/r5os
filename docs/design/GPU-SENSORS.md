@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 # GPU sensors: one way to read GPU temperatures on every card
 
-Design, 13 Dec 2026. Nothing in it is built yet. GitHub: #4716. The owner answered questions 1 to 10 on 13 Dec 2026 (table below). The owner then added GPU activity, ActivityMonitor, its fixes and its look; questions 11 to 22 about those are open, and nothing gets built until they are answered and the owner has seen the mockup.
+Design, 13 Dec 2026. Nothing in it is built yet. GitHub: #4716. The owner answered questions 1 to 10 on 13 Dec 2026 (table below). The owner then added GPU activity, ActivityMonitor, its fixes and its look, saw the mockup and answered questions 11 to 22 the same day. Every decision is in the table below.
 
 ## In plain words
 
@@ -36,7 +36,20 @@ The second part is what the Windows Task Manager shows: how busy each part of th
 | 9 | Names the user sees | "GPU" (edge), "GPU hot spot" (junction), "GPU memory" (memory), by meaning, the same on every card | Owner, 13 Dec 2026 |
 | 10 | Clocks and load | **In the first round too:** the AMD GFX clock, memory clock and GPU load from the same SMU table, next to the temperatures and the throttle field | Owner, 13 Dec 2026 |
 
-Mockups of what the owner chose for question 6 and 9 are under "Where it shows" below.
+| 11 | Per engine or one total | One graph line per engine class the card has (3D, Compute, Copy, Video decode, Video encode) | Owner, 13 Dec 2026 |
+| 12 | Which figure when both exist | The core's measured busy time for the engines R5 drives; the firmware figure only for engines R5 does not drive | Owner, 13 Dec 2026 |
+| 13 | Sample rate | ActivityMonitor's own update interval (default 1 s); the SMU is read at most every 250 ms | Owner, 13 Dec 2026 |
+| 14 | Engines R5 does not drive | Left out of the menu until R5 submits to them | Owner, 13 Dec 2026 |
+| 15 | A buffer shared between programs | Counts for the program that made it, as Linux | Owner, 13 Dec 2026 |
+| 16 | Who sees which programs | Everyone sees every program's GPU use, as Haiku's team info | Owner, 13 Dec 2026 |
+| 17 | Where the activity calls live | `libr5power.so`, with the sensors; `BSensorRoster` gets the activity calls | Owner, 13 Dec 2026 |
+| 18 | Where per-program GPU use shows | ProcessController in Deskbar: a GPU bar per team next to CPU and memory (F7, the wording of #19475, comes along) | Owner, 13 Dec 2026 |
+| 19 | Layout | Each graph view in a `BCard`, equal cards, two columns | Owner, 13 Dec 2026 |
+| 20 | Line colours | The first line takes the accent; the others keep Haiku's per-source colours, checked in light and dark. No palette call in libr5ui | Owner, 13 Dec 2026 |
+| 21 | Glass | Glass behind the window and the menu bar in the GPU mode, the cards opaque; the plain panel without the GPU | Owner, 13 Dec 2026 |
+| 22 | Settings window | Haiku's own small settings window stays, in theme colours | Owner, 13 Dec 2026 |
+
+Mockups of what the owner chose for question 6 and 9 are under "Where it shows" below; the ActivityMonitor mockup is `docs/design/activitymonitor-mockup/index.html`.
 
 ## What exists (inventory, 13 Dec 2026)
 
@@ -430,10 +443,12 @@ No piece is drawn by hand. The two pieces without a class are the line palette (
 2. AMD SMU v12 backend, reference first against the Linux trace, all differences in one change.
 3. The C call and `BSensorRoster` in `libr5power.so`; the watch path in the power service; `docs/LIBR5.md`, R5Book (`power-kit.html`), `docs/GPU-ARCHITECTURE.md` (calls table), `docs/POWER.md` (the temperature row).
 4. The activity calls (`GET_ACTIVITY`, `GET_CLIENTS`): retire times and busy time in the core, the AMD firmware figure, the user calls.
-5. ActivityMonitor: the new sources, the fixes F1 to F5 and F8 to F11, the look (after questions 19 to 22), per-program use where question 18 says; and the Information page.
+5. ActivityMonitor: the new sources, the fixes F1 to F5 and F8 to F11, the look (decisions 19 to 22); the GPU bar per team in ProcessController with F7 (decision 18); and the Information page.
 6. Tests: QEMU (no AMD GPU) shows no GPU sensor and nothing breaks; one boot on the test hardware shows a plausible GPU value next to Linux's `sensors` on the same machine, and a throttle line under load if the chip throttles. Intel and NVIDIA have nothing to test for the temperature.
 
-## Open questions, round 2 (13 Dec 2026)
+## Round 2 questions as they were asked (13 Dec 2026)
+
+All answered by the owner on 13 Dec 2026, each with the recommended option; the answers are rows 11 to 22 of the decisions table.
 
 GPU activity:
 
