@@ -34,6 +34,31 @@ else
 fi
 while IFS= read -r line; do say "tls $line"; done < /boot/home/users/user/tls_dtor.txt
 
+# 1b. TLS memory across dlopen()/dlclose() (GitHub #4700, #5337). 3000
+# loads with four threads using TLS meanwhile, then 500 loads of a 64 KiB TLS
+# image; a crash or hang gets 180 s.
+if [ -x "$T/tls_leak_test" ]; then
+	"$T/tls_leak_test" 3000 500 > /boot/home/users/user/tls_leak.txt 2>&1 &
+	LEAK_PID=$!
+	i=0
+	while kill -0 "$LEAK_PID" 2>/dev/null && [ "$i" -lt 180 ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+	if kill -0 "$LEAK_PID" 2>/dev/null; then
+		say "tls_leak_test FAIL: still running after 180 s (crashed or hung)"
+		say shot tls-leak-hang
+		kill -9 "$LEAK_PID" 2>/dev/null
+	else
+		wait "$LEAK_PID"
+		say "tls_leak_test exit=$?"
+	fi
+	while IFS= read -r line; do say "tlsleak $line"; done \
+		< /boot/home/users/user/tls_leak.txt
+else
+	say "tls_leak_test missing"
+fi
+
 # 2. many windows (GitHub #3933, #3409); app_server must survive
 say "app_server before: $(ps | grep app_server | head -1)"
 ("$T/window_stress" "$SECONDS_STRESS" 4 2>&1 | while IFS= read -r line; do
@@ -78,7 +103,7 @@ say "aomi windows: $(hey Aomi count Window 2>&1 | tr '\n' ' ' | cut -c1-100)"
 /boot/system/apps/StyledEdit >/dev/null 2>&1 &
 sleep 5
 say shot stylededit
-for demo in /boot/system/demos/GLTeapot /boot/system/demos/VulkanTeapot; do
+for demo in /boot/system/demos/GLTeapot /boot/system/bin/VulkanTeapot; do
 	if [ -x "$demo" ]; then
 		"$demo" >/dev/null 2>&1 &
 		sleep 8
