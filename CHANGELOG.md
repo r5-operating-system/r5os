@@ -10,6 +10,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-13 - Screenshot captures the active window also with focus follows mouse (#3222)
+
+- Problem: Haiku ticket 18655. With focus follows mouse and several windows of one program (e.g. Tracker), Print Screen for the active window captured another window of that program. `_GetActiveWindowFrame()` asked the program which window is active, but then took the first shown window from the program's app_server token list, not that window.
+- Change: `distro/desktop/src/apps/screenshot/Screenshot.cpp` (R5 copy, MIT SPDX snippets) also asks the active window's `Frame` through scripting and takes the token whose app_server frame is the same. If no token has that frame, it falls back to the old choice. The modal-window path (no scripting reply) is unchanged.
+- Limits: two windows of one program with exactly the same frame are not told apart (the first is taken).
+- Tested: not built (lead builds).
 ## 2026-12-13 - FileTypes saves an application's version and short description with Alt+S (#437)
 
 - Problem: Haiku ticket 5812. In the FileTypes window for an application (Tracker add-on or "Open" on an app), typing in Short description or a version field did not enable File > Save until the field lost the focus or Enter was pressed. Alt+S therefore did nothing, and Alt+W then asked to save changes that looked saved.
