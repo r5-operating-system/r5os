@@ -276,6 +276,10 @@ bool gpu_render_enabled();
 bool gpu_selftest_enabled();
 void gpu_lock();
 void gpu_unlock();
+// For a shutdown hook: the lock only when it is free, tried every 10 ms
+// until timeout. It never waits on the semaphore, so giving up leaves the
+// benaphore as it was. Release with gpu_unlock().
+bool gpu_try_lock(bigtime_t timeout);
 void gpu_lost(void* info, const char* why);
 status_t gpu_refuse(const char* op, const char* why, status_t status,
 	uint32 handle, uint32 domain, uint64 bytes, uint64 va, uint64 offset,

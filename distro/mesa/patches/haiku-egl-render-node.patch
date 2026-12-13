@@ -1,0 +1,58 @@
+R5 (#5335): EGL picks its render node by the rule app_server's GPUNode and
+the Vulkan WSI use: /dev/gpu/radeon_hd/0 first, else node 0 of the first
+other driver. Before this it took the first entry of the first driver
+readdir() returned, so on a machine with two GPU drivers OpenGL could read
+another driver's settings than the compositor and Vulkan windows.
+Needs haiku-egl-driver-settings.patch.
+
+--- a/src/egl/drivers/haiku/egl_haiku.cpp
++++ b/src/egl/drivers/haiku/egl_haiku.cpp
+@@ -730,12 +730,20 @@
+    unload_driver_settings(handle);
+ }
+ 
+-// Any entry under /dev/gpu/<driver>/. No driver name is assumed. The
+-// path of the first one is written to node, its driver's name to driver.
++// The render node: /dev/gpu/radeon_hd/0 first, else node 0 of the first
++// other driver under /dev/gpu, the same rule as app_server's GPUNode and the
++// Vulkan WSI (#5335). Its path is written to node, its driver's name to
++// driver.
+ static bool
+ r5_gl_render_node(char *node, size_t nodeSize, char *driverName,
+                   size_t driverSize)
+ {
++   struct stat st;
++   if (stat("/dev/gpu/radeon_hd/0", &st) == 0) {
++      snprintf(node, nodeSize, "/dev/gpu/radeon_hd/0");
++      snprintf(driverName, driverSize, "radeon_hd");
++      return true;
++   }
+    DIR *gpu = opendir("/dev/gpu");
+    if (gpu == NULL)
+       return false;
+@@ -745,20 +753,12 @@
+       if (driver->d_name[0] == '.')
+          continue;
+       char path[B_PATH_NAME_LENGTH];
+-      snprintf(path, sizeof(path), "/dev/gpu/%s", driver->d_name);
+-      DIR *nodes = opendir(path);
+-      if (nodes == NULL)
+-         continue;
+-      struct dirent *entry;
+-      while ((entry = readdir(nodes)) != NULL) {
+-         if (entry->d_name[0] != '.') {
+-            snprintf(node, nodeSize, "%s/%s", path, entry->d_name);
+-            snprintf(driverName, driverSize, "%s", driver->d_name);
+-            found = true;
+-            break;
+-         }
++      snprintf(path, sizeof(path), "/dev/gpu/%s/0", driver->d_name);
++      if (stat(path, &st) == 0) {
++         snprintf(node, nodeSize, "%s", path);
++         snprintf(driverName, driverSize, "%s", driver->d_name);
++         found = true;
+       }
+-      closedir(nodes);
+    }
+    closedir(gpu);
+    return found;

@@ -288,6 +288,8 @@ r5_fill_capabilities(struct r5_surface *surface, VkSurfaceCapabilitiesKHR *caps)
 }
 
 static bool gSettingsReady;
+// The render node whose driver settings were read (r5_read_settings()).
+static char gNode[B_PATH_NAME_LENGTH] = "/dev/gpu/radeon_hd/0";
 // M10: -1 when the settings do not name gpu_present. The GPU's
 // availability bit then decides (r5_gpu_available).
 static int gGpuPresent = -1;
@@ -306,10 +308,13 @@ r5_read_settings(void)
 	gSettingsReady = true;
 	// #5335: the settings of the driver whose render node is
 	// /dev/gpu/<driver>/0 (intel_extreme on Intel), radeon_hd when there
-	// is none.
+	// is none. radeon_hd first, then node 0 of the first other driver: the
+	// same rule as app_server's GPUNode and EGL's r5_gl_render_node().
 	char driver[B_FILE_NAME_LENGTH];
 	strcpy(driver, "radeon_hd");
-	DIR *gpu = opendir("/dev/gpu");
+	struct stat amd;
+	DIR *gpu = stat("/dev/gpu/radeon_hd/0", &amd) == 0 ? NULL
+		: opendir("/dev/gpu");
 	if (gpu != NULL) {
 		struct dirent *entry;
 		while ((entry = readdir(gpu)) != NULL) {
@@ -325,6 +330,7 @@ r5_read_settings(void)
 		}
 		closedir(gpu);
 	}
+	snprintf(gNode, sizeof(gNode), "/dev/gpu/%s/0", driver);
 	// The computer's driver settings (home layout, 9 Dec 2026), the same
 	// file for every person; the old place in /boot/home until R5 2027.1.
 	char path[B_PATH_NAME_LENGTH];
@@ -373,27 +379,17 @@ r5_gpu_available(void)
 	if (available >= 0)
 		return available != 0;
 	available = 0;
-	DIR *gpu = opendir("/dev/gpu");
-	if (gpu == NULL)
+	// The node whose settings are in use, not any node (#5335).
+	r5_read_settings();
+	int fd = open(gNode, O_RDWR | O_CLOEXEC);
+	if (fd < 0)
 		return false;
-	struct dirent *driver;
-	while (available == 0 && (driver = readdir(gpu)) != NULL) {
-		if (driver->d_name[0] == '.')
-			continue;
-		char path[B_PATH_NAME_LENGTH];
-		snprintf(path, sizeof(path), "/dev/gpu/%s/0", driver->d_name);
-		int fd = open(path, O_RDWR | O_CLOEXEC);
-		if (fd < 0)
-			continue;
-		uint32_t info[8];
-		memset(info, 0, sizeof(info));
-		info[0] = sizeof(info);
-		if (ioctl(fd, 30479u, info, sizeof(info)) == 0
-			&& (info[7] & 8u) != 0)
-			available = 1;
-		close(fd);
-	}
-	closedir(gpu);
+	uint32_t info[8];
+	memset(info, 0, sizeof(info));
+	info[0] = sizeof(info);
+	if (ioctl(fd, 30479u, info, sizeof(info)) == 0 && (info[7] & 8u) != 0)
+		available = 1;
+	close(fd);
 	return available != 0;
 }
 

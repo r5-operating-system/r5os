@@ -111,9 +111,27 @@ struct rps_state {
 	uint32		requests;	// RPNSWREQ writes since the last line
 	uint32		ups;
 	uint32		downs;
+
+	// RC6 residency: GEN6_GT_GFX_RC6 is 32 bits and wraps after about
+	// 91 minutes at 1.28 us. As intel_rc6_residency_ns() does, the
+	// difference to the last raw value is added up, which is right while
+	// it is read at least once per wrap: at every park and unpark and on
+	// every log line. An idle stretch longer than a wrap loses whole wraps
+	// (Linux has the same limit).
+	uint32		rc6_raw;
+	uint64		rc6_units;	// since power on
 };
 
 static rps_state sRps;
+
+
+static void
+rc6_update(intel_gpu& gpu)
+{
+	uint32 raw = intel_gpu_read(gpu, INTEL_GEN6_GT_GFX_RC6);
+	sRps.rc6_units += (uint32)(raw - sRps.rc6_raw);
+	sRps.rc6_raw = raw;
+}
 
 
 static inline uint32
@@ -429,6 +447,8 @@ intel_gpu_power_start(intel_gpu& gpu, uint64 timestampHz)
 	// 8. The trace parks the GT next, as nothing runs; here the backend
 	//    has work in flight or parks on its next idle look. Start busy.
 	gpu.pm_iir = 0;
+	sRps.rc6_raw = intel_gpu_read(gpu, INTEL_GEN6_GT_GFX_RC6);
+	sRps.rc6_units = 0;
 	gpu.power_on = true;
 	intel_gpu_power_unpark(gpu);
 	INTEL_KERNEL_LOG("power: on\n");
@@ -445,6 +465,7 @@ intel_gpu_power_unpark(intel_gpu& gpu)
 	if (!gpu.power_on || sRps.active)
 		return;
 	// __gt_unpark(): intel_rc6_unpark(), then intel_rps_unpark()
+	rc6_update(gpu);
 	intel_gpu_write(gpu, INTEL_GEN6_RC_CONTROL, kRc6Busy);
 	sRps.active = true;
 	uint32 value = sRps.cur;
@@ -464,6 +485,7 @@ intel_gpu_power_park(intel_gpu& gpu)
 	if (!gpu.power_on || !sRps.active)
 		return;
 	// __gt_park(): intel_rps_park(), then intel_rc6_park()
+	rc6_update(gpu);
 	sRps.active = false;
 	rps_interrupts_off(gpu);
 	if (sRps.last > sRps.idle) {
@@ -535,19 +557,19 @@ intel_gpu_power_work(intel_gpu& gpu)
 	}
 
 	// One line a second at most while the GT has work: what was asked,
-	// what the GPU runs at (RPSTAT1 CAGF), and RC6 since boot
+	// what the GPU runs at (RPSTAT1 CAGF), and RC6 since power on
 	bigtime_t now = system_time();
 	if (now - sRps.log_at < 1000000)
 		return;
 	sRps.log_at = now;
 	uint32 rpstat = intel_gpu_read(gpu, INTEL_GEN6_RPSTAT1);
 	uint32 actual = (rpstat & INTEL_GEN9_CAGF_MASK) >> INTEL_GEN9_CAGF_SHIFT;
-	uint64 rc6 = intel_gpu_read(gpu, INTEL_GEN6_GT_GFX_RC6);
+	rc6_update(gpu);
 	INTEL_KERNEL_LOG("power: request %" B_PRIu32 " MHz, actual %" B_PRIu32
 		" MHz, %" B_PRIu32 " up and %" B_PRIu32 " down events, %" B_PRIu32
-		" requests, RC6 %" B_PRIu64 " ms since boot\n", mhz(sRps.cur),
+		" requests, RC6 %" B_PRIu64 " ms since power on\n", mhz(sRps.cur),
 		mhz(actual), sRps.ups, sRps.downs, sRps.requests,
-		rc6 * kRc6UnitNs / 1000000);
+		sRps.rc6_units * kRc6UnitNs / 1000000);
 	sRps.ups = 0;
 	sRps.downs = 0;
 	sRps.requests = 0;

@@ -272,6 +272,10 @@ bool intel_gpu_fence_run(intel_gpu& gpu, bool& allPassed);
 status_t intel_gpu_kernel_start(intel_info& info);
 void intel_gpu_kernel_stop(intel_info& info);
 void intel_gpu_kernel_interrupt();
+bool intel_gpu_kernel_shutdown_begin(intel_gpu& gpu, bigtime_t timeout);
+void intel_gpu_kernel_shutdown_end(intel_gpu& gpu, bool locked);
+	// the shutdown hook (intel_gpu_fence.cpp): the GPU lock and forcewake
+	// around the stop; begin's result goes to end
 	// from the interrupt handler: a breadcrumb or a context switch
 extern bool gIntelGpuNode;
 	// driver.cpp: /dev/gpu/intel_extreme/0 is published (intel_kernel and

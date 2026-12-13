@@ -645,6 +645,20 @@ gpu_lock()
 }
 
 
+bool
+gpu_try_lock(bigtime_t timeout)
+{
+	bigtime_t end = system_time() + timeout;
+	for (;;) {
+		if (atomic_test_and_set(&sGpuLock.ben, 1, 0) == 0)
+			return true;
+		if (system_time() >= end)
+			return false;
+		snooze(10000);
+	}
+}
+
+
 void
 gpu_unlock()
 {

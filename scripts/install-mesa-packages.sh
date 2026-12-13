@@ -1,17 +1,40 @@
 #!/usr/bin/env bash
 # The image solver installs libglvnd and Mesa 26. This checks older Mesa stayed off.
+#
+#   install-mesa-packages.sh [@r5-raw|@r5-debug|@r5-anyboot]
+#
+# The profile (jam-r5-raw.sh passes its own) names the image that was just
+# built. @r5-anyboot checks r5-os-anyboot.iso through its BFS partition, as
+# check-pre-stick.py does; the raw image is stale after an anyboot build and
+# gave a false "old mesa package" (13 Dec 2026). The default is the raw image.
 set -eu
 R5DIR="$(cd "$(dirname "$0")/.." && pwd)"
 HAIKU="$R5DIR/haiku"
-IMG="$HAIKU/generated.x86_64/r5-os.image"
 BFS="$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/bfs_shell/bfs_shell"
+BFS_ARGS=()
+case "${1:-@r5-raw}" in
+	@r5-raw|@r5-debug)
+		IMG="$HAIKU/generated.x86_64/r5-os.image"
+		;;
+	@r5-anyboot)
+		IMG="$HAIKU/generated.x86_64/r5-os-anyboot.iso"
+		# The BFS partition's offset in the anyboot image
+		# (check-pre-stick.py OFFSET, publish-release.py BFS_OFFSET).
+		BFS_ARGS=(--start-offset 6291456)
+		;;
+	*)
+		echo "mesa check skipped: no image check for profile $1"
+		exit 0
+		;;
+esac
 
 if [[ ! -f "$IMG" ]]; then
 	echo "no image: $IMG" >&2
 	exit 1
 fi
+echo "mesa check: $IMG"
 
-out="$("$BFS" "$IMG" <<'EOF'
+out="$("$BFS" ${BFS_ARGS[@]+"${BFS_ARGS[@]}"} "$IMG" <<'EOF'
 ls myfs/system/packages
 quit
 EOF

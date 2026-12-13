@@ -450,7 +450,7 @@ gl_stage() {
 	atleast 2 '^gl ms per frame' "$keep/stage-gl.txt" "stage gl: gl ms per frame twice"
 }
 window_ok() {
-	w=$cache/win-glteapot.txt
+	w=$home/win-glteapot.txt
 	have 'window driver zink.*RADV' "$w" "win-glteapot: window driver zink RADV"
 	for a in resize workspace minimise restore close; do
 		have "^window $a ok" "$w" "win-glteapot: window $a ok"
@@ -994,7 +994,7 @@ intel_vulkan_boot() {
 	w=$home/win-teapot.txt
 	have 'window driver .*Intel' "$w" "win-teapot: window driver Intel"
 	have '^device lost no' "$w" "win-teapot: device lost no"
-	w=$cache/win-glteapot.txt
+	w=$home/win-glteapot.txt
 	have 'window driver zink.*Intel' "$w" "win-glteapot: window driver zink Intel"
 	have '^device lost no' "$w" "win-glteapot: device lost no"
 	none 'skipped, gpu lost' "$selftest" "no skipped, gpu lost in the self-test"
@@ -1040,7 +1040,7 @@ intel_power_boot() {
 	top=$(sed -n 's/.*intel_kernel: power: request .* actual \([0-9]*\) MHz.*/\1/p' \
 		"$slog" 2>/dev/null | sort -n | tail -n 1)
 	emit "INFO power: highest actual ${top:-none} MHz"
-	rc6=$(sed -n 's/.*intel_kernel: power: .*RC6 \([0-9]*\) ms since boot.*/\1/p' \
+	rc6=$(sed -n 's/.*intel_kernel: power: .*RC6 \([0-9]*\) ms since power on.*/\1/p' \
 		"$slog" 2>/dev/null)
 	first=$(echo "$rc6" | head -n 1)
 	last=$(echo "$rc6" | tail -n 1)

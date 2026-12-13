@@ -186,16 +186,21 @@ intel_gpu_shutdown_hook(bool reboot, void* cookie)
 	intel_gpu* gpu = (intel_gpu*)cookie;
 	if (gpu == NULL || !gpu->engine_started)
 		return;
-	intel_gpu_forcewake_get(*gpu);
+	// The GPU lock (at most 500 ms) and forcewake, without the domain
+	// reset while the backend holds it (intel_gpu_r5.cpp)
+	bool locked = intel_gpu_kernel_shutdown_begin(*gpu, 500000);
+	bool interface = gpu->kernel_on;
 	// I6: RPS and RC6 off (intel_rps_disable(), intel_rc6_disable()),
 	// also when intel_power never turned them on
 	intel_gpu_power_stop(*gpu);
 	intel_gpu_irq_off(*gpu);
 	status_t status = intel_gpu_reset(*gpu, true);
 	intel_gpu_forcewake_put(*gpu);
+	intel_gpu_kernel_shutdown_end(*gpu, locked);
 	dprintf("intel_extreme: shutdown gpu stop %s, rc6 off, irq off, GT reset "
-		"%s\n", reboot ? "reboot" : "power off",
-		status == B_OK ? "ok" : "timeout");
+		"%s%s\n", reboot ? "reboot" : "power off",
+		status == B_OK ? "ok" : "timeout",
+		interface && !locked ? ", GPU lock not taken" : "");
 }
 
 

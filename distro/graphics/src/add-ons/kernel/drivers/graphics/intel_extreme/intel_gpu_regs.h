@@ -307,6 +307,8 @@
 // gt/intel_rc6.c); the trace writes both 0 first at load, too.
 #define INTEL_GEN6_RC_CONTROL			0x0a090
 #define INTEL_GEN9_PG_ENABLE			0x0a210
+#define		INTEL_GEN9_RENDER_PG_ENABLE		(1 << 0)
+#define		INTEL_GEN9_MEDIA_PG_ENABLE		(1 << 1)
 
 // I6: RPS, RC6 and the PCODE mailbox (gt/intel_gt_regs.h, i915_reg.h,
 // Linux 6.18); the values written are in intel_gpu_power.cpp
@@ -340,8 +342,6 @@
 #define INTEL_GEN9_RENDER_PG_IDLE_HYSTERESIS	0x0a0c8
 #define INTEL_GEN6_PMINTRMSK			0x0a168
 #define		INTEL_GEN8_PMINTR_DISABLE_REDIRECT_TO_GUC	(1u << 31)
-#define		INTEL_GEN9_RENDER_PG_ENABLE		(1 << 0)
-#define		INTEL_GEN9_MEDIA_PG_ENABLE		(1 << 1)
 #define INTEL_RING_MAX_IDLE(base)		((base) + 0x54)
 // PM interrupts, GT bank 2 (GEN6_PM_RP_*)
 #define		INTEL_GEN6_PM_RP_DOWN_THRESHOLD	(1 << 4)
