@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+
+## 2026-12-13 - FileTypes lets you remove a recognition rule by emptying it (#939)
+
+- Problem: Haiku ticket 9539. In FileTypes (Show recognition rule), emptying the Rule field and pressing Enter showed "Recognition rule is not valid: Sniffer pattern error: unterminated rule", so a rule could not be removed.
+- Change: `FileTypesWindow.cpp` copied to `distro/rest/src/preferences/filetypes/` (Haiku MIT header kept, R5 lines in an MIT SPDX snippet). An empty field now calls `BMimeType::SetSnifferRule(NULL)`, which already deletes the rule in the MIME database. A non-empty rule is checked as before.
+- Limits: none known; types without a rule are unchanged.
+- Tested: not built (lead builds).
 ## 2026-12-13 - Demos: WavePebble 3D, glass R5 pebbles on Vulkan (PR #5356)
 
 - **Problem:** the design and mockup of WavePebble 3D were done (`docs/design/PEBBLE-3D.md`); the owner asked for the program, in the Demos menu.
