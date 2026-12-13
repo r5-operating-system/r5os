@@ -13,7 +13,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 - Problem: Haiku ticket 18783. The menu key (the key with the list on it) opened the Deskbar menu, but pressing it again left the menu open; only Escape or a click closed it.
 - Change: `TBarWindow::ShowDeskbarMenu()` in `distro/desktop/src/apps/deskbar/BarWindow.cpp` (MIT SPDX snippet): when the Deskbar menu is already open, the key sends Escape to that menu's window, so it closes the same way as with Escape.
-- Check: `scripts/deskbar-menu-key-guest.sh` for `scripts/qemu-tracker-cleanup.py` presses the key three times with QEMU's keyboard and counts the shown Deskbar windows with hey: open, closed, open again.
+- Check: `scripts/deskbar-menu-key-guest.sh` for `scripts/qemu-tracker-cleanup.py` presses the key three times with QEMU's keyboard ("compose" is the PC menu key) and compares `screenshot -s` pictures with the closed screen: open, closed, open again. The first run counted windows with hey, which leaves menu windows out, and reported no menu.
 - Limits: not checked with a submenu open; the key then does what one Escape does there.
 - Tested: not built (lead builds).
 
