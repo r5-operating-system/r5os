@@ -69,6 +69,7 @@ private:
 			bool			_MayForceReboot();
 			bool			_SessionAppRunning(const char* signature) const;
 			void			_LaunchInSession(const char* program);
+			void			_FontsChanged();
 
 			TeamMonitorSession	fSession;
 			BButton*		fForceRebootButton;

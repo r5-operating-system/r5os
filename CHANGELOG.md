@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Team monitor: follows a new system font without a restart (#3785)
+
+- **Problem:** Haiku ticket 20002. The team monitor (Ctrl+Alt+Del) is made once, when the input_server starts, and is only hidden after that. Since #5284 every window gets the new system fonts, but the team monitor kept what it had measured at the start: the list items made their icons at the old size (`ComposeIconSize()` follows the font), and the path field kept its width of 60 "x" in the old font.
+- **What changed:** in the R5 copy of `TeamMonitorWindow.cpp` (R5 parts in SPDX snippets), `B_FONTS_UPDATED` makes the window drop its list items (`_FontsChanged()`); a hidden window lists the teams again when it is shown (`Enable()`), a shown one at once, with the selected team and the teams that refused to quit still marked. `TeamDescriptionView` measures the path field again in the new font. The texts, buttons and the list already took the new font through `BView::_R5FontsUpdated()`.
+- **Limits:** a rebuilt list starts collapsed, except for the parents of the selected team. The window's fixed numbers (10 pixel insets, list at least 150 high) do not follow the font.
+- **Tested:** not built (lead builds). QEMU check in the PR.
+
 ## 2026-12-13 - Graphics: VulkanTeapot draws faster, Vulkan windows present without waiting, and the screen's retrace on AMD comes from the panel
 
 - **Problem:** VulkanTeapot showed about 315 fps on RADV on the reference laptop, while GLTeapot through Zink on the same GPU reached about 2200 FPS. Desk research (`generated/TEAPOT-FPS.md` in the research session): the 315 was the title counter of the default mode, which has no swapchain. Each frame it drew off-screen, waited for the queue to go idle, printed a self-test line, copied the picture a second time into a VRAM buffer nobody read, and swapped red and blue with four single-byte reads per pixel from the first host-coherent memory type (GTT write-combined on RADV, uncached for CPU reads). `--window` asked for FIFO only and kept one frame in flight. Separately, radeon_hd never published a retrace semaphore (the hook is commented out in Haiku's accelerant), so the compositor and the WSI's FIFO wait paced themselves by a 60 Hz clock: the 13 Dec boot logged `compose paced by the clock: no retrace (Operation not supported)`.

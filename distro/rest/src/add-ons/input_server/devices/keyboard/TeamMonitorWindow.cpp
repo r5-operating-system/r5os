@@ -486,6 +486,15 @@ TeamMonitorWindow::MessageReceived(BMessage* msg)
 			PostMessage(B_QUIT_REQUESTED);
 			break;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case B_FONTS_UPDATED:
+			_FontsChanged();
+			BWindow::MessageReceived(msg);
+			break;
+		// SPDX-SnippetEnd
+
 		default:
 			BWindow::MessageReceived(msg);
 			break;
@@ -837,6 +846,70 @@ TeamMonitorWindow::_RefreshSession()
 
 
 //! Checked again at the moment of the click: the list may be a second old.
+/*!	A system font changed (Haiku ticket 20002, R5 #3785). This window is
+	made once when the input_server starts and is only hidden, never made
+	again, so it follows the change here. The views already took the new
+	font (BView::_R5FontsUpdated()); the list items made their icons at the
+	old size (ComposeIconSize() follows the font), so they are made again.
+	The selected team and the teams that refused to quit stay marked. A
+	hidden window only drops its items: Enable() lists the teams again
+	when it is shown.
+*/
+void
+TeamMonitorWindow::_FontsChanged()
+{
+	team_id selected = -1;
+	if (fDescriptionView->Item() != NULL)
+		selected = fDescriptionView->Item()->GetInfo()->team;
+	std::set<team_id> refusing;
+
+	BList items;
+	for (int32 i = 0; i < fListView->FullListCountItems(); i++) {
+		TeamListItem* item
+			= dynamic_cast<TeamListItem*>(fListView->FullListItemAt(i));
+		if (item == NULL)
+			continue;
+		if (item->IsRefusingToQuit())
+			refusing.insert(item->GetInfo()->team);
+		items.AddItem(item);
+	}
+
+	fDescriptionView->SetItem(NULL);
+	fKillButton->SetEnabled(false);
+	fQuitButton->SetEnabled(false);
+	fListView->MakeEmpty();
+	fItemMap.Clear();
+	for (int32 i = 0; i < items.CountItems(); i++)
+		delete reinterpret_cast<TeamListItem*>(items.ItemAt(i));
+
+	if (!IsHidden()) {
+		_UpdateList();
+		for (int32 i = 0; i < fListView->FullListCountItems(); i++) {
+			TeamListItem* item
+				= dynamic_cast<TeamListItem*>(fListView->FullListItemAt(i));
+			if (item == NULL)
+				continue;
+			team_id team = item->GetInfo()->team;
+			if (refusing.count(team) > 0)
+				item->SetRefusingToQuit(true);
+			if (team == selected) {
+				// a child is only selectable with its parents expanded;
+				// the selection shows it again (TM_SELECTED_TEAM)
+				for (BListItem* parent = fListView->Superitem(item);
+						parent != NULL; parent = fListView->Superitem(parent)) {
+					fListView->Expand(parent);
+				}
+				int32 index = fListView->IndexOf(item);
+				if (index >= 0)
+					fListView->Select(index);
+			}
+		}
+		fListView->Invalidate();
+	}
+	InvalidateLayout();
+}
+
+
 bool
 TeamMonitorWindow::_MayEndTeam(team_id team)
 {
@@ -975,6 +1048,17 @@ TeamDescriptionView::MessageReceived(BMessage* message)
 				SetItem(fItem);
 			// SPDX-SnippetEnd
 			break;
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case B_FONTS_UPDATED:
+			// the path field is 60 "x" wide in the new font (#3785)
+			fTeamName->SetExplicitSize(BSize(StringWidth("x") * 60,
+				B_SIZE_UNSET));
+			BView::MessageReceived(message);
+			break;
+		// SPDX-SnippetEnd
 
 		default:
 			BView::MessageReceived(message);
