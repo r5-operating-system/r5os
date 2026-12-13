@@ -225,9 +225,16 @@ valid_packages_path(const BString& path)
 status_t
 load_channel_settings(ChannelSettings& settings, BString& error)
 {
+	return load_channel_settings(R5_UPDATE_CHANNEL_FILE, settings, error);
+}
+
+
+status_t
+load_channel_settings(const char* path, ChannelSettings& settings,
+	BString& error)
+{
 	BString text;
-	status_t status = read_trusted_file(R5_UPDATE_CHANNEL_FILE,
-		kMaxChannelFileSize, text);
+	status_t status = read_trusted_file(path, kMaxChannelFileSize, text);
 	if (status == B_ENTRY_NOT_FOUND)
 		return status;
 	if (status != B_OK) {
