@@ -9,6 +9,12 @@
 #include <Handler.h>
 #include <String.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <SensorRoster.h>
+// SPDX-SnippetEnd
+
 
 class SystemInfoHandler : public BHandler {
 public:
@@ -29,8 +35,19 @@ public:
 			uint32		MediaConnections() const;
 			uint32		MediaBuffers() const;
 
-			float		Temperature() const;
-	const	BString&	ThermalZone() const;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// A replicant in another program (Tracker) must not start a
+			// Media Kit roster of its own: its looper would outlive the
+			// add-on image when the replicant is removed (F5).
+			void		SetMayStartMediaRoster(bool mayStart);
+
+			// The sensors, as BSensorRoster found them when this handler
+			// was made (docs/design/GPU-SENSORS.md). NULL without the
+			// Power Kit.
+	const	BSensorRoster* Sensors() const;
+// SPDX-SnippetEnd
 
 private:
 			void		_UpdateClipboardData();
@@ -42,8 +59,12 @@ private:
 	uint32				fMediaConnections;
 	uint32				fMediaBuffers;
 
-	int					fThermalFD;
-	BString				fThermalZoneName;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BSensorRoster*		fSensors;
+	bool				fMayStartMediaRoster;
+// SPDX-SnippetEnd
 };
 
 #endif	// SYSTEM_INFO_HANDLER_H

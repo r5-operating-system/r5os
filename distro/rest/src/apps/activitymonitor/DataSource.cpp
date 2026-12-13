@@ -4,6 +4,13 @@
  * Distributed under the terms of the MIT License.
  */
 
+/*
+ * R5 changes are MIT, in SPDX-Snippet markers: the instances and one
+ * temperature line per sensor (from RenkuOS, github.com/RenkuOS/Source,
+ * MIT, by atomozero, commit 2dc8ae6026), the GPU lines, and "unavailable"
+ * instead of 0 (docs/design/GPU-SENSORS.md).
+ */
+
 
 #include "DataSource.h"
 
@@ -31,6 +38,16 @@ const DataSource* kSources[] = {
 	new CPUUsageDataSource(),
 	new CPUCombinedUsageDataSource(),
 	new ThermalDataSource(),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	new GPUEngineDataSource(),
+	new GPUSensorDataSource(B_SENSOR_CLOCK),
+	new GPUSensorDataSource(B_SENSOR_MEMORY_CLOCK),
+	new GPUSensorDataSource(B_SENSOR_LOAD),
+	new GPUMemoryDataSource(false),
+	new GPUMemoryDataSource(true),
+// SPDX-SnippetEnd
 	new NetworkUsageDataSource(true),
 	new NetworkUsageDataSource(false),
 	new BlockCacheDataSource(),
@@ -51,6 +68,11 @@ DataSource::DataSource(int64 initialMin, int64 initialMax)
 	fMinimum(initialMin),
 	fMaximum(initialMax),
 	fInterval(1000000LL),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fColorChosen(false),
+// SPDX-SnippetEnd
 	fColor((rgb_color){200, 0, 0})
 {
 }
@@ -61,6 +83,11 @@ DataSource::DataSource()
 	fMinimum(0),
 	fMaximum(100),
 	fInterval(1000000LL),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fColorChosen(false),
+// SPDX-SnippetEnd
 	fColor((rgb_color){200, 0, 0})
 {
 }
@@ -72,6 +99,11 @@ DataSource::DataSource(const DataSource& other)
 	fMaximum = other.fMaximum;
 	fInterval = other.fInterval;
 	fColor = other.fColor;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fColorChosen = other.fColorChosen;
+// SPDX-SnippetEnd
 }
 
 
@@ -93,6 +125,20 @@ DataSource::CopyForCPU(int32 cpu) const
 {
 	return Copy();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+DataSource*
+DataSource::CopyForInstance(int32 instance) const
+{
+	if (PerCPU())
+		return CopyForCPU(instance);
+
+	return Copy();
+}
+// SPDX-SnippetEnd
 
 
 int64
@@ -228,6 +274,67 @@ DataSource::Primary() const
 {
 	return false;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+int32
+DataSource::CountInstances() const
+{
+	if (PerCPU())
+		return SystemInfo().CPUCount();
+
+	return 1;
+}
+
+
+int32
+DataSource::Instance() const
+{
+	return CPU();
+}
+
+
+bool
+DataSource::Available() const
+{
+	return true;
+}
+
+
+BString
+DataSource::Group() const
+{
+	static const struct {
+		const char* internalName;
+		int32 group;
+	} kGroups[] = {
+		{"Used memory", 0}, {"Cached memory", 0}, {"Swap space", 0},
+		{"Block cache memory", 0},
+		{"CPU usage", 1}, {"CPU usage (combined)", 1}, {"CPU speed", 1},
+		{"Network receive", 2}, {"Network send", 2},
+		{"Temperature", 3}
+	};
+
+	for (size_t i = 0; i < B_COUNT_OF(kGroups); i++) {
+		if (strcmp(kGroups[i].internalName, InternalName()) != 0)
+			continue;
+		switch (kGroups[i].group) {
+			case 0:
+				return B_TRANSLATE("Memory");
+			case 1:
+				return B_TRANSLATE("Processor");
+			case 2:
+				return B_TRANSLATE("Network");
+			default:
+				return B_TRANSLATE("Temperature");
+		}
+	}
+
+	return Name();
+}
+// SPDX-SnippetEnd
 
 
 /*static*/ int32
@@ -951,12 +1058,133 @@ CPUFrequencyDataSource::_SetCPU(int32 cpu)
 //	#pragma mark -
 
 
-ThermalDataSource::ThermalDataSource()
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//
+// One line per sensor and per GPU (docs/design/GPU-SENSORS.md). The
+// instance model and the per-sensor ThermalDataSource follow RenkuOS
+// (github.com/RenkuOS/Source, MIT, atomozero, commit 2dc8ae6026); the
+// values come from BSensorRoster instead of the thermal drivers' text.
+
+
+static const uint32 kTemperatureKinds = (1 << B_SENSOR_TEMPERATURE)
+	| (1 << B_SENSOR_TEMPERATURE_HOT_SPOT)
+	| (1 << B_SENSOR_TEMPERATURE_MEMORY);
+
+static const rgb_color kInstanceColors[] = {
+	{200, 150, 0},
+	{200, 0, 200},
+	{0, 200, 200},
+	{80, 80, 80},
+	{255, 0, 0},
+	{0, 160, 0},
+	{0, 0, 255},
+	{0, 150, 230},
+	{120, 200, 60},
+	{150, 80, 0}
+};
+
+
+/*!	Finds the \a instance th sensor of one of \a kinds (a mask of
+	1 << sensor_kind). Returns its index in the roster's list, or -1; with
+	\a instance -1 it returns how many there are.
+*/
+static int32
+find_sensor(uint32 kinds, int32 instance, r5_sensor_info* _info = NULL)
+{
+	BSensorRoster roster;
+	int32 found = 0;
+	for (int32 i = 0; i < roster.CountSensors(); i++) {
+		r5_sensor_info info;
+		if (roster.GetSensorInfo(i, &info) != B_OK
+			|| info.kind >= 32 || (kinds & (1u << info.kind)) == 0)
+			continue;
+		if (found++ == instance) {
+			if (_info != NULL)
+				*_info = info;
+			return i;
+		}
+	}
+
+	return instance < 0 ? found : -1;
+}
+
+
+//! The card's name, or "GPU" when the driver has none.
+static BString
+gpu_name(int32 gpu)
+{
+	BSensorRoster roster;
+	r5_gpu_activity_info activity;
+	if (roster.GetGPUActivity(gpu, &activity) == B_OK
+		&& activity.name[0] != '\0')
+		return activity.name;
+
+	return B_TRANSLATE("GPU");
+}
+
+
+static BString
+sensor_label(const r5_sensor_info& info)
+{
+	BString label;
+	switch (info.source) {
+		case B_SENSOR_SOURCE_GPU:
+			switch (info.kind) {
+				case B_SENSOR_TEMPERATURE:
+					label = B_TRANSLATE("GPU");
+					break;
+				case B_SENSOR_TEMPERATURE_HOT_SPOT:
+					label = B_TRANSLATE("GPU hot spot");
+					break;
+				case B_SENSOR_TEMPERATURE_MEMORY:
+					label = B_TRANSLATE("GPU memory");
+					break;
+				case B_SENSOR_CLOCK:
+					label = B_TRANSLATE("GPU clock");
+					break;
+				case B_SENSOR_MEMORY_CLOCK:
+					label = B_TRANSLATE("GPU memory clock");
+					break;
+				case B_SENSOR_LOAD:
+					label = B_TRANSLATE("GPU load");
+					break;
+				default:
+					label = info.label;
+					break;
+			}
+			break;
+		case B_SENSOR_SOURCE_CPU:
+			label = B_TRANSLATE("CPU");
+			break;
+		default:
+			// An ACPI zone's own name, as Haiku showed it.
+			label = info.label;
+			break;
+	}
+
+	if (info.source != B_SENSOR_SOURCE_ZONE && info.index > 0)
+		label << " " << (int32)info.index + 1;
+
+	return label;
+}
+
+
+//	#pragma mark -
+
+
+ThermalDataSource::ThermalDataSource(int32 instance)
+	:
+	fInstance(instance),
+	fSensor(-1),
+	fAvailable(true)
 {
 	fMinimum = 0;
 	fMaximum = 100000000LL;
+		// micro-degrees, raised when it gets warmer
 
-	fColor = (rgb_color){200, 150, 0, 0};
+	fColor = kInstanceColors[instance % B_COUNT_OF(kInstanceColors)];
 }
 
 
@@ -968,7 +1196,31 @@ ThermalDataSource::~ThermalDataSource()
 DataSource*
 ThermalDataSource::Copy() const
 {
-	return new ThermalDataSource();
+	return new ThermalDataSource(*this);
+}
+
+
+DataSource*
+ThermalDataSource::CopyForInstance(int32 instance) const
+{
+	ThermalDataSource* copy = new ThermalDataSource(*this);
+	copy->fInstance = instance;
+	copy->fSensor = -1;
+	copy->fColor = kInstanceColors[instance % B_COUNT_OF(kInstanceColors)];
+	copy->_Resolve();
+	return copy;
+}
+
+
+void
+ThermalDataSource::_Resolve() const
+{
+	r5_sensor_info info;
+	fSensor = find_sensor(kTemperatureKinds, fInstance, &info);
+	if (fSensor >= 0)
+		fLabel = sensor_label(info);
+	else
+		fLabel = B_TRANSLATE("Temperature");
 }
 
 
@@ -989,14 +1241,14 @@ ThermalDataSource::Name() const
 const char*
 ThermalDataSource::Label() const
 {
-	return fLabel;
+	return fLabel.String();
 }
 
 
 const char*
 ThermalDataSource::ShortLabel() const
 {
-	return B_TRANSLATE("Temp");
+	return fLabel.String();
 }
 
 
@@ -1012,19 +1264,607 @@ ThermalDataSource::Print(BString& text, int64 value) const
 int64
 ThermalDataSource::NextValue(SystemInfo& info)
 {
-	fLabel = info.ThermalZone();
+	r5_sensor_info sensor;
+	if (fSensor < 0 || info.GetSensor(fSensor, &sensor) != B_OK) {
+		// Never 0 °C for "no reading" (F11).
+		fAvailable = false;
+		return fMinimum;
+	}
+	fAvailable = true;
 
-	float temperature = info.Temperature();
-	if (isnan(temperature))
-		return 0;
-
-	int64 value = (int64)ceilf(temperature * 1000000);
+	int64 value = sensor.value * 1000;
+		// milli-degrees from the roster, micro-degrees in the graph
 
 	if (value > fMaximum)
 		SetLimits(0, value);
 
 	return value;
 }
+
+
+int32
+ThermalDataSource::CountInstances() const
+{
+	return find_sensor(kTemperatureKinds, -1);
+}
+
+
+int32
+ThermalDataSource::Instance() const
+{
+	return fInstance;
+}
+
+
+bool
+ThermalDataSource::Available() const
+{
+	return fAvailable;
+}
+
+
+//	#pragma mark -
+
+
+static const char*
+engine_name(uint32 engine)
+{
+	switch (engine) {
+		case B_GPU_ENGINE_3D:
+			return B_TRANSLATE("3D");
+		case B_GPU_ENGINE_COMPUTE:
+			return B_TRANSLATE("Compute");
+		case B_GPU_ENGINE_COPY:
+			return B_TRANSLATE("Copy");
+		case B_GPU_ENGINE_VIDEO_DECODE:
+			return B_TRANSLATE("Video decode");
+		case B_GPU_ENGINE_VIDEO_ENCODE:
+			return B_TRANSLATE("Video encode");
+	}
+	return B_TRANSLATE("Engine");
+}
+
+
+/*!	Finds the \a instance th engine R5 measures itself, on a GPU that
+	draws. Engines R5 does not drive stay out (owner's choice 14). With
+	\a instance -1 it returns how many there are.
+*/
+static int32
+find_engine(int32 instance, int32* _gpu = NULL, uint32* _engine = NULL)
+{
+	BSensorRoster roster;
+	int32 found = 0;
+	for (int32 gpu = 0; gpu < roster.CountGPUs(); gpu++) {
+		r5_gpu_activity_info activity;
+		if (roster.GetGPUActivity(gpu, &activity) != B_OK
+			|| (activity.flags & B_GPU_ACCELERATED) == 0)
+			continue;
+		for (uint32 i = 0; i < activity.engine_count; i++) {
+			if ((activity.engine[i].flags & B_GPU_ENGINE_MEASURED) == 0)
+				continue;
+			if (found++ == instance) {
+				if (_gpu != NULL)
+					*_gpu = gpu;
+				if (_engine != NULL)
+					*_engine = activity.engine[i].engine;
+				return 1;
+			}
+		}
+	}
+
+	return instance < 0 ? found : -1;
+}
+
+
+static int32
+count_accelerated_gpus()
+{
+	BSensorRoster roster;
+	int32 count = 0;
+	for (int32 gpu = 0; gpu < roster.CountGPUs(); gpu++) {
+		r5_gpu_activity_info activity;
+		if (roster.GetGPUActivity(gpu, &activity) == B_OK
+			&& (activity.flags & B_GPU_ACCELERATED) != 0)
+			count++;
+	}
+	return count;
+}
+
+
+GPUEngineDataSource::GPUEngineDataSource(int32 instance)
+	:
+	fInstance(instance),
+	fGPU(-1),
+	fEngine(B_GPU_ENGINE_3D),
+	fPreviousBusy(0),
+	fPreviousTime(0),
+	fAvailable(true)
+{
+	fMinimum = 0;
+	fMaximum = 1000;
+	fColor = (rgb_color){0, 150, 230};
+}
+
+
+GPUEngineDataSource::~GPUEngineDataSource()
+{
+}
+
+
+DataSource*
+GPUEngineDataSource::Copy() const
+{
+	return new GPUEngineDataSource(*this);
+}
+
+
+DataSource*
+GPUEngineDataSource::CopyForInstance(int32 instance) const
+{
+	GPUEngineDataSource* copy = new GPUEngineDataSource(*this);
+	copy->fInstance = instance;
+	copy->fPreviousBusy = 0;
+	copy->fPreviousTime = 0;
+	copy->fGPU = -1;
+	if (find_engine(instance, &copy->fGPU, &copy->fEngine) < 0)
+		copy->fGPU = -1;
+
+	const char* engine = engine_name(copy->fEngine);
+	copy->fShortLabel = engine;
+	if (copy->fGPU < 0) {
+		copy->fLabel = B_TRANSLATE("GPU");
+		copy->fGroup = B_TRANSLATE("GPU");
+	} else {
+		BString name = gpu_name(copy->fGPU);
+		if (count_accelerated_gpus() > 1)
+			copy->fLabel.SetToFormat("%s: %s", name.String(), engine);
+		else
+			copy->fLabel.SetToFormat(B_TRANSLATE("GPU %s"), engine);
+		copy->fGroup.SetToFormat(B_TRANSLATE("%s: activity"), name.String());
+	}
+
+	const rgb_color kColors[] = {
+		{0, 150, 230},
+		{0, 180, 160},
+		{230, 150, 50},
+		{150, 80, 200},
+		{200, 0, 120}
+	};
+	uint32 index = copy->fEngine > 0 ? copy->fEngine - 1 : 0;
+	copy->fColor = kColors[index % B_COUNT_OF(kColors)];
+	return copy;
+}
+
+
+void
+GPUEngineDataSource::Print(BString& text, int64 value) const
+{
+	text = "";
+	fNumberFormat.SetPrecision(1);
+	fNumberFormat.FormatPercent(text, value / 1000.0);
+}
+
+
+int64
+GPUEngineDataSource::NextValue(SystemInfo& info)
+{
+	r5_gpu_activity_info activity;
+	if (fGPU < 0 || info.GetGPUActivity(fGPU, &activity) != B_OK
+		|| (activity.flags & B_GPU_ACCELERATED) == 0) {
+		fAvailable = false;
+		fPreviousTime = 0;
+		return fMinimum;
+	}
+
+	const r5_gpu_engine_info* engine = NULL;
+	for (uint32 i = 0; i < activity.engine_count; i++) {
+		if (activity.engine[i].engine == fEngine)
+			engine = &activity.engine[i];
+	}
+	if (engine == NULL) {
+		fAvailable = false;
+		fPreviousTime = 0;
+		return fMinimum;
+	}
+	fAvailable = true;
+
+	// Load is the rise of the busy time over the time between two
+	// readings, as CPUUsageDataSource does with the active time.
+	int64 permille = 0;
+	if (fPreviousTime > 0 && activity.time > fPreviousTime
+		&& engine->busy_ns >= fPreviousBusy) {
+		permille = int64(1000.0 * (engine->busy_ns - fPreviousBusy)
+			/ ((activity.time - fPreviousTime) * 1000.0));
+	}
+	if (permille < 0)
+		permille = 0;
+	if (permille > 1000)
+		permille = 1000;
+
+	fPreviousBusy = engine->busy_ns;
+	fPreviousTime = activity.time;
+	return permille;
+}
+
+
+const char*
+GPUEngineDataSource::InternalName() const
+{
+	return "GPU activity";
+}
+
+
+const char*
+GPUEngineDataSource::Name() const
+{
+	return B_TRANSLATE("GPU activity");
+}
+
+
+const char*
+GPUEngineDataSource::Label() const
+{
+	return fLabel.String();
+}
+
+
+const char*
+GPUEngineDataSource::ShortLabel() const
+{
+	return fShortLabel.String();
+}
+
+
+bool
+GPUEngineDataSource::Primary() const
+{
+	return true;
+}
+
+
+int32
+GPUEngineDataSource::CountInstances() const
+{
+	return find_engine(-1);
+}
+
+
+int32
+GPUEngineDataSource::Instance() const
+{
+	return fInstance;
+}
+
+
+bool
+GPUEngineDataSource::Available() const
+{
+	return fAvailable;
+}
+
+
+BString
+GPUEngineDataSource::Group() const
+{
+	return fGroup;
+}
+
+
+//	#pragma mark -
+
+
+GPUSensorDataSource::GPUSensorDataSource(uint32 kind, int32 instance)
+	:
+	fKind(kind),
+	fInstance(instance),
+	fSensor(-1),
+	fAvailable(true)
+{
+	fMinimum = 0;
+	fMaximum = kind == B_SENSOR_LOAD ? 1000 : 1000000;
+		// per mille; or kHz, 1 GHz at first and raised as it runs faster
+	fColor = kind == B_SENSOR_LOAD ? (rgb_color){0, 180, 160}
+		: kind == B_SENSOR_CLOCK ? (rgb_color){230, 150, 50}
+		: (rgb_color){150, 80, 200};
+}
+
+
+GPUSensorDataSource::~GPUSensorDataSource()
+{
+}
+
+
+DataSource*
+GPUSensorDataSource::Copy() const
+{
+	return new GPUSensorDataSource(*this);
+}
+
+
+DataSource*
+GPUSensorDataSource::CopyForInstance(int32 instance) const
+{
+	GPUSensorDataSource* copy = new GPUSensorDataSource(*this);
+	copy->fInstance = instance;
+
+	r5_sensor_info info;
+	copy->fSensor = find_sensor(1u << fKind, instance, &info);
+	if (copy->fSensor >= 0) {
+		copy->fLabel = sensor_label(info);
+		copy->fGroup.SetToFormat(B_TRANSLATE("%s: activity"),
+			gpu_name(info.index).String());
+	} else {
+		copy->fLabel = Name();
+		copy->fGroup = B_TRANSLATE("GPU");
+	}
+	return copy;
+}
+
+
+void
+GPUSensorDataSource::Print(BString& text, int64 value) const
+{
+	if (fKind == B_SENSOR_LOAD) {
+		text = "";
+		fNumberFormat.SetPrecision(1);
+		fNumberFormat.FormatPercent(text, value / 1000.0);
+		return;
+	}
+
+	BString printed;
+	fNumberFormat.Format(printed, (int32)(value / 1000));
+	text.SetToFormat("%s MHz", printed.String());
+}
+
+
+int64
+GPUSensorDataSource::NextValue(SystemInfo& info)
+{
+	r5_sensor_info sensor;
+	if (fSensor < 0 || info.GetSensor(fSensor, &sensor) != B_OK) {
+		fAvailable = false;
+		return fMinimum;
+	}
+	fAvailable = true;
+
+	int64 value = sensor.value;
+	if (value < 0)
+		value = 0;
+	if (fKind == B_SENSOR_LOAD && value > 1000)
+		value = 1000;
+	if (value > fMaximum)
+		SetLimits(0, value);
+
+	return value;
+}
+
+
+const char*
+GPUSensorDataSource::InternalName() const
+{
+	switch (fKind) {
+		case B_SENSOR_MEMORY_CLOCK:
+			return "GPU memory clock";
+		case B_SENSOR_LOAD:
+			return "GPU load";
+		default:
+			return "GPU clock";
+	}
+}
+
+
+const char*
+GPUSensorDataSource::Name() const
+{
+	switch (fKind) {
+		case B_SENSOR_MEMORY_CLOCK:
+			return B_TRANSLATE("GPU memory clock");
+		case B_SENSOR_LOAD:
+			return B_TRANSLATE("GPU load");
+		default:
+			return B_TRANSLATE("GPU clock");
+	}
+}
+
+
+const char*
+GPUSensorDataSource::Label() const
+{
+	return fLabel.String();
+}
+
+
+const char*
+GPUSensorDataSource::ShortLabel() const
+{
+	return fLabel.String();
+}
+
+
+int32
+GPUSensorDataSource::CountInstances() const
+{
+	return find_sensor(1u << fKind, -1);
+}
+
+
+int32
+GPUSensorDataSource::Instance() const
+{
+	return fInstance;
+}
+
+
+bool
+GPUSensorDataSource::Available() const
+{
+	return fAvailable;
+}
+
+
+BString
+GPUSensorDataSource::Group() const
+{
+	return fGroup;
+}
+
+
+//	#pragma mark -
+
+
+/*!	Finds the \a instance th GPU that draws. With \a instance -1 it
+	returns how many there are.
+*/
+static int32
+find_gpu(int32 instance)
+{
+	BSensorRoster roster;
+	int32 found = 0;
+	for (int32 gpu = 0; gpu < roster.CountGPUs(); gpu++) {
+		r5_gpu_activity_info activity;
+		if (roster.GetGPUActivity(gpu, &activity) != B_OK
+			|| (activity.flags & B_GPU_ACCELERATED) == 0)
+			continue;
+		if (found++ == instance)
+			return gpu;
+	}
+
+	return instance < 0 ? found : -1;
+}
+
+
+GPUMemoryDataSource::GPUMemoryDataSource(bool shared, int32 instance)
+	:
+	fShared(shared),
+	fInstance(instance),
+	fGPU(-1),
+	fAvailable(true)
+{
+	fColor = shared ? (rgb_color){0, 160, 80} : (rgb_color){0, 120, 200};
+}
+
+
+GPUMemoryDataSource::~GPUMemoryDataSource()
+{
+}
+
+
+DataSource*
+GPUMemoryDataSource::Copy() const
+{
+	return new GPUMemoryDataSource(*this);
+}
+
+
+DataSource*
+GPUMemoryDataSource::CopyForInstance(int32 instance) const
+{
+	GPUMemoryDataSource* copy = new GPUMemoryDataSource(*this);
+	copy->fInstance = instance;
+	copy->fGPU = find_gpu(instance);
+
+	BString name = copy->fGPU >= 0 ? gpu_name(copy->fGPU)
+		: BString(B_TRANSLATE("GPU"));
+	if (find_gpu(-1) > 1)
+		copy->fLabel.SetToFormat("%s: %s", name.String(), Name());
+	else
+		copy->fLabel = Name();
+	copy->fGroup.SetToFormat(B_TRANSLATE("%s: memory"), name.String());
+
+	BSensorRoster roster;
+	r5_gpu_activity_info activity;
+	if (copy->fGPU >= 0
+		&& roster.GetGPUActivity(copy->fGPU, &activity) == B_OK) {
+		uint64 total = fShared ? activity.shared_total : activity.vram_total;
+		if (total > 0)
+			copy->SetLimits(0, total);
+	}
+	return copy;
+}
+
+
+int64
+GPUMemoryDataSource::NextValue(SystemInfo& info)
+{
+	r5_gpu_activity_info activity;
+	if (fGPU < 0 || info.GetGPUActivity(fGPU, &activity) != B_OK
+		|| (activity.flags & B_GPU_ACCELERATED) == 0) {
+		fAvailable = false;
+		return fMinimum;
+	}
+	fAvailable = true;
+
+	uint64 total = fShared ? activity.shared_total : activity.vram_total;
+	if (total > 0 && (int64)total != fMaximum)
+		SetLimits(0, total);
+
+	return fShared ? activity.shared_used : activity.vram_used;
+}
+
+
+const char*
+GPUMemoryDataSource::InternalName() const
+{
+	return fShared ? "Shared GPU memory" : "Dedicated GPU memory";
+}
+
+
+const char*
+GPUMemoryDataSource::Name() const
+{
+	return fShared ? B_TRANSLATE("Shared GPU memory")
+		: B_TRANSLATE("Dedicated GPU memory");
+}
+
+
+const char*
+GPUMemoryDataSource::Label() const
+{
+	return fLabel.String();
+}
+
+
+const char*
+GPUMemoryDataSource::ShortLabel() const
+{
+	return fShared ? B_TRANSLATE("Shared") : B_TRANSLATE("Dedicated");
+}
+
+
+bool
+GPUMemoryDataSource::Primary() const
+{
+	return !fShared;
+}
+
+
+int32
+GPUMemoryDataSource::CountInstances() const
+{
+	return find_gpu(-1);
+}
+
+
+int32
+GPUMemoryDataSource::Instance() const
+{
+	return fInstance;
+}
+
+
+bool
+GPUMemoryDataSource::Available() const
+{
+	return fAvailable;
+}
+
+
+BString
+GPUMemoryDataSource::Group() const
+{
+	return fGroup;
+}
+// SPDX-SnippetEnd
 
 
 

@@ -3,6 +3,13 @@
  * Distributed under the terms of the MIT License.
  */
 
+/*
+ * R5 changes are MIT, in SPDX-Snippet markers. The thermal reader of
+ * /dev/power/acpi_thermal/0 is replaced by BSensorRoster (F8 to F10 of
+ * docs/design/GPU-SENSORS.md); RenkuOS commits b62cf03e32 and 2dc8ae6026
+ * (atomozero, MIT) fixed the same reader first and gave the search order.
+ */
+
 
 #include "SystemInfoHandler.h"
 
@@ -21,6 +28,8 @@
 #include <Messenger.h>
 #include <Roster.h>
 
+#include <new>
+
 #undef B_TRANSLATION_CONTEXT
 #define B_TRANSLATION_CONTEXT "SystemInfoHandler"
 
@@ -35,23 +44,26 @@ SystemInfoHandler::SystemInfoHandler()
 	fMediaConnections = 0;
 	fMediaBuffers = 0;
 
-	fThermalFD = open("/dev/power/acpi_thermal/0", O_RDONLY);
-	if (fThermalFD <= 0) {
-		fThermalZoneName = B_TRANSLATE("No thermal sensor");
-		return;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fMayStartMediaRoster = true;
+	fSensors = new(std::nothrow) BSensorRoster;
+	if (fSensors != NULL && fSensors->InitCheck() != B_OK) {
+		delete fSensors;
+		fSensors = NULL;
 	}
-
-	char buffer[256];
-	if (ioctl(fThermalFD, B_GET_DEVICE_NAME, buffer, sizeof(buffer)) == B_OK)
-		fThermalZoneName = buffer;
-	else
-		fThermalZoneName = B_TRANSLATE("Unknown thermal sensor");
+// SPDX-SnippetEnd
 }
 
 
 SystemInfoHandler::~SystemInfoHandler()
 {
-	close(fThermalFD);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	delete fSensors;
+// SPDX-SnippetEnd
 }
 
 
@@ -91,7 +103,14 @@ SystemInfoHandler::StartWatching()
 		_UpdateClipboardData();
 	}
 
-	if (BMediaRoster::Roster(&status) && (status >= B_OK)) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BMediaRoster* mediaRoster = BMediaRoster::CurrentRoster();
+	if (mediaRoster == NULL && fMayStartMediaRoster)
+		mediaRoster = BMediaRoster::Roster(&status);
+	if (mediaRoster != NULL) {
+// SPDX-SnippetEnd
 		BMediaRoster::Roster()->StartWatching(BMessenger(this), B_MEDIA_NODE_CREATED);
 		BMediaRoster::Roster()->StartWatching(BMessenger(this), B_MEDIA_NODE_DELETED);
 		BMediaRoster::Roster()->StartWatching(BMessenger(this), B_MEDIA_CONNECTION_MADE);
@@ -121,7 +140,14 @@ SystemInfoHandler::StopWatching()
 {
 	status_t status;
 	watch_input_devices(BMessenger(this), false);
-	if (BMediaRoster::Roster(&status) && (status >= B_OK)) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Never create a roster only to stop watching it.
+	(void)status;
+	if (BMediaRoster::CurrentRoster() != NULL) {
+// SPDX-SnippetEnd
+
 		BMediaRoster::Roster()->StopWatching(BMessenger(this), B_MEDIA_NODE_CREATED);
 		BMediaRoster::Roster()->StopWatching(BMessenger(this), B_MEDIA_NODE_DELETED);
 		BMediaRoster::Roster()->StopWatching(BMessenger(this), B_MEDIA_CONNECTION_MADE);
@@ -218,34 +244,22 @@ SystemInfoHandler::MediaBuffers() const
 }
 
 
-float
-SystemInfoHandler::Temperature() const
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+SystemInfoHandler::SetMayStartMediaRoster(bool mayStart)
 {
-	float temperature = std::nanf("");
-	if (fThermalFD >= 0) {
-		char buffer[256];
-		// TODO it would be nice to use ioctl to get direct access to the temperature instead,
-		// but that provides raw values from the sensors without the "kelvin offset" fixup, making
-		// it unusable.
-		// The ioctl reply also uses a different format for each of the *_thermal drivers, so that
-		// would be a problem if ActivityMonitor is extended to collect info from these as well.
-		pread(fThermalFD, buffer, sizeof(buffer), 0);
-
-		char* currTemp = strstr(buffer, "Current Temperature: ");
-		if (currTemp != NULL)
-			sscanf(currTemp + strlen("Current Temperature: "), "%f", &temperature);
-
-	}
-
-	return temperature;
+	fMayStartMediaRoster = mayStart;
 }
 
 
-const BString&
-SystemInfoHandler::ThermalZone() const
+const BSensorRoster*
+SystemInfoHandler::Sensors() const
 {
-	return fThermalZoneName;
+	return fSensors;
 }
+// SPDX-SnippetEnd
 
 
 void

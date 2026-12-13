@@ -3,8 +3,18 @@
  * Distributed under the terms of the MIT License.
  */
 
+/*
+ * R5 changes are MIT, in SPDX-Snippet markers: sensors and GPU activity
+ * through BSensorRoster, and tunnel interfaces left out of the network
+ * total (docs/design/GPU-SENSORS.md, F4 and F8).
+ */
+
 
 #include "SystemInfo.h"
+
+#include <net/if.h>
+#include <new>
+#include <string.h>
 
 #include <NetworkInterface.h>
 #include <NetworkRoster.h>
@@ -21,7 +31,13 @@ SystemInfo::SystemInfo(SystemInfoHandler* handler)
 	fClipboardTextSize(0),
 	fMediaNodes(0),
 	fMediaConnections(0),
-	fMediaBuffers(0)
+	fMediaBuffers(0),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fSensors(NULL),
+	fGPUActivity(NULL)
+// SPDX-SnippetEnd
 {
 	get_system_info(&fSystemInfo);
 	fCPUInfos = new cpu_info[fSystemInfo.cpu_count];
@@ -34,8 +50,11 @@ SystemInfo::SystemInfo(SystemInfoHandler* handler)
 		fMediaNodes = handler->MediaNodes();
 		fMediaConnections = handler->MediaConnections();
 		fMediaBuffers = handler->MediaBuffers();
-		fTemperature = handler->Temperature();
-		fThermalZone = handler->ThermalZone();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		fSensors = handler->Sensors();
+// SPDX-SnippetEnd
 	}
 }
 
@@ -43,6 +62,11 @@ SystemInfo::SystemInfo(SystemInfoHandler* handler)
 SystemInfo::~SystemInfo()
 {
 	delete[] fCPUInfos;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	delete[] fGPUActivity;
+// SPDX-SnippetEnd
 }
 
 
@@ -171,6 +195,16 @@ SystemInfo::_RetrieveNetwork()
 	BNetworkInterface interface;
 	uint32 cookie = 0;
 	while (roster.GetNextInterface(&cookie, interface) == B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// A VPN's tunnel carries the same traffic as the interface under
+		// it; counting both doubled the speed (Haiku #19365).
+		if ((interface.Flags() & IFF_POINTOPOINT) != 0
+			|| strncmp(interface.Name(), "tun/", 4) == 0
+			|| strncmp(interface.Name(), "tap/", 4) == 0)
+			continue;
+// SPDX-SnippetEnd
 		ifreq_stats stats;
 		if (interface.GetStats(stats) == B_OK) {
 			fBytesReceived += stats.receive.bytes;
@@ -245,3 +279,40 @@ SystemInfo::MediaBuffers() const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+SystemInfo::GetSensor(int32 index, r5_sensor_info* info) const
+{
+	if (fSensors == NULL)
+		return B_NO_INIT;
+
+	return fSensors->GetSensorInfo(index, info);
+}
+
+
+status_t
+SystemInfo::GetGPUActivity(int32 gpu, r5_gpu_activity_info* info)
+{
+	if (fSensors == NULL)
+		return B_NO_INIT;
+	if (gpu < 0 || gpu >= kCachedGPUs)
+		return fSensors->GetGPUActivity(gpu, info);
+
+	// Several lines read the same GPU in one refresh: read it once.
+	if (fGPUActivity == NULL) {
+		fGPUActivity = new(std::nothrow) r5_gpu_activity_info[kCachedGPUs];
+		if (fGPUActivity == NULL)
+			return fSensors->GetGPUActivity(gpu, info);
+		for (int32 i = 0; i < kCachedGPUs; i++)
+			fGPUStatus[i] = B_NO_INIT;
+	}
+	if (fGPUStatus[gpu] == B_NO_INIT)
+		fGPUStatus[gpu] = fSensors->GetGPUActivity(gpu, &fGPUActivity[gpu]);
+	if (fGPUStatus[gpu] == B_OK)
+		*info = fGPUActivity[gpu];
+
+	return fGPUStatus[gpu];
+}
+// SPDX-SnippetEnd

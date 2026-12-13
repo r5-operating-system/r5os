@@ -3,6 +3,12 @@
  * Distributed under the terms of the MIT License.
  */
 
+/*
+ * R5 changes are MIT, in SPDX-Snippet markers: the graphs in cards, two
+ * equal columns, the chrome menu bar and glass (docs/design/GPU-SENSORS.md,
+ * "Look", decisions 19 to 21).
+ */
+
 
 #include "ActivityWindow.h"
 
@@ -18,6 +24,16 @@
 #include <MenuItem.h>
 #include <Path.h>
 #include <Roster.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Card.h>
+#include <ChromeView.h>
+#include <GridLayout.h>
+#include <ObjectList.h>
+#include <StringView.h>
+#include <WindowEffects.h>
+// SPDX-SnippetEnd
 
 #include "ActivityMonitor.h"
 #include "ActivityView.h"
@@ -41,30 +57,33 @@ ActivityWindow::ActivityWindow()
 	BMessage settings;
 	_LoadSettings(settings);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	BRect frame;
-	if (settings.FindRect("window frame", &frame) == B_OK) {
+	bool savedFrame = settings.FindRect("window frame", &frame) == B_OK;
+	if (savedFrame) {
 		MoveTo(frame.LeftTop());
 		ResizeTo(frame.Width(), frame.Height());
 		MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
-	} else {
-		float scaling = be_plain_font->Size() / 12.0f;
-		ResizeTo(Frame().Width() * scaling, Frame().Height() * scaling);
-		CenterOnScreen();
 	}
+
+	BAppearanceKit::set_window_glass(this, true);
 
 	BGroupLayout* layout = new BGroupLayout(B_VERTICAL, 0);
 	SetLayout(layout);
 
 	// create GUI
 
-	BMenuBar* menuBar = new BMenuBar("menu");
+	BMenuBar* menuBar = new BAppearanceKit::BChromeMenuBar("menu");
+	fMenuBar = menuBar;
 	layout->AddView(menuBar);
 
-	fLayout = new BGroupLayout(B_VERTICAL);
+	fLayout = new BGridLayout(B_USE_DEFAULT_SPACING, B_USE_DEFAULT_SPACING);
 	fLayout->SetInsets(B_USE_WINDOW_SPACING);
-	fLayout->SetSpacing(B_USE_ITEM_SPACING);
 
 	BView* top = new BView("top", 0, fLayout);
+	fTop = top;
 	layout->AddView(top);
 	top->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 
@@ -73,15 +92,21 @@ ActivityWindow::ActivityWindow()
 	for (int32 i = 0; settings.FindMessage("activity view", i, &viewState)
 			== B_OK; i++) {
 		ActivityView* view = new ActivityView("ActivityMonitor", &viewState);
-		fLayout->AddItem(view->CreateHistoryLayoutItem());
-		fLayout->AddItem(view->CreateLegendLayoutItem());
+		_AddCard(view);
 		count++;
 	}
-	if (count == 0) {
-		// Add default views (memory & CPU usage)
-		_AddDefaultView();
-		_AddDefaultView();
+	if (count == 0)
+		_AddFirstViews();
+
+	if (!savedFrame) {
+		// The first window follows the font size (Haiku #17915): two
+		// columns of cards, as many rows as there are graphs.
+		float scaling = be_plain_font->Size() / 12.0f;
+		int32 rows = _Rows(ActivityViewCount());
+		ResizeTo(640 * scaling, rows * 200 * scaling + 20 * scaling);
+		CenterOnScreen();
 	}
+// SPDX-SnippetEnd
 
 	// add menu
 
@@ -130,15 +155,21 @@ ActivityWindow::MessageReceived(BMessage* message)
 			_MessageDropped(message);
 			break;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		case kMsgAddView:
 		{
 #ifdef __HAIKU__
-			BView* firstView = fLayout->View()->ChildAt(0);
+			BView* firstCard = fLayout->View()->ChildAt(0);
+			int32 rows = _Rows(ActivityViewCount());
 
 			_AddDefaultView();
 
-			if (firstView != NULL)
-				ResizeBy(0, firstView->Bounds().Height() + fLayout->Spacing());
+			if (firstCard != NULL && _Rows(ActivityViewCount()) > rows) {
+				ResizeBy(0, firstCard->Bounds().Height()
+					+ fLayout->VerticalSpacing());
+			}
 #endif
 			break;
 		}
@@ -150,12 +181,29 @@ ActivityWindow::MessageReceived(BMessage* message)
 			if (message->FindPointer("view", (void**)&view) != B_OK)
 				break;
 
-			view->RemoveSelf();
-			ResizeBy(0, -view->Bounds().Height() - fLayout->Spacing());
-			delete view;
+			// The graph's card goes with it.
+			BView* card = view->Parent();
+			if (card == NULL || card->Parent() != fLayout->View())
+				break;
+
+			int32 rows = _Rows(ActivityViewCount());
+			float height = card->Bounds().Height();
+			card->RemoveSelf();
+			delete card;
+			_PlaceCards();
+
+			if (_Rows(ActivityViewCount()) < rows)
+				ResizeBy(0, -height - fLayout->VerticalSpacing());
 #endif
 			break;
 		}
+
+		case BAppearanceKit::B_WINDOW_EFFECTS_CHANGED:
+			// The menu bar redraws as glass or as the panel.
+			PostMessage(message, fMenuBar);
+			break;
+// SPDX-SnippetEnd
+
 
 		case kMsgShowSettings:
 		{
@@ -212,11 +260,32 @@ ActivityWindow::ActivityViewCount() const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//! The graph in a card.
+static ActivityView*
+view_in_card(BView* card)
+{
+	if (card == NULL)
+		return NULL;
+
+	for (int32 i = 0; i < card->CountChildren(); i++) {
+		ActivityView* view = dynamic_cast<ActivityView*>(card->ChildAt(i));
+		if (view != NULL)
+			return view;
+	}
+	return NULL;
+}
+
+
 ActivityView*
 ActivityWindow::ActivityViewAt(int32 index) const
 {
-	return dynamic_cast<ActivityView*>(fLayout->View()->ChildAt(index));
+	return view_in_card(fLayout->View()->ChildAt(index));
 }
+// SPDX-SnippetEnd
+
 
 
 bool
@@ -298,7 +367,11 @@ ActivityWindow::_SaveSettings()
 #endif
 	int32 count = top->CountChildren();
 	for (int32 i = 0; i < count; i++) {
-		ActivityView* view = dynamic_cast<ActivityView*>(top->ChildAt(i));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		ActivityView* view = view_in_card(top->ChildAt(i));
+// SPDX-SnippetEnd
 		if (view == NULL)
 			continue;
 
@@ -347,8 +420,11 @@ ActivityWindow::_AddDefaultView()
 			break;
 	}
 
-	fLayout->AddItem(view->CreateHistoryLayoutItem());
-	fLayout->AddItem(view->CreateLegendLayoutItem());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_AddCard(view);
+// SPDX-SnippetEnd
 }
 
 
@@ -375,3 +451,109 @@ ActivityWindow::_SetAlwaysOnTop(bool alwaysOnTop)
 		fSettingsWindow.SendMessage(&toFront);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+ActivityWindow::Show()
+{
+	BWindow::Show();
+
+	// Glass behind the menu bar and between the cards; the cards stay
+	// opaque. Without the GPU effects both are the plain panel.
+	if (Lock()) {
+		BAppearanceKit::set_chrome_glass(fMenuBar, true);
+		BAppearanceKit::set_view_glass(fTop, true);
+		Unlock();
+	}
+}
+
+
+void
+ActivityWindow::_AddCard(ActivityView* view)
+{
+	BAppearanceKit::BCard* card = new BAppearanceKit::BCard("graph",
+		BAppearanceKit::B_CARD_PANEL);
+	BGroupLayout* cardLayout = dynamic_cast<BGroupLayout*>(card->GetLayout());
+
+	BStringView* title = new BStringView("title", "");
+	title->SetFont(be_bold_font);
+		// a box title is bold (AGENTS.md)
+	title->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+
+	if (cardLayout != NULL) {
+		cardLayout->SetInsets(B_USE_SMALL_SPACING);
+		cardLayout->SetSpacing(B_USE_SMALL_SPACING);
+		cardLayout->AddView(title);
+		cardLayout->AddItem(view->CreateHistoryLayoutItem());
+		cardLayout->AddItem(view->CreateLegendLayoutItem());
+	}
+
+	int32 index = fLayout->View()->CountChildren();
+	fLayout->AddView(card, index % 2, index / 2);
+	view->SetTitleView(title);
+}
+
+
+//! Puts the cards back in order after one was removed.
+void
+ActivityWindow::_PlaceCards()
+{
+	BView* top = fLayout->View();
+	BObjectList<BView> cards;
+	while (top->CountChildren() > 0) {
+		BView* card = top->ChildAt(0);
+		card->RemoveSelf();
+		cards.AddItem(card);
+	}
+
+	for (int32 i = 0; i < cards.CountItems(); i++)
+		fLayout->AddView(cards.ItemAt(i), i % 2, i / 2);
+}
+
+
+int32
+ActivityWindow::_Rows(int32 cards) const
+{
+	return (cards + 1) / 2;
+}
+
+
+//! The graphs of a first start: what this computer has.
+void
+ActivityWindow::_AddFirstViews()
+{
+	// Memory, processor and network, as Haiku's own first views.
+	_AddDefaultView();
+	_AddDefaultView();
+	_AddDefaultView();
+
+	BMessage settings;
+	settings.AddInt64("refresh interval", RefreshInterval());
+
+	ThermalDataSource thermal;
+	if (thermal.CountInstances() > 0) {
+		ActivityView* view = new ActivityView("ActivityMonitor", &settings);
+		view->AddDataSource(&thermal);
+		_AddCard(view);
+	}
+
+	GPUEngineDataSource engine;
+	if (engine.CountInstances() > 0) {
+		ActivityView* view = new ActivityView("ActivityMonitor", &settings);
+		view->AddDataSource(&engine);
+		_AddCard(view);
+	}
+
+	GPUMemoryDataSource dedicated(false);
+	if (dedicated.CountInstances() > 0) {
+		ActivityView* view = new ActivityView("ActivityMonitor", &settings);
+		view->AddDataSource(&dedicated);
+		GPUMemoryDataSource shared(true);
+		view->AddDataSource(&shared);
+		_AddCard(view);
+	}
+}
+// SPDX-SnippetEnd

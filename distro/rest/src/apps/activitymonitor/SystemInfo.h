@@ -11,6 +11,12 @@
 
 #include <system_info.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <SensorRoster.h>
+// SPDX-SnippetEnd
+
 
 class SystemInfoHandler;
 
@@ -63,8 +69,15 @@ public:
 			uint32		MediaConnections() const;
 			uint32		MediaBuffers() const;
 
-			float		Temperature() const { return fTemperature; }
-	const	BString&	ThermalZone() const { return fThermalZone; }
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Sensors and GPUs (BSensorRoster). Without a handler, or
+			// without the Power Kit, there are none.
+			status_t	GetSensor(int32 index, r5_sensor_info* info) const;
+			status_t	GetGPUActivity(int32 gpu,
+							r5_gpu_activity_info* info);
+// SPDX-SnippetEnd
 private:
 			void		_RetrieveNetwork();
 
@@ -80,8 +93,14 @@ private:
 	uint32				fMediaNodes;
 	uint32				fMediaConnections;
 	uint32				fMediaBuffers;
-	float				fTemperature;
-	BString				fThermalZone;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	const BSensorRoster* fSensors;
+	enum { kCachedGPUs = 4 };
+	r5_gpu_activity_info* fGPUActivity;
+	status_t			fGPUStatus[kCachedGPUs];
+// SPDX-SnippetEnd
 };
 
 #endif	// SYSTEM_INFO_H
