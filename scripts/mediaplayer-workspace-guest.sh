@@ -85,6 +85,21 @@ answer() {
 	sleep 3
 }
 workspaces() { hh -o $MP get Workspaces of Window "$1" 2> /dev/null | head -1; }
+# go_to N: show workspace N (from 0). Round 11: "keys alt f2" did not switch
+# (the player and the question both stayed on workspace 1), so the switch is
+# made with activate_workspace() through r5-effects-test, and checked.
+go_to() { r5-effects-test workspace "$1" > /dev/null 2>&1; sleep 2; }
+# current_workspaces: the Workspaces of a new StyledEdit window, which opens
+# on the workspace that is shown
+SE=application/x-vnd.Haiku-StyledEdit
+current_workspaces() {
+	quit_app $SE
+	/boot/system/apps/StyledEdit > /dev/null 2>&1 &
+	sleep 4
+	cw=$(hh -o $SE get Workspaces of Window 0 2> /dev/null | head -1)
+	quit_app $SE
+	echo "$cw"
+}
 
 MP=application/x-vnd.Haiku-MediaPlayer
 APPS=/boot/system/apps
@@ -131,8 +146,16 @@ fi
 info $PR "first player window workspaces: $(workspaces $w1)"
 
 # 2. Workspace 2, then the file, with a saved position of 3 s (75 frames)
-say "keys alt f2"
-sleep 3
+go_to 1
+cur=$(current_workspaces)
+if [ "$cur" != 2 ]; then
+	note "$PR r5-effects-test did not show workspace 2 ($cur), trying Alt+F2"
+	say "keys alt f2"
+	sleep 3
+	cur=$(current_workspaces)
+fi
+info $PR "a new window now opens on workspaces $cur (2 is workspace 2)"
+[ "$cur" = 2 ] || fail $PR "could not switch to workspace 2 ($cur)"
 addattr -t int64 Media:Frame 75 $wav
 $APPS/MediaPlayer $wav > /dev/null 2>&1 &
 k=0; aw=""
@@ -155,16 +178,13 @@ else
 	else
 		fail $PR "the question is on workspaces $aws, not only on 2"
 	fi
-	say "keys alt f1"
-	sleep 3
+	go_to 0
 	shot workspace-1-no-question
-	say "keys alt f2"
-	sleep 2
+	go_to 1
 	answer $MP "$aw" 1
 fi
 quit_app $MP
-say "keys alt f1"
-sleep 2
+go_to 0
 
 note "end $(date)"
 timeout 60 /bin/sync; sleep 5
