@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - MediaPlayer: a file you watched to the end starts from the beginning next time (#2877)
+
+- Problem: Haiku ticket 17762. With Resume on (the default is always), a video or song that had played to its end opened at its end again every time, also after Stop or after dragging the slider back. Reaching the end saved position 0, but a later save, such as closing the window, could store the last frame again. A file that already carries an end position (saved by an older MediaPlayer) kept opening at the end.
+- Change: `Controller.cpp` (`distro/rest/src/apps/mediaplayer/`, MIT SPDX snippets). A position within half a second of the end now counts as "played to the end": `SaveState()` stores 0 for it, and `RestoreState()` starts such a file from the beginning without asking.
+- Limits: stopping a file in its last half second also opens it at the start next time.
+- Tested: not built (lead builds). QEMU check: `scripts/mediaplayer-position-guest.sh` with `scripts/qemu-tracker-cleanup.py`, with a sound device (`-device intel-hda -device hda-duplex`). It plays a 3 s WAV to its end and reads the saved `Media:Frame`, then opens an 8 s WAV saved at its end and reads the position with hey.
 ## 2026-12-13 - Keymap: the Num Lock light is right after a start with Num Lock on (#3801)
 
 - Problem: Haiku ticket 20023. With "LockSettings = NumLock" in the keymap, the keyboard's Num Lock light came on at the start, but Keymap showed its light off until Num Lock was pressed twice. The keyboard device set its own locks from the keymap and the keyboard lights, but did not tell input_server, so `modifiers()` had no Num Lock until the next key.
