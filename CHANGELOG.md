@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - C library: wcstoimax and wcstoumax are available (#3025)
+
+- **Problem:** POSIX `<inttypes.h>` declares `wcstoimax()` and `wcstoumax()`, the wide-character forms of `strtoimax()` and `strtoumax()`. Haiku's header had them commented out and libroot had no such functions, so ported software failed to compile or link (Haiku ticket #18207).
+- **What changed:** `distro/rest/headers/posix/inttypes.h` declares them, and includes `<stddef.h>` for `wchar_t`, as POSIX says. `distro/rest/src/system/libroot/posix/inttypes.c` implements them on `wcstoll()` and `wcstoull()`, the way `strtoimax()` uses `strtoll()`; `intmax_t` is 64 bits like `long long`. Both are additive, so the libroot ABI only grows.
+- **Limits:** the bootstrap stub list (`libroot_stubs.c`) is not updated; it only matters for a bootstrap build.
+- **Tested:** not compiled or run by this change's author. QEMU check: `distro/tests/kernel/wcstoimax_test.cpp` (built by `scripts/build-stability-tests.sh`, linked against the tree's libroot) with `scripts/wcstoimax-guest.sh`: bases 10, 16, 8, 36 and 0, the end pointer, no digits, overflow and underflow with ERANGE, and the same results as the narrow functions.
+
 ## 2026-12-13 - Tests: drive mouse and keys in the QEMU checks
 
 - **Problem:** after `scripts/haiku-fixes-guest.sh` (#5389), seven Haiku ticket fixes were still checked by hand (#5371, #5377, #5380, #5381, #5385, #5386, #5388) because they need a drag, a pointer focus mode or a filled-in field, and the #5383 shot ("line 1, column 79") did not tell the old line count from the new one.
