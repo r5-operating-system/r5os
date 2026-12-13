@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+
+## 2026-12-13 - StyledEdit keeps a script executable after "Recover" (#3733)
+
+- Problem: Haiku ticket 19884. When the file of an open StyledEdit document is removed by another program, StyledEdit offers "Recover". `Save()` then makes the file again with `B_CREATE_FILE`, so it gets the default mode and an executable script loses its execute bit.
+- Change: `StyledEditWindow.cpp`/`.h` copied to `distro/rest/src/apps/stylededit/` (Haiku licence kept, R5 parts in MIT SPDX snippets). The window remembers the permissions of its file when it loads or saves it. When `Save()` has to create the file of the same document again, it sets those permissions on the new file. "Save as" to a new name is unchanged.
+- Limits: only the permission bits come back; the owner, group and attributes other than StyledEdit's own are those of the new file.
+- Tested: not built (lead builds).
 ## 2026-12-13 - Wallpaper: the picture cards are the shared choice card (#4996)
 
 - **Problem:** the Wallpaper page's picture cards were items that `BCardStrip` drew itself, while the installer, the welcome screen, the recovery app and the Theme page choose with `BAppearanceKit::BChoiceCard`. The owner asked for the Wallpaper cards on `BChoiceCard` too, without a visible change.
