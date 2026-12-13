@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Network: SSH stays off until someone turns it on (#5056)
+
+- **Problem:** the image shipped Haiku's `network/services` with `service ssh` on, while the Discovery page in Settings treats SSH as off by default (its Defaults remove the service). Once the OpenSSH package's first-boot step had made host keys, net_server started `sshd` on every install, and the Discovery page showed SSH on without anyone choosing it.
+- **What changed:** `distro/rest/data/settings/network/services` is a copy of Haiku's file with the `ssh` block commented out (SPDX snippet, MIT). `scripts/apply-rest-native.py` copies it over `haiku/data/settings/network/services`, which `minimum` puts in `/boot/system/settings/network`. Turning SSH on in Settings, Discovery (or in the Network program) is unchanged: the add-on's `SSHServiceView::Enable()` asks net_server to add the same `ssh` service, and net_server writes it back to the file. The installer copies the file as the image has it, and recovery still empties it.
+- **Limits:** a system installed before this change keeps its own services file, so SSH stays as it was there. Whether `sshd` can start right after it is turned on still depends on the host keys from the package's first-boot step (`docs/changelog/2026-W49.md`, the sshd note); this change does not touch that.
+- **Tested:** not built, not booted. The lead builds and checks in QEMU that nothing listens on port 22 after the first sign-in, that Discovery shows SSH off, and that turning it on starts `sshd`.
 ## 2026-12-13 - Installer: a stopped install never leaves an administrator without a password (#5047)
 
 - **Problem:** installer security audit L6 (#5047). Since 9 Dec `_InstallOnto()` locks every account without a password (`!` in shadow) when the copy, the recovery copy or the account step returns an error. A crash of the installer, a power cut or a forced restart during the copy or before the account step runs no error path: the new disk then keeps the image's administrator with an empty password, and in partition mode an older R5 loader on the EFI partition can start it, where the first person at Sign in chooses that password.
