@@ -240,6 +240,12 @@ def main():
     disks = []
     for disk in filter(None, os.environ.get("TRTEST_DISKS", "").split(":")):
         disks += ["-drive", "file=%s,format=raw,if=virtio" % disk]
+    # TRTEST_CDROM: an ISO image in an IDE CD-ROM drive, there from the
+    # start, as a disc in a drive (#5433)
+    cdrom = os.environ.get("TRTEST_CDROM")
+    if cdrom:
+        disks += ["-drive", "file=%s,format=raw,if=ide,index=1,media=cdrom,"
+                  "readonly=on" % cdrom]
 
     qemu = subprocess.Popen([
         "qemu-system-x86_64", "-name", "R5-tracker",
