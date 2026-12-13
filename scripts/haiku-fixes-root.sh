@@ -4,12 +4,12 @@
 #
 # Root part of the QEMU checks for the Haiku ticket fixes, run by
 # scripts/qemu-tracker-cleanup.py as TRTEST_ROOT (a launch job, as root,
-# once the disks are mounted). The session part, scripts/haiku-fixes-guest.sh,
-# says when the desktop is up (/tmp/haiku-fixes/ready); this part then runs
-# what needs root: pkgman for #5369 and #5367, answered "no", so nothing is
-# installed. Its results go to the serial port and to
-# /tmp/haiku-fixes/notes.txt, which the session part copies into its notes;
-# /tmp/haiku-fixes/finished says it is done.
+# once the disks are mounted, before Sign in). It does its work at once,
+# needing nothing from the session: pkgman for #5369 and #5367, answered
+# "no", so nothing is installed. Its results go to the serial port and to
+# /tmp/haiku-fixes/notes.txt; /tmp/haiku-fixes/root-done says it is done.
+# The session part, scripts/haiku-fixes-guest.sh, waits for that before it
+# prints "done" and copies the notes.
 
 # Under the harness PATH is a shell variable but not exported, so timeout
 # and every other child that searches PATH found nothing (run 2: "timeout:
@@ -26,11 +26,6 @@ result() { say "$*"; note "$*"; }
 oneline() { tr '\n' ' ' | tr -s ' '; }
 say "root start $(id -u)"
 
-n=0
-while [ $n -lt 300 ] && [ ! -e "$d/ready" ]; do
-	sleep 2; n=$((n + 1))
-done
-[ -e "$d/ready" ] && say "root ready" || say "root: no ready from the session part"
 note "root part: $(id)"
 
 # ---- #5369 pkgman lists the changes sorted (R5 #3722) ----------------------
@@ -76,4 +71,5 @@ result "5367 INFO network smoke test, pkgman update bash: $(tail -n 2 $pk/update
 result "5367 INFO the conflict case needs a repository with a conflicting update (by hand)"
 
 chmod 644 "$d/notes.txt"
-touch "$d/finished"
+say "root done"
+touch "$d/root-done"
