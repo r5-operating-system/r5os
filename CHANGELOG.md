@@ -9,6 +9,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Intel GPU: review fixes of #5359 (lead review, 13 Dec)
+
+- **Window files:** `check` (the AMD stick block and `intel_vulkan_boot`) and `boot2.sh` read `wsi.txt` and `win-*.txt` from the cache folder after the merge, but main's #5352 writes them to the person's home; only `r5-gpu-selftest.txt` is in the cache. Back to main's paths (`boot2.sh` is main's again). This would have broken the AMD stick checks too.
+- **One render node rule:** app_server's `GPUNode`, the Vulkan WSI and EGL now all take `/dev/gpu/radeon_hd/0` first, else node 0 of the first other driver. The WSI and EGL took the first `readdir()` entry, so with two GPU drivers the compositor, Vulkan windows and OpenGL could read different drivers' settings. The WSI's availability check now opens that same node instead of any node. EGL: `haiku-egl-render-node.patch`, stacked on `haiku-egl-driver-settings.patch` (which is already in the shared Mesa tree). One shared call for all copies: #5438.
+- **RC6 counter:** `GEN6_GT_GFX_RC6` is 32 bits and wraps after about 91 minutes. The power line added up nothing and called the raw value "since boot". Now the differences are added up at every park, unpark and log line, as `intel_rc6_residency_ns()` does, and the line says `ms since power on`; `check` reads the new text.
+- **Shutdown hook:** it ran without the GPU lock and did the first forcewake get (with the domain reset) while the backend might hold forcewake. It now takes the lock with `gpu_try_lock()` (new in the R5 GPU core, at most 500 ms, never leaves the benaphore half taken), wakes the GT without the reset, and marks the interface off before it lets go.
+- **Registers:** `INTEL_GEN9_RENDER_PG_ENABLE` and `MEDIA_PG_ENABLE` now sit under `GEN9_PG_ENABLE` (`0xa210`), not `PMINTRMSK`. No functional change.
+- **libdrm build:** `distro/mesa/build-libdrm.sh` does the libdrm build in one command: the pinned tarball with its sha256, a fresh tree, `haiku.py`, meson 1.7.0 from `mesa-build` with the options of the `-2` build, `ninja install` into `r5-sysroot`, and a check for the Intel front end.
+- **Mesa check after an anyboot:** `install-mesa-packages.sh`, run by `jam-r5-raw.sh` after every jam, always checked `r5-os.image`, which is stale after `@r5-anyboot`, and stopped tonight's build with a false "old mesa package". It now gets the profile and checks `r5-os-anyboot.iso` through its BFS partition (`--start-offset 6291456`), the raw image for `@r5-raw`/`@r5-debug`; a jam with an extra target (no image) skips the check.
+- **Also:** the lead's `check-pre-stick.py` fixes (the compositor line names the driver; the host tools get their library path in WSL).
+- **Tested:** `check-smap.py`, `check-pr-policy.py`, `sh -n`/`bash -n` on the changed scripts; the EGL patch stacked on the existing one gives the same file as the whole new function. Not built, not booted.
+
 ## 2026-12-13 - Intel GPU: ANV opens the R5 render node again when it creates a device
 
 - **Problem:** Intel boot 4 on the X1 (`generated/boot-5625u-63`, Mesa -4, libdrm -2): the kernel stages passed, but `vulkaninfo --summary` stopped with `VK_ERROR_INITIALIZATION_FAILED` at `anv_device.c` `open(physical_device->path)`; VulkanTeapot's window, Zink (llvmpipe fallback) and the WSI test failed after it. The syslog shows the physical device's file being made and no file for the device.

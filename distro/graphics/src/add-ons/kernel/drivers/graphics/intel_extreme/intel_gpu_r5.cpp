@@ -1538,6 +1538,44 @@ intel_gpu_kernel_start(intel_info& info)
 }
 
 
+// The shutdown hook runs on the shutting-down thread while the backend may
+// be in intel_progress() on another. It takes the GPU lock, waiting at most
+// timeout so a holder stuck at shutdown does not stop the restart. With the
+// interface off (fence boots) nothing else touches the GPU and forcewake
+// is taken as at the first get, with the domain reset. With it on, the
+// backend may hold forcewake (sAwake, or always without intel_power), so
+// only an asleep GT is woken, without the reset (fw_domains_get: the reset
+// is for the first get only).
+bool
+intel_gpu_kernel_shutdown_begin(intel_gpu& gpu, bigtime_t timeout)
+{
+	if (!gpu.kernel_on) {
+		intel_gpu_forcewake_get(gpu);
+		return false;
+	}
+	bool locked = gpu_try_lock(timeout);
+	if (sPowerOn && !sAwake) {
+		intel_gpu_forcewake_wake(gpu);
+		sAwake = true;
+	}
+	return locked;
+}
+
+
+// After the stop and forcewake_put: the backend sees the interface off, so
+// a retire pass that waited for the lock touches nothing.
+void
+intel_gpu_kernel_shutdown_end(intel_gpu& gpu, bool locked)
+{
+	if (!gpu.kernel_on)
+		return;
+	gpu.kernel_on = false;
+	sAwake = false;
+	if (locked)
+		gpu_unlock();
+}
+
+
 void
 intel_gpu_kernel_stop(intel_info& info)
 {

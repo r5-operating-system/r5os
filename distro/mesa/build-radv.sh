@@ -3,7 +3,7 @@
 # Mesa 26.3.2: https://archive.mesa3d.org/mesa-26.3.2.tar.xz, sha256
 # a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d.
 # libdrm 2.4.134 (Mesa 26 needs 2.4.133 or newer) is built with
-# distro/graphics/libdrm-r5/haiku.py and installed in
+# distro/mesa/build-libdrm.sh (distro/graphics/libdrm-r5/haiku.py) and installed in
 # /home/nickr/r5os/r5-sysroot first (sha256
 # ac5e74d157830eb8bee44c6a6bf3ad49774ef0dd2a72bdad74a8f20308b52a95).
 # LLVM 23 comes from distro/mesa/setup-llvm.sh, which also installs the
@@ -178,6 +178,11 @@ fi
 # renders but is not release-supported. Needs the three patches above.
 if ! grep -q '#5335: the settings file of the driver' "$MESA/src/egl/drivers/haiku/egl_haiku.cpp"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-egl-driver-settings.patch"
+fi
+# #5335 review: EGL picks the render node by the same rule as app_server's
+# GPUNode and the Vulkan WSI (radeon_hd first). Needs the patch above.
+if ! grep -q "the same rule as app_server's GPUNode" "$MESA/src/egl/drivers/haiku/egl_haiku.cpp"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-egl-render-node.patch"
 fi
 
 cd "$MESA"
