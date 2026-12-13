@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Open with: the list of applications has the colors of every file list (#3135)
+
+- **Problem:** Haiku #18452. The list in the "Open with" window used the tool tip colors (`B_TOOL_TIP_BACKGROUND_COLOR`, `B_TOOL_TIP_TEXT_COLOR`), unlike every other Tracker file list.
+- **What changed:** `OpenWithPoseView::AdoptSystemColors()` and `HasSystemColors()` (`distro/desktop/src/kits/tracker/OpenWithWindow.cpp`) now call `BPoseView`'s, so the list has the document background and text colors and follows a color change the same way. Its model is empty (no volume, not a query), so it never gets the read-only tint.
+- **Test:** `scripts/tracker-openwith-colors-guest.sh` for `scripts/qemu-tracker-cleanup.py`. It opens a Tracker window, selects a text file with Tracker scripting, sends Open with (`kOpenSelectionWith`), and takes `openwith-colors.png` with both windows side by side. hey cannot read view colors, so the colors are judged on that picture; the script reports PASS only that the window opens.
+- **Tested:** `sh -n` only. Not built or run in QEMU (the lead runs it).
+
 ## 2026-12-13 - MediaPlayer: playlist rows stay clean with a large font (#2918)
 
 - Problem: Haiku ticket 17894. With a large plain font, scrolling the playlist left pieces of text behind. A row's text was placed at `(top + bottom + ascent) / 2 - 1`, which leaves out the descent. A row is ascent + descent + leading + 4 pixels high, so from a descent of about 5 pixels (around 18 pt) the bottoms of g, y, p and j were drawn into the next row, and scrolling kept those pixels.
