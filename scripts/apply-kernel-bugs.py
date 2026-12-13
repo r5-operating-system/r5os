@@ -142,6 +142,9 @@ def install_kernel_sources() -> None:
         # R5: va_copy in syslog() LOG_CONS fallback (fixes app_server crash at
         # shutdown after syslog_daemon exits) and EFI previous_syslog recovery
         "src/system/libroot/posix/syslog.cpp",
+        # R5: strtod("NaN(123)") ends after the closing parenthesis
+        # (Haiku ticket #20092, GitHub #3835)
+        "src/system/libroot/posix/glibc/stdlib/strtod.c",
         "src/system/boot/platform/efi/efi_platform.h",
         "src/system/boot/platform/efi/mmu.cpp",
         "src/system/boot/platform/efi/debug.cpp",
