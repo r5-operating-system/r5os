@@ -31,7 +31,7 @@ export PATH
 out=/boot/home/users/user/trtest-out
 mkdir -p "$out"
 say() { echo "trtest: $*" > /dev/dprintf 2> /dev/null; }
-note() { echo "$*" >> "$out/notes.txt"; }
+note() { echo "$*" >> "$out/notes.txt"; sync; }
 shot() { sleep 3; say "shot $1"; sleep 4; }
 result() { say "$*"; note "$*"; }
 pass() { result "$1 PASS $2"; }
@@ -78,26 +78,38 @@ shot mk-desktop                      # the host learns the screen size
 check boot-mode 4012-1-panel
 
 if command -v screenmode > /dev/null 2>&1; then
-	note "4012 screen mode at boot: $(screenmode -s 2>&1)"
-	screenmode -l > "$out/4012-modes.txt" 2>&1
+	note "4012 screen mode at boot: $(timeout 15 screenmode -s 2>&1)"
+	timeout 15 screenmode -l > "$out/4012-modes.txt" 2>&1
 	sed 's/^/4012 mode: /' "$out/4012-modes.txt" >> "$out/notes.txt"
-	# -q: no "keep this mode?" question. Round 15: "1024 768 32" failed in
-	# QEMU, so the depth is left out next, and its error is kept.
+	sync
+	# -q: no "keep this mode?" question. Each try has a timeout and its
+	# outcome goes to the serial port at once. Round 15: the signed-in
+	# account gets "Permission denied" (a mode change needs an
+	# administrator, like the Display page), so the tries stop there.
 	ok=""
 	for mode in "1024 768 32" "1024 768" "1024x768"; do
-		if screenmode -q $mode > "$out/4012-screenmode.txt" 2>&1; then
+		timeout 15 screenmode -q $mode > "$out/4012-screenmode.txt" 2>&1
+		status=$?
+		error=$(tr '\n' ' ' < "$out/4012-screenmode.txt")
+		info 4012 "screenmode -q $mode: exit $status $error"
+		if [ $status = 0 ]; then
 			ok=$mode
 			break
 		fi
-		note "4012 screenmode -q $mode: $(tr '\n' ' ' < "$out/4012-screenmode.txt")"
+		if [ $status = 124 ]; then
+			info 4012 "screenmode -q $mode did not return within 15 s"
+		fi
+		case "$error" in
+			*"Permission denied"*) break ;;
+		esac
 	done
 	if [ -n "$ok" ]; then
 		sleep 5
-		note "4012 screen mode now: $(screenmode -s 2>&1)"
+		note "4012 screen mode now: $(timeout 15 screenmode -s 2>&1)"
 		shot mk-1024                 # the host learns the new size
 		check 1024x768 4012-2-panel-1024
 	else
-		info 4012 "screenmode could not set 1024x768 ($(tr '\n' ' ' < "$out/4012-screenmode.txt")); $(grep -c 1024 "$out/4012-modes.txt") listed modes with 1024; only the boot mode was checked"
+		info 4012 "1024x768 not checked: the screen mode did not change ($error); only the boot mode was checked"
 	fi
 else
 	info 4012 "no screenmode in the image; only the boot mode was checked"
