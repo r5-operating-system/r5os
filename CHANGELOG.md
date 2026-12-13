@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Sockets: pread and pwrite on a socket report that it cannot seek (#3293)
+
+- **Problem:** POSIX says `pread()` and `pwrite()` fail with `ESPIPE` on a file that cannot seek. Since Haiku's 2024 change, pipes and FIFOs did, but a socket from `socket()` or `socketpair()` ignored the offset: `pwrite()` sent the data and `pread()` received it as if no offset were given (Haiku ticket #18836).
+- **What changed** (`distro/rest/src/system/kernel/fs/socket.cpp`): `socket_read`, `socket_write`, `socket_readv` and `socket_writev` return `ESPIPE` when they get an offset. `read()`, `write()`, `readv()` and `writev()` pass none and work as before.
+- **Limits:** terminals and other devices stay seekable, as Haiku decided in 2024 (only pipes, FIFOs and sockets are named by POSIX), so `pwrite()` to a terminal still writes.
+- **Tested:** not compiled or run by this change's author. QEMU check: `distro/tests/kernel/pread_espipe_test.cpp` (built by `scripts/build-stability-tests.sh`) with `scripts/pread-espipe-guest.sh`: a socket pair and a pipe (ESPIPE, and plain read and write still work), a regular file (pread and pwrite at an offset keep the position, a negative offset gives EINVAL).
+
 
 ## 2026-12-13 - FileTypes lets you remove a recognition rule by emptying it (#939)
 
