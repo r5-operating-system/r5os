@@ -100,13 +100,14 @@ class Qmp:
                 {"type": "btn", "data": {"button": "right", "down": down}}])
             time.sleep(0.1)
 
-    def button(self, x, y, down):
-        # the left button down or up at (x, y): a drag of any shape is a
-        # "down", "move" lines and an "up" from the guest
+    def button(self, x, y, down, which="left"):
+        # a button down or up at (x, y): a drag of any shape is a "down",
+        # "move" lines and an "up" from the guest; "down X Y right" and
+        # "up X Y right" use the secondary button (a right-drag)
         self.move(x, y)
         time.sleep(0.3)
         self.call("input-send-event", events=[
-            {"type": "btn", "data": {"button": "left", "down": down}}])
+            {"type": "btn", "data": {"button": which, "down": down}}])
         time.sleep(0.1)
 
     def drag(self, x1, y1, x2, y2):
@@ -292,7 +293,8 @@ def main():
                     qmp.rclick(float(words[1]), float(words[2]))
                 elif kind in ("down", "up") and len(words) >= 3:
                     qmp.button(float(words[1]), float(words[2]),
-                               kind == "down")
+                               kind == "down",
+                               "right" if words[3:4] == ["right"] else "left")
                 elif kind == "drag" and len(words) >= 5:
                     qmp.drag(*[float(w) for w in words[1:5]])
                 elif kind == "key" and len(words) >= 2:

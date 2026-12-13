@@ -9,6 +9,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Find: a right-drag of the query icon asks Query or Query template again (#3712)
+
+- **Problem:** Haiku #19834. A right-drag of the query icon from the Find panel to the Desktop or a folder used to show a menu, "Create a Query" or "Create a Query template". Later right-drags always saved a plain query.
+- **Cause:** `DraggableIcon::MouseDown()` (`distro/desktop/src/kits/tracker/Utilities.cpp`) handed its kept message to `BView::DragMessage()` on every drag. `DragMessage()` adds the mouse buttons of the click when the message has none. The kept message then carried the buttons of the first drag for good. After one drag with the primary button, Tracker's drop code (`BPoseView::HandleDropCommon()`, which opens the menu only for the secondary button or Control) never saw the right button again.
+- **What changed:** every drag starts from its own copy of the message, so `DragStarted()` and `DragMessage()` change the copy and each drop sees the buttons of its own click. This holds for every `DraggableIcon`, not only the one in the Find panel.
+- **Test:** `scripts/tracker-find-drag-guest.sh` for `scripts/qemu-tracker-cleanup.py`. It does a left-drag (a query, no menu), a right-drag (no file before a pick, then "Create a Query template" by a click on the second item), and a second right-drag (the menu again, Escape saves nothing). `qemu-tracker-cleanup.py` takes `down X Y right` and `up X Y right` for the secondary button; the old `down X Y` and `up X Y` stay as they were.
+- **Limits:** if the very first right-drag in a fresh Find panel also shows no menu, there is a second cause; the test reports that as the FAIL of step 2. The click on the second menu item is placed by the item height at font 12; a miss is INFO, not FAIL.
+- **Tested:** `sh -n` and a Python parse only. Not built or run in QEMU (the lead runs it).
+
 ## 2026-12-13 - Tests: drive mouse and keys in the QEMU checks
 
 - **Problem:** after `scripts/haiku-fixes-guest.sh` (#5389), seven Haiku ticket fixes were still checked by hand (#5371, #5377, #5380, #5381, #5385, #5386, #5388) because they need a drag, a pointer focus mode or a filled-in field, and the #5383 shot ("line 1, column 79") did not tell the old line count from the new one.
