@@ -24,6 +24,7 @@ R5's own programs keep their translations in `distro/catalogs/<folder>/<language
 | `apps/cpuinfo` | CPU Info | `x-vnd.R5-CPUInfo` |
 | `apps/devicemanager` | Device Manager | `x-vnd.R5-DeviceManager` |
 | `servers/airplay/airplay_deskbar` | the AirPlay item in the Deskbar | `x-vnd.R5OS-airplay-tray` |
+| `apps/deskbar` | the Deskbar: its menu, window list and preferences (Haiku's program, R5's code; nl, de and fr only, the other languages stay Haiku's catalogs) | `x-vnd.Be-TSKB` |
 
 A shared library or an add-on needs a signature in its own file (an `.rdef` with `resource app_signature`), because the Locale Kit finds an image's catalog by that signature. Haiku's libraries do the same (`libbe_version.rdef`). `libr5bt.so` and `libr5wifi.so` had none until 25 Nov 2026, so their translations were not loaded.
 
