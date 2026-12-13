@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import math
 import pathlib
 import struct
 import re
@@ -875,6 +876,411 @@ def render_symbol_hvif() -> bytes:
     return blob
 
 
+# --- The program icon of WavePebble 3D ---
+#
+# The pebble of render_symbol_hvif(), byte for byte, with one small 3D hint
+# (owner, 13 Dec 2026): a soft light at the bottom, as if light came through
+# the glass. The light is a second shape on the pebble's own two paths, so
+# it stays inside the outline and the drop stays open; it adds a style and
+# a shape, no coordinates of its own.
+
+WAVEPEBBLE_RDEF = ROOT / "distro" / "apps" / "pebble3d" / "WavePebble3D.rdef"
+WAVEPEBBLE_LIGHT_CENTER = (32.0, 57.0)     # icon grid, 0-64
+WAVEPEBBLE_LIGHT_RADIUS = (24.0, 13.0)     # across, up
+WAVEPEBBLE_LIGHT_STOPS = (
+    (0, (0xFF, 0xFF, 0xFF, 0x8C)),
+    (int(round(0.55 * 255)), (0xFF, 0xFF, 0xFF, 0x30)),
+    (255, (0xFF, 0xFF, 0xFF, 0x00)),
+)
+
+
+def wavepebble_icon_hvif(pebble: bytes) -> bytes:
+    """The pebble HVIF with the soft light at the bottom."""
+    # render_symbol_hvif(): one gradient style with a matrix, two paths,
+    # one shape on both paths.
+    shape = bytes([1, 10, 0, 2, 0, 1, 0])
+    if (not pebble.startswith(b"ncif") or pebble[4] != 1 or pebble[5] != 2
+            or pebble[7] != 2 or not pebble.endswith(shape)):
+        raise SystemExit("r5-symbol.hvif is not laid out as render_symbol_hvif() writes it")
+    style_end = 9 + 6 * 3 + 5 * pebble[8]
+    pebble_style = pebble[5:style_end]
+    paths = pebble[style_end : len(pebble) - len(shape)]
+    if paths[:1] != bytes([2]):
+        raise SystemExit("r5-symbol.hvif must have the pebble and the wave as two paths")
+    # A circular gradient runs from radius 0 to 64 in its own space; the
+    # matrix (agg store_to() order: sx, shy, shx, sy, tx, ty) makes that an
+    # ellipse around the light's centre.
+    rx, ry = WAVEPEBBLE_LIGHT_RADIUS
+    cx, cy = WAVEPEBBLE_LIGHT_CENTER
+    light = bytes([2, 1, 2, len(WAVEPEBBLE_LIGHT_STOPS)])
+    for value in (rx / 64.0, 0.0, 0.0, ry / 64.0, cx, cy):
+        light += _write_float_24(value)
+    for offset, color in WAVEPEBBLE_LIGHT_STOPS:
+        light += bytes([offset, *color])
+    blob = b"ncif" + bytes([2]) + pebble_style + light + paths
+    # The pebble first, the light over it, both on paths 0 and 1.
+    blob += bytes([2, 10, 0, 2, 0, 1, 0, 10, 1, 2, 0, 1, 0])
+    return blob
+
+
+def wavepebble_icon_resource(icon: bytes) -> str:
+    return about_icon_resource(icon)
+
+
+def replace_wavepebble_icon(text: str, icon: bytes) -> str:
+    """The rdef with the icon written in, in place of the old one or at the end."""
+    if "resource vector_icon" not in text:
+        return text.rstrip("\n") + "\n\n" + wavepebble_icon_resource(icon)
+    return replace_about_icon(text, icon)
+
+
+# --- The pebble as a stone, for the Pebble 3D demo (docs/design/PEBBLE-3D.md) ---
+#
+# The outline of r5-full, made thick and rounded like a smooth stone. The
+# wave (the drop) is a hole through it, as in the flat pebble (owner,
+# 13 Dec 2026), and its edge is rounded like the outer edge. Written as the
+# front face: a triangle mesh on a square grid in the SVG's 0-100 space,
+# cut along the outline and the wave. The first `rim` vertices lie on the
+# outline or the wave at height 0; the back face is the front face mirrored
+# and shares them. The format is described in docs/design/PEBBLE-3D.md,
+# "The mesh file".
+
+PEBBLE_3D_GRID = 1.25       # grid step in SVG units
+PEBBLE_3D_HEIGHT = 8.0      # half thickness where the stone is thickest
+PEBBLE_3D_ROUND = 12.0      # how far in from an edge the stone rounds
+
+
+def _sample_ring(segments: list, steps: int) -> list[tuple[float, float]]:
+    points: list[tuple[float, float]] = []
+    for p0, p1, p2, p3 in segments:
+        points.extend(cubic_bezier(p0, p1, p2, p3, steps=steps))
+    return points
+
+
+def _signed_distance(x: float, y: float, ring: list[tuple[float, float]]) -> float:
+    """Distance to the ring's edge, positive inside it."""
+    inside = False
+    nearest = float("inf")
+    for index, (ax, ay) in enumerate(ring):
+        bx, by = ring[(index + 1) % len(ring)]
+        if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
+            inside = not inside
+        ex, ey = bx - ax, by - ay
+        length = ex * ex + ey * ey
+        t = 0.0 if length == 0.0 else max(0.0, min(1.0,
+            ((x - ax) * ex + (y - ay) * ey) / length))
+        px, py = ax + t * ex - x, ay + t * ey - y
+        nearest = min(nearest, px * px + py * py)
+    distance = math.sqrt(nearest)
+    return distance if inside else -distance
+
+
+def _fixed(value: float, places: int = 2) -> str:
+    text = f"{value:.{places}f}"
+    if text.startswith("-") and text.strip("-0.") == "":
+        return text[1:]
+    return text
+
+
+def _pebble_3d_mesh():
+    """The front face of the stone: (rim, vertices, triangles, outline, wave)."""
+    rings = PEBBLE_PATHS["r5-full"]
+    if len(rings) != 2:
+        raise SystemExit("r5-full must be the pebble and the wave")
+    outline = _sample_ring(rings[0], 32)
+    wave = _sample_ring(rings[1], 32)
+
+    def material(x: float, y: float) -> float:
+        """Distance to the nearest edge, positive in the stone."""
+        return min(_signed_distance(x, y, outline), -_signed_distance(x, y, wave))
+
+    def height(distance: float) -> float:
+        # A quarter ellipse from the edge up to the full half thickness.
+        t = min(distance / PEBBLE_3D_ROUND, 1.0)
+        return PEBBLE_3D_HEIGHT * math.sqrt(1.0 - (1.0 - t) ** 2)
+
+    step = PEBBLE_3D_GRID
+    low = min(min(x for x, _ in outline), min(y for _, y in outline)) - step
+    count = int(math.ceil((100.0 - 2.0 * low) / step)) + 1
+    grid = [low + step * ix for ix in range(count)]
+    value = [[material(grid[ix], grid[iy]) for ix in range(count)]
+        for iy in range(count)]
+
+    rim_vertices: list[tuple[float, float, float]] = []
+    inner_vertices: list[tuple[float, float, float]] = []
+    keys: dict = {}
+
+    def corner(ix: int, iy: int) -> tuple[str, int]:
+        key = ("c", ix, iy)
+        if key not in keys:
+            keys[key] = ("i", len(inner_vertices))
+            inner_vertices.append((grid[ix], grid[iy], height(value[iy][ix])))
+        return keys[key]
+
+    def crossing(a: tuple[int, int], b: tuple[int, int]) -> tuple[str, int]:
+        key = ("e",) + min(a, b) + max(a, b)
+        if key not in keys:
+            # Inside end and outside end; halve towards the edge.
+            (ix0, iy0), (ix1, iy1) = (a, b) if value[a[1]][a[0]] > 0 else (b, a)
+            x0, y0, x1, y1 = grid[ix0], grid[iy0], grid[ix1], grid[iy1]
+            for _ in range(12):
+                xm, ym = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+                if material(xm, ym) > 0:
+                    x0, y0 = xm, ym
+                else:
+                    x1, y1 = xm, ym
+            keys[key] = ("r", len(rim_vertices))
+            rim_vertices.append(((x0 + x1) / 2.0, (y0 + y1) / 2.0, 0.0))
+        return keys[key]
+
+    polygons: list[list[tuple[str, int]]] = []
+    for iy in range(count - 1):
+        for ix in range(count - 1):
+            square = [(ix, iy), (ix + 1, iy), (ix + 1, iy + 1), (ix, iy + 1)]
+            inside = [value[cy][cx] > 0 for cx, cy in square]
+            if not any(inside):
+                continue
+            if inside == [True, False, True, False] or inside == [False, True, False, True]:
+                # A saddle: two separate corners.
+                for k in range(4):
+                    if inside[k]:
+                        polygons.append([crossing(square[k - 1], square[k]),
+                            corner(*square[k]), crossing(square[k], square[(k + 1) % 4])])
+                continue
+            polygon = []
+            for k in range(4):
+                if inside[k]:
+                    polygon.append(corner(*square[k]))
+                if inside[k] != inside[(k + 1) % 4]:
+                    polygon.append(crossing(square[k], square[(k + 1) % 4]))
+            polygons.append(polygon)
+
+    rim = len(rim_vertices)
+
+    def index(vertex: tuple[str, int]) -> int:
+        return vertex[1] if vertex[0] == "r" else rim + vertex[1]
+
+    triangles: list[int] = []
+    for polygon in polygons:
+        # Seen from the front with y pointing up, a triangle turns counter-
+        # clockwise; the grid's corners turn the other way in SVG space.
+        for k in range(1, len(polygon) - 1):
+            triangles += [index(polygon[0]), index(polygon[k + 1]), index(polygon[k])]
+
+    vertices = rim_vertices + inner_vertices
+    return rim, vertices, triangles, outline, wave
+
+
+def pebble_3d_json() -> str:
+    rim, vertices, triangles, outline, wave = _pebble_3d_mesh()
+
+    def points(values: list[tuple[float, float]]) -> str:
+        return "[" + ", ".join(f"[{_fixed(x)}, {_fixed(y)}]"
+            for x, y in values) + "]"
+
+    vertex_lines = []
+    for start in range(0, len(vertices), 8):
+        vertex_lines.append("    " + ", ".join(
+            f"[{_fixed(x)}, {_fixed(y)}, {_fixed(h)}]"
+            for x, y, h in vertices[start : start + 8]))
+    triangle_lines = []
+    for start in range(0, len(triangles), 30):
+        triangle_lines.append("    " + ", ".join(
+            str(t) for t in triangles[start : start + 30]))
+
+    lines = [
+        "{",
+        '  "about": "The R5 wave pebble as a stone with the wave as a hole, for '
+            'the Pebble 3D demo. Written by scripts/generate-r5-artwork.py from '
+            'r5-symbol.svg (r5-full); do not edit. Format: '
+            'docs/design/PEBBLE-3D.md, \\"The mesh file\\".",',
+        '  "copyright": "2026 R5OS Contributors",',
+        '  "license": "GPL-3.0-or-later",',
+        '  "format": 2,',
+        '  "units": "SVG units, 0 to 100, y down; height towards the viewer",',
+        f'  "rim": {rim},',
+        '  "front_vertices": [',
+        ",\n".join(vertex_lines),
+        "  ],",
+        '  "front_triangles": [',
+        ",\n".join(triangle_lines),
+        "  ],",
+        f'  "outline": {points(outline[::4])},',
+        f'  "wave": {points(wave[::4])}',
+        "}",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+PEBBLE_3D_HEADER = (
+    ROOT / "distro" / "desktop" / "headers" / "private" / "interface" / "R5Pebble3D.h"
+)
+# The header's body starts at this line. Its hash and the JSON's hash stand
+# in the comment above it; scripts/check-pr-policy.py compares both, so a
+# header edited by hand fails a pull request.
+PEBBLE_3D_BODY_START = "#ifndef _R5_PEBBLE_3D_H\n"
+
+
+def pebble_3d_header(json_text: str) -> str:
+    """The stone for the app WavePebble 3D: the same mesh as the JSON, as C
+    arrays, and the two calls that build the closed stone and its colour."""
+    rim, vertices, triangles, _, _ = _pebble_3d_mesh()
+    if len(vertices) > 65535:
+        raise SystemExit("the stone has too many vertices for uint16 indices")
+    vertex_rows = []
+    for start in range(0, len(vertices), 4):
+        vertex_rows.append("\t" + " ".join(
+            f"{{{_fixed(x)}f, {_fixed(y)}f, {_fixed(h)}f}},"
+            for x, y, h in vertices[start : start + 4]))
+    triangle_rows = []
+    for start in range(0, len(triangles), 24):
+        chunk = triangles[start : start + 24]
+        triangle_rows.append("\t" + " ".join(
+            f"{{{chunk[k]}, {chunk[k + 1]}, {chunk[k + 2]}}},"
+            for k in range(0, len(chunk), 3)))
+    stop_rows = [
+        f"\t{{{_fixed(offset)}f, {_fixed(r / 255.0, 4)}f, "
+        f"{_fixed(g / 255.0, 4)}f, {_fixed(b / 255.0, 4)}f}},"
+        for offset, (r, g, b) in BRAND_STOPS
+    ]
+    body = (
+        PEBBLE_3D_BODY_START
+        + "#define _R5_PEBBLE_3D_H\n"
+        "\n"
+        "\n"
+        "#include <SupportDefs.h>\n"
+        "\n"
+        "\n"
+        "// The front face of the stone. Lengths in SVG units (0 to 100, y down);\n"
+        "// the third value is the height towards the viewer. The first\n"
+        "// kR5Pebble3DRim vertices lie on the outline or on the edge of the hole,\n"
+        "// at height 0, and the back face shares them.\n"
+        f"static const int32 kR5Pebble3DRim = {rim};\n"
+        f"static const int32 kR5Pebble3DFrontVertexCount = {len(vertices)};\n"
+        f"static const int32 kR5Pebble3DFrontTriangleCount = {len(triangles) // 3};\n"
+        "\n"
+        "static const float kR5Pebble3DFrontVertices[][3] = {\n"
+        + "\n".join(vertex_rows)
+        + "\n};\n"
+        "\n"
+        "// Three vertex indices per triangle. Seen from the front with y pointing\n"
+        "// up, each one turns counter-clockwise.\n"
+        "static const uint16 kR5Pebble3DFrontTriangles[][3] = {\n"
+        + "\n".join(triangle_rows)
+        + "\n};\n"
+        "\n"
+        "// The colours of the flat pebble: a diagonal gradient from (12, 12) to\n"
+        "// (88, 88) in SVG units, through these stops: offset, then red, green and\n"
+        "// blue from 0 to 1 (sRGB).\n"
+        f"static const int32 kR5Pebble3DBrandStopCount = {len(BRAND_STOPS)};\n"
+        "static const float kR5Pebble3DBrandStops[][4] = {\n"
+        + "\n".join(stop_rows)
+        + "\n};\n"
+        "\n"
+        "\n"
+        "// The closed stone: the front face, and the back face mirrored, which\n"
+        "// shares the rim (docs/design/PEBBLE-3D.md, \"The mesh file\").\n"
+        "static inline int32\n"
+        "r5_pebble_3d_vertex_count()\n"
+        "{\n"
+        "\treturn 2 * kR5Pebble3DFrontVertexCount - kR5Pebble3DRim;\n"
+        "}\n"
+        "\n"
+        "\n"
+        "static inline int32\n"
+        "r5_pebble_3d_triangle_count()\n"
+        "{\n"
+        "\treturn 2 * kR5Pebble3DFrontTriangleCount;\n"
+        "}\n"
+        "\n"
+        "\n"
+        "// Writes the closed stone into xyz (r5_pebble_3d_vertex_count() points)\n"
+        "// and triangles (r5_pebble_3d_triangle_count() of them). The points are\n"
+        "// in SVG units with the centre of the pebble, (50, 50), at 0, y pointing\n"
+        "// up and z towards the viewer. Seen from outside, every triangle turns\n"
+        "// counter-clockwise.\n"
+        "static inline void\n"
+        "r5_pebble_3d_build(float (*xyz)[3], uint32 (*triangles)[3])\n"
+        "{\n"
+        "\tconst int32 front = kR5Pebble3DFrontVertexCount;\n"
+        "\tconst int32 rim = kR5Pebble3DRim;\n"
+        "\tfor (int32 i = 0; i < front; i++) {\n"
+        "\t\tconst float* vertex = kR5Pebble3DFrontVertices[i];\n"
+        "\t\txyz[i][0] = vertex[0] - 50.0f;\n"
+        "\t\txyz[i][1] = 50.0f - vertex[1];\n"
+        "\t\txyz[i][2] = vertex[2];\n"
+        "\t\tif (i >= rim) {\n"
+        "\t\t\txyz[front + i - rim][0] = xyz[i][0];\n"
+        "\t\t\txyz[front + i - rim][1] = xyz[i][1];\n"
+        "\t\t\txyz[front + i - rim][2] = -vertex[2];\n"
+        "\t\t}\n"
+        "\t}\n"
+        "\tconst int32 count = kR5Pebble3DFrontTriangleCount;\n"
+        "\tfor (int32 t = 0; t < count; t++) {\n"
+        "\t\tuint32 back[3];\n"
+        "\t\tfor (int32 k = 0; k < 3; k++) {\n"
+        "\t\t\tuint32 index = kR5Pebble3DFrontTriangles[t][k];\n"
+        "\t\t\ttriangles[t][k] = index;\n"
+        "\t\t\tback[k] = (int32)index < rim ? index : front + index - rim;\n"
+        "\t\t}\n"
+        "\t\ttriangles[count + t][0] = back[0];\n"
+        "\t\ttriangles[count + t][1] = back[2];\n"
+        "\t\ttriangles[count + t][2] = back[1];\n"
+        "\t}\n"
+        "}\n"
+        "\n"
+        "\n"
+        "// The colour of the flat pebble at a point of r5_pebble_3d_build(), as\n"
+        "// sRGB from 0 to 1.\n"
+        "static inline void\n"
+        "r5_pebble_3d_color(const float xyz[3], float rgb[3])\n"
+        "{\n"
+        "\t// Back to SVG units (y down), then along the diagonal.\n"
+        "\tfloat x = xyz[0] + 50.0f;\n"
+        "\tfloat y = 50.0f - xyz[1];\n"
+        "\tfloat t = ((x - 12.0f) + (y - 12.0f)) / 152.0f;\n"
+        "\tif (t < 0.0f)\n"
+        "\t\tt = 0.0f;\n"
+        "\tif (t > 1.0f)\n"
+        "\t\tt = 1.0f;\n"
+        "\tconst int32 last = kR5Pebble3DBrandStopCount - 1;\n"
+        "\tfor (int32 k = 1; k <= last; k++) {\n"
+        "\t\tconst float* low = kR5Pebble3DBrandStops[k - 1];\n"
+        "\t\tconst float* high = kR5Pebble3DBrandStops[k];\n"
+        "\t\tif (t <= high[0] || k == last) {\n"
+        "\t\t\tfloat f = (t - low[0]) / (high[0] - low[0]);\n"
+        "\t\t\tfor (int32 c = 0; c < 3; c++)\n"
+        "\t\t\t\trgb[c] = low[c + 1] + (high[c + 1] - low[c + 1]) * f;\n"
+        "\t\t\treturn;\n"
+        "\t\t}\n"
+        "\t}\n"
+        "}\n"
+        "\n"
+        "\n"
+        "#endif\t// _R5_PEBBLE_3D_H\n"
+    )
+    json_hash = hashlib.sha256(json_text.encode("utf-8")).hexdigest()
+    body_hash = hashlib.sha256(body.encode("utf-8")).hexdigest()
+    return (
+        "/*\n"
+        " * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors\n"
+        " * SPDX-License-Identifier: GPL-3.0-or-later\n"
+        " *\n"
+        " * The R5 wave pebble as a glass stone with the drop as a hole, for the\n"
+        " * demo WavePebble 3D only (docs/design/PEBBLE-3D.md). Written by\n"
+        " * scripts/generate-r5-artwork.py --install from the same mesh as\n"
+        " * distro/artwork/r5-pebble-3d.json. Do not edit it, and do not copy it:\n"
+        " * the pebble-one-source check of scripts/check-pr-policy.py compares\n"
+        " * the two hashes below with the JSON and with the body of this file.\n"
+        " *\n"
+        f" * json sha256 {json_hash}\n"
+        f" * body sha256 {body_hash}\n"
+        " */\n"
+        + body
+    )
+
+
 def _hvif_hex(hvif: bytes) -> str:
     lines = []
     for start in range(0, len(hvif), 32):
@@ -1010,10 +1416,11 @@ INSTALLED_NAMES = (
     "splash_icons.png",
     "splash_icons.bgr",
     "r5-symbol.hvif",
+    "r5-pebble-3d.json",
 )
 
 
-TEXT_SUFFIXES = {".svg", ".h", ".rdef", ".txt"}
+TEXT_SUFFIXES = {".svg", ".h", ".rdef", ".txt", ".json"}
 
 
 def sha256(path: pathlib.Path) -> str:
@@ -1097,8 +1504,11 @@ def produce(artwork_dir: pathlib.Path, kit_dir: pathlib.Path, badge_path: pathli
     save_png(symbol, kit_dir / "r5-symbol.png")
     write_disk_badge((kit_dir / "r5-symbol.png").read_bytes(), badge_path)
 
+    (artwork_dir / "r5-pebble-3d.json").write_text(
+        pebble_3d_json(), encoding="utf-8", newline="\n")
+
     for name in INSTALLED_NAMES:
-        if name == "r5-symbol.svg":
+        if name in ("r5-symbol.svg", "r5-pebble-3d.json"):
             continue
         shutil.copy2(kit_dir / name, artwork_dir / name)
 
@@ -1132,6 +1542,14 @@ def check_artwork() -> int:
             if PEBBLE_HEADER.is_file() else b"")
         if live_header != pebble_header(hvif).encode("utf-8"):
             mismatches.append(str(PEBBLE_HEADER.relative_to(ROOT)))
+        fresh_json = (artwork / "r5-pebble-3d.json").read_text(encoding="utf-8")
+        live_stone = (PEBBLE_3D_HEADER.read_bytes().replace(b"\r\n", b"\n")
+            if PEBBLE_3D_HEADER.is_file() else b"")
+        if live_stone != pebble_3d_header(fresh_json).encode("utf-8"):
+            mismatches.append(str(PEBBLE_3D_HEADER.relative_to(ROOT)))
+        live_wave = WAVEPEBBLE_RDEF.read_text(encoding="utf-8").replace("\r\n", "\n")
+        if live_wave != replace_wavepebble_icon(live_wave, wavepebble_icon_hvif(hvif)):
+            mismatches.append(str(WAVEPEBBLE_RDEF.relative_to(ROOT)))
     if mismatches:
         print("artwork does not match the generator:", file=sys.stderr)
         for item in mismatches:
@@ -1170,6 +1588,15 @@ def main() -> int:
         )
         PEBBLE_HEADER.write_text(pebble_header(hvif), encoding="utf-8",
             newline="\n")
+        stone_json = (ARTWORK_DIR / "r5-pebble-3d.json").read_text(encoding="utf-8")
+        PEBBLE_3D_HEADER.write_text(pebble_3d_header(stone_json),
+            encoding="utf-8", newline="\n")
+        WAVEPEBBLE_RDEF.write_text(
+            replace_wavepebble_icon(WAVEPEBBLE_RDEF.read_text(encoding="utf-8"),
+                wavepebble_icon_hvif(hvif)),
+            encoding="utf-8",
+            newline="\n",
+        )
         print("Installed active artwork assets into:", ARTWORK_DIR)
     else:
         kit = OUT_DIR

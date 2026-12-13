@@ -128,6 +128,11 @@ fi
 if ! grep -q 'os_drm_neg_errno' "$MESA/src/util/os_drm.h"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-errno-sign.patch"
 fi
+# The program name in thread names and driconf: Haiku's branch asked for
+# an image by team id and got stray bytes.
+if ! grep -q 'R5: get_image_info() takes an image id' "$MESA/src/util/u_process.c"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-process-name.patch"
+fi
 
 if ! grep -q 'VK_ICD_WSI_PLATFORM_VIEW_RFIVE + 1' "$MESA/src/vulkan/wsi/wsi_common.h"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-view-surface.patch"
