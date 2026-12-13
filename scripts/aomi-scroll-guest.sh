@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 #
 # QEMU check that a page scrolls in Aomi, with the keys and the wheel, and
-# what the engine logged (scroll bars: INFO only). The guest side, run as the
+# the overlay scroll bar, and what the engine logged. The guest side, run as the
 # signed-in person from the UserBootscript:
 #
 #   TRTEST_GUEST=scripts/aomi-scroll-guest.sh \
@@ -13,8 +13,8 @@
 # window.scrollY into the title every 200 ms ("y=123"), so the window title
 # says how far the page is scrolled. Real input goes to the host as a line
 # on the serial port, which it sends with QEMU's tablet and keyboard:
-# "click X Y", "drag X1 Y1 X2 Y2", "key QCODE", "wheel X Y N" (N notches,
-# positive is down). Every result is one line
+# "move X Y", "click X Y", "drag X1 Y1 X2 Y2", "key QCODE", "hold QCODE
+# down|up", "wheel X Y N" (N notches, positive is down). Every result is one line
 # "trtest: <pr> PASS|FAIL|INFO <what>" on the serial port and in
 # OUT/notes.txt; "trtest: shot <name>" asks for a screendump.
 
@@ -176,20 +176,64 @@ else
 	fail "the wheel does not scroll back up ($yw -> $yu)"
 fi
 
-# 3. Scroll bars: INFO only until the owner's overlay bars are built
-# (#5428; the design is a mockup first). Servo 0.9 draws none itself.
-hidden=$(hh -o "$sig" get Hidden of View "vertical scroll bar" of Window "$w" 2> /dev/null | head -1)
-if [ "$hidden" = false ]; then
-	info "the page has a vertical scroll bar"
-	set -- $(frame View "vertical scroll bar" of View page of View pages of Window "$w")
-	bx=$((pl + ($1 + $3) / 2)); btop=$((pt + $2)); bbottom=$((pt + $4))
-	ys=$(scrolled)
-	say "drag $bx $((btop + 30)) $bx $((bbottom - 60))"
-	yb=$(settle)
-	info "dragging the scroll bar: $ys -> $yb"
-	shot bar
+# 3. The overlay scroll bar (libr5ui BOverlayScrollBar). It is drawn by
+# the page view, not a view of its own, so it is checked by what it does:
+# a click on its track pages down, a drag of its knob scrolls, Shift and a
+# click jumps. It needs r5servo 0.9.0-5 (R5_EV_SCROLL); with an older
+# library there is no bar and these are INFO.
+if ! grep -q 'r5-servo scroll ' "$out/aomi.txt"; then
+	info "the engine sends no scroll position (r5servo older than 0.9.0-5): no scroll bar to check"
 else
-	info "no vertical scroll bar view (Hidden: ${hidden:-no such view})"
+	ex=$((pr_ - 5))
+	# shown after the wheel, faded two seconds later (look at the shots)
+	say "wheel $cx $cy 2"
+	sleep 1
+	say "shot bar-shown"; sleep 3
+	sleep 2
+	say "shot bar-faded"; sleep 3
+	info "shots bar-shown and bar-faded: the thin bar, then none"
+
+	say "key home"
+	y0=$(settle)
+	say "move $ex $((pb - 40))"
+	sleep 1
+	say "shot bar-wide"; sleep 3
+	say "click $ex $((pb - 40))"
+	yt=$(settle)
+	if [ "$yt" != none ] && [ "$y0" != none ] && [ "$yt" -gt "$y0" ]; then
+		pass "a click on the scroll bar's track pages down ($y0 -> $yt)"
+	else
+		fail "a click on the scroll bar's track does not page down ($y0 -> $yt)"
+	fi
+
+	say "key home"
+	y0=$(settle)
+	say "move $ex $((pt + 12))"
+	sleep 1
+	say "drag $ex $((pt + 12)) $ex $((pb - 30))"
+	yb=$(settle)
+	shot bar-dragged
+	if [ "$yb" != none ] && [ "$y0" != none ] && [ "$yb" -gt "$y1" ]; then
+		pass "dragging the scroll bar's knob scrolls the page ($y0 -> $yb)"
+	else
+		fail "dragging the scroll bar's knob does not scroll the page ($y0 -> $yb)"
+	fi
+
+	say "key home"
+	y0=$(settle)
+	say "move $ex $(((pt + pb) / 2))"
+	sleep 1
+	say "hold shift down"
+	say "click $ex $(((pt + pb) / 2))"
+	sleep 1
+	say "hold shift up"
+	yj=$(settle)
+	if [ "$yj" != none ] && [ "$ye" != none ] && [ "$yj" -gt "$y1" ] \
+		&& [ "$yj" -lt "$ye" ]; then
+		pass "Shift and a click on the track jumps to the middle ($yj of $ye)"
+	else
+		fail "Shift and a click on the track does not jump to the middle ($y0 -> $yj, end $ye)"
+	fi
 fi
 
 # What the engine saw (R5_SERVO_DEBUG): wheel events, what the page did

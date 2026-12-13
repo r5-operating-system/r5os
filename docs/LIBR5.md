@@ -654,6 +654,29 @@ text->GetPlainText(&plain);
 text->GetHTML(&html);
 ```
 
+## Overlay scroll bar
+
+`BAppearanceKit::BOverlayScrollBar` (`<OverlayScrollBar.h>`, added 13 Dec 2026, #5428; first user Aomi) is a thin scroll bar that floats over the edge of a view's own content and fades out when the scrolling stops, as the owner chose for Aomi on 13 Dec 2026: 6 pixels wide while it shows, 10 on a soft 14 pixel track while the pointer is on it or it is dragged (all at 12 points; the lengths follow the plain font), a pill in ink `#0f172a` (light) or white (dark, from the panel colour) at 45, 60 and 72 percent (50, 65, 78 in dark) with a 1 pixel edge in the other colour, so it shows on a page of any colour. It shows at once (0.12 s in) and fades out in 0.3 s, 0.8 s after the last scroll; it stays while pointed at or dragged. No blur: the track is the same tint with and without the GPU. A click beside the knob moves the value by the large step, Shift and a click puts the knob's middle under the pointer (and drags on from there). There is no "always show" setting.
+
+It is not a view. Haiku has no child views one can see through, so the view the bar floats over (the target) draws it: the target calls `Draw(updateRect)` at the end of its own `Draw()`, and passes `MouseDown()`, `MouseMoved(where, transit)` and `MouseUp()` on first; a call that returns `true` was for the bar, and the target leaves that event alone. The values are those of `BScrollBar`: `SetRange(0, content - visible)`, `SetProportion(visible / content)`, `SetSteps()`, `SetValue()`. With no range the bar is not drawn. Unlike `BScrollBar`, `SetValue()` does not call `ValueChanged()`: it says where the content already is, and it is ignored while the knob is dragged. The bar calls the virtual `ValueChanged()` when the person moved it; a program subclasses it and scrolls its content there. `Flash()` shows the bar after the content scrolled. `SetCornerSpace(true)` leaves the corner free for the other bar. `Frame()` is the area at the target's edge where it may draw; pointing there makes it wide. It is a `BHandler` for its fade timer and adds itself to the target's looper when it first needs the timer; create and use it in the target's thread. Not archived.
+
+```cpp
+class PageBar : public BAppearanceKit::BOverlayScrollBar {
+public:
+	PageBar(PageView* page)
+		: BAppearanceKit::BOverlayScrollBar(page, B_VERTICAL), fPage(page) {}
+	virtual void ValueChanged(float value) { fPage->ScrollContentTo(value); }
+private:
+	PageView* fPage;
+};
+
+// After the content scrolled or changed size:
+fBar->SetRange(0, contentHeight - visibleHeight);
+fBar->SetProportion(visibleHeight / contentHeight);
+fBar->SetValue(scrollY);
+fBar->Flash();
+```
+
 ## Document Kit
 
 `libr5doc.so` (`namespace BDocumentKit`, headers in `headers/os/document`, included as `<document/Document.h>`; added 2 Dec 2026, Writan round 1, `docs/WRITAN.md`) holds a text document as a word processor sees it, and R5's base format for documents in the Translation Kit. R5's own code, MIT. It links `libbe` and ICU (word counts by UAX #29).
