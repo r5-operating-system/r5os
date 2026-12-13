@@ -167,8 +167,9 @@ const EDGE_HALF = HALF_THICK * 0.78;
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.toneMapping = THREE.AgXToneMapping;
-renderer.toneMappingExposure = 1.15;
+// Neutral keeps the brand colours as they are; AgX washed them out.
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.VSMShadowMap;
 view.prepend(renderer.domElement);
@@ -215,10 +216,12 @@ function applyTheme() {
 }
 
 const brandGlass = new THREE.MeshPhysicalMaterial({
-	vertexColors: true, metalness: 0, roughness: 0.07,
-	transmission: 0.55, thickness: 0.35, ior: 1.47,
-	clearcoat: 1, clearcoatRoughness: 0.04, specularIntensity: 1,
-	attenuationDistance: 1.2, attenuationColor: new THREE.Color(0xd8ecff),
+	// The colour of the flat pebble, with a glossy coat on top: mostly the
+	// glass's own colour, only a little of the room shows through.
+	vertexColors: true, metalness: 0, roughness: 0.18,
+	transmission: 0.18, thickness: 0.5, ior: 1.47,
+	clearcoat: 1, clearcoatRoughness: 0.03, specularIntensity: 0.6,
+	envMapIntensity: 0.7,
 });
 const clearGlass = new THREE.MeshPhysicalMaterial({
 	color: 0xbfe0ff, metalness: 0, roughness: 0.05,
