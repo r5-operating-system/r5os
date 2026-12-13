@@ -10,6 +10,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-13 - Shortcuts: the Command modifier column is called Command, not Alt (#3175)
+
+- Problem: Haiku ticket 18545. The Shortcuts preferences named three modifier columns by what the key does (Shift, Control, Option) and the fourth by a keycap, "Alt", although it is the Command modifier, which can sit on another key.
+- Change: `ShortcutsSpec.cpp` copied to `distro/rest/src/preferences/shortcuts/` (Haiku MIT header kept, R5 lines in an MIT SPDX snippet). The column is now "Command", the name Keymap's modifier keys window uses. Saved shortcut sets store the column number, not its name, so they load as before.
+- Check: `scripts/shortcuts-command-guest.sh` for `scripts/qemu-tracker-cleanup.py` checks that the program has the string "Command" and no longer "Alt", and takes a screendump of the window.
+- Limits: the translations of this one title fall back to English "Command" until the catalogs are exported again.
+- Tested: not built (lead builds).
+
 ## 2026-12-13 - FileTypes lets you remove a recognition rule by emptying it (#939)
 
 - Problem: Haiku ticket 9539. In FileTypes (Show recognition rule), emptying the Rule field and pressing Enter showed "Recognition rule is not valid: Sniffer pattern error: unterminated rule", so a rule could not be removed.
