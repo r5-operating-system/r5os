@@ -88,9 +88,9 @@ fi
 # M11 next: its boot 4 also has gpu_hang_test 1.
 stick=m10
 m12note=$home/m12/next
-if [ -f "$intelfile" ] && grep -Eq '^intel_ring_boot[[:space:]]+[23]' "$intelfile"; then
+if [ -f "$intelfile" ] && grep -Eq '^intel_ring_boot[[:space:]]+[234]' "$intelfile"; then
 	stick=intel
-	boot=$(sed -n 's/^intel_ring_boot[[:space:]]*\([23]\).*/\1/p' "$intelfile" \
+	boot=$(sed -n 's/^intel_ring_boot[[:space:]]*\([234]\).*/\1/p' "$intelfile" \
 		| head -n 1)
 	# Boot 2 has no self-test (no gpu_selftest true): nothing to wait for.
 	if [ "$boot" = 2 ]; then
@@ -364,7 +364,7 @@ if [ "$stick" = intel ]; then
 	cp "$intelfile" "$keep/intel_extreme"
 fi
 for f in "$selftest" "$cache/r5-gpu-selftest.old.txt" "$home/r5-session.log" \
-		"$home"/wsi.txt "$home"/win-*.txt; do
+		"$cache"/wsi.txt "$cache"/win-*.txt; do
 	if [ -f "$f" ]; then
 		cp "$f" "$keep/"
 	fi
@@ -448,7 +448,7 @@ gl_stage() {
 	atleast 2 '^gl ms per frame' "$keep/stage-gl.txt" "stage gl: gl ms per frame twice"
 }
 window_ok() {
-	w=$home/win-glteapot.txt
+	w=$cache/win-glteapot.txt
 	have 'window driver zink.*RADV' "$w" "win-glteapot: window driver zink RADV"
 	for a in resize workspace minimise restore close; do
 		have "^window $a ok" "$w" "win-glteapot: window $a ok"
@@ -963,9 +963,47 @@ intel_stage() {
 	section "$1" > "$keep/stage-$1.txt"
 	have "$2" "$keep/stage-$1.txt" "stage $1: $3"
 }
+# I3c (boot 4): Vulkan and OpenGL through ANV (docs/design/INTEL-GPU-PLAN.md,
+# step I3c). The self-test's vulkaninfo names the Intel GPU, VulkanTeapot
+# draws 10 s in a window and its pixel stages pass on ANV, GLTeapot runs
+# through Zink on ANV.
+intel_vulkan_boot() {
+	have 'intel_fence: default context: recorded' "$slog" \
+		"intel_fence: default context recorded"
+	have 'intel_kernel: R5 GPU interface on: /dev/gpu/intel_extreme/0' \
+		"$slog" "intel_kernel: R5 GPU interface on"
+	none 'intel_kernel: (fault 0x|GT reset|restart )' "$slog" \
+		"no intel_kernel fault, GT reset or restart"
+	none 'RADV view surface: no' "$slog" "no window refused for ANV"
+	section P > "$keep/stage-P.txt"
+	exactly 5 '^p[1-5] .* ok$' "$keep/stage-P.txt" "stage P: p1 to p5 ok"
+	intel_stage vulkaninfo 'Intel\(R\) UHD Graphics \(CML GT2\)' \
+		"vulkaninfo names Intel(R) UHD Graphics (CML GT2)"
+	intel_stage vulkaninfo 'llvmpipe' "vulkaninfo lists llvmpipe too"
+	intel_stage 'VulkanTeapot window' '^exit 0$' "VulkanTeapot window exit 0"
+	intel_stage VulkanTeapot 'Intel\(R\) UHD Graphics' \
+		"VulkanTeapot on Intel(R) UHD Graphics"
+	intel_stage VulkanTeapot '^pixels ok max 2' "VulkanTeapot pixels ok max 2"
+	none 'pixels MISMATCH' "$selftest" "no pixels MISMATCH in the self-test"
+	section gl > "$keep/stage-gl.txt"
+	have 'compared zink.*Intel.* and llvmpipe' "$keep/stage-gl.txt" \
+		"stage gl: compared zink Intel and llvmpipe"
+	have '^pixels ok max 2' "$keep/stage-gl.txt" "stage gl: pixels ok max 2"
+	w=$cache/win-teapot.txt
+	have 'window driver .*Intel' "$w" "win-teapot: window driver Intel"
+	have '^device lost no' "$w" "win-teapot: device lost no"
+	w=$cache/win-glteapot.txt
+	have 'window driver zink.*Intel' "$w" "win-glteapot: window driver zink Intel"
+	have '^device lost no' "$w" "win-glteapot: device lost no"
+	none 'skipped, gpu lost' "$selftest" "no skipped, gpu lost in the self-test"
+}
 intel_boot() {
 	have 'intel_fence: result PASS' "$slog" "intel_fence: result PASS"
 	none 'intel_fence: .*: FAIL' "$slog" "no intel_fence FAIL line"
+	if [ "$boot" = 4 ]; then
+		intel_vulkan_boot
+		return
+	fi
 	if [ "$boot" != 3 ]; then
 		return
 	fi

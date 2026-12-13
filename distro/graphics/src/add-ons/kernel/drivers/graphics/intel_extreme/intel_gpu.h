@@ -143,6 +143,12 @@ struct intel_gpu {
 
 	bool			engine_started;
 	bool			kernel_on;	// I2b: the R5 GPU interface runs
+
+	// I3c: the default context image (engine->default_state in Linux),
+	// the kernel context's image after its first run, kept until the
+	// driver stops. NULL until recorded.
+	area_id			default_area;
+	uint32*			default_image;
 };
 
 
@@ -209,6 +215,10 @@ void intel_gpu_build_ppgtt(intel_gpu& gpu);
 
 // intel_gpu_execlists.cpp
 void intel_gpu_build_context(intel_gpu& gpu);
+void intel_gpu_record_default(intel_gpu& gpu);
+	// I3c: after the first passed fence, keeps the kernel context's saved
+	// image as the default image of every file context (Linux's
+	// __engines_record_defaults()). Once per boot; a reset keeps it.
 void intel_gpu_build_ring(intel_gpu& gpu);
 void intel_gpu_engine_start(intel_gpu& gpu);
 void intel_gpu_submit(intel_gpu& gpu);
@@ -219,8 +229,9 @@ uint32 intel_gpu_csb_events(intel_gpu& gpu, uint32* _entries,
 
 // I2b, intel_gpu_execlists.cpp: the context and ring of one address space
 void intel_gpu_vm_context(intel_gpu& gpu, intel_gpu_vm& vm);
-	// a fresh register state (restore inhibited) with the vm's PML4 and an
-	// empty ring; the next submit forces the restore
+	// a fresh context with the vm's PML4 and an empty ring: a copy of the
+	// default image (I3c, lrc_init_state()), or restore inhibited while
+	// there is none; the next submit forces the restore
 uint32 intel_gpu_request_dwords(uint32 batches);
 void intel_gpu_vm_request(intel_gpu& gpu, intel_gpu_vm& vm,
 	const uint64* batches, uint32 count, uint64 sequence);

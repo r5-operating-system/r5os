@@ -151,6 +151,10 @@ intel_gpu_fence_run(intel_gpu& gpu, bool& allPassed)
 	check("MSI breadcrumb", landed && gpu.info->use_msi
 		&& gpu.user_interrupts > userBefore, allPassed);
 
+	// I3c: the saved image of a passed run is the default context image
+	if (landed && allPassed)
+		intel_gpu_record_default(gpu);
+
 	// 8. Timeout path: state into the syslog, reset, interrupts off
 	if (!landed) {
 		intel_gpu_dump_engine(gpu, "fence timeout");
@@ -181,6 +185,7 @@ intel_gpu_fence_start(intel_info& info, bool keepRunning)
 	gpu->device = device;
 	gpu->fence_sem = create_sem(0, "intel fence");
 	gpu->cpu_area = -1;
+	gpu->default_area = -1;
 
 	status_t status = intel_allocate_memory(info,
 		INTEL_GPU_PAGE_COUNT * B_PAGE_SIZE, 0, B_APERTURE_NEED_PHYSICAL,
@@ -260,6 +265,8 @@ intel_gpu_fence_stop(intel_info& info)
 	intel_gpu_forcewake_put(*gpu);
 
 	info.render_gpu = NULL;
+	if (gpu->default_area >= B_OK)
+		delete_area(gpu->default_area);
 	delete_area(gpu->cpu_area);
 	intel_free_memory(info, gpu->base);
 	delete_sem(gpu->fence_sem);

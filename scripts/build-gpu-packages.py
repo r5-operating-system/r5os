@@ -12,9 +12,11 @@ SYS = Path("/home/nickr/r5os/r5-sysroot/lib")
 # Mesa 26.3.2, libdrm 2.4.134, LLVM 23 (#5248). The library version in the
 # file names is libdrm's third version number.
 MESA_VERSION = "26.3.2"
-MESA_REVISION = "2"
+# I3c: Mesa -3 (ANV view surface, the WSI and EGL read the settings of the
+# render node's driver, #5335), libdrm -2 (the Intel front end of I3a).
+MESA_REVISION = "3"
 LIBDRM_VERSION = "2.4.134"
-LIBDRM_REVISION = "1"
+LIBDRM_REVISION = "2"
 LLVM_MAJOR = "23"
 # VK_HEADER_VERSION of Mesa 26.3.2 include/vulkan/vulkan_core.h.
 VULKAN_API = "1.4.363"
@@ -175,6 +177,7 @@ provides {{
 requires {{
 \thaiku >= r1~beta5_hrev57937_5-1
 \tlib:libdrm.so.2
+\tlibdrm >= {LIBDRM_VERSION}-{LIBDRM_REVISION}
 \tlib:libz >= 1.3.1
 }}
 """)

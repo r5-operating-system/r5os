@@ -722,6 +722,23 @@ run_gl_stages(FILE* out)
 }
 
 
+/* #5352: the person's cache folder (B_USER_CACHE_DIRECTORY), where
+ * r5-gpu-selftest.txt is too. /boot/home belongs to root since the home
+ * layout of 9 Dec 2026. Set in main(). */
+static char sCacheDir[B_PATH_NAME_LENGTH];
+
+
+/* One window stage: command > <cache>/<file>. */
+static void
+run_window_stage(FILE* out, const char* name, const char* command,
+	const char* file)
+{
+	char line[3 * B_PATH_NAME_LENGTH];
+	snprintf(line, sizeof(line), "%s > '%s/%s'", command, sCacheDir, file);
+	run_stage(out, name, line, 180);
+}
+
+
 static void
 run_window_tests(FILE* out)
 {
@@ -730,20 +747,17 @@ run_window_tests(FILE* out)
 		return;
 	done = true;
 	syslog(LOG_INFO, "r5 window tests");
-	run_stage(out, "wsi",
-		"/bin/r5-wsi-test > /boot/home/wsi.txt", 180);
-	run_stage(out, "window VulkanTeapot",
-		"/bin/r5-wsi-window-test.sh VulkanTeapot > /boot/home/win-teapot.txt",
-		180);
-	run_stage(out, "window vkcube",
-		"/bin/r5-wsi-window-test.sh vkcube > /boot/home/win-vkcube.txt", 180);
-	run_stage(out, "window GLTeapot",
-		"/bin/r5-wsi-window-test.sh GLTeapot > /boot/home/win-glteapot.txt",
-		180);
+	run_window_stage(out, "wsi", "/bin/r5-wsi-test", "wsi.txt");
+	run_window_stage(out, "window VulkanTeapot",
+		"/bin/r5-wsi-window-test.sh VulkanTeapot", "win-teapot.txt");
+	run_window_stage(out, "window vkcube",
+		"/bin/r5-wsi-window-test.sh vkcube", "win-vkcube.txt");
+	run_window_stage(out, "window GLTeapot",
+		"/bin/r5-wsi-window-test.sh GLTeapot", "win-glteapot.txt");
 	if (sNoRenderNode) {
-		run_stage(out, "window GLTeapot zink-cpu",
-			"/bin/r5-wsi-window-test.sh GLTeapot-zink-cpu"
-			" > /boot/home/win-glteapot-zink-cpu.txt", 180);
+		run_window_stage(out, "window GLTeapot zink-cpu",
+			"/bin/r5-wsi-window-test.sh GLTeapot-zink-cpu",
+			"win-glteapot-zink-cpu.txt");
 	}
 }
 
@@ -880,6 +894,7 @@ main()
 	BPath cache;
 	if (find_directory(B_USER_CACHE_DIRECTORY, &cache) != B_OK)
 		return 1;
+	snprintf(sCacheDir, sizeof(sCacheDir), "%s", cache.Path());
 	BPath previous;
 	previous.SetTo(cache.Path());
 	previous.Append("r5-gpu-selftest.old.txt");
@@ -898,8 +913,18 @@ main()
 			sNode = kIntelNode;
 			sSettings = "intel_extreme";
 			run_intel_stages(out, intelFd);
-			fprintf(out, "stage vulkaninfo t %lld: not available, no Vulkan "
-				"driver for this GPU yet\n", (long long)system_time());
+			/* I3c: ANV. vulkaninfo names the GPU; VulkanTeapot draws in a
+			 * window for 10 s through ANV (gpu_present true), then the
+			 * stages below compare its pixels and run GLTeapot. */
+			if (device_lost()) {
+				skip_lost(out, "vulkaninfo");
+				skip_lost(out, "VulkanTeapot window");
+			} else {
+				run_stage(out, "vulkaninfo",
+					"/bin/vulkaninfo --summary 2>&1", 120);
+				run_stage(out, "VulkanTeapot window",
+					"/bin/VulkanTeapot --window --seconds 10 2>&1", 60);
+			}
 		} else {
 			fprintf(out, "stage render node t %lld: not available, no "
 				"supported GPU\n", (long long)system_time());
