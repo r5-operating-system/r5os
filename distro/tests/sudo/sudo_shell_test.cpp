@@ -20,7 +20,15 @@
 //
 // One line per check on standard output: "PASS name" or "FAIL name: why".
 // The terminal transcript goes to the file named by the first argument.
-// At the end the test account is deleted again (kMsgAdminDelete 'r5ad').
+// At the end the test account is deleted again (kMsgAdminDelete 'r5ad'),
+// with its files:
+//
+//   home-removed    the test administrator's home folder is gone
+//   bystander-kept  a standard account made after it (the last passwd
+//                   entry) keeps its home and a file in it (#5390: Login
+//                   took the home of the last passwd entry)
+//
+// Then that standard account is deleted too.
 //
 // Build (scripts/build-stability-tests.sh):
 //   g++ -o sudo_shell_test sudo_shell_test.cpp -lbe -lr5admin -lr5security
@@ -44,6 +52,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
@@ -52,6 +61,9 @@
 
 
 static const char* const kAccount = "sudotest";
+static const char* const kBystander = "bystander";
+static const char* const kBystanderFile = "keep-5390.txt";
+static const char kBystanderText[] = "5390 must stay\n";
 static const char* const kLoginSignature = "application/x-vnd.Haiku-Login";
 static const uint32 kMsgAdminAdd = 'r5aa';
 static const uint32 kMsgAdminDelete = 'r5ad';
@@ -403,6 +415,102 @@ run_checks(const std::string& outerTty)
 }
 
 
+//! Asks Login to delete \a name with its files, up to \a tries times.
+static status_t
+delete_with_files(const char* name, int tries)
+{
+	status_t status = B_ERROR;
+	BString text;
+	for (int attempt = 1; attempt <= tries; attempt++) {
+		BMessage remove(kMsgAdminDelete);
+		remove.AddString("name", name);
+		remove.AddBool("delete_files", true);
+		text = "";
+		bool answered = send_to_login(remove, status, text);
+		if (status == B_OK)
+			break;
+		printf("note: deleting %s, try %d: %s%s%s\n", name, attempt,
+			answered ? "" : "no answer from Login: ", strerror(status),
+			text.Length() > 0 ? (BString(" (") << text << ")").String() : "");
+		fflush(stdout);
+		if (getpwnam(name) == NULL)
+			return B_ENTRY_NOT_FOUND;
+		if (attempt < tries)
+			sleep(5);
+	}
+	return status;
+}
+
+
+/*!	#5390: a standard account made after the test administrator, with a
+	file in its home, so that it is the last passwd entry when the test
+	administrator is deleted. Uses a new random password.
+*/
+static bool
+add_bystander(std::string& home)
+{
+	if (!make_password())
+		return false;
+	BMessage add(kMsgAdminAdd);
+	add.AddString("name", kBystander);
+	add.AddString("real", "Bystander test");
+	add.AddString("password", sPassword);
+	add.AddBool("admin", false);
+	status_t status;
+	BString text;
+	send_to_login(add, status, text);
+	BSecurityKit::BSecureBuffer::WipeMessageField(add, "password");
+	wipe(sPassword, sizeof(sPassword));
+	if (status != B_OK) {
+		printf("note: adding %s: %s %s\n", kBystander, strerror(status),
+			text.String());
+		return false;
+	}
+	struct passwd* pwd = getpwnam(kBystander);
+	if (pwd == NULL || pwd->pw_dir == NULL)
+		return false;
+	home = pwd->pw_dir;
+	uid_t uid = pwd->pw_uid;
+	gid_t gid = pwd->pw_gid;
+	std::string path = home + "/" + kBystanderFile;
+	int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+	if (fd < 0)
+		return false;
+	bool written = write(fd, kBystanderText, sizeof(kBystanderText) - 1)
+		== (ssize_t)(sizeof(kBystanderText) - 1);
+	fchown(fd, uid, gid);
+	close(fd);
+
+	// Say which account is last in the passwd file: the check needs it.
+	std::string last;
+	setpwent();
+	while (struct passwd* entry = getpwent())
+		last = entry->pw_name;
+	endpwent();
+	printf("note: last passwd entry: %s\n", last.c_str());
+	fflush(stdout);
+	return written;
+}
+
+
+//! The bystander's file is still there, with its text.
+static bool
+bystander_intact(const std::string& home)
+{
+	if (getpwnam(kBystander) == NULL)
+		return false;
+	std::string path = home + "/" + kBystanderFile;
+	int fd = open(path.c_str(), O_RDONLY | O_NOFOLLOW);
+	if (fd < 0)
+		return false;
+	char buffer[64];
+	ssize_t size = read(fd, buffer, sizeof(buffer));
+	close(fd);
+	return size == (ssize_t)(sizeof(kBystanderText) - 1)
+		&& memcmp(buffer, kBystanderText, size) == 0;
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -477,30 +585,27 @@ main(int argc, char** argv)
 	}
 	wipe(sPassword, sizeof(sPassword));
 
+	std::string bystanderHome;
+	bool bystander = add_bystander(bystanderHome);
+
 	// Programs of the account may still be ending (the shell killed above,
-	// and its sudo); Login refuses or userdel fails while they do, so try
-	// a few times, and say why each time.
-	for (int attempt = 1; attempt <= 4; attempt++) {
-		BMessage remove(kMsgAdminDelete);
-		remove.AddString("name", kAccount);
-		remove.AddBool("delete_files", true);
-		text = "";
-		bool answered = send_to_login(remove, status, text);
-		if (status == B_OK)
-			break;
-		printf("note: deleting the test administrator, try %d: %s%s%s\n",
-			attempt, answered ? "" : "no answer from Login: ", strerror(status),
-			text.Length() > 0 ? (BString(" (") << text << ")").String() : "");
-		fflush(stdout);
-		if (getpwnam(kAccount) == NULL) {
-			// userdel went through; only the folder is left
-			status = B_OK;
-			break;
-		}
-		sleep(5);
-	}
-	if (status != B_OK)
+	// and its sudo); Login stops them, and keeps the account when its
+	// files cannot all be deleted, so try a few times, and say why.
+	status = delete_with_files(kAccount, 4);
+	if (status != B_OK && status != B_ENTRY_NOT_FOUND)
 		printf("note: the test administrator stays\n");
+
+	struct stat st;
+	bool homeGone = lstat(home.c_str(), &st) != 0 && errno == ENOENT;
+	result("home-removed", homeGone, (home + " stays").c_str());
+	if (bystander) {
+		result("bystander-kept", bystander_intact(bystanderHome),
+			("the home or file of " + bystanderHome
+				+ " was touched").c_str());
+		if (delete_with_files(kBystander, 2) != B_OK)
+			printf("note: %s stays\n", kBystander);
+	} else
+		result("bystander-kept", false, "the bystander account was not made");
 
 	if (sTranscript != NULL)
 		fclose(sTranscript);
