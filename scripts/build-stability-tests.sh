@@ -53,6 +53,9 @@
 #   pread_espipe_test              pread and pwrite on a socket or pipe
 #                                  fail with ESPIPE (GitHub #3293,
 #                                  scripts/pread-espipe-guest.sh)
+#   ui_probe                       modifiers() and the windows on screen
+#                                  of an application, menus included
+#                                  (GitHub #3270, #3402, #3801)
 # They link against the libraries of the last jam in the shared tree, so
 # build the image first. The programs are not part of the image; copy them
 # into a private image copy with bfs_shell.
@@ -140,4 +143,8 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/pread_espipe_test" \
 	"$WIN/distro/tests/kernel/pread_espipe_test.cpp" \
 	-L"$LIBS/system/libnetwork" -lnetwork
+"$CXX" -O2 -Wall -o "$OUT/ui_probe" \
+	-I"$HAIKU/headers/private/interface" \
+	"$WIN/distro/tests/app_server/ui_probe.cpp" \
+	-L"$LIBS/kits" -lbe
 ls -l "$OUT"

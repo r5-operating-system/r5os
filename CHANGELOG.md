@@ -13,7 +13,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 - Problem: Haiku ticket 19127. Holding Caps Lock or Num Lock switched it on and off with every key repeat, and the keyboard light and Keymap's picture flickered with it.
 - Change: the keyboard device (`distro/rest/src/add-ons/input_server/devices/keyboard/KeyboardInputDevice.cpp`, MIT SPDX snippets) notes whether a key was already down; a lock key switches only on its first key down, not on its repeats. The repeats are still sent as key downs, as before.
-- Check: `scripts/lock-key-repeat-guest.sh` for `scripts/qemu-tracker-cleanup.py` sends two key downs and one key up with QEMU's keyboard ("hold"), first for "a" in StyledEdit to show a repeat arrives ("aa"), then for Caps Lock and Num Lock, and reads input_server's modifiers with hey.
+- Check: `scripts/lock-key-repeat-guest.sh` for `scripts/qemu-tracker-cleanup.py` sends two key downs and one key up with QEMU's keyboard ("hold"), first for "a" in StyledEdit to show a repeat arrives ("aa"), then for Caps Lock and Num Lock, and reads `modifiers()` with `ui_probe` (`distro/tests/app_server/ui_probe.cpp`, built by `scripts/build-stability-tests.sh`; hey got no reply from input_server).
 - Limits: QEMU's keyboard has no repeat of its own, so the repeat is two key downs in a row, as a keyboard sends them; if QEMU drops the second one, the check says so (INFO) instead of failing.
 - Tested: not built (lead builds).
 
