@@ -24,7 +24,11 @@
 #include <util/kernel_cpp.h>
 
 #include "r5_tpoff.h"
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 #include "tls_slot_table.h"
+// SPDX-SnippetEnd
 
 
 class TLSBlock {
