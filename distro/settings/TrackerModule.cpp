@@ -314,7 +314,8 @@ private:
 
 TrackerView::TrackerView(TrackerModule* module)
 	:
-	BGroupView(B_VERTICAL, 0),
+	// the name lets a test script reach the page with hey
+	BGroupView("tracker page", B_VERTICAL, 0),
 	fModule(module),
 	fTabs(NULL),
 	fShowDisksIcon(NULL),
