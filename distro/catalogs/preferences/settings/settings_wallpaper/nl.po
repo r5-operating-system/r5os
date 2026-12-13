@@ -1,62 +1,60 @@
 msgid ""
-msgstr ""
-"Project-Id-Version: x-vnd.R5OS-settings_wallpaper\n"
-"Language: nl\n"
-"MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=UTF-8\n"
-"Content-Transfer-Encoding: 8bit\n"
-"PO-Revision-Date: 2026-12-10 14:43+0000\n"
-"Last-Translator: GitHub webhook <noreply-webhook-github-"
-"integration@weblate.org>\n"
-"Language-Team: Dutch <https://hosted.weblate.org/projects/r5/"
-"preferencessettingssettings_wallpaper/nl/>\n"
-"Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.12.2.dev0\n"
+msgstr "Project-Id-Version: x-vnd.R5OS-settings_wallpaper\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPO-Revision-Date: 2026-12-10 14:43+0000\nLast-Translator: GitHub webhook <noreply-webhook-github-integration@weblate.org>\nLanguage-Team: Dutch <https://hosted.weblate.org/projects/r5/preferencessettingssettings_wallpaper/nl/>\nPlural-Forms: nplurals=2; plural=n != 1;\nX-Generator: Weblate 2026.12.2.dev0\n"
 
+#, fuzzy
 msgctxt "Settings: Wallpaper"
 msgid "One picture across all screens."
-msgstr ""
+msgstr "Eén afbeelding over alle schermen."
 
+#, fuzzy
 msgctxt "Settings: Wallpaper"
 msgid "Stretch"
-msgstr ""
+msgstr "Uitrekken"
 
+#, fuzzy
 msgctxt "Settings: Wallpaper"
 msgid "Set for screen %number%"
-msgstr ""
+msgstr "Instellen voor scherm %number%"
 
 #, fuzzy
 msgctxt "Settings: Wallpaper"
 msgid "Manual"
 msgstr "Handmatig"
 
+#, fuzzy
 msgctxt "Settings: Wallpaper"
 msgid "Set for all screens"
-msgstr ""
+msgstr "Instellen voor alle schermen"
 
+#, fuzzy
 msgctxt "Settings: Wallpaper"
 msgid "Same picture on every screen"
-msgstr ""
+msgstr "Dezelfde afbeelding op elk scherm"
 
+#, fuzzy
 msgctxt "Settings: Wallpaper"
 msgid "Solid color"
-msgstr ""
+msgstr "Effen kleur"
 
+#, fuzzy
 msgctxt "Settings: Wallpaper"
 msgid "Screen %number% has its own picture."
-msgstr ""
+msgstr "Scherm %number% heeft een eigen afbeelding."
 
+#, fuzzy
 msgctxt "Settings: Wallpaper"
 msgid "Custom color"
-msgstr ""
+msgstr "Eigen kleur"
 
+#, fuzzy
 msgctxt "Settings: Wallpaper"
 msgid "Custom color…"
-msgstr ""
+msgstr "Eigen kleur…"
 
+#, fuzzy
 msgctxt "Settings: Wallpaper"
 msgid "Fill"
-msgstr ""
+msgstr "Vullen"
 
 #. Fixed text (AGENTS.md): translate the meaning, keep it short
 #, fuzzy
@@ -69,9 +67,10 @@ msgctxt "Settings: Wallpaper"
 msgid "Center"
 msgstr "Centreren"
 
+#, fuzzy
 msgctxt "Settings: Wallpaper"
 msgid "Browse…"
-msgstr ""
+msgstr "Bladeren…"
 
 #, fuzzy
 msgctxt "Settings: Wallpaper"
@@ -83,9 +82,10 @@ msgctxt "Settings: Wallpaper"
 msgid "Tile"
 msgstr "Tegelen"
 
+#, fuzzy
 msgctxt "Settings: Wallpaper"
 msgid "Drag the picture on a screen to place it."
-msgstr ""
+msgstr "Sleep de afbeelding op een scherm om haar te plaatsen."
 
 #, fuzzy
 msgctxt "Settings: Wallpaper"
@@ -102,9 +102,10 @@ msgctxt "Settings: Wallpaper"
 msgid "Select"
 msgstr "Kiezen"
 
+#, fuzzy
 msgctxt "Settings: Wallpaper"
 msgid "System"
-msgstr ""
+msgstr "Systeem"
 
 #, fuzzy
 msgctxt "Settings: Wallpaper"
@@ -116,37 +117,36 @@ msgctxt "Settings: Wallpaper"
 msgid "OK"
 msgstr "OK"
 
+#, fuzzy
 msgctxt "Settings: Wallpaper"
 msgid "Yours"
-msgstr ""
+msgstr "Van jou"
 
+#, fuzzy
 msgctxt "Settings: Wallpaper"
 msgid "Select a screen to set its wallpaper."
-msgstr ""
+msgstr "Kies een scherm om de achtergrond ervan in te stellen."
 
 #, fuzzy
 msgctxt "Settings: Wallpaper"
 msgid "Could not open that folder.\n%error%"
-msgstr ""
-"Kon die map niet openen.\n"
-"%error%"
+msgstr "Kon die map niet openen.\n%error%"
 
+#, fuzzy
 msgctxt "Settings: Wallpaper"
 msgid "Fit"
-msgstr ""
+msgstr "Passend"
 
 #. Search words, separated by spaces. Keep the English words and add words in your language.
 #, fuzzy
-#| msgid "background wallpaper image color workspace folder"
 msgctxt "Settings: Wallpaper"
 msgid "background wallpaper image color workspace folder screen monitor span solid"
-msgstr ""
-"background wallpaper image color workspace folder achtergrond "
-"bureaubladachtergrond afbeelding kleur werkruimte map"
+msgstr "background wallpaper image color workspace folder screen monitor span solid achtergrond afbeelding kleur werkblad map scherm beeldscherm effen"
 
+#, fuzzy
 msgctxt "Settings: Wallpaper"
 msgid "Fit:"
-msgstr ""
+msgstr "Passend maken:"
 
 #, fuzzy
 msgctxt "Settings: Wallpaper"
@@ -173,6 +173,7 @@ msgctxt "Settings: Wallpaper"
 msgid "Default folder"
 msgstr "Standaardmap"
 
+#, fuzzy
 msgctxt "Settings: Wallpaper"
 msgid "Span"
-msgstr ""
+msgstr "Over alle schermen"

@@ -1,4 +1,4 @@
-1	english	x-vnd.R5OS-settings_accounts	461122283
+1	english	x-vnd.R5OS-settings_accounts	499429209
 The guest setting could not be changed.	Settings: Users and Accounts		The guest setting could not be changed.
 Users and Accounts	Settings: Users and Accounts		Users and Accounts
 The picture could not be removed.	Settings: Users and Accounts		The picture could not be removed.
@@ -82,6 +82,8 @@ Keep files	Settings: Users and Accounts		Keep files
 The account type could not be changed.	Settings: Users and Accounts		The account type could not be changed.
 The Shared folder could not be found.	Settings: Users and Accounts		The Shared folder could not be found.
 The password could not be changed.	Settings: Account dialogs		The password could not be changed.
+This name is reserved for the system.	Settings: Account dialogs		This name is reserved for the system.
 Only one administrator. Add another in case you forget your password.	Settings: Users and Accounts		Only one administrator. Add another in case you forget your password.
 home %path%	Settings: Users and Accounts		home %path%
+That username is already the name of a group.	Settings: Account dialogs		That username is already the name of a group.
 Current password	Settings: Account dialogs		Current password

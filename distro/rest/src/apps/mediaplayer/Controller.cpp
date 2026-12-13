@@ -719,6 +719,24 @@ Controller::TimePositionFor(float value)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether \a frame is within half a second of the end. Playback stops at
+	the last frame, and the position reported last may be a few frames
+	before it (#2877).
+*/
+static bool
+is_at_end(int64 frame, int64 frameDuration, float frameRate)
+{
+	if (frameDuration <= 0 || frame <= 0)
+		return false;
+	int64 margin = max_c((int64)(frameRate / 2), 1);
+	return frame >= frameDuration - margin;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Controller::SaveState(bool reset)
 {
@@ -726,11 +744,22 @@ Controller::SaveState(bool reset)
 		return B_OK;
 	if (reset)
 		fCurrentFrame = 0;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A file that played to its end opens at the start next time. The end
+	// saves 0 (MSG_CONTROLLER_FILE_FINISHED), but a later save, such as
+	// closing the window, stored the last frame again, so the file opened
+	// at its end every time (#2877, Haiku #17762).
+	int64 frame = fCurrentFrame;
+	if (is_at_end(frame, _FrameDuration(), fVideoFrameRate))
+		frame = 0;
 	status_t status = fItem.Get()->SetLastVolume(fVolume);
 	if (status == B_OK)
-		status = fItem.Get()->SetLastFrame(fCurrentFrame);
+		status = fItem.Get()->SetLastFrame(frame);
 	else
-		fItem.Get()->SetLastFrame(fCurrentFrame);
+		fItem.Get()->SetLastFrame(frame);
+// SPDX-SnippetEnd
 	return status;
 }
 
@@ -744,6 +773,14 @@ Controller::RestoreState()
 
 	int lastFrame = item->LastFrame();
 	float lastVolume = item->LastVolume();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A position saved at the end (by an older MediaPlayer) starts the
+	// file from the beginning (#2877).
+	if (is_at_end(lastFrame, _FrameDuration(), fVideoFrameRate))
+		lastFrame = 0;
+// SPDX-SnippetEnd
 
 	// Don't Pause()/Play() if we have nothing to do.
 	if (lastFrame <= 0 && lastVolume < 0)
@@ -764,6 +801,33 @@ Controller::RestoreState()
 					item->Name().String(), time / 60, time % 60);
 			BAlert *alert = new BAlert(B_TRANSLATE("Resume?"), label,
 					B_TRANSLATE("Resume"), B_TRANSLATE("Reset"));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The question belongs to the player window that opens the file
+			// (this runs in its thread). App-modal, it showed on every
+			// workspace with a MediaPlayer window, so it could come up on
+			// another workspace than the one the file was opened on (#2766,
+			// Haiku #17508). A new player window is still hidden here (it is
+			// shown once the file is set up) and has no workspace yet, so
+			// then the question is an ordinary window on the current
+			// workspace, the one the file was opened on. The alert was made
+			// app-modal, and app_server keeps a modal window's workspaces
+			// when it turns normal (Desktop::SetWindowFeel()), so the
+			// current workspace is set after the feel.
+			BWindow* window = dynamic_cast<BWindow*>(
+				BLooper::LooperForThread(find_thread(NULL)));
+			if (window != NULL && window->Feel() == B_NORMAL_WINDOW_FEEL) {
+				if (window->IsHidden()) {
+					alert->SetFeel(B_NORMAL_WINDOW_FEEL);
+					alert->SetWorkspaces(B_CURRENT_WORKSPACE);
+				} else {
+					alert->SetFeel(B_MODAL_SUBSET_WINDOW_FEEL);
+					if (alert->AddToSubset(window) != B_OK)
+						alert->SetFeel(B_MODAL_APP_WINDOW_FEEL);
+				}
+			}
+// SPDX-SnippetEnd
 			resume = alert->Go() == 0;
 		}
 
