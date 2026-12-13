@@ -42,6 +42,9 @@
 #                                  queries and node monitors (two standard
 #                                  accounts and root; docs/MULTIUSER.md,
 #                                  "Folders by reference")
+#   fcntl_lock_test                POSIX record locks: downgrade, upgrade
+#                                  and an unlock in the middle (GitHub
+#                                  #3898, scripts/fcntl-lock-guest.sh)
 #   sudo_shell_test                sudo -s in a pseudo terminal (#5200;
 #                                  root; scripts/sudo-shell-guest.sh)
 # They link against the libraries of the last jam in the shared tree, so
@@ -115,6 +118,8 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/boot_try_test" \
 	-I"$HAIKU/headers/private/drivers" -I"$HAIKU/headers/os/drivers" \
 	"$WIN/distro/tests/kernel/boot_try_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/fcntl_lock_test" \
+	"$WIN/distro/tests/kernel/fcntl_lock_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/secret-test" \
 	"$WIN/distro/tests/kernel/secret_test.cpp" \
 	-L"$LIBS/kits" -lbe
