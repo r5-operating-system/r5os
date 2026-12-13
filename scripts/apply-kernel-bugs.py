@@ -198,6 +198,9 @@ def install_kernel_sources() -> None:
         "src/system/libroot/posix/malloc/openbsd/wrapper.c",
         # R5: TSC-bounded pause before a mutex syscall, rwlock reader fast path
         "src/system/libroot/posix/pthread/pthread_mutex.cpp",
+        # R5: setlocale(LC_ALL, ...) takes the "LC_COLLATE=...;..." string it
+        # returns (Haiku ticket #18980, GitHub #3345)
+        "src/system/libroot/posix/locale/setlocale.cpp",
         "src/system/libroot/posix/pthread/pthread_rwlock.cpp",
         "src/system/libroot/os/locks/mutex.cpp",
         # R5: one CPUID/XCR0 read for user-space dispatch
