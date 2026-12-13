@@ -998,7 +998,12 @@ TermView::HyperLinkState::_GetHyperLinkAt(BPoint where, bool pathPrefixOnly,
 
 	// In path-prefix-only mode we determine the end position anew by omitting
 	// the '/' in the allowed word chars.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// An escaped word has its prefix end already (Haiku #18820).
 	if (pathPrefixOnly && !escapedWord) {
+// SPDX-SnippetEnd
 		TermPos componentStart;
 		TermPos componentEnd;
 		if (textBuffer->FindWord(pos, &fPathComponentCharClassifier, false,
