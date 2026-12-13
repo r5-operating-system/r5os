@@ -399,6 +399,27 @@ TBarWindow::ShowDeskbarMenu()
 	if (menuBar == NULL)
 		return;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The menu key closes the Deskbar menu when it is open, as Escape does
+	// (Haiku #18783): the key goes to the open menu's window.
+	BMenuItem* item = menuBar->ItemAt(0);
+	BMenu* menu = item != NULL ? item->Submenu() : NULL;
+	BWindow* menuWindow = menu != NULL ? menu->Window() : NULL;
+	if (menuWindow != NULL) {
+		BMessage escape(B_KEY_DOWN);
+		escape.AddInt64("when", system_time());
+		escape.AddInt32("modifiers", 0);
+		escape.AddInt32("key", 0x01);
+		escape.AddInt32("raw_char", B_ESCAPE);
+		escape.AddInt8("byte", B_ESCAPE);
+		escape.AddString("bytes", "\x1b");
+		menuWindow->PostMessage(&escape, menu);
+		return;
+	}
+// SPDX-SnippetEnd
+
 	menuBar->StartMenuBar(0, true, true, NULL);
 }
 

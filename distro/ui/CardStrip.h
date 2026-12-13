@@ -37,6 +37,9 @@ class BButton;
 namespace BAppearanceKit {
 
 
+class BChoiceCard;
+
+
 // A horizontal row of cards of which one is selected: a picture, a title
 // and a subtitle per card (BCardStripItem). The mouse and the left and
 // right arrow keys choose a card; the strip then sends its message with
@@ -99,7 +102,22 @@ public:
 			// a click scrolls). For a context menu on a card.
 			int32				IndexAt(BPoint where) const;
 
+			// Added 13 Dec 2026 (issue #4996, Wallpaper). The cards can be
+			// BChoiceCards instead of items: the strip adds the card as its
+			// child, places it where an item would be, at an item's size,
+			// and scrolls it. Make it with SetPictureBeside(PictureSize())
+			// to look like an item. A click on a card, or the keys, choose
+			// it, and the strip sends its message with "index" as for an
+			// item; Select(), CurrentSelection() and IndexAt() count the
+			// cards. Use items or cards, not both. The strip owns an added
+			// card; MakeEmpty() deletes the cards too.
+			bool				AddCard(BChoiceCard* card);
+			int32				CountCards() const;
+			BChoiceCard*		CardAt(int32 index) const;
+			int32				IndexOfCard(const BChoiceCard* card) const;
+
 	virtual	void				AttachedToWindow();
+	virtual	void				DrawAfterChildren(BRect updateRect);
 	virtual	void				Draw(BRect updateRect);
 	virtual	void				FrameResized(float width, float height);
 	virtual	void				KeyDown(const char* bytes, int32 numBytes);
@@ -135,6 +153,9 @@ private:
 			void				_DrawExtendedCard(BCardStripItem* item,
 									BRect frame, rgb_color base);
 			void				_DrawEndCard(BRect frame);
+			int32				_Count() const;
+			void				_LayoutCards();
+			void				_DrawArrows();
 
 	virtual	void				_ReservedCardStrip1();
 	virtual	void				_ReservedCardStrip2();
