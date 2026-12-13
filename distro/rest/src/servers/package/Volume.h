@@ -119,6 +119,10 @@ public:
 									// requests in the looper
 			void				DeferLocationInfoRequest(BMessage* message);
 									// looper thread; takes the message
+			bool				HasFirstBootTransaction() const
+									{ return fFirstBootTransaction != NULL; }
+			void				CommitFirstBootTransaction();
+									// job thread (#5395)
 // SPDX-SnippetEnd
 
 			void				Unmounted();
@@ -251,6 +255,8 @@ private:
 			int32				fPackagesState;
 			BObjectList<BMessage, true> fDeferredLocationInfoRequests;
 									// only accessed in the application thread
+			BMessage*			fFirstBootTransaction;
+									// only accessed in the job thread
 // SPDX-SnippetEnd
 };
 
