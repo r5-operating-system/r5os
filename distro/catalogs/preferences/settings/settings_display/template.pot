@@ -18,6 +18,10 @@ msgid "Do you wish to keep these settings?\nThe previous picture returns after 1
 msgstr ""
 
 msgctxt "Settings: Display"
+msgid "Make this my main screen"
+msgstr ""
+
+msgctxt "Settings: Display"
 msgid "Colors:"
 msgstr ""
 

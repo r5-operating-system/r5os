@@ -1,12 +1,11 @@
-1	english	x-vnd.R5OS-settings_information	3099462237
+1	english	x-vnd.R5OS-settings_information	570282120
 Drawn by the processor (software)	Settings: Information		Drawn by the processor (software)
 Processor: %value%	Settings: Information		Processor: %value%
 Information	Settings: Information		Information
 information device processor memory version build kernel	Settings: Information	Search words, separated by spaces. Keep the English words and add words in your language.	information device processor memory version build kernel
-Cancel	Settings: Information		Cancel
+Name:	Settings: Rename		Name:
 Display	Settings: Information		Display
 What's new in this build	Settings: Information		What's new in this build
-{0, plural, one{# minute} other{# minutes}}	Settings: Information		{0, plural, one{# minute} other{# minutes}}
 %size% in use	Settings: Information		%size% in use
 Memory in use: %value%	Settings: Information		Memory in use: %value%
 %used% used · %free% free	Settings: Information		%used% used · %free% free
@@ -31,22 +30,19 @@ System: %value%	Settings: Information		System: %value%
 Storage: %value%	Settings: Information		Storage: %value%
 Rename…	Settings: Information		Rename…
 Kernel %name%	Settings: Information		Kernel %name%
-{0, plural, one{# day} other{# days}}	Settings: Information		{0, plural, one{# day} other{# days}}
 Since %time%, %date%	Settings: Information		Since %time%, %date%
-{0, plural, one{# hour} other{# hours}}	Settings: Information		{0, plural, one{# hour} other{# hours}}
 R5 Operating System %version% · Build %build% · %architecture%	Settings: Information	Keep the product name R5 Operating System	R5 Operating System %version% · Build %build% · %architecture%
 Memory: %value%	Settings: Information		Memory: %value%
 View system details	Settings: Information	Fixed text (AGENTS.md): translate the meaning, keep it short	View system details
-%days%, %hours%	Settings: Information		%days%, %hours%
-Name:	Settings: Information		Name:
+Cancel	Settings: Rename		Cancel
 Display: %value%	Settings: Information		Display: %value%
 Kernel	Settings: Information		Kernel
-%hours%, %minutes%	Settings: Information		%hours%, %minutes%
 This computer	Settings: Information		This computer
 Storage used: %value%	Settings: Information		Storage used: %value%
 Graphics	Settings: Information		Graphics
 Running for	Settings: Information		Running for
 OK	Settings: Information		OK
+Rename	Settings: Rename		Rename
 Running since: %value%	Settings: Information		Running since: %value%
 Storage	Settings: Information		Storage
 {0, plural, one{# thread} other{# threads}}	Settings: Information		{0, plural, one{# thread} other{# threads}}

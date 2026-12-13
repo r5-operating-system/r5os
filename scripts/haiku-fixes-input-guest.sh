@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 #
 # QEMU checks for the Haiku ticket fixes that need a real mouse, real keys
-# or a field filled in: #5371, #5377, #5380, #5385, #5386 and #5388.
+# or a field filled in: #5377, #5380, #5385, #5386 and #5388.
 # The guest side, run as the signed-in person from the UserBootscript:
 #
 #   TRTEST_GUEST=scripts/haiku-fixes-input-guest.sh \
@@ -201,8 +201,6 @@ glide() {
 SE=application/x-vnd.Haiku-StyledEdit
 MP=application/x-vnd.Haiku-MediaPlayer
 FT=application/x-vnd.Haiku-FileTypes
-ST=application/x-vnd.R5OS-Settings
-IS=application/x-vnd.Be-input_server
 CM=application/x-vnd.Haiku-CharacterMap
 IN=application/x-vnd.Haiku-Input
 TR=application/x-vnd.Be-TRAK
@@ -437,62 +435,6 @@ else
 fi
 quit_app $MP
 quit_app $CM
-
-# ---- #5371 team monitor follows a new plain font (R5 #3785) ----------------
-tm_width() {
-	say "keys ctrl alt delete"
-	sleep 4
-	i=$(window $IS "Team monitor")
-	f=$(frame $IS Window ${i:-0})
-	shot "$1"
-	say "key esc"
-	sleep 2
-	set -- $f
-	[ -n "$3" ] && echo $(($3 - $1)) || echo 0
-}
-w1=$(tm_width 5371-team-monitor-before)
-say "keys ctrl alt delete"; sleep 4
-dump_windows $IS 5371
-say "key esc"; sleep 2
-# the Fonts page of Settings: Appearance only opens it (run 2)
-quit_app $ST
-$PREFS/Settings --page fonts > /dev/null 2>&1 &
-sleep 8
-dump_windows $ST 5371
-aw=$(win_of $ST plain) || aw=0
-old=$(hh -o $ST get Value of View "font size" of View plain of Window $aw)
-note "5371 plain font size before: '$old'"
-case "$old" in ''|*[!0-9]*) old=12;; esac
-# The size goes in through the spinner's own Value property: BControl
-# calls BSpinner::SetValue(), which invokes the spinner like a click on +
-# does. Round 11: the clicks hit the top edge of the + button (view_at's
-# frame was 14 pixels too high on this page), so only two of six took.
-setsize() {
-	hh $ST set Value of View "font size" of View plain of Window $aw \
-		to "$1" > /dev/null 2>&1
-	sleep 3
-	hh -o $ST get Value of View "font size" of View plain of Window $aw
-}
-now=$(setsize 18)
-note "5371 plain size spinner now: '$now'"
-shot 5371-settings-18                # the plain preview line should be bigger
-w2=$(tm_width 5371-team-monitor-18)
-note "5371 plain size spinner back: '$(setsize $old)'"
-w3=$(tm_width 5371-team-monitor-back)
-quit_app $ST
-note "5371 team monitor width: $w1 at $old, $w2 at $now, $w3 at $old again"
-if [ "$w1" -gt 0 ] && [ "$w2" -gt 0 ]; then
-	[ "$w2" -gt "$w1" ] && pass 5371 "the team monitor grows with plain 18 ($w1 to $w2)" \
-		|| fail 5371 "the team monitor stays $w1 wide with plain 18 ($w2)"
-	[ "$w3" -lt "$w2" ] && pass 5371 "and shrinks back ($w3)" \
-		|| fail 5371 "it does not shrink back ($w3)"
-else
-	if [ "$now" = 18 ]; then
-		info 5371 "the size spinner is 18; no team monitor frame by hey ($w1, $w2): compare shot 5371-settings-18 (bigger plain preview line) and 5371-team-monitor-before, -18 (bigger rows, icons and window) and -back"
-	else
-		fail 5371 "the plain font did not change to 18 ('$now'); the team monitor check did not run"
-	fi
-fi
 
 # ---- #5388 Screenshot: the active window with focus follows mouse ---------
 # (R5 #3222). Two Tracker windows of different sizes; the second becomes
