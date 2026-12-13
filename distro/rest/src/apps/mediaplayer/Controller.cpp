@@ -774,13 +774,17 @@ Controller::RestoreState()
 			// Haiku #17508). A new player window is still hidden here (it is
 			// shown once the file is set up) and has no workspace yet, so
 			// then the question is an ordinary window on the current
-			// workspace, the one the file was opened on.
+			// workspace, the one the file was opened on. The alert was made
+			// app-modal, and app_server keeps a modal window's workspaces
+			// when it turns normal (Desktop::SetWindowFeel()), so the
+			// current workspace is set after the feel.
 			BWindow* window = dynamic_cast<BWindow*>(
 				BLooper::LooperForThread(find_thread(NULL)));
 			if (window != NULL && window->Feel() == B_NORMAL_WINDOW_FEEL) {
-				if (window->IsHidden())
+				if (window->IsHidden()) {
 					alert->SetFeel(B_NORMAL_WINDOW_FEEL);
-				else {
+					alert->SetWorkspaces(B_CURRENT_WORKSPACE);
+				} else {
 					alert->SetFeel(B_MODAL_SUBSET_WINDOW_FEEL);
 					if (alert->AddToSubset(window) != B_OK)
 						alert->SetFeel(B_MODAL_APP_WINDOW_FEEL);
