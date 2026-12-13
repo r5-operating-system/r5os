@@ -27,6 +27,7 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <new>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -896,6 +897,16 @@ static int32 sFilterThreads = 0;
 static int32 sFilterAgain = 0;
 
 
+// A content-blocker line for the technical page and AOMI_LOG, and stderr,
+// so it is in the program's log in a test too.
+static void
+filter_log(const char* line)
+{
+	aomi_log_add(line);
+	fprintf(stderr, "aomi: %s\n", line);
+}
+
+
 static status_t
 filter_folder(BPath* path)
 {
@@ -933,17 +944,32 @@ filter_read(BString* rules, bool* stale)
 		BFile file(path.Path(), B_READ_ONLY);
 		if (file.InitCheck() != B_OK)
 			continue;
-		char* buffer = rules->LockBuffer(rules->Length() + info.st_size + 2);
-		if (buffer == NULL)
+		// Read in pieces into a small buffer of its own and append, instead
+		// of reading megabytes straight into the growing text: the kernel
+		// only ever writes into that buffer, and a failed read is reported
+		// instead of leaving the list silently empty.
+		const size_t kChunk = 64 * 1024;
+		char* chunk = new(std::nothrow) char[kChunk];
+		if (chunk == NULL)
 			continue;
-		ssize_t length = rules->Length();
-		ssize_t got = file.Read(buffer + length, info.st_size);
-		if (got < 0)
-			got = 0;
-		buffer[length + got] = '\n';
-		buffer[length + got + 1] = '\0';
-		rules->UnlockBuffer(length + got + 1);
-		any = got > 0 || any;
+		int32 before = rules->Length();
+		off_t total = 0;
+		ssize_t got;
+		while ((got = file.Read(chunk, kChunk)) > 0) {
+			rules->Append(chunk, got);
+			total += got;
+		}
+		delete[] chunk;
+		if (got < 0 || rules->Length() != before + total) {
+			BString line;
+			line.SetToFormat("content blocker: cannot read %s: %s",
+				kFilterFiles[i], strerror(got < 0 ? got : B_NO_MEMORY));
+			filter_log(line.String());
+			rules->Truncate(before);
+			continue;
+		}
+		rules->Append("\n");
+		any = total > 0 || any;
 	}
 	return any;
 }
@@ -994,7 +1020,7 @@ filter_set_if_wanted(const BString& rules)
 	int32 count = aomi_servo_set_content_filter(rules.String());
 	BString line;
 	line.SetToFormat("content blocker: %d rules", (int)count);
-	aomi_log_add(line.String());
+	filter_log(line.String());
 }
 
 
@@ -1019,7 +1045,7 @@ filter_thread(void*)
 					if (filter_download(kFilterLists[i], path))
 						fetched = true;
 					else
-						aomi_log_add("content blocker: download failed");
+						filter_log("content blocker: download failed");
 				}
 			}
 			if (fetched && filter_read(&rules, &stale))
