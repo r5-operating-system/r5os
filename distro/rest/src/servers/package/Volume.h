@@ -14,6 +14,11 @@
 #include <Locker.h>
 #include <Message.h>
 #include <String.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <ObjectList.h>
+// SPDX-SnippetEnd
 
 #include <package/ActivationTransaction.h>
 #include <package/DaemonClient.h>
@@ -93,6 +98,28 @@ public:
 			void				PackageJobPending();
 			void				PackageJobFinished();
 			bool				IsPackageJobPending() const;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Whether InitPackages() has read the packages (#5393). The
+			// volume is registered before that job runs; until then it
+			// has no active state.
+			enum {
+				kPackagesNotRead	= 0,
+				kPackagesRead		= 1,
+				kPackagesFailed		= 2
+			};
+			int32				PackagesState() const;
+			bool				ArePackagesRead() const
+									{ return PackagesState()
+										== kPackagesRead; }
+			void				SetPackagesState(int32 state);
+									// job thread; wakes the deferred
+									// requests in the looper
+			void				DeferLocationInfoRequest(BMessage* message);
+									// looper thread; takes the message
+// SPDX-SnippetEnd
 
 			void				Unmounted();
 
@@ -218,6 +245,13 @@ private:
 			BMessage			fLocationInfoReply;
 									// only accessed in the application thread
 			int32				fPendingPackageJobCount;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			int32				fPackagesState;
+			BObjectList<BMessage, true> fDeferredLocationInfoRequests;
+									// only accessed in the application thread
+// SPDX-SnippetEnd
 };
 
 

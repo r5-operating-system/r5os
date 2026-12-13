@@ -60,6 +60,13 @@
 using namespace BPackageKit::BPrivate;
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const uint32 kMsgPackagesStateChanged = 'r5pr';
+// SPDX-SnippetEnd
+
+
 // #pragma mark - Listener
 
 
@@ -168,6 +175,13 @@ Volume::Volume(BLooper* looper)
 	fPackagesToBeDeactivated(),
 	fLocationInfoReply(B_MESSAGE_GET_INSTALLATION_LOCATION_INFO_REPLY),
 	fPendingPackageJobCount(0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	,
+	fPackagesState(kPackagesNotRead),
+	fDeferredLocationInfoRequests(4)
+// SPDX-SnippetEnd
 {
 	looper->AddHandler(this);
 }
@@ -534,6 +548,19 @@ INFORM("Volume::InitialVerify(%p, %p)\n", nextVolume, nextNextVolume);
 void
 Volume::HandleGetLocationInfoRequest(BMessage* message)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Without read packages there is no state to describe: fActiveState is
+	// still NULL (#5393). The answer is an error, never a crash.
+	if (!ArePackagesRead()) {
+		BMessage reply(B_MESSAGE_GET_INSTALLATION_LOCATION_INFO_REPLY);
+		reply.AddInt32("error", B_NOT_INITIALIZED);
+		message->SendReply(&reply, (BHandler*)NULL, kCommunicationTimeout);
+		return;
+	}
+// SPDX-SnippetEnd
+
 	AutoLocker<BLocker> locker(fLock);
 
 	// If the cached reply message is up-to-date, just send it.
@@ -630,6 +657,10 @@ status_t
 Volume::CreateAdminTransaction(uid_t ownerUid, gid_t ownerGid,
 	BString& _directoryName, int64& _changeCount)
 {
+	// A transaction needs the change count of read packages (#5393).
+	if (!ArePackagesRead())
+		return B_NOT_INITIALIZED;
+
 	BActivationTransaction transaction;
 	BDirectory transactionDirectory;
 	status_t error = CreateTransaction(Location(), transaction,
@@ -723,6 +754,38 @@ Volume::IsPackageJobPending() const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+int32
+Volume::PackagesState() const
+{
+	return atomic_get(const_cast<int32*>(&fPackagesState));
+}
+
+
+void
+Volume::SetPackagesState(int32 state)
+{
+	atomic_set(&fPackagesState, state);
+
+	// Requests that came before the packages were read wait in the looper;
+	// answer them there, where fLocationInfoReply lives.
+	if (BLooper* looper = Looper())
+		looper->PostMessage(kMsgPackagesStateChanged, this);
+}
+
+
+void
+Volume::DeferLocationInfoRequest(BMessage* message)
+{
+	if (!fDeferredLocationInfoRequests.AddItem(message))
+		delete message;
+			// the requester gets B_NO_REPLY
+}
+// SPDX-SnippetEnd
+
+
 void
 Volume::Unmounted()
 {
@@ -768,6 +831,20 @@ Volume::MessageReceived(BMessage* message)
 					fListener->VolumeNodeMonitorEventOccurred(this);
 			}
 			break;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kMsgPackagesStateChanged:
+			if (PackagesState() == kPackagesNotRead)
+				break;
+			while (BMessage* request
+					= fDeferredLocationInfoRequests.RemoveItemAt(0)) {
+				HandleGetLocationInfoRequest(request);
+				delete request;
+			}
+			break;
+// SPDX-SnippetEnd
 
 		default:
 			BHandler::MessageReceived(message);
@@ -1570,6 +1647,19 @@ Volume::_CommitTransaction(BMessage* message,
 {
 	_result.Unset();
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Every commit path (pkgman, the node monitor, the package manager)
+	// needs read packages: without them fActiveState is NULL (#5393).
+	if (!ArePackagesRead()) {
+		_result.SetError(B_TRANSACTION_INTERNAL_ERROR);
+		_result.SetSystemError(B_NOT_INITIALIZED);
+		_result.SetString1("The packages of this volume could not be read.");
+		return;
+	}
+
+// SPDX-SnippetEnd
 	// perform the request
 	CommitTransactionHandler handler(this, fPackageFileManager, _result);
 	BTransactionError error = B_TRANSACTION_INTERNAL_ERROR;

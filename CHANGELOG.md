@@ -9,6 +9,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Packages: early pkgman no longer crashes the package daemon (#5393)
+
+- **Problem:** `pkgman install` from a launch job `on initial_volumes_mounted` crashed package_daemon in `Volume::HandleGetLocationInfoRequest()`, right after "volume at /boot/system registered", and the boot never reached Sign in. `Root::RegisterVolume()` makes the volume findable at once, but reads its packages later in a job (`_InitPackages()`). A request in between found `fActiveState` still NULL, and `fActiveState != fLatestState` sent the reply builder through that NULL state.
+- **What changed** (`distro/rest/src/servers/package`, `distro/rest/src/kits/package/DaemonClient.cpp`): a volume now knows whether its packages are read, failed, or not read yet. Every path that reaches a volume was checked:
+  - the location info request (pkgman, HaikuDepot, SoftwareUpdater) waits in the package daemon's own thread until the packages are read, and is answered then. When reading failed, it gets an error reply; `BDaemonClient` returns that error instead of a missing field;
+  - the admin port (create transaction, commit) waits until the job queue has passed the volume's reading, then looks the volume up again; a volume whose packages could not be read answers `B_NOT_INITIALIZED`;
+  - every commit (pkgman, node monitor changes in the packages folder, the package manager) stops with an error when the packages were not read, instead of using a NULL active state;
+  - the first check of a volume against the next one skips a volume whose packages are not read yet;
+  - a failed read is now logged with the volume and the error.
+- **Limits:** a request that comes before package_daemon has registered the volume still gets no reply, as before (B_NO_REPLY, no crash). Not changed: the first-boot transaction that `Volume::InitPackages()` posts to the looper as `B_MESSAGE_COMMIT_TRANSACTION`, which R5 now refuses there (transactions only over the admin port). That is a separate issue.
+- **Tested:** not compiled or run by this change's author; the QEMU check is `scripts/pkgd-early-root.sh` (TRTEST_ROOT) with `scripts/pkgd-early-guest.sh` (TRTEST_GUEST) under `scripts/qemu-tracker-cleanup.py`: pkgman installs a small local package as soon as the disks are mounted, removes it again, and the session part checks Sign in, package_daemon and the syslog. The notes end with `RESULT PASS`.
+
 ## 2026-12-13 - Keystore: saved passwords never leave protected memory (#4699, builds on #5366)
 
 - **Problem:** after #5366 the keystore still kept every key in `BMessage`s. A `BMessage` copies its data itself: `AddMessage()` flattens into a temporary buffer, and a field that grows is reallocated. Both free the old plaintext without a wipe, and the server could not reach those copies. The owner chose an own storage format (13 Dec 2026).
