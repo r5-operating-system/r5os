@@ -35,6 +35,7 @@
 #include <Window.h>
 
 #include <R5Spelling.h>
+#include <document/Document.h>
 
 #include <algorithm>
 #include <map>
@@ -77,53 +78,6 @@ static int32 sLastImage = 0;
 
 
 namespace {
-
-// The layout of BTextView::FlattenRunArray() (Be Book, "BTextView"): a
-// 12 byte header (magic 'Ali!', version 0, count) and 148 bytes a run,
-// each with its font family and style as fixed, NUL ended names.
-static const size_t kFlattenedRunsHeader = 12;
-static const size_t kFlattenedRunSize = 148;
-static const int32 kMaxFlattenedRuns = 1000000;
-
-
-/*!	BTextView::UnflattenRunArray() trusts the count and the font names: a
-	draft or a clipboard from elsewhere could make it read past the data.
-	The same checks as BDocumentKit::unflatten_run_array(), which this
-	library does not link. NULL when the data are not runs.
-*/
-static text_run_array*
-checked_run_array(const void* data, ssize_t size)
-{
-	if (data == NULL || size < (ssize_t)kFlattenedRunsHeader)
-		return NULL;
-	const uint8* bytes = static_cast<const uint8*>(data);
-	uint32 magic;
-	uint32 version;
-	int32 count;
-	memcpy(&magic, bytes, 4);
-	memcpy(&version, bytes + 4, 4);
-	memcpy(&count, bytes + 8, 4);
-	magic = B_BENDIAN_TO_HOST_INT32(magic);
-	version = B_BENDIAN_TO_HOST_INT32(version);
-	count = B_BENDIAN_TO_HOST_INT32(count);
-	if (magic != 'Ali!' || version != 0 || count < 0
-		|| count > kMaxFlattenedRuns
-		|| ((size_t)size - kFlattenedRunsHeader) / kFlattenedRunSize
-			< static_cast<size_t>(count)) {
-		return NULL;
-	}
-	for (int32 i = 0; i < count; i++) {
-		const uint8* run = bytes + kFlattenedRunsHeader
-			+ (size_t)i * kFlattenedRunSize;
-		const uint8* family = run + 4;
-		const uint8* style = family + sizeof(font_family);
-		if (memchr(family, 0, sizeof(font_family)) == NULL
-			|| memchr(style, 0, sizeof(font_style)) == NULL)
-			return NULL;
-	}
-	return BTextView::UnflattenRunArray(data);
-}
-
 
 //! BMessage::Unflatten(const char*) believes the size in the data.
 static status_t
@@ -1235,7 +1189,7 @@ BRichTextView::SetContent(const BMessage* content)
 	ssize_t size;
 	text_run_array* runs = NULL;
 	if (content->FindData("runs", B_RAW_TYPE, &flat, &size) == B_OK)
-		runs = checked_run_array(flat, size);
+		runs = BDocumentKit::unflatten_run_array(flat, size);
 	fData->highlights.clear();
 	fData->links.clear();
 	fData->ClearImages();
@@ -1936,7 +1890,7 @@ BRichTextView::_ReadRichText(const BMessage* clip, BString* text,
 	}
 	text_run_array* runs = NULL;
 	if (rich.FindData("runs", B_RAW_TYPE, &data, &size) == B_OK)
-		runs = checked_run_array(data, size);
+		runs = BDocumentKit::unflatten_run_array(data, size);
 	_TakeImages(&rich, runs);
 	*text = string;
 	*_runs = runs;
