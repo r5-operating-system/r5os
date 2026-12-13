@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Terminal: Command+click opens paths printed with backslashes (#3287)
+
+- **Problem:** Haiku #18820. `query` and the shell print special characters in a file name with a backslash in front, such as `/foo-\[bar\]/baz` or `/foo/foo\~bar/baz`. In Terminal, holding Command over such a path showed no link, and a click opened nothing. The path word stopped at the backslash, since `\`, `[` and `]` are not path characters, and the existence check used the escaped text as the file name.
+- **What changed:** in `distro/rest/src/apps/terminal/TermViewStates.cpp` (Haiku's MIT header kept, R5 code in SPDX snippets), `find_escaped_path_word()` reads the row under the pointer. A backslash and the character after it count as part of a path word. When the word under the pointer has such an escape, that word is used, and with the path-prefix modifier it ends at the next unescaped `/`. Otherwise the old word search stays, which also follows soft-wrapped lines. `_EntryExists()` tries the name with the escapes removed when the text as printed does not exist. The link's address is then the real path, which `HyperLink::Open()` escapes again for `/bin/open`.
+- **Test:** `scripts/terminal-3287-guest.sh` (new). It makes `r5-3287-[bar]/baz` and `r5-3287-x~y/qux` in the home, fills a Terminal with each path as the shell escapes it, and Command+clicks the text. PASS when Tracker opens a window `baz`, then `qux`. Shots `3287-baz` and `3287-qux`. `scripts/qemu-tracker-cleanup.py` takes `trtest: hold QCODE down|up` for a held key (the same lines as in #3292).
+- **Limits:** an escaped path that is soft-wrapped onto the next row is only found up to the end of the row. A backslash that is a real part of a name is still tried as written first.
+- **Tested:** not built and not run (the lead builds). `sh -n` on the guest script, `scripts/check-pr-policy.py` run.
+
 
 ## 2026-12-13 - FileTypes lets you remove a recognition rule by emptying it (#939)
 
