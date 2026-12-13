@@ -7,6 +7,7 @@ Application mount_server
 	:
 	ArchiveMounts.cpp
 	AutoMounter.cpp
+	DiskImages.cpp
 	NetworkShares.cpp
 	:
 	libbe.so tracker shared bnetapi localestub libr5admin.so
