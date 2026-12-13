@@ -15,6 +15,7 @@
 #include <Partition.h>
 #include <Path.h>
 #include <fs_info.h>
+#include <fs_volume.h>
 
 #include <MountServer.h>
 
