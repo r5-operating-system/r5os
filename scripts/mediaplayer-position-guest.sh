@@ -77,9 +77,10 @@ saved_frame() { catattr Media:Frame "$1" 2> /dev/null | sed 's/.*: *//' | tr -dc
 position() {
 	t=0
 	while [ $t -lt 3 ]; do
+		# hey -o prints nothing for an int64 (round 12), so the number
+		# is taken from the full reply: "result" (B_INT64_TYPE) : N (0x...)
 		raw=$(hh $MP get Position of Window "$1" 2>&1 | head -3 | tr '\n' ' ')
-		p=$(hh -o $MP get Position of Window "$1" 2> /dev/null | head -1 \
-			| tr -dc '0-9')
+		p=$(echo "$raw" | sed -n 's/.*B_INT64_TYPE) *: *\([0-9]*\).*/\1/p')
 		[ -n "$p" ] && { echo $((p / 1000000)); return 0; }
 		note "$PR no position from window $1: $raw"
 		sleep 2; t=$((t + 1))
