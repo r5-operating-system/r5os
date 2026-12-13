@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Open and Save panels: the panel always fits on the screen (#4012)
+
+- Problem: Haiku ticket 20412. An Open or Save panel (StyledEdit, Pe, every BFilePanel) opened at the size and place it had last time. After a switch to a smaller resolution, the panel could be larger than the screen, with its title bar and its Save and Cancel buttons out of reach, so it could not be moved or closed.
+- Change: `TFilePanel::RestoreWindowState()` in `distro/desktop/src/kits/tracker/FilePanelPriv.cpp` (MIT SPDX snippet) calls `BWindow::MoveOnScreen()` after it restores the saved frame. A panel larger than the screen is made smaller, and a panel partly off the screen is moved onto it, border and title bar included. A panel that already fits keeps its place and size. Not fixed upstream (Haiku `FilePanelPriv.cpp` log ends at 2221fefb84, same restore code).
+- Limits: only the file panel; Tracker folder windows are not changed here.
+- Tested: not built (lead builds).
+
 ## 2026-12-13 - Calendar: a double-click on a day acts when the button is released (#3726)
 
 - Problem: Haiku ticket 19861. The calendar control (BCalendarView in libshared) sent its "day chosen" message on the second mouse down of a double-click. A program that closes its calendar window at that moment let the mouse up land in the window underneath, where it could click something.

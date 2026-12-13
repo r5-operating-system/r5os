@@ -36,6 +36,10 @@
 #                                  scripts/admin-trust-guest.sh)
 #   boot_try_test                  the boot counter R5BootTry (root;
 #                                  docs/BOOT-TRY.md, "Test")
+#   file_panel_frame_test          a Save panel with a saved frame larger
+#                                  than the screen; where it opens
+#                                  (GitHub #4012,
+#                                  scripts/file-panel-frame-guest.sh)
 #   secret-test                    folders by reference: another
 #                                  person's folder stays closed through
 #                                  entry_refs, node_refs, queries, live
@@ -155,6 +159,9 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/secret-test" \
 	"$WIN/distro/tests/kernel/secret_test.cpp" \
 	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -o "$OUT/file_panel_frame_test" \
+	"$WIN/distro/tests/interface/file_panel_frame_test.cpp" \
+	-L"$LIBS/kits" -L"$LIBS/kits/tracker" -lbe -ltracker
 "$CXX" -O2 -Wall -o "$OUT/sudo_shell_test" \
 	-I"$WIN/distro/admin" -I"$WIN/distro/security" \
 	"$WIN/distro/tests/sudo/sudo_shell_test.cpp" \
