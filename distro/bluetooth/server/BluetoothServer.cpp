@@ -286,8 +286,10 @@ void BluetoothServer::ReadyToRun(void)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
-	// The radios found at start are queued as BT_MSG_ADD_DEVICE before this
-	// message, so the count in the log line includes them.
+	// The radios found at start reach the server as BT_MSG_ADD_DEVICE from
+	// their own setup thread, after bt_firmware has looked at them
+	// (DeviceManager::AddDevice, issue #5265), so this count may be lower
+	// than the radios that come up a moment later; each logs its reset.
 	PostMessage(kMsgReportStarted);
 	// SPDX-SnippetEnd
 }
@@ -316,10 +318,41 @@ void BluetoothServer::MessageReceived(BMessage* message)
 	switch (message->what) {
 		case BT_MSG_ADD_DEVICE:
 		{
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Only from this team (DeviceManager): the path is opened as uid
+			// 0, and any team can reach this port (#5323).
+			if (!r5_admin_is_local(message)) {
+				syslog(LOG_WARNING, "bluetooth_server: refused a device "
+					"addition from another team");
+				break;
+			}
+			// SPDX-SnippetEnd
 			BString str;
 			message->FindString("name", &str);
 
 			TRACE_BT("BluetoothServer: Requested LocalDevice %s\n", str.String());
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// A radio is added from its setup thread (DeviceManager), so the
+			// same path can arrive twice, for example after bt_firmware reset
+			// an Intel controller that came back under the same name. Issue
+			// #5265.
+			bool known = false;
+			for (int32 i = 0; i < fLocalDevicesList.CountItems(); i++) {
+				if (fLocalDevicesList.ItemAt(i)->Path() == str) {
+					known = true;
+					break;
+				}
+			}
+			if (known) {
+				TRACE_BT("BluetoothServer: %s is already open\n", str.String());
+				break;
+			}
+			// SPDX-SnippetEnd
 
 			BPath path(str.String());
 
@@ -377,7 +410,13 @@ void BluetoothServer::MessageReceived(BMessage* message)
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			// SPDX-License-Identifier: MIT
 			// By hci_id (the device unregisters itself), or by device path
-			// (DeviceManager, when the entry leaves /dev/bluetooth).
+			// (DeviceManager, when the entry leaves /dev/bluetooth). Only
+			// from this team, like an addition (#5323).
+			if (!r5_admin_is_local(message)) {
+				syslog(LOG_WARNING, "bluetooth_server: refused a device "
+					"removal from another team");
+				break;
+			}
 			LocalDeviceImpl* lDeviceImpl = LocateDelegateFromMessage(message);
 			const char* path;
 			if (lDeviceImpl == NULL

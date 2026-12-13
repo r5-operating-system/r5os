@@ -201,7 +201,8 @@
 				<tr><td><code>he</code></td><td><code>mt7922wifi</code>, default true</td><td>HE (Wi-Fi 6), only together with HT. <code>false</code> turns it off.</td><td>feature</td></tr>
 				<tr><td><code>attach_at_boot</code>, <code>attach_at_boot_until</code></td><td><code>mt7922wifi</code>, default true / unset</td><td><code>false</code> leaves the card alone for 2 minutes (<code>rescan mt7922wifi</code> brings it in); <code>_until</code> attaches during boot only until a time, so a hung boot recovers.</td><td>test</td></tr>
 				<tr><td><code>bt_voice</code></td><td><code>h2generic</code>, default false, bare true</td><td>SCO/eSCO voice links and <code>/dev/bluetooth/voice/&lt;n&gt;</code>.</td><td>feature</td></tr>
-				<tr><td>file exists</td><td><code>~/config/settings/WiFi_debug</code></td><td>Verbose Wi-Fi diagnostics in the syslog, rechecked every few seconds; wpa_supplicant logs at debug level.</td><td>debug</td></tr>
+				<tr><td>file exists</td><td><code>~/config/settings/WiFi_debug</code></td><td>Verbose Wi-Fi diagnostics of the person's own Wi-Fi programs in the syslog, rechecked every few seconds.</td><td>debug</td></tr>
+				<tr><td>file exists</td><td><code>/boot/system/settings/WiFi_debug</code></td><td>wpa_supplicant, a service for the whole computer, logs at debug level from its next start. Only root can make the file.</td><td>debug</td></tr>
 				<tr><td><code>discoverable</code></td><td><code>/boot/system/settings/network/discovery</code>, default true</td><td>Whether other devices find this computer (mDNS). Settings &rsaquo; Network changes it.</td><td>feature</td></tr>
 			</table>
 		</section>
@@ -213,7 +214,7 @@
 				<tr><td><code>LP_NUM_THREADS</code></td><td>app_server sets 2 if unset</td><td>Lavapipe's thread count; an existing value wins.</td><td>tuning</td></tr>
 				<tr><td><code>LP_NATIVE_VECTOR_WIDTH</code></td><td>app_server sets 256 with AVX2 if unset</td><td>Lavapipe's vector width.</td><td>tuning</td></tr>
 				<tr><td><code>MESA_SHADER_CACHE_DIR</code></td><td>app_server, the system cache</td><td>Where Mesa keeps compiled shaders for app_server.</td><td>tuning</td></tr>
-				<tr><td><code>WIFI_DEBUG</code></td><td>unset</td><td>Same as the <code>WiFi_debug</code> file.</td><td>debug</td></tr>
+				<tr><td><code>WIFI_DEBUG</code></td><td>unset</td><td>Same as the <code>WiFi_debug</code> files.</td><td>debug</td></tr>
 				<tr><td><code>R5_GL_TRACE</code></td><td>unset; <code>1</code></td><td>R5's EGL lines also go to stderr.</td><td>trace</td></tr>
 				<tr><td><code>LIBGL_ALWAYS_SOFTWARE</code>, <code>GALLIUM_DRIVER</code></td><td>unset</td><td>A program's own driver choice wins over R5's Zink choice.</td><td>test</td></tr>
 				<tr><td><code>R5_BLUETOOTH_PREVIEW</code></td><td>unset; <code>1</code></td><td>Adds a made-up game controller to My devices, to check the layout without a controller.</td><td>test</td></tr>

@@ -115,6 +115,13 @@ virtual	status_t					CancelQueuedTransfers(Pipe *pipe, bool force);
 		status_t					SubmitRequest(Transfer *transfer);
 		status_t					SubmitIsochronous(Transfer *transfer);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: Haiku, Inc. (Haiku commit 6f922c8209, ported 2026)
+// SPDX-License-Identifier: MIT
+virtual	status_t					NotifyPipeChange(Pipe *pipe,
+										usb_change change);
+// SPDX-SnippetEnd
+
 		// Port operations
 		status_t					GetPortStatus(uint8 index, usb_port_status *status);
 		status_t					SetPortFeature(uint8 index, uint16 feature);
