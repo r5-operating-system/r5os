@@ -27,9 +27,10 @@
 # #5367) is in scripts/haiku-fixes-root.sh. Every step that can block has a
 # time limit.
 
-# The harness starts this without a PATH; the shell has its own default,
-# but timeout searches PATH itself (run 2: every "timeout 5 hey" failed with
-# "No such file or directory"). Commands under timeout use their full path.
+# Under the harness PATH is a shell variable but not exported, so timeout
+# and every other child that searches PATH found nothing (run 2: "timeout:
+# failed to run command"). Exported here; commands under timeout also use
+# their full path.
 PATH=/boot/system/bin:/bin:/boot/system/apps:/boot/system/preferences:$PATH
 export PATH
 out=/boot/home/users/user/trtest-out
