@@ -487,6 +487,27 @@ vfs_mount_boot_file_system(kernel_args* args)
 		panic("get_boot_partitions failed!");
 	}
 	if (partitions.IsEmpty()) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Name the disks that were there, so the panic tells "the boot disk
+		// never appeared" from "it appeared and was not taken" (#5274).
+		KDiskDeviceManager* manager = KDiskDeviceManager::Default();
+		KDiskDevice* device;
+		int32 cookie = 0;
+		int32 count = 0;
+		while (manager != NULL
+			&& (device = manager->NextDevice(&cookie)) != NULL) {
+			if (count++ < 8) {
+				dprintf("boot: disk %s, %" B_PRIdOFF " bytes, %s, %" B_PRId32
+					" partitions\n", device->Path(), device->Size(),
+					device->ContentType() != NULL ? device->ContentType()
+						: "no partition table", device->CountChildren());
+			}
+		}
+		dprintf("boot: %" B_PRId32 " disks at %" B_PRIdBIGTIME " us, none "
+			"with the boot partition\n", count, system_time());
+		// SPDX-SnippetEnd
 		panic("did not find any boot partitions! @! syslog | tail 15");
 	}
 

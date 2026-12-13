@@ -146,7 +146,9 @@ VkResult result = vkCreateViewSurfaceRFIVE(instance, &amp;info, NULL, &amp;surfa
 			<p>A view surface offers <code class="inline">VK_PRESENT_MODE_FIFO_KHR</code>,
 			<code class="inline">VK_PRESENT_MODE_MAILBOX_KHR</code> and
 			<code class="inline">VK_PRESENT_MODE_IMMEDIATE_KHR</code>. Only FIFO waits for the screen's retrace,
-			and it does so on the present thread. A mode the query did not return fails with
+			and it does so on the present thread. Use MAILBOX with three images to draw as fast as the GPU
+			allows while the screen still shows whole frames; <code class="inline">VulkanTeapot --mailbox</code>
+			does that, with two frames in flight. A mode the query did not return fails with
 			<code class="inline">VK_ERROR_INITIALIZATION_FAILED</code>, so pick from what
 			<code class="inline">vkGetPhysicalDeviceSurfacePresentModesKHR</code> returns.</p>
 		</section>
