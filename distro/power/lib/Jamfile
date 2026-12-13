@@ -18,5 +18,5 @@ SharedLibrary [ MultiArchDefaultGristFiles libr5power.so ] :
 	PowerBattery.cpp
 	PowerRoster.cpp
 	SensorRoster.cpp
-	: be libr5admin.so [ TargetLibstdc++ ]
+	: be shared libr5admin.so [ TargetLibstdc++ ]
 	;
