@@ -7,6 +7,7 @@
 # UserBootscript, with the host of the tracker tests:
 #
 #   TRTEST_GUEST=scripts/haiku-fixes-guest.sh \
+#   TRTEST_ROOT=scripts/haiku-fixes-root.sh \
 #   TRTEST_DISKS=D/fat.img:D/exfat.img:D/ntfs.img \
 #     scripts/qemu-tracker-cleanup.py IMAGE OUT
 #
@@ -21,8 +22,10 @@
 # serial port, and the same line in OUT/notes.txt. "trtest: shot <name>"
 # asks the host for a screendump about 3 s later; an INFO line says what
 # to look at in it. "click", "key" and "keys" lines are pressed by the
-# host with QEMU's tablet and keyboard. Try R5 signs in, so sudo takes an
-# empty password.
+# host with QEMU's tablet and keyboard. The host signs in as "user", an
+# administrator with a password, so what needs root (pkgman for #5369 and
+# #5367) is in scripts/haiku-fixes-root.sh. Every step that can block has a
+# time limit.
 
 out=/boot/home/users/user/trtest-out
 h=/boot/home/users/user
@@ -36,25 +39,29 @@ fail() { result "$1 FAIL $2"; }
 info() { result "$1 INFO $2"; }
 oneline() { tr '\n' ' ' | tr -s ' '; }
 
+# hh is hey with a time limit: a window whose thread waits in a synchronous
+# BAlert::Go() (StyledEdit's Recover question) never answers a scripting
+# message, and hey has no time limit of its own.
+hh() { timeout 5 hey "$@"; }
 # hey -o prints only the value of a number or a string. A named value
 # needs its type (which=int32(2)), or hey sends it as a string.
 # frame SIGNATURE SPECIFIER...: "left top right bottom" in whole pixels
 frame() {
 	sig=$1; shift
-	hey "$sig" get Frame of "$@" 2> /dev/null \
+	hh "$sig" get Frame of "$@" 2> /dev/null \
 		| sed -n 's/.*BRect(\([^)]*\)).*/\1/p' | tr -d ',' \
 		| sed 's/[a-z]*://g; s/[.][0-9]*//g' | head -1
 }
-running() { hey -s "$1" count Window > /dev/null 2>&1; }
+running() { hh -s "$1" count Window > /dev/null 2>&1; }
 windows() {
-	n=$(hey -o "$1" count Window 2> /dev/null | head -1)
+	n=$(hh -o "$1" count Window 2> /dev/null | head -1)
 	case "$n" in ''|*[!0-9]*) echo 0;; *) echo "$n";; esac
 }
 # window SIGNATURE TITLE: the index of the first window with that title
 window() {
 	c=$(windows "$1"); i=0
 	while [ "$i" -lt "$c" ]; do
-		t=$(hey -o "$1" get Title of Window $i 2> /dev/null | head -1)
+		t=$(hh -o "$1" get Title of Window $i 2> /dev/null | head -1)
 		[ "$t" = "$2" ] && { echo $i; return 0; }
 		i=$((i + 1))
 	done
@@ -72,11 +79,11 @@ wait_window() {
 # answer SIGNATURE WINDOW BUTTON: the message a BAlert button sends. hey
 # gets no reply from an alert, so it runs in the background.
 answer() {
-	hey "$1" 'ALTB' Window "$2" with which="int32($3)" > /dev/null 2>&1 &
+	timeout 10 hey "$1" 'ALTB' Window "$2" with which="int32($3)" > /dev/null 2>&1 &
 	sleep 3
 }
-quit_app() { hey "$1" quit > /dev/null 2>&1; sleep 2; }
-activate() { hey "$1" set Active of Window "${2:-0}" to true > /dev/null 2>&1; sleep 1; }
+quit_app() { hh "$1" quit > /dev/null 2>&1; sleep 2; }
+activate() { hh "$1" set Active of Window "${2:-0}" to true > /dev/null 2>&1; sleep 1; }
 height() { set -- $1; [ -n "$4" ] && echo $(($4 - $2)) || echo 0; }
 
 SE=application/x-vnd.Haiku-StyledEdit
@@ -90,7 +97,7 @@ APPS=/boot/system/apps
 
 say start
 n=0
-while [ $n -lt 40 ] && ! hey application/x-vnd.Be-TSKB get Frame of \
+while [ $n -lt 40 ] && ! hh application/x-vnd.Be-TSKB get Frame of \
 		Window 0 > /dev/null 2>&1; do
 	sleep 2; n=$((n + 1))
 done
@@ -106,7 +113,7 @@ else
 	note "5363 before: $(df 2>&1 | grep -i 'TR' | oneline)"
 	# Mount all, as Tracker's Mount menu does; the administrator prompt
 	# on Sign in's screen gets a real Enter (Yes).
-	hey $TR 'mntn' > /dev/null 2>&1
+	hh $TR 'mntn' > /dev/null 2>&1
 	sleep 4
 	shot 5363-admin-prompt
 	say "key ret"
@@ -158,46 +165,20 @@ case "$dk" in *x-vnd.Be-TSKB*) pass 5365 "Deskbar nl.catalog has the Dutch menu"
 	|| fail 5365 "no nl.catalog with 'Koppelen'"
 info 5365 "by hand: Settings > Language Nederlands, then the Deskbar menu is Dutch"
 
-# ---- #5369 pkgman lists the changes sorted (R5 #3722) ----------------------
-# #5367 needs a package whose newer version conflicts in a repository:
-# only a network smoke test here.
-echo no > /tmp/trtest-no
-pk=/tmp/trtest-pk
-for p in zz mm aa; do
-	mkdir -p $pk/$p
-	cat > $pk/$p/.PackageInfo << EOF
-name			trtest_$p
-version			1.0-1
-architecture	any
-summary			"QEMU check package $p"
-description		"A package for the pkgman list check."
-packager		"R5 test <test@example.invalid>"
-vendor			"R5 test"
-licenses		{ "MIT" }
-copyrights		{ "2026 R5 Operating System Contributors" }
-provides		{ trtest_$p = 1.0-1 }
-EOF
-	package create -C $pk/$p $pk/trtest_$p-1.0-1-any.hpkg >> "$out/notes.txt" 2>&1
+# ---- #5369 and #5367: pkgman, in scripts/haiku-fixes-root.sh ------------
+# pkgman needs root; the root part runs once this file says the desktop is
+# up, and its lines go to the serial port itself.
+mkdir -p /tmp/haiku-fixes
+touch /tmp/haiku-fixes/ready
+k=0
+while [ $k -lt 200 ] && [ ! -e /tmp/haiku-fixes/finished ]; do
+	sleep 2; k=$((k + 1))
 done
-echo "" | sudo -S sh -c "pkgman install $pk/trtest_zz-1.0-1-any.hpkg \
-	$pk/trtest_aa-1.0-1-any.hpkg $pk/trtest_mm-1.0-1-any.hpkg \
-	< /tmp/trtest-no" > $pk/install.txt 2>&1
-note "5369 pkgman install, answered no:"
-cat $pk/install.txt >> "$out/notes.txt"
-grep "install package trtest_" $pk/install.txt | sed 's/^ *//' > $pk/got.txt
-sort $pk/got.txt > $pk/sorted.txt
-if [ "$(wc -l < $pk/got.txt)" -eq 3 ] && cmp -s $pk/got.txt $pk/sorted.txt; then
-	pass 5369 "install lines sorted: $(cut -d' ' -f3 $pk/got.txt | oneline)"
+if [ -e /tmp/haiku-fixes/finished ]; then
+	cat /tmp/haiku-fixes/notes.txt >> "$out/notes.txt" 2>&1
 else
-	fail 5369 "install lines: $(cut -d' ' -f3 $pk/got.txt | oneline)"
+	fail 5369 "the root part (TRTEST_ROOT=scripts/haiku-fixes-root.sh) did not finish"
 fi
-
-echo "" | sudo -S sh -c "pkgman update bash < /tmp/trtest-no" \
-	> $pk/update.txt 2>&1
-note "5367 pkgman update bash, answered no:"
-cat $pk/update.txt >> "$out/notes.txt"
-info 5367 "network smoke test, pkgman update bash: $(tail -n 2 $pk/update.txt | oneline)"
-info 5367 "the conflict case needs a repository with a conflicting update (by hand)"
 
 # ---- #5373 StyledEdit Recover keeps the permissions (R5 #3733) -------------
 f=$h/trtest-perm.sh
@@ -228,10 +209,10 @@ w=$h/trtest-wrap.txt
 	printf '\nsecond\nthird\n'; } > $w
 $APPS/StyledEdit $w > /dev/null 2>&1 &
 sleep 6
-hey $SE set Frame of Window 0 to "BRect(150,150,450,450)" > /dev/null 2>&1
+hh $SE set Frame of Window 0 to "BRect(150,150,450,450)" > /dev/null 2>&1
 sleep 1
 # the caret at the start of "third": offset 400 + 1 + 7
-hey $SE 'UPls' Window 0 with "be:selection_offset=int32(408)" \
+hh $SE 'UPls' Window 0 with "be:selection_offset=int32(408)" \
 	and "be:selection_length=int32(0)" > /dev/null 2>&1
 activate $SE
 shot 5383-wrapped
@@ -276,7 +257,7 @@ wav=$h/Desktop/trtest.wav
 { printf 'RIFF\144\037\000\000WAVEfmt \020\000\000\000\001\000\001\000'
 	printf '\100\037\000\000\100\037\000\000\001\000\010\000data\100\037\000\000'
 	head -c 8000 /dev/zero | tr '\000' '\200'; } > $wav
-notify --group "Test notify" --title "Movie file" --timeout 30 \
+timeout 15 notify --group "Test notify" --title "Movie file" --timeout 30 \
 	--onClickFile $wav "Click me to open!" > /dev/null 2>&1
 sleep 3
 shot 5387-notification
@@ -328,10 +309,10 @@ quit_app $DC
 
 # ---- #5384 Workspaces -i while Workspaces runs (R5 #3856) ------------------
 quit_app $WS
-i1=$($APPS/Workspaces -i 2>&1 | oneline)
+i1=$(timeout 15 $APPS/Workspaces -i 2>&1 | oneline)
 $APPS/Workspaces > /dev/null 2>&1 &
 sleep 5
-i2=$($APPS/Workspaces -i 2>&1 | oneline)
+i2=$(timeout 15 $APPS/Workspaces -i 2>&1 | oneline)
 sleep 1
 note "5384 not running: '$i1'; running: '$i2'"
 case "$i1" in *x*) pass 5384 "-i without Workspaces: $i1";;
@@ -359,5 +340,5 @@ info 5386 "by hand: MediaPlayer, drag a file slowly over the seek bar: no time t
 info 5388 "by hand: Input focus follows mouse, sleep 5; screenshot -w -s, hover the second window"
 
 note "end $(date)"
-sync; sleep 5
+timeout 60 sync; sleep 5
 say done
