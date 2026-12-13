@@ -50,6 +50,10 @@ def install_kernel_sources() -> None:
         "src/system/kernel/signal.cpp",
         "src/system/kernel/team.cpp",
         "src/system/kernel/thread.cpp",
+        # R5: the CPU-time timers (ITIMER_PROF, ITIMER_VIRTUAL) stay listed
+        # while set, so the scheduler arms them again (issue #3706)
+        "src/system/kernel/UserTimer.cpp",
+        "headers/private/kernel/UserTimer.h",
         "src/system/kernel/vm/vm.cpp",
         "headers/private/kernel/vm/vm.h",
         # R5: out-of-memory handling (docs/KERNEL.md, "Out of memory")
@@ -298,6 +302,12 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/file_systems/bfs/BPlusTree.cpp",
         "src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.cpp",
         "src/add-ons/kernel/file_systems/bfs/kernel_interface.cpp",
+        # R5: a disk image a person opens belongs to that person (#4977)
+        "headers/private/kernel/fs/r5_fs_owner.h",
+        "src/add-ons/kernel/file_systems/iso9660/iso9660.h",
+        "src/add-ons/kernel/file_systems/iso9660/kernel_interface.cpp",
+        "src/add-ons/kernel/file_systems/udf/Volume.h",
+        "src/add-ons/kernel/file_systems/udf/kernel_interface.cpp",
         "src/add-ons/kernel/drivers/input/i2c_hid/Driver.cpp",
         "src/add-ons/kernel/drivers/input/i2c_hid/HIDDevice.cpp",
         "src/add-ons/kernel/drivers/input/i2c_hid/HIDDevice.h",
