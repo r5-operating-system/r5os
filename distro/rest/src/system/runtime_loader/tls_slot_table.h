@@ -45,10 +45,13 @@ namespace r5_tls {
 enum {
 	kSlotChunkShift	= 8,
 	kSlotsPerChunk	= 1 << kSlotChunkShift,
-	kSlotChunks		= 256,
+	kSlotChunks		= 4096,
 	kMaxSlots		= kSlotsPerChunk * kSlotChunks
-		// 65536 TLS images per process. A slot past that is not in the
-		// table; __tls_get_addr then takes the locked path (elf_tls.cpp).
+		// 1,048,576 loads of a TLS image per process (slots are not
+		// reused). The directory is 32 KB of zeroed data; only the pages
+		// of chunks in use are ever touched. A slot past that is not in
+		// the table; __tls_get_addr then takes the locked path
+		// (elf_tls.cpp).
 };
 
 

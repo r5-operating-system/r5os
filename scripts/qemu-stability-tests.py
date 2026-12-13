@@ -223,7 +223,7 @@ def main():
     guest_path = os.environ.get("STAB_GUEST", "scripts/stability-guest.sh")
     files = os.environ.get(
         "STAB_FILES", "tls_dtor_test libtlsdtor.so tls_leak_test "
-        "libtlsleak_a.so libtlsleak_b.so window_stress").split()
+        "libtlsleak_a.so libtlsleak_b.so libtlsleak_big.so window_stress").split()
     with open(os.path.join(ROOT, guest_path), newline="") as handle:
         guest = handle.read().replace("\r\n", "\n")
     with open(os.path.join(stage, "stabtest"), "w", newline="\n") as handle:

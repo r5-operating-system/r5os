@@ -5,9 +5,9 @@
 # Cross-build the guest stability tests in distro/tests (WSL):
 #   tls_dtor_test + libtlsdtor.so  thread_local destructor after dlclose()
 #                                  (GitHub #3012)
-#   tls_leak_test + libtlsleak_a.so + libtlsleak_b.so
+#   tls_leak_test + libtlsleak_a.so + libtlsleak_b.so + libtlsleak_big.so
 #                                  TLS memory and counters across
-#                                  dlopen()/dlclose() (GitHub #4700)
+#                                  dlopen()/dlclose() (GitHub #4700, #5337)
 #   window_stress                  many windows opened and closed quickly
 #                                  (GitHub #3933, #3409)
 #   app_quit_stress                apps quit while app_server still closes
@@ -60,6 +60,8 @@ mkdir -p "$OUT"
 	"$WIN/distro/tests/libroot/tls_leak_lib.cpp"
 "$CXX" -O2 -Wall -shared -fPIC -o "$OUT/libtlsleak_b.so" \
 	"$WIN/distro/tests/libroot/tls_leak_lib.cpp"
+"$CXX" -O2 -Wall -shared -fPIC -o "$OUT/libtlsleak_big.so" \
+	"$WIN/distro/tests/libroot/tls_leak_big_lib.cpp"
 "$CXX" -O2 -Wall -o "$OUT/tls_leak_test" \
 	"$WIN/distro/tests/libroot/tls_leak_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/time_test" \
