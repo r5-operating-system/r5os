@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Tests: QEMU checks for the Haiku ticket fixes (#5363 to #5388)
+
+- **Problem:** seventeen small Haiku ticket fixes (#5363, #5365, #5367, #5369, #5371, #5373, #5374, #5375, #5377, #5380, #5381, #5383, #5384, #5385, #5386, #5387, #5388) each had only a manual QEMU check in the PR text, and testing time is the bottleneck.
+- **What changed:** `scripts/haiku-fixes-guest.sh` runs with the tracker test host (`TRTEST_GUEST`, `scripts/qemu-tracker-cleanup.py`) as the signed-in person and prints `trtest: <pr> PASS|FAIL|INFO` per check. Automatic: #5363 (mount question per file system, with FAT, exFAT and NTFS test disks from `TRTEST_DISKS`), #5365 (the Dutch catalogs), #5369 (pkgman's list sorted, with three local packages, answered no), #5373 (Recover keeps mode 750), #5374 (MediaPlayer quits after Nothing to Play, and stays with its window open), #5375 (DeskCalc window heights per mode), #5384 (`Workspaces -i` with and without Workspaces running) and #5387 (a click on a notification with a file gives no Nothing to Play). Prepared with a screenshot: #5383 and #5371. By hand (a real drag, focus follows mouse, or typing in a field): #5377, #5380, #5381, #5385, #5386, #5388, and the conflict case of #5367.
+- **Limits:** the mount question takes only real keys (`r5_admin_guard_alert()`), so the script has the host press Enter, which is Mount read-only. Alerts of StyledEdit and MediaPlayer are answered with the button message through `hey`. #5367 runs `pkgman update bash` as a network smoke test only.
+- **Tested:** `sh -n` only. Not run in QEMU (the lead runs it).
+
 ## 2026-12-13 - Pebble: the SVG is the same single shape as the HVIF (#5231)
 
 - **Problem:** `distro/artwork/r5-symbol.svg` (and its brand-kit copy) drew two pebbles on top of each other, `r5-full` and `r5-small`, so the hole was where both waves overlap and got corners, and it still had the gloss line that the pebble lost on 9 Dec 2026.
