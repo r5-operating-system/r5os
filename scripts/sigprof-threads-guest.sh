@@ -12,8 +12,8 @@
 #
 # Every line of the test (PASS, FAIL and info) goes to the trtest log; the
 # same lines are in OUT/notes.txt. They come from
-# distro/tests/kernel/sigprof_threads_test.cpp. The kernel has the upstream
-# fix (hrev60327); this run shows whether it works. The test spins four
+# distro/tests/kernel/sigprof_threads_test.cpp. It needs the kernel of this
+# change (UserTimer.cpp in distro/kernel). The test spins four
 # threads for a few seconds.
 out=/boot/home/users/user/trtest-out
 mkdir -p "$out"
