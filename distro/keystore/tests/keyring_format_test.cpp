@@ -22,7 +22,8 @@
  *   x86_64-unknown-haiku-g++ -o keyring_format_test keyring_format_test.cpp \
  *     ../Keyring.cpp ../KeyStoreFormat.cpp ../KeyStoreCrypto.cpp \
  *     -I<haiku>/headers/private/app -I<haiku>/headers/private/shared \
- *     -I<distro/security> -lbe -lr5security
+ *     -I<haiku>/headers/private/libroot -I<distro/security> \
+ *     -L<folder with libr5security.so> -lbe -lr5security
  * Run inside R5; it prints ALL KEYRING FORMAT TESTS PASSED.
  */
 
@@ -232,9 +233,21 @@ old_sealed_body(const char* name, const char* password,
 	memcpy(header + 8, values, sizeof(values));
 	memcpy(header + 20, salt, 16);
 
+	// As the old _DeriveSealKey: Argon2id of the "data" field of the
+	// flattened BPasswordKey, which holds the password with its NUL.
+	BPasswordKey unlockKey(password, B_KEY_PURPOSE_KEYRING, "");
+	BMessage unlockMessage;
+	const void* passwordData = NULL;
+	ssize_t passwordLength = 0;
+	if (unlockKey.Flatten(unlockMessage) != B_OK
+		|| unlockMessage.FindData("data", B_RAW_TYPE, &passwordData,
+			&passwordLength) != B_OK || passwordLength <= 0)
+		return B_ERROR;
 	BSecureBuffer sealKey;
-	status_t status = BPasswordHash::DeriveKey(password, strlen(password),
-		salt, sizeof(salt), params, sealKey, BSealedData::kKeySize);
+	status_t status = BPasswordHash::DeriveKey(passwordData,
+		(size_t)passwordLength, salt, sizeof(salt), params, sealKey,
+		BSealedData::kKeySize);
+	r5_wipe_message(unlockMessage);
 	if (status != B_OK)
 		return status;
 
@@ -473,9 +486,14 @@ test_conversion(const char* dir, const uint8* id,
 	BSecureBuffer ringKey;
 	flat_password_key(kRingPassword, B_KEY_PURPOSE_KEYRING, "", NULL,
 		ringKey);
-	CHECK(mail->Unlock(&ringKey) == B_OK
-		&& has_password(*mail, "imap", "someone", kMailPassword),
+	status_t unlockStatus = mail->Unlock(&ringKey);
+	if (unlockStatus != B_OK)
+		fprintf(stderr, "  converted Mail keyring: Unlock() = %s\n",
+			strerror(unlockStatus));
+	CHECK(unlockStatus == B_OK,
 		"keyring with its own password opens after the conversion");
+	CHECK(has_password(*mail, "imap", "someone", kMailPassword),
+		"key in that keyring survives the conversion");
 
 	// Locked and saved: now sealed as R5KR version 2; read and open again.
 	master->Lock();
@@ -487,9 +505,17 @@ test_conversion(const char* dir, const uint8* id,
 	CHECK(load_store(again, path.String(), id, masterKey, &version) == B_OK,
 		"read saved store");
 	Keyring* mailAgain = find_keyring(again, "Mail");
-	CHECK(mailAgain != NULL && mailAgain->Unlock(&ringKey) == B_OK
-		&& has_password(*mailAgain, "imap", "someone", kMailPassword),
+	CHECK(mailAgain != NULL, "Mail keyring read again");
+	if (mailAgain == NULL)
+		return;
+	unlockStatus = mailAgain->Unlock(&ringKey);
+	if (unlockStatus != B_OK)
+		fprintf(stderr, "  saved Mail keyring: Unlock() = %s\n",
+			strerror(unlockStatus));
+	CHECK(unlockStatus == B_OK,
 		"keyring with its own password opens after it was saved again");
+	CHECK(has_password(*mailAgain, "imap", "someone", kMailPassword),
+		"key in that keyring survives the second save");
 }
 
 
