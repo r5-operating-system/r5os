@@ -6,18 +6,21 @@
 # Deskbar menu, and pressing it again closes it. The guest side, run as the
 # signed-in person from the UserBootscript:
 #
+#   scripts/build-stability-tests.sh BIN
 #   TRTEST_GUEST=scripts/deskbar-menu-key-guest.sh \
+#   TRTEST_EXTRA=BIN/ui_probe \
 #     scripts/qemu-tracker-cleanup.py IMAGE OUT
 #
 # The key is a real key press ("key QCODE" on the serial port, sent with
-# QEMU's keyboard, as in scripts/haiku-fixes-input-guest.sh). QEMU's
-# "compose" is the PC menu key (scancode e0 5d, R5 key 0x68). Whether the
-# menu is open is seen on the screen: hey's "count Window" leaves menu
-# windows out (BApplication::CountWindows()), so the screen is saved with
-# "screenshot -s" and compared with the closed one (run 1 of round 11
-# counted windows and saw no menu). Every result is one line
-# "trtest: 3270 PASS|FAIL|INFO <what>" on the serial port and in
-# OUT/notes.txt.
+# QEMU's keyboard). QEMU's "compose" is the PC menu key (scancode e0 5d,
+# R5 key 0x68). Whether the menu is open is read from app_server: ui_probe
+# (distro/tests/app_server/ui_probe.cpp) lists Deskbar's windows on screen,
+# menu windows included; hey's "count Window" leaves menu windows out, and
+# screen pictures changed with the clock (rounds 11 and 12). The host takes
+# a picture after every step, named by the step: 3270-1-closed,
+# 3270-2-first-press, 3270-3-second-press, 3270-4-third-press. Every result
+# is one line "trtest: 3270 PASS|FAIL|INFO <what>" on the serial port and
+# in OUT/notes.txt.
 
 # Under the harness PATH is a shell variable but not exported.
 PATH=/boot/system/bin:/bin:/boot/system/apps:/boot/system/preferences:$PATH
@@ -32,23 +35,13 @@ pass() { result "$1 PASS $2"; }
 fail() { result "$1 FAIL $2"; }
 info() { result "$1 INFO $2"; }
 hh() { timeout 5 /bin/hey "$@"; }
-# grab NAME: the screen (without the pointer) as a PNG, and its checksum
-grab() {
-	if [ -x /bin/screenshot ]; then
-		/bin/screenshot -s "$out/$1.png" > /dev/null 2>&1
-	else
-		/boot/system/apps/Screenshot -s "$out/$1.png" > /dev/null 2>&1
-	fi
-	sleep 1
-	md5sum "$out/$1.png" 2> /dev/null | cut -d' ' -f1
-}
-# Deskbar's clock must not change between the pictures: start early in a
-# minute
-early_in_minute() {
-	k=0
-	while [ "$(date +%S)" -gt 20 ] && [ $k -lt 70 ]; do
-		sleep 1; k=$((k + 1))
-	done
+P=/boot/home/users/user/ui_probe
+chmod +x $P 2> /dev/null
+# shown: how many Deskbar windows are on screen; the list goes to notes
+shown() {
+	timeout 10 $P windows $DB > "$out/3270-windows.txt" 2>&1
+	sed 's/^/3270 '"$1"': /' "$out/3270-windows.txt" >> "$out/notes.txt"
+	sed -n 's/^visible \([0-9]*\)$/\1/p' "$out/3270-windows.txt"
 }
 
 DB=application/x-vnd.Be-TSKB
@@ -62,11 +55,10 @@ sleep 15
 note "start $(date)"
 shot mk-desktop                      # the host learns the screen size
 
-early_in_minute
-closed=$(grab 3270-closed)
-note "3270 closed screen $closed"
+closed=$(shown closed)
+shot 3270-1-closed
 if [ -z "$closed" ]; then
-	fail 3270 "screenshot -s saved no picture"
+	fail 3270 "ui_probe listed no Deskbar windows ($(head -1 $out/3270-windows.txt))"
 	say done
 	exit 0
 fi
@@ -76,34 +68,28 @@ code=""
 for c in compose menu; do
 	say "key $c"
 	sleep 3
-	now=$(grab 3270-open-$c)
-	note "3270 after key $c: $now"
-	if [ -n "$now" ] && [ "$now" != "$closed" ]; then
+	now=$(shown "after $c")
+	if [ -n "$now" ] && [ "$now" -gt "$closed" ]; then
 		code=$c
 		break
 	fi
 done
+shot 3270-2-first-press
 if [ -z "$code" ]; then
-	fail 3270 "neither 'compose' nor 'menu' changed the screen (no Deskbar menu)"
+	fail 3270 "neither 'compose' nor 'menu' showed a Deskbar menu ($closed windows)"
 	say done
 	exit 0
 fi
-info 3270 "the menu key ($code) opened the Deskbar menu (see 3270-open-$code.png)"
-shot 3270-menu-open
+info 3270 "the menu key ($code) opened the Deskbar menu ($closed -> $now windows)"
 
 say "key $code"
 sleep 3
-again=$(grab 3270-again)
-note "3270 after the second press: $again"
-shot 3270-menu-again
+again=$(shown "second press")
+shot 3270-3-second-press
 if [ "$again" = "$closed" ]; then
-	pass 3270 "pressing the menu key again closes the Deskbar menu"
-elif [ "$again" = "$(md5sum "$out/3270-open-$code.png" | cut -d' ' -f1)" ]; then
-	fail 3270 "the Deskbar menu is still open after the second press"
-	say "key esc"
-	sleep 2
+	pass 3270 "pressing the menu key again closes the Deskbar menu ($now -> $again windows)"
 else
-	info 3270 "after the second press the screen matches neither picture (clock?)"
+	fail 3270 "the Deskbar menu is still open after the second press ($again windows, closed $closed)"
 	say "key esc"
 	sleep 2
 fi
@@ -111,11 +97,12 @@ fi
 # and once more: it opens again, so the key still works after closing
 say "key $code"
 sleep 3
-third=$(grab 3270-third)
-if [ -n "$third" ] && [ "$third" != "$closed" ]; then
-	pass 3270 "the menu key opens the menu again after closing it"
+third=$(shown "third press")
+shot 3270-4-third-press
+if [ -n "$third" ] && [ "$third" -gt "$closed" ]; then
+	pass 3270 "the menu key opens the menu again after closing it ($third windows)"
 else
-	fail 3270 "the menu key did not open the menu a second time"
+	fail 3270 "the menu key did not open the menu a third time ($third windows)"
 fi
 say "key esc"
 sleep 2
