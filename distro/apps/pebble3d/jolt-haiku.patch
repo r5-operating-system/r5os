@@ -1,0 +1,21 @@
+SPDX-FileCopyrightText: 2021 Jorrit Rouwe
+SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+SPDX-License-Identifier: MIT
+
+Jolt Physics 5.7.0 on R5: Core.h knows no Haiku and stops at
+"#error Unknown platform". R5 has POSIX threads and unnamed POSIX
+semaphores, so it takes the BSD branch. Nothing else in Jolt needs a
+change. Applied by build-wavepebble3d.sh with patch -p1.
+
+--- a/Jolt/Core/Core.h
++++ b/Jolt/Core/Core.h
+@@ -100,7 +100,8 @@
+ 	#define JPH_PLATFORM_ANDROID
+ #elif defined(__linux__)
+ 	#define JPH_PLATFORM_LINUX
+-#elif defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
++#elif defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__) || defined(__HAIKU__)
++	// R5 Operating System and Haiku: POSIX threads and semaphores, as on the BSDs.
+ 	#define JPH_PLATFORM_BSD
+ #elif defined(__APPLE__)
+ 	#include <TargetConditionals.h>

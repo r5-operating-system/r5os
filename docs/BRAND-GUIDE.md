@@ -4,7 +4,7 @@ This is the visual brand guide for **R5 Operating System** (short **R5**). It de
 
 The product name in pictures and in text is **R5 Operating System** or **R5**. The repository name is not a logo.
 
-The only drawing of the mark is [`../distro/artwork/r5-symbol.svg`](../distro/artwork/r5-symbol.svg). [`../scripts/generate-r5-artwork.py`](../scripts/generate-r5-artwork.py) turns that file into the pictures. [`../distro/artwork/brand-kit/`](../distro/artwork/brand-kit/) is the generated kit. Do not edit the PNGs by hand.
+The mark is drawn by [`../scripts/generate-r5-artwork.py`](../scripts/generate-r5-artwork.py): it writes `r5-symbol.hvif`, the one source, and [`../distro/artwork/r5-symbol.svg`](../distro/artwork/r5-symbol.svg) with the same single shape, no gloss line and no shadow, and makes the pictures from that shape. [`../distro/artwork/brand-kit/`](../distro/artwork/brand-kit/) is the generated kit. Do not edit the PNGs by hand.
 
 ## 1. The mark
 
@@ -75,7 +75,7 @@ The boot loader reads `kSplashIcons24BitCompressedImage` in `images-sans-tm.h`. 
 
 | File | Size | Use |
 |---|---|---|
-| [`../distro/artwork/brand-kit/r5-symbol.svg`](../distro/artwork/brand-kit/r5-symbol.svg) | SVG | Copy of the source, including `r5-full` and `r5-small` |
+| [`../distro/artwork/brand-kit/r5-symbol.svg`](../distro/artwork/brand-kit/r5-symbol.svg) | SVG | Copy of `distro/artwork/r5-symbol.svg`: the pebble `r5-full` only |
 | [`../distro/artwork/brand-kit/r5-symbol-1024.png`](../distro/artwork/brand-kit/r5-symbol-1024.png) | 1024 | Large mark |
 | [`../distro/artwork/brand-kit/r5-symbol-512.png`](../distro/artwork/brand-kit/r5-symbol-512.png) | 512 | Standard mark |
 | [`../distro/artwork/brand-kit/r5-symbol-256.png`](../distro/artwork/brand-kit/r5-symbol-256.png) | 256 | Same picture as the About symbol |
@@ -105,7 +105,7 @@ The boot loader reads `kSplashIcons24BitCompressedImage` in `images-sans-tm.h`. 
 
 Dit is dezelfde gids. Het Engels hierboven is het hoofddocument.
 
-Het product heet **R5 Operating System**, kort **R5**. De enige tekening van het merk is [`../distro/artwork/r5-symbol.svg`](../distro/artwork/r5-symbol.svg). Het script [`../scripts/generate-r5-artwork.py`](../scripts/generate-r5-artwork.py) maakt de plaatjes. De kleuren heten Signal Blue, Sky Blue, Seafoam en Amber. **R5** staat in Manrope Bold, **Operating System** in Manrope Regular. Productplaatjes hebben geen versie en geen build. Voorbeeldkaarten lezen `../distro/VERSION` en `../distro/BUILD` en dragen het label `example`.
+Het product heet **R5 Operating System**, kort **R5**. Het script [`../scripts/generate-r5-artwork.py`](../scripts/generate-r5-artwork.py) tekent het merk: het schrijft `r5-symbol.hvif`, de enige bron, en [`../distro/artwork/r5-symbol.svg`](../distro/artwork/r5-symbol.svg) met dezelfde ene vorm, zonder glanslijn en schaduw, en maakt de plaatjes. De kleuren heten Signal Blue, Sky Blue, Seafoam en Amber. **R5** staat in Manrope Bold, **Operating System** in Manrope Regular. Productplaatjes hebben geen versie en geen build. Voorbeeldkaarten lezen `../distro/VERSION` en `../distro/BUILD` en dragen het label `example`.
 
 In het image komen alleen de Deskbar-knop, het logo, de splash, de voortgangsiconen, het symbool voor About R5, en de disk-badge. De previews in de brand kit blijven erbuiten. De splash is 372×96 op wit (`#FFFFFF`), met donkere tekst en zonder rand. De voortgangsiconen zijn de zeven Haiku-SVG's in `distro/artwork/boot_splash/icons-src/`. Een icoon vervangen: dezelfde bestandsnaam, één keer `rsvg-convert -w 160 -h 160` naar `icons-src/png/N.png`, daarna `python3 scripts/generate-r5-artwork.py --install`. De boot leest de ingecheckte header, niet `data/artwork`. De Deskbar gebruikt de dikkere golf van 16 pixels, verticaal gecentreerd.
 
