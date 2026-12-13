@@ -2,31 +2,23 @@ msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-libr5ui\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
 msgctxt "libr5ui: Admin lock"
+msgid "Change settings for the whole computer"
+msgstr ""
+
+msgctxt "libr5ui: Admin lock"
 msgid "Sign in must be running."
 msgstr ""
 
-msgctxt "libr5ui: Admin lock"
-msgid "Unlocked for a few minutes"
+msgctxt "libr5ui: Format bar"
+msgid "OK"
 msgstr ""
 
-msgctxt "libr5ui: Admin lock"
-msgid "Administrator"
-msgstr ""
-
-msgctxt "libr5ui: Color picker"
-msgid "Hex:"
+msgctxt "libr5ui: Format bar"
+msgid "Navy"
 msgstr ""
 
 msgctxt "libr5ui: Admin lock"
 msgid "Locked"
-msgstr ""
-
-msgctxt "libr5ui: Admin lock"
-msgid "Password"
-msgstr ""
-
-msgctxt "libr5ui: Admin lock"
-msgid "Unlock"
 msgstr ""
 
 msgctxt "libr5ui: User card"
@@ -37,104 +29,100 @@ msgctxt "libr5ui: Admin lock"
 msgid "Lock"
 msgstr ""
 
-msgctxt "libr5ui: Themes"
-msgid "Purple"
+msgctxt "libr5ui: About panel"
+msgid "About %s"
 msgstr ""
 
 msgctxt "libr5ui: Themes"
 msgid "Pink"
 msgstr ""
 
+msgctxt "libr5ui: Settings window"
+msgid "Defaults"
+msgstr ""
+
 msgctxt "libr5ui: Themes"
 msgid "Graphite"
 msgstr ""
 
-msgctxt "libr5ui: Themes"
+msgctxt "libr5ui: Format bar"
 msgid "Blue"
 msgstr ""
 
-msgctxt "libr5ui: User card"
-msgid "Signed in"
+msgctxt "libr5ui: Format bar"
+msgid "Insert image"
 msgstr ""
 
 msgctxt "libr5ui: Password control"
 msgid "Strong."
 msgstr ""
 
-msgctxt "libr5ui: User card"
-msgid "Standard"
-msgstr ""
-
-msgctxt "libr5ui: Admin lock"
-msgid "Shut down anyway"
-msgstr ""
-
-msgctxt "libr5ui: Admin lock"
-msgid "OK"
+msgctxt "libr5ui: Format bar"
+msgid "Redo"
 msgstr ""
 
 msgctxt "libr5ui: Admin lock"
 msgid "Unlock..."
 msgstr ""
 
-msgctxt "libr5ui: Admin lock"
-msgid "Other people are signed in. Restarting will close their apps and lose any unsaved work:\n\n"
-msgstr ""
-
-msgctxt "libr5ui: Password control"
-msgid "Fair. Add another word or a number."
-msgstr ""
-
-msgctxt "libr5ui: Themes"
-msgid "Teal"
-msgstr ""
-
-msgctxt "libr5ui: Admin lock"
-msgid "Restart anyway"
+msgctxt "libr5ui: About panel"
+msgid "Version %s • Part of R5 Operating System"
 msgstr ""
 
 msgctxt "libr5ui: Admin lock"
 msgid "Other people are signed in. Shutting down will close their apps and lose any unsaved work:\n\n"
 msgstr ""
 
-msgctxt "libr5ui: Password control"
-msgid "A phrase of a few words is easy to remember."
-msgstr ""
-
 msgctxt "libr5ui: User card"
 msgid "No password"
 msgstr ""
 
-msgctxt "libr5ui: Admin lock"
-msgid "{0, plural, one{• %name% (# open app)} other{• %name% (# open apps)}}"
+msgctxt "libr5ui: Format bar"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Address"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Bulleted list"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Green"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Numbered list"
 msgstr ""
 
 msgctxt "libr5ui: Themes"
 msgid "Orange"
 msgstr ""
 
-msgctxt "libr5ui: Admin lock"
-msgid "Unlock…"
+msgctxt "libr5ui: Format bar"
+msgid "Orange"
 msgstr ""
 
 msgctxt "libr5ui: Admin lock"
-msgid "This changes the computer, not only your account."
+msgid "Unlocked"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Undo"
 msgstr ""
 
 msgctxt "libr5ui: Sidebar"
 msgid "Tip:"
 msgstr ""
 
-msgctxt "libr5ui: Admin lock"
-msgid "Restart"
+msgctxt "libr5ui: Format bar"
+msgid "None"
 msgstr ""
 
 msgctxt "libr5ui: Password control"
 msgid "Good. A longer phrase is stronger."
-msgstr ""
-
-msgctxt "libr5ui: Admin lock"
-msgid "Could not unlock."
 msgstr ""
 
 msgctxt "libr5ui: Password control"
@@ -147,4 +135,116 @@ msgstr ""
 
 msgctxt "libr5ui: Admin lock"
 msgid "Shut down"
+msgstr ""
+
+msgctxt "libr5ui: Color picker"
+msgid "Hex:"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Yellow"
+msgstr ""
+
+msgctxt "libr5ui: Themes"
+msgid "Purple"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Purple"
+msgstr ""
+
+msgctxt "libr5ui: User card"
+msgid "Signed in"
+msgstr ""
+
+msgctxt "libr5ui: Themes"
+msgid "Blue"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Font"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Bold"
+msgstr ""
+
+msgctxt "libr5ui: User card"
+msgid "Standard"
+msgstr ""
+
+msgctxt "libr5ui: Admin lock"
+msgid "Shut down anyway"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Link"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Highlight"
+msgstr ""
+
+msgctxt "libr5ui: Admin lock"
+msgid "Other people are signed in. Restarting will close their apps and lose any unsaved work:\n\n"
+msgstr ""
+
+msgctxt "libr5ui: Password control"
+msgid "Fair. Add another word or a number."
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Underline"
+msgstr ""
+
+msgctxt "libr5ui: Admin lock"
+msgid "Restart anyway"
+msgstr ""
+
+msgctxt "libr5ui: Themes"
+msgid "Teal"
+msgstr ""
+
+msgctxt "libr5ui: Password control"
+msgid "A phrase of a few words is easy to remember."
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Text color"
+msgstr ""
+
+msgctxt "libr5ui: Settings window"
+msgid "Revert"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Remove link"
+msgstr ""
+
+msgctxt "libr5ui: Admin lock"
+msgid "{0, plural, one{• %name% (# open app)} other{• %name% (# open apps)}}"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Pink"
+msgstr ""
+
+msgctxt "libr5ui: Admin lock"
+msgid "Unlock…"
+msgstr ""
+
+msgctxt "libr5ui: Admin lock"
+msgid "Restart"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Black"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Italic"
+msgstr ""
+
+msgctxt "libr5ui: Format bar"
+msgid "Rust"
 msgstr ""

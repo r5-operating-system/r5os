@@ -37,21 +37,24 @@ msgctxt "AttributesView"
 msgid "MIME Description"
 msgstr "MIME-omschrijving"
 
+#, fuzzy
 msgctxt "FindPanel"
 msgid "Query"
-msgstr ""
+msgstr "Zoekopdracht"
 
 msgctxt "FindPanel"
 msgid "before"
 msgstr "voor"
 
+#, fuzzy
 msgctxt "FSUtils"
 msgid "New folder%d"
-msgstr ""
+msgstr "Nieuwe map%d"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "Share:"
-msgstr ""
+msgstr "Gedeelde map:"
 
 msgctxt "TrackerSettingsWindow"
 msgid "Volume icons"
@@ -61,25 +64,30 @@ msgctxt "SelectionWindow"
 msgid "Ignore case"
 msgstr "Niet hoofd-/kleine lettergevoelig"
 
+#, fuzzy
 msgctxt "FindPanel"
 msgid "Save query:"
-msgstr ""
+msgstr "Zoekopdracht opslaan:"
 
+#, fuzzy
 msgctxt "ConflictAlert"
 msgid "Stop"
-msgstr ""
+msgstr "Stoppen"
 
+#, fuzzy
 msgctxt "Tracker"
 msgid "Network shares…"
-msgstr ""
+msgstr "Gedeelde netwerkmappen…"
 
+#, fuzzy
 msgctxt "FindPanel"
 msgid "Save as query template:"
-msgstr ""
+msgstr "Opslaan als zoekopdracht-sjabloon:"
 
+#, fuzzy
 msgctxt "ConflictAlert"
 msgid "Do the same for the other files"
-msgstr ""
+msgstr "Hetzelfde doen voor de andere bestanden"
 
 msgctxt "ContainerWindow"
 msgid "Current folder"
@@ -161,9 +169,10 @@ msgctxt "TrackerSettingsWindow"
 msgid "Disk mount"
 msgstr "Schijven koppelen"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "For shares of Windows, Samba and NAS servers."
-msgstr ""
+msgstr "Voor gedeelde mappen van Windows-, Samba- en NAS-servers."
 
 msgctxt "AttributesView"
 msgid "Type"
@@ -201,9 +210,10 @@ msgctxt "OpenWithWindow"
 msgid "Handles any file"
 msgstr "Behandelt elk bestand"
 
+#, fuzzy
 msgctxt "FSUtils"
 msgid "{0, plural,one{Copying # item} other{Copying # items}}"
-msgstr ""
+msgstr "{0, plural,one{# item kopiëren} other{# items kopiëren}}"
 
 msgctxt "FilePanelPriv"
 msgid "save text"
@@ -257,41 +267,47 @@ msgctxt "NetworkSharesSettings"
 msgid "not mounted"
 msgstr "niet gekoppeld"
 
+#, fuzzy
 msgctxt "TrackerInitialState"
 msgid "At %func \nfind_directory() failed. \nReason: %error"
-msgstr ""
+msgstr "In %func \nis find_directory() mislukt. \nReden: %error"
 
 msgctxt "libtracker"
 msgid "?+* follows nothing."
 msgstr "?+* volgt niets."
 
+#, fuzzy
 msgctxt "ConflictAlert"
 msgid "'%name' is already in %folder."
-msgstr ""
+msgstr "'%name' staat al in %folder."
 
+#, fuzzy
 msgctxt "FindPanel"
 msgid "Include Trash"
-msgstr ""
+msgstr "Ook in de prullenbak"
 
 msgctxt "AttributesView"
 msgid "Rectangle"
 msgstr "Rechthoek"
 
+#, fuzzy
 msgctxt "ConflictAlert"
 msgid "Keep both"
-msgstr ""
+msgstr "Beide bewaren"
 
+#, fuzzy
 msgctxt "ConflictAlert"
 msgid "File already there"
-msgstr ""
+msgstr "Bestand bestaat al"
 
 msgctxt "ContainerWindow"
 msgid "Move to"
 msgstr "Verplaatsen naar"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "Password:"
-msgstr ""
+msgstr "Wachtwoord:"
 
 msgctxt "Email Query Columns"
 msgid "Status"
@@ -309,13 +325,15 @@ msgctxt "FindPanel"
 msgid "New Query"
 msgstr "Nieuwe zoekopdracht"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "Remove the share \"%name%\"?"
-msgstr ""
+msgstr "De gedeelde map \"%name%\" verwijderen?"
 
+#, fuzzy
 msgctxt "ConflictAlert"
 msgid "In %folder"
-msgstr ""
+msgstr "In %folder"
 
 msgctxt "B_SYSTEM_DIRECTORY"
 msgid "system"
@@ -345,17 +363,19 @@ msgctxt "InfoWindow"
 msgid "Capacity:"
 msgstr "Capaciteit:"
 
+#, fuzzy
 msgctxt "FSUtils"
 msgid "{0, plural,one{Deleting # item} other{Deleting # items}}"
-msgstr ""
+msgstr "{0, plural,one{# item verwijderen} other{# items verwijderen}}"
 
 msgctxt "ContainerWindow"
 msgid "File"
 msgstr "Bestand"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "The server did not accept the user name or the password."
-msgstr ""
+msgstr "De server heeft de gebruikersnaam of het wachtwoord niet geaccepteerd."
 
 msgctxt "OpenWithWindow"
 msgid "Relation"
@@ -393,9 +413,10 @@ msgctxt "FindPanel"
 msgid "Modified"
 msgstr "Gewijzigd"
 
+#, fuzzy
 msgctxt "FSUtils"
 msgid "{0, plural,one{This item was copied to its new place, but it could not be removed from its old place, so it is in both:}other{These # items were copied to their new place, but they could not be removed from their old place, so they are in both:}}"
-msgstr ""
+msgstr "{0, plural,one{Dit item is naar de nieuwe plek gekopieerd, maar kon niet van de oude plek worden verwijderd. Het staat nu op beide plekken:}other{Deze # items zijn naar de nieuwe plek gekopieerd, maar konden niet van de oude plek worden verwijderd. Ze staan nu op beide plekken:}}"
 
 msgctxt "InfoWindow"
 msgid " (block size: "
@@ -405,13 +426,15 @@ msgctxt "Tracker"
 msgid "The share \"%name%\" could not be mounted:\n\n%error%"
 msgstr "De gedeelde map \"%name%\" kon niet worden gekoppeld:\n\n%error%"
 
+#, fuzzy
 msgctxt "FSUtils"
 msgid "An item named '%filename%' already exists."
-msgstr ""
+msgstr "Er bestaat al een item met de naam '%filename%'."
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "Edit…"
-msgstr ""
+msgstr "Bewerken…"
 
 msgctxt "B_PREFERENCES_DIRECTORY"
 msgid "preferences"
@@ -442,9 +465,10 @@ msgid "Mount"
 msgstr "Koppelen"
 
 #. Count line of a zip shown as a folder: "read-only · 4 items"
+#, fuzzy
 msgctxt "CountView"
 msgid "read-only"
-msgstr ""
+msgstr "alleen-lezen"
 
 msgctxt "AttributesView"
 msgid "{0, plural, other{<# rectangles>}}"
@@ -470,9 +494,10 @@ msgctxt "InfoWindow"
 msgid "Link to:"
 msgstr "Link naar:"
 
+#, fuzzy
 msgctxt "SettingsView"
 msgid "Show thumbnails"
-msgstr ""
+msgstr "Miniaturen tonen"
 
 msgctxt "ContainerWindow"
 msgid "Copy here"
@@ -502,17 +527,19 @@ msgctxt "FindPanel"
 msgid "Remove"
 msgstr "Verwijderen"
 
+#, fuzzy
 msgctxt "FSUtils"
 msgid "You cannot create a link to the %trash% directory."
-msgstr ""
+msgstr "Je kunt geen link naar de map %trash% maken."
 
 msgctxt "Person Query Columns"
 msgid "Company"
 msgstr "Bedrijf"
 
+#, fuzzy
 msgctxt "FindPanel"
 msgid "Select folders…"
-msgstr ""
+msgstr "Mappen kiezen…"
 
 msgctxt "NetworkSharesSettings"
 msgid "Mount when the system starts"
@@ -568,9 +595,10 @@ msgctxt "FSUtils"
 msgid "copy"
 msgstr "kopie"
 
+#, fuzzy
 msgctxt "Tracker"
 msgid "OK"
-msgstr ""
+msgstr "OK"
 
 msgctxt "OpenWithWindow"
 msgid "Location"
@@ -580,9 +608,10 @@ msgctxt "SettingsView"
 msgid "List folders first"
 msgstr "Toon mappen eerst"
 
+#, fuzzy
 msgctxt "ContainerWindow"
 msgid "Recalculate folder size"
-msgstr ""
+msgstr "Mapgrootte opnieuw berekenen"
 
 msgctxt "FSUtils"
 msgid "Find"
@@ -592,9 +621,10 @@ msgctxt "ContainerWindow"
 msgid "List view"
 msgstr "Lijstweergave"
 
+#, fuzzy
 msgctxt "SettingsView"
 msgid "Show folder sizes"
-msgstr ""
+msgstr "Mapgroottes tonen"
 
 msgctxt "ContainerWindow"
 msgid "Create relative link"
@@ -616,9 +646,10 @@ msgctxt "PoseView"
 msgid "Modified"
 msgstr "Gewijzigd"
 
+#, fuzzy
 msgctxt "FindPanel"
 msgid "Save as template…"
-msgstr ""
+msgstr "Opslaan als sjabloon…"
 
 msgctxt "ContainerWindow"
 msgid "Move to Trash"
@@ -636,9 +667,10 @@ msgctxt "libtracker"
 msgid "Too many parenthesis."
 msgstr "Te veel haken."
 
+#, fuzzy
 msgctxt "FindPanel"
 msgid "Save query template:"
-msgstr ""
+msgstr "Zoekopdracht-sjabloon opslaan:"
 
 msgctxt "ContainerWindow"
 msgid "Increase size"
@@ -676,26 +708,30 @@ msgctxt "FindPanel"
 msgid "Create a Query template"
 msgstr "Maak een Zoekopdracht-sjabloon"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "Remove"
-msgstr ""
+msgstr "Verwijderen"
 
 msgctxt "FindPanel"
 msgid "Size"
 msgstr "Grootte"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "Save"
-msgstr ""
+msgstr "Opslaan"
 
 #. Folder name of New-template submenu
+#, fuzzy
 msgctxt "ContainerWindow"
 msgid "New submenu"
-msgstr ""
+msgstr "Nieuw submenu"
 
+#, fuzzy
 msgctxt "ArchiveFolders"
 msgid "\"%name\" opens read-only. To change it, unpack it first."
-msgstr ""
+msgstr "\"%name\" opent alleen-lezen. Pak het eerst uit om het te wijzigen."
 
 msgctxt "QueryPoseView"
 msgid "Location"
@@ -779,9 +815,10 @@ msgid "If you move the home folder, %osName may not behave properly!\n\nAre you 
 msgstr "Als de thuismap verplaatst wordt, dan functioneert %osName mogelijk niet goed meer!\n\nWeet u zeker dat u wilt doorgaan?\n\nOm de thuismap niettemin te verplaatsen, houd de Shift-knop ingedrukt en klik op \"Verplaatsen\"."
 
 #. Number of selected items out of a total: "10/30 selected"
+#, fuzzy
 msgctxt "CountView"
 msgid "{0, plural, other{#/%total selected}}"
-msgstr ""
+msgstr "{0, plural, other{#/%total geselecteerd}}"
 
 msgctxt "AttributesView"
 msgid "Property info"
@@ -799,9 +836,10 @@ msgctxt "OpenWithWindow"
 msgid "Open selection with:"
 msgstr "Selectie openen met:"
 
+#, fuzzy
 msgctxt "ContainerWindow"
 msgid "Preferences…"
-msgstr ""
+msgstr "Voorkeuren…"
 
 msgctxt "FSUtils"
 msgid "Could not open \"%document\" because application \"%app\" is in the Trash. "
@@ -811,21 +849,24 @@ msgctxt "Person Query Columns"
 msgid "Work Phone"
 msgstr "Telefoon werk"
 
+#, fuzzy
 msgctxt "FindPanel"
 msgid "Select folders"
-msgstr ""
+msgstr "Mappen kiezen"
 
+#, fuzzy
 msgctxt "TrackerInitialState"
 msgid "OK"
-msgstr ""
+msgstr "OK"
 
 msgctxt "ContainerWindow"
 msgid "Close"
 msgstr "Sluiten"
 
+#, fuzzy
 msgctxt "FSUtils"
 msgid "Emptying Trash"
-msgstr ""
+msgstr "Prullenbak leegmaken"
 
 msgctxt "ContainerWindow"
 msgid "Get info"
@@ -880,17 +921,20 @@ msgctxt "libtracker"
 msgid "Internal error."
 msgstr "Interne fout."
 
+#, fuzzy
 msgctxt "StatusWindow"
 msgid "Waiting for '%job' (same disk)"
-msgstr ""
+msgstr "Wachten op '%job' (zelfde schijf)"
 
+#, fuzzy
 msgctxt "ContainerWindow"
 msgid "Favorites"
-msgstr ""
+msgstr "Favorieten"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "Add network share"
-msgstr ""
+msgstr "Gedeelde netwerkmap toevoegen"
 
 msgctxt "AttributesView"
 msgid "Geometric size"
@@ -924,9 +968,10 @@ msgctxt "FindPanel"
 msgid "by name"
 msgstr "op naam"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "Empty to be the server's guest."
-msgstr ""
+msgstr "Leeg laten om als gast van de server binnen te komen."
 
 msgctxt "FilePanelPriv"
 msgid "Sorry, you can't save things at the root of your system."
@@ -968,9 +1013,10 @@ msgctxt "AttributesView"
 msgid "32-bit integer"
 msgstr "32-bit integer"
 
+#, fuzzy
 msgctxt "FindPanel"
 msgid "Save as query…"
-msgstr ""
+msgstr "Opslaan als zoekopdracht…"
 
 msgctxt "FilePanelPriv"
 msgid "The specified name is already used as the name of a folder. Please choose another name."
@@ -1041,22 +1087,25 @@ msgctxt "AttributesView"
 msgid "Boolean"
 msgstr "Boolean"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "Saved password"
-msgstr ""
+msgstr "Opgeslagen wachtwoord"
 
 #. The '×' is the Unicode multiplication sign U+00D7
+#, fuzzy
 msgctxt "ContainerWindow"
 msgid "%d × %d"
-msgstr ""
+msgstr "%d × %d"
 
 msgctxt "AttributesView"
 msgid "Memory size"
 msgstr "Geheugengrootte"
 
+#, fuzzy
 msgctxt "FSUtils"
 msgid "\"%folder%\" is one of the standard folders of your account. It cannot be moved, renamed or deleted."
-msgstr ""
+msgstr "\"%folder%\" is een van de standaardmappen van je account. Deze kan niet worden verplaatst, hernoemd of verwijderd."
 
 msgctxt "TemplatesMenu"
 msgid "New folder"
@@ -1078,9 +1127,10 @@ msgctxt "ContainerWindow"
 msgid "Reverse order"
 msgstr "Omgekeerde volgorde"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "Cancel"
-msgstr ""
+msgstr "Annuleren"
 
 msgctxt "StatusWindow"
 msgid "Copying: "
@@ -1094,17 +1144,19 @@ msgctxt "AttributesView"
 msgid "Double-precision floating point number"
 msgstr "Dubbele precisie decimaal getal"
 
+#, fuzzy
 msgctxt "ConflictAlert"
 msgid "Replace"
-msgstr ""
+msgstr "Vervangen"
 
 msgctxt "ContainerWindow"
 msgid "Decrease size"
 msgstr "Grootte verminderen"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "The domain or work group of the user, which few servers need to be told."
-msgstr ""
+msgstr "Het domein of de werkgroep van de gebruiker. Weinig servers hebben dit nodig."
 
 msgctxt "FindPanel"
 msgid "Recent queries"
@@ -1114,13 +1166,15 @@ msgctxt "MountMenu"
 msgid "Mount all"
 msgstr "Alles koppelen"
 
+#, fuzzy
 msgctxt "ContainerWindow"
 msgid "Edit favorites…"
-msgstr ""
+msgstr "Favorieten bewerken…"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "The file system for network shares (smbfs) is not installed."
-msgstr ""
+msgstr "Het bestandssysteem voor gedeelde netwerkmappen (smbfs) is niet geïnstalleerd."
 
 msgctxt "Default Query Columns"
 msgid "Size"
@@ -1134,9 +1188,10 @@ msgctxt "FavoritesMenu"
 msgid "<No recent items>"
 msgstr "<Geen recente items>"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "Add"
-msgstr ""
+msgstr "Toevoegen"
 
 #. FindResultTitle
 msgctxt "FindPanel"
@@ -1179,9 +1234,10 @@ msgctxt "Tracker"
 msgid "Mount error"
 msgstr "Fout bij koppelen"
 
+#, fuzzy
 msgctxt "FSUtils"
 msgid "{0, plural,one{Moving # item} other{Moving # items}}"
-msgstr ""
+msgstr "{0, plural,one{# item verplaatsen} other{# items verplaatsen}}"
 
 msgctxt "StatusWindow"
 msgid "Finish: after several years"
@@ -1195,9 +1251,10 @@ msgctxt "AttributesView"
 msgid "Point"
 msgstr "Punt"
 
+#, fuzzy
 msgctxt "PoseView"
 msgid "You can't move or copy items to read-only volumes."
-msgstr ""
+msgstr "Je kunt geen items verplaatsen of kopiëren naar gegevensdragers die alleen-lezen zijn."
 
 msgctxt "B_USER_DIRECTORY"
 msgid "home"
@@ -1227,17 +1284,19 @@ msgctxt "libtracker"
 msgid "Unmatched parenthesis."
 msgstr "Openingshaken zonder sluithaken."
 
+#, fuzzy
 msgctxt "FSUtils"
 msgid "New folder %d"
-msgstr ""
+msgstr "Nieuwe map %d"
 
 msgctxt "AttributesView"
 msgid "Extended attribute"
 msgstr "Extra eigenschap"
 
+#, fuzzy
 msgctxt "ConflictAlert"
 msgid "{0, plural,one{Do the same for the other file}other{Do the same for the other # files}}"
-msgstr ""
+msgstr "{0, plural,one{Hetzelfde doen voor het andere bestand}other{Hetzelfde doen voor de andere # bestanden}}"
 
 msgctxt "libtracker"
 msgid "Unmatched brackets."
@@ -1247,17 +1306,19 @@ msgctxt "ContainerWindow"
 msgid "Error %error loading Add-On %name."
 msgstr "Fout %error bij het laden van invoegtoepassing %name."
 
+#, fuzzy
 msgctxt "FSUtils"
 msgid "You cannot copy or move the 'printers' directory."
-msgstr ""
+msgstr "Je kunt de map 'printers' niet kopiëren of verplaatsen."
 
 msgctxt "ContainerWindow"
 msgid "Empty Trash"
 msgstr "Prullenbak leegmaken"
 
+#, fuzzy
 msgctxt "RenameMany"
 msgid "{0, plural,one{This file could not be renamed:}other{These # files could not be renamed:}}"
-msgstr ""
+msgstr "{0, plural,one{Dit bestand kon niet worden hernoemd:}other{Deze # bestanden konden niet worden hernoemd:}}"
 
 msgctxt "OpenWithWindow"
 msgid "no supporting apps"
@@ -1267,9 +1328,10 @@ msgctxt "AttributesView"
 msgid "32-bit unsigned integer"
 msgstr "32-bit unsigned integer"
 
+#, fuzzy
 msgctxt "PoseView"
 msgid "Not all items in this folder could be read. (%error)"
-msgstr ""
+msgstr "Niet alle items in deze map konden worden gelezen. (%error)"
 
 msgctxt "StatusWindow"
 msgid "Preparing to empty Trash…"
@@ -1303,9 +1365,10 @@ msgctxt "ContainerWindow"
 msgid "Paste links"
 msgstr "Links plakken"
 
+#, fuzzy
 msgctxt "FSUtils"
 msgid "You cannot copy or move the %trash% directory."
-msgstr ""
+msgstr "Je kunt de map %trash% niet kopiëren of verplaatsen."
 
 msgctxt "StatusWindow"
 msgid "Restoring: "
@@ -1328,9 +1391,10 @@ msgid "OK"
 msgstr "OK"
 
 #. "1 selected (singular)" or "2 selected (plural)"
+#, fuzzy
 msgctxt "FindPanel"
 msgid "{0, plural, one{# selected} other{# selected}}"
-msgstr ""
+msgstr "{0, plural, one{# geselecteerd} other{# geselecteerd}}"
 
 msgctxt "AttributesView"
 msgid "MIME String"
@@ -1352,17 +1416,19 @@ msgctxt "AttributesView"
 msgid "no"
 msgstr "nee"
 
+#, fuzzy
 msgctxt "ArchiveFolders"
 msgid "Extract"
-msgstr ""
+msgstr "Uitpakken"
 
 msgctxt "ContainerWindow"
 msgid "Recent folders"
 msgstr "Recente mappen"
 
+#, fuzzy
 msgctxt "FSUtils"
 msgid "Error deleting items: %error"
-msgstr ""
+msgstr "Fout bij het verwijderen van items: %error"
 
 msgctxt "Model"
 msgid "Desktop"
@@ -1373,9 +1439,10 @@ msgid "Select all"
 msgstr "Alles selecteren"
 
 #. Number of selected items from a filtered set: "10/30 view"
+#, fuzzy
 msgctxt "CountView"
 msgid "{0, plural, other{#/%total %filter}}"
-msgstr ""
+msgstr "{0, plural, other{#/%total %filter}}"
 
 msgctxt "B_APPS_DIRECTORY"
 msgid "apps"
@@ -1385,17 +1452,19 @@ msgctxt "InfoWindow"
 msgid "Error calculating folder size."
 msgstr "Fout bij het berekenen van de mapgrootte"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "Add…"
-msgstr ""
+msgstr "Toevoegen…"
 
 msgctxt "FSUtils"
 msgid "Delete"
 msgstr "Verwijderen"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "Encrypt what goes over the network"
-msgstr ""
+msgstr "Versleutelen wat over het netwerk gaat"
 
 msgctxt "ContainerWindow"
 msgid "Edit name"
@@ -1413,9 +1482,10 @@ msgctxt "AutoMounterSettings"
 msgid "Mount all disks"
 msgstr "Alle schijven koppelen"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "The share is in use."
-msgstr ""
+msgstr "De gedeelde map is in gebruik."
 
 msgctxt "AttributesView"
 msgid "Atom reference"
@@ -1442,9 +1512,10 @@ msgid "You cannot put the selected item(s) into the trash."
 msgstr "U kunt de geselecteerde item(s) niet naar de prullenbak verplaatsen."
 
 #. The disks/folders that are searched. Similar to TextSearch's 'Set target'.
+#, fuzzy
 msgctxt "FindPanel"
 msgid "Target:"
-msgstr ""
+msgstr "Doel:"
 
 msgctxt "NetworkSharesSettings"
 msgid "The mount server could not be contacted."
@@ -1462,13 +1533,15 @@ msgctxt "SelectionWindow"
 msgid "Invert"
 msgstr "Omkeren"
 
+#, fuzzy
 msgctxt "FindPanel"
 msgid "Open…"
-msgstr ""
+msgstr "Openen…"
 
+#, fuzzy
 msgctxt "ContainerWindow"
 msgid "Extract all…"
-msgstr ""
+msgstr "Alles uitpakken…"
 
 msgctxt "FSUtils"
 msgid "Would you like to find some other suitable application?"
@@ -1478,9 +1551,10 @@ msgctxt "libtracker"
 msgid "*+? operand may be empty."
 msgstr "*+? operand mag leeg zijn."
 
+#, fuzzy
 msgctxt "ArchiveFolders"
 msgid "An archive opens read-only. To change it, unpack it first."
-msgstr ""
+msgstr "Een archief opent alleen-lezen. Pak het eerst uit om het te wijzigen."
 
 msgctxt "AttributesView"
 msgid "(unknown)"
@@ -1530,9 +1604,10 @@ msgctxt "FSUtils"
 msgid "Could not open \"%document\" with application \"%app\" (%error). "
 msgstr "\"%document\" kon niet met \"%app\" geopend worden (%error)."
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "Takes a server that talks SMB3."
-msgstr ""
+msgstr "Werkt alleen met een server die SMB3 spreekt."
 
 msgctxt "FSUtils"
 msgid "Error moving \"%name\""
@@ -1550,9 +1625,10 @@ msgctxt "Tracker"
 msgid "Cancel"
 msgstr "Annuleren"
 
+#, fuzzy
 msgctxt "ConflictAlert"
 msgid "Newer"
-msgstr ""
+msgstr "Nieuwer"
 
 msgctxt "AttributesView"
 msgid "yes"
@@ -1570,9 +1646,10 @@ msgctxt "SelectionWindow"
 msgid "Name"
 msgstr "Naam"
 
+#, fuzzy
 msgctxt "Default Query Columns"
 msgid "Location"
-msgstr ""
+msgstr "Locatie"
 
 msgctxt "FindPanel"
 msgid "by attribute"
@@ -1622,29 +1699,33 @@ msgctxt "PoseView"
 msgid "Some of the selected items cannot be moved to the Trash. Would you like to delete them instead? (This operation cannot be reverted.)"
 msgstr "Sommige van de geselecteerde items kunnen niet naar de prullenbak verplaatst worden. Wilt u ze in plaats daarvan verwijderen? (Deze actie kan niet ongedaan gemaakt worden.)"
 
+#, fuzzy
 msgctxt "FSUtils"
 msgid "The entered file name is too long."
-msgstr ""
+msgstr "De ingevoerde bestandsnaam is te lang."
 
 msgctxt "ContainerWindow"
 msgid "Add printer…"
 msgstr "Printer toevoegen..."
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "Volume name:"
-msgstr ""
+msgstr "Naam van de gegevensdrager:"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "The server did not answer."
-msgstr ""
+msgstr "De server gaf geen antwoord."
 
 msgctxt "ContainerWindow"
 msgid "Permissions"
 msgstr "Machtigingen"
 
+#, fuzzy
 msgctxt "FSUtils"
 msgid "Trash"
-msgstr ""
+msgstr "Prullenbak"
 
 msgctxt "InfoWindow"
 msgid "Size:"
@@ -1662,34 +1743,39 @@ msgctxt "WidgetAttributeText"
 msgid "Sorry, the 'Character' attribute cannot store a multi-byte glyph."
 msgstr "Sorry, de 'Karakter' attribuut kan geen glyph van meerdere bytes opslaan."
 
+#, fuzzy
 msgctxt "ArchiveFolders"
 msgid "The folder \"%name\" could not be made."
-msgstr ""
+msgstr "De map \"%name\" kon niet worden gemaakt."
 
 msgctxt "FindPanel"
 msgid "And"
 msgstr "En"
 
 #. filename copy
+#, fuzzy
 msgctxt "PoseView"
 msgid "copy"
-msgstr ""
+msgstr "kopie"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "The server has no such share."
-msgstr ""
+msgstr "De server heeft geen gedeelde map met die naam."
 
 msgctxt "AttributesView"
 msgid "Palette-indexed picture"
 msgstr "Afbeelding met paletindex"
 
+#, fuzzy
 msgctxt "ConflictAlert"
 msgid "Skip"
-msgstr ""
+msgstr "Overslaan"
 
+#, fuzzy
 msgctxt "SettingsView"
 msgid "Align icons to grid"
-msgstr ""
+msgstr "Pictogrammen uitlijnen op raster"
 
 msgctxt "AttributesView"
 msgid "Drawing pattern"
@@ -1699,13 +1785,15 @@ msgctxt "AttributesView"
 msgid "File offset"
 msgstr "Startpunt in bestand"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "Server:"
-msgstr ""
+msgstr "Server:"
 
+#, fuzzy
 msgctxt "RenameMany"
 msgid "A name cannot contain \"/\"."
-msgstr ""
+msgstr "Een naam mag geen \"/\" bevatten."
 
 #. FindResultTitle
 msgctxt "FindPanel"
@@ -1724,9 +1812,10 @@ msgctxt "FSUtils"
 msgid "You cannot create a link to the root directory."
 msgstr "U kunt geen link naar de rootmap maken."
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "failed"
-msgstr ""
+msgstr "mislukt"
 
 msgctxt "FilePermissionsView"
 msgid "Other"
@@ -1736,9 +1825,10 @@ msgctxt "AutoMounterSettings"
 msgid "Automatic disk mounting"
 msgstr "Schijven automatisch koppelen"
 
+#, fuzzy
 msgctxt "FSUtils"
 msgid "A name cannot contain \"/\"."
-msgstr ""
+msgstr "Een naam mag geen \"/\" bevatten."
 
 msgctxt "NavMenu"
 msgid "parent folder"
@@ -1752,9 +1842,10 @@ msgctxt "ContainerWindow"
 msgid "Force identify"
 msgstr "Forceer identificatie"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "Remove share"
-msgstr ""
+msgstr "Gedeelde map verwijderen"
 
 msgctxt "CountView"
 msgid "no items"
@@ -1772,13 +1863,15 @@ msgctxt "ContainerWindow"
 msgid "Find…"
 msgstr "Zoeken..."
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "The share could not be saved."
-msgstr ""
+msgstr "De gedeelde map kon niet worden opgeslagen."
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "Network shares"
-msgstr ""
+msgstr "Gedeelde netwerkmappen"
 
 msgctxt "SettingsView"
 msgid "Single window navigation"
@@ -1821,9 +1914,10 @@ msgctxt "FSUtils"
 msgid "Proceed"
 msgstr "Verdergaan"
 
+#, fuzzy
 msgctxt "SettingsView"
 msgid "Arrange icons automatically"
-msgstr ""
+msgstr "Pictogrammen automatisch schikken"
 
 msgctxt "FilePanelPriv"
 msgid "Edit favorites…"
@@ -1861,9 +1955,10 @@ msgctxt "ContainerWindow"
 msgid "Paste"
 msgstr "Plakken"
 
+#, fuzzy
 msgctxt "ArchiveFolders"
 msgid "Extract all"
-msgstr ""
+msgstr "Alles uitpakken"
 
 msgctxt "FSUtils"
 msgid "Cannot unmount the boot volume \"%name\"."
@@ -1881,14 +1976,16 @@ msgctxt "OpenWithWindow"
 msgid "Name"
 msgstr "Naam"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "Waiting for the server…"
-msgstr ""
+msgstr "Wachten op de server…"
 
 #. Tracker's 'Get info' panel [ALT+I]
+#, fuzzy
 msgctxt "Tracker"
 msgid "Get info"
-msgstr ""
+msgstr "Informatie ophalen"
 
 msgctxt "TrackerSettingsWindow"
 msgid "Windows"
@@ -1922,17 +2019,19 @@ msgctxt "FSUtils"
 msgid "If you move the system folder or its contents, you won't be able to boot %osName!\n\nAre you sure you want to do this?\n\nTo move the system folder or its contents anyway, hold down the Shift key and click \"Move\"."
 msgstr "Als de systeemmap of diens inhoud verplaatst wordt, dan start %osName niet meer!\n\nWeet u zeker dat u wilt doorgaan?\n\nOm de systeemmap of diens inhoud toch te verplaatsen, houd de Shift-knop ingedrukt en klik op \"Verplaatsen\"."
 
+#, fuzzy
 msgctxt "FindPanel"
 msgid "Open query:"
-msgstr ""
+msgstr "Zoekopdracht openen:"
 
 msgctxt "ContainerWindow"
 msgid "Close all in workspace"
 msgstr "Alles sluiten in deze werkplek"
 
+#, fuzzy
 msgctxt "WidgetAttributeText"
 msgid "Sorry, that is not a recognized date."
-msgstr ""
+msgstr "Sorry, dat is geen herkende datum."
 
 msgctxt "libtracker"
 msgid "Corrupted expression."
@@ -1954,13 +2053,15 @@ msgctxt "ContainerWindow"
 msgid "Create relative link here"
 msgstr "Maak een hier relatieve koppeling"
 
+#, fuzzy
 msgctxt "ContainerWindow"
 msgid "Align to grid"
-msgstr ""
+msgstr "Uitlijnen op raster"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "OK"
-msgstr ""
+msgstr "OK"
 
 msgctxt "NetworkSharesSettings"
 msgid "Mount"
@@ -1994,13 +2095,15 @@ msgctxt "Person Query Columns"
 msgid "E-mail"
 msgstr "E-mail"
 
+#, fuzzy
 msgctxt "RenameMany"
 msgid "{0, plural,=0{No file can get this name · Esc cancels}one{# file: %first · Enter renames, Esc cancels}other{# files: %first … %last · Enter renames, Esc cancels}}"
-msgstr ""
+msgstr "{0, plural,=0{Geen bestand kan deze naam krijgen · Esc annuleert}one{# bestand: %first · Enter hernoemt, Esc annuleert}other{# bestanden: %first … %last · Enter hernoemt, Esc annuleert}}"
 
+#, fuzzy
 msgctxt "FindPanel"
 msgid "Templates"
-msgstr ""
+msgstr "Sjablonen"
 
 msgctxt "ContainerWindow"
 msgid "Arrange by"
@@ -2043,9 +2146,10 @@ msgctxt "FSUtils"
 msgid "Rename"
 msgstr "Naam wijzigen"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "Domain:"
-msgstr ""
+msgstr "Domein:"
 
 msgctxt "ContainerWindow"
 msgid "Clean up all"
@@ -2075,9 +2179,10 @@ msgctxt "SettingsView"
 msgid "Show Disks icon"
 msgstr "Toon schijf-iconen"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "Edit network share"
-msgstr ""
+msgstr "Gedeelde netwerkmap bewerken"
 
 msgctxt "SettingsView"
 msgid "Outline selection rectangle only"
@@ -2099,9 +2204,10 @@ msgctxt "FilePermissionsView"
 msgid "Permissions"
 msgstr "Rechten"
 
+#, fuzzy
 msgctxt "FSUtils"
 msgid "The files were copied, but some of their attributes (such as a thumbnail) did not fit on the target disk and were left out."
-msgstr ""
+msgstr "De bestanden zijn gekopieerd, maar sommige attributen (zoals een miniatuur) pasten niet op de doelschijf en zijn weggelaten."
 
 msgctxt "FSUtils"
 msgid "\"%name\" is a legacy executable. Please obtain an updated version or recompile the application."
@@ -2127,9 +2233,10 @@ msgctxt "PoseView"
 msgid "Untitled bitmap"
 msgstr "Naamloze bitmap"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "The server could not be reached: %error%."
-msgstr ""
+msgstr "De server is niet bereikbaar: %error%."
 
 msgctxt "ContainerWindow"
 msgid "Invert selection"
@@ -2147,13 +2254,15 @@ msgctxt "ContainerWindow"
 msgid "Real name"
 msgstr "Echte naam"
 
+#, fuzzy
 msgctxt "RenameMany"
 msgid "OK"
-msgstr ""
+msgstr "OK"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "The name or the address of the machine that has the share."
-msgstr ""
+msgstr "De naam of het adres van de computer met de gedeelde map."
 
 msgctxt "FSUtils"
 msgid "Could not open \"%name\". The file is mistakenly marked as executable. "
@@ -2195,25 +2304,29 @@ msgctxt "AttributesView"
 msgid "16-bit integer"
 msgstr "16-bit integer"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "User name:"
-msgstr ""
+msgstr "Gebruikersnaam:"
 
+#, fuzzy
 msgctxt "ContainerWindow"
 msgid "Arrange automatically"
-msgstr ""
+msgstr "Automatisch schikken"
 
 msgctxt "PoseView"
 msgid "Untitled clipping"
 msgstr "Naamloze clipping"
 
+#, fuzzy
 msgctxt "FSUtils"
 msgid "{0, plural,one{This item could not be put back:}other{These # items could not be put back:}}"
-msgstr ""
+msgstr "{0, plural,one{Dit item kon niet worden teruggezet:}other{Deze # items konden niet worden teruggezet:}}"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "The share has no such folder."
-msgstr ""
+msgstr "De gedeelde map heeft geen map met die naam."
 
 msgctxt "FilePanelPriv"
 msgid "The file \"%name\" already exists in the specified folder. Do you want to replace it?"
@@ -2235,21 +2348,25 @@ msgctxt "PoseView"
 msgid "OK"
 msgstr "Oké"
 
+#, fuzzy
 msgctxt "ConflictAlert"
 msgid "From %folder"
-msgstr ""
+msgstr "Uit %folder"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "The file system for network shares is not installed."
-msgstr ""
+msgstr "Het bestandssysteem voor gedeelde netwerkmappen is niet geïnstalleerd."
 
+#, fuzzy
 msgctxt "TemplatesMenu"
 msgid "Add new submenu…"
-msgstr ""
+msgstr "Nieuw submenu toevoegen…"
 
+#, fuzzy
 msgctxt "TrackerSettingsWindow"
 msgid "Network shares"
-msgstr ""
+msgstr "Gedeelde netwerkmappen"
 
 msgctxt "FindPanel"
 msgid "Find"
@@ -2279,9 +2396,10 @@ msgctxt "FSUtils"
 msgid "Move to Trash"
 msgstr "Verplaats naar Prullenbak"
 
+#, fuzzy
 msgctxt "ArchiveFolders"
 msgid "OK"
-msgstr ""
+msgstr "OK"
 
 msgctxt "PoseView"
 msgid "Cancel"
@@ -2291,17 +2409,19 @@ msgctxt "OpenWithWindow"
 msgid "Handles %type"
 msgstr "Behandelt %type"
 
+#, fuzzy
 msgctxt "NetworkSharesSettings"
 msgid "Read-only"
-msgstr ""
+msgstr "Alleen-lezen"
 
 msgctxt "PoseView"
 msgid "Delete"
 msgstr "Verwijderen"
 
+#, fuzzy
 msgctxt "FindPanel"
 msgid "Options"
-msgstr ""
+msgstr "Opties"
 
 msgctxt "AttributesView"
 msgid "Media parameter"
@@ -2354,9 +2474,10 @@ msgid "Preparing to copy items…"
 msgstr "Kopiëren van items wordt voorbereid..."
 
 #. The filesize symbol for byte
+#, fuzzy
 msgctxt "WidgetAttributeText"
 msgid "%lld B"
-msgstr ""
+msgstr "%lld B"
 
 msgctxt "AttributesView"
 msgid "Entry ref"
@@ -2366,9 +2487,10 @@ msgctxt "ContainerWindow"
 msgid "Icon view"
 msgstr "Icoonweergave"
 
+#, fuzzy
 msgctxt "FSUtils"
 msgid "The entered folder name is too long."
-msgstr ""
+msgstr "De ingevoerde mapnaam is te lang."
 
 msgctxt "ContainerWindow"
 msgid "Name"
@@ -2382,9 +2504,10 @@ msgctxt "SettingsView"
 msgid "Free space color"
 msgstr "Kleur voor vrije ruimte"
 
+#, fuzzy
 msgctxt "PoseView"
 msgid "Preview (Space)"
-msgstr ""
+msgstr "Voorbeeld (spatie)"
 
 msgctxt "FSUtils"
 msgid "OK"
