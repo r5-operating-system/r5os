@@ -9133,6 +9133,15 @@ BPoseView::_EndSelectionRect()
 		fSelectionPivotPose = NULL;
 	if (fRealPivotPose && !fSelectionList->HasItem(fRealPivotPose))
 		fRealPivotPose = NULL;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+	// The window follows the new selection like after a click: a file
+	// panel enables its Open button only from SelectionChanged().
+	if (fSelectionChangedHook && ContainerWindow() != NULL)
+		ContainerWindow()->SelectionChanged();
+// SPDX-SnippetEnd
 }
 
 
@@ -9255,8 +9264,15 @@ BPoseView::MouseDragged(const BMessage* message)
 	// SPDX-SnippetEnd
 	if (clickedPose != NULL)
 		DragSelectedPoses(clickedPose, where, buttons);
-	else if (buttons == B_PRIMARY_MOUSE_BUTTON)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A rectangle selects many poses; where only one may be selected (an
+	// open panel without multiple selection) there is no rectangle, as
+	// Shift and Command do not extend the selection there either.
+	else if (buttons == B_PRIMARY_MOUSE_BUTTON && fMultipleSelection)
 		_BeginSelectionRect(where, extendSelection);
+// SPDX-SnippetEnd
 }
 
 
