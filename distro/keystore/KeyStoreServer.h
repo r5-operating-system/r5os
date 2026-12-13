@@ -74,8 +74,12 @@ private:
 
 		status_t					_UnlockKeyring(Keyring& keyring);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		status_t					_RequestKey(const BString& keyringName,
-										BMessage& keyMessage);
+										BSecurityKit::BSecureBuffer& unlockKey);
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -83,10 +87,19 @@ private:
 	static	void					_AdminRequest(BMessage* request,
 										const r5_admin_sender& sender,
 										BMessage* reply, void* cookie);
-		status_t					_LoadKeyringsFromMessage(
-										const BMessage& keystore);
-		status_t					_MergeKeyringsFromMessage(
-										const BMessage& oldKeystore);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// #4699: keyrings are read from a store payload, not a BMessage.
+		status_t					_LoadKeyrings(
+										const BSecurityKit::BSecureBuffer&
+											payload);
+		status_t					_MergeKeyrings(KeyringList& oldKeyrings);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 		status_t					_UnlockWithKek(
 										const BSecurityKit::BSecureBuffer& kek,
 										const uint8* initSalt,

@@ -15,6 +15,9 @@
 #   zero_size_draw                 drawing into 0- and 1-pixel windows,
 #                                  views and bitmaps, and through masks
 #                                  without pixels (Skia, 6 Dec 2026)
+#   bilinear_red_test              a red B_RGB32 bitmap scaled with
+#                                  B_FILTER_BITMAP_BILINEAR stays red
+#                                  (GitHub #4787)
 #   desktop_switch_stress          sign in, switch and log out in a loop
 #                                  (compose-slot race, 6 Dec 2026; root)
 #   time_test                      time without a system call (performance
@@ -39,6 +42,19 @@
 #                                  queries and node monitors (two standard
 #                                  accounts and root; docs/MULTIUSER.md,
 #                                  "Folders by reference")
+#   fcntl_lock_test                POSIX record locks: downgrade, upgrade
+#                                  and an unlock in the middle (GitHub
+#                                  #3898, scripts/fcntl-lock-guest.sh)
+#   utime_ctime_test               utime() and friends mark the status
+#                                  change time (GitHub #3375,
+#                                  scripts/utime-ctime-guest.sh)
+#   wcstoimax_test                 wcstoimax() and wcstoumax() (GitHub
+#                                  #3025, scripts/wcstoimax-guest.sh)
+#   sudo_shell_test                sudo -s in a pseudo terminal (#5200;
+#                                  root; scripts/sudo-shell-guest.sh)
+#   pread_espipe_test              pread and pwrite on a socket or pipe
+#                                  fail with ESPIPE (GitHub #3293,
+#                                  scripts/pread-espipe-guest.sh)
 # They link against the libraries of the last jam in the shared tree, so
 # build the image first. The programs are not part of the image; copy them
 # into a private image copy with bfs_shell.
@@ -83,6 +99,9 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/zero_size_draw" \
 	"$WIN/distro/tests/app_server/zero_size_draw.cpp" \
 	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -o "$OUT/bilinear_red_test" \
+	"$WIN/distro/tests/app_server/bilinear_red_test.cpp" \
+	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/desktop_switch_stress" \
 	-I"$WIN/distro/admin" -I"$HAIKU/headers/private/app" \
 	"$WIN/distro/tests/app_server/desktop_switch_stress.cpp" \
@@ -107,7 +126,23 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/boot_try_test" \
 	-I"$HAIKU/headers/private/drivers" -I"$HAIKU/headers/os/drivers" \
 	"$WIN/distro/tests/kernel/boot_try_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/fcntl_lock_test" \
+	"$WIN/distro/tests/kernel/fcntl_lock_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/utime_ctime_test" \
+	"$WIN/distro/tests/kernel/utime_ctime_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/wcstoimax_test" \
+	"$WIN/distro/tests/kernel/wcstoimax_test.cpp" \
+	-L"$LIBS/system/libroot" -lroot
 "$CXX" -O2 -Wall -o "$OUT/secret-test" \
 	"$WIN/distro/tests/kernel/secret_test.cpp" \
 	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -o "$OUT/sudo_shell_test" \
+	-I"$WIN/distro/admin" -I"$WIN/distro/security" \
+	"$WIN/distro/tests/sudo/sudo_shell_test.cpp" \
+	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5admin.so | head -1)")" \
+	-L"$(dirname "$(find "$LIBS" -name libr5security.so | head -1)")" \
+	-lbe -lr5admin -lr5security
+"$CXX" -O2 -Wall -o "$OUT/pread_espipe_test" \
+	"$WIN/distro/tests/kernel/pread_espipe_test.cpp" \
+	-L"$LIBS/system/libnetwork" -lnetwork
 ls -l "$OUT"

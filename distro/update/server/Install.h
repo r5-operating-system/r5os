@@ -75,4 +75,36 @@ void		clean_update_cache();
 status_t	restart_computer();
 
 
+// Added 13 Dec 2026 (step 4 and the Software update page).
+
+class BMessage;
+
+// The signed list of the build the service installed last: its packages'
+// names, files, sizes and sha256, kept by the service (root, 0600) so that
+// the recovery copy checks the running packages against the list they were
+// installed from, without the network.
+#define INSTALLED_LIST_FILE "/boot/system/settings/r5-update/installed-list"
+
+status_t	save_installed_list(const ChannelList& list);
+status_t	load_installed_list(ChannelList& list);
+
+// The active system package of each name: its file in
+// /boot/system/packages. B_ENTRY_NOT_FOUND for a name that is not active.
+status_t	active_package_file(const BString& name, BString& file,
+				BString& error);
+
+// The earlier package states for R5_UPDATE_GET_HISTORY (fields in
+// <R5Update.h>, r5_update_get_history()).
+status_t	get_history(BMessage& reply, BString& error);
+
+// "Go back to before <date>": one package_daemon transaction that activates
+// copies of the packages that were active in "stateName", for every package
+// name that is active now with another file, and deactivates those. Packages
+// added since then stay. The state folders are not changed (the loader
+// builds every state from them). "_count" gets the number of packages put
+// back; 0 means nothing to do.
+status_t	commit_go_back(const char* stateName, BString& oldState,
+				int32* _count, BString& error);
+
+
 #endif	// INSTALL_H

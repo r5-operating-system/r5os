@@ -62,25 +62,39 @@ def bfs(image, commands):
     return run.stdout + run.stderr
 
 
-def make_gpt_disk(image, loader, disk):
+def make_gpt_disk(image, loader, disk, recovery=None):
     """An installed disk (STAB_GPT): GPT, a 64 MiB EFI system partition
     with the loader as EFI/BOOT/BOOTX64.EFI, and "image" (raw BFS) as the
-    BFS partition. Returns the disk's path."""
+    BFS partition. With "recovery" (a raw BFS image with the recovery
+    marker, x1-channel.py plant-recovery; 13 Dec 2026) a third partition of
+    the R5 recovery type (R5RecoveryPartition.h) holds it. Returns the
+    disk's path."""
     mib = 1024 * 1024
     esp_start, esp_size = mib, 64 * mib
     bfs_start = esp_start + esp_size
     bfs_size = (os.path.getsize(image) + mib - 1) // mib * mib
+    rec_start = bfs_start + bfs_size
+    rec_size = 0
+    if recovery is not None:
+        rec_size = (os.path.getsize(recovery) + mib - 1) // mib * mib
     with open(disk, "wb") as handle:
         # the backup GPT needs the last MiB
-        handle.truncate(bfs_start + bfs_size + mib)
-    subprocess.run([
-        "sgdisk", "--clear",
+        handle.truncate(rec_start + rec_size + mib)
+    partitions = [
         "-n", "1:%d:%d" % (esp_start // 512, (bfs_start // 512) - 1),
         "-t", "1:EF00", "-c", "1:EFI",
         "-n", "2:%d:%d" % (bfs_start // 512, (bfs_start + bfs_size) // 512 - 1),
         # Haiku BFS
-        "-t", "2:42465331-3BA3-10F1-802A-4861696B7521", "-c", "2:R5",
-        disk], check=True, capture_output=True)
+        "-t", "2:42465331-3BA3-10F1-802A-4861696B7521", "-c", "2:R5"]
+    if recovery is not None:
+        partitions += [
+            "-n", "3:%d:%d" % (rec_start // 512,
+                (rec_start + rec_size) // 512 - 1),
+            # R5 recovery
+            "-t", "3:4C7718A1-CCBB-4D23-844E-96B814CDDDDA",
+            "-c", "3:R5 Recovery"]
+    subprocess.run(["sgdisk", "--clear"] + partitions + [disk], check=True,
+                   capture_output=True)
     # The FAT is made in a file of the partition's own size: mformat with
     # "disk@@offset" takes its size from the rest of the disk, and Haiku's
     # FAT then refuses the partition ("sectors past end of vol", update
@@ -104,6 +118,10 @@ def make_gpt_disk(image, loader, disk):
     with open(image, "rb") as source, open(disk, "r+b") as target:
         target.seek(bfs_start)
         shutil.copyfileobj(source, target, 16 * mib)
+    if recovery is not None:
+        with open(recovery, "rb") as source, open(disk, "r+b") as target:
+            target.seek(rec_start)
+            shutil.copyfileobj(source, target, 16 * mib)
     return disk
 
 

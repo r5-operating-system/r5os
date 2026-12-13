@@ -276,7 +276,7 @@ Such an item links `libr5ui.so` and `libr5icons.so`. A program for Haiku that do
 
 ## The pebble
 
-The R5 wave pebble has one source (owner, 9 Dec 2026): `distro/artwork/r5-symbol.hvif`, made by `scripts/generate-r5-artwork.py` from `distro/artwork/r5-symbol.svg`. It has no gloss line and no shadow. A program takes it from the private header `R5Pebble.h` (`distro/desktop/headers/private/interface/`, `UsePrivateHeaders interface`), which the generator writes with the same bytes, and draws it with one call:
+The R5 wave pebble has one source (owner, 9 Dec 2026): `distro/artwork/r5-symbol.hvif`, made by `scripts/generate-r5-artwork.py`, which also writes `distro/artwork/r5-symbol.svg` from the same shape (one path, no second shape). It has no gloss line and no shadow. A program takes it from the private header `R5Pebble.h` (`distro/desktop/headers/private/interface/`, `UsePrivateHeaders interface`), which the generator writes with the same bytes, and draws it with one call:
 
 ```cpp
 #include <R5Pebble.h>
