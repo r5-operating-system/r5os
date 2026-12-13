@@ -17,6 +17,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Tested:** not compiled or run by this change's author. QEMU check: `distro/tests/kernel/utime_ctime_test.cpp` (built by `scripts/build-stability-tests.sh`) with `scripts/utime-ctime-guest.sh`, on /tmp and the home folder.
 
 
+## 2026-12-13 - MediaPlayer shows no time tooltip while you drag files onto it (#3945)
+
+- Problem: Haiku ticket 20309. Dragging a file from Tracker over MediaPlayer's seek bar popped up the "position / duration" tooltip of the file playing now, which looks like it is about the dropped file.
+- Change: `interface/SeekSlider.cpp` copied to `distro/rest/src/apps/mediaplayer/interface/` (Haiku MIT header kept, R5 lines in an MIT SPDX snippet). `MouseMoved()` sends the hover message only when nothing is being dragged; during a drag it hides a tooltip that is already shown.
+- Limits: dropping, seeking and the tooltip on a normal hover are unchanged.
+- Tested: not built (lead builds).
+## 2026-12-13 - StyledEdit shows the right line number when long lines wrap (#3710)
+
+- Problem: Haiku ticket 19831. With "Wrap lines" on, the line number in StyledEdit's status bar counted lines on screen: every wrapped line before the cursor added one, so the number was too high, and the column restarted at each wrap.
+- Change: `StyledEditView.cpp` copied to `distro/rest/src/apps/stylededit/` (Haiku MIT header kept, R5 lines in an MIT SPDX snippet). `_UpdateStatus()` counts a new line only where a screen line starts after a newline, and counts the column from the start of that document line. It walks the screen lines up to the cursor (one offset and one byte each), not the whole text.
+- Limits: Document > Statistics ("Lines:") still counts lines on screen; only the status bar is changed.
+- Tested: not built (lead builds).
 ## 2026-12-13 - FileTypes lets you remove a recognition rule by emptying it (#939)
 
 - Problem: Haiku ticket 9539. In FileTypes (Show recognition rule), emptying the Rule field and pressing Enter showed "Recognition rule is not valid: Sniffer pattern error: unterminated rule", so a rule could not be removed.
