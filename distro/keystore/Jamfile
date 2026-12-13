@@ -19,6 +19,7 @@ Application keystore_server :
 	KeyRequestWindow.cpp
 	Keyring.cpp
 	KeyStoreCrypto.cpp
+	KeyStoreFormat.cpp
 	KeyStoreServer.cpp
 	OldKeyStoreWindow.cpp
 	: be libr5admin.so libr5security.so localestub shared [ TargetLibstdc++ ]
