@@ -1,0 +1,22 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * WavePebble 3D (docs/design/PEBBLE-3D.md). No icon yet: the design's open
+ * question 7. If it is the pebble, the generator writes that resource; its
+ * bytes are never copied here (pebble-one-source).
+ */
+
+resource app_signature "application/x-vnd.R5-WavePebble3D";
+
+resource app_flags B_MULTIPLE_LAUNCH;
+
+resource app_version {
+	major  = 1,
+	middle = 0,
+	minor  = 0,
+	variety = 0,
+	internal = 1,
+	short_info = "WavePebble 3D",
+	long_info  = "WavePebble 3D, R5 Operating System"
+};

@@ -72,9 +72,20 @@ A consumer builds the closed stone in three steps: (1) take the front vertices, 
 
 ### In the app
 
-The app does not read the JSON at run time. The generator gets a second output, `distro/desktop/headers/private/interface/R5Pebble3D.h`, next to `R5Pebble.h` and written by the same function: the same vertices and triangles as `static const` arrays, plus an inline function that adds the back face as above. `--check` compares it. `scripts/check-pr-policy.py` gets that path in its `exact` list, the way `R5Pebble.h` is there, so a header edited by hand fails the pull request. Like `R5Pebble.h`, it holds GPL-3.0-or-later artwork, and the app compiles it in. The app's own source stays MIT.
+The app does not read the JSON at run time. The generator gets a second output, `distro/desktop/headers/private/interface/R5Pebble3D.h`, next to `R5Pebble.h` and written by the same function: the same vertices and triangles as `static const` arrays, plus an inline function that adds the back face as above. `--check` compares it. The header carries two sha256 lines, of the JSON it came from and of its own body; `scripts/check-pr-policy.py` (`pebble-one-source`) recomputes both, so a header edited by hand, or one left behind after the JSON changed, fails the pull request. (The `exact` list that holds `R5Pebble.h` compares with the HVIF and cannot be used here.) Like `R5Pebble.h`, it holds GPL-3.0-or-later artwork, and the app compiles it in. The app's own source stays MIT.
 
 `pebble-one-source` keeps passing. The JSON lies in `distro/artwork/`, which the check skips. The header holds points sampled by the generator, not the SVG's control points (which the check looks for) or HVIF bytes. And the mockup is outside `distro/`.
+
+## As built (13 Dec 2026)
+
+The program is in `distro/apps/pebble3d`, MIT, and goes in Deskbar › Demos as "WavePebble 3D" (package `wavepebble3d`, program in `/boot/system/demos`). Where it fills in this design:
+
+- `WavePebble3D.cpp`: the window, the view and a render thread. The window thread only queues input; the render thread runs the physics, draws, and lets the window close after it has let go of the surface (VulkanTeapot's handshake). Minimised, it waits.
+- `World.cpp`: Jolt. The throw speed comes from the kinematic handle the pebble hangs on, not from the time stamps of the mouse messages. A click on a pebble (under 5 pixels, under 0.3 s) gives it a hop; a click on empty space (under 0.4 s) adds one there.
+- `Renderer.cpp`: the Vulkan side. No descriptor sets: one push-constant block of 112 bytes, and per-instance vertex data for the pebbles, the shadows and the counter.
+- `Counter.cpp`: the counter is drawn as squares, one instance per font pixel, not as a BBitmap texture. FPS shows the DRAWN number when the present mode is FIFO, where every present is shown; otherwise `--` until step 3b.
+- `shaders/` and `make-shaders.sh`: GLSL, compiled with glslang into `pebble3d_spv.h`, which is committed; the package build does not need glslang.
+- No icon yet (open question 7).
 
 ## Rendering on Vulkan
 
@@ -158,7 +169,7 @@ On Lavapipe: no MSAA, a smaller blur, and at most 12 pebbles. These are not sepa
 **Advice: Jolt.** Even in space, fast throws and many pebbles hitting each other need good contacts. That is exactly what a physics engine gets right after years of work, and they are where an integrator of our own would cost the most rounds. The licence fits an MIT app.
 
 How we would build it:
-- An R5 recipe in this repository, like Mesa's: `joltphysics-5.7.0`, built with CMake as a static library (`JPH_BUILD_SHARED_LIBS=OFF`), plus the Haiku platform patch. The app links it statically, so we promise no shared-library ABI. A `_devel` package installs the headers and the CMake config (`find_package(Jolt)`).
+- Built in the app's own recipe, `distro/apps/pebble3d/build-wavepebble3d.sh`: the release tarball by sha256, `jolt-haiku.patch`, every `Jolt/**/*.cpp` into a static library with the app's own flags, linked into the program. There is no `_devel` package and no shared library, so we promise no ABI; a second user of Jolt would be the moment to make it a package of its own.
 - Offering the Haiku patch to Jolt is the owner's call. This is not a Haiku project, so the Haiku rule does not apply, but Jolt's own contribution rules need a check first.
 - Line for `THIRD_PARTY_NOTICES.md` (proposal). The licence text with Jolt's copyright line goes in `LICENSES/JoltPhysics-MIT.txt`, the way `LICENSES/WordCraft-MIT.txt` holds WordCraft's:
 
