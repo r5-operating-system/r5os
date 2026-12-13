@@ -24,7 +24,8 @@
 # to look at in it. "click", "key" and "keys" lines are pressed by the
 # host with QEMU's tablet and keyboard. The host signs in as "user", an
 # administrator with a password, so what needs root (pkgman for #5369 and
-# #5367) is in scripts/haiku-fixes-root.sh. Every step that can block has a
+# #5367) is in scripts/haiku-fixes-root.sh, which starts before Sign in;
+# this part waits for it at the end. Every step that can block has a
 # time limit.
 
 # Under the harness PATH is a shell variable but not exported, so timeout
@@ -170,21 +171,6 @@ case "$dk" in *x-vnd.Be-TSKB*) pass 5365 "Deskbar nl.catalog has the Dutch menu"
 [ -n "$tk" ] && pass 5365 "a Tracker nl.catalog has 'Koppelen'" \
 	|| fail 5365 "no nl.catalog with 'Koppelen'"
 info 5365 "by hand: Settings > Language Nederlands, then the Deskbar menu is Dutch"
-
-# ---- #5369 and #5367: pkgman, in scripts/haiku-fixes-root.sh ------------
-# pkgman needs root; the root part runs once this file says the desktop is
-# up, and its lines go to the serial port itself.
-mkdir -p /tmp/haiku-fixes
-touch /tmp/haiku-fixes/ready
-k=0
-while [ $k -lt 200 ] && [ ! -e /tmp/haiku-fixes/finished ]; do
-	sleep 2; k=$((k + 1))
-done
-if [ -e /tmp/haiku-fixes/finished ]; then
-	cat /tmp/haiku-fixes/notes.txt >> "$out/notes.txt" 2>&1
-else
-	fail 5369 "the root part (TRTEST_ROOT=scripts/haiku-fixes-root.sh) did not finish"
-fi
 
 # ---- #5373 StyledEdit Recover keeps the permissions (R5 #3733) -------------
 f=$h/trtest-perm.sh
@@ -350,6 +336,20 @@ info 5381 "by hand: Backgrounds, a small picture Center then Manual: X/Y keep th
 info 5385 "by hand: CharacterMap, press a top-row character, drag straight up and over StyledEdit"
 info 5386 "by hand: MediaPlayer, drag a file slowly over the seek bar: no time tooltip"
 info 5388 "by hand: Input focus follows mouse, sleep 5; screenshot -w -s, hover the second window"
+
+# ---- #5369 and #5367: pkgman, in scripts/haiku-fixes-root.sh ------------
+# The root part runs from a launch job before Sign in and prints its own
+# lines; wait for it (5 minutes at most) before "done" ends the run.
+k=0
+while [ $k -lt 150 ] && [ ! -e /tmp/haiku-fixes/root-done ]; do
+	sleep 2; k=$((k + 1))
+done
+if [ -e /tmp/haiku-fixes/root-done ]; then
+	note "== root part"
+	cat /tmp/haiku-fixes/notes.txt >> "$out/notes.txt" 2>&1
+else
+	fail 5369 "the root part (TRTEST_ROOT=scripts/haiku-fixes-root.sh) did not finish"
+fi
 
 note "end $(date)"
 timeout 60 /bin/sync; sleep 5
