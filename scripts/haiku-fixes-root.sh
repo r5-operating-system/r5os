@@ -1,0 +1,70 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Root part of the QEMU checks for the Haiku ticket fixes, run by
+# scripts/qemu-tracker-cleanup.py as TRTEST_ROOT (a launch job, as root,
+# once the disks are mounted). The session part, scripts/haiku-fixes-guest.sh,
+# says when the desktop is up (/tmp/haiku-fixes/ready); this part then runs
+# what needs root: pkgman for #5369 and #5367, answered "no", so nothing is
+# installed. Its results go to the serial port and to
+# /tmp/haiku-fixes/notes.txt, which the session part copies into its notes;
+# /tmp/haiku-fixes/finished says it is done.
+d=/tmp/haiku-fixes
+mkdir -p "$d"
+chmod 1777 "$d"
+say() { echo "trtest: $*" > /dev/dprintf 2> /dev/null; }
+note() { echo "$*" >> "$d/notes.txt"; }
+result() { say "$*"; note "$*"; }
+oneline() { tr '\n' ' ' | tr -s ' '; }
+
+n=0
+while [ $n -lt 300 ] && [ ! -e "$d/ready" ]; do
+	sleep 2; n=$((n + 1))
+done
+note "root part: $(id)"
+
+# ---- #5369 pkgman lists the changes sorted (R5 #3722) ----------------------
+echo no > $d/no.txt
+pk=$d/pk
+for p in zz mm aa; do
+	mkdir -p $pk/$p
+	cat > $pk/$p/.PackageInfo << EOF
+name			trtest_$p
+version			1.0-1
+architecture	any
+summary			"QEMU check package $p"
+description		"A package for the pkgman list check."
+packager		"R5 test <test@example.invalid>"
+vendor			"R5 test"
+licenses		{ "MIT" }
+copyrights		{ "2026 R5 Operating System Contributors" }
+provides		{ trtest_$p = 1.0-1 }
+EOF
+	timeout 60 package create -C $pk/$p $pk/trtest_$p-1.0-1-any.hpkg \
+		>> "$d/notes.txt" 2>&1
+done
+timeout 120 pkgman install $pk/trtest_zz-1.0-1-any.hpkg \
+	$pk/trtest_aa-1.0-1-any.hpkg $pk/trtest_mm-1.0-1-any.hpkg \
+	< $d/no.txt > $pk/install.txt 2>&1
+note "5369 pkgman install, answered no (exit $?):"
+cat $pk/install.txt >> "$d/notes.txt"
+grep "install package trtest_" $pk/install.txt | sed 's/^ *//' > $pk/got.txt
+sort $pk/got.txt > $pk/sorted.txt
+if [ "$(wc -l < $pk/got.txt)" -eq 3 ] && cmp -s $pk/got.txt $pk/sorted.txt; then
+	result "5369 PASS install lines sorted: $(cut -d' ' -f3 $pk/got.txt | oneline)"
+else
+	result "5369 FAIL install lines: $(cut -d' ' -f3 $pk/got.txt | oneline) ($(tail -n 1 $pk/install.txt | oneline))"
+fi
+
+# ---- #5367 pkgman update names the conflict (R5 #3125) ---------------------
+# The conflict needs a repository with a conflicting update: only a network
+# smoke test here.
+timeout 180 pkgman update bash < $d/no.txt > $pk/update.txt 2>&1
+note "5367 pkgman update bash, answered no (exit $?):"
+cat $pk/update.txt >> "$d/notes.txt"
+result "5367 INFO network smoke test, pkgman update bash: $(tail -n 2 $pk/update.txt | oneline)"
+result "5367 INFO the conflict case needs a repository with a conflicting update (by hand)"
+
+chmod 644 "$d/notes.txt"
+touch "$d/finished"
