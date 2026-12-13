@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Open with: the list of applications has the colors of every file list (#3135)
+
+- **Problem:** Haiku #18452. The list in the "Open with" window used the tool tip colors (`B_TOOL_TIP_BACKGROUND_COLOR`, `B_TOOL_TIP_TEXT_COLOR`), unlike every other Tracker file list.
+- **What changed:** `OpenWithPoseView::AdoptSystemColors()` and `HasSystemColors()` (`distro/desktop/src/kits/tracker/OpenWithWindow.cpp`) now call `BPoseView`'s, so the list has the document background and text colors and follows a color change the same way. Its model is empty (no volume, not a query), so it never gets the read-only tint.
+- **Test:** `scripts/tracker-openwith-colors-guest.sh` for `scripts/qemu-tracker-cleanup.py`. It opens a Tracker window, selects a text file with Tracker scripting, sends Open with (`kOpenSelectionWith`), and takes `openwith-colors.png` with both windows side by side. hey cannot read view colors, so the colors are judged on that picture; the script reports PASS only that the window opens.
+- **Tested:** `sh -n` only. Not built or run in QEMU (the lead runs it).
+
 ## 2026-12-13 - Tests: drive mouse and keys in the QEMU checks
 
 - **Problem:** after `scripts/haiku-fixes-guest.sh` (#5389), seven Haiku ticket fixes were still checked by hand (#5371, #5377, #5380, #5381, #5385, #5386, #5388) because they need a drag, a pointer focus mode or a filled-in field, and the #5383 shot ("line 1, column 79") did not tell the old line count from the new one.
