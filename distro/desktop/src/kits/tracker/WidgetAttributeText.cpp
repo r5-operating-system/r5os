@@ -838,6 +838,22 @@ type_has_extension(const char* type, const char* extension)
 }
 
 
+void
+NameAttributeText::FileExtensionsChanged(const char* type)
+{
+	BAutolock lock(sExtensionLock);
+	if (sExtensions == NULL)
+		return;
+	if (type == NULL || type[0] == '\0') {
+		sExtensions->clear();
+		return;
+	}
+	BString key(type);
+	key.ToLower();
+	sExtensions->erase(key);
+}
+
+
 // The first `length` bytes of `name` end in a dot and one to five ASCII
 // letters or digits, with something before the dot.
 static bool

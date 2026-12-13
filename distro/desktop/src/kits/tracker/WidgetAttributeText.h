@@ -354,6 +354,9 @@ public:
 // SPDX-License-Identifier: MIT
 	// The shown name leaves out the file's extension (#4984)
 	bool HidesExtension() const { return !fHiddenExtension.IsEmpty(); }
+	// Forgets the extensions kept for `type` (all types when NULL), after
+	// the MIME database changed them; the next name read asks again.
+	static void FileExtensionsChanged(const char* type);
 // SPDX-SnippetEnd
 
 protected:
