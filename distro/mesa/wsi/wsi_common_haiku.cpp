@@ -1429,6 +1429,18 @@ static struct wsi_interface r5_interface = {
 
 extern "C" {
 
+/* The entry points of this back end. Their callers (radv_wsi.c, anv_wsi.c,
+ * lvp_wsi.c and wsi_common.c, through the R5 Mesa patches) declare them
+ * themselves; ANV builds this file with -Werror=missing-declarations, so they
+ * are declared here before they are defined. */
+void wsi_view_r5_init_wsi(struct wsi_device *wsi, uint64_t graphics_mask);
+void wsi_view_r5_finish_wsi(struct wsi_device *wsi);
+void wsi_view_r5_surface_destroy(VkIcdSurfaceBase *icd, VkInstance instance,
+	const VkAllocationCallbacks *allocator);
+VKAPI_ATTR VkResult VKAPI_CALL wsi_CreateViewSurfaceRFIVE(VkInstance _instance,
+	const VkViewSurfaceCreateInfoRFIVE *info,
+	const VkAllocationCallbacks *allocator, VkSurfaceKHR *out);
+
 void
 wsi_view_r5_init_wsi(struct wsi_device *wsi, uint64_t graphics_mask)
 {
