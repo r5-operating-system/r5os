@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Pebble: the SVG is the same single shape as the HVIF (#5231)
+
+- **Problem:** `distro/artwork/r5-symbol.svg` (and its brand-kit copy) drew two pebbles on top of each other, `r5-full` and `r5-small`, so the hole was where both waves overlap and got corners, and it still had the gloss line that the pebble lost on 9 Dec 2026.
+- **What changed:** `scripts/generate-r5-artwork.py` keeps the two path strings as constants (`PEBBLE_FULL_D`, `PEBBLE_SMALL_D`) instead of reading them back from the SVG. `write_svg_files` writes only `r5-full`, the shape in `r5-symbol.hvif`, with the same gradient, no gloss line and no shadow. `r5-small` stays only for the 22 and 16 pixel brand-kit PNGs. `scripts/generate-aomi-icon.py` read `r5-small` from the SVG; it now reads the constant from the generator (without importing it). `docs/ICONS.md` and `docs/BRAND-GUIDE.md` say so.
+- **Files that use the SVG (unchanged):** `scripts/apply-welcome.py` (Welcome image), `docs/r5book/appearance-cards.html`, the design mockups under `docs/design/`, and `distro/artwork/aomi-icon.svg`, `sendan-icon*.svg`, `writan-icon*.svg` with `scripts/build_*_svg.py`, which only name it as the colour source. `aomi-icon.svg` keeps its own highlight line: that is the Aomi icon the owner chose on 26 Nov, not the pebble.
+- **Limits:** the PNGs, the HVIF, `R5Pebble.h` and the AboutSystem icon are byte for byte the same; only the two SVG files change. Not built, not in QEMU (nothing in the image changes).
+- **Tested:** in WSL, `generate-r5-artwork.py --install`, then `--check`: "artwork matches the generator". `generate-aomi-icon.py` writes the same `aomi-icon.hvif` as before. `scripts/check-pr-policy.py`: see the PR.
+
 ## 2026-12-13 - Graphics: a picture scaled with smoothing keeps its red (#4787)
 
 - **Problem:** a `B_RGB32` bitmap drawn larger or smaller with `B_FILTER_BITMAP_BILINEAR` lost its red channel when app_server's Painter drew it on x86_64. It was found with the administrator prompt's dimmed desktop picture (#4784), which now blurs on the CPU instead.
