@@ -1,0 +1,258 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.Be-TSKB\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "PreferencesWindow"
+msgid "Menu"
+msgstr "Menu"
+
+msgctxt "PreferencesWindow"
+msgid "Location"
+msgstr "Plaats"
+
+msgctxt "DeskbarMenu"
+msgid "Show desktop"
+msgstr "Bureaublad tonen"
+
+msgctxt "InstallerItems"
+msgid "DriveSetup"
+msgstr "DriveSetup"
+
+msgctxt "DeskbarMenu"
+msgid "Recent documents"
+msgstr "Recente documenten"
+
+msgctxt "B_USER_DESKBAR_DIRECTORY/Applications"
+msgid "Applications"
+msgstr "Toepassingen"
+
+msgctxt "PreferencesWindow"
+msgid "%appname% preferences"
+msgstr "Voorkeuren van %appname%"
+
+msgctxt "PreferencesWindow"
+msgid "Recent documents:"
+msgstr "Recente documenten:"
+
+msgctxt "PreferencesWindow"
+msgid "Always on top"
+msgstr "Altijd bovenop"
+
+msgctxt "InstallerItems"
+msgid "Restart"
+msgstr "Opnieuw starten"
+
+msgctxt "DeskbarMenu"
+msgid "About Haiku"
+msgstr "Over R5"
+
+msgctxt "PreferencesWindow"
+msgid "Icon size"
+msgstr "Pictogramgrootte"
+
+msgctxt "PreferencesWindow"
+msgid "Small"
+msgstr "Klein"
+
+msgctxt "TimeView"
+msgid "Show calendar…"
+msgstr "Kalender tonen…"
+
+msgctxt "InstallerItems"
+msgid "Shut down"
+msgstr "Afsluiten"
+
+msgctxt "WindowMenu"
+msgid "No windows"
+msgstr "Geen vensters"
+
+msgctxt "DeskbarMenu"
+msgid "Settings"
+msgstr "Instellingen"
+
+msgctxt "DeskbarMenu"
+msgid "About R5"
+msgstr "Over R5"
+
+msgctxt "WindowMenu"
+msgid "Quit application"
+msgstr "Programma afsluiten"
+
+msgctxt "System name"
+msgid "Deskbar"
+msgstr "Deskbar"
+
+msgctxt "PreferencesWindow"
+msgid "Applications"
+msgstr "Toepassingen"
+
+msgctxt "PreferencesWindow"
+msgid "Show application expander"
+msgstr "Uitklapknop bij programma's tonen"
+
+msgctxt "DeskbarMenu"
+msgid "Shared folder"
+msgstr "Map Gedeeld"
+
+msgctxt "PreferencesWindow"
+msgid "Recent applications:"
+msgstr "Recente toepassingen:"
+
+msgctxt "PreferencesWindow"
+msgid "Recent folders:"
+msgstr "Recente mappen:"
+
+msgctxt "WindowMenu"
+msgid "Hide all"
+msgstr "Alles verbergen"
+
+msgctxt "PreferencesWindow"
+msgid "Window"
+msgstr "Venster"
+
+msgctxt "DeskbarMenu"
+msgid "Shut down…"
+msgstr "Afsluiten…"
+
+msgctxt "DeskbarMenu"
+msgid "Restart"
+msgstr "Opnieuw starten"
+
+msgctxt "B_USER_DESKBAR_DIRECTORY/Desktop applets"
+msgid "Desktop applets"
+msgstr "Bureaubladapplets"
+
+msgctxt "PreferencesWindow"
+msgid "Auto-hide"
+msgstr "Automatisch verbergen"
+
+msgctxt "WindowMenu"
+msgid "Show all"
+msgstr "Alles tonen"
+
+msgctxt "PreferencesWindow"
+msgid "Edit in Tracker…"
+msgstr "In Tracker bewerken…"
+
+msgctxt "PreferencesWindow"
+msgid "Tracker always first"
+msgstr "Tracker altijd eerst"
+
+msgctxt "TimeView"
+msgid "Hide clock"
+msgstr "Klok verbergen"
+
+msgctxt "PreferencesWindow"
+msgid "Large"
+msgstr "Groot"
+
+msgctxt "DeskbarMenu"
+msgid "<Deskbar folder is empty>"
+msgstr "<Deskbar-map is leeg>"
+
+msgctxt "DeskbarMenu"
+msgid "Log out Guest and delete files…"
+msgstr "Gast afmelden en bestanden wissen…"
+
+msgctxt "DeskbarMenu"
+msgid "Mount"
+msgstr "Betrekken"
+
+msgctxt "PreferencesWindow"
+msgid "Auto-raise"
+msgstr "Automatisch naar voren"
+
+msgctxt "DeskbarMenu"
+msgid "Switch user…"
+msgstr "Andere gebruiker…"
+
+msgctxt "DeskbarMenu"
+msgid "Find…"
+msgstr "Zoeken…"
+
+msgctxt "PreferencesWindow"
+msgid "Defaults"
+msgstr "Standaardwaarden"
+
+msgctxt "Tray"
+msgid "Show clock"
+msgstr "Klok tonen"
+
+msgctxt "InstallerItems"
+msgid "Try R5 without installing"
+msgstr "R5 proberen zonder te installeren"
+
+msgctxt "InstallerItems"
+msgid "Terminal"
+msgstr "Terminal"
+
+msgctxt "DeskbarMenu"
+msgid "Log out"
+msgstr "Afmelden"
+
+msgctxt "WindowMenu"
+msgid "Close all"
+msgstr "Alles sluiten"
+
+msgctxt "DeskbarMenu"
+msgid "About this system"
+msgstr "Over dit systeem"
+
+msgctxt "DeskbarMenu"
+msgid "Show replicants handle"
+msgstr "Greep van replicanten tonen"
+
+msgctxt "PreferencesWindow"
+msgid "Hide application names"
+msgstr "Programmanamen verbergen"
+
+msgctxt "DeskbarMenu"
+msgid "Shut down"
+msgstr "Afsluiten"
+
+msgctxt "DeskbarMenu"
+msgid "Suspend"
+msgstr "Slaapstand"
+
+msgctxt "B_USER_DESKBAR_DIRECTORY/Demos"
+msgid "Demos"
+msgstr "Demo's"
+
+msgctxt "DeskbarMenu"
+msgid "%appname% preferences…"
+msgstr "Voorkeuren van %appname%…"
+
+msgctxt "PreferencesWindow"
+msgid "Expand new applications"
+msgstr "Nieuwe programma's uitklappen"
+
+msgctxt "DeskbarMenu"
+msgid "(empty)"
+msgstr "(leeg)"
+
+msgctxt "DeskbarMenu"
+msgid "Recent applications"
+msgstr "Recente toepassingen"
+
+msgctxt "DeskbarMenu"
+msgid "Recent folders"
+msgstr "Recente mappen"
+
+msgctxt "PreferencesWindow"
+msgid "Sort applications by name"
+msgstr "Programma's op naam sorteren"
+
+msgctxt "PreferencesWindow"
+msgid "Revert"
+msgstr "Herstellen"
+
+msgctxt "B_USER_DESKBAR_DIRECTORY/Preferences"
+msgid "Preferences"
+msgstr "Voorkeuren"
+
+msgctxt "TimeView"
+msgid "Time preferences…"
+msgstr "Tijdvoorkeuren…"
+
+msgctxt "DeskbarMenu"
+msgid "Lock screen"
+msgstr "Scherm vergrendelen"
