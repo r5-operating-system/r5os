@@ -3,7 +3,9 @@
 # SPDX-License-Identifier: MIT
 #
 # QEMU checks for the Haiku ticket fixes that need a real mouse, real keys
-# or a field filled in: #5371, #5377, #5380, #5381, #5385, #5386 and #5388.
+# or a field filled in: #5371, #5377, #5380, #5385, #5386 and #5388. (#5381
+# changed Haiku's Backgrounds window, which R5 does not build: Backgrounds
+# only opens the Wallpaper page of Settings.)
 # The guest side, run as the signed-in person from the UserBootscript:
 #
 #   TRTEST_GUEST=scripts/haiku-fixes-input-guest.sh \
@@ -181,8 +183,7 @@ glide() {
 SE=application/x-vnd.Haiku-StyledEdit
 MP=application/x-vnd.Haiku-MediaPlayer
 FT=application/x-vnd.Haiku-FileTypes
-BG=application/x-vnd.Haiku-Backgrounds
-AP=application/x-vnd.Haiku-Appearance
+ST=application/x-vnd.R5OS-Settings
 IS=application/x-vnd.Be-input_server
 CM=application/x-vnd.Haiku-CharacterMap
 IN=application/x-vnd.Haiku-Input
@@ -244,7 +245,12 @@ esac
 quit_app $FT
 
 # ---- #5380 FileTypes app window: Save follows typing (R5 #437) -------------
-cp $APPS/StyledEdit $h/se-test
+# with its attributes: a plain cp drops BEOS:TYPE, and FileTypes then shows
+# the file type window, not the application one (run 2)
+rm -f $h/se-test
+copyattr -d $APPS/StyledEdit $h/se-test
+mimeset -f $h/se-test
+note "5380 se-test type: $(catattr BEOS:TYPE $h/se-test 2>&1 | oneline)"
 $PREFS/FileTypes $h/se-test > /dev/null 2>&1 &
 sleep 8
 dump_windows $FT 5380
@@ -303,44 +309,8 @@ note "5380 reopened: short description '$d', minor '$m'"
 shot 5380-reopened
 quit_app $FT
 
-# ---- #5381 Backgrounds: Manual starts at the centered place (R5 #555) ------
-pic=$h/trtest-pic.ppm
-{ printf 'P6\n320 240\n255\n'; head -c 230400 /dev/zero | tr '\000' '\100'; } \
-	> $pic
-quit_app $BG
-$PREFS/Backgrounds > /dev/null 2>&1 &
-sleep 8
-# the picture, placed Center ('cnpl'), as a drop of the file does it
-hh $BG load to "file($pic)" with "placement=int32(1668182124)" \
-	> /dev/null 2>&1
-sleep 3
-shot 5381-center
-# Placement > Manual as the menu does it: the item marked (X and Y are
-# only filled while Manual is marked), then invoked
-dump_windows $BG 5381
-bw=$(win_of $BG BackgroundsView) || bw=0
-pm="Menu 0 of View _mc_mb_ of View placement of Window $bw"
-hh $BG set Mark of MenuItem Manual of $pm to true > /dev/null 2>&1
-hh $BG do MenuItem Manual of $pm > /dev/null 2>&1
-sleep 2
-x=$(hh -o $BG get Value of View X: of Window $bw)
-y=$(hh -o $BG get Value of View Y: of Window $bw)
-set -- $(screenmode 2> /dev/null | sed -n 's/.*[Rr]esolution: *\([0-9]*\)[ x]*\([0-9]*\).*/\1 \2/p')
-note "5381 X '$x' Y '$y', screen '$1 $2'"
-if [ -n "$2" ]; then
-	wx=$((($1 - 320) / 2)); wy=$((($2 - 240) / 2))
-	[ "$x" = "$wx" ] && [ "$y" = "$wy" ] \
-		&& pass 5381 "Manual starts at the centered place $x,$y" \
-		|| fail 5381 "Manual X,Y '$x,$y', want $wx,$wy"
-else
-	case "$x$y" in *[!0-9]*|'') fail 5381 "Manual X,Y '$x,$y'";;
-		*) [ "$x" -gt 0 ] && [ "$y" -gt 0 ] \
-			&& pass 5381 "Manual starts at $x,$y (no screen size to compare)" \
-			|| fail 5381 "Manual X,Y $x,$y (the corner)";; esac
-fi
-shot 5381-manual
-info 5381 "shot 5381-manual: the preview picture is still in the middle"
-quit_app $BG
+# ---- #5381 Backgrounds: not reachable in R5 (R5 #555) ---------------------
+info 5381 "not checked: R5 builds Backgrounds as a launcher for the Wallpaper page of Settings (BackgroundsLauncher.cpp), so the changed BackgroundsView.cpp is not in the image"
 
 # ---- #5385 CharacterMap: a drag straight up (R5 #3456) ---------------------
 : > $h/trtest-drop.txt
@@ -360,7 +330,9 @@ cv=$(view_at $CM $cw characters)
 sf=$(frame $SE Window $sw)
 note "5385 character view $cv, StyledEdit $sf"
 if [ -n "$cv" ] && [ -n "$sf" ]; then
-	set -- $cv; px=$(($1 + 14)); py=$(($2 + 12))
+	# the first row of characters, under the block's name (run 2 pressed
+	# on the name, at the top + 12)
+	set -- $cv; px=$(($1 + 16)); py=$(($2 + 32))
 	set -- $sf; sx=$((($1 + $3) / 2)); sy=$((($2 + $4) / 2))
 	activate $CM $cw
 	say "down $px $py"
@@ -398,7 +370,7 @@ cv=$(view_at $CM $cw characters)
 note "5386 seek slider $sk, characters $cv"
 if [ -n "$sk" ] && [ -n "$cv" ]; then
 	set -- $sk; kx=$(($1 + ($3 - $1) / 3)); ky=$((($2 + $4) / 2))
-	set -- $cv; px=$(($1 + 14)); py=$(($2 + 12))
+	set -- $cv; px=$(($1 + 16)); py=$(($2 + 32))
 	base=$(visible $MP)
 	activate $MP $mw
 	say "move $((kx - 6)) $ky"; sleep 0.5
@@ -456,23 +428,24 @@ w1=$(tm_width 5371-team-monitor-before)
 say "keys ctrl alt delete"; sleep 4
 dump_windows $IS 5371
 say "key esc"; sleep 2
-quit_app $AP
-$PREFS/Appearance > /dev/null 2>&1 &
+# the Fonts page of Settings: Appearance only opens it (run 2)
+quit_app $ST
+$PREFS/Settings --page fonts > /dev/null 2>&1 &
 sleep 8
-dump_windows $AP 5371
-aw=$(win_of $AP plain) || aw=0
-old=$(hh -o $AP get Value of View "font size" of View plain of Window $aw)
+dump_windows $ST 5371
+aw=$(win_of $ST plain) || aw=0
+old=$(hh -o $ST get Value of View "font size" of View plain of Window $aw)
 note "5371 plain font size before: '$old'"
 case "$old" in ''|*[!0-9]*) old=12;; esac
-hh $AP set Value of View "font size" of View plain of Window $aw to 18 > /dev/null 2>&1
-hh $AP 'size' View plain of Window $aw > /dev/null 2>&1
+hh $ST set Value of View "font size" of View plain of Window $aw to 18 > /dev/null 2>&1
+hh $ST 'size' View plain of Window $aw > /dev/null 2>&1
 sleep 4
 w2=$(tm_width 5371-team-monitor-18)
-hh $AP set Value of View "font size" of View plain of Window $aw to $old > /dev/null 2>&1
-hh $AP 'size' View plain of Window $aw > /dev/null 2>&1
+hh $ST set Value of View "font size" of View plain of Window $aw to $old > /dev/null 2>&1
+hh $ST 'size' View plain of Window $aw > /dev/null 2>&1
 sleep 4
 w3=$(tm_width 5371-team-monitor-back)
-quit_app $AP
+quit_app $ST
 note "5371 team monitor width: $w1 at $old, $w2 at 18, $w3 at $old again"
 if [ "$w1" -gt 0 ] && [ "$w2" -gt 0 ]; then
 	[ "$w2" -gt "$w1" ] && pass 5371 "the team monitor grows with plain 18 ($w1 to $w2)" \
@@ -480,7 +453,7 @@ if [ "$w1" -gt 0 ] && [ "$w2" -gt 0 ]; then
 	[ "$w3" -lt "$w2" ] && pass 5371 "and shrinks back ($w3)" \
 		|| fail 5371 "it does not shrink back ($w3)"
 else
-	info 5371 "no team monitor frame by hey ($w1, $w2): see shots 5371-*"
+	info 5371 "no team monitor frame by hey ($w1, $w2): compare shots 5371-team-monitor-before, -18 (bigger rows, icons and window) and -back"
 fi
 
 # ---- #5388 Screenshot: the active window with focus follows mouse ---------
@@ -516,17 +489,28 @@ if [ -n "$a" ] && [ -n "$b" ]; then
 	sleep 2
 	say "click 200 220"              # the first (system) window, raised
 	sleep 2
-	say "move 600 300"               # over the second one, no click
+	# over the second one, no click, in small steps
+	glide 200 220 600 300 6
 	sleep 3
+	act=$(hh -o $TR get Active of Window $b 2> /dev/null | head -1)
+	note "5388 window b active after the pointer moved over it: '$act'"
 	rm -f /tmp/trtest-ffm.png
-	timeout 30 $APPS/Screenshot -w -s /tmp/trtest-ffm.png > /dev/null 2>&1
+	# the command line screenshot (Screenshot.cpp, the file #5388 changed);
+	# /boot/system/apps/Screenshot is the window program (run 2: no file)
+	timeout 30 /bin/screenshot -w -s /tmp/trtest-ffm.png \
+		>> "$out/notes.txt" 2>&1
 	sz=$(od -An -tu1 -j16 -N8 /tmp/trtest-ffm.png 2> /dev/null | oneline)
 	set -- $sz
 	if [ -n "$8" ]; then
 		pw=$(($3 * 256 + $4)); ph=$(($7 * 256 + $8))
 		note "5388 screenshot -w: $pw x $ph (window a 301 wide, b 481)"
-		[ $pw -gt 400 ] && pass 5388 "screenshot -w took the window under the pointer ($pw x $ph)" \
-			|| fail 5388 "screenshot -w took the clicked window ($pw x $ph)"
+		if [ "$act" != true ]; then
+			info 5388 "focus follows mouse did not make window b active ($act); screenshot -w took $pw x $ph"
+		elif [ $pw -gt 400 ]; then
+			pass 5388 "screenshot -w took the window under the pointer ($pw x $ph)"
+		else
+			fail 5388 "screenshot -w took the clicked window ($pw x $ph)"
+		fi
 	else
 		fail 5388 "screenshot -w saved no picture"
 	fi
