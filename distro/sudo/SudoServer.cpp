@@ -192,10 +192,14 @@ open_session_pty(BString& slavePath)
 	int master = posix_openpt(O_RDWR | O_NOCTTY);
 	if (master < 0)
 		return -1;
-	const char* name = NULL;
+	// ptsname_r(): several sudo workers may run at the same time, and
+	// ptsname() returns a buffer they would share.
+	char name[B_PATH_NAME_LENGTH];
 	if (grantpt(master) != 0 || unlockpt(master) != 0
-		|| (name = ptsname(master)) == NULL) {
+		|| ptsname_r(master, name, sizeof(name)) != 0) {
+		int error = errno;
 		close(master);
+		errno = error;
 		return -1;
 	}
 	slavePath = name;
@@ -205,7 +209,11 @@ open_session_pty(BString& slavePath)
 
 
 /*!	In the child: a new session with the pseudo terminal as its controlling
-	terminal, with the caller's terminal settings and window size.
+	terminal, with the caller's terminal settings and window size. Returns
+	the slave above standard error, so that dup2() onto 0, 1 and 2 never
+	overwrites it. Haiku does not make a terminal the controlling one on
+	open(); without TIOCSCTTY the shell would stop again, so that is an
+	error.
 */
 static int
 open_session_terminal(const char* slavePath, const struct termios& settings,
@@ -216,7 +224,17 @@ open_session_terminal(const char* slavePath, const struct termios& settings,
 	int slave = open(slavePath, O_RDWR);
 	if (slave < 0)
 		return -1;
-	ioctl(slave, TIOCSCTTY, NULL);
+	if (slave <= STDERR_FILENO) {
+		int high = fcntl(slave, F_DUPFD, STDERR_FILENO + 1);
+		close(slave);
+		if (high < 0)
+			return -1;
+		slave = high;
+	}
+	if (ioctl(slave, TIOCSCTTY, NULL) != 0) {
+		close(slave);
+		return -1;
+	}
 	tcsetattr(slave, TCSANOW, &settings);
 	ioctl(slave, TIOCSWINSZ, &size, sizeof(size));
 	return slave;
@@ -421,6 +439,9 @@ run_session_worker(void* cookie)
 				_exit(126);
 			for (int i = 0; i < 3; i++)
 				dup2(i == 0 || isatty(tmp[i]) ? slave : tmp[i], i);
+			// As Terminal does: SIGTTOU ignored for tcsetpgrp(), put back
+			// to the default by reset_signals_for_exec() below.
+			signal(SIGTTOU, SIG_IGN);
 			tcsetpgrp(STDIN_FILENO, getpgrp());
 		} else {
 			dup2(tmp[0], STDIN_FILENO);
@@ -502,11 +523,11 @@ run_session_worker(void* cookie)
 				} else if (sigByte == SIGINT || sigByte == SIGTERM
 					|| sigByte == SIGHUP) {
 					kill(child, (int)sigByte);
-				} else if (sigByte == SIGWINCH && master >= 0) {
+				} else if (sigByte == SIGWINCH && relay) {
 					// The caller's window changed size: the command's
 					// terminal follows, which signals its foreground group.
 					struct winsize size;
-					if (ioctl(callerIn, TIOCGWINSZ, &size, sizeof(size))
+					if (ioctl(fds[0], TIOCGWINSZ, &size, sizeof(size))
 							== 0) {
 						ioctl(master, TIOCSWINSZ, &size, sizeof(size));
 					}
