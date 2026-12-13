@@ -42,4 +42,39 @@ r5_isolation_fill_ib(uint32_t* words, uint64_t dest, uint64_t readBack)
 	words[13] = 0xffff1000u;
 }
 
+
+/* The same list for an Intel GPU of graphics version 9 (I2b): an
+ * unprivileged batch that runs through the file's own PPGTT. MI_COPY_MEM_MEM
+ * copies dest to readBack, MI_STORE_DWORD_IMM then writes dest. A dest that
+ * is not mapped in this file's address space reaches its scratch page:
+ * the copy reads 0 and the store goes nowhere. Gen 9 has no recoverable
+ * page fault, so nothing stops the job; the readback shows what it saw.
+ *
+ * Linux 7.3 drivers/gpu/drm/i915/gt/intel_gpu_commands.h:
+ *   MI_INSTR(opcode, flags)   (((opcode) << 23) | (flags))
+ *   MI_STORE_DWORD_IMM_GEN4   MI_INSTR(0x20, 2)
+ *   MI_BATCH_BUFFER_END       MI_INSTR(0x0a, 0)
+ * Mesa src/intel/genxml/gen90.xml, MI_COPY_MEM_MEM: opcode 0x2e, length 5,
+ * dword 1-2 destination, dword 3-4 source; bits 21 and 22 (GGTT) stay 0.
+ */
+#define R5_ISOLATION_INTEL_DWORDS 12u
+
+static inline void
+r5_isolation_fill_batch_intel(uint32_t* words, uint64_t dest,
+	uint64_t readBack)
+{
+	words[0] = (0x2eu << 23) | 3u;
+	words[1] = (uint32_t)readBack;
+	words[2] = (uint32_t)(readBack >> 32);
+	words[3] = (uint32_t)dest;
+	words[4] = (uint32_t)(dest >> 32);
+	words[5] = (0x20u << 23) | 2u;
+	words[6] = (uint32_t)dest;
+	words[7] = (uint32_t)(dest >> 32);
+	words[8] = 0xdeadbeefu;
+	words[9] = 0x0au << 23;
+	words[10] = 0;
+	words[11] = 0;
+}
+
 #endif
