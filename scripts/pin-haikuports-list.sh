@@ -57,7 +57,7 @@ new = (
     "\tmesa_radv-26.3.2-2\n"
     "\tvulkan_loader-1.4.367-5\n"
     "\tvulkan_tools-1.4.367-2\n"
-    "\tvulkanteapot-1.0.0-6\n"
+    "\tvulkanteapot-1.0.0-7\n"
 )
 if old in text:
     text = text.replace(old, new, 1)
@@ -91,10 +91,10 @@ text = re.sub(r"\tvulkan_loader-1\.4\.367-[0-9]+\n", "\tvulkan_loader-1.4.367-5\
     text)
 if "\tmesa-25.3.6-7\n" not in text and "\tmesa-26.3.2-2\n" not in text:
     sys.exit("mesa 25.3.6-7 missing from the pin")
-if "\tvulkanteapot-1.0.0-6\n" not in text and "\tvulkanteapot-1.0.0-5\n" not in text and "\tvulkanteapot-1.0.0-4\n" not in text and "\tvulkan_tools-1.4.367-2\n" in text:
+if "\tvulkanteapot-1.0.0-7\n" not in text and "\tvulkanteapot-1.0.0-6\n" not in text and "\tvulkanteapot-1.0.0-5\n" not in text and "\tvulkanteapot-1.0.0-4\n" not in text and "\tvulkan_tools-1.4.367-2\n" in text:
     text = text.replace(
         "\tvulkan_tools-1.4.367-2\n",
-        "\tvulkan_tools-1.4.367-2\n\tvulkanteapot-1.0.0-6\n",
+        "\tvulkan_tools-1.4.367-2\n\tvulkanteapot-1.0.0-7\n",
         1,
     )
 if "mesa-22.0.5-3" in text or "mesa_swpipe-22" in text:
@@ -134,19 +134,20 @@ text = text.replace("\tvulkan_loader-1.4.367-2\n", "\tvulkan_loader-1.4.367-5\n"
 text = text.replace("\tvulkan_loader-1.4.367-3\n", "\tvulkan_loader-1.4.367-5\n")
 text = text.replace("\tvulkan_loader-1.4.367-4\n", "\tvulkan_loader-1.4.367-5\n")
 text = text.replace("\tvulkan_tools-1.4.367-1\n", "\tvulkan_tools-1.4.367-2\n")
-text = text.replace("\tvulkanteapot-1.0.0-1\n", "\tvulkanteapot-1.0.0-6\n")
-text = text.replace("\tvulkanteapot-1.0.0-2\n", "\tvulkanteapot-1.0.0-6\n")
-text = text.replace("\tvulkanteapot-1.0.0-3\n", "\tvulkanteapot-1.0.0-6\n")
-text = text.replace("\tvulkanteapot-1.0.0-4\n", "\tvulkanteapot-1.0.0-6\n")
-text = text.replace("\tvulkanteapot-1.0.0-5\n", "\tvulkanteapot-1.0.0-6\n")
+text = text.replace("\tvulkanteapot-1.0.0-1\n", "\tvulkanteapot-1.0.0-7\n")
+text = text.replace("\tvulkanteapot-1.0.0-2\n", "\tvulkanteapot-1.0.0-7\n")
+text = text.replace("\tvulkanteapot-1.0.0-3\n", "\tvulkanteapot-1.0.0-7\n")
+text = text.replace("\tvulkanteapot-1.0.0-4\n", "\tvulkanteapot-1.0.0-7\n")
+text = text.replace("\tvulkanteapot-1.0.0-5\n", "\tvulkanteapot-1.0.0-7\n")
+text = text.replace("\tvulkanteapot-1.0.0-6\n", "\tvulkanteapot-1.0.0-7\n")
 if "\tvulkan_loader-1.4.367-5\n" not in text:
     sys.exit("vulkan loader pin missing")
 # Any older r5servo revision becomes the pinned one (distro/servo/r5servo.sha256).
 text = re.sub(r"\tr5servo-[0-9]+\.[0-9]+\.[0-9]+-[0-9]+\n", "\tr5servo-0.9.0-4\n", text)
 if "\tr5servo-0.9.0-4\n" not in text:
     text = text.replace(
-        "\tvulkanteapot-1.0.0-6\n",
-        "\tvulkanteapot-1.0.0-6\n\tr5servo-0.9.0-4\n",
+        "\tvulkanteapot-1.0.0-7\n",
+        "\tvulkanteapot-1.0.0-7\n\tr5servo-0.9.0-4\n",
         1,
     )
 if "\tr5servo-0.9.0-4\n" not in text:
@@ -155,8 +156,8 @@ if "\tr5servo-0.9.0-4\n" not in text:
 text = re.sub(r"\tvkquake2-1\.5\.10-[0-9]+\n", "\tvkquake2-1.5.10-3\n", text)
 if "\tvkquake2-1.5.10-3\n" not in text:
     text = text.replace(
-        "\tvulkanteapot-1.0.0-6\n",
-        "\tvulkanteapot-1.0.0-6\n\tvkquake2-1.5.10-3\n",
+        "\tvulkanteapot-1.0.0-7\n",
+        "\tvulkanteapot-1.0.0-7\n\tvkquake2-1.5.10-3\n",
         1,
     )
 if "\tvkquake2-1.5.10-3\n" not in text:
