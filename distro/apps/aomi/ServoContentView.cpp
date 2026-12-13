@@ -74,13 +74,13 @@ enum {
 	R5_EV_DOWNLOAD			= 20,
 	// Since r5servo 0.9.0-1.
 	R5_EV_TOOLTIP			= 21,
-	// Since 0.9.0-2. The page asks to move (a, b) or resize (a by b) its
+	// Since 0.9.0-3. The page asks to move (a, b) or resize (a by b) its
 	// window, in screen pixels.
 	R5_EV_MOVE_TO			= 22,
 	R5_EV_RESIZE_TO			= 23
 };
 
-// R5_EV_DIALOG kind 10 (since 0.9.0-2): registerProtocolHandler().
+// R5_EV_DIALOG kind 10 (since 0.9.0-3): registerProtocolHandler().
 static const int32 kDialogProtocol = 10;
 
 struct r5_servo;
@@ -153,7 +153,7 @@ struct ServoApi {
 	status_t	(*set_scale)(r5_servo*, float);
 	// Since r5servo 0.9.0-1; optional.
 	status_t	(*engine_version)(int32, char*, int32);
-	// Since r5servo 0.9.0-2; optional.
+	// Since r5servo 0.9.0-3; optional.
 	status_t	(*set_screen)(r5_servo*, int32, int32, int32, int32, int32,
 					int32, int32, int32);
 	int32		(*set_content_filter)(const char*);
