@@ -14,6 +14,7 @@
 
 #include "CompositorPrivate.h"
 
+#include "GPUNode.h"
 #include "r5_span_avx.h"
 
 
@@ -99,8 +100,8 @@ settings_int(void* handle, const char* key, int32* _value)
 }
 
 
-/*!	Read the way GPUCopy reads gpu_app_server: the radeon_hd settings of
-	the account app_server runs as.
+/*!	Read the way GPUCopy reads gpu_app_server: the settings of the render
+	node's driver (radeon_hd, intel_extreme; I7, #5335).
 */
 static void
 load_settings(settings& out)
@@ -123,10 +124,11 @@ load_settings(settings& out)
 	// same directory (/boot/system/settings/kernel/drivers since the home
 	// layout of 9 Dec 2026). A value is a whole word: "gpu_draw
 	// false_extra" is not "false".
-	void* handle = load_driver_settings("radeon_hd");
+	const char* driver = GPUNode::Driver();
+	void* handle = load_driver_settings(driver);
 	if (handle == NULL) {
-		fprintf(stderr, "app_server: radeon_hd settings none\n");
-		syslog(LOG_INFO, "app_server: radeon_hd settings none\n");
+		fprintf(stderr, "app_server: %s settings none\n", driver);
+		syslog(LOG_INFO, "app_server: %s settings none\n", driver);
 		return;
 	}
 	out.want = get_driver_boolean_parameter(handle, "gpu_compositor",
@@ -185,11 +187,13 @@ load_settings(settings& out)
 	unload_driver_settings(handle);
 	// load_driver_settings() reads the computer's file (home layout,
 	// 9 Dec 2026); the log names it, or says that there is none.
-	const char* path = "/boot/system/settings/kernel/drivers/radeon_hd";
+	char path[B_PATH_NAME_LENGTH];
+	snprintf(path, sizeof(path), "/boot/system/settings/kernel/drivers/%s",
+		driver);
 	if (access(path, F_OK) != 0)
-		path = "(none)";
-	fprintf(stderr, "app_server: radeon_hd settings %s\n", path);
-	syslog(LOG_INFO, "app_server: radeon_hd settings %s\n", path);
+		strlcpy(path, "(none)", sizeof(path));
+	fprintf(stderr, "app_server: %s settings %s\n", driver, path);
+	syslog(LOG_INFO, "app_server: %s settings %s\n", driver, path);
 }
 
 
@@ -207,11 +211,15 @@ team_cpu_time()
 
 /*!	Whether the GPU passed its checks at boot (R5_GPU_CAP_AVAILABLE) and
 	is not lost now. The bit decides RADV or Lavapipe, not the settings.
+	I7: on a GPU that renders but is not release-supported (Intel), a named
+	"gpu_compositor true" in its driver's settings is the development
+	override, as gpu_present and gpu_opengl are for the window system and
+	OpenGL (docs/GPU-ARCHITECTURE.md).
 */
 static bool
 gpu_available(uint64* _gttBytes, const char** _reason)
 {
-	int fd = open("/dev/gpu/radeon_hd/0", O_RDWR);
+	int fd = open(GPUNode::Path(), O_RDWR);
 	if (fd < 0) {
 		*_reason = "no render node";
 		return false;
@@ -226,7 +234,9 @@ gpu_available(uint64* _gttBytes, const char** _reason)
 		*_reason = "no gpu info";
 		return false;
 	}
-	if ((info.capabilities & R5_GPU_CAP_AVAILABLE) == 0) {
+	if ((info.capabilities & R5_GPU_CAP_AVAILABLE) == 0
+		&& ((info.capabilities & R5_GPU_CAP_RENDER) == 0
+			|| !GPUNode::NamedTrue("gpu_compositor"))) {
 		*_reason = "gpu not available";
 		return false;
 	}
@@ -424,10 +434,9 @@ Compositor::_BootSharedDevice(Desktop* desktop, HWInterface* screen,
 				get_system_info(&info);
 				sShared.budget = (uint64)info.max_pages * B_PAGE_SIZE / 4;
 			}
-			log_line("gpu compositor on radv (%s)",
+			log_line("gpu compositor on %s (%s)", GPUNode::VulkanName(),
 				holder->fVulkan->deviceName);
-			sShared.fenceFd = open("/dev/gpu/radeon_hd/0",
-				O_RDWR | O_CLOEXEC);
+			sShared.fenceFd = open(GPUNode::Path(), O_RDWR | O_CLOEXEC);
 		} else {
 			reason = radvReason;
 			radv = false;

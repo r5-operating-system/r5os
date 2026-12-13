@@ -187,8 +187,9 @@ intel_gpu_shutdown_hook(bool reboot, void* cookie)
 	if (gpu == NULL || !gpu->engine_started)
 		return;
 	intel_gpu_forcewake_get(*gpu);
-	intel_gpu_write(*gpu, INTEL_GEN9_PG_ENABLE, 0);
-	intel_gpu_write(*gpu, INTEL_GEN6_RC_CONTROL, 0);
+	// I6: RPS and RC6 off (intel_rps_disable(), intel_rc6_disable()),
+	// also when intel_power never turned them on
+	intel_gpu_power_stop(*gpu);
 	intel_gpu_irq_off(*gpu);
 	status_t status = intel_gpu_reset(*gpu, true);
 	intel_gpu_forcewake_put(*gpu);

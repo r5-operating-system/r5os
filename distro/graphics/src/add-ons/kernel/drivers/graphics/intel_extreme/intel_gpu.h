@@ -149,6 +149,11 @@ struct intel_gpu {
 	// driver stops. NULL until recorded.
 	area_id			default_area;
 	uint32*			default_image;
+
+	// I6: the PM interrupt bits (GT bank 2) the handler saw since the
+	// backend last looked; intel_gpu_power_work() takes them
+	int32			pm_iir;
+	bool			power_on;	// intel_power: RPS and RC6 run
 };
 
 
@@ -271,6 +276,31 @@ void intel_gpu_kernel_interrupt();
 extern bool gIntelGpuNode;
 	// driver.cpp: /dev/gpu/intel_extreme/0 is published (intel_kernel and
 	// gpu_render true)
+
+// I6, intel_gpu_forcewake.cpp: forcewake again after a release, without
+// the domain reset of the first get (fw_domains_get_with_fallback()); logs
+// only a missing ack
+status_t intel_gpu_forcewake_wake(intel_gpu& gpu);
+
+// I6, intel_gpu_power.cpp: RPS and RC6 ("intel_power true"). Start and the
+// rest run with forcewake held.
+status_t intel_gpu_power_start(intel_gpu& gpu, uint64 timestampHz);
+	// the trace's order at load: RC6 off, the frequency limits, RPS, the
+	// PCODE frequency table, RC6; ends unparked (busy)
+void intel_gpu_power_unpark(intel_gpu& gpu);
+	// the GT gets work: RC6 timers off, RPS from the last frequency, the
+	// PM interrupts on
+void intel_gpu_power_park(intel_gpu& gpu);
+	// the GT is idle: PM interrupts off, the idle frequency, straight to
+	// RC6; forcewake can be released after it
+void intel_gpu_power_work(intel_gpu& gpu);
+	// unparked: the PM interrupts seen since the last call move the
+	// frequency (rps_work()); one log line a second at most
+void intel_gpu_power_stop(intel_gpu& gpu);
+	// RPS and RC6 off, PM interrupts off (shutdown, driver stop)
+void intel_gpu_power_interrupt(intel_gpu& gpu, uint32 iir);
+	// from the interrupt handler: bank 2 bits; masks them until the work
+	// ran
 
 // Master interrupt bits of the GT banks (GEN8_MASTER_IRQ bits 0..6)
 #define INTEL_GPU_GT_MASTER_BITS	0x7f
