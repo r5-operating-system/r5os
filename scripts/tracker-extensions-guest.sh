@@ -33,6 +33,24 @@ page_value() {
 	hey $S get Value of View $1 of Window 0 2> /dev/null \
 		| grep -i -m1 '"result"' | sed 's/.*) *: *\(-*[0-9]*\).*/\1/'
 }
+page_shown() {
+	# false while the Tracker page is on screen: BView's "Hidden" property
+	# is IsHidden(), which counts the parents (Home hides the page's card)
+	hey $S get Hidden of View "tracker page" of Window 0 2> /dev/null \
+		| grep -i -m1 '"result"' | grep -i -o "true\|false"
+}
+WORD=application/vnd.openxmlformats-officedocument.wordprocessingml.document
+ext_attr() {
+	# the Word type's extensions attribute in this account's own database
+	listattr -l "$(finddir B_USER_SETTINGS_DIRECTORY)/mime_db/$WORD" \
+		2> /dev/null | grep -i "extens" | tr -s ' \t' ' '
+}
+debug_lines() {
+	# the r5-ext-debug lines of the syslog, sent to the serial port too (a
+	# copy of the syslog taken from outside may stop early)
+	grep "r5-ext-debug" /var/log/syslog 2> /dev/null | tail -n ${1:-40} \
+		| while read -r line; do say "dbg $line"; done
+}
 window_button() {
 	# the Settings window's Revert ('r5sr') or Defaults ('r5sd')
 	hey -s $S $1 of Window 0 > /dev/null 2>&1
@@ -160,11 +178,11 @@ shot page-volume-icons
 # page_value is empty on Home (no such view) and a number on the page
 hey -s $S r5sh of Window 0 > /dev/null 2>&1
 sleep 3
-say "prefs before (want empty): page box $(page_value ShowFileExtensions)"
+say "prefs before (want hidden true): $(page_shown)"
 open application/x-vnd.Haiku-TrackerPreferences > /dev/null 2>&1 \
 	|| say "no TrackerPreferences program"
 sleep 6
-say "prefs after (want 0 or 1): page box $(page_value ShowFileExtensions)"
+say "prefs after (want hidden false): $(page_shown)"
 shot prefs-program
 
 # an Open panel of another program: a Word file in the home folder, at
@@ -191,16 +209,32 @@ sleep 20
 say "after rename $(ls | tr '\n' '|')"
 shot renamed
 
-# the extension cache: the host drops docx from the Word type here (and
-# adds it back after the next shot); Report and the long name must show
-# .docx within a few seconds
+# the extension cache: docx is dropped from the Word type and added back;
+# Report and the long name must show .docx within a few seconds. A
+# "mimeext" helper next to this script (BMimeType::SetFileExtensions) does
+# it here, as this account; without one the host is asked to.
 # who changes the type matters: an account's own database (MULTIUSER.md)
-say "cache: this script runs as $(id -u) $(id -un); run the type change as the same account"
-say "act cache-drop"
+MIMEEXT="$(dirname "$0")/mimeext"
+say "cache: this script runs as $(id -u) $(id -un)"
+say "cache: attribute before: $(ext_attr)"
+debug_lines 10
+if [ -x "$MIMEEXT" ]; then
+	say "cache: $("$MIMEEXT" $WORD drop docx 2>&1)"
+else
+	say "act cache-drop"
+fi
 sleep 10
+say "cache: attribute after drop: $(ext_attr)"
 shot cache-dropped
-say "act cache-add"
+debug_lines 30
+if [ -x "$MIMEEXT" ]; then
+	say "cache: $("$MIMEEXT" $WORD add docx 2>&1)"
+else
+	say "act cache-add"
+fi
 sleep 10
+say "cache: attribute after add: $(ext_attr)"
 shot cache-added
+debug_lines 30
 
 say "done $(date +%T)"
