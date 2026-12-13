@@ -1,18 +1,22 @@
 # SPDX-FileCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT
 #
-# libr5power.so: the R5 Power Kit (<PowerRoster.h>), BPowerRoster.
-# docs/POWER.md, section 3, and docs/LIBR5.md, "Power Kit".
+# libr5power.so: the R5 Power Kit (<PowerRoster.h>), BPowerRoster, and
+# the sensors (<SensorRoster.h>), BSensorRoster.
+# docs/POWER.md, section 3, docs/LIBR5.md, "Power Kit", and
+# docs/design/GPU-SENSORS.md.
 
 SubDir HAIKU_TOP src preferences r5power ;
 
 # <device/power_managment.h> (the ACPI battery driver), <syscalls.h> and
-# <r5_power_profile.h> (the processor profile), <R5Admin.h>.
-UsePrivateHeaders device power ;
+# <r5_power_profile.h> (the processor profile), <R5Admin.h>; the GPU
+# interface <r5_gpu.h> and <NaturalCompare.h> for the sensors.
+UsePrivateHeaders device power r5gpu shared ;
 UsePrivateSystemHeaders ;
 
 SharedLibrary [ MultiArchDefaultGristFiles libr5power.so ] :
 	PowerBattery.cpp
 	PowerRoster.cpp
+	SensorRoster.cpp
 	: be libr5admin.so [ TargetLibstdc++ ]
 	;

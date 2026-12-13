@@ -48,6 +48,12 @@
 
 static const uint32 kMsgTick = 'r5pt';
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// GPU sensors design (docs/design/GPU-SENSORS.md, decision 8b).
+#include "sensor_watch.h"
+// SPDX-SnippetEnd
 
 
 class PowerManagementDaemon : public BServer {
@@ -71,6 +77,11 @@ private:
 			port_id				fAdminPort;
 			BMessageRunner*		fTickRunner;
 			bigtime_t			fTickInterval;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			SensorWatch			fSensorWatch;
 // SPDX-SnippetEnd
 
 			thread_id			fEventThread;
@@ -218,6 +229,29 @@ PowerManagementDaemon::MessageReceived(BMessage* message)
 				fPolicy.AddWatcher(target);
 			else
 				fPolicy.RemoveWatcher(target);
+			return;
+		}
+	}
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	switch (message->what) {
+		case kMsgSensorTick:
+			fSensorWatch.Tick();
+			return;
+
+		case kMsgSensorWatch:
+		case kMsgSensorUnwatch:
+		{
+			// Watching needs no rights: everyone reads the sensors.
+			BMessenger target;
+			if (message->FindMessenger("target", &target) != B_OK)
+				return;
+			if (message->what == kMsgSensorWatch)
+				fSensorWatch.Add(target, BMessenger(this));
+			else
+				fSensorWatch.Remove(target);
 			return;
 		}
 	}
