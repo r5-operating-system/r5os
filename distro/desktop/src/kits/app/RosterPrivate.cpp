@@ -112,7 +112,7 @@ BRoster::Private::SendTo(BMessage *message, BMessage *reply, bool mime)
 		}
 	}
 	// TEMPORARY (#4984, lead run Y): remove before merge.
-	if (mime && message->what == B_REG_MIME_START_WATCHING) {
+	if (mime && message->what == BPrivate::B_REG_MIME_START_WATCHING) {
 		status_t sent = reply != NULL
 			? messenger.SendMessage(message, reply)
 			: messenger.SendMessage(message);
