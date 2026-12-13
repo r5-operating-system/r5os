@@ -4762,6 +4762,19 @@ gpu_busy_now_us(bigtime_t now)
 }
 
 
+/* GPU sensors design: the first call of each kind, and each refusal, once
+ * per boot in the syslog, so a boot shows whether a program reached the
+ * node and what it got, without a line per read. */
+static int32 sSensorCallLogged = 0;
+
+
+static bool
+gpu_sensor_log_once(int32 bit)
+{
+	return (atomic_or(&sSensorCallLogged, bit) & bit) == 0;
+}
+
+
 static status_t
 gpu_get_sensors(void* device, void* buffer, size_t length)
 {
@@ -4788,6 +4801,11 @@ gpu_get_sensors(void* device, void* buffer, size_t length)
 	if (before != throttle) {
 		dprintf("r5_gpu: throttle %#lx (was %#lx)\n", (unsigned long)throttle,
 			(unsigned long)before);
+	}
+	if (gpu_sensor_log_once(1 << 0)) {
+		dprintf("r5_gpu: sensors: first GET_SENSORS from team %" B_PRId32
+			": %" B_PRIu32 " sensors, throttle %#" B_PRIx32 "\n",
+			team_get_current_team_id(), out.count, out.throttle);
 	}
 	return gpu_copy_out(buffer, length, &out, sizeof(out));
 }
@@ -4846,6 +4864,12 @@ gpu_get_activity(void* device, void* buffer, size_t length)
 	out.name[sizeof(out.name) - 1] = '\0';
 	out.size = (uint32)sizeof(out);
 	out.version = R5_GPU_ACTIVITY_VERSION;
+	if (gpu_sensor_log_once(1 << 1)) {
+		dprintf("r5_gpu: sensors: first GET_ACTIVITY from team %" B_PRId32
+			": capabilities %#" B_PRIx32 ", %" B_PRIu32 " engines, \"%s\"\n",
+			team_get_current_team_id(), out.capabilities, out.engine_count,
+			out.name);
+	}
 	return gpu_copy_out(buffer, length, &out, sizeof(out));
 }
 
@@ -4904,13 +4928,20 @@ gpu_get_clients(void* buffer, size_t length)
 static status_t
 gpu_sensor_op(uint32 op, void* buffer, size_t length)
 {
-	if (atomic_get(&sSensorsOn) == 0)
+	if (atomic_get(&sSensorsOn) == 0) {
+		if (gpu_sensor_log_once(1 << 2))
+			dprintf("r5_gpu: sensors: refused, gpu_sensors is false\n");
 		return B_NOT_ALLOWED;
-	if (!sReady || gR5GpuOps.device == NULL)
+	}
+	void* device = sReady && gR5GpuOps.device != NULL
+		? gR5GpuOps.device() : NULL;
+	if (device == NULL) {
+		if (gpu_sensor_log_once(1 << 3)) {
+			dprintf("r5_gpu: sensors: refused, the GPU core is not ready"
+				" (ready %d)\n", sReady ? 1 : 0);
+		}
 		return B_NO_INIT;
-	void* device = gR5GpuOps.device();
-	if (device == NULL)
-		return B_NO_INIT;
+	}
 	if (op == R5_GPU_GET_SENSORS)
 		return gpu_get_sensors(device, buffer, length);
 	if (op == R5_GPU_GET_ACTIVITY)
@@ -4933,8 +4964,13 @@ gpu_sensor_open(const char* name, uint32 flags, void** cookie)
 	(void)name;
 	if ((flags & O_ACCMODE) != O_RDONLY)
 		return B_NOT_ALLOWED;
-	if (!sReady || atomic_get(&sSensorsOn) == 0)
+	if (!sReady || atomic_get(&sSensorsOn) == 0) {
+		if (gpu_sensor_log_once(1 << 4)) {
+			dprintf("r5_gpu: sensors: node open refused (ready %d, on %d)\n",
+				sReady ? 1 : 0, (int)atomic_get(&sSensorsOn));
+		}
 		return B_NO_INIT;
+	}
 	*cookie = &sSensorCookie;
 	return B_OK;
 }

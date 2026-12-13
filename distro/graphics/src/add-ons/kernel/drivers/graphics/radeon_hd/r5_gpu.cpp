@@ -2458,7 +2458,8 @@ amd_drop_copies(int32_t kernelArea)
 
 extern mutex gLock;
 extern int32 radeon_thermal_query(radeon_info& info);
-extern "C" bool r5_gfx9_sensor_table(uint64* mc, const volatile uint8** cpu);
+extern "C" bool r5_gfx9_sensor_table(uint64* mc, const volatile uint8** cpu,
+	const char** why);
 extern "C" bool r5_smu12_read_metrics(radeon_info* info, uint64 tableMc,
 	const volatile uint8* table, void* out, size_t bytes);
 
@@ -2563,6 +2564,25 @@ amd_legacy_temp(uint16 chip)
 }
 
 
+/* GPU sensors design: why a reading has no SMU values, once per reason
+ * and boot, so the syslog shows the failing step without a line per
+ * read. */
+static int32 sSensorLogged = 0;
+static const int32 kSensorLogNotOpen = 1 << 0;
+static const int32 kSensorLogReset = 1 << 1;
+static const int32 kSensorLogTable = 1 << 2;
+static const int32 kSensorLogSmu = 1 << 3;
+static const int32 kSensorLogFirst = 1 << 4;
+static const int32 kSensorLogLegacy = 1 << 5;
+
+
+static bool
+amd_sensor_log_once(int32 bit)
+{
+	return (atomic_or(&sSensorLogged, bit) & bit) == 0;
+}
+
+
 static int
 amd_read_sensors(void* info, void* buffer)
 {
@@ -2596,10 +2616,47 @@ amd_read_sensors(void* info, void* buffer)
 		&& device->registers != 0 && device->registers_area >= 0;
 	uint64 tableMc = 0;
 	const volatile uint8* table = NULL;
+	const char* why = NULL;
 	amd_smu12_metrics metrics;
-	if (open && !resetting && r5_gfx9_sensor_table(&tableMc, &table)
-		&& r5_smu12_read_metrics(device, tableMc, table, &metrics,
-			sizeof(metrics))) {
+	bool haveTable = false;
+	bool smuOk = false;
+	if (!open) {
+		if (amd_sensor_log_once(kSensorLogNotOpen)) {
+			dprintf("radeon_hd: sensors: device not open (open %" B_PRId32
+				" init %s)\n", device->open_count,
+				strerror(device->init_status));
+		}
+	} else if (resetting) {
+		if (amd_sensor_log_once(kSensorLogReset))
+			dprintf("radeon_hd: sensors: skipped during a GPU reset\n");
+	} else {
+		haveTable = r5_gfx9_sensor_table(&tableMc, &table, &why);
+		if (!haveTable && !amd_legacy_temp(device->chipsetID)
+			&& amd_sensor_log_once(kSensorLogTable)) {
+			dprintf("radeon_hd: sensors: no SMU table: %s\n",
+				why != NULL ? why : "unknown");
+		}
+		if (haveTable) {
+			smuOk = r5_smu12_read_metrics(device, tableMc, table, &metrics,
+				sizeof(metrics));
+			if (!smuOk && amd_sensor_log_once(kSensorLogSmu)) {
+				dprintf("radeon_hd: sensors: SMU metrics read failed (table"
+					" mc 0x%" B_PRIx64 ")\n", tableMc);
+			}
+		}
+	}
+	if (smuOk) {
+		if (amd_sensor_log_once(kSensorLogFirst)) {
+			dprintf("radeon_hd: sensors: first SMU read: edge %u.%02u C, hot"
+				" spot %u.%02u C, gfx %u MHz, fclk %u MHz, load %u.%02u%%,"
+				" throttler 0x%x\n", metrics.GfxTemperature / 100,
+				metrics.GfxTemperature % 100, metrics.SocTemperature / 100,
+				metrics.SocTemperature % 100,
+				metrics.ClockFrequency[kSmu12ClockGfxclk],
+				metrics.ClockFrequency[kSmu12ClockFclk],
+				metrics.AverageGfxActivity / 100,
+				metrics.AverageGfxActivity % 100, metrics.ThrottlerStatus);
+		}
 		/* renoir_get_smu_metrics_data: edge is GfxTemperature, hot spot
 		 * SocTemperature; SCLK ClockFrequency[GFXCLK], MCLK [FCLK]. */
 		amd_sensor_add(&fresh, R5_GPU_SENSOR_TEMP_EDGE,
@@ -2615,10 +2672,12 @@ amd_read_sensors(void* info, void* buffer)
 		fresh.throttle = amd_smu12_throttle(metrics.ThrottlerStatus);
 		gfx = metrics.AverageGfxActivity;
 		video = metrics.AverageUvdActivity;
-	} else if (open && amd_legacy_temp(device->chipsetID)) {
+	} else if (open && !resetting && amd_legacy_temp(device->chipsetID)) {
 		int32 temp = radeon_thermal_query(*device);
 		if (temp != -1)
 			amd_sensor_add(&fresh, R5_GPU_SENSOR_TEMP_EDGE, temp);
+		else if (amd_sensor_log_once(kSensorLogLegacy))
+			dprintf("radeon_hd: sensors: legacy temperature read failed\n");
 	}
 	mutex_unlock(&gLock);
 	fresh.time = (uint64)now;

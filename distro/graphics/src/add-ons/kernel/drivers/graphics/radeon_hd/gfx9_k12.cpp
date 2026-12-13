@@ -2748,13 +2748,19 @@ r5_gfx9_kernel_start(radeon_info& info)
 	if (ok && sSensorTable == NULL) {
 		uint64 offset = 0;
 		uint8* cpu = NULL;
-		if (r5_gfx9_alloc_vram(4096, 4096, &offset, &cpu) == B_OK
-			&& cpu != NULL) {
+		status_t status = r5_gfx9_alloc_vram(4096, 4096, &offset, &cpu);
+		if (status == B_OK && cpu != NULL) {
 			memset(cpu, 0, 4096);
 			sSensorTableOffset = offset;
 			sSensorTable = cpu;
+			dprintf("radeon_hd: sensors: SMU table at vram 0x%" B_PRIx64 "\n",
+				offset);
+		} else {
+			dprintf("radeon_hd: sensors: no SMU table, vram %s\n",
+				status == B_OK ? "without a CPU view" : strerror(status));
 		}
-	}
+	} else if (!ok)
+		dprintf("radeon_hd: sensors: no SMU table, the start failed\n");
 }
 
 
@@ -2763,12 +2769,26 @@ r5_gfx9_kernel_start(radeon_info& info)
  * the kernel start. The caller holds the driver's lock with the device
  * open, so the registers stay mapped. */
 extern "C" bool
-r5_gfx9_sensor_table(uint64* mc, const volatile uint8** cpu)
+r5_gfx9_sensor_table(uint64* mc, const volatile uint8** cpu,
+	const char** why)
 {
-	if (mc == NULL || cpu == NULL || sSensorsStopped || !sGfx9Started
-		|| sSensorTable == NULL || sInfo == NULL || sInfo->registers == 0
+	const char* reason = NULL;
+	if (mc == NULL || cpu == NULL)
+		reason = "bad call";
+	else if (sSensorsStopped)
+		reason = "shutting down";
+	else if (!sGfx9Started)
+		reason = "no GFX9 kernel start";
+	else if (sSensorTable == NULL)
+		reason = "no SMU table";
+	else if (sInfo == NULL || sInfo->registers == 0
 		|| sInfo->registers_area < 0)
+		reason = "registers not mapped";
+	if (reason != NULL) {
+		if (why != NULL)
+			*why = reason;
 		return false;
+	}
 	uint32 location = kread(sInfo, gc_byte(mmMC_VM_FB_LOCATION_BASE));
 	*mc = r5_gfx9_fb_start(location) + sSensorTableOffset;
 	*cpu = sSensorTable;

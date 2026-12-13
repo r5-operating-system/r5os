@@ -176,7 +176,8 @@ private:
 			board's ACPI zones. For a GPU it also gives the clocks, the firmware's load, why it slows down, how
 			busy each engine is, how much memory it uses, and which programs use it. Reading needs no service and
 			no rights, and works in Safe mode. A sensor that is not there is not in the list, so a program shows
-			no line for it instead of a 0.</p>
+			no line for it instead of a 0. A temperature below -40 °C or above 150 °C counts as no
+			reading.</p>
 			<div class="member"><div class="sig">BSensorRoster();<br>status_t InitCheck() const;</div>
 				<p>The roster takes the list of sensors and GPUs when it is made and keeps their devices open, so a
 				graph that reads every second does not search again. Make it once per window.</p></div>

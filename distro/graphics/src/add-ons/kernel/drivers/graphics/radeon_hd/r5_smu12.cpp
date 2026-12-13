@@ -224,16 +224,40 @@ smu12_mode2_reset(radeon_info* info, uint32* before, uint32* after)
 static bool
 smu_send(radeon_info* info, uint32 message, uint32 parameter)
 {
+	/* One syslog line per message and boot when it fails (the messages are
+	 * 0x1A to 0x1C), so a failing step shows without a line per read. */
+	static uint32 sLogged = 0;
+	uint32 bit = 1u << (message & 31);
 	uint32 resp = smu_byte(kSmnC2pMsg90);
 	if (!smu_fits(info, smu_byte(kSmnC2pMsg66))
-		|| !smu_fits(info, smu_byte(kSmnC2pMsg82)) || !smu_fits(info, resp))
+		|| !smu_fits(info, smu_byte(kSmnC2pMsg82)) || !smu_fits(info, resp)) {
+		if ((sLogged & bit) == 0) {
+			sLogged |= bit;
+			dprintf("radeon_hd: sensors: SMU message 0x%" B_PRIx32 ": mailbox"
+				" outside the register window\n", message);
+		}
 		return false;
-	if (smu_poll(info) == kRespNone)
+	}
+	uint32 before = smu_poll(info);
+	if (before == kRespNone) {
+		if ((sLogged & bit) == 0) {
+			sLogged |= bit;
+			dprintf("radeon_hd: sensors: SMU message 0x%" B_PRIx32 " not sent:"
+				" the previous one has no answer\n", message);
+		}
 		return false;
+	}
 	smu_write(info, resp, 0);
 	smu_write(info, smu_byte(kSmnC2pMsg82), parameter);
 	smu_write(info, smu_byte(kSmnC2pMsg66), message);
-	return smu_poll(info) == kRespOk;
+	uint32 answer = smu_poll(info);
+	if (answer != kRespOk && (sLogged & bit) == 0) {
+		sLogged |= bit;
+		dprintf("radeon_hd: sensors: SMU message 0x%" B_PRIx32 " parameter"
+			" 0x%" B_PRIx32 " answered 0x%" B_PRIx32 "\n", message, parameter,
+			answer);
+	}
+	return answer == kRespOk;
 }
 
 

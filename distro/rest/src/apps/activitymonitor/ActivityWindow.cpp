@@ -31,8 +31,12 @@
 #include <ChromeView.h>
 #include <GridLayout.h>
 #include <ObjectList.h>
+#include <SensorRoster.h>
+#include <String.h>
 #include <StringView.h>
 #include <WindowEffects.h>
+#include <string.h>
+#include <syslog.h>
 // SPDX-SnippetEnd
 
 #include "ActivityMonitor.h"
@@ -97,6 +101,12 @@ ActivityWindow::ActivityWindow()
 	}
 	if (count == 0)
 		_AddFirstViews();
+	else {
+		// One line per start: the graphs came from the settings file, so
+		// a GPU found later gets no card of its own (Add graph adds it).
+		syslog(LOG_INFO, "ActivityMonitor: %" B_PRId32 " graphs from the"
+			" settings\n", count);
+	}
 
 	if (!savedFrame) {
 		// The first window follows the font size (Haiku #17915): two
@@ -525,6 +535,42 @@ ActivityWindow::_Rows(int32 cards) const
 void
 ActivityWindow::_AddFirstViews()
 {
+	// One line per first start: what the Power Kit found, so a missing GPU
+	// card can be told apart from a GPU the roster does not see.
+	{
+		BSensorRoster roster;
+		int32 temperatures = 0;
+		int32 gpuSensors = 0;
+		for (int32 i = 0; i < roster.CountSensors(); i++) {
+			r5_sensor_info info;
+			if (roster.GetSensorInfo(i, &info) != B_OK)
+				continue;
+			if (info.source == B_SENSOR_SOURCE_GPU)
+				gpuSensors++;
+			if (info.kind == B_SENSOR_TEMPERATURE
+				|| info.kind == B_SENSOR_TEMPERATURE_HOT_SPOT
+				|| info.kind == B_SENSOR_TEMPERATURE_MEMORY)
+				temperatures++;
+		}
+		BString gpus;
+		for (int32 gpu = 0; gpu < roster.CountGPUs(); gpu++) {
+			r5_gpu_activity_info activity;
+			status_t status = roster.GetGPUActivity(gpu, &activity);
+			gpus << " [" << gpu << ": ";
+			if (status != B_OK)
+				gpus << strerror(status);
+			else {
+				gpus << activity.node << " flags " << activity.flags
+					<< " engines " << activity.engine_count;
+			}
+			gpus << "]";
+		}
+		syslog(LOG_INFO, "ActivityMonitor: first start, %" B_PRId32
+			" sensors (%" B_PRId32 " GPU, %" B_PRId32 " temperatures), %"
+			B_PRId32 " GPUs%s\n", roster.CountSensors(), gpuSensors,
+			temperatures, roster.CountGPUs(), gpus.String());
+	}
+
 	// Memory, processor and network, as Haiku's own first views.
 	_AddDefaultView();
 	_AddDefaultView();
