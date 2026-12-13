@@ -60,14 +60,14 @@
 using namespace BAppearanceKit;
 
 
-static const uint32 kMsgStatus = 'suSt';
-static const uint32 kMsgTab = 'suTb';
-static const uint32 kMsgCheckNow = 'suCk';
-static const uint32 kMsgInstall = 'suIn';
-static const uint32 kMsgChannel = 'suCh';
-static const uint32 kMsgStateSelected = 'suSs';
-static const uint32 kMsgGoBack = 'suGb';
-static const uint32 kMsgGoBackAnswer = 'suGa';
+static const uint32 kMsgUpdateStatus = 'suSt';
+static const uint32 kMsgUpdateTab = 'suTb';
+static const uint32 kMsgUpdateCheckNow = 'suCk';
+static const uint32 kMsgUpdateInstall = 'suIn';
+static const uint32 kMsgUpdateChannel = 'suCh';
+static const uint32 kMsgUpdateStateSelected = 'suSs';
+static const uint32 kMsgUpdateGoBack = 'suGb';
+static const uint32 kMsgUpdateGoBackAnswer = 'suGa';
 
 static const bigtime_t kPollInterval = 2000000;
 static const int32 kHistoryEvery = 5;
@@ -141,7 +141,7 @@ poll_thread(void* cookie)
 	PollData* data = static_cast<PollData*>(cookie);
 	int32 polls = 0;
 	while (true) {
-		BMessage update(kMsgStatus);
+		BMessage update(kMsgUpdateStatus);
 		BMessage status;
 		status_t error = r5_update_get_status(&status);
 		update.AddInt32("error", error);
@@ -238,7 +238,7 @@ SoftwareUpdateView::SoftwareUpdateView(SettingsContext* context)
 	fChannel->SetExplicitMinSize(BSize(px(120), B_SIZE_UNSET));
 	fLastCheck = new BStringView("last check", "");
 	fTestChannel = new BCheckBox("test channel",
-		B_TRANSLATE("Test channel"), new BMessage(kMsgChannel));
+		B_TRANSLATE("Test channel"), new BMessage(kMsgUpdateChannel));
 
 	BCard* summary = new BCard("summary", B_CARD_PANEL);
 	BLayoutBuilder::Group<>(summary, B_VERTICAL, 0)
@@ -254,7 +254,7 @@ SoftwareUpdateView::SoftwareUpdateView(SettingsContext* context)
 			.SetColumnWeight(1, 1.0f)
 		.End();
 
-	fTabs = new BSegmentedControl("tabs", new BMessage(kMsgTab));
+	fTabs = new BSegmentedControl("tabs", new BMessage(kMsgUpdateTab));
 	fTabs->AddSegment(B_TRANSLATE("Available"));
 	fTabs->AddSegment(B_TRANSLATE("Installed"));
 	fTabs->SetEqualWidths(true);
@@ -269,9 +269,9 @@ SoftwareUpdateView::SoftwareUpdateView(SettingsContext* context)
 		fPackages, 0, false, true);
 	packagesScroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, px(90)));
 	fCheckNow = new BButton("check now", B_TRANSLATE("Check now"),
-		new BMessage(kMsgCheckNow));
+		new BMessage(kMsgUpdateCheckNow));
 	fInstall = new BAccentButton("install", B_TRANSLATE("Install and restart"),
-		new BMessage(kMsgInstall));
+		new BMessage(kMsgUpdateInstall));
 
 	BGroupView* available = new BGroupView(B_VERTICAL, px(8));
 	BLayoutBuilder::Group<>(available)
@@ -286,12 +286,12 @@ SoftwareUpdateView::SoftwareUpdateView(SettingsContext* context)
 
 	// Installed: the earlier states.
 	fStates = new BListView("states", B_SINGLE_SELECTION_LIST);
-	fStates->SetSelectionMessage(new BMessage(kMsgStateSelected));
+	fStates->SetSelectionMessage(new BMessage(kMsgUpdateStateSelected));
 	BScrollView* statesScroll = new BScrollView("states scroll", fStates, 0,
 		false, true);
 	statesScroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, px(90)));
 	fGoBack = new BButton("go back", B_TRANSLATE("Go back…"),
-		new BMessage(kMsgGoBack));
+		new BMessage(kMsgUpdateGoBack));
 
 	BGroupView* installed = new BGroupView(B_VERTICAL, px(8));
 	BLayoutBuilder::Group<>(installed)
@@ -401,7 +401,7 @@ void
 SoftwareUpdateView::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
-		case kMsgStatus:
+		case kMsgUpdateStatus:
 			_ShowStatus(*message);
 			break;
 
@@ -410,31 +410,31 @@ SoftwareUpdateView::MessageReceived(BMessage* message)
 			_UpdateControls();
 			break;
 
-		case kMsgTab:
+		case kMsgUpdateTab:
 			fPages->SetVisibleItem(fTabs->Value());
 			break;
 
-		case kMsgCheckNow:
+		case kMsgUpdateCheckNow:
 			_Report(r5_update_check_now());
 			_Poke(false);
 			break;
 
-		case kMsgInstall:
+		case kMsgUpdateInstall:
 			_Report(r5_update_install());
 			_Poke(false);
 			break;
 
-		case kMsgChannel:
+		case kMsgUpdateChannel:
 			_Report(r5_update_set_channel(
 				fTestChannel->Value() == B_CONTROL_ON));
 			_Poke(false);
 			break;
 
-		case kMsgStateSelected:
+		case kMsgUpdateStateSelected:
 			_UpdateControls();
 			break;
 
-		case kMsgGoBack:
+		case kMsgUpdateGoBack:
 		{
 			BString when;
 			BString state = _SelectedState(&when);
@@ -448,13 +448,13 @@ SoftwareUpdateView::MessageReceived(BMessage* message)
 				B_TRANSLATE("Go back and restart"), B_TRANSLATE("Cancel"),
 				NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 			alert->SetShortcut(1, B_ESCAPE);
-			BMessage* answer = new BMessage(kMsgGoBackAnswer);
+			BMessage* answer = new BMessage(kMsgUpdateGoBackAnswer);
 			answer->AddString("state", state);
 			alert->Go(new BInvoker(answer, this));
 			break;
 		}
 
-		case kMsgGoBackAnswer:
+		case kMsgUpdateGoBackAnswer:
 		{
 			int32 which = message->GetInt32("which", 1);
 			const char* state = message->GetString("state", NULL);
