@@ -37,10 +37,15 @@ info() { result "$1 INFO $2"; }
 hh() { timeout 5 /bin/hey "$@"; }
 P=/boot/home/users/user/ui_probe
 chmod +x $P 2> /dev/null
-# shown: how many Deskbar windows are on screen; the list goes to notes
+# shown: how many Deskbar windows are on screen. The notes get all of
+# Deskbar's windows, hidden ones too, and its menu tracking threads (a
+# "menu_tracking" thread that stays after a close means the menu bar still
+# tracks, and StartMenuBar() does nothing).
 shown() {
-	timeout 10 $P windows $DB > "$out/3270-windows.txt" 2>&1
+	timeout 10 $P windows $DB all > "$out/3270-windows.txt" 2>&1
 	sed 's/^/3270 '"$1"': /' "$out/3270-windows.txt" >> "$out/notes.txt"
+	t=$(ps -a Deskbar 2> /dev/null | grep -c menu_tracking)
+	echo "3270 $1: menu_tracking threads $t" >> "$out/notes.txt"
 	sed -n 's/^visible \([0-9]*\)$/\1/p' "$out/3270-windows.txt"
 }
 
@@ -103,6 +108,16 @@ if [ -n "$third" ] && [ "$third" -gt "$closed" ]; then
 	pass 3270 "the menu key opens the menu again after closing it ($third windows)"
 else
 	fail 3270 "the menu key did not open the menu a third time ($third windows)"
+	# for the cause: later, and once more
+	sleep 5
+	late=$(shown "third press, 5 s later")
+	info 3270 "5 s after the third press: $late windows"
+	say "key $code"
+	sleep 3
+	fourth=$(shown "fourth press")
+	shot 3270-5-fourth-press
+	info 3270 "after a fourth press: $fourth windows"
+	ps -a Deskbar > "$out/3270-deskbar-threads.txt" 2>&1
 fi
 say "key esc"
 sleep 2

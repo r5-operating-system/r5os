@@ -10,6 +10,9 @@
  *                              application that is on screen, and then
  *                              "visible <n>"; menu windows count too
  *                              (hey's "count Window" leaves them out)
+ *   ui_probe windows SIGNATURE all
+ *                              the same, and its hidden windows too, each
+ *                              with its show/hide level ("hidden <n>")
  *
  * Used by scripts/keymap-numlock-guest.sh, scripts/lock-key-repeat-guest.sh
  * and scripts/deskbar-menu-key-guest.sh.
@@ -28,7 +31,7 @@
 
 
 static int
-list_windows(const char* signature)
+list_windows(const char* signature, bool all)
 {
 	BApplication app("application/x-vnd.R5-ui-probe");
 
@@ -50,11 +53,14 @@ list_windows(const char* signature)
 		client_window_info* window = get_window_info(tokens[i]);
 		if (window == NULL)
 			continue;
-		if (window->show_hide_level <= 0 && !window->is_mini) {
+		bool shown = window->show_hide_level <= 0 && !window->is_mini;
+		if (shown)
 			visible++;
-			printf("window %" B_PRId32 " feel %" B_PRIu32 " frame %" B_PRId32
-				",%" B_PRId32 ",%" B_PRId32 ",%" B_PRId32 " %s\n",
-				window->server_token, window->feel, window->window_left,
+		if (shown || all) {
+			printf("%s %" B_PRId32 " level %" B_PRId32 " feel %" B_PRIu32
+				" frame %" B_PRId32 ",%" B_PRId32 ",%" B_PRId32 ",%" B_PRId32
+				" %s\n", shown ? "window" : "hidden", window->server_token,
+				window->show_hide_level, window->feel, window->window_left,
 				window->window_top, window->window_right,
 				window->window_bottom, window->name);
 		}
@@ -75,8 +81,12 @@ main(int argc, char** argv)
 		return 0;
 	}
 	if (argc == 3 && strcmp(argv[1], "windows") == 0)
-		return list_windows(argv[2]);
+		return list_windows(argv[2], false);
+	if (argc == 4 && strcmp(argv[1], "windows") == 0
+		&& strcmp(argv[3], "all") == 0) {
+		return list_windows(argv[2], true);
+	}
 
-	fprintf(stderr, "usage: ui_probe modifiers | windows SIGNATURE\n");
+	fprintf(stderr, "usage: ui_probe modifiers | windows SIGNATURE [all]\n");
 	return 1;
 }
