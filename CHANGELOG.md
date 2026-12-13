@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Deskbar: pressing the menu key again closes the Deskbar menu (#3270)
+
+- Problem: Haiku ticket 18783. The menu key (the key with the list on it) opened the Deskbar menu, but pressing it again left the menu open; only Escape or a click closed it.
+- Change: `TBarWindow::ShowDeskbarMenu()` in `distro/desktop/src/apps/deskbar/BarWindow.cpp` (MIT SPDX snippet): when the Deskbar menu is already open, the key sends Escape to that menu's window, so it closes the same way as with Escape.
+- Check: `scripts/deskbar-menu-key-guest.sh` for `scripts/qemu-tracker-cleanup.py` presses the key three times with QEMU's keyboard and counts the shown Deskbar windows with hey: open, closed, open again.
+- Limits: not checked with a submenu open; the key then does what one Escape does there.
+- Tested: not built (lead builds).
+
 ## 2026-12-13 - Tests: drive mouse and keys in the QEMU checks
 
 - **Problem:** after `scripts/haiku-fixes-guest.sh` (#5389), seven Haiku ticket fixes were still checked by hand (#5371, #5377, #5380, #5381, #5385, #5386, #5388) because they need a drag, a pointer focus mode or a filled-in field, and the #5383 shot ("line 1, column 79") did not tell the old line count from the new one.
