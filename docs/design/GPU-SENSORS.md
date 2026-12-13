@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 # GPU sensors: one way to read GPU temperatures on every card
 
-Design, 13 Dec 2026. Nothing in it is built yet. GitHub: #4716. The owner answers the open questions at the end before any code is written.
+Design, 13 Dec 2026. Nothing in it is built yet. GitHub: #4716. The owner answered every design question on 13 Dec 2026 (table below); the implementation follows those answers.
 
 ## In plain words
 
@@ -22,7 +22,19 @@ What a card can report differs:
 
 | # | Question | Decision | By |
 |---|---|---|---|
-| — | (filled in when the owner answers the questions at the end) | | |
+| 1 | Where the sensor node lives | `/dev/sensors/gpu/<driver>/<n>`, outside `/dev/gpu`; room for `/dev/sensors/cpu/...` later | Owner, 13 Dec 2026 |
+| 2 | GPU only, or CPU too | **One call for every temperature:** GPU from the new node, CPU and ACPI zones from Haiku's existing thermal drivers, all in milli-°C | Owner, 13 Dec 2026 |
+| 3 | Which library | `libr5power.so`, next to `BPowerRoster` | Owner, 13 Dec 2026 |
+| 4 | With `gpu false` or in Safe mode | Sensors stay readable where reading is only a table request after a finished start; their own switch `gpu_sensors false` turns them off | Owner, 13 Dec 2026 |
+| 5 | How fresh a reading is | 250 ms: the backend asks the hardware at most once per 250 ms, however many programs read | Owner, 13 Dec 2026 |
+| 6 | Where it shows | Information: in the graphics line's detail, no new row. ActivityMonitor: a GPU line only when the card has a sensor | Owner, 13 Dec 2026 |
+| 7 | The X1 (Intel built-in graphics) | No GPU temperature, as Linux. The CPU line shows the chip's heat | Owner, 13 Dec 2026 |
+| 8 | A class now? | **Yes, in the first round:** `BSensorRoster` with watch messages, built on the C call | Owner, 13 Dec 2026 |
+| 8b | Who watches | The power service: it reads the sensors (it already does the thermal trips) and sends a `BMessage` to every watcher, as `BPowerRoster` does. One reader for the whole system | Owner, 13 Dec 2026 |
+| 9 | Names the user sees | "GPU" (edge), "GPU hot spot" (junction), "GPU memory" (memory), by meaning, the same on every card | Owner, 13 Dec 2026 |
+| 10 | Clocks and load | **In the first round too:** the AMD GFX clock, memory clock and GPU load from the same SMU table, next to the temperatures and the throttle field | Owner, 13 Dec 2026 |
+
+Mockups of what the owner chose for question 6 and 9 are under "Where it shows" below.
 
 ## What exists (inventory, 13 Dec 2026)
 
@@ -61,10 +73,11 @@ It is answered on the sensor node and on the render node (the render node only b
 #define R5_GPU_SENSOR_TEMP_EDGE       1u  /* milli-°C; APU: the GFX value */
 #define R5_GPU_SENSOR_TEMP_JUNCTION   2u  /* milli-°C; hottest point; APU: SoC */
 #define R5_GPU_SENSOR_TEMP_MEMORY     3u  /* milli-°C; discrete cards */
-/* Room, not filled in the first round: */
+/* Filled on AMD SMU v12 in the first round (decision 10): */
 #define R5_GPU_SENSOR_CLOCK_GFX       4u  /* kHz, current */
 #define R5_GPU_SENSOR_CLOCK_MEMORY    5u  /* kHz, current */
 #define R5_GPU_SENSOR_LOAD_GFX        6u  /* per mille, 0..1000 */
+/* Room, not filled in the first round: */
 #define R5_GPU_SENSOR_POWER           7u  /* milliwatt */
 #define R5_GPU_SENSOR_FAN             8u  /* rpm */
 
@@ -100,21 +113,21 @@ A sensor the card does not have is left out, not reported as 0. `count` 0 is a v
 
 - `r5_gpu_backend_ops` gets `int (*read_sensors)(void* info, void* buffer, size_t length)` at the end. A null entry (NVIDIA, a chip without sensors) gives `count` 0.
 - The core checks `size` and `version`, copies to and from user memory (SMAP rules, `user_memcpy`), and calls the backend. It holds no GPU lock for this; the backend takes the lock its hardware needs (on AMD the SMU lock in `r5_smu12.cpp`).
-- **One reading for everybody.** As Linux does in `smu_cmn_get_metrics_table()`, the backend keeps the last table and its time, and asks the hardware again only when it is older than a fixed interval (question 5). Ten programs that read at once cost one SMU message.
+- **One reading for everybody.** As Linux does in `smu_cmn_get_metrics_table()`, the backend keeps the last table and its time, and asks the hardware again only when it is older than 250 ms (decision 5; Linux uses 1 ms). Ten programs that read at once cost one SMU message.
 - **Throttle line.** When `throttle` changes from 0 to non-zero, the backend writes one syslog line (`radeon_hd: gpu throttled: thermal`), and one when it returns to 0. That is step 2 of #4716.
 
 ### The sensor node
 
-- Path (question 1, recommended): `/dev/sensors/gpu/<driver>/<n>`, for example `/dev/sensors/gpu/radeon_hd/0`. Outside `/dev/gpu`, so Mesa and the DRM library never see it; room for `/dev/sensors/cpu/...` later.
+- Path (decision 1): `/dev/sensors/gpu/<driver>/<n>`, for example `/dev/sensors/gpu/radeon_hd/0`. Outside `/dev/gpu`, so Mesa and the DRM library never see it; room for `/dev/sensors/cpu/...` later.
 - Published by the vendor driver at the same point as its display device, also when the render node is not. Opened read-only. Mode 0444: reading a temperature needs no rights.
 - Hooks in the core (`r5_gpu_sensor_hooks`): `open` (no allocation), `ioctl` (`GET_INFO` common part with `vendor_block_size` 0, `GET_SENSORS`), `close`, `free`.
-- `gpu false`, Safe mode: see question 4.
+- `gpu false`, Safe mode (decision 4): the node stays, as long as reading is only a table request after a start that finished (on AMD: the SMU was up before R5 started, as on every APU). `gpu_sensors false` in the vendor's driver settings turns the node off. Where reading would need the GPU start itself, the node is not published while the GPU is off.
 
 ## Per vendor
 
 ### AMD (`radeon_hd`)
 
-- **SMU v12 (Renoir, Cezanne, Barcelo):** the metrics table through the SMU mailbox and `TransferTableSmu2Dram`, into a buffer the SMU can reach (existing VRAM/GART helpers), with `r5_smu12.cpp`'s lock, so nothing races the GPU start. Edge = `GfxTemperature`, junction = `SocTemperature`, both × 10 for milli-°C; `ThrottlerStatus` mapped to the four groups as Linux maps it. **Reference first:** every SMU message and the table transfer compared against the Linux trace of the test hardware (`generated/linux-live/out/trace.txt`, `docs/HARDWARE-BRINGUP.md`) before the first boot, as #4716 says. The PSP and SMU order of the GFX9 contracts does not change: the reading happens only after the start finished, never inside it.
+- **SMU v12 (Renoir, Cezanne, Barcelo):** the metrics table through the SMU mailbox and `TransferTableSmu2Dram`, into a buffer the SMU can reach (existing VRAM/GART helpers), with `r5_smu12.cpp`'s lock, so nothing races the GPU start. Edge = `GfxTemperature`, junction = `SocTemperature`, both × 10 for milli-°C; `ThrottlerStatus` mapped to the four groups as Linux maps it. From the same table (decision 10), as `renoir_read_sensor()` reads them: the GFX clock (`AMDGPU_PP_SENSOR_GFX_SCLK`), the memory clock (`AMDGPU_PP_SENSOR_GFX_MCLK`) and the GPU load (`AMDGPU_PP_SENSOR_GPU_LOAD`), each converted to the kind's unit; the exact fields and scale come from `renoir_get_smu_metrics_data()` in the implementation round. **Reference first:** every SMU message and the table transfer compared against the Linux trace of the test hardware (`generated/linux-live/out/trace.txt`, `docs/HARDWARE-BRINGUP.md`) before the first boot, as #4716 says. The PSP and SMU order of the GFX9 contracts does not change: the reading happens only after the start finished, never inside it.
 - **Older chips (Evergreen to Southern Islands):** the existing `radeon_thermal_query()` registers, as edge.
 - **Other DCN chips:** `count` 0 until each family gets its own table, chosen through the existing device table. They never touch the legacy register.
 - **Discrete cards later:** edge, junction and memory from their own SMU table. The kinds are already there.
@@ -128,7 +141,7 @@ Checked against Linux v6.18 i915 on 13 Dec 2026:
 - **The current clock is one register,** for later: `GEN6_RPSTAT1` (`0xA01C`), field `GEN9_CAGF_MASK` (bits 31:23) on version 9 to 11 (`intel_rps_get_cagf()`), in units of 50/3 MHz. It needs forcewake, and R5 does not run RPS yet (I2b: the GPU runs at its boot clock), so it shows a fixed number until power management (step I6) exists.
 - **What the X1 already has:** `pch_thermal` knows the X1's PCH (`0x02f9`), and ACPI zones through `acpi_thermal`. Neither is the GPU. Haiku has no driver for the Intel package temperature (no `coretemp`).
 
-So the Intel backend in the first round is empty (`read_sensors` null, `count` 0). That fits the brief's rule "the Intel backend only if it is a few registers": for a temperature there is no register. Question 7 asks what the X1 shows instead.
+So the Intel backend in the first round is empty (`read_sensors` null, `count` 0). That fits the brief's rule "the Intel backend only if it is a few registers": for a temperature there is no register. The X1 shows no GPU temperature; its CPU line shows the chip's heat (decision 7), from `pch_thermal` and the ACPI zones until an Intel package-temperature driver exists.
 
 ### NVIDIA (for example an RTX card)
 
@@ -164,23 +177,73 @@ status_t _r5_get_next_sensor_info(int32* cookie, r5_sensor_info* info,
 ```
 
 - `B_OK` per sensor, `B_BAD_VALUE` when there are no more (as `get_next_team_info()`). The `size` argument keeps old callers working when the struct grows, as Haiku's `_get_next_team_info()` does.
-- It walks `/dev/sensors/gpu/*/*` with `GET_SENSORS`, and (question 2) `/dev/power/amd_thermal`, `pch_thermal` and `acpi_thermal` with their existing `drvOpGetThermalType`, converted to milli-°C. The labels are translated with `B_TRANSLATE` in the program, not in the library: the library gives a fixed English label and the kind.
-- **No class in the first round.** A class (`BSensorRoster` in a kit namespace, with `StartWatching()`) is only needed when a program must be told about a throttle without polling. Nothing needs that yet (question 8).
+- It walks `/dev/sensors/gpu/*/*` with `GET_SENSORS`, and (decision 2) `/dev/power/amd_thermal`, `pch_thermal` and `acpi_thermal` with their existing `drvOpGetThermalType`, converted to milli-°C. The labels are translated with `B_TRANSLATE` in the program, not in the library: the library gives a fixed English label and the kind.
+### The class: `BSensorRoster` (decision 8)
+
+In `libr5power.so`, header `<SensorRoster.h>` next to `<PowerRoster.h>`, in the same shape as `BPowerRoster` (no namespace, as that class; private data pointer and `_reserved[8]`; new calls at the end). It is built on the C call:
+
+```cpp
+const uint32 kMsgSensorChanged = 'r5sn';
+
+enum sensor_change {
+	B_SENSOR_THROTTLE_CHANGED	= 1,	// int32 "index", uint32 "throttle"
+	B_SENSOR_LIST_CHANGED		= 2		// a GPU or zone came or went
+};
+
+class BSensorRoster {
+public:
+								BSensorRoster();
+								~BSensorRoster();
+			status_t			InitCheck() const;
+
+			int32				CountSensors() const;
+			status_t			GetSensorInfo(int32 index,
+									r5_sensor_info* info) const;
+
+	// Changes reach the target as kMsgSensorChanged. A program never polls.
+	static	status_t			StartWatching(BMessenger target);
+	static	status_t			StopWatching(BMessenger target);
+};
+```
+
+- **Reading** needs no service and no rights: `GetSensorInfo()` reads the devices through the C call, so it also works in Safe mode.
+- **Watching** goes through the power service (decision 8b), as `BPowerRoster::StartWatching()` does: the service reads the sensors once a second (it does the thermal trips anyway), and sends `kMsgSensorChanged` when a throttle starts or ends, or a sensor comes or goes. It does not send a message for every new temperature: a graph that wants the value reads it, as ActivityMonitor does. Without the service, `StartWatching()` returns `B_NO_INIT`, as `BPowerRoster::GetSettings()` does.
+- The throttle log line stays in the kernel; the message is for programs (later: a notification or a Deskbar sign).
 
 ### ActivityMonitor
 
 - No new kind of line: Haiku's `ThermalDataSource` ("Temperature", °C) stays and becomes one line per sensor, the way `CPUUsageDataSource` makes one line per CPU (`CopyForCPU()`). Its label is the sensor's label ("GPU", "GPU hot spot", "CPU", or the ACPI zone's name as today).
 - `SystemInfoHandler` reads the values with `r5_get_next_sensor_info()` instead of parsing `/dev/power/acpi_thermal/0`'s text. The ACPI zone line keeps working as it does now. The files are copied into `distro/rest` (Haiku header kept, R5 parts in SPDX snippets).
-- A GPU line is offered only when a GPU sensor exists (question 6).
+- A GPU line is offered only when a GPU sensor exists (decision 6). With decision 10, two more lines on AMD: "GPU clock" (MHz, like `CPUFrequencyDataSource`) and "GPU load" (percent, like `CPUUsageDataSource`).
 
 ### Settings › Information
 
-- The graphics line gets the temperature in its detail, for example "Hardware accelerated · 48 °C". No new row, so the page still fits 1030 × 610 without a scrollbar (question 6).
+- The graphics line gets the temperature in its detail, for example "Hardware accelerated · 48 °C". No new row, so the page still fits 1030 × 610 without a scrollbar (decision 6). Without a GPU sensor the detail stays as it is today.
 - `graphics_detail()` then reads `GET_INFO` from the sensor node, so the page no longer opens the render node read-write (finding 1). The layout, order and descriptions stay as `AGENTS.md` fixes them.
 
 ### Deskbar (later)
 
 A Deskbar replicant only after the call has shipped and been checked on hardware; not part of this design's first round.
+
+### Where it shows (mockups of decisions 6 and 9)
+
+```
+Settings › Information
+┌──────────────────────────────────────────┐
+│ Graphics    AMD Radeon Graphics          │
+│             Hardware accelerated · 48 °C │
+│ Display     1920 × 1080                  │
+└──────────────────────────────────────────┘
+
+ActivityMonitor, lines (AMD APU)
+  ☑ Temperature (ACPI zone)   41 °C
+  ☑ CPU                       55 °C
+  ☑ GPU                       48 °C
+  ☐ GPU hot spot              52 °C
+  ☐ GPU clock                 1600 MHz
+  ☐ GPU load                  37 %
+A computer without a GPU sensor (the X1, QEMU) has no GPU lines.
+```
 
 ## What does not change
 
@@ -193,11 +256,13 @@ A Deskbar replicant only after the call has shipped and been checked on hardware
 
 1. `r5_gpu.h` (`+ 35`, structs, minor 1), the core's sensor hooks and `read_sensors` entry, the sensor node in `radeon_hd`.
 2. AMD SMU v12 backend, reference first against the Linux trace, all differences in one change.
-3. The user call in the chosen library; `docs/LIBR5.md`, R5Book, `docs/GPU-ARCHITECTURE.md` (calls table).
-4. ActivityMonitor and the Information page.
+3. The C call and `BSensorRoster` in `libr5power.so`; the watch path in the power service; `docs/LIBR5.md`, R5Book (`power-kit.html`), `docs/GPU-ARCHITECTURE.md` (calls table), `docs/POWER.md` (the temperature row).
+4. ActivityMonitor (temperature, clock and load lines) and the Information page.
 5. Tests: QEMU (no AMD GPU) shows no GPU sensor and nothing breaks; one boot on the test hardware shows a plausible GPU value next to Linux's `sensors` on the same machine, and a throttle line under load if the chip throttles. Intel and NVIDIA have nothing to test for the temperature.
 
-## Open questions for the owner
+## The questions as they were asked
+
+All answered by the owner on 13 Dec 2026; the answers are the decisions table at the top. The recommended option was chosen everywhere except 8 (the class comes in the first round) and 10 (clocks and load come in the first round).
 
 1. **Where the sensor node lives.** (a) `/dev/sensors/gpu/<driver>/<n>` (recommended: outside `/dev/gpu`, room for CPU later); (b) `/dev/power/<driver>_gpu/<n>`, next to Haiku's thermal drivers; (c) only the render node (cheapest, but costs a page table per read and is absent on most machines).
 2. **GPU only, or CPU too.** (a) One call for every temperature: GPU from the new node, CPU and ACPI zones from Haiku's existing drivers (recommended: ActivityMonitor shows CPU and GPU side by side, as #4716 asks); (b) GPU only now, CPU in its own issue.
