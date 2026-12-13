@@ -1072,19 +1072,19 @@ CalcView::SetKeypadMode(uint8 mode)
 			else if (height > kMaximumHeightScientific)
 				height = kMaximumHeightScientific;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The view follows the window; resize the window, not only the
+			// view inside it.
 			if (width != fWidth || height != fHeight) {
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-				// SPDX-License-Identifier: MIT
-				// The view follows the window; resize the window, not only
-				// the view inside it.
 				if (resizeWindow)
 					window->ResizeTo(width, height);
 				else
 					ResizeTo(width, height);
-				// SPDX-SnippetEnd
 			} else
 				Invalidate();
+			// SPDX-SnippetEnd
 
 			break;
 		}
@@ -1114,19 +1114,19 @@ CalcView::SetKeypadMode(uint8 mode)
 			else if (height > kMaximumHeightBasic)
 				height = kMaximumHeightBasic;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The view follows the window; resize the window, not only the
+			// view inside it.
 			if (width != fWidth || height != fHeight) {
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-				// SPDX-License-Identifier: MIT
-				// The view follows the window; resize the window, not only
-				// the view inside it.
 				if (resizeWindow)
 					window->ResizeTo(width, height);
 				else
 					ResizeTo(width, height);
-				// SPDX-SnippetEnd
 			} else
 				Invalidate();
+			// SPDX-SnippetEnd
 		}
 	}
 }
