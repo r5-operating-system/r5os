@@ -379,6 +379,52 @@ Correction (13 Dec 2026, while coding I7): the first version named `gpu_app_serv
 
 Stick: `boot-next i7` writes Intel boot 8 = boot 7 plus `gpu_compositor true` and `gpu_debug true` (app_server runs the compare set only with it). `check` wants the compositor and Skia on ANV, the compare set within the M12 tolerance and no GPU loss, and asks for a minute on the desktop.
 
+### Piece A: the whole kernel path against Linux 6.18 and the trace (13 Dec 2026, not built yet)
+
+**In plain words:** the owner asked for the whole Intel kernel driver to be checked against Linux, not only the part that broke. Every register write of the R5 path was put next to Linux 6.18 (`drivers/gpu/drm/i915`, tag v6.18) and the X1 trace, field by field. Most of it already matched. Nine things differed in a way that can matter; all nine are changed in one change. What still differs on purpose is listed with the reason.
+
+**The boot-64 hang, explained.** The syslog of X1 boot 64 shows `gpu hang ring gfx seq 520 after 10120 ms`. The request started about 31.07 s, right after a new 2 MiB GTT buffer was mapped (`R5 VM: area 'r5 gpu gtt' 2MB pages` at 31.065). In the dumps `ACTHD` moves at about 372 MB/s in a straight line (`0xb212a230` at 36.178, `0x213a439c` at 41.189): the engine is not stuck, it streams through memory full of zeros, which it reads as `MI_NOOP`. Counted back, that stream began about 18 MB from ANV's batch area (`0x7_3fbf0000`), so it began at the batch itself. `HEAD` `0x180` is just past the ring's own `MI_BATCH_BUFFER_START` (`IPEHR` `0x18800101` = `MI_BATCH_BUFFER_START_GEN8 | PPGTT`, the ring's packet at `0x174`), and `TAIL` `0x1d8` is the end of a one-batch request. `RING_FAULT` and `ESR` are 0 because a scratch page is a valid page of zeros. So the first-level batch read as zeros from its first dword: the GPU did not see the page that the CPU had just mapped. It is not a wait on a sync object (piece B). The kernel side that differs from Linux at exactly that point: R5 never flushed page-table writes out of the CPU cache (Linux flushes every one, LLC or not), and did not clear the TLB on unmap (Linux writes `GEN8_RTCR`). Both are fixed below. The other cause that fits the same dump is that the library never mapped the batch at that address; that is piece B's side. The new hang dump decides: it walks the PPGTT at `BBADDR` and `ACTHD` and prints the entries and the first dwords there.
+
+| # | Area | Linux 6.18 / trace | R5 before | Decision |
+|---|---|---|---|---|
+| 1 | PPGTT: CPU cache | Every table write is flushed: `fill_page_dma()` and `write_dma_entry()` (`gt/intel_gtt.c`, `gt/intel_ppgtt.c`) and the PTE loops of `gt/gen8_ppgtt.c` end in `drm_clflush_virt_range()`, also with `HAS_LLC` | Never flushed; the comment said i915 relies on the LLC (wrong) | **Changed:** `intel_gpu_flush_table()` (mfence, clflush per line, mfence) after the scratch page, every filled table, every PDE and every PTE, kernel chain too |
+| 2 | PPGTT: TLB on unmap | `mmio_invalidate_full()` (`gt/intel_tlb.c`): `GEN8_RTCR` `0x4260` = 1, wait for bit 0 to clear (4 ms), when the GT is awake; the trace writes `RTCR` and `BTCR` = 1 | `vm_flush` did nothing (only the request's PIPE_CONTROL invalidates) | **Changed:** `intel_vm_flush()` writes `RTCR` = 1 and waits, when awake (parked GT: nothing, as `with_intel_gt_pm_if_awake()`). `BTCR` not written: the blitter is not started (#5282) |
+| 3 | Forcewake ack | `fw_domain_wait_ack_with_fallback()` (WaRsForcewakeAddDelayForAck:skl,…,cfl): set/clear `FORCEWAKE_KERNEL_FALLBACK` (bit 15), up to 10 passes, `udelay(10 * pass)` | A missing ack was logged and ignored | **Changed:** the same fallback in `domain_get()`, for the first get and for every unpark; one log line when it runs |
+| 4 | Request: initial breadcrumb | `gen8_emit_init_breadcrumb()`: `MI_STORE_DWORD_IMM_GEN4 \| MI_USE_GGTT` of seqno − 1, `MI_NOOP`, `MI_ARB_CHECK`, after the invalidate and before the batches | None in a file request | **Changed:** the same six dwords; the value (low 32 bits of the sequence) goes to a "started" word per slot (byte `0x800` + slot × 8 of the fence page), so the 64-bit fence slot stays whole. A request is 6 dwords longer; the ring bound (static_assert) still holds (65 × 4 × 88 < 32 KiB) |
+| 5 | Execlists: tail that does not move | `execlists_update_context()`: `intel_ring_direction(ring, tail, prev) <= 0` → `CTX_DESC_FORCE_RESTORE` (WaIdleLiteRestore) | `FORCE_RESTORE` only on the first submit after a rebuild; a wrapped ring was lite-restored | **Changed:** force restore when the new tail is not past the tail in the image |
+| 6 | Kernel context priority | Kernel context descriptor `0xfffe651d` in the trace: `GEN12_CTX_PRIORITY_HIGH` (bit 10), set on Gen 9 render too (`I915_ENGINE_HAS_EU_PRIORITY`) | Normal (`0x31d`) | **Changed:** high (`0x51d`). File contexts stay normal (`0x…231d` in the trace) |
+| 7 | Reset with stop | Trace 133.543604 to 133.544723: full reset + CSB ×2 per engine; GuC `GDRST` `0x20`; per engine `MI_MODE` stop + CSB ×2; full reset; CSB ×2 per engine | Stop all, full reset, GuC, CSB | **Changed:** the trace's order (`intel_gpu_reset(gpu, true)`). The `HWSTAM` and error-register clear stays in front, as `intel_gt_handle_error()` clears them before a hang reset |
+| 8 | WAC6entrylatency:cfl | `cfl_init_clock_gating()`: `FBC_LLC_READ_CTRL` `0x9044` \|= bit 30; trace `0x400000ff` | Not written ("display") | **Changed:** in the GT list, read back ("GT workarounds: 8 of 8" plus the GTT ones). It is a GT power item (RC6 entry), not display |
+| 9 | RC6 | `gen9_rc6_enable()`: `GUC_MAX_IDLE_COUNT` `0xc3e4` = `0xa` after the engines' `RING_MAX_IDLE`, also without GuC; trace 133.547495 | Not written | **Changed:** written in `intel_gpu_power.cpp` (only with `intel_power`) |
+| 10 | Hang dump | i915 error capture: `ACTHD_UDW`, `BBADDR`/`_UDW`, `BBSTATE`, `DMA_FADD`/`_UDW`, `INSTPS`, `RING_MODE`, `HWS_PGA`, `PDP`, `EMR`, `ERROR_GEN6`, `DONE_REG`, `SC_INSTDONE`, fault TLB data, and the batch contents | Ring registers, `EXECLIST_STATUS`, CSB, ESR/EIR, fault | **Changed:** all of those, plus the space's fence, started word, emit and tail, and for `BBADDR` and `ACTHD` the PML4E/PDPE/PDE/PTE and the first eight dwords (or "scratch: reads zeros") |
+| 11 | Probe, MCR steering, GGTT PTE | `intel_uncore` init, `gen9_mcr` steering from the fuses, `gen8_ggtt_pte_encode()` | Same | Matches |
+| 12 | GT workarounds, GTT workarounds | `gen9_gt_workarounds_init()`, `cfl_gt_workarounds_init()`, `gtt_write_workarounds()`; trace values | Same values, read back | Matches |
+| 13 | Engine workarounds, whitelist | `rcs_engine_wa_init()`, `cfl_whitelist_build()` | Same six registers, same twelve slots | Matches |
+| 14 | Context workarounds | `gen9_ctx_workarounds_init()` (the debugfs list) | Same ten in one LRI | Matches |
+| 15 | MOCS, L3CC, PAT | `skl_mocs_table`, l3cc, `bdw_setup_private_ppat()`: `0x40e0` = `0x00030907`, `0x40e4` = `0x3b2b1b0b` | Same | Matches |
+| 16 | PPGTT entries | PDE `PPAT_CACHED_PDE` (index 0), data `PPAT_CACHED` (bit 7, index 4), scratch PTE read-only and uncached, scratch PDEs uncached | Same | Matches |
+| 17 | Context image | `gen9_rcs_offsets`, `CTX_CONTROL`, indirect context (`gen9_init_indirectctx_bb()`), PDP0 = PML4, `R_PWR_CLK_STATE` `0x80000088`, default image from the record-defaults context | Same (I3c) | Matches |
+| 18 | Engine start | `RING_IMR` `0xfffff6f7`, `HWSTAM`, `RING_MODE` execlists, `MI_MODE`, `HWS_PGA`, `EMR` | Same | Matches |
+| 19 | Flush and batch | `gen8_emit_flush_rcs()` with the Gen 9 null PIPE_CONTROL, `gen8_emit_bb_start()` (`BIT(8)` PPGTT), `gen8_emit_fini_breadcrumb_rcs()` with the preempt busywait and `gen8_emit_wa_tail()` | Same | Matches |
+| 20 | Interrupts | GT banks: `GEN8_GT_IER(0)`/`(1)` `0x09090909`, `IMR(2)` ~0, `IER(2)` 0; `gen8_irq_handler()`: master off, handle, master on | Same | Matches |
+| 21 | Shutdown | `i915_driver_shutdown()` → `intel_gt_suspend_late()` | Same order (I5) | Matches |
+
+Still different on purpose:
+
+- **User interrupt always armed.** Linux unmasks it only while someone waits; R5 keeps it on while the interface runs. More interrupts, not other results.
+- **One ELSP port, no preemption, no timeslicing.** Fairness between programs, not correctness; nothing in the hang points at it.
+- **Full GT reset, no engine-only reset.** Only rcs runs, and the restart redoes the whole start; Linux's engine reset falls back to the same full reset (#5282).
+- **Hang time 10 s, not Linux's 2.5 s heartbeat.** The core's watchdog and the M10 hang policy are shared with AMD and stay as they are.
+- **Fence registers `0x100000`… not cleared.** They only matter for the CPU aperture's tiling; the display driver owns them.
+- **Display lines of `cfl_init_clock_gating()`** (`CHICKEN_PAR1_1`, `GEN8_CHICKEN_DCPR_1`, `DISP_ARB_CTL`) belong to the display driver (#5263).
+- **`fw_domains_reset` written once, the trace writes it twice.** The second write is Linux's own re-init path; the first is the documented step.
+- **The default image is taken after R5's test batch too.** That batch only stores `0xDEADBEEF` to memory; it changes no register in the image.
+- **The ccid numbers differ** (`0x20`, `0x21` + slot). The hardware only needs them unique.
+- **No clflush of user batches.** Linux does not flush them on an LLC part either; the buffers are write-back and snooped.
+- **`BTCR` and the other engines' TLB registers** are not written: those engines are not started.
+
+The stick checks for piece A (with the I3c switches, `boot-next i3c`): `GT workarounds: 8 of 8 read back` (not 7); no `forcewake … fallback` line, or one that ends in `done`; no `rcs0 TLB invalidate timed out`; VulkanTeapot, the window stages and GLTeapot through Zink without `gpu hang ring`. If a hang comes back, the dump now says it: `BBADDR … (scratch: reads zeros)` means the batch's page is not in the space (library side, piece B, or a mapping the kernel lost); a mapped `PTE` with real packets in the eight dwords means the batch runs and waits on something. With `boot-next i6` (`intel_power`): the power line's RC6 count grows. A restart and a power off, then the next start passes the fence.
+
 ## Testing, and the estimate
 
 QEMU cannot test any of this: it has no Intel GPU. QEMU and the 5625U only show that nothing else broke. Every Intel claim needs the X1. Per `AGENTS.md`, a hardware step is compared with the whole trace before the boot, and all differences are fixed in one round.

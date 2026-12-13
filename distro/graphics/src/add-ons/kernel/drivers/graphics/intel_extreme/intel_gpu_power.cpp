@@ -431,6 +431,9 @@ intel_gpu_power_start(intel_gpu& gpu, uint64 timestampHz)
 	intel_gpu_write(gpu, INTEL_RING_MAX_IDLE(INTEL_BLT_RING_BASE), 10);
 	intel_gpu_write(gpu, INTEL_RING_MAX_IDLE(INTEL_BSD_RING_BASE), 10);
 	intel_gpu_write(gpu, INTEL_RING_MAX_IDLE(INTEL_VEBOX_RING_BASE), 10);
+	// Intel A (13 Dec 2026): written even with the GuC off (trace
+	// 133.547495, gen9_rc6_enable())
+	intel_gpu_write(gpu, INTEL_GUC_MAX_IDLE_COUNT, 0xa);
 	intel_gpu_write(gpu, INTEL_GEN6_RC_SLEEP, 0);
 	intel_gpu_write(gpu, INTEL_GEN9_MEDIA_PG_IDLE_HYSTERESIS, 250);
 	intel_gpu_write(gpu, INTEL_GEN9_RENDER_PG_IDLE_HYSTERESIS, 250);

@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Intel GPU: the whole kernel path checked against Linux 6.18 (piece A)
+
+- **Problem:** X1 boot 64 hung in a user batch (`gpu hang ring gfx seq 520 after 10120 ms`; `IPEHR` `0x18800101`, `ACTHD` moving at about 372 MB/s, `HEAD` `0x180`, `TAIL` `0x1d8`, no fault, `ESR` 0). The engine was streaming through zeros from the batch's first dword: it did not see the page the CPU had just mapped. Not a sync wait. The owner asked for the whole driver to be checked against Linux instead of one fix.
+- **What changed:** every register write of the R5 Intel kernel path was compared with Linux 6.18 i915 and the X1 trace; the table is in `docs/design/INTEL-GPU-PLAN.md`, "Piece A". Changed in one change: page-table writes are flushed out of the CPU cache (`clflush`, as Linux does even on LLC parts); an unmap clears the render TLB through `GEN8_RTCR` when the GT is awake; the forcewake ack fallback (WaRsForcewakeAddDelayForAck); the initial breadcrumb in every file request (a "started" word per slot); `FORCE_RESTORE` when a ring wraps (WaIdleLiteRestore); the kernel context at high priority (`0x51d`, as the trace); the reset with stop in the trace's order (full reset and CSB, GuC, per-engine stop and CSB, full reset and CSB); WAC6entrylatency:cfl (`0x9044` bit 30) with the GT workarounds; `GUC_MAX_IDLE_COUNT` = `0xa` with RC6; a hang dump that walks the PPGTT at `BBADDR` and `ACTHD` and prints what the GPU reads there.
+- **Unchanged:** the AMD path; the Intel switches and their defaults; what still differs on purpose is listed in the plan with the reason.
+- **Limits:** desk work against the source and the trace only. Not built, not booted (the lead builds). Whether the flush and the TLB clear end the boot-64 hang is for the X1 stick to show; if it comes back, the new dump says whether the batch page was mapped.
+- **Tested:** not built here; `check-smap.py` and `check-pr-policy.py` on the branch.
+
 ## 2026-12-13 - GPU: one call finds the render node, for every vendor
 
 - **Problem:** the rule "which GPU does a program use" was copied into about fifteen places, and half of them only knew AMD: libdrm's device list and `drmOpen`, the log switches of the R5 DRM library, the self-test, the isolation and sharing checks, `r5gpuinfo`, the Information page (it said "software" on Intel), `user_boundary_test`, Login's `gpu_selftest` list and `r5-gl-test`. The owner asked for one shared platform for every vendor in one round (13 Dec 2026), instead of issue #5438.

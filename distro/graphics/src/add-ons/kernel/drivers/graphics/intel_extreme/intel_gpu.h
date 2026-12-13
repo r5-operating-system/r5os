@@ -63,7 +63,8 @@ enum {
 		// PML4, PDP, PD, PT, scratch page
 	INTEL_GPU_PPGTT_PAGES	= 5,
 	INTEL_GPU_PAGE_FENCES	= INTEL_GPU_PAGE_PPGTT + INTEL_GPU_PPGTT_PAGES,
-		// I2b: one 64-bit breadcrumb per address space (its slot)
+		// I2b: one 64-bit breadcrumb per address space (its slot); from
+		// INTEL_GPU_STARTED_OFFSET on, one "started" word per slot (Intel A)
 	INTEL_GPU_PAGE_COUNT	= INTEL_GPU_PAGE_FENCES + 1
 };
 
@@ -79,6 +80,9 @@ enum {
 	INTEL_GPU_CTX_RING_PAGES	= 8,
 	INTEL_GPU_CTX_PAGES	= INTEL_GPU_CTX_IMAGE_PAGES + INTEL_GPU_CTX_RING_PAGES,
 	INTEL_GPU_MAX_VMS			= 64,
+	// Intel A (13 Dec 2026): the initial breadcrumb of a request writes
+	// the low 32 bits of its sequence here, slot * 8 into the fences page
+	INTEL_GPU_STARTED_OFFSET	= 2048,
 };
 
 struct intel_gpu_pt_chunk {
@@ -252,6 +256,8 @@ void intel_gpu_vm_tables_free(intel_gpu_vm& vm);
 bool intel_gpu_vm_set(intel_gpu_vm& vm, uint64 va, uint64 pte);
 	// pte 0 points va back at the scratch page; false: no table page left
 bool intel_gpu_vm_mapped(intel_gpu_vm& vm, uint64 va);
+bool intel_gpu_vm_walk(intel_gpu_vm& vm, uint64 va, uint64 entries[4]);
+	// Intel A: the PML4E, PDPE, PDE and PTE of va, for a hang dump
 uint64 intel_gpu_pte(phys_addr_t physical, bool writable);
 
 // intel_gpu_fence.cpp: called by intel_extreme.cpp. Start sets

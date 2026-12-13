@@ -63,6 +63,35 @@
 #define		INTEL_NONPRIV_RANGE_4			(1 << 0)
 #define INTEL_NONPRIV_SLOTS				12
 #define INTEL_RING_CTX_TIMESTAMP(base)	((base) + 0x3a8)
+// Intel A (13 Dec 2026): the rest of i915's error capture
+// (gt/intel_engine_regs.h, Linux 6.18)
+#define INTEL_RING_ACTHD_UDW(base)		((base) + 0x5c)
+#define INTEL_RING_DMA_FADD_UDW(base)	((base) + 0x60)
+#define INTEL_RING_INSTPS(base)			((base) + 0x70)
+#define INTEL_RING_DMA_FADD(base)		((base) + 0x78)
+#define INTEL_RING_BBSTATE(base)		((base) + 0x110)
+#define INTEL_RING_BBADDR(base)			((base) + 0x140)
+#define INTEL_RING_BBADDR_UDW(base)		((base) + 0x168)
+#define INTEL_GEN8_RING_PDP_LDW(base, n)	((base) + 0x270 + (n) * 8)
+#define INTEL_GEN8_RING_PDP_UDW(base, n)	((base) + 0x270 + (n) * 8 + 4)
+#define INTEL_ERROR_GEN6				0x040a0
+#define INTEL_DONE_REG					0x040b0
+#define INTEL_GEN7_SC_INSTDONE			0x07100
+
+// Intel A: the MMIO TLB invalidate of the render engine (gt/intel_tlb.c
+// mmio_invalidate_full(), gen8_regs[RENDER_CLASS]); the trace writes it
+// with GEN8_BTCR after the record-defaults contexts ran
+#define INTEL_GEN8_RTCR					0x04260
+#define		INTEL_GEN8_RTCR_INVALIDATE		(1 << 0)
+
+// Intel A: WAC6entrylatency:cfl (intel_clock_gating.c
+// cfl_init_clock_gating()); the trace writes 0x400000ff
+#define INTEL_FBC_LLC_READ_CTRL			0x09044
+#define		INTEL_FBC_LLC_FULLY_OPEN		(1 << 30)
+
+// Intel A: gen9_rc6_enable() writes it after the engines' RING_MAX_IDLE
+// (gt/uc/intel_guc_reg.h); trace 0x0c3e4 = 0xa
+#define INTEL_GUC_MAX_IDLE_COUNT		0x0c3e4
 
 // GT error registers (gt/intel_gt_regs.h, i915_reg.h)
 #define INTEL_PGTBL_ER					0x02024
@@ -78,6 +107,7 @@
 #define INTEL_FORCEWAKE_MEDIA_GEN9		0x0a270
 #define INTEL_FORCEWAKE_ACK_MEDIA_GEN9	0x00d88
 #define		INTEL_FORCEWAKE_KERNEL			(1 << 0)
+#define		INTEL_FORCEWAKE_KERNEL_FALLBACK	(1 << 15)
 #define		INTEL_FORCEWAKE_RESET			INTEL_MASKED_DISABLE(0xffff)
 
 // Reset (gt/intel_gt_regs.h)
@@ -209,6 +239,9 @@
 #define INTEL_LEGACY_64B_CONTEXT		3
 #define INTEL_GEN8_CTX_PRIVILEGE		(1 << 8)
 #define INTEL_GEN12_CTX_PRIORITY_NORMAL	(1 << 9)
+	// GEN12_CTX_PRIORITY_MASK bits 10:9; Linux 6.18 sets it on every
+	// render engine (I915_ENGINE_HAS_EU_PRIORITY), Gen 9 too
+#define INTEL_GEN12_CTX_PRIORITY_HIGH	(2 << 9)
 #define INTEL_GEN11_SW_CTX_ID_SHIFT		37
 #define INTEL_CTX_CTRL_ENGINE_CTX_RESTORE_INHIBIT	(1 << 0)
 #define INTEL_CTX_CTRL_RS_CTX_ENABLE	(1 << 1)
