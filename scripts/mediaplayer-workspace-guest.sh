@@ -88,7 +88,7 @@ workspaces() { hh -o $MP get Workspaces of Window "$1" 2> /dev/null | head -1; }
 
 MP=application/x-vnd.Haiku-MediaPlayer
 APPS=/boot/system/apps
-PR=PR2766
+PR=5406
 h=/boot/home/users/user
 
 say start
