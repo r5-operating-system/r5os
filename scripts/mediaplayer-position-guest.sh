@@ -71,10 +71,38 @@ activate() {
 # frame attribute of a file, empty when it has none
 saved_frame() { catattr Media:Frame "$1" 2> /dev/null | sed 's/.*: *//' | tr -dc '0-9-'; }
 # position SIGNATURE WINDOW: the playing position in whole seconds
+# Position is MainWin's own scripting property (index 10, an int64 in
+# microseconds). Round 11 read nothing: asked up to three times, and the
+# raw answer goes to the notes when no number comes back.
 position() {
-	p=$(hh -o $MP get Position of Window "$1" 2> /dev/null | head -1 \
-		| tr -dc '0-9')
-	[ -n "$p" ] && echo $((p / 1000000))
+	t=0
+	while [ $t -lt 3 ]; do
+		raw=$(hh $MP get Position of Window "$1" 2>&1 | head -3 | tr '\n' ' ')
+		p=$(hh -o $MP get Position of Window "$1" 2> /dev/null | head -1 \
+			| tr -dc '0-9')
+		[ -n "$p" ] && { echo $((p / 1000000)); return 0; }
+		note "$PR no position from window $1: $raw"
+		sleep 2; t=$((t + 1))
+	done
+	return 1
+}
+# player_window: the window with the seek slider, waited for up to 10 s
+player_window() {
+	t=0
+	while [ $t -lt 10 ]; do
+		win_of $MP "seek slider" && return 0
+		sleep 1; t=$((t + 1))
+	done
+	return 1
+}
+# titles: every MediaPlayer window title, to see an error alert in the notes
+titles() {
+	c=$(windows $MP); i=0; all=""
+	while [ "$i" -lt "$c" ]; do
+		all="$all [$(hh -o $MP get Title of Window $i 2> /dev/null | head -1)]"
+		i=$((i + 1))
+	done
+	echo "$all"
 }
 
 MP=application/x-vnd.Haiku-MediaPlayer
@@ -130,13 +158,20 @@ f2=$h/trtest-saved-end.wav
 wav $f2 8
 addattr -t int64 Media:Frame 199 $f2
 $APPS/MediaPlayer $f2 > /dev/null 2>&1 &
-sleep 5
-w=$(win_of $MP "seek slider") || w=0
-p=$(position $w)
-info $PR "position about 4 s after opening a file saved at its end: $p s"
+sleep 2
+w=$(player_window) || w=""
+sleep 2
+note "$PR windows: $(titles)"
+p=""
+[ -n "$w" ] && p=$(position $w)
+info $PR "position about 4 s after opening a file saved at its end: '$p' s (player window '$w')"
 shot opened-from-start
 # from the start it is about 2 to 4 s in; resumed at the end it is at 8
-if [ -n "$p" ] && [ "$p" -lt 7 ]; then
+if [ -z "$w" ]; then
+	fail $PR "no player window with a seek slider"
+elif [ -z "$p" ]; then
+	fail $PR "the player window gave no position (see the notes)"
+elif [ "$p" -lt 7 ]; then
 	pass $PR "a file saved at its end starts from the beginning ($p s)"
 else
 	fail $PR "a file saved at its end opened at $p s"
