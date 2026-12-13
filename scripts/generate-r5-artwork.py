@@ -864,6 +864,64 @@ def render_symbol_hvif() -> bytes:
     return blob
 
 
+# --- The program icon of WavePebble 3D ---
+#
+# The pebble of render_symbol_hvif(), byte for byte, with one small 3D hint
+# (owner, 13 Dec 2026): a soft light at the bottom, as if light came through
+# the glass. The light is a second shape on the pebble's own two paths, so
+# it stays inside the outline and the drop stays open; it adds a style and
+# a shape, no coordinates of its own.
+
+WAVEPEBBLE_RDEF = ROOT / "distro" / "apps" / "pebble3d" / "WavePebble3D.rdef"
+WAVEPEBBLE_LIGHT_CENTER = (32.0, 57.0)     # icon grid, 0-64
+WAVEPEBBLE_LIGHT_RADIUS = (24.0, 13.0)     # across, up
+WAVEPEBBLE_LIGHT_STOPS = (
+    (0, (0xFF, 0xFF, 0xFF, 0x8C)),
+    (int(round(0.55 * 255)), (0xFF, 0xFF, 0xFF, 0x30)),
+    (255, (0xFF, 0xFF, 0xFF, 0x00)),
+)
+
+
+def wavepebble_icon_hvif(pebble: bytes) -> bytes:
+    """The pebble HVIF with the soft light at the bottom."""
+    # render_symbol_hvif(): one gradient style with a matrix, two paths,
+    # one shape on both paths.
+    shape = bytes([1, 10, 0, 2, 0, 1, 0])
+    if (not pebble.startswith(b"ncif") or pebble[4] != 1 or pebble[5] != 2
+            or pebble[7] != 2 or not pebble.endswith(shape)):
+        raise SystemExit("r5-symbol.hvif is not laid out as render_symbol_hvif() writes it")
+    style_end = 9 + 6 * 3 + 5 * pebble[8]
+    pebble_style = pebble[5:style_end]
+    paths = pebble[style_end : len(pebble) - len(shape)]
+    if paths[:1] != bytes([2]):
+        raise SystemExit("r5-symbol.hvif must have the pebble and the wave as two paths")
+    # A circular gradient runs from radius 0 to 64 in its own space; the
+    # matrix (agg store_to() order: sx, shy, shx, sy, tx, ty) makes that an
+    # ellipse around the light's centre.
+    rx, ry = WAVEPEBBLE_LIGHT_RADIUS
+    cx, cy = WAVEPEBBLE_LIGHT_CENTER
+    light = bytes([2, 1, 2, len(WAVEPEBBLE_LIGHT_STOPS)])
+    for value in (rx / 64.0, 0.0, 0.0, ry / 64.0, cx, cy):
+        light += _write_float_24(value)
+    for offset, color in WAVEPEBBLE_LIGHT_STOPS:
+        light += bytes([offset, *color])
+    blob = b"ncif" + bytes([2]) + pebble_style + light + paths
+    # The pebble first, the light over it, both on paths 0 and 1.
+    blob += bytes([2, 10, 0, 2, 0, 1, 0, 10, 1, 2, 0, 1, 0])
+    return blob
+
+
+def wavepebble_icon_resource(icon: bytes) -> str:
+    return about_icon_resource(icon)
+
+
+def replace_wavepebble_icon(text: str, icon: bytes) -> str:
+    """The rdef with the icon written in, in place of the old one or at the end."""
+    if "resource vector_icon" not in text:
+        return text.rstrip("\n") + "\n\n" + wavepebble_icon_resource(icon)
+    return replace_about_icon(text, icon)
+
+
 # --- The pebble as a stone, for the Pebble 3D demo (docs/design/PEBBLE-3D.md) ---
 #
 # The outline of r5-full, made thick and rounded like a smooth stone. The
@@ -1477,6 +1535,9 @@ def check_artwork() -> int:
             if PEBBLE_3D_HEADER.is_file() else b"")
         if live_stone != pebble_3d_header(fresh_json).encode("utf-8"):
             mismatches.append(str(PEBBLE_3D_HEADER.relative_to(ROOT)))
+        live_wave = WAVEPEBBLE_RDEF.read_text(encoding="utf-8").replace("\r\n", "\n")
+        if live_wave != replace_wavepebble_icon(live_wave, wavepebble_icon_hvif(hvif)):
+            mismatches.append(str(WAVEPEBBLE_RDEF.relative_to(ROOT)))
     if mismatches:
         print("artwork does not match the generator:", file=sys.stderr)
         for item in mismatches:
@@ -1518,6 +1579,12 @@ def main() -> int:
         stone_json = (ARTWORK_DIR / "r5-pebble-3d.json").read_text(encoding="utf-8")
         PEBBLE_3D_HEADER.write_text(pebble_3d_header(stone_json),
             encoding="utf-8", newline="\n")
+        WAVEPEBBLE_RDEF.write_text(
+            replace_wavepebble_icon(WAVEPEBBLE_RDEF.read_text(encoding="utf-8"),
+                wavepebble_icon_hvif(hvif)),
+            encoding="utf-8",
+            newline="\n",
+        )
         print("Installed active artwork assets into:", ARTWORK_DIR)
     else:
         kit = OUT_DIR

@@ -85,7 +85,7 @@ The program is in `distro/apps/pebble3d`, MIT, and goes in Deskbar › Demos as 
 - `Renderer.cpp`: the Vulkan side. No descriptor sets: one push-constant block of 112 bytes, and per-instance vertex data for the pebbles, the shadows and the counter.
 - `Counter.cpp`: the counter is drawn as squares, one instance per font pixel, not as a BBitmap texture. FPS shows the DRAWN number when the present mode is FIFO, where every present is shown; otherwise `--` until step 3b.
 - `shaders/` and `make-shaders.sh`: GLSL, compiled with glslang into `pebble3d_spv.h`, which is committed; the package build does not need glslang.
-- No icon yet (open question 7).
+- The icon is the pebble from the generator with a soft light at the bottom (owner, 13 Dec 2026; question 7). WavePebble 3D takes Haiku3d's place in Deskbar › Demos: the Haiku package leaves Haiku3d out (`FFilter` in `distro/desktop/build/jam/packages/Haiku`), its source stays.
 
 ## Rendering on Vulkan
 
@@ -196,9 +196,9 @@ Settings for the pebbles: about 1.8 m across, mass 1, restitution 0.9 against th
 - Shaders as GLSL next to the source, compiled to SPIR-V headers the way `teapot_spv.h` is, with the command written down.
 - The app icon (question 7) must not copy the pebble's HVIF bytes into the `.rdef`: `pebble-one-source` would fail. If the icon is the pebble, the generator writes that resource, as it does for About R5.
 
-## The exception (proposal for AGENTS.md)
+## The exception
 
-The lead asks the owner. Proposed sentence, to add at the end of the "The pebble" section of `AGENTS.md`:
+Decided by the owner on 13 Dec 2026, in these words, for "The pebble" in `AGENTS.md`: "Exception (owner, 13 Dec 2026): the 3D demo WavePebble 3D draws the pebble as a glass stone with light, shadow and motion; the mesh comes from the same generator." `docs/ICONS.md` says the same. The first proposal was:
 
 > Exception (owner, 13 Dec 2026): the demo WavePebble 3D (`distro/apps/pebble3d`, `docs/design/PEBBLE-3D.md`) shows the pebble as a glass stone in 3D, with a hole for the drop, gloss, a soft shadow and movement (drifting, bouncing, throwing, spinning), and its mesh comes from the same generator (`r5-pebble-3d.json` and `R5Pebble3D.h`, checked by `--check`); this exception holds for that demo only, and everywhere else the pebble stays flat, without gloss or shadow, and only fades.
 
