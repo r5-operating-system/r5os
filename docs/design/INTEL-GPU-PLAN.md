@@ -289,7 +289,9 @@ The switches live in the `intel_extreme` driver settings file. The common switch
 | **I2b** The R5 GPU interface on Intel | `/dev/gpu/intel_extreme/0` exists. Programs can make buffers and send work, each program in its own address space. | `GET_INFO` with the Intel block; the vendor-neutral self-test stages (buffers, packet stage, isolation, kill test, two programs at once) pass; a fault in one address space stops only that one; the render node is only published with the switches on | `intel_kernel true`, `gpu_render true` | X1, 1 to 2 boots |
 | **I3a** The Intel front end | The library translates ANV's calls. | Host tests of the translation (as `R5_HOST_TEST` does for AMD), with the strace sequence from step T replayed against a recording R5 interface. **Done 11 Dec 2026** (host only): `scripts/test-r5-i915.sh`; what I2b and I3b must match is under "I3a: what the kernel and Mesa must match" | — | Host only |
 | **I3b** ANV in the recipe | Mesa is built with ANV, next to RADV and Lavapipe. | The symbol check passes; the ANV ICD is in the image; on the 5625U and in QEMU nothing changes (ANV finds no device, as RADV does without AMD) | — | Build and QEMU |
-| **I3c** Vulkan on the X1 | `vulkaninfo` names the Intel GPU, and VulkanTeapot draws through ANV. | `vulkaninfo` lists "Intel(R) UHD Graphics (CML GT2)" next to llvmpipe; VulkanTeapot's pixels pass; Zink on ANV runs GLTeapot; with the switches off, Lavapipe as before | all phase 1 switches | X1, 2 to 3 boots |
+| **I3c** Vulkan on the X1 | `vulkaninfo` names the Intel GPU, and VulkanTeapot draws through ANV. | `vulkaninfo` lists "Intel(R) UHD Graphics (CML GT2)" next to llvmpipe; VulkanTeapot's pixels pass; Zink on ANV runs GLTeapot; with the switches off, Lavapipe as before; `gpu_opengl false` and `gpu false` in the `intel_extreme` settings put OpenGL back on llvmpipe, and `gpu_opengl_fail` falls back as on AMD (#5335) | all phase 1 switches | X1, 2 to 3 boots |
+
+Before I3c: EGL (`egl_haiku.cpp`, `haiku-zink-available.patch`, `haiku-zink-present.patch`) already picks Zink for any vendor, from the first node under `/dev/gpu/<driver>/` whose `GET_INFO` has `R5_GPU_CAP_AVAILABLE`. Its OpenGL switches do not: `kR5Settings` names only the `radeon_hd` settings files, so on Intel `gpu false`, `gpu_opengl false` and `gpu_opengl_fail` are not read. EGL must read the settings of the driver whose node it picked (#5335, found during I3b, not checked yet).
 
 Lavapipe stays the fallback the same way as on AMD: no render node (switches off) means ANV reports no device, and the Vulkan loader uses Lavapipe; a node that answers only `GET_INFO` makes ANV fail device creation, and Lavapipe is used.
 
@@ -354,4 +356,5 @@ The bottleneck is the boots, not the code. With the X1 updater (`docs/design/X1-
 - #5280: the RenkuOS `intel_extreme` security fix (`dd4c1fd9c7`). It applies to every Intel machine with Haiku's display driver, not only the X1, and may land before I1a.
 - #5281: user pointers on Intel (`GEM_USERPTR`, a new vendor-neutral call at the end).
 - #5282: the blitter and video engines.
+- #5335: EGL reads the OpenGL switches of the driver it picked, not only `radeon_hd` (13 Dec 2026, before I3c).
 - #4597 (comment): the template backend and the porting guide of the GPU Driver Kit (decision 2), and the core work of I2a.
