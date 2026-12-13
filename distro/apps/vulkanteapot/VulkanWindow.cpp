@@ -6,6 +6,10 @@
  * window. --selftest does not call this file. --seconds <n> closes the
  * window after n seconds and prints "window fps <x> frames <n> over <s> s"
  * (the M11 stick compares zero-copy and the copy path with it).
+ * --window keeps FIFO, which waits for the screen. --mailbox and
+ * --immediate ask for those present modes when the surface offers them,
+ * so the count shows how fast frames can be made. Two frames are in
+ * flight in every mode.
  */
 
 #ifndef VK_USE_PLATFORM_VIEW_RFIVE
@@ -46,6 +50,10 @@ uint32_t memory_type(VkPhysicalDevice gpu, uint32_t bits, VkMemoryPropertyFlags 
 
 static int gDeviceLost = 0;
 static int gSeconds = 0;
+static VkPresentModeKHR gPresentMode = VK_PRESENT_MODE_FIFO_KHR;
+
+/* Frames the CPU may record while the GPU still draws earlier ones. */
+static const uint32_t kInFlight = 2;
 
 
 static void
@@ -190,12 +198,28 @@ swap_create(VkDevice device, VkPhysicalDevice gpu, VkSurfaceKHR surface,
 	subpass.colorAttachmentCount = 1;
 	subpass.pColorAttachments = &color;
 	subpass.pDepthStencilAttachment = &depth;
+	/* Frames in flight share the depth image: a frame's depth clear waits
+	 * for the previous frame's depth writes, and its colour writes wait
+	 * for the image the acquire semaphore gave. */
+	VkSubpassDependency dependency = {};
+	dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
+	dependency.dstSubpass = 0;
+	dependency.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+		| VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+	dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+		| VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+	dependency.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+	dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
+		| VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT
+		| VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
 	VkRenderPassCreateInfo passInfo = {};
 	passInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
 	passInfo.attachmentCount = 2;
 	passInfo.pAttachments = attachments;
 	passInfo.subpassCount = 1;
 	passInfo.pSubpasses = &subpass;
+	passInfo.dependencyCount = 1;
+	passInfo.pDependencies = &dependency;
 	if (swap->pass == VK_NULL_HANDLE) {
 		result = vkCreateRenderPass(device, &passInfo, NULL, &swap->pass);
 		if (result != VK_SUCCESS)
@@ -205,7 +229,13 @@ swap_create(VkDevice device, VkPhysicalDevice gpu, VkSurfaceKHR surface,
 	VkSwapchainCreateInfoKHR info = {};
 	info.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
 	info.surface = surface;
-	info.minImageCount = caps.minImageCount < 2 ? 2 : caps.minImageCount;
+	uint32_t images = caps.minImageCount < 2 ? 2 : caps.minImageCount;
+	/* MAILBOX keeps one image on screen and one waiting; a third lets the
+	 * program draw while both are taken. */
+	if (gPresentMode != VK_PRESENT_MODE_FIFO_KHR && images < 3
+		&& (caps.maxImageCount == 0 || caps.maxImageCount >= 3))
+		images = 3;
+	info.minImageCount = images;
 	info.imageFormat = VK_FORMAT_B8G8R8A8_UNORM;
 	info.imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
 	info.imageExtent = caps.currentExtent;
@@ -214,7 +244,7 @@ swap_create(VkDevice device, VkPhysicalDevice gpu, VkSurfaceKHR surface,
 	info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
 	info.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
 	info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-	info.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+	info.presentMode = gPresentMode;
 	info.clipped = VK_TRUE;
 	result = vkCreateSwapchainKHR(device, &info, NULL, &swap->chain);
 	if (result != VK_SUCCESS)
@@ -296,7 +326,7 @@ struct Loop {
 	Swap* swap;
 	VkQueue queue;
 	VkCommandPool pool;
-	VkCommandBuffer cmd;
+	VkCommandBuffer cmd[kInFlight];
 	VkPipeline pipeline;
 	VkPipelineLayout layout;
 	VkShaderModule vert;
@@ -306,9 +336,10 @@ struct Loop {
 	VkDeviceMemory vertexMemory;
 	VkDeviceMemory indexMemory;
 	uint32_t indexCount;
-	VkSemaphore imageReady;
-	VkSemaphore drawDone;
-	VkFence fence;
+	VkSemaphore imageReady[kInFlight];
+	VkFence fence[kInFlight];
+	/* One per swapchain image: the present of an image waits on it. */
+	VkSemaphore drawDone[4];
 };
 
 static int32 window_draw(void* data);
@@ -333,8 +364,22 @@ device_rank(VkPhysicalDeviceType type)
 	}
 }
 
+static const char*
+present_name(VkPresentModeKHR mode)
+{
+	switch (mode) {
+		case VK_PRESENT_MODE_MAILBOX_KHR:
+			return "mailbox";
+		case VK_PRESENT_MODE_IMMEDIATE_KHR:
+			return "immediate";
+		default:
+			return "fifo";
+	}
+}
+
+
 int
-run_window(int cube, int seconds)
+run_window(int cube, int seconds, int presentMode)
 {
 	gSeconds = seconds;
 	Mesh mesh = cube ? build_cube() : build_teapot();
@@ -422,6 +467,22 @@ run_window(int cube, int seconds)
 	VkPhysicalDeviceProperties picked;
 	vkGetPhysicalDeviceProperties(gpu, &picked);
 	printf("window driver %s\n", picked.deviceName);
+
+	/* FIFO is always there. Another mode only when the surface offers it. */
+	gPresentMode = VK_PRESENT_MODE_FIFO_KHR;
+	if (presentMode != VK_PRESENT_MODE_FIFO_KHR) {
+		uint32_t modeCount = 0;
+		vkGetPhysicalDeviceSurfacePresentModesKHR(gpu, surface, &modeCount, NULL);
+		VkPresentModeKHR modes[8];
+		if (modeCount > 8)
+			modeCount = 8;
+		vkGetPhysicalDeviceSurfacePresentModesKHR(gpu, surface, &modeCount, modes);
+		for (uint32_t i = 0; i < modeCount; i++) {
+			if (modes[i] == (VkPresentModeKHR)presentMode)
+				gPresentMode = modes[i];
+		}
+	}
+	printf("window present %s\n", present_name(gPresentMode));
 	fflush(stdout);
 
 	float priority = 1;
@@ -597,24 +658,38 @@ run_window(int cube, int seconds)
 	VkCommandBufferAllocateInfo cmdInfo = {};
 	cmdInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
 	cmdInfo.commandPool = pool;
-	cmdInfo.commandBufferCount = 1;
-	VkCommandBuffer cmd = VK_NULL_HANDLE;
-	vkAllocateCommandBuffers(device, &cmdInfo, &cmd);
+	Loop loop = {};
+	cmdInfo.commandBufferCount = kInFlight;
+	vkAllocateCommandBuffers(device, &cmdInfo, loop.cmd);
 	VkSemaphoreCreateInfo semInfo = {};
 	semInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-	VkSemaphore imageReady = VK_NULL_HANDLE;
-	VkSemaphore drawDone = VK_NULL_HANDLE;
-	vkCreateSemaphore(device, &semInfo, NULL, &imageReady);
-	vkCreateSemaphore(device, &semInfo, NULL, &drawDone);
 	VkFenceCreateInfo fenceInfo = {};
 	fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
 	fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-	VkFence fence = VK_NULL_HANDLE;
-	vkCreateFence(device, &fenceInfo, NULL, &fence);
+	for (uint32_t i = 0; i < kInFlight; i++) {
+		vkCreateSemaphore(device, &semInfo, NULL, &loop.imageReady[i]);
+		vkCreateFence(device, &fenceInfo, NULL, &loop.fence[i]);
+	}
+	for (uint32_t i = 0; i < 4; i++)
+		vkCreateSemaphore(device, &semInfo, NULL, &loop.drawDone[i]);
 
-	Loop loop = {host, instance, device, gpu, surface, &swap, queue, pool, cmd,
-		pipeline, layout, vert, frag, vertexBuffer, indexBuffer, vertexMemory,
-		indexMemory, mesh.indexCount, imageReady, drawDone, fence};
+	loop.host = host;
+	loop.instance = instance;
+	loop.device = device;
+	loop.gpu = gpu;
+	loop.surface = surface;
+	loop.swap = &swap;
+	loop.queue = queue;
+	loop.pool = pool;
+	loop.pipeline = pipeline;
+	loop.layout = layout;
+	loop.vert = vert;
+	loop.frag = frag;
+	loop.vertexBuffer = vertexBuffer;
+	loop.indexBuffer = indexBuffer;
+	loop.vertexMemory = vertexMemory;
+	loop.indexMemory = indexMemory;
+	loop.indexCount = mesh.indexCount;
 	thread_id thread = spawn_thread(window_draw, "teapot", B_NORMAL_PRIORITY, &loop);
 	if (thread >= 0)
 		resume_thread(thread);
@@ -639,6 +714,7 @@ window_draw(void* data)
 	Swap* swap = loop->swap;
 	bigtime_t started = system_time();
 	int frames = 0;
+	uint32_t slot = 0;
 	for (;;) {
 		if (gSeconds > 0 && system_time() - started >= (bigtime_t)gSeconds * 1000000)
 			break;
@@ -648,11 +724,12 @@ window_draw(void* data)
 		host->Unlock();
 		if (stop)
 			break;
-		vkWaitForFences(device, 1, &loop->fence, VK_TRUE, UINT64_MAX);
-		vkResetFences(device, 1, &loop->fence);
+		/* This slot's previous frame is done; the other slot may still draw. */
+		vkWaitForFences(device, 1, &loop->fence[slot], VK_TRUE, UINT64_MAX);
+		VkCommandBuffer cmd = loop->cmd[slot];
 		uint32_t index = 0;
 		VkResult acquired = vkAcquireNextImageKHR(device, swap->chain,
-			UINT64_C(1000000000), loop->imageReady, VK_NULL_HANDLE, &index);
+			UINT64_C(1000000000), loop->imageReady[slot], VK_NULL_HANDLE, &index);
 		if (acquired == VK_ERROR_OUT_OF_DATE_KHR || acquired == VK_SUBOPTIMAL_KHR) {
 			if (!host->Lock())
 				break;
@@ -679,10 +756,13 @@ window_draw(void* data)
 		}
 		if (acquired != VK_SUCCESS || index >= swap->count)
 			break;
-		vkResetCommandBuffer(loop->cmd, 0);
+		/* Reset only now: after a new swapchain above the fence stays
+		 * signalled, so the next wait does not hang. */
+		vkResetFences(device, 1, &loop->fence[slot]);
+		vkResetCommandBuffer(cmd, 0);
 		VkCommandBufferBeginInfo begin = {};
 		begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-		vkBeginCommandBuffer(loop->cmd, &begin);
+		vkBeginCommandBuffer(cmd, &begin);
 		VkClearValue clears[2] = {};
 		clears[0].color.float32[0] = 0.15f;
 		clears[0].color.float32[1] = 0.18f;
@@ -697,45 +777,47 @@ window_draw(void* data)
 		beginPass.renderArea.extent.height = swap->height;
 		beginPass.clearValueCount = 2;
 		beginPass.pClearValues = clears;
-		vkCmdBeginRenderPass(loop->cmd, &beginPass, VK_SUBPASS_CONTENTS_INLINE);
+		vkCmdBeginRenderPass(cmd, &beginPass, VK_SUBPASS_CONTENTS_INLINE);
 		VkViewport viewport = {0, 0, (float)swap->width, (float)swap->height, 0, 1};
 		VkRect2D scissor = {{0, 0}, {swap->width, swap->height}};
-		vkCmdSetViewport(loop->cmd, 0, 1, &viewport);
-		vkCmdSetScissor(loop->cmd, 0, 1, &scissor);
-		vkCmdBindPipeline(loop->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, loop->pipeline);
+		vkCmdSetViewport(cmd, 0, 1, &viewport);
+		vkCmdSetScissor(cmd, 0, 1, &scissor);
+		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, loop->pipeline);
 		float matrix[16];
 		float turns = (float)(system_time() % 4000000) / 4000000.0f;
 		mvp_turned(matrix, turns * 6.2831853f);
-		vkCmdPushConstants(loop->cmd, loop->layout, VK_SHADER_STAGE_VERTEX_BIT, 0,
+		vkCmdPushConstants(cmd, loop->layout, VK_SHADER_STAGE_VERTEX_BIT, 0,
 			sizeof(matrix), matrix);
 		VkDeviceSize zero = 0;
-		vkCmdBindVertexBuffers(loop->cmd, 0, 1, &loop->vertexBuffer, &zero);
-		vkCmdBindIndexBuffer(loop->cmd, loop->indexBuffer, 0, VK_INDEX_TYPE_UINT32);
-		vkCmdDrawIndexed(loop->cmd, loop->indexCount, 1, 0, 0, 0);
-		vkCmdEndRenderPass(loop->cmd);
-		vkEndCommandBuffer(loop->cmd);
+		vkCmdBindVertexBuffers(cmd, 0, 1, &loop->vertexBuffer, &zero);
+		vkCmdBindIndexBuffer(cmd, loop->indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+		vkCmdDrawIndexed(cmd, loop->indexCount, 1, 0, 0, 0);
+		vkCmdEndRenderPass(cmd);
+		vkEndCommandBuffer(cmd);
 		VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
 		VkSubmitInfo submit = {};
 		submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
 		submit.waitSemaphoreCount = 1;
-		submit.pWaitSemaphores = &loop->imageReady;
+		submit.pWaitSemaphores = &loop->imageReady[slot];
 		submit.pWaitDstStageMask = &waitStage;
 		submit.commandBufferCount = 1;
-		submit.pCommandBuffers = &loop->cmd;
+		submit.pCommandBuffers = &cmd;
 		submit.signalSemaphoreCount = 1;
-		submit.pSignalSemaphores = &loop->drawDone;
-		if (vkQueueSubmit(loop->queue, 1, &submit, loop->fence) == VK_ERROR_DEVICE_LOST) {
+		submit.pSignalSemaphores = &loop->drawDone[index];
+		if (vkQueueSubmit(loop->queue, 1, &submit, loop->fence[slot])
+				== VK_ERROR_DEVICE_LOST) {
 			gDeviceLost = 1;
 			break;
 		}
 		VkPresentInfoKHR present = {};
 		present.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
 		present.waitSemaphoreCount = 1;
-		present.pWaitSemaphores = &loop->drawDone;
+		present.pWaitSemaphores = &loop->drawDone[index];
 		present.swapchainCount = 1;
 		present.pSwapchains = &swap->chain;
 		present.pImageIndices = &index;
 		VkResult presented = vkQueuePresentKHR(loop->queue, &present);
+		slot = (slot + 1) % kInFlight;
 		if (presented == VK_ERROR_SURFACE_LOST_KHR)
 			break;
 		if (presented == VK_ERROR_DEVICE_LOST) {
@@ -774,9 +856,12 @@ window_draw(void* data)
 		vkDestroyRenderPass(device, swap->pass, NULL);
 	swap->pass = VK_NULL_HANDLE;
 	swap_destroy(device, swap);
-	vkDestroyFence(device, loop->fence, NULL);
-	vkDestroySemaphore(device, loop->drawDone, NULL);
-	vkDestroySemaphore(device, loop->imageReady, NULL);
+	for (uint32_t i = 0; i < kInFlight; i++) {
+		vkDestroyFence(device, loop->fence[i], NULL);
+		vkDestroySemaphore(device, loop->imageReady[i], NULL);
+	}
+	for (uint32_t i = 0; i < 4; i++)
+		vkDestroySemaphore(device, loop->drawDone[i], NULL);
 	vkDestroyCommandPool(device, loop->pool, NULL);
 	vkDestroyBuffer(device, loop->indexBuffer, NULL);
 	vkFreeMemory(device, loop->indexMemory, NULL);
