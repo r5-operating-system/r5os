@@ -1,0 +1,60 @@
+ANV's state table asks os_create_anonymous_file() for BLOCK_POOL_MEMFD_SIZE
+(1 GiB) and maps it again each time it grows. Haiku has no memfd, so that
+becomes a file in a temporary folder, and BFS has no sparse files. On Haiku
+the table reserves the whole range once with anonymous MAP_NORESERVE memory;
+growing only raises the size, and old pointers stay valid as before.
+
+diff --git a/src/intel/vulkan/anv_allocator.c b/src/intel/vulkan/anv_allocator.c
+--- a/src/intel/vulkan/anv_allocator.c
++++ b/src/intel/vulkan/anv_allocator.c
+@@ -132,9 +132,19 @@ anv_state_table_init(struct anv_state_table *table,
+     * with pages until we either map and fault on one of them or we use
+     * userptr and send a chunk of it off to the GPU.
+     */
++#if defined(__HAIKU__)
++   /* Haiku has no memfd, so os_create_anonymous_file() falls back to a file
++    * in a temporary folder, and BFS has no sparse files: ftruncate() would
++    * write BLOCK_POOL_MEMFD_SIZE to disk. anv_state_table_expand_range()
++    * reserves anonymous memory once instead. close(-1) below does nothing.
++    */
++   table->fd = -1;
++   table->map = NULL;
++#else
+    table->fd = os_create_anonymous_file(BLOCK_POOL_MEMFD_SIZE, "state table");
+    if (table->fd == -1)
+       return vk_error(device, VK_ERROR_INITIALIZATION_FAILED);
++#endif
+ 
+    if (!u_vector_init(&table->cleanups, 8,
+                       sizeof(struct anv_state_table_cleanup))) {
+@@ -174,6 +184,30 @@ anv_state_table_expand_range(struct anv_state_table *table, uint32_t size)
+    if (size > BLOCK_POOL_MEMFD_SIZE)
+       return vk_error(table->device, VK_ERROR_OUT_OF_HOST_MEMORY);
+ 
++#if defined(__HAIKU__)
++   /* One reservation of the whole range, committed page by page as it is
++    * used. The map never moves, so growing only raises the size.
++    */
++   if (table->map == NULL) {
++      map = mmap(NULL, BLOCK_POOL_MEMFD_SIZE, PROT_READ | PROT_WRITE,
++                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
++      if (map == MAP_FAILED) {
++         return vk_errorf(table->device, VK_ERROR_OUT_OF_HOST_MEMORY,
++                          "mmap failed: %m");
++      }
++      cleanup = u_vector_add(&table->cleanups);
++      if (!cleanup) {
++         munmap(map, BLOCK_POOL_MEMFD_SIZE);
++         return vk_error(table->device, VK_ERROR_OUT_OF_HOST_MEMORY);
++      }
++      cleanup->map = map;
++      cleanup->size = BLOCK_POOL_MEMFD_SIZE;
++      table->map = map;
++   }
++   table->size = size;
++   return VK_SUCCESS;
++#endif
++
+    cleanup = u_vector_add(&table->cleanups);
+    if (!cleanup)
+       return vk_error(table->device, VK_ERROR_OUT_OF_HOST_MEMORY);

@@ -110,6 +110,8 @@ SECTIONS = {
     "Manrope": ["Manrope"],
     "MediaTek MT7921 firmware": ["MediaTek MT7921 firmware"],
     "Cirrus CS35L41 speaker firmware": ["Cirrus CS35L41 speaker firmware"],
+    "Intel Bluetooth loader and firmware": ["air/OS",
+        "Intel Bluetooth firmware"],
     "Realtek RTL8761CU Bluetooth firmware": [
         "Realtek RTL8761CU Bluetooth firmware"],
     "FreeBSD rtlbtfw": ["Realtek Bluetooth loader tables"],
@@ -122,6 +124,7 @@ SECTIONS = {
     "Epson ESC/P-R (Epson Inkjet printer driver)": [
         "Epson Inkjet printer driver"],
     "PDF Writer (Save as PDF)": ["PDF Writer"],
+    "IPP Everywhere (printer fixes and capabilities)": ["IPP Everywhere"],
 }
 
 # Sections that do not ship on the image, with the reason.
