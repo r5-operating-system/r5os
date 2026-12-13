@@ -163,6 +163,21 @@ r5_is_personal_volume(BPartition* partition)
 }
 
 
+// File systems R5 writes without asking first (#4667): FAT, and exFAT
+// since R5's own driver writes it (#4655, tested with fsck and power cuts).
+// The content type is the module's pretty name; compare without case, as
+// r5_is_personal_volume() does.
+static bool
+r5_writes_without_question(const char* type)
+{
+	return type != NULL
+		&& (strcasecmp(type, kPartitionTypeFAT12) == 0
+			|| strcasecmp(type, kPartitionTypeFAT16) == 0
+			|| strcasecmp(type, kPartitionTypeFAT32) == 0
+			|| strcasecmp(type, kPartitionTypeEXFAT) == 0);
+}
+
+
 // Mount parameters that give a personal volume to the person on screen.
 static void
 r5_owner_parameters(BPartition* partition, BString& parameters)
@@ -1560,6 +1575,9 @@ AutoMounter::_SuggestMountFlags(const BPartition* partition, uint32* _flags)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	if (r5_writes_without_question(partition->ContentType()))
+		askReadOnly = false;
+
 	// A Windows volume on the installation medium: read-only, without the
 	// question (r5_mount_partition() makes it read-only in any case).
 	if (askReadOnly && r5_read_only_on_live_medium(partition)) {
@@ -1591,11 +1609,28 @@ AutoMounter::_SuggestMountFlags(const BPartition* partition, uint32* _flags)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		// R5: the product's name, not Haiku's (AGENTS.md, "Name"; audit
-		// A15).
-		string << B_TRANSLATE("The file system on this volume is not the "
-			"Be file system. It is recommended to mount it in read-only "
-			"mode, to prevent unintentional data loss because of bugs "
-			"in R5.");
+		// A15). The reason names the real risk of the file system (#4667).
+		// The drivers protect a volume themselves: NTFS mounts a Windows
+		// that is hibernated or used Fast Startup read-only
+		// (NTFS_MNT_MAY_RDONLY), ext2 refuses to write a volume with
+		// read-only features it does not know (_UnsupportedReadOnlyFeatures()).
+		const char* type = partition->ContentType();
+		if (type != NULL && strcasecmp(type, "NT File System") == 0) {
+			string << B_TRANSLATE("This is a Windows (NTFS) drive. When "
+				"Windows is hibernated or used Fast Startup, R5 opens it "
+				"read-only by itself. Writing to NTFS is still new in R5, so "
+				"mount it read-only unless you need to change files on it.");
+		} else if (type != NULL
+			&& strcasecmp(type, "Linux Extended File System 2/3/4") == 0) {
+			string << B_TRANSLATE("This is a Linux (ext2, ext3 or ext4) "
+				"drive. R5 writes only the ext4 features it knows, and "
+				"writing is still new in R5, so mount it read-only unless "
+				"you need to change files on it.");
+		} else {
+			string << B_TRANSLATE("R5 cannot yet write to this file "
+				"system as safely as to its own. It is recommended to "
+				"mount it read-only, to prevent unintentional data loss.");
+		}
 		// SPDX-SnippetEnd
 
 		BAlert* alert = new BAlert(B_TRANSLATE("Mount warning"),
