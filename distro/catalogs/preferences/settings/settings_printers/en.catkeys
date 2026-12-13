@@ -1,8 +1,107 @@
-1	english	x-vnd.R5OS-settings_printers	1733562975
-Opens the existing program in its own window.	Settings: Launcher pages		Opens the existing program in its own window.
+1	english	x-vnd.R5OS-settings_printers	337677010
+print printer pdf queue ink toner paper scanner	Settings: Printers	Search words, separated by spaces. Keep the English words and add words in your language.	print printer pdf queue ink toner paper scanner
+Printer web page	Settings: Printers		Printer web page
+Add a printer manually	Settings: Printers		Add a printer manually
+Cyan	TestPageView		Cyan
+No printer	Settings: Printers		No printer
+Change driver…	Settings: Printers		Change driver…
+Processing	JobListView		Processing
+{0, plural, =-1{??? pages}=1{# page}other{# pages}}	JobListView		{0, plural, =-1{??? pages}=1{# page}other{# pages}}
+Now:	Settings: Printers		Now:
+Transport: %transport% %transport_address%	TestPageView		Transport: %transport% %transport_address%
+Low on ink	Settings: Printers		Low on ink
+Default printer	Settings: Printers		Default printer
+OK	Settings: Printers		OK
+The print jobs could not be cancelled.	Settings: Printers		The print jobs could not be cancelled.
+Remove %s?	Settings: Printers		Remove %s?
+Change	Settings: Printers		Change
+Remove %s? %d print jobs will be cancelled.	Settings: Printers		Remove %s? %d print jobs will be cancelled.
+Certificate:	Settings: Printers		Certificate:
+Cancel	JobListView		Cancel
+Location:	Settings: Printers		Location:
+Added	Settings: Printers		Added
+Paused	Settings: Printers		Paused
+The printer could not be paused or resumed.	Settings: Printers		The printer could not be paused or resumed.
+Test page	TestPageView		Test page
+Paper jam	Settings: Printers		Paper jam
+Stopped	Settings: Printers		Stopped
+Add a printer	Settings: Printers		Add a printer
+Cancel	Settings: Printers		Cancel
+Change driver	Settings: Printers		Change driver
+Blue	TestPageView		Blue
+There is already a printer with that name.	Settings: Printers		There is already a printer with that name.
+Waiting	JobListView		Waiting
+New certificate, not trusted:	Settings: Printers		New certificate, not trusted:
+Print jobs	Settings: Printers		Print jobs
+The test page could not be printed.	Settings: Printers		The test page could not be printed.
+Driver:	Settings: Printers		Driver:
+Name:	Settings: Printers		Name:
+The printer's security certificate has changed. Nothing is sent to it until you trust the new one.	Settings: Printers		The printer's security certificate has changed. Nothing is sent to it until you trust the new one.
+%d %% · low	Settings: Printers		%d %% · low
+Magenta	TestPageView		Magenta
+USB	Settings: Printers		USB
+Details…	Settings: Printers		Details…
 Printers	Settings: Printers		Printers
+Yellow	TestPageView		Yellow
+Offline	Settings: Printers		Offline
+A name cannot be empty or hold a /.	Settings: Printers		A name cannot be empty or hold a /.
+Printer: %printer_name%\nDriver:  %driver%\n	TestPageView		Printer: %printer_name%\nDriver:  %driver%\n
+Green	TestPageView		Green
+Network	Settings: Printers		Network
+Printing	Settings: Printers		Printing
+Cancel all	Settings: Printers		Cancel all
+Certificate changed	Settings: Printers		Certificate changed
 Printers and the print queue.	Settings: Printers		Printers and the print queue.
-OK	Settings: Launcher pages		OK
-print printer	Settings: Printers	Search words, separated by spaces. Keep the English words and add words in your language.	print printer
-Could not open %name%.	Settings: Launcher pages		Could not open %name%.
-Open	Settings: Launcher pages		Open
+Name:	Settings: Rename		Name:
+Remove…	Settings: Printers		Remove…
+Print test page	Settings: Printers		Print test page
+Address:	Settings: Printers		Address:
+Connection:	Settings: Printers		Connection:
+Searching for available printers…	Settings: Printers		Searching for available printers…
+The printer could not be removed.	Settings: Printers		The printer could not be removed.
+Completed	JobListView		Completed
+The default printer could not be set.	Settings: Printers		The default printer could not be set.
+Trust new certificate	Settings: Printers		Trust new certificate
+Failed	JobListView		Failed
+The driver could not be changed.	Settings: Printers		The driver could not be changed.
+The printer could not be renamed.	Settings: Printers		The printer could not be renamed.
+The print job could not be restarted.	Settings: Printers		The print job could not be restarted.
+Unknown status	JobListView		Unknown status
+The print job could not be cancelled.	Settings: Printers		The print job could not be cancelled.
+This job is already at the printer and cannot be cancelled here.	Settings: Printers		This job is already at the printer and cannot be cancelled here.
+%s shows another security certificate than before. This happens after a firmware update or a reset, but it can also mean that someone on the network is in between. Only trust it if you expect the change.	Settings: Printers		%s shows another security certificate than before. This happens after a firmware update or a reset, but it can also mean that someone on the network is in between. Only trust it if you expect the change.
+Pause printing	Settings: Printers		Pause printing
+Driver	Settings: Printers		Driver
+Printers found	Settings: Printers		Printers found
+Close	Settings: Printers		Close
+Test page	Settings: Printers		Test page
+Choose a driver	Settings: Printers		Choose a driver
+Rename…	Settings: Printers		Rename…
+this printer needs a driver	Settings: Printers		this printer needs a driver
+Before:	Settings: Printers		Before:
+Model:	Settings: Printers		Model:
+Add	Settings: Printers		Add
+Write the address as ipp://, ipps://, lpr:// or socket://.	Settings: Printers		Write the address as ipp://, ipps://, lpr:// or socket://.
+Red	TestPageView		Red
+The printer I used last	Settings: Printers		The printer I used last
+Resume printing	Settings: Printers		Resume printing
+Cancel	Settings: Rename		Cancel
+No printer found yet.	Settings: Printers		No printer found yet.
+Restart	JobListView		Restart
+already added	Settings: Printers		already added
+Trust	Settings: Printers		Trust
+The printer could not be added.	Settings: Printers		The printer could not be added.
+Remove	Settings: Printers		Remove
+Ready	Settings: Printers		Ready
+Trust new certificate…	Settings: Printers		Trust new certificate…
+Rename	Settings: Rename		Rename
+Details	Settings: Printers		Details
+Out of paper	Settings: Printers		Out of paper
+Status unknown	Settings: Printers		Status unknown
+Black	TestPageView		Black
+Default	Settings: Printers		Default
+Remove printer	Settings: Printers		Remove printer
+The new certificate could not be trusted.	Settings: Printers		The new certificate could not be trusted.
+Printer	Settings: Printers		Printer
+Only the person who printed it, or an administrator, can cancel this job.	Settings: Printers		Only the person who printed it, or an administrator, can cancel this job.
+Always use	Settings: Printers		Always use

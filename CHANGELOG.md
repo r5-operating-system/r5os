@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Translations: the Dutch catalogs follow the current texts again (#4044)
+
+- Problem: #4044. The Dutch catalogs lagged behind the program texts. 14 catalogs in `distro/catalogs` still had English from before the last text changes (Aomi's settings window, Device Manager, Login, Writan, libr5ui, and the Settings pages Accounts, Connections, Desktop and Deskbar, Discovery, Display, Information, Notifications, Printers and Settings itself), and 526 Dutch texts outside Writan had no translation at all (Tracker 123, Aomi 104, Printers 103, Wi-Fi 71, Login 44, libr5ui 41 and smaller ones). An earlier export had also carried some translations onto the wrong text ("No downloads yet" had "Alle downloads tonen").
+- Change: `scripts/catalogs.py export` from the lead's build of 13 Dec 2026 (its `en.catkeys` checked against `B_TRANSLATE` on `main`) for those 14 folders, `en.catkeys`, `template.pot` and `nl.po` only. Every empty Dutch text outside Writan now has a draft in natural Dutch with the terms the catalogs already use (koppelen, gegevensdrager, prullenbak, beheerder, wifi, je), and the wrongly carried ones are corrected. Per `docs/TRANSLATIONS.md` these are AI drafts, marked fuzzy ("Needs editing"): they are not shipped until a person checks them in Weblate.
+- Limits: the image does not show the new Dutch texts until they are checked in Weblate. de.po and fr.po were not touched; Weblate brings them in line with the new templates. Writan (756 empty texts) is left for its own round. The parts of #4044 that are Haiku catalogs (`data/catalogs`: the Deskbar folder names, `home`, QuickTour, VBox Share, the Locale title) are not in this change. The Deskbar menu texts the issue names were already translated and not fuzzy.
+- Tested: `catalogs.py apply` into a scratch tree writes the 32 catalogs (fuzzy drafts left out). Not built or booted by this change (child session).
+
 ## 2026-12-13 - Open and Save panels: the panel always fits on the screen (#4012)
 
 - Problem: Haiku ticket 20412. An Open or Save panel (StyledEdit, Pe, every BFilePanel) opened at the size and place it had last time. After a switch to a smaller resolution, the panel could be larger than the screen, with its title bar and its Save and Cancel buttons out of reach, so it could not be moved or closed.
