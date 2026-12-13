@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Intel GPU: the hang test runs on Intel (I4)
+
+- **Problem:** step I4 of `docs/design/INTEL-GPU-PLAN.md` (phase 2, owner OK 13 Dec 2026). The reset after a hang existed on Intel (full GT reset, I1b start, rebuilt contexts, kernel fence), but `gpu_hang_test` was refused ("not supported on Intel"), so it could not be tested on purpose.
+- **What changed:** `intel_hang_job()` and `intel_hang_release()` fill the backend's `hang_job` and `hang_release`: a batch with `MI_SEMAPHORE_WAIT` on a word that stays 0, in an address space of its own, entered in the core's job list. The kernel self-test after the reset frees it. The reset itself was compared with the trace's sanitize at load (`RING_RESET_CTL` request and ready, `GDRST` 1, release) and already matches; Linux's engine-only reset is left out because R5 runs work on the render engine only and the trace has no engine-only reset. `boot-next i4` writes Intel boot 5 (`gpu_hang_test 1`) and then boot 6 (`gpu_hang_test 2`); `check` has their lines. Docs: `docs/GRAPHICS.md` (Intel section), the plan.
+- **Limits:** opt-in test switch only. Not built, not booted.
+- **Tested:** `boot-next` host run in Git Bash (`i4`, plain, plain: 5, 6, done); `sh -n` of `boot-next` and `check`. Not compiled.
+
 ## 2026-12-13 - Intel GPU: Vulkan and OpenGL through ANV, opt-in (I3c); OpenGL switches on Intel (#5335); self-test files in the cache folder (#5352)
 
 - **Problem:** step I3c of `docs/design/INTEL-GPU-PLAN.md`. After I2b the X1 had a render node, but ANV could not draw in a window, EGL and the WSI read their switches only from the `radeon_hd` settings (#5335), Zink refused every GPU that is not release-supported even with `gpu_opengl true`, the published libdrm had no Intel front end and the image had no ANV. The self-test's window stages wrote to `/boot/home`, which belongs to root since 9 Dec (#5352).

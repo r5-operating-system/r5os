@@ -88,9 +88,9 @@ fi
 # M11 next: its boot 4 also has gpu_hang_test 1.
 stick=m10
 m12note=$home/m12/next
-if [ -f "$intelfile" ] && grep -Eq '^intel_ring_boot[[:space:]]+[234]' "$intelfile"; then
+if [ -f "$intelfile" ] && grep -Eq '^intel_ring_boot[[:space:]]+[23456]' "$intelfile"; then
 	stick=intel
-	boot=$(sed -n 's/^intel_ring_boot[[:space:]]*\([234]\).*/\1/p' "$intelfile" \
+	boot=$(sed -n 's/^intel_ring_boot[[:space:]]*\([23456]\).*/\1/p' "$intelfile" \
 		| head -n 1)
 	# Boot 2 has no self-test (no gpu_selftest true): nothing to wait for.
 	if [ "$boot" = 2 ]; then
@@ -343,6 +343,8 @@ case $stick$boot in
 m102) until_pat='gpu selftest after reset (ok|failed)' ;;
 m103) until_pat='gpu off until reboot' ;;
 m114) until_pat='gpu compositor (restarted after reset|off)|gpu off until reboot' ;;
+intel5) until_pat='intel_extreme: gpu selftest after reset (ok|failed)' ;;
+intel6) until_pat='intel_extreme: gpu off until reboot' ;;
 *) until_pat= ;;
 esac
 if [ "$wait_s" -gt 0 ] && [ -n "$until_pat" ]; then
@@ -997,9 +999,35 @@ intel_vulkan_boot() {
 	have '^device lost no' "$w" "win-glteapot: device lost no"
 	none 'skipped, gpu lost' "$selftest" "no skipped, gpu lost in the self-test"
 }
+# I4 (boots 5 and 6): the hang test after the self-test. Boot 5: one hang,
+# the GT reset, the kernel fence again. Boot 6: the second hang turns the
+# GPU off until reboot (the M10 policy) and the desktop stays up.
+intel_hang_boot() {
+	have 'intel_extreme: gpu hang test armed' "$slog" "gpu hang test armed"
+	have 'intel_extreme: gpu hang test job 1 ' "$slog" "gpu hang test job 1"
+	none 'intel_extreme: gpu hang test refused' "$slog" "no gpu hang test refused"
+	have 'intel_kernel: GT reset ok' "$slog" "intel_kernel: GT reset ok"
+	have 'intel_kernel: restart ok' "$slog" "intel_kernel: restart ok"
+	have 'intel_kernel: fence after reset PASS' "$slog" \
+		"intel_kernel: fence after reset PASS"
+	have 'intel_extreme: gpu selftest after reset ok' "$slog" \
+		"gpu selftest after reset ok"
+	if [ "$boot" = 5 ]; then
+		exactly 1 'intel_extreme: gpu hang ring' "$slog" "one gpu hang"
+		none 'gpu off until reboot' "$slog" "no gpu off until reboot"
+	else
+		exactly 2 'intel_extreme: gpu hang ring' "$slog" "two gpu hangs"
+		have 'intel_extreme: gpu off until reboot' "$slog" "gpu off until reboot"
+	fi
+	manual "the desktop and the pointer kept working: ____"
+}
 intel_boot() {
 	have 'intel_fence: result PASS' "$slog" "intel_fence: result PASS"
 	none 'intel_fence: .*: FAIL' "$slog" "no intel_fence FAIL line"
+	if [ "$boot" = 5 ] || [ "$boot" = 6 ]; then
+		intel_hang_boot
+		return
+	fi
 	if [ "$boot" = 4 ]; then
 		intel_vulkan_boot
 		return

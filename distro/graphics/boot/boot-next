@@ -50,7 +50,8 @@
 # true) for boot 2, a plain boot-next after it writes the R5 GPU interface
 # switches for boot 3, then Vulkan and OpenGL through ANV for boot 4
 # ("boot-next i3c" goes there straight away), and a plain boot-next after
-# boot 4 removes the intel_extreme file (see below).
+# boot 4 removes the intel_extreme file (see below). "boot-next i4" writes
+# the reset test instead: boot 5 (one hang), then boot 6 (two hangs).
 #
 # "boot-next done" (or a plain boot-next after boot 4) removes the settings
 # file, so the boot after it runs with every GPU switch at its default.
@@ -178,24 +179,34 @@ fi
 # VulkanTeapot --window --seconds 10, the VulkanTeapot pixel stages and
 # GLTeapot; every file goes to the person's ~/config/cache (#5352). After
 # boot 4 a plain "boot-next" removes the file, so the boot after it is the
-# switches-off boot (Lavapipe as before). intel_ring_boot is only the
+# switches-off boot (Lavapipe as before). "boot-next i4" writes boot 5
+# (I4): boot 4's switches plus gpu_hang_test 1, so after the self-test one
+# job hangs, the GT is reset and the kernel fence lands again; a plain
+# "boot-next" after it writes boot 6 with gpu_hang_test 2, so the second
+# hang turns the GPU off until reboot (the M10 policy). After boot 6 a
+# plain "boot-next" removes the file. intel_ring_boot is only the
 # marker that this script and check read. The radeon_hd settings are not
 # touched. The note is ~/intel/next.
 intelfile=$(dirname "$file")/intel_extreme
-if [ "$1" = intel ] || [ "$1" = i3c ] || { [ -z "$1" ] && [ -f "$intelfile" ] \
+if [ "$1" = intel ] || [ "$1" = i3c ] || [ "$1" = i4 ] \
+		|| { [ -z "$1" ] && [ -f "$intelfile" ] \
 		&& grep -q '^intel_ring_boot' "$intelfile"; }; then
 	mkdir -p "$home/intel" "$(dirname "$intelfile")"
 	if [ "$1" = intel ]; then
 		next=2
 	elif [ "$1" = i3c ]; then
 		next=4
+	elif [ "$1" = i4 ]; then
+		next=5
 	else
-		cur=$(sed -n 's/^intel_ring_boot[[:space:]]*\([234]\).*/\1/p' \
+		cur=$(sed -n 's/^intel_ring_boot[[:space:]]*\([23456]\).*/\1/p' \
 			"$intelfile" | head -n 1)
 		case $cur in
 		2) next=3 ;;
 		3) next=4 ;;
 		4) next=done ;;
+		5) next=6 ;;
+		6) next=done ;;
 		*)
 			echo "FAIL intel: unknown boot '$cur' in $intelfile"
 			exit 1
@@ -209,13 +220,15 @@ if [ "$1" = intel ] || [ "$1" = i3c ] || { [ -z "$1" ] && [ -f "$intelfile" ] \
 		| drv_put "$intelfile" ;;
 	4) printf 'intel_ring true\nintel_fence true\nintel_kernel true\ngpu_render true\ngpu_selftest true\ngpu_present true\ngpu_opengl true\nintel_ring_boot 4\n' \
 		| drv_put "$intelfile" ;;
+	5|6) printf 'intel_ring true\nintel_fence true\nintel_kernel true\ngpu_render true\ngpu_selftest true\ngpu_present true\ngpu_opengl true\ngpu_hang_test %s\nintel_ring_boot %s\n' \
+		"$((next - 4))" "$next" | drv_put "$intelfile" ;;
 	*) drv_rm "$intelfile" ;;
 	esac
 	# Read the file back: a typo here is a lost boot.
 	case $next in
 	2) want='intel_ring intel_fence' ;;
 	3) want='intel_ring intel_fence intel_kernel gpu_render gpu_selftest gpu_isolation_test' ;;
-	4) want='intel_ring intel_fence intel_kernel gpu_render gpu_selftest gpu_present gpu_opengl' ;;
+	4|5|6) want='intel_ring intel_fence intel_kernel gpu_render gpu_selftest gpu_present gpu_opengl' ;;
 	*) want= ;;
 	esac
 	if [ -n "$want" ]; then
@@ -238,6 +251,8 @@ if [ "$1" = intel ] || [ "$1" = i3c ] || { [ -z "$1" ] && [ -f "$intelfile" ] \
 	2) echo "boot-next: next boot is intel boot 2 (intel_fence true: first fence, no legacy ring)" ;;
 	3) echo "boot-next: next boot is intel boot 3 (intel_kernel and gpu_render true: render node, stage P, isolation, kill, pair)" ;;
 	4) echo "boot-next: next boot is intel boot 4 (gpu_present and gpu_opengl true: vulkaninfo, VulkanTeapot and GLTeapot through ANV)" ;;
+	5) echo "boot-next: next boot is intel boot 5 (boot 4 plus gpu_hang_test 1: one hang, GT reset, fence again)" ;;
+	6) echo "boot-next: next boot is intel boot 6 (boot 4 plus gpu_hang_test 2: the second hang turns the GPU off)" ;;
 	done) echo "boot-next: intel stick done, settings file removed" ;;
 	esac
 	echo "boot-next: settings file $intelfile"
