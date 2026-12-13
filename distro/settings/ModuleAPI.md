@@ -39,6 +39,7 @@ The pages of the image are in `/boot/system/add-ons/Settings`, in the regular an
 | `settings_printers` | Printers (docs/PRINTERS.md) | `PrintersModule.cpp`, `PrintersPage.cpp`, `PrintersWindows.cpp` |
 | `settings_sound` | Sound (opens Sounds) | `LegacySound.cpp`, `LegacyPages.cpp` |
 | `settings_theme` | Theme | `ThemeModule.cpp`, `ColorsView.cpp` |
+| `settings_tracker` | Tracker (links libtracker for Disk mount and Network shares) | `TrackerModule.cpp` |
 | `settings_virtualmemory` | Virtual memory | `VirtualMemoryModule.cpp` |
 | `settings_wallpaper` | Wallpaper | `WallpaperModule.cpp` |
 | `settings_wifi` | Wi-Fi | `WiFiModule.cpp` |

@@ -56,7 +56,13 @@ enum {
 	MSG_FIND_PREVIOUS	= 'fndp',
 	MSG_FIND_CLOSE		= 'fndx',
 	MSG_OPEN_BAR_ITEM	= 'obar',
-	MSG_BOOKMARKS_CHANGED = 'bmch'
+	MSG_BOOKMARKS_CHANGED = 'bmch',
+	// Since 13 Dec 2026.
+	MSG_CONSOLE			= 'cnsl',
+	MSG_SCREENSHOT		= 'shot',
+	MSG_SCREENSHOT_SAVE	= 'shsv',
+	MSG_PROTOCOL_ANSWER	= 'phan',
+	MSG_EXTERNAL_ANSWER	= 'exan'
 };
 
 

@@ -349,6 +349,15 @@ public:
 	virtual bool IsEditable() const;
 
 	static void SetSortFolderNamesFirst(bool);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The shown name leaves out the file's extension (#4984)
+	bool HidesExtension() const { return !fHiddenExtension.IsEmpty(); }
+	// Forgets the extensions kept for `type` (all types when NULL), after
+	// the MIME database changed them; the next name read asks again.
+	static void FileExtensionsChanged(const char* type);
+// SPDX-SnippetEnd
 
 protected:
 	virtual bool CommitEditedTextFlavor(BTextView*);
@@ -356,6 +365,12 @@ protected:
 	virtual void ReadValue(BString* result);
 
 	static bool sSortFolderNamesFirst;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// ".docx" when the name is shown as "Document", else empty
+	BString fHiddenExtension;
+// SPDX-SnippetEnd
 };
 
 

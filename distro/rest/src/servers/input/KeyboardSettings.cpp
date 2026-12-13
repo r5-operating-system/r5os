@@ -22,10 +22,16 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 
+#include <DataIO.h>
 #include <R5Admin.h>
 
 #include <fcntl.h>
 #include <unistd.h>
+
+
+// Under a person's home (#5153).
+static const char* const kKeyboardSettingsRelative
+	= "config/settings/" kb_settings_file;
 // SPDX-SnippetEnd
 
 KeyboardSettings::KeyboardSettings()
@@ -84,6 +90,12 @@ KeyboardSettings::Save()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	if (!fHome.IsEmpty()) {
+		// The person on screen (#5153): a new file that belongs to them.
+		r5_admin_replace_home_file(fHome.String(), kKeyboardSettingsRelative,
+			&fSettings, sizeof(kb_settings), 0644);
+		return;
+	}
 	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) < B_OK)
 		return;
 	int fd = r5_admin_open_nofollow(path.Path(), kb_settings_file,
@@ -94,3 +106,35 @@ KeyboardSettings::Save()
 	close(fd);
 // SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+KeyboardSettings::SetHome(const char* home)
+{
+	fHome = home;
+
+	// The person's own file; without one, uid 0's, as before the person
+	// chose anything (the same rule as the keymap in InputServer).
+	BMallocIO data;
+	status_t status = B_ENTRY_NOT_FOUND;
+	if (!fHome.IsEmpty()) {
+		status = r5_admin_read_home_file(fHome.String(),
+			kKeyboardSettingsRelative, data, sizeof(kb_settings));
+	}
+	if (status == B_ENTRY_NOT_FOUND) {
+		status = r5_admin_read_home_file(NULL, kKeyboardSettingsRelative,
+			data, sizeof(kb_settings));
+	}
+	kb_settings settings;
+	if (status == B_OK && data.BufferLength() == sizeof(kb_settings)
+		&& data.Read(&settings, sizeof(settings)) == (ssize_t)sizeof(settings)) {
+		fSettings = settings;
+	} else {
+		fSettings.key_repeat_delay = kb_default_key_repeat_delay;
+		fSettings.key_repeat_rate = kb_default_key_repeat_rate;
+	}
+}
+// SPDX-SnippetEnd
