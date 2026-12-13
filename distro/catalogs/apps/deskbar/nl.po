@@ -155,7 +155,7 @@ msgstr "Gast afmelden en bestanden wissen…"
 
 msgctxt "DeskbarMenu"
 msgid "Mount"
-msgstr "Betrekken"
+msgstr "Koppelen"
 
 msgctxt "PreferencesWindow"
 msgid "Auto-raise"
