@@ -41,6 +41,8 @@ KEYSTORE_FILES = (
     "KeyRequestWindow.h",
     "KeyStoreCrypto.cpp",
     "KeyStoreCrypto.h",
+    "KeyStoreFormat.cpp",
+    "KeyStoreFormat.h",
     "KeyStoreProtocol.h",
     "KeyStoreServer.cpp",
     "KeyStoreServer.h",

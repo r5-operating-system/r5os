@@ -1,0 +1,2393 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.Haiku-libtracker\nLanguage: de\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "NetworkSharesSettings"
+msgid "mounted"
+msgstr ""
+
+msgctxt "ContainerWindow"
+msgid "Created"
+msgstr "Erstellt"
+
+msgctxt "AttributesView"
+msgid "Icon"
+msgstr "Icon"
+
+msgctxt "OpenWithWindow"
+msgid "Open and make preferred"
+msgstr "Öffnen und zur Bevorzugten machen"
+
+msgctxt "ContainerWindow"
+msgid "Open with…"
+msgstr "Öffnen mit …"
+
+msgctxt "ContainerWindow"
+msgid "Kind"
+msgstr "Art"
+
+msgctxt "FSUtils"
+msgid "Error moving \"%name\" to Trash. (%error)"
+msgstr "Fehler beim Verschieben von \"%name\" in den Papierkorb. (%error)"
+
+msgctxt "FindPanel"
+msgid "Or"
+msgstr "Oder"
+
+msgctxt "AttributesView"
+msgid "MIME Description"
+msgstr "MIME-Beschreibung"
+
+msgctxt "FindPanel"
+msgid "Query"
+msgstr "Query"
+
+msgctxt "FindPanel"
+msgid "before"
+msgstr "vor"
+
+msgctxt "FSUtils"
+msgid "New folder%d"
+msgstr "Neuer Ordner%d"
+
+msgctxt "NetworkSharesSettings"
+msgid "Share:"
+msgstr ""
+
+msgctxt "TrackerSettingsWindow"
+msgid "Volume icons"
+msgstr "Datenträger-Icons"
+
+msgctxt "SelectionWindow"
+msgid "Ignore case"
+msgstr "Ignoriere Groß-/Kleinschreibung"
+
+msgctxt "FindPanel"
+msgid "Save query:"
+msgstr "Query speichern:"
+
+msgctxt "ConflictAlert"
+msgid "Stop"
+msgstr ""
+
+msgctxt "Tracker"
+msgid "Network shares…"
+msgstr ""
+
+msgctxt "FindPanel"
+msgid "Save as query template:"
+msgstr "Query-Vorlage speichern:"
+
+msgctxt "ConflictAlert"
+msgid "Do the same for the other files"
+msgstr ""
+
+msgctxt "ContainerWindow"
+msgid "Current folder"
+msgstr "Aktueller Ordner"
+
+msgctxt "StatusWindow"
+msgid "Finish: %time - Over %finishtime left"
+msgstr "Fertig: %time - Noch über %finishtime"
+
+msgctxt "AutoMounterSettings"
+msgid "Mount all disks now"
+msgstr "Alle Datenträger einhängen"
+
+msgctxt "PoseView"
+msgid "Name"
+msgstr "Name"
+
+msgctxt "InfoWindow"
+msgid "Location:"
+msgstr "Ort:"
+
+msgctxt "InfoWindow"
+msgid "Kind:"
+msgstr "Art:"
+
+msgctxt "FindPanel"
+msgid "contains"
+msgstr "enthält"
+
+msgctxt "FilePanelPriv"
+msgid "Open"
+msgstr "Öffnen"
+
+msgctxt "AttributesView"
+msgid "Bitmap icon"
+msgstr "Bitmap-Icon"
+
+msgctxt "FSUtils"
+msgid "You can't replace a folder with one of its sub-folders."
+msgstr "Ordner können nicht mit einem seiner Unterordner ersetzt werden."
+
+msgctxt "Default Query Columns"
+msgid "Name"
+msgstr "Name"
+
+msgctxt "ContainerWindow"
+msgid "Unmount"
+msgstr "Aushängen"
+
+msgctxt "AutoMounterSettings"
+msgid "Eject when unmounting"
+msgstr "Auswerfen beim Aushängen"
+
+msgctxt "StatusWindow"
+msgid "Searching for disks to mount…"
+msgstr "Es werden Datenträger zum Einhängen gesucht …"
+
+msgctxt "AttributesView"
+msgid "Value"
+msgstr "Wert"
+
+msgctxt "InfoWindow"
+msgid "Information"
+msgstr "Informationen"
+
+msgctxt "FSUtils"
+msgid "Error emptying Trash"
+msgstr "Fehler beim Leeren des Papierkorbs"
+
+msgctxt "InfoWindow"
+msgid "Opens with:"
+msgstr "Wird geöffnet mit:"
+
+msgctxt "QueryPoseView"
+msgid "Size"
+msgstr "Größe"
+
+msgctxt "TrackerSettingsWindow"
+msgid "Disk mount"
+msgstr "Datenträger einhängen"
+
+msgctxt "NetworkSharesSettings"
+msgid "For shares of Windows, Samba and NAS servers."
+msgstr ""
+
+msgctxt "AttributesView"
+msgid "Type"
+msgstr "Typ"
+
+msgctxt "PoseView"
+msgid "Error in regular expression:\n\n'%errstring'"
+msgstr "Fehler im regulären Ausdruck:\n\n'%errstring'"
+
+msgctxt "AttributesView"
+msgid "Small bitmap icon"
+msgstr "Kleines Bitmap-Icon"
+
+msgctxt "FSUtils"
+msgid "Would you like to find a suitable application to open the file?"
+msgstr "Soll nach einer geeigneten Anwendung gesucht werden, um die Datei zu öffnen?"
+
+msgctxt "FSUtils"
+msgid "You cannot replace a folder or a symbolic link with a file."
+msgstr "Ordner oder Verknüpfungen können nicht mit einer Datei ersetzt werden."
+
+msgctxt "InfoWindow"
+msgid "(unknown)"
+msgstr "(unbekannt)"
+
+msgctxt "AttributesView"
+msgid "{0, plural, other{<# dates>}}"
+msgstr "{0, plural, other{<# Daten>}}"
+
+msgctxt "libtracker"
+msgid "Trailing \\."
+msgstr "\\ am Ende."
+
+msgctxt "OpenWithWindow"
+msgid "Handles any file"
+msgstr "Geeignet für jede Datei"
+
+msgctxt "FSUtils"
+msgid "{0, plural,one{Copying # item} other{Copying # items}}"
+msgstr ""
+
+msgctxt "FilePanelPriv"
+msgid "save text"
+msgstr "Text speichern"
+
+msgctxt "AttributesView"
+msgid "Raw data"
+msgstr "Rohdaten"
+
+msgctxt "StatusWindow"
+msgid "Preparing to move items…"
+msgstr "Verschieben wird vorbereitet …"
+
+msgctxt "ContainerWindow"
+msgid "Size"
+msgstr "Größe"
+
+msgctxt "ContainerWindow"
+msgid "Select…"
+msgstr "Auswählen …"
+
+msgctxt "SettingsView"
+msgid "Show shared volumes on Desktop"
+msgstr "Netzwerk-Laufwerke auf dem Desktop zeigen"
+
+msgctxt "PoseView"
+msgid "Size"
+msgstr "Größe"
+
+msgctxt "SelectionWindow"
+msgid "matches wildcard expression"
+msgstr "entspricht Platzhalter-Ausdruck"
+
+msgctxt "Bookmark Query Columns"
+msgid "Title"
+msgstr "Titel"
+
+msgctxt "ContainerWindow"
+msgid "Identify"
+msgstr "Identifizieren"
+
+msgctxt "ContainerWindow"
+msgid "Create link"
+msgstr "Verknüpfung erstellen"
+
+msgctxt "FindPanel"
+msgid "starts with"
+msgstr "beginnt mit"
+
+msgctxt "NetworkSharesSettings"
+msgid "not mounted"
+msgstr ""
+
+msgctxt "TrackerInitialState"
+msgid "At %func \nfind_directory() failed. \nReason: %error"
+msgstr "In %func \nfind_directory() fehlgeschlagen. \nGrund: %error"
+
+msgctxt "libtracker"
+msgid "?+* follows nothing."
+msgstr "?+* folgt nichts."
+
+msgctxt "ConflictAlert"
+msgid "'%name' is already in %folder."
+msgstr ""
+
+msgctxt "FindPanel"
+msgid "Include Trash"
+msgstr "Einschließlich Papierkorb"
+
+msgctxt "AttributesView"
+msgid "Rectangle"
+msgstr "Rechteck"
+
+msgctxt "ConflictAlert"
+msgid "Keep both"
+msgstr ""
+
+msgctxt "ConflictAlert"
+msgid "File already there"
+msgstr ""
+
+msgctxt "ContainerWindow"
+msgid "Move to"
+msgstr "Verschieben nach"
+
+msgctxt "NetworkSharesSettings"
+msgid "Password:"
+msgstr ""
+
+msgctxt "Email Query Columns"
+msgid "Status"
+msgstr "Status"
+
+msgctxt "FSUtils"
+msgid "New folder"
+msgstr "Neuer Ordner"
+
+msgctxt "libtracker"
+msgid "Junk on end."
+msgstr "Müll am Ende."
+
+msgctxt "FindPanel"
+msgid "New Query"
+msgstr "Neue Query"
+
+msgctxt "NetworkSharesSettings"
+msgid "Remove the share \"%name%\"?"
+msgstr ""
+
+msgctxt "ConflictAlert"
+msgid "In %folder"
+msgstr ""
+
+msgctxt "B_SYSTEM_DIRECTORY"
+msgid "system"
+msgstr "System"
+
+msgctxt "StatusWindow"
+msgid "Preparing to delete items…"
+msgstr "Löschen wird vorbereitet …"
+
+msgctxt "OpenWithWindow"
+msgid "Open %name with:"
+msgstr "%name öffnen mit:"
+
+msgctxt "FSUtils"
+msgid "\"%name\" is an unsupported executable."
+msgstr "\"%name\" hat ein nicht-unterstütztes Programmformat."
+
+msgctxt "FSUtils"
+msgid "You cannot copy or move the root directory."
+msgstr "Das Root-Verzeichnis kann nicht kopiert oder bewegt werden."
+
+msgctxt "AttributesView"
+msgid "Plain text"
+msgstr "Klartext"
+
+msgctxt "InfoWindow"
+msgid "Capacity:"
+msgstr "Kapazität:"
+
+msgctxt "FSUtils"
+msgid "{0, plural,one{Deleting # item} other{Deleting # items}}"
+msgstr ""
+
+msgctxt "ContainerWindow"
+msgid "File"
+msgstr "Datei"
+
+msgctxt "NetworkSharesSettings"
+msgid "The server did not accept the user name or the password."
+msgstr ""
+
+msgctxt "OpenWithWindow"
+msgid "Relation"
+msgstr "Beziehung"
+
+msgctxt "StatusWindow"
+msgid "Moving: "
+msgstr "Verschiebe:"
+
+msgctxt "SelectionWindow"
+msgid "Select"
+msgstr "Auswählen"
+
+msgctxt "OpenWithWindow"
+msgid "OK"
+msgstr "OK"
+
+msgctxt "InfoWindow"
+msgid "Select"
+msgstr "Auswählen"
+
+msgctxt "ContainerWindow"
+msgid "Clean up"
+msgstr "Icons ausrichten"
+
+msgctxt "Tracker"
+msgid "Mount a disk"
+msgstr ""
+
+msgctxt "NetworkSharesSettings"
+msgid "Mounted at %path%."
+msgstr ""
+
+msgctxt "FindPanel"
+msgid "Modified"
+msgstr "Geändert"
+
+msgctxt "FSUtils"
+msgid "{0, plural,one{This item was copied to its new place, but it could not be removed from its old place, so it is in both:}other{These # items were copied to their new place, but they could not be removed from their old place, so they are in both:}}"
+msgstr ""
+
+msgctxt "InfoWindow"
+msgid " (block size: "
+msgstr " (Blockgröße: "
+
+msgctxt "Tracker"
+msgid "The share \"%name%\" could not be mounted:\n\n%error%"
+msgstr ""
+
+msgctxt "FSUtils"
+msgid "An item named '%filename%' already exists."
+msgstr "Ein Objekt '%filename%' existiert bereits."
+
+msgctxt "NetworkSharesSettings"
+msgid "Edit…"
+msgstr ""
+
+msgctxt "B_PREFERENCES_DIRECTORY"
+msgid "preferences"
+msgstr "Einstellungsandwendungen"
+
+msgctxt "Person Query Columns"
+msgid "Name"
+msgstr "Name"
+
+msgctxt "libtracker"
+msgid "Corrupted opcode."
+msgstr "Fehlerhafter Opcode."
+
+msgctxt "AttributesView"
+msgid "Atom"
+msgstr "Atom"
+
+msgctxt "StatusWindow"
+msgid "%SizeProcessed of %TotalSize, %BytesPerSecond/s"
+msgstr "%SizeProcessed von %TotalSize, %BytesPerSecond/s"
+
+msgctxt "StatusWindow"
+msgid "Preparing to restore items…"
+msgstr "Wiederherstellen wird vorbereitet …"
+
+msgctxt "ContainerWindow"
+msgid "Mount"
+msgstr "Einhängen"
+
+#. Count line of a zip shown as a folder: "read-only · 4 items"
+msgctxt "CountView"
+msgid "read-only"
+msgstr ""
+
+msgctxt "AttributesView"
+msgid "{0, plural, other{<# rectangles>}}"
+msgstr "{0, plural, other{<# Rechtecke>}}"
+
+msgctxt "B_DESKTOP_DIRECTORY"
+msgid "Desktop"
+msgstr "Desktop"
+
+msgctxt "NetworkSharesSettings"
+msgid "The name of the share. A folder of it can follow, as in Music/Albums, to mount only that."
+msgstr ""
+
+msgctxt "libtracker"
+msgid "Corrupted pointers."
+msgstr "Zeigerfehler."
+
+msgctxt "NetworkSharesSettings"
+msgid "\"%name%\" could not be mounted."
+msgstr ""
+
+msgctxt "InfoWindow"
+msgid "Link to:"
+msgstr "Verknüpfung zu:"
+
+msgctxt "SettingsView"
+msgid "Show thumbnails"
+msgstr ""
+
+msgctxt "ContainerWindow"
+msgid "Copy here"
+msgstr "Hierher kopieren"
+
+msgctxt "AttributesView"
+msgid "Character"
+msgstr "Zeichen"
+
+msgctxt "FindPanel"
+msgid "All disks"
+msgstr "Alle Datenträger"
+
+msgctxt "AttributesView"
+msgid "Affine transform"
+msgstr "Affine Transformation"
+
+msgctxt "ContainerWindow"
+msgid "Window"
+msgstr "Fenster"
+
+msgctxt "StatusWindow"
+msgid "%BytesPerSecond/s"
+msgstr "%BytesPerSecond/s"
+
+msgctxt "FindPanel"
+msgid "Remove"
+msgstr "Entfernen"
+
+msgctxt "FSUtils"
+msgid "You cannot create a link to the %trash% directory."
+msgstr "Der %trash%-Ordner kann nicht verlinkt werden."
+
+msgctxt "Person Query Columns"
+msgid "Company"
+msgstr "Firma"
+
+msgctxt "FindPanel"
+msgid "Select folders…"
+msgstr "Ordner wählen …"
+
+msgctxt "NetworkSharesSettings"
+msgid "Mount when the system starts"
+msgstr ""
+
+msgctxt "FavoritesMenu"
+msgid "Recent documents"
+msgstr "Letzte Dokumente"
+
+msgctxt "TemplatesMenu"
+msgid "Edit templates…"
+msgstr "Vorlagen bearbeiten …"
+
+msgctxt "FSUtils"
+msgid "{0, plural, one{# byte} other{# bytes}}"
+msgstr "{0, plural, one{(# Byte)} other{(# Bytes)}}"
+
+msgctxt "AttributesView"
+msgid "8-bit integer"
+msgstr "Integer 8-bit"
+
+msgctxt "AttributesView"
+msgid "8-bit unsigned integer"
+msgstr "Integer 8-bit, vorzeichenlos"
+
+#. window title
+msgctxt "InfoWindow"
+msgid "%s info"
+msgstr "Infos zu '%s'"
+
+msgctxt "InfoWindow"
+msgid "%capacity (%used used -- %free free)"
+msgstr "%capacity (%used benutzt – %free frei)"
+
+msgctxt "NetworkSharesSettings"
+msgid "Unmount"
+msgstr ""
+
+msgctxt "SettingsView"
+msgid "Hide dotfiles"
+msgstr "Mit Punkt (.) beginnende Dateien ausblenden"
+
+msgctxt "Model"
+msgid "Trash"
+msgstr "Papierkorb"
+
+msgctxt "SettingsView"
+msgid "Enable type-ahead filtering"
+msgstr "Filtern während der Eingabe"
+
+#. filename copy
+msgctxt "FSUtils"
+msgid "copy"
+msgstr "Kopie"
+
+msgctxt "Tracker"
+msgid "OK"
+msgstr ""
+
+msgctxt "OpenWithWindow"
+msgid "Location"
+msgstr "Ort"
+
+msgctxt "SettingsView"
+msgid "List folders first"
+msgstr "Ordner zuerst listen"
+
+msgctxt "ContainerWindow"
+msgid "Recalculate folder size"
+msgstr ""
+
+msgctxt "FSUtils"
+msgid "Find"
+msgstr "Suchen"
+
+msgctxt "ContainerWindow"
+msgid "List view"
+msgstr "Listen-Ansicht"
+
+msgctxt "SettingsView"
+msgid "Show folder sizes"
+msgstr ""
+
+msgctxt "ContainerWindow"
+msgid "Create relative link"
+msgstr "Relative Verknüpfung erstellen"
+
+msgctxt "QueryPoseView"
+msgid "Modified"
+msgstr "Geändert"
+
+msgctxt "FilePermissionsView"
+msgid "Owner"
+msgstr "Besitzer"
+
+msgctxt "FSClipBoard"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+msgctxt "PoseView"
+msgid "Modified"
+msgstr "Geändert"
+
+msgctxt "FindPanel"
+msgid "Save as template…"
+msgstr "Speichern als Vorlage …"
+
+msgctxt "ContainerWindow"
+msgid "Move to Trash"
+msgstr "In Papierkorb verschieben"
+
+msgctxt "FindPanel"
+msgid "All files and folders"
+msgstr "Alle Dateien und Ordner"
+
+msgctxt "ContainerWindow"
+msgid "Add-ons"
+msgstr "Add-ons"
+
+msgctxt "libtracker"
+msgid "Too many parenthesis."
+msgstr "Zu viele Klammern."
+
+msgctxt "FindPanel"
+msgid "Save query template:"
+msgstr "Query-Vorlage speichern:"
+
+msgctxt "ContainerWindow"
+msgid "Increase size"
+msgstr "Vergrößern"
+
+msgctxt "FSUtils"
+msgid "\nShould this be fixed?"
+msgstr "\nSoll das behoben werden?"
+
+msgctxt "Bookmark Query Columns"
+msgid "URL"
+msgstr "URL"
+
+msgctxt "AttributesView"
+msgid "Floating point number"
+msgstr "Gleitkommazahl"
+
+msgctxt "ContainerWindow"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+msgctxt "ContainerWindow"
+msgid "Attributes"
+msgstr "Attribute"
+
+msgctxt "ContainerWindow"
+msgid "Cut"
+msgstr "Ausschneiden"
+
+msgctxt "Model"
+msgid "Disks"
+msgstr "Datenträger"
+
+msgctxt "FindPanel"
+msgid "Create a Query template"
+msgstr "Query als Vorlage erstellen"
+
+msgctxt "NetworkSharesSettings"
+msgid "Remove"
+msgstr ""
+
+msgctxt "FindPanel"
+msgid "Size"
+msgstr "Größe"
+
+msgctxt "NetworkSharesSettings"
+msgid "Save"
+msgstr ""
+
+#. Folder name of New-template submenu
+msgctxt "ContainerWindow"
+msgid "New submenu"
+msgstr "Neues Untermenü"
+
+msgctxt "ArchiveFolders"
+msgid "\"%name\" opens read-only. To change it, unpack it first."
+msgstr ""
+
+msgctxt "QueryPoseView"
+msgid "Location"
+msgstr "Ort"
+
+msgctxt "ContainerWindow"
+msgid "Edit query"
+msgstr "Query bearbeiten"
+
+msgctxt "InfoWindow"
+msgid "{0, plural, one{(# byte)} other{(# bytes)}}"
+msgstr "{0, plural, one{(# Byte)} other{(# Bytes)}}"
+
+msgctxt "AutoMounterSettings"
+msgid "Previously mounted disks"
+msgstr "Zuletzt eingehängte Datenträger"
+
+msgctxt "FSUtils"
+msgid "You cannot replace a file with a folder or a symbolic link."
+msgstr "Dateien können nicht mit Ordnern oder Verknüpfungen ersetzt werden."
+
+msgctxt "FSUtils"
+msgid "The target disk does not support creating links."
+msgstr "Der Zieldatenträger unterstützt das Erstellen von Verknüpfungen nicht."
+
+msgctxt "B_SYSTEM_DEVELOP_DIRECTORY"
+msgid "develop"
+msgstr "Entwicklung"
+
+msgctxt "ContainerWindow"
+msgid "Cut more"
+msgstr "Mehr ausschneiden"
+
+msgctxt "AttributesView"
+msgid "64-bit integer"
+msgstr "Integer 64-bit"
+
+msgctxt "PoseView"
+msgid "The Tracker must be running to see Info windows."
+msgstr "Um Info-Fenster zeigen zu können, muss Tracker laufen."
+
+msgctxt "TrackerSettingsWindow"
+msgid "Tracker preferences"
+msgstr "Tracker-Einstellungen"
+
+msgctxt "FilePermissionsView"
+msgid "Read"
+msgstr "Lesen"
+
+msgctxt "WidgetAttributeText"
+msgid "There was an error writing the attribute."
+msgstr "Fehler beim Schreiben des Attributs."
+
+msgctxt "FSUtils"
+msgid "If you rename %target, %osName may not behave properly!\n\nAre you sure you want to do this?"
+msgstr "Wird %target umbenannt, kann es sein dass %osName nicht mehr richtig funktioniert!\n\nTrotzdem umbenennen?"
+
+msgctxt "InfoWindow"
+msgid "Filesystem:"
+msgstr "Dateisystem:"
+
+msgctxt "FSUtils"
+msgid "Could not open \"%name\" (%error). "
+msgstr "\"%name\" konnte nicht geöffnet werden (%error)."
+
+msgctxt "Tracker"
+msgid "Unmount a disk"
+msgstr ""
+
+msgctxt "AttributesView"
+msgid "Media parameter group"
+msgstr "Media-Parametergruppe"
+
+#. InfoWindow Title
+msgctxt "InfoWindow"
+msgid "%name info"
+msgstr "Infos zu '%name'"
+
+msgctxt "FSUtils"
+msgid "If you move the home folder, %osName may not behave properly!\n\nAre you sure you want to do this?\n\nTo move the home folder anyway, hold down the Shift key and click \"Move\"."
+msgstr "Wird der Home-Ordner verschoben, kann es sein dass %osName nicht mehr richtig funktioniert!\n\nTrotzdem verschieben?\n\nUm den Home-Ordner trotzdem zu verschieben, Shift-Taste gedrückt halten und \"Verschieben\" klicken."
+
+#. Number of selected items out of a total: "10/30 selected"
+msgctxt "CountView"
+msgid "{0, plural, other{#/%total selected}}"
+msgstr "{0, plural, other{#/%total gewählt}}"
+
+msgctxt "AttributesView"
+msgid "Property info"
+msgstr "Property-Info"
+
+msgctxt "PoseView"
+msgid "Sorry, you can't create links in the Trash."
+msgstr "Im Papierkorb können keine Verknüpfungen erstellt werden."
+
+msgctxt "Email Query Columns"
+msgid "From"
+msgstr "Von"
+
+msgctxt "OpenWithWindow"
+msgid "Open selection with:"
+msgstr "Auswahl öffnen mit:"
+
+msgctxt "ContainerWindow"
+msgid "Preferences…"
+msgstr "Einstellungen …"
+
+msgctxt "FSUtils"
+msgid "Could not open \"%document\" because application \"%app\" is in the Trash. "
+msgstr "Die Datei \"%document\" kann nicht geöffnet werden, weil sich das zugehörige Programm \"%app\" im Papierkorb befindet."
+
+msgctxt "Person Query Columns"
+msgid "Work Phone"
+msgstr "Telefon (geschäftlich)"
+
+msgctxt "FindPanel"
+msgid "Select folders"
+msgstr "Ordner wählen"
+
+msgctxt "TrackerInitialState"
+msgid "OK"
+msgstr "OK"
+
+msgctxt "ContainerWindow"
+msgid "Close"
+msgstr "Schließen"
+
+msgctxt "FSUtils"
+msgid "Emptying Trash"
+msgstr ""
+
+msgctxt "ContainerWindow"
+msgid "Get info"
+msgstr "Informationen"
+
+msgctxt "AttributesView"
+msgid "MIME Type"
+msgstr "MIME-Typ"
+
+msgctxt "SettingsView"
+msgid "Show folder location in title tab"
+msgstr "Ordnerpfad im Fenstertitel zeigen"
+
+msgctxt "Tracker"
+msgid "There was an error resolving the link."
+msgstr "Fehler beim Auflösen der Verknüpfung."
+
+msgctxt "FilePanelPriv"
+msgid "There was a problem trying to save in the folder you specified. Please try another one."
+msgstr "Es ist ein Problem beim Speichern in den angegebenen Ordner aufgetreten. Bitte einen anderen wählen."
+
+msgctxt "AttributesView"
+msgid "{0, plural, other{<# values>}}"
+msgstr "{0, plural, other{<# Werte>}}"
+
+msgctxt "TrackerSettingsWindow"
+msgid "Desktop"
+msgstr "Desktop"
+
+msgctxt "libtracker"
+msgid "Nested *?+."
+msgstr "Verschachtelte *?+."
+
+msgctxt "NetworkSharesSettings"
+msgid "Is mounted when the system starts."
+msgstr ""
+
+#. button label
+msgctxt "FSUtils"
+msgid "Move"
+msgstr "Verschieben"
+
+msgctxt "FilePermissionsView"
+msgid "Group"
+msgstr "Gruppe"
+
+msgctxt "FSUtils"
+msgid "Could not find an application to open \"%name\" (%error). "
+msgstr "Es konnte keine Anwendung gefunden werden, um \"%name\" zu öffnen (%error)."
+
+msgctxt "libtracker"
+msgid "Internal error."
+msgstr "Interner Fehler."
+
+msgctxt "StatusWindow"
+msgid "Waiting for '%job' (same disk)"
+msgstr ""
+
+msgctxt "ContainerWindow"
+msgid "Favorites"
+msgstr ""
+
+msgctxt "NetworkSharesSettings"
+msgid "Add network share"
+msgstr ""
+
+msgctxt "AttributesView"
+msgid "Geometric size"
+msgstr "Geometrische Größe"
+
+msgctxt "SelectionWindow"
+msgid "contains"
+msgstr "enthält"
+
+msgctxt "FilePanelPriv"
+msgid "Replace"
+msgstr "Ersetzen"
+
+msgctxt "FindPanel"
+msgid "is not"
+msgstr "ist nicht"
+
+msgctxt "Bookmark Query Columns"
+msgid "Keywords"
+msgstr "Schlagwörter"
+
+msgctxt "ContainerWindow"
+msgid "Copy more"
+msgstr "Mehr kopieren"
+
+msgctxt "AttributesView"
+msgid "Media parameter web"
+msgstr "Media-Parameternetz"
+
+msgctxt "FindPanel"
+msgid "by name"
+msgstr "nach Name"
+
+msgctxt "NetworkSharesSettings"
+msgid "Empty to be the server's guest."
+msgstr ""
+
+msgctxt "FilePanelPriv"
+msgid "Sorry, you can't save things at the root of your system."
+msgstr "Im Root-Verzeichnis des Systems kann nichts gespeichert werden."
+
+msgctxt "ContainerWindow"
+msgid "Restore"
+msgstr "Wiederherstellen"
+
+msgctxt "ContainerWindow"
+msgid "Location"
+msgstr "Ort"
+
+msgctxt "SettingsView"
+msgid "Warning space color"
+msgstr "Farbe für geringen Speicher"
+
+msgctxt "AttributesView"
+msgid "Text list"
+msgstr "Text-Liste"
+
+msgctxt "SettingsView"
+msgid "Used space color"
+msgstr "Farbe für benutzten Speicher"
+
+msgctxt "FSUtils"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+msgctxt "ContainerWindow"
+msgid "Original name"
+msgstr "Ursprung"
+
+msgctxt "WidgetAttributeText"
+msgid "Unknown"
+msgstr "Unbekannt"
+
+msgctxt "AttributesView"
+msgid "32-bit integer"
+msgstr "Integer 32-bit"
+
+msgctxt "FindPanel"
+msgid "Save as query…"
+msgstr "Speichern als Query …"
+
+msgctxt "FilePanelPriv"
+msgid "The specified name is already used as the name of a folder. Please choose another name."
+msgstr "Der angegebene Name wird bereits von einem Ordner benutzt. Bitte einen anderen wählen."
+
+msgctxt "ContainerWindow"
+msgid "Modified"
+msgstr "Geändert"
+
+msgctxt "ContainerWindow"
+msgid "Mini icon view"
+msgstr "Mini-Icon-Ansicht"
+
+msgctxt "FilePanelPriv"
+msgid "File"
+msgstr "Datei"
+
+msgctxt "FindPanel"
+msgid "Search"
+msgstr "Suchen"
+
+msgctxt "InfoWindow"
+msgid "Modified:"
+msgstr "Geändert:"
+
+msgctxt "FilePanelPriv"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+msgctxt "WidgetAttributeText"
+msgid "Sorry, you cannot edit that attribute."
+msgstr "Dieses Attribut kann leider nicht bearbeitet werden."
+
+msgctxt "OpenWithWindow"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+msgctxt "AttributesView"
+msgid "Memory pointer"
+msgstr "Speicherzeiger"
+
+msgctxt "PoseView"
+msgid "Files cannot be moved or deleted from a read-only volume."
+msgstr "Dateien können auf einem schreibgeschützten Datenträger nicht verschoben oder gelöscht werden."
+
+msgctxt "FSUtils"
+msgid "There was an error deleting \"%name\":\n\t%error"
+msgstr "Fehler beim Löschen von \"%name\":\n\t%error"
+
+msgctxt "ContainerWindow"
+msgid "Resize to fit"
+msgstr "Optimale Größe"
+
+#. File dialog title for new sym link
+msgctxt "InfoWindow"
+msgid "Link \"%name\" to:"
+msgstr "Verknüpfe \"%name\" mit:"
+
+msgctxt "AutoMounterSettings"
+msgid "Mount server error"
+msgstr "Fehler des Mount-Servers"
+
+msgctxt "FSUtils"
+msgid "If you rename the home folder, %osName may not behave properly!\n\nAre you sure you want to do this?\n\nTo rename the home folder anyway, hold down the Shift key and click \"Rename\"."
+msgstr "Wird der Home-Ordner umbenannt, kann es sein dass %osName nicht mehr richtig funktioniert!\n\nTrotzdem umbenennen?\n\nUm den Home-Ordner trotzdem umzubenennen, Shift-Taste gedrückt halten und \"Umbenennen\" klicken."
+
+msgctxt "AttributesView"
+msgid "Boolean"
+msgstr "Boolean"
+
+msgctxt "NetworkSharesSettings"
+msgid "Saved password"
+msgstr ""
+
+#. The '×' is the Unicode multiplication sign U+00D7
+#, fuzzy
+#| msgid "%ld × %ld"
+msgctxt "ContainerWindow"
+msgid "%d × %d"
+msgstr "%ld × %ld"
+
+msgctxt "AttributesView"
+msgid "Memory size"
+msgstr "Speichergröße"
+
+msgctxt "FSUtils"
+msgid "\"%folder%\" is one of the standard folders of your account. It cannot be moved, renamed or deleted."
+msgstr ""
+
+msgctxt "TemplatesMenu"
+msgid "New folder"
+msgstr "Neuer Ordner"
+
+msgctxt "InfoWindow"
+msgid " (broken)"
+msgstr " (kaputt)"
+
+msgctxt "OpenWithWindow"
+msgid "The application \"%appname\" does not support the type of document you are about to open.\nAre you sure you want to proceed?\n\nIf you know that the application supports the document type, you should contact the publisher of the application and ask them to update their application to list the type of your document as supported."
+msgstr "Die Anwendung \"%appname\" unterstützt das zu öffnende Dateiformat nicht.\nTrotzdem fortfahren?\n\nKann die Anwendung dieses Dateiformat tatsächlich öffnen, sollte dessen Hersteller kontaktiert werden, damit das Format beim nächsten Update gleich als unterstützt erkannt wird."
+
+msgctxt "AutoMounterSettings"
+msgid "Change how disks are mounted"
+msgstr ""
+
+msgctxt "ContainerWindow"
+msgid "Reverse order"
+msgstr "Reihenfolge umkehren"
+
+msgctxt "NetworkSharesSettings"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "StatusWindow"
+msgid "Copying: "
+msgstr "Kopieren:"
+
+msgctxt "SettingsView"
+msgid "Show navigator"
+msgstr "Navigator zeigen"
+
+msgctxt "AttributesView"
+msgid "Double-precision floating point number"
+msgstr "Gleitkommazahl doppelter Genauigkeit"
+
+msgctxt "ConflictAlert"
+msgid "Replace"
+msgstr ""
+
+msgctxt "ContainerWindow"
+msgid "Decrease size"
+msgstr "Verkleinern"
+
+msgctxt "NetworkSharesSettings"
+msgid "The domain or work group of the user, which few servers need to be told."
+msgstr ""
+
+msgctxt "FindPanel"
+msgid "Recent queries"
+msgstr "Letzte Queries"
+
+msgctxt "MountMenu"
+msgid "Mount all"
+msgstr "Alle einhängen"
+
+msgctxt "ContainerWindow"
+msgid "Edit favorites…"
+msgstr ""
+
+msgctxt "NetworkSharesSettings"
+msgid "The file system for network shares (smbfs) is not installed."
+msgstr ""
+
+msgctxt "Default Query Columns"
+msgid "Size"
+msgstr "Größe"
+
+msgctxt "FavoritesMenu"
+msgid "Favorites"
+msgstr "Favoriten"
+
+msgctxt "FavoritesMenu"
+msgid "<No recent items>"
+msgstr "<Keine letzten Objekte>"
+
+msgctxt "NetworkSharesSettings"
+msgid "Add"
+msgstr ""
+
+#. FindResultTitle
+msgctxt "FindPanel"
+msgid "Formula %formula"
+msgstr "Formel %formula"
+
+msgctxt "StatusWindow"
+msgid "Preparing to create links…"
+msgstr "Erstellen von Verknüpfungen wird vorbereitet …"
+
+msgctxt "StatusWindow"
+msgid "Tracker status"
+msgstr "Tracker-Status"
+
+msgctxt "OpenWithWindow"
+msgid "Handles any %type"
+msgstr "Geeignet für jeden %type"
+
+msgctxt "AutoMounterSettings"
+msgid "The mount server could not be contacted."
+msgstr "Der Mount-Server konnte nicht erreicht werden."
+
+msgctxt "FindPanel"
+msgid "Query template"
+msgstr "Query-Vorlage"
+
+msgctxt "SelectionWindow"
+msgid "ends with"
+msgstr "endet mit"
+
+msgctxt "OpenWithWindow"
+msgid "Open"
+msgstr "Öffnen"
+
+msgctxt "PoseView"
+msgid "You must have at least one attribute showing."
+msgstr "Es muss mindestens ein Attribut angezeigt werden."
+
+msgctxt "Tracker"
+msgid "Mount error"
+msgstr ""
+
+msgctxt "FSUtils"
+msgid "{0, plural,one{Moving # item} other{Moving # items}}"
+msgstr ""
+
+msgctxt "StatusWindow"
+msgid "Finish: after several years"
+msgstr "Fertig: in einigen Jahren"
+
+msgctxt "FilePanelPriv"
+msgid "Favorites"
+msgstr "Favoriten"
+
+msgctxt "AttributesView"
+msgid "Point"
+msgstr "Punkt"
+
+msgctxt "PoseView"
+msgid "You can't move or copy items to read-only volumes."
+msgstr "Auf schreibgeschützte Datenträger kann nichts verschoben oder kopiert werden."
+
+msgctxt "B_USER_DIRECTORY"
+msgid "home"
+msgstr "Home"
+
+msgctxt "B_USER_SETTINGS_DIRECTORY/Tracker/Tracker New Templates"
+msgid "Tracker New Templates"
+msgstr "Trackers 'Neu'-Vorlagen"
+
+msgctxt "AutoMounterSettings"
+msgid "Disk mounting during boot"
+msgstr "Einhängen beim Systemstart"
+
+msgctxt "AutoMounterSettings"
+msgid "Don't automount"
+msgstr "Nicht automatisch einhängen"
+
+msgctxt "AttributesView"
+msgid "Node ref"
+msgstr "Node-Ref"
+
+msgctxt "OpenWithWindow"
+msgid "Could not find application \"%appname\""
+msgstr "Die Anwendung \"%appname\" wurde nicht gefunden."
+
+msgctxt "libtracker"
+msgid "Unmatched parenthesis."
+msgstr "Öffnende Klammer ohne schließende Klammer."
+
+msgctxt "FSUtils"
+msgid "New folder %d"
+msgstr "Neuer Ordner %d"
+
+msgctxt "AttributesView"
+msgid "Extended attribute"
+msgstr "Erweitertes Attribut"
+
+msgctxt "ConflictAlert"
+msgid "{0, plural,one{Do the same for the other file}other{Do the same for the other # files}}"
+msgstr ""
+
+msgctxt "libtracker"
+msgid "Unmatched brackets."
+msgstr "Öffnende Klammer ohne schließende Klammer."
+
+msgctxt "ContainerWindow"
+msgid "Error %error loading Add-On %name."
+msgstr "Fehler %error beim Laden des Add-ons %name"
+
+msgctxt "FSUtils"
+msgid "You cannot copy or move the 'printers' directory."
+msgstr "Der Ordner 'printers' kann nicht kopiert oder verschoben werden."
+
+msgctxt "ContainerWindow"
+msgid "Empty Trash"
+msgstr "Papierkorb leeren"
+
+msgctxt "RenameMany"
+msgid "{0, plural,one{This file could not be renamed:}other{These # files could not be renamed:}}"
+msgstr ""
+
+msgctxt "OpenWithWindow"
+msgid "no supporting apps"
+msgstr "keine unterstützenden Anwendungen"
+
+msgctxt "AttributesView"
+msgid "32-bit unsigned integer"
+msgstr "Integer 32-bit, vorzeichenlos"
+
+msgctxt "PoseView"
+msgid "Not all items in this folder could be read. (%error)"
+msgstr ""
+
+msgctxt "StatusWindow"
+msgid "Preparing to empty Trash…"
+msgstr "Leeren des Papierkorbs wird vorbereitet …"
+
+msgctxt "StatusWindow"
+msgid "Deleting: "
+msgstr "Löschen:"
+
+msgctxt "PoseView"
+msgid "label too long"
+msgstr "Beschriftung zu lang"
+
+msgctxt "FSUtils"
+msgid "the MIME settings"
+msgstr "die MIME-Einstellungen"
+
+msgctxt "FSUtils"
+msgid "You can't move or copy the trash."
+msgstr "Der Papierkorb kann nicht verschoben oder kopiert werden."
+
+msgctxt "FSUtils"
+msgid "Error creating link to \"%name\"."
+msgstr "Fehler beim Erstellen der Verknüpfung zu \"%name\"."
+
+msgctxt "FilePermissionsView"
+msgid "Unknown"
+msgstr "Unbekannt"
+
+msgctxt "ContainerWindow"
+msgid "Paste links"
+msgstr "Verknüpfungen einfügen"
+
+msgctxt "FSUtils"
+msgid "You cannot copy or move the %trash% directory."
+msgstr "Der %trash%-Ordner kann nicht kopiert oder verschoben werden."
+
+msgctxt "StatusWindow"
+msgid "Restoring: "
+msgstr "Wiederherstellen von:"
+
+msgctxt "PoseView"
+msgid "The Tracker must be running to set the default printer."
+msgstr "Um einen Standarddrucker zu setzen, muss der Tracker laufen."
+
+msgctxt "InfoWindow"
+msgid "calculating…"
+msgstr "Berechnung läuft …"
+
+msgctxt "OpenWithWindow"
+msgid "Preferred for file"
+msgstr "Bevorzugt für Datei"
+
+msgctxt "AutoMounterSettings"
+msgid "OK"
+msgstr "OK"
+
+#. "1 selected (singular)" or "2 selected (plural)"
+msgctxt "FindPanel"
+msgid "{0, plural, one{# selected} other{# selected}}"
+msgstr "{0, plural, one{# ausgewählt} other{# ausgewählt}}"
+
+msgctxt "AttributesView"
+msgid "MIME String"
+msgstr "MIME Zeichenkette"
+
+msgctxt "ContainerWindow"
+msgid "Delete"
+msgstr "Löschen"
+
+msgctxt "FilePermissionsView"
+msgid "Execute"
+msgstr "Ausführen"
+
+msgctxt "SettingsView"
+msgid "Show volumes on Desktop"
+msgstr "Datenträger auf dem Desktop zeigen"
+
+msgctxt "AttributesView"
+msgid "no"
+msgstr "nein"
+
+msgctxt "ArchiveFolders"
+msgid "Extract"
+msgstr ""
+
+msgctxt "ContainerWindow"
+msgid "Recent folders"
+msgstr "Letzte Ordner"
+
+msgctxt "FSUtils"
+msgid "Error deleting items: %error"
+msgstr "Fehler beim Entfernen: %error"
+
+msgctxt "Model"
+msgid "Desktop"
+msgstr "Desktop"
+
+msgctxt "ContainerWindow"
+msgid "Select all"
+msgstr "Alles auswählen"
+
+#. Number of selected items from a filtered set: "10/30 view"
+msgctxt "CountView"
+msgid "{0, plural, other{#/%total %filter}}"
+msgstr "{0, plural, other{#/%total %filter}}"
+
+msgctxt "B_APPS_DIRECTORY"
+msgid "apps"
+msgstr "Anwendungen"
+
+msgctxt "InfoWindow"
+msgid "Error calculating folder size."
+msgstr "Fehler beim Ermitteln der Ordnergröße."
+
+msgctxt "NetworkSharesSettings"
+msgid "Add…"
+msgstr ""
+
+msgctxt "FSUtils"
+msgid "Delete"
+msgstr "Löschen"
+
+msgctxt "NetworkSharesSettings"
+msgid "Encrypt what goes over the network"
+msgstr ""
+
+msgctxt "ContainerWindow"
+msgid "Edit name"
+msgstr "Umbenennen"
+
+msgctxt "FSUtils"
+msgid "Could not open \"%document\" (Missing symbol: %symbol). \n"
+msgstr "\"%document\" konnte nicht geöffnet werden (Fehlendes Symbol: %symbol).\n"
+
+msgctxt "AttributesView"
+msgid "ASCII Text"
+msgstr "ASCII Text"
+
+msgctxt "AutoMounterSettings"
+msgid "Mount all disks"
+msgstr ""
+
+msgctxt "NetworkSharesSettings"
+msgid "The share is in use."
+msgstr ""
+
+msgctxt "AttributesView"
+msgid "Atom reference"
+msgstr "Atom Referenz"
+
+msgctxt "B_USER_CONFIG_DIRECTORY"
+msgid "config"
+msgstr "Einstellungen"
+
+msgctxt "FSUtils"
+msgid "Error moving \"%name\"."
+msgstr "Fehler beim Verschieben von \"%name\"."
+
+msgctxt "ContainerWindow"
+msgid "Open"
+msgstr "Öffnen"
+
+msgctxt "MountMenu"
+msgid "Settings…"
+msgstr "Einstellungen …"
+
+msgctxt "FSUtils"
+msgid "You cannot put the selected item(s) into the trash."
+msgstr "Die ausgewählten Objekte können nicht in den Papierkorb verschoben werden."
+
+#. The disks/folders that are searched. Similar to TextSearch's 'Set target'.
+msgctxt "FindPanel"
+msgid "Target:"
+msgstr "Ziel:"
+
+msgctxt "NetworkSharesSettings"
+msgid "The mount server could not be contacted."
+msgstr ""
+
+msgctxt "SelectionWindow"
+msgid "starts with"
+msgstr "beginnt mit"
+
+msgctxt "AttributesView"
+msgid "Any"
+msgstr "Alle"
+
+msgctxt "SelectionWindow"
+msgid "Invert"
+msgstr "Umkehren"
+
+msgctxt "FindPanel"
+msgid "Open…"
+msgstr "Öffnen …"
+
+msgctxt "ContainerWindow"
+msgid "Extract all…"
+msgstr ""
+
+msgctxt "FSUtils"
+msgid "Would you like to find some other suitable application?"
+msgstr "Soll eine andere passende Anwendung gesucht werden?"
+
+msgctxt "libtracker"
+msgid "*+? operand may be empty."
+msgstr "*+? Operand könnte leer sein."
+
+msgctxt "ArchiveFolders"
+msgid "An archive opens read-only. To change it, unpack it first."
+msgstr ""
+
+msgctxt "AttributesView"
+msgid "(unknown)"
+msgstr "(unbekannt)"
+
+msgctxt "FavoritesMenu"
+msgid "Recent folders"
+msgstr "Letzte Ordner"
+
+msgctxt "AttributesView"
+msgid "Signed memory size"
+msgstr "Vorzeichenbehaftete Speichergröße"
+
+msgctxt "NetworkSharesSettings"
+msgid "It is mounted, and will be unmounted."
+msgstr ""
+
+msgctxt "FilePanelPriv"
+msgid "The specified name is illegal. Please choose another name."
+msgstr "Der angegebene Name ist nicht gültig. Bitte einen anderen wählen."
+
+msgctxt "StatusWindow"
+msgid "of %items"
+msgstr "von %items"
+
+msgctxt "FindPanel"
+msgid "less than"
+msgstr "kleiner als"
+
+msgctxt "AttributesView"
+msgid "MIME Path"
+msgstr "MIME Pfad"
+
+msgctxt "FSUtils"
+msgid "Error copying file \"%name\":\n\t%error\n\nWould you like to continue?"
+msgstr "Fehler beim Kopieren der Datei \"%name\":\n\t%error\n\nSoll fortgefahren werden?"
+
+msgctxt "StatusWindow"
+msgid "Creating links: "
+msgstr "Erstelle Verknüpfungen:"
+
+msgctxt "PoseView"
+msgid "Create %s clipping"
+msgstr "Erzeuge %s Ausschnitt"
+
+msgctxt "FSUtils"
+msgid "Could not open \"%document\" with application \"%app\" (%error). "
+msgstr "\"%document\" konnte nicht mit der Anwendung \"%app\" geöffnet werden (%error)."
+
+msgctxt "NetworkSharesSettings"
+msgid "Takes a server that talks SMB3."
+msgstr ""
+
+msgctxt "FSUtils"
+msgid "Error moving \"%name\""
+msgstr "Fehler beim Verschieben von \"%name\""
+
+msgctxt "StatusWindow"
+msgid "To: %dir"
+msgstr "Nach: %dir"
+
+msgctxt "ContainerWindow"
+msgid "Paste layout"
+msgstr "Anordnung einfügen"
+
+msgctxt "Tracker"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+msgctxt "ConflictAlert"
+msgid "Newer"
+msgstr ""
+
+msgctxt "AttributesView"
+msgid "yes"
+msgstr "ja"
+
+msgctxt "ContainerWindow"
+msgid "Make active printer"
+msgstr "Zum aktiven Drucker machen"
+
+msgctxt "ContainerWindow"
+msgid "Copy to"
+msgstr "Kopieren nach"
+
+msgctxt "SelectionWindow"
+msgid "Name"
+msgstr "Name:"
+
+msgctxt "Default Query Columns"
+msgid "Location"
+msgstr "Ort"
+
+msgctxt "FindPanel"
+msgid "by attribute"
+msgstr "nach Attribut"
+
+msgctxt "FilePermissionsView"
+msgid "Write"
+msgstr "Schreiben"
+
+msgctxt "FSUtils"
+msgid "If you alter the system folder or its contents, you won't be able to boot %osName!\n\nAre you sure you want to do this?\n\nTo alter the system folder or its contents anyway, hold down the Shift key and click \"I know what I'm doing\"."
+msgstr "Wird der System-Ordner oder dessen Inhalt verändert, kann %osName nicht mehr gestartet werden!\n\nÄnderungen trotzdem durchführen?\n\nUm den System-Ordner oder dessen Inhalt trotzdem zu ändern, Shift-Taste gedrückt halten und \"Ich bin sicher\" klicken."
+
+msgctxt "FilePanelPriv"
+msgid "Save"
+msgstr "Speichern"
+
+msgctxt "FSUtils"
+msgid "Could not open \"%document\" with application \"%app\" (Missing libraries: %library). \n"
+msgstr "\"%document\" konnte nicht mit der Anwendung \"%app\" geöffnet werden (fehlende Bibliothek: %library.). \n"
+
+msgctxt "StatusWindow"
+msgid "Finish: %time"
+msgstr "Fertig: %time"
+
+msgctxt "FindPanel"
+msgid "after"
+msgstr "nach"
+
+msgctxt "AttributesView"
+msgid "Messenger"
+msgstr "Messenger"
+
+msgctxt "NetworkSharesSettings"
+msgid "\"%name%\" could not be unmounted."
+msgstr ""
+
+msgctxt "OpenWithWindow"
+msgid "Version"
+msgstr "Version"
+
+msgctxt "AttributesView"
+msgid "{0, plural, one{<# data byte>} other{<# bytes of data>}}"
+msgstr "{0, plural, one{<# Datenbyte>} other{<# Datenbytes>}}"
+
+msgctxt "PoseView"
+msgid "Some of the selected items cannot be moved to the Trash. Would you like to delete them instead? (This operation cannot be reverted.)"
+msgstr "Einige der ausgewählten Objekte können nicht in den Papierkorb verschoben werden. Sollen sie stattdessen gelöscht werden? (Diese Aktion kann nicht rückgängig gemacht werden.)"
+
+msgctxt "FSUtils"
+msgid "The entered file name is too long."
+msgstr "Der eingegebene Dateiname ist zu lang."
+
+msgctxt "ContainerWindow"
+msgid "Add printer…"
+msgstr "Drucker hinzufügen …"
+
+msgctxt "NetworkSharesSettings"
+msgid "Volume name:"
+msgstr ""
+
+msgctxt "NetworkSharesSettings"
+msgid "The server did not answer."
+msgstr ""
+
+msgctxt "ContainerWindow"
+msgid "Permissions"
+msgstr "Berechtigungen"
+
+msgctxt "FSUtils"
+msgid "Trash"
+msgstr "Papierkorb"
+
+msgctxt "InfoWindow"
+msgid "Size:"
+msgstr "Größe:"
+
+msgctxt "ContainerWindow"
+msgid "Copy"
+msgstr "Kopieren"
+
+msgctxt "PoseView"
+msgid "The selected item cannot be moved to the Trash. Would you like to delete it instead? (This operation cannot be reverted.)"
+msgstr "Das ausgewählte Objekt kann nicht in den Papierkorb verschoben werden. Soll es stattdessen gelöscht werden? (Diese Aktion kann nicht rückgängig gemacht werden.)"
+
+msgctxt "WidgetAttributeText"
+msgid "Sorry, the 'Character' attribute cannot store a multi-byte glyph."
+msgstr "Das 'Zeichen' Attribut kann leider keine Multi-Byte Zeichen speichern."
+
+msgctxt "ArchiveFolders"
+msgid "The folder \"%name\" could not be made."
+msgstr ""
+
+msgctxt "FindPanel"
+msgid "And"
+msgstr "Und"
+
+#. filename copy
+msgctxt "PoseView"
+msgid "copy"
+msgstr "Kopie"
+
+msgctxt "NetworkSharesSettings"
+msgid "The server has no such share."
+msgstr ""
+
+msgctxt "AttributesView"
+msgid "Palette-indexed picture"
+msgstr "Paletten-indiziertes Bild"
+
+msgctxt "ConflictAlert"
+msgid "Skip"
+msgstr ""
+
+msgctxt "SettingsView"
+msgid "Align icons to grid"
+msgstr ""
+
+msgctxt "AttributesView"
+msgid "Drawing pattern"
+msgstr "Zeichnungsmuster"
+
+msgctxt "AttributesView"
+msgid "File offset"
+msgstr "Datei-Offset"
+
+msgctxt "NetworkSharesSettings"
+msgid "Server:"
+msgstr ""
+
+msgctxt "RenameMany"
+msgid "A name cannot contain \"/\"."
+msgstr ""
+
+#. FindResultTitle
+msgctxt "FindPanel"
+msgid "Name = %name"
+msgstr "Name = %name"
+
+msgctxt "Email Query Columns"
+msgid "Subject"
+msgstr "Betreff"
+
+msgctxt "FSUtils"
+msgid "Error copying folder \"%name\":\n\t%error\n\nWould you like to continue?"
+msgstr "Fehler beim Kopieren des Ordners \"%name\":\n\t%error\n\nSoll fortgefahren werden?"
+
+msgctxt "FSUtils"
+msgid "You cannot create a link to the root directory."
+msgstr "Auf den Root-Ordner des Laufwerks kann keine Verknüpfung erstellt werden."
+
+msgctxt "NetworkSharesSettings"
+msgid "failed"
+msgstr ""
+
+msgctxt "FilePermissionsView"
+msgid "Other"
+msgstr "Andere"
+
+msgctxt "AutoMounterSettings"
+msgid "Automatic disk mounting"
+msgstr "Automatisch Einhängen"
+
+msgctxt "FSUtils"
+msgid "A name cannot contain \"/\"."
+msgstr ""
+
+msgctxt "NavMenu"
+msgid "parent folder"
+msgstr "Übergeordneter Ordner"
+
+msgctxt "ContainerWindow"
+msgid "Create link here"
+msgstr "Verknüpfung hier erstellen"
+
+msgctxt "ContainerWindow"
+msgid "Force identify"
+msgstr "Identifizierung erzwingen"
+
+msgctxt "NetworkSharesSettings"
+msgid "Remove share"
+msgstr ""
+
+msgctxt "CountView"
+msgid "no items"
+msgstr "keine"
+
+msgctxt "AttributesView"
+msgid "Time"
+msgstr "Zeit"
+
+msgctxt "ContainerWindow"
+msgid "Open parent"
+msgstr "Eine Ebene höher"
+
+msgctxt "ContainerWindow"
+msgid "Find…"
+msgstr "Suchen …"
+
+msgctxt "NetworkSharesSettings"
+msgid "The share could not be saved."
+msgstr ""
+
+msgctxt "NetworkSharesSettings"
+msgid "Network shares"
+msgstr ""
+
+msgctxt "SettingsView"
+msgid "Single window navigation"
+msgstr "Einzelfenster-Modus"
+
+msgctxt "FindPanel"
+msgid "greater than"
+msgstr "größer als"
+
+msgctxt "FindPanel"
+msgid "Add"
+msgstr "Hinzu"
+
+msgctxt "InfoWindow"
+msgid "Created:"
+msgstr "Erstellt:"
+
+msgctxt "FindPanel"
+msgid "Edit Query template"
+msgstr "Query-Vorlage bearbeiten"
+
+msgctxt "FindPanel"
+msgid "Save query as template…"
+msgstr "Query als Vorlage speichern …"
+
+msgctxt "AutoMounterSettings"
+msgid "All disks"
+msgstr "Alle Datenträger"
+
+#. filename link
+msgctxt "FSUtils"
+msgid "link"
+msgstr "Verknüpfung"
+
+msgctxt "AttributesView"
+msgid "16-bit unsigned integer"
+msgstr "Integer 16-bit, vorzeichenlos"
+
+msgctxt "FSUtils"
+msgid "Proceed"
+msgstr "Fortfahren"
+
+msgctxt "SettingsView"
+msgid "Arrange icons automatically"
+msgstr ""
+
+msgctxt "FilePanelPriv"
+msgid "Edit favorites…"
+msgstr "Favoriten bearbeiten …"
+
+msgctxt "FSUtils"
+msgid "You can't move a folder into itself or any of its own sub-folders."
+msgstr "Ein Ordner kann nicht in sich selbst oder in einen seiner Unterordner verschoben werden."
+
+msgctxt "ContainerWindow"
+msgid "New"
+msgstr "Neu"
+
+msgctxt "FSClipBoard"
+msgid "You must drop items on one of the disk icons in the \"Disks\" window."
+msgstr "Objekte müssen auf eines der Icons im \"Datenträger\" Fenster fallengelassen werden."
+
+msgctxt "FSUtils"
+msgid "If you alter %target, %osName may not behave properly!\n\nAre you sure you want to do this?"
+msgstr "Wird %target geändert, kann es sein dass %osName nicht mehr richtig funktioniert!\n\nTrotzdem ändern?\n"
+
+msgctxt "FSClipBoard"
+msgid "Sorry, you can't copy items to the Trash."
+msgstr "Objekte können leider nicht in den Papierkorb kopiert werden."
+
+msgctxt "Email Query Columns"
+msgid "When"
+msgstr "Wann"
+
+msgctxt "AttributesView"
+msgid "Object"
+msgstr "Objekt"
+
+msgctxt "ContainerWindow"
+msgid "Paste"
+msgstr "Einfügen"
+
+msgctxt "ArchiveFolders"
+msgid "Extract all"
+msgstr ""
+
+msgctxt "FSUtils"
+msgid "Cannot unmount the boot volume \"%name\"."
+msgstr "Das Boot-Laufwerk \"%name\" kann nicht ausgehängt werden."
+
+msgctxt "FSUtils"
+msgid "Could not open \"%document\" with application \"%app\" (Missing symbol: %symbol). \n"
+msgstr "\"%document\" konnte nicht mit der Anwendung \"%app\" geöffnet werden (Fehlendes Symbol: %symbol).\n"
+
+msgctxt "ContainerWindow"
+msgid "New folder"
+msgstr "Neuer Ordner"
+
+msgctxt "OpenWithWindow"
+msgid "Name"
+msgstr "Name"
+
+msgctxt "NetworkSharesSettings"
+msgid "Waiting for the server…"
+msgstr ""
+
+#. Tracker's 'Get info' panel [ALT+I]
+msgctxt "Tracker"
+msgid "Get info"
+msgstr "Informationen"
+
+msgctxt "TrackerSettingsWindow"
+msgid "Windows"
+msgstr "Fenster"
+
+msgctxt "SettingsView"
+msgid "Show space bars on volumes"
+msgstr "Speicherplatzbalken bei Datenträgern anzeigen"
+
+msgctxt "FSUtils"
+msgid "Could not update permissions of file \"%name\". %error"
+msgstr "Konnte die Berechtigungen der Datei \"%name\" nicht aktualisieren. %error"
+
+msgctxt "StatusWindow"
+msgid "Emptying Trash… "
+msgstr "Papierkorb wird geleert …"
+
+msgctxt "InfoWindow"
+msgid "{0, plural, one{for # file} other{for # files}}"
+msgstr "{0, plural, one{für # Datei} other{für # Dateien}}"
+
+msgctxt "TrackerSettingsWindow"
+msgid "Revert"
+msgstr "Rückgängig"
+
+msgctxt "B_TRASH_DIRECTORY"
+msgid "trash"
+msgstr "Papierkorb"
+
+msgctxt "FSUtils"
+msgid "If you move the system folder or its contents, you won't be able to boot %osName!\n\nAre you sure you want to do this?\n\nTo move the system folder or its contents anyway, hold down the Shift key and click \"Move\"."
+msgstr "Wird der System-Ordner oder dessen Inhalt verschoben, kann %osName nicht mehr gestartet werden!\n\nTrotzdem verschieben?\n\nUm den System-Ordner oder dessen Inhalt trotzdem zu verschieben, Shift-Taste gedrückt halten und \"Verschieben\" klicken."
+
+msgctxt "FindPanel"
+msgid "Open query:"
+msgstr "Query öffnen:"
+
+msgctxt "ContainerWindow"
+msgid "Close all in workspace"
+msgstr "Alle auf dieser Arbeitsfläche schließen"
+
+msgctxt "WidgetAttributeText"
+msgid "Sorry, that is not a recognized date."
+msgstr ""
+
+msgctxt "libtracker"
+msgid "Corrupted expression."
+msgstr "Fehlerhafter Ausdruck."
+
+msgctxt "AttributesView"
+msgid "Network address"
+msgstr "Netzwerkadresse"
+
+msgctxt "StatusWindow"
+msgid "Finish: %time - %finishtime left"
+msgstr "Fertig: %time - Noch %finishtime"
+
+msgctxt "FSUtils"
+msgid "Could not open \"%document\" (Missing libraries: %library). \n"
+msgstr "\"%document\" konnte nicht geöffnet werden (Fehlende Bibliotheken: %library). \n"
+
+msgctxt "ContainerWindow"
+msgid "Create relative link here"
+msgstr "Relative Verknüpfung hier erstellen"
+
+msgctxt "ContainerWindow"
+msgid "Align to grid"
+msgstr ""
+
+msgctxt "NetworkSharesSettings"
+msgid "OK"
+msgstr ""
+
+msgctxt "NetworkSharesSettings"
+msgid "Mount"
+msgstr ""
+
+msgctxt "AutoMounterSettings"
+msgid "All Haiku disks"
+msgstr "Alle Haiku Datenträger"
+
+msgctxt "ContainerWindow"
+msgid "Close all"
+msgstr "Alle schließen"
+
+msgctxt "StatusWindow"
+msgid "Paused: click to resume or stop"
+msgstr "Pausiert: Klicken zum Fortfahren oder Abbrechen"
+
+msgctxt "QueryPoseView"
+msgid "Name"
+msgstr "Name"
+
+msgctxt "ContainerWindow"
+msgid "Error %error loading add-On %name."
+msgstr "Fehler %error beim Laden von Add-On %name."
+
+msgctxt "OpenWithWindow"
+msgid "Does not handle file"
+msgstr "Kann die Datei nicht verarbeiten"
+
+msgctxt "Person Query Columns"
+msgid "E-mail"
+msgstr "E-Mail"
+
+msgctxt "RenameMany"
+msgid "{0, plural,=0{No file can get this name · Esc cancels}one{# file: %first · Enter renames, Esc cancels}other{# files: %first … %last · Enter renames, Esc cancels}}"
+msgstr ""
+
+msgctxt "FindPanel"
+msgid "Templates"
+msgstr "Vorlagen"
+
+msgctxt "ContainerWindow"
+msgid "Arrange by"
+msgstr "Icons ordnen nach"
+
+msgctxt "AttributesView"
+msgid "Attributes"
+msgstr "Attribute"
+
+msgctxt "FilePanelPriv"
+msgid "Sorry, saving more than one item is not allowed."
+msgstr "Es kann leider immer nur ein einzelnes Objekt gespeichert werden."
+
+msgctxt "AttributesView"
+msgid "64-bit unsigned integer"
+msgstr "64-bit Integer, vorzeichenlos"
+
+msgctxt "ContainerWindow"
+msgid "Move here"
+msgstr "Hierher verschieben"
+
+msgctxt "FSUtils"
+msgid "the config folder"
+msgstr "der Config-Ordner"
+
+msgctxt "FSUtils"
+msgid "Sorry, could not create a new folder."
+msgstr "Der neue Ordner konnte leider nicht erstellt werden."
+
+msgctxt "AttributesView"
+msgid "MIME Signature"
+msgstr "MIME-Signatur"
+
+msgctxt "NetworkSharesSettings"
+msgid "Unmounting…"
+msgstr ""
+
+#. button label
+msgctxt "FSUtils"
+msgid "Rename"
+msgstr "Umbenennen"
+
+msgctxt "NetworkSharesSettings"
+msgid "Domain:"
+msgstr ""
+
+msgctxt "ContainerWindow"
+msgid "Clean up all"
+msgstr "Icons ordnen"
+
+msgctxt "FilePanelPriv"
+msgid "Add current folder"
+msgstr "Aktuellen Ordner hinzufügen"
+
+msgctxt "InfoWindow"
+msgid "Description:"
+msgstr "Beschreibung:"
+
+msgctxt "FSUtils"
+msgid "Are you sure you want to delete the selected item(s)? This operation cannot be reverted."
+msgstr "Sollen die ausgewählten Objekte wirklich gelöscht werden? Diese Aktion kann nicht rückgängig gemacht werden."
+
+msgctxt "AttributesView"
+msgid "Grayscale picture"
+msgstr "Graustufen-Bild"
+
+msgctxt "FindPanel"
+msgid "ends with"
+msgstr "endet mit"
+
+msgctxt "SettingsView"
+msgid "Show Disks icon"
+msgstr "Datenträger-Icon anzeigen"
+
+msgctxt "NetworkSharesSettings"
+msgid "Edit network share"
+msgstr ""
+
+msgctxt "SettingsView"
+msgid "Outline selection rectangle only"
+msgstr "Auswahlrahmen als Kontur"
+
+msgctxt "FindPanel"
+msgid "by formula"
+msgstr "nach Formel"
+
+msgctxt "FindPanel"
+msgid "is"
+msgstr "ist"
+
+msgctxt "FSUtils"
+msgid "If you rename the system folder or its contents, you won't be able to boot %osName!\n\nAre you sure you want to do this?\n\nTo rename the system folder or its contents anyway, hold down the Shift key and click \"Rename\"."
+msgstr "Wird der System-Ordner oder dessen Inhalt umbenannt, kann %osName nicht mehr gestartet werden!\n\nTrotzdem umbenennen?\n\nUm den System-Ordner oder dessen Inhalt trotzdem umzubenennen, Shift-Taste gedrückt halten und \"Umbenennen\" klicken."
+
+msgctxt "FilePermissionsView"
+msgid "Permissions"
+msgstr "Berechtigungen"
+
+msgctxt "FSUtils"
+msgid "The files were copied, but some of their attributes (such as a thumbnail) did not fit on the target disk and were left out."
+msgstr ""
+
+msgctxt "FSUtils"
+msgid "\"%name\" is a legacy executable. Please obtain an updated version or recompile the application."
+msgstr "\"%name\" hat ein veraltetest Programmformat. Die Anwendung muss neu kompiliert, bzw. eine aktualisierte Version installiert werden."
+
+msgctxt "AutoMounterSettings"
+msgid "Only the boot disk"
+msgstr "Nur den Boot-Datenträger"
+
+msgctxt "AttributesView"
+msgid "Message"
+msgstr "Message"
+
+msgctxt "Default Query Columns"
+msgid "Modified"
+msgstr "Geändert"
+
+msgctxt "InfoWindow"
+msgid "Default application"
+msgstr "Standardanwendung"
+
+msgctxt "PoseView"
+msgid "Untitled bitmap"
+msgstr "Unbenannte Bitmap"
+
+msgctxt "NetworkSharesSettings"
+msgid "The server could not be reached: %error%."
+msgstr ""
+
+msgctxt "ContainerWindow"
+msgid "Invert selection"
+msgstr "Auswahl umkehren"
+
+msgctxt "SelectionWindow"
+msgid "matches regular expression"
+msgstr "entspricht regulärem Ausdruck"
+
+msgctxt "AttributesView"
+msgid "Monochrome picture"
+msgstr "Monochromes Bild"
+
+msgctxt "ContainerWindow"
+msgid "Real name"
+msgstr "Systemname"
+
+msgctxt "RenameMany"
+msgid "OK"
+msgstr ""
+
+msgctxt "NetworkSharesSettings"
+msgid "The name or the address of the machine that has the share."
+msgstr ""
+
+msgctxt "FSUtils"
+msgid "Could not open \"%name\". The file is mistakenly marked as executable. "
+msgstr "\"%name\" konnte nicht geöffnet werden. Die Datei ist fälschlicherweise als ausführbar gekennzeichnet."
+
+msgctxt "FindPanel"
+msgid "Save"
+msgstr "Speichern"
+
+msgctxt "FindPanel"
+msgid "Name"
+msgstr "Name"
+
+msgctxt "WidgetAttributeText"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+msgctxt "libtracker"
+msgid "Memory corruption."
+msgstr "Speicherfehler."
+
+msgctxt "libtracker"
+msgid "Expression too long."
+msgstr "Ausdruck zu lange."
+
+msgctxt "AttributesView"
+msgid "Color"
+msgstr "Farbe"
+
+msgctxt "ContainerWindow"
+msgid "Copy layout"
+msgstr "Anordnung kopieren"
+
+msgctxt "ContainerWindow"
+msgid "Duplicate"
+msgstr "Duplizieren"
+
+msgctxt "AttributesView"
+msgid "16-bit integer"
+msgstr "Integer 16-bit"
+
+msgctxt "NetworkSharesSettings"
+msgid "User name:"
+msgstr ""
+
+msgctxt "ContainerWindow"
+msgid "Arrange automatically"
+msgstr ""
+
+msgctxt "PoseView"
+msgid "Untitled clipping"
+msgstr "Unbenannter Ausschnitt"
+
+msgctxt "FSUtils"
+msgid "{0, plural,one{This item could not be put back:}other{These # items could not be put back:}}"
+msgstr ""
+
+msgctxt "NetworkSharesSettings"
+msgid "The share has no such folder."
+msgstr ""
+
+msgctxt "FilePanelPriv"
+msgid "The file \"%name\" already exists in the specified folder. Do you want to replace it?"
+msgstr "Die Datei \"%name\" existiert bereits in diesem Ordner. Soll sie ersetzt werden?"
+
+msgctxt "InfoWindow"
+msgid ", indexed"
+msgstr ", indiziert"
+
+msgctxt "PoseView"
+msgid "You must drop items on one of the disk icons in the \"Disks\" window."
+msgstr "Objekte müssen auf eines der Icons im \"Datenträger\" Fenster fallengelassen werden."
+
+msgctxt "InfoWindow"
+msgid "Version:"
+msgstr "Version:"
+
+msgctxt "PoseView"
+msgid "OK"
+msgstr "OK"
+
+msgctxt "ConflictAlert"
+msgid "From %folder"
+msgstr ""
+
+msgctxt "NetworkSharesSettings"
+msgid "The file system for network shares is not installed."
+msgstr ""
+
+msgctxt "TemplatesMenu"
+msgid "Add new submenu…"
+msgstr "Neues Untermenü …"
+
+msgctxt "TrackerSettingsWindow"
+msgid "Network shares"
+msgstr ""
+
+msgctxt "FindPanel"
+msgid "Find"
+msgstr "Suchen"
+
+msgctxt "NavMenu"
+msgid "Empty folder"
+msgstr "Leerer Ordner"
+
+msgctxt "TrackerSettingsWindow"
+msgid "Defaults"
+msgstr "Vorgabewerte"
+
+msgctxt "FSUtils"
+msgid "Sorry, there is not enough free space on the destination volume to copy the selection."
+msgstr "Es ist nicht genug Speicherplatz auf dem Zieldatenträger frei, um die Auswahl zu kopieren."
+
+msgctxt "AttributesView"
+msgid "True-color picture"
+msgstr "True-Color Bild"
+
+msgctxt "AttributesView"
+msgid "Alignment"
+msgstr "Ausrichtung"
+
+msgctxt "FSUtils"
+msgid "Move to Trash"
+msgstr "In Papierkorb verschieben"
+
+msgctxt "ArchiveFolders"
+msgid "OK"
+msgstr ""
+
+msgctxt "PoseView"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+msgctxt "OpenWithWindow"
+msgid "Handles %type"
+msgstr "Geeignet für %type"
+
+msgctxt "NetworkSharesSettings"
+msgid "Read-only"
+msgstr ""
+
+msgctxt "PoseView"
+msgid "Delete"
+msgstr "Löschen"
+
+msgctxt "FindPanel"
+msgid "Options"
+msgstr "Optionen"
+
+msgctxt "AttributesView"
+msgid "Media parameter"
+msgstr "Media-Parameter"
+
+msgctxt "FSUtils"
+msgid "If you alter the home folder, %osName may not behave properly!\n\nAre you sure you want to do this?\n\nTo alter the home folder anyway, hold down the Shift key and click \"I know what I'm doing\"."
+msgstr "Wird der Home-Ordner geändert, kann es sein dass %osName nicht mehr richtig funktioniert!\n\nTrotzdem ändern?\n\nUm den Home-Ordner trotzdem zu ändern, Shift-Taste gedrückt halten und \"Ich bin sicher\" klicken."
+
+msgctxt "PoseView"
+msgid "Sorry, you can't copy items to the Trash."
+msgstr "Objekte können leider nicht in den Papierkorb kopiert werden."
+
+#. Number of selected items: "1 item" or "2 items"
+msgctxt "CountView"
+msgid "{0, plural, one{# item} other{# items}}"
+msgstr "{0, plural, one{# Objekt} other{# Objekte}}"
+
+msgctxt "AttributesView"
+msgid "Name"
+msgstr "Name"
+
+msgctxt "NetworkSharesSettings"
+msgid "Is mounted when asked to."
+msgstr ""
+
+msgctxt "libtracker"
+msgid "Invalid bracket range."
+msgstr "Ungültiger Klammerbereich."
+
+msgctxt "FSUtils"
+msgid "the settings folder"
+msgstr "der Settings-Ordner"
+
+msgctxt "FSUtils"
+msgid "If you move %target, %osName may not behave properly!\n\nAre you sure you want to do this?"
+msgstr "Wird %target verschoben, kann es sein dass %osName nicht mehr richtig funktioniert!\n\nTrotzdem verschieben?"
+
+msgctxt "FindPanel"
+msgid "Create a Query"
+msgstr "Query erstellen"
+
+#. button label
+msgctxt "FSUtils"
+msgid "I know what I'm doing"
+msgstr "Ich bin sicher"
+
+msgctxt "StatusWindow"
+msgid "Preparing to copy items…"
+msgstr "Kopieren wird vorbereitet …"
+
+#. The filesize symbol for byte
+msgctxt "WidgetAttributeText"
+msgid "%lld B"
+msgstr "%lld B"
+
+msgctxt "AttributesView"
+msgid "Entry ref"
+msgstr "Entry ref"
+
+msgctxt "ContainerWindow"
+msgid "Icon view"
+msgstr "Icon-Ansicht"
+
+msgctxt "FSUtils"
+msgid "The entered folder name is too long."
+msgstr "Der eingegebene Ordnername ist zu lang."
+
+msgctxt "ContainerWindow"
+msgid "Name"
+msgstr "Name"
+
+msgctxt "OpenWithWindow"
+msgid "Preferred for %type"
+msgstr "Bevorzugt für %type"
+
+msgctxt "SettingsView"
+msgid "Free space color"
+msgstr "Farbe für freien Speicher"
+
+msgctxt "PoseView"
+msgid "Preview (Space)"
+msgstr ""
+
+msgctxt "FSUtils"
+msgid "OK"
+msgstr "OK"

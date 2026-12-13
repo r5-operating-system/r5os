@@ -7,14 +7,18 @@
 #include "InstallWindow.h"
 
 #include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <grp.h>
 #include <math.h>
 #include <new>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <syslog.h>
 #include <unistd.h>
+#include <sys/stat.h>
 
 #include <Alert.h>
 #include <Application.h>
@@ -115,7 +119,8 @@ enum {
 	kMsgCountdown		= 'r5cd',
 	kMsgZoneSearch		= 'r5zs',
 	kMsgZoneChosen		= 'r5zc',
-	kMsgKeymapChosen	= 'r5km'
+	kMsgKeymapChosen	= 'r5km',
+	kMsgTestInstall		= 'r5ti'
 };
 
 // UTC is chosen at first (owner, 10 Dec 2026): the zone of Time's list,
@@ -336,6 +341,10 @@ InstallWindow::InstallWindow(const BMessage* state)
 	}
 	install_place_panel(this);
 	Show();
+
+	// Test only: see _TestInstall().
+	if (state == NULL && getenv("R5_INSTALLER_TEST") != NULL)
+		PostMessage(kMsgTestInstall);
 }
 
 
@@ -2725,6 +2734,99 @@ InstallWindow::_AskToTryR5()
 }
 
 
+/*!	Test only (scripts/qemu-installer-account.py): an install that erases
+	one disk without the screens and without the erase question. Nothing
+	happens unless the environment has R5_INSTALLER_TEST, which no R5
+	program sets: it names a file of root's, a regular file of mode 0600
+	with one link, with the lines "disk-bytes=<exact size of the disk>",
+	"login=", "name=" and "password=". The file is read once and removed
+	at once, so the password never reaches the new disk; it goes only into
+	the window's fields, as when a person types it, and never into the log.
+*/
+void
+InstallWindow::_TestInstall()
+{
+	const char* path = getenv("R5_INSTALLER_TEST");
+	if (path == NULL || fInstalling || fDone || geteuid() != 0)
+		return;
+	int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	if (fd < 0) {
+		install_log("Install: test file not readable: %s", strerror(errno));
+		return;
+	}
+	struct stat st;
+	char buffer[1024];
+	ssize_t length = -1;
+	if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == 0
+		&& (st.st_mode & 07777) == 0600 && st.st_nlink == 1
+		&& st.st_size < (off_t)sizeof(buffer)) {
+		length = read(fd, buffer, sizeof(buffer) - 1);
+	}
+	close(fd);
+	unlink(path);
+	if (length <= 0) {
+		install_log("Install: test file refused (owner, mode, links or "
+			"size)");
+		return;
+	}
+	buffer[length] = '\0';
+
+	// Parsed in place; the buffer is wiped after.
+	off_t diskBytes = -1;
+	BString login;
+	BString name;
+	BString password;
+	char* next = NULL;
+	for (char* line = strtok_r(buffer, "\n", &next); line != NULL;
+			line = strtok_r(NULL, "\n", &next)) {
+		if (strncmp(line, "disk-bytes=", 11) == 0)
+			diskBytes = strtoll(line + 11, NULL, 10);
+		else if (strncmp(line, "login=", 6) == 0)
+			login.SetTo(line + 6);
+		else if (strncmp(line, "name=", 5) == 0)
+			name.SetTo(line + 5);
+		else if (strncmp(line, "password=", 9) == 0)
+			password.SetTo(line + 9);
+	}
+	BSecurityKit::BSecureBuffer::WipeMemory(buffer, sizeof(buffer));
+
+	_ScanDisks();
+	InstallDisk* disk = NULL;
+	for (int32 i = 0; i < fDisks.CountDisks(); i++) {
+		InstallDisk* candidate = fDisks.DiskAt(i);
+		if (candidate->size == diskBytes && candidate->selectable) {
+			if (disk != NULL) {
+				disk = NULL;
+				break;
+			}
+			disk = candidate;
+		}
+	}
+	install_log("Install: test switch, disk of %" B_PRIdOFF " bytes: %s",
+		diskBytes, disk != NULL ? disk->path.String() : "not exactly one");
+	if (disk == NULL || login.IsEmpty() || password.IsEmpty()) {
+		BSecurityKit::BSecureBuffer::WipeMemory(password.LockBuffer(0),
+			password.Length());
+		password.UnlockBuffer();
+		return;
+	}
+
+	fMode = R5_INSTALL_ERASE_DISK;
+	fChosenDisk = disk->id;
+	fChosenPartition = -1;
+	fChosenOffset = -1;
+	fNameField->SetText(name.String());
+	fUsernameField->SetText(login.String());
+	fUsernameEdited = true;
+	fPasswordField->SetText(password.String());
+	fConfirmField->SetText(password.String());
+	BSecurityKit::BSecureBuffer::WipeMemory(password.LockBuffer(0),
+		password.Length());
+	password.UnlockBuffer();
+	_StartInstall(NULL);
+}
+
+
 // #pragma mark - Messages
 
 
@@ -2796,6 +2898,9 @@ InstallWindow::MessageReceived(BMessage* message)
 			break;
 		case kMsgKeymapChosen:
 			_KeymapChosen(message);
+			break;
+		case kMsgTestInstall:
+			_TestInstall();
 			break;
 		case B_KEY_MAP_LOADED:
 			// A keymap from the pill.
