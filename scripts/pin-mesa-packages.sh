@@ -136,9 +136,10 @@ rm -f "$DL/mesa-25.3.6-1-x86_64.hpkg" "$DL/mesa-25.3.6-2-x86_64.hpkg" "$DL/mesa-
 	"$DL/libdrm-2.4.124-5-x86_64.hpkg" "$DL/libdrm-2.4.124-6-x86_64.hpkg" "$DL/libdrm-2.4.124-7-x86_64.hpkg" \
 	"$DL/mesa-25.3.6-7-x86_64.hpkg" "$DL/mesa_devel-25.3.6-1-x86_64.hpkg" "$DL/mesa_lavapipe-25.3.6-7-x86_64.hpkg" "$DL/mesa_radv-25.3.6-14-x86_64.hpkg" \
 	"$DL/mesa-26.3.2-1-x86_64.hpkg" "$DL/mesa_lavapipe-26.3.2-1-x86_64.hpkg" "$DL/mesa_radv-26.3.2-1-x86_64.hpkg" \
+	"$DL/mesa-26.3.2-2-x86_64.hpkg" "$DL/mesa_lavapipe-26.3.2-2-x86_64.hpkg" "$DL/mesa_radv-26.3.2-2-x86_64.hpkg" \
 	"$DL/vulkan_loader-1.4.367-2-x86_64.hpkg" "$DL/vulkan_loader-1.4.367-3-x86_64.hpkg" "$DL/vulkan_loader-1.4.367-4-x86_64.hpkg" \
 	"$DL/vulkan_tools-1.4.367-1-x86_64.hpkg" \
-	"$DL/vulkanteapot-1.0.0-1-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-2-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-3-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-4-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-5-x86_64.hpkg"
+	"$DL/vulkanteapot-1.0.0-1-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-2-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-3-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-4-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-5-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-6-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-7-x86_64.hpkg"
 
 # The HaikuPorts list itself: scripts/pin-haikuports-list.sh (#4968), also
 # run by apply-overlay.sh before tree-owner.sh end.

@@ -77,6 +77,8 @@ switch $(HAIKU_BUILD_PROFILE) {
 			vulkan_loader
 			vulkan_tools
 			vulkanteapot
+			# WavePebble 3D, in Deskbar > Demos in place of Haiku3d
+			wavepebble3d
 			vkquake2
 			libsdl3
 			libsdl3_devel

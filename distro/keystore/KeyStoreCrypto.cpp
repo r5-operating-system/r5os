@@ -589,6 +589,8 @@ write_encrypted_database_at(int dirFd, const char* pathOrLeaf,
 		status = write_file_atomic_at(dirFd, pathOrLeaf, out,
 			kR5KSHeaderSize + sealedSize, ownerUid, ownerGid);
 	}
+	// #4702: wiped like the plaintext above, not only freed.
+	BSecureBuffer::WipeMemory(out, totalSize);
 	free(out);
 	return status;
 }
