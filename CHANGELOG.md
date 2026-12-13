@@ -9,6 +9,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Security: four fixes from the PR review of 11-13 Dec (printer TLS, Login, Bluetooth, package build)
+
+- **Problem:** Gemini's review of the pull requests of 11-13 Dec 2026 (`docs/reviews/PR-REVIEW-2026-12-11-13.md`, PR #5353) found four code problems; each was checked against `main` first and is real.
+  - Printing over `ipps://` (#5273): `PrinterSecureSocket::CertificateVerificationFailed()` let the first certificate OpenSSL reported decide for the whole handshake. OpenSSL reports chain problems (an unknown or self-signed issuer) for the top certificate before it checks the leaf's signature, so a chain of an attacker's leaf and the printer's kept certificate was accepted with the attacker's key.
+  - Login (#5300): the clock of the lock screen read `<home>/config/settings/Locale settings` as uid 0 with `r5_admin_open_nofollow()` on the base `<home>/config/settings`, which follows a link at `~/config`, and it took a hard-linked file or one of another owner.
+  - Bluetooth (#5323): bluetooth_server (uid 0) opened the path in any `BT_MSG_ADD_DEVICE` on its public port, so any account could make it open any path. `BT_MSG_REMOVE_DEVICE` had the same gap (any account could drop a radio).
+  - Build (#5316): `r5_package_inputs.py` left the permission bits out of the fingerprint, so a change of mode alone kept the old package.
+- **What changed:**
+  - `IppTls.cpp`: every certificate OpenSSL reports must be the kept one; one refusal ends the handshake, and a different certificate still goes through the "certificate has changed" path (`r5:cert-new`, Settings > Printers). On first use the certificate is kept only after the handshake succeeded, and a second, different certificate in that handshake is refused. BSecureSocket gives no chain depth, so this is the rule instead of "depth 0": for a self-signed printer certificate every report is about the leaf; a leaf without a problem of its own is signed by a certificate that must be the kept one.
+  - `SignInClock`: takes the home folder and reads `config/settings/Locale settings` with `r5_admin_read_home_file()` (no link anywhere below the home, one hard link, owner of the home or uid 0, at most 64 KiB). Sign in passes NULL, uid 0's own home. It compares the bytes instead of the modification time.
+  - bluetooth_server: `DeviceManager` and `LocalDeviceImpl::Unregister()` mark their device messages with `r5_admin_mark_local()`; the server refuses `BT_MSG_ADD_DEVICE` and `BT_MSG_REMOVE_DEVICE` from another team (syslog line). These are the only senders.
+  - `r5_package_inputs.py`: files, folders and other entries carry their permission bits (`0755`).
+  - The CHANGELOG entry of 11 Dec on the wpa_supplicant debug switch said the package was not rebuilt; `2.11.r5.9-1` was built and pinned in that pull request. Corrected.
+- **Limits:** a printer whose chain has two different certificates without an authority (for example a private CA and a host name that does not match) is refused on first use. A certificate a public authority vouches for, with a matching host name, is still accepted without a check against the kept one, as before. The new fingerprint format makes the next build repack every package once. The lock screen clock reads the small settings file on every pulse instead of a `stat()`.
+- **Tested:** not built (lead builds). `r5_package_inputs.py` was run in WSL on a test file before and after `chmod 755` (the line changes from `0644` to `0755`).
+
 ## 2026-12-11 - Input: the pad blocker and a newly plugged touchpad follow the person on screen (#5195)
 
 - **Problem:** after #5194 the touchpads got the touchpad settings of the person on screen when that person changed, but two things still read root's `Touchpad_settings`: the pad blocker filter (`padblocker`), which read its threshold once when input_server started, and a touchpad that started later (plugged in, or woken), which read the file itself in `MouseDevice::_ControlThread()` until the next change of person.
@@ -156,8 +172,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 - **Problem:** since the home layout of 9 Dec (#5159) `/boot/home` is a system folder only root writes, yet wpa_supplicant still turned on debug logging when `/boot/home/config/settings/WiFi_debug` existed, a path nobody creates any more.
 - **What changed:** the "syslog debug" replacement in `distro/wpa_supplicant/patch-src.py` checks `/boot/system/settings/WiFi_debug`, the settings folder of the computer, since wpa_supplicant is a computer-wide service. The R5 Wi-Fi library keeps reading the person's own `~/config/settings/WiFi_debug`. `docs/r5book/debug-flags.html` lists both files. `WIFI_DEBUG` works as before.
-- **Not done:** the package rebuild. The image uses the prebuilt `wpa_supplicant-2.11.r5.8-1` hpkg, so this change has no effect until `distro/wpa_supplicant/build-wpa.sh` is run in WSL (with `WPA_VERSION` raised to `2.11.r5.9-1`, the pin and `distro/packages/packages.sha256` updated, and the package uploaded); that is a build, left to the lead.
-- **Tested:** nothing built or run. After the rebuild: `touch /boot/system/settings/WiFi_debug` as root, restart the network, and the syslog shows wpa_supplicant's debug lines.
+- **Package:** rebuilt from the recipe in the same pull request as `wpa_supplicant-2.11.r5.9-1` (`WPA_VERSION` in `pins.sh` and `build-wpa.sh`, `distro/packages/packages.sha256`, `scripts/pin-haikuports-list.sh`, `docs/LICENSING.md`), published on the release page; the binary reads `/boot/system/settings/WiFi_debug`. (This line said the rebuild was not done; corrected 13 Dec 2026 after the PR review of 11-13 Dec.)
+- **Tested:** the package was built; the debug switch was not tried on R5. Check: `touch /boot/system/settings/WiFi_debug` as root, restart the network, and the syslog shows wpa_supplicant's debug lines.
 
 ## 2026-12-12 - USB: mice, keyboards and the QEMU tablet work again on UHCI controllers
 
