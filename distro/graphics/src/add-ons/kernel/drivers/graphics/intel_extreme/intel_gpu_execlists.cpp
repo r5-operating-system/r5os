@@ -19,6 +19,13 @@
  * One request runs: invalidate, initial breadcrumb, context workarounds,
  * the null render state, then R5's batch that writes 0xDEADBEEF, then the
  * final breadcrumb with a user interrupt.
+ *
+ * Step I2b adds the context of one render node file: the same register
+ * state with that file's PML4, its own ring, and requests the way Linux
+ * builds one for an execbuffer of ANV (i915_gem_execbuffer.c eb_request_add
+ * -> emit_flush(EMIT_INVALIDATE), emit_bb_start() without
+ * I915_DISPATCH_SECURE, so through the PPGTT and unprivileged, then
+ * gen8_emit_fini_breadcrumb_rcs()).
  */
 
 
@@ -98,6 +105,11 @@ static const uint32 kContextWorkarounds[][2] = {
 static const uint32 kSeqno = 1;
 static const uint32 kContextId = 0x20;
 	// execlists ccid of the first context, port 0 upper dword in the trace
+static const uint32 kFirstFileContextId = 0x21;
+	// I2b: the ccid of the file context in slot 0; slot n is 0x21 + n
+
+// gen9_init_indirectctx_bb()'s size, for every context image
+static uint32 sIndirectSize = 0;
 
 
 static uint32*
@@ -138,6 +150,54 @@ emit_flush_rcs(uint32* cs, bool flush, bool invalidate)
 		cs = emit_pipe_control(cs, 0, 0);
 	}
 	return emit_pipe_control(cs, flags, INTEL_LRC_PPHWSP_SCRATCH_ADDR);
+}
+
+
+static uint32*
+emit_bb_start_ppgtt(uint32* cs, uint64 address)
+{
+	// gen8_emit_bb_start() without I915_DISPATCH_SECURE: BIT(8), through
+	// the context's PPGTT, unprivileged
+	*cs++ = INTEL_MI_ARB_ON_OFF | INTEL_MI_ARB_ENABLE;
+	*cs++ = INTEL_MI_BATCH_BUFFER_START_GEN8 | INTEL_MI_BATCH_PPGTT;
+	*cs++ = (uint32)address;
+	*cs++ = (uint32)(address >> 32);
+	*cs++ = INTEL_MI_ARB_ON_OFF | INTEL_MI_ARB_DISABLE;
+	*cs++ = INTEL_MI_NOOP;
+	return cs;
+}
+
+
+static uint32*
+emit_fini_breadcrumb(uint32* cs, uint32 address, uint64 value,
+	uint32 preemptAddress)
+{
+	// gen8_emit_fini_breadcrumb_rcs()
+	cs = emit_pipe_control(cs, INTEL_PIPE_CONTROL_CS_STALL
+		| INTEL_PIPE_CONTROL_TLB_INVALIDATE
+		| INTEL_PIPE_CONTROL_RENDER_TARGET_CACHE_FLUSH
+		| INTEL_PIPE_CONTROL_DEPTH_CACHE_FLUSH
+		| INTEL_PIPE_CONTROL_DC_FLUSH_ENABLE, 0);
+	// gen8_emit_ggtt_write_rcs()
+	*cs++ = INTEL_GFX_OP_PIPE_CONTROL(6);
+	*cs++ = INTEL_PIPE_CONTROL_FLUSH_ENABLE | INTEL_PIPE_CONTROL_CS_STALL
+		| INTEL_PIPE_CONTROL_GLOBAL_GTT_IVB | INTEL_PIPE_CONTROL_QW_WRITE;
+	*cs++ = address;
+	*cs++ = 0;
+	*cs++ = (uint32)value;
+	*cs++ = (uint32)(value >> 32);
+	// gen8_emit_fini_breadcrumb_tail()
+	*cs++ = INTEL_MI_USER_INTERRUPT;
+	*cs++ = INTEL_MI_ARB_ON_OFF | INTEL_MI_ARB_ENABLE;
+	// emit_preempt_busywait()
+	*cs++ = INTEL_MI_ARB_CHECK;
+	*cs++ = INTEL_MI_SEMAPHORE_WAIT | INTEL_MI_SEMAPHORE_GLOBAL_GTT
+		| INTEL_MI_SEMAPHORE_POLL | INTEL_MI_SEMAPHORE_SAD_EQ_SDD;
+	*cs++ = 0;
+	*cs++ = preemptAddress;
+	*cs++ = 0;
+	*cs++ = INTEL_MI_NOOP;
+	return cs;
 }
 
 
@@ -242,15 +302,17 @@ build_batches(intel_gpu& gpu)
 }
 
 
-void
-intel_gpu_build_context(intel_gpu& gpu)
+// The register state of one context (lrc_init_state(), I1b), with pml4 in
+// PDP0. context is the kernel-only view of its PPHWSP page; the register
+// state is the page after it. The ring registers are the caller's.
+static void
+init_context_image(intel_gpu& gpu, uint32* context, phys_addr_t pml4Address)
 {
 	const uint32 base = INTEL_RENDER_RING_BASE;
 
 	// lrc_init_state(): clear the PPHWSP and the register state page
-	memset(intel_gpu_page(gpu, INTEL_GPU_PAGE_CONTEXT), 0,
-		INTEL_GEN9_LR_CONTEXT_RENDER_PAGES * B_PAGE_SIZE);
-	uint32* regs = intel_gpu_page(gpu, INTEL_GPU_PAGE_CONTEXT + 1);
+	memset(context, 0, INTEL_GEN9_LR_CONTEXT_RENDER_PAGES * B_PAGE_SIZE);
+	uint32* regs = context + B_PAGE_SIZE / 4;
 
 	// set_offsets(..., close = true)
 	const uint8* data = kGen9RcsOffsets;
@@ -292,23 +354,30 @@ intel_gpu_build_context(intel_gpu& gpu)
 	regs[INTEL_GEN9_CTX_BB_OFFSET + 1] = 0;
 
 	// init_ppgtt_regs(): 4-level, PML4 in PDP0
-	const uint64 pml4 = intel_gpu_physical(gpu, INTEL_GPU_PAGE_PPGTT);
+	const uint64 pml4 = pml4Address;
 	regs[INTEL_CTX_PDP0_UDW] = (uint32)(pml4 >> 32);
 	regs[INTEL_CTX_PDP0_LDW] = (uint32)pml4;
 
-	// init_wa_bb_regs() -> lrc_setup_indirect_ctx()
-	uint32 indirectSize;
-	build_indirect_context(gpu, indirectSize);
+	// init_wa_bb_regs() -> lrc_setup_indirect_ctx(); one indirect context
+	// batch for every context, as Linux's engine->wa_ctx
 	regs[INTEL_GEN9_CTX_INDIRECT_PTR + 1]
 		= intel_gpu_ggtt(gpu, INTEL_GPU_PAGE_WA_CTX)
-			| (indirectSize / INTEL_CACHELINE_BYTES);
+			| (sIndirectSize / INTEL_CACHELINE_BYTES);
 	regs[INTEL_GEN9_CTX_INDIRECT_OFFSET + 1]
 		= INTEL_GEN9_CTX_RCS_INDIRECT_CTX_OFFSET_DEFAULT << 6;
 
 	// __reset_stop_ring()
 	regs[INTEL_GEN9_CTX_RING_MI_MODE + 1] &= ~INTEL_STOP_RING;
 	regs[INTEL_GEN9_CTX_RING_MI_MODE + 1] |= INTEL_STOP_RING << 16;
+}
 
+
+void
+intel_gpu_build_context(intel_gpu& gpu)
+{
+	build_indirect_context(gpu, sIndirectSize);
+	init_context_image(gpu, intel_gpu_page(gpu, INTEL_GPU_PAGE_CONTEXT),
+		intel_gpu_physical(gpu, INTEL_GPU_PAGE_PPGTT));
 	build_batches(gpu);
 }
 
@@ -409,6 +478,7 @@ intel_gpu_engine_start(intel_gpu& gpu)
 	for (uint32 i = 0; i < INTEL_GEN8_CSB_ENTRIES * 2; i++)
 		hwsp[INTEL_HWS_CSB_BUF0_INDEX + i] = 0xffffffff;
 	hwsp[INTEL_HWS_CSB_WRITE_INDEX] = INTEL_GEN8_CSB_ENTRIES - 1;
+	gpu.csb_head = INTEL_GEN8_CSB_ENTRIES - 1;
 	hwsp[INTEL_GEM_HWS_SEQNO] = 0xffffffff;
 	hwsp[INTEL_GEM_HWS_PREEMPT] = 0;
 	__sync_synchronize();
@@ -468,26 +538,143 @@ intel_gpu_submit(intel_gpu& gpu)
 
 
 uint32
-intel_gpu_csb_events(intel_gpu& gpu, uint32* _entries)
+intel_gpu_csb_events(intel_gpu& gpu, uint32* _entries, bool log,
+	uint32* _lastStatus)
 {
-	// process_csb(): from the last read entry to the write pointer
+	// process_csb(): from the last read entry to the write pointer. Like
+	// Linux 7.3 on the X1 (the trace), the read pointer register is only
+	// written by the reset, never here.
 	volatile uint32* hwsp = intel_gpu_page(gpu, INTEL_GPU_PAGE_HWSP);
 	uint32 write = hwsp[INTEL_HWS_CSB_WRITE_INDEX] & 0x7;
-	uint32 head = INTEL_GEN8_CSB_ENTRIES - 1;
+	uint32 head = gpu.csb_head;
 	uint32 events = 0;
 	uint32 entries = 0;
-	if (write < INTEL_GEN8_CSB_ENTRIES) {
+	uint32 last = 0;
+	if (write < INTEL_GEN8_CSB_ENTRIES && head < INTEL_GEN8_CSB_ENTRIES) {
 		while (head != write && entries < INTEL_GEN8_CSB_ENTRIES) {
 			head = (head + 1) % INTEL_GEN8_CSB_ENTRIES;
 			uint32 status = hwsp[INTEL_HWS_CSB_BUF0_INDEX + head * 2];
 			uint32 id = hwsp[INTEL_HWS_CSB_BUF0_INDEX + head * 2 + 1];
-			INTEL_GPU_LOG("CSB[%" B_PRIu32 "]: status 0x%08" B_PRIx32
-				" context 0x%08" B_PRIx32 "\n", head, status, id);
+			if (log) {
+				INTEL_GPU_LOG("CSB[%" B_PRIu32 "]: status 0x%08" B_PRIx32
+					" context 0x%08" B_PRIx32 "\n", head, status, id);
+			}
 			events |= status;
+			last = status;
 			entries++;
 		}
+		gpu.csb_head = head;
 	}
 	if (_entries != NULL)
 		*_entries = entries;
+	if (_lastStatus != NULL)
+		*_lastStatus = last;
 	return events;
+}
+
+
+// #pragma mark - I2b: the context of one render node file
+
+
+void
+intel_gpu_vm_context(intel_gpu& gpu, intel_gpu_vm& vm)
+{
+	uint32* context = (uint32*)vm.ctx_cpu;
+	init_context_image(gpu, context, vm.pml4);
+
+	uint32* ring = context + INTEL_GPU_CTX_IMAGE_PAGES * B_PAGE_SIZE / 4;
+	memset(ring, 0, INTEL_GPU_CTX_RING_PAGES * B_PAGE_SIZE);
+
+	// lrc_update_regs() for an empty ring
+	uint32* regs = context + B_PAGE_SIZE / 4;
+	regs[INTEL_CTX_RING_START]
+		= vm.ctx_ggtt + INTEL_GPU_CTX_IMAGE_PAGES * B_PAGE_SIZE;
+	regs[INTEL_CTX_RING_HEAD] = 0;
+	regs[INTEL_CTX_RING_TAIL] = 0;
+	regs[INTEL_CTX_RING_CTL]
+		= INTEL_RING_CTL_SIZE(INTEL_GPU_CTX_RING_PAGES * B_PAGE_SIZE)
+			| INTEL_RING_VALID;
+	regs[INTEL_CTX_R_PWR_CLK_STATE] = gpu.rpcs;
+
+	vm.emit = 0;
+	vm.tail = 0;
+	vm.force_restore = true;
+}
+
+
+uint32
+intel_gpu_request_dwords(uint32 batches)
+{
+	// invalidate (12), batches (6 each), breadcrumb (20), wa tail (2)
+	return 12 + 6 * batches + 20 + 2;
+}
+
+
+void
+intel_gpu_vm_request(intel_gpu& gpu, intel_gpu_vm& vm,
+	const uint64* batches, uint32 count, uint64 sequence)
+{
+	const uint32 ringBytes = INTEL_GPU_CTX_RING_PAGES * B_PAGE_SIZE;
+	uint32* ring = (uint32*)(vm.ctx_cpu
+		+ INTEL_GPU_CTX_IMAGE_PAGES * B_PAGE_SIZE);
+	const uint32 bytes = intel_gpu_request_dwords(count) * 4;
+
+	// intel_ring_begin(): a request does not wrap; the rest of the ring
+	// becomes MI_NOOP and the request starts at 0
+	if (vm.emit + bytes > ringBytes) {
+		for (uint32 at = vm.emit; at < ringBytes; at += 4)
+			ring[at / 4] = INTEL_MI_NOOP;
+		vm.emit = 0;
+	}
+
+	uint32* start = ring + vm.emit / 4;
+	uint32* cs = start;
+	cs = emit_flush_rcs(cs, false, true);
+	for (uint32 i = 0; i < count; i++)
+		cs = emit_bb_start_ppgtt(cs, batches[i]);
+	const uint32 hwsp = intel_gpu_ggtt(gpu, INTEL_GPU_PAGE_HWSP);
+	cs = emit_fini_breadcrumb(cs,
+		intel_gpu_ggtt(gpu, INTEL_GPU_PAGE_FENCES) + vm.slot * 8, sequence,
+		hwsp + INTEL_GEM_HWS_PREEMPT * 4);
+	vm.tail = vm.emit + (cs - start) * 4;
+	// gen8_emit_wa_tail(): past the tail, so a later submit never points
+	// the tail at the head
+	*cs++ = INTEL_MI_ARB_CHECK;
+	*cs++ = INTEL_MI_NOOP;
+	vm.emit += (cs - start) * 4;
+	if (vm.emit == ringBytes)
+		vm.emit = 0;
+	vm.last_seq = sequence;
+}
+
+
+void
+intel_gpu_vm_submit(intel_gpu& gpu, intel_gpu_vm& vm)
+{
+	const uint32 base = INTEL_RENDER_RING_BASE;
+
+	// execlists_update_context(): the tail into the image
+	uint32* regs = (uint32*)(vm.ctx_cpu + B_PAGE_SIZE);
+	regs[INTEL_CTX_RING_TAIL] = vm.tail;
+
+	// lrc_descriptor(); CTX_DESC_FORCE_RESTORE only on the first submit
+	// after the image was (re)built
+	uint32 descriptor = vm.ctx_ggtt
+		| INTEL_GEN8_CTX_VALID
+		| INTEL_LEGACY_64B_CONTEXT << INTEL_GEN8_CTX_ADDRESSING_MODE_SHIFT
+		| INTEL_GEN8_CTX_PRIVILEGE
+		| INTEL_GEN12_CTX_PRIORITY_NORMAL;
+	if (vm.force_restore)
+		descriptor |= INTEL_GEN8_CTX_FORCE_RESTORE;
+	vm.force_restore = false;
+
+	// every CPU write to the ring and the image before the GPU starts
+	__sync_synchronize();
+	intel_gpu_read(gpu, INTEL_RING_HWS_PGA(base));
+
+	// execlists_submit_ports(): port 1 (empty), then port 0, upper first
+	intel_gpu_write(gpu, INTEL_RING_ELSP(base), 0);
+	intel_gpu_write(gpu, INTEL_RING_ELSP(base), 0);
+	intel_gpu_write(gpu, INTEL_RING_ELSP(base), kFirstFileContextId + vm.slot);
+	intel_gpu_write(gpu, INTEL_RING_ELSP(base), descriptor);
 }

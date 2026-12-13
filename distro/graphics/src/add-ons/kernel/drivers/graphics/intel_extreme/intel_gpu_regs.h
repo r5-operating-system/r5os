@@ -280,6 +280,28 @@
 #define INTEL_GEN8_PAGE_PRESENT			(1 << 0)
 #define INTEL_GEN8_PAGE_RW				(1 << 1)
 #define INTEL_GEN8_PTES_PER_PAGE		512
+// I2b: the private PAT index in a PPGTT entry (gt/intel_gtt.h). PDEs of
+// real tables use PPAT_CACHED_PDE (index 0), the scratch chain
+// PPAT_UNCACHED, data pages PPAT_CACHED (index 4, WB in LLC and eLLC).
+#define INTEL_PPAT_CACHED_PDE			0
+#define INTEL_PPAT_UNCACHED				((1 << 3) | (1 << 4))
+#define INTEL_PPAT_CACHED				(1 << 7)
+#define INTEL_GEN8_PTE_ADDRESS_MASK		0x0000fffffffff000ull
+
+// I2b: GPU faults and the CS timestamp clock (gt/intel_gt_regs.h)
+#define INTEL_GEN8_FAULT_TLB_DATA0		0x04b10
+#define INTEL_GEN8_FAULT_TLB_DATA1		0x04b14
+#define INTEL_CTC_MODE					0x0a26c
+#define		INTEL_CTC_SOURCE_PARAMETER_MASK	(1 << 0)
+#define		INTEL_CTC_SOURCE_DIVIDE_LOGIC	(1 << 0)
+#define		INTEL_CTC_SHIFT_PARAMETER_SHIFT	1
+#define		INTEL_CTC_SHIFT_PARAMETER_MASK	(0x3 << 1)
+#define INTEL_GEN9_TIMESTAMP_OVERRIDE	0x44074
+#define		INTEL_GEN9_TS_US_COUNTER_DIVIDER_MASK	0x3ff
+#define		INTEL_GEN9_TS_US_COUNTER_DENOMINATOR_SHIFT	12
+#define		INTEL_GEN9_TS_US_COUNTER_DENOMINATOR_MASK	(0xf << 12)
+#define INTEL_RING_TIMESTAMP(base)		((base) + 0x358)
+#define INTEL_RING_TIMESTAMP_UDW(base)	((base) + 0x35c)
 
 
 #endif	// INTEL_GPU_REGS_H

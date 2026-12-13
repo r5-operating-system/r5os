@@ -95,13 +95,22 @@ intel_gpu_handle_gt_interrupt(intel_gpu& gpu, uint32 master)
 		if (iir != 0) {
 			intel_gpu_write(gpu, INTEL_GEN8_GT_IIR(0), iir);
 			atomic_add(&gpu.gt_interrupts, 1);
-			if ((iir & (INTEL_GT_RENDER_USER_INTERRUPT
-					<< INTEL_GEN8_RCS_IRQ_SHIFT)) != 0) {
+			bool user = (iir & (INTEL_GT_RENDER_USER_INTERRUPT
+				<< INTEL_GEN8_RCS_IRQ_SHIFT)) != 0;
+			if (user)
 				atomic_add(&gpu.user_interrupts, 1);
-				if (gpu.fence_sem >= B_OK) {
-					release_sem_etc(gpu.fence_sem, 1, B_DO_NOT_RESCHEDULE);
+			if (gpu.kernel_on) {
+				// I2b: the R5 GPU core retires; a breadcrumb or a context
+				// switch (the CSB has news) wakes its retire thread. The
+				// fence run after a reset polls (intel_gpu_fence_run()).
+				if (user || (iir & (INTEL_GT_CONTEXT_SWITCH_INTERRUPT
+						<< INTEL_GEN8_RCS_IRQ_SHIFT)) != 0) {
+					intel_gpu_kernel_interrupt();
 					handled = B_INVOKE_SCHEDULER;
 				}
+			} else if (user && gpu.fence_sem >= B_OK) {
+				release_sem_etc(gpu.fence_sem, 1, B_DO_NOT_RESCHEDULE);
+				handled = B_INVOKE_SCHEDULER;
 			}
 		}
 	}

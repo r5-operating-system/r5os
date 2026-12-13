@@ -11,14 +11,23 @@
 #include "intel_gpu.h"
 
 #include "driver.h"
+#include "r5_gpu.h"
+#include "r5_gpu_checks.h"
 
 
 static const intel_gpu_device kIntelGpuDevices[] = {
 	// Comet Lake GT2, graphics version 9 (i915 pciids.h INTEL_CML_GT2_IDS).
 	// Traced under Linux on 11 Dec 2026.
+	// I2b: Comet Lake has an LLC (i915 GEN9_FEATURES .has_llc). Not
+	// release-supported: every GPU switch stays opt-in. The CS timestamp
+	// runs from the 24 MHz crystal of a non-LP Gen 9
+	// (gt/intel_gt_clock_utils.c gen9_read_clock_frequency()); with the
+	// X1's CTC_MODE 0x4 that is 12 MHz, as i915_engine_info said.
 	{ 0x9b41, 9, "Comet Lake GT2",
 		INTEL_GPU_ENGINE_RCS | INTEL_GPU_ENGINE_BCS | INTEL_GPU_ENGINE_VCS0
-			| INTEL_GPU_ENGINE_VECS0 },
+			| INTEL_GPU_ENGINE_VECS0,
+		R5_GPU_INTEL_PLATFORM_COMETLAKE, true, R5_GPU_LEVEL_BOOTABLE,
+		24000000 },
 };
 
 
