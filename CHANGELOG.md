@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - AutoRaise: "Remove from tray" no longer takes Deskbar down (#2461)
+
+- Problem: Haiku ticket 16613. AutoRaise's "Remove from tray" could crash Deskbar. While AutoRaise is active it starts a thread for each window the pointer enters, which waits the raise delay (0.5 s by default) in AutoRaise's own code, and "Remove from tray" ran in a thread of its own too. When Deskbar unloaded AutoRaise after removing it, such a thread returned into code that was gone.
+- Change: `AutoRaiseIcon.cpp` copied to `distro/rest/src/apps/autoraise/` (R5 lines in MIT SPDX snippets; the Haiku file has no header of its own). "Remove from tray" sends Deskbar's remove request directly (it only posts a message), and the item waits for its raise threads before it is gone.
+- Check: `scripts/autoraise-remove-guest.sh` for `scripts/qemu-tracker-cleanup.py` puts AutoRaise in the tray four times (twice as a tray add-on, twice with `--deskbar`), makes it active, moves the real pointer between two windows, removes it and checks that Deskbar keeps its team and wrote no crash report.
+- Limits: Deskbar loads an add-on added without `--deskbar` a second time and keeps it loaded, so that case may not have crashed through this path; the check covers both. Removing an active AutoRaise can hold Deskbar for up to the raise delay (at most 5 s with the longest setting).
+- Tested: not built (lead builds).
+
 ## 2026-12-13 - File panel: a rectangle over files enables Open at once (#3597)
 
 - **Problem:** Haiku #19567. In an open panel, files chosen by drawing a rectangle over them left Open gray until the pointer went near the button. In a panel that takes one file, the rectangle still selected several.
