@@ -36,7 +36,8 @@ public:
 	virtual	BBitmap*			PageIcon(const char* id, float side);
 
 	// The one settings window, made on first use, on `page` ("general",
-	// "search", "appearance", "downloads", "privacy"; NULL keeps the page).
+	// "search", "appearance", "downloads", "privacy", "content"; NULL keeps
+	// the page).
 	static	void				ShowWindow(const char* page);
 
 private:
@@ -45,6 +46,8 @@ private:
 			BView*				_AppearancePage();
 			BView*				_DownloadsPage();
 			BView*				_PrivacyPage();
+			BView*				_ContentPage();
+			void				_UpdateHandlers();
 			void				_Fill();
 			void				_Save();
 			void				_UpdateButtons();
@@ -70,6 +73,10 @@ private:
 			BButton*			fClearSiteData;
 			BStringView*		fSiteDataNote;
 			BFilePanel*			fFolderPanel;
+			BCheckBox*			fBlock;
+			BCheckBox*			fScripts;
+			BButton*			fForgetHandlers;
+			BStringView*		fHandlersNote;
 };
 
 
