@@ -289,7 +289,13 @@ Registrar::ReadyToRun()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	{
-		BMessenger mimeMessenger(NULL, fMIMEManager);
+		// The MIME manager as a handler, with its own token. Through
+		// BMessenger(NULL, looper) the token is B_PREFERRED_TOKEN, the same
+		// as the registrar's own messenger: once the port is the public
+		// port, the proxy cannot tell them apart and every MIME request
+		// went to the registrar's main looper (#4984, 13 Dec 2026).
+		BMessenger mimeMessenger(static_cast<BHandler*>(fMIMEManager),
+			fMIMEManager);
 		BMessenger::Private mp(mimeMessenger);
 		atomic_set(&fMIMEToken, mp.Token());
 		atomic_set(&fMIMEPort, mp.Port());
@@ -700,10 +706,13 @@ Registrar::_MessageReceived(BMessage *message)
 		case B_REG_GET_MIME_MESSENGER:
 		{
 			PRINT("B_REG_GET_MIME_MESSENGER\n");
-			BMessenger messenger(NULL, fMIMEManager);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+			// The MIME manager by its own handler token, not the preferred
+			// one: the proxy routes by token (see ReadyToRun()).
+			BMessenger messenger(static_cast<BHandler*>(fMIMEManager),
+				fMIMEManager);
 			// Root services audit R9 (9 Dec 2026): through the public
 			// port, so the MIME manager knows who asks (the kernel names
 			// the sender). Its own port is writable by anyone, and an
