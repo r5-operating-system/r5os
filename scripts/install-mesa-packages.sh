@@ -25,14 +25,14 @@ fi
 for name in \
 	libglvnd-1.7.0-1-x86_64.hpkg \
 	libdrm-2.4.134-1-x86_64.hpkg \
-	mesa-26.3.2-2-x86_64.hpkg \
+	mesa-26.3.2-3-x86_64.hpkg \
 	mesa_devel-26.3.2-1-x86_64.hpkg \
-	mesa_lavapipe-26.3.2-2-x86_64.hpkg \
-	mesa_radv-26.3.2-2-x86_64.hpkg \
+	mesa_lavapipe-26.3.2-3-x86_64.hpkg \
+	mesa_radv-26.3.2-3-x86_64.hpkg \
 	llvm23_runtime-23.1.6-1-x86_64.hpkg \
 	vulkan_loader-1.4.367-5-x86_64.hpkg \
 	vulkan_tools-1.4.367-2-x86_64.hpkg \
-	vulkanteapot-1.0.0-7-x86_64.hpkg
+	vulkanteapot-1.0.0-8-x86_64.hpkg
 do
 	if ! printf '%s\n' "$out" | grep -q "$name"; then
 		echo "missing $name" >&2
@@ -47,10 +47,10 @@ PKG="$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/package/package"
 LEAK="$(mktemp -d)"
 for name in \
 	libdrm-2.4.134-1-x86_64.hpkg \
-	mesa-26.3.2-2-x86_64.hpkg \
-	mesa_radv-26.3.2-2-x86_64.hpkg \
-	mesa_lavapipe-26.3.2-2-x86_64.hpkg \
-	vulkanteapot-1.0.0-7-x86_64.hpkg
+	mesa-26.3.2-3-x86_64.hpkg \
+	mesa_radv-26.3.2-3-x86_64.hpkg \
+	mesa_lavapipe-26.3.2-3-x86_64.hpkg \
+	vulkanteapot-1.0.0-8-x86_64.hpkg
 do
 	rm -rf "$LEAK/$name"
 	mkdir -p "$LEAK/$name"
