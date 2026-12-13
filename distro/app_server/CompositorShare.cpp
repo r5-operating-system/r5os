@@ -649,6 +649,99 @@ Compositor::ShareImages(Window* window, int32 viewToken, team_id team,
 }
 
 
+//!	The share with this id of this team's view, or NULL. fShareLock held.
+Compositor::Share*
+Compositor::_ShareFind(team_id team, int32 viewToken, int32 shareId)
+{
+	for (int32 i = 0; i < fShares.CountItems(); i++) {
+		Share* scan = fShares.ItemAt(i);
+		if (scan->id == shareId && scan->team == team
+			&& scan->viewToken == viewToken)
+			return scan;
+	}
+	return NULL;
+}
+
+
+/*!	What a present of this image would get now. fShareLock held.
+	B_BAD_VALUE: not the view's swapchain any more (a newer one replaced
+	it); the program's new swapchain still shares. B_NOT_ALLOWED: this view
+	takes no shared images now (a lost import, a reset, the CPU mode); the
+	program takes the copy path.
+*/
+status_t
+Compositor::_ShareCheck(Share* share, uint32 index)
+{
+	if (share == NULL || share->ended || index >= share->count)
+		return B_BAD_VALUE;
+	if (share->broken || !fActive)
+		return B_NOT_ALLOWED;
+	return B_OK;
+}
+
+
+//!	The refused semaphore must belong to the connection's team.
+static bool
+share_refused_sem_ok(sem_id refused, team_id team)
+{
+	sem_info info;
+	return refused >= 0 && get_sem_info(refused, &info) == B_OK
+		&& r5_share_sem_ok(info.team, team);
+}
+
+
+/*!	AS_R5_SHARE_ASYNC: the program asks to present this share without a
+	reply. B_OK when the share takes presents now and the refused semaphore
+	is the program's own; otherwise it keeps AS_R5_SHARE_PRESENT.
+*/
+status_t
+Compositor::ShareAsync(team_id team, int32 viewToken, int32 shareId,
+	sem_id refused)
+{
+	if (!share_refused_sem_ok(refused, team))
+		return B_NOT_ALLOWED;
+	BAutolock _(fShareLock);
+	return _ShareCheck(_ShareFind(team, viewToken, shareId), 0);
+}
+
+
+//!	AS_R5_SHARE_STATUS: what a present would get now.
+status_t
+Compositor::ShareStatus(team_id team, int32 viewToken, int32 shareId)
+{
+	BAutolock _(fShareLock);
+	return _ShareCheck(_ShareFind(team, viewToken, shareId), 0);
+}
+
+
+/*!	AS_R5_SHARE_PRESENT_ASYNC was refused: app_server never took the
+	image, so its free semaphore goes back to the program, which would
+	otherwise wait for it. _ShareGiveBack() releases only what app_server
+	holds (current, pending, retiring), so this is never a second release.
+	Not for a share the program ended itself (ShareEnd): its semaphores may
+	be gone. A share that is already freed is not found; the program learns
+	of the refusal from its refused semaphore and stops waiting.
+*/
+void
+Compositor::ShareRefused(team_id team, int32 viewToken, int32 shareId,
+	uint32 index, sem_id refused)
+{
+	{
+		BAutolock _(fShareLock);
+		Share* share = _ShareFind(team, viewToken, shareId);
+		if (share != NULL && index < share->count
+			&& !(share->ended && !share->giveBack)
+			&& (int32)index != share->current
+			&& (int32)index != share->pending
+			&& !share->images[index].retiring)
+			release_sem_etc(share->images[index].sem, 1, B_DO_NOT_RESCHEDULE);
+	}
+	// After the image: the program looks once it sees this one.
+	if (share_refused_sem_ok(refused, team))
+		release_sem_etc(refused, 1, B_DO_NOT_RESCHEDULE);
+}
+
+
 /*!	A present: the image becomes pending. An image that was pending and
 	was never shown goes back to the program at once. The compose shows
 	the new one once its mark has passed.
@@ -660,23 +753,10 @@ Compositor::SharePresent(team_id team, int32 viewToken, int32 shareId,
 	BRegion damage;
 	{
 		BAutolock _(fShareLock);
-		Share* share = NULL;
-		for (int32 i = 0; i < fShares.CountItems(); i++) {
-			Share* scan = fShares.ItemAt(i);
-			if (scan->id == shareId && scan->team == team
-				&& scan->viewToken == viewToken) {
-				share = scan;
-				break;
-			}
-		}
-		// B_BAD_VALUE: not the view's swapchain any more (a newer one
-		// replaced it); the program's new swapchain still shares.
-		// B_NOT_ALLOWED: this view takes no shared images now (a lost
-		// import, a reset, the CPU mode); the program takes the copy path.
-		if (share == NULL || share->ended || index >= share->count)
-			return B_BAD_VALUE;
-		if (share->broken || !fActive)
-			return B_NOT_ALLOWED;
+		Share* share = _ShareFind(team, viewToken, shareId);
+		status_t status = _ShareCheck(share, index);
+		if (status != B_OK)
+			return status;
 		if ((int32)index != share->current && (int32)index != share->pending) {
 			// The overtaken image is never shown, but the copy into it
 			// may still run: it goes back once its mark has passed

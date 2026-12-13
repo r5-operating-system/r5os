@@ -4277,6 +4277,71 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 // SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// A present without a reply (docs/APP-SERVER-COMPOSITOR.md, "The
+		// link message"). The handshake has a reply, so an app_server
+		// without these codes answers B_ERROR (default:) and the WSI keeps
+		// AS_R5_SHARE_PRESENT. A refused present releases the program's
+		// refused semaphore; the program then asks AS_R5_SHARE_STATUS.
+		case AS_R5_SHARE_ASYNC:
+		{
+			int32 viewToken = -1;
+			int32 shareId = -1;
+			sem_id refused = -1;
+			link.Read<int32>(&viewToken);
+			link.Read<int32>(&shareId);
+			status_t status = link.Read<sem_id>(&refused);
+			Compositor* compositor = fDesktop->GetCompositor();
+			if (status == B_OK)
+				status = compositor != NULL
+					? compositor->ShareAsync(fClientTeam, viewToken, shareId,
+						refused)
+					: B_NOT_ALLOWED;
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
+		case AS_R5_SHARE_PRESENT_ASYNC:
+		{
+			int32 viewToken = -1;
+			int32 shareId = -1;
+			uint32 index = 0;
+			sem_id refused = -1;
+			link.Read<int32>(&viewToken);
+			link.Read<int32>(&shareId);
+			link.Read<uint32>(&index);
+			status_t status = link.Read<sem_id>(&refused);
+			Compositor* compositor = fDesktop->GetCompositor();
+			if (status != B_OK || compositor == NULL)
+				break;
+			if (compositor->SharePresent(fClientTeam, viewToken, shareId,
+					index) != B_OK) {
+				compositor->ShareRefused(fClientTeam, viewToken, shareId,
+					index, refused);
+			}
+			break;
+		}
+
+		case AS_R5_SHARE_STATUS:
+		{
+			int32 viewToken = -1;
+			int32 shareId = -1;
+			link.Read<int32>(&viewToken);
+			status_t status = link.Read<int32>(&shareId);
+			Compositor* compositor = fDesktop->GetCompositor();
+			if (status == B_OK)
+				status = compositor != NULL
+					? compositor->ShareStatus(fClientTeam, viewToken, shareId)
+					: B_NOT_ALLOWED;
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 		// M11 step 4: <WindowEffects.h>. Stored in the appearance file in

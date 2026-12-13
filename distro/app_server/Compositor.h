@@ -163,6 +163,17 @@ public:
 									int32 shareId, uint32 index);
 			void				ShareEnd(team_id team, int32 viewToken,
 									int32 shareId);
+	// 13 Dec 2026, the present without a reply: the handshake (the share
+	// exists and the refused semaphore is the team's), what SharePresent
+	// would answer now (index 0), and a refused present: its image goes
+	// back and the refused semaphore is released.
+			status_t			ShareAsync(team_id team, int32 viewToken,
+									int32 shareId, sem_id refused);
+			status_t			ShareStatus(team_id team, int32 viewToken,
+									int32 shareId);
+			void				ShareRefused(team_id team, int32 viewToken,
+									int32 shareId, uint32 index,
+									sem_id refused);
 	// M11 fourth review: from a ServerWindow thread, window read-locked.
 			void				ShareViewsChanged(Window* window);
 	// M11 fourth review: from ~ServerWindow, all windows locked, before
@@ -339,6 +350,9 @@ private:
 			void				_ShareFree(Share* share);
 			void				_ShareRetire();
 			void				_ShareGiveBack(Share* share);
+			Share*				_ShareFind(team_id team, int32 viewToken,
+									int32 shareId);
+			status_t			_ShareCheck(Share* share, uint32 index);
 			bool				_ShareReady(uint64 sequence);
 			void				_ShareRetireDone();
 			void				_ScanoutFree(CompositorVulkan* vk);
