@@ -92,9 +92,11 @@ public:
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			bool		HasStaticPlacement(unsigned dso) const;
 			uint64		StaticPlacement(unsigned dso) const;
-			// True when this thread's static image covers every template.
-			// _readySnap is the placement snapshot that copy belongs to.
-			bool		Materialize(void** _readySnap);
+			// Copies the images this thread has not copied yet into its
+			// static block, in slot order, up to the first one still being
+			// loaded. *_copied is then how many slots are in the block. False
+			// when the block could not be mapped.
+			bool		Materialize(uint32* _copied);
 			void		SetRelocated(unsigned dso);
 			// SPDX-SnippetEnd
 
@@ -105,7 +107,7 @@ private:
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			void		_AssignStaticOffset(unsigned dso);
-			void		_PublishSnap();
+			void		_PublishSlot(unsigned dso);
 			addr_t		_GapFromThreadPointer() const;
 			bool		_EnsureMapped(addr_t threadPointer, addr_t bytesFromTp);
 			// SPDX-SnippetEnd
