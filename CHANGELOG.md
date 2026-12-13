@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - GPU self-test: the window stages write into the person's own home again (#5352)
+
+- **Problem:** since the home layout of 9 Dec 2026 `/boot/home` belongs to root. `r5-gpu-selftest` runs as the signed-in person and sent the WSI and window stages to fixed paths (`/boot/home/wsi.txt`, `win-teapot.txt`, `win-vkcube.txt`, `win-glteapot.txt`, `win-glteapot-zink-cpu.txt`), so each of them ended in `Permission denied` and `exit 1` (X1 stick, Intel boot 3, 13 Dec).
+- **What changed:** `run_window_tests()` takes the folder from `find_directory(B_USER_DIRECTORY)` and writes the five files there; without a home it writes one "not available" line. The readers already used that folder (`boot2.sh` `$HOME`, `check` `fd B_USER_DIRECTORY`, `home/users/user/...` in `log-files.inc`); `log-files.inc` now also lists `system/var/root/` for these files, like the self-test's own result.
+- **Not changed:** app_server's `DrawCompare.cpp` still writes `/boot/home/draw-compare`; app_server runs as root, so that write still works.
+- **Limits:** not built, not booted. The lead checks it in QEMU.
+- **Tested:** `scripts/read-stick-logs.py` still parses `log-files.inc` (53 entries). `scripts/check-pr-policy.py` and `scripts/check-smap.py` pass.
+
 ## 2026-12-13 - Tracker: a double-click on an .iso opens it as a disk (#4977)
 
 - **Problem:** R5 has the iso9660 and UDF drivers, but an .iso could only be mounted from Terminal as root (`diskimage register`). A double-click started `mountvolume`, which registers the file itself; since the administrator is no longer uid 0 the kernel refuses that (`r5_may_change_disks()`), and nothing happened.
