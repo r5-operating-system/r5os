@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Packages: "pkgman update <package>" shows why it cannot update (#3125)
+
+- **Problem:** Haiku ticket 18419. When the newest version of a named package could not be installed because of a conflict (the ticket: koder 0.6.0 needs a newer scintilla that clashes with an installed package), `pkgman update koder` only said "Nothing to do.". `pkgman install koder` after an uninstall showed the problem and offered solutions. libsolv's update job may keep the installed version when the best one is not installable, and it does so without a problem.
+- **What changed:** Haiku's `LibsolvSolver.cpp` is copied to `distro/rest/src/kits/package/solver/libsolv/` (Haiku's MIT header kept, the R5 part in an SPDX snippet). `LibsolvSolver::Update()` sets `SOLVER_FORCEBEST` on the update jobs of packages named on the command line, so libsolv reports the problem and its solutions (allow a deinstallation, or keep the old version through the existing `SOLVER_SOLUTION_BEST` handling). The same problem dialogue as `pkgman install` follows. Updating everything (no package named) is unchanged; SoftwareUpdater always updates everything (`UpdateAction.cpp`, `CheckAction.cpp` pass no names), so it is unchanged too.
+- **Limits:** if libsolv reports the problem as its "best" rule rather than the underlying dependency, `pkgman` prints "unspecified problem" (Haiku has no text for `SOLVER_RULE_BEST`), still with the solutions. Not tested against a real conflicting update.
+- **Tested:** not built (lead builds). QEMU check in the PR.
+
 ## 2026-12-13 - Packages: no permission warning after an install (#4790)
 
 - **Problem:** after every install or update by the administrator, `pkgman` printed "Failed to remove transaction directory: Permission denied", although the install worked. package_daemon removes the `transaction-N` directory itself (as uid 0, `CommitTransactionHandler.cpp`). The client then tried to remove it too. `BDirectory::GetEntry()` still finds the removed directory by name, and the file system checks write permission on `administrative/` (mode 0755, owned by root) before it finds that the name is gone. Since the administrator is no longer uid 0 (#68), that check fails first.
