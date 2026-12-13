@@ -86,7 +86,7 @@ wav() {
 
 MP=application/x-vnd.Haiku-MediaPlayer
 APPS=/boot/system/apps
-PR=PR3647
+PR=5419
 h=/boot/home/users/user
 desk=$h/Desktop
 
