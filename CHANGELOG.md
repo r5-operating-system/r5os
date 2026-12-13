@@ -18,6 +18,29 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** the rectangle is placed from the list's frame and assumes the column titles are about 20 pixels high; if the click on a file misses, that step is INFO.
 - **Tested:** `sh -n` only. Not built or run in QEMU (the lead runs it).
 
+## 2026-12-13 - Find: a right-drag of the query icon asks Query or Query template again (#3712)
+
+- **Problem:** Haiku #19834. A right-drag of the query icon from the Find panel to the Desktop or a folder used to show a menu, "Create a Query" or "Create a Query template". Later right-drags always saved a plain query.
+- **Cause:** `DraggableIcon::MouseDown()` (`distro/desktop/src/kits/tracker/Utilities.cpp`) handed its kept message to `BView::DragMessage()` on every drag. `DragMessage()` adds the mouse buttons of the click when the message has none. The kept message then carried the buttons of the first drag for good. After one drag with the primary button, Tracker's drop code (`BPoseView::HandleDropCommon()`, which opens the menu only for the secondary button or Control) never saw the right button again.
+- **What changed:** every drag starts from its own copy of the message, so `DragStarted()` and `DragMessage()` change the copy and each drop sees the buttons of its own click. This holds for every `DraggableIcon`, not only the one in the Find panel.
+- **Test:** `scripts/tracker-find-drag-guest.sh` for `scripts/qemu-tracker-cleanup.py`. It does a left-drag (a query, no menu), a right-drag (no file before a pick, then "Create a Query template" by a click on the second item), and a second right-drag (the menu again, Escape saves nothing). `qemu-tracker-cleanup.py` takes `down X Y right` and `up X Y right` for the secondary button; the old `down X Y` and `up X Y` stay as they were.
+- **Limits:** if the very first right-drag in a fresh Find panel also shows no menu, there is a second cause; the test reports that as the FAIL of step 2. The click on the second menu item is placed by the item height at font 12; a miss is INFO, not FAIL.
+- **Tested:** `sh -n` and a Python parse only. Not built or run in QEMU (the lead runs it).
+
+## 2026-12-13 - Terminal: no empty strip after closing the first of two tabs (#3622)
+
+- **Problem:** Haiku #19618. With two tabs, going back to the first tab and closing it left an empty strip at the bottom of the window, the height of the tab bar. `BTabView::RemoveTab()` of the selected first tab calls `Select(-1)`. `BTabView::Select()` takes an index out of range as "the tab selected now" and selects the remaining tab, but `SmartTabView::Select()` then sized the view of tab `-1`, which is none. The remaining tab kept the height it had under the tab bar, while the tab bar went away and the window got shorter.
+- **What changed:** `SmartTabView.cpp` is copied into `distro/rest/src/apps/terminal` (Haiku's MIT header kept). In an SPDX snippet, `Select()` sizes the tab that is selected after `BTabView::Select()` and passes that index to the listener.
+- **Test:** `scripts/terminal-3622-guest.sh` (new): a Terminal with one tab, then Command+T, Command+1 and Command+W. PASS when the tab's view (`scrollView`) has the same height as before, within a pixel. Shots `3622-two-tabs` and `3622-one-tab`.
+- **Tested:** not built and not run (the lead builds). `sh -n` on the guest script, `scripts/check-pr-policy.py` run.
+
+## 2026-12-13 - C library: wcstoimax and wcstoumax are available (#3025)
+
+- **Problem:** POSIX `<inttypes.h>` declares `wcstoimax()` and `wcstoumax()`, the wide-character forms of `strtoimax()` and `strtoumax()`. Haiku's header had them commented out and libroot had no such functions, so ported software failed to compile or link (Haiku ticket #18207).
+- **What changed:** `distro/rest/headers/posix/inttypes.h` declares them, and includes `<stddef.h>` for `wchar_t`, as POSIX says. `distro/rest/src/system/libroot/posix/inttypes.c` implements them on `wcstoll()` and `wcstoull()`, the way `strtoimax()` uses `strtoll()`; `intmax_t` is 64 bits like `long long`. Both are additive, so the libroot ABI only grows.
+- **Limits:** the bootstrap stub list (`libroot_stubs.c`) is not updated; it only matters for a bootstrap build.
+- **Tested:** not compiled or run by this change's author. QEMU check: `distro/tests/kernel/wcstoimax_test.cpp` (built by `scripts/build-stability-tests.sh`, linked against the tree's libroot) with `scripts/wcstoimax-guest.sh`: bases 10, 16, 8, 36 and 0, the end pointer, no digits, overflow and underflow with ERANGE, and the same results as the narrow functions.
+
 ## 2026-12-13 - Tests: drive mouse and keys in the QEMU checks
 
 - **Problem:** after `scripts/haiku-fixes-guest.sh` (#5389), seven Haiku ticket fixes were still checked by hand (#5371, #5377, #5380, #5381, #5385, #5386, #5388) because they need a drag, a pointer focus mode or a filled-in field, and the #5383 shot ("line 1, column 79") did not tell the old line count from the new one.
