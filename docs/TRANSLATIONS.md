@@ -24,10 +24,14 @@ R5's own programs keep their translations in `distro/catalogs/<folder>/<language
 | `apps/cpuinfo` | CPU Info | `x-vnd.R5-CPUInfo` |
 | `apps/devicemanager` | Device Manager | `x-vnd.R5-DeviceManager` |
 | `servers/airplay/airplay_deskbar` | the AirPlay item in the Deskbar | `x-vnd.R5OS-airplay-tray` |
+| `apps/deskbar` | the Deskbar: its menu, window list and preferences (Haiku's program, R5's code; nl, de and fr only, the other languages stay Haiku's catalogs) | `x-vnd.Be-TSKB` |
+| `kits/tracker` | Tracker and its preferences, the mount menu, the network shares (`libtracker.so`; nl, de and fr only, the other languages stay Haiku's catalogs) | `x-vnd.Haiku-libtracker` |
 
 A shared library or an add-on needs a signature in its own file (an `.rdef` with `resource app_signature`), because the Locale Kit finds an image's catalog by that signature. Haiku's libraries do the same (`libbe_version.rdef`). `libr5bt.so` and `libr5wifi.so` had none until 25 Nov 2026, so their translations were not loaded.
 
-A program whose signature is Haiku's (Login, Bluetooth, Wi-Fi) but whose code is R5's has its catalog here too. Before its folder was added, the texts that Haiku's translators made in the same context were taken over from `haiku/data/catalogs`.
+A program whose signature is Haiku's (Login, Bluetooth, Wi-Fi) but whose code is R5's has its catalog here too.
+
+One Dutch word for "Mount" (owner, 13 Dec 2026): "Koppelen", "Ontkoppelen" for "Unmount", in every catalog. Before its folder was added, the texts that Haiku's translators made in the same context were taken over from `haiku/data/catalogs`.
 
 - **`en.catkeys`** is the English source, a Haiku catalog file. The build extracts it from the `B_TRANSLATE` calls. Do not edit it by hand.
 - **`template.pot`** holds the same texts as a gettext template. `catalogs.py export` writes it from `en.catkeys`. Do not edit it by hand.
