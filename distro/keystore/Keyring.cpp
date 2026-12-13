@@ -50,6 +50,35 @@ wipe_message(BMessage& message)
 }
 
 
+/*!	#4699: \a message flattened into \a out, which locks and wipes its own
+	memory. BMessage::Flatten(BDataIO*) writes in pieces, and a BMallocIO
+	that grows leaves the plaintext it had in freed memory.
+*/
+static status_t
+flatten_secure(const BMessage& message, BSecureBuffer& out)
+{
+	ssize_t size = message.FlattenedSize();
+	if (size <= 0)
+		return B_ERROR;
+	status_t result = out.Allocate((size_t)size);
+	if (result == B_OK)
+		result = message.Flatten((char*)out.Data(), size);
+	if (result != B_OK)
+		out.Clear();
+	return result;
+}
+
+
+//! #4699: the flat keyring is wiped before it is dropped or replaced.
+static void
+wipe_flat_buffer(BMallocIO& buffer)
+{
+	BSecureBuffer::WipeMemory((void*)buffer.Buffer(), buffer.BufferLength());
+	buffer.SetSize(0);
+	buffer.Seek(0, SEEK_SET);
+}
+
+
 static void
 write_seal_header(uint8* header, const uint8* salt,
 	const BPasswordHash::Parameters& params)
@@ -125,6 +154,8 @@ Keyring::~Keyring()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	_WipeSecrets();
+	// #4699: a keyring without its own password is flat in the clear.
+	wipe_flat_buffer(fFlatBuffer);
 // SPDX-SnippetEnd
 }
 
@@ -141,7 +172,11 @@ Keyring::ReadFromMessage(const BMessage& message)
 		return result;
 
 	if (message.GetBool("noData", false)) {
-		fFlatBuffer.SetSize(0);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		wipe_flat_buffer(fFlatBuffer);
+// SPDX-SnippetEnd
 		return B_OK;
 	}
 
@@ -154,10 +189,22 @@ Keyring::ReadFromMessage(const BMessage& message)
 	if (size < 0)
 		return B_ERROR;
 
-	fFlatBuffer.SetSize(0);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	wipe_flat_buffer(fFlatBuffer);
+	if (fFlatBuffer.SetSize(size) != B_OK) {
+		wipe_flat_buffer(fFlatBuffer);
+		return B_NO_MEMORY;
+	}
+// SPDX-SnippetEnd
 	ssize_t written = fFlatBuffer.WriteAt(0, data, size);
 	if (written != size) {
-		fFlatBuffer.SetSize(0);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		wipe_flat_buffer(fFlatBuffer);
+// SPDX-SnippetEnd
 		return written < 0 ? written : B_ERROR;
 	}
 
@@ -269,6 +316,12 @@ Keyring::SetUnlockKey(const BMessage& keyMessage)
 		return status;
 // SPDX-SnippetEnd
 	fHasUnlockKey = true;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// #4699: the old password is wiped before the new one replaces it.
+	wipe_message(fUnlockKey);
+// SPDX-SnippetEnd
 	fUnlockKey = keyMessage;
 	fModified = true;
 	return B_OK;
@@ -281,10 +334,11 @@ Keyring::RemoveUnlockKey()
 	if (!fUnlocked)
 		return B_NOT_ALLOWED;
 
-	fUnlockKey.MakeEmpty();
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	// #4699: wiped, not only dropped.
+	wipe_message(fUnlockKey);
 	fSealKey.Clear();
 // SPDX-SnippetEnd
 	fHasUnlockKey = false;
@@ -594,13 +648,18 @@ Keyring::_EncryptToFlatBuffer()
 		return B_NOT_ALLOWED;
 
 	BMessage container;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	status_t result = container.AddMessage("data", &fData);
-	if (result != B_OK)
+	if (result == B_OK)
+		result = container.AddMessage("applications", &fApplications);
+	// #4699: the container holds a copy of every key in the clear.
+	if (result != B_OK) {
+		wipe_message(container);
 		return result;
-
-	result = container.AddMessage("applications", &fApplications);
-	if (result != B_OK)
-		return result;
+	}
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -609,8 +668,8 @@ Keyring::_EncryptToFlatBuffer()
 		// Sealed with the keyring's own password (audit P13).
 		if (fSealKey.IsEmpty())
 			return B_NOT_ALLOWED;
-		BMallocIO plain;
-		result = container.Flatten(&plain);
+		BSecureBuffer plain;
+		result = flatten_secure(container, plain);
 		wipe_message(container);
 		if (result != B_OK)
 			return result;
@@ -619,24 +678,23 @@ Keyring::_EncryptToFlatBuffer()
 		BMallocIO aad;
 		aad.Write(header, sizeof(header));
 		aad.Write(fName.String(), fName.Length());
-		size_t capacity = plain.BufferLength() + BSealedData::kOverhead;
+		size_t capacity = plain.Size() + BSealedData::kOverhead;
 		BSecureBuffer sealed;
 		result = sealed.Allocate(capacity);
 		size_t sealedSize = 0;
 		if (result == B_OK) {
-			result = BSealedData::Seal(fSealKey, plain.Buffer(),
-				plain.BufferLength(), aad.Buffer(), aad.BufferLength(),
+			result = BSealedData::Seal(fSealKey, plain.Data(),
+				plain.Size(), aad.Buffer(), aad.BufferLength(),
 				sealed.Data(), capacity, &sealedSize);
 		}
-		BSecureBuffer::WipeMemory((void*)plain.Buffer(), plain.BufferLength());
+		plain.Clear();
 		if (result != B_OK)
 			return result;
-		fFlatBuffer.SetSize(0);
-		fFlatBuffer.Seek(0, SEEK_SET);
+		wipe_flat_buffer(fFlatBuffer);
 		if (fFlatBuffer.Write(header, sizeof(header)) != (ssize_t)sizeof(header)
 			|| fFlatBuffer.Write(sealed.Data(), sealedSize)
 				!= (ssize_t)sealedSize) {
-			fFlatBuffer.SetSize(0);
+			wipe_flat_buffer(fFlatBuffer);
 			return B_NO_MEMORY;
 		}
 		fModified = false;
@@ -644,12 +702,25 @@ Keyring::_EncryptToFlatBuffer()
 	}
 // SPDX-SnippetEnd
 
-	fFlatBuffer.SetSize(0);
-	fFlatBuffer.Seek(0, SEEK_SET);
-
-	result = container.Flatten(&fFlatBuffer);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A keyring without a password of its own stays flat in the clear
+	// here; the whole store is sealed with the master key when written.
+	// It is flattened in one piece, into a buffer of the exact size.
+	BSecureBuffer plain;
+	result = flatten_secure(container, plain);
+	wipe_message(container);
 	if (result != B_OK)
 		return result;
+	wipe_flat_buffer(fFlatBuffer);
+	if (fFlatBuffer.SetSize(plain.Size()) != B_OK
+		|| fFlatBuffer.WriteAt(0, plain.Data(), plain.Size())
+			!= (ssize_t)plain.Size()) {
+		wipe_flat_buffer(fFlatBuffer);
+		return B_NO_MEMORY;
+	}
+// SPDX-SnippetEnd
 
 	fModified = false;
 	return B_OK;
@@ -716,18 +787,30 @@ Keyring::_DecryptFromFlatBuffer()
 // SPDX-License-Identifier: MIT
 	}
 // SPDX-SnippetEnd
-	if (result != B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// #4699: the container and the keys are wiped, not only dropped, on
+	// every path.
+	if (result != B_OK) {
+		wipe_message(container);
 		return result;
+	}
 
 	result = container.FindMessage("data", &fData);
-	if (result != B_OK)
+	if (result != B_OK) {
+		wipe_message(container);
+		wipe_message(fData);
 		return result;
+	}
 
 	result = container.FindMessage("applications", &fApplications);
 	if (result != B_OK) {
-		fData.MakeEmpty();
+		wipe_message(container);
+		wipe_message(fData);
 		return result;
 	}
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
