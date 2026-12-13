@@ -2466,7 +2466,24 @@ r5_write_locked_shadow(const BPath& source, const BPath& target)
 	// The folders on the way are made as the copy would make them, with
 	// the source's attributes, owner and mode (BCopyEngine without
 	// COPY_RECURSIVELY copies the folder, not what is in it); the copy
-	// keeps a folder that is there.
+	// keeps a folder that is there. Like the installer's own copy engine,
+	// an attribute that cannot be copied does not stop the install; it is
+	// logged.
+	class AttributeErrorsLogged : public BPrivate::BCopyEngine::BController {
+	public:
+		virtual bool AttributeFinished(const char* path,
+			const char* attribute, uint32 attributeType, status_t error)
+		{
+			if (error != B_OK) {
+				install_log("Copy: attribute \"%s\" of %s: %s", attribute,
+					path, strerror(error));
+			}
+			return true;
+		}
+	};
+	AttributeErrorsLogged controller;
+	BPrivate::BCopyEngine folderEngine(0);
+	folderEngine.SetController(&controller);
 	static const char* const kFolders[] = {
 		"system", "system/settings", "system/settings/etc"
 	};
@@ -2479,7 +2496,7 @@ r5_write_locked_shadow(const BPath& source, const BPath& target)
 		}
 		if (lstat(targetFolder.Path(), &st) == 0)
 			continue;
-		status = BPrivate::BCopyEngine(0).CopyEntry(sourceFolder.Path(),
+		status = folderEngine.CopyEntry(sourceFolder.Path(),
 			targetFolder.Path());
 		if (status != B_OK)
 			return status;
