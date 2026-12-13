@@ -9,6 +9,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Packages: no permission warning after an install (#4790)
+
+- **Problem:** after every install or update by the administrator, `pkgman` printed "Failed to remove transaction directory: Permission denied", although the install worked. package_daemon removes the `transaction-N` directory itself (as uid 0, `CommitTransactionHandler.cpp`). The client then tried to remove it too. `BDirectory::GetEntry()` still finds the removed directory by name, and the file system checks write permission on `administrative/` (mode 0755, owned by root) before it finds that the name is gone. Since the administrator is no longer uid 0 (#68), that check fails first.
+- **What changed:** `BPackageManager::_CommitPackageChanges()` in `distro/rest/src/kits/package/manager/PackageManager.cpp` (the libpackage copy, MIT snippet): when the removal fails, it checks whether the directory is still there. A directory that is gone counts as removed, so nothing is printed. A directory that is really left behind still gives the warning with the real error. Every program that installs through `BPackageManager` (pkgman, HaikuDepot) gets the same change.
+- **Tested:** not built, not booted. The lead builds and checks in QEMU that `sudo pkgman install` of a small package, signed in as the administrator, prints no warning and leaves no `transaction-*` directory in `/boot/system/packages/administrative`.
 ## 2026-12-13 - Packages: pkgman lists the changes sorted (#3722)
 
 - **Problem:** Haiku ticket 19855. Before it asks to continue, `pkgman` printed the changes in the solver's order: upgrades, new packages and removals mixed, in no order a person can scan. SoftwareUpdater sorts them alphabetically.
