@@ -267,3 +267,14 @@ r5_display_hpd(struct r5_display *display, uint32_t connector)
 		return -1;
 	return display->engine->hpd(display->state, connector);
 }
+
+
+int
+r5_display_scanout_position(struct r5_display *display, uint32_t connector,
+	struct r5_display_scanout *where)
+{
+	if (display == NULL || where == NULL
+		|| display->engine->scanout_position == NULL)
+		return -1;
+	return display->engine->scanout_position(display->state, connector, where);
+}
