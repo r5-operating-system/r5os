@@ -89,7 +89,7 @@ MP=application/x-vnd.Haiku-MediaPlayer
 ST=application/x-vnd.R5OS-Settings
 APPS=/boot/system/apps
 PREFS=/boot/system/preferences
-PR=PR2918
+PR=5425
 h=/boot/home/users/user
 
 say start
