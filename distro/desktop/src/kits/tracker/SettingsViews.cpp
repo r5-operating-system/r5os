@@ -39,8 +39,6 @@ All rights reserved.
 // SPDX-License-Identifier: MIT
 #include "FolderSizes.h"
 #include "TrackerDefaults.h"
-
-static const uint32 kShowFolderSizesChanged = 'R5sF';
 // SPDX-SnippetEnd
 
 #include <Box.h>

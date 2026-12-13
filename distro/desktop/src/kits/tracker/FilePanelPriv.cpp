@@ -1745,6 +1745,11 @@ BFilePanelPoseView::StartWatching()
 	BHandler::StartWatching(tracker, kSortFolderNamesFirstChanged);
 	BHandler::StartWatching(tracker, kHideDotFilesChanged);
 	BHandler::StartWatching(tracker, kTypeAheadFilteringChanged);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BHandler::StartWatching(tracker, kShowFileExtensionsChanged);
+// SPDX-SnippetEnd
 
 	_inherited::StartWatching();
 }
@@ -1762,6 +1767,11 @@ BFilePanelPoseView::StopWatching()
 	BHandler::StopWatching(tracker, kSortFolderNamesFirstChanged);
 	BHandler::StopWatching(tracker, kHideDotFilesChanged);
 	BHandler::StopWatching(tracker, kTypeAheadFilteringChanged);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BHandler::StopWatching(tracker, kShowFileExtensionsChanged);
+// SPDX-SnippetEnd
 
 	_inherited::StopWatching();
 }
