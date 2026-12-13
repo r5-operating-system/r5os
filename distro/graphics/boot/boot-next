@@ -46,8 +46,9 @@
 # gpu_m13_boot is only the marker; nothing reads it but check and this
 # script.
 #
-# Intel I1a stick: "boot-next intel" writes intel_ring true for boot 2, and
-# a plain boot-next after it removes the intel_extreme file (see below).
+# Intel stick: "boot-next intel" writes intel_fence true (with intel_ring
+# true) for boot 2, and a plain boot-next after it removes the intel_extreme
+# file (see below).
 #
 # "boot-next done" (or a plain boot-next after boot 4) removes the settings
 # file, so the boot after it runs with every GPU switch at its default.
@@ -155,12 +156,16 @@ if [ "$1" = cs35l41 ] || { [ -z "$1" ] && [ -f "$ampfile" ] \
 	exit 0
 fi
 
-# Intel I1a stick (docs/design/INTEL-GPU-PLAN.md, #5288): boot 1 runs with
-# no intel_extreme settings file, so intel_ring is off and hardware_cursor
-# keeps its default (true). "boot-next intel" writes intel_ring true for
-# boot 2; intel_ring_boot is only the marker that this script and check
-# read. After boot 2 a plain "boot-next" removes the file. The radeon_hd
-# settings are not touched. The note is ~/intel/next.
+# Intel stick (docs/design/INTEL-GPU-PLAN.md, I1a #5288, I1b): boot 1 runs
+# with no intel_extreme settings file, so intel_ring and intel_fence are off
+# and hardware_cursor keeps its default (true). "boot-next intel" writes
+# intel_fence true for boot 2: the driver wakes the render engine and lands
+# one fence, and the syslog has an "intel_fence: <check>: PASS|FAIL" line
+# per check and "intel_fence: result PASS|FAIL" last (docs/GRAPHICS.md,
+# "Intel fence on Gen 9"). intel_ring true is written with it; the driver
+# turns it on with intel_fence anyway. intel_ring_boot is only the marker
+# that this script reads. After boot 2 a plain "boot-next" removes the
+# file. The radeon_hd settings are not touched. The note is ~/intel/next.
 intelfile=$(dirname "$file")/intel_extreme
 if [ "$1" = intel ] || { [ -z "$1" ] && [ -f "$intelfile" ] \
 		&& grep -q '^intel_ring_boot' "$intelfile"; }; then
@@ -179,7 +184,8 @@ if [ "$1" = intel ] || { [ -z "$1" ] && [ -f "$intelfile" ] \
 		esac
 	fi
 	case $next in
-	2) printf 'intel_ring true\nintel_ring_boot 2\n' | drv_put "$intelfile" ;;
+	2) printf 'intel_ring true\nintel_fence true\nintel_ring_boot 2\n' \
+		| drv_put "$intelfile" ;;
 	*) drv_rm "$intelfile" ;;
 	esac
 	# Read the file back: a typo here is a lost boot.
@@ -188,13 +194,17 @@ if [ "$1" = intel ] || { [ -z "$1" ] && [ -f "$intelfile" ] \
 			echo "FAIL intel: $intelfile does not say intel_ring true"
 			exit 1
 		fi
+		if ! grep -q '^intel_fence true$' "$intelfile"; then
+			echo "FAIL intel: $intelfile does not say intel_fence true"
+			exit 1
+		fi
 	elif [ -f "$intelfile" ]; then
 		echo "FAIL intel: $intelfile is still there"
 		exit 1
 	fi
 	echo "$next" > "$home/intel/next"
 	case $next in
-	2) echo "boot-next: next boot is intel boot 2 (intel_ring true, no legacy ring)" ;;
+	2) echo "boot-next: next boot is intel boot 2 (intel_fence true: first fence, no legacy ring)" ;;
 	done) echo "boot-next: intel stick done, settings file removed" ;;
 	esac
 	echo "boot-next: settings file $intelfile"
