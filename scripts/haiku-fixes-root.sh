@@ -11,9 +11,10 @@
 # /tmp/haiku-fixes/notes.txt, which the session part copies into its notes;
 # /tmp/haiku-fixes/finished says it is done.
 
-# The harness starts this without a PATH; the shell has its own default,
-# but timeout searches PATH itself (run 2: every "timeout 5 hey" failed with
-# "No such file or directory"). Commands under timeout use their full path.
+# Under the harness PATH is a shell variable but not exported, so timeout
+# and every other child that searches PATH found nothing (run 2: "timeout:
+# failed to run command"). Exported here; commands under timeout also use
+# their full path.
 PATH=/boot/system/bin:/bin:/boot/system/apps:/boot/system/preferences:$PATH
 export PATH
 d=/tmp/haiku-fixes
@@ -23,11 +24,13 @@ say() { echo "trtest: $*" > /dev/dprintf 2> /dev/null; }
 note() { echo "$*" >> "$d/notes.txt"; }
 result() { say "$*"; note "$*"; }
 oneline() { tr '\n' ' ' | tr -s ' '; }
+say "root start $(id -u)"
 
 n=0
 while [ $n -lt 300 ] && [ ! -e "$d/ready" ]; do
 	sleep 2; n=$((n + 1))
 done
+[ -e "$d/ready" ] && say "root ready" || say "root: no ready from the session part"
 note "root part: $(id)"
 
 # ---- #5369 pkgman lists the changes sorted (R5 #3722) ----------------------
