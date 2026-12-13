@@ -775,9 +775,155 @@ outputs_generation_hook()
 }
 
 
+// #pragma mark - Retrace
+
+
+/*
+ * The retrace semaphore (B_ACCELERANT_RETRACE_SEMAPHORE): BScreen's
+ * WaitForRetrace(), the compositor's paced frame and Vulkan's FIFO present
+ * wait on it. radeon_hd has no display interrupt, so a thread reads where
+ * the main screen is being scanned out (r5_display_scanout_position(),
+ * Display Core's dc_stream_get_scanoutpos()), sleeps until its vertical
+ * blank starts, and wakes the threads that wait at that moment, as
+ * intel_extreme's release_vblank_sem() does from its interrupt. Without a
+ * position it wakes them once per refresh by the clock. "display_retrace
+ * false" in the radeon_hd settings turns it off; WaitForRetrace() then
+ * reports B_UNSUPPORTED as before and the waiters pace by the clock.
+ */
+static sem_id sRetraceSem = -1;
+static thread_id sRetraceThread = -1;
+static uint32 sRetraceConnector;
+static bigtime_t sRetraceFallback = 16667;
+
+
+static void
+retrace_wake_waiters()
+{
+	int32 count = 0;
+	if (get_sem_count(sRetraceSem, &count) == B_OK && count < 0)
+		release_sem_etc(sRetraceSem, -count, 0);
+}
+
+
+static status_t
+retrace_thread(void*)
+{
+	bigtime_t lastWake = 0;
+	bool reported = false;
+	while (true) {
+		r5_display_scanout where;
+		pthread_mutex_lock(&sOutputLock);
+		int status = r5_display_scanout_position(sDisplay, sRetraceConnector,
+			&where);
+		pthread_mutex_unlock(&sOutputLock);
+		bigtime_t now = system_time();
+		if (status != 0 || where.vTotal == 0 || where.hTotal == 0
+			|| where.pixelClockKHz == 0 || where.vBlankStart >= where.vTotal) {
+			if (!reported) {
+				reported = true;
+				report("retrace: no scanout position, paced by the clock");
+			}
+			snooze(sRetraceFallback);
+			lastWake = system_time();
+			retrace_wake_waiters();
+			continue;
+		}
+		if (!reported) {
+			reported = true;
+			report("retrace: line %" B_PRIu32 " of %" B_PRIu32 ", blank %"
+				B_PRIu32 "-%" B_PRIu32 ", %" B_PRIu32 " kHz", where.vPosition,
+				where.vTotal, where.vBlankStart, where.vBlankEnd,
+				where.pixelClockKHz);
+		}
+		double lineUs = (double)where.hTotal * 1000.0
+			/ (double)where.pixelClockKHz;
+		bigtime_t frameUs = (bigtime_t)(lineUs * where.vTotal);
+		uint32 line = where.vPosition % where.vTotal;
+		bool inBlank = where.vBlankStart > where.vBlankEnd
+			? line >= where.vBlankStart || line < where.vBlankEnd
+			: line >= where.vBlankStart && line < where.vBlankEnd;
+		// Once per blank. A wake that came too late for the blank still
+		// counts once a frame has passed, so no refresh is left out.
+		if ((inBlank && now - lastWake > frameUs / 2)
+			|| now - lastWake > frameUs + frameUs / 4) {
+			lastWake = now;
+			retrace_wake_waiters();
+		}
+		uint32 lines = (where.vBlankStart + where.vTotal - line)
+			% where.vTotal;
+		if (lines == 0)
+			lines = where.vTotal;
+		bigtime_t sleep = (bigtime_t)(lines * lineUs);
+		// Wake a little early and read the line again; snooze() can be
+		// late by a scheduler tick.
+		if (sleep > 1500)
+			sleep -= 1000;
+		snooze(sleep > 50 ? sleep : 50);
+	}
+	return B_OK;
+}
+
+
+static sem_id
+retrace_semaphore_hook()
+{
+	return sRetraceSem;
+}
+
+
+static void
+retrace_start(const r5_display_output* shown, uint32 count)
+{
+	void* settings = load_driver_settings("radeon_hd");
+	bool wanted = true;
+	if (settings != NULL) {
+		wanted = get_driver_boolean_parameter(settings, "display_retrace",
+			true, true);
+		unload_driver_settings(settings);
+	}
+	if (!wanted || count == 0) {
+		report("retrace: off");
+		return;
+	}
+	// The panel when there is one, as for the main screen; else the first.
+	uint32 pick = 0;
+	for (uint32 i = 0; i < count; i++) {
+		for (uint32 j = 0; j < sBootConnectorCount; j++) {
+			if (sBootConnectors[j].index == shown[i].connector
+				&& sBootConnectors[j].type == R5_DISPLAY_CONNECTOR_EDP) {
+				pick = i;
+				i = count;
+				break;
+			}
+		}
+	}
+	const r5_display_mode& mode = shown[pick].mode;
+	if (mode.pixelClockKHz != 0 && mode.hTotal != 0 && mode.vTotal != 0) {
+		sRetraceFallback = (bigtime_t)((double)mode.hTotal * mode.vTotal
+			* 1000.0 / mode.pixelClockKHz);
+	}
+	sRetraceConnector = shown[pick].connector;
+	sRetraceSem = create_sem(0, "radeon_hd retrace");
+	if (sRetraceSem < 0)
+		return;
+	sRetraceThread = spawn_thread(retrace_thread, "radeon_hd retrace",
+		B_URGENT_DISPLAY_PRIORITY, NULL);
+	if (sRetraceThread < 0) {
+		delete_sem(sRetraceSem);
+		sRetraceSem = -1;
+		return;
+	}
+	resume_thread(sRetraceThread);
+	report("retrace: connector %" B_PRIu32, sRetraceConnector);
+}
+
+
 void*
 r5_display_core_output_hook(uint32 feature)
 {
+	// The retrace semaphore needs only the main screen's commit.
+	if (feature == B_ACCELERANT_RETRACE_SEMAPHORE)
+		return sRetraceSem >= 0 ? (void*)retrace_semaphore_hook : NULL;
 	// Without Display Core (or when the VRAM check failed) there are no
 	// further outputs and app_server keeps one screen.
 	if (!sOutputsReady)
@@ -986,8 +1132,10 @@ r5_display_core_start()
 	int status = count > 0 ? r5_display_commit(sDisplay, outputs, count) : -1;
 	report("commit of %" B_PRIu32 " screens: %s", count,
 		status == 0 ? "done" : "FAILED");
-	if (status == 0)
+	if (status == 0) {
 		outputs_after_boot(outputs, count, fbStart, surface);
+		retrace_start(outputs, count);
+	}
 
 	if (marker >= 0) {
 		write_flag(marker, "0", markerSize);

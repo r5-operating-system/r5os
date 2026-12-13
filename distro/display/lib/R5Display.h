@@ -251,6 +251,31 @@ uint32_t r5_display_edid_modes(const uint8_t *edid, size_t size,
  */
 int r5_display_hpd(struct r5_display *display, uint32_t connector);
 
+/*
+ * Where the scanout of a running output is now: the line and pixel the
+ * screen is reading, and where its vertical blank starts and ends. Lines
+ * count from 0 up to vTotal - 1 and wrap. The blank is the lines from
+ * vBlankStart up to vTotal - 1 and from 0 up to vBlankEnd - 1 (AMD:
+ * OTG_V_BLANK_START_END), so a caller can wait for the next retrace.
+ */
+struct r5_display_scanout {
+	uint32_t vPosition;
+	uint32_t hPosition;
+	uint32_t vBlankStart;
+	uint32_t vBlankEnd;
+	uint32_t vTotal;
+	uint32_t hTotal;
+	uint32_t pixelClockKHz;
+};
+
+/*
+ * Reads where the scanout of this connector's output is. Only reads; it
+ * may be called as often as every frame. 0, or -1 when the connector shows
+ * nothing or the engine cannot tell.
+ */
+int r5_display_scanout_position(struct r5_display *display, uint32_t connector,
+	struct r5_display_scanout *where);
+
 /* --- For engines ---------------------------------------------------------- */
 
 struct r5_display_engine {
@@ -271,6 +296,9 @@ struct r5_display_engine {
 	const char *(*engine_name)(void *engine);
 	/* may be NULL; fields are only added at the end */
 	int (*hpd)(void *engine, uint32_t connector);
+	/* may be NULL */
+	int (*scanout_position)(void *engine, uint32_t connector,
+		struct r5_display_scanout *where);
 };
 
 #ifdef __cplusplus
