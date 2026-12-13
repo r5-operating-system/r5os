@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - libroot: setlocale takes back the mixed locale it returns (#3345)
+
+- **Problem:** when the categories have different locales, `setlocale(LC_ALL, NULL)` returns `LC_COLLATE=...;LC_CTYPE=...;LC_MESSAGES=...;LC_MONETARY=...;LC_NUMERIC=...;LC_TIME=...`. POSIX says that string must restore the locale, but `setlocale(LC_ALL, thatString)` returned NULL (Haiku ticket #18980). A program that saves the locale, switches, and switches back lost its mixed locale; bash printed "cannot change locale" for such an `LC_ALL`.
+- **What changed:** `distro/kernel/src/system/libroot/posix/locale/setlocale.cpp`, a copy of Haiku's file (MIT), splits such a string into one locale per category and sets each. As in glibc, every category must be named once; otherwise the call fails as before. The string is copied first, because it may be the backend's own buffer. `scripts/apply-kernel-bugs.py` copies it into the tree.
+- **Limits:** `newlocale()` and `LC_ALL` in the environment (`setlocale(LC_ALL, "")`) still take a single name only. Not compiled, not run.
+- **Tested:** not built, no QEMU (lead's build). To check in Terminal, in one shell: `LC_ALL='LC_COLLATE=en_US.UTF-8;LC_CTYPE=en_US.UTF-8;LC_MESSAGES=en_US.UTF-8;LC_MONETARY=en_US.UTF-8;LC_NUMERIC=de_DE.UTF-8;LC_TIME=en_US.UTF-8'` (bash calls `setlocale(LC_ALL, ...)` with it) gives no "cannot change locale" warning, and `printf "%.2f\n" 1234.5` then uses the German decimal comma.
+
 ## 2026-12-13 - libroot: strtod("NaN(123)") ends after the parenthesis (#3835)
 
 - **Problem:** `strtod()`, `strtof()`, `strtold()` and the `wcsto*` versions read `NaN(123)` but set `*endptr` to the closing `)` instead of after it (Haiku ticket #20092). A program that checks that the whole string was a number, such as bash's `printf '%f' 'NaN(123)'`, saw a bad number.
