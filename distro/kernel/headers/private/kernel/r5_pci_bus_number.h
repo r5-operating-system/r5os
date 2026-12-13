@@ -25,10 +25,11 @@
  *
  * Where R5 deliberately does less than Linux (so that a machine whose
  * firmware numbered every bridge sees no write at all):
- * - Only bridges that <r5_pci_bus_walk.h> already refuses to walk get new
- *   numbers: secondary bus 0, or a secondary bus not above the bridge's own
- *   bus. Linux also renumbers a bridge whose primary bus is wrong or whose
- *   secondary is above its subordinate.
+ * - Only bridges whose numbers forward nothing get new numbers: the ones
+ *   <r5_pci_bus_walk.h> already refuses to walk (secondary bus 0, or a
+ *   secondary bus not above the bridge's own bus), and, as Linux, a
+ *   secondary above the subordinate. Linux also renumbers a bridge whose
+ *   primary bus is wrong.
  * - Bridges on the root bus are left as they are; R5 does not know the host
  *   bridge's bus range (ACPI _CRS). Below a bridge the range is the
  *   bridge's own secondary..subordinate.
@@ -41,6 +42,16 @@
  *   secondary status on every bridge it scans).
  * - No SR-IOV bus reservation, no Enhanced Allocation fixed numbers, no
  *   CardBus.
+ * - Bus 0xff is never given out: other code reads a secondary bus 0xff as
+ *   an inactive bridge, so a range ends at 0xfe at the latest.
+ *
+ * Where R5 does more: every number written is read back, and a bridge whose
+ * registers do not hold what was written is counted as left without numbers
+ * and not looked below (#5274: the first try wrote through a call that
+ * dropped every write before the PCI tree existed, and logged success).
+ * Before looking below a new downstream port, \c wait_for_link (if set)
+ * waits for its link, as Linux's hot plug drivers do when they bring a slot
+ * up; R5 has no hot plug driver that would find the device later.
  *
  * The logic reads and writes configuration space only through \c ops, so
  * the same code builds on a host for distro/tests/kernel/
@@ -90,6 +101,10 @@ typedef struct r5_pci_bus_number_ops {
 		// PCIe slot capabilities: Hot-Plug Capable (Linux
 		// set_pcie_hotplug_bridge())
 	void		(*log)(void* cookie, const char* format, ...);
+	void		(*wait_for_link)(void* cookie, uint8 bus, uint8 device,
+					uint8 function);
+		// optional: called on a bridge that just got numbers, before the
+		// bus behind it is scanned
 
 	// Filled in by r5_pci_number_buses():
 	r5_pci_bus_set	walked;
@@ -107,9 +122,38 @@ typedef struct r5_pci_bus_number_ops {
 	<r5_pci_bus_walk.h> does not walk, apart from "already walked".
 */
 static inline const char*
-r5_pci_bridge_needs_numbers(uint8 bus, uint8 secondary)
+r5_pci_bridge_needs_numbers(uint8 bus, uint8 secondary, uint8 subordinate)
 {
-	return r5_pci_secondary_bus_problem(bus, secondary, NULL);
+	const char* problem = r5_pci_secondary_bus_problem(bus, secondary, NULL);
+	if (problem != NULL)
+		return problem;
+	if (secondary != 0xff && subordinate < secondary)
+		return "subordinate bus below the secondary bus";
+	return NULL;
+}
+
+
+//!	Primary, secondary and subordinate bus, as config space holds them now.
+static inline uint32
+r5_pci_read_buses(r5_pci_bus_number_ops* ops, uint8 bus, uint8 device,
+	uint8 function)
+{
+	return ops->read(ops->cookie, bus, device, function,
+		R5_PCI_CFG_PRIMARY_BUS, 4) & 0xffffff;
+}
+
+
+//!	One line per bridge: its numbers before and as read back after.
+static inline void
+r5_pci_log_buses(r5_pci_bus_number_ops* ops, uint8 bus, uint8 device,
+	uint8 function, uint32 before, const char* what)
+{
+	uint32 after = r5_pci_read_buses(ops, bus, device, function);
+	ops->log(ops->cookie, "PCI: bus numbers: %02x:%02x.%x: before %02x/%02x/"
+		"%02x, read back %02x/%02x/%02x (primary/secondary/subordinate): "
+		"%s\n", bus, device, function, before & 0xff, (before >> 8) & 0xff,
+		(before >> 16) & 0xff, after & 0xff, (after >> 8) & 0xff,
+		(after >> 16) & 0xff, what);
 }
 
 
@@ -129,15 +173,20 @@ r5_pci_number_bridge(r5_pci_bus_number_ops* ops, uint8 bus, uint8 device,
 	uint8 secondary = (buses >> 8) & 0xff;
 	uint8 subordinate = (buses >> 16) & 0xff;
 
-	const char* problem = r5_pci_bridge_needs_numbers(bus, secondary);
+	const char* problem = r5_pci_bridge_needs_numbers(bus, secondary,
+		subordinate);
 	if (problem == NULL) {
 		// numbered by the firmware: pass 0 walks it, pass 1 leaves it
 		if (pass != 0)
 			return max;
 		if (secondary == 0xff) {
 			// inactive; the other walks leave it alone too
+			r5_pci_log_buses(ops, bus, device, function, buses,
+				"inactive, left as it is");
 			return max;
 		}
+		r5_pci_log_buses(ops, bus, device, function, buses,
+			"numbered by the firmware, kept");
 		if (r5_pci_bus_set_contains(&ops->walked, secondary)) {
 			ops->log(ops->cookie, "PCI: bus numbers: %02x:%02x.%x: secondary "
 				"bus %02x already walked, not walking it again\n", bus, device,
@@ -164,6 +213,8 @@ r5_pci_number_bridge(r5_pci_bus_number_ops* ops, uint8 bus, uint8 device,
 		if (pass == 0) {
 			ops->log(ops->cookie, "PCI: bus numbers: %02x:%02x.%x: %s, on the "
 				"root bus: left as it is\n", bus, device, function, problem);
+			r5_pci_log_buses(ops, bus, device, function, buses,
+				"on the root bus, left as it is");
 			ops->left++;
 		}
 		return max;
@@ -178,6 +229,8 @@ r5_pci_number_bridge(r5_pci_bus_number_ops* ops, uint8 bus, uint8 device,
 				device, function, problem, secondary, subordinate);
 			ops->write(ops->cookie, bus, device, function,
 				R5_PCI_CFG_PRIMARY_BUS, 4, buses & ~(uint32)0xffffff);
+			r5_pci_log_buses(ops, bus, device, function, buses,
+				"cleared until pass 1");
 		}
 		return max;
 	}
@@ -189,39 +242,64 @@ r5_pci_number_bridge(r5_pci_bus_number_ops* ops, uint8 bus, uint8 device,
 	ops->write(ops->cookie, bus, device, function, R5_PCI_CFG_STATUS, 2,
 		0xffff);
 
+	// as pass 0 left them; a bridge pass 0 cleared logged its old numbers
+	uint32 before = buses & 0xffffff;
+	if (end > 0xfe)
+		end = 0xfe;
 	unsigned next = max + 1;
-	if (next > end || next > 0xff
+	if (next > end || next >= 0xff
 		|| r5_pci_bus_set_contains(&ops->walked, next)) {
 		ops->log(ops->cookie, "PCI: bus numbers: %02x:%02x.%x: %s, and no "
 			"free bus number for it (next %02x, range ends at %02x)\n", bus,
 			device, function, problem, next, end);
+		r5_pci_log_buses(ops, bus, device, function, before,
+			"no free bus number");
 		ops->left++;
 	} else if (depth >= R5_PCI_BUS_NUMBER_MAX_DEPTH) {
 		ops->log(ops->cookie, "PCI: bus numbers: %02x:%02x.%x: %s, and the "
 			"tree is too deep\n", bus, device, function, problem);
 		ops->left++;
 	} else {
-		max++;
-		if (available > 0)
-			available--;
-
 		// primary, secondary and the parent's end as the temporary
 		// subordinate, in one write; the latency timer byte stays
 		uint32 newBuses = (buses & 0xff000000) | (uint32)bus
 			| ((uint32)next << 8) | ((uint32)end << 16);
 		ops->write(ops->cookie, bus, device, function, R5_PCI_CFG_PRIMARY_BUS,
 			4, newBuses);
-		r5_pci_bus_set_add(&ops->assigned, (uint8)next);
+		uint32 readBack = r5_pci_read_buses(ops, bus, device, function);
+		if (readBack != (newBuses & 0xffffff)) {
+			// the bridge does not forward what we think it does: looking
+			// below it would read some other bus, or nothing
+			ops->log(ops->cookie, "PCI: bus numbers: %02x:%02x.%x: %s, wrote "
+				"%02x/%02x/%02x, but the write did not take\n", bus, device,
+				function, problem, bus, next, end);
+			r5_pci_log_buses(ops, bus, device, function, before,
+				"write did not take, left without numbers");
+			ops->left++;
+		} else {
+			max++;
+			if (available > 0)
+				available--;
+			r5_pci_bus_set_add(&ops->assigned, (uint8)next);
 
-		max = r5_pci_number_child_bus(ops, (uint8)next, end, available,
-			ops->is_hotplug_bridge(ops->cookie, bus, device, function), false,
-			depth + 1);
+			if (ops->wait_for_link != NULL)
+				ops->wait_for_link(ops->cookie, bus, device, function);
 
-		ops->write(ops->cookie, bus, device, function,
-			R5_PCI_CFG_SUBORDINATE_BUS, 1, max);
-		ops->numbered++;
-		ops->log(ops->cookie, "PCI: bus numbers: %02x:%02x.%x: %s, now buses "
-			"%02x-%02x\n", bus, device, function, problem, next, max);
+			max = r5_pci_number_child_bus(ops, (uint8)next, end, available,
+				ops->is_hotplug_bridge(ops->cookie, bus, device, function),
+				false, depth + 1);
+
+			ops->write(ops->cookie, bus, device, function,
+				R5_PCI_CFG_SUBORDINATE_BUS, 1, max);
+			ops->numbered++;
+			ops->log(ops->cookie, "PCI: bus numbers: %02x:%02x.%x: %s, now "
+				"buses %02x-%02x\n", bus, device, function, problem, next,
+				max);
+			uint32 after = r5_pci_read_buses(ops, bus, device, function);
+			r5_pci_log_buses(ops, bus, device, function, before,
+				((after >> 16) & 0xff) == max ? "numbered by R5"
+					: "numbered by R5, but the subordinate did not take");
+		}
 	}
 
 	ops->write(ops->cookie, bus, device, function,
@@ -253,6 +331,8 @@ r5_pci_number_child_bus(r5_pci_bus_number_ops* ops, uint8 bus, unsigned end,
 	unsigned start = bus;
 	unsigned max = start;
 	unsigned used = 0;
+	if (end > 0xfe)
+		end = 0xfe;
 	r5_pci_bus_set_add(&ops->walked, bus);
 	if (depth > R5_PCI_BUS_NUMBER_MAX_DEPTH) {
 		ops->log(ops->cookie, "PCI: bus numbers: bus %02x: the tree is too "
