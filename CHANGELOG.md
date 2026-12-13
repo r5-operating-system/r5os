@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - C library: roundeven is available (#3382)
+
+- **Problem:** C23 adds `roundeven()`, `roundevenf()` and `roundevenl()`: round to the nearest integer, a halfway value to the even one, whatever the rounding mode. WebKit uses them. libroot did not have them (Haiku ticket #19072).
+- **What changed:** `distro/rest/src/system/libroot/posix/musl/math/r5_roundeven.c` (new, MIT) implements all three on `round()`: only an exact halfway value differs, and then the result is `2 * round(x / 2)`; both steps are exact. `distro/rest/headers/posix/math.h` declares them. The libroot math lists of x86_64 (`distro/kernel`), arm64 and riscv64 (`distro/rest`, copied from Haiku) build the file.
+- **Limits:** generic C, no SSE4.1 `roundsd` fast path. Only AMD64 is checked; arm64 and riscv64 only get the Jamfile line. The bootstrap stub list is not updated.
+- **Tested:** not compiled or run by this change's author. QEMU check: `distro/tests/kernel/roundeven_test.cpp` (built by `scripts/build-stability-tests.sh`, linked against the tree's libroot) with `scripts/roundeven-guest.sh`: halfway and other values, signed zero, infinity, NaN and the halfway values at 2^52 and 2^23, in all four rounding modes, for the three types.
 ## 2026-12-13 - hey: opt-in reply timeout `-t <seconds>` (#1993)
 
 - **Problem:** Haiku #15364. `hey` waits without limit for every reply, so a script that asks a window whose looper does not run (an offscreen window, a stopped or hung app) hangs.
