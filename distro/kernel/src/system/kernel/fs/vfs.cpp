@@ -1653,6 +1653,59 @@ advisory_lock_intersects(struct advisory_lock* lock, struct flock* flock)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Cuts the range of \a flock out of the POSIX lock \a lock, which must
+	intersect it. Sets \a removeLock when nothing of \a lock is left. When the
+	range lies inside \a lock, the part behind it becomes a new lock in
+	\a locking. \a flock must be normalized.
+*/
+static status_t
+cut_advisory_lock(struct advisory_locking* locking, struct advisory_lock* lock,
+	struct flock* flock, bool& removeLock)
+{
+	removeLock = false;
+
+	bool startsBefore = false;
+	bool endsBeyond = false;
+	if (flock != NULL) {
+		startsBefore = lock->start < flock->l_start;
+		endsBeyond = lock->end > flock->l_start - 1 + flock->l_len;
+	}
+
+	if (!startsBefore && !endsBeyond) {
+		// lock is completely contained in flock
+		removeLock = true;
+	} else if (startsBefore && !endsBeyond) {
+		// cut the end of the lock
+		lock->end = flock->l_start - 1;
+	} else if (!startsBefore && endsBeyond) {
+		// cut the start of the lock
+		lock->start = flock->l_start + flock->l_len;
+	} else {
+		// divide the lock into two locks
+		struct advisory_lock* secondLock = new(std::nothrow) advisory_lock;
+		if (secondLock == NULL)
+			return B_NO_MEMORY;
+
+		secondLock->bound_to = lock->bound_to;
+		secondLock->team = lock->team;
+		secondLock->session = lock->session;
+		secondLock->start = flock->l_start + flock->l_len;
+		// the second part keeps the old end, so take it before the cut
+		secondLock->end = lock->end;
+		secondLock->shared = lock->shared;
+		lock->end = flock->l_start - 1;
+
+		locking->locks.Add(secondLock);
+	}
+
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 /*!	Tests whether acquiring a lock would block.
 */
 static status_t
@@ -1714,45 +1767,19 @@ release_advisory_lock(struct vnode* vnode, struct io_context* context,
 			removeLock = true;
 		} else if (lock->bound_to == context
 				&& advisory_lock_intersects(lock, flock)) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			// Remove POSIX locks
-			bool endsBeyond = false;
-			bool startsBefore = false;
-			if (flock != NULL) {
-				startsBefore = lock->start < flock->l_start;
-				endsBeyond = lock->end > flock->l_start - 1 + flock->l_len;
+			status_t status = cut_advisory_lock(locking, lock, flock,
+				removeLock);
+			if (status != B_OK) {
+				// TODO: we should probably revert the locks we already
+				// changed... (ie. allocate upfront)
+				put_advisory_locking(locking);
+				return status;
 			}
-
-			if (!startsBefore && !endsBeyond) {
-				// lock is completely contained in flock
-				removeLock = true;
-			} else if (startsBefore && !endsBeyond) {
-				// cut the end of the lock
-				lock->end = flock->l_start - 1;
-			} else if (!startsBefore && endsBeyond) {
-				// cut the start of the lock
-				lock->start = flock->l_start + flock->l_len;
-			} else {
-				// divide the lock into two locks
-				struct advisory_lock* secondLock = new advisory_lock;
-				if (secondLock == NULL) {
-					// TODO: we should probably revert the locks we already
-					// changed... (ie. allocate upfront)
-					put_advisory_locking(locking);
-					return B_NO_MEMORY;
-				}
-
-				lock->end = flock->l_start - 1;
-
-				secondLock->bound_to = context;
-				secondLock->team = lock->team;
-				secondLock->session = lock->session;
-				// values must already be normalized when getting here
-				secondLock->start = flock->l_start + flock->l_len;
-				secondLock->end = lock->end;
-				secondLock->shared = lock->shared;
-
-				locking->locks.Add(secondLock);
-			}
+			// SPDX-SnippetEnd
 		}
 
 		if (removeLock) {
@@ -1875,6 +1902,46 @@ acquire_advisory_lock(struct vnode* vnode, io_context* context,
 		put_advisory_locking(locking);
 		return B_NO_MEMORY;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (descriptor == NULL) {
+		// POSIX: the new lock replaces what this team already holds in its
+		// range, so a write lock can become a read lock and the other way
+		// around.
+		bool changed = false;
+		LockList::Iterator ownIterator = locking->locks.GetIterator();
+		while (ownIterator.HasNext()) {
+			struct advisory_lock* ownLock = ownIterator.Next();
+			if (ownLock->bound_to != boundTo
+				|| !advisory_lock_intersects(ownLock, flock)) {
+				continue;
+			}
+
+			bool removeLock;
+			status = cut_advisory_lock(locking, ownLock, flock, removeLock);
+			if (status != B_OK) {
+				delete lock;
+				if (changed)
+					release_sem_etc(locking->wait_sem, 1, B_RELEASE_ALL);
+				put_advisory_locking(locking);
+				return status;
+			}
+
+			changed = true;
+			if (removeLock) {
+				ownIterator.Remove();
+				delete ownLock;
+			}
+		}
+
+		// whoever waits may get the range now
+		if (changed)
+			release_sem_etc(locking->wait_sem, 1, B_RELEASE_ALL);
+	}
+
+	// SPDX-SnippetEnd
 
 	lock->bound_to = boundTo;
 	lock->team = team_get_current_team_id();
