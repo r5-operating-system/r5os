@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Disks: a CD or DVD belongs to the person on screen (#5433)
+
+- Problem: a disc in a drive was mounted with the owners, modes and setuid/setgid bits written on it. A Rock Ridge setuid-root program on a disc ran as root for anyone, and every signed-in person could read the disc. #4977 fixed this only for an `.iso` a person opens.
+- Change: the mount_server (`distro/smb/src/servers/mount/AutoMounter.cpp`) treats an ISO 9660 or UDF volume on removable media like a USB stick (`r5_is_personal_volume()`): it is mounted with `uid <n> gid <n>` for the person on screen, so iso9660 and UDF (`r5_fs_owner.h`, #4977) give every file to that person, check permissions and drop setuid/setgid. While nobody is shown (Sign in) a disc is mounted for root (0500, no setuid) instead of with the disc's own owners. A read-only disc cannot be chowned, so at Sign in, a switch or a log out, where a stick gets a `chown`, a disc of root or of someone who logged out is unmounted and mounted again for the person shown; a disc in use stays as it is (syslog line). The disc R5 started from stays root's (`r5_is_external_disk()`). `docs/MULTIUSER.md` has the rule.
+- Limits: the person on screen owns the disc; others who are signed in cannot read it until it is ejected or its owner logs out. A disc busy at a switch keeps its owner.
+- Tested: not built or booted by this change (child session); lead to check in QEMU with a Rock Ridge ISO on an IDE CD-ROM (`-cdrom`): owner and modes from `ls -l` on the mounted disc, no setuid bit, a second account gets no access, and a log out hands the disc to the next account.
+
 ## 2026-12-13 - Keyboard: holding Caps Lock or Num Lock switches it once (#3402)
 
 - Problem: Haiku ticket 19127. Holding Caps Lock or Num Lock switched it on and off with every key repeat, and the keyboard light and Keymap's picture flickered with it.
