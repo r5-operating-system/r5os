@@ -45,6 +45,9 @@
 #   fcntl_lock_test                POSIX record locks: downgrade, upgrade
 #                                  and an unlock in the middle (GitHub
 #                                  #3898, scripts/fcntl-lock-guest.sh)
+#   utime_ctime_test               utime() and friends mark the status
+#                                  change time (GitHub #3375,
+#                                  scripts/utime-ctime-guest.sh)
 #   sudo_shell_test                sudo -s in a pseudo terminal (#5200;
 #                                  root; scripts/sudo-shell-guest.sh)
 #   pread_espipe_test              pread and pwrite on a socket or pipe
@@ -123,6 +126,8 @@ mkdir -p "$OUT"
 	"$WIN/distro/tests/kernel/boot_try_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/fcntl_lock_test" \
 	"$WIN/distro/tests/kernel/fcntl_lock_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/utime_ctime_test" \
+	"$WIN/distro/tests/kernel/utime_ctime_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/secret-test" \
 	"$WIN/distro/tests/kernel/secret_test.cpp" \
 	-L"$LIBS/kits" -lbe
