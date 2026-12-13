@@ -40,9 +40,47 @@ SIG=application/x-vnd.r5-trtest-5430-$(date +%s)
 APP=$h/trtest5430
 WIN="Application types"
 
-# count: the items in the Application types list, or nothing
+windows() {
+	n=$(hh -o "$1" count Window 2> /dev/null | head -1)
+	case "$n" in ''|*[!0-9]*) echo 0;; *) echo "$n";; esac
+}
+# window SIGNATURE TITLE: the index of the first window with that title
+window() {
+	c=$(windows "$1"); i=0
+	while [ "$i" -lt "$c" ]; do
+		t=$(hh -o "$1" get Title of Window $i 2> /dev/null | head -1)
+		[ "$t" = "$2" ] && { echo $i; return 0; }
+		i=$((i + 1))
+	done
+	return 1
+}
+# dump_windows SIGNATURE LABEL: every window's title, whether it is hidden
+# and the names of its top views, in the notes (as in
+# haiku-fixes-input-guest.sh)
+dump_windows() {
+	c=$(windows "$1"); i=0
+	note "$2 $c windows"
+	while [ "$i" -lt "$c" ]; do
+		t=$(hh -o "$1" get Title of Window $i 2>&1 | head -1)
+		hd=$(hh -o "$1" get Hidden of Window $i 2>&1 | head -1)
+		k=$(hh -o "$1" count View of Window $i 2>&1 | head -1)
+		case "$k" in ''|*[!0-9]*) k=0;; esac
+		names=""; j=0
+		while [ $j -lt "$k" ] && [ $j -lt 12 ]; do
+			names="$names [$(hh -o "$1" get InternalName of View $j of \
+				Window $i 2>&1 | head -1)]"
+			j=$((j + 1))
+		done
+		note "$2 window $i '$t' hidden=$hd views:$names"
+		i=$((i + 1))
+	done
+}
+# count: the items in the Application types list, or nothing. The window
+# is looked up by its title each time; the list view is "listview"
+# (ApplicationTypesWindow.cpp), found by name below the window.
 count() {
-	n=$(hh -o $FT count Item of View listview of Window "$WIN" 2> /dev/null \
+	w=$(window $FT "$WIN") || { echo ""; return; }
+	n=$(hh -o $FT count Item of View listview of Window "$w" 2> /dev/null \
 		| head -1)
 	case "$n" in ''|*[!0-9]*) echo "";; *) echo "$n";; esac
 }
@@ -63,9 +101,20 @@ while [ $k -lt 60 ] && ! hh -s application/x-vnd.Be-TRAK count Window \
 done
 sleep 5
 
-/boot/system/apps/FileTypes > /dev/null 2>&1 &
-sleep 5
+# FileTypes is a preference: /boot/system/preferences, not apps (round 12
+# started it from apps, so nothing answered).
+/boot/system/preferences/FileTypes > /dev/null 2>&1 &
+k=0
+while [ $k -lt 20 ] && ! hh -s $FT count Window > /dev/null 2>&1; do
+	sleep 1; k=$((k + 1))
+done
+sleep 2
+hh -s $FT count Window > /dev/null 2>&1 \
+	|| info "FileTypes does not answer hey after $k s"
 hh $FT 'opAw' > /dev/null 2>&1
+sleep 2
+window $FT "$WIN" > /dev/null || info "no window titled '$WIN' after 'opAw'"
+dump_windows $FT filetypes
 k=0; before=""
 while [ $k -lt 20 ]; do
 	sleep 1; k=$((k + 1))
@@ -78,6 +127,7 @@ while [ $k -lt 20 ]; do
 done
 if [ -z "$before" ]; then
 	fail "the Application types window did not answer (count Item of View listview)"
+	dump_windows $FT filetypes-fail
 	shot 5430-no-window
 	note "end $(date)"
 	/bin/timeout 60 /bin/sync; sleep 5
@@ -91,6 +141,7 @@ shot 5430-before
 # including its icon resources.
 rm -f "$APP"
 /bin/timeout 30 /bin/copyattr -d /boot/system/apps/StyledEdit "$APP"
+[ -f "$APP" ] || fail "copyattr made no copy of /boot/system/apps/StyledEdit"
 /bin/timeout 10 /bin/addattr -t mime BEOS:APP_SIG "$SIG" "$APP"
 got=$(/bin/catattr -d BEOS:APP_SIG "$APP" 2> /dev/null)
 note "copy $APP signature '$got'"
@@ -127,7 +178,7 @@ else
 fi
 
 # Control: a fresh window reads the database and must show the type.
-hh $FT quit Window "$WIN" > /dev/null 2>&1
+w=$(window $FT "$WIN") && hh $FT quit Window "$w" > /dev/null 2>&1
 sleep 2
 hh $FT 'opAw' > /dev/null 2>&1
 sleep 5
