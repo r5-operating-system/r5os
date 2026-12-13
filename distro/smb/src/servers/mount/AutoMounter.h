@@ -25,6 +25,7 @@ class NetworkShares;
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 class ArchiveMounts;
+class DiskImages;
 // SPDX-SnippetEnd
 
 
@@ -104,6 +105,7 @@ private:
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 			ArchiveMounts*		fArchiveMounts;
+			DiskImages*			fDiskImages;
 			port_id				fAdminPort;
 	// SPDX-SnippetEnd
 };

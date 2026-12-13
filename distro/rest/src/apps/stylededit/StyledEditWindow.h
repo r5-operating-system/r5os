@@ -19,6 +19,11 @@
 #include <Alert.h>
 #include <Node.h>
 #include <Window.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <String.h>
+// SPDX-SnippetEnd
 
 struct entry_ref;
 
@@ -45,6 +50,11 @@ public:
 	virtual bool				QuitRequested();
 	virtual void				MessageReceived(BMessage* message);
 	virtual void				MenusBeginning();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	virtual void				MenusEnded();
+// SPDX-SnippetEnd
 
 			status_t			Save(BMessage* message = NULL);
 			status_t			SaveAs(BMessage* message = NULL);
@@ -181,6 +191,16 @@ private:
 			node_ref			fNodeRef;
 			node_ref			fFolderNodeRef;
 			bool				fNagOnNodeChange;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// A menu is open: a "file changed" alert waits until it closes,
+			// or the alert blocks the menu from behind it (Haiku #20088).
+			bool				fMenusOpen = false;
+			bool				fNodeAlertPending = false;
+			bool				fNodeAlertRemoved = false;
+			BString				fNodeAlertName;
+// SPDX-SnippetEnd
 
 			BWindow*			fFindWindow;
 			BWindow*			fReplaceWindow;

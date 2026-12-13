@@ -357,6 +357,13 @@ KeyboardDevice::_ControlThread()
 			}
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// A key down for a key that is already down is the key repeating
+		bool wasDown = keycode < 256
+			&& (states[keycode >> 3] & (1 << (7 - (keycode & 0x7)))) != 0;
+// SPDX-SnippetEnd
 		if (keycode < 256) {
 			if (isKeyDown)
 				states[(keycode) >> 3] |= (1 << (7 - (keycode & 0x7)));
@@ -415,7 +422,13 @@ KeyboardDevice::_ControlThread()
 		uint32 modifiers = fKeymap.Modifier(keycode);
 		bool isLock
 			= (modifiers & (B_CAPS_LOCK | B_NUM_LOCK | B_SCROLL_LOCK)) != 0;
-		if (modifiers != 0 && (!isLock || isKeyDown)) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// A lock key switches once when it goes down; held, its repeats
+		// switched Caps Lock or Num Lock on and off (Haiku #19127).
+		if (modifiers != 0 && (!isLock || isKeyDown) && !(isLock && wasDown)) {
+// SPDX-SnippetEnd
 			uint32 oldModifiers = fModifiers;
 
 			if ((isKeyDown && !isLock)
