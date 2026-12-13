@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - MediaPlayer: a file you watched to the end starts from the beginning next time (#2877)
+
+- Problem: Haiku ticket 17762. With Resume on (the default is always), a video or song that had played to its end opened at its end again every time, also after Stop or after dragging the slider back. Reaching the end saved position 0, but a later save, such as closing the window, could store the last frame again. A file that already carries an end position (saved by an older MediaPlayer) kept opening at the end.
+- Change: `Controller.cpp` (`distro/rest/src/apps/mediaplayer/`, MIT SPDX snippets). A position within half a second of the end now counts as "played to the end": `SaveState()` stores 0 for it, and `RestoreState()` starts such a file from the beginning without asking.
+- Limits: stopping a file in its last half second also opens it at the start next time.
+- Tested: not built (lead builds). QEMU check: `scripts/mediaplayer-position-guest.sh` with `scripts/qemu-tracker-cleanup.py`, with a sound device (`-device intel-hda -device hda-duplex`). It plays a 3 s WAV to its end and reads the saved `Media:Frame`, then opens an 8 s WAV saved at its end and reads the position with hey.
+
 ## 2026-12-13 - Tests: drive mouse and keys in the QEMU checks
 
 - **Problem:** after `scripts/haiku-fixes-guest.sh` (#5389), seven Haiku ticket fixes were still checked by hand (#5371, #5377, #5380, #5381, #5385, #5386, #5388) because they need a drag, a pointer focus mode or a filled-in field, and the #5383 shot ("line 1, column 79") did not tell the old line count from the new one.
