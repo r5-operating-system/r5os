@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Terminal: no empty strip after closing the first of two tabs (#3622)
+
+- **Problem:** Haiku #19618. With two tabs, going back to the first tab and closing it left an empty strip at the bottom of the window, the height of the tab bar. `BTabView::RemoveTab()` of the selected first tab calls `Select(-1)`. `BTabView::Select()` takes an index out of range as "the tab selected now" and selects the remaining tab, but `SmartTabView::Select()` then sized the view of tab `-1`, which is none. The remaining tab kept the height it had under the tab bar, while the tab bar went away and the window got shorter.
+- **What changed:** `SmartTabView.cpp` is copied into `distro/rest/src/apps/terminal` (Haiku's MIT header kept). In an SPDX snippet, `Select()` sizes the tab that is selected after `BTabView::Select()` and passes that index to the listener.
+- **Test:** `scripts/terminal-3622-guest.sh` (new): a Terminal with one tab, then Command+T, Command+1 and Command+W. PASS when the tab's view (`scrollView`) has the same height as before, within a pixel. Shots `3622-two-tabs` and `3622-one-tab`.
+- **Tested:** not built and not run (the lead builds). `sh -n` on the guest script, `scripts/check-pr-policy.py` run.
+
 ## 2026-12-13 - Tests: drive mouse and keys in the QEMU checks
 
 - **Problem:** after `scripts/haiku-fixes-guest.sh` (#5389), seven Haiku ticket fixes were still checked by hand (#5371, #5377, #5380, #5381, #5385, #5386, #5388) because they need a drag, a pointer focus mode or a filled-in field, and the #5383 shot ("line 1, column 79") did not tell the old line count from the new one.
