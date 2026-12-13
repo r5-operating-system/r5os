@@ -12,9 +12,10 @@ SYS = Path("/home/nickr/r5os/r5-sysroot/lib")
 # Mesa 26.3.2, libdrm 2.4.134, LLVM 23 (#5248). The library version in the
 # file names is libdrm's third version number.
 MESA_VERSION = "26.3.2"
-# I3c: Mesa -3 (ANV view surface, the WSI and EGL read the settings of the
-# render node's driver, #5335), libdrm -2 (the Intel front end of I3a).
-MESA_REVISION = "3"
+# I3c: Mesa -4 (main's -3 with the faster present, #5355, plus the ANV
+# view surface; the WSI and EGL read the settings of the render node's
+# driver, #5335), libdrm -2 (the Intel front end of I3a).
+MESA_REVISION = "4"
 LIBDRM_VERSION = "2.4.134"
 LIBDRM_REVISION = "2"
 LLVM_MAJOR = "23"

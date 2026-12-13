@@ -545,6 +545,38 @@ r5_amd_flip(void *engine, uint32_t connector,
 }
 
 
+/*
+ * Where the connector's stream is being scanned out: Display Core's own
+ * dc_stream_get_scanoutpos() (OTG_V_BLANK_START_END and the OTG position),
+ * as amdgpu_dm_crtc_get_scanoutpos() reads it on Linux. Register reads
+ * only; the accelerant uses it to wait for the retrace.
+ */
+static int
+r5_amd_scanout_position(void *engine, uint32_t connector,
+	struct r5_display_scanout *where)
+{
+	struct r5_amd *amd = engine;
+	r5_amd_current = amd;
+	if (connector >= R5_AMD_MAX_LINKS || amd->stream[connector] == NULL)
+		return -1;
+	struct dc_stream_state *stream = amd->stream[connector];
+	uint32_t vBlankStart = 0;
+	uint32_t vBlankEnd = 0;
+	uint32_t h = 0;
+	uint32_t v = 0;
+	if (!dc_stream_get_scanoutpos(stream, &vBlankStart, &vBlankEnd, &h, &v))
+		return -1;
+	where->vPosition = v;
+	where->hPosition = h;
+	where->vBlankStart = vBlankStart;
+	where->vBlankEnd = vBlankEnd;
+	where->vTotal = stream->timing.v_total;
+	where->hTotal = stream->timing.h_total;
+	where->pixelClockKHz = stream->timing.pix_clk_100hz / 10;
+	return 0;
+}
+
+
 static void
 r5_amd_close(void *engine)
 {
@@ -586,4 +618,5 @@ const struct r5_display_engine r5_display_engine_amd = {
 	.close = r5_amd_close,
 	.engine_name = r5_amd_engine_name,
 	.hpd = r5_amd_hpd,
+	.scanout_position = r5_amd_scanout_position,
 };

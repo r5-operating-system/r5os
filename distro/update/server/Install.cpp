@@ -14,13 +14,19 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <syslog.h>
+#include <time.h>
 #include <unistd.h>
 
+#include <new>
+
+#include <DataIO.h>
 #include <Directory.h>
 #include <Entry.h>
 #include <File.h>
+#include <Message.h>
 #include <Path.h>
 #include <Roster.h>
+#include <StringList.h>
 
 #include <package/CommitTransactionResult.h>
 #include <package/InstallationLocationInfo.h>
@@ -32,6 +38,8 @@
 #include <RemoveEngine.h>
 #include <RosterPrivate.h>
 #include <SHA256.h>
+
+#include <R5Admin.h>
 
 
 using namespace BPackageKit;
@@ -416,4 +424,405 @@ restart_computer()
 	BRoster roster;
 	BRoster::Private rosterPrivate(roster);
 	return rosterPrivate.ShutDown(true, false, false);
+}
+
+
+//	#pragma mark - 13 Dec 2026: the saved list, the history, going back
+
+
+static const size_t kMaxInstalledListSize = 256 * 1024;
+
+
+status_t
+save_installed_list(const ChannelList& list)
+{
+	BMessage archive('r5uL');
+	archive.AddString("build id", list.buildId);
+	archive.AddInt32("build", list.build);
+	for (int32 i = 0; i < list.packages.CountItems(); i++) {
+		const ChannelPackage* package = list.packages.ItemAt(i);
+		archive.AddString("name", package->name);
+		archive.AddString("file", package->file);
+		archive.AddInt64("size", package->size);
+		archive.AddData("sha256", B_RAW_TYPE, package->sha256, kSHA256Size);
+	}
+	BMallocIO data;
+	status_t status = archive.Flatten(&data);
+	if (status != B_OK)
+		return status;
+	return r5_admin_replace_file(INSTALLED_LIST_FILE, data.Buffer(),
+		data.BufferLength(), 0600, 0, 0);
+}
+
+
+status_t
+load_installed_list(ChannelList& list)
+{
+	BFile file(INSTALLED_LIST_FILE, B_READ_ONLY);
+	if (file.InitCheck() != B_OK)
+		return file.InitCheck();
+	struct stat st;
+	if (file.GetStat(&st) != B_OK || st.st_uid != 0
+		|| (st.st_mode & (S_IWGRP | S_IWOTH)) != 0
+		|| st.st_size > (off_t)kMaxInstalledListSize) {
+		return B_NOT_ALLOWED;
+	}
+	BMessage archive;
+	status_t status = archive.Unflatten(&file);
+	if (status != B_OK)
+		return status;
+
+	list.buildId = archive.GetString("build id", "");
+	list.build = archive.GetInt32("build", 0);
+	list.packages.MakeEmpty();
+	const char* name;
+	for (int32 i = 0; archive.FindString("name", i, &name) == B_OK; i++) {
+		const void* digest;
+		ssize_t digestSize;
+		if (archive.FindData("sha256", B_RAW_TYPE, i, &digest, &digestSize)
+				!= B_OK || digestSize != (ssize_t)kSHA256Size) {
+			return B_BAD_DATA;
+		}
+		ChannelPackage* package = new(std::nothrow) ChannelPackage;
+		if (package == NULL || !list.packages.AddItem(package)) {
+			delete package;
+			return B_NO_MEMORY;
+		}
+		package->name = name;
+		package->file = archive.GetString("file", i, "");
+		package->size = archive.GetInt64("size", i, -1);
+		memcpy(package->sha256, digest, kSHA256Size);
+	}
+	return list.buildId.IsEmpty() ? B_BAD_DATA : B_OK;
+}
+
+
+status_t
+active_package_file(const BString& name, BString& file, BString& error)
+{
+	BDaemonClient client;
+	BInstallationLocationInfo info;
+	status_t status = client.GetInstallationLocationInfo(
+		B_PACKAGE_INSTALLATION_LOCATION_SYSTEM, info);
+	if (status != B_OK) {
+		error.SetToFormat("package_daemon did not answer: %s",
+			strerror(status));
+		return status;
+	}
+	BPackageInfoSet::Iterator it
+		= info.LatestActivePackageInfos().GetIterator();
+	while (const BPackageInfo* candidate = it.Next()) {
+		if (candidate->Name() == name && !candidate->FileName().IsEmpty()) {
+			file = candidate->FileName();
+			return B_OK;
+		}
+	}
+	return B_ENTRY_NOT_FOUND;
+}
+
+
+/*!	The state folders, oldest first (state_<date>_<time> sorts by age). */
+static status_t
+list_states(BStringList& states)
+{
+	DIR* dir = opendir(kAdministrativeDirectory);
+	if (dir == NULL)
+		return errno;
+	while (dirent* entry = readdir(dir)) {
+		if (strncmp(entry->d_name, "state_", 6) == 0)
+			states.Add(entry->d_name);
+	}
+	closedir(dir);
+	states.Sort();
+	return B_OK;
+}
+
+
+/*!	A package's name from its file name, as the update service names its
+	files: "<name>.hpkg" or "<name>-....hpkg" (Haiku package names hold no
+	"-").
+*/
+static BString
+package_name_of_file(const char* file)
+{
+	BString name(file);
+	if (name.EndsWith(".hpkg"))
+		name.Truncate(name.Length() - 5);
+	int32 dash = name.FindFirst('-');
+	if (dash >= 0)
+		name.Truncate(dash);
+	return name;
+}
+
+
+status_t
+get_history(BMessage& reply, BString& error)
+{
+	BStringList states;
+	status_t status = list_states(states);
+	if (status != B_OK && status != ENOENT) {
+		error.SetToFormat("Cannot read %s: %s", kAdministrativeDirectory,
+			strerror(status));
+		return status;
+	}
+
+	for (int32 i = states.CountStrings() - 1; i >= 0; i--) {
+		BPath path(kAdministrativeDirectory, states.StringAt(i).String());
+		struct stat st;
+		if (stat(path.Path(), &st) != 0 || !S_ISDIR(st.st_mode))
+			continue;
+
+		BStringList names;
+		off_t size = 0;
+		DIR* dir = opendir(path.Path());
+		if (dir != NULL) {
+			while (dirent* entry = readdir(dir)) {
+				if (!BString(entry->d_name).EndsWith(".hpkg"))
+					continue;
+				BPath file(path.Path(), entry->d_name);
+				struct stat fileStat;
+				if (stat(file.Path(), &fileStat) == 0)
+					size += fileStat.st_size;
+				BString name = package_name_of_file(entry->d_name);
+				if (!names.HasString(name))
+					names.Add(name);
+			}
+			closedir(dir);
+		}
+		names.Sort();
+
+		reply.AddString("state", states.StringAt(i));
+		// The folder is made when the change is installed; its name is the
+		// time the state before began (CommitTransactionHandler::
+		// _CreateOldStateDirectory()).
+		reply.AddInt64("time", (int64)st.st_crtim.tv_sec);
+		reply.AddString("packages", names.Join(", "));
+		reply.AddInt64("size", size);
+	}
+
+	BString running;
+	if (active_state_name(running, error) == B_OK && !running.IsEmpty())
+		reply.AddString("running", running);
+	return B_OK;
+}
+
+
+static status_t
+copy_package(const char* source, const char* target)
+{
+	int in = open(source, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	if (in < 0)
+		return errno;
+	int out = open(target, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+	if (out < 0) {
+		status_t status = errno;
+		close(in);
+		return status;
+	}
+	status_t status = B_OK;
+	uint8 buffer[64 * 1024];
+	for (;;) {
+		ssize_t bytesRead = read(in, buffer, sizeof(buffer));
+		if (bytesRead < 0) {
+			if (errno == EINTR)
+				continue;
+			status = errno;
+			break;
+		}
+		if (bytesRead == 0)
+			break;
+		ssize_t done = 0;
+		while (status == B_OK && done < bytesRead) {
+			ssize_t written = write(out, buffer + done, bytesRead - done);
+			if (written < 0) {
+				if (errno != EINTR)
+					status = errno;
+				continue;
+			}
+			done += written;
+		}
+		if (status != B_OK)
+			break;
+	}
+	if (status == B_OK && fsync(out) != 0)
+		status = errno;
+	close(in);
+	if (close(out) != 0 && status == B_OK)
+		status = errno;
+	if (status != B_OK)
+		unlink(target);
+	return status;
+}
+
+
+status_t
+commit_go_back(const char* stateName, BString& oldState, int32* _count,
+	BString& error)
+{
+	*_count = 0;
+	if (stateName == NULL || strncmp(stateName, "state_", 6) != 0
+		|| strchr(stateName, '/') != NULL) {
+		error = "Not a package state.";
+		return B_BAD_VALUE;
+	}
+
+	BStringList states;
+	status_t status = list_states(states);
+	int32 stateIndex = status == B_OK ? states.IndexOf(stateName) : -1;
+	if (stateIndex < 0) {
+		error.SetToFormat("There is no state %s.", stateName);
+		return B_BAD_VALUE;
+	}
+
+	// The packages that were active in that state.
+	BPath listPath(kAdministrativeDirectory, stateName);
+	listPath.Append("activated-packages");
+	BFile listFile(listPath.Path(), B_READ_ONLY);
+	off_t listSize = 0;
+	if ((status = listFile.InitCheck()) != B_OK
+		|| (status = listFile.GetSize(&listSize)) != B_OK
+		|| listSize > 1024 * 1024) {
+		error.SetToFormat("Cannot read the package list of %s.", stateName);
+		return status != B_OK ? status : B_BAD_DATA;
+	}
+	BString listText;
+	char* buffer = listText.LockBuffer(listSize + 1);
+	if (buffer == NULL)
+		return B_NO_MEMORY;
+	ssize_t bytesRead = listFile.ReadAt(0, buffer, listSize);
+	listText.UnlockBuffer(bytesRead > 0 ? bytesRead : 0);
+	BStringList files;
+	listText.Split("\n", true, files);
+
+	BDaemonClient client;
+	BInstallationLocationInfo info;
+	status = client.GetInstallationLocationInfo(
+		B_PACKAGE_INSTALLATION_LOCATION_SYSTEM, info);
+	if (status != B_OK) {
+		error.SetToFormat("package_daemon did not answer: %s",
+			strerror(status));
+		return status;
+	}
+
+	BActivationTransaction transaction;
+	BDirectory transactionDirectory;
+	BPath transactionPath;
+	time_t now = time(NULL);
+	struct tm when;
+	localtime_r(&now, &when);
+	char stamp[32];
+	strftime(stamp, sizeof(stamp), "%Y%m%d%H%M%S", &when);
+
+	for (int32 i = 0; i < files.CountStrings(); i++) {
+		const BString& file = files.StringAt(i);
+		if (file.FindFirst('/') >= 0)
+			continue;
+
+		// The loader finds an old state's package in its own folder, then
+		// in the newer ones, then in system/packages.
+		BPath source;
+		bool found = false;
+		for (int32 s = stateIndex; s < states.CountStrings() && !found; s++) {
+			source.SetTo(kAdministrativeDirectory,
+				states.StringAt(s).String());
+			source.Append(file.String());
+			found = access(source.Path(), F_OK) == 0;
+		}
+		if (!found) {
+			source.SetTo(kPackagesDirectory, file.String());
+			found = access(source.Path(), F_OK) == 0;
+		}
+		if (!found) {
+			error.SetToFormat("%s of %s is missing.", file.String(),
+				stateName);
+			status = B_ENTRY_NOT_FOUND;
+			break;
+		}
+
+		BPackageInfo packageInfo;
+		if (packageInfo.ReadFromPackageFile(source.Path()) != B_OK)
+			continue;
+
+		const BPackageInfo* active = NULL;
+		BPackageInfoSet::Iterator it
+			= info.LatestActivePackageInfos().GetIterator();
+		while (const BPackageInfo* candidate = it.Next()) {
+			if (candidate->Name() == packageInfo.Name()) {
+				active = candidate;
+				break;
+			}
+		}
+		if (active == NULL || active->FileName().IsEmpty()
+			|| active->FileName() == file) {
+			// Removed since (not put back), or the same file.
+			continue;
+		}
+
+		if (transactionPath.InitCheck() != B_OK) {
+			status = client.CreateTransaction(
+				B_PACKAGE_INSTALLATION_LOCATION_SYSTEM, transaction,
+				transactionDirectory);
+			BEntry transactionEntry;
+			if (status == B_OK)
+				status = transactionDirectory.GetEntry(&transactionEntry);
+			if (status == B_OK)
+				status = transactionEntry.GetPath(&transactionPath);
+			if (status != B_OK) {
+				error.SetToFormat("package_daemon refused a transaction: %s",
+					strerror(status));
+				return status;
+			}
+		}
+
+		// A copy: the state folders stay as they are. Its own name, never
+		// that of an active package (packagefs refuses a name in use).
+		BString newFile(file);
+		BPath existing(kPackagesDirectory, newFile.String());
+		if (access(existing.Path(), F_OK) == 0) {
+			newFile.SetToFormat("%s-back%s.hpkg",
+				packageInfo.Name().String(), stamp);
+		}
+		BPath target(transactionPath.Path(), newFile.String());
+		status = copy_package(source.Path(), target.Path());
+		if (status != B_OK) {
+			error.SetToFormat("Cannot copy %s: %s", file.String(),
+				strerror(status));
+			break;
+		}
+		if (!transaction.AddPackageToActivate(newFile)
+			|| !transaction.AddPackageToDeactivate(active->FileName())) {
+			status = B_NO_MEMORY;
+			break;
+		}
+		(*_count)++;
+	}
+
+	if (status != B_OK || *_count == 0) {
+		if (transactionPath.InitCheck() == B_OK) {
+			BRemoveEngine().RemoveEntry(
+				BRemoveEngine::Entry(transactionPath.Path()));
+		}
+		*_count = 0;
+		return status;
+	}
+
+	BCommitTransactionResult result;
+	status = client.CommitTransaction(transaction, result);
+	if (status == B_OK && result.Error() != B_TRANSACTION_OK)
+		status = B_ERROR;
+	if (status != B_OK) {
+		error = result.FullErrorMessage();
+		if (error.IsEmpty())
+			error.SetToFormat("The transaction failed: %s", strerror(status));
+		BRemoveEngine().RemoveEntry(
+			BRemoveEngine::Entry(transactionPath.Path()));
+		*_count = 0;
+		return status;
+	}
+	oldState = result.OldStateDirectory();
+	if (rmdir(transactionPath.Path()) != 0 && errno != ENOENT) {
+		syslog(LOG_ERR, "update_service: %s not removed: %s",
+			transactionPath.Path(), strerror(errno));
+	}
+	return B_OK;
 }

@@ -722,20 +722,17 @@ run_gl_stages(FILE* out)
 }
 
 
-/* #5352: the person's cache folder (B_USER_CACHE_DIRECTORY), where
- * r5-gpu-selftest.txt is too. /boot/home belongs to root since the home
- * layout of 9 Dec 2026. Set in main(). */
-static char sCacheDir[B_PATH_NAME_LENGTH];
-
-
-/* One window stage: command > <cache>/<file>. */
+/* The window stages write into the person's own home (#5352): since the
+ * home layout of 9 Dec 2026 /boot/home belongs to root, and the self-test
+ * runs as the signed-in person. boot2.sh, check and the log collectors
+ * read the same folder. */
 static void
-run_window_stage(FILE* out, const char* name, const char* command,
-	const char* file)
+run_window_stage(FILE* out, const char* title, const char* command,
+	const char* home, const char* file)
 {
-	char line[3 * B_PATH_NAME_LENGTH];
-	snprintf(line, sizeof(line), "%s > '%s/%s'", command, sCacheDir, file);
-	run_stage(out, name, line, 180);
+	char line[1024];
+	snprintf(line, sizeof(line), "%s > '%s/%s'", command, home, file);
+	run_stage(out, title, line, 180);
 }
 
 
@@ -747,16 +744,24 @@ run_window_tests(FILE* out)
 		return;
 	done = true;
 	syslog(LOG_INFO, "r5 window tests");
-	run_window_stage(out, "wsi", "/bin/r5-wsi-test", "wsi.txt");
+	BPath home;
+	if (find_directory(B_USER_DIRECTORY, &home) != B_OK) {
+		stage_at(out, "window");
+		fprintf(out, "not available, no home folder\n");
+		return;
+	}
+	run_window_stage(out, "wsi", "/bin/r5-wsi-test", home.Path(), "wsi.txt");
 	run_window_stage(out, "window VulkanTeapot",
-		"/bin/r5-wsi-window-test.sh VulkanTeapot", "win-teapot.txt");
+		"/bin/r5-wsi-window-test.sh VulkanTeapot", home.Path(),
+		"win-teapot.txt");
 	run_window_stage(out, "window vkcube",
-		"/bin/r5-wsi-window-test.sh vkcube", "win-vkcube.txt");
+		"/bin/r5-wsi-window-test.sh vkcube", home.Path(), "win-vkcube.txt");
 	run_window_stage(out, "window GLTeapot",
-		"/bin/r5-wsi-window-test.sh GLTeapot", "win-glteapot.txt");
+		"/bin/r5-wsi-window-test.sh GLTeapot", home.Path(),
+		"win-glteapot.txt");
 	if (sNoRenderNode) {
 		run_window_stage(out, "window GLTeapot zink-cpu",
-			"/bin/r5-wsi-window-test.sh GLTeapot-zink-cpu",
+			"/bin/r5-wsi-window-test.sh GLTeapot-zink-cpu", home.Path(),
 			"win-glteapot-zink-cpu.txt");
 	}
 }
@@ -894,7 +899,6 @@ main()
 	BPath cache;
 	if (find_directory(B_USER_CACHE_DIRECTORY, &cache) != B_OK)
 		return 1;
-	snprintf(sCacheDir, sizeof(sCacheDir), "%s", cache.Path());
 	BPath previous;
 	previous.SetTo(cache.Path());
 	previous.Append("r5-gpu-selftest.old.txt");

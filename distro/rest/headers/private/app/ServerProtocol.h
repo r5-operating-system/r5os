@@ -448,6 +448,17 @@ enum {
 	AS_R5_SYSTEM_FONTS_CHANGED,
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A present without a reply (docs/APP-SERVER-COMPOSITOR.md, "The link
+	// message"): the handshake that turns it on for a share, the present,
+	// and the status the WSI asks for after app_server refused one.
+	AS_R5_SHARE_ASYNC,
+	AS_R5_SHARE_PRESENT_ASYNC,
+	AS_R5_SHARE_STATUS,
+// SPDX-SnippetEnd
+
 	AS_LAST_CODE
 };
 
