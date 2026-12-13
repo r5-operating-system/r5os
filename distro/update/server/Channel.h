@@ -75,6 +75,10 @@ struct ChannelList {
 // B_NOT_ALLOWED when it is not a regular file owned by uid 0 that group and
 // others cannot write; B_BAD_DATA when a field is missing or wrong.
 status_t	load_channel_settings(ChannelSettings& settings, BString& error);
+// The same for another file with the same rules (R5_UPDATE_CHANNEL_OFF_FILE,
+// a channel that was switched off; 13 Dec 2026).
+status_t	load_channel_settings(const char* path, ChannelSettings& settings,
+				BString& error);
 
 
 // HTTPS to the channel server. In a pinned channel a response counts only

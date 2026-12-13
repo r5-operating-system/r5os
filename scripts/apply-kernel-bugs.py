@@ -26,6 +26,8 @@ def install_kernel_sources() -> None:
         "src/system/kernel/arch/x86/paging/64bit/X86VMTranslationMap64Bit.cpp",
         "headers/private/kernel/vm/VMTranslationMap.h",
         "headers/private/kernel/ksignal.h",
+        # R5: SSIZE_MAX and the address limits are long on 64 bit (issue #3830)
+        "headers/config/types.h",
         "headers/private/kernel/arch/x86/arch_altcodepatch.h",
         "headers/private/kernel/arch/user_memory.h",
         "headers/private/kernel/thread_types.h",
@@ -194,6 +196,8 @@ def install_kernel_sources() -> None:
         "src/system/kernel/lib/Jamfile",
         "src/system/boot/Jamfile",
         "src/bin/Jamfile",
+        # R5: df prints bold only on a terminal (issue #3740)
+        "src/bin/df.cpp",
         # R5: about: opens About R5 in Settings (issue #4720)
         "src/bin/urlwrapper.cpp",
         # R5: trash puts a symbolic link itself in the Trash (issue #3374)
