@@ -182,6 +182,30 @@ private:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+// #pragma mark - FirstBootTransactionJob
+
+
+//!	Commits a volume's first boot transaction (#5395), as a package job.
+struct Root::FirstBootTransactionJob : public AbstractVolumeJob {
+	FirstBootTransactionJob(Volume* volume)
+		:
+		AbstractVolumeJob(volume)
+	{
+		fVolume->PackageJobPending();
+	}
+
+	~FirstBootTransactionJob()
+	{
+		fVolume->PackageJobFinished();
+	}
+
+	virtual void Do()
+	{
+		fVolume->CommitFirstBootTransaction();
+	}
+};
+
+
 // #pragma mark - QueuePassedJob
 
 
@@ -711,6 +735,22 @@ Root::_InitPackages(Volume* volume)
 		locker.Unlock();
 
 		volume->InitialVerify(nextVolume, nextNextVolume);
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The first boot transaction an installer asked for, now that the
+		// packages are read (#5395).
+		if (volume->HasFirstBootTransaction()) {
+			status_t queueError = _QueueJob(
+				new(std::nothrow) FirstBootTransactionJob(volume));
+			if (queueError != B_OK) {
+				ERROR("Root::_InitPackages(): could not queue the first "
+					"boot processing of \"%s\": %s\n",
+					volume->Path().String(), strerror(queueError));
+			}
+		}
+// SPDX-SnippetEnd
 	}
 }
 
