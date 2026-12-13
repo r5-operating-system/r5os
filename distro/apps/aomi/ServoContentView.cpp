@@ -13,7 +13,6 @@
 #include <Bitmap.h>
 #include <ByteOrder.h>
 #include <Catalog.h>
-#include <ControlLook.h>
 #include <Deskbar.h>
 #include <Handler.h>
 #include <Looper.h>
@@ -29,14 +28,12 @@
 #include <R5UI.h>
 #include <Roster.h>
 #include <Screen.h>
-#include <ScrollBar.h>
 
 #include <String.h>
 #include <Window.h>
 
 #include <R5Icons.h>
 
-#include <algorithm>
 #include <dlfcn.h>
 #include <math.h>
 #include <new>
@@ -80,10 +77,7 @@ enum {
 	// Since 0.9.0-3. The page asks to move (a, b) or resize (a by b) its
 	// window, in screen pixels.
 	R5_EV_MOVE_TO			= 22,
-	R5_EV_RESIZE_TO			= 23,
-	// Since 0.9.0-5. text: "x y width height view_width view_height" in CSS
-	// pixels; empty when there is nothing to scroll.
-	R5_EV_SCROLL			= 24
+	R5_EV_RESIZE_TO			= 23
 };
 
 // R5_EV_DIALOG kind 10 (since 0.9.0-3): registerProtocolHandler().
@@ -165,9 +159,6 @@ struct ServoApi {
 	int32		(*set_content_filter)(const char*);
 	status_t	(*add_user_script)(const char*);
 	void		(*clear_user_scripts)(void);
-	// Since r5servo 0.9.0-5; optional. Without it the page has no
-	// scrollbars (the wheel and the keys still scroll).
-	status_t	(*scroll_to)(r5_servo*, float, float);
 };
 
 static ServoApi sApi = {};
@@ -290,8 +281,7 @@ enum {
 	kOpSelectAll,
 	kOpTheme,
 	kOpScale,
-	kOpScreen,
-	kOpScrollTo
+	kOpScreen
 };
 
 // Messages from the engine thread to a view.
@@ -618,12 +608,6 @@ private:
 				if (sApi.set_scale != NULL)
 					sApi.set_scale(engine, message->GetFloat("value", 1.0f));
 				break;
-			case kOpScrollTo:
-				if (sApi.scroll_to != NULL) {
-					sApi.scroll_to(engine, message->GetInt32("width", 0),
-						message->GetInt32("height", 0));
-				}
-				break;
 			case kOpScreen:
 			{
 				if (sApi.set_screen == NULL)
@@ -936,7 +920,6 @@ aomi_servo_start()
 	AOMI_SYM(set_content_filter, "r5_servo_set_content_filter");
 	AOMI_SYM(add_user_script, "r5_servo_add_user_script");
 	AOMI_SYM(clear_user_scripts, "r5_servo_clear_user_scripts");
-	AOMI_SYM(scroll_to, "r5_servo_scroll_to");
 #undef AOMI_SYM
 
 	// Every call is needed; an older libr5servo lacks some.
@@ -1087,32 +1070,6 @@ hidden_in_window(const BView* view)
 }
 
 
-// A page scroll bar: Haiku's BScrollBar without a target view. Moved by the
-// person, it scrolls the page in Servo.
-class PageScrollBar : public BScrollBar {
-public:
-	PageScrollBar(BServoContentView* page, orientation direction)
-		:
-		BScrollBar(BRect(0, 0, 15, 15),
-			direction == B_VERTICAL ? "vertical scroll bar"
-				: "horizontal scroll bar",
-			NULL, 0, 0, direction),
-		fPage(page)
-	{
-		SetResizingMode(B_FOLLOW_NONE);
-	}
-
-	virtual void ValueChanged(float newValue)
-	{
-		BScrollBar::ValueChanged(newValue);
-		fPage->_ScrollBarMoved();
-	}
-
-private:
-	BServoContentView*	fPage;
-};
-
-
 BServoContentView::BServoContentView(const char* name, BWebSession* session,
 	void* adoptTab)
 	:
@@ -1126,19 +1083,10 @@ BServoContentView::BServoContentView(const char* name, BWebSession* session,
 	fPendingHTML(false),
 	fDark(false),
 	fScale(1.0f),
-	fConsoleCount(0),
-	fVScroll(NULL),
-	fHScroll(NULL),
-	fSettingBars(false)
+	fConsoleCount(0)
 {
 	if (!sStarted)
 		aomi_servo_start();
-	fVScroll = new PageScrollBar(this, B_VERTICAL);
-	fHScroll = new PageScrollBar(this, B_HORIZONTAL);
-	AddChild(fVScroll);
-	AddChild(fHScroll);
-	fVScroll->Hide();
-	fHScroll->Hide();
 	if (!sAvailable)
 		fError = sError;
 }
@@ -1691,105 +1639,10 @@ void
 BServoContentView::FrameResized(float width, float height)
 {
 	BWebContentView::FrameResized(width, height);
-	_LayoutPage();
-	UpdateScreen();
-}
-
-
-// The page gets the view less the scroll bars that are shown; the bars sit
-// at the right and bottom edges.
-void
-BServoContentView::_LayoutPage()
-{
-	BRect bounds = Bounds();
-	float barWidth = be_control_look->GetScrollBarWidth(B_VERTICAL);
-	float barHeight = be_control_look->GetScrollBarWidth(B_HORIZONTAL);
-	bool vertical = !fVScroll->IsHidden(fVScroll);
-	bool horizontal = !fHScroll->IsHidden(fHScroll);
-	float right = bounds.right - (vertical ? barWidth : 0);
-	float bottom = bounds.bottom - (horizontal ? barHeight : 0);
-	if (vertical) {
-		fVScroll->MoveTo(right + 1, bounds.top);
-		fVScroll->ResizeTo(barWidth - 1, bottom - bounds.top);
-	}
-	if (horizontal) {
-		fHScroll->MoveTo(bounds.left, bottom + 1);
-		fHScroll->ResizeTo(right - bounds.left, barHeight - 1);
-	}
-	int32 w = (int32)(right - bounds.left) + 1;
-	int32 h = (int32)(bottom - bounds.top) + 1;
+	int32 w = (int32)width + 1;
+	int32 h = (int32)height + 1;
 	_Call(kOpResize, NULL, 0, false, w < 16 ? 16 : w, h < 16 ? 16 : h);
-}
-
-
-// R5_EV_SCROLL: where the page is scrolled and how large it is, in CSS
-// pixels. A bar is shown when the page is larger than the view in its
-// direction. Once shown it stays while the page is larger than the
-// smaller view, so showing a bar cannot hide it again.
-void
-BServoContentView::_OnScroll(const char* text)
-{
-	float x = 0;
-	float y = 0;
-	float width = 0;
-	float height = 0;
-	float viewWidth = 0;
-	float viewHeight = 0;
-	if (text == NULL || sscanf(text, "%f %f %f %f %f %f", &x, &y, &width,
-			&height, &viewWidth, &viewHeight) != 6
-		|| viewWidth < 1 || viewHeight < 1) {
-		width = height = viewWidth = viewHeight = 1;
-		x = y = 0;
-	}
-	bool vertical = height > viewHeight + 0.5f;
-	bool horizontal = width > viewWidth + 0.5f;
-	bool changed = vertical == fVScroll->IsHidden(fVScroll)
-		|| horizontal == fHScroll->IsHidden(fHScroll);
-
-	fSettingBars = true;
-	struct {
-		BScrollBar*	bar;
-		bool		shown;
-		float		value;
-		float		size;
-		float		view;
-	} bars[2] = {
-		{ fVScroll, vertical, y, height, viewHeight },
-		{ fHScroll, horizontal, x, width, viewWidth }
-	};
-	for (int32 i = 0; i < 2; i++) {
-		BScrollBar* bar = bars[i].bar;
-		if (!bars[i].shown) {
-			if (!bar->IsHidden(bar))
-				bar->Hide();
-			continue;
-		}
-		float range = bars[i].size - bars[i].view;
-		bar->SetRange(0, range);
-		bar->SetProportion(bars[i].view / bars[i].size);
-		// An arrow moves three lines of the plain font; a click beside the
-		// knob a page less one such line, as the keys do.
-		float line = ceilf(be_plain_font->Size() * 4.0f);
-		bar->SetSteps(line, std::max(line, bars[i].view - line));
-		bar->SetValue(std::min(std::max(bars[i].value, 0.0f), range));
-		if (bar->IsHidden(bar))
-			bar->Show();
-	}
-	fSettingBars = false;
-	if (changed)
-		_LayoutPage();
-}
-
-
-// The person moved a scroll bar.
-void
-BServoContentView::_ScrollBarMoved()
-{
-	if (fSettingBars || fTab == NULL)
-		return;
-	float x = fHScroll->IsHidden(fHScroll) ? 0 : fHScroll->Value();
-	float y = fVScroll->IsHidden(fVScroll) ? 0 : fVScroll->Value();
-	_Call(kOpScrollTo, NULL, 0, false, (int32)roundf(x), (int32)roundf(y));
+	UpdateScreen();
 }
 
 
@@ -2159,9 +2012,6 @@ BServoContentView::_OnEvent(BMessage* event)
 			Report(&message);
 			break;
 		}
-		case R5_EV_SCROLL:
-			_OnScroll(text);
-			break;
 		case R5_EV_RESIZE_TO:
 		{
 			BMessage message(AOMI_RESIZE_WANTED);
