@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - hey: opt-in reply timeout `-t <seconds>` (#1993)
+
+- **Problem:** Haiku #15364. `hey` waits without limit for every reply, so a script that asks a window whose looper does not run (an offscreen window, a stopped or hung app) hangs.
+- **What changed:** `hey.cpp` is copied into `distro/rest/src/bin` (header kept: public domain, by Attila Mezei and others). In SPDX snippets, a new option `-t <seconds>`, given before the application, limits the delivery and the reply of each message. On a timeout hey prints `hey: no reply within N seconds` to stderr and exits with status 2. Without `-t` every message is sent with the same infinite timeouts as before, so existing scripts, the QEMU checks included, behave exactly as now. The usage text lists the option; `-t` was a free option letter.
+- **Test:** `scripts/hey-timeout-1993-guest.sh` (new): `-t 3` on an answering StyledEdit window returns the frame with status 0; after `kill -STOP` of that team, `-t 2` prints the timeout line with status 2; without `-t` hey still waits (killed by `timeout 5`, status 124).
+- **Tested:** not built and not run (the lead builds). `sh -n` on the guest script, `scripts/check-pr-policy.py` run.
+
 ## 2026-12-13 - C library: strtod_l, strtof_l and strtold_l are available (#3235)
 
 - **Problem:** `strtod_l()`, `strtof_l()` and `strtold_l()` read a number in a given locale, regardless of the global one. They are in POSIX 2024 and in glibc and the BSDs, and ported software uses them to read "1.5" whatever the user's locale is. libroot did not have them (Haiku ticket #18695).
