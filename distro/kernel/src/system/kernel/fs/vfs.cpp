@@ -1732,7 +1732,11 @@ test_advisory_lock(struct vnode* vnode, struct flock* flock)
 
 		 if (lock->team != team && advisory_lock_intersects(lock, flock)) {
 			// locks do overlap
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			if (!askShared || !lock->shared) {
+			// SPDX-SnippetEnd
 				// collision
 				flock->l_type = lock->shared ? F_RDLCK : F_WRLCK;
 				flock->l_whence = SEEK_SET;
