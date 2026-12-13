@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+
+## 2026-12-13 - Screenshot captures the active window also with focus follows mouse (#3222)
+
+- Problem: Haiku ticket 18655. With focus follows mouse and several windows of one program (e.g. Tracker), Print Screen for the active window captured another window of that program. `_GetActiveWindowFrame()` asked the program which window is active, but then took the first shown window from the program's app_server token list, not that window.
+- Change: `distro/desktop/src/apps/screenshot/Screenshot.cpp` (R5 copy, MIT SPDX snippets) also asks the active window's `Frame` through scripting and takes the token whose app_server frame is the same. If no token has that frame, it falls back to the old choice. The modal-window path (no scripting reply) is unchanged.
+- Limits: two windows of one program with exactly the same frame are not told apart (the first is taken).
+- Tested: not built (lead builds).
 ## 2026-12-13 - Pebble: the SVG is the same single shape as the HVIF (#5231)
 
 - **Problem:** `distro/artwork/r5-symbol.svg` (and its brand-kit copy) drew two pebbles on top of each other, `r5-full` and `r5-small`, so the hole was where both waves overlap and got corners, and it still had the gloss line that the pebble lost on 9 Dec 2026.
