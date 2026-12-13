@@ -191,6 +191,8 @@ def install_kernel_sources() -> None:
         "src/system/kernel/lib/Jamfile",
         "src/system/boot/Jamfile",
         "src/bin/Jamfile",
+        # R5: df prints bold only on a terminal (issue #3740)
+        "src/bin/df.cpp",
         # R5: about: opens About R5 in Settings (issue #4720)
         "src/bin/urlwrapper.cpp",
         # R5: heap pool count from the CPU count, adaptive heap mutexes
