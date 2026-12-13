@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - libroot: strtod("NaN(123)") ends after the parenthesis (#3835)
+
+- **Problem:** `strtod()`, `strtof()`, `strtold()` and the `wcsto*` versions read `NaN(123)` but set `*endptr` to the closing `)` instead of after it (Haiku ticket #20092). A program that checks that the whole string was a number, such as bash's `printf '%f' 'NaN(123)'`, saw a bad number.
+- **What changed:** `distro/kernel/src/system/libroot/posix/glibc/stdlib/strtod.c`, a copy of Haiku's glibc file (LGPL-2.1-or-later, unchanged apart from an MIT snippet), steps past the `)` once the n-char-sequence is matched, as later glibc does. `scripts/apply-kernel-bugs.py` copies it into the tree. `NaN(` without a closing parenthesis still only takes `NaN`.
+- **Limits:** not compiled, not run.
+- **Tested:** not built, no QEMU (lead's build). To check: `printf '%f\n' 'NaN(123)'` in Terminal prints `nan` without an error; `printf '%f\n' 'NaN(12'` still says it is not a valid number.
+
 ## 2026-12-13 - Network: SSH stays off until someone turns it on (#5056)
 
 - **Problem:** the image shipped Haiku's `network/services` with `service ssh` on, while the Discovery page in Settings treats SSH as off by default (its Defaults remove the service). Once the OpenSSH package's first-boot step had made host keys, net_server started `sshd` on every install, and the Discovery page showed SSH on without anyone choosing it.
