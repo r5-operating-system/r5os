@@ -68,6 +68,7 @@ SECTIONS = {
     "wpa_supplicant": ["wpa_supplicant"],
     "USB audio and MIDI behavior from RenkuOS": ["RenkuOS", "Haiku"],
     "Desktop font and text fixes from RenkuOS": ["RenkuOS", "Haiku"],
+    "ActivityMonitor temperatures from RenkuOS": ["RenkuOS", "Haiku"],
     "PCI segments": ["Haiku", "R5 Operating System"],
     "Fault signal": ["haiku-pi", "Haiku"],
     "Exited thread stack": ["haiku-pi", "Haiku"],
