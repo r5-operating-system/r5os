@@ -306,6 +306,13 @@ MIMEManager::MessageReceived(BMessage *message)
 		case B_REG_MIME_UPDATE_MIME_INFO:
 			if (!_Sender(message, senderUid))
 				return;
+			// TEMPORARY (#4984, lead run X): remove before merge.
+			if (BPrivate::Storage::Mime::is_mime_change_request(message->what)
+				|| message->what == B_REG_MIME_START_WATCHING) {
+				syslog(LOG_INFO, "r5-ext-debug: registrar what=0x%08" B_PRIx32 " uid=%d "
+					"applied=%d", message->what, (int)senderUid,
+					(int)message->GetBool("r5:applied"));
+			}
 			if (senderUid == 0) {
 				// A change to the system's types (a package, mimeset as
 				// root) also changes what every account sees.
