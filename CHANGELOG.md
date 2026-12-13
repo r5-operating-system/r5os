@@ -9,6 +9,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Find: a right-drag of the query icon asks Query or Query template again (#3712)
+
+- **Problem:** Haiku #19834. A right-drag of the query icon from the Find panel to the Desktop or a folder used to show a menu, "Create a Query" or "Create a Query template". Later right-drags always saved a plain query.
+- **Cause:** `DraggableIcon::MouseDown()` (`distro/desktop/src/kits/tracker/Utilities.cpp`) handed its kept message to `BView::DragMessage()` on every drag. `DragMessage()` adds the mouse buttons of the click when the message has none. The kept message then carried the buttons of the first drag for good. After one drag with the primary button, Tracker's drop code (`BPoseView::HandleDropCommon()`, which opens the menu only for the secondary button or Control) never saw the right button again.
+- **What changed:** every drag starts from its own copy of the message, so `DragStarted()` and `DragMessage()` change the copy and each drop sees the buttons of its own click. This holds for every `DraggableIcon`, not only the one in the Find panel.
+- **Test:** `scripts/tracker-find-drag-guest.sh` for `scripts/qemu-tracker-cleanup.py`. It does a left-drag (a query, no menu), a right-drag (no file before a pick, then "Create a Query template" by a click on the second item), and a second right-drag (the menu again, Escape saves nothing). `qemu-tracker-cleanup.py` takes `down X Y right` and `up X Y right` for the secondary button; the old `down X Y` and `up X Y` stay as they were.
+- **Limits:** if the very first right-drag in a fresh Find panel also shows no menu, there is a second cause; the test reports that as the FAIL of step 2. The click on the second menu item is placed by the item height at font 12; a miss is INFO, not FAIL.
+- **Tested:** `sh -n` and a Python parse only. Not built or run in QEMU (the lead runs it).
+
 ## 2026-12-13 - Terminal: no empty strip after closing the first of two tabs (#3622)
 
 - **Problem:** Haiku #19618. With two tabs, going back to the first tab and closing it left an empty strip at the bottom of the window, the height of the tab bar. `BTabView::RemoveTab()` of the selected first tab calls `Select(-1)`. `BTabView::Select()` takes an index out of range as "the tab selected now" and selects the remaining tab, but `SmartTabView::Select()` then sized the view of tab `-1`, which is none. The remaining tab kept the height it had under the tab bar, while the tab bar went away and the window got shorter.
