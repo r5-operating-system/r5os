@@ -1,7 +1,7 @@
 #!/bin/bash
 # Cross-build vkcube from Vulkan-Tools 1.4.367 and put it in vulkan_tools.
 # Also refreshes r5-wsi-window-test.sh and r5-gl-test inside the vulkanteapot
-# package (1.0.0-6). r5-gl-test links libglvnd (libEGL, libGL).
+# package (1.0.0-8). r5-gl-test links libglvnd (libEGL, libGL).
 # VulkanTeapot gets its resources (icon, signature) from VulkanTeapot.rdef,
 # and the package links it into the Deskbar's Demos menu, as Haiku does for
 # GLTeapot.
@@ -32,7 +32,7 @@ STAGE="$SRCROOT/vkcube-out"
 TOOLS_SRC="$("$REPO/scripts/r5-packages.sh" path vulkan_tools-1.4.367-1-x86_64.hpkg)"
 TEAPOT_SRC="$("$REPO/scripts/r5-packages.sh" path vulkanteapot-1.0.0-1-x86_64.hpkg)"
 TOOLS="$REPO/distro/packages/x86_64/vulkan_tools-1.4.367-2-x86_64.hpkg"
-TEAPOT="$REPO/distro/packages/x86_64/vulkanteapot-1.0.0-6-x86_64.hpkg"
+TEAPOT="$REPO/distro/packages/x86_64/vulkanteapot-1.0.0-8-x86_64.hpkg"
 
 if [[ ! -f "$CUBE_SRC/cube.c" ]]; then
 	if [[ ! -f "$TARBALL" ]]; then
@@ -154,8 +154,8 @@ PY
 import pathlib, sys
 path = pathlib.Path(sys.argv[1])
 text = path.read_text()
-text = text.replace("version\t\t\t1.0.0-1", "version\t\t\t1.0.0-6")
-text = text.replace("vulkanteapot = 1.0.0-1", "vulkanteapot = 1.0.0-6")
+text = text.replace("version\t\t\t1.0.0-1", "version\t\t\t1.0.0-8")
+text = text.replace("vulkanteapot = 1.0.0-1", "vulkanteapot = 1.0.0-8")
 path.write_text(text)
 PY
 }
