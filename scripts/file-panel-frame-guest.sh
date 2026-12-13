@@ -78,17 +78,31 @@ shot mk-desktop                      # the host learns the screen size
 check boot-mode 4012-1-panel
 
 if command -v screenmode > /dev/null 2>&1; then
-	note "4012 screen mode at boot: $(screenmode -s 2> /dev/null)"
-	# -q: no "keep this mode?" question
-	if screenmode -q 1024 768 32 > /dev/null 2>&1; then
+	note "4012 screen mode at boot: $(screenmode -s 2>&1)"
+	screenmode -l > "$out/4012-modes.txt" 2>&1
+	sed 's/^/4012 mode: /' "$out/4012-modes.txt" >> "$out/notes.txt"
+	# -q: no "keep this mode?" question. Round 15: "1024 768 32" failed in
+	# QEMU, so the depth is left out next, and its error is kept.
+	ok=""
+	for mode in "1024 768 32" "1024 768" "1024x768"; do
+		if screenmode -q $mode > "$out/4012-screenmode.txt" 2>&1; then
+			ok=$mode
+			break
+		fi
+		note "4012 screenmode -q $mode: $(tr '\n' ' ' < "$out/4012-screenmode.txt")"
+	done
+	if [ -n "$ok" ]; then
 		sleep 5
-		note "4012 screen mode now: $(screenmode -s 2> /dev/null)"
+		note "4012 screen mode now: $(screenmode -s 2>&1)"
 		shot mk-1024                 # the host learns the new size
 		check 1024x768 4012-2-panel-1024
 	else
-		info 4012 "screenmode 1024 768 failed; only the boot mode was checked"
+		info 4012 "screenmode could not set 1024x768 ($(tr '\n' ' ' < "$out/4012-screenmode.txt")); $(grep -c 1024 "$out/4012-modes.txt") listed modes with 1024; only the boot mode was checked"
 	fi
 else
 	info 4012 "no screenmode in the image; only the boot mode was checked"
 fi
+# the host copies notes.txt after QEMU quits: write it to disk first
+sync
+sleep 2
 say done
