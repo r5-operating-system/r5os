@@ -291,14 +291,14 @@ usage(int exitCode)
 		"                | int16(value) | int32(value) | float(value) | double(value)\n"
 		"                | BPoint(x,y) | BRect(l,t,r,b) | rgb_color(r,g,b,a) | file(path)\n"
 		"options: -s: silent\n"
-		"         -o: output result to stdout for easy parsing\n"
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+		"         -o: output result to stdout for easy parsing\n"
 		"         -t <seconds>: give up when a message is not delivered and\n"
 		"            answered in that time; prints a line and exits with 2\n"
-// SPDX-SnippetEnd
 		"\n", VERSION);
+// SPDX-SnippetEnd
 	exit(exitCode);
 }
 
