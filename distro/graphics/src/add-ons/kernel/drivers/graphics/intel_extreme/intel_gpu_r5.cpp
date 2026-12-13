@@ -139,11 +139,8 @@ gpu_cache_log_settings()
 	sSubmitLogOn = submitLogOn ? 1 : 0;
 	sRenderOn = renderOn ? 1 : 0;
 	sDeferred = 0;
-	// No hang job on Intel yet (hang_job is null): the test switch is
-	// reported and stays off.
-	if (hangTest != 0)
-		dprintf("intel_extreme: gpu_hang_test is not supported on Intel\n");
-	sHangTest = 0;
+	// I4: gpu_hang_test <n> as on AMD; intel_hang_job() is the job.
+	sHangTest = hangTest;
 }
 
 
@@ -805,6 +802,84 @@ intel_stage_u(void* info)
 }
 
 
+// #pragma mark - hang test (I4)
+
+
+// gpu_hang_test: one batch whose MI_SEMAPHORE_WAIT polls a word that stays
+// 0, the Intel form of AMD's WAIT_REG_MEM job (r5_hang_ib.h). It is a
+// kernel job in the core's job list, so the watchdog sees it, and the hang
+// policy resets the GT as for any hang. Writing 1 to the word lets the
+// engine finish it, which hang_release does when the GPU is turned off.
+static stage_space sHangSpace = { NULL, -1, NULL, NULL, 0 };
+
+
+static void
+intel_hang_close()
+{
+	if (sHangSpace.area >= B_OK || sHangSpace.vm != NULL)
+		stage_space_close(sHangSpace);
+	sHangSpace.batch = NULL;
+	sHangSpace.data = NULL;
+}
+
+
+static int
+intel_hang_job(void* /*info*/, uint64_t* sequence)
+{
+	if (sequence == NULL)
+		return B_BAD_VALUE;
+	*sequence = 0;
+	if (sIntelGpu == NULL || !sIntelGpu->kernel_on)
+		return B_NO_INIT;
+	intel_hang_close();
+	int slot = -1;
+	for (uint32 i = 0; i < kMaxJob && slot < 0; i++) {
+		if (!sJobs[i].live)
+			slot = (int)i;
+	}
+	if (slot < 0)
+		return B_BUSY;
+	if (!stage_space_open(sHangSpace)) {
+		intel_hang_close();
+		return B_NO_MEMORY;
+	}
+	uint32* cs = sHangSpace.batch;
+	*cs++ = INTEL_MI_ARB_CHECK;
+	// PPGTT address (no GLOBAL_GTT): the word in the space's data page
+	*cs++ = INTEL_MI_SEMAPHORE_WAIT | INTEL_MI_SEMAPHORE_POLL
+		| INTEL_MI_SEMAPHORE_SAD_EQ_SDD;
+	*cs++ = 1;
+	*cs++ = (uint32)kStageDataVa;
+	*cs++ = (uint32)(kStageDataVa >> 32);
+	stage_end(cs);
+	uint64 assigned = 0;
+	if (!stage_run(sHangSpace, &assigned)) {
+		intel_hang_close();
+		return B_BUSY;
+	}
+	memset(&sJobs[slot], 0, sizeof(sJobs[slot]));
+	sJobs[slot].live = true;
+	sJobs[slot].sequence = assigned;
+	sJobs[slot].submitted = system_time();
+	*sequence = assigned;
+	return B_OK;
+}
+
+
+// GPU off, with the GPU lock: if the engine still polls, the word lets it
+// end the batch before the pages go.
+static void
+intel_hang_release()
+{
+	if (sHangSpace.data != NULL) {
+		((volatile uint32*)sHangSpace.data)[0] = 1;
+		__sync_synchronize();
+		snooze(1000);
+	}
+	intel_hang_close();
+}
+
+
 // #pragma mark - reset
 
 
@@ -869,6 +944,8 @@ intel_selftest(void* /*info*/)
 	intel_gpu* gpu = sIntelGpu;
 	if (gpu == NULL)
 		return B_ERROR;
+	// After the GT reset no engine runs the hang job any more (I4).
+	intel_hang_close();
 	bool allPassed = true;
 	bool landed = intel_gpu_fence_run(*gpu, allPassed);
 	// The fence context's CSB entries are read here, so that intel_progress
@@ -1290,9 +1367,9 @@ r5_gpu_backend_ops gR5GpuOps = {
 	intel_reset,			// reset_mode2: the GT reset on Intel
 	intel_restart,			// restart
 	intel_selftest,			// selftest
-	NULL,					// hang_job
+	intel_hang_job,			// hang_job (I4)
 	intel_fault_status,		// fault_status
-	NULL,					// hang_release
+	intel_hang_release,		// hang_release (I4)
 	NULL,					// drop_copies: VRAM only
 	NULL,					// file_vm_free
 	NULL,					// vram_alloc_raw
