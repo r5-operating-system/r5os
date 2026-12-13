@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Terminal: no crash when Command is held over a program like top (#3292)
+
+- **Problem:** Haiku #18834. Terminal crashed in `BasicTerminalBuffer::FindWord()` from `HyperLinkState::_GetHyperLinkAt()`, with `top` running and the view scrolled. `_HistoryLineAt()` gives a history line for a row above the screen only when there is a history. The alternate screen (`top`, `less`, editors) has none, and then it fell through to `_LineAt(index + fHeight)`. For a row further up than the screen height, `_LineIndex()` became negative and `fScreen[]` was read before its start. The view can show such rows when it was scrolled up before the program switched to the alternate screen, and holding Command looks for a link under the pointer there.
+- **What changed:** `BasicTerminalBuffer.cpp` is copied into `distro/rest/src/apps/terminal` (Haiku's MIT header kept). In SPDX snippets, `_HistoryLineAt()` returns no line for a row above the screen when there is no history, which every caller already handles, and `_PreviousChar()` returns false for a row without a line instead of reading through a null line.
+- **Test:** `scripts/terminal-3292-guest.sh` (new). A Terminal prints 300 lines; the view goes three pages up with Shift+Page Up; the program switches to the alternate screen; with Command (left Alt) held the pointer moves over the text. PASS when Terminal still answers. Shots `3292-scrolled`, `3292-alternate` and `3292-after`. `scripts/qemu-tracker-cleanup.py` takes `trtest: hold QCODE down|up` for a held key.
+- **Limits:** that this sequence crashed the old Terminal comes from reading the code, not from a run; the shots show whether the view really stayed scrolled up when the alternate screen came.
+- **Tested:** not built and not run (the lead builds). `sh -n` on the guest script, `scripts/check-pr-policy.py` run.
+
 ## 2026-12-13 - Files: setting a file's times also updates its change time (#3375)
 
 - **Problem:** POSIX says `utime()`, `utimes()`, `utimensat()` and `futimens()` mark a file's status change time (ctime). On BFS they set the modification time but left ctime unchanged, so programs and test suites that watch ctime (gnulib's `test-utime`, build tools) saw no change (Haiku ticket #19045).
