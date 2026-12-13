@@ -26,9 +26,9 @@ for folder in /tmp /boot/home/users/user; do
 done
 grep FAIL "$out/notes.txt" | while IFS= read -r line; do say "$line"; done
 if [ $failures -eq 0 ] && ! grep -q FAIL "$out/notes.txt"; then
-	say "3375 PASS"
+	say "5398 PASS"
 else
-	say "3375 FAIL $failures"
+	say "5398 FAIL $failures"
 fi
 sync; sleep 5
 say done
