@@ -300,6 +300,10 @@ def main():
                 elif kind == "keys" and len(words) >= 2:
                     qmp.call("send-key", keys=[{"type": "qcode", "data": k}
                         for k in words[1:]])
+                elif kind == "hold" and len(words) >= 3:
+                    # "hold QCODE down|up": a key held while the guest
+                    # sends "move" or "click" lines (Command over a link)
+                    qmp.hold(words[1], words[2] == "down")
                 elif kind == "done":
                     result = 0
                     deadline = 0

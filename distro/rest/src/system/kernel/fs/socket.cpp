@@ -228,6 +228,16 @@ static status_t
 socket_read(struct file_descriptor *descriptor, off_t pos, void *buffer,
 	size_t *_length)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A socket cannot seek: pread(), pwrite(), readv_pos() and
+	// writev_pos() with an offset fail with ESPIPE (POSIX; #3293), as
+	// for pipes and FIFOs. read() and write() pass -1.
+	if (pos != -1)
+		return ESPIPE;
+// SPDX-SnippetEnd
+
 	ssize_t bytesRead = sStackInterface->recv(FD_SOCKET(descriptor), buffer,
 		*_length, 0);
 	*_length = bytesRead >= 0 ? bytesRead : 0;
@@ -239,6 +249,13 @@ static status_t
 socket_write(struct file_descriptor *descriptor, off_t pos, const void *buffer,
 	size_t *_length)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (pos != -1)
+		return ESPIPE;
+// SPDX-SnippetEnd
+
 	ssize_t bytesWritten = sStackInterface->send(FD_SOCKET(descriptor), buffer,
 		*_length, 0);
 	*_length = bytesWritten >= 0 ? bytesWritten : 0;
@@ -250,6 +267,13 @@ static ssize_t
 socket_readv(struct file_descriptor *descriptor, off_t pos,
 	const struct iovec *vecs, int count)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (pos != -1)
+		return ESPIPE;
+// SPDX-SnippetEnd
+
 	struct msghdr message = {};
 	message.msg_iov = (struct iovec*)vecs;
 	message.msg_iovlen = count;
@@ -261,6 +285,13 @@ static ssize_t
 socket_writev(struct file_descriptor *descriptor, off_t pos,
 	const struct iovec *vecs, int count)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (pos != -1)
+		return ESPIPE;
+// SPDX-SnippetEnd
+
 	struct msghdr message = {};
 	message.msg_iov = (struct iovec*)vecs;
 	message.msg_iovlen = count;
