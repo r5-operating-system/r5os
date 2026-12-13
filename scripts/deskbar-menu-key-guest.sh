@@ -37,6 +37,9 @@ info() { result "$1 INFO $2"; }
 hh() { timeout 5 /bin/hey "$@"; }
 P=/boot/home/users/user/ui_probe
 chmod +x $P 2> /dev/null
+# ui_probe marks itself a background app, so Deskbar does not list it; run
+# it once before the first picture so the mark is there
+timeout 10 $P windows application/x-vnd.Be-TSKB > /dev/null 2>&1
 # shown: how many Deskbar windows are on screen. The notes get all of
 # Deskbar's windows, hidden ones too, and its menu tracking threads (a
 # "menu_tracking" thread that stays after a close means the menu bar still

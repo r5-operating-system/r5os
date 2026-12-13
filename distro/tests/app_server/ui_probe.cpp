@@ -23,16 +23,41 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <AppFileInfo.h>
 #include <Application.h>
+#include <File.h>
 #include <InterfaceDefs.h>
 #include <Roster.h>
+#include <image.h>
 
 #include <WindowInfo.h>
+
+
+/*!	Marks this program a background application before its BApplication
+	registers, so Deskbar does not list it: a new row changed Deskbar's
+	height in the middle of the menu key check (round 12).
+*/
+static void
+make_background_app()
+{
+	image_info image;
+	int32 cookie = 0;
+	while (get_next_image_info(B_CURRENT_TEAM, &cookie, &image) == B_OK) {
+		if (image.type != B_APP_IMAGE)
+			continue;
+		BFile file(image.name, B_READ_WRITE);
+		BAppFileInfo info(&file);
+		if (info.InitCheck() == B_OK)
+			info.SetAppFlags(B_BACKGROUND_APP | B_MULTIPLE_LAUNCH);
+		return;
+	}
+}
 
 
 static int
 list_windows(const char* signature, bool all)
 {
+	make_background_app();
 	BApplication app("application/x-vnd.R5-ui-probe");
 
 	app_info info;
