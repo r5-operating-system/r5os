@@ -4,7 +4,10 @@
  *
  * AMD backend for the render node /dev/gpu/radeon_hd/<n>. The graphics
  * node is unchanged. This file fills r5_gpu_backend_ops and keeps the
- * calls into r5_gfx9_*. The core does not name AMD register types.
+ * calls into r5_gfx9_*. The core does not name AMD register types, and
+ * since step I2a of the Intel GPU plan includes no radeon_hd header: the
+ * VMIDs, the VA layout, the PM4 job-buffer rules, the file page tables
+ * and the log prefix are decided here.
  */
 
 #include "radeon_hd_private.h"
@@ -12,6 +15,8 @@
 #include "r5_gpu_internal.h"
 #include "r5_cs.h"
 #include "r5_log.h"
+#include "r5_vm.h"
+#include "r5_vmid.h"
 #include "r5_wait.h"
 #include "r5_hang.h"
 #include "r5_hang_ib.h"
@@ -2005,6 +2010,215 @@ amd_irq_counts(uint32* msi, uint32* eop)
 }
 
 
+/* Intel GPU plan, step I2a. Moved here unchanged from the GPU core,
+ * which no longer includes r5_cs.h, r5_vm.h or r5_vmid.h. */
+
+
+static const char*
+amd_log_prefix(void)
+{
+	return "radeon_hd";
+}
+
+
+static int
+amd_va_fits(uint64 va, uint64 bytes)
+{
+	return r5_vm_va_fits(va, bytes);
+}
+
+
+static int
+amd_ib_span(uint64 va, uint32 dwords, uint64* first, uint64* last)
+{
+	return r5_ib_span(va, dwords, first, last);
+}
+
+
+/* One level. The dword after the header pair is the child size. A
+ * buffer that does not start on a packet is walked a dword at a time
+ * until a type-3 header is found. At most four children. */
+static void
+amd_ib_children(const uint32* words, uint32 dwords,
+	int (*follow)(void*, uint64, uint32), void* cookie)
+{
+	if (words == NULL || follow == NULL || dwords < 4)
+		return;
+	uint32 i = 0;
+	uint32 followed = 0;
+	while (i + 3 < dwords && followed < 4) {
+		uint32 header = words[i];
+		if ((header >> 30) != 3u) {
+			i++;
+			continue;
+		}
+		uint32 count = (header >> 16) & 0x3fffu;
+		uint32 step = count + 2u;
+		if (step < 2u || i + step > dwords)
+			break;
+		if (((header >> 8) & 0xffu) == 0x3fu && count >= 2u) {
+			uint64 child = r5_cs_ib_va(words[i + 1u], words[i + 2u]);
+			uint32 childDw = words[i + 3u] & 0xfffffu;
+			if (child != 0 && childDw != 0 && childDw <= 65536u) {
+				if (follow(cookie, child, childDw))
+					followed++;
+			}
+		}
+		i += step;
+	}
+}
+
+
+/* VMIDs 2-15 for file trees; VMID 1 is the shared tree (r5_vmid.h). */
+static r5_vmid_mgr sFileVmids;
+static bool sFileVmidsReady = false;
+
+/* 5625U stick of 16 Nov 2026: app_server's Skia drawing needed about
+ * 254 table pages, against 256 here. 1024 is the shared tree's size
+ * (gfx9_k12.cpp sVm). Only pages in use take VRAM, from the reserve
+ * R5_VM_RESERVED_VRAM. */
+static const uint32 kFileVmPages = 1024;
+
+
+static void*
+amd_file_vm_create(uint32* pages)
+{
+	if (pages == NULL)
+		return NULL;
+	r5_vm* vm = (r5_vm*)malloc(sizeof(r5_vm));
+	if (vm == NULL)
+		return NULL;
+	r5_vm_page* table = (r5_vm_page*)malloc(sizeof(r5_vm_page) * kFileVmPages);
+	if (table == NULL) {
+		free(vm);
+		return NULL;
+	}
+	if (!amd_file_vm_init(vm, table, kFileVmPages)) {
+		free(table);
+		free(vm);
+		return NULL;
+	}
+	if (!sFileVmidsReady) {
+		r5_vmid_init_files(&sFileVmids);
+		sFileVmidsReady = true;
+	}
+	*pages = kFileVmPages;
+	return vm;
+}
+
+
+static void
+amd_file_vm_destroy(void* vm)
+{
+	if (vm == NULL)
+		return;
+	r5_vm_page* table = ((r5_vm*)vm)->pages;
+	amd_file_vm_free(vm);
+	free(table);
+	free(vm);
+}
+
+
+static uint32
+amd_vm_pages(void* vm)
+{
+	return vm != NULL ? ((r5_vm*)vm)->used : 0;
+}
+
+
+static uint32
+amd_vm_capacity(void* vm)
+{
+	return vm != NULL ? ((r5_vm*)vm)->capacity : 0;
+}
+
+
+static uint32
+amd_as_shared_id(void)
+{
+	return 1;
+}
+
+
+static uint32
+amd_as_bind(void* vm, uint32 owner, uint64 retired, uint64 tlbSeq)
+{
+	if (vm == NULL)
+		return 0;
+	int flush = 0;
+	uint32 vmid = r5_vmid_reserve(&sFileVmids, owner, retired, tlbSeq,
+		&flush);
+	if (vmid == 0)
+		return 0;
+	(void)flush;
+	amd_set_file_root(((r5_vm*)vm)->pages[0].physical);
+	amd_touch_root();
+	return vmid;
+}
+
+
+static void
+amd_as_unbind(int submitted, uint64 sequence)
+{
+	if (submitted)
+		r5_vmid_arm(&sFileVmids, sequence);
+	else
+		r5_vmid_cancel(&sFileVmids);
+	amd_set_shared_root();
+	amd_touch_root();
+}
+
+
+static void
+amd_as_release(uint32 owner, uint64 retired)
+{
+	r5_vmid_release(&sFileVmids, owner, retired);
+}
+
+
+static uint64
+amd_as_busy_until(uint32 owner)
+{
+	return r5_vmid_last_fence(&sFileVmids, owner);
+}
+
+
+/* Owners stay, so a lost file that frees its tree later releases only
+ * its own slots; every slot flushes on its next use. */
+static void
+amd_as_after_reset(void)
+{
+	if (sFileVmidsReady)
+		r5_vmid_after_reset(&sFileVmids);
+}
+
+
+/* The writeback can sit still while the MMIO read pointer moves. The
+ * room line tells those apart. The wait lines are once a boot: the
+ * packet the PFP is polling, and the dword at that address. */
+static void
+amd_room_debug(void)
+{
+	uint32 ihRptr = 0;
+	uint32 ihWptr = 0;
+	uint32 eop = 0;
+	r5_gfx9_debug_wait();
+	r5_gfx9_debug_room();
+	r5_gfx9_ih_ptrs(&ihRptr, &ihWptr);
+	r5_gfx9_ih_counts(NULL, NULL, &eop);
+	dprintf("radeon_hd: wait ih rptr %08lx wptr %08lx eop %lu\n",
+		(unsigned long)ihRptr, (unsigned long)ihWptr,
+		(unsigned long)eop);
+}
+
+
+static void
+amd_ih_counts(uint32* msi, uint32* early, uint32* eop)
+{
+	r5_gfx9_ih_counts(msi, early, eop);
+}
+
+
 /* M10 hang policy. The mode-2 reset is r5_smu12.cpp, from the kernel. */
 static int
 amd_reset_mode2(void* info)
@@ -2285,7 +2499,23 @@ r5_gpu_backend_ops gR5GpuOps = {
 	amd_drop_copies,
 	amd_file_vm_free,
 	amd_vram_alloc_raw,
-	amd_irq_counts
+	amd_irq_counts,
+	amd_log_prefix,
+	amd_va_fits,
+	amd_ib_span,
+	amd_ib_children,
+	amd_file_vm_create,
+	amd_file_vm_destroy,
+	amd_vm_pages,
+	amd_as_shared_id,
+	amd_as_bind,
+	amd_as_unbind,
+	amd_as_release,
+	amd_as_busy_until,
+	amd_as_after_reset,
+	amd_room_debug,
+	amd_ih_counts,
+	amd_vm_capacity
 };
 
 

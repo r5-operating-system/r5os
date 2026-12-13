@@ -72,6 +72,39 @@ BWebContentView::SetScale(float scale)
 
 
 status_t
+BWebContentView::AnswerControl(int64 control, bool accept)
+{
+	(void)control;
+	(void)accept;
+	return B_NOT_SUPPORTED;
+}
+
+
+status_t
+BWebContentView::UpdateScreen()
+{
+	return B_NOT_SUPPORTED;
+}
+
+
+status_t
+BWebContentView::GetScreenshot(BBitmap** bitmap)
+{
+	if (bitmap != NULL)
+		*bitmap = NULL;
+	return B_NOT_SUPPORTED;
+}
+
+
+status_t
+BWebContentView::GetConsole(BMessage* lines)
+{
+	(void)lines;
+	return B_NOT_SUPPORTED;
+}
+
+
+status_t
 aomi_engine_start(const char* engine)
 {
 	if (engine == NULL || strcmp(engine, "Servo") == 0)

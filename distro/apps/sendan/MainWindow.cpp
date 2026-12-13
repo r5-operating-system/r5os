@@ -78,6 +78,7 @@
 #include <SourceListView.h>
 #include <SummaryListView.h>
 #include <TextField.h>
+#include <TextView.h>
 #include <ToolButton.h>
 #include <WindowEffects.h>
 
@@ -663,9 +664,23 @@ MainWindow::MainWindow(const BMessage& settings)
 	scopeMenu->AddItem(fSearchAllItem = new BMenuItem(B_TRANSLATE("All mail"),
 		new BMessage(kMsgSearchScope)));
 	fSearchScope = new BMenuField("search scope", NULL, scopeMenu);
+	// One height for the field and the menu, both centred in the row (lead
+	// review of the search row, 11 Dec 2026). The compact BTextField is the
+	// height libr5ui gives a field beside a menu on a Settings page; the
+	// menu's frame is made as tall as the field's (libr5ui, #5321).
+	fSearch->SetCompact(true);
+	float frameTop, frameBottom;
+	fSearch->GetFrameInsets(NULL, &frameTop, NULL, &frameBottom);
+	r5_menu_field_set_frame_height(fSearchScope,
+		fSearch->MinSize().height - frameTop - frameBottom);
+	BAlignment centred(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_VERTICAL_CENTER);
+	fSearch->SetExplicitAlignment(centred);
+	fSearchScope->SetExplicitAlignment(
+		BAlignment(B_ALIGN_RIGHT, B_ALIGN_VERTICAL_CENTER));
+	// No inset at the sides: the field starts where the list starts and the
+	// menu ends where the list ends.
 	BGroupView* searchRow = new BGroupView(B_HORIZONTAL, roundf(6 * u));
-	searchRow->GroupLayout()->SetInsets(roundf(6 * u), roundf(5 * u),
-		roundf(6 * u), roundf(5 * u));
+	searchRow->GroupLayout()->SetInsets(0, roundf(5 * u), 0, roundf(5 * u));
 	searchRow->AddChild(fSearch);
 	searchRow->AddChild(fSearchScope);
 	fSearchSource.kind = kSourceQuery;
@@ -2185,7 +2200,19 @@ MainWindow::MessageReceived(BMessage* message)
 			_Search();
 			break;
 		case kMsgFocusSearch:
+			// From the menu, the shortcut, or the application (hey Sendan
+			// 'Sfsr'): typed text goes only to the active window.
+			Activate();
 			fSearch->MakeFocus(true);
+			fSearch->TextView()->SelectAll();
+			if (message->IsSourceWaiting()) {
+				// The answer hey prints, as for a scripting request: the
+				// window got the request and the field has the focus.
+				BMessage reply(B_REPLY);
+				reply.AddBool("result", fSearch->TextView()->IsFocus());
+				reply.AddInt32("error", B_OK);
+				message->SendReply(&reply);
+			}
 			break;
 		case kMsgMoveTo:
 		{

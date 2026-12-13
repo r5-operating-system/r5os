@@ -20,7 +20,10 @@
 #include <Catalog.h>
 #include <Clipboard.h>
 #include <ControlLook.h>
+#include <DateFormat.h>
 #include <DurationFormat.h>
+#include <File.h>
+#include <FindDirectory.h>
 #include <Font.h>
 #include <GridView.h>
 #include <GroupLayout.h>
@@ -28,6 +31,7 @@
 #include <Message.h>
 #include <MessageRunner.h>
 #include <OS.h>
+#include <Path.h>
 #include <R5Icons.h>
 #include <R5UI.h>
 #include <Roster.h>
@@ -36,6 +40,7 @@
 #include <StringFormat.h>
 #include <StringView.h>
 #include <TextControl.h>
+#include <TimeFormat.h>
 #include <Volume.h>
 #include <VolumeRoster.h>
 #include <Window.h>
@@ -59,11 +64,6 @@
 
 #undef B_TRANSLATION_CONTEXT
 #define B_TRANSLATION_CONTEXT "Settings: Information"
-
-
-#ifndef R5_OS_BUILD_DATE
-#define R5_OS_BUILD_DATE ""
-#endif
 
 
 static const uint32 kMsgCopy = 'r5cp';
@@ -430,14 +430,20 @@ running_since()
 	struct tm today;
 	localtime_r(&boot, &localTime);
 	localtime_r(&now, &today);
-	char clock[16];
-	strftime(clock, sizeof(clock), "%H:%M", &localTime);
+	// The time and date as Locale shows them, 12- or 24-hour, like the
+	// Deskbar clock (issue #5221).
+	BString clock;
+	BTimeFormat timeFormat;
+	if (timeFormat.Format(clock, boot, B_SHORT_TIME_FORMAT) != B_OK)
+		clock.Truncate(0);
 	BString text;
 	if (localTime.tm_year == today.tm_year && localTime.tm_yday == today.tm_yday)
 		text = B_TRANSLATE("Since %time% today");
 	else {
-		char day[40];
-		strftime(day, sizeof(day), "%d %b %Y", &localTime);
+		BString day;
+		BDateFormat dateFormat;
+		if (dateFormat.Format(day, boot, B_MEDIUM_DATE_FORMAT) != B_OK)
+			day.Truncate(0);
 		text = B_TRANSLATE("Since %time%, %date%");
 		text.ReplaceFirst("%date%", day);
 	}
@@ -472,10 +478,28 @@ kernel_text()
 static BString
 image_text()
 {
+	// The build date is a file the image step writes
+	// (scripts/jam-r5-raw.sh), not a define, so a build without changes
+	// does not compile this page again (#4968).
+	BString date;
+	BPath path;
+	if (find_directory(B_SYSTEM_NONPACKAGED_DATA_DIRECTORY, &path) == B_OK
+		&& path.Append("r5/build-date") == B_OK) {
+		BFile file(path.Path(), B_READ_ONLY);
+		char buffer[64];
+		ssize_t length = file.InitCheck() == B_OK
+			? file.Read(buffer, sizeof(buffer) - 1) : -1;
+		if (length > 0) {
+			buffer[length] = '\0';
+			date = buffer;
+			date.Trim();
+		}
+	}
+
 	BString text;
-	if (R5_OS_BUILD_DATE[0] != '\0') {
+	if (!date.IsEmpty()) {
 		text = B_TRANSLATE("Image built %date%");
-		text.ReplaceFirst("%date%", R5_OS_BUILD_DATE);
+		text.ReplaceFirst("%date%", date);
 	} else
 		text = B_TRANSLATE("Image built unknown");
 	return text;

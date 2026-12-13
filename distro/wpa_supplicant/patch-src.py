@@ -189,7 +189,7 @@ def main() -> None:
         "\tconst char *wifiDebug = getenv(\"WIFI_DEBUG\");\n"
         "\tif ((wifiDebug != NULL && wifiDebug[0] != '\\0'\n"
         "\t\t&& strcmp(wifiDebug, \"0\") != 0)\n"
-        "\t\t|| access(\"/boot/home/config/settings/WiFi_debug\", F_OK) == 0) {\n"
+        "\t\t|| access(\"/boot/system/settings/WiFi_debug\", F_OK) == 0) {\n"
         "\t\tfWPAParameters.wpa_debug_level = MSG_DEBUG;\n"
         "\t}\n", "syslog debug")
 
