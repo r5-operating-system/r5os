@@ -292,6 +292,12 @@ Fails to watch for: "The recovery partition is mounted" (something mounted it by
 
 22. **How the X1 finds our machine:** by its `.local` name, not a fixed address in the router (recommended was the fixed address; the `.local` path is untested from the X1).
 
+## Owner's answers (13 Dec 2026, PR #5364)
+
+23. **Recovery in the test channel:** copied only on request (`sudo r5update recovery`), never by itself; outside the test channel after every confirmed new start. A test build can reach Sign in with its network broken, and recovery is the way back then.
+24. **About R5 overview:** no card for Software update; the page is only in the list under About R5.
+25. **Product channel switch:** not on the Software update page yet.
+
 ## Built
 
 **Where it stands (11 Dec 2026).** Steps 1 to 3 are on `main` and compiled in every whole build since 8 Dec 2026 (the lead's QEMU builds w19 and w20, the Alpha 1 builds). What ran: the lead's w19 QEMU run (the transaction failed with "Name in use", fixed) and w20 (a real update of 7 packages, the old ones in `state_<date>`, the restart and "new start confirmed"; then `update_service` crashed while sending the logs, and the EFI loader step failed with "the disk of /boot is not known"; both fixed on 8 Dec 2026, CHANGELOG "fixes from the w20 QEMU run"). The lead's QEMU run of 11 Dec 2026 (below) passed the log upload, the boot counter in OVMF and a forced failed start; the loader copy has still not run. Nothing of the updater has run on the X1. The test that closes this is "QEMU test of the round trip" above; then step 5.
@@ -319,7 +325,7 @@ Three small interfaces, so the recovery child does not reach into the update ser
 | Need | Interface | Step |
 |---|---|---|
 | Start recovery after two failed starts | The boot counter's EFI variable `R5BootTry` (`docs/BOOT-TRY.md`): `r5_boot_try_next()` in `r5_boot_try.h` answers `R5_BOOT_TRY_START_RECOVERY` after two failed starts; the loader's `r5_apply_boot_try()` (`distro/kernel/src/system/boot/loader/main.cpp`) starts the fall-back state there today and is the one place to start recovery instead. C calls in `<R5Update.h>`: `r5_update_get_boot_try()`, `r5_update_arm_boot_try()`, `r5_update_confirm_boot_try()` | 2 (built) |
-| Refresh the recovery build after a confirmed start | `R5_UPDATE_REFRESH_RECOVERY` on the update service's admin port (`r5_admin_send()`), C call `r5_update_refresh_recovery()` in `<R5Update.h>`; outside the test channel the service does it by itself after every confirmed new start | 4 (built 13 Dec 2026) |
+| Refresh the recovery build after a confirmed start | `R5_UPDATE_REFRESH_RECOVERY` on the update service's admin port (`r5_admin_send()`), C call `r5_update_refresh_recovery()` in `<R5Update.h>`; outside the test channel the service does it by itself after every confirmed new start, in the test channel only on request (owner, 13 Dec 2026, answer 23) | 4 (built 13 Dec 2026) |
 | Write a build to another volume | `r5_update_install_offline()` in `<R5Update.h>` | 4 (built 13 Dec 2026) |
 
 The service answers `R5_UPDATE_GET_STATUS` and `R5_UPDATE_STARTED`, and since 13 Dec 2026 also `R5_UPDATE_INSTALL`, `R5_UPDATE_GET_HISTORY`, `R5_UPDATE_GO_BACK`, `R5_UPDATE_SET_CHANNEL` and `R5_UPDATE_REFRESH_RECOVERY` (`docs/LIBR5.md`, "Update service"). Recovery's own Restore (`RecoveryActions.cpp`, still a stub) is the next user of `r5_update_install_offline()`; it needs the R5 volume mounted read-write, which the Recovery app does not do yet.
