@@ -19,7 +19,7 @@ scripts/installer-account-guest.sh.
      desktop may start), then types the password (the desktop must start).
   3. stop: a fresh copy and disk; the guest says "stop" as soon as the
      copy has put the medium's passwd on the new disk (plus STOP_AFTER
-     seconds), while the copy runs, and the host stops QEMU at once (QMP
+     seconds) and it has run sync, while the copy runs, and the host stops QEMU at once (QMP
      quit, like a power cut). The whole install takes about 13 s with
      KVM, so the guest watches the target folder, not the clock. The host then reads
      the half-copied disk: shadow mode 600 and root's, no account without
@@ -318,7 +318,10 @@ def shadow_fields(disk, offsets):
     fields = []
     for line in text.splitlines():
         line = line.split("fssh> ")[-1]
-        match = re.match(r"([a-z_][a-z0-9_.-]*):([^:]*):", line)
+        # Only whole shadow lines (nine fields, the third a day number),
+        # never bfs_shell's own messages.
+        match = re.match(r"([a-z_][a-z0-9_.-]*):([^:]*):\d*:[^:]*:[^:]*:"
+                         r"[^:]*:[^:]*:[^:]*:[^:]*$", line)
         if match:
             fields.append((match.group(1), match.group(2)))
     return fields

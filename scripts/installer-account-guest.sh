@@ -15,9 +15,9 @@
 #            "installed".
 #   stop     (medium, with a stop-after file): the same, but says "stop"
 #            as soon as the copy has put the medium's passwd on the new
-#            disk (plus stop-after seconds, 0 by default), while the copy
-#            still runs; the host then stops QEMU at once, like a power
-#            cut. The whole install takes about 13 s in QEMU with KVM (the
+#            disk (plus stop-after seconds, 0 by default) and a sync,
+#            while the copy still runs; the host then stops QEMU at once,
+#            like a power cut. The whole install takes about 13 s in QEMU with KVM (the
 #            copy 8 s), so the guest watches the target, not the clock.
 #   installed (no live-medium marker): the new disk. Checks the shadow
 #            file, lets the host press Enter on an empty password, then
@@ -209,7 +209,12 @@ if [ -n "$stopAfter" ]; then
 		i=$((i + 1))
 	done
 	[ "$stopAfter" != 0 ] && sleep "$stopAfter"
-	late=$(logline 'Recovery\|Account\|Install: done')
+	# The case that matters is a cut after the locked shadow and the
+	# medium's passwd have reached the disk: flush them, then stop.
+	sync
+	# Only the steps after the copy (the log's "Recovery: " and
+	# "Account \"" lines), not the Erase lines that name "R5 Recovery".
+	late=$(logline '[0-9] Recovery: \|[0-9] Account "\|Install: done')
 	case "$shadowLine" in
 		*"empty passwords locked: No error"*)
 			pass "medium: shadow with empty passwords locked before the copy" ;;
@@ -223,7 +228,7 @@ if [ -n "$stopAfter" ]; then
 	else
 		pass "stop: during the copy, passwd on the new disk, no account step yet"
 	fi
-	# No sync: the host stops QEMU at once, like a power cut.
+	# The host stops QEMU at once, like a power cut.
 	say stop
 	# Only if the host did not stop: what went wrong.
 	sleep 5
