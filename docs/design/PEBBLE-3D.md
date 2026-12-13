@@ -198,7 +198,7 @@ Settings for the pebbles: about 1.8 m across, mass 1, restitution 0.9 against th
 
 ## The exception
 
-Decided by the owner on 13 Dec 2026, in these words, for "The pebble" in `AGENTS.md`: "Exception (owner, 13 Dec 2026): the 3D demo WavePebble 3D draws the pebble as a glass stone with light, shadow and motion; the mesh comes from the same generator." `docs/ICONS.md` says the same. The first proposal was:
+Decided by the owner on 13 Dec 2026. `AGENTS.md`, "The pebble", now says: "Exception (owner, 13 Dec 2026): the 3D demo WavePebble 3D draws the pebble as a glass stone with light, shadow and motion; the mesh comes from the same generator." `docs/ICONS.md` says the same. The first proposal was:
 
 > Exception (owner, 13 Dec 2026): the demo WavePebble 3D (`distro/apps/pebble3d`, `docs/design/PEBBLE-3D.md`) shows the pebble as a glass stone in 3D, with a hole for the drop, gloss, a soft shadow and movement (drifting, bouncing, throwing, spinning), and its mesh comes from the same generator (`r5-pebble-3d.json` and `R5Pebble3D.h`, checked by `--check`); this exception holds for that demo only, and everywhere else the pebble stays flat, without gloss or shadow, and only fades.
 
