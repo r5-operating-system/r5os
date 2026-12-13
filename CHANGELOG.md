@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - DiskProbe: the zoom button fits the window to the data (#2706)
+
+- Problem: Haiku ticket 17343. DiskProbe's zoom button made the window as wide as the screen, with empty space to the right of the bytes. The data view sets a maximum height (the height of its data), but no maximum width, so the window's default zoom took the full screen width.
+- Change: `ProbeWindow.cpp`, `ProbeWindow.h`, `DataView.cpp` and `DataView.h` copied to `distro/rest/src/apps/diskprobe/` (Haiku MIT header kept, R5 lines in MIT SPDX snippets). `ProbeWindow::Zoom()` limits the zoomed size to the window layout's preferred size in width (a row of bytes) and to the height of the rows of data shown (a whole block at most, through the new `DataView::GetShownSize()`), still within the window's minimum size and the screen. This covers file, device and attribute windows. Dragging the window edges works as before.
+- Check: `scripts/diskprobe-zoom-guest.sh` for `scripts/qemu-tracker-cleanup.py` zooms a 24-byte file and `libbe.so`, and checks that both stay narrower than the screen, that the small file stays low and that the big one fills most of the screen height.
+- First run (lead, round 12): the width passed (548 for both files), but the big file zoomed to only 340 high on an 800 screen. The layout's preferred height does not follow the data view, which sets its own size only while it is resized. Fixed: the height limit is the window's height plus what the data view's preferred height still lacks.
+- Second run (lead, round 13): the big file passed, but the 24-byte file also zoomed to 660 high, the height of a whole 512-byte block with two rows of data in it (shot `2706-small`). The data view's preferred size is always a whole block. Fixed: `DataView::GetShownSize()` gives the size of the rows actually shown, and the zoom uses that.
+- Tested: `ProbeWindow.cpp` passes a syntax-only compile with the Haiku cross compiler. Not built, not run in QEMU (the lead does both).
 ## 2026-12-13 - MIME: new app types and icons of a standard account reach Tracker and FileTypes at once (#5350)
 
 - **Problem:** since the per-account MIME databases (9 Dec 2026), `run_update()` in `MimeRequest.cpp` (`update_mime_info()` and `create_app_meta_mime()`, which `BApplication` does at start) built its `Database` with a NULL listener and no watcher. The change was written, but the request reached the registrar with `r5:applied` and no notices, so Tracker, FileTypes and Open with kept the old type or icon until they restarted. In the QEMU runs for #5346 all 245 `create_app_meta_mime` requests of uid 1001 arrived with zero notices.
