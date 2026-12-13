@@ -14,7 +14,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - Problem: Haiku ticket 17508. With MediaPlayer open on one workspace and a file with a saved position opened on another (Resume: ask every time), the "Resume?" question could show on the first workspace. It was an app-modal `BAlert`, and app_server shows such a window on every workspace where the app has a window.
 - Change: `Controller::RestoreState()` (`distro/rest/src/apps/mediaplayer/Controller.cpp`, MIT SPDX snippet) makes the question modal to the player window that opens the file (`B_MODAL_SUBSET_WINDOW_FEEL` with that window in its subset). It then shows only where that window is. When the calling window is hidden or not a normal window, the question stays app-modal as before.
 - Limits: if the player window is later moved to another workspace while the question is open, the question follows it, which is the same subset rule.
-- Tested: not built (lead builds). QEMU check: `scripts/mediaplayer-workspace-guest.sh` with `scripts/qemu-tracker-cleanup.py` (no sound device needed) sets Resume to ask every time, switches to workspace 2 with Alt+F2, opens a WAV with a saved position and reads the question's workspaces with hey.
+- Tested: not built (lead builds). QEMU check: `scripts/mediaplayer-workspace-guest.sh` with `scripts/qemu-tracker-cleanup.py` (no sound device needed) sets Resume to ask every time, switches to workspace 2 with `r5-effects-test workspace 1` and checks it with a new StyledEdit window, opens a WAV with a saved position and reads the question's workspaces with hey.
 
 ## 2026-12-13 - Tests: drive mouse and keys in the QEMU checks
 
