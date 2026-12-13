@@ -1218,6 +1218,11 @@ about_page_icon(const char* moduleId, float side)
 	}
 	if (strcmp(moduleId, "licenses") == 0)
 		return r5_vector_icon_bitmap(kIconScroll, sizeof(kIconScroll), side);
+	if (strcmp(moduleId, "softwareupdate") == 0) {
+		// 13 Dec 2026: Haiku's SoftwareUpdater icon, no wrench (About R5).
+		return r5_vector_icon_bitmap(kIconSoftwareUpdater,
+			sizeof(kIconSoftwareUpdater), side);
+	}
 	return NULL;
 }
 
@@ -1307,7 +1312,9 @@ SettingsWindow::_BuildSidebar()
 		fList->Collapse(section);
 	}
 
-	// Separator followed by About R5 and its three sub-pages (30 Nov 2026).
+	// Separator followed by About R5 and its sub-pages (30 Nov 2026):
+	// What's new, Credits, License info and, since 13 Dec 2026 (owner),
+	// Software update.
 	SettingsModule* about = fManager->Find("about");
 	if (about != NULL) {
 		fList->AddItem(new BAppearanceKit::BSidebarItem("", ""));
@@ -1325,10 +1332,11 @@ SettingsWindow::_BuildSidebar()
 		fList->AddItem(section);
 
 		static const char* kAboutSubPages[] = {
-			"whatsnew", "credits", "licenses"
+			"whatsnew", "credits", "licenses", "softwareupdate"
 		};
 		int32 subCount = 0;
-		for (int32 i = 2; i >= 0; i--) {
+		for (int32 i = (int32)(sizeof(kAboutSubPages)
+				/ sizeof(kAboutSubPages[0])) - 1; i >= 0; i--) {
 			SettingsModule* sub = fManager->Find(kAboutSubPages[i]);
 			if (sub == NULL)
 				continue;
@@ -1342,6 +1350,8 @@ SettingsWindow::_BuildSidebar()
 				= new BAppearanceKit::BSidebarItem(sub->Name(),
 					sub->Identifier());
 			page->SetKeywords(keywords.String());
+			if (sub->RequiresAdmin())
+				page->SetBadge(BAppearanceKit::B_SIDEBAR_BADGE_LOCKED);
 			fList->AddUnder(page, section);
 			subCount++;
 		}
