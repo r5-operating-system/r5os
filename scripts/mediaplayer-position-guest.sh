@@ -79,7 +79,7 @@ position() {
 
 MP=application/x-vnd.Haiku-MediaPlayer
 APPS=/boot/system/apps
-PR=PR2877
+PR=5412
 h=/boot/home/users/user
 
 say start
