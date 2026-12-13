@@ -125,6 +125,9 @@ fi
 if ! grep -q 'r5_futex_wait() and r5_futex_wake() in libroot' "$MESA/src/util/futex.c"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-futex.patch"
 fi
+if ! grep -q 'os_drm_neg_errno' "$MESA/src/util/os_drm.h"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-errno-sign.patch"
+fi
 
 if ! grep -q 'VK_ICD_WSI_PLATFORM_VIEW_RFIVE + 1' "$MESA/src/vulkan/wsi/wsi_common.h"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-view-surface.patch"
