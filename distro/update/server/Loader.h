@@ -9,6 +9,7 @@
 #define LOADER_H
 
 
+#include <DiskDeviceDefs.h>
 #include <String.h>
 #include <SupportDefs.h>
 
@@ -27,6 +28,12 @@
 // into place. "_changed" says whether the loader was replaced.
 status_t	update_efi_loader(const uint8* expectedSha256, bool* _changed,
 				BString& error);
+
+// The partitions of type "type" (BPartition::Type()) on the disk /boot is
+// on: their number in "count", the first "max" of them in "ids". Since 13
+// Dec 2026; the EFI loader and the recovery copy (Recovery.h) use it.
+status_t	find_boot_disk_partitions(const char* type, partition_id* ids,
+				int32 max, int32& count, BString& error);
 
 
 #endif	// LOADER_H
