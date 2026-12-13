@@ -24,9 +24,11 @@ mkdir -p "$DL"
 # packages, so a rewrite with the same bytes remade all 10 system packages
 # and the image on every build (7 Dec 2026). A real change still gets a new
 # time and is built again.
-# package_repo leaves hpkg_repo_header.reserved1 (bytes 45 to 48)
-# uninitialized, so two writes of the same repository differ only there;
-# those four bytes are not compared.
+# package_repo left hpkg_repo_header.reserved1 (bytes 45 to 48)
+# uninitialized, so two writes of the same repository differed only there;
+# those four bytes are not compared. R5's RepositoryWriterImpl.cpp sets
+# them to 0 since #4968; the skip stays while a worktree without that fix
+# can still build the old package_repo in the shared tree.
 r5_replace_if_changed() {
 	if [[ -f "$2" ]] && [[ "$(stat -c %s "$1")" == "$(stat -c %s "$2")" ]] \
 			&& cmp -l "$1" "$2" | awk '$1 < 45 || $1 > 48 { d = 1 } END { exit d }'; then
@@ -123,7 +125,9 @@ done
 rm -f "$DL/r5servo-0.8.0-1-x86_64.hpkg" "$DL/r5servo-0.8.0-2-x86_64.hpkg" \
 	"$DL/r5servo-0.8.0-3-x86_64.hpkg" "$DL/r5servo-0.8.0-4-x86_64.hpkg" \
 	"$DL/r5servo-0.8.0-5-x86_64.hpkg" "$DL/r5servo-0.8.0-6-x86_64.hpkg" \
-	"$DL/r5servo-0.8.0-7-x86_64.hpkg"
+	"$DL/r5servo-0.8.0-7-x86_64.hpkg" \
+	"$DL/r5servo-0.9.0-1-x86_64.hpkg" "$DL/r5servo-0.9.0-2-x86_64.hpkg" \
+	"$DL/r5servo-0.9.0-3-x86_64.hpkg"
 rm -f "$DL/mesa-25.3.6-1-x86_64.hpkg" "$DL/mesa-25.3.6-2-x86_64.hpkg" "$DL/mesa-25.3.6-3-x86_64.hpkg" "$DL/mesa-25.3.6-4-x86_64.hpkg" "$DL/mesa-25.3.6-5-x86_64.hpkg" "$DL/mesa-25.3.6-6-x86_64.hpkg" "$DL/mesa_zink-25.3.6-1-x86_64.hpkg" \
 	"$DL/mesa_radv-25.3.6-1-x86_64.hpkg" "$DL/mesa_radv-25.3.6-2-x86_64.hpkg" \
 	"$DL/mesa_radv-25.3.6-3-x86_64.hpkg" "$DL/mesa_radv-25.3.6-4-x86_64.hpkg" "$DL/mesa_radv-25.3.6-5-x86_64.hpkg" "$DL/mesa_radv-25.3.6-6-x86_64.hpkg" "$DL/mesa_radv-25.3.6-7-x86_64.hpkg" "$DL/mesa_radv-25.3.6-8-x86_64.hpkg" "$DL/mesa_radv-25.3.6-9-x86_64.hpkg" "$DL/mesa_radv-25.3.6-10-x86_64.hpkg" "$DL/mesa_radv-25.3.6-11-x86_64.hpkg" "$DL/mesa_radv-25.3.6-12-x86_64.hpkg" "$DL/mesa_radv-25.3.6-13-x86_64.hpkg" \
@@ -131,237 +135,14 @@ rm -f "$DL/mesa-25.3.6-1-x86_64.hpkg" "$DL/mesa-25.3.6-2-x86_64.hpkg" "$DL/mesa-
 	"$DL/libdrm-2.4.124-1-x86_64.hpkg" "$DL/libdrm-2.4.124-2-x86_64.hpkg" "$DL/libdrm-2.4.124-3-x86_64.hpkg" "$DL/libdrm-2.4.124-4-x86_64.hpkg" \
 	"$DL/libdrm-2.4.124-5-x86_64.hpkg" "$DL/libdrm-2.4.124-6-x86_64.hpkg" "$DL/libdrm-2.4.124-7-x86_64.hpkg" \
 	"$DL/mesa-25.3.6-7-x86_64.hpkg" "$DL/mesa_devel-25.3.6-1-x86_64.hpkg" "$DL/mesa_lavapipe-25.3.6-7-x86_64.hpkg" "$DL/mesa_radv-25.3.6-14-x86_64.hpkg" \
+	"$DL/mesa-26.3.2-1-x86_64.hpkg" "$DL/mesa_lavapipe-26.3.2-1-x86_64.hpkg" "$DL/mesa_radv-26.3.2-1-x86_64.hpkg" \
 	"$DL/vulkan_loader-1.4.367-2-x86_64.hpkg" "$DL/vulkan_loader-1.4.367-3-x86_64.hpkg" "$DL/vulkan_loader-1.4.367-4-x86_64.hpkg" \
 	"$DL/vulkan_tools-1.4.367-1-x86_64.hpkg" \
 	"$DL/vulkanteapot-1.0.0-1-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-2-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-3-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-4-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-5-x86_64.hpkg"
 
-python3 - "$PIN" <<'PY'
-import pathlib, re, sys
-path = pathlib.Path(sys.argv[1])
-text = path.read_text(encoding="utf-8")
-# The pin is shared build state. Another worktree may have left any Mesa,
-# libdrm or LLVM runtime: an older one (25.3.6, llvm21) or a later one.
-# Every revision becomes this branch's, up or down (#5248), before the
-# older 25.3.6 steps below look at it. Mesa 22 is handled below.
-MESA26 = (
-    (r"\tmesa-(?!22\.)[0-9][0-9.]*-[0-9]+\n", "mesa-26.3.2-1"),
-    (r"\tmesa_devel-(?!22\.)[0-9][0-9.]*-[0-9]+\n", "mesa_devel-26.3.2-1"),
-    (r"\tmesa_lavapipe-[0-9][0-9.]*-[0-9]+\n", "mesa_lavapipe-26.3.2-1"),
-    (r"\tmesa_radv-[0-9][0-9.]*-[0-9]+\n", "mesa_radv-26.3.2-1"),
-    (r"\tlibdrm-[0-9][0-9.]*-[0-9]+\n", "libdrm-2.4.134-1"),
-    (r"\tllvm[0-9]+_runtime-[0-9][0-9.]*-[0-9]+\n", "llvm23_runtime-23.1.6-1"),
-)
-def pin_mesa26(text):
-    for pattern, pinned in MESA26:
-        text = re.sub(pattern, "\t%s\n" % pinned, text)
-    return text
-text = pin_mesa26(text)
-old = (
-    "\tmesa-22.0.5-3\n"
-    "\tmesa_devel-22.0.5-3\n"
-    "\tmesa_swpipe-22.0.5-3\n"
-)
-new = (
-    "\tlibglvnd-1.7.0-1\n"
-    "\tllvm23_runtime-23.1.6-1\n"
-    "\tlibdrm-2.4.134-1\n"
-    "\tmesa-26.3.2-1\n"
-    "\tmesa_devel-26.3.2-1\n"
-    "\tmesa_lavapipe-26.3.2-1\n"
-    "\tmesa_radv-26.3.2-1\n"
-    "\tvulkan_loader-1.4.367-5\n"
-    "\tvulkan_tools-1.4.367-2\n"
-    "\tvulkanteapot-1.0.0-6\n"
-)
-if old in text:
-    text = text.replace(old, new, 1)
-elif "\tmesa-25.3.6-1\n" in text and "\tmesa_zink-25.3.6-1\n" not in text:
-    text = text.replace(
-        "\tmesa-25.3.6-1\n",
-        "\tlibdrm-2.4.124-7\n\tmesa_zink-25.3.6-1\n\tmesa_radv-25.3.6-14\n",
-        1,
-    )
-elif "\tvulkan_tools-1.4.367-2\n" not in text and "\tvulkan_tools-1.4.367-1\n" not in text:
-    anchor = "\tvulkan_loader-1.4.367-5\n"
-    if anchor not in text:
-        sys.exit("mesa pin block not found")
-    text = text.replace(anchor, anchor + "\tvulkan_tools-1.4.367-2\n", 1)
-text = text.replace("\tmesa_zink-25.3.6-1\n", "\tmesa-25.3.6-7\n")
-text = text.replace("\tmesa-25.3.6-2\n", "\tmesa-25.3.6-7\n")
-text = text.replace("\tmesa-25.3.6-3\n", "\tmesa-25.3.6-7\n")
-text = text.replace("\tmesa-25.3.6-4\n", "\tmesa-25.3.6-7\n")
-text = text.replace("\tmesa-25.3.6-5\n", "\tmesa-25.3.6-7\n")
-text = text.replace("\tmesa-25.3.6-6\n", "\tmesa-25.3.6-7\n")
-text = text.replace("\tmesa-25.3.6-1\n", "")
-# Another worktree may have pinned a newer revision in the shared tree (the
-# HaikuPorts pin is build state, not source): any revision becomes this
-# branch's, so a build never stops on what another branch left (27 Nov 2026).
-import re
-text = re.sub(r"\tmesa-25\.3\.6-(?!1\n)[0-9]+\n", "\tmesa-25.3.6-7\n", text)
-text = re.sub(r"\tmesa_lavapipe-25\.3\.6-[0-9]+\n", "\tmesa_lavapipe-25.3.6-7\n",
-    text)
-text = re.sub(r"\tmesa_radv-25\.3\.6-[0-9]+\n", "\tmesa_radv-25.3.6-14\n", text)
-text = re.sub(r"\tvulkan_loader-1\.4\.367-[0-9]+\n", "\tvulkan_loader-1.4.367-5\n",
-    text)
-if "\tmesa-25.3.6-7\n" not in text and "\tmesa-26.3.2-1\n" not in text:
-    sys.exit("mesa 25.3.6-7 missing from the pin")
-if "\tvulkanteapot-1.0.0-6\n" not in text and "\tvulkanteapot-1.0.0-5\n" not in text and "\tvulkanteapot-1.0.0-4\n" not in text and "\tvulkan_tools-1.4.367-2\n" in text:
-    text = text.replace(
-        "\tvulkan_tools-1.4.367-2\n",
-        "\tvulkan_tools-1.4.367-2\n\tvulkanteapot-1.0.0-6\n",
-        1,
-    )
-if "mesa-22.0.5-3" in text or "mesa_swpipe-22" in text:
-    sys.exit("mesa 22 still in the pin")
-text = text.replace("\tmesa_lavapipe-25.3.6-1\n", "\tmesa_lavapipe-25.3.6-7\n")
-text = text.replace("\tmesa_lavapipe-25.3.6-2\n", "\tmesa_lavapipe-25.3.6-7\n")
-text = text.replace("\tmesa_lavapipe-25.3.6-3\n", "\tmesa_lavapipe-25.3.6-7\n")
-text = text.replace("\tmesa_lavapipe-25.3.6-4\n", "\tmesa_lavapipe-25.3.6-7\n")
-text = text.replace("\tmesa_lavapipe-25.3.6-5\n", "\tmesa_lavapipe-25.3.6-7\n")
-text = text.replace("\tmesa_lavapipe-25.3.6-6\n", "\tmesa_lavapipe-25.3.6-7\n")
-text = text.replace("\tmesa_radv-25.3.6-1\n", "\tmesa_radv-25.3.6-14\n")
-text = text.replace("\tmesa_radv-25.3.6-2\n", "\tmesa_radv-25.3.6-14\n")
-text = text.replace("\tmesa_radv-25.3.6-3\n", "\tmesa_radv-25.3.6-14\n")
-text = text.replace("\tmesa_radv-25.3.6-4\n", "\tmesa_radv-25.3.6-14\n")
-text = text.replace("\tmesa_radv-25.3.6-5\n", "\tmesa_radv-25.3.6-14\n")
-text = text.replace("\tmesa_radv-25.3.6-6\n", "\tmesa_radv-25.3.6-14\n")
-text = text.replace("\tmesa_radv-25.3.6-7\n", "\tmesa_radv-25.3.6-14\n")
-text = text.replace("\tmesa_radv-25.3.6-8\n", "\tmesa_radv-25.3.6-14\n")
-text = text.replace("\tmesa_radv-25.3.6-9\n", "\tmesa_radv-25.3.6-14\n")
-text = text.replace("\tmesa_radv-25.3.6-10\n", "\tmesa_radv-25.3.6-14\n")
-text = text.replace("\tmesa_radv-25.3.6-11\n", "\tmesa_radv-25.3.6-14\n")
-text = text.replace("\tmesa_radv-25.3.6-12\n", "\tmesa_radv-25.3.6-14\n")
-text = text.replace("\tmesa_radv-25.3.6-13\n", "\tmesa_radv-25.3.6-14\n")
-# Any libdrm revision becomes this branch's (2.4.124-7: the fence page).
-text = re.sub(r"\tlibdrm-2\.4\.124-[0-9]+\n", "\tlibdrm-2.4.124-7\n", text)
-if "\tmesa_radv-25.3.6-14\n" not in text and "\tmesa_radv-26.3.2-1\n" not in text:
-    sys.exit("mesa_radv 25.3.6-14 missing from the pin")
-# Mesa 26.3.2, libdrm 2.4.134 and LLVM 23 (#5248) replace the 25.3.6 set
-# that the Mesa 22 replacement and the older steps above may have written.
-text = pin_mesa26(text)
-for pinned in ("mesa-26.3.2-1", "mesa_devel-26.3.2-1", "mesa_lavapipe-26.3.2-1",
-        "mesa_radv-26.3.2-1", "libdrm-2.4.134-1", "llvm23_runtime-23.1.6-1"):
-    if "\t%s\n" % pinned not in text:
-        sys.exit("%s missing from the pin" % pinned)
-text = text.replace("\tvulkan_loader-1.4.367-1\n", "\tvulkan_loader-1.4.367-5\n")
-text = text.replace("\tvulkan_loader-1.4.367-2\n", "\tvulkan_loader-1.4.367-5\n")
-text = text.replace("\tvulkan_loader-1.4.367-3\n", "\tvulkan_loader-1.4.367-5\n")
-text = text.replace("\tvulkan_loader-1.4.367-4\n", "\tvulkan_loader-1.4.367-5\n")
-text = text.replace("\tvulkan_tools-1.4.367-1\n", "\tvulkan_tools-1.4.367-2\n")
-text = text.replace("\tvulkanteapot-1.0.0-1\n", "\tvulkanteapot-1.0.0-6\n")
-text = text.replace("\tvulkanteapot-1.0.0-2\n", "\tvulkanteapot-1.0.0-6\n")
-text = text.replace("\tvulkanteapot-1.0.0-3\n", "\tvulkanteapot-1.0.0-6\n")
-text = text.replace("\tvulkanteapot-1.0.0-4\n", "\tvulkanteapot-1.0.0-6\n")
-text = text.replace("\tvulkanteapot-1.0.0-5\n", "\tvulkanteapot-1.0.0-6\n")
-if "\tvulkan_loader-1.4.367-5\n" not in text:
-    sys.exit("vulkan loader pin missing")
-for old in ("0.8.0-1", "0.8.0-2", "0.8.0-3", "0.8.0-4", "0.8.0-5",
-        "0.8.0-6", "0.8.0-7"):
-    text = text.replace("\tr5servo-%s\n" % old, "\tr5servo-0.9.0-1\n")
-if "\tr5servo-0.9.0-1\n" not in text:
-    text = text.replace(
-        "\tvulkanteapot-1.0.0-6\n",
-        "\tvulkanteapot-1.0.0-6\n\tr5servo-0.9.0-1\n",
-        1,
-    )
-if "\tr5servo-0.9.0-1\n" not in text:
-    sys.exit("r5servo pin missing")
-# Any older vkquake2 revision becomes this one (1.5.10-3: error dialog, frame skip, glass status).
-text = re.sub(r"\tvkquake2-1\.5\.10-[0-9]+\n", "\tvkquake2-1.5.10-3\n", text)
-if "\tvkquake2-1.5.10-3\n" not in text:
-    text = text.replace(
-        "\tvulkanteapot-1.0.0-6\n",
-        "\tvulkanteapot-1.0.0-6\n\tvkquake2-1.5.10-3\n",
-        1,
-    )
-if "\tvkquake2-1.5.10-3\n" not in text:
-    sys.exit("vkquake2 pin missing")
-# R5 SDL3 (with VK_RFIVE_view_surface) and sdl2-compat replacing HaikuPorts libsdl2/libsdl3.
-for pkg, ver in (
-    ("libsdl3", "3.4.22-1"),
-    ("libsdl3_devel", "3.4.22-1"),
-    ("libsdl2", "2.32.74-1"),
-    ("libsdl2_devel", "2.32.74-1"),
-    # R5 libarchive (distro/libarchive, #4972): the Archive Kit's formats.
-    # HaikuPorts' build-packages have no libarchive; the libarchive build
-    # feature (distro/rest/build/jam/BuildFeatures) needs it in this list.
-    ("libarchive", "3.8.11-1"),
-    ("libarchive_devel", "3.8.11-1"),
-    ("libarchive_tools", "3.8.11-1"),
-    # R5 ntfsresize (distro/ntfsresize, #5022): the installer shrinks
-    # Windows' NTFS with it. GPL-2.0-or-later, a separate program.
-    ("ntfsresize", "2026.11.30-1"),
-):
-    text = re.sub(r"\t%s-[0-9][^\n]*\n" % pkg, "\t%s-%s\n" % (pkg, ver), text)
-    if "\t%s-%s\n" % (pkg, ver) not in text:
-        text = text.replace(
-            "\tvkquake2-1.5.10-3\n",
-            "\tvkquake2-1.5.10-3\n\t%s-%s\n" % (pkg, ver),
-            1,
-        )
-    if "\t%s-%s\n" % (pkg, ver) not in text:
-        sys.exit("%s pin missing" % pkg)
-path.write_text(text, encoding="utf-8")
-print("pin updated")
-PY
-
-python3 - "$PIN" <<'PY'
-import pathlib, sys
-path = pathlib.Path(sys.argv[1])
-text = path.read_text(encoding="utf-8")
-text = text.replace("\twpa_supplicant-2.11.haiku.1-1\n",
-    "\twpa_supplicant-2.11.r5.7-1\n")
-text = text.replace("\twpa_supplicant-2.11.r5.1-1\n",
-    "\twpa_supplicant-2.11.r5.7-1\n")
-text = text.replace("\twpa_supplicant-2.11.r5.2-1\n",
-    "\twpa_supplicant-2.11.r5.7-1\n")
-text = text.replace("\twpa_supplicant-2.11.r5.3-1\n",
-    "\twpa_supplicant-2.11.r5.7-1\n")
-text = text.replace("\twpa_supplicant-2.11.r5.4-1\n",
-    "\twpa_supplicant-2.11.r5.7-1\n")
-text = text.replace("\twpa_supplicant-2.11.r5.5-1\n",
-    "\twpa_supplicant-2.11.r5.7-1\n")
-text = text.replace("\twpa_supplicant-2.11.r5.6-1\n",
-    "\twpa_supplicant-2.11.r5.7-1\n")
-text = text.replace("\twpa_supplicant-2.11.r5.7-1\n",
-    "\twpa_supplicant-2.11.r5.8-1\n")
-if "\twpa_supplicant-2.11.r5.8-1\n" not in text:
-    sys.exit("wpa_supplicant pin missing")
-path.write_text(text, encoding="utf-8")
-print("wpa_supplicant pin")
-PY
-
-python3 - "$PIN" <<'PY'
-import pathlib, re, sys
-path = pathlib.Path(sys.argv[1])
-text = path.read_text(encoding="utf-8")
-text, count = re.subn(r"\topenssl3-[^\n]+\n", "\topenssl3-3.5.9-1\n", text, count=1)
-if count != 1:
-    sys.exit("openssl3 pin not found")
-text, count = re.subn(r"\topenssl3_devel-[^\n]+\n", "\topenssl3_devel-3.5.9-1\n", text, count=1)
-if count != 1:
-    sys.exit("openssl3_devel pin not found")
-text, count = re.subn(r"\tzstd-[^\n]+\n", "\tzstd-1.5.7-1\n", text, count=1)
-if count != 1:
-    sys.exit("zstd pin not found")
-text, count = re.subn(r"\tzstd_bin-[^\n]+\n", "\tzstd_bin-1.5.7-1\n", text, count=1)
-if count != 1:
-    sys.exit("zstd_bin pin not found")
-text, count = re.subn(r"\tzstd_devel-[^\n]+\n", "\tzstd_devel-1.5.7-1\n", text, count=1)
-if count != 1:
-    sys.exit("zstd_devel pin not found")
-text, count = re.subn(r"\topenssh-[^\n]+\n", "\topenssh-10.6p2-2\n", text, count=1)
-if count != 1:
-    sys.exit("openssh pin not found")
-text, count = re.subn(r"\tlibedit-[^\n]+\n", "\tlibedit-20260512_3.1-1\n", text, count=1)
-if count != 1:
-    sys.exit("libedit pin not found")
-text, count = re.subn(r"\tlibedit_devel-[^\n]+\n", "\tlibedit_devel-20260512_3.1-1\n", text, count=1)
-if count != 1:
-    sys.exit("libedit_devel pin not found")
-path.write_text(text, encoding="utf-8")
-print("network security package pins")
-PY
+# The HaikuPorts list itself: scripts/pin-haikuports-list.sh (#4968), also
+# run by apply-overlay.sh before tree-owner.sh end.
+bash "$ROOT/scripts/pin-haikuports-list.sh" "$HAIKU"
 
 list="$(mktemp)"
 if [[ -f "$CACHE" ]]; then

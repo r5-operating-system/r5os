@@ -305,9 +305,12 @@ static void
 add_provider_info(const provider_info& info, const char* source,
 	const char* address, BMessage& servers)
 {
-	int32 imapSecurity = info.ssl_imap != 0 ? kSecuritySSL
+	// The list's "SSL" values (ProviderInfo/ReadMe): 1 SSL, 2 STARTTLS
+	// (#5175). 0, unencrypted in Haiku's list, also becomes STARTTLS:
+	// this page never sets up an unencrypted account.
+	int32 imapSecurity = info.ssl_imap == 1 ? kSecuritySSL
 		: kSecurityStartTLS;
-	int32 smtpSecurity = info.ssl_smtp != 0 ? kSecuritySSL
+	int32 smtpSecurity = info.ssl_smtp == 1 ? kSecuritySSL
 		: kSecurityStartTLS;
 	servers.AddString("source", source);
 	servers.AddString("imap host", info.imap_server);

@@ -83,4 +83,20 @@
 // On a printer folder while it is paused (int32 1).
 #define R5_PSRV_PRINTER_ATTR_PAUSED	"r5:paused"
 
+// Added 11 Dec 2026: trust on first use for ipps:// printers (issue #5272).
+
+// The fingerprint of the TLS certificate an ipps:// printer showed the first
+// time, kept by print_server (B_STRING_TYPE, SHA-256 in groups of two hex
+// digits, of the certificate as BCertificate::String() prints it).
+#define R5_PSRV_PRINTER_ATTR_CERT		"r5:cert"
+// The fingerprint of a different certificate the printer showed later
+// (B_STRING_TYPE). print_server refuses such a connection and keeps this
+// until the certificate is trusted, or until the printer shows its old one
+// again.
+#define R5_PSRV_PRINTER_ATTR_CERT_NEW	"r5:cert-new"
+// "name": R5_PSRV_PRINTER_ATTR_CERT_NEW becomes the trusted certificate.
+// Administrator. B_ENTRY_NOT_FOUND when the printer has no changed
+// certificate.
+#define R5_PSRV_TRUST_CERTIFICATE	'r5pF'
+
 #endif	// _R5_PRINT_SERVER_H

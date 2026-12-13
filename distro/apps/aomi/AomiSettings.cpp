@@ -64,6 +64,8 @@ const uint32 kMsgClearHistory = 'sClH';
 const uint32 kMsgClearSiteData = 'sClS';
 const uint32 kMsgShowDownloads = 'sDls';
 const uint32 kMsgBringUp = 'sBup';
+const uint32 kMsgScriptsFolder = 'sScF';
+const uint32 kMsgForgetHandlers = 'sFgH';
 
 const int32 kZooms[] = { 50, 67, 80, 90, 100, 110, 125, 150, 175, 200 };
 const int32 kZoomCount = 10;
@@ -91,8 +93,10 @@ const PageInfo kPages[] = {
 		B_TRANSLATE_MARK("Where the files you save from web pages go") },
 	{ "privacy", B_TRANSLATE_MARK("Privacy"),
 		B_TRANSLATE_MARK("History, private windows and what sites store") },
+	{ "content", B_TRANSLATE_MARK("Content"),
+		B_TRANSLATE_MARK("Ads and trackers, your own scripts, and links") },
 };
-const int32 kPageCount = 5;
+const int32 kPageCount = 6;
 
 
 // A label of a form row: right-aligned in the label column, on the row's
@@ -245,14 +249,18 @@ AomiSettingsWindow::AomiSettingsWindow()
 	:
 	BSettingsWindow(B_TRANSLATE("Aomi settings"), "Aomi"),
 	fFilling(false),
-	fFolderPanel(NULL)
+	fFolderPanel(NULL),
+	fBlock(NULL),
+	fScripts(NULL),
+	fForgetHandlers(NULL),
+	fHandlersNote(NULL)
 {
 	// No glass: a form is many controls, and each one paints the panel
 	// colour, which showed as a box behind every label over the blur. R5's
 	// Settings window is opaque too.
 	fOpened = fPrefs = aomi_prefs();
 	BView* pages[] = { _GeneralPage(), _SearchPage(), _AppearancePage(),
-		_DownloadsPage(), _PrivacyPage() };
+		_DownloadsPage(), _PrivacyPage(), _ContentPage() };
 	for (int32 i = 0; i < kPageCount; i++) {
 		AddPage(kPages[i].id, B_TRANSLATE_NOCOLLECT(kPages[i].label),
 			B_TRANSLATE_NOCOLLECT(kPages[i].subtitle), pages[i]);
@@ -500,6 +508,71 @@ AomiSettingsWindow::_PrivacyPage()
 }
 
 
+BView*
+AomiSettingsWindow::_ContentPage()
+{
+	fBlock = new BCheckBox("block", B_TRANSLATE("Block ads and trackers"),
+		new BMessage(kMsgChanged));
+	BGroupView* block = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
+	BLayoutBuilder::Group<>(block)
+		.SetInsets(B_USE_DEFAULT_SPACING)
+		.Add(fBlock)
+		.Add(note(B_TRANSLATE("Aomi uses the EasyList and EasyPrivacy lists "
+			"and downloads them again every few days.")));
+
+	fScripts = new BCheckBox("scripts",
+		B_TRANSLATE("Run my own scripts and styles"),
+		new BMessage(kMsgChanged));
+	BButton* folder = new BButton("scripts folder",
+		B_TRANSLATE("Open folder"), new BMessage(kMsgScriptsFolder));
+	BGroupView* scripts = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
+	BLayoutBuilder::Group<>(scripts)
+		.SetInsets(B_USE_DEFAULT_SPACING)
+		.AddGroup(B_HORIZONTAL)
+			.Add(fScripts)
+			.AddGlue()
+			.Add(folder)
+			.End()
+		.Add(note(B_TRANSLATE("Scripts (.js) and styles (.css) in this "
+			"folder run on the pages their @match lines name.")));
+
+	fForgetHandlers = new BButton("forget handlers",
+		B_TRANSLATE("Forget these sites"), new BMessage(kMsgForgetHandlers));
+	fHandlersNote = note("");
+	BGroupView* links = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
+	BLayoutBuilder::Group<>(links)
+		.SetInsets(B_USE_DEFAULT_SPACING)
+		.AddGroup(B_HORIZONTAL)
+			.Add(fForgetHandlers)
+			.AddGlue()
+			.End()
+		.Add(fHandlersNote);
+	_UpdateHandlers();
+
+	return page(box(B_TRANSLATE("Blocking"), block),
+		box(B_TRANSLATE("Your own scripts"), scripts),
+		box(B_TRANSLATE("Sites that open links"), links));
+}
+
+
+void
+AomiSettingsWindow::_UpdateHandlers()
+{
+	int32 count = aomi_handler_count();
+	fForgetHandlers->SetEnabled(count > 0);
+	BString text;
+	if (count == 0) {
+		text = B_TRANSLATE("No site opens links in Aomi.");
+	} else if (count == 1) {
+		text = B_TRANSLATE("One site opens links of a kind in Aomi.");
+	} else {
+		text.SetToFormat(B_TRANSLATE("%d sites open links of a kind in "
+			"Aomi."), (int)count);
+	}
+	fHandlersNote->SetText(text.String());
+}
+
+
 void
 AomiSettingsWindow::Revert()
 {
@@ -530,6 +603,8 @@ AomiSettingsWindow::PageIcon(const char* id, float side)
 		icon = r5_mime_icon_bitmap("application/x-vnd.Be-directory", side);
 	else if (strcmp(id, "privacy") == 0)
 		icon = r5_icon_bitmap(R5_ICON_LOCKED, side);
+	else if (strcmp(id, "content") == 0)
+		icon = r5_mime_icon_bitmap("text/x-source-code", side);
 	if (icon == NULL)
 		icon = BSettingsWindow::PageIcon(id, side);
 	return icon;
@@ -559,6 +634,8 @@ AomiSettingsWindow::_Fill()
 	mark(fZoom, zoom);
 	fFolder->SetText(fPrefs.downloadPath.String());
 	fAsk->SetValue(fPrefs.askDownload);
+	fBlock->SetValue(fPrefs.blockContent);
+	fScripts->SetValue(fPrefs.userScripts);
 	fFilling = false;
 	_UpdateButtons();
 }
@@ -580,7 +657,15 @@ AomiSettingsWindow::_Save()
 	fPrefs.zoom = zoom >= 0 && zoom < kZoomCount ? kZooms[zoom] : 100;
 	fPrefs.downloadPath = fFolder->Text();
 	fPrefs.askDownload = fAsk->Value() != 0;
+	AomiPrefs before = aomi_prefs();
+	fPrefs.blockContent = fBlock->Value() != 0;
+	fPrefs.userScripts = fScripts->Value() != 0;
 	aomi_prefs_save(fPrefs);
+	// For the whole program at once, not per window.
+	if (before.blockContent != fPrefs.blockContent)
+		aomi_content_blocker_apply(fPrefs.blockContent);
+	if (before.userScripts != fPrefs.userScripts)
+		aomi_user_scripts_apply(fPrefs.userScripts);
 	for (int32 i = 0; i < be_app->CountWindows(); i++) {
 		BWindow* window = be_app->WindowAt(i);
 		if (dynamic_cast<AomiWindow*>(window) != NULL)
@@ -602,7 +687,9 @@ AomiSettingsWindow::_UpdateButtons()
 			&& a.askDownload == b.askDownload
 			&& a.showMenuBar == b.showMenuBar
 			&& a.pageColors == b.pageColors && a.zoom == b.zoom
-			&& a.zoomText == b.zoomText;
+			&& a.zoomText == b.zoomText
+			&& a.blockContent == b.blockContent
+			&& a.userScripts == b.userScripts;
 	};
 	SetRevertEnabled(!same(fPrefs, fOpened));
 	SetDefaultsEnabled(!same(fPrefs, defaults));
@@ -620,6 +707,7 @@ AomiSettingsWindow::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
 		case kMsgBringUp:
+			_UpdateHandlers();
 			SelectPage(message->GetString("page", NULL));
 			if (IsHidden())
 				Show();
@@ -723,6 +811,22 @@ AomiSettingsWindow::MessageReceived(BMessage* message)
 		case kMsgClearSiteData:
 			aomi_site_data_clear_request();
 			_UpdateButtons();
+			break;
+		case kMsgScriptsFolder:
+		{
+			BString folder;
+			entry_ref ref;
+			if (aomi_user_scripts_folder(&folder) == B_OK
+				&& get_ref_for_path(folder.String(), &ref) == B_OK)
+				be_roster->Launch(&ref);
+			// A script added there runs on pages loaded afterwards.
+			if (fPrefs.userScripts)
+				aomi_user_scripts_apply(true);
+			break;
+		}
+		case kMsgForgetHandlers:
+			aomi_handlers_clear();
+			_UpdateHandlers();
 			break;
 		default:
 			BWindow::MessageReceived(message);

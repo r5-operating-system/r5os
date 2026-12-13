@@ -383,6 +383,7 @@ class InputServer : public BApplication {
 		void			_SetSettingsUid(uid_t uid);
 		status_t		_RestoreKeymap();
 		void			_ApplyTouchpadSettings();
+		void			_ApplyKeyboardMouseSettings();
 
 		uid_t			fSettingsUid;
 		// The touchpad settings the touchpads got last (#5195), for the

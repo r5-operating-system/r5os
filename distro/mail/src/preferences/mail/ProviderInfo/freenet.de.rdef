@@ -1,0 +1,19 @@
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// freenet's own pages "Thunderbird: E-Mail Empfang / Versand einrichten
+// ueber IMAP" and "... ueber POP3" (kundenservice.freenet.de, read 12 Dec
+// 2026): mx.freenet.de, IMAP 143 STARTTLS, POP3 110 STARTTLS, SMTP 587
+// STARTTLS with authentication (the old entry had none). The user name is
+// the full address. POP3, IMAP and SMTP have to be switched on in the
+// freenet webmail settings first. "SSL" 2 is STARTTLS (ReadMe).
+resource(1, "POP Server") "mx.freenet.de";
+resource(2, "IMAP Server") "mx.freenet.de";
+resource(3, "SMTP Server") "mx.freenet.de";
+resource(4, "POP Authentication") 0;
+resource(5, "SMTP Authentication") 1;
+resource(6, "POP SSL") 2;
+resource(7, "IMAP SSL") 2;
+resource(8, "SMTP SSL") 2;
+resource(9, "Username Pattern") 0;
+// SPDX-SnippetEnd

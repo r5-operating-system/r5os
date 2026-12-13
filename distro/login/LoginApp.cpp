@@ -2060,14 +2060,21 @@ gpu_selftest_requested()
 {
 	// The computer's driver settings (home layout, 9 Dec 2026, R5 Operating
 	// System Contributors): Haiku's parser reads the system file
-	// (reuse audit C1).
-	void* handle = load_driver_settings("radeon_hd");
-	if (handle == NULL)
-		return false;
-	bool on = get_driver_boolean_parameter(handle, "gpu_selftest", false,
-		true);
-	unload_driver_settings(handle);
-	return on;
+	// (reuse audit C1). Intel (I2b, R5 Operating System Contributors):
+	// the same switch in the intel_extreme file, which also turns on the
+	// driver's stage P.
+	const char* drivers[] = { "radeon_hd", "intel_extreme" };
+	for (size_t i = 0; i < B_COUNT_OF(drivers); i++) {
+		void* handle = load_driver_settings(drivers[i]);
+		if (handle == NULL)
+			continue;
+		bool on = get_driver_boolean_parameter(handle, "gpu_selftest", false,
+			true);
+		unload_driver_settings(handle);
+		if (on)
+			return true;
+	}
+	return false;
 }
 // SPDX-SnippetEnd
 

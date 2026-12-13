@@ -158,6 +158,9 @@ class Qmp:
                 {"type": "btn", "data": {"down": down, "button": "left"}}])
             time.sleep(0.12)
 
+    def key(self, name):
+        self.call("send-key", keys=[{"type": "qcode", "data": name}])
+
     def move(self, x, y):
         self.call("input-send-event", events=[
             {"type": "abs", "data": {"axis": "x", "value": int(x * 32767 / W)}},
@@ -222,7 +225,8 @@ def main():
     os.makedirs(stage, exist_ok=True)
     guest_path = os.environ.get("STAB_GUEST", "scripts/stability-guest.sh")
     files = os.environ.get(
-        "STAB_FILES", "tls_dtor_test libtlsdtor.so window_stress").split()
+        "STAB_FILES", "tls_dtor_test libtlsdtor.so tls_leak_test "
+        "libtlsleak_a.so libtlsleak_b.so libtlsleak_big.so window_stress").split()
     with open(os.path.join(ROOT, guest_path), newline="") as handle:
         guest = handle.read().replace("\r\n", "\n")
     with open(os.path.join(stage, "stabtest"), "w", newline="\n") as handle:
@@ -340,8 +344,10 @@ def main():
         qmp = Qmp(qmp_path)
         boot = time.time()
         started = False
-        clicks = [(120, 912, 584), (135, 640, 474), (180, 912, 584),
-                  (195, 640, 474)]
+        # Enter takes the welcome screen's default (Try R5, Next) and then
+        # Sign in without a password, like the other QEMU tests; fixed
+        # click positions broke when the welcome screen changed.
+        next_enter = boot + 30
         seen = 0
         # STAB_DEADLINE: seconds from boot for a guest script that runs
         # longer than the stress time plus 15 minutes
@@ -350,10 +356,9 @@ def main():
         while time.time() < deadline and qemu.poll() is None:
             time.sleep(0.5)
             if not started:
-                if clicks and time.time() - boot >= clicks[0][0]:
-                    _, x, y = clicks.pop(0)
-                    qmp.click(x, y)
-                    print("click", x, y)
+                if time.time() >= next_enter:
+                    qmp.key("ret")
+                    next_enter = time.time() + 15
                 if time.time() - boot > 400:
                     qmp.shot(os.path.join(out, "no-session.ppm"))
                     print("FAIL no session after 400 s")
