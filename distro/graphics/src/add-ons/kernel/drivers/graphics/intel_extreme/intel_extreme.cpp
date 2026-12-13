@@ -24,6 +24,11 @@
 #include <vesa_info.h>
 
 #include "driver.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "intel_gpu.h"
+// SPDX-SnippetEnd
 #include "power.h"
 #include "utility.h"
 
@@ -58,7 +63,8 @@ static void
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-read_settings(bool &hardwareCursor, bool &renderRing)
+read_settings(bool &hardwareCursor, bool &renderRing, bool &renderFence,
+	bool &renderKernel)
 // SPDX-SnippetEnd
 {
 	hardwareCursor = false;
@@ -66,6 +72,8 @@ read_settings(bool &hardwareCursor, bool &renderRing)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	renderRing = false;
+	renderFence = false;
+	renderKernel = false;
 // SPDX-SnippetEnd
 
 	void* settings = load_driver_settings("intel_extreme");
@@ -80,6 +88,22 @@ read_settings(bool &hardwareCursor, bool &renderRing)
 		// accelerant offers no 2D and no overlay hooks. Off by default.
 		renderRing = get_driver_boolean_parameter(settings,
 			"intel_ring", false, true);
+		// intel_fence true (I1b) wakes the render engine and lands one
+		// fence (intel_gpu_fence.cpp); it needs the engine, so it turns
+		// intel_ring on with it. Off by default.
+		renderFence = get_driver_boolean_parameter(settings,
+			"intel_fence", false, true);
+		// intel_kernel true (I2b) keeps the engine running after that
+		// fence for the R5 GPU interface (intel_gpu_r5.cpp); it needs the
+		// fence, so it turns intel_fence on with it. The render node is
+		// published only when gpu_render is true as well (driver.cpp).
+		// Off by default.
+		renderKernel = get_driver_boolean_parameter(settings,
+			"intel_kernel", false, true);
+		if (renderKernel)
+			renderFence = true;
+		if (renderFence)
+			renderRing = true;
 // SPDX-SnippetEnd
 
 		unload_driver_settings(settings);
@@ -375,7 +399,26 @@ gen8_interrupt_handler(void* data)
 		return B_UNHANDLED_INTERRUPT;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// GT banks: the render backend's, when it runs (intel_fence)
+	int32 gtHandled = B_HANDLED_INTERRUPT;
+	if (info.render_gpu != NULL
+		&& (interrupt & INTEL_GPU_GT_MASTER_BITS) != 0) {
+		gtHandled = intel_gpu_handle_gt_interrupt(*info.render_gpu,
+			interrupt);
+		interrupt &= ~INTEL_GPU_GT_MASTER_BITS;
+	}
+// SPDX-SnippetEnd
+
 	int32 handled = gen8_handle_interrupts(info, interrupt);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (gtHandled == B_INVOKE_SCHEDULER)
+		handled = B_INVOKE_SCHEDULER;
+// SPDX-SnippetEnd
 
 	gen8_enable_global_interrupts(info, true);
 	return handled;
@@ -645,6 +688,12 @@ intel_free_memory(intel_info &info, addr_t base)
 		|| base == (addr_t)info.overlay_registers)
 		return B_NOT_ALLOWED;
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (info.render_gpu != NULL && base == info.render_gpu->base)
+		return B_NOT_ALLOWED;
+// SPDX-SnippetEnd
 
 	return gGART->free_memory(info.aperture, base);
 }
@@ -708,8 +757,11 @@ intel_extreme_init(intel_info &info)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	bool renderRing;
-	read_settings(hardwareCursor, renderRing);
+	bool renderFence;
+	bool renderKernel;
+	read_settings(hardwareCursor, renderRing, renderFence, renderKernel);
 	info.legacy_ring = !renderRing;
+	info.render_gpu = NULL;
 // SPDX-SnippetEnd
 
 	// memory mapped I/O
@@ -981,6 +1033,26 @@ intel_extreme_init(intel_info &info)
 
 	init_interrupt_handler(info);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// I1b: wake the render engine and land one fence. Generation 9 only;
+	// the device table in intel_gpu_device.cpp decides the rest. A failure
+	// is logged and leaves the display as it is.
+	// I2b: with intel_kernel the engine keeps running after the fence and
+	// the R5 GPU interface takes it over.
+	if (renderFence) {
+		if (info.device_type.Generation() == 9) {
+			if (intel_gpu_fence_start(info, renderKernel) == B_OK
+				&& renderKernel)
+				intel_gpu_kernel_start(info);
+		} else {
+			ERROR("intel_fence: graphics version %d is not supported\n",
+				info.device_type.Generation());
+		}
+	}
+// SPDX-SnippetEnd
+
 	if (hasPCH) {
 		if (info.device_type.Generation() == 5) {
 			info.shared_info->fdi_link_frequency = (read32(info, FDI_PLL_BIOS_0)
@@ -1075,6 +1147,15 @@ intel_extreme_uninit(intel_info &info)
 				info.pci->device, info.pci->function);
 		}
 	}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// the interrupt handler is gone; now the R5 GPU interface and the
+	// render backend can go
+	intel_gpu_kernel_stop(info);
+	intel_gpu_fence_stop(info);
+// SPDX-SnippetEnd
 
 	gGART->unmap_aperture(info.aperture);
 

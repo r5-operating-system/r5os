@@ -2280,6 +2280,18 @@ UHCI::ControllerReset()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: Haiku, Inc. (Haiku commit 6f922c8209, ported 2026)
+// SPDX-License-Identifier: MIT
+status_t
+UHCI::NotifyPipeChange(Pipe *pipe, usb_change change)
+{
+	TRACE("pipe change %d for pipe %p\n", change, pipe);
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 /*!	Called from the finish thread after the interrupt handler observes
 	UHCI_USBSTS_HCHALT. Previously the interrupt handler just masked
 	interrupts and left the controller (and everything attached to it)

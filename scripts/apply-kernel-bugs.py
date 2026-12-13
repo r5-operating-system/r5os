@@ -79,6 +79,9 @@ def install_kernel_sources() -> None:
         # (#5261, Thunderbolt in "BIOS Assist" mode: the IRQ routing walk
         # overflowed the kernel stack)
         "headers/private/kernel/r5_pci_bus_walk.h",
+        # R5: such a bridge gets bus numbers and windows, as Linux gives it
+        # (#5274, the Thunderbolt xHCI behind it)
+        "headers/private/kernel/r5_pci_bus_number.h",
         "src/system/kernel/arch/generic/acpi_irq_routing_table.cpp",
         # R5: moving an MSI or MSI-X vector reaches the device, every vector
         # of an allocation on its own (docs/KERNEL.md, "MSI moves")
@@ -200,6 +203,14 @@ def install_kernel_sources() -> None:
         # R5: one CPUID/XCR0 read for user-space dispatch
         "headers/private/system/r5_x86_cpu.h",
         "headers/private/system/r5_pstate_info.h",
+        # R5: the futex, a wait on a memory word (docs/KERNEL.md, "Futex"):
+        # the syscalls next to the user mutexes, the libroot calls and the
+        # header. syscalls.h is in the list above.
+        "src/system/kernel/locks/user_mutex.cpp",
+        "headers/private/kernel/user_mutex.h",
+        "headers/os/kernel/R5Futex.h",
+        "src/system/libroot/os/Jamfile",
+        "src/system/libroot/os/r5_futex.c",
         # R5: FMA3/FMA4 fma and SSE4.1 roundsd/roundss
         "src/system/libroot/posix/musl/math/x86_64/Jamfile",
         "src/system/libroot/posix/musl/math/x86_64/fma.c",
@@ -885,6 +896,32 @@ def install_port_rights_test() -> None:
                 "times")
 
 
+def install_futex_test() -> None:
+    """futex_test (docs/KERNEL.md, "Futex"): the lead's check of
+    r5_futex_wait() and r5_futex_wake(), in /bin of the regular image like
+    port_rights_test."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    (HAIKU / "src/bin/futex_test").mkdir(exist_ok=True)
+    for name in ("Jamfile", "futex_test.cpp"):
+        relative = "src/bin/futex_test/" + name
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "futex_test")
+    jam = HAIKU / "src/bin/Jamfile"
+    jam_line = "SubInclude HAIKU_TOP src bin futex_test ;\n"
+    anchor = "SubInclude HAIKU_TOP src bin writembr ;\n"
+    insert_once(jam, anchor, anchor + jam_line, jam_line, "futex_test jam")
+    image = HAIKU / "build/jam/images/definitions/regular"
+    image_line = "SYSTEM_BIN += futex_test ;\n"
+    anchor = "SYSTEM_BIN += userguide quicktour welcome ;\n"
+    insert_once(image, anchor, anchor + image_line, image_line,
+        "futex_test image")
+    for path, line in ((jam, jam_line), (image, image_line)):
+        count = path.read_text(encoding="utf-8").count(line)
+        if count != 1:
+            raise SystemExit(f"{path}: {line.strip()!r} appears {count} "
+                "times")
+
+
 def main() -> int:
     install_smp_boot()
     install_kernel_sources()
@@ -902,6 +939,7 @@ def main() -> int:
     install_exfat()
     install_iommu()
     install_port_rights_test()
+    install_futex_test()
     # i2c_hid (RenkuOS b37a078925) and x86_acpi_cstates (air/OS 2c48d1ae0)
     # are listed in the native build/jam/packages/Haiku in distro/desktop.
     return 0

@@ -38,6 +38,12 @@
 // SPDX-SnippetEnd
 #include <syslog.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian (idumych)
+// SPDX-License-Identifier: MIT
+#include <vector>
+// SPDX-SnippetEnd
+
 #include <Debug.h>
 #include <debugger.h>
 #include <DirectWindow.h>
@@ -102,8 +108,10 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <pwd.h>
+#include <stdlib.h>
 
 #include <DataIO.h>
+#include <image.h>
 #include <R5Admin.h>
 #include <String.h>
 // SPDX-SnippetEnd
@@ -483,7 +491,23 @@ KeyboardFilter::Filter(BMessage* message, EventTarget** _target,
 		if (key == 0x01 && (modifiers & B_COMMAND_KEY) != 0
 			&& (modifiers & B_CONTROL_KEY) != 0
 			&& (modifiers & B_SHIFT_KEY) != 0) {
-			system("screenmode --fall-back &");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// app_server is uid 0: screenmode by its full path, without a
+			// shell or a PATH lookup, and not waited for, as "&" did
+			// (installer security audit L7, no system() in root programs).
+			BPath screenmode;
+			if (find_directory(B_SYSTEM_BIN_DIRECTORY, &screenmode) == B_OK
+				&& screenmode.Append("screenmode") == B_OK) {
+				const char* args[] = { screenmode.Path(), "--fall-back",
+					NULL };
+				thread_id thread = load_image(2, args,
+					(const char**)environ);
+				if (thread >= 0)
+					resume_thread(thread);
+			}
+// SPDX-SnippetEnd
 			return B_SKIP_MESSAGE;
 		}
 
@@ -1302,12 +1326,26 @@ Desktop::BroadcastToAllApps(int32 code)
 void
 Desktop::BroadcastToAllWindows(int32 code)
 {
-	AutoReadLocker _(fWindowLock);
-
-	for (Window* window = fAllWindows.FirstWindow(); window != NULL;
-			window = window->NextWindow(kAllWindowList)) {
-		window->ServerWindow()->PostMessage(code);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian (idumych)
+// SPDX-License-Identifier: MIT
+	// Post without holding the lock: a window thread waiting for it cannot
+	// drain its port, and a full port would block us forever.
+	std::vector<port_id> ports;
+	{
+		AutoReadLocker _(fWindowLock);
+		for (Window* window = fAllWindows.FirstWindow(); window != NULL;
+				window = window->NextWindow(kAllWindowList)) {
+			ports.push_back(window->ServerWindow()->MessagePort());
+		}
 	}
+
+	for (port_id port : ports) {
+		BPrivate::LinkSender link(port);
+		link.StartMessage(code);
+		link.Flush();
+	}
+// SPDX-SnippetEnd
 }
 
 
@@ -3998,6 +4036,19 @@ Desktop::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			break;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case AS_R5_SYSTEM_FONTS_CHANGED:
+		{
+			// a system font changed (ServerApp, #5284): every program
+			// reads the fonts again and its windows follow
+			BMessage clientMessage(B_FONTS_UPDATED);
+			BroadcastToAllClients(&clientMessage);
+			break;
+		}
+
+// SPDX-SnippetEnd
 		case AS_SET_UI_COLOR:
 		{
 			color_which which;

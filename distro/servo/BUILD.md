@@ -44,6 +44,6 @@ Because `WORK` and `CARGO_HOME` are the same directories as before, cargo reuses
 1. Change servo-haiku (a branch there, then its `main`), with `VERSION` in its `pack-r5servo.py` raised.
 2. Here: put the new commit in `servo-haiku.ref`, run `scripts/build-r5servo.sh`, check `BUILD_OK` and the printed sha256.
 3. Upload the package as a Release `r5servo-<version>` of servo-haiku (needs the owner's go), download it again and compare the hash.
-4. Put version, address and sha256 in `r5servo.sha256`, and the version in the r5servo lines of `scripts/pin-mesa-packages.sh`.
+4. Put version, address and sha256 in `r5servo.sha256`, and the version in the r5servo lines of `scripts/pin-mesa-packages.sh` and `scripts/pin-haikuports-list.sh`.
 
 Do not add `libr5servo.so` to an image list, What's new, or `distro/BUILD` by hand.

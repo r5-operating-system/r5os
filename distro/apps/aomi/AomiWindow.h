@@ -17,6 +17,7 @@
 
 
 class BFilePanel;
+class BLayoutItem;
 class BMessageRunner;
 class BTextControl;
 class BTextView;
@@ -34,6 +35,8 @@ public:
 	virtual	void				MessageReceived(BMessage* message);
 	virtual	void				MenusBeginning();
 	virtual	void				WindowActivated(bool active);
+	virtual	void				FrameMoved(BPoint position);
+	virtual	void				ScreenChanged(BRect frame, color_space mode);
 
 			void				OpenURL(const char* url, bool newTab);
 			void				HandleEngine(BMessage* message, int32 tab);
@@ -85,6 +88,10 @@ private:
 				// again when the network comes back.
 				bool				failed;
 				bool				zoomApplied;
+				// Opened by a page (window.open()): the only kind of tab
+				// whose page may move or resize the window, when it is the
+				// window's only tab.
+				bool				openedByPage;
 			};
 
 			void				_BuildMenu();
@@ -95,12 +102,25 @@ private:
 			void				_Close(int32 index);
 			void				_Load(const char* url);
 			void				_ApplyChrome();
+			bool				_IsInternalPage(int32 index,
+									const BString& url) const;
 			void				_Title();
 			void				_OpenLock();
 			void				_Log(const char* text);
 			void				_ApplyLook(int32 index);
 			void				_RetryFailed();
 			void				_OpenExternal(const char* url);
+			void				_AskProtocolHandler(BMessage* message,
+									int32 tab);
+			void				_PageMovesWindow(BMessage* message,
+									int32 tab);
+			void				_ToggleConsole();
+			void				_FillConsole();
+			void				_AddConsoleLine(int32 level,
+									const char* text);
+			void				_SaveScreenshot();
+			void				_WriteScreenshot(BMessage* message);
+			void				_UpdateScreens();
 			void				_Download(const char* url, const char* shown);
 			bool				_IsLastBrowserWindow() const;
 			static BRect		_Frame();
@@ -122,6 +142,11 @@ private:
 			BMessageRunner*		fRetry;
 			BMessageRunner*		fRetryPoll;
 			BFilePanel*			fDownloadPanel;
+			// The console panel under the page (View > Show console).
+			BTextView*			fConsoleText;
+			BLayoutItem*		fConsoleItem;
+			BFilePanel*			fShotPanel;
+			BBitmap*			fShot;
 };
 
 

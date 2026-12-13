@@ -1,0 +1,22 @@
+Haiku is not a KMS platform, so Mesa skips dep_libdrm. haiku-libdrm-dep.patch
+looks libdrm up for RADV. ANV needs it too: intel_ioctl() calls drmIoctl on
+Haiku (haiku-anv-intel-ioctl.patch), and the common Vulkan runtime's drm
+syncobj helpers come from libdrm, as for RADV. Applies after
+haiku-libdrm-dep.patch.
+
+diff --git a/meson.build b/meson.build
+--- a/meson.build
++++ b/meson.build
+@@ -800,10 +800,10 @@ endif
+ allow_fallback_for_libdrm = get_option('allow-fallback-for').contains('libdrm')
+ 
+ with_gallium_drisw_kms = false
+-if system_has_kms_drm or with_amd_vk
++if system_has_kms_drm or with_amd_vk or with_intel_vk
+   dep_libdrm = dependency(
+     'libdrm', version : '>=' + _drm_ver,
+-    required : with_dri2 or with_dri or with_gbm or with_amd_vk,
++    required : with_dri2 or with_dri or with_gbm or with_amd_vk or with_intel_vk,
+     allow_fallback: allow_fallback_for_libdrm,
+     default_options : {
+       'auto_features' : 'disabled',
