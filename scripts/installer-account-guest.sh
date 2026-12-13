@@ -42,6 +42,14 @@ if [ "$(id -u)" != 0 ]; then
 	exit 0
 fi
 login=$(cat "$dir/login" 2> /dev/null)
+# Once per start: a second launch of this job (seen in the stop run of
+# 13 Dec, during the copy) only says so and leaves; it must not end the
+# run with its own "done". Each image copy starts once, and the install
+# leaves system/cache/tmp (/tmp) empty on the new disk.
+if ! mkdir /tmp/trtest-installer.lock 2> /dev/null; then
+	note "second start of the guest ignored (pid $$, parent $PPID)"
+	exit 0
+fi
 say start
 
 # Each folder's mode, owner and group, as "<octal> <uid> <gid>".
