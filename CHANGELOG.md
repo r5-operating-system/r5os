@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Command line: trash puts a symbolic link in the Trash (#3374)
+
+- **Problem:** `trash` on a symbolic link failed with "No such file or directory" when the link pointed into another volume, such as a link in the home folder to `/boot/system/bin/shutdown` (Haiku ticket #19019). `trash` took the volume from `dev_for_path()`, which follows the link, so it looked for a Trash on the read-only package volume.
+- **What changed:** `src/bin/trash.cpp` is copied to `distro/kernel/src/bin/` with the original MIT header. `trash()` now takes the volume from the entry ref of the path itself (`get_ref_for_path()`, which does not follow the last link), so the link goes into the Trash of the volume it lives on. The ref is fetched once at the start and reused for the original path. `scripts/apply-kernel-bugs.py` copies the file into the tree.
+- **Limits:** Not compiled, not run in QEMU in this change.
+- **To check in Terminal:** `ln -s /boot/system/bin/shutdown ~/shutdown-link`, then `trash ~/shutdown-link` prints no error, `trash --list` shows `~/shutdown-link`, and `untrash --all` (on an otherwise empty Trash) puts the link back (`ls -l ~/shutdown-link` still points to `/boot/system/bin/shutdown`). `trash` on an ordinary file still works.
+
 ## 2026-12-13 - Graphics: VulkanTeapot draws faster, Vulkan windows present without waiting, and the screen's retrace on AMD comes from the panel
 
 - **Problem:** VulkanTeapot showed about 315 fps on RADV on the reference laptop, while GLTeapot through Zink on the same GPU reached about 2200 FPS. Desk research (`generated/TEAPOT-FPS.md` in the research session): the 315 was the title counter of the default mode, which has no swapchain. Each frame it drew off-screen, waited for the queue to go idle, printed a self-test line, copied the picture a second time into a VRAM buffer nobody read, and swapped red and blue with four single-byte reads per pixel from the first host-coherent memory type (GTT write-combined on RADV, uncached for CPU reads). `--window` asked for FIFO only and kept one frame in flight. Separately, radeon_hd never published a retrace semaphore (the hook is commented out in Haiku's accelerant), so the compositor and the WSI's FIFO wait paced themselves by a 60 Hz clock: the 13 Dec boot logged `compose paced by the clock: no retrace (Operation not supported)`.
