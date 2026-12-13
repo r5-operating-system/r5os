@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Dark mode: SoundRecorder's slider thumbs follow the theme (#5339)
+
+- **Problem:** since #5211 SoundRecorder's track and volume sliders draw their grooves in the system colours, but the three thumbs (the start and end handles of the track slider, the volume knob) were still the original light gray pictures, so in dark mode they stood out as light blocks.
+- **What changed:** `DrawingTidbits` has a small `ThemedBitmap`. In light mode it draws the original `B_CMAP8` picture with the same call as before, so light mode is unchanged. In dark mode it draws a `B_RGBA32` copy (made once, and again when the panel colour changes) in which every gray of the picture becomes a tint of the panel colour: the light panel gray (216) becomes the panel colour, lighter grays go up to `B_LIGHTEN_2_TINT` for white, darker ones down to `B_DARKEN_4_TINT` for black, the same tints as the groove. The transparent pixels stay transparent (`B_OP_ALPHA`). The picture is not redrawn by hand, and `BControlLook::DrawSliderThumb()` was not used because its thumb has another shape and would change light mode. `TrackSlider` and `VolumeSlider` draw their thumbs through it; `VolumeSlider.h` is copied into `distro/rest`.
+- **Limits:** the small end-cap pictures at both ends of the grooves still have their light bevel, and the green fill and gray track of both sliders keep their fixed colours (as in #5211). Not seen on screen: in QEMU SoundRecorder stops with "Cannot find default audio hardware", so it needs a machine or VM with audio.
+- **Tested:** not built and not run (the lead builds). `scripts/check-pr-policy.py` run.
+
 ## 2026-12-13 - Packages: "pkgman update <package>" shows why it cannot update (#3125)
 
 - **Problem:** Haiku ticket 18419. When the newest version of a named package could not be installed because of a conflict (the ticket: koder 0.6.0 needs a newer scintilla that clashes with an installed package), `pkgman update koder` only said "Nothing to do.". `pkgman install koder` after an uninstall showed the problem and offered solutions. libsolv's update job may keep the installed version when the best one is not installable, and it does so without a problem.
