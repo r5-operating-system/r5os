@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Tests: the input QEMU checks no longer test the team monitor's fonts
+
+- **Problem:** the 5371 step of `scripts/haiku-fixes-input-guest.sh` changed the plain font on the Fonts page and expected the team monitor to grow. The team monitor belongs to input_server (uid 0) and is shown on desktop 0, the secure screen, which has its own fonts; a person's font change reaches only that person's desktop.
+- **What changed:** the owner chose on 13 Dec 2026 that the team monitor keeps the secure screen's fonts, like Sign in, and #5371 was closed. The 5371 step and its unused Settings and input_server signatures are gone from the script.
+- **Limits:** none for the other checks; they are unchanged.
+- **Tested:** `sh -n` only; the lead runs the QEMU checks.
+
 ## 2026-12-13 - Keyboard: holding Caps Lock or Num Lock switches it once (#3402)
 
 - Problem: Haiku ticket 19127. Holding Caps Lock or Num Lock switched it on and off with every key repeat, and the keyboard light and Keymap's picture flickered with it.
