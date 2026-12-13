@@ -14,6 +14,28 @@
 #include <Bitmap.h>
 #include <ControlLook.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "GPUUsage.h"
+
+
+// The GPU bar sits left of the CPU bar, half as wide, and only in the row
+// of a team that has the GPU open (docs/design/GPU-SENSORS.md, decision
+// 18).
+static const float kGPUBarWidth = kBarWidth / 2;
+
+
+static BRect
+gpu_bar_rect(BRect barRect, const BFont& font)
+{
+	BRect rect(barRect);
+	rect.right = barRect.left - ceilf(font.Size() / 2);
+	rect.left = rect.right - kGPUBarWidth;
+	return rect;
+}
+// SPDX-SnippetEnd
+
 
 TeamBarMenuItem::TeamBarMenuItem(BMenu* menu, BMessage* kill_team, team_id team,
 	BBitmap* icon, bool deleteIcon)
@@ -47,6 +69,11 @@ TeamBarMenuItem::Init()
 	fKernel = -1;
 	fGrenze1 = -1;
 	fGrenze2 = -1;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fGPU = -1;
+// SPDX-SnippetEnd
 }
 
 
@@ -173,7 +200,60 @@ TeamBarMenuItem::DrawBar(bool force)
 	menu->SetHighColor(highColor);
 	fGrenze1 = grenze1;
 	fGrenze2 = grenze2;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_DrawGPUBar();
+// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+TeamBarMenuItem::_DrawGPUBar()
+{
+	if (fGPU < 0)
+		return;
+
+	BMenu* menu = Menu();
+	rgb_color highColor = menu->HighColor();
+	const bool selected = IsSelected();
+
+	BFont font;
+	menu->GetFont(&font);
+	BRect frame = Frame();
+	frame = gpu_bar_rect(bar_rect(frame, &font), font);
+
+	menu->SetHighColor(selected ? gFrameColorSelected : gFrameColor);
+	menu->StrokeRect(frame);
+
+	frame.InsetBy(1, 1);
+	BRect used = frame;
+	used.right = frame.left + (frame.right - frame.left) * fGPU;
+	if (used.right > frame.right)
+		used.right = frame.right;
+
+	if (used.left < used.right) {
+		rgb_color accent = ui_color(B_CONTROL_HIGHLIGHT_COLOR);
+		menu->SetHighColor(selected ? tint_color(accent, B_DARKEN_1_TINT)
+			: accent);
+		menu->FillRect(used);
+	}
+
+	BRect rest = frame;
+	rest.left = used.right;
+	if (rest.left < rest.right) {
+		menu->SetHighColor(selected ? gBarBackColorSelected : gBarBackColor);
+		menu->FillRect(rest);
+	}
+
+	menu->SetHighColor(highColor);
+}
+// SPDX-SnippetEnd
+
 
 
 void
@@ -182,6 +262,13 @@ TeamBarMenuItem::GetContentSize(float* width, float* height)
 	IconMenuItem::GetContentSize(width, height);
 	if (width != NULL)
 		*width += 40 + kBarWidth;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (width != NULL)
+		*width += kGPUBarWidth + ceilf(be_plain_font->Size() / 2);
+// SPDX-SnippetEnd
+
 }
 
 
@@ -214,6 +301,17 @@ TeamBarMenuItem::BarUpdate()
 
 		fLastTime = now;
 		fTeamUsageInfo = usage;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		double gpu = gpu_team_load(fTeamID);
+		bool gpuChanged = (gpu < 0) != (fGPU < 0);
+		fGPU = gpu;
+		if (gpuChanged && Menu() != NULL) {
+			// The bar comes or goes with the team's GPU file.
+			Menu()->Invalidate(Frame());
+		}
+// SPDX-SnippetEnd
 		DrawBar(false);
 	} else
 		fKernel = -1;
