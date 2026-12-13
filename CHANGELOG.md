@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Aomi: nos.nl gets IntersectionObserver; page console lines in the log (r5servo 0.9.0-2)
+
+- **Problem:** nos.nl showed its own error page ("Deze pagina werkt helaas niet"): the page throws `IntersectionObserver is not defined`, which Servo 0.9.0 keeps off as experimental. Script errors were hard to find: Aomi's stderr only said "Error evaluating script".
+- **What changed:** servo-haiku commit `dead3c9` (r5-operating-system/servo-haiku#3), pinned in `distro/servo/servo-haiku.ref`, package version 0.9.0-2: `dom_intersection_observer_enabled` on; every page console line, also an uncaught script error ("Error at <file>:<line>:<column> <message>"), goes to stderr as `[console <level>] ...` (WebView delegate, and a `ServoDelegate` for lines without a WebView). `R5_EV_CONSOLE` to Aomi is unchanged.
+- **Limits:** the other experimental features servoshell turns on stay off until the owner decides. The tweakers.net consent dialog is not fixed yet; its console errors are needed first.
+- **Tested:** not built, not run. The lead builds r5servo 0.9.0-2.
+
 ## 2026-12-13 - Aomi: Wikipedia's icons draw again; CSS mask-image works (#5291)
 
 - **Problem:** in Aomi on Servo 0.9.0 the small interface icons on Wikipedia (languages, contents, toolbar) were solid black squares. Cause: Servo 0.9.0 has no CSS masking (servo/servo#41579). `layout.css.masking.enabled` is off in `stylo_static_prefs`, so `mask-image` did not parse, and layout had no mask code. Wikipedia's Vector 2022 skin gives `.vector-icon` a dark `background-color` and the per-icon `mask-image` without an `@supports` fallback, so the whole box showed. Not caused by R5's renderer.
