@@ -28,8 +28,10 @@ value() {
 }
 page_value() {
 	# what a control on the Tracker page shows (1 checked, 0 not)
+	# hey prints  "result" (B_INT32_TYPE) : 1 (0x00000001); the first line
+	# ("Reply BMessage(B_REPLY):") has a colon too, so look for "result"
 	hey $S get Value of View $1 of Window 0 2> /dev/null \
-		| grep -o -m1 ": *[0-9-]*" | tr -d ': '
+		| grep -i -m1 '"result"' | sed 's/.*) *: *\(-*[0-9]*\).*/\1/'
 }
 window_button() {
 	# the Settings window's Revert ('r5sr') or Defaults ('r5sd')
@@ -155,24 +157,31 @@ shot page-volume-icons
 
 # the Tracker preferences program opens the page too (Settings on Home
 # first, so the page shown proves it)
+# page_value is empty on Home (no such view) and a number on the page
 hey -s $S r5sh of Window 0 > /dev/null 2>&1
-sleep 2
+sleep 3
+say "prefs before (want empty): page box $(page_value ShowFileExtensions)"
 open application/x-vnd.Haiku-TrackerPreferences > /dev/null 2>&1 \
 	|| say "no TrackerPreferences program"
 sleep 6
+say "prefs after (want 0 or 1): page box $(page_value ShowFileExtensions)"
 shot prefs-program
 
-# an Open panel of another program: a Word file in the home folder
-echo test > "$(finddir B_USER_DIRECTORY)/PanelTest.docx"
+# an Open panel of another program: a Word file in the home folder, at
+# the top of the list (folders not first for this step, "AAA" first)
+PANEL="$(finddir B_USER_DIRECTORY)/AAA PanelTest.docx"
+echo test > "$PANEL"
 settype -t application/vnd.openxmlformats-officedocument.wordprocessingml.document \
-	"$(finddir B_USER_DIRECTORY)/PanelTest.docx"
+	"$PANEL"
+hey -s $T R5ts with "SortFolderNamesFirst=bool(false)" > /dev/null 2>&1
 /boot/system/apps/StyledEdit > /dev/null 2>&1 &
 sleep 5
-say "act openpanel: Alt+O in StyledEdit, the panel shows the home folder (PanelTest, no .docx)"
+say "act openpanel: Alt+O in StyledEdit, the panel shows the home folder (AAA PanelTest at the top, no .docx)"
 sleep 12
 shot open-panel
 say "act closepanel: Escape, then close StyledEdit"
 sleep 6
+hey -s $T R5ts with "SortFolderNamesFirst=bool(true)" > /dev/null 2>&1
 
 # rename with the extension hidden: the host types after this line
 hey -s $T set Active of Window ExtTest to true > /dev/null 2>&1
@@ -185,6 +194,8 @@ shot renamed
 # the extension cache: the host drops docx from the Word type here (and
 # adds it back after the next shot); Report and the long name must show
 # .docx within a few seconds
+# who changes the type matters: an account's own database (MULTIUSER.md)
+say "cache: this script runs as $(id -u) $(id -un); run the type change as the same account"
 say "act cache-drop"
 sleep 10
 shot cache-dropped

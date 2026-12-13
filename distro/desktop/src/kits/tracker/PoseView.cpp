@@ -72,6 +72,8 @@ All rights reserved.
 // SPDX-License-Identifier: MIT
 #include <MessageQueue.h>
 #include <MessageRunner.h>
+// TEMPORARY (#4984, lead run W): remove before merge.
+#include <syslog.h>
 // SPDX-SnippetEnd
 #include <NodeMonitor.h>
 #include <Path.h>
@@ -2714,6 +2716,9 @@ BPoseView::MessageReceived(BMessage* message)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 		case kFileExtensionsRefresh:
+			// TEMPORARY (#4984, lead run W): remove before merge.
+			syslog(LOG_INFO, "r5-ext-debug: refresh view %p target %s", this,
+				TargetModel() != NULL ? TargetModel()->Name() : "(none)");
 			if (TargetModel() != NULL)
 				Refresh();
 			break;
@@ -6915,6 +6920,13 @@ BPoseView::NoticeMetaMimeChanged(const BMessage* message)
 	int32 change;
 	if (message->FindInt32("be:which", &change) != B_OK)
 		return true;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// TEMPORARY (#4984, lead run W): remove before merge.
+	syslog(LOG_INFO, "r5-ext-debug: mime notice view %p which=0x%" B_PRIx32,
+		this, change);
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -6928,6 +6940,9 @@ BPoseView::NoticeMetaMimeChanged(const BMessage* message)
 		const char* changedType = NULL;
 		message->FindString("be:type", &changedType);
 		NameAttributeText::FileExtensionsChanged(changedType);
+		// TEMPORARY (#4984, lead run W): remove before merge.
+		syslog(LOG_INFO, "r5-ext-debug: notice view %p which=0x%" B_PRIx32
+			" type=%s", this, change, changedType != NULL ? changedType : "(none)");
 
 		bool shown = false;
 		if (!TrackerSettings().ShowFileExtensions()) {
@@ -6939,6 +6954,9 @@ BPoseView::NoticeMetaMimeChanged(const BMessage* message)
 					|| strcasecmp(model->MimeType(), changedType) == 0);
 			}
 		}
+		// TEMPORARY (#4984, lead run W): remove before merge.
+		syslog(LOG_INFO, "r5-ext-debug: view %p shown=%d hidden-setting=%d",
+			this, (int)shown, (int)!TrackerSettings().ShowFileExtensions());
 		BLooper* looper = Looper();
 		if (shown && looper != NULL && looper->MessageQueue()->FindMessage(
 				kFileExtensionsRefresh, 0) == NULL) {
