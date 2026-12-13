@@ -180,7 +180,8 @@ Volume::Volume(BLooper* looper)
 // SPDX-License-Identifier: MIT
 	,
 	fPackagesState(kPackagesNotRead),
-	fDeferredLocationInfoRequests(4)
+	fDeferredLocationInfoRequests(4),
+	fFirstBootTransaction(NULL)
 // SPDX-SnippetEnd
 {
 	looper->AddHandler(this);
@@ -193,6 +194,12 @@ Volume::~Volume()
 		// needed for error case in InitPackages()
 
 	_SetLatestState(NULL, true);
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	delete fFirstBootTransaction;
+// SPDX-SnippetEnd
 
 	delete[] fPackagesDirectories;
 	delete fPackageFileManager;
@@ -418,18 +425,25 @@ Volume::InitPackages(Listener* listener)
 			}
 			transaction.SetFirstBootProcessing(true);
 
-			// Queue up the transaction as a BMessage for processing a bit
-			// later, once the package daemon has finished initialising.
-			BMessage commitMessage(B_MESSAGE_COMMIT_TRANSACTION);
-			error = transaction.Archive(&commitMessage);
-			if (error != B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Keep the transaction for Root, which commits it in a job once
+			// the packages are read (#5395). It used to be posted to the
+			// looper as B_MESSAGE_COMMIT_TRANSACTION, which R5 refuses
+			// there: transactions come only over the admin port.
+			BMessage* commitMessage
+				= new(std::nothrow) BMessage(B_MESSAGE_COMMIT_TRANSACTION);
+			if (commitMessage == NULL)
+				RETURN_ERROR(B_NO_MEMORY);
+			error = transaction.Archive(commitMessage);
+			if (error != B_OK) {
+				delete commitMessage;
 				RETURN_ERROR(error);
-			BLooper *myLooper = Looper() ;
-			if (myLooper == NULL)
-				RETURN_ERROR(B_NOT_INITIALIZED);
-			error = myLooper->PostMessage(&commitMessage);
-			if (error != B_OK)
-				RETURN_ERROR(error);
+			}
+			delete fFirstBootTransaction;
+			fFirstBootTransaction = commitMessage;
+// SPDX-SnippetEnd
 		}
 	}
 
@@ -782,6 +796,34 @@ Volume::DeferLocationInfoRequest(BMessage* message)
 	if (!fDeferredLocationInfoRequests.AddItem(message))
 		delete message;
 			// the requester gets B_NO_REPLY
+}
+
+
+/*!	Commits the first boot transaction InitPackages() made (#5395): the
+	packages an installer left get their first boot setup and their
+	post-install scripts run. Nobody waits for a reply; the result is
+	logged.
+*/
+void
+Volume::CommitFirstBootTransaction()
+{
+	BMessage* message = fFirstBootTransaction;
+	fFirstBootTransaction = NULL;
+	if (message == NULL)
+		return;
+	ObjectDeleter<BMessage> messageDeleter(message);
+
+	BCommitTransactionResult result;
+	PackageSet dummy;
+	_CommitTransaction(message, NULL, dummy, dummy, result);
+	if (result.Error() == B_TRANSACTION_OK) {
+		INFORM("Volume::CommitFirstBootTransaction(): first boot processing "
+			"of \"%s\" done\n", fPath.String());
+	} else {
+		ERROR("Volume::CommitFirstBootTransaction(): first boot processing "
+			"of \"%s\" failed: %s\n", fPath.String(),
+			result.FullErrorMessage().String());
+	}
 }
 // SPDX-SnippetEnd
 
