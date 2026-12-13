@@ -89,6 +89,47 @@ answer() {
 }
 quit_app() { hh "$1" quit > /dev/null 2>&1; sleep 2; }
 activate() { hh "$1" set Active of Window "${2:-0}" to true > /dev/null 2>&1; sleep 1; }
+# win_of SIGNATURE VIEWNAME: the index of the window that has that view.
+# Run 1: "Window 0" was not the document window in StyledEdit, FileTypes or
+# Backgrounds ("Cannot find view"), so no window is taken by its index.
+win_of() {
+	c=$(windows "$1"); i=0
+	while [ "$i" -lt "$c" ]; do
+		hh -s "$1" get Frame of View "$2" of Window $i > /dev/null 2>&1 \
+			&& { echo $i; return 0; }
+		i=$((i + 1))
+	done
+	return 1
+}
+# dump_windows SIGNATURE LABEL: every window's title, whether it is hidden
+# and the names of its top views, in the notes
+dump_windows() {
+	c=$(windows "$1"); i=0
+	while [ "$i" -lt "$c" ]; do
+		t=$(hh -o "$1" get Title of Window $i 2>&1 | head -1)
+		hd=$(hh -o "$1" get Hidden of Window $i 2>&1 | head -1)
+		k=$(hh -o "$1" count View of Window $i 2>&1 | head -1)
+		case "$k" in ''|*[!0-9]*) k=0;; esac
+		names=""; j=0
+		while [ $j -lt "$k" ] && [ $j -lt 12 ]; do
+			names="$names [$(hh -o "$1" get InternalName of View $j of \
+				Window $i 2>&1 | head -1)]"
+			j=$((j + 1))
+		done
+		note "$2 window $i '$t' hidden=$hd views:$names"
+		i=$((i + 1))
+	done
+}
+# window_like SIGNATURE TEXT: the first window whose title contains TEXT
+window_like() {
+	c=$(windows "$1"); i=0
+	while [ "$i" -lt "$c" ]; do
+		t=$(hh -o "$1" get Title of Window $i 2> /dev/null | head -1)
+		case "$t" in *"$2"*) echo $i; return 0;; esac
+		i=$((i + 1))
+	done
+	return 1
+}
 # view_at SIGNATURE WINDOW NAME: "left top right bottom" of the named view
 # on the screen. The views are walked by index from the window's top view,
 # adding up the frames (each is in its parent's coordinates).
@@ -206,24 +247,28 @@ quit_app $FT
 cp $APPS/StyledEdit $h/se-test
 $PREFS/FileTypes $h/se-test > /dev/null 2>&1 &
 sleep 8
-note "5380 windows: $(windows $FT), title '$(hh -o $FT get Title of Window 0)'"
+dump_windows $FT 5380
+fw=$(win_of $FT "short description") || fw=0
+# File is the first menu and Save its first item; by index, not by label
+note "5380 window $fw, first menu item: '$(hh -o $FT get Label of MenuItem 0 of \
+	Menu 0 of MenuBar of Window $fw 2>&1 | head -1)'"
 saved() {
-	hh -o $FT get Enabled of MenuItem Save of Menu File of MenuBar of \
-		Window 0 2> /dev/null | head -1
+	hh -o $FT get Enabled of MenuItem 0 of Menu 0 of MenuBar of \
+		Window $fw 2> /dev/null | head -1
 }
 e0=$(saved)
-hh $FT set Value of View "short description" of Window 0 to "R5 check" \
+hh $FT set Value of View "short description" of Window $fw to "R5 check" \
 	> /dev/null 2>&1
 sleep 1
 e1=$(saved)
-activate $FT
+activate $FT $fw
 say "keys alt s"
 sleep 3
 e2=$(saved)
-hh $FT set Value of View "version minor" of Window 0 to "7 " > /dev/null 2>&1
+hh $FT set Value of View "version minor" of Window $fw to "7 " > /dev/null 2>&1
 sleep 1
 e3=$(saved)
-activate $FT
+activate $FT $fw
 say "keys alt s"
 sleep 3
 note "5380 Save enabled: start $e0, typed $e1, after Alt+S $e2, minor typed $e3"
@@ -234,7 +279,7 @@ note "5380 Save enabled: start $e0, typed $e1, after Alt+S $e2, minor typed $e3"
 	|| fail 5380 "after Alt+S Save is '$e2'"
 [ "$e3" = true ] && pass 5380 "Save is enabled while the minor version changes" \
 	|| fail 5380 "after the minor version Save is '$e3'"
-activate $FT
+activate $FT $fw
 say "keys alt w"
 sleep 3
 if window $FT "Save request" > /dev/null; then
@@ -247,8 +292,9 @@ fi
 quit_app $FT
 $PREFS/FileTypes $h/se-test > /dev/null 2>&1 &
 sleep 8
-d=$(hh -o $FT get Value of View "short description" of Window 0)
-m=$(hh -o $FT get Value of View "version minor" of Window 0)
+fw=$(win_of $FT "short description") || fw=0
+d=$(hh -o $FT get Value of View "short description" of Window $fw)
+m=$(hh -o $FT get Value of View "version minor" of Window $fw)
 note "5380 reopened: short description '$d', minor '$m'"
 [ "$d" = "R5 check" ] && pass 5380 "the short description was saved" \
 	|| fail 5380 "short description after reopening: '$d'"
@@ -271,12 +317,14 @@ sleep 3
 shot 5381-center
 # Placement > Manual as the menu does it: the item marked (X and Y are
 # only filled while Manual is marked), then invoked
-pm="Menu 0 of View _mc_mb_ of View placement of Window 0"
+dump_windows $BG 5381
+bw=$(win_of $BG BackgroundsView) || bw=0
+pm="Menu 0 of View _mc_mb_ of View placement of Window $bw"
 hh $BG set Mark of MenuItem Manual of $pm to true > /dev/null 2>&1
 hh $BG do MenuItem Manual of $pm > /dev/null 2>&1
 sleep 2
-x=$(hh -o $BG get Value of View X: of Window 0)
-y=$(hh -o $BG get Value of View Y: of Window 0)
+x=$(hh -o $BG get Value of View X: of Window $bw)
+y=$(hh -o $BG get Value of View Y: of Window $bw)
 set -- $(screenmode 2> /dev/null | sed -n 's/.*[Rr]esolution: *\([0-9]*\)[ x]*\([0-9]*\).*/\1 \2/p')
 note "5381 X '$x' Y '$y', screen '$1 $2'"
 if [ -n "$2" ]; then
@@ -301,16 +349,20 @@ $APPS/StyledEdit $h/trtest-drop.txt > /dev/null 2>&1 &
 quit_app $CM
 $APPS/CharacterMap > /dev/null 2>&1 &
 sleep 8
-hh $CM set Frame of Window 0 to "BRect(40,120,560,560)" > /dev/null 2>&1
-hh $SE set Frame of Window 0 to "BRect(620,120,900,400)" > /dev/null 2>&1
+dump_windows $SE 5385
+dump_windows $CM 5385
+cw=$(win_of $CM characters) || cw=0
+sw=$(win_of $SE textview) || sw=0
+hh $CM set Frame of Window $cw to "BRect(40,120,560,560)" > /dev/null 2>&1
+hh $SE set Frame of Window $sw to "BRect(620,120,900,400)" > /dev/null 2>&1
 sleep 2
-cv=$(view_at $CM 0 characters)
-sf=$(frame $SE Window 0)
+cv=$(view_at $CM $cw characters)
+sf=$(frame $SE Window $sw)
 note "5385 character view $cv, StyledEdit $sf"
 if [ -n "$cv" ] && [ -n "$sf" ]; then
 	set -- $cv; px=$(($1 + 14)); py=$(($2 + 12))
 	set -- $sf; sx=$((($1 + $3) / 2)); sy=$((($2 + $4) / 2))
-	activate $CM
+	activate $CM $cw
 	say "down $px $py"
 	sleep 1
 	glide $px $py $px 80 6           # straight up, out of the window
@@ -319,7 +371,7 @@ if [ -n "$cv" ] && [ -n "$sf" ]; then
 	sleep 1
 	say "up $sx $sy"
 	sleep 3
-	n=$(hh -o $SE count Text of View textview of Window 0)
+	n=$(hh -o $SE count Text of View textview of Window $sw)
 	shot 5385-dropped
 	[ "${n:-0}" -gt 0 ] 2> /dev/null \
 		&& pass 5385 "the upward drag dropped a character in StyledEdit ($n bytes)" \
@@ -337,11 +389,12 @@ quit_app $SE
 quit_app $MP
 $APPS/MediaPlayer $wav > /dev/null 2>&1 &
 sleep 8
-hh $MP set Frame of Window 0 to "BRect(600,150,1000,450)" > /dev/null 2>&1
+dump_windows $MP 5386
+mw=$(win_of $MP "seek slider") || mw=0
+hh $MP set Frame of Window $mw to "BRect(600,150,1000,450)" > /dev/null 2>&1
 sleep 2
-mw=$(window $MP "trtest.wav") || mw=0
 sk=$(view_at $MP $mw "seek slider")
-cv=$(view_at $CM 0 characters)
+cv=$(view_at $CM $cw characters)
 note "5386 seek slider $sk, characters $cv"
 if [ -n "$sk" ] && [ -n "$cv" ]; then
 	set -- $sk; kx=$(($1 + ($3 - $1) / 3)); ky=$((($2 + $4) / 2))
@@ -352,8 +405,16 @@ if [ -n "$sk" ] && [ -n "$cv" ]; then
 	say "move $kx $ky"; sleep 3
 	hover=$(visible $MP)
 	shot 5386-hover
-	say "move $kx $((ky - 120))"; sleep 3
-	activate $CM
+	# away, and wait until the hover tool tip is gone again (run 1: the
+	# count was still 2 from the hover when the drag began)
+	say "move $kx $((ky - 120))"
+	k=0
+	while [ $k -lt 15 ] && [ "$(visible $MP)" -gt "$base" ]; do
+		sleep 1; k=$((k + 1))
+	done
+	rest=$(visible $MP)
+	note "5386 after the hover, back to $rest shown windows in $k s"
+	activate $CM $cw
 	say "down $px $py"
 	sleep 1
 	glide $px $py $((px + 40)) $((py + 40)) 3
@@ -364,11 +425,13 @@ if [ -n "$sk" ] && [ -n "$cv" ]; then
 	glide $kx $ky $px $((py + 60)) 8
 	say "up $px $((py + 60))"
 	sleep 2
-	note "5386 shown MediaPlayer windows: $base at rest, $hover hovering, $drag during the drag"
+	note "5386 shown MediaPlayer windows: $base at rest, $hover hovering, $rest before the drag, $drag during the drag"
 	[ "$hover" -gt "$base" ] \
 		&& info 5386 "hovering shows the tool tip ($base to $hover windows)" \
 		|| info 5386 "no tool tip window seen when hovering ($base, $hover): see shot 5386-hover"
-	[ "$drag" -le "$base" ] \
+	[ "$rest" -gt "$base" ] \
+		&& info 5386 "the hover tool tip did not close in 15 s; see shot 5386-drag-hover"
+	[ "$drag" -le "$rest" ] \
 		&& pass 5386 "no time tool tip while a drag is over the seek bar" \
 		|| fail 5386 "a tool tip shows during the drag ($base to $drag windows)"
 else
@@ -390,18 +453,23 @@ tm_width() {
 	[ -n "$3" ] && echo $(($3 - $1)) || echo 0
 }
 w1=$(tm_width 5371-team-monitor-before)
+say "keys ctrl alt delete"; sleep 4
+dump_windows $IS 5371
+say "key esc"; sleep 2
 quit_app $AP
 $PREFS/Appearance > /dev/null 2>&1 &
 sleep 8
-old=$(hh -o $AP get Value of View "font size" of View plain of Window 0)
+dump_windows $AP 5371
+aw=$(win_of $AP plain) || aw=0
+old=$(hh -o $AP get Value of View "font size" of View plain of Window $aw)
 note "5371 plain font size before: '$old'"
 case "$old" in ''|*[!0-9]*) old=12;; esac
-hh $AP set Value of View "font size" of View plain of Window 0 to 18 > /dev/null 2>&1
-hh $AP 'size' View plain of Window 0 > /dev/null 2>&1
+hh $AP set Value of View "font size" of View plain of Window $aw to 18 > /dev/null 2>&1
+hh $AP 'size' View plain of Window $aw > /dev/null 2>&1
 sleep 4
 w2=$(tm_width 5371-team-monitor-18)
-hh $AP set Value of View "font size" of View plain of Window 0 to $old > /dev/null 2>&1
-hh $AP 'size' View plain of Window 0 > /dev/null 2>&1
+hh $AP set Value of View "font size" of View plain of Window $aw to $old > /dev/null 2>&1
+hh $AP 'size' View plain of Window $aw > /dev/null 2>&1
 sleep 4
 w3=$(tm_width 5371-team-monitor-back)
 quit_app $AP
@@ -421,22 +489,27 @@ fi
 quit_app $IN
 $PREFS/Input > /dev/null 2>&1 &
 sleep 8
+dump_windows $IN 5388
+iw=$(win_of $IN focus_mode) || iw=0
 mode() {
-	hh -o $IN get Value of View focus_mode of Window 0 2> /dev/null | head -1
+	hh -o $IN get Value of View focus_mode of Window $iw 2> /dev/null | head -1
 }
 m0=$(mode)
 hh $IN do MenuItem "Focus follows mouse" of Menu 0 of View _mc_mb_ of View \
-	focus_mode of Window 0 > /dev/null 2>&1
+	focus_mode of Window $iw > /dev/null 2>&1
 sleep 2
 m1=$(mode)
 note "5388 focus mode value: $m0 before, $m1 after"
 shot 5388-input
-open /boot/system > /dev/null 2>&1
+# two folders of our own, so the titles are known
+mkdir -p $h/trtest-ffm-a $h/trtest-ffm-b
+open $h/trtest-ffm-a > /dev/null 2>&1
 sleep 3
-open $h > /dev/null 2>&1
+open $h/trtest-ffm-b > /dev/null 2>&1
 sleep 4
-a=$(window $TR system); b=$(window $TR user)
-note "5388 Tracker windows: system $a, user $b"
+a=$(window_like $TR trtest-ffm-a); b=$(window_like $TR trtest-ffm-b)
+note "5388 Tracker windows: a $a, b $b"
+[ -z "$a$b" ] && dump_windows $TR 5388
 if [ -n "$a" ] && [ -n "$b" ]; then
 	hh $TR set Frame of Window $a to "BRect(60,120,360,320)" > /dev/null 2>&1
 	hh $TR set Frame of Window $b to "BRect(420,120,900,520)" > /dev/null 2>&1
@@ -451,7 +524,7 @@ if [ -n "$a" ] && [ -n "$b" ]; then
 	set -- $sz
 	if [ -n "$8" ]; then
 		pw=$(($3 * 256 + $4)); ph=$(($7 * 256 + $8))
-		note "5388 screenshot -w: $pw x $ph (system window 301 wide, user 481)"
+		note "5388 screenshot -w: $pw x $ph (window a 301 wide, b 481)"
 		[ $pw -gt 400 ] && pass 5388 "screenshot -w took the window under the pointer ($pw x $ph)" \
 			|| fail 5388 "screenshot -w took the clicked window ($pw x $ph)"
 	else
@@ -466,7 +539,7 @@ hh $TR quit Window "$a" > /dev/null 2>&1
 # back to the mode from before: the options are 0 (click to focus and
 # raise), -1 (click to focus), 1 (focus follows mouse), in that order
 case "$m0" in -1) k=1;; 1) k=2;; *) k=0;; esac
-hh $IN do MenuItem $k of Menu 0 of View _mc_mb_ of View focus_mode of Window 0 \
+hh $IN do MenuItem $k of Menu 0 of View _mc_mb_ of View focus_mode of Window $iw \
 	> /dev/null 2>&1
 note "5388 focus mode back: $(mode)"
 quit_app $IN
