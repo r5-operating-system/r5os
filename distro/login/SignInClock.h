@@ -10,6 +10,7 @@
 #define SIGN_IN_CLOCK_H
 
 
+#include <DataIO.h>
 #include <String.h>
 
 #include <sys/types.h>
@@ -21,11 +22,11 @@ class BTimeFormat;
 
 class SignInClock {
 public:
-	// "settingsFolder" holds "Locale settings": the computer's own (uid 0's
-	// B_USER_SETTINGS_DIRECTORY) on Sign in, the locked account's
-	// "<home>/config/settings" on the lock screen. The file is read again
-	// when it changes, so a Locale change shows without a restart.
-								SignInClock(const char* settingsFolder);
+	// Reads "config/settings/Locale settings" under "home": the locked
+	// account's home on the lock screen, NULL for the computer's own (uid
+	// 0's home) on Sign in, "" for none (the defaults). The file is read
+	// again when it changes, so a Locale change shows without a restart.
+								SignInClock(const char* home);
 								~SignInClock();
 
 			void				Format(BString& text, time_t when);
@@ -33,12 +34,11 @@ public:
 private:
 			void				_Reload();
 
-			BString				fFolder;
+			BString				fHome;
+			bool				fOwn;
 			BTimeFormat*		fFormat;
 			bool				fLoaded;
-			time_t				fModified;
-			off_t				fSize;
-			ino_t				fNode;
+			BMallocIO			fLast;
 };
 
 
