@@ -196,6 +196,8 @@ def install_kernel_sources() -> None:
         "src/bin/Jamfile",
         # R5: about: opens About R5 in Settings (issue #4720)
         "src/bin/urlwrapper.cpp",
+        # R5: trash puts a symbolic link itself in the Trash (issue #3374)
+        "src/bin/trash.cpp",
         # R5: heap pool count from the CPU count, adaptive heap mutexes
         "src/system/libroot/posix/malloc/openbsd/malloc.c",
         "src/system/libroot/posix/malloc/openbsd/wrapper.c",

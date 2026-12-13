@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Command line: trash puts a symbolic link in the Trash (#3374)
+
+- **Problem:** `trash` on a symbolic link failed with "No such file or directory" when the link pointed into another volume, such as a link in the home folder to `/boot/system/bin/shutdown` (Haiku ticket #19042). `trash` took the volume from `dev_for_path()`, which follows the link, so it looked for a Trash on the read-only package volume.
+- **What changed:** `src/bin/trash.cpp` is copied to `distro/kernel/src/bin/` with the original MIT header. `trash()` now takes the volume from the entry ref of the path itself (`get_ref_for_path()`, which does not follow the last link), so the link goes into the Trash of the volume it lives on. The ref is fetched once at the start and reused for the original path. `scripts/apply-kernel-bugs.py` copies the file into the tree.
+- **Limits:** Not compiled, not run in QEMU in this change.
+- **To check in Terminal:** `ln -s /boot/system/bin/shutdown ~/shutdown-link`, then `trash ~/shutdown-link` prints no error, `trash --list` shows `~/shutdown-link`, and `untrash --all` (on an otherwise empty Trash) puts the link back (`ls -l ~/shutdown-link` still points to `/boot/system/bin/shutdown`). `trash` on an ordinary file still works.
+
 ## 2026-12-13 - libroot: setlocale takes back the mixed locale it returns (#3345)
 
 - **Problem:** when the categories have different locales, `setlocale(LC_ALL, NULL)` returns `LC_COLLATE=...;LC_CTYPE=...;LC_MESSAGES=...;LC_MONETARY=...;LC_NUMERIC=...;LC_TIME=...`. POSIX says that string must restore the locale, but `setlocale(LC_ALL, thatString)` returned NULL (Haiku ticket #18980). A program that saves the locale, switches, and switches back lost its mixed locale; bash printed "cannot change locale" for such an `LC_ALL`.
