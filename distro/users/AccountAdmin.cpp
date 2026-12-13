@@ -2298,6 +2298,81 @@ signed_in_name(BString& name)
 }
 
 
+// Issue #5390: removes the home folder of an account that is being deleted.
+// The account's programs are stopped first: one that is still ending (a
+// shell in a Terminal, a sudo) can write a file while the folder is emptied,
+// and then the folder is not empty. The folder is emptied without following
+// a link or leaving its volume, like the guest wipe, a few times, and the
+// names that stay are written to the syslog. A home of another person is
+// left alone.
+static status_t
+remove_account_home(const char* home, uid_t uid)
+{
+	struct stat st;
+	if (lstat(home, &st) != 0)
+		return errno == ENOENT ? B_OK : errno;
+	if (!S_ISDIR(st.st_mode)) {
+		syslog(LOG_ERR, "Login: not removing %s (not a folder)", home);
+		return B_NOT_ALLOWED;
+	}
+	if (st.st_uid != uid && st.st_uid != 0) {
+		syslog(LOG_ERR, "Login: not removing %s (owner uid %d)", home,
+			(int)st.st_uid);
+		return B_NOT_ALLOWED;
+	}
+
+	status_t status = B_OK;
+	for (int32 attempt = 1; attempt <= 3; attempt++) {
+		kill_guest_teams(uid);
+		int fd = open(home, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+		if (fd < 0)
+			return errno == ENOENT ? B_OK : errno;
+		struct stat fdStat;
+		if (fstat(fd, &fdStat) != 0 || fdStat.st_ino != st.st_ino
+			|| fdStat.st_dev != st.st_dev) {
+			close(fd);
+			return B_NOT_ALLOWED;
+		}
+		status = remove_dir_contents_nofollow(fd, fdStat.st_dev);
+		if (rmdir(home) == 0 || errno == ENOENT) {
+			close(fd);
+			return B_OK;
+		}
+		if (status == B_OK)
+			status = errno;
+		syslog(LOG_WARNING, "Login: removing %s, try %d: %s", home,
+			(int)attempt, strerror(status));
+		int listFd = dup(fd);
+		DIR* dir = listFd >= 0 ? fdopendir(listFd) : NULL;
+		if (dir == NULL && listFd >= 0)
+			close(listFd);
+		int32 count = 0;
+		while (dir != NULL && count < 8) {
+			struct dirent* entry = readdir(dir);
+			if (entry == NULL)
+				break;
+			if (strcmp(entry->d_name, ".") == 0
+				|| strcmp(entry->d_name, "..") == 0)
+				continue;
+			struct stat left;
+			if (fstatat(fd, entry->d_name, &left, AT_SYMLINK_NOFOLLOW) == 0) {
+				syslog(LOG_WARNING, "Login: left in %s: %s (mode %o, uid %d, "
+					"%s volume)", home, entry->d_name, (unsigned)left.st_mode,
+					(int)left.st_uid,
+					left.st_dev == fdStat.st_dev ? "same" : "another");
+			}
+			count++;
+		}
+		if (dir != NULL)
+			closedir(dir);
+		close(fd);
+		if (attempt < 3)
+			snooze(1000000);
+	}
+	return status;
+}
+
+
 static bool
 is_signed_in_name(const char* name)
 {
@@ -2311,7 +2386,20 @@ is_signed_in_name(const char* name)
 static status_t
 delete_account(const char* name, bool deleteFiles, BString& error)
 {
-	struct passwd* pwd = getpwnam(name);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// getpwnam_r() (#5390): getpwnam() returns libroot's one static entry,
+	// and admin_count() below walks getpwent() through the same entry, so
+	// afterwards it held the last account in the passwd file, and the home
+	// and uid taken from it were someone else's.
+	struct passwd entry;
+	struct passwd* pwd = NULL;
+	char buffer[1024];
+	if (name == NULL
+		|| getpwnam_r(name, &entry, buffer, sizeof(buffer), &pwd) != 0)
+		pwd = NULL;
+	// SPDX-SnippetEnd
 	if (pwd == NULL || !is_listed_account(pwd)) {
 		error = B_TRANSLATE("That account was not found.");
 		return ENOENT;
@@ -2337,6 +2425,29 @@ delete_account(const char* name, bool deleteFiles, BString& error)
 	if (pwd->pw_dir != NULL)
 		home = pwd->pw_dir;
 
+	uid_t uid = pwd->pw_uid;
+	syslog(LOG_INFO, "Login: deleting account %s (uid %d, home %s, files %s)",
+		pwd->pw_name, (int)uid, home.String(), deleteFiles ? "too" : "kept");
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Never the shared folder (10 Dec 2026), never /boot/home itself.
+	// The files go first (#5390): when they cannot all be deleted, the
+	// account stays, so deleting it again can finish the job.
+	if (deleteFiles && home != kHome
+		&& r5_admin_is_account_home(home.String())) {
+		if (remove_account_home(home.String(), uid) != B_OK) {
+			error = B_TRANSLATE("The account's files could not all be "
+				"deleted, so the account was kept. Try again.");
+			return B_ERROR;
+		}
+	} else if (deleteFiles) {
+		syslog(LOG_WARNING, "Login: not removing %s (not an account home)",
+			home.String());
+	}
+	// SPDX-SnippetEnd
+
 	char* argv[] = {
 		const_cast<char*>("/bin/userdel"),
 		const_cast<char*>(name),
@@ -2344,26 +2455,6 @@ delete_account(const char* name, bool deleteFiles, BString& error)
 	};
 	if (run_argv(argv, error) != B_OK)
 		return B_ERROR;
-
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	// Never the shared folder (10 Dec 2026), never /boot/home itself.
-	if (deleteFiles && home != kHome
-		&& r5_admin_is_account_home(home.String())) {
-	// SPDX-SnippetEnd
-		char* rmArgv[] = {
-			const_cast<char*>("/bin/rm"),
-			const_cast<char*>("-rf"),
-			const_cast<char*>(home.String()),
-			NULL
-		};
-		if (run_argv(rmArgv, error) != B_OK) {
-			error = B_TRANSLATE("The account was removed, but its files could not be "
-				"deleted.");
-			return B_ERROR;
-		}
-	}
 	return B_OK;
 }
 
@@ -3344,8 +3435,8 @@ save_machine_clock(const BMessage* request)
 }
 
 
-status_t
-handle_admin_message(BMessage* request, BMessage& reply)
+static status_t
+handle_admin_message_fields(BMessage* request, BMessage& reply)
 {
 	reply.MakeEmpty();
 	if (request == NULL)
@@ -3736,6 +3827,22 @@ handle_admin_message(BMessage* request, BMessage& reply)
 	if (status != B_OK && error.Length() > 0)
 		reply.AddString("text", error.String());
 	reply.AddInt32("error", status == B_OK ? B_OK : status);
+	return status;
+}
+
+
+/*!	#4702: the passwords of an admin request (create, change, unlock) are
+	wiped as soon as it is handled, on every path; the message itself lives
+	on in Login (uid 0) until its sender's reply is sent and it is freed.
+*/
+status_t
+handle_admin_message(BMessage* request, BMessage& reply)
+{
+	status_t status = handle_admin_message_fields(request, reply);
+	if (request != NULL) {
+		BSecurityKit::BSecureBuffer::WipeMessageField(*request, "password");
+		BSecurityKit::BSecureBuffer::WipeMessageField(*request, "current");
+	}
 	return status;
 }
 
