@@ -912,7 +912,8 @@ def _fixed(value: float, places: int = 2) -> str:
     return text
 
 
-def pebble_3d_json() -> str:
+def _pebble_3d_mesh():
+    """The front face of the stone: (rim, vertices, triangles, outline, wave)."""
     rings = PEBBLE_PATHS["r5-full"]
     if len(rings) != 2:
         raise SystemExit("r5-full must be the pebble and the wave")
@@ -997,6 +998,11 @@ def pebble_3d_json() -> str:
             triangles += [index(polygon[0]), index(polygon[k + 1]), index(polygon[k])]
 
     vertices = rim_vertices + inner_vertices
+    return rim, vertices, triangles, outline, wave
+
+
+def pebble_3d_json() -> str:
+    rim, vertices, triangles, outline, wave = _pebble_3d_mesh()
 
     def points(values: list[tuple[float, float]]) -> str:
         return "[" + ", ".join(f"[{_fixed(x)}, {_fixed(y)}]"
@@ -1035,6 +1041,174 @@ def pebble_3d_json() -> str:
         "",
     ]
     return "\n".join(lines)
+
+
+PEBBLE_3D_HEADER = (
+    ROOT / "distro" / "desktop" / "headers" / "private" / "interface" / "R5Pebble3D.h"
+)
+# The header's body starts at this line. Its hash and the JSON's hash stand
+# in the comment above it; scripts/check-pr-policy.py compares both, so a
+# header edited by hand fails a pull request.
+PEBBLE_3D_BODY_START = "#ifndef _R5_PEBBLE_3D_H\n"
+
+
+def pebble_3d_header(json_text: str) -> str:
+    """The stone for the app WavePebble 3D: the same mesh as the JSON, as C
+    arrays, and the two calls that build the closed stone and its colour."""
+    rim, vertices, triangles, _, _ = _pebble_3d_mesh()
+    if len(vertices) > 65535:
+        raise SystemExit("the stone has too many vertices for uint16 indices")
+    vertex_rows = []
+    for start in range(0, len(vertices), 4):
+        vertex_rows.append("\t" + " ".join(
+            f"{{{_fixed(x)}f, {_fixed(y)}f, {_fixed(h)}f}},"
+            for x, y, h in vertices[start : start + 4]))
+    triangle_rows = []
+    for start in range(0, len(triangles), 24):
+        chunk = triangles[start : start + 24]
+        triangle_rows.append("\t" + " ".join(
+            f"{{{chunk[k]}, {chunk[k + 1]}, {chunk[k + 2]}}},"
+            for k in range(0, len(chunk), 3)))
+    stop_rows = [
+        f"\t{{{_fixed(offset)}f, {_fixed(r / 255.0, 4)}f, "
+        f"{_fixed(g / 255.0, 4)}f, {_fixed(b / 255.0, 4)}f}},"
+        for offset, (r, g, b) in BRAND_STOPS
+    ]
+    body = (
+        PEBBLE_3D_BODY_START
+        + "#define _R5_PEBBLE_3D_H\n"
+        "\n"
+        "\n"
+        "#include <SupportDefs.h>\n"
+        "\n"
+        "\n"
+        "// The front face of the stone. Lengths in SVG units (0 to 100, y down);\n"
+        "// the third value is the height towards the viewer. The first\n"
+        "// kR5Pebble3DRim vertices lie on the outline or on the edge of the hole,\n"
+        "// at height 0, and the back face shares them.\n"
+        f"static const int32 kR5Pebble3DRim = {rim};\n"
+        f"static const int32 kR5Pebble3DFrontVertexCount = {len(vertices)};\n"
+        f"static const int32 kR5Pebble3DFrontTriangleCount = {len(triangles) // 3};\n"
+        "\n"
+        "static const float kR5Pebble3DFrontVertices[][3] = {\n"
+        + "\n".join(vertex_rows)
+        + "\n};\n"
+        "\n"
+        "// Three vertex indices per triangle. Seen from the front with y pointing\n"
+        "// up, each one turns counter-clockwise.\n"
+        "static const uint16 kR5Pebble3DFrontTriangles[][3] = {\n"
+        + "\n".join(triangle_rows)
+        + "\n};\n"
+        "\n"
+        "// The colours of the flat pebble: a diagonal gradient from (12, 12) to\n"
+        "// (88, 88) in SVG units, through these stops: offset, then red, green and\n"
+        "// blue from 0 to 1 (sRGB).\n"
+        f"static const int32 kR5Pebble3DBrandStopCount = {len(BRAND_STOPS)};\n"
+        "static const float kR5Pebble3DBrandStops[][4] = {\n"
+        + "\n".join(stop_rows)
+        + "\n};\n"
+        "\n"
+        "\n"
+        "// The closed stone: the front face, and the back face mirrored, which\n"
+        "// shares the rim (docs/design/PEBBLE-3D.md, \"The mesh file\").\n"
+        "static inline int32\n"
+        "r5_pebble_3d_vertex_count()\n"
+        "{\n"
+        "\treturn 2 * kR5Pebble3DFrontVertexCount - kR5Pebble3DRim;\n"
+        "}\n"
+        "\n"
+        "\n"
+        "static inline int32\n"
+        "r5_pebble_3d_triangle_count()\n"
+        "{\n"
+        "\treturn 2 * kR5Pebble3DFrontTriangleCount;\n"
+        "}\n"
+        "\n"
+        "\n"
+        "// Writes the closed stone into xyz (r5_pebble_3d_vertex_count() points)\n"
+        "// and triangles (r5_pebble_3d_triangle_count() of them). The points are\n"
+        "// in SVG units with the centre of the pebble, (50, 50), at 0, y pointing\n"
+        "// up and z towards the viewer. Seen from outside, every triangle turns\n"
+        "// counter-clockwise.\n"
+        "static inline void\n"
+        "r5_pebble_3d_build(float (*xyz)[3], uint32 (*triangles)[3])\n"
+        "{\n"
+        "\tconst int32 front = kR5Pebble3DFrontVertexCount;\n"
+        "\tconst int32 rim = kR5Pebble3DRim;\n"
+        "\tfor (int32 i = 0; i < front; i++) {\n"
+        "\t\tconst float* vertex = kR5Pebble3DFrontVertices[i];\n"
+        "\t\txyz[i][0] = vertex[0] - 50.0f;\n"
+        "\t\txyz[i][1] = 50.0f - vertex[1];\n"
+        "\t\txyz[i][2] = vertex[2];\n"
+        "\t\tif (i >= rim) {\n"
+        "\t\t\txyz[front + i - rim][0] = xyz[i][0];\n"
+        "\t\t\txyz[front + i - rim][1] = xyz[i][1];\n"
+        "\t\t\txyz[front + i - rim][2] = -vertex[2];\n"
+        "\t\t}\n"
+        "\t}\n"
+        "\tconst int32 count = kR5Pebble3DFrontTriangleCount;\n"
+        "\tfor (int32 t = 0; t < count; t++) {\n"
+        "\t\tuint32 back[3];\n"
+        "\t\tfor (int32 k = 0; k < 3; k++) {\n"
+        "\t\t\tuint32 index = kR5Pebble3DFrontTriangles[t][k];\n"
+        "\t\t\ttriangles[t][k] = index;\n"
+        "\t\t\tback[k] = (int32)index < rim ? index : front + index - rim;\n"
+        "\t\t}\n"
+        "\t\ttriangles[count + t][0] = back[0];\n"
+        "\t\ttriangles[count + t][1] = back[2];\n"
+        "\t\ttriangles[count + t][2] = back[1];\n"
+        "\t}\n"
+        "}\n"
+        "\n"
+        "\n"
+        "// The colour of the flat pebble at a point of r5_pebble_3d_build(), as\n"
+        "// sRGB from 0 to 1.\n"
+        "static inline void\n"
+        "r5_pebble_3d_color(const float xyz[3], float rgb[3])\n"
+        "{\n"
+        "\t// Back to SVG units (y down), then along the diagonal.\n"
+        "\tfloat x = xyz[0] + 50.0f;\n"
+        "\tfloat y = 50.0f - xyz[1];\n"
+        "\tfloat t = ((x - 12.0f) + (y - 12.0f)) / 152.0f;\n"
+        "\tif (t < 0.0f)\n"
+        "\t\tt = 0.0f;\n"
+        "\tif (t > 1.0f)\n"
+        "\t\tt = 1.0f;\n"
+        "\tconst int32 last = kR5Pebble3DBrandStopCount - 1;\n"
+        "\tfor (int32 k = 1; k <= last; k++) {\n"
+        "\t\tconst float* low = kR5Pebble3DBrandStops[k - 1];\n"
+        "\t\tconst float* high = kR5Pebble3DBrandStops[k];\n"
+        "\t\tif (t <= high[0] || k == last) {\n"
+        "\t\t\tfloat f = (t - low[0]) / (high[0] - low[0]);\n"
+        "\t\t\tfor (int32 c = 0; c < 3; c++)\n"
+        "\t\t\t\trgb[c] = low[c + 1] + (high[c + 1] - low[c + 1]) * f;\n"
+        "\t\t\treturn;\n"
+        "\t\t}\n"
+        "\t}\n"
+        "}\n"
+        "\n"
+        "\n"
+        "#endif\t// _R5_PEBBLE_3D_H\n"
+    )
+    json_hash = hashlib.sha256(json_text.encode("utf-8")).hexdigest()
+    body_hash = hashlib.sha256(body.encode("utf-8")).hexdigest()
+    return (
+        "/*\n"
+        " * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors\n"
+        " * SPDX-License-Identifier: GPL-3.0-or-later\n"
+        " *\n"
+        " * The R5 wave pebble as a glass stone with the drop as a hole, for the\n"
+        " * demo WavePebble 3D only (docs/design/PEBBLE-3D.md). Written by\n"
+        " * scripts/generate-r5-artwork.py --install from the same mesh as\n"
+        " * distro/artwork/r5-pebble-3d.json. Do not edit it, and do not copy it:\n"
+        " * the pebble-one-source check of scripts/check-pr-policy.py compares\n"
+        " * the two hashes below with the JSON and with the body of this file.\n"
+        " *\n"
+        f" * json sha256 {json_hash}\n"
+        f" * body sha256 {body_hash}\n"
+        " */\n"
+        + body
+    )
 
 
 def _hvif_hex(hvif: bytes) -> str:
@@ -1298,6 +1472,11 @@ def check_artwork() -> int:
             if PEBBLE_HEADER.is_file() else b"")
         if live_header != pebble_header(hvif).encode("utf-8"):
             mismatches.append(str(PEBBLE_HEADER.relative_to(ROOT)))
+        fresh_json = (artwork / "r5-pebble-3d.json").read_text(encoding="utf-8")
+        live_stone = (PEBBLE_3D_HEADER.read_bytes().replace(b"\r\n", b"\n")
+            if PEBBLE_3D_HEADER.is_file() else b"")
+        if live_stone != pebble_3d_header(fresh_json).encode("utf-8"):
+            mismatches.append(str(PEBBLE_3D_HEADER.relative_to(ROOT)))
     if mismatches:
         print("artwork does not match the generator:", file=sys.stderr)
         for item in mismatches:
@@ -1336,6 +1515,9 @@ def main() -> int:
         )
         PEBBLE_HEADER.write_text(pebble_header(hvif), encoding="utf-8",
             newline="\n")
+        stone_json = (ARTWORK_DIR / "r5-pebble-3d.json").read_text(encoding="utf-8")
+        PEBBLE_3D_HEADER.write_text(pebble_3d_header(stone_json),
+            encoding="utf-8", newline="\n")
         print("Installed active artwork assets into:", ARTWORK_DIR)
     else:
         kit = OUT_DIR
