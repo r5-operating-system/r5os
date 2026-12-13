@@ -12,7 +12,7 @@ Each section starts in plain words. The technical detail is below that.
 |---|---|---|---|
 | 1 | Kernel route | **R5's own interface layer.** A small MIT Intel backend in the R5 GPU core, behind the same R5 GPU interface that RADV uses on AMD. No Linux driver port. air/OS's `i915_drm` (Linux 6.18 i915 built as a Haiku add-on, GPL-2.0) is read as a reference only. | Owner, 11 Dec 2026 |
 | 2 | Driver Kit pieces that were to come "before I0" | Only what Intel needs now: the Linux reference kit made fit for Intel (step T), and the porting guide written along the way. The template backend comes later, in its own issue. | Owner, 11 Dec 2026 |
-| 3 | How far the plan goes | **Phase 1 only:** the opt-in proof (VulkanTeapot through ANV), and the plan stops there. Phase 2 (Intel by default on the X1's GPU family, as M10 did for the 5625U) is described below for context, but is not in this plan's scope until the owner decides on it separately. | Owner, 11 Dec 2026 |
+| 3 | How far the plan goes | **Phase 1 only:** the opt-in proof (VulkanTeapot through ANV), and the plan stops there. Phase 2 (Intel by default on the X1's GPU family, as M10 did for the 5625U) is described below for context, but is not in this plan's scope until the owner decides on it separately. **13 Dec 2026: I4 to I7 approved; I8 (the default) still waits.** | Owner, 11 Dec 2026; 13 Dec 2026 |
 | 4 | How the X1 is tested | One Linux trace from a live stick. After that R5 is installed on the X1's disk, and builds arrive over the network (`docs/design/X1-TEST-UPDATER.md`). Until that updater works, sticks. The updater is built in parallel with I1a. | Owner, 11 Dec 2026 |
 
 All four decisions are the owner's (11 Dec 2026).
@@ -307,7 +307,7 @@ Found in I1b: on Gen 8 and later Haiku's `intel_gart` wrote its GTT entries wher
 
 ## Phase 1: the opt-in proof
 
-The switches live in the `intel_extreme` driver settings file. The common switches mean the same as on AMD (`gpu false`: no GPU use at all; `gpu_render`; `gpu_selftest`). Each Intel stage has its own switch, off by default on every Intel GPU; turning one on by default is phase 2, which waits for the owner's decision.
+The switches live in the `intel_extreme` driver settings file. The common switches mean the same as on AMD (`gpu false`: no GPU use at all; `gpu_render`; `gpu_selftest`). Each Intel stage has its own switch, off by default on every Intel GPU; turning one on by default is step I8 of phase 2, which waits for the owner's decision.
 
 | Step | In plain words | Done-check | Switch | Test |
 |---|---|---|---|---|
@@ -323,7 +323,7 @@ Lavapipe stays the fallback the same way as on AMD: no render node (switches off
 
 ## Phase 2: Intel by default on this family
 
-**Not in this plan's scope until the owner decides (decision 3).** The steps below record what default-on would take; none of them is started under this plan.
+**Owner, 13 Dec 2026: I4 to I7 approved, in that order, each in its own commit after I3c.** I8 (the default) stays out until the owner decides it separately. Every Intel switch stays off by default during I4 to I7.
 
 **In plain words:** what M10 did for the 5625U: the GPU recovers from a hang, stops cleanly at shutdown, draws the desktop, and is the default. Until then it stays a switch.
 
@@ -336,6 +336,32 @@ Lavapipe stays the fallback the same way as on AMD: no render node (switches off
 | **I8** Default | "From opt-in to default" for `9b41` (`docs/GPU-ARCHITECTURE.md`): one stick (or one update round) with four boots, the M10 shape: checks pass with only `gpu_selftest`; one hang and recovery; two hangs and software; `gpu false` and software. Then the device table marks the family release-supported, and the switches default to on for it | X1, 4 boots |
 
 Other Gen 9 devices (Skylake to Comet Lake) are one table row each, but they stay opt-in until each is tested on its own hardware, as `0x1636` and `0x1638` do on AMD.
+
+### Phase 2 against the trace (13 Dec 2026)
+
+What each step follows. "Trace" is `generated/trace-x1-gpu-1/out-intel/trace.txt` (mmiotrace of i915 loading on the X1, BAR0 `0xe9000000`; the offsets below are from BAR0). Where the trace has nothing, the step follows the named Linux 6.18 source and says so; that part gets a second trace only if the X1 boot disagrees.
+
+**I4 Reset after a hang.** What R5 already has: the core's watchdog (10 s), the M10 hang policy (`r5_hang.h`), and `intel_reset()`, a full GT reset with the engine stop, then `intel_restart()` (the I1b start again, file contexts rebuilt from the I3c default image) and the kernel self-test. What I4 adds:
+
+- `hang_job` for Intel (the backend entry is null today, and `gpu_hang_test` logs "not supported on Intel"): one kernel batch that never ends, `MI_ARB_CHECK` then `MI_BATCH_BUFFER_START` back to itself (Linux's `igt_spinner`, `gt/selftest_*` "spinner"), submitted on the kernel context through ELSP like the fence; `hang_release` frees its page.
+- The reset handshake exactly as the trace's sanitize at load: `RING_RESET_CTL` of rcs `0x20d0`, bcs `0x220d0`, vcs `0x120d0`, vecs `0x1a0d0` = `0x00010001` (request, masked bit 0), wait for bit 1 (ready); `GDRST` `0x941c` = 1 (full GT), wait until it reads 0 (the trace reads 1, then 0); `RING_RESET_CTL` = `0x00010000` (release). Linux tries an engine-only reset first (`GDRST` render bit 1, `gt/intel_reset.c` `gen8_reset_engines()`); the trace has no engine-only reset (the `i915_wedged` capture ran without mmiotrace), and R5 runs work on rcs only, so I4 keeps the full GT reset, which is also Linux's fallback. The diff against `intel_gpu_reset()` is done before the code: every write above, in order, with the masks.
+- After the reset: the trace's start again (MOCS, L3CC, whitelist, interrupts `GEN8_GT_IER(0)` and `(1)` `0x09090909`, `IMR(2)` `0xffffffff`, `IER(2)` 0), which `intel_restart()` already runs; the guilty file gets `GET_RESET_STATS` batch_active 1 (ANV reads it 242 times in 120 frames, so it stays a counter read).
+- Stick: `boot-next` Intel boot 5 = boot 4 plus `gpu_hang_test 1`; `check` wants "GT reset ok", "fence after reset PASS", the self-test's Vulkan stage passing after the reset, and the guilty count 1. Boot 6 = `gpu_hang_test 2`: the second hang turns the GPU off, Lavapipe takes over.
+
+**I5 Stop at shutdown.** Not in the trace (the trace ends while Linux runs). Source: `i915_driver_shutdown()` in Linux 6.18 `i915_driver.c`, then `intel_gt_suspend_prepare()` and `intel_gt_suspend_late()` in `gt/intel_gt_pm.c`: wait for idle, RPS and RC6 off (`intel_rps_disable()`, `intel_rc6_disable()`: `GEN6_RC_CONTROL` `0xa090` = 0, `GEN9_PG_ENABLE` `0xa210` = 0, which are also the first values the trace writes at load), interrupts off (`GEN8_GT_IER` 0 to 3 = 0, `IMR` all ones), then `gt_sanitize()`: the same `RING_RESET_CTL` and `GDRST` full reset as I4, so the GPU is left idle with no context loaded. R5 uses the AMD shape: `r5_register_shutdown_hook()` (`<r5_shutdown.h>`), one hook with a fixed order and one `dprintf` line per step, the display engine untouched (it is not in the reset domain). Forcewake is released last. Stick: restart and power off from the desktop with boot 4's switches; the next start writes "default context: recorded" and passes the fence; the shutdown trail (`r5_shutdown_log_previous()`) shows every step.
+
+**I6 Power and speed.** All values from the trace, in its order:
+
+| What | Registers and values (trace) |
+|---|---|
+| Off first | `GEN9_PG_ENABLE` `0xa210` = 0, `GEN6_RC_CONTROL` `0xa090` = 0, `GEN6_RC_STATE` `0xa094` = 0; `GEN6_PMINTRMSK` `0xa168` = `0x7fffffff` |
+| RPS | `GEN6_RC_VIDEO_FREQ` `0xa00c` = `0x09000000`, `GEN6_RP_IDLE_HYSTERSIS` `0xa070` = `0xa`, `GEN6_RPNSWREQ` `0xa008` = `0x09000000`, `GEN6_RP_UP_EI` `0xa068` = `0x2ee0`, `GEN6_RP_UP_THRESHOLD` `0xa02c` = `0x2c88`, `GEN6_RP_DOWN_EI` `0xa06c` = `0x5dc0`, `GEN6_RP_DOWN_THRESHOLD` `0xa030` = `0x4fb0`, `GEN6_RP_CONTROL` `0xa024` = `0xd92` |
+| PCODE | Mailbox `0x138124`, command `0x80000008` (the min-frequency table, `GEN6_PCODE_WRITE_MIN_FREQ_TABLE`), 17 calls, data `0x160016` down to `0x60006`; the other commands in the trace (`0x80000021`, `0x80000006`, `0x8000001a`) are matched to their names in `intel_pcode.h` before the code, and left out if they are display ones |
+| RC6 | `GEN6_RC_EVALUATION_INTERVAL` `0xa0a8` = `0x1e848`, `GEN6_RC_IDLE_HYSTERSIS` `0xa0ac` = `0x19`, `RING_MAX_IDLE` (engine base + `0x54`) = `0xa` on the four engines, `GEN6_RC_SLEEP` `0xa0b0` = 0, `GEN9_MEDIA_PG_IDLE_HYSTERESIS` `0xa0c4` = `0xfa`, `GEN9_RENDER_PG_IDLE_HYSTERESIS` `0xa0c8` = `0xfa`, `GEN6_RC6_THRESHOLD` `0xa0b8` = `0x927c`, `GEN9_PG_ENABLE` = 3, `GEN6_RC_CONTROL` = `0x40000` (the trace shows `GEN6_RC_STATE` `0x40000`, then `RC_CONTROL` 0 and `0x40000` again: the order is copied as is) |
+
+The RPS interrupt (bank 2) stays masked as the trace leaves it (`IMR(2)` `0xffffffff`); the clock follows load through RP_CONTROL's hardware mode. A new switch `intel_power` (off by default) turns this on. Stick: boot 4 plus `intel_power true`; the log reads `GEN6_RPSTAT1` and RC6 residency once a second while VulkanTeapot runs, and records the frame time (measured, not tuned).
+
+**I7 The desktop on ANV.** No new kernel calls: the compositor (M11) and Skia (M12) use the same Vulkan calls VulkanTeapot does. What changes: app_server's GPU checks read the settings of the render node's driver (the #5335 rule, in app_server as in EGL and the WSI), a named `gpu_app_server true` and `gpu_compositor_scanout true` in the `intel_extreme` settings turn them on without `R5_GPU_CAP_RELEASE` (as `gpu_present` and `gpu_opengl`), and the M12 compare set runs on ANV. Scanout from a GPU buffer needs the display engine to read the buffer through the GGTT; the I1b GGTT map and the display's plane base (`PLANE_SURF`) are compared with the trace's display writes before that part is coded, and if they differ, I7 ships with the CPU copy first. Stick: boot 4 plus the two switches; `check` wants the compare set within the M12 tolerance and no GPU loss after 60 seconds on the desktop.
 
 ## Testing, and the estimate
 
@@ -351,7 +377,7 @@ QEMU cannot test any of this: it has no Intel GPU. QEMU and the 5625U only show 
 | **Phase 1** | **13 to 19** | **5 to 9**, plus 1 on the 5625U |
 | I4 to I7 | 5 to 8 | 4 to 6 |
 | I8 | 1 | 4 (one round) |
-| **Phase 2** (not in scope until the owner decides) | **6 to 9** | **8 to 10** |
+| **Phase 2** (I4 to I7 approved 13 Dec 2026, I8 waits) | **6 to 9** | **8 to 10** |
 
 The bottleneck is the boots, not the code. With the X1 updater (`docs/design/X1-TEST-UPDATER.md`) a boot costs a restart instead of a stick write and read; it is built in parallel with I1a (decision 4), so that it is ready before I1b. This plan's own estimate is phase 1: 13 to 19 sessions and 5 to 9 X1 boots, plus 1 on the 5625U.
 
