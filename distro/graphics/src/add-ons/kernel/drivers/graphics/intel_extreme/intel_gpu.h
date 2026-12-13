@@ -7,6 +7,11 @@
  * and MOCS the way Linux i915 does, build one logical ring context and land
  * one fence. Opt-in with "intel_fence true" in the intel_extreme driver
  * settings. docs/GRAPHICS.md, "Intel fence on Gen 9", is the contract.
+ *
+ * Step I2b puts the R5 GPU interface on top of it ("intel_kernel true"):
+ * every open render node file gets its own 4-level PPGTT and its own
+ * logical ring context, as Linux gives each GEM context of ANV its own
+ * (intel_gpu_r5.cpp). docs/GRAPHICS.md, "Intel GPU interface on Gen 9".
  */
 #ifndef INTEL_GPU_H
 #define INTEL_GPU_H
@@ -34,6 +39,11 @@ struct intel_gpu_device {
 	uint8		graphics_version;
 	const char*	name;
 	uint32		engines;
+	// I2b: what the row tells GET_INFO and the support level
+	uint32		platform;		// R5_GPU_INTEL_PLATFORM_* (r5_gpu.h)
+	bool		has_llc;		// the GPU shares the CPU's last-level cache
+	uint32		r5_level;		// R5_GPU_LEVEL_* (r5_gpu_checks.h)
+	uint32		crystal_hz;		// CS timestamp source when CTC_MODE says crystal
 };
 
 
@@ -52,7 +62,55 @@ enum {
 	INTEL_GPU_PAGE_PPGTT	= INTEL_GPU_PAGE_TARGET + 1,
 		// PML4, PDP, PD, PT, scratch page
 	INTEL_GPU_PPGTT_PAGES	= 5,
-	INTEL_GPU_PAGE_COUNT	= INTEL_GPU_PAGE_PPGTT + INTEL_GPU_PPGTT_PAGES
+	INTEL_GPU_PAGE_FENCES	= INTEL_GPU_PAGE_PPGTT + INTEL_GPU_PPGTT_PAGES,
+		// I2b: one 64-bit breadcrumb per address space (its slot)
+	INTEL_GPU_PAGE_COUNT	= INTEL_GPU_PAGE_FENCES + 1
+};
+
+
+// I2b: the address space of one render node file. Its page tables live in
+// system memory, in kernel-only chunks; its logical ring context (register
+// state with the PML4 in PDP0, then the ring) in the global GTT. The kernel
+// writes both only through its own kernel-only mappings (SMAP).
+enum {
+	INTEL_GPU_VM_CHUNK_PAGES	= 16,
+	INTEL_GPU_VM_CHUNKS			= 64,	// 1024 table pages at most
+	INTEL_GPU_CTX_IMAGE_PAGES	= 22,	// PPHWSP, then the register state
+	INTEL_GPU_CTX_RING_PAGES	= 8,
+	INTEL_GPU_CTX_PAGES	= INTEL_GPU_CTX_IMAGE_PAGES + INTEL_GPU_CTX_RING_PAGES,
+	INTEL_GPU_MAX_VMS			= 64,
+};
+
+struct intel_gpu_pt_chunk {
+	area_id			area;
+	addr_t			cpu;
+	phys_addr_t		physical;
+};
+
+struct intel_gpu_vm {
+	uint32			slot;		// fence slot; the hardware ID is slot + 1
+	uint32			owner;		// the core's tree number (as_bind)
+	uint32			pasid;		// the file of the last submit
+	bool			dead;		// destroyed while the engine still held it
+
+	// Page tables: table page n is page n % 16 of chunks[n / 16].
+	intel_gpu_pt_chunk	chunks[INTEL_GPU_VM_CHUNKS];
+	uint32			chunk_count;
+	uint32			used;
+	phys_addr_t		pml4;
+	phys_addr_t		scratch[4];		// page, PT, PD, PDP
+	uint64			scratch_entry[4];	// the entry that points at each
+
+	// Logical ring context
+	addr_t			ctx_base;	// aperture address, only to free it
+	uint32			ctx_ggtt;
+	phys_addr_t		ctx_physical;
+	addr_t			ctx_cpu;	// kernel-only mapping
+	area_id			ctx_area;
+	uint32			emit;		// next ring write, in bytes
+	uint32			tail;		// end of the last request, in bytes
+	uint64			last_seq;
+	bool			force_restore;
 };
 
 
@@ -75,6 +133,7 @@ struct intel_gpu {
 	uint32			rpcs;
 	uint32			ring_tail;
 	uint32			seqno;
+	uint32			csb_head;	// I2b: the last CSB entry read
 
 	// interrupt side
 	sem_id			fence_sem;
@@ -83,10 +142,12 @@ struct intel_gpu {
 	bool			irq_on;
 
 	bool			engine_started;
+	bool			kernel_on;	// I2b: the R5 GPU interface runs
 };
 
 
 #define INTEL_GPU_LOG(format...)	dprintf("intel_fence: " format)
+#define INTEL_KERNEL_LOG(format...)	dprintf("intel_kernel: " format)
 
 
 // Register access for the backend: flat GT registers, below 16 MiB.
@@ -151,13 +212,54 @@ void intel_gpu_build_context(intel_gpu& gpu);
 void intel_gpu_build_ring(intel_gpu& gpu);
 void intel_gpu_engine_start(intel_gpu& gpu);
 void intel_gpu_submit(intel_gpu& gpu);
-uint32 intel_gpu_csb_events(intel_gpu& gpu, uint32* _entries);
+uint32 intel_gpu_csb_events(intel_gpu& gpu, uint32* _entries,
+	bool log = true, uint32* _lastStatus = NULL);
+	// the CSB entries from gpu.csb_head to the write pointer, OR-ed;
+	// csb_head moves past them. _lastStatus: the newest entry's status.
+
+// I2b, intel_gpu_execlists.cpp: the context and ring of one address space
+void intel_gpu_vm_context(intel_gpu& gpu, intel_gpu_vm& vm);
+	// a fresh register state (restore inhibited) with the vm's PML4 and an
+	// empty ring; the next submit forces the restore
+uint32 intel_gpu_request_dwords(uint32 batches);
+void intel_gpu_vm_request(intel_gpu& gpu, intel_gpu_vm& vm,
+	const uint64* batches, uint32 count, uint64 sequence);
+	// one request: invalidate, the batches through the PPGTT, unprivileged,
+	// then the breadcrumb (sequence into the vm's fence slot) and the user
+	// interrupt
+void intel_gpu_vm_submit(intel_gpu& gpu, intel_gpu_vm& vm);
+	// ELSP port 0: the vm's context up to its tail. Only on an idle engine.
+
+// I2b, intel_gpu_ppgtt.cpp: the per-file PPGTT (gt/gen8_ppgtt.c)
+status_t intel_gpu_vm_tables_init(intel_gpu_vm& vm);
+void intel_gpu_vm_tables_free(intel_gpu_vm& vm);
+bool intel_gpu_vm_set(intel_gpu_vm& vm, uint64 va, uint64 pte);
+	// pte 0 points va back at the scratch page; false: no table page left
+bool intel_gpu_vm_mapped(intel_gpu_vm& vm, uint64 va);
+uint64 intel_gpu_pte(phys_addr_t physical, bool writable);
 
 // intel_gpu_fence.cpp: called by intel_extreme.cpp. Start sets
 // info.render_gpu when it got its memory; stop undoes all of it and must
-// run after the interrupt handler is removed.
-status_t intel_gpu_fence_start(intel_info& info);
+// run after the interrupt handler is removed. keepRunning (I2b, "intel_kernel
+// true"): after a passed fence the engine, its interrupts and forcewake
+// stay on for the R5 GPU interface.
+status_t intel_gpu_fence_start(intel_info& info, bool keepRunning);
 void intel_gpu_fence_stop(intel_info& info);
+
+// I2b, intel_gpu_fence.cpp: the fixed start and the fence, also after a
+// reset (the restart and the self-test of the hang policy)
+void intel_gpu_bring_up(intel_gpu& gpu, bool& allPassed);
+bool intel_gpu_fence_run(intel_gpu& gpu, bool& allPassed);
+	// true when the breadcrumb landed; a timeout resets the GT
+
+// I2b, intel_gpu_r5.cpp: the backend of the R5 GPU core
+status_t intel_gpu_kernel_start(intel_info& info);
+void intel_gpu_kernel_stop(intel_info& info);
+void intel_gpu_kernel_interrupt();
+	// from the interrupt handler: a breadcrumb or a context switch
+extern bool gIntelGpuNode;
+	// driver.cpp: /dev/gpu/intel_extreme/0 is published (intel_kernel and
+	// gpu_render true)
 
 // Master interrupt bits of the GT banks (GEN8_MASTER_IRQ bits 0..6)
 #define INTEL_GPU_GT_MASTER_BITS	0x7f
