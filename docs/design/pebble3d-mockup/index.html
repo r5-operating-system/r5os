@@ -114,7 +114,7 @@ function drawCounter(lines) {
 		});
 	}
 }
-drawCounter(["DRAWN", "SHOWN"]);
+drawCounter(["DRAWN", "FPS"]);
 
 function fail(html) {
 	const box = document.getElementById("error");
@@ -537,14 +537,15 @@ function keepMoving(dt) {
 }
 
 // No cap on drawing (owner, 13 Dec 2026), and an honest count: within each
-// screen refresh the mockup draws as many frames as fit in about 8 ms, each
+// screen refresh the mockup draws as many frames as fit in about 7 ms, each
 // with its own physics step and finished on the GPU (gl.finish()), and only
 // the last reaches the screen. That is what MAILBOX does in the app. The
 // counter shows both: frames drawn and frames shown. The browser calls
 // frame() once for each picture it shows, so counting those calls counts
 // shown frames.
 const gl = renderer.getContext();
-const BUDGET_MS = 8;
+const BUDGET_MS = 7;
+let drawCost = 4;     // ms, a running average of one drawOne()
 let last = performance.now();
 let drawn = 0, shown = 0, windowStart = last;
 
@@ -571,15 +572,21 @@ function drawOne() {
 }
 
 function frame(now) {
+	// Always one frame for the screen; extra frames only while one more still
+	// fits in the budget, so the shown rate stays at the screen's rate.
 	const start = performance.now();
-	do
+	for (;;) {
+		const before = performance.now();
 		drawOne();
-	while (performance.now() - start < BUDGET_MS);
+		drawCost = 0.9 * drawCost + 0.1 * (performance.now() - before);
+		if (performance.now() - start + drawCost > BUDGET_MS)
+			break;
+	}
 	shown++;
 	const elapsed = (now - windowStart) / 1000;
 	if (elapsed >= 0.5) {
 		drawCounter([String(Math.round(drawn / elapsed)) + " DRAWN",
-			String(Math.round(shown / elapsed)) + " SHOWN"]);
+			String(Math.round(shown / elapsed)) + " FPS"]);
 		drawn = 0;
 		shown = 0;
 		windowStart = now;

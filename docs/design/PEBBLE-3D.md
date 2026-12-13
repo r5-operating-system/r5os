@@ -111,23 +111,23 @@ The owner asked for a frame-rate counter (13 Dec 2026), honest about what reache
 
 ```
 2400 DRAWN
-  60 SHOWN
+  60 FPS
 ```
 
 - **DRAWN:** frames the app drew and presented per second, each one finished on the GPU. No cap: the app draws as fast as the GPU allows.
-- **SHOWN:** frames that reached the screen per second. On R5 today that is at most 60, because app_server composes on a 60 Hz clock (radeon_hd has no retrace signal yet). On a faster screen, and once R5 follows the real refresh, it goes higher by itself.
+- **FPS:** frames that reached the screen per second (the owner chose this label, 13 Dec 2026). On R5 today that is at most 60, because app_server composes on a 60 Hz clock (radeon_hd has no retrace signal yet). On a faster screen, and once R5 follows the real refresh, it goes higher by itself.
 - Both are updated twice a second. No frame time in ms (owner, 13 Dec 2026).
 
 How the app gets both numbers:
 - The app presents with **MAILBOX** (no waiting, a newer picture replaces one not yet shown), or IMMEDIATE when MAILBOX is not offered. DRAWN counts the presents that returned `VK_SUCCESS` or `VK_SUBOPTIMAL_KHR`.
-- SHOWN needs to know which presents were shown. R5's WSI sends each present to app_server (`AS_R5_SHARE_PRESENT`), and app_server takes the newest one when it composes; the ones in between are never seen. So the R5 WSI gets `VK_KHR_present_id` and `VK_KHR_present_wait`: app_server reports which present id each composition took, and `vkWaitForPresentKHR` returns once that id was shown or replaced. A small thread in the app waits on each id and counts the ones that were shown. This is an additive WSI change with its own brief (step 3b).
-- Until the WSI offers `present_wait`, SHOWN reads `--`, never a guess.
+- FPS needs to know which presents were shown. R5's WSI sends each present to app_server (`AS_R5_SHARE_PRESENT`), and app_server takes the newest one when it composes; the ones in between are never seen. So the R5 WSI gets `VK_KHR_present_id` and `VK_KHR_present_wait`: app_server reports which present id each composition took, and `vkWaitForPresentKHR` returns once that id was shown or replaced. A small thread in the app waits on each id and counts the ones that were shown. This is an additive WSI change with its own brief (step 3b).
+- Until the WSI offers `present_wait`, FPS reads `--`, never a guess.
 
-How it looks (owner, 13 Dec 2026): old school and pixelated, in the **bottom-right corner**, 12 pixels from the edges, the two lines right-aligned. A 3 × 5 pixel font of our own (only the digits and the letters of DRAWN, SHOWN and FPS), each font pixel drawn as 3 × 3 screen pixels, in the yellow of the window tab (`#ffcb00`) with a black pixel shadow one font pixel down and right. No box behind it. The pebbles fly under it; it takes no clicks. The app writes the text into a small `BBitmap` twice a second (the glyphs are a table in the source, MIT) and draws it as a texture with nearest filtering, so the pixels stay square. The mockup's `GLYPHS` table is the reference.
+How it looks (owner, 13 Dec 2026): old school and pixelated, in the **bottom-right corner**, 12 pixels from the edges, the two lines right-aligned. A 3 × 5 pixel font of our own (only the digits and the letters of DRAWN and FPS), each font pixel drawn as 3 × 3 screen pixels, in the yellow of the window tab (`#ffcb00`) with a black pixel shadow one font pixel down and right. No box behind it. The pebbles fly under it; it takes no clicks. The app writes the text into a small `BBitmap` twice a second (the glyphs are a table in the source, MIT) and draws it as a texture with nearest filtering, so the pixels stay square. The mockup's `GLYPHS` table is the reference.
 
 It is always shown; there is no switch (owner, 13 Dec 2026).
 
-The mockup does the same in the browser. Within each screen refresh it draws as many frames as fit in about 8 ms, each with its own physics step and finished on the GPU (`gl.finish()`), and only the last one reaches the screen, as with MAILBOX. DRAWN counts those frames. SHOWN counts the calls of `requestAnimationFrame`, which the browser makes once for each picture it shows. With the browser pane hidden it shows `1 SHOWN`, because a hidden page gets one picture a second. That is the honest number.
+The mockup does the same in the browser. Within each screen refresh it draws as many frames as fit in about 8 ms, each with its own physics step and finished on the GPU (`gl.finish()`), and only the last one reaches the screen, as with MAILBOX. DRAWN counts those frames. FPS counts the calls of `requestAnimationFrame`, which the browser makes once for each picture it shows. With the browser pane hidden it shows `1 FPS`, because a hidden page gets one picture a second. That is the honest number.
 
 ### Drawing
 
@@ -211,8 +211,8 @@ Tested on 13 Dec 2026 in the desktop app's own browser (Chromium, WebGL 2, 60 fp
 
 1. Generator: `R5Pebble3D.h` next to the JSON, plus the `exact` entry in `check-pr-policy.py`. `--check` and the policy check pass.
 2. Recipe `joltphysics` with the Haiku patch, built for x86_64. Notices and License info entries.
-3. The app: window, swapchain (MAILBOX), mesh, plain lighting, Jolt, drag and throw, the frame counter (SHOWN reads `--` until 3b).
-3b. Separate brief: `VK_KHR_present_id` and `VK_KHR_present_wait` in the R5 WSI, with app_server reporting the composed present id. Then SHOWN gets its number. The lead builds it and tries it in QEMU (Lavapipe).
+3. The app: window, swapchain (MAILBOX), mesh, plain lighting, Jolt, drag and throw, the frame counter (FPS reads `--` until 3b).
+3b. Separate brief: `VK_KHR_present_id` and `VK_KHR_present_wait` in the R5 WSI, with app_server reporting the composed present id. Then FPS gets its number. The lead builds it and tries it in QEMU (Lavapipe).
 4. The glass: IBL, clearcoat, transmission, the shadow on the back wall, squash.
 5. The lead tries it on the reference machine (RADV) and records the frame rate on Lavapipe and RADV in `CHANGELOG.md`.
 
