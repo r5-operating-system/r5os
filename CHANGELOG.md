@@ -10,6 +10,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-13 - `Workspaces -i` prints the layout also while Workspaces is open (#3856)
+
+- Problem: Haiku ticket 20147. `Workspaces -i` prints the workspace layout ("layout (columns,rows): 2x2"). Workspaces is single launch, so while it was already open the second launch handed `-i` to the running one, which printed in its own output; the command printed nothing and returned no error, which broke scripts.
+- Change: `Workspaces.cpp` copied to `distro/rest/src/apps/workspaces/` (Haiku MIT header kept, R5 lines in MIT SPDX snippets). With `-i`, `main()` first asks a running Workspaces for the layout (`kMsgGetLayout`, a reply with `columns` and `rows`, 2 s timeouts) and prints the same line itself. The running Workspaces no longer prints for a forwarded `-i`. When Workspaces is not running, `-i` works as before.
+- Limits: a Workspaces that only lives as a Deskbar replicant is not an application; then `-i` starts it as before, prints and quits.
+- Tested: not built (lead builds).
 ## 2026-12-13 - MediaPlayer quits after "Nothing to play" when it was started for a file it cannot play (#812)
 
 - Problem: Haiku ticket 8843. `MediaPlayer /var/log/syslog` (or opening any non-media file with MediaPlayer) showed "None of the files you wanted to play appear to be media files", and after OK MediaPlayer kept running in the Deskbar with no window. The player window stays hidden until a file opens, and nothing closed it when the import failed.
