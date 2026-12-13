@@ -15,6 +15,9 @@
 #   zero_size_draw                 drawing into 0- and 1-pixel windows,
 #                                  views and bitmaps, and through masks
 #                                  without pixels (Skia, 6 Dec 2026)
+#   bilinear_red_test              a red B_RGB32 bitmap scaled with
+#                                  B_FILTER_BITMAP_BILINEAR stays red
+#                                  (GitHub #4787)
 #   desktop_switch_stress          sign in, switch and log out in a loop
 #                                  (compose-slot race, 6 Dec 2026; root)
 #   time_test                      time without a system call (performance
@@ -84,6 +87,9 @@ mkdir -p "$OUT"
 	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/zero_size_draw" \
 	"$WIN/distro/tests/app_server/zero_size_draw.cpp" \
+	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -o "$OUT/bilinear_red_test" \
+	"$WIN/distro/tests/app_server/bilinear_red_test.cpp" \
 	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/desktop_switch_stress" \
 	-I"$WIN/distro/admin" -I"$HAIKU/headers/private/app" \
