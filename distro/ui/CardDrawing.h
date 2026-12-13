@@ -11,8 +11,10 @@
 
 
 #include <Rect.h>
+#include <Size.h>
 
 
+class BBitmap;
 class BFont;
 class BView;
 
@@ -75,6 +77,41 @@ void		r5ui_fill_ellipse(BView* view, BRect frame, rgb_color color);
 //!	The same for an ellipse round a center.
 void		r5ui_fill_ellipse(BView* view, BPoint center, float radiusX,
 				float radiusY, rgb_color color);
+
+
+// The card of BCardStrip, also drawn by BChoiceCard::SetPictureBeside()
+// (#4996, the Wallpaper page): one routine, so the two look the same.
+
+//!	The strip's unit: the plain font size over 13.
+float		r5ui_strip_unit();
+
+//!	The line round a strip card; lighter in dark mode.
+rgb_color	r5ui_strip_border();
+
+//!	The subtitle's color: the document text mixed into its background.
+rgb_color	r5ui_strip_quiet_text();
+
+//!	The subtitle's font: the plain font at 0.88.
+BFont		r5ui_strip_small_font();
+
+//!	The corner of a strip card: 8 at 12 points under R5 Modern, else a
+//	quarter of the font size.
+float		r5ui_strip_corner();
+
+//!	The face of a strip card in  frame: the document background, filled
+//	lightly with the accent and ringed 2 pixels in it when  selected (the
+//	keyboard navigation color when  focused too), else a 1 pixel line.
+//	Returns the face color, for the text's low color.
+rgb_color	r5ui_draw_strip_card_face(BView* view, BRect frame, bool selected,
+				bool focused);
+
+//!	The content of a strip card:  picture kept in shape, never made
+//	larger, centred in a box of  pictureSize at the left; the bold title
+//	and the subtitle in the small font beside it, one line each, cut with
+//	an ellipsis.  base is the face color.
+void		r5ui_draw_strip_card_content(BView* view, BRect frame,
+				rgb_color base, const BBitmap* picture, BSize pictureSize,
+				const char* title, const char* subtitle);
 
 
 }	// namespace BAppearanceKit

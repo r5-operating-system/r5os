@@ -433,7 +433,16 @@ NotificationView::MouseDown(BPoint point)
 
 				for (int32 i = 0; i < fNotification->CountOnClickRefs(); i++)
 					refMsg.AddRef("refs", fNotification->OnClickRefAt(i));
-				messages.AddItem((void*)&refMsg);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// Only when the notification names files: an empty
+				// B_REFS_RECEIVED made MediaPlayer say "None of the files you
+				// wanted to play appear to be media files" before it played
+				// the clicked file (Haiku ticket 18178, R5 #3009).
+				if (refMsg.HasRef("refs"))
+					messages.AddItem((void*)&refMsg);
+// SPDX-SnippetEnd
 
 				if (useArgv) {
 					int32 argc = fNotification->CountOnClickArgs() + 1;
