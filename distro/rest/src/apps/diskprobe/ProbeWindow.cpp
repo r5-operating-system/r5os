@@ -31,6 +31,11 @@
 // SPDX-SnippetEnd
 
 #include "DiskProbe.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "DataView.h"
+// SPDX-SnippetEnd
 
 
 ProbeWindow::ProbeWindow(BRect rect, entry_ref* ref)
@@ -99,13 +104,14 @@ ProbeWindow::Zoom(BPoint origin, float width, float height)
 
 	// The layout does not follow the data view's height, which the data
 	// view only sets while it is resized; the window gets what the data
-	// view lacks to show a whole block.
+	// view lacks to show the rows of data it has (a whole block at most).
 	BScrollView* scroller = dynamic_cast<BScrollView*>(FindView("scroller"));
-	BView* data = scroller != NULL ? scroller->Target() : NULL;
+	DataView* data = scroller != NULL
+		? dynamic_cast<DataView*>(scroller->Target()) : NULL;
 	if (data != NULL) {
 		float dataWidth;
 		float dataHeight;
-		data->GetPreferredSize(&dataWidth, &dataHeight);
+		data->GetShownSize(&dataWidth, &dataHeight);
 		height = std::min(height,
 			Frame().Height() + dataHeight - data->Bounds().Height());
 	}
