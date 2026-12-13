@@ -39,8 +39,10 @@ Checks:
 	                those bytes exactly. R5Pebble3D.h, the stone of the demo
 	                WavePebble 3D, must hold the hashes of
 	                r5-pebble-3d.json and of its own body that the
-	                generator wrote. Every file of distro/ is read, not
-	                only the changed ones.
+	                generator wrote. The WavePebble 3D program icon must
+	                hold the pebble's style and paths byte for byte (the
+	                generator adds a soft light). Every file of distro/ is
+	                read, not only the changed ones.
 	license-info    Settings > About R5 > License info lists what R5 ships
 	                (owner, 10 Dec 2026): every "###" section of
 	                THIRD_PARTY_NOTICES.md has an entry in
@@ -640,6 +642,9 @@ PEBBLE_SOURCE = "distro/artwork/r5-symbol.hvif"
 PEBBLE_HEADER = "distro/desktop/headers/private/interface/R5Pebble.h"
 PEBBLE_ABOUT_RDEF = "distro/rest/src/apps/aboutsystem/AboutSystem.rdef"
 PEBBLE_SETTINGS_RDEF = "distro/settings/Settings.rdef"
+# The program icon of WavePebble 3D: the pebble with a soft light, written
+# by the generator. Its icon holds the pebble's style and paths byte for byte.
+PEBBLE_WAVE_RDEF = "distro/apps/pebble3d/WavePebble3D.rdef"
 # The stone of the demo WavePebble 3D (docs/design/PEBBLE-3D.md): written by
 # the generator from the same mesh as the JSON. Its comment holds the sha256
 # of that JSON and of its own body, so a header edited by hand fails.
@@ -777,6 +782,8 @@ def check_pebble(report: Report, blobs: Blobs, head: str) -> None:
 		report.add("FAIL", name, PEBBLE_SOURCE, 0, "the pebble source is missing")
 		return
 	paths_hex = hvif_path_section(source)[1:].hex()
+	# The pebble's own styles: between the style count and the path section.
+	style_hex = source[5:source.find(hvif_path_section(source))].hex()
 	# Two fingerprints: the first 24 bytes of the circle, the first 24 of
 	# the drop. A copy of the pebble holds at least one of them.
 	marks = [paths_hex[:48], paths_hex[len(paths_hex) // 2:][:48]]
@@ -817,6 +824,12 @@ def check_pebble(report: Report, blobs: Blobs, head: str) -> None:
 					and source_hex in form) for form in forms):
 				report.add("FAIL", name, path, 0, "does not hold the pebble of "
 					f"{PEBBLE_SOURCE} byte for byte; {exact[path]}")
+			continue
+		if path == PEBBLE_WAVE_RDEF:
+			if not any(style_hex in form and paths_hex in form for form in forms):
+				report.add("FAIL", name, path, 0, "the WavePebble 3D icon does "
+					f"not hold the pebble of {PEBBLE_SOURCE} byte for byte; it "
+					"is written by scripts/generate-r5-artwork.py --install")
 			continue
 		if path == PEBBLE_SETTINGS_RDEF:
 			# The Settings program icon: the pebble's paths and the wrench.

@@ -2,9 +2,10 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * WavePebble 3D (docs/design/PEBBLE-3D.md). No icon yet: the design's open
- * question 7. If it is the pebble, the generator writes that resource; its
- * bytes are never copied here (pebble-one-source).
+ * WavePebble 3D (docs/design/PEBBLE-3D.md). The vector_icon below is the
+ * pebble with a soft light at the bottom (owner, 13 Dec 2026), written by
+ * scripts/generate-r5-artwork.py --install; never edit it by hand
+ * (pebble-one-source).
  */
 
 resource app_signature "application/x-vnd.R5-WavePebble3D";
@@ -20,3 +21,17 @@ resource app_version {
 	short_info = "WavePebble 3D",
 	long_info  = "WavePebble 3D, R5 Operating System"
 };
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+resource vector_icon {
+	$"6E63696602020002043D0A3D3D0A3DBD0A3D3D0A3D4A00004A0000000084FFFF"
+	$"733898FFFFB865B891FFFFFFB800FF020102033D00000000000000003B40004A"
+	$"00004B900000FFFFFF8C8CFFFFFF30FFFFFFFF0002020440B50AB9E2B50AC5DE"
+	$"B50ACA75BF7ECA7530CA75C5DEBF7ECA75C59DCA7530CA75B50A40B50A50B50A"
+	$"B91E0205C0C5B91EC3D4B91EBDB5B91EBDF7BDB5BC6FBB28BF7EC001BBECC3D4"
+	$"BEBAC2CFB9A1C498BD74C6A2B9E2C6A2C351C6A2C6A2BF3DC6A2C351C6A2BB6A"
+	$"020A00020001000A0102000100"
+};
+// SPDX-SnippetEnd
