@@ -268,6 +268,11 @@ The messages:
 - **Per present (program → app_server):** the view token and the image index, after `BO_PRESENT_MARK`.
 - **Free again (app_server → program):** not a message but the image's semaphore (above), so the link stays a request and reply channel. `AppServerLink` holds the application's link lock while it waits for a reply (`src/kits/app/AppServerLink.cpp`), so app_server cannot send on it by itself.
 - **Once at the end (program → app_server):** the swapchain is gone; app_server closes its imports after the next fence.
+- **Present without a reply (13 Dec 2026):** the per-present message above waits for app_server's answer, one round trip per frame. Since 13 Dec a shared swapchain presents without one:
+  - **Handshake, once (with a reply):** `AS_R5_SHARE_ASYNC` with the view token, the share id and a "refused" semaphore the WSI created. app_server says `B_OK` when the share takes presents and the semaphore belongs to the connection's team (`r5_share_sem_ok()`). An app_server without the code answers `B_ERROR` (`ServerApp`, `default:`), and the swapchain keeps `AS_R5_SHARE_PRESENT`. `gpu_present_async false` in the radeon_hd settings keeps every swapchain there.
+  - **Per present (no reply):** `AS_R5_SHARE_PRESENT_ASYNC` with the view token, share id, index and the refused semaphore. On a refusal app_server gives back the image it never took (`Compositor::ShareRefused()`; not for a share the program ended itself, and never an image it holds), then releases the refused semaphore.
+  - **After a refusal (with a reply):** the WSI sees the refused semaphore at its next present, or within one refresh while it waits in an acquire, and asks `AS_R5_SHARE_STATUS`: the answer `SharePresent()` would give now (`_ShareCheck()`). `B_BAD_VALUE` makes the swapchain out of date, another error also sends the next one to the copy path, as for a refused present with a reply. `B_OK` carries on.
+  - The messages of one connection are handled in order by one `ServerApp` thread, so every present is handled before the end message. A refused frame is not shown, and the program learns of it one present later than with a reply.
 
 ### The R5 DRM library and the fifth libdrm patch
 

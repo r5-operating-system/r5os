@@ -151,6 +151,7 @@ private:
 			void				_Rebuild();
 			void				_TellDeskbar();
 			void				_AskToTryR5();
+			void				_TestInstall();
 	static	BString				_PreferredLanguage();
 
 private:
