@@ -518,7 +518,13 @@ SliderOffscreenView::SliderOffscreenView(BRect frame, const char *name)
 	leftThumbBitmap(BRect(0, 0, kLeftRightThumbWidth - 1, 
 		kLeftRightThumbHeight - 1), B_CMAP8),
 	rightThumbBitmap(BRect(0, 0, kLeftRightThumbWidth - 1, 
-		kLeftRightThumbHeight - 1), B_CMAP8)
+		kLeftRightThumbHeight - 1), B_CMAP8),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	leftThumb(leftThumbBitmap),
+	rightThumb(rightThumbBitmap)
+// SPDX-SnippetEnd
 {
 	leftBitmap.SetBits(kLeftTrackSliderBits, 
 		kLeftRightTrackSliderWidth * kLeftRightTrackSliderHeight, 0, B_CMAP8);
@@ -648,16 +654,24 @@ SliderOffscreenView::DrawX()
 	SetLowColor(HighColor());
 	
 	BPoint leftThumbPoint(fLeftX - 8, SLIDER_BASE + 3);
-	DrawBitmapAsync(&leftThumbBitmap, BRect(BPoint(0, 0), 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	leftThumb.Draw(this, BRect(BPoint(0, 0),
 		kLeftRightThumbSize - BPoint(7, 0)),
 		BRect(leftThumbPoint, leftThumbPoint 
 			+ kLeftRightThumbSize - BPoint(7, 0)));
+// SPDX-SnippetEnd
 	
 	BPoint rightThumbPoint(fRightX, SLIDER_BASE + 3);
-	DrawBitmapAsync(&rightThumbBitmap, BRect(BPoint(6, 0), 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	rightThumb.Draw(this, BRect(BPoint(6, 0),
 		kLeftRightThumbSize), 
 		BRect(rightThumbPoint, rightThumbPoint 
 			+ kLeftRightThumbSize-BPoint(6, 0)));
+// SPDX-SnippetEnd
 	
 	Sync();
 }

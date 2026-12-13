@@ -87,6 +87,7 @@ SECTIONS = {
     "Wired range shrink": ["haiku-pi", "Haiku"],
     "Runtime-loader TLS generation": ["haiku-pi", "Haiku"],
     "Teapot control points": ["Teapot control points"],
+    "Jolt Physics (WavePebble 3D)": ["Jolt Physics"],
     "AirPlay receiver": ["AirPlay"],
     "SMB client library": ["SMB client library"],
     "SMB file system": ["air/OS", "SMB client library"],
