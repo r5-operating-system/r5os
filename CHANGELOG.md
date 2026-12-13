@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Mail: one check for styled text from drafts and the clipboard (#5204)
+
+- **Problem:** #5204 held the leftovers of #5190 (mail stays private). Parts 1 and 2 (Haiku Mail drafts 0600 in a 0700 folder; POP3 makes the messages it stored before 0600 when it starts) landed on 10 Dec in #5210 and are in `distro/mail`. Part 3 was still open: `distro/ui/RichTextView.cpp` kept its own copy of `checked_run_array()`, the same check as `BDocumentKit::unflatten_run_array()` in libr5doc, because libr5ui did not link libr5doc.
+- **What changed:** libr5ui links `libr5doc.so` and `BRichTextView` calls `BDocumentKit::unflatten_run_array()` for the runs of a draft (`SetContent()`) and of R5 rich text on the clipboard (`_ReadRichText()`). Its own copy and the three layout constants are gone. No call was added or changed: `unflatten_run_array()` already shipped in libr5doc. libr5doc links only libbe, a static pugixml and ICU (which libbe already loads) and does not link libr5ui, so there is no cycle; both images already install both libraries. `docs/LIBR5.md` says why libr5ui links it.
+- **Limits:** every program that links libr5ui now also loads libr5doc. An old Haiku Mail draft becomes 0600 only when it is saved again; POP3 tightens old messages when the mail daemon starts the account, not in filter-made subfolders (unchanged from #5210).
+- **Tested:** not built, not run. The lead builds and checks in QEMU.
+
 ## 2026-12-13 - PCI: the Thunderbolt bus numbers are really written now (#5274, fix after the X1 boot)
 
 - **Problem:** the first X1 Carbon Gen 8 boot with Assist on (13 Dec 2026, stick on USB-C) still ended in "did not find any boot partitions!". The log said `05:00.0: secondary bus 0 (not assigned), now buses 06-06`, but the later scan still read 05:00.0 as 00/00/00. The numbering wrote through `PCI::WriteConfig(domain, bus, device, function, ...)`, which first looks the device up in the PCI tree. That tree is built by `_DiscoverBus()`, which runs after the numbering, so every write failed with `B_DEVICE_NOT_FOUND` and no message (the panic there is KDEBUG only). Bus 6 then read as empty, which is why the range was 06-06 instead of 06-52. The host test did not catch it because its model writes straight to config space. The same log shows that the root port 00:1d.4 still has buses 05-52 with Assist on, and that the bridge is a Titan Ridge (8086:15d3), not an Alpine Ridge as the first entry said.
