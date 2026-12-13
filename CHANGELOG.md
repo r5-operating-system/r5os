@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Tests: QEMU checks for FileTypes, CharacterMap, Screenshot and the team monitor
+
+- **Problem:** round 10 of `scripts/haiku-fixes-input-guest.sh` showed four checks that did not test what they meant to. #5380: a scripted `set Value` changed the FileTypes fields without the key presses the fix listens to, so Save never saw a change and Alt+W asked to save. #5385: the press landed on control character 0, which drops nothing. #5371: `set Value` plus `'size'` by hey left the system font at 12 (the team monitor shot shows the old size). #5388: focus follows mouse did not make the second Tracker window active.
+- **What changed:** #5380 clicks into the short description and the minor version and types with real keys (`type_word`, `click_in`), and expects `xyz` and `7` after reopening. #5385 presses on "A". #5371 clicks the plain size spinner's + button six times and back, notes the size before and after, shoots the Settings page, and fails when the font did not reach 18. #5388 moves the pointer once more inside the second window and notes both windows' active state. The #5381 step is gone: #5381 was closed, as R5 does not build Haiku's Backgrounds window.
+- **Limits:** the "A" place assumes CharacterMap's Basic Latin grid at 18 pt. Why focus follows mouse did not activate the window in round 10 is not known yet; the new notes are for that.
+- **Tested:** `sh -n` and `check-pr-policy.py`. Not run in QEMU here; the lead runs it.
+
 
 ## 2026-12-13 - CharacterMap starts a drag also when you pull a character upward out of the list (#3456)
 
