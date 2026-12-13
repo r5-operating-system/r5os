@@ -27,6 +27,10 @@
 #include <mime/MimeRequest.h>
 
 #include <unistd.h>
+// TEMPORARY (#4984, lead run Y): remove before merge.
+#include <OS.h>
+#include <RegistrarDefs.h>
+#include <string.h>
 // SPDX-SnippetEnd
 
 
@@ -97,10 +101,26 @@ BRoster::Private::SendTo(BMessage *message, BMessage *reply, bool mime)
 				answer, messenger)) {
 			if (message->GetBool("r5:applied")) {
 				BMessage ignored;
-				messenger.SendMessage(message, &ignored);
+				status_t sent = messenger.SendMessage(message, &ignored);
+				// TEMPORARY (#4984, lead run Y): remove before merge.
+				debug_printf("r5-ext-debug: libbe applied what=0x%08" B_PRIx32
+					" euid=%d sent=%s reply=0x%08" B_PRIx32 "\n",
+					message->what, (int)geteuid(), strerror(sent),
+					ignored.what);
 			}
 			return B_OK;
 		}
+	}
+	// TEMPORARY (#4984, lead run Y): remove before merge.
+	if (mime && message->what == B_REG_MIME_START_WATCHING) {
+		status_t sent = reply != NULL
+			? messenger.SendMessage(message, reply)
+			: messenger.SendMessage(message);
+		debug_printf("r5-ext-debug: libbe start watching euid=%d sent=%s "
+			"reply=0x%08" B_PRIx32 " result=%" B_PRId32 "\n", (int)geteuid(),
+			strerror(sent), reply != NULL ? reply->what : 0,
+			reply != NULL ? reply->GetInt32("result", -1) : -1);
+		return sent;
 	}
 
 // SPDX-SnippetEnd
