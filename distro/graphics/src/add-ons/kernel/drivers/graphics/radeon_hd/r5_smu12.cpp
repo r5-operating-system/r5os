@@ -77,8 +77,8 @@
  * SPDX-License-Identifier: MIT */
 /* radeon_hd has its own lock.h (guard LOCK_H); this is the kernel's. */
 #include <kernel/lock.h>
-/* SPDX-SnippetEnd */
 #include <string.h>
+/* SPDX-SnippetEnd */
 
 
 static const uint32 kMp1Seg0 = 0x00016000;
@@ -186,11 +186,11 @@ r5_smu12_mode2_reset(radeon_info* info, uint32* before, uint32* after)
 	mutex_unlock(&sSmuLock);
 	return ok;
 }
-/* SPDX-SnippetEnd */
 
 
 static bool
 smu12_mode2_reset(radeon_info* info, uint32* before, uint32* after)
+/* SPDX-SnippetEnd */
 {
 	uint32 resp = smu_byte(kSmnC2pMsg90);
 	if (before != NULL)
