@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Packages: the first start after an install sets up its packages again (#5395, builds on #5394)
+
+- **Problem:** the Installer leaves `FirstBootProcessingNeeded`. On the first start, `Volume::InitPackages()` then builds a first boot transaction (package setup, users and groups, post-install scripts) and posted it to package_daemon's looper as `B_MESSAGE_COMMIT_TRANSACTION`. Since transactions come only over the admin port, `PackageDaemon::MessageReceived()` refuses that message with "Only an administrator can install or update system packages.", and nothing logs the refusal. The first boot processing never ran: the syslog showed "Requesting delayed first boot processing" but never "Starting First Boot Processing".
+- **What changed** (`distro/rest/src/servers/package`): the transaction no longer goes through the looper. `Volume::InitPackages()` keeps it, and `Root::_InitPackages()` queues it as a package job once the packages are read and the first check is done. The job runs `Volume::CommitFirstBootTransaction()`, which logs "first boot processing of "/boot/system" done" or "... failed: <reason>". The looper still refuses every commit message, so nothing outside the daemon gets a new way in.
+- **Test:** `scripts/qemu-installer-account.py` now reads the installed disk's syslog after its boot part (`OUT/boot-syslog.txt`). It checks "Requesting delayed first boot processing", "Starting First Boot Processing", the new "done" line and at least one "script finished" line. A script that ended with something other than 0 is noted.
+- **Limits:** not compiled or run by this change's author. Builds on #5394 (same files).
+
 ## 2026-12-13 - Packages: early pkgman no longer crashes the package daemon (#5393)
 
 - **Problem:** `pkgman install` from a launch job `on initial_volumes_mounted` crashed package_daemon in `Volume::HandleGetLocationInfoRequest()`, right after "volume at /boot/system registered", and the boot never reached Sign in. `Root::RegisterVolume()` makes the volume findable at once, but reads its packages later in a job (`_InitPackages()`). A request in between found `fActiveState` still NULL, and `fActiveState != fLatestState` sent the reply builder through that NULL state.
