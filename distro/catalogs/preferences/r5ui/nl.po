@@ -3,37 +3,28 @@ msgstr "Project-Id-Version: x-vnd.R5OS-libr5ui\nLanguage: nl\nMIME-Version: 1.0\
 
 #, fuzzy
 msgctxt "libr5ui: Admin lock"
+msgid "Change settings for the whole computer"
+msgstr "Instellingen voor de hele computer wijzigen"
+
+#, fuzzy
+msgctxt "libr5ui: Admin lock"
 msgid "Sign in must be running."
 msgstr "Aanmelden moet actief zijn."
 
 #, fuzzy
-msgctxt "libr5ui: Admin lock"
-msgid "Unlocked for a few minutes"
-msgstr "Enkele minuten ontgrendeld"
+msgctxt "libr5ui: Format bar"
+msgid "OK"
+msgstr "OK"
 
 #, fuzzy
-msgctxt "libr5ui: Admin lock"
-msgid "Administrator"
-msgstr "Beheerder"
-
-msgctxt "libr5ui: Color picker"
-msgid "Hex:"
-msgstr ""
+msgctxt "libr5ui: Format bar"
+msgid "Navy"
+msgstr "Marineblauw"
 
 #, fuzzy
 msgctxt "libr5ui: Admin lock"
 msgid "Locked"
 msgstr "Vergrendeld"
-
-#, fuzzy
-msgctxt "libr5ui: Admin lock"
-msgid "Password"
-msgstr "Wachtwoord"
-
-#, fuzzy
-msgctxt "libr5ui: Admin lock"
-msgid "Unlock"
-msgstr "Ontgrendelen"
 
 #, fuzzy
 msgctxt "libr5ui: User card"
@@ -46,9 +37,9 @@ msgid "Lock"
 msgstr "Vergrendelen"
 
 #, fuzzy
-msgctxt "libr5ui: Themes"
-msgid "Purple"
-msgstr "Paars"
+msgctxt "libr5ui: About panel"
+msgid "About %s"
+msgstr "Over %s"
 
 #, fuzzy
 msgctxt "libr5ui: Themes"
@@ -56,18 +47,24 @@ msgid "Pink"
 msgstr "Roze"
 
 #, fuzzy
+msgctxt "libr5ui: Settings window"
+msgid "Defaults"
+msgstr "Standaardwaarden"
+
+#, fuzzy
 msgctxt "libr5ui: Themes"
 msgid "Graphite"
 msgstr "Grafiet"
 
 #, fuzzy
-msgctxt "libr5ui: Themes"
+msgctxt "libr5ui: Format bar"
 msgid "Blue"
 msgstr "Blauw"
 
-msgctxt "libr5ui: User card"
-msgid "Signed in"
-msgstr ""
+#, fuzzy
+msgctxt "libr5ui: Format bar"
+msgid "Insert image"
+msgstr "Afbeelding invoegen"
 
 #, fuzzy
 msgctxt "libr5ui: Password control"
@@ -75,92 +72,89 @@ msgid "Strong."
 msgstr "Sterk."
 
 #, fuzzy
-msgctxt "libr5ui: User card"
-msgid "Standard"
-msgstr "Standaard"
-
-msgctxt "libr5ui: Admin lock"
-msgid "Shut down anyway"
-msgstr ""
-
-#, fuzzy
-msgctxt "libr5ui: Admin lock"
-msgid "OK"
-msgstr "OK"
+msgctxt "libr5ui: Format bar"
+msgid "Redo"
+msgstr "Opnieuw"
 
 #, fuzzy
 msgctxt "libr5ui: Admin lock"
 msgid "Unlock..."
 msgstr "Ontgrendelen..."
 
-msgctxt "libr5ui: Admin lock"
-msgid "Other people are signed in. Restarting will close their apps and lose any unsaved work:\n\n"
-msgstr ""
+#, fuzzy
+msgctxt "libr5ui: About panel"
+msgid "Version %s • Part of R5 Operating System"
+msgstr "Versie %s • Onderdeel van R5 Operating System"
 
 #, fuzzy
-msgctxt "libr5ui: Password control"
-msgid "Fair. Add another word or a number."
-msgstr "Redelijk. Voeg nog een woord of een getal toe."
-
-#, fuzzy
-msgctxt "libr5ui: Themes"
-msgid "Teal"
-msgstr "Groenblauw"
-
-msgctxt "libr5ui: Admin lock"
-msgid "Restart anyway"
-msgstr ""
-
 msgctxt "libr5ui: Admin lock"
 msgid "Other people are signed in. Shutting down will close their apps and lose any unsaved work:\n\n"
-msgstr ""
-
-#, fuzzy
-msgctxt "libr5ui: Password control"
-msgid "A phrase of a few words is easy to remember."
-msgstr "Een zin van een paar woorden is makkelijk te onthouden."
+msgstr "Er zijn andere mensen aangemeld. Afsluiten sluit hun apps en niet-opgeslagen werk gaat verloren:\n\n"
 
 #, fuzzy
 msgctxt "libr5ui: User card"
 msgid "No password"
 msgstr "Geen wachtwoord"
 
-msgctxt "libr5ui: Admin lock"
-msgid "{0, plural, one{• %name% (# open app)} other{• %name% (# open apps)}}"
-msgstr ""
+#, fuzzy
+msgctxt "libr5ui: Format bar"
+msgid "Cancel"
+msgstr "Annuleren"
+
+#, fuzzy
+msgctxt "libr5ui: Format bar"
+msgid "Address"
+msgstr "Adres"
+
+#, fuzzy
+msgctxt "libr5ui: Format bar"
+msgid "Bulleted list"
+msgstr "Lijst met opsommingstekens"
+
+#, fuzzy
+msgctxt "libr5ui: Format bar"
+msgid "Green"
+msgstr "Groen"
+
+#, fuzzy
+msgctxt "libr5ui: Format bar"
+msgid "Numbered list"
+msgstr "Genummerde lijst"
 
 #, fuzzy
 msgctxt "libr5ui: Themes"
 msgid "Orange"
 msgstr "Oranje"
 
-msgctxt "libr5ui: Admin lock"
-msgid "Unlock…"
-msgstr ""
+#, fuzzy
+msgctxt "libr5ui: Format bar"
+msgid "Orange"
+msgstr "Oranje"
 
 #, fuzzy
 msgctxt "libr5ui: Admin lock"
-msgid "This changes the computer, not only your account."
-msgstr "Dit wijzigt de computer, niet alleen je account."
+msgid "Unlocked"
+msgstr "Ontgrendeld"
+
+#, fuzzy
+msgctxt "libr5ui: Format bar"
+msgid "Undo"
+msgstr "Ongedaan maken"
 
 #, fuzzy
 msgctxt "libr5ui: Sidebar"
 msgid "Tip:"
 msgstr "Tip:"
 
-msgctxt "libr5ui: Admin lock"
-msgid "Restart"
-msgstr ""
+#, fuzzy
+msgctxt "libr5ui: Format bar"
+msgid "None"
+msgstr "Geen"
 
 #, fuzzy
 msgctxt "libr5ui: Password control"
 msgid "Good. A longer phrase is stronger."
 msgstr "Goed. Een langere zin is sterker."
-
-#, fuzzy
-msgctxt "libr5ui: Admin lock"
-msgid "Could not unlock."
-msgstr "Ontgrendelen mislukt."
 
 #, fuzzy
 msgctxt "libr5ui: Password control"
@@ -172,6 +166,147 @@ msgctxt "libr5ui: Admin lock"
 msgid "Cancel"
 msgstr "Annuleren"
 
+#, fuzzy
 msgctxt "libr5ui: Admin lock"
 msgid "Shut down"
-msgstr ""
+msgstr "Afsluiten"
+
+#, fuzzy
+msgctxt "libr5ui: Color picker"
+msgid "Hex:"
+msgstr "Hex:"
+
+#, fuzzy
+msgctxt "libr5ui: Format bar"
+msgid "Yellow"
+msgstr "Geel"
+
+#, fuzzy
+msgctxt "libr5ui: Themes"
+msgid "Purple"
+msgstr "Paars"
+
+#, fuzzy
+msgctxt "libr5ui: Format bar"
+msgid "Purple"
+msgstr "Paars"
+
+#, fuzzy
+msgctxt "libr5ui: User card"
+msgid "Signed in"
+msgstr "Aangemeld"
+
+#, fuzzy
+msgctxt "libr5ui: Themes"
+msgid "Blue"
+msgstr "Blauw"
+
+#, fuzzy
+msgctxt "libr5ui: Format bar"
+msgid "Font"
+msgstr "Lettertype"
+
+#, fuzzy
+msgctxt "libr5ui: Format bar"
+msgid "Bold"
+msgstr "Vet"
+
+#, fuzzy
+msgctxt "libr5ui: User card"
+msgid "Standard"
+msgstr "Standaard"
+
+#, fuzzy
+msgctxt "libr5ui: Admin lock"
+msgid "Shut down anyway"
+msgstr "Toch afsluiten"
+
+#, fuzzy
+msgctxt "libr5ui: Format bar"
+msgid "Link"
+msgstr "Link"
+
+#, fuzzy
+msgctxt "libr5ui: Format bar"
+msgid "Highlight"
+msgstr "Markeren"
+
+#, fuzzy
+msgctxt "libr5ui: Admin lock"
+msgid "Other people are signed in. Restarting will close their apps and lose any unsaved work:\n\n"
+msgstr "Er zijn andere mensen aangemeld. Opnieuw starten sluit hun apps en niet-opgeslagen werk gaat verloren:\n\n"
+
+#, fuzzy
+msgctxt "libr5ui: Password control"
+msgid "Fair. Add another word or a number."
+msgstr "Redelijk. Voeg nog een woord of een getal toe."
+
+#, fuzzy
+msgctxt "libr5ui: Format bar"
+msgid "Underline"
+msgstr "Onderstrepen"
+
+#, fuzzy
+msgctxt "libr5ui: Admin lock"
+msgid "Restart anyway"
+msgstr "Toch opnieuw starten"
+
+#, fuzzy
+msgctxt "libr5ui: Themes"
+msgid "Teal"
+msgstr "Groenblauw"
+
+#, fuzzy
+msgctxt "libr5ui: Password control"
+msgid "A phrase of a few words is easy to remember."
+msgstr "Een zin van een paar woorden is makkelijk te onthouden."
+
+#, fuzzy
+msgctxt "libr5ui: Format bar"
+msgid "Text color"
+msgstr "Tekstkleur"
+
+#, fuzzy
+msgctxt "libr5ui: Settings window"
+msgid "Revert"
+msgstr "Herstellen"
+
+#, fuzzy
+msgctxt "libr5ui: Format bar"
+msgid "Remove link"
+msgstr "Link verwijderen"
+
+#, fuzzy
+msgctxt "libr5ui: Admin lock"
+msgid "{0, plural, one{• %name% (# open app)} other{• %name% (# open apps)}}"
+msgstr "{0, plural, one{• %name% (# open app)} other{• %name% (# open apps)}}"
+
+#, fuzzy
+msgctxt "libr5ui: Format bar"
+msgid "Pink"
+msgstr "Roze"
+
+#, fuzzy
+msgctxt "libr5ui: Admin lock"
+msgid "Unlock…"
+msgstr "Ontgrendelen…"
+
+#, fuzzy
+msgctxt "libr5ui: Admin lock"
+msgid "Restart"
+msgstr "Opnieuw starten"
+
+#, fuzzy
+msgctxt "libr5ui: Format bar"
+msgid "Black"
+msgstr "Zwart"
+
+#, fuzzy
+msgctxt "libr5ui: Format bar"
+msgid "Italic"
+msgstr "Cursief"
+
+#, fuzzy
+msgctxt "libr5ui: Format bar"
+msgid "Rust"
+msgstr "Roestbruin"

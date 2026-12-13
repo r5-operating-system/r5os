@@ -334,12 +334,20 @@ msgctxt "Settings: Account dialogs"
 msgid "The password could not be changed."
 msgstr ""
 
+msgctxt "Settings: Account dialogs"
+msgid "This name is reserved for the system."
+msgstr ""
+
 msgctxt "Settings: Users and Accounts"
 msgid "Only one administrator. Add another in case you forget your password."
 msgstr ""
 
 msgctxt "Settings: Users and Accounts"
 msgid "home %path%"
+msgstr ""
+
+msgctxt "Settings: Account dialogs"
+msgid "That username is already the name of a group."
 msgstr ""
 
 msgctxt "Settings: Account dialogs"

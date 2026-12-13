@@ -6,10 +6,6 @@ msgid "Device Manager"
 msgstr ""
 
 msgctxt "PropertiesWindow"
-msgid "%lld bytes"
-msgstr ""
-
-msgctxt "PropertiesWindow"
 msgid "Value:"
 msgstr ""
 
@@ -29,12 +25,12 @@ msgctxt "DeviceModel"
 msgid "Cameras"
 msgstr ""
 
-msgctxt "PropertiesWindow"
-msgid "Not available"
-msgstr ""
-
 msgctxt "MainWindow"
 msgid "Turn on driver"
+msgstr ""
+
+msgctxt "PropertiesWindow"
+msgid "Not available"
 msgstr ""
 
 msgctxt "PropertiesWindow"
@@ -47,10 +43,6 @@ msgstr ""
 
 msgctxt "DeviceModel"
 msgid "Computer"
-msgstr ""
-
-msgctxt "AboutWindow"
-msgid "About Device Manager"
 msgstr ""
 
 msgctxt "DeviceModel"
@@ -149,16 +141,12 @@ msgctxt "DeviceModel"
 msgid "No driver is installed for this device. If you turned its driver off, Action ▸ Turned-off drivers turns it on again."
 msgstr ""
 
-msgctxt "PropertiesWindow"
-msgid "Unknown"
-msgstr ""
-
 msgctxt "MainWindow"
 msgid "The driver is turned on. It loads after a restart."
 msgstr ""
 
-msgctxt "AboutWindow"
-msgid "Manager"
+msgctxt "PropertiesWindow"
+msgid "Unknown"
 msgstr ""
 
 msgctxt "MainWindow"
@@ -183,10 +171,6 @@ msgstr ""
 
 msgctxt "MainWindow"
 msgid "Sign in must be running to change a driver."
-msgstr ""
-
-msgctxt "AboutWindow"
-msgid "Version %s • Part of R5 Operating System"
 msgstr ""
 
 msgctxt "DeviceModel"
@@ -219,10 +203,6 @@ msgstr ""
 
 msgctxt "MainWindow"
 msgid "Devices by connection"
-msgstr ""
-
-msgctxt "PropertiesWindow"
-msgid "%.1f MiB"
 msgstr ""
 
 msgctxt "PropertiesWindow"
@@ -283,10 +263,6 @@ msgstr ""
 
 msgctxt "DeviceModel"
 msgid "USB bus"
-msgstr ""
-
-msgctxt "PropertiesWindow"
-msgid "%.1f KiB"
 msgstr ""
 
 msgctxt "Report"
@@ -373,6 +349,10 @@ msgctxt "AboutWindow"
 msgid "MIT. Other systems may use and change it."
 msgstr ""
 
+msgctxt "AboutWindow"
+msgid "Device Manager"
+msgstr ""
+
 msgctxt "DeviceModel"
 msgid "This device is working properly."
 msgstr ""
@@ -409,10 +389,6 @@ msgctxt "PropertiesWindow"
 msgid "Recent system log lines about this device:"
 msgstr ""
 
-msgctxt "AboutWindow"
-msgid "Device"
-msgstr ""
-
 msgctxt "System name"
 msgid "Device Manager"
 msgstr ""
@@ -434,19 +410,19 @@ msgid "Hidden device"
 msgstr ""
 
 msgctxt "MainWindow"
-msgid "Scan for hardware changes"
-msgstr ""
-
-msgctxt "MainWindow"
 msgid "View"
 msgstr ""
 
-msgctxt "PropertiesWindow"
-msgid "This device is no longer connected."
+msgctxt "MainWindow"
+msgid "Scan for hardware changes"
 msgstr ""
 
 msgctxt "PropertiesWindow"
 msgid "File size:"
+msgstr ""
+
+msgctxt "PropertiesWindow"
+msgid "This device is no longer connected."
 msgstr ""
 
 msgctxt "MainWindow"
