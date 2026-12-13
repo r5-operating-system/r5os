@@ -15,6 +15,7 @@ The owner's choices (13 Dec 2026):
 2. A file whose name looks like another type (`photo.jpg.exe`) always shows its whole name.
 3. Extensions are hidden by default.
 4. The page is Personalization › Tracker, "Choose how files and folders are shown".
-5. Tracker's own Settings… items open this page. Tabs are used, and the empty-tab fault of Settings pages is fixed in `BTabView`.
+5. Tracker's own Settings… items open this page. The empty-tab fault of Settings pages is fixed in `BTabView`.
+6. After a check of the shared libraries: the tabs are libr5ui's `BSegmentedControl` over a card layout (as Writan's side panel), not the Haiku tabs of the picture, and the colours use libr5ui's `BColorPicker`.
 
 The Desktop tab in the picture shows check boxes; the page keeps Tracker's own two choices (Show Disks icon or Show volumes on Desktop) as radio buttons.

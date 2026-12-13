@@ -11,7 +11,9 @@
 
 
 
+#include <ColorPicker.h>
 #include <R5UI.h>
+#include <SegmentedControl.h>
 
 #include "SettingsFont.h"
 #include "SettingsMessages.h"
@@ -20,9 +22,10 @@
 #include <Box.h>
 #include <Catalog.h>
 #include <CheckBox.h>
-#include <ColorControl.h>
+#include <CardLayout.h>
 #include <ControlLook.h>
 #include <GroupView.h>
+#include <LayoutItem.h>
 #include <LayoutBuilder.h>
 #include <MenuField.h>
 #include <MenuItem.h>
@@ -33,7 +36,6 @@
 #include <SpaceLayoutItem.h>
 #include <String.h>
 #include <StringList.h>
-#include <TabView.h>
 
 #include <string.h>
 #include <syslog.h>
@@ -56,6 +58,11 @@ static const uint32 kMsgChanged = 'r5tC';
 static const uint32 kMsgColorChanged = 'r5tK';
 static const uint32 kMsgPickColor = 'r5tP';
 static const uint32 kMsgRefresh = 'r5tR';
+static const uint32 kMsgTab = 'r5tT';
+
+
+using BAppearanceKit::BColorPicker;
+using BAppearanceKit::BSegmentedControl;
 
 
 // The values of Tracker's settings file this page shows, by their names
@@ -248,14 +255,16 @@ private:
 			void				_SyncEnabled();
 			void				_ShowColor();
 			void				_SelectTab(const char* name);
+			void				_ShowTab(int32 index);
 
 			TrackerModule*		fModule;
-			BTabView*			fTabs;
+			BSegmentedControl*	fTabs;
+			BCardLayout*		fCards;
 			BCheckBox*			fBoxes[kBoolCount];
 			BRadioButton*		fShowDisksIcon;
 			BRadioButton*		fShowVolumes;
 			BMenuField*			fColorField;
-			BColorControl*		fColorControl;
+			BColorPicker*		fColorControl;
 			int32				fColorIndex;
 			BPrivate::AutomountSettingsPanel* fMountPanel;
 			TrackerChoices		fShown;
@@ -318,6 +327,7 @@ TrackerView::TrackerView(TrackerModule* module)
 	BGroupView("tracker page", B_VERTICAL, 0),
 	fModule(module),
 	fTabs(NULL),
+	fCards(NULL),
 	fShowDisksIcon(NULL),
 	fShowVolumes(NULL),
 	fColorField(NULL),
@@ -331,32 +341,42 @@ TrackerView::TrackerView(TrackerModule* module)
 	for (int32 i = 0; i < kBoolCount; i++)
 		fBoxes[i] = NULL;
 
-	fTabs = new BTabView("tabs", B_WIDTH_FROM_LABEL);
+	// The tabs are a segmented control over a card layout, as the side panel
+	// of Writan (owner, 13 Dec 2026): the same control as Mode on the Theme
+	// page, and nothing opaque over the glass.
+	fTabs = new BSegmentedControl("tabs", new BMessage(kMsgTab));
+	fTabs->SetFont(r5_settings_plain_font());
+	fTabs->SetChosenFont(r5_settings_bold_font());
+	fTabs->AddSegment(B_TRANSLATE("Windows"));
+	fTabs->AddSegment(B_TRANSLATE("Desktop"));
+	fTabs->AddSegment(B_TRANSLATE("Volume icons"));
+	fTabs->AddSegment(B_TRANSLATE("Disk mount"));
+	fTabs->AddSegment(B_TRANSLATE("Network shares"));
+	fTabs->SetEqualWidths(true);
+	fTabs->SetValue(kTabWindows);
 
-	BView* windows = _WindowsTab();
-	windows->SetName(B_TRANSLATE("Windows"));
-	fTabs->AddTab(windows);
-
-	BView* desktop = _DesktopTab();
-	desktop->SetName(B_TRANSLATE("Desktop"));
-	fTabs->AddTab(desktop);
-
-	BView* volumes = _VolumeIconsTab();
-	volumes->SetName(B_TRANSLATE("Volume icons"));
-	fTabs->AddTab(volumes);
+	BView* cards = new BView("cards", 0);
+	fCards = new BCardLayout();
+	cards->SetLayout(fCards);
+	cards->SetViewColor(B_TRANSPARENT_COLOR);
+	fCards->AddView(_WindowsTab());
+	fCards->AddView(_DesktopTab());
+	fCards->AddView(_VolumeIconsTab());
 
 	// Tracker's own panels; they ask the mount server themselves
 	fMountPanel = new BPrivate::AutomountSettingsPanel();
-	fMountPanel->SetName(B_TRANSLATE("Disk mount"));
 	fMountPanel->RecordRevertSettings();
-	fTabs->AddTab(fMountPanel);
+	fCards->AddView(fMountPanel);
+	fCards->AddView(new BPrivate::NetworkSharesSettingsView());
+	fCards->SetVisibleItem(kTabWindows);
 
-	BView* shares = new BPrivate::NetworkSharesSettingsView();
-	shares->SetName(B_TRANSLATE("Network shares"));
-	fTabs->AddTab(shares);
-
-	BLayoutBuilder::Group<>(this)
-		.Add(fTabs);
+	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
+		.AddGroup(B_HORIZONTAL, 0)
+			.AddGlue()
+			.Add(fTabs)
+			.AddGlue()
+			.End()
+		.Add(cards);
 
 	if (fModule != NULL)
 		ApplyState(fModule->Current());
@@ -493,8 +513,8 @@ TrackerView::_VolumeIconsTab()
 	}
 	fColorField = new BMenuField("color", NULL, menu);
 
-	fColorControl = new BColorControl(BPoint(0, 0), B_CELLS_16x16, 1,
-		"color control", new BMessage(kMsgColorChanged));
+	// a colour of one's own: libr5ui's picker, as on the Wallpaper page
+	fColorControl = new BColorPicker("color", new BMessage(kMsgColorChanged));
 
 	BBox* box = new BBox("colors");
 	box->SetLabel(fColorField);
@@ -526,6 +546,7 @@ TrackerView::AttachedToWindow()
 	fShowDisksIcon->SetTarget(this);
 	fShowVolumes->SetTarget(this);
 	fColorControl->SetTarget(this);
+	fTabs->SetTarget(this);
 	fColorField->Menu()->SetTargetForItems(this);
 
 	// a change made in Tracker (a menu, its own window) shows here too
@@ -608,10 +629,26 @@ TrackerView::_SelectTab(const char* name)
 {
 	for (int32 i = 0; i < (int32)B_COUNT_OF(kTabNames); i++) {
 		if (strcmp(kTabNames[i], name) == 0) {
-			fTabs->Select(i);
+			fTabs->SetValue(i);
+			_ShowTab(i);
 			return;
 		}
 	}
+}
+
+
+void
+TrackerView::_ShowTab(int32 index)
+{
+	if (index < 0 || index >= fCards->CountItems())
+		return;
+	fCards->SetVisibleItem(index);
+	// A view is not laid out while it is hidden, and a card shown at the
+	// frame it already had is not laid out again (the same cause as the
+	// empty tabs of BTabView): lay the shown card out again.
+	BLayoutItem* item = fCards->ItemAt(index);
+	if (item != NULL && item->View() != NULL)
+		item->View()->InvalidateLayout(true);
 }
 
 
@@ -637,6 +674,10 @@ TrackerView::MessageReceived(BMessage* message)
 			fModule->UserEdited(choices);
 			break;
 		}
+
+		case kMsgTab:
+			_ShowTab(fTabs->Value());
+			break;
 
 		case kMsgPickColor:
 			fColorIndex = message->GetInt32("index", kUsedSpaceColor);
