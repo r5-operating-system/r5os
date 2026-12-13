@@ -10,6 +10,11 @@
 #include <Control.h>
 #include <Bitmap.h>
 #include <Font.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "DrawingTidbits.h"
+// SPDX-SnippetEnd
 
 class SliderOffscreenView : public BView {
 
@@ -20,6 +25,11 @@ public:
 	
 	BBitmap leftBitmap, rightBitmap;
 	BBitmap leftThumbBitmap, rightThumbBitmap;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	ThemedBitmap leftThumb, rightThumb;
+// SPDX-SnippetEnd
 	float fRight;
 	
 	float fLeftX;

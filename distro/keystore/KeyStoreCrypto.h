@@ -2,7 +2,8 @@
  * SPDX-FileCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
  *
- * R5 encrypted key store format helpers (R5KS v2 database + R5KP v1 protectors).
+ * R5 encrypted key store format helpers (R5KS v2/v3 database + R5KP v1
+ * protectors).
  * Shared between keystore_server, Login/AccountAdmin, and unit tests.
  */
 #ifndef _R5_KEYSTORE_CRYPTO_H
@@ -85,7 +86,9 @@ public:
 									gid_t ownerGid = (gid_t)-1);
 
 	// Seal a flattened keystore BMessage into R5KS v2 format and write
-	// atomically to databasePath with mode 0600.
+	// atomically to databasePath with mode 0600. Since #4699 keystore_server
+	// writes format 3 (WriteEncryptedStore); this stays for older tools and
+	// the tests that make a format 2 file.
 	static	status_t			WriteEncryptedDatabase(
 									const char* databasePath,
 									const uint8 keystoreId[kR5KSIdSize],
@@ -95,12 +98,34 @@ public:
 									gid_t ownerGid = (gid_t)-1);
 
 	// Read and open an R5KS v2 encrypted database file, verifying its
-	// keystore_id matches expectedKeystoreId.
+	// keystore_id matches expectedKeystoreId. A format 3 file is refused
+	// (B_BAD_DATA); use ReadEncryptedStore.
 	static	status_t			ReadEncryptedDatabase(
 									const char* databasePath,
 									const uint8 expectedKeystoreId[kR5KSIdSize],
 									const BSecurityKit::BSecureBuffer& masterKey,
 									BMessage& outKeystoreMessage);
+
+	// #4699 (13 Dec 2026): open an R5KS file of format 2 or 3 into secure
+	// memory. Format 2 holds a flattened BMessage, format 3 an R5KD payload
+	// (KeyStoreFormat.h); the format is returned in _outVersion.
+	static	status_t			ReadEncryptedStore(
+									const char* databasePath,
+									const uint8 expectedKeystoreId[kR5KSIdSize],
+									const BSecurityKit::BSecureBuffer& masterKey,
+									BSecurityKit::BSecureBuffer& outPayload,
+									uint32* _outVersion = NULL);
+
+	// #4699: seal an R5KD payload as an R5KS format 3 file. It is written to
+	// databasePath + ".new", read back and compared, and only then renamed
+	// over databasePath; on any failure the old file stays as it was.
+	static	status_t			WriteEncryptedStore(
+									const char* databasePath,
+									const uint8 keystoreId[kR5KSIdSize],
+									const BSecurityKit::BSecureBuffer& masterKey,
+									const BSecurityKit::BSecureBuffer& payload,
+									uid_t ownerUid = (uid_t)-1,
+									gid_t ownerGid = (gid_t)-1);
 
 	// Read a raw file safely (O_NOFOLLOW | O_NONBLOCK, regular file, size cap).
 	static	status_t			ReadFileBounded(const char* path,
