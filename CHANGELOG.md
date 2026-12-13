@@ -17,6 +17,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Mistake:** the first version of this change put classic Haiku `BScrollBar`s beside the page before the owner had chosen a look. The owner chose thin overlay bars that fade out (13 Dec 2026, mockup first), so they were taken out again. The overlay bars come after the owner says "build it".
 - **Limits:** no scroll bars yet. `distro/servo/r5servo.sha256` still pins 0.9.0-4 until 0.9.0-5 is built and uploaded.
 - **Tested:** `sh -n` and a Python parse only. Nothing compiled or run by this change's author. The lead runs `TRTEST_GUEST=scripts/aomi-scroll-guest.sh scripts/qemu-tracker-cleanup.py IMAGE OUT` with r5servo 0.9.0-5 in the image.
+## 2026-12-13 - Terminal: no empty strip after closing the first of two tabs (#3622)
+
+- **Problem:** Haiku #19618. With two tabs, going back to the first tab and closing it left an empty strip at the bottom of the window, the height of the tab bar. `BTabView::RemoveTab()` of the selected first tab calls `Select(-1)`. `BTabView::Select()` takes an index out of range as "the tab selected now" and selects the remaining tab, but `SmartTabView::Select()` then sized the view of tab `-1`, which is none. The remaining tab kept the height it had under the tab bar, while the tab bar went away and the window got shorter.
+- **What changed:** `SmartTabView.cpp` is copied into `distro/rest/src/apps/terminal` (Haiku's MIT header kept). In an SPDX snippet, `Select()` sizes the tab that is selected after `BTabView::Select()` and passes that index to the listener.
+- **Test:** `scripts/terminal-3622-guest.sh` (new): a Terminal with one tab, then Command+T, Command+1 and Command+W. PASS when the tab's view (`scrollView`) has the same height as before, within a pixel. Shots `3622-two-tabs` and `3622-one-tab`.
+- **Tested:** not built and not run (the lead builds). `sh -n` on the guest script, `scripts/check-pr-policy.py` run.
+
+## 2026-12-13 - C library: wcstoimax and wcstoumax are available (#3025)
+
+- **Problem:** POSIX `<inttypes.h>` declares `wcstoimax()` and `wcstoumax()`, the wide-character forms of `strtoimax()` and `strtoumax()`. Haiku's header had them commented out and libroot had no such functions, so ported software failed to compile or link (Haiku ticket #18207).
+- **What changed:** `distro/rest/headers/posix/inttypes.h` declares them, and includes `<stddef.h>` for `wchar_t`, as POSIX says. `distro/rest/src/system/libroot/posix/inttypes.c` implements them on `wcstoll()` and `wcstoull()`, the way `strtoimax()` uses `strtoll()`; `intmax_t` is 64 bits like `long long`. Both are additive, so the libroot ABI only grows.
+- **Limits:** the bootstrap stub list (`libroot_stubs.c`) is not updated; it only matters for a bootstrap build.
+- **Tested:** not compiled or run by this change's author. QEMU check: `distro/tests/kernel/wcstoimax_test.cpp` (built by `scripts/build-stability-tests.sh`, linked against the tree's libroot) with `scripts/wcstoimax-guest.sh`: bases 10, 16, 8, 36 and 0, the end pointer, no digits, overflow and underflow with ERANGE, and the same results as the narrow functions.
 
 ## 2026-12-13 - Tests: drive mouse and keys in the QEMU checks
 
