@@ -1,0 +1,593 @@
+1	english	x-vnd.Haiku-libtracker	193177131
+mounted	NetworkSharesSettings		mounted
+Created	ContainerWindow		Created
+Icon	AttributesView		Icon
+Open and make preferred	OpenWithWindow		Open and make preferred
+Open with…	ContainerWindow		Open with…
+Kind	ContainerWindow		Kind
+Error moving \"%name\" to Trash. (%error)	FSUtils		Error moving \"%name\" to Trash. (%error)
+Or	FindPanel		Or
+MIME Description	AttributesView		MIME Description
+Query	FindPanel		Query
+before	FindPanel		before
+New folder%d	FSUtils		New folder%d
+Share:	NetworkSharesSettings		Share:
+Volume icons	TrackerSettingsWindow		Volume icons
+Ignore case	SelectionWindow		Ignore case
+Save query:	FindPanel		Save query:
+Stop	ConflictAlert		Stop
+Network shares…	Tracker		Network shares…
+Save as query template:	FindPanel		Save as query template:
+Do the same for the other files	ConflictAlert		Do the same for the other files
+Current folder	ContainerWindow		Current folder
+Finish: %time - Over %finishtime left	StatusWindow		Finish: %time - Over %finishtime left
+Mount all disks now	AutoMounterSettings		Mount all disks now
+Name	PoseView		Name
+Location:	InfoWindow		Location:
+Kind:	InfoWindow		Kind:
+contains	FindPanel		contains
+Open	FilePanelPriv		Open
+Bitmap icon	AttributesView		Bitmap icon
+You can't replace a folder with one of its sub-folders.	FSUtils		You can't replace a folder with one of its sub-folders.
+Name	Default Query Columns		Name
+Unmount	ContainerWindow		Unmount
+Eject when unmounting	AutoMounterSettings		Eject when unmounting
+Searching for disks to mount…	StatusWindow		Searching for disks to mount…
+Value	AttributesView		Value
+Information	InfoWindow		Information
+Error emptying Trash	FSUtils		Error emptying Trash
+Opens with:	InfoWindow		Opens with:
+Size	QueryPoseView		Size
+Disk mount	TrackerSettingsWindow		Disk mount
+For shares of Windows, Samba and NAS servers.	NetworkSharesSettings		For shares of Windows, Samba and NAS servers.
+Type	AttributesView		Type
+Error in regular expression:\n\n'%errstring'	PoseView		Error in regular expression:\n\n'%errstring'
+Small bitmap icon	AttributesView		Small bitmap icon
+Would you like to find a suitable application to open the file?	FSUtils		Would you like to find a suitable application to open the file?
+You cannot replace a folder or a symbolic link with a file.	FSUtils		You cannot replace a folder or a symbolic link with a file.
+(unknown)	InfoWindow		(unknown)
+{0, plural, other{<# dates>}}	AttributesView		{0, plural, other{<# dates>}}
+Trailing \\.	libtracker		Trailing \\.
+Handles any file	OpenWithWindow		Handles any file
+{0, plural,one{Copying # item} other{Copying # items}}	FSUtils		{0, plural,one{Copying # item} other{Copying # items}}
+save text	FilePanelPriv		save text
+Raw data	AttributesView		Raw data
+Preparing to move items…	StatusWindow		Preparing to move items…
+Size	ContainerWindow		Size
+Select…	ContainerWindow		Select…
+Show shared volumes on Desktop	SettingsView		Show shared volumes on Desktop
+Size	PoseView		Size
+matches wildcard expression	SelectionWindow		matches wildcard expression
+Title	Bookmark Query Columns		Title
+Identify	ContainerWindow		Identify
+Create link	ContainerWindow		Create link
+starts with	FindPanel		starts with
+not mounted	NetworkSharesSettings		not mounted
+At %func \nfind_directory() failed. \nReason: %error	TrackerInitialState		At %func \nfind_directory() failed. \nReason: %error
+?+* follows nothing.	libtracker		?+* follows nothing.
+'%name' is already in %folder.	ConflictAlert		'%name' is already in %folder.
+Include Trash	FindPanel		Include Trash
+Rectangle	AttributesView		Rectangle
+Keep both	ConflictAlert		Keep both
+File already there	ConflictAlert		File already there
+Move to	ContainerWindow		Move to
+Password:	NetworkSharesSettings		Password:
+Status	Email Query Columns		Status
+New folder	FSUtils		New folder
+Junk on end.	libtracker		Junk on end.
+New Query	FindPanel		New Query
+Remove the share \"%name%\"?	NetworkSharesSettings		Remove the share \"%name%\"?
+In %folder	ConflictAlert		In %folder
+system	B_SYSTEM_DIRECTORY		system
+Preparing to delete items…	StatusWindow		Preparing to delete items…
+Open %name with:	OpenWithWindow		Open %name with:
+\"%name\" is an unsupported executable.	FSUtils		\"%name\" is an unsupported executable.
+You cannot copy or move the root directory.	FSUtils		You cannot copy or move the root directory.
+Plain text	AttributesView		Plain text
+Capacity:	InfoWindow		Capacity:
+{0, plural,one{Deleting # item} other{Deleting # items}}	FSUtils		{0, plural,one{Deleting # item} other{Deleting # items}}
+File	ContainerWindow		File
+The server did not accept the user name or the password.	NetworkSharesSettings		The server did not accept the user name or the password.
+Relation	OpenWithWindow		Relation
+Moving: 	StatusWindow		Moving: 
+Select	SelectionWindow		Select
+OK	OpenWithWindow		OK
+Select	InfoWindow		Select
+Clean up	ContainerWindow		Clean up
+Mount a disk	Tracker		Mount a disk
+Mounted at %path%.	NetworkSharesSettings		Mounted at %path%.
+Modified	FindPanel		Modified
+{0, plural,one{This item was copied to its new place, but it could not be removed from its old place, so it is in both:}other{These # items were copied to their new place, but they could not be removed from their old place, so they are in both:}}	FSUtils		{0, plural,one{This item was copied to its new place, but it could not be removed from its old place, so it is in both:}other{These # items were copied to their new place, but they could not be removed from their old place, so they are in both:}}
+ (block size: 	InfoWindow		 (block size: 
+The share \"%name%\" could not be mounted:\n\n%error%	Tracker		The share \"%name%\" could not be mounted:\n\n%error%
+An item named '%filename%' already exists.	FSUtils		An item named '%filename%' already exists.
+Edit…	NetworkSharesSettings		Edit…
+preferences	B_PREFERENCES_DIRECTORY		preferences
+Name	Person Query Columns		Name
+Corrupted opcode.	libtracker		Corrupted opcode.
+Atom	AttributesView		Atom
+%SizeProcessed of %TotalSize, %BytesPerSecond/s	StatusWindow		%SizeProcessed of %TotalSize, %BytesPerSecond/s
+Preparing to restore items…	StatusWindow		Preparing to restore items…
+Mount	ContainerWindow		Mount
+read-only	CountView	Count line of a zip shown as a folder: \"read-only · 4 items\"	read-only
+{0, plural, other{<# rectangles>}}	AttributesView		{0, plural, other{<# rectangles>}}
+Desktop	B_DESKTOP_DIRECTORY		Desktop
+The name of the share. A folder of it can follow, as in Music/Albums, to mount only that.	NetworkSharesSettings		The name of the share. A folder of it can follow, as in Music/Albums, to mount only that.
+Corrupted pointers.	libtracker		Corrupted pointers.
+\"%name%\" could not be mounted.	NetworkSharesSettings		\"%name%\" could not be mounted.
+Link to:	InfoWindow		Link to:
+Show thumbnails	SettingsView		Show thumbnails
+Copy here	ContainerWindow		Copy here
+Character	AttributesView		Character
+All disks	FindPanel		All disks
+Affine transform	AttributesView		Affine transform
+Window	ContainerWindow		Window
+%BytesPerSecond/s	StatusWindow		%BytesPerSecond/s
+Remove	FindPanel		Remove
+You cannot create a link to the %trash% directory.	FSUtils		You cannot create a link to the %trash% directory.
+Company	Person Query Columns		Company
+Select folders…	FindPanel		Select folders…
+Mount when the system starts	NetworkSharesSettings		Mount when the system starts
+Recent documents	FavoritesMenu		Recent documents
+Edit templates…	TemplatesMenu		Edit templates…
+{0, plural, one{# byte} other{# bytes}}	FSUtils		{0, plural, one{# byte} other{# bytes}}
+8-bit integer	AttributesView		8-bit integer
+8-bit unsigned integer	AttributesView		8-bit unsigned integer
+%s info	InfoWindow	window title	%s info
+%capacity (%used used -- %free free)	InfoWindow		%capacity (%used used -- %free free)
+Unmount	NetworkSharesSettings		Unmount
+Hide dotfiles	SettingsView		Hide dotfiles
+Trash	Model		Trash
+Enable type-ahead filtering	SettingsView		Enable type-ahead filtering
+copy	FSUtils	filename copy	copy
+OK	Tracker		OK
+Location	OpenWithWindow		Location
+List folders first	SettingsView		List folders first
+Recalculate folder size	ContainerWindow		Recalculate folder size
+Find	FSUtils		Find
+List view	ContainerWindow		List view
+Show folder sizes	SettingsView		Show folder sizes
+Create relative link	ContainerWindow		Create relative link
+Modified	QueryPoseView		Modified
+Owner	FilePermissionsView		Owner
+Cancel	FSClipBoard		Cancel
+Modified	PoseView		Modified
+Save as template…	FindPanel		Save as template…
+Move to Trash	ContainerWindow		Move to Trash
+All files and folders	FindPanel		All files and folders
+Add-ons	ContainerWindow		Add-ons
+Too many parenthesis.	libtracker		Too many parenthesis.
+Save query template:	FindPanel		Save query template:
+Increase size	ContainerWindow		Increase size
+\nShould this be fixed?	FSUtils		\nShould this be fixed?
+URL	Bookmark Query Columns		URL
+Floating point number	AttributesView		Floating point number
+Cancel	ContainerWindow		Cancel
+Attributes	ContainerWindow		Attributes
+Cut	ContainerWindow		Cut
+Disks	Model		Disks
+Create a Query template	FindPanel		Create a Query template
+Remove	NetworkSharesSettings		Remove
+Size	FindPanel		Size
+Save	NetworkSharesSettings		Save
+New submenu	ContainerWindow	Folder name of New-template submenu	New submenu
+\"%name\" opens read-only. To change it, unpack it first.	ArchiveFolders		\"%name\" opens read-only. To change it, unpack it first.
+Location	QueryPoseView		Location
+Edit query	ContainerWindow		Edit query
+{0, plural, one{(# byte)} other{(# bytes)}}	InfoWindow		{0, plural, one{(# byte)} other{(# bytes)}}
+Previously mounted disks	AutoMounterSettings		Previously mounted disks
+You cannot replace a file with a folder or a symbolic link.	FSUtils		You cannot replace a file with a folder or a symbolic link.
+The target disk does not support creating links.	FSUtils		The target disk does not support creating links.
+develop	B_SYSTEM_DEVELOP_DIRECTORY		develop
+Cut more	ContainerWindow		Cut more
+64-bit integer	AttributesView		64-bit integer
+The Tracker must be running to see Info windows.	PoseView		The Tracker must be running to see Info windows.
+Tracker preferences	TrackerSettingsWindow		Tracker preferences
+Read	FilePermissionsView		Read
+There was an error writing the attribute.	WidgetAttributeText		There was an error writing the attribute.
+If you rename %target, %osName may not behave properly!\n\nAre you sure you want to do this?	FSUtils		If you rename %target, %osName may not behave properly!\n\nAre you sure you want to do this?
+Filesystem:	InfoWindow		Filesystem:
+Could not open \"%name\" (%error). 	FSUtils		Could not open \"%name\" (%error). 
+Unmount a disk	Tracker		Unmount a disk
+Media parameter group	AttributesView		Media parameter group
+%name info	InfoWindow	InfoWindow Title	%name info
+If you move the home folder, %osName may not behave properly!\n\nAre you sure you want to do this?\n\nTo move the home folder anyway, hold down the Shift key and click \"Move\".	FSUtils		If you move the home folder, %osName may not behave properly!\n\nAre you sure you want to do this?\n\nTo move the home folder anyway, hold down the Shift key and click \"Move\".
+{0, plural, other{#/%total selected}}	CountView	Number of selected items out of a total: \"10/30 selected\"	{0, plural, other{#/%total selected}}
+Property info	AttributesView		Property info
+Sorry, you can't create links in the Trash.	PoseView		Sorry, you can't create links in the Trash.
+From	Email Query Columns		From
+Open selection with:	OpenWithWindow		Open selection with:
+Preferences…	ContainerWindow		Preferences…
+Could not open \"%document\" because application \"%app\" is in the Trash. 	FSUtils		Could not open \"%document\" because application \"%app\" is in the Trash. 
+Work Phone	Person Query Columns		Work Phone
+Select folders	FindPanel		Select folders
+OK	TrackerInitialState		OK
+Close	ContainerWindow		Close
+Emptying Trash	FSUtils		Emptying Trash
+Get info	ContainerWindow		Get info
+MIME Type	AttributesView		MIME Type
+Show folder location in title tab	SettingsView		Show folder location in title tab
+There was an error resolving the link.	Tracker		There was an error resolving the link.
+There was a problem trying to save in the folder you specified. Please try another one.	FilePanelPriv		There was a problem trying to save in the folder you specified. Please try another one.
+{0, plural, other{<# values>}}	AttributesView		{0, plural, other{<# values>}}
+Desktop	TrackerSettingsWindow		Desktop
+Nested *?+.	libtracker		Nested *?+.
+Is mounted when the system starts.	NetworkSharesSettings		Is mounted when the system starts.
+Move	FSUtils	button label	Move
+Group	FilePermissionsView		Group
+Could not find an application to open \"%name\" (%error). 	FSUtils		Could not find an application to open \"%name\" (%error). 
+Internal error.	libtracker		Internal error.
+Waiting for '%job' (same disk)	StatusWindow		Waiting for '%job' (same disk)
+Favorites	ContainerWindow		Favorites
+Add network share	NetworkSharesSettings		Add network share
+Geometric size	AttributesView		Geometric size
+contains	SelectionWindow		contains
+Replace	FilePanelPriv		Replace
+is not	FindPanel		is not
+Keywords	Bookmark Query Columns		Keywords
+Copy more	ContainerWindow		Copy more
+Media parameter web	AttributesView		Media parameter web
+by name	FindPanel		by name
+Empty to be the server's guest.	NetworkSharesSettings		Empty to be the server's guest.
+Sorry, you can't save things at the root of your system.	FilePanelPriv		Sorry, you can't save things at the root of your system.
+Restore	ContainerWindow		Restore
+Location	ContainerWindow		Location
+Warning space color	SettingsView		Warning space color
+Text list	AttributesView		Text list
+Used space color	SettingsView		Used space color
+Cancel	FSUtils		Cancel
+Original name	ContainerWindow		Original name
+Unknown	WidgetAttributeText		Unknown
+32-bit integer	AttributesView		32-bit integer
+Save as query…	FindPanel		Save as query…
+The specified name is already used as the name of a folder. Please choose another name.	FilePanelPriv		The specified name is already used as the name of a folder. Please choose another name.
+Modified	ContainerWindow		Modified
+Mini icon view	ContainerWindow		Mini icon view
+File	FilePanelPriv		File
+Search	FindPanel		Search
+Modified:	InfoWindow		Modified:
+Cancel	FilePanelPriv		Cancel
+Sorry, you cannot edit that attribute.	WidgetAttributeText		Sorry, you cannot edit that attribute.
+Cancel	OpenWithWindow		Cancel
+Memory pointer	AttributesView		Memory pointer
+Files cannot be moved or deleted from a read-only volume.	PoseView		Files cannot be moved or deleted from a read-only volume.
+There was an error deleting \"%name\":\n\t%error	FSUtils		There was an error deleting \"%name\":\n\t%error
+Resize to fit	ContainerWindow		Resize to fit
+Link \"%name\" to:	InfoWindow	File dialog title for new sym link	Link \"%name\" to:
+Mount server error	AutoMounterSettings		Mount server error
+If you rename the home folder, %osName may not behave properly!\n\nAre you sure you want to do this?\n\nTo rename the home folder anyway, hold down the Shift key and click \"Rename\".	FSUtils		If you rename the home folder, %osName may not behave properly!\n\nAre you sure you want to do this?\n\nTo rename the home folder anyway, hold down the Shift key and click \"Rename\".
+Boolean	AttributesView		Boolean
+Saved password	NetworkSharesSettings		Saved password
+%d × %d	ContainerWindow	The '×' is the Unicode multiplication sign U+00D7	%d × %d
+Memory size	AttributesView		Memory size
+\"%folder%\" is one of the standard folders of your account. It cannot be moved, renamed or deleted.	FSUtils		\"%folder%\" is one of the standard folders of your account. It cannot be moved, renamed or deleted.
+New folder	TemplatesMenu		New folder
+ (broken)	InfoWindow		 (broken)
+The application \"%appname\" does not support the type of document you are about to open.\nAre you sure you want to proceed?\n\nIf you know that the application supports the document type, you should contact the publisher of the application and ask them to update their application to list the type of your document as supported.	OpenWithWindow		The application \"%appname\" does not support the type of document you are about to open.\nAre you sure you want to proceed?\n\nIf you know that the application supports the document type, you should contact the publisher of the application and ask them to update their application to list the type of your document as supported.
+Change how disks are mounted	AutoMounterSettings		Change how disks are mounted
+Reverse order	ContainerWindow		Reverse order
+Cancel	NetworkSharesSettings		Cancel
+Copying: 	StatusWindow		Copying: 
+Show navigator	SettingsView		Show navigator
+Double-precision floating point number	AttributesView		Double-precision floating point number
+Replace	ConflictAlert		Replace
+Decrease size	ContainerWindow		Decrease size
+The domain or work group of the user, which few servers need to be told.	NetworkSharesSettings		The domain or work group of the user, which few servers need to be told.
+Recent queries	FindPanel		Recent queries
+Mount all	MountMenu		Mount all
+Edit favorites…	ContainerWindow		Edit favorites…
+The file system for network shares (smbfs) is not installed.	NetworkSharesSettings		The file system for network shares (smbfs) is not installed.
+Size	Default Query Columns		Size
+Favorites	FavoritesMenu		Favorites
+<No recent items>	FavoritesMenu		<No recent items>
+Add	NetworkSharesSettings		Add
+Formula %formula	FindPanel	FindResultTitle	Formula %formula
+Preparing to create links…	StatusWindow		Preparing to create links…
+Tracker status	StatusWindow		Tracker status
+Handles any %type	OpenWithWindow		Handles any %type
+The mount server could not be contacted.	AutoMounterSettings		The mount server could not be contacted.
+Query template	FindPanel		Query template
+ends with	SelectionWindow		ends with
+Open	OpenWithWindow		Open
+You must have at least one attribute showing.	PoseView		You must have at least one attribute showing.
+Mount error	Tracker		Mount error
+{0, plural,one{Moving # item} other{Moving # items}}	FSUtils		{0, plural,one{Moving # item} other{Moving # items}}
+Finish: after several years	StatusWindow		Finish: after several years
+Favorites	FilePanelPriv		Favorites
+Point	AttributesView		Point
+You can't move or copy items to read-only volumes.	PoseView		You can't move or copy items to read-only volumes.
+home	B_USER_DIRECTORY		home
+Tracker New Templates	B_USER_SETTINGS_DIRECTORY/Tracker/Tracker New Templates		Tracker New Templates
+Disk mounting during boot	AutoMounterSettings		Disk mounting during boot
+Don't automount	AutoMounterSettings		Don't automount
+Node ref	AttributesView		Node ref
+Could not find application \"%appname\"	OpenWithWindow		Could not find application \"%appname\"
+Unmatched parenthesis.	libtracker		Unmatched parenthesis.
+New folder %d	FSUtils		New folder %d
+Extended attribute	AttributesView		Extended attribute
+{0, plural,one{Do the same for the other file}other{Do the same for the other # files}}	ConflictAlert		{0, plural,one{Do the same for the other file}other{Do the same for the other # files}}
+Unmatched brackets.	libtracker		Unmatched brackets.
+Error %error loading Add-On %name.	ContainerWindow		Error %error loading Add-On %name.
+You cannot copy or move the 'printers' directory.	FSUtils		You cannot copy or move the 'printers' directory.
+Empty Trash	ContainerWindow		Empty Trash
+{0, plural,one{This file could not be renamed:}other{These # files could not be renamed:}}	RenameMany		{0, plural,one{This file could not be renamed:}other{These # files could not be renamed:}}
+no supporting apps	OpenWithWindow		no supporting apps
+32-bit unsigned integer	AttributesView		32-bit unsigned integer
+Not all items in this folder could be read. (%error)	PoseView		Not all items in this folder could be read. (%error)
+Preparing to empty Trash…	StatusWindow		Preparing to empty Trash…
+Deleting: 	StatusWindow		Deleting: 
+label too long	PoseView		label too long
+the MIME settings	FSUtils		the MIME settings
+You can't move or copy the trash.	FSUtils		You can't move or copy the trash.
+Error creating link to \"%name\".	FSUtils		Error creating link to \"%name\".
+Unknown	FilePermissionsView		Unknown
+Paste links	ContainerWindow		Paste links
+You cannot copy or move the %trash% directory.	FSUtils		You cannot copy or move the %trash% directory.
+Restoring: 	StatusWindow		Restoring: 
+The Tracker must be running to set the default printer.	PoseView		The Tracker must be running to set the default printer.
+calculating…	InfoWindow		calculating…
+Preferred for file	OpenWithWindow		Preferred for file
+OK	AutoMounterSettings		OK
+{0, plural, one{# selected} other{# selected}}	FindPanel	\"1 selected (singular)\" or \"2 selected (plural)\"	{0, plural, one{# selected} other{# selected}}
+MIME String	AttributesView		MIME String
+Delete	ContainerWindow		Delete
+Execute	FilePermissionsView		Execute
+Show volumes on Desktop	SettingsView		Show volumes on Desktop
+no	AttributesView		no
+Extract	ArchiveFolders		Extract
+Recent folders	ContainerWindow		Recent folders
+Error deleting items: %error	FSUtils		Error deleting items: %error
+Desktop	Model		Desktop
+Select all	ContainerWindow		Select all
+{0, plural, other{#/%total %filter}}	CountView	Number of selected items from a filtered set: \"10/30 view\"	{0, plural, other{#/%total %filter}}
+apps	B_APPS_DIRECTORY		apps
+Error calculating folder size.	InfoWindow		Error calculating folder size.
+Add…	NetworkSharesSettings		Add…
+Delete	FSUtils		Delete
+Encrypt what goes over the network	NetworkSharesSettings		Encrypt what goes over the network
+Edit name	ContainerWindow		Edit name
+Could not open \"%document\" (Missing symbol: %symbol). \n	FSUtils		Could not open \"%document\" (Missing symbol: %symbol). \n
+ASCII Text	AttributesView		ASCII Text
+Mount all disks	AutoMounterSettings		Mount all disks
+The share is in use.	NetworkSharesSettings		The share is in use.
+Atom reference	AttributesView		Atom reference
+config	B_USER_CONFIG_DIRECTORY		config
+Error moving \"%name\".	FSUtils		Error moving \"%name\".
+Open	ContainerWindow		Open
+Settings…	MountMenu		Settings…
+You cannot put the selected item(s) into the trash.	FSUtils		You cannot put the selected item(s) into the trash.
+Target:	FindPanel	The disks/folders that are searched. Similar to TextSearch's 'Set target'.	Target:
+The mount server could not be contacted.	NetworkSharesSettings		The mount server could not be contacted.
+starts with	SelectionWindow		starts with
+Any	AttributesView		Any
+Invert	SelectionWindow		Invert
+Open…	FindPanel		Open…
+Extract all…	ContainerWindow		Extract all…
+Would you like to find some other suitable application?	FSUtils		Would you like to find some other suitable application?
+*+? operand may be empty.	libtracker		*+? operand may be empty.
+An archive opens read-only. To change it, unpack it first.	ArchiveFolders		An archive opens read-only. To change it, unpack it first.
+(unknown)	AttributesView		(unknown)
+Recent folders	FavoritesMenu		Recent folders
+Signed memory size	AttributesView		Signed memory size
+It is mounted, and will be unmounted.	NetworkSharesSettings		It is mounted, and will be unmounted.
+The specified name is illegal. Please choose another name.	FilePanelPriv		The specified name is illegal. Please choose another name.
+of %items	StatusWindow		of %items
+less than	FindPanel		less than
+MIME Path	AttributesView		MIME Path
+Error copying file \"%name\":\n\t%error\n\nWould you like to continue?	FSUtils		Error copying file \"%name\":\n\t%error\n\nWould you like to continue?
+Creating links: 	StatusWindow		Creating links: 
+Create %s clipping	PoseView		Create %s clipping
+Could not open \"%document\" with application \"%app\" (%error). 	FSUtils		Could not open \"%document\" with application \"%app\" (%error). 
+Takes a server that talks SMB3.	NetworkSharesSettings		Takes a server that talks SMB3.
+Error moving \"%name\"	FSUtils		Error moving \"%name\"
+To: %dir	StatusWindow		To: %dir
+Paste layout	ContainerWindow		Paste layout
+Cancel	Tracker		Cancel
+Newer	ConflictAlert		Newer
+yes	AttributesView		yes
+Make active printer	ContainerWindow		Make active printer
+Copy to	ContainerWindow		Copy to
+Name	SelectionWindow		Name
+Location	Default Query Columns		Location
+by attribute	FindPanel		by attribute
+Write	FilePermissionsView		Write
+If you alter the system folder or its contents, you won't be able to boot %osName!\n\nAre you sure you want to do this?\n\nTo alter the system folder or its contents anyway, hold down the Shift key and click \"I know what I'm doing\".	FSUtils		If you alter the system folder or its contents, you won't be able to boot %osName!\n\nAre you sure you want to do this?\n\nTo alter the system folder or its contents anyway, hold down the Shift key and click \"I know what I'm doing\".
+Save	FilePanelPriv		Save
+Could not open \"%document\" with application \"%app\" (Missing libraries: %library). \n	FSUtils		Could not open \"%document\" with application \"%app\" (Missing libraries: %library). \n
+Finish: %time	StatusWindow		Finish: %time
+after	FindPanel		after
+Messenger	AttributesView		Messenger
+\"%name%\" could not be unmounted.	NetworkSharesSettings		\"%name%\" could not be unmounted.
+Version	OpenWithWindow		Version
+{0, plural, one{<# data byte>} other{<# bytes of data>}}	AttributesView		{0, plural, one{<# data byte>} other{<# bytes of data>}}
+Some of the selected items cannot be moved to the Trash. Would you like to delete them instead? (This operation cannot be reverted.)	PoseView		Some of the selected items cannot be moved to the Trash. Would you like to delete them instead? (This operation cannot be reverted.)
+The entered file name is too long.	FSUtils		The entered file name is too long.
+Add printer…	ContainerWindow		Add printer…
+Volume name:	NetworkSharesSettings		Volume name:
+The server did not answer.	NetworkSharesSettings		The server did not answer.
+Permissions	ContainerWindow		Permissions
+Trash	FSUtils		Trash
+Size:	InfoWindow		Size:
+Copy	ContainerWindow		Copy
+The selected item cannot be moved to the Trash. Would you like to delete it instead? (This operation cannot be reverted.)	PoseView		The selected item cannot be moved to the Trash. Would you like to delete it instead? (This operation cannot be reverted.)
+Sorry, the 'Character' attribute cannot store a multi-byte glyph.	WidgetAttributeText		Sorry, the 'Character' attribute cannot store a multi-byte glyph.
+The folder \"%name\" could not be made.	ArchiveFolders		The folder \"%name\" could not be made.
+And	FindPanel		And
+copy	PoseView	filename copy	copy
+The server has no such share.	NetworkSharesSettings		The server has no such share.
+Palette-indexed picture	AttributesView		Palette-indexed picture
+Skip	ConflictAlert		Skip
+Align icons to grid	SettingsView		Align icons to grid
+Drawing pattern	AttributesView		Drawing pattern
+File offset	AttributesView		File offset
+Server:	NetworkSharesSettings		Server:
+A name cannot contain \"/\".	RenameMany		A name cannot contain \"/\".
+Name = %name	FindPanel	FindResultTitle	Name = %name
+Subject	Email Query Columns		Subject
+Error copying folder \"%name\":\n\t%error\n\nWould you like to continue?	FSUtils		Error copying folder \"%name\":\n\t%error\n\nWould you like to continue?
+You cannot create a link to the root directory.	FSUtils		You cannot create a link to the root directory.
+failed	NetworkSharesSettings		failed
+Other	FilePermissionsView		Other
+Automatic disk mounting	AutoMounterSettings		Automatic disk mounting
+A name cannot contain \"/\".	FSUtils		A name cannot contain \"/\".
+parent folder	NavMenu		parent folder
+Create link here	ContainerWindow		Create link here
+Force identify	ContainerWindow		Force identify
+Remove share	NetworkSharesSettings		Remove share
+no items	CountView		no items
+Time	AttributesView		Time
+Open parent	ContainerWindow		Open parent
+Find…	ContainerWindow		Find…
+The share could not be saved.	NetworkSharesSettings		The share could not be saved.
+Network shares	NetworkSharesSettings		Network shares
+Single window navigation	SettingsView		Single window navigation
+greater than	FindPanel		greater than
+Add	FindPanel		Add
+Created:	InfoWindow		Created:
+Edit Query template	FindPanel		Edit Query template
+Save query as template…	FindPanel		Save query as template…
+All disks	AutoMounterSettings		All disks
+link	FSUtils	filename link	link
+16-bit unsigned integer	AttributesView		16-bit unsigned integer
+Proceed	FSUtils		Proceed
+Arrange icons automatically	SettingsView		Arrange icons automatically
+Edit favorites…	FilePanelPriv		Edit favorites…
+You can't move a folder into itself or any of its own sub-folders.	FSUtils		You can't move a folder into itself or any of its own sub-folders.
+New	ContainerWindow		New
+You must drop items on one of the disk icons in the \"Disks\" window.	FSClipBoard		You must drop items on one of the disk icons in the \"Disks\" window.
+If you alter %target, %osName may not behave properly!\n\nAre you sure you want to do this?	FSUtils		If you alter %target, %osName may not behave properly!\n\nAre you sure you want to do this?
+Sorry, you can't copy items to the Trash.	FSClipBoard		Sorry, you can't copy items to the Trash.
+When	Email Query Columns		When
+Object	AttributesView		Object
+Paste	ContainerWindow		Paste
+Extract all	ArchiveFolders		Extract all
+Cannot unmount the boot volume \"%name\".	FSUtils		Cannot unmount the boot volume \"%name\".
+Could not open \"%document\" with application \"%app\" (Missing symbol: %symbol). \n	FSUtils		Could not open \"%document\" with application \"%app\" (Missing symbol: %symbol). \n
+New folder	ContainerWindow		New folder
+Name	OpenWithWindow		Name
+Waiting for the server…	NetworkSharesSettings		Waiting for the server…
+Get info	Tracker	Tracker's 'Get info' panel [ALT+I]	Get info
+Windows	TrackerSettingsWindow		Windows
+Show space bars on volumes	SettingsView		Show space bars on volumes
+Could not update permissions of file \"%name\". %error	FSUtils		Could not update permissions of file \"%name\". %error
+Emptying Trash… 	StatusWindow		Emptying Trash… 
+{0, plural, one{for # file} other{for # files}}	InfoWindow		{0, plural, one{for # file} other{for # files}}
+Revert	TrackerSettingsWindow		Revert
+trash	B_TRASH_DIRECTORY		trash
+If you move the system folder or its contents, you won't be able to boot %osName!\n\nAre you sure you want to do this?\n\nTo move the system folder or its contents anyway, hold down the Shift key and click \"Move\".	FSUtils		If you move the system folder or its contents, you won't be able to boot %osName!\n\nAre you sure you want to do this?\n\nTo move the system folder or its contents anyway, hold down the Shift key and click \"Move\".
+Open query:	FindPanel		Open query:
+Close all in workspace	ContainerWindow		Close all in workspace
+Sorry, that is not a recognized date.	WidgetAttributeText		Sorry, that is not a recognized date.
+Corrupted expression.	libtracker		Corrupted expression.
+Network address	AttributesView		Network address
+Finish: %time - %finishtime left	StatusWindow		Finish: %time - %finishtime left
+Could not open \"%document\" (Missing libraries: %library). \n	FSUtils		Could not open \"%document\" (Missing libraries: %library). \n
+Create relative link here	ContainerWindow		Create relative link here
+Align to grid	ContainerWindow		Align to grid
+OK	NetworkSharesSettings		OK
+Mount	NetworkSharesSettings		Mount
+All Haiku disks	AutoMounterSettings		All Haiku disks
+Close all	ContainerWindow		Close all
+Paused: click to resume or stop	StatusWindow		Paused: click to resume or stop
+Name	QueryPoseView		Name
+Error %error loading add-On %name.	ContainerWindow		Error %error loading add-On %name.
+Does not handle file	OpenWithWindow		Does not handle file
+E-mail	Person Query Columns		E-mail
+{0, plural,=0{No file can get this name · Esc cancels}one{# file: %first · Enter renames, Esc cancels}other{# files: %first … %last · Enter renames, Esc cancels}}	RenameMany		{0, plural,=0{No file can get this name · Esc cancels}one{# file: %first · Enter renames, Esc cancels}other{# files: %first … %last · Enter renames, Esc cancels}}
+Templates	FindPanel		Templates
+Arrange by	ContainerWindow		Arrange by
+Attributes	AttributesView		Attributes
+Sorry, saving more than one item is not allowed.	FilePanelPriv		Sorry, saving more than one item is not allowed.
+64-bit unsigned integer	AttributesView		64-bit unsigned integer
+Move here	ContainerWindow		Move here
+the config folder	FSUtils		the config folder
+Sorry, could not create a new folder.	FSUtils		Sorry, could not create a new folder.
+MIME Signature	AttributesView		MIME Signature
+Unmounting…	NetworkSharesSettings		Unmounting…
+Rename	FSUtils	button label	Rename
+Domain:	NetworkSharesSettings		Domain:
+Clean up all	ContainerWindow		Clean up all
+Add current folder	FilePanelPriv		Add current folder
+Description:	InfoWindow		Description:
+Are you sure you want to delete the selected item(s)? This operation cannot be reverted.	FSUtils		Are you sure you want to delete the selected item(s)? This operation cannot be reverted.
+Grayscale picture	AttributesView		Grayscale picture
+ends with	FindPanel		ends with
+Show Disks icon	SettingsView		Show Disks icon
+Edit network share	NetworkSharesSettings		Edit network share
+Outline selection rectangle only	SettingsView		Outline selection rectangle only
+by formula	FindPanel		by formula
+is	FindPanel		is
+If you rename the system folder or its contents, you won't be able to boot %osName!\n\nAre you sure you want to do this?\n\nTo rename the system folder or its contents anyway, hold down the Shift key and click \"Rename\".	FSUtils		If you rename the system folder or its contents, you won't be able to boot %osName!\n\nAre you sure you want to do this?\n\nTo rename the system folder or its contents anyway, hold down the Shift key and click \"Rename\".
+Permissions	FilePermissionsView		Permissions
+The files were copied, but some of their attributes (such as a thumbnail) did not fit on the target disk and were left out.	FSUtils		The files were copied, but some of their attributes (such as a thumbnail) did not fit on the target disk and were left out.
+\"%name\" is a legacy executable. Please obtain an updated version or recompile the application.	FSUtils		\"%name\" is a legacy executable. Please obtain an updated version or recompile the application.
+Only the boot disk	AutoMounterSettings		Only the boot disk
+Message	AttributesView		Message
+Modified	Default Query Columns		Modified
+Default application	InfoWindow		Default application
+Untitled bitmap	PoseView		Untitled bitmap
+The server could not be reached: %error%.	NetworkSharesSettings		The server could not be reached: %error%.
+Invert selection	ContainerWindow		Invert selection
+matches regular expression	SelectionWindow		matches regular expression
+Monochrome picture	AttributesView		Monochrome picture
+Real name	ContainerWindow		Real name
+OK	RenameMany		OK
+The name or the address of the machine that has the share.	NetworkSharesSettings		The name or the address of the machine that has the share.
+Could not open \"%name\". The file is mistakenly marked as executable. 	FSUtils		Could not open \"%name\". The file is mistakenly marked as executable. 
+Save	FindPanel		Save
+Name	FindPanel		Name
+Cancel	WidgetAttributeText		Cancel
+Memory corruption.	libtracker		Memory corruption.
+Expression too long.	libtracker		Expression too long.
+Color	AttributesView		Color
+Copy layout	ContainerWindow		Copy layout
+Duplicate	ContainerWindow		Duplicate
+16-bit integer	AttributesView		16-bit integer
+User name:	NetworkSharesSettings		User name:
+Arrange automatically	ContainerWindow		Arrange automatically
+Untitled clipping	PoseView		Untitled clipping
+{0, plural,one{This item could not be put back:}other{These # items could not be put back:}}	FSUtils		{0, plural,one{This item could not be put back:}other{These # items could not be put back:}}
+The share has no such folder.	NetworkSharesSettings		The share has no such folder.
+The file \"%name\" already exists in the specified folder. Do you want to replace it?	FilePanelPriv		The file \"%name\" already exists in the specified folder. Do you want to replace it?
+, indexed	InfoWindow		, indexed
+You must drop items on one of the disk icons in the \"Disks\" window.	PoseView		You must drop items on one of the disk icons in the \"Disks\" window.
+Version:	InfoWindow		Version:
+OK	PoseView		OK
+From %folder	ConflictAlert		From %folder
+The file system for network shares is not installed.	NetworkSharesSettings		The file system for network shares is not installed.
+Add new submenu…	TemplatesMenu		Add new submenu…
+Network shares	TrackerSettingsWindow		Network shares
+Find	FindPanel		Find
+Empty folder	NavMenu		Empty folder
+Defaults	TrackerSettingsWindow		Defaults
+Sorry, there is not enough free space on the destination volume to copy the selection.	FSUtils		Sorry, there is not enough free space on the destination volume to copy the selection.
+True-color picture	AttributesView		True-color picture
+Alignment	AttributesView		Alignment
+Move to Trash	FSUtils		Move to Trash
+OK	ArchiveFolders		OK
+Cancel	PoseView		Cancel
+Handles %type	OpenWithWindow		Handles %type
+Read-only	NetworkSharesSettings		Read-only
+Delete	PoseView		Delete
+Options	FindPanel		Options
+Media parameter	AttributesView		Media parameter
+If you alter the home folder, %osName may not behave properly!\n\nAre you sure you want to do this?\n\nTo alter the home folder anyway, hold down the Shift key and click \"I know what I'm doing\".	FSUtils		If you alter the home folder, %osName may not behave properly!\n\nAre you sure you want to do this?\n\nTo alter the home folder anyway, hold down the Shift key and click \"I know what I'm doing\".
+Sorry, you can't copy items to the Trash.	PoseView		Sorry, you can't copy items to the Trash.
+{0, plural, one{# item} other{# items}}	CountView	Number of selected items: \"1 item\" or \"2 items\"	{0, plural, one{# item} other{# items}}
+Name	AttributesView		Name
+Is mounted when asked to.	NetworkSharesSettings		Is mounted when asked to.
+Invalid bracket range.	libtracker		Invalid bracket range.
+the settings folder	FSUtils		the settings folder
+If you move %target, %osName may not behave properly!\n\nAre you sure you want to do this?	FSUtils		If you move %target, %osName may not behave properly!\n\nAre you sure you want to do this?
+Create a Query	FindPanel		Create a Query
+I know what I'm doing	FSUtils	button label	I know what I'm doing
+Preparing to copy items…	StatusWindow		Preparing to copy items…
+%lld B	WidgetAttributeText	The filesize symbol for byte	%lld B
+Entry ref	AttributesView		Entry ref
+Icon view	ContainerWindow		Icon view
+The entered folder name is too long.	FSUtils		The entered folder name is too long.
+Name	ContainerWindow		Name
+Preferred for %type	OpenWithWindow		Preferred for %type
+Free space color	SettingsView		Free space color
+Preview (Space)	PoseView		Preview (Space)
+OK	FSUtils		OK
