@@ -4,9 +4,9 @@
 #
 # Root part of the QEMU checks for the Haiku ticket fixes, run by
 # scripts/qemu-tracker-cleanup.py as TRTEST_ROOT (a launch job, as root,
-# once the disks are mounted, before Sign in). It does its work at once,
-# needing nothing from the session: pkgman for #5369 and #5367, answered
-# "no", so nothing is installed. Its results go to the serial port and to
+# once the disks are mounted, before Sign in). It waits for the desktop
+# (pkgman before it crashed package_daemon, #5393), then runs pkgman for
+# #5369 and #5367, answered "no", so nothing is installed. Its results go to the serial port and to
 # /tmp/haiku-fixes/notes.txt; /tmp/haiku-fixes/root-done says it is done.
 # The session part, scripts/haiku-fixes-guest.sh, waits for that before it
 # prints "done" and copies the notes.
@@ -25,6 +25,17 @@ note() { echo "$*" >> "$d/notes.txt"; }
 result() { say "$*"; note "$*"; }
 oneline() { tr '\n' ' ' | tr -s ' '; }
 say "root start $(id -u)"
+
+# Not before the desktop: pkgman this early crashed package_daemon in run 3
+# (#5393) and the boot never reached Sign in. Wait up to 180 s for the
+# session part's marker or a running Deskbar, then 20 s more.
+n=0
+while [ $n -lt 90 ] && [ ! -e /boot/home/users/user/.trtest-ready ] \
+		&& ! ps 2> /dev/null | grep -q '[D]eskbar'; do
+	sleep 2; n=$((n + 1))
+done
+sleep 20
+say "root ready after $((n * 2 + 20)) s"
 
 note "root part: $(id)"
 
