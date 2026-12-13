@@ -48,17 +48,23 @@ system/settings/kernel/drivers/iaxwifi200	iaxwifi200
 home/config/settings/deskbar/replicants	deskbar-replicants
 home/users/user/config/settings/deskbar/replicants	deskbar-replicants
 system/var/root/config/settings/deskbar/replicants	deskbar-replicants
-# The self-test's window and WSI files, also when check never ran.
+# The self-test's window and WSI files, also when check never ran. The
+# self-test writes them into the home of the person it runs as (#5352).
 home/win-teapot.txt	win-teapot.txt
 home/users/user/win-teapot.txt	win-teapot.txt
+system/var/root/win-teapot.txt	win-teapot.txt
 home/win-vkcube.txt	win-vkcube.txt
 home/users/user/win-vkcube.txt	win-vkcube.txt
+system/var/root/win-vkcube.txt	win-vkcube.txt
 home/win-glteapot.txt	win-glteapot.txt
 home/users/user/win-glteapot.txt	win-glteapot.txt
+system/var/root/win-glteapot.txt	win-glteapot.txt
 home/win-glteapot-zink-cpu.txt	win-glteapot-zink-cpu.txt
 home/users/user/win-glteapot-zink-cpu.txt	win-glteapot-zink-cpu.txt
+system/var/root/win-glteapot-zink-cpu.txt	win-glteapot-zink-cpu.txt
 home/wsi.txt	wsi.txt
 home/users/user/wsi.txt	wsi.txt
+system/var/root/wsi.txt	wsi.txt
 # The standard account of the stick card (check-user).
 home/users/test/config/cache/r5-gpu-selftest.txt	r5-gpu-selftest-test.txt
 home/users/test/config/settings/kernel/drivers/radeon_hd	radeon_hd-test
