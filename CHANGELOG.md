@@ -9,6 +9,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Aomi: nos.nl gets IntersectionObserver; page console lines in the log (r5servo 0.9.0-4)
+
+- **Problem:** nos.nl showed its own error page ("Deze pagina werkt helaas niet"): the page throws `IntersectionObserver is not defined`, which Servo 0.9.0 keeps off as experimental. Script errors were hard to find: Aomi's stderr only said "Error evaluating script".
+- **What changed:** servo-haiku commit `dead3c9` (r5-operating-system/servo-haiku#3), shipped in r5servo 0.9.0-4 (servo-haiku `c3940fe`, pinned in `distro/servo/servo-haiku.ref` by #5345): `dom_intersection_observer_enabled` on; every page console line, also an uncaught script error ("Error at <file>:<line>:<column> <message>"), goes to stderr as `[console <level>] ...` (WebView delegate, and a `ServoDelegate` for lines without a WebView). `R5_EV_CONSOLE` to Aomi is unchanged.
+- **Limits:** the tweakers.net consent dialog, the rest of servoshell's experimental features and the engine side of #4688 and #4690 are in the #5345 entry above.
+- **Tested:** QEMU only, by the lead, runs P and T (r5servo 0.9.0-4 in run T): nos.nl renders, and page console lines reach stderr. No hardware or LAN test.
+
+## 2026-12-13 - Aomi: Wikipedia's icons draw again; CSS mask-image works (#5291)
+
+- **Problem:** in Aomi on Servo 0.9.0 the small interface icons on Wikipedia (languages, contents, toolbar) were solid black squares. Cause: Servo 0.9.0 has no CSS masking (servo/servo#41579). `layout.css.masking.enabled` is off in `stylo_static_prefs`, so `mask-image` did not parse, and layout had no mask code. Wikipedia's Vector 2022 skin gives `.vector-icon` a dark `background-color` and the per-icon `mask-image` without an `@supports` fallback, so the whole box showed. Not caused by R5's renderer.
+- **What changed:** servo-haiku r5-operating-system/servo-haiku#3 (first in commit `4aeda2e`, on top of `r5/servo-0.9.0`), shipped in r5servo 0.9.0-4 (servo-haiku `c3940fe`, pinned in `distro/servo/servo-haiku.ref`). Three crate patches: `stylo_static_prefs` turns masking on; `servo-layout` gives an element with `mask-image` a stacking context and clips that stacking context with a WebRender image mask of the layer (`mask-origin`, `mask-clip`, `mask-size`, `mask-position`, `mask-repeat` with the background rules; the tile size code is shared); `webrender` takes an image mask from the image's alpha instead of its red channel.
+- **Limits:** one image layer (raster or SVG), `mask-mode` alpha or match-source, one tile. Several layers (`mask-composite`), gradient masks, `luminance`, a really tiling layer and an image that cannot load (also `url(#id)` to an SVG `<mask>`) stay unmasked, as before. While the mask image loads, the element is hidden.
+- **Tested:** QEMU only, by the lead, runs P and T (r5servo 0.9.0-4 in run T): Wikipedia's icons draw. No hardware test.
 
 ## 2026-12-13 - Aomi: links for other programs, console panel, page screenshot, ad blocker, own scripts; more web features (#4688, #4690, r5servo 0.9.0-4)
 
@@ -20,17 +33,6 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Content blocker read fix:** the lead's QEMU run logged two kernel page faults ("Bad address", write, thread "aomi content blocker") when the two lists were read, and the blocker then had no rules. Cause, in Aomi's own code: `filter_read()` called `rules->LockBuffer(Length() + st_size + 2)` and only then took `length = rules->Length()`. `LockBuffer()` already sets the length to the new size, so the `read()` went to `buffer + old + size + 2`, a whole list past the end of the buffer: the kernel hit unmapped pages (both faults), and where the pages behind had been mapped it would have overwritten other heap memory. The lead's reproducer (taking the length before `LockBuffer()`) read both real lists without a fault, which rules out libroot. The lists are now read in 64 KiB pieces and appended, a failed read is logged, and the blocker's lines also go to stderr; QEMU (run Q): "content blocker: 110682 rules", no fault. No race: a list is only read and downloaded in the one blocker thread, and a download is renamed over the old file, so a reader has either file whole; the `.part` file now carries the process id, so two Aomi programs never write the same one. Same family of mistake searched in `distro/`: Settings › Virtual memory called `UnlockBuffer(0)` after a failed read, which measures the uninitialised buffer with `strlen()`; it now empties it first. Other `LockBuffer()` users take the length before locking or write from the start.
 - **Tested:** QEMU by the lead, 13 Dec (main + #5338 + #5334 + #5345, r5servo 0.9.0-3): nos.nl and Wikipedia's icons work, console lines reach stderr, and `ftp:`/`ssh:` links with `$(…)`, back quotes or `-oProxyCommand=` run nothing through urlwrapper. Found: the blocker read fault above, WebGL2 missing (#5347), tweakers.net's consent dialog still missing (not the blocker: its lists do not match consent.js; the script reports its own errors to its server, not to the console). Run T by the lead, 13 Dec (local build of r5servo 0.9.0-4 from servo-haiku `c3940fe`, image with this branch at `90e22786b7`): the shadow-root test page shows all three style sheets applied (`position: fixed`, green); tweakers.net's consent dialog appears centred, 600 px wide, over the dimmed page, and the dialog's shadow root is attached at +1.5 s instead of +7.8 s; new connections reached IPv4 addresses, tweakers.net, `pg.dpgmedia.nl` and `pg.dpgmedia.net` in 0.3 to 0.4 s (TCP) and 0.3 to 0.6 s (ready), GitHub's asset host in 0.3 to 0.6 s; GitHub, nos.nl and Wikipedia render as before; the content blocker loaded 110694 rules without a fault. QEMU usernet only: no LAN, no hardware. The 0.9.0-4 package is not uploaded.
 
-# R5OS changelog (lokaal)
-
-<!-- changelog-archive: begin -->
-Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday), moved word for word by `scripts/changelog-archive.py`. Search there too (`grep -r <term> CHANGELOG.md docs/changelog/`).
-
-- [2026-W49](docs/changelog/2026-W49.md): 2026-11-30 to 2026-12-06, 95 entries
-- [2026-W48](docs/changelog/2026-W48.md): 2026-11-23 to 2026-11-29, 105 entries
-- [2026-W47](docs/changelog/2026-W47.md): 2026-11-16 to 2026-11-22, 239 entries
-- [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
-- [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
-<!-- changelog-archive: end -->
 ## 2026-12-13 - Runtime loader: loading and unloading libraries no longer leaks TLS memory (#4700, #5337)
 
 - **Problem:** the lock-free TLS path of #4697 (27 Nov 2026) kept, for `__tls_get_addr`, a snapshot of where every TLS image sits in a thread's static block. `Register()` and `Unregister()` each published a new snapshot and never freed the old one, because another thread could still be reading it. A snapshot is one byte and one `uint64` per TLS image loaded so far, so a process that loads and unloads libraries (Aomi, a server) grew with the square of the number of loads: 20,000 dlopen/dlclose cycles of one library with 40 others loaded come to about 3.6 GB.
