@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Users: deleting an account removes its home folder (#5390)
+
+- **Problem:** in QEMU (the `sudo -s` test of #5296), deleting a test administrator with "delete files" gave "The account was removed, but its files could not be deleted." Login ran `/bin/userdel` first and `/bin/rm -rf` on the home after it. When `rm` failed, the passwd line was already gone, so deleting the account again only said "That account was not found" and the folder stayed for good. Which file survived was not recorded: `rm` ran with its output on `/dev/null`.
+- **What changed:** `delete_account()` in `distro/users/AccountAdmin.cpp` removes the files first and only then runs `userdel`. When the files cannot all be deleted, the account is kept and the message says to try again, so a second delete can finish the job. The new `remove_account_home()` stops the account's programs first (`kill_guest_teams()`, SIGTERM then SIGKILL): a shell or `sudo` of the account that is still ending can write a file, such as `.bash_history`, while the folder is emptied. It then empties the folder with the guest wipe's `remove_dir_contents_nofollow()`, which follows no link and does not leave the volume, up to three times a second apart. A home that belongs to another person, or is not a folder, is left alone. Each failed try writes `Login: removing <home>, try N: <error>` to the syslog, plus up to eight `Login: left in <home>: <name> (mode, uid, same or another volume)` lines.
+- **Test:** `scripts/sudo-shell-root.sh` now prints `trtest: sudo-shell PASS home-removed` when `/boot/home/users/sudotest` is gone after the test. Otherwise it prints `FAIL home-removed`, `ls -ld` of up to 40 paths that stayed, and Login's syslog lines.
+- **Limits:** the file that survived in the first run is not known, so this fixes the order (the account stays and can be deleted again), the programs still running, and the missing report. A file that stays for another reason, such as a folder mounted inside the home, still fails, now with its name in the syslog. Deleting an account without "delete files" is unchanged. The English catalog still has the old text until the catalogs are exported.
+- **Tested:** not built and not run (the lead builds). `scripts/check-pr-policy.py` run.
+
 ## 2026-12-13 - Dark mode: SoundRecorder's slider thumbs follow the theme (#5339)
 
 - **Problem:** since #5211 SoundRecorder's track and volume sliders draw their grooves in the system colours, but the three thumbs (the start and end handles of the track slider, the volume knob) were still the original light gray pictures, so in dark mode they stood out as light blocks.
