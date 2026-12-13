@@ -65,6 +65,7 @@
 		<div id="fps"></div>
 		<div id="panel">
 			<button id="bg">Light background</button>
+			<button id="gravity">Gravity</button>
 			<button id="rate">Hide frame rate</button>
 			<button id="glass">Clear glass</button>
 			<button id="reset">Start over</button>
@@ -79,7 +80,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import * as CANNON from "cannon-es";
 
 const MESH_URL = "../../../distro/artwork/r5-pebble-3d.json";
-const SCALE = 0.015;          // world metres per SVG unit: the pebble is about 1.3 m across
+const SCALE = 0.021;          // world metres per SVG unit: the pebble is about 1.8 m across
 const MAX_PEBBLES = 30;
 const FIXED_STEP = 1 / 120;   // physics runs at 120 Hz whatever the frame rate is
 const DEPTH = 1.4;            // half depth of the box the pebbles live in
@@ -235,15 +236,15 @@ const geometry = buildGeometry(mesh);
 
 // --- Physics --------------------------------------------------------------------
 
-const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -18, 0) });
+const world = new CANNON.World({ gravity: new CANNON.Vec3(0, 0, 0) });
 world.broadphase = new CANNON.SAPBroadphase(world);
-world.allowSleep = true;
+world.allowSleep = false;
 const stoneMaterial = new CANNON.Material("stone");
 const wallMaterial = new CANNON.Material("wall");
 world.addContactMaterial(new CANNON.ContactMaterial(stoneMaterial, wallMaterial,
-	{ friction: 0.35, restitution: 0.55 }));
+	{ friction: 0.08, restitution: 0.9 }));
 world.addContactMaterial(new CANNON.ContactMaterial(stoneMaterial, stoneMaterial,
-	{ friction: 0.25, restitution: 0.5 }));
+	{ friction: 0.08, restitution: 0.88 }));
 
 const walls = {};
 function addWall(name, normal) {
@@ -325,19 +326,25 @@ function addPebble(x, y, z) {
 		scene.remove(oldest.mesh);
 	}
 	const body = new CANNON.Body({ mass: 1, material: stoneMaterial,
-		linearDamping: 0.02, angularDamping: 0.08, sleepSpeedLimit: 0.15 });
+		// Lively: bouncy and slippery, little damping, so after a fall a
+		// pebble keeps rolling, spinning and rocking for a long while.
+		linearDamping: 0.004, angularDamping: 0.01, sleepSpeedLimit: 0.05, sleepTimeLimit: 3 });
 	pebbleShape(body);
 	body.position.set(x, y, z);
 	body.quaternion.setFromEuler(Math.random() * 6.28, Math.random() * 6.28, 0);
 	body.angularVelocity.set((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6,
 		(Math.random() - 0.5) * 6);
+	// Drift off in a random direction, mostly in the picture's plane.
+	const heading = Math.random() * 2 * Math.PI;
+	body.velocity.set(Math.cos(heading) * 3, Math.sin(heading) * 3, (Math.random() - 0.5) * 0.8);
 	world.addBody(body);
 
 	const object = new THREE.Mesh(geometry, glass);
 	object.castShadow = true;
 	object.matrixAutoUpdate = false;
 	scene.add(object);
-	const pebble = { body, mesh: object, squash: 0, squashAge: 9, normal: new THREE.Vector3(0, 1, 0) };
+	const pebble = { body, mesh: object, squash: 0, squashAge: 9, still: 0,
+		patience: 0.2 + Math.random() * 0.6, normal: new THREE.Vector3(0, 1, 0) };
 	object.userData.pebble = pebble;
 	body.addEventListener("collide", event => {
 		const speed = Math.abs(event.contact.getImpactVelocityAlongNormal());
@@ -359,7 +366,7 @@ function startOver() {
 	}
 	pebbles.length = 0;
 	for (let k = 0; k < 3; k++)
-		addPebble(box.left + (box.right - box.left) * (0.3 + 0.2 * k), box.top - 0.8 - k * 0.5, 0);
+		addPebble(box.left + (box.right - box.left) * (0.2 + 0.3 * k), box.top * (0.3 + 0.2 * k), 0);
 }
 
 // Squash and stretch along the contact normal, keeping the volume, then a
@@ -470,12 +477,12 @@ function release(event) {
 	const moved = Math.hypot(event.clientX - down.x, event.clientY - down.y);
 	if (moved > 5 || performance.now() - down.time > 400)
 		return;
-	// A click on empty space adds a pebble above that spot.
+	// A click on empty space adds a pebble there, drifting off.
 	const ray = rayFrom(event);
 	const point = new THREE.Vector3();
 	ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), point);
 	clampInside(point);
-	addPebble(point.x, box.top - RADIUS - 0.05, 0);
+	addPebble(point.x, point.y, 0);
 }
 view.addEventListener("pointerup", release);
 view.addEventListener("pointercancel", release);
@@ -512,6 +519,43 @@ applyTheme();
 layout();
 startOver();
 
+// In space (owner, 13 Dec 2026): no gravity, and the pebbles never come to
+// rest. Bounces lose a little energy, so a pebble that got slower than its
+// cruising speed is brought back up to it, gently, in the direction it is
+// already going. Not while held. With gravity on (the button) this is off.
+const CRUISE = 2.2;      // m/s, the slowest a drifting pebble gets
+const SPIN = 1.2;        // rad/s, the slowest it turns
+let gravityOn = false;
+const held = () => new Set([...drags.values()].map(d => d.pebble));
+function keepMoving(dt) {
+	if (gravityOn)
+		return;
+	const holding = held();
+	for (const p of pebbles) {
+		if (holding.has(p))
+			continue;
+		const b = p.body;
+		const speed = b.velocity.length();
+		if (speed < 0.05)
+			b.velocity.set(Math.random() - 0.5, Math.random() - 0.5, (Math.random() - 0.5) * 0.3);
+		else if (speed < CRUISE)
+			b.velocity.scale(1 + Math.min(1, dt * 1.5) * (CRUISE / speed - 1), b.velocity);
+		const spin = b.angularVelocity.length();
+		if (spin < 0.05)
+			b.angularVelocity.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5);
+		else if (spin < SPIN)
+			b.angularVelocity.scale(1 + Math.min(1, dt) * (SPIN / spin - 1), b.angularVelocity);
+	}
+}
+function setGravity(on) {
+	gravityOn = on;
+	world.gravity.set(0, on ? -18 : 0, 0);
+	for (const p of pebbles)
+		p.body.wakeUp();
+	document.getElementById("gravity").textContent = on ? "Space" : "Gravity";
+}
+document.getElementById("gravity").onclick = () => setGravity(!gravityOn);
+
 let last = performance.now();
 // The browser calls frame() once for each picture it puts on the screen, so
 // counting calls counts shown frames (the app counts presents that reached
@@ -532,6 +576,7 @@ function frame(now) {
 		drag.pebble.body.wakeUp();
 	}
 	world.step(FIXED_STEP, dt, 12);
+	keepMoving(dt);
 	for (const p of pebbles)
 		placePebble(p, dt);
 	renderer.render(scene, camera);
