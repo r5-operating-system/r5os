@@ -360,6 +360,13 @@ public:
 	virtual	void				ReadyToRun()
 								{
 									aomi_engine_start(kEngine);
+									// Ads and trackers, and the person's
+									// own scripts, for every window.
+									AomiPrefs prefs = aomi_prefs();
+									aomi_content_blocker_apply(
+										prefs.blockContent);
+									aomi_user_scripts_apply(
+										prefs.userScripts);
 									AomiWindow* window = new AomiWindow(
 										new BWebSession(fPrivate), fPrivate);
 									window->Show();

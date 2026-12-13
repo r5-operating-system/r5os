@@ -198,6 +198,20 @@ Issue #5254: R5 takes ideas and small pieces of code from the IPP Everywhere pri
 8. **What a binary release must ship.** The MIT notice: `THIRD_PARTY_NOTICES.md` and Settings › About R5 › License info. No source offer.
 9. **Lawyer.** Not needed as far as this report can tell; this is not a legal review.
 
+### EasyList and EasyPrivacy (Aomi's content blocker), report of 13 Dec 2026
+
+Issue #4690: Aomi blocks ads and trackers with the EasyList and EasyPrivacy filter lists. The owner chose these two lists on 13 Dec 2026, on by default, after this check.
+
+1. **Project and source.** EasyList, https://easylist.to/, lists `easylist.txt` and `easyprivacy.txt` (repository https://github.com/easylist/easylist).
+2. **Licence.** Dual: GPL-3.0-or-later and CC-BY-SA-3.0 (or later), as https://easylist.to/pages/licence.html says; each list names that page in its header.
+3. **Copyright holders.** The EasyList authors and contributors; the licence page names no single holder.
+4. **Dependencies.** None. The lists are data, read by R5's own MIT parser in servo-haiku (`engine/src/blocker.rs`).
+5. **Integration.** Not shipped. Aomi downloads both lists from easylist.to on the person's computer (`~/config/cache/Aomi/filters`) when the blocker is on and the copy is older than four days, as other browsers do. Nothing of EasyList is in the R5 image, a package or this repository, and no code is copied from it.
+6. **Compatibility.** The parser reads the lists; it is not a derived work of them. Aomi and libr5servo stay MIT (MPL-2.0 for Servo).
+7. **Patents, trademarks.** None known. The settings page names the lists so the person knows where the rules come from.
+8. **What a binary release must ship.** Nothing, because R5 does not distribute the lists. If R5 ever ships a copy (for example for a computer without network at first start), it must carry the licence notice and offer the lists' source under GPL-3.0-or-later or CC-BY-SA-3.0, and this report must be redone.
+9. **Lawyer.** Not needed as far as this report can tell; this is not a legal review.
+
 Firmware and other blobs are a separate question. An open driver does not license its firmware. Leave unclear redistribution rights out of official images.
 
 ## AI-assisted code

@@ -15,6 +15,8 @@
 
 #include "WebContentView.h"
 
+#include <Message.h>
+
 
 struct ServoTab;
 
@@ -35,6 +37,16 @@ enum {
 };
 const char*						aomi_servo_engine_version(int32 part);
 void							aomi_log_add(const char* line);
+// Since 13 Dec 2026. The content blocker's rules for every page of this
+// process (lists in the Adblock Plus syntax, one after the other); NULL
+// turns it off. Any thread. The number of rules used, below 0 when the
+// library cannot block.
+int32							aomi_servo_set_content_filter(
+									const char* rules);
+// The person's own scripts ("source" strings, run at the start of every page
+// loaded afterwards); an empty message removes them. Any thread.
+void							aomi_servo_set_user_scripts(
+									const BMessage& sources);
 BString							aomi_log_dump_text();
 void							aomi_log_dump_json(BString* out);
 
@@ -85,6 +97,10 @@ public:
 	virtual	status_t			ShowInTracker(int32 id);
 	virtual	status_t			SetColorScheme(bool dark);
 	virtual	status_t			SetScale(float scale);
+	virtual	status_t			AnswerControl(int64 control, bool accept);
+	virtual	status_t			UpdateScreen();
+	virtual	status_t			GetScreenshot(BBitmap** bitmap);
+	virtual	status_t			GetConsole(BMessage* lines);
 
 private:
 			void				_ApplyLook();
@@ -120,6 +136,9 @@ private:
 			BString				fPendingDocument;
 			bool				fDark;
 			float				fScale;
+			// The page's console lines (GetConsole()), the newest last.
+			BMessage			fConsole;
+			int32				fConsoleCount;
 };
 
 
