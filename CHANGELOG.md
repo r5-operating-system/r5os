@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Translations: the Deskbar menu in Dutch again (#4044)
+
+- **Problem:** the Deskbar's Dutch catalog was Haiku's (`haiku/data/catalogs/apps/deskbar/nl.catkeys`) and no longer matched R5's Deskbar texts. "Show replicants handle", "Shut down…", "Restart", "About R5", "Settings", "Lock screen", "Log out", "Switch user…", "Show desktop", "%appname% preferences…", "Shared folder" and the installer items stayed English; "Mount" read "Betrek"; "About Haiku" said Haiku.
+- **What changed:** the Deskbar has its own folder `distro/catalogs/apps/deskbar` (signature `x-vnd.Be-TSKB`), made the way `docs/TRANSLATIONS.md` describes: `en.catkeys` from the build of 13 Dec (Deskbar source unchanged since 10 Dec), `template.pot`, and `nl.po` with all 64 texts in plain Dutch ("About Haiku" and "About R5" are "Over R5"). "Mount" is "Koppelen" and "Unmount" "Ontkoppelen" (owner, 13 Dec 2026), and Tracker says the same: Tracker gets its own folder `distro/catalogs/kits/tracker` (`x-vnd.Haiku-libtracker`, 592 texts from the same build), with Haiku's Dutch, German and French translations taken over and every Dutch text about mounting, also R5's own untranslated ones (network shares, mount menu), in "koppelen" (469 of 592 Dutch texts done, 486 German, 473 French). `de.po` and `fr.po` take over Haiku's German and French translations of the same texts (46 and 44 of 64); a changed English text keeps its old translation marked "Needs editing", and "About Haiku" says R5. `catalogs.py apply` now writes the nl, de and fr Deskbar catalogs before each build; the other languages stay Haiku's. `docs/TRANSLATIONS.md` lists both folders and the word choice.
+- **Limits:** not in this change, from the same issue: the Deskbar menu folders (Applications, Demos, Desktop applets, Preferences) showed English names even though the catalog has them; they are named through `GetLocalizedFileName()`, which was not looked into. FirstBootPrompt, QuickTour, VBox Share, the "home" folder name and the Locale window title, and the other languages, are not checked.
+- **Tested:** not built (lead builds). `catalogs.py apply` was run into an empty scratch folder: it writes `apps/deskbar/nl.catkeys` with 64 texts and the fingerprint of the build's `en.catkeys`. QEMU check: Dutch above English in Locale, log out and in, open the Deskbar menu.
+
 
 ## 2026-12-13 - DeskCalc keeps its keys the same size when you switch between Basic and Scientific (#2978)
 
