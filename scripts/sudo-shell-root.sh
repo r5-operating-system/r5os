@@ -26,4 +26,21 @@ chmod 644 "$out"/*.txt
 while read -r line; do
 	say "sudo-shell $line"
 done < "$out/result.txt"
+# The terminal transcript, for the serial log: the test already writes
+# ******** in place of the password; escape codes and carriage returns are
+# dropped, and at most 400 lines go out.
+tr -d '\r' < "$out/transcript.txt" | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' \
+	| tr -cd '\11\12\40-\176' | head -400 | while IFS= read -r line; do
+	say "sudo-shell transcript: $line"
+done
+while IFS= read -r line; do
+	say "sudo-shell stderr: $line"
+done < "$out/stderr.txt"
+# What is left of the test administrator, if anything.
+if id sudotest > /dev/null 2>&1; then
+	say "sudo-shell leftover: the account stays: $(id sudotest 2>&1)"
+	ps 2> /dev/null | grep -i -e bash -e sudo | head -20 | while IFS= read -r line; do
+		say "sudo-shell leftover process: $line"
+	done
+fi
 touch "$out/finished"
