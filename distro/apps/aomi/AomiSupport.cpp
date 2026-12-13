@@ -1073,8 +1073,8 @@ append_js_string(BString* out, const char* text)
 }
 
 
-// The "// @match", "// @include" and "// @exclude" lines of a user script
-// header, as JavaScript arrays of patterns where * is anything.
+// The @match, @include and @exclude lines of a user script or style header,
+// as JavaScript arrays of patterns where * is anything.
 static void
 script_patterns(const BString& source, BString* match, BString* exclude)
 {
@@ -1089,9 +1089,16 @@ script_patterns(const BString& source, BString* match, BString* exclude)
 		source.CopyInto(line, start, end - start);
 		start = end + 1;
 		line.Trim();
-		if (!line.StartsWith("//"))
+		// "// @match" in a script; "/* @match ... */" or " * @match" in a
+		// style sheet, where // is not a comment.
+		if (line.StartsWith("//") || line.StartsWith("/*"))
+			line.Remove(0, 2);
+		else if (line.StartsWith("*"))
+			line.Remove(0, 1);
+		else
 			continue;
-		line.Remove(0, 2);
+		if (line.EndsWith("*/"))
+			line.Truncate(line.Length() - 2);
 		line.Trim();
 		BString* list = NULL;
 		int32 skip = 0;
