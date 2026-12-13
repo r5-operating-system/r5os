@@ -41,7 +41,7 @@ Then open `http://localhost:8000/docs/design/pebble3d-mockup/`.
 - **Click** on empty space to add a new pebble there; it drifts off. **Click** a pebble to give it a push and a spin.
 - **R** starts over. **Space** adds a pebble (not in the mockup).
 - A hard hit squashes the pebble a little along the direction of the hit, and it wobbles back. Only the picture squashes; the physics shape stays rigid.
-- An old-school pixel counter in the bottom-right corner shows the frame rate: `60 FPS`, frames shown on the screen per second. It is always there (see "Frame rate").
+- An old-school pixel counter in the bottom-right corner shows two numbers: frames drawn per second (no cap) and frames shown on the screen per second. It is always there (see "Frame rate").
 
 ## The stone from the one source
 
@@ -100,28 +100,34 @@ The owner asked (13 Dec) whether there are better starting points than VulkanTea
 ### The window and the frame loop
 
 - The app opens a `BWindow` with one `BView` and creates the R5 surface for that view, like VulkanTeapot `--window`.
-- **Present mode:** MAILBOX when the surface offers it and the WSI offers `VK_KHR_present_wait` (see "Frame rate"), otherwise FIFO. R5's WSI offers MAILBOX and IMMEDIATE, but VulkanTeapot hardcodes FIFO (`VulkanWindow.cpp:217`; see the side note `TEAPOT-FPS.md` of 13 Dec). On R5, FIFO currently follows a 60 Hz timer, not the screen (radeon_hd has no retrace signal yet). MAILBOX shows the newest picture without waiting for that timer.
-- **It always draws.** The pebbles never rest, so the app presents every frame. That is why FIFO is the default (see "Frame rate"): at 60 Hz the load stays low. When the window is hidden or minimised (`BWindow::IsHidden()`, `Minimize()`), the render thread waits until it is shown again.
+- **Present mode:** MAILBOX, so the frame rate has no cap (owner, 13 Dec 2026); IMMEDIATE when MAILBOX is not offered, FIFO only as the last resort. R5's WSI offers MAILBOX and IMMEDIATE, but VulkanTeapot hardcodes FIFO (`VulkanWindow.cpp:217`; see the side note `TEAPOT-FPS.md` of 13 Dec). On R5, FIFO currently follows a 60 Hz timer, not the screen (radeon_hd has no retrace signal yet). MAILBOX shows the newest picture without waiting for that timer.
+- **It always draws, as fast as it can.** The pebbles never rest and there is no cap, so the app keeps the GPU busy while its window is open. That is the point of the demo, and it costs power on a laptop. When the window is hidden or minimised (`BWindow::IsHidden()`, `Minimize()`), the render thread waits until it is shown again.
 - **Device:** the teapot's `device_rank()` picks a GPU before a CPU device. Without a GPU the same code runs on Lavapipe.
 - **Physics on frame time:** a fixed step of 1/120 s, fed by `system_time()` between frames, at most 0.1 s per frame. The picture is drawn at the state between the last two steps. A pebble flies at the same speed at 30 fps on Lavapipe and at 1000 fps on RADV.
 
 ### Frame rate
 
-The owner asked for a frame-rate counter (13 Dec 2026), measured honestly: frames that reached the screen, not frames drawn. VulkanTeapot's title counter counts frames drawn, many of which never reach the screen (side note `TEAPOT-FPS.md`, 13 Dec).
+The owner asked for a frame-rate counter (13 Dec 2026), honest about what reaches the screen. VulkanTeapot's title counter counts frames drawn, many of which never reach the screen (side note `TEAPOT-FPS.md`, 13 Dec). The owner also wants **no cap on the frame rate**. A 60 Hz screen shows at most 60 pictures a second, so the counter shows two numbers (owner's choice of three, 13 Dec 2026):
 
-What it shows: `60 FPS`, the frames shown on the screen per second, updated twice a second. No frame time in ms (owner, 13 Dec 2026).
+```
+2400 DRAWN
+  60 SHOWN
+```
 
-How the app knows a frame was shown:
-- **With FIFO, every present is shown**, once and in order: that is what FIFO means. So with FIFO the app counts the presents that returned `VK_SUCCESS` or `VK_SUBOPTIMAL_KHR`, and that count is the shown count.
-- **With MAILBOX it is not.** A newer present replaces one that was not shown yet. R5's WSI sends each present to app_server (`AS_R5_SHARE_PRESENT`), and app_server composes on its own clock (60 Hz now, because radeon_hd has no retrace signal yet). Presents between two compositions are never seen.
-- **So MAILBOX only together with an honest count.** The R5 WSI gets `VK_KHR_present_id` and `VK_KHR_present_wait`: app_server reports which present id each composition took, and `vkWaitForPresentKHR` returns once that id was shown (or replaced). The counter then counts the ids that were shown. This is an additive WSI change and needs its own brief. Until the WSI offers these two extensions, WavePebble 3D uses FIFO. That changes "MAILBOX when offered" under "The window and the frame loop": MAILBOX when offered **and** `present_wait` is offered.
-- Not shown: the time between frames, and the time the CPU and GPU spend on one frame.
+- **DRAWN:** frames the app drew and presented per second, each one finished on the GPU. No cap: the app draws as fast as the GPU allows.
+- **SHOWN:** frames that reached the screen per second. On R5 today that is at most 60, because app_server composes on a 60 Hz clock (radeon_hd has no retrace signal yet). On a faster screen, and once R5 follows the real refresh, it goes higher by itself.
+- Both are updated twice a second. No frame time in ms (owner, 13 Dec 2026).
 
-How it looks (owner, 13 Dec 2026): old school and pixelated, in the **bottom-right corner**, 12 pixels from the edges. A 3 × 5 pixel font of our own (only the digits and F, P, S), each font pixel drawn as 3 × 3 screen pixels, in the yellow of the window tab (`#ffcb00`) with a black pixel shadow one font pixel down and right. No box behind it. The pebbles fly under it; it takes no clicks. The app writes the text into a small `BBitmap` twice a second (the glyphs are a table in the source, MIT) and draws it as a texture with nearest filtering, so the pixels stay square. The mockup's `GLYPHS` table is the reference.
+How the app gets both numbers:
+- The app presents with **MAILBOX** (no waiting, a newer picture replaces one not yet shown), or IMMEDIATE when MAILBOX is not offered. DRAWN counts the presents that returned `VK_SUCCESS` or `VK_SUBOPTIMAL_KHR`.
+- SHOWN needs to know which presents were shown. R5's WSI sends each present to app_server (`AS_R5_SHARE_PRESENT`), and app_server takes the newest one when it composes; the ones in between are never seen. So the R5 WSI gets `VK_KHR_present_id` and `VK_KHR_present_wait`: app_server reports which present id each composition took, and `vkWaitForPresentKHR` returns once that id was shown or replaced. A small thread in the app waits on each id and counts the ones that were shown. This is an additive WSI change with its own brief (step 3b).
+- Until the WSI offers `present_wait`, SHOWN reads `--`, never a guess.
+
+How it looks (owner, 13 Dec 2026): old school and pixelated, in the **bottom-right corner**, 12 pixels from the edges, the two lines right-aligned. A 3 × 5 pixel font of our own (only the digits and the letters of DRAWN, SHOWN and FPS), each font pixel drawn as 3 × 3 screen pixels, in the yellow of the window tab (`#ffcb00`) with a black pixel shadow one font pixel down and right. No box behind it. The pebbles fly under it; it takes no clicks. The app writes the text into a small `BBitmap` twice a second (the glyphs are a table in the source, MIT) and draws it as a texture with nearest filtering, so the pixels stay square. The mockup's `GLYPHS` table is the reference.
 
 It is always shown; there is no switch (owner, 13 Dec 2026).
 
-The mockup does the same in the browser: it counts the calls of `requestAnimationFrame`, which the browser makes once for each picture it shows, and does not clamp the interval. With the browser pane hidden it shows `1 FPS`, because a hidden page gets one picture a second. That is the honest number.
+The mockup does the same in the browser. Within each screen refresh it draws as many frames as fit in about 8 ms, each with its own physics step and finished on the GPU (`gl.finish()`), and only the last one reaches the screen, as with MAILBOX. DRAWN counts those frames. SHOWN counts the calls of `requestAnimationFrame`, which the browser makes once for each picture it shows. With the browser pane hidden it shows `1 SHOWN`, because a hidden page gets one picture a second. That is the honest number.
 
 ### Drawing
 
@@ -205,8 +211,8 @@ Tested on 13 Dec 2026 in the desktop app's own browser (Chromium, WebGL 2, 60 fp
 
 1. Generator: `R5Pebble3D.h` next to the JSON, plus the `exact` entry in `check-pr-policy.py`. `--check` and the policy check pass.
 2. Recipe `joltphysics` with the Haiku patch, built for x86_64. Notices and License info entries.
-3. The app: window, swapchain (FIFO; MAILBOX after the WSI step below), mesh, plain lighting, Jolt, drag and throw, the frame-rate overlay.
-3b. Separate brief: `VK_KHR_present_id` and `VK_KHR_present_wait` in the R5 WSI, with app_server reporting the composed present id. Only then MAILBOX in WavePebble 3D. The lead builds it and tries it in QEMU (Lavapipe).
+3. The app: window, swapchain (MAILBOX), mesh, plain lighting, Jolt, drag and throw, the frame counter (SHOWN reads `--` until 3b).
+3b. Separate brief: `VK_KHR_present_id` and `VK_KHR_present_wait` in the R5 WSI, with app_server reporting the composed present id. Then SHOWN gets its number. The lead builds it and tries it in QEMU (Lavapipe).
 4. The glass: IBL, clearcoat, transmission, the shadow on the back wall, squash.
 5. The lead tries it on the reference machine (RADV) and records the frame rate on Lavapipe and RADV in `CHANGELOG.md`.
 
