@@ -537,6 +537,12 @@ intel_get_info(void* clientCookie, void* buffer, size_t length)
 		out.capabilities |= R5_GPU_CAP_GUILTY;
 	if (sAvailable && !sGpuOff)
 		out.capabilities |= R5_GPU_CAP_AVAILABLE;
+	/* The same release bit as radeon_hd: the default of a switch, on only
+	 * on a release-supported row without "gpu false" (r5_gpu_checks.h).
+	 * No Intel row is one yet, so it stays clear. */
+	if (sAvailable && !sGpuOff
+		&& r5_gpu_switch_named(NULL, "gpu_release") != 0)
+		out.capabilities |= R5_GPU_CAP_RELEASE;
 	// No VRAM; the whole per-file PPGTT, page 0 left out (I3a's VA_MAP
 	// range, ANV's heaps start at 4 KiB)
 	out.va_offset = kVaStart;
@@ -1577,13 +1583,11 @@ intel_gpu_kernel_start(intel_info& info)
 
 	// I6: intel_power true (off by default) turns RPS and RC6 on; the
 	// backend then holds forcewake only while the GT has work
-	bool powerWanted = false;
+	// The switch follows the device's row like the others (r5_gpu_checks.h).
 	void* settings = load_driver_settings("intel_extreme");
-	if (settings != NULL) {
-		powerWanted = get_driver_boolean_parameter(settings, "intel_power",
-			false, true);
+	bool powerWanted = r5_gpu_switch_named(settings, "intel_power") != 0;
+	if (settings != NULL)
 		unload_driver_settings(settings);
-	}
 	sAwake = true;
 	sPowerOn = powerWanted && intel_gpu_power_start(*gpu, sTimestampHz)
 		== B_OK;
