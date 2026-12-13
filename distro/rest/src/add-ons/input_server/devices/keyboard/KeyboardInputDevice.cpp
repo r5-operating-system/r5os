@@ -573,8 +573,32 @@ KeyboardDevice::_UpdateSettings(uint32 opcode)
 		|| opcode == B_KEY_LOCKS_CHANGED) {
 		BAutolock lock(fKeymapLock);
 		fKeymap.RetrieveCurrent();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		uint32 oldModifiers = fModifiers;
+// SPDX-SnippetEnd
 		fModifiers = fKeymap.Map().lock_settings;
 		_UpdateLEDs();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// input_server learns the locks the keymap switched on, as it does
+		// for a lock key. Without this, modifiers() had no Num Lock after a
+		// start with "LockSettings = NumLock" until a key was pressed, and
+		// Keymap showed its light off (Haiku #20023). The key states are
+		// added by input_server.
+		if (fModifiers != oldModifiers) {
+			BMessage* message = new(std::nothrow) BMessage(B_MODIFIERS_CHANGED);
+			if (message != NULL) {
+				message->AddInt64("when", system_time());
+				message->AddInt32("be:old_modifiers", oldModifiers);
+				message->AddInt32("modifiers", fModifiers);
+				if (fOwner->EnqueueMessage(message) != B_OK)
+					delete message;
+			}
+		}
+// SPDX-SnippetEnd
 		fControlKey = fKeymap.KeyForModifier(B_LEFT_CONTROL_KEY);
 		fCommandKey = fKeymap.KeyForModifier(B_LEFT_COMMAND_KEY);
 	}

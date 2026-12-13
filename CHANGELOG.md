@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Keymap: the Num Lock light is right after a start with Num Lock on (#3801)
+
+- Problem: Haiku ticket 20023. With "LockSettings = NumLock" in the keymap, the keyboard's Num Lock light came on at the start, but Keymap showed its light off until Num Lock was pressed twice. The keyboard device set its own locks from the keymap and the keyboard lights, but did not tell input_server, so `modifiers()` had no Num Lock until the next key.
+- Change: `KeyboardDevice::_UpdateSettings()` in `distro/rest/src/add-ons/input_server/devices/keyboard/KeyboardInputDevice.cpp` (MIT SPDX snippet) sends `B_MODIFIERS_CHANGED` when the keymap's lock settings change its modifiers, as a lock key does; input_server adds the key states.
+- Check: `scripts/keymap-numlock-guest.sh` for `scripts/qemu-tracker-cleanup.py` loads the current keymap with `LockSettings = NumLock` (the keymap tool), asks input_server for the modifiers with hey without pressing a key, takes a screendump of Keymap, and loads the old keymap back.
+- Limits: the light on the keyboard itself was already right; QEMU has no keyboard light to look at.
+- Tested: not built (lead builds).
+
 ## 2026-12-13 - Tests: drive mouse and keys in the QEMU checks
 
 - **Problem:** after `scripts/haiku-fixes-guest.sh` (#5389), seven Haiku ticket fixes were still checked by hand (#5371, #5377, #5380, #5381, #5385, #5386, #5388) because they need a drag, a pointer focus mode or a filled-in field, and the #5383 shot ("line 1, column 79") did not tell the old line count from the new one.
