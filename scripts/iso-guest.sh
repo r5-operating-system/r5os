@@ -18,7 +18,7 @@
 # The result is the line "trtest: <PR> PASS" or "trtest: <PR> FAIL"; every
 # check is in trtest-out/notes.txt.
 
-PR=4977
+PR=5432
 T=application/x-vnd.Be-TRAK
 home=/boot/home/users/user
 out=$home/trtest-out
