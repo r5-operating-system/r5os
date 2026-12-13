@@ -366,7 +366,7 @@ if [ "$stick" = intel ]; then
 	cp "$intelfile" "$keep/intel_extreme"
 fi
 for f in "$selftest" "$cache/r5-gpu-selftest.old.txt" "$home/r5-session.log" \
-		"$cache"/wsi.txt "$cache"/win-*.txt; do
+		"$home"/wsi.txt "$home"/win-*.txt; do
 	if [ -f "$f" ]; then
 		cp "$f" "$keep/"
 	fi
@@ -991,7 +991,7 @@ intel_vulkan_boot() {
 	have 'compared zink.*Intel.* and llvmpipe' "$keep/stage-gl.txt" \
 		"stage gl: compared zink Intel and llvmpipe"
 	have '^pixels ok max 2' "$keep/stage-gl.txt" "stage gl: pixels ok max 2"
-	w=$cache/win-teapot.txt
+	w=$home/win-teapot.txt
 	have 'window driver .*Intel' "$w" "win-teapot: window driver Intel"
 	have '^device lost no' "$w" "win-teapot: device lost no"
 	w=$cache/win-glteapot.txt

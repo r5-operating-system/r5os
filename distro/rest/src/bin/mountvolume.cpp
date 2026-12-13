@@ -35,6 +35,26 @@
 #include <R5RecoveryPartition.h>
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Alert.h>
+#include <Catalog.h>
+#include <Directory.h>
+#include <Entry.h>
+#include <Messenger.h>
+#include <Volume.h>
+
+#include <MountServer.h>
+#include <R5Admin.h>
+
+#include <unistd.h>
+
+
+#undef B_TRANSLATION_CONTEXT
+#define B_TRANSLATION_CONTEXT "mountvolume"
+// SPDX-SnippetEnd
+
 
 using std::set;
 using std::string;
@@ -143,6 +163,96 @@ open_in_tracker(BPartition* partition)
 	refs.AddRef("refs", &ref);
 	return BMessenger(kTrackerSignature).SendMessage(&refs);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A disk image opened by someone who is not root (#4977): registering a
+	file as a disk needs uid 0, so the mount_server does it on its admin
+	port, where the kernel names who asks. It checks that the person may
+	read the image and mounts it read-only as theirs, like a USB stick of
+	theirs: every file belongs to them, nobody else may open it, and no
+	file in it runs as another user.
+*/
+static status_t
+r5_mount_disk_image(const char* path, dev_t* _device)
+{
+	BMessenger server(kMountServerSignature);
+	if (!server.IsValid())
+		return B_NAME_NOT_FOUND;
+
+	BMessage request(kMountDiskImage);
+	status_t status = request.AddString("path", path);
+	if (status != B_OK)
+		return status;
+	BMessage reply;
+	status = r5_admin_send(server, &request, &reply, 60000000);
+	if (status != B_OK)
+		return status;
+	status = reply.GetInt32("error", B_ERROR);
+	if (status != B_OK)
+		return status;
+	int32 device;
+	if (reply.FindInt32("device", &device) != B_OK)
+		return B_ERROR;
+	*_device = device;
+	return B_OK;
+}
+
+
+static status_t
+r5_open_volume_in_tracker(dev_t device)
+{
+	BVolume volume(device);
+	BDirectory root;
+	status_t status = volume.InitCheck();
+	if (status == B_OK)
+		status = volume.GetRootDirectory(&root);
+	BEntry entry;
+	if (status == B_OK)
+		status = root.GetEntry(&entry);
+	entry_ref ref;
+	if (status == B_OK)
+		status = entry.GetRef(&ref);
+	if (status != B_OK)
+		return status;
+
+	BMessage refs(B_REFS_RECEIVED);
+	refs.AddRef("refs", &ref);
+	return BMessenger(kTrackerSignature).SendMessage(&refs);
+}
+
+
+//!	On the terminal, and in an alert when the image was opened from Tracker.
+static void
+r5_report_disk_image_error(const char* name, status_t status, bool alert)
+{
+	fprintf(stderr, "Failed to open disk image `%s': %s\n", name,
+		strerror(status));
+	if (!alert)
+		return;
+
+	BString text;
+	if (status == B_BAD_TYPE) {
+		text = B_TRANSLATE("\"%name%\" is not a CD or DVD image that R5 can "
+			"open.");
+	} else if (status == B_BUSY) {
+		text = B_TRANSLATE("Too many disk images are open. Unmount one of "
+			"them first.");
+	} else {
+		text = B_TRANSLATE("\"%name%\" could not be opened as a disk.\n\n"
+			"%error%");
+		text.ReplaceFirst("%error%", strerror(status));
+	}
+	text.ReplaceAll("%name%", name);
+	BAlert* errorAlert = new BAlert(B_TRANSLATE("Open disk image"),
+		text.String(), B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL,
+		B_STOP_ALERT);
+	errorAlert->SetFlags(errorAlert->Flags() | B_CLOSE_ON_ESCAPE);
+	errorAlert->Go();
+}
+// SPDX-SnippetEnd
 
 
 //	#pragma mark -
@@ -483,6 +593,28 @@ MountVolume::ArgvReceived(int32 argc, char** argv)
 					!= B_OK)
 				continue;
 		} else {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// R5: only root registers a file as a disk itself (scripts,
+			// sudo mountvolume); for anyone else the mount_server does.
+			if (geteuid() != 0) {
+				dev_t volume = -1;
+				status_t status = r5_mount_disk_image(path.Path(), &volume);
+				if (status == B_OK) {
+					if (!mountVisitor.silent) {
+						printf("Image \"%s\" mounted read-only.\n", name);
+					}
+					if (mountVisitor.openInTracker)
+						r5_open_volume_in_tracker(volume);
+				} else {
+					r5_report_disk_image_error(path.Leaf(), status,
+						mountVisitor.openInTracker);
+				}
+				mountVisitor.toMount.erase(name);
+				continue;
+			}
+// SPDX-SnippetEnd
 			// a file with this name exists, so try to mount it
 			id = roster.RegisterFileDevice(path.Path());
 			if (id < 0)

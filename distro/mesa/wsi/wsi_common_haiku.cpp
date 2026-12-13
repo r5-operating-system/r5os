@@ -194,6 +194,13 @@ struct r5_swapchain {
 	int32 view_token;
 	int32 share_id;
 	uint64_t present_count;
+	/* 13 Dec 2026: presents go without a reply once app_server said yes
+	 * to AS_R5_SHARE_ASYNC. app_server releases refused_sem when it
+	 * refused one; refused is set once the WSI asked why and the answer
+	 * makes the chain out of date. */
+	bool async;
+	sem_id refused_sem;
+	bool refused;
 	/* Acquires that wait outside chain->mu; destroy waits for them to
 	 * leave before it frees the chain (review, M11 step 3b). */
 	int32_t waiters;
@@ -286,6 +293,9 @@ static bool gSettingsReady;
 static int gGpuPresent = -1;
 static bool gGpuPresentOff;
 static bool gGpuPresentFail;
+/* 13 Dec 2026: "gpu_present_async false" keeps every shared swapchain on
+ * the present with a reply (AS_R5_SHARE_PRESENT). */
+static bool gPresentAsync = true;
 static bool gRefused;
 
 static void
@@ -347,6 +357,8 @@ r5_read_settings(void)
 			gGpuPresentOff = !on;
 		else if (strcmp(key, "gpu_present_fail") == 0)
 			gGpuPresentFail = on;
+		else if (strcmp(key, "gpu_present_async") == 0)
+			gPresentAsync = on;
 	}
 	fclose(file);
 }
@@ -543,6 +555,42 @@ r5_get_wsi_image(struct wsi_swapchain *wsi_chain, uint32_t image_index)
 	return &chain->images[image_index].base;
 }
 
+/* app_server refused an asynchronous present when it released
+ * refused_sem. Ask once what a present would get now (AS_R5_SHARE_STATUS)
+ * and act as on a refused present with a reply: B_BAD_VALUE (a newer
+ * swapchain) makes the chain out of date, anything else also sends the
+ * next swapchain to the copy path. B_OK (the compositor came back) carries
+ * on; app_server gave the image back. True when the chain is out of date.
+ * Called without chain->mu. */
+static bool
+r5_check_refused(struct r5_swapchain *chain)
+{
+	if (!chain->async || chain->refused_sem < 0)
+		return false;
+	if (acquire_sem_etc(chain->refused_sem, 1, B_RELATIVE_TIMEOUT, 0) != B_OK)
+		return false;
+	int32 more = 0;
+	if (get_sem_count(chain->refused_sem, &more) == B_OK && more > 0)
+		acquire_sem_etc(chain->refused_sem, more, B_RELATIVE_TIMEOUT, 0);
+	int32 code = B_ERROR;
+	BPrivate::AppServerLink link;
+	link.StartMessage(AS_R5_SHARE_STATUS);
+	link.Attach<int32>(chain->view_token);
+	link.Attach<int32>(chain->share_id);
+	if (link.FlushWithReply(code) != B_OK)
+		code = B_ERROR;
+	if (code == B_OK)
+		return false;
+	pthread_mutex_lock(&chain->mu);
+	if (code != B_BAD_VALUE)
+		r5_share_off_once(chain->surface, "present refused");
+	chain->out_of_date = true;
+	chain->refused = true;
+	pthread_cond_broadcast(&chain->cv);
+	pthread_mutex_unlock(&chain->mu);
+	return true;
+}
+
 /* A shared image is free when app_server released its semaphore. The
  * wait is the program's own timeout; nothing in that time is VK_TIMEOUT,
  * as the Vulkan specification says and as the copy path does (decided in
@@ -561,6 +609,12 @@ r5_acquire_shared(struct r5_swapchain *chain,
 		if (chain->lost) {
 			pthread_mutex_unlock(&chain->mu);
 			return VK_ERROR_SURFACE_LOST_KHR;
+		}
+		/* A refused present may have left an image app_server never
+		 * gives back; the program makes a new swapchain. */
+		if (chain->refused) {
+			pthread_mutex_unlock(&chain->mu);
+			return VK_ERROR_OUT_OF_DATE_KHR;
 		}
 		uint32_t count = chain->base.image_count;
 		uint32_t start = chain->next_image;
@@ -616,6 +670,10 @@ r5_acquire_shared(struct r5_swapchain *chain,
 		chain->waiters++;
 		pthread_mutex_unlock(&chain->mu);
 		status_t got = acquire_sem_etc(sem, 1, B_RELATIVE_TIMEOUT, slice);
+		/* Still a waiter, so destroy waits: a refusal is noticed within
+		 * one slice even when no image comes back. */
+		if (got != B_OK)
+			r5_check_refused(chain);
 		pthread_mutex_lock(&chain->mu);
 		chain->waiters--;
 		pthread_cond_broadcast(&chain->cv);
@@ -738,9 +796,12 @@ r5_fifo_wait(struct r5_swapchain *chain, BWindow *window)
 	}
 	if (chain->screen == NULL)
 		chain->screen = new (std::nothrow) BScreen(window);
+	/* Two periods: a retrace that comes a little late is still a retrace.
+	 * Only a screen without one (B_UNSUPPORTED) moves to the clock; a
+	 * timeout does not, as in app_server's Compositor::_WaitRetrace(). */
 	status_t status = chain->screen != NULL
-		? chain->screen->WaitForRetrace(chain->refresh) : B_NO_MEMORY;
-	if (status != B_OK) {
+		? chain->screen->WaitForRetrace(chain->refresh * 2) : B_NO_MEMORY;
+	if (status != B_OK && status != B_TIMED_OUT) {
 		chain->retrace_failed = true;
 		delete chain->screen;
 		chain->screen = NULL;
@@ -756,6 +817,12 @@ r5_present_shared(struct r5_swapchain *chain, uint32_t image_index)
 {
 	struct r5_surface *surface = chain->surface;
 	struct r5_image *image = &chain->images[image_index];
+
+	/* An earlier present without a reply was refused. */
+	if (r5_check_refused(chain)) {
+		r5_release_image(chain, image_index);
+		return VK_ERROR_OUT_OF_DATE_KHR;
+	}
 
 	BWindow *window = NULL;
 	if (!r5_lock_window(surface, chain->refresh, &window)) {
@@ -781,12 +848,23 @@ r5_present_shared(struct r5_swapchain *chain, uint32_t image_index)
 	status_t code = B_ERROR;
 	if (r5_drm_mark_set != NULL && r5_drm_mark_set(image->export_id) == 0) {
 		BPrivate::AppServerLink link;
-		link.StartMessage(AS_R5_SHARE_PRESENT);
-		link.Attach<int32>(chain->view_token);
-		link.Attach<int32>(chain->share_id);
-		link.Attach<uint32>(image_index);
-		if (link.FlushWithReply(code) != B_OK)
-			code = B_ERROR;
+		if (chain->async) {
+			/* No reply: a refusal comes back on refused_sem, and
+			 * app_server then gives this image back. */
+			link.StartMessage(AS_R5_SHARE_PRESENT_ASYNC);
+			link.Attach<int32>(chain->view_token);
+			link.Attach<int32>(chain->share_id);
+			link.Attach<uint32>(image_index);
+			link.Attach<int32>(chain->refused_sem);
+			code = link.Flush() == B_OK ? B_OK : B_ERROR;
+		} else {
+			link.StartMessage(AS_R5_SHARE_PRESENT);
+			link.Attach<int32>(chain->view_token);
+			link.Attach<int32>(chain->share_id);
+			link.Attach<uint32>(image_index);
+			if (link.FlushWithReply(code) != B_OK)
+				code = B_ERROR;
+		}
 	}
 	pthread_mutex_lock(&chain->mu);
 	if (code != B_OK) {
@@ -999,6 +1077,10 @@ r5_swapchain_destroy(struct wsi_swapchain *wsi_chain,
 			delete_sem(chain->images[i].free_sem);
 		chain->images[i].free_sem = -1;
 	}
+	if (chain->shared && chain->refused_sem >= 0) {
+		delete_sem(chain->refused_sem);
+		chain->refused_sem = -1;
+	}
 	if (chain->shared) {
 		pthread_mutex_lock(&chain->mu);
 		while (chain->waiters > 0)
@@ -1115,6 +1197,7 @@ r5_create_shared(struct r5_surface *surface, VkDevice device,
 	}
 	for (uint32_t i = 0; i < count; i++)
 		chain->images[i].free_sem = -1;
+	chain->refused_sem = -1;
 
 	chain->surface = surface;
 	chain->width = info->imageExtent.width;
@@ -1185,6 +1268,28 @@ r5_create_shared(struct r5_surface *surface, VkDevice device,
 		r5_share_off_once(surface, reason);
 		r5_swapchain_destroy(&chain->base, allocator);
 		return VK_ERROR_INITIALIZATION_FAILED;
+	}
+
+	/* Presents without a reply, when app_server knows them: an older one
+	 * answers this handshake with B_ERROR and the chain keeps
+	 * AS_R5_SHARE_PRESENT. */
+	r5_read_settings();
+	if (gPresentAsync) {
+		chain->refused_sem = create_sem(0, "r5 wsi refused");
+		if (chain->refused_sem >= 0) {
+			BPrivate::AppServerLink link;
+			link.StartMessage(AS_R5_SHARE_ASYNC);
+			link.Attach<int32>(chain->view_token);
+			link.Attach<int32>(chain->share_id);
+			link.Attach<int32>(chain->refused_sem);
+			int32 asyncCode = B_ERROR;
+			if (link.FlushWithReply(asyncCode) == B_OK && asyncCode == B_OK)
+				chain->async = true;
+		}
+		if (!chain->async && chain->refused_sem >= 0) {
+			delete_sem(chain->refused_sem);
+			chain->refused_sem = -1;
+		}
 	}
 	*out = &chain->base;
 	return VK_SUCCESS;

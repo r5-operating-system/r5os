@@ -158,6 +158,14 @@ Addon settings_licenses :
 	: $(r5SettingsLibs)
 	;
 
+# Software update (owner, 13 Dec 2026): the fourth page under About R5,
+# on libr5update (the R5 update service, docs/LIBR5.md "Update service").
+Addon settings_softwareupdate :
+	SoftwareUpdateModule.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs) libr5update.so
+	;
+
 Addon settings_display :
 	DisplayModule.cpp
 	DisplayScreens.cpp
@@ -317,6 +325,7 @@ R5SettingsPageCatalog settings_about : AboutModule.cpp ;
 R5SettingsPageCatalog settings_whatsnew : WhatsNewModule.cpp ;
 R5SettingsPageCatalog settings_credits : CreditsModule.cpp ;
 R5SettingsPageCatalog settings_licenses : LicensesModule.cpp ;
+R5SettingsPageCatalog settings_softwareupdate : SoftwareUpdateModule.cpp ;
 R5SettingsPageCatalog settings_display : DisplayModule.cpp DisplayScreens.cpp ;
 R5SettingsPageCatalog settings_wifi : WiFiModule.cpp ;
 R5SettingsPageCatalog settings_connections : ConnectionsModule.cpp NetworkPage.cpp ;

@@ -179,7 +179,7 @@ fi
 # and gpu_opengl true, so ANV draws in a window and Zink runs on ANV on a
 # GPU that is not release-supported. The self-test then runs vulkaninfo,
 # VulkanTeapot --window --seconds 10, the VulkanTeapot pixel stages and
-# GLTeapot; every file goes to the person's ~/config/cache (#5352). After
+# GLTeapot; the window files go to the person's home (#5352). After
 # boot 4 a plain "boot-next" removes the file, so the boot after it is the
 # switches-off boot (Lavapipe as before). "boot-next i4" writes boot 5
 # (I4): boot 4's switches plus gpu_hang_test 1, so after the self-test one

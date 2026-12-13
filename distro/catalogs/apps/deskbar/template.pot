@@ -1,0 +1,258 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.Be-TSKB\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "PreferencesWindow"
+msgid "Menu"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Location"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Show desktop"
+msgstr ""
+
+msgctxt "InstallerItems"
+msgid "DriveSetup"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Recent documents"
+msgstr ""
+
+msgctxt "B_USER_DESKBAR_DIRECTORY/Applications"
+msgid "Applications"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "%appname% preferences"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Recent documents:"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Always on top"
+msgstr ""
+
+msgctxt "InstallerItems"
+msgid "Restart"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "About Haiku"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Icon size"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Small"
+msgstr ""
+
+msgctxt "TimeView"
+msgid "Show calendar…"
+msgstr ""
+
+msgctxt "InstallerItems"
+msgid "Shut down"
+msgstr ""
+
+msgctxt "WindowMenu"
+msgid "No windows"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Settings"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "About R5"
+msgstr ""
+
+msgctxt "WindowMenu"
+msgid "Quit application"
+msgstr ""
+
+msgctxt "System name"
+msgid "Deskbar"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Applications"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Show application expander"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Shared folder"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Recent applications:"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Recent folders:"
+msgstr ""
+
+msgctxt "WindowMenu"
+msgid "Hide all"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Window"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Shut down…"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Restart"
+msgstr ""
+
+msgctxt "B_USER_DESKBAR_DIRECTORY/Desktop applets"
+msgid "Desktop applets"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Auto-hide"
+msgstr ""
+
+msgctxt "WindowMenu"
+msgid "Show all"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Edit in Tracker…"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Tracker always first"
+msgstr ""
+
+msgctxt "TimeView"
+msgid "Hide clock"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Large"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "<Deskbar folder is empty>"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Log out Guest and delete files…"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Mount"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Auto-raise"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Switch user…"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Find…"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Defaults"
+msgstr ""
+
+msgctxt "Tray"
+msgid "Show clock"
+msgstr ""
+
+msgctxt "InstallerItems"
+msgid "Try R5 without installing"
+msgstr ""
+
+msgctxt "InstallerItems"
+msgid "Terminal"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Log out"
+msgstr ""
+
+msgctxt "WindowMenu"
+msgid "Close all"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "About this system"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Show replicants handle"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Hide application names"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Shut down"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Suspend"
+msgstr ""
+
+msgctxt "B_USER_DESKBAR_DIRECTORY/Demos"
+msgid "Demos"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "%appname% preferences…"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Expand new applications"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "(empty)"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Recent applications"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Recent folders"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Sort applications by name"
+msgstr ""
+
+msgctxt "PreferencesWindow"
+msgid "Revert"
+msgstr ""
+
+msgctxt "B_USER_DESKBAR_DIRECTORY/Preferences"
+msgid "Preferences"
+msgstr ""
+
+msgctxt "TimeView"
+msgid "Time preferences…"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Lock screen"
+msgstr ""
