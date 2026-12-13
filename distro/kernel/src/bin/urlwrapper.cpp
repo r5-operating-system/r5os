@@ -24,13 +24,13 @@
 #include <NodeInfo.h>
 #include <Roster.h>
 #include <String.h>
-#include <StringList.h>
 #include <Url.h>
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <R5UI.h>
+#include <StringList.h>
 // SPDX-SnippetEnd
 
 #include "urlwrapper.h"
