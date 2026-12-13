@@ -34,18 +34,19 @@ else
 fi
 while IFS= read -r line; do say "tls $line"; done < /boot/home/users/user/tls_dtor.txt
 
-# 1b. TLS memory across dlopen()/dlclose() (GitHub #4700). 3000 loads with
-# four threads using TLS meanwhile; a crash or hang gets 120 s.
+# 1b. TLS memory across dlopen()/dlclose() (GitHub #4700, #5337). 3000
+# loads with four threads using TLS meanwhile, then 500 loads of a 64 KiB TLS
+# image; a crash or hang gets 180 s.
 if [ -x "$T/tls_leak_test" ]; then
-	"$T/tls_leak_test" 3000 > /boot/home/users/user/tls_leak.txt 2>&1 &
+	"$T/tls_leak_test" 3000 500 > /boot/home/users/user/tls_leak.txt 2>&1 &
 	LEAK_PID=$!
 	i=0
-	while kill -0 "$LEAK_PID" 2>/dev/null && [ "$i" -lt 120 ]; do
+	while kill -0 "$LEAK_PID" 2>/dev/null && [ "$i" -lt 180 ]; do
 		sleep 1
 		i=$((i + 1))
 	done
 	if kill -0 "$LEAK_PID" 2>/dev/null; then
-		say "tls_leak_test FAIL: still running after 120 s (crashed or hung)"
+		say "tls_leak_test FAIL: still running after 180 s (crashed or hung)"
 		say shot tls-leak-hang
 		kill -9 "$LEAK_PID" 2>/dev/null
 	else

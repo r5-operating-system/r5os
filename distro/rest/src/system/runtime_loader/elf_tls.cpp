@@ -219,6 +219,10 @@ TLSBlockTemplates::Unregister(unsigned dso)
 	// The library's memory goes away. A thread that starts later must not
 	// copy its TLS image (Materialize() skips a template with no static
 	// offset).
+	if (fTemplates[dso].HasStaticOffset()) {
+		fStaticSpace.Release(fTemplates[dso].StaticOffset(),
+			fTemplates[dso].MemorySize());
+	}
 	fTemplates[dso] = TLSBlockTemplate();
 	fTemplates[dso].SetGeneration(fGeneration);
 	sSlots.Withdraw(dso);
@@ -270,9 +274,13 @@ TLSBlockTemplates::CreateBlock(unsigned dso)
 TLSBlockTemplates::TLSBlockTemplates()
 	:
 	fGeneration(0),
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	fStaticBaseReady(false),
 	fStaticBase(0),
-	fStaticNext(0)
+	fStaticSpace()
+	// SPDX-SnippetEnd
 {
 }
 
@@ -477,18 +485,20 @@ TLSBlockTemplates::_AssignStaticOffset(unsigned dso)
 	if (!fStaticBaseReady) {
 		fStaticBase = _GapFromThreadPointer();
 		// The first 16 bytes of the static image hold how many templates
-		// this thread has already copied.
-		fStaticNext = 16;
+		// this thread has already copied (StaticSpace::kHeaderSize).
 		fStaticBaseReady = true;
 	}
 
+	// The space of an unloaded image is used again (#5337): a load/unload
+	// loop no longer grows every thread's static block. The slot stays new,
+	// so every thread copies this image into that space before it uses it
+	// (Materialize() copies in slot order, and a thread's copied count is
+	// at most the number of slots before this one). Until then the space
+	// holds the old image's bytes in threads that copied it; only the
+	// unloaded library could read them, and its slot is withdrawn.
 	TLSBlockTemplate& stored = fTemplates[dso];
-	size_t alignment = stored.Alignment();
-	if (alignment < 1)
-		alignment = 1;
-	size_t offset = (fStaticNext + alignment - 1) & ~(alignment - 1);
-	stored.SetStaticOffset(offset);
-	fStaticNext = offset + stored.MemorySize();
+	stored.SetStaticOffset(fStaticSpace.Allocate(stored.MemorySize(),
+		stored.Alignment()));
 }
 
 
@@ -581,24 +591,28 @@ TLSBlockTemplates::Materialize(uint32* _copied)
 		addr_t bytes;
 		{
 			RecursiveLocker locker(sTemplatesLock);
-			if (!fStaticBaseReady || fStaticNext <= 16) {
+			if (!fStaticBaseReady
+				|| fStaticSpace.End()
+					<= (size_t)r5_tls::StaticSpace::kHeaderSize) {
 				// No image has bytes to copy.
 				*_copied = fTemplates.size();
 				return true;
 			}
 			threadPointer = (addr_t)tls_get(TLS_BASE_ADDRESS_SLOT);
-			bytes = fStaticBase + fStaticNext;
+			bytes = fStaticBase + fStaticSpace.End();
 		}
 
 		if (!_EnsureMapped(threadPointer, bytes))
 			return false;
 
 		RecursiveLocker locker(sTemplatesLock);
-		if (!fStaticBaseReady || fStaticNext <= 16) {
+		if (!fStaticBaseReady
+			|| fStaticSpace.End()
+				<= (size_t)r5_tls::StaticSpace::kHeaderSize) {
 			*_copied = fTemplates.size();
 			return true;
 		}
-		if (fStaticBase + fStaticNext > bytes)
+		if (fStaticBase + fStaticSpace.End() > bytes)
 			continue;
 
 		uint8* base = (uint8*)(threadPointer + fStaticBase);
