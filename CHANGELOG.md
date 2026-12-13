@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - StyledEdit: a "file changed" alert waits until the menu is closed (#3834)
+
+- Problem: Haiku ticket 20088. If the open file changed on disk while a StyledEdit menu was open, the "modified by another application, reload it?" alert opened behind the menu. While it waited for an answer, the window could not serve the menu, so the menu stopped responding and the alert could not be reached.
+- Change: `StyledEditWindow.cpp` and `StyledEditWindow.h` in `distro/rest/src/apps/stylededit/` (R5 lines in MIT SPDX snippets). `MenusBeginning()` and the new `MenusEnded()` track whether a menu is open. While one is, the change or removal alert is held back, with the latest file name (a removal wins over a change), and `MenusEnded()` posts a message that shows it once the menu has closed.
+- Check: `scripts/stylededit-alert-menu-guest.sh` for `scripts/qemu-tracker-cleanup.py` opens the File menu with a real click, appends to the file, checks that no alert shows while the menu is open, closes the menu with Escape, checks that the alert shows then, and answers Ignore.
+- Tested: `StyledEditWindow.cpp` passes a syntax-only compile with the Haiku cross compiler. Not built, not run in QEMU (the lead does both).
+
 ## 2026-12-13 - Tests: drive mouse and keys in the QEMU checks
 
 - **Problem:** after `scripts/haiku-fixes-guest.sh` (#5389), seven Haiku ticket fixes were still checked by hand (#5371, #5377, #5380, #5381, #5385, #5386, #5388) because they need a drag, a pointer focus mode or a filled-in field, and the #5383 shot ("line 1, column 79") did not tell the old line count from the new one.
