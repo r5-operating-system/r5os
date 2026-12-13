@@ -34,6 +34,8 @@ static const bool kDefaultGenerateImageThumbnails = true;
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 static const bool kDefaultShowFolderSizes = true;
+// the notice for it, with the bool "ShowFolderSizes"
+static const uint32 kShowFolderSizesChanged = 'R5sF';
 
 // Icons on a grid, as Windows does: a dropped icon lands on the nearest
 // free grid spot (Command drops it freely), and "Arrange automatically"
@@ -54,6 +56,21 @@ static const uint32 kArrangeAfterResize = 'R5gW';
 // Desktop and Deskbar: the bools "AlignToGrid" and "AutoArrange" that
 // change. The reply has both values; an empty message only asks.
 static const uint32 kGridSettings = 'R5gs';
+
+// File name extensions (#4984, owner 13 Dec 2026): hidden by default. An
+// extension is hidden only when it belongs to the file's type and the rest
+// of the name does not end in something that looks like an extension
+// (WidgetAttributeText.cpp, shown_name_length()). The notice carries the
+// bool "ShowFileExtensions".
+static const bool kDefaultShowFileExtensions = false;
+static const uint32 kShowFileExtensionsChanged = 'R5xc';
+// To Tracker (application/x-vnd.Be-TRAK), from the Settings page Tracker
+// (docs/SETTINGS.md, "Tracker"): any of the values of Tracker's settings
+// file by their names there: bools, and the colours UsedSpaceColor,
+// FreeSpaceColor and WarningSpaceColor (B_RGB_COLOR_TYPE). Tracker applies
+// the ones present, tells its windows as its own preferences window does,
+// writes its file, and replies with every value; an empty message only asks.
+static const uint32 kTrackerSettingsMessage = 'R5ts';
 // SPDX-SnippetEnd
 
 static const int32 kDefaultRecentApplications = 10;

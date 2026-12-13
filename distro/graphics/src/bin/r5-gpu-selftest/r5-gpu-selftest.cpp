@@ -4,6 +4,12 @@
  *
  * Login starts this after Deskbar. The result file is written even when
  * the render node is absent.
+ *
+ * I2b: without a radeon_hd node, an Intel render node
+ * (/dev/gpu/intel_extreme/0, opt-in) gets its own stages: the render node
+ * with the Intel block, one program's jobs, stage P, and with
+ * gpu_isolation_test the isolation, kill and pair stages. Vulkan and
+ * OpenGL then run on Lavapipe as without a node; ANV comes in step I3.
  */
 
 
@@ -29,6 +35,12 @@
 #include <unistd.h>
 #include <sys/ioctl.h>
 #include <sys/wait.h>
+
+
+/* The render node the stages use: radeon_hd, or the Intel one (I2b), and
+ * the driver settings file that goes with it. */
+static const char* sNode = "/dev/gpu/radeon_hd/0";
+static const char* sSettings = "radeon_hd";
 
 
 struct r5_bo_alloc {
@@ -130,7 +142,7 @@ stage_bo(FILE* out, uint64_t lowVa, uint64_t highVa, bool submitIb)
 	if (saved >= 0)
 		dup2(fileno(out), 2);
 
-	int fd = open("/dev/gpu/radeon_hd/0", O_RDWR);
+	int fd = open(sNode, O_RDWR);
 	uint32_t major = 0;
 	uint32_t minor = 0;
 	void* device = NULL;
@@ -493,7 +505,7 @@ write_ring_line(FILE* out)
 	in.size = (uint32_t)sizeof(in);
 	in.version = 1;
 	in.dwords = 1024;
-	int fd = open("/dev/gpu/radeon_hd/0", O_RDWR);
+	int fd = open(sNode, O_RDWR);
 	if (fd >= 0) {
 		if (ioctl(fd, R5_GPU_RING_FILL, &in, sizeof(in)) != 0) {
 			in.waits = 0;
@@ -508,7 +520,7 @@ write_ring_line(FILE* out)
 	memset(&ih, 0, sizeof(ih));
 	ih.size = (uint32_t)sizeof(ih);
 	ih.version = 1;
-	fd = open("/dev/gpu/radeon_hd/0", O_RDWR);
+	fd = open(sNode, O_RDWR);
 	if (fd >= 0) {
 		if (ioctl(fd, R5_GPU_IH_COUNTS, &ih, sizeof(ih)) != 0)
 			memset(&ih, 0, sizeof(ih));
@@ -524,7 +536,7 @@ write_ring_line(FILE* out)
 static bool
 device_lost()
 {
-	int fd = open("/dev/gpu/radeon_hd/0", O_RDWR);
+	int fd = open(sNode, O_RDWR);
 	r5_gpu_info info;
 	if (fd < 0)
 		return false;
@@ -553,7 +565,7 @@ static void
 stage_p(FILE* out)
 {
 	stage_at(out, "P");
-	int fd = open("/dev/gpu/radeon_hd/0", O_RDWR);
+	int fd = open(sNode, O_RDWR);
 	r5_gpu_stage_p result;
 	const char* how[] = {
 		"ok", "timeout", "priv", "skipped, gpu lost", "room"
@@ -594,7 +606,7 @@ stage_regs(FILE* out)
 	memset(&in, 0, sizeof(in));
 	in.size = (uint32_t)sizeof(in);
 	in.version = 1;
-	int fd = open("/dev/gpu/radeon_hd/0", O_RDWR);
+	int fd = open(sNode, O_RDWR);
 	if (fd < 0) {
 		fprintf(out, "not available, no supported GPU\n");
 		fflush(out);
@@ -619,7 +631,7 @@ stage_switch(FILE* out, const char* name, uint32_t which)
 	in.version = 1;
 	in.which = which;
 	in.on = 1;
-	int fd = open("/dev/gpu/radeon_hd/0", O_RDWR);
+	int fd = open(sNode, O_RDWR);
 	int ret = -1;
 	if (fd >= 0)
 		ret = ioctl(fd, R5_GPU_DEBUG_SWITCH, &in, sizeof(in));
@@ -641,7 +653,7 @@ stage_r1(FILE* out, uint32_t which, uint64_t x)
 	in.which = which;
 	in.x = x;
 	in.y = x + 0x1000ull;
-	int fd = open("/dev/gpu/radeon_hd/0", O_RDWR);
+	int fd = open(sNode, O_RDWR);
 	if (fd < 0) {
 		fprintf(out, "not available, no supported GPU\n");
 		fflush(out);
@@ -668,7 +680,7 @@ static void
 stage_selftest(FILE* out)
 {
 	stage_at(out, "selftest");
-	int fd = open("/dev/gpu/radeon_hd/0", O_RDWR);
+	int fd = open(sNode, O_RDWR);
 	if (fd < 0) {
 		fprintf(out, "not available, no supported GPU\n");
 		return;
@@ -684,7 +696,7 @@ isolation_requested()
 {
 	// The computer's driver settings (home layout, 9 Dec 2026): Haiku's
 	// parser reads the system file (reuse audit C1).
-	void* handle = load_driver_settings("radeon_hd");
+	void* handle = load_driver_settings(sSettings);
 	if (handle == NULL)
 		return false;
 	bool on = get_driver_boolean_parameter(handle, "gpu_isolation_test",
@@ -749,7 +761,7 @@ run_isolation_stages(FILE* out)
 	beforeKill.size = (uint32_t)sizeof(beforeKill);
 	beforeKill.version = 1;
 	{
-		int beforeFd = open("/dev/gpu/radeon_hd/0", O_RDWR);
+		int beforeFd = open(sNode, O_RDWR);
 		if (beforeFd >= 0) {
 			ioctl(beforeFd, R5_GPU_GET_COUNTERS, &beforeKill,
 				sizeof(beforeKill));
@@ -759,7 +771,7 @@ run_isolation_stages(FILE* out)
 	run_stage(out, "kill",
 		"/bin/r5-gpu-isolation kill 2>&1", 2);
 	{
-		int again = open("/dev/gpu/radeon_hd/0", O_RDWR);
+		int again = open(sNode, O_RDWR);
 		r5_gpu_counters afterCount;
 		memset(&afterCount, 0, sizeof(afterCount));
 		afterCount.size = (uint32_t)sizeof(afterCount);
@@ -807,6 +819,50 @@ run_isolation_stages(FILE* out)
 }
 
 
+static const char* kIntelNode = "/dev/gpu/intel_extreme/0";
+
+
+/* I2b: the stages of an Intel render node. fd is open; this closes it. */
+static void
+run_intel_stages(FILE* out, int fd)
+{
+	uint8_t bytes[sizeof(r5_gpu_info) + sizeof(r5_gpu_intel_info)];
+	memset(bytes, 0, sizeof(bytes));
+	r5_gpu_info* info = (r5_gpu_info*)bytes;
+	info->size = (uint32_t)sizeof(bytes);
+	info->version = 1;
+	if (ioctl(fd, R5_GPU_GET_INFO, bytes, sizeof(bytes)) != 0) {
+		fprintf(out, "stage render node t %lld: GET_INFO failed\n",
+			(long long)system_time());
+	} else {
+		r5_gpu_intel_info* intel
+			= (r5_gpu_intel_info*)(bytes + sizeof(r5_gpu_info));
+		fprintf(out, "stage render node t %lld: api %u.%u vendor %04x "
+			"device %04x eu %u\n", (long long)system_time(),
+			info->api_major, info->api_minor, info->vendor, info->device,
+			intel->eu_total);
+		fprintf(out, "intel block %u version %u graphics %u slices %x "
+			"subslices %x timestamp %llu Hz va %llx-%llx\n",
+			info->vendor_block_size, info->vendor_block_version,
+			intel->graphics_ver, intel->slice_mask, intel->subslice_mask[0],
+			(unsigned long long)info->timestamp_hz,
+			(unsigned long long)info->va_offset,
+			(unsigned long long)info->va_max);
+	}
+	close(fd);
+	run_stage(out, "bo", "/bin/r5-gpu-isolation store 2>&1", 60);
+	stage_p(out);
+	if (device_lost()) {
+		skip_lost(out, "isolation");
+		return;
+	}
+	if (isolation_requested()) {
+		run_isolation_stages(out);
+		run_stage(out, "pair", "/bin/r5-gpu-isolation pair 2>&1", 60);
+	}
+}
+
+
 int
 main()
 {
@@ -834,15 +890,24 @@ main()
 	if (out == NULL)
 		return 1;
 
-	int fd = open("/dev/gpu/radeon_hd/0", O_RDWR);
+	int fd = open(sNode, O_RDWR);
+	int intelFd = fd < 0 ? open(kIntelNode, O_RDWR) : -1;
 	if (fd < 0) {
 		sNoRenderNode = true;
-		fprintf(out, "stage render node t %lld: not available, no supported GPU\n",
-			(long long)system_time());
-		fprintf(out, "stage bo t %lld: not available, no supported GPU\n",
-			(long long)system_time());
-		fprintf(out, "stage vulkaninfo t %lld: not available, no supported GPU\n",
-			(long long)system_time());
+		if (intelFd >= 0) {
+			sNode = kIntelNode;
+			sSettings = "intel_extreme";
+			run_intel_stages(out, intelFd);
+			fprintf(out, "stage vulkaninfo t %lld: not available, no Vulkan "
+				"driver for this GPU yet\n", (long long)system_time());
+		} else {
+			fprintf(out, "stage render node t %lld: not available, no "
+				"supported GPU\n", (long long)system_time());
+			fprintf(out, "stage bo t %lld: not available, no supported GPU\n",
+				(long long)system_time());
+			fprintf(out, "stage vulkaninfo t %lld: not available, no "
+				"supported GPU\n", (long long)system_time());
+		}
 		run_stage(out, "VulkanTeapot",
 			"/bin/VulkanTeapot --selftest 2>&1", 180);
 		run_stage(out, "VulkanTeapot cube",

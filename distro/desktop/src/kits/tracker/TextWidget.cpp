@@ -598,6 +598,10 @@ BTextWidget::StartEdit(BPoseView* view, BPose* pose, BColumn* column)
 	int32 length = textView->TextLength();
 	int32 end = length;
 	Model* model = pose->TargetModel();
+	// a name shown without its extension is selected whole (#4984)
+	NameAttributeText* nameText = dynamic_cast<NameAttributeText*>(fText);
+	if (nameText != NULL && nameText->HidesExtension())
+		model = NULL;
 	if (model != NULL && !model->IsDirectory() && !model->IsQuery()
 		&& !model->IsVolume() && view->FirstColumn() != NULL
 		&& fAttrHash == view->FirstColumn()->AttrHash()) {

@@ -32,6 +32,11 @@ class DeviceManager : public BLooper {
 		status_t AddDirectory(node_ref* nref);
 		status_t RemoveDirectory(node_ref* nref);
 		status_t AddDevice(entry_ref* nref);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		static status_t _PrepareDevice(void* data);
+		// SPDX-SnippetEnd
 		
 		BLocker fLock;
 };

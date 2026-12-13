@@ -405,6 +405,26 @@ BPasswordControl::ShowsRevealButton() const
 }
 
 
+/*!	Where the rect the control look draws the frame in sits inside the
+	bounds: the same as BTextField::GetFrameInsets(), because both fields
+	draw their frame with draw_field_frame(). Added 12 Dec 2026 (#5321).
+*/
+void
+BPasswordControl::GetFrameInsets(float* _left, float* _top, float* _right,
+	float* _bottom) const
+{
+	float inset = field_frame_inset();
+	if (_left != NULL)
+		*_left = inset;
+	if (_top != NULL)
+		*_top = inset;
+	if (_right != NULL)
+		*_right = inset;
+	if (_bottom != NULL)
+		*_bottom = inset;
+}
+
+
 void
 BPasswordControl::AttachedToWindow()
 {

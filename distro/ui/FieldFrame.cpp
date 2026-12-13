@@ -18,6 +18,16 @@
 namespace BAppearanceKit {
 
 
+float
+field_frame_inset()
+{
+	// The focus ring is 2 mockup pixels; the control look draws its outer
+	// pixel inside the rect it is given.
+	float u = be_plain_font->Size() / 12.0f;
+	return floorf(2.0f * u + 0.5f) - 1;
+}
+
+
 void
 draw_field_frame(BView* view, BRect bounds, uint32 flags)
 {
@@ -25,9 +35,9 @@ draw_field_frame(BView* view, BRect bounds, uint32 flags)
 	// the frame of every text field, BTextControl's too: the ring on the
 	// outer pixel of the rect it is given, the line and the face inside it
 	// (w39: our own strokes left paler corners and a gap in the halo).
-	float u = be_plain_font->Size() / 12.0f;
-	float ring = floorf(2.0f * u + 0.5f);
-	BRect frame = bounds.InsetByCopy(ring - 1, ring - 1);
+	float inset = field_frame_inset();
+	float ring = inset + 1;
+	BRect frame = bounds.InsetByCopy(inset, inset);
 
 	view->PushState();
 	if (be_control_look == NULL || !r5ui_modern_controls()) {
