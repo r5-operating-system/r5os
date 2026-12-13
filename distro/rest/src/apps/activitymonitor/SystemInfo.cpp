@@ -12,9 +12,13 @@
 
 #include "SystemInfo.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <net/if.h>
 #include <new>
 #include <string.h>
+// SPDX-SnippetEnd
 
 #include <NetworkInterface.h>
 #include <NetworkRoster.h>

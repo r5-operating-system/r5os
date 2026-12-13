@@ -19,8 +19,12 @@
 
 class BBitmap;
 class BMessageRunner;
-class BStringView;
 class Scale;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+class BStringView;
+// SPDX-SnippetEnd
 class SystemInfoHandler;
 class ViewHistory;
 struct data_item;

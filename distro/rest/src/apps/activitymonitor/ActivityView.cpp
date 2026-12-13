@@ -6,7 +6,6 @@
 
 #include "ActivityView.h"
 
-#include <algorithm>
 #include <new>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,6 +30,8 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <StringView.h>
+
+#include <algorithm>
 // SPDX-SnippetEnd
 
 #include "ActivityMonitor.h"
@@ -570,6 +571,7 @@ ActivityView::_DraggerSize()
 {
 	return std::max(7.0f, floorf(be_plain_font->Size() * 7.0f / 12.0f));
 }
+#define kDraggerSize _DraggerSize()
 // SPDX-SnippetEnd
 
 
@@ -582,8 +584,8 @@ ActivityView::ActivityView(BRect frame, const char* name,
 	_Init(settings);
 
 	BRect rect(Bounds());
-	rect.top = rect.bottom - _DraggerSize();
-	rect.left = rect.right - _DraggerSize();
+	rect.top = rect.bottom - kDraggerSize;
+	rect.left = rect.right - kDraggerSize;
 	BDragger* dragger = new BDragger(rect, this,
 		B_FOLLOW_RIGHT | B_FOLLOW_BOTTOM);
 	AddChild(dragger);
@@ -604,8 +606,8 @@ ActivityView::ActivityView(const char* name, const BMessage* settings)
 	_Init(settings);
 
 	BRect rect(Bounds());
-	rect.top = rect.bottom - _DraggerSize();
-	rect.left = rect.right - _DraggerSize();
+	rect.top = rect.bottom - kDraggerSize;
+	rect.left = rect.right - kDraggerSize;
 	BDragger* dragger = new BDragger(rect, this,
 		B_FOLLOW_RIGHT | B_FOLLOW_BOTTOM);
 	AddChild(dragger);
@@ -1402,7 +1404,7 @@ ActivityView::_LegendFrame() const
 		height = _LegendHeight();
 
 	BRect frame = Bounds();
-	frame.bottom -= _DraggerSize();
+	frame.bottom -= kDraggerSize;
 	frame.top = frame.bottom - height;
 
 	return frame;
@@ -1595,7 +1597,11 @@ ActivityView::_DrawHistory()
 
 		bool first = true;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		view->SetHighColor(lineColor);
+// SPDX-SnippetEnd
 		view->SetLineMode(B_BUTT_CAP, B_ROUND_JOIN);
 		view->MovePenTo(B_ORIGIN);
 
@@ -1605,13 +1611,22 @@ ActivityView::_DrawHistory()
 			BPoint prev;
 
 			for (uint32 j = viewValues->Start(); j < steps; x += step, j++) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 				float y = _PositionForValue(source, maximum,
 					viewValues->ValueAt(j));
+// SPDX-SnippetEnd
 
 				if (first) {
 					first = false;
 				} else
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 					view->AddLine(prev, BPoint(x, y), lineColor);
+// SPDX-SnippetEnd
+
 
 				prev.Set(x, y);
 			}
@@ -1686,7 +1701,11 @@ ActivityView::Draw(BRect updateRect)
 		uint32 flags = BControlLook::B_BLEND_FRAME;
 		be_control_look->DrawTextControlBorder(this, rect,
 			rect, fLegendBackgroundColor, flags);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		SetHighColor(_LineColor(i));
+// SPDX-SnippetEnd
 		FillRect(rect);
 
 		// show current value and label
