@@ -268,6 +268,11 @@ quit_app $FT
 rm -f $h/se-test
 copyattr -d $APPS/StyledEdit $h/se-test
 mimeset -f $h/se-test
+# writable: StyledEdit in the package is read-only (0555), and the copy kept
+# that mode, so FileTypes' _Save() could not open it read-write and returned
+# without a word (round 11: Save stayed on after Alt+S, nothing persisted)
+chmod u+w $h/se-test
+note "5380 se-test mode: $(ls -l $h/se-test | cut -c1-10)"
 note "5380 se-test type: $(catattr BEOS:TYPE $h/se-test 2>&1 | oneline)"
 $PREFS/FileTypes $h/se-test > /dev/null 2>&1 &
 sleep 8
@@ -458,29 +463,21 @@ aw=$(win_of $ST plain) || aw=0
 old=$(hh -o $ST get Value of View "font size" of View plain of Window $aw)
 note "5371 plain font size before: '$old'"
 case "$old" in ''|*[!0-9]*) old=12;; esac
-# Real clicks on the spinner's + button (round 10: "set Value" and 'size'
-# by hey left the system font at 12). The plain row comes first, so
-# view_at finds its "font size" first.
-fs=$(view_at $ST $aw "font size")
-note "5371 plain size spinner: $fs"
-if [ -n "$fs" ]; then
-	set -- $fs; plus=$(($3 - 9)); minus=$(($3 - 27)); sy=$((($2 + $4) / 2))
-	activate $ST $aw
-	k=0
-	while [ $k -lt 6 ]; do say "click $plus $sy"; sleep 1; k=$((k + 1)); done
-fi
-sleep 3
-now=$(hh -o $ST get Value of View "font size" of View plain of Window $aw)
-note "5371 plain font size after six + clicks: '$now'"
-shot 5371-settings-18                # the page's own text should be bigger
-w2=$(tm_width 5371-team-monitor-18)w2=$(tm_width 5371-team-monitor-18)
-if [ -n "$fs" ]; then
-	activate $ST $aw
-	k=0
-	while [ $k -lt 6 ]; do say "click $minus $sy"; sleep 1; k=$((k + 1)); done
-fi
-sleep 3
-note "5371 plain font size back: '$(hh -o $ST get Value of View "font size" of View plain of Window $aw)'"
+# The size goes in through the spinner's own Value property: BControl
+# calls BSpinner::SetValue(), which invokes the spinner like a click on +
+# does. Round 11: the clicks hit the top edge of the + button (view_at's
+# frame was 14 pixels too high on this page), so only two of six took.
+setsize() {
+	hh $ST set Value of View "font size" of View plain of Window $aw \
+		to "$1" > /dev/null 2>&1
+	sleep 3
+	hh -o $ST get Value of View "font size" of View plain of Window $aw
+}
+now=$(setsize 18)
+note "5371 plain size spinner now: '$now'"
+shot 5371-settings-18                # the plain preview line should be bigger
+w2=$(tm_width 5371-team-monitor-18)
+note "5371 plain size spinner back: '$(setsize $old)'"
 w3=$(tm_width 5371-team-monitor-back)
 quit_app $ST
 note "5371 team monitor width: $w1 at $old, $w2 at $now, $w3 at $old again"
@@ -491,7 +488,7 @@ if [ "$w1" -gt 0 ] && [ "$w2" -gt 0 ]; then
 		|| fail 5371 "it does not shrink back ($w3)"
 else
 	if [ "$now" = 18 ]; then
-		info 5371 "plain font is 18; no team monitor frame by hey ($w1, $w2): compare shots 5371-team-monitor-before, -18 (bigger rows, icons and window) and -back"
+		info 5371 "the size spinner is 18; no team monitor frame by hey ($w1, $w2): compare shot 5371-settings-18 (bigger plain preview line) and 5371-team-monitor-before, -18 (bigger rows, icons and window) and -back"
 	else
 		fail 5371 "the plain font did not change to 18 ('$now'); the team monitor check did not run"
 	fi
@@ -508,6 +505,17 @@ iw=$(win_of $IN focus_mode) || iw=0
 mode() {
 	hh -o $IN get Value of View focus_mode of Window $iw 2> /dev/null | head -1
 }
+# Show the mouse page first. Input posts the focus mode message to the
+# page that is shown (InputWindow::MessageReceived), and it opens on the
+# keyboard, so in rounds 10 and 11 the change never reached the mouse
+# settings: the pop-up said "Focus follows mouse", app_server did not.
+inf=$(frame $IN Window $iw)
+if [ -n "$inf" ]; then
+	set -- $inf
+	activate $IN $iw
+	say "click $(($1 + 120)) $(($2 + 44))"   # Extended PS/2 Mouse 1, row 2
+	sleep 2
+fi
 m0=$(mode)
 hh $IN do MenuItem "Focus follows mouse" of Menu 0 of View _mc_mb_ of View \
 	focus_mode of Window $iw > /dev/null 2>&1
