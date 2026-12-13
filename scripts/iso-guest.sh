@@ -8,15 +8,18 @@
 # belongs to "user", nothing has a setuid bit, the setuid-root program and
 # script in the image do not run as root, a write is refused, someone else
 # (uid 2001, through scripts/iso-root.sh) can neither list nor read it, and
-# Tracker's Unmount unmounts it and unregisters the image.
+# Tracker's Unmount unmounts it and unregisters the image. Opened once more,
+# it is unmounted and unregistered when "user" logs out (through Deskbar's
+# Log out); scripts/iso-root.sh checks that and prints the result.
 #
 # The image and the tool come from scripts/make-iso-test.sh (WSL):
 #   wsl bash scripts/make-iso-test.sh /home/nickr/r5os/iso-test-4977
 #   TRTEST_GUEST=scripts/iso-guest.sh TRTEST_ROOT=scripts/iso-root.sh \
 #   TRTEST_EXTRA=/home/nickr/r5os/iso-test-4977/iso-test.iso:/home/nickr/r5os/iso-test-4977/iso-test-tool \
 #   scripts/qemu-tracker-cleanup.py IMAGE OUT
-# The result is the line "trtest: <PR> PASS" or "trtest: <PR> FAIL"; every
-# check is in trtest-out/notes.txt.
+# The result is the line "trtest: <PR> PASS" or "trtest: <PR> FAIL", from
+# scripts/iso-root.sh after the log out; every check is in
+# trtest-out/notes.txt.
 
 PR=5432
 T=application/x-vnd.Be-TRAK
@@ -136,12 +139,25 @@ check "unregistered" "$(images)" 0
 check "mount point gone" "$(test -e $mp && echo there || echo gone)" gone
 shot iso-unmounted
 
+# ---- log out: the image of someone who logs out goes (owner, 13 Dec 2026) --
+open $d/iso-test.iso
+k=0
+while [ $k -lt 40 ] && [ "$(mounted)" = 0 ]; do sleep 1; k=$((k + 1)); done
+sleep 5
+check "open before log out" "$(mounted)" 1
+check "registered before log out" "$(images)" 1
 note "syslog: $(grep -a 'disk image' /var/log/syslog 2> /dev/null | tail -8 \
 	| oneline)"
-note "end $(date)"
-if [ $failed = 0 ]; then
-	say "$PR PASS"
-else
-	say "$PR FAIL"
-fi
-say done
+note "log out $(date)"
+# This script ends with the session: scripts/iso-root.sh checks what is
+# left after the log out and prints the result line.
+echo "$failed" > /tmp/iso-failed.tmp
+chmod 644 /tmp/iso-failed.tmp
+mv /tmp/iso-failed.tmp /tmp/iso-failed
+echo "$PR $mp" > /tmp/iso-logout.tmp
+chmod 644 /tmp/iso-logout.tmp
+mv /tmp/iso-logout.tmp /tmp/iso-logout
+sleep 2
+# Deskbar's Log out, as its alert answers "Log out" (BarApp, kConfirmLogout).
+hey -s application/x-vnd.Be-TSKB CfLo with "which=int32(1)" > /dev/null 2>&1
+sleep 120

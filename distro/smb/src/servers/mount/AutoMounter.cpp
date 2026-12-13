@@ -1144,18 +1144,29 @@ AutoMounter::_WatchSessions()
 void
 AutoMounter::_UpdateVolumeOwners()
 {
-	// A disk image whose volume was unmounted elsewhere (DriveSetup, a
-	// script) is unregistered.
-	if (fDiskImages != NULL)
-		fDiskImages->CleanUp();
-
+	uid_t signedIn[kR5MaxSignedIn + 1];
+	int32 count = r5_signed_in_people(signedIn, kR5MaxSignedIn);
 	uid_t uid;
 	gid_t gid;
-	if (!r5_shown_person(&uid, &gid))
-		return;
+	bool shown = r5_shown_person(&uid, &gid);
 
-	uid_t signedIn[kR5MaxSignedIn];
-	int32 count = r5_signed_in_people(signedIn, kR5MaxSignedIn);
+	// A disk image whose volume was unmounted elsewhere (DriveSetup, a
+	// script) is unregistered, and one whose owner logged out is unmounted
+	// and unregistered (#4977), also when nobody is shown (Sign in). The
+	// person shown is always signed in; nobody signed in while someone is
+	// shown is a list that could not be read, and then nothing is done.
+	if (fDiskImages != NULL) {
+		fDiskImages->CleanUp();
+		if (count > 0 || !shown) {
+			int32 people = count;
+			if (shown)
+				signedIn[people++] = uid;
+			fDiskImages->KeepSignedIn(signedIn, people);
+		}
+	}
+
+	if (!shown)
+		return;
 
 	R5OwnerVisitor visitor(uid, gid, signedIn, count);
 	BDiskDeviceRoster().VisitEachMountedPartition(&visitor);

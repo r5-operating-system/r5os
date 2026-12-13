@@ -170,6 +170,7 @@ Owner's choices: 7 Dec 2026 (read-only, with the iso9660 and UDF drivers, as a r
 - A double-click already starts `mountvolume`, the preferred program of `application/x-cd-image`. For someone who is not root it now asks the mount_server (`kMountDiskImage`, admin port), which checks that the person may read the image, registers it, compares the registered disk with the image as the person reads it, and mounts the ISO 9660 or UDF volume read-only with `uid` and `gid`. It shows on the desktop like any disk and opens in Tracker.
 - With those arguments, iso9660 and UDF (`fs/r5_fs_owner.h`) give every node to that person: read for the owner, execute only where the image marks it, nothing for the group or others, no setuid or setgid. The image's own owners and modes are not used, so an image someone made can't hand out root. Before, iso9660 and UDF checked no permissions at all.
 - Unmount (Tracker, Deskbar) works through the usual owner check, and then the mount_server unregisters the image. Mount all, a restore and the Mount menu never mount an image of a person.
+- When its owner logs out, the image is unmounted and unregistered (owner, 13 Dec 2026). During a switch it stays with its owner, like a stick.
 
 | Piece | Existing class or call | Gap |
 |---|---|---|
