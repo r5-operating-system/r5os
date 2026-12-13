@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Mail: one check for styled text from drafts and the clipboard (#5204)
+
+- **Problem:** #5204 held the leftovers of #5190 (mail stays private). Parts 1 and 2 (Haiku Mail drafts 0600 in a 0700 folder; POP3 makes the messages it stored before 0600 when it starts) landed on 10 Dec in #5210 and are in `distro/mail`. Part 3 was still open: `distro/ui/RichTextView.cpp` kept its own copy of `checked_run_array()`, the same check as `BDocumentKit::unflatten_run_array()` in libr5doc, because libr5ui did not link libr5doc.
+- **What changed:** libr5ui links `libr5doc.so` and `BRichTextView` calls `BDocumentKit::unflatten_run_array()` for the runs of a draft (`SetContent()`) and of R5 rich text on the clipboard (`_ReadRichText()`). Its own copy and the three layout constants are gone. No call was added or changed: `unflatten_run_array()` already shipped in libr5doc. libr5doc links only libbe, a static pugixml and ICU (which libbe already loads) and does not link libr5ui, so there is no cycle; both images already install both libraries. `docs/LIBR5.md` says why libr5ui links it.
+- **Limits:** every program that links libr5ui now also loads libr5doc. An old Haiku Mail draft becomes 0600 only when it is saved again; POP3 tightens old messages when the mail daemon starts the account, not in filter-made subfolders (unchanged from #5210).
+- **Tested:** not built, not run. The lead builds and checks in QEMU.
 ## 2026-12-13 - Tests: the FileTypes save, font size and focus checks test the fix again
 
 - **Problem:** round 11 of `scripts/haiku-fixes-input-guest.sh` failed three checks for reasons in the test, not in the fixes. #5380: the test copy of StyledEdit kept the package's read-only mode (0555), so FileTypes' `_Save()` could not open it read-write and returned without a message; Save stayed on and nothing was written. #5371: the clicks on the + button hit its top edge (`view_at` gave a frame 14 pixels too high on the Fonts page), so two of six took, and a doubled line broke the width note. #5388: Input opens on the keyboard page and posts the focus mode message to the page that is shown, so "Focus follows mouse" never reached app_server.
