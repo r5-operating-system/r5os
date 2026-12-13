@@ -8,6 +8,8 @@
 
 #include "SkiaOffscreen.h"
 
+#include "GPUNode.h"
+
 #include <dirent.h>
 #include <stdio.h>
 #include <string.h>
@@ -222,7 +224,8 @@ private:
 static void
 warm_up_settle()
 {
-	void* settings = load_driver_settings("radeon_hd");
+	// I7 (#5335): the settings of the render node's driver
+	void* settings = load_driver_settings(GPUNode::Driver());
 	if (settings == NULL)
 		return;
 	bool settle = get_driver_boolean_parameter(settings, "gpu_draw_settle",

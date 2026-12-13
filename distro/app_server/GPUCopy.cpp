@@ -6,6 +6,7 @@
 #include "GPUCopy.h"
 
 #include "GPUCopyBands.h"
+#include "GPUNode.h"
 #include "RenderingBuffer.h"
 
 #include <r5_gpu.h>
@@ -121,7 +122,7 @@ release_default()
 	if (known >= 0)
 		return known != 0;
 	bool release = false;
-	int fd = open("/dev/gpu/radeon_hd/0", O_RDWR);
+	int fd = open(GPUNode::Path(), O_RDWR);
 	if (fd >= 0) {
 		r5_gpu_info info;
 		memset(&info, 0, sizeof(info));
@@ -151,7 +152,8 @@ load_settings()
 	// /boot/system/settings/kernel/drivers/radeon_hd (home layout, 9 Dec
 	// 2026), as the radeon_hd driver and the compositor do. app_server is
 	// uid 0, and root's own settings are not the computer's.
-	void* handle = load_driver_settings("radeon_hd");
+	// I7 (#5335): the settings of the render node's driver.
+	void* handle = load_driver_settings(GPUNode::Driver());
 	if (handle == NULL)
 		return;
 	sWant = get_driver_boolean_parameter(handle, "gpu_app_server", sWant,
@@ -161,6 +163,16 @@ load_settings()
 	sDebug = get_driver_boolean_parameter(handle, "gpu_copy_debug", false,
 		false);
 	unload_driver_settings(handle);
+	// I7: the copy is an AMD packet (PM4 DMA_DATA), so on another GPU the
+	// CPU copy stays, and the compositor's scanout with it, which imports
+	// this back buffer (docs/design/INTEL-GPU-PLAN.md, I7).
+	if (sWant && !GPUNode::IsAmd()) {
+		sWant = false;
+		fprintf(stderr, "app_server: gpu copy not on %s: AMD only, CPU "
+			"copy\n", GPUNode::Driver());
+		syslog(LOG_INFO, "app_server: gpu copy not on %s: AMD only, CPU "
+			"copy\n", GPUNode::Driver());
+	}
 }
 
 
@@ -325,7 +337,7 @@ open_node()
 		return true;
 	if (sOff)
 		return false;
-	sFd = open("/dev/gpu/radeon_hd/0", O_RDWR);
+	sFd = open(GPUNode::Path(), O_RDWR);
 	if (sFd < 0) {
 		off("no render node");
 		return false;
