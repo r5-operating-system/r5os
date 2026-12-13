@@ -25,6 +25,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <Layout.h>
+#include <ScrollView.h>
 
 #include <algorithm>
 // SPDX-SnippetEnd
@@ -94,8 +95,19 @@ ProbeWindow::Zoom(BPoint origin, float width, float height)
 		BSize preferred = layout->PreferredSize();
 		if (preferred.IsWidthSet())
 			width = std::min(width, preferred.width);
-		if (preferred.IsHeightSet())
-			height = std::min(height, preferred.height);
+	}
+
+	// The layout does not follow the data view's height, which the data
+	// view only sets while it is resized; the window gets what the data
+	// view lacks to show a whole block.
+	BScrollView* scroller = dynamic_cast<BScrollView*>(FindView("scroller"));
+	BView* data = scroller != NULL ? scroller->Target() : NULL;
+	if (data != NULL) {
+		float dataWidth;
+		float dataHeight;
+		data->GetPreferredSize(&dataWidth, &dataHeight);
+		height = std::min(height,
+			Frame().Height() + dataHeight - data->Bounds().Height());
 	}
 	BWindow::Zoom(origin, width, height);
 }
