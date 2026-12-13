@@ -36,6 +36,7 @@
 #include <Drivers.h>
 
 #include <driver_settings.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -75,6 +76,7 @@ static status_t gpu_fence_page_map(gpu_client* client, void* buffer,
 	size_t length);
 
 static void r5_gpu_eop();
+static status_t gpu_sensor_op(uint32 op, void* buffer, size_t length);
 static void gpu_fault_retire();
 static status_t gpu_wait_value(gpu_client* client, volatile uint64* value,
 	uint64 target, uint64 timeoutUs);
@@ -122,6 +124,11 @@ gpu_backing sBacking[kMaxBo];
 /* M11 step 3b: the export counter. Only goes up; 0 is never handed out. */
 static uint64 sShareCounter = 0;
 gpu_job sJobs[kMaxJob];
+/* GPU sensors design (13 Dec 2026): the time at least one job was on the
+ * ring, in microseconds, and the time up to which it is counted. Both are
+ * changed only in gpu_busy_account(), with the GPU lock. */
+static uint64 sBusyUs = 0;
+static bigtime_t sBusyEdge = 0;
 static gpu_prt sPrt[kMaxPrt];
 uint64 sHighestSequence;
 uint64 sLastIbVa;
@@ -1120,6 +1127,7 @@ gpu_bo_create(gpu_client* client, void* buffer, size_t length)
 	if (backing == NULL)
 		return gpu_refuse("BO_CREATE", "slots", B_NO_MEMORY, 0, in.domain,
 			bytes, 0, 0, 0, in.flags);
+	backing->creator = client;
 	/* Until the slot is live, a refusal below gives the backing back. */
 	gpu_bo* bo = &sBo[slot];
 	memset(bo, 0, sizeof(*bo));
@@ -3725,6 +3733,10 @@ gpu_control(void* cookie, uint32 op, void* buffer, size_t length)
 		gpu_unlock();
 		return gpu_ih_counts(buffer, length);
 	}
+	/* GPU sensors design: read-only, the same as on the sensor node. */
+	if (op == R5_GPU_GET_SENSORS || op == R5_GPU_GET_ACTIVITY
+		|| op == R5_GPU_GET_CLIENTS)
+		return gpu_sensor_op(op, buffer, length);
 	if (!gpu_render_enabled())
 		return B_NOT_ALLOWED;
 
@@ -4305,12 +4317,61 @@ gpu_wake_fence_waiters(uint64 seen)
 }
 
 
+/* GPU sensors design: the busy time of the jobs that retire now. The ring
+ * runs its jobs in order, so a job is on the GPU from the later of its
+ * submit and the end of the job before it, until it retires. Jobs that
+ * retire in one pass are taken in sequence order, and each ends at the
+ * next one's submit at the latest, so the files' times add up to the
+ * GPU's busy time. One system_time() per pass that retires something; the
+ * submit path is unchanged. With the GPU lock. */
+static void
+gpu_busy_account(uint64 seen)
+{
+	gpu_job* retiring[kMaxJob];
+	uint32 count = 0;
+	for (uint32 i = 0; i < kMaxJob; i++) {
+		gpu_job* job = &sJobs[i];
+		if (!job->live || job->sequence > seen || job->submitted == 0)
+			continue;
+		/* Insertion by sequence; at most kMaxJob entries. */
+		uint32 at = count;
+		while (at > 0 && retiring[at - 1]->sequence > job->sequence) {
+			retiring[at] = retiring[at - 1];
+			at--;
+		}
+		retiring[at] = job;
+		count++;
+	}
+	if (count == 0)
+		return;
+	bigtime_t now = system_time();
+	bigtime_t cursor = sBusyEdge;
+	for (uint32 k = 0; k < count; k++) {
+		gpu_job* job = retiring[k];
+		bigtime_t start = job->submitted > cursor ? job->submitted : cursor;
+		bigtime_t end = now;
+		if (k + 1 < count && retiring[k + 1]->submitted < end)
+			end = retiring[k + 1]->submitted;
+		if (end < start)
+			end = start;
+		uint64 spent = (uint64)(end - start);
+		sBusyUs += spent;
+		if (job->owner != NULL)
+			job->owner->busyUs += spent;
+		cursor = end;
+	}
+	if (now > sBusyEdge)
+		sBusyEdge = now;
+}
+
+
 static void
 r5_gpu_eop()
 {
 	if (!sReady)
 		return;
 	uint64 seen = gpu_hw_seen();
+	gpu_busy_account(seen);
 	for (uint32 i = 0; i < kMaxJob; i++) {
 		gpu_job* job = &sJobs[i];
 		if (!job->live || job->sequence > seen)
@@ -4568,6 +4629,12 @@ gpu_free(void* cookie)
 	/* M11 step 3b: exports not imported yet go with their file. */
 	for (uint32 i = 0; i < R5_SHARE_EXPORTS_PER_FILE; i++)
 		gpu_share_remove(&client->exports[i]);
+	/* GPU sensors design: a buffer that outlives its maker counts for no
+	 * team. */
+	for (uint32 i = 0; i < kMaxBo; i++) {
+		if (sBacking[i].creator == client)
+			sBacking[i].creator = NULL;
+	}
 	for (uint32 i = 0; i < client->handleCount; i++) {
 		uint32 handle = client->handles[i];
 		if (handle == 0 || handle > kMaxBo)
@@ -4648,6 +4715,289 @@ device_hooks gR5GpuHooks = {
 	gpu_control,
 	gpu_read,
 	gpu_write,
+	NULL,
+	NULL,
+	NULL,
+	NULL
+};
+
+
+// #pragma mark - GPU sensors design (docs/design/GPU-SENSORS.md)
+
+
+/* "gpu_sensors false" in the driver settings: no sensor node, and these
+ * three calls answer B_NOT_ALLOWED. The vendor driver reads the switch. */
+static int32 sSensorsOn = 1;
+static int32 sLastThrottle = 0;
+
+
+extern "C" void
+r5_gpu_set_sensors(int on)
+{
+	atomic_set(&sSensorsOn, on ? 1 : 0);
+}
+
+
+/* The 3D engine's busy time up to now: the retired jobs, plus the job on
+ * the ring from where the count stopped. With the GPU lock. */
+static uint64
+gpu_busy_now_us(bigtime_t now)
+{
+	bigtime_t oldest = 0;
+	uint64 seen = gpu_hw_seen();
+	for (uint32 i = 0; i < kMaxJob; i++) {
+		const gpu_job* job = &sJobs[i];
+		if (!job->live || job->sequence <= seen || job->submitted == 0)
+			continue;
+		if (oldest == 0 || job->submitted < oldest)
+			oldest = job->submitted;
+	}
+	uint64 busy = sBusyUs;
+	if (oldest != 0) {
+		bigtime_t start = oldest > sBusyEdge ? oldest : sBusyEdge;
+		if (now > start)
+			busy += (uint64)(now - start);
+	}
+	return busy;
+}
+
+
+static status_t
+gpu_get_sensors(void* device, void* buffer, size_t length)
+{
+	r5_gpu_sensors out;
+	status_t status = gpu_copy_in(buffer, length, &out, sizeof(out));
+	if (status != B_OK)
+		return status;
+	if (out.version != R5_GPU_SENSORS_VERSION)
+		return B_BAD_VALUE;
+	memset(&out, 0, sizeof(out));
+	out.size = (uint32)sizeof(out);
+	out.version = R5_GPU_SENSORS_VERSION;
+	/* The backend may wait for a firmware mailbox: no GPU lock here. */
+	if (gR5GpuOps.read_sensors != NULL)
+		gR5GpuOps.read_sensors(device, &out);
+	if (out.count > R5_GPU_SENSOR_MAX)
+		out.count = R5_GPU_SENSOR_MAX;
+	out.size = (uint32)sizeof(out);
+	out.version = R5_GPU_SENSORS_VERSION;
+	if (out.time == 0)
+		out.time = (uint64)system_time();
+	int32 throttle = (int32)out.throttle;
+	int32 before = atomic_get_and_set(&sLastThrottle, throttle);
+	if (before != throttle) {
+		dprintf("r5_gpu: throttle %#lx (was %#lx)\n", (unsigned long)throttle,
+			(unsigned long)before);
+	}
+	return gpu_copy_out(buffer, length, &out, sizeof(out));
+}
+
+
+static status_t
+gpu_get_activity(void* device, void* buffer, size_t length)
+{
+	r5_gpu_activity out;
+	status_t status = gpu_copy_in(buffer, length, &out, sizeof(out));
+	if (status != B_OK)
+		return status;
+	if (out.version != R5_GPU_ACTIVITY_VERSION)
+		return B_BAD_VALUE;
+	memset(&out, 0, sizeof(out));
+	out.size = (uint32)sizeof(out);
+	out.version = R5_GPU_ACTIVITY_VERSION;
+	bigtime_t now = system_time();
+	bool render = gpu_render_enabled();
+	gpu_lock();
+	out.time = (uint64)now;
+	/* The device's state, as GET_INFO gives it without a file. */
+	if (render && !sGpuOff)
+		out.capabilities |= R5_GPU_CAP_RENDER;
+	if (sLost || sGpuOff)
+		out.capabilities |= R5_GPU_CAP_LOST;
+	if (sAvailable && !sGpuOff)
+		out.capabilities |= R5_GPU_CAP_AVAILABLE;
+	/* The core submits to one ring, the 3D (graphics) ring. Compute work
+	 * of RADV goes there too (docs/GPU-ARCHITECTURE.md). */
+	out.engine_count = 1;
+	out.engine[0].engine = R5_GPU_ENGINE_3D;
+	out.engine[0].flags = R5_GPU_ACTIVITY_MEASURED;
+	out.engine[0].busy_ns = gpu_busy_now_us(now) * 1000ull;
+	out.engine[0].percent_x100 = -1;
+	/* The same sums as GET_INFO: a shared buffer is counted once. */
+	for (uint32 i = 0; i < kMaxBo; i++) {
+		if (!sBacking[i].live)
+			continue;
+		if (sBacking[i].domain == R5_GPU_DOMAIN_VRAM)
+			out.vram_used += sBacking[i].bytes;
+		else if (sBacking[i].domain == R5_GPU_DOMAIN_GTT)
+			out.shared_used += sBacking[i].bytes;
+	}
+	gpu_unlock();
+	/* All files together may lock half of system memory as GTT (the
+	 * "gtt total" check of BO_CREATE). */
+	out.shared_total = gpu_gtt_limit() * 2;
+	if (gR5GpuOps.vram_bytes != NULL)
+		gR5GpuOps.vram_bytes(device, &out.vram_total);
+	/* The name, the PCI ids, and a firmware figure if the card has one. */
+	if (gR5GpuOps.read_activity != NULL)
+		gR5GpuOps.read_activity(device, &out);
+	if (out.engine_count > R5_GPU_ENGINE_MAX)
+		out.engine_count = R5_GPU_ENGINE_MAX;
+	out.name[sizeof(out.name) - 1] = '\0';
+	out.size = (uint32)sizeof(out);
+	out.version = R5_GPU_ACTIVITY_VERSION;
+	return gpu_copy_out(buffer, length, &out, sizeof(out));
+}
+
+
+/* The next team, by team id, that has the render node open. cookie is the
+ * team id to search from, so a file that opens or closes between two
+ * calls does not make the walk skip or repeat a team. */
+static status_t
+gpu_get_clients(void* buffer, size_t length)
+{
+	r5_gpu_client out;
+	status_t status = gpu_copy_in(buffer, length, &out, sizeof(out));
+	if (status != B_OK)
+		return status;
+	if (out.version != R5_GPU_CLIENT_VERSION || out.cookie < 0)
+		return B_BAD_VALUE;
+	int32 from = out.cookie;
+	memset(&out, 0, sizeof(out));
+	out.size = (uint32)sizeof(out);
+	out.version = R5_GPU_CLIENT_VERSION;
+	gpu_lock();
+	team_id team = -1;
+	for (gpu_client* scan = sClientList; scan != NULL; scan = scan->next) {
+		if (scan->team >= from && (team < 0 || scan->team < team))
+			team = scan->team;
+	}
+	if (team < 0) {
+		gpu_unlock();
+		return B_BAD_VALUE;
+	}
+	out.team = team;
+	out.cookie = team + 1;
+	for (gpu_client* scan = sClientList; scan != NULL; scan = scan->next) {
+		if (scan->team != team)
+			continue;
+		out.files++;
+		out.uid = (uint32)scan->uid;
+		out.busy_ns[R5_GPU_ENGINE_3D - 1] += scan->busyUs * 1000ull;
+	}
+	/* A buffer counts for the team that made it (owner's choice 15). */
+	for (uint32 i = 0; i < kMaxBo; i++) {
+		const gpu_backing* backing = &sBacking[i];
+		if (!backing->live || backing->creator == NULL
+			|| backing->creator->team != team)
+			continue;
+		if (backing->domain == R5_GPU_DOMAIN_VRAM)
+			out.vram_bytes += backing->bytes;
+		else if (backing->domain == R5_GPU_DOMAIN_GTT)
+			out.shared_bytes += backing->bytes;
+	}
+	gpu_unlock();
+	return gpu_copy_out(buffer, length, &out, sizeof(out));
+}
+
+
+static status_t
+gpu_sensor_op(uint32 op, void* buffer, size_t length)
+{
+	if (atomic_get(&sSensorsOn) == 0)
+		return B_NOT_ALLOWED;
+	if (!sReady || gR5GpuOps.device == NULL)
+		return B_NO_INIT;
+	void* device = gR5GpuOps.device();
+	if (device == NULL)
+		return B_NO_INIT;
+	if (op == R5_GPU_GET_SENSORS)
+		return gpu_get_sensors(device, buffer, length);
+	if (op == R5_GPU_GET_ACTIVITY)
+		return gpu_get_activity(device, buffer, length);
+	if (op == R5_GPU_GET_CLIENTS)
+		return gpu_get_clients(buffer, length);
+	return B_BAD_VALUE;
+}
+
+
+/* The read-only sensor node. Its cookie is no client: nothing is allocated,
+ * no PASID is taken, and the open limits of the render node do not count
+ * it. */
+static int32 sSensorCookie;
+
+
+static status_t
+gpu_sensor_open(const char* name, uint32 flags, void** cookie)
+{
+	(void)name;
+	if ((flags & O_ACCMODE) != O_RDONLY)
+		return B_NOT_ALLOWED;
+	if (!sReady || atomic_get(&sSensorsOn) == 0)
+		return B_NO_INIT;
+	*cookie = &sSensorCookie;
+	return B_OK;
+}
+
+
+static status_t
+gpu_sensor_close(void* cookie)
+{
+	(void)cookie;
+	return B_OK;
+}
+
+
+static status_t
+gpu_sensor_free(void* cookie)
+{
+	(void)cookie;
+	return B_OK;
+}
+
+
+static status_t
+gpu_sensor_control(void* cookie, uint32 op, void* buffer, size_t length)
+{
+	if (cookie != &sSensorCookie)
+		return B_BAD_VALUE;
+	if (op == R5_GPU_GET_SENSORS || op == R5_GPU_GET_ACTIVITY
+		|| op == R5_GPU_GET_CLIENTS)
+		return gpu_sensor_op(op, buffer, length);
+	return B_NOT_ALLOWED;
+}
+
+
+static status_t
+gpu_sensor_read(void* cookie, off_t position, void* buffer, size_t* numBytes)
+{
+	(void)cookie;
+	(void)position;
+	(void)buffer;
+	*numBytes = 0;
+	return B_NOT_ALLOWED;
+}
+
+
+static status_t
+gpu_sensor_write(void* cookie, off_t position, const void* buffer,
+	size_t* numBytes)
+{
+	(void)cookie;
+	(void)position;
+	(void)buffer;
+	*numBytes = 0;
+	return B_NOT_ALLOWED;
+}
+
+
+device_hooks gR5GpuSensorHooks = {
+	gpu_sensor_open,
+	gpu_sensor_close,
+	gpu_sensor_free,
+	gpu_sensor_control,
+	gpu_sensor_read,
+	gpu_sensor_write,
 	NULL,
 	NULL,
 	NULL,
