@@ -58,6 +58,10 @@
 #   roundeven_test                 roundeven() and its float and long
 #                                  double forms (GitHub #3382,
 #                                  scripts/roundeven-guest.sh)
+#   calendar_invoke_test           one BCalendarView; where a day is and
+#                                  whether the button is still down when
+#                                  it is invoked (GitHub #3726,
+#                                  scripts/calendar-invoke-guest.sh)
 #   pread_espipe_test              pread and pwrite on a socket or pipe
 #                                  fail with ESPIPE (GitHub #3293,
 #                                  scripts/pread-espipe-guest.sh)
@@ -157,6 +161,10 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/roundeven_test" \
 	"$WIN/distro/tests/kernel/roundeven_test.cpp" \
 	-L"$LIBS/system/libroot" -lroot
+"$CXX" -O2 -Wall -o "$OUT/calendar_invoke_test" \
+	-I"$HAIKU/headers/private/shared" \
+	"$WIN/distro/tests/interface/calendar_invoke_test.cpp" \
+	"$LIBS/kits/shared/libshared.a" -L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/pread_espipe_test" \
 	"$WIN/distro/tests/kernel/pread_espipe_test.cpp" \
 	-L"$LIBS/system/libnetwork" -lnetwork
