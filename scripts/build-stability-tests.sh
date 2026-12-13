@@ -42,6 +42,11 @@
 #                                  queries and node monitors (two standard
 #                                  accounts and root; docs/MULTIUSER.md,
 #                                  "Folders by reference")
+#   fcntl_lock_test                POSIX record locks: downgrade, upgrade
+#                                  and an unlock in the middle (GitHub
+#                                  #3898, scripts/fcntl-lock-guest.sh)
+#   sudo_shell_test                sudo -s in a pseudo terminal (#5200;
+#                                  root; scripts/sudo-shell-guest.sh)
 # They link against the libraries of the last jam in the shared tree, so
 # build the image first. The programs are not part of the image; copy them
 # into a private image copy with bfs_shell.
@@ -113,7 +118,15 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/boot_try_test" \
 	-I"$HAIKU/headers/private/drivers" -I"$HAIKU/headers/os/drivers" \
 	"$WIN/distro/tests/kernel/boot_try_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/fcntl_lock_test" \
+	"$WIN/distro/tests/kernel/fcntl_lock_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/secret-test" \
 	"$WIN/distro/tests/kernel/secret_test.cpp" \
 	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -o "$OUT/sudo_shell_test" \
+	-I"$WIN/distro/admin" -I"$WIN/distro/security" \
+	"$WIN/distro/tests/sudo/sudo_shell_test.cpp" \
+	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5admin.so | head -1)")" \
+	-L"$(dirname "$(find "$LIBS" -name libr5security.so | head -1)")" \
+	-lbe -lr5admin -lr5security
 ls -l "$OUT"
