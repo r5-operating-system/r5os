@@ -15,6 +15,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - Change: the script keeps the mode list (`screenmode -l`) and every error in the notes, tries `1024 768` and `1024x768` after `1024 768 32`, and runs `sync` before it says it is done. The panel fix itself is unchanged.
 - Second run (round 15, with this change): no hang. `screenmode` answered "Could not set screen mode 1024x768x24: Permission denied": the signed-in account may not change the screen mode, as the Display page needs an administrator. The notes still stopped after the mode list. Now every note is followed by `sync`, each `screenmode` call has a 15 s timeout, every try is a `trtest: 4012 INFO` line on the serial port at once, and the tries stop at "Permission denied". The 1024x768 step stays INFO, not FAIL, while the check runs as the signed-in account.
 - Tested: not run (lead runs QEMU).
+## 2026-12-13 - Spinners: one click on + or - changes the value by one (#3698)
+
+- Problem: Haiku ticket 19814. A click on the + or - of a number field (BSpinner) could step twice, most often on the bold font size in Appearance (12 to 14 instead of 13). The button repeats every 200 ms with no first delay, so a click held a little longer, or a mouse up that arrives late while the app_server redraws every window for the new bold font, gave a second step.
+- Change: `distro/desktop/src/kits/interface/AbstractSpinner.cpp` (Haiku copy, MIT SPDX snippets) waits 300 ms before the first repeat, the same delay as the BScrollBar arrows, and each repeat asks the app_server whether a button is still down (`GetMouse(..., false)`) and stops when none is. Holding the button still counts up or down. Not fixed upstream (checked Haiku `AbstractSpinner.cpp` log up to f6e670ae3c).
+- Limits: the 300 ms delay is fixed, like BScrollBar; it does not follow the keyboard repeat delay.
+- Tested: not built (lead builds).
 
 ## 2026-12-13 - Translations: the Dutch catalogs follow the current texts again (#4044)
 

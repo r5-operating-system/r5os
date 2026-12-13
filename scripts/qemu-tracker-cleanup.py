@@ -84,13 +84,15 @@ class Qmp:
             {"type": "abs", "data": {"axis": "y",
                                      "value": int(y * 32767 / self.height)}}])
 
-    def click(self, x, y):
+    def click(self, x, y, hold=0.1):
+        # "click X Y [MS]": MS is how long the button stays down (100 ms
+        # if not given; the spinner check #3698 holds it 250 ms)
         self.move(x, y)
         time.sleep(0.4)
         for down in (True, False):
             self.call("input-send-event", events=[
                 {"type": "btn", "data": {"button": "left", "down": down}}])
-            time.sleep(0.1)
+            time.sleep(hold if down else 0.1)
 
     def rclick(self, x, y):
         self.move(x, y)
@@ -296,7 +298,9 @@ def main():
                     qmp.dump(path)
                     to_png(path)
                 elif kind == "click" and len(words) >= 3:
-                    qmp.click(float(words[1]), float(words[2]))
+                    qmp.click(float(words[1]), float(words[2]),
+                              float(words[3]) / 1000 if len(words) >= 4
+                              else 0.1)
                 elif kind == "move" and len(words) >= 3:
                     qmp.move(float(words[1]), float(words[2]))
                 elif kind == "rclick" and len(words) >= 3:
