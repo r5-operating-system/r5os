@@ -27,6 +27,11 @@ VolumeSlider::VolumeSlider(BRect rect, const char *title, uint32 resizeFlags)
 	fRightBitmap(BRect(0, 0, kRightVolumeWidth - 1, kRightVolumeHeight - 1),
 		B_CMAP8),
 	fButtonBitmap(BRect(0, 0, kThumbWidth - 1, kThumbHeight - 1), B_CMAP8),
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fButton(fButtonBitmap),
+// SPDX-SnippetEnd
 	fSoundPlayer(NULL)
 {
 	fLeftBitmap.SetBits(kLeftVolumeBits, kLeftVolumeWidth * kLeftVolumeHeight,
@@ -90,7 +95,12 @@ VolumeSlider::Draw(BRect updateRect)
 		StrokeLine(BPoint(i, 8), BPoint(i, 9));
 	}
 
-	DrawBitmapAsync(&fButtonBitmap, BPoint(position - 5, 3));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fButton.Draw(this, fButtonBitmap.Bounds(),
+		fButtonBitmap.Bounds().OffsetToCopy(position - 5, 3));
+// SPDX-SnippetEnd
 
 	Sync();
 

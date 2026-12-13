@@ -49,7 +49,7 @@
 #include <be_apps/Tracker/Background.h>
 
 #include <CardStrip.h>
-#include <CardStripItem.h>
+#include <ChoiceCard.h>
 #include <ColorDots.h>
 #include <ColorPicker.h>
 #include <R5Wallpaper.h>
@@ -75,7 +75,7 @@
 
 
 using BAppearanceKit::BCardStrip;
-using BAppearanceKit::BCardStripItem;
+using BAppearanceKit::BChoiceCard;
 using BAppearanceKit::BColorDots;
 using BAppearanceKit::BColorPicker;
 using BAppearanceKit::BScreenArrangement;
@@ -278,6 +278,9 @@ private:
 			void				_Targets();
 			void				_OpenCustom();
 			BBitmap*			_SolidCard(rgb_color color) const;
+			BChoiceCard*		_PictureCard(const char* title,
+									const char* subtitle,
+									const BBitmap* picture) const;
 
 			WallpaperModule*	fModule;
 			ScreenPicture*		fScreens;
@@ -1315,6 +1318,20 @@ WallpaperView::_SolidCard(rgb_color color) const
 }
 
 
+/*!	One picture card: a BChoiceCard drawn as a card of the strip, the
+	picture at the left and the title and the subtitle beside it (#4996).
+*/
+BChoiceCard*
+WallpaperView::_PictureCard(const char* title, const char* subtitle,
+	const BBitmap* picture) const
+{
+	BChoiceCard* card = new BChoiceCard(NULL, title, subtitle);
+	card->SetPictureBeside(fCards->PictureSize());
+	card->SetPicture(picture);
+	return card;
+}
+
+
 /*!	The cards: Solid color first (Default for a folder), then the
 	pictures, sorted by name. A picture's thumbnail comes from the module's
 	cache or from the loader thread.
@@ -1340,7 +1357,7 @@ WallpaperView::_BuildCards()
 		fCards->MakeEmpty();
 		fCardPaths.clear();
 		BBitmap* solid = _SolidCard(color);
-		fCards->AddItem(new BCardStripItem(desktop
+		fCards->AddCard(_PictureCard(desktop
 			? B_TRANSLATE("Solid color") : B_TRANSLATE("Default"), "", solid));
 		delete solid;
 		fCardPaths.push_back("");
@@ -1350,16 +1367,16 @@ WallpaperView::_BuildCards()
 				? path.Leaf() : pictures[i].String();
 			BBitmap* thumbnail = fModule != NULL
 				? fModule->Thumbnail(pictures[i].String()) : NULL;
-			fCards->AddItem(new BCardStripItem(leaf,
+			fCards->AddCard(_PictureCard(leaf,
 				system_picture(pictures[i])
 					? B_TRANSLATE("System") : B_TRANSLATE("Yours"),
 				thumbnail));
 			fCardPaths.push_back(pictures[i]);
 		}
-	} else if (fCards->ItemAt(0) != NULL) {
+	} else if (fCards->CardAt(0) != NULL) {
 		BBitmap* solid = _SolidCard(color);
-		fCards->ItemAt(0)->SetPicture(solid);
-		fCards->ItemAt(0)->SetTitle(desktop
+		fCards->CardAt(0)->SetPicture(solid);
+		fCards->CardAt(0)->SetLabel(desktop
 			? B_TRANSLATE("Solid color") : B_TRANSLATE("Default"));
 		delete solid;
 	}
@@ -2012,8 +2029,8 @@ WallpaperView::MessageReceived(BMessage* message)
 			}
 			fModule->SetThumbnail(path, bitmap);
 			for (uint32 i = 1; i < fCardPaths.size(); i++) {
-				if (fCardPaths[i] == path && fCards->ItemAt(i) != NULL)
-					fCards->ItemAt(i)->SetPicture(bitmap);
+				if (fCardPaths[i] == path && fCards->CardAt(i) != NULL)
+					fCards->CardAt(i)->SetPicture(bitmap);
 			}
 			break;
 		}
