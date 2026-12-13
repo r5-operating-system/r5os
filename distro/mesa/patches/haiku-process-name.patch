@@ -1,0 +1,31 @@
+util/u_process.c read the program name on Haiku with
+get_image_info(B_CURRENT_TEAM, ...). That call takes an image id, so it
+failed and returned an unset image_info: every util_queue thread name
+("<program>:disk$0") began with stray bytes, and per-application driconf
+never matched. This walks the team's images for B_APP_IMAGE and takes
+the file name, as the other platforms do. R5.
+
+diff --git a/src/util/u_process.c b/src/util/u_process.c
+--- a/src/util/u_process.c
++++ b/src/util/u_process.c
+@@ -159,9 +159,18 @@
+ static char *
+ __getProgramName()
+ {
++   /* R5: get_image_info() takes an image id, not B_CURRENT_TEAM, so the
++    * old call left info unset and thread names began with stray bytes.
++    * The program is the team's B_APP_IMAGE; its name is a full path. */
+    image_info info;
+-   get_image_info(B_CURRENT_TEAM, &info);
+-   return strdup(info.name);
++   int32 cookie = 0;
++   while (get_next_image_info(B_CURRENT_TEAM, &cookie, &info) == B_OK) {
++      if (info.type != B_APP_IMAGE)
++         continue;
++      const char *name = strrchr(info.name, '/');
++      return strdup(name != NULL ? name + 1 : info.name);
++   }
++   return strdup("");
+ }
+ #else
+ #define GET_PROGRAM_NAME_NOT_AVAILABLE
