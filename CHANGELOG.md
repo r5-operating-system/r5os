@@ -9,6 +9,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Wallpaper: the picture cards are the shared choice card (#4996)
+
+- **Problem:** the Wallpaper page's picture cards were items that `BCardStrip` drew itself, while the installer, the welcome screen, the recovery app and the Theme page choose with `BAppearanceKit::BChoiceCard`. The owner asked for the Wallpaper cards on `BChoiceCard` too, without a visible change.
+- **What changed:**
+  - `CardDrawing.cpp` (inside libr5ui): the face and the content of a strip card (`r5ui_draw_strip_card_face()`, `r5ui_draw_strip_card_content()`) and the strip's unit, line, quiet text, small font and corner, moved out of `BCardStrip::_DrawCard()` word for word. `BCardStrip` draws its items with them, so an item looks as before.
+  - `BChoiceCard::SetPictureBeside(BSize)` and `PictureBeside()`, at the end of the class: the card is drawn by that same routine (picture at the left, title and summary beside it, chosen with the light accent fill and the 2 pixel ring). Archived as `r5:beside`.
+  - `BCardStrip::AddCard()`, `CountCards()`, `CardAt()`, `IndexOfCard()`, at the end of the class: the strip holds `BChoiceCard`s as children at an item's place and size and moves them as it scrolls; its line and end arrows are drawn over them (`B_DRAW_ON_CHILDREN`, `DrawAfterChildren()`). A message filter sends a card's clicks and wheel to the strip, so choosing, scrolling, the keys, the focus and the page's right-click menu work as with items. `Select()`, `IndexAt()` and the `"index"` of the message count the cards.
+  - `WallpaperModule.cpp`: `_BuildCards()` adds `BChoiceCard`s (`_PictureCard()`) instead of `BCardStripItem`s; the thumbnail loader and the Solid color card update them with `SetPicture()` and `SetLabel()`.
+  - `docs/LIBR5.md`, `docs/APPEARANCE-KIT.md`. `scripts/wallpaper-cards-guest.sh` opens `Settings --page wallpaper` and says "trtest: shot wallpaper", for a before and after shot.
+- **Limits:** not built, not in QEMU (the lead builds). The four changed C++ files pass a syntax-only compile with the cross compiler and `-Wall`, no warnings. The rounded corners of a card show the strip through `B_TRANSPARENT_BACKGROUND`, as the Theme page's cards show their parent; to check in the shot. A strip archived with cards does not bring them back as cards.
+- **Tested:** syntax-only compile as above; `scripts/check-pr-policy.py`: see the PR.
+
 ## 2026-12-13 - Updates: the recovery copy, the install to another volume, and Software update in Settings (step 4)
 
 - **Problem:** the update service (#5289) installed test builds, but nothing could write a build to a volume that does not run (the recovery partition, recovery's Restore), recovery kept the build the installer gave it, and there was no page in Settings for updates. The owner placed that page under About R5 on 13 Dec 2026 (it was planned under System).
