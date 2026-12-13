@@ -142,6 +142,8 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 static const uint32 kMsgR5CreateTransaction = 'r5ct';
+// How often an admin request waits for the package jobs queued before it.
+static const int32 kMaxPackageJobWaits = 20;
 
 
 struct Root::AdminCommitTransactionJob : public AbstractVolumeJob {
@@ -175,6 +177,38 @@ private:
 	uid_t		fSenderUid;
 	BMessage*	fReply;
 	sem_id		fDoneSem;
+};
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// #pragma mark - QueuePassedJob
+
+
+/*!	Marks a point in the job queue: it releases its semaphore when the jobs
+	queued before it have run (or when it is dropped). Not a volume job, so
+	_DeleteVolume() does not drop it.
+*/
+struct QueuePassedJob : public Job {
+	QueuePassedJob(sem_id sem)
+		:
+		fSem(sem)
+	{
+	}
+
+	~QueuePassedJob()
+	{
+		release_sem(fSem);
+	}
+
+	virtual void Do()
+	{
+	}
+
+private:
+	sem_id	fSem;
 };
 // SPDX-SnippetEnd
 
@@ -396,6 +430,17 @@ Root::HandleRequest(BMessage* message)
 
 	switch (message->what) {
 		case B_MESSAGE_GET_INSTALLATION_LOCATION_INFO:
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The volume is registered before its packages are read
+			// (_InitPackages() is a job). A request in between waits until
+			// they are, and is answered in this thread then (#5393).
+			if (volume->PackagesState() == Volume::kPackagesNotRead) {
+				volume->DeferLocationInfoRequest(messageDeleter.Detach());
+				break;
+			}
+// SPDX-SnippetEnd
 			volume->HandleGetLocationInfoRequest(message);
 			break;
 
@@ -470,8 +515,42 @@ Root::HandleAdminRequest(BMessage* request, const r5_admin_sender& sender,
 	AutoLocker<BLocker> locker(fLock);
 
 	Volume* volume = GetVolume((BPackageInstallationLocation)location);
+	// This is the admin port's own thread, so it may wait. Until the
+	// packages are read (#5393), and while package jobs queued before this
+	// request still run, such as the first boot transaction or the changes
+	// in the packages folder at startup, it waits until the job queue has
+	// passed them, then looks the volume up again: it may have gone
+	// meanwhile. A request does not get "busy" for work that was already
+	// queued; only one that keeps getting new jobs after many rounds does.
+	for (int32 round = 0; volume != NULL && round < kMaxPackageJobWaits
+			&& (volume->PackagesState() == Volume::kPackagesNotRead
+				|| volume->IsPackageJobPending()); round++) {
+		sem_id passedSem = create_sem(0, "r5 package jobs passed");
+		if (passedSem < 0) {
+			reply.AddInt32("status", passedSem);
+			return;
+		}
+		status_t queueError = _QueueJob(
+			new(std::nothrow) QueuePassedJob(passedSem));
+		locker.Unlock();
+		if (queueError == B_OK) {
+			while (acquire_sem(passedSem) == B_INTERRUPTED) {
+			}
+		}
+		delete_sem(passedSem);
+		locker.Lock();
+		volume = GetVolume((BPackageInstallationLocation)location);
+		if (queueError != B_OK)
+			break;
+	}
 	if (volume == NULL) {
 		reply.AddInt32("status", B_ENTRY_NOT_FOUND);
+		return;
+	}
+	if (!volume->ArePackagesRead()) {
+		reply.AddInt32("status", B_NOT_INITIALIZED);
+		reply.AddString("error",
+			"The installed packages could not be read.");
 		return;
 	}
 
@@ -610,10 +689,34 @@ Root::_NextVolumeFor(Volume* volume)
 void
 Root::_InitPackages(Volume* volume)
 {
-	if (volume->InitPackages(this) == B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Requests wait for this result (#5393).
+	status_t error = volume->InitPackages(this);
+	volume->SetPackagesState(error == B_OK
+		? Volume::kPackagesRead : Volume::kPackagesFailed);
+	if (error != B_OK) {
+		ERROR("Root::_InitPackages(): failed to read the packages of the "
+			"volume at \"%s\": %s\n", volume->Path().String(),
+			strerror(error));
+	} else {
+// SPDX-SnippetEnd
 		AutoLocker<BLocker> locker(fLock);
 		Volume* nextVolume = _NextVolumeFor(volume);
 		Volume* nextNextVolume = _NextVolumeFor(nextVolume);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// A volume whose packages are not read has no state to verify
+		// against.
+		if (nextNextVolume != NULL && !nextNextVolume->ArePackagesRead())
+			nextNextVolume = NULL;
+		if (nextVolume != NULL && !nextVolume->ArePackagesRead()) {
+			nextVolume = nextNextVolume;
+			nextNextVolume = NULL;
+		}
+// SPDX-SnippetEnd
 		locker.Unlock();
 
 		volume->InitialVerify(nextVolume, nextNextVolume);
@@ -639,6 +742,17 @@ Root::_ProcessNodeMonitorEvents(Volume* volume)
 
 	if (!volume->HasPendingPackageActivationChanges())
 		return;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Events only come after InitPackages() started watching. When it
+	// failed, there is no active state to change (#5393).
+	if (!volume->ArePackagesRead()) {
+		volume->ClearPackageActivationChanges();
+		return;
+	}
+// SPDX-SnippetEnd
 
 	// If this is not the system root, just activate/deactivate the packages.
 	if (!fIsSystemRoot) {
