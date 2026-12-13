@@ -16,6 +16,38 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** the #5388 click is a place in the Input window (the second row of the device list).
 - **Tested:** `sh -n` and `check-pr-policy.py`. Not run in QEMU here; the lead runs it.
 
+
+## 2026-12-13 - Screenshot captures the active window also with focus follows mouse (#3222)
+
+- Problem: Haiku ticket 18655. With focus follows mouse and several windows of one program (e.g. Tracker), Print Screen for the active window captured another window of that program. `_GetActiveWindowFrame()` asked the program which window is active, but then took the first shown window from the program's app_server token list, not that window.
+- Change: `distro/desktop/src/apps/screenshot/Screenshot.cpp` (R5 copy, MIT SPDX snippets) also asks the active window's `Frame` through scripting and takes the token whose app_server frame is the same. If no token has that frame, it falls back to the old choice. The modal-window path (no scripting reply) is unchanged.
+- Limits: two windows of one program with exactly the same frame are not told apart (the first is taken).
+- Tested: not built (lead builds).
+## 2026-12-13 - FileTypes saves an application's version and short description with Alt+S (#437)
+
+- Problem: Haiku ticket 5812. In the FileTypes window for an application (Tracker add-on or "Open" on an app), typing in Short description or a version field did not enable File > Save until the field lost the focus or Enter was pressed. Alt+S therefore did nothing, and Alt+W then asked to save changes that looked saved.
+- Change: `ApplicationTypeWindow.cpp` copied to `distro/rest/src/preferences/filetypes/` (Haiku MIT header kept, R5 lines in an MIT SPDX snippet). The four version fields and Short description now also send their change message on every key (`SetModificationMessage`), like Long description already did, so Save is enabled as soon as something differs from the file.
+- Limits: none known; the saved data and the close question are unchanged.
+- Tested: not built (lead builds).
+## 2026-12-13 - MediaPlayer: quitting while playing no longer crashes it (#3647)
+
+- Problem: Haiku ticket 19680. Alt+Q while two files played could crash MediaPlayer in `BHandler::Looper()` on the "event queue runner" thread. The audio producer queues a peak meter event for each buffer, to run when the buffer is heard, up to the output latency later. The event held a plain pointer to the window's peak view, and when the window had quit in between, the event used the deleted view.
+- Change: `AudioProducer.cpp` now queues the event with a `BMessenger` to the peak view, which simply fails to deliver when the window is gone. `MessageEvent` gets a constructor for a messenger with a message. Copied to `distro/rest/src/apps/mediaplayer/` (`media_node_framework/audio/AudioProducer.cpp`, `support/MessageEvent.h`, `support/MessageEvent.cpp`), Haiku MIT headers kept, R5 lines in MIT SPDX snippets.
+- Limits: the producer still reads its peak listener without a lock, as before; the gap for a race is now the time to build one messenger instead of the output latency. The crash was rare upstream too, so a clean QEMU run shows absence in that run, not proof.
+- Tested: not built (lead builds). QEMU check: `scripts/mediaplayer-quit-guest.sh` with `scripts/qemu-tracker-cleanup.py` and a sound device (`-device intel-hda -device hda-duplex`): five rounds of two playing WAVs and Alt+Q, then it counts MediaPlayer crash reports on the Desktop.
+## 2026-12-13 - C library: roundeven is available (#3382)
+
+- **Problem:** C23 adds `roundeven()`, `roundevenf()` and `roundevenl()`: round to the nearest integer, a halfway value to the even one, whatever the rounding mode. WebKit uses them. libroot did not have them (Haiku ticket #19072).
+- **What changed:** `distro/rest/src/system/libroot/posix/musl/math/r5_roundeven.c` (new, MIT) implements all three on `round()`: only an exact halfway value differs, and then the result is `2 * round(x / 2)`; both steps are exact. `distro/rest/headers/posix/math.h` declares them. The libroot math lists of x86_64 (`distro/kernel`), arm64 and riscv64 (`distro/rest`, copied from Haiku) build the file.
+- **Limits:** generic C, no SSE4.1 `roundsd` fast path. Only AMD64 is checked; arm64 and riscv64 only get the Jamfile line. The bootstrap stub list is not updated.
+- **Tested:** not compiled or run by this change's author. QEMU check: `distro/tests/kernel/roundeven_test.cpp` (built by `scripts/build-stability-tests.sh`, linked against the tree's libroot) with `scripts/roundeven-guest.sh`: halfway and other values, signed zero, infinity, NaN and the halfway values at 2^52 and 2^23, in all four rounding modes, for the three types.
+## 2026-12-13 - hey: opt-in reply timeout `-t <seconds>` (#1993)
+
+- **Problem:** Haiku #15364. `hey` waits without limit for every reply, so a script that asks a window whose looper does not run (an offscreen window, a stopped or hung app) hangs.
+- **What changed:** `hey.cpp` is copied into `distro/rest/src/bin` (header kept: public domain, by Attila Mezei and others). In SPDX snippets, a new option `-t <seconds>`, given before the application, limits the delivery and the reply of each message. On a timeout hey prints `hey: no reply within N seconds` to stderr and exits with status 2. Without `-t` every message is sent with the same infinite timeouts as before, so existing scripts, the QEMU checks included, behave exactly as now. The usage text lists the option; `-t` was a free option letter.
+- **Test:** `scripts/hey-timeout-1993-guest.sh` (new): `-t 3` on an answering StyledEdit window returns the frame with status 0; after `kill -STOP` of that team, `-t 2` prints the timeout line with status 2; without `-t` hey still waits (killed by `timeout 5`, status 124).
+- **Tested:** not built and not run (the lead builds). `sh -n` on the guest script, `scripts/check-pr-policy.py` run.
+
 ## 2026-12-13 - C library: strtod_l, strtof_l and strtold_l are available (#3235)
 
 - **Problem:** `strtod_l()`, `strtof_l()` and `strtold_l()` read a number in a given locale, regardless of the global one. They are in POSIX 2024 and in glibc and the BSDs, and ported software uses them to read "1.5" whatever the user's locale is. libroot did not have them (Haiku ticket #18695).
