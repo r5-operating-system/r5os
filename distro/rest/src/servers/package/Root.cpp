@@ -142,6 +142,8 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 static const uint32 kMsgR5CreateTransaction = 'r5ct';
+// How often an admin request waits for the package jobs queued before it.
+static const int32 kMaxPackageJobWaits = 20;
 
 
 struct Root::AdminCommitTransactionJob : public AbstractVolumeJob {
@@ -513,12 +515,17 @@ Root::HandleAdminRequest(BMessage* request, const r5_admin_sender& sender,
 	AutoLocker<BLocker> locker(fLock);
 
 	Volume* volume = GetVolume((BPackageInstallationLocation)location);
-	if (volume != NULL
-		&& volume->PackagesState() == Volume::kPackagesNotRead) {
-		// This is the admin port's own thread. Wait until the job queue has
-		// passed _InitPackages() of this volume, then look again: the
-		// volume may have gone meanwhile (#5393).
-		sem_id passedSem = create_sem(0, "r5 package volume read");
+	// This is the admin port's own thread, so it may wait. Until the
+	// packages are read (#5393), and while package jobs queued before this
+	// request still run, such as the first boot transaction or the changes
+	// in the packages folder at startup, it waits until the job queue has
+	// passed them, then looks the volume up again: it may have gone
+	// meanwhile. A request does not get "busy" for work that was already
+	// queued; only one that keeps getting new jobs after many rounds does.
+	for (int32 round = 0; volume != NULL && round < kMaxPackageJobWaits
+			&& (volume->PackagesState() == Volume::kPackagesNotRead
+				|| volume->IsPackageJobPending()); round++) {
+		sem_id passedSem = create_sem(0, "r5 package jobs passed");
 		if (passedSem < 0) {
 			reply.AddInt32("status", passedSem);
 			return;
@@ -533,6 +540,8 @@ Root::HandleAdminRequest(BMessage* request, const r5_admin_sender& sender,
 		delete_sem(passedSem);
 		locker.Lock();
 		volume = GetVolume((BPackageInstallationLocation)location);
+		if (queueError != B_OK)
+			break;
 	}
 	if (volume == NULL) {
 		reply.AddInt32("status", B_ENTRY_NOT_FOUND);
