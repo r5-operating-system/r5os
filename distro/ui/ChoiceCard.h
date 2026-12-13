@@ -25,6 +25,7 @@
 
 
 #include <Control.h>
+#include <Size.h>
 #include <String.h>
 
 
@@ -123,6 +124,18 @@ public:
 			// The chosen and focus rings stay solid. Added 9 Dec 2026.
 			void				SetDashedBorder(bool dashed);
 			bool				DashedBorder() const;
+
+			// A card of BCardStrip (BCardStrip::AddCard(), the Wallpaper
+			// page): the picture of SetPicture() kept in shape at the left
+			// in a box of pictureSize, the title bold and the summary in
+			// the small font beside it, one line each; chosen, it is filled
+			// lightly with the accent and ringed in it, in the keyboard
+			// navigation color while it or its parent has the focus. It is
+			// drawn by the same routine as an item of BCardStrip, so the
+			// two look the same. An empty size turns it off. It wins over
+			// the other layouts. Added 13 Dec 2026 (#4996).
+			void				SetPictureBeside(BSize pictureSize);
+			BSize				PictureBeside() const;
 
 private:
 			struct Data;
