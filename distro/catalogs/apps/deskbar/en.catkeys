@@ -1,0 +1,65 @@
+1	english	x-vnd.Be-TSKB	3797162408
+Menu	PreferencesWindow		Menu
+Location	PreferencesWindow		Location
+Show desktop	DeskbarMenu		Show desktop
+DriveSetup	InstallerItems		DriveSetup
+Recent documents	DeskbarMenu		Recent documents
+Applications	B_USER_DESKBAR_DIRECTORY/Applications		Applications
+%appname% preferences	PreferencesWindow		%appname% preferences
+Recent documents:	PreferencesWindow		Recent documents:
+Always on top	PreferencesWindow		Always on top
+Restart	InstallerItems		Restart
+About Haiku	DeskbarMenu		About Haiku
+Icon size	PreferencesWindow		Icon size
+Small	PreferencesWindow		Small
+Show calendar…	TimeView		Show calendar…
+Shut down	InstallerItems		Shut down
+No windows	WindowMenu		No windows
+Settings	DeskbarMenu		Settings
+About R5	DeskbarMenu		About R5
+Quit application	WindowMenu		Quit application
+Deskbar	System name		Deskbar
+Applications	PreferencesWindow		Applications
+Show application expander	PreferencesWindow		Show application expander
+Shared folder	DeskbarMenu		Shared folder
+Recent applications:	PreferencesWindow		Recent applications:
+Recent folders:	PreferencesWindow		Recent folders:
+Hide all	WindowMenu		Hide all
+Window	PreferencesWindow		Window
+Shut down…	DeskbarMenu		Shut down…
+Restart	DeskbarMenu		Restart
+Desktop applets	B_USER_DESKBAR_DIRECTORY/Desktop applets		Desktop applets
+Auto-hide	PreferencesWindow		Auto-hide
+Show all	WindowMenu		Show all
+Edit in Tracker…	PreferencesWindow		Edit in Tracker…
+Tracker always first	PreferencesWindow		Tracker always first
+Hide clock	TimeView		Hide clock
+Large	PreferencesWindow		Large
+<Deskbar folder is empty>	DeskbarMenu		<Deskbar folder is empty>
+Log out Guest and delete files…	DeskbarMenu		Log out Guest and delete files…
+Mount	DeskbarMenu		Mount
+Auto-raise	PreferencesWindow		Auto-raise
+Switch user…	DeskbarMenu		Switch user…
+Find…	DeskbarMenu		Find…
+Defaults	PreferencesWindow		Defaults
+Show clock	Tray		Show clock
+Try R5 without installing	InstallerItems		Try R5 without installing
+Terminal	InstallerItems		Terminal
+Log out	DeskbarMenu		Log out
+Close all	WindowMenu		Close all
+About this system	DeskbarMenu		About this system
+Show replicants handle	DeskbarMenu		Show replicants handle
+Hide application names	PreferencesWindow		Hide application names
+Shut down	DeskbarMenu		Shut down
+Suspend	DeskbarMenu		Suspend
+Demos	B_USER_DESKBAR_DIRECTORY/Demos		Demos
+%appname% preferences…	DeskbarMenu		%appname% preferences…
+Expand new applications	PreferencesWindow		Expand new applications
+(empty)	DeskbarMenu		(empty)
+Recent applications	DeskbarMenu		Recent applications
+Recent folders	DeskbarMenu		Recent folders
+Sort applications by name	PreferencesWindow		Sort applications by name
+Revert	PreferencesWindow		Revert
+Preferences	B_USER_DESKBAR_DIRECTORY/Preferences		Preferences
+Time preferences…	TimeView		Time preferences…
+Lock screen	DeskbarMenu		Lock screen
