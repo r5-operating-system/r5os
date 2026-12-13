@@ -133,5 +133,6 @@ mkdir -p "$OUT"
 	-L"$(dirname "$(find "$LIBS" -name libr5security.so | head -1)")" \
 	-lbe -lr5admin -lr5security
 "$CXX" -O2 -Wall -o "$OUT/pread_espipe_test" \
-	"$WIN/distro/tests/kernel/pread_espipe_test.cpp"
+	"$WIN/distro/tests/kernel/pread_espipe_test.cpp" \
+	-L"$LIBS/system/libnetwork" -lnetwork
 ls -l "$OUT"
