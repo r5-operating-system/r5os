@@ -24,6 +24,13 @@
 class BMessage;
 
 
+// Whether the person "uid" (with "gid" and their other groups) may read the
+// regular file at "path", which has no link in it: every folder on the way
+// can be entered and the file read. "file" gets its stat.
+status_t	check_readable(const char* path, uid_t uid, gid_t gid,
+				struct stat& file);
+
+
 class ArchiveMounts {
 public:
 								ArchiveMounts();
