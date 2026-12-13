@@ -2386,7 +2386,20 @@ is_signed_in_name(const char* name)
 static status_t
 delete_account(const char* name, bool deleteFiles, BString& error)
 {
-	struct passwd* pwd = getpwnam(name);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// getpwnam_r() (#5390): getpwnam() returns libroot's one static entry,
+	// and admin_count() below walks getpwent() through the same entry, so
+	// afterwards it held the last account in the passwd file, and the home
+	// and uid taken from it were someone else's.
+	struct passwd entry;
+	struct passwd* pwd = NULL;
+	char buffer[1024];
+	if (name == NULL
+		|| getpwnam_r(name, &entry, buffer, sizeof(buffer), &pwd) != 0)
+		pwd = NULL;
+	// SPDX-SnippetEnd
 	if (pwd == NULL || !is_listed_account(pwd)) {
 		error = B_TRANSLATE("That account was not found.");
 		return ENOENT;
@@ -2413,6 +2426,8 @@ delete_account(const char* name, bool deleteFiles, BString& error)
 		home = pwd->pw_dir;
 
 	uid_t uid = pwd->pw_uid;
+	syslog(LOG_INFO, "Login: deleting account %s (uid %d, home %s, files %s)",
+		pwd->pw_name, (int)uid, home.String(), deleteFiles ? "too" : "kept");
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -2427,6 +2442,9 @@ delete_account(const char* name, bool deleteFiles, BString& error)
 				"deleted, so the account was kept. Try again.");
 			return B_ERROR;
 		}
+	} else if (deleteFiles) {
+		syslog(LOG_WARNING, "Login: not removing %s (not an account home)",
+			home.String());
 	}
 	// SPDX-SnippetEnd
 

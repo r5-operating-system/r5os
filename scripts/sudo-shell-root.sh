@@ -47,15 +47,18 @@ fi
 home=/boot/home/users/sudotest
 if [ -e "$home" ]; then
 	say "sudo-shell FAIL home-removed: $home stays"
-	find "$home" 2> /dev/null | head -40 | while IFS= read -r line; do
-		say "sudo-shell left in home: $(ls -ld "$line" 2>&1)"
-	done
-	syslog_file=/var/log/syslog
-	grep -e "Login: removing" -e "Login: left in" -e "Login: not removing" \
-		"$syslog_file" 2> /dev/null | tail -20 | while IFS= read -r line; do
+	grep "Login:" /var/log/syslog 2> /dev/null | tail -40 \
+		| while IFS= read -r line; do
 		say "sudo-shell syslog: $line"
+	done
+	find "$home" 2> /dev/null | head -15 | while IFS= read -r line; do
+		say "sudo-shell left in home: $(ls -ld "$line" 2>&1)"
 	done
 else
 	say "sudo-shell PASS home-removed"
+	grep "Login: deleting account" /var/log/syslog 2> /dev/null | tail -2 \
+		| while IFS= read -r line; do
+		say "sudo-shell syslog: $line"
+	done
 fi
 touch "$out/finished"
