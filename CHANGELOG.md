@@ -16,6 +16,67 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** the "A" place assumes CharacterMap's Basic Latin grid at 18 pt. Why focus follows mouse did not activate the window in round 10 is not known yet; the new notes are for that.
 - **Tested:** `sh -n` and `check-pr-policy.py`. Not run in QEMU here; the lead runs it.
 
+
+## 2026-12-13 - CharacterMap starts a drag also when you pull a character upward out of the list (#3456)
+
+- Problem: Haiku ticket 19265. Pressing on a character in CharacterMap shows it enlarged in a small menu window on top of the list. Dragging from there upward (from the top row, straight to the menu bar or the window border) did nothing, because the list view never saw the mouse move: it went from the enlarged-character window directly out of the view. Sideways or down it worked.
+- Change: `CharacterView.cpp` copied to `distro/rest/src/apps/charactermap/` (Haiku MIT header kept, R5 lines in an MIT SPDX snippet). `MouseDown()` with the primary button now calls `SetMouseEventMask(B_POINTER_EVENTS, B_NO_POINTER_HISTORY)`, so the view gets the moves and the release while the button is down wherever the pointer is. The existing 4-pixel drag check then starts the drag, and `MouseUp()` clears the click point.
+- Limits: not run; the effect of the mask together with the enlarged-character menu needs the QEMU check in the PR.
+- Tested: not built (lead builds).
+## 2026-12-13 - ShowImage: a replaced or overwritten picture opens as it is now (#2895)
+
+- Problem: Haiku ticket 17803. While one ShowImage window stayed open, opening a picture that had been overwritten, or replaced by another file of the same name, showed the old picture. ShowImage's image cache finds a picture by its folder and name only, so it handed back the bitmap it had read before.
+- Change: `ImageCache.cpp` and `ImageCache.h` copied to `distro/rest/src/apps/showimage/` (Haiku MIT headers kept, R5 lines in MIT SPDX snippets). A cached picture now also remembers the file's device, node, size and modification time. When a picture is asked for again and the file no longer matches, the old entry is dropped and the file is read again. The page count of an older version is no longer used as a hint either. Windows that still show the old bitmap keep their own reference to it.
+- Check: `scripts/showimage-reload-guest.sh` for `scripts/qemu-tracker-cleanup.py` keeps one picture open, opens a 200-pixel-high picture, replaces it with a 320-pixel-high file of the same name, then overwrites it in place with a 260-pixel-high one. Each time it fits the window to the picture with the zoom button and checks the window's height.
+- Limits: a window that is already open does not reload by itself when its file changes; that is a separate wish.
+- Tested: `ImageCache.cpp` passes a syntax-only compile with the Haiku cross compiler. Not built, not run in QEMU (the lead does both).
+## 2026-12-13 - Icon-O-Matic: an Open or Save panel closes with its window (#2747)
+
+- Problem: Haiku ticket 17466. With two Icon-O-Matic windows, an Open or Save panel opened from one window stayed on screen after that window was closed. Choosing a file in it then used the closed window, and Icon-O-Matic crashed.
+- Change: `IconEditorApp.cpp`, `IconEditorApp.h` and `MainWindow.cpp` copied to `distro/rest/src/apps/icon-o-matic/` (Haiku MIT headers kept, R5 lines in MIT SPDX snippets). A closing window now names itself to the application, which hides the Open panel if it was shown for that window and the Save panel if it saves to that window. Before it opens a file into a window, the application also checks that the window still exists; if not, a plain open gets a new window, and an append or reference image is dropped.
+- Check: `scripts/iconomatic-panel-guest.sh` for `scripts/qemu-tracker-cleanup.py` opens two windows, shows the Open panel (then the Save panel) from the second, closes that window, and checks that the panel is gone, that Icon-O-Matic still runs and that the panel opens again from the other window.
+- Limits: a panel shown from the application (no window named) stays open, as before.
+- Tested: `IconEditorApp.cpp` passes a syntax-only compile with the Haiku cross compiler; `MainWindow.cpp` could not be syntax-checked outside jam (the unchanged Haiku file fails the same way there), its change is two lines that add the window to the close message. Not built, not run in QEMU (the lead does both).
+## 2026-12-13 - AutoRaise: "Remove from tray" no longer takes Deskbar down (#2461)
+
+- Problem: Haiku ticket 16613. AutoRaise's "Remove from tray" could crash Deskbar. While AutoRaise is active it starts a thread for each window the pointer enters, which waits the raise delay (0.5 s by default) in AutoRaise's own code, and "Remove from tray" ran in a thread of its own too. When Deskbar unloaded AutoRaise after removing it, such a thread returned into code that was gone.
+- Change: `AutoRaiseIcon.cpp` copied to `distro/rest/src/apps/autoraise/` (R5 lines in MIT SPDX snippets; the Haiku file has no header of its own). "Remove from tray" sends Deskbar's remove request directly (it only posts a message), and the item waits for its raise threads before it is gone.
+- Check: `scripts/autoraise-remove-guest.sh` for `scripts/qemu-tracker-cleanup.py` puts AutoRaise in the tray four times (twice as a tray add-on, twice with `--deskbar`), makes it active, moves the real pointer between two windows, removes it and checks that Deskbar keeps its team and wrote no crash report.
+- Limits: Deskbar loads an add-on added without `--deskbar` a second time and keeps it loaded, so that case may not have crashed through this path; the check covers both. Removing an active AutoRaise can hold Deskbar for up to the raise delay (at most 5 s with the longest setting).
+- Tested: not built (lead builds).
+
+## 2026-12-13 - File panel: a rectangle over files enables Open at once (#3597)
+
+- **Problem:** Haiku #19567. In an open panel, files chosen by drawing a rectangle over them left Open gray until the pointer went near the button. In a panel that takes one file, the rectangle still selected several.
+- **Cause:** `BPoseView::_EndSelectionRect()` (`distro/desktop/src/kits/tracker/PoseView.cpp`) rebuilt the selection list but did not call the window's `SelectionChanged()`, as a click does. `TFilePanel` enables Open only from there (`AdjustButton()`). `MouseDragged()` started a rectangle whether or not more than one pose may be selected.
+- **What changed:** at the end of a rectangle the window hears of the new selection when it asked to (`fSelectionChangedHook`, set by the file panel). No rectangle starts when multiple selection is off. This only happens in an open panel created with multiple selection off, where Shift and Command do not extend the selection either. Tracker windows and save panels keep multiple selection and are unchanged.
+- **Test:** `scripts/tracker-filepanel-rect-guest.sh` for `scripts/qemu-tracker-cleanup.py`. It uses `/bin/filepanel -k f` on four files. With multiple selection, a rectangle must enable Open, and Open must hand over at least two paths. With `--single`, a rectangle must leave Open disabled, and a click on a file must enable it.
+- **Limits:** the rectangle is placed from the list's frame and assumes the column titles are about 20 pixels high; if the click on a file misses, that step is INFO.
+- **Tested:** `sh -n` only. Not built or run in QEMU (the lead runs it).
+
+## 2026-12-13 - Find: a right-drag of the query icon asks Query or Query template again (#3712)
+
+- **Problem:** Haiku #19834. A right-drag of the query icon from the Find panel to the Desktop or a folder used to show a menu, "Create a Query" or "Create a Query template". Later right-drags always saved a plain query.
+- **Cause:** `DraggableIcon::MouseDown()` (`distro/desktop/src/kits/tracker/Utilities.cpp`) handed its kept message to `BView::DragMessage()` on every drag. `DragMessage()` adds the mouse buttons of the click when the message has none. The kept message then carried the buttons of the first drag for good. After one drag with the primary button, Tracker's drop code (`BPoseView::HandleDropCommon()`, which opens the menu only for the secondary button or Control) never saw the right button again.
+- **What changed:** every drag starts from its own copy of the message, so `DragStarted()` and `DragMessage()` change the copy and each drop sees the buttons of its own click. This holds for every `DraggableIcon`, not only the one in the Find panel.
+- **Test:** `scripts/tracker-find-drag-guest.sh` for `scripts/qemu-tracker-cleanup.py`. It does a left-drag (a query, no menu), a right-drag (no file before a pick, then "Create a Query template" by a click on the second item), and a second right-drag (the menu again, Escape saves nothing). `qemu-tracker-cleanup.py` takes `down X Y right` and `up X Y right` for the secondary button; the old `down X Y` and `up X Y` stay as they were.
+- **Limits:** if the very first right-drag in a fresh Find panel also shows no menu, there is a second cause; the test reports that as the FAIL of step 2. The click on the second menu item is placed by the item height at font 12; a miss is INFO, not FAIL.
+- **Tested:** `sh -n` and a Python parse only. Not built or run in QEMU (the lead runs it).
+
+## 2026-12-13 - Terminal: no empty strip after closing the first of two tabs (#3622)
+
+- **Problem:** Haiku #19618. With two tabs, going back to the first tab and closing it left an empty strip at the bottom of the window, the height of the tab bar. `BTabView::RemoveTab()` of the selected first tab calls `Select(-1)`. `BTabView::Select()` takes an index out of range as "the tab selected now" and selects the remaining tab, but `SmartTabView::Select()` then sized the view of tab `-1`, which is none. The remaining tab kept the height it had under the tab bar, while the tab bar went away and the window got shorter.
+- **What changed:** `SmartTabView.cpp` is copied into `distro/rest/src/apps/terminal` (Haiku's MIT header kept). In an SPDX snippet, `Select()` sizes the tab that is selected after `BTabView::Select()` and passes that index to the listener.
+- **Test:** `scripts/terminal-3622-guest.sh` (new): a Terminal with one tab, then Command+T, Command+1 and Command+W. PASS when the tab's view (`scrollView`) has the same height as before, within a pixel. Shots `3622-two-tabs` and `3622-one-tab`.
+- **Tested:** not built and not run (the lead builds). `sh -n` on the guest script, `scripts/check-pr-policy.py` run.
+
+## 2026-12-13 - C library: wcstoimax and wcstoumax are available (#3025)
+
+- **Problem:** POSIX `<inttypes.h>` declares `wcstoimax()` and `wcstoumax()`, the wide-character forms of `strtoimax()` and `strtoumax()`. Haiku's header had them commented out and libroot had no such functions, so ported software failed to compile or link (Haiku ticket #18207).
+- **What changed:** `distro/rest/headers/posix/inttypes.h` declares them, and includes `<stddef.h>` for `wchar_t`, as POSIX says. `distro/rest/src/system/libroot/posix/inttypes.c` implements them on `wcstoll()` and `wcstoull()`, the way `strtoimax()` uses `strtoll()`; `intmax_t` is 64 bits like `long long`. Both are additive, so the libroot ABI only grows.
+- **Limits:** the bootstrap stub list (`libroot_stubs.c`) is not updated; it only matters for a bootstrap build.
+- **Tested:** not compiled or run by this change's author. QEMU check: `distro/tests/kernel/wcstoimax_test.cpp` (built by `scripts/build-stability-tests.sh`, linked against the tree's libroot) with `scripts/wcstoimax-guest.sh`: bases 10, 16, 8, 36 and 0, the end pointer, no digits, overflow and underflow with ERANGE, and the same results as the narrow functions.
+
 ## 2026-12-13 - Tests: drive mouse and keys in the QEMU checks
 
 - **Problem:** after `scripts/haiku-fixes-guest.sh` (#5389), seven Haiku ticket fixes were still checked by hand (#5371, #5377, #5380, #5381, #5385, #5386, #5388) because they need a drag, a pointer focus mode or a filled-in field, and the #5383 shot ("line 1, column 79") did not tell the old line count from the new one.
