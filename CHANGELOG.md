@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Tests: the Save panel check says why 1024x768 was skipped (#4012)
+
+- Problem: in round 15 `scripts/file-panel-frame-guest.sh` passed at the boot mode (1280x800), but `screenmode -q 1024 768 32` failed in QEMU and the reason was not kept. The last notes were also missing from `notes.txt`, because QEMU quit before the guest's writes reached the disk.
+- Change: the script keeps the mode list (`screenmode -l`) and every error in the notes, tries `1024 768` and `1024x768` after `1024 768 32`, and runs `sync` before it says it is done. The panel fix itself is unchanged.
+- Tested: not run (lead runs QEMU).
+
 ## 2026-12-13 - Translations: the Dutch catalogs follow the current texts again (#4044)
 
 - Problem: #4044. The Dutch catalogs lagged behind the program texts. 14 catalogs in `distro/catalogs` still had English from before the last text changes (Aomi's settings window, Device Manager, Login, Writan, libr5ui, and the Settings pages Accounts, Connections, Desktop and Deskbar, Discovery, Display, Information, Notifications, Printers and Settings itself), and 526 Dutch texts outside Writan had no translation at all (Tracker 123, Aomi 104, Printers 103, Wi-Fi 71, Login 44, libr5ui 41 and smaller ones). An earlier export had also carried some translations onto the wrong text ("No downloads yet" had "Alle downloads tonen").
