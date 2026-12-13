@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Deskbar: pressing the menu key again closes the Deskbar menu (#3270)
+
+- Problem: Haiku ticket 18783. The menu key (the key with the list on it) opened the Deskbar menu, but pressing it again left the menu open; only Escape or a click closed it.
+- Change: `TBarWindow::ShowDeskbarMenu()` in `distro/desktop/src/apps/deskbar/BarWindow.cpp` (MIT SPDX snippet): when the Deskbar menu is already open, the key sends Escape to that menu's window, so it closes the same way as with Escape.
+- Check: `scripts/deskbar-menu-key-guest.sh` for `scripts/qemu-tracker-cleanup.py` presses the key three times with QEMU's keyboard ("compose" is the PC menu key) and counts Deskbar's windows on screen with `ui_probe` (`distro/tests/app_server/ui_probe.cpp`, built by `scripts/build-stability-tests.sh`): open, closed, open again, with a picture after every step. The first run counted windows with hey, which leaves menu windows out; the second compared screen pictures, which the clock changed.
+- Limits: not checked with a submenu open; the key then does what one Escape does there.
+- Tested: not built (lead builds).
+
 ## 2026-12-13 - Signals: the profiling timers fire again (#3706)
 
 - **Problem:** a program that set `setitimer(ITIMER_PROF)` or `setitimer(ITIMER_VIRTUAL)` got no signal at all, so profilers saw nothing (Haiku ticket #19828). The test of round 12 showed it: a thread spinning alone for 3 s got 0 SIGPROF and 0 SIGVTALRM, and four spinning threads got 0 each.
