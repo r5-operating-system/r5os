@@ -27,6 +27,11 @@
 # #5367) is in scripts/haiku-fixes-root.sh. Every step that can block has a
 # time limit.
 
+# The harness starts this without a PATH; the shell has its own default,
+# but timeout searches PATH itself (run 2: every "timeout 5 hey" failed with
+# "No such file or directory"). Commands under timeout use their full path.
+PATH=/boot/system/bin:/bin:/boot/system/apps:/boot/system/preferences:$PATH
+export PATH
 out=/boot/home/users/user/trtest-out
 h=/boot/home/users/user
 mkdir -p "$out"
@@ -42,7 +47,7 @@ oneline() { tr '\n' ' ' | tr -s ' '; }
 # hh is hey with a time limit: a window whose thread waits in a synchronous
 # BAlert::Go() (StyledEdit's Recover question) never answers a scripting
 # message, and hey has no time limit of its own.
-hh() { timeout 5 hey "$@"; }
+hh() { timeout 5 /bin/hey "$@"; }
 # hey -o prints only the value of a number or a string. A named value
 # needs its type (which=int32(2)), or hey sends it as a string.
 # frame SIGNATURE SPECIFIER...: "left top right bottom" in whole pixels
@@ -79,7 +84,7 @@ wait_window() {
 # answer SIGNATURE WINDOW BUTTON: the message a BAlert button sends. hey
 # gets no reply from an alert, so it runs in the background.
 answer() {
-	timeout 10 hey "$1" 'ALTB' Window "$2" with which="int32($3)" > /dev/null 2>&1 &
+	timeout 10 /bin/hey "$1" 'ALTB' Window "$2" with which="int32($3)" > /dev/null 2>&1 &
 	sleep 3
 }
 quit_app() { hh "$1" quit > /dev/null 2>&1; sleep 2; }
@@ -205,15 +210,21 @@ quit_app $SE
 
 # ---- #5383 StyledEdit line number with wrapped lines (R5 #3710) ------------
 w=$h/trtest-wrap.txt
+# 400 characters, then "second" and "third", with no newline at the end:
+# the end of the file is on line 3
 { i=0; while [ $i -lt 40 ]; do printf 'xxxxxxxxxx'; i=$((i + 1)); done
-	printf '\nsecond\nthird\n'; } > $w
+	printf '\nsecond\nthird'; } > $w
 $APPS/StyledEdit $w > /dev/null 2>&1 &
 sleep 6
 hh $SE set Frame of Window 0 to "BRect(150,150,450,450)" > /dev/null 2>&1
 sleep 1
-# the caret at the start of "third": offset 400 + 1 + 7
-hh $SE 'UPls' Window 0 with "be:selection_offset=int32(408)" \
+# the caret at the end of "third" (offset 400 + 1 + 7 + 5), and Ctrl+End
+# as well, in case the message does not arrive
+hh $SE 'UPls' Window 0 with "be:selection_offset=int32(413)" \
 	and "be:selection_length=int32(0)" > /dev/null 2>&1
+activate $SE
+say "keys ctrl end"
+sleep 2
 activate $SE
 shot 5383-wrapped
 info 5383 "shot 5383-wrapped: the first line wraps; the status bar says line 3 (not more)"
@@ -257,7 +268,7 @@ wav=$h/Desktop/trtest.wav
 { printf 'RIFF\144\037\000\000WAVEfmt \020\000\000\000\001\000\001\000'
 	printf '\100\037\000\000\100\037\000\000\001\000\010\000data\100\037\000\000'
 	head -c 8000 /dev/zero | tr '\000' '\200'; } > $wav
-timeout 15 notify --group "Test notify" --title "Movie file" --timeout 30 \
+timeout 15 /bin/notify --group "Test notify" --title "Movie file" --timeout 30 \
 	--onClickFile $wav "Click me to open!" > /dev/null 2>&1
 sleep 3
 shot 5387-notification
@@ -340,5 +351,5 @@ info 5386 "by hand: MediaPlayer, drag a file slowly over the seek bar: no time t
 info 5388 "by hand: Input focus follows mouse, sleep 5; screenshot -w -s, hover the second window"
 
 note "end $(date)"
-timeout 60 sync; sleep 5
+timeout 60 /bin/sync; sleep 5
 say done

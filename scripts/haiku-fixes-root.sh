@@ -10,6 +10,12 @@
 # installed. Its results go to the serial port and to
 # /tmp/haiku-fixes/notes.txt, which the session part copies into its notes;
 # /tmp/haiku-fixes/finished says it is done.
+
+# The harness starts this without a PATH; the shell has its own default,
+# but timeout searches PATH itself (run 2: every "timeout 5 hey" failed with
+# "No such file or directory"). Commands under timeout use their full path.
+PATH=/boot/system/bin:/bin:/boot/system/apps:/boot/system/preferences:$PATH
+export PATH
 d=/tmp/haiku-fixes
 mkdir -p "$d"
 chmod 1777 "$d"
@@ -41,10 +47,10 @@ licenses		{ "MIT" }
 copyrights		{ "2026 R5 Operating System Contributors" }
 provides		{ trtest_$p = 1.0-1 }
 EOF
-	timeout 60 package create -C $pk/$p $pk/trtest_$p-1.0-1-any.hpkg \
+	timeout 60 /bin/package create -C $pk/$p $pk/trtest_$p-1.0-1-any.hpkg \
 		>> "$d/notes.txt" 2>&1
 done
-timeout 120 pkgman install $pk/trtest_zz-1.0-1-any.hpkg \
+timeout 120 /bin/pkgman install $pk/trtest_zz-1.0-1-any.hpkg \
 	$pk/trtest_aa-1.0-1-any.hpkg $pk/trtest_mm-1.0-1-any.hpkg \
 	< $d/no.txt > $pk/install.txt 2>&1
 note "5369 pkgman install, answered no (exit $?):"
@@ -60,7 +66,7 @@ fi
 # ---- #5367 pkgman update names the conflict (R5 #3125) ---------------------
 # The conflict needs a repository with a conflicting update: only a network
 # smoke test here.
-timeout 180 pkgman update bash < $d/no.txt > $pk/update.txt 2>&1
+timeout 180 /bin/pkgman update bash < $d/no.txt > $pk/update.txt 2>&1
 note "5367 pkgman update bash, answered no (exit $?):"
 cat $pk/update.txt >> "$d/notes.txt"
 result "5367 INFO network smoke test, pkgman update bash: $(tail -n 2 $pk/update.txt | oneline)"
