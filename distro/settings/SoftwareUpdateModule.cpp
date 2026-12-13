@@ -44,6 +44,7 @@
 #include <StringForSize.h>
 #include <StringItem.h>
 #include <StringView.h>
+#include <TextView.h>
 #include <Window.h>
 
 #include <math.h>
@@ -125,6 +126,24 @@ state_text(const char* state)
 }
 
 
+// A line of the info card that wraps instead of being cut off.
+static BTextView*
+info_text(const char* name)
+{
+	BTextView* view = new BTextView(name);
+	view->MakeEditable(false);
+	view->MakeSelectable(false);
+	view->SetWordWrap(true);
+	view->SetInsets(0, 0, 0, 0);
+	view->SetViewUIColor(B_PANEL_BACKGROUND_COLOR, B_DARKEN_1_TINT);
+	view->SetLowUIColor(B_PANEL_BACKGROUND_COLOR, B_DARKEN_1_TINT);
+	rgb_color textColor = ui_color(B_PANEL_TEXT_COLOR);
+	view->SetFontAndColor(be_plain_font, B_FONT_ALL, &textColor);
+	view->SetExplicitMinSize(BSize(px(120), B_SIZE_UNSET));
+	return view;
+}
+
+
 //	#pragma mark - the poll thread
 
 
@@ -195,10 +214,10 @@ private:
 			BString				_SelectedState(BString* when) const;
 
 			SettingsContext*	fContext;
-			BStringView*		fInstalled;
-			BStringView*		fChannel;
+			BTextView*			fInstalled;
+			BTextView*			fChannel;
 			BCheckBox*			fTestChannel;
-			BStringView*		fLastCheck;
+			BTextView*			fLastCheck;
 			BSegmentedControl*	fTabs;
 			BCardLayout*		fPages;
 			BNote*				fNote;
@@ -232,11 +251,10 @@ SoftwareUpdateView::SoftwareUpdateView(SettingsContext* context)
 	BString version;
 	version.SetToFormat(B_TRANSLATE("R5 %s • Build %d"), R5_OS_VERSION,
 		(int)R5_OS_BUILD);
-	fInstalled = new BStringView("installed", version.String());
-	fChannel = new BStringView("channel", "");
-	fChannel->SetTruncation(B_TRUNCATE_MIDDLE);
-	fChannel->SetExplicitMinSize(BSize(px(120), B_SIZE_UNSET));
-	fLastCheck = new BStringView("last check", "");
+	fInstalled = info_text("installed");
+	fInstalled->SetText(version.String());
+	fChannel = info_text("channel");
+	fLastCheck = info_text("last check");
 	fTestChannel = new BCheckBox("test channel",
 		B_TRANSLATE("Test channel"), new BMessage(kMsgUpdateChannel));
 
@@ -526,7 +544,7 @@ SoftwareUpdateView::_ShowStatus(const BMessage& update)
 	bool testKnown = false;
 	bool testOn = false;
 	if (!fHaveStatus)
-		channel = B_TRANSLATE("The update service is not running.");
+		channel = B_TRANSLATE("Service not running");
 	else if (strcmp(file, "on") == 0) {
 		const char* url = fStatus.GetString("channel", NULL);
 		if (fStatus.GetBool("test", false)) {
@@ -536,7 +554,7 @@ SoftwareUpdateView::_ShowStatus(const BMessage& update)
 		} else if (url != NULL)
 			channel.SetToFormat(B_TRANSLATE("R5 updates, %s"), url);
 		else
-			channel = B_TRANSLATE("The channel file cannot be used.");
+			channel = B_TRANSLATE("Set, but not in use");
 	} else if (strcmp(file, "off") == 0) {
 		testKnown = fStatus.GetBool("off test", false);
 		channel = testKnown ? B_TRANSLATE("Test channel, off")
