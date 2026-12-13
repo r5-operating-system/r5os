@@ -93,6 +93,20 @@ const uint32 kReleaseArchive		= 'rlar';
 const uint32 kArchiveSource			= 'srar';
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// A disk image (.iso) opened by someone who is not root (#4977, mountvolume).
+// Only on the admin port. kMountDiskImage takes a "path" (string) of an
+// ISO 9660 or UDF image the sender may read, registers it as a disk and
+// mounts it read-only as the sender's, and answers with the "device"
+// (int32, the dev_t of the volume) and an "error": B_BAD_TYPE when it holds
+// neither, B_BUSY when the sender has 8 open or the file is registered by
+// someone else. The Unmount menu (kUnmountVolume) unmounts it and the
+// image is unregistered then.
+const uint32 kMountDiskImage		= 'mndi';
+// SPDX-SnippetEnd
+
 #define kMountServerSignature "application/x-vnd.Haiku-mount_server"
 
 
