@@ -10,17 +10,35 @@
 # sets the check box and sends the page the message the check box sends.
 #
 # Shots: icon and list view with extensions hidden (the default), the same
-# after "Show file name extensions" is checked on the page, the page itself
-# on its Windows and Disk mount tabs, and a rename.
+# after "Show file name extensions" is checked on the page, the page on its
+# Windows, Disk mount, Desktop and Volume icons tabs, the Tracker
+# preferences program, an Open panel of StyledEdit, a rename, and the
+# names after the host changes the Word type's extensions. Revert,
+# Defaults and the page following Tracker are checked by value.
 
 S=application/x-vnd.R5OS-Settings
 T=application/x-vnd.Be-TRAK
 say() { echo "trtest: $*" > /dev/dprintf 2> /dev/null; }
 shot() { sleep 3; say "shot $1"; sleep 4; }
 value() {
-	# what Tracker has now, from its own answer to an empty 'R5ts'
-	hey -s $T R5ts 2> /dev/null | grep -A1 "\"$1\"" | tr -d '\n' \
-		| sed 's/.*\(true\|false\).*/\1/'
+	# what Tracker has now, from its own answer to an empty 'R5ts' (without
+	# -s: hey -s keeps the reply to itself)
+	hey $T R5ts 2> /dev/null | grep -i -A1 "$1" | grep -i -o -m1 "true\|false" \
+		| tr 'A-Z' 'a-z'
+}
+page_value() {
+	# what a control on the Tracker page shows (1 checked, 0 not)
+	hey $S get Value of View $1 of Window 0 2> /dev/null \
+		| grep -o -m1 ": *[0-9-]*" | tr -d ': '
+}
+window_button() {
+	# the Settings window's Revert ('r5sr') or Defaults ('r5sd')
+	hey -s $S $1 of Window 0 > /dev/null 2>&1
+}
+page_tab() {
+	# a segment of the page's tabs, then the message the segment sends
+	hey -s $S set Value of View tabs of Window 0 to $1 > /dev/null 2>&1
+	hey -s $S r5tT of View "tracker page" of Window 0 > /dev/null 2>&1
 }
 view() {
 	# kIconMode 'Ticn', kListMode 'Tlst' (PoseView.h), to the folder window
@@ -89,12 +107,89 @@ hey -s $T Tram > /dev/null 2>&1
 sleep 6
 shot page-disk-mount
 
+# Revert: check the box, then the window's Revert puts back what the page
+# was opened with (hidden)
+hey -s $S r5sh of Window 0 > /dev/null 2>&1
+hey -s $T Tstw > /dev/null 2>&1
+sleep 5
+page_box ShowFileExtensions 1
+sleep 3
+say "revert before: Tracker $(value ShowFileExtensions), page $(page_value ShowFileExtensions)"
+window_button r5sr
+sleep 3
+say "revert after (want false 0): Tracker $(value ShowFileExtensions), page $(page_value ShowFileExtensions)"
+
+# Defaults (TrackerDefaults.h): hide dotfiles on and list folders first
+# off, then Defaults gives off, on, and extensions hidden
+page_box HideDotFiles 1
+page_box SortFolderNamesFirst 0
+sleep 2
+window_button r5sd
+sleep 3
+say "defaults (want false true false): HideDotFiles $(value HideDotFiles), SortFolderNamesFirst $(value SortFolderNamesFirst), ShowFileExtensions $(value ShowFileExtensions)"
+
+# the page follows a change made in Tracker itself (as its menus do)
+hey -s $T R5ts with "HideDotFiles=bool(true)" > /dev/null 2>&1
+sleep 3
+say "page follows Tracker (want 1): HideDotFiles box $(page_value HideDotFiles)"
+hey -s $T R5ts with "HideDotFiles=bool(false)" > /dev/null 2>&1
+sleep 2
+
+# Desktop tab: the Disks icon, then the volumes again (the default)
+page_tab 1
+sleep 2
+hey -s $S set Value of View ShowDisksIcon of Window 0 to 1 > /dev/null 2>&1
+hey -s $S r5tC of View "tracker page" of Window 0 > /dev/null 2>&1
+sleep 4
+say "desktop disks (want true false): ShowDisksIcon $(value ShowDisksIcon), MountVolumesOntoDesktop $(value MountVolumesOntoDesktop)"
+shot desktop-disks
+hey -s $S set Value of View MountVolumesOntoDesktop of Window 0 to 1 \
+	> /dev/null 2>&1
+hey -s $S r5tC of View "tracker page" of Window 0 > /dev/null 2>&1
+sleep 4
+say "desktop volumes (want false true): ShowDisksIcon $(value ShowDisksIcon), MountVolumesOntoDesktop $(value MountVolumesOntoDesktop)"
+
+# Volume icons tab with the colour picker
+page_tab 2
+shot page-volume-icons
+
+# the Tracker preferences program opens the page too (Settings on Home
+# first, so the page shown proves it)
+hey -s $S r5sh of Window 0 > /dev/null 2>&1
+sleep 2
+open application/x-vnd.Haiku-TrackerPreferences > /dev/null 2>&1 \
+	|| say "no TrackerPreferences program"
+sleep 6
+shot prefs-program
+
+# an Open panel of another program: a Word file in the home folder
+echo test > "$(finddir B_USER_DIRECTORY)/PanelTest.docx"
+settype -t application/vnd.openxmlformats-officedocument.wordprocessingml.document \
+	"$(finddir B_USER_DIRECTORY)/PanelTest.docx"
+/boot/system/apps/StyledEdit > /dev/null 2>&1 &
+sleep 5
+say "act openpanel: Alt+O in StyledEdit, the panel shows the home folder (PanelTest, no .docx)"
+sleep 12
+shot open-panel
+say "act closepanel: Escape, then close StyledEdit"
+sleep 6
+
 # rename with the extension hidden: the host types after this line
 hey -s $T set Active of Window ExtTest to true > /dev/null 2>&1
 view Ticn
-say "act rename Document: select it, press Enter, type Report, Enter"
+say "act rename Document: type-ahead doc, F2, type Report, Enter"
 sleep 20
 say "after rename $(ls | tr '\n' '|')"
 shot renamed
+
+# the extension cache: the host drops docx from the Word type here (and
+# adds it back after the next shot); Report and the long name must show
+# .docx within a few seconds
+say "act cache-drop"
+sleep 10
+shot cache-dropped
+say "act cache-add"
+sleep 10
+shot cache-added
 
 say "done $(date +%T)"

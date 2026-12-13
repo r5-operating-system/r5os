@@ -29,6 +29,7 @@
 #include <LayoutBuilder.h>
 #include <MenuField.h>
 #include <MenuItem.h>
+#include <MessageFilter.h>
 #include <Message.h>
 #include <Messenger.h>
 #include <PopUpMenu.h>
@@ -36,6 +37,7 @@
 #include <SpaceLayoutItem.h>
 #include <String.h>
 #include <StringList.h>
+#include <Window.h>
 
 #include <string.h>
 #include <syslog.h>
@@ -59,6 +61,7 @@ static const uint32 kMsgColorChanged = 'r5tK';
 static const uint32 kMsgPickColor = 'r5tP';
 static const uint32 kMsgRefresh = 'r5tR';
 static const uint32 kMsgTab = 'r5tT';
+static const uint32 kMsgMountChanged = 'r5tM';
 
 
 using BAppearanceKit::BColorPicker;
@@ -234,6 +237,32 @@ ask_tracker(TrackerChoices& choices)
 class TrackerModule;
 
 
+// Tracker's disk mount panel tells its window, not its parent, that it
+// changed something (kSettingsContentsModified, SettingsViews.h). This
+// filter on the Settings window hands that to the page, so Revert follows.
+class MountChangedFilter : public BMessageFilter {
+public:
+	MountChangedFilter(BHandler* page)
+		:
+		BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE,
+			kSettingsContentsModified),
+		fPage(page)
+	{
+	}
+
+	virtual filter_result Filter(BMessage* message, BHandler** target)
+	{
+		(void)message;
+		(void)target;
+		BMessenger(fPage).SendMessage(kMsgMountChanged);
+		return B_SKIP_MESSAGE;
+	}
+
+private:
+	BHandler* fPage;
+};
+
+
 class TrackerView : public BGroupView {
 public:
 								TrackerView(TrackerModule* module);
@@ -245,6 +274,7 @@ public:
 
 			void				ApplyState(const TrackerChoices& choices);
 			void				RevertMountPanel();
+			bool				MountPanelModified() const;
 
 private:
 			BView*				_WindowsTab();
@@ -267,6 +297,7 @@ private:
 			BColorPicker*		fColorControl;
 			int32				fColorIndex;
 			BPrivate::AutomountSettingsPanel* fMountPanel;
+			MountChangedFilter*	fMountFilter;
 			TrackerChoices		fShown;
 			bool				fUpdating;
 			bool				fRefreshQueued;
@@ -303,6 +334,7 @@ public:
 
 			const TrackerChoices& Current() const { return fCurrent; }
 			void				UserEdited(const TrackerChoices& choices);
+			void				MountEdited();
 			void				TrackerChanged(const TrackerChoices& choices);
 			void				ClearView(TrackerView* view);
 
@@ -334,6 +366,7 @@ TrackerView::TrackerView(TrackerModule* module)
 	fColorControl(NULL),
 	fColorIndex(kUsedSpaceColor),
 	fMountPanel(NULL),
+	fMountFilter(NULL),
 	fShown(default_choices()),
 	fUpdating(false),
 	fRefreshQueued(false)
@@ -551,6 +584,10 @@ TrackerView::AttachedToWindow()
 
 	// a change made in Tracker (a menu, its own window) shows here too
 	StartWatchingAll(BMessenger(kTrackerSignature));
+	if (Window() != NULL && fMountFilter == NULL) {
+		fMountFilter = new MountChangedFilter(this);
+		Window()->AddCommonFilter(fMountFilter);
+	}
 	_SyncEnabled();
 }
 
@@ -559,6 +596,12 @@ void
 TrackerView::DetachedFromWindow()
 {
 	StopWatchingAll(BMessenger(kTrackerSignature));
+	if (fMountFilter != NULL) {
+		if (Window() != NULL)
+			Window()->RemoveCommonFilter(fMountFilter);
+		delete fMountFilter;
+		fMountFilter = NULL;
+	}
 	BGroupView::DetachedFromWindow();
 }
 
@@ -652,6 +695,13 @@ TrackerView::_ShowTab(int32 index)
 }
 
 
+bool
+TrackerView::MountPanelModified() const
+{
+	return fMountPanel != NULL && fMountPanel->IsRevertable();
+}
+
+
 void
 TrackerView::RevertMountPanel()
 {
@@ -677,6 +727,11 @@ TrackerView::MessageReceived(BMessage* message)
 
 		case kMsgTab:
 			_ShowTab(fTabs->Value());
+			break;
+
+		case kMsgMountChanged:
+			if (fModule != NULL)
+				fModule->MountEdited();
 			break;
 
 		case kMsgPickColor:
@@ -807,6 +862,15 @@ TrackerModule::UserEdited(const TrackerChoices& choices)
 
 
 void
+TrackerModule::MountEdited()
+{
+	// the mount server already has it; Revert and the window follow
+	if (fContext != NULL)
+		fContext->NotifyChanged(Identifier());
+}
+
+
+void
 TrackerModule::TrackerChanged(const TrackerChoices& choices)
 {
 	// Tracker already has these values; only the page follows. What the
@@ -875,7 +939,9 @@ TrackerModule::RevertSettings(SettingsContext* context)
 bool
 TrackerModule::IsModified() const
 {
-	return !choices_equal(fCurrent, fOriginal);
+	// Disk mount counts too; Network shares cannot be reverted
+	return !choices_equal(fCurrent, fOriginal)
+		|| (fView != NULL && fView->MountPanelModified());
 }
 
 
