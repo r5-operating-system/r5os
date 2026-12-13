@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Icon-O-Matic: an Open or Save panel closes with its window (#2747)
+
+- Problem: Haiku ticket 17466. With two Icon-O-Matic windows, an Open or Save panel opened from one window stayed on screen after that window was closed. Choosing a file in it then used the closed window, and Icon-O-Matic crashed.
+- Change: `IconEditorApp.cpp`, `IconEditorApp.h` and `MainWindow.cpp` copied to `distro/rest/src/apps/icon-o-matic/` (Haiku MIT headers kept, R5 lines in MIT SPDX snippets). A closing window now names itself to the application, which hides the Open panel if it was shown for that window and the Save panel if it saves to that window. Before it opens a file into a window, the application also checks that the window still exists; if not, a plain open gets a new window, and an append or reference image is dropped.
+- Check: `scripts/iconomatic-panel-guest.sh` for `scripts/qemu-tracker-cleanup.py` opens two windows, shows the Open panel (then the Save panel) from the second, closes that window, and checks that the panel is gone, that Icon-O-Matic still runs and that the panel opens again from the other window.
+- Limits: a panel shown from the application (no window named) stays open, as before.
+- Tested: `IconEditorApp.cpp` passes a syntax-only compile with the Haiku cross compiler; `MainWindow.cpp` could not be syntax-checked outside jam (the unchanged Haiku file fails the same way there), its change is two lines that add the window to the close message. Not built, not run in QEMU (the lead does both).
 ## 2026-12-13 - AutoRaise: "Remove from tray" no longer takes Deskbar down (#2461)
 
 - Problem: Haiku ticket 16613. AutoRaise's "Remove from tray" could crash Deskbar. While AutoRaise is active it starts a thread for each window the pointer enters, which waits the raise delay (0.5 s by default) in AutoRaise's own code, and "Remove from tray" ran in a thread of its own too. When Deskbar unloaded AutoRaise after removing it, such a thread returned into code that was gone.
