@@ -12,8 +12,8 @@
 #     scripts/qemu-tracker-cleanup.py IMAGE OUT
 #
 # The document window is found by its "textview" view, the menu bar by
-# "mainMenu" and an alert by BAlert's "_tv_" text view. The File menu is
-# opened with a real click and closed with Escape. Every result is one line
+# "mainMenu" and an alert by BAlert's "_tv_" text view. A menu is
+# opened with a real click and closed with one Escape. Every result is one line
 # "trtest: <pr> PASS|FAIL|INFO <what>" on the serial port and in
 # OUT/notes.txt; "trtest: shot <name>" asks for a screendump.
 
@@ -224,19 +224,19 @@ else
 		fail $PR "no frame for the menu bar"
 	else
 		activate $SE $w
-		say "click $(($1 + 18)) $((($2 + $4) / 2))"     # File
+		say "click $(($1 + 18)) $((($2 + $4) / 2))"     # File (or Edit)
 		sleep 3
 		shot $PR-file-menu-open
 		printf 'changed by another program\n' >> $f
 		sleep 5
 		shot $PR-changed-with-menu-open
 		if a=$(alert_window); then
-			fail $PR "the alert opened while the File menu was open"
+			fail $PR "the alert opened while the menu was open"
 		else
-			pass $PR "no alert while the File menu is open"
+			pass $PR "no alert while the menu is open"
 		fi
-		say "key esc"
-		sleep 1
+		# One Escape only: it closes the menu, and a second one would
+		# answer the alert at once (Escape is the alert's Reload button).
 		say "key esc"
 		k=0; a=""
 		while [ $k -lt 8 ] && ! a=$(alert_window); do
