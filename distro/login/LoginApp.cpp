@@ -2497,6 +2497,24 @@ LoginApp::_StartHomeWalk(BMessage* message, const char* name, uid_t uid,
 		message = DetachCurrentMessage();
 	fPendingLogin = message;
 	fHomeWalkThread = thread;
+	// #4702: the walk does not need the passwords; the sign-in needs them
+	// again when it goes on. Until then they wait in locked memory, and the
+	// message's copies are wiped. A password that cannot be moved stays in
+	// the message, as before.
+	{
+		const char* fields[] = { "password", "new password" };
+		BSecurityKit::BSecureBuffer* buffers[]
+			= { &fPendingPassword, &fPendingNewPassword };
+		for (int32 i = 0; i < 2; i++) {
+			buffers[i]->Clear();
+			const char* value = message->GetString(fields[i], NULL);
+			if (value == NULL)
+				continue;
+			if (buffers[i]->SetTo(value, strlen(value) + 1) == B_OK)
+				BSecurityKit::BSecureBuffer::WipeMessageField(*message,
+					fields[i]);
+		}
+	}
 	r5_session_log("home walk for uid %d started", (int)uid);
 	home_walk_progress_report(0, job);
 	resume_thread(thread);
@@ -2516,6 +2534,18 @@ LoginApp::_HomeWalkDone(BMessage* message)
 	}
 	BMessage* pending = fPendingLogin;
 	status_t status = message->GetInt32("status", B_ERROR);
+	// #4702: the passwords go back into the message only now; TryLogin()
+	// wipes them there (SignInMessageWiper).
+	const char* fields[] = { "password", "new password" };
+	BSecurityKit::BSecureBuffer* buffers[]
+		= { &fPendingPassword, &fPendingNewPassword };
+	for (int32 i = 0; i < 2; i++) {
+		if (status == B_OK && !buffers[i]->IsEmpty()) {
+			pending->AddString(fields[i],
+				reinterpret_cast<const char*>(buffers[i]->Data()));
+		}
+		buffers[i]->Clear();
+	}
 	if (status == B_OK) {
 		// fPendingLogin stays set while TryLogin() runs: it skips the walk
 		// check and takes a first password from "new password".
@@ -2553,6 +2583,26 @@ LoginApp::_WaitGoneFor(const char* signature, uid_t uid)
 	team_id team = findTeam();
 	if (team < 0)
 		return B_OK;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// #4699: the key store wipes its keys and its master key before it is
+	// asked to quit. A keystore_server that does not quit in time is
+	// stopped with kill_team() below, and then its destructor never runs.
+	// Best effort: a keystore_server whose looper is stuck cannot answer
+	// this either, and the wait is short.
+	if (strcmp(signature, "application/x-vnd.Haiku-keystore_server") == 0) {
+		BMessage lockRequest(BPrivate::kMsgR5KeyStoreLock);
+		BMessage lockReply;
+		status_t lockStatus = r5_admin_send(BMessenger(NULL, team),
+			&lockRequest, &lockReply, 2000000LL);
+		if (lockStatus != B_OK) {
+			r5_session_log("keystore_server team %d (uid %d) not locked "
+				"before quit: %s", (int)team, (int)uid, strerror(lockStatus));
+		}
+	}
+// SPDX-SnippetEnd
 
 	BMessenger(NULL, team).SendMessage(B_QUIT_REQUESTED);
 
