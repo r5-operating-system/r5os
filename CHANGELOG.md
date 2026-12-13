@@ -17,7 +17,34 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** an escaped path that is soft-wrapped onto the next row is only found up to the end of the row. A backslash that is a real part of a name is still tried as written first.
 - **Tested:** not built and not run (the lead builds). `sh -n` on the guest script, `scripts/check-pr-policy.py` run.
 
+## 2026-12-13 - Terminal: no crash when Command is held over a program like top (#3292)
 
+- **Problem:** Haiku #18834. Terminal crashed in `BasicTerminalBuffer::FindWord()` from `HyperLinkState::_GetHyperLinkAt()`, with `top` running and the view scrolled. `_HistoryLineAt()` gives a history line for a row above the screen only when there is a history. The alternate screen (`top`, `less`, editors) has none, and then it fell through to `_LineAt(index + fHeight)`. For a row further up than the screen height, `_LineIndex()` became negative and `fScreen[]` was read before its start. The view can show such rows when it was scrolled up before the program switched to the alternate screen, and holding Command looks for a link under the pointer there.
+- **What changed:** `BasicTerminalBuffer.cpp` is copied into `distro/rest/src/apps/terminal` (Haiku's MIT header kept). In SPDX snippets, `_HistoryLineAt()` returns no line for a row above the screen when there is no history, which every caller already handles, and `_PreviousChar()` returns false for a row without a line instead of reading through a null line.
+- **Test:** `scripts/terminal-3292-guest.sh` (new). A Terminal prints 300 lines; the view goes three pages up with Shift+Page Up; the program switches to the alternate screen; with Command (left Alt) held the pointer moves over the text. PASS when Terminal still answers. Shots `3292-scrolled`, `3292-alternate` and `3292-after`. `scripts/qemu-tracker-cleanup.py` takes `trtest: hold QCODE down|up` for a held key.
+- **Limits:** that this sequence crashed the old Terminal comes from reading the code, not from a run; the shots show whether the view really stayed scrolled up when the alternate screen came.
+- **Tested:** not built and not run (the lead builds). `sh -n` on the guest script, `scripts/check-pr-policy.py` run.
+
+## 2026-12-13 - Files: setting a file's times also updates its change time (#3375)
+
+- **Problem:** POSIX says `utime()`, `utimes()`, `utimensat()` and `futimens()` mark a file's status change time (ctime). On BFS they set the modification time but left ctime unchanged, so programs and test suites that watch ctime (gnulib's `test-utime`, build tools) saw no change (Haiku ticket #19045).
+- **What changed** (`distro/kernel/src/add-ons/kernel/file_systems/bfs/kernel_interface.cpp`, `bfs_write_stat()`): a write of the access or modification time, or of the creation time, now sets the status change time to now, as owner, group, mode and size changes already did. This also covers a write of the access time alone (which BFS does not keep). An explicit `B_STAT_CHANGE_TIME` still wins. `UTIME_OMIT` for both times changes nothing, as before.
+- **Limits:** only BFS. Other file systems keep their own rules (FAT has no change time). Copying a file with its times (`cp -p`, Tracker) now gives the copy a current change time, as on other systems.
+- **Tested:** not compiled or run by this change's author. QEMU check: `distro/tests/kernel/utime_ctime_test.cpp` (built by `scripts/build-stability-tests.sh`) with `scripts/utime-ctime-guest.sh`, on /tmp and the home folder.
+
+
+## 2026-12-13 - MediaPlayer shows no time tooltip while you drag files onto it (#3945)
+
+- Problem: Haiku ticket 20309. Dragging a file from Tracker over MediaPlayer's seek bar popped up the "position / duration" tooltip of the file playing now, which looks like it is about the dropped file.
+- Change: `interface/SeekSlider.cpp` copied to `distro/rest/src/apps/mediaplayer/interface/` (Haiku MIT header kept, R5 lines in an MIT SPDX snippet). `MouseMoved()` sends the hover message only when nothing is being dragged; during a drag it hides a tooltip that is already shown.
+- Limits: dropping, seeking and the tooltip on a normal hover are unchanged.
+- Tested: not built (lead builds).
+## 2026-12-13 - StyledEdit shows the right line number when long lines wrap (#3710)
+
+- Problem: Haiku ticket 19831. With "Wrap lines" on, the line number in StyledEdit's status bar counted lines on screen: every wrapped line before the cursor added one, so the number was too high, and the column restarted at each wrap.
+- Change: `StyledEditView.cpp` copied to `distro/rest/src/apps/stylededit/` (Haiku MIT header kept, R5 lines in an MIT SPDX snippet). `_UpdateStatus()` counts a new line only where a screen line starts after a newline, and counts the column from the start of that document line. It walks the screen lines up to the cursor (one offset and one byte each), not the whole text.
+- Limits: Document > Statistics ("Lines:") still counts lines on screen; only the status bar is changed.
+- Tested: not built (lead builds).
 ## 2026-12-13 - FileTypes lets you remove a recognition rule by emptying it (#939)
 
 - Problem: Haiku ticket 9539. In FileTypes (Show recognition rule), emptying the Rule field and pressing Enter showed "Recognition rule is not valid: Sniffer pattern error: unterminated rule", so a rule could not be removed.
