@@ -31,6 +31,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Decision (owner, 13 Dec 2026):** keep R5's design. The driver is unchanged and the hook stays unused. The real step is interrupts on GPIO pins in `generic/gpio`, with `i2c_hid` moved onto that module and an Intel part for the X1: #4549. Under "reference first" that needs a Linux reference from the same laptop first: the pinctrl-amd dump of pins 12 and 17 (`/sys/kernel/debug/gpio`), `/proc/interrupts`, and `acpidump`.
 - **Tested:** nothing to build; no code changed. Comparison from the source of both drivers and the syslog of boot 62.
 
+## 2026-12-13 - i2c_hid: Haiku's interrupt mode is not taken (#5226)
+
+- **Question:** Haiku hrev60600 gives i2c_hid an interrupt mode (`fed59b052fb`, `ff66950332f`): the `intr_establish` hook in `i2c.h`, implemented by the I2C bus manager (`I2CDevice::IntrEstablish`). #5225 brought the hook in and left it unused. #5226 asked whether R5's driver should use it.
+- **Finding:**
+  - The hook installs a handler only for an APIC `Interrupt()` or `ExtendedInterrupt()` in the device's `_CRS`. A `GpioInt()` is parsed and then ignored, because neither Haiku nor R5 has interrupts on GPIO pins. On the reference AMD laptop the touch screen and the touchpad use `GpioInt` (syslog: "input ready: using \_SB.GPIO pin 12" and "pin 17"). The X1 touchpad (06cb:cd8c) uses `GpioInt` on the Intel controller INT34BB. On both machines the hook would fail and the driver would poll.
+  - Where it would run, it has three faults. The handler of a level-triggered line only releases a semaphore and returns while the device keeps the line asserted, so the line fires again until the event thread has read the report (Linux masks the line until then, `IRQF_ONESHOT`). `i2c.h` has no call to remove the handler, so the bus manager's event thread can call a freed `HIDDevice` after the driver is unloaded. A report that arrives while the reader is still busy with the previous one is dropped, which can lose a lift-off.
+  - R5's input-ready line reads the pin as a level and reads the report only while it is asserted. A report waits in the device until it is read, so none is lost. The cost: while idle it wakes every 16 ms (after 1 s; 4 ms after 0.2 s, 1 ms while active), an MMIO read without I2C traffic, and the first touch after a pause can be up to 16 ms late.
+  - Where there is no input-ready line, both drivers read the input register in a loop. That is the X1 touchpad today, because `InputReadyLine` does not know INT34BB.
+- **Decision (owner, 13 Dec 2026):** keep R5's design. The driver is unchanged and the hook stays unused. The real step is interrupts on GPIO pins in `generic/gpio`, with `i2c_hid` moved onto that module and an Intel part for the X1: #4549. Under "reference first" that needs a Linux reference from the same laptop first: the pinctrl-amd dump of pins 12 and 17 (`/sys/kernel/debug/gpio`), `/proc/interrupts`, and `acpidump`.
+- **Tested:** nothing to build; no code changed. Comparison from the source of both drivers and the syslog of boot 62.
+
 ## 2026-12-12 - Clock and times: Information, Sendan and Device Manager follow the 12- or 24-hour setting (#5221)
 
 - **Problem:** Settings > Information ("Since 14:05 today", and an English "%d %b %Y" date), Sendan's read receipt text and the modified time in Device Manager's properties used a fixed `strftime()` and ignored the time format chosen in Locale, while the Deskbar clock follows it. Sendan's Send later field showed 24-hour and read only 24-hour times.
