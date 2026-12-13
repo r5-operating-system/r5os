@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Keyboard: holding Caps Lock or Num Lock switches it once (#3402)
+
+- Problem: Haiku ticket 19127. Holding Caps Lock or Num Lock switched it on and off with every key repeat, and the keyboard light and Keymap's picture flickered with it.
+- Change: the keyboard device (`distro/rest/src/add-ons/input_server/devices/keyboard/KeyboardInputDevice.cpp`, MIT SPDX snippets) notes whether a key was already down; a lock key switches only on its first key down, not on its repeats. The repeats are still sent as key downs, as before.
+- Check: `scripts/lock-key-repeat-guest.sh` for `scripts/qemu-tracker-cleanup.py` sends two key downs and one key up with QEMU's keyboard ("hold"), first for "a" in StyledEdit to show a repeat arrives ("aa"), then for Caps Lock and Num Lock, and reads input_server's modifiers with hey.
+- Limits: QEMU's keyboard has no repeat of its own, so the repeat is two key downs in a row, as a keyboard sends them; if QEMU drops the second one, the check says so (INFO) instead of failing.
+- Tested: not built (lead builds).
+
 ## 2026-12-13 - Tests: drive mouse and keys in the QEMU checks
 
 - **Problem:** after `scripts/haiku-fixes-guest.sh` (#5389), seven Haiku ticket fixes were still checked by hand (#5371, #5377, #5380, #5381, #5385, #5386, #5388) because they need a drag, a pointer focus mode or a filled-in field, and the #5383 shot ("line 1, column 79") did not tell the old line count from the new one.
