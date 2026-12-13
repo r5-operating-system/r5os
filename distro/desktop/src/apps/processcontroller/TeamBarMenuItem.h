@@ -36,8 +36,6 @@ public:
 // SPDX-SnippetEnd
 
 private:
-
-private:
 	team_id			fTeamID;
 	team_usage_info	fTeamUsageInfo;
 	bigtime_t		fLastTime;
