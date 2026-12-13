@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Tests: the Save panel check says why 1024x768 was skipped (#4012)
+
+- Problem: in round 15 `scripts/file-panel-frame-guest.sh` passed at the boot mode (1280x800), but `screenmode -q 1024 768 32` failed in QEMU and the reason was not kept. The last notes were also missing from `notes.txt`, because QEMU quit before the guest's writes reached the disk.
+- Change: the script keeps the mode list (`screenmode -l`) and every error in the notes, tries `1024 768` and `1024x768` after `1024 768 32`, and runs `sync` before it says it is done. The panel fix itself is unchanged.
+- Second run (round 15, with this change): no hang. `screenmode` answered "Could not set screen mode 1024x768x24: Permission denied": the signed-in account may not change the screen mode, as the Display page needs an administrator. The notes still stopped after the mode list. Now every note is followed by `sync`, each `screenmode` call has a 15 s timeout, every try is a `trtest: 4012 INFO` line on the serial port at once, and the tries stop at "Permission denied". The 1024x768 step stays INFO, not FAIL, while the check runs as the signed-in account.
+- Tested: not run (lead runs QEMU).
 ## 2026-12-13 - Spinners: one click on + or - changes the value by one (#3698)
 
 - Problem: Haiku ticket 19814. A click on the + or - of a number field (BSpinner) could step twice, most often on the bold font size in Appearance (12 to 14 instead of 13). The button repeats every 200 ms with no first delay, so a click held a little longer, or a mouse up that arrives late while the app_server redraws every window for the new bold font, gave a second step.
