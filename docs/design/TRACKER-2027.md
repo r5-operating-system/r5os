@@ -163,6 +163,22 @@ Step 6, 7 Dec 2026. As designed, with these choices made while building:
 | Zip mark | The tab belongs to the window decorator, which draws only the title | The mark sits in the count line: the zip type's mini icon (`r5_mime_icon_bitmap()`) before "read-only". The tab shows the name, "Photos 2025.zip" |
 | Double-click opens the folder | The zip type's preferred app is Expander (`mime_db/application/zip`) | Tracker opens a zip as a folder before it looks at the preferred app, like a package file. Open with still lists Expander |
 
+### A disk image (.iso) opens as a disk (#4977)
+
+Owner's choices: 7 Dec 2026 (read-only, with the iso9660 and UDF drivers, as a real disk, the normal Unmount unregisters it) and 13 Dec 2026 (option A: like a USB stick of the person who opens it).
+
+- A double-click already starts `mountvolume`, the preferred program of `application/x-cd-image`. For someone who is not root it now asks the mount_server (`kMountDiskImage`, admin port), which checks that the person may read the image, registers it, compares the registered disk with the image as the person reads it, and mounts the ISO 9660 or UDF volume read-only with `uid` and `gid`. It shows on the desktop like any disk and opens in Tracker.
+- With those arguments, iso9660 and UDF (`fs/r5_fs_owner.h`) give every node to that person: read for the owner, execute only where the image marks it, nothing for the group or others, no setuid or setgid. The image's own owners and modes are not used, so an image someone made can't hand out root. Before, iso9660 and UDF checked no permissions at all.
+- Unmount (Tracker, Deskbar) works through the usual owner check, and then the mount_server unregisters the image. Mount all, a restore and the Mount menu never mount an image of a person.
+
+| Piece | Existing class or call | Gap |
+|---|---|---|
+| Double-click | `mountvolume` is the preferred app of `application/x-cd-image` (Haiku) | For non-root: the mount_server request instead of registering itself |
+| Register a file as a disk | `BDiskDeviceRoster::RegisterFileDevice()` (`diskimage`) | Needs uid 0 (`r5_may_change_disks()`): done by the mount_server |
+| Who asks, may they read it | Admin port (`r5_admin_send()`), `check_readable()` of the archive mounts | none |
+| Mount read-only as the person | `BPartition::Mount()` with `uid`/`gid`, as FAT for a stick | **iso9660 and UDF take `uid`/`gid`**, check permissions, drop setuid |
+| Unmount | `kUnmountVolume`, `r5_check_volume_request()`: the volume root is the sender's | Unregister after the unmount |
+
 ### 3b. Renaming many files at once
 
 - Select several files and press **F2** (or File > Rename). The name of the first one becomes editable, as for one file.

@@ -62,6 +62,7 @@
 #include <R5RecoveryPartition.h>
 
 #include "ArchiveMounts.h"
+#include "DiskImages.h"
 // SPDX-SnippetEnd
 #include "MountServer.h"
 #include "NetworkShares.h"
@@ -206,6 +207,16 @@ r5_mount_partition(BPartition* partition, uint32 mountFlags)
 		|| (r5_is_recovery_system()
 			&& !r5_is_external_disk(partition->Device()))) {
 		syslog(LOG_INFO, "mount_server: %s is not mounted here",
+			partition->ContentName().String());
+		return B_NOT_ALLOWED;
+	}
+	// A disk image a person opened is mounted only for that person, by
+	// DiskImages (#4977): not by Mount all, a restore or the Mount menu,
+	// which would mount it without its owner.
+	DiskImages* images = DiskImages::Default();
+	if (images != NULL && partition->Device() != NULL
+		&& images->IsImageDevice(partition->Device()->ID())) {
+		syslog(LOG_INFO, "mount_server: %s is a disk image of a person",
 			partition->ContentName().String());
 		return B_NOT_ALLOWED;
 	}
@@ -711,6 +722,7 @@ AutoMounter::AutoMounter()
 	// SPDX-License-Identifier: MIT
 	,
 	fArchiveMounts(NULL),
+	fDiskImages(NULL),
 	fAdminPort(-1)
 	// SPDX-SnippetEnd
 {
@@ -750,6 +762,7 @@ AutoMounter::~AutoMounter()
 	if (fAdminPort >= 0)
 		r5_admin_port_stop(fAdminPort);
 	delete fArchiveMounts;
+	delete fDiskImages;
 	// SPDX-SnippetEnd
 }
 
@@ -779,6 +792,8 @@ AutoMounter::ReadyToRun()
 	// mount, unmount and network share request (root services audit R11):
 	// they come on the admin port, where the kernel names who asks.
 	fArchiveMounts = new(std::nothrow) ArchiveMounts;
+	// Disk images (.iso) a person opens, as a USB stick of theirs (#4977).
+	fDiskImages = new(std::nothrow) DiskImages;
 	if (r5_admin_port_start("mount_server admin", &_AdminRequest, this,
 			&fAdminPort) != B_OK) {
 		fAdminPort = -1;
@@ -1129,6 +1144,11 @@ AutoMounter::_WatchSessions()
 void
 AutoMounter::_UpdateVolumeOwners()
 {
+	// A disk image whose volume was unmounted elsewhere (DriveSetup, a
+	// script) is unregistered.
+	if (fDiskImages != NULL)
+		fDiskImages->CleanUp();
+
 	uid_t uid;
 	gid_t gid;
 	if (!r5_shown_person(&uid, &gid))
@@ -1200,6 +1220,14 @@ AutoMounter::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 			}
 			self->fNetworkShares->HandleRequest(request, sender, reply);
 			return;
+	}
+
+	if (request->what == kMountDiskImage) {
+		if (self->fDiskImages == NULL)
+			reply->AddInt32("error", B_NO_INIT);
+		else
+			self->fDiskImages->HandleRequest(request, sender, reply);
+		return;
 	}
 
 	if (self->fArchiveMounts == NULL) {
@@ -1298,7 +1326,18 @@ AutoMounter::_UnmountAndEjectVolume(BPartition* partition, BPath& mountPoint,
 		return;
 	}
 
-	if (fEjectWhenUnmounting && partition != NULL) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A disk image a person opened (#4977) is not ejected: it is
+	// unregistered below, once its mount point is gone.
+	partition_id imageDevice = -1;
+	if (fDiskImages != NULL && partition != NULL && device != NULL
+		&& fDiskImages->IsImageDevice(device->ID())) {
+		imageDevice = device->ID();
+	}
+	if (fEjectWhenUnmounting && partition != NULL && imageDevice < 0) {
+	// SPDX-SnippetEnd
 		// eject device if it doesn't have any mounted partitions left
 		class IsMountedVisitor : public BDiskDeviceVisitor {
 		public:
@@ -1341,6 +1380,12 @@ AutoMounter::_UnmountAndEjectVolume(BPartition* partition, BPath& mountPoint,
 	// remove the directory if it's a directory in rootfs
 	if (dev_for_path(mountPoint.Path()) == dev_for_path("/"))
 		rmdir(mountPoint.Path());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (imageDevice >= 0)
+		fDiskImages->Unmounted(imageDevice);
+	// SPDX-SnippetEnd
 }
 
 

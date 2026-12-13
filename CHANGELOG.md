@@ -9,6 +9,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Tracker: a double-click on an .iso opens it as a disk (#4977)
+
+- **Problem:** R5 has the iso9660 and UDF drivers, but an .iso could only be mounted from Terminal as root (`diskimage register`). A double-click started `mountvolume`, which registers the file itself; since the administrator is no longer uid 0 the kernel refuses that (`r5_may_change_disks()`), and nothing happened.
+- **Owner's choices:** 7 Dec 2026 (read-only with the existing drivers, as a real disk, the normal Unmount also unregisters the image) and 13 Dec 2026, option A: like a USB stick of the person who opens it.
+- **What changed:**
+  - `mountvolume` (`distro/rest/src/bin/mountvolume.cpp`): for someone who is not root, an image file goes to the mount_server (`kMountDiskImage` on its admin port). It opens the volume in Tracker, and shows an alert when the image can't be opened. Root keeps Haiku's own path.
+  - mount_server (`DiskImages.cpp`, new): checks that the person may read the image (`check_readable()` of the archive mounts), refuses a file someone registered by hand, registers it, and compares the registered disk with the image as the person reads it (a child process with the person's uid; the start and 8 places chosen after the registration), because the kernel opens the file by its path after the check. It mounts the ISO 9660 or UDF volume read-only with `uid <n> gid <n>` at `/<volume name>`, so it shows on the desktop. At most 8 per person; the same image again gives the same volume. `r5_mount_partition()` refuses a person's image (Mount all, a restore, the Mount menu). After Unmount the image is unregistered, and one unmounted elsewhere is unregistered at the next sign-in or switch.
+  - iso9660 and UDF (copies in `distro/kernel`, MIT snippets; `fs/r5_fs_owner.h`, new): with `uid` and `gid` from a uid 0 caller, every node belongs to that person, mode read (and execute where the image marks it) for the owner only, no setuid, setgid or sticky bit, and walk, open, open_dir and access check permissions. Before, both drivers checked none and used the owners and modes in the image. Without those arguments (a CD in a drive) nothing changes.
+- **Not decided yet:** what happens to an open image when its owner logs out (asked; a stick is handed to the person on screen, an image is not).
+- **Limits:** the iso9660 and UDF fs_shell test tools (`iso9660_shell`, `udf_shell`) do not build with the owner field; R5 does not build them. A CD in a drive still uses the owners and setuid bits on the disc (follow-up issue). Not built, not booted; `scripts/check-smap.py` passes.
+- **Test:** `scripts/iso-guest.sh` with `scripts/iso-root.sh` and the image of `scripts/make-iso-test.sh` (made with xorriso in WSL; a setuid-root program and script, all files owned by root), through `scripts/qemu-tracker-cleanup.py`. The lead runs it.
+
 ## 2026-12-13 - Dark mode: SoundRecorder's slider thumbs follow the theme (#5339)
 
 - **Problem:** since #5211 SoundRecorder's track and volume sliders draw their grooves in the system colours, but the three thumbs (the start and end handles of the track slider, the volume knob) were still the original light gray pictures, so in dark mode they stood out as light blocks.
