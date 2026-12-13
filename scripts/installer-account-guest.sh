@@ -14,9 +14,11 @@
 #            planted, mode 0600), waits for "Install: done" and says
 #            "installed".
 #   stop     (medium, with a stop-after file): the same, but says "stop"
-#            a number of seconds after the shadow was written, while the
-#            copy still runs; the host then stops QEMU at once, like a
-#            power cut.
+#            as soon as the copy has put the medium's passwd on the new
+#            disk (plus stop-after seconds, 0 by default), while the copy
+#            still runs; the host then stops QEMU at once, like a power
+#            cut. The whole install takes about 13 s in QEMU with KVM (the
+#            copy 8 s), so the guest watches the target, not the clock.
 #   installed (no live-medium marker): the new disk. Checks the shadow
 #            file, lets the host press Enter on an empty password, then
 #            asks the host to type the password, and checks that the
@@ -42,14 +44,20 @@ if [ "$(id -u)" != 0 ]; then
 	exit 0
 fi
 login=$(cat "$dir/login" 2> /dev/null)
-# Once per start: a second launch of this job (seen in the stop run of
-# 13 Dec, during the copy) only says so and leaves; it must not end the
-# run with its own "done". Each image copy starts once, and the install
-# leaves system/cache/tmp (/tmp) empty on the new disk.
-if ! mkdir /tmp/trtest-installer.lock 2> /dev/null; then
-	note "second start of the guest ignored (pid $$, parent $PPID)"
-	exit 0
+# Each image copy starts once. A second start of the medium means the
+# install ended and the Installer restarted the machine before the test
+# said "stop" (the lead's stop runs of 13 Dec). The mark is in
+# system/var/log, which the install copies empty, so the new disk's own
+# first start is not taken for a second one.
+started=/boot/system/var/log/trtest-installer.started
+if [ -e /boot/system/settings/r5-live-medium ] && [ -e "$started" ]; then
+	say start
+	fail "medium: started a second time; the install ended and restarted the machine before the stop"
+	say "done $fails"
+	exit 1
 fi
+: > "$started"
+sync
 say start
 
 # Each folder's mode, owner and group, as "<octal> <uid> <gid>".
@@ -143,7 +151,7 @@ fi
 # --- medium: install or stop ---
 stopAfter=$(cat "$dir/stop-after" 2> /dev/null)
 if [ -n "$stopAfter" ]; then
-	note "mode stop, $stopAfter seconds after the shadow, id: $(id)"
+	note "mode stop, $stopAfter s after passwd reaches the new disk, id: $(id)"
 else
 	note "mode install, id: $(id)"
 fi
@@ -173,23 +181,59 @@ modes medium
 R5_INSTALLER_TEST=$dir/choices /boot/system/apps/Installer \
 	> /dev/null 2>&1 &
 note "medium: Installer started"
-sleep 20
-if [ -e "$dir/choices" ]; then
-	fail "medium: the Installer did not take the choices file"
-fi
-say "shot installing"
-say "log $(logline 'test switch')"
 
-# The shadow is written before anything else is copied.
+# The shadow is written before anything else is copied. The whole install
+# takes seconds, so the log is read five times a second.
 i=0
-while [ $i -lt 600 ] && [ -z "$(logline 'Copy: shadow')" ]; do
+while [ $i -lt 3000 ] && [ -z "$(logline 'Copy: shadow')" ]; do
 	if [ -n "$(logline 'Install: refused\|Stopped in stage')" ]; then
 		break
 	fi
-	sleep 1
+	sleep 0.2
 	i=$((i + 1))
 done
 shadowLine=$(logline 'Copy: shadow')
+target=$(logline 'Install: target mounted at ' \
+	| sed 's/.*Install: target mounted at //')
+
+if [ -n "$stopAfter" ]; then
+	# The moment that matters: the medium's passwd is on the new disk, the
+	# account step has not run. Stop then, before anything else is said.
+	i=0
+	while [ $i -lt 600 ] && [ -n "$target" ] \
+			&& [ ! -e "$target/system/settings/etc/passwd" ]; do
+		if [ -n "$(logline 'Account\|Install: done\|Stopped in stage')" ]; then
+			break
+		fi
+		sleep 0.05
+		i=$((i + 1))
+	done
+	[ "$stopAfter" != 0 ] && sleep "$stopAfter"
+	late=$(logline 'Recovery\|Account\|Install: done')
+	case "$shadowLine" in
+		*"empty passwords locked: No error"*)
+			pass "medium: shadow with empty passwords locked before the copy" ;;
+		*)
+			fail "medium: no \"Copy: shadow ... No error\" line" ;;
+	esac
+	if [ -z "$target" ] || [ ! -e "$target/system/settings/etc/passwd" ]; then
+		fail "stop: passwd never reached the new disk (target \"$target\")"
+	elif [ -n "$late" ]; then
+		fail "stop: too late, the copy was over: $late"
+	else
+		pass "stop: during the copy, passwd on the new disk, no account step yet"
+	fi
+	# No sync: the host stops QEMU at once, like a power cut.
+	say stop
+	# Only if the host did not stop: what went wrong.
+	sleep 5
+	note "FAIL stop: the host did not stop QEMU"
+	say "log $late"
+	say "done 1"
+	exit 1
+fi
+
+say "log $(logline 'test switch')"
 say "log $shadowLine"
 case "$shadowLine" in
 	*"empty passwords locked: No error"*)
@@ -201,20 +245,10 @@ case "$shadowLine" in
 		say "done $fails"
 		exit 1 ;;
 esac
-
-if [ -n "$stopAfter" ]; then
-	sleep "$stopAfter"
-	# Still in the copy: no account step and no end yet.
-	if [ -n "$(logline 'Account\|Install: done')" ]; then
-		fail "stop: the copy was already over after $stopAfter s"
-	fi
-	say "log $(tail -1 "$log" 2> /dev/null)"
-	say "shot before-stop"
-	# No sync: the host stops QEMU at once, like a power cut.
-	say stop
-	sleep 600
-	exit 0
+if [ -e "$dir/choices" ]; then
+	fail "medium: the Installer did not take the choices file"
 fi
+say "shot installing"
 
 i=0
 while [ $i -lt 2400 ] && [ -z "$(logline 'Install: done')" ]; do
