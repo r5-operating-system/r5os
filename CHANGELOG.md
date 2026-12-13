@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - MediaPlayer: the playlist's total duration fits its text (#2914)
+
+- Problem: Haiku ticket 17893. The total duration line under the playlist was always 14 pixels high, the height of a scroll bar, so its text was cut off at the bottom. That happened already with the 12 pt default font, and more with a larger one.
+- Change: `PlaylistWindow.cpp` copied to `distro/rest/src/apps/mediaplayer/playlist/` (Haiku MIT header kept, R5 lines in an MIT SPDX snippet). The line is now as high as the plain font's text plus 2 pixels, and never lower than the old 14; the list above it gives up that room.
+- Limits: the height is set when the window opens; a font change shows after the playlist window is opened again.
+- Tested: not built (lead builds). QEMU check: `scripts/mediaplayer-fixes-guest.sh` with `scripts/qemu-tracker-cleanup.py` (no sound device needed) opens the playlist, reads the line's height and takes a screenshot. The same script presses the playback keys on an empty MediaPlayer for #1784 (Haiku #14483), which is already fixed on main.
+
 ## 2026-12-13 - Terminal: Command+click opens paths printed with backslashes (#3287)
 
 - **Problem:** Haiku #18820. `query` and the shell print special characters in a file name with a backslash in front, such as `/foo-\[bar\]/baz` or `/foo/foo\~bar/baz`. In Terminal, holding Command over such a path showed no link, and a click opened nothing. The path word stopped at the backslash, since `\`, `[` and `]` are not path characters, and the existence check used the escaped text as the file name.
