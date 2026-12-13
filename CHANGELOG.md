@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - Headers: SSIZE_MAX and the pointer limits have the type of ssize_t on 64 bit (#3830)
+
+- **Problem:** `printf("%zd", SSIZE_MAX)` warned with `gcc -Wall`: "expects argument of type 'signed size_t', but argument 2 has type 'long long int'" (Haiku ticket #20079, found while porting dpkg). On 64-bit Haiku, `ssize_t`, `size_t`, `intptr_t`, `uintptr_t`, `ptrdiff_t` and `rlim_t` are `long`, but `__HAIKU_SADDR_MAX` and `__HAIKU_ADDR_MAX` in `headers/config/types.h` were `long long` (`LL`, `ULL`). C and POSIX want each limit to have its type's type. `SIZE_MAX` already uses gcc's `__SIZE_MAX__`, so the warning only remained for `SSIZE_MAX`, `INTPTR_MAX`/`MIN`, `UINTPTR_MAX`, `PTRDIFF_MAX`/`MIN` and `RLIM_INFINITY`.
+- **What changed:** `headers/config/types.h` is copied to `distro/kernel/headers/config/` (Haiku MIT header kept). On 64 bit the two limits are `0x7FFFFFFFFFFFFFFFL` and `0xFFFFFFFFFFFFFFFFUL`. The values are the same; only the type changes from `long long` to `long`, both 64 bits. 32 bit is unchanged. `scripts/apply-kernel-bugs.py` copies the file into the tree. Before the change, the tree was searched for `min`/`max`, `printf` and `?:` with these macros: none depends on `long long`.
+- **Limits:** Not compiled, not run in QEMU in this change. The host build headers (`headers/build/config/types.h`) are unchanged.
+- **To check in Terminal:** a file with `#include <limits.h>`, `<stdint.h>`, `<stdio.h>` and `printf("%zd %zu %zd\n", SSIZE_MAX, SIZE_MAX, PTRDIFF_MAX);` compiles with `gcc -Wall -Werror` without a warning and prints `9223372036854775807 18446744073709551615 9223372036854775807`.
+
 ## 2026-12-13 - Command line: df prints bold only on a terminal (#3740)
 
 - **Problem:** `watch df` showed `[1m` and `[0m` between the volume names (Haiku ticket #19901). `df` wrote the bold escape codes for the "Volume" heading and every volume name even when its output went to a pipe or a file. `watch` reads the output through a pipe and shows the escape character's printable rest as text, and `df > file` or `df | grep` got the codes too.
