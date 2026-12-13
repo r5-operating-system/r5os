@@ -251,11 +251,13 @@ def main():
     for disk in filter(None, os.environ.get("TRTEST_DISKS", "").split(":")):
         disks += ["-drive", "file=%s,format=raw,if=virtio" % disk]
     # TRTEST_CDROM: an ISO image in an IDE CD-ROM drive, there from the
-    # start, as a disc in a drive (#5433)
+    # start, as a disc in a drive (#5433). The guest takes it out with
+    # "trtest: eject" and puts it back with "trtest: insert", as a person
+    # does after Sign in.
     cdrom = os.environ.get("TRTEST_CDROM")
     if cdrom:
-        disks += ["-drive", "file=%s,format=raw,if=ide,index=1,media=cdrom,"
-                  "readonly=on" % cdrom]
+        disks += ["-drive", "id=cd0,file=%s,format=raw,if=ide,index=1,"
+                  "media=cdrom,readonly=on" % cdrom]
 
     qemu = subprocess.Popen([
         "qemu-system-x86_64", "-name", "R5-tracker",
@@ -324,6 +326,13 @@ def main():
                     qmp.hold(words[1], words[2] == "down")
                 elif kind == "dclick" and len(words) >= 3:
                     qmp.double_click(float(words[1]), float(words[2]))
+                elif kind == "eject" and cdrom:
+                    print(" ", qmp.call("eject", device="cd0", force=True))
+                elif kind == "insert" and cdrom:
+                    print(" ", qmp.call("blockdev-change-medium",
+                                        device="cd0", filename=cdrom,
+                                        format="raw",
+                                        **{"read-only-mode": "read-only"}))
                 elif kind == "done":
                     result = 0
                     deadline = 0
