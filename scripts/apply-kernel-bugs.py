@@ -298,6 +298,12 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/file_systems/bfs/BPlusTree.cpp",
         "src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.cpp",
         "src/add-ons/kernel/file_systems/bfs/kernel_interface.cpp",
+        # R5: a disk image a person opens belongs to that person (#4977)
+        "headers/private/kernel/fs/r5_fs_owner.h",
+        "src/add-ons/kernel/file_systems/iso9660/iso9660.h",
+        "src/add-ons/kernel/file_systems/iso9660/kernel_interface.cpp",
+        "src/add-ons/kernel/file_systems/udf/Volume.h",
+        "src/add-ons/kernel/file_systems/udf/kernel_interface.cpp",
         "src/add-ons/kernel/drivers/input/i2c_hid/Driver.cpp",
         "src/add-ons/kernel/drivers/input/i2c_hid/HIDDevice.cpp",
         "src/add-ons/kernel/drivers/input/i2c_hid/HIDDevice.h",
