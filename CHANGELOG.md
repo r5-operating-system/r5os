@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-13 - C library: strtod_l, strtof_l and strtold_l are available (#3235)
+
+- **Problem:** `strtod_l()`, `strtof_l()` and `strtold_l()` read a number in a given locale, regardless of the global one. They are in POSIX 2024 and in glibc and the BSDs, and ported software uses them to read "1.5" whatever the user's locale is. libroot did not have them (Haiku ticket #18695).
+- **What changed:** `distro/rest/headers/posix/stdlib.h` declares them and includes `<locale_t.h>`. `distro/rest/src/system/libroot/posix/locale/locale_t.cpp` implements them. Each one makes the given locale the thread's locale for the call with `uselocale()`, runs `strtod()`, `strtof()` or `strtold()`, which read the decimal point of the thread's locale, and then puts the thread's previous locale back. errno is the conversion's. An invalid `locale_t` gives 0, errno EINVAL and the end pointer at the start. Both files only gain functions.
+- **Limits:** no `wcstod_l()` family and no `strtol_l()` family; the ticket asks only for these three. The bootstrap stub list is not updated.
+- **Tested:** not compiled or run by this change's author. QEMU check: `distro/tests/kernel/strtod_l_test.cpp` (built by `scripts/build-stability-tests.sh`, linked against the tree's libroot) with `scripts/strtod-l-guest.sh`. de_DE reads "1,5" and stops at "1.5", C does the reverse, also under a German global locale. The thread's locale is unchanged afterwards, and ERANGE survives.
+
 ## 2026-12-13 - Tests: drive mouse and keys in the QEMU checks
 
 - **Problem:** after `scripts/haiku-fixes-guest.sh` (#5389), seven Haiku ticket fixes were still checked by hand (#5371, #5377, #5380, #5381, #5385, #5386, #5388) because they need a drag, a pointer focus mode or a filled-in field, and the #5383 shot ("line 1, column 79") did not tell the old line count from the new one.
