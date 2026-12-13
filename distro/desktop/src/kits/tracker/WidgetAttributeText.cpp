@@ -793,9 +793,6 @@ KindAttributeText::ReadValue(BString* outString)
 
 
 static BLocker sExtensionLock("tracker type extensions");
-// TEMPORARY (#4984, lead run W): remove before merge.
-#include <syslog.h>
-#include <unistd.h>
 static std::map<BString, BStringList>* sExtensions = NULL;
 
 
@@ -830,13 +827,6 @@ type_has_extension(const char* type, const char* extension)
 			}
 		}
 		found = sExtensions->insert(std::make_pair(key, list)).first;
-		// TEMPORARY (#4984, lead run W): remove before merge.
-		syslog(LOG_INFO, "r5-ext-debug: read %s ext=%s list=%s",
-			key.String(), extension, list.Join(",").String());
-	} else {
-		// TEMPORARY (#4984, lead run W): remove before merge.
-		syslog(LOG_INFO, "r5-ext-debug: hit %s ext=%s list=%s",
-			key.String(), extension, found->second.Join(",").String());
 	}
 
 	const BStringList& list = found->second;
@@ -855,17 +845,12 @@ NameAttributeText::FileExtensionsChanged(const char* type)
 	if (sExtensions == NULL)
 		return;
 	if (type == NULL || type[0] == '\0') {
-		// TEMPORARY (#4984, lead run W): remove before merge.
-		syslog(LOG_INFO, "r5-ext-debug: forget all");
 		sExtensions->clear();
 		return;
 	}
 	BString key(type);
 	key.ToLower();
-	size_t erased = sExtensions->erase(key);
-	// TEMPORARY (#4984, lead run W): remove before merge.
-	syslog(LOG_INFO, "r5-ext-debug: forget %s erased=%d team=%" B_PRId32,
-		key.String(), (int)erased, (int32)getpid());
+	sExtensions->erase(key);
 }
 
 
