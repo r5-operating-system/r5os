@@ -722,6 +722,20 @@ run_gl_stages(FILE* out)
 }
 
 
+/* The window stages write into the person's own home (#5352): since the
+ * home layout of 9 Dec 2026 /boot/home belongs to root, and the self-test
+ * runs as the signed-in person. boot2.sh, check and the log collectors
+ * read the same folder. */
+static void
+run_window_stage(FILE* out, const char* title, const char* command,
+	const char* home, const char* file)
+{
+	char line[1024];
+	snprintf(line, sizeof(line), "%s > '%s/%s'", command, home, file);
+	run_stage(out, title, line, 180);
+}
+
+
 static void
 run_window_tests(FILE* out)
 {
@@ -730,20 +744,25 @@ run_window_tests(FILE* out)
 		return;
 	done = true;
 	syslog(LOG_INFO, "r5 window tests");
-	run_stage(out, "wsi",
-		"/bin/r5-wsi-test > /boot/home/wsi.txt", 180);
-	run_stage(out, "window VulkanTeapot",
-		"/bin/r5-wsi-window-test.sh VulkanTeapot > /boot/home/win-teapot.txt",
-		180);
-	run_stage(out, "window vkcube",
-		"/bin/r5-wsi-window-test.sh vkcube > /boot/home/win-vkcube.txt", 180);
-	run_stage(out, "window GLTeapot",
-		"/bin/r5-wsi-window-test.sh GLTeapot > /boot/home/win-glteapot.txt",
-		180);
+	BPath home;
+	if (find_directory(B_USER_DIRECTORY, &home) != B_OK) {
+		stage_at(out, "window");
+		fprintf(out, "not available, no home folder\n");
+		return;
+	}
+	run_window_stage(out, "wsi", "/bin/r5-wsi-test", home.Path(), "wsi.txt");
+	run_window_stage(out, "window VulkanTeapot",
+		"/bin/r5-wsi-window-test.sh VulkanTeapot", home.Path(),
+		"win-teapot.txt");
+	run_window_stage(out, "window vkcube",
+		"/bin/r5-wsi-window-test.sh vkcube", home.Path(), "win-vkcube.txt");
+	run_window_stage(out, "window GLTeapot",
+		"/bin/r5-wsi-window-test.sh GLTeapot", home.Path(),
+		"win-glteapot.txt");
 	if (sNoRenderNode) {
-		run_stage(out, "window GLTeapot zink-cpu",
-			"/bin/r5-wsi-window-test.sh GLTeapot-zink-cpu"
-			" > /boot/home/win-glteapot-zink-cpu.txt", 180);
+		run_window_stage(out, "window GLTeapot zink-cpu",
+			"/bin/r5-wsi-window-test.sh GLTeapot-zink-cpu", home.Path(),
+			"win-glteapot-zink-cpu.txt");
 	}
 }
 
