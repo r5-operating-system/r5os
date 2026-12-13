@@ -3,15 +3,19 @@
 
 # libr5update.so: the client side of the R5 update service (R5Update.h,
 # docs/LIBR5.md "Update service", docs/design/X1-TEST-UPDATER.md). Both
-# images install it; Login, the r5update command and the update service link
-# it. scripts/apply-update.py copies this folder to src/libs/r5update.
+# images install it; Login, the r5update command, the update service and the
+# Software update page in Settings link it. scripts/apply-update.py copies
+# this folder to src/libs/r5update.
 SubDir HAIKU_TOP src libs r5update ;
 
 # SudoProtocol.h (headers/private/system, scripts/apply-sudo.py): the boot
-# counter calls go to sudo_server.
+# counter calls go to sudo_server. SHA256.h (libroot, the one `package
+# checksum` uses): the offline install checks every file it copies.
 UsePrivateSystemHeaders ;
+UsePrivateHeaders libroot ;
 
 SharedLibrary [ MultiArchDefaultGristFiles libr5update.so ] :
+	OfflineInstall.cpp
 	R5Update.cpp
-	: be libr5admin.so [ TargetLibstdc++ ]
+	: be package libr5admin.so [ TargetLibstdc++ ]
 	;

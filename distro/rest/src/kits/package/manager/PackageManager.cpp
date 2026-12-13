@@ -721,14 +721,31 @@ BPackageManager::_CommitPackageChanges(Transaction& transaction)
 	fUserInteractionHandler->ProgressTransactionCommitted(
 		installationRepository, transactionResult);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	BEntry transactionDirectoryEntry;
-	if ((error = transaction.TransactionDirectory()
-			.GetEntry(&transactionDirectoryEntry)) != B_OK
-		|| ((error = transactionDirectoryEntry.Remove()) != B_OK
-			&& error != B_ENTRY_NOT_FOUND)) {
+	error = transaction.TransactionDirectory()
+		.GetEntry(&transactionDirectoryEntry);
+	if (error == B_OK)
+		error = transactionDirectoryEntry.Remove();
+	if (error != B_OK && error != B_ENTRY_NOT_FOUND) {
+		// package_daemon has usually removed the directory already. The
+		// file system checks write permission on administrative/ before it
+		// finds that the name is gone, so an administrator who is not
+		// uid 0 got B_PERMISSION_DENIED for a directory that is not there
+		// (#4790). A directory that is gone is not an error.
+		struct stat st;
+		if (transactionDirectoryEntry.InitCheck() == B_OK
+			&& transactionDirectoryEntry.GetStat(&st) == B_ENTRY_NOT_FOUND) {
+			error = B_OK;
+		}
+	}
+	if (error != B_OK && error != B_ENTRY_NOT_FOUND) {
 		fUserInteractionHandler->Warn(error,
 			B_TRANSLATE("Failed to remove transaction directory"));
 	}
+// SPDX-SnippetEnd
 
 	fUserInteractionHandler->ProgressApplyingChangesDone(
 		installationRepository);
