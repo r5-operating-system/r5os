@@ -15,6 +15,8 @@
 #include <String.h>
 #include <View.h>
 
+class BBitmap;
+
 
 class BWebSession {
 public:
@@ -82,7 +84,22 @@ enum {
 	AOMI_EXTERNAL_URL			= 'aExt',
 	// "url" string, the file to fetch; "text" string, the address to show
 	// and log (no sign-in in it). A link to a file the engine cannot show.
-	AOMI_DOWNLOAD_WANTED		= 'aDlw'
+	AOMI_DOWNLOAD_WANTED		= 'aDlw',
+	// Since 13 Dec 2026. "x", "y" int32: the page asks to move its window
+	// there (window.moveTo()); the window frame with its border and tab,
+	// in screen coordinates.
+	AOMI_MOVE_WANTED			= 'aMvw',
+	// "width", "height" int32: the page asks to give its window this
+	// outer size (window.resizeTo()).
+	AOMI_RESIZE_WANTED			= 'aRsw',
+	// "level" int32 (0 log, 1 info, 2 warning, 3 error), "text" string: a
+	// line of the page's console; "clear" bool: a new page started.
+	AOMI_CONSOLE				= 'aCns',
+	// "scheme" string, "url" string (with %s for the link), "register"
+	// bool, "control" int64: the page asks to open links of this kind
+	// (navigator.registerProtocolHandler()). The window answers with
+	// AnswerControl(); without an answer the page gets a no.
+	AOMI_PROTOCOL_HANDLER		= 'aPhd'
 };
 
 
@@ -156,6 +173,19 @@ public:
 	// cannot.
 	virtual	status_t			SetColorScheme(bool dark);
 	virtual	status_t			SetScale(float scale);
+
+	// Added 13 Dec 2026. The answer to a question the window asks for the
+	// page (AOMI_PROTOCOL_HANDLER's "control").
+	virtual	status_t			AnswerControl(int64 control, bool accept);
+	// Tells the page where its screen and window are (window.screen,
+	// screenX, outerWidth). The view calls it when it is resized or shown;
+	// the window calls it when it moves or the screen changes.
+	virtual	status_t			UpdateScreen();
+	// A copy of what the page shows now; the caller deletes it.
+	virtual	status_t			GetScreenshot(BBitmap** bitmap);
+	// The page's console lines since it was opened, oldest first: "level"
+	// int32 and "text" string, one pair per line.
+	virtual	status_t			GetConsole(BMessage* lines);
 
 
 
