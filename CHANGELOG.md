@@ -16,6 +16,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Unchanged:** the AMD path; the Intel switches and their defaults; what still differs on purpose is listed in the plan with the reason.
 - **Limits:** desk work against the source and the trace only. Not built, not booted (the lead builds). Whether the flush and the TLB clear end the boot-64 hang is for the X1 stick to show; if it comes back, the new dump says whether the batch page was mapped.
 - **Tested:** not built here; `check-smap.py` and `check-pr-policy.py` on the branch.
+## 2026-12-13 - GPU: the default per vendor, vkcube without crash alerts, VulkanTeapot compares any GPU
+
+- **Release per vendor:** each vendor driver has its own device table with a support level; only a row at release level gets the GPU by default. Intel's switches (`intel_ring`, `intel_fence`, `intel_kernel`, `intel_power`) used a fixed `false` default, and Intel's `GET_INFO` never set the release bit. They now follow the row by the same rule as AMD (`intel_gpu_switch()`, `r5_gpu_checks.h`), and `GET_INFO` sets `R5_GPU_CAP_RELEASE` like radeon_hd. No Intel row was added at release level, so Intel stays opt-in. One change: on Intel, "gpu false" now also turns off the ring, fence and kernel switches, as on AMD. AMD's row and behaviour are unchanged.
+- **VulkanTeapot:** `--selftest` took RADV or Lavapipe only, so on the X1 (boot 64) it compared Lavapipe with Lavapipe. It now takes the first device that is not a CPU (RADV first, as before), so it compares ANV with Lavapipe. Another vendor's timing line is "gpu ms per frame"; the AMD lines stay. The Intel boot check now fails on "pixels ok lavapipe only".
+- **vkcube on the desktop:** on boot 64 a failed present ended in cube.c's `assert(!err)`. Haiku's `assert()` calls the debugger, so debug_server put its crash alert on the person's desktop and could write a core file to their Desktop folder. `patch-vkcube.py` now makes a failed check print a line and exit with status 1, which the window test reports as "device lost yes". `read-stick-logs.py` copies every Desktop folder (root's too), so such files show up in the boot folder.
+- **Limits:** the present failure itself (sync object export) and the hang are for the Intel walk, not this entry. VulkanTeapot and vkcube are in packages that have to be rebuilt.
+- **Tested:** the vkcube patch applies to the cube.c in WSL, and the new `assert` prints and exits 1 (host gcc). `check` passes `sh -n`, `read-stick-logs.py` parses. Not built, not booted.
 
 ## 2026-12-13 - GPU: one call finds the render node, for every vendor
 
