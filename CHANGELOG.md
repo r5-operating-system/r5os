@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+
+## 2026-12-13 - MediaPlayer shows no time tooltip while you drag files onto it (#3945)
+
+- Problem: Haiku ticket 20309. Dragging a file from Tracker over MediaPlayer's seek bar popped up the "position / duration" tooltip of the file playing now, which looks like it is about the dropped file.
+- Change: `interface/SeekSlider.cpp` copied to `distro/rest/src/apps/mediaplayer/interface/` (Haiku MIT header kept, R5 lines in an MIT SPDX snippet). `MouseMoved()` sends the hover message only when nothing is being dragged; during a drag it hides a tooltip that is already shown.
+- Limits: dropping, seeking and the tooltip on a normal hover are unchanged.
+- Tested: not built (lead builds).
 ## 2026-12-13 - Pebble: the SVG is the same single shape as the HVIF (#5231)
 
 - **Problem:** `distro/artwork/r5-symbol.svg` (and its brand-kit copy) drew two pebbles on top of each other, `r5-full` and `r5-small`, so the hole was where both waves overlap and got corners, and it still had the gloss line that the pebble lost on 9 Dec 2026.
