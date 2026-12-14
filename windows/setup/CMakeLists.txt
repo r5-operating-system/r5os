@@ -145,16 +145,27 @@ target_include_directories(r5_win_host PRIVATE ${COMPAT}/include ${COMPAT}
 	${HAIKU}/headers/private/fs_shell)
 target_compile_definitions(r5_win_host PRIVATE _FILE_OFFSET_BITS=64)
 
+# The installer's rules, shared with R5 (distro/installcore), and the
+# Monocypher R5 already ships for the password hash.
+set(INSTALLCORE ${CMAKE_CURRENT_SOURCE_DIR}/../../distro/installcore)
+set(MONOCYPHER ${CMAKE_CURRENT_SOURCE_DIR}/../../distro/security/monocypher)
+add_library(r5_installcore STATIC ${INSTALLCORE}/R5CopyRules.cpp
+	${INSTALLCORE}/R5InstallAccount.cpp ${INSTALLCORE}/R5InstallHash.cpp
+	${MONOCYPHER}/monocypher.c)
+target_compile_options(r5_installcore PRIVATE -Wall)
+
 add_executable(r5-bfs-copy bfs/r5_bfs_copy.cpp bfs/bfs_check.cpp)
 target_include_directories(r5-bfs-copy PRIVATE ${HAIKU_INCLUDES})
+# After the Haiku headers, like them: no name of a system header there.
+target_compile_options(r5-bfs-copy PRIVATE -idirafter ${INSTALLCORE})
 # bfs_check.cpp reads BFS's own headers (bfs.h, bfs_control.h).
 set_source_files_properties(bfs/bfs_check.cpp PROPERTIES
 	INCLUDE_DIRECTORIES ${BFS})
 target_compile_definitions(r5-bfs-copy PRIVATE ${HAIKU_DEFINES})
 target_compile_options(r5-bfs-copy PRIVATE ${HAIKU_OPTIONS})
 # fs_shell_bfs and the host layer call each other.
-target_link_libraries(r5-bfs-copy PRIVATE
-	-Wl,--start-group fs_shell_bfs r5_win_host -Wl,--end-group -static)
+target_link_libraries(r5-bfs-copy PRIVATE r5_installcore
+	-Wl,--start-group fs_shell_bfs r5_win_host -Wl,--end-group bcrypt -static)
 
 # r5-room: Windows shrinks its own volume and makes R5's partition and the
 # recovery partition through the Storage Management API (WMI), with the

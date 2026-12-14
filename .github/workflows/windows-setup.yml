@@ -49,6 +49,7 @@ jobs:
             windows/setup
             distro/installcore
             distro/kernel/headers/private/storage
+            distro/security/monocypher
             haiku/src/tools/fs_shell
             haiku/src/add-ons/kernel/file_systems/bfs
             haiku/src/add-ons/kernel/file_systems/shared
@@ -123,6 +124,21 @@ jobs:
               release/r5-os-anyboot-x86_64.iso target2.image 4096 2>&1 \
               | grep -v "^\[New Thread\|^\[Thread\| \.\.\.*$" | tail -60
           fi
+          exit $result
+
+      # An install as the installer does it: the copy with the installer's
+      # rules, the account (a test password on standard input) and the
+      # finish; the comparison expects exactly those differences.
+      - name: Install into a new BFS volume, with the rules and an account
+        run: |
+          set +e
+          printf 'r5-setup-test\n' | ./build/r5-bfs-copy.exe \
+            --install anna "Anna Test" release/r5-os-anyboot-x86_64.iso \
+            install.image 4096 > install.log 2>&1
+          result=$?
+          grep "^leaving out" install.log | head -80
+          echo "..."
+          grep -v " \.\.\.*$\|^leaving out" install.log | tail -40
           exit $result
 
       # The same copy onto a partition of a real (virtual) disk, through
@@ -258,10 +274,11 @@ jobs:
           R5_SIZE=$(grep '^R5_SIZE=' room.out | cut -d= -f2-)
           echo "R5 partition: $R5_DISK $R5_OFFSET $R5_SIZE"
           set +e
-          ./build/r5-bfs-copy.exe release/r5-os-anyboot-x86_64.iso \
-            "$R5_DISK" "$R5_OFFSET" "$R5_SIZE" 2>&1 | grep -v " \.\.\.*$" \
-            | tail -12
-          exit ${PIPESTATUS[0]}
+          printf 'r5-setup-test\n' | ./build/r5-bfs-copy.exe \
+            --install anna "Anna Test" release/r5-os-anyboot-x86_64.iso \
+            "$R5_DISK" "$R5_OFFSET" "$R5_SIZE" 2>&1 \
+            | grep -v " \.\.\.*$\|^leaving out" | tail -14
+          exit ${PIPESTATUS[1]}
 
       - name: Windows' volumes are unchanged, then undo
         shell: pwsh

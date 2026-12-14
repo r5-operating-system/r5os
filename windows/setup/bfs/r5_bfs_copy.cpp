@@ -12,8 +12,17 @@
 	included), then puts back owner, group, mode and times, and compares
 	the two volumes: every directory, file, link and attribute.
 
-	r5-bfs-copy <source> <target file> <size in MiB>
-	r5-bfs-copy <source> \\.\PhysicalDriveN <offset> <size>
+	r5-bfs-copy [--install <login> <real name>] <source> <target file>
+		<size in MiB>
+	r5-bfs-copy [--install <login> <real name>] <source>
+		\\.\PhysicalDriveN <offset> <size>
+
+	--install does what the installer does to R5's partition: the copy
+	with the installer's rules (distro/installcore/R5CopyRules.h), the
+	account with the password read from standard input
+	(R5InstallAccount.h, R5InstallHash.h), and the finish. The comparison
+	then expects exactly those differences, and checks the account and its
+	password hash on the disk.
 
 	<source> is an R5 image (the anyboot image: its BFS partition is found
 	in the MBR) or a bare BFS volume. The target is a new file of that size,
@@ -54,6 +63,15 @@
 #include "partition_support.h"
 #include "syscalls.h"
 #include "vfs.h"
+
+#include <time.h>
+
+#include <string>
+#include <vector>
+
+#include "R5CopyRules.h"
+#include "R5InstallAccount.h"
+#include "R5InstallHash.h"
 
 
 extern fssh_module_info* modules[];
@@ -331,6 +349,788 @@ compare_attributes(const char* sourcePath, const char* targetPath,
 }
 
 
+// #pragma mark - install (docs/design/WINDOWS-SETUP.md, section 5)
+
+
+/*!	The install: what the installer does to R5's partition after the
+	format (WorkerThread::_InstallOnto()): the copy with its rules
+	(R5CopyRules, EntryFilter), the account (R5InstallAccount,
+	kMsgSudoInstallAccount) and the finish (_LaunchFinishScript()). Without
+	--install the medium is copied whole.
+*/
+struct Install {
+	Install()
+		:
+		active(false),
+		leftOut(0)
+	{
+	}
+
+	bool			active;
+	R5CopyRules		rules;
+	std::string		login;
+	std::string		realName;
+	std::string		password;
+	int64_t			leftOut;
+};
+
+static Install sInstall;
+
+static const char* kFirstBootPath
+	= "system/packages/administrative/FirstBootProcessingNeeded";
+static const char* kFirstBootText = "First Boot written by Installer.\n";
+
+
+static void
+wipe_string(std::string& text)
+{
+	if (!text.empty()) {
+		volatile char* bytes = &text[0];
+		for (size_t i = 0; i < text.size(); i++)
+			bytes[i] = 0;
+	}
+	text.clear();
+}
+
+
+/*!	The path below the mount point, without a leading slash; "" for the
+	root.
+*/
+static std::string
+relative_path(const char* path)
+{
+	const char* rest = path;
+	if (strncmp(path, kSourceMount, strlen(kSourceMount)) == 0)
+		rest = path + strlen(kSourceMount);
+	else if (strncmp(path, kTargetMount, strlen(kTargetMount)) == 0)
+		rest = path + strlen(kTargetMount);
+	if (rest[0] == '/')
+		rest++;
+	return rest;
+}
+
+
+static bool
+is_account_file(const std::string& path)
+{
+	return path == R5_INSTALL_PASSWD_PATH || path == R5_INSTALL_GROUP_PATH
+		|| path == R5_INSTALL_SHADOW_PATH;
+}
+
+
+static bool
+read_text(const char* path, std::string& text)
+{
+	text.clear();
+	int fd = _kern_open(-1, path, FSSH_O_RDONLY | FSSH_O_NOTRAVERSE, 0);
+	if (fd < 0)
+		return false;
+	char buffer[4096];
+	fssh_off_t pos = 0;
+	fssh_ssize_t bytesRead;
+	while ((bytesRead = _kern_read(fd, pos, buffer, sizeof(buffer))) > 0) {
+		text.append(buffer, (size_t)bytesRead);
+		pos += bytesRead;
+	}
+	memset(buffer, 0, sizeof(buffer));
+	_kern_close(fd);
+	return bytesRead == 0;
+}
+
+
+static bool
+static_dns(void* cookie)
+{
+	std::string text;
+	if (!read_text((const char*)cookie, text))
+		return false;
+	R5Lines lines;
+	r5_install_split_lines(text, lines);
+	for (size_t i = 0; i < lines.size(); i++) {
+		if (lines[i].compare(0, 17, "# Static DNS Only") == 0)
+			return true;
+	}
+	return false;
+}
+
+
+/*!	Whether the install copies \a path (on the source) per the installer's
+	rules. Always true without --install.
+*/
+static bool
+should_copy(const char* path, const struct fssh_stat& st,
+	const char** _reason = NULL)
+{
+	if (!sInstall.active)
+		return true;
+	std::string relative = relative_path(path);
+	if (relative.empty())
+		return true;
+
+	r5_copy_entry_type type = R5_COPY_SPECIAL;
+	if (FSSH_S_ISREG(st.fssh_st_mode))
+		type = R5_COPY_FILE;
+	else if (FSSH_S_ISDIR(st.fssh_st_mode))
+		type = R5_COPY_DIRECTORY;
+	else if (FSSH_S_ISLNK(st.fssh_st_mode))
+		type = R5_COPY_LINK;
+
+	char link[FSSH_B_PATH_NAME_LENGTH] = "";
+	if (type == R5_COPY_LINK) {
+		fssh_size_t size = sizeof(link) - 1;
+		if (_kern_read_link(-1, path, link, &size) == FSSH_B_OK)
+			link[size] = '\0';
+		else
+			link[0] = '\0';
+	}
+	return sInstall.rules.ShouldCopy(relative.c_str(), type,
+		type == R5_COPY_LINK ? link : NULL, static_dns, (void*)path,
+		_reason);
+}
+
+
+/*!	The target's name of a path: the image's home has the new login. */
+static std::string
+target_name(const std::string& relative, const char* name)
+{
+	if (sInstall.active && relative == R5_INSTALL_USERS_PATH "/"
+			R5_INSTALL_IMAGE_ACCOUNT) {
+		return sInstall.login;
+	}
+	return name;
+}
+
+
+static fssh_status_t
+copy_attributes(int sourceFD, int targetFD, bool volumeRoot, char* buffer)
+{
+	int dirFD = _kern_open_attr_dir(sourceFD, NULL);
+	if (dirFD < 0)
+		return dirFD;
+
+	fssh_status_t result = FSSH_B_OK;
+	char entryBuffer[sizeof(struct fssh_dirent) + FSSH_B_ATTR_NAME_LENGTH];
+	struct fssh_dirent* entry = (struct fssh_dirent*)entryBuffer;
+	while (_kern_read_dir(dirFD, entry, sizeof(entryBuffer), 1) == 1) {
+		// Every volume has an identity of its own.
+		if (volumeRoot && strcmp(entry->d_name, "be:volume_id") == 0)
+			continue;
+		fssh_attr_info info;
+		fssh_status_t error = attribute_info(sourceFD, entry->d_name, info);
+		char* data = buffer;
+		if (error == FSSH_B_OK && info.size > kCopyChunk) {
+			data = (char*)malloc((size_t)info.size);
+			if (data == NULL)
+				error = FSSH_B_NO_MEMORY;
+		}
+		if (error == FSSH_B_OK) {
+			fssh_ssize_t bytesRead = read_attribute(sourceFD, entry->d_name,
+				data, (fssh_size_t)info.size);
+			int attrFD = _kern_create_attr(targetFD, entry->d_name, info.type,
+				FSSH_O_WRONLY | FSSH_O_TRUNC);
+			if (bytesRead != (fssh_ssize_t)info.size)
+				error = bytesRead < 0 ? bytesRead : FSSH_B_IO_ERROR;
+			else if (attrFD < 0)
+				error = attrFD;
+			else if (_kern_write(attrFD, 0, data, (fssh_size_t)info.size)
+					!= (fssh_ssize_t)info.size) {
+				error = FSSH_B_IO_ERROR;
+			}
+			if (attrFD >= 0)
+				_kern_close(attrFD);
+		}
+		if (data != buffer)
+			free(data);
+		if (error != FSSH_B_OK) {
+			fprintf(stderr, "attribute %s: %s\n", entry->d_name,
+				fssh_strerror(error));
+			result = error;
+		}
+	}
+	_kern_close(dirFD);
+	return result;
+}
+
+
+static fssh_status_t
+copy_attributes(const char* sourcePath, const char* targetPath,
+	bool volumeRoot, char* buffer)
+{
+	int sourceFD = _kern_open(-1, sourcePath,
+		FSSH_O_RDONLY | FSSH_O_NOTRAVERSE, 0);
+	if (sourceFD < 0)
+		return sourceFD;
+	int targetFD = _kern_open(-1, targetPath,
+		FSSH_O_RDONLY | FSSH_O_NOTRAVERSE, 0);
+	if (targetFD < 0) {
+		_kern_close(sourceFD);
+		return targetFD;
+	}
+	fssh_status_t error = copy_attributes(sourceFD, targetFD, volumeRoot,
+		buffer);
+	_kern_close(sourceFD);
+	_kern_close(targetFD);
+	return error;
+}
+
+
+/*!	One file's data. The shadow file of an install is written with every
+	empty password locked, so the disk never holds an account without
+	one that opens without asking (installer security audit L6,
+	r5_write_locked_shadow()).
+*/
+static fssh_status_t
+copy_file_data(const char* sourcePath, const char* targetPath,
+	const struct fssh_stat& st, char* buffer)
+{
+	int sourceFD = _kern_open(-1, sourcePath, FSSH_O_RDONLY, 0);
+	if (sourceFD < 0)
+		return sourceFD;
+	int targetFD = _kern_open(-1, targetPath,
+		FSSH_O_WRONLY | FSSH_O_CREAT | FSSH_O_EXCL, st.fssh_st_mode & 07777);
+	if (targetFD < 0) {
+		_kern_close(sourceFD);
+		return targetFD;
+	}
+
+	fssh_status_t error = FSSH_B_OK;
+	if (sInstall.active
+		&& relative_path(sourcePath) == R5_INSTALL_SHADOW_PATH) {
+		std::string text;
+		if (!read_text(sourcePath, text))
+			error = FSSH_B_IO_ERROR;
+		R5Lines lines;
+		r5_install_split_lines(text, lines);
+		wipe_string(text);
+		r5_install_lock_empty_lines(lines);
+		text = r5_install_join_lines(lines);
+		for (size_t i = 0; i < lines.size(); i++)
+			wipe_string(lines[i]);
+		if (error == FSSH_B_OK && _kern_write(targetFD, 0, text.data(),
+				text.size()) != (fssh_ssize_t)text.size()) {
+			error = FSSH_B_IO_ERROR;
+		}
+		wipe_string(text);
+	} else {
+		for (fssh_off_t pos = 0; error == FSSH_B_OK && pos < st.fssh_st_size;
+				pos += kCopyChunk) {
+			fssh_size_t chunk = st.fssh_st_size - pos < kCopyChunk
+				? (fssh_size_t)(st.fssh_st_size - pos) : kCopyChunk;
+			if (_kern_read(sourceFD, pos, buffer, chunk) != (fssh_ssize_t)chunk
+				|| _kern_write(targetFD, pos, buffer, chunk)
+					!= (fssh_ssize_t)chunk) {
+				error = FSSH_B_IO_ERROR;
+			}
+		}
+	}
+	if (error == FSSH_B_OK)
+		error = copy_attributes(sourceFD, targetFD, false, buffer);
+	_kern_close(sourceFD);
+	_kern_close(targetFD);
+	return error;
+}
+
+
+/*!	The copy of an install, entry by entry with the installer's rules;
+	data, links and attributes. Owner, mode and times follow in walk().
+*/
+static void
+copy_tree(const char* sourcePath, const char* targetPath, Counts& counts,
+	char* buffer)
+{
+	struct fssh_stat st;
+	if (_kern_read_stat(-1, sourcePath, false, &st, sizeof(st))
+			!= FSSH_B_OK) {
+		problem(counts, sourcePath, "cannot read the source");
+		return;
+	}
+	std::string relative = relative_path(sourcePath);
+	const char* reason = NULL;
+	if (!should_copy(sourcePath, st, &reason)) {
+		printf("leaving out %s: %s\n", relative.c_str(), reason);
+		sInstall.leftOut++;
+		return;
+	}
+
+	fssh_status_t error = FSSH_B_OK;
+	if (relative.empty())
+		error = copy_attributes(sourcePath, targetPath, true, buffer);
+	else if (FSSH_S_ISDIR(st.fssh_st_mode)) {
+		error = _kern_create_dir(-1, targetPath, st.fssh_st_mode & 07777);
+		if (error == FSSH_B_OK)
+			error = copy_attributes(sourcePath, targetPath, false, buffer);
+	} else if (FSSH_S_ISREG(st.fssh_st_mode))
+		error = copy_file_data(sourcePath, targetPath, st, buffer);
+	else if (FSSH_S_ISLNK(st.fssh_st_mode)) {
+		char link[FSSH_B_PATH_NAME_LENGTH];
+		fssh_size_t size = sizeof(link) - 1;
+		error = _kern_read_link(-1, sourcePath, link, &size);
+		if (error == FSSH_B_OK) {
+			link[size] = '\0';
+			error = _kern_create_symlink(-1, targetPath, link,
+				st.fssh_st_mode & 07777);
+		}
+		if (error == FSSH_B_OK)
+			error = copy_attributes(sourcePath, targetPath, false, buffer);
+	}
+	if (error != FSSH_B_OK) {
+		problem(counts, targetPath, fssh_strerror(error));
+		return;
+	}
+	if (!FSSH_S_ISDIR(st.fssh_st_mode))
+		return;
+
+	if (relative.empty())
+		printf("Copying with the installer's rules\n");
+	int dirFD = _kern_open_dir(-1, sourcePath);
+	if (dirFD < 0) {
+		problem(counts, sourcePath, "cannot open the directory");
+		return;
+	}
+	char entryBuffer[sizeof(struct fssh_dirent) + FSSH_B_FILE_NAME_LENGTH];
+	struct fssh_dirent* entry = (struct fssh_dirent*)entryBuffer;
+	while (_kern_read_dir(dirFD, entry, sizeof(entryBuffer), 1) == 1) {
+		if (strcmp(entry->d_name, ".") == 0
+			|| strcmp(entry->d_name, "..") == 0) {
+			continue;
+		}
+		std::string source = std::string(sourcePath) + "/" + entry->d_name;
+		std::string target = std::string(targetPath) + "/" + entry->d_name;
+		if (source.size() >= FSSH_B_PATH_NAME_LENGTH
+			|| target.size() >= FSSH_B_PATH_NAME_LENGTH) {
+			problem(counts, source.c_str(), "the path is too long");
+			continue;
+		}
+		copy_tree(source.c_str(), target.c_str(), counts, buffer);
+	}
+	_kern_close(dirFD);
+}
+
+
+/*!	_CreateDefaultIndices() and _MirrorIndices(): the installer's indices
+	and every index of the medium. With \a check, says whether the target
+	has them all, with the same types.
+*/
+static bool
+indices(fssh_dev_t source, fssh_dev_t target, bool check)
+{
+	struct IndexInfo {
+		const char*	name;
+		uint32_t	type;
+	};
+	static const IndexInfo kDefaultIndices[] = {
+		{ "BEOS:APP_SIG", 'CSTR' },
+		{ "BEOS:LOCALE_LANGUAGE", 'CSTR' },
+		{ "BEOS:LOCALE_SIGNATURE", 'CSTR' },
+		{ "_trk/qrylastchange", 'LONG' },
+		{ "_trk/recentQuery", 'LONG' },
+		{ "be:deskbar_item_status", 'CSTR' }
+	};
+
+	std::vector<IndexInfo> wanted(kDefaultIndices, kDefaultIndices
+		+ sizeof(kDefaultIndices) / sizeof(kDefaultIndices[0]));
+	std::vector<std::string> names;
+	int dirFD = _kern_open_index_dir(source);
+	if (dirFD >= 0) {
+		char entryBuffer[sizeof(struct fssh_dirent) + FSSH_B_FILE_NAME_LENGTH];
+		struct fssh_dirent* entry = (struct fssh_dirent*)entryBuffer;
+		while (_kern_read_dir(dirFD, entry, sizeof(entryBuffer), 1) == 1)
+			names.push_back(entry->d_name);
+		_kern_close(dirFD);
+	}
+	std::vector<uint32_t> types;
+	for (size_t i = 0; i < names.size(); i++) {
+		struct fssh_stat st;
+		types.push_back(_kern_read_index_stat(source, names[i].c_str(), &st)
+			== FSSH_B_OK ? st.fssh_st_type : 0);
+	}
+
+	bool complete = true;
+	size_t count = wanted.size() + names.size();
+	for (size_t i = 0; i < count; i++) {
+		const char* name = i < wanted.size() ? wanted[i].name
+			: names[i - wanted.size()].c_str();
+		uint32_t type = i < wanted.size() ? wanted[i].type
+			: types[i - wanted.size()];
+		if (strcmp(name, "name") == 0 || strcmp(name, "size") == 0
+			|| strcmp(name, "last_modified") == 0 || type == 0) {
+			continue;
+		}
+		if (check) {
+			struct fssh_stat st;
+			if (_kern_read_index_stat(target, name, &st) != FSSH_B_OK
+				|| st.fssh_st_type != type) {
+				fprintf(stderr, "DIFFERENT: index %s missing\n", name);
+				complete = false;
+			}
+			continue;
+		}
+		fssh_status_t error = _kern_create_index(target, name, type, 0);
+		if (error != FSSH_B_OK && error != FSSH_B_FILE_EXISTS) {
+			fprintf(stderr, "index %s: %s\n", name, fssh_strerror(error));
+			complete = false;
+		}
+	}
+	if (!check) {
+		printf("Indices: %zu of the installer, %zu of the medium\n",
+			wanted.size(), names.size());
+	}
+	return complete;
+}
+
+
+/*!	A file under the target written whole, then renamed over the old one,
+	owned by root (sudo_server's write_lines()).
+*/
+static fssh_status_t
+write_text(const char* relative, const std::string& text, int mode)
+{
+	std::string path = std::string(kTargetMount) + "/" + relative;
+	std::string temp = path + ".r5-installer";
+	_kern_unlink(-1, temp.c_str());
+	int fd = _kern_open(-1, temp.c_str(), FSSH_O_WRONLY | FSSH_O_CREAT
+		| FSSH_O_EXCL | FSSH_O_NOTRAVERSE, mode);
+	if (fd < 0)
+		return fd;
+	fssh_status_t error = FSSH_B_OK;
+	if (_kern_write(fd, 0, text.data(), text.size())
+			!= (fssh_ssize_t)text.size()) {
+		error = FSSH_B_IO_ERROR;
+	}
+	if (error == FSSH_B_OK)
+		error = _kern_fsync(fd, false);
+	_kern_close(fd);
+
+	struct fssh_stat st;
+	memset(&st, 0, sizeof(st));
+	st.fssh_st_mode = mode;
+	if (error == FSSH_B_OK) {
+		error = _kern_write_stat(-1, temp.c_str(), false, &st, sizeof(st),
+			FSSH_B_STAT_MODE | FSSH_B_STAT_UID | FSSH_B_STAT_GID);
+	}
+	if (error == FSSH_B_OK)
+		error = _kern_rename(-1, temp.c_str(), -1, path.c_str());
+	if (error != FSSH_B_OK)
+		_kern_unlink(-1, temp.c_str());
+	return error;
+}
+
+
+static bool
+read_lines(const char* relative, R5Lines& lines, bool& exists)
+{
+	std::string path = std::string(kTargetMount) + "/" + relative;
+	struct fssh_stat st;
+	exists = _kern_read_stat(-1, path.c_str(), false, &st, sizeof(st))
+		== FSSH_B_OK;
+	lines.clear();
+	if (!exists)
+		return true;
+	std::string text;
+	if (!read_text(path.c_str(), text))
+		return false;
+	r5_install_split_lines(text, lines);
+	wipe_string(text);
+	return true;
+}
+
+
+static void
+wipe_lines(R5Lines& lines)
+{
+	for (size_t i = 0; i < lines.size(); i++)
+		wipe_string(lines[i]);
+	lines.clear();
+}
+
+
+/*!	kMsgSudoInstallAccount on the target: the account files, then the
+	image's home gets the new name; a folder with that name is set aside,
+	never deleted (rename_image_home()).
+*/
+static int
+create_account()
+{
+	R5Lines passwd;
+	R5Lines group;
+	R5Lines shadow;
+	bool passwdExists;
+	bool groupExists;
+	bool shadowExists;
+	if (!read_lines(R5_INSTALL_PASSWD_PATH, passwd, passwdExists)
+		|| !read_lines(R5_INSTALL_GROUP_PATH, group, groupExists)
+		|| !read_lines(R5_INSTALL_SHADOW_PATH, shadow, shadowExists)
+		|| !passwdExists) {
+		fprintf(stderr, "The account files of the new disk could not be "
+			"read.\n");
+		return 1;
+	}
+
+	uint8_t salt[R5_HASH_SALT_SIZE];
+	std::string hash;
+	if (r5_win_random(salt, sizeof(salt)) != 0
+		|| r5_install_hash_password(sInstall.password.c_str(),
+			sInstall.password.size(), salt, hash) != 0) {
+		fprintf(stderr, "Could not encrypt the password.\n");
+		return 1;
+	}
+
+	bool imageHome;
+	std::string oldLogin;
+	std::string error;
+	int result = r5_install_account(passwd, group, shadow,
+		sInstall.login.c_str(), sInstall.realName.c_str(), hash,
+		(int32_t)(time(NULL) / 86400), imageHome, oldLogin, error);
+	wipe_string(hash);
+	if (result != 0) {
+		fprintf(stderr, "%s\n", error.c_str());
+		wipe_lines(shadow);
+		return 1;
+	}
+
+	// The shadow file first: an account with a name but no password
+	// would ask for a first password again, which is safe.
+	std::string text = r5_install_join_lines(shadow);
+	wipe_lines(shadow);
+	fssh_status_t status = write_text(R5_INSTALL_SHADOW_PATH, text, 0600);
+	wipe_string(text);
+	if (status == FSSH_B_OK && !group.empty()) {
+		status = write_text(R5_INSTALL_GROUP_PATH,
+			r5_install_join_lines(group), 0644);
+	}
+	if (status == FSSH_B_OK) {
+		status = write_text(R5_INSTALL_PASSWD_PATH,
+			r5_install_join_lines(passwd), 0644);
+	}
+	if (status != FSSH_B_OK) {
+		fprintf(stderr, "The account could not be written to the new disk: "
+			"%s\n", fssh_strerror(status));
+		return 1;
+	}
+
+	if (imageHome && sInstall.login != R5_INSTALL_IMAGE_ACCOUNT) {
+		std::string users = std::string(kTargetMount) + "/"
+			R5_INSTALL_USERS_PATH;
+		std::string home = users + "/" + sInstall.login;
+		struct fssh_stat st;
+		if (_kern_read_stat(-1, home.c_str(), false, &st, sizeof(st))
+				== FSSH_B_OK) {
+			status = FSSH_B_FILE_EXISTS;
+			for (int i = 1; i < 100 && status != FSSH_B_OK; i++) {
+				char aside[64];
+				snprintf(aside, sizeof(aside), "/.%s.old-%d",
+					sInstall.login.c_str(), i);
+				std::string asidePath = users + aside;
+				if (_kern_read_stat(-1, asidePath.c_str(), false, &st,
+						sizeof(st)) != FSSH_B_OK
+					&& _kern_rename(-1, home.c_str(), -1, asidePath.c_str())
+						== FSSH_B_OK) {
+					status = FSSH_B_OK;
+				}
+			}
+		}
+		if (status == FSSH_B_OK) {
+			status = _kern_rename(-1, (users + "/"
+				R5_INSTALL_IMAGE_ACCOUNT).c_str(), -1, home.c_str());
+		}
+		if (status != FSSH_B_OK) {
+			fprintf(stderr, "The home folder could not be given the new "
+				"name: %s\n", fssh_strerror(status));
+			return 1;
+		}
+	}
+	printf("Account %s (was %s), home %s\n", sInstall.login.c_str(),
+		oldLogin.c_str(), imageHome ? "renamed" : "kept");
+	return 0;
+}
+
+
+/*!	_LaunchFinishScript(): the package daemon does its first-boot work on
+	the copied packages.
+*/
+static int
+finish_install()
+{
+	std::string cache = std::string(kTargetMount) + "/system/cache/tmp";
+	std::string administrative = std::string(kTargetMount)
+		+ "/system/packages/administrative";
+	fssh_status_t error = _kern_create_dir(-1, cache.c_str(), 0755);
+	if (error == FSSH_B_FILE_EXISTS)
+		error = FSSH_B_OK;
+	if (error == FSSH_B_OK) {
+		error = _kern_create_dir(-1, administrative.c_str(), 0755);
+		if (error == FSSH_B_FILE_EXISTS)
+			error = FSSH_B_OK;
+	}
+	if (error == FSSH_B_OK)
+		error = write_text(kFirstBootPath, kFirstBootText, 0644);
+	if (error != FSSH_B_OK) {
+		fprintf(stderr, "finishing failed: %s\n", fssh_strerror(error));
+		return 1;
+	}
+	return 0;
+}
+
+
+static int
+field_count(const std::string& line)
+{
+	int count = 1;
+	for (size_t i = 0; i < line.size(); i++) {
+		if (line[i] == ':')
+			count++;
+	}
+	return count;
+}
+
+
+static std::string
+field(const std::string& line, int index)
+{
+	std::string::size_type start = 0;
+	for (int i = 0; i < index; i++) {
+		start = line.find(':', start);
+		if (start == std::string::npos)
+			return std::string();
+		start++;
+	}
+	std::string::size_type end = line.find(':', start);
+	return line.substr(start, end == std::string::npos ? std::string::npos
+		: end - start);
+}
+
+
+/*!	What the install wrote, read back from the disk: the account, its
+	password, the home, the finish file.
+*/
+static bool
+check_install(Counts& counts)
+{
+	R5Lines passwd;
+	R5Lines group;
+	R5Lines shadow;
+	bool exists;
+	read_lines(R5_INSTALL_PASSWD_PATH, passwd, exists);
+	read_lines(R5_INSTALL_GROUP_PATH, group, exists);
+	read_lines(R5_INSTALL_SHADOW_PATH, shadow, exists);
+	const std::string& login = sInstall.login;
+	std::string home = std::string(R5_INSTALL_USERS_PREFIX) + login;
+
+	int accounts = 0;
+	for (size_t i = 0; i < passwd.size(); i++) {
+		std::string home5 = field(passwd[i], 5);
+		if (field(passwd[i], 0) == login) {
+			accounts++;
+			if (field_count(passwd[i]) != 7 || field(passwd[i], 1) != "x"
+				|| field(passwd[i], 4) != sInstall.realName
+				|| home5 != home) {
+				problem(counts, R5_INSTALL_PASSWD_PATH, "the account line");
+			}
+		} else if (home5.compare(0, strlen(R5_INSTALL_USERS_PREFIX),
+				R5_INSTALL_USERS_PREFIX) == 0 || home5 == R5_INSTALL_USERS) {
+			problem(counts, R5_INSTALL_PASSWD_PATH,
+				"a person of the medium is still there");
+		}
+	}
+	if (accounts != 1)
+		problem(counts, R5_INSTALL_PASSWD_PATH, "not one account line");
+
+	int passwords = 0;
+	for (size_t i = 0; i < shadow.size(); i++) {
+		std::string hash = field(shadow[i], 1);
+		if (hash.empty())
+			problem(counts, R5_INSTALL_SHADOW_PATH, "an empty password");
+		if (field(shadow[i], 0) == login) {
+			passwords++;
+			if (!r5_install_check_password(sInstall.password.c_str(),
+					sInstall.password.size(), hash)) {
+				problem(counts, R5_INSTALL_SHADOW_PATH,
+					"the password does not match its hash");
+			}
+		}
+		wipe_string(hash);
+	}
+	if (passwords != 1)
+		problem(counts, R5_INSTALL_SHADOW_PATH, "not one password line");
+	wipe_lines(shadow);
+
+	for (size_t i = 0; i < group.size(); i++) {
+		std::string members = "," + field(group[i], 3) + ",";
+		if (field(group[i], 0) == R5_INSTALL_IMAGE_ACCOUNT
+			|| members.find("," R5_INSTALL_IMAGE_ACCOUNT ",")
+				!= std::string::npos) {
+			problem(counts, R5_INSTALL_GROUP_PATH, "the old name is there");
+		}
+	}
+
+	struct fssh_stat st;
+	std::string shadowPath = std::string(kTargetMount) + "/"
+		R5_INSTALL_SHADOW_PATH;
+	if (_kern_read_stat(-1, shadowPath.c_str(), false, &st, sizeof(st))
+			!= FSSH_B_OK || (st.fssh_st_mode & 0777) != 0600
+		|| st.fssh_st_uid != 0) {
+		problem(counts, R5_INSTALL_SHADOW_PATH, "not 0600 for root");
+	}
+	std::string homePath = std::string(kTargetMount) + home.substr(5);
+		// "/boot" off
+	std::string oldHome = std::string(kTargetMount) + "/"
+		R5_INSTALL_USERS_PATH "/" R5_INSTALL_IMAGE_ACCOUNT;
+	if (_kern_read_stat(-1, homePath.c_str(), false, &st, sizeof(st))
+			!= FSSH_B_OK || !FSSH_S_ISDIR(st.fssh_st_mode)) {
+		problem(counts, homePath.c_str(), "the home is missing");
+	}
+	if (_kern_read_stat(-1, oldHome.c_str(), false, &st, sizeof(st))
+			== FSSH_B_OK) {
+		problem(counts, oldHome.c_str(), "the image's home is still there");
+	}
+
+	std::string firstBoot;
+	if (!read_text((std::string(kTargetMount) + "/" + kFirstBootPath).c_str(),
+			firstBoot) || firstBoot != kFirstBootText) {
+		problem(counts, kFirstBootPath, "missing or different");
+	}
+	return counts.problems == 0;
+}
+
+
+/*!	With --install, the target may have what the install adds, and nothing
+	the medium does not have or the rules leave out.
+*/
+static void
+check_extras(const char* sourcePath, const char* targetPath, Counts& counts)
+{
+	std::string relative = relative_path(sourcePath);
+	int dirFD = _kern_open_dir(-1, targetPath);
+	if (dirFD < 0)
+		return;
+	char entryBuffer[sizeof(struct fssh_dirent) + FSSH_B_FILE_NAME_LENGTH];
+	struct fssh_dirent* entry = (struct fssh_dirent*)entryBuffer;
+	while (_kern_read_dir(dirFD, entry, sizeof(entryBuffer), 1) == 1) {
+		if (strcmp(entry->d_name, ".") == 0
+			|| strcmp(entry->d_name, "..") == 0) {
+			continue;
+		}
+		std::string name = entry->d_name;
+		if (relative == R5_INSTALL_USERS_PATH && name == sInstall.login)
+			name = R5_INSTALL_IMAGE_ACCOUNT;
+		std::string child = relative.empty() ? name : relative + "/" + name;
+		if (child == "system/packages/administrative"
+			|| child == kFirstBootPath) {
+			continue;
+		}
+		std::string source = std::string(sourcePath) + "/" + name;
+		struct fssh_stat st;
+		if (_kern_read_stat(-1, source.c_str(), false, &st, sizeof(st))
+				!= FSSH_B_OK || !should_copy(source.c_str(), st)) {
+			problem(counts, (std::string(targetPath) + "/"
+				+ entry->d_name).c_str(),
+				"not on the medium, or left out by the rules");
+		}
+	}
+	_kern_close(dirFD);
+}
+
+
 /*!	With \a fix, puts back what command_cp does not copy (owner, group,
 	mode, times) on the target, which is mounted writable. Without, compares
 	one entry of the two volumes, both mounted read-only, and changes
@@ -359,10 +1159,24 @@ walk(const char* sourcePath, const char* targetPath, bool fix,
 		return;
 	}
 
+	// The account step rewrites these; check_install() reads them.
+	if (sInstall.active && is_account_file(relative_path(sourcePath))) {
+		if (!fix)
+			counts.files++;
+		return;
+	}
+
+	// The folders the account step and the finish write into have the
+	// time of the install, as after the installer.
+	std::string relative = relative_path(sourcePath);
+	bool written = sInstall.active && !fix
+		&& (relative == "system/settings/etc"
+			|| relative == R5_INSTALL_USERS_PATH
+			|| relative == "system/packages");
 	bool statDiffers = sourceStat.fssh_st_mode != targetStat.fssh_st_mode
 		|| sourceStat.fssh_st_uid != targetStat.fssh_st_uid
 		|| sourceStat.fssh_st_gid != targetStat.fssh_st_gid
-		|| sourceStat.fssh_st_mtime != targetStat.fssh_st_mtime
+		|| (!written && sourceStat.fssh_st_mtime != targetStat.fssh_st_mtime)
 		|| sourceStat.fssh_st_crtime != targetStat.fssh_st_crtime;
 	if (statDiffers && !fix)
 		problem(counts, targetPath, "owner, mode or times differ");
@@ -445,13 +1259,29 @@ walk(const char* sourcePath, const char* targetPath, bool fix,
 			}
 			snprintf(source, FSSH_B_PATH_NAME_LENGTH, "%s/%s", sourcePath,
 				entry->d_name);
+			// What the rules leave out is not on the target; check_extras()
+			// sees to that. The image's home has the new name once the
+			// account step ran.
+			struct fssh_stat childStat;
+			if (sInstall.active
+				&& (_kern_read_stat(-1, source, false, &childStat,
+						sizeof(childStat)) != FSSH_B_OK
+					|| !should_copy(source, childStat))) {
+				free(source);
+				free(target);
+				continue;
+			}
+			std::string name = fix ? std::string(entry->d_name)
+				: target_name(relative_path(source), entry->d_name);
 			snprintf(target, FSSH_B_PATH_NAME_LENGTH, "%s/%s", targetPath,
-				entry->d_name);
+				name.c_str());
 			walk(source, target, fix, counts, bufferA, bufferB);
 			free(source);
 			free(target);
 		}
 		_kern_close(dirFD);
+		if (!fix && sInstall.active)
+			check_extras(sourcePath, targetPath, counts);
 	}
 }
 
@@ -545,13 +1375,50 @@ main(int argc, const char* const* argv)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
 
+	// --install <login> <real name>: the installer's rules, the account
+	// and the finish. The password comes on standard input, never on the
+	// command line.
+	const char* program = argv[0];
+	if (argc > 3 && strcmp(argv[1], "--install") == 0) {
+		sInstall.active = true;
+		sInstall.login = argv[2];
+		sInstall.realName = argv[3];
+		argc -= 3;
+		argv += 3;
+	}
+
 	bool disk = argc == 5;
 	if (argc != 4 && argc != 5) {
-		fprintf(stderr, "Usage: %s <source image> <target file> "
-			"<size in MiB>\n"
-			"       %s <source image> \\\\.\\PhysicalDriveN <offset> "
-			"<size>\n", argv[0], argv[0]);
+		fprintf(stderr, "Usage: %s [--install <login> <real name>] "
+			"<source image> <target file> <size in MiB>\n"
+			"       %s [--install <login> <real name>] <source image> "
+			"\\\\.\\PhysicalDriveN <offset> <size>\n"
+			"With --install the password is read from standard input.\n",
+			program, program);
 		return 2;
+	}
+
+	if (sInstall.active) {
+		if (r5_install_check_login_name(sInstall.login.c_str())
+				!= R5_LOGIN_OK
+			|| !r5_install_valid_real_name(sInstall.realName.c_str())) {
+			fprintf(stderr, "the username or the name is not allowed\n");
+			return 2;
+		}
+		char line[1024];
+		if (fgets(line, sizeof(line), stdin) == NULL) {
+			fprintf(stderr, "no password on standard input\n");
+			return 2;
+		}
+		size_t length = strcspn(line, "\r\n");
+		sInstall.password.assign(line, length);
+		volatile char* bytes = line;
+		for (size_t i = 0; i < sizeof(line); i++)
+			bytes[i] = 0;
+		if (sInstall.password.empty()) {
+			fprintf(stderr, "Please enter a password.\n");
+			return 2;
+		}
 	}
 
 	const char* source = argv[1];
@@ -606,16 +1473,34 @@ main(int argc, const char* const* argv)
 		return 1;
 	}
 
-	if (mount(kSourceMount, source, true) < 0
-		|| mount(kTargetMount, target, false) < 0) {
+	fssh_dev_t sourceDevice = mount(kSourceMount, source, true);
+	fssh_dev_t targetDevice = sourceDevice < 0 ? -1
+		: mount(kTargetMount, target, false);
+	if (sourceDevice < 0 || targetDevice < 0)
 		return 1;
-	}
 	printf("Mounted two BFS volumes: %s and %s\n", source, target);
 
 	Counts fixCounts;
-	int result = copy_volume(fixCounts);
-	if (result == 0)
+	int result = indices(sourceDevice, targetDevice, false) ? 0 : 1;
+	if (result == 0 && sInstall.active) {
+		char* buffer = (char*)malloc(kCopyChunk);
+		if (buffer == NULL)
+			result = 1;
+		else {
+			copy_tree(kSourceMount, kTargetMount, fixCounts, buffer);
+			free(buffer);
+			printf("Left out by the installer's rules: %lld\n",
+				(long long)sInstall.leftOut);
+		}
+	} else if (result == 0)
+		result = copy_volume(fixCounts);
+	if (result == 0 && fixCounts.problems == 0)
 		result = walk_volumes(true, fixCounts);
+	if (result == 0 && fixCounts.problems == 0 && sInstall.active) {
+		result = create_account();
+		if (result == 0)
+			result = finish_install();
+	}
 
 	_kern_setcwd(-1, "/");
 	if (_kern_unmount(kTargetMount, 0) != FSSH_B_OK) {
@@ -628,11 +1513,18 @@ main(int argc, const char* const* argv)
 	}
 
 	// What is on the disk now, read back.
-	if (mount(kTargetMount, target, true) < 0)
+	targetDevice = mount(kTargetMount, target, true);
+	if (targetDevice < 0)
 		return 1;
 
 	Counts counts;
 	result = walk_volumes(false, counts);
+	if (!indices(sourceDevice, targetDevice, true))
+		counts.problems++;
+	if (sInstall.active && check_install(counts))
+		printf("Account %s checked: its password matches its hash\n",
+			sInstall.login.c_str());
+	wipe_string(sInstall.password);
 	bool sourceSound = check_volume(kSourceMount);
 	bool targetSound = check_volume(kTargetMount);
 

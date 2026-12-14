@@ -67,6 +67,7 @@ struct r5_win_stat {
 int		r5_win_stat(const char* path, struct r5_win_stat* st);
 int		r5_win_stat_path(const char* path, struct r5_win_stat* st);
 int		r5_win_create_image(const char* path, int64_t size);
+int		r5_win_random(void* buffer, size_t size);
 ssize_t	readlink(const char* path, char* buffer, size_t size);
 int		symlink(const char* target, const char* path);
 int		r5_win_fstat(int fd, struct r5_win_stat* st);
