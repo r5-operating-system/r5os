@@ -86,7 +86,12 @@ static int32* sCPUToCore;
 static int32* sCPUToPackage;
 
 
-static void enqueue(Thread* thread, bool newOne);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+static void enqueue(Thread* thread, bool newOne,
+	bool rescheduleHere = true);
+// SPDX-SnippetEnd
 
 
 void
@@ -103,8 +108,19 @@ scheduler_dump_thread_data(Thread* thread)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	\a rescheduleHere false: the caller is reschedule(), which has chosen the
+	thread this CPU runs next already, among them \a thread. A reschedule
+	requested of this CPU now would only be acted on at its next interrupt,
+	and until then other CPUs that enqueue a thread for it send no ICI (they
+	see invoke_scheduler set): a thread woken up for it then waited for the
+	end of the quantum of whatever ran there (#135).
+*/
 static void
-enqueue(Thread* thread, bool newOne)
+enqueue(Thread* thread, bool newOne, bool rescheduleHere)
+// SPDX-SnippetEnd
 {
 	SCHEDULER_ENTER_FUNCTION();
 
@@ -158,7 +174,12 @@ enqueue(Thread* thread, bool newOne)
 
 	if (reschedule) {
 		if (targetCPU->ID() == smp_get_current_cpu()) {
-			gCPU[targetCPU->ID()].invoke_scheduler = true;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			if (rescheduleHere)
+				gCPU[targetCPU->ID()].invoke_scheduler = true;
+			// SPDX-SnippetEnd
 		} else if (atomic_get_and_set(&gCPU[targetCPU->ID()].invoke_scheduler, true) != true) {
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -433,7 +454,11 @@ reschedule(int32 nextState)
 	ThreadData* oldThreadData = oldThread->scheduler_data;
 
 	CPUSet oldThreadMask;
-	bool useOldThreadMask, fetchedOldThreadMask = false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	bool useOldThreadMask = false;
+	// SPDX-SnippetEnd
 
 	oldThreadData->StopCPUTime();
 
@@ -456,7 +481,6 @@ reschedule(int32 nextState)
 
 			oldThreadMask = oldThreadData->GetCPUMask();
 			useOldThreadMask = !oldThreadMask.IsEmpty();
-			fetchedOldThreadMask = true;
 
 			if (!oldThreadData->IsIdle() && (!useOldThreadMask || oldThreadMask.GetBit(thisCPU))) {
 				oldThreadData->Continues();
@@ -506,15 +530,18 @@ reschedule(int32 nextState)
 	} else {
 		ThreadData* oldThreadForNext = enqueueOldThread ? oldThreadData : NULL;
 
-		if (!fetchedOldThreadMask) {
-			oldThreadMask = oldThreadData->GetCPUMask();
-			useOldThreadMask = !oldThreadMask.IsEmpty();
-			fetchedOldThreadMask = true;
-		}
-		bool oldThreadShouldMigrate = useOldThreadMask && !oldThreadMask.GetBit(thisCPU);
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 jmgasper
 		// SPDX-License-Identifier: MIT
+		// A thread that runs outside its CPU mask moves to a CPU of the mask,
+		// if it stays ready. One that is going to wait (or die) must not be
+		// put into a run queue: it would be run again before anything woke
+		// it up, and return from thread_block() with its wait still pending
+		// (#137). It is placed according to its mask when it wakes up.
+		// (A core's threads run on any of its CPUs, so with SMT a thread
+		// that may only use one of them runs on the others, too.)
+		bool oldThreadShouldMigrate = enqueueOldThread && useOldThreadMask
+			&& !oldThreadMask.GetBit(thisCPU);
 		// Low latency: a thread that never waits is placed only when it wakes
 		// up, so it would stay wherever it started. It moves to a core that
 		// has nothing to do
@@ -595,11 +622,11 @@ reschedule(int32 nextState)
 
 	if (nextThread != oldThread) {
 		if (enqueueOldThread) {
-			if (putOldThreadAtBack)
-				enqueue(oldThread, false);
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 jmgasper
 			// SPDX-License-Identifier: MIT
+			if (putOldThreadAtBack)
+				enqueue(oldThread, false, false);
 			else if (gCurrentMode == &gSchedulerLowLatencyMode
 				&& oldThread->pinned_to_cpu == 0
 				&& FastestIdleCore(oldThreadData, core->Capacity()) != NULL) {
@@ -607,7 +634,7 @@ reschedule(int32 nextState)
 				// fast idle. (Not a slower one: a busy thread that a short
 				// wake-up sent to a little core ran there at a third of the
 				// speed until its quantum ended.)
-				enqueue(oldThread, true);
+				enqueue(oldThread, true, false);
 			} else
 			// SPDX-SnippetEnd
 				oldThreadData->PutBack();
@@ -1014,8 +1041,8 @@ init()
 					/ gMaxCoreCapacity));
 		}
 		dprintf(" %% of the fastest\n");
-	// SPDX-SnippetEnd
 	}
+	// SPDX-SnippetEnd
 
 	packageEntriesDeleter.Detach();
 	coreEntriesDeleter.Detach();
