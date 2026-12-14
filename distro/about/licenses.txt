@@ -18,6 +18,7 @@ Source: https://www.haiku-os.org
 
 # air/OS
 Code from the air/OS fork of Haiku: the USB controller fixes, the windows of PCI bridges R5 gives bus numbers, the USB webcam, the precision touchpad, the CPU topology and scheduler, deep idle, the power service, the MediaTek Wi-Fi driver, the Wi-Fi panel and Kit, the MediaTek Bluetooth loader, the Intel Bluetooth loader, the Wi-Fi fixes in the FreeBSD network layers, memcpy, the SMB file system, and fixes for signals, locks, threads, the scheduler, memory mappings and x86. Copyright 2026 Haiku, Inc. and jmgasper; Wi-Fi fixes by Felipe De Bene and Ian.
+Code from the air/OS fork of Haiku: the USB controller fixes, the windows of PCI bridges R5 gives bus numbers, the USB webcam, the precision touchpad, the CPU topology and scheduler, deep idle, the power service, the MediaTek Wi-Fi driver, the Wi-Fi panel and Kit, the MediaTek Bluetooth loader, the Intel Bluetooth loader, the Wi-Fi fixes in the FreeBSD network layers, memcpy, the SMB file system, and fixes for write_overlay, BFS, the block cache, FAT, GPT, packagefs, the I/O scheduler and USB disks. Copyright 2026 Haiku, Inc. and jmgasper; Wi-Fi fixes by Felipe De Bene and Ian.
 
 License: MIT
 Source: https://github.com/airos-works/haiku
