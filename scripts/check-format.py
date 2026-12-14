@@ -34,6 +34,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("check_pr_policy",
 	ROOT / "scripts" / "check-pr-policy.py")
 policy = importlib.util.module_from_spec(SPEC)
+# Registered first: its dataclasses look their module up by name.
+sys.modules[SPEC.name] = policy
 SPEC.loader.exec_module(policy)
 
 
@@ -97,7 +99,7 @@ def main() -> int:
 	args = parser.parse_args()
 
 	if shutil.which(args.binary) is None and not os.path.isfile(args.binary):
-		print(f"error: {args.binary} not found (see scripts/quality/README.md)")
+		print(f"error: {args.binary} not found (docs/REVIEW-RULES.md, R11, says how to build it)")
 		return 2
 	if shutil.which("git-clang-format") is None:
 		print("error: git-clang-format not found (apt install clang-format)")
