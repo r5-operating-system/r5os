@@ -91,6 +91,7 @@ SECTIONS = {
     "Intel display driver (intel_extreme)": ["RenkuOS", "Haiku"],
     "Profiler timer": ["haiku-pi", "Haiku"],
     "Kernel and VM fixes from air/OS": ["air/OS", "Haiku"],
+    "Robustness from air/OS": ["air/OS", "Haiku"],
     "I/O request iteration": ["haiku-pi", "Haiku"],
     "Page writer flush after a timeout": ["haiku-pi", "Haiku"],
     "Wired range shrink": ["haiku-pi", "Haiku"],
