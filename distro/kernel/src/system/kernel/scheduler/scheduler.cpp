@@ -426,6 +426,11 @@ switch_thread(Thread* fromThread, Thread* toThread)
 	toThread->previous_cpu = toThread->cpu = cpu;
 	fromThread->cpu = NULL;
 	cpu->running_thread = toThread;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	cpu->running_thread_id = toThread->id;
+	// SPDX-SnippetEnd
 	cpu->previous_thread = fromThread;
 
 	arch_thread_set_current_thread(toThread);

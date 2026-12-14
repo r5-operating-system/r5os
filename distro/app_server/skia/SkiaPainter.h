@@ -155,17 +155,15 @@ public:
 
 			SkSurface*			Surface() const { return fSurface.get(); }
 			SkCanvas*			Canvas() const;
-			// The coverage image; lcd: with Skia's subpixel geometry from
-			// the Antialiasing tab, for its own subpixel text (Q5).
-			SkSurface*			Scratch(bool lcd = false);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// 7 Dec 2026 (review of #4939, finding 8): area (screen pixels) is what
-	// the caller draws into; a raster target's scratch covers only that
-	// (grown when needed, never larger than the window), a GPU target's
-	// the whole window as before. ScratchRect() turns a screen rectangle
-	// into the scratch's own pixels.
+	// the caller draws into; the scratch (the coverage image; lcd: with
+	// Skia's subpixel geometry from the Antialiasing tab, Q5) covers only
+	// that, grown when needed, never larger than the window. Since 14 Dec
+	// 2026 (audit P15) a GPU target's too, in steps of 128 pixels.
+	// ScratchRect() turns a screen rectangle into the scratch's own pixels.
 			SkSurface*			Scratch(bool lcd, const SkIRect& area);
 			SkIRect				ScratchRect(const SkSurface* scratch,
 									const SkIRect& screen) const;
@@ -546,6 +544,17 @@ private:
 				// not made; _Composite() makes it from this when it draws
 				// with the shader after all
 				const BGradient*	gradient = NULL;
+				// SPDX-SnippetEnd
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// 14 Dec 2026 (audit P13): an unscaled bitmap on a raster
+				// target, its pixel (0, 0) at screen (rasterLeft, rasterTop):
+				// the C++ blend reads it as it is, without drawing `colors`
+				// into a bitmap first
+				sk_sp<SkImage>		rasterImage;
+				int32				rasterLeft = 0;
+				int32				rasterTop = 0;
 				// SPDX-SnippetEnd
 				float				destOrigin[2];
 				float				srcSize[2];

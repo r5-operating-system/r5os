@@ -42,6 +42,11 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+#include <unistd.h>
+// SPDX-SnippetEnd
 #include <utility>
 
 
@@ -1079,6 +1084,14 @@ status_t
 ipv6_open(net_protocol* _protocol)
 {
 	ipv6_protocol* protocol = (ipv6_protocol*)_protocol;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// Only root may open raw sockets, as for IPv4 (airos-works/haiku#128)
+	if (geteuid() != 0)
+		return B_NOT_ALLOWED;
+	// SPDX-SnippetEnd
 
 	RawSocket* raw = new (std::nothrow) RawSocket(protocol->socket);
 	if (raw == NULL)
