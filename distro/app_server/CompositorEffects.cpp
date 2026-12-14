@@ -395,9 +395,9 @@ Compositor::_EnsureScratch()
 		vk->scratchMemory = VK_NULL_HANDLE;
 		vk->scratchBytes = 0;
 	}
-	void* bits;
-	if (!compositor_allocate_host_buffer(vk, bytes, &vk->scratch, &vk->scratchMemory,
-			&bits))
+	// audit P7: only the GPU reads and writes the blur levels
+	if (!compositor_allocate_device_buffer(vk, bytes, &vk->scratch,
+			&vk->scratchMemory))
 		return false;
 	vk->scratchBytes = bytes;
 	return true;
@@ -782,15 +782,25 @@ Compositor::_RecordGlass(Layer* layer, const BRegion& damage, uint64 frame,
 	// (_UpdateGlassTints()), later ones on top; the effect blends the
 	// edges of what is drawn on a glass view over that view's colour
 	// (shape[2].x in effects.comp, 0 for none)
-	BObjectList<glass_tint, true> tints(4);
+	// 14 Dec 2026 (performance audit P25): copied into the compose
+	// thread's own list, which keeps its memory from frame to frame,
+	// instead of a new glass_tint (and its region) per view and frame
+	std::vector<glass_tint> ownTints;
+	std::vector<glass_tint>& tints = vk->scratchPools != NULL
+		? vk->scratchPools->tints : ownTints;
+	int32 tintTotal = 0;
 	{
 		BAutolock _(fTintLock);
-		for (int32 i = 0; i < entry->glassTints.CountItems(); i++) {
-			glass_tint* tint = new(std::nothrow) glass_tint(
-				*entry->glassTints.ItemAt(i));
-			if (tint != NULL && !tints.AddItem(tint))
-				delete tint;
+		int32 count = entry->glassTints.CountItems();
+		try {
+			if ((int32)tints.size() < count)
+				tints.resize(count);
+			tintTotal = count;
+		} catch (...) {
+			tintTotal = min_c(count, (int32)tints.size());
 		}
+		for (int32 i = 0; i < tintTotal; i++)
+			tints[i] = *entry->glassTints.ItemAt(i);
 	}
 	effect.targetStride = frameStride;
 	effect.sourceStride = layer->buffer->Width();
@@ -840,13 +850,13 @@ Compositor::_RecordGlass(Layer* layer, const BRegion& damage, uint64 frame,
 				// with its own colour, the topmost first; the rest (and
 				// the fixed glass) without one
 				BRegion left(here);
-				int32 tintCount = kind == 1 ? tints.CountItems() : 0;
+				int32 tintCount = kind == 1 ? tintTotal : 0;
 				for (int32 t = tintCount; t >= 0; t--) {
 					BRegion piece(left);
 					if (t > 0) {
-						piece.IntersectWith(&tints.ItemAt(t - 1)->region);
+						piece.IntersectWith(&tints[t - 1].region);
 						left.Exclude(&piece);
-						effect.shape[8] = (int32)tints.ItemAt(t - 1)->word;
+						effect.shape[8] = (int32)tints[t - 1].word;
 					} else
 						effect.shape[8] = 0;
 					for (int32 i = 0; i < piece.CountRects(); i++) {

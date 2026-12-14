@@ -27,7 +27,7 @@ Application update_service :
 	Recovery.cpp
 	UpdateService.cpp
 	: be package bnetapi libr5admin.so libr5security.so libr5archive.so
-		libr5update.so
+		libr5update.so libr5storage.so
 		[ MultiArchDefaultGristFiles libnetservices.a ] shared
 		[ BuildFeatureAttribute openssl : libraries ]
 		[ TargetLibstdc++ ]

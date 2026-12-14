@@ -378,6 +378,15 @@ skia_warm_up()
 				engine->DrawBitmap(image, image->Bounds(), BRect(8, 8, 31, 31),
 					B_FILTER_BITMAP_BILINEAR);
 			}
+			if (m == 3) {
+				// 14 Dec 2026 (performance audit P1): the R5 shader comes in
+				// four sizes; the draws above use the fill and bitmap ones,
+				// this one the shader with the compOps. Subpixel text has a
+				// small one of its own, made when such text is first drawn.
+				engine->SetBlendingMode(B_PIXEL_ALPHA,
+					B_ALPHA_COMPOSITE_SOURCE_IN);
+				engine->FillRect(BRect(2, 2, 30, 30));
+			}
 			if (inParts) {
 				bigtime_t partStart = system_time();
 				status_t status = static_cast<SkiaDrawingEngine*>(
