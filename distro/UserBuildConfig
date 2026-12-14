@@ -118,10 +118,16 @@ switch $(HAIKU_BUILD_PROFILE) {
 		# (docs/STICK-BOOT-TOOLS.md).
 		local r5BootTools = boot2.sh check.sh check boot-next check-user
 			m8-run m8-boot2 m8-show m11-vulkan m11-scroll m12-measure
-			m12-scenario m13-measure ;
+			m12-scenario m13-measure gpu-profile ;
 		r5BootTools = $(r5BootTools:G=r5-boot-tool) ;
 		SEARCH on $(r5BootTools) = [ FDirName $(HAIKU_TOP) data r5_boot_tools ] ;
 		AddFilesToHaikuImage system non-packaged bin : $(r5BootTools) ;
+		# X1 boot 54: the boot job that starts gpu-profile (boot-next i7p);
+		# the system launch_daemon reads non-packaged/data/launch too
+		local r5BootJobs = gpu-profile.launch ;
+		r5BootJobs = $(r5BootJobs:G=r5-boot-tool) ;
+		SEARCH on $(r5BootJobs) = [ FDirName $(HAIKU_TOP) data r5_boot_tools ] ;
+		AddFilesToHaikuImage system non-packaged data launch : $(r5BootJobs) ;
 
 		# The installer's "next to Windows" checks as a command, for the
 		# guest test (scripts/installer-next-to-guest.sh). It only reads.

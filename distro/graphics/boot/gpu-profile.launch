@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# X1 boot 54: the profile of the first 90 s (gpu-profile), a job of the
+# system launch_daemon (uid 0, which the system profiler needs). The script
+# returns at once unless the intel_extreme settings say intel_profile true
+# (boot-next i7p). Installed in /boot/system/non-packaged/data/launch by
+# distro/UserBuildConfig, with the stick tools.
+
+job x-vnd.R5-gpu-profile {
+	launch /boot/system/non-packaged/bin/gpu-profile
+	if {
+		file_exists /boot/system/settings/kernel/drivers/intel_extreme
+	}
+	on initial_volumes_mounted
+}
