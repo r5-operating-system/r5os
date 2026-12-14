@@ -20,6 +20,7 @@
 
 
 #include <windows.h>
+#include <bcrypt.h>
 
 #include "win_compat.h"
 #include "win_disk.h"
@@ -190,6 +191,17 @@ r5_win_create_image(const char* path, int64_t size)
 		&& SetEndOfFile(handle);
 	CloseHandle(handle);
 	return ok ? 0 : -1;
+}
+
+
+/*!	\a size random bytes from Windows' system generator (a password's
+	salt).
+*/
+int
+r5_win_random(void* buffer, size_t size)
+{
+	return BCryptGenRandom(NULL, (PUCHAR)buffer, (ULONG)size,
+		BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0 ? 0 : -1;
 }
 
 
