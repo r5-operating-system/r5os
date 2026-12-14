@@ -166,6 +166,12 @@ status_t	exfat_write_bytes(exfat_store* store, exfat_disk* disk,
 
 status_t	exfat_sync(exfat_store* store, exfat_disk* disk);
 
+/* Sets *loops when the FAT chain comes back to one of its own clusters
+   within data_length. */
+status_t	exfat_chain_loops(exfat_store* store, exfat_disk* disk,
+				uint32 first_cluster, uint64 data_length, uint8 flags,
+				bool* loops);
+
 uint16		exfat_upcase(const exfat_disk* disk, uint16 code);
 
 #endif /* EXFAT_UPDATE_H */

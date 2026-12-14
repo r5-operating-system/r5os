@@ -256,6 +256,9 @@ create_entry(Volume* volume, Inode* directory, const char* name,
 		return B_READ_ONLY_DEVICE;
 	if (strchr(name, '/') != NULL)
 		return B_BAD_VALUE;
+	status_t chain = directory->CheckChain();
+	if (chain != B_OK)
+		return chain;
 
 	held_parent grand;
 	memset(&grand, 0, sizeof(grand));
@@ -352,6 +355,9 @@ unlink_name(Volume* volume, Inode* directory, const char* name, bool directoryOn
 		return B_READ_ONLY_DEVICE;
 	if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
 		return B_NOT_ALLOWED;
+	status_t chain = directory->CheckChain();
+	if (chain != B_OK)
+		return chain;
 
 	held_parent grand;
 	memset(&grand, 0, sizeof(grand));
@@ -519,6 +525,11 @@ exfat_rename_vnode(fs_volume* _volume, fs_vnode* _fromDir, const char* fromName,
 		rw_lock_write_lock(second->Lock());
 		second->LookupCacheClear();
 	}
+	status_t chain = fromDir->CheckChain();
+	if (chain == B_OK)
+		chain = toDir->CheckChain();
+	if (chain != B_OK)
+		return unlock_pair(first, second, chain);
 
 	held_parent fromGrand;
 	held_parent toGrand;
@@ -700,6 +711,11 @@ exfat_set_file_size(Inode* inode, off_t size)
 		return B_IS_A_DIRECTORY;
 	if (size < 0)
 		return B_BAD_VALUE;
+	inode->ReadLock();
+	status_t chain = inode->CheckChain();
+	inode->ReadUnlock();
+	if (chain != B_OK)
+		return chain;
 	inode->WriteLock();
 	held_parent parent;
 	held_parent grand;
@@ -864,8 +880,15 @@ exfat_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 				&createTime);
 		note_disk(volume, status);
 		if (status == B_OK) {
+			// fill_node() took the valid length that is on the disk. Data that
+			// is still only in the file cache counts too: without this, the
+			// commit at close writes the old length and the file reads as
+			// zeros after a remount.
+			uint64 memoryValid = (uint64)inode->ValidSize();
 			adopt(inode, &node, parent.held ? parent.inode
 				: volume->RootNode());
+			if (memoryValid > (uint64)inode->ValidSize())
+				inode->SetValidLength(memoryValid);
 			if (parent.held)
 				adopt(parent.inode, &parent.node, grand.held ? grand.inode
 					: (parent.inode->ID() != 1 ? volume->RootNode() : NULL));
@@ -904,6 +927,11 @@ exfat_write(fs_volume* _volume, fs_vnode* _node, void* _cookie, off_t pos,
 		return B_NOT_ALLOWED;
 	if (pos < 0)
 		return B_BAD_VALUE;
+	inode->ReadLock();
+	status_t chain = inode->CheckChain();
+	inode->ReadUnlock();
+	if (chain != B_OK)
+		return chain;
 	inode->WriteLock();
 	if ((cookie->open_mode & O_APPEND) != 0)
 		pos = inode->Size();

@@ -23,6 +23,9 @@ public:
 	off_t		Size() const { return size; }
 	uint8		StreamFlags() const { return 1; }
 
+	// The kernel checks once that the chain does not loop.
+	status_t	CheckChain() { return B_OK; }
+
 	cluster_t	NextCluster(cluster_t cluster)
 				{
 					return chain.count(cluster) != 0
