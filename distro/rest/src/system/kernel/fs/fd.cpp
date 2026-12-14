@@ -541,6 +541,67 @@ fd_ioctl(bool kernelFD, int fd, uint32 op, void* buffer, size_t length)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	Selects \a events (SELECT_FLAG()s, B_EVENT_INVALID excluded) of the
+	descriptor for \a info, and returns the ones the descriptor's hooks took.
+	The fd_ops::fd_select_events hook takes them all at once where it is
+	implemented and does not decline; otherwise fd_select is called per event.
+*/
+static uint16
+select_fd_events(file_descriptor* descriptor, uint16 events,
+	select_info* info)
+{
+	// Events 1 to 15, as the per-event loop below has always taken them.
+	events &= SELECT_FLAG(16) - 1;
+
+	uint16 selected = 0;
+	if (descriptor->ops->fd_select_events != NULL
+		&& descriptor->ops->fd_select_events(descriptor, events,
+			(selectsync*)info, &selected) != B_UNSUPPORTED) {
+		return selected & events;
+	}
+
+	for (uint16 event = 1; event < 16; event++) {
+		if ((events & SELECT_FLAG(event)) != 0
+			&& descriptor->ops->fd_select(descriptor, event,
+				(selectsync*)info) == B_OK) {
+			selected |= SELECT_FLAG(event);
+		}
+	}
+
+	return selected;
+}
+
+
+/*!	Deselects \a events that select_fd_events() selected for \a info. */
+static void
+deselect_fd_events(file_descriptor* descriptor, uint16 events,
+	select_info* info)
+{
+	if (events == 0)
+		return;
+
+	if (descriptor->ops->fd_deselect_events != NULL
+		&& descriptor->ops->fd_deselect_events(descriptor, events,
+			(selectsync*)info) != B_UNSUPPORTED) {
+		return;
+	}
+
+	if (descriptor->ops->fd_deselect == NULL)
+		return;
+
+	for (uint16 event = 1; event < 16; event++) {
+		if ((events & SELECT_FLAG(event)) != 0) {
+			descriptor->ops->fd_deselect(descriptor, event,
+				(selectsync*)info);
+		}
+	}
+}
+
+
+// SPDX-SnippetEnd
 static void
 deselect_select_infos(file_descriptor* descriptor, select_info* infos,
 	bool putSyncObjects)
@@ -552,15 +613,12 @@ deselect_select_infos(file_descriptor* descriptor, select_info* infos,
 		select_sync* sync = info->sync;
 
 		// deselect the selected events
-		uint16 eventsToDeselect = info->selected_events & ~B_EVENT_INVALID;
-		if (descriptor->ops->fd_deselect != NULL && eventsToDeselect != 0) {
-			for (uint16 event = 1; event < 16; event++) {
-				if ((eventsToDeselect & SELECT_FLAG(event)) != 0) {
-					descriptor->ops->fd_deselect(descriptor, event,
-						(selectsync*)info);
-				}
-			}
-		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		deselect_fd_events(descriptor,
+			info->selected_events & ~B_EVENT_INVALID, info);
+		// SPDX-SnippetEnd
 
 		select_info* next = info->next;
 		notify_select_events(info, B_EVENT_INVALID);
@@ -608,25 +666,41 @@ select_fd(int32 fd, struct select_info* info, bool kernel)
 	readLocker.Unlock();
 
 	// select any events asked for
-	uint32 selectedEvents = 0;
-
-	for (uint16 event = 1; event < 16; event++) {
-		if ((eventsToSelect & SELECT_FLAG(event)) != 0
-			&& descriptor->ops->fd_select(descriptor.Get(), event,
-				(selectsync*)info) == B_OK) {
-			selectedEvents |= SELECT_FLAG(event);
-		}
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	uint16 selectedEvents = select_fd_events(descriptor.Get(),
+		eventsToSelect, info);
+	// SPDX-SnippetEnd
 	info->selected_events = selectedEvents
 		| (info->selected_events & B_EVENT_INVALID);
 
 	// Add the info to the IO context. Even if nothing has been selected -- we
 	// always support B_EVENT_INVALID.
-	WriteLocker writeLocker(context->lock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// The table is only read-locked: remove_fd() and dup2_fd(), which take
+	// the lists away, write-lock it, and select_infos_lock orders the
+	// selecting threads among themselves. A write lock here, once per
+	// descriptor and call, queued every read(), write() and get_fd() of the
+	// team's other threads behind each poll() (airos-works/haiku#227).
+	readLocker.Lock();
+	// SPDX-SnippetEnd
 	if (context->fds[fd] != descriptor.Get()) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		readLocker.Unlock();
+
+		// SPDX-SnippetEnd
 		// Someone close()d the index in the meantime. deselect() all
-		// events.
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		// events. The info is on no list, nobody else sees it.
 		info->next = NULL;
+		// SPDX-SnippetEnd
 		deselect_select_infos(descriptor.Get(), info, false);
 
 		// Release our open reference of the descriptor.
@@ -636,13 +710,19 @@ select_fd(int32 fd, struct select_info* info, bool kernel)
 
 	// The FD index hasn't changed, so we add the select info to the table.
 
-	info->next = context->select_infos[fd];
-	context->select_infos[fd] = info;
-
 	// As long as the info is in the list, we keep a reference to the sync
 	// object.
 	acquire_select_sync(info->sync);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	InterruptsSpinLocker listLocker(context->select_infos_lock);
+	info->next = context->select_infos[fd];
+	context->select_infos[fd] = info;
+	listLocker.Unlock();
+
+	// SPDX-SnippetEnd
 	// Finally release our open reference. It is safe just to decrement,
 	// since as long as the descriptor is associated with the slot,
 	// someone else still has it open.
@@ -662,7 +742,12 @@ deselect_fd(int32 fd, struct select_info* info, bool kernel)
 		// define before the context locker, so it will be destroyed after it
 
 	io_context* context = get_current_io_context(kernel);
-	WriteLocker locker(context->lock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	ReadLocker locker(context->lock);
+		// see select_fd()
+	// SPDX-SnippetEnd
 
 	descriptor.SetTo(get_fd_locked(context, fd));
 	if (!descriptor.IsSet())
@@ -670,6 +755,11 @@ deselect_fd(int32 fd, struct select_info* info, bool kernel)
 
 	// remove the info from the IO context
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	InterruptsSpinLocker listLocker(context->select_infos_lock);
+	// SPDX-SnippetEnd
 	select_info** infoLocation = &context->select_infos[fd];
 	while (*infoLocation != NULL && *infoLocation != info)
 		infoLocation = &(*infoLocation)->next;
@@ -680,18 +770,20 @@ deselect_fd(int32 fd, struct select_info* info, bool kernel)
 
 	*infoLocation = info->next;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	listLocker.Unlock();
+	// SPDX-SnippetEnd
 	locker.Unlock();
 
 	// deselect the selected events
-	uint16 eventsToDeselect = info->selected_events & ~B_EVENT_INVALID;
-	if (descriptor->ops->fd_deselect != NULL && eventsToDeselect != 0) {
-		for (uint16 event = 1; event < 16; event++) {
-			if ((eventsToDeselect & SELECT_FLAG(event)) != 0) {
-				descriptor->ops->fd_deselect(descriptor.Get(), event,
-					(selectsync*)info);
-			}
-		}
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	deselect_fd_events(descriptor.Get(),
+		info->selected_events & ~B_EVENT_INVALID, info);
+	// SPDX-SnippetEnd
 
 	put_select_sync(info->sync);
 
