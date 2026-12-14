@@ -75,6 +75,9 @@
 #   ui_probe                       modifiers() and the windows on screen
 #                                  of an application, menus included
 #                                  (GitHub #3270, #3402, #3801)
+#   spinner_click_test             one BSpinner; where its + button is
+#                                  and every value (GitHub #3698,
+#                                  scripts/spinner-click-guest.sh)
 # They link against the libraries of the last jam in the shared tree, so
 # build the image first. The programs are not part of the image; copy them
 # into a private image copy with bfs_shell.
@@ -184,5 +187,9 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/ui_probe" \
 	-I"$HAIKU/headers/private/interface" \
 	"$WIN/distro/tests/app_server/ui_probe.cpp" \
+	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -o "$OUT/spinner_click_test" \
+	-I"$HAIKU/headers/private/interface" \
+	"$WIN/distro/tests/interface/spinner_click_test.cpp" \
 	-L"$LIBS/kits" -lbe
 ls -l "$OUT"
