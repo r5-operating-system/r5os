@@ -33,15 +33,11 @@
 #include <io.h>
 
 #include "R5InstallLayout.h"
+#include "RoomSpace.h"
 #include "StorageSession.h"
 
 
 static const int64_t kMiB = 1024LL * 1024;
-static const int64_t kMapReserve = 64LL * 1024;
-	// What the installer keeps free at the end of a disk for the backup
-	// GUID partition map (DiskList.cpp, install_erased_disk_fits()).
-static const uint16_t kPartitionStyleGPT = 2;
-static const uint16_t kBusTypeUSB = 7;
 
 
 struct Plan {
@@ -149,43 +145,17 @@ read_journal(const char* path, Journal& journal)
 static int
 make_plan(StorageSession& storage, char letter, int64_t r5Wanted, Plan& plan)
 {
-	if (storage.FindPartition(letter, plan.windows) != 0
-		|| storage.GetDisk(plan.windows.diskNumber, plan.disk) != 0) {
-		fprintf(stderr, "%s\n", storage.LastError().c_str());
+	RoomSpace space;
+	std::string error;
+	if (r5_room_space(storage, letter, space, error) != 0) {
+		fprintf(stderr, "%s\n", error.c_str());
 		return 1;
 	}
-	if (plan.disk.partitionStyle != kPartitionStyleGPT) {
-		fprintf(stderr, "the disk of %c: is not a GPT disk\n", letter);
-		return 1;
-	}
-	if (plan.disk.busType == kBusTypeUSB) {
-		fprintf(stderr, "the disk of %c: is a USB disk\n", letter);
-		return 1;
-	}
-
-	std::vector<PartitionInfo> partitions;
-	if (storage.GetPartitions(plan.disk.number, partitions) != 0) {
-		fprintf(stderr, "%s\n", storage.LastError().c_str());
-		return 1;
-	}
-
-	// The space after the Windows volume: up to the next partition (often
-	// Windows' own recovery partition) or the end of the disk.
+	plan.disk = space.disk;
+	plan.windows = space.windows;
+	plan.windowsSizeMin = space.windowsSizeMin;
+	plan.spaceEnd = space.spaceEnd;
 	int64_t windowsEnd = plan.windows.offset + plan.windows.size;
-	plan.spaceEnd = r5_install_align_down(plan.disk.size - kMapReserve);
-	for (size_t i = 0; i < partitions.size(); i++) {
-		if ((int64_t)partitions[i].offset >= windowsEnd) {
-			plan.spaceEnd = r5_install_align_down(partitions[i].offset);
-			break;
-		}
-	}
-
-	uint64_t sizeMax;
-	if (storage.GetSupportedSize(plan.windows, plan.windowsSizeMin, sizeMax)
-			!= 0) {
-		fprintf(stderr, "%s\n", storage.LastError().c_str());
-		return 1;
-	}
 
 	// Free space already there is used first; Windows only gives the rest.
 	int64_t needed = r5_install_align_up(r5Wanted) + R5_RECOVERY_PARTITION_SIZE;
@@ -194,12 +164,8 @@ make_plan(StorageSession& storage, char letter, int64_t r5Wanted, Plan& plan)
 		int64_t newEnd = plan.spaceEnd - needed;
 		plan.windowsNewSize = newEnd - (int64_t)plan.windows.offset;
 		if (plan.windowsNewSize < (int64_t)plan.windowsSizeMin) {
-			int64_t smallestEnd = r5_install_align_up(plan.windows.offset
-				+ plan.windowsSizeMin);
-			int64_t most = r5_install_room_next_to_recovery(smallestEnd,
-				plan.spaceEnd - smallestEnd);
 			fprintf(stderr, "Windows can give R5 at most %lld MiB; %lld MiB "
-				"were asked for\n", (long long)(most > 0 ? most / kMiB : 0),
+				"were asked for\n", (long long)(r5_room_most(space) / kMiB),
 				(long long)(r5Wanted / kMiB));
 			return 1;
 		}

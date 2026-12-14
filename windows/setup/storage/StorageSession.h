@@ -36,7 +36,18 @@ struct DiskInfo {
 	uint16_t	partitionStyle;		// 1 MBR, 2 GPT
 	uint16_t	busType;			// 7 USB
 	uint32_t	logicalSectorSize;
+	uint16_t	healthStatus;		// 0 healthy, 1 warning, 2 unhealthy
 	std::string	path;
+};
+
+
+/*!	Win32_EncryptableVolume: BitLocker and device encryption. */
+struct EncryptableVolume {
+	std::string	deviceID;			// "\\?\Volume{...}\"
+	std::string	driveLetter;		// "C:", or empty
+	uint32_t	protectionStatus;	// 0 off, 1 on, 2 unknown
+	uint32_t	conversionStatus;	// 0 fully decrypted
+	uint32_t	encryptionPercentage;
 };
 
 
@@ -51,7 +62,11 @@ struct DiskInfo {
 */
 class StorageSession {
 public:
-								StorageSession();
+	// BitLocker's namespace; Windows without BitLocker does not have it.
+	static const wchar_t* const kEncryptionNamespace;
+
+								StorageSession(
+									const wchar_t* space = NULL);
 								~StorageSession();
 
 			int					InitCheck() const { return fInitStatus; }
@@ -73,6 +88,15 @@ public:
 									const char* gptType);
 			int					DeletePartition(
 									const PartitionInfo& partition);
+
+			// MSFT_Volume.Repair with Scan: Windows' online chkdsk, which
+			// only reads. \a _output is its Output, 0 when no errors.
+			int					ScanVolume(char driveLetter,
+									uint32_t& _output);
+
+			// Only on a session of kEncryptionNamespace.
+			int					GetEncryptableVolumes(
+									std::vector<EncryptableVolume>& volumes);
 
 private:
 			int					_Query(const wchar_t* query,

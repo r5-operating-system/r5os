@@ -48,6 +48,12 @@
 	"(docs/design/INSTALLER.md, section 16).\n"
 #define R5_RECOVERY_MARKER_TEXT			"R5 Operating System recovery partition\n"
 
+/*!	The installer's EFI partition (kEFISize) and smallest R5
+	(install_minimum_floor()) in DiskList.cpp.
+*/
+#define R5_INSTALL_EFI_SIZE				(256LL * 1024 * 1024)
+#define R5_INSTALL_MINIMUM_FLOOR		(4LL * 1024 * 1024 * 1024)
+
 /*!	Every partition starts and ends on 1 MiB. */
 static const int64_t kR5InstallAlignment = 1024LL * 1024;
 
@@ -99,6 +105,22 @@ r5_install_place_next_to_recovery(int64_t offset, int64_t size,
 	recoveryOffset = r5_install_align_up(r5Offset + r5Size);
 	recoverySize = end - recoveryOffset;
 	return true;
+}
+
+
+/*!	The smallest R5 partition next to Windows, which has its own EFI
+	partition: the installer's rule (DiskList.cpp, the medium's used bytes
+	plus a fifth for the first start plus the EFI partition, at least
+	R5_INSTALL_MINIMUM_FLOOR) without the EFI partition, as
+	install_erased_disk_needed() leaves it out of R5's partition.
+*/
+static inline int64_t
+r5_install_minimum_next_to_windows(int64_t mediumUsed)
+{
+	int64_t needed = mediumUsed + mediumUsed / 5 + R5_INSTALL_EFI_SIZE;
+	if (needed < R5_INSTALL_MINIMUM_FLOOR)
+		needed = R5_INSTALL_MINIMUM_FLOOR;
+	return needed - R5_INSTALL_EFI_SIZE;
 }
 
 

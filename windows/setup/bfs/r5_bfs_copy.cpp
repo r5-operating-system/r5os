@@ -54,6 +54,7 @@
 #include "fssh_errors.h"
 #include "fssh_fcntl.h"
 #include "fssh_fs_attr.h"
+#include "fssh_fs_info.h"
 #include "fssh_fs_volume.h"
 #include "fssh_module.h"
 #include "fssh_node_monitor.h"
@@ -1663,6 +1664,31 @@ main(int argc, const char* const* argv)
 	// and the finish. The password comes on standard input, never on the
 	// command line.
 	const char* program = argv[0];
+	if (argc == 3 && strcmp(argv[1], "--used") == 0) {
+		// What the medium uses, for r5-check's room check: the installer's
+		// "Capacity() - FreeBytes()" of the volume it runs from.
+		const char* source = argv[2];
+		if (init_kernel() != FSSH_B_OK)
+			return 1;
+		int64_t start;
+		int64_t end;
+		find_bfs_partition(source, start, end);
+		if (end > start)
+			add_file_restriction(source, start, end);
+		fssh_dev_t device = mount(kSourceMount, source, true);
+		if (device < 0)
+			return 1;
+		struct fssh_fs_info info;
+		fssh_status_t error = _kern_read_fs_info(device, &info);
+		_kern_unmount(kSourceMount, 0);
+		if (error != FSSH_B_OK) {
+			fprintf(stderr, "%s: %s\n", source, fssh_strerror(error));
+			return 1;
+		}
+		printf("R5_MEDIUM_USED=%lld\n", (long long)((info.total_blocks
+			- info.free_blocks) * info.block_size));
+		return 0;
+	}
 	if (argc > 1 && strcmp(argv[1], "--recovery") == 0) {
 		sInstall.active = true;
 		sInstall.recovery = true;

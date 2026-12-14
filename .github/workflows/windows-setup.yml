@@ -80,6 +80,7 @@ jobs:
           test -f build/r5-room.exe
           test -f build/r5-start.exe
           test -f build/r5-locale.exe
+          test -f build/r5-check.exe
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -90,6 +91,7 @@ jobs:
             build/r5-room.exe
             build/r5-start.exe
             build/r5-locale.exe
+            build/r5-check.exe
             build.log
           if-no-files-found: ignore
 
@@ -283,6 +285,30 @@ jobs:
           @((Get-FileHash "$($win.DriveLetter):\test.bin").Hash,
             (Get-FileHash "$($tail.DriveLetter):\test.bin").Hash) |
             Out-File room-hashes.txt
+
+      - name: The checks before anything is written
+        env:
+          MSYS2_ARG_CONV_EXCL: "*"
+        run: |
+          set -o pipefail
+          ./build/r5-bfs-copy.exe --used release/r5-os-anyboot-x86_64.iso \
+            | tr -d '\r' | tee used.out
+          USED=$(grep '^R5_MEDIUM_USED=' used.out | cut -d= -f2-)
+          test -n "$USED"
+          # The runner itself: whatever it is, every check answers.
+          ./build/r5-check.exe C "$USED" | tr -d '\r' | tee check-c.out
+          test "$(grep -c '^CHECK ' check-c.out)" -eq 9
+          # The Windows-like disk: GPT, internal, an EFI partition, room.
+          set +e
+          ./build/r5-check.exe "$ROOM_WIN" "$USED" | tr -d '\r' \
+            | tee check-room.out
+          set -e
+          test "$(grep -c '^CHECK ' check-room.out)" -eq 9
+          for name in disk bitlocker health space; do
+            grep -q "^CHECK $name ok " check-room.out \
+              || { echo "check $name did not pass"; exit 1; }
+          done
+          echo "The checks answer; the test disk passes disk, BitLocker, health and room."
 
       - name: Make room and the two partitions, install R5 and fill recovery
         env:
