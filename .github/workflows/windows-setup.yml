@@ -422,6 +422,34 @@ jobs:
           }
           "The variables are as before."
 
+          # The uninstall's part without a journal: loader and entry again,
+          # an R5BootMenu, then "remove" finds them on its own.
+          ./build/r5-start.exe loader release/r5-os-anyboot-x86_64.iso `
+            $env:ROOM_WIN $startJournal
+          if ($LASTEXITCODE -ne 0) { throw "loader failed (2)" }
+          ./build/r5-start.exe entry $env:ROOM_WIN $startJournal `
+            --variables vars
+          if ($LASTEXITCODE -ne 0) { throw "entry failed (2)" }
+          [IO.File]::WriteAllBytes("vars/R5BootMenu", [byte[]](0x52, 0x35, 0x42, 0x4d))
+          ./build/r5-start.exe remove $env:ROOM_WIN --variables vars
+          if ($LASTEXITCODE -ne 0) { throw "remove failed" }
+          if ((([IO.File]::ReadAllBytes("vars/BootOrder")) -join ",") -ne "0,0") {
+            throw "BootOrder still lists R5"
+          }
+          foreach ($name in @("Boot0001", "BootNext", "R5BootMenu")) {
+            if (Test-Path "vars/$name") { throw "$name is still there" }
+          }
+          if (-not (Test-Path vars/Boot0000)) { throw "Windows' entry is gone" }
+          $espVolume = ($esp.AccessPaths | Where-Object { $_ -like "\\?\Volume*" })
+          if ([IO.Directory]::Exists("$($espVolume)EFI\R5")) {
+            throw "EFI\R5 is still there"
+          }
+          if (-not [IO.Directory]::Exists("$($espVolume)EFI\Microsoft")) {
+            throw "EFI\Microsoft is gone"
+          }
+          Remove-Item $startJournal -ErrorAction SilentlyContinue
+          "Remove: R5's entry, BootNext, R5BootMenu and EFI\R5 gone; Windows' entry and EFI\Microsoft kept."
+
       - name: Windows' volumes are unchanged, then undo
         shell: pwsh
         run: |
@@ -476,6 +504,29 @@ jobs:
           if ((Test-Path $folder) -or ((./build/r5-state.exe show) -contains
               "R5_STATE_RESUME=yes")) {
             throw "the journal or the RunOnce entry is still there"
+          }
+
+          # The uninstall without a journal: the two partitions again, R5
+          # in Installed apps, then remove finds the pair, C: grows back.
+          ./build/r5-room.exe make $env:ROOM_WIN 4096 room2.journal
+          if ($LASTEXITCODE -ne 0) { throw "make (2) failed" }
+          Remove-Item room2.journal
+          ./build/r5-state.exe register build/r5-check.exe 10737418240
+          if ($LASTEXITCODE -ne 0) { throw "register failed" }
+          $entry = Get-ItemProperty `
+            "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\R5OperatingSystem"
+          "$($entry.DisplayName) / $($entry.Publisher) / $($entry.EstimatedSize) KiB / $($entry.UninstallString)"
+          if ($entry.DisplayName -ne "R5 Operating System" -or
+              -not (Test-Path "$env:ProgramFiles\R5 Setup\R5Setup.exe")) {
+            throw "the uninstall entry or the copy is wrong"
+          }
+          ./build/r5-room.exe remove $env:ROOM_WIN
+          if ($LASTEXITCODE -ne 0) { throw "remove failed" }
+          ./build/r5-state.exe unregister
+          if ($LASTEXITCODE -ne 0) { throw "unregister failed" }
+          if ((Test-Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\R5OperatingSystem") -or
+              (Test-Path "$env:ProgramFiles\R5 Setup")) {
+            throw "the uninstall entry or R5 Setup's folder is still there"
           }
           Get-Partition -DiskNumber $env:ROOM_DISK_NUMBER |
             Select-Object PartitionNumber, Offset, Size, GptType |

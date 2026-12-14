@@ -14,11 +14,18 @@
 	r5-room plan <drive letter> <R5 size in MiB>
 	r5-room make <drive letter> <R5 size in MiB> <journal file>
 	r5-room undo <journal file>
+	r5-room remove <drive letter>
 
 	"make" writes the journal before each change, so "undo" (and a failed
 	"make", which undoes at once) knows what was made. Undo deletes only a
 	partition at the offset the journal names that has R5's or the
 	recovery partition's type, then gives the Windows volume its old size.
+
+	"remove" is the uninstall's step 4 and 5 (section 7) without a journal:
+	on the disk of the Windows volume, every R5 partition that the recovery
+	partition directly follows (the pair R5 Setup and the installer make;
+	a BFS partition alone, another Haiku say, stays), then the Windows
+	volume grows back when the freed space follows it directly.
 */
 
 
@@ -348,12 +355,82 @@ make(StorageSession& storage, const Plan& plan, const char* journalPath)
 }
 
 
+static int
+remove_r5(StorageSession& storage, char letter)
+{
+	RoomSpace space;
+	std::string error;
+	if (r5_room_space(storage, letter, space, error) != 0) {
+		fprintf(stderr, "%s\n", error.c_str());
+		return 1;
+	}
+	int64_t windowsEnd = space.windows.offset + space.windows.size;
+	bool followsWindows = false;
+	int pairs = 0;
+	int result = 0;
+	for (size_t i = 0; i + 1 < space.partitions.size(); i++) {
+		const PartitionInfo& r5 = space.partitions[i];
+		const PartitionInfo& recovery = space.partitions[i + 1];
+		if (r5.diskNumber != space.disk.number
+			|| r5.gptType != R5_BFS_PARTITION_GUID_STRING
+			|| recovery.gptType != R5_RECOVERY_PARTITION_GUID_STRING
+			|| recovery.offset < r5.offset + r5.size) {
+			continue;
+		}
+		bool first = true;
+		for (size_t j = 0; j < space.partitions.size(); j++) {
+			if ((int64_t)space.partitions[j].offset >= windowsEnd
+				&& space.partitions[j].offset < r5.offset) {
+				first = false;
+			}
+		}
+		if (storage.DeletePartition(recovery) != 0
+			|| storage.DeletePartition(r5) != 0) {
+			fprintf(stderr, "%s\n", storage.LastError().c_str());
+			result = 1;
+			break;
+		}
+		pairs++;
+		if (first && (int64_t)r5.offset >= windowsEnd)
+			followsWindows = true;
+		printf("Removed R5's partition at %llu and the recovery partition at "
+			"%llu\n", (unsigned long long)r5.offset,
+			(unsigned long long)recovery.offset);
+		i++;
+	}
+	if (result == 0 && pairs == 0)
+		printf("No R5 partitions on the disk of %c:\n", letter);
+
+	if (result == 0 && followsWindows) {
+		PartitionInfo windows;
+		uint64_t sizeMin;
+		uint64_t sizeMax;
+		if (storage.FindPartition(letter, windows) != 0
+			|| storage.GetSupportedSize(windows, sizeMin, sizeMax) != 0
+			|| (sizeMax > windows.size
+				&& storage.Resize(windows, sizeMax) != 0)) {
+			fprintf(stderr, "the Windows volume did not grow back: %s\n",
+				storage.LastError().c_str());
+			return 1;
+		}
+		printf("Windows volume %c: %llu bytes\n", letter,
+			(unsigned long long)(sizeMax > windows.size ? sizeMax
+				: windows.size));
+	} else if (result == 0 && pairs > 0) {
+		printf("The space is not right after %c:; it stays free (Disk "
+			"Management can add it)\n", letter);
+	}
+	return result;
+}
+
+
 static void
 usage(const char* name)
 {
 	fprintf(stderr, "Usage: %s plan <drive letter> <R5 size in MiB>\n"
 		"       %s make <drive letter> <R5 size in MiB> <journal file>\n"
-		"       %s undo <journal file>\n", name, name, name);
+		"       %s undo <journal file>\n"
+		"       %s remove <drive letter>\n", name, name, name, name);
 }
 
 
@@ -375,6 +452,17 @@ main(int argc, char** argv)
 	const char* command = argv[1];
 	if (strcmp(command, "undo") == 0 && argc == 3)
 		return undo(storage, argv[2]);
+
+	if (strcmp(command, "remove") == 0 && argc == 3) {
+		char letter = argv[2][0];
+		if (letter >= 'a' && letter <= 'z')
+			letter = letter - 'a' + 'A';
+		if (letter < 'A' || letter > 'Z') {
+			usage(argv[0]);
+			return 2;
+		}
+		return remove_r5(storage, letter);
+	}
 
 	bool doMake = strcmp(command, "make") == 0 && argc == 5;
 	if (!doMake && !(strcmp(command, "plan") == 0 && argc == 4)) {

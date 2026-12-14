@@ -13,6 +13,8 @@
 	r5-state show
 	r5-state resume		(RunOnce started R5 Setup: the entry back)
 	r5-state done
+	r5-state register <R5 Setup program> <bytes of the two partitions>
+	r5-state unregister
 */
 
 
@@ -21,6 +23,7 @@
 #include <string.h>
 
 #include "SetupState.h"
+#include "UninstallEntry.h"
 
 
 int
@@ -28,8 +31,28 @@ main(int argc, char** argv)
 {
 	if (argc < 2) {
 		fprintf(stderr, "Usage: %s begin <command> | step <n> | show | "
-			"resume | done\n", argv[0]);
+			"resume | done | register <program> <bytes> | unregister\n", argv[0]);
 		return 2;
+	}
+	if (strcmp(argv[1], "register") == 0 && argc == 4) {
+		std::string error;
+		if (r5_uninstall_register(argv[2], strtoull(argv[3], NULL, 10),
+				error) != 0) {
+			fprintf(stderr, "%s\n", error.c_str());
+			return 1;
+		}
+		printf("R5 is in Installed apps; R5 Setup is %s\n",
+			r5_uninstall_program().c_str());
+		return 0;
+	}
+	if (strcmp(argv[1], "unregister") == 0 && argc == 2) {
+		std::string error;
+		if (r5_uninstall_unregister(error) != 0) {
+			fprintf(stderr, "%s\n", error.c_str());
+			return 1;
+		}
+		printf("R5 is no longer in Installed apps\n");
+		return 0;
 	}
 	SetupState state;
 	if (state.InitCheck() < 0) {
@@ -53,6 +76,8 @@ main(int argc, char** argv)
 		printf("R5_ROOM_JOURNAL=%s\n", SetupState::RoomJournal().c_str());
 		printf("R5_START_JOURNAL=%s\n", SetupState::StartJournal().c_str());
 		printf("R5_STATE_RESUME=%s\n", state.HasResume() ? "yes" : "no");
+		printf("R5_UNINSTALL_ENTRY=%s\n",
+			r5_uninstall_registered() ? "yes" : "no");
 	} else if (strcmp(argv[1], "resume") == 0 && argc == 2) {
 		if (state.InitCheck() != 0) {
 			printf("No install in the journal\n");
@@ -65,7 +90,7 @@ main(int argc, char** argv)
 			printf("Journal and RunOnce entry removed\n");
 	} else {
 		fprintf(stderr, "Usage: %s begin <command> | step <n> | show | "
-			"resume | done\n", argv[0]);
+			"resume | done | register <program> <bytes> | unregister\n", argv[0]);
 		return 2;
 	}
 	if (status != 0) {

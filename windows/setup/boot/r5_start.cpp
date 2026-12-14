@@ -43,6 +43,14 @@
 
 
 static const wchar_t* kGlobalGuid = R5_EFI_GLOBAL_GUID_W;
+// R5_VENDOR_GUID_INIT of distro/kernel/headers/private/drivers/
+// r5_boot_try.h, under which the boot loader reads R5BootMenu
+// (r5_boot_menu.h).
+static const wchar_t* kR5VendorGuid = L"{83004FC5-24E6-4807-A24B-1F64EA99FEE0}";
+static const char* kBootMenuName = "R5BootMenu";
+// The numbers searched for R5's entries besides those in BootOrder:
+// r5-start and the installer take the lowest free number.
+static const uint32_t kOptionSearchEnd = 0x100;
 static const DWORD kBootVariableAttributes = 0x7;
 	// non-volatile, boot service, runtime
 
@@ -186,8 +194,10 @@ public:
 
 	bool InFirmware() const { return fFolder.empty(); }
 
-	//! 0, 1 when it does not exist, -1 on an error.
-	int Get(const std::string& name, R5Bytes& value, DWORD* _error = NULL)
+	//! 0, 1 when it does not exist, -1 on an error. \a guid NULL is
+	//! EFI_GLOBAL_VARIABLE.
+	int Get(const std::string& name, R5Bytes& value, DWORD* _error = NULL,
+		const wchar_t* guid = NULL)
 	{
 		value.clear();
 		if (!InFirmware()) {
@@ -203,7 +213,7 @@ public:
 		uint8_t buffer[R5_EFI_MAX_OPTION];
 		std::wstring wideName(name.begin(), name.end());
 		DWORD size = GetFirmwareEnvironmentVariableExW(wideName.c_str(),
-			kGlobalGuid, buffer, sizeof(buffer), NULL);
+			guid != NULL ? guid : kGlobalGuid, buffer, sizeof(buffer), NULL);
 		if (size == 0) {
 			DWORD error = GetLastError();
 			if (_error != NULL)
@@ -215,7 +225,8 @@ public:
 	}
 
 	//! \a value NULL deletes.
-	bool Set(const std::string& name, const R5Bytes* value)
+	bool Set(const std::string& name, const R5Bytes* value,
+		const wchar_t* guid = NULL)
 	{
 		if (!InFirmware()) {
 			std::string path = fFolder + "\\" + name;
@@ -232,7 +243,7 @@ public:
 		}
 		std::wstring wideName(name.begin(), name.end());
 		return SetFirmwareEnvironmentVariableExW(wideName.c_str(),
-			kGlobalGuid, value != NULL && !value->empty()
+			guid != NULL ? guid : kGlobalGuid, value != NULL && !value->empty()
 				? (void*)&(*value)[0] : NULL,
 			value != NULL ? (DWORD)value->size() : 0,
 			kBootVariableAttributes) != 0;
@@ -939,6 +950,134 @@ undo(const char* journalPath, Variables& variables)
 }
 
 
+/*!	Uninstall, steps 2 and 3 (docs/design/WINDOWS-SETUP.md, section 7),
+	without a journal: every start entry that starts R5's loader on this
+	EFI partition with R5's description (R5 Setup's or the stick
+	installer's), taken out of BootOrder and BootNext; R5BootMenu; and the
+	folder EFI\R5. EFI\Microsoft and EFI\BOOT are not touched.
+*/
+static int
+remove_r5(StorageSession& storage, char letter, Variables& variables)
+{
+	if (variables.InFirmware() && !r5_firmware_enable_privilege()) {
+		fprintf(stderr, "no privilege for the firmware's variables\n");
+		return 1;
+	}
+	Esp esp;
+	if (find_esp(storage, letter, esp) != 0)
+		return 1;
+	uint8_t node[R5_EFI_HARD_DRIVE_NODE_SIZE];
+	R5Bytes option;
+	if (hard_drive_node(esp, node) != 0
+		|| !r5_efi_build_load_option(node, R5_EFI_LOADER_PATH_X64,
+			R5_EFI_DESCRIPTION, option)) {
+		return 1;
+	}
+	size_t ourOffset;
+	size_t ourSize;
+	r5_efi_option_path_list(option, ourOffset, ourSize);
+
+	R5Bytes orderBytes;
+	std::vector<uint16_t> order;
+	if (variables.Get("BootOrder", orderBytes) < 0
+		|| (!orderBytes.empty()
+			&& !r5_efi_order_from_bytes(orderBytes, order))) {
+		fprintf(stderr, "the firmware's BootOrder cannot be read\n");
+		return 1;
+	}
+	std::vector<uint16_t> candidates = order;
+	for (uint32_t number = 0; number < kOptionSearchEnd; number++)
+		candidates.push_back((uint16_t)number);
+
+	std::vector<uint16_t> removed;
+	int result = 0;
+	for (size_t i = 0; i < candidates.size(); i++) {
+		uint16_t number = candidates[i];
+		bool seen = false;
+		for (size_t j = 0; j < removed.size(); j++)
+			seen = seen || removed[j] == number;
+		R5Bytes value;
+		size_t offset;
+		size_t size;
+		if (seen || variables.Get(r5_efi_option_name(number), value) != 0
+			|| !r5_efi_option_path_list(value, offset, size)
+			|| size != ourSize
+			|| memcmp(&value[offset], &option[ourOffset], size) != 0
+			|| !r5_efi_same_description(value, option)) {
+			continue;
+		}
+		if (!variables.Set(r5_efi_option_name(number), NULL)) {
+			result = 1;
+			continue;
+		}
+		removed.push_back(number);
+		printf("Start entry %s removed\n",
+			r5_efi_option_name(number).c_str());
+	}
+
+	std::vector<uint16_t> kept;
+	for (size_t i = 0; i < order.size(); i++) {
+		bool ours = false;
+		for (size_t j = 0; j < removed.size(); j++)
+			ours = ours || removed[j] == order[i];
+		if (!ours)
+			kept.push_back(order[i]);
+	}
+	if (kept.size() != order.size()) {
+		R5Bytes keptBytes;
+		if (!r5_efi_order_to_bytes(kept, keptBytes)
+			|| !variables.Set("BootOrder", &keptBytes)) {
+			result = 1;
+		}
+	}
+	R5Bytes next;
+	if (variables.Get("BootNext", next) == 0 && next.size() == 2) {
+		uint16_t number = next[0] | (next[1] << 8);
+		for (size_t j = 0; j < removed.size(); j++) {
+			if (removed[j] == number && !variables.Set("BootNext", NULL))
+				result = 1;
+		}
+	}
+	R5Bytes menu;
+	if (variables.Get(kBootMenuName, menu, NULL, kR5VendorGuid) == 0) {
+		if (variables.Set(kBootMenuName, NULL, kR5VendorGuid))
+			printf("%s removed\n", kBootMenuName);
+		else
+			result = 1;
+	}
+
+	// EFI\R5 and what is in it: the loader, the one kept from before, a
+	// half-written one. A folder inside is not R5's and stops the removal.
+	std::string folder = esp.volume + "EFI\\" R5_EFI_LOADER_FOLDER;
+	WIN32_FIND_DATAA entry;
+	HANDLE find = FindFirstFileA((folder + "\\*").c_str(), &entry);
+	if (find != INVALID_HANDLE_VALUE) {
+		do {
+			if (strcmp(entry.cFileName, ".") == 0
+				|| strcmp(entry.cFileName, "..") == 0) {
+				continue;
+			}
+			std::string path = folder + "\\" + entry.cFileName;
+			if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0
+				|| !DeleteFileA(path.c_str())) {
+				fprintf(stderr, "%s was not removed\n", path.c_str());
+				result = 1;
+			}
+		} while (FindNextFileA(find, &entry));
+		FindClose(find);
+		if (!RemoveDirectoryA(folder.c_str()))
+			result = 1;
+		else
+			printf("%s removed\n", folder.c_str());
+	}
+	if (result == 0) {
+		printf("R5's start entries (%zu) and loader removed\n",
+			removed.size());
+	}
+	return result;
+}
+
+
 static int
 show_firmware()
 {
@@ -968,7 +1107,8 @@ usage(const char* name)
 	fprintf(stderr, "Usage: %s loader <R5 image> <drive letter> <journal>\n"
 		"       %s entry <drive letter> <journal> [--variables <folder>]\n"
 		"       %s undo <journal> [--variables <folder>]\n"
-		"       %s firmware\n", name, name, name, name);
+		"       %s remove <drive letter> [--variables <folder>]\n"
+		"       %s firmware\n", name, name, name, name, name);
 }
 
 
@@ -1017,6 +1157,15 @@ main(int argc, char** argv)
 			return 2;
 		}
 		return write_loader(storage, argv[2], letter, argv[4]);
+	}
+	if (strcmp(command, "remove") == 0 && argc == 3) {
+		char letter = drive_letter(argv[2]);
+		if (letter == 0) {
+			usage(argv[0]);
+			return 2;
+		}
+		Variables variables(folder);
+		return remove_r5(storage, letter, variables);
 	}
 	if (strcmp(command, "entry") == 0 && argc == 4) {
 		char letter = drive_letter(argv[2]);
