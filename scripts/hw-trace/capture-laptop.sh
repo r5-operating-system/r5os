@@ -9,7 +9,7 @@
 # docs/HARDWARE-BRINGUP.md.
 #
 # The same command on every laptop. Boot the stick from make-laptop-stick.sh
-# with "copytoram" on the kernel line, then:
+# with "copytoram log_buf_len=16M" on the kernel line, then:
 #   mount -L R5TRACE /mnt && bash /mnt/laptop.sh
 # Optional words: notouch, nokeys, noaudio, nobt, nosleep, noxhci skip that
 # step; "only audio sleep" runs only the steps named (and the inventory).
@@ -53,6 +53,10 @@ if grep -qw copytoram /proc/cmdline || [ -d /run/archiso/copytoram ]; then
 	COPYTORAM=yes
 fi
 echo "copytoram: $COPYTORAM"
+# A sleep writes more than the default log buffer holds while user space is
+# frozen and cannot read it.
+grep -qw 'log_buf_len=[0-9]*[MG]' /proc/cmdline \
+	|| echo "WARNING: no log_buf_len=16M on the kernel line; sleep messages may be lost"
 
 # Tools to /tmp: the stick is unmounted during most steps.
 if ! mountpoint -q /mnt; then
@@ -254,7 +258,8 @@ modprobe msr 2> /dev/null
 echo on > /proc/sys/kernel/printk_devkmsg
 dmesg -n 3
 
-cat /dev/kmsg > "$RAW/kmsg.txt" &
+# Not cat: it stops at the first overrun (EPIPE).
+$TOOLS kmsg "$RAW/kmsg.txt" &
 KMSG=$!
 sleep 1
 
@@ -711,6 +716,16 @@ else
 		ev_on i2c/$e "$filter"
 	done
 	wifi=$(basename "$(dirname "$(ls -d /sys/class/net/*/wireless 2>/dev/null | head -1)")" 2>/dev/null)
+	# iwd removes the network interface and stopping it does not bring one
+	# back (14 Dec 2026): only phyN is left. Make one without iwd.
+	phy=$(ls /sys/class/ieee80211 2>/dev/null | head -1)
+	if [ -z "$wifi" ] || [ "$wifi" = . ]; then
+		wifi=""
+		if [ -n "$phy" ] && iw phy "$phy" interface add r5wlan type managed; then
+			wifi=r5wlan
+		fi
+	fi
+	echo "Wi-Fi: phy ${phy:-none}, interface ${wifi:-none}" >> "$OUT/sleep/wifi.txt"
 	wifi_check() {
 		[ -n "$wifi" ] || return 0
 		ip link set "$wifi" up 2>/dev/null
