@@ -106,7 +106,7 @@ static const ScreenInfo kScreens[SCREEN_COUNT] = {
 		false },
 	{ L"Create your account", 2, L"Cancel", L"Back", L"Next", false },
 	{ L"Check and install", 3, L"Cancel", L"Back", L"Install", false },
-	{ L"Installing R5 Operating System", 4, L"Stop", NULL, L"Next", false },
+	{ L"Installing R5 Operating System", 4, L"Stop", NULL, NULL, false },
 	{ L"R5 couldn’t be installed", 4, L"Save log", NULL, L"Try again",
 		false },
 	{ L"R5 Operating System is installed", 5, L"Restart later", NULL,
