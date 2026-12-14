@@ -9,7 +9,7 @@
 # The formatter is haiku-format by Owen Pan and contributors
 # (https://github.com/owenca/haiku-format, Apache-2.0): a patch on LLVM's
 # clang-format with the Haiku style. It has no prebuilt Linux binary, so the
-# first run builds it from the pinned commit below (about 15 minutes) and
+# first run builds it from the pinned commit below (about 16 minutes) and
 # keeps it in the Actions cache; later runs take seconds. It is only run
 # here, never shipped in R5.
 #
@@ -62,9 +62,11 @@ jobs:
           git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null && exit 0
           git fetch --no-tags --filter=blob:none --unshallow origin "$BASE_SHA" "$HEAD_SHA"
 
+      # restore and save apart, so a built formatter is kept even when the
+      # check after it fails.
       - name: Restore haiku-format from the cache
         id: cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/haiku-format
           key: haiku-format-${{ env.HAIKU_FORMAT_COMMIT }}-ubuntu-24.04
@@ -104,6 +106,13 @@ jobs:
           strip ~/haiku-format/haiku-format
           cp clang/tools/clang-format/git-clang-format ~/haiku-format/
           chmod +x ~/haiku-format/*
+
+      - name: Save haiku-format to the cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/haiku-format
+          key: haiku-format-${{ env.HAIKU_FORMAT_COMMIT }}-ubuntu-24.04
 
       - name: Run scripts/check-format.py
         env:
