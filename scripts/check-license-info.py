@@ -93,6 +93,7 @@ SECTIONS = {
     "SMB file system": ["air/OS", "SMB client library"],
     "CPU topology, scheduler and deep idle": ["air/OS", "Haiku"],
     "Wi-Fi, Bluetooth and the Wi-Fi Kit": ["air/OS", "Haiku"],
+    "Network fixes from air/OS": ["air/OS", "Haiku"],
     "Game controllers": ["Game controllers", "RenkuOS"],
     "Device Manager": ["Hardware ID lists", "Haiku"],
     "Power service": ["air/OS", "Haiku"],
