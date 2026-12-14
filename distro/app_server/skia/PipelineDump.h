@@ -38,6 +38,7 @@ void				SetDevice(const VkPhysicalDeviceProperties& properties,
 void				Write(uint32 count, const VkGraphicsPipelineCreateInfo* infos,
 						bigtime_t wall, bigtime_t cpu, bigtime_t kernel);
 
+
 }	// namespace PipelineDump
 
 
