@@ -200,6 +200,19 @@ packagefs_lookup(fs_volume* fsVolume, fs_vnode* fsDir, const char* entryName,
 
 	// resolve normal entries -- look up the node
 	DirectoryReadLocker dirLocker(dir);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (dir->IsStub()) {
+		// add the directory's contents first
+		dirLocker.Unlock();
+		status_t error = volume->LoadStub(dir);
+		if (error != B_OK)
+			RETURN_ERROR(error);
+		dirLocker.Lock();
+	}
+
+	// SPDX-SnippetEnd
 	String entryNameString;
 	Node* child = dir->FindChild(StringKey(entryName));
 	if (child == NULL)
@@ -615,6 +628,20 @@ packagefs_open_dir(fs_volume* fsVolume, fs_vnode* fsNode, void** _cookie)
 	status_t error = check_access(dir, R_OK);
 	if (error != B_OK)
 		return error;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// add the directory's contents first, if it is a stub
+	DirectoryReadLocker dirReadLocker(dir);
+	bool isStub = dir->IsStub();
+	dirReadLocker.Unlock();
+	if (isStub) {
+		error = volume->LoadStub(dir);
+		if (error != B_OK)
+			RETURN_ERROR(error);
+	}
+	// SPDX-SnippetEnd
 
 	// create a cookie
 	DirectoryWriteLocker dirLocker(dir);
