@@ -295,13 +295,18 @@ jobs:
             | tr -d '\r' | tee used.out
           USED=$(grep '^R5_MEDIUM_USED=' used.out | cut -d= -f2-)
           test -n "$USED"
-          # The runner itself: whatever it is, every check answers.
+          # The runner itself: whatever it is, every check answers (a stop
+          # is allowed here, its C: has no room after it).
+          set +e
           ./build/r5-check.exe C "$USED" | tr -d '\r' | tee check-c.out
+          test ${PIPESTATUS[0]} -le 1 || exit 1
+          set -e
           test "$(grep -c '^CHECK ' check-c.out)" -eq 9
           # The Windows-like disk: GPT, internal, an EFI partition, room.
           set +e
           ./build/r5-check.exe "$ROOM_WIN" "$USED" | tr -d '\r' \
             | tee check-room.out
+          test ${PIPESTATUS[0]} -le 1 || exit 1
           set -e
           test "$(grep -c '^CHECK ' check-room.out)" -eq 9
           for name in disk bitlocker health space; do
