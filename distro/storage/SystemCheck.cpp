@@ -1221,6 +1221,46 @@ r5_is_windows_volume(const BPartition* partition)
 }
 
 
+bool
+r5_is_haiku_loader(const char* path)
+{
+	// Moved here from the installer's DiskList.cpp on 14 Dec 2026, so the
+	// update service checks with the same rule.
+	static const char kMark[] = "Haiku Boot Loader";
+	const size_t markLength = sizeof(kMark) - 1;
+	if (path == NULL)
+		return false;
+	BFile file(path, B_READ_ONLY);
+	if (file.InitCheck() != B_OK)
+		return false;
+	// Read in blocks; the last bytes of a block stay in front of the next,
+	// so a mark across two blocks is found too. The block is on the heap:
+	// the Installer also calls this on its window thread.
+	const size_t bufferSize = 64 * 1024;
+	char* buffer = new(std::nothrow) char[bufferSize];
+	if (buffer == NULL)
+		return false;
+	bool found = false;
+	size_t kept = 0;
+	while (!found) {
+		ssize_t bytesRead = file.Read(buffer + kept, bufferSize - kept);
+		if (bytesRead <= 0)
+			break;
+		size_t length = kept + bytesRead;
+		for (size_t i = 0; i + markLength <= length; i++) {
+			if (memcmp(buffer + i, kMark, markLength) == 0) {
+				found = true;
+				break;
+			}
+		}
+		kept = std::min(length, markLength - 1);
+		memmove(buffer, buffer + length - kept, kept);
+	}
+	delete[] buffer;
+	return found;
+}
+
+
 status_t
 r5_get_esp_system_folders(const char* mountPoint, BStringList* folders)
 {

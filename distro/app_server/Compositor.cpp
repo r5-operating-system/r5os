@@ -1627,15 +1627,30 @@ Compositor::ClippingChanged()
 				decorator->GetGlassRegion(&layer->glassFixed);
 				layer->glassFixed.IntersectWith(&full);
 			}
+			// 9 Dec 2026: the colours of its glass views, where they are now
+			_UpdateGlassTints(entry, window);
 			// A window with a glass view uses the alpha of its content;
 			// only glass views are filled with alpha 0 (View::Draw).
+			// 14 Dec 2026 (performance audit P2): only where its glass
+			// views are, their children included (View::AddGlassTints(),
+			// the areas _UpdateGlassTints() just took), not the whole
+			// content: the rest of the window is drawn with alpha 255 and
+			// got the blur for nothing. A glass view that moves or
+			// resizes comes through here again (ClippingChanged(), as the
+			// comment in View::Draw() says).
 			if (entry->hasGlassViews) {
-				window->GetContentRegion(&layer->glassAlpha);
+				BRegion content;
+				window->GetContentRegion(&content);
+				{
+					BAutolock _(fTintLock);
+					for (int32 i = 0; i < entry->glassTints.CountItems(); i++)
+						layer->glassAlpha.Include(
+							&entry->glassTints.ItemAt(i)->region);
+				}
+				layer->glassAlpha.IntersectWith(&content);
 				layer->glassAlpha.IntersectWith(&full);
 				layer->glassAlpha.Exclude(&layer->glassFixed);
 			}
-			// 9 Dec 2026: the colours of its glass views, where they are now
-			_UpdateGlassTints(entry, window);
 		}
 
 		// M11 step 4b: a window that shows for the first time opens.
@@ -1772,7 +1787,11 @@ Compositor::ClippingChanged()
 			// M11 step 4b: a window that closed (not one that went to
 			// Deskbar or to another workspace) fades and shrinks away
 			Window* gone = layer->entry->window;
+			// 14 Dec 2026 (performance audit P23): none while hidden or
+			// paused; nothing composes them then and they kept their
+			// window buffers until the desktop came back
 			if (side == 0 && !stays && animations && !switched
+				&& !fHidden && !fPaused
 				&& layer->animatable && layer->buffer.IsSet()
 				&& (!layer->entry->transition
 					|| layer->entry->transitionHide > 0)
@@ -2050,6 +2069,46 @@ Compositor::_ComposeLoop()
 	fCpuAtReport = thread_cpu_time();
 	fTeamCpuAtReport = team_cpu_time();
 
+	// 14 Dec 2026 (performance audit P25): the frame's copies of the
+	// layers are reused from frame to frame (their regions keep their
+	// memory) instead of a new Layer per window and frame
+	struct LayerPool {
+		std::vector<Layer*> free;
+		~LayerPool()
+		{
+			for (Layer* layer : free)
+				delete layer;
+		}
+		Layer* Get()
+		{
+			if (free.empty())
+				return new(std::nothrow) Layer;
+			Layer* layer = free.back();
+			free.pop_back();
+			return layer;
+		}
+	} layerPool;
+	// a frame's list gives its layers back when it ends: emptied the way a
+	// new Layer starts, so the window references go at the same point
+	struct LayerReturn {
+		LayerList& list;
+		LayerPool& pool;
+		~LayerReturn()
+		{
+			while (!list.IsEmpty()) {
+				Layer* layer = list.RemoveItemAt(list.CountItems() - 1);
+				// a copy, not a move: BRegion's copy keeps its memory
+				static const Layer kEmpty;
+				*layer = kEmpty;
+				try {
+					pool.free.push_back(layer);
+				} catch (...) {
+					delete layer;
+				}
+			}
+		}
+	};
+
 	while (true) {
 		// A compose that failed, outside the compose slot: the switch to
 		// the CPU mode and the restart take the window lock (step 5).
@@ -2179,6 +2238,11 @@ Compositor::_ComposeLoop()
 			}
 			delete fFrameGhosts;
 			fFrameGhosts = NULL;
+			// audit P23: a ghost made just before the pause began
+			{
+				BAutolock _(fAnimLock);
+				fGhosts.MakeEmpty();
+			}
 			if (atomic_get(&fGpuBusy) == 0) {
 				BAutolock _(fShareLock);
 				_ShareRetire();
@@ -2314,11 +2378,12 @@ Compositor::_ComposeLoop()
 		}
 
 		LayerList layers(20);
+		LayerReturn layersReturn = { layers, layerPool };
 		{
 			BAutolock _(fLayerLock);
 			for (int32 i = 0; i < fLayers->CountItems(); i++) {
 				Layer* source = fLayers->ItemAt(i);
-				Layer* copy = new(std::nothrow) Layer;
+				Layer* copy = layerPool.Get();
 				if (copy == NULL)
 					continue;
 				copy->CopySnapshotFrom(*source);
@@ -2328,7 +2393,8 @@ Compositor::_ComposeLoop()
 					copy->image.SetTo(copy->buffer->AcquireImage(
 						&copy->imageX, &copy->imageY), true);
 				}
-				layers.AddItem(copy);
+				if (!layers.AddItem(copy))
+					delete copy;
 			}
 		}
 		bool effects = false;
