@@ -14,6 +14,11 @@
 #include <netinet/in.h>
 #include <netinet/ip.h>
 #include <netinet/tcp.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+#include <netinet6/in6.h>
+// SPDX-SnippetEnd
 #include <new>
 #include <signal.h>
 #include <stdlib.h>
@@ -27,6 +32,11 @@
 #include <net_datalink.h>
 #include <net_stat.h>
 #include <NetBufferUtilities.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+#include <NetSecret.h>
+// SPDX-SnippetEnd
 #include <NetUtilities.h>
 
 #include <lock.h>
@@ -310,6 +320,9 @@ protected:
 
 
 // constants for the fFlags field
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 enum {
 	FLAG_OPTION_WINDOW_SCALE	= 0x01,
 	FLAG_OPTION_TIMESTAMP		= 0x02,
@@ -324,13 +337,28 @@ enum {
 	FLAG_OPTION_SACK_PERMITTED	= 0x80,
 	FLAG_AUTO_RECEIVE_BUFFER_SIZE = 0x100,
 	FLAG_CAN_NOTIFY 			= 0x200,
-	FLAG_USER_CLOSED			= 0x400
+	FLAG_USER_CLOSED			= 0x400,
+	FLAG_WAS_ESTABLISHED		= 0x800
+		// this connection reached ESTABLISHED; a send() once it is CLOSED
+		// without a pending error then fails with EPIPE, not ENOTCONN
 };
+// SPDX-SnippetEnd
 
 
 static const int kTimestampFactor = 1000;
 	// conversion factor between usec system time and msec tcp time
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+static const uint32 kMinimumSendSegmentSize = 216;
+	// The smallest maximum segment size (data plus options) we accept from a
+	// peer's SYN or from an ICMP "fragmentation needed" error, as FreeBSD's
+	// net.inet.tcp.minmss. A smaller size leaves no room for data once the
+	// options (up to 40 bytes) are taken off, and a peer could use it to make
+	// us send empty segments for ever (airos-works/haiku#128).
+
+// SPDX-SnippetEnd
 
 static inline status_t
 posix_error(status_t error)
@@ -389,6 +417,49 @@ tcp_now()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+static size_t
+append_address(uint8* data, const sockaddr* address)
+{
+	if (address->sa_family == AF_INET) {
+		const sockaddr_in* in = (const sockaddr_in*)address;
+		memcpy(data, &in->sin_addr, sizeof(in->sin_addr));
+		memcpy(data + sizeof(in->sin_addr), &in->sin_port,
+			sizeof(in->sin_port));
+		return sizeof(in->sin_addr) + sizeof(in->sin_port);
+	}
+	if (address->sa_family == AF_INET6) {
+		const sockaddr_in6* in6 = (const sockaddr_in6*)address;
+		memcpy(data, &in6->sin6_addr, sizeof(in6->sin6_addr));
+		memcpy(data + sizeof(in6->sin6_addr), &in6->sin6_port,
+			sizeof(in6->sin6_port));
+		return sizeof(in6->sin6_addr) + sizeof(in6->sin6_port);
+	}
+	return 0;
+}
+
+
+/*!	A value that depends on the connection's addresses and ports and on a
+	secret made at boot, and that nobody else can work out: RFC 6528 for the
+	initial sequence number, RFC 7323 section 7.1 for the timestamp offset
+	(airos-works/haiku#127).
+*/
+static uint32
+connection_hash(const sockaddr* local, const sockaddr* peer, uint8 purpose)
+{
+	uint8 data[1 + 2 * (16 + 2)];
+	size_t length = 0;
+	data[length++] = purpose;
+	length += append_address(data + length, local);
+	length += append_address(data + length, peer);
+
+	return (uint32)net_secret_hash(gTCPSecret, data, length);
+}
+
+
+// SPDX-SnippetEnd
 static inline uint32
 tcp_diff_timestamp(uint32 base)
 {
@@ -411,6 +482,9 @@ state_needs_finish(int32 state)
 //	#pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 TCPEndpoint::TCPEndpoint(net_socket* socket)
 	:
 	ProtocolSocket(socket),
@@ -444,7 +518,16 @@ TCPEndpoint::TCPEndpoint(net_socket* socket)
 	fRoundTripStartSequence(0),
 	fRetransmitTimeout(TCP_SYN_RETRANSMIT_TIMEOUT),
 	fRetransmitInitialCount(0),
+	fRetransmitStart(0),
+	fUserTimeout(0),
+	fLastReceiveTime(0),
+	fKeepAliveIdle(TCP_KEEPALIVE_IDLE),
+	fKeepAliveInterval(TCP_KEEPALIVE_INTERVAL),
+	fKeepAliveCount(TCP_KEEPALIVE_PROBES),
+	fKeepAliveProbes(0),
 	fReceivedTimestamp(0),
+	fTimestampOffset(0),
+	fLastChallengeAcknowledge(0),
 	fCongestionWindow(0),
 	fSlowStartThreshold(0),
 	fState(CLOSED),
@@ -464,9 +547,12 @@ TCPEndpoint::TCPEndpoint(net_socket* socket)
 		TCPEndpoint::_DelayedAcknowledgeTimer, this);
 	gStackModule->init_timer(&fTimeWaitTimer, TCPEndpoint::_TimeWaitTimer,
 		this);
+	gStackModule->init_timer(&fKeepAliveTimer, TCPEndpoint::_KeepAliveTimer,
+		this);
 
 	T(APICall(this, "constructor"));
 }
+// SPDX-SnippetEnd
 
 
 TCPEndpoint::~TCPEndpoint()
@@ -491,6 +577,11 @@ TCPEndpoint::~TCPEndpoint()
 	gStackModule->wait_for_timer(&fPersistTimer);
 	gStackModule->wait_for_timer(&fDelayedAcknowledgeTimer);
 	gStackModule->wait_for_timer(&fTimeWaitTimer);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	gStackModule->wait_for_timer(&fKeepAliveTimer);
+	// SPDX-SnippetEnd
 
 	mutex_destroy(&fLock);
 
@@ -544,12 +635,29 @@ TCPEndpoint::Close()
 		return B_OK;
 	}
 
-	// handle linger with zero timeout
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// handle linger with zero timeout: an abortive close, which resets the
+	// peer and discards what is queued. Unlike RFC 793 ABORT, the RST also
+	// goes out in CLOSING and LAST-ACK; only CLOSED and TIME_WAIT send none.
+	// The RST has to be sent through _SendReset(): _SendQueued() refuses to
+	// send anything once the state is CLOSED, so a peer never learnt of the
+	// abort until its next send bounced off the vanished endpoint.
 	if ((socket->options & SO_LINGER) != 0 && socket->linger == 0) {
+		bool sendReset = fState != CLOSED && fState != TIME_WAIT;
 		fState = CLOSED;
 		T(State(this));
-		return _SendQueued(true);
+		_CancelConnectionTimers();
+		if (sendReset) {
+			// The RST must carry the highest sequence sent, or an
+			// RFC 5961 conformant peer would discard it.
+			fSendNext = fSendMax;
+			_SendReset(true);
+		}
+		return B_OK;
 	}
+	// SPDX-SnippetEnd
 
 	status_t status = _Disconnect(true);
 	if (status != B_OK)
@@ -645,6 +753,16 @@ TCPEndpoint::Connect(const sockaddr* address)
 	TRACE("  Connect(): starting 3-way handshake...");
 
 	fFlags |= FLAG_CAN_NOTIFY;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// forget the state of any previous connection on this socket: a stale,
+	// unconsumed socket->error (e.g. from an earlier failed connect) would
+	// end the wait for this handshake at once, and be reported by every
+	// send() of this connection once it is CLOSED
+	fFlags &= ~FLAG_WAS_ESTABLISHED;
+	socket->error = B_OK;
+	// SPDX-SnippetEnd
 	fState = SYNCHRONIZE_SENT;
 	T(State(this));
 
@@ -820,8 +938,12 @@ TCPEndpoint::SendData(net_buffer *buffer)
 	if ((flags & ~(MSG_DONTWAIT | MSG_OOB | MSG_EOF)) != 0)
 		return EOPNOTSUPP;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	if (fState == CLOSED)
-		return ENOTCONN;
+		return _ClosedSendStatus();
+	// SPDX-SnippetEnd
 	if (fState == LISTEN)
 		return EDESTADDRREQ;
 	if (!is_writable(fState) && !is_establishing(fState))
@@ -838,6 +960,9 @@ TCPEndpoint::SendData(net_buffer *buffer)
 	}
 
 	while (left > 0) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		while (fSendQueue.Free() < socket->send.low_water_mark) {
 			// initiate a send before waiting
 			_SendQueued();
@@ -850,9 +975,12 @@ TCPEndpoint::SendData(net_buffer *buffer)
 				return posix_error(status);
 			}
 
+			if (fState == CLOSED)
+				return _ClosedSendStatus();
 			if (!is_writable(fState) && !is_establishing(fState))
 				return EPIPE;
 		}
+		// SPDX-SnippetEnd
 
 		size_t size = fSendQueue.Free();
 		if (size < left) {
@@ -1117,6 +1245,26 @@ TCPEndpoint::GetOption(int option, void* _value, int* _length)
 			*value = fReceiveMaxSegmentSize;
 			return B_OK;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		case TCP_USER_TIMEOUT:
+			*value = fUserTimeout / 1000;
+			return B_OK;
+
+		case TCP_KEEPIDLE:
+			*value = fKeepAliveIdle / 1000000;
+			return B_OK;
+
+		case TCP_KEEPINTVL:
+			*value = fKeepAliveInterval / 1000000;
+			return B_OK;
+
+		case TCP_KEEPCNT:
+			*value = fKeepAliveCount;
+			return B_OK;
+
+		// SPDX-SnippetEnd
 		default:
 			return B_BAD_VALUE;
 	}
@@ -1126,21 +1274,58 @@ TCPEndpoint::GetOption(int option, void* _value, int* _length)
 status_t
 TCPEndpoint::SetOption(int option, const void* _value, int length)
 {
-	if (option != TCP_NODELAY)
-		return B_BAD_VALUE;
-
 	if (length != sizeof(int))
 		return B_BAD_VALUE;
 
-	const int* value = (const int*)_value;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	const int value = *(const int*)_value;
+	// SPDX-SnippetEnd
 
 	MutexLocker _(fLock);
-	if (*value)
-		fOptions |= TCP_NODELAY;
-	else
-		fOptions &= ~TCP_NODELAY;
 
-	return B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	switch (option) {
+		case TCP_NODELAY:
+			if (value)
+				fOptions |= TCP_NODELAY;
+			else
+				fOptions &= ~TCP_NODELAY;
+			return B_OK;
+
+		case TCP_USER_TIMEOUT:
+			if (value < 0)
+				return B_BAD_VALUE;
+			fUserTimeout = value * 1000LL;
+			return B_OK;
+
+		case TCP_KEEPIDLE:
+			if (value < 1 || value > TCP_MAX_KEEPALIVE_IDLE)
+				return B_BAD_VALUE;
+			fKeepAliveIdle = value * 1000000LL;
+			_UpdateKeepAliveTimer();
+			return B_OK;
+
+		case TCP_KEEPINTVL:
+			if (value < 1 || value > TCP_MAX_KEEPALIVE_INTERVAL)
+				return B_BAD_VALUE;
+			fKeepAliveInterval = value * 1000000LL;
+			_UpdateKeepAliveTimer();
+			return B_OK;
+
+		case TCP_KEEPCNT:
+			if (value < 1 || value > TCP_MAX_KEEPALIVE_PROBES)
+				return B_BAD_VALUE;
+			fKeepAliveCount = value;
+			return B_OK;
+
+		default:
+			return B_BAD_VALUE;
+	}
+	// SPDX-SnippetEnd
 }
 
 
@@ -1210,6 +1395,9 @@ TCPEndpoint::_UpdateTimeWait()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 void
 TCPEndpoint::_CancelConnectionTimers()
 {
@@ -1219,7 +1407,172 @@ TCPEndpoint::_CancelConnectionTimers()
 	T(TimerSet(this, "persist", -1));
 	gStackModule->cancel_timer(&fDelayedAcknowledgeTimer);
 	T(TimerSet(this, "delayed ack", -1));
+	gStackModule->cancel_timer(&fKeepAliveTimer);
+	T(TimerSet(this, "keepalive", -1));
 }
+
+
+/*!	Drops a synchronized connection the peer no longer answers, or that lost
+	its local address: no reset can reach the peer. Readers, writers and
+	select()/poll() waiters see \a error.
+*/
+void
+TCPEndpoint::_Drop(status_t error, const char* reason)
+{
+	dprintf("tcp: dropping connection %s -> %s (%s): %s\n",
+		PrintAddress(*LocalAddress()), PrintAddress(*PeerAddress()),
+		name_for_state(fState), reason);
+
+	_HandleReset(error);
+}
+
+
+/*!	Returns whether the peer owes us an acknowledgement: data or a FIN is
+	unacknowledged, or data its window allows could not be sent (a local
+	error). A zero window (persist state) is not counted.
+*/
+bool
+TCPEndpoint::_IsWaitingForPeer() const
+{
+	if (fSendUnacknowledged < fSendMax)
+		return true;
+
+	return fSendWindow > 0
+		&& (fSendQueue.Used() > 0 || state_needs_finish(fState));
+}
+
+
+/*!	Called when the local address of this connection might have been removed
+	from its interface. If no interface has it anymore, the connection can
+	never send or receive again: abort it at once instead of letting it
+	retransmit until it times out.
+	The caller must hold a reference to the socket.
+*/
+void
+TCPEndpoint::AbortIfLocalAddressRemoved()
+{
+	MutexLocker locker(fLock);
+
+	switch (fState) {
+		case SYNCHRONIZE_SENT:
+		case SYNCHRONIZE_RECEIVED:
+		case ESTABLISHED:
+		case FINISH_RECEIVED:
+		case WAIT_FOR_FINISH_ACKNOWLEDGE:
+		case FINISH_SENT:
+		case FINISH_ACKNOWLEDGED:
+		case CLOSING:
+			break;
+
+		default:
+			return;
+	}
+
+	if (LocalAddress().IsEmpty(false)
+		|| gDatalinkModule->is_local_address(Domain(), *LocalAddress(), NULL,
+			NULL)) {
+		return;
+	}
+
+	_Drop(ECONNABORTED, "local address removed");
+}
+
+
+/*!	SO_KEEPALIVE was set or cleared. */
+void
+TCPEndpoint::KeepAliveChanged()
+{
+	MutexLocker locker(fLock);
+	_UpdateKeepAliveTimer();
+}
+
+
+void
+TCPEndpoint::_UpdateKeepAliveTimer()
+{
+	if ((socket->options & SO_KEEPALIVE) == 0
+		|| (fState != ESTABLISHED && fState != FINISH_RECEIVED)) {
+		gStackModule->cancel_timer(&fKeepAliveTimer);
+		return;
+	}
+
+	bigtime_t delay = fKeepAliveIdle;
+	if (fKeepAliveProbes > 0)
+		delay = fKeepAliveInterval;
+	else if (fLastReceiveTime != 0)
+		delay -= system_time() - fLastReceiveTime;
+	if (delay < 0)
+		delay = 0;
+
+	gStackModule->set_timer(&fKeepAliveTimer, delay);
+	T(TimerSet(this, "keepalive", delay));
+}
+
+
+/*!	The keepalive timer: probes a connection that has been idle for
+	fKeepAliveIdle every fKeepAliveInterval, and drops it after
+	fKeepAliveCount unanswered probes (RFC 1122 4.2.3.6).
+*/
+void
+TCPEndpoint::_KeepAlive()
+{
+	if ((socket->options & SO_KEEPALIVE) == 0
+		|| (fState != ESTABLISHED && fState != FINISH_RECEIVED))
+		return;
+
+	bigtime_t delay = fKeepAliveIdle;
+
+	if (fSendQueue.Used() > 0) {
+		// The retransmit or persist timer is watching the peer already
+		// (as Linux, which doesn't probe with data in flight either).
+		fKeepAliveProbes = 0;
+	} else {
+		const bigtime_t idle = system_time() - fLastReceiveTime;
+		if (idle >= fKeepAliveIdle) {
+			if ((fUserTimeout > 0 && fKeepAliveProbes > 0
+					&& idle >= fUserTimeout)
+				|| (fUserTimeout == 0 && fKeepAliveProbes >= fKeepAliveCount)) {
+				_Drop(ETIMEDOUT, "keepalive probes unanswered");
+				return;
+			}
+
+			_SendKeepAlive();
+			fKeepAliveProbes++;
+			delay = fKeepAliveInterval;
+		} else
+			delay = fKeepAliveIdle - idle;
+	}
+
+	gStackModule->set_timer(&fKeepAliveTimer, delay);
+	T(TimerSet(this, "keepalive", delay));
+}
+
+
+/*!	Sends a keepalive probe: an empty segment one below SND.UNA, which is
+	outside the peer's window, so that it must answer with an ACK (RFC 1122
+	4.2.3.6, RFC 9293 3.10.7.4).
+*/
+status_t
+TCPEndpoint::_SendKeepAlive()
+{
+	if (fRoute == NULL)
+		return B_ERROR;
+
+	tcp_segment_header segment = _PrepareSendSegment();
+
+	net_buffer* buffer = gBufferModule->create(256);
+	if (buffer == NULL)
+		return B_NO_MEMORY;
+
+	const tcp_sequence sendNext = fSendNext;
+	fSendNext = fSendUnacknowledged.Number() - 1;
+
+	status_t status = _PrepareAndSend(segment, buffer, true);
+
+	fSendNext = sendNext;
+	return status;
+}
+// SPDX-SnippetEnd
 
 
 /*!	Sends the FIN flag to the peer when the connection is still open.
@@ -1262,8 +1615,21 @@ void
 TCPEndpoint::_MarkEstablished()
 {
 	fState = ESTABLISHED;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	fFlags |= FLAG_WAS_ESTABLISHED;
+	// SPDX-SnippetEnd
 	T(State(this));
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	fLastReceiveTime = system_time();
+	fKeepAliveProbes = 0;
+	_UpdateKeepAliveTimer();
+
+	// SPDX-SnippetEnd
 	gSocketModule->set_connected(socket);
 	if (gSocketModule->has_parent(socket))
 		release_sem_etc(fAcceptSemaphore, 1, B_DO_NOT_RESCHEDULE);
@@ -1295,6 +1661,30 @@ TCPEndpoint::_WaitForEstablished(MutexLocker &locker, bigtime_t timeout)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	What a send on a CLOSED endpoint returns. As long as the error that
+	ended the connection (reset, timed out, aborted, refused) is pending, every
+	send reports it, without a signal, so that a caller learns why the
+	connection is gone however often it retries. Without a pending error (an
+	orderly close, or getsockopt(SO_ERROR) consumed it) a connection that had
+	been established fails with EPIPE and SIGPIPE, as it does in the closing
+	states before CLOSED; one that never was reports ENOTCONN.
+*/
+status_t
+TCPEndpoint::_ClosedSendStatus() const
+{
+	// read it only once: SO_ERROR clears it without holding our lock
+	status_t error = socket->error;
+	if (error != B_OK)
+		return error;
+
+	return (fFlags & FLAG_WAS_ESTABLISHED) != 0 ? EPIPE : ENOTCONN;
+}
+
+
+// SPDX-SnippetEnd
 //	#pragma mark - receive
 
 
@@ -1528,8 +1918,13 @@ TCPEndpoint::_PrepareReceivePath(tcp_segment_header& segment)
 			// The maximum size of a segment that a TCP endpoint really sends,
 			// the "effective send MSS", MUST be the smaller of the send MSS and
 			// the largest transmission size permitted by the IP layer:
-			fSendMaxSegmentSize = min_c(segment.max_segment_size,
-				_MaxSegmentSize(*PeerAddress()));
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			fSendMaxSegmentSize = min_c(
+				max_c((uint32)segment.max_segment_size, kMinimumSendSegmentSize),
+				(uint32)_MaxSegmentSize(*PeerAddress()));
+			// SPDX-SnippetEnd
 		}
 
 		if (segment.options & TCP_HAS_WINDOW_SCALE) {
@@ -1613,6 +2008,14 @@ TCPEndpoint::_Spawn(TCPEndpoint* parent, tcp_segment_header& segment,
 	}
 
 	fOptions = parent->fOptions;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	fUserTimeout = parent->fUserTimeout;
+	fKeepAliveIdle = parent->fKeepAliveIdle;
+	fKeepAliveInterval = parent->fKeepAliveInterval;
+	fKeepAliveCount = parent->fKeepAliveCount;
+	// SPDX-SnippetEnd
 	fAcceptSemaphore = parent->fAcceptSemaphore;
 
 	_PrepareReceivePath(segment);
@@ -1623,6 +2026,20 @@ TCPEndpoint::_Spawn(TCPEndpoint* parent, tcp_segment_header& segment,
 		return DROP;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// Arm the retransmit timer for it, exactly as Connect() does for the SYN
+	// it sends. Without this, a lost SYN-ACK was repaired only when the peer's
+	// own SYN retransmission arrived: the recovery became the peer's RTO
+	// rather than ours, and a peer with a shorter connect timeout than our
+	// silence took the connection with it. The timer also bounds the lifetime
+	// of the half-open connection (see _Retransmit()).
+	fRetransmitInitialCount = 0;
+	gStackModule->set_timer(&fRetransmitTimer, fRetransmitTimeout);
+	T(TimerSet(this, "retransmit", fRetransmitTimeout));
+
+	// SPDX-SnippetEnd
 	segment.flags &= ~TCP_FLAG_SYNCHRONIZE;
 		// we handled this flag now, it must not be set for further processing
 
@@ -1650,6 +2067,11 @@ TCPEndpoint::_ListenReceive(tcp_segment_header& segment, net_buffer* buffer)
 	net_socket* newSocket;
 	if (gSocketModule->spawn_pending_socket(socket, &newSocket) < B_OK) {
 		T(Error(this, "spawning failed", __LINE__));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		NET_STAT_INC(gStackModule, tcp_connections_refused);
+		// SPDX-SnippetEnd
 		return DROP;
 	}
 
@@ -1697,7 +2119,17 @@ TCPEndpoint::_SynchronizeSentReceive(tcp_segment_header &segment,
 	if ((segment.flags & TCP_FLAG_SYNCHRONIZE) == 0)
 		return DROP;
 
-	fSendUnacknowledged = segment.acknowledge;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// Only an actual acknowledgement may move fSendUnacknowledged: the
+	// crossing SYN of a simultaneous open carries none, and its unused
+	// acknowledgement field would corrupt our send state -- the
+	// acceptable-ACK check in _Receive() that later completes the handshake
+	// relies on it still sitting at the ISS.
+	if ((segment.flags & TCP_FLAG_ACKNOWLEDGE) != 0)
+		fSendUnacknowledged = segment.acknowledge;
+	// SPDX-SnippetEnd
 	_PrepareReceivePath(segment);
 
 	if (segment.flags & TCP_FLAG_ACKNOWLEDGE) {
@@ -1706,6 +2138,16 @@ TCPEndpoint::_SynchronizeSentReceive(tcp_segment_header &segment,
 		// simultaneous open
 		fState = SYNCHRONIZE_RECEIVED;
 		T(State(this));
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		// The SYN-ACK we owe now gets its own retransmission budget and
+		// schedule, as a passive child's does in _Spawn(): the SYN
+		// retransmissions spent so far must not count against it.
+		fRetransmitInitialCount = 0;
+		fRetransmitTimeout = TCP_SYN_RETRANSMIT_TIMEOUT;
+		// SPDX-SnippetEnd
 	}
 
 	segment.flags &= ~TCP_FLAG_SYNCHRONIZE;
@@ -1715,6 +2157,28 @@ TCPEndpoint::_SynchronizeSentReceive(tcp_segment_header &segment,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	Drops a segment that failed one of the checks of RFC 5961, answering it
+	with an ACK at most every 100 ms. The limit is kept per connection: a
+	limit shared by all connections lets an attacker count the challenge
+	ACKs another connection triggered (CVE-2016-5696).
+*/
+int32
+TCPEndpoint::_ChallengeAcknowledge()
+{
+	bigtime_t now = system_time();
+	if (now - fLastChallengeAcknowledge < 100000)
+		return DROP;
+
+	fLastChallengeAcknowledge = now;
+	NET_STAT_INC(gStackModule, tcp_challenge_acks);
+	return DROP | IMMEDIATE_ACKNOWLEDGE;
+}
+
+
+// SPDX-SnippetEnd
 int32
 TCPEndpoint::_Receive(tcp_segment_header& segment, net_buffer* buffer)
 {
@@ -1775,17 +2239,63 @@ TCPEndpoint::_Receive(tcp_segment_header& segment, net_buffer* buffer)
 				// TODO: this doesn't look right - review!
 				return DROP;
 			}
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			const uint8 handshake = TCP_FLAG_SYNCHRONIZE | TCP_FLAG_ACKNOWLEDGE;
+			if (fState == SYNCHRONIZE_RECEIVED
+				&& (segment.flags & handshake) == handshake
+				&& segment.sequence == fInitialReceiveSequence
+				&& fSendUnacknowledged < segment.acknowledge
+				&& fSendMax >= segment.acknowledge) {
+				// The segment itself is unacceptable, but the acknowledgement
+				// it carries completes our handshake, so process that before
+				// discarding (RFC 9293 section 3.10.7.4 would discard it
+				// unseen). This is what lets a simultaneous open converge:
+				// the peer's SYN-ACK repeats a SYN we have already counted,
+				// so it sits at RCV.NXT - 1 and never becomes acceptable --
+				// without this, the only ACK ever offered to us is thrown
+				// away here and both ends keep answering each other's
+				// SYN-ACKs with SYN-ACKs. The acknowledgement that goes out
+				// below is then sent from ESTABLISHED, and is the plain ACK
+				// the out-of-window segment must be answered with anyway.
+				// Only the peer's retransmitted SYN-ACK qualifies (SYN set,
+				// sequence == IRS): a blind out-of-window segment must not
+				// be able to establish with the ACK value alone.
+				_MarkEstablished();
+				_Acknowledged(segment);
+			}
+
+			// SPDX-SnippetEnd
 			return DROP | IMMEDIATE_ACKNOWLEDGE;
 		}
 	}
 
 	if ((segment.flags & TCP_FLAG_RESET) != 0) {
 		// Is this a valid reset?
-		// We generally ignore resets in time wait state (see RFC 1337)
-		if (fLastAcknowledgeSent <= segment.sequence
-			&& tcp_sequence(segment.sequence) < (fLastAcknowledgeSent
-				+ fReceiveWindow)
-			&& fState != TIME_WAIT) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		// We generally ignore resets in time wait state (see RFC 1337).
+		// RFC 5961 section 3: only a reset at exactly the next expected
+		// sequence number resets the connection; any other one in the window
+		// gets a challenge ACK, which a peer that really lost the connection
+		// answers with a reset at the right number. A blind attacker would
+		// otherwise only have to hit the window (airos-works/haiku#127).
+		if (fState == TIME_WAIT)
+			return DROP;
+
+		if (segment.sequence != fReceiveNext) {
+			if (fLastAcknowledgeSent <= segment.sequence
+				&& tcp_sequence(segment.sequence) < (fLastAcknowledgeSent
+					+ fReceiveWindow)) {
+				return _ChallengeAcknowledge();
+			}
+			return DROP;
+		}
+
+		{
 			status_t error;
 			if (fState == SYNCHRONIZE_RECEIVED)
 				error = ECONNREFUSED;
@@ -1796,6 +2306,7 @@ TCPEndpoint::_Receive(tcp_segment_header& segment, net_buffer* buffer)
 
 			_HandleReset(error);
 		}
+		// SPDX-SnippetEnd
 
 		return DROP;
 	}
@@ -1810,6 +2321,17 @@ TCPEndpoint::_Receive(tcp_segment_header& segment, net_buffer* buffer)
 		return DROP | RESET;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if ((segment.flags & TCP_FLAG_SYNCHRONIZE) != 0
+		&& fState != SYNCHRONIZE_RECEIVED && fState != CLOSED) {
+		// RFC 5961 section 4: a SYN on a synchronized connection no longer
+		// resets it; it gets a challenge ACK instead, and a peer that really
+		// restarted answers that with a reset (airos-works/haiku#127)
+		return _ChallengeAcknowledge();
+	}
+
 	if ((segment.flags & TCP_FLAG_SYNCHRONIZE) != 0
 		|| (fState == SYNCHRONIZE_RECEIVED
 			&& (fInitialReceiveSequence > segment.sequence
@@ -1820,7 +2342,25 @@ TCPEndpoint::_Receive(tcp_segment_header& segment, net_buffer* buffer)
 		// received a SYN within the data stream
 		return DROP | RESET;
 	}
+	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// A segment without ACK is dropped in a synchronized state (RFC 9293
+	// section 3.10.7.4), and one that acknowledges data we never sent, or
+	// data older than the largest window the peer ever offered (RFC 5961
+	// section 5), gets a challenge ACK: neither may deliver data or move
+	// the send window (airos-works/haiku#127).
+	if ((segment.flags & TCP_FLAG_ACKNOWLEDGE) == 0)
+		return DROP;
+	if (fState != SYNCHRONIZE_RECEIVED
+		&& (fSendMax < segment.acknowledge
+			|| segment.acknowledge < fSendUnacknowledged - fSendMaxWindow)) {
+		return _ChallengeAcknowledge();
+	}
+
+	// SPDX-SnippetEnd
 	// TODO: Check this! Why do we advertize a window outside of what we should
 	// buffer?
 	fReceiveWindow = max_c(fReceiveQueue.Free(), fReceiveWindow);
@@ -2094,6 +2634,14 @@ TCPEndpoint::SegmentReceived(tcp_segment_header& segment, net_buffer* buffer)
 		(uint32)segment.advertised_window << fSendWindowShift, buffer));
 	int32 segmentAction = DROP;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// the peer is still there (keepalive)
+	fLastReceiveTime = system_time();
+	fKeepAliveProbes = 0;
+
+	// SPDX-SnippetEnd
 	switch (fState) {
 		case LISTEN:
 			segmentAction = _ListenReceive(segment, buffer);
@@ -2167,7 +2715,27 @@ TCPEndpoint::ErrorReceived(net_error error, net_error_data* errorData,
 	MutexLocker locker(fLock);
 
 	if (error == B_NET_ERROR_MESSAGE_SIZE && errorData != NULL) {
-		uint32 newMaxSegmentSize = errorData->mtu - sizeof(tcp_header);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		// RFC 5927 section 4.1: act only on an error that quotes a sequence
+		// number we have sent and that is not acknowledged yet; anybody who
+		// knows the addresses and ports could forge one otherwise
+		// (airos-works/haiku#127)
+		tcp_header quoted;
+		if (gBufferModule->read(data, 0, &quoted, 8) != B_OK
+			|| tcp_sequence(quoted.Sequence()) < fSendUnacknowledged
+			|| tcp_sequence(quoted.Sequence()) >= fSendMax) {
+			gBufferModule->free(data);
+			return B_OK;
+		}
+
+		// errorData->mtu is the room left after the IP header; the floor
+		// keeps a forged error from shrinking segments to nothing
+		uint32 newMaxSegmentSize = errorData->mtu > sizeof(tcp_header)
+			? errorData->mtu - sizeof(tcp_header) : 0;
+		newMaxSegmentSize = max_c(newMaxSegmentSize, kMinimumSendSegmentSize);
+		// SPDX-SnippetEnd
 		if (fSendMaxSegmentSize > newMaxSegmentSize) {
 			fSendMaxSegmentSize = newMaxSegmentSize;
 			gStackModule->set_timer(&fRetransmitTimer, 0);
@@ -2223,7 +2791,11 @@ TCPEndpoint::_PrepareSendSegment()
 		if ((fFlags & FLAG_OPTION_TIMESTAMP) != 0) {
 			segment.options |= TCP_HAS_TIMESTAMPS;
 			segment.timestamp_reply = fReceivedTimestamp;
-			segment.timestamp_value = tcp_now();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			segment.timestamp_value = tcp_now() + fTimestampOffset;
+			// SPDX-SnippetEnd
 		}
 
 		if ((segment.flags & TCP_FLAG_SYNCHRONIZE) != 0
@@ -2313,6 +2885,15 @@ TCPEndpoint::_PrepareAndSend(tcp_segment_header& segment, net_buffer* buffer,
 		size++;
 
 	status = next->module->send_routed_data(next, fRoute, buffer);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (status == B_OK) {
+		NET_STAT_INC(gStackModule, tcp_sent);
+		if (isRetransmit)
+			NET_STAT_INC(gStackModule, tcp_retransmitted);
+	}
+	// SPDX-SnippetEnd
 	if (status < B_OK) {
 		gBufferModule->free(buffer);
 		return status;
@@ -2357,7 +2938,6 @@ TCPEndpoint::_ShouldSendSegment(tcp_segment_header& segment, uint32 length,
 		//   or
 		// - we're retransmitting data
 		if (length == segmentMaxSize
-			|| (fOptions & TCP_NODELAY) != 0
 			|| tcp_sequence(fSendNext + length) == fSendQueue.LastSequence()
 			|| (fSendMaxWindow > 0 && length >= fSendMaxWindow / 2))
 			return true;
@@ -2397,6 +2977,58 @@ TCPEndpoint::_SendAcknowledge(bool force)
 	if (fRoute == NULL || fState == LISTEN)
 		return B_ERROR;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (fState == SYNCHRONIZE_RECEIVED && fSendNext != fInitialSendSequence) {
+		// Once our SYN has consumed the ISS, answer anything this state would
+		// acknowledge with a (re)transmission of the SYN-ACK at the ISS. For
+		// a passive child that is every SYN-ACK after the first one _Spawn()
+		// sends; in a simultaneous open our SYN already went out from
+		// SYNCHRONIZE_SENT, so the first SYN-ACK comes through here too. The
+		// plain acknowledgement RFC 9293 section 3.10.7.4 prescribes for an
+		// unacceptable segment -- <SEQ=SND.NXT><ACK=RCV.NXT> -- is useless to
+		// a peer still in SYN-SENT, which drops any segment carrying neither
+		// SYN nor RST (section 3.10.7.3), so the strict exchange livelocks
+		// until the peer gives up; Linux (tcp_check_req()) and FreeBSD
+		// (syncache_respond()) retransmit the SYN-ACK for the same reason.
+		// Sending a fresh segment from here would also be actively wrong:
+		// _PrepareAndSend() stamps it with fSendNext -- ISS + 1 by now, which
+		// the peer takes for our initial sequence number, putting it one byte
+		// ahead of our stream -- and _PrepareSendSegment() only adds the MSS,
+		// window-scale and SACK-permitted options at the initial send
+		// sequence, so the reply silently withdraws what the handshake had
+		// already negotiated. This catches every path that acknowledges in
+		// this state: the peer's retransmitted SYN (out of window by
+		// construction, a zero-length segment at RCV.NXT - 1), the other
+		// out-of-window arms, the PAWS reject, and the delayed acknowledge
+		// timer.
+		if (fRetransmitInitialCount >= TCP_MAX_SYN_ACKNOWLEDGE_RETRANSMITS) {
+			// Out of budget: stop answering, and in particular stop pushing
+			// the retransmit timer back, so that the already-armed timer can
+			// fire and take the give-up arm in _Retransmit(). Answering here
+			// regardless would let a peer that keeps provoking us at sub-RTO
+			// intervals hold the half-open connection -- and its slot in the
+			// listener's backlog -- open indefinitely.
+			return B_OK;
+		}
+
+		status_t status = _RetransmitSynchronizeAcknowledge();
+		if (status == B_OK) {
+			// Push the retransmit timer back and charge the attempt to the
+			// same budget the timer uses: the timer measures silence since
+			// our last send, and this was a send. Without the push-back it
+			// fires an instant later and puts a second identical copy on the
+			// wire. In a simultaneous open this also charges the first
+			// SYN-ACK, which leaves that end one retransmission fewer.
+			fRetransmitInitialCount++;
+			gStackModule->set_timer(&fRetransmitTimer, fRetransmitTimeout);
+			T(TimerSet(this, "retransmit", fRetransmitTimeout));
+		}
+		return status;
+	}
+
+	// SPDX-SnippetEnd
 	tcp_segment_header segment = _PrepareSendSegment();
 
 	// Is there actually anything to do?
@@ -2437,6 +3069,62 @@ TCPEndpoint::_SendReset(bool force)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	Retransmits the SYN-ACK of a connection still in SYNCHRONIZE_RECEIVED.
+
+	Both the sequence number and the handshake options follow from fSendNext:
+	_PrepareAndSend() stamps it as the segment's sequence, and
+	_PrepareSendSegment() adds the MSS, SACK-permitted and window-scale options
+	only when it sits at the initial send sequence. So rewinding it to the ISS
+	is what makes this a retransmission of the original segment rather than a
+	new one, and _PrepareAndSend() counts the SYN's sequence number forward
+	again, leaving fSendNext at ISS + 1. (From _Retransmit() fSendNext was
+	already rewound to SND.UNA, the ISS, before this is called.)
+
+	_SendQueued() cannot do this: it refuses any state below ESTABLISHED, and
+	with an empty send queue it would find nothing to send anyway.
+*/
+status_t
+TCPEndpoint::_RetransmitSynchronizeAcknowledge()
+{
+	if (fRoute == NULL)
+		return B_ERROR;
+
+	ASSERT(fState == SYNCHRONIZE_RECEIVED);
+
+	const tcp_sequence sendNext = fSendNext;
+	fSendNext = fInitialSendSequence;
+	tcp_segment_header segment = _PrepareSendSegment();
+
+	net_buffer* buffer = gBufferModule->create(256);
+	if (buffer == NULL) {
+		fSendNext = sendNext;
+		return B_NO_MEMORY;
+	}
+
+	// isRetransmit: this segment must not be timed. An acknowledgement of it
+	// may have been provoked by the SYN-ACK that was already sent, which would
+	// report a round trip shorter than the path has.
+	status_t status = _PrepareAndSend(segment, buffer, true);
+	if (status != B_OK) {
+		// _PrepareAndSend() advances fSendNext only once the segment is away,
+		// so on failure the rewind above is still in place. Put it back rather
+		// than leaving the endpoint ready to reuse a consumed sequence number.
+		fSendNext = sendNext;
+	} else {
+		// Karn's rule (RFC 6298 section 3): the acknowledgement that finally
+		// arrives may answer either transmission, so the round trip must not
+		// be sampled from the original send time either.
+		fSendTime = 0;
+	}
+
+	return status;
+}
+
+
+// SPDX-SnippetEnd
 /*!	Sends one or more TCP segments with the data waiting in the queue. */
 status_t
 TCPEndpoint::_SendQueued(bool force)
@@ -2491,8 +3179,13 @@ TCPEndpoint::_SendQueued(bool force)
 	}
 
 	do {
-		uint32 segmentMaxSize = fSendMaxSegmentSize
-			- tcp_options_length(segment);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		uint32 optionsLength = tcp_options_length(segment);
+		uint32 segmentMaxSize = fSendMaxSegmentSize > optionsLength
+			? fSendMaxSegmentSize - optionsLength : 0;
+		// SPDX-SnippetEnd
 		uint32 segmentLength = min_c(length, segmentMaxSize);
 
 		if ((fSendNext + segmentLength) == fSendQueue.LastSequence() && !force) {
@@ -2527,8 +3220,21 @@ TCPEndpoint::_SendQueued(bool force)
 		sendWindow -= buffer->size;
 
 		status = _PrepareAndSend(segment, buffer, retransmit);
-		if (status != B_OK)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		if (status != B_OK) {
+			// Sending failed locally (no route, interface down, no buffers).
+			// Let the retransmit timer try again later, so that queued data
+			// still leaves once the path is back, and the connection still
+			// times out if it never is.
+			if (!gStackModule->is_timer_active(&fRetransmitTimer)) {
+				gStackModule->set_timer(&fRetransmitTimer, fRetransmitTimeout);
+				T(TimerSet(this, "retransmit", fRetransmitTimeout));
+			}
 			return status;
+		}
+		// SPDX-SnippetEnd
 
 		if (shouldStartRetransmitTimer) {
 			TRACE("starting initial retransmit timer of: %" B_PRIdBIGTIME,
@@ -2545,6 +3251,15 @@ TCPEndpoint::_SendQueued(bool force)
 		if (retransmit)
 			break;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		if (segmentLength == 0) {
+			// no room for data in a segment: sending again would only repeat
+			// this empty one for ever (airos-works/haiku#128)
+			break;
+		}
+		// SPDX-SnippetEnd
 	} while (length > 0);
 
 	return B_OK;
@@ -2576,7 +3291,15 @@ TCPEndpoint::_PrepareSendPath(const sockaddr* peer)
 	if (status < B_OK)
 		return status;
 
-	fInitialSendSequence = system_time() >> 4;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// RFC 6528: a 4 microsecond clock plus a keyed hash of the connection,
+	// so that one connection's numbers tell nothing about another's
+	fInitialSendSequence = connection_hash(*LocalAddress(), peer, 0)
+		+ (uint32)(system_time() >> 2);
+	fTimestampOffset = connection_hash(*LocalAddress(), peer, 1);
+	// SPDX-SnippetEnd
 	fSendNext = fInitialSendSequence;
 	fSendUnacknowledged = fInitialSendSequence;
 	fSendMax = fInitialSendSequence;
@@ -2622,6 +3345,12 @@ TCPEndpoint::_Acknowledged(tcp_segment_header& segment)
 		uint32 bytesAcknowledged = segment.acknowledge - fSendUnacknowledged.Number();
 		fPreviousHighestAcknowledge = fSendUnacknowledged;
 		fSendUnacknowledged = segment.acknowledge;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		fRetransmitStart = 0;
+			// the peer makes progress, restart the give-up clock
+		// SPDX-SnippetEnd
 		uint32 flightSize = (fSendMax - fSendUnacknowledged).Number();
 		int32 expectedSamples = flightSize / (fSendMaxSegmentSize << 1);
 
@@ -2664,8 +3393,13 @@ TCPEndpoint::_Acknowledged(tcp_segment_header& segment)
 			fSendNext = fSendUnacknowledged;
 
 		if (fFlags & FLAG_OPTION_TIMESTAMP) {
-			_UpdateRoundTripTime(tcp_diff_timestamp(segment.timestamp_reply),
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			_UpdateRoundTripTime(tcp_diff_timestamp(
+				segment.timestamp_reply - fTimestampOffset),
 				expectedSamples > 0 ? expectedSamples : 1);
+			// SPDX-SnippetEnd
 		} else if (fSendTime != 0 && fRoundTripStartSequence < segment.acknowledge) {
 			_UpdateRoundTripTime(tcp_diff_timestamp(fSendTime), 1);
 			fSendTime = 0;
@@ -2682,11 +3416,19 @@ TCPEndpoint::_Acknowledged(tcp_segment_header& segment)
 			T(TimerSet(this, "retransmit", fRetransmitTimeout));
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		if (is_writable(fState)) {
 			// notify threads waiting on the socket to become writable again
 			fSendCondition.NotifyAll();
 			gSocketModule->notify(socket, B_SELECT_WRITE, fSendQueue.Free());
+		} else if (fSendQueue.Used() == 0) {
+			// a close() lingering for the queue to drain waits for this;
+			// it slept out the whole linger time before
+			fSendCondition.NotifyAll();
 		}
+		// SPDX-SnippetEnd
 	}
 
 	// if there is data left to be sent, send it now
@@ -2700,6 +3442,41 @@ TCPEndpoint::_Retransmit()
 {
 	TRACE("Retransmit()");
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// Synchronized states give up once the peer has not acknowledged
+	// anything for the user timeout (RFC 1122 4.2.3.5 R2, RFC 5482). The
+	// SYN_SENT state is limited by the connect timeout instead.
+	bigtime_t giveUpIn = -1;
+	if (fState >= ESTABLISHED && fState != TIME_WAIT) {
+		if (!_IsWaitingForPeer())
+			fRetransmitStart = 0;
+		else {
+			const bigtime_t now = system_time();
+			if (fRetransmitStart == 0) {
+				// the timer was started when the oldest unacknowledged data
+				// was sent (or last acknowledged)
+				fRetransmitStart = now - fRetransmitTimeout;
+			}
+
+			// A peer that closed its window only has to show that it is
+			// still there (as Linux does).
+			bigtime_t since = fRetransmitStart;
+			if (fSendWindow == 0 && fLastReceiveTime > since)
+				since = fLastReceiveTime;
+
+			const bigtime_t limit = fUserTimeout > 0
+				? fUserTimeout : TCP_MAX_RETRANSMIT_DURATION;
+			giveUpIn = since + limit - now;
+			if (giveUpIn <= 0) {
+				_Drop(ETIMEDOUT, "peer stopped acknowledging data");
+				return;
+			}
+		}
+	}
+
+	// SPDX-SnippetEnd
 	if (fState < ESTABLISHED && fRetransmitInitialCount < 4) {
 		fRetransmitTimeout = TCP_SYN_RETRANSMIT_TIMEOUT;
 		fCongestionWindow = fSendMaxSegmentSize;
@@ -2713,13 +3490,54 @@ TCPEndpoint::_Retransmit()
 	}
 
 	fSendNext = fSendUnacknowledged;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	if (fState == SYNCHRONIZE_SENT) {
 		if (_SendAcknowledge() == B_OK)
 			fRetransmitInitialCount++;
 		gStackModule->set_timer(&fRetransmitTimer, fRetransmitTimeout);
+	} else if (fState == SYNCHRONIZE_RECEIVED) {
+		// The SYN-ACK. _SendQueued() below cannot retransmit it: it refuses
+		// every state under ESTABLISHED, so sending this state there left the
+		// timer firing into a function that declined to do anything.
+
+		// The attempt is counted whether or not it got out, unlike the
+		// SYNCHRONIZE_SENT arm above, so that a send that keeps failing (no
+		// route, no memory) still runs out of attempts. A passive child has
+		// nobody waiting on it until it is accepted, so nothing else would
+		// end it. An active open that got here by a simultaneous open is
+		// also bounded by connect()'s timeout if connect() blocks, but not
+		// if the socket is non-blocking.
+		if (fRetransmitInitialCount >= TCP_MAX_SYN_ACKNOWLEDGE_RETRANSMITS) {
+			// Give up on the half-open connection. ECONNREFUSED is what a
+			// reset arriving in this state reports, and this is the same
+			// outcome by a slower route: the peer never completed the
+			// handshake. For an unaccepted child, _Close() hands the
+			// parent's reference back through set_aborted(); the reference
+			// _RetransmitTimer() holds keeps that from deleting the endpoint
+			// under its own lock.
+			_HandleReset(ECONNREFUSED);
+			return;
+		}
+
+		fRetransmitInitialCount++;
+		_RetransmitSynchronizeAcknowledge();
+		gStackModule->set_timer(&fRetransmitTimer, fRetransmitTimeout);
 	} else
 		_SendQueued();
+	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (giveUpIn >= 0 && giveUpIn < fRetransmitTimeout
+		&& gStackModule->is_timer_active(&fRetransmitTimer)) {
+		// don't overshoot the user timeout by up to a backed off RTO
+		gStackModule->set_timer(&fRetransmitTimer, giveUpIn);
+	}
+
+	// SPDX-SnippetEnd
 	fRecover = fSendNext.Number() - 1;
 	if ((fFlags & FLAG_RECOVERY) != 0)
 		fFlags &= ~FLAG_RECOVERY;
@@ -2776,11 +3594,26 @@ TCPEndpoint::_RetransmitTimer(net_timer* timer, void* _endpoint)
 	TCPEndpoint* endpoint = (TCPEndpoint*)_endpoint;
 	T(TimerTriggered(endpoint, "retransmit"));
 
-	MutexLocker locker(endpoint->fLock);
-	if (!locker.IsLocked() || gStackModule->is_timer_active(timer))
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// Giving up can abort the socket (a connection not accepted yet), which
+	// may drop the last reference otherwise. If there is none left, the
+	// endpoint is being deleted.
+	if (!gSocketModule->acquire_socket(endpoint->socket))
 		return;
+	// SPDX-SnippetEnd
 
-	endpoint->_Retransmit();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	MutexLocker locker(endpoint->fLock);
+	if (locker.IsLocked() && !gStackModule->is_timer_active(timer))
+		endpoint->_Retransmit();
+
+	locker.Unlock();
+	gSocketModule->release_socket(endpoint->socket);
+	// SPDX-SnippetEnd
 }
 
 
@@ -2820,6 +3653,28 @@ TCPEndpoint::_DelayedAcknowledgeTimer(net_timer* timer, void* _endpoint)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*static*/ void
+TCPEndpoint::_KeepAliveTimer(net_timer* timer, void* _endpoint)
+{
+	TCPEndpoint* endpoint = (TCPEndpoint*)_endpoint;
+	T(TimerTriggered(endpoint, "keepalive"));
+
+	// see _RetransmitTimer()
+	if (!gSocketModule->acquire_socket(endpoint->socket))
+		return;
+
+	MutexLocker locker(endpoint->fLock);
+	if (locker.IsLocked() && !gStackModule->is_timer_active(timer))
+		endpoint->_KeepAlive();
+
+	locker.Unlock();
+	gSocketModule->release_socket(endpoint->socket);
+}
+
+
 /*static*/ void
 TCPEndpoint::_TimeWaitTimer(net_timer* timer, void* _endpoint)
 {
@@ -2839,6 +3694,7 @@ TCPEndpoint::_TimeWaitTimer(net_timer* timer, void* _endpoint)
 
 	gSocketModule->release_socket(endpoint->socket);
 }
+// SPDX-SnippetEnd
 
 
 /*static*/ status_t
@@ -2909,6 +3765,15 @@ TCPEndpoint::Dump() const
 	kprintf("  smoothed round trip time: %" B_PRId32 " (deviation %" B_PRId32 ")\n",
 		fSmoothedRoundTripTime, fRoundTripVariation);
 	kprintf("  retransmit timeout: %" B_PRId64 "\n", fRetransmitTimeout);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	kprintf("  retransmitting since: %" B_PRId64 " (user timeout %" B_PRId64
+		")\n", fRetransmitStart, fUserTimeout);
+	kprintf("  last receive: %" B_PRId64 ", keepalive %" B_PRId64 "/%" B_PRId64
+		"/%" B_PRIu32 ", probes sent %" B_PRIu32 "\n", fLastReceiveTime,
+		fKeepAliveIdle, fKeepAliveInterval, fKeepAliveCount, fKeepAliveProbes);
+	// SPDX-SnippetEnd
 	kprintf("  congestion window: %" B_PRIu32 "\n", fCongestionWindow);
 	kprintf("  slow start threshold: %" B_PRIu32 "\n", fSlowStartThreshold);
 }
