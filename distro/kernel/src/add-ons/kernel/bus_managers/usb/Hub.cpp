@@ -342,8 +342,83 @@ Hub::UpdatePortStatus(uint8 index)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
 Hub::ResetPort(uint8 index)
+{
+	// A hub may disable a port again right after its reset (the enable
+	// change set; seen with a low speed keyboard behind a Genesys hub). Such
+	// a port gets another reset, like in Linux' hub_port_reset(), and a port
+	// that stays disabled is not addressed: a VL805 (Raspberry Pi 4) that ran
+	// an Address Device for a device behind a disabled port fails every later
+	// one for a low or full speed device with a Context State error, until
+	// the next boot. The root hubs of the older controllers are left out: an
+	// EHCI port stays disabled after the reset of a full speed device on
+	// purpose, as that one goes to a companion controller. An xHCI root port
+	// has no such excuse. One that is still disabled after its reset has a
+	// device that did not come up: typically a high speed one whose
+	// handshake the port does not see through (cable, connector), which the
+	// controller reports as gone at the end of the reset and as back at full
+	// speed a moment later. Addressing it then only fails ("unable to set
+	// address"), every time.
+	// R5: only the first setup attempt of a connection gets the extra
+	// resets. A port that failed already is in Explore()'s own retry and
+	// power cycle rounds, which would otherwise multiply them, and a dead
+	// port could hold up exploring the hub for seconds.
+	static const int32 kResetTries = 5;
+	const int32 tries = fFailedAttempts[index] == 0
+		&& fPowerCycleAttempts[index] == 0 ? kResetTries : 1;
+	const bool rootHub = GetBusManager()->GetRootHub() == this;
+	const bool checked = !rootHub
+		|| strcmp(GetBusManager()->TypeName(), "xhci") == 0;
+	status_t result = B_ERROR;
+	for (int32 try_ = 0; try_ < tries; try_++) {
+		result = _ResetPortOnce(index);
+		if (result != B_OK || !checked)
+			return result;
+
+		result = UpdatePortStatus(index);
+		if (result != B_OK)
+			return result;
+
+		if ((fPortStatus[index].status & PORT_STATUS_CONNECTION) == 0
+			|| (fPortStatus[index].status & PORT_STATUS_ENABLE) != 0)
+			return B_OK;
+
+		TRACE("port %d: not enabled after the reset (%#x, %#x), resetting it "
+			"again\n", index, fPortStatus[index].status,
+			fPortStatus[index].change);
+		if ((fPortStatus[index].change & PORT_STATUS_ENABLE) != 0) {
+			DefaultPipe()->SendRequest(USB_REQTYPE_CLASS
+				| USB_REQTYPE_OTHER_OUT, USB_REQUEST_CLEAR_FEATURE,
+				C_PORT_ENABLE, index + 1, 0, NULL, 0, NULL);
+		}
+		snooze(USB_DELAY_PORT_RESET_LONG);
+	}
+
+	if (rootHub) {
+		// what Linux says "Cannot enable. Maybe the USB cable is bad?" about
+		TRACE_ALWAYS("port %d: the device does not come up after a reset "
+			"(%" B_PRId32 " tries); the cable or the port may not carry its "
+			"speed\n", index, tries);
+	} else {
+		TRACE_ERROR("port %d stays disabled after %" B_PRId32 " resets\n",
+			index, tries);
+	}
+	return B_DEV_NOT_READY;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+status_t
+Hub::_ResetPortOnce(uint8 index)
+// SPDX-SnippetEnd
 {
 	status_t result = DefaultPipe()->SendRequest(USB_REQTYPE_CLASS | USB_REQTYPE_OTHER_OUT,
 		USB_REQUEST_SET_FEATURE, PORT_RESET, index + 1, 0, NULL, 0, NULL);
@@ -785,6 +860,41 @@ Hub::Explore(change_item **changeList)
 			DefaultPipe()->SendRequest(USB_REQTYPE_CLASS | USB_REQTYPE_OTHER_OUT,
 				USB_REQUEST_CLEAR_FEATURE, C_PORT_OVER_CURRENT, i + 1,
 				0, NULL, 0, NULL);
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// At an over-current a hub switches the port's power off (all of
+			// them with ganged power switching, like the VIA hub of a
+			// Raspberry Pi 4), an xHCI root port clears PP. The port stays
+			// dead until software powers it again, and what was on it lost
+			// its address. Once the over-current is gone, power the port
+			// again after a pause, like Linux' port_event() does; what comes
+			// back is enumerated as a new device.
+			if ((fPortStatus[i].status & PORT_STATUS_OVER_CURRENT) == 0
+				&& (fPortStatus[i].status
+					& (PORT_STATUS_POWER | PORT_STATUS_SS_POWER)) == 0) {
+				if (fChildren[i] != NULL) {
+					TRACE_ALWAYS("port %" B_PRId32 ": the device lost its "
+						"power\n", i);
+					fChildren[i]->Changed(changeList, false);
+					fChildren[i] = NULL;
+				}
+				// what comes back is a new connection, as after a removal
+				fFailedAttempts[i] = 0;
+				fPowerCycleAttempts[i] = 0;
+				fRearmCount[i] = 0;
+				snooze(100000);
+				status_t status = DefaultPipe()->SendRequest(
+					USB_REQTYPE_CLASS | USB_REQTYPE_OTHER_OUT,
+					USB_REQUEST_SET_FEATURE, PORT_POWER, i + 1, 0, NULL, 0,
+					NULL);
+				snooze(fPowerOnToPowerGood * 2000);
+				TRACE_ALWAYS("port %" B_PRId32 ": powered again after the "
+					"over-current: %s\n", i, strerror(status));
+			}
+			// SPDX-SnippetEnd
 		}
 
 		if (fPortStatus[i].change & PORT_STATUS_RESET) {

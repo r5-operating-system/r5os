@@ -17,7 +17,7 @@ License: MIT, NewOS, Be Sample Code License, Open Tracker License
 Source: https://www.haiku-os.org
 
 # air/OS
-Code from the air/OS fork of Haiku: the USB controller fixes, the windows of PCI bridges R5 gives bus numbers, the USB webcam, the precision touchpad, the CPU topology and scheduler, deep idle, the power service, the MediaTek Wi-Fi driver, the Wi-Fi panel and Kit, the MediaTek Bluetooth loader, the Intel Bluetooth loader, the Wi-Fi fixes in the FreeBSD network layers, memcpy, and the SMB file system. Copyright 2026 Haiku, Inc. and jmgasper; Wi-Fi fixes by Felipe De Bene and Ian.
+Code from the air/OS fork of Haiku: the USB controller fixes, the windows of PCI bridges R5 gives bus numbers, the USB webcam, the precision touchpad, the CPU topology and scheduler, deep idle, the power service, the MediaTek Wi-Fi driver, the Wi-Fi panel and Kit, the MediaTek Bluetooth loader, the Intel Bluetooth loader, the Wi-Fi fixes in the FreeBSD network layers, memcpy, the SMB file system, fixes for write_overlay, BFS, the block cache, FAT, GPT, packagefs, the I/O scheduler and USB disks, and fixes for signals, locks, threads, the scheduler, memory mappings and x86. Copyright 2026 Haiku, Inc. and jmgasper; Wi-Fi fixes by Felipe De Bene and Ian.
 
 License: MIT
 Source: https://github.com/airos-works/haiku
@@ -106,6 +106,13 @@ The controller mapping database of SDL_GameControllerDB, unmodified, and the con
 
 License: Zlib, CC0-1.0
 Source: https://github.com/mdqinc/SDL_GameControllerDB
+
+# GNU coreutils
+The basic command line programs, such as ls, cp and uname: GNU coreutils 9.11 with the Haiku changes, built by R5 so that uname -o names R5. Copyright Free Software Foundation, Inc.
+
+License: GPL-3.0-or-later
+Source: https://www.gnu.org/software/coreutils/
+Source code: https://github.com/r5-operating-system/r5os/releases/tag/pkg-coreutils-9.11.r5.1-1
 
 # haiku-pi
 Kernel fixes from the haiku-pi fork of Haiku: fault signals, thread stacks, BFS, USB disks, the profiler timer, I/O requests, the page writer, wired memory, runtime-loader TLS and a VIA VL805 USB fix. Copyright 2026 Witold Bołt.
@@ -265,7 +272,7 @@ License: LICENCE.rtlwifi_firmware.txt
 Source: https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git
 
 # RenkuOS
-Code from RenkuOS: USB audio and MIDI, USB controller fixes, the I2C touchpad and TrackPoint fixes, two joystick fixes, an Intel display driver fix, desktop font and text fixes, and one ActivityMonitor temperature line per sensor. Copyright David Beckman, rations, atomozero, rainygirl, Bryan Irvine, Mas Ahmad Muhammad, duncanmcqueen, idumych, Felipe De Bene, Kevin Adams and wainohito; InputReadyLine 2026 Haiku, Inc.
+Code from RenkuOS: USB audio and MIDI, USB controller fixes, the I2C touchpad and TrackPoint fixes, two joystick fixes, an Intel display driver fix, desktop font and text fixes, and one ActivityMonitor temperature line per sensor, and fixes for USB, storage, network and virtio drivers. Copyright David Beckman, rations, atomozero, rainygirl, Bryan Irvine, Mas Ahmad Muhammad, duncanmcqueen, idumych, Felipe De Bene, Kevin Adams, wainohito, jmgasper, Alan Shearer, Janos Szenfner, Dru Satori, Russ Blaisdell and Michael Spanier; InputReadyLine 2026 Haiku, Inc.
 
 License: MIT
 Source: https://github.com/RenkuOS/Source

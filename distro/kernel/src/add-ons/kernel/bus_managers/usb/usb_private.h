@@ -695,6 +695,11 @@ virtual	status_t						GetDescriptor(uint8 descriptorType,
 
 		status_t						UpdatePortStatus(uint8 index);
 		status_t						ResetPort(uint8 index);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		status_t						_ResetPortOnce(uint8 index);
+		// SPDX-SnippetEnd
 		status_t						DisablePort(uint8 index);
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 rainygirl

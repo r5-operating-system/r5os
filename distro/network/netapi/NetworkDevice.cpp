@@ -481,7 +481,13 @@ get_scan_results(const char* device, wireless_network*& networks, uint32& count)
 	if (status != B_OK)
 		return status;
 
-	BObjectList<wireless_network> networksList(true);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// The list owns its records (true as the argument only set the
+	// block size): they were never freed.
+	BObjectList<wireless_network, true> networksList;
+	// SPDX-SnippetEnd
 
 	int32 bytesLeft = length;
 	uint8* entry = buffer;
@@ -496,7 +502,14 @@ get_scan_results(const char* device, wireless_network*& networks, uint32& count)
 
 		wireless_network* network = new wireless_network;
 		fill_wireless_network(*network, networkName, *result);
-		networksList.AddItem(network);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		if (!networksList.AddItem(network)) {
+			delete network;
+			return B_NO_MEMORY;
+		}
+		// SPDX-SnippetEnd
 
 		entry += result->isr_len;
 		bytesLeft -= result->isr_len;
