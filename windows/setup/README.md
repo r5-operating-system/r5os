@@ -24,9 +24,9 @@ r5-bfs-copy <R5 image> \\.\PhysicalDriveN <offset> <size>
 
 After the copy the new volume is mounted again read-only, so the comparison and the check read what is on the disk. The workflow runs both forms on the newest R5 release; the second on a virtual disk with an NTFS volume before and after the R5 partition, which must come out unchanged.
 
-## Step 3: making room
+## Step 3: disk space for R5
 
-`storage/` asks Windows itself to make room, through the Storage Management API (WMI, `root\Microsoft\Windows\Storage`), which is what Disk Management and PowerShell's `Resize-Partition` use. R5 Setup never resizes NTFS on its own.
+`storage/` asks Windows itself to free up disk space, through the Storage Management API (WMI, `root\Microsoft\Windows\Storage`), which is what Disk Management and PowerShell's `Resize-Partition` use. R5 Setup never resizes NTFS on its own.
 
 - `StorageSession` finds a volume's partition and disk, asks how small Windows can make it (`GetSupportedSize`), shrinks it (`Resize`), makes partitions with a GPT type (`MSFT_Disk.CreatePartition`) and deletes them (`DeleteObject`).
 - `r5_room.cpp` places R5's partition and the 6 GB recovery partition after the Windows volume. It follows the installer's rules from `distro/installcore/R5InstallLayout.h`: 1 MiB boundaries, recovery at the end of the space, and free space already there used first. Before each change it writes a journal. `undo` deletes only partitions of R5's two types at the journal's offsets, then gives Windows its old size. A failed `make` undoes at once.
@@ -138,7 +138,7 @@ R5 Setup takes R5 off the PC again from Installed apps (the design's section 7).
 
 `R5Setup.exe` is the program people start (design sections 8 and 9). It is one file: every tool above is linked into it, and `R5Setup.exe --tool <name> ...` runs one (`app/Tools.cpp`). The window starts each step as a child process of itself and reads its lines.
 
-- **The window** (`app/SetupWindow`): R5's yellow tab and a square panel without Windows' frame, R5's shadow in a second window under it, Direct2D and DirectWrite, the pebble PNGs from the brand kit drawn 1:1. Buttons, fields and the room slider are real Windows controls, so the keyboard, the clipboard and screen readers work. Colours and sizes are the approved mockup's (`app/Theme.h`).
-- **The steps** (`app/SetupFlow`): the checks (`release`, `check`, `locale`), then the install in the order of the design: journal, download, room, R5, Recovery, loader, start entry, Installed apps. A failure or Stop puts everything back from the journal. `--resume` (RunOnce) offers Undo or Try again; `--uninstall` (Installed apps) removes R5 after a red confirmation.
+- **The window** (`app/SetupWindow`): R5's yellow tab and a square panel without Windows' frame, R5's shadow in a second window under it, Direct2D and DirectWrite, the pebble PNGs from the brand kit drawn 1:1. Buttons, fields and the disk space slider are real Windows controls, so the keyboard, the clipboard and screen readers work. Colours and sizes are the approved mockup's (`app/Theme.h`).
+- **The steps** (`app/SetupFlow`): the checks (`release`, `check`, `locale`), then the install in the order of the design: journal, download, room, R5, Recovery, loader, start entry, Installed apps. A failure or Stop puts everything back from the journal. `--resume` (RunOnce) offers Undo or Try again; `--uninstall` (Installed apps) uninstalls R5 after a red confirmation. The window's words follow Windows and macOS: disk space, startup menu, uninstall.
 - **The download** (`download/`, tool `download`): the newest release is found through GitHub's `releases/latest` redirect (no API, no rate limit). `r5-os-anyboot-x86_64.iso.xz`, `SHA256SUMS` and `SHA256SUMS.sig` go into `%ProgramData%\R5 Setup\download` with resume. The signature is checked with the R5 release key (`distro/release/r5-release-key.pem`, Ed25519 through Monocypher), then the hash, then the xz is unpacked with XZ Embedded (0BSD) and the image's hash checked again. "I already have the file" takes an `.iso.xz` or `.iso` with its `SHA256SUMS` and `.sig` beside it.
 - **Screen shots:** `R5Setup.exe --screenshot <screen> <file.png>` draws one screen with made-up values and no step running; the build saves all of them as the artifact `r5-setup-screens`.

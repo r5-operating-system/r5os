@@ -102,10 +102,10 @@ struct ScreenInfo {
 static const ScreenInfo kScreens[SCREEN_COUNT] = {
 	{ L"Install R5 next to Windows", -1, L"Cancel", NULL, L"Next", false },
 	{ L"Check your PC", 0, L"Cancel", L"Back", L"Next", false },
-	{ L"Choose how much room R5 gets", 1, L"Cancel", L"Back", L"Next",
+	{ L"Choose how much disk space R5 gets", 1, L"Cancel", L"Back", L"Next",
 		false },
 	{ L"Create your account", 2, L"Cancel", L"Back", L"Next", false },
-	{ L"Check and install", 3, L"Cancel", L"Back", L"Install", false },
+	{ L"Ready to install", 3, L"Cancel", L"Back", L"Install", false },
 	{ L"Installing R5 Operating System", 4, L"Stop", NULL, NULL, false },
 	{ L"R5 couldn’t be installed", 4, L"Save log", NULL, L"Try again",
 		false },
@@ -115,11 +115,11 @@ static const ScreenInfo kScreens[SCREEN_COUNT] = {
 		false },
 	{ L"R5 Setup didn’t finish", -1, NULL, L"Try again", L"Undo",
 		false },
-	{ L"Remove R5 Operating System", -1, NULL, L"Cancel", L"Remove…",
+	{ L"Uninstall R5 Operating System", -1, NULL, L"Cancel", L"Uninstall",
 		true }
 };
 
-static const wchar_t* kSteps[] = { L"Check", L"Room", L"Account",
+static const wchar_t* kSteps[] = { L"Check", L"Disk space", L"Account",
 	L"Install" };
 
 // The lines Windows' own firmware menu needs when it refused R5's entry.
@@ -382,7 +382,7 @@ SetupWindow::Create(SetupScreen screen)
 	_Control(IDC_BACK, L"BUTTON", button);
 	_Control(IDC_NEXT, L"BUTTON", button);
 	_Control(IDC_ROW_ACTION, L"BUTTON", button);
-	_Control(IDC_SLIDER, kSliderClass, WS_TABSTOP, L"Room for R5");
+	_Control(IDC_SLIDER, kSliderClass, WS_TABSTOP, L"Disk space for R5");
 	DWORD edit = WS_TABSTOP | ES_AUTOHSCROLL;
 	_Control(IDC_NAME, L"EDIT", edit);
 	_Control(IDC_LOGIN, L"EDIT", edit);
@@ -659,7 +659,7 @@ SetupWindow::_CheckLines() const
 		if (!fError.empty() && !fChecking)
 			add(r5_wide(fError), r5_wide(fDetail), "no", true);
 		else {
-			add(fFlowStep.empty() ? L"Checking this PC…"
+			add(fFlowStep.empty() ? L"Checking your PC…"
 				: fFlowStep + L"…", L"", "wait");
 		}
 		return lines;
@@ -692,14 +692,14 @@ SetupWindow::_CheckLines() const
 		add(L"This PC doesn’t start with UEFI", uefi != NULL
 			? r5_wide(uefi->text) : L"", "no");
 	}
-	if (missing(disk, L"The disk"))
+	if (missing(disk, L"Disk"))
 		return lines;
 	if (!ok(disk))
 		add(L"R5 can’t use this disk", r5_wide(disk->text), "no");
-	if (missing(health, L"The disk\u2019s health"))
+	if (missing(health, L"Disk health"))
 		return lines;
 	if (ok(health))
-		add(L"The disk is healthy", L"", "ok");
+		add(L"No problems found", L"", "ok");
 	else {
 		add(L"Windows reports a problem with this disk", L"Back up your "
 			L"files and let Windows repair it first.", "no");
@@ -727,22 +727,22 @@ SetupWindow::_CheckLines() const
 			L"Settings > Privacy & security > Device encryption, or Control "
 			L"Panel > BitLocker Drive Encryption > Turn off BitLocker. "
 			L"Windows then decrypts the disk, which can take an hour or "
-			L"more. Keep the charger connected, then start R5 Setup again.",
+			L"more. Keep your PC plugged in, then open R5 Setup again.",
 			"no");
-		add(L"Secure Boot, Fast Startup and room are checked after BitLocker "
-			L"is off", L"", "wait");
+		add(L"Secure Boot, Fast Startup and disk space are checked after "
+			L"BitLocker is turned off.", L"", "wait");
 		return lines;
 	}
 
-	if (missing(space, L"The room") || missing(secure, L"Secure Boot")
-		|| missing(fast, L"Fast Startup") || missing(power, L"The charger")
+	if (missing(space, L"Disk space") || missing(secure, L"Secure Boot")
+		|| missing(fast, L"Fast Startup") || missing(power, L"Power")
 		|| missing(update, L"Windows Update"))
 		return lines;
 	if (ok(space)) {
-		add(L"Enough room: Windows can give up to "
+		add(L"Enough disk space: up to "
 			+ gigabytes(fModel.mostMiB), L"", "ok");
 	} else {
-		add(L"Not enough room", space != NULL ? r5_wide(space->text) : L"",
+		add(L"Not enough disk space", space != NULL ? r5_wide(space->text) : L"",
 			"no");
 	}
 	add(L"BitLocker is off", L"", "ok");
@@ -767,12 +767,12 @@ SetupWindow::_CheckLines() const
 			"warn", true);
 	}
 	if (!ok(power)) {
-		add(L"The charger isn’t connected", L"Connect it before you "
-			L"install. Writing R5 takes about 15 minutes.", "warn");
+		add(L"Your PC isn’t plugged in", L"Plug it in before you "
+			L"continue.", "warn");
 	}
 	if (!ok(update)) {
-		add(L"Windows is waiting to restart for an update", L"Restart "
-			L"Windows first, then start R5 Setup again.", "no");
+		add(L"Windows Update needs to restart your PC", L"Restart, then "
+			L"open R5 Setup again.", "no");
 	}
 	return lines;
 }
@@ -914,7 +914,7 @@ SetupWindow::_Layout()
 		// The alert's own buttons, at its bottom right.
 		bool remove = fAlert == ALERT_REMOVE;
 		const wchar_t* ok = fAlert == ALERT_INSTALL ? L"Install"
-			: remove ? L"Remove" : L"Stop";
+			: remove ? L"Uninstall" : L"Stop";
 		SetDlgItemTextW(fWindow, IDC_ALERT_OK, ok);
 		float alertHeight = remove ? 196 : 168;
 		float bottom = kAlertTop + alertHeight - 18;
@@ -1103,7 +1103,7 @@ SetupWindow::_PaintHead(Painter& painter)
 
 	const wchar_t* titleText = info.title;
 	if (fScreen == SCREEN_REMOVE && fRemoved)
-		titleText = L"R5 Operating System is removed";
+		titleText = L"R5 Operating System was uninstalled";
 	TextStyle kicker(kKickerSize, TEXT_REGULAR, kSubText);
 	TextStyle title(kTitleSize, TEXT_HEAVY, kText);
 	float left = kPad + kPebble + kHeadGap;
@@ -1147,24 +1147,24 @@ SetupWindow::_PaintWelcome(Painter& painter, float top)
 	float left = kPad;
 	float width = kPanelWidth - 2 * kPad;
 	float y = top;
-	y += painter.Text(L"R5 Setup makes room on this PC and installs R5 next "
-		L"to Windows. Windows and its files stay as they are.", text, left, y,
+	y += painter.Text(L"R5 Setup installs R5 Operating System alongside "
+		L"Windows. Your Windows apps and files aren’t changed.", text, left, y,
 		kTextWidth) + kBodyGap;
-	y += painter.Text(L"Each time the PC starts, you choose R5 or Windows. "
-		L"Windows starts by itself after 10 seconds.", text, left, y,
+	y += painter.Text(L"When your PC starts, you can choose R5 or Windows. "
+		L"If you don’t choose, Windows starts after 10 seconds.", text, left, y,
 		kTextWidth) + kBodyGap;
 
 	// The card: what changes on this PC.
 	static const wchar_t* kChanges[] = {
-		L"Windows gets smaller, so R5 has its own space on the disk.",
-		L"R5 adds its start menu. Windows stays in it.",
+		L"The Windows partition is made smaller to free up space for R5.",
+		L"A startup menu is added so you can choose R5 or Windows.",
 		L"Fast Startup is turned off.",
-		L"You can remove R5 later in Settings > Apps > Installed apps."
+		L"You can uninstall R5 later in Settings > Apps > Installed apps."
 	};
 	TextStyle heading(13, TEXT_BOLD, kText);
 	TextStyle item(12.5f, TEXT_REGULAR, kListText, 1.7f);
 	float inner = width - 28;
-	float height = 12 + Painter::TextHeight(L"What changes on this PC",
+	float height = 12 + Painter::TextHeight(L"What Setup changes",
 		heading, inner) + 6;
 	for (const wchar_t* change : kChanges)
 		height += Painter::TextHeight(change, item, inner - 18);
@@ -1172,7 +1172,7 @@ SetupWindow::_PaintWelcome(Painter& painter, float top)
 	painter.Fill(left, y, left + width, y + height, kCard);
 	painter.Frame(left, y, left + width, y + height, kCardBorder);
 	float cy = y + 12;
-	cy += painter.Text(L"What changes on this PC", heading, left + 14, cy,
+	cy += painter.Text(L"What Setup changes", heading, left + 14, cy,
 		inner) + 6;
 	for (const wchar_t* change : kChanges) {
 		painter.Text(L"•", item, left + 14 + 5, cy, 12);
@@ -1181,8 +1181,8 @@ SetupWindow::_PaintWelcome(Painter& painter, float top)
 	y += height + kBodyGap;
 
 	TextStyle small(kSmallSize, TEXT_REGULAR, kSmallText, kSmallLine);
-	painter.Text(L"You need about 30 minutes, an internet connection and the "
-		L"charger.", small, left, y, width);
+	painter.Text(L"Installation takes about 30 minutes. Keep your PC "
+		L"plugged in and connected to the internet.", small, left, y, width);
 }
 
 
@@ -1262,7 +1262,7 @@ SetupWindow::_PaintRoom(Painter& painter, float top)
 	float width = kPanelWidth - 2 * kPad;
 	TextStyle text(kTextSize, TEXT_REGULAR, kBodyText, kTextLine);
 	float y = top;
-	y += painter.Text(L"Drag to choose how much room R5 gets.", text, left, y,
+	y += painter.Text(L"Drag the slider to set the size of R5.", text, left, y,
 		kTextWidth) + kBodyGap;
 
 	// The disk bar: EFI, Windows, R5, Recovery.
@@ -1311,9 +1311,9 @@ SetupWindow::_PaintRoom(Painter& painter, float top)
 	// The slider is a control of its own; the legend under it.
 	y = barTop + barHeight + 6 + 28;
 	TextStyle legend(12, TEXT_REGULAR, kSubText);
-	std::wstring least = L"R5 at least " + gigabytes(fModel.neededMiB
+	std::wstring least = L"Minimum " + gigabytes(fModel.neededMiB
 		+ kGiBInMiB / 2);
-	std::wstring most = L"at most " + gigabytes(fModel.mostMiB);
+	std::wstring most = L"Maximum " + gigabytes(fModel.mostMiB);
 	painter.Text(least.c_str(), legend, left, y, width);
 	TextStyle legendRight(12, TEXT_REGULAR, kSubText, 0,
 		DWRITE_TEXT_ALIGNMENT_TRAILING);
@@ -1323,8 +1323,8 @@ SetupWindow::_PaintRoom(Painter& painter, float top)
 	TextStyle value(13, TEXT_BOLD, kText);
 	int64_t freeAfter = std::max<int64_t>(0, fModel.windowsFreeMiB - r5
 		- kRecoveryMiB);
-	std::wstring windowsLine = gigabytes(windowsAfter) + L" · "
-		+ gigabytes(freeAfter) + L" free after this";
+	std::wstring windowsLine = gigabytes(windowsAfter) + L", "
+		+ gigabytes(freeAfter) + L" available afterwards";
 	float labelWidth = Painter::TextWidth(L"Windows", label) + 16;
 	painter.Text(L"Windows", label, left, y, 200);
 	y += painter.Text(windowsLine.c_str(), value, left + labelWidth, y,
@@ -1457,7 +1457,7 @@ SetupWindow::_PaintOverview(Painter& painter, float top)
 	} rows[] = {
 		{ L"R5", release },
 		{ L"Disk", disk },
-		{ L"Room", room },
+		{ L"Disk space", room },
 		{ L"Account", account },
 		{ L"Location", location },
 		{ L"Keyboard", r5_wide(fModel.keymap) },
@@ -1510,7 +1510,8 @@ SetupWindow::_PaintInstalling(Painter& painter, float top)
 		center - kBigPebble / 2);
 
 	TextStyle step(13, TEXT_BOLD, kText);
-	painter.Text(fFlowStep.c_str(), step, left, progressTop, width);
+	painter.Text((fFlowStep + L"…").c_str(), step, left, progressTop,
+		width);
 	if (!fUndoing && fFraction > 0.03 && fInstallStart != 0) {
 		double elapsed = (GetTickCount64() - fInstallStart) / 1000.0;
 		int minutes = (int)ceil(elapsed * (1 - fFraction) / fFraction / 60);
@@ -1527,7 +1528,7 @@ SetupWindow::_PaintInstalling(Painter& painter, float top)
 	painter.Fill(left, barTop, left + width, barTop + 10, kTrack);
 	painter.Fill(left, barTop, left + width * (float)fFraction, barTop + 10,
 		kAccent);
-	painter.Text(L"Keep the charger connected.", small, left, barTop + 10 + 8,
+	painter.Text(L"Keep your PC plugged in.", small, left, barTop + 10 + 8,
 		width);
 }
 
@@ -1559,9 +1560,8 @@ SetupWindow::_PaintFailed(Painter& painter, float top)
 {
 	float left = kPad;
 	float width = kPanelWidth - 2 * kPad;
-	std::wstring text = r5_wide(fError) + L" R5 Setup has put everything "
-		L"back: Windows has its room again and starts as before. Nothing in "
-		L"your files has changed.";
+	std::wstring text = r5_wide(fError) + L" Setup undid all changes. "
+		L"Windows starts as before, and your files haven’t changed.";
 	float y = top + _PaintNote(painter, top, L"R5 couldn’t be installed",
 		text, kNoteRed, kNoteRedBorder, kNoteRedText) + kBodyGap;
 	TextStyle small(kSmallSize, TEXT_REGULAR, kSmallText, kSmallLine);
@@ -1583,15 +1583,15 @@ SetupWindow::_PaintDone(Painter& painter, float top)
 	TextStyle big(15, TEXT_REGULAR, kBodyText, kTextLine);
 	TextStyle body(kTextSize, TEXT_REGULAR, kBodyText, kTextLine);
 	wchar_t line[96];
-	swprintf(line, 96, L"Your PC restarts into R5 in %d seconds.",
+	swprintf(line, 96, L"Your PC restarts in %d seconds and starts R5.",
 		fCountdown);
 	y += painter.Text(line, big, left, y, kTextWidth) + 14;
-	y += painter.Text(L"Next time, choose R5 or Windows in R5’s start "
-		L"menu. Windows starts by itself after 10 seconds.", body, left, y,
+	y += painter.Text(L"From now on, choose R5 or Windows in the startup "
+		L"menu when your PC starts.", body, left, y,
 		kTextWidth) + 14;
 	TextStyle small(kSmallSize, TEXT_REGULAR, kSmallText, kSmallLine);
 	painter.Text(L"R5 Operating System is in Settings > Apps > Installed "
-		L"apps, where you can remove it.", small, left, y, kTextWidth);
+		L"apps, where you can uninstall it.", small, left, y, kTextWidth);
 }
 
 
@@ -1601,7 +1601,8 @@ SetupWindow::_PaintNoEntry(Painter& painter, float top)
 	float left = kPad;
 	float width = kPanelWidth - 2 * kPad;
 	float y = top + _PaintNote(painter, top, NULL, L"Your PC didn’t "
-		L"accept R5’s start menu entry. Open PowerShell as administrator "
+		L"accept the startup menu entry for R5. Open PowerShell as "
+		L"administrator "
 		L"and type these lines once, then restart:", kNoteYellow,
 		kNoteYellowBorder, kNoteYellowText) + kBodyGap;
 	TextStyle code(12, TEXT_REGULAR, kText, 1.6f);
@@ -1612,7 +1613,7 @@ SetupWindow::_PaintNoEntry(Painter& painter, float top)
 	y += height + kBodyGap;
 	TextStyle small(kSmallSize, TEXT_REGULAR, kSmallText, kSmallLine);
 	painter.Text(L"<id> is the number between braces that the first line "
-		L"shows. Or choose R5 in your PC’s own start menu (often F12 "
+		L"shows. Or choose R5 in your PC’s own startup menu (often F12 "
 		L"while it starts).", small, left, y, width);
 }
 
@@ -1628,11 +1629,11 @@ SetupWindow::_PaintResume(Painter& painter, float top)
 			kTextWidth);
 		return;
 	}
-	y += painter.Text(L"The installation stopped before it was done, perhaps "
-		L"because the PC lost power. Windows starts as before.", body, left,
+	y += painter.Text(L"The installation didn’t finish, maybe because "
+		L"the PC lost power. Windows starts as before.", body, left,
 		y, kTextWidth) + kBodyGap;
-	y += painter.Text(L"Undo gives Windows its room back and removes what R5 "
-		L"Setup wrote. Try again writes R5 again from the start.", body, left,
+	y += painter.Text(L"Undo removes R5 and gives the disk space back to "
+		L"Windows. Try again starts the installation over.", body, left,
 		y, kTextWidth) + kBodyGap;
 	if (!fError.empty()) {
 		_PaintNote(painter, y, NULL, r5_wide(fError), kNoteRed,
@@ -1655,12 +1656,11 @@ SetupWindow::_PaintRemove(Painter& painter, float top)
 		return;
 	}
 	if (fRemoved) {
-		painter.Text(L"R5, R5 Recovery and R5’s start menu are removed. "
-			L"Windows has its room back.", body, left, y, kTextWidth);
+		painter.Text(L"R5 was uninstalled. Windows has its disk space back.", body, left, y, kTextWidth);
 		return;
 	}
-	y += painter.Text(L"R5 Setup removes R5’s start menu, R5 and R5 "
-		L"Recovery, and gives the room back to Windows.", body, left, y,
+	y += painter.Text(L"Setup removes R5, R5 Recovery and the startup menu, "
+		L"and gives the disk space back to Windows.", body, left, y,
 		kTextWidth) + kBodyGap;
 	if (!fError.empty()) {
 		y += _PaintNote(painter, y, NULL, r5_wide(fError), kNoteRed,
@@ -1694,18 +1694,18 @@ SetupWindow::_PaintAlert(Painter& painter)
 	const wchar_t* title;
 	std::wstring text;
 	if (fAlert == ALERT_INSTALL) {
-		title = L"Install R5 next to Windows?";
-		text = L"Windows gets " + gigabytes(fModel.r5MiB + kRecoveryMiB)
-			+ L" smaller and R5 is written into the new space. Your files in "
-			L"Windows stay where they are.";
+		title = L"Install R5 Operating System?";
+		text = L"The Windows partition is made "
+			+ gigabytes(fModel.r5MiB + kRecoveryMiB)
+			+ L" smaller. Your files aren’t changed.";
 	} else if (remove) {
-		title = L"Remove R5 Operating System?";
+		title = L"Uninstall R5 Operating System?";
 		text = L"Everything stored in R5, such as your documents and settings "
 			L"there, will be deleted. Windows and its files are not changed.";
 	} else {
 		title = L"Stop installing R5?";
-		text = L"R5 Setup stops after the step it is doing now and puts "
-			L"everything back. Windows keeps its room.";
+		text = L"Setup finishes the current step and then undoes all "
+			L"changes.";
 	}
 	float x = left + 22 + 40 + 16;
 	float width = kAlertWidth - 22 - 40 - 16 - 22;
@@ -2189,7 +2189,7 @@ SetupWindow::_FlowEvent(FlowEvent* event)
 				: event->error;
 			fDetail = event->detail;
 			fUndoing = true;
-			fFlowStep = L"Putting everything back";
+			fFlowStep = L"Undoing changes";
 			fFlow->Start(TASK_UNDO);
 			_Layout();
 			break;
@@ -2273,7 +2273,7 @@ SetupWindow::_Next()
 		case SCREEN_RESUME:
 			// Undo, the default.
 			fStopAsked = false;
-			fFlowStep = L"Putting everything back";
+			fFlowStep = L"Undoing changes";
 			fFlow->Start(TASK_UNDO);
 			_Layout();
 			InvalidateRect(fWindow, NULL, FALSE);
@@ -2309,7 +2309,7 @@ SetupWindow::_Back()
 		case SCREEN_RESUME:
 			// Try again: undo first, then from the start.
 			fStopAsked = true;
-			fFlowStep = L"Putting everything back";
+			fFlowStep = L"Undoing changes";
 			fFlow->Start(TASK_UNDO);
 			_Layout();
 			InvalidateRect(fWindow, NULL, FALSE);
@@ -2446,13 +2446,13 @@ SetupWindow::_Command(int id, int code)
 				ShowScreen(SCREEN_INSTALLING);
 				fFlow->Start(TASK_INSTALL);
 			} else if (alert == ALERT_REMOVE) {
-				fFlowStep = L"Removing R5";
+				fFlowStep = L"Uninstalling R5";
 				fFlow->Start(TASK_REMOVE);
 				_Layout();
 			} else if (alert == ALERT_STOP) {
 				fStopAsked = true;
 				fFlow->Cancel();
-				fFlowStep = L"Stopping after this step";
+				fFlowStep = L"Stopping";
 				_UpdateNext();
 			}
 			InvalidateRect(fWindow, NULL, TRUE);

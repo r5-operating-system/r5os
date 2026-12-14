@@ -222,7 +222,7 @@ SetupFlow::_Check()
 	// The image's size from the release, as the medium's size: the volume
 	// in it is never larger. With a file of the person's own, its size.
 	if (fModel.offlineFile.empty()) {
-		_Post(false, 0, L"Looking for R5’s newest release", 0.1);
+		_Post(false, 0, L"Checking for the latest version", 0.1);
 		if (!r5_tool_spawn({ "download", "release" }, "", result)
 			|| result.exitCode != 0) {
 			_Post(true, 1, L"", 0, "R5 Setup can't reach GitHub. Check the "
@@ -238,13 +238,13 @@ SetupFlow::_Check()
 		fModel.haveRelease = fModel.imageBytes > 0;
 	}
 
-	_Post(false, 0, L"Checking this PC", 0.4);
+	_Post(false, 0, L"Checking your PC", 0.4);
 	char letter[2] = { fModel.windowsLetter, '\0' };
 	char used[32];
 	snprintf(used, sizeof(used), "%lld", (long long)fModel.imageBytes);
 	if (!r5_tool_spawn({ "check", letter, used }, "", result)
 		|| result.exitCode > 1) {
-		_Post(true, 1, L"", 0, "R5 Setup couldn't check this PC.",
+		_Post(true, 1, L"", 0, "R5 Setup couldn't check your PC.",
 			last_error_line(result));
 		return 1;
 	}
@@ -274,7 +274,7 @@ SetupFlow::_Check()
 	fModel.haveChecks = true;
 
 	if (!fModel.haveLocale) {
-		_Post(false, 0, L"Reading Windows’ language and keyboard", 0.8);
+		_Post(false, 0, L"Getting your language and keyboard settings", 0.8);
 		if (r5_tool_spawn({ "locale" }, "", result)
 			&& result.exitCode == 0) {
 			fModel.timeZone = r5_tool_value(result.lines, "R5_TIMEZONE");
@@ -300,10 +300,10 @@ struct InstallStep {
 
 const InstallStep kDownloading = { L"Downloading R5", 0.00, 0.40 };
 const InstallStep kChecking = { L"Checking the download", 0.40, 0.50 };
-const InstallStep kMakingRoom = { L"Making room", 0.50, 0.55 };
-const InstallStep kWriting = { L"Writing R5", 0.55, 0.80 };
-const InstallStep kRecovery = { L"Setting up recovery", 0.80, 0.95 };
-const InstallStep kStartMenu = { L"Adding R5 to the start menu", 0.95, 1.00 };
+const InstallStep kMakingRoom = { L"Shrinking the Windows partition", 0.50, 0.55 };
+const InstallStep kWriting = { L"Installing R5", 0.55, 0.80 };
+const InstallStep kRecovery = { L"Installing R5 Recovery", 0.80, 0.95 };
+const InstallStep kStartMenu = { L"Adding R5 to the startup menu", 0.95, 1.00 };
 
 }	// namespace
 
@@ -388,7 +388,7 @@ SetupFlow::_Install()
 	if (!r5_tool_spawn({ "room", "make", letter, size,
 			SetupState::RoomJournal() }, "", result)
 		|| result.exitCode != 0) {
-		_Post(true, 1, L"", 0, "Windows couldn't make room for R5.",
+		_Post(true, 1, L"", 0, "Windows couldn't free up disk space for R5.",
 			last_error_line(result));
 		return 1;
 	}
@@ -473,7 +473,7 @@ SetupFlow::_Undo()
 		return 0;
 	}
 	ToolResult result;
-	_Post(false, 0, L"Putting everything back", 0.2);
+	_Post(false, 0, L"Undoing changes", 0.2);
 	int status = 0;
 	std::string detail;
 	if (state.Step() >= SetupState::STEP_LOADER
@@ -482,7 +482,7 @@ SetupFlow::_Undo()
 		status = 1;
 		detail = last_error_line(result);
 	}
-	_Post(false, 0, L"Giving Windows its room back", 0.6);
+	_Post(false, 0, L"Giving disk space back to Windows", 0.6);
 	if (state.Step() >= SetupState::STEP_SHRINK
 		&& (!r5_tool_spawn({ "room", "undo", SetupState::RoomJournal() }, "",
 				result) || result.exitCode != 0)) {
@@ -491,8 +491,8 @@ SetupFlow::_Undo()
 	}
 	if (status == 0)
 		state.Finish();
-	_Post(true, status, L"", 1, status == 0 ? "" : "R5 Setup couldn't put "
-		"everything back. Its journal stays, so it can try again.", detail);
+	_Post(true, status, L"", 1, status == 0 ? "" : "Setup couldn't undo all "
+		"changes. Its journal stays, so it can try again.", detail);
 	return status;
 }
 
@@ -502,10 +502,10 @@ SetupFlow::_Remove()
 {
 	ToolResult result;
 	char letter[2] = { fModel.windowsLetter, '\0' };
-	_Post(false, 0, L"Removing R5’s start menu", 0.2);
+	_Post(false, 0, L"Removing the startup menu", 0.2);
 	if (!r5_tool_spawn({ "start", "remove", letter }, "", result)
 		|| result.exitCode != 0) {
-		_Post(true, 1, L"", 0, "R5’s start menu couldn't be removed. "
+		_Post(true, 1, L"", 0, "The startup menu couldn't be removed. "
 			"Nothing else has changed.", last_error_line(result));
 		return 1;
 	}
