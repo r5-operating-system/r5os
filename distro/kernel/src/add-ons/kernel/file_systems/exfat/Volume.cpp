@@ -564,10 +564,10 @@ Volume::Identify(int fd, exfat_super_block* superBlock)
 }
 
 
+
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-
 static status_t
 exfat_store_read(void* cookie, uint64 block, void* buffer, uint32 blocks)
 {
@@ -856,5 +856,5 @@ Volume::ChainBytes(cluster_t start)
 	}
 	return bytes;
 }
-
 // SPDX-SnippetEnd
+

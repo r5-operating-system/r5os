@@ -318,7 +318,7 @@ exfat_create_file(fs_volume* _volume, fs_vnode* _directory, const char* name,
 		return B_NOT_A_DIRECTORY;
 	uint16 attributes = 0;
 	if ((perms & S_IWUSR) == 0)
-		attributes = 0x01;
+		attributes = EXFAT_ENTRY_ATTRIB_READ_ONLY;
 	rw_lock_write_lock(directory->Lock());
 	status_t status = create_entry(volume, directory, name, false, attributes,
 		openMode, _cookie, _newID);
@@ -835,9 +835,9 @@ exfat_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 		if (status == B_OK && (mask & B_STAT_MODE) != 0) {
 			uint16 attributes = node.attributes;
 			if ((stat->st_mode & S_IWUSR) == 0)
-				attributes |= 0x01;
+				attributes |= EXFAT_ENTRY_ATTRIB_READ_ONLY;
 			else
-				attributes = (uint16)(attributes & ~0x01);
+				attributes = (uint16)(attributes & ~EXFAT_ENTRY_ATTRIB_READ_ONLY);
 			status = exfat_set_attributes(volume->Store(), volume->Disk(),
 				parent.held ? &parent.node : NULL, &node, attributes);
 		}
@@ -900,7 +900,7 @@ exfat_write(fs_volume* _volume, fs_vnode* _node, void* _cookie, off_t pos,
 		return B_IS_A_DIRECTORY;
 	if (inode->FileCache() == NULL)
 		return B_BAD_VALUE;
-	if ((inode->Attributes() & 0x01) != 0)
+	if ((inode->Attributes() & EXFAT_ENTRY_ATTRIB_READ_ONLY) != 0)
 		return B_NOT_ALLOWED;
 	if (pos < 0)
 		return B_BAD_VALUE;
