@@ -10,9 +10,11 @@
 
 	r5-check <drive letter> <bytes the medium uses>
 
-	One line per check: "CHECK <name> <ok|ask|stop> <what to tell>", then
-	R5_NEEDED_MIB and R5_MOST_MIB. Exit 0 without a stop, 1 with one, 2 on
-	a wrong call.
+	One line per check: "CHECK <name> <ok|ask|wait|stop> <what to tell>"
+	(wait: Windows is still decrypting, R5_DECRYPTED_PERCENT says how far),
+	then R5_NEEDED_MIB and R5_MOST_MIB, and for the window's disk bar
+	R5_DISK_MIB, R5_WINDOWS_MIB and R5_WINDOWS_FREE_MIB. Exit 0 without a
+	stop, 1 with one (a wait counts), 2 on a wrong call.
 */
 
 
@@ -57,7 +59,7 @@ static int sStops = 0;
 static void
 report(const char* name, const char* result, const std::string& text)
 {
-	if (strcmp(result, "stop") == 0)
+	if (strcmp(result, "stop") == 0 || strcmp(result, "wait") == 0)
 		sStops++;
 	printf("CHECK %s %s %s\n", name, result, text.c_str());
 }
@@ -185,7 +187,9 @@ check_encryption(const RoomSpace& space, bool haveSpace)
 			char text[96];
 			snprintf(text, sizeof(text), "Windows is still decrypting "
 				"(%u %%).", 100 - volumes[i].encryptionPercentage);
-			report("bitlocker", "stop", text);
+			printf("R5_DECRYPTED_PERCENT=%u\n",
+				100 - volumes[i].encryptionPercentage);
+			report("bitlocker", "wait", text);
 			return;
 		}
 		if (volumes[i].conversionStatus != kFullyDecrypted
@@ -268,6 +272,11 @@ check_space(const RoomSpace& space, bool haveSpace, int64_t mediumUsed)
 	int64_t most = haveSpace ? r5_room_most(space) : 0;
 	printf("R5_NEEDED_MIB=%lld\nR5_MOST_MIB=%lld\n",
 		(long long)(needed / kMiB), (long long)(most / kMiB));
+	if (haveSpace) {
+		printf("R5_DISK_MIB=%lld\nR5_WINDOWS_MIB=%lld\n",
+			(long long)(space.disk.size / kMiB),
+			(long long)(space.windows.size / kMiB));
+	}
 	if (most < needed) {
 		report("space", "stop", "Windows can give R5 at most "
 			+ gigabytes(most) + "; R5 needs " + gigabytes(needed + kGiB - 1)
@@ -342,6 +351,12 @@ main(int argc, char** argv)
 	check_fast_startup();
 	check_health(storage, letter, space, haveSpace);
 	check_space(space, haveSpace, mediumUsed);
+	char root[] = { letter, ':', '\\', '\0' };
+	ULARGE_INTEGER freeBytes;
+	if (GetDiskFreeSpaceExA(root, &freeBytes, NULL, NULL)) {
+		printf("R5_WINDOWS_FREE_MIB=%lld\n",
+			(long long)(freeBytes.QuadPart / kMiB));
+	}
 	check_power();
 	check_update();
 	return sStops > 0 ? 1 : 0;

@@ -255,21 +255,46 @@ foreach(tool room start locale check state)
 	target_compile_options(tool_${tool} PRIVATE -Wall)
 endforeach()
 
+# XZ Embedded (0BSD, the xz project's small decoder) unpacks the release's
+# .iso.xz (design section 4). Not copied into the repository: the build
+# takes it from the project at a fixed commit, tag v2024-12-30.
+include(FetchContent)
+FetchContent_Declare(xz_embedded
+	GIT_REPOSITORY https://github.com/tukaani-project/xz-embedded.git
+	GIT_TAG ae63ae3a36ed01724674e8f3d750dc47bf125410)
+FetchContent_MakeAvailable(xz_embedded)
+set(XZ ${xz_embedded_SOURCE_DIR})
+add_library(xz_embedded STATIC ${XZ}/linux/lib/xz/xz_crc32.c
+	${XZ}/linux/lib/xz/xz_crc64.c ${XZ}/linux/lib/xz/xz_dec_lzma2.c
+	${XZ}/linux/lib/xz/xz_dec_stream.c)
+target_include_directories(xz_embedded PUBLIC ${XZ}/linux/include/linux
+	PRIVATE ${XZ}/userspace)
+target_compile_definitions(xz_embedded PUBLIC XZ_USE_CRC64 XZ_DEC_ANY_CHECK)
+
+add_library(tool_download OBJECT download/r5_download.cpp)
+target_include_directories(tool_download PRIVATE download)
+target_compile_definitions(tool_download PRIVATE main=r5_download_main)
+target_compile_options(tool_download PRIVATE -Wall)
+
 add_executable(R5Setup WIN32 app/main.cpp app/SetupWindow.cpp
-	app/Painter.cpp app/Tools.cpp app/R5Setup.rc
+	app/SetupFlow.cpp app/Painter.cpp app/Tools.cpp app/R5Setup.rc
 	storage/StorageSession.cpp storage/RoomSpace.cpp boot/Firmware.cpp
 	state/SetupState.cpp state/UninstallEntry.cpp
 	$<TARGET_OBJECTS:tool_bfs_copy> $<TARGET_OBJECTS:tool_room>
 	$<TARGET_OBJECTS:tool_start> $<TARGET_OBJECTS:tool_locale>
-	$<TARGET_OBJECTS:tool_check> $<TARGET_OBJECTS:tool_state>)
+	$<TARGET_OBJECTS:tool_check> $<TARGET_OBJECTS:tool_state>
+	$<TARGET_OBJECTS:tool_download> download/Download.cpp
+	${MONOCYPHER}/monocypher-ed25519.c)
 # windres finds the icon, the manifest and the PNGs through these folders.
-target_include_directories(R5Setup PRIVATE app storage boot state
-	${INSTALLCORE} ${CMAKE_CURRENT_BINARY_DIR} ${BRAND_KIT})
+target_include_directories(R5Setup PRIVATE app storage boot state download
+	${INSTALLCORE} ${MONOCYPHER} ${CMAKE_CURRENT_BINARY_DIR} ${BRAND_KIT}
+	${CMAKE_CURRENT_SOURCE_DIR}/../../distro/release)
 target_compile_definitions(R5Setup PRIVATE _WIN32_WINNT=0x0A00
 	WINVER=0x0A00)
 target_compile_options(R5Setup PRIVATE -Wall -municode)
 target_link_options(R5Setup PRIVATE -municode)
-target_link_libraries(R5Setup PRIVATE r5_installcore
+target_link_libraries(R5Setup PRIVATE r5_installcore xz_embedded crypt32
+	winhttp comdlg32
 	-Wl,--start-group fs_shell_bfs r5_win_host -Wl,--end-group
 	d2d1 dwrite windowscodecs dwmapi wbemuuid ole32 oleaut32 uuid shell32
 	advapi32 bcrypt user32 gdi32 -static)

@@ -5,7 +5,10 @@
 
 /*!	R5 Setup for Windows (docs/design/WINDOWS-SETUP.md): the program.
 
-	R5Setup.exe                         the window, from Welcome
+	R5Setup.exe                         the window, from Welcome, or
+	                                    Resume when a journal is left
+	R5Setup.exe --resume                Resume (RunOnce after a power cut)
+	R5Setup.exe --uninstall             Remove (Installed apps)
 	R5Setup.exe --screenshot <screen> <file.png>
 	                                    one screen as a PNG with its shadow,
 	                                    for the build's checks
@@ -13,6 +16,7 @@
 */
 
 #include "Painter.h"
+#include "SetupState.h"
 #include "SetupWindow.h"
 #include "Tools.h"
 
@@ -22,24 +26,6 @@
 
 #include <stdio.h>
 #include <wchar.h>
-
-
-static const struct {
-	const wchar_t*	name;
-	SetupScreen		screen;
-} kScreenNames[] = {
-	{ L"welcome", SCREEN_WELCOME },
-	{ L"check", SCREEN_CHECK },
-	{ L"room", SCREEN_ROOM },
-	{ L"account", SCREEN_ACCOUNT },
-	{ L"overview", SCREEN_OVERVIEW },
-	{ L"installing", SCREEN_INSTALLING },
-	{ L"failed", SCREEN_FAILED },
-	{ L"done", SCREEN_DONE },
-	{ L"noentry", SCREEN_NO_ENTRY },
-	{ L"resume", SCREEN_RESUME },
-	{ L"remove", SCREEN_REMOVE }
-};
 
 
 static bool
@@ -93,18 +79,11 @@ pump_messages()
 static int
 screenshot(const wchar_t* name, const wchar_t* path)
 {
-	SetupScreen screen = SCREEN_COUNT;
-	for (const auto& entry : kScreenNames) {
-		if (wcscmp(entry.name, name) == 0)
-			screen = entry.screen;
-	}
-	if (screen == SCREEN_COUNT) {
+	SetupWindow window;
+	if (!window.CreateSample(name)) {
 		fwprintf(stderr, L"No screen %ls\n", name);
 		return 2;
 	}
-	SetupWindow window;
-	if (!window.Create(screen))
-		return 1;
 	ShowWindow(window.Window(), SW_SHOWNOACTIVATE);
 	UpdateWindow(window.Window());
 	pump_messages();
@@ -174,8 +153,15 @@ wWinMain(HINSTANCE, HINSTANCE, PWSTR, int show)
 		// its lines through a pipe.
 		result = screenshot(arguments[2], arguments[3]);
 	} else {
+		// A journal left behind means an install stopped half way.
+		SetupScreen screen = SCREEN_WELCOME;
+		if (count >= 2 && wcscmp(arguments[1], L"--uninstall") == 0)
+			screen = SCREEN_REMOVE;
+		else if ((count >= 2 && wcscmp(arguments[1], L"--resume") == 0)
+			|| SetupState().InitCheck() == 0)
+			screen = SCREEN_RESUME;
 		SetupWindow window;
-		if (!window.Create(SCREEN_WELCOME))
+		if (!window.Create(screen))
 			return 1;
 		ShowWindow(window.Window(), show);
 		MSG message;
