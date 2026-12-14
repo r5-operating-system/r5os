@@ -9,6 +9,8 @@
 //                          and the index gets the 10 bytes (Haiku indexes the
 //                          bytes of a write at position 0)
 //   attr-pos FILE NAME     write an attribute only at position 8: not indexed
+//   attr-extend FILE NAME  write 4 more bytes at position 4 of an int32
+//                          attribute: the index keeps the first 4
 //   slowdir DIR SECONDS    read the directory over and over, one entry every
 //                          20 ms, while others change it; every pass must end
 //                          without an error and list no name twice
@@ -67,6 +69,23 @@ attr_pos(const char* file, const char* name)
 
 
 static int
+attr_extend(const char* file, const char* name)
+{
+	int fd = open(file, O_RDONLY);
+	if (fd < 0) {
+		printf("attr-extend open %s\n", strerror(errno));
+		return 1;
+	}
+	int32 more = 7;
+	ssize_t written = fs_write_attr(fd, name, B_INT32_TYPE, 4, &more,
+		sizeof(more));
+	close(fd);
+	printf("attr-extend %zd\n", written);
+	return written == (ssize_t)sizeof(more) ? 0 : 1;
+}
+
+
+static int
 slowdir(const char* path, int seconds)
 {
 	bigtime_t end = system_time() + (bigtime_t)seconds * 1000000;
@@ -111,10 +130,12 @@ main(int argc, char** argv)
 		return attr_short(argv[2], argv[3]);
 	if (argc == 4 && !strcmp(argv[1], "attr-pos"))
 		return attr_pos(argv[2], argv[3]);
+	if (argc == 4 && !strcmp(argv[1], "attr-extend"))
+		return attr_extend(argv[2], argv[3]);
 	if (argc == 4 && !strcmp(argv[1], "slowdir"))
 		return slowdir(argv[2], atoi(argv[3]));
 
-	fprintf(stderr, "usage: %s attr-short|attr-pos FILE NAME\n"
+	fprintf(stderr, "usage: %s attr-short|attr-pos|attr-extend FILE NAME\n"
 		"       %s slowdir DIR SECONDS\n", argv[0], argv[0]);
 	return 2;
 }

@@ -2606,6 +2606,12 @@ r5_is_valid_utf8(const char* name)
 	marks the partition busy (CheckAndMarkBusy()) before it calls this hook
 	and unmarks it after, and fs_mount() refuses a busy partition under the
 	same device write lock.
+	The name is not cut here: a name that does not fit (31 bytes and the
+	null byte) is refused, so that no caller can end up with half a UTF-8
+	character; BFSPartitionHandle::ValidateSetContentName() cuts a long
+	name at a character first. Like efi_gpt_set_name(), the hook then
+	gives the partition its new content name itself: a rescan would keep
+	the old one, as the disk system's priority does not change.
 */
 static status_t
 bfs_set_content_name(int fd, partition_id partitionID, const char* name,
@@ -2614,54 +2620,59 @@ bfs_set_content_name(int fd, partition_id partitionID, const char* name,
 	status_t status = check_volume_name(name);
 	if (status != B_OK)
 		return status;
-	if (name[0] == '\0' || !r5_is_valid_utf8(name))
+	if (name[0] == '\0' || strlen(name) >= BFS_DISK_NAME_LENGTH
+		|| !r5_is_valid_utf8(name))
 		return B_BAD_VALUE;
 
+	char* newName = strdup(name);
+	if (newName == NULL)
+		return B_NO_MEMORY;
+	MemoryDeleter newNameDeleter(newName);
+
+	if (write_lock_disk_device(partitionID) == NULL)
+		return B_ERROR;
+
+	status = B_OK;
+	partition_data* partition = get_partition(partitionID);
 	// A mounted volume would write its own copy of the super block back
 	// over the new name.
-	if (read_lock_disk_device(partitionID) == NULL)
-		return B_ERROR;
-	partition_data* partition = get_partition(partitionID);
-	bool mounted = partition == NULL || partition->volume >= 0;
-	read_unlock_disk_device(partitionID);
-	if (mounted)
-		return B_BUSY;
-
-	update_disk_device_job_progress(job, 0.0);
+	if (partition == NULL || partition->volume >= 0)
+		status = B_BUSY;
 
 	uint8 buffer[1024];
-	if (read_pos(fd, 0, buffer, sizeof(buffer)) != (ssize_t)sizeof(buffer))
-		return B_IO_ERROR;
-
-	uint32 offset;
-	if (Volume::CheckSuperBlock(buffer, &offset) != B_OK)
-		return B_BAD_DATA;
-
-	// A volume that was not unmounted cleanly replays its log at the next
-	// mount, and the log may hold an older copy of this block.
-	disk_super_block* superBlock = (disk_super_block*)(buffer + offset);
-	if (superBlock->Flags() != SUPER_BLOCK_DISK_CLEAN)
-		return B_NOT_ALLOWED;
-
-	memset(superBlock->name, 0, sizeof(superBlock->name));
-	strlcpy(superBlock->name, name, sizeof(superBlock->name));
-
-	if (write_pos(fd, offset, superBlock, sizeof(disk_super_block))
-			!= (ssize_t)sizeof(disk_super_block)) {
-		return B_IO_ERROR;
+	disk_super_block* superBlock = NULL;
+	uint32 offset = 0;
+	if (status == B_OK) {
+		update_disk_device_job_progress(job, 0.0);
+		if (read_pos(fd, 0, buffer, sizeof(buffer))
+				!= (ssize_t)sizeof(buffer))
+			status = B_IO_ERROR;
+	}
+	if (status == B_OK && Volume::CheckSuperBlock(buffer, &offset) != B_OK)
+		status = B_BAD_DATA;
+	if (status == B_OK) {
+		// A volume that was not unmounted cleanly replays its log at the
+		// next mount, and the log may hold an older copy of this block.
+		superBlock = (disk_super_block*)(buffer + offset);
+		if (superBlock->Flags() != SUPER_BLOCK_DISK_CLEAN)
+			status = B_NOT_ALLOWED;
+	}
+	if (status == B_OK) {
+		memset(superBlock->name, 0, sizeof(superBlock->name));
+		strlcpy(superBlock->name, name, sizeof(superBlock->name));
+		if (write_pos(fd, offset, superBlock, sizeof(disk_super_block))
+				!= (ssize_t)sizeof(disk_super_block))
+			status = B_IO_ERROR;
+	}
+	if (status == B_OK) {
+		free(partition->content_name);
+		partition->content_name = (char*)newNameDeleter.Detach();
+		partition_modified(partitionID);
+		update_disk_device_job_progress(job, 1.0);
 	}
 
-	// The partition takes its content name from the super block. The new
-	// name is on the disk now: when the rescan fails, the rename still
-	// happened, and the next scan (a reboot, or a new medium) shows it.
-	status = scan_partition(partitionID);
-	if (status != B_OK) {
-		dprintf("bfs: volume renamed, but the rescan failed: %s\n",
-			strerror(status));
-	}
-
-	update_disk_device_job_progress(job, 1.0);
-	return B_OK;
+	write_unlock_disk_device(partitionID);
+	return status;
 }
 #endif	// !FS_SHELL
 // SPDX-SnippetEnd

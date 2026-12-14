@@ -120,6 +120,27 @@ r5_duplicate_count(const bplustree_node* node, off_t link, uint32 nodeSize)
 	it); the margin of 2 is _SeekDown()'s. No walk passes more nodes than
 	the tree has, whatever the header says.
 */
+static bool
+r5_key_is_nan(uint32 dataType, const uint8* key, uint16 length)
+{
+	// Keys are stored in host order, as compareKeys() reads them. By bits,
+	// so that no compiler flag decides: all exponent bits set, and
+	// a fraction that is not zero.
+	if (dataType == BPLUSTREE_FLOAT_TYPE && length == sizeof(uint32)) {
+		uint32 bits;
+		memcpy(&bits, key, sizeof(bits));
+		return (bits & 0x7f800000) == 0x7f800000 && (bits & 0x007fffff) != 0;
+	}
+	if (dataType == BPLUSTREE_DOUBLE_TYPE && length == sizeof(uint64)) {
+		uint64 bits;
+		memcpy(&bits, key, sizeof(bits));
+		return (bits & 0x7ff0000000000000ULL) == 0x7ff0000000000000ULL
+			&& (bits & 0x000fffffffffffffULL) != 0;
+	}
+	return false;
+}
+
+
 static off_t
 r5_depth_limit(const bplustree_header& header, uint32 nodeSize)
 {
@@ -1210,9 +1231,16 @@ BPlusTree::_FindKey(const bplustree_node* node, const uint8* key,
 		if (searchKey + searchLength + sizeof(off_t) + sizeof(uint16)
 				> (uint8*)node + fNodeSize
 			|| searchLength > BPLUSTREE_MAX_KEY_LENGTH) {
-#if !_BOOT_MODE
-			fStream->GetVolume()->Panic();
-#endif
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// A key that runs past its node is an error of this tree: the caller
+			// gets B_BAD_DATA, its transaction is not committed, and checkfs can
+			// still repair the tree. Haiku made the whole volume read-only here
+			// (and stopped in the kernel debugger on a KDEBUG build).
+			FATAL(("B+tree of inode %" B_PRIdINO ": key %u runs past node\n",
+				fStream->ID(), (unsigned)i));
+			// SPDX-SnippetEnd
 			RETURN_ERROR(B_BAD_DATA);
 		}
 
@@ -2392,10 +2420,12 @@ BPlusTree::Remove(Transaction& transaction, const uint8* key, uint16 keyLength,
 			// SPDX-SnippetBegin
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// A leaf that is now less than half full is merged into its
+			// A leaf that is now less than a quarter full is merged into its
 			// neighbour under the same parent when both fit in half a node.
 			// The parent then loses the key of the merged leaf, the same
 			// step as for a leaf that became empty below.
+			// The merge is optional: when it cannot be done, the key is still
+			// removed.
 			node_and_key parent;
 			if (writableNode->IsLeaf() && stack.Pop(&parent)) {
 				bool merged = false;
@@ -2403,10 +2433,6 @@ BPlusTree::Remove(Transaction& transaction, const uint8* key, uint16 keyLength,
 					nodeAndKey.nodeOffset, parent, &merged);
 				if (status != B_OK)
 					return status;
-				if (merged) {
-					stack.Push(parent);
-					continue;
-				}
 			}
 			// SPDX-SnippetEnd
 			return B_OK;
@@ -2438,8 +2464,8 @@ BPlusTree::Remove(Transaction& transaction, const uint8* key, uint16 keyLength,
 /*!	Merges two neighbouring leaves under \a parent into one when the leaf
 	at \a leafOffset has become small. The left leaf of the pair goes into
 	the right one, so that the parent's key for the left leaf can be removed
-	the same way as for a leaf that became empty: on success, \a parent's
-	keyIndex is the key to remove, and \a _merged is true.
+	the same way as for a leaf that became empty: when it was, \a parent's
+	keyIndex is the key that was removed, and \a _merged is true.
 	Nothing is changed when the pair does not fit in half a node, so that the
 	next insertion does not split it again at once.
 	Every block the merge and the parent's update write is made writable
@@ -2447,8 +2473,10 @@ BPlusTree::Remove(Transaction& transaction, const uint8* key, uint16 keyLength,
 	block that is already writable in this transaction is given again
 	without a new allocation or read (block_cache's
 	get_writable_cached_block()), so after the first change no step can
-	fail, also not the removal of the parent's key in Remove(). Iterators
-	are moved last.
+	fail. The parent's key is removed here too, through the block already
+	held, not after reading the parent again. Iterators are moved last.
+	A merge that cannot be done (a block cannot be had) is no error: the
+	tree stays as it is, and B_OK is returned with \a _merged false.
 */
 status_t
 BPlusTree::_MergeLeaf(Transaction& transaction, bplustree_node* leaf,
@@ -2539,30 +2567,31 @@ BPlusTree::_MergeLeaf(Transaction& transaction, bplustree_node* leaf,
 
 	const off_t beforeLeft = left->LeftLink();
 
-	// Get every block that changes, and change nothing yet.
-	if (cachedParent.MakeWritable(transaction) == NULL)
-		return B_IO_ERROR;
+	// Get every block that changes, and change nothing yet. A block that
+	// cannot be had leaves the tree as it is.
+	bplustree_node* writableParent = cachedParent.MakeWritable(transaction);
+	if (writableParent == NULL)
+		return B_OK;
 
 	CachedNode cachedHeader(this);
 	if (cachedHeader.SetToWritableHeader(transaction) == NULL)
-		return B_IO_ERROR;
+		return B_OK;
 
 	bplustree_node* writableRight = cachedRight.MakeWritable(transaction);
 	if (writableRight == NULL)
-		return B_IO_ERROR;
+		return B_OK;
 
 	CachedNode cachedBefore(this);
 	bplustree_node* before = NULL;
 	if (beforeLeft != BPLUSTREE_NULL) {
 		before = cachedBefore.SetToWritable(transaction, beforeLeft);
-		if (before == NULL)
-			return B_IO_ERROR;
-		if (!before->IsLeaf() || before->RightLink() != leftOffset)
+		if (before == NULL || !before->IsLeaf()
+			|| before->RightLink() != leftOffset)
 			return B_OK;
 	}
 
 	if (cachedLeft.MakeWritable(transaction) == NULL)
-		return B_IO_ERROR;
+		return B_OK;
 
 	// From here on nothing can fail.
 	memcpy(writableRight, buffer, fNodeSize);
@@ -2572,6 +2601,11 @@ BPlusTree::_MergeLeaf(Transaction& transaction, bplustree_node* leaf,
 	status_t status = cachedLeft.Free(transaction, leftOffset);
 	if (status != B_OK)
 		return status;
+
+	// The parent loses the key of the left leaf; the right leaf, which now
+	// holds both, keeps its place. The parent keeps at least its overflow
+	// link (it had a key, so it is an inner node with two children).
+	_RemoveKey(writableParent, leftIndex);
 
 	// Iterators in the right leaf move behind the keys of the left one;
 	// iterators in the left leaf keep their index in the merged leaf.
@@ -3020,7 +3054,7 @@ TreeIterator::TreeIterator(BPlusTree* tree)
 	// SPDX-License-Identifier: MIT
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	fNodesPassed = 0;
-	fDirection = BPLUSTREE_FORWARD;
+	fBetweenKeys = false;
 	// SPDX-SnippetEnd
 #if !_BOOT_MODE
 	tree->_AddIterator(this);
@@ -3071,6 +3105,11 @@ TreeIterator::Goto(int8 to)
 			fCurrentNodeOffset = nodeOffset;
 			fCurrentKey = to == BPLUSTREE_BEGIN ? -1 : node->NumKeys();
 			fDuplicateNode = BPLUSTREE_NULL;
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			fBetweenKeys = false;
+			// SPDX-SnippetEnd
 
 			return B_OK;
 		}
@@ -3118,11 +3157,18 @@ TreeIterator::Traverse(int8 direction, void* key, uint16* keyLength,
 		return B_INTERRUPTED;
 
 	bool forward = direction == BPLUSTREE_FORWARD;
-// SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	fDirection = direction;
-// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// After a merge the iterator stands between two keys: going forward,
+	// the next key is the one after fCurrentKey; going backward, it is
+	// fCurrentKey itself.
+	if (fBetweenKeys) {
+		fBetweenKeys = false;
+		if (!forward)
+			fCurrentKey++;
+	}
+	// SPDX-SnippetEnd
 
 	if (fCurrentNodeOffset == BPLUSTREE_NULL
 		&& Goto(forward ? BPLUSTREE_BEGIN : BPLUSTREE_END) != B_OK)
@@ -3246,7 +3292,12 @@ TreeIterator::Traverse(int8 direction, void* key, uint16* keyLength,
 				if (length > BPLUSTREE_MAX_KEY_LENGTH
 					|| first + length > (uint8*)node + fTree->fNodeSize) {
 					r5OutOfOrder = true;
-				} else {
+				} else if (!r5_key_is_nan(fTree->fHeader.DataType(), first,
+						length)
+					&& !r5_key_is_nan(fTree->fHeader.DataType(), r5Bound,
+						r5BoundLength)) {
+					// A NaN has no order (compareKeys() compares it like any
+					// number, but the tree may hold it anywhere): left out.
 					int32 compare = fTree->_CompareKeys(first, length,
 						r5Bound, r5BoundLength);
 					r5OutOfOrder = forward ? compare <= 0 : compare >= 0;
@@ -3281,9 +3332,16 @@ TreeIterator::Traverse(int8 direction, void* key, uint16* keyLength,
 	if (keyStart + length + sizeof(off_t) + sizeof(uint16)
 			> (uint8*)node + fTree->fNodeSize
 		|| length > BPLUSTREE_MAX_KEY_LENGTH) {
-#if !_BOOT_MODE
-		fTree->fStream->GetVolume()->Panic();
-#endif
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// As in _FindKey(): an error of this tree, not of the volume.
+		FATAL(("B+tree of inode %" B_PRIdINO ": key %" B_PRId32 " of node %"
+			B_PRIdOFF " runs past the node\n", fTree->fStream->ID(), fCurrentKey,
+			fCurrentNodeOffset));
+		fCurrentNodeOffset = savedNodeOffset;
+		fCurrentKey = savedKey;
+		// SPDX-SnippetEnd
 		RETURN_ERROR(B_BAD_DATA);
 	}
 
@@ -3401,6 +3459,11 @@ TreeIterator::Find(const uint8* key, uint16 keyLength)
 			fCurrentNodeOffset = nodeOffset;
 			fCurrentKey = keyIndex - 1;
 			fDuplicateNode = BPLUSTREE_NULL;
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			fBetweenKeys = false;
+			// SPDX-SnippetEnd
 
 			return status;
 		} else if (nextOffset == nodeOffset)
@@ -3454,7 +3517,9 @@ TreeIterator::Update(off_t offset, off_t nextOffset, uint16 keyIndex,
 	first key". Going forward, the next key is then key 0, which moves with
 	the others. Going backward, the next key was the last key of the leaf to
 	the left: when that leaf's keys came in front (\a keyShift > 0), it is
-	the key just before the moved ones.
+	the key just before the moved ones. Which way the next call goes is not
+	known yet (after Find() it can be either), so the iterator is put
+	between the two keys and Traverse() decides.
 */
 void
 TreeIterator::Moved(off_t oldOffset, off_t newOffset, int32 keyShift)
@@ -3462,10 +3527,9 @@ TreeIterator::Moved(off_t oldOffset, off_t newOffset, int32 keyShift)
 	if (fCurrentNodeOffset != oldOffset)
 		return;
 
-	if (fCurrentKey == -1 && keyShift > 0 && fDirection == BPLUSTREE_BACKWARD)
-		fCurrentKey = keyShift;
-	else
-		fCurrentKey += keyShift;
+	if (fCurrentKey == -1 && keyShift > 0)
+		fBetweenKeys = true;
+	fCurrentKey += keyShift;
 	fCurrentNodeOffset = newOffset;
 }
 #endif // !_BOOT_MODE

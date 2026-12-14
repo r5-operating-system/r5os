@@ -85,6 +85,10 @@ if [ "$MODE" = fill ]; then
 	for d in a b c; do echo $d > $MA/$d/same; done
 	echo m > $MA/phase0_m
 	echo small > $MA/phase0_small
+	# note is indexed: when the host breaks it, checkfs must also take its
+	# index entry out.
+	mkindex -d $MA -t string note
+	step mkindex-note $?
 	addattr -t string note hello $MA/phase0_small
 	step small-attr $?
 
@@ -124,6 +128,29 @@ if [ "$MODE" = fill ]; then
 	step attr-short-file $?
 	$HERE/bfs0-tool attr-pos $MA/phase0_m phase0_tag
 	step attr-pos $?
+	# A number indexed with 4 bytes, then made longer at position 4.
+	addattr -t int32 phase0_n 4242 $MA/phase0_m
+	$HERE/bfs0-tool attr-extend $MA/phase0_m phase0_n
+	step attr-extend $?
+
+	# A float index with NaN values among others, over several leaves: a
+	# walk through it must not take NaN for a loop.
+	mkindex -d $MA -t float phase0_f
+	mkdir $MA/floats
+	i=0
+	while [ $i -lt 300 ]; do
+		: > $MA/floats/x$i
+		if [ $((i % 7)) -eq 0 ]; then
+			addattr -t float phase0_f nan $MA/floats/x$i
+		else
+			addattr -t float phase0_f $i.5 $MA/floats/x$i
+		fi
+		i=$((i + 1))
+	done
+	stopsf=$(stops)
+	query -v $MA 'phase0_f>-1' > /tmp/bfs0-qf.txt 2>&1
+	say "float-query $? $(wc -l < /tmp/bfs0-qf.txt)"
+	say "float-stops $(( $(stops) - stopsf ))"
 
 	# Attributes for the host to break: one name loses its null byte.
 	echo nul > $MA/phase0_nul
@@ -153,6 +180,9 @@ if [ "$MODE" = fill ]; then
 	t1=$(date +%s)
 	rm -f /tmp/bfs0-w
 	sleep 2
+	# checkfs holds the journal for the whole check (as in Haiku), so a
+	# write waits until the check is over: its wait is bounded by the
+	# check's time, which is what is measured here.
 	say "dups-check seconds $((t1 - t0))"
 	say "dups-write-max-ms $(sort -n /tmp/bfs0-wt | tail -1)"
 	rm $MA/phase0_w
@@ -258,6 +288,10 @@ if [ "$MODE" = fill ]; then
 	say "rename-utf8 $? $(cat /tmp/bfs0-rename.txt)"
 	$HERE/bfs0-rename $A "a/b" > /tmp/bfs0-rename.txt 2>&1
 	say "rename-slash $? $(cat /tmp/bfs0-rename.txt)"
+	# Without the validation: a name that does not fit must be refused,
+	# never cut inside a character.
+	$HERE/bfs0-rename --raw $A "€€€€€€€€€€€€€€" > /tmp/bfs0-rename.txt 2>&1
+	say "rename-raw $? $(cat /tmp/bfs0-rename.txt)"
 	$HERE/bfs0-rename $A phase0-renamed > /tmp/bfs0-rename.txt 2>&1
 	say "rename-unmounted $? $(cat /tmp/bfs0-rename.txt)"
 	mount -t bfs $A $MA
@@ -316,6 +350,7 @@ if [ "$MODE" = broken ]; then
 	step a-mount $?
 	query -v $MA 'name==phase0_m' > /tmp/bfs0-q.txt 2>&1
 	say "a-query-before $? $(cat /tmp/bfs0-q.txt | tr '\n' ' ')"
+	say "a-note-before $(query -v $MA 'note==hello' 2> /dev/null | wc -l)"
 	listattr $MA/phase0_small > /tmp/bfs0-l.txt 2>&1
 	say "a-listattr $? $(cat /tmp/bfs0-l.txt | tr '\n' ' ')"
 	check a-check -c $MA
@@ -325,6 +360,9 @@ if [ "$MODE" = broken ]; then
 	say "a-query-after $? $(cat /tmp/bfs0-q.txt | tr '\n' ' ')"
 	listattr $MA/phase0_nul > /tmp/bfs0-l.txt 2>&1
 	say "a-nul-listattr $? $(cat /tmp/bfs0-l.txt | tr '\n' ' ')"
+	# phase0_n was rebuilt as a whole: 200 files in big and phase0_m.
+	say "a-n-after $(query -v $MA 'phase0_n>=0' 2> /dev/null | wc -l)"
+	say "a-note-after $(query -v $MA 'note==hello' 2> /dev/null | wc -l)"
 	unmount $MA
 	step a-unmount $?
 	sync
@@ -364,6 +402,10 @@ if [ "$MODE" = after-crash ]; then
 	step c-mount $?
 	say "c-deep $(ls $MA/deep | wc -l)"
 	say "c-query $(query -v $MA 'name==n0*' | wc -l)"
+	if [ -d $MA/churn ]; then
+		say "c-churn-ls $(ls $MA/churn | wc -l)"
+		say "c-churn-query $(query -v $MA 'name==c*' | wc -l)"
+	fi
 	check c-check -c $MA
 	check c-repair $MA
 	check c-check-after -c $MA

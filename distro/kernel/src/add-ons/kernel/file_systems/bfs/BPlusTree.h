@@ -452,8 +452,9 @@ private:
 			off_t				fNodesPassed;
 									// duplicate nodes walked in the
 									// current duplicate chain
-			int8				fDirection;
-									// of the last Traverse()
+			bool				fBetweenKeys;
+									// a merge put the iterator between two
+									// keys: fCurrentKey is the one before
 			// SPDX-SnippetEnd
 };
 

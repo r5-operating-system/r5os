@@ -4,7 +4,9 @@
 // Renames the BFS volume on a device through the Storage Kit, as DriveSetup
 // does: BPartition::ValidateSetContentName(), SetContentName() and
 // CommitModifications(). Built and planted by scripts/bfs-phase0-test.py.
-// Prints one line: "rename <status> <name read back>".
+// Prints one line: "rename <status> <name read back>". With --raw first,
+// ValidateSetContentName() is skipped, as a program that does not call it.
+
 
 #include <stdio.h>
 #include <string.h>
@@ -17,8 +19,13 @@
 int
 main(int argc, char** argv)
 {
+	bool raw = argc == 4 && !strcmp(argv[1], "--raw");
+	if (raw) {
+		argv++;
+		argc--;
+	}
 	if (argc != 3) {
-		fprintf(stderr, "usage: %s <device> <name>\n", argv[0]);
+		fprintf(stderr, "usage: %s [--raw] <device> <name>\n", argv[0]);
 		return 2;
 	}
 
@@ -32,7 +39,8 @@ main(int argc, char** argv)
 	// As DriveSetup: the disk system cuts or refuses the name first.
 	BString validated(argv[2]);
 	if (status == B_OK) {
-		status = partition->ValidateSetContentName(&validated);
+		if (!raw)
+			status = partition->ValidateSetContentName(&validated);
 		if (status == B_OK)
 			status = partition->SetContentName(validated.String());
 		if (status == B_OK)

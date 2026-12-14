@@ -1076,9 +1076,13 @@ CheckVisitor::_IndexKeyOf(index_check* check, Inode* inode, uint8* key,
 	if (inode->ReadAttribute(check->name, B_ANY_TYPE, 0, key, &length)
 			!= B_OK
 		|| length == 0
-		|| (check->keySize != 0 && length != check->keySize)) {
+		|| (check->keySize != 0 && length < check->keySize)) {
 		return B_ENTRY_NOT_FOUND;
 	}
+	// A number that was made longer later (a write past its first bytes)
+	// was indexed by the write at position 0: its first keySize bytes.
+	if (check->keySize != 0)
+		length = check->keySize;
 
 	*_keyLength = length;
 	return B_OK;
@@ -1102,6 +1106,19 @@ compare_ids(const void* a, const void* b)
 	ino_t first = *(const ino_t*)a;
 	ino_t second = *(const ino_t*)b;
 	return first < second ? -1 : (first > second ? 1 : 0);
+}
+
+
+/*!	Whether a failed get_vnode() means that no node is at that place:
+	bfs_get_vnode() returns B_ERROR for a place outside the volume, the
+	inode checks B_BAD_DATA, B_BAD_VALUE or B_NOT_ALLOWED (deleted).
+	Anything else (B_BUSY, B_NO_MEMORY, B_IO_ERROR) may pass.
+*/
+static bool
+r5_node_is_gone(status_t status)
+{
+	return status == B_ERROR || status == B_BAD_DATA || status == B_BAD_VALUE
+		|| status == B_NOT_ALLOWED || status == B_ENTRY_NOT_FOUND;
 }
 
 
@@ -1143,7 +1160,8 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 	uint64 staleCount = 0;
 
 	check->idCount = 0;
-	check->idsComplete = true;
+	check->idsComplete = !check->attribute;
+	bool uncertain = false;
 
 	const bool repair = _RepairAllowed();
 	{
@@ -1175,7 +1193,17 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 			Vnode vnode(GetVolume(), id);
 			Inode* inode;
 			bool valid = false;
-			if (vnode.Get(&inode) == B_OK) {
+			status_t getStatus = vnode.Get(&inode);
+			if (getStatus != B_OK && !r5_node_is_gone(getStatus)) {
+				// Busy, out of memory, a read error: the node may well be
+				// there. Nothing is removed from this index in this run.
+				INFORM(("index \"%s\": node %" B_PRIdOFF " could not be "
+					"loaded: %s\n", check->name, id, strerror(getStatus)));
+				uncertain = true;
+				check->idsComplete = false;
+				continue;
+			}
+			if (getStatus == B_OK) {
 				if (inode->IsDeleted() && check->attribute) {
 					// Inode::Remove() takes a node out of name, size and
 					// last_modified at once; its attributes leave their
@@ -1194,19 +1222,39 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 
 				uint8 nodeKey[MAX_INDEX_KEY_LENGTH];
 				uint16 nodeKeyLength;
-				if (!inode->IsDeleted() && inode->IsRegularNode()
-					&& _IndexKeyOf(check, inode, nodeKey, &nodeKeyLength)
-						== B_OK) {
+				if (inode->IsDeleted() || !inode->IsRegularNode()) {
+					// stale
+				} else if (check->attribute) {
 					// An attribute index entry stays valid while the node has
-					// the attribute: its key is what the last write at
-					// position 0 wrote, the data may have changed since.
-					valid = check->attribute
-						|| QueryParser::compareKeys(check->type, key,
-							keyLength, nodeKey, nodeKeyLength) == 0;
+					// the attribute, not empty: its key is what the last write
+					// at position 0 wrote, and the data may have changed
+					// since, in size too (a number written at position 0 and
+					// then extended).
+					uint8 byte;
+					size_t length = 1;
+					status_t readStatus = inode->ReadAttribute(check->name,
+						B_ANY_TYPE, 0, &byte, &length);
+					if (readStatus == B_OK)
+						valid = length > 0;
+					else if (readStatus != B_ENTRY_NOT_FOUND) {
+						INFORM(("index \"%s\": attribute of node %"
+							B_PRIdOFF " could not be read: %s\n",
+							check->name, id, strerror(readStatus)));
+						uncertain = true;
+						continue;
+					}
+				} else if (_IndexKeyOf(check, inode, nodeKey, &nodeKeyLength)
+						== B_OK) {
+					valid = QueryParser::compareKeys(check->type, key,
+						keyLength, nodeKey, nodeKeyLength) == 0;
 				}
 			}
 
 			if (valid) {
+				// Only name, size and last_modified are looked up later
+				// (_CheckIndexMembership()); no list for attribute indices.
+				if (check->attribute)
+					continue;
 				if (check->idsComplete && check->idCount == check->idCapacity) {
 					int32 capacity = check->idCapacity == 0
 						? 1024 : check->idCapacity * 2;
@@ -1250,6 +1298,13 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 
 	if (!repair)
 		return B_OK;
+	if (uncertain) {
+		// Some nodes could not be loaded: an error may be passing. Report,
+		// and leave the repair to the next run.
+		FATAL(("index \"%s\" is not repaired in this run: not every node "
+			"could be loaded\n", check->name));
+		return B_OK;
+	}
 
 	int32 removed = 0;
 	for (int32 i = 0; i < staleListed; i++) {
@@ -1460,7 +1515,12 @@ CheckVisitor::_FindBadSmallData(const bfs_inode* node, small_data** _item,
 	small_data* item = const_cast<bfs_inode*>(node)->SmallDataStart();
 	int32 index = 0;
 	while (!item->IsLast(node)) {
-		if (item->Name()[item->NameSize()] != '\0') {
+		// The file name item is found by its one-byte name and its size
+		// (Inode::Name()), not by strcmp(): it stays readable without the
+		// null byte, and is left alone.
+		bool isName = item->NameSize() == FILE_NAME_NAME_LENGTH
+			&& *item->Name() == FILE_NAME_NAME;
+		if (!isName && item->Name()[item->NameSize()] != '\0') {
 			*_item = item;
 			*_index = index;
 			*_cut = false;

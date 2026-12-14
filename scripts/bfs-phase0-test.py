@@ -31,9 +31,9 @@ the QEMU it started. Boots 1 and 2, then the crash boots:
    After each kill a boot mounts the disk (the log is replayed): the name
    index must not be empty, and after one repair checkfs -c must be clean.
 
-HAIKU_STOCK_BFS_SHELL, when set, is a bfs_shell built from unmodified
-Haiku: it then lists, queries and checks the disks after boot 1 and after
-the crash boots (a volume this driver wrote must stay readable by Haiku).
+HAIKU_STOCK_BFS_SHELL (required) is a bfs_shell built from unmodified
+Haiku: it lists, queries and checks the disks after boot 1 and after the
+crash boots (a volume this driver wrote must stay readable by Haiku).
 
 HAIKU_TREE is the Haiku tree (bfs_shell, the cross compiler and headers).
 
@@ -228,6 +228,12 @@ def fill_results(disk):
         sum(len(leaf["keys"]) for leaf in leaves), len(leaves), deep.levels))
     if deep.levels < 3:
         failures.append("deep has only %d levels" % deep.levels)
+    deep_node = bfs.inode(lookup(bfs, "deep"))
+    indirect = struct.unpack_from("<iHH", deep_node, 176)[2]
+    print("deep: %d block runs, indirect run %s" % (
+        len(bfs.stream_runs(lookup(bfs, "deep"))),
+        "used" if indirect else "NOT used (WARN: the walk through indirect "
+        "runs is not covered)"))
     for name in ("name", "phase0_tag", "phase0_n"):
         tree = index_tree(bfs, name)
         leaves = tree.leaves()
@@ -260,6 +266,27 @@ def break_disk_a(disk):
         offset += 8 + name_size + 3 + data_size + 1
     else:
         raise SystemExit("phase0_small has no note attribute")
+    # A broken tree: a leaf of phase0_n whose left link points at itself.
+    # Validate() finds it, and the repair rebuilds the index as a whole.
+    numbers = index_tree(bfs, "phase0_n")
+    leaves = numbers.leaves()
+    if len(leaves) < 2:
+        raise SystemExit("phase0_n has only one leaf")
+    numbers.write_node_link(leaves[1], "left", leaves[1]["offset"])
+    # A stale entry in size and in last_modified: the first entry that is no
+    # duplicate link names a block that is no inode.
+    for name in ("size", "last_modified"):
+        tree = index_tree(bfs, name)
+        for leaf in tree.leaves():
+            plain = [i for i, value in enumerate(leaf["values"])
+                     if (value >> 62) & 3 == 0]
+            if plain:
+                at = bfs.disk_offset(tree.block, leaf["offset"]
+                                     + leaf["values_at"] + 8 * plain[0])
+                bfs.write(at, struct.pack("<q", not_an_inode))
+                break
+        else:
+            raise SystemExit("%s has no entry without duplicates" % name)
     # An attribute name without its null byte.
     block = lookup(bfs, "phase0_nul")
     node = bfs.inode(block)
@@ -285,8 +312,11 @@ def break_disk_b(disk):
     bfs = Bfs(disk)
     big = Tree(bfs, lookup(bfs, "big"))
     leaves = big.leaves()
-    leaf = leaves[min(2, len(leaves) - 1)]
-    big.write_node_link(leaf, "right", leaves[0]["offset"])
+    if len(leaves) < 4:
+        raise SystemExit("big has only %d leaves" % len(leaves))
+    # A loop that does not lead back to where the walk started.
+    leaf = leaves[3]
+    big.write_node_link(leaf, "right", leaves[1]["offset"])
     # An inner node of phase0_n whose first child is the root again.
     numbers = index_tree(bfs, "phase0_n")
     root = numbers.node(numbers.root)
@@ -323,7 +353,7 @@ def break_disk_b(disk):
     else:
         raise SystemExit("name index: \"same\" has no duplicates (%#x)" % link)
     bfs.write(bfs.disk_offset(names.block, at), struct.pack("<q", count))
-    print("B: big leaf at %d links back to the first; phase0_n root's first "
+    print("B: big leaf at %d links back to the second; phase0_n root's first "
           "child is the root; t0 chain loops; duplicate array of \"same\" "
           "at %d claims %d values; deep's free list starts at live leaf %d"
           % (leaf["offset"], at, count, live))
@@ -517,6 +547,11 @@ def main():
         return 2
     bfs_path = (haiku + "/generated.x86_64/objects/linux/x86_64/release/"
                 "tools/bfs_shell/bfs_shell")
+    stock = os.environ.get("HAIKU_STOCK_BFS_SHELL")
+    if not stock or not os.path.exists(stock):
+        print("set HAIKU_STOCK_BFS_SHELL to a bfs_shell built from "
+              "unmodified Haiku")
+        return 2
     os.makedirs(out, exist_ok=True)
     stage = os.path.join(out, "stage")
     os.makedirs(stage, exist_ok=True)
@@ -576,6 +611,7 @@ def main():
                    "compare ok", "check-remounted ok",
                    "check-remounted errors 0", "unmount-2 ok",
                    "mount-renamed ok", "unmount-3 ok",
+                   "mkindex-note ok", "attr-extend ok", "float-stops 0",
                    "attr-short-small ok", "attr-short-file ok", "attr-pos ok",
                    "nul-attrs ok", "dups 20000", "dups-check ok",
                    "dups-check errors 0", "dups-remove ok", "deep 1500",
@@ -597,9 +633,11 @@ def main():
                 and int(line.split()[-1]) >= 60:
             failures.append("boot 1: checkfs on 20000 duplicates took %s s"
                             % line.split()[-1])
+        # checkfs holds the journal for the whole check, as in Haiku: a
+        # write waits for the check, so its wait has the check's bound.
         if line.startswith("dups-write-max-ms ") and (
                 not line.split()[-1].isdigit()
-                or int(line.split()[-1]) > 2000):
+                or int(line.split()[-1]) > 60000):
             failures.append("boot 1: a write waited %s ms during checkfs"
                             % line.split()[-1])
     if not any(line.startswith("deep-slowdir passes") and
@@ -615,13 +653,15 @@ def main():
                         "whole characters")
     if not any(line == "rename-slash 0 rename 0 a-b" for line in lines):
         failures.append("boot 1: '/' in a volume name was not replaced")
+    if not any(line.startswith("rename-raw ")
+               and not line.startswith("rename-raw 0")
+               and line.endswith(" a-b") for line in lines):
+        failures.append("boot 1: a name that does not fit was not refused "
+                        "without the validation")
+    if not any(line.startswith("float-query 0 ") for line in lines):
+        failures.append("boot 1: the query on a float index with NaN failed")
     failures += fill_results(disk)
-    stock = os.environ.get("HAIKU_STOCK_BFS_SHELL")
-    if stock:
-        failures += stock_shell(stock, disk, "after boot 1")
-    else:
-        print("SKIP read-back by Haiku's own bfs_shell: "
-              "HAIKU_STOCK_BFS_SHELL is not set")
+    failures += stock_shell(stock, disk, "after boot 1")
 
     # Break two copies.
     disk_a = os.path.join(out, "bfs0-a.img")
@@ -671,6 +711,12 @@ def main():
                  "b-free-new 100"):
         if line not in lines:
             failures.append("boot 2: no \"%s\"" % line)
+    if "invalid b+tree" not in before:
+        failures.append("boot 2: checkfs -c did not report the broken "
+                        "phase0_n tree")
+    for line in ("a-note-before 1", "a-note-after 0", "a-n-after 201"):
+        if line not in lines:
+            failures.append("boot 2: no \"%s\"" % line)
     if "missing from an index" not in section("a-ro"):
         failures.append("boot 2: checkfs on the read-only mount did not "
                         "report")
@@ -717,6 +763,23 @@ def main():
         for line in ("c-mount ok", "c-check-after errors 0", "c-unmount ok"):
             if line not in lines:
                 failures.append("%s: no \"%s\"" % (label, line))
+        # The log replay keeps every transaction whole: a tree is never
+        # half changed. After a churn crash nothing at all is wrong, and
+        # every file in churn is in the name index (the query also finds
+        # the folders c and churn).
+        if "invalid b+tree" in " ".join(line for line in lines
+                                         if line.startswith("c-check:")):
+            failures.append("%s: a B+tree is broken after the crash" % label)
+        if mode == "churn":
+            if "c-check errors 0" not in lines:
+                failures.append("%s: checkfs -c after the crash is not "
+                                "clean" % label)
+            numbers = {line.split()[0]: line.split()[1] for line in lines
+                       if line.startswith(("c-churn-ls ", "c-churn-query "))}
+            if not numbers or int(numbers.get("c-churn-query", -1)) \
+                    != int(numbers.get("c-churn-ls", -9)) + 2:
+                failures.append("%s: the name index and the folder disagree: "
+                                "%s" % (label, numbers))
         counts = {line.split()[0]: int(line.split()[1]) for line in lines
                   if line.split()[0] in ("c-deep", "c-query", "c-query-after")
                   and len(line.split()) == 2}
@@ -730,8 +793,7 @@ def main():
         if counts.get("c-query-after", 0) < counts.get("c-deep", 750):
             failures.append("%s: after the repair the name index misses "
                             "files: %s" % (label, counts))
-    if stock:
-        failures += stock_shell(stock, disk_c, "after the crash boots")
+    failures += stock_shell(stock, disk_c, "after the crash boots")
 
     os.remove(image)
     for path in (disk, disk_a, disk_b, disk_c):
