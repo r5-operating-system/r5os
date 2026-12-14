@@ -6,7 +6,8 @@
 # at the commit pinned in distro/godot/godot-r5.ref. docs/design/GODOT.md
 # has the plan; distro/godot/BUILD.md says how to run this.
 #
-# Step G0: the headless export template, template_debug.
+# The export template, template_debug: headless (step G0) and with a
+# window drawn with Vulkan (step G1).
 #
 # GODOT_SRC   R5's Godot build directory (default /home/nickr/r5os/godot-build):
 #             the checkout, SCons and the output stay there.
@@ -62,6 +63,12 @@ else
 	echo "godot-r5: $GODOT_R5_COMMIT"
 fi
 
+# R5's Vulkan window extension (VK_RFIVE_view_surface) next to Godot's
+# bundled Vulkan headers: vulkan_r5.h includes "vulkan_core.h" from its own
+# folder, as in the other R5 builds (distro/sdl3/build-sdl3.sh,
+# distro/apps/pebble3d/build-wavepebble3d.sh).
+cp "$ROOT/distro/vulkan/include/vulkan/vulkan_r5.h" "$SRC/thirdparty/vulkan/include/vulkan/vulkan_r5.h"
+
 # SCons 4.4 or newer and Python 3.10 or newer (Godot's SConstruct). A
 # private virtual environment, so the system's Python stays as it is.
 # When python3-venv (ensurepip) is missing and cannot be installed, make the
@@ -105,5 +112,6 @@ OUT="$GODOT_SRC/out"
 mkdir -p "$OUT"
 cp "$SRC/bin/godot.r5.$GODOT_TARGET.x86_64" "$OUT/"
 cp "$SRC/LICENSE.txt" "$SRC/COPYRIGHT.txt" "$OUT/"
-cp -r "$ROOT/distro/godot/test/g0" "$OUT/"
+rm -rf "$OUT/g0" "$OUT/g1"
+cp -r "$ROOT/distro/godot/test/g0" "$ROOT/distro/godot/test/g1" "$OUT/"
 echo "built: $OUT/godot.r5.$GODOT_TARGET.x86_64"

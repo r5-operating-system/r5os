@@ -10,6 +10,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-14 - Godot: step G1, one window drawn with Vulkan (not built yet)
+
+- **Problem:** after G0, Godot on R5 runs only headless (`docs/design/GODOT.md`, step G1).
+- **Changed:** godot-r5 `f7f1500` adds `DisplayServerR5` and `RenderingContextDriverVulkanR5` to `platform/r5` and turns Vulkan on. One `BWindow` with one `BView`; the surface is R5's `VK_RFIVE_view_surface`, looked up with `vkGetInstanceProcAddr()` as VulkanTeapot does, and Vulkan is R5's `libvulkan.so.1` opened by Godot's volk. The `BApplication` runs on its own thread (SDL's Haiku backend does the same); the window's hooks queue events for Godot's main thread. The close button and Quit from the Deskbar are a close request. Full screen is Haiku MediaPlayer's way: the content area covers `BScreen::Frame()` and the screen mode never changes, also for exclusive full screen (owner's choice). Maximised is `BWindow::Zoom()`. Screens, refresh rate and DPI come from `BScreen`. Minimised or on another workspace, Godot does not draw. `scripts/build-godot.sh` copies `vulkan_r5.h` next to Godot's Vulkan headers and ships `distro/godot/test/g1`: a 2D scene and the Forward+ 3D scene written with `--write-movie` and checked pixel by pixel (`g1_check.gd`), and a window test driven by the game's own calls and from outside with `hey`.
+- **Limits:** no input yet (G2), no sound (G3); one window, Godot draws its sub-windows inside it; no attention request, no transparency or mouse passthrough; DPI is 96 when the monitor gives no size.
+- **Tested:** not built and not run yet. Read against Godot's Wayland and Android display servers, Haiku's `BWindow` (`Zoom()`, `Minimize()`, scripting suite) and MediaPlayer's `_ToggleFullscreen()`.
+
 ## 2026-12-14 - Godot: step G0, a headless R5 platform (not built yet)
 
 - **Problem:** Godot 4 has no R5 platform (`docs/design/GODOT.md`, step G0).
