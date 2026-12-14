@@ -388,6 +388,12 @@ The FreeBSD network and wireless layers Haiku runs these drivers on (`src/libs/c
 
 `memcpy` for x86_64 (`distro/kernel/src/system/libroot/posix/string/arch/x86_64/memcpy.cpp`) and its test are Haiku's, MIT, with air/OS `6178b691d287eac6f53f4726589c29327012ee8c` by jmgasper (MIT): no `rep movsb` when source and destination are less than 16 bytes apart modulo the page size. R5 widened that window to 32 bytes after measuring the 5625U (MIT).
 
+### USB devices from air/OS
+
+Location: `distro/kernel/src/add-ons/kernel/drivers/bus/usb/usb_raw.cpp` and `usb_raw.h`, `distro/media/headers/os/device/USBKit.h` `distro/media/src/kits/device/USBEndpoint.cpp` and `distro/kernel/src/add-ons/kernel/drivers/input/hid_shared/JoystickProtocolHandler.cpp`; `distro/rest/src/add-ons/kernel/drivers/common/usb_modeswitch.cpp`, `distro/rest/src/add-ons/kernel/drivers/input/wacom/wacom.c` and `distro/rest/src/add-ons/input_server/devices/wacom/MasterServerDevice.cpp` (new copies).
+
+The files are Haiku's, MIT. Copyright the Haiku authors named in each file; the headers stay. The changes are air/OS (airos-works/haiku) commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commits that name them with `Ported-from:`: `226e5d4` (bulk and interrupt transfers with a timeout, fitted into R5's usb_raw wait), `518a982` (Realtek Wi-Fi dongles out of driver CD mode, IDs from usb-modeswitch-data) `dbdef53` (each Wacom tablet opened once) and, of `38afc26`, only the joystick lock fix (rewritten by R5 to copy before locking; R5's game controllers already handle Xbox pads and rumble). The snippets are MIT. `scripts/apply-kernel-bugs.py`, `scripts/apply-media.py` and `scripts/apply-rest-native.py` copy the files.
+
 ### Network fixes from air/OS
 
 Location: `distro/rest/src/libs/compat/openbsd_wlan/net80211/ieee80211_haiku.cpp` and `ieee80211_input.c`; `distro/network/netapi/NetworkDevice.cpp`; `distro/rest/src/add-ons/kernel/drivers/network/ether/rtl8125/dev/pci/if_rge.c`; `distro/kernel/src/add-ons/kernel/drivers/network/ether/virtio/virtio_net.cpp`; `distro/rest/src/add-ons/kernel/network/stack/net_socket.cpp`; `distro/rest/src/servers/net/DHCPClient.cpp`.

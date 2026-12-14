@@ -9,6 +9,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-14 - USB: transfers with a timeout, Realtek dongles out of CD mode, Wacom opened once, joystick lock (air/OS USB devices)
+
+- **Problem:** a bulk or interrupt transfer through usb_raw on a device that only answers when something happens (a fingerprint reader, a quiet interrupt pipe) could not be given a time limit. Realtek Wi-Fi dongles that show up first as a driver CD stayed a CD. A Wacom tablet that arrived after the first scan was opened twice, and opening a tablet again returned an error. `B_JOYSTICK_SET_DEVICE_MODULE` with a bad buffer returned with the joystick's update lock held, so one bad call from any program hung that joystick.
+- **What changed:** air/OS `226e5d4`: usb_raw has `B_USB_RAW_COMMAND_BULK_TRANSFER_ETC` and `INTERRUPT_TRANSFER_ETC` with a timeout; when it runs out the transfer is cancelled and its status is `B_USB_RAW_STATUS_TIMEOUT`. `BUSBEndpoint::BulkTransfer()` and `InterruptTransfer()` have overloads with a timeout that return `B_TIMED_OUT`, specific errors, or `B_NOT_SUPPORTED` from an older usb_raw. air/OS `518a982`: usb_modeswitch ejects 0bda:1a2b and 0bda:a192. air/OS `dbdef53`: the wacom input server add-on skips a path it knows; the driver allows one reader and reuses the transfer semaphore. Of air/OS `38afc26`, only the joystick lock fix: R5 copies the buffer before it takes the lock.
+- **Chosen paths:** the timeout is fitted into R5's usb_raw wait (cancel, then wait for the callback), not air/OS's wait function. The new USB Kit overloads are non-virtual, so the class layout and vtable stay the same. The new commands are behind the same administrator check as the other transfers.
+- **Not taken:** air/OS `35a4c94` (DMA pools that grow on demand) conflicts with R5's IOMMU path, which maps the one chunk pool once for xHCI; follow-up #5473. The rest of `38afc26` (its own Xbox GIP driver, the Xbox 360 Y-axis flip and a `BJoystick` rumble API) is not taken: R5's game controllers (`libr5game.so`, usb_hid's R5 parts) already handle these pads and their rumble, and there is one path.
+- **Limits:** no real fingerprint reader, Realtek dongle or Wacom tablet was at hand.
+- **Tested:** not built, not booted (child session; the lead builds). QEMU checklist in the pull request.
+
 ## 2026-12-14 - PR policy: snippet-placement checks braces and #if blocks
 
 - **Problem:** `snippet-placement` passed #5454 and #5456-#5460 while review found many snippets that do not wrap whole statements: a snippet that starts with the previous function's `}`, one that ends inside an open `if`/`for` body, one that starts inside a loop and closes Haiku's braces, one that crosses `#ifdef`/`#else`, and one that holds only a `}`. The first version left braces out on purpose (they doubled the `--all` list); that was the wrong trade.
