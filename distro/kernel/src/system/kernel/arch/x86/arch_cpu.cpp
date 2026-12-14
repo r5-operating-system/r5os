@@ -2346,7 +2346,12 @@ arch_cpu_shutdown(bool rebootSystem)
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	r5_shutdown_trail("hw_reset_cf9_kbc_triple", false);
-	sync();
+	// Not from the kernel debugger (its "reboot" command, the restart after
+	// a panic), where sync() would block and panic again, and not after a
+	// shutdown step ran out of time (air/OS 48b5d91: a restart from the
+	// kernel debugger must not block)
+	if (r5_shutdown_can_sync())
+		sync();
 	// SPDX-SnippetEnd
 
 	cpu_status state = disable_interrupts();

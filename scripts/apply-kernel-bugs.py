@@ -145,6 +145,9 @@ def install_kernel_sources() -> None:
         # R5: shutdown hooks, so radeon_hd stops the GPU before a restart
         "headers/private/kernel/r5_shutdown.h",
         "src/system/kernel/shutdown.cpp",
+        # air/OS c6b9a44: the ICI watch ("ici_watch true", off by default)
+        "headers/private/kernel/smp.h",
+        "src/system/kernel/smp.cpp",
         # R5: va_copy in syslog() LOG_CONS fallback (fixes app_server crash at
         # shutdown after syslog_daemon exits) and EFI previous_syslog recovery
         "src/system/libroot/posix/syslog.cpp",
