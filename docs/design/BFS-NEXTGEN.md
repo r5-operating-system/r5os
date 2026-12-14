@@ -13,6 +13,57 @@ are built on them. This document says what BFS is today, where it is weak, what
 modern file systems offer, and how R5 can make BFS next-generation without
 breaking the applications that rely on it.
 
+## In short: where BFS is going
+
+Written for readers who are not file-system developers (owner's request,
+14 Dec 2026).
+
+**The goal.** BFS gets faster and more reliable. What makes BFS special stays
+as it is: extra data attached to a file (attributes) and searches that update
+themselves (live queries). Programs notice nothing, except new options.
+
+**Why not adopt ZFS or Btrfs?** Their licences do not fit R5. They are large
+and use a lot of memory. And everything that makes BFS special would still have
+to be built on top of them. So R5 improves its own BFS. The same BFS code also
+runs in the boot loader, in the installer that runs from Windows and in BFS on
+Windows, so those grow along with it.
+
+**The way there, in four steps:**
+
+1. **Phase 0: faster and safer, with nothing changed on the disk.**
+   - Large folders open faster.
+   - Deleting many files is faster and no longer stalls.
+   - Searches start faster.
+   - The SSD is kept in shape automatically (TRIM).
+   - The disk check also looks at attributes and search indices.
+   - Haiku can still read these disks as usual.
+2. **Phase 1: the first real "NeXTgen".** Everything BFS keeps about files gets
+   a checksum, so silent damage is noticed instead of quietly getting worse.
+   Also:
+   - After a crash, no half-deleted files are left behind.
+   - A check in the background reports problems through Notifications.
+   - Existing disks are converted automatically with an update, safely: a
+     check comes first, and an interrupted conversion picks up where it
+     stopped. USB sticks are not converted, and a line in Settings lets you
+     keep the old format.
+   - Haiku users can install R5's NeXTgen driver.
+3. **Phase 2: large files and very many files.**
+   - Small files take less space.
+   - Large files are less fragmented.
+   - Searching by name ignores upper and lower case ("how" also finds "How").
+   - A partition can also be made smaller, which helps next to Windows.
+4. **Phase 3: the modern extras.**
+   - Snapshots: "put my system back to how it was this morning", taken
+     automatically before every update.
+   - Copying a large file is instant and takes no extra space.
+   - Compression.
+   - Checksums on the contents of files too, so a damaged photo is noticed.
+
+**After that, each with its own design:** encryption of your own home folder,
+unlocked when you sign in, and a disk-space limit per person.
+
+Phase 0 comes first: it brings speed right away at little risk.
+
 ## 0. Owner's choices
 
 Asked in the question dialog on 14 Dec 2026 (section 11).
