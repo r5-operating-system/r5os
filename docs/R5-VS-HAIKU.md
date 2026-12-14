@@ -341,6 +341,7 @@ In plain words:
 | Translations | Haiku catalogs | R5 catalogs, Weblate | new | shipped | #4600, #4653 |
 | PR checks | – | Licence lines, snippets, line endings | new | shipped | #4823 |
 | GPU checks | – | Symbol check, DRM test | new | shipped | #4159, #4258 |
+| `uname -o` | Haiku | R5 (own coreutils build); `uname -s` stays Haiku | changed | experimental | #5453 |
 
 ## Docs
 
