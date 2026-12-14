@@ -21,6 +21,14 @@ class _AudioControl;
 typedef	VectorMap<uint32, _AudioControl*> AudioControlsMap;
 typedef	VectorMap<uint32, _AudioControl*>::Iterator AudioControlsIterator;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+// How far the units of a device are followed from one to its source: no
+// topology is that deep, and one that names its units in a ring has no end.
+const uint32 kMaxUnitDepth = 32;
+// SPDX-SnippetEnd
+
 
 class AudioChannelCluster {
 public:
@@ -50,7 +58,11 @@ public:
 	virtual					~_AudioChannelCluster() {}
 
 	virtual	AudioChannelCluster*
-							OutCluster() { return this; }
+							// SPDX-SnippetBegin
+							// SPDX-SnippetCopyrightText: 2026 jmgasper
+							// SPDX-License-Identifier: MIT
+							OutCluster(uint32 depth = 0) { return this; }
+							// SPDX-SnippetEnd
 };
 
 
@@ -68,8 +80,16 @@ public:
 	virtual	const char*		Name() { return ""; }
 	virtual	uint8			ClockSourceId() { return 0; }
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+							// depth: how many units have passed the
+							// question on to their source already. A
+							// device can name a unit as its own source, or
+							// units in a ring.
 	virtual AudioChannelCluster*
-							OutCluster();
+							OutCluster(uint32 depth = 0);
+	// SPDX-SnippetEnd
 
 protected:
 			status_t		fStatus;
@@ -149,7 +169,11 @@ public:
 	virtual					~SelectorUnit();
 
 	virtual	AudioChannelCluster*
-							OutCluster();
+							// SPDX-SnippetBegin
+							// SPDX-SnippetCopyrightText: 2026 jmgasper
+							// SPDX-License-Identifier: MIT
+							OutCluster(uint32 depth = 0);
+							// SPDX-SnippetEnd
 	virtual	const char*		Name() { return "Selector"; }
 
 // protected:
@@ -317,6 +341,9 @@ public:
 // SPDX-SnippetEnd
 
 protected:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
 			status_t		InitACHeader(size_t interface,
 								usb_audiocontrol_header_descriptor* Header);
 
@@ -327,9 +354,9 @@ protected:
 								uint8 maxChannels = 0);
 
 			void			_HarvestRecordFeatureUnits(_AudioControl* rootControl,
-								AudioControlsMap& Map);
+								AudioControlsMap& Map, uint32 depth = 0);
 			void			_HarvestOutputFeatureUnits(_AudioControl* rootControl,
-								AudioControlsMap& Map);
+								AudioControlsMap& Map, uint32 depth = 0);
 			void			_ListMixControlsPage(int32& index,
 								multi_mix_control_info* Info,
 								AudioControlsMap& Map, const char* Name);
@@ -340,6 +367,7 @@ protected:
 								int32& index, int32 parentIndex,
 								multi_mix_control_info* Info, FeatureUnit* unit,
 								uint32 channel, uint32 channels);
+			// SPDX-SnippetEnd
 			void			_ListSelectorUnitControl(int32& index,
 								int32 parentGroup, multi_mix_control_info* Info,
 								_AudioControl* control);
