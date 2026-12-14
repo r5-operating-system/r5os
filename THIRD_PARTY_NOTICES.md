@@ -289,6 +289,12 @@ The files are Haiku's (MIT, and NewOS where the file says so), the FreeBSD msdos
 
 The snippets are MIT, like the files. `scripts/apply-kernel-bugs.py` copies the files (`install_airos_storage()` for the ones that are new in `distro/`).
 
+### Page writer runs and cached read copy, from air/OS
+
+Location: `distro/kernel/src/system/kernel/vm/vm_page_writer.cpp` and `distro/kernel/src/system/kernel/cache/file_cache.cpp`.
+
+The files are Haiku's (MIT). Copyright the authors named in each file; the headers stay. The changes are the page writer and cached read copy parts of air/OS (airos-works/haiku) commit `efe7568` by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commit that names it with `Ported-from:`. Where the page writer snippets also hold R5's merge with Haiku's quota code, they name 2026 R5 Operating System Contributors too. The snippets are MIT, like the files. `scripts/apply-kernel-bugs.py` copies the files.
+
 ### Time conversion, from air/OS
 
 Location: `distro/rest/headers/private/` (`libroot/libroot_private.h`, `libroot/locale/ICUTimeConversion.h`, `system/real_time_data.h`), `distro/rest/src/system/kernel/real_time_clock.cpp`, `distro/rest/src/system/libroot/` (`add-ons/icu/ICUTimeConversion.cpp`, `os/time.cpp`, `posix/time/localtime.cpp`, `stubbed/libroot_stubs.c`, `stubbed/libroot_stubs_legacy.c`).
