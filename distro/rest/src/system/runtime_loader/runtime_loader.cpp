@@ -39,7 +39,24 @@ struct user_space_program_args *gProgramArgs;
 void *__gCommPageAddress;
 void *__dso_handle;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 int32 __gCPUCount = 1;
+	// libroot's mutex code (mutex.o) only polls a contended mutex when there
+	// is more than one CPU, so it never does here.
+
+
+/*!	For that polling, which looks at the clock: the libroot one is not
+	linked into the runtime loader.
+*/
+extern "C" bigtime_t
+system_time()
+{
+	return _kern_system_time();
+}
+// SPDX-SnippetEnd
+
 
 const directory_which kLibraryDirectories[] = {
 	B_SYSTEM_LIB_DIRECTORY,

@@ -595,6 +595,11 @@ void __ccoshl() {}
 void __cexp() {}
 void __cexpf() {}
 void __cexpl() {}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+void __chk_fail() {}
+// SPDX-SnippetEnd
 void __clock() {}
 void __clock_beos() {}
 void __clog() {}
@@ -650,6 +655,11 @@ void __fcloseall() {}
 void __fe_dfl_env() {}
 void __fedisableexcept() {}
 void __feenableexcept() {}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+void __fgets_chk() {}
+// SPDX-SnippetEnd
 void __find_directory() {}
 void __find_directory_alpha4() {}
 void __find_path() {}
@@ -706,6 +716,11 @@ void __get_system_time_offset() {}
 void __get_time_zone_generation() {}
 // SPDX-SnippetEnd
 void __getc_unlocked() {}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+void __getcwd_chk() {}
+// SPDX-SnippetEnd
 void __getdelim() {}
 void __getenv_reentrant() {}
 void __getline() {}
@@ -757,6 +772,18 @@ void __mbsrtowcs() {}
 void __mbstowcs() {}
 void __mbtowc() {}
 void __memrchr() {}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+void __memcpy_chk() {}
+void __memmove_chk() {}
+void __mempcpy_chk() {}
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+void __memset_chk() {}
+// SPDX-SnippetEnd
 void __mktime_fallback() {}
 void __mpn_add() {}
 void __mpn_add_1() {}
@@ -803,6 +830,11 @@ void __parse_one_specmb() {}
 void __parse_one_specwc() {}
 void __posix_locale_t() {}
 void __ppoll() {}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+void __pread_chk() {}
+// SPDX-SnippetEnd
 void __printf_fp() {}
 void __printf_fphex() {}
 void __printf_size() {}
@@ -819,6 +851,13 @@ void __pthread_set_default_priority() {}
 void __pthread_sigmask() {}
 void __pthread_sigmask_beos() {}
 void __random_r() {}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+void __read_chk() {}
+void __readlink_chk() {}
+void __realpath_chk() {}
+// SPDX-SnippetEnd
 void __recursive_lock_destroy() {}
 void __recursive_lock_get_recursion() {}
 void __recursive_lock_init() {}
@@ -882,12 +921,28 @@ void __sigsuspend_beos() {}
 void __sigwait() {}
 void __sigwait_beos() {}
 void __snprintf() {}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+void __snprintf_chk() {}
+void __sprintf_chk() {}
+// SPDX-SnippetEnd
 void __srand48_r() {}
 void __srandom_r() {}
 void __stack_chk_fail() {}
 void __stack_chk_fail_local() {}
 void __start_watching_system() {}
 void __stop_watching_system() {}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+void __stpcpy_chk() {}
+void __stpncpy_chk() {}
+void __strcat_chk() {}
+void __strcpy_chk() {}
+void __strncat_chk() {}
+void __strncpy_chk() {}
+// SPDX-SnippetEnd
 void __strtod_internal() {}
 void __strtof_internal() {}
 void __strtol_internal() {}
@@ -918,6 +973,12 @@ void __vfwprintf() {}
 void __vfwscanf() {}
 void __vprintf() {}
 void __vsnprintf() {}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+void __vsnprintf_chk() {}
+void __vsprintf_chk() {}
+// SPDX-SnippetEnd
 void __vsscanf() {}
 void __vswprintf() {}
 void __vswscanf() {}
