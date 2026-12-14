@@ -1,0 +1,3 @@
+SPDX-FileCopyrightText: 2026 Haiku, Inc.
+SPDX-License-Identifier: MIT
+From air/OS (airos-works/haiku) src/servers/osd/LevelWindow.h, commit a4ddc481, by jmgasper; the MIT notice stays in the file. The R5 changes are SPDX snippets, MIT.

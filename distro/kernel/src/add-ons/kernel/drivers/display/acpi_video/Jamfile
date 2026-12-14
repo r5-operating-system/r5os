@@ -1,0 +1,14 @@
+SubDir HAIKU_TOP src add-ons kernel drivers display acpi_video ;
+
+# SPDX-FileCopyrightText: 2026 Haiku, Inc. (air/OS)
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# air/OS put it in drivers/power; R5 keeps it with Haiku's ACPI display
+# driver, whose TODO it fills (brightness notifications).
+
+UsePrivateHeaders drivers input ;
+UsePrivateKernelHeaders ;
+
+KernelAddon acpi_video :
+	acpi_video.cpp
+	;
