@@ -12,6 +12,25 @@ set -eu
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$HERE/distro/kernel/src/add-ons/kernel/file_systems/exfat"
 CXX="${CXX:-g++}"
+
+# The directory and file data code of the driver, on a disk in memory. It
+# needs no exfatprogs. The sources are copied next to the stand-ins so that
+# their #include lines find those.
+STUBS="$HERE/scripts/exfat-host"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+cp -r "$STUBS/." "$WORK/"
+cp "$SRC/DirectoryIterator.cpp" "$SRC/DirectoryIterator.h" \
+	"$SRC/CachedBlock.h" "$SRC/exfat.h" "$SRC/exfat_transfer.cpp" "$WORK/"
+"$CXX" -std=c++17 -Wall -Werror -I"$WORK" -o "$WORK/driver_test" \
+	"$WORK/driver_test.cpp" "$WORK/DirectoryIterator.cpp" \
+	"$WORK/exfat_transfer.cpp"
+"$WORK/driver_test"
+
+# A kernel stack is 16 KiB at most: no large buffers in the write code.
+"$CXX" -std=c++17 -O2 -DEXFAT_HOST_TEST -I"$SRC" -Werror=frame-larger-than=3072 \
+	-c -o "$WORK/exfat_update.o" "$SRC/exfat_update.cpp"
+
 "$CXX" -std=c++17 -Wall -Wextra -Werror -DEXFAT_HOST_TEST -I"$SRC" \
 	-o /tmp/exfat_host "$SRC/exfat_update.cpp" "$SRC/exfat_host.cpp"
 
