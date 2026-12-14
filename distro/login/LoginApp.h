@@ -156,7 +156,7 @@ private:
 	void			_SendInputState();
 	// Tells media_addon_server who is on screen (fInputUid, the same person
 	// as the sound). A media_addon_server that started after the last
-	// switch asks for it ('r5aq').
+	// switch asks for it (kMsgActiveAudioUidRequest, r5_active_audio.h).
 	void			_SendAudioUid();
 
 	// The administrator prompt (2 Dec 2026, ElevationWindow.cpp): the

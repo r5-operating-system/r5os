@@ -47,6 +47,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <R5Admin.h>
+#include <r5_active_audio.h>
 // SPDX-SnippetEnd
 #include <Roster.h>
 #include <String.h>
@@ -327,8 +328,11 @@ MediaAddonServer::ReadyToRun()
 	// Who is on screen is Login's to say, and it says so at every switch.
 	// This server may start (or restart) after the last one: until it is
 	// told, the slot is -1 and every person's change and sound is refused.
-	// The admin port is up now, so Login's answer ('r5au') arrives.
-	BMessenger("application/x-vnd.Haiku-Login").SendMessage('r5aq');
+	// The admin port is up now, so Login's answer arrives. When Login is
+	// not running yet, SendMessage() fails at once (no wait) and Login
+	// sends the person at Sign in.
+	BMessenger("application/x-vnd.Haiku-Login").SendMessage(
+		kMsgActiveAudioUidRequest);
 // SPDX-SnippetEnd
 
 	// the control thread is already running at this point,
@@ -1142,7 +1146,7 @@ MediaAddonServer::_AdminRequest(BMessage* request,
 		reply->AddInt32("error", B_PERMISSION_DENIED);
 		return;
 	}
-	if (request->what == 'r5au') {
+	if (request->what == kMsgSetActiveAudioUid) {
 		int32 uid = request->GetInt32("uid", -1);
 		if (server->fActiveAudioUid != NULL)
 			atomic_set(server->fActiveAudioUid, uid);
