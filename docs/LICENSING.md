@@ -228,6 +228,16 @@ Issue #4690: Aomi blocks ads and trackers with the EasyList and EasyPrivacy filt
 
 Firmware and other blobs are a separate question. An open driver does not license its firmware. Leave unclear redistribution rights out of official images.
 
+### Taking fixes back from other forks
+
+Other Haiku-based projects take R5 code (RenkuOS, air/OS) and sometimes fix it without telling R5; Haiku changes files R5 keeps a copy of. `scripts/track-forks.py` lists those changes for a date range: commits and open pull requests that touch R5's own files or our SPDX snippets, commits that name R5, and for each one whether R5 still has the same code. It only reads (fetch-only clones under `.git/track-forks/`, read-only `gh api` calls); `--issue` prints issue texts with the label `from-fork` but opens none. The weekly task runs it with `--json`.
+
+Taking such a fix back:
+
+1. Check the licence of their file (its header, not only the project's), as for any third-party code above. RenkuOS and air/OS add MIT files; air/OS's AMD driver is GPL-2.0-only and is not imported (`docs/ROADMAP.md`, "Other Haiku forks as sources").
+2. A child session ports the change; the lead reviews, builds and tests it, as for every other change.
+3. Credit: their lines in an SPDX snippet with their author as `SPDX-SnippetCopyrightText` (or the project, when it gives no name), the commit trailers `Ported-from:` (project, file, commit) and `Ported-from-license:` (SPDX), and a line in `THIRD_PARTY_NOTICES.md`.
+
 ## AI-assisted code
 
 AI-assisted development is allowed. Generated code is not assumed to be public domain, and it is not assumed to be original. Review substantial generated kernel, graphics, network, and protocol code for a match to existing third-party work. If it follows an existing implementation, name that source and keep its license. Do not assign copyright to R5 for code R5 does not own. Do not list AI output as a human author. For new R5-owned work, use MIT when the rights are there. Note the origin of a large assisted implementation when that helps a later license review.
