@@ -592,8 +592,22 @@ Journal::ReplayLog()
 {
 	// TODO: this logic won't work whenever the size of the pending transaction
 	//	equals the size of the log (happens with the original BFS only)
-	if (fVolume->LogStart() == fVolume->LogEnd())
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	// Older versions could store a log end equal to the log size (when an
+	// entry ended exactly at the end of the log), so compare positions
+	// modulo the log size.
+	if (fLogSize == 0) {
+		// Only a damaged or crafted disk has a log of zero blocks; it can
+		// neither be replayed nor written. Volume::Mount() then mounts the
+		// volume read-only.
+		return B_BAD_DATA;
+	}
+	int32 logEnd = fVolume->LogEnd() % fLogSize;
+	if ((int32)(fVolume->LogStart() % fLogSize) == logEnd)
 		return B_OK;
+	// SPDX-SnippetEnd
 
 	INFORM(("Replay log, disk was not correctly unmounted...\n"));
 
@@ -605,11 +619,14 @@ Journal::ReplayLog()
 	if (fVolume->IsReadOnly())
 		return B_READ_ONLY_DEVICE;
 
-	int32 start = fVolume->LogStart();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	int32 start = fVolume->LogStart() % fLogSize;
 	int32 lastStart = -1;
 	while (true) {
 		// stop if the log is completely flushed
-		if (start == fVolume->LogEnd())
+		if (start == logEnd)
 			break;
 
 		if (start == lastStart) {
@@ -626,11 +643,17 @@ Journal::ReplayLog()
 		}
 		start = start % fLogSize;
 	}
+	// SPDX-SnippetEnd
 
 	PRINT(("replaying worked fine!\n"));
-	fVolume->SuperBlock().log_start = HOST_ENDIAN_TO_BFS_INT64(
-		fVolume->LogEnd());
-	fVolume->LogStart() = HOST_ENDIAN_TO_BFS_INT64(fVolume->LogEnd());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	fVolume->SuperBlock().log_start = HOST_ENDIAN_TO_BFS_INT64(logEnd);
+	fVolume->SuperBlock().log_end = HOST_ENDIAN_TO_BFS_INT64(logEnd);
+	fVolume->LogStart() = logEnd;
+	fVolume->LogEnd() = logEnd;
+	// SPDX-SnippetEnd
 	fVolume->SuperBlock().flags = HOST_ENDIAN_TO_BFS_INT32(
 		SUPER_BLOCK_DISK_CLEAN);
 
@@ -654,7 +677,11 @@ Journal::CurrentTransactionSize() const
 bool
 Journal::CurrentTransactionTooLarge() const
 {
-	return CurrentTransactionSize() > fLogSize;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	return CurrentTransactionSize() >= fLogSize;
+	// SPDX-SnippetEnd
 }
 
 
@@ -740,14 +767,10 @@ Journal::_TransactionIdle(int32 transactionID, int32 event, void* _journal)
 /*!	Writes the log when the current transaction is idle, and when finished
 	transactions have waited in memory for kMaxUnwrittenTime.
 */
-// SPDX-SnippetEnd
 /*static*/ status_t
 Journal::_LogFlusher(void* _journal)
 {
 	Journal* journal = (Journal*)_journal;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
 	while (true) {
 		sem_id sem = journal->fLogFlusherSem;
 		if (sem < 0)
@@ -816,11 +839,15 @@ Journal::_WriteTransactionToLog()
 
 	bool detached = false;
 
-	if (_TransactionSize() > fLogSize) {
-		// The current transaction won't fit into the log anymore, try to
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	if (_TransactionSize() >= fLogSize) {
+		// The current transaction won't fit into the log anymore (an entry
+		// must leave at least one block free, see below), try to
 		// detach the current sub-transaction
 		if (_HasSubTransaction() && cache_blocks_in_main_transaction(
-				fVolume->BlockCache(), fTransactionID) < (int32)fLogSize) {
+				fVolume->BlockCache(), fTransactionID) < (int32)fLogSize - 1) {
 			detached = true;
 		} else {
 			// We created a transaction larger than one we can write back to
@@ -831,6 +858,7 @@ Journal::_WriteTransactionToLog()
 			return B_BUFFER_OVERFLOW;
 		}
 	}
+	// SPDX-SnippetEnd
 
 	fHasSubtransaction = false;
 
@@ -858,32 +886,38 @@ Journal::_WriteTransactionToLog()
 
 	if (runArrays.CountBlocks() == 0) {
 		// nothing has changed during this transaction
-		if (detached) {
-			fTransactionID = cache_detach_sub_transaction(fVolume->BlockCache(),
-				fTransactionID, NULL, NULL);
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 jmgasper
 		// SPDX-License-Identifier: MIT
+		if (detached) {
+			fTransactionID = cache_detach_sub_transaction(fVolume->BlockCache(),
+				fTransactionID, NULL, NULL);
 			_SetUnwrittenTransactions(0);
 			_SetUnwrittenTransactions(1);
 		} else {
 			cache_end_transaction(fVolume->BlockCache(), fTransactionID, NULL,
 				NULL);
 			_SetUnwrittenTransactions(0);
-		// SPDX-SnippetEnd
 		}
+		// SPDX-SnippetEnd
 		return B_OK;
 	}
 
 	// If necessary, flush the log, so that we have enough space for this
-	// transaction
-	if (runArrays.LogEntryLength() > FreeLogBlocks()) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	// transaction. The entry must not fill the log completely: the log end
+	// would then equal the log start, which means "empty", so a crash would
+	// replay nothing, and later entries would overwrite pending ones.
+	if (runArrays.LogEntryLength() >= FreeLogBlocks()) {
 		cache_sync_transaction(fVolume->BlockCache(), fTransactionID);
-		if (runArrays.LogEntryLength() > FreeLogBlocks()) {
+		if (runArrays.LogEntryLength() >= FreeLogBlocks()) {
 			panic("no space in log after sync (%ld for %ld blocks)!",
 				(long)FreeLogBlocks(), (long)runArrays.LogEntryLength());
 		}
 	}
+	// SPDX-SnippetEnd
 
 	// Write log entries to disk
 
@@ -956,6 +990,14 @@ Journal::_WriteTransactionToLog()
 		logStart = logPosition % fLogSize;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	// An entry can end exactly at the end of the log; the next one, and so
+	// the log end, then starts at the beginning of the log.
+	logPosition %= fLogSize;
+	// SPDX-SnippetEnd
+
 	LogEntry* logEntry = new(std::nothrow) LogEntry(this, fVolume->LogEnd(),
 		runArrays.LogEntryLength());
 	if (logEntry == NULL) {
@@ -1001,13 +1043,17 @@ Journal::_WriteTransactionToLog()
 		_SetUnwrittenTransactions(1);
 		// SPDX-SnippetEnd
 
-		if (status == B_OK && _TransactionSize() > fLogSize) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+		// SPDX-License-Identifier: MIT
+		if (status == B_OK && _TransactionSize() >= fLogSize) {
 			// If the transaction is too large after writing, there is no way to
 			// recover, so let this transaction fail.
 			dprintf("transaction too large (%d blocks, log size %d)!\n",
 				(int)_TransactionSize(), (int)fLogSize);
 			return B_BUFFER_OVERFLOW;
 		}
+		// SPDX-SnippetEnd
 	} else {
 		cache_end_transaction(fVolume->BlockCache(), fTransactionID,
 			_TransactionWritten, logEntry);
@@ -1087,15 +1133,19 @@ Journal::FlushLogAndLockJournal()
 }
 
 
-status_t
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
+status_t
 Journal::Lock(Transaction* owner, bool separateSubTransactions, bool canWait)
+// SPDX-SnippetEnd
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	status_t status = canWait ? recursive_lock_lock(&fLock)
 		: recursive_lock_trylock(&fLock);
-// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	if (status != B_OK)
 		return status;
 
@@ -1229,8 +1279,12 @@ Journal::_TransactionDone(bool success)
 	if (size < fMaxTransactionSize) {
 		// Flush the log from time to time, so that we have enough space
 		// for this transaction
-		if (size > FreeLogBlocks())
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+		// SPDX-License-Identifier: MIT
+		if (size >= FreeLogBlocks())
 			cache_sync_transaction(fVolume->BlockCache(), fTransactionID);
+		// SPDX-SnippetEnd
 
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 jmgasper

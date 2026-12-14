@@ -410,9 +410,14 @@ IOSchedulerSimple::_Finisher()
 
 		// If the request is done, we need to perform its notifications.
 		if (request->IsFinished()) {
-			if (request->Status() == B_OK && request->RemainingBytes() > 0) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 wainohito
+			// SPDX-License-Identifier: MIT
+			if (request->Status() == B_OK && request->RemainingBytes() > 0
+				&& !request->IsPartialTransfer()) {
 				// The request has been processed OK so far, but it isn't really
-				// finished yet.
+				// finished yet. After a partial transfer it is: the rest
+				// cannot follow the gap.
 				request->SetUnfinished();
 			} else {
 				// Remove the request from the request owner.
@@ -441,6 +446,7 @@ IOSchedulerSimple::_Finisher()
 					request->NotifyFinished();
 				}
 			}
+			// SPDX-SnippetEnd
 		}
 	}
 }
@@ -464,7 +470,12 @@ IOSchedulerSimple::_PrepareRequestOperations(IORequest* request,
 	usedBandwidth = 0;
 
 	if (fDMAResource != NULL) {
-		while (quantum >= (off_t)fBlockSize && request->RemainingBytes() > 0) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 wainohito
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		while (quantum >= (off_t)fBlockSize && request->RemainingBytes() > 0
+				&& !request->IsPartialTransfer()) {
 			IOOperation* operation = fUnusedOperations.RemoveHead();
 			if (operation == NULL)
 				return false;
@@ -491,17 +502,14 @@ IOSchedulerSimple::_PrepareRequestOperations(IORequest* request,
 				continue;
 			}
 
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 jmgasper
-			// SPDX-License-Identifier: MIT
 			off_t bandwidth = _OperationBandwidth(operation);
-			// SPDX-SnippetEnd
 			quantum -= bandwidth;
 			usedBandwidth += bandwidth;
 
 			operations.Add(operation);
 			operationsPrepared++;
 		}
+		// SPDX-SnippetEnd
 	} else {
 		// TODO: If the device has block size restrictions, we might need to use
 		// a bounce buffer.
@@ -1025,17 +1033,22 @@ IOSchedulerSimple::_Scheduler()
 					operations, operationCount, quantum, bandwidth);
 				quantum -= bandwidth;
 				iterationBandwidth -= bandwidth;
-				if (request->RemainingBytes() == 0 || request->Status() <= 0) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 wainohito
+				// SPDX-License-Identifier: MIT
+				if (request->RemainingBytes() == 0 || request->Status() <= 0
+					|| request->IsPartialTransfer()) {
 					// If the request has been completed, move it to the
 					// completed list, so we don't pick it up again.
 					owner->requests.Remove(request);
 					owner->completed_requests.Add(request);
 				}
+				// SPDX-SnippetEnd
 			}
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 jmgasper
-		// SPDX-License-Identifier: MIT
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
 			if (!resourcesAvailable) {
 				// This owner goes on in the next iteration.
 				break;
@@ -1056,8 +1069,12 @@ IOSchedulerSimple::_Scheduler()
 			// Get the next owner.
 			if (!_NextActiveRequestOwner(owner, quantum))
 				break;
+			// SPDX-SnippetEnd
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		if (operationCount == 0 && !resourcesAvailable) {
 			// Every operation or DMA buffer is held by an operation that
 			// waits in its owner's list: one that writes part of a block
