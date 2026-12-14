@@ -561,12 +561,12 @@ Compositor::_EnsureSlideBuffers(uint32 frameStride)
 		vk->slideNew = VK_NULL_HANDLE;
 		vk->slideBytes = 0;
 	}
-	void* bits;
-	if (!compositor_allocate_host_buffer(vk, bytes, &vk->slideOld, &vk->slideOldMemory,
-			&bits))
+	// audit P7: only the GPU reads and writes the two slide frames
+	if (!compositor_allocate_device_buffer(vk, bytes, &vk->slideOld,
+			&vk->slideOldMemory))
 		return false;
-	if (!compositor_allocate_host_buffer(vk, bytes, &vk->slideNew, &vk->slideNewMemory,
-			&bits)) {
+	if (!compositor_allocate_device_buffer(vk, bytes, &vk->slideNew,
+			&vk->slideNewMemory)) {
 		vk->vkDestroyBuffer(vk->device, vk->slideOld, NULL);
 		vk->vkFreeMemory(vk->device, vk->slideOldMemory, NULL);
 		vk->slideOld = VK_NULL_HANDLE;
