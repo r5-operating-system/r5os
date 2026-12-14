@@ -2800,10 +2800,10 @@ exfat_sync(exfat_store* store, exfat_disk* disk)
 }
 
 
-/* With n clusters and x(n-1) the last one, the first n clusters of a chain
-   repeat a cluster only if x(n-1) lies on a loop of some length L <= n - 1
-   and x(n-1-L) is x(n-1). A chain without a loop ends at its end mark, so a
-   good chain costs one walk plus one step. Memory use is constant. */
+// With n clusters and x(n-1) the last one, the first n clusters of a chain
+// repeat a cluster only if x(n-1) lies on a loop of some length L <= n - 1
+// and x(n-1-L) is x(n-1). A chain without a loop ends at its end mark, so a
+// good chain costs one walk plus one step. Memory use is constant.
 status_t
 exfat_chain_loops(exfat_store* store, exfat_disk* disk, uint32 first,
 	uint64 dataLength, uint8 flags, bool* loops)
