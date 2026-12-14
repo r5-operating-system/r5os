@@ -740,7 +740,7 @@ SetupWindow::_CheckLines() const
 		return lines;
 	if (ok(space)) {
 		add(L"Enough disk space: up to "
-			+ gigabytes(fModel.mostMiB), L"", "ok");
+			+ gigabytes(fModel.mostMiB) + L" available for R5", L"", "ok");
 	} else {
 		add(L"Not enough disk space", space != NULL ? r5_wide(space->text) : L"",
 			"no");
@@ -1334,9 +1334,9 @@ SetupWindow::_PaintRoom(Painter& painter, float top)
 		width) + kBodyGap;
 
 	TextStyle small(kSmallSize, TEXT_REGULAR, kSmallText, kSmallLine);
-	std::wstring recoveryText = L"R5 Recovery takes "
-		+ gigabytes(kRecoveryMiB) + L" more. It can start R5 again when R5 "
-		L"itself doesn’t.";
+	std::wstring recoveryText = L"R5 Recovery uses another "
+		+ gigabytes(kRecoveryMiB) + L". It helps you repair R5 if R5 doesn’t "
+		L"start.";
 	painter.Text(recoveryText.c_str(), small, left, y, width);
 }
 
