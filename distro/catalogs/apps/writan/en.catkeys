@@ -1,4 +1,4 @@
-1	english	application/x-vnd.R5-Writan	2148841718
+1	english	application/x-vnd.R5-Writan	2975782120
 Insert Equation Before	Equation		Insert Equation Before
 Brackets with Separators	Equation		Brackets with Separators
 Javanese	UnicodeBlocks		Javanese
@@ -38,6 +38,7 @@ Split cell	WritanWindow		Split cell
 Superscript	Equation		Superscript
 Thai	UnicodeBlocks		Thai
 Delete comment	WritanWindow		Delete comment
+Format	SavePanel		Format
 below	DocumentLayout		below
 Chess symbols	UnicodeBlocks		Chess symbols
 [Type a few lines about who you are and the work you're looking for]	Templates		[Type a few lines about who you are and the work you're looking for]
@@ -110,6 +111,7 @@ Normal probability density	Equation		Normal probability density
 \"Straight quotes\" with “smart quotes”	WritanSettingsWindow		\"Straight quotes\" with “smart quotes”
 Summation with Subscript-Superscript Limits	Equation		Summation with Subscript-Superscript Limits
 Carian	UnicodeBlocks		Carian
+Plain text (.txt)	SavePanel		Plain text (.txt)
 Move Character Above	Equation		Move Character Above
 Space before	SidePanel		Space before
 Writan	System name		Writan
@@ -128,8 +130,8 @@ Hyperbolic Cosecant Function	Equation		Hyperbolic Cosecant Function
 Intersection with Limits	Equation		Intersection with Limits
 %list% and %item%	WritanWindow		%list% and %item%
 Insert cross-reference	WritanWindow		Insert cross-reference
-Text shaping	WritanApp		Text shaping
 2×3 Empty Matrix	Equation		2×3 Empty Matrix
+Text shaping	WritanApp		Text shaping
 Page…	WritanWindow		Page…
 Ancient Greek numbers	UnicodeBlocks		Ancient Greek numbers
 Remove Structure	Equation		Remove Structure
@@ -142,6 +144,7 @@ Match case	Chrome		Match case
 Skewed Fraction	Equation		Skewed Fraction
 Ideographic description characters	UnicodeBlocks		Ideographic description characters
 {0, plural, other{%current of #}}	Chrome		{0, plural, other{%current of #}}
+Word document (.docx)	SavePanel		Word document (.docx)
 Braces with Separator	Equation		Braces with Separator
 Sundanese	UnicodeBlocks		Sundanese
 Summation	Equation		Summation
@@ -161,9 +164,9 @@ Overbar	Equation		Overbar
 Center	WritanWindow		Center
 Tai Le	UnicodeBlocks		Tai Le
 Size	WritanSettingsWindow		Size
+%name% · %date%	Templates	The line under a report's title	%name% · %date%
 One	WritanWindow		One
 Chart	SidePanel		Chart
-%name% · %date%	Templates	The line under a report's title	%name% · %date%
 New style…	SidePanel		New style…
 Chorasmian	UnicodeBlocks		Chorasmian
 Don't Stretch Brackets	Equation		Don't Stretch Brackets
@@ -500,6 +503,7 @@ Remove Scripts	Equation		Remove Scripts
 Merge cells	SidePanel		Merge cells
 Resolve	PageView		Resolve
 Double Bar	Equation		Double Bar
+R5 document (.r5doc)	SavePanel		R5 document (.r5doc)
 Khmer	UnicodeBlocks		Khmer
 Page {page} of {count}	WritanWindow		Page {page} of {count}
 Hangul Jamo extended B	UnicodeBlocks		Hangul Jamo extended B
@@ -536,6 +540,7 @@ New comment	WritanWindow		New comment
 Miscellaneous technical	UnicodeBlocks		Miscellaneous technical
 Show:	WritanWindow		Show:
 Orientation	SidePanel		Orientation
+Rich text (.rtf)	SavePanel		Rich text (.rtf)
 Save as template…	WritanWindow		Save as template…
 Hangul Jamo extended A	UnicodeBlocks		Hangul Jamo extended A
 Vertical	SidePanel		Vertical
@@ -673,6 +678,7 @@ Summation with Lower Limit	Equation		Summation with Lower Limit
 Gothic	UnicodeBlocks		Gothic
 Text box	SidePanel		Text box
 Specials	UnicodeBlocks		Specials
+OpenDocument text (.odt)	SavePanel		OpenDocument text (.odt)
 Union with Subscript-Superscript Limits	Equation		Union with Subscript-Superscript Limits
 Subscripts and Superscripts	Equation		Subscripts and Superscripts
 Columns:	WritanWindow		Columns:
@@ -798,6 +804,7 @@ Layout	WritanWindow		Layout
 Don't save	WritanWindow		Don't save
 Samaritan	UnicodeBlocks		Samaritan
 Summation with Limits	Equation		Summation with Limits
+Format:	SavePanel		Format:
 Inverse Functions	Equation		Inverse Functions
 Tibetan	UnicodeBlocks		Tibetan
 Line	WritanWindow		Line
@@ -911,8 +918,8 @@ Cyrillic	UnicodeBlocks		Cyrillic
 Sides of a right triangle	Equation		Sides of a right triangle
 Shavian	UnicodeBlocks		Shavian
 Up Diagonal Dots	Equation		Up Diagonal Dots
-A bookmark with this name already exists.	WritanWindow		A bookmark with this name already exists.
 [Report title]	Templates		[Report title]
+A bookmark with this name already exists.	WritanWindow		A bookmark with this name already exists.
 Ethiopic supplement	UnicodeBlocks		Ethiopic supplement
 Next	Chrome		Next
 Zoom in	WritanWindow		Zoom in

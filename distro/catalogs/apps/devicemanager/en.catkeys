@@ -1,17 +1,15 @@
-1	english	x-vnd.R5-DeviceManager	2748646058
+1	english	x-vnd.R5-DeviceManager	905347225
 Device Manager	MainWindow		Device Manager
-%lld bytes	PropertiesWindow		%lld bytes
 Value:	PropertiesWindow		Value:
 Events are not available.	PropertiesWindow		Events are not available.
 Events	PropertiesWindow		Events
 Turned-off drivers	TurnedOffWindow		Turned-off drivers
 Cameras	DeviceModel		Cameras
-Not available	PropertiesWindow		Not available
 Turn on driver	MainWindow		Turn on driver
+Not available	PropertiesWindow		Not available
 Driver details	PropertiesWindow		Driver details
 Status	Report		Status
 Computer	DeviceModel		Computer
-About Device Manager	AboutWindow		About Device Manager
 Human interface devices	DeviceModel		Human interface devices
 Turn on driver	PropertiesWindow		Turn on driver
 The driver is turned off. It stops after a restart.\n\nThe device may then no longer appear in the list. To turn the driver on again, choose Action ▸ Turned-off drivers.	MainWindow		The driver is turned off. It stops after a restart.\n\nThe device may then no longer appear in the list. To turn the driver on again, choose Action ▸ Turned-off drivers.
@@ -36,16 +34,14 @@ Close	TurnedOffWindow		Close
 Device paths	PropertiesWindow		Device paths
 Properties	MainWindow		Properties
 No driver is installed for this device. If you turned its driver off, Action ▸ Turned-off drivers turns it on again.	DeviceModel		No driver is installed for this device. If you turned its driver off, Action ▸ Turned-off drivers turns it on again.
-Unknown	PropertiesWindow		Unknown
 The driver is turned on. It loads after a restart.	MainWindow		The driver is turned on. It loads after a restart.
-Manager	AboutWindow		Manager
+Unknown	PropertiesWindow		Unknown
 Device tree.txt	MainWindow		Device tree.txt
 This driver is needed to start the system.	PropertiesWindow		This driver is needed to start the system.
 Help	MainWindow		Help
 Device tree…	MainWindow		Device tree…
 Driver	PropertiesWindow		Driver
 Sign in must be running to change a driver.	MainWindow		Sign in must be running to change a driver.
-Version %s • Part of R5 Operating System	AboutWindow		Version %s • Part of R5 Operating System
 ISA bus	DeviceModel		ISA bus
 Property	PropertiesWindow		Property
 About Device Manager…	MainWindow		About Device Manager…
@@ -54,7 +50,6 @@ Turned-off drivers…	MainWindow		Turned-off drivers…
 Computer	Report		Computer
 © 2026 R5OS Contributors	AboutWindow		© 2026 R5OS Contributors
 Devices by connection	MainWindow		Devices by connection
-%.1f MiB	PropertiesWindow		%.1f MiB
 Device status	PropertiesWindow		Device status
 Full details…	MainWindow		Full details…
 Network adapters	DeviceModel		Network adapters
@@ -70,7 +65,6 @@ Quit	MainWindow		Quit
 The change was not saved.	DriverControl		The change was not saved.
 The system does not report which driver serves this device. It may still work.	DeviceModel		The system does not report which driver serves this device. It may still work.
 USB bus	DeviceModel		USB bus
-%.1f KiB	PropertiesWindow		%.1f KiB
 Driver	Report		Driver
 A part of the system serves this device.	PropertiesWindow		A part of the system serves this device.
 Action	MainWindow		Action
@@ -92,6 +86,7 @@ The driver for this device is turned off. It stops after a restart.	DeviceModel	
 Unknown device	DeviceModel		Unknown device
 Turn off	MainWindow		Turn off
 MIT. Other systems may use and change it.	AboutWindow		MIT. Other systems may use and change it.
+Device Manager	AboutWindow		Device Manager
 This device is working properly.	DeviceModel		This device is working properly.
 Universal Serial Bus controllers	DeviceModel		Universal Serial Bus controllers
 PCI bus	DeviceModel		PCI bus
@@ -101,16 +96,15 @@ On %s	DeviceModel		On %s
 Layout: device tree	Report		Layout: device tree
 Manufacturer	Report		Manufacturer
 Recent system log lines about this device:	PropertiesWindow		Recent system log lines about this device:
-Device	AboutWindow		Device
 Device Manager	System name		Device Manager
 None	PropertiesWindow		None
 Turn on	TurnedOffWindow		Turn on
 Other devices	DeviceModel		Other devices
 Hidden device	Report		Hidden device
-Scan for hardware changes	MainWindow		Scan for hardware changes
 View	MainWindow		View
-This device is no longer connected.	PropertiesWindow		This device is no longer connected.
+Scan for hardware changes	MainWindow		Scan for hardware changes
 File size:	PropertiesWindow		File size:
+This device is no longer connected.	PropertiesWindow		This device is no longer connected.
 Export device tree	MainWindow		Export device tree
 [!] no driver, [off] driver turned off	Report		[!] no driver, [off] driver turned off
 Device type:	PropertiesWindow		Device type:

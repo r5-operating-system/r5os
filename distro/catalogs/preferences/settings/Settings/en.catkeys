@@ -1,4 +1,4 @@
-1	english	x-vnd.R5OS-Settings	554210562
+1	english	x-vnd.R5OS-Settings	3795192451
 Defaults	Settings window		Defaults
 Unlock	Settings window		Unlock
 Display, sound, notifications, virtual memory, and this computer.	Settings window		Display, sound, notifications, virtual memory, and this computer.
@@ -9,8 +9,8 @@ Home	Settings window		Home
 Settings	System name		Settings
 Recently changed	Settings: Home		Recently changed
 Keyboard, mouse, touchpad, printers, and Bluetooth.	Settings window		Keyboard, mouse, touchpad, printers, and Bluetooth.
-Administrator	Settings window		Administrator
 Wired and Wi-Fi connections, and network shares.	Settings window		Wired and Wi-Fi connections, and network shares.
+About R5	Settings window		About R5
 Lock	Settings window		Lock
 Search	Settings window		Search
 Could not apply %name%.	Settings window		Could not apply %name%.
