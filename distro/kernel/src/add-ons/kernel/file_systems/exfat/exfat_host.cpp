@@ -799,8 +799,8 @@ pull(const char* path)
 	if (result == 0)
 		result = expect_mark(&store, &disk, &root, "frag.bin", 'F',
 			3u * 32768u);
-	/* Written by scripts/exfat-guest.sh: a times or mode change while the
-	   data was still in the file cache kept its valid length. */
+	// Written by scripts/exfat-guest.sh: a times or mode change while the
+	// data was still in the file cache kept its valid length.
 	static const struct {
 		const char*		name;
 		unsigned char	mark;
@@ -1037,8 +1037,8 @@ test_unknown_critical_secondary(void)
 static int
 test_chain_loops(void)
 {
-	/* exfat_chain_loops() on a FAT in memory: 512-byte clusters, FAT in
-	   block 4. Each case writes a chain and asks about a file length. */
+	// exfat_chain_loops() on a FAT in memory: 512-byte clusters, FAT in
+	// block 4. Each case writes a chain and asks about a file length.
 	const uint32 blockSize = 512;
 	const uint32 totalBlocks = 64;
 	uint8* mem = (uint8*)calloc(totalBlocks, blockSize);
