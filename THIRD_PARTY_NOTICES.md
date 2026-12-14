@@ -277,6 +277,12 @@ The files are Haiku's (MIT, and NewOS where the file says so), the FreeBSD msdos
 
 The snippets are MIT, like the files. `scripts/apply-kernel-bugs.py` copies the files (`install_airos_storage()` for the ones that are new in `distro/`).
 
+### packagefs memory, from air/OS
+
+Location: `distro/rest/src/add-ons/kernel/file_systems/packagefs/` (`indices/Index.cpp`, `Index.h`, `LastModifiedIndex.h`, `NameIndex.cpp`, `NameIndex.h`, `SizeIndex.cpp`, `SizeIndex.h`, `nodes/Node.h`, `UnpackingLeafNode.cpp`, `UnpackingLeafNode.h`, `package/Package.cpp`, `Package.h`, `PackageDirectory.cpp`, `PackageDirectory.h`, `volume/Volume.h`) and `distro/kernel/src/add-ons/kernel/file_systems/packagefs/` (`indices/LastModifiedIndex.cpp`, `kernel_interface.cpp`, `volume/Volume.cpp`).
+
+The files are Haiku's packagefs (MIT). Copyright the authors named in each file, mostly Ingo Weinhold; the headers stay. The changes are air/OS (airos-works/haiku) commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commit that names them with `Ported-from:`: `ea8cfba` (8 bytes less per file), `da29308` (indices built on the first query), `0e9006e` (directories one package provides read on first use), `d90c0b5` (all of a package's left-out directories in one pass). The snippets are MIT, like the files. `scripts/apply-kernel-bugs.py` and `scripts/apply-rest-native.py` copy the files.
+
 ### Profiler timer
 
 Location: `distro/kernel/src/system/kernel/debug/user_debugger.cpp` and `distro/kernel/src/system/kernel/scheduler/scheduler.cpp`.

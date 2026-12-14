@@ -85,6 +85,7 @@ SECTIONS = {
     "Touchpads and TrackPoint": ["RenkuOS", "air/OS", "Haiku"],
     "USB disk unplug": ["haiku-pi", "Haiku"],
     "Storage fixes from air/OS": ["air/OS", "Haiku"],
+    "packagefs memory, from air/OS": ["air/OS", "Haiku"],
     "BFS mount cleanup": ["haiku-pi", "Haiku"],
     "Intel display driver (intel_extreme)": ["RenkuOS", "Haiku"],
     "Profiler timer": ["haiku-pi", "Haiku"],
