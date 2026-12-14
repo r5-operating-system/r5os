@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-14 - Intel graphics: the start splash on Intel laptops
+
+- **Problem:** every boot on the X1 logged `start splash off: no boot picture`, on ANV and on Lavapipe; AMD machines had the splash.
+- **Cause:** app_server copies the boot loader's picture before its first mode switch, from the mode and frame buffer the accelerant reports. intel_extreme reported an all-zero mode until its first mode set, so nothing was copied, and the screen after the switch is the freshly cleared (black) frame buffer. radeon_hd reports the firmware's mode, so AMD worked.
+- **What changed:** until the first mode set, the intel_extreme accelerant reports the plane the EFI GOP left on (generation 9 to 12, linear XRGB 8888), read from `PLANE_CTL`, `PLANE_SURF`, `PLANE_STRIDE` and `PLANE_SIZE` as Linux's `skl_get_initial_plane_config()` does. app_server and the splash are unchanged; AMD is unchanged.
+- **Limits:** other Intel generations still have no splash. Whether the X1's GOP plane is linear XRGB 8888 is not read from this machine yet; if not, the log says `no boot picture (none taken, screen not readable)`.
+- **Tested:** not built and not booted.
+
 ## 2026-12-14 - Intel graphics: the GPU drawing no longer restarts after a lost buffer handle (boot i7c)
 
 - **Problem:** on the second X1 boot of the #5447 stick (build 5ad5a2a1a51) the desktop came up, then at 10:01:45 `gpu draw restart 1: same device`, `restart of this desktop failed: frame`, `gpu draw off`, and `restart 2: skia cpu`. The log did not say what started it.
