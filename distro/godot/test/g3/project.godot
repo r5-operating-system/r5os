@@ -1,0 +1,25 @@
+; SPDX-License-Identifier: MIT
+; SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+; Step G3 test project (docs/design/GODOT.md). run-g3.sh runs it.
+
+config_version=5
+
+[application]
+
+config/name="R5 Godot G3 test"
+run/flush_stdout_on_print=true
+run/flush_stdout_on_print.debug=true
+
+[audio]
+
+driver/enable_input=true
+
+[display]
+
+window/size/viewport_width=320
+window/size/viewport_height=180
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+rendering_device/driver="vulkan"
