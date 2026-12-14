@@ -14,6 +14,11 @@
 #include <syscalls.h>
 #include <time_private.h>
 #include <user_mutex_defs.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+#include <user_mutex_spin.h>
+// SPDX-SnippetEnd
 #include <user_thread.h>
 #include <util/DoublyLinkedList.h>
 
@@ -96,6 +101,15 @@ struct SharedRWLock {
 };
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Its member functions are not always inlined; they are not for export.
+// (air/OS puts LocalRWLock in an anonymous namespace; R5 hides it this way,
+// as a namespace would hold R5's own snippets.)
+#pragma GCC visibility push(hidden)
+// SPDX-SnippetEnd
+
 struct LocalRWLock {
 	uint32_t	flags;
 	int32_t		owner;
@@ -133,10 +147,12 @@ struct LocalRWLock {
 		return B_OK;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	bool StructureLock()
 	{
-		const int32 oldValue = atomic_test_and_set((int32*)&mutex, B_USER_MUTEX_LOCKED, 0);
-		if (oldValue != 0) {
+		if (!__user_mutex_try_lock((int32*)&mutex, true)) {
 			status_t status;
 			do {
 				status = _kern_mutex_lock((int32*)&mutex, NULL, 0, 0);
@@ -147,14 +163,19 @@ struct LocalRWLock {
 		}
 		return true;
 	}
+	// SPDX-SnippetEnd
 
 	void StructureUnlock()
 	{
 		// Exit critical region: unlock the mutex
 		int32 status = atomic_and((int32*)&mutex,
 			~(int32)B_USER_MUTEX_LOCKED);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		if ((status & B_USER_MUTEX_WAITING) != 0)
-			_kern_mutex_unblock((int32*)&mutex, 0);
+			_kern_mutex_unblock((int32*)&mutex, B_USER_MUTEX_UNBLOCK_RELEASED);
+		// SPDX-SnippetEnd
 	}
 
 	status_t ReadLock(uint32 flags, bigtime_t timeout)
@@ -388,6 +409,12 @@ private:
 	};
 	typedef AutoLocker<LocalRWLock, Locking> Locker;
 };
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#pragma GCC visibility pop
+// SPDX-SnippetEnd
 
 
 static void inline
