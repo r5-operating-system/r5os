@@ -19,7 +19,7 @@ From WSL on R5's build machine, after the Haiku tree and an image have been buil
 scripts/build-godot.sh
 ```
 
-It checks out godot-r5 at `GODOT_R5_COMMIT` in `$GODOT_SRC/godot-r5` (default `/home/nickr/r5os/godot-build`), makes a Python virtual environment with SCons there, and runs `scons platform=r5 target=template_debug`. It reads the Haiku tree but does not write it and does not run jam. Before SCons it copies R5's `distro/vulkan/include/vulkan/vulkan_r5.h` into the checkout, next to Godot's own Vulkan headers. The template, Godot's `LICENSE.txt` and `COPYRIGHT.txt`, `test/g0` and `test/g1` land in `$GODOT_SRC/out`. `GODOT_R5_DIR=<checkout>` builds another checkout (to try a change before it is pinned); `GODOT_TARGET`, `GODOT_JOBS` and `HAIKU` can be set too.
+It checks out godot-r5 at `GODOT_R5_COMMIT` in `$GODOT_SRC/godot-r5` (default `/home/nickr/r5os/godot-build`), makes a Python virtual environment with SCons there, and runs `scons platform=r5 target=template_debug`. It reads the Haiku tree but does not write it and does not run jam. Before SCons it copies R5's `distro/vulkan/include/vulkan/vulkan_r5.h` into the checkout, next to Godot's own Vulkan headers. For OpenGL (step G5) it takes `GLView.h` and `libGL.so` from the image's Mesa package as the jam unpacked it (`generated.x86_64/build_packages/mesa-<version>`, the version from `distro/packages/packages.sha256`). The template, Godot's `LICENSE.txt` and `COPYRIGHT.txt`, and the test folders `test/g0` to `test/g5` land in `$GODOT_SRC/out`. `GODOT_R5_DIR=<checkout>` builds another checkout (to try a change before it is pinned); `GODOT_TARGET`, `GODOT_JOBS` and `HAIKU` can be set too.
 
 ## Step G0 test (QEMU)
 
@@ -97,3 +97,18 @@ python3 scripts/godot-g3-check-wav.py <wav>
 It finds the longest sound in the file and prints `godot-g3: wav ok pitch 440.x Hz, 3.0 s, ...` when the pitch is within 3 % of 440 Hz and it lasts at least 2 seconds.
 
 Only by ear and by hand, on hardware: the sound itself and its delay, another output picked in Settings, Media while a game plays, Bluetooth headphones, a real microphone.
+
+## Step G5 test (QEMU, on the desktop)
+
+The Compatibility renderer draws with OpenGL in a `BGLView` (llvmpipe in QEMU). Put the template and the `g1`, `g2` and `g5` folders in `~/godot` and run `~/godot/g5/run-g5.sh`; its `godot-g5:` lines go to `/dev/dprintf`. It:
+
+- runs G1's 2D and 3D scenes and its window test with `--rendering-method gl_compatibility --rendering-driver opengl3` (`run-g1.sh` with `GODOT_ARGS`): the same `godot-g1:` pixel and window checks as with Vulkan, with `driver opengl3` in the `3d method` and `window start` lines;
+- starts a Forward+ project with no Vulkan driver (`VK_ICD_FILENAMES` to a file that is not there) and checks that Godot falls back to OpenGL (`godot-g5: fallback ok`);
+- measures one 3D scene (G1's scene plus 64 turning cubes, with a shadow) with Forward+ and Mobile on Vulkan and Compatibility on OpenGL, at 640x360 and 1280x720, without v-sync: 60 frames warm-up, then 300 frames or 30 seconds. The table goes to the log (`godot-g5: table ...`) and to `$OUT/g5-table.md`;
+- runs Compatibility with v-sync on and checks that it stays at the screen's refresh rate (`godot-g5: vsync cap ok ...`). The cap only shows when OpenGL is faster than the screen without v-sync; otherwise the line says so.
+
+A run that fails prints the end of Godot's output (`godot-g5: log ...`) and runs once more with `--verbose`; a pass on the second try still counts as a failure. The last OpenGL frames of G1's scenes are copied to `KEEP` (default `shots/` next to the template) as `g5-opengl-2d.png` and `g5-opengl-3d.png`. The last line is `godot-g5: done ok`.
+
+Mouse and keys with OpenGL: G2's test with the same arguments, `GODOT_ARGS="--rendering-method gl_compatibility --rendering-driver opengl3" ~/godot/g2/run-g2.sh`, and `scripts/godot-g2-drive.py` on the host as for G2. Its first line is `godot-g2: renderer gl_compatibility driver opengl3`. The pointer's messages go to the `BGLView` over the Godot view; this checks that the game still gets them.
+
+Not in QEMU: Compatibility on Zink (a GPU's Vulkan driver), which is step G7.

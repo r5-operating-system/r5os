@@ -1,0 +1,124 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+#
+# Step G5: frame times of one 3D scene, for the renderer and driver given on
+# the command line (--rendering-method, --rendering-driver, --resolution,
+# --disable-vsync). The scene is G1's (a lit sphere and a box with a shadow
+# from a directional light) with 64 turning lit cubes added, so each frame
+# has some work. After the warm-up (the shaders are compiled then) it
+# measures until it has the frames or the time is up, and prints one line:
+#   godot-g5: bench <method> <driver> <w>x<h> vsync <on|off> refresh <hz>
+#     frames <n> median <ms> p95 <ms> fps <n> adapter <name>
+# User arguments: -- [--frames N] [--warmup N] [--seconds S]
+extends SceneTree
+
+var _frames := 300
+var _warmup := 60
+var _seconds := 30.0
+var _cubes: Array[MeshInstance3D] = []
+var _count := 0
+var _last := 0
+var _start := 0
+var _times: Array[float] = []
+
+
+func _mesh(mesh: Mesh, colour: Color, unshaded: bool, at: Vector3) -> MeshInstance3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = colour
+	if unshaded:
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	instance.material_override = material
+	instance.position = at
+	return instance
+
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	for i in range(args.size() - 1):
+		match args[i]:
+			"--frames":
+				_frames = int(args[i + 1])
+			"--warmup":
+				_warmup = int(args[i + 1])
+			"--seconds":
+				_seconds = float(args[i + 1])
+
+	var world := Node3D.new()
+	root.add_child(world)
+
+	var environment := Environment.new()
+	environment.background_mode = Environment.BG_COLOR
+	environment.background_color = Color8(30, 30, 60)
+	environment.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = Color(0.2, 0.2, 0.2)
+	var world_environment := WorldEnvironment.new()
+	world_environment.environment = environment
+	world.add_child(world_environment)
+
+	var camera := Camera3D.new()
+	world.add_child(camera)
+	camera.look_at_from_position(Vector3(0, 4, 8), Vector3(0, 0.5, 0))
+	camera.make_current()
+
+	var light := DirectionalLight3D.new()
+	light.shadow_enabled = true
+	world.add_child(light)
+	light.look_at_from_position(Vector3.ZERO, Vector3(-0.3, -1.0, -0.4))
+
+	var ground := PlaneMesh.new()
+	ground.size = Vector2(16, 16)
+	world.add_child(_mesh(ground, Color8(180, 180, 180), false, Vector3.ZERO))
+	world.add_child(_mesh(BoxMesh.new(), Color8(200, 60, 40), true, Vector3(-1.6, 0.5, 0)))
+	world.add_child(_mesh(SphereMesh.new(), Color8(230, 230, 230), false, Vector3(1.2, 1.2, 0)))
+
+	var cube := BoxMesh.new()
+	cube.size = Vector3(0.4, 0.4, 0.4)
+	for x in range(8):
+		for z in range(8):
+			var colour := Color.from_hsv((x * 8 + z) / 64.0, 0.6, 0.9)
+			var instance := _mesh(cube, colour, false, Vector3(x - 3.5, 2.5, z - 5.5))
+			world.add_child(instance)
+			_cubes.append(instance)
+
+
+func _process(delta: float) -> bool:
+	for instance in _cubes:
+		instance.rotate_y(delta)
+	var now := Time.get_ticks_usec()
+	_count += 1
+	if _count == _warmup:
+		_start = now
+	elif _count > _warmup:
+		_times.append((now - _last) / 1000.0)
+	_last = now
+	var timed_out := _count > _warmup and (now - _start) / 1000000.0 >= _seconds
+	if _times.size() < _frames and not timed_out:
+		return false
+	_report()
+	return true
+
+
+func _report() -> void:
+	var sorted := _times.duplicate()
+	sorted.sort()
+	var median := 0.0
+	var p95 := 0.0
+	var total := 0.0
+	if not sorted.is_empty():
+		median = sorted[sorted.size() / 2]
+		p95 = sorted[min(sorted.size() - 1, int(sorted.size() * 0.95))]
+		for t in sorted:
+			total += t
+	var size := root.get_visible_rect().size
+	var vsync := DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED
+	print("godot-g5: bench %s %s %dx%d vsync %s refresh %.1f frames %d median %.2f p95 %.2f fps %.1f adapter %s" % [
+		RenderingServer.get_current_rendering_method(),
+		RenderingServer.get_current_rendering_driver_name(),
+		size.x, size.y, "on" if vsync else "off",
+		DisplayServer.screen_get_refresh_rate(),
+		sorted.size(), median, p95,
+		sorted.size() * 1000.0 / total if total > 0 else 0.0,
+		RenderingServer.get_video_adapter_name()])
