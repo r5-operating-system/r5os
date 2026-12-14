@@ -1,0 +1,244 @@
+/*
+ * Copyright 2009-2013, Ingo Weinhold, ingo_weinhold@gmx.de.
+ * Distributed under the terms of the MIT License.
+ */
+#ifndef NODE_H
+#define NODE_H
+
+
+#include <fs_interface.h>
+
+#include <Referenceable.h>
+
+#include <util/DoublyLinkedList.h>
+#include <util/OpenHashTable.h>
+
+#include "InlineReferenceable.h"
+#include "String.h"
+#include "StringKey.h"
+
+
+class AttributeCookie;
+class AttributeDirectoryCookie;
+class AttributeIndexer;
+class Directory;
+class PackageNode;
+
+
+// internal node flags
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+enum {
+	NODE_FLAG_KNOWN_TO_VFS		= 0x01,
+	NODE_FLAG_VFS_INIT_ERROR	= 0x02,
+		// used by subclasses
+	NODE_FLAG_INDEXED			= 0x04,
+		// the indices hold the node (Volume::_NotifyNodeAdded())
+	NODE_FLAG_FINAL_PACKAGE_NODE	= 0x08,
+		// UnpackingLeafNode: the package node list is frozen
+	NODE_FLAG_STUB				= 0x10,
+		// UnpackingDirectory: the contents of its one package directory are
+		// not in the node tree yet (Volume::_LoadStub())
+};
+// SPDX-SnippetEnd
+
+
+class Node : public DoublyLinkedListLinkImpl<Node> {
+public:
+								Node(ino_t id);
+	virtual						~Node();
+
+			void				AcquireReference();
+			void				ReleaseReference();
+			int32				CountReferences();
+
+			BReference<Directory> GetParent() const;
+			Directory*			GetParentUnchecked() const	{ return fParent; }
+
+			ino_t				ID() const		{ return fID; }
+			const String&		Name() const	{ return fName; }
+
+			Node*&				NameHashTableNext()
+									{ return fNameHashTableNext; }
+			Node*&				IDHashTableNext()
+									{ return fIDHashTableNext; }
+
+	virtual	status_t			Init(const String& name);
+			void				SetID(ino_t id);
+
+	virtual	status_t			VFSInit(dev_t deviceID);
+									// base class version must be called on
+									// success
+	virtual	void				VFSUninit();
+									// base class version must be called
+	inline	bool				IsKnownToVFS() const;
+	inline	bool				HasVFSInitError() const;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	inline	bool				IsIndexed() const;
+	inline	void				SetIndexed(bool indexed);
+									// the volume must be write-locked and the
+									// node's directory (or the parent's for
+									// other nodes) as well, like for VFSInit()
+
+	inline	bool				IsStub() const;
+	inline	void				SetStub(bool stub);
+									// like SetIndexed(); IsStub() needs the
+									// directory read-locked or the volume
+									// write-locked
+
+	// SPDX-SnippetEnd
+	virtual	mode_t				Mode() const = 0;
+	virtual	uid_t				UserID() const;
+	virtual	gid_t				GroupID() const;
+	virtual	timespec			ModifiedTime() const = 0;
+	virtual	off_t				FileSize() const = 0;
+
+	virtual	status_t			Read(off_t offset, void* buffer,
+									size_t* bufferSize) = 0;
+	virtual	status_t			Read(io_request* request) = 0;
+
+	virtual	status_t			ReadSymlink(void* buffer,
+									size_t* bufferSize) = 0;
+
+	virtual	status_t			OpenAttributeDirectory(
+									AttributeDirectoryCookie*& _cookie);
+	virtual	status_t			OpenAttribute(const StringKey& name,
+									int openMode, AttributeCookie*& _cookie);
+
+	virtual	status_t			IndexAttribute(AttributeIndexer* indexer);
+	virtual	void*				IndexCookieForAttribute(const StringKey& name)
+									const;
+
+private:
+			friend class Directory;
+
+			void				_SetParent(Directory* parent);
+
+protected:
+			ino_t				fID;
+			Directory*			fParent;
+			String				fName;
+			Node*				fNameHashTableNext;
+			Node*				fIDHashTableNext;
+			uint32				fFlags;
+			InlineReferenceable	fReferenceable;
+};
+
+
+bool
+Node::IsKnownToVFS() const
+{
+	return (fFlags & NODE_FLAG_KNOWN_TO_VFS) != 0;
+}
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+bool
+Node::HasVFSInitError() const
+{
+	return (fFlags & NODE_FLAG_VFS_INIT_ERROR) != 0;
+}
+
+
+bool
+Node::IsIndexed() const
+{
+	return (fFlags & NODE_FLAG_INDEXED) != 0;
+}
+
+
+void
+Node::SetIndexed(bool indexed)
+{
+	if (indexed)
+		fFlags |= NODE_FLAG_INDEXED;
+	else
+		fFlags &= ~(uint32)NODE_FLAG_INDEXED;
+}
+
+
+bool
+Node::IsStub() const
+{
+	return (fFlags & NODE_FLAG_STUB) != 0;
+}
+
+
+void
+Node::SetStub(bool stub)
+{
+	if (stub)
+		fFlags |= NODE_FLAG_STUB;
+	else
+		fFlags &= ~(uint32)NODE_FLAG_STUB;
+}
+// SPDX-SnippetEnd
+
+
+// #pragma mark -
+
+
+struct NodeNameHashDefinition {
+	typedef StringKey	KeyType;
+	typedef	Node		ValueType;
+
+	size_t HashKey(const StringKey& key) const
+	{
+		return key.Hash();
+	}
+
+	size_t Hash(const Node* value) const
+	{
+		return value->Name().Hash();
+	}
+
+	bool Compare(const StringKey& key, const Node* value) const
+	{
+		return key == value->Name();
+	}
+
+	Node*& GetLink(Node* value) const
+	{
+		return value->NameHashTableNext();
+	}
+};
+
+
+struct NodeIDHashDefinition {
+	typedef ino_t	KeyType;
+	typedef	Node	ValueType;
+
+	size_t HashKey(ino_t key) const
+	{
+		return (uint64)(key >> 32) ^ (uint32)key;
+	}
+
+	size_t Hash(const Node* value) const
+	{
+		return HashKey(value->ID());
+	}
+
+	bool Compare(ino_t key, const Node* value) const
+	{
+		return value->ID() == key;
+	}
+
+	Node*& GetLink(Node* value) const
+	{
+		return value->IDHashTableNext();
+	}
+};
+
+typedef DoublyLinkedList<Node> NodeList;
+
+typedef BOpenHashTable<NodeNameHashDefinition> NodeNameHashTable;
+typedef BOpenHashTable<NodeIDHashDefinition> NodeIDHashTable;
+
+
+#endif	// NODE_H
