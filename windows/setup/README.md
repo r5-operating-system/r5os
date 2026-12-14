@@ -133,3 +133,12 @@ R5 Setup takes R5 off the PC again from Installed apps (the design's section 7).
 - **Last:** `r5-state unregister` removes the key, the copy in Program Files and the folder (at the next restart if the program is still running).
 
 `r5-state register <exe> <bytes>` and `r5-state unregister` do the entry on their own, for the test.
+
+## The program: R5Setup.exe
+
+`R5Setup.exe` is the program people start (design sections 8 and 9). It is one file: every tool above is linked into it, and `R5Setup.exe --tool <name> ...` runs one (`app/Tools.cpp`). The window starts each step as a child process of itself and reads its lines.
+
+- **The window** (`app/SetupWindow`): R5's yellow tab and a square panel without Windows' frame, R5's shadow in a second window under it, Direct2D and DirectWrite, the pebble PNGs from the brand kit drawn 1:1. Buttons, fields and the room slider are real Windows controls, so the keyboard, the clipboard and screen readers work. Colours and sizes are the approved mockup's (`app/Theme.h`).
+- **The steps** (`app/SetupFlow`): the checks (`release`, `check`, `locale`), then the install in the order of the design: journal, download, room, R5, Recovery, loader, start entry, Installed apps. A failure or Stop puts everything back from the journal. `--resume` (RunOnce) offers Undo or Try again; `--uninstall` (Installed apps) removes R5 after a red confirmation.
+- **The download** (`download/`, tool `download`): the newest release is found through GitHub's `releases/latest` redirect (no API, no rate limit). `r5-os-anyboot-x86_64.iso.xz`, `SHA256SUMS` and `SHA256SUMS.sig` go into `%ProgramData%\R5 Setup\download` with resume. The signature is checked with the R5 release key (`distro/release/r5-release-key.pem`, Ed25519 through Monocypher), then the hash, then the xz is unpacked with XZ Embedded (0BSD) and the image's hash checked again. "I already have the file" takes an `.iso.xz` or `.iso` with its `SHA256SUMS` and `.sig` beside it.
+- **Screen shots:** `R5Setup.exe --screenshot <screen> <file.png>` draws one screen with made-up values and no step running; the build saves all of them as the artifact `r5-setup-screens`.

@@ -73,6 +73,13 @@ SetupModel::ChecksPass() const
 		if (row.result == "stop" || row.result == "wait")
 			return false;
 	}
+	// A check that gave no answer is not a pass.
+	static const char* kNeeded[] = { "uefi", "disk", "health", "space",
+		"bitlocker", "secureboot", "faststartup", "power", "update" };
+	for (const char* name : kNeeded) {
+		if (Check(name) == NULL)
+			return false;
+	}
 	return true;
 }
 

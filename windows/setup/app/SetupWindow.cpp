@@ -677,15 +677,27 @@ SetupWindow::_CheckLines() const
 	auto ok = [](const CheckRow* row) {
 		return row != NULL && row->result == "ok";
 	};
-
+	// A check that gave no answer (the tool stopped early) says so.
+	auto missing = [&](const CheckRow* row, const wchar_t* what) {
+		if (row != NULL)
+			return false;
+		add(std::wstring(what) + L" couldn\u2019t be checked", L"", "no");
+		return true;
+	};
+	if (missing(uefi, L"UEFI"))
+		return lines;
 	if (ok(uefi))
 		add(L"This PC starts with UEFI", L"", "ok");
 	else {
 		add(L"This PC doesn’t start with UEFI", uefi != NULL
 			? r5_wide(uefi->text) : L"", "no");
 	}
-	if (disk != NULL && !ok(disk))
+	if (missing(disk, L"The disk"))
+		return lines;
+	if (!ok(disk))
 		add(L"R5 can’t use this disk", r5_wide(disk->text), "no");
+	if (missing(health, L"The disk\u2019s health"))
+		return lines;
 	if (ok(health))
 		add(L"The disk is healthy", L"", "ok");
 	else {
@@ -693,8 +705,10 @@ SetupWindow::_CheckLines() const
 			L"files and let Windows repair it first.", "no");
 	}
 
+	if (missing(bitlocker, L"BitLocker"))
+		return lines;
 	// While BitLocker is on, the other checks wait for it (mockup).
-	if (bitlocker != NULL && bitlocker->result == "wait") {
+	if (bitlocker->result == "wait") {
 		wchar_t title[96];
 		swprintf(title, 96, L"Windows is still decrypting the disk (%d %%)",
 			fModel.decryptedPercent);
@@ -702,7 +716,13 @@ SetupWindow::_CheckLines() const
 			L"it’s done.", "wait", false, fModel.decryptedPercent);
 		return lines;
 	}
-	if (bitlocker != NULL && !ok(bitlocker)) {
+	if (!ok(bitlocker)
+		&& bitlocker->text.compare(0, 22, "This disk is encrypted") != 0) {
+		add(L"R5 Setup couldn\u2019t check BitLocker",
+			r5_wide(bitlocker->text), "no");
+		return lines;
+	}
+	if (!ok(bitlocker)) {
 		add(L"Windows is encrypted with BitLocker", L"Turn it off first: "
 			L"Settings > Privacy & security > Device encryption, or Control "
 			L"Panel > BitLocker Drive Encryption > Turn off BitLocker. "
@@ -714,6 +734,10 @@ SetupWindow::_CheckLines() const
 		return lines;
 	}
 
+	if (missing(space, L"The room") || missing(secure, L"Secure Boot")
+		|| missing(fast, L"Fast Startup") || missing(power, L"The charger")
+		|| missing(update, L"Windows Update"))
+		return lines;
 	if (ok(space)) {
 		add(L"Enough room: Windows can give up to "
 			+ gigabytes(fModel.mostMiB), L"", "ok");
@@ -742,11 +766,11 @@ SetupWindow::_CheckLines() const
 		add(L"Fast Startup is on", L"R5 needs Windows to shut down fully.",
 			"warn", true);
 	}
-	if (power != NULL && !ok(power)) {
+	if (!ok(power)) {
 		add(L"The charger isn’t connected", L"Connect it before you "
 			L"install. Writing R5 takes about 15 minutes.", "warn");
 	}
-	if (update != NULL && !ok(update)) {
+	if (!ok(update)) {
 		add(L"Windows is waiting to restart for an update", L"Restart "
 			L"Windows first, then start R5 Setup again.", "no");
 	}
