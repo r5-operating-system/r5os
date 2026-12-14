@@ -79,3 +79,21 @@ The test puts its window at 100,100 and asks for every step with a line `godot-g
 The last lines are `godot-g2: done ok` and `godot-g2: exit 0`.
 
 Only by hand, on hardware: a game controller over USB and over Bluetooth (buttons, sticks, triggers, plugging in and out, rumble, motion sensors), a real input method add-on, dead keys with another keymap, a horizontal wheel or touchpad, and a pen.
+
+## Step G3 test (QEMU, on the desktop)
+
+Godot's headless mode has no sound, so this runs on the desktop like G2. QEMU needs a sound card whose output goes to a file: `-audiodev wav,id=snd0,path=<wav> -device intel-hda -device hda-duplex,audiodev=snd0`. Run `~/godot/g3/run-g3.sh`; its `godot-g3:` lines go to `/dev/dprintf`. `g3_sound.gd`:
+
+- prints the driver (`MediaKit`), the mix rate, the latency and the speaker mode, and checks that the only output is `Default` and that the latency is above 0 and below half a second;
+- plays a 440 Hz sine for 3 seconds with an `AudioStreamGenerator` and checks that the mixer took about 3 seconds of frames;
+- records 2 seconds from the microphone (`AudioStreamMicrophone` into an `AudioEffectCapture` on a muted bus; `audio/driver/enable_input` is on in `project.godot`) and checks that frames came. QEMU's wav audiodev records silence, so the peak is not checked.
+
+The last lines are `godot-g3: done ok` and `godot-g3: exit 0`. Then on the host:
+
+```sh
+python3 scripts/godot-g3-check-wav.py <wav>
+```
+
+It finds the longest sound in the file and prints `godot-g3: wav ok pitch 440.x Hz, 3.0 s, ...` when the pitch is within 3 % of 440 Hz and it lasts at least 2 seconds.
+
+Only by ear and by hand, on hardware: the sound itself and its delay, another output picked in Settings, Media while a game plays, Bluetooth headphones, a real microphone.
