@@ -351,10 +351,10 @@ pch_i2c_scan_bus_callback(acpi_handle object, uint32 nestingLevel,
 	struct pch_i2c_crs crs = { .i2c_addr = UINT16_MAX };
 	status = gACPI->walk_resources(object, (ACPI_STRING)"_CRS",
 		pch_i2c_scan_parse_callback, &crs);
-	if (status != B_OK) {
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Akakor
 	// SPDX-License-Identifier: MIT
+	if (status != B_OK) {
 		TRACE("%s: no I2C resources (%#" B_PRIx32 "), skipping\n", path,
 			status);
 		return B_OK;
@@ -363,9 +363,9 @@ pch_i2c_scan_bus_callback(acpi_handle object, uint32 nestingLevel,
 	if (crs.i2c_addr == UINT16_MAX) {
 		TRACE("%s: no I2C address in the device resources, skipping\n",
 			path);
-	// SPDX-SnippetEnd
 		return B_OK;
 	}
+	// SPDX-SnippetEnd
 
 	TRACE("pch_i2c_scan_bus_callback deviceAddress %x speed %x irq 0x%x\n", crs.i2c_addr, crs.bus_speed, crs.irq);
 
@@ -379,8 +379,8 @@ pch_i2c_scan_bus_callback(acpi_handle object, uint32 nestingLevel,
 	if (status != B_OK) {
 		ERROR("%s: get_device_info failed: %#" B_PRIx32 "\n", path, status);
 		return B_OK;
-	// SPDX-SnippetEnd
 	}
+	// SPDX-SnippetEnd
 
 	status = gI2c->register_device(bus->sim, crs.i2c_addr, hid, cidList,
 		object);

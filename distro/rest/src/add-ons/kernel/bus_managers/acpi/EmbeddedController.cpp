@@ -350,13 +350,7 @@ embedded_controller_probe_ecdt()
 	if (ACPI_FAILURE(status))
 		return;
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	// calloc(): a query pending count left over in the heap would keep every
-	// query from ever being run (see EcGpeHandler())
-	acpi_ec_cookie* sc = (acpi_ec_cookie*)calloc(1, sizeof(acpi_ec_cookie));
-	// SPDX-SnippetEnd
+	acpi_ec_cookie* sc = (acpi_ec_cookie*)malloc(sizeof(acpi_ec_cookie));
 	if (sc == NULL)
 		return;
 	memset((void*)sc, 0, sizeof(acpi_ec_cookie));

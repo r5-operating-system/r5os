@@ -432,6 +432,13 @@ hda_interrupt_handler(hda_controller* controller)
 	}
 
 	if ((intrStatus & INTR_STATUS_STREAM_MASK) != 0) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		// hda_stream_delete() takes a stream out of streams[] under this lock
+		// before it frees it
+		acquire_spinlock(&controller->interrupt_lock);
+		// SPDX-SnippetEnd
 		for (uint32 index = 0; index < HDA_MAX_STREAMS; index++) {
 			if ((intrStatus & (1 << index)) != 0) {
 				if (controller->streams[index]) {
@@ -445,6 +452,11 @@ hda_interrupt_handler(hda_controller* controller)
 				}
 			}
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		release_spinlock(&controller->interrupt_lock);
+		// SPDX-SnippetEnd
 	}
 
 	// NOTE: See HDA001 => CIS/GIS cannot be cleared!
@@ -857,12 +869,12 @@ hda_stream_delete(hda_stream* stream)
 	// SPDX-SnippetEnd
 
 	free(stream);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 /*!	Whether the codec only plays through digital converters, like the display
 	audio codec of a graphics card (hda_audio_group_get_widgets() takes
 	digital converters only when there are no analog ones).
@@ -879,8 +891,8 @@ codec_is_display_audio(hda_codec* codec)
 		stream->io_widgets[0]);
 	return widget != NULL
 		&& (widget->capabilities.audio & AUDIO_CAP_DIGITAL) != 0;
-// SPDX-SnippetEnd
 }
+// SPDX-SnippetEnd
 
 
 hda_stream*
@@ -1339,6 +1351,12 @@ hda_hw_init(hda_controller* controller)
 	status_t status;
 	const pci_info& pciInfo = controller->pci_info;
 	uint32 quirks = get_controller_quirks(pciInfo);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	B_INITIALIZE_SPINLOCK(&controller->interrupt_lock);
+	// SPDX-SnippetEnd
 
 	// enable power
 	gPci->set_powerstate(pciInfo.bus, pciInfo.device, pciInfo.function,
