@@ -65,3 +65,15 @@ r5-start firmware
 - **Undo:** BootNext only when it still points at R5, BootOrder as it was, the entry deleted, and the loader and the `EFI\R5` folder removed.
 - **`--variables`:** keeps the variables as files in a folder instead of the firmware, for the test.
 - **`firmware`:** only reads BootOrder.
+
+## Step 6: the recovery partition
+
+`r5-bfs-copy --recovery <source> \\.\PhysicalDriveN <offset> <size>` does what the installer's `_SetUpRecovery()` does.
+
+- **Volume:** a BFS volume named "R5 Recovery".
+- **System:** the same system as R5, copied with the same rules.
+- **Accounts:** back to the image's own. The people made on the medium are dropped, and the image's account has an empty password again, so R5 asks for one at the first sign-in after Erase (`r5_install_reset_recovery_accounts()` in `R5InstallAccount.h`).
+- **Network services:** `system/settings/network/services` starts nothing; the installed file is kept as `services.r5-installed`.
+- **Marker:** `system/settings/r5-recovery`, which makes this partition start Recovery instead of Sign in.
+
+The comparison expects exactly those differences and reads them back.
