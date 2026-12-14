@@ -1,0 +1,64 @@
+# air/OS group 6: laptop keys and input-ready lines, Linux against R5
+
+Round 2 of the air/OS hardware groups (`docs/design/AIROS-HW-CAPTURE.md`). The Linux
+reference comes from the laptop capture of 14 Dec 2026 on both test laptops (the AMD
+convertible and the Intel ThinkPad), read with `scripts/hw-trace/read-laptop-capture.py`
+(`reference/g6-intel.md`). Raw captures are not in the repository.
+
+## What Linux does
+
+| Key | AMD convertible | Intel ThinkPad | What the OS does |
+|---|---|---|---|
+| Brightness up | EC query 0x12, then Notify(0x86) on the panel output below `\_SB_.PCI0.GP17.VGA_`; the keyboard also sends AT `e0 2b` (set 1 `0xab`), which Linux leaves unmapped | EC query 0x14, then Notify(0x86) on the panel output below `\_SB_.PCI0.GFX0` | `acpi_video` turns the notify into a BRIGHTNESSUP key; the desktop changes the backlight |
+| Brightness down | EC query 0x11, Notify(0x87); AT `e0 2b` again (the same code as up) | EC query 0x15, Notify(0x87) | BRIGHTNESSDOWN key |
+| Volume up / down / mute | AT `e0 30` / `e0 2e` / `e0 20` | the same codes | VOLUMEUP / VOLUMEDOWN / MUTE keys |
+| Microphone mute | HP WMI event, scancode 0x270 (`hp-wmi`); the keyboard also sends `0x82 0x82 0x58`, which Linux ignores | ThinkPad HKEY event 0x101B, hotkey index 0x1a (`thinkpad_acpi`, EC query 0x6a) | MICMUTE key; the mixer mutes the capture, the key light follows |
+
+The backlight did not change on Linux during the capture: the live system has no
+desktop that acts on the keys. Changing the level is the OS's job on both laptops.
+
+I2C HID input-ready lines (`/proc/interrupts`): the AMD touchpad SYNA32CB is on
+`amd_gpio` pin 17, the touch screen ELAN2513 on pin 12. On the ThinkPad SYNA8007 is on
+`intel-gpio` 100 of `INT34BB` (Comet Lake LP). The capture's pinctrl dump gives the
+ACPI GPIO numbering of that controller: groups of 32 numbers, pad 0 → 0, 25 → 32,
+51 → 64, 68 → 96, 93 → 128, 117 → 160, 141 → 192, 181 → 256, 205 → 288; pads 59-67 and
+229-243 have no GPIO number. GPIO 100 is pad 72 (`IMGCLKOUT_0`), DW0 `0x40800102`
+(RX inverted, TX disabled, GPIO mode). The pad registers have three DWs (16-byte stride).
+
+## Differences in R5
+
+| # | Linux | R5 now | Where | Fix |
+|---|---|---|---|---|
+| 1 | Notify 0x86/0x87 on the panel output becomes a brightness key | No driver listens to the video bus; the keys do nothing on either laptop | no `acpi_video` in `distro/` or `haiku/` | Port air/OS `acpi_video` (MIT, air/OS commit fb3d9aa): a keyboard device that sends Consumer Display Brightness Increment/Decrement |
+| 2 | The desktop sets the backlight | No command sets the brightness: `screenmode` has no brightness option; the accelerant hooks `B_SET_BRIGHTNESS` exist (`radeon_hd`, `intel_extreme`) and `BScreen::SetBrightness()` reaches them | `haiku/src/bin/screenmode/screenmode.cpp` | A brightness option for the command, through `BScreen::SetBrightness()`, and default shortcuts for both keys |
+| 3 | AT `e0 2b` is unmapped | Also unmapped (`kATKeycodeMap[0xaa]` is 0) | `haiku/headers/private/input/ATKeymap.h` | None; it must stay unmapped or the AMD laptop would see two presses |
+| 4 | Volume and mute keys | Mapped to Consumer Volume Increment/Decrement/Mute and bound to `setvolume` by the default `shortcuts_settings`. That file is installed in the image's home; whether a new person's home under `/boot/home/users/` gets it is not checked | `ATKeymap.h`, `haiku/build/jam/images/definitions/regular:388`, `InputAgent.cpp` | Check in QEMU for a new account; if it is missing, the agent falls back to the default bindings |
+| 5 | HP WMI 0x270 becomes MICMUTE | No WMI driver | none | New `hp_wmi` driver (WMI event GUID of `\_SB_.WMID`), sending Consumer Microphone Mute (or the closest usage) |
+| 6 | ThinkPad HKEY 0x101B becomes MICMUTE, and the key's LED follows the mixer | No ThinkPad driver | none | New `thinkpad_acpi` driver (`LEN0268`, `MHKC`/`MHKP` event read, `MMTS` LED), sending the same key |
+| 7 | MICMUTE mutes the capture in the mixer | No command toggles the input mute | `haiku/src/bin/setvolume.cpp` (output only) | A capture-mute option, bound by default |
+| 8 | The ThinkPad touch screen's input-ready line is GPIO 100 of INT34BB | `InputReadyLine` knows only INT344B (Sunrise Point LP) with a fixed pad offset 0x400 and stride 8, so the ThinkPad falls back to a tight read loop | `distro/kernel/src/add-ons/kernel/drivers/input/i2c_hid/InputReadyLine.cpp:44-74` | Add INT34BB with the group table above; read the pad base from the community's PADBAR register instead of a constant; stride from the controller (16 here) |
+| 9 | AMD pins 12 and 17 | Known (AMDI0030) | `InputReadyLine.cpp:72` | None |
+
+## Level on the screen
+
+The owner chose (14 Dec 2026) to design an on-screen level for brightness, volume and
+microphone mute now. Mockup: `generated/LEVEL-OSD-MOCKUP.html` (local). The owner approved it on 14 Dec 2026: it follows
+the theme as the notifications do, light and dark, round with R5 Modern, square with R5, Haiku's
+look with Classic, the plain panel without glass; bottom centre, above a Deskbar at the bottom;
+shown on a key press, gone 1.5 s after the last one with a 150 ms fade. The brightness and
+microphone icons are still open (Haiku has none).
+
+| Piece | Uses | New? |
+|---|---|---|
+| Window | `BWindow`, `B_BORDERED_WINDOW_LOOK`, `B_FLOATING_ALL_WINDOW_FEEL`, `B_AVOID_FOCUS`, `B_NOT_*` flags | no |
+| Theme | the same look helper as the notifications (`distro/notifications/NotificationStyle.cpp`): corners from `theme_corner_radius()` (round with R5 Modern, square with R5), colours from `ui_color()`, Classic (Haiku) as Haiku with no glass and no transition | no |
+| Glass | `set_view_glass()` / `set_window_corner_radius()` as the notifications do; plain theme panel without a GPU or with glass off | no |
+| Fade | window effects animation setting (`window_effects()` & `B_WINDOW_ANIMATIONS`); without it, show and hide at once | no |
+| Level bar | `BStatusBar` | no |
+| Percent | `BStringView`, `BStringFormat`/`BNumberFormat` for the percent | no |
+| Speaker icon | `Misc_Speaker` / `Misc_Speaker_Muted` (Haiku) via `r5_vector_icon_bitmap()` | no |
+| Brightness and microphone icons | Haiku has none | new icons, through `docs/ICONS.md` (owner) |
+| Position | `BScreen::Frame()`, Deskbar place from `BDeskbar::Location()` | no |
+| Who shows it | the commands send a message; one per-session window owner (candidate: the input agent, which already runs the shortcuts as the person) | to decide |
+| Brightness value | `BScreen::GetBrightness()` / `SetBrightness()` | no |
+| Volume value | `BMediaRoster` mixer parameter (as `setvolume`) | no |
