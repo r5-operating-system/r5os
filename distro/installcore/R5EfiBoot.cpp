@@ -99,7 +99,7 @@ same_case_insensitive(const char* a, const char* b)
 		if (ca != cb)
 			return false;
 	}
-	return *a == *b;
+	return a[0] == b[0];
 }
 
 
