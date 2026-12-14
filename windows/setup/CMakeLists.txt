@@ -155,3 +155,12 @@ target_compile_options(r5-bfs-copy PRIVATE ${HAIKU_OPTIONS})
 # fs_shell_bfs and the host layer call each other.
 target_link_libraries(r5-bfs-copy PRIVATE
 	-Wl,--start-group fs_shell_bfs r5_win_host -Wl,--end-group -static)
+
+# r5-room: Windows shrinks its own volume and makes R5's partition and the
+# recovery partition through the Storage Management API (WMI), with the
+# installer's layout from distro/installcore; and takes it back.
+add_executable(r5-room storage/r5_room.cpp storage/StorageSession.cpp)
+target_include_directories(r5-room PRIVATE storage
+	${CMAKE_CURRENT_SOURCE_DIR}/../../distro/installcore)
+target_compile_options(r5-room PRIVATE -Wall)
+target_link_libraries(r5-room PRIVATE ole32 oleaut32 wbemuuid -static)

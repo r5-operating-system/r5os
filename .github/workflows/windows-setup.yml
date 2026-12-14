@@ -15,11 +15,13 @@ on:
   push:
     paths:
       - "windows/setup/**"
+      - "distro/installcore/**"
       - ".github/workflows/windows-setup.yml"
   pull_request:
     branches: [main]
     paths:
       - "windows/setup/**"
+      - "distro/installcore/**"
       - ".github/workflows/windows-setup.yml"
   workflow_dispatch:
 
@@ -45,6 +47,8 @@ jobs:
         with:
           sparse-checkout: |
             windows/setup
+            distro/installcore
+            distro/kernel/headers/private/storage
             haiku/src/tools/fs_shell
             haiku/src/add-ons/kernel/file_systems/bfs
             haiku/src/add-ons/kernel/file_systems/shared
@@ -72,6 +76,7 @@ jobs:
           cmake --build build 2>&1 | tee build.log | grep -E "error|Error" \
             | head -80 || true
           test -f build/r5-bfs-copy.exe
+          test -f build/r5-room.exe
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -79,6 +84,7 @@ jobs:
           name: r5-bfs-copy
           path: |
             build/r5-bfs-copy.exe
+            build/r5-room.exe
             build.log
           if-no-files-found: ignore
 
@@ -198,3 +204,96 @@ jobs:
             if ("$scan" -ne "NoErrorsFound") { throw "NTFS $letter has errors" }
           }
           "Both NTFS volumes and the partition table are unchanged."
+
+      # Making room as R5 Setup does it: Windows shrinks its own volume and
+      # makes R5's partition and the recovery partition, R5 is written into
+      # the first, and the undo gives everything back.
+      - name: Make a Windows-like disk (a full NTFS volume, a partition after it)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $vhd = Join-Path $env:RUNNER_TEMP "r5-room.vhdx"
+          "create vdisk file=`"$vhd`" maximum=20480 type=expandable" |
+            Out-File -Encoding ascii dp2.txt
+          diskpart /s dp2.txt | Out-Null
+          Mount-DiskImage -ImagePath $vhd | Out-Null
+          $disk = Get-DiskImage -ImagePath $vhd | Get-Disk
+          Initialize-Disk -Number $disk.Number -PartitionStyle GPT
+          $free = (Get-Disk -Number $disk.Number).LargestFreeExtent
+          $win = New-Partition -DiskNumber $disk.Number `
+            -Size ($free - 512MB - 1MB) -AssignDriveLetter
+          Format-Volume -Partition $win -FileSystem NTFS `
+            -NewFileSystemLabel WINDOWS -Confirm:$false | Out-Null
+          # Like Windows' own recovery partition right after C:.
+          $tail = New-Partition -DiskNumber $disk.Number -UseMaximumSize `
+            -AssignDriveLetter
+          Format-Volume -Partition $tail -FileSystem NTFS `
+            -NewFileSystemLabel WINRE -Confirm:$false | Out-Null
+          foreach ($p in @($win, $tail)) {
+            $bytes = New-Object byte[] (64MB)
+            (New-Object Random 5501).NextBytes($bytes)
+            [IO.File]::WriteAllBytes("$($p.DriveLetter):\test.bin", $bytes)
+          }
+          Get-Partition -DiskNumber $disk.Number |
+            Select-Object PartitionNumber, Offset, Size, GptType |
+            Format-Table -AutoSize | Out-String -Width 200 |
+            Tee-Object room-before.txt
+          "ROOM_DISK_NUMBER=$($disk.Number)" >> $env:GITHUB_ENV
+          "ROOM_WIN=$($win.DriveLetter)" >> $env:GITHUB_ENV
+          "ROOM_TAIL=$($tail.DriveLetter)" >> $env:GITHUB_ENV
+          @((Get-FileHash "$($win.DriveLetter):\test.bin").Hash,
+            (Get-FileHash "$($tail.DriveLetter):\test.bin").Hash) |
+            Out-File room-hashes.txt
+
+      - name: Make room and the two partitions, write R5 into the first
+        env:
+          MSYS2_ARG_CONV_EXCL: "*"
+        run: |
+          set -e -o pipefail
+          ./build/r5-room.exe plan "$ROOM_WIN" 4096
+          ./build/r5-room.exe make "$ROOM_WIN" 4096 room.journal \
+            | tee room.out
+          R5_DISK=$(grep '^R5_DISK=' room.out | cut -d= -f2-)
+          R5_OFFSET=$(grep '^R5_OFFSET=' room.out | cut -d= -f2-)
+          R5_SIZE=$(grep '^R5_SIZE=' room.out | cut -d= -f2-)
+          echo "R5 partition: $R5_DISK $R5_OFFSET $R5_SIZE"
+          set +e
+          ./build/r5-bfs-copy.exe release/r5-os-anyboot-x86_64.iso \
+            "$R5_DISK" "$R5_OFFSET" "$R5_SIZE" 2>&1 | grep -v " \.\.\.*$" \
+            | tail -12
+          exit ${PIPESTATUS[0]}
+
+      - name: Windows' volumes are unchanged, then undo
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Get-Partition -DiskNumber $env:ROOM_DISK_NUMBER |
+            Select-Object PartitionNumber, Offset, Size, GptType |
+            Format-Table -AutoSize | Out-String -Width 200
+          $expected = @(Get-Content room-hashes.txt)
+          $hashes = @((Get-FileHash "$($env:ROOM_WIN):\test.bin").Hash,
+            (Get-FileHash "$($env:ROOM_TAIL):\test.bin").Hash)
+          if ($hashes[0] -ne $expected[0] -or $hashes[1] -ne $expected[1]) {
+            throw "a file on an NTFS volume changed"
+          }
+          foreach ($letter in @($env:ROOM_WIN, $env:ROOM_TAIL)) {
+            $scan = Repair-Volume -DriveLetter $letter -Scan
+            "NTFS $($letter): $scan"
+            if ("$scan" -ne "NoErrorsFound") { throw "NTFS $letter has errors" }
+          }
+          ./build/r5-room.exe undo room.journal
+          if ($LASTEXITCODE -ne 0) { throw "undo failed" }
+          Get-Partition -DiskNumber $env:ROOM_DISK_NUMBER |
+            Select-Object PartitionNumber, Offset, Size, GptType |
+            Format-Table -AutoSize | Out-String -Width 200 |
+            Tee-Object room-after.txt
+          if ((Get-Content room-before.txt -Raw) -ne
+              (Get-Content room-after.txt -Raw)) {
+            throw "the disk is not as it was before"
+          }
+          $hashes = @((Get-FileHash "$($env:ROOM_WIN):\test.bin").Hash,
+            (Get-FileHash "$($env:ROOM_TAIL):\test.bin").Hash)
+          if ($hashes[0] -ne $expected[0] -or $hashes[1] -ne $expected[1]) {
+            throw "a file on an NTFS volume changed after the undo"
+          }
+          "After the undo the disk is as it was, files unchanged."
