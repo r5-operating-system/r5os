@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: MIT
 #
 # Fast policy checks on every pull request to main: SPDX headers, SPDX
-# snippets in someone else's files, nothing under haiku/, and no line-ending
-# rewrites. The logic is scripts/check-pr-policy.py, which a contributor can
+# snippets in someone else's files and where they sit, nothing under haiku/,
+# no line-ending rewrites, Haiku style and tabs on added C/C++ lines, commit
+# subjects and Ported-from trailers, and a "How this was tested" section in
+# the pull request body. The logic is scripts/check-pr-policy.py, which a contributor can
 # run before pushing (CONTRIBUTING.md, "Checks on a pull request").
 #
 # pull_request, not pull_request_target: the job runs with a read-only token
@@ -15,8 +17,9 @@ on:
   pull_request:
     branches: [main]
     # The labels upstream-merge and third-party-import change what the
-    # checks allow, so adding or removing one runs them again.
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    # checks allow, so adding or removing one runs them again. "edited"
+    # runs them again when the body is fixed.
+    types: [opened, synchronize, reopened, labeled, unlabeled, edited]
 
 permissions:
   contents: read
@@ -61,6 +64,9 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          # Read by the script from the environment; never put into the
+          # shell line, where its text would run as commands.
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           args=()
           IFS=',' read -r -a labels <<< "$LABELS"

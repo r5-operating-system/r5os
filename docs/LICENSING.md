@@ -102,7 +102,7 @@ void R5OS_NewFeature()
 // SPDX-SnippetEnd
 ```
 
-Use that only around code that can honestly be treated as its own contribution. If the new behavior is woven through the Haiku function, the snippet does not make it a separate work. Prefer a new file when that split is technically real. Do not use SPDX tags to imply that a GPL piece is independent of the code it is built into.
+A snippet wraps whole statements, declarations, functions or `#if` blocks, not part of one: a marker line never sits inside a statement, an argument list, an initializer list or a brace pair, and never between an `if` or `else` and its body. The check `snippet-placement` of `scripts/check-pr-policy.py` fails a pull request that adds or moves a marker there; `python3 scripts/check-pr-policy.py --all` lists the existing ones in `distro/`. Use that only around code that can honestly be treated as its own contribution. If the new behavior is woven through the Haiku function, the snippet does not make it a separate work. Prefer a new file when that split is technically real. Do not use SPDX tags to imply that a GPL piece is independent of the code it is built into.
 
 Do not rewrite Haiku headers in bulk. Do not run an automated license rewrite without a reviewed inventory. Where a header should stay untouched, use a sidecar `.license` file or `REUSE.toml` after that file has been checked.
 
