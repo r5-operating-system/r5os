@@ -34,7 +34,7 @@ The final mockups (Software update, both views, and the six installer screens) u
 6. **Done:** "take out the USB stick", Restart.
 
 - **Settings carried over from the USB session:** language, keyboard and Wi-Fi, including the password of the network you are joined to. Note: R5's key store is still plain text (`docs/VPN-KIT.md`), so the copied password is stored the same way as any Wi-Fi password today.
-- **Boot menu:** a dark text menu in R5 colours with "R5 Operating System", "Windows", "R5 Operating System, previous state…", "Safe mode…", starts R5 Operating System after 5 seconds, arrow keys. It works without a graphics driver.
+- **Boot menu:** a dark text menu in R5 colours with "R5 Operating System", "Windows", "R5 Operating System, previous state…", "Safe mode…", starts R5 Operating System after 5 seconds, arrow keys. It works without a graphics driver. Changed 14 Dec 2026 (owner): next to Windows it starts Windows after 10 seconds, and the menu keeps the layout of 7 Dec (`docs/design/INSTALLER.md`, sections 14 and 18).
 
 ### The download (owner, 9 Dec 2026)
 
