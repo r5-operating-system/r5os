@@ -132,16 +132,33 @@ toggleMicrophone(BMediaRoster* roster)
 		return 1;
 	}
 
+	BParameter* first = (BParameter*)mutes.ItemAt(0);
 	int32 muted = 0;
 	bigtime_t when;
 	size_t size = sizeof(muted);
-	((BParameter*)mutes.ItemAt(0))->GetValue(&muted, &size, &when);
+	status = first->GetValue(&muted, &size, &when);
+	if (status != B_OK) {
+		fprintf(stderr, "%s: cannot read the microphone mute: %s\n",
+			sProgramName, strerror(status));
+		delete web;
+		return 1;
+	}
 	int32 mute = muted != 0 ? 0 : 1;
 	for (int32 i = 0; i < mutes.CountItems(); i++) {
 		((BParameter*)mutes.ItemAt(i))->SetValue(&mute, sizeof(mute),
 			system_time());
 	}
+
+	// The state the driver has now, for the text and the level alike: a
+	// switch that did not take shows as it is.
+	size = sizeof(mute);
+	status = first->GetValue(&mute, &size, &when);
 	delete web;
+	if (status != B_OK) {
+		fprintf(stderr, "%s: cannot read the microphone mute: %s\n",
+			sProgramName, strerror(status));
+		return 1;
+	}
 
 	BMessage message(kMsgShowLevel);
 	message.AddInt32("kind", B_OSD_MICROPHONE);
@@ -248,7 +265,13 @@ main(int argc, char **argv)
 // SPDX-License-Identifier: MIT
 			showVolume(gain, mute);
 // SPDX-SnippetEnd
-			printf("%s\n", muted ? "Muted" : "Unmuted");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// handleMute() returns the state before the toggle; print the
+			// new one, as the level on screen shows it
+			printf("%s\n", muted ? "Unmuted" : "Muted");
+// SPDX-SnippetEnd
 			return 0;
 		} else {
 			if (strcmp(argv[1], "-i") == 0 || strcmp(argv[1], "-d") == 0

@@ -104,12 +104,20 @@ LevelWindow::MessageReceived(BMessage* message)
 void
 LevelWindow::_ShowLevel(const BMessage* message)
 {
-	fView->SetLevel(message);
-
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Shown first, then drawn: the composited desktop keeps a hidden
+	// window's last picture, and a view invalidated while its window was
+	// hidden showed that picture again (14 Dec 2026, QEMU: "Microphone on"
+	// after setvolume -M muted it, the old bar after setvolume -t).
 	if (IsHidden()) {
 		_MoveIntoPlace();
 		Show();
 	}
+	fView->SetLevel(message);
+	UpdateIfNeeded();
+// SPDX-SnippetEnd
 
 	// a level that keeps changing keeps the window up
 	delete fHideRunner;
