@@ -153,6 +153,29 @@ static bool sDebugProfile = false;
 static int32 sDesktopShown = 0;
 // X1 boot i7d: VK_EXT_pipeline_creation_feedback is on for the device
 static int32 sCreationFeedback = 0;
+// Review of boot i7d: the time of a fixed chain of dependent integer steps
+// at the first slow pipeline, in microseconds (0: not measured yet)
+static int64 sCpuProbeFirst = 0;
+
+
+// The same work every time: a dependent multiply-add chain the compiler
+// cannot shorten. Its time follows the core's clock, unlike the TSC, so a
+// longer time than at the first slow pipeline means a slower CPU (a turbo
+// window that ran out), not a heavier shader. A 3-cycle multiply per
+// step: about 0.8 ms at 4 GHz.
+static bigtime_t
+cpu_speed_probe()
+{
+	uint64 value = 0x9e3779b97f4a7c15ull;
+	bigtime_t start = system_time();
+	for (uint32 i = 0; i < (1u << 20); i++)
+		value = value * 6364136223846793005ull + i;
+	bigtime_t took = system_time() - start;
+	// keeps the chain
+	if (value == 0)
+		took++;
+	return took;
+}
 static PFN_vkCreateGraphicsPipelines sRawCreateGraphicsPipelines;
 static PFN_vkCreateComputePipelines sRawCreateComputePipelines;
 static PFN_vkCreateShaderModule sRawCreateShaderModule;
@@ -213,13 +236,18 @@ profiled_create_graphics_pipelines(VkDevice device,
 		bigtime_t cpu = (after.user_time + after.kernel_time)
 			- (before.user_time + before.kernel_time);
 		uint32 stages = createInfoCount > 0 ? pCreateInfos[0].stageCount : 0;
+		// Review of boot i7d: whether the CPU itself got slower
+		bigtime_t probe = cpu_speed_probe();
+		atomic_test_and_set64(&sCpuProbeFirst, probe, 0);
 		syslog(LOG_INFO, "app_server: gpu draw pipeline slow: %" B_PRId64
 			" ms, thread cpu %" B_PRId64 " ms (kernel %" B_PRId64 " ms), %"
-			B_PRIu32 " pipelines, %" B_PRIu32 " stages, cache %s\n",
+			B_PRIu32 " pipelines, %" B_PRIu32 " stages, cache %s, cpu probe %"
+			B_PRId64 " us (first %" B_PRId64 " us)\n",
 			took / 1000, cpu / 1000,
 			(after.kernel_time - before.kernel_time) / 1000,
 			createInfoCount, stages,
-			pipelineCache != VK_NULL_HANDLE ? "yes" : "no");
+			pipelineCache != VK_NULL_HANDLE ? "yes" : "no", probe,
+			atomic_get64(&sCpuProbeFirst));
 		if (feedback && (total.flags
 				& VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT) != 0) {
 			// the driver's own clock: the whole pipeline, whether a cache
