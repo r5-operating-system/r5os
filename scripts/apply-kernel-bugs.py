@@ -68,6 +68,9 @@ def install_kernel_sources() -> None:
         # (audit R1, R4, R8; the TLS snippet was in the copy before, but the
         # file was not in this list)
         "src/system/runtime_loader/elf_load_image.cpp",
+        # air/OS b0afd6c: PT_GNU_RELRO read-only after relocation
+        "src/system/runtime_loader/images.cpp",
+        "src/system/runtime_loader/images.h",
         "headers/private/runtime_loader/runtime_loader.h",
         "src/system/libroot/os/thread.c",
         "src/system/libroot/posix/pthread/pthread.cpp",
@@ -145,6 +148,9 @@ def install_kernel_sources() -> None:
         # R5: shutdown hooks, so radeon_hd stops the GPU before a restart
         "headers/private/kernel/r5_shutdown.h",
         "src/system/kernel/shutdown.cpp",
+        # air/OS c6b9a44: the ICI watch ("ici_watch true", off by default)
+        "headers/private/kernel/smp.h",
+        "src/system/kernel/smp.cpp",
         # R5: va_copy in syslog() LOG_CONS fallback (fixes app_server crash at
         # shutdown after syslog_daemon exits) and EFI previous_syslog recovery
         "src/system/libroot/posix/syslog.cpp",

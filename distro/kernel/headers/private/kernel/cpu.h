@@ -105,6 +105,13 @@ typedef struct CACHE_LINE_ALIGN cpu_ent {
 	// Non-zero while this CPU is in MONITOR/MWAIT idle watching invoke_scheduler.
 	int32			mwait_polling;
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// ID of running_thread, which contending mutex lockers compare with
+	// the holder without touching a Thread that may be gone.
+	thread_id		running_thread_id;
+	// SPDX-SnippetEnd
 } cpu_ent;
 
 
