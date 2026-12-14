@@ -231,6 +231,12 @@ r5_is_shared_ui_service(const char* signature, team_id team,
 		// Package problems and the changes to confirm, for the person on
 		// screen, not on a desktop hidden by a switch.
 		expectedBinary = "/boot/system/servers/package_daemon";
+	} else if (strcmp(signature, "application/x-vnd.Haiku-osd_server") == 0) {
+		// The level after a volume, brightness, microphone or keyboard
+		// light key, on the screen of the person who pressed it (14 Dec
+		// 2026, docs/design/AIROS-G6-KEYS.md). It runs as uid 0 to read
+		// the keyboard light devices.
+		expectedBinary = "/boot/system/servers/osd_server";
 	} else
 		return false;
 

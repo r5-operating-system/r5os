@@ -77,6 +77,8 @@ SECTIONS = {
         "air/OS", "Haiku", "R5 Operating System"],
     "libroot, sound and laptop hardware fixes from air/OS": ["air/OS",
         "Haiku"],
+    "Laptop keys and the on-screen level from air/OS": ["air/OS", "Haiku",
+        "R5 Operating System"],
     "Security hardening from air/OS": ["air/OS", "Haiku"],
     "Fault signal": ["haiku-pi", "Haiku"],
     "Exited thread stack": ["haiku-pi", "Haiku"],

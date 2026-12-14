@@ -1,0 +1,24 @@
+SubDir HAIKU_TOP src bin screenmode ;
+
+UsePrivateHeaders [ FDirName graphics common ] ;
+UsePrivateHeaders [ FDirName graphics radeon ] ;
+	# for multimon.h
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 jmgasper
+# SPDX-License-Identifier: MIT
+# the on-screen level (headers/private/osd)
+UsePrivateHeaders osd ;
+# SPDX-SnippetEnd
+
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences screen ] ;
+
+Application screenmode :
+	screenmode.cpp
+
+	# from Screen preferences
+	multimon.cpp
+	ScreenMode.cpp
+
+	: be [ TargetLibsupc++ ] libaccelerantscommon.a
+	: screenmode.rdef
+;

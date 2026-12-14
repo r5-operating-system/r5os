@@ -80,6 +80,9 @@ DataStream::FindBlock(off_t pos, off_t& physical, off_t *_length, off_t maxRun)
 			return B_BAD_DATA;
 		cluster = (cluster_t)next;
 	} else {
+		status_t chain = fInode->CheckChain();
+		if (chain != B_OK)
+			return chain;
 		uint64 from = 0;
 		cluster_t recalled = 0;
 		if (fInode->RecallChain(clusterIndex, recalled, from))
