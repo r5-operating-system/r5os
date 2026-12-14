@@ -8,7 +8,7 @@
 # sees it in the serial log.
 #   EDITOR    the editor (default: godot.r5.editor.x86_64 next to this folder)
 #   TEMPLATE  the template (default: godot.r5.template_debug.x86_64 next to it)
-#   E0_FOCUS=0  skip the focus test (it needs the desktop and this Terminal)
+#   E0_FOCUS=0  skip the focus test (it needs the desktop)
 HERE="$(cd "$(dirname "$0")" && pwd)"
 EDITOR="${EDITOR:-$HERE/../godot.r5.editor.x86_64}"
 TEMPLATE="${TEMPLATE:-$HERE/../godot.r5.template_debug.x86_64}"
@@ -65,53 +65,88 @@ relay "$LOG-run.log"
 say "godot-e0: run exit $code"
 grep -q "godot-e0: run done ok" "$LOG-run.log" || fail "run"
 
+# Waits up to $2 seconds for a line with "$3" in log $1 and prints the
+# number after "pid" in it: the team id the game itself reports (getpid()).
+# Godot can take long to start in QEMU, and the shell's $! is only printed
+# next to it, for the report.
+wait_pid() {
+	local waited=0
+	while [ "$waited" -lt "$2" ]; do
+		line=$(grep -m1 "$3" "$1" 2>/dev/null)
+		if [ -n "$line" ]; then
+			echo "$line" | sed -n 's/.*pid \([0-9][0-9]*\).*/\1/p'
+			return 0
+		fi
+		sleep 1
+		waited=$((waited + 1))
+	done
+	return 1
+}
+
 # 4. Thread stacks: a Godot Thread gets 1 MiB (2 MiB in a build without
 # optimisation); Haiku's default is 256 KiB. Its stack area is named
 # "<thread>_<id>_stack" and is a little larger (guard and TLS). The main
-# thread (id = team id) is left out.
+# thread (id = team id) is left out. listarea is read while the thread runs
+# (main.gd keeps it alive 8 s after it prints "threads started").
 "$TEMPLATE" --headless --main-pack "$WORK/e0.pck" -- --e0-threads >"$LOG-threads.log" 2>&1 &
-team=$!
-sleep 4
+shell_pid=$!
+team=$(wait_pid "$LOG-threads.log" 60 "godot-e0: threads started")
+say "godot-e0: threads team ${team:-none} (shell \$! $shell_pid)"
 big=0
 small=0
-while IFS= read -r line; do
-	case "$line" in
-		*"_${team}_stack"*|*_kstack*) continue ;;
-		*_stack*) ;;
-		*) continue ;;
-	esac
-	# Size is the 7th field from the end (listarea prints it in hex), as
-	# thread names may hold spaces.
-	size_hex=$(echo "$line" | awk '{ print $(NF-6) }')
-	size=$((16#$size_hex))
-	name=$(echo "$line" | awk '{ $1=""; NF-=7; sub(/^ /, ""); print }')
-	say "godot-e0: stack $name $((size / 1024)) KiB"
-	if [ "$size" -ge 1048576 ]; then
-		big=$((big + 1))
-	else
-		small=$((small + 1))
+if [ -n "$team" ]; then
+	listarea "$team" >"$LOG-areas.txt" 2>&1
+	while IFS= read -r line; do
+		case "$line" in
+			*"_${team}_stack"*|*_kstack*) continue ;;
+			*_stack*) ;;
+			*) continue ;;
+		esac
+		# Size is the 7th field from the end (listarea prints it in hex), as
+		# thread names may hold spaces.
+		size_hex=$(echo "$line" | awk '{ print $(NF-6) }')
+		size=$((16#$size_hex))
+		name=$(echo "$line" | awk '{ $1=""; NF-=7; sub(/^ /, ""); print }')
+		say "godot-e0: stack $name $((size / 1024)) KiB"
+		if [ "$size" -ge 1048576 ]; then
+			big=$((big + 1))
+		else
+			small=$((small + 1))
+		fi
+	done <"$LOG-areas.txt"
+	if [ "$big" = 0 ] && [ "$small" = 0 ]; then
+		# For the report: what listarea printed.
+		head -30 "$LOG-areas.txt" | while IFS= read -r line; do
+			say "godot-e0: listarea $line"
+		done
 	fi
-done < <(listarea "$team" 2>/dev/null)
-wait "$team"
+fi
+wait "$shell_pid"
 relay "$LOG-threads.log"
 say "godot-e0: stacks 1 MiB or more $big, smaller $small"
 [ "$big" -ge 1 ] || fail "no thread stack of 1 MiB or more"
 
-# 5. Focus: the game in a window; this Terminal takes the focus, then the
-# game gets it back. Godot must see NOTIFICATION_APPLICATION_FOCUS_OUT and
-# _IN (B_APP_ACTIVATED).
+# 5. Focus: the game in a window gets the focus, StyledEdit takes it (a new
+# window becomes the active one), then the game gets it back. Godot must
+# see NOTIFICATION_APPLICATION_FOCUS_OUT and then _IN (B_APP_ACTIVATED).
+# hey finds the game by its file name, so it does not depend on which
+# window started this script.
 if [ "${E0_FOCUS:-1}" = 1 ]; then
+	GAME="$(basename "$TEMPLATE")"
 	"$TEMPLATE" --main-pack "$WORK/e0.pck" -- --e0-focus >"$LOG-focus.log" 2>&1 &
-	team=$!
-	sleep 6
-	hey "$team" set Active of Window 0 to true >/dev/null 2>&1
+	shell_pid=$!
+	team=$(wait_pid "$LOG-focus.log" 60 "godot-e0: focus ready")
+	say "godot-e0: focus team ${team:-none} (shell \$! $shell_pid)"
 	sleep 2
-	hey Terminal set Active of Window 0 to true >/dev/null 2>&1
+	say "godot-e0: hey game $(hey "$GAME" set Active of Window 0 to true 2>&1 | tr '\n' ' ')"
 	sleep 2
-	hey "$team" set Active of Window 0 to true >/dev/null 2>&1
+	/boot/system/apps/StyledEdit >/dev/null 2>&1 &
+	sleep 4
+	say "godot-e0: hey game $(hey "$GAME" set Active of Window 0 to true 2>&1 | tr '\n' ' ')"
 	sleep 2
-	hey "$team" quit >/dev/null 2>&1
-	wait "$team"
+	hey StyledEdit quit >/dev/null 2>&1
+	hey "$GAME" quit >/dev/null 2>&1
+	wait "$shell_pid"
 	cat "$LOG-focus.log"
 	relay "$LOG-focus.log"
 	grep -q "godot-e0: focus out" "$LOG-focus.log" || fail "no focus out"

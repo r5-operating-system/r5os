@@ -160,8 +160,10 @@ Build the editor and the debug template (`GODOT_TARGET=editor scripts/build-godo
 1. `godot.r5.editor.x86_64 --headless --import` imports the four files and exits 0; the `.godot/imported` file of each must exist.
 2. `--headless --export-pack "Linux"` writes `e0.pck` (a pack needs no export template).
 3. The template runs the pack (`--main-pack`): `main.gd` loads the four files and checks the PNG's and SVG's size and colours, the glTF's triangle (3 vertices) and the WAV's length (0.25 s).
-4. Thread stacks: the template starts a Godot `Thread`, and `listarea` shows its stack area; at least one must be 1 MiB or more (Haiku's default is 256 KiB). The main thread is left out.
-5. Focus: the game in a window, then `hey` makes this Terminal the active window and the game again; Godot must print `focus out` and then `focus in` (`NOTIFICATION_APPLICATION_FOCUS_OUT` and `_IN`). `E0_FOCUS=0` skips this step.
+4. Thread stacks: the template starts a Godot `Thread`, and `listarea` shows its stack area while it runs; at least one must be 1 MiB or more (Haiku's default is 256 KiB). The main thread is left out.
+5. Focus: the game in a window gets the focus, StyledEdit opens a window and takes it, then `hey` gives it back to the game; Godot must print `focus out` and then `focus in` (`NOTIFICATION_APPLICATION_FOCUS_OUT` and `_IN`). `E0_FOCUS=0` skips this step.
+
+Steps 4 and 5 wait (up to 60 s) until the game prints its own team id (`getpid()`) and use that one; `hey` finds the game by its file name. It does not matter which window started the script.
 
 A good run has, among the other lines:
 

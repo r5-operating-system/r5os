@@ -163,7 +163,8 @@ func _run() -> void:
 
 	# 6. shell_open on a folder: Tracker opens a window on it.
 	var folder := OS.get_user_data_dir()
-	err = OS.shell_open("file://" + folder.uri_file_encode())
+	# As OS.shell_show_in_file_manager() does it: file:// and the path as it is.
+	err = OS.shell_open("file://" + folder)
 	check("shell open", err == OK, "error %d" % err)
 	ask("tracker-has " + folder.get_file())
 	var in_tracker: String = await wait_answer("tracker")

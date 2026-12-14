@@ -27,10 +27,19 @@ export E1_ANSWERS="$OUT/answers"
 : >"$E1_ANSWERS"
 answer() { echo "$1 $2" >>"$E1_ANSWERS"; }
 
-# The number in hey's reply ("result" (B_INT32_TYPE) : 3).
+# How many windows the program has: hey -o prints only the number. hey
+# finds the program by its file name, as the roster knows it. When hey
+# gives no number, its whole answer goes into the log line instead.
 hey_count() {
-	hey "$1" count Window 2>/dev/null | sed -n 's/.*: *\([0-9][0-9]*\).*/\1/p' | tail -1
+	local reply
+	reply=$(hey -o "$1" count Window 2>&1)
+	case "$reply" in
+		''|*[!0-9]*) echo "none ($(echo "$reply" | tr '\n' ' '))" ;;
+		*) echo "$reply" ;;
+	esac
 }
+GAME="$(basename "$TEMPLATE")"
+EDITOR_NAME="$(basename "$EDITOR")"
 
 # Part 1: the test game in its own windows.
 LOG="$OUT/game.log"
@@ -41,6 +50,15 @@ start=$(date +%s)
 while :; do
 	running=1
 	kill -0 "$team" 2>/dev/null || running=0
+	# A script that does not load never reaches its end.
+	if grep -qE "SCRIPT ERROR|Parse Error" "$LOG"; then
+		say "godot-e1: script error"
+		grep -E "SCRIPT ERROR|Parse Error|at: " "$LOG" | head -10 | while IFS= read -r line; do
+			say "godot-e1: game log $line"
+		done
+		kill "$team" 2>/dev/null
+		running=0
+	fi
 	if [ $(($(date +%s) - start)) -gt 300 ]; then
 		say "godot-e1: timeout"
 		kill "$team" 2>/dev/null
@@ -52,7 +70,7 @@ while :; do
 			say "$line"
 			case "$line" in
 			*"godot-e1: ask count-windows"*)
-				answer windows "$(hey_count "$team")"
+				answer windows "$(hey_count "$GAME")"
 				;;
 			*"godot-e1: ask trash-has "*)
 				name="${line#*ask trash-has }"
@@ -104,10 +122,10 @@ if [ "${E1_EDITOR:-1}" = 1 ]; then
 		team=$!
 		sleep 40
 		if kill -0 "$team" 2>/dev/null; then
-			say "godot-e1: $part running windows $(hey_count "$team")"
+			say "godot-e1: $part running windows $(hey_count "$EDITOR_NAME")"
 			say "godot-e1: ask shot e1-$part"
 			sleep 3
-			hey "$team" quit >/dev/null 2>&1
+			hey "$EDITOR_NAME" quit >/dev/null 2>&1
 			for _ in 1 2 3 4 5 6 7 8 9 10; do
 				kill -0 "$team" 2>/dev/null || break
 				sleep 1
@@ -119,7 +137,7 @@ if [ "${E1_EDITOR:-1}" = 1 ]; then
 		wait "$team"
 		say "godot-e1: $part exit $?"
 		say "godot-e1: $part errors $(grep -c "ERROR" "$OUT/$part.log")"
-		grep -E "ERROR|crash|signal" "$OUT/$part.log" | head -20 | while IFS= read -r line; do
+		grep -E -A1 "ERROR|crash|signal" "$OUT/$part.log" | head -40 | while IFS= read -r line; do
 			say "godot-e1: $part log $line"
 		done
 	done
