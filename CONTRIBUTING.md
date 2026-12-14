@@ -221,4 +221,9 @@ so commit first. Two labels change what is allowed; only the owner sets them:
 `distro/third_party/` and `distro/fonts/` are always taken as upstream wrote
 them.
 
+A second workflow, "quality checks", looks for bugs. It builds BFS and the
+other code that compiles on Linux with AddressSanitizer and UBSan and runs
+its tests, and runs cppcheck and clang-tidy on the C and C++ lines you add or
+change. How to run it yourself: `scripts/quality/README.md`.
+
 That's it. If something here is unclear, ask in your pull request.
