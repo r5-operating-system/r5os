@@ -441,6 +441,12 @@ Location: `haiku/src/add-ons/kernel/file_systems/ntfs` at build time, with R5's 
 
 The image already ships the unmodified GNU GPL version 2 text as `GNU GPL v2` in the Haiku package's `data/licenses` (`haiku/data/system/data/licenses/GNU GPL v2`). A release must also offer the corresponding source of this add-on for that exact build; it is in this repository under the path above. Not a file-by-file audit of the add-on.
 
+### GNU coreutils
+
+Location: built from the unmodified GNU coreutils 9.11 tarball plus HaikuPorts' patchset (haikuports commit `3cf2696a2dae`, the coreutils-9.11-2 recipe) by `distro/coreutils/build-coreutils.sh`; installed in `/boot/system/bin` by the package `coreutils-9.11.r5.1-1`, which replaces HaikuPorts' coreutils-9.11-2 in the image. It is a GitHub Release asset of this repository (tag `pkg-coreutils-9.11.r5.1-1`) pinned by sha256 in `distro/packages/packages.sha256`.
+
+GNU coreutils, https://www.gnu.org/software/coreutils/, tarball sha256 `394024eda0a5955217ceda9cd1201e65dc8fa3aa29c2951135a49521d57c3cc3`. License: GPL-3.0-or-later. Copyright Free Software Foundation, Inc. (the package names the years from `src/uname.c`). HaikuPorts' patches are by the HaikuPorts contributors named in each patch and are under the same licence as the files they change. The only R5 difference is a configure cache variable (`gl_cv_host_operating_system=R5`), so `uname -o` prints R5; no source file is changed by R5. Text: `LICENSES/GPL-3.0-or-later.txt`; the package carries it as `data/licenses/coreutils`. The source tarball and the patchset are published in the same GitHub Release as the package. No R5 code is linked into these programs.
+
 ### ntfsresize (installer)
 
 Location: built from the unmodified NTFS-3G 2026.11.30 tarball by `distro/ntfsresize/build-ntfsresize.sh`; installed as `/boot/system/bin/ntfsresize` by the package `ntfsresize`, regular image. The installer starts it to make room for R5 next to Windows.
