@@ -76,6 +76,26 @@ Checks:
 	                same () and []. When in doubt a marker passes.
 	                --all lists every such marker in distro/ without
 	                failing, to size the cleanup.
+	haiku-style     a line the pull request adds to an R5 or Haiku C/C++
+	                file under distro/ passes Haiku's own checker
+	                (src/tools/checkstyle, copied unchanged into
+	                scripts/haiku-checkstyle). Someone else's code keeps its
+	                style: third_party trees, Mesa, libdrm, Skia,
+	                wpa_supplicant, NTFS-3G, and files whose header names
+	                another owner without Haiku's "MIT License" line.
+	indent-tabs     such an added line is indented with tabs, not spaces
+	                (" * " in a block comment passes).
+	ported-from-pair
+	                a commit message with Ported-from: also has
+	                Ported-from-license:, and the other way round.
+	subject-length  a commit subject has at most 72 characters; merge
+	                commits are exempt.
+	tested-section  the pull request body (environment variable PR_BODY)
+	                has a section headed "How this was tested", as a
+	                heading or a bold line. Without PR_BODY it is skipped.
+
+The labels third-party-import and upstream-merge also skip haiku-style and
+indent-tabs: those lines are someone else's.
 
 The label third-party-import turns spdx-new-file and spdx-snippet into
 warnings, for a pull request that brings in or updates someone else's code
@@ -160,6 +180,7 @@ class Report:
 	findings: list[Finding] = field(default_factory=list)
 	checked: dict[str, int] = field(default_factory=dict)
 	skipped_third_party: int = 0
+	notes: list[str] = field(default_factory=list)
 
 	def add(self, level, check, path, line, message):
 		self.findings.append(Finding(level, check, path, line, message))
@@ -1198,7 +1219,226 @@ def list_snippet_placement(rev: str) -> int:
 	return 0
 
 
-def check(base: str, head: str, labels: set[str]) -> Report:
+# Haiku style on the lines a pull request adds to R5's and Haiku's C and C++
+# (CONTRIBUTING.md, "Checks on a pull request"). Someone else's code keeps
+# its own style.
+STYLE_EXTENSIONS = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"}
+STYLE_SKIP_PREFIXES = (
+	"distro/mesa/", "distro/graphics/libdrm-r5/", "distro/skia/",
+	"distro/wpa_supplicant/", "distro/ntfsresize/",
+	"distro/rest/src/add-ons/kernel/file_systems/ntfs/libntfs/",
+	"distro/rest/src/add-ons/kernel/file_systems/ntfs/utils/",
+)
+HAIKU_MIT_RE = re.compile(r"Distributed under the terms of the MIT License",
+	re.IGNORECASE)
+CHECKSTYLE_DIR = pathlib.Path(__file__).resolve().parent / "haiku-checkstyle"
+_haiku_rules = None
+
+
+def haiku_style_rules() -> dict[str, "re.Pattern"]:
+	"""cppRules of Haiku's checkstyle.py, the copy in scripts/haiku-checkstyle.
+
+	The module runs its command line when it is loaded, so it is loaded
+	with "--help" as its arguments and its output thrown away.
+	"""
+	global _haiku_rules
+	if _haiku_rules is None:
+		import contextlib
+		import io
+		import warnings
+		saved_argv = sys.argv
+		sys.path.insert(0, str(CHECKSTYLE_DIR))
+		sys.argv = ["checkstyle.py", "--help"]
+		try:
+			spec = importlib.util.spec_from_file_location("haiku_checkstyle",
+				CHECKSTYLE_DIR / "checkstyle.py")
+			module = importlib.util.module_from_spec(spec)
+			with warnings.catch_warnings(), \
+					contextlib.redirect_stdout(io.StringIO()):
+				# Its patterns are not raw strings ("\(" and the like).
+				warnings.simplefilter("ignore")
+				spec.loader.exec_module(module)
+		finally:
+			sys.argv = saved_argv
+			sys.path.remove(str(CHECKSTYLE_DIR))
+		_haiku_rules = {name.replace("&gt;", ">").replace("&lt;", "<"): rule
+			for name, rule in module.cppRules.items()}
+	return _haiku_rules
+
+
+def style_checked(path: str, lines: list[str], haiku_copy: bool) -> bool:
+	"""Is this an R5 or Haiku C/C++ file under distro/?"""
+	if not path.startswith("distro/") or extension(path) not in STYLE_EXTENSIONS:
+		return False
+	if path.startswith(THIRD_PARTY_DIRS + STYLE_SKIP_PREFIXES) \
+			or "/third_party/" in path:
+		return False
+	if haiku_copy or foreign_owner(lines) is None:
+		return True
+	# Someone else's header: Haiku's files say "MIT License"; a BSD, ISC or
+	# GPL file from elsewhere keeps its own style.
+	header = "\n".join(lines[:HEADER_LINES])
+	return bool(HAIKU_MIT_RE.search(header))
+
+
+def mask_comments_and_strings(text: str) -> str:
+	"""The text with comments, string contents and #include names hidden.
+
+	Haiku's checkstyle has a TODO to ignore its rules in comments; this
+	does that without changing the checker. Every hidden character becomes
+	"_", so lengths, columns and line numbers stay; a "//" keeps its next
+	character for the rule "Missing space at comment start".
+	"""
+	out = list(text)
+	i = 0
+	n = len(text)
+	line_start = True
+	while i < n:
+		ch = text[i]
+		if ch == "\n":
+			line_start = True
+			i += 1
+			continue
+		if line_start and ch in " \t":
+			i += 1
+			continue
+		if line_start and text.startswith("#", i):
+			match = re.match(r"#[ \t]*include[ \t]*([<\"][^\n]*)", text[i:])
+			if match:
+				for k in range(i + match.start(1), i + match.end(1)):
+					out[k] = "_"
+		line_start = False
+		if text.startswith("//", i):
+			end = text.find("\n", i)
+			end = n if end < 0 else end
+			for k in range(i + 3, end):
+				if out[k] != "\r":
+					out[k] = "_"
+			i = end
+			continue
+		if text.startswith("/*", i):
+			end = text.find("*/", i + 2)
+			end = n if end < 0 else end + 2
+			for k in range(i, end):
+				if text[k] not in "\r\n":
+					out[k] = "_"
+			i = end
+			continue
+		if ch in "\"'":
+			k = i + 1
+			while k < n and text[k] != ch and text[k] != "\n":
+				if text[k] == "\\" and k + 1 < n and text[k + 1] != "\n":
+					out[k] = out[k + 1] = "_"
+					k += 2
+					continue
+				out[k] = "_"
+				k += 1
+			i = k + 1
+			continue
+		i += 1
+	return "".join(out)
+
+
+RETURN_TYPE_RE = re.compile(r"^(?!\s*return\b)[\w:<>,\s]*[\w>][*&\s]*[*&]$")
+
+
+def haiku_style_findings(text: str, added: set[int]) -> list[tuple[int, str]]:
+	"""Haiku checkstyle matches that start on an added line.
+
+	The rules run on the text with comments and strings hidden.
+	"""
+	found = set()
+	masked = mask_comments_and_strings(text)
+	for name, rule in haiku_style_rules().items():
+		for match in rule.finditer(masked):
+			line = text.count("\n", 0, match.start()) + 1
+			if line not in added:
+				continue
+			if name.startswith("Lines between functions <"):
+				# The rule also fires on the "};" of a struct or class
+				# (between "}" and ";") and on a comment right after a
+				# function, such as an SPDX-SnippetEnd: not a function.
+				after = text[match.end():match.end() + 2]
+				if after.startswith(";") or after in ("//", "/*"):
+					continue
+			if name == "Operator at line end" and match.group() in ("*", "&"):
+				# A return type on its own line ("BView*", "const BString&")
+				# is Haiku style, not an operator.
+				start = masked.rfind("\n", 0, match.start()) + 1
+				if RETURN_TYPE_RE.match(masked[start:match.end()]):
+					continue
+			shown = text[match.start():match.end()]
+			found.add((line, f"{name}: {shown!r}"))
+	return sorted(found)
+
+
+def space_indented(line: str) -> bool:
+	"""Indented with spaces, not tabs. " * text" in a block comment passes."""
+	rest = line.lstrip("\t")
+	if not rest.startswith(" ") or not rest.strip():
+		return False
+	return not re.match(r"^ \*", rest)
+
+
+# Commit and pull request checks (CONTRIBUTING.md, "Checks on a pull
+# request"). Only the commits of the pull request are read.
+SUBJECT_MAX = 72
+PORTED_FROM_RE = re.compile(r"^Ported-from:", re.IGNORECASE | re.MULTILINE)
+PORTED_LICENSE_RE = re.compile(r"^Ported-from-license:",
+	re.IGNORECASE | re.MULTILINE)
+TESTED_HEADING_RE = re.compile(
+	r"^[ \t]*(#{1,6}[ \t]*|\*\*[ \t]*|__[ \t]*)How this was tested\b",
+	re.IGNORECASE | re.MULTILINE)
+
+
+def pr_commits(merge_base: str, head: str) -> list[tuple[str, int, str]]:
+	"""(hash, number of parents, message) of each commit of the pull request."""
+	out = decode(git("log", "--format=%H%x00%P%x00%B%x01",
+		f"{merge_base}..{head}"))
+	commits = []
+	for entry in out.split("\x01"):
+		entry = entry.strip("\n")
+		if not entry:
+			continue
+		sha, parents, message = entry.split("\x00", 2)
+		commits.append((sha, len(parents.split()), message))
+	return commits
+
+
+def check_commits(report: Report, merge_base: str, head: str) -> None:
+	for sha, parents, message in pr_commits(merge_base, head):
+		short = sha[:12]
+		subject = message.split("\n", 1)[0]
+		report.count("subject-length")
+		if parents < 2 and len(subject) > SUBJECT_MAX:
+			report.add("FAIL", "subject-length", f"commit {short}", 0,
+				f"the subject has {len(subject)} characters, at most "
+				f"{SUBJECT_MAX}: {subject!r}")
+		report.count("ported-from-pair")
+		has_from = bool(PORTED_FROM_RE.search(message))
+		has_license = bool(PORTED_LICENSE_RE.search(message))
+		if has_from != has_license:
+			present, missing = (("Ported-from:", "Ported-from-license:")
+				if has_from else ("Ported-from-license:", "Ported-from:"))
+			report.add("FAIL", "ported-from-pair", f"commit {short}", 0,
+				f"has {present} without {missing}; code from another project "
+				"names both its source and its licence (AGENTS.md, Licensing)")
+
+
+def check_tested_section(report: Report, body: str | None) -> None:
+	name = "tested-section"
+	if body is None:
+		report.notes.append(f"{name}: skipped, no pull request body "
+			"(set PR_BODY to check one)")
+		return
+	report.count(name)
+	if not TESTED_HEADING_RE.search(body):
+		report.add("FAIL", name, "pull request body", 0, "the body needs a "
+			"section headed \"How this was tested\" (a heading or a bold line)")
+
+
+def check(base: str, head: str, labels: set[str],
+		body: str | None = None) -> Report:
 	report = Report()
 	merge_base = decode(git("merge-base", base, head)).strip()
 	changes = changed_files(merge_base, head)
@@ -1294,6 +1534,26 @@ def check(base: str, head: str, labels: set[str]) -> Report:
 						f"{where} changed outside SPDX-SnippetBegin/End "
 						f"(file header: {owner[:70]}){note}")
 
+		# 5. Haiku style and tab indentation on the added lines of R5's and
+		# Haiku's C and C++. A third-party import or an upstream merge
+		# brings in someone else's lines as they are.
+		if not labels & {LABEL_THIRD_PARTY, LABEL_UPSTREAM} \
+				and style_checked(path, lines, copied_from_haiku):
+			report.count("haiku-style")
+			report.count("indent-tabs")
+			if origin_spec is not None:
+				added = set(added_lines(origin_spec, head_spec))
+			else:
+				added = set(range(1, len(lines) + 1))
+			for number, message in haiku_style_findings(decode(data), added):
+				report.add("FAIL", "haiku-style", path, number, message)
+			spaced = [n for n in sorted(added)
+				if n <= len(lines) and space_indented(lines[n - 1])]
+			for start, end in ranges(spaced):
+				where = f"line {start}" if start == end else f"lines {start}-{end}"
+				report.add("FAIL", "indent-tabs", path, start,
+					f"{where} indented with spaces; Haiku style indents with tabs")
+
 		# 4. No line-ending rewrite, and git diff --check on the changed lines.
 		report.count("line-endings")
 		if change.status != "A" and path in added_all and path in added_real:
@@ -1318,6 +1578,8 @@ def check(base: str, head: str, labels: set[str]) -> Report:
 	check_gpu_core(report, blobs, head)
 	check_smap(report, blobs, head)
 	check_snippet_placement(report, blobs, merge_base, head, changes)
+	check_commits(report, merge_base, head)
+	check_tested_section(report, body)
 	blobs.close()
 	return report
 
@@ -1361,7 +1623,8 @@ def main() -> int:
 			return list_snippet_placement(args.all)
 		if args.base is None or args.head is None:
 			parser.error("BASE and HEAD are needed")
-		report = check(args.base, args.head, set(args.label))
+		report = check(args.base, args.head, set(args.label),
+			os.environ.get("PR_BODY"))
 	except GitError as error:
 		print(f"error: {error}", file=sys.stderr)
 		return 2
@@ -1378,7 +1641,8 @@ def main() -> int:
 	failed = False
 	for name in ("spdx-new-file", "spdx-snippet", "haiku-tree", "line-endings",
 			"pebble-one-source", "license-info", "gpu-core-neutral", "smap",
-			"snippet-placement"):
+			"snippet-placement", "haiku-style", "indent-tabs", "ported-from-pair",
+			"subject-length", "tested-section"):
 		fails = sum(1 for f in report.findings
 			if f.check == name and f.level == "FAIL")
 		warns = sum(1 for f in report.findings
@@ -1387,10 +1651,14 @@ def main() -> int:
 		state = "FAIL" if fails else "PASS"
 		failed = failed or bool(fails)
 		extra = f", {warns} warnings" if warns else ""
-		print(f"{state} {name}: {files} files checked, {fails} problems{extra}")
+		unit = {"ported-from-pair": "commits", "subject-length": "commits",
+			"tested-section": "bodies"}.get(name, "files")
+		print(f"{state} {name}: {files} {unit} checked, {fails} problems{extra}")
 	if report.skipped_third_party:
 		print(f"INFO {report.skipped_third_party} files under "
 			f"{', '.join(THIRD_PARTY_DIRS)} kept as upstream wrote them, not checked")
+	for note in report.notes:
+		print(f"INFO {note}")
 	if args.label:
 		print(f"INFO labels: {', '.join(sorted(set(args.label)))}")
 	return 1 if failed else 0

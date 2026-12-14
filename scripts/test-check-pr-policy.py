@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
-"""Tests for the spdx-snippet and snippet-placement checks of
+"""Tests for the spdx-snippet, snippet-placement, haiku-style, indent-tabs,
+ported-from-pair, subject-length and tested-section checks of
 scripts/check-pr-policy.py.
 
 Run: python3 scripts/test-check-pr-policy.py
@@ -280,6 +281,205 @@ class SnippetPlacementCheck(unittest.TestCase):
 			+ ["    2)"])
 		commit(self.root, "a Python file")
 		self.assertEqual(self.failures(), [])
+
+
+STYLE_FILE = "distro/demo/src/apps/demo/Style.cpp"
+STYLE_BASE = [
+	"/*",
+	" * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors",
+	" * SPDX-License-Identifier: MIT",
+	" */",
+	"",
+	"",
+	"void",
+	"Style()",
+	"{",
+	"    if(old)",
+	"\t\treturn;",
+	"}",
+]
+
+
+class RepoTest(unittest.TestCase):
+	def setUp(self):
+		self.tmp = tempfile.TemporaryDirectory()
+		self.root = self.tmp.name
+		git(self.root, "init", "-q")
+		write(self.root, STYLE_FILE, STYLE_BASE)
+		commit(self.root, "base")
+
+	def tearDown(self):
+		self.tmp.cleanup()
+
+	def findings(self, check, labels=(), body=None, base="HEAD~1"):
+		old = os.getcwd()
+		os.chdir(self.root)
+		try:
+			report = policy.check(base, "HEAD", set(labels), body)
+		finally:
+			os.chdir(old)
+		self.report = report
+		return [finding for finding in report.findings
+			if finding.check == check and finding.level == "FAIL"]
+
+
+class StyleChecks(RepoTest):
+	def add_lines(self, extra, path=STYLE_FILE, base=STYLE_BASE):
+		lines = list(base)
+		lines[-1:-1] = extra
+		write(self.root, path, lines)
+		commit(self.root, "add lines")
+		return len(base)
+
+	def test_haiku_style_on_an_added_line(self):
+		at = self.add_lines(["\tif(r5)", "\t\treturn;"])
+		failures = self.findings("haiku-style")
+		self.assertEqual([f.line for f in failures], [at])
+		self.assertIn("Missing space after control statement",
+			failures[0].message)
+
+	def test_old_lines_are_not_checked(self):
+		self.add_lines(["\tif (r5)", "\t\treturn;"])
+		self.assertEqual(self.findings("haiku-style"), [])
+		self.assertEqual(self.findings("indent-tabs"), [])
+
+	def test_space_indent_fails(self):
+		at = self.add_lines(["\tif (r5)", "    \treturn;", "  \tfoo();"])
+		failures = self.findings("indent-tabs")
+		self.assertEqual([f.line for f in failures], [at + 1])
+		self.assertIn("lines", failures[0].message)
+
+	def test_third_party_and_labels_are_skipped(self):
+		path = "distro/demo/third_party/demo.c"
+		write(self.root, path, ["/* Upstream code. */", "int f(void)", "{",
+			"    return 0;", "}"])
+		commit(self.root, "third-party file")
+		self.assertEqual(self.findings("indent-tabs"), [])
+		self.add_lines(["    if(r5) return;"])
+		self.assertEqual(self.findings("indent-tabs", {"third-party-import"}),
+			[])
+		self.assertEqual(self.findings("haiku-style", {"upstream-merge"}), [])
+
+	def test_other_owner_keeps_its_style(self):
+		path = "distro/demo/bsd.c"
+		write(self.root, path, ["/*", " * Copy" "right (c) 2006 Someone Else",
+			" * Permission to use, copy, modify ... ISC", " */",
+			"int f(void)", "{", "    return 0;", "}"])
+		commit(self.root, "a BSD file")
+		self.assertEqual(self.findings("indent-tabs"), [])
+
+	def test_haiku_file_is_checked(self):
+		path = "distro/demo/haiku.cpp"
+		write(self.root, path, HEADER + ["int f()", "{", "    return 0;", "}"])
+		commit(self.root, "a Haiku file")
+		self.assertEqual([f.line for f in self.findings("indent-tabs")],
+			[len(HEADER) + 3])
+
+	def test_comments_strings_and_haiku_false_alarms_pass(self):
+		text = "\n".join([
+			"/*",
+			" * SPDX-License-Identifier: MIT",
+			" */",
+			"#include <sys/types.h>",
+			"",
+			"",
+			"struct Pair {",
+			"\tint\ta;",
+			"};",
+			"",
+			"",
+			"BView*",
+			"Make()",
+			"{",
+			"\tputs(\"a,b if(x)\"); // x=y,z",
+			"\treturn NULL;",
+			"}",
+			"// SPDX-SnippetEnd",
+			"",
+			"",
+		]) + "\n"
+		added = set(range(1, text.count("\n") + 1))
+		self.assertEqual(policy.haiku_style_findings(text, added), [])
+
+	def test_haiku_rules_still_fire_in_code(self):
+		text = "void\nf()\n{\n\tif(x)\n\t\ty=1;\n\tz = a +\n\t\tb;\n}\n"
+		names = {message.split(":")[0] for _, message
+			in policy.haiku_style_findings(text, {4, 5, 6})}
+		self.assertEqual(names, {"Missing space after control statement",
+			"Missing space after operator", "Operator at line end"})
+
+	def test_space_indented(self):
+		self.assertTrue(policy.space_indented("    foo();"))
+		self.assertTrue(policy.space_indented("\t  foo();"))
+		self.assertFalse(policy.space_indented("\tfoo();"))
+		self.assertFalse(policy.space_indented("\t * comment"))
+		self.assertFalse(policy.space_indented(" */"))
+		self.assertFalse(policy.space_indented("   "))
+
+
+class CommitChecks(RepoTest):
+	def commit_message(self, message):
+		write(self.root, f"distro/demo/notes-{abs(hash(message))}.txt",
+			[message[:20]])
+		git(self.root, "add", "-A")
+		git(self.root, "-c", "user.name=test", "-c", "user.email=t@example.com",
+			"commit", "-q", "-m", message)
+
+	def test_long_subject_fails(self):
+		self.commit_message("Area - " + "x" * 70)
+		self.assertEqual(len(self.findings("subject-length")), 1)
+
+	def test_short_subject_passes(self):
+		self.commit_message("Area - " + "x" * 65)
+		self.assertEqual(self.findings("subject-length"), [])
+
+	def test_merge_commit_is_exempt(self):
+		git(self.root, "branch", "side")
+		self.commit_message("main side")
+		git(self.root, "checkout", "-q", "side")
+		self.commit_message("side change")
+		git(self.root, "checkout", "-q", "-")
+		git(self.root, "-c", "user.name=test", "-c", "user.email=t@example.com",
+			"merge", "-q", "--no-ff", "side", "-m", "Merge " + "y" * 80)
+		self.assertEqual(self.findings("subject-length", base="HEAD~2"), [])
+
+	def test_ported_from_alone_fails(self):
+		self.commit_message("Area - fix\n\nPorted-from: RenkuOS/Source abc123")
+		failures = self.findings("ported-from-pair")
+		self.assertEqual(len(failures), 1)
+		self.assertIn("without Ported-from-license:", failures[0].message)
+
+	def test_license_alone_fails(self):
+		self.commit_message("Area - fix\n\nPorted-from-license: MIT")
+		self.assertEqual(len(self.findings("ported-from-pair")), 1)
+
+	def test_both_trailers_pass(self):
+		self.commit_message("Area - fix\n\nPorted-from: RenkuOS/Source abc123\n"
+			"Ported-from-license: MIT")
+		self.assertEqual(self.findings("ported-from-pair"), [])
+
+
+class TestedSection(RepoTest):
+	def setUp(self):
+		super().setUp()
+		write(self.root, "distro/demo/notes.txt", ["note"])
+		commit(self.root, "a note")
+
+	def test_no_body_is_skipped(self):
+		self.assertEqual(self.findings("tested-section"), [])
+		self.assertTrue(any("tested-section" in note
+			for note in self.report.notes))
+
+	def test_missing_section_fails(self):
+		self.assertEqual(len(self.findings("tested-section",
+			body="Fixes a thing.\n\n**Tested**\nyes")), 1)
+
+	def test_heading_and_bold_line_pass(self):
+		for body in ("Text\n\n## How this was tested\n\nQEMU",
+				"Text\r\n**How this was tested**\r\nQEMU",
+				"### how this was tested:\nnothing"):
+			self.assertEqual(self.findings("tested-section", body=body), [],
+				body)
 
 
 if __name__ == "__main__":
