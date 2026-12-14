@@ -56,6 +56,13 @@ public:
 			void				WriteLockInTransaction(Transaction& transaction);
 
 			recursive_lock&		SmallDataLock() { return fSmallDataLock; }
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			status_t			RemoveDamagedSmallData(bfs_inode* node,
+									small_data* item, int32 index);
+									// for checkfs
+			// SPDX-SnippetEnd
 
 			status_t			WriteBack(Transaction& transaction);
 			status_t			UpdateNodeFromDisk();
