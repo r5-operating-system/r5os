@@ -209,3 +209,30 @@ add_executable(r5-state state/r5_state.cpp state/SetupState.cpp
 	state/UninstallEntry.cpp)
 target_compile_options(r5-state PRIVATE -Wall)
 target_link_libraries(r5-state PRIVATE advapi32 shell32 ole32 -static)
+
+# R5Setup.exe: the program (design sections 8 and 9). Its window is Win32
+# with Direct2D and DirectWrite; the pebble is the generator's PNGs,
+# embedded as they are, and the icon is packed from them unchanged.
+set(BRAND_KIT ${CMAKE_CURRENT_SOURCE_DIR}/../../distro/artwork/brand-kit)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(ICON_PNGS ${BRAND_KIT}/r5-symbol-16.png ${BRAND_KIT}/r5-symbol-32.png
+	${BRAND_KIT}/r5-symbol-64.png ${BRAND_KIT}/r5-symbol-128.png
+	${BRAND_KIT}/r5-symbol-256.png)
+add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/R5Setup.ico
+	COMMAND ${Python3_EXECUTABLE}
+		${CMAKE_CURRENT_SOURCE_DIR}/tools/make_icon.py
+		${CMAKE_CURRENT_BINARY_DIR}/R5Setup.ico ${ICON_PNGS}
+	DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/make_icon.py ${ICON_PNGS})
+set_source_files_properties(app/R5Setup.rc PROPERTIES OBJECT_DEPENDS
+	"${CMAKE_CURRENT_BINARY_DIR}/R5Setup.ico;${CMAKE_CURRENT_SOURCE_DIR}/app/R5Setup.manifest")
+add_executable(R5Setup WIN32 app/main.cpp app/SetupWindow.cpp
+	app/Painter.cpp app/R5Setup.rc)
+# windres finds the icon, the manifest and the PNGs through these folders.
+target_include_directories(R5Setup PRIVATE app ${CMAKE_CURRENT_BINARY_DIR}
+	${BRAND_KIT})
+target_compile_definitions(R5Setup PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00
+	WINVER=0x0A00)
+target_compile_options(R5Setup PRIVATE -Wall -municode)
+target_link_options(R5Setup PRIVATE -municode)
+target_link_libraries(R5Setup PRIVATE d2d1 dwrite windowscodecs dwmapi
+	ole32 oleaut32 uuid shell32 user32 gdi32 -static)

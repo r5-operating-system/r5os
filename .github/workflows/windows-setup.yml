@@ -16,12 +16,14 @@ on:
     paths:
       - "windows/setup/**"
       - "distro/installcore/**"
+      - "distro/artwork/brand-kit/**"
       - ".github/workflows/windows-setup.yml"
   pull_request:
     branches: [main]
     paths:
       - "windows/setup/**"
       - "distro/installcore/**"
+      - "distro/artwork/brand-kit/**"
       - ".github/workflows/windows-setup.yml"
   workflow_dispatch:
 
@@ -50,6 +52,7 @@ jobs:
             distro/installcore
             distro/kernel/headers/private/storage
             distro/security/monocypher
+            distro/artwork/brand-kit
             haiku/src/tools/fs_shell
             haiku/src/add-ons/kernel/file_systems/bfs
             haiku/src/add-ons/kernel/file_systems/shared
@@ -68,6 +71,7 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-gdb
+            mingw-w64-ucrt-x86_64-python
             xz
 
       - name: Build
@@ -82,6 +86,30 @@ jobs:
           test -f build/r5-locale.exe
           test -f build/r5-check.exe
           test -f build/r5-state.exe
+          test -f build/R5Setup.exe
+
+      # The program's window, one PNG per screen (with R5's shadow), for
+      # the owner to compare with the approved mockup.
+      - name: Screens of the program
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force screens | Out-Null
+          foreach ($screen in "welcome") {
+            $p = Start-Process -FilePath build\R5Setup.exe -Wait -PassThru `
+              -ArgumentList "--screenshot", $screen, "$PWD\screens\$screen.png"
+            if ($p.ExitCode -ne 0 -or -not (Test-Path "screens\$screen.png")) {
+              throw "The screen $screen was not drawn (exit $($p.ExitCode))"
+            }
+            $size = (Get-Item "screens\$screen.png").Length
+            Write-Output "$screen.png $size bytes"
+          }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r5-setup-screens
+          path: screens
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -94,6 +122,7 @@ jobs:
             build/r5-locale.exe
             build/r5-check.exe
             build/r5-state.exe
+            build/R5Setup.exe
             build.log
           if-no-files-found: ignore
 
