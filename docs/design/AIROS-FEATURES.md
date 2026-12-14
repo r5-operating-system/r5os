@@ -260,5 +260,5 @@ Source: air/OS (`github.com/airos-works/haiku`, branch `master`), commits from 1
 
 - The bosch_accel hinge sensor (owner, 14 Dec).
 - `d744c68` "fixes from Beacon-OS" (author and licence unknown).
-- `c35475f` (what `system_info.free_memory` means): the lead put this to the owner.
+- `c35475f` (what `system_info.free_memory` means): not for R5. It changes the meaning of a public API; the owner chose Haiku's (14 Dec).
 - `517b2b4` (pthread locks across `fork()`) and `b8841ce` (ioctl pointer checks in 14 drivers): fixes, in their own pull request after the libroot fix PR.
