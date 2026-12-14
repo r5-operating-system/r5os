@@ -79,23 +79,25 @@
 // * sem_entry::lock: Protects all sem_entry members. owner, team_link
 //   additional need sSemsSpinlock for write access.
 //   lock itself doesn't need protection -- sem_entry objects are never deleted.
-//
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
 // * sSemsGrowLock: Serializes growing the table (sAllocatedSems,
 //   sSemTableBackedSize). Taken without any other lock held.
+// SPDX-SnippetEnd
 //
 // The locking order is sSemsSpinlock -> sem_entry::lock -> scheduler lock. All
 // semaphores are in the sSems array (sem_entry[]). Access by sem_id requires
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 // computing the object index (id % sMaxSems), checking that the slot is
 // allocated, locking the respective sem_entry::lock and verifying that
-// sem_entry::id matches afterwards.
-//
-// The address space for all sMaxSems slots is reserved at boot, but only the
-// first sAllocatedSems slots are backed by memory: the table grows in steps,
-// while fewer than kMinFreeSems slots are free. Slots beyond sAllocatedSems
-// are never touched, and an ID that maps to one is invalid.
+// sem_entry::id matches afterwards. The address space for all sMaxSems slots
+// is reserved at boot, but only the first sAllocatedSems slots are backed by
+// memory: the table grows in steps, while fewer than kMinFreeSems slots are
+// free. Slots beyond sAllocatedSems are never touched, and an ID that maps to
+// one is invalid.
 // SPDX-SnippetEnd
 
 
