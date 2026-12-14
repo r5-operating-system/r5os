@@ -1,0 +1,134 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+#
+# Step E1 in the guest (docs/design/GODOT-EDITOR.md): copy scripts/build-godot.sh's
+# out folder into the home, then run this script from a Terminal on the
+# desktop. Every "godot-e1:" line also goes to /dev/dprintf, so the host
+# sees it in the serial log. On the host, in WSL next to QEMU:
+#   scripts/godot-g2-drive.py <serial-log> <qmp-socket> <shot-folder> godot-e1
+# does the pointer, the keys and the screendumps; this script answers the
+# rest (hey, trash, Tracker).
+#   EDITOR    the editor (default: godot.r5.editor.x86_64 next to this folder)
+#   TEMPLATE  the template (default: godot.r5.template_debug.x86_64 next to it)
+#   E1_EDITOR=0  skip the editor's own start (part 2)
+HERE="$(cd "$(dirname "$0")" && pwd)"
+EDITOR="${EDITOR:-$HERE/../godot.r5.editor.x86_64}"
+TEMPLATE="${TEMPLATE:-$HERE/../godot.r5.template_debug.x86_64}"
+say() { echo "$1"; echo "$1" > /dev/dprintf; }
+failed=0
+fail() { say "godot-e1: FAIL $1"; failed=1; }
+
+chmod +x "$EDITOR" "$TEMPLATE" 2>/dev/null || true
+OUT="${TMPDIR:-/tmp}/godot-e1"
+rm -rf "$OUT"
+mkdir -p "$OUT"
+export E1_ANSWERS="$OUT/answers"
+: >"$E1_ANSWERS"
+answer() { echo "$1 $2" >>"$E1_ANSWERS"; }
+
+# The number in hey's reply ("result" (B_INT32_TYPE) : 3).
+hey_count() {
+	hey "$1" count Window 2>/dev/null | sed -n 's/.*: *\([0-9][0-9]*\).*/\1/p' | tail -1
+}
+
+# Part 1: the test game in its own windows.
+LOG="$OUT/game.log"
+"$TEMPLATE" --path "$HERE/project" >"$LOG" 2>&1 &
+team=$!
+seen=0
+start=$(date +%s)
+while :; do
+	running=1
+	kill -0 "$team" 2>/dev/null || running=0
+	if [ $(($(date +%s) - start)) -gt 300 ]; then
+		say "godot-e1: timeout"
+		kill "$team" 2>/dev/null
+		running=0
+	fi
+	total=$(wc -l <"$LOG")
+	if [ "$total" -gt "$seen" ]; then
+		while IFS= read -r line; do
+			say "$line"
+			case "$line" in
+			*"godot-e1: ask count-windows"*)
+				answer windows "$(hey_count "$team")"
+				;;
+			*"godot-e1: ask trash-has "*)
+				name="${line#*ask trash-has }"
+				if trash --list 2>/dev/null | grep -qF "$name"; then
+					answer trash yes
+				else
+					answer trash no
+				fi
+				;;
+			*"godot-e1: ask tracker-has "*)
+				name="${line#*ask tracker-has }"
+				found=no
+				for _ in 1 2 3 4 5 6 7 8 9 10; do
+					if hey Tracker get Title of Window "$name" 2>/dev/null | grep -qF "$name"; then
+						found=yes
+						break
+					fi
+					sleep 1
+				done
+				answer tracker "$found"
+				# Close it again.
+				hey Tracker quit of Window "$name" >/dev/null 2>&1
+				;;
+			esac
+		done < <(sed -n "$((seen + 1)),${total}p" "$LOG" | grep "godot-e1:")
+		seen=$total
+	fi
+	[ "$running" = 0 ] && break
+	sleep 0.2
+done
+wait "$team"
+code=$?
+say "godot-e1: game exit $code"
+grep -q "godot-e1: done ok" "$LOG" || fail "game"
+grep -iE "ERROR|crash" "$LOG" | head -20
+
+# Part 2: the editor itself: the project manager, then the editor on a copy
+# of the test project. Each runs 40 s; the host takes a screendump. The
+# lines with ERROR in their logs are listed for the report.
+if [ "${E1_EDITOR:-1}" = 1 ]; then
+	WORK="$OUT/project"
+	cp -r "$HERE/project" "$WORK"
+	for part in manager editor; do
+		if [ "$part" = manager ]; then
+			"$EDITOR" --project-manager >"$OUT/$part.log" 2>&1 &
+		else
+			"$EDITOR" -e --path "$WORK" >"$OUT/$part.log" 2>&1 &
+		fi
+		team=$!
+		sleep 40
+		if kill -0 "$team" 2>/dev/null; then
+			say "godot-e1: $part running windows $(hey_count "$team")"
+			say "godot-e1: ask shot e1-$part"
+			sleep 3
+			hey "$team" quit >/dev/null 2>&1
+			for _ in 1 2 3 4 5 6 7 8 9 10; do
+				kill -0 "$team" 2>/dev/null || break
+				sleep 1
+			done
+			kill "$team" 2>/dev/null
+		else
+			fail "$part stopped by itself"
+		fi
+		wait "$team"
+		say "godot-e1: $part exit $?"
+		say "godot-e1: $part errors $(grep -c "ERROR" "$OUT/$part.log")"
+		grep -E "ERROR|crash|signal" "$OUT/$part.log" | head -20 | while IFS= read -r line; do
+			say "godot-e1: $part log $line"
+		done
+	done
+fi
+
+if [ "$failed" = 0 ]; then
+	say "godot-e1: done ok"
+else
+	say "godot-e1: done failed"
+fi
+say "godot-e1: ask done"
+exit "$failed"

@@ -11,6 +11,7 @@ R5's Godot is built from the public fork [godot-r5](https://github.com/r5-operat
 | `test/g0/` | The step G0 test: a GDScript-only project (`g0_test.gd`) and the guest script `run-g0.sh`. |
 | `test/g1/` | The step G1 test: a 2D scene, the Forward+ 3D scene, a pixel check for their frames, the window test, and the guest script `run-g1.sh`. |
 | `test/e0/` | The step E0 test of the editor (`docs/design/GODOT-EDITOR.md`): a project with a PNG, an SVG, a glTF and a WAV, and the guest script `run-e0.sh`. |
+| `test/e1/` | The step E1 test: a game that opens its own windows, a popup and a dialog, and checks the system calls the editor uses; the guest script `run-e1.sh` also starts the project manager and the editor. |
 
 ## Build
 
@@ -123,3 +124,43 @@ godot-e0: done ok
 ```
 
 The G0 to G3 tests must still pass with the new template (the thread change touches every Godot thread). Not in this test: a file dropped from Tracker; that comes with the editor's windows in step E1 (a PNG dropped on the FileSystem dock). OGG: there is no Vorbis encoder in the build tools to make the test file, so the sound file is a WAV.
+
+## Step E1 test (QEMU, on the desktop)
+
+Build the editor and the debug template as for E0 and copy `$GODOT_SRC/out` into the guest's home. QEMU runs with Vulkan (Lavapipe), `-serial file:<serial-log>`, a QMP socket, a `usb-tablet` and the US keyboard, as for G2. In the guest, run `~/godot/e1/run-e1.sh` in a Terminal; on the host, in WSL next to QEMU, `scripts/godot-g2-drive.py <serial-log> <qmp-socket> <shot-folder> godot-e1` does the pointer, the keys and the screendumps for the lines `godot-e1: ask ...`. `run-e1.sh` answers the others with `hey`, `trash` and Tracker.
+
+Part 1, the test game (`e1/project`, `embed_subwindows` off, window at 100,100):
+
+1. `subwindows`: `FEATURE_SUBWINDOWS` is there (Vulkan) and the game does not embed its windows.
+2. `windows`: a transient window and an exclusive dialog are windows of their own (three in `get_window_list()`), at the place the game asked for; `hey` counts at least three Haiku windows in the game. Screendump `e1-windows`.
+3. `popup window`, `popup no focus`: a `PopupMenu` is a window of its own and the active popup, and the main window keeps the focus. Screendump `e1-popup`.
+4. `popup keys`: Down, Down, Enter from the host reach the popup (the main window has the focus) and pick the second item.
+5. `popup click outside`: a click on the main window outside the popup closes it.
+6. `windows closed`: after the windows are freed one window is left.
+7. `theme`: light or dark and the accent colour from the system colours.
+8. `fonts`: the system fonts are listed; `sans-serif` and Noto Sans bold are font files that exist, and not the same file.
+9. `trash`, `trash list`: a file goes to the Trash and `trash --list` shows it.
+10. `shell open`, `tracker window`: `shell_open()` on the game's data folder opens a Tracker window with that folder's name.
+
+Part 2, the editor: the project manager, then the editor on a copy of the test project, each 40 s; the script prints how many windows each has, the host takes a screendump (`e1-manager`, `e1-editor`), `hey` quits it, and the `ERROR` lines of its log are listed. `E1_EDITOR=0` skips part 2.
+
+A good run has, among the other lines:
+
+```
+godot-e1: subwindows ok ...
+godot-e1: windows ok list [0, 1, 2] ...
+godot-e1: popup keys ok picked 2 visible false
+godot-e1: popup click outside ok visible false
+godot-e1: fonts ok <n> families, sans ... bold ...
+godot-e1: trash list ok yes
+godot-e1: tracker window ok yes ...
+godot-e1: done ok
+godot-e1: game exit 0
+godot-e1: manager running windows <n>
+godot-e1: editor running windows <n>
+godot-e1: done ok
+```
+
+Look at the four screendumps by eye: the windows without a border where they should have none, the popup over the main window, the project manager and the editor drawn completely.
+
+Not in this round, left for the next E1 rounds (`docs/design/GODOT-EDITOR.md`, E1): a file dragged from Tracker onto the FileSystem dock (QMP has no drag between two programs; by hand in the guest), typing a script in the editor, a floating dock moved to another workspace, "Open in Terminal" and a help link in the web browser. With OpenGL (`--rendering-driver opengl3`) everything stays in one window; `--single-window` does the same with Vulkan.

@@ -1,0 +1,173 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+#
+# Step E1 (docs/design/GODOT-EDITOR.md): Godot's windows as R5 windows, and
+# the system calls the editor uses. Every step prints "godot-e1: <step> ok"
+# or "godot-e1: <step> FAIL <what Godot saw>". "godot-e1: ask ..." lines are
+# done by the host (scripts/godot-g2-drive.py with the tag godot-e1: the
+# pointer, keys, screendumps) or by run-e1.sh (hey, trash, Tracker).
+extends Node
+
+const PLACE := Vector2i(100, 100)
+
+var _failed := false
+var _answers := {}
+
+
+func say(text: String) -> void:
+	print("godot-e1: " + text)
+
+
+func check(step: String, ok: bool, seen: String) -> void:
+	if ok:
+		say("%s ok %s" % [step, seen])
+	else:
+		_failed = true
+		say("%s FAIL %s" % [step, seen])
+
+
+func ask(text: String) -> void:
+	say("ask " + text)
+
+
+# run-e1.sh writes its answers into this file, one "name value" line each.
+func wait_answer(name: String, seconds: float = 20.0) -> String:
+	var path := OS.get_environment("E1_ANSWERS")
+	var waited := 0.0
+	while waited < seconds:
+		var text := FileAccess.get_file_as_string(path)
+		for line in text.split("\n"):
+			if line.begins_with(name + " "):
+				return line.substr(name.length() + 1)
+		await get_tree().create_timer(0.25).timeout
+		waited += 0.25
+	return ""
+
+
+func frames(count: int) -> void:
+	for i in count:
+		await get_tree().process_frame
+
+
+func pause(seconds: float) -> void:
+	await get_tree().create_timer(seconds).timeout
+
+
+func _ready() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var root := get_window()
+	root.position = DisplayServer.screen_get_position() + PLACE
+	await pause(2.0)
+	var screen := DisplayServer.screen_get_size()
+	say("start pid %d screen %s renderer %s" % [OS.get_process_id(), screen,
+		RenderingServer.get_current_rendering_driver_name()])
+
+	var native := DisplayServer.has_feature(DisplayServer.FEATURE_SUBWINDOWS) and not root.gui_embed_subwindows
+	check("subwindows", native, "feature %s embed %s" % [
+		DisplayServer.has_feature(DisplayServer.FEATURE_SUBWINDOWS), root.gui_embed_subwindows])
+
+	# 1. A transient window (a floating dock) and an exclusive one (a dialog).
+	var tool := Window.new()
+	tool.title = "E1 tool"
+	tool.transient = true
+	tool.size = Vector2i(300, 200)
+	tool.position = root.position + Vector2i(500, 50)
+	add_child(tool)
+	tool.show()
+	var dialog := AcceptDialog.new()
+	dialog.title = "E1 dialog"
+	dialog.dialog_text = "E1"
+	add_child(dialog)
+	dialog.popup(Rect2i(root.position + Vector2i(150, 300), Vector2i(260, 120)))
+	await pause(1.5)
+	var ids := DisplayServer.get_window_list()
+	check("windows", ids.size() == 3 and tool.get_window_id() > 0 and dialog.get_window_id() > 0,
+		"list %s tool %d dialog %d" % [ids, tool.get_window_id(), dialog.get_window_id()])
+	var tool_place := DisplayServer.window_get_position(tool.get_window_id())
+	check("window place", tool_place.distance_to(tool.position) <= 2, "tool at %s" % tool_place)
+	ask("count-windows")
+	var counted_text: String = await wait_answer("windows")
+	var counted := int(counted_text)
+	check("haiku windows", counted >= 3, "hey counts %d" % counted)
+	ask("shot e1-windows")
+	await pause(1.0)
+	dialog.hide()
+	tool.hide()
+	await frames(5)
+
+	# 2. A popup menu: its own borderless window that never takes the focus.
+	var menu := PopupMenu.new()
+	menu.add_item("First", 1)
+	menu.add_item("Second", 2)
+	add_child(menu)
+	menu.popup(Rect2i(root.position + Vector2i(40, 40), Vector2i(160, 0)))
+	await pause(1.0)
+	check("popup window", menu.get_window_id() > 0 and DisplayServer.window_get_active_popup() == menu.get_window_id(),
+		"id %d active popup %d" % [menu.get_window_id(), DisplayServer.window_get_active_popup()])
+	check("popup no focus", root.has_focus() or DisplayServer.window_is_focused(DisplayServer.MAIN_WINDOW_ID),
+		"main focused %s" % DisplayServer.window_is_focused(DisplayServer.MAIN_WINDOW_ID))
+	ask("shot e1-popup")
+	# Keys reach the popup although the main window has the focus.
+	var picked := [-1]
+	menu.id_pressed.connect(func(id): picked[0] = id)
+	ask("key down")
+	await pause(0.5)
+	ask("key down")
+	await pause(0.5)
+	ask("key ret")
+	await pause(1.0)
+	check("popup keys", picked[0] == 2 and not menu.visible, "picked %d visible %s" % [picked[0], menu.visible])
+
+	# A click outside the popup closes it.
+	menu.popup(Rect2i(root.position + Vector2i(40, 40), Vector2i(160, 0)))
+	await pause(1.0)
+	var outside := root.position + Vector2i(600, 500)
+	ask("move %d %d %d %d" % [outside.x, outside.y, screen.x, screen.y])
+	await pause(0.5)
+	ask("button left")
+	await pause(1.0)
+	check("popup click outside", not menu.visible, "visible %s" % menu.visible)
+
+	tool.queue_free()
+	dialog.queue_free()
+	menu.queue_free()
+	await frames(10)
+	ids = DisplayServer.get_window_list()
+	check("windows closed", ids.size() == 1, "list %s" % [ids])
+
+	# 3. Light or dark, the accent colour.
+	var base := DisplayServer.get_base_color()
+	check("theme", DisplayServer.is_dark_mode_supported() and base.a > 0.0,
+		"dark %s base %s accent %s" % [DisplayServer.is_dark_mode(), base.to_html(false), DisplayServer.get_accent_color().to_html(false)])
+
+	# 4. System fonts.
+	var fonts := OS.get_system_fonts()
+	var sans := OS.get_system_font_path("sans-serif")
+	var bold := OS.get_system_font_path("Noto Sans", 700)
+	check("fonts", fonts.size() > 0 and FileAccess.file_exists(sans) and bold != sans and FileAccess.file_exists(bold),
+		"%d families, sans %s bold %s" % [fonts.size(), sans, bold])
+
+	# 5. The Trash: run-e1.sh checks that `trash --list` shows the file.
+	var junk := OS.get_user_data_dir().path_join("e1-trash-me.txt")
+	var file := FileAccess.open(junk, FileAccess.WRITE)
+	file.store_string("E1")
+	file.close()
+	var err := OS.move_to_trash(junk)
+	check("trash", err == OK and not FileAccess.file_exists(junk), "error %d" % err)
+	ask("trash-has e1-trash-me.txt")
+	var in_trash: String = await wait_answer("trash")
+	check("trash list", in_trash == "yes", in_trash)
+
+	# 6. shell_open on a folder: Tracker opens a window on it.
+	var folder := OS.get_user_data_dir()
+	err = OS.shell_open("file://" + folder.uri_file_encode())
+	check("shell open", err == OK, "error %d" % err)
+	ask("tracker-has " + folder.get_file())
+	var in_tracker: String = await wait_answer("tracker")
+	check("tracker window", in_tracker == "yes", "%s %s" % [in_tracker, folder])
+
+	say("done %s" % ("failed" if _failed else "ok"))
+	get_tree().quit(1 if _failed else 0)

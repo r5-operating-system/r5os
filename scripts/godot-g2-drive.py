@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Answer the Godot G2 test's "ask" lines from the host (distro/godot/test/g2).
 
-Usage: godot-g2-drive.py <serial-log> <qmp-socket> [<shot-dir>]
+Usage: godot-g2-drive.py <serial-log> <qmp-socket> [<shot-dir> [<tag>]]
 
 QEMU must run with "-serial file:<serial-log>", "-qmp unix:<qmp-socket>,
 server,nowait" and a usb-tablet (absolute pointer). The guest runs
@@ -17,6 +17,9 @@ the serial log is done here, in order:
   wheel up|down     one step of the wheel
   shot NAME         screendump to <shot-dir>/NAME.png
   done              stop
+The tag (default godot-g2) picks the lines: the E1 test uses godot-e1
+(distro/godot/test/e1/run-e1.sh). Verbs this script does not know are left
+to the guest.
 The other verbs (clip-read, clip-write, ime-*) are run-g2.sh's own. Uses the
 Qmp class of scripts/qemu-aomi.py (a Unix socket: run it in WSL, next to
 QEMU); does not start or stop QEMU.
@@ -88,6 +91,7 @@ def main():
         return 2
     serial, socket_path = sys.argv[1], sys.argv[2]
     shots = os.path.abspath(sys.argv[3]) if len(sys.argv) > 3 else os.getcwd()
+    ask = (sys.argv[4] if len(sys.argv) > 4 else "godot-g2") + ": ask "
     os.makedirs(shots, exist_ok=True)
     module = _qemu_aomi()
     qmp = module.Qmp(socket_path)
@@ -98,12 +102,12 @@ def main():
         try:
             with open(serial, errors="replace") as handle:
                 lines = [line.strip() for line in handle
-                         if "godot-g2: ask " in line]
+                         if ask in line]
         except OSError:
             lines = []
         for line in lines[seen:]:
             seen += 1
-            words = line[line.index("godot-g2: ask ") + 14:].split()
+            words = line[line.index(ask) + len(ask):].split()
             if not words:
                 continue
             if words[0] == "done":
