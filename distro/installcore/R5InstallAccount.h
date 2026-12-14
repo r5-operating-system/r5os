@@ -84,4 +84,18 @@ void	r5_install_reset_recovery_accounts(R5Lines& passwd, R5Lines& group,
 			R5Lines& shadow);
 
 
+
+/*!	libr5admin's r5_admin_suggest_login_name(): the first word of
+	\a realName in lowercase ASCII letters and digits, at most 24
+	characters, for the Username field. Returns false when nothing is left.
+*/
+bool	r5_install_suggest_login_name(const char* realName, char* name,
+			size_t size);
+
+
+/*!	libr5ui's BPasswordStrengthBar::StrengthOf(): 0 for an empty password,
+	1 under 8 characters, then 2 to 4 by length and kinds of characters.
+*/
+int		r5_install_password_strength(const char* password);
+
 #endif	// _R5_INSTALL_ACCOUNT_H

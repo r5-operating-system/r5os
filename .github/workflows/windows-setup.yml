@@ -103,6 +103,15 @@ jobs:
             $size = (Get-Item "screens\$screen.png").Length
             Write-Output "$screen.png $size bytes"
           }
+          # The tools inside R5Setup.exe answer as the tools themselves.
+          $p = Start-Process -FilePath build\R5Setup.exe -Wait -PassThru `
+            -ArgumentList "--tool", "locale" -RedirectStandardOutput tool.txt
+          $inside = (Get-Content tool.txt) -join "`n"
+          $alone = (& build\r5-locale.exe) -join "`n"
+          Write-Output $inside
+          if ($p.ExitCode -ne 0 -or $inside -ne $alone -or $inside -eq "") {
+            throw "R5Setup.exe --tool locale differs from r5-locale.exe"
+          }
 
       - uses: actions/upload-artifact@v4
         if: always()

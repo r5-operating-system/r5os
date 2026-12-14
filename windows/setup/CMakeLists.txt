@@ -225,14 +225,51 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/R5Setup.ico
 	DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/make_icon.py ${ICON_PNGS})
 set_source_files_properties(app/R5Setup.rc PROPERTIES OBJECT_DEPENDS
 	"${CMAKE_CURRENT_BINARY_DIR}/R5Setup.ico;${CMAKE_CURRENT_SOURCE_DIR}/app/R5Setup.manifest")
+
+# The tools again, each with its main() renamed, for R5Setup.exe --tool
+# (app/Tools.cpp). Each tool keeps its types file-local, so they do not
+# meet in the one program.
+add_library(tool_bfs_copy OBJECT bfs/r5_bfs_copy.cpp bfs/bfs_check.cpp)
+target_include_directories(tool_bfs_copy PRIVATE ${HAIKU_INCLUDES})
+target_compile_options(tool_bfs_copy PRIVATE -idirafter ${INSTALLCORE})
+target_compile_definitions(tool_bfs_copy PRIVATE ${HAIKU_DEFINES}
+	main=r5_bfs_copy_main)
+target_compile_options(tool_bfs_copy PRIVATE ${HAIKU_OPTIONS})
+
+set(TOOL_INCLUDES storage boot ${INSTALLCORE})
+foreach(tool room start locale check state)
+	if(tool STREQUAL "room")
+		set(source storage/r5_room.cpp)
+	elseif(tool STREQUAL "start")
+		set(source boot/r5_start.cpp)
+	elseif(tool STREQUAL "locale")
+		set(source locale/r5_locale.cpp)
+	elseif(tool STREQUAL "check")
+		set(source check/r5_check.cpp)
+	else()
+		set(source state/r5_state.cpp)
+	endif()
+	add_library(tool_${tool} OBJECT ${source})
+	target_include_directories(tool_${tool} PRIVATE ${TOOL_INCLUDES})
+	target_compile_definitions(tool_${tool} PRIVATE main=r5_${tool}_main)
+	target_compile_options(tool_${tool} PRIVATE -Wall)
+endforeach()
+
 add_executable(R5Setup WIN32 app/main.cpp app/SetupWindow.cpp
-	app/Painter.cpp app/R5Setup.rc)
+	app/Painter.cpp app/Tools.cpp app/R5Setup.rc
+	storage/StorageSession.cpp storage/RoomSpace.cpp boot/Firmware.cpp
+	state/SetupState.cpp state/UninstallEntry.cpp
+	$<TARGET_OBJECTS:tool_bfs_copy> $<TARGET_OBJECTS:tool_room>
+	$<TARGET_OBJECTS:tool_start> $<TARGET_OBJECTS:tool_locale>
+	$<TARGET_OBJECTS:tool_check> $<TARGET_OBJECTS:tool_state>)
 # windres finds the icon, the manifest and the PNGs through these folders.
-target_include_directories(R5Setup PRIVATE app ${CMAKE_CURRENT_BINARY_DIR}
-	${BRAND_KIT})
-target_compile_definitions(R5Setup PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00
+target_include_directories(R5Setup PRIVATE app storage boot state
+	${INSTALLCORE} ${CMAKE_CURRENT_BINARY_DIR} ${BRAND_KIT})
+target_compile_definitions(R5Setup PRIVATE _WIN32_WINNT=0x0A00
 	WINVER=0x0A00)
 target_compile_options(R5Setup PRIVATE -Wall -municode)
 target_link_options(R5Setup PRIVATE -municode)
-target_link_libraries(R5Setup PRIVATE d2d1 dwrite windowscodecs dwmapi
-	ole32 oleaut32 uuid shell32 user32 gdi32 -static)
+target_link_libraries(R5Setup PRIVATE r5_installcore
+	-Wl,--start-group fs_shell_bfs r5_win_host -Wl,--end-group
+	d2d1 dwrite windowscodecs dwmapi wbemuuid ole32 oleaut32 uuid shell32
+	advapi32 bcrypt user32 gdi32 -static)
