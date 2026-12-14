@@ -297,6 +297,12 @@ The files are Haiku's (MIT, and NewOS where the file says so), the FreeBSD msdos
 
 The snippets are MIT, like the files. `scripts/apply-kernel-bugs.py` copies the files (`install_airos_storage()` for the ones that are new in `distro/`).
 
+### Page writer runs and cached read copy, from air/OS
+
+Location: `distro/kernel/src/system/kernel/vm/vm_page_writer.cpp` and `distro/kernel/src/system/kernel/cache/file_cache.cpp`.
+
+The files are Haiku's (MIT). Copyright the authors named in each file; the headers stay. The changes are the page writer and cached read copy parts of air/OS (airos-works/haiku) commit `efe7568` by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commit that names it with `Ported-from:`. Where the page writer snippets also hold R5's merge with Haiku's quota code, they name 2026 R5 Operating System Contributors too. The snippets are MIT, like the files. `scripts/apply-kernel-bugs.py` copies the files.
+
 ### Time conversion, from air/OS
 
 Location: `distro/rest/headers/private/` (`libroot/libroot_private.h`, `libroot/locale/ICUTimeConversion.h`, `system/real_time_data.h`), `distro/rest/src/system/kernel/real_time_clock.cpp`, `distro/rest/src/system/libroot/` (`add-ons/icu/ICUTimeConversion.cpp`, `os/time.cpp`, `posix/time/localtime.cpp`, `stubbed/libroot_stubs.c`, `stubbed/libroot_stubs_legacy.c`).
@@ -449,6 +455,12 @@ The files are Haiku's, MIT. Copyright the Haiku authors named in each file; the 
 Location: `distro/rest/src/libs/compat/openbsd_wlan/net80211/ieee80211_haiku.cpp` and `ieee80211_input.c`; `distro/network/netapi/NetworkDevice.cpp`; `distro/rest/src/add-ons/kernel/drivers/network/ether/rtl8125/dev/pci/if_rge.c`; `distro/kernel/src/add-ons/kernel/drivers/network/ether/virtio/virtio_net.cpp`; `distro/rest/src/add-ons/kernel/network/stack/net_socket.cpp`; `distro/rest/src/servers/net/DHCPClient.cpp`.
 
 `ieee80211_haiku.cpp`, `NetworkDevice.cpp`, `virtio_net.cpp`, `net_socket.cpp` and `DHCPClient.cpp` are Haiku's (MIT). `ieee80211_input.c` is OpenBSD's net80211 and `if_rge.c` OpenBSD's RTL8125 driver, both ISC under their own headers. Copyright the authors named in each file; the headers stay. The changes are air/OS (airos-works/haiku) commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commits that name them with `Ported-from:`: Wi-Fi `a071f23`, `cf957fa`, `37f5314`, `d4e48a1`, `54db0e0`, and the join request's minimum length from `61b7642d`; Ethernet `6122e2d`, `25d0b57` (merged with RenkuOS's receive length check by Janos Szenfner, both copyrights on that snippet); network stack and DHCP `c8cec8d`, `d56e13c` (in part). The snippets are MIT. `scripts/apply-rest-native.py` copies the `distro/rest` files; `scripts/apply-kernel-bugs.py` copies `virtio_net.cpp`.
+
+### TCP and stack fixes from air/OS
+
+Location: `distro/rest/src/add-ons/kernel/network/` (`protocols/tcp/` `TCPEndpoint.cpp`, `TCPEndpoint.h`, `EndpointManager.cpp`, `EndpointManager.h`, `BufferQueue.cpp`, `BufferQueue.h`, `tcp.cpp`, `tcp.h`; `protocols/ipv4/ipv4.cpp`, `protocols/ipv6/ipv6.cpp`, `protocols/udp/udp.cpp`; `stack/` `datalink.cpp`, `interfaces.cpp`, `interfaces.h`, `link.cpp`, `routes.cpp`, `stack.cpp`, `utility.h`), `distro/kernel/src/add-ons/kernel/network/stack/utility.cpp`, `distro/rest/headers/private/net/` (`NetSecret.h`, `ProtocolUtilities.h`, `net_stack.h`, `net_stat.h`), `distro/rest/headers/posix/netinet/tcp.h`, `distro/rest/src/bin/network/netstat/netstat.cpp`.
+
+The files are Haiku's (MIT). Copyright the authors named in each file; the headers stay. `NetSecret.h` is a new air/OS file, copyright 2026 Haiku, Inc., MIT, with its header as written (`NetSecret.h.license` says so). The changes are air/OS (airos-works/haiku) commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commit that names them with `Ported-from:`: `86c715c`, `9fef06f`, `b300981`, `f02f5d1`, `4c7aadb`, `085f54a`, `8534766`, `99b606f`, `128b0c8`, `6ae22d4`, `d4f4ec1`. The whole-range check in the statistics syscall is copyright 2026 R5 Operating System Contributors. The snippets are MIT, like the files. `scripts/apply-rest-native.py` and `scripts/apply-kernel-bugs.py` copy the files.
 
 ### Game controllers
 
