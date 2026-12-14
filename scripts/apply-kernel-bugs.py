@@ -1031,6 +1031,45 @@ def install_renku_driver_fixes() -> None:
             "RenkuOS driver fixes")
 
 
+def install_hotkeys() -> None:
+    """Keys the firmware reports instead of the keyboard (air/OS group 6,
+    docs/design/AIROS-G6-KEYS.md): acpi_video in drivers/display (ported
+    from air/OS), acpi_thinkpad in drivers/power, and the HP part of the wmi
+    driver, with the shared r5_hotkeys.h. The package lines are in
+    distro/desktop/build/jam/packages/Haiku."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    for folder in ("src/add-ons/kernel/drivers/display/acpi_video",
+            "src/add-ons/kernel/drivers/power/acpi_thinkpad"):
+        (HAIKU / folder).mkdir(exist_ok=True)
+    for relative in (
+        "headers/private/drivers/r5_hotkeys.h",
+        "headers/private/drivers/r5_keyboard_light.h",
+        "src/add-ons/kernel/drivers/display/acpi_video/Jamfile",
+        "src/add-ons/kernel/drivers/display/acpi_video/acpi_video.cpp",
+        "src/add-ons/kernel/drivers/power/acpi_thinkpad/Jamfile",
+        "src/add-ons/kernel/drivers/power/acpi_thinkpad/acpi_thinkpad.cpp",
+        "src/add-ons/kernel/drivers/wmi/Jamfile",
+        "src/add-ons/kernel/drivers/wmi/WMIACPI.cpp",
+        "src/add-ons/kernel/drivers/wmi/WMIHP.cpp",
+        "src/add-ons/kernel/drivers/wmi/WMIPrivate.h",
+    ):
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "hotkeys")
+    for jam, anchor, line in (
+        (HAIKU / "src/add-ons/kernel/drivers/display/Jamfile",
+            "#Depends display_adapter : acpi ;\n",
+            "SubInclude HAIKU_TOP src add-ons kernel drivers display "
+                "acpi_video ;\n"),
+        (HAIKU / "src/add-ons/kernel/drivers/power/Jamfile",
+            "SubInclude HAIKU_TOP src add-ons kernel drivers power acpi_lid ;\n",
+            "SubInclude HAIKU_TOP src add-ons kernel drivers power "
+                "acpi_thinkpad ;\n"),
+    ):
+        insert_once(jam, anchor, anchor + line, line, "hotkeys jam")
+        if jam.read_text(encoding="utf-8").count(line) != 1:
+            raise SystemExit(f"{jam}: hotkeys SubInclude is not there exactly once")
+
+
 def main() -> int:
     install_smp_boot()
     install_kernel_sources()
@@ -1052,6 +1091,7 @@ def main() -> int:
     install_futex_test()
     install_airos_kernel()
     install_renku_driver_fixes()
+    install_hotkeys()
     # i2c_hid (RenkuOS b37a078925) and x86_acpi_cstates (air/OS 2c48d1ae0)
     # are listed in the native build/jam/packages/Haiku in distro/desktop.
     return 0
