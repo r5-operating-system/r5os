@@ -1340,12 +1340,43 @@ def mask_comments_and_strings(text: str) -> str:
 
 
 RETURN_TYPE_RE = re.compile(r"^(?!\s*return\b)[\w:<>,\s]*[\w>][*&\s]*[*&]$")
+BLOCK_NOT_FUNCTION_RE = re.compile(r"(\bextern\s+\"_*\"|\bnamespace\b[\w\s:]*)$")
 
 
-def haiku_style_findings(text: str, added: set[int]) -> list[tuple[int, str]]:
+def closes_function(masked: str, brace: int) -> bool:
+	"""Whether the "}" at masked[brace] can end a function body.
+
+	A "}" with more on its line ("} name;" of a typedef, "};", "} // x")
+	does not, and neither does the "}" of an extern "C" or namespace block.
+	"""
+	end = masked.find("\n", brace)
+	end = len(masked) if end < 0 else end
+	if masked[brace + 1:end].strip():
+		return False
+	depth = 0
+	for k in range(brace, -1, -1):
+		ch = masked[k]
+		if ch == "}":
+			depth += 1
+		elif ch == "{":
+			depth -= 1
+			if depth == 0:
+				start = masked.rfind("\n", 0, k) + 1
+				head = masked[start:k].rstrip()
+				if not head:
+					# "{" on its own line: the header is the line above.
+					prev = masked.rfind("\n", 0, max(start - 1, 0)) + 1
+					head = masked[prev:max(start - 1, 0)].rstrip()
+				return not BLOCK_NOT_FUNCTION_RE.search(head)
+	return True
+
+
+def haiku_style_findings(text: str, added: set[int],
+		crlf_ok: bool = False) -> list[tuple[int, str]]:
 	"""Haiku checkstyle matches that start on an added line.
 
-	The rules run on the text with comments and strings hidden.
+	The rules run on the text with comments and strings hidden. With
+	crlf_ok (the file was CRLF already) a CR is not reported.
 	"""
 	found = set()
 	masked = mask_comments_and_strings(text)
@@ -1354,12 +1385,19 @@ def haiku_style_findings(text: str, added: set[int]) -> list[tuple[int, str]]:
 			line = text.count("\n", 0, match.start()) + 1
 			if line not in added:
 				continue
+			if name == "Windows Line Ending" and crlf_ok:
+				continue
+			if name == "Missing space after control statement" \
+					and match.start() > 0 \
+					and re.match(r"\w", masked[match.start() - 1]):
+				# "intel_gpu_switch(" is a call, not "switch (".
+				continue
 			if name.startswith("Lines between functions <"):
-				# The rule also fires on the "};" of a struct or class
-				# (between "}" and ";") and on a comment right after a
-				# function, such as an SPDX-SnippetEnd: not a function.
+				# A comment right after a function, such as an
+				# SPDX-SnippetEnd, is not the next function.
 				after = text[match.end():match.end() + 2]
-				if after.startswith(";") or after in ("//", "/*"):
+				if after in ("//", "/*") \
+						or not closes_function(masked, match.start() - 1):
 					continue
 			if name == "Operator at line end" and match.group() in ("*", "&"):
 				# A return type on its own line ("BView*", "const BString&")
@@ -1545,7 +1583,10 @@ def check(base: str, head: str, labels: set[str],
 				added = set(added_lines(origin_spec, head_spec))
 			else:
 				added = set(range(1, len(lines) + 1))
-			for number, message in haiku_style_findings(decode(data), added):
+			base = blobs.get(merge_base, origin) if origin else None
+			crlf_ok = base is not None and b"\r" in base
+			for number, message in haiku_style_findings(decode(data), added,
+					crlf_ok):
 				report.add("FAIL", "haiku-style", path, number, message)
 			spaced = [n for n in sorted(added)
 				if n <= len(lines) and space_indented(lines[n - 1])]
