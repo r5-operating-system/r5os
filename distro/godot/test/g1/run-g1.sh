@@ -7,10 +7,13 @@
 # also goes to /dev/dprintf, so the host sees it in the serial log.
 #   GODOT  the template (default: godot.r5.template_debug.x86_64 next to this folder)
 #   OUT    where frames and logs go (default: $TMPDIR/godot-g1)
+#   GODOT_ARGS  more arguments for the windowed runs, e.g. the OpenGL renderer
+#          (step G5: --rendering-method gl_compatibility --rendering-driver opengl3)
 # The frames (g1_2d*.png, g1_3d*.png) stay in OUT for a look by eye.
 HERE="$(cd "$(dirname "$0")" && pwd)"
 GODOT="${GODOT:-$HERE/../godot.r5.template_debug.x86_64}"
 OUT="${OUT:-${TMPDIR:-/tmp}/godot-g1}"
+GODOT_ARGS="${GODOT_ARGS:-}"
 say() { echo "$1"; echo "$1" > /dev/dprintf; }
 pass() {
 	# The godot-g1 lines of a log, to the screen and the serial log.
@@ -31,7 +34,7 @@ say "godot-g1: version $("$GODOT" --headless --version 2>&1 | tail -1)"
 for kind in 2d 3d; do
 	points=""
 	[ "$kind" = 3d ] && points="--points $OUT/g1_3d.json"
-	"$GODOT" --path "$HERE" --script "res://g1_$kind.gd" \
+	"$GODOT" $GODOT_ARGS --path "$HERE" --script "res://g1_$kind.gd" \
 		--write-movie "$OUT/g1_$kind.png" --fixed-fps 30 --quit-after 30 \
 		-- $points >"$OUT/$kind.log" 2>&1
 	code=$?
@@ -52,7 +55,7 @@ done
 
 # 2. The window: the game's own calls first, then from outside with hey,
 # the way the Deskbar and the window's buttons do it.
-"$GODOT" --path "$HERE" --script res://g1_window.gd >"$OUT/window.log" 2>&1 &
+"$GODOT" $GODOT_ARGS --path "$HERE" --script res://g1_window.gd >"$OUT/window.log" 2>&1 &
 team=$!
 say "godot-g1: window team $team"
 n=0

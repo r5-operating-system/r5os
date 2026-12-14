@@ -77,9 +77,10 @@ func _initialize() -> void:
 	root.add_child(Spinner.new())
 	_screen_origin = DisplayServer.screen_get_position()
 	_screen_size = DisplayServer.screen_get_size()
-	print("godot-g1: window start screens %d screen %s at %s dpi %d refresh %.1f title %s" % [
+	print("godot-g1: window start screens %d screen %s at %s dpi %d refresh %.1f title %s driver %s" % [
 		DisplayServer.get_screen_count(), _screen_size, _screen_origin,
-		DisplayServer.screen_get_dpi(), DisplayServer.screen_get_refresh_rate(), root.title])
+		DisplayServer.screen_get_dpi(), DisplayServer.screen_get_refresh_rate(), root.title,
+		RenderingServer.get_current_rendering_driver_name()])
 
 
 func _state() -> String:
