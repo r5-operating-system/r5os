@@ -1,0 +1,21 @@
+; SPDX-License-Identifier: MIT
+; SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+; Step G5 test project (docs/design/GODOT.md). run-g5.sh runs it with each
+; renderer from the command line; the project's own choice is Compatibility.
+
+config_version=5
+
+[application]
+
+config/name="R5 Godot G5 test"
+run/flush_stdout_on_print=true
+run/flush_stdout_on_print.debug=true
+
+[display]
+
+window/size/viewport_width=640
+window/size/viewport_height=360
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"

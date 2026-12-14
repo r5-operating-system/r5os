@@ -6,7 +6,7 @@
 # out folder into the home, then run this script from a Terminal on the
 # desktop. Every "godot-e1:" line also goes to /dev/dprintf, so the host
 # sees it in the serial log. On the host, in WSL next to QEMU:
-#   scripts/godot-g2-drive.py <serial-log> <qmp-socket> <shot-folder> godot-e1
+#   scripts/godot-g2-drive.py --prefix godot-e1 <serial-log> <qmp-socket> <shot-folder>
 # does the pointer, the keys and the screendumps; this script answers the
 # rest (hey, trash, Tracker).
 #   EDITOR    the editor (default: godot.r5.editor.x86_64 next to this folder)
