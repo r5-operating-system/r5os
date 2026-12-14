@@ -31,6 +31,7 @@
 #include <vector>
 
 #include <Drivers.h>
+#include <driver_settings.h>
 #include <Message.h>
 #include <Messenger.h>
 #include <String.h>
@@ -369,6 +370,45 @@ read_entry(const SensorEntry& entry, r5_sensor_info* info)
 }
 
 
+/*!	Whether the GPU draws the desktop. X1 boot 54: ANV drew it, but Intel
+	is not release-supported, so R5_GPU_CAP_AVAILABLE was not set and
+	Information said "Drawn by the processor". app_server draws on a GPU
+	that renders (R5_GPU_CAP_RENDER) when it passed its checks, or when its
+	driver's settings name "gpu_compositor true" (gpu_available() in
+	Compositor.cpp); the same rule here. node is the sensor node,
+	/dev/sensors/gpu/<driver>/<n>; the driver's settings file has the
+	driver's name.
+*/
+static bool
+gpu_draws(uint32 capabilities, const BString& node)
+{
+	if ((capabilities & R5_GPU_CAP_LOST) != 0
+		|| (capabilities & R5_GPU_CAP_RENDER) == 0)
+		return false;
+	if ((capabilities & R5_GPU_CAP_AVAILABLE) != 0)
+		return true;
+	static const char* kPrefix = "/dev/sensors/gpu/";
+	BString driver = node;
+	if (!driver.StartsWith(kPrefix))
+		return false;
+	driver.Remove(0, strlen(kPrefix));
+	int32 slash = driver.FindFirst('/');
+	if (slash <= 0)
+		return false;
+	driver.Truncate(slash);
+	void* handle = load_driver_settings(driver.String());
+	if (handle == NULL)
+		return false;
+	// named and true, as GPUNode::NamedTrue()
+	bool named = get_driver_parameter(handle, "gpu_compositor", NULL, "")
+		!= NULL;
+	bool value = named
+		&& get_driver_boolean_parameter(handle, "gpu_compositor", false, true);
+	unload_driver_settings(handle);
+	return value;
+}
+
+
 static status_t
 gpu_activity(int fd, int32 gpu, const BString& node,
 	r5_gpu_activity_info* info)
@@ -381,8 +421,7 @@ gpu_activity(int fd, int32 gpu, const BString& node,
 		return errno != 0 ? errno : B_ERROR;
 	memset(info, 0, sizeof(*info));
 	info->gpu = gpu;
-	if ((activity.capabilities & R5_GPU_CAP_AVAILABLE) != 0
-		&& (activity.capabilities & R5_GPU_CAP_LOST) == 0)
+	if (gpu_draws(activity.capabilities, node))
 		info->flags |= B_GPU_ACCELERATED;
 	info->vendor = activity.vendor;
 	info->device = activity.device;

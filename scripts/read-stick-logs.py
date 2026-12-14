@@ -397,6 +397,12 @@ def copy_logs(bfs, dest, list_root):
         written[name] = path
         print("copied %s (%u bytes) from %s" % (name, len(data), path))
     copy_m10(bfs, dest)
+    # X1 boot 54: the slow pipelines app_server wrote (gpu_debug) for
+    # scripts/anv-replay-wsl.sh, and gpu-profile's profile (boot-next i7p)
+    total = copy_tree(bfs, "system/var/log/r5-gpu", dest / "r5-gpu")
+    if total:
+        print("copied %u files from /boot/system/var/log/r5-gpu into %s"
+              % (total, dest / "r5-gpu"))
     # Screenshots the owner took on the stick (Haiku saves them in ~): the
     # old home and every home under home/users (home layout, 9 Dec 2026).
     homes = ["home"]

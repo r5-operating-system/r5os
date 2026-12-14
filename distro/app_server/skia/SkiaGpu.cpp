@@ -48,6 +48,7 @@
 #include "src/gpu/vk/vulkanmemoryallocator/VulkanMemoryAllocatorPriv.h"
 
 #include "GPUNode.h"
+#include "PipelineDump.h"
 #include "SkiaPainter.h"
 
 
@@ -250,6 +251,9 @@ profiled_create_graphics_pipelines(VkDevice device,
 			createInfoCount, stages,
 			pipelineCache != VK_NULL_HANDLE ? "yes" : "no", probe,
 			atomic_get64(&sCpuProbeFirst));
+		// X1 boot 54: the pipeline itself, to compile it again on Linux
+		PipelineDump::Write(createInfoCount, pCreateInfos, took, cpu,
+			after.kernel_time - before.kernel_time);
 		if (feedback && (total.flags
 				& VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT) != 0) {
 			// the driver's own clock: the whole pipeline, whether a cache
@@ -329,6 +333,8 @@ get_proc(const char* name, VkInstance instance, VkDevice device)
 	PFN_vkVoidFunction function = sGetDeviceProc(device, name);
 	if (function == NULL)
 		return NULL;
+	// X1 boot 54: with gpu_debug, what a slow pipeline was made of
+	function = PipelineDump::Wrap(name, function);
 	if (strcmp(name, "vkQueueSubmit") == 0) {
 		sQueueSubmit = (PFN_vkQueueSubmit)function;
 		return (PFN_vkVoidFunction)locked_queue_submit;
@@ -1233,6 +1239,8 @@ SkiaGpu::Create(const skia_vulkan_device& device, bool forceFail,
 		? (const VkPhysicalDeviceFeatures2*)device.deviceFeatures2
 		: &backend->features;
 	context.fGetProc = get_proc;
+	PipelineDump::SetDevice(properties, device.deviceExtensionCount,
+		(const char* const*)device.deviceExtensions, context.fDeviceFeatures2);
 	// every window records on its own thread (part 2)
 	context.fMemoryAllocator = skgpu::VulkanMemoryAllocators::Make(context,
 		static_cast<skgpu::ThreadSafe>(true));
@@ -1363,12 +1371,17 @@ SkiaGpu::Create(const skia_vulkan_device& device, bool forceFail,
 
 static SkiaGpu* sCurrent = NULL;
 static int64 sProfile[SkiaGpu::kProfileCount];
+// X1 boot 54: the same counts, never reset. TakeProfile() clears sProfile
+// every 10 s, and the warm-up's difference of two reads across such a
+// clear was negative ("snap -11768 ms").
+static int64 sProfileTotal[SkiaGpu::kProfileCount];
 
 
 /*static*/ void
 SkiaGpu::SetDebug(bool debug)
 {
 	sDebugProfile = debug;
+	PipelineDump::SetEnabled(debug);
 }
 
 
@@ -1382,8 +1395,10 @@ SkiaGpu::Debug()
 /*static*/ void
 SkiaGpu::Profile(int which, int64 value)
 {
-	if (which >= 0 && which < kProfileCount)
+	if (which >= 0 && which < kProfileCount) {
 		atomic_add64(&sProfile[which], value);
+		atomic_add64(&sProfileTotal[which], value);
+	}
 }
 
 
@@ -1403,7 +1418,7 @@ SkiaGpu::TakeProfile(int64 values[kProfileCount])
 SkiaGpu::PeekProfile(int64 values[kProfileCount])
 {
 	for (int i = 0; i < kProfileCount; i++)
-		values[i] = atomic_get64(&sProfile[i]);
+		values[i] = atomic_get64(&sProfileTotal[i]);
 }
 
 

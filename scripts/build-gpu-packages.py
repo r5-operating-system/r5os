@@ -47,9 +47,14 @@ def drop_build_path(path):
     path.write_bytes(data)
 
 
-def ship(src, dest):
+def ship(src, dest, symbols=False):
+    """symbols keeps the symbol table (only the debug sections go): Haiku's
+    profile and Debugger read function names from the file, and without it
+    a stripped driver shows only its few exported calls. X1 boot 54: ANV,
+    about 1.1 MB more (27.4 MB stripped, 28.6 MB with symbols)."""
     shutil.copy2(src, dest)
-    subprocess.check_call([str(STRIP), "--strip-unneeded", str(dest)])
+    strip = "--strip-debug" if symbols else "--strip-unneeded"
+    subprocess.check_call([str(STRIP), strip, str(dest)])
     drop_build_path(dest)
 
 
@@ -153,7 +158,8 @@ def anv():
     icd = root / "add-ons/vulkan/icd.d"
     lib.mkdir(parents=True)
     icd.mkdir(parents=True)
-    ship(RADV / "src/intel/vulkan/libvulkan_intel.so", lib / "libvulkan_intel.so")
+    ship(RADV / "src/intel/vulkan/libvulkan_intel.so", lib / "libvulkan_intel.so",
+        symbols=True)
     (icd / "intel_icd.json").write_text(
         "{\n"
         '\t"file_format_version": "1.0.0",\n'

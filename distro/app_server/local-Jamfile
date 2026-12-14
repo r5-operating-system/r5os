@@ -33,7 +33,7 @@ Includes [ FGristFiles Compositor.cpp CompositorVulkan.cpp
 # M11: the compositor loads Vulkan at run time (VK_NO_PROTOTYPES). The
 # headers are the R5 Vulkan headers on the build host, as for r5-wsi-test.
 ObjectC++Flags Compositor.cpp CompositorVulkan.cpp CompositorEffects.cpp
-	CompositorAnimations.cpp CompositorShare.cpp :
+	CompositorAnimations.cpp CompositorShare.cpp PipelineDump.cpp :
 	-O3
 	-I$(HOME)/r5os/mesa-build/vulkan-headers-r5/install/include
 	;
@@ -83,4 +83,5 @@ StaticLibrary libaslocal.a :
 	DrawCompare.cpp
 	SkiaOffscreen.cpp
 	SkiaRasterBlend.cpp
+	PipelineDump.cpp
 ;

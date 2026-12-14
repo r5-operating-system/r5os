@@ -56,6 +56,7 @@
 
 #include <SensorRoster.h>
 #include <StringForSize.h>
+#include <driver_settings.h>
 #include <r5_gpu.h>
 #include <r5_gpu_node.h>
 #include <system/r5_os_version.h>
@@ -359,8 +360,9 @@ graphics_accelerated_render_node()
 	// The render node of any vendor, by the rule every R5 GPU program uses
 	// (r5_gpu_node.h): radeon_hd first, then the first other driver.
 	char node[B_PATH_NAME_LENGTH];
+	char driver[64];
 	int fd = -1;
-	if (r5_gpu_render_node(node, sizeof(node), NULL, 0) == 0)
+	if (r5_gpu_render_node(node, sizeof(node), driver, sizeof(driver)) == 0)
 		fd = open(node, O_RDWR);
 	if (fd < 0)
 		return false;
@@ -370,8 +372,24 @@ graphics_accelerated_render_node()
 	info.version = 1;
 	bool ok = ioctl(fd, R5_GPU_GET_INFO, &info, sizeof(info)) == 0;
 	close(fd);
-	return ok && (info.capabilities & R5_GPU_CAP_AVAILABLE) != 0
-		&& (info.capabilities & R5_GPU_CAP_LOST) == 0;
+	if (!ok || (info.capabilities & R5_GPU_CAP_LOST) != 0
+		|| (info.capabilities & R5_GPU_CAP_RENDER) == 0)
+		return false;
+	if ((info.capabilities & R5_GPU_CAP_AVAILABLE) != 0)
+		return true;
+	// X1 boot 54: a GPU that is not release-supported draws the desktop
+	// when its driver's settings name "gpu_compositor true", as app_server
+	// decides (gpu_available() in Compositor.cpp, and the Power Kit's
+	// B_GPU_ACCELERATED)
+	void* handle = load_driver_settings(driver);
+	if (handle == NULL)
+		return false;
+	bool named = get_driver_parameter(handle, "gpu_compositor", NULL, "")
+		!= NULL;
+	bool value = named
+		&& get_driver_boolean_parameter(handle, "gpu_compositor", false, true);
+	unload_driver_settings(handle);
+	return value;
 }
 
 

@@ -112,6 +112,7 @@ SCRIPTS = {
     "m12-measure": "distro/graphics/boot/m12-measure",
     "m12-scenario": "distro/graphics/boot/m12-scenario",
     "m13-measure": "distro/graphics/boot/m13-measure",
+    "gpu-profile": "distro/graphics/boot/gpu-profile",
 }
 
 # Files planted in /boot/home (plant-m8-stick.sh, M8). The M10 stick runs

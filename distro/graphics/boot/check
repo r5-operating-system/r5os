@@ -88,9 +88,9 @@ fi
 # M11 next: its boot 4 also has gpu_hang_test 1.
 stick=m10
 m12note=$home/m12/next
-if [ -f "$intelfile" ] && grep -Eq '^intel_ring_boot[[:space:]]+[2-8]' "$intelfile"; then
+if [ -f "$intelfile" ] && grep -Eq '^intel_ring_boot[[:space:]]+[2-9]' "$intelfile"; then
 	stick=intel
-	boot=$(sed -n 's/^intel_ring_boot[[:space:]]*\([2-8]\).*/\1/p' "$intelfile" \
+	boot=$(sed -n 's/^intel_ring_boot[[:space:]]*\([2-9]\).*/\1/p' "$intelfile" \
 		| head -n 1)
 	# Boot 2 has no self-test (no gpu_selftest true): nothing to wait for.
 	if [ "$boot" = 2 ]; then
@@ -1054,6 +1054,19 @@ intel_power_boot() {
 	none 'intel_fence: forcewake .*(did not clear|no ack)' "$slog" \
 		"every forcewake wake acked"
 }
+# X1 boot 54 (boots 8 and 9): what the slow first pipelines left for the
+# Linux replay (distro/mesa/replay) and, on boot 9, the profile of the
+# first 90 s (gpu-profile). Information only: the profile may still run.
+intel_slow_pipelines() {
+	dumps=$(ls /boot/system/var/log/r5-gpu/pipelines/run-*/pipeline-*.txt \
+		2>/dev/null | wc -l)
+	emit "INFO slow pipelines written: $dumps (/boot/system/var/log/r5-gpu/pipelines)"
+	if [ "$boot" = 9 ]; then
+		profile=$(ls /boot/system/var/log/r5-gpu/profile-*.txt 2>/dev/null \
+			| tail -n 1)
+		emit "INFO profile: ${profile:-none yet (it runs for 90 s after boot)}"
+	fi
+}
 # I7 (boot 8): the compositor and Skia on ANV with the named
 # gpu_compositor true; app_server reads the intel_extreme settings (#5335).
 # The copy to the screen stays the CPU copy (the GPU copy is AMD only).
@@ -1093,11 +1106,12 @@ intel_boot() {
 		intel_vulkan_boot
 		return
 	fi
-	if [ "$boot" = 7 ] || [ "$boot" = 8 ]; then
+	if [ "$boot" = 7 ] || [ "$boot" = 8 ] || [ "$boot" = 9 ]; then
 		intel_vulkan_boot
 		intel_power_boot
-		if [ "$boot" = 8 ]; then
+		if [ "$boot" = 8 ] || [ "$boot" = 9 ]; then
 			intel_desktop_boot
+			intel_slow_pipelines
 		fi
 		return
 	fi

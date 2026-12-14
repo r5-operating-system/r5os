@@ -95,7 +95,8 @@ enum gpu_engine_flags {
 
 enum gpu_flags {
 	B_GPU_ACCELERATED			= 0x01
-		// the GPU passed its checks and draws; otherwise the processor
+		// the GPU draws the desktop: it passed its checks, or its driver's
+		// settings name gpu_compositor true; otherwise the processor
 		// draws (software)
 };
 
