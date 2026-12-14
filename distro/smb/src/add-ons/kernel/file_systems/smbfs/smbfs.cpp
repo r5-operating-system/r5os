@@ -642,6 +642,29 @@ smbfs_getattr(const char* path, struct stat* st)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	The request of a readlink. libsmb2 hands the target to the callback as a
+	pointer into the server's reply, and frees the reply as soon as the
+	callback returns: it has to be copied there, not after the wait.
+*/
+struct LinkRequest : Request {
+	std::string	target;
+
+	static void Callback(smb2_context* context, int status, void* data,
+		void* cookie)
+	{
+		LinkRequest* request = (LinkRequest*)cookie;
+		if (status == 0 && data != NULL)
+			request->target = (const char*)data;
+		request->status = status;
+		request->finished = true;
+	}
+};
+// SPDX-SnippetEnd
+
+
 static int
 smbfs_readlink(const char* path, char* buffer, size_t size)
 {
@@ -657,11 +680,15 @@ smbfs_readlink(const char* path, char* buffer, size_t size)
 	const std::string serverPath = server_path(path);
 
 	return with_connection([&](Connection* connection) -> int {
-		Request request;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		LinkRequest request;
 		int status = complete(connection,
 			smb2_readlink_async(connection->Context(), serverPath.c_str(),
-				&Request::Callback, &request),
+				&LinkRequest::Callback, &request),
 			request);
+		// SPDX-SnippetEnd
 		if (status != 0)
 			return status;
 
@@ -671,8 +698,7 @@ smbfs_readlink(const char* path, char* buffer, size_t size)
 		// The server chooses the target. A cut-off target means something
 		// else, so a target that does not fit is an error, not a shorter
 		// link.
-		const char* target = request.data != NULL
-			? (const char*)request.data : "";
+		const char* target = request.target.c_str();
 		if (strlcpy(buffer, target, size) >= size)
 			return B_NAME_TOO_LONG;
 		// SPDX-SnippetEnd
