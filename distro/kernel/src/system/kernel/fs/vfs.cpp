@@ -384,6 +384,14 @@ static status_t file_select(struct file_descriptor* descriptor, uint8 event,
 	struct selectsync* sync);
 static status_t file_deselect(struct file_descriptor* descriptor, uint8 event,
 	struct selectsync* sync);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+static status_t file_select_events(struct file_descriptor* descriptor,
+	uint16 events, struct selectsync* sync, uint16* _selected);
+static status_t file_deselect_events(struct file_descriptor* descriptor,
+	uint16 events, struct selectsync* sync);
+// SPDX-SnippetEnd
 static status_t dir_read(struct io_context* context,
 	struct file_descriptor* descriptor, struct dirent* buffer,
 	size_t bufferSize, uint32* _count);
@@ -449,6 +457,9 @@ static status_t fs_sync(dev_t device);
 static int open_vnode(struct vnode* vnode, int openMode, bool kernel);
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 static struct fd_ops sFileOps = {
 	file_close,
 	file_free_fd,
@@ -465,7 +476,10 @@ static struct fd_ops sFileOps = {
 	NULL,		// rewind_dir()
 	common_read_stat,
 	common_write_stat,
+	file_select_events,
+	file_deselect_events,
 };
+// SPDX-SnippetEnd
 
 static struct fd_ops sDirectoryOps = {
 	dir_close,
@@ -5454,6 +5468,11 @@ vfs_new_io_context(const io_context* parentContext, bool purgeCloseOnExec)
 	memset(context, 0, sizeof(io_context));
 	context->ref_count = 1;
 	rw_lock_init(&context->lock, "I/O context");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	B_INITIALIZE_SPINLOCK(&context->select_infos_lock);
+	// SPDX-SnippetEnd
 
 	WriteLocker contextLocker(context->lock);
 	ReadLocker parentLocker;
@@ -6481,6 +6500,9 @@ file_select(struct file_descriptor* descriptor, uint8 event,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 static status_t
 file_deselect(struct file_descriptor* descriptor, uint8 event,
 	struct selectsync* sync)
@@ -6492,6 +6514,44 @@ file_deselect(struct file_descriptor* descriptor, uint8 event,
 
 	return FS_CALL(vnode, deselect, descriptor->cookie, event, sync);
 }
+
+
+/*!	All of \a events at once where that is possible: for FIFOs and pipes,
+	and for a file system without a select() hook, which file_select() would
+	report ready event by event. Other nodes are selected per event through
+	the file system's hook (airos-works/haiku#227).
+*/
+static status_t
+file_select_events(struct file_descriptor* descriptor, uint16 events,
+	struct selectsync* sync, uint16* _selected)
+{
+	struct vnode* vnode = descriptor->u.vnode;
+
+	if (!HAS_FS_CALL(vnode, select)) {
+		events &= ~SELECT_OUTPUT_ONLY_FLAGS;
+		if (events != 0)
+			notify_select_events((select_info*)sync, events);
+		*_selected = 0;
+		return B_OK;
+	}
+
+	return fifo_select_events(vnode, descriptor->cookie, events, sync,
+		_selected);
+}
+
+
+static status_t
+file_deselect_events(struct file_descriptor* descriptor, uint16 events,
+	struct selectsync* sync)
+{
+	struct vnode* vnode = descriptor->u.vnode;
+
+	if (!HAS_FS_CALL(vnode, deselect))
+		return B_OK;
+
+	return fifo_deselect_events(vnode, descriptor->cookie, events, sync);
+}
+// SPDX-SnippetEnd
 
 
 static status_t
