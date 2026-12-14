@@ -109,3 +109,16 @@ The comparison expects exactly those differences and reads them back.
 | `update` | `RebootRequired` |
 
 `r5-bfs-copy --used <image>` gives the bytes the medium uses. `storage/RoomSpace` (the space after Windows and the EFI partition search) and `boot/Firmware` are shared with `r5-room` and `r5-start`.
+
+## Step 9: the journal and RunOnce
+
+`state/SetupState` is step 3 of the design's section 5. Neither file nor entry ever holds a password.
+
+- **The folder:** `%ProgramData%\R5 Setup`. It is made owned by the administrators, with rights for SYSTEM and the administrators only, not inherited. A folder that already exists is refused, and a folder owned by anyone else is never read.
+- **What it holds:**
+  - `state`: the step reached, written under a temporary name and moved over the old one;
+  - the journals of `r5-room` and `r5-start`.
+- **RunOnce:** while the journal exists, an `HKLM` `RunOnce` entry starts R5 Setup at the next sign-in. Windows removes such an entry before running it, so R5 Setup puts it back (`KeepResume()`) when it starts from it and the journal is still there.
+- **When done:** `Finish()` removes the journal, the folder and the entry.
+
+`r5-state begin <command> | step <n> | show | resume | done` does the calls on their own, for the test.
