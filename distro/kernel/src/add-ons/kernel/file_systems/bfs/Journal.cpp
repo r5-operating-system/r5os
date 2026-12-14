@@ -398,16 +398,35 @@ RunArrays::MaxArrayLength()
 //	#pragma mark - Journal
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	How long finished transactions may stay in memory only. The log is
+	otherwise written when the batch of them gets large, or when no block was
+	changed for two seconds (TRANSACTION_IDLE); a volume that sees a small
+	change every second or so (a log file, a download) would keep everything
+	done on it meanwhile out of the log for hours.
+*/
+static const bigtime_t kMaxUnwrittenTime = 5000000;
+// SPDX-SnippetEnd
+
+
 Journal::Journal(Volume* volume)
 	:
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	fVolume(volume),
 	fOwner(NULL),
 	fLogSize(volume->Log().Length()),
 	fMaxTransactionSize(fLogSize / 2 - 5),
 	fUsed(0),
 	fUnwrittenTransactions(0),
+	fUnwrittenSince(0),
+	fIdleFlushRequested(0),
 	fHasSubtransaction(false),
 	fSeparateSubTransactions(false)
+	// SPDX-SnippetEnd
 {
 	recursive_lock_init(&fLock, "bfs journal");
 	mutex_init(&fEntriesLock, "bfs journal entries");
@@ -422,15 +441,20 @@ Journal::Journal(Volume* volume)
 
 Journal::~Journal()
 {
-	FlushLogAndBlocks();
-
-	recursive_lock_destroy(&fLock);
-	mutex_destroy(&fEntriesLock);
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// Stop the log flusher first: it may wait for the journal lock
 	sem_id logFlusher = fLogFlusherSem;
 	fLogFlusherSem = -1;
 	delete_sem(logFlusher);
 	wait_for_thread(fLogFlusher, NULL);
+
+	FlushLogAndBlocks();
+
+	recursive_lock_destroy(&fLock);
+	mutex_destroy(&fEntriesLock);
+	// SPDX-SnippetEnd
 }
 
 
@@ -728,22 +752,78 @@ Journal::_TransactionIdle(int32 transactionID, int32 event, void* _journal)
 	// The current transaction seems to be idle - flush it. (We can't do this
 	// in this thread, as flushing the log can produce new transaction events.)
 	Journal* journal = (Journal*)_journal;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	atomic_set(&journal->fIdleFlushRequested, 1);
+	// SPDX-SnippetEnd
 	release_sem(journal->fLogFlusherSem);
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	Writes the log when the current transaction is idle, and when finished
+	transactions have waited in memory for kMaxUnwrittenTime.
+*/
 /*static*/ status_t
 Journal::_LogFlusher(void* _journal)
 {
 	Journal* journal = (Journal*)_journal;
-	while (journal->fLogFlusherSem >= 0) {
-		if (acquire_sem(journal->fLogFlusherSem) != B_OK)
-			continue;
+	while (true) {
+		sem_id sem = journal->fLogFlusherSem;
+		if (sem < 0)
+			break;
 
-		journal->_FlushLog(false, false);
+		// The time is read without the lock: it is only a hint, _FlushLog()
+		// looks again with the lock held.
+		bigtime_t since = atomic_get64(&journal->fUnwrittenSince);
+		status_t status;
+		if (since == 0)
+			status = acquire_sem(sem);
+		else {
+			status = acquire_sem_etc(sem, 1, B_ABSOLUTE_TIMEOUT,
+				since + kMaxUnwrittenTime);
+		}
+
+		if (status == B_OK) {
+			// The idle notice, or a new batch of transactions that needs
+			// a deadline
+			if (atomic_get_and_set(&journal->fIdleFlushRequested, 0) != 0)
+				journal->_FlushLog(false, false);
+		} else if (status == B_TIMED_OUT) {
+			since = atomic_get64(&journal->fUnwrittenSince);
+			if (since != 0 && system_time() >= since + kMaxUnwrittenTime) {
+				// Wait for the lock: a volume that is busy enough to never
+				// get idle is the one that needs this.
+				journal->_FlushLog(true, false);
+			}
+		} else if (status != B_INTERRUPTED)
+			break;
 	}
 	return B_OK;
 }
+
+
+/*!	Sets the number of finished transactions that are not in the log yet,
+	and when they started to wait. The journal must be locked.
+*/
+void
+Journal::_SetUnwrittenTransactions(int32 count)
+{
+	bool wasEmpty = fUnwrittenTransactions == 0;
+	fUnwrittenTransactions = count;
+
+	if (count == 0)
+		atomic_set64(&fUnwrittenSince, 0);
+	else if (wasEmpty) {
+		atomic_set64(&fUnwrittenSince, system_time());
+		// let the log flusher start waiting for it
+		release_sem_etc(fLogFlusherSem, 1, B_DO_NOT_RESCHEDULE);
+	}
+}
+// SPDX-SnippetEnd
 
 
 /*!	Writes the blocks that are part of current transaction into the log,
@@ -806,15 +886,20 @@ Journal::_WriteTransactionToLog()
 
 	if (runArrays.CountBlocks() == 0) {
 		// nothing has changed during this transaction
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		if (detached) {
 			fTransactionID = cache_detach_sub_transaction(fVolume->BlockCache(),
 				fTransactionID, NULL, NULL);
-			fUnwrittenTransactions = 1;
+			_SetUnwrittenTransactions(0);
+			_SetUnwrittenTransactions(1);
 		} else {
 			cache_end_transaction(fVolume->BlockCache(), fTransactionID, NULL,
 				NULL);
-			fUnwrittenTransactions = 0;
+			_SetUnwrittenTransactions(0);
 		}
+		// SPDX-SnippetEnd
 		return B_OK;
 	}
 
@@ -950,7 +1035,13 @@ Journal::_WriteTransactionToLog()
 	if (detached) {
 		fTransactionID = cache_detach_sub_transaction(fVolume->BlockCache(),
 			fTransactionID, _TransactionWritten, logEntry);
-		fUnwrittenTransactions = 1;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		// the detached sub transaction is all that is left unwritten
+		_SetUnwrittenTransactions(0);
+		_SetUnwrittenTransactions(1);
+		// SPDX-SnippetEnd
 
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 Alan Shearer
@@ -966,7 +1057,11 @@ Journal::_WriteTransactionToLog()
 	} else {
 		cache_end_transaction(fVolume->BlockCache(), fTransactionID,
 			_TransactionWritten, logEntry);
-		fUnwrittenTransactions = 0;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		_SetUnwrittenTransactions(0);
+		// SPDX-SnippetEnd
 	}
 
 	return status;
@@ -1038,10 +1133,19 @@ Journal::FlushLogAndLockJournal()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 status_t
-Journal::Lock(Transaction* owner, bool separateSubTransactions)
+Journal::Lock(Transaction* owner, bool separateSubTransactions, bool canWait)
+// SPDX-SnippetEnd
 {
-	status_t status = recursive_lock_lock(&fLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	status_t status = canWait ? recursive_lock_lock(&fLock)
+		: recursive_lock_trylock(&fLock);
+	// SPDX-SnippetEnd
 	if (status != B_OK)
 		return status;
 
@@ -1122,6 +1226,19 @@ Journal::Unlock(Transaction* owner, bool success)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	Waits until no other thread holds the journal, without keeping it. */
+void
+Journal::WaitForLock()
+{
+	recursive_lock_lock(&fLock);
+	recursive_lock_unlock(&fLock);
+}
+// SPDX-SnippetEnd
+
+
 uint32
 Journal::_TransactionSize() const
 {
@@ -1146,7 +1263,11 @@ Journal::_TransactionDone(bool success)
 			// We can continue to use the parent transaction afterwards
 		} else {
 			cache_abort_transaction(fVolume->BlockCache(), fTransactionID);
-			fUnwrittenTransactions = 0;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			_SetUnwrittenTransactions(0);
+			// SPDX-SnippetEnd
 		}
 
 		return B_OK;
@@ -1165,7 +1286,11 @@ Journal::_TransactionDone(bool success)
 			cache_sync_transaction(fVolume->BlockCache(), fTransactionID);
 		// SPDX-SnippetEnd
 
-		fUnwrittenTransactions++;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		_SetUnwrittenTransactions(fUnwrittenTransactions + 1);
+		// SPDX-SnippetEnd
 		return B_OK;
 	}
 
@@ -1295,6 +1420,14 @@ Journal::Dump()
 	kprintf("  max transaction size: %" B_PRIu32 "\n", fMaxTransactionSize);
 	kprintf("  used:                 %" B_PRIu32 "\n", fUsed);
 	kprintf("  unwritten:            %" B_PRId32 "\n", fUnwrittenTransactions);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (fUnwrittenSince != 0) {
+		kprintf("  unwritten for:        %" B_PRId64 " ms\n",
+			(system_time() - fUnwrittenSince) / 1000);
+	}
+	// SPDX-SnippetEnd
 	kprintf("  timestamp:            %" B_PRId64 "\n", fTimestamp);
 	kprintf("  transaction ID:       %" B_PRId32 "\n", fTransactionID);
 	kprintf("  has subtransaction:   %d\n", fHasSubtransaction);
@@ -1349,19 +1482,23 @@ TransactionListener::~TransactionListener()
 
 
 status_t
-Transaction::Start(Volume* volume, off_t refBlock)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+Transaction::Start(Volume* volume, off_t refBlock, bool canWait)
 {
 	// has it already been started?
 	if (fJournal != NULL)
 		return B_OK;
 
 	fJournal = volume->GetJournal(refBlock);
-	if (fJournal != NULL && fJournal->Lock(this, false) == B_OK)
+	if (fJournal != NULL && fJournal->Lock(this, false, canWait) == B_OK)
 		return B_OK;
 
 	fJournal = NULL;
 	return B_ERROR;
 }
+// SPDX-SnippetEnd
 
 
 void
