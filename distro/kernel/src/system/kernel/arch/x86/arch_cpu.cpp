@@ -121,7 +121,11 @@ extern addr_t _vzeroall;
 // SPDX-License-Identifier: MIT
 extern addr_t _vzeroupper;
 // SPDX-SnippetEnd
-extern addr_t _xrstor_initial;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+extern addr_t _vzeroall_xrstor_initial;
+// SPDX-SnippetEnd
 uint64 gXsaveMask;
 uint64 gFPUSaveLength = 512;
 bool gHasXsave = false;
@@ -2138,9 +2142,15 @@ arch_cpu_init_post_vm(kernel_args* args)
 				arch_altcodepatch_replace(ALTCODEPATCH_TAG_CLEAR_FPU,
 					&_vzeroall, 3);
 			} else {
-				// Otherwise, use XRSTOR to reset every supported state.
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 jmgasper
+				// SPDX-License-Identifier: MIT
+				// Otherwise, VZEROALL and an XRSTOR that resets the state
+				// components past AVX: one of every component would also
+				// reset MXCSR and the x87 control word (#167).
 				arch_altcodepatch_replace(ALTCODEPATCH_TAG_CLEAR_FPU,
-					&_xrstor_initial, 24);
+					&_vzeroall_xrstor_initial, 27);
+				// SPDX-SnippetEnd
 			}
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors

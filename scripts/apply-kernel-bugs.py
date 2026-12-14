@@ -948,6 +948,38 @@ def install_port_rights_test() -> None:
                 "times")
 
 
+def install_airos_kernel() -> None:
+    """Kernel and VM fixes from air/OS (airos-works/haiku, jmgasper, MIT) in
+    Haiku files R5 had no copy of yet. THIRD_PARTY_NOTICES.md, "Kernel and
+    VM fixes from air/OS", names the commits."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    files = (
+        "headers/private/kernel/arch/arm64/arm_registers.h",
+        "headers/private/kernel/arch/x86/arch_thread.h",
+        "headers/private/kernel/vm/VMArea.h",
+        "headers/private/kernel/vm/VMCache.h",
+        "src/system/boot/platform/efi/arch/x86/arch_smp.cpp",
+        "src/system/boot/platform/efi/arch/x86/smp_trampoline.S",
+        "src/system/boot/platform/efi/arch/x86_64/long_smp_trampoline.S",
+        "src/system/kernel/arch/arm64/arch_int.cpp",
+        "src/system/kernel/arch/arm64/arch_thread.cpp",
+        "src/system/kernel/arch/riscv64/arch_thread.cpp",
+        "src/system/kernel/arch/x86/arch_user_debugger.cpp",
+        "src/system/kernel/device_manager/legacy_drivers.cpp",
+        "src/system/kernel/events/event_queue.cpp",
+        "src/system/kernel/events/wait_for_objects.cpp",
+        "src/system/kernel/fs/fifo.cpp",
+        "src/system/kernel/locks/lock.cpp",
+        "src/system/kernel/sem.cpp",
+        "src/system/kernel/vm/VMAnonymousCache.cpp",
+        "src/system/kernel/vm/VMArea.cpp",
+        "src/system/kernel/vm/VMCache.cpp",
+    )
+    for relative in files:
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "air/OS kernel")
+
+
 def install_futex_test() -> None:
     """futex_test (docs/KERNEL.md, "Futex"): the lead's check of
     r5_futex_wait() and r5_futex_wake(), in /bin of the regular image like
@@ -1016,6 +1048,7 @@ def main() -> int:
     install_airos_storage()
     install_port_rights_test()
     install_futex_test()
+    install_airos_kernel()
     install_renku_driver_fixes()
     # i2c_hid (RenkuOS b37a078925) and x86_acpi_cstates (air/OS 2c48d1ae0)
     # are listed in the native build/jam/packages/Haiku in distro/desktop.
