@@ -45,8 +45,20 @@ The owner chose (14 Dec 2026) to design an on-screen level for brightness, volum
 microphone mute now. Mockup: `generated/LEVEL-OSD-MOCKUP.html` (local). The owner approved it on 14 Dec 2026: it follows
 the theme as the notifications do, light and dark, round with R5 Modern, square with R5, Haiku's
 look with Classic, the plain panel without glass; bottom centre, above a Deskbar at the bottom;
-shown on a key press, gone 1.5 s after the last one with a 150 ms fade. The brightness and
-microphone icons are still open (Haiku has none).
+shown on a key press, gone 1.5 s after the last one with a 150 ms fade. Haiku has no brightness,
+microphone or keyboard-light icon, so the level's icons are drawn new (owner, 14 Dec 2026), as one
+family in the style of zuMi's Speaker icon (hvif-store.art #1068, MIT): glossy gradients, a thick
+black outline, seen at an angle. The speaker is zuMi's own icon, unchanged.
+
+| Icon | State |
+|---|---|
+| Microphone on and off | approved: a tilted microphone, metal head with grille, blue band, black handle; off adds a red cross |
+| Keyboard light off, low, high | approved: one keycap in perspective that lights up itself (grey, soft yellow, nearly white), with three rounded yellow lines above it that start apart, short for low and long for high; no glow |
+| Brightness | open: four directions (sun, screen with sun, half sun, bulb) were turned down |
+| Volume levels and volume off | open: blue or orange waves or bars; red cross or no-entry sign |
+
+The approved shapes become HVIF through a generator script, like the Writan icons, with a line in
+`docs/ICONS.md` and zuMi in the credits.
 
 | Piece | Uses | New? |
 |---|---|---|
