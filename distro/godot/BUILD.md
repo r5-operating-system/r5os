@@ -150,3 +150,18 @@ Dodge the Creeps, on its own renderer (Compatibility, OpenGL from step G5): `~/g
 - `game over seen` within 60 seconds (screendump `g6-dodge-game-over.png`) is reported but not required, because the mobs are random.
 
 Each run ends with `godot-g6: <game> done ok` and `godot-g6: <game> exit 0`. When Godot ends another way, `run-g6.sh` prints the end of its output as `godot-g6: <game> log ...` lines.
+
+## Step G4 test (hardware, a person with a controller)
+
+A game controller over USB and over Bluetooth, on the same stick as step G7. Copy the template and the `g4` folder to `~/godot` and run `~/godot/g4/run-g4.sh` in a Terminal. The window says what to do, in large text; A or Enter means yes, B or Escape no. Each step waits at most 15 seconds and is then `skipped`, not failed; a round with no controller within a minute is skipped. About 5 minutes per controller. Every line starts with `godot-g4:` and goes to the screen, the syslog and `~/godot-g4/g4.log`, which `scripts/read-stick-logs.py` copies.
+
+Per round (`usb`, then `bluetooth`; pair the Bluetooth controller in Settings first):
+
+- `connect ok`: name, GUID, whether Godot knows its mapping (`known`), rumble and motion sensors;
+- `button <n> ok` for each button in SDL order (A, B, X, Y, Back, Guide, Start, both stick presses, both shoulders, the D-pad); `FAIL` when another button arrives; `<round> buttons <n> of 15`;
+- `axis <n> +|- ok` for both sticks four ways and both triggers, past 0.7; `FAIL` when another axis moves too;
+- `rumble ok` when the person felt a second of rumble (only when the controller reports rumble);
+- `motion ok` when tilting the controller turns gravity by more than 45 degrees (only with motion sensors);
+- `unplug ok` and `replug ok`.
+
+At the end a `summary` line, then `godot-g4: done ok`. A run in which no controller came is `done FAIL 1`.

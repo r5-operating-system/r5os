@@ -37,6 +37,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** a chain that this driver extends later is not checked again (new clusters come from the free bitmap). `exfat_get_file_map()` still walks the chain without the node's lock, as before.
 - **Tested:** PR head `24528f6bbc` merged with main: `scripts/exfat-write-test.sh` clean (driver and bounds tests, the loop table, fsck); `build-locked.sh` jam exit 0; `scripts/exfat-qemu-test.py` clean on IDE and on `EXFAT_DRIVE=virtio`: `cp-a`, `vdl-unmount 0`, `mount 0`, and `vdl-cp-a`, `vdl-touch-open`, `vdl-chmod-open`, `vdl-touch-closed`, `vdl-chmod-closed`, `vdl-mv-open` all ok, `unmount 0` (virtio); the pull check read every `vdl-*` file with valid 5000 and data 5000; fsck only dirty and the planted CritSec set. Not run: the same tests without the fix (to show they fail), and a real stick.
 
+## 2026-12-14 - Godot: step G4 test, a game controller with a person (not run yet)
+
+- **Problem:** R5's Godot joypad driver (written in step G2 on `BGameController`) was never used with a real controller: QEMU has none. Step G4 (`docs/design/GODOT.md`) checks it on hardware, on the same stick as G7.
+- **Changed:** new `distro/godot/test/g4`, one Terminal command (`run-g4.sh`). Its window tells the person, in large text, what to do: connect a controller over USB, press each button in SDL order, push both sticks four ways and both triggers, feel the rumble, tilt it (motion sensors), unplug and plug it in; then the same over Bluetooth. Each step has a time limit and is skipped, not failed, when nobody does it; a wrong button or a second axis moving is a failure. A or Enter answers yes, B or Escape no. Results go to the syslog and `~/godot-g4`, which `scripts/read-stick-logs.py` now copies. A run in which no controller came counts as a failure.
+- **Limits:** not run with a controller yet. Whether a step was done right depends on the person following the text. The Guide button may be taken by the system on some controllers; then it is skipped.
+- **Tested:** the script parses in Godot (`--check-only`), and a headless run without a controller, with the connect time shortened, skipped both rounds and ended as designed.
+- **Documentation:** `distro/godot/BUILD.md` (step G4 test).
+
 ## 2026-12-14 - Godot: step G6, games made elsewhere (not built yet)
 
 - **Problem:** until now R5's Godot only ran test scripts written for R5. Step G6 (`docs/design/GODOT.md`) asks for a game exported on another system to run with R5's template.
