@@ -36,6 +36,7 @@
 #include <Volume.h>
 
 #include <R5Admin.h>
+#include <R5Storage.h>
 
 #include "Channel.h"
 #include "Install.h"
@@ -44,12 +45,17 @@
 static const char* const kActiveLoader = "/boot/system/haiku_loader.efi";
 static const char* const kESPType = "EFI system data";
 
+// The fallback loader, and R5's own loader in EFI/R5 next to another system
+// (the installer's WorkerThread::_WriteFallbackLoader(), 14 Dec 2026).
 #if defined(__x86_64__)
 #	define LOADER_PREFIX "BOOTX64"
+#	define R5_LOADER_PREFIX "R5X64"
 #elif defined(__aarch64__)
 #	define LOADER_PREFIX "BOOTAA64"
+#	define R5_LOADER_PREFIX "R5AA64"
 #elif defined(__riscv)
 #	define LOADER_PREFIX "BOOTRISCV64"
+#	define R5_LOADER_PREFIX "R5RISCV64"
 #endif
 
 
@@ -390,11 +396,39 @@ update_efi_loader(const uint8* expectedSha256, bool* _changed, BString& error)
 	if (status != B_OK)
 		return status;
 
-	// Only a loader that is there is replaced: this computer starts R5
-	// through it (the installer wrote it).
+	// Only R5's own loader is replaced: this computer starts R5 through it
+	// (the installer wrote it). Next to Windows that is EFI/R5/R5X64.EFI
+	// and its firmware entry; the fallback EFI/BOOT/BOOTX64.EFI is then
+	// Windows' and is never touched. Without EFI/R5 the fallback is used
+	// only when it is a loader of Haiku's family (r5_is_haiku_loader()).
+	const char* folder = "R5";
+	const char* prefix = R5_LOADER_PREFIX;
+	{
+		BPath own(mountPoint.Path(), "EFI/R5/" R5_LOADER_PREFIX ".EFI");
+		struct stat st;
+		if (stat(own.Path(), &st) != 0) {
+			BPath fallback(mountPoint.Path(), "EFI/BOOT/" LOADER_PREFIX ".EFI");
+			if (stat(fallback.Path(), &st) == 0
+				&& !r5_is_haiku_loader(fallback.Path())) {
+				error.SetToFormat("%s belongs to another system and R5 has "
+					"no loader of its own in EFI/R5; nothing is written",
+					fallback.Path());
+				return B_NOT_ALLOWED;
+			}
+			folder = "BOOT";
+			prefix = LOADER_PREFIX;
+		}
+	}
+	BString currentName(prefix);
+	currentName << ".EFI";
+	BString previousName(prefix);
+	previousName << "_prev.EFI";
+
 	uint8 currentDigest[kSHA256Size];
 	{
-		BPath current(mountPoint.Path(), "EFI/BOOT/" LOADER_PREFIX ".EFI");
+		BPath current(mountPoint.Path(), "EFI");
+		current.Append(folder);
+		current.Append(currentName.String());
 		status = sha256_file(current.Path(), currentDigest);
 		if (status != B_OK) {
 			error.SetToFormat("%s cannot be read: %s", current.Path(),
@@ -409,13 +443,14 @@ update_efi_loader(const uint8* expectedSha256, bool* _changed, BString& error)
 	if (status != B_OK)
 		return status;
 
-	BPath bootDirectory(mountPoint.Path(), "EFI/BOOT");
-	BPath current(bootDirectory.Path(), LOADER_PREFIX ".EFI");
-	BPath previous(bootDirectory.Path(), LOADER_PREFIX "_prev.EFI");
+	BPath bootDirectory(mountPoint.Path(), "EFI");
+	bootDirectory.Append(folder);
+	BPath current(bootDirectory.Path(), currentName.String());
+	BPath previous(bootDirectory.Path(), previousName.String());
 
 	// The loader that started this build is the one that works. It is
 	// kept, with its firmware entry, before the loader is touched: if
-	// BOOTX64.EFI is lost while it is replaced (FAT renames by removing
+	// the loader is lost while it is replaced (FAT renames by removing
 	// the old name first), that entry still starts this computer.
 	status = install_file(current.Path(), previous.Path(), currentDigest,
 		NULL, error);
@@ -433,8 +468,8 @@ update_efi_loader(const uint8* expectedSha256, bool* _changed, BString& error)
 		status = partition->GetPath(&partitionPath);
 	uint16 number = 0;
 	if (status == B_OK) {
-		BString loaderPath("\\EFI\\BOOT\\");
-		loaderPath << previous.Leaf();
+		BString loaderPath("\\EFI\\");
+		loaderPath << folder << "\\" << previous.Leaf();
 		status = r5_efi_add_extra_boot_entry(partitionPath.Path(),
 			loaderPath.String(), PREVIOUS_LOADER_DESCRIPTION, &number);
 	}

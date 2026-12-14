@@ -69,6 +69,7 @@ InstallPartition::InstallPartition()
 	selectable(false),
 	hasFiles(false),
 	tooSmall(false),
+	fits(false),
 	neededSize(0)
 {
 }
@@ -80,6 +81,7 @@ InstallDisk::InstallDisk()
 	size(0),
 	hasWindows(false),
 	otherSystem(false),
+	nextToWindows(false),
 	hasESP(false),
 	selectable(false),
 	neededSize(0),
@@ -192,42 +194,6 @@ is_other_system_type(const char* type)
 
 
 bool
-install_is_haiku_loader(const char* path)
-{
-	static const char kMark[] = "Haiku Boot Loader";
-	const size_t markLength = sizeof(kMark) - 1;
-	BFile file(path, B_READ_ONLY);
-	if (file.InitCheck() != B_OK)
-		return false;
-	// Read in blocks; the last bytes of a block stay in front of the next,
-	// so a mark across two blocks is found too. The block is on the heap:
-	// this also runs on the window thread (DiskList::Scan()).
-	const size_t bufferSize = 64 * 1024;
-	char* buffer = new(std::nothrow) char[bufferSize];
-	if (buffer == NULL)
-		return false;
-	bool found = false;
-	size_t kept = 0;
-	while (!found) {
-		ssize_t bytesRead = file.Read(buffer + kept, bufferSize - kept);
-		if (bytesRead <= 0)
-			break;
-		size_t length = kept + bytesRead;
-		for (size_t i = 0; i + markLength <= length; i++) {
-			if (memcmp(buffer + i, kMark, markLength) == 0) {
-				found = true;
-				break;
-			}
-		}
-		kept = std::min(length, markLength - 1);
-		memmove(buffer, buffer + length - kept, kept);
-	}
-	delete[] buffer;
-	return found;
-}
-
-
-bool
 install_esp_has_other_system(const char* mountPoint, bool* windows)
 {
 	if (windows != NULL)
@@ -259,10 +225,31 @@ install_esp_has_other_system(const char* mountPoint, bool* windows)
 			continue;
 		}
 		BPath loader(bootPath.Path(), name);
-		if (!install_is_haiku_loader(loader.Path()))
+		if (!r5_is_haiku_loader(loader.Path()))
 			other = true;
 	}
 	return other;
+}
+
+
+bool
+install_esp_has_non_windows_system(const char* mountPoint)
+{
+	BStringList folders;
+	r5_get_esp_system_folders(mountPoint, &folders);
+	bool windows = false;
+	for (int32 i = 0; i < folders.CountStrings(); i++) {
+		if (strcasecmp(folders.StringAt(i).String(), "Microsoft") == 0)
+			windows = true;
+		else
+			return true;
+	}
+	if (windows)
+		return false;
+	// No Windows folder: a fallback loader that is not R5's or Haiku's
+	// belongs to a system R5 does not know.
+	bool unused;
+	return install_esp_has_other_system(mountPoint, &unused);
 }
 
 
@@ -315,6 +302,30 @@ install_has_other_system(BDiskDevice& device)
 			return true;
 	}
 	return mounted_esp_has_other_system(device, NULL);
+}
+
+
+bool
+install_has_non_windows_system(BDiskDevice& device)
+{
+	for (int32 i = 0; i < device.CountChildren(); i++) {
+		const char* type = device.ChildAt(i)->Type();
+		// Windows' own reserved and recovery partitions; a dynamic disk
+		// ("Microsoft LDM") is not plain Windows and stays out.
+		if (is_other_system_type(type)
+			&& !type_is(type, "Microsoft Reserved")
+			&& !type_is(type, "Microsoft Recovery")) {
+			return true;
+		}
+	}
+	partition_id espID = install_find_esp(device);
+	BPartition* esp = espID >= 0 ? device.FindDescendant(espID) : NULL;
+	BPath mountPoint;
+	if (esp == NULL || !esp->IsMounted()
+		|| esp->GetMountPoint(&mountPoint) != B_OK) {
+		return false;
+	}
+	return install_esp_has_non_windows_system(mountPoint.Path());
 }
 
 
@@ -685,8 +696,13 @@ DiskList::Scan(float iconSide)
 		disk->hasESP = install_find_esp(device) >= 0;
 		// "Choose a partition myself" needs the disk's EFI partition for R5's
 		// start files, and no other system whose start files R5 would touch
-		// (owner, 7 Dec 2026: gray until R5 adds its own start entry).
+		// (owner, 7 Dec 2026). Next to Windows only the free space can be
+		// used: R5's loader goes to EFI/R5 with its own firmware entry, and
+		// Windows' partitions and start files stay as they are (owner, 14
+		// Dec 2026).
 		bool partitionable = disk->hasESP && !disk->otherSystem;
+		disk->nextToWindows = disk->hasWindows && disk->hasESP
+			&& !install_has_non_windows_system(device);
 
 		if (usb && firstName.Length() > 0) {
 			BString quoted;
@@ -760,6 +776,7 @@ DiskList::Scan(float iconSide)
 						child->Size()) >= fMinimumSize;
 				bool usable = partitionable
 					&& install_partition_usable(child);
+				card->fits = fits;
 				card->selectable = usable && fits;
 				card->tooSmall = usable && !fits;
 				card->neededSize = install_partition_needed(child->Offset(),
@@ -807,8 +824,10 @@ DiskList::Scan(float iconSide)
 					bool fits = hasRecovery ? card->size >= fMinimumSize
 						: install_room_next_to_recovery(card->offset,
 							card->size) >= fMinimumSize;
-					card->selectable = partitionable && fits;
-					card->tooSmall = partitionable && !fits;
+					bool usable = partitionable || disk->nextToWindows;
+					card->fits = fits;
+					card->selectable = usable && fits;
+					card->tooSmall = usable && !fits;
 					card->neededSize = install_partition_needed(card->offset,
 						fMinimumSize, hasRecovery);
 				}
