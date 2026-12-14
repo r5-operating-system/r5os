@@ -67,6 +67,33 @@ disk_super_block::IsValid() const
 		|| NumBlocks() < 10
 		|| AllocationGroups() != divide_roundup(NumBlocks(),
 			1L << AllocationGroupShift()))
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+		return false;
+
+	// The log is read (replayed) at mount, from where its run says, and its
+	// length divides the positions in it: a run outside the volume or without
+	// blocks is not something to find out about in the block cache.
+	// (log_start and log_end are not bounded by the log's length: the journal
+	// takes them modulo the length, Initialize() sets both to the log's
+	// absolute block number, and a transaction that ends at the end of the
+	// log leaves log_end at the length itself.)
+	off_t logBlock = ((off_t)log_blocks.AllocationGroup()
+		<< AllocationGroupShift()) + log_blocks.Start();
+	if (log_blocks.AllocationGroup() < 0
+		|| log_blocks.AllocationGroup() >= AllocationGroups()
+		|| log_blocks.Length() == 0
+		|| logBlock + log_blocks.Length() > NumBlocks()
+		|| LogStart() < 0 || LogEnd() < 0)
+		return false;
+
+	// so is the root directory's inode
+	if (root_dir.AllocationGroup() < 0
+		|| root_dir.AllocationGroup() >= AllocationGroups()
+		|| ((off_t)root_dir.AllocationGroup() << AllocationGroupShift())
+			+ root_dir.Start() >= NumBlocks())
+	// SPDX-SnippetEnd
 		return false;
 
 	return true;
@@ -393,12 +420,19 @@ Volume::ResizeBlockCache(off_t numBlocks)
 status_t
 Volume::ValidateBlockRun(block_run run)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// The last allocation group is usually not a whole one, so the run is
+	// compared with the volume's size as well.
 	if (run.AllocationGroup() < 0
-		|| run.AllocationGroup() > (int32)AllocationGroups()
+		|| run.AllocationGroup() >= (int32)AllocationGroups()
 		|| run.Start() > (1UL << AllocationGroupShift())
 		|| run.length == 0
 		|| uint32(run.Length() + run.Start())
-				> (1UL << AllocationGroupShift())) {
+				> (1UL << AllocationGroupShift())
+		|| ToBlock(run) + run.Length() > NumBlocks()) {
+	// SPDX-SnippetEnd
 		Panic();
 		FATAL(("*** invalid run(%d,%d,%d)\n", (int)run.AllocationGroup(),
 			run.Start(), run.Length()));

@@ -249,11 +249,40 @@ The files are Haiku's Intel display driver. Copyright the Haiku authors named in
 Location: `distro/kernel/src/add-ons/kernel/file_systems/bfs/Volume.cpp`.
 
 The file is Haiku's BFS volume. Copyright the Haiku authors named in the file. License: MIT. One block is haiku-pi `9799738757` (star row 50): a failed mount deletes the journal before the block cache. Copyright 2026 Witold Bołt. The snippet is MIT, like the file. The Haiku header stays.
+
+### Storage fixes from air/OS
+
+Location: `distro/kernel/src/add-ons/kernel/file_systems/layers/write_overlay/write_overlay.cpp`; `distro/kernel/src/add-ons/kernel/file_systems/bfs/` (`Inode.cpp`, `Inode.h`, `Journal.cpp`, `Journal.h`, `Volume.cpp`, `kernel_interface.cpp`); `distro/kernel/src/system/kernel/cache/block_cache.cpp`; `distro/kernel/src/tools/fs_shell/block_cache.cpp` and `distro/kernel/headers/private/fs_shell/fssh_api_wrapper.h`; `distro/kernel/src/add-ons/kernel/file_systems/fat/` (`support.cpp`, `kernel_interface.cpp`, `bsd/fs/msdosfs/msdosfs_fat.c`, `msdosfs_lookup.c`); `distro/kernel/src/add-ons/kernel/partitioning_systems/gpt/` (`Header.cpp`, `Header.h`, `gpt.cpp`); `distro/kernel/src/system/kernel/fs/vfs.cpp`; `distro/kernel/src/add-ons/kernel/file_systems/packagefs/` (`indices/LastModifiedIndex.cpp`, `kernel_interface.cpp`, `util/TwoKeyAVLTree.h`, `volume/Volume.cpp`) and `ramfs/LastModifiedIndex.cpp`; `distro/kernel/src/system/kernel/device_manager/IOSchedulerSimple.cpp`, `IOSchedulerSimple.h`, `dma_resources.cpp`, `dma_resources.h`; `distro/kernel/src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.cpp`; `distro/smb/src/add-ons/kernel/file_systems/smbfs/smbfs.cpp`.
+
+The files are Haiku's (MIT, and NewOS where the file says so), the FreeBSD msdosfs files (BSD-4-Clause, their own headers), and air/OS's SMB file system (MIT). Copyright the authors named in each file; the headers stay. The changes are air/OS (airos-works/haiku) commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commits that name them with `Ported-from:`:
+
+- write_overlay: `3a70ae73`, `7370643c`, `578e05e4`, `4a2d4590`, `6e0ef5aa`, `d8b2337d`, `99239866`, `69d33fc6`, `392c68fa`, `8ffd3262`, `961d4002`, `972498ff`, `87332384`. The file is air/OS's as of `87332384`; its added lines were put in Haiku's pointer style for R5's style check.
+- BFS, journal, block cache, FAT, GPT, vfs: `993fd54`, `82f2306`, `a9d9b25` (not its ISO9660 part: R5 has those checks from RenkuOS `c9d97b1520`), `aa04414`, `27e3f6a`, `cff4bc8`, `c594dc6`, `909f62e`, `1ec2a36`, `36b09c0`, `eff77cb`.
+- packagefs and ramfs queries: `2711eb8`, `11316e5`, `2ad3e27`, `8d1ca6e`.
+- I/O scheduler: `75517b5`, `419f9a7`, `a81afd5`.
+- USB disk: `35b3615`, `dc5e9be`, `9b16cc6`.
+- SMB symbolic links: `b167698`.
+
+The snippets are MIT, like the files. `scripts/apply-kernel-bugs.py` copies the files (`install_airos_storage()` for the ones that are new in `distro/`).
+
 ### Profiler timer
 
 Location: `distro/kernel/src/system/kernel/debug/user_debugger.cpp` and `distro/kernel/src/system/kernel/scheduler/scheduler.cpp`.
 
 The files are Haiku's. Copyright the Haiku authors named in the files. License: MIT, and NewOS for the scheduler. The blocks are haiku-pi `5180e96119` (star row 23): a profiling timer is cancelled when its thread exits or is switched away, and it is unlinked before it is armed again. Copyright 2026 Witold Bołt. The snippets are MIT, like the file. The Haiku headers stay.
+### Kernel and VM fixes from air/OS
+
+Location: `distro/kernel/src/system/kernel/` (`signal.cpp`, `thread.cpp`, `team.cpp`, `port.cpp`, `sem.cpp`, `locks/lock.cpp`, `events/event_queue.cpp`, `events/wait_for_objects.cpp`, `fs/fifo.cpp`, `device_manager/legacy_drivers.cpp`, `scheduler/scheduler.cpp`, `scheduler/scheduler_thread.h`, `scheduler/power_saving.cpp`, `vm/vm.cpp`, `vm/VMCache.cpp`, `vm/VMAnonymousCache.cpp`, `vm/VMArea.cpp`, `arch/x86/64/thread.cpp`, `arch/x86/64/stubs.S`, `arch/x86/arch_cpu.cpp`, `arch/x86/arch_int.cpp`, `arch/x86/ioapic.cpp`, `arch/x86/arch_user_debugger.cpp`, `arch/arm64/arch_int.cpp`, `arch/arm64/arch_thread.cpp`, `arch/riscv64/arch_thread.cpp`); `distro/kernel/headers/private/kernel/` (`thread_types.h`, `vm/VMCache.h`, `vm/VMArea.h`, `arch/x86/arch_thread.h`, `arch/arm64/arm_registers.h`); `distro/kernel/src/system/boot/platform/efi/arch/x86/arch_smp.cpp`, `smp_trampoline.S` and `x86_64/long_smp_trampoline.S`; `distro/rest/src/system/kernel/fs/socket.cpp`.
+
+The files are Haiku's (MIT, and NewOS where the file says so). Copyright the authors named in each file; the headers stay. The changes are air/OS (airos-works/haiku) commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commits that name them with `Ported-from:`:
+
+- signals, locks, pipes, ports and threads: `1c57bf6`, `084b0ac`, `b5265e7`, `e7f1872`, `c818cce`, `c99c85d`, `0b5135c` (its arm64 part and the debugger FPU check), `05cee54`, `a562571` (not its mutex part), `aa6f99c`.
+- scheduler: `38e93bb`, `970bce8`, `78e2276`.
+- memory: `ddef47f`, `a7227e0`, `7b408b3`.
+- x86 and the EFI loader: `da6e413`, `631c74f`, `d8118d6`.
+
+The snippets are MIT, like the files. `scripts/apply-kernel-bugs.py` copies the files (`install_airos_kernel()` for the ones that are new in `distro/`).
+
 ### I/O request iteration
 
 Location: `distro/kernel/src/system/kernel/device_manager/IORequest.cpp` and `IORequest.h`.
@@ -269,7 +298,7 @@ The file is Haiku's page writer. Copyright the Haiku authors named in the file. 
 
 Location: `distro/kernel/src/system/kernel/vm/vm.cpp`.
 
-The file is Haiku's `vm.cpp`. Copyright the Haiku authors named in the file. License: MIT and NewOS. One block is haiku-pi `6f810ed2d7`: a partial wire shrinks to the pages that were wired. Another block is haiku-pi `894c4abe7f` (star row 21): a protection change does not insert a copy-on-write cache above a file. Copyright 2026 Witold Bołt. The snippets are MIT, like the file. The Haiku header stays.
+The file is Haiku's `vm.cpp`. Copyright the Haiku authors named in the file. License: MIT and NewOS. One block is haiku-pi `6f810ed2d7`: a partial wire shrinks to the pages that were wired. Another block was haiku-pi `894c4abe7f` (star row 21): a protection change does not insert a copy-on-write cache above a file; air/OS's check from "Kernel and VM fixes from air/OS" now takes its place and covers that case. Copyright 2026 Witold Bołt. The snippets are MIT, like the file. The Haiku header stays.
 
 ### Runtime-loader TLS generation
 

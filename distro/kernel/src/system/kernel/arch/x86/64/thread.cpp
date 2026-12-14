@@ -74,6 +74,43 @@ arch_thread gInitialState _ALIGNED(64);
 extern uint64 gFPUSaveLength;
 extern bool gHasXsave;
 extern bool gHasXsavec;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+extern uint64 gXsaveMask;
+
+// The MXCSR bits this processor has: setting another one faults.
+static uint32 sMXCSRMask = 0xffbf;
+
+
+/*!	Makes an FPU state that comes from userland (the state a debugger sets)
+	one the processor accepts. It is loaded on the way back to userland, where
+	a general protection fault of XRSTOR or FXRSTOR is the kernel's own: a
+	panic.
+
+	What these instructions refuse are a reserved bit in MXCSR and, with XSAVE,
+	a header that names a state component the kernel has not enabled, has
+	something in its reserved bytes, or says "compacted" in a way that does
+	not fit. The header's format is not the program's to choose: it is the
+	one the kernel saves in, and comes from there. The register contents
+	are taken as they are.
+*/
+void
+x86_sanitize_user_fpu_state(void* _state)
+{
+	savefpu* state = (savefpu*)_state;
+
+	state->fp_fxsave.mxcsr &= sMXCSRMask;
+
+	if (!gHasXsave)
+		return;
+
+	const savefpu* initialState = (const savefpu*)gInitialState.user_fpu_state;
+	state->fp_xstate.bv &= gXsaveMask;
+	state->fp_xstate.xcomp_bv = initialState->fp_xstate.xcomp_bv;
+	memset(state->fp_xstate._reserved, 0, sizeof(state->fp_xstate._reserved));
+}
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -238,6 +275,20 @@ arch_thread_init(kernel_args* args)
 			"fxsaveq %0"
 			:: "m" (gInitialState.user_fpu_state));
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// FXSAVE always stores MXCSR_MASK (XSAVEC leaves it out with the SSE state
+	// in its initial configuration); 0 stands for the default.
+	{
+		static uint8 fxsaveArea[512] _ALIGNED(64);
+		asm volatile("fxsaveq %0" :: "m" (fxsaveArea));
+		uint32 mask = ((fpu_state*)fxsaveArea)->mxcsr_mask;
+		if (mask != 0)
+			sMXCSRMask = mask;
+	}
+	// SPDX-SnippetEnd
 
 	// FNINIT does not affect MXCSR or data registers, so we reset them in the state.
 	savefpu* initialState = ((savefpu*)&gInitialState.user_fpu_state);
@@ -452,6 +503,18 @@ arch_setup_signal_frame(Thread* thread, struct sigaction* action,
 			((uint8*)userSignalFrameData + (64 - misalignment));
 		userStack = ((uint8*)userSignalFrameData) - sizeof(frame->ip);
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// The stack pointer is only a register the program can set to anything,
+	// and user_memcpy() writes to kernel addresses as well: the frame must
+	// lie in user space, or the program gets SIGSEGV instead (#224).
+	if (!is_user_address_range(userStack,
+			(uint8*)(userSignalFrameData + 1) - userStack)) {
+		return B_BAD_ADDRESS;
+	}
+	// SPDX-SnippetEnd
 
 	if (user_memcpy(userSignalFrameData, signalFrameData,
 			sizeof(*signalFrameData)) != B_OK) {

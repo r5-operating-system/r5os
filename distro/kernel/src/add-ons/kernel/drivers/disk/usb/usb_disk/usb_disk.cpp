@@ -445,8 +445,15 @@ usb_disk_operation_bulk(device_lun* lun, uint8* operation, size_t operationLengt
 
 	status_t result = usb_disk_transfer_data(device, false, &command,
 		sizeof(usb_massbulk_command_block_wrapper));
-	if (result != B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (result != B_OK) {
+		// The device may have accepted the CBW even when the host timed out.
+		usb_disk_reset_recovery(device, _action);
 		return result;
+	}
+	// SPDX-SnippetEnd
 
 	if (device->status != B_OK ||
 		device->actual_length != sizeof(usb_massbulk_command_block_wrapper)) {
@@ -461,8 +468,15 @@ usb_disk_operation_bulk(device_lun* lun, uint8* operation, size_t operationLengt
 	if (data.vec_count != 0) {
 		// we have data to transfer in a data stage
 		result = usb_disk_transfer_data(device, directionIn, data);
-		if (result != B_OK)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		if (result != B_OK) {
+			// A partially completed data phase must end before another CBW.
+			usb_disk_reset_recovery(device, _action);
 			return result;
+		}
+		// SPDX-SnippetEnd
 
 		transferedData = device->actual_length;
 		if (device->status != B_OK || transferedData != *dataLength) {
@@ -638,6 +652,33 @@ usb_disk_send_diagnostic(device_lun* lun)
 
 	return result;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	The block size a READ CAPACITY reply means, or 0 when it cannot be used.
+	Everything after it divides by the block size and sizes buffers with it,
+	and it is whatever the device (a card reader's firmware, a damaged stick)
+	put there.
+*/
+static uint32
+usb_disk_block_size(uint32 reported)
+{
+	if (reported == 0) {
+		// Such devices exist, and their blocks are 512 bytes (Linux takes
+		// them so, too: "Sector size 0 reported, assuming 512").
+		return 512;
+	}
+
+	if (reported != 512 && reported != 1024 && reported != 2048
+		&& reported != 4096) {
+		return 0;
+	}
+
+	return reported;
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -902,6 +943,7 @@ usb_disk_update_capacity_16(device_lun* lun)
 	for (int32 i = 0; i < 5; i++) {
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 David Beckman
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
 		// SPDX-License-Identifier: MIT
 		// a failed try leaves dataLength at the bytes received
 		dataLength = sizeof(scsi_read_capacity_16_parameter);
@@ -918,6 +960,21 @@ usb_disk_update_capacity_16(device_lun* lun)
 		// SPDX-SnippetEnd
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// A reply that ends before the block size leaves the rest of the
+	// parameter as it was on the stack; one with a block size nothing can be
+	// done with is no better.
+	uint32 blockSize = 0;
+	if (result == B_OK
+		&& dataLength >= offsetof(scsi_read_capacity_16_parameter, reserved))
+		blockSize = usb_disk_block_size(B_BENDIAN_TO_HOST_INT32(
+			parameter.logical_block_length));
+	if (result == B_OK && blockSize == 0)
+		result = B_BAD_DATA;
+	// SPDX-SnippetEnd
+
 	if (result != B_OK) {
 		TRACE_ALWAYS("failed to update capacity: %s\n", strerror(result));
 		lun->media_present = false;
@@ -928,7 +985,11 @@ usb_disk_update_capacity_16(device_lun* lun)
 
 	lun->media_present = true;
 	lun->media_changed = false;
-	lun->block_size = B_BENDIAN_TO_HOST_INT32(parameter.logical_block_length);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	lun->block_size = blockSize;
+	// SPDX-SnippetEnd
 	lun->physical_block_size = lun->block_size;
 	lun->block_count = B_BENDIAN_TO_HOST_INT64(parameter.last_logical_block_address) + 1;
 
@@ -958,6 +1019,7 @@ usb_disk_update_capacity(device_lun* lun)
 	for (int32 i = 0; i < 5; i++) {
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 David Beckman
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
 		// SPDX-License-Identifier: MIT
 		// a failed try leaves dataLength at the bytes received
 		dataLength = sizeof(scsi_read_capacity_10_parameter);
@@ -980,6 +1042,30 @@ usb_disk_update_capacity(device_lun* lun)
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// As in usb_disk_update_capacity_16(): a short reply holds stack
+	// contents, and the block size is the device's.
+	uint32 blockSize = 0;
+	if (result == B_OK) {
+		if (dataLength != sizeof(scsi_read_capacity_10_parameter)) {
+			TRACE_ALWAYS("capacity reply of %" B_PRIuSIZE " bytes\n",
+				dataLength);
+			result = B_BAD_DATA;
+		} else {
+			blockSize = usb_disk_block_size(
+				B_BENDIAN_TO_HOST_INT32(parameter.logical_block_length));
+			if (blockSize == 0) {
+				TRACE_ALWAYS("unusable block size %" B_PRIu32 "\n",
+					(uint32)B_BENDIAN_TO_HOST_INT32(
+						parameter.logical_block_length));
+				result = B_BAD_DATA;
+			}
+		}
+	}
+	// SPDX-SnippetEnd
+
 	if (result != B_OK) {
 		TRACE_ALWAYS("failed to update capacity: %s\n", strerror(result));
 		lun->media_present = false;
@@ -990,7 +1076,11 @@ usb_disk_update_capacity(device_lun* lun)
 
 	lun->media_present = true;
 	lun->media_changed = false;
-	lun->block_size = B_BENDIAN_TO_HOST_INT32(parameter.logical_block_length);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	lun->block_size = blockSize;
+	// SPDX-SnippetEnd
 	lun->physical_block_size = lun->block_size;
 	lun->block_count =
 		B_BENDIAN_TO_HOST_INT32(parameter.last_logical_block_address) + 1;
@@ -1989,15 +2079,26 @@ usb_disk_io(void* cookie, io_request* request)
 
 	MutexLocker deviceLocker(lun->device->lock);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// A request we do not take is finished here, as devfs does it: for one
+	// of the parts of a file's I/O nobody else would, and the whole request
+	// would be waited for for ever (a write to a stick that was pulled).
+	status_t status = B_OK;
 	if (lun->device->removed)
-		return B_DEV_NOT_READY;
-	if (!lun->media_present)
-		return B_DEV_NO_MEDIA;
-
-	if (lun->io_scheduler == NULL) {
+		status = B_DEV_NOT_READY;
+	else if (!lun->media_present)
+		status = B_DEV_NO_MEDIA;
+	else if (lun->io_scheduler == NULL) {
 		// We must be in the middle of a media change.
-		return B_BUSY;
+		status = B_BUSY;
 	}
+	if (status != B_OK) {
+		request->SetStatusAndNotify(status);
+		return status;
+	}
+	// SPDX-SnippetEnd
 
 	return lun->io_scheduler->ScheduleRequest(request);
 }

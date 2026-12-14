@@ -106,7 +106,11 @@ struct ioapic {
 	uint32				version;
 	uint8				max_redirection_entry;
 	uint8				global_interrupt_base;
-	uint8				global_interrupt_last;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	uint16				global_interrupt_last;
+	// SPDX-SnippetEnd
 	APICMask			level_triggered_mask;
 	APICMask			nmi_mask;
 
@@ -139,8 +143,12 @@ print_ioapic(struct ioapic& ioapic)
 static inline struct ioapic*
 find_ioapic(int32 gsi)
 {
-	if (gsi < 0)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (gsi < 0 || gsi >= NUM_IO_VECTORS)
 		return NULL;
+	// SPDX-SnippetEnd
 
 	struct ioapic* current = sIOAPICs;
 	while (current != NULL) {
@@ -396,8 +404,18 @@ ioapic_initialize_ioapic(struct ioapic& ioapic, uint8 targetAPIC)
 	ioapic_write_32(ioapic, IO_APIC_ID, ioapic.apic_id << IO_APIC_ID_SHIFT);
 	// program the interrupt vectors of the io-apic
 	ioapic.level_triggered_mask.ClearAll();
-	uint8 gsi = ioapic.global_interrupt_base;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	int32 gsi = ioapic.global_interrupt_base;
 	for (uint8 i = 0; i <= ioapic.max_redirection_entry; i++, gsi++) {
+		if (gsi >= NUM_IO_VECTORS) {
+			ioapic_write_64(ioapic, IO_APIC_REDIRECTION_TABLE + 2 * i,
+				IO_APIC_INTERRUPT_MASKED, true);
+			continue;
+		}
+	// SPDX-SnippetEnd
+
 		// initialize everything to deliver to the boot CPU in physical mode
 		// and masked until explicitly enabled through enable_io_interrupt()
 		uint64 entry = ((uint64)targetAPIC << IO_APIC_DESTINATION_FIELD_SHIFT)
@@ -455,6 +473,15 @@ acpi_enumerate_ioapics(acpi_table_madt* madt)
 					"interrupt base %" B_PRIu32 ", apic-id %u\n",
 					(uint32)info->Address, (uint32)info->GlobalIrqBase,
 					info->Id);
+
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 jmgasper
+				// SPDX-License-Identifier: MIT
+				if (info->GlobalIrqBase >= NUM_IO_VECTORS) {
+					dprintf("ignoring io-apic outside the supported GSI range\n");
+					break;
+				}
+				// SPDX-SnippetEnd
 
 				struct ioapic* ioapic
 					= (struct ioapic*)malloc(sizeof(struct ioapic));
@@ -575,6 +602,13 @@ acpi_configure_source_overrides(acpi_table_madt* madt)
 					dprintf("source override exceeds isa interrupt count\n");
 					break;
 				}
+
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 jmgasper
+				// SPDX-License-Identifier: MIT
+				if (info->GlobalIrq >= NUM_IO_VECTORS)
+					break;
+				// SPDX-SnippetEnd
 
 				if (info->SourceIrq != info->GlobalIrq) {
 					// we need a vector mapping
