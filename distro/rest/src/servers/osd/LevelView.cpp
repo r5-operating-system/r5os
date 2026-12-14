@@ -174,22 +174,8 @@ LevelView::Draw(BRect updateRect)
 	// notifications' progress bar
 	bar.top = floorf(middle - look.Size(kBarHeight) / 2);
 	bar.bottom = bar.top + look.Size(kBarHeight) - 1;
-	float radius = std::min(look.tileRadius, floorf((bar.Height() + 1) / 2));
-	SetHighColor(look.track);
-	if (radius > 0)
-		FillRoundRect(bar, radius, radius);
-	else
-		FillRect(bar);
-	if (fLevel > 0) {
-		BRect fill = bar;
-		fill.right = std::min(bar.right, fill.left
-			+ std::max(radius * 2, floorf((bar.Width() + 1) * fLevel)) - 1);
-		SetHighColor(fMuted ? look.header : look.fill);
-		if (radius > 0)
-			FillRoundRect(fill, radius, radius);
-		else
-			FillRect(fill);
-	}
+	draw_level_bar(this, bar, fLevel, look.track,
+		fMuted ? look.header : look.fill);
 	PopState();
 }
 
