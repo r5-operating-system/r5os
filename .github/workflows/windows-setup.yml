@@ -1,0 +1,119 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# R5 Setup for Windows (docs/design/WINDOWS-SETUP.md): built only here
+# (owner, 14 Dec 2026), with MinGW-w64 GCC from MSYS2 on a Windows runner.
+#
+# Step 1 builds r5-bfs-copy and runs it on the newest R5 release: the BFS
+# volume of the anyboot image is mounted next to a new BFS volume, copied
+# into it with attributes, and the two are compared.
+
+name: windows setup
+
+on:
+  push:
+    paths:
+      - "windows/setup/**"
+      - ".github/workflows/windows-setup.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "windows/setup/**"
+      - ".github/workflows/windows-setup.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-setup-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bfs:
+    name: BFS on Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      # Only what the build reads: the repository is large (haiku/ alone has
+      # 26,000 files).
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            windows/setup
+            haiku/src/tools/fs_shell
+            haiku/src/add-ons/kernel/file_systems/bfs
+            haiku/src/add-ons/kernel/file_systems/shared
+            haiku/src/system/kernel/fs
+            haiku/src/system/kernel/cache
+            haiku/src/build/libroot
+            haiku/headers
+          sparse-checkout-cone-mode: true
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-gdb
+            xz
+
+      - name: Build
+        run: |
+          cmake -S windows/setup -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            2>&1 | tail -20
+          cmake --build build 2>&1 | tee build.log | grep -E "error|Error" \
+            | head -80 || true
+          test -f build/r5-bfs-copy.exe
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r5-bfs-copy
+          path: |
+            build/r5-bfs-copy.exe
+            build.log
+          if-no-files-found: ignore
+
+      - name: Get the newest R5 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release download --repo $env:GITHUB_REPOSITORY `
+            --pattern "r5-os-anyboot-x86_64.iso.xz" --pattern "SHA256SUMS" `
+            --dir release
+          Get-ChildItem release
+
+      - name: Check and unpack
+        run: |
+          cd release
+          grep "r5-os-anyboot-x86_64.iso.xz" SHA256SUMS | sha256sum -c -
+          xz -d r5-os-anyboot-x86_64.iso.xz
+          ls -l
+
+      - name: Copy the R5 volume into a new BFS volume and compare
+        run: |
+          set +e
+          ./build/r5-bfs-copy.exe release/r5-os-anyboot-x86_64.iso \
+            target.image 4096 2>&1 | grep -v " \.\.\.*$" | tail -60
+          result=${PIPESTATUS[0]}
+          if [ $result -ge 128 ]; then
+            # A crash: once more under gdb, to see where.
+            # _NO_DEBUG_HEAP: the same heap as without a debugger.
+            # Addresses above 4 GB as without a debugger (gdb turns address
+            # randomization off).
+            _NO_DEBUG_HEAP=1 gdb -q -batch \
+              -ex "set disable-randomization off" -ex run -ex bt \
+              -ex "info registers rip" -ex "x/6i \$pc-12" \
+              --args ./build/r5-bfs-copy.exe \
+              release/r5-os-anyboot-x86_64.iso target2.image 4096 2>&1 \
+              | grep -v "^\[New Thread\|^\[Thread\| \.\.\.*$" | tail -60
+          fi
+          exit $result
