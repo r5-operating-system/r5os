@@ -471,6 +471,34 @@ get_relro_range(image_t* image, addr_t& _start, addr_t& _end)
 	_end = PAGE_BASE(image->relro_start + image->relro_size);
 	return _end > _start;
 }
+
+
+/*!	Makes the PT_GNU_RELRO range of every relocated image read-only.
+	remap_images() calls this after it sets the area protections, because
+	changing an area's protection drops the protections of its single pages.
+*/
+static void
+protect_relro_ranges()
+{
+	for (image_t* image = sLoadedImages.head; image != NULL;
+			image = image->next) {
+		if ((image->flags & RFLAG_RELRO_PROTECTED) != 0)
+			continue;
+		image->flags |= RFLAG_RELRO_PROTECTED;
+
+		addr_t start, end;
+		if (!get_relro_range(image, start, end))
+			continue;
+
+		status_t result = _kern_set_memory_protection((void*)start,
+			end - start, B_READ_AREA);
+		if (result != B_OK) {
+			FATAL("%s: could not make the RELRO range %#" B_PRIxADDR
+				" - %#" B_PRIxADDR " read-only: %s\n", image->path, start,
+				end, strerror(result));
+		}
+	}
+}
 // SPDX-SnippetEnd
 
 
@@ -522,27 +550,7 @@ remap_images()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
-	// Make the PT_GNU_RELRO range of every relocated image read-only. This
-	// comes after the area protections above: changing an area's protection
-	// drops the protections of its single pages.
-	for (image_t* image = sLoadedImages.head; image != NULL;
-			image = image->next) {
-		if ((image->flags & RFLAG_RELRO_PROTECTED) != 0)
-			continue;
-		image->flags |= RFLAG_RELRO_PROTECTED;
-
-		addr_t start, end;
-		if (!get_relro_range(image, start, end))
-			continue;
-
-		status_t result = _kern_set_memory_protection((void*)start,
-			end - start, B_READ_AREA);
-		if (result != B_OK) {
-			FATAL("%s: could not make the RELRO range %#" B_PRIxADDR
-				" - %#" B_PRIxADDR " read-only: %s\n", image->path, start,
-				end, strerror(result));
-		}
-	}
+	protect_relro_ranges();
 	// SPDX-SnippetEnd
 }
 
