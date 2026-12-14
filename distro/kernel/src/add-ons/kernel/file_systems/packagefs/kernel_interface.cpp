@@ -56,14 +56,14 @@ static const uint32 kOptimalIOSize = 64 * 1024;
 static bool
 lock_directory_for_node(Volume* volume, Node* node, DirectoryReadLocker& locker)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	if (Directory* directory = dynamic_cast<Directory*>(node)) {
 		locker.SetTo(directory, false, true);
 		return locker.IsLocked();
 	}
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	while (true) {
 		BReference<Directory> parentRef = node->GetParent();
 		if (!parentRef.IsSet())
