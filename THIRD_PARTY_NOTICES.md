@@ -289,6 +289,12 @@ The files are Haiku's (MIT, and NewOS where the file says so), the FreeBSD msdos
 
 The snippets are MIT, like the files. `scripts/apply-kernel-bugs.py` copies the files (`install_airos_storage()` for the ones that are new in `distro/`).
 
+### Time conversion, from air/OS
+
+Location: `distro/rest/headers/private/` (`libroot/libroot_private.h`, `libroot/locale/ICUTimeConversion.h`, `system/real_time_data.h`), `distro/rest/src/system/kernel/real_time_clock.cpp`, `distro/rest/src/system/libroot/` (`add-ons/icu/ICUTimeConversion.cpp`, `os/time.cpp`, `posix/time/localtime.cpp`, `stubbed/libroot_stubs.c`, `stubbed/libroot_stubs_legacy.c`).
+
+The files are Haiku's (MIT). Copyright the authors named in each file; the headers stay. The changes are air/OS (airos-works/haiku) commit `216917c` by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commit that names it with `Ported-from:`. The snippets are MIT, like the files. `scripts/apply-rest-native.py` copies the files.
+
 ### packagefs memory, from air/OS
 
 Location: `distro/rest/src/add-ons/kernel/file_systems/packagefs/` (`indices/Index.cpp`, `Index.h`, `LastModifiedIndex.h`, `NameIndex.cpp`, `NameIndex.h`, `SizeIndex.cpp`, `SizeIndex.h`, `nodes/Node.h`, `UnpackingLeafNode.cpp`, `UnpackingLeafNode.h`, `package/Package.cpp`, `Package.h`, `PackageDirectory.cpp`, `PackageDirectory.h`, `volume/Volume.h`) and `distro/kernel/src/add-ons/kernel/file_systems/packagefs/` (`indices/LastModifiedIndex.cpp`, `kernel_interface.cpp`, `volume/Volume.cpp`).

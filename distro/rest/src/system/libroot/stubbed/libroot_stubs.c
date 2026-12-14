@@ -710,6 +710,11 @@ void __get_scheduler_mode() {}
 void __get_secondary_architectures() {}
 void __get_system_info() {}
 void __get_system_time_offset() {}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+void __get_time_zone_generation() {}
+// SPDX-SnippetEnd
 void __getc_unlocked() {}
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
@@ -766,6 +771,7 @@ void __mbsnrtowcs() {}
 void __mbsrtowcs() {}
 void __mbstowcs() {}
 void __mbtowc() {}
+void __memrchr() {}
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
@@ -773,7 +779,6 @@ void __memcpy_chk() {}
 void __memmove_chk() {}
 void __mempcpy_chk() {}
 // SPDX-SnippetEnd
-void __memrchr() {}
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
