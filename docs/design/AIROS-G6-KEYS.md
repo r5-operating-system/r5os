@@ -73,6 +73,19 @@ The approved shapes become HVIF through a generator script, like the Writan icon
 | Speaker icon | `Misc_Speaker` / `Misc_Speaker_Muted` (Haiku) via `r5_vector_icon_bitmap()` | no |
 | Brightness and microphone icons | Haiku has none | new icons, through `docs/ICONS.md` (owner) |
 | Position | `BScreen::Frame()`, Deskbar place from `BDeskbar::Location()` | no |
-| Who shows it | the commands send a message; one per-session window owner (candidate: the input agent, which already runs the shortcuts as the person) | to decide |
+| Who shows it | air/OS's `osd_server` (MIT; `headers/private/osd/OnScreenDisplay.h`, `src/servers/osd/`), started by the launch daemon at the first `kMsgShowLevel`; `screenmode -b` and `setvolume` send it, as in air/OS | port (owner, 14 Dec 2026), restyled to the approved level |
 | Brightness value | `BScreen::GetBrightness()` / `SetBrightness()` | no |
 | Volume value | `BMediaRoster` mixer parameter (as `setvolume`) | no |
+
+## Decisions of 14 Dec 2026 (owner)
+
+- The level is air/OS's `osd_server`, with its `screenmode -b` and `setvolume` messages, restyled to
+  the approved level and given two more kinds: microphone and keyboard light.
+- Difference 8 (the ThinkPad's input-ready line on INT34BB) moves to the group 7 pull request: the
+  same i2c_hid files, and air/OS's `GpioInterrupt.cpp` has to be merged into R5's
+  `InputReadyLine` in one change.
+- Keyboard light. On both laptops the firmware changes the light itself; the OS only shows the
+  level. Linux (`thinkpad_acpi`): HKEY event 0x1012, level from `MLCG` bits 0-1 (0 to 2),
+  supported when `MLCG` bit 9 is set. Linux (`hp-wmi`): WMI events 0x30021aa, 0x33221aa and
+  0x36421aa (off, level 1, level 2), which Linux ignores; whether the AMD convertible sends them
+  is not checked. Both drivers send the level to `osd_server`; nothing sets the light.
