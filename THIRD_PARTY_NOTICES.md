@@ -295,6 +295,12 @@ The files are Haiku's (MIT, and NewOS where the file says so). Copyright the aut
 
 The snippets are MIT, like the files. `scripts/apply-kernel-bugs.py` copies the files (`install_airos_kernel()` for the ones that are new in `distro/`).
 
+### Memory given back, from air/OS
+
+Location: `distro/rest/src/system/kernel/slab/Slab.cpp` and `ObjectCache.cpp`, `distro/rest/src/system/kernel/fs/Vnode.h` and `unused_vnodes.h`, `distro/kernel/src/system/kernel/fs/vfs.cpp`, `distro/kernel/src/system/kernel/sem.cpp`, `distro/kernel/src/add-ons/kernel/file_systems/packagefs/kernel_interface.cpp`, `distro/rest/src/add-ons/kernel/file_systems/packagefs/nodes/UnpackingDirectory.cpp`.
+
+The files are Haiku's (MIT, and NewOS where the file says so). Copyright the authors named in each file; the headers stay. The changes are air/OS (airos-works/haiku) commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commits that name them with `Ported-from:`: `55a050a` (empty slabs go back over time), `6fd366d` (unused vnodes nobody came back to for two minutes are freed), `3178e8a` (packagefs read buffers without a depot), `beae149` (a deactivated package is freed), `3a27032` (the semaphore table grows on demand). The snippets are MIT, like the files. `scripts/apply-kernel-bugs.py` and `scripts/apply-rest-native.py` copy the files.
+
 ### I/O request iteration
 
 Location: `distro/kernel/src/system/kernel/device_manager/IORequest.cpp` and `IORequest.h`.
