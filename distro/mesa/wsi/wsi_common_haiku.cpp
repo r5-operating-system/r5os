@@ -354,7 +354,9 @@ r5_read_settings(void)
 // R5 GPU interface (r5_gpu.h, MIT): the first 32 bytes of GET_INFO end
 // with the capabilities. R5_GPU_CAP_AVAILABLE (8) is set when the four
 // checks at boot passed and the GPU was not turned off since.
-static bool
+// noinline: scripts/check-libdrm-symbols.py allows its one ioctl only
+// in a function of this name.
+__attribute__((noinline)) static bool
 r5_gpu_available(void)
 {
 	static int available = -1;
