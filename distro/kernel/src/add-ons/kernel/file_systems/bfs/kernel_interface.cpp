@@ -2567,9 +2567,45 @@ bfs_initialize(int fd, partition_id partitionID, const char* name,
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 #ifndef FS_SHELL
+/*!	Whether \a name is valid UTF-8: the name is shown and used as the mount
+	point, and the kernel's check_volume_name() only looks at its length and
+	at '/'.
+*/
+static bool
+r5_is_valid_utf8(const char* name)
+{
+	const uint8* bytes = (const uint8*)name;
+	while (*bytes != 0) {
+		int32 following;
+		if (*bytes < 0x80)
+			following = 0;
+		else if ((*bytes & 0xe0) == 0xc0 && *bytes >= 0xc2)
+			following = 1;
+		else if ((*bytes & 0xf0) == 0xe0)
+			following = 2;
+		else if ((*bytes & 0xf8) == 0xf0 && *bytes <= 0xf4)
+			following = 3;
+		else
+			return false;
+
+		bytes++;
+		for (int32 i = 0; i < following; i++, bytes++) {
+			if ((*bytes & 0xc0) != 0x80)
+				return false;
+		}
+	}
+
+	return true;
+}
+
+
 /*!	Renames an unmounted volume: writes the new name into its super block
 	(BPartition::SetContentName(), DriveSetup). Haiku issue #20390. Not in
 	the fs_shell, which has no disk device manager (get_partition()).
+	No mount can start while this runs: _user_set_partition_content_name()
+	marks the partition busy (CheckAndMarkBusy()) before it calls this hook
+	and unmarks it after, and fs_mount() refuses a busy partition under the
+	same device write lock.
 */
 static status_t
 bfs_set_content_name(int fd, partition_id partitionID, const char* name,
@@ -2578,6 +2614,8 @@ bfs_set_content_name(int fd, partition_id partitionID, const char* name,
 	status_t status = check_volume_name(name);
 	if (status != B_OK)
 		return status;
+	if (name[0] == '\0' || !r5_is_valid_utf8(name))
+		return B_BAD_VALUE;
 
 	// A mounted volume would write its own copy of the super block back
 	// over the new name.
@@ -2613,10 +2651,14 @@ bfs_set_content_name(int fd, partition_id partitionID, const char* name,
 		return B_IO_ERROR;
 	}
 
-	// The partition takes its content name from the super block.
+	// The partition takes its content name from the super block. The new
+	// name is on the disk now: when the rescan fails, the rename still
+	// happened, and the next scan (a reboot, or a new medium) shows it.
 	status = scan_partition(partitionID);
-	if (status != B_OK)
-		return status;
+	if (status != B_OK) {
+		dprintf("bfs: volume renamed, but the rescan failed: %s\n",
+			strerror(status));
+	}
 
 	update_disk_device_job_progress(job, 1.0);
 	return B_OK;

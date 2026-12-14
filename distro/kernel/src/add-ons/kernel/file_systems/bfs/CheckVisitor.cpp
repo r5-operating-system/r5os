@@ -45,10 +45,12 @@ struct check_index {
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-/*!	An index as the check compares it with the nodes: the bitmap pass looks
-	up every node in every index it belongs in, and every entry of an index
-	in the node it names. The Index keeps a reference to the index node
-	until the check ends.
+/*!	An index as the check compares it with the nodes. While the index is
+	visited (the bitmap pass visits the indices before the files), every
+	entry is checked against the node it names; the IDs of the entries that
+	match are kept, sorted, so that the visit of a node can look itself up
+	in a binary search instead of walking the duplicates of its key. The
+	Index keeps a reference to the index node until the check ends.
 */
 struct index_check {
 	index_check(Volume* volume)
@@ -56,18 +58,36 @@ struct index_check {
 		index(volume),
 		keySize(0),
 		type(0),
-		marked(false)
+		attribute(false),
+		broken(false),
+		ids(NULL),
+		idCount(0),
+		idCapacity(0),
+		idsComplete(false)
 	{
+	}
+
+	~index_check()
+	{
+		free(ids);
 	}
 
 	char				name[B_FILE_NAME_LENGTH];
 	Index				index;
 	size_t				keySize;
 	uint32				type;
-	bool				marked;
-		// already queued for a rebuild
+	bool				attribute;
+		// not name, size or last_modified
+	bool				broken;
+		// the tree itself is invalid: rebuilt in the index pass, or left
+		// alone on a read-only volume
+	ino_t*				ids;
+	int32				idCount;
+	int32				idCapacity;
+	bool				idsComplete;
+		// false when the list could not be made (no memory): the files are
+		// then not looked up in this index
 };
-// SPDX-SnippetEnd
 
 
 CheckVisitor::CheckVisitor(Volume* volume)
@@ -277,7 +297,7 @@ CheckVisitor::VisitDirectoryEntry(Inode* inode, Inode* parent,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// The name is one of the attributes in the inode: they are checked
 	// before it is read.
-	status_t smallDataStatus = _CheckSmallData(inode);
+	status_t smallDataStatus = _CheckSmallData(inode, true);
 	if (smallDataStatus != B_OK) {
 		Control().status = smallDataStatus;
 		return B_OK;
@@ -381,20 +401,7 @@ CheckVisitor::VisitInode(Inode* inode, const char* treeName)
 			if (treeName == NULL
 				&& (inode->BlockRun() == GetVolume()->Root()
 					|| !inode->IsRegularNode())) {
-				status = _CheckSmallData(inode);
-				if (status != B_OK)
-					return status;
-			}
-
-			if (inode->IsIndex() && treeName != NULL) {
-				index_check* check = _FindIndexCheck(treeName);
-				if (check != NULL) {
-					status = _CheckIndexEntries(check, inode);
-					if (status != B_OK)
-						return status;
-				}
-			} else if (inode->IsRegularNode() && !inode->IsDeleted()) {
-				status = _CheckIndexMembership(inode);
+				status = _CheckSmallData(inode, true);
 				if (status != B_OK)
 					return status;
 			}
@@ -414,7 +421,8 @@ CheckVisitor::VisitInode(Inode* inode, const char* treeName)
 						// SPDX-SnippetBegin
 						// SPDX-License-Identifier: MIT
 						// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-						// The index comparison may have queued it already.
+						// Never on a read-only volume; the files are not compared
+						// with a tree that is being rebuilt.
 						status = _MarkIndexForRebuild(treeName,
 							inode->BlockRun());
 						if (status != B_OK)
@@ -422,7 +430,37 @@ CheckVisitor::VisitInode(Inode* inode, const char* treeName)
 						// SPDX-SnippetEnd
 					}
 				}
+
+				// SPDX-SnippetBegin
+				// SPDX-License-Identifier: MIT
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// The entries of a valid index are compared with the files;
+				// an invalid one is rebuilt as a whole (above), as before.
+				if (inode->IsIndex() && treeName != NULL) {
+					index_check* check = _FindIndexCheck(treeName);
+					if (check != NULL && errorsFound)
+						check->broken = true;
+					else if (check != NULL && status == B_OK) {
+						bool again = true;
+						for (int32 round = 0; again && round < 16; round++) {
+							status = _CheckIndexEntries(check, inode, &again);
+							if (status != B_OK)
+								return status;
+						}
+					}
+				}
+				// SPDX-SnippetEnd
 			}
+
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			if (inode->IsRegularNode() && !inode->IsDeleted()) {
+				status = _CheckIndexMembership(inode);
+				if (status != B_OK)
+					return status;
+			}
+			// SPDX-SnippetEnd
 
 			break;
 		}
@@ -934,6 +972,9 @@ CheckVisitor::_OpenIndexChecks()
 		}
 		check->keySize = check->index.KeySize();
 		check->type = check->index.Type();
+		check->attribute = strcmp(name, "name") != 0
+			&& strcmp(name, "size") != 0
+			&& strcmp(name, "last_modified") != 0;
 
 		if (fIndexChecks.Push(check) != B_OK) {
 			delete check;
@@ -951,6 +992,10 @@ CheckVisitor::_CloseIndexChecks()
 	index_check* check;
 	while (fIndexChecks.Pop(&check))
 		delete check;
+
+	ino_t id;
+	while (fSmallDataRepaired.Pop(&id))
+		;
 }
 
 
@@ -967,9 +1012,13 @@ CheckVisitor::_FindIndexCheck(const char* name)
 }
 
 
-/*!	The key \a inode has in the index of \a check, as Index::Update(),
-	Index::InsertName(), InsertSize() and InsertLastModified() write it.
+/*!	The key \a inode has in the index of \a check, as Index::InsertName(),
+	InsertSize(), InsertLastModified() and Inode::WriteAttribute() write it.
 	Returns B_ENTRY_NOT_FOUND when the node does not belong in that index.
+	For an attribute this is the first MAX_INDEX_KEY_LENGTH bytes of its
+	data. Inode::WriteAttribute() only indexes a write at position 0, with
+	the bytes of that write, so an attribute changed later at another
+	position can hold other bytes than its key: the callers allow for that.
 */
 status_t
 CheckVisitor::_IndexKeyOf(index_check* check, Inode* inode, uint8* key,
@@ -1025,127 +1074,235 @@ CheckVisitor::_IndexKeyOf(index_check* check, Inode* inode, uint8* key,
 }
 
 
-/*!	Whether the index of \a check holds \a id under \a key. Keys are equal
-	when QueryParser::compareKeys() says so, as in Index::Update().
+/*!	Whether this check may write: only with the repair flags, and never on a
+	read-only volume.
 */
 bool
-CheckVisitor::_IndexHasEntry(index_check* check, const uint8* key,
-	uint16 keyLength, ino_t id)
+CheckVisitor::_RepairAllowed()
 {
-	BPlusTree* tree = check->index.Node()->Tree();
-	TreeIterator iterator(tree);
-	if (iterator.Find(key, keyLength) != B_OK)
-		return false;
-
-	uint8 found[MAX_INDEX_KEY_LENGTH + 1];
-	uint16 foundLength;
-	off_t value;
-	while (iterator.GetNextEntry(found, &foundLength, sizeof(found), &value)
-			== B_OK) {
-		if (QueryParser::compareKeys(check->type, key, keyLength, found,
-				foundLength) != 0) {
-			return false;
-		}
-		if (value == id)
-			return true;
-	}
-
-	return false;
+	return (Control().flags & BFS_FIX_BPLUSTREES) != 0
+		&& !GetVolume()->IsReadOnly();
 }
 
 
-/*!	Every entry of the index must name a node that is there, that belongs in
-	the index, and that has the entry's key. An entry that does not is the
-	"inode is already deleted" a query runs into.
+static int
+compare_ids(const void* a, const void* b)
+{
+	ino_t first = *(const ino_t*)a;
+	ino_t second = *(const ino_t*)b;
+	return first < second ? -1 : (first > second ? 1 : 0);
+}
+
+
+/*!	A stale index entry, kept to be removed once the walk is over. */
+struct stale_entry {
+	uint8	key[MAX_INDEX_KEY_LENGTH + 1];
+	uint16	length;
+	ino_t	id;
+};
+
+static const int32 kMaxStaleEntries = 256;
+
+
+/*!	Walks the index once. Every entry must name a node that is there, is not
+	deleted, and has the entry's key (for an attribute index: still has the
+	attribute, see _IndexKeyOf()). An entry that does not is reported; with
+	repair it is removed in a transaction of its own, so a crash leaves the
+	index as it was or one entry shorter, never empty. That is the
+	"inode is already deleted" a query runs into (Haiku #19746). The IDs of
+	the matching entries are kept for _CheckIndexMembership().
+	\a _again is true when more stale entries were found than one walk
+	removes; the caller walks again.
 */
 status_t
-CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode)
+CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
+	bool* _again)
 {
+	*_again = false;
 	BPlusTree* tree = indexInode->Tree();
 	if (tree == NULL)
 		return B_OK;
 
-	TreeIterator iterator(tree);
-	uint8 key[MAX_INDEX_KEY_LENGTH + 1];
-	uint16 keyLength = 0;
-	off_t id;
-	uint16 duplicate;
-	uint64 stale = 0;
+	stale_entry* stale = (stale_entry*)malloc(
+		sizeof(stale_entry) * kMaxStaleEntries);
+	if (stale == NULL)
+		return B_NO_MEMORY;
+	MemoryDeleter staleDeleter(stale);
+	int32 staleListed = 0;
+	uint64 staleCount = 0;
 
-	while (true) {
-		uint16 length;
-		status_t status = iterator.GetNextEntry(key, &length, sizeof(key),
-			&id, &duplicate);
-		if (status == B_ENTRY_NOT_FOUND)
-			break;
-		if (status != B_OK) {
-			// The B+tree check of this index reports it.
-			return B_OK;
-		}
-		// For the second and later duplicates, the key stays the one of the
-		// first.
-		if (duplicate < 2)
-			keyLength = length;
+	check->idCount = 0;
+	check->idsComplete = true;
 
-		Vnode vnode(GetVolume(), id);
-		Inode* inode;
-		uint8 nodeKey[MAX_INDEX_KEY_LENGTH];
-		uint16 nodeKeyLength;
-		if (vnode.Get(&inode) == B_OK && inode->IsDeleted()
-			&& strcmp(check->name, "name") != 0
-			&& strcmp(check->name, "size") != 0
-			&& strcmp(check->name, "last_modified") != 0) {
-			// Inode::Remove() takes a node out of these three at once; its
-			// attributes leave their indices only when the last user
-			// closes it (Inode::Free()).
-			continue;
-		}
-		if (vnode.Get(&inode) != B_OK || inode->IsDeleted()
-			|| !inode->IsRegularNode()
-			|| _IndexKeyOf(check, inode, nodeKey, &nodeKeyLength) != B_OK
-			|| QueryParser::compareKeys(check->type, key, keyLength,
-				nodeKey, nodeKeyLength) != 0) {
-			stale++;
+	const bool repair = _RepairAllowed();
+	{
+		TreeIterator iterator(tree);
+		uint8 key[MAX_INDEX_KEY_LENGTH + 1];
+		uint16 keyLength = 0;
+		off_t id;
+		uint16 duplicate;
+
+		while (true) {
+			uint16 length;
+			status_t status = iterator.GetNextEntry(key, &length, sizeof(key),
+				&id, &duplicate);
+			if (status == B_ENTRY_NOT_FOUND)
+				break;
+			if (status != B_OK) {
+				// The tree checked as valid, yet cannot be walked: leave it
+				// to the next check, and do not look files up in it.
+				FATAL(("index \"%s\" cannot be walked: %s\n", check->name,
+					strerror(status)));
+				check->broken = true;
+				return B_OK;
+			}
+			// For the second and later duplicates, the key stays the one of
+			// the first.
+			if (duplicate < 2)
+				keyLength = length;
+
+			Vnode vnode(GetVolume(), id);
+			Inode* inode;
+			bool valid = false;
+			if (vnode.Get(&inode) == B_OK) {
+				if (inode->IsDeleted() && check->attribute) {
+					// Inode::Remove() takes a node out of name, size and
+					// last_modified at once; its attributes leave their
+					// indices only when the last user closes it
+					// (Inode::Free()). Neither stale nor a match.
+					continue;
+				}
+
+				// The attributes in the inode are read below: repair them
+				// first, so their index entries are judged on what stays.
+				if (repair && !inode->IsDeleted()
+					&& _CheckSmallData(inode, false) != B_OK) {
+					check->broken = true;
+					return B_OK;
+				}
+
+				uint8 nodeKey[MAX_INDEX_KEY_LENGTH];
+				uint16 nodeKeyLength;
+				if (!inode->IsDeleted() && inode->IsRegularNode()
+					&& _IndexKeyOf(check, inode, nodeKey, &nodeKeyLength)
+						== B_OK) {
+					// An attribute index entry stays valid while the node has
+					// the attribute: its key is what the last write at
+					// position 0 wrote, the data may have changed since.
+					valid = check->attribute
+						|| QueryParser::compareKeys(check->type, key,
+							keyLength, nodeKey, nodeKeyLength) == 0;
+				}
+			}
+
+			if (valid) {
+				if (check->idsComplete && check->idCount == check->idCapacity) {
+					int32 capacity = check->idCapacity == 0
+						? 1024 : check->idCapacity * 2;
+					ino_t* ids = (ino_t*)realloc(check->ids,
+						capacity * sizeof(ino_t));
+					if (ids == NULL)
+						check->idsComplete = false;
+					else {
+						check->ids = ids;
+						check->idCapacity = capacity;
+					}
+				}
+				if (check->idsComplete)
+					check->ids[check->idCount++] = id;
+				continue;
+			}
+
+			staleCount++;
+			if (staleListed < kMaxStaleEntries) {
+				memcpy(stale[staleListed].key, key, keyLength);
+				stale[staleListed].length = keyLength;
+				stale[staleListed].id = id;
+				staleListed++;
+			}
 		}
 	}
 
-	if (stale == 0)
+	if (check->idsComplete && check->idCount > 1) {
+		qsort(check->ids, check->idCount, sizeof(ino_t), &compare_ids);
+	} else if (!check->idsComplete) {
+		INFORM(("index \"%s\": no memory to compare it with the files\n",
+			check->name));
+	}
+
+	if (staleCount == 0)
 		return B_OK;
 
 	FATAL(("index \"%s\": %" B_PRIu64 " entries name a node that is gone or "
-		"has another value\n", check->name, stale));
+		"has another value\n", check->name, staleCount));
 	Control().errors |= BFS_INDEX_STALE_ENTRIES;
 
-	if ((Control().flags & BFS_FIX_BPLUSTREES) != 0)
-		return _MarkIndexForRebuild(check->name, indexInode->BlockRun());
+	if (!repair)
+		return B_OK;
 
+	int32 removed = 0;
+	for (int32 i = 0; i < staleListed; i++) {
+		Transaction transaction(GetVolume(), indexInode->BlockNumber());
+		indexInode->WriteLockInTransaction(transaction);
+		status_t status = tree->Remove(transaction, stale[i].key,
+			stale[i].length, stale[i].id);
+		if (status == B_OK)
+			status = transaction.Done();
+		if (status == B_OK)
+			removed++;
+		else {
+			FATAL(("index \"%s\": could not remove the entry for %" B_PRIdINO
+				": %s\n", check->name, stale[i].id, strerror(status)));
+		}
+	}
+
+	*_again = removed > 0 && (uint64)staleListed < staleCount;
 	return B_OK;
 }
 
 
-/*!	A node must be in every index it belongs in, under its own key. */
+/*!	A node must be in every index it belongs in, under its own key. A missing
+	entry is reported and, with repair, inserted in a transaction of its own.
+	Only name, size and last_modified are looked at: Inode::WriteAttribute()
+	indexes an attribute only on a write at position 0, so an attribute that
+	was only ever written elsewhere has no entry on a healthy volume.
+*/
 status_t
 CheckVisitor::_CheckIndexMembership(Inode* inode)
 {
 	for (int32 i = 0; i < fIndexChecks.CountItems(); i++) {
 		index_check* check = fIndexChecks.Array()[i];
+		if (check->attribute || check->broken || !check->idsComplete)
+			continue;
 
 		uint8 key[MAX_INDEX_KEY_LENGTH];
 		uint16 keyLength;
 		if (_IndexKeyOf(check, inode, key, &keyLength) != B_OK)
 			continue;
-		if (_IndexHasEntry(check, key, keyLength, inode->ID()))
+
+		ino_t id = inode->ID();
+		if (check->idCount > 0 && bsearch(&id, check->ids, check->idCount,
+				sizeof(ino_t), &compare_ids) != NULL) {
 			continue;
+		}
 
 		FATAL(("node %" B_PRIdINO " is missing from index \"%s\"\n",
 			inode->ID(), check->name));
 		Control().errors |= BFS_INDEX_ENTRY_MISSING;
 
-		if ((Control().flags & BFS_FIX_BPLUSTREES) != 0) {
-			status_t status = _MarkIndexForRebuild(check->name,
-				check->index.Node()->BlockRun());
-			if (status != B_OK)
-				return status;
+		if (!_RepairAllowed())
+			continue;
+
+		Inode* indexInode = check->index.Node();
+		Transaction transaction(GetVolume(), indexInode->BlockNumber());
+		indexInode->WriteLockInTransaction(transaction);
+		status_t status = indexInode->Tree()->Insert(transaction, key,
+			keyLength, id);
+		if (status == B_OK)
+			status = transaction.Done();
+		if (status != B_OK) {
+			FATAL(("index \"%s\": could not add %" B_PRIdINO ": %s\n",
+				check->name, id, strerror(status)));
 		}
 	}
 
@@ -1153,10 +1310,20 @@ CheckVisitor::_CheckIndexMembership(Inode* inode)
 }
 
 
-/*!	Queues an index for the rebuild of the index pass, once. */
+/*!	Queues an index whose tree is invalid for the rebuild of the index pass,
+	once, and stops comparing it with the files. Never on a read-only
+	volume.
+*/
 status_t
 CheckVisitor::_MarkIndexForRebuild(const char* name, block_run run)
 {
+	index_check* check = _FindIndexCheck(name);
+	if (check != NULL)
+		check->broken = true;
+
+	if (GetVolume()->IsReadOnly())
+		return B_OK;
+
 	for (int32 i = 0; i < Indices().CountItems(); i++) {
 		if (!strcmp(Indices().Array()[i]->name, name))
 			return B_OK;
@@ -1173,84 +1340,132 @@ CheckVisitor::_MarkIndexForRebuild(const char* name, block_run run)
 		return B_NO_MEMORY;
 	}
 
-	index_check* check = _FindIndexCheck(name);
-	if (check != NULL)
-		check->marked = true;
-
 	return B_OK;
 }
 
 
 /*!	The attributes stored in the inode (small_data) form a list that ends
 	with an empty item. An item whose name or data runs past the inode ends
-	the list early (small_data::IsLast()); everything from there on is lost
-	to the file system. Repairing cuts the list there, so that no driver
-	reads past the inode.
+	the list early (small_data::IsLast()): from there on nothing can be
+	read, so repair clears the rest of the inode. An item whose name has no
+	null byte (Inode::_AddSmallData() writes one with strcpy()) is read by
+	strcmp() into its data: repair removes that item alone, with
+	Inode::_RemoveSmallData(), which moves the rest up and updates open
+	attribute iterators.
+	With \a report false (while an index is checked) nothing is reported;
+	the node's own visit reports it then.
 */
 status_t
-CheckVisitor::_CheckSmallData(Inode* inode)
+CheckVisitor::_CheckSmallData(Inode* inode, bool report)
 {
-	size_t offset;
-	{
+	for (int32 round = 0; round < 32; round++) {
+		bool found;
+		{
+			RecursiveLocker locker(inode->SmallDataLock());
+			NodeGetter node(GetVolume());
+			status_t status = node.SetTo(inode);
+			if (status != B_OK)
+				return status;
+
+			small_data* item;
+			int32 index;
+			bool cut;
+			found = _FindBadSmallData(node.Node(), &item, &index, &cut);
+		}
+
+		if (!found) {
+			if (report) {
+				for (int32 i = 0; i < fSmallDataRepaired.CountItems(); i++) {
+					if (fSmallDataRepaired.Array()[i] == inode->ID()) {
+						// repaired while an index was checked
+						Control().errors |= BFS_INVALID_SMALL_DATA;
+						break;
+					}
+				}
+			}
+			return B_OK;
+		}
+
+		if (round == 0 && report) {
+			FATAL(("inode %" B_PRIdINO ": attributes in the inode are damaged\n",
+				inode->ID()));
+			Control().errors |= BFS_INVALID_SMALL_DATA;
+		}
+
+		if ((Control().flags & BFS_FIX_SMALL_DATA) == 0
+			|| GetVolume()->IsReadOnly())
+			return B_OK;
+
+		// The transaction comes before the small data lock, as in
+		// Inode::WriteAttribute().
+		Transaction transaction(GetVolume(), inode->BlockNumber());
 		RecursiveLocker locker(inode->SmallDataLock());
 		NodeGetter node(GetVolume());
-		status_t status = node.SetTo(inode);
+		status_t status = node.SetToWritable(transaction, inode);
 		if (status != B_OK)
 			return status;
 
-		offset = _BadSmallDataOffset(node.Node());
+		bfs_inode* diskNode = node.WritableNode();
+		small_data* item;
+		int32 index;
+		bool cut;
+		if (!_FindBadSmallData(diskNode, &item, &index, &cut))
+			return B_OK;
+
+		if (cut) {
+			// Open attribute iterators past this item find the end of the
+			// list there (AttributeIterator::GetNext()).
+			memset(item, 0,
+				(uint8*)diskNode + GetVolume()->InodeSize() - (uint8*)item);
+		} else {
+			status = inode->RemoveDamagedSmallData(diskNode, item, index);
+			if (status != B_OK)
+				return status;
+		}
+
+		status = transaction.Done();
+		if (status != B_OK)
+			return status;
+
+		if (!report)
+			fSmallDataRepaired.Push(inode->ID());
 	}
-	if (offset == 0)
-		return B_OK;
 
-	FATAL(("inode %" B_PRIdINO ": attribute in the inode at offset %" B_PRIuSIZE
-		" runs past the inode\n", inode->ID(), offset));
-	Control().errors |= BFS_INVALID_SMALL_DATA;
-
-	if ((Control().flags & BFS_FIX_SMALL_DATA) == 0
-		|| GetVolume()->IsReadOnly())
-		return B_OK;
-
-	// The transaction comes before the small data lock, as in
-	// Inode::WriteAttribute().
-	Transaction transaction(GetVolume(), inode->BlockNumber());
-	RecursiveLocker locker(inode->SmallDataLock());
-	NodeGetter node(GetVolume());
-	status_t status = node.SetToWritable(transaction, inode);
-	if (status != B_OK)
-		return status;
-
-	offset = _BadSmallDataOffset(node.Node());
-	if (offset == 0)
-		return B_OK;
-
-	uint8* writable = (uint8*)node.WritableNode();
-	memset(writable + offset, 0, GetVolume()->InodeSize() - offset);
-
-	return transaction.Done();
+	return B_OK;
 }
 
 
-/*!	The offset in \a node of the first attribute stored in the inode that
-	runs past the inode or has a name without a null byte, or 0 when the list
-	ends properly: with an empty item, or with no room for one.
+/*!	The first damaged attribute in the inode \a node: \a _cut is true when it
+	runs past the inode (nothing after it can be read), false when only its
+	name has no null byte (it can be stepped over). \a _index counts the
+	items as AttributeIterator does, the name included.
 */
-size_t
-CheckVisitor::_BadSmallDataOffset(const bfs_inode* node)
+bool
+CheckVisitor::_FindBadSmallData(const bfs_inode* node, small_data** _item,
+	int32* _index, bool* _cut)
 {
 	const addr_t end = (addr_t)node + GetVolume()->InodeSize();
 
-	const small_data* item
-		= const_cast<bfs_inode*>(node)->SmallDataStart();
+	small_data* item = const_cast<bfs_inode*>(node)->SmallDataStart();
+	int32 index = 0;
 	while (!item->IsLast(node)) {
-		if (item->Name()[item->NameSize()] != '\0')
-			break;
+		if (item->Name()[item->NameSize()] != '\0') {
+			*_item = item;
+			*_index = index;
+			*_cut = false;
+			return true;
+		}
 		item = item->Next();
+		index++;
 	}
 
+	// A proper end is an empty item, or no room for one.
 	if ((addr_t)item > end - sizeof(small_data) || item->NameSize() == 0)
-		return 0;
+		return false;
 
-	return (addr_t)item - (addr_t)node;
+	*_item = item;
+	*_index = index;
+	*_cut = true;
+	return true;
 }
 // SPDX-SnippetEnd

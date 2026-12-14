@@ -825,6 +825,22 @@ Inode::_MakeSpaceForSmallData(Transaction& transaction, bfs_inode* node,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Removes an attribute stored in the inode that checkfs found damaged
+	(its name has no null byte), as _RemoveSmallData() removes any other:
+	the items after it move up and open attribute iterators are updated.
+	You need to hold the fSmallDataLock, and \a node must be writable.
+*/
+status_t
+Inode::RemoveDamagedSmallData(bfs_inode* node, small_data* item, int32 index)
+{
+	return _RemoveSmallData(node, item, index);
+}
+// SPDX-SnippetEnd
+
+
 /*!	Private function which removes the given attribute from the small_data
 	section.
 	You need to hold the fSmallDataLock when you call this method

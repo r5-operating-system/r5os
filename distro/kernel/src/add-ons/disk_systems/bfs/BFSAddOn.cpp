@@ -69,6 +69,28 @@ static const uint32 kDiskSystemFlags =
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Cuts \a name to fewer than BFS_DISK_NAME_LENGTH bytes without splitting
+	a UTF-8 character: a cut that lands on a continuation byte (10xxxxxx)
+	moves back to the start of that character.
+*/
+static void
+r5_truncate_volume_name(BString* name)
+{
+	if (name->Length() < BFS_DISK_NAME_LENGTH)
+		return;
+
+	const char* bytes = name->String();
+	int32 length = BFS_DISK_NAME_LENGTH - 1;
+	while (length > 0 && (bytes[length] & 0xc0) == 0x80)
+		length--;
+	name->Truncate(length);
+}
+// SPDX-SnippetEnd
+
+
 static BString
 size_string(double size)
 {
@@ -131,8 +153,11 @@ BFSAddOn::ValidateInitialize(const BMutablePartition* partition, BString* name,
 	// validate name
 
 	// truncate, if it is too long
-	if (name->Length() >= BFS_DISK_NAME_LENGTH)
-		name->Truncate(BFS_DISK_NAME_LENGTH - 1);
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	r5_truncate_volume_name(name);
+	// SPDX-SnippetEnd
 
 	// replace '/' by '-'
 	name->ReplaceAll('/', '-');
@@ -262,10 +287,12 @@ BFSPartitionHandle::ValidateSetContentName(BString* name)
 	if (Partition()->VolumeID() >= 0)
 		return B_BUSY;
 
-	// the same as BFSAddOn::ValidateInitialize()
-	if (name->Length() >= BFS_DISK_NAME_LENGTH)
-		name->Truncate(BFS_DISK_NAME_LENGTH - 1);
+	// the same as BFSAddOn::ValidateInitialize(); a volume needs a name
+	// for its mount point
+	r5_truncate_volume_name(name);
 	name->ReplaceAll('/', '-');
+	if (name->Length() == 0)
+		return B_BAD_VALUE;
 
 	return B_OK;
 }
@@ -276,7 +303,7 @@ BFSPartitionHandle::SetContentName(const char* name)
 {
 	if (Partition()->VolumeID() >= 0)
 		return B_BUSY;
-	if (check_volume_name(name) != B_OK)
+	if (name == NULL || name[0] == '\0' || check_volume_name(name) != B_OK)
 		return B_BAD_VALUE;
 
 	return Partition()->SetContentName(name);

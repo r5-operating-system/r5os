@@ -354,6 +354,7 @@ private:
 									node_and_key& parent, bool* _merged);
 			void				_MoveIterators(off_t oldOffset,
 									off_t newOffset, int32 keyShift);
+			bool				_NodeInTree(off_t offset);
 			// SPDX-SnippetEnd
 
 			void				_UpdateIterators(off_t offset, off_t nextOffset,
@@ -449,8 +450,10 @@ private:
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			off_t				fNodesPassed;
-									// leaves and duplicate nodes walked
-									// since Goto() or Find()
+									// duplicate nodes walked in the
+									// current duplicate chain
+			int8				fDirection;
+									// of the last Traverse()
 			// SPDX-SnippetEnd
 };
 

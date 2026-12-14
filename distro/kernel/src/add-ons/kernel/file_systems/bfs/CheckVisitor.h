@@ -87,16 +87,16 @@ private:
 			index_check*		_FindIndexCheck(const char* name);
 			status_t			_IndexKeyOf(index_check* check, Inode* inode,
 									uint8* key, uint16* _keyLength);
-			bool				_IndexHasEntry(index_check* check,
-									const uint8* key, uint16 keyLength,
-									ino_t id);
+			bool				_RepairAllowed();
 			status_t			_CheckIndexEntries(index_check* check,
-									Inode* indexInode);
+									Inode* indexInode, bool* _again);
 			status_t			_CheckIndexMembership(Inode* inode);
 			status_t			_MarkIndexForRebuild(const char* name,
 									block_run run);
-			status_t			_CheckSmallData(Inode* inode);
-			size_t				_BadSmallDataOffset(const bfs_inode* node);
+			status_t			_CheckSmallData(Inode* inode, bool report);
+			bool				_FindBadSmallData(const bfs_inode* node,
+									small_data** _item, int32* _index,
+									bool* _cut);
 			// SPDX-SnippetEnd
 
 private:
@@ -106,6 +106,9 @@ private:
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			IndexCheckStack		fIndexChecks;
+			Stack<ino_t>		fSmallDataRepaired;
+				// nodes whose attributes were repaired while an index was
+				// checked, before the node's own visit
 			// SPDX-SnippetEnd
 
 			uint32*				fCheckBitmap;
