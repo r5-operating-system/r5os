@@ -295,6 +295,23 @@ skia_warm_up()
 	// (its compiles run on the draw thread, or on the executor's threads
 	// with gpu_draw_parallel_compile)
 	bool inParts = onCpu || (gpu != NULL && gpu->ColdStart());
+	// X1 boot i7d (14 Dec 2026): on a GPU's first start the warm-up begins
+	// after the first desktop frame, so the welcome screen and Sign in
+	// compile their own pipelines first and the splash does not wait for
+	// it (on ANV it held the splash 28.9 s). Lavapipe keeps warming up
+	// under the splash. At most kDesktopWait; then it starts anyway.
+	if (!onCpu && gpu != NULL && gpu->ColdStart()) {
+		const bigtime_t kDesktopWait = 60000000;
+		bigtime_t waitStart = system_time();
+		while (!SkiaGpu::DesktopShown() && !gpu->IsShutDown()
+			&& system_time() - waitStart < kDesktopWait) {
+			snooze(50000);
+		}
+		syslog(LOG_INFO, "app_server: gpu draw warm up starts after %s, "
+			"%" B_PRId64 " ms\n", SkiaGpu::DesktopShown()
+				? "the first desktop frame" : "the wait for it",
+			(system_time() - waitStart) / 1000);
+	}
 	char mesaCacheDir[B_PATH_NAME_LENGTH];
 	mesaCacheDir[0] = '\0';
 	int32 cacheFilesBefore = 0;

@@ -287,6 +287,22 @@ intel_progress()
 }
 
 
+// X1 boot i7d (14 Dec 2026): Linux's waitboost. i915_fence_wait() waits
+// with I915_WAIT_PRIORITY, and i915_request_wait_timeout() boosts when the
+// request has not started (intel_rps_boost()). The core does not say which
+// request a client waits for (a sync object's point), so: when a request
+// is queued that the engine has not taken yet. With the GPU lock.
+static void
+intel_wait_boost()
+{
+	intel_gpu* gpu = sIntelGpu;
+	if (!sPowerOn || !sAwake || gpu == NULL)
+		return;
+	if (sPendingCount > (sActive != NULL ? 1u : 0u))
+		intel_gpu_power_boost(*gpu);
+}
+
+
 static uint64
 intel_seen()
 {
@@ -1589,6 +1605,7 @@ r5_gpu_backend_ops gR5GpuOps = {
 	NULL,					// read_sensors: no GPU thermometer (above)
 	intel_read_activity,	// read_activity
 	intel_buffer_limits,	// buffer_limits (boot i7)
+	intel_wait_boost,		// wait_boost (boot i7d)
 };
 
 

@@ -149,6 +149,8 @@ locked_queue_bind_sparse(VkQueue queue, uint32_t count,
 
 
 static bool sDebugProfile = false;
+// X1 boot i7d: SkiaGpu::SetDesktopShown()
+static int32 sDesktopShown = 0;
 static PFN_vkCreateGraphicsPipelines sRawCreateGraphicsPipelines;
 static PFN_vkCreateComputePipelines sRawCreateComputePipelines;
 static PFN_vkCreateShaderModule sRawCreateShaderModule;
@@ -162,10 +164,31 @@ profiled_create_graphics_pipelines(VkDevice device,
 	const VkAllocationCallbacks* pAllocator, VkPipeline* pPipelines)
 {
 	bigtime_t start = system_time();
+	thread_info before;
+	bool cpuKnown = get_thread_info(find_thread(NULL), &before) == B_OK;
 	VkResult result = sRawCreateGraphicsPipelines(device, pipelineCache,
 		createInfoCount, pCreateInfos, pAllocator, pPipelines);
+	bigtime_t took = system_time() - start;
 	SkiaGpu::Profile(SkiaGpu::kCountPipelines, createInfoCount);
-	SkiaGpu::Profile(SkiaGpu::kTimePipelines, system_time() - start);
+	SkiaGpu::Profile(SkiaGpu::kTimePipelines, took);
+	// X1 boot i7d (14 Dec 2026): on ANV's first start one pipeline took
+	// 0.3 to 3 s (the profile's time is the wall clock). A slow one says
+	// whether the driver computed (thread CPU near the wall time) or
+	// waited (a lock, the disk), with its stages.
+	thread_info after;
+	if (took >= 250000 && cpuKnown
+		&& get_thread_info(find_thread(NULL), &after) == B_OK) {
+		bigtime_t cpu = (after.user_time + after.kernel_time)
+			- (before.user_time + before.kernel_time);
+		uint32 stages = createInfoCount > 0 ? pCreateInfos[0].stageCount : 0;
+		syslog(LOG_INFO, "app_server: gpu draw pipeline slow: %" B_PRId64
+			" ms, thread cpu %" B_PRId64 " ms (kernel %" B_PRId64 " ms), %"
+			B_PRIu32 " pipelines, %" B_PRIu32 " stages, cache %s\n",
+			took / 1000, cpu / 1000,
+			(after.kernel_time - before.kernel_time) / 1000,
+			createInfoCount, stages,
+			pipelineCache != VK_NULL_HANDLE ? "yes" : "no");
+	}
 	return result;
 }
 
@@ -995,6 +1018,20 @@ SkiaGpu::DestroyContext()
 SkiaGpu::Version()
 {
 	return R5_SKIA_VERSION;
+}
+
+
+/*static*/ void
+SkiaGpu::SetDesktopShown()
+{
+	atomic_set(&sDesktopShown, 1);
+}
+
+
+/*static*/ bool
+SkiaGpu::DesktopShown()
+{
+	return atomic_get(&sDesktopShown) != 0;
 }
 
 

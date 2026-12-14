@@ -4631,6 +4631,10 @@ gpu_wait_value(gpu_client* client, volatile uint64* value, uint64 target,
 		return ECANCELED;
 	if (step == R5_WAIT_POLL)
 		return B_TIMED_OUT;
+	/* X1 boot i7d: the vendor may raise the clock before the client
+	 * sleeps, as Linux's waitboost */
+	if (gR5GpuOps.wait_boost != NULL)
+		gR5GpuOps.wait_boost();
 	gpu_fence_waiter waiter;
 	waiter.cv.Init(&waiter, "r5 gpu fence");
 	waiter.value = value;

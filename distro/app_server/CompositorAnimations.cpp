@@ -283,10 +283,12 @@ Compositor::_SplashDone(const LayerList& layers, bigtime_t now,
 	}
 	// On Lavapipe, keep the pulsing splash up while Skia precompiles its
 	// common shaders so the first screen does not draw half-built. X1 boot
-	// i7 (14 Dec 2026): the same on a GPU's first start without a pipeline
-	// cache (ColdStart); a GPU with its cache on disk is unchanged.
-	if (fSkia != NULL && !fSkia->IsShutDown()
-		&& (fOnLavapipe || fSkia->ColdStart()) && !fSkia->WarmUpDone()) {
+	// i7d (14 Dec 2026): not on a GPU's first start without a pipeline
+	// cache any more. There the warm-up held the splash for 28.9 s (boot
+	// i7, ANV); now it waits for the first desktop frame instead
+	// (skia_warm_up()), so the windows' own pipelines compile first.
+	if (fOnLavapipe && fSkia != NULL && !fSkia->IsShutDown()
+		&& !fSkia->WarmUpDone()) {
 		return false;
 	}
 	if (atomic_get(&fSplashAsked) == 0)
