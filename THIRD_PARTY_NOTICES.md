@@ -98,6 +98,12 @@ The x86 PCI host files are Haiku's. Copyright 2022 Haiku, Inc., and the earlier 
 
 The windows and BARs below a bridge that R5 gives bus numbers (`pci.cpp`, issue #5274) are sized and assigned with code from air/OS (airos-works/haiku), copyright jmgasper, MIT: `_HotplugSizeBus()`, `program_bridge_window()` and `_HotplugAssignBus()` of `pci_hotplug.cpp`, commits `e029b90633` and `c12e6f6975`. R5 made them plain functions and added the second try without hot plug room and the 32-bit prefetchable window; those changes are copyright 2026 R5 Operating System Contributors, MIT. The bus numbering itself (`r5_pci_bus_number.h`) is R5's, MIT, written after Linux's `pci_scan_bridge_extend()`; no Linux code is in it.
 
+### libroot, sound and laptop hardware fixes from air/OS
+
+Location: `distro/media/src/add-ons/kernel/drivers/audio/hda/hda_controller.cpp`; `distro/rest/src/add-ons/kernel/bus_managers/acpi/EmbeddedController.cpp`; `distro/rest/src/add-ons/kernel/busses/i2c/pch/pch_i2c.cpp`; `distro/kernel/src/add-ons/kernel/bus_managers/pci/pci.cpp` and `distro/rest/src/add-ons/kernel/bus_managers/pci/pci.h`; `distro/kernel/src/system/libroot/posix/syslog.cpp`; `distro/rest/src/system/libroot/posix/locale/LocaleInternal.cpp`, `malloc/openbsd/PagesAllocator.cpp`, `wchar/mbstowcs.c` and `wchar/wcstombs.c`; `distro/rest/src/servers/syslog_daemon/syslog_output.cpp`.
+
+The files are Haiku's (MIT; `EmbeddedController.cpp` keeps its BSD-2-Clause header from FreeBSD). Copyright the authors named in each file; the headers stay. The changes come from air/OS (airos-works/haiku), MIT, marked in SPDX snippets with their author and named with `Ported-from:` in the R5 commits: by jmgasper `d0ed6cc`, `7222a91`, `fb2ba14`, `a5531e1`, `7a15e7f`, `3dabe93`, `9eae2a2`, `6a7ef03`, `f2bfc0d`; by Roman Zaiev `dd691dc` (HD Audio); by Akakor `0383f73` and by Kevin Adams `3e9a7af` (pch_i2c). The snippets are MIT. `scripts/apply-kernel-bugs.py`, `apply-media.py` and `apply-rest-native.py` copy the files.
+
 ### Fault signal
 
 Location: `distro/kernel/src/system/kernel/signal.cpp`, `distro/kernel/headers/private/kernel/ksignal.h`, and the page-fault call in `distro/kernel/src/system/kernel/vm/vm.cpp`.
