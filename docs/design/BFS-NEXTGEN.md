@@ -21,7 +21,7 @@ Asked in the question dialog on 14 Dec 2026 (section 11).
 |---|----------|--------|
 | B1 | Route (A, B, C or D, section 8) | **D**: evolve BFS step by step; copy-on-write data later, inside the same BFS |
 | B2 | Can Haiku still open an R5 disk once NeXTgen features are on | **"We make a Haiku driver for BFSng."** Haiku's own BFS driver refuses a NeXTgen volume (new `magic3`, section 7); R5 builds its NeXTgen add-on also as a driver that Haiku users can install. R5 does not send it to Haiku (AGENTS.md); it is offered from R5's own package repository and Releases. Section 7.1 |
-| B3 | Existing disks: upgrade automatically or on request | **Automatically with an update.** With the safeguards in section 7.2 |
+| B3 | Existing disks: upgrade automatically or on request | **Automatically with an update.** With the safeguards in section 7.2, including the opt-out line in Settings and no automatic conversion of removable disks (both accepted by the owner) |
 | B4 | What the first step contains | **Phase 0, then phase 1** (section 9) |
 
 ## 1. Summary
@@ -466,7 +466,7 @@ No such successor exists in the Haiku tree.
 ### 7.2 Automatic upgrade with an update (owner's choice B3)
 
 An automatic format change on every R5 disk is the riskiest step in this plan.
-Points 1-5 are what makes the choice safe and come with it. Points 6 and 7 are proposals of this document, not yet decided by the owner:
+Points 1-5 are what makes the choice safe and come with it. Points 6 and 7 were proposed by this document and accepted by the owner on 14 Dec 2026:
 
 1. **Readers first.** The update that brings phase 1 brings the new driver,
    the new boot loader and a NeXTgen-capable Recovery, but does not convert
