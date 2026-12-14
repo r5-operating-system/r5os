@@ -1112,13 +1112,9 @@ r5_gem_close(int fd, struct drm_gem_close *close)
 	bo.version = 1;
 	bo.handle = close->handle;
 	/* The id of an imported or exported handle ends with it.
-	 * SPDX-Snippet-Begin
-	 * SPDX-License-Identifier: MIT
-	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	 * Boot i7c: BO_FREE and the clear under one lock. The kernel hands the
 	 * freed number out again at once; an import on another thread that got
-	 * it between the two had its new record wiped here.
-	 * SPDX-Snippet-End */
+	 * it between the two had its new record wiped here. */
 	pthread_mutex_lock(&sShareLock);
 	if (r5_call(fd, R5_GPU_BO_FREE, &bo, sizeof(bo)) != 0) {
 		pthread_mutex_unlock(&sShareLock);

@@ -1206,9 +1206,6 @@ r5_i915_gem_mmap(int fd, struct drm_i915_gem_mmap *map)
 
 /* GEM_CLOSE: out of the address space first, then the common part frees
  * the buffer (BO_FREE) and its shares.
- * SPDX-Snippet-Begin
- * SPDX-License-Identifier: MIT
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
  * Boot i7c (X1, 14 Dec 2026): all of it under sI915Lock. The kernel hands
  * the lowest free handle out again at once; with the lock let go between
  * BO_FREE and the clear of the entry, a BO_CREATE or import on another
@@ -1216,8 +1213,7 @@ r5_i915_gem_mmap(int fd, struct drm_i915_gem_mmap *map)
  * ANV's next EXECBUFFER2 naming it failed with ENOENT, and app_server's
  * GPU drawing restarted. BO_FREE does not wait (a busy buffer is parked
  * in the kernel), and the lock order sI915Lock, then sShareLock, is the
- * one the import already uses.
- * SPDX-Snippet-End */
+ * one the import already uses. */
 static int
 r5_i915_gem_close(int fd, struct drm_gem_close *close)
 {
@@ -1510,7 +1506,7 @@ r5_i915_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *exec)
 	}
 	ctx = r5_i915_ctx_of(file, ctxId);
 	if (ctx == NULL) {
-		/* R5 (MIT): boot i7c, say which lookup failed */
+		/* Boot i7c: say which lookup failed */
 		fprintf(stderr, "r5 libdrm: EXECBUFFER2 context %u unknown here\n",
 			(unsigned)ctxId);
 		err = ENOENT;
@@ -1541,7 +1537,7 @@ r5_i915_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *exec)
 		r5_i915_bo *bo = r5_i915_bo_of(file, object->handle);
 		uint64_t va = object->offset & ((1ull << R5_I915_VA_BITS) - 1);
 		if (bo == NULL) {
-			/* R5 (MIT): boot i7c, the handle that failed */
+			/* Boot i7c: the handle that failed */
 			fprintf(stderr, "r5 libdrm: EXECBUFFER2 handle %u (object %u of %u)"
 				" unknown here\n", object->handle, (unsigned)i,
 				(unsigned)exec->buffer_count);
