@@ -66,7 +66,9 @@ Phase 0 comes first: it brings speed right away at little risk.
 
 ## 0. Owner's choices
 
-Asked in the question dialog on 14 Dec 2026 (section 11).
+Asked in the question dialog on 14 Dec 2026 (section 11). O1-O4 were asked
+the same day, after section 3.1. Names and calls still go to the owner in an
+inventory table before any code.
 
 | # | Question | Choice |
 |---|----------|--------|
@@ -74,6 +76,10 @@ Asked in the question dialog on 14 Dec 2026 (section 11).
 | B2 | Can Haiku still open an R5 disk once NeXTgen features are on | **"We make a Haiku driver for BFSng."** Haiku's own BFS driver refuses a NeXTgen volume (new `magic3`, section 7); R5 builds its NeXTgen add-on also as a driver that Haiku users can install. R5 does not send it to Haiku (AGENTS.md); it is offered from R5's own package repository and Releases. Section 7.1 |
 | B3 | Existing disks: upgrade automatically or on request | **Automatically with an update.** With the safeguards in section 7.2, including the opt-out line in Settings and no automatic conversion of removable disks (both accepted by the owner) |
 | B4 | What the first step contains | **Phase 0, then phase 1** (section 9) |
+| O1 | Who tells the person about a scrub result (3.1) | **A small program in the person's session** (a launch_daemon job under `target desktop`) asks the BFS driver for the result and posts a `BNotification` |
+| O2 | How applications make and list snapshots (3.1) | **A class in `BStorageKit`** (`BSnapshot`, with a roster shaped like `BVolumeRoster`: `GetNext()`, `InitCheck()`, `status_t`), built on an `r5_` C call |
+| O3 | How compression is turned on for a folder (3.1) | **An attribute on the folder**; new files in it are compressed. Visible and settable in Tracker and with `addattr` |
+| O4 | How the person sees the conversion at start (3.1) | **A progress bar on the boot screen** with a line that the disk is being updated |
 
 ## 1. Summary
 
@@ -247,8 +253,9 @@ Added at the owner's request (14 Dec 2026), after a review of the first
 version: every new piece is checked against what Haiku, BeOS and R5's own
 libraries already have, before a name or a shape is chosen. Order of looking:
 R5 libraries (`docs/LIBR5.md`), then Haiku's kits, add-ons and applications.
-Where nothing fits, the row says so and the piece is an open point (O1-O4) for
-an inventory table to the owner before any code (AGENTS.md, UI rule).
+Where nothing fits, the row says so and the piece is an open point (O1-O4). The owner chose a direction for each on
+14 Dec 2026 (section 0); names and calls still go to the owner in an
+inventory table before any code (AGENTS.md, UI rule).
 
 | Piece | What already exists (Haiku/BeOS or R5) | NeXTgen shape |
 |-------|----------------------------------------|---------------|
@@ -257,17 +264,17 @@ an inventory table to the owner before any code (AGENTS.md, UI rule).
 | Convert an existing volume | `BPartition::SetContentParameters()` → disk system add-on → kernel hook `set_content_parameters`; DriveSetup's `ChangeParametersPanel` | Fill in the two hooks that are `NULL` in BFS today. The update service and DriveSetup both call `SetContentParameters()` |
 | Check and repair | `checkfs` → `BPartition::Repair()` → `BFSPartitionHandle::Repair()` → `BFS_IOCTL_*CHECK*` (`bfs_control.h`) | Same path. `CheckVisitor` learns checksums, attributes and indices; the check stops holding the global locks |
 | Background scrub, automatic TRIM | Kernel daemons (`register_kernel_daemon()`, `KernelExport.h`); `B_TRIM_DEVICE` and `BlockAllocator::Trim()`. launch_daemon only starts jobs on events, it has no timer | Both run inside the BFS driver as a low-priority kernel daemon, like other periodic kernel work. No new service, no new launch job |
-| Tell the person about a scrub result | `BNotification` (user side only) | **O1.** A kernel driver cannot post a `BNotification`. Which existing user-side service picks the result up (mount_server, the update service) is not chosen |
+| Tell the person about a scrub result | `BNotification` (user side only) | **O1.** A kernel driver cannot post a `BNotification`. Chosen (owner): a small program in the person's session, a launch_daemon job under `target desktop`, asks the driver for the result and posts the notification |
 | Tell programs what a volume can do | `fs_info.flags` (`B_FS_HAS_ATTR`, `B_FS_HAS_QUERY`, ...) and `BVolume::KnowsAttr()`, `KnowsQuery()` | New bits in `fs_info.h` would change a header that `libbe` users share (AGENTS.md: no additions to `libbe`). So a quiet C call in `libr5storage`, `r5_volume_features()`, which asks the file system with an `ioctl`, in the style of `fs_stat_dev()` |
 | Clone a file | Nothing in Haiku or BeOS; the file system interface (`fs_vnode_ops`) has no copy hook, and adding one changes the module interface of every file system | A BFS call in `bfs_control.h` next to the existing ones (`BFS_IOCTL_CLONE`), wrapped in `libr5storage` as a quiet C call `r5_clone_file()` on two open files. Tracker's `FSCopyFile()` and `cp` try it first and copy as today when it says `B_NOT_SUPPORTED` |
-| Snapshots | Nothing in Haiku or BeOS. Nearest shape: a snapshot shown as a read-only volume, which `BVolume`, `BVolumeRoster` and Tracker already handle | **O2.** Creating, listing and removing snapshots is an object an application keeps, so a class in `BStorageKit` shaped like `BVolumeRoster`; name and calls go to the owner in an inventory table first |
-| Compression per file or folder | Nothing in Haiku (no `chattr`). BeOS habit: per-file settings as attributes | **O3.** An attribute that the file system reads, or a BFS call: not chosen |
+| Snapshots | Nothing in Haiku or BeOS. Nearest shape: a snapshot shown as a read-only volume, which `BVolume`, `BVolumeRoster` and Tracker already handle | **O2.** Creating, listing and removing snapshots is an object an application keeps, so a class in `BStorageKit` shaped like `BVolumeRoster`; chosen by the owner (14 Dec 2026); name and calls go to the owner in an inventory table first |
+| Compression per file or folder | Nothing in Haiku (no `chattr`). BeOS habit: per-file settings as attributes | **O3.** Chosen (owner): an attribute on the folder that the file system reads; new files in that folder are compressed. Visible in Tracker, settable with `addattr` |
 | Case-insensitive name search | `BQuery::PushString(value, true)`, used by Tracker's Find; it becomes a `[Hh][Oo][Ww]` pattern (`StringNode` in `QueryPredicate.cpp`) | No new call. The BFS query code recognises that pattern and uses the case-folded name index |
 | Rename a volume | `BVolume::SetName()` (mounted, works); `BPartition::SetContentName()` → hook `set_content_name` (unmounted, `NULL` in BFS) | Fill in the hook (#20390) |
 | Grow and shrink | `BPartition::Resize()` → hook `resize`; `ResizeVisitor` | Turn the compiled-out kernel hook back on; add shrink |
 | The NeXTgen driver for Haiku | `file_system_module_info.identify_partition` and its priority | A second module from the same source (section 7.1) |
 | Other systems on the disk before a conversion | `BStorageKit::BSystemCheck`, `r5_is_haiku_loader()` in `libr5storage` | Used as they are |
-| Progress of a conversion at start | The boot screen (splash) | **O4.** How a driver reports progress to it is not designed |
+| Progress of a conversion at start | The boot screen (splash) | **O4.** Chosen (owner): a progress bar on the boot screen with a line that the disk is being updated. How the driver hands its progress to the boot screen is not designed |
 | The opt-out line in Settings | Settings page rules (AGENTS.md "Settings window") | An inventory table to the owner before code |
 | Encryption of a person's home (phase 4) | `BKeyStore` (Haiku's key store, R5's copy in `distro/keystore`), Sign in | Own design later; keys through `BKeyStore` |
 | BFS on Windows | `fs_shell` and `bfs_shell` (`haiku/src/tools`) | The Windows back end of `docs/design/WINDOWS-SETUP.md`; NeXTgen comes with the shared add-on |
@@ -591,7 +598,8 @@ Points 1-5 are what makes the choice safe and come with it. Points 6 and 7 were 
    true")`, which on a mounted volume records "convert at next mount" in the
    superblock. The BFS driver itself converts during the next mount, before
    anything else writes to the volume. How its progress reaches the boot
-   screen is not designed yet (open point O4 in section 3.1).
+   screen as a progress bar was chosen by the owner (O4); how the driver hands
+   its progress over is not designed yet.
 4. **Resumable.** The conversion records how far it got in the superblock
    area; after a crash or power loss it continues, and the old magic stays
    until the last block is done, so a half-converted volume is still a
@@ -729,6 +737,14 @@ Asked in the question dialog on 14 Dec 2026; answers in section 0.
    automatically with an update (7.2).
 4. **B4 First step.** Recommended: phase 0 first, then phase 1. Owner: the
    same.
+5. **O1 Scrub notification.** Recommended: a small program in the person's
+   session. Owner: the same.
+6. **O2 Snapshots.** Recommended: a class in `BStorageKit` shaped like
+   `BVolumeRoster`. Owner: the same.
+7. **O3 Compression.** Recommended: an attribute on the folder. Owner: the
+   same.
+8. **O4 Conversion at start.** Recommended: a progress bar on the boot screen.
+   Owner: the same.
 
 ## 12. Not verified
 
@@ -742,4 +758,5 @@ Asked in the question dialog on 14 Dec 2026; answers in section 0.
   sessions; testing is the bottleneck).
 - Whether R5's EFI loader problem (#18781) is BFS-related was not looked at.
 - Whether Haiku loads a file system module from `non-packaged` (7.1).
-- Open points O1-O4 of section 3.1 are not designed.
+- O1-O4 of section 3.1 are chosen in principle; their names and calls are not
+  designed, and the hand-over of conversion progress to the boot screen is open.
