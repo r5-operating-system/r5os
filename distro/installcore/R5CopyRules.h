@@ -15,11 +15,11 @@
 
 	Two of the installer's rules are not here, because they depend on the
 	running system rather than on the path:
-	- the packagefs check (an entry on another device than the source is
-	  only copied at "system"): a medium read as a plain BFS volume has no
-	  packagefs mounts;
-	- issue #68, account files kept when the target already has them: the
-	  caller adds those paths with Ignore() when its target has them.
+	the packagefs check (an entry on another device than the source is
+	only copied at "system"), since a medium read as a plain BFS volume has
+	no packagefs mounts; and issue #68, account files kept when the target
+	already has them, since the caller adds those paths with Ignore() when
+	its target has them.
 */
 
 #include <set>
