@@ -952,6 +952,7 @@ def install_renku_driver_fixes() -> None:
     root = pathlib.Path(__file__).resolve().parents[1]
     for relative in (
         "src/add-ons/kernel/bus_managers/usb/Transfer.cpp",
+        "src/add-ons/kernel/busses/usb/xhci_isochronous.h",
         "src/add-ons/kernel/bus_managers/virtio/VirtioQueue.cpp",
         "src/add-ons/kernel/busses/virtio/virtio_pci/virtio_pci.cpp",
         "src/add-ons/kernel/drivers/disk/nvme/libnvme/nvme_internal.h",

@@ -765,7 +765,7 @@ tcp_receive_data(net_buffer* buffer)
 	}
 
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-SnippetCopyrightText: 2026 Dru Satori
 	// SPDX-License-Identifier: MIT
 	int32 segmentAction;
 

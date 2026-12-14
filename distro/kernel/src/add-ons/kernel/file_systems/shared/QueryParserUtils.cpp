@@ -92,7 +92,6 @@ compareKeys(uint32 type, const void* key1, size_t length1, const void* key2,
 		case B_DOUBLE_TYPE:
 			if (length1 < sizeof(double) || length2 < sizeof(double))
 				break;
-	// SPDX-SnippetEnd
 			return compare_integral(*(double*)key1, *(double*)key2);
 
 		case B_STRING_TYPE:
@@ -107,6 +106,7 @@ compareKeys(uint32 type, const void* key1, size_t length1, const void* key2,
 			return result;
 		}
 	}
+	// SPDX-SnippetEnd
 
 	int result = memcmp(key1, key2, std::min(length1, length2));
 	if (result != 0)

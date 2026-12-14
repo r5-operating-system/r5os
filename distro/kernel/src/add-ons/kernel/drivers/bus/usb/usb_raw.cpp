@@ -139,10 +139,10 @@ usb_raw_device_removed(void *cookie)
 	usb_raw_stream_stop(device);
 	// SPDX-SnippetEnd
 
-	// cancel all pending transfers to make sure no one keeps waiting forever
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
+	// cancel all pending transfers to make sure no one keeps waiting forever
 	// in syscalls. This has to happen here: once the device is freed, the
 	// stack cancels what is left by force, without calling the callbacks, and
 	// an ioctl waiting for one would never return while holding the device
@@ -164,9 +164,9 @@ usb_raw_device_removed(void *cookie)
 				gUSBModule->cancel_queued_transfers(
 					interface->endpoint[j].handle);
 			}
-	// SPDX-SnippetEnd
 		}
 	}
+	// SPDX-SnippetEnd
 
 	mutex_lock(&gDeviceListLock);
 	if (gDeviceList == device) {
@@ -1220,9 +1220,9 @@ usb_raw_ioctl(void *cookie, uint32 op, void *buffer, size_t length)
 					|| (!inTransfer && user_memcpy(controlData,
 						command.control.data, command.control.length)
 							!= B_OK))) {
-			// SPDX-SnippetEnd
 				return B_BAD_ADDRESS;
 			}
+			// SPDX-SnippetEnd
 
 			MutexLocker deviceLocker(device->lock);
 			if (gUSBModule->queue_request(device->device,
@@ -1254,9 +1254,9 @@ usb_raw_ioctl(void *cookie, uint32 op, void *buffer, size_t length)
 			if (inTransfer && command.control.length > 0
 				&& user_memcpy(command.control.data, controlData,
 					command.control.length) != B_OK) {
-			// SPDX-SnippetEnd
 				status = B_BAD_ADDRESS;
 			}
+			// SPDX-SnippetEnd
 			break;
 		}
 

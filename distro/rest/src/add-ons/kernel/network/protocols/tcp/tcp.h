@@ -276,10 +276,10 @@ struct tcp_segment_header {
 	}
 };
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Dru Satori
+// SPDX-License-Identifier: MIT
 enum tcp_segment_action {
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 DruSatori
-	// SPDX-License-Identifier: MIT
 	KEEP					= 0,
 	DROP					= (1 << 0),
 	RESET					= (1 << 1),
@@ -290,7 +290,7 @@ enum tcp_segment_action {
 	REDISPATCH				= (1 << 6),
 		// the endpoint retired, look up the segment's endpoint again
 };
-	// SPDX-SnippetEnd
+// SPDX-SnippetEnd
 
 
 extern net_buffer_module_info* gBufferModule;

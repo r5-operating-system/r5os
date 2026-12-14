@@ -1051,7 +1051,6 @@ TCPEndpoint::ReadData(size_t numBytes, uint32 flags, net_buffer** _buffer)
 	// SPDX-SnippetCopyrightText: 2026 Ian
 	// SPDX-License-Identifier: MIT
 	if (!clone && fState != CLOSED) {
-	// SPDX-SnippetEnd
 		// Only send if there's less than half the window size remaining.
 		// TODO: This should use fReceiveWindow but that stays constant at present
 		// due to another TODO.
@@ -1061,6 +1060,7 @@ TCPEndpoint::ReadData(size_t numBytes, uint32 flags, net_buffer** _buffer)
 		if (windowSizeRemaining <= (fReceiveQueue.Size() / 2))
 			_SendAcknowledge();
 	}
+	// SPDX-SnippetEnd
 
 	return receivedBytes;
 }
@@ -1277,19 +1277,19 @@ status_t
 TCPEndpoint::_WaitForEstablished(MutexLocker &locker, bigtime_t timeout)
 {
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-SnippetCopyrightText: 2026 Dru Satori
 	// SPDX-License-Identifier: MIT
 	while (fState < ESTABLISHED) {
 		if (socket->error != B_OK)
 			return socket->error;
 		if (fState == CLOSED)
 			return ECONNREFUSED;
-	// SPDX-SnippetEnd
 
 		status_t status = _WaitForCondition(fSendCondition, locker, timeout);
 		if (status < B_OK)
 			return status;
 	}
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -1673,7 +1673,7 @@ TCPEndpoint::_SynchronizeSentReceive(tcp_segment_header &segment,
 	TRACE("_SynchronizeSentReceive()");
 
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 DruSatori
+			// SPDX-SnippetCopyrightText: 2026 Dru Satori
 			// SPDX-License-Identifier: MIT
 	if ((segment.flags & TCP_FLAG_ACKNOWLEDGE) != 0
 		&& (fInitialSendSequence >= segment.acknowledge
@@ -2041,7 +2041,7 @@ TCPEndpoint::_Receive(tcp_segment_header& segment, net_buffer* buffer)
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-SnippetCopyrightText: 2026 Dru Satori
 // SPDX-License-Identifier: MIT
 /*!	Implements the TIME_WAIT reopen of RFC 6191 (as Linux does): a new SYN
 	whose timestamp is not older than the last one received and that is
@@ -2104,7 +2104,7 @@ TCPEndpoint::SegmentReceived(tcp_segment_header& segment, net_buffer* buffer)
 			break;
 
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 DruSatori
+		// SPDX-SnippetCopyrightText: 2026 Dru Satori
 		// SPDX-License-Identifier: MIT
 		case TIME_WAIT:
 			if (_RetireForSynchronize(segment)) {
@@ -2137,16 +2137,16 @@ TCPEndpoint::SegmentReceived(tcp_segment_header& segment, net_buffer* buffer)
 
 	// handle RESET action separately to use actual connection
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-SnippetCopyrightText: 2026 Dru Satori
 	// SPDX-License-Identifier: MIT
 	// to generate the segment information; in SYNCHRONIZE_SENT, the reset
 	// answers an unacceptable ACK, so it is left to tcp_receive_data()
 	if ((segmentAction & RESET) != 0 && fState != SYNCHRONIZE_SENT
 		&& _SendReset(true) == B_OK) {
-	// SPDX-SnippetEnd
 		fState = CLOSED;
 		segmentAction &= ~RESET;
 	}
+	// SPDX-SnippetEnd
 
 	if ((fFlags & (FLAG_CLOSED | FLAG_DELETE_ON_CLOSE))
 			== (FLAG_CLOSED | FLAG_DELETE_ON_CLOSE)) {
