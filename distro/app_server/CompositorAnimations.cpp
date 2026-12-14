@@ -277,10 +277,11 @@ Compositor::_SplashDone(const LayerList& layers, bigtime_t now,
 		return true;
 	}
 	// On Lavapipe, keep the pulsing splash up while Skia precompiles its
-	// common shaders so the first screen does not draw half-built. RADV is
-	// unchanged.
-	if (fOnLavapipe && fSkia != NULL && !fSkia->IsShutDown()
-		&& !fSkia->WarmUpDone()) {
+	// common shaders so the first screen does not draw half-built. X1 boot
+	// i7 (14 Dec 2026): the same on a GPU's first start without a pipeline
+	// cache (ColdStart); a GPU with its cache on disk is unchanged.
+	if (fSkia != NULL && !fSkia->IsShutDown()
+		&& (fOnLavapipe || fSkia->ColdStart()) && !fSkia->WarmUpDone()) {
 		return false;
 	}
 	if (atomic_get(&fSplashAsked) == 0)

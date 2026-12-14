@@ -13,6 +13,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "r5_share.h"
+
 typedef struct r5_gpu_backend_ops {
 	void*		(*device)(void);
 	int			(*read_reg)(void* info, uint32_t offset, uint32_t* value);
@@ -158,6 +160,11 @@ typedef struct r5_gpu_backend_ops {
 	/* Page-table pages an address space can hold at most, for the
 	 * "page table pool full" line next to vm_pages. */
 	uint32_t	(*vm_capacity)(void* vm);
+	/* Intel boot i7 (14 Dec 2026): the vendor's buffer limits, filled
+	 * over the defaults (AMD's, r5_share_limits_default) once in
+	 * r5_gpu_init(). Null, or limits r5_share_limits_ok() refuses, keep
+	 * the defaults. */
+	void		(*buffer_limits)(r5_share_limits* limits);
 } r5_gpu_backend_ops;
 
 extern r5_gpu_backend_ops gR5GpuOps;

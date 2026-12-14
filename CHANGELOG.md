@@ -10,6 +10,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-14 - Intel graphics: buffer limits per vendor, zero-copy on ANV, Deskbar pebble crash, cold-start warm-up (boot i7)
+
+- **Problem:** on X1 boot i7 (compositor and Skia on ANV, UHD 620) app_server ran out of buffer slots (512 per file, `GEM_CREATE_EXT` `B_NO_MEMORY`) and a 128593920-byte `BO_CREATE` was refused; the compositor logged `zero-copy off: import` and copied frames (59 fps); Deskbar crashed in "DeskbarMenu cached menu"; the first start had no pipeline cache, the warm-up timed out after 29 s and the desktop paused three times.
+- **Causes:** ANV makes a kernel buffer for most objects, and Skia's VMA asks heap/8 for a heap of 1 GB or less (981 MB on the X1). Linux i915 has no per-file handle cap. ANV reads an imported buffer's size with `lseek()`, which gives 0 on R5's `/dev/null` stand-in fd. Deskbar's `Pebble()` kept one bitmap that the bar and menu threads deleted under each other. Draws compiled their pipelines one at a time on a cold start.
+- **What changed:** buffer limits come from the driver (`buffer_limits` op, `r5_share_limits` in `r5_share.h`); Intel gets 8192 slots, 4096 per file, the same reserve of 64, a buffer up to the GTT limit; the core logs once per file what it holds when a limit is hit. Mesa patch `haiku-anv-import-size.patch` takes the size from `r5_drm_import_bytes()`. Deskbar keeps a locked pebble cache per size. On a cold start on any GPU app_server uses the parallel pipeline executor, warms up in parts and holds the splash until warm-up is done. Details: `docs/design/INTEL-GPU-PLAN.md`, "I7 on the X1".
+- **AMD:** limits unchanged (1024/512/64, 64 MB). Only a start without a pipeline cache now uses the executor and the splash hold.
+- **Limits:** the Mesa package revision still has to go to -5 and be rebuilt. The exact source of the `GEM_CLOSE` errors after the GPU draw restart is not proven. A buffer leak is not ruled out; the new `buffer limit:` line will show it.
+- **Tested:** `scripts/test-r5-share.cpp` (85 cases, with the new vendor limits) passes; `check-smap.py` passes; the Mesa patch applies cleanly to the tree's `anv_allocator.c` (dry run). `scripts/test-r5-gpu.cpp` stops at a check (`gpu_wait_room`) that also fails on the branch before this change. Not built, not booted.
+
 ## 2026-12-13 - Intel GPU: the whole kernel path checked against Linux 6.18 (piece A)
 
 - **Problem:** X1 boot 64 hung in a user batch (`gpu hang ring gfx seq 520 after 10120 ms`; `IPEHR` `0x18800101`, `ACTHD` moving at about 372 MB/s, `HEAD` `0x180`, `TAIL` `0x1d8`, no fault, `ESR` 0). The engine was streaming through zeros from the batch's first dword: it did not see the page the CPU had just mapped. Not a sync wait. The owner asked for the whole driver to be checked against Linux instead of one fix.
