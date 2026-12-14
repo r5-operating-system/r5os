@@ -122,3 +122,14 @@ The comparison expects exactly those differences and reads them back.
 - **When done:** `Finish()` removes the journal, the folder and the entry.
 
 `r5-state begin <command> | step <n> | show | resume | done` does the calls on their own, for the test.
+
+## Step 10: uninstall
+
+R5 Setup takes R5 off the PC again from Installed apps (the design's section 7).
+
+- **The entry in Installed apps:** `state/UninstallEntry` copies `R5Setup.exe` to `%ProgramFiles%\R5 Setup` and writes the key `HKLM\...\Uninstall\R5OperatingSystem` with the name, the publisher, the size and the command `R5Setup.exe --uninstall`.
+- **The start entry and the loader:** `r5-start remove <Windows letter>` finds the EFI partition on Windows' disk and removes every firmware entry that points at `EFI\R5`, takes them out of `BootOrder` and `BootNext`, deletes `R5BootMenu`, and then the files in `EFI\R5` and the folder. Windows' entries and `EFI\Microsoft` stay.
+- **The partitions:** `r5-room remove <Windows letter>` removes each R5 partition that sits right before an R5 Recovery partition on Windows' disk, Recovery first. Both are found by their type GUIDs; the storage API gives no GPT names, and the R5 Recovery type is R5's own. When the pair came right after Windows, Windows grows back over the space; otherwise the space stays free.
+- **Last:** `r5-state unregister` removes the key, the copy in Program Files and the folder (at the next restart if the program is still running).
+
+`r5-state register <exe> <bytes>` and `r5-state unregister` do the entry on their own, for the test.
