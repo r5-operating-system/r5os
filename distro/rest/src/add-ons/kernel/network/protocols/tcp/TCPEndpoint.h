@@ -67,6 +67,13 @@ public:
 			status_t	ErrorReceived(net_error error, net_error_data* errorData,
 							net_buffer* data);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			void		AbortIfLocalAddressRemoved();
+			void		KeepAliveChanged();
+
+			// SPDX-SnippetEnd
 			void		Dump() const;
 
 private:
@@ -75,6 +82,15 @@ private:
 			void		_UpdateTimeWait();
 			void		_Close();
 			void		_CancelConnectionTimers();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			void		_UpdateKeepAliveTimer();
+			void		_KeepAlive();
+			status_t	_SendKeepAlive();
+			bool		_IsWaitingForPeer() const;
+			void		_Drop(status_t error, const char* reason);
+			// SPDX-SnippetEnd
 
 			tcp_segment_header _PrepareSendSegment();
 			bool		_ShouldSendSegment(tcp_segment_header& segment,
@@ -85,11 +101,21 @@ private:
 			status_t	_SendAcknowledge(bool force = false);
 			status_t	_SendReset(bool force = false);
 			status_t	_SendQueued(bool force = false);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			status_t	_RetransmitSynchronizeAcknowledge();
+			// SPDX-SnippetEnd
 
 			status_t	_Disconnect(bool closing);
 			ssize_t		_AvailableData() const;
 			void		_NotifyReader();
 			bool		_ShouldReceive() const;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			status_t	_ClosedSendStatus() const;
+			// SPDX-SnippetEnd
 			void		_HandleReset(status_t error);
 			int32		_Spawn(TCPEndpoint* parent, tcp_segment_header& segment,
 							net_buffer* buffer);
@@ -106,6 +132,11 @@ private:
 			// SPDX-SnippetEnd
 			int32		_Receive(tcp_segment_header& segment,
 							net_buffer* buffer);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			int32		_ChallengeAcknowledge();
+			// SPDX-SnippetEnd
 			void		_UpdateTimestamps(tcp_segment_header& segment,
 							size_t segmentLength);
 			void		_UpdateReceiveBuffer();
@@ -128,6 +159,11 @@ private:
 	static	void		_PersistTimer(net_timer* timer, void* _endpoint);
 	static	void		_DelayedAcknowledgeTimer(net_timer* timer,
 							void* _endpoint);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	static	void		_KeepAliveTimer(net_timer* timer, void* _endpoint);
+	// SPDX-SnippetEnd
 
 	static	status_t	_WaitForCondition(ConditionVariable& condition,
 							MutexLocker& locker, bigtime_t timeout);
@@ -187,8 +223,30 @@ private:
 	tcp_sequence	fRoundTripStartSequence;
 	bigtime_t		fRetransmitTimeout;
 	uint32			fRetransmitInitialCount;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	bigtime_t		fRetransmitStart;
+		// when the peer stopped acknowledging data (0: it does)
+	bigtime_t		fUserTimeout;
+		// TCP_USER_TIMEOUT, 0 for TCP_MAX_RETRANSMIT_DURATION
+
+	// keepalive
+	bigtime_t		fLastReceiveTime;
+	bigtime_t		fKeepAliveIdle;
+	bigtime_t		fKeepAliveInterval;
+	uint32			fKeepAliveCount;
+	uint32			fKeepAliveProbes;
+	// SPDX-SnippetEnd
 
 	uint32			fReceivedTimestamp;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	uint32			fTimestampOffset;
+		// added to our timestamp values, different for every connection
+	bigtime_t		fLastChallengeAcknowledge;
+	// SPDX-SnippetEnd
 
 	tcp_sequence	fReceiveSizingReference;
 	uint32			fReceiveSizingTimestamp;
@@ -204,6 +262,11 @@ private:
 	net_timer		fPersistTimer;
 	net_timer		fDelayedAcknowledgeTimer;
 	net_timer		fTimeWaitTimer;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	net_timer		fKeepAliveTimer;
+	// SPDX-SnippetEnd
 };
 
 #endif	// TCP_ENDPOINT_H
