@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Known leaks in old code, read by scripts/quality/host-tests.py. Each line
+# names the issue that tracks the fix. A new leak is never added here to make
+# a check pass: fix it.
+
+# BFS Volume::Initialize() keeps the journal, the root and index inodes and
+# the be:volume_id attribute cookie (Haiku code): ISSUE_BFS_INIT_LEAK
+leak:Volume::Initialize
+leak:Volume::CreateVolumeID
+
+# fs_shell's fs_mount() does not free mount->volume on unmount. Only the
+# host tool bfs_shell has this copy of the VFS: ISSUE_FSSH_MOUNT_LEAK
+leak:fs_mount
