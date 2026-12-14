@@ -170,6 +170,23 @@ def compile_db_files(folder: pathlib.Path) -> dict[str, str]:
     return mapping
 
 
+def including_unit(known: dict[str, str], header: str) -> str | None:
+    """The first built source that includes header, or None."""
+    name = pathlib.PurePosixPath(header).name
+    pattern = re.compile(r'^\s*#\s*include\s*["<]([^">]*/)?' + re.escape(name)
+        + r'[">]', re.MULTILINE)
+    for path, unit in sorted(known.items()):
+        if not path.endswith((".c", ".cc", ".cpp", ".cxx")):
+            continue
+        try:
+            text = pathlib.Path(unit).read_text(errors="replace")
+        except OSError:
+            continue
+        if pattern.search(text):
+            return unit
+    return None
+
+
 def to_repository_path(path: str) -> str:
     path = path.replace(os.sep, "/")
     marker = "/bfs/tree/"
@@ -235,18 +252,26 @@ def main() -> int:
 
     folder = pathlib.Path(args.compile_db).resolve()
     known = compile_db_files(folder) if tidy else {}
+    # A changed header is analysed through the first built file that
+    # includes it; its findings are kept by their own path and line.
+    units: dict[str, list[str]] = {}
+    for path in sorted(changes):
+        if path in known:
+            units.setdefault(known[path], []).append(path)
+        elif tidy and path.endswith(EXTENSIONS[4:]):
+            unit = including_unit(known, path)
+            if unit is not None:
+                units.setdefault(unit, []).append(path)
     jobs = []
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         for path in sorted(changes):
-            if not (ROOT / path).exists():
-                continue
-            jobs.append(pool.submit(run_cppcheck, path))
-            if tidy and path in known:
-                jobs.append(pool.submit(run_clang_tidy, tidy, folder,
-                    known[path]))
+            if (ROOT / path).exists():
+                jobs.append(pool.submit(run_cppcheck, path))
+        for unit in sorted(units):
+            jobs.append(pool.submit(run_clang_tidy, tidy, folder, unit))
         results = [job.result() for job in jobs]
 
-    tidy_files = sorted(p for p in changes if p in known)
+    tidy_files = sorted(p for paths in units.values() for p in paths)
     print(f"clang-tidy: {len(tidy_files)} of the changed files are built by "
         "host-tests.py" + (": " + ", ".join(tidy_files) if tidy_files else ""))
 
