@@ -73,6 +73,7 @@
 #include "R5InstallAccount.h"
 #include "R5InstallHash.h"
 #include "R5InstallLayout.h"
+#include "R5SetupChoices.h"
 
 
 extern fssh_module_info* modules[];
@@ -364,12 +365,21 @@ struct Install {
 		:
 		active(false),
 		recovery(false),
+		location(false),
 		leftOut(0)
 	{
 	}
 
 	bool			active;
 	bool			recovery;	// the recovery partition: no account
+	bool			location;	// --location: Windows' choices
+	std::string		timeZone;
+	std::string		keymap;
+	std::string		language;
+	// What write_location() added, and the folders it wrote into, as paths
+	// of the medium (home/users/user for the login's home).
+	std::vector<std::string> added;
+	std::vector<std::string> touched;
 	R5CopyRules		rules;
 	std::string		login;
 	std::string		realName;
@@ -419,6 +429,17 @@ is_account_file(const std::string& path)
 	return path == R5_INSTALL_PASSWD_PATH || path == R5_INSTALL_GROUP_PATH
 		|| path == R5_INSTALL_SHADOW_PATH
 		|| (sInstall.recovery && path == R5_RECOVERY_SERVICES_PATH);
+}
+
+
+static bool
+contains(const std::vector<std::string>& list, const std::string& value)
+{
+	for (size_t i = 0; i < list.size(); i++) {
+		if (list[i] == value)
+			return true;
+	}
+	return false;
 }
 
 
@@ -1096,6 +1117,132 @@ check_install(Counts& counts)
 }
 
 
+/*!	Makes \a relative (a path on the new volume) and the folders on its way,
+	remembering each as \a mediumPath's part (the same path on the medium).
+*/
+static fssh_status_t
+make_folders(const std::string& relative, const std::string& mediumPath)
+{
+	std::string::size_type start = 0;
+	while (start <= relative.size()) {
+		std::string::size_type slash = relative.find('/', start);
+		if (slash == std::string::npos)
+			slash = relative.size();
+		std::string part = relative.substr(0, slash);
+		std::string mediumPart = mediumPath.substr(0,
+			mediumPath.size() - (relative.size() - slash));
+		std::string path = std::string(kTargetMount) + "/" + part;
+		fssh_status_t error = _kern_create_dir(-1, path.c_str(), 0755);
+		if (error == FSSH_B_OK) {
+			sInstall.added.push_back(mediumPart);
+			std::string::size_type parent = mediumPart.rfind('/');
+			sInstall.touched.push_back(parent == std::string::npos
+				? std::string() : mediumPart.substr(0, parent));
+		} else if (error != FSSH_B_FILE_EXISTS)
+			return error;
+		start = slash + 1;
+	}
+	return FSSH_B_OK;
+}
+
+
+static fssh_status_t
+write_added(const std::string& relative, const std::string& mediumPath,
+	const std::string& text, int mode)
+{
+	fssh_status_t error = write_text(relative.c_str(), text, mode);
+	if (error == FSSH_B_OK) {
+		sInstall.added.push_back(mediumPath);
+		sInstall.touched.push_back(mediumPath.substr(0,
+			mediumPath.rfind('/')));
+	}
+	return error;
+}
+
+
+static std::string
+person_settings(const std::string& login)
+{
+	return std::string(R5_INSTALL_USERS_PATH) + "/" + login
+		+ "/config/settings";
+}
+
+
+/*!	Location, keyboard and language (docs/design/WINDOWS-SETUP.md, S10):
+	the hardware clock keeps local time, as _SetClock() writes it for
+	root and the person, and the rest goes into R5_SETUP_CHOICES_PATH for
+	FirstBootPrompt.
+*/
+static int
+write_location()
+{
+	std::string root = R5_ROOT_SETTINGS_PATH;
+	std::string person = person_settings(sInstall.login);
+	std::string mediumPerson = person_settings(R5_INSTALL_IMAGE_ACCOUNT);
+	fssh_status_t error = make_folders(root, root);
+	if (error == FSSH_B_OK)
+		error = make_folders(person, mediumPerson);
+	if (error == FSSH_B_OK) {
+		error = write_added(root + "/" R5_RTC_TIME_SETTINGS_NAME,
+			root + "/" R5_RTC_TIME_SETTINGS_NAME, R5_RTC_LOCAL_TEXT, 0644);
+	}
+	if (error == FSSH_B_OK) {
+		error = write_added(person + "/" R5_RTC_TIME_SETTINGS_NAME,
+			mediumPerson + "/" R5_RTC_TIME_SETTINGS_NAME, R5_RTC_LOCAL_TEXT,
+			0644);
+	}
+	if (error == FSSH_B_OK) {
+		error = write_added(R5_SETUP_CHOICES_PATH, R5_SETUP_CHOICES_PATH,
+			r5_setup_choices_text(sInstall.timeZone, sInstall.keymap,
+				sInstall.language, sInstall.login), 0600);
+	}
+	if (error != FSSH_B_OK) {
+		fprintf(stderr, "location, keyboard and language: %s\n",
+			fssh_strerror(error));
+		return 1;
+	}
+	printf("Location: time zone %s, keymap %s, language %s; hardware clock "
+		"local\n", sInstall.timeZone.empty() ? "(R5's)"
+			: sInstall.timeZone.c_str(), sInstall.keymap.c_str(),
+		sInstall.language.empty() ? "(R5's)" : sInstall.language.c_str());
+	return 0;
+}
+
+
+/*!	What write_location() wrote, read back. */
+static void
+check_location(Counts& counts)
+{
+	struct Expected {
+		std::string	path;
+		std::string	text;
+		int			mode;
+	};
+	const Expected expected[] = {
+		{ R5_ROOT_SETTINGS_PATH "/" R5_RTC_TIME_SETTINGS_NAME,
+			R5_RTC_LOCAL_TEXT, 0644 },
+		{ person_settings(sInstall.login) + "/" R5_RTC_TIME_SETTINGS_NAME,
+			R5_RTC_LOCAL_TEXT, 0644 },
+		{ R5_SETUP_CHOICES_PATH, r5_setup_choices_text(sInstall.timeZone,
+			sInstall.keymap, sInstall.language, sInstall.login), 0600 },
+	};
+	for (size_t i = 0; i < sizeof(expected) / sizeof(expected[0]); i++) {
+		std::string path = std::string(kTargetMount) + "/"
+			+ expected[i].path;
+		std::string text;
+		struct fssh_stat st;
+		if (!read_text(path.c_str(), text) || text != expected[i].text
+			|| _kern_read_stat(-1, path.c_str(), false, &st, sizeof(st))
+				!= FSSH_B_OK
+			|| (st.fssh_st_mode & 07777) != expected[i].mode
+			|| st.fssh_st_uid != 0 || st.fssh_st_gid != 0) {
+			problem(counts, expected[i].path.c_str(),
+				"not what was written, or not root's with its mode");
+		}
+	}
+}
+
+
 /*!	With --install, the target may have what the install adds, and nothing
 	the medium does not have or the rules leave out.
 */
@@ -1120,7 +1267,8 @@ check_extras(const char* sourcePath, const char* targetPath, Counts& counts)
 		if (sInstall.recovery ? (child == R5_RECOVERY_KEPT_SERVICES_PATH
 					|| child == R5_RECOVERY_MARKER)
 				: (child == "system/packages/administrative"
-					|| child == kFirstBootPath)) {
+					|| child == kFirstBootPath
+					|| contains(sInstall.added, child))) {
 			continue;
 		}
 		std::string source = std::string(sourcePath) + "/" + name;
@@ -1290,8 +1438,10 @@ walk(const char* sourcePath, const char* targetPath, bool fix,
 		return;
 	}
 
-	// The account step rewrites these; check_install() reads them.
-	if (sInstall.active && is_account_file(relative_path(sourcePath))) {
+	// The account step and write_location() write these;
+	// check_install() reads them.
+	if (sInstall.active && (is_account_file(relative_path(sourcePath))
+			|| contains(sInstall.added, relative_path(sourcePath)))) {
 		if (!fix)
 			counts.files++;
 		return;
@@ -1302,6 +1452,7 @@ walk(const char* sourcePath, const char* targetPath, bool fix,
 	std::string relative = relative_path(sourcePath);
 	bool written = sInstall.active && !fix
 		&& (relative == "system/settings/etc"
+			|| contains(sInstall.touched, relative)
 			|| (sInstall.recovery ? (relative == "system/settings"
 					|| relative == "system/settings/network")
 				: (relative == R5_INSTALL_USERS_PATH
@@ -1523,13 +1674,22 @@ main(int argc, const char* const* argv)
 		sInstall.realName = argv[3];
 		argc -= 3;
 		argv += 3;
+		if (argc > 4 && strcmp(argv[1], "--location") == 0) {
+			sInstall.location = true;
+			sInstall.timeZone = argv[2];
+			sInstall.keymap = argv[3];
+			sInstall.language = argv[4];
+			argc -= 4;
+			argv += 4;
+		}
 	}
 
 	bool disk = argc == 5;
 	if (argc != 4 && argc != 5) {
-		fprintf(stderr, "Usage: %s [--install <login> <real name> | "
-			"--recovery] <source image> <target file> <size in MiB>\n"
-			"       %s [--install <login> <real name> | --recovery] "
+		fprintf(stderr, "Usage: %s [--install <login> <real name> "
+			"[--location <time zone> <keymap> <language>] | --recovery] "
+			"<source image> <target file> <size in MiB>\n"
+			"       %s [--install ... | --recovery] "
 			"<source image> \\\\.\\PhysicalDriveN <offset> <size>\n"
 			"With --install the password is read from standard input.\n",
 			program, program);
@@ -1541,6 +1701,16 @@ main(int argc, const char* const* argv)
 				!= R5_LOGIN_OK
 			|| !r5_install_valid_real_name(sInstall.realName.c_str())) {
 			fprintf(stderr, "the username or the name is not allowed\n");
+			return 2;
+		}
+		if (sInstall.location
+			&& (!r5_setup_choice_usable(sInstall.keymap)
+				|| (!sInstall.timeZone.empty()
+					&& !r5_setup_choice_usable(sInstall.timeZone))
+				|| (!sInstall.language.empty()
+					&& !r5_setup_choice_usable(sInstall.language)))) {
+			fprintf(stderr, "the time zone, keymap or language is not "
+				"usable\n");
 			return 2;
 		}
 		char line[1024];
@@ -1641,6 +1811,8 @@ main(int argc, const char* const* argv)
 		result = create_account();
 		if (result == 0)
 			result = finish_install();
+		if (result == 0 && sInstall.location)
+			result = write_location();
 	}
 
 	_kern_setcwd(-1, "/");
@@ -1665,7 +1837,15 @@ main(int argc, const char* const* argv)
 	if (sInstall.recovery && check_recovery(counts))
 		printf("Recovery checked: the image's account without a password, "
 			"no network services, the marker\n");
-	else if (sInstall.active && !sInstall.recovery && check_install(counts))
+	if (sInstall.location) {
+		int64_t before = counts.problems;
+		check_location(counts);
+		if (counts.problems == before) {
+			printf("Location checked: the hardware clock local for root and "
+				"the person, the choices for FirstBootPrompt\n");
+		}
+	}
+	if (sInstall.active && !sInstall.recovery && check_install(counts))
 		printf("Account %s checked: its password matches its hash\n",
 			sInstall.login.c_str());
 	wipe_string(sInstall.password);

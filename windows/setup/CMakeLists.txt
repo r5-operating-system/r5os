@@ -151,7 +151,7 @@ set(INSTALLCORE ${CMAKE_CURRENT_SOURCE_DIR}/../../distro/installcore)
 set(MONOCYPHER ${CMAKE_CURRENT_SOURCE_DIR}/../../distro/security/monocypher)
 add_library(r5_installcore STATIC ${INSTALLCORE}/R5CopyRules.cpp
 	${INSTALLCORE}/R5InstallAccount.cpp ${INSTALLCORE}/R5InstallHash.cpp
-	${INSTALLCORE}/R5EfiBoot.cpp
+	${INSTALLCORE}/R5EfiBoot.cpp ${INSTALLCORE}/R5SetupChoices.cpp
 	${MONOCYPHER}/monocypher.c)
 target_compile_options(r5_installcore PRIVATE -Wall)
 
@@ -184,3 +184,10 @@ target_include_directories(r5-start PRIVATE storage ${INSTALLCORE})
 target_compile_options(r5-start PRIVATE -Wall)
 target_link_libraries(r5-start PRIVATE r5_installcore ole32 oleaut32 wbemuuid
 	advapi32 -static)
+
+# r5-locale: Windows' time zone (as an IANA zone, through Windows' ICU),
+# keyboard layout (as an R5 keymap) and display language, for R5.
+add_executable(r5-locale locale/r5_locale.cpp)
+target_include_directories(r5-locale PRIVATE ${INSTALLCORE})
+target_compile_options(r5-locale PRIVATE -Wall)
+target_link_libraries(r5-locale PRIVATE r5_installcore -static)
