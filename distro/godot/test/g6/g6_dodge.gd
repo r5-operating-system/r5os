@@ -105,29 +105,43 @@ func _run() -> void:
 	await _wait(SETTLE)
 
 	# Enter is the game's start_game action, the Start button's shortcut.
-	_ask("key ret")
-	var started := await _until(func(): return player.visible and not hud.get_node("StartButton").visible, 10.0)
+	var started := await _start(hud, player)
 	_result("start", started, "player %s at %s" % [player.visible, player.position])
+	# Right after the start the player stands in the middle and the mobs
+	# have not come yet (StartTimer, 2 s): the place to see it drawn.
+	await _player_drawn(player)
 
-	# The StartTimer (2 s) starts the mobs and the score.
+	# The StartTimer starts the mobs and the score.
 	var playing := await _until(func(): return _mobs(main) > 0 and main.get("score") != null and int(main.get("score")) >= 1, 15.0)
 	_result("mobs and score", playing, "mobs %d score %s" % [_mobs(main), main.get("score")])
 	var music: AudioStreamPlayer = main.get_node("Music")
 	print("godot-g6: dodge music playing %s bus %s" % [music.playing, AudioServer.get_output_device()])
 
-	# Right arrow for a second: the player moves right (or stops at the edge).
-	var before := player.position
-	_ask("hold right 1000")
-	await _wait(2.0)
-	var after := player.position
-	var edge := player.get_viewport_rect().size.x
-	_result("move", after.x > before.x + 50 or after.x >= edge - 1, "x %.0f -> %.0f" % [before.x, after.x])
-	image = await _frame()
-	var at := player.get_global_transform_with_canvas().origin
-	var patch := _patch_colours(image, at, 10)
-	_result("player drawn", patch >= 3, "%d colours around the player at %s" % [patch, at])
-	_ask("shot g6-dodge-playing")
-	await _wait(SETTLE)
+	# The right arrow for 0.3 s: the player moves right and stays inside the
+	# window. A mob can end the game first (they are random); then the game
+	# is started once more and the move tried again.
+	var moved := false
+	var saw := ""
+	for attempt in 2:
+		var before := player.position
+		_ask("hold right 300")
+		await _wait(1.0)
+		var after := player.position
+		saw = "x %.0f -> %.0f" % [before.x, after.x]
+		if player.visible:
+			moved = after.x > before.x + 20
+			break
+		saw += " (game over during the move)"
+		if attempt == 0:
+			print("godot-g6: dodge game over during the move, starting again")
+			await _until(func(): return hud.get_node("StartButton").visible, 15.0)
+			await _wait(SETTLE)
+			await _start(hud, player)
+	_result("move", moved, saw)
+	if player.visible:
+		await _player_drawn(player)
+		_ask("shot g6-dodge-playing")
+		await _wait(SETTLE)
 
 	# Standing still, a mob hits the player sooner or later; not a failure
 	# when it does not, because the mobs are random.
@@ -138,6 +152,25 @@ func _run() -> void:
 		_ask("shot g6-dodge-game-over")
 		await _wait(SETTLE)
 	_finish()
+
+
+# Presses Enter on the title screen; true when the game started.
+func _start(hud: Node, player: Node2D) -> bool:
+	_ask("key ret")
+	return await _until(func(): return player.visible and not hud.get_node("StartButton").visible, 10.0)
+
+
+# The square around the player, kept inside the window, is not one flat
+# colour while the player is shown.
+func _player_drawn(player: Node2D) -> void:
+	var image: Image = await _frame()
+	var radius := 10
+	var at := player.get_global_transform_with_canvas().origin
+	at = at.clamp(Vector2(radius, radius), Vector2(image.get_size()) - Vector2(radius + 1, radius + 1))
+	var shown := player.visible
+	var patch := _patch_colours(image, at, radius)
+	_result("player drawn", shown and patch >= 3,
+			"%d colours around the player at %s, shown %s" % [patch, at, shown])
 
 
 func _finish() -> void:

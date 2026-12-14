@@ -144,8 +144,9 @@ Platformer 3D, on its own renderer:
 Dodge the Creeps, on its own renderer (Compatibility, OpenGL from step G5): `~/godot/g6/run-g6.sh dodge`. `GODOT_ARGS` can put it on another renderer, e.g. `--rendering-method forward_plus --rendering-driver vulkan`.
 
 - `loaded ok` with the renderer line; `title ok` and `drawn ok` (the title screen has at least 4 colours), screendump `g6-dodge-title.png`;
-- `start ok`: Enter starts the game; `mobs and score ok`;
-- `move ok`: the right arrow moves the player; `player drawn ok`: the square around the player is not one flat colour; screendump `g6-dodge-playing.png`;
+- `start ok`: Enter starts the game; `player drawn ok` right away, before the mobs come: the square around the player (kept inside the window) is not one flat colour;
+- `mobs and score ok`;
+- `move ok`: the right arrow held for 0.3 seconds moves the player and keeps it inside the window; `player drawn ok` again, screendump `g6-dodge-playing.png`. When a mob ends the game during the move (they are random), the watcher says so, starts the game once more and tries the move again;
 - `game over seen` within 60 seconds (screendump `g6-dodge-game-over.png`) is reported but not required, because the mobs are random.
 
 Each run ends with `godot-g6: <game> done ok` and `godot-g6: <game> exit 0`. When Godot ends another way, `run-g6.sh` prints the end of its output as `godot-g6: <game> log ...` lines.
