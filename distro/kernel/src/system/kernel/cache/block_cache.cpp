@@ -114,6 +114,13 @@ struct cached_block {
 	bool			discard : 1;
 	bool			busy_reading_waiters : 1;
 	bool			busy_writing_waiters : 1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	bool			busy_writing_copy : 1;
+		// The block writer writes a copy of the data: a transaction can
+		// change the block meanwhile.
+	// SPDX-SnippetEnd
 	cache_transaction* transaction;
 		// This is the current active transaction, if any, the block is
 		// currently in (meaning was changed as a part of it).
@@ -314,9 +321,14 @@ struct cache_transaction {
 
 class BlockWriter {
 public:
+								// SPDX-SnippetBegin
+								// SPDX-SnippetCopyrightText: 2026 jmgasper
+								// SPDX-License-Identifier: MIT
 								BlockWriter(block_cache* cache,
-									size_t max = SIZE_MAX);
+									size_t max = SIZE_MAX,
+									bool copyData = false);
 								~BlockWriter();
+								// SPDX-SnippetEnd
 
 			bool				Add(cached_block* block,
 									cache_transaction* transaction = NULL);
@@ -334,7 +346,12 @@ public:
 
 private:
 			void*				_Data(cached_block* block) const;
-			status_t			_WriteBlocks(cached_block** blocks, uint32 count);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			void				_CopyData();
+			status_t			_WriteBlocks(uint32 first, uint32 count);
+			// SPDX-SnippetEnd
 			void				_BlockDone(cached_block* block,
 									cache_transaction* transaction);
 			void				_UnmarkWriting(cached_block* block);
@@ -352,6 +369,12 @@ private:
 			size_t				fTotal;
 			size_t				fCapacity;
 			size_t				fMax;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			bool				fCopyData;
+			void**				fCopies;
+			// SPDX-SnippetEnd
 			status_t			fStatus;
 			bool				fDeletedTransaction;
 };
@@ -417,6 +440,33 @@ public:
 };
 
 typedef AutoLocker<block_cache, TransactionLocking> TransactionLocker;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+	// For the transaction functions that change or free the data of blocks,
+	// or move blocks between transactions: they wait for all writes.
+
+class BlockLocking {
+public:
+	inline bool Lock(block_cache* cache)
+	{
+		rw_lock_write_lock(&cache->lock);
+		return true;
+	}
+
+	inline void Unlock(block_cache* cache)
+	{
+		rw_lock_write_unlock(&cache->lock);
+	}
+};
+
+typedef AutoLocker<block_cache, BlockLocking> BlockLocker;
+	// For those that only look at a transaction, start one, or only change
+	// blocks of an open transaction, which the block writer never writes.
+	// Waiting for all writes made each of them take as long as the block
+	// writer's whole run on a busy disk, more than a second, while the file
+	// system held its journal (airos-works/haiku#221).
+// SPDX-SnippetEnd
 
 } // namespace
 
@@ -842,6 +892,38 @@ static void mark_block_busy_reading(block_cache* cache, cached_block* block);
 static void mark_block_unbusy_reading(block_cache* cache, cached_block* block);
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	A block number outside the device. File systems take block numbers from
+	the disk, so this is what a damaged or crafted volume looks like, not a
+	bug of the kernel: the caller gets an error and the log gets a line (a
+	few per second at most, a directory of such blocks must not drown it).
+*/
+static void
+report_invalid_block(block_cache* cache, const char* function, off_t blockNumber)
+{
+	static bigtime_t sWindowStart = 0;
+	static int32 sReports = 0;
+	const int32 kReportsPerSecond = 5;
+
+	bigtime_t now = system_time();
+	if (now - sWindowStart >= 1000000) {
+		int32 dropped = atomic_get_and_set(&sReports, 0) - kReportsPerSecond;
+		sWindowStart = now;
+		if (dropped > 0)
+			dprintf("block cache: %" B_PRId32 " more invalid block numbers\n", dropped);
+	}
+	if (atomic_add(&sReports, 1) >= kReportsPerSecond)
+		return;
+
+	dprintf("block cache: %s: invalid block number %" B_PRIdOFF " (max %" B_PRIdOFF
+		") on fd %d, damaged volume?\n", function, blockNumber, cache->max_blocks - 1,
+		cache->fd);
+}
+// SPDX-SnippetEnd
+
+
 //	#pragma mark - notifications/listener
 
 
@@ -1144,6 +1226,61 @@ write_blocks_in_previous_transaction(block_cache* cache,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	Takes the blocks of \a transaction out of the previous transactions they
+	are still part of, without writing them back. The caller must have
+	written \a transaction to its log already: its copy of each block is
+	newer, and replaying the log restores it, so the older change no longer
+	needs to reach the disk on its own. A previous transaction that loses
+	its last block that way is done, as if it had been written.
+	This is how a journal checkpoints a buffer that a newer transaction
+	logged again; it keeps a block that is changed in every transaction
+	from being written back synchronously at each commit, while the file
+	system holds its journal (airos-works/haiku#221).
+	Discarded blocks are still written: they do not stay in the cache.
+*/
+static status_t
+supersede_blocks_in_previous_transaction(block_cache* cache,
+	cache_transaction* transaction)
+{
+	BlockWriter writer(cache);
+
+	cached_block* block = transaction->first_block;
+	for (; block != NULL; block = block->transaction_next) {
+		cache_transaction* previous = block->previous_transaction;
+		if (previous == NULL)
+			continue;
+
+		if (block->discard) {
+			writer.Add(block);
+			continue;
+		}
+
+		// The transaction locker waited for all writes to finish
+		ASSERT(!block->busy_writing);
+
+		previous->blocks.Remove(block);
+		block->previous_transaction = NULL;
+
+		if (--previous->num_blocks == 0) {
+			TRACE("cache transaction %" B_PRId32 " superseded!\n",
+				previous->id);
+			T(Action("superseded", cache, previous));
+
+			notify_transaction_listeners(cache, previous,
+				TRANSACTION_WRITTEN);
+			cache->transaction_hash.Remove(previous);
+			delete_transaction(cache, previous);
+		}
+	}
+
+	return writer.Write();
+}
+// SPDX-SnippetEnd
+
+
 //	#pragma mark - cached_block
 
 
@@ -1159,16 +1296,26 @@ cached_block::CanBeWritten() const
 //	#pragma mark - BlockWriter
 
 
-BlockWriter::BlockWriter(block_cache* cache, size_t max)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+BlockWriter::BlockWriter(block_cache* cache, size_t max, bool copyData)
+// SPDX-SnippetEnd
 	:
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	fCache(cache),
 	fBlocks(fBuffer),
 	fCount(0),
 	fTotal(0),
 	fCapacity(kBufferSize),
 	fMax(max),
+	fCopyData(copyData),
+	fCopies(NULL),
 	fStatus(B_OK),
 	fDeletedTransaction(false)
+	// SPDX-SnippetEnd
 {
 }
 
@@ -1276,9 +1423,19 @@ BlockWriter::Write(cache_transaction* transaction, bool canUnlock)
 	qsort(fBlocks, fCount, sizeof(void*), &_CompareBlocks);
 	fDeletedTransaction = false;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (fCopyData && canUnlock) {
+		rw_lock_write_lock(&fCache->lock);
+		_CopyData();
+		rw_lock_write_unlock(&fCache->lock);
+	}
+
 	bigtime_t start = system_time();
 
-	for (uint32 i = 0; i < fCount; i++) {
+	for (uint32 i = 0; i < fCount;) {
+	// SPDX-SnippetEnd
 		uint32 blocks = 1;
 		for (; (i + blocks) < fCount && blocks < IOV_MAX; blocks++) {
 			const uint32 j = i + blocks;
@@ -1286,7 +1443,19 @@ BlockWriter::Write(cache_transaction* transaction, bool canUnlock)
 				break;
 		}
 
-		status_t status = _WriteBlocks(fBlocks + i, blocks);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		status_t status = _WriteBlocks(i, blocks);
+
+		// Each run of blocks is done as soon as it is on the disk: a
+		// transaction that needs one of them waits for that write only, not
+		// for all the others, which on a busy disk can take seconds while
+		// the file system holds its journal (airos-works/haiku#221).
+		if (canUnlock)
+			rw_lock_write_lock(&fCache->lock);
+		// SPDX-SnippetEnd
+
 		if (status != B_OK) {
 			// propagate to global error handling
 			if (fStatus == B_OK)
@@ -1294,12 +1463,29 @@ BlockWriter::Write(cache_transaction* transaction, bool canUnlock)
 
 			for (uint32 j = i; j < (i + blocks); j++) {
 				_UnmarkWriting(fBlocks[j]);
-				fBlocks[j] = NULL;
 					// This block will not be marked clean
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+			}
+		} else {
+			for (uint32 j = i; j < (i + blocks); j++)
+				_BlockDone(fBlocks[j], transaction);
+		}
+		if (fCopies != NULL) {
+			for (uint32 j = i; j < (i + blocks); j++) {
+				if (fCopies[j] == NULL)
+					continue;
+				fBlocks[j]->busy_writing_copy = false;
+				fCache->Free(fCopies[j]);
 			}
 		}
 
-		i += (blocks - 1);
+		if (canUnlock)
+			rw_lock_write_unlock(&fCache->lock);
+
+		i += blocks;
+		// SPDX-SnippetEnd
 	}
 
 	bigtime_t finish = system_time();
@@ -1313,9 +1499,12 @@ BlockWriter::Write(cache_transaction* transaction, bool canUnlock)
 			/ fCount;
 	}
 
-	for (uint32 i = 0; i < fCount; i++)
-		_BlockDone(fBlocks[i], transaction);
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	free(fCopies);
+	fCopies = NULL;
+	// SPDX-SnippetEnd
 	fCount = 0;
 	return fStatus;
 }
@@ -1346,10 +1535,42 @@ BlockWriter::_Data(cached_block* block) const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	Copies what is to be written of each block, so that a transaction can
+	change the block while it is written, instead of waiting until all
+	blocks of this writer are on the disk (airos-works/haiku#221). That is
+	for the block writer's runs, which are short: the writers that a file
+	system waits for do not copy. Without the memory, a block has no copy and
+	is waited for as before.
+	The cache must be locked.
+*/
+void
+BlockWriter::_CopyData()
+{
+	fCopies = (void**)calloc(fCount, sizeof(void*));
+	if (fCopies == NULL)
+		return;
+
+	for (uint32 i = 0; i < fCount; i++) {
+		cached_block* block = fBlocks[i];
+		fCopies[i] = fCache->Allocate();
+		if (fCopies[i] == NULL)
+			continue;
+
+		memcpy(fCopies[i], _Data(block), fCache->block_size);
+		block->busy_writing_copy = true;
+	}
+}
+
+
 status_t
-BlockWriter::_WriteBlocks(cached_block** blocks, uint32 count)
+BlockWriter::_WriteBlocks(uint32 first, uint32 count)
 {
 	const size_t blockSize = fCache->block_size;
+	cached_block** blocks = fBlocks + first;
+// SPDX-SnippetEnd
 
 	BStackOrHeapArray<iovec, 8> vecs(count);
 	for (uint32 i = 0; i < count; i++) {
@@ -1362,7 +1583,12 @@ BlockWriter::_WriteBlocks(cached_block** blocks, uint32 count)
 		TB(Write(fCache, block));
 		TB2(BlockData(fCache, block, "before write"));
 
-		vecs[i].iov_base = _Data(block);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		vecs[i].iov_base = fCopies != NULL && fCopies[first + i] != NULL
+			? fCopies[first + i] : _Data(block);
+		// SPDX-SnippetEnd
 		vecs[i].iov_len = blockSize;
 	}
 
@@ -1421,12 +1647,22 @@ BlockWriter::_BlockDone(cached_block* block,
 	if (fCache->num_dirty_blocks > 0)
 		fCache->num_dirty_blocks--;
 
-	if (_Data(block) == block->current_data)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (_Data(block) == block->current_data && block->transaction == NULL) {
+		// (a block written from a copy may have been changed since)
+	// SPDX-SnippetEnd
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		unmark_block_dirty(fCache, block);
 		// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	}
+	// SPDX-SnippetEnd
 
 	_UnmarkWriting(block);
 
@@ -1548,8 +1784,11 @@ BlockPrefetcher::Allocate()
 	for (size_t i = 0; i < fNumRequested; ++i) {
 		off_t blockNumIter = fBlockNumber + i;
 		if (blockNumIter < 0 || blockNumIter >= fCache->max_blocks) {
-			panic("BlockPrefetcher::Allocate: invalid block number %" B_PRIdOFF " (max %"
-				B_PRIdOFF ")", blockNumIter, fCache->max_blocks - 1);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			report_invalid_block(fCache, "BlockPrefetcher::Allocate", blockNumIter);
+			// SPDX-SnippetEnd
 			return B_BAD_VALUE;
 		}
 		cached_block* block = fCache->hash.Lookup(blockNumIter);
@@ -1875,6 +2114,11 @@ block_cache::NewBlock(off_t blockNumber)
 	block->discard = false;
 	block->busy_reading_waiters = false;
 	block->busy_writing_waiters = false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	block->busy_writing_copy = false;
+	// SPDX-SnippetEnd
 #if BLOCK_CACHE_DEBUG_CHANGED
 	block->compare = NULL;
 #endif
@@ -2226,8 +2470,13 @@ static void
 put_cached_block(block_cache* cache, off_t blockNumber, WriteLocker* writeLocker = NULL)
 {
 	if (blockNumber < 0 || blockNumber >= cache->max_blocks) {
-		panic("put_cached_block: invalid block number %" B_PRIdOFF " (max %" B_PRIdOFF ")",
-			blockNumber, cache->max_blocks - 1);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		// can only be the other half of a get that was refused
+		report_invalid_block(cache, "put_cached_block", blockNumber);
+		return;
+		// SPDX-SnippetEnd
 	}
 
 	cached_block* block = cache->hash.Lookup(blockNumber);
@@ -2257,8 +2506,11 @@ get_cached_block(block_cache* cache, off_t blockNumber, bool* _allocated,
 	ASSERT_LOCKED_MUTEX(&cache->lock);
 
 	if (blockNumber < 0 || blockNumber >= cache->max_blocks) {
-		panic("get_cached_block: invalid block number %" B_PRIdOFF " (max %" B_PRIdOFF ")",
-			blockNumber, cache->max_blocks - 1);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		report_invalid_block(cache, "get_cached_block", blockNumber);
+		// SPDX-SnippetEnd
 		return B_BAD_VALUE;
 	}
 
@@ -2340,8 +2592,11 @@ get_writable_cached_block(block_cache* cache, off_t blockNumber,
 		blockNumber, transactionID);
 
 	if (blockNumber < 0 || blockNumber >= cache->max_blocks) {
-		panic("get_writable_cached_block: invalid block number %" B_PRIdOFF " (max %" B_PRIdOFF ")",
-			blockNumber, cache->max_blocks - 1);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		report_invalid_block(cache, "get_writable_cached_block", blockNumber);
+		// SPDX-SnippetEnd
 		return B_BAD_VALUE;
 	}
 
@@ -2352,7 +2607,16 @@ get_writable_cached_block(block_cache* cache, off_t blockNumber,
 	if (status != B_OK)
 		return status;
 
-	if (block->busy_writing)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// A block that is written from a copy can join a transaction right
+	// away: the write does not depend on its data, and taking the block out
+	// of its previous transaction waits for all writes. Without one, the
+	// write could finish with changes that are not in a log yet.
+	if (block->busy_writing
+		&& (transactionID == -1 || !block->busy_writing_copy))
+	// SPDX-SnippetEnd
 		wait_for_busy_writing_block(cache, block);
 
 	block->discard = false;
@@ -2977,7 +3241,11 @@ block_notifier_and_writer(void* /*data*/)
 				continue;
 			}
 
-			BlockWriter writer(cache, 64);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			BlockWriter writer(cache, 64, true);
+			// SPDX-SnippetEnd
 			bool hasMoreBlocks = false;
 
 			size_t cacheUsedMemory;
@@ -3178,7 +3446,11 @@ int32
 cache_start_transaction(void* _cache)
 {
 	block_cache* cache = (block_cache*)_cache;
-	TransactionLocker locker(cache);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	BlockLocker locker(cache);
+	// SPDX-SnippetEnd
 
 	if (cache->last_transaction && cache->last_transaction->open) {
 		panic("last transaction (%" B_PRId32 ") still open!\n",
@@ -3266,8 +3538,14 @@ cache_end_transaction(void* _cache, int32 id,
 		return B_BAD_VALUE;
 	}
 
-	// Write back all pending transaction blocks
-	status_t status = write_blocks_in_previous_transaction(cache, transaction);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// The changes of earlier transactions to the blocks of this one are
+	// part of this one now
+	status_t status = supersede_blocks_in_previous_transaction(cache,
+		transaction);
+	// SPDX-SnippetEnd
 	if (status != B_OK)
 		return status;
 
@@ -3571,7 +3849,11 @@ status_t
 cache_start_sub_transaction(void* _cache, int32 id)
 {
 	block_cache* cache = (block_cache*)_cache;
-	TransactionLocker locker(cache);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	BlockLocker locker(cache);
+	// SPDX-SnippetEnd
 
 	TRACE("cache_start_sub_transaction(id = %" B_PRId32 ")\n", id);
 
@@ -3636,7 +3918,11 @@ cache_add_transaction_listener(void* _cache, int32 id, int32 events,
 	transaction_notification_hook hook, void* data)
 {
 	block_cache* cache = (block_cache*)_cache;
-	TransactionLocker locker(cache);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	BlockLocker locker(cache);
+	// SPDX-SnippetEnd
 
 	cache_transaction* transaction = lookup_transaction(cache, id);
 	if (transaction == NULL)
@@ -3651,7 +3937,11 @@ cache_remove_transaction_listener(void* _cache, int32 id,
 	transaction_notification_hook hookFunction, void* data)
 {
 	block_cache* cache = (block_cache*)_cache;
-	TransactionLocker locker(cache);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	BlockLocker locker(cache);
+	// SPDX-SnippetEnd
 
 	cache_transaction* transaction = lookup_transaction(cache, id);
 	if (transaction == NULL)
@@ -3683,7 +3973,11 @@ cache_next_block_in_transaction(void* _cache, int32 id, bool mainOnly,
 {
 	cached_block* block = (cached_block*)*_cookie;
 	block_cache* cache = (block_cache*)_cache;
-	TransactionLocker locker(cache);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	BlockLocker locker(cache);
+	// SPDX-SnippetEnd
 
 	cache_transaction* transaction = lookup_transaction(cache, id);
 	if (transaction == NULL || !transaction->open)
@@ -3725,7 +4019,11 @@ int32
 cache_blocks_in_transaction(void* _cache, int32 id)
 {
 	block_cache* cache = (block_cache*)_cache;
-	TransactionLocker locker(cache);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	BlockLocker locker(cache);
+	// SPDX-SnippetEnd
 
 	cache_transaction* transaction = lookup_transaction(cache, id);
 	if (transaction == NULL)
@@ -3743,7 +4041,11 @@ int32
 cache_blocks_in_main_transaction(void* _cache, int32 id)
 {
 	block_cache* cache = (block_cache*)_cache;
-	TransactionLocker locker(cache);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	BlockLocker locker(cache);
+	// SPDX-SnippetEnd
 
 	cache_transaction* transaction = lookup_transaction(cache, id);
 	if (transaction == NULL)
@@ -3760,7 +4062,11 @@ int32
 cache_blocks_in_sub_transaction(void* _cache, int32 id)
 {
 	block_cache* cache = (block_cache*)_cache;
-	TransactionLocker locker(cache);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	BlockLocker locker(cache);
+	// SPDX-SnippetEnd
 
 	cache_transaction* transaction = lookup_transaction(cache, id);
 	if (transaction == NULL)
@@ -3776,7 +4082,11 @@ bool
 cache_has_block_in_transaction(void* _cache, int32 id, off_t blockNumber)
 {
 	block_cache* cache = (block_cache*)_cache;
-	TransactionLocker locker(cache);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	BlockLocker locker(cache);
+	// SPDX-SnippetEnd
 
 	cached_block* block = cache->hash.Lookup(blockNumber);
 
@@ -3808,12 +4118,34 @@ block_cache_delete(void* _cache, bool allowWrites)
 
 	// free all blocks
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	uint32 unwrittenBlocks = 0;
 	cached_block* block = cache->hash.Clear(true);
 	while (block != NULL) {
 		cached_block* next = block->next;
+		if (allowWrites
+			&& (block->original_data != NULL || block->parent_data != NULL)) {
+			// A transaction's change that the sync above could not write:
+			// the device failed, or is gone and its volume is unmounted by
+			// force (airos-works/haiku#222). There is nowhere to put it.
+			if (block->parent_data != NULL)
+				cache->FreeBlockParentData(block);
+			if (block->original_data != NULL) {
+				cache->Free(block->original_data);
+				block->original_data = NULL;
+			}
+			unwrittenBlocks++;
+		}
 		cache->FreeBlock(block);
 		block = next;
 	}
+	if (unwrittenBlocks > 0) {
+		TRACE_ALWAYS("block_cache_delete(): %" B_PRIu32 " changed blocks "
+			"could not be written and are lost\n", unwrittenBlocks);
+	}
+	// SPDX-SnippetEnd
 
 	// free all transactions (they will all be aborted)
 
@@ -3931,9 +4263,11 @@ block_cache_sync_etc(void* _cache, off_t blockNumber, size_t numBlocks)
 	// transaction or no transaction only
 
 	if (blockNumber < 0 || blockNumber >= cache->max_blocks) {
-		panic("block_cache_sync_etc: invalid block number %" B_PRIdOFF
-			" (max %" B_PRIdOFF ")",
-			blockNumber, cache->max_blocks - 1);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		report_invalid_block(cache, "block_cache_sync_etc", blockNumber);
+		// SPDX-SnippetEnd
 		return B_BAD_VALUE;
 	}
 

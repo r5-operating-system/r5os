@@ -898,6 +898,15 @@ def install_airos_storage() -> None:
     root = pathlib.Path(__file__).resolve().parents[1]
     files = (
         "src/add-ons/kernel/file_systems/layers/write_overlay/write_overlay.cpp",
+        "headers/private/fs_shell/fssh_api_wrapper.h",
+        "src/add-ons/kernel/file_systems/bfs/Inode.h",
+        "src/add-ons/kernel/file_systems/bfs/Journal.cpp",
+        "src/add-ons/kernel/file_systems/bfs/Journal.h",
+        "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_fat.c",
+        "src/add-ons/kernel/partitioning_systems/gpt/Header.cpp",
+        "src/add-ons/kernel/partitioning_systems/gpt/Header.h",
+        "src/add-ons/kernel/partitioning_systems/gpt/gpt.cpp",
+        "src/tools/fs_shell/block_cache.cpp",
         # AIROS-STORAGE-FILES
     )
     for relative in files:
