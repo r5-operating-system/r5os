@@ -8,6 +8,7 @@
 
 #include "NotificationStyle.h"
 
+#include <algorithm>
 #include <new>
 #include <string.h>
 #include <strings.h>
@@ -266,4 +267,31 @@ draw_close_cross(BView* view, BRect cross, rgb_color color, float alpha)
 	}
 	delete faint;
 	delete glyph;
+}
+
+
+void
+draw_level_bar(BView* view, BRect bar, float progress, rgb_color track,
+	rgb_color fill)
+{
+	if (view == NULL || !bar.IsValid())
+		return;
+	const NotificationLook& look = notification_look();
+	float radius = std::min(look.tileRadius, floorf((bar.Height() + 1) / 2));
+	view->SetHighColor(track);
+	if (radius > 0)
+		view->FillRoundRect(bar, radius, radius);
+	else
+		view->FillRect(bar);
+	progress = std::max(0.0f, std::min(1.0f, progress));
+	if (progress <= 0)
+		return;
+	BRect done = bar;
+	done.right = std::min(bar.right, done.left
+		+ std::max(radius * 2, floorf((bar.Width() + 1) * progress)) - 1);
+	view->SetHighColor(fill);
+	if (radius > 0)
+		view->FillRoundRect(done, radius, radius);
+	else
+		view->FillRect(done);
 }

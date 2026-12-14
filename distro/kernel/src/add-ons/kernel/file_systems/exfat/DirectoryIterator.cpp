@@ -468,6 +468,12 @@ DirectoryIterator::_NextEntry()
 		fsblock_t block;
 		if ((fOffset % fInode->GetVolume()->EntriesPerCluster()) == 0) {
 			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (fInode->CheckChain() != B_OK)
+				return B_BAD_DATA;
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 			// SPDX-License-Identifier: MIT
 			// Ported from RenkuOS 35f5845182.

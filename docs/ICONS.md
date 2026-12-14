@@ -232,6 +232,12 @@ r5_level_glyph_draw(this, R5_LEVEL_BATTERY, frame, 3,
 	R5_LEVEL_STYLE_NORMAL);
 ```
 
+## On-screen level icons
+
+The level window of `osd_server` (the volume, brightness, microphone and keyboard light keys) shows one icon left of its bar. They are HVIF resources in `distro/rest/src/servers/osd/osd_server.rdef`, named `volume`, `volume-muted`, `brightness`, `brightness-off`, `microphone-on`, `microphone-off` and `keyboard-light-0` to `keyboard-light-2`, drawn with `r5_vector_icon_bitmap()` at the size they are shown.
+
+`scripts/generate-level-icons.py` writes them between its two markers in the rdef; `--check` fails when the rdef differs. Do not edit those lines by hand. The volume icon is Haiku's round Speaker (`icons/haiku-speaker.svg`, the export of Haiku's `Speaker` icon), unchanged, with Haiku's red cross from Speaker Box Muted when muted; `microphone-off` has the same cross, the same size and place (every level icon has one cross); the bar next to it shows how loud, as the bar next to the sun shows how bright (owner, 14 Dec 2026). The others are drawn in the same style: a yellow body with a dark outline. A change of shape goes through the script and the owner.
+
 ## Tray symbols
 
 Added 22 Nov 2026 for the Deskbar style Default (R5) (`docs/design/DESKBAR-STYLES.md`, step 5). In Default (R5), R5's own tray items draw a plain line symbol in one colour, the Deskbar text colour (`#1d2a40` on the light glass), with the tray line of 1.6 on the 24 grid (see Line glyphs), at the size of the item and on the baseline of the clock. No colours of their own: no green, no red, no coloured fills, no bevels. A state shows in the shape: fewer arcs, an empty battery, a cross through the speaker, a slash through the network, a dot on the envelope. Only a warning may use a colour: the battery under 15 % that is not charging is drawn in `B_FAILURE_COLOR`. In Classic (Haiku) every tray item draws its own icon as before. Application icons are never changed: they stay the real Haiku icons.

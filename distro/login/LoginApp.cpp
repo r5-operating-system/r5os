@@ -21,6 +21,7 @@
 // SPDX-License-Identifier: MIT
 #include <AdminLock.h>
 #include <R5Admin.h>
+#include <r5_active_audio.h>
 #include <R5Security.h>
 #include <R5UI.h>
 #include <R5Update.h>
@@ -979,6 +980,12 @@ LoginApp::MessageReceived(BMessage* message)
 			BApplication::MessageReceived(message);
 			break;
 		}
+
+		case kMsgActiveAudioUidRequest:
+			// media_addon_server (re)started and asks who is on screen.
+			// Anybody can send this; it only repeats Login's state.
+			_SendAudioUid();
+			break;
 // SPDX-SnippetEnd
 		default:
 			BApplication::MessageReceived(message);
@@ -2709,11 +2716,21 @@ LoginApp::_SetActiveAudioUid(uid_t uid, uid_t keymapUid)
 	fInputUid = uid;
 	fInputKeymapUid = uid != 0 ? uid : keymapUid;
 	set_input_method_uid(fInputUid, fInputKeymapUid);
+	_SendAudioUid();
+}
+
+
+void
+LoginApp::_SendAudioUid()
+{
+	// Not running yet: it asks when it is ready (MediaAddonServer::
+	// ReadyToRun()), so the person on screen is never refused their own
+	// sound because the server started after Sign in.
 	BMessenger mediaAddon("application/x-vnd.Be.addon-host");
 	if (!mediaAddon.IsValid())
 		return;
-	BMessage req('r5au');
-	req.AddInt32("uid", (int32)uid);
+	BMessage req(kMsgSetActiveAudioUid);
+	req.AddInt32("uid", (int32)fInputUid);
 	BMessage reply;
 	r5_admin_send(mediaAddon, &req, &reply, 2000000LL);
 }
