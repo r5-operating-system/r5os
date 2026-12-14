@@ -100,6 +100,7 @@ SECTIONS = {
     "PDFium (in the PDF translator)": ["PDFium", "HarfBuzz"],
     "Realtek card readers (OpenBSD rtsx)": ["Card readers"],
     "NTFS file system (ntfs-3g)": ["NTFS"],
+    "GNU coreutils": ["GNU coreutils"],
     "ntfsresize (installer)": ["NTFS"],
     "AMD Display Core (libr5display_amd.so)": ["AMD Display Core"],
     "Writan and the Document Kit": ["HarfBuzz", "ICU", "pugixml", "miniz",
