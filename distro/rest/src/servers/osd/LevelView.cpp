@@ -222,8 +222,8 @@ LevelView::_IconName() const
 {
 	switch (fKind) {
 		case B_OSD_BRIGHTNESS:
-			return fLevel <= 0 ? "brightness-0"
-				: fLevel < 0.5f ? "brightness-1" : "brightness-2";
+			// one sun; the bar says how bright (owner, 14 Dec 2026)
+			return fLevel <= 0 ? "brightness-off" : "brightness";
 		case B_OSD_MICROPHONE:
 			return fMuted ? "microphone-off" : "microphone-on";
 		case B_OSD_KEYBOARD_LIGHT:
@@ -231,10 +231,8 @@ LevelView::_IconName() const
 				: fLevel < 0.75f ? "keyboard-light-1" : "keyboard-light-2";
 		case B_OSD_VOLUME:
 		default:
-			if (fMuted || fLevel <= 0)
-				return "volume-0";
-			return fLevel < 1.0f / 3 ? "volume-1"
-				: fLevel < 2.0f / 3 ? "volume-2" : "volume-3";
+			// one speaker; the bar says how loud (owner, 14 Dec 2026)
+			return fMuted || fLevel <= 0 ? "volume-muted" : "volume";
 	}
 }
 

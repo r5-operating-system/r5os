@@ -7,15 +7,15 @@
 The shapes are the ones the owner approved on 14 Dec 2026, drawn here in the
 6528 units of a 64 unit HVIF icon (102 per unit):
 
-- volume-0 to volume-3: Haiku's round Speaker (distro/rest/src/servers/osd/icons/
-  haiku-speaker.svg, Haiku, Inc., MIT; hvif-store.art #324), its colours
-  unchanged, at 0.55 at the left; one to three arcs at the right in the
-  sun's yellow with its dark orange-brown line and round ends. volume-0 is
-  the speaker with Haiku's red cross from Speaker Box Muted, unchanged, at
+- volume, volume-muted: Haiku's round Speaker (distro/rest/src/servers/osd/icons/
+  haiku-speaker.svg, Haiku, Inc., MIT; hvif-store.art #324), unchanged; the
+  bar next to it shows how loud (owner, 14 Dec 2026: one icon, no arcs).
+  volume-muted adds Haiku's red cross from Speaker Box Muted, unchanged, at
   the lower right.
-- brightness-0 to brightness-2: the plainest sun, a disc with one yellow to
+- brightness, brightness-off: the plainest sun, a disc with one yellow to
   orange gradient and eight rounded lines, both with a dark orange-brown
-  line; short lines for low, long for high; off is a dark grey sun.
+  line; off is the same sun in dark grey (owner, 14 Dec 2026: one icon
+  and one for dark).
 - microphone-on, microphone-off: a tilted microphone, metal head with a
   grille, blue band, black handle; off adds a red cross.
 - keyboard-light-0 to keyboard-light-2: a keycap in perspective that lights
@@ -337,10 +337,6 @@ def haiku_speaker(icon: Icon) -> None:
 				float(props["stroke-width"]), cap, join)
 
 
-SPEAKER_CENTER = (2000.0, 3264.0)
-SPEAKER_SCALE = 0.55
-ARC_RADII = (2500.0, 3250.0, 4000.0)
-ARC_ANGLE = 40.0
 SUN_LINE = "#8a4a00"
 SUN_YELLOW = "#ffb800"
 
@@ -351,40 +347,30 @@ def two_tone(icon: Icon, subpaths: list, line: str, fill: str,
 	icon.stroke(solid(fill), subpaths, inner, CAP_ROUND, JOIN_ROUND)
 
 
-def volume(level: int) -> Icon:
+def volume(muted: bool) -> Icon:
 	icon = Icon()
-	cx, cy = SPEAKER_CENTER
-	icon.push(mul(translate(cx - 3264 * SPEAKER_SCALE, cy - 3264 * SPEAKER_SCALE),
-		scale(SPEAKER_SCALE)))
 	haiku_speaker(icon)
-	icon.pop()
-	if level == 0:
-		# Haiku's cross from Speaker Box Muted, unchanged
-		icon.push(mul(translate(3500, 4500), mul(scale(U), translate(-46, -44))))
+	if muted:
+		# Haiku's cross from Speaker Box Muted, unchanged, where that icon
+		# has it
+		icon.push(scale(U))
 		cross = svg_path("M42 44L32 54L36 58L46 48L56 58L60 54L50 44L60 34"
 			"L56 30L46 40L36 30L32 34L42 44Z")
 		icon.stroke(solid("#800000"), cross, 4, CAP_ROUND, JOIN_ROUND)
 		icon.fill(linear([(0, "#ffabab"), (1, "#ea0606")], 0, 30, 0, 56), cross)
 		icon.pop()
-		return icon
-	for radius in ARC_RADII[:level]:
-		a = math.radians(ARC_ANGLE)
-		arc = PathBuilder().move(cx + radius * math.cos(-a),
-			cy + radius * math.sin(-a)).arc(cx, cy, radius, radius,
-			-ARC_ANGLE, ARC_ANGLE).done()
-		two_tone(icon, arc, SUN_LINE, SUN_YELLOW, 5.5 * U, 3 * U)
 	return icon
 
 
 # The sun, drawn in the 64 units of its design
 
-def brightness(level: int) -> Icon:
+def brightness(off: bool) -> Icon:
 	icon = Icon()
 	icon.push(scale(U))
 	cx = cy = 32.0
 	r, gap = 12.0, 7.0
-	length = 8.0 if level == 2 else 5.0
-	if level == 0:
+	length = 8.0
+	if off:
 		top, bottom, line, ray = "#7a7a7a", "#3a3a3a", "#202020", "#5a5a5a"
 	else:
 		top, bottom, line, ray = "#fff2a8", "#ffb400", SUN_LINE, "#ffc400"
@@ -486,13 +472,10 @@ def keyboard_light(level: int) -> Icon:
 
 
 ICONS = {
-	"volume-0": lambda: volume(0),
-	"volume-1": lambda: volume(1),
-	"volume-2": lambda: volume(2),
-	"volume-3": lambda: volume(3),
-	"brightness-0": lambda: brightness(0),
-	"brightness-1": lambda: brightness(1),
-	"brightness-2": lambda: brightness(2),
+	"volume": lambda: volume(False),
+	"volume-muted": lambda: volume(True),
+	"brightness": lambda: brightness(False),
+	"brightness-off": lambda: brightness(True),
 	"microphone-on": lambda: microphone(False),
 	"microphone-off": lambda: microphone(True),
 	"keyboard-light-0": lambda: keyboard_light(0),

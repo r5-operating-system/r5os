@@ -234,9 +234,9 @@ r5_level_glyph_draw(this, R5_LEVEL_BATTERY, frame, 3,
 
 ## On-screen level icons
 
-The level window of `osd_server` (the volume, brightness, microphone and keyboard light keys) shows one icon left of its bar. They are HVIF resources in `distro/rest/src/servers/osd/osd_server.rdef`, named `volume-0` to `volume-3`, `brightness-0` to `brightness-2`, `microphone-on`, `microphone-off` and `keyboard-light-0` to `keyboard-light-2`, drawn with `r5_vector_icon_bitmap()` at the size they are shown.
+The level window of `osd_server` (the volume, brightness, microphone and keyboard light keys) shows one icon left of its bar. They are HVIF resources in `distro/rest/src/servers/osd/osd_server.rdef`, named `volume`, `volume-muted`, `brightness`, `brightness-off`, `microphone-on`, `microphone-off` and `keyboard-light-0` to `keyboard-light-2`, drawn with `r5_vector_icon_bitmap()` at the size they are shown.
 
-`scripts/generate-level-icons.py` writes them between its two markers in the rdef; `--check` fails when the rdef differs. Do not edit those lines by hand. The volume icons are Haiku's round Speaker (`icons/haiku-speaker.svg`, the export of Haiku's `Speaker` icon) with zero to three sound arcs; the others are drawn in the same style: a yellow body with a dark outline. A change of shape goes through the script and the owner.
+`scripts/generate-level-icons.py` writes them between its two markers in the rdef; `--check` fails when the rdef differs. Do not edit those lines by hand. The volume icon is Haiku's round Speaker (`icons/haiku-speaker.svg`, the export of Haiku's `Speaker` icon), unchanged, with Haiku's red cross when muted; the bar next to it shows how loud, as the bar next to the sun shows how bright (owner, 14 Dec 2026). The others are drawn in the same style: a yellow body with a dark outline. A change of shape goes through the script and the owner.
 
 ## Tray symbols
 
