@@ -5,7 +5,7 @@
 # Step G6 in the guest, on the desktop: R5's template runs a game exported
 # on Linux by scripts/godot-g6-export.sh, with --main-pack:
 #   run-g6.sh platformer   "Platformer 3D" (Forward+, Vulkan)
-#   run-g6.sh dodge        "Dodge the Creeps" (Compatibility, OpenGL: step G5)
+#   run-g6.sh dodge        "Dodge the Creeps" (Compatibility, OpenGL)
 # Put the template and this folder (with the .pck files) in the home and
 # run this script; scripts/godot-g2-drive.py --prefix godot-g6 on the host
 # answers the "ask" lines (keys and screendumps), once per game.
