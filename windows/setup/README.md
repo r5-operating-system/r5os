@@ -36,3 +36,15 @@ r5-room plan <drive letter> <R5 size in MiB>
 r5-room make <drive letter> <R5 size in MiB> <journal file>
 r5-room undo <journal file>
 ```
+
+## Step 4: the install itself
+
+`r5-bfs-copy --install <login> "<real name>"` does what the installer does to R5's partition. The password is read from standard input, never from the command line.
+
+- **Copy:** entry by entry, following the installer's rules (`distro/installcore/R5CopyRules.h`, the installer's `EntryFilter`). The live medium's marker, the Try R5 session, the logs and the live session's home files stay behind. The shadow file is written with every empty password locked.
+- **Indices:** the installer's six default indices, plus every index of the medium.
+- **Account:** `R5InstallAccount.h` edits `passwd`, `group` and `shadow` the way `sudo_server` does it for the installer. The image's `user` gets the chosen login and name, and the people made on the medium are dropped. The password hash is Argon2id with R5's parameters, through the same Monocypher (`R5InstallHash.h`); the salt comes from `BCryptGenRandom`. Then `home/users/user` becomes `home/users/<login>`.
+- **Finish:** `system/packages/administrative/FirstBootProcessingNeeded`, as `_LaunchFinishScript()` writes it.
+- **Check:** the comparison expects exactly these differences and nothing else, then checks the account line, that the password matches its hash, the home folder and the finish file.
+
+The installer, `sudo_server` and `BPasswordHash` still have their own copies of these rules. #5502 moves them onto `distro/installcore`.
