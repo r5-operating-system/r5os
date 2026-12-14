@@ -44,6 +44,14 @@ HCITransportAccessor::IssueCommand(raw_command rc, size_t size)
 {
 	if (Id() < 0 || fDescriptor < 0)
 		return B_ERROR;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// header and at most 255 bytes of parameters: the drivers refuse
+	// anything else
+	if (rc == NULL || size < 3 || size > 3 + 255)
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 /*
 printf("### Command going: len = %ld\n", size);
 for (uint16 index = 0 ; index < size; index++ ) {
