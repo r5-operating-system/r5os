@@ -159,9 +159,9 @@ mkdir -p "$WORK"
 
 # The one R5 difference must be in config.h; the kernel name is not set
 # here at all (src/uname.c prints utsname.sysname for -s).
-if ! grep -q "^#define HOST_OPERATING_SYSTEM \"$OS_NAME\"$" "$WORK/config.h"; then
+if ! grep -q "^#define HOST_OPERATING_SYSTEM \"$OS_NAME\"$" "$WORK/lib/config.h"; then
 	echo "ERROR: HOST_OPERATING_SYSTEM is not \"$OS_NAME\" in config.h:" >&2
-	grep HOST_OPERATING_SYSTEM "$WORK/config.h" >&2 || true
+	grep HOST_OPERATING_SYSTEM "$WORK/lib/config.h" >&2 || true
 	exit 1
 fi
 
