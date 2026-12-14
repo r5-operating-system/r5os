@@ -28,6 +28,11 @@ const uint32 kMsgPowerUnwatch		= 'r5pu';
 	// messenger "target": gets kMsgPowerChanged for the profile and the
 	// settings
 
+const uint32 kMsgSensorWatch		= 'r5sw';
+const uint32 kMsgSensorUnwatch		= 'r5sx';
+	// messenger "target": gets kMsgSensorChanged (<SensorRoster.h>) when a
+	// GPU starts or stops throttling, or a sensor comes or goes
+
 // To the service's admin port (r5_admin_send(), administrator or grant)
 const uint32 kMsgPowerSetSettings	= 'r5ps';
 	// the settings fields; reply: int32 "status"

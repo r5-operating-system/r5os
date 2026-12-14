@@ -158,6 +158,15 @@ typedef struct r5_gpu_backend_ops {
 	/* Page-table pages an address space can hold at most, for the
 	 * "page table pool full" line next to vm_pages. */
 	uint32_t	(*vm_capacity)(void* vm);
+	/* GPU sensors design (docs/design/GPU-SENSORS.md, 13 Dec 2026).
+	 * read_sensors fills an r5_gpu_sensors (count, sensor[], throttle)
+	 * that the core checked; it may sleep (a firmware mailbox), and is
+	 * called without the GPU lock. Null: no sensors. */
+	int			(*read_sensors)(void* info, void* sensors);
+	/* Fills the card's name, PCI vendor and device in an r5_gpu_activity,
+	 * and may add a firmware figure to an engine the core listed. Called
+	 * without the GPU lock. Null: the core's numbers only. */
+	int			(*read_activity)(void* info, void* activity);
 } r5_gpu_backend_ops;
 
 extern r5_gpu_backend_ops gR5GpuOps;
@@ -175,5 +184,13 @@ extern "C" void r5_gpu_set_level(uint32_t level, int optOut);
 extern "C" int r5_gpu_switch_named(void* settings, const char* name);
 extern "C" void r5_gpu_report_checks(int switchedOff, int firmwareOk,
 	int selftestOk);
+
+/* GPU sensors design (docs/design/GPU-SENSORS.md, 13 Dec 2026). The vendor
+ * driver publishes /dev/sensors/gpu/<driver>/<n> with the core's
+ * gR5GpuSensorHooks (declared by the driver, like gR5GpuHooks) after
+ * r5_gpu_init(), unless the settings say "gpu_sensors false"; then it
+ * calls r5_gpu_set_sensors(0), and GET_SENSORS, GET_ACTIVITY and
+ * GET_CLIENTS answer B_NOT_ALLOWED on the render node too. */
+extern "C" void r5_gpu_set_sensors(int on);
 
 #endif

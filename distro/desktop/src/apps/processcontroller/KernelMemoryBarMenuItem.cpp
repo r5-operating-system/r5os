@@ -20,7 +20,13 @@
 
 
 KernelMemoryBarMenuItem::KernelMemoryBarMenuItem(system_info& systemInfo)
-	: BMenuItem(B_TRANSLATE("System resources & caches" B_UTF8_ELLIPSIS), NULL)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The same words as ActivityMonitor's "Used memory" and "Cached
+	// memory", which show the same numbers (Haiku #19475).
+	: BMenuItem(B_TRANSLATE("Used and cached memory" B_UTF8_ELLIPSIS), NULL)
+// SPDX-SnippetEnd
 {
 	fLastSum = -1;
 	fGrenze1 = -1;
