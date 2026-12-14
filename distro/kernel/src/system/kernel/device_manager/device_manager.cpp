@@ -1,6 +1,8 @@
 /*
  * Copyright 2008-2009, Axel Dörfler, axeld@pinc-software.de.
  * Distributed under the terms of the MIT License.
+ *
+ * R5 and air/OS changes are marked with SPDX-Snippet tags, MIT.
  */
 
 
@@ -2100,6 +2102,17 @@ device_node::Probe(const char* devicePath, uint32 updateCycle)
 				matches = type == PCI_input
 					|| (type == PCI_data_acquisition && subType == PCI_data_acquisition_other);
 			}
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			// a VirtIO serial device: its ports are /dev/misc/virtio_ports
+			// (air/OS e665313; R5 leaves the driver paths of the class as
+			// they were, so PCI serial cards are probed as before)
+			if (!strcmp(devicePath, "misc")) {
+				matches = type == PCI_simple_communications
+					&& subType == PCI_simple_communications_other;
+			}
+			// SPDX-SnippetEnd
 		} else {
 			// This driver does not support types, but still wants to its
 			// children explored on demand only.

@@ -256,6 +256,12 @@ The files are Haiku's Intel display driver. Copyright the Haiku authors named in
 `distro/graphics/src/add-ons/kernel/busses/agp_gart/intel_gart.cpp` is Haiku's Intel GART module. Copyright the Haiku authors named in the file. License: MIT. The R5 blocks (Gen 8 and later GTT entries) are MIT. The Haiku header stays.
 
 `distro/graphics/src/add-ons/kernel/bus_managers/agp_gart/agp_gart.cpp` is Haiku's GART bus manager. Copyright the Haiku authors named in the file. License: MIT. The R5 block (`user_memset()` for the aperture) is MIT. The Haiku header stays.
+### VirtIO serial, tunnels, SMBIOS and unix sockets from air/OS
+
+Location: `distro/rest/src/add-ons/kernel/drivers/misc/virtio_console/` (`virtio_console.cpp`, `Jamfile`), `distro/rest/headers/private/drivers/virtio_console_driver.h`, `distro/rest/headers/private/virtio/virtio.h`, `distro/rest/src/add-ons/kernel/drivers/misc/Jamfile`, `distro/kernel/src/system/kernel/device_manager/device_manager.cpp`, `distro/desktop/build/jam/packages/Haiku`; `distro/rest/src/add-ons/kernel/network/stack/stack.cpp` and `.../datalink_protocols/loopback_frame/loopback_frame.cpp`; `distro/rest/headers/private/drivers/smbios.h` and `distro/rest/src/add-ons/kernel/generic/smbios/smbios.cpp`; `distro/rest/src/add-ons/kernel/network/protocols/unix/unix.cpp`.
+
+`virtio_console.cpp` and `virtio_console_driver.h` are new air/OS (airos-works/haiku) files by jmgasper, commit `e665313`: "Copyright 2026, air/OS", MIT. The header stays. The other files are Haiku's (MIT). Copyright the authors named in each file; the headers stay. The changes are air/OS commits, MIT, in SPDX snippets with their author, in the R5 commits that name them with `Ported-from:`: by jmgasper `e665313` (the device manager's `misc` probe, the queue limit, the package line), `31d4131` (IPv6 over tunnels), `9d8c37e` (the chassis type); by Felipe De Bene `58cc471` (the control buffer checks of `unix_process_ancillary_data()`; air/OS took it from haiku-graviton `3d8d913d`, MIT). The snippets are MIT. `scripts/apply-rest-native.py` and `scripts/apply-kernel-bugs.py` copy the files.
+
 ### BFS mount cleanup
 
 Location: `distro/kernel/src/add-ons/kernel/file_systems/bfs/Volume.cpp`.
