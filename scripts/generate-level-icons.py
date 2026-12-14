@@ -17,7 +17,8 @@ The shapes are the ones the owner approved on 14 Dec 2026, drawn here in the
   line; off is the same sun in dark grey (owner, 14 Dec 2026: one icon
   and one for dark).
 - microphone-on, microphone-off: a tilted microphone, metal head with a
-  grille, blue band, black handle; off adds a red cross.
+  grille, blue band, black handle; off adds the same cross as
+  volume-muted, the same size.
 - keyboard-light-0 to keyboard-light-2: a keycap in perspective that lights
   up itself, with three rounded yellow lines above it, short for low and
   long for high; none when off.
@@ -351,14 +352,7 @@ def volume(muted: bool) -> Icon:
 	icon = Icon()
 	haiku_speaker(icon)
 	if muted:
-		# Haiku's cross from Speaker Box Muted, unchanged, where that icon
-		# has it
-		icon.push(scale(U))
-		cross = svg_path("M42 44L32 54L36 58L46 48L56 58L60 54L50 44L60 34"
-			"L56 30L46 40L36 30L32 34L42 44Z")
-		icon.stroke(solid("#800000"), cross, 4, CAP_ROUND, JOIN_ROUND)
-		icon.fill(linear([(0, "#ffabab"), (1, "#ea0606")], 0, 30, 0, 56), cross)
-		icon.pop()
+		haiku_cross(icon)
 	return icon
 
 
@@ -392,15 +386,19 @@ def brightness(off: bool) -> Icon:
 
 BLUE = [(0, "#06aaff"), (0.22, "#e3f5ff"), (0.92, "#30b8ff")]
 METAL = [(0, "#3b3b3b"), (0.31, "#dddddd"), (1, "#3b3b3b")]
-RED = [(0, "#ffb0a0"), (0.35, "#ff4a30"), (1, "#a00800")]
 HANDLE = [(0, "#101010"), (0.35, "#6a6a6a"), (1, "#050505")]
 
 
-def red_cross(icon: Icon, cx: float, cy: float, s: float) -> None:
-	points = [(-1, -.55), (-.55, -1), (0, -.45), (.55, -1), (1, -.55), (.45, 0),
-		(1, .55), (.55, 1), (0, .45), (-.55, 1), (-1, .55), (-.45, 0)]
-	cross = polygon([(cx + x * s, cy + y * s) for x, y in points])
-	icon.outlined(linear(RED, cx - s, cy - s, cx + s, cy + s), cross, 170)
+def haiku_cross(icon: Icon) -> None:
+	"""Haiku's cross from Speaker Box Muted, unchanged, where that icon has
+	it: the one cross of every level icon, the same size on each (owner,
+	14 Dec 2026)."""
+	icon.push(scale(U))
+	cross = svg_path("M42 44L32 54L36 58L46 48L56 58L60 54L50 44L60 34"
+		"L56 30L46 40L36 30L32 34L42 44Z")
+	icon.stroke(solid("#800000"), cross, 4, CAP_ROUND, JOIN_ROUND)
+	icon.fill(linear([(0, "#ffabab"), (1, "#ea0606")], 0, 30, 0, 56), cross)
+	icon.pop()
 
 
 def microphone(muted: bool) -> Icon:
@@ -428,7 +426,7 @@ def microphone(muted: bool) -> Icon:
 	icon.pop()
 	if muted:
 		icon.pop()
-		red_cross(icon, 5000, 4900, 1050)
+		haiku_cross(icon)
 	return icon
 
 
