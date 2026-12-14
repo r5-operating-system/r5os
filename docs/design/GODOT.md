@@ -61,7 +61,7 @@ game or editor (GDScript, GDExtension)
 ```
 
 - **The BeOS way.** `BApplication` runs on its own thread; each Godot window is a `BWindow` with one `BView`. The view's `DispatchMessage` turns Be messages into Godot input events and queues them; Godot's main loop takes them in `process_events()`, as X11 and Wayland do with their own event threads (G: `platform/linuxbsd/wayland/wayland_thread.cpp`). Godot never locks a `BWindow` from its render thread, except through the WSI, which locks it itself with a timeout (`wsi_common_haiku.cpp`, `r5_lock_window`).
-- **Platform name.** Proposed: folder `platform/r5`, SCons `platform=r5`, `OS.get_name()` returns `"R5"`, and the feature tags `r5` and `haiku`. Games that ask for `"Linux"` will not match; that is the same for every new platform. This needs the owner's OK before step G0 (open question 1).
+- **Platform name.** Folder `platform/r5`, SCons `platform=r5`, `OS.get_name()` returns `"R5"`, and the feature tags `r5` and `haiku`. Games that ask for `"Linux"` will not match; that is the same for every new platform. Approved by the owner on 14 Dec 2026 (choice 5).
 - **No new R5 library call** is needed for the first steps: everything in the table exists. If a helper turns up that more than one program needs, it goes into an R5 library by the LibR5 rule, not into Godot.
 
 ### What R5's Vulkan WSI gives Godot
@@ -82,6 +82,8 @@ Godot needs only `VK_KHR_surface`, the platform's surface extension and `VK_KHR_
 On RADV the swapchain images are shared with app_server without a copy; on Lavapipe, or when app_server refuses, the frame is copied into a `BBitmap` (`wsi_common_haiku.cpp`, header comment lines 23-39). Godot does not see the difference.
 
 ## Rendering paths
+
+Vulkan is the main path: Forward+ and Mobile, Godot's two modern renderers, draw only through Vulkan. Compatibility is Godot's OpenGL renderer for projects that choose it; on R5 that OpenGL itself runs on Vulkan through Zink.
 
 Godot picks the highest-scoring Vulkan device: discrete, integrated, virtual, then CPU (G: `servers/rendering/rendering_device.cpp` lines 103-117). So on a machine with a working GPU it takes RADV or ANV, and Lavapipe only when nothing else is there. It falls back to OpenGL only when Vulkan cannot start at all (G: `platform/linuxbsd/x11/display_server_x11.cpp` lines 7179-7190), which on R5 does not happen, because Lavapipe is always there (`docs/GPU-ARCHITECTURE.md`, decision 2).
 
@@ -134,7 +136,7 @@ Owner's choice 2: games first. Each step is one pull request in the fork plus, w
 
 ## Risks and open questions
 
-1. **Platform name** (`platform/r5`, `OS.get_name()` = `"R5"`, tags `r5` and `haiku`): needs the owner's OK before G0.
+1. **Platform name:** decided (choice 5).
 2. **Godot's platform interface moves.** Godot 4 has changed `DisplayServer` between minor releases (it lives in `servers/display/` in 4.8). An own fork must follow each 4.x; that is the price of choice 1. Each update is its own step with the G1 and G2 checks again.
 3. **EGL windows.** Whether R5's EGL driver accepts a window surface is not checked (R5's own GL test uses a pbuffer only). If not, Compatibility uses `BGLView` as the old port did.
 4. **FIFO pacing.** Without a retrace from the display driver, FIFO runs on a clock (`r5_fifo_wait`); that can stutter or tear. Found earlier for the AMD display driver (lead's note "VulkanTeapot at about 315 fps", 13 Dec 2026). Godot's frame pacing will show it; not a blocker.
@@ -150,3 +152,4 @@ Owner's choice 2: games first. Each step is one pull request in the fork plus, w
 2. **Order:** games (export templates) first, the editor after.
 3. **Default renderer:** as Godot does it: the project chooses Forward+, Mobile or Compatibility, and Godot chooses the device (GPU first, Lavapipe without one). Step G5 measures whether Compatibility is faster without a GPU; the owner decides then.
 4. **Delivery:** a separate package (hpkg on GitHub Releases, later Appsolutely), not in the image.
+5. **Platform name:** folder `platform/r5`, `OS.get_name()` returns `"R5"`.
