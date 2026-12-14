@@ -771,8 +771,13 @@ else
 	echo "R5MARK end" > $T/trace_marker
 	echo 0 > $T/tracing_on
 	sleep 2
+	# The tracer cannot change while trace_pipe is still open (EBUSY).
 	kill $PIPE 2>/dev/null
-	echo nop > $T/current_tracer
+	wait $PIPE 2>/dev/null
+	for i in 1 2 3 4 5; do
+		echo nop > $T/current_tracer 2>/dev/null && break
+		sleep 1
+	done
 	mark "xhci trace done"
 	echo "trace lines: $(wc -l < "$RAW/xhci-mmiotrace.txt")"
 	mv "$RAW/xhci-mmiotrace.txt" "$d/mmiotrace.txt"
