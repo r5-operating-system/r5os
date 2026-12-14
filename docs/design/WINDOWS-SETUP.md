@@ -286,7 +286,7 @@ What only a real Windows PC can show: points of step 5. QEMU and VirtualBox have
 
 ## 12. Open technical questions for the code brief
 
-- Two volumes in one `fs_shell`: the VFS already supports several mounts (section 5); the first code step proves the BFS add-on mounts two volumes at once there. Only if it cannot, the copy goes through a temporary folder on `C:` with attributes in side files, as the build's attribute emulation does.
+- Two volumes in one `fs_shell`: the VFS already supports several mounts (section 5); the first code step proves the BFS add-on mounts two volumes at once there. The owner chose the direct copy, BFS to BFS (14 Dec 2026: the neatest solution). If the add-on cannot mount two volumes, that is fixed in R5's copy of `fs_shell`, not worked around with a temporary folder on `C:`; any other way goes back to the owner first.
 - How the installer's `EntryFilter` rules become a list both programs read without changing the installer's behaviour.
 - The keymap table: which Windows keyboard layouts map to which R5 keymaps (the Keymap preference's list).
 - SignPath's application and the signing policy page for the repository.
