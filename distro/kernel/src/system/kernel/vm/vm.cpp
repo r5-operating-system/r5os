@@ -14,7 +14,9 @@
  * The R5 change in this file is the SPDX snippet. It is haiku-pi
  * 6f810ed2d7, 6e517bb52c, and 894c4abe7f (star row 21), copyright 2026 Witold Bołt. The Haiku copyright and the
  * licenses above still cover the original work. The snippet is
- * MIT.
+ * MIT. The check of 894c4abe7f is now air/OS's
+ * area_needs_copy_on_write() (ddef47f, jmgasper), which covers its
+ * file-cache case; the air/OS snippets are marked "2026 jmgasper".
  */
 // SPDX-SnippetEnd
 
