@@ -1,0 +1,153 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# R5 Setup for Windows (docs/design/WINDOWS-SETUP.md). Built only on GitHub
+# Actions (.github/workflows/windows-setup.yml) with MinGW-w64 GCC from
+# MSYS2: Haiku's fs_shell and BFS are POSIX C++ that the Haiku build also
+# compiles with GCC, and they build here without changing a Haiku file.
+#
+# Step 1: r5-bfs-copy, Haiku's BFS add-on in fs_shell on Windows, two
+# volumes mounted at once, copied with attributes and compared.
+
+cmake_minimum_required(VERSION 3.20)
+project(r5_windows_setup C CXX)
+
+set(HAIKU ${CMAKE_CURRENT_SOURCE_DIR}/../../haiku)
+set(FSSH ${HAIKU}/src/tools/fs_shell)
+set(BFS ${HAIKU}/src/add-ons/kernel/file_systems/bfs)
+set(FS_SHARED ${HAIKU}/src/add-ons/kernel/file_systems/shared)
+set(COMPAT ${CMAKE_CURRENT_SOURCE_DIR}/bfs)
+
+# fs_shell's kernel emulation (its Jamfile, kernelEmulationSources).
+set(FSSH_SOURCES
+	${FSSH}/atomic.cpp
+	# block_cache.cpp keeps a block's address in a long cookie; on Windows
+	# (LLP64) that loses the upper half. bfs/fssh_block_cache.cpp is a copy
+	# that keeps a position there.
+	${COMPAT}/fssh_block_cache.cpp
+	${FSSH}/command_cp.cpp
+	${FSSH}/convertutf.cpp
+	${FSSH}/disk_device_manager.cpp
+	${FSSH}/driver_settings.cpp
+	${FSSH}/errno.cpp
+	${FSSH}/fcntl.cpp
+	${FSSH}/fd.cpp
+	${FSSH}/file_cache.cpp
+	${HAIKU}/src/system/kernel/cache/file_map.cpp
+	${FSSH}/kernel_export.cpp
+	${FSSH}/KPath.cpp
+	# hash.cpp casts pointers to long; on Windows (LLP64) that loses the
+	# upper half. bfs/fssh_hash.cpp is a copy with that fixed.
+	${COMPAT}/fssh_hash.cpp
+	${FSSH}/list.cpp
+	${FSSH}/lock.cpp
+	${FSSH}/module.cpp
+	${FSSH}/node_monitor.cpp
+	${FSSH}/partition_support.cpp
+	${FSSH}/path_util.cpp
+	${HAIKU}/src/system/kernel/fs/rootfs.cpp
+	${FSSH}/sem.cpp
+	${FSSH}/stat.cpp
+	${FSSH}/stat_util.cpp
+	${FSSH}/stdio.cpp
+	${FSSH}/string.cpp
+	${FSSH}/thread.cpp
+	${FSSH}/time.cpp
+	${FSSH}/uio.cpp
+	${FSSH}/unistd.cpp
+	${FSSH}/vfs.cpp
+)
+
+# The BFS add-on (bfs_shell's Jamfile).
+set(BFS_SOURCES
+	${BFS}/bfs_disk_system.cpp
+	${BFS}/BlockAllocator.cpp
+	${BFS}/BPlusTree.cpp
+	${BFS}/Attribute.cpp
+	${BFS}/CheckVisitor.cpp
+	${BFS}/Debug.cpp
+	${FS_SHARED}/DeviceOpener.cpp
+	${BFS}/FileSystemVisitor.cpp
+	${BFS}/Index.cpp
+	${BFS}/Inode.cpp
+	${BFS}/Journal.cpp
+	${BFS}/Query.cpp
+	${FS_SHARED}/QueryParserUtils.cpp
+	${BFS}/ResizeVisitor.cpp
+	${BFS}/Volume.cpp
+	${BFS}/kernel_interface.cpp
+)
+
+# The single-threaded fakes of libroot_build that fs_shell relies on.
+set(LIBROOT_SOURCES
+	${HAIKU}/src/build/libroot/sem.cpp
+	${HAIKU}/src/build/libroot/thread.cpp
+	${HAIKU}/src/build/libroot/atomic.cpp
+	# Maps host errno values to Haiku's error codes and back.
+	${HAIKU}/src/build/libroot/errors.cpp
+)
+
+# Our shims and fs_shell's own headers come first. Haiku's header folders
+# come after the system's (-idirafter): Windows does not tell String.h from
+# string.h, so with -I Haiku's BString header would stand in for the C
+# library's string.h.
+set(HAIKU_INCLUDES
+	${COMPAT}/include
+	${COMPAT}
+	${FSSH}
+	${HAIKU}/headers/private/fs_shell
+)
+
+set(HAIKU_AFTER_INCLUDES
+	-idirafter${HAIKU}/headers/private/shared
+	-idirafter${HAIKU}/headers/private/file_systems
+	-idirafter${HAIKU}/headers/build
+	-idirafter${HAIKU}/headers/build/os
+	-idirafter${HAIKU}/headers/build/os/kernel
+	-idirafter${HAIKU}/headers/build/os/storage
+	-idirafter${HAIKU}/headers/build/os/support
+	-idirafter${HAIKU}/headers/private
+)
+
+set(HAIKU_DEFINES
+	FS_SHELL=1
+	HAIKU_BUILD_COMPATIBILITY_H
+	_HAIKU_BUILD_DONT_REMAP_FD_FUNCTIONS
+	HAIKU_HOST_PLATFORM_64_BIT
+	_FILE_OFFSET_BITS=64
+)
+
+set(HAIKU_OPTIONS
+	${HAIKU_AFTER_INCLUDES}
+	-include ${COMPAT}/win_compat.h
+	-std=gnu++11
+	-Wno-multichar
+	-Wno-deprecated-declarations
+)
+
+add_library(fs_shell_bfs STATIC ${FSSH_SOURCES} ${BFS_SOURCES}
+	${LIBROOT_SOURCES})
+target_include_directories(fs_shell_bfs PRIVATE ${HAIKU_INCLUDES})
+target_compile_definitions(fs_shell_bfs PRIVATE ${HAIKU_DEFINES})
+target_compile_options(fs_shell_bfs PRIVATE ${HAIKU_OPTIONS})
+set_source_files_properties(${BFS_SOURCES} PROPERTIES COMPILE_OPTIONS
+	-fno-rtti)
+# The Haiku build gives every host file BeOSBuildCompatibility.h; fs_shell
+# reads it through compatibility.h, errors.cpp needs it given.
+set_source_files_properties(${HAIKU}/src/build/libroot/errors.cpp
+	PROPERTIES COMPILE_DEFINITIONS BUILDING_HAIKU_ERROR_MAPPER=1
+	COMPILE_OPTIONS "-include;${HAIKU}/headers/build/BeOSBuildCompatibility.h")
+
+# The host layer: Windows API, without the forced include.
+add_library(r5_win_host STATIC bfs/win_host.cpp)
+target_include_directories(r5_win_host PRIVATE ${COMPAT}/include ${COMPAT}
+	${HAIKU}/headers/private/fs_shell)
+target_compile_definitions(r5_win_host PRIVATE _FILE_OFFSET_BITS=64)
+
+add_executable(r5-bfs-copy bfs/r5_bfs_copy.cpp)
+target_include_directories(r5-bfs-copy PRIVATE ${HAIKU_INCLUDES})
+target_compile_definitions(r5-bfs-copy PRIVATE ${HAIKU_DEFINES})
+target_compile_options(r5-bfs-copy PRIVATE ${HAIKU_OPTIONS})
+# fs_shell_bfs and the host layer call each other.
+target_link_libraries(r5-bfs-copy PRIVATE
+	-Wl,--start-group fs_shell_bfs r5_win_host -Wl,--end-group -static)
