@@ -1053,9 +1053,8 @@ def bracket_balance(code: list[str | None]) -> dict[str, int] | None:
 	"""Opened minus closed () and [] in these code lines.
 
 	None when a preprocessor line sits among them: #if branches may each
-	open one, so a count says nothing. Braces are not counted: a snippet
-	that wraps a changed "if (...) {" line and ends inside its block is
-	common and is left to review.
+	open one, so a count says nothing. Braces and #if blocks are checked
+	by snippet_block_problem().
 	"""
 	counts = {"(": 0, "[": 0}
 	closing = {")": "(", "]": "["}
@@ -1070,6 +1069,63 @@ def bracket_balance(code: list[str | None]) -> dict[str, int] | None:
 			elif ch in closing:
 				counts[closing[ch]] -= 1
 	return counts
+
+
+PP_DIRECTIVE_RE = re.compile(r"^\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b")
+
+
+def snippet_block_problem(lines: list[str], code: list[str | None],
+		first: int, last: int) -> str | None:
+	"""Why the code on lines first..last (1-based) is not whole blocks.
+
+	Braces and #if/#endif must balance, an #else or #elif must not split
+	the snippet from its #if, and the snippet must not start with a "}".
+	"""
+	depth = 0
+	split_branches = False
+	braces = 0
+	lowest = 0
+	first_code = None
+	for index in range(first - 1, last):
+		text = code[index]
+		if text is None:
+			continue
+		if first_code is None:
+			first_code = text
+		if text == "#":
+			match = PP_DIRECTIVE_RE.match(lines[index])
+			if not match:
+				continue
+			word = match.group(1)
+			if word.startswith("if"):
+				depth += 1
+			elif word == "endif":
+				depth -= 1
+				if depth < 0:
+					return "it closes an #if opened before it"
+			elif depth == 0:
+				return f"its #{word} belongs to an #if before it"
+			else:
+				split_branches = True
+			continue
+		for ch in text:
+			if ch == "{":
+				braces += 1
+			elif ch == "}":
+				braces -= 1
+				lowest = min(lowest, braces)
+	if depth > 0:
+		return "it opens an #if that ends after it"
+	if first_code is not None and first_code.startswith("}"):
+		return "it starts with a '}' that closes code before it"
+	if split_branches:
+		# Each #if branch may open its own brace: a count says nothing.
+		return None
+	if lowest < 0:
+		return f"it closes {-lowest} '}}' opened before it"
+	if braces > 0:
+		return f"it leaves {braces} '{{' open after it"
+	return None
 
 
 def snippet_placement(lines: list[str]) -> list[tuple[int, str]]:
@@ -1139,6 +1195,12 @@ def snippet_placement(lines: list[str]) -> list[tuple[int, str]]:
 				for marker in (open_line, number):
 					problems.setdefault(marker, f"the snippet on lines "
 						f"{open_line}-{number} is not balanced: {which}")
+			block = snippet_block_problem(lines, code, open_line + 1,
+				number - 1)
+			if block is not None:
+				for marker in (open_line, number):
+					problems.setdefault(marker, f"the snippet on lines "
+						f"{open_line}-{number} is not whole blocks: {block}")
 			open_line = 0
 	return sorted(problems.items())
 
