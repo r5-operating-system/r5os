@@ -108,12 +108,11 @@ r5_ipv6_dad_event_for(const uint8_t* icmp, ssize_t icmpLen,
 static inline bool
 r5_ipv6_dad_ok_to_assign(bool duplicate, int ioError)
 {
-	bool ok;
 	if (duplicate)
-		ok = false;
-	else if (ioError == 0)
-		ok = true;
-	return ok;
+		return false;
+	if (ioError == 0)
+		return true;
+	return false;
 }
 
 
