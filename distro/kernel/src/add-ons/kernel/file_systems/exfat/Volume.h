@@ -116,13 +116,13 @@ public:
 			status_t			Unmount();
 
 			bool				IsValidSuperBlock();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			bool				IsReadOnly() const
-								// SPDX-SnippetBegin
-								// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-								// SPDX-License-Identifier: MIT
 								{ return (atomic_get((int32*)&fFlags)
 									& VOLUME_READ_ONLY) != 0; }
-								// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 
 			Inode*				RootNode() const { return fRootNode; }
 			int					Device() const { return fDevice; }
@@ -156,10 +156,10 @@ public:
 			Inode *				FindInode(ino_t id);
 			Inode *				FindInode(cluster_t cluster);
 			cluster_t			NextCluster(cluster_t cluster);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			ino_t				GetIno(cluster_t cluster, uint32 offset,
-									// SPDX-SnippetBegin
-									// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-									// SPDX-License-Identifier: MIT
 									ino_t parent, uint32 dirCluster = 0,
 									uint64 dirLength = 0, uint8 dirFlags = 0,
 									bool dirRoot = false);
@@ -190,7 +190,7 @@ public:
 			void				SetOwner(uid_t uid, gid_t gid)
 								{ fOwnerUID = uid; fOwnerGID = gid; }
 			void				SetOwnerFromArgs(const char* args);
-									// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 private:
 			ino_t				_NextID() { return fNextId++; }
 
