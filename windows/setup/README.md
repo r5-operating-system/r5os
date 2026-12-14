@@ -77,3 +77,17 @@ r5-start firmware
 - **Marker:** `system/settings/r5-recovery`, which makes this partition start Recovery instead of Sign in.
 
 The comparison expects exactly those differences and reads them back.
+
+## Step 7: location, keyboard and language
+
+- **`r5-locale`** (`locale/r5_locale.cpp`) reads three things from Windows and only reads:
+  - the time zone, turned into an IANA zone with Windows' own ICU (`ucal_getTimeZoneIDForWindowsID()`, Windows 10 1903 and later);
+  - the keyboard layout, turned into an R5 keymap with the table in `distro/installcore/R5SetupChoices.cpp`. Unknown, Dutch and Cyrillic layouts become US-International, as in the installer;
+  - the display language, as a Locale Kit language (`nl_NL`).
+- **`r5-bfs-copy --install <login> <name> --location <time zone> <keymap> <language>`:**
+  - writes `RTC_time_settings` (`local`) for root and for the person, as `_SetClock()` does;
+  - writes the choices to `system/settings/r5-setup-choices` (root's, 0600).
+- **Why the first start finishes the job:** `Locale settings`, `Time settings` and `Key_map` are BMessages or come from the system package, which R5 Setup cannot write on Windows. On the first start, FirstBootPrompt's silent path for an installed system takes over:
+  - it applies the choices with the Locale Kit and the Keymap code;
+  - it copies the three files into the person's settings;
+  - it removes the choices file.
