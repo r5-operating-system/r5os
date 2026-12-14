@@ -175,6 +175,19 @@ AddNewDriversToPackage input :
 AddNewDriversToPackage display :
 #	display_adapter@x86
 	;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# Keys the firmware reports instead of the keyboard: the panel's brightness
+# keys (acpi_video, from air/OS) and the ThinkPad's microphone and keyboard
+# light keys (acpi_thinkpad). HP's are in the wmi driver.
+AddNewDriversToPackage display :
+	acpi_video@x86,x86_64
+	;
+AddNewDriversToPackage power :
+	acpi_thinkpad@x86,x86_64
+	;
+# SPDX-SnippetEnd
 AddNewDriversToPackage audio hmulti :
 	cs35l41@x86_64
 #	virtio_sound
