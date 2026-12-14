@@ -332,6 +332,18 @@ CheckVisitor::VisitDirectoryEntry(Inode* inode, Inode* parent,
 				localName));
 
 			if ((Control().flags & BFS_FIX_NAME_MISMATCHES) != 0) {
+				// SPDX-SnippetBegin
+				// SPDX-License-Identifier: MIT
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// The name index holds the inode's own name (Index::UpdateName()
+				// on a rename; a query reads that name too): it changes with
+				// it, as in bfs_rename(). The old name lives in the node, which
+				// SetName() rewrites.
+				char oldName[B_FILE_NAME_LENGTH];
+				strlcpy(oldName, localName != NULL ? localName : "",
+					sizeof(oldName));
+				index_check* nameCheck = _FindIndexCheck("name");
+				// SPDX-SnippetEnd
 				// Rename the inode
 				Transaction transaction(GetVolume(), inode->BlockNumber());
 
@@ -340,6 +352,18 @@ CheckVisitor::VisitDirectoryEntry(Inode* inode, Inode* parent,
 				status_t status = inode->SetName(transaction, treeName);
 				if (status == B_OK)
 					status = inode->WriteBack(transaction);
+				// SPDX-SnippetBegin
+				// SPDX-License-Identifier: MIT
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// A broken name index is rebuilt from the new name anyway.
+				if (status == B_OK && inode->InNameIndex()
+					&& (nameCheck == NULL || !nameCheck->broken)) {
+					Index index(GetVolume());
+					status = index.UpdateName(transaction,
+						oldName[0] != '\0' ? oldName : NULL, treeName, inode,
+						false);
+				}
+				// SPDX-SnippetEnd
 				if (status == B_OK)
 					status = transaction.Done();
 				if (status != B_OK) {
@@ -1288,6 +1312,11 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 		INFORM(("index \"%s\": no memory to compare it with the files\n",
 			check->name));
 	}
+
+	// A stale entry kept because of a passing error may hold a file under
+	// another key: adding the right one as well would list it twice.
+	if (uncertain)
+		check->idsComplete = false;
 
 	if (staleCount == 0)
 		return B_OK;

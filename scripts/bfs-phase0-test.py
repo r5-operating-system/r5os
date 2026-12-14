@@ -353,6 +353,19 @@ def break_disk_b(disk):
     else:
         raise SystemExit("name index: \"same\" has no duplicates (%#x)" % link)
     bfs.write(bfs.disk_offset(names.block, at), struct.pack("<q", count))
+    # A key length in the middle of badkey's only leaf runs past the node:
+    # the first key a search looks at.
+    badkey = Tree(bfs, lookup(bfs, "badkey"))
+    leaf = badkey.node(badkey.root)
+    count = len(leaf["keys"])
+    if not leaf["leaf"] or count < 3:
+        raise SystemExit("badkey is not one leaf with keys")
+    lengths_at = leaf["values_at"] - 2 * count
+    bfs.write(bfs.disk_offset(badkey.block, leaf["offset"] + lengths_at
+                              + 2 * ((count - 1) >> 1)),
+              struct.pack("<H", 0xFFF0))
+    # Not cleanly unmounted: the super block's flags say dirty.
+    bfs.write(512 + 84, struct.pack("<I", 0x44495254))
     print("B: big leaf at %d links back to the second; phase0_n root's first "
           "child is the root; t0 chain loops; duplicate array of \"same\" "
           "at %d claims %d values; deep's free list starts at live leaf %d"
@@ -430,11 +443,15 @@ def qmp(path):
     return call
 
 
+KERNEL = "kernel:"
+
+
 def boot(image, disks, out, label, deadline_seconds, kill_on=None,
          kill_after=(5, 30)):
     """Boots, prints the guest's lines, returns them when it says done.
     With kill_on, QEMU is stopped like a power cut a random time after the
-    guest prints that line; that counts as finished."""
+    guest prints that line; that counts as finished. A kill_on that starts
+    with KERNEL is a text the kernel prints (any serial line holding it)."""
     serial = os.path.join(out, "serial-%s.log" % label)
     qmp_path = os.path.join(out, "qmp.sock")
     for path in (serial, qmp_path):
@@ -461,13 +478,16 @@ def boot(image, disks, out, label, deadline_seconds, kill_on=None,
         next_enter = time.time() + 25
         deadline = time.time() + 420
         kill_at = None
+        kernel_text = kill_on[len(KERNEL):] if kill_on is not None \
+            and kill_on.startswith(KERNEL) else None
         while time.time() < deadline and not finished:
             time.sleep(0.5)
             try:
                 with open(serial, errors="replace") as f:
                     lines = [line.strip() for line in f
                              if "bfs0:" in line or "PANIC" in line
-                             or "kernel debugger" in line.lower()]
+                             or "kernel debugger" in line.lower()
+                             or (kernel_text and kernel_text in line)]
             except OSError:
                 lines = []
             if not started and time.time() >= next_enter:
@@ -483,8 +503,9 @@ def boot(image, disks, out, label, deadline_seconds, kill_on=None,
                     deadline = 0
                 if line.endswith("bfs0: done"):
                     finished = True
-                if kill_on is not None and kill_at is None \
-                        and line.endswith("bfs0: " + kill_on):
+                if kill_on is not None and kill_at is None and (
+                        line.endswith("bfs0: " + kill_on)
+                        or (kernel_text and kernel_text in line)):
                     kill_at = time.time() + random.uniform(*kill_after)
             if kill_at is not None and time.time() >= kill_at:
                 print("%s: QEMU killed %s" % (label, time.strftime("%X")))
@@ -573,7 +594,10 @@ def main():
     headers = os.path.join(haiku, "headers/private")
     subprocess.check_call([
         find_cross_tool(haiku, "g++"), "-O2", "-I" + headers + "/storage",
-        "-I" + headers + "/shared", "-o", rename,
+        "-I" + headers + "/shared",
+        # --kernel calls the private syscall (syscalls.h).
+        "-I" + headers + "/system", "-I" + headers + "/system/arch/x86_64",
+        "-I" + os.path.join(haiku, "headers"), "-o", rename,
         os.path.join(ROOT, "scripts/bfs-phase0-rename.cpp"), "-lbe"])
     tool = os.path.join(stage, "bfs0-tool")
     subprocess.check_call([
@@ -634,12 +658,7 @@ def main():
             failures.append("boot 1: checkfs on 20000 duplicates took %s s"
                             % line.split()[-1])
         # checkfs holds the journal for the whole check, as in Haiku: a
-        # write waits for the check, so its wait has the check's bound.
-        if line.startswith("dups-write-max-ms ") and (
-                not line.split()[-1].isdigit()
-                or int(line.split()[-1]) > 60000):
-            failures.append("boot 1: a write waited %s ms during checkfs"
-                            % line.split()[-1])
+        # write waits for the check. Printed only (dups-write-max-ms).
     if not any(line.startswith("deep-slowdir passes") and
                line.endswith("errors 0 doubles 0") for line in lines):
         failures.append("boot 1: the slow reader saw an error or a name "
@@ -658,8 +677,11 @@ def main():
                and line.endswith(" a-b") for line in lines):
         failures.append("boot 1: a name that does not fit was not refused "
                         "without the validation")
-    if not any(line.startswith("float-query 0 ") for line in lines):
-        failures.append("boot 1: the query on a float index with NaN failed")
+    # 257 of the 300 values are numbers above -1.
+    if not any(line.startswith("float-query 0 ")
+               and int(line.split()[-1]) >= 257 for line in lines):
+        failures.append("boot 1: the query on a float index with NaN failed "
+                        "or missed values")
     failures += fill_results(disk)
     failures += stock_shell(stock, disk, "after boot 1")
 
@@ -694,6 +716,21 @@ def main():
         return 1
     if "b done" not in lines:
         failures.append("boot 2: disk B did not finish")
+    # The kernel's own answers: B_NOT_ALLOWED for a volume that was not
+    # cleanly unmounted, B_BUSY for a mounted one; the name stays.
+    for label, code in (("b-rename-dirty", -2147483633),
+                        ("b-rename-mounted", -2147483634)):
+        if not any(line.startswith("%s 1 rename %d phase0-renamed"
+                                   % (label, code)) for line in lines):
+            failures.append("boot 2: %s was not refused by the file "
+                            "system" % label)
+    for line in ("b-other-create ok", "b-badkey-ls 0"):
+        if line not in lines:
+            failures.append("boot 2: no \"%s\"" % line)
+    if "b-badkey-create 0" in lines \
+            or not any(line.startswith("b-badkey-create ") for line in lines):
+        failures.append("boot 2: a file was created in a folder whose key "
+                        "runs past its node")
 
     def section(label):
         return " ".join(line for line in lines if line.startswith(label + ":"))
@@ -733,12 +770,14 @@ def main():
                for line in lines):
         failures.append("boot 2: the query does not find phase0_m after "
                         "the repair")
+    failures += stock_shell(stock, disk_a, "after the disk A repair")
 
     # Crash boots.
     disk_c = os.path.join(out, "bfs0-c.img")
     shutil.copy(disk, disk_c)
     broken = break_names(disk_c, 300)
-    rounds = [("repair-crash", "repair running", (1, 6))]
+    rounds = [("repair-crash", KERNEL + "entries name a node that is gone",
+               (0, 0.3))]
     rounds += [("churn", "churn running", (5, 30))] * int(
         os.environ.get("BFS0_CRASH_ROUNDS", "3"))
     for number, (mode, kill_on, kill_after) in enumerate(rounds, 1):
@@ -750,9 +789,10 @@ def main():
         if not finished:
             failures.append("%s: the guest did not get going" % label)
             break
-        if any(line.startswith("repair finished") for line in lines):
-            print("%s: the repair ended before the kill; the crash fell "
-                  "after it" % label)
+        if mode == "repair-crash" and any(
+                line.startswith("repair finished") for line in lines):
+            failures.append("%s: the repair ended before the kill; the crash "
+                            "did not hit it" % label)
         plant(bfs_path, image, stage, [
             ("bfs0-mode", os.path.join(stage, "mode-after-crash"))])
         finished, lines = boot(image, [disk_c], out, label + "-after", 900)

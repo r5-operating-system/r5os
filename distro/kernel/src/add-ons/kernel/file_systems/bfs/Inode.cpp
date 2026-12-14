@@ -637,6 +637,17 @@ Inode::InitCheck(bool checkNode) const
 			RETURN_ERROR(B_NO_MEMORY);
 
 		status_t status = fTree->InitCheck();
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// A header that could not be read (BPlusTree::SetTo(): B_IO_ERROR)
+		// or not set up (B_NO_INIT, B_NO_MEMORY) says nothing about the
+		// disk: pass that on, so that checkfs does not take a passing
+		// error for a broken node.
+		if (status == B_IO_ERROR || status == B_NO_INIT
+			|| status == B_NO_MEMORY)
+			RETURN_ERROR(status);
+		// SPDX-SnippetEnd
 		if (status != B_OK) {
 			FATAL(("inode tree at block %" B_PRIdOFF " corrupt!\n",
 				BlockNumber()));

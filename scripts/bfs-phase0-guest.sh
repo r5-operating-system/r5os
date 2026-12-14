@@ -85,6 +85,13 @@ if [ "$MODE" = fill ]; then
 	for d in a b c; do echo $d > $MA/$d/same; done
 	echo m > $MA/phase0_m
 	echo small > $MA/phase0_small
+	# A small folder for the host to break a key length in.
+	mkdir $MA/badkey
+	i=0
+	while [ $i -lt 30 ]; do
+		: > $MA/badkey/k$i
+		i=$((i + 1))
+	done
 	# note is indexed: when the host breaks it, checkfs must also take its
 	# index entry out.
 	mkindex -d $MA -t string note
@@ -134,7 +141,8 @@ if [ "$MODE" = fill ]; then
 	step attr-extend $?
 
 	# A float index with NaN values among others, over several leaves: a
-	# walk through it must not take NaN for a loop.
+	# walk through it must not take NaN for a loop. The values come in a
+	# mixed order (i * 37 mod 300), so later keys also land left of a NaN.
 	mkindex -d $MA -t float phase0_f
 	mkdir $MA/floats
 	i=0
@@ -143,7 +151,8 @@ if [ "$MODE" = fill ]; then
 		if [ $((i % 7)) -eq 0 ]; then
 			addattr -t float phase0_f nan $MA/floats/x$i
 		else
-			addattr -t float phase0_f $i.5 $MA/floats/x$i
+			addattr -t float phase0_f $(( (i * 37) % 300 )).5 \
+				$MA/floats/x$i
 		fi
 		i=$((i + 1))
 	done
@@ -181,8 +190,7 @@ if [ "$MODE" = fill ]; then
 	rm -f /tmp/bfs0-w
 	sleep 2
 	# checkfs holds the journal for the whole check (as in Haiku), so a
-	# write waits until the check is over: its wait is bounded by the
-	# check's time, which is what is measured here.
+	# write waits until the check is over. The wait is printed, not judged.
 	say "dups-check seconds $((t1 - t0))"
 	say "dups-write-max-ms $(sort -n /tmp/bfs0-wt | tail -1)"
 	rm $MA/phase0_w
@@ -304,9 +312,23 @@ if [ "$MODE" = fill ]; then
 fi
 
 if [ "$MODE" = broken ]; then
+	# The host left disk B marked as not cleanly unmounted: the file
+	# system itself refuses the rename (without the Storage Kit's checks).
+	$HERE/bfs0-rename --kernel $B dirty-name > /tmp/bfs0-rename.txt 2>&1
+	say "b-rename-dirty $? $(cat /tmp/bfs0-rename.txt)"
 	# Disk B first: if reading it hangs, the host sees which step.
 	mount -t bfs $B $MB
 	step b-mount $?
+	$HERE/bfs0-rename --kernel $B mounted-name > /tmp/bfs0-rename.txt 2>&1
+	say "b-rename-mounted $? $(cat /tmp/bfs0-rename.txt)"
+	# A key length in badkey runs past its node: a new file there fails,
+	# the volume stays writable.
+	: > $MB/badkey/new1 2> /dev/null
+	say "b-badkey-create $?"
+	ls $MB/badkey > /dev/null 2>&1
+	say "b-badkey-ls $?"
+	: > $MB/badkey-other
+	step b-other-create $?
 	say "b-step ls"
 	ls $MB/big > /tmp/bfs0-ls.txt 2>&1
 	say "b-ls $? $(wc -l < /tmp/bfs0-ls.txt)"

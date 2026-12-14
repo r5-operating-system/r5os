@@ -120,27 +120,6 @@ r5_duplicate_count(const bplustree_node* node, off_t link, uint32 nodeSize)
 	it); the margin of 2 is _SeekDown()'s. No walk passes more nodes than
 	the tree has, whatever the header says.
 */
-static bool
-r5_key_is_nan(uint32 dataType, const uint8* key, uint16 length)
-{
-	// Keys are stored in host order, as compareKeys() reads them. By bits,
-	// so that no compiler flag decides: all exponent bits set, and
-	// a fraction that is not zero.
-	if (dataType == BPLUSTREE_FLOAT_TYPE && length == sizeof(uint32)) {
-		uint32 bits;
-		memcpy(&bits, key, sizeof(bits));
-		return (bits & 0x7f800000) == 0x7f800000 && (bits & 0x007fffff) != 0;
-	}
-	if (dataType == BPLUSTREE_DOUBLE_TYPE && length == sizeof(uint64)) {
-		uint64 bits;
-		memcpy(&bits, key, sizeof(bits));
-		return (bits & 0x7ff0000000000000ULL) == 0x7ff0000000000000ULL
-			&& (bits & 0x000fffffffffffffULL) != 0;
-	}
-	return false;
-}
-
-
 static off_t
 r5_depth_limit(const bplustree_header& header, uint32 nodeSize)
 {
@@ -1235,11 +1214,15 @@ BPlusTree::_FindKey(const bplustree_node* node, const uint8* key,
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// A key that runs past its node is an error of this tree: the caller
-			// gets B_BAD_DATA, its transaction is not committed, and checkfs can
+			// gets B_BAD_DATA, nothing is written into the tree, and checkfs can
 			// still repair the tree. Haiku made the whole volume read-only here
 			// (and stopped in the kernel debugger on a KDEBUG build).
 			FATAL(("B+tree of inode %" B_PRIdINO ": key %u runs past node\n",
 				fStream->ID(), (unsigned)i));
+			if (_index != NULL)
+				*_index = 0;
+			if (_next != NULL)
+				*_next = BPLUSTREE_NULL;
 			// SPDX-SnippetEnd
 			RETURN_ERROR(B_BAD_DATA);
 		}
@@ -1299,6 +1282,14 @@ BPlusTree::_SeekDown(Stack<node_and_key>& stack, const uint8* key,
 		off_t nextOffset;
 		status_t status = _FindKey(node, key, keyLength, &nodeAndKey.keyIndex,
 			&nextOffset);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// A node whose keys run past it: stop here, never write into it or
+		// follow one of its links.
+		if (status != B_OK && status != B_ENTRY_NOT_FOUND)
+			RETURN_ERROR(status);
+		// SPDX-SnippetEnd
 
 		if (status == B_ENTRY_NOT_FOUND && nextOffset == nodeAndKey.nodeOffset)
 			RETURN_ERROR(B_ERROR);
@@ -1904,6 +1895,14 @@ BPlusTree::Insert(Transaction& transaction, const uint8* key, uint16 keyLength,
 			// first round, check for duplicate entries
 			status_t status = _FindKey(node, key, keyLength,
 				&nodeAndKey.keyIndex);
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// A node whose keys run past it: stop here, never write into it or
+			// follow one of its links.
+			if (status != B_OK && status != B_ENTRY_NOT_FOUND)
+				RETURN_ERROR(status);
+			// SPDX-SnippetEnd
 
 			// is this a duplicate entry?
 			if (status == B_OK) {
@@ -2507,6 +2506,11 @@ BPlusTree::_MergeLeaf(Transaction& transaction, bplustree_node* leaf,
 		: parentNode->OverflowLink();
 	if (leftOffset != leafOffset && rightOffset != leafOffset)
 		return B_OK;
+	// Two different leaves, neither of them the parent: a broken tree can
+	// name one node twice, and freeing it would leave a link to it behind.
+	if (leftOffset == rightOffset || leftOffset == parent.nodeOffset
+		|| rightOffset == parent.nodeOffset)
+		return B_OK;
 
 	CachedNode cachedLeft(this);
 	CachedNode cachedRight(this);
@@ -2566,6 +2570,9 @@ BPlusTree::_MergeLeaf(Transaction& transaction, bplustree_node* leaf,
 		mergedValues[leftKeys + i] = rightValues[i];
 
 	const off_t beforeLeft = left->LeftLink();
+	if (beforeLeft == leftOffset || beforeLeft == rightOffset
+		|| beforeLeft == parent.nodeOffset)
+		return B_OK;
 
 	// Get every block that changes, and change nothing yet. A block that
 	// cannot be had leaves the tree as it is.
@@ -2711,6 +2718,14 @@ BPlusTree::Replace(Transaction& transaction, const uint8* key, uint16 keyLength,
 		off_t nextOffset;
 		status_t status = _FindKey(node, key, keyLength, &keyIndex,
 			&nextOffset);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// A node whose keys run past it: stop here, never write into it or
+		// follow one of its links.
+		if (status != B_OK && status != B_ENTRY_NOT_FOUND)
+			RETURN_ERROR(status);
+		// SPDX-SnippetEnd
 
 		if (node->OverflowLink() == BPLUSTREE_NULL) {
 			if (status == B_OK) {
@@ -2791,6 +2806,14 @@ BPlusTree::Find(const uint8* key, uint16 keyLength, off_t* _value)
 		off_t nextOffset;
 		status_t status = _FindKey(node, key, keyLength, &keyIndex,
 			&nextOffset);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// A node whose keys run past it: stop here, never write into it or
+		// follow one of its links.
+		if (status != B_OK && status != B_ENTRY_NOT_FOUND)
+			RETURN_ERROR(status);
+		// SPDX-SnippetEnd
 
 #ifdef DEBUG
 		levels++;
@@ -3157,18 +3180,6 @@ TreeIterator::Traverse(int8 direction, void* key, uint16* keyLength,
 		return B_INTERRUPTED;
 
 	bool forward = direction == BPLUSTREE_FORWARD;
-	// SPDX-SnippetBegin
-	// SPDX-License-Identifier: MIT
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// After a merge the iterator stands between two keys: going forward,
-	// the next key is the one after fCurrentKey; going backward, it is
-	// fCurrentKey itself.
-	if (fBetweenKeys) {
-		fBetweenKeys = false;
-		if (!forward)
-			fCurrentKey++;
-	}
-	// SPDX-SnippetEnd
 
 	if (fCurrentNodeOffset == BPLUSTREE_NULL
 		&& Goto(forward ? BPLUSTREE_BEGIN : BPLUSTREE_END) != B_OK)
@@ -3182,6 +3193,20 @@ TreeIterator::Traverse(int8 direction, void* key, uint16* keyLength,
 	// lock access to stream
 	InodeReadLocker locker(fTree->fStream);
 #endif
+
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// After a merge the iterator stands between two keys: going forward,
+	// the next key is the one after fCurrentKey; going backward, it is
+	// fCurrentKey itself. Read under the lock: a merge sets it under the
+	// write lock.
+	if (fBetweenKeys) {
+		fBetweenKeys = false;
+		if (!forward)
+			fCurrentKey++;
+	}
+	// SPDX-SnippetEnd
 
 	CachedNode cached(fTree);
 	const bplustree_node* node;
@@ -3292,12 +3317,12 @@ TreeIterator::Traverse(int8 direction, void* key, uint16* keyLength,
 				if (length > BPLUSTREE_MAX_KEY_LENGTH
 					|| first + length > (uint8*)node + fTree->fNodeSize) {
 					r5OutOfOrder = true;
-				} else if (!r5_key_is_nan(fTree->fHeader.DataType(), first,
-						length)
-					&& !r5_key_is_nan(fTree->fHeader.DataType(), r5Bound,
-						r5BoundLength)) {
-					// A NaN has no order (compareKeys() compares it like any
-					// number, but the tree may hold it anywhere): left out.
+				} else if (fTree->fHeader.DataType() != BPLUSTREE_FLOAT_TYPE
+					&& fTree->fHeader.DataType() != BPLUSTREE_DOUBLE_TYPE) {
+					// Not in float and double trees: a NaN has no order, and
+					// a NaN in an inner node sends later keys to either side,
+					// so their leaves need not be in order. The step limit
+					// still holds there.
 					int32 compare = fTree->_CompareKeys(first, length,
 						r5Bound, r5BoundLength);
 					r5OutOfOrder = forward ? compare <= 0 : compare >= 0;
@@ -3454,6 +3479,14 @@ TreeIterator::Find(const uint8* key, uint16 keyLength)
 		off_t nextOffset = 0;
 		status_t status = fTree->_FindKey(node, key, keyLength, &keyIndex,
 			&nextOffset);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// A node whose keys run past it: stop here, never write into it or
+		// follow one of its links.
+		if (status != B_OK && status != B_ENTRY_NOT_FOUND)
+			RETURN_ERROR(status);
+		// SPDX-SnippetEnd
 
 		if (node->OverflowLink() == BPLUSTREE_NULL) {
 			fCurrentNodeOffset = nodeOffset;
