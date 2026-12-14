@@ -173,6 +173,7 @@ typedef struct VkIcdSurfaceViewRFIVE {
 - `pNext` must be `NULL`.
 - `view` must not be `NULL` and must be attached to a window.
 - If `view` is `NULL` or not attached, the command returns `VK_ERROR_INITIALIZATION_FAILED`.
+- The driver locks the view's window while it reads the view's size and screen, and waits as long as the window thread needs, like any `BView` call; it fails only when the window is gone. The loader creates the driver's surface on the first query that needs it, and answers `vkGetPhysicalDeviceSurfaceSupportKHR` with `VK_FALSE` when that fails, so a time limit here would make a busy window look like a device that cannot present.
 - On success, `pSurface` receives a surface that presents into that view. The implementation keeps a `BMessenger` to that window. Destroying the surface does not destroy the view.
 - When the window quits, the window deletes its views. The next present returns `VK_ERROR_SURFACE_LOST_KHR` and does not use the view.
 
