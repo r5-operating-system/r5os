@@ -38,6 +38,7 @@
 
 #include <NaturalCompare.h>
 #include <r5_gpu.h>
+#include <r5_gpu_node.h>
 
 #include "PowerProtocol.h"
 
@@ -375,28 +376,21 @@ read_entry(const SensorEntry& entry, r5_sensor_info* info)
 	Information said "Drawn by the processor". app_server draws on a GPU
 	that renders (R5_GPU_CAP_RENDER) when it passed its checks, or when its
 	driver's settings name "gpu_compositor true" (gpu_available() in
-	Compositor.cpp); the same rule here. node is the sensor node,
-	/dev/sensors/gpu/<driver>/<n>; the driver's settings file has the
-	driver's name.
+	Compositor.cpp); the same rule here, the only copy outside app_server
+	(Information and ActivityMonitor ask r5_is_gpu_accelerated() or
+	B_GPU_ACCELERATED). driver names the driver's settings file.
 */
 static bool
-gpu_draws(uint32 capabilities, const BString& node)
+gpu_draws(uint32 capabilities, const char* driver)
 {
 	if ((capabilities & R5_GPU_CAP_LOST) != 0
 		|| (capabilities & R5_GPU_CAP_RENDER) == 0)
 		return false;
 	if ((capabilities & R5_GPU_CAP_AVAILABLE) != 0)
 		return true;
-	static const char* kPrefix = "/dev/sensors/gpu/";
-	BString driver = node;
-	if (!driver.StartsWith(kPrefix))
+	if (driver == NULL || driver[0] == '\0')
 		return false;
-	driver.Remove(0, strlen(kPrefix));
-	int32 slash = driver.FindFirst('/');
-	if (slash <= 0)
-		return false;
-	driver.Truncate(slash);
-	void* handle = load_driver_settings(driver.String());
+	void* handle = load_driver_settings(driver);
 	if (handle == NULL)
 		return false;
 	// named and true, as GPUNode::NamedTrue()
@@ -406,6 +400,23 @@ gpu_draws(uint32 capabilities, const BString& node)
 		&& get_driver_boolean_parameter(handle, "gpu_compositor", false, true);
 	unload_driver_settings(handle);
 	return value;
+}
+
+
+//!	The driver of a sensor node, /dev/sensors/gpu/<driver>/<n>.
+static BString
+sensor_driver(const BString& node)
+{
+	static const char* kPrefix = "/dev/sensors/gpu/";
+	BString driver = node;
+	if (!driver.StartsWith(kPrefix))
+		return BString();
+	driver.Remove(0, strlen(kPrefix));
+	int32 slash = driver.FindFirst('/');
+	if (slash <= 0)
+		return BString();
+	driver.Truncate(slash);
+	return driver;
 }
 
 
@@ -421,7 +432,7 @@ gpu_activity(int fd, int32 gpu, const BString& node,
 		return errno != 0 ? errno : B_ERROR;
 	memset(info, 0, sizeof(*info));
 	info->gpu = gpu;
-	if (gpu_draws(activity.capabilities, node))
+	if (gpu_draws(activity.capabilities, sensor_driver(node).String()))
 		info->flags |= B_GPU_ACCELERATED;
 	info->vendor = activity.vendor;
 	info->device = activity.device;
@@ -565,6 +576,32 @@ _r5_get_next_gpu_client_info(int32 gpu, int32* cookie,
 	if (status != B_OK)
 		return status;
 	return copy_sized(full, info, size);
+}
+
+
+bool
+r5_is_gpu_accelerated(void)
+{
+	r5_gpu_activity_info activity;
+	if (r5_get_gpu_activity(0, &activity) == B_OK)
+		return (activity.flags & B_GPU_ACCELERATED) != 0;
+
+	// A driver without a sensor node: the render node of any vendor, by
+	// the rule every R5 GPU program uses (r5_gpu_node.h).
+	char node[B_PATH_NAME_LENGTH];
+	char driver[64];
+	if (r5_gpu_render_node(node, sizeof(node), driver, sizeof(driver)) != 0)
+		return false;
+	int fd = open(node, O_RDWR | O_CLOEXEC);
+	if (fd < 0)
+		return false;
+	r5_gpu_info info;
+	memset(&info, 0, sizeof(info));
+	info.size = sizeof(info);
+	info.version = 1;
+	bool ok = ioctl(fd, R5_GPU_GET_INFO, &info, sizeof(info)) == 0;
+	close(fd);
+	return ok && gpu_draws(info.capabilities, driver);
 }
 
 

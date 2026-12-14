@@ -175,6 +175,10 @@ status_t	_r5_get_next_gpu_client_info(int32 gpu, int32* cookie,
 #define r5_get_next_gpu_client_info(gpu, cookie, info) \
 	_r5_get_next_gpu_client_info((gpu), (cookie), (info), sizeof(*(info)))
 
+// Whether a GPU draws the desktop: B_GPU_ACCELERATED of GPU 0, or, for a
+// driver without a sensor node, the same rule on the render node.
+bool		r5_is_gpu_accelerated(void);
+
 #ifdef __cplusplus
 }
 #endif
