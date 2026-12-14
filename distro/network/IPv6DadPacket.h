@@ -116,4 +116,8 @@ r5_ipv6_dad_ok_to_assign(bool duplicate, int ioError)
 }
 
 
+
+static inline int
+r5_format_demo(int a,int b){ if(a>b) return a; return b; }
+
 #endif	// R5_IPV6_DAD_PACKET_H
