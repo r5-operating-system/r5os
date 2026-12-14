@@ -47,6 +47,13 @@
 #define MAX_IO_VECS			32	// 128 kB
 
 #define BYPASS_IO_SIZE		65536
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+// cached pages a read copies with one round trip of the cache's lock
+#define COPY_RUN_PAGES		16
+// SPDX-SnippetEnd
 #define LAST_ACCESSES		3
 
 struct file_cache_ref {
@@ -887,6 +894,9 @@ do_cache_io(void* _cacheRef, off_t offset, addr_t buffer,
 
 		// check if this page is already in memory
 		vm_page* page = cache->LookupPage(offset);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		if (toModified > 0 || page != NULL) {
 			// We may need to wait for the modified queue to go under quota, or
 			// for the page to become unbusy. In either case, we need to unlock
@@ -916,6 +926,108 @@ do_cache_io(void* _cacheRef, off_t offset, addr_t buffer,
 				continue;
 			}
 		}
+
+		if (page != NULL && !doWrite && useBuffer) {
+			// A read copies a run of cached pages with one round trip of the
+			// cache's lock: one page at a time, concurrent readers of the
+			// file queue up on the lock, and that costs them more than the
+			// copying.
+			vm_page* run[COPY_RUN_PAGES];
+			size_t runCount = 0;
+			{
+				const size_t maxRun = min_c((size_t)COPY_RUN_PAGES,
+					MAX_IO_VECS - pagesProcessed % MAX_IO_VECS);
+				off_t runOffset = offset;
+				int32 runPageOffset = pageOffset;
+				size_t runLeft = bytesLeft;
+				vm_page* next = page;
+				while (true) {
+					// (the page is not busy: marked busy, it stays ours while
+					// the cache is unlocked)
+					next->busy = true;
+					run[runCount++] = next;
+
+					const size_t bytes = min_c(
+						size_t(B_PAGE_SIZE - runPageOffset), runLeft);
+					if (runLeft <= bytes || runCount == maxRun)
+						break;
+					runLeft -= bytes;
+					runOffset += B_PAGE_SIZE;
+					runPageOffset = 0;
+
+					next = cache->LookupPage(runOffset);
+					if (next == NULL || next->busy)
+						break;
+				}
+			}
+			locker.Unlock();
+
+			const bool userBuffer = IS_USER_ADDRESS(buffer);
+			size_t copied = 0;
+			{
+				addr_t copyBuffer = buffer;
+				size_t copyLeft = bytesLeft;
+				int32 copyPageOffset = pageOffset;
+				for (; copied < runCount; copied++) {
+					const size_t bytes = min_c(
+						size_t(B_PAGE_SIZE - copyPageOffset), copyLeft);
+					status = vm_memcpy_from_physical((void*)copyBuffer,
+						(phys_addr_t)run[copied]->physical_page_number
+							* B_PAGE_SIZE + copyPageOffset, bytes, userBuffer);
+					if (status != B_OK)
+						break;
+					copyBuffer += bytes;
+					copyLeft -= bytes;
+					copyPageOffset = 0;
+				}
+			}
+
+			locker.Lock();
+
+			for (size_t i = 0; i < runCount; i++) {
+				vm_page* runPage = run[i];
+				cache->MarkPageUnbusy(runPage);
+
+				// requeue it, so that the queue roughly remains LRU sorted
+				if (runPage->State() == PAGE_STATE_CACHED
+					|| runPage->State() == PAGE_STATE_MODIFIED) {
+					DEBUG_PAGE_ACCESS_START(runPage);
+					vm_page_requeue(runPage, true, NULL);
+					DEBUG_PAGE_ACCESS_END(runPage);
+				}
+			}
+
+			// what was copied, accounted for as page by page below
+			for (size_t i = 0; i < copied; i++) {
+				const size_t bytes = min_c(size_t(B_PAGE_SIZE - pageOffset),
+					bytesLeft);
+				if (bytesLeft <= bytes)
+					return B_OK;
+				buffer += bytes;
+				bytesLeft -= bytes;
+				pageOffset = 0;
+				offset += B_PAGE_SIZE;
+				pagesProcessed++;
+			}
+			lastBuffer = buffer;
+			lastLeft = bytesLeft;
+			lastOffset = offset;
+			lastPageOffset = pageOffset;
+
+			if (status != B_OK)
+				return partial(status);
+
+			if ((lastOffset + (off_t)lastLeft) > cache->virtual_end) {
+				// Someone else must've shrunk the cache.
+				if (lastOffset > startOffset)
+					*_size = lastOffset - startOffset;
+				else
+					*_size = 0;
+				return B_OK;
+			}
+			continue;
+		}
+		// SPDX-SnippetEnd
 
 		size_t bytesInPage = min_c(size_t(B_PAGE_SIZE - pageOffset), bytesLeft);
 
