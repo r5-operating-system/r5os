@@ -9,8 +9,9 @@
  * permissions, and its setuid and setgid bits, are not used: an image
  * someone made could otherwise hand out root.
  *
- * Used by iso9660 and UDF. A volume mounted without these arguments (a CD
- * in a drive) keeps the owners and permissions the image gives.
+ * Used by iso9660 and UDF. The mount_server passes them for a disc in a
+ * drive too (#5433). A volume mounted without these arguments (by hand, with
+ * mount) keeps the owners and permissions the image gives.
  */
 #ifndef _KERNEL_FS_R5_FS_OWNER_H
 #define _KERNEL_FS_R5_FS_OWNER_H
