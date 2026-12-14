@@ -151,6 +151,8 @@ locked_queue_bind_sparse(VkQueue queue, uint32_t count,
 static bool sDebugProfile = false;
 // X1 boot i7d: SkiaGpu::SetDesktopShown()
 static int32 sDesktopShown = 0;
+// X1 boot i7d: VK_EXT_pipeline_creation_feedback is on for the device
+static int32 sCreationFeedback = 0;
 static PFN_vkCreateGraphicsPipelines sRawCreateGraphicsPipelines;
 static PFN_vkCreateComputePipelines sRawCreateComputePipelines;
 static PFN_vkCreateShaderModule sRawCreateShaderModule;
@@ -163,6 +165,36 @@ profiled_create_graphics_pipelines(VkDevice device,
 	const VkGraphicsPipelineCreateInfo* pCreateInfos,
 	const VkAllocationCallbacks* pAllocator, VkPipeline* pPipelines)
 {
+	// X1 boot i7d: one pipeline gets the driver's feedback, unless the
+	// caller asked for it already
+	VkGraphicsPipelineCreateInfo info;
+	VkPipelineCreationFeedbackCreateInfo feedbackInfo = {};
+	VkPipelineCreationFeedback total = {};
+	VkPipelineCreationFeedback stageFeedback[8] = {};
+	bool feedback = false;
+	if (atomic_get(&sCreationFeedback) != 0 && createInfoCount == 1
+		&& pCreateInfos[0].stageCount <= 8) {
+		feedback = true;
+		for (const VkBaseInStructure* next
+				= (const VkBaseInStructure*)pCreateInfos[0].pNext;
+				next != NULL; next = next->pNext) {
+			if (next->sType
+					== VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO)
+				feedback = false;
+		}
+	}
+	if (feedback) {
+		info = pCreateInfos[0];
+		feedbackInfo.sType
+			= VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO;
+		feedbackInfo.pNext = info.pNext;
+		feedbackInfo.pPipelineCreationFeedback = &total;
+		feedbackInfo.pipelineStageCreationFeedbackCount = info.stageCount;
+		feedbackInfo.pPipelineStageCreationFeedbacks = stageFeedback;
+		info.pNext = &feedbackInfo;
+		pCreateInfos = &info;
+	}
+
 	bigtime_t start = system_time();
 	thread_info before;
 	bool cpuKnown = get_thread_info(find_thread(NULL), &before) == B_OK;
@@ -188,6 +220,29 @@ profiled_create_graphics_pipelines(VkDevice device,
 			(after.kernel_time - before.kernel_time) / 1000,
 			createInfoCount, stages,
 			pipelineCache != VK_NULL_HANDLE ? "yes" : "no");
+		if (feedback && (total.flags
+				& VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT) != 0) {
+			// the driver's own clock: the whole pipeline, whether a cache
+			// had it, and each stage (on ANV the NIR and brw work of that
+			// stage); the rest of the wall time is outside the stages
+			char line[256];
+			const VkPipelineCreationFeedbackFlags kCacheHit
+				= VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT;
+			int length = snprintf(line, sizeof(line), "driver %" B_PRIu64
+				" ms%s, stages", total.duration / 1000000,
+				(total.flags & kCacheHit) != 0 ? " (cache hit)" : "");
+			for (uint32 s = 0; s < stages && length > 0
+					&& length < (int)sizeof(line); s++) {
+				length += snprintf(line + length, sizeof(line) - length,
+					" %#x:%" B_PRIu64 " ms",
+					(unsigned)pCreateInfos[0].pStages[s].stage,
+					(stageFeedback[s].flags
+						& VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT) != 0
+						? stageFeedback[s].duration / 1000000 : 0);
+			}
+			syslog(LOG_INFO, "app_server: gpu draw pipeline slow: %s\n",
+				line);
+		}
 	}
 	return result;
 }
@@ -260,11 +315,13 @@ get_proc(const char* name, VkInstance instance, VkDevice device)
 		sQueueBindSparse = (PFN_vkQueueBindSparse)function;
 		return (PFN_vkVoidFunction)locked_queue_bind_sparse;
 	}
+	// X1 boot i7d (14 Dec 2026): always, for the "pipeline slow" line;
+	// the profile counters are read only with gpu_debug
+	if (strcmp(name, "vkCreateGraphicsPipelines") == 0) {
+		sRawCreateGraphicsPipelines = (PFN_vkCreateGraphicsPipelines)function;
+		return (PFN_vkVoidFunction)profiled_create_graphics_pipelines;
+	}
 	if (sDebugProfile) {
-		if (strcmp(name, "vkCreateGraphicsPipelines") == 0) {
-			sRawCreateGraphicsPipelines = (PFN_vkCreateGraphicsPipelines)function;
-			return (PFN_vkVoidFunction)profiled_create_graphics_pipelines;
-		}
 		if (strcmp(name, "vkCreateComputePipelines") == 0) {
 			sRawCreateComputePipelines = (PFN_vkCreateComputePipelines)function;
 			return (PFN_vkVoidFunction)profiled_create_compute_pipelines;
@@ -1032,6 +1089,13 @@ SkiaGpu::SetDesktopShown()
 SkiaGpu::DesktopShown()
 {
 	return atomic_get(&sDesktopShown) != 0;
+}
+
+
+/*static*/ void
+SkiaGpu::SetCreationFeedback(bool on)
+{
+	atomic_set(&sCreationFeedback, on ? 1 : 0);
 }
 
 

@@ -264,6 +264,8 @@ public:
 	// X1 boot i7d: the compositor showed its first frame with the
 	// windows; a GPU's cold warm-up waits for it
 	static	void				SetDesktopShown();
+	// X1 boot i7d: the device has VK_EXT_pipeline_creation_feedback on
+	static	void				SetCreationFeedback(bool on);
 	static	bool				DesktopShown();
 	// Shutdown(), then the Graphite context and its allocator go; before
 	// the Vulkan device is destroyed. The object itself stays, so engines

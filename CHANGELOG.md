@@ -9,6 +9,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-14 - Intel graphics: where a slow first-start pipeline spends its time (boot i7d, part 2)
+
+- **Problem:** on ANV without a cache one `vkCreateGraphicsPipelines()` takes 0.3 to 3.2 s on the X1; RADV takes about 0.1 s on the 5625U for the same Skia pipelines.
+- **Checked from code and the boot-53 log:**
+  - **Compute, not waiting (proven).** From 13:00:49 to 13:01:00 the 3 pipelines took 9.6 s of wall time and app_server's team used 9.9 s of CPU, so the compile ran the whole time and did not wait.
+  - **Buffers and ioctls (proven).** The kernel counted 14 BO creates in those 10 s (49, 55 and 87 in the 10 s before). ANV's pipeline path uploads the shader with `memcpy` into an instruction-pool buffer the kernel maps write-back (`intel_gtt_wc()` is 0, the memory types are coherent, so ANV does no `clflush`). No `SET_DOMAIN`, no userptr, no wait. Pipeline creation therefore takes no `sI915Lock` path.
+  - **ANV's state table (from code).** The R5 patch reserves its range once. There is no file behind it.
+  - **Shader cache and environment (from code).** `MESA_SHADER_CACHE_DIR` is set once. ANV and RADV share the same disk cache and NIR, and no `INTEL_DEBUG`, `NIR_DEBUG` or `ANV_DEBUG` is set.
+  - **CPU and scheduling (from the log and code).** The draw thread runs at `B_DISPLAY_PRIORITY`. The CPU's HWP request is EPP 0 with maximum 42 (boot 53, line 1018). Linux's default is EPP 128, so the CPU here is set faster, not slower.
+- **Not explained:** what in ANV's compile (NIR, or the brw backend per SIMD width) takes the time. What R5 does differently from Linux there is the C library: Haiku's OpenBSD malloc with the `PagesAllocator` (an allocation over half a page is cleared with `memset` if its pages are not fresh, and freed pages go back through `resize_area`). RADV runs with the same malloc, so it explains at most part of the gap. This is a guess, not measured.
+- **What changed (measurement only, no workaround):** the `vkCreateGraphicsPipelines()` hook is now always on, not only with `gpu_debug`, so `gpu draw pipeline slow` (wall, thread CPU, kernel time) is in every boot's log. With `VK_EXT_pipeline_creation_feedback` on (enabled when the device has it), a second line gives the driver's own time for the pipeline, whether a cache had it, and the time of each stage. The next stick shows whether the time is user or kernel time (malloc and page faults) and which stage (fragment or vertex) has it.
+- **Tested:** not built and not booted.
+
 ## 2026-12-14 - Intel graphics: a shorter dark wait on the first start, and the GPU clock goes up when a program waits (boot i7d)
 
 - **Problem:** on the X1 boot of stick 6aeb9a396b5 (`boot-next i7`, ANV, first start without a pipeline cache) the owner saw a long black screen between the splash, Try R5 and Sign in. The log: `gpu draw warm up 28630 ms`, `start splash 28909 ms (drawn)`, one `gpu draw wait for the GPU ended without a run (Operation timed out), 68 MB pending`, and the GPU at 300 MHz the whole time.

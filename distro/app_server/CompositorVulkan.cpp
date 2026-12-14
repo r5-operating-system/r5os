@@ -152,6 +152,7 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	VkExtensionProperties* extensions
 		= new(std::nothrow) VkExtensionProperties[extensionCount + 1];
 	bool pushDescriptor = false;
+	bool creationFeedback = false;
 	bool memoryFd = false;
 	bool dmaBuf = false;
 	std::vector<VkExtensionProperties> available;
@@ -165,6 +166,9 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 			if (strcmp(extensions[i].extensionName,
 					VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME) == 0)
 				memoryFd = true;
+			if (strcmp(extensions[i].extensionName,
+					VK_EXT_PIPELINE_CREATION_FEEDBACK_EXTENSION_NAME) == 0)
+				creationFeedback = true;
 			if (strcmp(extensions[i].extensionName,
 					VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME) == 0)
 				dmaBuf = true;
@@ -237,6 +241,12 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	queueInfo.pQueuePriorities = &priority;
 	std::vector<const char*> deviceExtensions;
 	deviceExtensions.push_back(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
+	// X1 boot i7d (14 Dec 2026): the driver's own time per pipeline and
+	// stage, for the "gpu draw pipeline slow" line (SkiaGpu.cpp)
+	if (creationFeedback) {
+		deviceExtensions.push_back(
+			VK_EXT_PIPELINE_CREATION_FEEDBACK_EXTENSION_NAME);
+	}
 	if (vk->canImport) {
 		deviceExtensions.push_back(VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME);
 		deviceExtensions.push_back(
@@ -282,6 +292,7 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	}
 	log_line("vulkan device extensions %" B_PRIu32 " (skia features %s)",
 		vk->extensionCount, features2 != NULL ? "on" : "off");
+	SkiaGpu::SetCreationFeedback(creationFeedback);
 
 #define VK_LOAD_DEVICE(name) \
 	vk->name = (PFN_##name)vk->vkGetDeviceProcAddr(vk->device, #name); \
