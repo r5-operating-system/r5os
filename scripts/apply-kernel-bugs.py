@@ -944,6 +944,28 @@ def install_futex_test() -> None:
                 "times")
 
 
+def install_renku_driver_fixes() -> None:
+    """Haiku files that only carry driver and storage fixes ported from
+    RenkuOS (RenkuOS/Source, MIT), 14 Dec 2026. The fixed lines are SPDX
+    snippets with the author's copyright; THIRD_PARTY_NOTICES.md lists the
+    commits."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    for relative in (
+        "src/add-ons/kernel/bus_managers/usb/Transfer.cpp",
+        "src/add-ons/kernel/bus_managers/virtio/VirtioQueue.cpp",
+        "src/add-ons/kernel/busses/virtio/virtio_pci/virtio_pci.cpp",
+        "src/add-ons/kernel/drivers/disk/nvme/libnvme/nvme_internal.h",
+        "src/add-ons/kernel/drivers/disk/nvme/libnvme/nvme_quirks.c",
+        "src/add-ons/kernel/file_systems/bfs/Journal.cpp",
+        "src/add-ons/kernel/file_systems/shared/QueryParserUtils.cpp",
+        "src/add-ons/kernel/file_systems/udf/Recognition.cpp",
+        "src/add-ons/kernel/file_systems/udf/Volume.cpp",
+        "src/system/kernel/device_manager/IOSchedulerSimple.cpp",
+    ):
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "RenkuOS driver fixes")
+
+
 def main() -> int:
     install_smp_boot()
     install_kernel_sources()
@@ -962,6 +984,7 @@ def main() -> int:
     install_iommu()
     install_port_rights_test()
     install_futex_test()
+    install_renku_driver_fixes()
     # i2c_hid (RenkuOS b37a078925) and x86_acpi_cstates (air/OS 2c48d1ae0)
     # are listed in the native build/jam/packages/Haiku in distro/desktop.
     return 0
