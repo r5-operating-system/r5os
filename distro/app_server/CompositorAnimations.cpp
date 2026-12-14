@@ -96,7 +96,8 @@ Compositor::_CaptureSplash(const char** _reason)
 	} else {
 		if (front->Bits() == NULL || (front->ColorSpace() != B_RGB32
 				&& front->ColorSpace() != B_RGBA32)) {
-			*_reason = "no boot picture";
+			// X1 boot i7b: the three reasons apart
+			*_reason = "no boot picture (none taken, screen not readable)";
 			return false;
 		}
 		bits = (const uint8*)front->Bits();
@@ -137,7 +138,9 @@ Compositor::_CaptureSplash(const char** _reason)
 		|| splash_pixel(bits, bytesPerRow, 0, sourceHeight - 1) != 0xffffff
 		|| splash_pixel(bits, bytesPerRow, sourceWidth - 1,
 			sourceHeight - 1) != 0xffffff) {
-		*_reason = "no boot picture";
+		*_reason = boot != NULL
+			? "no boot picture (taken, corners not white)"
+			: "no boot picture (screen now, corners not white)";
 		return false;
 	}
 	int32 dark = 0;
@@ -151,7 +154,9 @@ Compositor::_CaptureSplash(const char** _reason)
 		}
 	}
 	if (dark < 100) {
-		*_reason = "no boot picture";
+		*_reason = boot != NULL
+			? "no boot picture (taken, no logo text)"
+			: "no boot picture (screen now, no logo text)";
 		return false;
 	}
 

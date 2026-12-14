@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-14 - Intel graphics: no hang on the first start on ANV (boot i7b)
+
+- **Problem:** on the X1 boot i7b (build of #5447) the screen stayed blue with the pointer. From 09:44:19 app_server used one whole core, `draw profile runs 0`, compose 0 frames, the kernel `10 s submits 0`, and no warm-up line came, not even the end of a part. The 10 s before showed one throttle wait of 5000 ms and `wait for the GPU ended without a run`.
+- **Cause, as far as the log goes:** the only cold-start change active on ANV that boot i7 (which reached the desktop) did not have is the parallel pipeline executor. Graphite's run thread waits for a compile handed to a worker without any timeout (`PipelineManager::potentiallyWaitOn()`, Skia m158 707e33875f), so one compile that never ends stops every run, the warm-up and every window. With no runs after 09:44:09 and no compile finishing (`pipelines 0`), the busy core is most likely a compile worker. Which Mesa call it was stuck in is not in the log. Concurrent ANV compiles share the state pools, whose waits loop on R5's futex (`anv_block_pool_alloc_new()`); that is the first place to look.
+- **What changed:** on a GPU the executor is opt-in again: `gpu_draw_parallel_compile true` in the render node driver's settings. Without it a cold start compiles on the draw thread as on boot i7 and logs `gpu draw pipeline cache cold: compiles on the draw thread`. The warm-up in parts and the splash hold of a cold start stay; the hold already ends after 60 s. Lavapipe is unchanged. New lines: every 10 s, while the executor runs, `gpu draw compiles <n> done, <n> queued`, and `gpu draw compile thread <i> (<thread>) busy <ms> ms` for a compile longer than 5 s. `start splash off` now says which of the three checks found no boot picture.
+- **Limits:** the cause is narrowed down to the executor, not proven down to the Mesa call; a boot with `gpu_draw_parallel_compile true` and the new lines names the thread. A cold start on ANV still has the long pauses of boot i7.
+- **Tested:** not built and not booted.
+
 ## 2026-12-14 - Intel graphics: buffer limits per vendor, zero-copy on ANV, Deskbar pebble crash, cold-start warm-up (boot i7)
 
 - **Problem:** on X1 boot i7 (compositor and Skia on ANV, UHD 620) app_server ran out of buffer slots (512 per file, `GEM_CREATE_EXT` `B_NO_MEMORY`) and a 128593920-byte `BO_CREATE` was refused; the compositor logged `zero-copy off: import` and copied frames (59 fps); Deskbar crashed in "DeskbarMenu cached menu"; the first start had no pipeline cache, the warm-up timed out after 29 s and the desktop paused three times.

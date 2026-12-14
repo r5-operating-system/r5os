@@ -17,6 +17,7 @@
 
 #include <Autolock.h>
 #include <FindDirectory.h>
+#include <driver_settings.h>
 
 #include <algorithm>
 #include <deque>
@@ -46,6 +47,7 @@
 #include "include/gpu/vk/VulkanPreferredFeatures.h"
 #include "src/gpu/vk/vulkanmemoryallocator/VulkanMemoryAllocatorPriv.h"
 
+#include "GPUNode.h"
 #include "SkiaPainter.h"
 
 
@@ -691,10 +693,18 @@ public:
 		:
 		fLock("skia pipeline executor"),
 		fSem(create_sem(0, "skia pipeline work")),
-		fQuit(false)
+		fQuit(false),
+		fStarted(0)
 	{
+		for (int32 i = 0; i < kMaxWorkers; i++) {
+			fBusySince[i] = 0;
+			fDone[i] = 0;
+			fWorker[i] = -1;
+		}
 		if (fSem < 0)
 			return;
+		if (threadCount > kMaxWorkers)
+			threadCount = kMaxWorkers;
 		for (int32 i = 0; i < threadCount; i++) {
 			char name[32];
 			snprintf(name, sizeof(name), "skia compile %" B_PRId32, i);
@@ -725,6 +735,37 @@ public:
 
 	bool Ready() const { return fSem >= 0 && !fThreads.empty(); }
 	int32 ThreadCount() const { return (int32)fThreads.size(); }
+
+	/*!	X1 boot i7b (14 Dec 2026): every 10 s (SkiaGpu::TakeProfile()),
+		one line per worker whose compile has run longer than 5 s, and the
+		compiles done and still queued. Graphite's run thread waits for a
+		compile it needs without a timeout (PipelineManager::
+		potentiallyWaitOn()), so a compile that never ends stops every
+		run; this names the thread and how long it has been at it.
+	*/
+	void Report()
+	{
+		bigtime_t now = system_time();
+		int32 queued;
+		{
+			BAutolock _(fLock);
+			queued = (int32)fQueue.size();
+		}
+		int64 done = 0;
+		for (int32 i = 0; i < kMaxWorkers; i++) {
+			done += atomic_get_and_set64(&fDone[i], 0);
+			bigtime_t since = atomic_get64(&fBusySince[i]);
+			if (since != 0 && now - since > kLongCompile) {
+				syslog(LOG_INFO, "app_server: gpu draw compile thread %"
+					B_PRId32 " (%" B_PRId32 ") busy %" B_PRId64 " ms\n", i,
+					atomic_get(&fWorker[i]), (now - since) / 1000);
+			}
+		}
+		if (done > 0 || queued > 0) {
+			syslog(LOG_INFO, "app_server: gpu draw compiles %" B_PRId64
+				" done, %" B_PRId32 " queued\n", done, queued);
+		}
+	}
 
 	using SkExecutor::add;
 
@@ -764,6 +805,9 @@ private:
 
 	void _Run()
 	{
+		int32 index = atomic_add(&fStarted, 1);
+		if (index < kMaxWorkers)
+			atomic_set(&fWorker[index], find_thread(NULL));
 		while (true) {
 			status_t status = acquire_sem(fSem);
 			if (status == B_INTERRUPTED)
@@ -780,16 +824,30 @@ private:
 					break;
 				}
 			}
-			if (work)
+			if (work) {
+				if (index < kMaxWorkers)
+					atomic_set64(&fBusySince[index], system_time());
 				work();
+				if (index < kMaxWorkers) {
+					atomic_set64(&fBusySince[index], 0);
+					atomic_add64(&fDone[index], 1);
+				}
+			}
 		}
 	}
+
+	static const int32		kMaxWorkers = 8;
+	static const bigtime_t	kLongCompile = 5000000;
 
 	BLocker								fLock;
 	sem_id								fSem;
 	bool								fQuit;
 	std::deque<std::function<void()>>	fQueue;
 	std::vector<thread_id>				fThreads;
+	int32								fStarted;
+	int64								fBusySince[kMaxWorkers];
+	int64								fDone[kMaxWorkers];
+	int32								fWorker[kMaxWorkers];
 };
 
 
@@ -1103,7 +1161,28 @@ SkiaGpu::Create(const skia_vulkan_device& device, bool forceFail,
 		// below); a start with the cache on disk is as before.
 		gpu->fColdStart = !gpu->fOnCpu && backend->pipelines != nullptr
 			&& backend->pipelines->Cold();
-		if (gpu->fOnCpu || gpu->fColdStart) {
+		// X1 boot i7b (14 Dec 2026): with the executor on ANV no run
+		// finished after the first 10 s, the warm-up never ended, one core
+		// stayed at 100 % and the screen stayed blue. Graphite's run thread
+		// waits for a compile on a worker without a timeout, so one compile
+		// that does not end stops the desktop. Boot i7, without the
+		// executor, reached the desktop. On a GPU the executor is opt-in
+		// ("gpu_draw_parallel_compile true" in the render node driver's
+		// settings) until a boot shows it safe; Lavapipe keeps it.
+		bool parallel = gpu->fOnCpu;
+		if (!gpu->fOnCpu && gpu->fColdStart) {
+			void* settings = load_driver_settings(GPUNode::Driver());
+			if (settings != NULL) {
+				parallel = get_driver_boolean_parameter(settings,
+					"gpu_draw_parallel_compile", false, true);
+				unload_driver_settings(settings);
+			}
+			if (!parallel) {
+				syslog(LOG_INFO, "app_server: gpu draw pipeline cache cold: "
+					"compiles on the draw thread\n");
+			}
+		}
+		if (parallel) {
 			// Perf round 2 (Lavapipe only; RADV untouched):
 			// 1. RunWork() always inserts each Recorder's Recordings in strict
 			//    FIFO order, so Graphite can skip per-snap cache flushes.
@@ -1182,6 +1261,10 @@ SkiaGpu::TakeProfile(int64 values[kProfileCount])
 {
 	for (int i = 0; i < kProfileCount; i++)
 		values[i] = atomic_get_and_set64(&sProfile[i], 0);
+	// X1 boot i7b: what the compile threads do, every 10 s
+	SkiaBackend* backend = (SkiaBackend*)fBackend;
+	if (backend != NULL && backend->executor)
+		backend->executor->Report();
 }
 
 
