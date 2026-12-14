@@ -202,7 +202,16 @@ Sources: [signpath.org](https://signpath.org/), [signpath.org/terms](https://sig
 
 ## 9. Screens
 
-One window, about 800 × 580 at 100 % scaling, square, the R5 light colours (panel `#eef1f5`, fields `#ffffff`, controls `#f7f8fa` with border `#b4bcc8`, `docs/design/THEMING.md` A1), the yellow tab "R5 Operating System" drawn as R5's window tab inside a borderless Windows window, the same header as the stick's installer (pebble, small line, title), **Back** and **Next** at the bottom right. Windows' own title bar is not shown, Windows' own shadow is kept. No glass: a Windows program cannot use R5's compositor.
+One window, about 800 × 580 at 100 % scaling, square, the R5 light colours (panel `#eef1f5`, fields `#ffffff`, controls `#f7f8fa` with border `#b4bcc8`, `docs/design/THEMING.md` A1), the yellow tab "R5 Operating System" drawn as R5's window tab inside a borderless Windows window, the same header as the stick's installer (pebble, small line, title), **Back** and **Next** at the bottom right. Windows' own title bar is not shown. No glass: a Windows program cannot use R5's compositor.
+
+**The R5 tab on Windows (owner, 14 Dec 2026: "that would be cool").** Windows lets a program draw its own frame, as Chrome, Spotify and Steam do:
+
+- The window keeps the normal styles (`WS_OVERLAPPEDWINDOW` without maximize), so Windows still treats it as an ordinary window: the taskbar, Alt+Tab, dragging to a screen edge. `WM_NCCALCSIZE` returns 0, so Windows draws no title bar or border of its own.
+- `WM_NCHITTEST` answers `HTCAPTION` on the yellow tab, so the person drags the window by the tab as in R5, and `HTCLOSE` on the close box. A double-click on the tab does nothing (R5 Setup cannot be maximized).
+- Windows 11 rounds window corners by default; `DwmSetWindowAttribute(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND)` keeps them square, as R5's are.
+- The tab is narrower than the window, so the strip beside it must be see-through. The window is a layered window (`WS_EX_LAYERED`, `UpdateLayeredWindow()` with per-pixel alpha), drawn with Direct2D: tab, frame and panel opaque, the rest transparent. Windows' own shadow follows the rectangle and would show beside the tab, so R5 Setup draws the shadow itself, in the same picture, the size of R5's `B_WINDOW_SHADOW_FULL` (`docs/LIBR5.md`, Window effects).
+- Sizes and colours of the tab, the close box and the frame are read from `R5Decorator` (`distro/desktop/src/add-ons/decorators/R5Decorator/`) and written down in the code brief; the decorator itself cannot run on Windows (it is an app_server add-on). Keyboard focus and the active/inactive tab colours follow `WM_ACTIVATE`, as R5's tab does.
+- Fallback: when layered drawing fails (a remote desktop session, an old graphics driver), a plain borderless rectangle with Windows' own shadow and the tab inside the window's top edge.
 
 **The pebble (S8):** the header uses the generator's PNG at exactly the size it is drawn (`r5-symbol-64.png` for a 64-pixel header, a size the generator writes for each size the program shows), embedded at build time from the generator's output, never copied by hand, scaled or redrawn; the program's `.ico` is written by the same generator. This is a new exception to "The pebble" in `AGENTS.md`, decided by the owner on 14 Dec 2026, to be added there with the code pull request; `pebble-one-source` reads only `distro/`, so a check for `windows/` comes with it. At a Windows scaling the generator has no PNG for, the generator gets that size, the picture is never scaled.
 
