@@ -32,6 +32,38 @@
 #define REQ_INDEX(_ID) (0xffff & (_ID))
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	The controls of a B_MULTI_LIST_MIX_CONTROLS call, as an array that cannot
+	be written past. How many controls there are is up to the device (the
+	units, channels and controls of its descriptors) and how many fit up to
+	the caller: one more than fit goes to a spare entry.
+*/
+class MixControlList {
+public:
+	MixControlList(multi_mix_control_info* info)
+		:
+		fControls(info->controls),
+		fCount(info->control_count)
+	{
+	}
+
+	multi_mix_control& operator[](int32 index)
+	{
+		if (index >= 0 && index < fCount)
+			return fControls[index];
+		return fSpare;
+	}
+
+private:
+	multi_mix_control*	fControls;
+	int32				fCount;
+	multi_mix_control	fSpare;
+};
+// SPDX-SnippetEnd
+
+
 struct _Designation {
 	uint32 ch;
 	uint32 bus;
@@ -87,16 +119,24 @@ _AudioControl::~_AudioControl()
 
 
 AudioChannelCluster*
-_AudioControl::OutCluster()
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+_AudioControl::OutCluster(uint32 depth)
 {
-	if (SourceID() == 0 || fInterface == NULL)
+	if (SourceID() == 0 || fInterface == NULL || depth >= kMaxUnitDepth)
 		return NULL;
+// SPDX-SnippetEnd
 
 	_AudioControl* control = fInterface->Find(SourceID());
 	if (control == NULL)
 		return NULL;
 
-	return control->OutCluster();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	return control->OutCluster(depth + 1);
+	// SPDX-SnippetEnd
 }
 
 
@@ -507,10 +547,14 @@ SelectorUnit::~SelectorUnit()
 
 
 AudioChannelCluster*
-SelectorUnit::OutCluster()
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+SelectorUnit::OutCluster(uint32 depth)
 {
-	if (fInterface == NULL)
+	if (fInterface == NULL || depth >= kMaxUnitDepth)
 		return NULL;
+// SPDX-SnippetEnd
 
 	for (int i = 0; i < fInputPins.Count(); i++) {
 		_AudioControl* control = fInterface->Find(fInputPins[i]);
@@ -518,8 +562,13 @@ SelectorUnit::OutCluster()
 			continue;
 		// selector has the same channels number in the
 		// out cluster as anyone of his inputs
-		if (control->OutCluster() != NULL)
-			return control->OutCluster();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		AudioChannelCluster* cluster = control->OutCluster(depth + 1);
+		if (cluster != NULL)
+			return cluster;
+		// SPDX-SnippetEnd
 	}
 
 	return NULL;
@@ -1052,14 +1101,33 @@ AudioControlInterface::Init(size_t interface, usb_interface_info* Interface)
 _AudioControl*
 AudioControlInterface::Find(uint8 id)
 {
-	return fAudioControls.Get(id);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// (the map's Get() returns its first entry for a key it does not have,
+	// and whatever is in its memory when it is empty: the ids come from the
+	// device's descriptors and from the callers of the mixer ioctls)
+	AudioControlsIterator it = fAudioControls.Find(id);
+	if (it == fAudioControls.End())
+		return NULL;
+
+	return it->Value();
+	// SPDX-SnippetEnd
 }
 
 
 _AudioControl*
 AudioControlInterface::FindOutputTerminal(uint8 id)
 {
-	return fOutputTerminals.Get(id);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	AudioControlsIterator it = fOutputTerminals.Find(id);
+	if (it == fOutputTerminals.End())
+		return NULL;
+
+	return it->Value();
+	// SPDX-SnippetEnd
 }
 
 
@@ -1250,11 +1318,15 @@ AudioControlInterface::GetBusChannelsDescription(
 
 
 void
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 AudioControlInterface::_HarvestRecordFeatureUnits(_AudioControl* rootControl,
-		AudioControlsMap& Map)
+		AudioControlsMap& Map, uint32 depth)
 {
-	if (rootControl == 0) {
+	if (rootControl == 0 || depth >= kMaxUnitDepth) {
 		TRACE(ERR, "Not processing due NULL root control.\n");
+// SPDX-SnippetEnd
 		return;
 	}
 
@@ -1262,8 +1334,13 @@ AudioControlInterface::_HarvestRecordFeatureUnits(_AudioControl* rootControl,
 		case USB_AUDIO_AC_SELECTOR_UNIT:
 			{
 				SelectorUnit* unit = static_cast<SelectorUnit*>(rootControl);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 jmgasper
+				// SPDX-License-Identifier: MIT
 				for (int i = 0; i < unit->fInputPins.Count(); i++)
-					_HarvestRecordFeatureUnits(Find(unit->fInputPins[i]), Map);
+					_HarvestRecordFeatureUnits(Find(unit->fInputPins[i]), Map,
+						depth + 1);
+				// SPDX-SnippetEnd
 				Map.Put(rootControl->ID(), rootControl);
 			}
 			break;
@@ -1276,11 +1353,15 @@ AudioControlInterface::_HarvestRecordFeatureUnits(_AudioControl* rootControl,
 
 
 void
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 AudioControlInterface::_HarvestOutputFeatureUnits(_AudioControl* rootControl,
-		AudioControlsMap& Map)
+		AudioControlsMap& Map, uint32 depth)
 {
-	if (rootControl == 0) {
+	if (rootControl == 0 || depth >= kMaxUnitDepth) {
 		TRACE(ERR, "Not processing due NULL root control.\n");
+// SPDX-SnippetEnd
 		return;
 	}
 
@@ -1288,8 +1369,13 @@ AudioControlInterface::_HarvestOutputFeatureUnits(_AudioControl* rootControl,
 		case USB_AUDIO_AC_MIXER_UNIT:
 			{
 				MixerUnit* unit = static_cast<MixerUnit*>(rootControl);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 jmgasper
+				// SPDX-License-Identifier: MIT
 				for (int i = 0; i < unit->fInputPins.Count(); i++)
-					_HarvestOutputFeatureUnits(Find(unit->fInputPins[i]), Map);
+					_HarvestOutputFeatureUnits(Find(unit->fInputPins[i]), Map,
+						depth + 1);
+				// SPDX-SnippetEnd
 				Map.Put(rootControl->ID(), rootControl);
 			}
 			break;
@@ -1383,7 +1469,11 @@ AudioControlInterface::_ListFeatureUnitOption(uint32 controlType,
 			return 0;
 	}
 
-	multi_mix_control* Controls = Info->controls;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	MixControlList Controls(Info);
+	// SPDX-SnippetEnd
 
 	if (unit->HasControl(channel, controlType)) {
 		uint32 masterIndex = CTL_ID(id, channel, unit->ID(), fInterface);
@@ -1470,7 +1560,11 @@ AudioControlInterface::_ListFeatureUnitControl(int32& index, int32 parentIndex,
 		{ "Top Back Right",		1, B_CHANNEL_TOP_BACK_RIGHT }
 	};
 
-	multi_mix_control* Controls = Info->controls;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	MixControlList Controls(Info);
+	// SPDX-SnippetEnd
 
 	uint32 channelsConfig = cluster->ChannelsConfig();
 	int32 groupIndex = 0;
@@ -1558,7 +1652,11 @@ AudioControlInterface::_ListSelectorUnitControl(int32& index, int32 parentGroup,
 		return;
 	}
 
-	multi_mix_control* Controls = Info->controls;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	MixControlList Controls(Info);
+	// SPDX-SnippetEnd
 
 	int32 recordMUX = CTL_ID(0, 0, selector->ID(), fInterface);
 	Controls[index].id	= recordMUX;
@@ -1657,12 +1755,20 @@ void
 AudioControlInterface::_ListMixerUnitControls(int32& index,
 		multi_mix_control_info* Info, Vector<multi_mix_control>& controls)
 {
-	multi_mix_control* Controls = Info->controls;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	MixControlList Controls(Info);
+	// SPDX-SnippetEnd
 	uint32 groupParent = 0;
 	uint32 gainParent = 0;
 	for (Vector<multi_mix_control>::Iterator I = controls.Begin();
 			I != controls.End() && index < Info->control_count; I++) {
-		memcpy(Controls + index, &*I, sizeof(multi_mix_control));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		Controls[index] = *I;
+		// SPDX-SnippetEnd
 		switch (I->flags) {
 			case B_MULTI_MIX_GROUP:
 				Controls[index].id = index;
@@ -1855,7 +1961,11 @@ void
 AudioControlInterface::_ListMixControlsPage(int32& index,
 		multi_mix_control_info* Info, AudioControlsMap& Map, const char* Name)
 {
-	multi_mix_control* Controls = Info->controls;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	MixControlList Controls(Info);
+	// SPDX-SnippetEnd
 	int32 groupIndex = index | 0x10000;
 	Controls[index].id	= groupIndex;
 	Controls[index].flags = B_MULTI_MIX_GROUP;
@@ -1980,6 +2090,11 @@ AudioControlInterface::ListMixControls(multi_mix_control_info* Info)
 			OutputControlsMap.Put(control->ID(), control);
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	const int32 capacity = Info->control_count;
+	// SPDX-SnippetEnd
 	int32 index = 0;
 	if (InputControlsMap.Count() > 0)
 		_ListMixControlsPage(index, Info, InputControlsMap, "Input");
@@ -1995,7 +2110,12 @@ AudioControlInterface::ListMixControls(multi_mix_control_info* Info)
 			I != MixerControlsMap.End(); I++)
 		_ListMixControlsForMixerUnit(index, Info, I->Value());
 
-	Info->control_count = index;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// (what did not fit was not written, see MixControlList)
+	Info->control_count = min_c(index, capacity);
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
