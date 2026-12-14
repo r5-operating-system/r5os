@@ -1,4 +1,4 @@
-1	english	x-vnd.Haiku-Login	250702281
+1	english	x-vnd.Haiku-Login	1527211064
 There must be at least one administrator.	Users: Account admin		There must be at least one administrator.
 Unknown request.	Login: Application		Unknown request.
 An account named \"guest\" already exists. Rename it first.	Users: Account admin		An account named \"guest\" already exists. Rename it first.
@@ -7,7 +7,6 @@ Show more details	Login: Administrator prompt		Show more details
 Wants to:	Login: Administrator prompt		Wants to:
 %program% failed	Users: Account admin		%program% failed
 Could not start the desktop.	Login: Application		Could not start the desktop.
-The original administrator account cannot be disabled.	Users: Account admin		The original administrator account cannot be disabled.
 Password	Login: Lock window		Password
 Forgot password…	Login: Sign in view		Forgot password…
 That picture is too large.	Users: Account admin		That picture is too large.
@@ -17,7 +16,6 @@ The name could not be saved.	Users: Account admin		The name could not be saved.
 Checking…	Login: Sign in view		Checking…
 That username already exists.	Users: Account admin		That username already exists.
 Please enter a password.	Users: Account admin		Please enter a password.
-The first administrator stays an administrator.	Users: Account admin		The first administrator stays an administrator.
 This driver is not part of a package.	Login: Driver admin		This driver is not part of a package.
 Saved passwords in the old key store cannot be opened with the new password. The old key store is moved aside and a new empty key store is created.	Login: Sign in view		Saved passwords in the old key store cannot be opened with the new password. The old key store is moved aside and a new empty key store is created.
 Log out Guest first.	Users: Account admin		Log out Guest first.
@@ -27,6 +25,7 @@ Administrator:	Login: Sign in view		Administrator:
 That account is not an enabled administrator.	Users: Account admin		That account is not an enabled administrator.
 A line has no end.	Login: Driver settings admin		A line has no end.
 Publisher: Unknown	Login: Administrator prompt		Publisher: Unknown
+Too many wrong passwords. Wait a moment and try again.	Users: Account admin		Too many wrong passwords. Wait a moment and try again.
 Ready to sign in as Guest	Login: Sign in view		Ready to sign in as Guest
 Your name	Login: Sign in view		Your name
 Only an administrator may shut down while others are signed in.	Login: Application		Only an administrator may shut down while others are signed in.
@@ -47,13 +46,13 @@ Standard	Login: Lock window		Standard
 Unknown account request.	Users: Account admin		Unknown account request.
 That email address cannot be saved.	Users: Account admin		That email address cannot be saved.
 error %s\n	Desktop Window	A return message from fDesktopShelf->Save(). It can be \"B_OK\"	error %s\n
-The original administrator account cannot be deleted.	Users: Account admin		The original administrator account cannot be deleted.
 Enter password	Login: Lock window		Enter password
 Repeat password	Login: Sign in view		Repeat password
 Do you want to allow this app from an unknown publisher to make changes to your computer?	Login: Administrator prompt		Do you want to allow this app from an unknown publisher to make changes to your computer?
 Administrator	Login: Administrator prompt		Administrator
 Cancel	Login: Sign in view		Cancel
 That name is too long.	Users: Account admin		That name is too long.
+The account's files could not all be deleted, so the account was kept. Try again.	Users: Account admin		The account's files could not all be deleted, so the account was kept. Try again.
 New password	Login: Sign in view		New password
 The last administrator cannot become a standard account.	Users: Account admin		The last administrator cannot become a standard account.
 Could not enable the account.	Users: Account admin		Could not enable the account.
@@ -95,7 +94,6 @@ Driver settings require the sign-in helper.	Login: Driver settings admin		Driver
 The picture could not be saved.	Users: Account admin		The picture could not be saved.
 Unlock this with an administrator password.	Users: Account admin		Unlock this with an administrator password.
 The settings file could not be read.	Login: Driver admin		The settings file could not be read.
-The account was removed, but its files could not be deleted.	Users: Account admin		The account was removed, but its files could not be deleted.
 Password reset. Sign in with your new password.	Login: Sign in view		Password reset. Sign in with your new password.
 Welcome to R5	Login: Sign in view		Welcome to R5
 The request is empty.	Login: Driver settings admin		The request is empty.
@@ -136,8 +134,8 @@ The account folder could not be updated.	Users: Account admin		The account folde
 Desktop	Desktop Window		Desktop
 Administrator	Login: Sign in view		Administrator
 The passwords do not match.	Login: Sign in view		The passwords do not match.
-Unlock	Login: Lock window		Unlock
 Package:	Login: Administrator prompt		Package:
+Unlock	Login: Lock window		Unlock
 Signing in as Guest…	Login: Sign in view		Signing in as Guest…
 The two passwords are not the same.	Login: Sign in view		The two passwords are not the same.
 OK	Login: Application		OK
@@ -171,6 +169,7 @@ That password is not right.	Login: Lock window		That password is not right.
 The account could not become an administrator.	Users: Account admin		The account could not become an administrator.
 Only the active session may lock or switch user.	Login: Application		Only the active session may lock or switch user.
 Locked	Login: Lock window		Locked
+That username is already the name of a group.	Users: Account admin		That username is already the name of a group.
 That password is not right.	Login: Administrator prompt		That password is not right.
 Reset password	Login: Sign in view		Reset password
 This account is an administrator through its system group.	Users: Account admin		This account is an administrator through its system group.

@@ -332,10 +332,17 @@ local_sniffer()
 
 //!	An update_mime_info() or create_app_meta_mime() in this program.
 static status_t
-run_update(uint32 what, const entry_ref& root, bool recursive, int32 force)
+run_update(uint32 what, const entry_ref& root, bool recursive, int32 force,
+	const BMessenger& registrar, NoticeCollector& notices)
 {
-	Database database(default_database_location(), local_sniffer(), NULL);
+	// The notices travel with the request, as for the other local
+	// requests (#5350): the registrar forwards them to the account's
+	// watchers.
+	Database database(default_database_location(), local_sniffer(),
+		&notices);
 	status_t status = database.InitCheck();
+	if (status == B_OK)
+		status = database.StartWatching(registrar);
 	if (status != B_OK)
 		return status;
 
@@ -377,11 +384,16 @@ update_thread(void* data)
 	status_t status = job->request.FindRef("entry", &root);
 	job->request.FindBool("recursive", &recursive);
 	job->request.FindInt32("force", &force);
-	if (status == B_OK)
-		status = run_update(job->request.what, root, recursive, force);
+	NoticeCollector notices;
+	if (status == B_OK) {
+		status = run_update(job->request.what, root, recursive, force,
+			job->registrar, notices);
+	}
 
 	job->request.SetBool("r5:applied", true);
 	job->request.SetInt32("r5:result", status);
+	job->request.RemoveName("r5:notice");
+	notices.AddTo(job->request);
 	BMessage ignored;
 	job->registrar.SendMessage(&job->request, &ignored);
 	delete job;
@@ -494,10 +506,15 @@ handle_mime_request_locally(BMessage* request, BMessage* reply,
 				reply->AddInt32("result", status);
 				return true;
 			}
-			if (status == B_OK)
-				status = run_update(request->what, root, recursive, force);
+			NoticeCollector notices;
+			if (status == B_OK) {
+				status = run_update(request->what, root, recursive, force,
+					registrar, notices);
+			}
 			request->SetBool("r5:applied", true);
 			request->SetInt32("r5:result", status);
+			request->RemoveName("r5:notice");
+			notices.AddTo(*request);
 			break;
 		}
 
