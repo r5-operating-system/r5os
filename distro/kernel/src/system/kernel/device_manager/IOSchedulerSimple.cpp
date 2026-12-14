@@ -538,12 +538,12 @@ IOSchedulerSimple::_PrepareRequestOperations(IORequest* request,
 	}
 
 	return true;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 /*!	What \a operation takes of its owner's quantum and of the iteration: its
 	length, but no less than what a command costs by itself.
 */
@@ -551,8 +551,8 @@ off_t
 IOSchedulerSimple::_OperationBandwidth(IOOperation* operation) const
 {
 	return max_c((off_t)operation->Length(), fMinOperationBandwidth);
-// SPDX-SnippetEnd
 }
+// SPDX-SnippetEnd
 
 
 bool
@@ -611,12 +611,12 @@ IOSchedulerSimple::_CheckAndBlockWrites(IOOperationList& operations, IOOperation
 	}
 
 	return true;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 /*!	Moves the operations that wait in the active owners' lists for their
 	next phase (or for a write block to go) into \a operations, as far as
 	no write block holds them back. They already have their DMA buffers.
@@ -760,8 +760,8 @@ IOSchedulerSimple::_DumpStall(const Stall& stall, bool resourcesAvailable,
 		dprintf("  write block %" B_PRIdOFF " to %" B_PRIdOFF " of operation "
 			"%p\n", block->begin, block->end, block->operation);
 	}
-// SPDX-SnippetEnd
 }
+// SPDX-SnippetEnd
 
 
 void

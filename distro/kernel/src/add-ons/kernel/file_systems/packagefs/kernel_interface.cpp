@@ -59,11 +59,11 @@ lock_directory_for_node(Volume* volume, Node* node, DirectoryReadLocker& locker)
 	if (Directory* directory = dynamic_cast<Directory*>(node)) {
 		locker.SetTo(directory, false, true);
 		return locker.IsLocked();
+	}
+
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
-	}
-
 	while (true) {
 		BReference<Directory> parentRef = node->GetParent();
 		if (!parentRef.IsSet())
@@ -77,8 +77,8 @@ lock_directory_for_node(Volume* volume, Node* node, DirectoryReadLocker& locker)
 
 		// The node was removed while we were waiting for the lock.
 		locker.Unlock();
-	// SPDX-SnippetEnd
 	}
+	// SPDX-SnippetEnd
 }
 
 

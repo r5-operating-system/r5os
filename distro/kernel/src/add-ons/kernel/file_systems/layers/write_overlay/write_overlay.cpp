@@ -787,8 +787,8 @@ OverlayInode::Open(int openMode, void **_cookie)
 		_SyncCache(0, 0, false);
 
 	return result;
-// SPDX-SnippetEnd
 }
+// SPDX-SnippetEnd
 
 
 status_t
@@ -1184,12 +1184,12 @@ OverlayInode::Write(void *_cookie, off_t position, const void *buffer,
 	}
 
 	return B_OK;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 /*!	write(): the data goes to the write buffers like any other, and the
 	cache of the file follows (see _SyncCache()).
 */
@@ -1207,8 +1207,8 @@ OverlayInode::WriteData(void* _cookie, off_t position, const void* buffer,
 	status_t result = Write(_cookie, position, buffer, length, NULL);
 	_SyncCache(position, length, false);
 	return result;
-// SPDX-SnippetEnd
 }
+// SPDX-SnippetEnd
 
 
 status_t
@@ -1573,12 +1573,12 @@ OverlayInode::RemoveEntry(const char *name, overlay_dirent **_entry,
 	}
 
 	return B_ENTRY_NOT_FOUND;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 off_t
 OverlayInode::_Size()
 {
@@ -1620,8 +1620,32 @@ OverlayInode::_SyncCache(off_t offset, off_t length, bool writeBack)
 	if (writeBack) {
 		cache->Lock();
 		if (length > 0) {
-			vm_page_write_modified_page_range(cache, offset / B_PAGE_SIZE,
-				(offset + length + B_PAGE_SIZE - 1) / B_PAGE_SIZE, true);
+			uint32 firstPage = offset / B_PAGE_SIZE;
+			uint32 endPage = (offset + length + B_PAGE_SIZE - 1) / B_PAGE_SIZE;
+
+			// R5's vm_page_write_modified_page_range() skips busy pages (its
+			// last argument is testMapModifications, not air/OS's
+			// waitForBusyPages). A page busy being written back or read in
+			// would then keep what a mapping changed, and the write's dropping
+			// of the range would lose it: wait until none is busy first. The
+			// cache stays locked from the last check to the write-back.
+			bool waited;
+			do {
+				waited = false;
+				VMCachePagesTree::Iterator it
+					= cache->pages.GetIterator(firstPage, true, true);
+				while (vm_page* page = it.Next()) {
+					if (page->cache_offset >= endPage)
+						break;
+					if (page->busy) {
+						cache->WaitForPageEvents(page, PAGE_EVENT_NOT_BUSY, true);
+						waited = true;
+						break;
+					}
+				}
+			} while (waited);
+
+			vm_page_write_modified_page_range(cache, firstPage, endPage, true);
 		}
 		cache->Unlock();
 		cache->ReleaseRef();
@@ -1641,8 +1665,8 @@ OverlayInode::_SyncCache(off_t offset, off_t length, bool writeBack)
 	} while (_Size() != size);
 
 	cache->ReleaseRef();
-// SPDX-SnippetEnd
 }
+// SPDX-SnippetEnd
 
 
 void
