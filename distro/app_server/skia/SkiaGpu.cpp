@@ -442,6 +442,7 @@ public:
 		fIsCpu(properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU),
 		fLastSize(0),
 		fLastChecksum(0),
+		fOfferedSize(0),
 		fLock("skia pipeline storage"),
 		fSem(-1),
 		fWriter(-1),
@@ -524,6 +525,7 @@ public:
 				data = bytes;
 				fLastSize = size;
 				fLastChecksum = header.checksum;
+				fOfferedSize = size;
 			}
 		}
 		close(fd);
@@ -539,6 +541,17 @@ public:
 		if (fIsCpu || fPath[0] == '\0' || data.size() == 0
 			|| data.size() > kLargest)
 			return;
+		// 14 Dec 2026 (performance audit, P18): an AMD syslog of 12 Dec
+		// shows "pipeline cache stored 683 KB" four times: the same size
+		// with another checksum, copied on the draw thread and written
+		// again every 10 s (up to 4.4 MB on ANV). The driver's cache grows
+		// when a pipeline is added; the same size is taken as the same
+		// pipelines with their bytes in another order (not proven on the
+		// driver side). A cache of the size last loaded or offered gets no
+		// copy and no write.
+		if (data.size() == fOfferedSize)
+			return;
+		fOfferedSize = data.size();
 		if (fWriter >= 0) {
 			sk_sp<SkData> copy = SkData::MakeWithCopy(data.data(), data.size());
 			if (copy == nullptr)
@@ -641,6 +654,9 @@ private:
 			bool				fIsCpu;
 			size_t				fLastSize;
 			uint64				fLastChecksum;
+			// P18: the size of the cache load() read or store() took last,
+			// on the context's thread
+			size_t				fOfferedSize;
 			BLocker				fLock;
 			sem_id				fSem;
 			thread_id			fWriter;
@@ -801,6 +817,11 @@ struct WorkItem {
 	// 6 Dec 2026, under SkiaGpu::fTargetLock: Drawn() or DeliveryFailed()
 	// of this item is going on without that lock
 	bool				delivering = false;
+	// 14 Dec 2026 (performance audit, P4), under SkiaGpu::fTargetLock: the
+	// target's Snap() is going on without that lock and without fLock
+	bool				snapping = false;
+	// the target was snapped in this run (it had work)
+	bool				snapped = false;
 	// M13 step 2: a window's image, which stays on the GPU
 	BReference<SkiaImage> image;
 	// 7 Dec 2026 (audit 1.15): insert order; 0 an offscreen image, 1 one
@@ -865,6 +886,11 @@ SkiaGpu::SkiaGpu()
 SkiaGpu::~SkiaGpu()
 {
 	DestroyContext();
+	// P21: the semaphores kept for later waits
+	BAutolock _(fWaitLock);
+	for (size_t i = 0; i < fSpareSems.size(); i++)
+		delete_sem(fSpareSems[i]);
+	fSpareSems.clear();
 }
 
 
@@ -1098,6 +1124,13 @@ SkiaGpu::Create(const skia_vulkan_device& device, bool forceFail,
 	options.fInternalMultisampleCount = samples == 1 ? SampleCount::k1
 		: SampleCount::k4;
 	options.fMinimumPathSizeForMSAA = 0;
+	// 14 Dec 2026 (performance audit, P9): RunWork() inserts each
+	// Recorder's Recordings in the order they were snapped on every device,
+	// not only on Lavapipe (perf round 2): one run at a time (fRunLock), at
+	// most one Recording per Recorder in a run, and a failed insert is never
+	// tried again. Graphite then skips the cache flushes it does at the
+	// start of a Recording that may come out of order.
+	options.fRequireOrderedRecordings = true;
 	std::unique_ptr<GraphiteContext> graphite = ContextFactory::MakeVulkan(context,
 		options);
 	if (!graphite) {
@@ -1543,7 +1576,8 @@ SkiaGpu::RemoveTarget(SkiaTarget* target)
 			WorkItem* item = items[i].get();
 			if (item == NULL || item->target != target)
 				continue;
-			if (item->delivering)
+			// P4: a snap of this target is going on as well
+			if (item->delivering || item->snapping)
 				busy = true;
 			else
 				item->target = NULL;
@@ -1667,54 +1701,116 @@ SkiaGpu::RunWork(const char** _reason)
 			inFlight = NULL;
 		}
 	} inFlight = { fTargetLock, fInFlight };
+	// 14 Dec 2026 (performance audit, P4): a snap compiles the pipelines a
+	// window's drawing needs for the first time, 100 ms on RADV and seconds
+	// on ANV. It held fLock and fTargetLock, so no window could open
+	// (NewRecorder()), close or move to another device (RemoveTarget())
+	// meanwhile. The targets are taken under fTargetLock as items first;
+	// each is snapped with only its own lock held, flagged "snapping", which
+	// RemoveTarget() waits for as it does for a delivery. fLock is let go
+	// the way the delivery and the fence wait let it go (fWaitingUnlocked).
+	// A window that snaps still waits for its own compile.
 	fTargetLock.Lock();
+	int32 targetCount = fTargets.CountItems();
+	for (int32 i = 0; i < targetCount; i++) {
+		std::unique_ptr<WorkItem> item(new(std::nothrow) WorkItem);
+		if (!item)
+			continue;
+		item->target = fTargets.ItemAt(i);
+		item->firstDraw = 0;
+		item->cookie = NULL;
+		item->read = false;
+		item->delivered = false;
+		items.push_back(std::move(item));
+	}
+	fInFlight = &items;
+	fTargetLock.Unlock();
+	bool unlockSnap = !items.empty() && fLock.CountLocks() == 1;
+	if (unlockSnap) {
+		fWaitingUnlocked = true;
+		fLock.Unlock();
+	}
 	// 7 Dec 2026 (audit 1.15): a window may draw an offscreen window's
 	// image (skia_offscreen_lock_source()). The windows are snapped first,
 	// the others after them, so what a window drew from one is in that
 	// one's recording of this run or of an earlier one; below, those are
 	// inserted before the recordings that read them.
-	int32 targetCount = fTargets.CountItems();
-	for (int32 n = 0; n < 2 * targetCount; n++) {
-		SkiaTarget* target = fTargets.ItemAt(n % targetCount);
-		if (!target->Lock())
-			continue;
-		if (target->UsesSharedImage() != (n < targetCount)) {
-			target->Unlock();
-			continue;
-		}
-		if (target->HasWork() && target->HasSurface()
-			&& !(holds && target->Held(profileStart))) {
-			std::unique_ptr<WorkItem> item(new(std::nothrow) WorkItem);
-			if (item) {
-				item->target = target;
-				bool reads = target->TakeReadsTargets();
-				item->order = target->UsesSharedImage() ? 2 : reads ? 1 : 0;
-				item->recording = target->Snap(item->damage, &item->firstDraw);
-				target->SetSnapTicket(ticket);
-				item->left = target->Left();
-				item->top = target->Top();
-				item->surface = sk_ref_sp(target->Surface());
-				BRegion surface(BRect(target->Left(), target->Top(),
-					target->Left() + target->Width() - 1,
-					target->Top() + target->Height() - 1));
-				item->damage.IntersectWith(&surface);
-				item->frame = item->damage.FrameInt();
-				item->read = false;
-				item->delivered = false;
-				item->image.SetTo(target->SharedImage());
-				item->cookie = target->PrepareDelivery();
-				items.push_back(std::move(item));
+	for (int32 pass = 0; pass < 2; pass++) {
+		for (size_t i = 0; i < items.size(); i++) {
+			WorkItem* item = items[i].get();
+			SkiaTarget* target;
+			{
+				BAutolock _(fTargetLock);
+				target = item->target;
+				if (target == NULL || item->snapped)
+					continue;
+				item->snapping = true;
 			}
+			if (target->Lock()) {
+				if (target->UsesSharedImage() == (pass == 0)
+					&& target->HasWork() && target->HasSurface()
+					&& !(holds && target->Held(profileStart))) {
+					bool reads = target->TakeReadsTargets();
+					item->order = target->UsesSharedImage() ? 2 : reads ? 1 : 0;
+					item->recording = target->Snap(item->damage,
+						&item->firstDraw);
+					target->SetSnapTicket(ticket);
+					item->left = target->Left();
+					item->top = target->Top();
+					item->surface = sk_ref_sp(target->Surface());
+					BRegion surface(BRect(target->Left(), target->Top(),
+						target->Left() + target->Width() - 1,
+						target->Top() + target->Height() - 1));
+					item->damage.IntersectWith(&surface);
+					item->frame = item->damage.FrameInt();
+					item->image.SetTo(target->SharedImage());
+					item->cookie = target->PrepareDelivery();
+					item->snapped = true;
+				}
+				target->Unlock();
+			}
+			BAutolock _(fTargetLock);
+			item->snapping = false;
 		}
-		target->Unlock();
+	}
+	if (unlockSnap) {
+		fLock.Lock();
+		fWaitingUnlocked = false;
+	}
+	fTargetLock.Lock();
+	// the targets without work, and those removed before their snap; a
+	// snapped item of a target removed since keeps going, and its surface
+	// is let go below, as after a removal during the fence wait
+	for (size_t i = items.size(); i-- > 0;) {
+		if (!items[i]->snapped)
+			items.erase(items.begin() + i);
 	}
 	std::stable_sort(items.begin(), items.end(),
 		[](const std::unique_ptr<WorkItem>& a,
 			const std::unique_ptr<WorkItem>& b) {
 			return a->order < b->order;
 		});
-	fInFlight = &items;
 	fTargetLock.Unlock();
+	// a Shutdown() or an Abandon() while the snaps went on
+	if (atomic_get(&fAbandoned) != 0) {
+		// the recorders and their surfaces stay (as below)
+		for (size_t i = 0; i < items.size(); i++)
+			(void)items[i].release();
+		atomic_set64(&fDone, ticket);
+		_ReleaseWaiters();
+		return false;
+	}
+	if (fShutDown) {
+		// Shutdown() dropped the targets' devices; the items go with the
+		// context (DestroyContext())
+		for (size_t i = 0; i < items.size(); i++)
+			sLeftovers.push_back(std::move(items[i]));
+		BAutolock _(fTargetLock);
+		items.clear();
+		atomic_set64(&fDone, ticket);
+		_ReleaseWaiters();
+		return true;
+	}
 
 	bigtime_t profileSnapped = system_time();
 	if (!items.empty()) {
@@ -2017,7 +2113,20 @@ SkiaGpu::WaitTicket(int64 ticket, bigtime_t timeout)
 		return B_ERROR;
 	if (atomic_get64(&fDone) >= ticket)
 		return B_OK;
-	sem_id sem = create_sem(0, "skia wait");
+	// 14 Dec 2026 (performance audit, P21): a semaphore of an earlier wait
+	// when there is one, instead of create_sem() and delete_sem() for every
+	// BWindow::Sync() or bitmap read. A count it kept from a run that
+	// ended after its waiter left only makes one more check of fDone, as
+	// the comment below says.
+	sem_id sem = -1;
+	fWaitLock.Lock();
+	if (!fSpareSems.empty()) {
+		sem = fSpareSems.back();
+		fSpareSems.pop_back();
+	}
+	fWaitLock.Unlock();
+	if (sem < 0)
+		sem = create_sem(0, "skia wait");
 	if (sem < 0)
 		return sem;
 	fWaitLock.Lock();
@@ -2052,8 +2161,13 @@ SkiaGpu::WaitTicket(int64 ticket, bigtime_t timeout)
 			break;
 		}
 	}
+	// P21: a few are kept; more waits at once than that are rare
+	bool keep = fSpareSems.size() < 8;
+	if (keep)
+		fSpareSems.push_back(sem);
 	fWaitLock.Unlock();
-	delete_sem(sem);
+	if (!keep)
+		delete_sem(sem);
 	if (fShutDown)
 		return B_ERROR;
 	return status;
@@ -2118,7 +2232,8 @@ SkiaGpu::Shutdown()
 			if (items[i] == NULL)
 				continue;
 			SkiaTarget* target = items[i]->target;
-			if (target != NULL && !items[i]->delivering && target->Lock()) {
+			if (target != NULL && !items[i]->delivering
+				&& !items[i]->snapping && target->Lock()) {
 				items[i]->surface.reset();
 				target->Unlock();
 			}
