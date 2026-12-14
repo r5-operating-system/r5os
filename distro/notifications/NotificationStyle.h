@@ -85,5 +85,11 @@ BBitmap*				faded_bitmap(const BBitmap* bitmap, float alpha);
 void					draw_close_cross(BView* view, BRect cross, rgb_color color,
 						float alpha);
 
+// The R5 bar of a notification's progress and of the on-screen level: a
+// \a track in \a bar and a \a fill from its left for \a progress (0 to 1),
+// in the theme's corners (at most half the bar's height).
+void					draw_level_bar(BView* view, BRect bar, float progress,
+						rgb_color track, rgb_color fill);
+
 
 #endif	// _NOTIFICATION_STYLE_H
