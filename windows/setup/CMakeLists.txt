@@ -6,8 +6,9 @@
 # MSYS2: Haiku's fs_shell and BFS are POSIX C++ that the Haiku build also
 # compiles with GCC, and they build here without changing a Haiku file.
 #
-# Step 1: r5-bfs-copy, Haiku's BFS add-on in fs_shell on Windows, two
-# volumes mounted at once, copied with attributes and compared.
+# r5-bfs-copy: Haiku's BFS add-on in fs_shell on Windows, two volumes
+# mounted at once, copied with attributes, compared and checked; the
+# target is a file or the window of a disk that is the R5 partition.
 
 cmake_minimum_required(VERSION 3.20)
 project(r5_windows_setup C CXX)
@@ -139,13 +140,16 @@ set_source_files_properties(${HAIKU}/src/build/libroot/errors.cpp
 	COMPILE_OPTIONS "-include;${HAIKU}/headers/build/BeOSBuildCompatibility.h")
 
 # The host layer: Windows API, without the forced include.
-add_library(r5_win_host STATIC bfs/win_host.cpp)
+add_library(r5_win_host STATIC bfs/win_host.cpp bfs/win_disk.cpp)
 target_include_directories(r5_win_host PRIVATE ${COMPAT}/include ${COMPAT}
 	${HAIKU}/headers/private/fs_shell)
 target_compile_definitions(r5_win_host PRIVATE _FILE_OFFSET_BITS=64)
 
-add_executable(r5-bfs-copy bfs/r5_bfs_copy.cpp)
+add_executable(r5-bfs-copy bfs/r5_bfs_copy.cpp bfs/bfs_check.cpp)
 target_include_directories(r5-bfs-copy PRIVATE ${HAIKU_INCLUDES})
+# bfs_check.cpp reads BFS's own headers (bfs.h, bfs_control.h).
+set_source_files_properties(bfs/bfs_check.cpp PROPERTIES
+	INCLUDE_DIRECTORIES ${BFS})
 target_compile_definitions(r5-bfs-copy PRIVATE ${HAIKU_DEFINES})
 target_compile_options(r5-bfs-copy PRIVATE ${HAIKU_OPTIONS})
 # fs_shell_bfs and the host layer call each other.

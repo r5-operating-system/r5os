@@ -12,12 +12,19 @@
 	included), then puts back owner, group, mode and times, and compares
 	the two volumes: every directory, file, link and attribute.
 
-	r5-bfs-copy <source> <target> <target size in MiB>
+	r5-bfs-copy <source> <target file> <size in MiB>
+	r5-bfs-copy <source> \\.\PhysicalDriveN <offset> <size>
 
 	<source> is an R5 image (the anyboot image: its BFS partition is found
-	in the MBR) or a bare BFS volume. <target> is a new file that becomes a
-	BFS volume of that size, named "R5", with a block size of 2048, as the
+	in the MBR) or a bare BFS volume. The target is a new file of that size,
+	or the partition of a disk from <offset> for <size> bytes (both whole
+	sectors); nothing outside it is read or written (win_disk.cpp). It
+	becomes a BFS volume named "R5" with a block size of 2048, as the
 	installer makes R5's partition (WorkerThread.cpp, kR5BFSParameters).
+
+	After the copy the target is unmounted and mounted again read-only;
+	the comparison and BFS's own check (bfs_check.cpp) then read what is
+	on the disk, not what is still in the block cache.
 
 	init_kernel() follows fssh.cpp's.
 */
@@ -29,6 +36,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "bfs_check.h"
 #include "command_cp.h"
 #include "driver_settings.h"
 #include "fd.h"
@@ -52,6 +60,9 @@ extern fssh_module_info* modules[];
 extern fssh_file_system_module_info gRootFileSystem;
 
 extern "C" int r5_win_create_image(const char* path, int64_t size);
+extern "C" int r5_win_set_disk_window(const char* path, int64_t start,
+	int64_t end);
+extern "C" int r5_win_disk_guard_test(const char* path);
 
 
 using namespace FSShell;
@@ -320,11 +331,13 @@ compare_attributes(const char* sourcePath, const char* targetPath,
 }
 
 
-/*!	Puts back what command_cp does not copy (owner, group, mode, times) and
-	compares one entry of the two volumes.
+/*!	With \a fix, puts back what command_cp does not copy (owner, group,
+	mode, times) on the target, which is mounted writable. Without, compares
+	one entry of the two volumes, both mounted read-only, and changes
+	nothing.
 */
 static void
-fix_and_compare(const char* sourcePath, const char* targetPath,
+walk(const char* sourcePath, const char* targetPath, bool fix,
 	Counts& counts, char* bufferA, char* bufferB)
 {
 	struct fssh_stat sourceStat;
@@ -346,11 +359,14 @@ fix_and_compare(const char* sourcePath, const char* targetPath,
 		return;
 	}
 
-	if (sourceStat.fssh_st_mode != targetStat.fssh_st_mode
+	bool statDiffers = sourceStat.fssh_st_mode != targetStat.fssh_st_mode
 		|| sourceStat.fssh_st_uid != targetStat.fssh_st_uid
 		|| sourceStat.fssh_st_gid != targetStat.fssh_st_gid
 		|| sourceStat.fssh_st_mtime != targetStat.fssh_st_mtime
-		|| sourceStat.fssh_st_crtime != targetStat.fssh_st_crtime) {
+		|| sourceStat.fssh_st_crtime != targetStat.fssh_st_crtime;
+	if (statDiffers && !fix)
+		problem(counts, targetPath, "owner, mode or times differ");
+	else if (statDiffers) {
 		fssh_status_t error = _kern_write_stat(-1, targetPath, false,
 			&sourceStat, sizeof(sourceStat), FSSH_B_STAT_MODE | FSSH_B_STAT_UID
 				| FSSH_B_STAT_GID | FSSH_B_STAT_MODIFICATION_TIME
@@ -369,7 +385,11 @@ fix_and_compare(const char* sourcePath, const char* targetPath,
 		}
 	}
 
-	compare_attributes(sourcePath, targetPath, counts, bufferA, bufferB);
+	if (!fix)
+		compare_attributes(sourcePath, targetPath, counts, bufferA, bufferB);
+
+	if (fix && !FSSH_S_ISDIR(sourceStat.fssh_st_mode))
+		return;
 
 	if (FSSH_S_ISLNK(sourceStat.fssh_st_mode)) {
 		counts.links++;
@@ -401,7 +421,8 @@ fix_and_compare(const char* sourcePath, const char* targetPath,
 		if (targetFD >= 0)
 			_kern_close(targetFD);
 	} else if (FSSH_S_ISDIR(sourceStat.fssh_st_mode)) {
-		counts.directories++;
+		if (!fix)
+			counts.directories++;
 		int dirFD = _kern_open_dir(-1, sourcePath);
 		if (dirFD < 0) {
 			problem(counts, sourcePath, "cannot open the directory");
@@ -426,7 +447,7 @@ fix_and_compare(const char* sourcePath, const char* targetPath,
 				entry->d_name);
 			snprintf(target, FSSH_B_PATH_NAME_LENGTH, "%s/%s", targetPath,
 				entry->d_name);
-			fix_and_compare(source, target, counts, bufferA, bufferB);
+			walk(source, target, fix, counts, bufferA, bufferB);
 			free(source);
 			free(target);
 		}
@@ -456,7 +477,6 @@ copy_volume(Counts& counts)
 		char source[FSSH_B_PATH_NAME_LENGTH];
 		snprintf(source, sizeof(source), "%s/%s", kSourceMount, entry->d_name);
 		printf("Copying %s\n", source);
-		fflush(stdout);
 		// -d: links are copied as links.
 		const char* argv[] = { "cp", "-r", "-d", source, kTargetMount, NULL };
 		fssh_status_t error = command_cp(5, argv);
@@ -468,9 +488,13 @@ copy_volume(Counts& counts)
 	}
 	_kern_close(dirFD);
 
-	if (result != 0)
-		return result;
+	return result;
+}
 
+
+static int
+walk_volumes(bool fix, Counts& counts)
+{
 	char* bufferA = (char*)malloc(kCopyChunk);
 	char* bufferB = (char*)malloc(kCopyChunk);
 	if (bufferA == NULL || bufferB == NULL) {
@@ -478,33 +502,87 @@ copy_volume(Counts& counts)
 		free(bufferB);
 		return 1;
 	}
-	fix_and_compare(kSourceMount, kTargetMount, counts, bufferA, bufferB);
+	walk(kSourceMount, kTargetMount, fix, counts, bufferA, bufferB);
 	free(bufferA);
 	free(bufferB);
 	return 0;
 }
 
 
+static fssh_dev_t
+mount(const char* mountPoint, const char* device, bool readOnly)
+{
+	fssh_dev_t volume = _kern_mount(mountPoint, device, "bfs",
+		readOnly ? FSSH_B_MOUNT_READ_ONLY : 0, NULL, 0);
+	if (volume < 0) {
+		fprintf(stderr, "mounting %s failed: %s\n", device,
+			fssh_strerror(volume));
+	}
+	return volume;
+}
+
+
+static bool
+check_volume(const char* mountPoint)
+{
+	BFSCheckResult check;
+	fssh_status_t error = r5_bfs_check(mountPoint, check);
+	printf("checkfs %s: %llu nodes, %llu with errors, blocks: %llu not "
+		"allocated, %llu allocated twice, %llu could be freed: %s\n",
+		mountPoint, (unsigned long long)check.nodes,
+		(unsigned long long)check.nodesWithErrors,
+		(unsigned long long)check.missing,
+		(unsigned long long)check.alreadySet,
+		(unsigned long long)check.freed, fssh_strerror(error));
+	return error == FSSH_B_OK && check.nodes > 0
+		&& check.nodesWithErrors == 0 && check.missing == 0
+		&& check.alreadySet == 0 && check.freed == 0;
+}
+
+
 int
 main(int argc, const char* const* argv)
 {
-	if (argc != 4) {
-		fprintf(stderr, "Usage: %s <source image> <target image> "
-			"<target size in MiB>\n", argv[0]);
+	setvbuf(stdout, NULL, _IONBF, 0);
+
+	bool disk = argc == 5;
+	if (argc != 4 && argc != 5) {
+		fprintf(stderr, "Usage: %s <source image> <target file> "
+			"<size in MiB>\n"
+			"       %s <source image> \\\\.\\PhysicalDriveN <offset> "
+			"<size>\n", argv[0], argv[0]);
 		return 2;
 	}
-
-	setvbuf(stdout, NULL, _IONBF, 0);
 
 	const char* source = argv[1];
 	const char* target = argv[2];
-	int64_t targetSize = atoll(argv[3]) * 1024 * 1024;
-	if (targetSize <= 0) {
-		fprintf(stderr, "bad target size\n");
+	int64_t targetStart = 0;
+	int64_t targetSize;
+	if (disk) {
+		targetStart = atoll(argv[3]);
+		targetSize = atoll(argv[4]);
+	} else
+		targetSize = atoll(argv[3]) * 1024 * 1024;
+	if (targetSize <= 0 || targetStart < 0) {
+		fprintf(stderr, "bad target offset or size\n");
 		return 2;
 	}
 
-	if (r5_win_create_image(target, targetSize) != 0) {
+	if (disk) {
+		if (r5_win_set_disk_window(target, targetStart,
+				targetStart + targetSize) != 0) {
+			fprintf(stderr, "%s is not a disk, or the window is wrong\n",
+				target);
+			return 2;
+		}
+		if (r5_win_disk_guard_test(target) != 0) {
+			fprintf(stderr, "the disk window does not hold: not writing\n");
+			return 1;
+		}
+		printf("Disk window: bytes %lld to %lld of %s; reads outside it "
+			"are refused\n", (long long)targetStart,
+			(long long)(targetStart + targetSize), target);
+	} else if (r5_win_create_image(target, targetSize) != 0) {
 		fprintf(stderr, "cannot create %s\n", target);
 		return 1;
 	}
@@ -517,6 +595,8 @@ main(int argc, const char* const* argv)
 	find_bfs_partition(source, start, end);
 	if (end > start)
 		add_file_restriction(source, start, end);
+	if (disk)
+		add_file_restriction(target, targetStart, targetStart + targetSize);
 
 	fssh_status_t error = _kern_initialize_volume("bfs", target, "R5",
 		"block_size 2048");
@@ -526,33 +606,40 @@ main(int argc, const char* const* argv)
 		return 1;
 	}
 
-	fssh_dev_t sourceDevice = _kern_mount(kSourceMount, source, "bfs",
-		FSSH_B_MOUNT_READ_ONLY, NULL, 0);
-	if (sourceDevice < 0) {
-		fprintf(stderr, "mounting %s failed: %s\n", source,
-			fssh_strerror(sourceDevice));
+	if (mount(kSourceMount, source, true) < 0
+		|| mount(kTargetMount, target, false) < 0) {
 		return 1;
 	}
+	printf("Mounted two BFS volumes: %s and %s\n", source, target);
 
-	fssh_dev_t targetDevice = _kern_mount(kTargetMount, target, "bfs", 0, NULL,
-		0);
-	if (targetDevice < 0) {
-		fprintf(stderr, "mounting %s failed: %s\n", target,
-			fssh_strerror(targetDevice));
-		return 1;
-	}
-	printf("Mounted two BFS volumes: %s (device %d) and %s (device %d)\n",
-		source, (int)sourceDevice, target, (int)targetDevice);
-
-	Counts counts;
-	int result = copy_volume(counts);
+	Counts fixCounts;
+	int result = copy_volume(fixCounts);
+	if (result == 0)
+		result = walk_volumes(true, fixCounts);
 
 	_kern_setcwd(-1, "/");
-	fssh_status_t sourceError = _kern_unmount(kSourceMount, 0);
-	fssh_status_t targetError = _kern_unmount(kTargetMount, 0);
-	if (sourceError != FSSH_B_OK || targetError != FSSH_B_OK) {
-		fprintf(stderr, "unmounting failed: %s / %s\n",
-			fssh_strerror(sourceError), fssh_strerror(targetError));
+	if (_kern_unmount(kTargetMount, 0) != FSSH_B_OK) {
+		fprintf(stderr, "unmounting %s failed\n", target);
+		return 1;
+	}
+	if (result != 0 || fixCounts.problems > 0) {
+		fprintf(stderr, "the copy failed\n");
+		return 1;
+	}
+
+	// What is on the disk now, read back.
+	if (mount(kTargetMount, target, true) < 0)
+		return 1;
+
+	Counts counts;
+	result = walk_volumes(false, counts);
+	bool sourceSound = check_volume(kSourceMount);
+	bool targetSound = check_volume(kTargetMount);
+
+	_kern_setcwd(-1, "/");
+	if (_kern_unmount(kSourceMount, 0) != FSSH_B_OK
+		|| _kern_unmount(kTargetMount, 0) != FSSH_B_OK) {
+		fprintf(stderr, "unmounting failed\n");
 		result = 1;
 	}
 
@@ -560,10 +647,12 @@ main(int argc, const char* const* argv)
 		"%lld bytes; owner/mode/times put back on %lld; differences %lld\n",
 		(long long)counts.directories, (long long)counts.files,
 		(long long)counts.links, (long long)counts.attributes,
-		(long long)counts.bytes, (long long)counts.fixed,
+		(long long)counts.bytes, (long long)fixCounts.fixed,
 		(long long)counts.problems);
 
-	if (counts.problems > 0)
+	if (counts.problems > 0 || !targetSound)
 		result = 1;
+	if (!sourceSound)
+		printf("note: the source volume itself does not check clean\n");
 	return result;
 }
