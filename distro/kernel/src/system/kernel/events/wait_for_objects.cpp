@@ -63,13 +63,56 @@ struct select_sync_pool {
 };
 
 
-struct wait_for_objects_sync : public select_sync {
-	sem_id				sem;
-	uint32				count;
-	struct select_info*	set;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+// So many select_infos live in the sync object itself; more come from the
+// heap. A poll() or select() of a few descriptors then allocates nothing.
+static const uint32 kInlineSelectInfos = 16;
 
-	virtual ~wait_for_objects_sync();
-	virtual status_t Notify(select_info* info, uint16 events);
+
+/*!	The sync object of one select()/poll()/wait_for_objects() call. It lives
+	on the caller's stack. It used to be a heap object with a semaphore of its
+	own, and creating and deleting that semaphore cost about a third of a
+	poll() of one descriptor (airos-works/haiku#227). The waiting thread now blocks directly,
+	and Notify() unblocks it.
+
+	Others can still hold references when the call is done: close() of a
+	descriptor that is being selected takes its select_infos away and notifies
+	and deselects them itself (deselect_select_infos()), and so does a dying
+	thread. The destructor waits until they have put their references, so that
+	nothing touches the object after it is gone.
+*/
+// SPDX-SnippetEnd
+struct wait_for_objects_sync : public select_sync {
+								// SPDX-SnippetBegin
+								// SPDX-SnippetCopyrightText: 2026 jmgasper
+								// SPDX-License-Identifier: MIT
+								wait_for_objects_sync();
+	virtual						~wait_for_objects_sync();
+
+			status_t			Init(uint32 count);
+			status_t			Wait(uint32 flags, bigtime_t timeout);
+
+	virtual	status_t			Notify(select_info* info, uint16 events);
+								// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+protected:
+	virtual	void				LastReferenceReleased();
+
+public:
+			struct select_info*	set;
+
+private:
+			spinlock			fLock;
+			Thread*				fWaiter;
+			bool				fNotified;
+			bool				fReleased;
+			select_info			fInlineSet[kInlineSelectInfos];
+// SPDX-SnippetEnd
 };
 
 
@@ -360,34 +403,6 @@ fd_zero(fd_set *set, int numFDs)
 }
 
 
-static status_t
-create_select_sync(int numFDs, wait_for_objects_sync*& _sync)
-{
-	wait_for_objects_sync* sync = new(nothrow) wait_for_objects_sync;
-	if (sync == NULL)
-		return B_NO_MEMORY;
-	ObjectDeleter<wait_for_objects_sync> syncDeleter(sync);
-
-	sync->set = new(nothrow) select_info[numFDs];
-	if (sync->set == NULL)
-		return B_NO_MEMORY;
-	sync->count = numFDs;
-
-	sync->sem = create_sem(0, "select");
-	if (sync->sem < 0)
-		return sync->sem;
-
-	for (int i = 0; i < numFDs; i++) {
-		sync->set[i].next = NULL;
-		sync->set[i].sync = sync;
-	}
-
-	syncDeleter.Detach();
-	_sync = sync;
-	return B_OK;
-}
-
-
 void
 acquire_select_sync(select_sync* sync)
 {
@@ -404,30 +419,177 @@ put_select_sync(select_sync* sync)
 }
 
 
-wait_for_objects_sync::~wait_for_objects_sync()
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+wait_for_objects_sync::wait_for_objects_sync()
+	:
+	set(NULL),
+	fWaiter(NULL),
+	fNotified(false),
+	fReleased(false)
 {
-	delete_sem(sem);
-	delete[] set;
+	B_INITIALIZE_SPINLOCK(&fLock);
 }
 
 
-status_t
-wait_for_objects_sync::Notify(select_info* info, uint16 events)
+// SPDX-SnippetEnd
+wait_for_objects_sync::~wait_for_objects_sync()
 {
-	if (sem < B_OK)
-		return B_BAD_VALUE;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// Put our own reference. If someone else still has one (see above), wait
+	// for it: the last one wakes us in LastReferenceReleased(). The wait is
+	// not interruptible, it is short and the object must not go away early.
+	if (ReleaseReference() != 1) {
+		Thread* thread = thread_get_current_thread();
 
-	atomic_or(&info->events, events);
+		InterruptsSpinLocker locker(fLock);
+		while (!fReleased) {
+			thread_prepare_to_block(thread, 0, THREAD_BLOCK_TYPE_OTHER,
+				"select sync");
+			fWaiter = thread;
+			locker.Unlock();
 
-	// only wake up the waiting select()/poll() call if the events
-	// match one of the selected ones
-	if (info->selected_events & events)
-		return release_sem_etc(sem, 1, B_DO_NOT_RESCHEDULE);
+			thread_block();
+				// A late Notify() can wake us as well, so check again.
+
+			locker.Lock();
+			fWaiter = NULL;
+		}
+	}
+
+	if (set != fInlineSet)
+		delete[] set;
+	// SPDX-SnippetEnd
+}
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+status_t
+wait_for_objects_sync::Init(uint32 count)
+{
+	if (count <= kInlineSelectInfos)
+		set = fInlineSet;
+	else {
+		set = new(nothrow) select_info[count];
+		if (set == NULL)
+			return B_NO_MEMORY;
+	}
+
+	for (uint32 i = 0; i < count; i++) {
+		set[i].next = NULL;
+		set[i].sync = this;
+	}
 
 	return B_OK;
 }
 
 
+/*!	Waits until Notify() is called with one of an info's selected events, as
+	acquire_sem_etc(B_CAN_INTERRUPT | flags, timeout) of the old semaphore did,
+	with the same results: B_OK when notified (even when the timeout has
+	passed or a signal is pending), B_WOULD_BLOCK for a relative timeout of 0,
+	B_TIMED_OUT, B_INTERRUPTED, and B_BAD_VALUE for both timeout flags.
+*/
+status_t
+wait_for_objects_sync::Wait(uint32 flags, bigtime_t timeout)
+{
+	if ((flags & (B_RELATIVE_TIMEOUT | B_ABSOLUTE_TIMEOUT))
+			== (B_RELATIVE_TIMEOUT | B_ABSOLUTE_TIMEOUT)) {
+		return B_BAD_VALUE;
+	}
+
+	flags |= B_CAN_INTERRUPT;
+
+	Thread* thread = thread_get_current_thread();
+
+	InterruptsSpinLocker locker(fLock);
+	if (fNotified)
+		return B_OK;
+
+	if ((flags & B_RELATIVE_TIMEOUT) != 0 && timeout <= 0)
+		return B_WOULD_BLOCK;
+	if ((flags & B_ABSOLUTE_TIMEOUT) != 0 && timeout < 0)
+		return B_TIMED_OUT;
+
+	SpinLocker schedulerLocker(thread->scheduler_lock);
+	if (thread_is_interrupted(thread, flags))
+		return B_INTERRUPTED;
+	schedulerLocker.Unlock();
+
+	// As in switch_sem_etc(): poll() and select() turn a zero timeout into
+	// "now", don't block on a timer that fires at once.
+	if ((flags & B_ABSOLUTE_TIMEOUT) != 0
+		&& timeout <= ((flags & B_TIMEOUT_REAL_TIME_BASE) != 0
+			? real_time_clock_usecs() : system_time())) {
+		return B_TIMED_OUT;
+	}
+
+	thread_prepare_to_block(thread, flags, THREAD_BLOCK_TYPE_OTHER, "select");
+	fWaiter = thread;
+	locker.Unlock();
+
+	status_t status;
+	if ((flags & (B_RELATIVE_TIMEOUT | B_ABSOLUTE_TIMEOUT)) == 0
+		|| timeout == B_INFINITE_TIMEOUT) {
+		status = thread_block();
+	} else
+		status = thread_block_with_timeout(flags, timeout);
+
+	// Once fWaiter is cleared, no Notify() can unblock this thread any more
+	// (a timed out or interrupted thread is not waiting, so an unblock in
+	// between does nothing).
+	locker.Lock();
+	fWaiter = NULL;
+
+	return status;
+}
+
+
+/*!	Can be called in interrupt context and with spinlocks held, like
+	notify_select_event().
+*/
+status_t
+wait_for_objects_sync::Notify(select_info* info, uint16 events)
+{
+	atomic_or(&info->events, events);
+
+	// only wake up the waiting select()/poll() call if the events
+	// match one of the selected ones
+	if ((info->selected_events & events) == 0)
+		return B_OK;
+
+	InterruptsSpinLocker locker(fLock);
+	fNotified = true;
+	if (fWaiter != NULL)
+		thread_unblock(fWaiter, B_OK);
+
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+void
+wait_for_objects_sync::LastReferenceReleased()
+{
+	// The object is on the stack of the thread that waits in the destructor,
+	// don't delete it. The locker is the last access to it: the destructor
+	// cannot return before it has the lock again.
+	InterruptsSpinLocker locker(fLock);
+	fReleased = true;
+	if (fWaiter != NULL)
+		thread_unblock(fWaiter, B_OK);
+}
+
+
+// SPDX-SnippetEnd
 static int
 common_select(int numFDs, fd_set *readSet, fd_set *writeSet, fd_set *errorSet,
 	bigtime_t timeout, const sigset_t *sigMask, bool kernel)
@@ -449,9 +611,12 @@ common_select(int numFDs, fd_set *readSet, fd_set *writeSet, fd_set *errorSet,
 			return B_FILE_ERROR;
 	}
 
-	// allocate sync object
-	wait_for_objects_sync* sync;
-	status = create_select_sync(numFDs, sync);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	wait_for_objects_sync sync;
+	status = sync.Init(numFDs);
+	// SPDX-SnippetEnd
 	if (status != B_OK)
 		return status;
 
@@ -460,24 +625,44 @@ common_select(int numFDs, fd_set *readSet, fd_set *writeSet, fd_set *errorSet,
 	// start selecting file descriptors
 
 	for (fd = 0; fd < numFDs; fd++) {
-		sync->set[fd].selected_events = 0;
-		sync->set[fd].events = 0;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		sync.set[fd].selected_events = 0;
+		sync.set[fd].events = 0;
+		// SPDX-SnippetEnd
 
 		if (readSet && FD_ISSET(fd, readSet)) {
-			sync->set[fd].selected_events = SELECT_FLAG(B_SELECT_READ)
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			sync.set[fd].selected_events = SELECT_FLAG(B_SELECT_READ)
 				| SELECT_FLAG(B_SELECT_DISCONNECTED) | SELECT_FLAG(B_SELECT_ERROR);
+			// SPDX-SnippetEnd
 		}
 		if (writeSet && FD_ISSET(fd, writeSet)) {
-			sync->set[fd].selected_events |= SELECT_FLAG(B_SELECT_WRITE)
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			sync.set[fd].selected_events |= SELECT_FLAG(B_SELECT_WRITE)
 				| SELECT_FLAG(B_SELECT_ERROR);
+			// SPDX-SnippetEnd
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		if (errorSet && FD_ISSET(fd, errorSet))
-			sync->set[fd].selected_events |= SELECT_FLAG(B_SELECT_ERROR);
+			sync.set[fd].selected_events |= SELECT_FLAG(B_SELECT_ERROR);
+		// SPDX-SnippetEnd
 
-		if (sync->set[fd].selected_events != 0) {
-			select_fd(fd, sync->set + fd, kernel);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		if (sync.set[fd].selected_events != 0) {
+			select_fd(fd, sync.set + fd, kernel);
 				// array position is the same as the fd for select()
 		}
+		// SPDX-SnippetEnd
 	}
 
 	// set new signal mask
@@ -492,14 +677,21 @@ common_select(int numFDs, fd_set *readSet, fd_set *writeSet, fd_set *errorSet,
 	}
 
 	// wait for something to happen
-	status = acquire_sem_etc(sync->sem, 1,
-		B_CAN_INTERRUPT | (timeout >= 0 ? B_ABSOLUTE_TIMEOUT : 0), timeout);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	status = sync.Wait(timeout >= 0 ? B_ABSOLUTE_TIMEOUT : 0, timeout);
+	// SPDX-SnippetEnd
 
 	// restore the old signal mask
 	if (sigMask != NULL && kernel)
 		sigprocmask(SIG_SETMASK, &oldSigMask, NULL);
 
-	PRINT(("common_select(): acquire_sem_etc() returned: %lx\n", status));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	PRINT(("common_select(): Wait() returned: %lx\n", status));
+	// SPDX-SnippetEnd
 
 	// deselect file descriptors
 
@@ -515,7 +707,7 @@ common_select(int numFDs, fd_set *readSet, fd_set *writeSet, fd_set *errorSet,
 		if ((readSet != NULL && FD_ISSET(fd, readSet))
 			|| (writeSet != NULL && FD_ISSET(fd, writeSet))
 			|| (errorSet != NULL && FD_ISSET(fd, errorSet))) {
-			deselect_fd(fd, sync->set + fd, kernel);
+			deselect_fd(fd, sync.set + fd, kernel);
 		}
 	}
 	// SPDX-SnippetEnd
@@ -529,7 +721,6 @@ common_select(int numFDs, fd_set *readSet, fd_set *writeSet, fd_set *errorSet,
 	if (status == B_INTERRUPTED) {
 		// We must not clear the sets in this case, as applications may
 		// rely on the contents of them.
-		put_select_sync(sync);
 		T(SelectDone(numFDs, readSet, writeSet, errorSet, status));
 		return B_INTERRUPTED;
 	}
@@ -543,28 +734,30 @@ common_select(int numFDs, fd_set *readSet, fd_set *writeSet, fd_set *errorSet,
 
 	if (status == B_OK) {
 		for (count = 0, fd = 0; fd < numFDs; fd++) {
-			if (readSet && sync->set[fd].events & (SELECT_FLAG(B_SELECT_READ)
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			if (readSet && sync.set[fd].events & (SELECT_FLAG(B_SELECT_READ)
 					| SELECT_FLAG(B_SELECT_DISCONNECTED) | SELECT_FLAG(B_SELECT_ERROR))) {
 				FD_SET(fd, readSet);
 				count++;
 			}
 			if (writeSet
-				&& sync->set[fd].events & (SELECT_FLAG(B_SELECT_WRITE)
+				&& sync.set[fd].events & (SELECT_FLAG(B_SELECT_WRITE)
 					| SELECT_FLAG(B_SELECT_ERROR))) {
 				FD_SET(fd, writeSet);
 				count++;
 			}
 			if (errorSet
-				&& sync->set[fd].events & SELECT_FLAG(B_SELECT_ERROR)) {
+				&& sync.set[fd].events & SELECT_FLAG(B_SELECT_ERROR)) {
 				FD_SET(fd, errorSet);
 				count++;
 			}
+			// SPDX-SnippetEnd
 		}
 	}
 
 	// B_TIMED_OUT and B_WOULD_BLOCK are supposed to return 0
-
-	put_select_sync(sync);
 
 	T(SelectDone(numFDs, readSet, writeSet, errorSet, status));
 
@@ -576,9 +769,12 @@ static int
 common_poll(struct pollfd *fds, nfds_t numFDs, bigtime_t timeout,
 	const sigset_t *sigMask, bool kernel)
 {
-	// allocate sync object
-	wait_for_objects_sync* sync;
-	status_t status = create_select_sync(numFDs, sync);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	wait_for_objects_sync sync;
+	status_t status = sync.Init(numFDs);
+	// SPDX-SnippetEnd
 	if (status != B_OK)
 		return status;
 
@@ -591,20 +787,28 @@ common_poll(struct pollfd *fds, nfds_t numFDs, bigtime_t timeout,
 		int fd = fds[i].fd;
 
 		// initialize events masks
-		sync->set[i].selected_events = fds[i].events | SELECT_OUTPUT_ONLY_FLAGS;
-		sync->set[i].events = 0;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		sync.set[i].selected_events = fds[i].events | SELECT_OUTPUT_ONLY_FLAGS;
+		sync.set[i].events = 0;
+		// SPDX-SnippetEnd
 		fds[i].revents = 0;
 
-		if (fd >= 0 && select_fd(fd, sync->set + i, kernel) != B_OK) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		if (fd >= 0 && select_fd(fd, sync.set + i, kernel) != B_OK) {
 			// If the FD returned events as well as an error, ignore the error.
-			if (sync->set[i].events != 0)
+			if (sync.set[i].events != 0)
 				continue;
 
-			sync->set[i].events = POLLNVAL;
+			sync.set[i].events = POLLNVAL;
 			fds[i].revents = POLLNVAL;
 				// indicates that the FD doesn't need to be deselected
 			invalid = true;
 		}
+		// SPDX-SnippetEnd
 	}
 
 	// set new signal mask
@@ -618,10 +822,12 @@ common_poll(struct pollfd *fds, nfds_t numFDs, bigtime_t timeout,
 		}
 	}
 
-	if (!invalid) {
-		status = acquire_sem_etc(sync->sem, 1,
-			B_CAN_INTERRUPT | (timeout >= 0 ? B_ABSOLUTE_TIMEOUT : 0), timeout);
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (!invalid)
+		status = sync.Wait(timeout >= 0 ? B_ABSOLUTE_TIMEOUT : 0, timeout);
+	// SPDX-SnippetEnd
 
 	// restore the old signal mask
 	if (sigMask != NULL && kernel)
@@ -630,8 +836,12 @@ common_poll(struct pollfd *fds, nfds_t numFDs, bigtime_t timeout,
 	// deselect file descriptors
 
 	for (uint32 i = 0; i < numFDs; i++) {
-		if (fds[i].fd >= 0 && (sync->set[i].events & POLLNVAL) == 0)
-			deselect_fd(fds[i].fd, sync->set + i, kernel);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		if (fds[i].fd >= 0 && (sync.set[i].events & POLLNVAL) == 0)
+			deselect_fd(fds[i].fd, sync.set + i, kernel);
+		// SPDX-SnippetEnd
 	}
 
 	// collect the events that have happened in the meantime
@@ -644,7 +854,12 @@ common_poll(struct pollfd *fds, nfds_t numFDs, bigtime_t timeout,
 					continue;
 
 				// POLLxxx flags and B_SELECT_xxx flags are compatible
-				fds[i].revents = (fds[i].events | SELECT_OUTPUT_ONLY_FLAGS) & sync->set[i].events;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 jmgasper
+				// SPDX-License-Identifier: MIT
+				fds[i].revents = (fds[i].events | SELECT_OUTPUT_ONLY_FLAGS)
+					& sync.set[i].events;
+				// SPDX-SnippetEnd
 				if (fds[i].revents != 0)
 					count++;
 			}
@@ -656,8 +871,6 @@ common_poll(struct pollfd *fds, nfds_t numFDs, bigtime_t timeout,
 			// B_TIMED_OUT, and B_WOULD_BLOCK
 			break;
 	}
-
-	put_select_sync(sync);
 
 	T(PollDone(fds, numFDs, count));
 
@@ -671,9 +884,12 @@ common_wait_for_objects(object_wait_info* infos, int numInfos, uint32 flags,
 {
 	status_t status = B_OK;
 
-	// allocate sync object
-	wait_for_objects_sync* sync;
-	status = create_select_sync(numInfos, sync);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	wait_for_objects_sync sync;
+	status = sync.Init(numInfos);
+	// SPDX-SnippetEnd
 	if (status != B_OK)
 		return status;
 
@@ -686,32 +902,46 @@ common_wait_for_objects(object_wait_info* infos, int numInfos, uint32 flags,
 
 		// initialize events masks
 		infos[i].events |= SELECT_OUTPUT_ONLY_FLAGS;
-		sync->set[i].selected_events = infos[i].events;
-		sync->set[i].events = 0;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		sync.set[i].selected_events = infos[i].events;
+		sync.set[i].events = 0;
+		// SPDX-SnippetEnd
 
-		if (select_object(type, object, sync->set + i, kernel) != B_OK) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		if (select_object(type, object, sync.set + i, kernel) != B_OK) {
 			// If the object returned events as well as an error, ignore the error.
-			if (sync->set[i].events != 0)
+			if (sync.set[i].events != 0)
 				continue;
 
-			sync->set[i].events = B_EVENT_INVALID;
+			sync.set[i].events = B_EVENT_INVALID;
 			infos[i].events = B_EVENT_INVALID;
 				// indicates that the object doesn't need to be deselected
 			invalid = true;
 		}
+		// SPDX-SnippetEnd
 	}
 
-	if (!invalid) {
-		status = acquire_sem_etc(sync->sem, 1, B_CAN_INTERRUPT | flags,
-			timeout);
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (!invalid)
+		status = sync.Wait(flags, timeout);
+	// SPDX-SnippetEnd
 
 	// deselect objects
 
 	for (int i = 0; i < numInfos; i++) {
 		uint16 type = infos[i].type;
-		if ((sync->set[i].events & B_EVENT_INVALID) == 0)
-			deselect_object(type, infos[i].object, sync->set + i, kernel);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		if ((sync.set[i].events & B_EVENT_INVALID) == 0)
+			deselect_object(type, infos[i].object, sync.set + i, kernel);
+		// SPDX-SnippetEnd
 	}
 
 	// collect the events that have happened in the meantime
@@ -719,7 +949,11 @@ common_wait_for_objects(object_wait_info* infos, int numInfos, uint32 flags,
 	ssize_t count = 0;
 	if (status == B_OK) {
 		for (int i = 0; i < numInfos; i++) {
-			infos[i].events &= sync->set[i].events;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			infos[i].events &= sync.set[i].events;
+			// SPDX-SnippetEnd
 			if (infos[i].events != 0)
 				count++;
 		}
@@ -729,8 +963,6 @@ common_wait_for_objects(object_wait_info* infos, int numInfos, uint32 flags,
 		for (int i = 0; i < numInfos; i++)
 			infos[i].events = 0;
 	}
-
-	put_select_sync(sync);
 
 	return count;
 }
@@ -791,9 +1023,12 @@ find_select_sync_pool_entry(select_sync_pool *pool, selectsync *sync)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 static status_t
 add_select_sync_pool_entry(select_sync_pool *pool, selectsync *sync,
-	uint8 event)
+	uint16 events)
 {
 	// check, whether the entry does already exist
 	select_sync_pool_entry *entry = find_select_sync_pool_entry(pool, sync);
@@ -808,15 +1043,25 @@ add_select_sync_pool_entry(select_sync_pool *pool, selectsync *sync,
 		pool->entries.Add(entry);
 	}
 
-	entry->events |= SELECT_FLAG(event);
+	entry->events |= events;
 
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	Adds all of \a events (SELECT_FLAG()s) for \a sync at once. A select()
+	hook that takes several events in one call (fd_ops::fd_select_events)
+	looks the entry up once, where the per-event hooks did so (and took
+	their lock) once per event: at least three times per descriptor and
+	poll() (airos-works/haiku#227).
+*/
 status_t
-add_select_sync_pool_entry(select_sync_pool **_pool, selectsync *sync,
-	uint8 event)
+add_select_sync_pool_events(select_sync_pool** _pool, selectsync* sync,
+	uint16 events)
 {
 	// create the pool, if necessary
 	select_sync_pool *pool = *_pool;
@@ -829,7 +1074,7 @@ add_select_sync_pool_entry(select_sync_pool **_pool, selectsync *sync,
 	}
 
 	// add the entry
-	status_t error = add_select_sync_pool_entry(pool, sync, event);
+	status_t error = add_select_sync_pool_entry(pool, sync, events);
 
 	// cleanup
 	if (pool->entries.IsEmpty()) {
@@ -839,24 +1084,39 @@ add_select_sync_pool_entry(select_sync_pool **_pool, selectsync *sync,
 
 	return error;
 }
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 status_t
-remove_select_sync_pool_entry(select_sync_pool **_pool, selectsync *sync,
+add_select_sync_pool_entry(select_sync_pool** _pool, selectsync* sync,
 	uint8 event)
+{
+	return add_select_sync_pool_events(_pool, sync, SELECT_FLAG(event));
+}
+
+
+/*!	Removes all of \a events (SELECT_FLAG()s) of \a sync at once, see
+	add_select_sync_pool_events().
+*/
+status_t
+remove_select_sync_pool_events(select_sync_pool** _pool, selectsync* sync,
+	uint16 events)
 {
 	select_sync_pool *pool = *_pool;
 	if (!pool)
 		return B_ENTRY_NOT_FOUND;
 
-	// clear the event flag of the concerned entries
+	// clear the event flags of the concerned entries
 	bool found = false;
 	for (SelectSyncPoolEntryList::Iterator it = pool->entries.GetIterator();
 		 it.HasNext();) {
 		select_sync_pool_entry *entry = it.Next();
 		if (entry->sync == sync) {
 			found = true;
-			entry->events &= ~SELECT_FLAG(event);
+			entry->events &= ~events;
 
 			// remove the entry, if no longer needed
 			if (entry->events == 0) {
@@ -877,6 +1137,15 @@ remove_select_sync_pool_entry(select_sync_pool **_pool, selectsync *sync,
 
 	return B_OK;
 }
+
+
+status_t
+remove_select_sync_pool_entry(select_sync_pool** _pool, selectsync* sync,
+	uint8 event)
+{
+	return remove_select_sync_pool_events(_pool, sync, SELECT_FLAG(event));
+}
+// SPDX-SnippetEnd
 
 
 void
