@@ -13,6 +13,12 @@
 #include <HttpRequest.h>
 
 #include <arpa/inet.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 wainohito
+// SPDX-License-Identifier: MIT
+#include <errno.h>
+#include <limits.h>
+// SPDX-SnippetEnd
 #include <stdio.h>
 
 #include <cstdlib>
@@ -416,7 +422,11 @@ BHttpRequest::_ProtocolLoop()
 		if (fUrl.HasPort())
 			port = fUrl.Port();
 
-		if (fContext->UseProxy()) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+		// SPDX-License-Identifier: MIT
+		if (fContext->UseProxy() && !fSSL) {
+		// SPDX-SnippetEnd
 			host = fContext->GetProxyHost();
 			port = fContext->GetProxyPort();
 		}
@@ -765,7 +775,22 @@ BHttpRequest::_MakeRequest()
 								chunkHeader.Length() - semiColonIndex);
 						}
 
-						chunkSize = strtol(chunkHeader.String(), NULL, 16);
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 wainohito
+						// SPDX-License-Identifier: MIT
+						// The size must be a hex number that leaves room
+						// for the closing CR+LF.
+						char* end = NULL;
+						errno = 0;
+						long size = strtol(chunkHeader.String(), &end, 16);
+						if (errno != 0 || end == chunkHeader.String()
+							|| size < 0 || size > (long)(SSIZE_MAX - 2)) {
+							readError = B_BAD_DATA;
+							break;
+						}
+
+						chunkSize = size;
+						// SPDX-SnippetEnd
 						if (chunkSize == 0)
 							fRequestStatus = kRequestContentReceived;
 
