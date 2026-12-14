@@ -1,0 +1,117 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+#
+# Build Godot for R5 from godot-r5 (github.com/r5-operating-system/godot-r5)
+# at the commit pinned in distro/godot/godot-r5.ref. docs/design/GODOT.md
+# has the plan; distro/godot/BUILD.md says how to run this.
+#
+# The export template, template_debug: headless (step G0) and with a
+# window drawn with Vulkan (step G1).
+#
+# GODOT_SRC   R5's Godot build directory (default /home/nickr/r5os/godot-build):
+#             the checkout, SCons and the output stay there.
+# HAIKU       the Haiku tree whose cross compiler and R5 libraries are used
+#             (default /home/nickr/r5os/haiku). This script does not write it.
+# GODOT_R5_DIR  a godot-r5 checkout to build instead of the pinned commit
+#             (to try a change before it is pinned).
+# GODOT_TARGET  template_debug (default), template_release or editor.
+# GODOT_JOBS  parallel jobs (default: the number of CPUs).
+set -eu
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+GODOT_SRC="${GODOT_SRC:-/home/nickr/r5os/godot-build}"
+HAIKU="${HAIKU:-/home/nickr/r5os/haiku}"
+GODOT_TARGET="${GODOT_TARGET:-template_debug}"
+GODOT_JOBS="${GODOT_JOBS:-$(nproc)}"
+# shellcheck source=/dev/null
+. "$ROOT/distro/godot/godot-r5.ref"
+
+CROSS="$HAIKU/generated.x86_64/cross-tools-x86_64"
+LIBS="$HAIKU/generated.x86_64/objects/haiku/x86_64/release"
+for need in "$CROSS/bin/x86_64-unknown-haiku-g++" "$CROSS/sysroot" "$LIBS"; do
+	if [ ! -e "$need" ]; then
+		echo "missing: $need (build the Haiku tree first)" >&2
+		exit 1
+	fi
+done
+R5STORAGE="$(find "$LIBS" -name libr5storage.so -print -quit)"
+if [ -z "$R5STORAGE" ]; then
+	echo "libr5storage.so not found under $LIBS (build the image first)" >&2
+	exit 1
+fi
+
+mkdir -p "$GODOT_SRC"
+if [ -n "${GODOT_R5_DIR:-}" ]; then
+	SRC="$GODOT_R5_DIR"
+	echo "godot-r5: $SRC (not the pinned commit)"
+else
+	SRC="$GODOT_SRC/godot-r5"
+	if [ ! -d "$SRC/.git" ]; then
+		rm -rf "$SRC"
+		git init -q "$SRC"
+		git -C "$SRC" remote add origin "$GODOT_R5_URL"
+	fi
+	if [ "$(git -C "$SRC" rev-parse -q --verify HEAD 2>/dev/null || true)" != "$GODOT_R5_COMMIT" ]; then
+		git -C "$SRC" fetch -q --depth 1 origin "$GODOT_R5_COMMIT"
+		git -C "$SRC" -c advice.detachedHead=false checkout -q --force FETCH_HEAD
+	fi
+	if [ "$(git -C "$SRC" rev-parse HEAD)" != "$GODOT_R5_COMMIT" ]; then
+		echo "godot-r5 is not at $GODOT_R5_COMMIT" >&2
+		exit 1
+	fi
+	echo "godot-r5: $GODOT_R5_COMMIT"
+fi
+
+# R5's Vulkan window extension (VK_RFIVE_view_surface) next to Godot's
+# bundled Vulkan headers: vulkan_r5.h includes "vulkan_core.h" from its own
+# folder, as in the other R5 builds (distro/sdl3/build-sdl3.sh,
+# distro/apps/pebble3d/build-wavepebble3d.sh).
+cp "$ROOT/distro/vulkan/include/vulkan/vulkan_r5.h" "$SRC/thirdparty/vulkan/include/vulkan/vulkan_r5.h"
+
+# SCons 4.4 or newer and Python 3.10 or newer (Godot's SConstruct). A
+# private virtual environment, so the system's Python stays as it is.
+# When python3-venv (ensurepip) is missing and cannot be installed, make the
+# environment without pip and use the pip of the user's own site.
+VENV="$GODOT_SRC/venv"
+if [ ! -x "$VENV/bin/scons" ]; then
+	if [ ! -x "$VENV/bin/python" ]; then
+		if ! python3 -m venv "$VENV" 2>/dev/null; then
+			rm -rf "$VENV"
+			echo "python3 -m venv failed; making it without pip"
+			python3 -m venv --without-pip --system-site-packages "$VENV"
+		fi
+	fi
+	if [ -x "$VENV/bin/pip" ]; then
+		"$VENV/bin/pip" install -q "scons>=4.4"
+	else
+		"$VENV/bin/python" -m pip install -q "scons>=4.4"
+	fi
+fi
+"$VENV/bin/scons" --version | grep -m1 "SCons:" || true
+
+# disable_path_overrides=no: the test template runs a project folder with
+# --path and --script (by default a template only runs its own pack).
+# module_raycast_enabled=no: Embree does not know Haiku (platform/r5/README.md).
+cd "$SRC"
+"$VENV/bin/scons" -j"$GODOT_JOBS" \
+	platform=r5 arch=x86_64 target="$GODOT_TARGET" \
+	r5_cross_tools="$CROSS" \
+	r5_lib_path="$(dirname "$R5STORAGE")" \
+	r5_include_path="$ROOT/distro/storage" \
+	disable_path_overrides=no \
+	module_raycast_enabled=no \
+	2>&1 | tee "$GODOT_SRC/build-$GODOT_TARGET.log"
+status=${PIPESTATUS[0]}
+if [ "$status" != 0 ]; then
+	echo "scons failed ($status); log: $GODOT_SRC/build-$GODOT_TARGET.log" >&2
+	exit "$status"
+fi
+
+OUT="$GODOT_SRC/out"
+mkdir -p "$OUT"
+cp "$SRC/bin/godot.r5.$GODOT_TARGET.x86_64" "$OUT/"
+cp "$SRC/LICENSE.txt" "$SRC/COPYRIGHT.txt" "$OUT/"
+rm -rf "$OUT/g0" "$OUT/g1"
+cp -r "$ROOT/distro/godot/test/g0" "$ROOT/distro/godot/test/g1" "$OUT/"
+echo "built: $OUT/godot.r5.$GODOT_TARGET.x86_64"
