@@ -25,6 +25,8 @@ struct PartitionInfo {
 	char		driveLetter;		// 0 without one
 	std::string	gptType;			// "{...}", lower case
 	std::string	path;				// the WMI object path
+	std::string	guid;				// "{...}", the partition's own GUID
+	std::vector<std::string> accessPaths;	// "\\?\Volume{...}\", "C:\"
 };
 
 
@@ -33,6 +35,7 @@ struct DiskInfo {
 	uint64_t	size;
 	uint16_t	partitionStyle;		// 1 MBR, 2 GPT
 	uint16_t	busType;			// 7 USB
+	uint32_t	logicalSectorSize;
 	std::string	path;
 };
 
