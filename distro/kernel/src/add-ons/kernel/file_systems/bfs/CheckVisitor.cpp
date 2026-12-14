@@ -417,6 +417,16 @@ CheckVisitor::VisitInode(Inode* inode, const char* treeName)
 
 				if (errorsFound) {
 					Control().errors |= BFS_INVALID_BPLUSTREE;
+					// SPDX-SnippetBegin
+					// SPDX-License-Identifier: MIT
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// An invalid index is rebuilt as a whole (below), as
+					// before; its entries are not compared with the files.
+					index_check* brokenCheck = treeName != NULL
+						? _FindIndexCheck(treeName) : NULL;
+					if (inode->IsIndex() && brokenCheck != NULL)
+						brokenCheck->broken = true;
+					// SPDX-SnippetEnd
 					if (inode->IsIndex() && treeName != NULL && repairErrors) {
 						// We completely rebuild corrupt indices
 						// SPDX-SnippetBegin
@@ -431,31 +441,22 @@ CheckVisitor::VisitInode(Inode* inode, const char* treeName)
 						// SPDX-SnippetEnd
 					}
 				}
-
-				// SPDX-SnippetBegin
-				// SPDX-License-Identifier: MIT
-				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-				// The entries of a valid index are compared with the files;
-				// an invalid one is rebuilt as a whole (above), as before.
-				if (inode->IsIndex() && treeName != NULL) {
-					index_check* check = _FindIndexCheck(treeName);
-					if (check != NULL && errorsFound)
-						check->broken = true;
-					else if (check != NULL && status == B_OK) {
-						bool again = true;
-						for (int32 round = 0; again && round < 16; round++) {
-							status = _CheckIndexEntries(check, inode, &again);
-							if (status != B_OK)
-								return status;
-						}
-					}
-				}
-				// SPDX-SnippetEnd
 			}
 
 			// SPDX-SnippetBegin
 			// SPDX-License-Identifier: MIT
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// The entries of a valid index are compared with the files.
+			if (inode->IsIndex() && treeName != NULL && status == B_OK) {
+				index_check* check = _FindIndexCheck(treeName);
+				bool again = check != NULL && !check->broken;
+				for (int32 round = 0; again && round < 16; round++) {
+					status = _CheckIndexEntries(check, inode, &again);
+					if (status != B_OK)
+						return status;
+				}
+			}
+
 			if (inode->IsRegularNode() && !inode->IsDeleted()) {
 				status = _CheckIndexMembership(inode);
 				if (status != B_OK)
