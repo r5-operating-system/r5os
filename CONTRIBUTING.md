@@ -176,6 +176,26 @@ pull request page). They take seconds and catch what is easy to miss by hand:
   sits between `SPDX-SnippetBegin` and `SPDX-SnippetEnd`. When you copy a file
   from `haiku/` into `distro/`, only the lines that differ from the Haiku file
   count. Comments and blank lines don't.
+- **A snippet wraps whole statements.** An `SPDX-SnippetBegin` or
+  `SPDX-SnippetEnd` line you add or move in C or C++ sits between whole
+  statements, declarations or `#if` blocks, not inside a function call's
+  arguments, an initializer list, a condition or between an `if` and its body.
+- **Haiku style on your C and C++ lines.** In R5's and Haiku's C and C++
+  under `distro/`, the lines you add pass Haiku's own style checker
+  (`scripts/haiku-checkstyle`, a copy of Haiku's `src/tools/checkstyle`) and
+  are indented with tabs. Someone else's code (Mesa, libdrm, Skia,
+  wpa_supplicant, NTFS-3G, anything under `third_party`) keeps its own style.
+  `.editorconfig` sets tabs for your editor.
+- **Short commit subjects.** At most 72 characters; merge commits don't count.
+- **Code from another project names its source and licence.** A commit that
+  takes code from RenkuOS, air/OS, another fork or a Linux reference has both
+  `Ported-from:` (project, file, commit) and `Ported-from-license:` (SPDX
+  licence) as trailers, next to the SPDX snippet and the
+  `THIRD_PARTY_NOTICES.md` entry. One without the other fails.
+- **The pull request says how it was tested.** The description has a section
+  headed "How this was tested" (a heading or a bold line). Editing the
+  description runs the checks again. Locally, without `PR_BODY`, this check is
+  skipped.
 - **Nothing changes under `haiku/`.**
 - **Line endings stay as they were.** A file rewritten from CRLF to LF (or back)
   fails, and so do trailing spaces and other `git diff --check` errors in your
