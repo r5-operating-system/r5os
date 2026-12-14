@@ -104,6 +104,12 @@ struct hda_controller {
 
 	hda_stream*		streams[HDA_MAX_STREAMS];
 	sem_id			buffer_ready_sem;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+	spinlock		interrupt_lock;
+		// guards streams[] against the interrupt handler
+// SPDX-SnippetEnd
 
 	uint8 Read8(uint32 reg)
 	{
