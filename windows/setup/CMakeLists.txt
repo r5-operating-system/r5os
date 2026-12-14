@@ -171,15 +171,16 @@ target_link_libraries(r5-bfs-copy PRIVATE r5_installcore
 # r5-room: Windows shrinks its own volume and makes R5's partition and the
 # recovery partition through the Storage Management API (WMI), with the
 # installer's layout from distro/installcore; and takes it back.
-add_executable(r5-room storage/r5_room.cpp storage/StorageSession.cpp)
-target_include_directories(r5-room PRIVATE storage
-	${CMAKE_CURRENT_SOURCE_DIR}/../../distro/installcore)
+add_executable(r5-room storage/r5_room.cpp storage/StorageSession.cpp
+	storage/RoomSpace.cpp)
+target_include_directories(r5-room PRIVATE storage ${INSTALLCORE})
 target_compile_options(r5-room PRIVATE -Wall)
 target_link_libraries(r5-room PRIVATE ole32 oleaut32 wbemuuid -static)
 
 # r5-start: R5's loader on the EFI system partition and the firmware's
 # start entry, with the installer's bytes (distro/installcore/R5EfiBoot.h).
-add_executable(r5-start boot/r5_start.cpp storage/StorageSession.cpp)
+add_executable(r5-start boot/r5_start.cpp boot/Firmware.cpp
+	storage/StorageSession.cpp storage/RoomSpace.cpp)
 target_include_directories(r5-start PRIVATE storage ${INSTALLCORE})
 target_compile_options(r5-start PRIVATE -Wall)
 target_link_libraries(r5-start PRIVATE r5_installcore ole32 oleaut32 wbemuuid
@@ -191,3 +192,13 @@ add_executable(r5-locale locale/r5_locale.cpp)
 target_include_directories(r5-locale PRIVATE ${INSTALLCORE})
 target_compile_options(r5-locale PRIVATE -Wall)
 target_link_libraries(r5-locale PRIVATE r5_installcore -static)
+
+# r5-check: the checks before anything is written (UEFI, the disk, BitLocker,
+# Secure Boot, Fast Startup, health, room, power, a pending update); only
+# reads.
+add_executable(r5-check check/r5_check.cpp boot/Firmware.cpp
+	storage/StorageSession.cpp storage/RoomSpace.cpp)
+target_include_directories(r5-check PRIVATE storage boot ${INSTALLCORE})
+target_compile_options(r5-check PRIVATE -Wall)
+target_link_libraries(r5-check PRIVATE r5_installcore ole32 oleaut32 wbemuuid
+	advapi32 -static)

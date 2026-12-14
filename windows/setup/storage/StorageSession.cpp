@@ -14,6 +14,8 @@
 
 
 static const wchar_t* kNamespace = L"ROOT\\Microsoft\\Windows\\Storage";
+const wchar_t* const StorageSession::kEncryptionNamespace
+	= L"ROOT\\CIMV2\\Security\\MicrosoftVolumeEncryption";
 
 
 static std::string
@@ -209,7 +211,7 @@ put_bool(IWbemClassObject* object, const wchar_t* name, bool flag)
 // #pragma mark -
 
 
-StorageSession::StorageSession()
+StorageSession::StorageSession(const wchar_t* space)
 	:
 	fInitStatus(-1),
 	fComInitialized(false),
@@ -239,12 +241,12 @@ StorageSession::StorageSession()
 		return;
 	}
 
-	BSTR space = SysAllocString(kNamespace);
-	result = fLocator->ConnectServer(space, NULL, NULL, NULL, 0, NULL, NULL,
-		&fServices);
-	SysFreeString(space);
+	BSTR spaceName = SysAllocString(space != NULL ? space : kNamespace);
+	result = fLocator->ConnectServer(spaceName, NULL, NULL, NULL, 0, NULL,
+		NULL, &fServices);
+	SysFreeString(spaceName);
 	if (FAILED(result)) {
-		fInitStatus = _SetError("ConnectServer(Storage)", result);
+		fInitStatus = _SetError("ConnectServer", result);
 		return;
 	}
 
@@ -322,7 +324,80 @@ StorageSession::GetDisk(uint32_t number, DiskInfo& disk)
 	disk.partitionStyle = (uint16_t)get_uint32(objects[0], L"PartitionStyle");
 	disk.busType = (uint16_t)get_uint32(objects[0], L"BusType");
 	disk.logicalSectorSize = get_uint32(objects[0], L"LogicalSectorSize");
+	disk.healthStatus = (uint16_t)get_uint32(objects[0], L"HealthStatus");
 	disk.path = get_string(objects[0], L"__PATH");
+	release_all(objects);
+	return 0;
+}
+
+
+int
+StorageSession::ScanVolume(char driveLetter, uint32_t& _output)
+{
+	std::vector<IWbemClassObject*> objects;
+	int status = _Query(L"SELECT * FROM MSFT_Volume", objects);
+	if (status != 0)
+		return status;
+	std::string path;
+	for (size_t i = 0; i < objects.size(); i++) {
+		if ((char)get_uint32(objects[i], L"DriveLetter") == driveLetter) {
+			path = get_string(objects[i], L"__PATH");
+			break;
+		}
+	}
+	release_all(objects);
+	if (path.empty()) {
+		fLastError = "no volume has that letter";
+		return -1;
+	}
+
+	IWbemClassObject* in = NULL;
+	status = _MethodParams(L"MSFT_Volume", L"Repair", &in);
+	if (status != 0)
+		return status;
+	put_bool(in, L"Scan", true);
+	IWbemClassObject* out = NULL;
+	status = _ExecMethod(path, L"MSFT_Volume", L"Repair", in, &out);
+	in->Release();
+	if (status == 0)
+		_output = out != NULL ? get_uint32(out, L"Output") : 0;
+	if (out != NULL)
+		out->Release();
+	return status;
+}
+
+
+int
+StorageSession::GetEncryptableVolumes(std::vector<EncryptableVolume>& volumes)
+{
+	std::vector<IWbemClassObject*> objects;
+	int status = _Query(L"SELECT * FROM Win32_EncryptableVolume", objects);
+	if (status != 0)
+		return status;
+	volumes.clear();
+	for (size_t i = 0; i < objects.size(); i++) {
+		EncryptableVolume volume;
+		volume.deviceID = get_string(objects[i], L"DeviceID");
+		volume.driveLetter = get_string(objects[i], L"DriveLetter");
+		volume.protectionStatus = get_uint32(objects[i],
+			L"ProtectionStatus");
+		volume.conversionStatus = 0;
+		volume.encryptionPercentage = 0;
+		IWbemClassObject* out = NULL;
+		if (_ExecMethod(get_string(objects[i], L"__PATH"),
+				L"Win32_EncryptableVolume", L"GetConversionStatus", NULL,
+				&out) == 0 && out != NULL) {
+			volume.conversionStatus = get_uint32(out, L"ConversionStatus");
+			volume.encryptionPercentage = get_uint32(out,
+				L"EncryptionPercentage");
+		} else {
+			// Not known: counted as encrypting, so the check stops.
+			volume.conversionStatus = 2;
+		}
+		if (out != NULL)
+			out->Release();
+		volumes.push_back(volume);
+	}
 	release_all(objects);
 	return 0;
 }

@@ -37,10 +37,12 @@
 #include <winioctl.h>
 
 #include "R5EfiBoot.h"
+#include "Firmware.h"
+#include "RoomSpace.h"
 #include "StorageSession.h"
 
 
-static const wchar_t* kGlobalGuid = L"{8BE4DF61-93CA-11D2-AA0D-00E098032B8C}";
+static const wchar_t* kGlobalGuid = R5_EFI_GLOBAL_GUID_W;
 static const DWORD kBootVariableAttributes = 0x7;
 	// non-volatile, boot service, runtime
 
@@ -239,27 +241,6 @@ public:
 private:
 	std::string	fFolder;
 };
-
-
-/*!	SE_SYSTEM_ENVIRONMENT_NAME: administrators have it, off by default. */
-static bool
-enable_firmware_privilege()
-{
-	HANDLE token;
-	if (!OpenProcessToken(GetCurrentProcess(),
-			TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token)) {
-		return false;
-	}
-	TOKEN_PRIVILEGES privileges;
-	privileges.PrivilegeCount = 1;
-	privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
-	bool ok = LookupPrivilegeValueW(NULL, L"SeSystemEnvironmentPrivilege",
-			&privileges.Privileges[0].Luid)
-		&& AdjustTokenPrivileges(token, FALSE, &privileges, 0, NULL, NULL)
-		&& GetLastError() == ERROR_SUCCESS;
-	CloseHandle(token);
-	return ok;
-}
 
 
 // #pragma mark - the loader from the image
@@ -509,41 +490,12 @@ struct Esp {
 static int
 find_esp(StorageSession& storage, char letter, Esp& esp)
 {
-	PartitionInfo windows;
-	if (storage.FindPartition(letter, windows) != 0
-		|| storage.GetDisk(windows.diskNumber, esp.disk) != 0) {
-		fprintf(stderr, "%s\n", storage.LastError().c_str());
+	std::string error;
+	if (r5_find_esp(storage, letter, esp.disk, esp.partition, esp.volume,
+			error) != 0) {
+		fprintf(stderr, "%s\n", error.c_str());
 		return 1;
 	}
-	std::vector<PartitionInfo> partitions;
-	if (storage.GetPartitions(esp.disk.number, partitions) != 0) {
-		fprintf(stderr, "%s\n", storage.LastError().c_str());
-		return 1;
-	}
-	int found = 0;
-	for (size_t i = 0; i < partitions.size(); i++) {
-		if (partitions[i].gptType == R5_ESP_PARTITION_GUID_STRING) {
-			esp.partition = partitions[i];
-			found++;
-		}
-	}
-	if (found != 1) {
-		fprintf(stderr, "the disk of %c: has %d EFI system partitions, not "
-			"one\n", letter, found);
-		return 1;
-	}
-	for (size_t i = 0; i < esp.partition.accessPaths.size(); i++) {
-		if (esp.partition.accessPaths[i].compare(0, 11, "\\\\?\\Volume{")
-				== 0) {
-			esp.volume = esp.partition.accessPaths[i];
-		}
-	}
-	if (esp.volume.empty()) {
-		fprintf(stderr, "the EFI system partition has no volume path\n");
-		return 1;
-	}
-	if (esp.volume[esp.volume.size() - 1] != '\\')
-		esp.volume += '\\';
 	printf("EFI system partition: disk %u, partition %u at %llu, %s\n",
 		esp.disk.number, esp.partition.partitionNumber,
 		(unsigned long long)esp.partition.offset, esp.volume.c_str());
@@ -757,7 +709,7 @@ write_entry(StorageSession& storage, char letter, const char* journalPath,
 		fprintf(stderr, "the loader is not written yet (no journal)\n");
 		return 1;
 	}
-	if (variables.InFirmware() && !enable_firmware_privilege()) {
+	if (variables.InFirmware() && !r5_firmware_enable_privilege()) {
 		fprintf(stderr, "the firmware's variables cannot be written by this "
 			"program (no privilege)\n");
 		return 1;
@@ -919,7 +871,7 @@ undo(const char* journalPath, Variables& variables)
 	}
 	int result = 0;
 	if (journal.entryWritten) {
-		if (variables.InFirmware() && !enable_firmware_privilege()) {
+		if (variables.InFirmware() && !r5_firmware_enable_privilege()) {
 			fprintf(stderr, "no privilege for the firmware's variables\n");
 			return 1;
 		}
@@ -990,7 +942,7 @@ undo(const char* journalPath, Variables& variables)
 static int
 show_firmware()
 {
-	if (!enable_firmware_privilege())
+	if (!r5_firmware_enable_privilege())
 		printf("no privilege for the firmware's variables\n");
 	Variables variables(NULL);
 	R5Bytes order;
