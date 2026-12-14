@@ -277,8 +277,6 @@ WindowHWInterface::SetBuffer(WindowBuffer* buffer, int32 left, int32 top)
 					buffer->Width(), buffer->Height()), true);
 			}
 			if (back.IsSet() && buffer != oldBuffer) {
-				memcpy(back->Bits(), buffer->Bits(),
-					(size_t)buffer->BytesPerRow() * buffer->Height());
 				WindowBackBuffer* oldBack = fBack.Get();
 				int32 overlapLeft = max_c(left, oldLeft);
 				int32 overlapTop = max_c(top, oldTop);
@@ -288,15 +286,39 @@ WindowHWInterface::SetBuffer(WindowBuffer* buffer, int32 left, int32 top)
 				int32 overlapBottom = oldBack == NULL ? overlapTop - 1
 					: min_c(top + (int32)buffer->Height(),
 						oldTop + (int32)oldBack->Height()) - 1;
-				for (int32 y = overlapTop; y <= overlapBottom
-						&& overlapLeft <= overlapRight; y++) {
-					memcpy((uint8*)back->Bits()
-							+ (size_t)(y - top) * back->BytesPerRow()
-							+ (size_t)(overlapLeft - left) * 4,
+				// 14 Dec 2026 (performance audit P20): each pixel is copied
+				// once, from the new buffer or, where both overlap, from the
+				// old back buffer; before, the whole new buffer was copied
+				// and the overlap a second time over it
+				bool overlaps = overlapLeft <= overlapRight
+					&& overlapTop <= overlapBottom;
+				int32 width = (int32)buffer->Width();
+				for (int32 y = 0; y < (int32)buffer->Height(); y++) {
+					uint8* to = (uint8*)back->Bits()
+						+ (size_t)y * back->BytesPerRow();
+					const uint8* from = (const uint8*)buffer->Bits()
+						+ (size_t)y * buffer->BytesPerRow();
+					int32 screenY = top + y;
+					if (!overlaps || screenY < overlapTop
+						|| screenY > overlapBottom) {
+						memcpy(to, from, (size_t)width * 4);
+						continue;
+					}
+					int32 first = overlapLeft - left;
+					int32 last = overlapRight - left;
+					if (first > 0)
+						memcpy(to, from, (size_t)first * 4);
+					memcpy(to + (size_t)first * 4,
 						(const uint8*)oldBack->Bits()
-							+ (size_t)(y - oldTop) * oldBack->BytesPerRow()
+							+ (size_t)(screenY - oldTop)
+								* oldBack->BytesPerRow()
 							+ (size_t)(overlapLeft - oldLeft) * 4,
-						(size_t)(overlapRight - overlapLeft + 1) * 4);
+						(size_t)(last - first + 1) * 4);
+					if (last + 1 < width) {
+						memcpy(to + (size_t)(last + 1) * 4,
+							from + (size_t)(last + 1) * 4,
+							(size_t)(width - last - 1) * 4);
+					}
 				}
 			}
 			// the compositor copied the old buffer's pixels into this one
