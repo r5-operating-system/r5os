@@ -176,7 +176,23 @@ The same steps, limited to the journal, are the undo of section 5. An R5 that th
 
 SmartScreen: since 2024 EV certificates no longer skip the warning; reputation grows per file and publisher with downloads, for OV, EV and Artifact Signing alike (Microsoft Learn, "SmartScreen reputation"). The first releases of R5 Setup may still show the warning for a while with any certificate. The download page says so in one line, with how to continue ("More info", then "Run anyway").
 
-Not verified: whether the Foundation accepts R5 and how long that takes; the current price and the countries of Artifact Signing; how fast reputation grows for a signed file with few downloads.
+What the Foundation asks (signpath.org/terms, read 14 Dec 2026), and where R5 Setup stands:
+
+| Condition (their words, short) | R5 Setup |
+|---|---|
+| "OSI-approved Open Source license without commercial dual-licensing" | MIT, with Monocypher and XZ Embedded (permissive); no dual licence |
+| No "proprietary, non open-source component" | None |
+| "actively maintained" | Yes |
+| "already be released in the form that should be signed" | **Not yet.** The first versions go out unsigned, as a pre-release for testers; R5 applies after that |
+| "a certain verifiable reputation" for executable programs | Not defined by number. A public repository with releases, a website and users count; an unknown first program may be refused |
+| "Announce system changes", "Provide uninstallation" | Sections 7 and 9: every change is listed before Install, uninstall in Installed apps |
+| Built from source "in a verifiable way"; "Every release needs manual approval" | GitHub Actions build; the owner (or a person named by the owner) approves each signing request in SignPath |
+| MFA for everyone with signing rights, on SignPath and GitHub | To set up before applying |
+| A "Code signing policy" page with "Free code signing provided by SignPath.io, certificate by SignPath Foundation" | A page on the website, and the line in R5 Setup's About |
+
+Acceptance is their decision ("no obligation to accept your project", no appeal). Raw disk writers and OS installers are not excluded by name. SignPath publishes no review time; projects report from about one week to six weeks, and one withdrew after more than a month without news ([sysmanage.org](https://sysmanage.org/SignPath/), [zenn.dev](https://zenn.dev/shm_7ec/articles/signpath-oss-code-signing?locale=en), [aloneguid.uk](https://www.aloneguid.uk/posts/2026/11/withdrawing-from-signpath-foundation), [amd/gaia#732](https://github.com/amd/gaia/issues/732)). Plan: apply as soon as a tester pre-release of R5 Setup exists, and never let a release of R5 wait for it. If they refuse, Artifact Signing is the fallback, which is a new choice for the owner (the publisher name).
+
+Not verified: the free plan's limits (signing requests per month), the application form's questions (the apply page did not load its form), the current price and the countries of Artifact Signing, and how fast reputation grows for a signed file with few downloads.
 
 Sources: [signpath.org](https://signpath.org/), [signpath.org/terms](https://signpath.org/terms), [SignPath for open source](https://about.signpath.io/product/open-source), [Artifact Signing pricing](https://azure.microsoft.com/en-us/pricing/details/artifact-signing/), [Artifact Signing quickstart](https://learn.microsoft.com/azure/artifact-signing/quickstart), [SmartScreen reputation](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation), [DigiCert: EV-signed applications showing SmartScreen warnings](https://knowledge.digicert.com/alerts/ev-signed-application-showing-microsoft-defender-smartscreen-warnings).
 
