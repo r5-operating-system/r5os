@@ -815,6 +815,12 @@ usb_disk_inquiry(device_lun* lun)
 	status_t result = B_ERROR;
 	err_act action = err_act_ok;
 	for (uint32 tries = 0; tries < 3; tries++) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 David Beckman
+		// SPDX-License-Identifier: MIT
+		// a failed try leaves dataLength at the bytes received
+		dataLength = sizeof(scsi_inquiry_6_parameter);
+		// SPDX-SnippetEnd
 		result = usb_disk_operation(lun, commandBlock, 6, &parameter,
 			&dataLength, true, &action);
 		if (result == B_OK || (action != err_act_retry
@@ -894,13 +900,22 @@ usb_disk_update_capacity_16(device_lun* lun)
 	// on the device or the device only clears the unit atention for capacity
 	// reads.
 	for (int32 i = 0; i < 5; i++) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 David Beckman
+		// SPDX-License-Identifier: MIT
+		// a failed try leaves dataLength at the bytes received
+		dataLength = sizeof(scsi_read_capacity_16_parameter);
 		result = usb_disk_operation(lun, commandBlock, 16, &parameter,
 			&dataLength, true, &action);
 
+		// The sense table has "medium may have changed" (28/00) as
+		// err_act_fail, so retry that unit attention explicitly.
 		if (result == B_OK || (action != err_act_retry
-				&& action != err_act_many_retries)) {
+				&& action != err_act_many_retries
+				&& result != B_DEV_MEDIA_CHANGED)) {
 			break;
 		}
+		// SPDX-SnippetEnd
 	}
 
 	if (result != B_OK) {
@@ -941,13 +956,22 @@ usb_disk_update_capacity(device_lun* lun)
 	// on the device or the device only clears the unit atention for capacity
 	// reads.
 	for (int32 i = 0; i < 5; i++) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 David Beckman
+		// SPDX-License-Identifier: MIT
+		// a failed try leaves dataLength at the bytes received
+		dataLength = sizeof(scsi_read_capacity_10_parameter);
 		result = usb_disk_operation(lun, commandBlock, 10, &parameter,
 			&dataLength, true, &action);
 
+		// The sense table has "medium may have changed" (28/00) as
+		// err_act_fail, so retry that unit attention explicitly.
 		if (result == B_OK || (action != err_act_retry
-				&& action != err_act_many_retries)) {
+				&& action != err_act_many_retries
+				&& result != B_DEV_MEDIA_CHANGED)) {
 			break;
 		}
+		// SPDX-SnippetEnd
 
 		// It's best to wait a little for the device to settle before retrying.
 		if (lun->device->is_ufi
@@ -1888,13 +1912,69 @@ usb_disk_do_io(void* cookie, IOOperation* operation)
 
 	size_t length = operation->Length();
 	const uint64 blockPosition = operation->Offset() / lun->block_size;
-	const size_t blockCount = length / lun->block_size;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 wainohito
+	// SPDX-License-Identifier: MIT
+	size_t blockCount = length / lun->block_size;
+
+	// Nothing above us checks the size of the raw device. Transfer only the
+	// blocks the medium has, so that a request crossing its end becomes a
+	// short transfer instead of a command the device refuses as a whole.
+	// Only while block_count describes the medium in the drive: with no
+	// medium it is 0, and after a change it is the old medium's until the
+	// capacity is read again. A unit attention that is not a media change
+	// sets media_present again without reading the capacity, so a block_count
+	// of 0 is not trusted either. Those requests go to the device as before,
+	// and fail with B_DEV_NO_MEDIA or the device's answer.
+	const bool knownSize = lun->media_present && !lun->media_changed
+		&& lun->block_count > 0;
+	if (knownSize) {
+		if (blockPosition >= lun->block_count)
+			blockCount = 0;
+		else if (blockCount > lun->block_count - blockPosition)
+			blockCount = lun->block_count - blockPosition;
+	}
+
+	if (knownSize && blockCount == 0) {
+		// At or past the end: a read finds nothing there, a write can't be
+		// done (devfs answers the same for a partition).
+		const status_t status = operation->IsWrite() ? B_BAD_VALUE : B_OK;
+		lun->io_scheduler->OperationCompleted(operation, status, 0);
+		return status;
+	}
+
+	// The data stage must not be longer than the command asks for: cut the
+	// vectors at the new length, and restore them afterwards.
+	int32 lastVec = -1;
+	phys_size_t lastVecSize = 0;
+	if (blockCount * lun->block_size < length) {
+		length = blockCount * lun->block_size;
+		phys_size_t covered = 0;
+		for (uint32 i = 0; i < data.vec_count; i++) {
+			if (covered + data.phys_vecs[i].size >= length) {
+				lastVec = i;
+				lastVecSize = data.phys_vecs[i].size;
+				data.phys_vecs[i].size = length - covered;
+				data.vec_count = i + 1;
+				break;
+			}
+			covered += data.phys_vecs[i].size;
+		}
+	}
+	// SPDX-SnippetEnd
 
 	status_t status;
 	if (operation->IsWrite())
 		status = usb_disk_block_write(lun, blockPosition, blockCount, data, &length);
 	else
 		status = usb_disk_block_read(lun, blockPosition, blockCount, data, &length);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 wainohito
+	// SPDX-License-Identifier: MIT
+	if (lastVec >= 0)
+		data.phys_vecs[lastVec].size = lastVecSize;
+	// SPDX-SnippetEnd
 
 	lun->io_scheduler->OperationCompleted(operation, status, length);
 	return status;
