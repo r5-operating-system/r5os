@@ -1399,10 +1399,22 @@ EHCI::SubmitIsochronous(Transfer *transfer)
 				itd->token[i]);
 			dataLength -= length;
 			offset += length;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 atomozero
+			// SPDX-License-Identifier: MIT
+			if (offset > 0xfff && pg < 6) {
+				// The packet runs into the next page, and the controller
+				// continues it at the next page pointer. That holds for the
+				// transfer's last packet as well: leaving its pointer unset
+				// sent the end of that packet to physical address 0, over
+				// whatever the kernel keeps there.
+				itd->buffer_phy[pg + 1]
+					= (currentPhy + B_PAGE_SIZE) & 0xfffff000;
+			}
+			// SPDX-SnippetEnd
 			if (dataLength > 0 && offset > 0xfff) {
 				offset -= B_PAGE_SIZE;
 				currentPhy += B_PAGE_SIZE;
-				itd->buffer_phy[pg + 1] = currentPhy & 0xfffff000;
 				pg++;
 			}
 			if (dataLength <= 0)
@@ -2268,6 +2280,16 @@ EHCI::FinishTransfers()
 					transfer->transfer->AdvanceByFragment(actualLength);
 					if (transfer->transfer->FragmentLength() > 0) {
 						FreeDescriptorChain(transfer->data_descriptor);
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 atomozero
+						// SPDX-License-Identifier: MIT
+						// Should filling in the next fragment fail, the queue
+						// head must not point to the chain just freed: it is
+						// freed with the queue head.
+						transfer->queue_head->element_log
+							= transfer->queue_head->stray_log;
+						transfer->data_descriptor = NULL;
+						// SPDX-SnippetEnd
 						status_t result = FillQueueWithData(
 							transfer->transfer,
 							transfer->queue_head,
@@ -2319,29 +2341,48 @@ EHCI::CleanupThread(void *data)
 void
 EHCI::Cleanup()
 {
-	ehci_qh *lastFreeListHead = NULL;
-
 	while (!fStopThreads) {
 		if (acquire_sem(fCleanupSem) != B_OK)
 			continue;
 
-		ehci_qh *freeListHead = fFreeListHead;
-		if (freeListHead == lastFreeListHead)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 atomozero
+		// SPDX-License-Identifier: MIT
+		// Take the whole list. The last head of the previous round used to
+		// mark where the freed part began, but that queue head is freed
+		// memory: once a new queue head is allocated at the same address and
+		// unlinked in turn, the walk stopped there and lost everything
+		// unlinked before it.
+		ehci_qh* freeList = NULL;
+		if (Lock()) {
+			freeList = fFreeListHead;
+			fFreeListHead = NULL;
+			Unlock();
+		}
+		if (freeList == NULL)
 			continue;
 
 		// set the doorbell and wait for the host controller to notify us
 		WriteOpReg(EHCI_USBCMD, ReadOpReg(EHCI_USBCMD) | EHCI_USBCMD_INTONAAD);
-		if (acquire_sem(fAsyncAdvanceSem) != B_OK)
+		if (acquire_sem(fAsyncAdvanceSem) != B_OK) {
+			// the controller may still use them: put them back
+			ehci_qh* last = freeList;
+			while (last->next_log != NULL)
+				last = last->next_log;
+			if (Lock()) {
+				last->next_log = fFreeListHead;
+				fFreeListHead = freeList;
+				Unlock();
+			}
 			continue;
-
-		ehci_qh *current = freeListHead;
-		while (current != lastFreeListHead) {
-			ehci_qh *next = current->next_log;
-			FreeQueueHead(current);
-			current = next;
 		}
 
-		lastFreeListHead = freeListHead;
+		while (freeList != NULL) {
+			ehci_qh* next = freeList->next_log;
+			FreeQueueHead(freeList);
+			freeList = next;
+		}
+		// SPDX-SnippetEnd
 	}
 }
 
@@ -2629,7 +2670,15 @@ EHCI::FreeQueueHead(ehci_qh *queueHead)
 	if (!queueHead)
 		return;
 
-	FreeDescriptorChain(queueHead->element_log);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 atomozero
+	// SPDX-License-Identifier: MIT
+	// Until a transfer is filled in, and when filling it in failed, the
+	// element is the stray descriptor itself: freeing it as a chain too would
+	// free it twice.
+	if (queueHead->element_log != queueHead->stray_log)
+		FreeDescriptorChain(queueHead->element_log);
+	// SPDX-SnippetEnd
 	FreeDescriptor(queueHead->stray_log);
 	fStack->FreeChunk(queueHead, (phys_addr_t)queueHead->this_phy,
 		sizeof(ehci_qh));
@@ -2781,6 +2830,11 @@ EHCI::FillQueueWithRequest(Transfer *transfer, ehci_qh *queueHead,
 			if (prepareKernelAccess) {
 				result = transfer->PrepareKernelAccess();
 				if (result != B_OK) {
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 atomozero
+					// SPDX-License-Identifier: MIT
+					FreeDescriptorChain(dataDescriptor);
+					// SPDX-SnippetEnd
 					FreeDescriptor(setupDescriptor);
 					FreeDescriptor(statusDescriptor);
 					return result;

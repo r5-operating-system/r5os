@@ -69,6 +69,8 @@ SECTIONS = {
     "USB audio and MIDI behavior from RenkuOS": ["RenkuOS", "Haiku"],
     "Desktop font and text fixes from RenkuOS": ["RenkuOS", "Haiku"],
     "ActivityMonitor temperatures from RenkuOS": ["RenkuOS", "Haiku"],
+    "Driver, storage, network and virtio fixes from RenkuOS": ["RenkuOS",
+        "Haiku"],
     "PCI segments": ["Haiku", "R5 Operating System"],
     "PCI bridges the firmware left without bus numbers": [
         "air/OS", "Haiku", "R5 Operating System"],
@@ -101,6 +103,7 @@ SECTIONS = {
     "PDFium (in the PDF translator)": ["PDFium", "HarfBuzz"],
     "Realtek card readers (OpenBSD rtsx)": ["Card readers"],
     "NTFS file system (ntfs-3g)": ["NTFS"],
+    "GNU coreutils": ["GNU coreutils"],
     "ntfsresize (installer)": ["NTFS"],
     "AMD Display Core (libr5display_amd.so)": ["AMD Display Core"],
     "Writan and the Document Kit": ["HarfBuzz", "ICU", "pugixml", "miniz",
