@@ -651,12 +651,12 @@ usb_disk_send_diagnostic(device_lun* lun)
 		TRACE("Send Diagnostic failed: %s\n", strerror(result));
 
 	return result;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 /*!	The block size a READ CAPACITY reply means, or 0 when it cannot be used.
 	Everything after it divides by the block size and sizes buffers with it,
 	and it is whatever the device (a card reader's firmware, a damaged stick)
@@ -677,8 +677,8 @@ usb_disk_block_size(uint32 reported)
 	}
 
 	return reported;
-// SPDX-SnippetEnd
 }
+// SPDX-SnippetEnd
 
 
 status_t
@@ -946,12 +946,12 @@ usb_disk_update_capacity_16(device_lun* lun)
 		if (result == B_OK || (action != err_act_retry
 				&& action != err_act_many_retries)) {
 			break;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	// A reply that ends before the block size leaves the rest of the
 	// parameter as it was on the stack; one with a block size nothing can be
 	// done with is no better.
@@ -964,9 +964,9 @@ usb_disk_update_capacity_16(device_lun* lun)
 				B_BENDIAN_TO_HOST_INT32(parameter.logical_block_length));
 			if (blockSize == 0)
 				result = B_BAD_DATA;
-	// SPDX-SnippetEnd
 		}
 	}
+	// SPDX-SnippetEnd
 
 	if (result != B_OK) {
 		TRACE_ALWAYS("failed to update capacity: %s\n", strerror(result));
@@ -2029,8 +2029,8 @@ usb_disk_io(void* cookie, io_request* request)
 	if (status != B_OK) {
 		request->SetStatusAndNotify(status);
 		return status;
-	// SPDX-SnippetEnd
 	}
+	// SPDX-SnippetEnd
 
 	return lun->io_scheduler->ScheduleRequest(request);
 }

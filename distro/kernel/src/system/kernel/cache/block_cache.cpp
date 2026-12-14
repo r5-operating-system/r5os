@@ -1300,11 +1300,7 @@ cached_block::CanBeWritten() const
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
 BlockWriter::BlockWriter(block_cache* cache, size_t max, bool copyData)
-// SPDX-SnippetEnd
 	:
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	fCache(cache),
 	fBlocks(fBuffer),
 	fCount(0),
@@ -1315,9 +1311,9 @@ BlockWriter::BlockWriter(block_cache* cache, size_t max, bool copyData)
 	fCopies(NULL),
 	fStatus(B_OK),
 	fDeletedTransaction(false)
-	// SPDX-SnippetEnd
 {
 }
+// SPDX-SnippetEnd
 
 
 BlockWriter::~BlockWriter()
@@ -1435,7 +1431,6 @@ BlockWriter::Write(cache_transaction* transaction, bool canUnlock)
 	bigtime_t start = system_time();
 
 	for (uint32 i = 0; i < fCount;) {
-	// SPDX-SnippetEnd
 		uint32 blocks = 1;
 		for (; (i + blocks) < fCount && blocks < IOV_MAX; blocks++) {
 			const uint32 j = i + blocks;
@@ -1443,9 +1438,6 @@ BlockWriter::Write(cache_transaction* transaction, bool canUnlock)
 				break;
 		}
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 jmgasper
-		// SPDX-License-Identifier: MIT
 		status_t status = _WriteBlocks(i, blocks);
 
 		// Each run of blocks is done as soon as it is on the disk: a
@@ -1454,7 +1446,6 @@ BlockWriter::Write(cache_transaction* transaction, bool canUnlock)
 		// the file system holds its journal (airos-works/haiku#221).
 		if (canUnlock)
 			rw_lock_write_lock(&fCache->lock);
-		// SPDX-SnippetEnd
 
 		if (status != B_OK) {
 			// propagate to global error handling
@@ -1464,9 +1455,6 @@ BlockWriter::Write(cache_transaction* transaction, bool canUnlock)
 			for (uint32 j = i; j < (i + blocks); j++) {
 				_UnmarkWriting(fBlocks[j]);
 					// This block will not be marked clean
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 jmgasper
-		// SPDX-License-Identifier: MIT
 			}
 		} else {
 			for (uint32 j = i; j < (i + blocks); j++)
@@ -1485,8 +1473,8 @@ BlockWriter::Write(cache_transaction* transaction, bool canUnlock)
 			rw_lock_write_unlock(&fCache->lock);
 
 		i += blocks;
-		// SPDX-SnippetEnd
 	}
+	// SPDX-SnippetEnd
 
 	bigtime_t finish = system_time();
 
@@ -1570,7 +1558,6 @@ BlockWriter::_WriteBlocks(uint32 first, uint32 count)
 {
 	const size_t blockSize = fCache->block_size;
 	cached_block** blocks = fBlocks + first;
-// SPDX-SnippetEnd
 
 	BStackOrHeapArray<iovec, 8> vecs(count);
 	for (uint32 i = 0; i < count; i++) {
@@ -1583,12 +1570,8 @@ BlockWriter::_WriteBlocks(uint32 first, uint32 count)
 		TB(Write(fCache, block));
 		TB2(BlockData(fCache, block, "before write"));
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 jmgasper
-		// SPDX-License-Identifier: MIT
 		vecs[i].iov_base = fCopies != NULL && fCopies[first + i] != NULL
 			? fCopies[first + i] : _Data(block);
-		// SPDX-SnippetEnd
 		vecs[i].iov_len = blockSize;
 	}
 
@@ -1607,6 +1590,7 @@ BlockWriter::_WriteBlocks(uint32 first, uint32 count)
 
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -1649,18 +1633,11 @@ BlockWriter::_BlockDone(cached_block* block,
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	if (_Data(block) == block->current_data && block->transaction == NULL) {
 		// (a block written from a copy may have been changed since)
-	// SPDX-SnippetEnd
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		unmark_block_dirty(fCache, block);
-		// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	}
 	// SPDX-SnippetEnd
 
@@ -2616,8 +2593,8 @@ get_writable_cached_block(block_cache* cache, off_t blockNumber,
 	// write could finish with changes that are not in a log yet.
 	if (block->busy_writing
 		&& (transactionID == -1 || !block->busy_writing_copy))
-	// SPDX-SnippetEnd
 		wait_for_busy_writing_block(cache, block);
+	// SPDX-SnippetEnd
 
 	block->discard = false;
 
