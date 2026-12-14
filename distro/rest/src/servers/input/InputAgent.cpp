@@ -62,6 +62,7 @@
 #include "CommandActuators.h"
 #include "InputServerTypes.h"
 #include "KeyInfos.h"
+#include "R5DefaultShortcuts.h"
 #include "ScreenSaverSettings.h"
 #include "ShortcutsFilterConstants.h"
 
@@ -92,6 +93,7 @@ private:
 			void				_Register();
 			void				_LoadShortcuts();
 			void				_DeleteShortcuts();
+			void				_LoadDefaultShortcuts();
 			void				_HandleInputMethodEvent(BMessage* event);
 			void				_HandleShortcut(BMessage* event);
 			void				_StartScreenSaver();
@@ -276,6 +278,33 @@ InputAgentApp::_DeleteShortcuts()
 }
 
 
+/*!	The shortcuts of a person without shortcuts_settings
+	(R5DefaultShortcuts.h): the volume, brightness and microphone keys, with
+	no modifier pressed, as the Shortcuts preferences would write them.
+*/
+void
+InputAgentApp::_LoadDefaultShortcuts()
+{
+	const uint32 modifiers = B_SHIFT_KEY | B_CONTROL_KEY | B_OPTION_KEY
+		| B_COMMAND_KEY;
+	for (int32 i = 0; i < kR5DefaultShortcutCount; i++) {
+		CommandActuator* actuator
+			= CreateCommandActuator(kR5DefaultShortcuts[i].command);
+		if (actuator == NULL)
+			continue;
+		BitFieldTester* tester = new(std::nothrow) HasBitsFieldTester(0,
+			modifiers);
+		if (tester == NULL) {
+			delete actuator;
+			continue;
+		}
+		Shortcut shortcut = { (int32)kR5DefaultShortcuts[i].key, tester,
+			actuator };
+		fShortcuts.push_back(shortcut);
+	}
+}
+
+
 /*!	Reads the person's shortcuts, as KeyCommandMap did in input_server
 	(FILE_UPDATED), but in this program, as the person.
 */
@@ -291,6 +320,11 @@ InputAgentApp::_LoadShortcuts()
 		return;
 
 	BFile file(fSettingsPath.Path(), B_READ_ONLY);
+	if (file.InitCheck() == B_ENTRY_NOT_FOUND) {
+		// Nobody made the file yet: the keys of the keyboard still work.
+		_LoadDefaultShortcuts();
+		return;
+	}
 	BMessage settings;
 	if (file.InitCheck() != B_OK || settings.Unflatten(&file) != B_OK)
 		return;

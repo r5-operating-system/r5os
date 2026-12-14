@@ -123,6 +123,14 @@ Location: `distro/media/src/add-ons/kernel/drivers/audio/hda/hda_controller.cpp`
 
 The files are Haiku's (MIT; `EmbeddedController.cpp` keeps its BSD-2-Clause header from FreeBSD). Copyright the authors named in each file; the headers stay. The changes come from air/OS (airos-works/haiku), MIT, marked in SPDX snippets with their author and named with `Ported-from:` in the R5 commits: by jmgasper `d0ed6cc`, `7222a91`, `fb2ba14`, `a5531e1`, `7a15e7f`, `3dabe93`, `9eae2a2`, `6a7ef03`, `f2bfc0d`, and the HD Audio `interrupt_lock` from `61b7642d`; by Roman Zaiev `dd691dc` (HD Audio); by Akakor `0383f73` and by Kevin Adams `3e9a7af` (pch_i2c). The snippets are MIT. `scripts/apply-kernel-bugs.py`, `apply-media.py` and `apply-rest-native.py` copy the files.
 
+### Laptop keys and the on-screen level from air/OS
+
+Location: `distro/kernel/src/add-ons/kernel/drivers/display/acpi_video/acpi_video.cpp`; `distro/rest/src/servers/osd/` (`OSDServer.cpp`, `OSDServer.h`, `LevelWindow.cpp`, `LevelWindow.h`, `osd_server.rdef`) and `distro/rest/headers/private/osd/OnScreenDisplay.h`; the brightness steps in `distro/rest/src/bin/screenmode/screenmode.cpp` and the volume level in `distro/rest/src/bin/setvolume.cpp`.
+
+`acpi_video` and `osd_server` are air/OS programs (airos-works/haiku), copyright 2026 Haiku, Inc., MIT, written by jmgasper: `acpi_video.cpp` from commit `fb3d9aa`, the rest from `a4ddc481` (the air/OS tree as R5 read it). Their headers stay. `screenmode.cpp` and `setvolume.cpp` are Haiku's (MIT, the authors named in each file); the air/OS lines are in SPDX snippets marked `2026 jmgasper`. R5's changes (the key queue in `r5_hotkeys.h`, the level view and its icons, the keyboard light and microphone kinds, the R5 look) are copyright 2026 R5 Operating System Contributors, MIT. The R5 commits name the air/OS commits with `Ported-from:`. `scripts/apply-kernel-bugs.py`, `apply-rest-native.py` and `apply-osd.py` copy the files.
+
+The volume icons are drawn from Haiku's Speaker icon (`distro/rest/src/servers/osd/icons/haiku-speaker.svg`, MIT, the Haiku project) by `scripts/generate-level-icons.py`.
+
 ### Fault signal
 
 Location: `distro/kernel/src/system/kernel/signal.cpp`, `distro/kernel/headers/private/kernel/ksignal.h`, and the page-fault call in `distro/kernel/src/system/kernel/vm/vm.cpp`.
