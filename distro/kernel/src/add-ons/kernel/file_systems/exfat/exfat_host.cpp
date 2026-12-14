@@ -24,6 +24,7 @@ struct image {
 	int		writes_left;
 };
 
+
 static status_t
 image_read(void* cookie, uint64 block, void* buffer, uint32 blocks)
 {
@@ -43,6 +44,7 @@ image_read(void* cookie, uint64 block, void* buffer, uint32 blocks)
 	}
 	return B_OK;
 }
+
 
 static status_t
 image_write(void* cookie, uint64 block, const void* buffer, uint32 blocks)
@@ -68,6 +70,7 @@ image_write(void* cookie, uint64 block, const void* buffer, uint32 blocks)
 	return B_OK;
 }
 
+
 static status_t
 image_flush(void* cookie, uint64 block, uint32 blocks)
 {
@@ -78,6 +81,7 @@ image_flush(void* cookie, uint64 block, uint32 blocks)
 		return B_IO_ERROR;
 	return B_OK;
 }
+
 
 static exfat_time
 now_time(void)
@@ -90,12 +94,14 @@ now_time(void)
 	return time;
 }
 
+
 static int
 fail(const char* what, status_t status)
 {
 	fprintf(stderr, "fail: %s (%d)\n", what, status);
 	return 1;
 }
+
 
 static int
 run(const char* path, bool large)
@@ -484,6 +490,7 @@ run(const char* path, bool large)
 	return 0;
 }
 
+
 static int
 cut_power(const char* path)
 {
@@ -548,6 +555,7 @@ cut_power(const char* path)
 	return 0;
 }
 
+
 static uint16
 seed_name_hash(const char* ascii)
 {
@@ -562,6 +570,7 @@ seed_name_hash(const char* ascii)
 	return hash;
 }
 
+
 static uint16
 seed_entry_checksum(const uint8* bytes, uint32 entries)
 {
@@ -574,6 +583,7 @@ seed_entry_checksum(const uint8* bytes, uint32 entries)
 	}
 	return sum;
 }
+
 
 static int
 seed(const char* path)
@@ -703,6 +713,7 @@ seed(const char* path)
 	return 0;
 }
 
+
 static int
 expect_mark(exfat_store* store, exfat_disk* disk, exfat_node* root,
 	const char* name, unsigned char mark, uint64 length)
@@ -736,6 +747,7 @@ expect_mark(exfat_store* store, exfat_disk* disk, exfat_node* root,
 		printf("%s is contiguous\n", name);
 	return 0;
 }
+
 
 static int
 pull(const char* path)
@@ -793,6 +805,7 @@ pull(const char* path)
 		printf("pull %s\n", path);
 	return result;
 }
+
 
 static int
 test_bitmap_next_free_edge(void)
@@ -872,6 +885,7 @@ test_bitmap_next_free_edge(void)
 	free(mem);
 	return result;
 }
+
 
 static int
 test_unknown_critical_secondary(void)
@@ -1001,6 +1015,7 @@ test_unknown_critical_secondary(void)
 	free(mem);
 	return 0;
 }
+
 
 int
 main(int argc, char** argv)
