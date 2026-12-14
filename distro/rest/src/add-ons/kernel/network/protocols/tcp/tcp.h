@@ -193,6 +193,39 @@ operator==(tcp_sequence a, tcp_sequence b)
 #define TCP_MAX_RETRANSMIT_TIMEOUT		60000000	// 60 secs
 // New value for timeout in case of lost SYN (RFC 6298)
 #define TCP_SYN_RETRANSMIT_TIMEOUT 		1000000		// 1 sec
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+// How many times a SYN-ACK is retransmitted before the half-open connection
+// is given up on. A bound is needed where one is not for the SYN: nothing is
+// waiting on a passive connection that has not been accepted yet, so there is
+// no userland timeout to end it and the endpoint would retransmit for as long
+// as the listener lived. _Retransmit() holds the timeout at
+// TCP_SYN_RETRANSMIT_TIMEOUT for the first four attempts and doubles it after
+// that, so eight of them go out at 1, 2, 3, 4, 5, 7, 11 and 19 seconds and the
+// connection is given up at 35. For comparison, Linux's tcp_synack_retries
+// default of 5 backs off from the first attempt: its last retransmission is
+// at 31 seconds and it gives up at 63.
+#define TCP_MAX_SYN_ACKNOWLEDGE_RETRANSMITS	8
+
+// How long a synchronized connection keeps retransmitting data the peer does
+// not acknowledge before it is dropped with ETIMEDOUT (R2 of RFC 1122
+// 4.2.3.5, which asks for at least 100 seconds). 15 minutes matches Linux
+// (tcp_retries2 = 15 gives 924.6 s with a 200 ms minimum RTO) and the BSDs
+// (TCP_MAXRXTSHIFT = 12 with a 64 s cap gives 9 to 15 minutes). Sockets can
+// choose their own value with TCP_USER_TIMEOUT.
+#define TCP_MAX_RETRANSMIT_DURATION		(15 * 60 * 1000000LL)	// 15 mins
+
+// Keepalive defaults (RFC 1122 4.2.3.6), changed per socket with
+// TCP_KEEPIDLE, TCP_KEEPINTVL and TCP_KEEPCNT
+#define TCP_KEEPALIVE_IDLE				(2 * 60 * 60 * 1000000LL)	// 2 hours
+#define TCP_KEEPALIVE_INTERVAL			75000000LL	// 75 secs
+#define TCP_KEEPALIVE_PROBES			9
+// Upper limits for the keepalive options (as Linux)
+#define TCP_MAX_KEEPALIVE_IDLE			32767		// secs
+#define TCP_MAX_KEEPALIVE_INTERVAL		32767		// secs
+#define TCP_MAX_KEEPALIVE_PROBES		127
+// SPDX-SnippetEnd
 
 struct tcp_sack {
 	uint32 left_edge;
@@ -297,6 +330,11 @@ extern net_buffer_module_info* gBufferModule;
 extern net_datalink_module_info* gDatalinkModule;
 extern net_socket_module_info* gSocketModule;
 extern net_stack_module_info* gStackModule;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+extern struct net_secret gTCPSecret;
+// SPDX-SnippetEnd
 
 
 EndpointManager* get_endpoint_manager(net_domain* domain);

@@ -414,8 +414,12 @@ link_control(net_protocol* _protocol, int level, int option, void* value,
 				return B_BAD_ADDRESS;
 			if (config.ifc_len <= 0)
 				return B_BAD_VALUE;
-			if (IS_USER_ADDRESS(value) && !IS_USER_ADDRESS(config.ifc_buf))
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			if (check_request_buffer(config.ifc_buf, config.ifc_len) != B_OK)
 				return B_BAD_ADDRESS;
+			// SPDX-SnippetEnd
 
 			status_t result = list_device_interfaces(config.ifc_buf,
 				(size_t*)&config.ifc_len);
