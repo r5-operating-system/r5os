@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-14 - Intel graphics: the GPU drawing no longer restarts after a lost buffer handle (boot i7c)
+
+- **Problem:** on the second X1 boot of the #5447 stick (build 5ad5a2a1a51) the desktop came up, then at 10:01:45 `gpu draw restart 1: same device`, `restart of this desktop failed: frame`, `gpu draw off`, and `restart 2: skia cpu`. The log did not say what started it.
+- **Cause:** app_server's stderr has `DRM_IOCTL_I915_GEM_EXECBUFFER2 ... errno -2147459069` (`ENOENT`) with ANV's batch dump, then `QueueSubmit` -4. In libdrm's i915 `GEM_CLOSE` the lock was let go between the kernel's `BO_FREE` and the clear of the entry; the kernel reuses the lowest free handle at once, so a create or import on another thread could get that number and have its entry wiped. The next batch naming it failed. The new device of restart 1 hit the same `ENOENT`. The common close had the same gap for the share records. The `frame` failure: `_MoveToShared()` failed a desktop whose screen had no back buffer at that moment, which the first start allows.
+- **What changed:** `GEM_CLOSE` frees and clears under one lock in the i915 front end (`sI915Lock`) and in the common part (`sShareLock`, every vendor; `BO_FREE` does not wait). `_MoveToShared()` leaves the frame to the compose loop when there is no back buffer. New lines: `gpu draw failed: <reason>`, `r5 libdrm: EXECBUFFER2 handle N (object i of n) unknown here` (or `context N`), `GEM_CLOSE handle N refused`, `compositor objects kept: fence wait N (device left)` instead of the wrong "still busy", `frame WxH not made`, and `restarted on the same gpu` instead of `radv`.
+- **Limits:** the race is shown from code and the log's pattern (ENOENT, immediate handle reuse in `gpu_slot_take()`), not caught in the act; the new lines name the handle on the next boot. That the restarting desktop had no back buffer is the only path to `frame` without an ioctl error, not proven.
+- **Tested:** `scripts/test-r5-i915.sh` passes; not built and not booted.
+
 ## 2026-12-14 - Intel graphics: no hang on the first start on ANV (boot i7b)
 
 - **Problem:** on the X1 boot i7b (build of #5447) the screen stayed blue with the pointer. From 09:44:19 app_server used one whole core, `draw profile runs 0`, compose 0 frames, the kernel `10 s submits 0`, and no warm-up line came, not even the end of a part. The 10 s before showed one throttle wait of 5000 ms and `wait for the GPU ended without a run`.

@@ -2084,6 +2084,10 @@ Compositor::_ComposeLoop()
 			// review of #4939, finding 4: when only this desktop's move
 			// onto the new device failed, that device stays for the others
 			bool ownFailure = false;
+			// Boot i7c (14 Dec 2026): the reason that starts the ladder;
+			// the restart lines alone did not say it
+			if (fSharedDevice && fSkia != NULL)
+				log_line("gpu draw failed: %s", failure);
 			if (fSharedDevice && fSkia != NULL
 				&& strcmp(failure, "window memory") != 0
 				&& _ClimbLadder(failure, &ownFailure)) {
@@ -4211,7 +4215,14 @@ Compositor::_MoveToShared(bool* _ownFailure)
 	fOnLavapipe = lavapipe;
 	fBudget = budget;
 	fSharedGeneration = generation;
-	ok = ok && back != NULL && _EnsureFrame(back->Width(), back->Height());
+	// Boot i7c: a screen without a back buffer at this moment is not a
+	// failure; the compose loop makes the frame when the buffer is there
+	// ("frame follows the screen"), as it does at the start. Only a frame
+	// that cannot be made is.
+	if (ok && back != NULL && !_EnsureFrame(back->Width(), back->Height())) {
+		ok = false;
+		initReason = "frame memory";
+	}
 	if (ok) {
 		fEntryLock.Lock();
 		for (int32 i = 0; i < fEntries.CountItems(); i++) {
@@ -4234,9 +4245,9 @@ Compositor::_MoveToShared(bool* _ownFailure)
 					fPaused ? (HWInterface*)fScreen : entry->iface);
 		}
 		fEntryLock.Unlock();
-		log_line("gpu draw restarted on %s", lavapipe
+		log_line("gpu draw restarted on %s%s", lavapipe
 			? (SkiaDrawingEngine::Raster() ? "skia cpu" : "lavapipe")
-			: "radv");
+			: "the same gpu", back == NULL ? " (frame at the next compose)" : "");
 	} else {
 		log_line("gpu draw restart of this desktop failed: %s",
 			initReason != NULL ? initReason : "frame");

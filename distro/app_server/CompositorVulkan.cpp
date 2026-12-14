@@ -707,10 +707,13 @@ Compositor::_ExitVulkan()
 			// objects on it go once its frames ended; frames that do not
 			// end in kFenceLimit keep them with the device.
 			bool idle = vk->device != VK_NULL_HANDLE;
+			VkResult waited = VK_SUCCESS;
 			for (int i = 0; i < 2 && idle; i++) {
-				if (vk->fences[i] != VK_NULL_HANDLE
-					&& vk->vkWaitForFences(vk->device, 1, &vk->fences[i],
-						VK_TRUE, kFenceLimit * 1000) != VK_SUCCESS)
+				if (vk->fences[i] == VK_NULL_HANDLE)
+					continue;
+				waited = vk->vkWaitForFences(vk->device, 1, &vk->fences[i],
+					VK_TRUE, kFenceLimit * 1000);
+				if (waited != VK_SUCCESS)
 					idle = false;
 			}
 			if (idle) {
@@ -727,8 +730,13 @@ Compositor::_ExitVulkan()
 					fVulkan = NULL;
 				}
 				_DestroyOwnObjects(vk);
-			} else
+			} else if (waited == VK_TIMEOUT)
 				log_line("compositor objects kept: the gpu is still busy");
+			else {
+				// Boot i7c: a lost device answers at once; "busy" was wrong
+				log_line("compositor objects kept: fence wait %d (device"
+					" left)", (int)waited);
+			}
 		}
 		// the window buffers and images the slots hold go back (their
 		// memory stays with the abandoned device: fVulkan is NULL)
@@ -1187,8 +1195,13 @@ Compositor::_EnsureFrame(uint32 width, uint32 height)
 
 	void* bits;
 	if (!compositor_allocate_host_buffer(vk, (uint64)width * height * 4, &vk->frame,
-			&vk->frameMemory, &bits))
+			&vk->frameMemory, &bits)) {
+		// Boot i7c: the log said only "frame"
+		log_line("frame %" B_PRIu32 "x%" B_PRIu32 " not made: no host memory"
+			" of type %" B_PRIu32 " on this device", width, height,
+			vk->memoryType);
 		return false;
+	}
 	vk->frameBits = (uint32*)bits;
 	fFrameWidth = width;
 	fFrameHeight = height;
