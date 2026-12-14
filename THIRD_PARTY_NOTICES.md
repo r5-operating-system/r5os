@@ -90,6 +90,12 @@ Location: `distro/rest/src/apps/activitymonitor` (`DataSource.cpp`, `DataSource.
 
 The files stay Haiku's, MIT, copyright the authors named in each file. The per-instance data sources (`CountInstances()`, `CopyForInstance()`, `Instance()`) and one temperature line per sensor follow RenkuOS (RenkuOS/Source, MIT) commit `2dc8ae6026`; the fixes to the thermal reader follow `99bfc39cd5` and `b62cf03e32`. Copyright atomozero. R5 reads the values through its own `BSensorRoster` instead of the thermal drivers, so the reader itself is not taken. The R5 lines are in SPDX snippets, MIT.
 
+### USB, input and Bluetooth fixes from air/OS
+
+Location: `distro/kernel/src/add-ons/kernel/bus_managers/usb/Hub.cpp` and `usb_private.h`, `distro/rest/src/add-ons/kernel/bus_managers/usb/usbspec_private.h`; `distro/rest/src/add-ons/kernel/drivers/input/hid_shared/` (`HIDCollection.cpp`, `HIDParser.cpp`, `HIDParser.h`, `HIDReport.cpp`, `HIDReport.h`, `HIDReportItem.cpp`); `distro/kernel/src/add-ons/kernel/drivers/input/usb_hid/HIDDevice.cpp`; `distro/kernel/src/add-ons/kernel/drivers/network/ether/usb_ecm/ECMDevice.cpp` and `distro/rest/.../usb_ecm/ECMDevice.h`; `distro/media/src/add-ons/kernel/drivers/audio/usb/AudioControlInterface.cpp` and `.h`; `distro/kernel/src/add-ons/kernel/network/protocols/bluetooth/l2cap/L2capEndpoint.cpp`; `distro/rest/src/add-ons/kernel/drivers/bluetooth/h2/h2generic/snet_buffer.cpp`; `distro/bluetooth/server/HCITransportAccessor.cpp`.
+
+The files are Haiku's (MIT). Copyright the authors named in each file; the headers stay. The changes are air/OS (airos-works/haiku) commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commits that name them with `Ported-from:`: USB hubs `435607f`, `eda9a8f`; HID `0520170`, `9b1d845`; USB Ethernet and audio `94c99e5`, `b63d986`, `13ee48b`; Bluetooth `9b3a2d5`, `82a98c6` (in part). The snippets are MIT. `scripts/apply-kernel-bugs.py`, `apply-media.py`, `apply-bluetooth.py` and `apply-rest-native.py` copy the files as before.
+
 ### PCI segments
 
 The x86 PCI host files are Haiku's. Copyright 2022 Haiku, Inc., and the earlier authors named in `pci.cpp`. License: MIT. The code that keeps a firmware segment other than segment 0 is copyright 2026 R5OS Contributors. Those snippets are MIT. The Haiku headers stay.
