@@ -176,6 +176,10 @@ pull request page). They take seconds and catch what is easy to miss by hand:
   sits between `SPDX-SnippetBegin` and `SPDX-SnippetEnd`. When you copy a file
   from `haiku/` into `distro/`, only the lines that differ from the Haiku file
   count. Comments and blank lines don't.
+- **A snippet wraps whole statements.** An `SPDX-SnippetBegin` or
+  `SPDX-SnippetEnd` line you add or move in C or C++ sits between whole
+  statements, declarations or `#if` blocks, not inside a function call's
+  arguments, an initializer list, a condition or between an `if` and its body.
 - **Nothing changes under `haiku/`.**
 - **Line endings stay as they were.** A file rewritten from CRLF to LF (or back)
   fails, and so do trailing spaces and other `git diff --check` errors in your
