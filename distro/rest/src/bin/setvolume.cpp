@@ -22,6 +22,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <strings.h>
+#include <syslog.h>
 
 #include <List.h>
 // SPDX-SnippetEnd
@@ -123,7 +124,12 @@ finishMuteChange(BContinuousParameter* gain, BParameter* muteParameter)
 	if (changeFailed())
 		return 1;
 	showVolume(gain, muteParameter);
-	printf("%s\n", handleMute(muteParameter) != 0 ? "Muted" : "Unmuted");
+	int muted = handleMute(muteParameter);
+	// For the QEMU check of the mute state (14 Dec 2026); goes once it
+	// passed. showVolume() sent the same read.
+	syslog(LOG_INFO, "setvolume: volume level sent, mute read back %d",
+		muted);
+	printf("%s\n", muted != 0 ? "Muted" : "Unmuted");
 	return 0;
 }
 // SPDX-SnippetEnd
@@ -218,7 +224,11 @@ toggleMicrophone(BMediaRoster* roster)
 	message.AddInt32("kind", B_OSD_MICROPHONE);
 	message.AddFloat("level", 0);
 	message.AddBool("muted", mute != 0);
-	show_osd_level(message);
+	status = show_osd_level(message);
+	// For the QEMU check of the mute state (14 Dec 2026); goes once it
+	// passed.
+	syslog(LOG_INFO, "setvolume: sent kind %d muted %d: %s",
+		(int)B_OSD_MICROPHONE, (int)(mute != 0), strerror(status));
 
 	printf("Microphone %s\n", mute != 0 ? "muted" : "unmuted");
 	return 0;
