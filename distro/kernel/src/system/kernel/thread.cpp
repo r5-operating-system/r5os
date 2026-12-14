@@ -1455,6 +1455,19 @@ common_setrlimit(int resource, const struct rlimit * rlp)
 		case RLIMIT_NOVMON:
 			return vfs_setrlimit(resource, rlp);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		case RLIMIT_CORE:
+			// air/OS: there are no core files (debug_server decides), so 0/0
+			// is what the limit already is. Programs that turn core files off
+			// (ssh, crash handlers, "ulimit -c 0") check the result: upstream
+			// made this EINVAL too.
+			if (rlp->rlim_cur == 0 && rlp->rlim_max == 0)
+				return B_OK;
+			return EINVAL;
+		// SPDX-SnippetEnd
+
 		default:
 			return EINVAL;
 	}
@@ -2342,8 +2355,30 @@ thread_exit(void)
 					threadDeathEntry->thread = thread->id;
 					threadDeathEntry->status = thread->exit.status;
 
-					// add entry to dead thread list
-					team->dead_threads.Add(threadDeathEntry);
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 jmgasper
+					// SPDX-License-Identifier: MIT
+					// add entry to dead thread list; the oldest one goes
+					// when there are too many (see MAX_DEAD_THREADS)
+					thread_death_entry* superfluous = NULL;
+					if (team->dead_threads_tree.Insert(threadDeathEntry)
+							!= B_OK) {
+						// An entry with this ID: only after the IDs have
+						// wrapped. The newer status counts.
+						team->dead_threads_tree.Find(thread->id)->status
+							= thread->exit.status;
+						superfluous = threadDeathEntry;
+					} else {
+						team->dead_threads.Add(threadDeathEntry);
+						if (++team->dead_threads_count > MAX_DEAD_THREADS) {
+							superfluous = team->dead_threads.RemoveHead();
+							team->dead_threads_tree.Remove(superfluous);
+							team->dead_threads_count--;
+						}
+					}
+					if (superfluous != NULL)
+						deferred_free(superfluous);
+					// SPDX-SnippetEnd
 				} else {
 					deferred_free(threadDeathEntry);
 					threadDeathEntry = NULL;
@@ -2756,19 +2791,20 @@ wait_for_thread_etc(thread_id id, uint32 flags, bigtime_t timeout,
 				delete freeDeath;
 		} else {
 			// check the thread death entries of the team (non-main threads)
-			thread_death_entry* threadDeathEntry = NULL;
-			for (threadDeathEntry = team->dead_threads.First(); threadDeathEntry != NULL;
-					threadDeathEntry = team->dead_threads.GetNext(threadDeathEntry)) {
-				if (threadDeathEntry->thread == id) {
-					team->dead_threads.Remove(threadDeathEntry);
-					death.status = threadDeathEntry->status;
-					free(threadDeathEntry);
-					break;
-				}
-			}
-
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			thread_death_entry* threadDeathEntry
+				= team->dead_threads_tree.Find(id);
 			if (threadDeathEntry == NULL)
 				return B_BAD_THREAD_ID;
+
+			team->dead_threads_tree.Remove(threadDeathEntry);
+			team->dead_threads.Remove(threadDeathEntry);
+			team->dead_threads_count--;
+			death.status = threadDeathEntry->status;
+			free(threadDeathEntry);
+			// SPDX-SnippetEnd
 		}
 
 		// we found the thread's death entry in our team
@@ -2824,6 +2860,19 @@ select_thread(int32 id, struct select_info* info, bool kernel)
 		return B_BAD_THREAD_ID;
 	BReference<Thread> threadReference(thread, true);
 	ThreadLocker threadLocker(thread, true);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// A thread that is exiting has handed its select infos on already
+	// (thread_exit() clears the list when it makes the thread invisible), but
+	// stays in the hash table a while longer. An info added now would never
+	// be notified, and when deselect_thread() no longer found the thread, its
+	// sync reference would never be put: the selecting thread waits for that
+	// reference (wait_for_objects.cpp, #227).
+	if (!thread->visible)
+		return B_BAD_THREAD_ID;
+	// SPDX-SnippetEnd
 
 	// We support only B_EVENT_INVALID at the moment.
 	info->selected_events &= B_EVENT_INVALID;

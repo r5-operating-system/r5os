@@ -37,6 +37,11 @@
 #include <timer.h>
 #include <UserTimer.h>
 #include <user_debugger.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+#include <util/AVLTree.h>
+// SPDX-SnippetEnd
 #include <util/DoublyLinkedList.h>
 #include <util/KernelReferenceable.h>
 #include <util/list.h>
@@ -94,12 +99,59 @@ namespace BKernel {
 }
 
 
-struct thread_death_entry : DoublyLinkedListLinkImpl<thread_death_entry> {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+struct thread_death_entry : DoublyLinkedListLinkImpl<thread_death_entry>,
+		AVLTreeNode {
+// SPDX-SnippetEnd
 	thread_id			thread;
 	status_t			status;
 };
 
 typedef DoublyLinkedList<thread_death_entry> ThreadDeathEntryList;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+// a team's thread death entries by thread ID
+struct ThreadDeathEntryTreeDefinition {
+	typedef thread_id			Key;
+	typedef thread_death_entry	Value;
+
+	AVLTreeNode* GetAVLTreeNode(Value* value) const
+	{
+		return value;
+	}
+
+	Value* GetValue(AVLTreeNode* node) const
+	{
+		return static_cast<Value*>(node);
+	}
+
+	int Compare(Key a, const Value* b) const
+	{
+		return a < b->thread ? -1 : (a > b->thread ? 1 : 0);
+	}
+
+	int Compare(const Value* a, const Value* b) const
+	{
+		return Compare(a->thread, b);
+	}
+};
+
+typedef AVLTree<ThreadDeathEntryTreeDefinition> ThreadDeathEntryTree;
+
+#define MAX_DEAD_THREADS	32768
+	// The limit for the number of thread death entries in a team; the oldest
+	// goes when it is reached. Such an entry is all that is left of a thread
+	// that ended with nobody waiting for it, for a wait_for_thread() that
+	// comes later, and the kernel cannot tell the threads nobody will ever
+	// wait for: detached ones, windows and loopers that quit by themselves.
+	// Without a limit a program that runs for long keeps one for every such
+	// thread it ever had. (The limit was 32 once, which programs that start
+	// many threads and join them later ran into.)
+// SPDX-SnippetEnd
 
 struct team_loading_info {
 	ConditionVariable	condition;
@@ -501,6 +553,14 @@ struct Team : TeamThreadIteratorEntry<team_id>, KernelReferenceable,
 	struct xsi_sem_context *xsi_sem_context;
 	struct team_death_entry *death_entry;	// protected by fLock
 	ThreadDeathEntryList	dead_threads;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+		// oldest first; at most MAX_DEAD_THREADS
+	ThreadDeathEntryTree	dead_threads_tree;
+		// the same entries, for the lookup
+	int32			dead_threads_count;
+	// SPDX-SnippetEnd
 
 	// protected by the team's fLock
 	team_dead_children dead_children;
