@@ -48,3 +48,20 @@ r5-room undo <journal file>
 - **Check:** the comparison expects exactly these differences and nothing else, then checks the account line, that the password matches its hash, the home folder and the finish file.
 
 The installer, `sudo_server` and `BPasswordHash` still have their own copies of these rules. #5502 moves them onto `distro/installcore`.
+
+## Step 5: the loader and the start entry
+
+`boot/r5_start.cpp` (`r5-start`) does steps 7 and 8 of the design.
+
+```
+r5-start loader <R5 image> <drive letter> <journal>
+r5-start entry <drive letter> <journal> [--variables <folder>]
+r5-start undo <journal> [--variables <folder>]
+r5-start firmware
+```
+
+- **Loader:** it comes from the image's own EFI partition: the FAT partition of the anyboot image (MBR type `0xef`), `EFI\BOOT\BOOTX64.EFI`. It goes to `EFI\R5\R5X64.EFI` on the EFI system partition of Windows' disk. It is written under a temporary name, then renamed and read back. When the EFI partition holds another system's start files (anything but Microsoft, BOOT, R5 or a maker's tools), R5 Setup stops, as the installer does. `EFI\BOOT` and `EFI\Microsoft` are not touched.
+- **Start entry:** the hard drive node is read from the disk's own GPT, with the primary table first and the backup if the primary fails its CRCs. The load option, the free number and the new order (R5 first, everything else as it was) come from `distro/installcore/R5EfiBoot.h`, the same bytes as `sudo_server`'s `EfiBootEntry.cpp`. Boot####, BootOrder and BootNext are written with `SetFirmwareEnvironmentVariableExW` and each one is read back. A failed write puts the old values back.
+- **Undo:** BootNext only when it still points at R5, BootOrder as it was, the entry deleted, and the loader and the `EFI\R5` folder removed.
+- **`--variables`:** keeps the variables as files in a folder instead of the firmware, for the test.
+- **`firmware`:** only reads BootOrder.
