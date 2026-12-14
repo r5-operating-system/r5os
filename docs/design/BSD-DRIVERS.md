@@ -35,7 +35,16 @@ The two test machines are called the **reference AMD laptop** and the **referenc
 - The one widening that might pay off later is input (`hid(4)`, route B), and only if R5's own touchpad and touchscreen work hits a wall.
 - LinuxKPI (routes C and D) stays an option, not a plan. For Wi-Fi it waits until FreeBSD runs Wi-Fi 6 through it (see `docs/WIFI-DRIVERS.md`). For the GPU it would reverse the owner's decision in `AGENTS.md` and `docs/GPU-ARCHITECTURE.md`; that is the owner's call.
 
-## 3. Open decisions for the owner
+## 3. Decisions for the owner
+
+Decided by the owner on 14 Dec 2026, all four as recommended:
+
+1. **Route A first:** keep the network layer current and fill the network gaps. Routes B, C and D are not started.
+2. **GPU:** R5 keeps its own small GPU interface (`AGENTS.md`, GPU). drm-kmod is not studied further now.
+3. **Keeping up:** FreeBSD driver updates come in through Haiku's syncs when R5 merges `upstream`; R5 writes the procedure for re-merging its own compat copies (A3).
+4. **Test hardware:** one or two Realtek USB Ethernet adapters (RTL8153/RTL8156) are bought; first check whether VirtualBox USB pass-through works with R5, otherwise the test rides on a stick that is made anyway.
+
+The questions as they were asked:
 
 1. **Which route first?** A (network only, recommended), B (A plus a FreeBSD input layer), C (start LinuxKPI for Wi-Fi), or nothing now.
 2. **GPU:** keep R5's own small interface (recommended, current decision), or study drm-kmod through LinuxKPI as a later replacement or fallback.
