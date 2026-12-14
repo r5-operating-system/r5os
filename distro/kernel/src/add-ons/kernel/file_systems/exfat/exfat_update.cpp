@@ -2798,3 +2798,60 @@ exfat_sync(exfat_store* store, exfat_disk* disk)
 	work_close(&job);
 	return status;
 }
+
+
+/* With n clusters and x(n-1) the last one, the first n clusters of a chain
+   repeat a cluster only if x(n-1) lies on a loop of some length L <= n - 1
+   and x(n-1-L) is x(n-1). A chain without a loop ends at its end mark, so a
+   good chain costs one walk plus one step. Memory use is constant. */
+status_t
+exfat_chain_loops(exfat_store* store, exfat_disk* disk, uint32 first,
+	uint64 dataLength, uint8 flags, bool* loops)
+{
+	*loops = false;
+	if ((flags & kFlagNoFat) != 0)
+		return B_OK;
+	uint64 count = dataLength == 0 ? 0
+		: (dataLength - 1) / cluster_size(disk) + 1;
+	if (count > disk->cluster_count)
+		count = disk->cluster_count;
+	if (count < 2 || !cluster_ok(disk, first))
+		return B_OK;
+	work job;
+	status_t status = work_open(store, disk, &job);
+	if (status != B_OK)
+		return status;
+	// A chain that ends early has no loop; the reader reports it there.
+	uint32 last = first;
+	uint64 index = 0;
+	for (; index + 1 < count; index++) {
+		uint32 next;
+		status = fat_get(&job, last, &next);
+		if (status != B_OK || !cluster_ok(disk, next))
+			break;
+		last = next;
+	}
+	uint64 loop = 0;
+	if (status == B_OK && index + 1 == count) {
+		uint32 cursor = last;
+		for (uint64 step = 1; step < count; step++) {
+			status = fat_get(&job, cursor, &cursor);
+			if (status != B_OK || !cluster_ok(disk, cursor))
+				break;
+			if (cursor == last) {
+				loop = step;
+				break;
+			}
+		}
+	}
+	if (loop != 0) {
+		uint32 early = first;
+		status = B_OK;
+		for (uint64 step = 0; status == B_OK && step + 1 + loop < count; step++)
+			status = fat_get(&job, early, &early);
+		if (status == B_OK && early == last)
+			*loops = true;
+	}
+	work_close(&job);
+	return status == B_IO_ERROR || status == B_NO_MEMORY ? status : B_OK;
+}
