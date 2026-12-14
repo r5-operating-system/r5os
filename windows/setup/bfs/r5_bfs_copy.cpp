@@ -797,8 +797,7 @@ write_text(const char* relative, const std::string& text, int mode)
 			!= (fssh_ssize_t)text.size()) {
 		error = FSSH_B_IO_ERROR;
 	}
-	if (error == FSSH_B_OK)
-		error = _kern_fsync(fd, false);
+	// fs_shell has no fsync; the unmount at the end writes the cache out.
 	_kern_close(fd);
 
 	struct fssh_stat st;
