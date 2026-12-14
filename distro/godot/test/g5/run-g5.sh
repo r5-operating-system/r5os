@@ -9,6 +9,8 @@
 # sees it in the serial log.
 #   GODOT  the template (default: godot.r5.template_debug.x86_64 next to this folder)
 #   OUT    where logs and the table go (default: $TMPDIR/godot-g5)
+#   KEEP   where the OpenGL screenshots are copied, g5-opengl-2d.png and
+#          g5-opengl-3d.png (default: a folder "shots" next to the template)
 # 1. G1's 2D and 3D scenes and its window test with OpenGL (run-g1.sh with
 #    GODOT_ARGS; its "godot-g1:" lines check the pixels as for Vulkan).
 # 2. Vulkan that cannot start falls back to OpenGL (Godot's project setting
@@ -19,11 +21,19 @@
 HERE="$(cd "$(dirname "$0")" && pwd)"
 GODOT="${GODOT:-$HERE/../godot.r5.template_debug.x86_64}"
 OUT="${OUT:-${TMPDIR:-/tmp}/godot-g5}"
+KEEP="${KEEP:-$(dirname "$GODOT")/shots}"
 GL="--rendering-method gl_compatibility --rendering-driver opengl3"
 say() { echo "$1"; echo "$1" > /dev/dprintf; }
 pass() {
 	grep "godot-g5:" "$1" | while IFS= read -r line; do
 		say "$line"
+	done
+}
+# The end of Godot's own output, for a run that failed: only the godot-g
+# lines reach the host otherwise.
+tail_log() {
+	tail -n 25 "$1" | while IFS= read -r line; do
+		say "godot-g5: log $line"
 	done
 }
 
@@ -37,6 +47,16 @@ failures=0
 # "3d method" and "window start" lines.
 GODOT="$GODOT" OUT="$OUT/g1" GODOT_ARGS="$GL" sh "$HERE/../g1/run-g1.sh"
 say "godot-g5: g1 with opengl3 done (see the godot-g1 lines above)"
+# The last frame of each scene, for a look by eye.
+mkdir -p "$KEEP"
+for kind in 2d 3d; do
+	frame="$(ls "$OUT"/g1/g1_"$kind"[0-9]*.png 2>/dev/null | tail -1)"
+	if [ -n "$frame" ] && cp "$frame" "$KEEP/g5-opengl-$kind.png"; then
+		say "godot-g5: shot $KEEP/g5-opengl-$kind.png"
+	else
+		say "godot-g5: shot $kind missing"
+	fi
+done
 
 # 2. No Vulkan driver: the Khronos loader finds no ICD, vkCreateInstance
 # fails, and Godot starts on OpenGL instead.
@@ -48,6 +68,7 @@ if grep -q "godot-g5: bench gl_compatibility opengl3 " "$OUT/fallback.log"; then
 	say "godot-g5: fallback ok"
 else
 	say "godot-g5: fallback FAIL"
+	tail_log "$OUT/fallback.log"
 	failures=$((failures + 1))
 fi
 
@@ -61,7 +82,22 @@ for size in 640x360 1280x720; do
 		code=$?
 		pass "$log"
 		if ! grep -q "godot-g5: bench $1 $2 " "$log"; then
+			# Godot's exit code 1 is Main::setup() or Main::start() failing
+			# (godot_r5.cpp). Its output says why; then one more try shows
+			# whether the failure comes back.
 			say "godot-g5: bench $1 $2 $size FAIL exit $code"
+			tail_log "$log"
+			mv "$log" "$OUT/bench-$1-$size-failed.log"
+			"$GODOT" --verbose --path "$HERE" --rendering-method "$1" --rendering-driver "$2" \
+				--resolution "$size" --disable-vsync --script res://g5_bench.gd >"$log" 2>&1
+			code=$?
+			pass "$log"
+			if grep -q "godot-g5: bench $1 $2 " "$log"; then
+				say "godot-g5: bench $1 $2 $size retry ok (the first try failed, see above)"
+			else
+				say "godot-g5: bench $1 $2 $size retry FAIL exit $code"
+				tail_log "$log"
+			fi
 			failures=$((failures + 1))
 		fi
 	done

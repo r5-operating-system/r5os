@@ -107,7 +107,7 @@ The Compatibility renderer draws with OpenGL in a `BGLView` (llvmpipe in QEMU). 
 - measures one 3D scene (G1's scene plus 64 turning cubes, with a shadow) with Forward+ and Mobile on Vulkan and Compatibility on OpenGL, at 640x360 and 1280x720, without v-sync: 60 frames warm-up, then 300 frames or 30 seconds. The table goes to the log (`godot-g5: table ...`) and to `$OUT/g5-table.md`;
 - runs Compatibility with v-sync on and checks that it stays at the screen's refresh rate (`godot-g5: vsync cap ok ...`). The cap only shows when OpenGL is faster than the screen without v-sync; otherwise the line says so.
 
-The last line is `godot-g5: done ok`.
+A run that fails prints the end of Godot's output (`godot-g5: log ...`) and runs once more with `--verbose`; a pass on the second try still counts as a failure. The last OpenGL frames of G1's scenes are copied to `KEEP` (default `shots/` next to the template) as `g5-opengl-2d.png` and `g5-opengl-3d.png`. The last line is `godot-g5: done ok`.
 
 Mouse and keys with OpenGL: G2's test with the same arguments, `GODOT_ARGS="--rendering-method gl_compatibility --rendering-driver opengl3" ~/godot/g2/run-g2.sh`, and `scripts/godot-g2-drive.py` on the host as for G2. Its first line is `godot-g2: renderer gl_compatibility driver opengl3`. The pointer's messages go to the `BGLView` over the Godot view; this checks that the game still gets them.
 
