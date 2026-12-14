@@ -20,12 +20,22 @@ name: format check
 on:
   pull_request:
     branches: [main]
+  # A cache saved by a pull request is only visible to that pull request.
+  # These runs on main only build haiku-format and keep it in main's cache,
+  # which every pull request can read; the weekly one keeps it from
+  # expiring (GitHub drops a cache after 7 days without use).
+  push:
+    branches: [main]
+    paths: [.github/workflows/format-check.yml]
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: format-${{ github.event.pull_request.number }}
+  group: format-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -50,6 +60,7 @@ jobs:
           persist-credentials: false
 
       - name: Fetch the base and the pull request down to their merge base
+        if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -115,6 +126,7 @@ jobs:
           key: haiku-format-${{ env.HAIKU_FORMAT_COMMIT }}-ubuntu-24.04
 
       - name: Run scripts/check-format.py
+        if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
