@@ -1,0 +1,113 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Haiku formatting on the changed C and C++ lines of every pull request to
+# main, the way Haiku's Gerrit bot does it (docs/REVIEW-RULES.md, R11). The
+# logic is scripts/check-format.py. Its findings are warnings with the
+# suggested text; this check never fails on them and is not required.
+#
+# The formatter is haiku-format by Owen Pan and contributors
+# (https://github.com/owenca/haiku-format, Apache-2.0): a patch on LLVM's
+# clang-format with the Haiku style. It has no prebuilt Linux binary, so the
+# first run builds it from the pinned commit below (about 15 minutes) and
+# keeps it in the Actions cache; later runs take seconds. It is only run
+# here, never shipped in R5.
+#
+# pull_request, not pull_request_target: read-only token, no secrets.
+
+name: format check
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: format-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  HAIKU_FORMAT_COMMIT: 210fdb73a7cf0ff31fc662ed087d2817f389a201
+  LLVM_VERSION: 22.1.0
+
+jobs:
+  format:
+    name: haiku-format on changed lines
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out scripts/ and distro/
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: |
+            scripts
+            distro
+          persist-credentials: false
+
+      - name: Fetch the base and the pull request down to their merge base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --no-tags --filter=blob:none --depth=50 origin "$BASE_SHA" "$HEAD_SHA"
+          for depth in 200 1000 5000; do
+            git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null && exit 0
+            git fetch --no-tags --filter=blob:none --deepen="$depth" origin "$BASE_SHA" "$HEAD_SHA"
+          done
+          git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null && exit 0
+          git fetch --no-tags --filter=blob:none --unshallow origin "$BASE_SHA" "$HEAD_SHA"
+
+      - name: Restore haiku-format from the cache
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/haiku-format
+          key: haiku-format-${{ env.HAIKU_FORMAT_COMMIT }}-ubuntu-24.04
+
+      - name: Build haiku-format (only when not cached)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q lld clang cmake ninja-build
+          work="$RUNNER_TEMP/hf"
+          mkdir -p "$work" ~/haiku-format
+          cd "$work"
+          curl -fsSL -o hf.diff \
+            "https://raw.githubusercontent.com/owenca/haiku-format/$HAIKU_FORMAT_COMMIT/v$LLVM_VERSION.diff"
+          src="llvm-project-$LLVM_VERSION.src"
+          curl -fsSL -o "$src.tar.xz" \
+            "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VERSION/$src.tar.xz"
+          mkdir llvm-project
+          tar -xJf "$src.tar.xz" -C llvm-project --strip-components=1 \
+            "$src/clang" "$src/cmake" "$src/llvm" "$src/third-party"
+          cd llvm-project
+          patch -N -p1 < ../hf.diff
+          # The same options as haiku-format's own linux-setup.sh.
+          cmake -Wno-dev -S llvm -B build -G Ninja \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DLLVM_USE_LINKER=lld \
+            -DCLANG_ENABLE_STATIC_ANALYZER=OFF \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_APPEND_VC_REV=OFF \
+            -DLLVM_BUILD_TOOLS=OFF \
+            -DLLVM_ENABLE_PROJECTS=clang \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_INCLUDE_EXAMPLES=OFF \
+            -DLLVM_TARGETS_TO_BUILD=host
+          ninja -C build clang-format
+          cp build/bin/clang-format ~/haiku-format/haiku-format
+          strip ~/haiku-format/haiku-format
+          cp clang/tools/clang-format/git-clang-format ~/haiku-format/
+          chmod +x ~/haiku-format/*
+
+      - name: Run scripts/check-format.py
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          export PATH="$HOME/haiku-format:$PATH"
+          python3 scripts/check-format.py --github --binary haiku-format "$BASE_SHA"

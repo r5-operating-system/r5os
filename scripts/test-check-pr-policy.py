@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Tests for the spdx-snippet, snippet-placement, haiku-style, indent-tabs,
 ported-from-pair, subject-length and tested-section checks of
-scripts/check-pr-policy.py.
+scripts/check-pr-policy.py, and of the review rules (docs/REVIEW-RULES.md).
 
 Run: python3 scripts/test-check-pr-policy.py
 
@@ -558,6 +558,61 @@ class TestedSection(RepoTest):
 				"### how this was tested:\nnothing"):
 			self.assertEqual(self.findings("tested-section", body=body), [],
 				body)
+
+
+class ReviewRules(unittest.TestCase):
+	"""The review rules on added lines, without a repository."""
+
+	def findings(self, path, lines):
+		text = "\n".join(lines) + "\n"
+		return [(check, number) for check, number, _message in
+			policy.review_rule_findings(path, text, set(range(1, len(lines) + 1)))]
+
+	def test_each_rule_fires(self):
+		found = self.findings("distro/kernel/src/demo/Demo.cpp", [
+			"\tchar buffer[4096];",
+			"\tif (fIcon != NULL)",
+			"\t\tdelete fIcon;",
+			"\treturn (a + b);",
+			"// printf(\"x\");",
+			"#if 0",
+			"\tif ((status = Foo()) != B_OK)",
+			"\tif (!strcmp(a, b))",
+			"\tBAutolock locker(fLock);",
+		])
+		self.assertEqual(found, [
+			("review-kernel-stack", 1),
+			("review-null-before-delete", 2),
+			("review-return-parens", 4),
+			("review-dead-code", 5),
+			("review-dead-code", 6),
+			("review-assign-in-condition", 7),
+			("review-compare-result", 8),
+			("review-bautolock", 9),
+		])
+
+	def test_good_code_passes(self):
+		self.assertEqual(self.findings("distro/kernel/src/demo/Demo.cpp", [
+			"\tchar name[64];",
+			"\tdelete fIcon;",
+			"\treturn (a + b) * c;",
+			"\treturn a;",
+			"\t// This explains the next line.",
+			"\tif (strcmp(a, b) == 0)",
+			"\tif (status != B_OK)",
+			"\tAutoLocker<BLocker> locker(fLock);",
+		]), [])
+
+	def test_stack_rule_only_in_kernel_code(self):
+		self.assertEqual(self.findings("distro/apps/demo/Demo.cpp",
+			["\tchar buffer[4096];"]), [])
+
+	def test_title(self):
+		self.assertTrue(policy.PR_TITLE_RE.match(
+			"Disks - USB sticks open without a question"))
+		self.assertFalse(policy.PR_TITLE_RE.match("fix usb sticks"))
+		self.assertTrue(policy.GENERATED_LINE_RE.search(
+			"text\n\U0001f916 Generated with [Claude Code](https://claude.com)"))
 
 
 if __name__ == "__main__":

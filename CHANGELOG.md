@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-15 - Build: review rules from Haiku and RenkuOS, checked on every pull request
+
+- **Problem:** reviews of R5 pull requests kept finding the same things by hand (oversized pull requests, dead code, big kernel stack buffers, formatting), and there was no fixed list of what a reviewer must look at.
+- **What changed:** `docs/REVIEW-RULES.md`: rules R1-R16 collected from the Haiku coding guidelines, 325 human review comments on Haiku's Gerrit (read only), RenkuOS's REVIEW.md, AGENTS.md and lint workflow (MIT, credited) and RenkuOS's review of the exFAT code, plus a 15-point reviewer checklist. `scripts/check-pr-policy.py` checks R1, R3, R4, R7, R10 and R12-R16 on added lines; only R4 (the "Generated with Claude Code" line) is an error, the rest are warnings. New workflow `format check` runs haiku-format (owenca/haiku-format, Apache-2.0, built and cached in GitHub Actions, not shipped) on changed C/C++ lines under `distro/`, as warnings only (`scripts/check-format.py`).
+- **Limits:** keyword counts of the Gerrit comments are approximate. Not taken over from RenkuOS: Signed-off-by, Assisted-by, subsystem prefixes, a QEMU boot per pull request. The pattern rules cannot see intent, so they stay warnings until they prove right.
+- **Tested:** `scripts/test-check-pr-policy.py` passes (53 tests); the rules were run over the last 20 merged pull requests (table in the pull request); the format check runs in GitHub Actions on the pull request.
+
 ## 2026-12-14 - Design: the Godot editor on R5 (design only)
 
 - **Problem:** step G8 of `docs/design/GODOT.md` ("The editor") was one line; nobody had listed what the Godot editor needs beyond the game template that G0-G2 built.
