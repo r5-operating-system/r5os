@@ -92,19 +92,54 @@ DirectoryIterator::GetNext(char* name, size_t* _nameLength, ino_t* _id,
 		return B_OK;
 	}
 
-	size_t utf16CodeUnitCount = EXFAT_FILENAME_MAX_LENGTH / sizeof(uint16);
-	uint16 utf16Name[utf16CodeUnitCount];
-	status_t status = _GetNext(utf16Name, &utf16CodeUnitCount, _id, visitor);
-	if (status == B_OK && utf16CodeUnitCount > 0) {
-		ssize_t lengthOrStatus = utf16le_to_utf8(utf16Name, utf16CodeUnitCount,
-			name, *_nameLength);
-		if (lengthOrStatus < 0) {
-			status = (status_t)lengthOrStatus;
-			if (status == B_NAME_TOO_LONG)
-				*_nameLength = strlen(name);
-		} else
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status;
+	while (true) {
+		// An entry that does not fit the caller's buffer has to come again,
+		// so remember where it starts.
+		int64 offset = fOffset;
+		cluster_t cluster = fCluster;
+		uint32 chainCount = fClusterChainCount;
+		off_t block = fCurrent != NULL ? fBlock.BlockNumber() : -1;
+
+		size_t utf16CodeUnitCount
+			= EXFAT_FILENAME_MAX_LENGTH / sizeof(uint16);
+		uint16 utf16Name[EXFAT_FILENAME_MAX_LENGTH / sizeof(uint16)];
+		status = _GetNext(utf16Name, &utf16CodeUnitCount, _id, visitor);
+		if (status != B_OK || utf16CodeUnitCount == 0)
+			break;
+
+		ssize_t lengthOrStatus = utf16le_to_utf8(utf16Name,
+			utf16CodeUnitCount, name, *_nameLength);
+		if (lengthOrStatus >= 0) {
 			*_nameLength = (size_t)lengthOrStatus;
+			break;
+		}
+		if (lengthOrStatus != B_NAME_TOO_LONG) {
+			status = (status_t)lengthOrStatus;
+			break;
+		}
+		// exFAT allows 255 UTF-16 units. A name that is longer than a
+		// file name can be in UTF-8 never fits, so it is left out.
+		if (*_nameLength >= B_FILE_NAME_LENGTH)
+			continue;
+
+		fOffset = offset;
+		fCluster = cluster;
+		fClusterChainCount = chainCount;
+		fCurrent = NULL;
+		if (block >= 0) {
+			const uint8* data = fBlock.SetTo(block);
+			if (data == NULL)
+				return B_IO_ERROR;
+			fCurrent = (struct exfat_entry*)data
+				+ (offset - 1) % fInode->GetVolume()->EntriesPerBlock();
+		}
+		return B_BUFFER_OVERFLOW;
 	}
+	// SPDX-SnippetEnd
 
 	if (status == B_OK) {
 		TRACE("DirectoryIterator::GetNext() cluster: %" B_PRIu32 " id: "
@@ -163,6 +198,11 @@ DirectoryIterator::LookupEntry(EntryVisitor* visitor)
 	fCluster = fInode->Cluster();
 	fOffset = fInode->Offset();
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fCurrent = NULL;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS 35f5845182.
@@ -181,6 +221,11 @@ DirectoryIterator::Rewind()
 	fOffset = -2;
 	fCluster = fInode->StartCluster();
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fCurrent = NULL;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS 35f5845182.
@@ -195,6 +240,11 @@ DirectoryIterator::Iterate(EntryVisitor &visitor)
 {
 	fOffset = 0;
 	fCluster = fInode->StartCluster();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fCurrent = NULL;
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT

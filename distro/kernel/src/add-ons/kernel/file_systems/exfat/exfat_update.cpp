@@ -44,7 +44,6 @@ struct work {
 	exfat_store*	store;
 	exfat_disk*		disk;
 	uint8*			block;
-	uint8			inline_block[4096];
 };
 
 static uint32
@@ -107,10 +106,8 @@ work_open(exfat_store* store, exfat_disk* disk, work* out)
 {
 	out->store = store;
 	out->disk = disk;
-	if (disk->block_size <= sizeof(out->inline_block)) {
-		out->block = out->inline_block;
-		return B_OK;
-	}
+	// Never on the stack: a kernel stack is small, and a disk that is an image
+	// file runs another file system on top of these frames.
 	out->block = (uint8*)malloc(disk->block_size);
 	if (out->block == NULL)
 		return B_NO_MEMORY;
@@ -120,8 +117,7 @@ work_open(exfat_store* store, exfat_disk* disk, work* out)
 static void
 work_close(work* job)
 {
-	if (job->block != job->inline_block)
-		free(job->block);
+	free(job->block);
 	job->block = NULL;
 }
 
@@ -1615,12 +1611,32 @@ publish_new(work* job, exfat_node* parent, exfat_node* directory,
 	return status;
 }
 
+// A batch of cluster numbers, kept off the kernel stack.
+struct cluster_batch {
+	uint32*			clusters;
+
+	cluster_batch()
+		:
+		clusters((uint32*)malloc(256 * sizeof(uint32)))
+	{
+	}
+
+	~cluster_batch()
+	{
+		free(clusters);
+	}
+};
+
 static status_t
 link_new_clusters(work* job, exfat_node* node, uint32 extra)
 {
 	uint32 oldCount = clusters_for(job->disk, node->data_length);
 	if (extra == 0)
 		return B_OK;
+	cluster_batch batchMemory;
+	uint32* chunk = batchMemory.clusters;
+	if (chunk == NULL)
+		return B_NO_MEMORY;
 	if (oldCount == 0) {
 		uint32 first = 0;
 		status_t status = alloc_run(job, extra, job->disk->hint, &first);
@@ -1633,7 +1649,6 @@ link_new_clusters(work* job, exfat_node* node, uint32 extra)
 		}
 		if (status != B_ENTRY_NOT_FOUND)
 			return status;
-		uint32 chunk[256];
 		uint32 allocated = 0;
 		uint32 firstCluster = 0;
 		uint32 prevCluster = 0;
@@ -1722,7 +1737,6 @@ link_new_clusters(work* job, exfat_node* node, uint32 extra)
 		}
 		node->flags = kFlagAlloc;
 	}
-	uint32 chunk[256];
 	uint32 allocated = 0;
 	uint32 firstNew = 0;
 	uint32 prevCluster = last;

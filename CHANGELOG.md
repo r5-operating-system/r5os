@@ -9,6 +9,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-14 - exFAT: fragmented files read wrong, old folder blocks over file data, missed names, deep kernel stack
+
+- **Problem:** RenkuOS ports the R5 exFAT write code, and their reviews and tests found faults (`RenkuOS/Source` pull request 1309). All of them are in R5's own copy too:
+  - A read of a file in more than one fragment put the next fragment over the start of the same buffer: `read_file_io_vec_pages()` does not move the position when a read starts at the beginning of a vec and ends inside the run. Visible once the file is no longer in the file cache.
+  - A removed folder's cluster could be reused for a file while its changed blocks still sat in the block cache. The cache wrote them over the file data later.
+  - `read_dir()` got `B_NAME_TOO_LONG` for an entry that did not fit its buffer, after moving past it: the call failed and the entry was lost.
+  - Every write operation kept a 4 KiB block buffer on the 16 KiB kernel stack (frames of 4 to 6.5 KiB). RenkuOS got a double fault with an exFAT image file, where the block reads run another file system on top.
+  - After `rewinddir()` the first cluster of a folder was skipped: `Rewind()` left the old entry pointer. This came with R5's copy of the file; RenkuOS had it right and nearly lost it in the port.
+- **What changed:** The file data transfer moved from `exfat_vfs.cpp` to `exfat_transfer.cpp`. It moves the iovec position itself and calls `block_cache_discard()` before it writes file data. `DirectoryIterator::GetNext()` goes back to the start of an entry that does not fit and returns `B_BUFFER_OVERFLOW`; a name longer than 255 bytes in UTF-8 can never fit and is left out of the listing. `Rewind()`, `Iterate()` and `LookupEntry()` start again from the first block. The write code's block buffer and cluster batches are allocated.
+- **Limits:** A file that was damaged on disk by the old cache writes stays damaged. Files that only read wrong are fine again. `exfat_shell` (Haiku's host shell) does not build with the write code; not changed here.
+- **Tested:** `scripts/exfat-write-test.sh` now also builds `DirectoryIterator.cpp` and `exfat_transfer.cpp` against stand-ins in `scripts/exfat-host/` (no exfatprogs needed): it passes, and with the old code the rewinddir, small-buffer, fragmented-read and stale-block checks fail. It also fails a frame above 3 KiB in `exfat_update.cpp`. The changed files and `kernel_interface.cpp` compile with the x86_64 cross compiler. The existing writer tests (`exfat_host`, with ASan and UBSan) pass on images from a throwaway formatter; `mkfs.exfat` was not installed, so `fsck.exfat` did not run. Not built into an image, no QEMU, no hardware.
 ## 2026-12-13 - GPU sensors, first hardware boot: syslog lines per step, no 429496 °C, Mesa thread names (#4716)
 
 - **Problem:** On the first boot with #4716, ActivityMonitor had no GPU temperature and no GPU cards, while ProcessController's GPU bar worked (so the sensor node exists and `GET_CLIENTS` answers). The syslog had no line from the sensor path, so the failing step could not be seen. A second ACPI zone showed "429,496 °C": its `_TMP` fails and the driver prints 0xFFFFFFFF tenths of a kelvin. In ProcessController, VulkanTeapot's Mesa threads were named with stray bytes before ":disk$0".

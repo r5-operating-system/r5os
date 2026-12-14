@@ -10,6 +10,13 @@
 
 
 extern fs_vnode_ops gExfatVnodeOps;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// exfat_transfer.cpp
+status_t	exfat_device_transfer(Volume* volume, Inode* inode, off_t pos,
+				const iovec* vecs, size_t count, size_t* numBytes, bool write);
+// SPDX-SnippetEnd
 
 
 static exfat_time
@@ -1001,140 +1008,6 @@ exfat_write(fs_volume* _volume, fs_vnode* _node, void* _cookie, off_t pos,
 	*length = written;
 	notify_stat_changed(volume->ID(), inode->Parent(), inode->ID(),
 		B_STAT_SIZE | B_STAT_MODIFICATION_TIME);
-	return B_OK;
-}
-
-
-static status_t
-device_range(int fd, bool write, off_t offset, void* buffer, size_t length)
-{
-	file_io_vec fileVec;
-	fileVec.offset = offset;
-	fileVec.length = (off_t)length;
-	iovec vec;
-	vec.iov_base = buffer;
-	vec.iov_len = length;
-	uint32 index = 0;
-	size_t vecOffset = 0;
-	size_t bytes = length;
-	status_t status = write
-		? write_file_io_vec_pages(fd, &fileVec, 1, &vec, 1, &index, &vecOffset,
-			&bytes)
-		: read_file_io_vec_pages(fd, &fileVec, 1, &vec, 1, &index, &vecOffset,
-			&bytes);
-	if (status == B_OK && bytes != length)
-		status = B_IO_ERROR;
-	return status;
-}
-
-
-status_t
-exfat_device_transfer(Volume* volume, Inode* inode, off_t pos,
-	const iovec* vecs, size_t count, size_t* _numBytes, bool write)
-{
-	size_t todo = *_numBytes;
-	size_t done = 0;
-	uint32 vecIndex = 0;
-	size_t vecOff = 0;
-	status_t status = B_OK;
-	uint32 bsize = volume->BlockSize();
-	if (bsize == 0 || (bsize & (bsize - 1)) != 0)
-		return B_BAD_VALUE;
-	uint8* bounce = NULL;
-	while (done < todo && vecIndex < count && status == B_OK) {
-		if (vecOff >= vecs[vecIndex].iov_len) {
-			vecIndex++;
-			vecOff = 0;
-			continue;
-		}
-		off_t physical = 0;
-		off_t run = 0;
-		status = inode->FindBlock(pos + (off_t)done, physical, &run,
-			(off_t)(todo - done));
-		if (status != B_OK)
-			break;
-		size_t avail = todo - done;
-		if ((off_t)avail > run)
-			avail = (size_t)run;
-
-		/* Fast path: sector-aligned scatter-gather transfer across multiple
-		   iovecs in a single device call (up to 256 KiB per call). */
-		uint32 skip = (uint32)((uint64)physical & (bsize - 1));
-		if (skip == 0 && avail >= bsize) {
-			size_t aligned = avail & ~((size_t)bsize - 1);
-			if (aligned > 256 * 1024)
-				aligned = 256 * 1024;
-			file_io_vec fileVec;
-			fileVec.offset = physical;
-			fileVec.length = (off_t)aligned;
-			size_t transferred = aligned;
-			status = write
-				? write_file_io_vec_pages(volume->Device(), &fileVec, 1,
-					vecs, count, &vecIndex, &vecOff, &transferred)
-				: read_file_io_vec_pages(volume->Device(), &fileVec, 1,
-					vecs, count, &vecIndex, &vecOff, &transferred);
-			if (status == B_OK && transferred == 0)
-				status = B_IO_ERROR;
-			if (status != B_OK)
-				break;
-			done += transferred;
-			continue;
-		}
-
-		/* Slow path: unaligned head or tail sector via bounce buffer. */
-		size_t room = vecs[vecIndex].iov_len - vecOff;
-		size_t piece = bsize - skip;
-		if (piece > avail)
-			piece = avail;
-		if (piece > room)
-			piece = room;
-		if (bounce == NULL) {
-			bounce = (uint8*)malloc(bsize);
-			if (bounce == NULL) {
-				status = B_NO_MEMORY;
-				break;
-			}
-		}
-		off_t sector = physical - (off_t)skip;
-		uint8* dest = (uint8*)vecs[vecIndex].iov_base + vecOff;
-		if (write && piece != bsize) {
-			status = device_range(volume->Device(), false, sector, bounce,
-				bsize);
-			if (status != B_OK)
-				break;
-		}
-		if (write) {
-			memcpy(bounce + skip, dest, piece);
-			status = device_range(volume->Device(), true, sector, bounce,
-				bsize);
-		} else {
-			status = device_range(volume->Device(), false, sector, bounce,
-				bsize);
-			if (status == B_OK)
-				memcpy(dest, bounce + skip, piece);
-		}
-		if (status != B_OK)
-			break;
-		done += piece;
-		vecOff += piece;
-		if (vecOff >= vecs[vecIndex].iov_len) {
-			vecIndex++;
-			vecOff = 0;
-		}
-	}
-	free(bounce);
-	if (status == B_ENTRY_NOT_FOUND && done > 0)
-		status = B_OK;
-	*_numBytes = done;
-	if (status != B_OK) {
-		static int32 sTransferReport = 0;
-		if (atomic_add(&sTransferReport, 1) == 0) {
-			dprintf("exfat: device io ino %" B_PRIdINO " pos %" B_PRIdOFF
-				" write %d: %s\n", inode->ID(), pos, write ? 1 : 0,
-				strerror(status));
-		}
-		return status;
-	}
 	return B_OK;
 }
 
