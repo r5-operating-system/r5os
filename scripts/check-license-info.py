@@ -88,6 +88,7 @@ SECTIONS = {
     "BFS mount cleanup": ["haiku-pi", "Haiku"],
     "Intel display driver (intel_extreme)": ["RenkuOS", "Haiku"],
     "Profiler timer": ["haiku-pi", "Haiku"],
+    "Locks and polling, from air/OS": ["air/OS", "Haiku"],
     "Kernel and VM fixes from air/OS": ["air/OS", "Haiku"],
     "I/O request iteration": ["haiku-pi", "Haiku"],
     "Page writer flush after a timeout": ["haiku-pi", "Haiku"],
