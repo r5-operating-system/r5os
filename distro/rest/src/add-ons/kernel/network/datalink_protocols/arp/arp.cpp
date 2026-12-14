@@ -408,7 +408,13 @@ arp_update_entry(in_addr_t protocolAddress, sockaddr_dl *hardwareAddress,
 		// specific address - redefining INADDR_ANY is always allowed).
 		// Right now, you have to manually purge the ARP entries (or wait some
 		// time) to let us switch to the new address.
-		if (protocolAddress != INADDR_ANY
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Dru Satori
+		// SPDX-License-Identifier: MIT
+		// Setting our own (local) address always overrides a learned entry.
+		const bool makeLocal = (flags & ARP_FLAG_LOCAL) != 0
+			&& (entry->flags & ARP_FLAG_LOCAL) == 0;
+		if (protocolAddress != INADDR_ANY && !makeLocal
 			&& entry->hardware_address.sdl_alen != 0
 			&& memcmp(LLADDR(&entry->hardware_address),
 				LLADDR(hardwareAddress), ETHER_ADDRESS_LENGTH)) {
@@ -417,6 +423,7 @@ arp_update_entry(in_addr_t protocolAddress, sockaddr_dl *hardwareAddress,
 				" rejected.\n", PRINTF_IPv4(ntohl(protocolAddress)), PRINTF_MAC(data));
 			return B_ERROR;
 		}
+		// SPDX-SnippetEnd
 
 		// Reject non-PERMANENT updates to PERMANENT entries.
 		if ((flags & ARP_FLAG_PERMANENT) == 0 && (entry->flags & ARP_FLAG_PERMANENT) != 0)
@@ -424,6 +431,17 @@ arp_update_entry(in_addr_t protocolAddress, sockaddr_dl *hardwareAddress,
 
 		sStackModule->cancel_timer(&entry->timer);
 		entry->timer_state = ARP_NO_STATE;
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Dru Satori
+		// SPDX-License-Identifier: MIT
+		if (makeLocal) {
+			// Stop the learned entry's stale timer, it is permanent now.
+			sStackModule->cancel_timer(&entry->timer);
+			entry->timer_state = ARP_NO_STATE;
+			entry->flags = (entry->flags & ~ARP_FLAG_REJECT) | flags;
+		}
+		// SPDX-SnippetEnd
 
 		entry->hardware_address = *hardwareAddress;
 		entry->timestamp = system_time();
@@ -621,6 +639,34 @@ arp_remove_local(arp_protocol* protocol)
 		arp_remove_local_entry(protocol, address->local);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+static void
+arp_remove_protocol_entries(arp_protocol* protocol)
+{
+	MutexLocker locker(sCacheLock);
+
+	AddressCache::Iterator iterator(sCache);
+	while (iterator.HasNext()) {
+		arp_entry* entry = iterator.Next();
+		if (entry->protocol != protocol)
+			continue;
+
+		sCache->Remove(entry);
+		entry->flags |= ARP_FLAG_REMOVED;
+		entry->protocol = NULL;
+
+		locker.Unlock();
+		delete entry;
+		locker.Lock();
+
+		iterator.Rewind();
+	}
+}
+// SPDX-SnippetEnd
 
 
 /*!	Creates permanent local entries for all addresses of the interface belonging
@@ -829,6 +875,22 @@ arp_timer(struct net_timer *timer, void *data)
 				break;
 			}
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+			// SPDX-License-Identifier: MIT
+			// The state was read before the lock was taken. If the entry was
+			// updated in the meantime it is no longer due for removal: making
+			// it permanent or local resets the state, and restarting its timer
+			// schedules it again (the timer thread sets due to -1 before it
+			// calls us). cancel_timer() does not stop a timer that is already
+			// running, so this is the only place to notice.
+			if ((entry->timer_state != ARP_STATE_REMOVE_FAILED
+					&& entry->timer_state != ARP_STATE_STALE)
+				|| entry->timer.due > 0) {
+				break;
+			}
+			// SPDX-SnippetEnd
+
 			sCache->Remove(entry);
 			locker.Unlock();
 
@@ -838,9 +900,18 @@ arp_timer(struct net_timer *timer, void *data)
 
 		default:
 		{
-			if (entry->timer_state > ARP_STATE_LAST_REQUEST
-				|| entry->protocol == NULL)
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+			// SPDX-License-Identifier: MIT
+			// arp_remove_protocol_entries() can clear entry->protocol while
+			// this runs without sCacheLock, so read it only once. ~arp_entry()
+			// waits for this timer before the protocol is deleted, which keeps
+			// the local valid.
+			net_datalink_protocol* protocol
+				= atomic_pointer_get(&entry->protocol);
+			if (entry->timer_state > ARP_STATE_LAST_REQUEST || protocol == NULL)
 				break;
+			// SPDX-SnippetEnd
 
 			TRACE(("  send request for ARP entry %p!\n", entry));
 
@@ -863,8 +934,12 @@ arp_timer(struct net_timer *timer, void *data)
 			}
 
 			// we're trying to resolve the address, so keep sending requests
-			status_t status = entry->protocol->next->module->send_data(
-				entry->protocol->next, request);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+			// SPDX-License-Identifier: MIT
+			status_t status = protocol->next->module->send_data(
+				protocol->next, request);
+			// SPDX-SnippetEnd
 			if (status < B_OK)
 				gBufferModule->free(request);
 
@@ -1192,12 +1267,24 @@ arp_init_protocol(net_interface* interface, net_domain* domain,
 
 	status = sStackModule->register_domain_device_handler(
 		interface->device, B_NET_FRAME_TYPE(IFT_ETHER, ETHER_TYPE_IP), domain);
-	if (status != B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	if (status != B_OK) {
+		sStackModule->unregister_device_handler(interface->device,
+			B_NET_FRAME_TYPE(IFT_ETHER, ETHER_TYPE_ARP));
 		return status;
+	}
 
 	arp_protocol* protocol = new(std::nothrow) arp_protocol;
-	if (protocol == NULL)
+	if (protocol == NULL) {
+		sStackModule->unregister_device_handler(interface->device,
+			B_NET_FRAME_TYPE(IFT_ETHER, ETHER_TYPE_IP));
+		sStackModule->unregister_device_handler(interface->device,
+			B_NET_FRAME_TYPE(IFT_ETHER, ETHER_TYPE_ARP));
 		return B_NO_MEMORY;
+	}
+	// SPDX-SnippetEnd
 
 	memset(&protocol->hardware_address, 0, sizeof(sockaddr_dl));
 	protocol->local_address = 0;
@@ -1239,6 +1326,16 @@ arp_uninit_protocol(net_datalink_protocol *protocol)
 				sProtocols[i] = NULL;
 		}
 	}
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	// Cache entries keep a pointer to the protocol; remove them before it
+	// goes away. Entries created from replies never get a protocol pointer,
+	// and senders, which create the resolving entries, are kept out by the
+	// reference to the interface they hold.
+	arp_remove_protocol_entries((arp_protocol*)protocol);
 	// SPDX-SnippetEnd
 
 	delete protocol;
