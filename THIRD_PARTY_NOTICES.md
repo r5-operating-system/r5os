@@ -289,6 +289,12 @@ The files are Haiku's (MIT, and NewOS where the file says so), the FreeBSD msdos
 
 The snippets are MIT, like the files. `scripts/apply-kernel-bugs.py` copies the files (`install_airos_storage()` for the ones that are new in `distro/`).
 
+### packagefs memory, from air/OS
+
+Location: `distro/rest/src/add-ons/kernel/file_systems/packagefs/` (`indices/Index.cpp`, `Index.h`, `LastModifiedIndex.h`, `NameIndex.cpp`, `NameIndex.h`, `SizeIndex.cpp`, `SizeIndex.h`, `nodes/Node.h`, `UnpackingLeafNode.cpp`, `UnpackingLeafNode.h`, `package/Package.cpp`, `Package.h`, `PackageDirectory.cpp`, `PackageDirectory.h`, `volume/Volume.h`) and `distro/kernel/src/add-ons/kernel/file_systems/packagefs/` (`indices/LastModifiedIndex.cpp`, `kernel_interface.cpp`, `volume/Volume.cpp`).
+
+The files are Haiku's packagefs (MIT). Copyright the authors named in each file, mostly Ingo Weinhold; the headers stay. The changes are air/OS (airos-works/haiku) commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commit that names them with `Ported-from:`: `ea8cfba` (8 bytes less per file), `da29308` (indices built on the first query), `0e9006e` (directories one package provides read on first use), `d90c0b5` (all of a package's left-out directories in one pass). The snippets are MIT, like the files. `scripts/apply-kernel-bugs.py` and `scripts/apply-rest-native.py` copy the files.
+
 ### Locks and polling, from air/OS
 
 Location: `distro/kernel/src/system/kernel/` (`locks/lock.cpp`, `locks/user_mutex.cpp`, `events/wait_for_objects.cpp`, `fs/fifo.cpp`, `fs/vfs.cpp`, `scheduler/scheduler.cpp`, `thread.cpp`), `distro/kernel/headers/private/kernel/cpu.h`, `distro/kernel/src/system/libroot/` (`os/locks/mutex.cpp`, `posix/pthread/pthread_mutex.cpp`, `pthread_rwlock.cpp`); `distro/rest/headers/private/` (`kernel/lock.h`, `kernel/vfs.h`, `kernel/fs/fd.h`, `kernel/fs/select_sync_pool.h`, `net/net_stack_interface.h`, `system/user_mutex_defs.h`, `libroot/user_mutex_spin.h`), `distro/rest/src/system/kernel/fs/` (`fd.cpp`, `fifo.h`, `socket.cpp`), `distro/rest/src/add-ons/kernel/network/stack/` (`net_socket.cpp`, `stack_interface.cpp`, `stack_private.h`), `distro/rest/src/system/libroot/posix/pthread/pthread_cond.cpp`, `distro/rest/src/system/runtime_loader/runtime_loader.cpp`, `distro/rest/src/bin/debug/strace/mutex.cpp`, `distro/rest/src/tests/add-ons/kernel/kernelland_emu/lock.cpp` (the kernel emulation that userlandfs and the file system tools link).
