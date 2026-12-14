@@ -16,36 +16,38 @@
 #include "system_dependencies.h"
 #endif
 
+#include "exfat.h"
 #include "exfat_update.h"
 
 #include <stdlib.h>
 #include <string.h>
 
 enum {
-	kClusterEnd		= 0xffffffff,
-	kClusterBad		= 0xfffffff7,
-	kFlagAlloc		= 0x01,
-	kFlagNoFat		= 0x02,
-	kAttrReadOnly	= 0x01,
-	kAttrDirectory	= 0x10,
-	kAttrArchive	= 0x20,
-	kTypeFile		= 0x85,
-	kTypeStream		= 0xc0,
-	kTypeName		= 0xc1,
-	kTypeBitmap		= 0x81,
-	kTypeUpcase		= 0x82,
-	kTypeLabel		= 0x83,
+	kClusterEnd		= EXFAT_CLUSTER_END,
+	kClusterBad		= EXFAT_CLUSTER_BAD,
+	kFlagAlloc		= EXFAT_ENTRY_FLAG_ALLOCATION_POSSIBLE,
+	kFlagNoFat		= EXFAT_ENTRY_FLAG_NO_FAT_CHAIN,
+	kAttrReadOnly	= EXFAT_ENTRY_ATTRIB_READ_ONLY,
+	kAttrDirectory	= EXFAT_ENTRY_ATTRIB_SUBDIR,
+	kAttrArchive	= EXFAT_ENTRY_ATTRIB_ARCHIVE,
+	kTypeFile		= EXFAT_ENTRY_TYPE_FILE,
+	kTypeStream		= EXFAT_ENTRY_TYPE_FILEINFO,
+	kTypeName		= EXFAT_ENTRY_TYPE_FILENAME,
+	kTypeBitmap		= EXFAT_ENTRY_TYPE_BITMAP,
+	kTypeUpcase		= EXFAT_ENTRY_TYPE_UPPERCASE,
+	kTypeLabel		= EXFAT_ENTRY_TYPE_LABEL,
 	kNameMax		= 255,
 	kDirMax			= 256 * 1024 * 1024,
 	kBitmapMax		= 32 * 1024 * 1024
 };
 
+
 struct work {
 	exfat_store*	store;
 	exfat_disk*		disk;
 	uint8*			block;
-	uint8			inline_block[4096];
 };
+
 
 static uint32
 cluster_size(const exfat_disk* disk)
@@ -53,29 +55,39 @@ cluster_size(const exfat_disk* disk)
 	return disk->block_size << disk->blocks_per_cluster_shift;
 }
 
-static uint16 r16(const uint8* p)
+
+static uint16
+r16(const uint8* p)
 {
 	return (uint16)p[0] | ((uint16)p[1] << 8);
 }
 
-static uint32 r32(const uint8* p)
+
+static uint32
+r32(const uint8* p)
 {
 	return (uint32)p[0] | ((uint32)p[1] << 8) | ((uint32)p[2] << 16)
 		| ((uint32)p[3] << 24);
 }
 
-static uint64 r64(const uint8* p)
+
+static uint64
+r64(const uint8* p)
 {
 	return (uint64)r32(p) | ((uint64)r32(p + 4) << 32);
 }
 
-static void w16(uint8* p, uint16 value)
+
+static void
+w16(uint8* p, uint16 value)
 {
 	p[0] = (uint8)value;
 	p[1] = (uint8)(value >> 8);
 }
 
-static void w32(uint8* p, uint32 value)
+
+static void
+w32(uint8* p, uint32 value)
 {
 	p[0] = (uint8)value;
 	p[1] = (uint8)(value >> 8);
@@ -83,11 +95,14 @@ static void w32(uint8* p, uint32 value)
 	p[3] = (uint8)(value >> 24);
 }
 
-static void w64(uint8* p, uint64 value)
+
+static void
+w64(uint8* p, uint64 value)
 {
 	w32(p, (uint32)value);
 	w32(p + 4, (uint32)(value >> 32));
 }
+
 
 static void
 reason(exfat_disk* disk, const char* text)
@@ -102,28 +117,28 @@ reason(exfat_disk* disk, const char* text)
 	}
 }
 
+
 static status_t
 work_open(exfat_store* store, exfat_disk* disk, work* out)
 {
 	out->store = store;
 	out->disk = disk;
-	if (disk->block_size <= sizeof(out->inline_block)) {
-		out->block = out->inline_block;
-		return B_OK;
-	}
+	// Never on the stack: a kernel stack is small, and a disk that is an image
+	// file runs another file system on top of these frames.
 	out->block = (uint8*)malloc(disk->block_size);
 	if (out->block == NULL)
 		return B_NO_MEMORY;
 	return B_OK;
 }
 
+
 static void
 work_close(work* job)
 {
-	if (job->block != job->inline_block)
-		free(job->block);
+	free(job->block);
 	job->block = NULL;
 }
+
 
 static uint32
 clusters_for(const exfat_disk* disk, uint64 length)
@@ -134,11 +149,13 @@ clusters_for(const exfat_disk* disk, uint64 length)
 	return (uint32)((length + size - 1) / size);
 }
 
+
 static status_t
 read_block(work* job, uint64 block)
 {
 	return job->store->read(job->store->cookie, block, job->block, 1);
 }
+
 
 static status_t
 write_block(work* job, uint64 block)
@@ -146,11 +163,13 @@ write_block(work* job, uint64 block)
 	return job->store->write(job->store->cookie, block, job->block, 1);
 }
 
+
 static status_t
 flush_blocks(work* job, uint64 block, uint32 count)
 {
 	return job->store->flush(job->store->cookie, block, count);
 }
+
 
 static uint64
 cluster_block(const exfat_disk* disk, uint32 cluster)
@@ -158,6 +177,7 @@ cluster_block(const exfat_disk* disk, uint32 cluster)
 	return disk->data_block
 		+ ((uint64)(cluster - 2) << disk->blocks_per_cluster_shift);
 }
+
 
 static status_t
 fat_get(work* job, uint32 cluster, uint32* value)
@@ -175,6 +195,7 @@ fat_get(work* job, uint32 cluster, uint32* value)
 	return B_OK;
 }
 
+
 static status_t
 fat_set(work* job, uint32 cluster, uint32 value)
 {
@@ -191,11 +212,13 @@ fat_set(work* job, uint32 cluster, uint32 value)
 	return write_block(job, block);
 }
 
+
 static bool
 cluster_ok(const exfat_disk* disk, uint32 cluster)
 {
 	return cluster >= 2 && (uint64)cluster <= (uint64)disk->cluster_count + 1;
 }
+
 
 static bool
 bitmap_test(const exfat_disk* disk, uint32 cluster)
@@ -207,6 +230,7 @@ bitmap_test(const exfat_disk* disk, uint32 cluster)
 		return true;
 	return (disk->bitmap[bit / 8] & (uint8)(1u << (bit % 8))) != 0;
 }
+
 
 static void
 bitmap_assign(exfat_disk* disk, uint32 cluster, bool allocated)
@@ -222,6 +246,7 @@ bitmap_assign(exfat_disk* disk, uint32 cluster, bool allocated)
 	else
 		disk->bitmap[bit / 8] &= (uint8)~mask;
 }
+
 
 static status_t
 bitmap_flush(work* job, uint32 firstCluster, uint32 count)
@@ -273,6 +298,7 @@ bitmap_flush(work* job, uint32 firstCluster, uint32 count)
 	return B_OK;
 }
 
+
 static status_t
 next_cluster(work* job, uint32 first, uint64 dataLength, uint8 flags,
 	uint32 cluster, uint32 index, uint32* next)
@@ -295,12 +321,15 @@ next_cluster(work* job, uint32 first, uint64 dataLength, uint8 flags,
 	return B_OK;
 }
 
+
 static status_t
 cluster_at(work* job, uint32 first, uint64 dataLength, uint8 flags,
 	uint64 byte, uint32* cluster, uint32* within)
 {
 	uint32 size = cluster_size(job->disk);
 	uint64 index = byte / size;
+	if (index >= job->disk->cluster_count)
+		return B_BAD_DATA;
 	uint32 current = first;
 	for (uint64 step = 0; step < index; step++) {
 		uint32 next;
@@ -314,6 +343,7 @@ cluster_at(work* job, uint32 first, uint64 dataLength, uint8 flags,
 	*within = (uint32)(byte % size);
 	return B_OK;
 }
+
 
 static status_t
 stream_read(work* job, uint32 first, uint64 dataLength, uint8 flags,
@@ -344,6 +374,7 @@ stream_read(work* job, uint32 first, uint64 dataLength, uint8 flags,
 	}
 	return B_OK;
 }
+
 
 static status_t
 stream_write(work* job, uint32 first, uint64 dataLength, uint8 flags,
@@ -385,6 +416,7 @@ stream_write(work* job, uint32 first, uint64 dataLength, uint8 flags,
 	return B_OK;
 }
 
+
 static status_t
 zero_cluster(work* job, uint32 cluster)
 {
@@ -398,6 +430,7 @@ zero_cluster(work* job, uint32 cluster)
 	}
 	return flush_blocks(job, start, blocks);
 }
+
 
 static bool
 bitmap_run_free(const exfat_disk* disk, uint32 start, uint32 count)
@@ -413,6 +446,7 @@ bitmap_run_free(const exfat_disk* disk, uint32 start, uint32 count)
 	return true;
 }
 
+
 static status_t
 bitmap_take(work* job, uint32 start, uint32 count)
 {
@@ -426,6 +460,7 @@ bitmap_take(work* job, uint32 start, uint32 count)
 	return bitmap_flush(job, start, count);
 }
 
+
 static status_t
 bitmap_give(work* job, uint32 start, uint32 count)
 {
@@ -437,6 +472,7 @@ bitmap_give(work* job, uint32 start, uint32 count)
 	}
 	return bitmap_flush(job, start, count);
 }
+
 
 static uint32
 bitmap_next_free(const exfat_disk* disk, uint32 from, uint32 limit)
@@ -472,6 +508,7 @@ bitmap_next_free(const exfat_disk* disk, uint32 from, uint32 limit)
 	}
 	return limit + 1;
 }
+
 
 static status_t
 alloc_one(work* job, uint32* cluster)
@@ -514,6 +551,7 @@ alloc_one(work* job, uint32* cluster)
 	}
 	return B_DEVICE_FULL;
 }
+
 
 static status_t
 alloc_run(work* job, uint32 count, uint32 prefer, uint32* first)
@@ -564,6 +602,7 @@ alloc_run(work* job, uint32 count, uint32 prefer, uint32* first)
 	return B_ENTRY_NOT_FOUND;
 }
 
+
 static status_t
 mark_dirty(work* job)
 {
@@ -576,7 +615,7 @@ mark_dirty(work* job)
 	if (status != B_OK)
 		return status;
 	uint16 flags = r16(job->block + 106);
-	flags = (uint16)(flags | 0x0002);
+	flags = (uint16)(flags | EXFAT_VOLUME_FLAG_VOLUME_DIRTY);
 	w16(job->block + 106, flags);
 	status = write_block(job, 0);
 	if (status != B_OK)
@@ -588,6 +627,7 @@ mark_dirty(work* job)
 	disk->dirty = true;
 	return B_OK;
 }
+
 
 static uint16
 entry_checksum(const uint8* bytes, uint32 entries)
@@ -602,6 +642,7 @@ entry_checksum(const uint8* bytes, uint32 entries)
 	return sum;
 }
 
+
 static uint16
 name_hash(const uint16* name, uint8 units)
 {
@@ -615,6 +656,7 @@ name_hash(const uint16* name, uint8 units)
 	return hash;
 }
 
+
 uint16
 exfat_upcase(const exfat_disk* disk, uint16 code)
 {
@@ -624,6 +666,7 @@ exfat_upcase(const exfat_disk* disk, uint16 code)
 		return (uint16)(code - 32);
 	return code;
 }
+
 
 static bool
 name_equal(const exfat_disk* disk, const uint16* left, const uint16* right,
@@ -635,6 +678,7 @@ name_equal(const exfat_disk* disk, const uint16* left, const uint16* right,
 	}
 	return true;
 }
+
 
 /* Howard Hinnant, public domain (civil_from_days, 2013). */
 static void
@@ -654,6 +698,7 @@ civil_from_days(int64 days, int* year, unsigned* month, unsigned* day)
 	*month = m;
 	*day = d;
 }
+
 
 static void
 pack_time(const exfat_time* time, uint8* timestamp, uint8* tenMs, uint8* utc)
@@ -712,10 +757,11 @@ pack_time(const exfat_time* time, uint8* timestamp, uint8* tenMs, uint8* utc)
 				quarters = 63;
 			if (quarters < -64)
 				quarters = -64;
-			*utc = (uint8)((quarters & 0x7f) | 0x80);
+			*utc = (uint8)((quarters & 0x7f) | EXFAT_UTC_OFFSET_VALID);
 		}
 	}
 }
+
 
 static status_t
 utf8_to_utf16(const char* text, uint16* name, uint8* units)
@@ -784,6 +830,7 @@ utf8_to_utf16(const char* text, uint16* name, uint8* units)
 	return B_OK;
 }
 
+
 static status_t
 dir_transfer(work* job, const exfat_node* directory, uint64 offset, uint8* data,
 	const uint8* source, uint32 length, bool flush)
@@ -799,6 +846,7 @@ dir_transfer(work* job, const exfat_node* directory, uint64 offset, uint8* data,
 			directory->flags, offset, source, length, flush);
 }
 
+
 static bool
 one_block(const exfat_disk* disk, uint64 offset, uint32 bytes)
 {
@@ -808,6 +856,7 @@ one_block(const exfat_disk* disk, uint64 offset, uint32 bytes)
 		== ((offset + bytes - 1) / disk->block_size);
 }
 
+
 static status_t
 read_set(work* job, const exfat_node* directory, uint32 index, uint8* bytes,
 	uint32 entries)
@@ -815,6 +864,7 @@ read_set(work* job, const exfat_node* directory, uint32 index, uint8* bytes,
 	return dir_transfer(job, directory, (uint64)index * 32, bytes, NULL,
 		entries * 32, false);
 }
+
 
 static status_t
 write_set(work* job, const exfat_node* directory, uint32 index,
@@ -831,9 +881,9 @@ write_set(work* job, const exfat_node* directory, uint32 index,
 		return B_NO_MEMORY;
 	memcpy(copy, bytes, length);
 	uint8 type = copy[0];
-	copy[0] = (uint8)(type & 0x7f);
+	copy[0] = (uint8)(type & (uint8)~EXFAT_ENTRY_TYPE_IN_USE);
 	if (copy[0] == 0)
-		copy[0] = 0x05;
+		copy[0] = EXFAT_ENTRY_TYPE_FILE & (uint8)~EXFAT_ENTRY_TYPE_IN_USE;
 	status_t status = dir_transfer(job, directory, offset, NULL, copy, length,
 		false);
 	if (status == B_OK) {
@@ -844,6 +894,7 @@ write_set(work* job, const exfat_node* directory, uint32 index,
 		free(copy);
 	return status;
 }
+
 
 static status_t
 deactivate_set(work* job, const exfat_node* directory, uint32 index,
@@ -858,8 +909,9 @@ deactivate_set(work* job, const exfat_node* directory, uint32 index,
 	if (status == B_OK) {
 		for (uint32 entry = 0; entry < entries; entry++) {
 			uint8 type = bytes[entry * 32];
-			if (type >= 0x80)
-				bytes[entry * 32] = (uint8)(type & 0x7f);
+			if (type >= EXFAT_ENTRY_TYPE_IN_USE)
+				bytes[entry * 32]
+					= (uint8)(type & (uint8)~EXFAT_ENTRY_TYPE_IN_USE);
 		}
 		if (one_block(job->disk, (uint64)index * 32, length)) {
 			status = dir_transfer(job, directory, (uint64)index * 32, NULL,
@@ -879,18 +931,20 @@ deactivate_set(work* job, const exfat_node* directory, uint32 index,
 	return status;
 }
 
+
 static uint32
 set_entries_of(const uint8* primary)
 {
 	uint8 type = primary[0];
-	if (type == 0 || type < 0x80)
+	if (type == 0 || type < EXFAT_ENTRY_TYPE_IN_USE)
 		return 1;
 	if (type == kTypeBitmap || type == kTypeUpcase || type == kTypeLabel)
 		return 1;
-	if ((type & 0x40) != 0)
+	if ((type & EXFAT_ENTRY_TYPE_CATEGORY_SECONDARY) != 0)
 		return 1;
 	return (uint32)primary[1] + 1;
 }
+
 
 static status_t
 grow_directory(work* job, exfat_node* parent, exfat_node* directory);
@@ -925,7 +979,7 @@ find_slot(work* job, exfat_node* parent, exfat_node* directory, uint32 need,
 		uint32 entries = set_entries_of(primary);
 		if (index + entries > capacity)
 			return B_BAD_DATA;
-		bool unused = type < 0x80;
+		bool unused = type < EXFAT_ENTRY_TYPE_IN_USE;
 		if (unused) {
 			uint32 run = 0;
 			uint32 start = index;
@@ -933,7 +987,7 @@ find_slot(work* job, exfat_node* parent, exfat_node* directory, uint32 need,
 				status = read_set(job, directory, index, primary, 1);
 				if (status != B_OK)
 					return status;
-				if (primary[0] == 0 || primary[0] >= 0x80)
+				if (primary[0] == 0 || primary[0] >= EXFAT_ENTRY_TYPE_IN_USE)
 					break;
 				bool overlaps = !(index + 1 <= avoidIndex
 					|| index >= avoidIndex + avoidCount);
@@ -957,6 +1011,7 @@ find_slot(work* job, exfat_node* parent, exfat_node* directory, uint32 need,
 		return status;
 	return find_slot(job, parent, directory, need, avoidIndex, avoidCount, slot);
 }
+
 
 static status_t
 place_set(work* job, exfat_node* parent, exfat_node* directory, uint32* index,
@@ -1005,6 +1060,7 @@ place_set(work* job, exfat_node* parent, exfat_node* directory, uint32* index,
 	return B_OK;
 }
 
+
 static status_t
 load_chain(work* job, uint32 first, uint32** clusters, uint32* count)
 {
@@ -1032,7 +1088,7 @@ load_chain(work* job, uint32 first, uint32** clusters, uint32* count)
 			free(list);
 			return status;
 		}
-		if (next >= 0xfffffff8)
+		if (next >= EXFAT_CLUSTER_RESERVED)
 			break;
 		if (next == kClusterBad) {
 			free(list);
@@ -1044,6 +1100,7 @@ load_chain(work* job, uint32 first, uint32** clusters, uint32* count)
 	*count = used;
 	return B_OK;
 }
+
 
 static status_t
 walk_root(work* job, uint32* bitmapCluster, uint64* bitmapLength,
@@ -1076,7 +1133,7 @@ walk_root(work* job, uint32* bitmapCluster, uint64* bitmapLength,
 				return B_OK;
 			}
 			if (entry[0] == kTypeBitmap && !sawBitmap) {
-				*bitmapId = (uint8)(entry[1] & 0x01);
+				*bitmapId = (uint8)(entry[1] & EXFAT_BITMAP_FLAG_IDENTIFIER);
 				*bitmapCluster = r32(entry + 20);
 				*bitmapLength = r64(entry + 24);
 				sawBitmap = true;
@@ -1093,6 +1150,7 @@ walk_root(work* job, uint32* bitmapCluster, uint64* bitmapLength,
 		return B_BAD_DATA;
 	return B_OK;
 }
+
 
 static status_t
 read_fat_stream(work* job, uint32 first, uint64 length, uint8* buffer)
@@ -1120,6 +1178,7 @@ read_fat_stream(work* job, uint32 first, uint64 length, uint8* buffer)
 	return status;
 }
 
+
 static uint32
 table_checksum(const uint8* table, uint64 length)
 {
@@ -1128,6 +1187,7 @@ table_checksum(const uint8* table, uint64 length)
 		sum = ((sum & 1) ? 0x80000000 : 0) + (sum >> 1) + table[index];
 	return sum;
 }
+
 
 static status_t
 expand_upcase(const uint8* raw, uint64 length, uint16* table)
@@ -1161,6 +1221,7 @@ expand_upcase(const uint8* raw, uint64 length, uint16* table)
 	}
 	return B_OK;
 }
+
 
 status_t
 exfat_disk_open(exfat_store* store, const uint8* boot, exfat_disk* disk)
@@ -1197,15 +1258,15 @@ exfat_disk_open(exfat_store* store, const uint8* boot, exfat_disk* disk)
 	if ((uint64)cluster_size(disk) > 32u * 1024u * 1024u)
 		reason(disk, "cluster size is above 32 MiB");
 	disk->can_write = disk->read_only_reason[0] == '\0';
-	if ((disk->volume_flags & 0x0002) != 0)
+	if ((disk->volume_flags & EXFAT_VOLUME_FLAG_VOLUME_DIRTY) != 0)
 		reason(disk, "volume was not unmounted cleanly");
-	if ((disk->volume_flags & 0x0004) != 0)
+	if ((disk->volume_flags & EXFAT_VOLUME_FLAG_MEDIA_FAILURE) != 0)
 		reason(disk, "media failure flag is set");
-	if ((disk->volume_flags & 0x0008) != 0)
+	if ((disk->volume_flags & EXFAT_VOLUME_FLAG_CLEAR_TO_ZERO) != 0)
 		reason(disk, "clear-to-zero flag is set");
 	if (fatCount != 1)
 		reason(disk, "TexFAT volumes stay read-only");
-	if ((disk->volume_flags & 0x0001) != 0)
+	if ((disk->volume_flags & EXFAT_VOLUME_FLAG_ACTIVE_FAT) != 0)
 		reason(disk, "the second FAT is active");
 
 	work job;
@@ -1225,7 +1286,8 @@ exfat_disk_open(exfat_store* store, const uint8* boot, exfat_disk* disk)
 		work_close(&job);
 		return B_OK;
 	}
-	if (bitmapId != (disk->volume_flags & 0x0001))
+	if (bitmapId != (disk->volume_flags
+			& EXFAT_VOLUME_FLAG_ACTIVE_FAT))
 		reason(disk, "allocation bitmap does not match the active FAT");
 	uint32 bitmapBytes = (disk->cluster_count + 7) / 8;
 	if (bitmapLength < bitmapBytes)
@@ -1280,6 +1342,7 @@ exfat_disk_open(exfat_store* store, const uint8* boot, exfat_disk* disk)
 	return B_OK;
 }
 
+
 void
 exfat_disk_close(exfat_disk* disk)
 {
@@ -1290,6 +1353,7 @@ exfat_disk_close(exfat_disk* disk)
 	disk->bitmap = NULL;
 	disk->bitmap_clusters = NULL;
 }
+
 
 static status_t
 chain_bytes(work* job, uint32 first, uint64* bytes)
@@ -1303,6 +1367,7 @@ chain_bytes(work* job, uint32 first, uint64* bytes)
 	*bytes = (uint64)count * cluster_size(job->disk);
 	return B_OK;
 }
+
 
 status_t
 exfat_root(exfat_store* store, exfat_disk* disk, exfat_node* root)
@@ -1322,6 +1387,7 @@ exfat_root(exfat_store* store, exfat_disk* disk, exfat_node* root)
 	work_close(&job);
 	return status;
 }
+
 
 static status_t
 node_from_set(exfat_disk* disk, const uint8* bytes, uint32 index,
@@ -1348,6 +1414,7 @@ node_from_set(exfat_disk* disk, const uint8* bytes, uint32 index,
 	return B_OK;
 }
 
+
 static status_t
 entry_cluster(work* job, const exfat_node* directory, uint32 index,
 	uint32* cluster)
@@ -1357,12 +1424,14 @@ entry_cluster(work* job, const exfat_node* directory, uint32 index,
 		directory->flags, (uint64)index * 32, cluster, &within);
 }
 
+
 struct dir_cursor {
 	uint32		cluster;
 	uint32		cluster_index;
 	uint64		cached_block;
 	bool		has_block;
 };
+
 
 static status_t
 dir_read_entry_seq(work* job, const exfat_node* directory, dir_cursor* cur,
@@ -1373,6 +1442,8 @@ dir_read_entry_seq(work* job, const exfat_node* directory, dir_cursor* cur,
 		return B_BAD_VALUE;
 	uint32 csize = cluster_size(job->disk);
 	uint32 targetClusterIdx = (uint32)(byteOffset / csize);
+	if (targetClusterIdx >= job->disk->cluster_count)
+		return B_BAD_DATA;
 	uint32 withinCluster = (uint32)(byteOffset % csize);
 	if (!cur->has_block || targetClusterIdx < cur->cluster_index) {
 		cur->cluster = directory->first_cluster;
@@ -1407,6 +1478,7 @@ dir_read_entry_seq(work* job, const exfat_node* directory, dir_cursor* cur,
 	memcpy(out, job->block + (withinCluster % job->disk->block_size), 32);
 	return B_OK;
 }
+
 
 static status_t
 lookup_units(work* job, const exfat_node* directory, const uint16* name,
@@ -1479,6 +1551,7 @@ lookup_units(work* job, const exfat_node* directory, const uint16* name,
 	return B_ENTRY_NOT_FOUND;
 }
 
+
 status_t
 exfat_lookup(exfat_store* store, exfat_disk* disk, const exfat_node* directory,
 	const char* name, exfat_node* found)
@@ -1500,6 +1573,7 @@ exfat_lookup(exfat_store* store, exfat_disk* disk, const exfat_node* directory,
 	work_close(&job);
 	return status;
 }
+
 
 status_t
 exfat_read_entry(exfat_store* store, exfat_disk* disk,
@@ -1538,6 +1612,7 @@ exfat_read_entry(exfat_store* store, exfat_disk* disk,
 	return status;
 }
 
+
 status_t
 exfat_deactivate(exfat_store* store, exfat_disk* disk,
 	const exfat_node* directory, uint32 index, uint32 entries)
@@ -1552,6 +1627,7 @@ exfat_deactivate(exfat_store* store, exfat_disk* disk,
 	work_close(&job);
 	return status;
 }
+
 
 static status_t
 fill_set(exfat_disk* disk, const exfat_node* node, const uint16* name,
@@ -1590,12 +1666,14 @@ fill_set(exfat_disk* disk, const exfat_node* node, const uint16* name,
 	return B_OK;
 }
 
+
 static status_t
 remember_cluster(work* job, const exfat_node* directory, uint32 index,
 	uint32* cluster)
 {
 	return entry_cluster(job, directory, index, cluster);
 }
+
 
 static status_t
 publish_new(work* job, exfat_node* parent, exfat_node* directory,
@@ -1615,12 +1693,34 @@ publish_new(work* job, exfat_node* parent, exfat_node* directory,
 	return status;
 }
 
+
+// A batch of cluster numbers, kept off the kernel stack.
+struct cluster_batch {
+	uint32*			clusters;
+
+	cluster_batch()
+		:
+		clusters((uint32*)malloc(256 * sizeof(uint32)))
+	{
+	}
+
+	~cluster_batch()
+	{
+		free(clusters);
+	}
+};
+
+
 static status_t
 link_new_clusters(work* job, exfat_node* node, uint32 extra)
 {
 	uint32 oldCount = clusters_for(job->disk, node->data_length);
 	if (extra == 0)
 		return B_OK;
+	cluster_batch batchMemory;
+	uint32* chunk = batchMemory.clusters;
+	if (chunk == NULL)
+		return B_NO_MEMORY;
 	if (oldCount == 0) {
 		uint32 first = 0;
 		status_t status = alloc_run(job, extra, job->disk->hint, &first);
@@ -1633,7 +1733,6 @@ link_new_clusters(work* job, exfat_node* node, uint32 extra)
 		}
 		if (status != B_ENTRY_NOT_FOUND)
 			return status;
-		uint32 chunk[256];
 		uint32 allocated = 0;
 		uint32 firstCluster = 0;
 		uint32 prevCluster = 0;
@@ -1722,7 +1821,6 @@ link_new_clusters(work* job, exfat_node* node, uint32 extra)
 		}
 		node->flags = kFlagAlloc;
 	}
-	uint32 chunk[256];
 	uint32 allocated = 0;
 	uint32 firstNew = 0;
 	uint32 prevCluster = last;
@@ -1767,6 +1865,7 @@ link_new_clusters(work* job, exfat_node* node, uint32 extra)
 	node->last_index = oldCount + extra - 1;
 	return B_OK;
 }
+
 
 static status_t
 write_node_entry(work* job, exfat_node* parent, exfat_node* node,
@@ -1887,6 +1986,7 @@ grow_directory(work* job, exfat_node* parent, exfat_node* directory)
 	return status;
 }
 
+
 static status_t
 write_node_entry(work* job, exfat_node* parent, exfat_node* node,
 	const exfat_time* now, uint32 timeWhich, bool replaceName,
@@ -1909,7 +2009,9 @@ write_node_entry(work* job, exfat_node* parent, exfat_node* node,
 		free(bytes);
 		return status;
 	}
-	if ((bytes[0] & 0x80) == 0 || (bytes[0] & 0x7f) != (kTypeFile & 0x7f)) {
+	if ((bytes[0] & EXFAT_ENTRY_TYPE_IN_USE) == 0
+		|| (bytes[0] & (uint8)~EXFAT_ENTRY_TYPE_IN_USE)
+			!= (kTypeFile & (uint8)~EXFAT_ENTRY_TYPE_IN_USE)) {
 		free(bytes);
 		return B_BAD_VALUE;
 	}
@@ -1969,6 +2071,7 @@ write_node_entry(work* job, exfat_node* parent, exfat_node* node,
 	free(bytes);
 	return status;
 }
+
 
 status_t
 exfat_set_size(exfat_store* store, exfat_disk* disk, exfat_node* parent,
@@ -2044,6 +2147,7 @@ exfat_set_size(exfat_store* store, exfat_disk* disk, exfat_node* parent,
 	work_close(&job);
 	return status;
 }
+
 
 status_t
 exfat_free_allocation(exfat_store* store, exfat_disk* disk, uint32 first,
@@ -2123,6 +2227,7 @@ exfat_free_allocation(exfat_store* store, exfat_disk* disk, uint32 first,
 	work_close(&job);
 	return status;
 }
+
 
 /* Shrink without freeing the clusters that the shorter file still names.
    The directory entry is updated first, then the tail is unlinked. */
@@ -2231,6 +2336,7 @@ shrink_allocation(work* job, exfat_node* parent, exfat_node* node,
 	return B_OK;
 }
 
+
 status_t
 exfat_create(exfat_store* store, exfat_disk* disk, exfat_node* parent,
 	exfat_node* directory, const char* name, bool asDirectory,
@@ -2307,6 +2413,7 @@ exfat_create(exfat_store* store, exfat_disk* disk, exfat_node* parent,
 	return status;
 }
 
+
 static status_t
 directory_occupied(work* job, const exfat_node* directory)
 {
@@ -2326,6 +2433,7 @@ directory_occupied(work* job, const exfat_node* directory)
 	}
 	return B_OK;
 }
+
 
 status_t
 exfat_remove_entry(exfat_store* store, exfat_disk* disk, exfat_node* parent,
@@ -2357,6 +2465,7 @@ exfat_remove_entry(exfat_store* store, exfat_disk* disk, exfat_node* parent,
 	work_close(&job);
 	return status;
 }
+
 
 status_t
 exfat_rename(exfat_store* store, exfat_disk* disk, exfat_node* fromParent,
@@ -2474,6 +2583,7 @@ exfat_rename(exfat_store* store, exfat_disk* disk, exfat_node* fromParent,
 	return status;
 }
 
+
 status_t
 exfat_set_times(exfat_store* store, exfat_disk* disk, const exfat_node* parent,
 	exfat_node* node, uint32 which, const exfat_time* time)
@@ -2491,6 +2601,7 @@ exfat_set_times(exfat_store* store, exfat_disk* disk, const exfat_node* parent,
 	return status;
 }
 
+
 status_t
 exfat_set_attributes(exfat_store* store, exfat_disk* disk,
 	const exfat_node* parent, exfat_node* node, uint16 attributes)
@@ -2498,6 +2609,7 @@ exfat_set_attributes(exfat_store* store, exfat_disk* disk,
 	node->attributes = attributes;
 	return exfat_set_times(store, disk, parent, node, 0, NULL);
 }
+
 
 status_t
 exfat_map(exfat_store* store, exfat_disk* disk, uint32 first, uint64 dataLength,
@@ -2537,6 +2649,7 @@ exfat_map(exfat_store* store, exfat_disk* disk, uint32 first, uint64 dataLength,
 	return B_OK;
 }
 
+
 status_t
 exfat_read_bytes(exfat_store* store, exfat_disk* disk, const exfat_node* node,
 	uint64 pos, void* buffer, uint64 length, uint64* transferred)
@@ -2573,6 +2686,7 @@ exfat_read_bytes(exfat_store* store, exfat_disk* disk, const exfat_node* node,
 	*transferred = done;
 	return B_OK;
 }
+
 
 status_t
 exfat_write_bytes(exfat_store* store, exfat_disk* disk, exfat_node* parent,
@@ -2645,6 +2759,7 @@ exfat_write_bytes(exfat_store* store, exfat_disk* disk, exfat_node* parent,
 	return status;
 }
 
+
 status_t
 exfat_sync(exfat_store* store, exfat_disk* disk)
 {
@@ -2664,7 +2779,8 @@ exfat_sync(exfat_store* store, exfat_disk* disk)
 		work_close(&job);
 		return status;
 	}
-	uint16 flags = (uint16)(disk->volume_flags & ~0x0002);
+	uint16 flags = (uint16)(disk->volume_flags
+		& ~EXFAT_VOLUME_FLAG_VOLUME_DIRTY);
 	w16(job.block + 106, flags);
 	uint8 percent = 0xff;
 	if (disk->cluster_count != 0) {
