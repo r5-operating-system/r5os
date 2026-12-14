@@ -506,12 +506,13 @@ remap_images()
 			}
 
 			status_t result = _kern_set_area_protection(region.id, protection);
+			if (result == B_OK)
+				region.flags |= RFLAG_REMAPPED;
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 jmgasper
 			// SPDX-License-Identifier: MIT
 			if (result == B_OK) {
-				region.flags |= RFLAG_REMAPPED;
-				// (again, should this region have failed before)
+				// the area protection covers the RELRO range again
 				image->flags &= ~RFLAG_RELRO_PROTECTED;
 			}
 			// SPDX-SnippetEnd
