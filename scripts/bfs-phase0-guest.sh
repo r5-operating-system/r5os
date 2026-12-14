@@ -428,8 +428,9 @@ if [ "$MODE" = broken ]; then
 	# shorter than its last key. Every second of the first 100 files is
 	# deleted, so leaves run nearly empty but none empties: the merges,
 	# which would take a key out of that root, must leave it alone, and the
-	# deletes succeed. A delete that would change the root is refused; the
-	# count says how many went through.
+	# deletes succeed. A delete that would change the root (one that
+	# empties a leaf) is refused, which is allowed: the count says how many
+	# went through, and the host checks the root is unchanged.
 	ls $MD/big | head -100 | awk 'NR % 2 == 0' > /tmp/bfs0-merge.txt
 	removed=0
 	while read -r name; do

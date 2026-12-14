@@ -61,6 +61,9 @@ BPLUSTREE_MAGIC = 0x69F6C2E8
 BPLUSTREE_NULL = -1
 INODE_SMALL_DATA = 232
 
+# Parts of the test that could not be set up; printed again at the end.
+WARNINGS = []
+
 
 class Bfs:
     """Just enough of BFS to find a node of a B+tree and change it."""
@@ -234,6 +237,9 @@ def fill_results(disk):
         len(bfs.stream_runs(lookup(bfs, "deep"))),
         "used" if indirect else "NOT used (WARN: the walk through indirect "
         "runs is not covered)"))
+    if not indirect:
+        WARNINGS.append("deep does not use an indirect run: the walk "
+                        "through indirect runs is not covered")
     for name in ("name", "phase0_tag", "phase0_n"):
         tree = index_tree(bfs, name)
         leaves = tree.leaves()
@@ -397,7 +403,9 @@ def rename_inode(bfs, block, old, new):
 
 def break_disk_d(disk):
     """phase0_mm is called phase0_xx in its inode and its name index entry
-    is stale; brokendir's stream is cut to nothing (its size is 0)."""
+    is stale; brokendir's stream is cut to nothing (its size is 0); big's
+    root claims a key length one byte short. Returns where big's root is
+    on the disk and its bytes as written, or None when it was not broken."""
     bfs = Bfs(disk)
     not_an_inode = bfs.stream_runs(bfs.root)[0][0]
     names = index_tree(bfs, "name")
@@ -407,26 +415,30 @@ def break_disk_d(disk):
     bfs.write((broken << bfs.block_shift) + 208, struct.pack("<q", 0))
     # big's root (an inner node) claims a key length one byte shorter than
     # the end of its last key. Where its length array starts must not move:
-    # key_align(28 + all_key_length) stays the same only if (28 +
-    # all_key_length) % 8 is 2 or more.
+    # key_align(28 + all_key_length - 1) is key_align(28 + all_key_length)
+    # unless (28 + all_key_length) % 8 is 1.
     big = Tree(bfs, lookup(bfs, "big"))
     root = big.node(big.root)
     at = bfs.disk_offset(big.block, big.root + 26)
     all_key_length = struct.unpack("<H", bfs.read(at, 2))[0]
+    root_bytes = None
     if root["leaf"]:
-        print("D: WARN big's root is a leaf: the merge with a damaged parent "
-              "is not tested")
+        WARNINGS.append("D: big's root is a leaf: deletes under a damaged "
+                        "parent are not tested")
     elif (28 + all_key_length) % 8 == 1:
-        print("D: WARN big's root key length %d cannot be shortened without "
-              "moving its lengths: the merge with a damaged parent is not "
-              "tested" % all_key_length)
+        WARNINGS.append("D: big's root key length %d cannot be shortened "
+                        "without moving its lengths: deletes under a damaged "
+                        "parent are not tested" % all_key_length)
     else:
         bfs.write(at, struct.pack("<H", all_key_length - 1))
         print("D: big's root key length %d -> %d"
               % (all_key_length, all_key_length - 1))
+        root_at = bfs.disk_offset(big.block, big.root)
+        root_bytes = (root_at, bfs.read(root_at, big.node_size))
     print("D: phase0_mm named phase0_xx in its inode, its name entry -> %d; "
           "brokendir (%d) has size 0" % (not_an_inode, broken))
     bfs.file.close()
+    return root_bytes
 
 
 def make_disk_e(bfs_path, path, some_file):
@@ -804,7 +816,7 @@ def main():
         ("bfs0-mode", os.path.join(stage, "mode-broken"))])
     disk_d = os.path.join(out, "bfs0-d.img")
     shutil.copy(disk, disk_d)
-    break_disk_d(disk_d)
+    d_root = break_disk_d(disk_d)
     finished, lines = boot(image, [disk_a, disk_b, disk_d], out, "broken",
                            900)
     if not finished:
@@ -883,6 +895,16 @@ def main():
     if merge.get("d-merge-removed", 0) < 40 or merge.get("d-merge-removed", 0) \
             + merge.get("d-merge-left", 0) != 200:
         failures.append("boot 2: deletes under big's damaged root: %s" % merge)
+    # The damaged root of big must be exactly as the host wrote it: every
+    # merge under it was skipped and every delete that would change it was
+    # refused.
+    if d_root is not None:
+        at, before = d_root
+        with open(disk_d, "rb") as f:
+            f.seek(at)
+            if f.read(len(before)) != before:
+                failures.append("boot 2: big's damaged root on disk D was "
+                                "changed")
     if "names don't match" not in section("d-check"):
         failures.append("boot 2: checkfs -c did not report phase0_mm's name")
 
@@ -977,6 +999,8 @@ def main():
     for path in (disk, disk_a, disk_b, disk_c, disk_d,
                  disk_e):
         os.remove(path)
+    for warning in WARNINGS:
+        print("WARN", warning)
     if failures:
         for failure in failures:
             print("FAIL", failure)
