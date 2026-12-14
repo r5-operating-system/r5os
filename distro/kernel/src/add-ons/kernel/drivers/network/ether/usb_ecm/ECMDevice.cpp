@@ -12,9 +12,6 @@
 #include "Driver.h"
 
 ECMDevice::ECMDevice(usb_device device)
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	:	fStatus(B_ERROR),
 		fOpen(false),
 		fRemoved(false),
@@ -33,11 +30,15 @@ ECMDevice::ECMDevice(usb_device device)
 		fNotifyBufferLength(0),
 		fLinkStateChangeSem(-1),
 		fHasConnection(false),
-		fConnectionNotified(false),
 		fDownstreamSpeed(0),
 		fUpstreamSpeed(0)
-	// SPDX-SnippetEnd
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	fConnectionNotified = false;
+	// SPDX-SnippetEnd
+
 	const usb_device_descriptor *deviceDescriptor
 		= gUSBModule->get_device_descriptor(device);
 

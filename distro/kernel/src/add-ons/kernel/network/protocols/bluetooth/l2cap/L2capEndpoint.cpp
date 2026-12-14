@@ -466,6 +466,7 @@ L2capEndpoint::Accept(net_socket** _acceptedSocket)
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// The peer's address was taken from the HCI connection when its
 	// Connection Request came. A device that opens its channels right after
@@ -476,9 +477,16 @@ L2capEndpoint::Accept(net_socket** _acceptedSocket)
 	L2capEndpoint* accepted = (L2capEndpoint*)(*_acceptedSocket)->first_protocol;
 	sockaddr_l2cap* peer = (sockaddr_l2cap*)&(*_acceptedSocket)->peer;
 	static const bdaddr_t kNullAddress = {{0, 0, 0, 0, 0, 0}};
-	if (accepted != NULL && accepted->fConnection != NULL
-		&& memcmp(&peer->l2cap_bdaddr, &kNullAddress, sizeof(bdaddr_t)) == 0)
-		peer->l2cap_bdaddr = accepted->fConnection->destination;
+	if (accepted != NULL
+		&& memcmp(&peer->l2cap_bdaddr, &kNullAddress, sizeof(bdaddr_t)) == 0) {
+		// Under the accepted endpoint's lock: a lost link clears its
+		// connection under that lock (_HandleLinkLost()) before the
+		// connection is freed. Nothing takes a listening endpoint's lock
+		// while it holds a child's, so this order cannot deadlock.
+		MutexLocker acceptedLocker(accepted->fLock);
+		if (accepted->fConnection != NULL)
+			peer->l2cap_bdaddr = accepted->fConnection->destination;
+	}
 	// SPDX-SnippetEnd
 
 	return status;

@@ -57,12 +57,12 @@ public:
 							__base_class_name(interface, Header) {}
 	virtual					~_AudioChannelCluster() {}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	virtual	AudioChannelCluster*
-							// SPDX-SnippetBegin
-							// SPDX-SnippetCopyrightText: 2026 jmgasper
-							// SPDX-License-Identifier: MIT
 							OutCluster(uint32 depth = 0) { return this; }
-							// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 };
 
 
@@ -168,12 +168,12 @@ public:
 								usb_audiocontrol_header_descriptor* Header);
 	virtual					~SelectorUnit();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	virtual	AudioChannelCluster*
-							// SPDX-SnippetBegin
-							// SPDX-SnippetCopyrightText: 2026 jmgasper
-							// SPDX-License-Identifier: MIT
 							OutCluster(uint32 depth = 0);
-							// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	virtual	const char*		Name() { return "Selector"; }
 
 // protected:
@@ -341,9 +341,6 @@ public:
 // SPDX-SnippetEnd
 
 protected:
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 jmgasper
-			// SPDX-License-Identifier: MIT
 			status_t		InitACHeader(size_t interface,
 								usb_audiocontrol_header_descriptor* Header);
 
@@ -353,10 +350,14 @@ protected:
 								channel_kind kind, uint32 connectors = 0,
 								uint8 maxChannels = 0);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
 			void			_HarvestRecordFeatureUnits(_AudioControl* rootControl,
 								AudioControlsMap& Map, uint32 depth = 0);
 			void			_HarvestOutputFeatureUnits(_AudioControl* rootControl,
 								AudioControlsMap& Map, uint32 depth = 0);
+			// SPDX-SnippetEnd
 			void			_ListMixControlsPage(int32& index,
 								multi_mix_control_info* Info,
 								AudioControlsMap& Map, const char* Name);
@@ -367,7 +368,6 @@ protected:
 								int32& index, int32 parentIndex,
 								multi_mix_control_info* Info, FeatureUnit* unit,
 								uint32 channel, uint32 channels);
-			// SPDX-SnippetEnd
 			void			_ListSelectorUnitControl(int32& index,
 								int32 parentGroup, multi_mix_control_info* Info,
 								_AudioControl* control);

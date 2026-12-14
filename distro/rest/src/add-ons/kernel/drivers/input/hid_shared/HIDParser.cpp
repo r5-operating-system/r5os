@@ -95,35 +95,52 @@ HIDParser::ParseReportDescriptor(const uint8 *reportDescriptor,
 	// SPDX-License-Identifier: MIT
 	uint32 collectionDepth = 0;
 	status_t status = B_OK;
+	// SPDX-SnippetEnd
 	const uint8 *pointer = reportDescriptor;
 	const uint8 *end = pointer + descriptorLength;
 
-	while (pointer < end && status == B_OK) {
+	while (pointer < end) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		if (status != B_OK)
+			break;
+		// SPDX-SnippetEnd
+
 		const item_prefix *item = (item_prefix *)pointer;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		size_t available = end - pointer;
+		// SPDX-SnippetEnd
 		size_t itemSize = sItemSize[item->size];
 		uint32 data = 0;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
 		// An item that the descriptor ends in is not read: its data would be
 		// whatever follows the descriptor in memory. What came before it is
 		// kept (a descriptor fetched with a guessed length ends like this).
-		if (item->type == ITEM_TYPE_LONG) {
-			if (available < sizeof(long_item)) {
-				TRACE_ALWAYS("the descriptor ends within a long item\n");
-				break;
-			}
-
-			long_item *longItem = (long_item *)item;
-			itemSize += longItem->data_size;
-		}
-
-		if (itemSize + sizeof(item_prefix) > available) {
+		if (item->type == ITEM_TYPE_LONG ? available < sizeof(long_item)
+				: itemSize + sizeof(item_prefix) > available) {
 			TRACE_ALWAYS("the descriptor ends within an item\n");
 			break;
 		}
+		// SPDX-SnippetEnd
 
-		if (item->type != ITEM_TYPE_LONG) {
-	// SPDX-SnippetEnd
+		if (item->type == ITEM_TYPE_LONG) {
+			long_item *longItem = (long_item *)item;
+			itemSize += longItem->data_size;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			if (itemSize + sizeof(item_prefix) > available) {
+				TRACE_ALWAYS("the descriptor ends within a long item\n");
+				break;
+			}
+			// SPDX-SnippetEnd
+		} else {
 			short_item *shortItem = (short_item *)item;
 			switch (itemSize) {
 				case 1:
@@ -183,20 +200,28 @@ HIDParser::ParseReportDescriptor(const uint8 *reportDescriptor,
 							(uint8)data, localState);
 					if (newCollection == NULL) {
 						TRACE_ALWAYS("no memory to allocate new collection\n");
-					// SPDX-SnippetBegin
-					// SPDX-SnippetCopyrightText: 2026 jmgasper
-					// SPDX-License-Identifier: MIT
+						// SPDX-SnippetBegin
+						// SPDX-SnippetCopyrightText: 2026 jmgasper
+						// SPDX-License-Identifier: MIT
 						status = B_NO_MEMORY;
+						// SPDX-SnippetEnd
 						break;
 					}
 
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 jmgasper
+					// SPDX-License-Identifier: MIT
 					status = collection->AddChild(newCollection);
 					if (status != B_OK) {
 						delete newCollection;
 						break;
 					}
+					// SPDX-SnippetEnd
 
 					collection = newCollection;
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 jmgasper
+					// SPDX-License-Identifier: MIT
 					collectionDepth++;
 					// SPDX-SnippetEnd
 				} else if (item->tag == ITEM_TAG_MAIN_END_COLLECTION) {

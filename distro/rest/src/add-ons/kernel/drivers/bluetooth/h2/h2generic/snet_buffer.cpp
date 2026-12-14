@@ -40,12 +40,20 @@ snb_create(uint16 size)
 // SPDX-License-Identifier: MIT
 	if (snb == NULL)
 		return NULL;
+// SPDX-SnippetEnd
 	snb->buffer = ((uint8*)snb) + sizeof(snet_buffer);
 #else
 	snet_buffer* snb = malloc(sizeof (snet_buffer));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 	if (snb == NULL)
 		return NULL;
+// SPDX-SnippetEnd
 	snb->buffer = malloc(size);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 	if (snb->buffer == NULL) {
 		free(snb);
 		return NULL;

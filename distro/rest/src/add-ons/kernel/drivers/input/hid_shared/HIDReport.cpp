@@ -36,15 +36,19 @@ HIDReport::HIDReport(HIDParser *parser, uint8 type, uint8 id)
 
 HIDReport::~HIDReport()
 {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	// the collections only refer to the items
 	for (int32 i = 0; i < fItems.Count(); i++)
 		delete fItems[i];
+	// SPDX-SnippetEnd
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 status_t
 // SPDX-SnippetEnd
 HIDReport::AddMainItem(global_item_state &globalState,
