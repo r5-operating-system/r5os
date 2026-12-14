@@ -205,6 +205,7 @@ target_link_libraries(r5-check PRIVATE r5_installcore ole32 oleaut32 wbemuuid
 
 # r5-state: the journal in %ProgramData%\R5 Setup and the RunOnce entry that
 # starts R5 Setup again after a power cut (design section 5).
-add_executable(r5-state state/r5_state.cpp state/SetupState.cpp)
+add_executable(r5-state state/r5_state.cpp state/SetupState.cpp
+	state/UninstallEntry.cpp)
 target_compile_options(r5-state PRIVATE -Wall)
 target_link_libraries(r5-state PRIVATE advapi32 shell32 ole32 -static)
