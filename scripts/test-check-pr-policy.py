@@ -408,6 +408,49 @@ class StyleChecks(RepoTest):
 		self.assertEqual(names, {"Missing space after control statement",
 			"Missing space after operator", "Operator at line end"})
 
+	def test_calls_typedefs_and_extern_blocks_pass(self):
+		text = "\n".join([
+			"extern \"C\" {",
+			"typedef struct {",
+			"\tint\ta;",
+			"} pair_t;",
+			"void",
+			"f()",
+			"{",
+			"\tintel_gpu_switch(1);",
+			"}",
+			"",
+			"",
+			"}",
+			"#endif",
+		]) + "\n"
+		added = set(range(1, text.count("\n") + 1))
+		self.assertEqual(policy.haiku_style_findings(text, added), [])
+
+	def test_function_end_and_switch_still_fire(self):
+		text = "void\nf()\n{\n\tswitch(x) {}\n}\nvoid\ng()\n{\n}\n"
+		names = sorted(message.split(":")[0] for _, message
+			in policy.haiku_style_findings(text, set(range(1, 10))))
+		self.assertEqual(names, ["Lines between functions < 2",
+			"Missing space after control statement"])
+
+	def crlf_findings(self, base_ending):
+		git(self.root, "config", "core.autocrlf", "false")
+		path = "distro/demo/crlf.cpp"
+		base = [line + base_ending for line in STYLE_BASE]
+		write(self.root, path, base)
+		commit(self.root, "base file")
+		write(self.root, path, base[:-1] + ["int\tgNew = 0;\r"] + base[-1:])
+		commit(self.root, "add a line")
+		return [f for f in self.findings("haiku-style")
+			if f.path == path and "Windows Line Ending" in f.message]
+
+	def test_crlf_in_a_crlf_file_passes(self):
+		self.assertEqual(self.crlf_findings("\r"), [])
+
+	def test_crlf_in_an_lf_file_fails(self):
+		self.assertEqual(len(self.crlf_findings("")), 1)
+
 	def test_space_indented(self):
 		self.assertTrue(policy.space_indented("    foo();"))
 		self.assertTrue(policy.space_indented("\t  foo();"))

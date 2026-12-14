@@ -27,6 +27,11 @@
 #include <util/AutoLock.h>
 
 #include "xhci.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Michael Spanier
+// SPDX-License-Identifier: MIT
+#include "xhci_isochronous.h"
+// SPDX-SnippetEnd
 
 
 #define CALLED(x...)	TRACE_MODULE("CALLED %s\n", __PRETTY_FUNCTION__)
@@ -2832,6 +2837,22 @@ XHCI::_InsertEndpointForPipe(Pipe* pipe)
 		return B_BAD_VALUE;
 
 	if (id > 0) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 atomozero
+		// SPDX-License-Identifier: MIT
+		// The default alternate setting of an interface with isochronous
+		// endpoints reserves no bandwidth, so they have a wMaxPacketSize
+		// of 0 (USB 2.0 § 5.6.3). They cannot move data, so they get no
+		// endpoint context and no controller cookie: transfers queued on
+		// them fail at once, and an alternate setting with bandwidth on
+		// the same endpoint is configured normally when selected.
+		if ((pipe->Type() & USB_OBJECT_ISO_PIPE) != 0
+			&& xhci_isochronous_packet_size(pipe->MaxPacketSize()) == 0) {
+			TRACE("endpoint %d has no bandwidth, not configuring it\n", id);
+			return B_OK;
+		}
+		// SPDX-SnippetEnd
+
 		uint32 devicedwslot0 = _ReadContext(&device->device_ctx->slot.dwslot0);
 		if (SLOT_0_NUM_ENTRIES_GET(devicedwslot0) == 1) {
 			uint32 inputdwslot0 = _ReadContext(&device->input_ctx->slot.dwslot0);
@@ -3519,6 +3540,13 @@ XHCI::ControllerHalt()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 atomozero
+// SPDX-License-Identifier: MIT
+static const bigtime_t kResetTimeout = 10000000;
+// SPDX-SnippetEnd
+
+
 status_t
 XHCI::ControllerReset()
 {
@@ -3536,15 +3564,22 @@ XHCI::ControllerReset()
 		snooze(1000);
 	// SPDX-SnippetEnd
 
-	if (WaitOpBits(XHCI_CMD, CMD_HCRST, 0) != B_OK) {
-		TRACE_ERROR("ControllerReset() failed CMD_HCRST\n");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 atomozero
+	// SPDX-License-Identifier: MIT
+	// The specification sets no limit for the reset; Linux waits up to
+	// 10 seconds for HCRST and for CNR.
+	if (WaitOpBits(XHCI_CMD, CMD_HCRST, 0, kResetTimeout) != B_OK) {
+		TRACE_ERROR("ControllerReset() failed CMD_HCRST, sts: 0x%" B_PRIx32
+			"\n", ReadOpReg(XHCI_STS));
 		return B_ERROR;
 	}
 
-	if (WaitOpBits(XHCI_STS, STS_CNR, 0) != B_OK) {
+	if (WaitOpBits(XHCI_STS, STS_CNR, 0, kResetTimeout) != B_OK) {
 		TRACE_ERROR("ControllerReset() failed STS_CNR\n");
 		return B_ERROR;
 	}
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -4501,27 +4536,34 @@ XHCI::ReadOpReg(uint32 reg)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 atomozero
+// SPDX-License-Identifier: MIT
 inline status_t
-XHCI::WaitOpBits(uint32 reg, uint32 mask, uint32 expected)
+XHCI::WaitOpBits(uint32 reg, uint32 mask, uint32 expected, bigtime_t timeout)
 {
-	int loops = 0;
+	bigtime_t start = system_time();
+	bool reported = false;
 	uint32 value = ReadOpReg(reg);
 	while ((value & mask) != expected) {
 		snooze(1000);
 		value = ReadOpReg(reg);
-		if (loops == 100) {
+		bigtime_t waited = system_time() - start;
+		if (!reported && waited > 100000) {
 			TRACE("delay waiting on reg 0x%" B_PRIX32 " match 0x%" B_PRIX32
 				" (0x%" B_PRIX32 ")\n",	reg, expected, mask);
-		} else if (loops > 250) {
+			reported = true;
+		}
+		if (waited > timeout) {
 			TRACE_ERROR("timeout waiting on reg 0x%" B_PRIX32
-				" match 0x%" B_PRIX32 " (0x%" B_PRIX32 ")\n", reg, expected,
-				mask);
+				" match 0x%" B_PRIX32 " (0x%" B_PRIX32 "), value 0x%" B_PRIX32
+				"\n", reg, expected, mask, value);
 			return B_ERROR;
 		}
-		loops++;
 	}
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 inline uint32
