@@ -97,3 +97,24 @@ python3 scripts/godot-g3-check-wav.py <wav>
 It finds the longest sound in the file and prints `godot-g3: wav ok pitch 440.x Hz, 3.0 s, ...` when the pitch is within 3 % of 440 Hz and it lasts at least 2 seconds.
 
 Only by ear and by hand, on hardware: the sound itself and its delay, another output picked in Settings, Media while a game plays, Bluetooth headphones, a real microphone.
+
+## Step G6 test (QEMU, on the desktop)
+
+A game made elsewhere: "Platformer 3D", one of Godot's own demo games (`godotengine/godot-demo-projects`, `3d/platformer` at a pinned commit; MIT, Godot Engine contributors, with the MIT virtual joystick add-on by Marco F). It is only used for this test and is not shipped. It draws with Forward+ (Vulkan) and uses Jolt Physics, sound and the keyboard, so it touches steps G0 to G3.
+
+After `scripts/build-godot.sh`, run in WSL:
+
+```sh
+scripts/godot-g6-export.sh
+```
+
+It builds a headless Godot editor for Linux from the same godot-r5 commit, in a checkout of its own (`$GODOT_SRC/godot-r5-linux-editor`, built once per commit; Godot's Linux build loads its system libraries at run time, so it needs no development packages). It fetches only the demo's folder (a sparse checkout, about 4 MB), imports it and exports it with `--export-pack "Linux"`, as "Export PCK/ZIP" does in the editor; a pack needs no export template. The result is `$GODOT_SRC/out/g6/platformer.pck`, with the licence and the demo's readme.
+
+In the guest, `~/godot/g6/run-g6.sh` writes an `override.cfg` next to the pack (Godot reads that file for a `--main-pack`, `ProjectSettings::_setup()`), which adds `g6_watch.gd` as an autoload, so the game itself is unchanged. It then runs the template with `--main-pack`. On the host, `scripts/godot-g2-drive.py --prefix godot-g6 <serial-log> <qmp-socket> <shot-folder>` presses the keys and takes the screendumps, with the same QEMU setup as G2. The watcher checks:
+
+- the game loads (`godot-g6: loaded ok`) and prints its renderer, driver, window, physics engine and frame rate;
+- the robot lands on the stage (`on floor ok`, Jolt Physics), screendump `g6-start.png`;
+- the up arrow held for 1.5 seconds walks it (`move ok`), screendump `g6-moved.png`;
+- space makes it jump (`jump ok`).
+
+The last lines are `godot-g6: done ok` and `godot-g6: exit 0`. When Godot ends another way, `run-g6.sh` prints the end of its output as `godot-g6: log ...` lines.
