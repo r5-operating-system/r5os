@@ -14,6 +14,12 @@
 #include <math.h>
 #include <string.h>
 
+#if defined(__x86_64__)
+#include <immintrin.h>
+
+#include <r5_x86_cpu.h>
+#endif
+
 
 namespace {
 
@@ -92,13 +98,74 @@ struct Linear {
 static const Linear sLinear;
 
 
+// toSrgb() of SkiaShaders.h for one channel, with powf()
 static inline int32
-to_srgb(float l)
+to_srgb_pow(float l)
 {
 	l = l < 0.0f ? 0.0f : l > 1.0f ? 1.0f : l;
 	float v = l >= 0.0031308f ? 1.055f * powf(l, 1.0f / 2.4f) - 0.055f
 		: l * 12.92f;
 	return (int32)(v * 255.0f + 0.5f);
+}
+
+
+/*!	14 Dec 2026 (performance audit, P6): to_srgb_pow() without a powf()
+	per channel; it was three per blended pixel, nine for subpixel text.
+	bound[k] is the smallest linear value to_srgb_pow() turns into k or
+	more (found once by bisection over the floats), and start[i] is its
+	value at i / 4096. A value starts at its bucket's entry and steps over
+	the bounds inside the bucket (at most two). Within kNear of a bound
+	powf() itself decides, so the result is to_srgb_pow()'s for every
+	input, even where powf() is not perfectly monotonic.
+*/
+struct Srgb {
+	static constexpr float	kNear = 0.000004f;
+
+	float	bound[257];
+	uint8	start[4097];
+
+	Srgb()
+	{
+		bound[0] = 0.0f;
+		for (int32 k = 1; k < 256; k++) {
+			// non-negative floats sort as their bits do
+			uint32 low = 0;
+			float one = 1.0f;
+			uint32 high;
+			memcpy(&high, &one, sizeof(high));
+			while (high - low > 1) {
+				uint32 middle = low + (high - low) / 2;
+				float value;
+				memcpy(&value, &middle, sizeof(value));
+				if (to_srgb_pow(value) >= k)
+					high = middle;
+				else
+					low = middle;
+			}
+			memcpy(&bound[k], &high, sizeof(float));
+		}
+		bound[256] = HUGE_VALF;
+		for (int32 i = 0; i <= 4096; i++)
+			start[i] = (uint8)to_srgb_pow((float)i / 4096.0f);
+	}
+};
+
+
+static const Srgb sSrgb;
+
+
+static inline int32
+to_srgb(float l)
+{
+	if (!(l >= 0.0f) || l > 1.0f)
+		return to_srgb_pow(l);
+	int32 k = sSrgb.start[(int32)(l * 4096.0f)];
+	while (l >= sSrgb.bound[k + 1])
+		k++;
+	if (l - sSrgb.bound[k] < Srgb::kNear
+		|| sSrgb.bound[k + 1] - l < Srgb::kNear)
+		return to_srgb_pow(l);
+	return k;
 }
 
 
@@ -115,7 +182,176 @@ public:
 	I4 BlendPixel(const I4& d, int32 cov, int32 x, int32 y,
 		const uint8* src) const;
 
+	/*!	14 Dec 2026 (performance audit, P6): subpixel text called
+		BlendPixel() once per channel and kept one channel of each. A solid
+		colour in the modes text is drawn with (B_OP_COPY, B_OP_OVER,
+		B_OP_ERASE, B_OP_ALPHA without an AGG operator) is worked out one
+		channel at a time instead, with the same arithmetic: channel k of
+		BlendPixel(d, cov) for each k, the alpha of green's.
+	*/
+	bool LcdSupported() const
+	{
+		return fB.special == 0 && fB.useColors == 0 && fB.solid != 0
+			&& (fB.mode == 0 || fB.mode == 1 || fB.mode == 2
+				|| (fB.mode == 10 && fB.alphaKind < 4));
+	}
+
+	I4 LcdPixel(const I4& d, int32 cr, int32 cg, int32 cb) const
+	{
+		int32 alpha;
+		int32 unused;
+		I4 r;
+		r.r = cr == 0 ? d.r : SolidChannel(d, 0, cr, unused);
+		r.g = cg == 0 ? d.g : SolidChannel(d, 1, cg, alpha);
+		r.b = cb == 0 ? d.b : SolidChannel(d, 2, cb, unused);
+		r.a = cg == 0 ? d.a : alpha;
+		return r;
+	}
+
+	/*!	The source of Over() for a solid B_OP_COPY, B_OP_OVER or B_OP_ERASE
+		(BlendPixel(), mode 0 to 2), or false when the drawing is another
+		kind or leaves every pixel as it is (the low colour of a solid
+		pattern in B_OP_OVER).
+	*/
+	bool SolidOver(I4& source, bool& none) const
+	{
+		none = false;
+		if (fB.special != 0 || fB.useColors != 0 || fB.solid == 0)
+			return false;
+		bool hi = fB.solidLow == 0;
+		if (fB.mode == 0)
+			source = fB.solidLow != 0 ? fL : fH;
+		else if (fB.mode == 1 || fB.mode == 2) {
+			none = !hi;
+			source = fB.mode == 1 ? fH : fL;
+		} else
+			return false;
+		return true;
+	}
+
+	bool Linear() const { return fB.linear != 0; }
+
+	inline I4 OverPixel(const I4& d, const I4& s, int32 cov) const
+	{
+		return Over(d, s.r, s.g, s.b, cov);
+	}
+
 private:
+	static inline int32 Channel(const I4& c, int32 k)
+	{
+		return k == 0 ? c.r : k == 1 ? c.g : c.b;
+	}
+
+	// one channel of AlphaRGB()
+	inline int32 AlphaChannel(int32 d, int32 s, int32 a) const
+	{
+		if (fB.linear != 0) {
+			const float* t = sLinear.table;
+			return to_srgb(t[d & 255] + (t[s & 255] - t[d & 255])
+				* ((float)a / 255.0f));
+		}
+		return ((s - d) * a + d * 256) / 256;
+	}
+
+	// one channel of Alpha16(), with the alpha that call gives
+	inline int32 Alpha16Channel(const I4& d, int32 k, int32 s, int32 a16,
+		int32 compositeKind, int32& alpha) const
+	{
+		int32 dk = Channel(d, k);
+		if (a16 == 0) {
+			alpha = d.a;
+			return dk;
+		}
+		if (a16 == 65025) {
+			alpha = 255;
+			return s;
+		}
+		if (compositeKind != 0) {
+			// Composite()
+			int32 a = a16 / 255;
+			if (a == 0) {
+				alpha = d.a;
+				return dk;
+			}
+			if (d.a == 255) {
+				alpha = 255;
+				return AlphaChannel(dk, s, a);
+			}
+			if (d.a == 0) {
+				alpha = a;
+				return s;
+			}
+			int32 rest = 255 - a;
+			int32 temp = 65025 - rest * (255 - d.a);
+			alpha = temp / 255;
+			return (dk * (d.a * rest) + s * (255 * a)) / temp;
+		}
+		alpha = 255;
+		if (fB.linear != 0) {
+			const float* t = sLinear.table;
+			return to_srgb(t[dk & 255] + (t[s & 255] - t[dk & 255])
+				* ((float)a16 / 65025.0f));
+		}
+		return ((s - dk) * a16 + dk * 65536) / 65536;
+	}
+
+	/*!	Channel k of BlendPixel(d, cov) for what LcdSupported() accepts,
+		with the alpha of that call.
+	*/
+	int32 SolidChannel(const I4& d, int32 k, int32 cov, int32& alpha) const
+	{
+		const I4& H = fH;
+		const I4& L = fL;
+		bool hi = fB.solidLow == 0;
+		const I4& rend = fB.solidLow != 0 ? L : H;
+		int32 dk = Channel(d, k);
+		switch (fB.mode) {
+			case 0:
+			case 1:
+			case 2:
+			{
+				if (fB.mode != 0 && !hi) {
+					alpha = d.a;
+					return dk;
+				}
+				// Over()
+				const I4& s = fB.mode == 0 ? rend : fB.mode == 1 ? H : L;
+				alpha = 255;
+				if (cov == 255)
+					return Channel(s, k);
+				return AlphaChannel(dk, Channel(s, k), cov);
+			}
+			default:
+				break;
+		}
+		// mode 10, alphaKind 0 to 3, solid: c3 is rend
+		int32 sk = Channel(rend, k);
+		if (fB.alphaKind == 0 || fB.alphaKind == 1) {
+			int32 a16 = H.a * cov;
+			if (fB.alphaKind == 0 && cov == 255 && a16 != 65025 && a16 != 0) {
+				int32 a = a16 / 256;
+				alpha = d.a;
+				return (dk * (255 - a)) / 256 + (sk * a) / 256;
+			}
+			int32 v = Alpha16Channel(d, k, sk, a16, fB.alphaKind, alpha);
+			if (fB.alphaKind == 0 && d.a == 0 && H.a < 255)
+				alpha = 0;
+			return v;
+		}
+		int32 ca = rend.a;
+		int32 a16 = ca * cov;
+		if (fB.alphaKind == 2 && cov == 255 && a16 != 65025 && a16 != 0) {
+			int32 a = a16 / 256;
+			alpha = d.a;
+			return (dk * (255 - a)) / 256 + (sk * a) / 256;
+		}
+		int32 v = Alpha16Channel(d, k, sk, a16, fB.alphaKind == 3 ? 1 : 0,
+			alpha);
+		if (fB.alphaKind == 2 && d.a == 0 && ca < 255)
+			alpha = 0;
+		return v;
+	}
+
 	inline void BlendRGB(const I4& d, int32 sr, int32 sg, int32 sb, int32 a,
 		I4& r) const
 	{
@@ -585,9 +821,75 @@ in_plane(const r5_raster_plane& plane, int32 x, int32 y)
 }
 
 
+#if defined(__x86_64__)
+static const bool sOverAvx = (r5_x86_cpu_flags() & R5_CPU_AVX2) != 0;
+
+
+/*!	14 Dec 2026 (performance audit, P6): Over() with the 8-bit blend for 8
+	pixels at a time: no coverage leaves the pixel, full coverage writes
+	the source with alpha 255, the rest ((s - d) * cov + d * 256) / 256
+	per channel with alpha 255. That sum is never negative (cov <= 255),
+	so the shift is the division. Returns how many pixels it did; the
+	caller does the rest one by one.
+*/
+static int32 __attribute__((target("avx2")))
+over_span_avx(uint8* row, const uint8* coverRow, int32 count, const I4& s)
+{
+	const __m256i byteMask = _mm256_set1_epi32(0xff);
+	const __m256i sr = _mm256_set1_epi32(s.r);
+	const __m256i sg = _mm256_set1_epi32(s.g);
+	const __m256i sb = _mm256_set1_epi32(s.b);
+	const __m256i full = _mm256_set1_epi32(255);
+	const __m256i zero = _mm256_setzero_si256();
+	const __m256i alpha = _mm256_set1_epi32((int32)0xff000000u);
+	const __m256i word = _mm256_set1_epi32((int32)((uint32)clamp8(s.b)
+		| ((uint32)clamp8(s.g) << 8) | ((uint32)clamp8(s.r) << 16)
+		| 0xff000000u));
+	int32 i = 0;
+	for (; i + 8 <= count; i += 8) {
+		__m256i cover = _mm256_loadu_si256((const __m256i*)(coverRow + i * 4));
+		__m256i cov = _mm256_srli_epi32(cover, 24);
+		__m256i none = _mm256_cmpeq_epi32(cov, zero);
+		if (_mm256_movemask_epi8(none) == -1)
+			continue;
+		__m256i dst = _mm256_loadu_si256((const __m256i*)(row + i * 4));
+		__m256i db = _mm256_and_si256(dst, byteMask);
+		__m256i dg = _mm256_and_si256(_mm256_srli_epi32(dst, 8), byteMask);
+		__m256i dr = _mm256_and_si256(_mm256_srli_epi32(dst, 16), byteMask);
+		__m256i rb = _mm256_srli_epi32(_mm256_add_epi32(
+			_mm256_mullo_epi32(_mm256_sub_epi32(sb, db), cov),
+			_mm256_slli_epi32(db, 8)), 8);
+		__m256i rg = _mm256_srli_epi32(_mm256_add_epi32(
+			_mm256_mullo_epi32(_mm256_sub_epi32(sg, dg), cov),
+			_mm256_slli_epi32(dg, 8)), 8);
+		__m256i rr = _mm256_srli_epi32(_mm256_add_epi32(
+			_mm256_mullo_epi32(_mm256_sub_epi32(sr, dr), cov),
+			_mm256_slli_epi32(dr, 8)), 8);
+		__m256i result = _mm256_or_si256(_mm256_or_si256(rb,
+			_mm256_slli_epi32(rg, 8)), _mm256_or_si256(
+			_mm256_slli_epi32(rr, 16), alpha));
+		result = _mm256_blendv_epi8(result, word,
+			_mm256_cmpeq_epi32(cov, full));
+		result = _mm256_blendv_epi8(result, dst, none);
+		_mm256_storeu_si256((__m256i*)(row + i * 4), result);
+	}
+	return i;
+}
+
+
+#endif
+
+
 }	// namespace
 
 
+/*!	14 Dec 2026 (performance audit, P22): a linear gradient (type 0) no
+	longer works out the y it does not use (two ffloor() and a transform
+	row per pixel), and the products with cy are taken once per span. The
+	test of the type does not change inside the loop (-O3 unswitches it).
+	Every value is computed with the same expression in the same order as
+	before, so the colours stay the same.
+*/
 void
 r5_raster_gradient_span(const r5_raster_gradient& g, int32 x, int32 y,
 	int32 count, uint32* colors)
@@ -595,38 +897,42 @@ r5_raster_gradient_span(const r5_raster_gradient& g, int32 x, int32 y,
 	const float cy = (float)y + 0.5f;
 	const float dd = g.d2 * 16.0f;
 	const float r = ffloor(g.d2 * 16.0f + 0.5f);
+	// row0[1] * cy and row1[1] * cy: the same products every pixel took
+	const float x1 = g.row0[1] * cy;
+	const float y1 = g.row1[1] * cy;
 	for (int32 i = 0; i < count; i++) {
 		float cx = (float)(x + i) + 0.5f;
-		float fx = g.row0[0] * cx + g.row0[1] * cy + g.row0[2];
-		float fy = g.row1[0] * cx + g.row1[1] * cy + g.row1[2];
+		float fx = g.row0[0] * cx + x1 + g.row0[2];
 		// span_interpolator_linear: iround(v * 256), then >> 4
 		float xs = ffloor(ffloor(fx * 256.0f + 0.5f) / 16.0f);
-		float ys = ffloor(ffloor(fy * 256.0f + 0.5f) / 16.0f);
 		float d;
-		switch (g.type) {
-			case 0:
-				d = xs;
-				break;
-			case 1:
-				d = ffloor(sqrtf(xs * xs + ys * ys));
-				break;
-			case 2:
-				d = fmaxf(fabsf(xs), fabsf(ys));
-				break;
-			case 4:
-			{
-				float dx = xs - g.focus[0];
-				float dy = ys - g.focus[1];
-				float cross = dx * g.focus[1] - dy * g.focus[0];
-				float d3 = r * r * (dx * dx + dy * dy) - cross * cross;
-				d = ffloor((dx * g.focus[0] + dy * g.focus[1]
-					+ sqrtf(fabsf(d3))) * g.focus[2] + 0.5f);
-				break;
+		if (g.type == 0)
+			d = xs;
+		else {
+			float fy = g.row1[0] * cx + y1 + g.row1[2];
+			float ys = ffloor(ffloor(fy * 256.0f + 0.5f) / 16.0f);
+			switch (g.type) {
+				case 1:
+					d = ffloor(sqrtf(xs * xs + ys * ys));
+					break;
+				case 2:
+					d = fmaxf(fabsf(xs), fabsf(ys));
+					break;
+				case 4:
+				{
+					float dx = xs - g.focus[0];
+					float dy = ys - g.focus[1];
+					float cross = dx * g.focus[1] - dy * g.focus[0];
+					float d3 = r * r * (dx * dx + dy * dy) - cross * cross;
+					d = ffloor((dx * g.focus[0] + dy * g.focus[1]
+						+ sqrtf(fabsf(d3))) * g.focus[2] + 0.5f);
+					break;
+				}
+				default:
+					d = ffloor(fabsf(atan2f(ys, xs)) * dd
+						/ 3.14159265358979f);
+					break;
 			}
-			default:
-				d = ffloor(fabsf(atan2f(ys, xs)) * dd
-					/ 3.14159265358979f);
-				break;
 		}
 		float index = ffloor((d * 256.0f) / dd);
 		if (d * 256.0f < 0.0f)
@@ -657,8 +963,62 @@ r5_raster_blend_rect(const r5_raster_blend& b, const r5_raster_plane& dst,
 	bool copyColors = b.special == 0 && b.useColors != 0 && b.mode == 0
 		&& b.solid != 0 && b.hasCover == 0 && b.hasMask == 0;
 
+	// 14 Dec 2026 (performance audit, P6): a solid colour drawn with
+	// Over() (B_OP_COPY, B_OP_OVER, B_OP_ERASE) through its coverage, the
+	// shapes and grey text of most windows, in its own loop: the same
+	// arithmetic as BlendPixel(), without its tests per pixel, and 8 pixels
+	// at a time with AVX2 when the blend is the 8-bit one
+	I4 overSource;
+	bool overNone = false;
+	bool solidOver = b.hasMask == 0 && b.hasCover != 2
+		&& (b.hasCover == 0 || b.readsDestination)
+		&& blender.SolidOver(overSource, overNone);
+	if (solidOver && overNone) {
+		// BlendPixel() gives the destination as it read it
+		if (b.readsDestination)
+			return;
+		solidOver = false;
+	}
+	bool lcd = b.hasCover == 2 && blender.LcdSupported();
+
 	for (int32 y = top; y <= bottom; y++) {
 		uint8* d = (uint8*)plane_pixel(dst, left, y);
+		if (solidOver) {
+			if (b.hasCover == 0) {
+				// full coverage: Over() gives the source with alpha 255
+				uint32 word = (uint32)clamp8(overSource.b)
+					| ((uint32)clamp8(overSource.g) << 8)
+					| ((uint32)clamp8(overSource.r) << 16) | 0xff000000u;
+				uint32* row = (uint32*)d;
+				for (int32 i = 0; i < width; i++)
+					row[i] = word;
+				continue;
+			}
+			// the coverage row; outside it nothing is covered and nothing
+			// changes
+			if (y < b.cover.top || y >= b.cover.top + b.cover.height)
+				continue;
+			int32 from = imax(left, b.cover.left);
+			int32 to = imin(right, b.cover.left + b.cover.width - 1);
+			if (from > to)
+				continue;
+			const uint8* coverRow = plane_pixel(b.cover, from, y);
+			uint8* row = d + (int64)(from - left) * 4;
+			int32 count = to - from + 1;
+			int32 i = 0;
+#if defined(__x86_64__)
+			if (!blender.Linear() && sOverAvx)
+				i = over_span_avx(row, coverRow, count, overSource);
+#endif
+			for (; i < count; i++) {
+				int32 cov = coverRow[i * 4 + 3];
+				if (cov == 0)
+					continue;
+				store(row + i * 4,
+					blender.OverPixel(load(row + i * 4), overSource, cov));
+			}
+			continue;
+		}
 		if (copyColors) {
 			for (int32 x0 = 0; x0 < width; x0 += 256) {
 				int32 count = imin(256, width - x0);
@@ -718,6 +1078,14 @@ r5_raster_blend_rect(const r5_raster_blend& b, const r5_raster_plane& dst,
 					}
 					if (cr == 0 && cg == 0 && cb == 0)
 						continue;
+					if (lcd) {
+						I4 r = blender.LcdPixel(dc, cr, cg, cb);
+						// as below: a glass pixel that stays at alpha 0
+						if (dc.a == 0 && r.a == 0)
+							continue;
+						store(d, r);
+						continue;
+					}
 					I4 rr = cr == 0 ? dc : blender.BlendPixel(dc, cr, x, y, src);
 					I4 rg = cg == 0 ? dc : blender.BlendPixel(dc, cg, x, y, src);
 					I4 rb = cb == 0 ? dc : blender.BlendPixel(dc, cb, x, y, src);

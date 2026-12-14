@@ -425,6 +425,9 @@ private:
 			// through them.
 			BLocker				fWaitLock;
 			std::vector<sem_id>	fWaitSems;
+			// 14 Dec 2026 (performance audit, P21): semaphores of waits
+			// that ended, for the next waits, under fWaitLock
+			std::vector<sem_id>	fSpareSems;
 
 			BLocker				fStatsLock;
 			bigtime_t			fSamples[256];
