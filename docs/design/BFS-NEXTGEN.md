@@ -4,7 +4,7 @@
 # BFS NeXTgen: a plan for R5's file system
 
 Status: design only, no code. Working name "BFS NeXTgen" (owner, 14 Dec 2026).
-Tracking issue: to be filed after the owner's OK.
+Tracking issue: #5499.
 
 BFS is the Be File System that R5 inherited from Haiku and BeOS. What makes it
 special is that extended attributes, attribute indices and live queries are
