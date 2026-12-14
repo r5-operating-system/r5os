@@ -61,3 +61,21 @@ godot-g1: window exit 0
 ```
 
 The frames stay in `$TMPDIR/godot-g1` (`OUT=` sets another folder); take one of each to look at by eye. Screendumps of the window while it runs show the rest: the title in the tab, the picture filling the window after a resize, and full screen without a border on the screen.
+
+## Step G2 test (QEMU, on the desktop)
+
+Input has to come from outside Godot, so the test has two halves. In the guest, `~/godot/g2/run-g2.sh` runs `g2_input.gd` in a Terminal; on the host, `scripts/godot-g2-drive.py <serial-log> <qmp-socket> <shot-folder>` runs in WSL next to QEMU. QEMU needs `-serial file:<serial-log>`, a QMP socket (`-qmp unix:<socket>,server,nowait`), a `usb-tablet` and the US keyboard (Haiku's default keymap).
+
+The test puts its window at 100,100 and asks for every step with a line `godot-g2: ask ...` (in the serial log through `/dev/dprintf`). The host script does the keys (QMP `send-key`), the pointer and buttons (`input-send-event`), the wheel and the screendumps. `run-g2.sh` does the clipboard (the `clipboard` tool) and the input method (`hey` sends `B_INPUT_METHOD_EVENT` to Godot's view, the way an input method add-on does). Each step ends with `godot-g2: <step> ok|FAIL <what Godot saw>`:
+
+- keys: a, Shift+A, left Ctrl, left and right Alt, the Windows key, Ctrl+S, Alt+C (must reach the game), Left, F5, Esc, Enter, Tab, Backspace, keypad 1, 1, `;`: physical key, keycode, character, location and modifiers; a held key repeats as echoes (only with `-device usb-kbd`: QEMU's PS/2 keyboard does not repeat a key held through QMP, and Haiku's PS/2 path leaves repeating to the keyboard, so with PS/2 the step prints `skip`);
+- mouse: moving, leaving and entering the window, left, right and middle button at the right place, a double click, the wheel both ways, `warp_mouse()`, captured (the move arrives as relative motion and the pointer stays at the centre), confined (the pointer stays inside);
+- cursors: the I-beam, a custom red square cursor and the hidden pointer as screendumps (`g2-cursor-*.png`, look by eye);
+- the clipboard from Godot to R5 (`godot-g2: clipboard out ok`) and back;
+- an input method: text not yet confirmed shows in `ime_get_text()`, confirmed text lands in the `LineEdit`;
+- `godot-g2: joypads 0 []`: QEMU has no game controller, the Game Kit opens without one;
+- Alt+Q asks the game to close and the Q does not reach the game.
+
+The last lines are `godot-g2: done ok` and `godot-g2: exit 0`.
+
+Only by hand, on hardware: a game controller over USB and over Bluetooth (buttons, sticks, triggers, plugging in and out, rumble, motion sensors), a real input method add-on, dead keys with another keymap, a horizontal wheel or touchpad, and a pen.

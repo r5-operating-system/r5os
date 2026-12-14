@@ -7,7 +7,7 @@
 # has the plan; distro/godot/BUILD.md says how to run this.
 #
 # The export template, template_debug: headless (step G0) and with a
-# window drawn with Vulkan (step G1).
+# window drawn with Vulkan (step G1), with input and game controllers (G2).
 #
 # GODOT_SRC   R5's Godot build directory (default /home/nickr/r5os/godot-build):
 #             the checkout, SCons and the output stay there.
@@ -38,6 +38,12 @@ done
 R5STORAGE="$(find "$LIBS" -name libr5storage.so -print -quit)"
 if [ -z "$R5STORAGE" ]; then
 	echo "libr5storage.so not found under $LIBS (build the image first)" >&2
+	exit 1
+fi
+# R5's Game Kit (BGameController), for game controllers (step G2).
+R5GAME="$(find "$LIBS" -name libr5game.so -print -quit)"
+if [ -z "$R5GAME" ]; then
+	echo "libr5game.so not found under $LIBS (build the image first)" >&2
 	exit 1
 fi
 
@@ -97,8 +103,8 @@ cd "$SRC"
 "$VENV/bin/scons" -j"$GODOT_JOBS" \
 	platform=r5 arch=x86_64 target="$GODOT_TARGET" \
 	r5_cross_tools="$CROSS" \
-	r5_lib_path="$(dirname "$R5STORAGE")" \
-	r5_include_path="$ROOT/distro/storage" \
+	r5_lib_path="$(dirname "$R5STORAGE"):$(dirname "$R5GAME")" \
+	r5_include_path="$ROOT/distro/storage:$ROOT/distro/game/lib" \
 	disable_path_overrides=no \
 	module_raycast_enabled=no \
 	2>&1 | tee "$GODOT_SRC/build-$GODOT_TARGET.log"
@@ -112,6 +118,6 @@ OUT="$GODOT_SRC/out"
 mkdir -p "$OUT"
 cp "$SRC/bin/godot.r5.$GODOT_TARGET.x86_64" "$OUT/"
 cp "$SRC/LICENSE.txt" "$SRC/COPYRIGHT.txt" "$OUT/"
-rm -rf "$OUT/g0" "$OUT/g1"
-cp -r "$ROOT/distro/godot/test/g0" "$ROOT/distro/godot/test/g1" "$OUT/"
+rm -rf "$OUT/g0" "$OUT/g1" "$OUT/g2"
+cp -r "$ROOT/distro/godot/test/g0" "$ROOT/distro/godot/test/g1" "$ROOT/distro/godot/test/g2" "$OUT/"
 echo "built: $OUT/godot.r5.$GODOT_TARGET.x86_64"

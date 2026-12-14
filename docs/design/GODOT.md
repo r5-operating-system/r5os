@@ -125,9 +125,9 @@ Owner's choice 2: games first. Each step is one pull request in the fork plus, w
 |---|---|---|---|
 | **G0** Fork, pin, build script, headless | A Godot that starts on R5 without a window | `scripts/build-godot.sh` builds `template_debug` for `platform=r5`; in QEMU `godot --headless --version` prints `4.8.stable…`; a test project with only GDScript (files, threads, `OS.get_name()`, a socket to localhost) prints its checks and quits with exit 0; licence texts checked (SPDX ids filled in); a forced crash (`OS.crash()`) is caught by debug_server: the syslog has "entered the debugger" with a stack trace into Godot, and the program ends. That the crash dialog does not appear for a person's program is R5's debug_server, not Godot ([#5500](https://github.com/r5-operating-system/r5os/issues/5500)) | QEMU |
 | **G1** A window with Vulkan | A 2D and a 3D demo draw in a window | `DisplayServerR5` with one `BWindow`; `RenderingContextDriverVulkanR5`; on Lavapipe the 2D and the Forward+ test scene draw; `--write-movie` frames match reference pixels; resize, minimise, restore, workspace switch and close work; the window title follows the project | QEMU (Lavapipe), screen pixels checked |
-| **G2** Input, cursor, clipboard, text | You can play a game with keyboard and mouse | All keys of the old table plus Godot 4's new ones; mouse buttons, wheel, capture and confine; cursor shapes; clipboard text both ways; IME events reach a `LineEdit` | QEMU (monitor `sendkey`, mouse events), clipboard checked through a second program |
+| **G2** Input, cursor, clipboard, text, game controllers | You can play a game with keyboard, mouse or a controller | All keys of the old table plus Godot 4's new ones; mouse buttons, wheel, capture and confine; cursor shapes; clipboard text both ways; IME events reach a `LineEdit`; a joypad driver on `BGameController` (owner's choice 6: written in G2, not G4) | QEMU (QMP keys and pointer, `distro/godot/test/g2`), clipboard checked through the `clipboard` tool; controllers only on hardware |
 | **G3** Sound | A game plays sound | `AudioDriverMediaKit` on `BSoundPlayer`; a test tone plays; latency printed | QEMU with an audio device, then by ear on hardware in G7 |
-| **G4** Game controllers | A controller works in a game | A joypad driver on `BGameController`; plug and unplug, buttons and axes in SDL order, rumble | Hardware with a USB controller (QEMU has none); bundled with the G7 boot |
+| **G4** Game controllers, checked | A controller works in a game | The G2 joypad driver on hardware: plug and unplug, buttons and axes in SDL order, rumble, motion sensors, over USB and Bluetooth | Hardware with a USB and a Bluetooth controller (QEMU has none); bundled with the G7 boot |
 | **G5** Compatibility renderer, measured | Games that use Compatibility draw; numbers for choice 3 | A GL context for `drivers/gles3` (EGL window surface if R5's EGL takes one, else `BGLView`); the same test scenes on llvmpipe; frame times of Forward+, Mobile (Lavapipe) and Compatibility (llvmpipe) in a table | QEMU |
 | **G6** Run a game made elsewhere | A game exported from Godot on Windows or Linux runs on R5 | The R5 template runs a `.pck` with `--main-pack`; one sample game from Godot's demo projects plays | QEMU |
 | **G7** On the GPU | Games use the AMD GPU | Forward+, Mobile and Compatibility (Zink) on RADV; FIFO and MAILBOX; frame times; no `device lost`; with `gpu false` the same scenes on Lavapipe; G3 sound and G4 controller checked | Hardware (the AMD reference machine), one stick |
@@ -146,7 +146,7 @@ Owner's choice 2: games first. Each step is one pull request in the fork plus, w
 6. **Intel.** ANV is not proven on hardware (`docs/design/INTEL-GPU-PLAN.md`, I3c open). Until then Intel machines draw Godot on Lavapipe.
 7. **Size and build time** of Godot are not measured; G0 records both.
 8. **Upstream later.** The Godot trademark policy and Godot's position on AI-written code are not checked. Both matter only if R5 offers the platform to Godot.
-9. **Godot's bundled SDL** has no Haiku backend, so controller support is R5 code (G4); an SDL update in Godot does not bring it.
+9. **Godot's bundled SDL** has no Haiku backend, so controller support is R5 code (`JoypadR5`, written in G2, checked in G4); an SDL update in Godot does not bring it.
 
 ## Owner's choices (14 Dec 2026)
 
@@ -155,3 +155,6 @@ Owner's choice 2: games first. Each step is one pull request in the fork plus, w
 3. **Default renderer:** as Godot does it: the project chooses Forward+, Mobile or Compatibility, and Godot chooses the device (GPU first, Lavapipe without one). Step G5 measures whether Compatibility is faster without a GPU; the owner decides then.
 4. **Delivery:** a separate package (hpkg on GitHub Releases, later Appsolutely), not in the image.
 5. **Platform name:** folder `platform/r5`, `OS.get_name()` returns `"R5"`.
+6. **Game controllers (G2 dialog):** written in G2 together with keyboard and mouse, not in a later step. They stay untested until a controller is used on hardware (G4).
+7. **Modifiers:** the physical keys. Ctrl is Ctrl, Alt (Haiku's Command) is Alt, the Windows key (Haiku's Option) is Meta, whatever the Keymap setting makes the shortcut key.
+8. **Alt+Q:** stays, as in every Haiku program: it asks the game to close. Alt+W too. Every other key pressed with Alt goes to the game (the Godot window takes the keys before BWindow, which would eat them).
