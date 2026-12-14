@@ -916,6 +916,60 @@ compositor_allocate_host_buffer(CompositorVulkan* vk, uint64 bytes,
 }
 
 
+/*!	14 Dec 2026 (performance audit P7): a buffer only the GPU reads and
+	writes (the blur levels, the workspace slide's two frames), in the
+	GPU's own memory: on a GPU with VRAM not over the bus in every blur
+	pass. Device-local memory that is not host visible first, then any
+	device-local memory; without it (or without room) the host memory of
+	compositor_allocate_host_buffer(), as before. Lavapipe's memory is all
+	both.
+*/
+bool
+compositor_allocate_device_buffer(CompositorVulkan* vk, uint64 bytes,
+	VkBuffer* _buffer, VkDeviceMemory* _memory)
+{
+	VkBufferCreateInfo bufferInfo = {};
+	bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+	bufferInfo.size = bytes;
+	bufferInfo.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
+		| VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+	bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+	if (vk->vkCreateBuffer(vk->device, &bufferInfo, NULL, _buffer)
+			== VK_SUCCESS) {
+		VkMemoryRequirements requirements;
+		vk->vkGetBufferMemoryRequirements(vk->device, *_buffer,
+			&requirements);
+		VkPhysicalDeviceMemoryProperties memory;
+		vk->vkGetPhysicalDeviceMemoryProperties(vk->physical, &memory);
+		for (int pass = 0; pass < 2; pass++) {
+			for (uint32 i = 0; i < memory.memoryTypeCount; i++) {
+				VkMemoryPropertyFlags flags
+					= memory.memoryTypes[i].propertyFlags;
+				if ((requirements.memoryTypeBits & (1u << i)) == 0
+					|| (flags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) == 0
+					|| (pass == 0
+						&& (flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0))
+					continue;
+				VkMemoryAllocateInfo allocateInfo = {};
+				allocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+				allocateInfo.allocationSize = requirements.size;
+				allocateInfo.memoryTypeIndex = i;
+				if (vk->vkAllocateMemory(vk->device, &allocateInfo, NULL,
+						_memory) != VK_SUCCESS)
+					continue;
+				if (vk->vkBindBufferMemory(vk->device, *_buffer, *_memory, 0)
+						== VK_SUCCESS)
+					return true;
+				vk->vkFreeMemory(vk->device, *_memory, NULL);
+			}
+		}
+		vk->vkDestroyBuffer(vk->device, *_buffer, NULL);
+	}
+	void* bits;
+	return compositor_allocate_host_buffer(vk, bytes, _buffer, _memory, &bits);
+}
+
+
 /*!	One pass the way Painter writes a window: a fill (stores only) or a
 	blend (each pixel read, mixed and written back). Returns the time of
 	the faster of three runs. The sum keeps the stores from being dropped.
