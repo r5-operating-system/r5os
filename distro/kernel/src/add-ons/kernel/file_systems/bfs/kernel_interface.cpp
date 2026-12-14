@@ -2456,8 +2456,13 @@ bfs_get_supported_operations(partition_data* partition, uint32 mask)
 	// An unmounted volume is renamed on disk by bfs_set_content_name(); a
 	// mounted one keeps its super block in memory and is renamed through
 	// write_fs_info instead.
+	// The fs_shell has no disk device manager to run that job.
+#ifndef FS_SHELL
 	uint32 nameOperations = partition->volume < 0
 		? B_DISK_SYSTEM_SUPPORTS_SETTING_CONTENT_NAME : 0;
+#else
+	uint32 nameOperations = 0;
+#endif
 	// SPDX-SnippetEnd
 
 	// TODO: We should at least check the partition size.
@@ -2561,8 +2566,10 @@ bfs_initialize(int fd, partition_id partitionID, const char* name,
 // SPDX-SnippetBegin
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#ifndef FS_SHELL
 /*!	Renames an unmounted volume: writes the new name into its super block
-	(BPartition::SetContentName(), DriveSetup). Haiku issue #20390.
+	(BPartition::SetContentName(), DriveSetup). Haiku issue #20390. Not in
+	the fs_shell, which has no disk device manager (get_partition()).
 */
 static status_t
 bfs_set_content_name(int fd, partition_id partitionID, const char* name,
@@ -2614,6 +2621,7 @@ bfs_set_content_name(int fd, partition_id partitionID, const char* name,
 	update_disk_device_job_progress(job, 1.0);
 	return B_OK;
 }
+#endif	// !FS_SHELL
 // SPDX-SnippetEnd
 
 
@@ -2785,7 +2793,9 @@ static file_system_module_info sBeFileSystem = {
 //	| B_DISK_SYSTEM_SUPPORTS_REPAIRING
 //	| B_DISK_SYSTEM_SUPPORTS_RESIZING
 //	| B_DISK_SYSTEM_SUPPORTS_MOVING
+#ifndef FS_SHELL
 	| B_DISK_SYSTEM_SUPPORTS_SETTING_CONTENT_NAME
+#endif
 //	| B_DISK_SYSTEM_SUPPORTS_SETTING_CONTENT_PARAMETERS
 	| B_DISK_SYSTEM_SUPPORTS_INITIALIZING
 	| B_DISK_SYSTEM_SUPPORTS_CONTENT_NAME
@@ -2827,7 +2837,11 @@ static file_system_module_info sBeFileSystem = {
 	NULL,	// repair
 	bfs_resize,
 	NULL,	// move
+#ifndef FS_SHELL
 	bfs_set_content_name,
+#else
+	NULL,	// set_content_name
+#endif
 	NULL,	// set_content_parameters
 	bfs_initialize,
 	bfs_uninitialize
