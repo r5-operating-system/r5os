@@ -109,7 +109,9 @@ main()
 	expect(!r5_ipv6_dad_ok_to_assign(false, ENETUNREACH), "send_failure");
 	expect(!r5_ipv6_dad_ok_to_assign(false, ECONNRESET), "receive_failure");
 
-	expect(r5_ipv6_dad_build_ns(ns, 8, tentative) < 0, "build_ns_short_buffer");
+	uint8_t* small = new uint8_t[8];
+	expect(r5_ipv6_dad_build_ns(small, 8, tentative) < 0, "build_ns_short_buffer");
+	delete[] small;
 	expect(r5_ipv6_dad_event_for(NULL, 0, tentative, ns, (size_t)nsLen, false)
 		== R5_IPV6_DAD_IGNORE, "empty_recv");
 

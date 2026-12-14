@@ -40,7 +40,7 @@ static inline ssize_t
 r5_ipv6_dad_build_ns(uint8_t* out, size_t cap, const in6_addr& tentative)
 {
 	const ssize_t length = (ssize_t)sizeof(struct nd_neighbor_solicit);
-	if (out == NULL || cap < (size_t)length)
+	if (out == NULL || cap < 8)
 		return -1;
 	memset(out, 0, (size_t)length);
 	struct nd_neighbor_solicit* ns
@@ -108,11 +108,12 @@ r5_ipv6_dad_event_for(const uint8_t* icmp, ssize_t icmpLen,
 static inline bool
 r5_ipv6_dad_ok_to_assign(bool duplicate, int ioError)
 {
+	bool ok;
 	if (duplicate)
-		return false;
-	if (ioError == 0)
-		return true;
-	return false;
+		ok = false;
+	else if (ioError == 0)
+		ok = true;
+	return ok;
 }
 
 
