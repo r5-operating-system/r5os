@@ -54,6 +54,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <SensorRoster.h>
 #include <StringForSize.h>
 #include <r5_gpu.h>
 #include <r5_gpu_node.h>
@@ -351,8 +352,9 @@ graphics_name()
 }
 
 
-static const char*
-graphics_detail()
+//! The old way, for a driver without a sensor node: the render node.
+static bool
+graphics_accelerated_render_node()
 {
 	// The render node of any vendor, by the rule every R5 GPU program uses
 	// (r5_gpu_node.h): radeon_hd first, then the first other driver.
@@ -361,18 +363,54 @@ graphics_detail()
 	if (r5_gpu_render_node(node, sizeof(node), NULL, 0) == 0)
 		fd = open(node, O_RDWR);
 	if (fd < 0)
-		return B_TRANSLATE("Drawn by the processor (software)");
+		return false;
 	r5_gpu_info info;
 	memset(&info, 0, sizeof(info));
 	info.size = sizeof(info);
 	info.version = 1;
 	bool ok = ioctl(fd, R5_GPU_GET_INFO, &info, sizeof(info)) == 0;
 	close(fd);
-	if (ok && (info.capabilities & R5_GPU_CAP_AVAILABLE) != 0
-		&& (info.capabilities & R5_GPU_CAP_LOST) == 0) {
-		return B_TRANSLATE("Hardware accelerated");
+	return ok && (info.capabilities & R5_GPU_CAP_AVAILABLE) != 0
+		&& (info.capabilities & R5_GPU_CAP_LOST) == 0;
+}
+
+
+/*!	"Hardware accelerated · 48 °C". The sensor node is read-only and costs
+	no GPU address space, so reading it at every refresh is cheap
+	(docs/design/GPU-SENSORS.md, decision 6). Without a GPU temperature
+	the detail stays as it was.
+*/
+static BString
+graphics_detail()
+{
+	BSensorRoster roster;
+	bool accelerated;
+	r5_gpu_activity_info activity;
+	if (roster.GetGPUActivity(0, &activity) == B_OK)
+		accelerated = (activity.flags & B_GPU_ACCELERATED) != 0;
+	else
+		accelerated = graphics_accelerated_render_node();
+
+	BString detail = accelerated ? B_TRANSLATE("Hardware accelerated")
+		: B_TRANSLATE("Drawn by the processor (software)");
+
+	// GPUs come first in the roster's list.
+	for (int32 i = 0; i < roster.CountSensors(); i++) {
+		r5_sensor_info sensor;
+		if (roster.GetSensorInfo(i, &sensor) != B_OK)
+			continue;
+		if (sensor.source != B_SENSOR_SOURCE_GPU)
+			break;
+		if (sensor.index != 0 || sensor.kind != B_SENSOR_TEMPERATURE)
+			continue;
+		BString temperature;
+		temperature.SetToFormat("%" B_PRId64 " °C",
+			(sensor.value + 500) / 1000);
+		detail << " · " << temperature;
+		break;
 	}
-	return B_TRANSLATE("Drawn by the processor (software)");
+
+	return detail;
 }
 
 
@@ -1233,7 +1271,7 @@ InformationView::InformationView(SettingsContext* context)
 		storageBar);
 
 	fGraphics->SetLines(graphics_name().String(),
-		graphics_detail(), -1.0f);
+		graphics_detail().String(), -1.0f);
 	fDisplay->SetLines(display_value().String(), display_detail().String(),
 		-1.0f);
 	fRunningValue = running_value();
@@ -1501,7 +1539,7 @@ InformationView::_CopyText() const
 	add_copy_line(text, B_TRANSLATE("Graphics: %value%"),
 		graphics_name().String());
 	add_copy_line(text, B_TRANSLATE("Graphics detail: %value%"),
-		graphics_detail());
+		graphics_detail().String());
 	add_copy_line(text, B_TRANSLATE("Display: %value%"),
 		display_value().String());
 	add_copy_line(text, B_TRANSLATE("Display detail: %value%"),

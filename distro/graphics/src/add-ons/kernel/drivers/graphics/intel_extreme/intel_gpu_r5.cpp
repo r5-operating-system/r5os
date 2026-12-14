@@ -1419,6 +1419,26 @@ intel_vm_capacity(void* vm)
 }
 
 
+/* GPU sensors design (docs/design/GPU-SENSORS.md): the card's name and PCI
+ * ids for GET_ACTIVITY. Built-in Intel graphics has no temperature of its
+ * own (i915_hwmon.c registers one only for discrete cards), so there is no
+ * read_sensors; the busy time is the core's own measurement of rcs0. */
+static int
+intel_read_activity(void* info, void* buffer)
+{
+	intel_info* device = (intel_info*)info;
+	r5_gpu_activity* out = (r5_gpu_activity*)buffer;
+	if (device == NULL || out == NULL || device->pci == NULL)
+		return B_BAD_VALUE;
+	out->vendor = 0x8086;
+	out->device = device->pci->device_id;
+	const intel_gpu_device* row = intel_gpu_find_device(device->pci->device_id);
+	if (row != NULL && row->name != NULL)
+		strlcpy(out->name, row->name, sizeof(out->name));
+	return B_OK;
+}
+
+
 /* Intel boot i7 (14 Dec 2026): ANV makes a kernel buffer for most Vulkan
  * objects (state pools, batches, queries, every VkDeviceMemory), where
  * RADV places small objects inside larger buffers. app_server on ANV
@@ -1566,6 +1586,8 @@ r5_gpu_backend_ops gR5GpuOps = {
 	intel_room_debug,		// room_debug
 	intel_ih_counts,		// ih_counts
 	intel_vm_capacity,		// vm_capacity
+	NULL,					// read_sensors: no GPU thermometer (above)
+	intel_read_activity,	// read_activity
 	intel_buffer_limits,	// buffer_limits (boot i7)
 };
 

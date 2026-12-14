@@ -119,6 +119,7 @@ Nothing like it exists today: reading the battery is private to PowerStatus. The
 - **Changes reach programs as `BMessage`s.** A watching program gets one message code (named as in `R5Bluetooth.h`) with a field that says what changed: the battery, AC, the profile, "will sleep" or "did wake". A program never polls.
 - **Who uses it.** PowerStatus and its Deskbar replicant read through the library. PowerStatus's private driver interface moves into the library instead of being written again. The Settings page and the service use it too.
 - **Setting the profile.** The library sets the profile through the service, as an admin request; it does not call the kernel directly. Reading needs no rights.
+- **Sensors (13 Dec 2026).** The same library reads every temperature, the GPU's clocks and load, and the GPU's activity per engine and per team: `<SensorRoster.h>`, `BSensorRoster` (`docs/LIBR5.md`, "Sensors and GPU activity"; `docs/design/GPU-SENSORS.md`). The power service reads the sensors once a second only while a program watches, and tells it when a GPU starts or stops slowing down.
 
 ### Low battery
 
@@ -157,7 +158,7 @@ A value has one source order. The first source that works is used. When none wor
 | Battery charge, state, time, health | ACPI `_BST`, `_BIX` (or `_BIF`) | — | Battery box hidden |
 | AC | ACPI `ACPI0003` | — | "On battery" column hidden |
 | Lid, power button | ACPI lid and button devices | — | lid row hidden |
-| Temperatures and trips | ACPI thermal zones, `amd_thermal`, `pch_thermal` | — | no thermal shutdown |
+| Temperatures and trips | ACPI thermal zones, `amd_thermal`, `pch_thermal`; the GPU from its sensor node (`docs/design/GPU-SENSORS.md`) | — | no thermal shutdown; a program shows no line for a sensor that is not there |
 | Brightness | `BScreen::SetBrightness()`, through the accelerant's `B_SET_BRIGHTNESS` hook (radeon_hd, intel_extreme) | ACPI `_BCL`/`_BCM` | slider hidden |
 | Sleep states | ACPI FADT low-power-S0 flag and LPS0 `_DSM`; `_S3_` | — | "This computer cannot sleep" |
 | Wake at a set time (later) | UEFI `SetWakeupTime` through `generic/efi/v1` | the ACPI RTC alarm | not offered |

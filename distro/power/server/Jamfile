@@ -19,6 +19,11 @@ Application power_daemon :
 	power_daemon.cpp
 	power_button_monitor.cpp
 	power_policy.cpp
+	# SPDX-SnippetBegin
+	# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	# SPDX-License-Identifier: MIT
+	sensor_watch.cpp
+	# SPDX-SnippetEnd
 	;
 
 # SPDX-SnippetBegin

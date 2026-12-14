@@ -26,6 +26,13 @@
 #include <PopUpMenu.h>
 #include <Shape.h>
 #include <String.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <StringView.h>
+
+#include <algorithm>
+// SPDX-SnippetEnd
 
 #include "ActivityMonitor.h"
 #include "ActivityWindow.h"
@@ -554,7 +561,18 @@ ActivityView::LegendLayoutItem::BaseAlignment()
 
 const rgb_color kWhite = (rgb_color){255, 255, 255, 255};
 const rgb_color kBlack = (rgb_color){0, 0, 0, 255};
-const float kDraggerSize = 7;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The strip under the legend that holds the replicant dragger grows with
+// the font (Haiku #17915), as R5 sizes everything from be_plain_font.
+/*static*/ float
+ActivityView::_DraggerSize()
+{
+	return std::max(7.0f, floorf(be_plain_font->Size() * 7.0f / 12.0f));
+}
+#define kDraggerSize _DraggerSize()
+// SPDX-SnippetEnd
 
 
 ActivityView::ActivityView(BRect frame, const char* name,
@@ -622,6 +640,11 @@ ActivityView::_Init(const BMessage* settings)
 	fLegendBackgroundColor = LowColor();
 		// the low color is restored by the BView unarchiving
 	fOffscreen = NULL;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fTitleView = NULL;
+// SPDX-SnippetEnd
 #ifdef __HAIKU__
 	fHistoryLayoutItem = NULL;
 	fLegendLayoutItem = NULL;
@@ -724,7 +747,11 @@ ActivityView::SaveState(BMessage& state) const
 	for (int32 i = 0; i < fSources.CountItems(); i++) {
 		DataSource* source = fSources.ItemAt(i);
 
-		if (!source->PerCPU() || source->CPU() == 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (source->Instance() == 0)
+// SPDX-SnippetEnd
 			status = state.AddString("source", source->InternalName());
 		if (status != B_OK)
 			return status;
@@ -817,11 +844,14 @@ ActivityView::AddDataSource(const DataSource* source, const BMessage* state)
 	// Generate DataHistory and ViewHistory objects for the source
 	// (one might need one history per CPU)
 
-	uint32 count = 1;
-	if (source->PerCPU()) {
-		SystemInfo info;
-		count = info.CPUCount();
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// One history per CPU, sensor, engine or GPU. A source this computer
+	// does not have (no GPU, no sensor) adds nothing.
+	int32 instances = source->CountInstances();
+	uint32 count = instances > 0 ? instances : 0;
+// SPDX-SnippetEnd
 
 	for (uint32 i = 0; i < count; i++) {
 		DataHistory* values = new(std::nothrow) DataHistory(10 * 60000000LL,
@@ -837,11 +867,13 @@ ActivityView::AddDataSource(const DataSource* source, const BMessage* state)
 
 		values->SetScale(_ScaleFor(source->ScaleType()));
 
-		DataSource* copy;
-		if (source->PerCPU())
-			copy = source->CopyForCPU(i);
-		else
-			copy = source->Copy();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		DataSource* copy = source->CopyForInstance(i);
+		if (copy == NULL)
+			return B_NO_MEMORY;
+// SPDX-SnippetEnd
 
 		ListAddDeleter<DataSource> sourceDeleter(fSources, copy, insert);
 		if (sourceDeleter.Failed())
@@ -854,8 +886,19 @@ ActivityView::AddDataSource(const DataSource* source, const BMessage* state)
 			ssize_t colorLength;
 			if (state->FindData(colorName.String(), B_RGB_COLOR_TYPE, i,
 					(const void**)&color, &colorLength) == B_OK
-				&& colorLength == sizeof(rgb_color))
-				copy->SetColor(*color);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				&& colorLength == sizeof(rgb_color)) {
+				// Haiku saved every colour, also the default: only one
+				// that differs was chosen by the person.
+				rgb_color own = copy->Color();
+				if (*color != own) {
+					copy->SetColor(*color);
+					copy->SetColorChosen(true);
+				}
+			}
+// SPDX-SnippetEnd
 		}
 
 		valuesDeleter.Detach();
@@ -864,6 +907,11 @@ ActivityView::AddDataSource(const DataSource* source, const BMessage* state)
 		insert++;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_UpdateTitle();
+// SPDX-SnippetEnd
 #ifdef __HAIKU__
 	InvalidateLayout();
 #endif
@@ -894,8 +942,21 @@ ActivityView::RemoveDataSource(const DataSource* remove)
 		delete source;
 		DataHistory* values = fValues.RemoveItemAt(index);
 		delete values;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The view history must go with it, or every later line drew
+		// with the history of the line after it.
+		delete fViewValues.RemoveItemAt(index);
+// SPDX-SnippetEnd
 		removed = true;
 	}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_UpdateTitle();
+// SPDX-SnippetEnd
 
 #ifdef __HAIKU__
 	InvalidateLayout();
@@ -911,6 +972,12 @@ ActivityView::RemoveAllDataSources()
 
 	fSources.MakeEmpty();
 	fValues.MakeEmpty();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fViewValues.MakeEmpty();
+	_UpdateTitle();
+// SPDX-SnippetEnd
 }
 
 
@@ -918,6 +985,15 @@ void
 ActivityView::AttachedToWindow()
 {
 	Looper()->AddHandler(fSystemInfoHandler);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Only ActivityMonitor itself may start a Media Kit roster: one made
+	// by a replicant in Tracker outlived the add-on image when the
+	// replicant was removed (Haiku #14880).
+	fSystemInfoHandler->SetMayStartMediaRoster(
+		dynamic_cast<ActivityMonitor*>(be_app) != NULL);
+// SPDX-SnippetEnd
 	fSystemInfoHandler->StartWatching();
 
 	fRefreshSem = create_sem(0, "refresh sem");
@@ -1031,6 +1107,14 @@ ActivityView::MouseDown(BPoint where)
 
 		if (source->MultiCPUOnly() && info.CPUCount() == 1)
 			continue;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Only what this computer has: no GPU line without a GPU that
+		// draws, no temperature without a sensor.
+		if (source->CountInstances() <= 0 && !FindDataSource(source))
+			continue;
+// SPDX-SnippetEnd
 
 		BMessage* message = new BMessage(kMsgToggleDataSource);
 		message->AddInt32("index", i);
@@ -1124,6 +1208,12 @@ ActivityView::MessageReceived(BMessage* message)
 					BRect frame = _LegendColorFrameAt(legendFrame, i);
 					if (frame.Contains(dropPoint)) {
 						fSources.ItemAt(i)->SetColor(*color);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+						fSources.ItemAt(i)->SetColorChosen(true);
+// SPDX-SnippetEnd
+
 						Invalidate(_HistoryFrame());
 						Invalidate(frame);
 						return;
@@ -1356,17 +1446,25 @@ ActivityView::_LegendColorFrameAt(BRect frame, int32 index) const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 float
-ActivityView::_PositionForValue(DataSource* source, DataHistory* values,
+ActivityView::_PositionForValue(DataSource* source, int64 visibleMaximum,
 	int64 value)
 {
 	int64 min = source->Minimum();
 	int64 max = source->Maximum();
 	if (source->AdaptiveScale()) {
-		int64 adaptiveMax = int64(values->MaximumValue() * 1.2);
+		// The scale follows what is on screen, so it shrinks again when
+		// an old peak has left the history (Haiku #20169).
+		int64 adaptiveMax = int64(visibleMaximum * 1.2);
 		if (adaptiveMax < max)
 			max = adaptiveMax;
 	}
+	if (max <= min)
+		max = min + 1;
+// SPDX-SnippetEnd
 
 	if (value > max)
 		value = max;
@@ -1416,8 +1514,16 @@ ActivityView::_DrawHistory()
 	}
 
 	// We would get a negative number of steps which isn't a good idea.
-	if (frame.IntegerWidth() <= 10)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (frame.IntegerWidth() <= 10) {
+		// Unlock the bitmap that was locked above.
+		if (fOffscreen != NULL)
+			fOffscreen->Unlock();
 		return;
+	}
+// SPDX-SnippetEnd
 
 	uint32 width = frame.IntegerWidth() - 10;
 	uint32 steps = width / step;
@@ -1445,13 +1551,44 @@ ActivityView::_DrawHistory()
 	view->SetPenSize(1.5);
 	BAutolock _(fSourcesLock);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The largest visible value of each scale, for the adaptive scale.
+	std::map<scale_type, int64> visibleMaximum;
+	std::vector<int64> ownMaximum(fSources.CountItems(), 0);
+	for (int32 i = 0; i < fSources.CountItems(); i++) {
+		ViewHistory* viewValues = fViewValues.ItemAt(i);
+		DataSource* source = fSources.ItemAt(i);
+		viewValues->Update(fValues.ItemAt(i), steps, fDrawResolution, now,
+			timeStep, RefreshInterval());
+		if (!source->AdaptiveScale())
+			continue;
+		int64 maximum = 0;
+		for (uint32 j = viewValues->Start(); j < steps; j++)
+			maximum = std::max(maximum, viewValues->ValueAt(j));
+		ownMaximum[i] = maximum;
+		if (source->ScaleType() != kNoScale) {
+			int64& shared = visibleMaximum[source->ScaleType()];
+			shared = std::max(shared, maximum);
+		}
+	}
+// SPDX-SnippetEnd
+
 	for (uint32 i = fSources.CountItems(); i-- > 0;) {
 		ViewHistory* viewValues = fViewValues.ItemAt(i);
 		DataSource* source = fSources.ItemAt(i);
-		DataHistory* values = fValues.ItemAt(i);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		int64 maximum = source->ScaleType() != kNoScale
+			? visibleMaximum[source->ScaleType()] : ownMaximum[i];
+		rgb_color lineColor = _LineColor(i);
 
-		viewValues->Update(values, steps, fDrawResolution, now, timeStep,
-			RefreshInterval());
+		// No line for a source without data: never a line at 0.
+		if (!source->Available())
+			continue;
+// SPDX-SnippetEnd
 
 		if (viewValues->Start() >= (int32)steps - 1)
 			continue;
@@ -1460,7 +1597,11 @@ ActivityView::_DrawHistory()
 
 		bool first = true;
 
-		view->SetHighColor(source->Color());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		view->SetHighColor(lineColor);
+// SPDX-SnippetEnd
 		view->SetLineMode(B_BUTT_CAP, B_ROUND_JOIN);
 		view->MovePenTo(B_ORIGIN);
 
@@ -1470,13 +1611,22 @@ ActivityView::_DrawHistory()
 			BPoint prev;
 
 			for (uint32 j = viewValues->Start(); j < steps; x += step, j++) {
-				float y = _PositionForValue(source, values,
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				float y = _PositionForValue(source, maximum,
 					viewValues->ValueAt(j));
+// SPDX-SnippetEnd
 
 				if (first) {
 					first = false;
 				} else
-					view->AddLine(prev, BPoint(x, y), source->Color());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					view->AddLine(prev, BPoint(x, y), lineColor);
+// SPDX-SnippetEnd
+
 
 				prev.Set(x, y);
 			}
@@ -1551,14 +1701,25 @@ ActivityView::Draw(BRect updateRect)
 		uint32 flags = BControlLook::B_BLEND_FRAME;
 		be_control_look->DrawTextControlBorder(this, rect,
 			rect, fLegendBackgroundColor, flags);
-		SetHighColor(source->Color());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		SetHighColor(_LineColor(i));
+// SPDX-SnippetEnd
 		FillRect(rect);
 
 		// show current value and label
 		float y = frame.top + ceilf(fontHeight.ascent);
 		int64 value = values->ValueAt(values->End());
 		BString text;
-		source->Print(text, value);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (source->Available())
+			source->Print(text, value);
+		else
+			text = B_TRANSLATE("unavailable");
+// SPDX-SnippetEnd
 		float width = StringWidth(text.String());
 
 		BString label = source->Label();
@@ -1574,8 +1735,16 @@ ActivityView::Draw(BRect updateRect)
 			rgb_color parentHigh = Parent()->HighColor();
 			be_control_look->DrawLabel(this, label.String(),
 				Parent()->ViewColor(), 0, BPoint(6 + colorBox.right, y), &parentHigh);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// "unavailable" in the muted text colour
+			uint32 valueFlags = source->Available()
+				? 0 : (uint32)BControlLook::B_DISABLED;
 			be_control_look->DrawLabel(this, text.String(),
-				Parent()->ViewColor(), 0, BPoint(frame.right - width, y), &parentHigh);
+				Parent()->ViewColor(), valueFlags,
+				BPoint(frame.right - width, y), &parentHigh);
+// SPDX-SnippetEnd
 		}
 	}
 }
@@ -1621,3 +1790,54 @@ ActivityView::_RefreshThread(void* self)
 	((ActivityView*)self)->_Refresh();
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+ActivityView::SetTitleView(BStringView* view)
+{
+	fTitleView = view;
+	_UpdateTitle();
+}
+
+
+BString
+ActivityView::Title() const
+{
+	BAutolock _(fSourcesLock);
+
+	DataSource* first = fSources.ItemAt(0);
+	if (first == NULL)
+		return B_TRANSLATE("Graph");
+
+	return first->Group();
+}
+
+
+void
+ActivityView::_UpdateTitle()
+{
+	if (fTitleView == NULL)
+		return;
+
+	fTitleView->SetText(Title().String());
+}
+
+
+/*!	The first line of a graph takes the accent, unless the person chose its
+	colour; the others keep their own (owner's choice 20).
+*/
+rgb_color
+ActivityView::_LineColor(int32 index) const
+{
+	DataSource* source = fSources.ItemAt(index);
+	if (source == NULL)
+		return ui_color(B_CONTROL_HIGHLIGHT_COLOR);
+	if (index == 0 && !source->ColorChosen())
+		return ui_color(B_CONTROL_HIGHLIGHT_COLOR);
+
+	return source->Color();
+}
+// SPDX-SnippetEnd
