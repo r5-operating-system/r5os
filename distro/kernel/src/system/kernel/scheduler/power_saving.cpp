@@ -155,9 +155,14 @@ choose_core(const ThreadData* threadData)
 		if (core == NULL) {
 			coreLocker.Unlock();
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			// (NULL when no core has all of its CPUs idle)
 			core = choose_idle_core();
-			if (useMask && !core->CPUMask().Matches(mask))
+			if (core != NULL && useMask && !core->CPUMask().Matches(mask))
 				core = NULL;
+			// SPDX-SnippetEnd
 
 			if (core == NULL) {
 				coreLocker.Lock();
