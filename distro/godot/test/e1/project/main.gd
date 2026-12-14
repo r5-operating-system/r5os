@@ -77,6 +77,12 @@ func _run() -> void:
 	tool.position = root.position + Vector2i(500, 50)
 	add_child(tool)
 	tool.show()
+	await pause(1.5)
+	# Haiku shows a floating window only while a normal window of its subset
+	# is the front one (Desktop::_UpdateFloating()): the tool is seen here,
+	# and hides while the modal dialog below is open.
+	ask("shot e1-tool")
+	await pause(1.0)
 	var dialog := AcceptDialog.new()
 	dialog.title = "E1 dialog"
 	dialog.dialog_text = "E1"
@@ -150,7 +156,30 @@ func _run() -> void:
 	check("fonts", fonts.size() > 0 and FileAccess.file_exists(sans) and bold != sans and FileAccess.file_exists(bold),
 		"%d families, sans %s bold %s" % [fonts.size(), sans, bold])
 
-	# 5. The Trash: run-e1.sh checks that `trash --list` shows the file.
+	# 5. Child processes. OS.execute() without output forks and execs (the
+	# way move_to_trash(), shell_open() and the editor's Play button in step
+	# E2 start a program); with output it goes through popen() and a shell.
+	var code := OS.execute("/bin/true", [])
+	check("execute fork", code == 0, "exit %d" % code)
+	var output := []
+	code = OS.execute("/bin/echo", ["e1-child"], output)
+	check("execute popen", code == 0 and output.size() > 0 and String(output[0]).strip_edges() == "e1-child",
+		"exit %d output %s" % [code, output])
+	# The two commands by hand, with their own words (stderr too).
+	var probe := OS.get_user_data_dir().path_join("e1-probe.txt")
+	var probe_file := FileAccess.open(probe, FileAccess.WRITE)
+	probe_file.store_string("E1")
+	probe_file.close()
+	output = []
+	code = OS.execute("trash", [probe], output, true)
+	say("probe trash exit %d exists %s output %s" % [code, FileAccess.file_exists(probe), output])
+	output = []
+	code = OS.execute("open", [OS.get_user_data_dir()], output, true)
+	say("probe open exit %d output %s" % [code, output])
+	ask("close-tracker " + OS.get_user_data_dir().get_file())
+	await pause(2.0)
+
+	# 6. The Trash: run-e1.sh checks that `trash --list` shows the file.
 	var junk := OS.get_user_data_dir().path_join("e1-trash-me.txt")
 	var file := FileAccess.open(junk, FileAccess.WRITE)
 	file.store_string("E1")
@@ -161,7 +190,7 @@ func _run() -> void:
 	var in_trash: String = await wait_answer("trash")
 	check("trash list", in_trash == "yes", in_trash)
 
-	# 6. shell_open on a folder: Tracker opens a window on it.
+	# 7. shell_open on a folder: Tracker opens a window on it.
 	var folder := OS.get_user_data_dir()
 	# As OS.shell_show_in_file_manager() does it: file:// and the path as it is.
 	err = OS.shell_open("file://" + folder)

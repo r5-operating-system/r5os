@@ -80,6 +80,9 @@ while :; do
 					answer trash no
 				fi
 				;;
+			*"godot-e1: ask close-tracker "*)
+				hey Tracker quit of Window "${line#*ask close-tracker }" >/dev/null 2>&1
+				;;
 			*"godot-e1: ask tracker-has "*)
 				name="${line#*ask tracker-has }"
 				found=no

@@ -114,12 +114,16 @@ if [ -n "$team" ]; then
 			small=$((small + 1))
 		fi
 	done <"$LOG-areas.txt"
-	if [ "$big" = 0 ] && [ "$small" = 0 ]; then
-		# For the report: what listarea printed.
-		head -30 "$LOG-areas.txt" | while IFS= read -r line; do
-			say "godot-e0: listarea $line"
-		done
-	fi
+	# For the report: how much listarea printed, and every line with
+	# "stack" in it (also the main thread's and any the case above skips).
+	say "godot-e0: listarea $(wc -l <"$LOG-areas.txt") lines, $(grep -c stack "$LOG-areas.txt") with stack"
+	grep stack "$LOG-areas.txt" | while IFS= read -r line; do
+		say "godot-e0: listarea $line"
+	done
+	# The game's threads, from the kernel's side (name, id, state).
+	ps -a "$(basename "$TEMPLATE")" 2>/dev/null | while IFS= read -r line; do
+		say "godot-e0: thread $line"
+	done
 fi
 wait "$shell_pid"
 relay "$LOG-threads.log"
@@ -133,16 +137,25 @@ say "godot-e0: stacks 1 MiB or more $big, smaller $small"
 # window started this script.
 if [ "${E0_FOCUS:-1}" = 1 ]; then
 	GAME="$(basename "$TEMPLATE")"
+	# Every window of the game that hey can reach; a hidden one ignores it.
+	activate_game() {
+		local count
+		count=$(hey -o "$GAME" count Window 2>/dev/null)
+		say "godot-e0: game windows ${count:-none}"
+		for i in $(seq 0 $(( ${count:-1} - 1 ))); do
+			say "godot-e0: hey window $i $(hey "$GAME" get Title of Window "$i" 2>&1 | grep -o '"result".*') $(hey "$GAME" set Active of Window "$i" to true 2>&1 | tr '\n' ' ')"
+		done
+	}
 	"$TEMPLATE" --main-pack "$WORK/e0.pck" -- --e0-focus >"$LOG-focus.log" 2>&1 &
 	shell_pid=$!
 	team=$(wait_pid "$LOG-focus.log" 60 "godot-e0: focus ready")
 	say "godot-e0: focus team ${team:-none} (shell \$! $shell_pid)"
 	sleep 2
-	say "godot-e0: hey game $(hey "$GAME" set Active of Window 0 to true 2>&1 | tr '\n' ' ')"
+	activate_game
 	sleep 2
 	/boot/system/apps/StyledEdit >/dev/null 2>&1 &
 	sleep 4
-	say "godot-e0: hey game $(hey "$GAME" set Active of Window 0 to true 2>&1 | tr '\n' ' ')"
+	activate_game
 	sleep 2
 	hey StyledEdit quit >/dev/null 2>&1
 	hey "$GAME" quit >/dev/null 2>&1

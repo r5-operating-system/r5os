@@ -187,15 +187,17 @@ Build the editor and the debug template as for E0 and copy `$GODOT_SRC/out` into
 Part 1, the test game (`e1/project`, `embed_subwindows` off, window at 100,100):
 
 1. `subwindows`: `FEATURE_SUBWINDOWS` is there (Vulkan) and the game does not embed its windows.
-2. `windows`: a transient window and an exclusive dialog are windows of their own (three in `get_window_list()`), at the place the game asked for; `hey` counts at least three Haiku windows in the game. Screendump `e1-windows`.
+2. `windows`: a transient window (screendump `e1-tool`) and an exclusive dialog are windows of their own (three in `get_window_list()`), at the place the game asked for; `hey` counts at least three Haiku windows in the game. Screendump `e1-windows`: the dialog. The tool window is not in it: Haiku shows a floating window only while a normal window of its subset is the front one, so it hides while a modal dialog is open (`Desktop::_UpdateFloating()`).
 3. `popup window`, `popup no focus`: a `PopupMenu` is a window of its own and the active popup, and the main window keeps the focus. Screendump `e1-popup`.
 4. `popup keys`: Down, Down, Enter from the host reach the popup (the main window has the focus) and pick the second item.
 5. `popup click outside`: a click on the main window outside the popup closes it.
 6. `windows closed`: after the windows are freed one window is left.
 7. `theme`: light or dark and the accent colour from the system colours.
 8. `fonts`: the system fonts are listed; `sans-serif` and Noto Sans bold are font files that exist, and not the same file.
-9. `trash`, `trash list`: a file goes to the Trash and `trash --list` shows it.
-10. `shell open`, `tracker window`: `shell_open()` on the game's data folder opens a Tracker window with that folder's name.
+9. `execute fork`, `execute popen`: `OS.execute("/bin/true")` starts a child process with fork and exec (as `move_to_trash()`, `shell_open()` and, in step E2, the editor's Play button do), and `OS.execute("/bin/echo", ..., output)` through `popen()`. Then `probe trash` and `probe open` run the two commands themselves through `popen()` and print their exit code and words.
+10. `trash`, `trash list`: a file goes to the Trash and `trash --list` shows it.
+11. `shell open`, `tracker window`: `shell_open()` on the game's data folder opens a Tracker window with that folder's name.
+
 
 Part 2, the editor: the project manager, then the editor on a copy of the test project, each 40 s; the script prints how many windows each has, the host takes a screendump (`e1-manager`, `e1-editor`), `hey` quits it, and the `ERROR` lines of its log are listed. `E1_EDITOR=0` skips part 2.
 
@@ -216,6 +218,6 @@ godot-e1: editor running windows <n>
 godot-e1: done ok
 ```
 
-Look at the four screendumps by eye: the windows without a border where they should have none, the popup over the main window, the project manager and the editor drawn completely.
+Look at the five screendumps by eye: the windows without a border where they should have none, the popup over the main window, the project manager and the editor drawn completely.
 
 Not in this round, left for the next E1 rounds (`docs/design/GODOT-EDITOR.md`, E1): a file dragged from Tracker onto the FileSystem dock (QMP has no drag between two programs; by hand in the guest), typing a script in the editor, a floating dock moved to another workspace, "Open in Terminal" and a help link in the web browser. With OpenGL (`--rendering-driver opengl3`) everything stays in one window; `--single-window` does the same with Vulkan.
