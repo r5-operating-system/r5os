@@ -37,6 +37,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** a chain that this driver extends later is not checked again (new clusters come from the free bitmap). `exfat_get_file_map()` still walks the chain without the node's lock, as before.
 - **Tested:** PR head `24528f6bbc` merged with main: `scripts/exfat-write-test.sh` clean (driver and bounds tests, the loop table, fsck); `build-locked.sh` jam exit 0; `scripts/exfat-qemu-test.py` clean on IDE and on `EXFAT_DRIVE=virtio`: `cp-a`, `vdl-unmount 0`, `mount 0`, and `vdl-cp-a`, `vdl-touch-open`, `vdl-chmod-open`, `vdl-touch-closed`, `vdl-chmod-closed`, `vdl-mv-open` all ok, `unmount 0` (virtio); the pull check read every `vdl-*` file with valid 5000 and data 5000; fsck only dirty and the planted CritSec set. Not run: the same tests without the fix (to show they fail), and a real stick.
 
+## 2026-12-14 - Godot: step G7 test kit, Godot on the GPU (not run yet)
+
+- **Problem:** step G7 (`docs/design/GODOT.md`) checks Godot on the AMD GPU, on hardware from one stick, where no host can press keys or read a serial log.
+- **Changed:** new `distro/godot/test/g7/run-g7.sh`, one command in a Terminal, about 15 minutes, no keys. It runs G1's scenes and window test with Forward+ on RADV and Compatibility on Zink (with G1's pixel checks); G5's frame times for the three renderers at three sizes on the GPU and on the CPU (Lavapipe and llvmpipe chosen per program with `VK_ICD_FILENAMES` and `LIBGL_ALWAYS_SOFTWARE`, so no extra boot with `gpu false`), checking each run's adapter; FIFO and MAILBOX on the GPU; a search for "device lost" in every log; and G3's tone for the ear. Results go to the syslog and `~/godot-g7`, which `scripts/read-stick-logs.py` now copies. G5's bench takes `--vsync-mode fifo|mailbox|off` and prints the present mode Godot got (`present ...`); `run-g5.sh` reads its lines as before.
+- **Limits:** not run yet; it needs the stick. The controller test (G4) is not in it. The CPU runs use the per-program choice of software drivers, not a boot with `gpu false`.
+- **Tested:** on the host only, with a stand-in for Godot and for G1 and G3: the adapter checks, the FIFO verdict, the table and the end line.
+- **Documentation:** `distro/godot/BUILD.md` (step G7 test).
+
 ## 2026-12-14 - Godot: step G6, games made elsewhere (not built yet)
 
 - **Problem:** until now R5's Godot only ran test scripts written for R5. Step G6 (`docs/design/GODOT.md`) asks for a game exported on another system to run with R5's template.
