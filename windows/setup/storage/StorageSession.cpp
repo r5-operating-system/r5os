@@ -386,12 +386,15 @@ StorageSession::CreatePartition(const DiskInfo& disk, uint64_t offset,
 }
 
 
+/*!	MSFT_Partition's method for this is DeleteObject() (what
+	Remove-Partition calls).
+*/
 int
 StorageSession::DeletePartition(const PartitionInfo& partition)
 {
 	IWbemClassObject* out = NULL;
 	int status = _ExecMethod(partition.path, L"MSFT_Partition",
-		L"DeletePartition", NULL, &out);
+		L"DeleteObject", NULL, &out);
 	if (out != NULL)
 		out->Release();
 	return status;
