@@ -87,8 +87,8 @@ r5_gpu_driver_at(int index, char* driver, size_t driverSize)
 	while ((entry = readdir(dir)) != NULL) {
 		char node[96];
 		size_t length = strlen(entry->d_name);
-		/* A driver name is short ("radeon_hd", "intel_extreme"); a longer
-		   entry is not a GPU driver of R5. */
+		/* A driver name is short ("radeon_hd", "intel_extreme"); a
+		 * longer entry is not a GPU driver of R5. */
 		if (entry->d_name[0] == '.' || length >= 64
 			|| strcmp(entry->d_name, R5_GPU_FIRST_DRIVER) == 0)
 			continue;

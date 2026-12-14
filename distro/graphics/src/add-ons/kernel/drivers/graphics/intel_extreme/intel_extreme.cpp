@@ -63,8 +63,8 @@ static void
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-read_settings(uint16 deviceID, bool &hardwareCursor, bool &renderRing,
-	bool &renderFence, bool &renderKernel)
+read_settings(uint16 deviceID, bool& hardwareCursor, bool& renderRing,
+	bool& renderFence, bool& renderKernel)
 // SPDX-SnippetEnd
 {
 	hardwareCursor = false;
