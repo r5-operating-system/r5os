@@ -11,7 +11,8 @@
 # The same command on every laptop. Boot the stick from make-laptop-stick.sh
 # with "copytoram" on the kernel line, then:
 #   mount -L R5TRACE /mnt && bash /mnt/laptop.sh
-# Optional words: nobt, noaudio, nosleep, noxhci (skip that step).
+# Optional words: notouch, nokeys, noaudio, nobt, nosleep, noxhci skip that
+# step; "only audio sleep" runs only the steps named (and the inventory).
 #
 # Everything is written to /tmp first. Before every save to the stick,
 # mask-capture.py masks MAC and Bluetooth addresses, network names, device
@@ -35,7 +36,15 @@ mkdir -p "$OUT" "$RAW"
 exec > >(tee -a "$RAW/run.txt") 2>&1
 
 SKIP=" $* "
-skip() { case $SKIP in *" no$1 "*) return 0 ;; esac; return 1; }
+# "notouch" skips one step; "only audio sleep" runs just those (plus the
+# inventory).
+skip() {
+	case $SKIP in
+		" only "*) case $SKIP in *" $1 "*) return 1 ;; esac; return 0 ;;
+		*" no$1 "*) return 0 ;;
+	esac
+	return 1
+}
 if grep -q GenuineIntel /proc/cpuinfo; then M=intel; else M=amd; fi
 echo "R5 laptop capture ($M) $(date -u), kernel $(uname -r), args: $*"
 cat /proc/cmdline
@@ -328,132 +337,140 @@ save inventory
 
 # --- 2. touchpads, touch screen, TrackPoint (group 7, group 6 i2c) ----------
 
-mark "touch"
-d=$OUT/touch
-mkdir -p "$d"
-adapters=""
-i2chid=""
-for x in /sys/bus/i2c/drivers/i2c_hid_acpi/*; do
-	[ -e "$x/name" ] || continue
-	i2chid="$i2chid $(basename "$x")"
-	a=$(readlink -f "$x" | grep -o 'i2c-[0-9]*/' | tail -1 | tr -dc 0-9)
-	adapters="$adapters $a"
-	echo "$(basename "$x") adapter=$a acpi=$(cat "$x/firmware_node/path" 2>/dev/null)" \
-		"hid=$(cat "$x/firmware_node/hid" 2>/dev/null)" >> "$d/devices.txt"
-done
-# The SMBus companion of a Synaptics/Elan PS/2 touchpad (RMI4, i801).
-for x in /sys/bus/i2c/devices/i2c-*; do
-	case $(cat "$x/name" 2>/dev/null) in
-		*SMBus*) a=$(basename "$x" | tr -dc 0-9)
-			adapters="$adapters $a"
-			echo "smbus adapter=$a $(cat "$x/name")" >> "$d/devices.txt" ;;
-	esac
-done
-# An adapter that also carries a Cirrus CS35L41 amplifier is not traced:
-# R5 writes that driver clean-room (docs/HARDWARE-BRINGUP.md, "Limits").
-amps=""
-for x in /sys/bus/i2c/devices/*; do
-	case "$(cat "$x/firmware_node/hid" 2>/dev/null) $(basename "$x")" in
-		*CSC3551*|*CSC3556*|*CLSA0100*|*CLSA0101*)
-			amps="$amps $(readlink -f "$x" | grep -o 'i2c-[0-9]*/' | tail -1 | tr -dc 0-9)" ;;
-	esac
-done
-filter=""
-for a in $adapters; do
-	case " $amps " in
-		*" $a "*) echo "adapter $a not traced: an amplifier is on it (clean room)" \
-			| tee -a "$d/devices.txt"
-			continue ;;
-	esac
-	filter="${filter:+$filter || }adapter_nr==$a"
-done
-echo "i2c-hid:${i2chid:- none}; adapters traced:${adapters:- none}"
-if [ -n "$filter" ]; then
-	for e in i2c_write i2c_read i2c_reply i2c_result; do
-		ev_on i2c/$e "$filter"
+if skip touch; then
+	echo "touch: skipped"
+else
+	mark "touch"
+	d=$OUT/touch
+	mkdir -p "$d"
+	adapters=""
+	i2chid=""
+	for x in /sys/bus/i2c/drivers/i2c_hid_acpi/*; do
+		[ -e "$x/name" ] || continue
+		i2chid="$i2chid $(basename "$x")"
+		a=$(readlink -f "$x" | grep -o 'i2c-[0-9]*/' | tail -1 | tr -dc 0-9)
+		adapters="$adapters $a"
+		echo "$(basename "$x") adapter=$a acpi=$(cat "$x/firmware_node/path" 2>/dev/null)" \
+			"hid=$(cat "$x/firmware_node/hid" 2>/dev/null)" >> "$d/devices.txt"
 	done
-	for e in smbus_write smbus_read smbus_reply smbus_result; do
-		ev_on smbus/$e "$filter"
+	# The SMBus companion of a Synaptics/Elan PS/2 touchpad (RMI4, i801).
+	for x in /sys/bus/i2c/devices/i2c-*; do
+		case $(cat "$x/name" 2>/dev/null) in
+			*SMBus*) a=$(basename "$x" | tr -dc 0-9)
+				adapters="$adapters $a"
+				echo "smbus adapter=$a $(cat "$x/name")" >> "$d/devices.txt" ;;
+		esac
 	done
+	# An adapter that also carries a Cirrus CS35L41 amplifier is not traced:
+	# R5 writes that driver clean-room (docs/HARDWARE-BRINGUP.md, "Limits").
+	amps=""
+	for x in /sys/bus/i2c/devices/*; do
+		case "$(cat "$x/firmware_node/hid" 2>/dev/null) $(basename "$x")" in
+			*CSC3551*|*CSC3556*|*CLSA0100*|*CLSA0101*)
+				amps="$amps $(readlink -f "$x" | grep -o 'i2c-[0-9]*/' | tail -1 | tr -dc 0-9)" ;;
+		esac
+	done
+	filter=""
+	for a in $adapters; do
+		case " $amps " in
+			*" $a "*) echo "adapter $a not traced: an amplifier is on it (clean room)" \
+				| tee -a "$d/devices.txt"
+				continue ;;
+		esac
+		filter="${filter:+$filter || }adapter_nr==$a"
+	done
+	echo "i2c-hid:${i2chid:- none}; adapters traced:${adapters:- none}"
+	if [ -n "$filter" ]; then
+		for e in i2c_write i2c_read i2c_reply i2c_result; do
+			ev_on i2c/$e "$filter"
+		done
+		for e in smbus_write smbus_read smbus_reply smbus_result; do
+			ev_on smbus/$e "$filter"
+		done
+	fi
+	dyndbg "module i2c_hid +p"
+	dyndbg "module i2c_hid_acpi +p"
+	dyndbg "module hid_multitouch +p"
+	dyndbg "module psmouse +p"
+	dyndbg "module rmi_core +p"
+	dyndbg "module rmi_smbus +p"
+	if [ -n "$i2chid" ]; then
+		mark "touch i2c-hid reload"
+		modprobe -r hid_multitouch 2>/dev/null
+		modprobe -r i2c_hid_acpi
+		sleep 2
+		modprobe i2c_hid_acpi
+		sleep 3
+		modprobe hid_multitouch
+		sleep 5
+		mark "touch i2c-hid reload done"
+	fi
+	AUX=""
+	for s in /sys/bus/serio/devices/serio*; do
+		case "$(cat "$s/description" 2>/dev/null) $(basename "$(readlink "$s/driver" 2>/dev/null)" 2>/dev/null)" in
+			*AUX*psmouse*) AUX=$s; break ;;
+		esac
+	done
+	if [ -n "$AUX" ]; then
+		echo "PS/2 pointer: $AUX protocol $(cat "$AUX/protocol" 2>/dev/null)"
+		# i8042 debug logs every byte; keyboard bytes stay hidden (the
+		# default unmask_kbd_data=0).
+		echo 1 > /sys/module/i8042/parameters/debug 2>/dev/null
+		mark "touch ps2 rescan"
+		echo -n rescan > "$AUX/drvctl"
+		sleep 10
+		mark "touch ps2 rescan done"
+		echo "after rescan: protocol $(cat "$AUX/protocol" 2>/dev/null)" >> "$d/devices.txt"
+	fi
+	dump_trace "$d/probe-trace.txt"
+	for h in /sys/bus/hid/devices/*; do
+		n=$(basename "$h" | tr : _)
+		cp "$h/report_descriptor" "$d/$n.rdesc" 2>/dev/null
+		{ cat "$h/uevent"; readlink -f "$h"; ls "$h/hidraw" 2>/dev/null; } > "$d/$n.txt"
+	done
+	ask "Touch test, 25 seconds. After Enter: one finger moving, two fingers, two-finger scroll, a click, then your palm flat on the pad. Touch screen: one and two fingers. TrackPoint: push it."
+	mark "touch session"
+	$TOOLS record --mode touch --seconds 25 --out "$d/session"
+	mark "touch session done"
+	dump_trace "$d/session-trace.txt"
+	echo 0 > /sys/module/i8042/parameters/debug 2>/dev/null
+	for e in i2c_write i2c_read i2c_reply i2c_result; do ev_off i2c/$e; done
+	for e in smbus_write smbus_read smbus_reply smbus_result; do ev_off smbus/$e; done
+	save touch
 fi
-dyndbg "module i2c_hid +p"
-dyndbg "module i2c_hid_acpi +p"
-dyndbg "module hid_multitouch +p"
-dyndbg "module psmouse +p"
-dyndbg "module rmi_core +p"
-dyndbg "module rmi_smbus +p"
-if [ -n "$i2chid" ]; then
-	mark "touch i2c-hid reload"
-	modprobe -r hid_multitouch 2>/dev/null
-	modprobe -r i2c_hid_acpi
-	sleep 2
-	modprobe i2c_hid_acpi
-	sleep 3
-	modprobe hid_multitouch
-	sleep 5
-	mark "touch i2c-hid reload done"
-fi
-AUX=""
-for s in /sys/bus/serio/devices/serio*; do
-	case "$(cat "$s/description" 2>/dev/null) $(basename "$(readlink "$s/driver" 2>/dev/null)" 2>/dev/null)" in
-		*AUX*psmouse*) AUX=$s; break ;;
-	esac
-done
-if [ -n "$AUX" ]; then
-	echo "PS/2 pointer: $AUX protocol $(cat "$AUX/protocol" 2>/dev/null)"
-	# i8042 debug logs every byte; keyboard bytes stay hidden (the
-	# default unmask_kbd_data=0).
-	echo 1 > /sys/module/i8042/parameters/debug 2>/dev/null
-	mark "touch ps2 rescan"
-	echo -n rescan > "$AUX/drvctl"
-	sleep 10
-	mark "touch ps2 rescan done"
-	echo "after rescan: protocol $(cat "$AUX/protocol" 2>/dev/null)" >> "$d/devices.txt"
-fi
-dump_trace "$d/probe-trace.txt"
-for h in /sys/bus/hid/devices/*; do
-	n=$(basename "$h" | tr : _)
-	cp "$h/report_descriptor" "$d/$n.rdesc" 2>/dev/null
-	{ cat "$h/uevent"; readlink -f "$h"; ls "$h/hidraw" 2>/dev/null; } > "$d/$n.txt"
-done
-ask "Touch test, 25 seconds. After Enter: one finger moving, two fingers, two-finger scroll, a click, then your palm flat on the pad. Touch screen: one and two fingers. TrackPoint: push it."
-mark "touch session"
-$TOOLS record --mode touch --seconds 25 --out "$d/session"
-mark "touch session done"
-dump_trace "$d/session-trace.txt"
-echo 0 > /sys/module/i8042/parameters/debug 2>/dev/null
-for e in i2c_write i2c_read i2c_reply i2c_result; do ev_off i2c/$e; done
-for e in smbus_write smbus_read smbus_reply smbus_result; do ev_off smbus/$e; done
-save touch
 
 # --- 3. brightness and volume keys, ACPI video, intel_hid (group 6) ---------
 
-mark "keys"
-d=$OUT/keys
-mkdir -p "$d"
-snap "$d/before"
-cp "$OUT/inventory/backlight.txt" "$d/backlight-before.txt"
-dyndbg "file drivers/acpi/ec.c +p"
-dyndbg "file drivers/acpi/acpi_video.c +p"
-dyndbg "file drivers/acpi/video_detect.c +p"
-dyndbg "file drivers/acpi/bus.c +p"
-dyndbg "file drivers/acpi/button.c +p"
-dyndbg "module intel_hid +p"
-dyndbg "module thinkpad_acpi +p"
-dyndbg "module hp_wmi +p"
-dyndbg "module wmi +p"
-ask "Keys test, 25 seconds. After Enter press, one at a time: brightness up twice, brightness down twice, volume up, volume down, mute, microphone mute (if there is one). No other keys."
-mark "keys session"
-$TOOLS record --mode keys --seconds 25 --out "$d/session"
-mark "keys session done"
-for b in /sys/class/backlight/*; do
-	echo "$(basename "$b") brightness=$(cat "$b/brightness") actual=$(cat "$b/actual_brightness")"
-done > "$d/backlight-after.txt" 2>&1
-snap "$d/after"
-dyndbg "file drivers/acpi/acpi_video.c -p"
-dyndbg "file drivers/acpi/bus.c -p"
-dyndbg "module wmi -p"
-save keys
+if skip keys; then
+	echo "keys: skipped"
+else
+	mark "keys"
+	d=$OUT/keys
+	mkdir -p "$d"
+	snap "$d/before"
+	cp "$OUT/inventory/backlight.txt" "$d/backlight-before.txt"
+	dyndbg "file drivers/acpi/ec.c +p"
+	dyndbg "file drivers/acpi/acpi_video.c +p"
+	dyndbg "file drivers/acpi/video_detect.c +p"
+	dyndbg "file drivers/acpi/bus.c +p"
+	dyndbg "file drivers/acpi/button.c +p"
+	dyndbg "module intel_hid +p"
+	dyndbg "module thinkpad_acpi +p"
+	dyndbg "module hp_wmi +p"
+	dyndbg "module wmi +p"
+	ask "Keys test, 25 seconds. After Enter press, one at a time: brightness up twice, brightness down twice, volume up, volume down, mute, microphone mute (if there is one). No other keys."
+	mark "keys session"
+	$TOOLS record --mode keys --seconds 25 --out "$d/session"
+	mark "keys session done"
+	for b in /sys/class/backlight/*; do
+		echo "$(basename "$b") brightness=$(cat "$b/brightness") actual=$(cat "$b/actual_brightness")"
+	done > "$d/backlight-after.txt" 2>&1
+	snap "$d/after"
+	dyndbg "file drivers/acpi/acpi_video.c -p"
+	dyndbg "file drivers/acpi/bus.c -p"
+	dyndbg "module wmi -p"
+	save keys
+fi
 
 # --- 4. audio (group 8, the Intel laptop) ----------------------------------
 
@@ -476,21 +493,35 @@ else
 			"$h/user_pin_configs" "$h/hints"
 	done > "$d/hwdep-before.txt"
 	# The legacy HDA driver is the path R5's hda driver takes; SOF is not.
-	for i in 1 2 3 4 5 6; do
-		for m in $(lsmod | awk '/^snd/ {print $1}'); do
-			modprobe -r "$m" 2>/dev/null
-		done
+	# Modules cannot simply be unloaded (thinkpad_acpi and soundwire_intel
+	# hold them, X1 run of 14 Dec 2026): unbind the controller from its
+	# driver, then bind snd_hda_intel with its DSP check off.
+	HDA=""
+	for p in /sys/bus/pci/devices/*; do
+		case $(cat "$p/class") in 0x040300|0x040380|0x040100) HDA=$(basename "$p") ;; esac
 	done
-	lsmod | grep '^snd' > "$d/modules-left.txt"
+	drv=$(basename "$(readlink "/sys/bus/pci/devices/$HDA/driver" 2>/dev/null)" 2>/dev/null)
+	echo "HDA controller ${HDA:-none}, driver ${drv:-none}" | tee "$d/controller.txt"
+	[ -n "$drv" ] && echo "$HDA" > "/sys/bus/pci/drivers/$drv/unbind"
+	sleep 2
+	lsmod | grep -E '^(snd|soundwire)' > "$d/modules-left.txt"
 	# The trace events exist once their modules are loaded; the codec is
-	# probed only by snd_hda_intel, after the events are on.
-	modprobe snd_intel_dspcfg dsp_driver=1
+	# probed only when snd_hda_intel binds, after the events are on.
 	modprobe snd_hda_core
 	modprobe snd_hda_codec
 	ev_on hda
 	ev_on hda_controller
 	mark "audio probe"
-	modprobe snd_hda_intel power_save=1
+	if lsmod | grep -q '^snd_hda_intel '; then
+		echo 1 > /sys/module/snd_hda_intel/parameters/power_save 2>/dev/null
+		echo "$HDA" > /sys/bus/pci/drivers/snd_hda_intel/bind
+	else
+		modprobe snd_hda_intel dsp_driver=0 power_save=1
+		[ -e "/sys/bus/pci/devices/$HDA/driver" ] \
+			|| echo "$HDA" > /sys/bus/pci/drivers/snd_hda_intel/bind
+	fi
+	echo "bound to: $(basename "$(readlink "/sys/bus/pci/devices/$HDA/driver")")" \
+		| tee -a "$d/controller.txt"
 	sleep 10
 	mark "audio probe done"
 	catf /proc/asound/cards /proc/asound/card*/codec#* > "$d/codec.txt"
@@ -499,18 +530,22 @@ else
 			"$h/modelname" "$h/init_pin_configs" "$h/driver_pin_configs" \
 			"$h/user_pin_configs" "$h/hints" "$h/power_on_acct" "$h/power_off_acct"
 	done > "$d/hwdep.txt"
-	amixer -c 0 scontents > "$d/amixer-before.txt" 2>&1
-	amixer -c 0 -q sset Master 40% unmute 2>/dev/null
-	amixer -c 0 -q sset Speaker 100% unmute 2>/dev/null
+	# The legacy card is the one named HDA-Intel, whatever its number.
+	C=$(awk '/HDA-Intel/ {print $1; exit}' /proc/asound/cards)
+	C=${C:-0}
+	echo "card $C" >> "$d/controller.txt"
+	amixer -c "$C" scontents > "$d/amixer-before.txt" 2>&1
+	amixer -c "$C" -q sset Master 40% unmute 2>/dev/null
+	amixer -c "$C" -q sset Speaker 100% unmute 2>/dev/null
 	mark "audio playback 1"
-	timeout 8 speaker-test -D plughw:0,0 -c 2 -t sine -f 440 -l 1 > "$d/speaker-test-1.txt" 2>&1
+	timeout 8 speaker-test -D "plughw:$C,0" -c 2 -t sine -f 440 -l 1 > "$d/speaker-test-1.txt" 2>&1
 	mark "audio playback 1 stop"
 	sleep 14
 	mark "audio idle (power save)"
-	timeout 4 speaker-test -D plughw:0,0 -c 2 -t sine -f 660 -l 1 > "$d/speaker-test-2.txt" 2>&1
+	timeout 4 speaker-test -D "plughw:$C,0" -c 2 -t sine -f 660 -l 1 > "$d/speaker-test-2.txt" 2>&1
 	mark "audio playback 2 stop"
 	sleep 3
-	amixer -c 0 scontents > "$d/amixer-after.txt" 2>&1
+	amixer -c "$C" scontents > "$d/amixer-after.txt" 2>&1
 	alsa-info.sh --stdout --no-upload > "$d/alsa-info.txt" 2>&1 \
 		|| alsa-info --stdout --no-upload > "$d/alsa-info.txt" 2>&1
 	dump_trace "$d/trace.txt"
