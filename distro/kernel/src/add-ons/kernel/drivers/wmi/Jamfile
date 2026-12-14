@@ -5,8 +5,6 @@ SubDir HAIKU_TOP src add-ons kernel drivers wmi ;
 # SPDX-License-Identifier: MIT
 # R5: WMIHP.cpp, the HP keys (microphone mute, keyboard light); the input
 # headers for its keyboard device.
-# SPDX-SnippetEnd
-
 UsePrivateHeaders drivers input wmi ;
 UsePrivateKernelHeaders ;
 
@@ -16,4 +14,4 @@ KernelAddon wmi :
 	WMIHP.cpp
 	WMIDevice.cpp
 	;
-
+# SPDX-SnippetEnd

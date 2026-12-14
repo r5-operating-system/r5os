@@ -35,6 +35,10 @@ def main() -> int:
     for path in sorted(SOURCE.rglob("*")):
         if not path.is_file():
             continue
+        # A sidecar <file>.license names the licence of a file from someone
+        # else (REUSE); it is for this repository, not for the build tree.
+        if path.suffix == ".license":
+            continue
         relative = path.relative_to(SOURCE)
         destination = HAIKU / relative
         if not destination.parent.is_dir():

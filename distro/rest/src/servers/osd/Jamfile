@@ -1,12 +1,13 @@
 SubDir HAIKU_TOP src servers osd ;
 
-# SPDX-SnippetBegin
-# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
-# R5: the notifications' look (NotificationStyle.cpp, compiled here from
-# src/servers/notification), the level icons in osd_server.rdef, and the
-# keyboard light devices (drivers/r5_keyboard_light.h). air/OS's
-# LevelIcons.cpp is not used: the icons are HVIF.
+#
+# air/OS's osd_server with R5's look: the notifications' look
+# (NotificationStyle.cpp, compiled here from src/servers/notification), the
+# level icons in osd_server.rdef, and the keyboard light devices
+# (drivers/r5_keyboard_light.h). air/OS's LevelIcons.cpp is not used: the
+# icons are HVIF.
 UsePrivateHeaders app drivers interface notification osd ;
 SubDirHdrs $(HAIKU_TOP) src servers notification ;
 SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src servers notification ] ;
@@ -19,7 +20,6 @@ Application osd_server :
 	: be localestub libr5ui.so libr5icons.so [ TargetLibstdc++ ]
 	: osd_server.rdef
 ;
-# SPDX-SnippetEnd
 
 DoCatalogs osd_server :
 	x-vnd.Haiku-osd_server
