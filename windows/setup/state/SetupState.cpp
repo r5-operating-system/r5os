@@ -23,9 +23,12 @@
 static const wchar_t* kRunOnceKey
 	= L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\RunOnce";
 static const wchar_t* kRunOnceValue = L"R5 Setup";
-// Protected, not inherited: full access for SYSTEM and the administrators,
+// Owned by the administrators (an elevated administrator may give that
+// owner; Windows would otherwise make the signed-in account the owner), and
+// protected, not inherited: full access for SYSTEM and the administrators,
 // for the folder and what is made in it; nobody else can open it.
-static const wchar_t* kFolderSecurity = L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+static const wchar_t* kFolderSecurity
+	= L"O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
 static const char* kStateName = "state";
 static const int kStateVersion = 1;
 
