@@ -861,12 +861,12 @@ Inode::Open(int openMode)
 		fActiveCondition.NotifyAll();
 	}
 	return B_OK;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 /*!	Takes back the reader/writer counts a failed Open() added, as Close()
 	does for an open that succeeded. The change lock must be held.
 */
@@ -887,8 +887,8 @@ Inode::_UndoOpen(int openMode)
 		fActive = false;
 		fBuffer.DeleteBuffer();
 	}
-// SPDX-SnippetEnd
 }
+// SPDX-SnippetEnd
 
 
 void

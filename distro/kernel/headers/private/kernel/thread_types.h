@@ -104,10 +104,10 @@ namespace BKernel {
 // SPDX-License-Identifier: MIT
 struct thread_death_entry : DoublyLinkedListLinkImpl<thread_death_entry>,
 		AVLTreeNode {
-// SPDX-SnippetEnd
 	thread_id			thread;
 	status_t			status;
 };
+// SPDX-SnippetEnd
 
 typedef DoublyLinkedList<thread_death_entry> ThreadDeathEntryList;
 
@@ -556,7 +556,7 @@ struct Team : TeamThreadIteratorEntry<team_id>, KernelReferenceable,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
-		// oldest first; at most MAX_DEAD_THREADS
+	// dead_threads: oldest first; at most MAX_DEAD_THREADS
 	ThreadDeathEntryTree	dead_threads_tree;
 		// the same entries, for the lookup
 	int32			dead_threads_count;

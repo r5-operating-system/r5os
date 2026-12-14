@@ -758,12 +758,12 @@ is_area_only_cache_user(VMArea* area)
 		&& area->cache->areas.First() == area
 		&& area->cache->areas.GetNext(area) == NULL
 		&& area->cache->consumers.IsEmpty();
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 /*!	Whether \a area has to move onto a cache of its own before it becomes
 	writable: its cache has consumers, which must not see what is written.
 	That is so for private anonymous memory only (the parent's side of a
@@ -778,8 +778,8 @@ area_needs_copy_on_write(VMArea* area, VMCache* cache)
 	return !cache->consumers.IsEmpty()
 		&& (area->protection & B_SHARED_AREA) == 0
 		&& cache->type == CACHE_TYPE_RAM;
-// SPDX-SnippetEnd
 }
+// SPDX-SnippetEnd
 
 
 /*!	The caller must have reserved enough pages the translation map
@@ -3885,15 +3885,14 @@ vm_set_area_protection(area_id areaID, uint32 newProtection,
 
 		// Make sure the area (respectively, if we're going to call
 		// vm_copy_on_write_area(), all areas of the cache) doesn't have any
+		// wired ranges.
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 jmgasper
 		// SPDX-License-Identifier: MIT
-		// wired ranges.
 		if (!isWritable && becomesWritable
 			&& area_needs_copy_on_write(area, cache)) {
 			for (VMArea* otherArea = cache->areas.First(); otherArea != NULL;
 					otherArea = cache->areas.GetNext(otherArea)) {
-		// SPDX-SnippetEnd
 				if (wait_if_area_is_wired(otherArea, &locker, &cacheLocker)) {
 					restart = true;
 					break;
@@ -3903,6 +3902,7 @@ vm_set_area_protection(area_id areaID, uint32 newProtection,
 			if (wait_if_area_is_wired(area, &locker, &cacheLocker))
 				restart = true;
 		}
+		// SPDX-SnippetEnd
 	} while (restart);
 
 	if (area->page_protections != NULL) {

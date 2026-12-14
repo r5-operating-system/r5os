@@ -72,12 +72,12 @@ extern "C" void x86_64_thread_entry();
 // Initial thread saved state.
 arch_thread gInitialState _ALIGNED(64);
 extern uint64 gFPUSaveLength;
+extern bool gHasXsave;
+extern bool gHasXsavec;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
 extern uint64 gXsaveMask;
-extern bool gHasXsave;
-extern bool gHasXsavec;
 
 // The MXCSR bits this processor has: setting another one faults.
 static uint32 sMXCSRMask = 0xffbf;
@@ -274,11 +274,11 @@ arch_thread_init(kernel_args* args)
 			"fnclex;"	\
 			"fxsaveq %0"
 			:: "m" (gInitialState.user_fpu_state));
+	}
+
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
-	}
-
 	// FXSAVE always stores MXCSR_MASK (XSAVEC leaves it out with the SSE state
 	// in its initial configuration); 0 stands for the default.
 	{
@@ -287,8 +287,8 @@ arch_thread_init(kernel_args* args)
 		uint32 mask = ((fpu_state*)fxsaveArea)->mxcsr_mask;
 		if (mask != 0)
 			sMXCSRMask = mask;
-	// SPDX-SnippetEnd
 	}
+	// SPDX-SnippetEnd
 
 	// FNINIT does not affect MXCSR or data registers, so we reset them in the state.
 	savefpu* initialState = ((savefpu*)&gInitialState.user_fpu_state);

@@ -247,7 +247,7 @@ Location: `distro/kernel/src/system/kernel/` (`signal.cpp`, `thread.cpp`, `team.
 
 The files are Haiku's (MIT, and NewOS where the file says so). Copyright the authors named in each file; the headers stay. The changes are air/OS (airos-works/haiku) commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commits that name them with `Ported-from:`:
 
-- signals, locks, pipes, ports and threads: `1c57bf6`, `084b0ac`, `8d8fcec`, `b5265e7`, `e7f1872`, `c818cce`, `c99c85d`, `0b5135c` (its arm64 part and the debugger FPU check), `05cee54`, `a562571` (not its mutex part), `aa6f99c`.
+- signals, locks, pipes, ports and threads: `1c57bf6`, `084b0ac`, `b5265e7`, `e7f1872`, `c818cce`, `c99c85d`, `0b5135c` (its arm64 part and the debugger FPU check), `05cee54`, `a562571` (not its mutex part), `aa6f99c`.
 - scheduler: `38e93bb`, `970bce8`, `78e2276`.
 - memory: `ddef47f`, `a7227e0`, `7b408b3`.
 - x86 and the EFI loader: `da6e413`, `631c74f`, `d8118d6`.
