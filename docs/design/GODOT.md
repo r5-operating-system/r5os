@@ -157,4 +157,4 @@ Owner's choice 2: games first. Each step is one pull request in the fork plus, w
 5. **Platform name:** folder `platform/r5`, `OS.get_name()` returns `"R5"`.
 6. **Game controllers (G2 dialog):** written in G2 together with keyboard and mouse, not in a later step. They stay untested until a controller is used on hardware (G4).
 7. **Modifiers:** the physical keys. Ctrl is Ctrl, Alt (Haiku's Command) is Alt, the Windows key (Haiku's Option) is Meta, whatever the Keymap setting makes the shortcut key.
-8. **Alt+Q:** stays, as in every Haiku program: it asks the game to close. Alt+W too. BWindow's Alt+X, C, V and A edit shortcuts are taken off, so the game gets those keys.
+8. **Alt+Q:** stays, as in every Haiku program: it asks the game to close. Alt+W too. Every other key pressed with Alt goes to the game (the Godot window takes the keys before BWindow, which would eat them).
