@@ -39,6 +39,7 @@
 
 #if defined(__HAIKU__)
 #include <OS.h>
+#include <driver_settings.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
 #endif
@@ -81,49 +82,30 @@ r5_trace_on(void)
 #else
 static int sR5Debug = -1;
 static int sR5Trace = -1;
-static void
-r5_read_log_file(FILE *file)
-{
-	char line[128];
-	while (fgets(line, (int)sizeof(line), file) != NULL) {
-		if (strncmp(line, "gpu_debug", 9) == 0
-			&& strstr(line, "true") != NULL)
-			sR5Debug = 1;
-		if (strncmp(line, "gpu_trace", 9) == 0
-			&& strstr(line, "true") != NULL)
-			sR5Trace = 1;
-	}
-	fclose(file);
-}
+/* The two log keys, read with Haiku's own parser (reuse audit C2,
+   supersedes #5134): the settings of the driver whose render node is in
+   use (r5_gpu_settings_driver(), r5_gpu_node.h: intel_extreme on Intel,
+   radeon_hd on AMD and when there is no node), in the computer's
+   /boot/system/settings/kernel/drivers, as the kernel driver reads them.
+   A key without a value means true, as in the kernel's reader. */
 static void
 r5_read_log_keys(void)
 {
-	FILE *file;
+	char driver[64];
+	void *settings;
 	if (sR5Debug >= 0)
 		return;
 	sR5Debug = 0;
 	sR5Trace = 0;
-	/* The two keys of every GPU driver's settings, in the order of
-	   r5_gpu_node.h (radeon_hd and intel_extreme since step I3a): the
-	   computer's file first (home layout, 9 Dec 2026), the old place in
-	   /boot/home until R5 2027.1. */
-	{
-		char driver[64];
-		int index;
-		for (index = 0; r5_gpu_driver_at(index, driver, sizeof(driver)) == 0;
-				index++) {
-			char path[256];
-			snprintf(path, sizeof(path), R5_GPU_SETTINGS_DIR "/%s", driver);
-			file = fopen(path, "r");
-			if (file == NULL) {
-				snprintf(path, sizeof(path), R5_GPU_OLD_SETTINGS_DIR "/%s",
-					driver);
-				file = fopen(path, "r");
-			}
-			if (file != NULL)
-				r5_read_log_file(file);
-		}
-	}
+	r5_gpu_settings_driver(driver, sizeof(driver));
+	settings = load_driver_settings(driver);
+	if (settings == NULL)
+		return;
+	sR5Debug = get_driver_boolean_parameter(settings, "gpu_debug", 0, 1)
+		? 1 : 0;
+	sR5Trace = get_driver_boolean_parameter(settings, "gpu_trace", 0, 1)
+		? 1 : 0;
+	unload_driver_settings(settings);
 }
 static int
 r5_debug_on(void)

@@ -51,6 +51,8 @@
 // (MIT; docs/GPU-ARCHITECTURE.md, "Finding the render node").
 #include <r5/r5_gpu_node.h>
 
+#include <driver_settings.h>
+
 #include <Application.h>
 #include <Bitmap.h>
 #include <FindDirectory.h>
@@ -316,39 +318,21 @@ r5_read_settings(void)
 	r5_gpu_settings_driver(driver, sizeof(driver));
 	snprintf(gNode, sizeof(gNode), R5_GPU_NODE_DIR "/%s/0", driver);
 	// The computer's driver settings (home layout, 9 Dec 2026), the same
-	// file for every person; the old place in /boot/home until R5 2027.1.
-	char path[B_PATH_NAME_LENGTH];
-	snprintf(path, sizeof(path), R5_GPU_SETTINGS_DIR "/%s", driver);
-	FILE *file = fopen(path, "r");
-	if (file == NULL) {
-		snprintf(path, sizeof(path), R5_GPU_OLD_SETTINGS_DIR "/%s", driver);
-		file = fopen(path, "r");
-	}
-	if (file == NULL)
+	// file for every person, read with Haiku's own parser as the kernel
+	// driver reads it (reuse audit C3, supersedes #5134). A key without a
+	// value means true.
+	void *settings = load_driver_settings(driver);
+	if (settings == NULL)
 		return;
-	char line[256];
-	while (fgets(line, sizeof(line), file) != NULL) {
-		char key[64];
-		char value[64];
-		// A key without a value means true, as in the kernel's reader.
-		int fields = sscanf(line, " %63s %63s", key, value);
-		if (fields < 1)
-			continue;
-		if (fields == 1)
-			strcpy(value, "true");
-		if (key[0] == '#')
-			continue;
-		bool on = strcmp(value, "true") == 0 || strcmp(value, "1") == 0;
-		if (strcmp(key, "gpu_present") == 0)
-			gGpuPresent = on ? 1 : 0;
-		else if (strcmp(key, "gpu") == 0)
-			gGpuPresentOff = !on;
-		else if (strcmp(key, "gpu_present_fail") == 0)
-			gGpuPresentFail = on;
-		else if (strcmp(key, "gpu_present_async") == 0)
-			gPresentAsync = on;
-	}
-	fclose(file);
+	if (get_driver_parameter(settings, "gpu_present", NULL, "") != NULL)
+		gGpuPresent = get_driver_boolean_parameter(settings, "gpu_present",
+			false, true) ? 1 : 0;
+	gGpuPresentOff = !get_driver_boolean_parameter(settings, "gpu", true, true);
+	gGpuPresentFail = get_driver_boolean_parameter(settings, "gpu_present_fail",
+		false, true);
+	gPresentAsync = get_driver_boolean_parameter(settings, "gpu_present_async",
+		true, true);
+	unload_driver_settings(settings);
 }
 
 // R5 GPU interface (r5_gpu.h, MIT): the first 32 bytes of GET_INFO end
