@@ -722,6 +722,10 @@ intel_gpu_vm_submit(intel_gpu& gpu, intel_gpu_vm& vm)
 {
 	const uint32 base = INTEL_RENDER_RING_BASE;
 
+	// Review of boot i7d: the PTEs written since the last flush leave the
+	// CPU cache before the engine may walk them
+	intel_gpu_vm_flush_pending(vm);
+
 	// execlists_update_context(): the tail into the image
 	uint32* regs = (uint32*)(vm.ctx_cpu + B_PAGE_SIZE);
 	const uint32 previous = regs[INTEL_CTX_RING_TAIL];

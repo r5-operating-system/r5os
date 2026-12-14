@@ -104,6 +104,13 @@ struct intel_gpu_vm {
 	phys_addr_t		pml4;
 	phys_addr_t		scratch[4];		// page, PT, PD, PDP
 	uint64			scratch_entry[4];	// the entry that points at each
+	// Review of boot i7d: PTEs written since the last flush, all in one PT
+	// page (intel_gpu_vm_flush_pending()), and the last PT walked to, for
+	// va >> 21 + 1 (0: none); a PT is never freed before the space goes
+	uint64*			flush_start;
+	uint64*			flush_end;
+	uint64			walk_key;
+	uint64*			walk_table;
 
 	// Logical ring context
 	addr_t			ctx_base;	// aperture address, only to free it
@@ -257,6 +264,9 @@ void intel_gpu_vm_submit(intel_gpu& gpu, intel_gpu_vm& vm);
 status_t intel_gpu_vm_tables_init(intel_gpu_vm& vm);
 void intel_gpu_vm_tables_free(intel_gpu_vm& vm);
 bool intel_gpu_vm_set(intel_gpu_vm& vm, uint64 va, uint64 pte);
+void intel_gpu_vm_flush_pending(intel_gpu_vm& vm);
+	// the PTEs intel_gpu_vm_set() wrote out of the CPU cache; before the
+	// GPU may walk them (every submit, every TLB invalidate)
 	// pte 0 points va back at the scratch page; false: no table page left
 bool intel_gpu_vm_mapped(intel_gpu_vm& vm, uint64 va);
 bool intel_gpu_vm_walk(intel_gpu_vm& vm, uint64 va, uint64 entries[4]);
@@ -310,9 +320,12 @@ void intel_gpu_power_work(intel_gpu& gpu);
 	// unparked: the PM interrupts seen since the last call move the
 	// frequency (rps_work()); one log line a second at most
 void intel_gpu_power_boost(intel_gpu& gpu);
-	// unparked: a client waits for work that has not started; the
+	// unparked: a client waits for work that has not completed; the
 	// request goes to the highest frequency (intel_rps_boost(), the
 	// client boost of rps_work())
+bigtime_t intel_gpu_power_park_delay();
+	// how long the GT stays unparked when idle: one down evaluation
+	// interval (review of boot i7d)
 void intel_gpu_power_stop(intel_gpu& gpu);
 	// RPS and RC6 off, PM interrupts off (shutdown, driver stop)
 void intel_gpu_power_interrupt(intel_gpu& gpu, uint32 iir);

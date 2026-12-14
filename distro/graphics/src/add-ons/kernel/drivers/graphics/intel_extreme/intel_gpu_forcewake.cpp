@@ -44,8 +44,9 @@ wait_ack_with_fallback(intel_gpu& gpu, const forcewake_domain& domain,
 	uint32 value)
 {
 	bool detected = false;
-	uint32 pass = 1;
-	do {
+	uint32 passes = 0;
+	for (uint32 pass = 1; pass <= 10 && !detected; pass++) {
+		passes = pass;
 		intel_gpu_wait(gpu, domain.ack, INTEL_FORCEWAKE_KERNEL_FALLBACK, 0,
 			kForcewakeAckTimeout);
 		intel_gpu_write(gpu, domain.set,
@@ -57,10 +58,10 @@ wait_ack_with_fallback(intel_gpu& gpu, const forcewake_domain& domain,
 			== value;
 		intel_gpu_write(gpu, domain.set,
 			INTEL_MASKED_DISABLE(INTEL_FORCEWAKE_KERNEL_FALLBACK));
-	} while (!detected && pass++ < 10);
+	}
 	INTEL_GPU_LOG("forcewake %s: fallback to %s the ack, %s after %" B_PRIu32
 		" passes\n", domain.name, value != 0 ? "set" : "clear",
-		detected ? "done" : "failed", pass);
+		detected ? "done" : "failed", passes);
 	return detected;
 }
 

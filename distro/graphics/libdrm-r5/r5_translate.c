@@ -267,6 +267,12 @@ r5_fd_vendor(int fd)
 /* The last sequence of each file, for the sync files below. */
 static uint64_t sFdLastSubmit[R5_VENDOR_FDS];
 
+/* r5_device_key() of each file, asked once (review of boot i7d: every
+ * sync file export, import and wait asked GET_INFO again, which sums every
+ * buffer of the device under the kernel's GPU lock). 0 is not asked yet.
+ * DRM_IOCTL_VERSION asks again, as for the vendor above. */
+static uint64_t sFdDeviceKey[R5_VENDOR_FDS];
+
 
 static void
 r5_fd_vendor_forget(int fd)
@@ -274,6 +280,7 @@ r5_fd_vendor_forget(int fd)
 	if (fd >= 0 && fd < R5_VENDOR_FDS) {
 		__atomic_store_n(&sFdVendor[fd], 0, __ATOMIC_RELEASE);
 		__atomic_store_n(&sFdLastSubmit[fd], 0, __ATOMIC_RELEASE);
+		__atomic_store_n(&sFdDeviceKey[fd], 0, __ATOMIC_RELEASE);
 	}
 }
 
@@ -2145,7 +2152,7 @@ r5_unsupported(int err)
 /* Which device fd is a file of: its vendor and device id and its PCI
  * place, never 0. 0 when GET_INFO does not answer. One ioctl. */
 static uint64_t
-r5_device_key(int fd)
+r5_device_key_ask(int fd)
 {
 	r5_gpu_info info;
 	int saved = errno;
@@ -2165,6 +2172,22 @@ r5_device_key(int fd)
 		| (1ull << 47)
 		| ((uint64_t)(info.vendor & 0xffffu) << 16)
 		| (uint64_t)(info.device & 0xffffu);
+}
+
+
+/* r5_device_key_ask(), once per file (sFdDeviceKey). */
+static uint64_t
+r5_device_key(int fd)
+{
+	uint64_t key;
+	if (fd < 0 || fd >= R5_VENDOR_FDS)
+		return r5_device_key_ask(fd);
+	key = __atomic_load_n(&sFdDeviceKey[fd], __ATOMIC_ACQUIRE);
+	if (key == 0) {
+		key = r5_device_key_ask(fd);
+		__atomic_store_n(&sFdDeviceKey[fd], key, __ATOMIC_RELEASE);
+	}
+	return key;
 }
 
 
@@ -2251,10 +2274,16 @@ r5_sync_file_wait(int deviceFd, uint64_t sequence, uint64_t key)
 	fence.sequence = sequence;
 	fence.timeout_us = R5_SYNC_FILE_WAIT_US;
 	if (r5_call(deviceFd, R5_GPU_FENCE_WAIT, &fence, sizeof(fence)) != 0) {
+		int err = errno;
 		/* The exporting file was closed: its jobs ran to the end without
 		 * it, nothing is left to wait for through that number. */
-		if (errno == EBADF)
+		if (err == EBADF)
 			return 0;
+		/* The number went to a file that is no device without a
+		 * DRM_IOCTL_VERSION (the cached key did not see it): as EBADF. */
+		if (key != 0 && r5_device_key_ask(deviceFd) != key)
+			return 0;
+		errno = err;
 		if (errno == ETIMEDOUT
 #if defined(__HAIKU__)
 			|| errno == B_TIMED_OUT
@@ -2273,6 +2302,48 @@ int
 r5_drm_sync_file_new(int fd, uint64_t sequence, int32_t *out)
 {
 	return r5_sync_file_new(fd, sequence, out);
+}
+
+
+/* I915_EXEC_FENCE_OUT, as i915_gem_do_execbuffer() takes its out fence
+ * fd before the submit (review of boot i7d): the fd and its row first, so
+ * a full table or the fd limit fails the call before the batch runs. Until
+ * r5_drm_sync_file_fill() the row is a signalled sync file; nobody knows
+ * its number yet. */
+int
+r5_drm_sync_file_reserve(int fd, int32_t *out)
+{
+	(void)r5_device_key(fd);
+	return r5_sync_file_new(-1, 0, out);
+}
+
+
+void
+r5_drm_sync_file_fill(int32_t syncFd, int fd, uint64_t sequence)
+{
+	r5_share_fd *row;
+	uint64_t key = sequence != 0 ? r5_device_key(fd) : 0;
+	pthread_mutex_lock(&sShareLock);
+	row = r5_share_fd_find(syncFd);
+	if (row != NULL && row->state == R5_FD_SYNC_FILE) {
+		row->device_fd = sequence != 0 ? fd : -1;
+		row->sequence = sequence;
+		row->device_key = key;
+	}
+	pthread_mutex_unlock(&sShareLock);
+}
+
+
+void
+r5_drm_sync_file_drop(int32_t syncFd)
+{
+	r5_share_fd *row;
+	pthread_mutex_lock(&sShareLock);
+	row = r5_share_fd_find(syncFd);
+	if (row != NULL && row->state == R5_FD_SYNC_FILE)
+		memset(row, 0, sizeof(*row));
+	pthread_mutex_unlock(&sShareLock);
+	close(syncFd);
 }
 
 
@@ -2404,14 +2475,20 @@ r5_sync_export_opaque(int fd, uint32_t handle, int32_t *out)
 	uint64_t key;
 	uint64_t point;
 	int local;
-	/* Linux: an unknown handle is EINVAL here. */
-	if (r5_sync_call(fd, R5_GPU_SYNCOBJ_QUERY, handle, 0, 0, 0, &point) != 0)
-		return r5_fail(EINVAL);
 	key = r5_device_key(fd);
 	local = r5_share_local_fd(DRM_CLOEXEC);
 	if (local < 0)
 		return -1;
+	/* Review of boot i7d: the check and the row under sShareLock, which
+	 * r5_sync_destroy() holds across SYNCOBJ_DESTROY, so the handle is not
+	 * destroyed (and given to a new syncobj) in between. QUERY does not
+	 * wait. Linux: an unknown handle is EINVAL here. */
 	pthread_mutex_lock(&sShareLock);
+	if (r5_sync_call(fd, R5_GPU_SYNCOBJ_QUERY, handle, 0, 0, 0, &point) != 0) {
+		pthread_mutex_unlock(&sShareLock);
+		close(local);
+		return r5_fail(EINVAL);
+	}
 	row = r5_share_fd_new(local);
 	if (row != NULL) {
 		row->state = R5_FD_SYNCOBJ;
@@ -2449,10 +2526,20 @@ r5_sync_import_opaque(int fd, int32_t syncFd, uint32_t *handle)
 	found = row->handle;
 	key = row->device_key;
 	pthread_mutex_unlock(&sShareLock);
-	if ((key != 0 && r5_device_key(fd) != key)
-		|| r5_sync_call(fd, R5_GPU_SYNCOBJ_QUERY, found, 0, 0, 0, &point) != 0)
+	if (key != 0 && r5_device_key(fd) != key)
 		return r5_fail(EINVAL);
+	/* Review of boot i7d: the handle is checked and counted under one
+	 * hold of sShareLock, which r5_sync_destroy() holds across
+	 * SYNCOBJ_DESTROY; the row is looked up again, as a destroy in
+	 * between clears its handle. */
 	pthread_mutex_lock(&sShareLock);
+	row = r5_share_fd_find(syncFd);
+	if (row == NULL || row->state != R5_FD_SYNCOBJ || row->device_fd != fd
+		|| row->handle != found || found == 0
+		|| r5_sync_call(fd, R5_GPU_SYNCOBJ_QUERY, found, 0, 0, 0, &point) != 0) {
+		pthread_mutex_unlock(&sShareLock);
+		return r5_fail(EINVAL);
+	}
 	for (i = 0; i < R5_SYNC_ALIASES && alias == NULL; i++) {
 		if (sSyncAliases[i].extra != 0 && sSyncAliases[i].fd == fd
 			&& sSyncAliases[i].handle == found)
@@ -2491,12 +2578,19 @@ r5_sync_destroy(int fd, uint32_t handle)
 			return 0;
 		}
 	}
-	pthread_mutex_unlock(&sShareLock);
-	if (r5_sync_one(fd, R5_GPU_SYNCOBJ_DESTROY, handle, 0, 0, 0) != 0)
+	/* Review of boot i7d: SYNCOBJ_DESTROY and the clear below under the
+	 * same hold of sShareLock (DESTROY does not wait). Let go in between,
+	 * a SYNCOBJ_CREATE and an export on another thread got the same
+	 * number, and this clear then cut that new opaque fd off; an import
+	 * in between counted a handle that was gone. */
+	if (r5_sync_one(fd, R5_GPU_SYNCOBJ_DESTROY, handle, 0, 0, 0) != 0) {
+		int err = errno;
+		pthread_mutex_unlock(&sShareLock);
+		errno = err;
 		return -1;
+	}
 	/* The kernel may give this handle number to a new syncobj: an opaque
 	 * fd of the old one must not bring that one back. */
-	pthread_mutex_lock(&sShareLock);
 	for (i = 0; i < R5_SHARE_FDS; i++) {
 		if (sShareFds[i].state == R5_FD_SYNCOBJ && sShareFds[i].device_fd == fd
 			&& sShareFds[i].handle == handle)

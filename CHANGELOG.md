@@ -9,6 +9,38 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-14 - Intel graphics: the GPU clock can rise, and fixes from an outside review (boot i7d, part 3)
+
+- **Problem:** an outside review of #5359, #5444, #5445 and #5447 found two blockers:
+  - **The GPU clock never left 300 MHz.** Boot 53 had 12 and 14 up events a second and no down event, but the clock did not move. The GT parked as soon as the queue was empty, after every batch, and each park took 2 bins off the request (`intel_rps_park()`). That undid every +1 of the up events, with a forcewake put and get around every batch.
+  - **The waitboost of part 1 never ran for Vulkan.** ANV and the compositor wait on sync objects (`R5_GPU_SYNCOBJ_WAIT_LIST`), which did not call `wait_boost`. The Intel side also only boosted for a request the engine had not taken yet, so a wait for the one running batch never boosted.
+- **What changed (kernel):**
+  - **Park after idle.** The GT parks only after it was idle for one down evaluation interval (32 ms, `intel_gpu_power_park_delay()`). A one-shot kernel timer wakes the retire thread for that. Linux parks after the engine's switch to the kernel context has retired, plus a delay on the engine wakeref (`intel_engine_pm_put_delay(engine, 2)`). R5 has no kernel context switch, so it waits one down interval instead. Steady work, such as a frame at 60 Hz, no longer parks.
+  - **Boost on sync object waits.** `gpu_sync_wait_list()` calls `wait_boost` once per wait before it sleeps. `intel_wait_boost()` boosts while any request is unfinished, like `intel_rps_boost()`. Linux does not boost in a `drm_syncobj` wait, only in `i915_request_wait()` (GEM_WAIT, flips); on R5 those waits are sync object waits.
+  - **One page-table flush per PT page.** A PTE write is no longer flushed with a fence, clflush and fence per 4 KiB page. The written PTEs of one PT page are flushed together (`gen8_ppgtt_insert_pte()` does the same), before every ELSP submit and every TLB invalidate. The last PT walked is cached.
+  - **Register reads park again.** `intel_log_state()`, `intel_dump()` and `intel_fault_status()` park again after their reads, as `intel_read_reg()` does.
+  - **Lost device in `R5_GPU_SYNCOBJ_FENCE`.** On a lost GPU or context, GET of an unreached point and SET of a sequence with no job left return `ECANCELED`, as `gpu_sync_transfer()` does. They no longer return "no fence" or a signalled point.
+  - **Stage P spaces after a timeout.** The spaces of a timed-out stage P step are given back after the GT reset (`intel_stage_left_close()`). Before, two of the 64 spaces leaked each time.
+  - **Small fixes:**
+    - The forcewake fallback logs the real number of passes.
+    - `intel_read_activity()` uses `R5_GPU_VENDOR_INTEL`.
+    - The core's buffer-limits line says "defaults kept".
+- **What changed (R5 DRM library):**
+  - **Sync object destroy race.** `SYNCOBJ_DESTROY` and the clearing of opaque fds run under one hold of `sShareLock`, and so do the checks in opaque export and import. A handle destroyed in between no longer cuts off a new syncobj with the same number, or gets counted.
+  - **`I915_EXEC_FENCE_OUT`.** The out fence's fd is taken before `CS_SUBMIT`, as `i915_gem_do_execbuffer()` does. A full table now fails the call before the batch runs.
+  - **`PRIME_FD_TO_HANDLE` on Intel** runs wholly under `sI915Lock`, like GEM_CLOSE.
+  - **`DRM_IOCTL_VERSION`** checks whether the fd names a new file (`r5_i915_file_check()`), so stale buffers and contexts of a closed file are dropped before the new file's first call.
+  - **Device key cache.** The device key of a sync file is asked once per fd and asked again at VERSION. Before, every export, import and wait ran `GET_INFO`, which sums every buffer under the GPU lock.
+  - **`I915_PARAM_HAS_GPU_RESET`** is 1, as `i915_getparam.c` answers for a full GT reset.
+  - **`r5_gpu_driver_at()`** sizes its path buffer from `R5_GPU_NODE_DIR`.
+- **Not changed (rejected):**
+  - **A lock per fd instead of `sI915Lock` (6b).** The kernel holds its GPU lock for `BO_CREATE` and `VA_MAP` anyway, so a second fd would wait there. app_server also has one Intel render fd.
+  - **`TIMELINE` without `EXPORT_SYNC_FILE` (13).** Linux 6.18 `drm_syncobj_handle_to_fd_ioctl()` takes the opaque path for point 0 too, as R5 does.
+- **Tested:**
+  - `scripts/test-r5-i915.sh` and `test-r5-fence-page.sh` (host): PASS, 4713 checks.
+  - The changed kernel files compile cleanly under `-fsyntax-only -Wall` with the Haiku cross compiler.
+  - Not built, not booted. The next X1 boot should show the clock moving above 300 MHz in the `power:` lines, and boosts.
+
 ## 2026-12-14 - Intel graphics: where a slow first-start pipeline spends its time (boot i7d, part 2)
 
 - **Problem:** on ANV without a cache one `vkCreateGraphicsPipelines()` takes 0.3 to 3.2 s on the X1; RADV takes about 0.1 s on the 5625U for the same Skia pipelines.

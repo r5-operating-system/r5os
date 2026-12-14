@@ -595,6 +595,17 @@ intel_gpu_power_work(intel_gpu& gpu)
 }
 
 
+bigtime_t
+intel_gpu_power_park_delay()
+{
+	// the down evaluation interval of the current mode (rps_set_power())
+	int32 power = sRps.power;
+	if (power < RPS_LOW_POWER || power > RPS_HIGH_POWER)
+		power = RPS_LOW_POWER;
+	return (bigtime_t)kThresholds[power].down_ei;
+}
+
+
 void
 intel_gpu_power_boost(intel_gpu& gpu)
 {

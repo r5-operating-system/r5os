@@ -454,12 +454,17 @@ r5_i915_getparam(int fd, struct drm_i915_getparam *param)
 		case I915_PARAM_HAS_EXEC_SUBMIT_FENCE:
 			value = 1;
 			break;
+		/* Review of boot i7d: the hang policy resets the whole GT (step
+		 * I4). i915_getparam.c answers 1 for that, 2 only with a reset
+		 * per engine, which R5 does not have. */
+		case I915_PARAM_HAS_GPU_RESET:
+			value = 1;
+			break;
 		/* Not in R5 (plan, GETPARAM row): no user pointers, no
-		 * scheduler priorities, no reset yet (step I4), no fence
-		 * registers, no pooled EUs, no frequency hint. */
+		 * scheduler priorities, no fence registers, no pooled EUs, no
+		 * frequency hint. */
 		case I915_PARAM_HAS_USERPTR_PROBE:
 		case I915_PARAM_HAS_SCHEDULER:
-		case I915_PARAM_HAS_GPU_RESET:
 		case I915_PARAM_NUM_FENCES_AVAIL:
 		case I915_PARAM_HAS_POOLED_EU:
 		case I915_PARAM_MIN_EU_IN_POOL:
@@ -1261,24 +1266,35 @@ r5_i915_prime_import(int fd, struct drm_prime_handle *prime)
 {
 	r5_i915_file *file;
 	uint64_t bytes = 0;
-	if (r5_drm_ioctl_common(fd, DRM_IOCTL_PRIME_FD_TO_HANDLE, prime,
-			sizeof(*prime)) != 0)
-		return -1;
+	/* Review of boot i7d: all of it under sI915Lock, as GEM_CLOSE (boot
+	 * i7c): the kernel's new handle is in the file's table before another
+	 * thread can use or close that number, and the give-back below cannot
+	 * close a handle another import of the same buffer just recorded.
+	 * The import does not wait; the order sI915Lock, then sShareLock, is
+	 * GEM_CLOSE's. */
 	pthread_mutex_lock(&sI915Lock);
+	if (r5_drm_ioctl_common(fd, DRM_IOCTL_PRIME_FD_TO_HANDLE, prime,
+			sizeof(*prime)) != 0) {
+		int err = errno;
+		pthread_mutex_unlock(&sI915Lock);
+		errno = err;
+		return -1;
+	}
 	file = r5_i915_file_of(fd);
 	/* A handle the front end already knows stays as it is. */
 	if (file != NULL && r5_i915_bo_of(file, prime->handle) == NULL
 		&& (r5_drm_import_handle_bytes(fd, prime->handle, &bytes) != 0
 			|| r5_i915_bo_add(file, prime->handle, bytes) == NULL))
 		file = NULL;
-	pthread_mutex_unlock(&sI915Lock);
 	if (file == NULL) {
 		/* Not kept: give the kernel's handle back, as a failed
 		 * PRIME_FD_TO_HANDLE leaves none on Linux. */
 		struct drm_gem_close close = { .handle = prime->handle };
 		r5_drm_ioctl_common(fd, DRM_IOCTL_GEM_CLOSE, &close, sizeof(close));
+		pthread_mutex_unlock(&sI915Lock);
 		return r5_drm_fail(ENOMEM);
 	}
+	pthread_mutex_unlock(&sI915Lock);
 	return 0;
 }
 
@@ -1419,6 +1435,7 @@ r5_i915_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *exec)
 	uint32_t waitCount = 0;
 	uint32_t signalCount = 0;
 	uint32_t ctxId = (uint32_t)(exec->rsvd1 & I915_EXEC_CONTEXT_ID_MASK);
+	int32_t outFence = -1;
 	r5_i915_file *file;
 	r5_i915_ctx *ctx;
 	r5_gpu_ib ib;
@@ -1603,8 +1620,20 @@ r5_i915_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *exec)
 	if ((exec->flags & I915_EXEC_FENCE_IN) != 0
 		&& r5_drm_sync_file_wait((int32_t)(uint32_t)exec->rsvd2) != 0)
 		return -1;
-	if (r5_drm_call(fd, R5_GPU_CS_SUBMIT, &call, sizeof(call)) != 0)
+	/* Review of boot i7d: the out fence's fd before the submit, as
+	 * i915_gem_do_execbuffer() takes it with get_unused_fd_flags(); this
+	 * made it after, so a full table failed a call whose batch ran. */
+	if ((exec->flags & I915_EXEC_FENCE_OUT) != 0
+		&& r5_drm_sync_file_reserve(fd, &outFence) != 0)
 		return -1;
+	if (r5_drm_call(fd, R5_GPU_CS_SUBMIT, &call, sizeof(call)) != 0) {
+		if (outFence >= 0) {
+			int err = errno;
+			r5_drm_sync_file_drop(outFence);
+			errno = err;
+		}
+		return -1;
+	}
 	r5_drm_note_submit(fd, call.sequence);
 
 	/* For GEM_WAIT and GEM_BUSY. A handle closed meanwhile is skipped. */
@@ -1615,12 +1644,11 @@ r5_i915_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *exec)
 			bo->last_seq = call.sequence;
 	}
 	pthread_mutex_unlock(&sI915Lock);
-	if ((exec->flags & I915_EXEC_FENCE_OUT) != 0) {
-		int32_t out = -1;
+	if (outFence >= 0) {
+		r5_drm_sync_file_fill(outFence, fd, call.sequence);
 		/* Linux keeps the in-fence in the low half. */
-		if (r5_drm_sync_file_new(fd, call.sequence, &out) != 0)
-			return -1;
-		exec->rsvd2 = (exec->rsvd2 & 0xffffffffull) | ((uint64_t)(uint32_t)out << 32);
+		exec->rsvd2 = (exec->rsvd2 & 0xffffffffull)
+			| ((uint64_t)(uint32_t)outFence << 32);
 	}
 	return 0;
 
@@ -1940,11 +1968,16 @@ r5_i915_ioctl(int fd, unsigned long request, void *arg, size_t size)
 
 	if (nr == R5_I915_NR(DRM_IOCTL_VERSION)) {
 		/* The fd may name another device now: ask GET_INFO again.
-		 * Buffers and contexts stay; a new file is found by
-		 * r5_i915_file_check(). */
+		 * Review of boot i7d: and another open file. VERSION is the first
+		 * call of every libdrm and Mesa device, so a file that was closed
+		 * without its buffers and contexts given back is forgotten here,
+		 * before a GEM_CREATE, an import or an EXECBUFFER2 of the new one
+		 * finds its stale entries (r5_i915_file_check(), one ioctl). */
 		pthread_mutex_lock(&sI915Lock);
-		if (fd >= 0 && fd < R5_I915_FDS && sI915Files[fd] != NULL)
+		if (fd >= 0 && fd < R5_I915_FDS && sI915Files[fd] != NULL) {
 			sI915Files[fd]->info_valid = 0;
+			r5_i915_file_check(fd, sI915Files[fd]);
+		}
 		pthread_mutex_unlock(&sI915Lock);
 		return R5_DRM_PASS;
 	}
