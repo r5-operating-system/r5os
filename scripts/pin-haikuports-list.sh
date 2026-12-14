@@ -188,6 +188,9 @@ for pkg, ver in (
     # R5 ntfsresize (distro/ntfsresize, #5022): the installer shrinks
     # Windows' NTFS with it. GPL-2.0-or-later, a separate program.
     ("ntfsresize", "2026.11.30-1"),
+    # R5 coreutils (distro/coreutils, #5448): HaikuPorts' 9.11-2 with
+    # uname -o = R5. Replaces HaikuPorts' coreutils-9.11-2 in the image.
+    ("coreutils", "9.11.r5.1-1"),
 ):
     text = re.sub(r"\t%s-[0-9][^\n]*\n" % pkg, "\t%s-%s\n" % (pkg, ver), text)
     if "\t%s-%s\n" % (pkg, ver) not in text:

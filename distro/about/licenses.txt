@@ -107,6 +107,13 @@ The controller mapping database of SDL_GameControllerDB, unmodified, and the con
 License: Zlib, CC0-1.0
 Source: https://github.com/mdqinc/SDL_GameControllerDB
 
+# GNU coreutils
+The basic command line programs, such as ls, cp and uname: GNU coreutils 9.11 with the Haiku changes, built by R5 so that uname -o names R5. Copyright Free Software Foundation, Inc.
+
+License: GPL-3.0-or-later
+Source: https://www.gnu.org/software/coreutils/
+Source code: https://github.com/r5-operating-system/r5os/releases/tag/pkg-coreutils-9.11.r5.1-1
+
 # haiku-pi
 Kernel fixes from the haiku-pi fork of Haiku: fault signals, thread stacks, BFS, USB disks, the profiler timer, I/O requests, the page writer, wired memory, runtime-loader TLS and a VIA VL805 USB fix. Copyright 2026 Witold Bołt.
 
