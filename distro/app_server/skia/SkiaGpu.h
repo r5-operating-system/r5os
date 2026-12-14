@@ -261,6 +261,10 @@ public:
 										!= 0; }
 			void				SetWarmUpDone()
 									{ atomic_set(&fWarmUpDone, 1); }
+	// X1 boot i7d: the compositor showed its first frame with the
+	// windows; a GPU's cold warm-up waits for it
+	static	void				SetDesktopShown();
+	static	bool				DesktopShown();
 	// Shutdown(), then the Graphite context and its allocator go; before
 	// the Vulkan device is destroyed. The object itself stays, so engines
 	// of windows that close later can still remove their targets.

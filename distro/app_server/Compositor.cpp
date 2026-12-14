@@ -1012,6 +1012,7 @@ Compositor::Compositor(Desktop* desktop, HWInterface* screen)
 	fSplashStart(0),
 	fSplashChanged(0),
 	fFrameSplash(false),
+	fDesktopShown(false),
 	fSplashTextLeft(0),
 	fSplashPebbleLeft(0),
 	fSplashLogoTop(0),
@@ -2457,6 +2458,19 @@ Compositor::_ComposeLoop()
 		}
 		// M13 step 0: this frame is on the screen
 		bigtime_t shown = system_time();
+		// X1 boot i7d (14 Dec 2026): the first frame with the windows,
+		// after the start splash or without one. A GPU's first start
+		// warms up only from here on (skia_warm_up()).
+		if (!fDesktopShown) {
+			fDesktopShown = true;
+			if (fSplashStart != 0) {
+				log_line("first desktop frame %" B_PRId64
+					" ms after the start splash began",
+					(shown - fSplashStart) / 1000);
+			} else
+				log_line("first desktop frame (no start splash)");
+			SkiaGpu::SetDesktopShown();
+		}
 		if (fLastFrame > 0 && shown - fLastFrame < kFrameGap
 			&& fFrameCount < (int32)(sizeof(fFrameSamples)
 				/ sizeof(fFrameSamples[0])))

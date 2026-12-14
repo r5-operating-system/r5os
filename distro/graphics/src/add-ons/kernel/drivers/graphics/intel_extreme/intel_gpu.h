@@ -309,6 +309,10 @@ void intel_gpu_power_park(intel_gpu& gpu);
 void intel_gpu_power_work(intel_gpu& gpu);
 	// unparked: the PM interrupts seen since the last call move the
 	// frequency (rps_work()); one log line a second at most
+void intel_gpu_power_boost(intel_gpu& gpu);
+	// unparked: a client waits for work that has not started; the
+	// request goes to the highest frequency (intel_rps_boost(), the
+	// client boost of rps_work())
 void intel_gpu_power_stop(intel_gpu& gpu);
 	// RPS and RC6 off, PM interrupts off (shutdown, driver stop)
 void intel_gpu_power_interrupt(intel_gpu& gpu, uint32 iir);

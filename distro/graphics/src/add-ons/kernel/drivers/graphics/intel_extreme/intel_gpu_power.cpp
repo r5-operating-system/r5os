@@ -106,11 +106,13 @@ struct rps_state {
 	int32		power;		// rps_power
 	uint64		timestamp_hz;
 	bool		active;		// unparked, PM interrupts on
+	bool		boost_wanted;	// a waitboost for the next work pass
 
 	bigtime_t	log_at;
 	uint32		requests;	// RPNSWREQ writes since the last line
 	uint32		ups;
 	uint32		downs;
+	uint32		boosts;		// waitboosts since the last line
 
 	// RC6 residency: GEN6_GT_GFX_RC6 is 32 bits and wraps after about
 	// 91 minutes at 1.28 us. As intel_rc6_residency_ns() does, the
@@ -495,7 +497,9 @@ intel_gpu_power_park(intel_gpu& gpu)
 		// the idle frequency, thresholds unchanged
 		rps_set(gpu, sRps.idle, false);
 		// the idle point counts as a down event for the next unpark
-		int32 adj = sRps.adj < 0 ? sRps.adj * 2 : -1;
+		// X1 boot i7d: -2 as Linux 6.18 (it applies Cherryview's even
+		// step to all); this said -1
+		int32 adj = sRps.adj < 0 ? sRps.adj * 2 : -2;
 		sRps.adj = adj;
 		int32 cur = (int32)sRps.cur + adj;
 		sRps.cur = cur < (int32)sRps.min ? sRps.min : (uint32)cur;
@@ -559,6 +563,16 @@ intel_gpu_power_work(intel_gpu& gpu)
 		intel_gpu_write(gpu, INTEL_GEN8_GT_IMR(2), ~kRpsEvents);
 	}
 
+	if (sRps.boost_wanted) {
+		// rps_work() with client_boost: straight to the boost frequency
+		// (rps->boost_freq = max_freq), adj 0
+		sRps.boost_wanted = false;
+		if (sRps.cur < sRps.max) {
+			rps_request(gpu, sRps.max);
+			sRps.adj = 0;
+		}
+	}
+
 	// One line a second at most while the GT has work: what was asked,
 	// what the GPU runs at (RPSTAT1 CAGF), and RC6 since power on
 	bigtime_t now = system_time();
@@ -570,12 +584,27 @@ intel_gpu_power_work(intel_gpu& gpu)
 	rc6_update(gpu);
 	INTEL_KERNEL_LOG("power: request %" B_PRIu32 " MHz, actual %" B_PRIu32
 		" MHz, %" B_PRIu32 " up and %" B_PRIu32 " down events, %" B_PRIu32
-		" requests, RC6 %" B_PRIu64 " ms since power on\n", mhz(sRps.cur),
-		mhz(actual), sRps.ups, sRps.downs, sRps.requests,
+		" boosts, %" B_PRIu32 " requests, RC6 %" B_PRIu64
+		" ms since power on\n", mhz(sRps.cur), mhz(actual), sRps.ups,
+		sRps.downs, sRps.boosts, sRps.requests,
 		sRps.rc6_units * kRc6UnitNs / 1000000);
 	sRps.ups = 0;
+	sRps.boosts = 0;
 	sRps.downs = 0;
 	sRps.requests = 0;
+}
+
+
+void
+intel_gpu_power_boost(intel_gpu& gpu)
+{
+	// intel_rps_boost(): once per wait, only while active, and only when
+	// below the boost frequency; rps_work() then sets it
+	if (!gpu.power_on || !sRps.active || sRps.cur >= sRps.max)
+		return;
+	sRps.boosts++;
+	sRps.boost_wanted = true;
+	intel_gpu_power_work(gpu);
 }
 
 
