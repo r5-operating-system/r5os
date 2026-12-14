@@ -304,6 +304,7 @@ DirectoryIterator::_GetNext(uint16* utf16Name, size_t* _codeUnitCount,
 			"offset %" B_PRId64 "\n", fInode->Cluster(), fCurrent,
 			fCurrent->type, fOffset);
 		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 		// SPDX-License-Identifier: MIT
 		if (skipSet) {
@@ -312,12 +313,8 @@ DirectoryIterator::_GetNext(uint16* utf16Name, size_t* _codeUnitCount,
 				skipSet = false;
 				inFile = false;
 				nameIndex = 0;
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
-				// SPDX-License-Identifier: MIT
 				expectedLength = 0;
 				fileInfoSeen = false;
-				// SPDX-SnippetEnd
 				*_codeUnitCount = nameMax;
 				chunkCount = 1;
 			}
@@ -325,13 +322,11 @@ DirectoryIterator::_GetNext(uint16* utf16Name, size_t* _codeUnitCount,
 		}
 		// SPDX-SnippetEnd
 		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 		// SPDX-License-Identifier: MIT
+		// Ported from RenkuOS 35f5845182.
 		if (fCurrent->type == EXFAT_ENTRY_TYPE_FILE) {
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
-			// SPDX-License-Identifier: MIT
-			// Ported from RenkuOS 35f5845182.
 			if (inFile && chunkCount > 0)
 				return B_BAD_DATA;
 			inFile = true;
@@ -342,7 +337,6 @@ DirectoryIterator::_GetNext(uint16* utf16Name, size_t* _codeUnitCount,
 			chunkCount = fCurrent->file.chunkCount;
 			if (chunkCount < 2)
 				return B_BAD_DATA;
-			// SPDX-SnippetEnd
 			if (_id != NULL) {
 				*_id = fInode->GetVolume()->GetIno(fCluster, fOffset - 1,
 					fInode->ID(), fInode->StartCluster(),
@@ -356,10 +350,6 @@ DirectoryIterator::_GetNext(uint16* utf16Name, size_t* _codeUnitCount,
 			if (visitor != NULL)
 				visitor->VisitFile(fCurrent);
 		} else if (fCurrent->type == EXFAT_ENTRY_TYPE_FILEINFO) {
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
-			// SPDX-License-Identifier: MIT
-			// Ported from RenkuOS 35f5845182.
 			if (!inFile || fileInfoSeen || chunkCount <= 0)
 				return B_BAD_DATA;
 			chunkCount--;
@@ -372,21 +362,11 @@ DirectoryIterator::_GetNext(uint16* utf16Name, size_t* _codeUnitCount,
 				", code unit count: %" B_PRIu8 "\n", chunkCount, *_codeUnitCount);
 			if (visitor != NULL)
 				visitor->VisitFileInfo(fCurrent);
-			// SPDX-SnippetEnd
 		} else if (fCurrent->type == EXFAT_ENTRY_TYPE_FILENAME) {
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
-			// SPDX-License-Identifier: MIT
-			// Ported from RenkuOS 35f5845182.
 			if (!fileInfoSeen || chunkCount <= 0 || nameIndex >= expectedLength)
 				return B_BAD_DATA;
 			chunkCount--;
-			// SPDX-SnippetEnd
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
-			// SPDX-License-Identifier: MIT
 			size_t avail = expectedLength - nameIndex;
-			// SPDX-SnippetEnd
 			size_t copyUnits = sizeof(fCurrent->file_name.name) / sizeof(uint16);
 			if (copyUnits > avail)
 				copyUnits = avail;
@@ -399,7 +379,7 @@ DirectoryIterator::_GetNext(uint16* utf16Name, size_t* _codeUnitCount,
 				nameIndex);
 			if (visitor != NULL)
 				visitor->VisitFilename(fCurrent);
-		} else if (inFile && chunkCount > 0 
+		} else if (inFile && chunkCount > 0
 			&& (fCurrent->type & (EXFAT_ENTRY_TYPE_IN_USE
 				| EXFAT_ENTRY_TYPE_CATEGORY_SECONDARY
 				| EXFAT_ENTRY_TYPE_IMPORTANCE_BENIGN))
@@ -408,7 +388,7 @@ DirectoryIterator::_GetNext(uint16* utf16Name, size_t* _codeUnitCount,
 				| EXFAT_ENTRY_TYPE_IMPORTANCE_BENIGN)) {
 			// Skip unknown benign secondary entries (0xE0-0xFF)
 			chunkCount--;
-		} else if (inFile && chunkCount > 0 
+		} else if (inFile && chunkCount > 0
 			&& (fCurrent->type & (EXFAT_ENTRY_TYPE_IN_USE
 				| EXFAT_ENTRY_TYPE_CATEGORY_SECONDARY))
 				== (EXFAT_ENTRY_TYPE_IN_USE

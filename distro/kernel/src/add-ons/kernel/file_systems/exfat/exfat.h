@@ -12,60 +12,11 @@
 #define EXFAT_H
 
 
-// Flags and entry types. exfat_update.cpp also builds on the host, so these
-// stand apart from the declarations that need the kernel.
-#define EXFAT_ENTRY_TYPE_NOT_IN_USE		0x03
-#define EXFAT_ENTRY_TYPE_BITMAP			0x81
-#define EXFAT_ENTRY_TYPE_UPPERCASE		0x82
-#define EXFAT_ENTRY_TYPE_LABEL			0x83
-#define EXFAT_ENTRY_TYPE_FILE			0x85
-#define EXFAT_ENTRY_TYPE_GUID			0xa0
-#define EXFAT_ENTRY_TYPE_FILEINFO		0xc0
-#define EXFAT_ENTRY_TYPE_FILENAME		0xc1
-#define EXFAT_CLUSTER_END				0xffffffff
-#define EXFAT_ENTRY_ATTRIB_SUBDIR		0x10
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-// Names from the exFAT specification (Microsoft, 2019).
-#define EXFAT_ENTRY_ATTRIB_READ_ONLY	0x01
-#define EXFAT_ENTRY_ATTRIB_ARCHIVE		0x20
-
-// GeneralSecondaryFlags
-#define EXFAT_ENTRY_FLAG_ALLOCATION_POSSIBLE	0x01
-#define EXFAT_ENTRY_FLAG_NO_FAT_CHAIN			0x02
-#define EXFAT_ENTRY_FLAG_CONTIGUOUS				EXFAT_ENTRY_FLAG_NO_FAT_CHAIN
-
-// VolumeFlags
-#define EXFAT_VOLUME_FLAG_ACTIVE_FAT		0x0001
-#define EXFAT_VOLUME_FLAG_VOLUME_DIRTY		0x0002
-#define EXFAT_VOLUME_FLAG_MEDIA_FAILURE		0x0004
-#define EXFAT_VOLUME_FLAG_CLEAR_TO_ZERO		0x0008
-
-// BitmapFlags
-#define EXFAT_BITMAP_FLAG_IDENTIFIER		0x01
-
-// EntryType bits
-#define EXFAT_ENTRY_TYPE_IMPORTANCE_BENIGN	0x20
-#define EXFAT_ENTRY_TYPE_CATEGORY_SECONDARY	0x40
-#define EXFAT_ENTRY_TYPE_IN_USE				0x80
-
-// FAT entries
-#define EXFAT_CLUSTER_RESERVED				0xfffffff8
-#define EXFAT_CLUSTER_BAD					0xfffffff7
-
-// UtcOffset
-#define EXFAT_UTC_OFFSET_VALID				0x80
-// SPDX-SnippetEnd
-
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #ifndef EXFAT_HOST_TEST
 // SPDX-SnippetEnd
-
 #include "system_dependencies.h"
 
 
@@ -132,6 +83,61 @@ struct exfat_super_block {
 
 
 #define EXFAT_SUPER_BLOCK_MAGIC			"EXFAT   "
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#endif	// !EXFAT_HOST_TEST
+// SPDX-SnippetEnd
+
+#define EXFAT_ENTRY_TYPE_NOT_IN_USE		0x03
+#define EXFAT_ENTRY_TYPE_BITMAP			0x81
+#define EXFAT_ENTRY_TYPE_UPPERCASE		0x82
+#define EXFAT_ENTRY_TYPE_LABEL			0x83
+#define EXFAT_ENTRY_TYPE_FILE			0x85
+#define EXFAT_ENTRY_TYPE_GUID			0xa0
+#define EXFAT_ENTRY_TYPE_FILEINFO		0xc0
+#define EXFAT_ENTRY_TYPE_FILENAME		0xc1
+#define EXFAT_CLUSTER_END				0xffffffff
+#define EXFAT_ENTRY_ATTRIB_SUBDIR		0x10
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Names from the exFAT specification (Microsoft, 2019).
+#define EXFAT_ENTRY_ATTRIB_READ_ONLY	0x01
+#define EXFAT_ENTRY_ATTRIB_ARCHIVE		0x20
+
+// GeneralSecondaryFlags
+#define EXFAT_ENTRY_FLAG_ALLOCATION_POSSIBLE	0x01
+#define EXFAT_ENTRY_FLAG_NO_FAT_CHAIN			0x02
+#define EXFAT_ENTRY_FLAG_CONTIGUOUS				EXFAT_ENTRY_FLAG_NO_FAT_CHAIN
+
+// VolumeFlags
+#define EXFAT_VOLUME_FLAG_ACTIVE_FAT		0x0001
+#define EXFAT_VOLUME_FLAG_VOLUME_DIRTY		0x0002
+#define EXFAT_VOLUME_FLAG_MEDIA_FAILURE		0x0004
+#define EXFAT_VOLUME_FLAG_CLEAR_TO_ZERO		0x0008
+
+// BitmapFlags
+#define EXFAT_BITMAP_FLAG_IDENTIFIER		0x01
+
+// EntryType bits
+#define EXFAT_ENTRY_TYPE_IMPORTANCE_BENIGN	0x20
+#define EXFAT_ENTRY_TYPE_CATEGORY_SECONDARY	0x40
+#define EXFAT_ENTRY_TYPE_IN_USE				0x80
+
+// FAT entries
+#define EXFAT_CLUSTER_RESERVED				0xfffffff8
+#define EXFAT_CLUSTER_BAD					0xfffffff7
+
+// UtcOffset
+#define EXFAT_UTC_OFFSET_VALID				0x80
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#ifndef EXFAT_HOST_TEST
+// SPDX-SnippetEnd
 
 #define EXFAT_FILENAME_MAX_LENGTH		512
 

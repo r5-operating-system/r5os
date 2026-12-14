@@ -227,4 +227,3 @@ private:
 };
 
 #endif	// VOLUME_H
-
