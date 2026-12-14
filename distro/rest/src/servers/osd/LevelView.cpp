@@ -7,6 +7,7 @@
 #include "LevelView.h"
 
 #include <math.h>
+#include <syslog.h>
 
 #include <algorithm>
 
@@ -89,6 +90,26 @@ LevelView::SetLevel(const BMessage* message)
 	}
 
 	_UpdateIcon();
+
+	// For the QEMU check of the mute state (14 Dec 2026): every field that
+	// arrived, and what will be drawn. Goes once that check passed.
+	BString fields;
+	char* name;
+	type_code type;
+	for (int32 i = 0; message->GetInfo(B_ANY_TYPE, i, &name, &type) == B_OK;
+			i++) {
+		if (type == B_INT32_TYPE)
+			fields << " " << name << "=" << message->GetInt32(name, 0);
+		else if (type == B_FLOAT_TYPE)
+			fields << " " << name << "=" << message->GetFloat(name, 0);
+		else if (type == B_BOOL_TYPE)
+			fields << " " << name << "=" << (int32)message->GetBool(name);
+		else
+			fields << " " << name << "(type " << (int32)type << ")";
+	}
+	syslog(LOG_INFO, "osd_server: got%s; draws kind %d muted %d \"%s\" %s",
+		fields.String(), (int)fKind, (int)fMuted, fValue.String(),
+		fIconName.String());
 	Invalidate();
 }
 
@@ -115,6 +136,11 @@ LevelView::AttachedToWindow()
 void
 LevelView::Draw(BRect updateRect)
 {
+	// For the QEMU check (14 Dec 2026): what each draw shows, and whether
+	// the window is on screen then. Goes once that check passed.
+	syslog(LOG_INFO, "osd_server: draws \"%s\" %s, window %s",
+		fValue.String(), fIconName.String(),
+		Window() != NULL && !Window()->IsHidden() ? "shown" : "hidden");
 	const NotificationLook& look = notification_look();
 	BRect bounds = Bounds();
 
