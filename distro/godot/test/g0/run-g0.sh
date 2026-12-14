@@ -24,6 +24,11 @@ done
 say "godot-g0: exit $code"
 
 if [ "${G0_CRASH:-0}" = 1 ]; then
-	"$GODOT" --headless --path "$HERE" --script res://g0_test.gd -- --crash
+	# Its pid is its team id: match it with the debug_server lines in the
+	# syslog ("Thread ... entered the debugger", "Killing team ...").
+	"$GODOT" --headless --path "$HERE" --script res://g0_test.gd -- --crash &
+	team=$!
+	say "godot-g0: crash-team $team"
+	wait "$team"
 	say "godot-g0: crash-exit $?"
 fi

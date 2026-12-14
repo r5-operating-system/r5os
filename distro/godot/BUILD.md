@@ -32,4 +32,4 @@ godot-g0: done ok
 godot-g0: exit 0
 ```
 
-`G0_CRASH=1 ~/godot/g0/run-g0.sh` adds the crash test: Godot stops with `OS.crash()`, and the system's crash report (debug_server) must appear.
+`G0_CRASH=1 ~/godot/g0/run-g0.sh` adds the crash test: Godot stops with `OS.crash()` (an invalid instruction, `SIGILL`), and the system's crash report (debug_server) must appear. The line `godot-g0: crash-team <n>` gives Godot's team id, to match the `debug_server:` lines in the syslog. What debug_server does is set by its settings file (`default_action`): `user`, the default, shows the dialog; `report` and `kill` end the team without one, and the shell then says `Kill Thread` (exit 149, the signal `kill_team()` sends). Do not plant such a file for this test.
