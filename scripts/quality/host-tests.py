@@ -8,7 +8,9 @@ Three groups (scripts/quality/README.md):
   bfs          bfs_shell from haiku/src/tools/bfs_shell with the R5 copies of
                BFS and fs_shell from distro/kernel laid over the Haiku files,
                as scripts/apply-kernel-bugs.py does. The test makes a volume,
-               writes, reads back, indexes, deletes and runs checkfs.
+               writes, indexes, queries, mounts it again, reads everything
+               back, deletes and runs checkfs; every command's status is
+               checked.
   installcore  distro/installcore, shared with R5 Setup for Windows: every
                source compiles, and a test in distro/installcore/tests runs.
                Skipped when the folder is not in the tree.
@@ -32,7 +34,7 @@ import json
 import os
 import pathlib
 import re
-import shlex
+import select
 import shutil
 import subprocess
 import sys
@@ -170,25 +172,41 @@ HOST_DEFINES = [
     "HAIKU_HOST_USE_XATTR",
 ]
 
-# What the BFS test does inside bfs_shell. Every line must succeed; the test
-# looks for "Error" in the output, because bfs_shell's interactive mode
-# keeps going after a failed command.
-BFS_SESSION = """\
-mkdir /myfs/a
-cp :big.bin /myfs/a/big.bin
-cp :small.txt /myfs/a/small.txt
-cp -r :tree /myfs/tree
-mkindex -t string r5_test_index
-ls /myfs/a
-checkfs
-rm -r /myfs/tree
-rm /myfs/a/small.txt
-mv /myfs/a/big.bin /myfs/a/moved.bin
-cp /myfs/a/moved.bin :back.bin
-sync
-checkfs
-quit
-"""
+# What the BFS test does inside bfs_shell, in its non-interactive mode (-n):
+# each command's status comes back on its own, so a failed command fails the
+# test. The second session mounts the volume again, so what it reads back
+# was written to the disk image, not only kept in the cache.
+# (command, the command must fail)
+TREE_FILES = 80
+BFS_SESSIONS = [
+    ("write, index, query, checkfs", [
+        ("mkdir /myfs/a", False),
+        ("cp :big.bin /myfs/a/big.bin", False),
+        ("cp :small.txt /myfs/a/small.txt", False),
+        ("cp -r :tree /myfs/tree", False),
+        ("mkindex -t string r5_test_index", False),
+        ("query name==small.txt", False),
+        ("query name==file*.txt", False),
+        ("checkfs", False),
+        ("quit", False),
+    ]),
+    ("mount again, read back, delete, checkfs", [
+        # The index was kept: making it again fails.
+        ("mkindex -t string r5_test_index", True),
+        ("cp /myfs/a/small.txt :small.back", False),
+        ("cp -r /myfs/tree :tree.back", False),
+        ("checkfs", False),
+        ("rm -r /myfs/tree", False),
+        ("rm /myfs/a/small.txt", False),
+        ("mv /myfs/a/big.bin /myfs/a/moved.bin", False),
+        ("cp /myfs/a/moved.bin :back.bin", False),
+        ("sync", False),
+        ("checkfs", False),
+        ("quit", False),
+    ]),
+]
+# A bfs_shell command or step that takes longer than this has hung.
+BFS_TIMEOUT = 300
 
 
 class Result:
@@ -205,10 +223,20 @@ def github() -> bool:
     return os.environ.get("GITHUB_ACTIONS") == "true"
 
 
+def escape_data(text: str) -> str:
+    """A GitHub workflow command's message."""
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def escape_property(text: str) -> str:
+    """A GitHub workflow command's property value, such as file=."""
+    return escape_data(text).replace(":", "%3A").replace(",", "%2C")
+
+
 def annotate(level: str, path: str, line: int, message: str) -> None:
     if github():
-        message = message.replace("%", "%25").replace("\n", "%0A")
-        print(f"::{level} file={path},line={line}::{message}")
+        print(f"::{level} file={escape_property(path)},line={line}::"
+            f"{escape_data(message)}")
 
 
 def compiler_errors_to_annotations(output: str, path_map) -> None:
@@ -220,8 +248,20 @@ def compiler_errors_to_annotations(output: str, path_map) -> None:
 
 
 def run_compile(command: list[str], cwd: pathlib.Path) -> tuple[int, str]:
-    process = subprocess.run(command, cwd=cwd, capture_output=True, text=True)
+    try:
+        process = subprocess.run(command, cwd=cwd, capture_output=True,
+            text=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        return 1, f"error: {command[0]} timed out after 600 s"
     return process.returncode, process.stdout + process.stderr
+
+
+def clean(path: pathlib.Path) -> None:
+    """Remove what an earlier run built, so nothing stale is reused."""
+    if path.is_dir():
+        shutil.rmtree(path)
+    elif path.exists():
+        path.unlink()
 
 
 def warning_flags(r5_code: bool, c: bool) -> list[str]:
@@ -234,11 +274,11 @@ def warning_flags(r5_code: bool, c: bool) -> list[str]:
     return flags
 
 
-def sanitizer_env(build: pathlib.Path) -> dict:
+def sanitizer_env(build: pathlib.Path, leaks: str = "lsan.supp") -> dict:
     env = dict(os.environ)
     env["ASAN_OPTIONS"] = "detect_leaks=1:abort_on_error=0:" \
         "strict_string_checks=1:detect_stack_use_after_return=1"
-    env["LSAN_OPTIONS"] = f"suppressions={QUALITY / 'lsan.supp'}:" \
+    env["LSAN_OPTIONS"] = f"suppressions={QUALITY / leaks}:" \
         "print_suppressions=0"
     env["UBSAN_OPTIONS"] = f"suppressions={QUALITY / 'ubsan.supp'}:" \
         "print_stacktrace=1:halt_on_error=1"
@@ -318,7 +358,9 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
     tree = build / "bfs" / "tree"
     objects = build / "bfs" / "obj"
     origin = stage_bfs(tree)
-    objects.mkdir(parents=True, exist_ok=True)
+    clean(objects)
+    clean(build / "bfs" / "bfs_shell")
+    objects.mkdir(parents=True)
     h = tree / "headers"
 
     def path_map(path: str) -> str:
@@ -398,64 +440,143 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
     return binary
 
 
+SANITIZER_MARKERS = ("ERROR: AddressSanitizer", "ERROR: LeakSanitizer",
+    "runtime error:")
+
+
+def fssh_session(binary: pathlib.Path, work: pathlib.Path, env: dict,
+        name: str, commands: list[tuple[str, bool]]) -> tuple[list[str], str]:
+    """Run commands in bfs_shell -n. bfs_shell reads a command from fd 3 and
+    writes its status to fd 4 (haiku/src/tools/fs_shell/
+    external_commands_unix.cpp). Returns (problems, output)."""
+    log_path = work / (re.sub(r"\W+", "-", name) + ".log")
+    command_read, command_write = os.pipe()
+    reply_read, reply_write = os.pipe()
+    problems: list[str] = []
+    with open(log_path, "w") as log:
+        process = subprocess.Popen(["bash", "-c",
+            f'exec "$@" 3<&{command_read} 4>&{reply_write}', "bash",
+            str(binary), "-n", "volume.img"], cwd=work, env=env,
+            stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+            pass_fds=(command_read, reply_write))
+        os.close(command_read)
+        os.close(reply_write)
+        replies = os.fdopen(reply_read, "rb", buffering=0)
+        try:
+            for command, must_fail in commands:
+                os.write(command_write, command.encode() + b"\n")
+                ready, _, _ = select.select([replies], [], [], BFS_TIMEOUT)
+                if not ready:
+                    problems.append(f"'{command}' timed out after "
+                        f"{BFS_TIMEOUT} s")
+                    break
+                reply = b""
+                while not reply.endswith(b"\n"):
+                    ready, _, _ = select.select([replies], [], [], BFS_TIMEOUT)
+                    byte = replies.read(1) if ready else b""
+                    if not byte:
+                        break
+                    reply += byte
+                if not reply.endswith(b"\n"):
+                    problems.append(f"bfs_shell stopped during '{command}'")
+                    break
+                status = int(reply.strip() or b"0")
+                if must_fail and status == 0:
+                    problems.append(f"'{command}' succeeded but must fail")
+                elif not must_fail and status != 0:
+                    problems.append(f"'{command}' failed: {os.strerror(status)}"
+                        if status > 0 else f"'{command}' failed: {status}")
+        finally:
+            os.close(command_write)
+            replies.close()
+            try:
+                process.wait(timeout=BFS_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+                problems.append(f"bfs_shell did not quit within {BFS_TIMEOUT} s")
+    output = log_path.read_text(errors="replace")
+    if process.returncode != 0:
+        problems.append(f"exit status {process.returncode}")
+    problems += [m.rstrip(":") for m in SANITIZER_MARKERS if m in output]
+    return problems, output
+
+
 def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     work = build / "bfs" / "run"
-    if work.exists():
-        shutil.rmtree(work)
+    clean(work)
     (work / "tree" / "sub").mkdir(parents=True)
     env = sanitizer_env(build)
     # Fixed content, so a failure can be repeated.
     big = bytes((i * 131 + (i >> 8) * 7) & 0xff for i in range(300_000))
     (work / "big.bin").write_bytes(big)
     (work / "small.txt").write_text("hello from the R5 host test\n")
-    for i in range(80):
+    for i in range(TREE_FILES):
         (work / "tree" / "sub" / f"file{i}.txt").write_text(f"file {i}\n" * i)
     with open(work / "volume.img", "wb") as image:
         image.truncate(64 * 1024 * 1024)
+    hint = ("read the report above; a sanitizer report names the file and "
+        "line. A known old bug goes in scripts/quality/lsan.supp or "
+        "ubsan.supp with its issue number, nothing else")
 
-    def step(name: str, args: list[str], stdin: str | None) -> str | None:
+    print("== bfs: initialize a 64 MiB volume")
+    try:
+        process = subprocess.run([str(binary), "--initialize", "volume.img",
+            "R5 test", "block_size 2048"], cwd=work,
+            env=sanitizer_env(build, "lsan-initialize.supp"),
+            capture_output=True, text=True, timeout=BFS_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        result.fail(f"bfs: initialize: timed out after {BFS_TIMEOUT} s",
+            "look for a hang in BFS's initialization")
+        return
+    output = process.stdout + process.stderr
+    print(output.rstrip())
+    problems = [m.rstrip(":") for m in SANITIZER_MARKERS if m in output]
+    if process.returncode != 0:
+        problems.insert(0, f"exit status {process.returncode}")
+    if problems:
+        result.fail("bfs: initialize: " + ", ".join(problems), hint)
+        return
+
+    outputs = []
+    for name, commands in BFS_SESSIONS:
         print(f"== bfs: {name}")
-        process = subprocess.run([str(binary), *args], cwd=work, env=env,
-            input=stdin, capture_output=True, text=True, timeout=300)
-        output = process.stdout + process.stderr
+        problems, output = fssh_session(binary, work, env, name, commands)
         print(output.rstrip())
-        problems = []
-        if process.returncode != 0:
-            problems.append(f"exit status {process.returncode}")
-        for marker in ("ERROR: AddressSanitizer", "ERROR: LeakSanitizer",
-                "runtime error:"):
-            if marker in output:
-                problems.append(marker.rstrip(":"))
-        if re.search(r"^Error|fssh:[^>]*> Error", output, re.MULTILINE):
-            problems.append("a bfs_shell command failed")
         if problems:
-            result.fail(f"bfs: {name}: " + ", ".join(problems),
-                "read the report above; a sanitizer report names the file "
-                "and line. A known old bug goes in scripts/quality/"
-                "lsan.supp or ubsan.supp with its issue number, nothing else")
-            return None
-        return output
+            result.fail(f"bfs: {name}: " + "; ".join(problems), hint)
+            return
+        outputs.append(output)
 
-    if step("initialize a 64 MiB volume", ["--initialize", "volume.img",
-            "R5 test", "block_size 2048"], None) is None:
-        return
-    output = step("write, read, index, delete, checkfs", ["volume.img"],
-        BFS_SESSION)
-    if output is None:
-        return
+    damage = []
+    if "/myfs/a/small.txt" not in outputs[0]:
+        damage.append("the query by name did not find small.txt")
+    found = set(re.findall(r"/myfs/tree/sub/(file\d+\.txt)", outputs[0]))
+    if len(found) != TREE_FILES:
+        damage.append(f"the query found {len(found)} of the {TREE_FILES} "
+            "tree files")
     if (work / "back.bin").read_bytes() != big:
-        result.fail("bfs: the file read back differs from the file written",
-            "BFS lost or changed data; run scripts/quality/host-tests.py "
-            "--only bfs and compare generated/quality/bfs/run/back.bin")
-        return
+        damage.append("big.bin read back differs")
+    if (work / "small.back").read_bytes() != (work / "small.txt").read_bytes():
+        damage.append("small.txt read back differs")
+    for i in range(TREE_FILES):
+        name = pathlib.Path("sub") / f"file{i}.txt"
+        copy = work / "tree.back" / name
+        if not copy.is_file() or copy.read_bytes() \
+                != (work / "tree" / name).read_bytes():
+            damage.append(f"tree/{name.as_posix()} read back differs or is "
+                "missing")
+            break
     checks = re.findall(r"(\d+) blocks (not allocated|already set|could be "
-        r"freed)", output)
+        r"freed)", "".join(outputs))
     bad = [c for c in checks if c[0] != "0"]
-    if len(checks) < 6 or bad:
-        result.fail("bfs: checkfs found damage: " + ", ".join(
-            f"{n} blocks {what}" for n, what in bad) if bad else
-            "bfs: checkfs did not report", "checkfs must report 0 for every "
-            "count after each step")
+    if len(checks) < 9:
+        damage.append(f"checkfs reported {len(checks)} of 9 counts")
+    damage += [f"checkfs: {n} blocks {what}" for n, what in bad]
+    if damage:
+        result.fail("bfs: " + "; ".join(damage), "BFS lost or changed data; "
+            "run scripts/quality/host-tests.py --only bfs and look in "
+            "generated/quality/bfs/run")
         return
     result.passed.append("bfs: bfs_shell volume test")
 
@@ -470,7 +591,8 @@ def build_installcore(build: pathlib.Path, cc: str, cxx: str, workers: int,
         print("== installcore: distro/installcore is not in this tree, skipped")
         return
     objects = build / "installcore"
-    objects.mkdir(parents=True, exist_ok=True)
+    clean(objects)
+    objects.mkdir(parents=True)
     includes = [f"-I{folder}", f"-I{ROOT / 'distro'}"]
     monocypher = ROOT / "distro" / "security" / "monocypher"
     jobs = []
@@ -539,7 +661,8 @@ def run_one(binary: pathlib.Path, args: list[str], label: str,
 def build_scripts(build: pathlib.Path, cc: str, cxx: str, workers: int,
         result: Result) -> None:
     objects = build / "scripts"
-    objects.mkdir(parents=True, exist_ok=True)
+    clean(objects)
+    objects.mkdir(parents=True)
     jobs = []
     plan = []
     for entry in HOST_TESTS:
@@ -603,7 +726,8 @@ def main() -> int:
         for failure in result.failures:
             print(f"   {failure}")
             if github():
-                print(f"::error title=host test::{failure.splitlines()[0]}")
+                print("::error title=host test::"
+                    + escape_data(failure.splitlines()[0]))
         return 1
     return 0
 

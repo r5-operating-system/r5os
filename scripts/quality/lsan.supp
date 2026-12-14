@@ -4,12 +4,11 @@
 # Known leaks in old code, read by scripts/quality/host-tests.py. Each line
 # names the issue that tracks the fix. A new leak is never added here to make
 # a check pass: fix it.
-
-# BFS Volume::Initialize() keeps the journal, the root and index inodes and
-# the be:volume_id attribute cookie (Haiku code): #5524
-leak:Volume::Initialize
-leak:Volume::CreateVolumeID
-
-# fs_shell's fs_mount() does not free mount->volume on unmount. Only the
-# host tool bfs_shell has this copy of the VFS: #5526
-leak:fs_mount
+#
+# LeakSanitizer matches a line against every frame of the leak's stack, not
+# only the top one. A caller such as a mount or initialize function would
+# hide every leak below it, so a line names only the function that makes
+# the allocation.
+#
+# Nothing is suppressed here at the moment. The BFS initialize run has its
+# own file, lsan-initialize.supp.
