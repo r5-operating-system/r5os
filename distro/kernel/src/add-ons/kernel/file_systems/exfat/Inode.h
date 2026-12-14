@@ -98,6 +98,7 @@ public:
 			bool		RecallChain(uint64 index, cluster_t& cluster,
 							uint64& from);
 			void		RememberChain(uint64 index, cluster_t cluster);
+			status_t	CheckChain();
 			bool		IsDeleted() const { return fDeleted; }
 			void		SetDeleted() { fDeleted = true; }
 			void		SetParent(ino_t parent) { fParent = parent; }
@@ -223,6 +224,7 @@ private:
 			mutable mutex		fLookupCacheLock;
 			LookupCacheEntry*	fLookupCache;
 			uint32				fLookupCacheNext;
+			int32				fChainState;
 			// SPDX-SnippetEnd
 
 			SplayTreeLink<Inode> fInoTreeLink;

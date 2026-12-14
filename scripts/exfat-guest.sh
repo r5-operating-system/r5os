@@ -28,24 +28,86 @@ if [ -z "$DEV" ]; then
 fi
 say "device $DEV"
 ls /dev/disk/ata/0/slave > /dev/dprintf 2>&1
-mkdir -p /boot/home/users/user/card
-mount -t exfat "$DEV" /boot/home/users/user/card > /tmp/exfat-mount.txt 2>&1
-mounted=$?
-say "mount $mounted $(tr '\n' ' ' < /tmp/exfat-mount.txt)"
-if [ "$mounted" -ne 0 ]; then
-	mount "$DEV" /boot/home/users/user/card > /tmp/exfat-mount.txt 2>&1
+CARD=/boot/home/users/user/card
+mkdir -p $CARD
+
+mount_card() {
+	mount -t exfat "$DEV" $CARD > /tmp/exfat-mount.txt 2>&1
 	mounted=$?
-	say "mount-auto $mounted $(tr '\n' ' ' < /tmp/exfat-mount.txt)"
-fi
-if [ "$mounted" -ne 0 ]; then
+	say "mount $mounted $(tr '\n' ' ' < /tmp/exfat-mount.txt)"
+	if [ "$mounted" -ne 0 ]; then
+		mount "$DEV" $CARD > /tmp/exfat-mount.txt 2>&1
+		mounted=$?
+		say "mount-auto $mounted $(tr '\n' ' ' < /tmp/exfat-mount.txt)"
+	fi
+	return $mounted
+}
+
+step() { if [ "$2" -eq 0 ]; then say "$1 ok"; else say "$1 fail $2"; fi; }
+
+# n bytes of one letter
+mark() { head -c "$2" /dev/zero | tr '\0' "$1"; }
+
+if ! mount_card; then
 	sync
 	say done
 	exit 1
 fi
+
+# A times or mode change while the data is only in the file cache must not
+# lose it (review of RenkuOS/Source PR 1309). cp -a sets the times on the
+# open copy. Each case is checked after an unmount and a new mount.
+SRC=/tmp/exfat-vdl-src
+rm -rf $SRC
+mkdir -p $SRC/sub
+head -c 70000 /dev/urandom > $SRC/big.bin
+i=0
+while [ $i -lt 40 ]; do
+	echo "file $i of the tree" > $SRC/sub/f$i.txt
+	i=$((i + 1))
+done
+cp -a $SRC $CARD/vdl-tree
+step cp-a $?
+exec 3> $CARD/vdl-touch-open
+mark O 5000 >&3
+touch $CARD/vdl-touch-open
+exec 3>&-
+exec 3> $CARD/vdl-chmod-open
+mark M 5000 >&3
+chmod 600 $CARD/vdl-chmod-open
+exec 3>&-
+mark C 5000 > $CARD/vdl-touch-closed
+touch $CARD/vdl-touch-closed
+mark D 5000 > $CARD/vdl-chmod-closed
+chmod 600 $CARD/vdl-chmod-closed
+exec 3> $CARD/vdl-mv-open
+mark V 5000 >&3
+mv $CARD/vdl-mv-open $CARD/vdl-mv-moved
+exec 3>&-
+unmount $CARD
+say "vdl-unmount $?"
+if ! mount_card; then
+	sync
+	say done
+	exit 1
+fi
+diff -r $SRC $CARD/vdl-tree > /dev/null 2>&1
+step vdl-cp-a $?
+mark O 5000 | cmp -s - $CARD/vdl-touch-open
+step vdl-touch-open $?
+mark M 5000 | cmp -s - $CARD/vdl-chmod-open
+step vdl-chmod-open $?
+mark C 5000 | cmp -s - $CARD/vdl-touch-closed
+step vdl-touch-closed $?
+mark D 5000 | cmp -s - $CARD/vdl-chmod-closed
+step vdl-chmod-closed $?
+mark V 5000 | cmp -s - $CARD/vdl-mv-moved
+step vdl-mv-open $?
+
 chmod 755 /boot/home/users/user/exfat-ops
-/boot/home/users/user/exfat-ops /boot/home/users/user/card
+/boot/home/users/user/exfat-ops $CARD
 say "ops $?"
-unmount /boot/home/users/user/card
+unmount $CARD
 say "unmount $?"
 sync
 say done

@@ -293,6 +293,40 @@ Inode::RememberChain(uint64 index, cluster_t cluster)
 	int64 packed = ((int64)(uint32)index << 32) | (uint32)cluster;
 	atomic_set64(&fChainHint, packed);
 }
+
+
+/*!	Checks once that the FAT chain of this node does not come back to one of
+	its own clusters before the end of its data. A chain that loops would
+	otherwise be read and written round and round, to its full length, with
+	no error. Chains that this driver extends later take free clusters from
+	the bitmap, so the answer is kept for the life of the node. The caller
+	holds Lock(), for reading or writing, so the chain does not change under
+	the walk.
+*/
+status_t
+Inode::CheckChain()
+{
+	int32 state = atomic_get(&fChainState);
+	if (state != 0)
+		return state > 0 ? B_OK : B_BAD_DATA;
+	if (IsContiguous() || Size() <= 0)
+		return B_OK;
+	bool loops = false;
+	status_t status = exfat_chain_loops(fVolume->Store(), fVolume->Disk(),
+		StartCluster(), (uint64)Size(), StreamFlags(), &loops);
+	if (status != B_OK)
+		return status;
+	if (loops) {
+		static int32 sLoopReport = 0;
+		if (atomic_add(&sLoopReport, 1) == 0) {
+			dprintf("exfat: ino %" B_PRIdINO " has a FAT chain that loops\n",
+				ID());
+		}
+		fVolume->MarkReadOnly();
+	}
+	atomic_set(&fChainState, loops ? -1 : 1);
+	return loops ? B_BAD_DATA : B_OK;
+}
 // SPDX-SnippetEnd
 
 
@@ -418,6 +452,7 @@ Inode::_Init()
 	mutex_init(&fLookupCacheLock, "exfat lookup cache");
 	fLookupCache = NULL;
 	fLookupCacheNext = 0;
+	atomic_set(&fChainState, 0);
 	// SPDX-SnippetEnd
 }
 
