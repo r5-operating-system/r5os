@@ -332,15 +332,26 @@ JoystickProtocolHandler::Control(uint32 *cookie, uint32 op, void *buffer,
 			if (length < sizeof(joystick_module_info))
 				return B_BAD_VALUE;
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Copied before the lock is taken: a bad buffer returned with the
+			// lock still held, and a copy that failed halfway left half a
+			// module info behind.
+			joystick_module_info moduleInfo;
+			if (!IS_USER_ADDRESS(buffer)
+				|| user_memcpy(&moduleInfo, buffer, sizeof(moduleInfo))
+					!= B_OK) {
+				return B_BAD_ADDRESS;
+			}
+
 			status_t result = mutex_lock(&fUpdateLock);
 			if (result != B_OK)
 				return result;
 
-			if (!IS_USER_ADDRESS(buffer)
-				|| user_memcpy(&fJoystickModuleInfo, buffer,
-					sizeof(joystick_module_info)) != B_OK) {
-				return B_BAD_ADDRESS;
-			}
+			fJoystickModuleInfo = moduleInfo;
+			// SPDX-SnippetEnd
 
 			bool supportsVariable = (fJoystickModuleInfo.flags
 				& js_flag_variable_size_reads) != 0;
