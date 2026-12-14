@@ -21,6 +21,11 @@
 
 class BList;
 class ProgressReporter;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+class BString;
+// SPDX-SnippetEnd
 
 class WorkerThread : public BLooper {
 public:
@@ -76,7 +81,9 @@ private:
 									partition_id efiID,
 									partition_id recoveryID,
 									status_t& bootEntry,
-									int32& bootEntryNumber);
+									int32& bootEntryNumber,
+									BString& loaderEntryPath,
+									bool& loaderOwnFolder);
 			status_t			_SetUpRecovery(const BPath& srcDirectory,
 									partition_id recoveryID);
 			status_t			_CreateR5AndRecovery(BDiskDevice& device,
@@ -115,11 +122,15 @@ private:
 									const char* login);
 			status_t			_SetClock(const BPath& targetDirectory,
 									const BMessage& choices);
-			status_t			_WriteFallbackLoader(partition_id efiID);
+			status_t			_WriteFallbackLoader(partition_id efiID,
+									BString& entryPath, bool& ownFolder);
 			status_t			_AddBootEntry(partition_id efiID,
+									const BString& entryPath,
 									int32& number);
 			status_t			_WriteLoaderTo(const BPath& mountPoint,
-									const BPath& loaderPath);
+									const BPath& loaderPath,
+									const char* folder,
+									const char* loaderName);
 // SPDX-SnippetEnd
 
 private:

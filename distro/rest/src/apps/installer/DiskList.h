@@ -39,6 +39,10 @@ struct InstallPartition {
 				// that cannot be read (encrypted, or not known to R5)
 			bool				tooSmall;
 				// gray only because it is smaller than neededSize
+			bool				fits;
+				// R5 and its recovery partition fit here, whatever the
+				// disk's other rules say; the window uses it when
+				// SystemCheck finds a system the scan did not see
 			off_t				neededSize;
 				// the smallest size that fits at this place
 				// (install_partition_needed()); the card says it when
@@ -69,8 +73,12 @@ struct InstallDisk {
 				// empty until it has looked
 			bool				hasWindows;
 			bool				otherSystem;
-				// Windows, Linux, macOS or another system: until R5 adds its own
-				// start entry (step 3) only erasing works on this disk
+				// Windows, Linux, macOS or another system: its partitions
+				// stay gray; only free space next to Windows can be used
+			bool				nextToWindows;
+				// Windows is the only other system and the disk has an EFI
+				// partition: its free space can take R5, whose loader goes
+				// to EFI/R5 (owner, 14 Dec 2026)
 			bool				hasESP;
 				// a GUID partition map with an EFI system partition
 			bool				selectable;
@@ -121,10 +129,11 @@ partition_id install_find_esp(BDiskDevice& device);
 // the disk's EFI partition is mounted, its start files count too
 // (install_esp_has_other_system()).
 bool install_has_other_system(BDiskDevice& device);
-// True when the file is a boot loader of Haiku's family, Haiku's or R5's:
-// its data hold "Haiku Boot Loader". R5 may replace such a loader; it
-// starts every Haiku and R5 volume from its menu.
-bool install_is_haiku_loader(const char* path);
+// True when a system other than Windows is on the disk: by a partition
+// type (Linux, Apple, a dynamic disk, ...), or, when the disk's EFI
+// partition is mounted, by its start files
+// (install_esp_has_non_windows_system()).
+bool install_has_non_windows_system(BDiskDevice& device);
 // True when the EFI partition mounted at mountPoint holds the start
 // files of another system: a folder under EFI that BSystemCheck counts as a
 // system (Microsoft, ubuntu, ...; r5_get_esp_system_folders()), or a
@@ -133,6 +142,12 @@ bool install_is_haiku_loader(const char* path);
 // sees a Windows that is not mounted and has no reserved or recovery
 // partition, which the partition types alone do not.
 bool install_esp_has_other_system(const char* mountPoint, bool* windows);
+// True when the EFI partition mounted at mountPoint holds the start files
+// of a system other than Windows: a system folder that is not Microsoft's,
+// or, without a Microsoft folder, a fallback loader in EFI/BOOT that is not
+// of Haiku's family. With Windows there, the fallback loader counts as
+// Windows' own; R5 never touches it then.
+bool install_esp_has_non_windows_system(const char* mountPoint);
 // True when R5 may format this partition: writable, no partitions inside,
 // BFS or no file system with no type or the BFS type, and not a start,
 // reserved or recovery partition. The window greys the other cards and the
